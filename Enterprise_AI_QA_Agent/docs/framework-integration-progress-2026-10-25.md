@@ -11771,3 +11771,58 @@ $files = Get-Content ../.codex-logs/e232-affected-files.txt
 精确提交范围为23个本轮相关文件：15个产品文件、6个测试文件（新41项专项及5个既有契约消费测试）、路由说明和本实施记录；新测试仅单文件force-add，不改ignore。用户v3、日志／探针／缓存／环境均不暂存，不push／PR。提交信息`【feat】将审批后继接入唯一Session收尾`，实际ID以Git与交付为准。
 
 下一子步推进后继Assessment及唯一原子结算，继续复用已有评估／结算内核并保留全部审批谱系；新批次停车、新后继独立Worker强杀、真实供应商／领域Runner、main lifespan、全量前后端、双制品／备份恢复和全v4其余模式／E3／E4／性能出口仍未完成。§215风险不删除，不新增HTTP／DDL／依赖或生产路由，不改时钟／chronyd。完整goal保持active，整体剩余仍粗估 **4–8周有效开发／验收**，环境和人工等待另计，不作固定完成日期承诺。
+
+## §233　审批后继沿原评估器保留正式Assessment（v4 §9.4／§12.1；本子步验收通过）
+
+续接§232实际提交`5d22ed63643dc697e40d150f0647fd7d0f353743`。上一目标轮有实质进展，72完整消费文件2829通过及2项内存不适用skip；其所有测试／静态句柄已终态，不重新poll。当前Git仅用户v3未提交，按原SHA256保护，不修改或暂存。完整goal仍active，不改时钟／chronyd，不重启PG／Redis，不升级依赖、不付费、不改生产路由。
+
+### 依据与本步架构边界
+
+原`ControlledCaseAssessments._source`通过共享投影source取得结果，却另从物理Task读取`case_execution_input`；审批后继只有其真实admission，不能冒充首次Task。§232的显式`ControlledCaseResultReader`已经具备核验根输入／物理producer／完整历史的同连接读者 → 将其实际读取的原输入作为`ControlledCaseProjectionSource.original_input`运行时字段传递，repr／compare排除，不写JSON；共享source保存新checkpoint时通过dataclass replace保留该字段。原Assessment使用该共享来源，而不复制评估算法或隐式授予ContextVar能力。
+
+原`AgentCaseAssessmentService`、正式evidence读取、TestRunService.prepare_completion与Assessment审计 → 同一评估器沿现有事务核真实ToolJob／artifact／固定expected_source，复用既有准备／校验；结果仍是preparation-only，不写正式result、不完成RunItem或Task。checkpoint12继承原approval application11和原Assessment5校验，保留根admission、完整7／8历史、最后决定及结果／Session分项；writer保存Memory／共享分项也必须维持12，不降为11或5。历史wait／progress／re-park、结果及能力读者同步理解12。
+
+`controlled_case_approval_assessment_available`独立默认false，读者max12。显式开启但缺finalization／result或max11时，在begin／决定交付前延期；安装评估服务或理解格式不会自动开启writer。Runtime在显式开启且Session已收尾后调用原Assessment端口，传同一个结果reader。原首次结算服务严格属于case_execute，当前不把审批Assessment送进它；后继唯一原子结算必须继续复用并扩展该内核的原身份／终态读者，在下一独立子步验证，不以本步准备凭证代替完成。
+
+### TDD真实结果及故障边界
+
+每条pytest前ProcessOnly清UV，固定Agent解释器、cwd=Agent_Server，PG=1、其余实际live=0、diagnostics=1、UTF8。新`test_controlled_case_approval_assessment.py`先走真实根停车→B拒绝→B原子停车→A批准→官方图终态→§232唯一Session收尾，再调用原评估端口。
+
+`e233-assessment-red.log`实际 **1 failed、65.26秒、exit1**，因`ControlledCaseAssessments.freeze() got an unexpected keyword argument 'controlled_case_reader'`失败，已抵达目标接线缺口。最小接线／schema12／能力实现后，测试显式开启新增独立能力，`e233-assessment-green.log`实际 **1 passed、78.16秒、exit0，无skip／deselect**：原证据评判passed、完整谱系／物理身份保留、重入只读原Assessment且无正式结果，模型2次／隔离handler1次；不是付费模型或真实领域Runner。
+
+扩大前补最后审计跨租约反例，`e233-last-audit-red.log`实际 **3 failed、219.01秒、exit1**。Session／owner／正式RunItem三项均在原审计插入之后跨截止，却`DID NOT RAISE ContinuationLeaseLostError`。根因是原共享Assessment创建路径最后fence在审计之前，不能覆盖审计／outbox等待。最小根因修复是在同一共享事务的审计之后再核真实三租约，覆盖首次和审批后继，不改TTL、不忽略时间、不在新入口塞独立特判。
+
+新专项随后覆盖默认关闭／旧格式／缺依赖能力、源输入／谱系、真实证据阴性与非法receipt、三租约、事务回滚／丢ACK／取消等待者、并发只评估一次、继承validator、schema12共享分项保持、历史ACK／Session ACK、提交后原件漂移、Runtime显式callback且不误入首次结算、单审批7等。原session98048、日志`e233-assessment-full.log`运行中，**尚无最终结果**；src／tests不在运行中修改，不并发重启pytest。随后仍须全部直接消费文件／静态／摘要／精确提交，不能以核心1项绿代替本步完整验证。
+
+### 新专项终态及完整消费回归准备
+
+原session98048已终态，`e233-assessment-full.log`实际 **35 passed、2295.51秒（38:15）、exit0，无skip／deselect**。包括3项最后审计跨租约原红例现在均拒绝并回滚，重试复用原Session事实；其他已述35项契约全部通过。本步是本地HTTP／handler、固定官方框架和真实PG／Redis的进程内审批后继，不冒充真实供应商或该新格式独立Worker强杀。
+
+依据§232完整消费清单与本轮对共享source／Assessment／schema12／能力／Runtime引用核对，生成`e233-affected-files.txt`的73个唯一完整文件（原72＋本轮新专项），均验证实际存在。接下来保持src／tests冻结，实际跑全73文件，不使用-k／-x或排除用例；原内存后端两个不适用skip如再次出现须如实报告，不能计为PG验收。
+
+`e233-source-before.log`冻结src884个Python文件，SHA256=`3b417a3572f1b08db1644a75bfaa94223aa1d6c9d86eae5af84f705ba8183f5f`；tests702个，SHA256=`52ea35b636df996fdfdc0d1c789d81b1a558a0bb94e112fdf72ada6f6bc926af`；算法为排序相对路径＋NUL＋原始字节＋NUL。全src／tests的compileall、pip check实际exit0，No broken requirements found，见`e233-static.log`；ruff／mypy仍未安装，独立lint／typecheck未执行，不安装依赖。无pytest残留后执行：
+
+~~~powershell
+$files = Get-Content ../.codex-logs/e233-affected-files.txt
+& E:\MiniConda3\envs\Agent\python.exe -u -m pytest @files -q -rs --tb=short
+~~~
+
+仍每条pytest前ProcessOnly清UV，PG=1、其余实际live=0、diagnostics=1、UTF8。日志`e233-all-consumers.log`正在运行，**尚无最终计数**。不在运行中改src／tests，终态后还须前后摘要／静态／用户v3／精确暂存提交。本步不接后继唯一结算，不以准备材料声明全v4完成。
+
+### 用户暂停后恢复：原回归无终态，重新执行完整矩阵
+
+用户暂停后又恢复goal。恢复时原session37212返回Unknown process id，Windows实际进程清单也无pytest／multiprocessing残留；`e233-all-consumers.log`只到17%，无pytest汇总或exit code，不能据此声称通过，也不推断已完成。保留该中断日志，不覆盖、不把观察超时当成停止；是在句柄确实丢失且进程清单为空后才重新启动。
+
+`e233-source-resume-before.log`重新计算的src884／tests702及两个摘要与原冻结完全一致；用户v3仍原SHA256。使用同73个完整文件、同固定解释器和每条pytest前ProcessOnly清UV等原环境，另写`e233-all-consumers-resumed.log`重新执行完整矩阵；此处不预填结果。src／tests继续冻结，旧专项35项绿色不代替本次扩大回归。
+
+### 完整回归终态与精确交付
+
+原session16800已终态，`e233-all-consumers-resumed.log`实际 **2864 passed、2 skipped、22812.82秒（6:20:12）、exit0，无failed／deselect**。同73个完整文件包括新35项以及原首次结果／Session分项／Assessment／唯一结算／失租读者、全部既有审批消费、普通消息与独立Worker故障窗口。两个skip仅为`test_session_event_delivery`内存后端不适用的PG事务排序／跨进程投递变体，对应PostgreSQL变体实际通过；不称全组无skip。原17%中断日志保留，不计为一次成功验证。
+
+`e233-source-after.log`的src884／tests702与最初冻结及恢复前摘要完全一致；没有在运行中修改src／tests。全src／tests的compileall、pip check再次实际exit0，No broken requirements found；ruff／mypy未安装，独立lint／typecheck未执行。固定Agent解释器pytest／multiprocessing残留0，用户v3仍原SHA256，见`e233-static-final.log`。已逐项搜索并核对shared source、Assessment调用方、原5／新12格式与历史读者、显式独立能力和Runtime消费者；本轮相关diff --check通过。
+
+交付对应：v4 §9.4／§12.1 → §233 → 共享已核验原输入／同一Assessment评估器、12保留完整谱系及分项、独立默认关闭和真实最后审计fence → 接线1红／1绿、最后审计3红／修复后完整35绿、73完整文件2864通过及上述两项不适用skip、静态／前后摘要 → **仅审批后继正式Assessment准备已验证**。没有正式result，最后Task与正式Attempt仍running；现有首次case_execute结算端口没有被放宽为后继完成许可。
+
+精确提交17个相关文件：10产品、5测试（新35项及4个现有格式消费断言）、路由说明和本实施记录；new test被既有ignore覆盖，仅单文件force-add，不改ignore。用户v3、日志／探针／缓存／环境均排除，不push／PR。提交信息`【feat】沿原评估器保留审批后继Assessment`，实际ID以Git和交付为准。
+
+下一步沿现有唯一结算内核接入审批后继的物理身份、完整谱系与终态ACK，再推进失租读取／接管、新批次停车、新格式独立Worker故障窗口等；main lifespan、真实供应商／领域Runner、全量前后端、双制品／一致备份恢复、其他模式／E3／E4／性能等完整v4出口仍未完成。§215风险保持，不改时钟／chronyd，不升级依赖，不启生产路由。完整goal继续active；整体剩余仍粗估 **4–8周有效开发／验收**，人工及环境等待另计。

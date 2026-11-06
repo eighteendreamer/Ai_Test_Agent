@@ -1241,6 +1241,25 @@ RunItem或最后Task完成，后继正式结算、新批次和独立Worker出口
 对应PostgreSQL场景实际通过。命令、历史失败与证据边界见实施记录§232；不能以本步
 Session收尾代替Assessment／唯一结算或完整v4验收。
 
+### 审批后继正式Assessment准备（§233）
+
+共享`ControlledCaseProjectionSource`显式携带已核验的运行时`original_input`，不序列化，
+不从物理approval Task伪造首次执行输入。原`ControlledCaseAssessments`接收同一显式结果
+reader，沿既有证据／artifact／固定expected_source评估器创建准备材料，重复读取不重评。
+checkpoint12继承11的完整审批谱系、分项与应用证明及原Assessment校验，共享分项写入
+继续保留12；历史wait／progress／re-park和结果读者同步理解12，不因此获得执行权。
+
+独立`controlled_case_approval_assessment_available`默认false，checkpoint读者上限12。
+开启但缺finalization／result能力或格式不足时在begin／决定交付前延期；仅安装评估服务
+不启用该writer。审计／outbox结束后再核真实Session／owner／正式RunItem三租约，跨期
+整个Assessment与审计事务回滚。取消等待者或丢回复不表示未提交，原件重读不重评。
+
+Runtime仅在显式启用并完成Session收尾后进入原评估器；Assessment仍为preparation-only，
+最后Task与正式Attempt继续running，没有正式result，不误入首次case_execute结算端口。
+后继原子结算、失租读取／接管、新批次和新格式独立Worker出口仍待后续接入／验收。
+专项35项实际通过；完整73文件2864通过、2项内存后端不适用跳过，对应PG场景通过。
+完整消费矩阵、历史失败／中断与实际边界见实施记录§233，不以准备材料代替正式结算。
+
 ### 原路由与恢复验证
 
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。

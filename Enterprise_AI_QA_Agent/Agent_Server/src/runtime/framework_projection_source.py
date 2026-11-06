@@ -6,7 +6,7 @@ stage. Keep the existing algorithms while writing receipts to the real source.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import logging
 
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
@@ -15,6 +15,7 @@ from src.schemas.controlled_case_admission import (
     ControlledCaseApplicationCheckpoint, ControlledCaseApplicationReceipts,
     ControlledCaseAssessmentCheckpoint, ControlledCaseSettlementCheckpoint,
     ControlledCaseApprovalResultCheckpoint, ControlledCaseApprovalProjectionCheckpoint, ControlledCaseApprovalApplicationCheckpoint,
+    ControlledCaseApprovalAssessmentCheckpoint,
 )
 from src.schemas.framework_approval import approval_value_hash
 
@@ -28,6 +29,7 @@ class ControlledCaseProjectionSource:
     locked: object
     owner: object
     checkpoint: object
+    original_input: object | None = field(default=None, repr=False, compare=False)
 
     @property
     def source_manifest(self):
@@ -73,7 +75,7 @@ def lock_result_source(cur, settings, owner, *, controlled_case_native=None, con
     result = reader.read_in_transaction(cur, owner, original, controlled_case_native)
     require_retained_case_asset(cur, settings, owner, original, checkpoint,
         FrameworkRuntimeResult.from_result(result).model_dump(mode="json"))
-    return ControlledCaseProjectionSource(locked, owner, checkpoint), task
+    return ControlledCaseProjectionSource(locked, owner, checkpoint, original_input=original), task
 
 
 def source_input_message_id(source):
@@ -107,7 +109,9 @@ def save_projection_manifest(cur, settings, source, manifest, *, message_version
         completed = "application_projection_commit" in values
         parts = (ControlledCaseApplicationReceipts if completed else ControlledCaseProjectionReceipts).model_validate(values)
         if isinstance(source.checkpoint, ControlledCaseApprovalResultCheckpoint):
-            reader, version = ((ControlledCaseApprovalApplicationCheckpoint, 11) if completed
+            reader, version = ((ControlledCaseApprovalAssessmentCheckpoint, 12)
+                if isinstance(source.checkpoint, ControlledCaseAssessmentCheckpoint)
+                else (ControlledCaseApprovalApplicationCheckpoint, 11) if completed
                 else (ControlledCaseApprovalProjectionCheckpoint, 10))
         else:
             reader = (ControlledCaseAssessmentCheckpoint if isinstance(source.checkpoint, ControlledCaseAssessmentCheckpoint)
@@ -123,7 +127,7 @@ def save_projection_manifest(cur, settings, source, manifest, *, message_version
         logger.info("controlled_case_projection_parts_recorded", extra={"task_id": source.owner.task_id,
             "run_item_id": checkpoint.admission.run_item_id, "checkpoint_version": version,
             "application_commit_in_transaction": completed, "run_item_completed": False})
-        return ControlledCaseProjectionSource(source.locked, source.owner, checkpoint)
+        return replace(source, checkpoint=checkpoint)
     from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
 
     updated = validate_message_stage(source.model_copy(update={"schema_version": max(message_version, source.schema_version),

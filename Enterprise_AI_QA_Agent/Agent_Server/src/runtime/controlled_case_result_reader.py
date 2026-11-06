@@ -49,6 +49,14 @@ class ControlledCaseResultReader:
         if caps.controlled_case_checkpoint_max_version < 11:
             raise TaskDeferred("framework_case_checkpoint_format_unavailable")
 
+    def require_approval_assessment_available(self):
+        """Availability of the original evaluator, not formal completion."""
+        caps = self._capabilities
+        if caps is None or not caps.controlled_case_approval_assessment_available:
+            raise TaskDeferred("framework_case_approval_assessment_unavailable")
+        if caps.controlled_case_checkpoint_max_version < 12:
+            raise TaskDeferred("framework_case_checkpoint_format_unavailable")
+
     def original_input_in_transaction(self, cur, owner, locked, task):
         """Resolve the real producer and frozen root; never fabricate a Task.
 
@@ -73,7 +81,7 @@ class ControlledCaseResultReader:
         _require(saved.task == task and saved.case.attempt.id == locked.attempt.id,
             "Controlled approval result changed its original physical producer")
         progress = ControlledCaseApprovalProgress(continuation)
-        retained = read_result_checkpoint(locked.attempt) if locked.attempt.checkpoint_version in {9, 10, 11} else None
+        retained = read_result_checkpoint(locked.attempt) if locked.attempt.checkpoint_version in {9, 10, 11, 12} else None
         if retained is None:
             current = continuation._submission.current_wait_in_transaction(cur, saved.origin_command, saved.case,
                 saved.session, saved.owner, saved.wait, saved.origin, caps)

@@ -235,7 +235,7 @@ async def test_partial_snapshot_is_schema10_and_reuses_original_snapshot_receipt
 
 def test_finalization_is_default_off_separate_from_result_and_format_support():
     caps = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
-    assert caps.controlled_case_checkpoint_max_version == 11
+    assert caps.controlled_case_checkpoint_max_version == 12
     assert not caps.controlled_case_approval_finalization_available and not caps.controlled_case_approval_result_available
 
 

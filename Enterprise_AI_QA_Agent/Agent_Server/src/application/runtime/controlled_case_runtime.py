@@ -314,9 +314,13 @@ class ControlledCaseRuntime:
                         approval_continuations=continuation, capabilities=capabilities)
                     runtime_result, state = projected, deepcopy(projected.state)
                     if self._sessions is not None and capabilities.controlled_case_approval_finalization_available:
+                        result_reader = ControlledCaseResultReader(executor._tasks,
+                            approval_continuations=continuation, capabilities=capabilities)
                         conversation_response = await self._sessions.finalize_controlled_case_result(owner,
-                            native=outcome.native_terminal, controlled_case_reader=ControlledCaseResultReader(
-                                executor._tasks, approval_continuations=continuation, capabilities=capabilities))
+                            native=outcome.native_terminal, controlled_case_reader=result_reader)
+                        if self._assessments is not None and capabilities.controlled_case_approval_assessment_available:
+                            assessment_asset = await self._assessments.freeze(owner,
+                                native=outcome.native_terminal, controlled_case_reader=result_reader)
                 # A pending outcome still needs its explicit re-park port.
                 # Session application alone is not Assessment/settlement.
                 return
@@ -371,7 +375,9 @@ class ControlledCaseRuntime:
                     records = deepcopy(state["tool_results"])
                 else:
                     approval_wait_receipt = await self._approval_waits.park(settlement_owner, proposals=proposals)
-        if self._settlements is not None and assessment_asset is not None:
+        if self._settlements is not None and assessment_asset is not None and not approval:
+            # Approval Assessment keeps its preparation-only scope. The first
+            # case_execute settlement port cannot settle a physical successor.
             # The executor has drained/closed its original event sink. Do not
             # clear the Session lease inside project(), while that sink can
             # still be writing. Re-enter only the captured identity; the atomic
