@@ -1284,6 +1284,30 @@ native／账本／应用与Assessment，只读原件，不构造live owner或依
 不适用跳过，对应PG场景通过；完整矩阵、原失败与49项新专项见实施记录§234，不能
 把本步原子收尾当成全v4已上线。
 
+### 审批后继失租观察及只读原件（§235）
+
+内部`ControlledCaseApprovalContinuations.observe_expired(delivery, capabilities=...)`
+只沿原command／admission／outbox／root wait和Worker journal核对原物理producer，
+在全部等待读取之后用DB clock核Session／owner／正式RunItem三租约；任一真实到期才
+复用Task状态事务记`recovery_required/execution_owner_expired`并清原Session租约。
+`controlled_case_approval_expiry_observation_available`独立默认false，不改上限13。
+返回普通`AgentTaskRecord`，不暴露lease／执行owner；合法原观察可只读重入。
+`execution_returned=false`只表明未确认Worker返回，不表示外部进程已停止。
+Task或Session原控制意图为interrupt／cancel时拒绝覆盖；Session拒绝记录
+`controlled_case_approval_expiry_control_rejected`和`recovery_reason=session_stop_intent`。
+
+原`read_expired_assessment`／`read_expired_memory`显式接收`controlled_case_reader`，
+审批来源和终态ACK共用原continuation锁定读取，不把approval伪装成首次case_execute。
+读取重新核claim／epoch／非returned失租边界及原native／result／application／Assessment，
+不隐式观察、不claim／续租／重评／执行或写入；返回scope不变，不授予恢复／结算／补偿权。
+Memory仍用原冻结plan／execution及物理行对账算法，不因透传reader便宣布派生效果完成。
+
+新专项44项通过；同75个完整文件以逐文件独立进程串行执行，合计2957通过、2项
+内存后端不适用skip，对应PG变体通过。之前两次单进程整组各有1项超时失败，
+未宣称该波动已修复；实际红绿、隔离策略和完整证据见实施记录§235。未接通approval恢复admission／
+claim／complete，没有新增公共HTTP、DDL、main／CLI／Dispatcher装配或生产开关。
+§234终态ACK和首次case原端口仍保留原约束，格式支持不等于新执行许可。
+
 ### 原路由与恢复验证
 
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。

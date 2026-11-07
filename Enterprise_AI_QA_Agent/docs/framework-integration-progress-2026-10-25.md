@@ -11891,3 +11891,78 @@ $files = Get-Content ../.codex-logs/e234-affected-files.txt
 精确提交18个本轮相关文件：10产品、6测试（新49项及5个既有格式上限断言）、路由说明及本实施记录；new test只单文件force-add，不改ignore。用户v3及其他工作、日志／探针／环境／缓存均不暂存，不push／PR。提交信息`【feat】接通审批后继唯一原子结算与终态确认`，实际ID以Git和交付为准。
 
 下一步补齐审批后继失租Assessment原件读取／结算接管，继续复用现有恢复内核且不重置前序终态；新批次停车、新格式独立Worker故障窗口、真实供应商／领域Runner、main lifespan、全量前后端、双制品／一致备份恢复及全v4其他模式／E3／E4／性能出口仍未完成。§215风险保持，完整goal仍active。整体剩余仍粗估 **4–8周有效开发／验收**，人工与环境等待另计，不承诺固定完成日期。
+
+## §235　审批后继失租观察及原Assessment／Memory只读入口（v4 §10.1／§12.1＋A3；子步验收通过，整组波动保留）
+
+续接§234提交`3676ba37c9aae65a09241e650c37a554fc98fdca`。本轮只处理真实审批producer失租的记录及原件读取，不把观察或原Assessment升为恢复／结算许可，不重置前序Task或正式逻辑Attempt。用户v3保持原样、不暂存；不改时钟／chronyd，不再运行内核跟踪，不重启PG／Redis、不付费、不升级依赖、不启生产路由。
+
+### 依据与共用边界
+
+现有`ControlledCaseApprovalContinuations._claim`拒绝失租Task重领，但没有专用入口把真实到期的审批producer记为`recovery_required`。若测试直接改这个终态，会跳过真实Worker活动边界，不能证明失租来源。依据原`PostgresAgentTaskStore._update_status`／`_interrupt_expired_session`和`read_worker_activity` → 在原continuation的严格command／admission／outbox／root wait锁定读取之后，核精确物理Task／AgentAttempt／owner及正式RunItem身份，全部等待读取结束后再以DB clock核Session／owner／formal三项原租约；任一真实失效才沿原Task事务记录`execution_owner_expired`并清原Session租约。
+
+独立`controlled_case_approval_expiry_observation_available`默认false；不改持久格式或上限13。新`observe_expired`返回普通`AgentTaskRecord`，不返回token或执行owner；原Worker journal明确`execution_returned=false`，只证明失租观察，不证明进程停止。已有合法观察可只读重入，不依赖writer开关；仍执行、身份漂移或显式interrupt不伪造为本scope。
+
+原`ControlledCaseSettlements.read_expired_assessment`／`read_expired_memory`显式接收原`controlled_case_reader`，与终态ACK共用delivery source解析。首次仍走原`lock_case_delivery`；approval沿原continuation `_locked`保留真实producer及root reservation，并核实际claim／epoch／非returned失租边界。原native、完整消息、账本、ToolJob／artifact、result、应用提交、必需观察及Assessment核对不删；Memory继续复用原冻结plan／execution与物理行对账算法。读取不隐式观察、不构造`RuntimeExecutionOwner`、不重评、不写或补偿。None参数保留原调用方式，避免破坏既有首次消费端口／测试替身。
+
+### TDD与当前验证状态
+
+固定`E:\MiniConda3\envs\Agent\python.exe`，cwd为`Agent_Server`；每条pytest前ProcessOnly清UV，PG=1、其余实际live=0、diagnostics=1、UTF8。`e235-expiry-red.log`实际 **1 failed、48.76秒、exit1**：真实审批、Session提交和Assessment准备后观察实际失租，在缺少`observe_expired`处失败。最小接线后`e235-expiry-green.log`实际 **1 passed、47.57秒、exit0**，原Assessment读取不改变正式Attempt／前序Task／native原件，不重跑本地handler或模型。
+
+新专项覆盖三租约、默认关闭、live／foreign／interrupt拒绝、仅一次观察、只读无owner／writer、事务回滚／丢ACK／取消等待者、原件漂移与历史格式、failed／blocked原判、单审批7及并发观察／读者。原session99780仍在执行，尚无最终结果；运行期间不改src／tests，不另起pytest。审批派生Memory实际完整／缺行／写失败场景尚须补测，不能用端口透传声明已验收。随后仍须静态、完整消费矩阵、冻结前后摘要和精确提交。
+
+现有`ControlledCaseSettlementRecovery`／`ControlledCaseRecoverySettlement`尚未接入approval失租来源；后者仍从物理origin取首次输入并重构`case_execute`。本步只读入口不放宽此限制，下一子步须继续扩展同一恢复内核，不另造结算器。新批次、独立Worker新格式故障窗口及完整v4其他出口仍保留；完整goal继续active，整体剩余仍粗估4–8周有效开发／验收，等待另计。
+
+### 原30项专项终态与派生Memory扩大验证
+
+原session99780已终态，`e235-expiry-full.log`实际 **30 passed、1127.87秒（18:47）、exit0，无skip／deselect**。随后基于真实`approval_assessment_ready`执行并保存原结果，配置原PG Memory／Observation服务，沿同一Session finalizer和Assessment准备，再观察真实失租，不在夹具中伪造`recovery_required`或派生执行结果。新核心`e235-memory-first.log`实际 **1 passed、65.12秒、exit0**：多条真实派生Memory物理行及原回执核验完成；禁止构造执行owner、原finalizer／Memory执行器和所有相关写者后，重复读取仍等于原结果，数据库完整摘要不变。
+
+新增Memory场景包括五种真实物理行缺失／漂移、第一／第二行事务写后实际抛错回滚、必需观察缺失拒绝、缺原reader拒绝和并发只读；写失败复用原`session.post_commit_effect_failed`，不把异常吞成completed或授权补写。原30项和新增11项组成同一完整文件，日志`e235-expiry-expanded.log`正在执行，**尚无最终结果**。src／tests在运行期间冻结；之后仍须全部直接消费矩阵、静态、前后摘要与精确提交，不以核心1项替代扩大验收。此处仍是固定官方框架、真实隔离PG／Redis及本地HTTP／handler的进程内审批链路，不冒充真实供应商／领域Runner或新格式独立Worker强杀。
+
+### 扩大专项终态与真实Session中断意图反例
+
+原session18146已终态，`e235-expiry-expanded.log`实际 **41 passed、1701.27秒（28:21）、exit0，无skip／deselect**。原30项和全部11项审批派生Memory完整／漂移／真实写失败等均通过。
+
+继续审阅发现观察入口只看Task的`interrupt_requested`，遗漏Session已持久化的控制意图。新增反例沿真实`SessionService.interrupt_session`写入`interrupt_requested`，验证Task原标记尚未更新后再让原租约失效。第一轮`e235-interrupt-red.log`实际1 failed、23.50秒，因小怪错误地从不公开此字段的`AgentTaskExecution`读取该标记而提前失败，不计为产品缺陷证据；改为只读真实Task行后，`e235-interrupt-contract-red.log`实际 **1 failed、21.09秒、exit1**，确为目标`DID NOT RAISE`：原观察会覆盖中断意图。
+
+依据已有`ControlledCaseApprovalWaits._park`对Session控制状态的同事务规则 → 在新观察的原running分支中核`interrupt_requested/interrupted/cancelled`及Session cancelled，拒绝覆盖显式停止意图；既有合法失租观察的只读重入仍保留，不因它自己写下的interrupted标记被误拦。补Session取消状态／控制取消两项边界，与真实API反例及原五项拒绝例组成8项定向回归，日志`e235-interrupt-green.log`正在执行，尚无最终结果。未延长租约、不新造恢复状态或调度分支；完整文件现为44项，随后进入75个完整消费文件回归。
+
+### 最终字节冻结与完整消费矩阵
+
+原session70844已终态，`e235-interrupt-green.log`实际 **8 passed、268.53秒（4:28）、exit0，无skip／deselect**。随后把拒绝原因记为结构化`controlled_case_approval_expiry_control_rejected`、`recovery_reason=session_stop_intent`和`automatic_replay=false`，不记录lease／凭据；真实中断反例连同该日志断言在`e235-interrupt-log-green.log`实际 **1 passed、20.34秒、exit0**。原失败日志保留，最终当前文件44项将随完整矩阵一并执行，不沿用旧41项代表新字节通过。
+
+`e235-source-before.log`冻结src884个Python文件SHA256=`21c776919077dbaf01608ca67d3f89dded0ff843723a2c2df65a7d5db1ab1d5b`；tests704个SHA256=`f796c13a1b3e1fab7c02d2774e9cdb598fde689129615cdcdd3a0f84d44a4da4`。算法仍为排序相对路径＋NUL＋原始字节＋NUL。全src／tests的compileall、pip check实际exit0，No broken requirements found，见`e235-static-before.log`；ruff／mypy未安装，独立lint／typecheck未执行，不安装依赖。用户v3仍原SHA256，无pytest／multiprocessing残留后启动完整矩阵。
+
+引用核对覆盖原settlement／失租Assessment／Memory／恢复内核、历史ACK与取消等待者测试替身、新capability、approval continuation及完整审批历史读者；首次调用保持None时原签名，新审批读者显式传递，不扩大现有恢复权限。`e235-affected-files.txt`由§234原74个完整文件＋本轮新expiry文件组成75个唯一实际存在文件，未用-k／-x或排除必跑项：
+
+~~~powershell
+$files = Get-Content ../.codex-logs/e235-affected-files.txt
+& E:\MiniConda3\envs\Agent\python.exe -u -m pytest @files -q -rs --tb=short
+~~~
+
+原环境和每条pytest前ProcessOnly清UV保持，日志`e235-all-consumers.log`为本次扩大出口，**尚无最终结果**。运行期间src／tests冻结，不并发重启；终态后须核前后摘要／静态／用户v3、完整diff与精确暂存才可提交。本步不代替approval恢复接管或全v4验收。
+
+### 首轮75文件终态及原样失败复测
+
+原session60546已终态，`e235-all-consumers.log`实际 **1 failed、2956 passed、2 skipped、27148.34秒（7:32:28）、exit1，无deselect**。本轮44项同轮通过；失败为既有`test_framework_unsealed_result_reconstruction`的`reconcile_after_commit-None`独立Worker故障注入门超时，不允许忽略为通过。日志证明进程15292仍alive、退出码None，目标冷加载夹具实际27.859秒，随后已领取和进入只读checkpoint；等待原30秒门时到期。不能据此证明产品死锁或归因本轮失租端口，也不能宣称任何负载下都能在30秒内到门。两个skip仅原内存后端不适用的PG事务排序／跨进程投递变体，对应PostgreSQL变体通过。
+
+所有句柄终态且无pytest／multiprocessing残留后，`e235-source-after-first-consumers.log`核src884／tests704及两个摘要与冻结完全相同。保留首轮失败日志，不改src／tests、不加超时、不弱化断言，精确重跑原失败node：`e235-consumer-repro.log`实际 **1 passed、73.26秒、exit0，无skip／deselect**，call56.32秒。原样复测通过不等于修复原冷加载波动；§215已知环境风险继续保留，不改时钟／chronyd。当前字节尚须同75个完整文件再次验证，不以此单项取代完整出口。
+
+### 第二轮整组终态与进程隔离验证路线（2026-11-08）
+
+原session97289已终态，`e235-all-consumers-final.log`实际 **1 failed、2956 passed、2 skipped、24762.09秒（6:52:42）、exit1，无deselect**。首轮原Worker故障窗本轮通过，本轮44项再次通过；改为原`test_session_event_delivery` PostgreSQL跨独立进程SSE样本HTTP读取超时。两个HTTP客户端均已连接200，但在原15秒等待内没有收齐3条事件。现有fixture在连接之后才spawn导入同一重型测试模块，未单列冷启动边界；日志不能证明本次延迟确切发生在哪一条导入或写入，故不虚构根因、不称产品死锁，也不静默放宽超时。
+
+`e235-source-after-final-consumers.log`仍为原src884／tests704及相同摘要。保持字节和原断言不变，完整重跑两轮失败涉及的两个文件，`e235-consumer-failure-files.log`实际 **96 passed、2 skipped、693.71秒（11:33）、exit0，无failed／deselect**，两个skip仍仅内存后端不适用，PG跨进程SSE及所有原Worker故障窗在该轮通过。这不是一次75文件整组全绿，不覆盖两次实际失败。
+
+不进行第三次同方法的长整组重跑。改为同75个完整文件逐文件串行、每个文件独立固定Agent解释器进程，隔离跨文件的累计进程状态；这是验证隔离策略，不宣称已修复环境波动。每条pytest仍ProcessOnly清UV并使用相同live／diagnostics／UTF8约束，不改src／tests、租约、门超时、用例断言或原失败样本，不使用-k／-x／deselect，不在文件内失败重试。按原清单记录每个文件完整输出／exit，全部75个出口均须实际取得，失败继续如实保留。原两轮整组日志及该路线全部单文件日志均不覆盖、不提交。最终汇总、前后摘要及静态之后再判断可提交范围。
+
+### 隔离矩阵终态、静态及精确交付
+
+原session65421已终态，75个文件逐个独立pytest进程均exit0；审计`e235-isolated-manifest.jsonl`与原75文件清单顺序／数量完全一致，每个日志恰有一条终态汇总且exit0，没有文件重试或deselect。合计 **2957 passed、2 skipped、0 failed，pytest报告时长合计21270.04秒（5:54:30）**，见`e235-isolated-summary.log`。这是75个独立进程的总计，不冒充一次单进程整组绿色或该时长为完整shell墙钟。本轮expiry完整44项实际 **44 passed、2160.76秒、exit0**；此前两次整组失败的独立Worker故障窗和PG跨进程SSE均在本轮完整对应文件通过。两个skip仅`test_session_event_delivery`内存后端不适用变体，对应PG变体通过。原两次整组各一项超时仍保留，不宣称其波动已修复；跨文件同进程稳定性仍是明确限制。
+
+`e235-source-after-isolated.log`与最初冻结、两次整组之后的src884／tests704及两个摘要完全一致，没有在运行中改src／tests。全src／tests的compileall、pip check再次exit0，No broken requirements found；ruff／mypy未安装，独立lint／typecheck未执行。pytest／multiprocessing残留0、用户v3仍原SHA256，见`e235-static-final.log`。核对共享delivery source、所有失租端口／恢复消费者与monkeypatch签名、独立默认关闭capability及审批历史来源；本轮相关diff --check通过。
+
+交付对应：v4 §10.1／§12.1＋A3 → §235 → 原Task／Worker journal事务内真实三租约失效观察、Session停止意图保留、原Assessment／Memory显式只读reader → 接线1红／1绿、原30绿、Memory核心1绿／完整41绿、测试DTO误用失败保留、真实中断1红／8绿／日志1绿、两次整组失败及原样复测、75文件隔离2957通过及2项不适用skip、静态／摘要 → **仅失租观察和原件只读已验证**。新approval场景为固定官方框架、真实隔离PG／Redis及本地HTTP／handler的进程内调用，不冒充该新scope独立Worker强杀、真实供应商／领域Runner或生产部署验收。
+
+精确提交6个本轮相关文件：3产品、1新44项测试、路由说明及本实施记录。新test按既有ignore仅单文件force-add，不改ignore；用户v3、日志／探针／环境／缓存和其他工作均排除，不push／PR。提交信息`【feat】保留审批后继失租事实并开放原件只读`，实际ID以Git和交付为准。
+
+下一步沿现有`ControlledCaseSettlementRecovery`／`ControlledCaseRecoverySettlement`把approval真实origin和原root输入接入仅结算admission／claim／complete／ACK，保留原终态与完整审批谱系，不另造结算器。新批次停车、新格式独立Worker故障窗、同进程整组稳定性、main lifespan、真实供应商／领域Runner、全量前后端、双制品／一致备份恢复及全v4其他模式／E3／E4／性能出口仍未完成。§215风险保持，完整goal仍active；整体剩余仍粗估 **4–8周有效开发／验收**，环境及人工等待另计，不承诺日期。

@@ -21,6 +21,7 @@ from src.runtime.framework_approval_continuation import FrameworkApprovalContinu
 from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction, lock_owner_row
 from src.runtime.task_deferred import TaskDeferred
+from src.schemas.agent_task import AgentTaskRecord
 from src.schemas.controlled_case_approval_submission import ControlledCaseApprovalAdmission
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_tool_projection import TOOL_PROJECTION_KEY
@@ -34,6 +35,26 @@ logger = logging.getLogger(__name__)
 def _require(condition, message):
     if not condition:
         raise FrameworkApprovalRecoveryRequired(message)
+
+
+def read_approval_worker_original(cur, settings, task, attempt, owner_epoch):
+    """Same Worker journal, including its non-returned loss boundary.
+
+    No upstream counterpart (checked: atomic wait's _worker_fact and shared
+    read_worker_activity): a lost Worker has no confirmed parking/return.
+    """
+    from src.runtime.framework_worker_activity import read_worker_activity
+
+    cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE session_id=%s "
+        "AND payload->>'task_id'=%s AND type LIKE 'agent_task.%%' ORDER BY event_sequence FOR SHARE",
+        (task["session_id"], task["id"]))
+    events = cur.fetchall()
+    journal = read_worker_activity(task, [attempt], events)[attempt["id"]]
+    claims = [event for event in events if event["type"] == "agent_task.claimed"]
+    _require(journal is not None and journal.origin_observed and len(claims) == 1
+        and claims[0]["payload"].get("owner_epoch") == owner_epoch,
+        "Controlled approval has no matching original Worker claim journal")
+    return journal
 
 
 def require_owner_admission(row, owner):
@@ -74,6 +95,69 @@ class ControlledCaseApprovalContinuations:
     def __init__(self, submission):
         self._submission, self._tasks = submission, submission._tasks
         self._settings = self._tasks._settings
+
+    async def observe_expired(self, delivery, *, capabilities):
+        """Record known lease loss only; no claim, stop proof or replay."""
+        command = deepcopy(capabilities.require_command_format(delivery))
+        _require(command.operation == "case_approval", "Formal expiry observation requires its approval delivery")
+        capabilities.require_runtime_artifact(command.runtime_binding)
+        return await self._run("observe_expired", self._observe_expired, command.task_id, command.runtime_binding,
+            command, capabilities)
+
+    def _observe_expired(self, command, capabilities):
+        tasks = self._tasks
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            configure_runtime_owner_transaction(cur, self._settings)
+            saved = self._locked(cur, command, capabilities)
+            task, owner, case = saved.task, saved.owner, saved.case
+            cur.execute(f"SELECT * FROM {tasks._attempts} WHERE id=%s FOR UPDATE", (task["attempt_id"],))
+            attempt = cur.fetchone()
+            _require(attempt is not None and not task["interrupt_requested"]
+                and (task["attempt_id"], task["worker_id"], task["lease_token"])
+                    == (owner["attempt_id"], owner["worker_id"], owner["owner_token"])
+                and owner["task_id"] == task["id"]
+                and (attempt["task_id"], attempt["worker_id"], attempt["lease_token"], attempt["attempt_no"])
+                    == (task["id"], task["worker_id"], task["lease_token"], task["attempt_no"])
+                and (case.item.lease_owner, case.attempt.worker_id, case.item.lease_token, case.attempt.lease_token,
+                    case.item.attempt_no, case.attempt.attempt_no, case.attempt.recovered_from_attempt_id)
+                    == (task["worker_id"], task["worker_id"], case.lease.lease_token, case.lease.lease_token,
+                        case.lease.attempt_no, case.lease.attempt_no, None),
+                "Controlled approval expiry differs from its original physical/formal owner")
+            journal = read_approval_worker_original(cur, self._settings, task, attempt, owner["owner_epoch"])
+            if task["status"] == "recovery_required":
+                _require(attempt["status"] == owner["execution_state"] == "recovery_required"
+                    and task["error_code"] == attempt["error_code"] == "execution_owner_expired"
+                    and attempt["finished_at"] is not None and not journal.events[-1].execution_returned,
+                    "Controlled approval expiry has no original non-returned observation")
+                return AgentTaskRecord.model_validate(task)
+            if not capabilities.controlled_case_approval_expiry_observation_available:
+                raise TaskDeferred("framework_case_approval_expiry_observation_unavailable")
+            metadata = saved.session["metadata"]
+            control_state = (metadata.get("control") or {}).get("control_state")
+            if saved.session["status"] == "cancelled" or control_state in {"interrupt_requested", "interrupted", "cancelled"}:
+                logger.warning("controlled_case_approval_expiry_control_rejected", extra={
+                    "task_id": task["id"], "binding_id": command.runtime_binding.binding_id,
+                    "session_status": saved.session["status"], "control_state": control_state,
+                    "recovery_reason": "session_stop_intent", "automatic_replay": False})
+                _require(False, "Controlled approval expiry conflicts with Session/control stop intent")
+            _require(task["status"] == attempt["status"] == owner["execution_state"] == "running"
+                and case.item.status == case.attempt.status == "running" and case.item.result_id is None
+                and attempt["finished_at"] is None and task["result_payload"] is task["error_code"] is None
+                and metadata.get("turn_lease_turn_id") == command.turn_id
+                and metadata.get("turn_lease_token") == task["lease_token"]
+                and metadata.get("turn_lease_expires_at") is not None and owner["expires_at"] is not None
+                and case.item.lease_expires_at is not None,
+                "Controlled approval expiry requires its original running, unreturned scope")
+            # All potentially waiting original/Worker reads precede this clock.
+            cur.execute("SELECT NOT (%s::timestamptz > clock_timestamp() AND %s::timestamptz > clock_timestamp() "
+                "AND %s::timestamptz > clock_timestamp()) AS expired",
+                (metadata["turn_lease_expires_at"], owner["expires_at"], case.item.lease_expires_at))
+            if cur.fetchone()["expired"] is not True:
+                raise TaskDeferred("framework_case_approval_owner_still_live")
+            tasks._update_status(cur, task, "recovery_required", None, "execution_owner_expired")
+            tasks._interrupt_expired_session(cur, task)
+            cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s", (task["id"],))
+            return AgentTaskRecord.model_validate(cur.fetchone())
 
     async def claim(self, delivery, *, worker_id, capabilities):
         command = deepcopy(capabilities.require_command_format(delivery))

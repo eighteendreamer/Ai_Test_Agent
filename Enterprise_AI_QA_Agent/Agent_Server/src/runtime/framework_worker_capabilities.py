@@ -64,6 +64,7 @@ class FrameworkWorkerCapabilities:
     controlled_case_approval_finalization_available: bool = False
     controlled_case_approval_assessment_available: bool = False
     controlled_case_approval_settlement_available: bool = False
+    controlled_case_approval_expiry_observation_available: bool = False
 
     @classmethod
     def from_artifact(cls, *, deepagents_available: bool):

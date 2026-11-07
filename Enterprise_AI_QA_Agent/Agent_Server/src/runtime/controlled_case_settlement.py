@@ -91,7 +91,7 @@ class ControlledCaseSettlements:
             "result_id": receipt.result_id, "settlement_sha256": receipt.receipt_sha256, "automatic_replay": False})
         return receipt
 
-    async def read_expired_assessment(self, delivery, *, capabilities):
+    async def read_expired_assessment(self, delivery, *, capabilities, controlled_case_reader=None):
         """Read the retained assessment, not a recovery/settlement grant.
 
         The original execution owner is deliberately not reconstructed. The
@@ -103,7 +103,8 @@ class ControlledCaseSettlements:
             command = deepcopy(capabilities.require_command_format(delivery))
             scope["task_id"] = command.task_id
             capabilities.require_runtime_artifact(command.runtime_binding)
-            asset = await asyncio.to_thread(self._expired_assessment_original, command, capabilities)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+            asset = await asyncio.to_thread(self._expired_assessment_original, command, capabilities, **source_options)
         except (Exception, asyncio.CancelledError) as exc:
             logger.warning("controlled_case_expired_assessment_unsettled", extra={**scope,
                 "error_type": type(exc).__name__, "recovery_reason": "expired_assessment_originals_unsettled",
@@ -113,21 +114,23 @@ class ControlledCaseSettlements:
             "run_item_id": asset.run_item_id, "assessment_sha256": asset.asset_sha256, "automatic_replay": False})
         return asset
 
-    def _expired_assessment_original(self, command, capabilities):
+    def _expired_assessment_original(self, command, capabilities, *, controlled_case_reader=None):
         settings = self._tasks._settings
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, settings)
-            _, asset = self._expired_assessment_source(cur, command, capabilities)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+            _, asset = self._expired_assessment_source(cur, command, capabilities, **source_options)
             return asset
 
-    async def read_expired_memory(self, delivery, *, capabilities):
+    async def read_expired_memory(self, delivery, *, capabilities, controlled_case_reader=None):
         """Reconcile derived Memory only; never grant compensation or settlement."""
         scope = {"operation": "expired_memory_read"}
         try:
             command = deepcopy(capabilities.require_command_format(delivery))
             scope["task_id"] = command.task_id
             capabilities.require_runtime_artifact(command.runtime_binding)
-            result = await asyncio.to_thread(self._expired_memory_original, command, capabilities)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+            result = await asyncio.to_thread(self._expired_memory_original, command, capabilities, **source_options)
         except (Exception, asyncio.CancelledError) as exc:
             logger.warning("controlled_case_expired_memory_unsettled", extra={**scope,
                 "error_type": type(exc).__name__, "recovery_reason": "expired_memory_originals_unsettled",
@@ -138,23 +141,36 @@ class ControlledCaseSettlements:
             "automatic_replay": False})
         return result
 
-    def _expired_memory_original(self, command, capabilities):
+    def _expired_memory_original(self, command, capabilities, *, controlled_case_reader=None):
         from src.runtime.framework_turn_memory_projection import read_source_memory_reconciliation
 
         settings = self._tasks._settings
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, settings)
-            source, _ = self._expired_assessment_source(cur, command, capabilities)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+            source, _ = self._expired_assessment_source(cur, command, capabilities, **source_options)
             return read_source_memory_reconciliation(cur, settings, source, source.owner)
 
-    def _expired_assessment_source(self, cur, command, capabilities):
+    def _lock_delivery_source(self, cur, command, capabilities, *, controlled_case_reader=None):
+        """The same original delivery scope for terminal ACK and lost reads."""
+        if command.operation == "case_approval":
+            reader = self._result_reader(controlled_case_reader)
+            continuation = reader._approval_continuations
+            _require(continuation is not None and continuation._settings == self._tasks._settings,
+                "Controlled approval source requires its original history reader")
+            saved = continuation._locked(cur, command, capabilities)
+            return saved.case, saved.task
+        return lock_case_delivery(cur, self._tasks, command, capabilities)
+
+    def _expired_assessment_source(self, cur, command, capabilities, *, controlled_case_reader=None):
         """Verify the lost producer and all required facts in the caller's transaction."""
         from src.runtime.framework_event_completion import original_checkpoint_source
         from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 
         tasks, settings = self._tasks, self._tasks._settings
         session = tasks._lock_session(cur, command.session_id)
-        case, row = lock_case_delivery(cur, tasks, command, capabilities)
+        source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+        case, row = self._lock_delivery_source(cur, command, capabilities, **source_options)
         checkpoint = read_result_checkpoint(case.attempt)
         _require(isinstance(checkpoint, ControlledCaseAssessmentCheckpoint)
             and not isinstance(checkpoint, ControlledCaseSettlementCheckpoint),
@@ -166,10 +182,16 @@ class ControlledCaseSettlements:
             and task["error_code"] == attempt["error_code"] == "execution_owner_expired"
             and attempt["finished_at"] is not None and not task["interrupt_requested"],
             "Controlled assessment producer is not an expired execution original")
+        if command.operation == "case_approval":
+            from src.runtime.controlled_case_approval_continuation import read_approval_worker_original
+
+            journal = read_approval_worker_original(cur, settings, task, attempt, source.owner_epoch)
+            _require(not journal.events[-1].execution_returned,
+                "Controlled expired approval was incorrectly declared returned")
         case.store._lock_run(cur, case.item.run_id)
         PostgresFrameworkModelCalls(settings).require_worker_compatibility(cur, command.runtime_binding,
             capabilities, require_budget=False)
-        asset = self._application_assessment_original(cur, source, None, case, session, task, checkpoint)
+        asset = self._application_assessment_original(cur, source, None, case, session, task, checkpoint, **source_options)
         return ControlledCaseProjectionSource(case, source, checkpoint), asset
 
     def _delivery_original(self, command, capabilities, *, controlled_case_reader=None):
@@ -180,15 +202,8 @@ class ControlledCaseSettlements:
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, settings)
             session = tasks._lock_session(cur, command.session_id)
-            if command.operation == "case_approval":
-                reader = self._result_reader(controlled_case_reader)
-                continuation = reader._approval_continuations
-                _require(continuation is not None and continuation._settings == settings,
-                    "Controlled approval settlement ACK requires its original history reader")
-                saved = continuation._locked(cur, command, capabilities)
-                case, row = saved.case, saved.task
-            else:
-                case, row = lock_case_delivery(cur, tasks, command, capabilities)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+            case, row = self._lock_delivery_source(cur, command, capabilities, **source_options)
             checkpoint = read_result_checkpoint(case.attempt)
             if (isinstance(checkpoint, ControlledCaseAssessmentCheckpoint)
                 and not isinstance(checkpoint, ControlledCaseSettlementCheckpoint) and case.item.result_id is not None):
