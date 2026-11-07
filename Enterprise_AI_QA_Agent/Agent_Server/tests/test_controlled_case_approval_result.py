@@ -158,7 +158,7 @@ async def test_two_serial_parents_survive_last_sibling_result_retention(pending_
 
 def test_result_writer_stays_default_off_independent_of_historical_codec():
     caps = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
-    assert caps.controlled_case_checkpoint_max_version == 12 and not caps.controlled_case_approval_result_available
+    assert caps.controlled_case_checkpoint_max_version == 13 and not caps.controlled_case_approval_result_available
 
 
 @pytest.mark.asyncio

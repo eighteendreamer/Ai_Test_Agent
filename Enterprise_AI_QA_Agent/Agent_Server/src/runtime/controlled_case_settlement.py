@@ -24,9 +24,10 @@ from src.runtime.framework_projection_source import ControlledCaseProjectionSour
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, assert_runtime_owner, lock_owner_row
 from src.schemas.controlled_case_admission import (
     ControlledCaseAssessmentCheckpoint, ControlledCaseSettlementCheckpoint, read_result_checkpoint,
+    ControlledCaseApprovalAssessmentCheckpoint, ControlledCaseApprovalSettlementCheckpoint,
 )
 from src.schemas.controlled_case_settlement import ControlledCaseSettlementReceipt
-from src.schemas.controlled_case_task_input import parse_controlled_case_task_input, ControlledCaseFinalizationTaskInputAsset
+from src.schemas.controlled_case_task_input import ControlledCaseFinalizationTaskInputAsset
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_runtime_result import FrameworkRuntimeResult
 from src.schemas.session import ExecutionEvent
@@ -55,26 +56,33 @@ class ControlledCaseSettlements:
         self._tasks = tasks
         self._assessments = ControlledCaseAssessments(tasks)
 
-    async def complete(self, owner, *, native):
-        return await self._run(owner, native, create=True)
+    async def complete(self, owner, *, native, controlled_case_reader=None):
+        return await self._run(owner, native, create=True, controlled_case_reader=controlled_case_reader)
 
-    async def load(self, owner, *, native):
+    async def load(self, owner, *, native, controlled_case_reader=None):
         """Read only an already proven atomic settlement; never create/repair it."""
-        return await self._run(owner, native, create=False)
+        return await self._run(owner, native, create=False, controlled_case_reader=controlled_case_reader)
+
+    def _result_reader(self, controlled_case_reader):
+        reader = controlled_case_reader if controlled_case_reader is not None else ControlledCaseResultReader(self._tasks)
+        _require(isinstance(reader, ControlledCaseResultReader) and reader._tasks._settings == self._tasks._settings,
+            "Controlled settlement requires its explicit original storage reader")
+        return reader
 
     async def ensure_recovery(self, delivery, *, capabilities):
         from src.runtime.controlled_case_settlement_recovery import ControlledCaseSettlementRecovery
 
         return await ControlledCaseSettlementRecovery(self._tasks).ensure(delivery, capabilities=capabilities)
 
-    async def acknowledge_delivery(self, delivery, *, capabilities):
+    async def acknowledge_delivery(self, delivery, *, capabilities, controlled_case_reader=None):
         """ACK persisted originals, without acquiring/reconstructing a live owner."""
         scope = {"operation": "terminal_delivery_ack"}
         try:
             command = deepcopy(capabilities.require_command_format(delivery))
             scope["task_id"] = command.task_id
             capabilities.require_runtime_artifact(command.runtime_binding)
-            receipt = await asyncio.to_thread(self._delivery_original, command, capabilities)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+            receipt = await asyncio.to_thread(self._delivery_original, command, capabilities, **source_options)
         except (Exception, asyncio.CancelledError) as exc:
             logger.warning("controlled_case_settlement_unsettled", extra={**scope, "error_type": type(exc).__name__,
                 "recovery_reason": "settlement_read_unsettled", "automatic_replay": False})
@@ -164,7 +172,7 @@ class ControlledCaseSettlements:
         asset = self._application_assessment_original(cur, source, None, case, session, task, checkpoint)
         return ControlledCaseProjectionSource(case, source, checkpoint), asset
 
-    def _delivery_original(self, command, capabilities):
+    def _delivery_original(self, command, capabilities, *, controlled_case_reader=None):
         from src.runtime.framework_event_completion import original_checkpoint_source
         from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 
@@ -172,7 +180,15 @@ class ControlledCaseSettlements:
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, settings)
             session = tasks._lock_session(cur, command.session_id)
-            case, row = lock_case_delivery(cur, tasks, command, capabilities)
+            if command.operation == "case_approval":
+                reader = self._result_reader(controlled_case_reader)
+                continuation = reader._approval_continuations
+                _require(continuation is not None and continuation._settings == settings,
+                    "Controlled approval settlement ACK requires its original history reader")
+                saved = continuation._locked(cur, command, capabilities)
+                case, row = saved.case, saved.task
+            else:
+                case, row = lock_case_delivery(cur, tasks, command, capabilities)
             checkpoint = read_result_checkpoint(case.attempt)
             if (isinstance(checkpoint, ControlledCaseAssessmentCheckpoint)
                 and not isinstance(checkpoint, ControlledCaseSettlementCheckpoint) and case.item.result_id is not None):
@@ -187,10 +203,11 @@ class ControlledCaseSettlements:
             case.store._lock_run(cur, case.item.run_id)
             PostgresFrameworkModelCalls(settings).require_worker_compatibility(cur, command.runtime_binding,
                 capabilities, require_budget=False)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
             return self._ack(cur, source, None, case, session, task, checkpoint,
-                (case, session, task, attempt, saved_owner))
+                (case, session, task, attempt, saved_owner), **source_options)
 
-    async def _run(self, owner, native, *, create):
+    async def _run(self, owner, native, *, create, controlled_case_reader=None):
         scope = {"task_id": getattr(owner, "task_id", None), "operation": "complete" if create else "load"}
         try:
             _require(owner is not None and owner.controlled_case_lease is not None and native is not None,
@@ -199,7 +216,8 @@ class ControlledCaseSettlements:
                 _require(owner == current_framework_owner() and current_graph_event_sink() is None,
                     "Controlled settlement requires its original owner after graph event drain")
             owner, native = deepcopy((owner, native))
-            receipt, reused = await asyncio.to_thread(self._material, owner, native, create)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+            receipt, reused = await asyncio.to_thread(self._material, owner, native, create, **source_options)
         except (Exception, asyncio.CancelledError) as exc:
             logger.warning("controlled_case_settlement_unsettled", extra={**scope, "error_type": type(exc).__name__,
                 "recovery_reason": "settlement_write_receipt_unknown" if create else "settlement_read_unsettled",
@@ -213,8 +231,16 @@ class ControlledCaseSettlements:
     def _lock(self, cur, owner):
         tasks, settings = self._tasks, self._tasks._settings
         session = tasks._lock_session(cur, owner.binding.session_id)
+        cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s", (owner.task_id,))
+        row = cur.fetchone()
+        _require(row is not None, "Controlled settlement original producer is missing")
+        root_task_id = owner.task_id
+        if row["operation"] == "case_approval":
+            from src.runtime.controlled_case_approval_continuation import require_owner_admission
+
+            root_task_id = require_owner_admission(row, owner)
         case = lock_case_execution(cur, settings, owner.controlled_case_lease,
-            task_id=owner.task_id, binding=owner.binding, require_active=False)
+            task_id=root_task_id, binding=owner.binding, require_active=False)
         task, attempt, saved_owner = self._lock_identity_rows(cur, owner)
         _require(task["lease_token"] == owner.owner_token,
             "Controlled settlement differs from its captured task lease")
@@ -239,8 +265,8 @@ class ControlledCaseSettlements:
         cur.execute(f"SELECT * FROM {tasks._attempts} WHERE id=%s FOR UPDATE", (owner.attempt_id,))
         attempt = cur.fetchone()
         _require(task is not None and attempt is not None, "Controlled settlement original task/attempt is missing")
-        _require((task["attempt_id"], task["worker_id"], task["operation"])
-            == (owner.attempt_id, owner.worker_id, "case_execute")
+        _require(task["operation"] in {"case_execute", "case_approval"}
+            and (task["attempt_id"], task["worker_id"]) == (owner.attempt_id, owner.worker_id)
             and (attempt["task_id"], attempt["worker_id"], attempt["lease_token"], attempt["attempt_no"])
             == (owner.task_id, owner.worker_id, task["lease_token"], task["attempt_no"])
             and (saved_owner["task_id"], saved_owner["attempt_id"], saved_owner["worker_id"],
@@ -269,13 +295,14 @@ class ControlledCaseSettlements:
         item_row = dict(cur.fetchone())
         cur.execute(f"SELECT * FROM {case.store._attempt_table} WHERE id=%s", (case.attempt.id,))
         attempt_row = dict(cur.fetchone())
-        # Hash all physical columns and the original schema5 preparation. Only
-        # the self-referential schema6 receipt envelope is normalized away.
+        # Hash the full original preparation family (5 or 12). Normalize only
+        # its self-referential settlement envelope, never the approval lineage.
         record = dict(attempt_row["record"])
         payload = dict(record["checkpoint_payload"])
+        version = 12 if isinstance(read_result_checkpoint(case.attempt), ControlledCaseApprovalAssessmentCheckpoint) else 5
         payload.pop("settlement", None)
-        payload["schema_version"] = 5
-        attempt_row["record"] = {**record, "checkpoint_version": 5, "checkpoint_payload": payload}
+        payload["schema_version"] = version
+        attempt_row["record"] = {**record, "checkpoint_version": version, "checkpoint_payload": payload}
         run = case.store._read_run(cur, case.item.run_id)
         cur.execute(f"SELECT status,count(*) AS n FROM {case.store._item_table} WHERE run_id=%s GROUP BY status",
             (case.item.run_id,))
@@ -310,12 +337,13 @@ class ControlledCaseSettlements:
         return {**hashes, **{key + "_sha256": _hash(value) for key, value in {
             "task": dict(task), "task_attempt": dict(attempt), "owner": dict(saved_owner), "task_event": dict(events[0])}.items()}}
 
-    def _ack(self, cur, owner, native, case, session, task, checkpoint, locked):
+    def _ack(self, cur, owner, native, case, session, task, checkpoint, locked, *, controlled_case_reader=None):
         receipt = checkpoint.settlement
         hashes = self._terminal_materials(cur, owner, locked, receipt.result_id)
         _require(all(getattr(receipt, key) == value for key, value in hashes.items()),
             "Controlled settlement original terminal rows changed")
-        self._application_assessment_original(cur, owner, native, case, session, task, checkpoint)
+        source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+        self._application_assessment_original(cur, owner, native, case, session, task, checkpoint, **source_options)
         event = settlement_event(receipt, checkpoint)
         cur.execute(f"SELECT * FROM {self._tasks._settings.database.postgres_event_table} WHERE id=%s FOR SHARE", (event.id,))
         row = cur.fetchone()
@@ -323,13 +351,14 @@ class ControlledCaseSettlements:
         _require_event_intent(row, event)
         return receipt
 
-    def _application_assessment_original(self, cur, owner, native, case, session, task, checkpoint):
+    def _application_assessment_original(self, cur, owner, native, case, session, task, checkpoint, *, controlled_case_reader=None):
         """Shared facts only, after the caller verifies its scoped originals.
 
         Both terminal ACK and lost-producer reads use the same native/result/
         application/evidence checks. Neither call grants execution authority.
         """
-        original = parse_controlled_case_task_input(task["input_payload"]["case_execution_input"])
+        reader = self._result_reader(controlled_case_reader)
+        original, _, _, _, _ = reader.original_input_in_transaction(cur, owner, case, task)
         _require(isinstance(original, ControlledCaseFinalizationTaskInputAsset),
             "Controlled settlement has no original finalization input")
         if native is None:
@@ -337,7 +366,7 @@ class ControlledCaseSettlements:
 
             proof = checkpoint.runtime_result_asset.runtime_result.state["model_response_summary"]["native_terminal"]
             native = read_native_terminal_original(cur, self._tasks._settings, owner, proof, original.graph_input)
-        result = ControlledCaseResultReader(self._tasks)._read_originals_in_transaction(
+        result = reader._read_originals_in_transaction(
             cur, owner, original, native, case, task)
         require_retained_case_asset(cur, self._tasks._settings, owner, original, checkpoint,
             FrameworkRuntimeResult.from_result(result).model_dump(mode="json"))
@@ -345,23 +374,29 @@ class ControlledCaseSettlements:
         require_application_commit(cur, self._tasks._settings, session, owner.binding, source)
         return self._assessments._require_original(cur, source, original)
 
-    def _material(self, owner, native, create):
+    def _material(self, owner, native, create, *, controlled_case_reader=None):
         tasks, settings = self._tasks, self._tasks._settings
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, settings)
             locked_rows = self._lock(cur, owner)
             case, session, task, attempt, saved_owner = locked_rows
             checkpoint = read_result_checkpoint(case.attempt)
+            source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
             if isinstance(checkpoint, ControlledCaseSettlementCheckpoint):
-                return self._ack(cur, owner, native, case, session, task, checkpoint, locked_rows), True
+                return self._ack(cur, owner, native, case, session, task, checkpoint, locked_rows, **source_options), True
             _require(create, "Controlled atomic settlement is missing")
+            if task["operation"] == "case_approval":
+                self._result_reader(controlled_case_reader).require_approval_settlement_available()
             _require(task["status"] == attempt["status"] == "running" and not task["interrupt_requested"]
                 and session["status"] == "completed", "Controlled case is not ready for its atomic settlement")
-            source, original, proof = self._assessments._source(cur, owner, native)
+            source, original, proof = self._assessments._source(cur, owner, native, **source_options)
             asset = self._assessments._require_original(cur, source, original)
             # All potentially waiting original/run/task locks precede a fresh
             # DB clock fence. No result/terminal mutation precedes this check.
             locked = assert_runtime_owner(cur, settings, owner)
+            session = tasks._lock_session(cur, owner.binding.session_id)
+            saved_owner = lock_owner_row(cur, settings, owner.binding)
+            deadlines = (session["metadata"]["turn_lease_expires_at"], saved_owner["expires_at"], locked.item.lease_expires_at)
             cur.execute("SELECT clock_timestamp() AS now")
             now = cur.fetchone()["now"]
             result = locked.store._complete_locked_item_in_transaction(cur, locked.item, locked.attempt, asset.completion, now)
@@ -373,11 +408,22 @@ class ControlledCaseSettlements:
                 owner_epoch=owner.owner_epoch, assessment_sha256=asset.asset_sha256,
                 result_id=result.id, settled_at=now, **hashes), mode="json")
             receipt = ControlledCaseSettlementReceipt(**values, receipt_sha256=approval_value_hash(values))
-            checkpoint = ControlledCaseSettlementCheckpoint.model_validate({**source.checkpoint.model_dump(mode="json"),
-                "schema_version": 6, "settlement": receipt.model_dump(mode="json")})
+            codec, version = ((ControlledCaseApprovalSettlementCheckpoint, 13)
+                if isinstance(source.checkpoint, ControlledCaseApprovalAssessmentCheckpoint) else (ControlledCaseSettlementCheckpoint, 6))
+            checkpoint = codec.model_validate({**source.checkpoint.model_dump(mode="json"),
+                "schema_version": version, "settlement": receipt.model_dump(mode="json")})
             completed_attempt = locked.store._get_attempt_by_id(cur, locked.attempt.id)
             locked.store._write_attempt(cur, completed_attempt.model_copy(update={
-                "checkpoint_version": 6, "checkpoint_payload": checkpoint.model_dump(mode="json")}))
+                "checkpoint_version": version, "checkpoint_payload": checkpoint.model_dump(mode="json")}))
             inserted = tasks._sessions.append_event_in_transaction(cur, owner.binding.session_id, settlement_event(receipt, checkpoint))
             _require(inserted, "Controlled settlement audit exists without its atomic original checkpoint")
+            # Same post-mutation fence as atomic approval parking. Terminal
+            # writes clear leases, so compare their captured original deadlines
+            # on a fresh DB clock instead of inventing a new running owner.
+            cur.execute("SELECT %s::timestamptz > clock_timestamp() AND %s::timestamptz > clock_timestamp() "
+                "AND %s::timestamptz > clock_timestamp() AS active", deadlines)
+            if cur.fetchone()["active"] is not True:
+                from src.runtime.store import ContinuationLeaseLostError
+
+                raise ContinuationLeaseLostError("Controlled settlement crossed its original locked lease deadline")
             return receipt, False

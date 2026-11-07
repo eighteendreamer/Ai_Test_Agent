@@ -327,8 +327,13 @@ class ControlledCaseApprovalAssessmentCheckpoint(ControlledCaseApprovalApplicati
     schema_version: Literal[12]
 
 
+class ControlledCaseApprovalSettlementCheckpoint(ControlledCaseApprovalAssessmentCheckpoint, ControlledCaseSettlementCheckpoint):
+    """Same atomic settlement proof, retaining every approval original."""
+    schema_version: Literal[13]
+
+
 def read_approval_history_checkpoint(attempt):
-    if attempt.checkpoint_version in {9, 10, 11, 12}:
+    if attempt.checkpoint_version in {9, 10, 11, 12, 13}:
         return read_result_checkpoint(attempt).approval_history
     if attempt.checkpoint_version == 8:
         return ControlledCaseApprovalProgressCheckpoint.model_validate(attempt.checkpoint_payload)
@@ -349,7 +354,7 @@ def read_result_checkpoint(attempt) -> ControlledCaseResultCheckpoint | None:
         4: ControlledCaseApplicationCheckpoint, 5: ControlledCaseAssessmentCheckpoint,
         6: ControlledCaseSettlementCheckpoint, 9: ControlledCaseApprovalResultCheckpoint,
         10: ControlledCaseApprovalProjectionCheckpoint, 11: ControlledCaseApprovalApplicationCheckpoint,
-        12: ControlledCaseApprovalAssessmentCheckpoint}.get(attempt.checkpoint_version)
+        12: ControlledCaseApprovalAssessmentCheckpoint, 13: ControlledCaseApprovalSettlementCheckpoint}.get(attempt.checkpoint_version)
     if reader is None:
         raise ValueError("RunItem has no supported controlled result checkpoint")
     return reader.model_validate(attempt.checkpoint_payload)
@@ -357,7 +362,7 @@ def read_result_checkpoint(attempt) -> ControlledCaseResultCheckpoint | None:
 
 def read_admission_checkpoint(attempt) -> ControlledCaseAdmissionCheckpoint:
     """Read the original reservation only; inherited attempts need reconciliation."""
-    if attempt.checkpoint_key != CONTROLLED_CASE_ADMISSION_KEY or attempt.checkpoint_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}:
+    if attempt.checkpoint_key != CONTROLLED_CASE_ADMISSION_KEY or attempt.checkpoint_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}:
         raise ValueError("RunItem has no supported original controlled case admission checkpoint")
     if attempt.checkpoint_version in {7, 8}:
         checkpoint = read_wait_checkpoint(attempt).admission

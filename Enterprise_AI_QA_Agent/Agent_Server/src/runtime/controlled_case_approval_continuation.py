@@ -152,6 +152,11 @@ class ControlledCaseApprovalContinuations:
             task, capabilities)
 
     def _prepare_runtime(self, task, capabilities):
+        if capabilities.controlled_case_approval_settlement_available:
+            if not capabilities.controlled_case_approval_assessment_available:
+                raise TaskDeferred("framework_case_approval_assessment_unavailable")
+            if capabilities.controlled_case_checkpoint_max_version < 13:
+                raise TaskDeferred("framework_case_checkpoint_format_unavailable")
         if capabilities.controlled_case_approval_assessment_available:
             if not capabilities.controlled_case_approval_finalization_available:
                 raise TaskDeferred("framework_case_approval_finalization_unavailable")

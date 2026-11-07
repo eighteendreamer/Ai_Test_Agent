@@ -57,6 +57,14 @@ class ControlledCaseResultReader:
         if caps.controlled_case_checkpoint_max_version < 12:
             raise TaskDeferred("framework_case_checkpoint_format_unavailable")
 
+    def require_approval_settlement_available(self):
+        """Availability of the sole atomic writer, not an ACK/read gate."""
+        caps = self._capabilities
+        if caps is None or not caps.controlled_case_approval_settlement_available:
+            raise TaskDeferred("framework_case_approval_settlement_unavailable")
+        if caps.controlled_case_checkpoint_max_version < 13:
+            raise TaskDeferred("framework_case_checkpoint_format_unavailable")
+
     def original_input_in_transaction(self, cur, owner, locked, task):
         """Resolve the real producer and frozen root; never fabricate a Task.
 
@@ -81,7 +89,7 @@ class ControlledCaseResultReader:
         _require(saved.task == task and saved.case.attempt.id == locked.attempt.id,
             "Controlled approval result changed its original physical producer")
         progress = ControlledCaseApprovalProgress(continuation)
-        retained = read_result_checkpoint(locked.attempt) if locked.attempt.checkpoint_version in {9, 10, 11, 12} else None
+        retained = read_result_checkpoint(locked.attempt) if locked.attempt.checkpoint_version in {9, 10, 11, 12, 13} else None
         if retained is None:
             current = continuation._submission.current_wait_in_transaction(cur, saved.origin_command, saved.case,
                 saved.session, saved.owner, saved.wait, saved.origin, caps)
@@ -153,19 +161,42 @@ class ControlledCaseResultReader:
         _require(owner is not None and owner.controlled_case_lease is not None
             and isinstance(original, ControlledCaseResultTaskInputAsset) and owner.binding == original.graph_input.binding,
             "Controlled result requires its original selected preparation and dual owner")
-        tasks, binding = self._tasks, owner.binding
-        settings = tasks._settings
+        settings = self._tasks._settings
+        locked, task = self._lock_running_source(cur, owner)
+        result = self._read_originals_in_transaction(cur, owner, original, native, locked, task,
+            event_log=event_log, root_model_budget=root_model_budget)
+        # Live readers still require both live leases, including after waiting reads.
+        assert_runtime_owner(cur, settings, owner)
+        return result
+
+    def _lock_running_source(self, cur, owner):
+        tasks, settings = self._tasks, self._tasks._settings
         configure_runtime_owner_transaction(cur, settings)
         locked = assert_runtime_owner(cur, settings, owner)
         cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (owner.task_id,))
         task = cur.fetchone()
         _require(task is not None and task["status"] == "running" and task["lease_token"] == owner.owner_token,
             "Controlled result task is not running or its captured lease changed")
-        result = self._read_originals_in_transaction(cur, owner, original, native, locked, task,
-            event_log=event_log, root_model_budget=root_model_budget)
-        # Live readers still require both live leases, including after waiting reads.
-        assert_runtime_owner(cur, settings, owner)
-        return result
+        return locked, task
+
+    def read_projection_source_in_transaction(self, cur, owner, native):
+        """Resolve input/history once for this locked projection source read.
+
+        No cross-transaction cache or caller-supplied validated material. The
+        live fences and every original/result check remain the same as read().
+        """
+        _require(owner is not None and owner.controlled_case_lease is not None,
+            "Controlled projection requires its original live dual owner")
+        locked, task = self._lock_running_source(cur, owner)
+        if task["operation"] == "case_approval":
+            self.require_approval_finalization_available()
+        resolved = self.original_input_in_transaction(cur, owner, locked, task)
+        original = parse_controlled_case_task_input(resolved[0])
+        _require(isinstance(original, ControlledCaseResultTaskInputAsset) and owner.binding == original.graph_input.binding,
+            "Controlled projection differs from its original selected preparation")
+        result = self._read_resolved_originals_in_transaction(cur, owner, original, native, locked, task, resolved)
+        assert_runtime_owner(cur, self._tasks._settings, owner)
+        return original, result, locked, task
 
     def _read_originals_in_transaction(self, cur, owner, original, native, locked, task, *,
             event_log=None, root_model_budget=None):
@@ -173,13 +204,19 @@ class ControlledCaseResultReader:
         validating the complete atomic settlement proof and actual terminal rows.
         No public skip-owner flag, writes, graph invocation or response import.
         """
+        resolved = self.original_input_in_transaction(cur, owner, locked, task)
+        return self._read_resolved_originals_in_transaction(cur, owner, original, native, locked, task, resolved,
+            event_log=event_log, root_model_budget=root_model_budget)
+
+    def _read_resolved_originals_in_transaction(self, cur, owner, original, native, locked, task, resolved, *,
+            event_log=None, root_model_budget=None):
         tasks, binding, settings = self._tasks, owner.binding, self._tasks._settings
         _require(task is not None and task["operation"] in {"case_execute", "case_approval"}
             and task["attempt_id"] == owner.attempt_id and task["worker_id"] == owner.worker_id
             and task["runtime_binding"] == binding.model_dump(mode="json")
             and locked.checkpoint.input_sha256 == original.asset_sha256,
             "Controlled result differs from its durable original task/admission")
-        frozen, _, parent, applied, root = self.original_input_in_transaction(cur, owner, locked, task)
+        frozen, _, parent, applied, root = resolved
         _require(frozen == original and root['input_payload'] == {"case_execution_input": original.model_dump(mode='json')},
             "Controlled result differs from its frozen original preparation")
         ledger = PostgresFrameworkModelCalls(settings)

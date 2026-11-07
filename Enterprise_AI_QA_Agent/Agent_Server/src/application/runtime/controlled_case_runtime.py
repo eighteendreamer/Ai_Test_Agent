@@ -102,7 +102,7 @@ class ControlledCaseRuntime:
                 or self._runtime._tool_governance_service is None):
             raise ValueError("Controlled dispatch requires original business tool governance")
 
-    async def acknowledge_delivery(self, delivery, *, capabilities):
+    async def acknowledge_delivery(self, delivery, *, capabilities, controlled_case_reader=None):
         # Read-only receipt admission is deliberately independent of executor
         # availability and the current writer switch.
         if self._settlements is None:
@@ -115,7 +115,8 @@ class ControlledCaseRuntime:
             if self._approval_waits is None:
                 raise ValueError("Controlled delivery requires its original approval wait reader")
             return await self._approval_waits.acknowledge_delivery(delivery, capabilities=capabilities)
-        return await self._settlements.acknowledge_delivery(delivery, capabilities=capabilities)
+        source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+        return await self._settlements.acknowledge_delivery(delivery, capabilities=capabilities, **source_options)
 
     async def prepare_input(self, session, request, *, detail, item, version, attempt_id, projection_identity):
         # Capture all mutable inputs before retrieval/configuration awaits.
@@ -375,15 +376,21 @@ class ControlledCaseRuntime:
                     records = deepcopy(state["tool_results"])
                 else:
                     approval_wait_receipt = await self._approval_waits.park(settlement_owner, proposals=proposals)
-        if self._settlements is not None and assessment_asset is not None and not approval:
-            # Approval Assessment keeps its preparation-only scope. The first
-            # case_execute settlement port cannot settle a physical successor.
+        if (self._settlements is not None and assessment_asset is not None
+            and (not approval or capabilities.controlled_case_approval_settlement_available)):
             # The executor has drained/closed its original event sink. Do not
             # clear the Session lease inside project(), while that sink can
             # still be writing. Re-enter only the captured identity; the atomic
             # service rechecks actual authority, never this ContextVar alone.
             with framework_owner_scope(settlement_owner):
-                settlement_receipt = await self._settlements.complete(settlement_owner, native=outcome.native_terminal)
+                source_options = {}
+                if approval:
+                    from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+
+                    source_options["controlled_case_reader"] = ControlledCaseResultReader(executor._tasks,
+                        approval_continuations=continuation, capabilities=capabilities)
+                settlement_receipt = await self._settlements.complete(settlement_owner,
+                    native=outcome.native_terminal, **source_options)
         return ControlledCaseRuntimeOutcome(graph_outcome=outcome, state=state, tool_records=records,
             runtime_result=runtime_result, result_asset=result_asset, conversation_response=conversation_response,
             assessment_asset=assessment_asset, settlement_receipt=settlement_receipt,

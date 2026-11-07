@@ -1260,6 +1260,30 @@ Runtime仅在显式启用并完成Session收尾后进入原评估器；Assessmen
 专项35项实际通过；完整73文件2864通过、2项内存后端不适用跳过，对应PG场景通过。
 完整消费矩阵、历史失败／中断与实际边界见实施记录§233，不以准备材料代替正式结算。
 
+### 审批后继唯一原子结算与终态ACK（§234）
+
+沿原`ControlledCaseSettlements`事务完成正式result／RunItem／原逻辑Attempt／totals及
+最后真实Task／AgentAttempt／owner；只从原admission解析根reservation，不伪造首次Task。
+checkpoint13继承12的完整审批谱系和原Settlement校验，实际Attempt摘要仅归一其自引用
+settlement外壳，历史材料不删除。共享分项writer继续拒绝已结算格式写入。
+
+`controlled_case_approval_settlement_available`独立默认false，checkpoint读者上限13。
+显式开启但缺Assessment／finalization／result或格式不足，在begin／决定交付前延期。
+Runtime在原event sink drain后进入同一端口；有Assessment不等于自动获准结算。
+
+最终写入前捕获锁下Session／owner／正式RunItem原截止，全部终态／审计写完后再以
+新DB clock检查，跨截止整笔回滚；不在清租约后伪造live owner，不延长租约。reference
+终态ACK接收显式原历史结果reader，核完整command／admission／前序停车／实际终态行、
+native／账本／应用与Assessment，只读原件，不构造live owner或依赖新结算writer开关。
+
+共享投影source通过同一Reader在一次锁定调用中解析原输入／完整历史并核验原结果，
+不重复打开历史链；前后live fence与原件比较保留，无跨事务缓存或“已校验”旁路。
+
+未安装新的公共HTTP／main／CLI／Dispatcher后继生产writer。后继失租读取／结算接管、
+新批次和新格式独立Worker强杀等仍待后续验收。最终74文件2913通过、2项内存后端
+不适用跳过，对应PG场景通过；完整矩阵、原失败与49项新专项见实施记录§234，不能
+把本步原子收尾当成全v4已上线。
+
 ### 原路由与恢复验证
 
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。

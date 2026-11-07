@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 import logging
 
-from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
+from src.runtime.postgres_runtime_owner import assert_runtime_owner
 from src.schemas.controlled_case_admission import (
     ControlledCaseProjectionCheckpoint, ControlledCaseProjectionReceipts, read_result_checkpoint,
     ControlledCaseApplicationCheckpoint, ControlledCaseApplicationReceipts,
@@ -56,23 +56,14 @@ def lock_result_source(cur, settings, owner, *, controlled_case_native=None, con
     from src.schemas.framework_runtime_result import FrameworkRuntimeResult
 
     _require(controlled_case_native is not None, "Formal projection requires its exact native original")
-    configure_runtime_owner_transaction(cur, settings)
-    locked = assert_runtime_owner(cur, settings, owner)
-    _require(locked is not None, "Formal projection has no original dual owner")
     tasks = PostgresAgentTaskStore(settings, None)
-    cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (owner.task_id,))
-    task = cur.fetchone()
-    _require(task is not None, "Formal projection original task is missing")
     reader = controlled_case_reader if controlled_case_reader is not None else ControlledCaseResultReader(tasks)
     _require(isinstance(reader, ControlledCaseResultReader) and reader._tasks._settings == settings,
         "Formal projection requires its explicit original storage reader")
-    if task['operation'] == 'case_approval':
-        reader.require_approval_finalization_available()
-    original, _, _, _, _ = reader.original_input_in_transaction(cur, owner, locked, task)
+    original, result, locked, task = reader.read_projection_source_in_transaction(cur, owner, controlled_case_native)
     _require(isinstance(original, ControlledCaseFinalizationTaskInputAsset), "Formal projection has no original result preparation")
     checkpoint = read_result_checkpoint(locked.attempt)
     _require(checkpoint is not None, "Formal projection has no retained original result")
-    result = reader.read_in_transaction(cur, owner, original, controlled_case_native)
     require_retained_case_asset(cur, settings, owner, original, checkpoint,
         FrameworkRuntimeResult.from_result(result).model_dump(mode="json"))
     return ControlledCaseProjectionSource(locked, owner, checkpoint, original_input=original), task

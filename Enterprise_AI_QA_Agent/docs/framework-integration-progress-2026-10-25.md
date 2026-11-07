@@ -11826,3 +11826,68 @@ $files = Get-Content ../.codex-logs/e233-affected-files.txt
 精确提交17个相关文件：10产品、5测试（新35项及4个现有格式消费断言）、路由说明和本实施记录；new test被既有ignore覆盖，仅单文件force-add，不改ignore。用户v3、日志／探针／缓存／环境均排除，不push／PR。提交信息`【feat】沿原评估器保留审批后继Assessment`，实际ID以Git和交付为准。
 
 下一步沿现有唯一结算内核接入审批后继的物理身份、完整谱系与终态ACK，再推进失租读取／接管、新批次停车、新格式独立Worker故障窗口等；main lifespan、真实供应商／领域Runner、全量前后端、双制品／一致备份恢复、其他模式／E3／E4／性能等完整v4出口仍未完成。§215风险保持，不改时钟／chronyd，不升级依赖，不启生产路由。完整goal继续active；整体剩余仍粗估 **4–8周有效开发／验收**，人工及环境等待另计。
+
+## §234　审批后继进入原唯一原子结算及终态ACK（v4 §9.4／§12.1；本子步验收通过）
+
+续接§233实际提交`dc935acf9d5444ebcbc6e9ef8a1790313e4775eb`。上一目标轮为实质进展：73完整文件2864通过及2项内存不适用skip，所有测试／静态句柄已终态。当前Git仅用户v3未提交；本轮不改／不暂存它。HEAD前两项赞助商提交属于其他工作，不回退、不混入本轮。本轮不改时钟／chronyd、不重启PG／Redis、不付费、不升级依赖、不启生产路由；完整goal仍active。
+
+### 依据、共享内核与能力边界
+
+`ControlledCaseSettlements`原事务同时完成RunStore结果／Item／原逻辑Attempt／totals、物理Task／AgentAttempt／owner、清租约、checkpoint和审计。它原来在lock与ACK直接假定case_execute且直接读物理Task首次输入；审批Task身份不同，不能伪造首次Task来结算。现有`require_owner_admission`、历史continuation原件读者、共享ResultReader及§233原Assessment来源 → 在同一内核解析根reservation与真实最后producer；保留原双owner身份核验、结果／证据／native／应用分项校验，不新建调度器／结果算法。
+
+checkpoint13继承原approval Assessment12及原Settlement6校验，保留完整7／8历史、最后决定、结果及应用／Assessment。结果物理Attempt摘要仅把自引用settlement外壳归一回其原准备家族5或12，不抹掉任何审批谱系。共享writer继续拒绝所有已结算checkpoint写入，不降格式。历史wait／progress／re-park、结果及能力读者同步理解13。
+
+独立`controlled_case_approval_settlement_available`默认false、checkpoint读者max13；显式开启但缺Assessment／finalization／result或格式不足，在begin／决定交付前延期。Runtime只在executor原event sink已经drain后，以捕获的原owner进入同一结算端口；默认关闭仍只保留Assessment，不误结算。终态reference ACK显式接收原历史结果reader，复核完整durable command／outbox／admission、原Task/Attempt/owner、实际result／Item／Attempt／totals、native／账本／应用及Assessment，不构造live owner、不claim／续租／重评／执行或写入。ACK不依赖新结算writer开关；其余原材料能力和格式仍需具备。
+
+### 真实TDD与本轮验证
+
+固定Agent解释器、cwd=Agent_Server；每条pytest前ProcessOnly清UV，PG=1、其余实际live=0、diagnostics=1、UTF8。`e234-settlement-red.log`实际 **1 failed、79.71秒、exit1**，因原端口不接受`controlled_case_reader`失败，已走完真实审批／原Session／Assessment。最小接线后测试显式开启新增独立writer，`e234-settlement-green.log`实际 **1 passed、82.59秒、exit0，无skip／deselect**：原正式逻辑Attempt一次完成、最后真实Task完成、前序Task不变、完整谱系保留及重复complete／load只ACK；模型2次／本地handler1次，不是真实供应商／领域Runner。
+
+扩大前最后审计跨租约红测`e234-deadline-red.log`实际 **3 failed、235.18秒、exit1**：Session／owner／正式RunItem均跨过原截止但DID NOT RAISE。共享结算原fence在全部terminal mutation之前，未覆盖审计／outbox等待。依据原`ControlledCaseApprovalReparks._repark`的同事务做法，捕获最后锁定的原三项截止时间，终态写入及审计后再取新DB clock比较；跨截止整笔回滚，不在清租约后伪造running owner、不延长TTL、不吞错。首次和审批后继共用这一根因修复。
+
+原session92976已终态，`e234-settlement-full.log`实际 **27 passed、1686.60秒（28:06）、exit0，无skip／deselect**：上述3红例变绿、默认关闭／旧codec／缺能力、无Assessment或无settlement负例、精确owner/native/drain/三租约、全部审批批准／拒绝组合与failed/blocked真实证据判决、Runtime post-drain结算、无live owner/writer的reference ACK及旧历史ACK均通过。
+
+随后扩展真实SQL中间写回滚／丢回复／取消等待者、并发一次结果、11项终态原件漂移、单审批7及结算后共享writer／旧live finalizer拒绝。原session88995、日志`e234-settlement-expanded.log`正在运行，**尚无最终计数**；src／tests冻结，不在运行中改动或另起pytest。终态后仍须完整消费回归、静态／摘要／契约核对及精确提交，不能以27项替代全步验收。
+
+此步未接新的HTTP／main／CLI／Dispatcher的后继生产writer，后继失租Assessment读取／结算接管、未知效果恢复、新批次停车及新格式独立Worker强杀仍待后续；保留完整v4目标与§215风险。整体剩余仍粗估4–8周有效开发／验收，人工与环境等待另计。
+
+### 扩大专项终态与消费矩阵准备
+
+原session88995已终态，`e234-settlement-expanded.log`实际 **48 passed、3135.27秒（52:15）、exit0，无skip／deselect**。新增7个真实事务回滚／未知ACK样本、并发一次结果／重复reference ACK、11种终态原件漂移拒绝、单审批7及schema13只读／旧live finalizer拒绝均通过；原27项同轮完整重跑。新后继仍为本地HTTP／handler、官方框架和真实隔离PG／Redis的进程内调用，不冒充该格式独立Worker强杀或真实供应商／Runner。
+
+完整消费清单`e234-affected-files.txt`为74个唯一完整文件（§233原73＋新settlement专项），已验证实际存在。下一出口为冻结src／tests摘要、静态和同74文件完整回归，不使用-k／-x或排除必跑项；原两项内存不适用skip若出现如实报告，PG对应变体必须执行。当前未提交，尚未取得扩大矩阵结果。
+
+`e234-source-before.log`冻结src884个Python文件SHA256=`a49ee8e9af161fddaf8ae05f308d94b0754421ebc84e6d2070e2113d7c6d3161`；tests703个SHA256=`6cb052db4a50657b7752e43e577afa01689db9d82627e5605851443ee2c8ee2b`。算法仍为排序相对路径＋NUL＋原始字节＋NUL。全src／tests的compileall、pip check实际exit0，No broken requirements found，见`e234-static.log`；ruff／mypy未安装，独立lint／typecheck未执行，不安装依赖。确认无pytest残留后实际执行：
+
+~~~powershell
+$files = Get-Content ../.codex-logs/e234-affected-files.txt
+& E:\MiniConda3\envs\Agent\python.exe -u -m pytest @files -q -rs --tb=short
+~~~
+
+原日志`e234-all-consumers.log`正在运行，**尚无最终结果**。仍每条pytest前ProcessOnly清UV，PG=1、其余实际live=0、diagnostics=1、UTF8；不在运行中改src／tests，不并发重启测试。终态后核前后摘要／用户v3／完整契约和暂存范围，才可提交本子步。
+
+### 首轮74文件失败、原样复测与持锁读取收敛（2026-11-07）
+
+原session70777已终态，`e234-all-consumers.log`实际 **7 failed、2905 passed、2 skipped、29768.69秒（8:16:08）、exit1，无deselect**。7项均在既有消费测试：并发Assessment有一次Session锁55P03超时；6项原finalization在完整读取／首次收尾之后的重入或重试触及120秒正式RunItem租约。新48项同轮通过，但不得据此忽略依赖失败。两个skip仅原内存后端不适用变体，对应PG场景通过。
+
+`e234-source-after-first-consumers.log`与首轮冻结src884／tests703及摘要完全一致；全部运行已终态且无pytest残留后，不改代码精确重跑7个失败node。`e234-consumer-repro.log`实际 **7 passed、617.26秒、exit0，无skip／deselect**，最长call104.04秒；这只能证明复测时通过，不能抹去原锁忙／失租或宣称问题已修复。未扩大5000ms锁时限、120秒租约，不改时钟、不弱化并发／失租断言。
+
+审阅共享source调用链发现同一次锁定投影读先`original_input_in_transaction`取根输入，随后`read_in_transaction → _read_originals_in_transaction`又完整解析同一审批历史，重复源读取增加持锁工作。新增真实计数回归`e234-source-once-red.log`实际 **1 failed、69.42秒、exit1**，确为`[True, True] != [True]`，同时已验证原结果／输入与数据库原件一致。该冗余是可复现事实，不以时间推断它是全部环境波动的唯一原因。
+
+将已有Reader的live source锁、原件解析和结果核验收敛为`read_projection_source_in_transaction`：同一锁定读取只解析一次，原输入／parent／applied materials在该同步调用内流向原同一结果核验；无跨事务缓存、无调用者可传的“已校验”材料或跳过owner开关。原普通read与terminal事实读取继续复用同一结果核验核心，native／账本／事件／ToolJob／结果摘要和前后live fence不删，独立finalization能力仍在历史读取前检查。共享source直接消费真实original／result／locked／physical Task，不再次打开读取链；不调整历史谱系或比较语义。
+
+`e234-source-once-green.log`实际 **43 passed、1594.48秒（26:34）、exit0，无skip／deselect**：计数反例变绿、原并发Assessment及整个41项finalization文件完整通过，所有原7项失败样本均在该轮内，未改它们的断言／租约或增加特殊续租。最长原多前序call78.38秒；这是该次实际时长，不据此虚构性能百分比或生产基线。尚须在最终字节上完整74文件回归，不能仅以43项取代。
+
+`e234-source-final-before.log`最终冻结src884个Python文件SHA256=`2ea63f3fdc0ded9be6c9a7fda56eb02dab537bb92983e2f02311107c818f205e`；tests703个SHA256=`f2ebed70557e3737250eb7d09e290e96460bfe16bc643df0f35ea63bca151850`。全src／tests的compileall、pip check再次实际exit0，见`e234-static-final-before.log`；无pytest残留后以原命令重跑完整74文件，保留原失败日志，最终出口为`e234-all-consumers-final.log`，**尚无最终计数**。运行期间src／tests冻结，不并发重启或修改源码。
+
+### 最终74文件终态、静态与交付边界
+
+原session8436已终态，`e234-all-consumers-final.log`实际 **2913 passed、2 skipped、19170.79秒（5:19:30）、exit0，无failed／deselect**。同74个完整文件、新settlement49项（48＋源读取计数）、原7项失败样本均在该次完整矩阵内；原失败记录保留，不以本次绿色声称任何负载下绝不再有锁忙或失租。两个skip仍仅内存后端不适用的PG事务排序／跨进程投递变体，对应PostgreSQL变体实际通过。
+
+`e234-source-final-after.log`与最终冻结src884／tests703及两个摘要完全一致。全src／tests的compileall、pip check再次实际exit0，No broken requirements found；ruff／mypy仍未安装，独立lint／typecheck未执行。固定Agent解释器pytest／multiprocessing残留0、用户v3仍原SHA256，见`e234-static-final.log`。已核对ResultReader原件／projection单次读取、13格式所有历史读者、原Settlement／恢复内核消费者、Runtime drain边界／显式端口及独立默认关闭能力；本轮相关diff --check通过。
+
+交付对应：v4 §9.4／§12.1 → §234 → 原唯一结算内核支持审批真实producer与根reservation、13保留完整谱系、实际终态行hash及reference只读ACK、审计后原截止fence、同次投影源只读一次 → 接线1红／1绿、最后审计3红／27绿／48绿、首轮完整矩阵失败与7原样复测、源读取计数1红／43绿、最终74文件2913通过及上述两项不适用skip、静态／摘要 → **仅审批后继的正式原子结算与终态只读ACK已验证**。本轮新后继为进程内官方框架＋真实PG／Redis及本地HTTP／handler，不冒充该格式独立Worker强杀、生产部署或真实供应商／领域Runner验收。
+
+精确提交18个本轮相关文件：10产品、6测试（新49项及5个既有格式上限断言）、路由说明及本实施记录；new test只单文件force-add，不改ignore。用户v3及其他工作、日志／探针／环境／缓存均不暂存，不push／PR。提交信息`【feat】接通审批后继唯一原子结算与终态确认`，实际ID以Git和交付为准。
+
+下一步补齐审批后继失租Assessment原件读取／结算接管，继续复用现有恢复内核且不重置前序终态；新批次停车、新格式独立Worker故障窗口、真实供应商／领域Runner、main lifespan、全量前后端、双制品／一致备份恢复及全v4其他模式／E3／E4／性能出口仍未完成。§215风险保持，完整goal仍active。整体剩余仍粗估 **4–8周有效开发／验收**，人工与环境等待另计，不承诺固定完成日期。
