@@ -247,3 +247,129 @@ async def test_worker_gate_deadline_is_not_extended_by_diagnostics():
     assert cancelled.is_set()
     assert captured.value.__notes__ == [
         "Worker gate timed out after 0.001s: pid=123, alive=True, exitcode=None"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["owner_refresh", "interrupt_poll"])
+async def test_blocked_database_control_cannot_starve_independent_resource_heartbeat(operation):
+    entered, release, refreshed, cancelled = (asyncio.Event() for _ in range(4))
+    renewals = 0
+    async def renew_resource(*args, **kwargs):
+        nonlocal renewals
+        renewals += 1
+        if renewals >= 4:
+            refreshed.set()
+        return True
+    async def blocked_control(*args):
+        entered.set()
+        try:
+            await release.wait()
+            return False
+        finally:
+            cancelled.set()
+    settings = SimpleNamespace(orchestration=SimpleNamespace(resource_default_lease_seconds=2,
+        turn_execution_lease_seconds=120, agent_task_control_poll_seconds=.001))
+    dispatcher = AgentTaskDispatcher(settings, SimpleNamespace(interrupt_requested=blocked_control), None,
+        SimpleNamespace(renew=renew_resource))
+    task = SimpleNamespace(id="blocked-database-control", operation="case_settle")
+    stop = asyncio.Event()
+    monitor = asyncio.create_task(dispatcher._monitor(task, None, stop,
+        **({"renew_owner": blocked_control} if operation == "owner_refresh" else {})))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        await asyncio.wait_for(refreshed.wait(), 5)
+        assert renewals >= 4 and not cancelled.is_set()
+    finally:
+        stop.set()
+        release.set()
+        await asyncio.wait_for(monitor, 5)
+    assert cancelled.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["resource", "owner"])
+async def test_independent_monitor_cancellation_waits_for_both_local_coroutines(operation, caplog):
+    entered, stopped = asyncio.Event(), asyncio.Event()
+    async def block(*args, **kwargs):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+    async def renew_resource(*args, **kwargs):
+        if operation == "resource":
+            await block()
+        return True
+    settings = SimpleNamespace(orchestration=SimpleNamespace(resource_default_lease_seconds=2,
+        turn_execution_lease_seconds=120, agent_task_control_poll_seconds=.001))
+    dispatcher = AgentTaskDispatcher(settings, None, None, SimpleNamespace(renew=renew_resource))
+    monitor = asyncio.create_task(dispatcher._monitor(SimpleNamespace(id="scoped-cancellation", operation="case_settle"),
+        None, asyncio.Event(), renew_owner=block))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        monitor.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await monitor
+        assert stopped.is_set()
+    finally:
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+    assert not caplog.records
+
+
+@pytest.mark.asyncio
+async def test_owner_refresh_noncontention_error_is_not_swallowed_or_retried(caplog):
+    private = "fixture-private-owner-diagnostic-input"
+    original = RuntimeError(private)
+    calls = []
+    async def renew_resource(*args, **kwargs):
+        return True
+    async def fail():
+        calls.append(True)
+        raise original
+    settings = SimpleNamespace(orchestration=SimpleNamespace(resource_default_lease_seconds=2,
+        turn_execution_lease_seconds=120, agent_task_control_poll_seconds=.001))
+    dispatcher = AgentTaskDispatcher(settings, None, None, SimpleNamespace(renew=renew_resource))
+    task = SimpleNamespace(id="owner-rejected", operation="case_settle", attempt_id="attempt", worker_id="worker")
+    with pytest.raises(RuntimeError) as raised:
+        await dispatcher._monitor(task, SimpleNamespace(resource_id="slot"), asyncio.Event(), renew_owner=fail)
+    assert raised.value is original and calls == [True]
+    record, = caplog.records
+    assert record.message == "agent_case_settlement_renew_failed" and record.monitor_operation == "settlement_renew"
+    assert private not in repr(record.__dict__)
+
+
+@pytest.mark.asyncio
+async def test_initial_owner_refresh_runs_immediately_after_admission_resource_renewal():
+    calls = []
+    refreshed = asyncio.Event()
+    stop = asyncio.Event()
+
+    async def renew_resource(*args, **kwargs):
+        calls.append("resource")
+        return True
+
+    async def renew_owner():
+        calls.append("owner")
+        refreshed.set()
+        stop.set()
+        return True
+
+    settings = SimpleNamespace(orchestration=SimpleNamespace(resource_default_lease_seconds=120,
+        turn_execution_lease_seconds=120, agent_task_control_poll_seconds=60))
+    dispatcher = AgentTaskDispatcher(settings, None, None, SimpleNamespace(renew=renew_resource))
+    lease = SimpleNamespace(resource_id="admitted-slot")
+    task = SimpleNamespace(id="initial-owner-refresh", operation="case_settle", attempt_id="attempt",
+        worker_id="worker")
+
+    assert await dispatcher._resources.renew(lease, lease_seconds=120)
+    monitor = asyncio.create_task(dispatcher._monitor(task, lease, stop, renew_owner=renew_owner))
+    try:
+        await asyncio.wait_for(refreshed.wait(), 1)
+        await asyncio.wait_for(monitor, 1)
+    finally:
+        stop.set()
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+
+    assert calls == ["resource", "owner"]

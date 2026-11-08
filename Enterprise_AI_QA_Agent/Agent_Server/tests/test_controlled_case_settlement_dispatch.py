@@ -204,6 +204,99 @@ async def test_monitor_renews_real_resource_and_scoped_session_without_graph_con
 
 
 @pytest.mark.asyncio
+async def test_first_scoped_database_refresh_is_covered_by_real_resource_heartbeats_before_completion(recovery_case, monkeypatch):
+    p = recovery_case
+    task = await ensure(p)
+    dispatcher, service = compose(p)
+    p.s.h.settings.orchestration.resource_default_lease_seconds = 2
+    refreshed = asyncio.Event()
+    resource_renew, owner_renew = p.s.h.resources.renew, service.renew
+    counts = {"resource": 0, "owner": 0}
+    async def renew_resource(*args, **kwargs):
+        value = await resource_renew(*args, **kwargs)
+        counts["resource"] += int(value)
+        if counts["resource"] >= 4:
+            refreshed.set()
+        return value
+    async def renew_scoped(*args, **kwargs):
+        counts["owner"] += 1
+        if counts["owner"] == 1:
+            await asyncio.wait_for(refreshed.wait(), 5)
+        return await owner_renew(*args, **kwargs)
+    monkeypatch.setattr(p.s.h.resources, "renew", renew_resource)
+    monkeypatch.setattr(service, "renew", renew_scoped)
+    queue = await queue_for(p, wire(p, task.id))
+    assert await worker(p, dispatcher, queue).run_once() == 1
+    assert counts["resource"] >= 4 and counts["owner"] >= 1
+    assert (await p.s.h.tasks.get(task.id)).status == "completed"
+    assert await p.s.h.resources.list_active() == []
+
+
+@pytest.mark.asyncio
+async def test_real_scoped_owner_lock_contention_does_not_abort_work_or_suspend_resource_renewal(recovery_case, monkeypatch):
+    p = recovery_case
+    task = await ensure(p)
+    dispatcher, service = compose(p)
+    p.s.h.settings.deep_agents.checkpoint_lock_timeout_ms = 50
+    p.s.h.settings.orchestration.resource_default_lease_seconds = 2
+    scoped = await service.claim(wire(p, task.id), worker_id="real-lock-backpressure", capabilities=writer_caps())
+    stored = await p.s.h.tasks.get(task.id)
+    lease = await p.s.h.resources.acquire(resource_type="agent", resource_id="scoped-lock-backpressure",
+        worker_id=scoped.worker_id, lease_seconds=2)
+    stop, contended, renewed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    errors, successes = [], []
+    original = origin_identity(p)
+    async def renew():
+        try:
+            result = await service.renew(scoped, lease_seconds=120, capabilities=writer_caps())
+            successes.append(result)
+            renewed.set()
+            return result
+        except Exception as exc:
+            errors.append(getattr(getattr(exc, "orig", None), "sqlstate", None))
+            if errors.count("55P03") >= 2:
+                contended.set()
+            raise
+    monitor = None
+    try:
+        with postgres_connect(p.s.h.settings) as holder, holder.cursor() as cur:
+            p.s.h.tasks._lock_session(cur, p.s.session.id)
+            monitor = asyncio.create_task(dispatcher._monitor(stored, lease, stop, renew_owner=renew))
+            await asyncio.wait_for(contended.wait(), 5)
+            assert not monitor.done() and successes == []
+            assert await p.s.h.resources.renew(lease, lease_seconds=2)
+            assert origin_identity(p) == original
+        await asyncio.wait_for(renewed.wait(), 10)
+        assert successes == [True] and errors and all(code == "55P03" for code in errors)
+    finally:
+        stop.set()
+        if monitor is not None:
+            await asyncio.gather(monitor, return_exceptions=True)
+        await p.s.h.resources.retire(lease)
+    assert origin_identity(p) == original and (await p.s.d.runs.get_run(p.s.item.run_id)).results == []
+
+
+@pytest.mark.asyncio
+async def test_failed_initial_owner_refresh_never_opens_settlement_execution(recovery_case, monkeypatch):
+    p = recovery_case
+    task = await ensure(p)
+    dispatcher, service = compose(p)
+    original, completed = origin_identity(p), []
+    async def fail(*args, **kwargs):
+        raise ContinuationLeaseLostError("isolated first owner refresh rejected")
+    async def forbidden(*args, **kwargs):
+        completed.append(True)
+        raise AssertionError("Initial refresh failure cannot release settlement execution")
+    monkeypatch.setattr(service, "renew", fail)
+    monkeypatch.setattr(service, "complete", forbidden)
+    queue = await queue_for(p, wire(p, task.id))
+    assert await worker(p, dispatcher, queue).run_once() == 0 and completed == []
+    assert origin_identity(p) == original and (await p.s.h.tasks.get(task.id)).status == "claimed"
+    assert (await p.s.h.redis.xpending(queue.stream, queue.group))["pending"] == 1
+    assert await p.s.h.resources.list_active() == [] and (await p.s.d.runs.get_run(p.s.item.run_id)).results == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("loss", ["resource", "session", "cancel"])
 async def test_monitor_loss_cancels_unstarted_commit_without_failing_original_or_ack(recovery_case, loss, monkeypatch):
     p = recovery_case

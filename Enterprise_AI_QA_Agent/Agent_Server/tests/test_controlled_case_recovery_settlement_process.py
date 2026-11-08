@@ -15,16 +15,15 @@ from tests.test_controlled_case_settlement_ack import originals_digest
 from tests.test_controlled_case_recovery_settlement import origin_identity, wire, expire
 
 
-def settlement_worker(settings_data, raw, original_raw, gate, window):
+def settlement_worker(settings_data, raw, original_raw, gate, window, *, approval_capabilities=None):
     from redis import Redis
     from src.core.config import Settings
     from src.runtime.controlled_case_recovery_settlement import ControlledCaseRecoverySettlement
     from src.runtime.controlled_case_settlement import ControlledCaseSettlements
-    from src.runtime.controlled_case_settlement_recovery import ControlledCaseSettlementRecovery
-    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
     from src.runtime.postgres_session_store import PostgresSessionStore
     from src.schemas.runtime_binding import RuntimeExecutionOwner
+    from tests.controlled_case_recovery_process_ports import process_ports, prohibit_read_writes
 
     async def work():
         settings = Settings.model_validate(settings_data)
@@ -34,8 +33,9 @@ def settlement_worker(settings_data, raw, original_raw, gate, window):
             raise AssertionError("settlement process cannot acquire graph authority or execute graph")
         RuntimeExecutionOwner.__init__ = forbidden
         tasks.claim_controlled_case = tasks.begin = tasks.finish = tasks._update_status = forbidden
-        service = ControlledCaseSettlementRecovery(tasks)
-        caps = FrameworkWorkerCapabilities("a"*64, False, controlled_case_settlement_available=window != "read")
+        service, caps, source_options = process_ports(settings, tasks, approval_capabilities, writer=window != "read")
+        if window == "read":
+            prohibit_read_writes(tasks)
         def pause():
             with Redis.from_url(settings.database.redis_url, decode_responses=True, socket_timeout=65) as redis:
                 redis.rpush(gate, window)
@@ -68,7 +68,7 @@ def settlement_worker(settings_data, raw, original_raw, gate, window):
         else:
             receipt = await service.acknowledge(raw, capabilities=caps)
         assert await service.acknowledge(raw, capabilities=caps) == receipt
-        assert await ControlledCaseSettlements(tasks).acknowledge_delivery(original_raw, capabilities=caps) == receipt
+        assert await ControlledCaseSettlements(tasks).acknowledge_delivery(original_raw, capabilities=caps, **source_options) == receipt
         assert (await service.ensure(original_raw, capabilities=caps)).status == "completed"
         with Redis.from_url(settings.database.redis_url, decode_responses=True) as redis:
             redis.rpush(gate, receipt.model_dump_json())

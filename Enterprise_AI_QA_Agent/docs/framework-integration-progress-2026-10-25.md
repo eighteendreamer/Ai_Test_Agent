@@ -12010,3 +12010,81 @@ $files = Get-Content ../.codex-logs/e235-affected-files.txt
 精确提交7个相关文件：4产品、1新36项测试、路由说明及本实施记录；新test按既有ignore仅单文件force-add，不改ignore。用户v3、日志／探针／缓存／环境和其他工作均排除，不push／PR。提交信息`【feat】将审批失租后继接入原仅结算恢复内核`，实际ID以Git和交付为准。
 
 下一步推进新审批scope的独立进程准入／领取／事务内／提交后未知ACK故障窗，继续复用原服务与唯一结果／完整消息核验，不以进程内Redis消费代替。新批次停车、审批图未完成时的未知效果与安全继续、main生命周期、真实供应商／领域Runner、全量前后端、双制品／一致备份恢复及完整v4其他模式／E3／E4／性能出口仍未完成。生产开关和§215时钟风险保持，goal继续active；整体剩余仍粗估 **4–8周有效开发／验收**，环境和人工等待另计，不承诺固定日期。
+
+## §237　审批恢复的独立进程故障窗口（v4 §10.1／§13.3 H06–H07；实施中）
+
+续接§236提交`6cef73f3bc0cdbc7aa1095ec5676a223e1bcb4f1`。上一轮为实质进展；续接时79文件回归／静态全部终态，无pytest／multiprocessing残留，Git仅用户v3未提交。本轮先补新审批scope的恢复Worker进程证据，不借此开放生产装配、付费供应商或目标Runner；不改时钟／chronyd、不重启PG／Redis、不升级依赖、不改／暂存用户v3。
+
+### 参考位置与复用范围
+
+现有`test_controlled_case_settlement_recovery_process`、`test_controlled_case_recovery_settlement_process`和`test_controlled_case_settlement_dispatch_process`已有真实spawn、事务内审计gate、提交后reply／Redis ACK gate、强杀／join与独立reader；它们原来只装首次case服务，不能把§236进程内显式reader当作已跨进程装配。采用这些原进程入口及全部旧故障注入／时限，新增可选审批能力配置；用测试侧共享`process_ports`仅重建原Settings／PG Session／Task／ToolJob端口、approval history reader和原恢复服务，不复制恢复状态机、结算器或finalizer。原首次调用不传新参数，保留原行为。
+
+子进程只接收配置、不可变能力参数、原v2交付reference和测试gate，不接收活跃owner／lease token、native对象、业务输入、模型对象或父进程service。只读进程进一步禁止Task claim／状态写、RunStore写／结算及事件追加，writer开关关闭后只核实际原件与回执。实际恢复逻辑仍是§236原同一服务，不在测试中实现替代算法。
+
+### 接线红测与测试脚手架失误
+
+固定Agent解释器，cwd=Agent_Server；每条pytest前ProcessOnly清UV，PG=1、其他实际live=0、diagnostics=1、UTF8。`e237-process-wiring-red.log`实际 **1 failed、118.48秒、exit1**：真实父进程审批→Assessment→失租→准入完成，旧独立process claim因未装原history reader而退出1，未到after_claim gate。此红测证明旧进程夹具缺少新scope装配，不冒充产品内核缺陷。
+
+给原入口增加可选配置、共享显式端口后，`e237-process-first.log`实际 **1 failed、158.72秒、exit1**。真实after_claim强杀与新进程恢复已执行，但小怪在只读禁止写入的测试辅助器里写错了`PostgresTestRunStore`导入路径，reader因ModuleNotFoundError退出1；这是脚手架错误，不算产品失败或成功验收。查证原`controlled_case_execution`使用的真实`src.application.test_runs.run_store`后仅修正该导入。核心日志`e237-process-core-green.log`正在执行，尚无最终结果；src／tests运行期间不改动，不重启同一测试。
+
+此处强杀的是仅结算恢复Worker；原审批producer在父进程真实执行／应用／Assessment后形成失租，不能据此宣称原审批执行Worker已被强杀。更早的图／结果／应用投影故障窗和完整v4其他出口仍保持待实现／验收；goal继续active。
+
+### 核心进程终态及故障窗口扩大
+
+原session63546已终态，`e237-process-core-green.log`实际 **1 passed、150.81秒、exit0，无skip／deselect**。实际领取后强杀exit非0、新独立进程仅重领后继Attempt并结算、第三只读进程关闭writer并禁止所有相关写者后完成三种ACK，原producer／前序／owner、checkpoint12与native原件不变，本地模型2次／handler1次。
+
+进一步扩大同一新文件为16项：3个恢复服务领取后／事务内／提交后丢回复窗口、2个准入事务内／提交后窗口、3个真实Dispatcher／Redis Worker领取后／事务内／Redis ACK前窗口，以及8种共享装配的默认首次／审批、准入／结算、writer开／关组合单元检查。复用三个原进程入口、原40秒gate／10秒join／60秒子进程等待及原Redis PEL／资源过期回收断言，没有新建恢复状态机或扩大超时。子进程能力通过不可变配置显式传递，不接收父进程服务、owner／native或业务输入。
+
+`e237-process-full.log`正在执行，**尚无最终结果**，src／tests在运行期间冻结。产品src保持§236字节未改；本轮实际改变的是共享进程测试装配和验收覆盖。随后仍须旧三个完整进程文件、新完整专项及相关消费方回归、静态／前后摘要、引用与精确暂存，不把进程测试接线等同生产main／真实供应商／领域Runner。
+
+### 三次同类资源失租升级：确认共享监控生命周期缺陷
+
+原session74143已终态，`e237-process-full.log`实际 **3 failed、13 passed、916.83秒（15:16）、exit1，无skip／deselect**。3个真实Redis Worker窗口均在资源续租路径失租；不能加大2秒资源租约或多跑几次混成绿。停止该方法并重审共享Dispatcher监控：首次PG owner续租发生在monitor启动前，随后资源续租与owner／interrupt数据库操作串行等待。
+
+为核对具体边界，原process入口仅套用现有`framework_worker_diagnostics`，不改执行或时限。`e237-monitor-diagnostic.log`实际 **1 failed、123.78秒、exit1**；日志证明首次scope renew在15:43:43成功，但monitor启动后约0.062秒首次资源renew便失败，`since_resource_renew_seconds=null`，资源TTL仍2秒。与调用链一致：monitor启动前的真实原件／PG等待已耗尽资源租约；不把它归因到未测的时钟或服务重启。另以阻塞owner refresh／interrupt poll及真实Redis首次scope refresh建立3项确定性回归，`e237-monitor-lifecycle-red.log`实际 **3 failed、41.57秒、exit1**：两个阻塞数据库操作都使资源续租无法再发生，真实首次owner refresh未被监控覆盖，Worker处理0而非1。
+
+这是共享监控生命周期的架构缺失，不是审批专用特判。依据原`RedisTaskWorker`的独立heartbeat与`asyncio.wait(FIRST_COMPLETED)`／cancel＋gather清理 → 同一个Dispatcher monitor内把资源heartbeat与数据库control分为独立局部任务；资源首次成功后才触发control，tick仅为有界合并的本地调度通知，不是活动审计或恢复证明。任一路失败保留原异常类型和原日志operation，立即取消并等待其余局部任务；停止／取消不留局部task。legacy中断仍只应用一次，不改变权限／TTL／轮询周期。
+
+首次正式执行／仅结算不再先无监控等待PG：先启动同一monitor，原owner refresh首次成功时以局部Event唤醒原execute／complete；失败不放行，资源heartbeat覆盖整个首轮和后续PG等待。不引入新调度器／恢复分支或弱化fence。产品改动仅共享Dispatcher，故本步验证范围扩展到普通任务、正式执行和仅结算消费方，不继续仅按测试装配交付。
+
+原session82504已终态，`e237-monitor-lifecycle-green.log`实际 **17 passed、29.84秒、exit0，无skip／deselect**：原完整monitor异常身份／诊断／取消／中断次数全部断言不变，新2项独立续租与真实首次scope回归也通过。真实原Redis ACK前红例`e237-monitor-process-green.log`正在执行，尚无终态；期间src／tests冻结。完整16项新进程专项、原共享进程消费者及扩大矩阵仍须执行，不以17项代替真实强杀出口。
+
+### 资源独立后暴露同一事务互斥的DB背压
+
+原session94800已终态，`e237-monitor-process-green.log`实际 **1 failed、132.47秒、exit1**，不能因日志文件名green便声称通过。原资源失租已消失，日志显示资源仍成功刷新；新失败在scope renew等待结算正在持有的Session行锁5.015秒后OperationalError，终止monitor并取消Python等待者。这是独立资源heartbeat暴露的另一真实原件互斥边界，不增加锁预算、不跳过原件或声称后台SQL已取消。
+
+基于真实Session持锁＋原50ms锁预算新增回归，`e237-owner-backpressure-red.log`实际 **1 failed、37.80秒、exit1**：一次55P03后monitor退出，无法观察第二次普通poll。沿既有PG sqlstate识别方式，仅在owner刷新中把55P03记录为`agent_task_owner_refresh_contended/owner_row_lock_busy`并等待下一普通tick；该事务已回滚，不冒充刷新成功，不设置首次ready，不放行未验证执行。其他SQL错误／失租／取消仍原样失败；资源任务独立继续。scoped续租可能在结算提交后才取得锁，采用正常case已用的精确terminal读取：仅同Task／Attempt／attempt_no完成并经原reference ACK核验才停止monitor，不把任何completed字段直接当证明。
+
+原session48593已终态，`e237-owner-backpressure-green.log`实际 **17 passed、25.37秒、exit0，无skip／deselect**；完整monitor文件及真实Session连续两次55P03／解锁后原续租成功通过，未写正式结果或改变原producer。原Redis ACK前反例以`e237-monitor-process-final.log`继续验证，**尚无最终结果**。src／tests冻结，不重复启动。
+
+### 真实Redis原失败样本转绿与跨层扩大
+
+原session82643已终态，`e237-monitor-process-final.log`实际 **1 passed、150.84秒、exit0，无skip／deselect**。原ACK前样本在2秒资源TTL、原gate／join时限和真实PG完整读取下到达指定窗口并被强杀；新关闭writer进程只读核原回执、完成Redis ACK，未改原producer／native／checkpoint／已判结果。没有通过改测试TTL／取消原断言取得绿色。
+
+继续补独立monitor两路取消后局部协程确实结束、非背压错误保持原异常且不重试、首次owner失败绝不放行complete三类回归。7个完整文件（monitor、原case／settlement Dispatcher、新16项审批进程及三个旧进程文件）日志`e237-monitor-process-complete.log`正在运行，**尚无最终结果**，src／tests冻结；不以单一before_ack绿色代表其他真实窗口。
+
+由于共享Dispatcher从普通message／child到受控case均消费同一monitor，重新搜索直接类引用及`test_agent_task_dispatch`／settlement Dispatcher夹具消费者，不沿用79清单缩小范围。与§236原79文件取并集得到`e237-affected-files.txt`共155个完整实际存在文件。范围包含旧coordinator／legacy dispatch、四种传输／审批／跨Turn／恢复／版本读者和现有独立进程链路；Live模型或其他外部服务未授权项仍按既定flag关闭，若skip须按实际原因列明，不能当成完成验收。最终字节须逐文件独立进程完整回归、静态、前后摘要和精确交付，生产路由仍关闭。
+
+### 103项跨层专项终态与冻结准备
+
+原session75531已终态，`e237-monitor-process-complete.log`实际 **103 passed、1848.05秒（30:48）、exit0，无skip／deselect**。包括完整19项monitor、新16项审批process（8个真实独立进程故障窗＋8组合装配单元）、31项原settlement Dispatcher、29项正式case Dispatcher和原三个process文件8项；其中原失败3个审批Redis Worker场景及真正2秒资源TTL／PEL／唯一结果／原终态和完整native／messages断言均通过，没有调整原时限。
+
+接下来以当前最终字节冻结src／tests摘要、compileall／pip check，再逐文件独立进程串行运行155完整文件，不-k／-x／deselect、不自动重试文件，保留全部日志／exit／manifest。所有验证句柄先确认终态与无pytest／multiprocessing残留；运行中继续冻结src／tests。本轮完成范围将以实际全矩阵结果、静态、前后摘要及精确暂存为准，尚未提交。
+
+### 155文件矩阵终态、失败分诊与定向复验
+
+原session对应执行现已终态：`.codex-logs/e237-isolated-manifest.jsonl`与155份逐文件日志共 **4971 passed、11 failed、21 skipped、32 errors**，155/155个完整文件均有唯一终态记录；不使用-k、-x、deselect或文件级自动重试。失败分布于6个文件：
+
+- `test_agent_task_dispatch.py`：1 failed／18 passed。旧resume子进程在固定15秒join点仍报告`exitcode=None`；日志显示fixture导入13.125秒，真实任务完成、资源释放及worker diagnostic退出在13.531秒。未改join时限，原失败node后续独立复测 **1 passed、14.66秒**，因此记为边界性冷启动失败，不能覆盖原矩阵失败。
+- `test_controlled_case_approval_recovery.py`：1 failed／35 passed。两次并发complete中一次在真实PostgreSQL Session `FOR UPDATE` 遇到55P03／原5秒lock timeout；未改结算服务或锁预算，原并发node后续复测 **1 passed、57.16秒**。单次矩阵失败尚不足以把它归因到稳定产品缺陷。
+- `test_controlled_case_settlement_delivery_faults.py`：7 failed／3 passed。真实delivery测试把control poll固定为10秒、Worker deadline为5秒；共享monitor的新首次owner刷新误等下一个资源tick，导致complete未及时进入SQL gate。按TDD新增“admission资源已续租后首次owner立即刷新”测试，旧代码 **1 failed、3.61秒**；同一原5秒deadline反例在修复后 **1 passed、20.74秒**，完整故障文件 **10 passed、119.76秒**。根因是首次control tick生命周期，不延长TTL、deadline或测试等待。
+- `test_controlled_case_task_input.py`：2 failed／52 passed。无执行端口的reader在能力拒绝后仍进入空执行清理，并返回错误拒绝原因。先按既有能力契约执行`require`，再检查可选端口；没有execution／lease／monitor句柄时不启动异步清理。与monitor测试合计 **74 passed、31.48秒**。
+- `test_coordinator_durable_children.py`及`test_p4b_fault_injection.py`：分别为28 passed／28 teardown errors、4 passed／4 teardown errors。测试初始化实际创建runtime、interrupt、decision、message_stage子表，但fixture逆序清理清单遗漏这些外键子表。只补全本测试动态UUID表的依赖顺序清单，未对数据库执行手动DROP；完整文件复测分别 **28 passed、68.38秒** 与 **4 passed、8.43秒**。
+
+定向共享消费回归：审批恢复独立进程完整文件 **16 passed、574.12秒**；结算Dispatcher **31 passed、250.13秒**及真实进程文件 **3 passed、92.41秒**；正式case Dispatcher **29 passed、140.14秒**；原uncertain delivery完整文件如上 **10 passed**。最终`test_controlled_case_task_input.py`再次 **54 passed、32.03秒**。这些结果修复并验证了6个失败文件涉及的调用路径，但**没有重跑修复后155文件完整矩阵**，因此全矩阵只能报告前述原终态，不能宣称当前字节全绿。21个skip为live MySQL 4、live model 2、P5扩展验收13（对应live flag保持关闭）及内存后端不适用的session event PostgreSQL变体2；不是已通过的live验收。原日志与失败保持原样。
+
+用户随后提供的只读根命名空间证据为`/proc/228`：`comm=chronyd`、`Pid=228`、`PPid=1`、`NSpid=228`、`exe=/usr/sbin/chronyd`、`cgroup=0::/`。这只确认该chronyd进程身份／命名空间，不证明它是既往时钟偏差或本次测试耗时的原因；本轮未停止chronyd、未改时钟，也未追加内核trace。
+
+修复后最终字节的`python -m compileall -q src tests`实际exit0；`python -m pip check`实际exit0并输出`No broken requirements found.`。摘要使用排序相对路径＋NUL＋原始字节＋NUL：src 884个文件SHA256=`01f7ef3ba9fd60cc65a2e807609e24a02e2059491fd2a7e49b0e9253122ce701`，tests 707个文件SHA256=`c70d431961dcbfad9e9e84001d8bd6c35ec4d908f4230b16cacd162bc931f221`。ruff／mypy未安装，未运行，未安装依赖。用户v3保持原SHA256=`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不纳入暂存。本子步仍为实施中；精确暂存及commit后仍需继续完整v4阶段。goal保持active，完整v4其余审批执行／图／投影故障窗、未知外部效果安全继续、main lifespan、真实供应商／Runner、双制品与备份恢复、其他模式及E3／E4／性能等出口未完成。整体剩余粗估仍为 **4–8周有效开发／验收**，环境和人工等待另计。
+
+原矩阵的32个teardown errors对应32组动态UUID测试表名（Coordinator 28组、P4-B 4组）；这些隔离表可能仍留在本地测试PostgreSQL。本轮只验证修正后的新fixture能按依赖顺序清理新测试表，没有对先前残留执行手工DROP。

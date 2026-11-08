@@ -15,14 +15,13 @@ from tests.test_controlled_case_settlement_ack import originals_digest
 from tests.test_controlled_case_settlement_recovery import recovery_case, producer_facts, ensure
 
 
-def admission_worker(settings_data, raw, gate, window):
+def admission_worker(settings_data, raw, gate, window, *, approval_capabilities=None):
     from redis import Redis
     from src.core.config import Settings
-    from src.runtime.controlled_case_settlement_recovery import ControlledCaseSettlementRecovery
-    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
     from src.runtime.postgres_session_store import PostgresSessionStore
     from src.schemas.runtime_binding import RuntimeExecutionOwner
+    from tests.controlled_case_recovery_process_ports import process_ports, prohibit_read_writes
 
     async def work():
         settings = Settings.model_validate(settings_data)
@@ -32,7 +31,9 @@ def admission_worker(settings_data, raw, gate, window):
             raise AssertionError("admission process may not acquire graph execution authority")
         RuntimeExecutionOwner.__init__ = forbidden
         tasks.claim_controlled_case = tasks.begin = tasks._update_status = forbidden
-        service = ControlledCaseSettlementRecovery(tasks)
+        service, caps, _ = process_ports(settings, tasks, approval_capabilities, admission=True, writer=window != "read")
+        if window == "read":
+            prohibit_read_writes(tasks)
         def pause():
             with Redis.from_url(settings.database.redis_url, decode_responses=True, socket_timeout=65) as redis:
                 redis.rpush(gate, window)
@@ -54,7 +55,6 @@ def admission_worker(settings_data, raw, gate, window):
             service._ensure = commit_then_pause
         elif window != "read":
             raise ValueError("Unknown isolated admission window")
-        caps = FrameworkWorkerCapabilities("a"*64, False, controlled_case_settlement_admission_available=window != "read")
         receipt = await service.ensure(raw, capabilities=caps)
         if window != "read":
             raise AssertionError("Admission kill gate was not reached")

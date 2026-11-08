@@ -14,17 +14,17 @@ from tests.test_controlled_case_recovery_settlement import origin_identity, wire
 from tests.test_controlled_case_settlement_dispatch import queue_for
 
 
-def dispatch_worker(settings_data, prefix, gate, window):
+def dispatch_worker(settings_data, prefix, gate, window, *, approval_capabilities=None):
     from redis import Redis as SyncRedis
     from redis.asyncio import Redis
     from src.core.config import Settings
     from src.infrastructure.redis_task_queue import RedisTaskQueue
-    from src.runtime.controlled_case_settlement_recovery import ControlledCaseSettlementRecovery
     from src.runtime.resource_lease_manager import RedisResourceLeaseManager
     from src.runtime.redis_task_worker import RedisTaskWorker
-    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from src.schemas.runtime_binding import RuntimeExecutionOwner
     from tests.test_agent_task_dispatch import build_services, Runtime
+    from tests.controlled_case_recovery_process_ports import process_ports, prohibit_read_writes
+    from tests.framework_worker_diagnostics import framework_worker_diagnostics
 
     async def work():
         settings = Settings.model_validate(settings_data)
@@ -38,10 +38,11 @@ def dispatch_worker(settings_data, prefix, gate, window):
         RuntimeExecutionOwner.__init__ = forbidden
         tasks.claim = tasks.begin = tasks.finish = tasks._update_status = forbidden
         sessions._finalize_runtime_result = sessions._runtime_service.request_interrupt = forbidden
-        service = ControlledCaseSettlementRecovery(tasks)
+        service, caps, _ = process_ports(settings, tasks, approval_capabilities, writer=window != "read")
+        if window == "read":
+            prohibit_read_writes(tasks)
         dispatcher._controlled_case_settlements = service
-        dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities("a"*64, False,
-            controlled_case_settlement_available=window != "read"))
+        dispatcher.set_framework_capabilities(caps)
         queue = RedisTaskQueue(settings.database.redis_url,
             stream=settings.orchestration.agent_task_v2_stream, group="scoped-settlement", client=redis)
         await queue.connect()
@@ -81,7 +82,8 @@ def dispatch_worker(settings_data, prefix, gate, window):
             await redis.rpush(gate, str(processed))
         finally:
             await redis.aclose()
-    asyncio.run(work())
+    with framework_worker_diagnostics():
+        asyncio.run(work())
 
 
 @pytest.mark.asyncio

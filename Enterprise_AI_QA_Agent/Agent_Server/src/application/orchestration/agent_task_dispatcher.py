@@ -8,6 +8,7 @@ from time import monotonic
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import ValidationError
+from sqlalchemy.exc import DBAPIError
 
 from src.application.observability.business_metrics import (
     agent_task_execution_seconds,
@@ -810,7 +811,7 @@ class AgentTaskDispatcher:
         clock, completed = monotonic(), False
         config = self._settings.orchestration
         try:
-            if runtime is None:
+            if runtime is None and stored.status in TERMINAL_AGENT_TASK_STATUSES:
                 raise TaskDeferred("framework_case_execution_port_unavailable")
             delivery = command.model_dump(mode="json")
             capabilities.require_runtime_artifact(command.runtime_binding)
@@ -820,6 +821,8 @@ class AgentTaskDispatcher:
                     "worker_id": worker_id, **_case_receipt_fields(receipt), "automatic_replay": False})
                 return
             capabilities.require(command.runtime_binding, operation=command.operation)
+            if runtime is None:
+                raise TaskDeferred("framework_case_execution_port_unavailable")
             runtime.require_dispatch_ready(stored, capabilities=capabilities)
             task = await self._tasks.claim_controlled_case(delivery, worker_id=worker_id,
                 framework_capabilities=capabilities)
@@ -846,8 +849,10 @@ class AgentTaskDispatcher:
                     await self._tasks.defer(task, exc.reason)
                     raise TaskDeferred(exc.reason) from exc
 
+                owner_ready = asyncio.Event()
                 async def renew():
                     if await self._tasks.renew_framework_execution(task, config.turn_execution_lease_seconds):
+                        owner_ready.set()
                         return
                     # The atomic return deliberately closes both running
                     # leases before the Python waiter receives its receipt.
@@ -864,16 +869,20 @@ class AgentTaskDispatcher:
                             or receipt.binding_fingerprint != task.runtime_binding.fingerprint):
                         raise ValueError("Controlled monitor return differs from its captured attempt")
                     stop.set()
+                    owner_ready.set()
                     LOGGER.info("agent_case_execution_monitor_completed", extra={"task_id": task.id,
                         "attempt_id": task.attempt_id, "worker_id": worker_id,
                         **_case_receipt_fields(receipt), "automatic_replay": False})
 
                 if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
                     raise ContinuationLeaseLostError("Controlled admission resource was lost before execution")
-                await renew()
                 monitor = asyncio.create_task(self._monitor(task, lease, stop, renew_owner=renew))
-                execution = asyncio.create_task(runtime.execute(task, resource_id=lease.resource_id,
-                    fencing_token=lease.fencing_token))
+                async def execute_after_refresh():
+                    await owner_ready.wait()
+                    if stop.is_set():
+                        raise ContinuationLeaseLostError("Controlled execution returned before its initial owner refresh")
+                    return await runtime.execute(task, resource_id=lease.resource_id, fencing_token=lease.fencing_token)
+                execution = asyncio.create_task(execute_after_refresh())
                 done, _ = await asyncio.wait({execution, monitor}, return_when=asyncio.FIRST_COMPLETED)
                 if monitor in done:
                     await monitor
@@ -915,7 +924,8 @@ class AgentTaskDispatcher:
                     execution.cancel()
                     await asyncio.gather(execution, return_exceptions=True)
                 await self._cleanup_execution(task, lease, monitor, stop)
-            await self._sessions._settle_execution_tasks(asyncio.create_task(cleanup()))
+            if execution is not None or lease is not None or monitor is not None:
+                await self._sessions._settle_execution_tasks(asyncio.create_task(cleanup()))
 
     async def _handle_case_settlement(self, command, stored, capabilities, worker_id, queue):
         service = self._controlled_case_settlements
@@ -956,15 +966,35 @@ class AgentTaskDispatcher:
                     await service.defer(scoped, reason=exc.reason, capabilities=capabilities)
                     raise TaskDeferred(exc.reason) from exc
 
+                owner_ready = asyncio.Event()
                 async def renew():
-                    return await service.renew(scoped, lease_seconds=config.turn_execution_lease_seconds,
-                        capabilities=capabilities)
+                    try:
+                        result = await service.renew(scoped, lease_seconds=config.turn_execution_lease_seconds,
+                            capabilities=capabilities)
+                    except (ContinuationLeaseLostError, FrameworkMessageStageRecoveryRequired):
+                        returned = await self._tasks.get(task.id, framework_capabilities=capabilities)
+                        if (returned.status != "completed" or returned.attempt_id != scoped.attempt_id
+                            or returned.attempt_no != scoped.attempt_no):
+                            raise
+                        receipt = await service.acknowledge(delivery, capabilities=capabilities)
+                        if receipt.task_id != scoped.task_id or receipt.attempt_id != scoped.attempt_id:
+                            raise ValueError("Settlement monitor return differs from its captured scoped attempt")
+                        stop.set()
+                        LOGGER.info("agent_case_settlement_monitor_completed", extra={"task_id": task.id,
+                            "attempt_id": scoped.attempt_id, "worker_id": worker_id, "automatic_replay": False})
+                        result = True
+                    owner_ready.set()
+                    return result
 
                 if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
                     raise ContinuationLeaseLostError("Settlement admission resource was lost before commit")
-                await renew()
                 monitor = asyncio.create_task(self._monitor(task, lease, stop, renew_owner=renew))
-                execution = asyncio.create_task(service.complete(scoped, capabilities=capabilities))
+                async def complete_after_refresh():
+                    await owner_ready.wait()
+                    if stop.is_set():
+                        raise ContinuationLeaseLostError("Settlement stopped before its initial owner refresh")
+                    return await service.complete(scoped, capabilities=capabilities)
+                execution = asyncio.create_task(complete_after_refresh())
                 done, _ = await asyncio.wait({execution, monitor}, return_when=asyncio.FIRST_COMPLETED)
                 if monitor in done:
                     await monitor
@@ -997,7 +1027,8 @@ class AgentTaskDispatcher:
                     execution.cancel()
                     await asyncio.gather(execution, return_exceptions=True)
                 await self._cleanup_execution(task, lease, monitor, stop)
-            await self._sessions._settle_execution_tasks(asyncio.create_task(cleanup()))
+            if execution is not None or lease is not None or monitor is not None:
+                await self._sessions._settle_execution_tasks(asyncio.create_task(cleanup()))
 
     async def _execute(self, task):
         lease, monitor = None, None
@@ -1247,6 +1278,15 @@ class AgentTaskDispatcher:
                     "error_type": type(exc).__name__})
 
     async def _monitor(self, task, lease, stop, *, renew_owner=None):
+        """Keep Redis liveness independent of potentially blocked DB controls.
+
+        The existing resource and owner/control operations keep their own
+        authority checks. Coalesced ticks are local scheduling only, never
+        durable activity or recovery evidence. First resource renewal precedes
+        control; one slow DB operation cannot suspend the resource heartbeat.
+        """
+        if stop.is_set():
+            return
         config = self._settings.orchestration
         interval = min(
             config.agent_task_control_poll_seconds,
@@ -1254,47 +1294,12 @@ class AgentTaskDispatcher:
         )
         if renew_owner is not None:
             interval = min(interval, config.turn_execution_lease_seconds / 3)
-        interrupt_sent = False
         monitor_clock = monotonic()
         last_resource_renewal = None
         last_interrupt_poll_seconds = None
-        operation, operation_clock = "wait", monitor_clock
-        try:
-            while not stop.is_set():
-                operation, operation_clock = "wait", monotonic()
-                try:
-                    await asyncio.wait_for(stop.wait(), interval)
-                    return
-                except TimeoutError:
-                    pass
-                operation, operation_clock = "resource_renew", monotonic()
-                if not await self._resources.renew(
-                    lease,
-                    lease_seconds=config.resource_default_lease_seconds,
-                ):
-                    raise ContinuationLeaseLostError("Agent resource admission lease was lost")
-                last_resource_renewal = monotonic()
-                if renew_owner is not None:
-                    operation = "settlement_renew" if task.operation == "case_settle" else "case_execution_renew"
-                    operation_clock = monotonic()
-                    await renew_owner()
-                    continue  # Scoped renewal also checks cancellation; no graph interrupt.
-                operation, operation_clock = "interrupt_poll", monotonic()
-                if not interrupt_sent:
-                    requested = await self._tasks.interrupt_requested(task.id)
-                    last_interrupt_poll_seconds = monotonic() - operation_clock
-                    if requested:
-                        operation, operation_clock = "interrupt_apply", monotonic()
-                        self._sessions._runtime_service.request_interrupt(
-                            task.session_id,
-                            "User requested task interruption",
-                        )
-                        interrupt_sent = True
-                        LOGGER.info(
-                            "agent_task_interrupt_applied",
-                            extra={"task_id": task.id, "worker_id": task.worker_id},
-                        )
-        except Exception as exc:
+        ticks = asyncio.Queue(maxsize=1)
+
+        def failed(operation, operation_clock, exc):
             observed_at = monotonic()
             # Fixed event names remain useful in a spawned Worker's default
             # formatter. Never log raw exception text, input or lease objects.
@@ -1313,7 +1318,84 @@ class AgentTaskDispatcher:
                     "since_resource_renew_seconds": (observed_at - last_resource_renewal
                         if last_resource_renewal is not None else None),
                     "last_interrupt_poll_seconds": last_interrupt_poll_seconds})
-            raise
+
+        async def resources():
+            nonlocal last_resource_renewal
+            operation, operation_clock = "wait", monitor_clock
+            try:
+                while not stop.is_set():
+                    operation, operation_clock = "wait", monotonic()
+                    try:
+                        await asyncio.wait_for(stop.wait(), interval)
+                        return
+                    except TimeoutError:
+                        pass
+                    operation, operation_clock = "resource_renew", monotonic()
+                    if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
+                        raise ContinuationLeaseLostError("Agent resource admission lease was lost")
+                    last_resource_renewal = monotonic()
+                    if ticks.empty():
+                        ticks.put_nowait(None)
+            except Exception as exc:
+                failed(operation, operation_clock, exc)
+                raise
+
+        async def controls():
+            nonlocal last_interrupt_poll_seconds
+            interrupt_sent = False
+            operation, operation_clock = "wait", monitor_clock
+            try:
+                while not stop.is_set():
+                    await ticks.get()
+                    if stop.is_set():
+                        return
+                    if renew_owner is not None:
+                        operation = "settlement_renew" if task.operation == "case_settle" else "case_execution_renew"
+                        operation_clock = monotonic()
+                        try:
+                            await renew_owner()
+                        except DBAPIError as exc:
+                            if getattr(exc.orig, "sqlstate", None) != "55P03":
+                                raise
+                            # A contended transaction rolled back; no renewal
+                            # is inferred. Resource liveness remains independent
+                            # while the next ordinary poll rechecks DB authority.
+                            LOGGER.warning("agent_task_owner_refresh_contended", extra={
+                                "task_id": task.id, "attempt_id": task.attempt_id,
+                                "worker_id": task.worker_id, "monitor_operation": operation,
+                                "operation_seconds": monotonic()-operation_clock,
+                                "recovery_reason": "owner_row_lock_busy", "automatic_replay": False})
+                        continue  # Scoped renewal checks cancellation; no graph interrupt.
+                    operation, operation_clock = "interrupt_poll", monotonic()
+                    if not interrupt_sent:
+                        requested = await self._tasks.interrupt_requested(task.id)
+                        last_interrupt_poll_seconds = monotonic() - operation_clock
+                        if requested:
+                            operation, operation_clock = "interrupt_apply", monotonic()
+                            self._sessions._runtime_service.request_interrupt(task.session_id,
+                                "User requested task interruption")
+                            interrupt_sent = True
+                            LOGGER.info("agent_task_interrupt_applied", extra={"task_id": task.id, "worker_id": task.worker_id})
+            except Exception as exc:
+                failed(operation, operation_clock, exc)
+                raise
+
+        if renew_owner is not None:
+            # Both owner-refresh callers perform an admission resource renewal
+            # before entering the monitor. Preserve their immediate first
+            # owner check while all subsequent checks remain heartbeat-driven.
+            ticks.put_nowait(None)
+        resource_task, control_task = asyncio.create_task(resources()), asyncio.create_task(controls())
+        stopped = asyncio.create_task(stop.wait())
+        try:
+            done, _ = await asyncio.wait({resource_task, control_task, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            for operation in (resource_task, control_task):
+                if operation in done:
+                    await operation  # Preserve the original exception, not an ExceptionGroup.
+        finally:
+            for operation in (resource_task, control_task, stopped):
+                operation.cancel()
+            await asyncio.gather(resource_task, control_task, stopped, return_exceptions=True)
 
     @staticmethod
     def _child_input(task) -> dict:

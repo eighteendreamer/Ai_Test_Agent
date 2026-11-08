@@ -1333,6 +1333,27 @@ clock复核；跨截止整笔回滚，不在清租约后重构live owner，也�
 后端不适用skip，对应PG变体通过。补入的8项既有首次case独立进程场景也通过，
 不冒充新审批scope强杀验收。真实红绿、扩大清单及剩余生产出口见实施记录§236。
 
+### 审批恢复独立进程与共享监控（§237；验证中）
+
+测试进程显式重建原PG Task／Session／ToolJob、approval history reader及同一恢复服务，
+只传Settings／不可变capability配置和原v2 reference，不传活跃owner／native／业务输入。
+准入事务内／提交后、恢复领取后／事务内／提交后、真实Redis Worker领取后／事务内／
+ACK前均有强杀与新进程对账。关闭writer的独立reader禁止相关Task／RunStore／事件写者，
+只核原件、唯一正式result和完整审批谱系；不把恢复Worker强杀冒充原审批执行Worker强杀。
+
+共享Dispatcher monitor把资源heartbeat与PG owner／中断control分为独立局部任务，
+不改变TTL／轮询周期／fence。受控case caller先完成Redis admission续租再启动monitor，
+首次owner核验立即触发，成功前不放行execute／complete；后续owner核验仍由资源heartbeat
+tick驱动。任何非背压异常保持原身份，停止／取消汇合局部协程后退出。
+owner刷新55P03记录`agent_task_owner_refresh_contended`／`owner_row_lock_busy`，
+不宣称已续租、不授予执行权，下一普通poll重新核验；Redis资源续租独立继续。
+
+结算提交清租约后，只在同Task／Attempt／attempt_no终态且原reference ACK核验成功时
+结束monitor，日志`agent_case_settlement_monitor_completed`；单独completed字段不足。
+取消Python协程仍不证明to_thread的SQL或外部进程停止，原未知回执／PEL规则不变。
+本步实际红绿、103项专项及扩大155文件矩阵见实施记录§237；矩阵已终态但有失败，
+定向修复后未重跑完整矩阵。main／CLI新审批生产装配、真实供应商／领域Runner和更早图／投影故障窗未据此验收。
+
 ### 原路由与恢复验证
 
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。

@@ -63,6 +63,9 @@ async def harness():
     tables = [f"p4b_test_{field}_{suffix}" for field in fields]
     for field, table in zip(fields, tables):
         setattr(settings.database, f"postgres_{field}_table", table)
+    tables.extend(f"{settings.database.postgres_agent_task_table}_{kind}"
+        for kind in ("runtime", "interrupt", "decision"))
+    tables.append(f"{settings.database.postgres_agent_task_table}_message_stage")
     prefix = f"p4b_test_{suffix}"
     stream = f"{prefix}:tasks:agent"
     settings.orchestration.agent_task_stream = stream
