@@ -11966,3 +11966,47 @@ $files = Get-Content ../.codex-logs/e235-affected-files.txt
 精确提交6个本轮相关文件：3产品、1新44项测试、路由说明及本实施记录。新test按既有ignore仅单文件force-add，不改ignore；用户v3、日志／探针／环境／缓存和其他工作均排除，不push／PR。提交信息`【feat】保留审批后继失租事实并开放原件只读`，实际ID以Git和交付为准。
 
 下一步沿现有`ControlledCaseSettlementRecovery`／`ControlledCaseRecoverySettlement`把approval真实origin和原root输入接入仅结算admission／claim／complete／ACK，保留原终态与完整审批谱系，不另造结算器。新批次停车、新格式独立Worker故障窗、同进程整组稳定性、main lifespan、真实供应商／领域Runner、全量前后端、双制品／一致备份恢复及全v4其他模式／E3／E4／性能出口仍未完成。§215风险保持，完整goal仍active；整体剩余仍粗估 **4–8周有效开发／验收**，环境及人工等待另计，不承诺日期。
+
+## §236　审批后继接入原仅结算恢复内核（v4 §10.1／§12.1；本子步验收通过）
+
+续接§235实际提交`1ed1ac1a9cb37b58e5e634071dfbb6f795f21fd7`。上一轮为实质进展，75文件隔离矩阵2957通过／2项内存不适用skip，两次单进程整组超时仍保留。续接时所有测试句柄终态、无pytest／multiprocessing残留，Git仅用户v3未提交；本轮不改／不暂存该文件，不改时钟／chronyd，不重启PG／Redis、不付费、不升级依赖、不启生产路由。
+
+### 依据与共用实现
+
+原`ControlledCaseSettlementRecovery`／`ControlledCaseRecoverySettlement`已有admission／Task专用租约／RunStore唯一结算／持久ACK，但后者从物理origin解析首次输入并硬构`case_execute`。审批producer实际是`case_approval`，root输入位于另一Task；这不是缺一层fallback，而是恢复source的错误假设。依据§235显式原历史reader与原Task／outbox机制 → 由同一恢复服务持有显式`controlled_case_reader`，共用原失租source读取；从原真实outbox读取严格producer command及stream，不再编造operation或首次输入。首次和审批共用内核，Session先锁后读outbox，原物理producer和root reservation仍分别校验。
+
+保留既有schema1 admission／lease／receipt和checkpoint12完整审批谱系，不新增调度器／结果算法／DDL。原proof已绑定真实origin Task／Attempt／owner行及input／application／Assessment摘要，沿同一证明产生`case_settle`。新增独立默认false的`controlled_case_approval_settlement_recovery_available`，与原admission／settlement writer均须显式具备才允许新审批恢复写入；已存在回执ACK不依赖新writer。公共main／CLI仍不安装新reader或开启该能力。
+
+### 真实TDD与当前出口
+
+固定Agent解释器、cwd=Agent_Server，每条pytest前ProcessOnly清UV，PG=1、其他实际live=0、diagnostics=1、UTF8。`e236-recovery-red.log`实际 **1 failed、60.41秒、exit1**：真实审批→Session→Assessment→失租观察后，因`ensure_recovery`不接收原reader而失败。最小接线并显式开启新能力后，`e236-recovery-first.log`实际 **1 passed、76.41秒、exit0**：同一内核完成准入／领取／原子结算／各reference ACK，原失败producer／前序Task／owner、native与checkpoint12内容不变；禁构造执行owner和原执行／finalizer仍通过，本地模型2次／handler1次。
+
+新增最后审计跨租约反例，`e236-deadline-red.log`实际 **1 failed、59.67秒、exit1**，确为目标`DID NOT RAISE ContinuationLeaseLostError`：旧恢复内核只在写入前fence，后续真实原件重读／终态／审计超过原截止仍提交。依据§234原唯一结算的做法 → 同一恢复事务在fence之后保存锁下真实Session scoped lease原截止，所有终态和审计写完后用新DB clock再核，跨期整体回滚，不在清租约后重构执行owner、不延长租约。此修复由首次和审批共用，不复制恢复分支。
+
+核心2项日志`e236-recovery-core-green.log`正在执行，尚无最终结果；运行期间src／tests冻结。后续须新完整专项、全消费矩阵、静态与前后摘要、契约核对及精确提交，不把单项接线等同独立Worker强杀、真实供应商／领域Runner或全v4完成。新批次停车、未知效果恢复及其他v4出口仍待后续；goal继续active。
+
+### 核心终态、完整专项及消费清单补齐
+
+原session48596已终态，`e236-recovery-core-green.log`实际 **2 passed、119.10秒、exit0，无skip／deselect**，原最后审计跨截止反例现拒绝且整个事务回滚，原租约下重试成功。扩大为36项完整专项，覆盖独立默认关闭／原writer与reader能力、读取不隐式观察或评估、并发一次准入／领取／结算、仅后继Attempt失租重领与资源等待、8种真实事务／未知ACK边界、8种原件漂移全ACK拒绝、failed／blocked原判、单审批7、现有真实Redis Worker／Dispatcher显式端口与重复只读ACK。日志`e236-recovery-full.log`正在执行，**尚无最终结果**；src／tests冻结。
+
+本轮直接引用核对发现原§235的75文件清单之外还存在3个实际独立进程测试文件：`test_controlled_case_settlement_process.py`、`test_controlled_case_settlement_recovery_process.py`、`test_controlled_case_recovery_settlement_process.py`，均直接消费本次共享原件／恢复方法，必须纳入本轮，不能把旧清单当作永久完整范围。原75＋新recovery专项＋这3个现存文件，生成`e236-affected-files.txt`共79个唯一实际存在文件。扩大回归沿§235逐文件独立进程、串行完整执行，不弱化原Worker强杀／门超时或原断言；新审批scope仍没有据此获得独立强杀验收。
+
+### 专项终态、最终冻结与79文件回归准备
+
+原session70873已终态，`e236-recovery-full.log`实际 **36 passed、1785.30秒（29:45）、exit0，无skip／deselect**；真实最后审计失租回滚、同一恢复内核及完整36项上述新契约全部通过。随后原首次执行的两个完整恢复文件`test_controlled_case_settlement_recovery.py`／`test_controlled_case_recovery_settlement.py`实际 **65 passed、598.14秒（9:58）、exit0，无skip／deselect**，见`e236-first-case-consumers.log`。没有拿新审批绿色代替旧消费者回归。
+
+`e236-source-before.log`冻结src884个Python文件SHA256=`4a9381ac5fadff4ce7e35fb61b5e04ba52b6462215fc8d0bfdda1c791b581a92`；tests705个SHA256=`96c180e3e93519ee75c66345638f579212778b1bcdf576d493ab6f82067aa61b`。算法仍为排序相对路径＋NUL＋原始字节＋NUL。全src／tests的compileall、pip check实际exit0，No broken requirements found，见`e236-static-before.log`；ruff／mypy未安装，独立lint／typecheck未执行，不安装依赖。用户v3仍原SHA256。
+
+无pytest／multiprocessing残留后，以原固定解释器和每条pytest前ProcessOnly清UV、PG=1／其他实际live=0、diagnostics=1、UTF8，按`e236-affected-files.txt`逐个完整文件执行`python -u -m pytest <file> -q -rs --tb=short`，不-k／-x／deselect，不在文件内自动重试，保留每个文件独立日志及manifest。79文件矩阵**尚无最终结果**。运行期间src／tests冻结；终态后核全部exit／汇总、前后摘要／静态、引用与精确暂存，再判断交付范围。不把只读／内部显式端口冒充生产main生命周期或新审批独立强杀。
+
+### 79文件终态、静态与精确交付
+
+原session5204已终态，79个完整文件均独立pytest进程exit0。`e236-isolated-manifest.jsonl`核对原清单顺序／数量完全一致，各文件恰有一条终态汇总、无重试／failed／deselect，合计 **3001 passed、2 skipped、0 failed，pytest报告时长合计26702.27秒（7:25:02）**，见`e236-isolated-summary.log`。这是独立进程总计，不冒充单进程整组绿色或完整shell墙钟。本轮新36项在该次矩阵实际 **36 passed、1681.96秒、exit0**；新补入三个既有首次case进程文件分别3／3／2项通过，保留真实强杀／只读ACK原断言。两个skip仍仅`test_session_event_delivery`内存后端不适用变体，PG对应场景通过；§235既有整组波动不据此宣布根治。
+
+`e236-source-after.log`与冻结src884／tests705及两个摘要完全一致，没有在运行中改src／tests。全src／tests的compileall、pip check再次实际exit0，No broken requirements found；ruff／mypy未安装，独立lint／typecheck未执行，不安装依赖。pytest／multiprocessing残留0、用户v3仍原SHA256，见`e236-static-final.log`。已核对原facade／恢复构造端口、专用Task租约消费者、真实producer outbox／所有ACK路径、默认关闭能力、main无新reader／writer及全部直接进程消费者；本轮相关diff --check通过。
+
+交付对应：v4 §10.1／§12.1 → §236 → 同一恢复内核使用真实producer command／原root reader，schema1仅结算后继保留原Task／Attempt／owner与checkpoint12谱系、独立默认关闭和最后审计原截止fence → 接线1红／1绿、跨截止1红／核心2绿、完整新36绿、首次65绿、79完整文件隔离3001通过及2项不适用skip、静态／前后摘要 → **仅审批失租后有完整Assessment／应用原件时的内部仅结算恢复及reference ACK已验证**。新approval链路为固定官方框架＋真实隔离PG／Redis及本地HTTP／handler，Redis Worker／Dispatcher为同进程显式装配，不冒充新scope独立Worker强杀、真实供应商／领域Runner或生产main生命周期。
+
+精确提交7个相关文件：4产品、1新36项测试、路由说明及本实施记录；新test按既有ignore仅单文件force-add，不改ignore。用户v3、日志／探针／缓存／环境和其他工作均排除，不push／PR。提交信息`【feat】将审批失租后继接入原仅结算恢复内核`，实际ID以Git和交付为准。
+
+下一步推进新审批scope的独立进程准入／领取／事务内／提交后未知ACK故障窗，继续复用原服务与唯一结果／完整消息核验，不以进程内Redis消费代替。新批次停车、审批图未完成时的未知效果与安全继续、main生命周期、真实供应商／领域Runner、全量前后端、双制品／一致备份恢复及完整v4其他模式／E3／E4／性能出口仍未完成。生产开关和§215时钟风险保持，goal继续active；整体剩余仍粗估 **4–8周有效开发／验收**，环境和人工等待另计，不承诺固定日期。

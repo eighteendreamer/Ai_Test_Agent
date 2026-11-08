@@ -1308,6 +1308,31 @@ Memory仍用原冻结plan／execution及物理行对账算法，不因透传read
 claim／complete，没有新增公共HTTP、DDL、main／CLI／Dispatcher装配或生产开关。
 §234终态ACK和首次case原端口仍保留原约束，格式支持不等于新执行许可。
 
+### 审批后继进入原仅结算恢复（§236）
+
+`ControlledCaseSettlements.ensure_recovery(..., controlled_case_reader=...)`及
+`ControlledCaseSettlementRecovery(tasks, controlled_case_reader=...)`显式接收原审批
+历史reader，后者的ensure／claim／renew／defer／complete／acknowledge共用同一原件来源。
+producer command从其真实原outbox读取并核stream／严格格式／identity，不再把物理
+case_approval Task重构为case_execute，也不从物理approval Task伪造root输入。
+
+复用原schema1 admission／scoped lease／receipt、Task／outbox和唯一RunStore结算核；
+origin仍是失租的最后真实approval producer，root reservation／正式逻辑Attempt保持，
+checkpoint12完整谱系不改写。原失败Task／Attempt／runtime owner不重置为completed。
+新后继只持Task／Session结算租约，不构造执行owner，不运行图／模型／工具／finalizer。
+
+`controlled_case_approval_settlement_recovery_available`独立默认false；新审批准入需同时
+具有原admission writer，领取／续租／资源等待／结算还需原settlement writer。普通
+approval settlement开关或格式可读不授予恢复权。已有合法回执的只读ACK不依赖新writer。
+首次case仍走同一内核，不隐式安装新reader；main／CLI／生产路由未据此开放。
+
+最终结算写前捕获锁下scoped Session lease原截止，终态／receipt／audit完成后用新DB
+clock复核；跨截止整笔回滚，不在清租约后重构live owner，也不延长TTL。结构化日志
+`controlled_case_recovery_settlement_deadline_crossed`记录`original_scoped_lease_expired`。
+新专项36项通过；79个完整文件逐文件独立进程串行执行，合计3001通过、2项内存
+后端不适用skip，对应PG变体通过。补入的8项既有首次case独立进程场景也通过，
+不冒充新审批scope强杀验收。真实红绿、扩大清单及剩余生产出口见实施记录§236。
+
 ### 原路由与恢复验证
 
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。

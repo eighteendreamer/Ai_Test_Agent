@@ -20,7 +20,6 @@ from src.runtime.framework_application_projection import _require, _require_even
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
-from src.schemas.agent_task import AgentTaskCommandV2
 from src.schemas.controlled_case_settlement_recovery import (
     ControlledCaseRecoverySettlementReceipt, ControlledCaseSettlementLease, settlement_recovery_task_id,
 )
@@ -106,18 +105,8 @@ class ControlledCaseRecoverySettlement:
         tasks._lock_session(cur, command.session_id)
         reference = command.case_settlement_reference
         _require(command.operation == "case_settle" and reference is not None, "Controlled settlement delivery changed scope")
-        cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s", (reference.origin_task_id,))
-        origin = cur.fetchone()
-        _require(origin is not None, "Controlled settlement original producer is missing")
-        asset = capabilities.require_case_input_format((origin["input_payload"] or {}).get("case_execution_input"))
-        from src.runtime.controlled_case_settlement_recovery import ENVELOPE
-
-        original = AgentTaskCommandV2(task_id=origin["id"], operation="case_execute",
-            runtime_binding=capabilities.require_binding_format(origin["runtime_binding"]),
-            reference_id=origin["reference_id"], priority=origin["priority"], created_at=origin["created_at"],
-            **{name: origin[name] for name in ENVELOPE}, case_execution_reference={
-                "run_item_execution_attempt_id": reference.run_item_execution_attempt_id, "input_sha256": asset.asset_sha256})
-        source, assessment = self._originals._expired_assessment_source(cur, original, capabilities)
+        original = self._admission._original_delivery(cur, reference.origin_task_id, capabilities)
+        source, assessment = self._admission._read_source(cur, original, capabilities)
         cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (command.task_id,))
         row = cur.fetchone()
         _require(row is not None, "Controlled settlement successor is missing")
@@ -182,6 +171,7 @@ class ControlledCaseRecoverySettlement:
             if operation == "complete" and row["status"] == "completed":
                 self._lease_identity(row, value)
                 return self._ack_source(cur, source, asset, row, proof, capabilities)
+            self._admission._require_source_writer(source, capabilities)
             session = self._pending(cur, source, asset, row, proof)
             if operation == "claim":
                 _require(isinstance(worker_id, str) and bool(worker_id.strip()), "Controlled settlement worker identity is required")
@@ -219,6 +209,11 @@ class ControlledCaseRecoverySettlement:
                     "'turn_lease_expires_at',to_jsonb(clock_timestamp()+%s*INTERVAL '1 second')) WHERE id=%s",
                     (lease_seconds, value.binding.session_id))
                 return True
+            # The terminal writes clear this lease. Retain its actual locked
+            # deadline and recheck it after every original/audit write, as in
+            # the normal atomic settlement kernel; never recreate a live owner.
+            session = tasks._lock_session(cur, value.binding.session_id)
+            deadline = session["metadata"]["turn_lease_expires_at"]
             case = source.locked
             tasks._confirm_application_settlement(cur, row,
                 source.checkpoint.projection_receipts.application_projection_commit)
@@ -239,6 +234,12 @@ class ControlledCaseRecoverySettlement:
                 (json.dumps({RECEIPT_KEY: receipt.model_dump(mode="json")}), row["id"]))
             _require(tasks._sessions.append_event_in_transaction(cur, row["session_id"], settlement_event(receipt, source)),
                 "Controlled recovery settlement audit exists without its atomic receipt")
+            cur.execute("SELECT %s::timestamptz > clock_timestamp() AS active", (deadline,))
+            if cur.fetchone()["active"] is not True:
+                logger.warning("controlled_case_recovery_settlement_deadline_crossed", extra={
+                    "task_id": row["id"], "attempt_id": row["attempt_id"],
+                    "recovery_reason": "original_scoped_lease_expired", "automatic_replay": False})
+                raise ContinuationLeaseLostError("Controlled recovery settlement crossed its original locked lease deadline")
             return receipt
 
     def _terminal_materials(self, cur, source, asset, row, proof, result_id):
@@ -288,7 +289,7 @@ class ControlledCaseRecoverySettlement:
         return receipt
 
     def acknowledge_original_in_transaction(self, cur, original, capabilities):
-        source, asset = self._originals._expired_assessment_source(cur, original, capabilities)
+        source, asset = self._admission._read_source(cur, original, capabilities)
         identity = settlement_recovery_task_id(source.owner.task_id, source.owner.attempt_id)
         cur.execute(f"SELECT * FROM {self._tasks._tasks} WHERE id=%s FOR UPDATE", (identity,))
         row = cur.fetchone()

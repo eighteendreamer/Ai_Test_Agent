@@ -20,6 +20,7 @@ from src.runtime.framework_application_projection import _require, _require_even
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.agent_task import AgentTaskCommandV2, AgentTaskRecord
+from src.schemas.controlled_case_admission import ControlledCaseApprovalAssessmentCheckpoint
 from src.schemas.controlled_case_settlement_recovery import ControlledCaseSettlementAdmission, settlement_recovery_task_id
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.session import ExecutionEvent
@@ -42,9 +43,34 @@ def admission_event(proof, command):
 
 
 class ControlledCaseSettlementRecovery:
-    def __init__(self, tasks):
+    def __init__(self, tasks, *, controlled_case_reader=None):
         self._tasks, self._settings = tasks, tasks._settings
         self._originals = ControlledCaseSettlements(tasks)
+        self._source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+
+    def _read_source(self, cur, command, capabilities):
+        return self._originals._expired_assessment_source(cur, command, capabilities, **self._source_options)
+
+    def _require_source_writer(self, source, capabilities):
+        if (isinstance(source.checkpoint, ControlledCaseApprovalAssessmentCheckpoint)
+            and not capabilities.controlled_case_approval_settlement_recovery_available):
+            raise TaskDeferred("framework_case_approval_settlement_recovery_unavailable")
+
+    def _original_delivery(self, cur, task_id, capabilities):
+        """Read the actual producer command; never fabricate case_execute.
+
+        Submission already persists this atomic outbox. Its existing source
+        reader separately validates input, physical producer and full lineage.
+        """
+        cur.execute(f"SELECT stream,payload FROM {self._settings.database.postgres_task_outbox_table} "
+            "WHERE event_key=%s FOR SHARE", ("agent_turn:" + task_id,))
+        outbox = cur.fetchone()
+        _require(outbox is not None and outbox["stream"] == self._settings.orchestration.agent_task_v2_stream,
+            "Controlled settlement original producer outbox is missing or changed")
+        command = capabilities.require_command_format(outbox["payload"])
+        _require(command.task_id == task_id and command.operation in {"case_execute", "case_approval"},
+            "Controlled settlement original producer delivery changed scope")
+        return command
 
     async def claim(self, delivery, *, worker_id, capabilities):
         from src.runtime.controlled_case_recovery_settlement import ControlledCaseRecoverySettlement
@@ -160,7 +186,10 @@ class ControlledCaseSettlementRecovery:
         tasks, settings = self._tasks, self._settings
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, settings)
-            source, asset = self._originals._expired_assessment_source(cur, command, capabilities)
+            tasks._lock_session(cur, command.session_id)
+            original = self._original_delivery(cur, command.task_id, capabilities)
+            _require(original == command, "Controlled settlement admission differs from its original producer delivery")
+            source, asset = self._read_source(cur, command, capabilities)
             case = source.locked
             task_id = settlement_recovery_task_id(source.owner.task_id, source.owner.attempt_id)
             key = tasks._idempotency_key("case_settle", task_id)
@@ -172,6 +201,7 @@ class ControlledCaseSettlementRecovery:
                 return self._existing(cur, existing[0], source, asset, capabilities, key)
             if not capabilities.controlled_case_settlement_admission_available:
                 raise TaskDeferred("framework_case_settlement_admission_unavailable")
+            self._require_source_writer(source, capabilities)
             # The complete original/run/task lock set is held. Re-observe the
             # Session lease on the DB clock rather than reuse a pre-wait check.
             session = tasks._lock_session(cur, command.session_id)

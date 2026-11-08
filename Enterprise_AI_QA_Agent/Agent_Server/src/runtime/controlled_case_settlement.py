@@ -69,10 +69,11 @@ class ControlledCaseSettlements:
             "Controlled settlement requires its explicit original storage reader")
         return reader
 
-    async def ensure_recovery(self, delivery, *, capabilities):
+    async def ensure_recovery(self, delivery, *, capabilities, controlled_case_reader=None):
         from src.runtime.controlled_case_settlement_recovery import ControlledCaseSettlementRecovery
 
-        return await ControlledCaseSettlementRecovery(self._tasks).ensure(delivery, capabilities=capabilities)
+        return await ControlledCaseSettlementRecovery(self._tasks,
+            controlled_case_reader=controlled_case_reader).ensure(delivery, capabilities=capabilities)
 
     async def acknowledge_delivery(self, delivery, *, capabilities, controlled_case_reader=None):
         """ACK persisted originals, without acquiring/reconstructing a live owner."""
@@ -210,8 +211,8 @@ class ControlledCaseSettlements:
                 from src.runtime.controlled_case_settlement_recovery import ControlledCaseSettlementRecovery
                 from src.runtime.controlled_case_recovery_settlement import ControlledCaseRecoverySettlement
 
-                return ControlledCaseRecoverySettlement(ControlledCaseSettlementRecovery(tasks)).acknowledge_original_in_transaction(
-                    cur, command, capabilities)
+                return ControlledCaseRecoverySettlement(ControlledCaseSettlementRecovery(tasks,
+                    controlled_case_reader=controlled_case_reader)).acknowledge_original_in_transaction(cur, command, capabilities)
             _require(isinstance(checkpoint, ControlledCaseSettlementCheckpoint), "Controlled atomic settlement is missing")
             source = original_checkpoint_source(cur, settings, command.runtime_binding, row, checkpoint.settlement.owner_epoch)
             task, attempt, saved_owner = self._lock_identity_rows(cur, source)
