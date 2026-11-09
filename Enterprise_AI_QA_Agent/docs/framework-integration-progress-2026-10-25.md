@@ -12186,3 +12186,29 @@ Agent解释器、cwd=Agent_Server；每pytest前ProcessOnly清UV、PG=1/其它li
 扩大回归后以及P0结束后，原Python ordinal算法的src885/tests709摘要均与冻结前相同，分别为`2c2f04c083a66c34522110d1e816abbf47b055f3407974e5aa0b3ab037b5ec5e`／`689762cf7e701a56b6e6c819d21dd0bc904ca46a55c013c4cbe92b65d7dfabaa`。最终正确cwd下compileall、pip check均exit0，diff --check exit0；ruff/mypy未装未跑，不安装依赖。pytest/multiprocessing无残留；其它既有Python进程不终止。v3仍原SHA256，不改不暂存。
 
 交付对应：v4 §7.3/§9.4/§12.1/§14.1 → §240 → 17产品文件（同一Runtime/progress/repark/current/admission/claim/投影/账本/版本及发布目录）、9测试文件（8默认reader版本断言＋新24项）、路由说明与本记录 → 已有真实A→C样本、显式writer组合红绿、连续/兄弟/故障/回执/租约/原件反例及唯一finalizer→Assessment→正式结算/ACK → 79文件2910＋P0三文件75通过、静态与字节冻结 → 精确提交本轮28文件，不含v3或日志，不push/PR。本子步证明固定官方框架、真实隔离PG/Redis和本地HTTP/受控handler链路，**不证明新代际原producer独立进程强杀、真实供应商/领域Runner或生产装配**。本轮没有跑前端全量、§238的155矩阵或新增live供应商验收，不引用历史绿色作当前结果。下一出口是原审批producer/新代际独立进程故障窗及完整v4其余生产、未知效果、其它模式、制品/备份恢复和E3/E4/性能；goal保持active，剩余仍粗估**4–8周有效开发/验收**，不保证日历日期，环境及人工等待另计。
+
+## §241　源码归档的 Git blob 原始字节修复（v4 §14.1／§14.3；实施中）
+
+§240已提交`870e7e4ea415afcc0c9d2a53aad7f68d04248c95`。提交后额外实际导出此revision，并核归档内generation源码、checkpoint14/repark2目录和默认关闭writer，归档/内容校验通过，但`require_installed_release`拒绝当前检出：Installed release environment or definitions differ from its archive。此结果在§240的82文件回归之后发生，不能用此前绿色覆盖。
+
+### 真实失败、查证与根因
+
+对归档environment/formats和当前同一隔离probe逐字段比对，唯一差异是`worker_capabilities.dependency_lock_sha256`（`.codex-logs/e240-release-differences.json`）。没有框架格式或已安装依赖版本差异。进一步同时读取当前文件、HEAD原始blob和归档：uv.lock当前/HEAD原字节700153，归档703533；二者3380行文本完全相同，但归档有3380个CRLF，当前和HEAD为LF。最初诊断脚本只归一化了比较的一边导致assert失败，随后双边归一化及逐行比较确认这一事实；不据首个假设改产品。
+
+`_committed_files`先按ls-tree选择公开普通blob，后以git archive导出。在这台Windows的实际导出条件下，archive对文本执行了换行转换。源码安装比较允许既有UTF-8/换行文本策略，但`from_artifact`的依赖锁身份一直是原始字节SHA256，故导出器悄悄产生另一把锁。不能放宽环境/哈希检查、统一重hash在途绑定、改当前uv.lock或改Git全局配置来掩盖。
+
+对应的真实回归新测试分别比较uv.lock、worker capability源码的导出字节SHA与同HEAD的独立git show原始blob；`e241-release-bytes-red.log`实际 **2 failed、13.64秒**，锁实际`65494091f8dbfdb4edc701ec2b468e6811c131ec0e7360f6995eea21026690dc`，期望原blob`d515518eef9560b95f9575729adfa2e284d6ec801cd233933d334d6cb18a0a9d`。不是依赖安装漂移，也不是新generation格式损坏。错误的旧归档保留在e240-source-release，不删除/覆盖，不称它已安装验证。
+
+### 根因修复与验收出口
+
+依据现有ls-tree公开source选择、既有二进制subprocess捕获/检查stdout+stderr、当前Python subprocess.run真实签名及本地git cat-file --batch实际帧验证 → `_git`增加可选bytes stdin，导出器每50个已选择OID以原生batch协议取原始blob；核返回OID/type/size、现有大小上限、原字节长度及换行帧边界/多余响应。既有路径/普通blob/公开文件筛选不变，不读取工作区未提交文件、凭据或运行数据，不改变manifest格式或旧制品读取，不加依赖。依赖锁和RuntimeBinding原字节身份不变，修正的是导出的来源。
+
+首轮完整archive `e241-release-archive-green.log`实际 **39 passed、78.78秒**，包含2项真实原始字节红绿及既有安全路径/源码恢复/兼容测试。补5项错误OID、截断、额外响应、过大/负size帧拒绝后，此文件44项；release binding/startup/workers/rollback全部消费组成5个完整文件，逐文件独立pytest、每次清UV/既定live flags，manifest `e241-manifest.jsonl`正在执行，尚未终态。不是重复安装依赖或生产部署。
+
+当前src/tests冻结：885/709文件，原Python ordinal摘要为`86278384c04a5c1bb14e2e875a73d30529538a37f8d478b7878478a18010a259`／`cbeff110980a5c993fcb699833042aa3830d571e7bfad67dc22f1d7b32db6b4f`。本轮相对§240仅1个产品文件（release导出器）、1个测试文件和两份说明；§240的审批产品未再修改。后续须审计5文件终态、正确cwd静态、前后摘要和精确提交，并用该提交实际归档/恢复再次核原安装校验。完整v4保持active，双制品/依赖环境重建、完整备份恢复和生产装配等不能由单份源码制品替代；总体余量仍粗估4–8周有效开发/验收。
+
+### 发布消费矩阵终态与提交边界
+
+`e241-manifest.jsonl`5文件全部终态exit0，清单/index/file/log唯一性及每份唯一pytest汇总审计为`.codex-logs/e241-audited-summary.json`：archive **44 passed、86.91秒**，binding **74 passed、724.50秒**，startup **23 passed、134.93秒**，workers **4 passed、84.59秒**，rollback preflight **1 passed、8.36秒**；合计 **146 passed、0 failed/skip/error/deselected**，1039.29秒是pytest报告时长之和。完整新增7项包括2份真实原始blob样本及5项错误帧，不用减弱锁哈希身份或匹配文本代替真实字节。
+
+正确Agent_Server cwd下最终compileall/pip check实际exit0（No broken requirements found），diff --check exit0。前后src885/tests709摘要与本节冻结值完全一致。ruff/mypy未装未跑，不升级/安装依赖。只提交release导出器、archive测试、路由说明和本记录4文件；用户v3原SHA仍保留。§240的82文件2985通过属于`870e7e4ea`及其冻结字节，本步没有重跑它们全部；本步只改变源码制品导出，不把两轮有重叠的测试数量相加成新全量结果。实际提交后的新制品/当前检出/隔离恢复验证另按真实结果追加；不先称源码或依赖环境安装成功。

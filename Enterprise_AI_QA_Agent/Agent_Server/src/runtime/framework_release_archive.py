@@ -82,10 +82,10 @@ def _source_name(name: str) -> bool:
         or name == root + "application/recorder/assets/recorder.js")
 
 
-def _git(root: Path, *args) -> bytes:
+def _git(root: Path, *args, input: bytes | None = None) -> bytes:
     # Preserve both captured streams on CalledProcessError; archive bytes are
     # parsed, never printed as diagnostics or mixed with a JSON response.
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True, check=True, timeout=120)
+    result = subprocess.run(["git", *args], cwd=root, input=input, capture_output=True, check=True, timeout=120)
     if result.stderr:
         logger.info("framework_release_git_diagnostic", extra={"operation": args[0], "stderr_bytes": len(result.stderr)})
     return result.stdout
@@ -102,26 +102,39 @@ def _committed_files(project: Path, revision: str) -> tuple[str, str, dict[str, 
     selected = []
     for entry in filter(None, entries):
         header, name = entry.split(b"\t", 1)
-        mode, kind, _ = header.split()
+        mode, kind, object_id = header.split()
         name = name.decode("utf-8")
         if not _source_name(name):
             continue
         if kind != b"blob" or mode not in {b"100644", b"100755"}:
             raise ValueError("Release source must contain regular Git blobs only")
-        selected.append(name)
-    if not METADATA <= set(selected) or "Agent_Server/src/runtime/framework_worker_capabilities.py" not in selected:
+        selected.append((name, object_id))
+    names = {name for name, _ in selected}
+    if not METADATA <= names or "Agent_Server/src/runtime/framework_worker_capabilities.py" not in names:
         raise ValueError("Release revision lacks required framework source or workspace metadata")
     files = {}
-    # Bounded path batches stay below Windows command-line limits and read
-    # only the selected blobs, never .env/private data even if tracked later.
+    # git archive can apply export/newline conversion (observed: 3380 CRLFs
+    # added to uv.lock). Dependency identity is raw bytes: read the exact
+    # selected committed blobs, never filters, the worktree or private data.
     for offset in range(0, len(selected), 50):
-        raw = _git(repository, "archive", "--format=zip", tree, "--", *selected[offset:offset + 50])
-        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-            for item in archive.infolist():
-                if not item.is_dir():
-                    files[item.filename] = archive.read(item)
-    if set(files) != set(selected):
-        raise ValueError("Git archive omitted selected release source")
+        batch = selected[offset:offset + 50]
+        raw = _git(repository, "cat-file", "--batch", input=b''.join(oid + b'\n' for _, oid in batch))
+        stream = io.BytesIO(raw)
+        for name, object_id in batch:
+            header = stream.readline().split()
+            if len(header) != 3 or header[:2] != [object_id, b'blob']:
+                raise ValueError("Git release blob batch differs from its committed tree")
+            size = int(header[2])
+            if not 0 <= size <= MAX_CONTENT_BYTES:
+                raise ValueError("Git release blob exceeds its source size limit")
+            content = stream.read(size)
+            if len(content) != size or stream.read(1) != b'\n':
+                raise ValueError("Git release blob batch is truncated")
+            files[name] = content
+        if stream.read():
+            raise ValueError("Git release blob batch contains unselected source")
+    if set(files) != names:
+        raise ValueError("Git blob batch omitted selected release source")
     return commit, prefix, files
 
 

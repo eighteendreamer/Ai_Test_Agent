@@ -43,6 +43,47 @@ def test_release_contains_readable_source_not_just_a_fingerprint(release):
     assert manifest.environment["worker_capabilities"]["message_stage_max_version"] == max(versions)
 
 
+@pytest.mark.parametrize('name', ['uv.lock', 'Agent_Server/src/runtime/framework_worker_capabilities.py'])
+def test_release_export_preserves_exact_committed_blob_bytes(name):
+    from src.runtime.framework_release_archive import _committed_files, _git
+
+    commit, prefix, files = _committed_files(ROOT, 'HEAD')
+    path = name if prefix == '.' else prefix + '/' + name
+    original = _git(ROOT, 'show', commit + ':' + path)
+    # Compare exact byte identities without dumping a dependency file/source
+    # into pytest output. Export-time newline conversion is not a new lock.
+    assert hashlib.sha256(files[name]).hexdigest() == hashlib.sha256(original).hexdigest()
+
+
+@pytest.mark.parametrize('failure,message', [
+    ('foreign_object', 'differs from its committed tree'),
+    ('truncated', 'is truncated'),
+    ('extra', 'contains unselected source'),
+    ('too_large', 'source size limit'),
+    ('negative_size', 'source size limit'),
+])
+def test_release_blob_batch_rejects_wrong_identity_or_incomplete_framing(monkeypatch, failure, message):
+    from src.runtime import framework_release_archive as releases
+
+    original = releases._git
+    def corrupt(root, *args, input=None):
+        if args != ('cat-file', '--batch'):
+            return original(root, *args, input=input)
+        objects = input.splitlines()
+        first = objects[0]
+        if failure == 'foreign_object':
+            return b'0' * len(first) + b' blob 0\n\n'
+        if failure == 'truncated':
+            return first + b' blob 2\nx\n'
+        if failure == 'extra':
+            return b''.join(oid + b' blob 0\n\n' for oid in objects) + b'unselected'
+        size = releases.MAX_CONTENT_BYTES + 1 if failure == 'too_large' else -1
+        return first + b' blob ' + str(size).encode() + b'\n'
+    monkeypatch.setattr(releases, '_git', corrupt)
+    with pytest.raises(ValueError, match=message):
+        releases._committed_files(ROOT, 'HEAD')
+
+
 def test_restored_release_resolves_original_files_without_the_checkout(tmp_path, release):
     from src.runtime.framework_release_archive import restore_release, verify_release
 

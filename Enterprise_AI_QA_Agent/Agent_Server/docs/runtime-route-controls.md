@@ -1405,6 +1405,14 @@ reader 支持默认扩为 checkpoint14/repark2，所有 writer 默认值不变�
 真实本地框架/PG/Redis、HTTP fixture、故障注入及消费回归范围见实施记录§240；
 main/CLI/Dispatcher审批生产装配、真实供应商/领域 Runner、独立强杀不由此获得验收。
 
+#### 源码制品保留已提交 blob 原字节（§241）
+
+源码导出使用有界 `git cat-file --batch` 读取已选择的已提交 blob，不使用可能执行
+换行/export 转换的 `git archive`。依赖锁身份仍按原始字节计算，不归一化、不改
+uv.lock、Git 配置或既有绑定。对象身份、长度和批次边界必须完整，否则拒绝导出。
+旧制品读取/恢复格式不变；源码归档成功不等于依赖环境恢复或生产部署完成。
+Windows 真实换行失败样本、原始 blob 红绿及发布消费验证见实施记录§241。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。
