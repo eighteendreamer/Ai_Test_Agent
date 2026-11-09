@@ -1358,6 +1358,24 @@ owner刷新55P03记录`agent_task_owner_refresh_contended`／`owner_row_lock_bus
 
 ### 原路由与恢复验证
 
+#### 可选 Runtime 同批次返回后停车（§239）
+
+显式安装 `ControlledCaseRuntime(approval_repark_service=...)` 并开启已有
+`controlled_case_approval_progress_available`、`controlled_case_approval_repark_available`
+能力后，同批次仍有原兄弟项的审批 Runtime 返回会在 event sink 排空后，复用原
+progress retention 与原子 repark 服务。组合前置检查要求 checkpoint reader 至少8、
+repark receipt reader 至少1；端口装配本身不打开writer，未安装/未启用时保留原手动路径。
+
+结果单独返回内部 `approval_repark_receipt`，不复用首次 `approval_wait_receipt` 或正式
+`settlement_receipt`；完整state仍是原应用投影，Session/RunItem停车事实以原receipt核验。
+retain与repark是两个明确提交边界，不是跨事务exactly-once：progress回复丢失/park回滚
+保留原件，显式恢复可只消费该原件；park已提交但回复未知只能经原delivery只读ACK，
+不得重跑图/工具/模型。取消Python等待者仍不证明后台SQL已停止。
+
+本步只接现有同批次兄弟停车。新的native审批批次仍明确要求独立代际材料，不能借用
+旧root/receipt；main/CLI/Dispatcher尚未安装审批执行生产消费，本说明不授予生产启用权。
+真实故障注入、串行后继与最终结果消费、受影响回归及未验证出口见实施记录§239。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

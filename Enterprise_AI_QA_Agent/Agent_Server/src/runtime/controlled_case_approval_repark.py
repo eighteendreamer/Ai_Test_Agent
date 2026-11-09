@@ -63,6 +63,37 @@ class ControlledCaseApprovalReparks:
             "Controlled re-park requires its captured owner after event drain")
         return await self._run("repark", self._repark, task.id, task, capabilities)
 
+    def require_return_parking_available(self, capabilities):
+        """Both existing writers must be explicit before starting a Runtime."""
+        if not capabilities.controlled_case_approval_repark_available:
+            raise TaskDeferred("framework_case_approval_repark_writer_unavailable")
+        if capabilities.controlled_case_approval_repark_max_version < 1:
+            raise TaskDeferred("framework_case_approval_repark_format_unavailable")
+        if not capabilities.controlled_case_approval_progress_available:
+            raise TaskDeferred("framework_case_approval_progress_writer_unavailable")
+        if capabilities.controlled_case_checkpoint_max_version < 8:
+            raise TaskDeferred("framework_case_checkpoint_format_unavailable")
+
+    async def park_returned(self, task, *, event_log, capabilities):
+        """Retain once, then use the original atomic parking transaction.
+
+        These are deliberately separate durable boundaries. An unknown reply
+        never authorizes graph replay: retained material can be read and an
+        already committed parking can only be confirmed by its delivery ACK.
+        """
+        self.require_return_parking_available(capabilities)
+        task = self._continuations._capture_delivery(task, capabilities)
+        phase = "progress_receipt_unknown"
+        try:
+            await self._progress.retain(task, event_log=event_log, capabilities=capabilities)
+            phase = "repark_receipt_unknown"
+            return await self.repark(task, capabilities=capabilities)
+        except (Exception, asyncio.CancelledError) as exc:
+            logger.warning("controlled_case_approval_return_parking_unsettled", extra={
+                "task_id": task.id, "attempt_id": task.attempt_id,
+                "recovery_reason": phase, "error_type": type(exc).__name__, "automatic_replay": False})
+            raise
+
     async def acknowledge_delivery(self, delivery, *, capabilities):
         command = deepcopy(capabilities.require_command_format(delivery))
         capabilities.require_runtime_artifact(command.runtime_binding)

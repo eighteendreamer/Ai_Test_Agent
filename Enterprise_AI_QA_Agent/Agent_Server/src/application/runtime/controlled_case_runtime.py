@@ -33,6 +33,7 @@ from src.schemas.framework_runtime_result import ControlledCaseRuntimeResultAsse
 from src.schemas.controlled_case_assessment import ControlledCaseAssessmentAsset
 from src.schemas.controlled_case_settlement import ControlledCaseSettlementReceipt
 from src.schemas.controlled_case_approval_wait import ControlledCaseApprovalWaitReceipt
+from src.schemas.controlled_case_approval_repark import ControlledCaseApprovalReparkReceipt
 from src.schemas.framework_tool_projection import FrameworkRuntimeToolProjection
 
 
@@ -52,6 +53,7 @@ class ControlledCaseRuntimeOutcome:
     settlement_receipt: ControlledCaseSettlementReceipt | None = None
     approval_wait_receipt: ControlledCaseApprovalWaitReceipt | None = None
     approval_tool_projection: FrameworkRuntimeToolProjection | None = None
+    approval_repark_receipt: ControlledCaseApprovalReparkReceipt | None = None
 
 
 class ControlledCaseRuntime:
@@ -64,7 +66,7 @@ class ControlledCaseRuntime:
     """
 
     def __init__(self, *, runtime_service, session_service=None, assessment_service=None, settlement_service=None,
-                 executor=None, approval_wait_service=None):
+                 executor=None, approval_wait_service=None, approval_repark_service=None):
         if assessment_service is not None and session_service is None:
             raise ValueError("Controlled assessment requires explicit Session finalization assembly")
         if settlement_service is not None and assessment_service is None:
@@ -75,6 +77,7 @@ class ControlledCaseRuntime:
         self._settlements = settlement_service
         self._executor = executor
         self._approval_waits = approval_wait_service
+        self._approval_reparks = approval_repark_service
 
     def require_dispatch_ready(self, task, *, capabilities):
         """Check full first-execution composition before taking either owner."""
@@ -222,6 +225,8 @@ class ControlledCaseRuntime:
             if approval:
                 if continuation is None:
                     raise ValueError("Controlled approval runtime requires its dedicated continuation port")
+                if self._approval_reparks is not None and capabilities.controlled_case_approval_repark_available:
+                    self._approval_reparks.require_return_parking_available(capabilities)
                 original, wait_asset = await continuation.prepare_runtime(task, capabilities=capabilities)
             else:
                 original = parse_controlled_case_task_input(task.input.get("case_execution_input"))
@@ -353,6 +358,18 @@ class ControlledCaseRuntime:
             resource_id=resource_id, fencing_token=fencing_token, project_outcome=project)
         settlement_receipt = None
         approval_wait_receipt = None
+        approval_repark_receipt = None
+        if (approval and outcome.native_interrupts and self._approval_reparks is not None
+                and capabilities.controlled_case_approval_repark_available):
+            # Same post-drain boundary as initial parking and settlement. The
+            # existing progress/repark kernels reload their original siblings;
+            # a new batch cannot borrow this receipt or the initial wait path.
+            with framework_owner_scope(settlement_owner):
+                approval_repark_receipt = await self._approval_reparks.park_returned(task,
+                    event_log=state["event_log"], capabilities=capabilities)
+            logger.info("controlled_case_runtime_approval_reparked", extra={"task_id": task.id,
+                "attempt_id": task.attempt_id, "wait_sha256": approval_repark_receipt.receipt_sha256,
+                "approval_count": len(approval_repark_receipt.batch), "automatic_replay": False})
         if not approval and self._approval_waits is not None and outcome.native_interrupts:
             if outcome.native_terminal is not None or outcome.subagent_events:
                 raise ValueError("Controlled wait requires its original direct pending outcome")
@@ -394,4 +411,5 @@ class ControlledCaseRuntime:
         return ControlledCaseRuntimeOutcome(graph_outcome=outcome, state=state, tool_records=records,
             runtime_result=runtime_result, result_asset=result_asset, conversation_response=conversation_response,
             assessment_asset=assessment_asset, settlement_receipt=settlement_receipt,
-            approval_wait_receipt=approval_wait_receipt, approval_tool_projection=approval_tool_projection)
+            approval_wait_receipt=approval_wait_receipt, approval_tool_projection=approval_tool_projection,
+            approval_repark_receipt=approval_repark_receipt)

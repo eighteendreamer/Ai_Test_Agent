@@ -12112,3 +12112,33 @@ TDD证据与最小改动：e238原矩阵保留了1失败，独立node原样复�
 最终静态：修正后`python -m compileall -q src tests` exit 0；`python -m pip check` exit 0，`No broken requirements found.`。ruff/mypy未安装且未运行，不引入依赖。按原Python脚本的相对POSIX路径ordinal排序＋NUL＋原始字节＋NUL重算：src 884个文件 SHA256=`f052ae89bce1476e394b42d3f8ecd61ce149eb57c6ecd5e8def6ca53abc95b1b`；tests 707个文件 SHA256=`92b4324eeff232e408789cc98ddc3264eea746d08afe7aaf83ced6e466bae6ec`。§237末尾摘要采用PowerShell默认文化排序，未精确记录排序规则；相同src按其路径清单重算仍得`01f7ef3b...22ce701`，首个顺序差异为`impact_reasoning_plan.py`与`impact_reasoning_plan_service.py`。该差异不是源码变化（本轮src Git diff为空），此后摘要明确使用原Python ordinal算法；不把两种排序的摘要混作相同算法的前后证明。用户v3仍原SHA256，不改／不提交；提交前后检查diff和暂存清单。
 
 交付：v4 §8.3／§13.3／§15 P0与C → §238 → capability-first/optional-port拒绝边界隔离测试修正 → 155独立文件原矩阵4982 passed／1 fixture misconfiguration failed／21 skips／0 teardown errors；唯一失败完整相关文件59 passed复跑，task-input54 passed，154其它文件exit0；不是同一次155原子运行 → 静态、完整消息/终态消费面和P0 Delta回归通过 → commit待本子步创建。仍待完整v4阶段包含审批原producer执行故障窗、真实main lifespan、真实供应商/领域Runner、未知外部效果安全继续、新批次停车、双制品/一致备份恢复、其它模式及E3/E4/性能验收。goal保持active；整体剩余仍粗估**4–8周有效开发/验收**，环境与人工等待另计。
+
+## §239　Runtime 同批次审批的返回后停车接线（v4 §7.3／§9.4／§12.1；实施中）
+
+§238实际提交`7099c1e982124d9f38e44b1e4b8926c3adae9c25`，上一目标轮为实质进展。续接时只有用户v3未提交，无运行中pytest；不改v3／时钟／chronyd，不重启服务、不付费、不升级依赖、不开放生产路由。
+
+### 查证、范围与采用方式
+
+`ControlledCaseRuntime.execute`已应用单项结果，但同批次尚有兄弟项时仅返回resuming应用态。`ControlledCaseApprovalProgress.retain`、`ControlledCaseApprovalReparks.repark`已有不可变progress及原子停车，但需调用方手动依次执行。新批次的native身份与模型账本不同，旧progress/repark只允许root的原兄弟项；本步不把这种限制改成if放行，也不声称新批次已支持。先接通共用返回后边界，后续新批次须单独建立不可变代际，保留完整目标。
+
+依据现有Runtime首次park／正式settlement的post-drain边界、原progress/repark服务与本地《Agent轨迹与协议鲁棒性》的状态迁移/幂等/超时恢复要求 → Runtime新增可选`approval_repark_service`，沿捕获owner在event sink排空后调用原服务。`park_returned`只编排原retain再repark；两事务边界明确，不伪称整体原子。失败后保留已留存progress；提交后的未知回执仅通过原delivery ACK确认，不重跑Runtime/模型/工具。启用该组合必须显式具有原progress及repark写能力和已有格式；不满足时在begin前拒绝。默认无端口或repark writer关闭仍保留原手动链路。
+
+结果新增独立内部字段`approval_repark_receipt`，不挪用首次`approval_wait_receipt`或正式`settlement_receipt`，不改数据库schema/wire/API。Runtime state仍是完整原应用投影；Session/RunItem停车事实由receipt及原事务证明，不把resuming内存态改装为新的权威资产。main/CLI未安装新port，Dispatcher的`case_approval`生产接线不属于本步。
+
+### TDD与实际故障证据
+
+固定Agent解释器、cwd=Agent_Server，每pytest前ProcessOnly清UV，PG=1、其它live=0、diagnostics=1、UTF8。新真实PG/Redis＋官方框架/本地HTTP及受控handler的第一项日志`e239-runtime-repark-red.log` **1 failed、17.66秒、exit1**，失败为Runtime不接收可选repark端口，证明缺少编排装配，不冒充已有原子repark核缺陷。最小接线后`e239-runtime-repark-core.log` **2 passed、32.74秒、exit0**：批准/拒绝均在sink排空后留存并停车，原Task/排队A、native与模型账本保持，正式结果尚未生成。
+
+扩大12项`e239-runtime-repark-full.log` **12 passed、106.51秒、exit0**，覆盖默认手动路径、缺写能力/格式begin前拒绝、progress回复丢失、repark事务回滚/提交后丢回复、取消Python等待者但实际SQL仍提交后只读ACK、新批次不借用旧兄弟receipt，均禁止自动重跑图。新增最后A的串行结果测试后，`e239-runtime-repark-final.log` **2 failed、12 passed、130.96秒、exit1**；两处只因直接比较内存datetime与父资产ISO字符串。查证原FrameworkRuntimeResult序列化契约后改为完整JSON资产逐字段比较，时间戳及内容未删除，产品源码未因此修改。14项完整专项在`e239-runtime-repark-complete.log`继续验证，尚待终态；扩大消费回归、静态与摘要亦待执行，不引用§238旧绿色代表本轮产品字节。
+
+### 最终专项、57文件消费回归及交付边界
+
+原专项句柄已终态，`e239-runtime-repark-complete.log`实际 **14 passed、131.59秒、exit0，无skip/deselect**；B批准/拒绝自动停车后，原排队A从原progress继续，最后一项保留同一原生终态与原结果资产；完整JSON的原B记录/消息/事件前缀不变，handler次数为各批准项各一次。最后A仅留存结果、Task仍running且正式result尚未结算，不能把该组合冒称完整领域执行或正式结算验收。
+
+引用核对先取Runtime/repark直接消费者与相关审批fixture依赖的28完整文件，清单`e239-affected-files.txt`；运行终态为 **989 passed、14658.95秒、28文件均exit0**。随后补全受控case家族剩余27文件、正式执行verification与v2 wire文件2份，清单`e239-family-files.txt`的29文件终态为 **1330 passed、6334.61秒、均exit0**。两清单无重叠，合计57个完整文件、**2319 passed、0 failed/skip/error/deselected**。逐文件独立pytest进程、串行、不自动重试、不-k/-x；实际命令为每文件清UV/设置既定live flags后执行`E:\MiniConda3\envs\Agent\python.exe -u -m pytest <file> -q -rs --tb=short`。两个manifest、57份原日志顺序/数量/exit/唯一pytest汇总已审计，结果为`.codex-logs/e239-audited-summary.json`。20993.56秒是pytest报告时长之和（约5小时50分），不是shell完整墙钟，也不是同进程整组运行。
+
+所有本轮产品字节下的新14项在消费矩阵实际再次 **14 passed、148.65秒**；既有原手动repark 27项、successor 42项、approval runtime 46项、正式case Dispatcher 29项、approval recovery process 16项、首次wait process 6项和原settlement各process3/3/2项均完整通过。全家族覆盖默认无新port行为、原checkpoint3–13和独立进程旧装配，不据此声称新自动停车本身已做独立进程强杀（其故障注入为同进程真实SQL/coroutine）。普通Deep Agents或通用monitor源码未修改；本步未重跑§238的155矩阵或前端全量，不用那些历史绿色支持当前产品字节。
+
+最终Python ordinal排序＋相对POSIX路径/NUL/原字节/NUL摘要与本轮回归冻结前一致：src884文件SHA256=`56c175f62d96c3b5473c135fe8ad622f5da84b0e2280613ef3029eaae5c42c8e`，tests708文件SHA256=`8c7e8ede10bfc626475329526f8de0b67979bdd7cbc2b5395a93797056ae9575`。全src/tests compileall、pip check均exit0（No broken requirements found），diff --check通过；ruff/mypy未安装且未运行，不安装依赖。pytest及multiprocessing无残留；原`E:\MiniConda3\python.exe`进程8496不是本轮测试，不终止。用户v3仍原SHA256，不改不暂存。
+
+交付对应：v4 §7.3/§9.4/§12.1 → §239 → 原Runtime可选端口＋原repark服务组合/独立receipt，无schema、wire或生产开关变更 → 首项红/2绿/12绿、JSON oracle2红/14绿、57完整消费文件2319绿及静态/字节冻结 → **仅同批次返回后自动组合停车验证**。精确提交2产品、1新测试、路由说明与本记录；新测试按既有ignore仅单文件force-add，不改ignore，不提交日志/诊断/用户v3、不push/PR。下一项为新native批次的不可变代际材料与同一停车/审批内核扩展，不能通过放宽旧root匹配实现；审批原producer独立故障窗、生产Dispatcher/main lifespan、真实供应商/Runner、未知副作用安全继续、其它模式、双制品/一致备份恢复及E3/E4/性能等仍在完整v4目标内。goal保持active，整体剩余粗估仍**4–8周有效开发/验收**，环境与人工等待另计。
