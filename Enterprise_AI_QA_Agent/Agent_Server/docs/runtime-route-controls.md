@@ -1351,8 +1351,10 @@ owner刷新55P03记录`agent_task_owner_refresh_contended`／`owner_row_lock_bus
 结算提交清租约后，只在同Task／Attempt／attempt_no终态且原reference ACK核验成功时
 结束monitor，日志`agent_case_settlement_monitor_completed`；单独completed字段不足。
 取消Python协程仍不证明to_thread的SQL或外部进程停止，原未知回执／PEL规则不变。
-本步实际红绿、103项专项及扩大155文件矩阵见实施记录§237；矩阵已终态但有失败，
-定向修复后未重跑完整矩阵。main／CLI新审批生产装配、真实供应商／领域Runner和更早图／投影故障窗未据此验收。
+本步实际红绿、103项专项及扩大155文件矩阵见实施记录§237–§238。原矩阵唯一失败
+经测试夹具能力配置校准后，admission完整文件59项通过、task-input完整文件54项通过；
+其它154文件的原矩阵均exit 0，21项opt-in/不适用skip单列。未重跑修正后155文件整批，
+不得宣称一次原子全矩阵通过。main／CLI新审批生产装配、真实供应商／领域Runner和更早图／投影故障窗未据此验收。
 
 ### 原路由与恢复验证
 

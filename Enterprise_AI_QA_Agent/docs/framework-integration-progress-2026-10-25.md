@@ -12088,3 +12088,27 @@ $files = Get-Content ../.codex-logs/e235-affected-files.txt
 修复后最终字节的`python -m compileall -q src tests`实际exit0；`python -m pip check`实际exit0并输出`No broken requirements found.`。摘要使用排序相对路径＋NUL＋原始字节＋NUL：src 884个文件SHA256=`01f7ef3ba9fd60cc65a2e807609e24a02e2059491fd2a7e49b0e9253122ce701`，tests 707个文件SHA256=`c70d431961dcbfad9e9e84001d8bd6c35ec4d908f4230b16cacd162bc931f221`。ruff／mypy未安装，未运行，未安装依赖。用户v3保持原SHA256=`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不纳入暂存。本子步仍为实施中；精确暂存及commit后仍需继续完整v4阶段。goal保持active，完整v4其余审批执行／图／投影故障窗、未知外部效果安全继续、main lifespan、真实供应商／Runner、双制品与备份恢复、其他模式及E3／E4／性能等出口未完成。整体剩余粗估仍为 **4–8周有效开发／验收**，环境和人工等待另计。
 
 原矩阵的32个teardown errors对应32组动态UUID测试表名（Coordinator 28组、P4-B 4组）；这些隔离表可能仍留在本地测试PostgreSQL。本轮只验证修正后的新fixture能按依赖顺序清理新测试表，没有对先前残留执行手工DROP。
+
+## §238　155文件受影响矩阵终验与准入测试边界校准（v4 §8.3／§13.3／§15 P0、C；已提交且验证）
+
+续接§237 commit `106c72d1a`。先核对当前状态：除用户v3文件原有未提交修改外无其它工作区变化；v3 SHA256仍为`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。恢复基线中的P0 messages/native terminal历史顺序失败根因见§54；§238不重写该历史，只从e238最终矩阵中的Delta／approval recovery／native terminal/相关消息比较完整文件验证当前字节。
+
+### 修复后矩阵与单一失败
+
+依据§237受影响清单`.codex-logs/e237-affected-files.txt`的155个文件，不-k／-x／deselect、无文件自动重试，使用Agent解释器、每pytest前ProcessOnly清UV、PG=1/其它live flags=0、worker diagnostics=1。新manifest `.codex-logs/e238-final-manifest.jsonl`及逐文件日志`e238-final-001`至`e238-final-155`全部终态；矩阵原运行汇总 **4982 passed、1 failed、21 skipped、0 errors**。唯一失败是`test_controlled_case_admission.py::test_original_worker_still_defers_real_admitted_case_without_claiming_an_attempt[False]`。
+
+原失败的pytest差异输出中，减号是实际异常`framework_runtime_kind_unavailable`，加号是期望`framework_case_execution_port_unavailable`；小怪诊断时一度误读了两者方向，追加probe/locals和字节码核对后未发现缓存或源码不一致，不把该猜测作为根因。实际是测试装配没有隔离两个边界：该用例创建`FrameworkWorkerCapabilities(..., True)`但未设置`controlled_case_available`，所以“无port”一支同时处于能力关闭。现有`FrameworkWorkerCapabilities.require`在操作/运行时能力不可用时先拒绝`framework_runtime_kind_unavailable`，之后才检查是否装有可选execution port；端口存在也不能自动打开writer。§237已将非终态执行路径改为能力检查优先，因此本轮保持产品契约，修正测试输入。临时probe已撤销，诊断不向仓库提交运行时locals或原件。
+
+TDD证据与最小改动：e238原矩阵保留了1失败，独立node原样复现仍失败（12.31秒，后续诊断10.32秒）；修正测试隔离数据，使`case_port_available=False`时仅打开`controlled_case_available`、port仍缺失，以测port缺失边界；port存在的参数仍能力关闭，以测能力拒绝优先且port方法绝不调用。公共API、capability默认、生产路由和执行实现均不变。修复后完整`test_controlled_case_admission.py` **59 passed、121.97秒**；组合定向`test_original_worker_still_defers...`两参数＋task-input完整文件 **56 passed、39.95秒**。e238矩阵里的task-input完整文件为 **54 passed、46.97秒**，不挪用§237的32.03秒。只有测试夹具参数变化的文件完整重跑，没有重新启动155文件全矩阵；不得称其为一次155全绿运行。可复核矩阵范围为154个其它文件同批exit0，加最终admission完整文件59通过及组合复验。非重叠通过项为 **4982-58+59=4983**，skip **21**；原始manifest仍保留其4982+1失败事实。
+
+21 skip按日志实分类：live MySQL 4、已配置live model 2、P5扩展13（`RUN_LIVE_P5_ACCEPTANCE`未开启）、Session event内存backend不适用PostgreSQL变体2。它们不是live验收通过。Coordinator 28项与P4B 4项完整文件本次分别 **28 passed**、**4 passed**，先前32个fixture外键teardown errors未复现；旧临时表未手动删除。无重复提交、结果/状态未重置。
+
+### P0、静态和范围收尾
+
+按逐文件原日志核验，e238矩阵中的Delta replay order完整文件 **7 passed**、审批恢复消息/原生比较完整文件 **31 passed**、native terminal **28 passed**、Session message order **40 passed**。前述部分进度消息有将上一条通过数配到下一文件的错误，本节以manifest及单文件日志为准。精确messages、顺序、身份和metadata断言均保留，未忽略messages或工具配对。旧顺序错误未在当前字节复现，不据此认定时钟、冷启动等其它历史风险已根治。
+
+相关消费面中，审批恢复进程 **16 passed**、settlement delivery faults **10 passed**、settlement Dispatcher **31 passed**、Coordinator **28 passed**、P4B **4 passed**；`test_agent_task_dispatch.py` **19 passed**、`test_agent_task_monitor.py` **20 passed**。独立进程、真实本地PG/Redis、本地模型与替身的证据等级仍按各测试实际范围，不是供应商或领域Runner验收。清单/顺序/155份唯一终态/汇总已由只读脚本逐一核验，审计结果保留`.codex-logs/e238-audited-summary.json`，不覆盖原日志。
+
+最终静态：修正后`python -m compileall -q src tests` exit 0；`python -m pip check` exit 0，`No broken requirements found.`。ruff/mypy未安装且未运行，不引入依赖。按原Python脚本的相对POSIX路径ordinal排序＋NUL＋原始字节＋NUL重算：src 884个文件 SHA256=`f052ae89bce1476e394b42d3f8ecd61ce149eb57c6ecd5e8def6ca53abc95b1b`；tests 707个文件 SHA256=`92b4324eeff232e408789cc98ddc3264eea746d08afe7aaf83ced6e466bae6ec`。§237末尾摘要采用PowerShell默认文化排序，未精确记录排序规则；相同src按其路径清单重算仍得`01f7ef3b...22ce701`，首个顺序差异为`impact_reasoning_plan.py`与`impact_reasoning_plan_service.py`。该差异不是源码变化（本轮src Git diff为空），此后摘要明确使用原Python ordinal算法；不把两种排序的摘要混作相同算法的前后证明。用户v3仍原SHA256，不改／不提交；提交前后检查diff和暂存清单。
+
+交付：v4 §8.3／§13.3／§15 P0与C → §238 → capability-first/optional-port拒绝边界隔离测试修正 → 155独立文件原矩阵4982 passed／1 fixture misconfiguration failed／21 skips／0 teardown errors；唯一失败完整相关文件59 passed复跑，task-input54 passed，154其它文件exit0；不是同一次155原子运行 → 静态、完整消息/终态消费面和P0 Delta回归通过 → commit待本子步创建。仍待完整v4阶段包含审批原producer执行故障窗、真实main lifespan、真实供应商/领域Runner、未知外部效果安全继续、新批次停车、双制品/一致备份恢复、其它模式及E3/E4/性能验收。goal保持active；整体剩余仍粗估**4–8周有效开发/验收**，环境与人工等待另计。

@@ -520,8 +520,10 @@ async def test_original_worker_still_defers_real_admitted_case_without_claiming_
     # admission boundaries. Installing a port must not enable the writer.
     port = SimpleNamespace(require_dispatch_ready=forbidden, execute=forbidden,
         acknowledge_delivery=forbidden) if case_port_available else None
+    capabilities = FrameworkWorkerCapabilities("a" * 64, True,
+        controlled_case_available=not case_port_available)
     dispatcher = AgentTaskDispatcher(s.h.settings, s.h.tasks, s.h.sessions, s.h.resources,
-        framework_model_calls=s.calls, framework_capabilities=FrameworkWorkerCapabilities("a" * 64, True),
+        framework_model_calls=s.calls, framework_capabilities=capabilities,
         controlled_case_runtime=port)
     for name in ("claim", "claim_controlled_case", "begin", "finish"):
         monkeypatch.setattr(s.h.tasks, name, forbidden)
