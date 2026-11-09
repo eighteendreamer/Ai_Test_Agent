@@ -12143,7 +12143,7 @@ TDD证据与最小改动：e238原矩阵保留了1失败，独立node原样复�
 
 交付对应：v4 §7.3/§9.4/§12.1 → §239 → 原Runtime可选端口＋原repark服务组合/独立receipt，无schema、wire或生产开关变更 → 首项红/2绿/12绿、JSON oracle2红/14绿、57完整消费文件2319绿及静态/字节冻结 → **仅同批次返回后自动组合停车验证**。精确提交2产品、1新测试、路由说明与本记录；新测试按既有ignore仅单文件force-add，不改ignore，不提交日志/诊断/用户v3、不push/PR。下一项为新native批次的不可变代际材料与同一停车/审批内核扩展，不能通过放宽旧root匹配实现；审批原producer独立故障窗、生产Dispatcher/main lifespan、真实供应商/Runner、未知副作用安全继续、其它模式、双制品/一致备份恢复及E3/E4/性能等仍在完整v4目标内。goal保持active，整体剩余粗估仍**4–8周有效开发/验收**，环境与人工等待另计。
 
-## §240　新审批批次的不可变代际与共享停车链路（v4 §7.3／§9.4／§12.1／§14.1；实施中）
+## §240　新审批批次的不可变代际与共享停车链路（v4 §7.3／§9.4／§12.1／§14.1；已提交且验证）
 
 续接§239 commit `a6e003586`。起点只有用户v3原修改，没有运行中pytest；v3 SHA256仍为`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不改不暂存。根命名空间chronyd只读身份结果已见§237，不据此推断时间偏差根因；本轮不改时钟/chronyd、不再trace、不重启服务、不升级依赖、不付费或开放生产路由。
 
@@ -12187,7 +12187,7 @@ Agent解释器、cwd=Agent_Server；每pytest前ProcessOnly清UV、PG=1/其它li
 
 交付对应：v4 §7.3/§9.4/§12.1/§14.1 → §240 → 17产品文件（同一Runtime/progress/repark/current/admission/claim/投影/账本/版本及发布目录）、9测试文件（8默认reader版本断言＋新24项）、路由说明与本记录 → 已有真实A→C样本、显式writer组合红绿、连续/兄弟/故障/回执/租约/原件反例及唯一finalizer→Assessment→正式结算/ACK → 79文件2910＋P0三文件75通过、静态与字节冻结 → 精确提交本轮28文件，不含v3或日志，不push/PR。本子步证明固定官方框架、真实隔离PG/Redis和本地HTTP/受控handler链路，**不证明新代际原producer独立进程强杀、真实供应商/领域Runner或生产装配**。本轮没有跑前端全量、§238的155矩阵或新增live供应商验收，不引用历史绿色作当前结果。下一出口是原审批producer/新代际独立进程故障窗及完整v4其余生产、未知效果、其它模式、制品/备份恢复和E3/E4/性能；goal保持active，剩余仍粗估**4–8周有效开发/验收**，不保证日历日期，环境及人工等待另计。
 
-## §241　源码归档的 Git blob 原始字节修复（v4 §14.1／§14.3；实施中）
+## §241　源码归档的 Git blob 原始字节修复（v4 §14.1／§14.3；已提交且验证）
 
 §240已提交`870e7e4ea415afcc0c9d2a53aad7f68d04248c95`。提交后额外实际导出此revision，并核归档内generation源码、checkpoint14/repark2目录和默认关闭writer，归档/内容校验通过，但`require_installed_release`拒绝当前检出：Installed release environment or definitions differ from its archive。此结果在§240的82文件回归之后发生，不能用此前绿色覆盖。
 
@@ -12212,3 +12212,9 @@ Agent解释器、cwd=Agent_Server；每pytest前ProcessOnly清UV、PG=1/其它li
 `e241-manifest.jsonl`5文件全部终态exit0，清单/index/file/log唯一性及每份唯一pytest汇总审计为`.codex-logs/e241-audited-summary.json`：archive **44 passed、86.91秒**，binding **74 passed、724.50秒**，startup **23 passed、134.93秒**，workers **4 passed、84.59秒**，rollback preflight **1 passed、8.36秒**；合计 **146 passed、0 failed/skip/error/deselected**，1039.29秒是pytest报告时长之和。完整新增7项包括2份真实原始blob样本及5项错误帧，不用减弱锁哈希身份或匹配文本代替真实字节。
 
 正确Agent_Server cwd下最终compileall/pip check实际exit0（No broken requirements found），diff --check exit0。前后src885/tests709摘要与本节冻结值完全一致。ruff/mypy未装未跑，不升级/安装依赖。只提交release导出器、archive测试、路由说明和本记录4文件；用户v3原SHA仍保留。§240的82文件2985通过属于`870e7e4ea`及其冻结字节，本步没有重跑它们全部；本步只改变源码制品导出，不把两轮有重叠的测试数量相加成新全量结果。实际提交后的新制品/当前检出/隔离恢复验证另按真实结果追加；不先称源码或依赖环境安装成功。
+
+### 已提交原字节制品的实际核验
+
+根因修复实际提交`b63596ee248b42486d3930a76892cd519ba1222f`，随后直接用该revision调用真实archive_release、verify_release、当前检出require_installed_release，以及新隔离目录restore_release/require_installed_release，命令实际exit0。`.codex-logs/e241-committed-release-check.json`与原日志保存：归档SHA256=`0c100382180f62bf6bbcf254b86963d302f00cfb87213cc7e02fae416078d672`、3293038字节、manifest清单1059项；uv.lock原始字节与当前和恢复目录完全相同，SHA256=`d515518eef9560b95f9575729adfa2e284d6ec801cd233933d334d6cb18a0a9d`。归档保留generation源码与checkpoint14/repark2格式；当前和恢复两处原安装校验通过，generation writer默认false。先前e240的错误归档与失败证据保留，不通过重写历史制品抹除失败。
+
+提交后src/tests摘要仍与§241冻结值一致，工作区只有用户v3原改动；无pytest/测试子进程残留。此处是**已提交公开源码制品＋使用当前Agent解释器的隔离源码恢复/环境定义核验**，没有下载/重建依赖环境、部署生产或运行目标，双制品与一致备份恢复的完整v4出口仍待完成。交付映射：v4 §14.1/§14.3 → §241 → 唯一公开blob导出器原字节修复 → 2红/39绿/含7新增的5文件146绿及静态/字节冻结 → b63596ee2 → 当前检出和隔离恢复安装核验通过；§240新审批批次仍由870e7e4ea及其独立82文件证据证明。最后仅追加本实测记录并精确提交文档，不混入用户v3，不push/PR。整体goal仍active；后续审批原producer/新代际独立故障窗、生产装配/main lifespan、真实供应商/领域Runner、未知效果安全继续、其它模式、双制品/一致备份与E3/E4/性能等未完成；余量仍粗估4–8周有效开发/验收，环境和人工等待另计，不保证日历完成日期。
