@@ -141,7 +141,7 @@ async def test_recovery_settlement_rolls_back_when_last_original_audit_crosses_s
 def test_approval_recovery_writer_is_default_off_and_not_the_normal_settlement_writer():
     value = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
     assert not value.controlled_case_approval_settlement_recovery_available
-    assert not value.controlled_case_approval_settlement_available and value.controlled_case_checkpoint_max_version == 13
+    assert not value.controlled_case_approval_settlement_available and value.controlled_case_checkpoint_max_version == 14
 
 
 @pytest.mark.asyncio

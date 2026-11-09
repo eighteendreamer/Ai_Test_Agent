@@ -117,7 +117,7 @@ def test_repark_has_independent_default_off_writer_and_historical_codec():
 
     caps = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
     assert not caps.controlled_case_approval_repark_available
-    assert caps.controlled_case_approval_repark_max_version == 1
+    assert caps.controlled_case_approval_repark_max_version == 2
     with pytest.raises(TaskDeferred, match="repark_format_unavailable"):
         caps.require_case_approval_repark_format({"schema_version": True})
 

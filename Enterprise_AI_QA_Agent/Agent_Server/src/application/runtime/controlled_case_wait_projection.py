@@ -1,4 +1,4 @@
-"""Pure initial waiting projection; persistence/authority stay with atomic park."""
+"""Pure waiting projections; persistence/authority stay with atomic park."""
 from copy import deepcopy
 
 from typing import Any
@@ -13,7 +13,6 @@ from src.application.runtime.tool_messages import build_runtime_tool_messages
 from src.runtime.execution_logging import GRAPH_EVENT_LOG_VERSION_KEY
 from src.schemas.controlled_case_task_input import ControlledCasePreparedTaskInputAsset, parse_controlled_case_task_input
 from src.schemas.framework_approval import approval_value_hash, framework_approval_id, framework_tool_call_id
-from src.schemas.framework_tool_projection import FrameworkToolProjection
 
 
 def wait_native_messages(snapshot, *, retained_sources=None):
@@ -128,7 +127,7 @@ def project_controlled_case_wait(original, native_messages, natives, approvals, 
             call = [c for c in current.tool_calls if c['id'] == message.tool_call_id]
             if (len(call) != 1 or call[0]['name'] != material.source.tool_name
                 or approval_value_hash(call[0]['args']) != approval_value_hash(material.source.arguments)
-                or FrameworkToolProjection.from_tool_message(message, binding=binding, source=material.source) != material):
+                or material.require_native_message(message, binding=binding, source=material.source) != material):
                 raise ValueError("Controlled waiting tool material differs from its original source")
             used.append(material.record.call_id)
     current_settled = {m.source.tool_call_id for m in materials if m.source.source_message_id == source.id}
@@ -157,4 +156,25 @@ def project_controlled_case_wait(original, native_messages, natives, approvals, 
     state['model_response_summary'] = {'harness': 'langgraph', 'controlled_case_wait_version': 1,
         'root_model_budget': deepcopy(root_model_budget)}
     state['pending_turn'] = build_pending_turn(state, 'waiting_approval')
+    return state
+
+
+def project_controlled_approval_generation(original, parent, material, native_messages, natives, approvals,
+                                           waiting_records, materials, event_log, root_model_budget):
+    """Reuse waiting projection, preserving every already assigned application slot."""
+    if len(parent.natives) != 1 or framework_approval_id(parent.binding, parent.natives[0]) != material.record.approval_id:
+        raise ValueError("Controlled generation requires its last original pending sibling")
+    if event_log[:len(parent.state['event_log'])] != parent.state['event_log']:
+        raise ValueError("Controlled generation changed its original event prefix")
+    state = project_controlled_case_wait(original, native_messages, natives, approvals, waiting_records,
+        materials, event_log, root_model_budget)
+    previous = parent.state['tool_results']
+    for index, record in enumerate(previous):
+        selected = record['call_id'] == material.record.call_id
+        expected = material.record.model_dump(mode='json') if selected else record
+        if TypeAdapter(Any).dump_python(state['tool_results'][index], mode='json') != expected:
+            raise ValueError("Controlled generation changed an original application ordinal/record")
+        if not selected and state['tool_messages'][index] != parent.state['tool_messages'][index]:
+            raise ValueError("Controlled generation changed an original application message")
+    state.update(pending_turn={}, termination_reason='', control_state='resuming', continue_loop=True)
     return state

@@ -216,19 +216,34 @@ class FrameworkApprovalProjection:
         cur.execute(f"SELECT * FROM {self._settings.database.postgres_agent_task_table} WHERE id=%s FOR UPDATE",
             (owner.task_id,))
         task = cur.fetchone()
-        if (task is None or (task["operation"], task["status"], task["attempt_id"], task["worker_id"])
-            != ("case_execute", "running", owner.attempt_id, owner.worker_id)
-            or task["input_hash"] != case.checkpoint.submission_sha256
-            or task["runtime_binding"] != owner.binding.model_dump(mode="json")
-            or not isinstance(task["input_payload"], dict) or set(task["input_payload"]) != {"case_execution_input"}):
+        if (task is None or task['operation'] not in {'case_execute', 'case_approval'}
+            or (task["status"], task["attempt_id"], task["worker_id"])
+                != ("running", owner.attempt_id, owner.worker_id)
+            or task["runtime_binding"] != owner.binding.model_dump(mode="json")):
             raise FrameworkApprovalRecoveryRequired("Formal approval has no original running execution task")
-        original = parse_controlled_case_task_input(task["input_payload"]["case_execution_input"])
+        input_task, versions = task, {1}
+        if task['operation'] == 'case_approval':
+            from src.runtime.controlled_case_approval_continuation import require_owner_admission
+
+            root_id = require_owner_admission(task, owner)
+            cur.execute(f"SELECT * FROM {self._settings.database.postgres_agent_task_table} WHERE id=%s FOR SHARE", (root_id,))
+            input_task, versions = cur.fetchone(), {7, 8, 14}
+            if (input_task is None or input_task['operation'] != 'case_execute'
+                or input_task['status'] != 'completed' or input_task['result_status'] != 'waiting_approval'
+                or case.checkpoint.task_id != root_id):
+                raise FrameworkApprovalRecoveryRequired("Formal approval generation has no original parked root")
+        if (input_task['input_hash'] != case.checkpoint.submission_sha256
+            or input_task['runtime_binding'] != owner.binding.model_dump(mode='json')
+            or not isinstance(input_task['input_payload'], dict)
+            or set(input_task['input_payload']) != {'case_execution_input'}):
+            raise FrameworkApprovalRecoveryRequired("Formal approval has no original frozen execution input")
+        original = parse_controlled_case_task_input(input_task["input_payload"]["case_execution_input"])
         if (original.asset_sha256 != case.checkpoint.input_sha256 or original.graph_input.binding != owner.binding
             or original.run_item_execution_attempt_id != case.attempt.id
             or original.plan_snapshot_identity != case.checkpoint.plan_snapshot_identity
             or (original.context.project_id, original.context.run_id, original.context.run_item_id)
                 != (case.checkpoint.project_id, case.item.run_id, case.item.id)
-            or case.attempt.checkpoint_version != 1):
+            or case.attempt.checkpoint_version not in versions):
             raise FrameworkApprovalRecoveryRequired("Formal approval input differs from its original admission")
         source = RuntimeCheckpointSource.model_validate(owner.model_dump(exclude={"owner_token"}))
         require_pending_tool_interrupts_original(cur, self._settings, source, original.graph_input,

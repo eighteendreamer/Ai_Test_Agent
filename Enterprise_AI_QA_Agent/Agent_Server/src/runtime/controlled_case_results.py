@@ -96,7 +96,7 @@ class ControlledCaseResults:
             material = FrameworkRuntimeResult.from_result(result).model_dump(mode="json")
             _require(supplied is None or supplied == material,
                 "Controlled result asset differs from its deterministic original projection")
-            previous = (None if lineage is not None and locked.attempt.checkpoint_version in {7, 8}
+            previous = (None if lineage is not None and locked.attempt.checkpoint_version in {7, 8, 14}
                 else read_result_checkpoint(locked.attempt))
             if previous is not None:
                 # Retained verifications are reused, never rebuilt on reentry.

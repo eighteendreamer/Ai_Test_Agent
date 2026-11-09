@@ -1376,6 +1376,35 @@ retain与repark是两个明确提交边界，不是跨事务exactly-once：progr
 旧root/receipt；main/CLI/Dispatcher尚未安装审批执行生产消费，本说明不授予生产启用权。
 真实故障注入、串行后继与最终结果消费、受影响回归及未验证出口见实施记录§239。
 
+#### 可选的新审批批次停车（§240）
+
+**默认关闭，不是生产选路开关。** 新增 `controlled_case_approval_generation_available`，
+必须同时显式安装原 repark 端口、打开 progress/repark writer，具有 checkpoint14 与
+repark receipt2 reader；不完整的显式装配在 Runtime begin 前拒绝。未开启新能力时，
+新批次仍保留原明确拒绝，不借用同批次兄弟停车或首次任务停车。
+
+新批次沿同一个 progress → repark 边界：完整投影审批/ToolJob、留存代际材料后，
+复用原停车事务关闭物理 Worker、发布 Session pending、停车原 RunItem。两次提交仍
+不是一个整体事务。初始 wait、root admission、正式逻辑 Attempt 不变；决定受理任务
+继续绑定 root，批次资格由不可变 history、原生原件及实际停车 receipt 共同证明。
+
+checkpoint14 保存原 initial_wait 和逐项 hash 链：旧同批次 progress1 保持原格式；
+新 generation2 保存完整新 native/审批/batch、更新后的根模型账本、全部原工具材料、
+事件与应用槽位。只能在上一批最后一个审批结果闭合后新增代际，不重排已分配序号。
+新代际及其后同批次停车使用 receipt2；早期 receipt1 仍按其原代际只读核验。
+最终 result/projection/application/assessment/settlement9–13 保留嵌套 history14，
+旧 max13 reader 必须在领取前拒绝该嵌套格式，不能只看外层版本。
+
+当前等待态、受理、claim、Runtime、结果与结算沿用原 reader/内核，不新增调度层。
+reader 支持默认扩为 checkpoint14/repark2，所有 writer 默认值不变。发布离线格式
+目录新增 controlled_case_materials；旧源码制品没有该导出时保留原目录，不改历史制品。
+无 SQL schema 迁移，不自动迁移既有数据。
+
+留存回复未知或停车事务回滚时，仅能显式读取/消费原代际材料；停车已提交但回复
+丢失时只读 ACK，不得重跑图/工具/模型。取消 Python 等待仍不等于后台 SQL 停止。
+真实本地框架/PG/Redis、HTTP fixture、故障注入及消费回归范围见实施记录§240；
+main/CLI/Dispatcher审批生产装配、真实供应商/领域 Runner、独立强杀不由此获得验收。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

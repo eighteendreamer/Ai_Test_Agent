@@ -12142,3 +12142,47 @@ TDD证据与最小改动：e238原矩阵保留了1失败，独立node原样复�
 最终Python ordinal排序＋相对POSIX路径/NUL/原字节/NUL摘要与本轮回归冻结前一致：src884文件SHA256=`56c175f62d96c3b5473c135fe8ad622f5da84b0e2280613ef3029eaae5c42c8e`，tests708文件SHA256=`8c7e8ede10bfc626475329526f8de0b67979bdd7cbc2b5395a93797056ae9575`。全src/tests compileall、pip check均exit0（No broken requirements found），diff --check通过；ruff/mypy未安装且未运行，不安装依赖。pytest及multiprocessing无残留；原`E:\MiniConda3\python.exe`进程8496不是本轮测试，不终止。用户v3仍原SHA256，不改不暂存。
 
 交付对应：v4 §7.3/§9.4/§12.1 → §239 → 原Runtime可选端口＋原repark服务组合/独立receipt，无schema、wire或生产开关变更 → 首项红/2绿/12绿、JSON oracle2红/14绿、57完整消费文件2319绿及静态/字节冻结 → **仅同批次返回后自动组合停车验证**。精确提交2产品、1新测试、路由说明与本记录；新测试按既有ignore仅单文件force-add，不改ignore，不提交日志/诊断/用户v3、不push/PR。下一项为新native批次的不可变代际材料与同一停车/审批内核扩展，不能通过放宽旧root匹配实现；审批原producer独立故障窗、生产Dispatcher/main lifespan、真实供应商/Runner、未知副作用安全继续、其它模式、双制品/一致备份恢复及E3/E4/性能等仍在完整v4目标内。goal保持active，整体剩余粗估仍**4–8周有效开发/验收**，环境与人工等待另计。
+
+## §240　新审批批次的不可变代际与共享停车链路（v4 §7.3／§9.4／§12.1／§14.1；实施中）
+
+续接§239 commit `a6e003586`。起点只有用户v3原修改，没有运行中pytest；v3 SHA256仍为`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不改不暂存。根命名空间chronyd只读身份结果已见§237，不据此推断时间偏差根因；本轮不改时钟/chronyd、不再trace、不重启服务、不升级依赖、不付费或开放生产路由。
+
+### 依据、根因与共享边界
+
+§239返回后的组合只识别root原兄弟；真实A→C样本在A决定已applied后抛`new native approval batch requires successor parking`。这是缺少跨批次不可变代际，不是把旧membership if放开就能修复。读取current-wait、progress、repark、submission、continuation、原始wait投影和共享工具/模型账本reader后，沿原progress→repark内核扩展，不新建恢复/调度状态机。
+
+依据`controlled_case_wait_projection.py`的唯一新等待槽位投影、`framework_tool_materials.py`的已认证applied材料、原模型budget codec、原`ControlledCaseApprovalProgress`历史链及`ControlledCaseApprovalReparks`双owner/三截止事务 → 新增generation material2和checkpoint14（原initial_wait＋旧progress1/新generation2 hash链），以及repark receipt2。新代际绑定物理审批任务/Attempt/epoch、父state哈希、原root决定admission/receipt、完整native/审批/batch、所有工具材料、事件和新账本。上一批必须仅剩被选中的最后一项，旧账本calls/政策不可改、不得复用旧pending身份；旧工具槽位/消息保持原序号，不从UUID或物理行排序猜测。
+
+Runtime仍在同一event-sink排空边界准备纯治理候选，由共享projection端口在原PG事务核完整新native并持久投影；共享端口读取实际审批任务与实际冻结root输入，不能伪造case_execute或新RunItem。progress留存和停车仍是两个提交边界。初始root/receipt/admission及正式逻辑Attempt不改。原current-wait reader核所有已发布代际的实际停车原件，留存尚未停车的最后一段只允许当前同物理owner；原submit/claim/prepare/begin/delivery/工具应用/result/finalizer/Assessment/settlement继续使用相同原件与唯一投影链。
+
+`controlled_case_approval_generation_available`默认false；显式新writer必须装原repark端口、打开progress/repark，并具checkpoint14和repark2 reader，在begin前核验。没有新能力时旧拒绝测试保留。reader默认支持扩大至14/2，不自动开writer；历史receipt1按其发生时的代际读取，不能因后来出现14而改写旧回执。result9–13保留完整嵌套history14，能力检查也核嵌套格式，旧max13不能借外层9绕过。发布probe按源码是否导出control-case格式目录选择，旧不可变源码制品不被重写；无SQL schema迁移。main/CLI/Dispatcher未装新生产消费。
+
+### TDD与专项真实结果
+
+Agent解释器、cwd=Agent_Server；每pytest前ProcessOnly清UV、PG=1/其它live=0、diagnostics=1、UTF8。日志不提交，历史失败不覆盖。新A批准/拒绝→C测试首轮`e240-generation-red.log` **2 failed、45.37秒**，缺新显式capability；首接线`e240-generation-first.log` **2 failed、44.35秒**，共享projection仅接受首次case_execute。按真实root输入扩展后，`e240-generation-projection.log` **2 failed、42.52秒**：一项oracle比较datetime和ISO，另一项真实拒绝ToolMessage没有artifact；后者复用原已认证`require_native_message`拒绝比较规则，不伪造artifact；前者改完整JSON资产比较，不删日期/消息。`e240-generation-core.log` **2 passed、56.58秒**。
+
+`e240-generation-expanded.log` **10 passed、221.42秒**：A→C→E连续代际、新C/D兄弟D先返回、留存回复丢失/停车回滚/停车提交后丢回复及格式前置。扩大18项`e240-generation-contracts.log` **3 failed、15 passed、301.04秒**，失败是新增漂移夹具的oracle：slot/事件引用重hash后没同步原审计哈希，先被另一个既有原件异常拒绝；账本夹具写了不存在的last_error字段，被格式reader先拒绝。改为同步外层审计并修改真实存在的usage.total_tokens、同步预算/账本哈希，以验证匹配digest仍不能替代真实模型原件；不扩大异常捕获来凑绿。
+
+另补显式writer缺port/缺repark writer的真实红测，`e240-generation-composition-red.log` **2 failed、35.43秒，DID NOT RAISE**；Runtime原先仍可能begin后才发现不能停车。沿已有组合preflight补齐，旧默认手动路径不变。`e240-generation-final.log`完整 **23 passed、344.85秒**，含新批次执行中受理/排队另一项但禁止并行claim，三份租约在最后parking审计跨期时全部事务写回滚而保留前一提交的代际原件，以及旧reader/缺实际停车receipt/rehashed native/事件/工具/账本拒绝。
+
+新增完整新批次结算测试的首轮`e240-generation-settlement.log` **1 failed、58.99秒**：小怪误把普通fixture answer当作可被Assessment接受的正式执行回执；现有parse_response明确拒绝，不能改产品将其算成failed结算。参照原`approval_assessment_ready`使用真实冻结step期待、handler产生的本地证据/工具call引用和合法JSON执行回执，`e240-generation-settlement-evidence.log` **1 passed、71.52秒**：A→C后，同一Session finalizer、Assessment、唯一正式result/逻辑Attempt结算及终态只读ACK均核验；结果passed仅指该本地受控fixture，不是实际目标/供应商或领域Runner通过。
+
+### 最终冻结与扩大消费验证（进行中）
+
+之后简化新代际工具reader：新留存必须覆盖全部非pending Turn jobs，历史只读按冻结材料精确选取原job集合，不把以后代际的Job倒灌进旧材料。新专项现在24项，随后需在最终矩阵重新完整跑；上述23/1不能合称本次完整24项终态。
+
+最终冻结前`compileall -q src tests`、`pip check`均实际exit0（No broken requirements found）。早期两条从项目root执行的compileall输出Can't list src/tests，不计验证；已按正确Agent_Server cwd重跑。未安装ruff/mypy，未运行或增依赖。Python ordinal相对POSIX路径/NUL/原始字节/NUL摘要：src885文件`2c2f04c083a66c34522110d1e816abbf47b055f3407974e5aa0b3ab037b5ec5e`，tests709文件`689762cf7e701a56b6e6c819d21dd0bc904ca46a55c013c4cbe92b65d7dfabaa`。
+
+79完整文件清单`.codex-logs/e240-affected-files.txt`由§239全部57文件＋新专项＋共享framework审批家族/消息stage/发布制品及回滚消费组成；逐文件独立进程串行、无自动重试、不-k/-x。manifest `e240-matrix-manifest.jsonl`及逐文件`e240-matrix-*`正运行，尚未终态，不先报绿。src/tests已冻结；后续完成审计、静态与前后摘要、精确暂存/commit，再报告真实结果。完整v4仍active；原审批producer独立进程故障窗、生产装配/main lifespan、真实供应商/Runner、未知效果安全继续、其它模式、双制品/一致备份及E3/E4/性能等仍未完成，整体余量仍粗估4–8周有效开发/验收，环境/人工等待另计。
+
+### 最终矩阵、P0与交付范围
+
+原79文件矩阵已全部终态，exit0；逐行审计原清单、79个唯一index/file/log、每份唯一pytest汇总及退出码，`.codex-logs/e240-audited-summary.json`实际 **2910 passed、0 failed/skip/error/deselected**。24780.52秒（约6小时53分）为pytest报告时长之和，不是shell墙钟或单进程整组时间。最终新专项在同一冻结字节下完整 **24 passed、391.82秒**；旧手动progress44、repark27、successor42、Runtime46及返回后组合14均通过；审批finalization41、Assessment35、settlement49、expiry44、恢复process16、首次wait process6和既有正式结算各process均完整通过。旧schema与历史原件并未因支持14而放宽。
+
+共享普通framework审批投影15、batch16、继续19、完整原件/recovery31、Runtime59、settlement51、submission31均通过；该recovery31保留精确messages/原生终态比较。发布archive37、binding74、startup23、workers4及rollback preflight1均通过，其中archive仍按真实已提交HEAD生成，不把未提交树伪装成已归档源码。另用实际当前源码执行同一隔离release probe，`e240-current-release-probe.log` exit0，读到checkpoint14/repark2、generation writer false及完整新history/repark格式目录；旧源码没有导出时仍使用其原目录。
+
+在同一冻结字节上补三份不与79清单重叠的P0完整文件，manifest `e240-p0-manifest.jsonl`及`e240-p0-audited-summary.json`：Delta replay order **7 passed、25.18秒**、native terminal **28 passed、73.65秒**、Session message order **40 passed、22.29秒**。最后一份有1条既有Starlette TestClient对AnyIO BlockingPortal别名的DeprecationWarning，未改依赖。P0合计75通过；本轮共82个不同完整文件、2985通过，无失败/skip/error/deselect，但不是一次单pytest进程运行。P0审计器最初未识别含warning的正常汇总行，修正解析后通过，没有为此重复跑测试。
+
+扩大回归后以及P0结束后，原Python ordinal算法的src885/tests709摘要均与冻结前相同，分别为`2c2f04c083a66c34522110d1e816abbf47b055f3407974e5aa0b3ab037b5ec5e`／`689762cf7e701a56b6e6c819d21dd0bc904ca46a55c013c4cbe92b65d7dfabaa`。最终正确cwd下compileall、pip check均exit0，diff --check exit0；ruff/mypy未装未跑，不安装依赖。pytest/multiprocessing无残留；其它既有Python进程不终止。v3仍原SHA256，不改不暂存。
+
+交付对应：v4 §7.3/§9.4/§12.1/§14.1 → §240 → 17产品文件（同一Runtime/progress/repark/current/admission/claim/投影/账本/版本及发布目录）、9测试文件（8默认reader版本断言＋新24项）、路由说明与本记录 → 已有真实A→C样本、显式writer组合红绿、连续/兄弟/故障/回执/租约/原件反例及唯一finalizer→Assessment→正式结算/ACK → 79文件2910＋P0三文件75通过、静态与字节冻结 → 精确提交本轮28文件，不含v3或日志，不push/PR。本子步证明固定官方框架、真实隔离PG/Redis和本地HTTP/受控handler链路，**不证明新代际原producer独立进程强杀、真实供应商/领域Runner或生产装配**。本轮没有跑前端全量、§238的155矩阵或新增live供应商验收，不引用历史绿色作当前结果。下一出口是原审批producer/新代际独立进程故障窗及完整v4其余生产、未知效果、其它模式、制品/备份恢复和E3/E4/性能；goal保持active，剩余仍粗估**4–8周有效开发/验收**，不保证日历日期，环境及人工等待另计。

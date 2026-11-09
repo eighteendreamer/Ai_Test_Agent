@@ -392,7 +392,7 @@ class ControlledCaseApprovalContinuations:
         _require(original.runtime_binding == binding, "Formal approval binding differs from its original producer")
         owner = lock_owner_row(cur, self._settings, binding)
         wait = submission._waits.require_original_in_transaction(cur, original, capabilities, {})
-        _require(command.reference_id in {entry.approval_id for entry in wait.batch},
+        _require(submission.belongs_to_original_batch(case, wait, command.reference_id),
             "Formal approval is outside its original complete batch")
         cur.execute(f"SELECT * FROM {self._settings.database.postgres_approval_table} WHERE id=%s FOR UPDATE",
             (command.reference_id,))
@@ -425,7 +425,7 @@ class ControlledCaseApprovalContinuations:
                 or saved.owner["execution_state"] in {"claimed", "running"}:
                 raise TaskDeferred("Formal approval continuation already owned or requires reconciliation")
             _require(row["result_payload"] is row["attempt_id"] is row["error_code"] is None
-                and not row["interrupt_requested"] and case.attempt.checkpoint_version in {1, 7, 8}
+                and not row["interrupt_requested"] and case.attempt.checkpoint_version in {1, 7, 8, 14}
                 and saved.receipt.state == "queued" and saved.receipt.proof is None
                 and saved.receipt.delivered_at is saved.receipt.applied_at is None,
                 "Formal approval has prior execution or native delivery requiring reconciliation")

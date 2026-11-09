@@ -19,7 +19,7 @@ from src.schemas.framework_observation_projection import FrameworkObservationAss
 from src.schemas.controlled_case_assessment import ControlledCaseAssessmentAsset
 from src.schemas.controlled_case_settlement import ControlledCaseSettlementReceipt
 from src.schemas.controlled_case_approval_state import ControlledCaseApprovalStateAsset
-from src.schemas.controlled_case_approval_progress import ControlledCaseApprovalProgressAsset
+from src.schemas.controlled_case_approval_progress import ControlledCaseApprovalProgressAsset, ControlledCaseApprovalGenerationAsset
 from src.schemas.controlled_case_approval_submission import ControlledCaseApprovalAdmission
 
 
@@ -245,26 +245,55 @@ class ControlledCaseApprovalProgressCheckpoint(BaseModel):
 
     @model_validator(mode="after")
     def verify(self):
-        from src.schemas.framework_approval import framework_approval_id
+        _verify_approval_assets(self.initial_wait, self.progress_assets)
+        return self
 
-        root = self.initial_wait.state_asset
-        parent, tasks = root, set()
-        for asset in self.progress_assets:
-            selected = [n for n in parent.natives if framework_approval_id(root.binding, n) == asset.admission.approval_id]
-            material = [m for m in asset.tool_materials if m.record.approval_id == asset.admission.approval_id]
-            if (len(selected) != 1 or len(material) != 1 or asset.task_id in tasks
-                or asset.binding != root.binding or asset.origin_task_id != root.task_id
-                or asset.admission.run_item_execution_attempt_id != root.run_item_execution_attempt_id
-                or asset.admission.input_sha256 != root.input_sha256
-                or asset.parent_state_sha256 != parent.asset_sha256 or asset.owner_epoch <= parent.owner_epoch
-                or asset.retained_at < parent.retained_at
-                or asset.root_model_budget != root.root_model_budget or asset.hygiene_metadata != root.hygiene_metadata
-                or {n.interrupt_id: n for n in asset.natives}
-                    != {n.interrupt_id: n for n in parent.natives if n not in selected}
-                or asset.tool_materials != (*parent.tool_materials, material[0])):
-                raise ValueError("Controlled progress checkpoint changed its original state lineage")
-            tasks.add(asset.task_id)
-            parent = asset
+
+def _verify_approval_assets(initial, assets, *, generations=False):
+    from src.application.models.framework_model_budget_projection import read_model_budget_material
+
+    root = initial.state_asset
+    parent, tasks = root, set()
+    seen = {framework_approval_id(root.binding, n) for n in root.natives}
+    for asset in assets:
+        selected = [n for n in parent.natives if framework_approval_id(root.binding, n) == asset.admission.approval_id]
+        material = [m for m in asset.tool_materials if m.record.approval_id == asset.admission.approval_id]
+        if (len(selected) != 1 or len(material) != 1 or asset.task_id in tasks
+            or asset.binding != root.binding or asset.origin_task_id != root.task_id
+            or asset.admission.run_item_execution_attempt_id != root.run_item_execution_attempt_id
+            or asset.admission.input_sha256 != root.input_sha256
+            or asset.parent_state_sha256 != parent.asset_sha256 or asset.owner_epoch <= parent.owner_epoch
+            or asset.retained_at < parent.retained_at or asset.hygiene_metadata != root.hygiene_metadata):
+            raise ValueError("Controlled progress checkpoint changed its original state lineage")
+        if isinstance(asset, ControlledCaseApprovalGenerationAsset):
+            old = read_model_budget_material(root.binding, parent.root_model_budget)
+            new = read_model_budget_material(root.binding, asset.root_model_budget)
+            calls = {c.intent.attempt_id: c for c in new.calls}
+            previous = {m.record.call_id: m for m in asset.tool_materials}
+            pending = {framework_approval_id(root.binding, n) for n in asset.natives}
+            if (not generations or len(parent.natives) != 1 or pending & seen or new.policy != old.policy
+                or len(new.calls) <= len(old.calls) or any(calls.get(c.intent.attempt_id) != c for c in old.calls)
+                or any(previous.get(m.record.call_id) != m for m in parent.tool_materials)):
+                raise ValueError("Controlled generation changed its original batch boundary")
+            seen.update(pending)
+        elif (asset.root_model_budget != parent.root_model_budget
+            or {n.interrupt_id: n for n in asset.natives}
+                != {n.interrupt_id: n for n in parent.natives if n not in selected}
+            or asset.tool_materials != (*parent.tool_materials, material[0])):
+            raise ValueError("Controlled progress checkpoint changed its original state lineage")
+        tasks.add(asset.task_id)
+        parent = asset
+
+
+class ControlledCaseApprovalGenerationCheckpoint(ControlledCaseApprovalProgressCheckpoint):
+    schema_version: Literal[14]
+    progress_assets: tuple[ControlledCaseApprovalProgressAsset | ControlledCaseApprovalGenerationAsset, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def verify(self):
+        _verify_approval_assets(self.initial_wait, self.progress_assets, generations=True)
+        if not any(isinstance(a, ControlledCaseApprovalGenerationAsset) for a in self.progress_assets):
+            raise ValueError("Controlled generation checkpoint requires its original generation material")
         return self
 
 
@@ -281,7 +310,7 @@ class ControlledCaseApprovalResultCheckpoint(ControlledCaseResultCheckpoint):
     Keep both identities; never overwrite the root's retained history.
     """
     schema_version: Literal[9]
-    approval_history: ControlledCaseApprovalStateCheckpoint | ControlledCaseApprovalProgressCheckpoint
+    approval_history: ControlledCaseApprovalStateCheckpoint | ControlledCaseApprovalProgressCheckpoint | ControlledCaseApprovalGenerationCheckpoint
     approval_admission: ControlledCaseApprovalAdmission
     decision_receipt: FrameworkDecisionReceipt
 
@@ -333,6 +362,8 @@ class ControlledCaseApprovalSettlementCheckpoint(ControlledCaseApprovalAssessmen
 
 
 def read_approval_history_checkpoint(attempt):
+    if attempt.checkpoint_version == 14:
+        return ControlledCaseApprovalGenerationCheckpoint.model_validate(attempt.checkpoint_payload)
     if attempt.checkpoint_version in {9, 10, 11, 12, 13}:
         return read_result_checkpoint(attempt).approval_history
     if attempt.checkpoint_version == 8:
@@ -362,9 +393,9 @@ def read_result_checkpoint(attempt) -> ControlledCaseResultCheckpoint | None:
 
 def read_admission_checkpoint(attempt) -> ControlledCaseAdmissionCheckpoint:
     """Read the original reservation only; inherited attempts need reconciliation."""
-    if attempt.checkpoint_key != CONTROLLED_CASE_ADMISSION_KEY or attempt.checkpoint_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}:
+    if attempt.checkpoint_key != CONTROLLED_CASE_ADMISSION_KEY or attempt.checkpoint_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}:
         raise ValueError("RunItem has no supported original controlled case admission checkpoint")
-    if attempt.checkpoint_version in {7, 8}:
+    if attempt.checkpoint_version in {7, 8, 14}:
         checkpoint = read_wait_checkpoint(attempt).admission
     else:
         result = read_result_checkpoint(attempt)
@@ -375,3 +406,15 @@ def read_admission_checkpoint(attempt) -> ControlledCaseAdmissionCheckpoint:
         or checkpoint.admitted_at != attempt.checkpoint_at):
         raise ValueError("Controlled case admission checkpoint differs from its original RunItem attempt")
     return checkpoint
+
+
+def controlled_case_material_schemas():
+    """Release-time format inventory; not a reader or execution capability."""
+    from pydantic import TypeAdapter
+    from src.schemas.controlled_case_approval_repark import ControlledCaseApprovalReparkReceipt, ControlledCaseApprovalGenerationReparkReceipt
+
+    return {
+        'approval_history': TypeAdapter(ControlledCaseApprovalStateCheckpoint | ControlledCaseApprovalProgressCheckpoint
+            | ControlledCaseApprovalGenerationCheckpoint).json_schema(),
+        'approval_repark': TypeAdapter(ControlledCaseApprovalReparkReceipt | ControlledCaseApprovalGenerationReparkReceipt).json_schema(),
+    }

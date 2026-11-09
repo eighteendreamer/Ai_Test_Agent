@@ -26,8 +26,8 @@ from src.runtime.framework_event_completion import original_checkpoint_source
 from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
 from src.runtime.task_deferred import TaskDeferred
-from src.schemas.controlled_case_admission import ControlledCaseApprovalProgressCheckpoint, read_approval_history_checkpoint
-from src.schemas.controlled_case_approval_progress import ControlledCaseApprovalProgressAsset
+from src.schemas.controlled_case_admission import ControlledCaseApprovalProgressCheckpoint, ControlledCaseApprovalGenerationCheckpoint, read_approval_history_checkpoint
+from src.schemas.controlled_case_approval_progress import ControlledCaseApprovalProgressAsset, ControlledCaseApprovalGenerationAsset
 from src.schemas.framework_approval import approval_value_hash, framework_approval_id
 from src.schemas.session import ExecutionEvent
 
@@ -54,21 +54,37 @@ class ControlledCaseApprovalProgress:
         self._continuations = continuations
         self._tasks, self._settings = continuations._tasks, continuations._settings
 
-    async def retain(self, task, *, event_log, capabilities):
+    async def retain(self, task, *, event_log, capabilities, proposals=None):
         task = self._continuations._capture_delivery(task, capabilities)
         if not capabilities.controlled_case_approval_progress_available:
             raise TaskDeferred("framework_case_approval_progress_writer_unavailable")
         if capabilities.controlled_case_checkpoint_max_version < 8:
             raise TaskDeferred("framework_case_checkpoint_format_unavailable")
+        if proposals is not None:
+            self.require_generation_available(capabilities)
+            _require(bool(proposals), "Controlled generation requires a complete nonempty new batch")
         _require(current_framework_owner() == task.runtime_owner and current_graph_event_sink() is None,
             "Controlled progress retention requires its captured owner after event drain")
-        return await self._run("retain", self._retain, task.id, task, deepcopy(event_log), capabilities)
+        return await self._run("retain", self._retain, task.id, task, deepcopy(event_log), capabilities, deepcopy(proposals))
+
+    @staticmethod
+    def require_generation_available(capabilities):
+        if not capabilities.controlled_case_approval_generation_available:
+            raise TaskDeferred("framework_case_approval_generation_writer_unavailable")
+        if capabilities.controlled_case_checkpoint_max_version < 14:
+            raise TaskDeferred("framework_case_checkpoint_format_unavailable")
+        if capabilities.controlled_case_approval_repark_max_version < 2:
+            raise TaskDeferred("framework_case_approval_repark_format_unavailable")
 
     async def read(self, delivery, *, capabilities):
         command = deepcopy(capabilities.require_command_format(delivery))
         capabilities.require_runtime_artifact(command.runtime_binding)
         _require(command.operation == "case_approval", "Controlled progress read requires its original approval delivery")
         return await self._run("read", self._read, command.task_id, command, capabilities)
+
+    async def read_for_task(self, task_id, *, capabilities):
+        """Resolve the durable outbox and use the same original material reader."""
+        return await self._run("read", self._read, task_id, task_id, capabilities)
 
     async def _run(self, operation, function, task_id, *args):
         scope = {"operation": operation, "task_id": task_id, "automatic_replay": False}
@@ -110,20 +126,27 @@ class ControlledCaseApprovalProgress:
 
     def _validate(self, cur, saved, parent, asset, capabilities):
         plan, material = self._selected(cur, saved)
+        generation = isinstance(asset, ControlledCaseApprovalGenerationAsset)
         _require(asset.admission == saved.admission and asset.decision_receipt == plan.receipt
-            and asset.attempt_id == saved.task['attempt_id'] and asset.tool_materials == (*parent.tool_materials, material),
+            and asset.attempt_id == saved.task['attempt_id']
+            and (generation or asset.tool_materials == (*parent.tool_materials, material)),
             "Controlled progress changed its original decision/application material")
         source = self._source(cur, saved, asset.owner_epoch)
-        original = capabilities.require_case_input_format(saved.origin['input_payload']['case_execution_input'])
-        snapshots = require_historical_tool_interrupts_original(cur, self._settings, source, original.graph_input, asset.natives)
-        _require(len(snapshots) == 1, "Controlled progress requires one original direct native root")
-        native = next(iter(snapshots.values()))
-        _require(serialize_messages(native.values.get('messages', [])) == asset.native_messages,
-            "Controlled progress changed its original native messages")
-        allowed = {(m.source.source_message_id, m.source.tool_call_id) for m in asset.tool_materials}
-        expected = project_controlled_approval_progress(parent, material, wait_native_messages(native, retained_sources=allowed),
-            asset.natives, asset.state['event_log'], state=parent.state, records=parent.state['tool_results'],
-            materials=asset.tool_materials, root_model_budget=parent.root_model_budget)
+        if generation:
+            from src.runtime.controlled_case_approval_generation import validate_generation
+
+            expected = validate_generation(self, cur, saved, parent, asset, material, source, capabilities)
+        else:
+            original = capabilities.require_case_input_format(saved.origin['input_payload']['case_execution_input'])
+            snapshots = require_historical_tool_interrupts_original(cur, self._settings, source, original.graph_input, asset.natives)
+            _require(len(snapshots) == 1, "Controlled progress requires one original direct native root")
+            native = next(iter(snapshots.values()))
+            _require(serialize_messages(native.values.get('messages', [])) == asset.native_messages,
+                "Controlled progress changed its original native messages")
+            allowed = {(m.source.source_message_id, m.source.tool_call_id) for m in asset.tool_materials}
+            expected = project_controlled_approval_progress(parent, material, wait_native_messages(native, retained_sources=allowed),
+                asset.natives, asset.state['event_log'], state=parent.state, records=parent.state['tool_results'],
+                materials=asset.tool_materials, root_model_budget=parent.root_model_budget)
         event = progress_event(asset)
         cur.execute(f"SELECT * FROM {self._settings.database.postgres_event_table} WHERE id=%s FOR SHARE", (event.id,))
         row = cur.fetchone()
@@ -145,13 +168,17 @@ class ControlledCaseApprovalProgress:
     def _read(self, command, capabilities):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, self._settings)
+            if isinstance(command, str):
+                command = self._continuations._wire(cur, command, capabilities)
+                capabilities.require_runtime_artifact(command.runtime_binding)
+            _require(command.operation == "case_approval", "Controlled progress read requires its original approval delivery")
             saved = self._continuations._locked(cur, command, capabilities)
             _, assets = self._read_chain(cur, saved, capabilities)
             found = [asset for asset in assets if asset.task_id == command.task_id]
             _require(len(found) == 1, "Controlled progress has no unique original retained material")
             return found[0]
 
-    def _retain(self, task, event_log, capabilities):
+    def _retain(self, task, event_log, capabilities, proposals=None):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, self._settings)
             saved = self._continuations._captured_originals(cur, task, capabilities)
@@ -160,10 +187,23 @@ class ControlledCaseApprovalProgress:
             if found:
                 _require(len(found) == 1 and found[0].state['event_log'] == event_log,
                     "Controlled progress retry changed its original event material")
+                if proposals is not None:
+                    from src.schemas.framework_approval import NativeToolInterrupt
+
+                    natives = [NativeToolInterrupt.model_validate(p.link.model_dump(mode='json', include=set(NativeToolInterrupt.model_fields)))
+                        for p in proposals]
+                    _require(isinstance(found[0], ControlledCaseApprovalGenerationAsset)
+                        and {n.interrupt_id: n for n in natives} == {n.interrupt_id: n for n in found[0].natives},
+                        "Controlled generation retry changed its original native batch")
                 assert_runtime_owner(cur, self._settings, task.runtime_owner)
                 return found[0]
             parent = assets[-1] if assets else initial.state_asset
             plan, material = self._selected(cur, saved)
+            if proposals is not None:
+                from src.runtime.controlled_case_approval_generation import retain_generation
+
+                asset = retain_generation(self, cur, saved, task, parent, material, plan, proposals, event_log, capabilities)
+                return self._persist(cur, saved, task, initial, assets, parent, asset, capabilities)
             binding = task.runtime_binding
             natives = [n for n in parent.natives if framework_approval_id(binding, n) != task.reference_id]
             _require(len(natives) == len(parent.natives) - 1 and bool(natives),
@@ -172,7 +212,10 @@ class ControlledCaseApprovalProgress:
             original = capabilities.require_case_input_format(saved.origin['input_payload']['case_execution_input'])
             _, native = read_pending_tool_snapshot_original(cur, self._settings, source, original.graph_input, natives)
             ledger = PostgresFrameworkModelCalls(self._settings)._snapshot(cur, binding)
-            _require(approval_value_hash(ledger.model_dump(mode='json')) == saved.wait.model_ledger_sha256,
+            from src.application.models.framework_model_budget_projection import read_model_budget_material
+
+            expected_ledger = read_model_budget_material(binding, parent.root_model_budget)
+            _require(ledger == expected_ledger,
                 "Controlled progress changed its root model ledger before sibling closure")
             references = _events(cur, self._settings, binding, event_log)
             state = project_controlled_approval_progress(parent, material, wait_native_messages(native), natives, event_log,
@@ -188,12 +231,17 @@ class ControlledCaseApprovalProgress:
                 hygiene_metadata=parent.hygiene_metadata, event_references=references, state=state,
                 retained_at=cur.fetchone()['now']), mode='json')
             asset = ControlledCaseApprovalProgressAsset(**values, asset_sha256=approval_value_hash(values))
-            checkpoint = ControlledCaseApprovalProgressCheckpoint(schema_version=8, initial_wait=initial,
-                progress_assets=(*assets, asset))
-            saved.case.store._write_attempt(cur, saved.case.attempt.model_copy(update={
-                'checkpoint_version': 8, 'checkpoint_payload': checkpoint.model_dump(mode='json')}))
-            _require(self._tasks._sessions.append_event_in_transaction(cur, binding.session_id, progress_event(asset)),
-                "Controlled progress audit exists without its original retained material")
-            self._validate(cur, saved, parent, asset, capabilities)
-            assert_runtime_owner(cur, self._settings, task.runtime_owner)
-            return asset
+            return self._persist(cur, saved, task, initial, assets, parent, asset, capabilities)
+
+    def _persist(self, cur, saved, task, initial, assets, parent, asset, capabilities):
+        generation = any(isinstance(a, ControlledCaseApprovalGenerationAsset) for a in (*assets, asset))
+        reader = ControlledCaseApprovalGenerationCheckpoint if generation else ControlledCaseApprovalProgressCheckpoint
+        version = 14 if generation else 8
+        checkpoint = reader(schema_version=version, initial_wait=initial, progress_assets=(*assets, asset))
+        saved.case.store._write_attempt(cur, saved.case.attempt.model_copy(update={
+            'checkpoint_version': version, 'checkpoint_payload': checkpoint.model_dump(mode='json')}))
+        _require(self._tasks._sessions.append_event_in_transaction(cur, task.session_id, progress_event(asset)),
+            "Controlled progress audit exists without its original retained material")
+        self._validate(cur, saved, parent, asset, capabilities)
+        assert_runtime_owner(cur, self._settings, task.runtime_owner)
+        return asset

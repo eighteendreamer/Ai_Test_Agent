@@ -32,11 +32,11 @@ def read_current_approval_wait(cur, submission, command, case, session, owner, r
     The historical continuation reader deliberately never calls this reader.
     """
     receipt, producer, state = root, origin, None
-    if case.attempt.checkpoint_version in {7, 8, 9, 10, 11, 12, 13}:
+    if case.attempt.checkpoint_version in {7, 8, 9, 10, 11, 12, 13, 14}:
         initial = read_wait_checkpoint(case.attempt)
         state = initial.state_asset
     history = read_approval_history_checkpoint(case.attempt) if state is not None else None
-    if history is not None and history.schema_version == 8:
+    if history is not None and history.schema_version in {8, 14}:
         from src.runtime.controlled_case_approval_continuation import ControlledCaseApprovalContinuations
         from src.runtime.controlled_case_approval_repark import ControlledCaseApprovalReparks
 

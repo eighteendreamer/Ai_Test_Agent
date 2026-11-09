@@ -23,7 +23,10 @@ from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCal
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction, lock_owner_row
 from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
-from src.schemas.controlled_case_approval_repark import ControlledCaseApprovalReparkReceipt
+from src.schemas.controlled_case_approval_repark import ControlledCaseApprovalReparkReceipt, ControlledCaseApprovalGenerationReparkReceipt
+from src.schemas.controlled_case_approval_progress import ControlledCaseApprovalGenerationAsset
+from src.schemas.controlled_case_admission import read_approval_history_checkpoint
+from src.application.models.framework_model_budget_projection import read_model_budget_material
 from src.schemas.framework_approval import approval_value_hash, framework_approval_id
 from src.schemas.session import ExecutionEvent
 
@@ -73,8 +76,10 @@ class ControlledCaseApprovalReparks:
             raise TaskDeferred("framework_case_approval_progress_writer_unavailable")
         if capabilities.controlled_case_checkpoint_max_version < 8:
             raise TaskDeferred("framework_case_checkpoint_format_unavailable")
+        if capabilities.controlled_case_approval_generation_available:
+            self._progress.require_generation_available(capabilities)
 
-    async def park_returned(self, task, *, event_log, capabilities):
+    async def park_returned(self, task, *, event_log, capabilities, proposals=None):
         """Retain once, then use the original atomic parking transaction.
 
         These are deliberately separate durable boundaries. An unknown reply
@@ -85,7 +90,8 @@ class ControlledCaseApprovalReparks:
         task = self._continuations._capture_delivery(task, capabilities)
         phase = "progress_receipt_unknown"
         try:
-            await self._progress.retain(task, event_log=event_log, capabilities=capabilities)
+            options = {} if proposals is None else {"proposals": proposals}
+            await self._progress.retain(task, event_log=event_log, capabilities=capabilities, **options)
             phase = "repark_receipt_unknown"
             return await self.repark(task, capabilities=capabilities)
         except (Exception, asyncio.CancelledError) as exc:
@@ -120,10 +126,27 @@ class ControlledCaseApprovalReparks:
 
     def _batch(self, saved, asset):
         pending = {framework_approval_id(asset.binding, native) for native in asset.natives}
-        batch = tuple(entry for entry in saved.wait.batch if entry.approval_id in pending)
+        basis = saved.wait.batch
+        history = read_approval_history_checkpoint(saved.case.attempt)
+        for previous in getattr(history, 'progress_assets', ()):
+            if isinstance(previous, ControlledCaseApprovalGenerationAsset):
+                basis = previous.batch
+            if previous.task_id == asset.task_id:
+                break
+        batch = tuple(entry for entry in basis if entry.approval_id in pending)
         _require(len(batch) == len(pending) and batch and saved.task['reference_id'] not in pending,
             "Controlled re-park requires its exact remaining original siblings")
         return batch
+
+    def _receipt_version(self, saved, asset):
+        version = 1
+        history = read_approval_history_checkpoint(saved.case.attempt)
+        for previous in getattr(history, 'progress_assets', ()):
+            if isinstance(previous, ControlledCaseApprovalGenerationAsset):
+                version = 2
+            if previous.task_id == asset.task_id:
+                break
+        return version
 
     def _read_receipt(self, cur, saved, asset, capabilities):
         row, root, binding = saved.task, saved.wait, saved.origin_command.runtime_binding
@@ -132,10 +155,12 @@ class ControlledCaseApprovalReparks:
             and row['error_code'] is None and isinstance(payload, dict) and set(payload) == {REPARK_KEY},
             "Controlled re-park original completed successor/receipt is missing")
         receipt = capabilities.require_case_approval_repark_format(payload[REPARK_KEY])
+        ledger_sha256 = approval_value_hash(read_model_budget_material(binding, asset.root_model_budget).model_dump(mode='json'))
         source = self._progress._source(cur, saved, receipt.owner_epoch)
         cur.execute(f"SELECT * FROM {self._tasks._attempts} WHERE id=%s FOR SHARE", (source.attempt_id,))
         attempt = cur.fetchone()
-        _require(attempt['status'] == 'completed' and attempt['finished_at'] is not None and attempt['error_code'] is None
+        _require(receipt.schema_version == self._receipt_version(saved, asset)
+            and attempt['status'] == 'completed' and attempt['finished_at'] is not None and attempt['error_code'] is None
             and (receipt.binding_fingerprint, receipt.task_id, receipt.attempt_id, receipt.owner_epoch,
                 receipt.origin_task_id, receipt.parent_wait_sha256, receipt.state_asset_sha256)
                 == (binding.fingerprint, row['id'], asset.attempt_id, asset.owner_epoch,
@@ -143,7 +168,7 @@ class ControlledCaseApprovalReparks:
             and (receipt.run_id, receipt.run_item_id, receipt.run_item_execution_attempt_id,
                 receipt.input_sha256, receipt.submission_sha256, receipt.admission_sha256, receipt.model_ledger_sha256)
                 == (root.run_id, root.run_item_id, root.run_item_execution_attempt_id,
-                    root.input_sha256, root.submission_sha256, root.admission_sha256, root.model_ledger_sha256)
+                    root.input_sha256, root.submission_sha256, root.admission_sha256, ledger_sha256)
             and receipt.batch == self._batch(saved, asset) and receipt.parked_at >= asset.retained_at
             and receipt.task_claim_sha256 == self._waits._worker_fact(cur, source, row, attempt, 'agent_task.claimed')
             and receipt.task_return_sha256 == self._waits._worker_fact(cur, source, row, attempt, 'agent_task.completed'),
@@ -188,14 +213,18 @@ class ControlledCaseApprovalReparks:
             batch = self._batch(saved, asset)
             current = self._continuations._submission.current_wait_in_transaction(cur, saved.origin_command, saved.case,
                 session, saved.owner, root, saved.origin, capabilities)
-            self._continuations._submission._pending_scope(cur, saved.origin_command, session,
-                saved.owner, current.receipt, capabilities)
+            if isinstance(asset, ControlledCaseApprovalGenerationAsset):
+                self._continuations._submission._pending_batch_scope(cur, saved.origin_command, session,
+                    saved.owner, current.receipt, capabilities)
+            else:
+                self._continuations._submission._pending_scope(cur, saved.origin_command, session,
+                    saved.owner, current.receipt, capabilities)
             source = self._progress._source(cur, saved, asset.owner_epoch)
             original = capabilities.require_case_input_format(saved.origin['input_payload']['case_execution_input'])
             read_pending_tool_snapshot_original(cur, self._settings, source, original.graph_input, asset.natives)
             self._waits._require_settled_tool_activity(cur, binding, {entry.tool_job_id for entry in batch})
             ledger = PostgresFrameworkModelCalls(self._settings)._snapshot(cur, binding)
-            _require(approval_value_hash(ledger.model_dump(mode='json')) == root.model_ledger_sha256,
+            _require(ledger == read_model_budget_material(binding, asset.root_model_budget),
                 "Controlled re-park has later model activity")
             case = assert_runtime_owner(cur, self._settings, task.runtime_owner)
             owner = lock_owner_row(cur, self._settings, binding)
@@ -216,10 +245,15 @@ class ControlledCaseApprovalReparks:
                 task_id=task.id, attempt_id=task.attempt_id, owner_epoch=task.runtime_owner.owner_epoch,
                 origin_task_id=saved.origin['id'], parent_wait_sha256=root.receipt_sha256,
                 state_asset_sha256=asset.asset_sha256, parked_at=now, batch=batch,
+                model_ledger_sha256=approval_value_hash(ledger.model_dump(mode='json')),
                 task_claim_sha256=self._waits._worker_fact(cur, task.runtime_owner, returned, attempt, 'agent_task.claimed'),
                 task_return_sha256=self._waits._worker_fact(cur, task.runtime_owner, returned, attempt, 'agent_task.completed'))
             values = TypeAdapter(dict).dump_python(values, mode='json')
-            receipt = ControlledCaseApprovalReparkReceipt(**values, receipt_sha256=approval_value_hash(values))
+            reader = ControlledCaseApprovalReparkReceipt
+            if self._receipt_version(saved, asset) == 2:
+                values['schema_version'] = 2
+                reader = ControlledCaseApprovalGenerationReparkReceipt
+            receipt = reader(**values, receipt_sha256=approval_value_hash(values))
             cur.execute(f"UPDATE {tasks._tasks} SET result_payload=%s::jsonb WHERE id=%s AND result_payload IS NULL",
                 (json.dumps({REPARK_KEY: receipt.model_dump(mode='json')}), task.id))
             _require(cur.rowcount == 1, "Controlled re-park already has a different receipt")

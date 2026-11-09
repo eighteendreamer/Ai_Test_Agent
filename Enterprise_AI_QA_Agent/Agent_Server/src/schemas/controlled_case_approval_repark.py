@@ -17,3 +17,15 @@ class ControlledCaseApprovalReparkReceipt(ControlledCaseApprovalWaitReceipt):
         if self.task_id == self.origin_task_id:
             raise ValueError("Controlled re-park cannot replace its initial producer")
         return self
+
+
+class ControlledCaseApprovalGenerationReparkReceipt(ControlledCaseApprovalReparkReceipt):
+    schema_version: Literal[2]
+
+
+def parse_controlled_case_approval_repark(value):
+    if isinstance(value, ControlledCaseApprovalReparkReceipt):
+        value = value.model_dump(mode='json')
+    reader = (ControlledCaseApprovalGenerationReparkReceipt if isinstance(value, dict)
+        and value.get("schema_version") == 2 else ControlledCaseApprovalReparkReceipt)
+    return reader.model_validate(value)

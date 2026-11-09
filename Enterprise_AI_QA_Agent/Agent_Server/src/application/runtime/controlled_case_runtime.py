@@ -225,7 +225,13 @@ class ControlledCaseRuntime:
             if approval:
                 if continuation is None:
                     raise ValueError("Controlled approval runtime requires its dedicated continuation port")
-                if self._approval_reparks is not None and capabilities.controlled_case_approval_repark_available:
+                if capabilities.controlled_case_approval_generation_available:
+                    if self._approval_reparks is None:
+                        from src.runtime.task_deferred import TaskDeferred
+
+                        raise TaskDeferred("framework_case_approval_generation_port_unavailable")
+                    self._approval_reparks.require_return_parking_available(capabilities)
+                elif self._approval_reparks is not None and capabilities.controlled_case_approval_repark_available:
                     self._approval_reparks.require_return_parking_available(capabilities)
                 original, wait_asset = await continuation.prepare_runtime(task, capabilities=capabilities)
             else:
@@ -244,6 +250,7 @@ class ControlledCaseRuntime:
         conversation_response = None
         assessment_asset = None
         approval_tool_projection = None
+        generation_required = False
         original_materials = list(wait_asset.tool_materials) if wait_asset is not None else []
         settlement_owner = deepcopy(task.runtime_owner)
 
@@ -276,7 +283,7 @@ class ControlledCaseRuntime:
             return tools
 
         async def project(prepared, outcome):
-            nonlocal state, runtime_result, result_asset, conversation_response, assessment_asset, approval_tool_projection
+            nonlocal state, runtime_result, result_asset, conversation_response, assessment_asset, approval_tool_projection, generation_required
             if wait_asset is not None:
                 from src.application.runtime.tool_messages import rejection_projector_from_original_slot
                 from src.application.runtime.controlled_case_wait_projection import project_controlled_approval_progress
@@ -294,10 +301,21 @@ class ControlledCaseRuntime:
                 if not pending.issubset({a["id"] for a in wait_asset.state["pending_approvals"]}):
                     from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
 
-                    logger.warning("controlled_case_approval_successor_parking_required", extra={"task_id": task.id,
+                    if (self._approval_reparks is None or not capabilities.controlled_case_approval_repark_available
+                            or not capabilities.controlled_case_approval_generation_available):
+                        logger.warning("controlled_case_approval_successor_parking_required", extra={"task_id": task.id,
+                            "session_id": task.session_id, "approval_id": task.reference_id,
+                            "native_interrupt_count": len(pending), "automatic_replay": False})
+                        raise FrameworkApprovalRecoveryRequired("Controlled new native approval batch requires successor parking")
+                    logger.info("controlled_case_approval_generation_returned", extra={"task_id": task.id,
                         "session_id": task.session_id, "approval_id": task.reference_id,
                         "native_interrupt_count": len(pending), "automatic_replay": False})
-                    raise FrameworkApprovalRecoveryRequired("Controlled new native approval batch requires successor parking")
+                    generation_required = True
+                    await append_graph_event_durable(state, "runtime.case_approval_applied", "langgraph.hitl",
+                        "Formal result applied; new native batch requires original generation retention and parking.",
+                        approval_id=task.reference_id, tool_job_id=approval_tool_projection.record.job_id,
+                        status=approval_tool_projection.record.status, material_sha256=approval_tool_projection.sha256)
+                    return
                 state = project_controlled_approval_progress(wait_asset, approval_tool_projection,
                     outcome.values.get("messages", []), outcome.native_interrupts, state["event_log"], state=state,
                     records=records, materials=original_materials, root_model_budget=outcome.root_model_budget)
@@ -362,11 +380,22 @@ class ControlledCaseRuntime:
         if (approval and outcome.native_interrupts and self._approval_reparks is not None
                 and capabilities.controlled_case_approval_repark_available):
             # Same post-drain boundary as initial parking and settlement. The
-            # existing progress/repark kernels reload their original siblings;
-            # a new batch cannot borrow this receipt or the initial wait path.
+            # existing progress/repark kernels reload either exact siblings or
+            # explicitly enabled generation originals, never an initial task.
             with framework_owner_scope(settlement_owner):
+                options = {}
+                if generation_required:
+                    governance = self._runtime._tool_governance_service
+                    if governance is None:
+                        raise ValueError("Controlled generation requires original business tool governance")
+                    context = self._runtime._deep_agent_governance_context(state)
+                    options['proposals'] = [governance.prepare_framework_approval(settlement_owner.binding, n, context)
+                        for n in outcome.native_interrupts]
                 approval_repark_receipt = await self._approval_reparks.park_returned(task,
-                    event_log=state["event_log"], capabilities=capabilities)
+                    event_log=state["event_log"], capabilities=capabilities, **options)
+                if generation_required:
+                    retained = await self._approval_reparks._progress.read_for_task(task.id, capabilities=capabilities)
+                    state, records = deepcopy((retained.state, retained.state['tool_results']))
             logger.info("controlled_case_runtime_approval_reparked", extra={"task_id": task.id,
                 "attempt_id": task.attempt_id, "wait_sha256": approval_repark_receipt.receipt_sha256,
                 "approval_count": len(approval_repark_receipt.batch), "automatic_replay": False})

@@ -46,7 +46,7 @@ class FrameworkWorkerCapabilities:
     model_budget_max_version: int = 2
     controlled_case_available: bool = False
     controlled_case_input_max_version: int = 4
-    controlled_case_checkpoint_max_version: int = 13
+    controlled_case_checkpoint_max_version: int = 14
     controlled_case_settlement_admission_available: bool = False
     controlled_case_settlement_max_version: int = 1
     controlled_case_settlement_available: bool = False
@@ -58,7 +58,8 @@ class FrameworkWorkerCapabilities:
     controlled_case_approval_state_available: bool = False
     controlled_case_approval_progress_available: bool = False
     controlled_case_approval_repark_available: bool = False
-    controlled_case_approval_repark_max_version: int = 1
+    controlled_case_approval_repark_max_version: int = 2
+    controlled_case_approval_generation_available: bool = False
     controlled_case_approval_successor_available: bool = False
     controlled_case_approval_result_available: bool = False
     controlled_case_approval_finalization_available: bool = False
@@ -168,6 +169,10 @@ class FrameworkWorkerCapabilities:
 
         reason = "framework_case_checkpoint_format_unavailable"
         if type(attempt.checkpoint_version) is not int or not 1 <= attempt.checkpoint_version <= self.controlled_case_checkpoint_max_version:
+            raise TaskDeferred(reason)
+        history = (attempt.checkpoint_payload or {}).get('approval_history')
+        if isinstance(history, dict) and type(history.get('schema_version')) is int \
+                and history['schema_version'] > self.controlled_case_checkpoint_max_version:
             raise TaskDeferred(reason)
         return self._read_compatible(read_admission_checkpoint, attempt, reason)
 
@@ -349,13 +354,13 @@ class FrameworkWorkerCapabilities:
 
     def require_case_approval_repark_format(self, value):
         """Historical successor parking codec, not continuation authority."""
-        from src.schemas.controlled_case_approval_repark import ControlledCaseApprovalReparkReceipt
+        from src.schemas.controlled_case_approval_repark import parse_controlled_case_approval_repark
 
         reason = "framework_case_approval_repark_format_unavailable"
         version = value.get("schema_version") if isinstance(value, dict) else None
         if type(version) is not int or not 1 <= version <= self.controlled_case_approval_repark_max_version:
             raise TaskDeferred(reason)
-        return self._read_compatible(ControlledCaseApprovalReparkReceipt.model_validate, value, reason,
+        return self._read_compatible(parse_controlled_case_approval_repark, value, reason,
             literal_fields=("scope",))
 
     def require_case_approval_admission_format(self, value):

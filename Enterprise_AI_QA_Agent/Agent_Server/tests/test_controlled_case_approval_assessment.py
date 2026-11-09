@@ -132,7 +132,7 @@ async def test_approval_assessment_preserves_original_lineage_and_judges_real_ev
 
 def test_assessment_writer_is_default_off_and_separate_from_finalization():
     caps = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
-    assert caps.controlled_case_checkpoint_max_version == 13
+    assert caps.controlled_case_checkpoint_max_version == 14
     assert not caps.controlled_case_approval_assessment_available and not caps.controlled_case_approval_finalization_available
 
 

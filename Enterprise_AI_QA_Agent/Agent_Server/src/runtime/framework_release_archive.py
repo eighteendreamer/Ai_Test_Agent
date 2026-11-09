@@ -160,6 +160,11 @@ from src.runtime import framework_message_stages
 # rather than inventing definitions or rewriting an immutable historical object.
 if hasattr(framework_message_stages, "message_stage_material_schemas"):
     formats["message_stage_materials"] = framework_message_stages.message_stage_material_schemas()
+controlled_path = root / "Agent_Server/src/schemas/controlled_case_admission.py"
+if controlled_path.is_file():
+    from src.schemas import controlled_case_admission
+    if hasattr(controlled_case_admission, "controlled_case_material_schemas"):
+        formats["controlled_case_materials"] = controlled_case_admission.controlled_case_material_schemas()
 print(json.dumps({"environment": environment, "formats": formats,
     "tools": {tool.key: tool.model_dump(mode="json") for tool in ToolRegistry().list()}}, ensure_ascii=True, sort_keys=True))
 '''

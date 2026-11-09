@@ -174,13 +174,17 @@ class ControlledCaseApprovalWaits:
 
             scope["original_stage"] = "retained_application_wait_state"
             asset = require_wait_state_in_transaction(cur, settings, case, task, receipt, original, snapshots, natives)
-        _require(receipt.schema_version == 2 or case.attempt.checkpoint_version not in {7, 8, 9, 10, 11, 12, 13},
+        _require(receipt.schema_version == 2 or case.attempt.checkpoint_version not in {7, 8, 9, 10, 11, 12, 13, 14},
             "Controlled wait state checkpoint has no matching original receipt")
         if state_only:
             return asset
         return receipt
 
     def _historical_ledger(self, cur, binding, task, receipt, capabilities):
+        return self.require_ledger_original_in_transaction(cur, binding, task,
+            receipt.model_ledger_sha256, receipt.submission_sha256, receipt.parked_at, capabilities)
+
+    def require_ledger_original_in_transaction(self, cur, binding, task, ledger_sha256, submission_sha256, at, capabilities):
         """Freeze at the DB parking boundary; later calls are not old ACK facts."""
         ledger = PostgresFrameworkModelCalls(self._tasks._settings)
         cur.execute(f"SELECT policy FROM {ledger.budgets_table} WHERE binding_id=%s FOR SHARE", (binding.binding_id,))
@@ -189,7 +193,7 @@ class ControlledCaseApprovalWaits:
         capabilities.require_model_ledger_format("budget", budget["policy"])
         cur.execute(f"SELECT attempt_id,record FROM {ledger.calls_table} WHERE binding_id=%s "
             "AND (record->>'created_at')::timestamptz <= %s ORDER BY record->>'created_at',attempt_id FOR SHARE",
-            (binding.binding_id, receipt.parked_at))
+            (binding.binding_id, at))
         calls = []
         for row in cur.fetchall():
             capabilities.require_model_ledger_format("call", row["record"])
@@ -198,19 +202,20 @@ class ControlledCaseApprovalWaits:
         snapshot = FrameworkModelBudgetSnapshot(policy=budget["policy"], calls=calls)
         expected = self._tasks._input_hash("case_execute", {"input": task["input_payload"],
             "runtime_binding_fingerprint": binding.fingerprint, "model_budget": snapshot.policy.model_dump(mode="json")})
-        _require(expected == receipt.submission_sha256 and calls
-            and all(call.phase == "completed" and call.settled_at is not None and call.settled_at <= receipt.parked_at for call in calls)
-            and receipt.model_ledger_sha256 == approval_value_hash(snapshot.model_dump(mode="json")),
+        _require(expected == submission_sha256 and calls
+            and all(call.phase == "completed" and call.settled_at is not None and call.settled_at <= at for call in calls)
+            and ledger_sha256 == approval_value_hash(snapshot.model_dump(mode="json")),
             "Controlled wait original settled model ledger changed")
+        return snapshot
 
-    def _batch_original(self, cur, binding, receipt, capabilities, *, project_id):
+    def _batch_original(self, cur, binding, receipt, capabilities, *, project_id, batch_entries=None):
         from src.schemas.framework_approval import framework_approval_id, framework_tool_call_id
 
         journal, settings = self._projection._journal, self._tasks._settings
         formal = {"project_id": project_id, "run_id": receipt.run_id,
             "run_item_id": receipt.run_item_id, "attempt_id": receipt.run_item_execution_attempt_id}
         natives = []
-        for entry in receipt.batch:
+        for entry in receipt.batch if batch_entries is None else batch_entries:
             cur.execute(f"SELECT * FROM {journal._links} WHERE approval_id=%s FOR SHARE", (entry.approval_id,))
             row = cur.fetchone()
             _require(row is not None, "Controlled wait original interrupt link is missing")

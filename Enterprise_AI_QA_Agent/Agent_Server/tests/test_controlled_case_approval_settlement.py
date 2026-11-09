@@ -102,7 +102,7 @@ async def test_settlement_cannot_cross_original_deadline_during_last_audit(appro
 
 def test_settlement_writer_is_default_off_and_independent_of_format():
     caps = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)
-    assert caps.controlled_case_checkpoint_max_version == 13
+    assert caps.controlled_case_checkpoint_max_version == 14
     assert not caps.controlled_case_approval_settlement_available and not caps.controlled_case_approval_assessment_available
 
 

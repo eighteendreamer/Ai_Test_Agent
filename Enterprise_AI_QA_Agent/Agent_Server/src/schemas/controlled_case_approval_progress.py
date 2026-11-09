@@ -12,6 +12,8 @@ from src.schemas.controlled_case_approval_submission import ControlledCaseApprov
 from src.schemas.framework_approval import FrameworkDecisionReceipt, NativeToolInterrupt, approval_value_hash
 from src.schemas.framework_tool_projection import FrameworkRuntimeToolProjection
 from src.schemas.runtime_binding import RuntimeBinding
+from src.schemas.session import ToolApprovalRequest
+from src.schemas.controlled_case_approval_wait import ControlledCaseWaitEntry
 
 
 class ControlledCaseApprovalProgressAsset(BaseModel):
@@ -59,4 +61,28 @@ class ControlledCaseApprovalProgressAsset(BaseModel):
             or len({n.interrupt_id for n in self.natives}) != len(self.natives)
             or self.asset_sha256 != approval_value_hash(self.model_dump(mode="json", exclude={"asset_sha256"}))):
             raise ValueError("Controlled approval progress differs from its original application material")
+        return self
+
+
+class ControlledCaseApprovalGenerationAsset(ControlledCaseApprovalProgressAsset):
+    """A later native batch, never an extension of the old sibling identity set."""
+    schema_version: Literal[2]
+    scope: Literal["controlled_case_approval_generation_material_only"]
+    approvals: tuple[ToolApprovalRequest, ...] = Field(min_length=1)
+    batch: tuple[ControlledCaseWaitEntry, ...] = Field(min_length=1)
+    model_ledger_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def require_new_batch(self):
+        from src.application.models.framework_model_budget_projection import read_model_budget_material
+        from src.schemas.framework_approval import framework_approval_id
+
+        snapshot = read_model_budget_material(self.binding, self.root_model_budget)
+        if (any(a.status.value != "pending" or a.resolved_at is not None for a in self.approvals)
+            or len(self.approvals) != len(self.natives)
+            or {a.id for a in self.approvals} != {framework_approval_id(self.binding, n) for n in self.natives}
+            or {entry.approval_id for entry in self.batch} != {a.id for a in self.approvals}
+            or len(self.batch) != len(self.natives)
+            or self.model_ledger_sha256 != approval_value_hash(snapshot.model_dump(mode="json"))):
+            raise ValueError("Controlled generation differs from its complete new native batch/ledger")
         return self

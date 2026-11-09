@@ -160,6 +160,13 @@ class ControlledCaseApprovalSubmission:
         self._require_unstarted_jobs(cur, wait.batch)
 
     def _pending_scope(self, cur, command, session, owner, wait, capabilities, *, approval_id=None):
+        natives = self._pending_batch_scope(cur, command, session, owner, wait, capabilities, approval_id=approval_id)
+        ledger = PostgresFrameworkModelCalls(self._settings)._snapshot(cur, command.runtime_binding)
+        _require(approval_value_hash(ledger.model_dump(mode="json")) == wait.model_ledger_sha256,
+            "Formal parked decision has later model activity requiring reconciliation")
+        return natives
+
+    def _pending_batch_scope(self, cur, command, session, owner, wait, capabilities, *, approval_id=None):
         binding = command.runtime_binding
         pending_ids = (session["metadata"].get("pending_turn") or {}).get("pending_approval_ids")
         _require(isinstance(pending_ids, list) and len(pending_ids) == len(wait.batch)
@@ -169,11 +176,6 @@ class ControlledCaseApprovalSubmission:
         cur.execute(f"SELECT id FROM {self._tasks._tasks} WHERE session_id=%s AND turn_id=%s "
             "AND interrupt_requested=TRUE LIMIT 1", (binding.session_id, binding.turn_id))
         _require(cur.fetchone() is None, "Formal decision Turn has a pending interrupt request")
-        # A historical ACK is valid after later activity. NEW decision admission
-        # is not: prove the current parked native batch and unchanged ledger.
-        ledger = PostgresFrameworkModelCalls(self._settings)._snapshot(cur, binding)
-        _require(approval_value_hash(ledger.model_dump(mode="json")) == wait.model_ledger_sha256,
-            "Formal parked decision has later model activity requiring reconciliation")
         return self._waits._batch_original(cur, binding, wait, capabilities, project_id=command.project_id)
 
     def _require_unstarted_jobs(self, cur, entries):
@@ -260,7 +262,7 @@ class ControlledCaseApprovalSubmission:
             case, origin = lock_case_delivery(cur, tasks, command, capabilities)
             owner = lock_owner_row(cur, settings, binding)
             wait = self._waits.require_original_in_transaction(cur, command, capabilities, scope)
-            _require(approval_id in {entry.approval_id for entry in wait.batch}, "Approval is outside the original formal wait batch")
+            _require(self.belongs_to_original_batch(case, wait, approval_id), "Approval is outside the original formal wait batch")
             cur.execute(f"SELECT * FROM {settings.database.postgres_approval_table} WHERE id=%s FOR UPDATE", (approval_id,))
             approval = cur.fetchone()
             self._journal.require_link_in_transaction(cur, binding, approval_id, approval)
@@ -281,7 +283,9 @@ class ControlledCaseApprovalSubmission:
                 scope["active_task_id"] = self._require_owned_sibling(
                     cur, command, wait, origin, approval_id, capabilities)
             else:
-                self._require_parked(cur, command, case, session, owner, wait, origin, capabilities)
+                current = self._require_parked(cur, command, case, session, owner, wait, origin, capabilities)
+                _require(approval_id in {entry.approval_id for entry in current.receipt.batch},
+                    "Formal approval is outside its current parked batch")
             if approval["status"] != "pending" or receipt is not None or approval["resolved_at"] is not None:
                 raise AgentSubmissionConflict("Formal approval has a prior decision without its dedicated continuation")
             cur.execute("SELECT clock_timestamp() AS now")
@@ -317,3 +321,16 @@ class ControlledCaseApprovalSubmission:
             if busy:
                 self._active_sibling(cur, command, wait, capabilities)
             return AgentTaskRecord.model_validate(row), False
+
+    @staticmethod
+    def belongs_to_original_batch(case, root, approval_id):
+        """Membership only. Callers still authenticate every native/parking original."""
+        if approval_id in {entry.approval_id for entry in root.batch}:
+            return True
+        from src.schemas.controlled_case_admission import read_approval_history_checkpoint
+        from src.schemas.controlled_case_approval_progress import ControlledCaseApprovalGenerationAsset
+
+        history = read_approval_history_checkpoint(case.attempt)
+        return any(isinstance(asset, ControlledCaseApprovalGenerationAsset)
+            and approval_id in {entry.approval_id for entry in asset.batch}
+            for asset in getattr(history, 'progress_assets', ()))
