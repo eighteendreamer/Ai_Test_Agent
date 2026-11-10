@@ -102,6 +102,30 @@ def require_generic_approval_resume(attempt: TestRunAttemptRecord) -> None:
         raise ValueError("Controlled case requires its dedicated approval continuation")
 
 
+def _unadmitted_start_receipt(run, item, attempt) -> bool:
+    """Read an original formal start with no fixed environment, never execution.
+
+    The existing environment receipt remains mandatory when a target was
+    selected. No checkpoint, inherited execution or missing claim pin can be
+    interpreted as an initial preparation retry.
+    """
+    snapshot = run.plan_snapshot
+    if (run.execution_strategy != "agent" or run.status in {"completed", "cancelled"}
+        or snapshot is None or attempt.plan_snapshot_identity is None
+        or snapshot.plan.environment is not None or snapshot.plan.request.environment is not None
+        or attempt.environment_admission is not None
+        or (item.status, attempt.status) != ("running", "running")
+        or (attempt.run_id, attempt.run_item_id, attempt.attempt_no, attempt.worker_id, attempt.lease_token)
+            != (run.id, item.id, item.attempt_no, item.lease_owner, item.lease_token)
+        or item.run_id != run.id or item.result_id is not None or item.started_at is None
+        or attempt.started_at != item.started_at
+        or any((attempt.checkpoint_version, attempt.checkpoint_key, attempt.checkpoint_payload,
+            attempt.checkpoint_at, attempt.recovered_from_attempt_id))):
+        return False
+    validate_claimed_plan_snapshot(run, attempt)
+    return True
+
+
 def can_requeue_expired_attempt(attempt: TestRunAttemptRecord) -> bool:
     # The reservation also owns the original execution identity. Expiry is not
     # permission to move its checkpoint to a fresh generic execution attempt.
@@ -197,6 +221,7 @@ class TestRunStore(Protocol):
         item_id: str,
         lease_token: str,
         now: datetime,
+        *, formal_initial: bool = False,
     ) -> TestRunItemRecord: ...
     async def mark_waiting_resource(
         self, item_id: str, lease_token: str, reason: str, now: datetime,
@@ -800,14 +825,21 @@ class InMemoryTestRunStore:
         item_id: str,
         lease_token: str,
         now: datetime,
+        *, formal_initial: bool = False,
     ) -> TestRunItemRecord:
         async with self._lock:
-            item = self._require_active_lease(item_id, lease_token, now, {"claimed"})
-            if not dependencies_ready(item, self._items, self._results):
-                raise ValueError("运行条目的必要前置或输出尚未满足")
+            item = self._require_active_lease(item_id, lease_token, now, {"claimed", "running"})
             attempt = self._active_attempt(item_id, lease_token)
             require_generic_approval_resume(attempt)
-            self._run_for_attempt(self._require_run(item.run_id), attempt)
+            run = self._run_for_attempt(self._require_run(item.run_id), attempt)
+            if item.status == "running":
+                if formal_initial is True and _unadmitted_start_receipt(run, item, attempt):
+                    logger.info("test_run_initial_start_receipt_replayed", extra={"run_id": item.run_id,
+                        "run_item_id": item.id, "attempt_id": attempt.id, "recovery_reason": "no_fixed_environment"})
+                    return item.model_copy(deep=True)
+                self._require_active_lease(item_id, lease_token, now, {"claimed"})
+            if not dependencies_ready(item, self._items, self._results):
+                raise ValueError("运行条目的必要前置或输出尚未满足")
             updated = item.model_copy(
                 deep=True,
                 update={
@@ -1889,12 +1921,15 @@ class PostgresTestRunStore:
         item_id: str,
         lease_token: str,
         now: datetime,
+        *, formal_initial: bool = False,
     ) -> TestRunItemRecord:
+        options = {"formal_initial": True} if formal_initial is True else {}
         return await asyncio.to_thread(
             self._start_item_sync,
             item_id,
             lease_token,
             now,
+            **options,
         )
 
     async def mark_waiting_resource(
@@ -2829,6 +2864,7 @@ class PostgresTestRunStore:
         item_id: str,
         lease_token: str,
         now: datetime,
+        *, formal_initial: bool = False,
     ) -> TestRunItemRecord:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
@@ -2846,7 +2882,7 @@ class PostgresTestRunStore:
                     self._validate_lease(item, lease_token, now, {"claimed"})
                 if original.status == "running":
                     item = self._lock_item(cur,item_id)
-                    if self._environment_running_replayed(cur,item,lease_token,now):
+                    if self._start_receipt_replayed(cur,item,lease_token,now,formal_initial=formal_initial):
                         return item
                     self._validate_lease(item,lease_token,now,{"claimed"})
                 run = self._read_run(cur, original.run_id)
@@ -2858,7 +2894,7 @@ class PostgresTestRunStore:
                 item = self._lock_item(cur, item_id)
                 if self._environment_block_replayed(cur, item, lease_token):
                     return item
-                if self._environment_running_replayed(cur,item,lease_token,now):
+                if self._start_receipt_replayed(cur,item,lease_token,now,formal_initial=formal_initial):
                     return item
                 self._validate_lease(item, lease_token, now, {"claimed"})
                 if item.dependencies:
@@ -4057,15 +4093,20 @@ class PostgresTestRunStore:
             raise ValueError("环境未执行回执与精确版本或原hash不同")
         return result.actual.get("business_execution_started") is False and bool(receipt)
 
-    def _environment_running_replayed(self,cur,item,lease_token,now):
+    def _start_receipt_replayed(self,cur,item,lease_token,now,*,formal_initial=False):
         if item.status != "running" or item.lease_token != lease_token:
             return False
         attempt = self._lock_attempt(cur,item.id,lease_token)
-        if attempt.environment_admission is None:
-            return False
+        require_generic_approval_resume(attempt)
         self._validate_lease(item,lease_token,now,{"running"})
         detail = self._detail_from_cursor(cur,item.run_id)
         detail.run = self._run_for_attempt_in_cursor(cur, detail.run, attempt)
+        if attempt.environment_admission is None:
+            if formal_initial is not True or not _unadmitted_start_receipt(detail.run,item,attempt):
+                return False
+            logger.info("test_run_initial_start_receipt_replayed", extra={"run_id": item.run_id,
+                "run_item_id": item.id, "attempt_id": attempt.id, "recovery_reason": "no_fixed_environment"})
+            return True
         fixed_environment_admission(detail.run,item,attempt,detail.attempts)
         logger.info("test_run_environment_start_receipt_replayed",extra={"run_id":item.run_id,
             "run_item_id":item.id,"attempt_id":attempt.id,"admission_sha256":attempt.environment_admission.sha256})

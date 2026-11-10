@@ -1553,6 +1553,18 @@ Session，沿同步输入编排、原release loader和Runtime.prepare_input冻�
 
 本节未安装main/ExecutionService/公开API，正式首次HTTP/CLI及领域验收仍待后续。
 
+#### 正式首次准备的原启动回执（§246-1）
+
+现有RunService/RunStore的`start_item(..., formal_initial=True)`仅为服务端正式
+首次受理组合提供窄读范围，默认仍为false，公共RunItemLeaseRequest禁止该字段。
+当材料加载失败而原条目已running时，显式调用可读回同一有效租约/Attempt、原
+开始时间/worker/claimed-plan pin的启动事实；不重置条目或捐赠执行租约。
+
+仅明确无固定环境、无执行checkpoint/正式reservation、无继承或结果的完整事实
+可使用此范围。固定目标仍须原BusinessExecutionAdmission完整验证；普通旧Agent
+及公开start继续原行为。两store共用纯事实规则，PG继续原锁序。读回原启动不等于
+正式受理或执行权限，后续仍须原Admission和Worker双所有权检查。本节未安装新路由。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

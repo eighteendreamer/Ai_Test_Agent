@@ -12838,3 +12838,55 @@ final-target完整文件已实际 **26 passed／62.59秒、exit0**，原handle68
 | E/C；§6、§7.3、§9、§12.1 → §245-3 | 新controlled_case_submission与新initial_submission完整集成模块；route-controls | 10项目标缺失红；首次9通过/1项公共DTO读取错误完整保留；产品未再改后10通过；最终8完整文件570通过、静态3项通过 | ExecutionService/原Dispatcher/main安装、首次HTTP受理与前端消费、实际CLI及父来源/逐模式/领域Runner/E3/E4待接或验收；归独立4文件`【feat】接通正式用例初始准备与原子受理服务`，实际SHA以Git及交付报告为准 |
 
 提交前检查status/diff/精确四文件暂存，仅新增测试确切路径force-add，排除全部.codex-logs及原v3草稿（原SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4）。不推送/建PR。本节为已验证内部前置，不把子步当整体完成；goal继续active。下一步接上层首次受理，复用原RunItem启动/环境检查、lease心跳和原Dispatcher，保持原回执在材料/重新启动之前查回及单次能力快照。RustFS内部9000未监听、真实供应商/目标授权和领域验收仍是后续环境出口；未擅自启动服务、改时钟/生产路由或新增付费调用。整体剩余粗估仍4–8周有效开发/验收，外部环境等待另计。
+
+## 246. E/C：上层首次受理接入及原启动事实续接（2026-11-11）
+
+### §246-1 发现的上层前置缺口与真实红测
+
+续接7791d332e6afa354a93756d65d2e98f86290484f；上一轮三个代码子步均已提交且验证，属于实质进展。当前仅原v3草稿未提交，无测试进程。本轮对应v4 E/C、§7.3/§8.1/§12.1，原计划接ExecutionService/Dispatcher/HTTP时，沿start_item调用链查得更早缺口：原RunItem已启动且首次材料加载失败时，PG只认可带BusinessExecutionAdmission的环境启动回执；固定计划无环境选择时，即使同一原running Attempt、租约和开始时间均完整，也会再次要求claimed状态而拒绝，因而上层重试无法到达§245-3。内存实现亦拒绝此状态。
+
+这是原启动回执的表示/读取边界缺失，不能在HTTP中重置RunItem、捐赠新租约、跳过固定目标检查或复制一条恢复执行分支。依据 → 采用方式：原_environment_running_replayed已有同租约只读启动回执机制；原claimed-plan归档/Attempt开始时间提供无环境固定计划的原启动事实 → 在同一store启动内核读取这组窄事实，并与内存实现共享纯事实规则；带环境计划仍必须原环境准入证明，已有执行checkpoint/正式reservation/恢复Attempt不能得到新的初始权。先修此依赖，随后继续公开受理安装，未缩小整体目标。
+
+开始修改前范围限定为原run_store、对应新start_receipt模块、route-controls及本记录；不改schema/依赖/生产路由、Task/预算/Worker或Runner。先新增真实材料失败→再次start→原Admission重试样本（实际release/共享准备/PG/Redis，外部材料源替身）、六并发PG只读回执、内存对照、两实现五种事实缺失/外来租约/过期/已执行拒绝和正式reservation拒绝。产品尚未改；完整红测结果待收集。固定目标环境的真实全栈模块依赖RustFS，当前该环境出口仍未通过，不能用局部无环境样本代替。
+
+完整红测原session98152实际exit1，**3 failed、11 passed／53.40秒**，e2461-start-red.log保留；真实材料失败后的PG start、六并发PG start、内存相同场景均因Illegal run item transition from running失败；其余拒绝边界已经通过，无skip/deselect/setup错误。根因核实为start回执只支持环境准入对象，而无环境原开始事实没有读回分支。
+
+最小实现：原run_store共享纯_unadmitted_start_receipt，仅同一running Item/Attempt、未过期同租约、相同原开始时间/worker/attempt、原claimed-plan pin与归档、明确无固定环境且无执行checkpoint/继承/结果的事实可只读返回。PG原方法概括更名_start_receipt_replayed，沿同一锁序读取；存在环境准入继续原fixed_environment_admission完整验证。原generic-resume guard前置，正式reservation不因已有start而获得普通续跑权。内存同一纯规则，无重置/重领、开始时间更新、预算/Task写入或执行。新模块补两个已有安全规则的单元对照：即使重新计算一致plan pin，固定目标选择也不能使用无环境证据；继承Attempt不能变初始。它们不替代实际固定目标环境全栈验收。绿测待实际终态。
+
+首版完整 **16 passed／61.43秒、exit0**（原session84428），但代码审查发现不能据此提交：泛化到普通start_item会让旧Agent路径也进入未带执行checkpoint的running状态，扩大其并发入口；上层尚无正式接线不能承担此变化。保留这份过宽实现的绿色原件，不把“能过新测试”当作范围正确。补服务端显式formal_initial入口契约、普通PG/内存调用仍拒绝running的两个反例；原所有新读回边界均改为通过显式入口验证，公共RunItemLeaseRequest不增加客户端字段。先跑scope-red，随后收敛到现有RunService/Store同一内核的可选内部关键字，而非新增恢复/调度分支。此项仅表达可信调用场景，实际事实/租约/环境与原Admission仍须完整验证。
+
+scope-red完整 **16 failed、2 passed／56.41秒、exit1**（原session96276）；14项缺内部formal_initial关键字、2项普通调用未拒绝running，精确证明范围问题，原日志保留。随后仅显式formal_initial=True启用无环境原启动窄读，RunService/Store协议与两实现同步，普通三位置参数调用不传任何新增kwargs、继续原拒绝；没有HTTP字段或路由授权。补实际HTTP负例确认客户端提交formal_initial被原DTO422拒绝、普通start仍409，均不写状态。原目标/身份/租约规则不放宽，固定目标仍原完整环境证明。接下来scope-green完整模块含19项，结果待收集。
+
+scope-green原session14225实际exit0，完整 **19 passed／69.61秒**，无skip/deselect；第一份过宽实现与两次红测均保留。范围因内部跨层关键字同步增加原RunService，公共DTO/HTTP/默认行为不变。启动e2461-consumers.py十五个完整模块，覆盖新样本、初始服务/原受理/执行租约/Runtime/Dispatcher、旧ExecutionService/资源等待、生命周期/计时/PG claim、真实PG并发与Worker契约。每文件独立pytest进程、无-k/-x/自动重试；PG=1/其它live=0/diagnostics=1、清UV，前置只读SELECT1/PING和前后全树原字节核验，无新服务。源码/测试冻结至批次终态。依赖RustFS/MySQL/目标服务的business_environment_restrictions、plan_run_creation/live依赖矩阵本轮未启动，其固定目标完整验收继续待环境，不能据此报全系统完成。
+
+### §246-1 完整回归、限定交付与后续出口
+
+同一原session47807已实际exit0，十五完整文件 **647 passed，0 failed/skip/deselect**。Agent_Server cwd：`E:\MiniConda3\envs\Agent\python.exe -u -m pytest <下表文件> -q -rs --tb=short`；目标19已包含，不重复累计。
+
+| 完整文件 | 实际结果 | exit |
+| --- | --- | --- |
+| tests/test_formal_start_receipt.py | 19 passed／71.40秒 | 0 |
+| tests/test_controlled_case_initial_submission.py | 10 passed／136.94秒 | 0 |
+| tests/test_controlled_case_initial_session.py | 26 passed／59.66秒 | 0 |
+| tests/test_controlled_case_admission.py | 59 passed／99.55秒 | 0 |
+| tests/test_controlled_case_execution_lease.py | 31 passed／64.85秒 | 0 |
+| tests/test_controlled_case_runtime.py | 36 passed／91.02秒 | 0 |
+| tests/test_controlled_case_dispatch.py | 29 passed／118.23秒 | 0 |
+| tests/test_case_execution_service.py | 17 passed／5.42秒 | 0 |
+| tests/test_execution_resource_waiting.py | 7 passed／4.96秒 | 0 |
+| tests/test_test_run_lifecycle.py | 15 passed／6.51秒 | 0 |
+| tests/test_test_run_timing.py | 2 passed／0.40秒 | 0 |
+| tests/test_test_run_duration_transitions.py | 10 passed／5.49秒 | 0 |
+| tests/test_test_run_postgres_claim.py | 15 passed／4.45秒 | 0 |
+| tests/test_live_postgres_concurrency.py | 18 passed／31.06秒 | 0 |
+| tests/test_agent_v2_worker_contract.py | 353 passed／13.50秒 | 0 |
+
+同批`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`实际exit0；No broken requirements found。e2461-consumers-audit.json核原15份日志/真实退出及全树字节仍等于冻结：src886=b4b1f8dfda8e5ffce308b2211942bc9cd70993e3f3015e41148824b429f73f2e、tests720=09d9ae024e75721c5dc1e74e253085ce8e401ebfbee51c0428c4a6cd1394d3fd。AST核原RunService仅start_item、Store协议/两实现的start入口与原PG启动内核变更；只新增共享原事实规则、更名原私有启动读回方法，既有所有测试未改。普通参数调用、公共DTO、main/ExecutionService/Dispatcher/CLI、capabilities/配置/依赖/uv.lock与原v3未改。ruff/mypy仍缺失，未安装未运行。
+
+新模块的PG/Redis与材料重试为真实隔离本地服务/真实release验证；内存五类拒绝及固定目标选择/继承身份两个纯事实对照是单元证据。固定目标选择反例使用 typed selection 与一致重算pin证明不能借无环境记录，不能当作实际固定环境数据库/目标服务验收。其它消费者分别包含官方框架＋本地合成模型/工具替身、真实PG并发和原单元协议；不升级为付费供应商、领域Runner、公开首次/实际CLI或E3/E4证明。读回原start也不替代Admission锁后数据库时钟与Worker执行权限。
+
+| v4阶段／条款 → 记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3、§8.1、§12.1 → §246-1 | 原run_store/RunService、formally scoped start与新formal_start_receipt；route-controls | 实际材料故障后启动读回3红/11绿；首版16绿因范围过宽未交付；scope16红/2绿→19绿；最终15完整文件647通过、静态3项通过 | 上层Dispatcher/ExecutionService/main首次受理安装、HTTP202/前端及实际CLI、固定目标环境/供应商/领域Runner/E3/E4仍待接或验收；归独立5文件`【fix】限定正式首次准备的原启动回执读回`，实际SHA以Git及交付报告为准 |
+
+本子步具限定提交出口：提交前核status/diff/五文件暂存，新测试仅确切路径force-add，日志/原v3排除；v3 SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。不推送/建PR。没有停止/改时钟或服务、重置运行条目、捐赠lease/创建调度层、启生产路由/升级依赖/付费调用。下一步继续原首次受理接入：原回执先于start/材料，按服务端选定的新路由显式使用formal_initial，同一能力快照进入原准备/受理，保留原环境启动检查与心跳；并发受理或准备失败不落成伪业务终态。整体goal继续active；全项目剩余粗估4–8周有效开发/验收，外部环境等待另计。

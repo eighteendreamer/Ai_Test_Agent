@@ -825,8 +825,12 @@ class TestRunService:
         self,
         item_id: str,
         payload: RunItemLeaseRequest,
+        *, formal_initial: bool = False,
     ) -> TestRunItemRecord:
-        item = await self._store.start_item(item_id, payload.lease_token, self._clock())
+        # Trusted composition only; the public lease DTO cannot select this
+        # readback scope. Keep ordinary store calls on their original signature.
+        options = {"formal_initial": True} if formal_initial is True else {}
+        item = await self._store.start_item(item_id, payload.lease_token, self._clock(), **options)
         await self._emit_for_item(item, "test_run.item_blocked" if item.status == "blocked" else "test_run.item_started")
         return item
 
