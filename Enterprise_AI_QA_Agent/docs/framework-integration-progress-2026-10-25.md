@@ -12801,3 +12801,40 @@ final-target完整文件已实际 **26 passed／62.59秒、exit0**，原handle68
 | E/C；§6、§12.1、§14.1 → §245-2 | 原framework_submission_preparation、原FrameworkReleaseSubmissionLoader、新submission_materials完整模块；route-controls | 原15项红→相同15绿；最终7完整模块546通过、静态3项通过，真实制品/四协议快照与权限边界核实 | 首次上层服务/ExecutionService/HTTP、实际main/CLI任务及逐模式/E3/E4待实现或验收；归独立5文件`【feat】复用制品准备入口生成正式LangGraph绑定`，实际SHA以Git及交付报告为准 |
 
 提交前只暂存上述两个源码、新测试、route-controls和本记录，新增测试仅确切路径force-add；日志/用户v3草稿排除且原hash保持。此步已具限定提交出口；§245-1与本步均未开启生产writer、改服务/时钟/依赖或新增付费调用。下一步将原回执查回置于材料读取和RunItem重新启动之前，新受理仍复用既有启动环境检查与原Admission事务，再接原Runtime.prepare_input。RustFS内部未监听9000的环境限制仍在，真实对象存储/供应商/领域Runner/E3/E4不能宣称通过。整体goal继续active，剩余仍粗估4–8周有效开发/验收，外部环境等待另计。
+
+### §245-3 首次受理内部服务：原回执优先、准备与原子提交
+
+§245-2实际提交5ead23a45599825892138a8d00d73e0df813f93c，提交后五文件/冻结字节/原v3均复核通过。本子步对应v4 E/C、§6/§7.3/§9/§12.1，只接内部正式首次准备服务及新真实集成测试/route-controls/本记录；不改公开API、main装配、调度、能力默认值、依赖或Runner。上层ExecutionService须在既有start_item环境检查后调用新准备，回执读取在重新启动/材料加载前；该安装与HTTP/CLI另为后续出口，不把内部服务冒称端到端开放。
+
+参考位置 → 解决问题 → 采用方式：原AgentCaseExecutionAdapter._load及SessionService.execute_case_turn提供父Session可信偏好白名单和固定turn/原同步orchestrate机制，但前者会提前写Session → 复用SessionService._new_session_record只准备草稿、原loader固定制品/预算及ControlledCaseRuntime.prepare_input一次冻结schema4；最后仅调用原Admission.submit(new_session=...)。原message loader并发后重查回执机制 → 材料加载/竞争受理失败后只允许经§245-1完整核验的同原回执优先，不能重新建或切换旧引擎。原回执先查，已提交重试不加载当前来源/模型/Skill。此处为已有应用职责间的准备协作，无新队列/调度/执行owner。
+
+先新增test_controlled_case_initial_submission.py，沿真实隔离PG/Redis、真实release归档/验证、InputOrchestrator/共享上下文/原Admission链路。模型配置与retrieval/planning/objects保持显式替身，无模型请求/图/领域目标；覆盖schema4与新Session原子事实、取消后的只读重试、两准备故障全无写、三候选并发、并发提交后材料不可用、权限/输入reader拒绝及取消材料等待不写入。产品新服务尚不存在，先执行完整红测并保留。
+
+完整红测实际 **10 failed／102.05秒、exit1**（session70987），每项在测试体目标导入处报告尚无controlled_case_submission模块，fixture的真实release/PG准备已成功；不是collection/setup环境失败。随后新增内部ControlledCaseSubmission，仅把现有端口串起：原回执先读；显式case writer/初始checkpoint reader检查；已有running且无原执行checkpoint的固定来源→新Session草稿→同步orchestrate/原loader→root模型/原Runtime.prepare_input→格式能力复核→原Admission。材料/并发失败只重查同原回执，缺失则安全日志拒绝；取消不伪称回滚。没有start_item、heartbeat、图/模型调用、额外队列/事务提交或公开路由安装。相同完整文件绿测待收集。
+
+首次实现完整 **1 failed、9 passed／140.00秒、exit1**（原session4940已终态），原日志保留。失败是本Agent新增测试误把公共AgentTaskRecord当作Worker内部claimed task，读取不存在的input属性；实际首次原子受理已成功，不能为通过测试把私有输入添加到公共回执。修正新测试为在真实PG按Task身份读取既有input_payload并完整验证schema4，同时新增公共回执不含input/input_payload的精确断言；产品未改、原断言范围未削弱。其余9项已实际通过，不重复累计，随后同完整文件final-target仍需真实终态。
+
+同完整final-target实际 **10 passed／138.34秒、exit0**（原session8344），产品保持首次实现字节；原日志/实际退出均保留。随后启动e2453-consumers.py八份完整文件：新initial_submission、initial_session、admission、task_input、runtime、原submission_loading、submission_materials、Worker契约。PG=1/其它live=0/diagnostics=1、清UV，每份独立进程，无-k/-x/自动重试，前置只读SELECT1/PING、前后src/tests原字节核验，不新启动服务；批次终态前不改源码/测试。该内部服务尚未安装main/公开入口，不能据此称正式首次HTTP/CLI任务或领域Runner已通过。
+
+八完整文件原session5821已实际exit0，**570 passed，0 failed/skip/deselect**。Agent_Server cwd：`E:\MiniConda3\envs\Agent\python.exe -u -m pytest <下表文件> -q -rs --tb=short`；目标10已计入，不重复累计。
+
+| 完整文件 | 实际结果 | exit |
+| --- | --- | --- |
+| tests/test_controlled_case_initial_submission.py | 10 passed／131.57秒 | 0 |
+| tests/test_controlled_case_initial_session.py | 26 passed／65.59秒 | 0 |
+| tests/test_controlled_case_admission.py | 59 passed／99.26秒 | 0 |
+| tests/test_controlled_case_task_input.py | 54 passed／25.74秒 | 0 |
+| tests/test_controlled_case_runtime.py | 36 passed／89.74秒 | 0 |
+| tests/test_framework_submission_loading.py | 17 passed／216.01秒 | 0 |
+| tests/test_controlled_case_submission_materials.py | 15 passed／94.30秒 | 0 |
+| tests/test_agent_v2_worker_contract.py | 353 passed／12.98秒 | 0 |
+
+同批`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`实际exit0，No broken requirements found。e2453-consumers-audit.json核8份原日志/终态、实际退出与当前全树仍等于冻结：src886=cd0df77873fa9244289b635e9bc8e6f3ba97f140e5ae85176491a2da7bca26c6、tests719=e4da4c877f1a10bc8189fb518e6a3aeac658e00aebb04886aab3e657618d5057。既有全部源码/测试未改，新增服务/测试只消费现有端口；main/ExecutionService/HTTP/CLI/capabilities/配置/依赖未改，uv.lock原字节不变。ruff/mypy仍未安装，未运行。
+
+新模块证明真实PG/Redis、真实release归档/安装核验、同步InputOrchestrator、实际共享TurnContextAssembly与原Admission之间的首次准备链路；配置/retrieval/planning/objects为显式替身，无供应商请求或领域目标。TurnContextAssembly.prepare已复核为顺序复用context_builder/router/permission_gate/prompt_assembler，不运行旧图或新执行循环。新服务不负责start_item/执行心跳；父Session白名单复用原实现，带真实父来源的公开入口验收留待后续。其它完整消费者的官方框架/本地合成模型及数据库证据不升级为实际main/CLI正式任务、E3/E4或对象存储验收。
+
+| v4阶段／条款 → 记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§6、§7.3、§9、§12.1 → §245-3 | 新controlled_case_submission与新initial_submission完整集成模块；route-controls | 10项目标缺失红；首次9通过/1项公共DTO读取错误完整保留；产品未再改后10通过；最终8完整文件570通过、静态3项通过 | ExecutionService/原Dispatcher/main安装、首次HTTP受理与前端消费、实际CLI及父来源/逐模式/领域Runner/E3/E4待接或验收；归独立4文件`【feat】接通正式用例初始准备与原子受理服务`，实际SHA以Git及交付报告为准 |
+
+提交前检查status/diff/精确四文件暂存，仅新增测试确切路径force-add，排除全部.codex-logs及原v3草稿（原SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4）。不推送/建PR。本节为已验证内部前置，不把子步当整体完成；goal继续active。下一步接上层首次受理，复用原RunItem启动/环境检查、lease心跳和原Dispatcher，保持原回执在材料/重新启动之前查回及单次能力快照。RustFS内部9000未监听、真实供应商/目标授权和领域验收仍是后续环境出口；未擅自启动服务、改时钟/生产路由或新增付费调用。整体剩余粗估仍4–8周有效开发/验收，外部环境等待另计。

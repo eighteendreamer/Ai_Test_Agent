@@ -1537,6 +1537,22 @@ from_configuration仍只按原消息配置装配默认Deep Agents loader；此�
 正式用例配置、安装首次受理路由或开启任何writer。材料与原消息消费者的实际
 验证范围见实施记录§245-2，上层首次受理与main/CLI正式执行继续单独验收。
 
+#### 首次受理内部准备服务（§245-3）
+
+`ControlledCaseSubmission.submit(item_id, lease_token=..., capabilities=...)`
+先读经原Admission完整核验的回执；已提交重试不加载当前配置、来源或Skill，
+且只读能力不因此获得执行权。首次调用须有显式case writer/格式能力和经既有
+启动检查的running原RunItem。服务读取固定版本/原计划，准备未入库的专用
+Session，沿同步输入编排、原release loader和Runtime.prepare_input冻结schema4，
+最后由原Admission一次提交Session/Task/预算/outbox/Attempt。
+
+父Session只提供既有可信偏好及environment/resource_scope/security_authorization
+白名单；不捐赠历史消息、待审批或执行租约。材料/并发受理失败后只读回同原
+回执，找不到则可见拒绝。取消不宣称线程事务已回滚。返回公共AgentTaskRecord，
+冻结输入留在PG。该服务不启动RunItem、维护执行心跳、调用图/模型/工具或调度。
+
+本节未安装main/ExecutionService/公开API，正式首次HTTP/CLI及领域验收仍待后续。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。
