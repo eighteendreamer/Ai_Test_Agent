@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 import logging
 from pathlib import Path
+from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
 
 from src.registry.agents import AgentRegistry
@@ -35,6 +36,7 @@ class FrameworkReleaseSubmissionLoader:
     max_calls: int
     max_tokens: int
     deadline_seconds: float
+    runtime_kind: Literal["deepagents", "langgraph"] = "deepagents"
 
     @classmethod
     def from_configuration(cls, config, capabilities, *, agent_registry, model_registry):
@@ -78,7 +80,8 @@ class FrameworkReleaseSubmissionLoader:
             session_id=session.id, turn_id=command.turn_id, checkpoint_namespace=self.checkpoint_namespace,
             root_model_key=model.key, model_configurations={model.key: configuration},
             max_calls=self.max_calls, max_tokens=self.max_tokens, created_at=command.created_at,
-            deadline_at=command.created_at + timedelta(seconds=self.deadline_seconds))
+            deadline_at=command.created_at + timedelta(seconds=self.deadline_seconds), runtime_kind=self.runtime_kind)
         logger.info("framework_submission_materials_loaded", extra={"session_id": session.id,
-            "task_id": command.task_id, "binding_id": prepared.binding.binding_id})
+            "task_id": command.task_id, "binding_id": prepared.binding.binding_id,
+            "runtime_kind": prepared.binding.runtime_kind})
         return prepared

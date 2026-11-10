@@ -12767,3 +12767,37 @@ final-target完整文件已实际 **26 passed／62.59秒、exit0**，原handle68
 | E/C；§7.3、§8.1、§9、§12.1/§13.3 H07 → §245-1 | controlled_case_admission与新initial_session完整模块；runtime-route-controls同步 | 真实22红测、两次测试装配/正则失误均保留；最终目标26及9完整文件637通过，静态3项通过 | 上层release/模型/固定输入准备、ExecutionService/HTTP首次受理及实际main/CLI任务待接入；归包含本段的独立4文件`【feat】原子提交正式用例会话并查回原受理`，实际SHA以Git及交付报告为准 |
 
 提交前精确核四文件及diff，新增测试只对确切路径force-add；原v3草稿仍保持SHA256 8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4且不暂存，全部.codex-logs排除。不推送/建PR。本子步可提交，不等同正式初次端到端或全v4完成；整体goal继续active。下一步复用release准备器支持正式LangGraph绑定，再接原Runtime.prepare_input与上层首次受理。逐模式、真实供应商/对象存储/领域Runner与E3/E4均继续保留，整体剩余粗估4–8周有效开发/验收，环境等待另计。
+
+### §245-2 正式 LangGraph 的 release／模型材料准备
+
+§245-1实际提交db40e7f93f02bc231d1a35747e492f7149e66f1f，提交后四文件范围、测试原字节和原v3草稿核对通过（e2451-postcommit.json）。本子步仍对应v4 E/C、§6/§12.1/§14.1，解决首次受理前的制品/模型材料缺口；先扩展唯一prepare_release_submission与现有FrameworkReleaseSubmissionLoader的显式runtime_kind，默认Deep Agents保持原契约，不新增loader/调度层、配置或生产开关。后续再接上层原Runtime与ExecutionService，不能单凭材料准备称首次HTTP/CLI已经可执行。
+
+依据 → 采用方式：prepare_release_submission已有模型完整快照、真实require_installed_release、原预算/绑定，但固定deepagents/摘要上下文版本；ControlledCaseRuntime.prepare_input及正式输入schema要求langgraph/v2.0.0 → 同一准备器以显式受支持引擎选择固定版本，复用原制品校验、快照和日志，禁止调用方任意指定版本或失败时更换引擎。现有loader复用同一注册表选择/异步只读准备，显式构造可选择langgraph；from_configuration仍沿原消息默认，不开放正式writer。
+
+先新增完整test_controlled_case_submission_materials.py：四协议快照/制品/预算、reader不能因准备材料获得writer权、五种非法runtime前置拒绝、三种实际注册表选择及无缓存、模式范围与损坏/缺失archive拒绝。实际release归档/安装核验，配置存储为内存替身；该模块无数据库/模型请求/图/队列或领域目标。产品源码尚未修改，先执行完整红测并保留真实终态。
+
+完整红测实际 **15 failed／47.20秒、exit1**，原session49045已终态；e2452-materials-red.log及实际退出码保留。失败来自准备器/loader缺runtime_kind参数，无setup/import/skip/deselect。最小改动只在原准备器按显式deepagents/langgraph映射既有固定版本并使用原绑定/预算构造；非法类型沿原安全日志标识runtime阶段拒绝，模型/归档仍沿唯一原核验。loader新增默认deepagents字段并透传，from_configuration未改；成功日志增加实际runtime_kind便于区分。不增schema、配置、依赖或开关。随后运行同一完整文件绿测，结果待收集。
+
+相同完整文件实际 **15 passed／100.15秒、exit0**，原session80043真实退出保留；同15项测试字节未改。四协议只验证完整快照与制品/能力契约，没有请求供应商。随后启动e2452-consumers.py七个完整模块，除新材料模块外覆盖原release绑定/消息loader/配置/正式Runtime/原子Session及Worker契约；PG=1/其它live=0/diagnostics=1、清UV，每份独立pytest进程，无-k/-x/自动重试。每份前置只读SELECT1/PING和前后src/tests原字节核验，未启动新服务；此批结束前不改源码/测试。正式首次HTTP、实际CLI任务、逐模式及E3/E4仍待后续。
+
+同一原session66327已实际exit0，七完整文件 **546 passed，0 failed/skip/deselect**。Agent_Server cwd：`E:\MiniConda3\envs\Agent\python.exe -u -m pytest <下表文件> -q -rs --tb=short`；目标15已包含，不重复累计。
+
+| 完整文件 | 实际结果 | exit |
+| --- | --- | --- |
+| tests/test_controlled_case_submission_materials.py | 15 passed／103.03秒 | 0 |
+| tests/test_framework_release_binding.py | 74 passed／541.07秒 | 0 |
+| tests/test_framework_submission_loading.py | 17 passed／221.90秒 | 0 |
+| tests/test_framework_submission_configuration.py | 25 passed／3.84秒 | 0 |
+| tests/test_controlled_case_runtime.py | 36 passed／91.44秒 | 0 |
+| tests/test_controlled_case_initial_session.py | 26 passed／63.15秒 | 0 |
+| tests/test_agent_v2_worker_contract.py | 353 passed／13.57秒 | 0 |
+
+该批`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`实际exit0（No broken requirements found）。e2452-consumers-audit.json核原日志/终态/实际句柄退出与全树冻结：src885=c76490101e0069ed0df1d1b898bb7908c7c4fb5fc9fac1e066807d21ea1fe716、tests718=eeaea48f5599e86457ffcd54259719654d928b107aa20dd69b5119b238bc27ce。所有旧测试未改；loader仅_load方法变更，from_configuration/__call__保持原定义；main/ExecutionService/capabilities/配置/CLI/依赖与前端锁未动，uv.lock字节未变。跨层搜索当前生产唯一消费点仍是main消息loader，默认未变。ruff/mypy仍缺失，未安装未运行。
+
+依据补充：本地课程`项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html`的schema语义/默认值风险（§03）与幂等/补偿（§04.5），以及`Agent测试专项.html`的工具顺序与重复请求副作用要求 → 本步验证准备材料不能扩大执行能力、非法引擎和制品失败不可切换默认，同时完整回归已有受理/恢复消费者；不以非空输出或单元替身冒充全系统能力。release_binding含真实归档恢复后独立Python进程、官方SDK及本地合成模型/PG/Redis；模型配置/规划/对象按既有模块的替身边界，不是真实供应商/领域目标或E4独立部署。
+
+| v4阶段／条款 → 记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§6、§12.1、§14.1 → §245-2 | 原framework_submission_preparation、原FrameworkReleaseSubmissionLoader、新submission_materials完整模块；route-controls | 原15项红→相同15绿；最终7完整模块546通过、静态3项通过，真实制品/四协议快照与权限边界核实 | 首次上层服务/ExecutionService/HTTP、实际main/CLI任务及逐模式/E3/E4待实现或验收；归独立5文件`【feat】复用制品准备入口生成正式LangGraph绑定`，实际SHA以Git及交付报告为准 |
+
+提交前只暂存上述两个源码、新测试、route-controls和本记录，新增测试仅确切路径force-add；日志/用户v3草稿排除且原hash保持。此步已具限定提交出口；§245-1与本步均未开启生产writer、改服务/时钟/依赖或新增付费调用。下一步将原回执查回置于材料读取和RunItem重新启动之前，新受理仍复用既有启动环境检查与原Admission事务，再接原Runtime.prepare_input。RustFS内部未监听9000的环境限制仍在，真实对象存储/供应商/领域Runner/E3/E4不能宣称通过。整体goal继续active，剩余仍粗估4–8周有效开发/验收，外部环境等待另计。

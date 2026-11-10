@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from datetime import datetime
 import logging
 from pathlib import Path
+from typing import Literal
 
 from src.runtime.framework_release_archive import require_installed_release
+from src.runtime.framework_worker_capabilities import FRAMEWORK_RUNTIME_VERSION
 from src.schemas.framework_model_call import FrameworkModelBudget
 from src.schemas.framework_release import FrameworkReleaseReference
 from src.schemas.framework_transcript import SUMMARY_CONTEXT_RUNTIME_VERSION
@@ -38,18 +40,24 @@ def prepare_release_submission(
     max_tokens: int,
     created_at: datetime,
     deadline_at: datetime,
+    runtime_kind: Literal["deepagents", "langgraph"] = "deepagents",
 ) -> PreparedFrameworkSubmission:
     """Capture models once, then verify this installed source's actual archive.
 
     Prompt/Skill versions identify the archived source bundle, not a fully
     assembled effective prompt or retrieved content. Those keep their existing
     graph-input asset contracts. This port grants no execution/recovery rights
-    and has no database or queue side effects; submit_v2 owns atomic admission.
+    and has no database or queue side effects; the original Task admission
+    owns atomic writes. Engine selection comes from trusted composition and
+    fixes the existing runtime version; it does not grant writer capabilities.
     Source/dependencies must remain immutable for the process lifetime, as for
     the original release verifier. This is not a security sandbox.
     """
-    stage = "models"
+    stage = "runtime"
     try:
+        runtime_version = {"deepagents": SUMMARY_CONTEXT_RUNTIME_VERSION,
+            "langgraph": FRAMEWORK_RUNTIME_VERSION}[runtime_kind]
+        stage = "models"
         snapshots = {}
         for key, configuration in model_configurations.items():
             # Reuse the existing typed configuration validator before the sole
@@ -69,7 +77,7 @@ def prepare_release_submission(
         manifest = require_installed_release(Path(__file__).resolve().parents[3], store, reference)
         stage = "binding"
         binding = RuntimeBinding(binding_id=binding_id, session_id=session_id, turn_id=turn_id,
-            runtime_kind="deepagents", runtime_version=SUMMARY_CONTEXT_RUNTIME_VERSION, state_schema_version=2,
+            runtime_kind=runtime_kind, runtime_version=runtime_version, state_schema_version=2,
             thread_id=turn_id, checkpoint_namespace=checkpoint_namespace,
             prompt_version="release:" + reference.archive_sha256, skill_version="release:" + reference.archive_sha256,
             tool_schema_version="sha256:" + manifest.files["release/tools.json"].sha256,
@@ -83,6 +91,7 @@ def prepare_release_submission(
             "status": stage, "error_type": type(exc).__name__})
         raise ValueError("Framework release submission preparation failed") from None
     logger.info("framework_submission_preparation_verified", extra={
+        "runtime_kind": binding.runtime_kind, "runtime_version": binding.runtime_version,
         "framework_release_revision": reference.source_revision,
         "framework_release_sha256": reference.archive_sha256})
     return PreparedFrameworkSubmission(binding=binding, model_budget=budget)

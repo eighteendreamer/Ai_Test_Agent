@@ -1525,6 +1525,18 @@ lifespan/CLI端口装配与其各自替身/环境证据范围见§244；正式�
 真实PG原子性、并发/回复丢失/漂移及受影响消费回归范围见§245-1；不等同正式
 初次端到端、真实供应商/领域Runner或E3/E4验收。
 
+#### 正式 LangGraph 的材料准备（§245-2）
+
+现有`prepare_release_submission`与`FrameworkReleaseSubmissionLoader`增加显式
+`runtime_kind`，默认为deepagents，固定使用原摘要上下文版本；只有服务端显式
+选择langgraph时使用既有v2.0.0。调用方不能随意指定runtime版本。两者共用原
+模型快照、预算和真实release安装核验，缺失/损坏制品沿原错误路径拒绝。
+准备材料不授予case_execute或结算能力；Worker仍须通过原显式能力检查。
+
+from_configuration仍只按原消息配置装配默认Deep Agents loader；此处未增加
+正式用例配置、安装首次受理路由或开启任何writer。材料与原消息消费者的实际
+验证范围见实施记录§245-2，上层首次受理与main/CLI正式执行继续单独验收。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。
