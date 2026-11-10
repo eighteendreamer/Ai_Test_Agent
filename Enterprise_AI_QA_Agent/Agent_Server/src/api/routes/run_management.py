@@ -38,6 +38,7 @@ from src.schemas.agent_task import AgentTaskAccepted
 from src.schemas.case_planning_task import CasePlanningTaskRecord
 from src.schemas.run_revision_planning import RunRevisionPlanningRequest
 from src.core.request_context import correlation_fields
+from src.runtime.task_deferred import TaskDeferred
 
 
 router = APIRouter(tags=["test-runs"])
@@ -311,6 +312,10 @@ async def resolve_test_run_item_approval(
                 "run_item_id": item_id, "approval_id": payload.approval_id, "task_id": result.task.id})
             return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=result.model_dump(mode="json"))
         return result
+    except TaskDeferred as exc:
+        logger.warning("test_run_item_approval_admission_deferred", extra={
+            "run_item_id": item_id, "approval_id": payload.approval_id, "defer_reason": str(exc)})
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except (KeyError, ValueError, RuntimeError) as exc:
         raise _http_error(exc) from exc
 

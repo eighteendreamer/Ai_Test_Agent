@@ -25,6 +25,7 @@ from src.application.test_runs.agent_case_execution import (
     AgentCaseExecutionAdapter, AgentCaseApprovalWait, AgentCaseRecoveryRequired, CHECKPOINT_KEY,
 )
 from src.schemas.case_execution import AgentCaseExecutionCheckpoint
+from src.schemas.agent_task import AgentTaskAccepted
 from src.application.observability import LangSmithObservabilityAdapter, TraceContext
 from src.application.observability.business_metrics import run_item_execution_seconds
 from src.core.request_context import bind_request_context
@@ -117,6 +118,10 @@ class TestRunExecutionService:
         self._lease_heartbeat_interval_seconds = lease_heartbeat_interval_seconds
         self._observability = observability_service
         self._agent_adapter: AgentCaseExecutionAdapter | None = None
+        self._controlled_case_approval_dispatcher = None
+
+    def set_controlled_case_approval_dispatcher(self, dispatcher) -> None:
+        self._controlled_case_approval_dispatcher = dispatcher
 
     def set_agent_execution_adapter(self, adapter: AgentCaseExecutionAdapter) -> None:
         self._agent_adapter = adapter
@@ -814,7 +819,7 @@ class TestRunExecutionService:
         self,
         item_id: str,
         payload: RunItemApprovalDecisionRequest,
-    ) -> TestCaseResultRecord | RunItemApprovalPending:
+    ) -> TestCaseResultRecord | RunItemApprovalPending | AgentTaskAccepted:
         if payload.decision not in {
             ToolApprovalStatus.approved,
             ToolApprovalStatus.denied,
@@ -823,6 +828,11 @@ class TestRunExecutionService:
         if self._sessions is None or self._jobs is None:
             raise RuntimeError("Test run approval services are not configured")
         item = await self._runs.get_item(item_id)
+        if self._controlled_case_approval_dispatcher is not None:
+            accepted = await self._controlled_case_approval_dispatcher.submit_case_approval(
+                item_id, payload.approval_id, payload)
+            if accepted is not None:
+                return accepted
         run = await self._runs.get_record(item.run_id)
         if run.execution_strategy == "agent":
             return await self._resolve_agent_approval(item, run, payload)

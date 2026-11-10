@@ -17,6 +17,8 @@ def inspect_ports(app):
     assert runtime._approval_reparks is not None, "main omitted original approval return parking"
     assert runtime._approval_reparks._continuations is continuation
     assert continuation._submission._waits is runtime._approval_waits
+    assert dispatcher._controlled_case_approval_submission is continuation._submission
+    assert app.state.test_run_execution_service._controlled_case_approval_dispatcher is dispatcher
     assert continuation._tasks is runtime._settlements._tasks is executor._tasks is app.state.agent_task_store
     executor.require_execution_available()
     assert runtime._runtime._deep_agent_governed_tools_enabled
@@ -37,7 +39,7 @@ def inspect_ports(app):
         if field.name.startswith("controlled_case") and field.name.endswith("_available"))
     return dict(continuation_installed=True, original_repark_installed=True, same_task_store=True,
         delivery_scoped_readers=True, executor_default_capabilities_unset=True, all_formal_writers_off=True,
-        checkpoint_model_policy_and_governance_installed=True)
+        checkpoint_model_policy_and_governance_installed=True, formal_http_submission_shares_original_ports=True)
 
 
 async def probe(mode):

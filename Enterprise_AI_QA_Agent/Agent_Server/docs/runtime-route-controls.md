@@ -1484,6 +1484,29 @@ projects.api.ts使用同一响应联合类型。Session工作台正式审批消�
 项目运行详情收到Task回执时提示“审批决定已提交，等待执行结果”，保留原pending
 和结果提示。实际HTTP受理事务、真实供应商/领域Runner及浏览器端到端验收另列。
 
+#### 正式审批受理复用原事务（§244）
+
+main把同一ControlledCaseApprovalSubmission安装给原continuation和Dispatcher，
+TestRunExecutionService在旧run策略之前调用专用入口。按Item查持久case_execute
+Task、原Attempt reservation与实际outbox；仅同时无正式Task及保留checkpoint时继续旧处理。
+有正式Task或保留checkpoint却缺原件/冲突时可见拒绝，不按可变source标签退回
+旧AgentCase或普通approval_resume。source仍受原完整批次校验，缺失不授予续跑。
+
+Dispatcher在首await前捕获同一capabilities用于查源及决定受理，权限不足返回503，
+日志保留defer_reason。查询只提供来源提示；原submit仍按Session/Case/owner锁序
+核全套原件，复用同一outbox读取并在写决定前FOR SHARE复核原命令，防止查源后
+原件丢失。决定/原journal/专用子Task/outbox/审计仍在原事务内原子提交；请求不领
+执行lease、不进入Session长执行锁、不调图/工具。相同决定复用原Task，反向决定409。
+
+公共FrameworkApprovalReadModel复用同一SQL快照及阶段投影读取有正式根Task的
+case_approval，以原Typed admission/Task/输入/决定身份关联journal；原等待、执行、
+应用及需复核阶段一致，协议形状/哈希异常只读显示recovery_required并记录日志，
+不修复或重新执行。此公共读模型不提供权限或代替native完整性验证。
+
+main/CLI仍不启用默认关闭的正式writer。HTTP本地真实事务/公共GET、独立实际
+lifespan/CLI端口装配与其各自替身/环境证据范围见§244；正式初次admission、
+实际main/CLI正式用例执行、真实供应商/领域Runner/对象存储及E3/E4另行验收。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

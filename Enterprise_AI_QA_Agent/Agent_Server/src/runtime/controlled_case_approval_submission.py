@@ -2,7 +2,7 @@
 
 No upstream counterpart (checked: FrameworkApprovalSubmission, controlled
 wait originals, v4 §7.3/§12.1): native HITL does not own the formal RunItem.
-This internal admission is not installed in HTTP/main. It records one intent,
+The formal HTTP port reuses this admission. It records one intent,
 never claims either lease, invokes the graph or grants native delivery rights.
 """
 import asyncio
@@ -25,7 +25,9 @@ from src.runtime.postgres_runtime_owner import configure_runtime_owner_transacti
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.agent_task import AgentTaskCommandV2, AgentTaskRecord
 from src.schemas.controlled_case_approval_submission import ControlledCaseApprovalAdmission, case_approval_task_id
+from src.schemas.controlled_case_admission import CONTROLLED_CASE_ADMISSION_KEY
 from src.schemas.framework_approval import approval_value_hash
+from src.schemas.run_management import TestRunAttemptRecord
 from src.schemas.session import ApprovalDecisionRequest, ExecutionEvent, ToolApprovalStatus
 
 
@@ -55,6 +57,55 @@ class ControlledCaseApprovalSubmission:
         self._waits, self._tasks = waits, waits._tasks
         self._settings = self._tasks._settings
         self._journal = waits._projection._journal
+
+    async def find_item_delivery(self, item_id, *, capabilities):
+        """Read the retained formal source; None means a genuinely legacy item.
+
+        This lookup grants no authority. submit() locks and checks all original
+        Task/input/checkpoint/native facts again in the existing transaction.
+        """
+        try:
+            command = await asyncio.to_thread(self._find_item_delivery, item_id, capabilities)
+        except (Exception, asyncio.CancelledError) as exc:
+            logger.warning("controlled_case_approval_source_rejected", extra={"run_item_id": item_id,
+                "error_type": type(exc).__name__, "automatic_replay": False,
+                "defer_reason": str(exc) if isinstance(exc, TaskDeferred) else None})
+            raise
+        return command
+
+    def _find_item_delivery(self, item_id, capabilities):
+        settings, tasks = self._settings, self._tasks
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT id FROM {tasks._tasks} WHERE run_item_id=%s AND operation='case_execute'", (item_id,))
+            originals = cur.fetchall()
+            cur.execute(f"SELECT record FROM {settings.database.postgres_test_run_attempt_table} "
+                "WHERE run_item_id=%s ORDER BY attempt_no DESC LIMIT 1", (item_id,))
+            row = cur.fetchone()
+            attempt = TestRunAttemptRecord.model_validate(row["record"]) if row is not None else None
+            reserved = attempt is not None and attempt.checkpoint_key == CONTROLLED_CASE_ADMISSION_KEY
+            if not originals and not reserved:
+                return None
+            _require(len(originals) == 1 and reserved, "Formal approval source has no unique original Task/reservation")
+            if capabilities is None:
+                raise TaskDeferred("framework_case_approval_admission_unavailable")
+            checkpoint = capabilities.require_case_checkpoint_format(attempt)
+            task_id = originals[0]["id"]
+            _require(checkpoint.task_id == task_id and checkpoint.run_item_id == item_id,
+                "Formal approval source differs from its original reservation")
+            command = self._original_delivery(cur, task_id, capabilities)
+            _require(command.operation == "case_execute" and command.task_id == task_id
+                and command.run_item_id == item_id and command.run_id == checkpoint.run_id
+                and command.runtime_binding == checkpoint.binding,
+                "Formal approval source delivery differs from its original reservation")
+            return command.model_dump(mode="json")
+
+    def _original_delivery(self, cur, task_id, capabilities):
+        cur.execute(f"SELECT stream,payload FROM {self._settings.database.postgres_task_outbox_table} "
+            "WHERE event_key=%s FOR SHARE", ("agent_turn:" + task_id,))
+        outbox = cur.fetchone()
+        _require(outbox is not None and outbox["stream"] == self._settings.orchestration.agent_task_v2_stream,
+            "Formal approval source has no matching original outbox")
+        return capabilities.require_command_format(outbox["payload"])
 
     async def submit(self, delivery, approval_id, payload, *, capabilities):
         scope = {"approval_id": approval_id, "operation": "formal_approval_admission", "automatic_replay": False}
@@ -262,6 +313,8 @@ class ControlledCaseApprovalSubmission:
             case, origin = lock_case_delivery(cur, tasks, command, capabilities)
             owner = lock_owner_row(cur, settings, binding)
             wait = self._waits.require_original_in_transaction(cur, command, capabilities, scope)
+            _require(self._original_delivery(cur, command.task_id, capabilities) == command,
+                "Formal approval source delivery changed before decision admission")
             _require(self.belongs_to_original_batch(case, wait, approval_id), "Approval is outside the original formal wait batch")
             cur.execute(f"SELECT * FROM {settings.database.postgres_approval_table} WHERE id=%s FOR UPDATE", (approval_id,))
             approval = cur.fetchone()

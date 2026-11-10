@@ -12658,3 +12658,64 @@ final runner原handle21974实际exit0，e2433-final-web-process-exit.json保存�
 该子步仅证明HTTP响应序列化与前端类型/reducer/构建：HTTP执行服务为明确的receipt stub，Pinia反例为合成回执；四后端消费含真实PG完成/恢复边界和单元替身；未执行正式HTTP审批事务、实际浏览器端到端、完整旧agent_case_execution依赖RustFS的验收、真实供应商/领域Runner或E4。ProjectsView文本分支已同步和编译，未做浏览器交互验收。RustFS此前ConnectionClosedError仍为待环境出口，不静默跳过上述阶段必跑项或把本节单测冒称这些已通过。
 
 提交前检查Git status/diff及精确八文件暂存，仅本节四产品文件、两个测试、两文档；新增Python测试受父级ignore影响，仅确切路径force-add，全部.codex-logs/构建输出和用户v3草稿排除，v3原SHA256仍8a43e941…，不推送/建PR。本节只完成限定回执消费契约，整体goal继续active。下一步须在既有ExecutionService明确识别正式原checkpoint/Task，复用ControlledCaseApprovalSubmission、原能力快照及公共accepted构造，先补真实原件/并发/重复决定/错误路由反例，不借普通approval_resume或旧AgentCase检查点续跑。正式初次admission、main/CLI真实执行、逐模式、真实供应商/对象存储/领域Runner及E3/E4继续保留，整体剩余仍粗估4–8周有效开发/验收，环境等待另计。
+
+## 244. E/C：正式 HTTP 审批复用原受理事务（2026-11-11）
+
+续接已提交且验证的3f76a318c1f2a0f59552186818bb512ddfb42053，Git只有原v3草稿未暂存。本轮对应v4 §7.3、§8.1、§11、§12.1/§13.3 H07；范围为ExecutionService正式来源分流、Dispatcher每请求能力快照/公共accepted构造、ControlledCaseApprovalSubmission原Task/outbox查源、main共享原端口装配及TaskDeferred的HTTP503映射，复用同一原受理事务，不创建队列/调度/恢复分支或新writer。正式初次admission、实际main/CLI执行、模式/供应商/领域Runner/对象存储/E3/E4仍保留后续出口。
+
+依据 → 采用方式：run_store.is_controlled_case_attempt已以保留checkpoint识别正式归属，FrameworkApprovalSubmission已有查询持久case_execute Task拒绝通用审批的做法，ControlledCaseSettlementRecovery._original_delivery从原outbox读实际命令，Dispatcher._accepted已有公共回执 → HTTP缺少的是原件来源边界及调用装配，不是另一套审批逻辑。只在确认该Item没有正式原Task且没有保留checkpoint时沿旧服务继续；存在正式原件却缺失/冲突必须可见拒绝，不靠审批source标签或run策略猜测。查源是只读提示，后续仍由原_submit依Session→Case→owner顺序锁定并复核全部原件；快照在第一次await前捕获。TaskDeferred实际为Exception而非RuntimeError，须显式映射503，不能吞错或报告202。
+
+先仅新增test_controlled_case_approval_http.py，真实ASGI→原ExecutionService→Dispatcher→原事务，固定官方图/本地HTTP/真实隔离PG与Redis；规划配置/对象fixture仍为替身，无实际供应商/领域目标。新测试的受理端口先按当前测试惯例赋到私有字段，确保红测经过现有HTTP处理而非因新增setter/构造参数不存在在setup失败；不替换受理方法或数据库。覆盖批准/拒绝与相同重试/反向冲突、并发决定、source缺失、Task/outbox/checkpoint漂移、旧reader503、跨await能力快照及真实工具持有时的兄弟受理/Session锁独立。开始前源文件未改，实际红测出口待收集。
+
+原红测完整11项实际 **11 failed／42.74秒、exit1**（runner原handle95353已捕获），均经HTTP落到旧Agent适配器，返回“Agent execution adapter is not configured”；没有setup/import错误/skip/deselect，e244-http-red.log及原字节基线保留。最小接入新增find_item_delivery从实际Task/最新原Attempt/outbox查源，None只代表无正式Task且无保留checkpoint；Dispatcher在首await前捕获capabilities，调用原submit与既有_accepted；ExecutionService先专用归属再原run策略分支；main共享同一submission给continuation及HTTP，原所有writer默认不变；TaskDeferred显式映射503并日志。
+
+首次修复后完整11项实际 **3 failed、8 passed／50.98秒、exit1**，保留e244-http-green.log：两个回执已202且幂等/冲突及原件断言通过，但公共framework_approval_progress为空；源码证实FrameworkApprovalReadModel.list_turn SQL主动排除正式source且只读普通approval_resume/recover。它是原公共读模型缺少正式Task格式，并非应另建投影或忽略进度。故在同一SQL statement快照纳入有持久case_execute根Task的正式审批及case_approval子Task，以原Typed admission校验绑定/父Task/输入/决定身份后复用原_project的awaiting/decision_submitted/executing/applying/applied/recovery阶段，不增加权限或第二投影链路。
+
+第三失败来自本Agent新测试误以为source标签缺失仍应202。实读ControlledCaseApprovalWaits._batch_original确认source属于既有完整批次原件校验，不能为新入口削弱。保留原错误期望日志，只修正新反例为：从持久Task路由到原完整性拒绝409，禁止进入旧适配器，所有事实不变；不修改原wait校验。同步增加实际GET在等待/执行/批准与拒绝应用/输出漂移需复核的反例，完整13项 **13 passed／57.83秒、exit0**，e244-http-projection-green.log与原handle70524结果保留，GET前后原件摘要不变。
+
+在查源/事务边界审查中新增真实竞态：查源完成后仅删除本fixture原outbox，旧submit尚未复核该outbox，实际 **1 failed／10.25秒、exit1**，HTTP错误返回202；e244-http-lookup-race-red.log及handle40671结果保留。此为边界缺失而非可放宽断言。提取原outbox读取到同一_original_delivery，查询和原_submit事务复用；后者在原Session/Case/owner锁内FOR SHARE复核命令一致，再允许决定写入，不复制受理/恢复分支。相同反例 **1 passed／10.07秒、exit0**，原handle62579结果保留。随后补显式已安装端口的无保留旧链路路由反例（旧处理结果是明确stub，仅证明分流，不冒称旧Runner执行）和缺失reservation拒绝，并强化真实main/CLI helper的共享submission/ExecutionService端口身份；完整16项final-target进行中，未提交。
+
+上述完整16项实际 **16 passed／70.37秒、exit0**（耗时以原pytest摘要为准，runner elapsed72.07秒不是pytest时间），e244-http-final-target与原handle89099终态保留。公共读模型新增协议负例检查source形状/source hash/decision hash，实际 **1 failed、2 passed／17.69秒、exit1**，数组原输入触发AttributeError而非可检索的需复核状态。先保留真实失败，随后只在同一_validate正式Typed来源分支校验原input_payload与case_execution_input是对象，错误抛原FrameworkApprovalRecoveryRequired，交由唯一_project记录警告/显示recovery_required；不fallback、不修DB或重执。相同三项 **3 passed／16.68秒、exit0**，e244-http-read-protocol-red/green及各原handle23503/78236实际退出均保存。此后没有再变更产品或测试。
+
+扩大回归前实际本地PG/MySQL SELECT1及Redis PING通过，现有bigdata-major/Memgraph运行、缓存镜像精确digest存在、16379无监听；仅创建本轮回环Redis容器d14a9bbdb9d187da611c070fc30b608f0f5915559492e36c795480af8648ee3a（qa-e244-redis-be0580b71c3e），purpose=e244-isolated-runtime及原thread owner标签，128MiB/0.5CPU、只读root、/data tmpfs、禁持久化、初始PING/DBSIZE0。没有pull/restart既有服务或触碰共享Redis；e244-isolated-redis.json保存精确身份供结束清理。main/CLI复用原isolated_runtime自建唯一PG库/MySQL表，未上传业务对象，不把RustFS不可用替身化为资产验收。
+
+e244-consumers.py已启动原unified session59940，串行14份完整文件（真实装配、正式HTTP、response、旧execution_service、v2 Worker、普通与审批Dispatcher、普通progress/http、原submission/busy_submission、lifespan清理、route rollback），每文件独立pytest进程、无-k/-x/自动重试，PG=1/MYSQL=1/EXECUTION_CLI=1/其它live=0/diagnostics=1、清UV、前置健康及前后全树原字节校验。装配临时目录为本轮确认为不存在的新e244-composition-tmp，避免复用/清理别人的pytest base，子进程stdout/stderr会即时保留。源码/测试冻结于e244-consumers-frozen.json；当前尚未收齐终态/静态，不预先提交，不将旧轮绿色代表当前全部通过。
+
+当前完整消费前7份已实际exit0、无skip/deselect：真实main/CLI装配3／32.42秒、正式HTTP19／80.83秒、response4、旧ExecutionService17／5.41秒、v2 Worker353／13.05秒、普通Agent Dispatcher19／60.07秒、受控Dispatcher29，共444 passed，后续尚在运行。冻结src885=e6afc8cc09d513cea1a9bfecb2f694fca3f070e8d3fe9470725b355c1914e3a2、tests716=604b089a709d3e8b85bc35bac56daa442851432ce3b1e7ff493727d13d45353a。真实装配两个子进程stdout/stderr已保存到e244-composition-lifespan/cli各两份，并逐份hash；报告formal_http_submission_shares_original_ports=true、all_formal_writers_off=true，非AppContainer/队列替身，仍只是startup/空队列，不是正式CLI任务执行。
+
+### §244 最终完整消费验收、环境事实与提交归属
+
+原unified session59940实际返回 **exit0**，e244-consumers-process-exit.json保留；14份完整文件均原进程结束、无-k/-x/自动重试。e244-consumers-audit.json实际 **627 passed、audit_problems=[]、acceptance_passed=true，无failed/error/skip/deselect/xfail/xpass**，前后及最终全树原字节均等于上述冻结src885/tests716。目标红绿/中间16项/协议三项未重复计入627，所有原失败日志与退出保留；这是当前十四个完整模块的限定验收，不是全项目全量或627个真实供应商端到端。执行期间没有额外后台数据库事务、TTL放宽、消息删减、异常吞掉或断言削弱。
+
+| 完整文件（tests/） | 实际结果 | 原日志编号 |
+| --- | --- | --- |
+| test_controlled_case_worker_composition.py | 3 passed／32.42秒 | e244-consumer-001 |
+| test_controlled_case_approval_http.py | 19 passed／80.83秒 | e244-consumer-002 |
+| test_controlled_case_approval_response.py | 4 passed／1.79秒 | e244-consumer-003 |
+| test_case_execution_service.py | 17 passed／5.41秒 | e244-consumer-004 |
+| test_agent_v2_worker_contract.py | 353 passed／13.05秒 | e244-consumer-005 |
+| test_agent_task_dispatch.py | 19 passed／60.07秒 | e244-consumer-006 |
+| test_controlled_case_dispatch.py | 29 passed／120.67秒 | e244-consumer-007 |
+| test_controlled_case_approval_dispatch.py | 20 passed／152.62秒 | e244-consumer-008 |
+| test_framework_approval_progress.py | 9 passed／24.99秒 | e244-consumer-009 |
+| test_framework_approval_http.py | 11 passed／30.64秒 | e244-consumer-010 |
+| test_controlled_case_approval_submission.py | 66 passed／137.44秒 | e244-consumer-011 |
+| test_controlled_case_approval_busy_submission.py | 44 passed／216.74秒 | e244-consumer-012 |
+| test_lifespan_resource_cleanup.py | 9 passed／5.78秒 | e244-consumer-013 |
+| test_framework_route_rollback.py | 24 passed／5.81秒 | e244-consumer-014 |
+
+实际Agent_Server cwd逐文件命令为`E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/<上表完整文件名> -q -rs --tb=short`；仅实际装配文件额外用前述新--basetemp保存子进程证据。命令/PID/exit/日志名称/冻结身份均见原runner输出及e244-consumers-manifest.jsonl。静态实际`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`均exit0，pip为No broken requirements found，e244-static.log保留。再次find_spec确认Python ruff/mypy均不存在，未安装未执行，不以编译冒称lint/typecheck通过。前端源码/类型/依赖与已验证§243-3逐字节未变，本子步没有再次运行前端构建或浏览器测试；当前服务端真实ASGI回执/GET独立覆盖新公共投影，不能把旧前端单测冒称新后端端到端。
+
+源码AST审计确认：原ControlledCaseApprovalSubmission.submit、_existing及全部原方法除_submit新增原outbox复核外均保持原定义；Dispatcher旧方法仅__init__新增端口，ExecutionService仅初始化/resolve_item_approval调整，FrameworkApprovalReadModel._project逐字AST不变，复用唯一原阶段投影。所有已跟踪旧测试只强化actual main helper两项共享身份断言，未重写原测试定义；新增HTTP完整19项保留明确的无正式来源旧handler stub范围。默认capabilities/config/CLI、原wait完整批次校验、Python及Node依赖未改，ignored uv.lock仍629844ef…；没有将source缺失从原完整性拒绝改成可写。
+
+本轮自有Redis清理e244-clean-owned-redis.py实际exit0：核精确ID/名称/标签、只读root/tmpfs、无bind/volume后checked stop/rm，随后完整容器清单与inspect核该ID/名称均不存在。删除前自有DB0有2个测试key，随其tmpfs删除，不清共享6379；e244-isolated-redis-cleanup.json保留命令stdout/stderr/exit，既有bigdata-major与Memgraph均仍running。没有新增付费调用、供应商/领域目标、生产writer或系统时钟操作。
+
+等待期间只读更新对象存储环境：当前127.0.0.1:9000 list_buckets仍 **ConnectionClosedError/exit1**（e244-rustfs-readiness.json，未读对象或写入）。docker port证实bigdata-major的9000映射存在，ps仅查PID/comm未见RustFS/MinIO。容器ss命令实际exit127、stdout明确executable file not found，已保留而未把缺工具当无监听证明；换零依赖cat /proc/net/tcp与tcp6实际exit0，LISTEN元数据确认该容器内部没有9000监听（e244-rustfs-container-readonly/proc-readonly.json）。故不能以Docker端口映射宣称RustFS就绪；后续资产/依赖RustFS的旧完整AgentCase验收仍须先恢复实际对象存储服务，没有擅自启停或修改共享服务。
+
+| v4 → 本实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3、§8.1、§11、§12.1/§13.3 H07 → §244 | ExecutionService/Dispatcher/原Submission/main与HTTP503；原FrameworkApprovalReadModel；新approval_http/实际main helper；route-controls | 原HTTP11失败；根因补齐后13/16通过；原outbox查源竞态1失败→1通过；协议形状1失败/2通过→3通过；最终十四完整文件627通过，静态3项通过，原消息/原件/单次效果与公共进度均按相应范围核实 | 正式初次admission、实际main/CLI正式任务、逐模式/供应商/对象存储/领域Runner/E3/E4继续保留；归包含本段的独立十文件`【feat】接通正式审批HTTP受理与原进度投影`提交，实际SHA以Git及交付报告为准 |
+
+本子步已具可提交限定验收；提交前须核Git status/diff及精确十文件暂存，新增HTTP测试因父级ignore只按确切路径force-add；不混入全部.codex-logs、临时构建/子进程输出或用户v3草稿（SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4）。不推送/建PR。此前“进行中/未提交”是各时点事实，保留原文而不回写结果；普通进度模块以本表实际9项为准，途中口头计数10已即时更正，最终627来自原日志审计。
+
+当前新增实际HTTP决定受理和公共GET证据包括固定官方框架＋本地HTTP合成模型、真实隔离PG/Redis；对象/规划配置与旧分流handler的替身范围已明示，部分格式矩阵为单元替身，不是实际供应商或领域Runner。实际main/lifespan与真实CLI空队列另证共享端口，不等同main/CLI已执行正式用例。全项目全量、实际浏览器、真实供应商、RustFS/领域Runner及E3/E4均未由本节获得通过；整体v4 goal继续active。下一步推进正式初次受理/受控材料准备及显式能力下的实际main/CLI任务验收，复用原admission/Runtime/Runner；后续再逐模式与部署收敛。整体剩余仍粗估4–8周有效开发/验收，外部环境等待另计。

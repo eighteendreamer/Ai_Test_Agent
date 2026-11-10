@@ -17,6 +17,7 @@ from src.runtime.framework_approval_journal import (
 )
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, runtime_owner_table
 from src.schemas.approval_progress import FrameworkApprovalProgress
+from src.schemas.controlled_case_approval_submission import ControlledCaseApprovalAdmission
 from src.schemas.framework_approval import FrameworkInterruptLink, approval_value_hash
 from src.schemas.runtime_binding import RuntimeBinding
 
@@ -37,11 +38,15 @@ class FrameworkApprovalReadModel:
             configure_runtime_owner_transaction(cur, settings)
             # Older/legacy inboxes may have no ToolJob storage at all. Do not
             # join that storage unless this Turn has native business approvals.
-            cur.execute(f"SELECT id FROM {settings.database.postgres_approval_table} "
+            cur.execute(f"SELECT id FROM {settings.database.postgres_approval_table} a "
                 "WHERE session_id=%s AND metadata->>'turn_id'=%s "
                 "AND metadata->>'framework_binding_id' IS NOT NULL "
                 "AND COALESCE(metadata->>'approval_type','') <> 'ui_recording' "
-                "AND COALESCE(metadata->>'source','') NOT IN ('test_run_case_execution','test_run_agent_execution') "
+                "AND (COALESCE(metadata->>'source','') NOT IN ('test_run_case_execution','test_run_agent_execution') "
+                f"OR EXISTS (SELECT 1 FROM {settings.database.postgres_agent_task_table} original "
+                "WHERE original.session_id=a.session_id AND original.turn_id=a.metadata->>'turn_id' "
+                "AND original.operation='case_execute' "
+                "AND original.runtime_binding->>'binding_id'=a.metadata->>'framework_binding_id')) "
                 "AND COALESCE(metadata->>'proxy_child_session_id','')='' "
                 "AND COALESCE(metadata->>'proxy_child_approval_id','')=''", (session_id, turn_id))
             ids = [row["id"] for row in cur.fetchall()]
@@ -49,7 +54,7 @@ class FrameworkApprovalReadModel:
                 return []
             # All facts used for each phase come from one statement snapshot.
             cur.execute(f"""SELECT to_jsonb(a) AS approval, l.link, statement_timestamp() AS observed_at,
-                to_jsonb(r) AS receipt, to_jsonb(j) AS job, to_jsonb(t) AS task,
+                to_jsonb(r) AS receipt, to_jsonb(j) AS job, to_jsonb(t) AS task, to_jsonb(f) AS formal_task,
                 o.runtime_binding, o.execution_state, o.task_id AS owner_task_id,
                 o.attempt_id AS owner_attempt_id, o.owner_token,
                 (o.expires_at > statement_timestamp()
@@ -63,8 +68,12 @@ class FrameworkApprovalReadModel:
                 LEFT JOIN {settings.database.postgres_tool_job_table} j ON j.id=l.link->>'tool_job_id'
                 LEFT JOIN LATERAL (SELECT candidate.* FROM {settings.database.postgres_agent_task_table} candidate
                   WHERE candidate.session_id=a.session_id AND candidate.reference_id=a.id
-                  AND candidate.operation IN ('approval_resume','approval_recover') AND candidate.runtime_binding IS NOT NULL
+                  AND candidate.operation IN ('approval_resume','approval_recover','case_approval') AND candidate.runtime_binding IS NOT NULL
                   ORDER BY candidate.sequence DESC LIMIT 1) t ON TRUE
+                LEFT JOIN LATERAL (SELECT original.* FROM {settings.database.postgres_agent_task_table} original
+                  WHERE original.session_id=a.session_id AND original.turn_id=o.turn_id
+                  AND original.operation='case_execute' AND original.runtime_binding=o.runtime_binding
+                  ORDER BY original.sequence DESC LIMIT 1) f ON TRUE
                 JOIN {settings.database.postgres_session_table} s ON s.id=a.session_id
                 WHERE a.id=ANY(%s) ORDER BY a.created_at,a.id""", (ids,))
             return [self._project(row, session_id, turn_id) for row in cur.fetchall()]
@@ -122,9 +131,30 @@ class FrameworkApprovalReadModel:
             return
         expected = ({"type": "approve"} if approval["status"] == "approved" else
             {"type": "reject", "message": approval.get("decision_note") or "Human denied execution."})
+        decision_id = task["input_payload"].get("decision_id") if task else None
+        if task and task["operation"] == "case_approval":
+            payload, origin = task["input_payload"], row.get("formal_task")
+            if set(payload) != {"controlled_case_approval_admission"} or origin is None:
+                raise FrameworkApprovalRecoveryRequired("Formal progress lacks its original decision source")
+            proof = ControlledCaseApprovalAdmission.model_validate(payload["controlled_case_approval_admission"])
+            original_payload = origin["input_payload"]
+            if not isinstance(original_payload, dict) or not isinstance(original_payload.get("case_execution_input"), dict):
+                raise FrameworkApprovalRecoveryRequired("Formal progress source has no frozen input object")
+            original_input = original_payload["case_execution_input"]
+            if (task["id"] != proof.task_id or task["parent_task_id"] != proof.origin_task_id
+                or task["reference_id"] != proof.approval_id or proof.approval_id != approval["id"]
+                or proof.binding_fingerprint != binding.fingerprint or origin["id"] != proof.origin_task_id
+                or origin["attempt_id"] != proof.origin_attempt_id
+                or proof.submission_sha256 != origin["input_hash"]
+                or proof.input_sha256 != original_input.get("asset_sha256")
+                or proof.run_item_execution_attempt_id != original_input.get("run_item_execution_attempt_id")
+                or proof.decision != approval["status"] or proof.decision_sha256 != approval_value_hash(expected)
+                or any(task[key] != origin[key] for key in ("session_id", "turn_id", "project_id", "run_id", "run_item_id"))):
+                raise FrameworkApprovalRecoveryRequired("Formal progress decision differs from its retained original")
+            decision_id = proof.decision_id
         if (receipt is None or receipt["decision"] != expected
             or receipt["decision_hash"] != approval_value_hash(expected) or task is None
-            or task["input_payload"].get("decision_id") != receipt["decision_id"]
+            or decision_id != receipt["decision_id"]
             or task["runtime_binding"] != binding.model_dump(mode="json")):
             raise FrameworkApprovalRecoveryRequired("Progress lacks its frozen decision task")
         if receipt["applied_at"] is not None:

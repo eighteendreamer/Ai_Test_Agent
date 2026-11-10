@@ -75,7 +75,8 @@ class AgentTaskDispatcher:
                  framework_capabilities: FrameworkWorkerCapabilities | None = None,
                  framework_model_calls=None, framework_native_reader=None,
                  framework_submission_preparer=None, framework_submission_loader=None,
-                 controlled_case_settlements=None, controlled_case_runtime=None):
+                 controlled_case_settlements=None, controlled_case_runtime=None,
+                 controlled_case_approval_submission=None):
         if framework_submission_preparer is not None and framework_submission_loader is not None:
             raise ValueError("Configure either a captured preparer or an async material loader, not both")
         self._settings = settings
@@ -83,6 +84,7 @@ class AgentTaskDispatcher:
         self._sessions = sessions
         self._resources = resources
         self._framework_capabilities = framework_capabilities
+        self._controlled_case_approval_submission = controlled_case_approval_submission
         self._framework_model_calls = framework_model_calls
         self._framework_native_reader = framework_native_reader
         # Explicit composition only. No production caller installs this port
@@ -379,6 +381,19 @@ class AgentTaskDispatcher:
             task,
             "Headless 任务已接收，执行状态请查看编排轨迹。",
         )
+
+    async def submit_case_approval(self, item_id, approval_id, payload) -> AgentTaskAccepted | None:
+        """Admit a formal decision on the original Task; never resume its graph."""
+        capabilities = self._framework_capabilities
+        submission = self._controlled_case_approval_submission
+        if submission is None:
+            raise RuntimeError("Formal approval submission port is not configured")
+        command = await submission.find_item_delivery(item_id, capabilities=capabilities)
+        if command is None:
+            return None
+        task = await submission.submit(command, approval_id, payload, capabilities=capabilities)
+        self._record_submission(task)
+        return await self._accepted(task, "审批决定已记录，等待原运行条目执行结果。")
 
     async def submit_approval(
         self,

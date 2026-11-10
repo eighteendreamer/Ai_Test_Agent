@@ -921,8 +921,9 @@ async def _initialize_lifespan_resources(
         model_call_policy=framework_model_call_policy,
     )
     controlled_case_approval_waits = ControlledCaseApprovalWaits(agent_task_store, projection=framework_approval_projection)
+    controlled_case_approval_submission = ControlledCaseApprovalSubmission(controlled_case_approval_waits)
     controlled_case_approval_continuations = ControlledCaseApprovalContinuations(
-        ControlledCaseApprovalSubmission(controlled_case_approval_waits))
+        controlled_case_approval_submission)
     controlled_case_executor = ControlledCaseExecutor(
         task_store=agent_task_store, graph_adapter=controlled_case_graph_adapter,
         approval_continuations=controlled_case_approval_continuations)
@@ -940,6 +941,7 @@ async def _initialize_lifespan_resources(
             controlled_case_reader_factory=partial(ControlledCaseResultReader, agent_task_store,
                 approval_continuations=controlled_case_approval_continuations)),
         controlled_case_runtime=controlled_case_runtime,
+        controlled_case_approval_submission=controlled_case_approval_submission,
         framework_native_reader=(deep_agent_bound_runtime_adapter.open_native_reader
             if deep_agent_bound_runtime_adapter is not None else None),
         framework_submission_loader=FrameworkReleaseSubmissionLoader.from_configuration(
@@ -950,6 +952,7 @@ async def _initialize_lifespan_resources(
         _close_lifespan_resource, "agent_task_child_reaper", app.state.agent_task_dispatcher.stop_child_reaper,
     )
     session_service.set_agent_task_dispatcher(app.state.agent_task_dispatcher)
+    test_run_execution_service.set_controlled_case_approval_dispatcher(app.state.agent_task_dispatcher)
     coordinator_runtime_service.set_agent_task_store(agent_task_store)
     coordinator_runtime_service.set_agent_task_dispatcher(app.state.agent_task_dispatcher)
     app.state.agent_task_dispatcher.set_coordinator_service(coordinator_runtime_service)
