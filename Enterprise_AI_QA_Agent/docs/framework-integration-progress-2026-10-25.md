@@ -12719,3 +12719,51 @@ e244-consumers.py已启动原unified session59940，串行14份完整文件（�
 本子步已具可提交限定验收；提交前须核Git status/diff及精确十文件暂存，新增HTTP测试因父级ignore只按确切路径force-add；不混入全部.codex-logs、临时构建/子进程输出或用户v3草稿（SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4）。不推送/建PR。此前“进行中/未提交”是各时点事实，保留原文而不回写结果；普通进度模块以本表实际9项为准，途中口头计数10已即时更正，最终627来自原日志审计。
 
 当前新增实际HTTP决定受理和公共GET证据包括固定官方框架＋本地HTTP合成模型、真实隔离PG/Redis；对象/规划配置与旧分流handler的替身范围已明示，部分格式矩阵为单元替身，不是实际供应商或领域Runner。实际main/lifespan与真实CLI空队列另证共享端口，不等同main/CLI已执行正式用例。全项目全量、实际浏览器、真实供应商、RustFS/领域Runner及E3/E4均未由本节获得通过；整体v4 goal继续active。下一步推进正式初次受理/受控材料准备及显式能力下的实际main/CLI任务验收，复用原admission/Runtime/Runner；后续再逐模式与部署收敛。整体剩余仍粗估4–8周有效开发/验收，外部环境等待另计。
+
+## 245. E/C：正式初次受理的 Session 原子性与回执查回前置（2026-11-11）
+
+### §245-1 起点、依据与红测范围
+
+续接已提交且验证的81b26344fc051cfaeabb456d572f5d679b2567a4，工作树只余原v3草稿。本轮按v4 §7.3、§8.1、§9、§12.1/§13.3 H07推进正式初次受理，先完成原Admission的原子新Session及仅查回原回执边界，再接上层材料准备/ExecutionService；不把此前审批HTTP或本子步当作初次端到端完成。只改原controlled_case_admission、对应新真实PG测试、route-controls及本记录；不改依赖、生产路由、能力默认值、Runner或旧审批/调度结构。
+
+依据 → 采用方式：ControlledCaseRuntime.prepare_input已具正式固定输入/共享上下文装配，ControlledCaseAdmission已有Task/预算/outbox/Attempt原子事务，但要求Session事先入库；旧AgentCaseAdapter._load预先create_internal_session，直接照接会在并发丢失回复/失败时留下候选Session。PostgresAgentTaskStore._submit_new_session_sync已复用PostgresSessionStore.create_session_in_transaction（ON CONFLICT DO NOTHING）→ 本子步沿同一原Admission事务可选插入捕获的新Session及session.created事件，不覆盖已有行、不独立提交会话、不新增表或任务。现有idempotent核验内核复用；新增原回执查回先读持久候选，再在原锁序/原内核中以existing-only范围复核，不能在候选后原件丢失时重建受理。只返回公共Task记录，不调用当前模型配置/图或授予执行权。
+
+先新增test_controlled_case_initial_session.py，沿既有formal_case/harness使用真实隔离PG/Redis，规划/模型配置/对象fixture为明确替身，无图/模型/领域目标。覆盖Session与原事实同提交、四写边界全回滚、已有Session不得被新意图收养/覆盖、await前捕获可变Session、六候选并发只留一个、无受理查回、实际提交后回复丢失及取消后的原回执窄读、五种原件漂移拒绝、候选后Task/marker同时移除不能新建，以及非法会话身份/状态/历史拒绝。开始前产品源码未改；实际红测结果待收集。
+
+红测完整文件实际 **22 failed／52.01秒、exit1**，原handle43566实际退出及e2451-session-red.log保留，无skip/deselect/setup错误；目标缺少new_session参数/find_receipt，六候选均TypeError使并发唯一性断言失败，未先改产品。最小实现：submit先捕获新Session深副本，同一_submit_sync事务复用create_session_in_transaction及唯一session.created意图；ON CONFLICT不覆盖，只有匹配既有受理才能重用，否则拒绝“已有Session属于另一初始意图”。原Session→plan→Item→Attempt锁序及原最终DB时钟/租约校验不变，候选Session在任一后续失败或并发落败时随事务回滚。没有独立会话写入、第二事务提交/调度器或新执行权。
+
+find_receipt先读原Attempt/Task/outbox/输入/预算候选，按显式capabilities检查格式/制品，再调用同一_submit_sync的receipt_only_delivery范围：同一原核验与原Session/Item锁内重核预算/输入/Attempt及FOR SHARE原outbox，原件消失则在首次写路径前拒绝。返回公共Task；不加载当前配置、模型或图、不新建owner/lease、不补Task或延长预算。无受理返回None，保留旧入口兼容，主API/main尚未安装新初次受理。同步纠正原class过时“combined fence是later ports”注释为现有Worker职责，没有重做已完成执行协议。
+
+首次实现完整 **2 failed、20 passed／55.76秒、exit1**（handle93221），两项因本Agent新测试误用from_artifact真实锁摘要，而formal_case既有样本固定声明a…测试制品，正确返回framework_dependency_artifact_unavailable；原日志保留，不能把制品拒绝当产品缺陷。对齐既有execution_lease测试的显式能力做法，新helper只匹配该样本实际binding.dependency_lock_sha256且全部正式writer默认false，不宣称真实release制品验收；同时补artifact错配/旧checkpoint reader/缺capability/外来lease四个拒绝反例，且五种原件漂移从宽泛异常加强为AgentSubmissionConflict。
+
+随后完整 **1 failed、25 passed／61.79秒、exit1**（handle2926）：候选后Task/marker丢失已正确抛AgentSubmissionConflict，新增测试正则用小写original而实际消息首字母为Original。修正为完整实际拒绝消息的精确匹配，不改产品或放宽异常类型，原失败保留；当前final-target完整文件进行中，尚未提交。两次测试装配/正则错误如实记录，不能用日志文件green名称代替实际结果。
+
+final-target完整文件已实际 **26 passed／62.59秒、exit0**，原handle68740退出及e2451-session-final-target.log保留。随后启动e2451-consumers.py串行九份完整文件，PG=1/其它live=0/diagnostics=1、清UV；每文件独立pytest进程、无-k/-x/自动重试，前置只读SELECT1/PING与前后全树原字节校验。原unified session36305持续持有，不因观察超时重启；没有新Docker/测试服务、外部对象或供应商调用。冻结src885=247a695e697026f6bd982f1fadc95fb9dd80aed55e3f2ddea8e0b34551cf14d6、tests717=3145ed86dc402be4e86ce57702026c1a1e37c3fcb04f4204935b7acfe6e8ba7c；冻结后产品/测试未再修改。
+
+当前前四完整文件实际exit0、无skip/deselect：initial_session26、原Admission59／101.48秒、task_input54／25.76秒、execution_lease31／62.99秒，共170 passed，后续Executor/Runtime/Dispatcher/正式HTTP/Worker契约仍进行中。目标26已包含在该批，不重复累计；未收齐静态及真实总退出前不提交，不把历史绿色代表当前余下文件。Python ruff/mypy再次find_spec均false，未安装未运行；原main/ExecutionService/前端/配置/依赖未改，正式初次上层受理仍待接入。
+
+### §245-1 完整回归、证据边界与提交出口
+
+上述同一原session36305已实际exit0。Agent_Server cwd，均执行`E:\MiniConda3\envs\Agent\python.exe -u -m pytest <下表文件> -q -rs --tb=short`，9份完整文件分别为独立进程；没有-k/-x、重试或跳过。以下来自该批原日志，而非先前target的耗时：
+
+| 完整文件 | 实际结果 | exit |
+| --- | --- | --- |
+| tests/test_controlled_case_initial_session.py | 26 passed／60.41秒 | 0 |
+| tests/test_controlled_case_admission.py | 59 passed／101.48秒 | 0 |
+| tests/test_controlled_case_task_input.py | 54 passed／25.76秒 | 0 |
+| tests/test_controlled_case_execution_lease.py | 31 passed／62.99秒 | 0 |
+| tests/test_controlled_case_executor.py | 30 passed／91.00秒 | 0 |
+| tests/test_controlled_case_runtime.py | 36 passed／90.36秒 | 0 |
+| tests/test_controlled_case_dispatch.py | 29 passed／124.20秒 | 0 |
+| tests/test_controlled_case_approval_http.py | 19 passed／81.81秒 | 0 |
+| tests/test_agent_v2_worker_contract.py | 353 passed／12.88秒 | 0 |
+
+合计 **637 passed，0 failed/skip/deselect**。同批`python -m compileall -q src tests`、`python -m pip check`及`git diff --check`实际exit0，pip报告No broken requirements found；Git仅提示既有Windows换行转换，不是检查失败。`e2451-consumers-process-exit.json`保存原句柄真实退出，`e2451-consumers-audit.json`核9个日志终态/摘要、每份前后以及当前src/tests原字节均等于上述冻结值；原Admission仅submit/_submit_sync变更、新增两个回执方法，既有测试定义未改，main/ExecutionService/SessionStore/capabilities/配置/CLI/前端/依赖未动。日志与审计在忽略目录保留，不提交敏感执行输出。ruff/mypy缺失的限制仍保留，未安装。
+
+本子步新增测试证明真实隔离PG/Redis上的原子提交、竞态、丢失回复、漂移拒绝与原回执窄读；该新增模块未执行图/模型/目标，完整消费者各自沿用既有官方SDK、本地合成模型或单元替身范围，不混称真实供应商/领域Runner。未启动新服务、未操作根chronyd/时钟或共享对象数据。用户已回传的根时钟身份/PHC配置见§242原事实，本节不重复解释为调时根因。
+
+| v4阶段／条款 → 记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3、§8.1、§9、§12.1/§13.3 H07 → §245-1 | controlled_case_admission与新initial_session完整模块；runtime-route-controls同步 | 真实22红测、两次测试装配/正则失误均保留；最终目标26及9完整文件637通过，静态3项通过 | 上层release/模型/固定输入准备、ExecutionService/HTTP首次受理及实际main/CLI任务待接入；归包含本段的独立4文件`【feat】原子提交正式用例会话并查回原受理`，实际SHA以Git及交付报告为准 |
+
+提交前精确核四文件及diff，新增测试只对确切路径force-add；原v3草稿仍保持SHA256 8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4且不暂存，全部.codex-logs排除。不推送/建PR。本子步可提交，不等同正式初次端到端或全v4完成；整体goal继续active。下一步复用release准备器支持正式LangGraph绑定，再接原Runtime.prepare_input与上层首次受理。逐模式、真实供应商/对象存储/领域Runner与E3/E4均继续保留，整体剩余粗估4–8周有效开发/验收，环境等待另计。

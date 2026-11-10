@@ -1507,6 +1507,24 @@ main/CLI仍不启用默认关闭的正式writer。HTTP本地真实事务/公共G
 lifespan/CLI端口装配与其各自替身/环境证据范围见§244；正式初次admission、
 实际main/CLI正式用例执行、真实供应商/领域Runner/对象存储及E3/E4另行验收。
 
+#### 正式初次受理的 Session 原子提交与回执查回（§245-1）
+
+`ControlledCaseAdmission.submit(..., new_session=...)`可接收服务端准备的空闲、
+专用新Session草稿；调用前捕获深副本，在原Task/预算/outbox/Attempt事务内复用
+现有create_session_in_transaction并保存唯一session.created事件。已有Session
+不被覆盖或收养；只有完全匹配的原受理可以幂等返回。候选创建、预算或后续写入
+失败时同事务回滚，不留下候选Session或第二套受理流程。省略参数保留原用法。
+
+`find_receipt(item_id, lease_token=..., capabilities=...)`只查原受理，不准备新材料。
+先按原Attempt/Task/outbox/输入/预算读取候选，检查显式格式/制品能力，再复用同一
+受理核验内核及锁序，在receipt-only范围重核原件；原outbox须FOR SHARE保持一致。
+候选后原件丢失时禁止进入首次写路径。它允许原身份在过期/取消后读取原回执，
+不授予执行权、不新建Session/Task/owner、不重置结果或刷新预算/lease。
+
+该端口为后续正式初次HTTP/Worker受理的前置，本节未安装新的上层路由或writer。
+真实PG原子性、并发/回复丢失/漂移及受影响消费回归范围见§245-1；不等同正式
+初次端到端、真实供应商/领域Runner或E3/E4验收。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

@@ -8,13 +8,17 @@ do not create a queue, claim a Worker lease or invoke the graph here.
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 import json
 import logging
+from uuid import NAMESPACE_URL, uuid5
 
 from src.application.test_runs.controlled_case_preparation import prepare_controlled_case_input
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.sqlalchemy_runtime import postgres_url
+from src.domain.models import SessionRecord
 from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
+from src.runtime.task_deferred import TaskDeferred
 from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, register_runtime_binding
 from src.schemas.agent_task import AgentTaskCommandV2, AgentTaskRecord
@@ -22,6 +26,7 @@ from src.schemas.controlled_case_admission import (
     CONTROLLED_CASE_ADMISSION_KEY, ControlledCaseAdmissionCheckpoint, read_admission_checkpoint,
 )
 from src.schemas.framework_model_call import FrameworkModelBudget
+from src.schemas.session import ExecutionEvent, SessionStatus
 
 
 logger = logging.getLogger(__name__)
@@ -32,7 +37,7 @@ class ControlledCaseAdmission:
 
     Caller prepares values outside locks. The original RunItem lease permits
     first admission only; an idempotent receipt is never execution authority.
-    AgentTask's own attempt and the combined execution fence are later ports.
+    AgentTask execution and its combined fence remain with the existing Worker.
     """
 
     def __init__(self, *, run_store, case_store, task_store):
@@ -45,7 +50,7 @@ class ControlledCaseAdmission:
             raise ValueError("Controlled case admission requires stores in the same PostgreSQL database configuration")
 
     async def submit(self, command: AgentTaskCommandV2, *, lease_token: str,
-                     model_budget: FrameworkModelBudget) -> AgentTaskRecord:
+                     model_budget: FrameworkModelBudget, new_session: SessionRecord | None = None) -> AgentTaskRecord:
         # frozen=True does not freeze nested JSON. Capture before yielding to a
         # thread, then use the strict readers rather than caller object aliases.
         original = command.case_execution_input or command.case_execution_reference
@@ -58,7 +63,8 @@ class ControlledCaseAdmission:
         try:
             command = AgentTaskCommandV2.model_validate(command.model_dump(mode="json", warnings="error"))
             budget = FrameworkModelBudget.model_validate(model_budget.model_dump(mode="json", warnings="error"))
-            receipt, reused = await asyncio.to_thread(self._submit_sync, command, lease_token, budget, audit)
+            options = {"new_session": deepcopy(new_session)} if new_session is not None else {}
+            receipt, reused = await asyncio.to_thread(self._submit_sync, command, lease_token, budget, audit, **options)
         except asyncio.CancelledError:
             # Cancelling to_thread's waiter does not cancel its SQL transaction.
             # Do not assert rollback; a retry must query the immutable receipt.
@@ -73,7 +79,72 @@ class ControlledCaseAdmission:
             extra={**scope, "task_id": receipt.id, "artifact_id": command.case_execution_input.asset_sha256})
         return receipt
 
-    def _submit_sync(self, command, lease_token, budget, audit):
+    async def find_receipt(self, item_id, *, lease_token, capabilities) -> AgentTaskRecord | None:
+        """Read a retained receipt without loading current materials or admitting work.
+
+        The first read is a candidate only. The original admission kernel then
+        locks/rechecks it in an existing-only scope, including its outbox.
+        """
+        scope = {"run_item_id": item_id, "operation": "formal_admission_receipt_read", "automatic_replay": False}
+        try:
+            candidate = await asyncio.to_thread(self._read_receipt_candidate, item_id, lease_token, capabilities)
+            if candidate is None:
+                return None
+            command, budget, delivery = candidate
+            receipt, _ = await asyncio.to_thread(self._submit_sync, command, lease_token, budget, {},
+                receipt_only_delivery=delivery)
+        except (Exception, asyncio.CancelledError) as exc:
+            logger.warning("controlled_case_admission_receipt_rejected", extra={**scope,
+                "error_type": type(exc).__name__, "recovery_reason": "original_admission_receipt_unsettled"})
+            raise
+        logger.info("controlled_case_admission_receipt_found", extra={**scope, "task_id": receipt.id,
+            "session_id": receipt.session_id, "binding_id": receipt.runtime_binding.binding_id})
+        return receipt
+
+    def _read_receipt_candidate(self, item_id, lease_token, capabilities):
+        if not lease_token:
+            raise ValueError("Original admission receipt requires its RunItem lease identity")
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT record FROM {self._runs._attempt_table} WHERE run_item_id=%s "
+                "ORDER BY attempt_no DESC LIMIT 1", (item_id,))
+            row = cur.fetchone()
+            attempt = self._runs._attempt_from_value(row["record"]) if row else None
+            cur.execute(f"SELECT * FROM {self._tasks._tasks} WHERE run_item_id=%s AND operation='case_execute'", (item_id,))
+            originals = cur.fetchall()
+            reserved = attempt is not None and attempt.checkpoint_key == CONTROLLED_CASE_ADMISSION_KEY
+            if not originals and not reserved:
+                return None
+            if len(originals) != 1 or not reserved or attempt.lease_token != lease_token:
+                raise AgentSubmissionConflict("Original admission receipt has no unique matching Task/Attempt")
+            if capabilities is None:
+                raise TaskDeferred("framework_case_admission_reader_unavailable")
+            checkpoint = capabilities.require_case_checkpoint_format(attempt)
+            original = originals[0]
+            payload = original["input_payload"]
+            if (checkpoint.task_id != original["id"] or not isinstance(payload, dict)
+                or set(payload) != {"case_execution_input"}):
+                raise AgentSubmissionConflict("Original admission receipt input or reservation changed")
+            asset = capabilities.require_case_input_format(payload["case_execution_input"])
+            cur.execute(f"SELECT stream,payload FROM {self._settings.database.postgres_task_outbox_table} WHERE event_key=%s",
+                ("agent_turn:" + original["id"],))
+            outbox = cur.fetchone()
+            if outbox is None or outbox["stream"] != self._settings.orchestration.agent_task_v2_stream:
+                raise AgentSubmissionConflict("Original admission receipt outbox is missing or changed")
+            delivery = capabilities.require_command_format(outbox["payload"])
+            capabilities.require_runtime_artifact(delivery.runtime_binding)
+            if (delivery.task_id != original["id"] or delivery.case_execution_reference is None
+                or delivery.case_execution_reference.run_item_execution_attempt_id != attempt.id
+                or delivery.case_execution_reference.input_sha256 != asset.asset_sha256
+                or any(getattr(delivery, key) != original[key] for key in ("operation", "session_id", "turn_id",
+                    "project_id", "request_id", "trace_id", "run_id", "run_item_id", "reference_id", "parent_task_id", "root_trace_id", "priority"))):
+                raise AgentSubmissionConflict("Original admission receipt delivery identity changed")
+            command = AgentTaskCommandV2.model_validate({**delivery.model_dump(mode="json", exclude={"case_execution_reference"}),
+                "case_execution_input": asset.model_dump(mode="json")})
+            budget = PostgresFrameworkModelCalls(self._settings)._policy(cur, command.runtime_binding.binding_id)
+            capabilities.require_model_ledger_format("budget", budget.model_dump(mode="json"))
+            return command, budget, delivery
+
+    def _submit_sync(self, command, lease_token, budget, audit, *, new_session=None, receipt_only_delivery=None):
         if command.operation != "case_execute" or command.case_execution_input is None:
             raise ValueError("Controlled case admission accepts only case_execute commands")
         asset, binding = command.case_execution_input, command.runtime_binding
@@ -96,6 +167,26 @@ class ControlledCaseAdmission:
         calls = PostgresFrameworkModelCalls(self._settings)
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, self._settings)
+            inserted = None
+            if new_session is not None:
+                if (not isinstance(new_session, SessionRecord) or new_session.id != command.session_id
+                    or new_session.project_id != command.project_id or new_session.status != SessionStatus.idle
+                    or new_session.messages or new_session.snapshot_count or new_session.event_count or new_session.state_revision
+                    or new_session.metadata.get("source") != "test_run_agent_execution"
+                    or new_session.metadata.get("run_id") != command.run_id
+                    or new_session.metadata.get("run_item_id") != command.run_item_id
+                    or any(new_session.metadata.get(key) for key in ("pending_turn", "turn_lease_token", "turn_lease_expires_at"))):
+                    raise ValueError("Controlled admission requires its empty dedicated original Session draft")
+                audit["recovery_reason"] = "initial_session"
+                inserted = self._tasks._sessions.create_session_in_transaction(cur, new_session)
+                if inserted:
+                    self._tasks._sessions.append_event_in_transaction(cur, new_session.id, ExecutionEvent(
+                        id=str(uuid5(NAMESPACE_URL, "controlled-case-session:" + new_session.id)),
+                        type="session.created", session_id=new_session.id, timestamp=command.created_at,
+                        request_id=command.request_id, trace_id=command.trace_id,
+                        payload={"title": new_session.title, "session_mode": new_session.session_mode.value,
+                            "runtime_mode": new_session.runtime_mode.value, "mode_key": new_session.mode_key,
+                            "project_id": new_session.project_id}))
             audit["recovery_reason"] = "original_execution_identity"
             # Existing cross-domain order: Session -> plan projection -> Item
             # -> original Attempt. No Run total row lock/promotion is needed.
@@ -123,7 +214,18 @@ class ControlledCaseAdmission:
                     or existing["input_payload"] != payload or existing["runtime_binding"] != binding.model_dump(mode="json")
                     or calls._policy(cur, binding.binding_id) != budget):
                     raise AgentSubmissionConflict("Controlled case receipt differs from its original admission")
+                if receipt_only_delivery is not None:
+                    cur.execute(f"SELECT stream,payload FROM {self._settings.database.postgres_task_outbox_table} "
+                        "WHERE event_key=%s FOR SHARE", ("agent_turn:" + existing["id"],))
+                    original_outbox = cur.fetchone()
+                    if (original_outbox is None or original_outbox["stream"] != self._settings.orchestration.agent_task_v2_stream
+                        or AgentTaskCommandV2.model_validate(original_outbox["payload"]) != receipt_only_delivery):
+                        raise AgentSubmissionConflict("Original admission receipt outbox changed during lookup")
                 return AgentTaskRecord.model_validate(existing), True
+            if receipt_only_delivery is not None:
+                raise AgentSubmissionConflict("Original admission receipt disappeared; lookup cannot admit work")
+            if inserted is False:
+                raise AgentSubmissionConflict("New controlled Session already belongs to another original intent")
             audit["recovery_reason"] = "original_execution_reservation"
             if (attempt.checkpoint_version or attempt.checkpoint_key is not None or attempt.checkpoint_payload
                 or attempt.checkpoint_at is not None or attempt.recovered_from_attempt_id is not None):
