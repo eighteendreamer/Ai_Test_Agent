@@ -297,6 +297,7 @@ async def test_rehashed_result_and_audit_do_not_replace_original_final_decision(
 async def test_retained_successor_reentry_is_read_only_and_cannot_use_first_execution_finalizer(terminal_result, monkeypatch):
     from src.application.testing.verification_service import VerificationService
     from src.runtime.framework_projection_source import lock_result_source
+    from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
     from src.runtime.controlled_case_results import asset_event_id
 
     t, p = terminal_result, terminal_result.p
@@ -311,6 +312,10 @@ async def test_retained_successor_reentry_is_read_only_and_cannot_use_first_exec
     assert first == second == t.outcome.result_asset and facts(p) == before
     with postgres_connect(p.h.settings) as conn, conn.cursor() as cur:
         with pytest.raises(TaskDeferred, match="case_approval_finalization_unavailable"):
+            lock_result_source(cur, p.h.settings, t.a.runtime_owner, controlled_case_native=native,
+                controlled_case_reader=ControlledCaseResultReader(p.s.h.tasks,
+                    approval_continuations=t.service, capabilities=t.caps))
+        with pytest.raises(TaskDeferred, match="framework_case_approval_result_unavailable"):
             lock_result_source(cur, p.h.settings, t.a.runtime_owner, controlled_case_native=native)
         cur.execute(f"SELECT count(*) AS n FROM {p.h.settings.database.postgres_event_table} WHERE id=%s", (asset_event_id(p.s.binding),))
         assert cur.fetchone()["n"] == 1
@@ -404,3 +409,29 @@ async def test_result_write_outcome_does_not_authorize_reexecution(pending_forma
     with pytest.raises(ContinuationLeaseLostError):
         await t.runtime.execute(t.a, executor=t.worker, resource_id="no-unknown-replay", fencing_token=4)
     assert len(p.requests) == 2 and len(p.effects) == 1 and (await p.s.h.tasks.get(t.a.id)).status == "running"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["freeze", "read", "projection"])
+async def test_live_approval_result_ports_keep_explicit_result_authority(terminal_result, operation):
+    from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+    from src.runtime.framework_projection_source import lock_result_source
+
+    t, p = terminal_result, terminal_result.p
+    caps = replace(t.caps, controlled_case_approval_result_available=False,
+        controlled_case_approval_finalization_available=True)
+    reader = ControlledCaseResultReader(p.s.h.tasks, approval_continuations=t.service, capabilities=caps)
+    native = t.outcome.graph_outcome.native_terminal
+    before = facts(p)
+    with pytest.raises(TaskDeferred, match="framework_case_approval_result_unavailable"):
+        if operation == "freeze":
+            await FrameworkRuntimeResults(p.s.h.tasks).freeze_controlled_case(t.a.runtime_owner,
+                runtime_result=t.outcome.runtime_result, native=native,
+                approval_continuations=t.service, capabilities=caps)
+        elif operation == "read":
+            await reader.read(t.a.runtime_owner, p.s.asset, native)
+        else:
+            with postgres_connect(p.h.settings) as conn, conn.cursor() as cur:
+                lock_result_source(cur, p.h.settings, t.a.runtime_owner,
+                    controlled_case_native=native, controlled_case_reader=reader)
+    assert facts(p) == before and len(p.requests) == 2 and len(p.effects) == 1

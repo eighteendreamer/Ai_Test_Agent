@@ -121,6 +121,9 @@ class FrameworkWorkerCapabilities:
         if (binding.runtime_kind == "langgraph" and operation == "case_execute"
             and self.controlled_case_available):
             return
+        if (binding.runtime_kind == "langgraph" and operation == "case_approval"
+            and self.controlled_case_approval_claim_available):
+            return
         if binding.runtime_kind != "deepagents":
             raise TaskDeferred("framework_runtime_kind_unavailable")
         if not self.deepagents_available:

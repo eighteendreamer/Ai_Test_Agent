@@ -374,7 +374,8 @@ class ControlledCaseSettlements:
         application/evidence checks. Neither call grants execution authority.
         """
         reader = self._result_reader(controlled_case_reader)
-        original, _, _, _, _ = reader.original_input_in_transaction(cur, owner, case, task)
+        resolved = reader.original_input_in_transaction(cur, owner, case, task)
+        original = resolved[0]
         _require(isinstance(original, ControlledCaseFinalizationTaskInputAsset),
             "Controlled settlement has no original finalization input")
         if native is None:
@@ -382,8 +383,8 @@ class ControlledCaseSettlements:
 
             proof = checkpoint.runtime_result_asset.runtime_result.state["model_response_summary"]["native_terminal"]
             native = read_native_terminal_original(cur, self._tasks._settings, owner, proof, original.graph_input)
-        result = reader._read_originals_in_transaction(
-            cur, owner, original, native, case, task)
+        result = reader._read_resolved_originals_in_transaction(
+            cur, owner, original, native, case, task, resolved)
         require_retained_case_asset(cur, self._tasks._settings, owner, original, checkpoint,
             FrameworkRuntimeResult.from_result(result).model_dump(mode="json"))
         source = ControlledCaseProjectionSource(case, owner, checkpoint)

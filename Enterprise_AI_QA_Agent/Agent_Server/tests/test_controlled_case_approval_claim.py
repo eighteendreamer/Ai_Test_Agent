@@ -166,7 +166,7 @@ async def test_format_support_never_opens_default_claim_or_dispatch(pending_form
         monkeypatch.setattr(p.s.h.resources, "acquire", forbidden)
         dispatcher = AgentTaskDispatcher(p.h.settings, p.s.h.tasks, p.s.h.sessions, p.s.h.resources,
             framework_capabilities=claim_caps())
-        with pytest.raises(TaskDeferred, match="framework_runtime_kind_unavailable"):
+        with pytest.raises(TaskDeferred, match="framework_case_execution_port_unavailable"):
             await dispatcher.handle_v2(QueuedTask("isolated", raw), worker_id="default")
     assert facts(p) == before and len(p.requests) == 1 and p.effects == []
 

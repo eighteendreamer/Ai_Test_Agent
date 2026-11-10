@@ -12218,3 +12218,310 @@ Agent解释器、cwd=Agent_Server；每pytest前ProcessOnly清UV、PG=1/其它li
 根因修复实际提交`b63596ee248b42486d3930a76892cd519ba1222f`，随后直接用该revision调用真实archive_release、verify_release、当前检出require_installed_release，以及新隔离目录restore_release/require_installed_release，命令实际exit0。`.codex-logs/e241-committed-release-check.json`与原日志保存：归档SHA256=`0c100382180f62bf6bbcf254b86963d302f00cfb87213cc7e02fae416078d672`、3293038字节、manifest清单1059项；uv.lock原始字节与当前和恢复目录完全相同，SHA256=`d515518eef9560b95f9575729adfa2e284d6ec801cd233933d334d6cb18a0a9d`。归档保留generation源码与checkpoint14/repark2格式；当前和恢复两处原安装校验通过，generation writer默认false。先前e240的错误归档与失败证据保留，不通过重写历史制品抹除失败。
 
 提交后src/tests摘要仍与§241冻结值一致，工作区只有用户v3原改动；无pytest/测试子进程残留。此处是**已提交公开源码制品＋使用当前Agent解释器的隔离源码恢复/环境定义核验**，没有下载/重建依赖环境、部署生产或运行目标，双制品与一致备份恢复的完整v4出口仍待完成。交付映射：v4 §14.1/§14.3 → §241 → 唯一公开blob导出器原字节修复 → 2红/39绿/含7新增的5文件146绿及静态/字节冻结 → b63596ee2 → 当前检出和隔离恢复安装核验通过；§240新审批批次仍由870e7e4ea及其独立82文件证据证明。最后仅追加本实测记录并精确提交文档，不混入用户v3，不push/PR。整体goal仍active；后续审批原producer/新代际独立故障窗、生产装配/main lifespan、真实供应商/领域Runner、未知效果安全继续、其它模式、双制品/一致备份与E3/E4/性能等未完成；余量仍粗估4–8周有效开发/验收，环境和人工等待另计，不保证日历完成日期。
+
+## §242　原审批 producer 的共享 Dispatcher 接线与真实强杀边界（v4 §7.3／§10／§13.3 H03–H07；实施中）
+
+续接§240–241及最终文档commit `d58c4b0eb`。上一目标轮为实质进展，不是等待或无进展。先核Git只有用户v3原改动、无运行pytest/测试子进程；原v3 SHA256仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不改/不暂存。新一轮不修改时钟/chronyd、不trace、不重启服务、不付费/升级依赖，不开生产路由。原P0消息顺序根因见§54，当前冻结字节的最近验证见§240，不重写旧失败历史。
+
+### 查证与实施方式
+
+既有`test_controlled_case_approval_wait_process.py`只强杀首次case_execute停车，`test_controlled_case_approval_recovery_process.py`强杀的是原Assessment之后的仅结算恢复producer，不是执行决定/工具/图的新审批producer。Dispatcher还将case_approval送入普通capability拒绝，没有受控审批执行装配。不能在进程夹具自造consumer跳过Dispatcher，再宣称原Worker验收；因此先以真实RedisTaskWorker→Dispatcher→受控Runtime写红测，再复用现有`_handle_controlled_case`。依据原case执行monitor/post-drain组合、专用continuation.claim及原repark/settlement ACK → 只新增操作选择、装配preflight/claim委托和receipt路由，不新建调度循环、恢复状态机或RunItem。
+
+真实`case_approval`显式装配要求同capabilities/原Task store、专用continuation/repark、Executor、Session finalizer、Assessment及唯一settlement；所有相关写能力默认仍false，不因新路由自动开启。新批次能力按§240保持显式门控。原case handler统一资源monitor、先owner刷新再Runtime、返回后停车/结算ACK和清理。结束指标task_type使用实际operation。main/CLI无新端口装配。
+
+红测`e242-approval-dispatch-red.log` **1 failed、17.85秒**，真实Worker只因capability未支持case_approval而processed0；首接线`e242-approval-dispatch-first.log` **1 passed、18.19秒**。资源不足反例`e242-resource-admission-red.log` **1 failed、27.06秒**：旧case流程先双owner claim再取资源，失败后通用defer明确不允许case_approval，导致原queued/停车态已改变。根因不是缺catch，而是资源准入顺序：审批先取Redis逻辑准入，再调用专用claim；资源不足保持原queued/Task attempt0/原停车事实，释放后才claim一次。case_execute既有顺序不改。两项核心`e242-approval-dispatch-core.log` **2 passed、33.11秒**。
+
+### 装配反例、终态ACK与原件read修复
+
+12项缺端口/写能力/reader/不同capabilities反例首轮`e242-preflight-red.log`实际12通过，但小怪只在forbidden中抛错：Dispatcher会转TaskDeferred，不能由processed0证明方法未被调用。补显式调用计数后，单项`e242-capability-mismatch-red.log` **1 failed、13.39秒**，确实已触及资源；preflight同步核Executor与本次Dispatcher cap相同。没有靠异常吞掉或只看返回码报绿。
+
+同一完整新代际A→C→正式结果/ACK测试先证明结算成功，但关闭result writer后的ACK拒绝。`e242-producer-dispatch-bridge.log` **2 failed、14 passed、237.89秒**包含这项真实问题及下一段夹具超时。根因是`ControlledCaseResultReader.original_input_in_transaction`把“创建result能力”用于已有9–13历史原件读；改为只在7/8/14→9新建边界要求result writer，已有9–13仍完整核native、retained asset、决定、工具材料、事件和所有历史停车原件。缺原件/不兼容仍拒绝。终态路由不依赖Executor在线，不构造新Runtime owner。修正后组合`e242-dispatch-terminal-reader.log` **16 passed、243.53秒**，为15项完整Dispatcher专项＋1个首次真正独立B强杀后新A Worker结算场景；不是全部进程矩阵。
+
+### 真实进程夹具与中间失败
+
+新轻入口沿`framework_worker_diagnostics`在重导入前记录原bounded诊断，子进程仅接受已授权隔离Settings、本地模型配置和原outbox wire，不从父进程借lease/owner。使用真实spawn、RedisTaskWorker/PEL、同一Dispatcher、官方固定LangGraph/模型适配器、PG saver/工具/决定/RunItem账本，handler只写Redis单次效果见证和本地证据。父进程负责HTTP fixture、在B工具等待期间经原submit受理A并证明不能并行claim；commit后强杀完成原process kill/join再启动全新只读Worker，禁止新owner/claim/资源获取/模型/工具和所有写者，并以Redis forbidden计数证明拒绝未被异常包装掩盖。资源按实际TTL/reaper退休，不伪造他人lease。
+
+首进程`e242-producer-first.log` **1 failed、39.66秒**，夹具对活跃monitor下的全部DB摘要作不变断言；真实合法续租会更新Session/owner expiry及RunItem expiry/update clock。第一修正只去嵌套record的时钟，遗漏RunItem物理列，`e242-producer-core.log` **1 failed、47.55秒**；查原`_write_item`同步列/record后，仅在**活跃续租窗口**比较所有完整行去除这几份明确可变时钟，不删工具/消息/审批/事件/Task/Attempt内容，native全量仍逐字节比较。强杀后的全部只读比较仍原完整facts，不作时钟排除。
+
+随后`e242-producer-heartbeat-oracle.log` **1 failed、50.68秒**：小怪给父进程终端Runtime开启generation writer却没装repark port，被已有正确preflight拒绝。改为真正新A进程沿同Dispatcher执行正式回执/Assessment/settlement。`e242-producer-fresh-a.log` **1 failed、64.49秒**是只创建PG/outbox的A但没往真实Redis测试流投递；补投递后，bridge日志中的另一失败是子进程仍活跃、完整finalizer/Assessment/历史ACK超过父50秒观察窗。保留同一个存活handle做最多150秒有界等待，不重启、不放宽产品TTL或网络参数；冷启动和完整消费不是停车reader的同一耗时。
+
+扩为同批次B/A和新代际A/C两种原producer×7真实强杀位置：after_claim、before_progress、progress事务内、progress提交回复前、repark事务内、repark提交回复前、Redis ACK前。原`e242-producer-full.log` **4 failed、10 passed、748.20秒**；四失败均在progress已提交/repark事务未提交的真实进程死后，原`observe_expired`持久recovery_required再读保留材料。`ControlledCaseApprovalProgress._source`复用首次wait的`_worker_fact`只读取claimed/running/completed事件前缀，遗漏实际非returned的recovery_required，导致`Worker activity differs from its durable attempt state`。这次不是oracle错误，而是产品读路径截断权威journal；依据已存在的`read_approval_worker_original`完整原件reader替换该前缀读，仍核原physical Worker、唯一claim和epoch，不将失租当returned/停车或授予重跑。该14项完整矩阵以新日志`e242-producer-complete.log`继续验证，尚待终态。
+
+本节尚未提交；最终扩大消费矩阵/静态/字节冻结/精确commit待上述真实进程终态后执行，不用§240或单个绿色覆盖。非提交停车窗口保留PEL和原Task/Attempt（running失租后仅原观察变recovery_required），不自动继续图；显式材料后继/未知外部效果继续仍待完整v4其余出口。完整goal保持active，生产装配/main lifespan、真实供应商/领域Runner、双制品/一致备份、其它模式和E3/E4/性能未完成；余量仍粗估4–8周有效开发/验收，环境和人工等待另计。
+
+### 新原producer完整14项终态与共享消费冻结
+
+`e242-producer-complete.log`已终态，实际 **14 passed、949.49秒、exit0，无skip/deselect**；7个位置均分别以真实同批次B→A和新代际A→C执行。commit前窗口不冒充返回：Task/Attempt和PEL保持，running失租后仅原已授权观察记录recovery_required；已留存progress/新generation在完整journal核验后只读可得，不授予图/工具重跑。commit后窗口，writer全关/无Executor/禁止所有写者的新Worker只读确认同一停车receipt，重复原wire不新增模型/工具/业务行、PEL清零；之后另一个全新进程接续原排队A（或新C），沿真实Dispatcher/Runtime/finalizer/Assessment/正式结算完成，旧B/A原生产者和同一正式逻辑Attempt均保留。Redis效果见证分别精确为b.py→a.py或a.py→c.py，各call/job唯一且各一次；本地HTTP分别2/3次，父handler从未执行子进程工具。
+
+这里实际验证的是进程强杀、PG事务回滚/原件、Redis PEL/重投、已有已停车兄弟/新批次继续；不是未提交停车材料的失租后继继续实现，也未证明真实外部命令停止/供应商幂等，更不把内部submit当成已部署HTTP202路由。原14项失败日志/完整journal根因与修正都保留；不把这轮新强杀范围冒充全部H04/H05最终窗口已齐。
+
+源码/测试在扩大矩阵前冻结，原Python ordinal相对POSIX路径/NUL/原字节/NUL摘要：src885文件`d99012d9638ee5fa511ce9f3734fd663b3c7770ca114b59151e45fb4b466c659`，tests712文件`5edafbad0452c7f212b9bd6695469de0054e61534d06e0a3c990a93ac60cfcc9`。正确Agent_Server cwd compileall、pip check已exit0；diff --check通过，ruff/mypy未装未跑。最终清单`.codex-logs/e242-affected-files.txt`162个完整文件，为§237共享Dispatcher/monitor全消费155文件、§240审批/发布消费新增及本轮两项专项去重并集；manifest `e242-matrix-manifest.jsonl`逐文件独立进程串行、无自动重试、不-k/-x，实际每次清UV/PG=1/其它live=0/diagnostics=1/UTF8。矩阵正执行，尚无终态；源码tests不再修改，不沿用前轮绿色支持本轮共享Dispatcher字节。
+
+### P0 当前源码复验（2026-11-10）
+
+对应v4 §8.3／§15 P0，历史真实差异、根因及原修复仍以§54为准。本轮确认运行环境仍为LangGraph 1.2.12、langgraph-checkpoint-postgres 3.1.2、Deep Agents 0.7.13、langchain-core 1.6.10；没有改依赖。当前源码的纯读行顺序断言执行：`tests/test_framework_delta_replay_order.py::test_pinned_read_shape_sorts_paths_then_task_ids_then_numeric_indexes`，**1 passed，8.72秒**。原失败分支按当前测试参数`denied + reconcile_after_commit`重跑：`tests/test_framework_approval_recovery.py -k 'separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling and denied and reconcile_after_commit'`，**1 passed、30 deselected，51.04秒**。这是当前源码上的单个真实审批恢复分支复验，不是完整审批文件或P0矩阵通过；完整严格消息字段漂移和其他合法分支的证明仍按§54已提交回归及当前后续矩阵分别核验，不合并测试数量。
+
+本次P0复验与§242矩阵并行，但fixture使用独立PostgreSQL/checkpoint命名空间及Redis前缀；未启动/清理服务。至本记录追加时，§242消费矩阵前21项各自exit0，第22项`tests/test_controlled_case_approval_recovery.py`仍运行且尚未写出终态；故本节实现尚不提交，不能以P0单例或原producer 14项、恢复process 16项绿色代替162文件矩阵最终审计。后续仅在矩阵终态后进行清单/日志审计、静态与源码字节核对、精确提交；v3原改动继续排除。
+
+### 消费矩阵逐项取回（2026-11-10）
+
+第22项`tests/test_controlled_case_approval_recovery.py`现已终态：**36 passed，2032.47秒，exit0**，日志`.codex-logs/e242-matrix-022-test_controlled_case_approval_recovery.log`，manifest行记录唯一文件与退出码。前22/162项目前均exit0；没有把它们累计成整组结论。矩阵已按原脚本进入第23项`tests/test_controlled_case_approval_repark.py`，该项日志目前仍为0字节、进程在运行；源码/测试继续保持冻结，本步仍未提交。
+
+第23项随后终态为 **27 passed，237.15秒，exit0**。第24项`tests/test_controlled_case_approval_result_history.py`保留真实失败：**24 passed、1 failed，396.49秒，exit1**，具体为`test_consumed_parking_cannot_bypass_explicit_ports_and_format_limits[disabled]`未得到预期`TaskDeferred`；日志`.codex-logs/e242-matrix-024-test_controlled_case_approval_result_history.log`及manifest失败行保留。源码显示`ControlledCaseResultReader.original_input_in_transaction`当前仅按checkpoint版本9–13豁免result能力，且同一入口既供普通`FrameworkRuntimeResults.load`，也供结算ACK。v4／§242要求的窄豁免是已核终态投递的只读ACK；是否需要把该权限收窄到终态ACK调用上下文，作为本次红测的根因调查项。矩阵在不重试该文件的前提下继续至第25项；在162项原冻结矩阵终态前不改`src/tests`。
+
+### 第24–25项失败与共同根因（2026-11-10）
+
+第25项`tests/test_controlled_case_approval_result.py`也终态失败：**39 passed、1 failed，603.40秒，exit1**，节点`test_codec_read_support_never_grants_approval_result_access[disabled]`，期望关闭能力时`TaskDeferred`但未抛；原日志`.codex-logs/e242-matrix-025-test_controlled_case_approval_result.log`和manifest失败行保留。两项独立文件的负例均通过普通`FrameworkRuntimeResults.load_controlled_case`读取仍由原运行owner持有的留存结果，使用`successor_caps()`（result writer关闭）；共同原因不是缺结果，而是版本9–13读许可在共享`original_input_in_transaction`中无条件放行，没有区分普通结果读取与结算ACK。
+
+设计出口据v4 §7.3／§9.4及§242现有ACK核验链：普通`load/freeze`继续要求显式result能力；只有结算代码先核完终态Task/Attempt、RunItem、原结算receipt及审计，再沿共享原件校验读取时，才允许读取已有9–13结果。保持失败断言；补强现有终态ACK正例显式关闭result writer，证明该窄路径仍只读可完成。依据 → 采用：本地`Agent测试专项.html`的幂等行（约644、1029）和`Agent轨迹与协议鲁棒性.html`关于轨迹/权限/幂等与超时的章节（约150、842）要求校验过程及效果 → 保留能力关闭负例，并单独证明ACK正例的唯一终态/无副作用，不以结果可读单测代替业务授权。
+
+至此矩阵25/162文件终态：23项exit0、2项exit1；第26项`tests/test_controlled_case_approval_runtime.py`运行中。失败没有自动重试或覆盖；`src/tests`仍按原快照冻结，根因已定位，修复及红绿回归待全矩阵取回后执行。
+
+### 消费矩阵继续取回（2026-11-10）
+
+第26项`tests/test_controlled_case_approval_runtime.py`：**46 passed，233.88秒，exit0**。第27项`tests/test_controlled_case_approval_settlement.py`：**49 passed，2143.77秒，exit0**。该文件的终态ACK正例关闭settlement/finalization/assessment及执行能力，但没有关闭`controlled_case_approval_result_available`；故不覆盖第24–25项result能力为false时普通load必须拒绝、同时终态ACK应仍可读的契约，后续补强该断言。
+
+矩阵第27项结束后累计27/162项：25项exit0、2项exit1；manifest已进入第28项`tests/test_controlled_case_approval_state.py`，当前运行中。第24–25项失败及其日志保留，未重试；`src/tests`冻结状态不变。
+
+第28项`tests/test_controlled_case_approval_state.py`终态 **36 passed，179.28秒，exit0**。累计28/162项中26项exit0、2项exit1；第29项`tests/test_controlled_case_approval_submission.py`已启动。现阶段不将后续绿灯解释为覆盖或修复第24–25项的失败。
+
+第29项`tests/test_controlled_case_approval_submission.py`终态 **66 passed，192.50秒，exit0**；第30项`tests/test_controlled_case_approval_successor.py`终态 **42 passed，441.24秒，exit0**。累计30/162项：28项exit0、2项exit1；第31项`tests/test_controlled_case_approval_wait_ack.py`运行中。两条result能力负例失败仍保留，尚未重跑或修复。
+
+第31项`tests/test_controlled_case_approval_wait_ack.py`：**36 passed，172.58秒，exit0**；第32项`tests/test_controlled_case_approval_wait_process.py`：**6 passed，174.37秒，exit0**。累计32/162项终态：30项exit0、2项exit1；第33项`tests/test_controlled_case_approval_wait.py`运行中。当前绿色项只证明各自消费文件，不覆盖第24–25项权限范围负例。
+
+第33项`tests/test_controlled_case_approval_wait.py`：**34 passed，135.80秒，exit0**；第34项`tests/test_controlled_case_assessment_reconciliation.py`：**30 passed，234.48秒，exit0**。累计34/162项终态：32项exit0、2项exit1；第35项`tests/test_controlled_case_assessment.py`运行中。未因这两项无关绿灯改写result capability负例。
+
+第35项`tests/test_controlled_case_assessment.py`：**42 passed，315.22秒，exit0**；第36项`tests/test_controlled_case_completion_boundary.py`：**33 passed，61.27秒，exit0**；第37项`tests/test_controlled_case_dispatch.py`：**29 passed，140.63秒，exit0**。累计37/162项：35项exit0、2项exit1；第38项`tests/test_controlled_case_execution_lease.py`运行中。后续消费仍在验证中，不据当前累计绿灯提交或宣称全组通过。
+
+第38项`tests/test_controlled_case_execution_lease.py`：**31 passed，75.06秒，exit0**；第39项`tests/test_controlled_case_executor.py`：**30 passed，109.47秒，exit0**；第40项`tests/test_controlled_case_finalization.py`：**31 passed，223.93秒，exit0**。累计40/162项：38项exit0、2项exit1；第41项`tests/test_controlled_case_graph_input.py`运行中。
+
+第41项`tests/test_controlled_case_graph_input.py`：**60 passed，86.33秒，exit0**；第42项`tests/test_controlled_case_graph.py`：**24 passed，57.99秒，exit0**；第43项`tests/test_controlled_case_lease_reconciliation.py`：**74 passed，81.49秒，exit0**。累计43/162项：41项exit0、2项exit1；第44项`tests/test_controlled_case_memory_reconciliation.py`运行中。
+
+第44项`tests/test_controlled_case_memory_reconciliation.py`：**38 passed，421.00秒，exit0**；第45项`tests/test_controlled_case_native_reader.py`：**26 passed，56.94秒，exit0**。累计45/162项：43项exit0、2项exit1；第46项`tests/test_controlled_case_pending_approvals.py`运行中。
+
+第46项`tests/test_controlled_case_pending_approvals.py`：**36 passed，147.25秒，exit0**；第47项`tests/test_controlled_case_projection_parts.py`：**32 passed，164.21秒，exit0**。累计47/162项：45项exit0、2项exit1；第48项`tests/test_controlled_case_recovery_settlement_process.py`运行中。
+
+第48项`tests/test_controlled_case_recovery_settlement_process.py`：**3 passed，93.77秒，exit0**；第49项`tests/test_controlled_case_recovery_settlement.py`：**35 passed，306.94秒，exit0**。累计49/162项：47项exit0、2项exit1；第50项`tests/test_controlled_case_result_asset.py`运行中。
+
+第50项`tests/test_controlled_case_result_asset.py`：**27 passed，118.30秒，exit0**；第51项`tests/test_controlled_case_result.py`：**36 passed，145.71秒，exit0**。累计51/162项：49项exit0、2项exit1；第52项`tests/test_controlled_case_runtime_repark.py`运行中。result consumer中的其他绿灯不覆盖第24–25项被明确触发的能力关闭负例。
+
+### 矩阵中断审计与续跑（2026-11-10）
+
+初始矩阵runner在manifest index 56后不再存在；完整manifest显示56项均有逐项退出记录和汇总日志：**53项exit0、3项exit1**，无缺日志/汇总。失败为index 11、24、25；index 24/25是result能力关闭时普通load越权，index 11是旧dispatcher测试的错误原因期望：capability显式开放claim但未装配`ControlledCaseRuntime`时，当前实现返回`framework_case_execution_port_unavailable`，而旧断言期待`framework_runtime_kind_unavailable`。claim/begin/finish/resource acquire均由测试替身禁止且未触发，数据库事实、模型请求和业务效果断言保持不变；这是原因字符串契约过期，不是发生了owner/claim。
+
+index 57原日志`e242-matrix-057-test_controlled_case_settlement_dispatch.log`为0字节且manifest无该项，作为无终态的中断记录保留。新增忽略文件`.codex-logs/e242-resume-matrix.ps1`先校验受影响文件数162及现有manifest严格连续匹配1–56，再从首个无终态index 57继续；每次续跑日志使用新run id，已完成文件不重跑。PowerShell语法检查通过。隐藏续跑PID 36868于13:33启动，runner stdout/stderr分别为`e242-resume-20261110T133347.stdout.log`／`e242-resume-20261110T133347.stderr.log`；启动时ProcessOnly环境清理输出removed variables/dead paths均为空、system scope未改。续跑已进入index 57，原src/tests仍冻结。待矩阵完整取回后修正index 11的测试原因断言（保留所有禁止调用/无副作用断言）、修复index 24/25的普通load与ACK权限作用域，再跑受影响消费回归。
+
+更正：本节前面的P0复验段落曾记“前21项各自exit0”；那是依据当时不完整查看的manifest尾部/部分日志作出的错误累计，后来完整审计发现index 11为exit1。该时间点记载保留为历史，不作为验收结果；从此处起矩阵数量均以完整manifest为准，index 11失败按上文单独记录。
+
+续跑run id `20261110T053347Z-36868`已取回index 57–60且均exit0：`test_controlled_case_settlement_dispatch.py` **31 passed／271.15秒**、`test_controlled_case_settlement_process.py` **3 passed／90.11秒**、`test_controlled_case_settlement_protocol.py` **33 passed／6.37秒**、`test_controlled_case_settlement_recovery_process.py` **2 passed／50.93秒**。这些新日志以`e242-resume-20261110T053347Z-36868-`为前缀，manifest已连续到60；全组截至此刻60/162项，57项exit0、3项exit1。index 61为`tests/test_controlled_case_settlement_recovery.py`，续跑中；旧index 57空日志及初始runner输出/错误记录均保留。
+
+续跑index 61 `tests/test_controlled_case_settlement_recovery.py`：**30 passed，249.61秒，exit0**，日志`e242-resume-20261110T053347Z-36868-061-test_controlled_case_settlement_recovery.log`。manifest连续到61；累计58项exit0、3项exit1，index 62继续运行。
+
+续跑index 62 `tests/test_controlled_case_settlement.py`：**59 passed，454.46秒，exit0**，日志`e242-resume-20261110T053347Z-36868-062-test_controlled_case_settlement.log`。manifest连续到62；累计59项exit0、3项exit1，index 63`tests/test_coordinator_durable_children.py`运行中。
+
+续跑index 63 `tests/test_controlled_case_task_input.py`：**54 passed，35.11秒，exit0**；index 64 `tests/test_coordinator_durable_children.py`：**28 passed，71.01秒，exit0**。manifest连续到64；累计61项exit0、3项exit1，index 65`tests/test_framework_application_projection.py`运行中。
+
+续跑index 65 `tests/test_framework_application_projection.py`：**51 passed，196.02秒，exit0**。manifest连续到65；累计62项exit0、3项exit1。后续精确顺序依manifest为：index 66`tests/test_framework_approval_asset_gap_recovery.py` **29 passed，450.77秒，exit0**；index 67`tests/test_framework_approval_batch_projection.py` **16 passed，59.49秒，exit0**；index 68`tests/test_framework_approval_continuation.py` **19 passed，65.80秒，exit0**。此前续跑入口输出曾把仍在运行的index 66误读为batch projection；以manifest校验后已纠正，三项退出记录均无缺失。当前manifest至68，累计65项exit0、3项exit1；index 69`tests/test_framework_approval_graph_input.py`运行中。
+
+### 原162文件终态、P0与skip审计（2026-11-10）
+
+前几次goal turn只有等待工具和状态陈述，没有核验进程，属于无进展，不是已验证等待。本次实际重读Git、manifest和原runner进程，沿同一存活runner继续取回，未重跑已有终态文件。原矩阵最终manifest连续1–162，逐文件路径/日志唯一且每份仅一条pytest汇总，审计保存`.codex-logs/e242-original-matrix-audit.json`：**5115 passed、3 failed、21 skipped、1 warning，159文件exit0、3文件exit1**；无deselected。三失败为index11的Dispatcher旧错误原因预期、index24/25的普通result读取能力越界。审计问题清单为空；原src885/tests712摘要仍精确等于§242冻结值。首次audit shell组合在成功审计后查询已经退出的runner而返回exit1；随后只读复核审计JSON实际exit0，不把该shell尾命令当作pytest失败或重跑原矩阵。
+
+当前冻结字节中的P0完整文件：approval recovery **31 passed／384.82秒**，Delta replay **7 passed／20.43秒**，native terminal **28 passed／66.62秒**；仍有完整messages身份/内容/顺序/metadata校验。它们是上述162文件的子集，不另加到5115。原21 skip按实际日志：MySQL只读受理4、配置live供应商2、P5扩展13、内存backend不适用的PostgreSQL事务/进程变体2。供应商/P5未擅自开启，不能计通过。本次另核现有MySQL为loopback且监听可用，读取既有`test_framework_mysql_submission.py`的SELECT-only/禁止initialize及HTTP fixture后，独立完整文件`e242-mysql-live-read.log`开启PG=1/MySQL=1、其它live=0：**14 passed／149.53秒，exit0，无skip**，真实既有模型表只读前后摘要不变、隔离PG受理且无供应商HTTP；不修改原162中的4 skipped，不把它算作付费供应商验收。
+
+### 普通live结果入口与历史ACK分权的TDD收敛（v4 §7.3／§9.4）
+
+在改源码前，当前两条真实失败节点重新完整选中执行，`e242-live-result-red-current.log` **2 failed／43.51秒**，均为关闭result能力后未抛TaskDeferred。补充freeze/read/projection反例最初放在冻结树外，先因既有测试使用顶层导入而collection error，再因未导出prepare_domain fixture产生3 setup errors；这两份临时脚手架失败日志保留，不能算产品红测。放回已有result测试模块并复用真实fixture后，`e242-live-authority-red.log` **3 failed、1 passed／146.77秒**：三种普通live入口都因未抛能力拒绝失败，显式关闭result writer的终态ACK正例仍通过。
+
+依据 → 问题 → 采用：现有`_lock_running_source`统一锁原live双owner/Task，而原settlement的`_terminal_materials`及失租读取各自验证其scope后才调用共享原件reader → 原9–13格式可读性不能授予普通live result权限 → 只在这个唯一live入口补显式result能力检查，正常load/freeze/read/投影共用；既有历史9–13原件仍由结算/失租scope读取，不复制投影/恢复分支、不加skip-owner参数。原native、决定、ToolJob、根预算、历史repark及retained asset验证全部保留。index11只将精确错误原因断言同步为`framework_case_execution_port_unavailable`，原禁止claim/begin/finish/resource及无副作用断言不变。
+
+目标`e242-live-authority-green.log`实际 **7 passed／197.01秒、exit0，无skip/deselect**：两原失败、三新增live反例、writer-off ACK和Dispatcher原因精确断言。独立producer的只读夹具进一步关闭首次执行/state/result/finalization/assessment/settlement等写能力，保留原历史reader所需的successor格式能力及真实禁止写方法计数；不能将此前仍开启部分能力的夹具称为所有能力关闭。路由说明同步普通live与scope-only历史读取边界。
+
+修复后新冻结`.codex-logs/e242-final-frozen-before.jsonl`：src885=`81ccd23d0dc64922661041ff18bad51c49863d8e1715926f069c257763408946`，tests712=`95b57736d46e680d676998b9f6e87acfbf89ff43e387c0698d956c6c21fbc18f`。15个完整消费文件清单`e242-final-consumers.txt`和逐文件manifest`e242-final-consumer-manifest.jsonl`已启动，无自动重试、不-k/-x；PG=1/其它live=0/diagnostics=1，每次清进程UV。首次启动命令因Get-Location对象无Parent.Path未创建进程，修正为绝对路径后隐藏runner PID53148实际启动，stdout/stderr独立保存。当前尚在回归，未先称通过或提交；只有终态后再核静态/前后摘要/暂存范围并提交§242相关文件，用户v3与日志排除。
+
+### 修复后完整消费回归的首个失败（2026-11-10）
+
+实际核验PID53148及其pytest子进程后继续沿原runner取回，没有重复启动。首文件`e242-final-001-test_controlled_case_approval_result.log`终态为 **42 passed、1 failed，710.82秒，exit1**。失败节点`test_retained_successor_reentry_is_read_only_and_cannot_use_first_execution_finalizer`调用`lock_result_source`时未提供审批reader：默认reader的capabilities为None，新增普通live结果检查先拒绝`framework_case_approval_result_unavailable`，原断言要求后续的`framework_case_approval_finalization_unavailable`。没有发生投影越权；这是新增result门与既有finalization端口拒绝的优先顺序差异，仍须审查并验证，不能把此文件称为绿色或删除原断言。后续测试将分别明确未装reader和具result权限但无finalization权限的入口，验证两项拒绝及完整事实不变，不能仅放宽错误匹配。现有15文件继续以冻结字节执行，结束前不改src/tests。
+
+本次正确Agent_Server cwd再次实际执行`python -m compileall -q src tests`及`python -m pip check`，均exit0，后者输出No broken requirements found；ruff/mypy的find_spec均false，未安装未执行。全工作区`git diff --check`通过，换行提示不是检查失败。三个新增§242测试/进程辅助文件被父仓库通配ignore覆盖，提交时仅对这三份精确force-add；用户v3和全部日志继续排除。
+
+下一依赖的只读查证：main.py现有首次ControlledCaseRuntime装配缺审批continuation/repark端口；CLI在lifespan后安装自身能力，不能把夹具显式装配当作生产装配已完成。现有生产验收`tests/test_execution_worker_cli.py::isolated_runtime`不启动容器，要求显式独立Redis并分配新PG数据库/专属MySQL表，保留最终证据后仅清理自产资源；当前进程没有QA_ISOLATED_RUNTIME_REDIS_URL，不据已运行Docker便擅用共享Redis启动完整lifespan。此项只是下一子步的环境审查，尚未修改main/CLI，也不扩大§242完成范围。
+
+### 精确权限反例候选的独立验证（2026-11-10）
+
+已审阅并精确暂存本节14文件，包括三个父仓库ignore覆盖的新进程/Dispatcher测试；程序化核对暂存集合恰好这14份，v3与日志排除，cached diff --check通过，src/tests摘要仍等于本轮冻结值。没有提前commit。
+
+不修改运行中的测试树，将完整`test_controlled_case_approval_result.py`复制到忽略目录的候选模块，仅更改上述失败测试一处函数：保留原`case_approval_finalization_unavailable`精确断言，显式传入result能力已开的原continuation reader；另保留缺reader时`framework_case_approval_result_unavailable`精确断言，二者都核完整facts/事件唯一及模型工具次数。AST比对证明其它函数、fixture与模块导入均不变。该完整副本保留原prepare_domain等fixture导入，不再用此前失败的动态外部fixture loader。
+
+Agent_Server cwd实际命令`E:\MiniConda3\envs\Agent\python.exe -u -m pytest ../.codex-logs/e242-result-authority-contract-candidate.py::test_retained_successor_reentry_is_read_only_and_cannot_use_first_execution_finalizer -q -rs --tb=short`，清UV、显式项目/tests PYTHONPATH、PG=1/其它live=0/diagnostics=1，`e242-result-authority-candidate-target.log` **1 passed、35.59秒、exit0，无skip/deselect**。是同一官方框架、本地HTTP、真实隔离PG/Redis fixture的候选测试验证，不是已应用正式测试文件或整15文件绿色。原首文件失败继续保留；矩阵结束后才将这个已验证差异应用回原模块，并执行正式文件验收。当前settlement子进程仍存活，不重启或修改冻结源码。
+
+候选完整文件随后以同一环境实际启动，无-k/-x，日志`e242-result-authority-candidate-full.log`，unified exec handle56016、实际pytest PID6264（17:42启动）。它与原runner PID53148/settlement PID27328使用独立fixture命名空间，尚无终态；不把启动当作43项通过。再次核src885/tests712原冻结摘要完全一致。下一阶段环境只读核查中，现有loopback Redis的15/14/13号库分别观测159/2/4个key，未写入或删除，不把它们当空白独立库。Docker已有Redis digest `de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，尚未新建或启动临时容器；正式lifespan验收应使用专属实例并沿现有自建资源清理规则，不清现有库。
+
+17:55实际启动一次性收尾helper PID59156，`e242-finish-reviewed-contract.ps1`／`e242_apply_reviewed_contract.py`均先过真实语法检查，stdout/stderr独立保留。它按原PID及启动时钟等同一进程终态，每次等待45秒；只有原15文件明确finish、完整audit证明唯一失败恰为上述42/1原因、候选完整43通过、src/tests原摘要不变时，才把已审阅的单函数测试差异写回。随后自动跑正式`tests/test_controlled_case_approval_result.py`完整文件和compileall/pip check/diff --check，前后全树摘要和单函数AST范围都有原件记录。任何额外失败、缺终态或字节漂移均保留原日志后停止，不能据PID退出直接认通过。这个是本轮测试收尾的一次性进程，不是新增产品调度层/恢复机制，不自动暂存、commit、推送或改生产开关；仍须人工复核结果和最终diff后提交。至追加时原runner、候选、helper均存活，尚不能声明正式文件或整组绿色。
+
+候选完整模块已实际终态，handle56016取回exit0：`e242-result-authority-candidate-full.log` **43 passed、961.27秒，无skip/deselect**。原PID6264已退出；查询多个PID时该缺失会让PowerShell查询返回exit1，另取原unified handle明确是pytest exit0，不能混为测试失败。该结果对应冻结产品源码与完整候选测试副本，不是正式文件已应用的43通过；原15矩阵与helper仍存活，原首文件42/1失败未覆盖。收尾结果和最终diff由当前开发Agent复核，不需用户重新确认技术细节；前段“人工复核”指复核步骤，不是新增用户审批门。
+
+原15文件矩阵第3项`test_controlled_case_approval_settlement.py`已终态 **49 passed、2417.75秒、exit0，无skip/deselect**，manifest和`e242-final-003-test_controlled_case_approval_settlement.log`一致。它包括本轮显式关闭result writer的终态ACK正例和完整既有结算消费，不是候选副本的结果。原pytest PID27328已退出，runner沿原清单继续第4项；helper继续等完整原矩阵。现有终态为结果文件42/1、历史读取25通过、结算49通过；不将其或候选43累加为新全系统通过数，不以此前5115历史冻结字节替代当前门控消费验证。
+
+第4项`test_controlled_case_approval_claim.py`原PID56712已终态：**103 passed、719.85秒、exit0，无skip/deselect**，`e242-final-004-test_controlled_case_approval_claim.log`及manifest index4一致。此前原162矩阵index11的102通过/1失败属于旧原因断言，当前完整文件证明精确`framework_case_execution_port_unavailable`原因和既有禁止claim/begin/finish/resource、无副作用契约都通过。没有覆盖旧失败。runner已启动第5项`test_controlled_case_approval_finalization.py`（PID36080，18:17），helper仍等待完整矩阵；当前4/15终态中3文件exit0、1文件exit1，不能称全组绿色。
+
+第5项`test_controlled_case_approval_finalization.py`原PID36080已终态：**41 passed、1853.69秒、exit0，无skip/deselect**，`e242-final-005-test_controlled_case_approval_finalization.log`和manifest index5一致。普通live result能力收窄后，原完整Session finalizer/分项投影消费通过；仍保留完整native/谱系/分项和owner检查。runner已启动第6项`test_controlled_case_approval_assessment.py`（PID26904，18:48）。至此5/15终态：4文件exit0、原结果文件1项已知断言失败；helper仍等待全矩阵，不重启原文件、不提前写回候选或提交，不把当前局部通过称为正式模式/全系统验收。
+
+等待assessment终态期间继续只读审阅下一装配依赖，未开始新产品改动。实际AST审计`.codex-logs/e243-source-composition-audit.json`记录main/CLI原字节摘要、真实构造位置和默认字段：main.py 918/920/929的Executor、Runtime、SettlementRecovery分别缺approval_continuations、framework_capabilities、approval_repark_service及controlled_case_reader；所有controlled_case相关available默认仍false。仅结算恢复的原源reader同样需要审批历史材料，故以后不能只接repark便称完整。依据`test_agent_v2_worker_contract.py::test_one_delivery_keeps_its_captured_capabilities_across_awaited_reads`及Dispatcher方法局部捕获，能力替换只影响后续投递；后续装配须验证这个并发不变量，不能简单改共享Executor字段影响在途投递。该审计是静态当前源码事实，不是lifespan/CLI真实后端验收；§242仍冻结，原assessment PID26904持续运行，未新启容器或生产路由。
+
+第6项`test_controlled_case_approval_assessment.py`原PID26904实际终态 **35 passed、1461.50秒、exit0，无skip/deselect**，`e242-final-006-test_controlled_case_approval_assessment.log`及manifest index6一致。保留普通live入口权限要求后，既有Assessment完整消费通过，未以模型输出替代正式裁决或复用原失败结果。原runner已按清单进入第7项`test_controlled_case_approval_expiry.py`（PID9660，19:13启动）；收尾helper仍在等待。至此6/15文件终态：5文件exit0、原结果测试文件exit1；候选43通过不替换原失败记录，也不与本组重叠累计为全系统通过。当前Git暂存范围仍为14份§242文件，用户v3未暂存；未提交，完整目标继续active。
+
+### 第7项终态与单测试函数的正式收敛（2026-11-10）
+
+第7项`test_controlled_case_approval_expiry.py`原PID9660终态 **44 passed、2501.03秒、exit0，无skip/deselect**，`e242-final-007-test_controlled_case_approval_expiry.log`与manifest index7一致。原runner继续第8项recovery（PID40664，19:54启动）。较历史同文件约34分钟更长，本轮过程中以实际进程身份和CPU活动核验，没有根据观察超时重启或改TTL；不把CPU活动计作通过。
+
+修正前几轮回复中一句“已通过的6个文件”的不准确措辞：当时是6个已终态文件，其中5个exit0、首文件exit1，正式数量一直以manifest及本节逐项事实为准，不能计6个绿色。
+
+本轮调整此前“整个src/tests不变直至15文件结束”的自行等待安排：候选完整43项已验证，AST证明只改一个测试函数体，所有fixture/模块级导入/产品源码不变；没有依据让正式反例修订必须等其余无关测试终态后才运行。实际确认PID59156是本任务拥有、只等待的pwsh helper后仅终止它，原矩阵PID53148保持运行；旧helper日志/脚本保留，不伪称它已自动完成。
+
+对原src885/tests712摘要和连续manifest1–7重新核验后，`e242_apply_reviewed_contract.py apply`仅将已审阅且43通过的候选函数差异写回正式result测试。完整原文件原字节保存`e242-result-before-reviewed-update.py`，应用证据`e242-reviewed-test-application.json`记录原/新单文件哈希、完整前/后两棵树摘要、原manifest前缀及单函数AST差异。保留原finalization精确断言，为其提供result已开的reader；新增缺reader的result精确拒绝，不削弱facts/事件/工具或模型次数。产品源码仍等于原冻结值，其它测试字节不变。原矩阵前7项对应更新前测试树，后续文件可能导入更新后测试模块，但全部fixture及被消费函数AST相同；原首文件42/1失败保留。最终审计明确允许的只有此差异，虚拟恢复该原文件后必须精确得到原全树摘要，不放宽任意漂移。
+
+正式`tests/test_controlled_case_approval_result.py -q -rs --tb=short`已在Agent环境实际启动（handle9393，日志`e242-formal-result-final.log`），每次清UV、PG=1/其它live=0/diagnostics=1/UTF8，完整43项无-k/-x。完成后同一命令链执行证据审计、compileall、pip check、diff --check；当前尚无终态。没有同时新增第三组测试、启动Redis容器、生产路由、升级或付费调用；最终diff复核和相关commit仍待原矩阵及本正式文件终态。
+
+### 正式结果文件收敛与最终静态检查（2026-11-10）
+
+handle9393已实际终态exit0，`e242-formal-result-final.log` **43 passed、989.48秒，无skip/deselect**；随后该命令链中的`e242_apply_reviewed_contract.py verify`、正确Agent_Server cwd `python -m compileall -q src tests`、`python -m pip check`和`git diff --check`均实际exit0，pip输出No broken requirements found。`.codex-logs/e242-formal-result-final-audit.json`保存完整正式结果、单测试文件SHA及全树原字节摘要：src885仍`81ccd23d0dc64922661041ff18bad51c49863d8e1715926f069c257763408946`，tests712为审阅后`108f24eff8c1629e3fca4b0e09c0bd6c799d3ec7d91c84164b077e84feb5e0c9`。正式单文件字节与43通过候选完全一致，AST限定及原全树虚拟恢复校验保留；不是把候选日志当正式测试通过。ruff/mypy仍未安装未跑。原矩阵首文件42/1失败不覆盖、不改退出码；最终交付分别引用正式43绿色及其它14消费文件终态，不伪造一次15文件全绿。原runner第8项recovery仍运行，§242未提交，完整目标继续active。
+
+### 第8项真实锁竞争失败与事务内重复原件解析（2026-11-10）
+
+原15文件矩阵index8 `e242-final-008-test_controlled_case_approval_recovery.log`已终态 **35 passed、1 failed／2526.67秒，exit1**。原`test_concurrent_admission_claim_and_complete_keep_one_approval_settlement`的两次并发complete中，一方在Session `SELECT FOR UPDATE`触发psycopg 55P03 LockNotAvailable，SQLAlchemy原样暴露OperationalError；原并发receipt一致、正式结果唯一、事件唯一、原生产者不变及模型2次/工具1次断言均保留，没有改成TaskDeferred或放宽锁超时。index9 runtime **46 passed／329.24秒**、index10 dispatch **15 passed／186.01秒**，均exit0，无skip/deselect。原runner仍按同一清单执行index11独立producer，尚未把整组称为通过。
+
+保持产品字节冻结，完整原recovery模块复制到忽略目录，仅在同一失败函数中测量事务和Session锁时长，`e242-recovery-contention-measured.log`实际 **1 failed／97.16秒**复现同一55P03。成功claim约3.063秒、竞争claim约5.875秒后正常TaskDeferred；竞争complete等待5.016秒后55P03，成功complete事务5.219秒。当前锁超时5000ms、statement_timeout30000ms未变；该证据说明原件验证事务超过竞争者等待预算，不把再跑一次碰巧绿色或加超时当修复。
+
+根因调用链查证：`ControlledCaseSettlements._application_assessment_original`先调用`original_input_in_transaction`取原输入，随后`_read_originals_in_transaction`再次解析同一完整审批历史；同项目已有`read_projection_source_in_transaction`使用本事务局部resolved值调用`_read_resolved_originals_in_transaction`，完整原件验证保留。本轮拟在该共享结算材料入口采用同一机制，无跨事务缓存、新恢复分支或重试层。新增真实fixture契约测试`test_settlement_materials_resolve_history_once_in_the_same_locked_transaction`先在树外完整原模块运行，`e242-recovery-resolution-red.log` **1 failed／75.50秒，exit1**：assessment、数据库摘要、模型2次/工具1次断言已通过，唯一失败为历史解析次数实际2、要求1。此时尚未修改产品源码；去重是否足以消除并发锁竞争仍须原失败节点及消费回归证明，不能提前认定。
+
+### 独立producer的资源领取窗口失败（2026-11-10）
+
+index11完整强杀矩阵`e242-final-011-test_controlled_case_approval_producer_process.log`终态 **13 passed、1 failed／1014.55秒，exit1**。失败为`before_redis_ack-pending_formal0`完成已停放B的只读ACK后，独立finish子进程执行A得到processed=0，原断言要求1。实际日志：finish子进程20:59:36进入、20:59:50开始Redis投递、20:59:53提交专用claim，紧接`agent_case_execution_deferred`的ContinuationLeaseLostError，未进入executor/模型/工具。测试将资源租期设为2秒；Dispatcher先资源准入、后数据库claim是正确顺序，但monitor直到claim返回后才启动，历史原件领取超过2秒便把该预约自然耗尽。不是工具重执、终态漂移或可用重试掩盖的问题。
+
+源代码依据 → 问题 → 拟采用：现有`_monitor`已经将Redis续租和数据库owner/control拆为两个并行操作 → 专用claim前没有启动这条同一生命周期监控 → 让其资源分支覆盖等待claim的时段，control分支仅在原claim Future返回后使用其原Task；继续复用原初次owner refresh、原最终清理与唯一monitor，不另建心跳循环、不先授予owner、不调大租期。新增`test_approval_admission_renews_reserved_resource_before_claim_returns`在完整原dispatch模块副本中复用真实PG/Redis/官方框架fixture：阻住claim原方法前的await超过原2秒租期，核资源仍有效、发生实际续租、数据库/原生摘要未变、无新模型/工具，再释放原方法完成同一投递。`e242-admission-heartbeat-red.log`实际 **1 failed／32.68秒，exit1**，唯一失败为资源列表实际0、要求1；finally释放原等待并取回该同一Worker，未留悬挂测试或重跑原失败取绿。
+
+index12普通结果完整文件`e242-final-012-test_controlled_case_result.log` **36 passed／263.61秒，exit0**，无skip/deselect。原runner继续index13；上述两项产品修复仍未应用，旧源码结果与原失败完整保留，不能称独立进程14项通过。
+
+### 原15文件终态审计与两个根因修复应用（2026-11-10）
+
+原PID53148已结束；index13 Runtime repark **14 passed／158.47秒**、index14普通case dispatch **29 passed／194.25秒**、index15 diagnostics **19 passed／51.31秒**，均exit0。只读等待原进程的handle61845随后实际运行`e242_audit_final_consumers.py`，exit0；`e242-final-consumer-audit.json`证明清单/manifest连续唯一1–15，每份日志唯一汇总，**546 passed、3 failed、12文件exit0、3文件exit1，无skip/deselect**。失败精确为index1权限反例旧入口、index8并发结算55P03、index11独立producer领取前资源失租；不是整组全绿。src885原冻结摘要仍`81ccd23d0dc64922661041ff18bad51c49863d8e1715926f069c257763408946`，tests712等于前述仅单测试函数审阅修订后的摘要；原测试文件虚拟恢复仍精确匹配整树原冻结值。此前正式result完整43通过独立保留，不改本组首文件原失败。
+
+两个红测与调用链复核后，才应用本节根因修复：结算共享原件入口保留本事务resolved值，调用既有完整验证器；专用审批Dispatcher从资源取得后就启动唯一既有monitor，原claim Future返回前仅Redis续租，controls等待同一原Future，返回后继续原owner refresh/执行/停车或结算/ACK/清理。该Future也纳入原execution清理，失租或取消不能留下继续开始图的后台Python waiter；没有加锁超时、重试、派生owner或第二调度层。新增`agent_case_approval_admission_started`结构化事件记录资源等待期开始。
+
+应用脚本在原审计无异常且失败集合精确为1/8/11时才执行，逐文件校验当前字节与审阅候选前哈希，保存四份完整原字节、AST范围与写后精确回读；`e242-reviewed-root-fixes-application.json`记录对应关系。产品差异仅`controlled_case_settlement._application_assessment_original`及Dispatcher的`_handle_controlled_case`/`_monitor`；两个正式测试模块仅各追加已红测的新函数，其它fixture/导入/原断言AST不变。新src885=`86b9d902fa573f0244612ffd011418fe7b7d4bc0996c50d86023f2a723ce5cc1`、tests712=`c79c3bc76db3106d7505f81f67b37b57f458e700d79c75815fb71a03c89b530b`。应用后diff --check通过；正式四节点命令已实际启动（handle22448、pytest PID41468），日志`e242-root-fixes-target.log`，显式PG=1/其它live=0/diagnostics=1、清UV，无-k/-x。当前尚无终态，不提前称并发或独立强杀已修复通过，完整消费回归和commit仍待本轮实际验证。
+
+### 四节点实际结果与并发结算的架构边界升级（2026-11-10）
+
+handle22448已实际终态exit1，`e242-root-fixes-target.log` **3 passed、1 failed／375.22秒**，无skip/deselect。单次历史解析、领取期资源保活、原`before_redis_ack-pending_formal0`独立producer失败窗口通过；原并发结算仍在初次Session `SELECT FOR UPDATE`触发55P03。不能把局部去重宣称已解决并发，也不以再次重复运行、加锁超时或改成TaskDeferred得到绿色。该真实问题已有原矩阵、原样诊断、首次局部修复后三次观察，按AGENTS升级为事务验证边界问题，停止沿单一helper继续微调。
+
+进一步依据 → 问题 → 下一根本路线：同项目普通`ControlledCaseSettlements._material`先完成原材料验证，写后调用身份/实际终态读者，而非再次构建整条业务来源；`ControlledCaseRecoverySettlement._transaction`却在写前/写后各调用一次完整`_locked`，后者再次读取审批历史、native、应用投影和Assessment → 在同一持锁事务中区分已经验证并锁住的原材料与本事务改变的实际Task/RunItem/Attempt/结果 → 对齐既有普通结算边界，复用原`lock_case_execution`和终态验证器刷新真实行，保留checkpoint原件不变、准入envelope、租约身份、结果/合计/唯一事件及fresh-clock最后栅栏；每个新事务/ACK仍重新完整读取，不引入跨事务缓存或跳校验开关。此处尚为已查证的待实施路线。
+
+改该边界前已追加正式真实fixture契约：`test_scoped_completion_reads_originals_once_and_verifies_actual_terminal_rows`要求完整历史每次结算仅一次，同时观察终态验证器实际得到数据库完成后的item/attempt/task；`test_post_write_terminal_refresh_rejects_changed_originals_atomically`在原写内核之后分别注入checkpoint、Task输入哈希、用例租约漂移，要求整事务回滚且无新增模型/工具效果。`e242-terminal-material-boundary-red.log`已实际启动（handle32152、pytest PID34236），当前尚无终态，未修改该恢复结算源码；旧原失败及本次3/1不覆盖。
+
+边界红测现已终态：`e242-terminal-material-boundary-red.log` **1 failed、3 passed／282.53秒，exit1**。三项写后篡改都按原要求回滚；唯一失败为同一个cursor内完整历史source实际读取两次、要求一次，实际完成后的item/attempt/task及模型/工具/原生产者断言在此之前均通过。原始并发失败节点和断言没有修改。
+
+随后才修改`controlled_case_recovery_settlement.py`：写前完整`_locked`不变，写后复用普通结算已有`lock_case_execution(require_active=False)`只刷新同一已锁用例身份和实际终态，不构造图owner；复用`_require_case_identity`检查原租约，精确比较checkpoint key/version/payload/at与原值；重读真实successor行并复核原物理lease、同一准入envelope，继续由未改动的`_terminal_materials`验证实际结果/合计/唯一事件和原生产者哈希，最后原DB时钟栅栏不变。单次完整材料只在同一事务持锁期间复用，每个新ACK/重复complete入口仍走全量原件验证。参考`ControlledCaseSettlements._material`的“原材料 → 原写内核 → 身份/终态”分层，而非再缓存另一层完整结果或吞锁错误。
+
+当前完整Python树冻结`e242-terminal-boundary-frozen.json`：src885=`c54e7a13b5832ab079d93d59a4e13aed0c57c968d8d44e089c112b05aa0edac8`、tests712=`eb65b04623e407947f82048504cc9e897be6e87d40882019a0f6bdd28825a707`。实际Python 3.11.18，固定deepagents0.7.13/langchain1.4.6/core1.6.10/langgraph1.2.12/checkpoint-postgres3.1.2，未升级。正式边界四项（一次读取＋三项原子拒绝）、原审批并发节点、普通case恢复并发节点共六项已启动`e242-terminal-material-boundary-green.log`（handle19232），PG=1/其它live=0/diagnostics=1、清UV；暂无终态，日志名称不代表通过。此时§242相关变更范围为17文件，仍未提交；用户v3及日志排除。
+
+### 边界六项通过、领取未知回执补充检查与完整消费收尾（2026-11-10）
+
+handle19232已实际终态exit0，`e242-terminal-material-boundary-green.log` **6 passed／346.60秒，无skip/deselect**：事务内一次完整来源＋写后实际终态、三种写后漂移原子回滚、原审批并发失败节点及普通受控case恢复并发节点均通过。此次是原失败实参/断言的真实回归，不以先前局部3/1替代。没有增加锁等待预算或做自动重试。
+
+进一步在真实专用claim已经提交、线程返回仍被门控持有时，分别注入资源续租失败或取消Worker等待，验证Python取消不证明SQL未提交：原Task仍claimed/attempt1，原native/checkpoint/root Task不变、无graph调用或新增模型/工具，Redis PEL保留且资源退休。首次追加此补充函数时本Agent使用了非唯一锚点，误插入原测试中间；`e242-claim-unknown-cleanup.log` **2 failed／36.30秒**均失败在夹带的旧terminal ACK尾部，不算产品红测或通过，完整错误版本保存`e242-claim-cleanup-placement-invalid.py`。先读回定位，再仅移动本Agent新测试到文件末尾；`e242-claim-cleanup-placement-correction.json`证明所有既有测试/fixture/模块导入AST精确恢复，与补充前完整原模块一致，没有删断言。正式修正后`e242-claim-unknown-cleanup-corrected.log` **2 passed／36.46秒，exit0，无skip/deselect**，原SQL线程显式释放并等待实际退出；未改产品源码以迎合该脚手架错误。
+
+§242收尾完整消费清单`e242-root-consumers.txt`实际包含10文件：v2 Worker契约、普通Task dispatch、专用审批dispatch、普通case dispatch、结算dispatch、审批独立producer、普通settlement、普通recovery settlement、审批settlement和审批recovery。每个完整文件独立pytest进程、无-k/-x/自动重试，PG=1/其它live=0/diagnostics=1且每次清进程UV；前后逐文件核完整src/tests原字节，无漂移才记入唯一manifest。该脚本不暂存、不commit、不推送、不修改路由/数据模型。runner PID14088已实际于21:46:29启动，首pytest PID19708为v2 Worker完整文件，启动证据`e242-root-consumers-start.json`、stdout/stderr独立保存。当前无完整收尾终态，不能预先称10文件通过或提交。
+
+收尾新冻结`e242-root-consumers-frozen.json`：src885仍`c54e7a13b5832ab079d93d59a4e13aed0c57c968d8d44e089c112b05aa0edac8`；tests712=`22b18cc93bb6ec6565ed88f05b89cae68df3cad6440a338551bef2699a47622f`，仅追加上述补充参数化测试，其它AST保持原值。前述六项与补充两项分别注明其实际字节/时间，不伪造一次性8项运行或整体绿灯。仍须收齐10文件、编译/pip/diff静态结果，复核17文件范围与用户v3未变后才提交；之后继续main/CLI及其余v4出口，不把本节当成全系统完成。
+
+收尾已核实前两文件终态：index1 `e242-root-001-test_agent_v2_worker_contract.log` **353 passed／23.94秒**，index2 `e242-root-002-test_agent_task_dispatch.log` **19 passed／120.69秒**，均exit0、无skip/deselect，每份前后全树校验相同。353包含单元替身/格式矩阵，不宣称353个真实端到端场景；普通Task完整文件沿其既有真实隔离fixture执行。原runner PID14088继续index3专用审批dispatch（pytest PID34500），当前2/10绿色，非全组终态。程序化暂存审阅`e242-root-staged-review.json`确认集合精确17份、两个追加测试模块所有原函数/fixture/import AST均与保存原件一致、常见凭据模式新增行扫描零匹配；cached diff --check通过。用户v3未暂存且SHA256仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，未修改或纳入提交。尚无新commit，不用历史静态绿色代替当前收尾的编译/依赖检查。
+
+index3专用审批dispatch完整正式文件现已终态，`e242-root-003-test_controlled_case_approval_dispatch.log` **18 passed／223.20秒，exit0，无skip/deselect**，包含原全部15项、领取资源保活及补充的两个未知回执场景。前后原字节校验一致；runner PID14088进入index4普通case dispatch（pytest PID32972），现为3/10文件绿色，仍未整体收尾或commit。
+
+### 暂停恢复后的原批次终态与环境中断核验（2026-11-10）
+
+恢复后重新读取实际进程/manifest/stdout/stderr，原PID14088已结束，不能因unified observer handle30215不再存在而重启原测试。observer曾因PowerShell将JSON时间自动解析为DateTime、直接与字符串比较而误报身份变化；只读核验两者UTC ticks均为639299151899867914后修正观察比较，未干预原runner。最终原句柄实际捕获退出码1及22:29:05终态，`e242-root-consumer-process-exit.json`保留。`e242-root-consumer-audit.json`已实际完成，audit_problems为空，**461 passed、1 failed、187 errors，5文件exit0/5文件exit1，无skip/deselect，acceptance_passed=false**。20次逐文件前后原字节检查完全一致；当前源码的compileall/pip check/diff check均exit0，pip输出No broken requirements found，ruff/mypy不存在未执行。审计成功不等于产品验收通过。
+
+原批index4普通case dispatch **29 passed／284.76秒**、index5 settlement dispatch **31 passed／405.81秒**，均完整文件exit0，连同前三文件共450 passed；这5文件与当前src/tests冻结字节完全一致。index6独立producer **7 passed、1 failed、7 errors／415.55秒**：唯一失败为`progress_reply-pending_formal1`在原Redis `BLPOP tool_entered`等待时连接被服务端关闭，并非测试断言被削弱；其子进程22:11:57收到PG OperationalError。其余setup/teardown和后续文件均有实际PG关闭/连接超时证据：index7普通settlement **2 passed、57 errors／290.91秒**；index8普通recovery settlement **35 errors／204.75秒**；index9审批settlement **1 passed、48 errors／272.75秒**；index10审批recovery **1 passed、40 errors／226.64秒**。全部原日志和失败退出码保留，不把异常fixture或未执行test body算通过，不把后五文件的部分11通过与后续完整重验叠加。
+
+实际容器元数据：既有`bigdata-major`在本地时间22:12:21结束、22:49:53重新启动，当前running=true/OOMKilled=false；Docker Desktop后端进程启动于22:49:34。本Agent本段只读核验该外部环境变化，未发起Docker/容器重启。初次恢复健康探测PG SELECT1成功、Redis连接被服务端关闭；容器默认PATH没有redis-cli、没有/etc/init.d/redis-server，改从实际软件目录查证：无Redis进程，`/opt/software/redis`指向既有redis-8.8.0，原`start.sh`仅执行`/opt/software/redis/bin/redis-server /opt/software/conf/redis/redis.conf`。读取白名单配置确认daemonize yes、原端口6379和原数据目录；未显示认证项。23:00按此既有脚本恢复单一Redis服务，实际PID553，PG SELECT1与应用原配置Redis PING随后均成功。没有升级镜像/依赖、改配置、清空Redis或删共享数据。中断期间部分隔离fixture清理也报连接错误，是否有残留尚待按原namespace核验，不据此清理全库。
+
+`e242-backend-restoration.json`记录上述元数据与版本比对：Python3.11.18及固定SDK全部与本节原冻结版本一致。source/tests仍为c54e7a13…/22b18cc9…，本次没有为环境失联修改产品代码。恢复健康后只选择原受中断的index6–10五个完整文件，`e242-environment-revalidation.txt`/`e242-environment-revalidation.ps1`于23:01:24实际启动，runner PID25984、首pytest PID9624；不是原runner重启或自动重试。每文件前后验证同一原字节，每文件前仅SELECT1/PING检查后端健康，失联即停止后续启动，显式PG=1/其它live=0/diagnostics=1并清UV，不-k/-x；新唯一manifest/日志关联原index，原失败批永不覆盖。observer handle35228持有同一原进程句柄，后续核实际退出码、静态结果及两批同源码覆盖，不伪造一次性全绿。当前尚无重验终态，§242仍未提交，完整v4目标继续active。
+
+恢复后第1个完整文件已实际终态：`e242-environment-001-test_controlled_case_approval_producer_process.log` **14 passed／655.27秒，exit0，无skip/deselect**，新manifest index1明确关联原index6；前后Python树摘要均匹配原冻结值。包含两类审批批次、7个真实producer强杀窗口、原PEL/回执/根任务/单次工具效果及后续终态结算，不把本地HTTP fixture说成真实供应商或实际领域目标。原中断的7/1/7不覆盖、不与本次14累加。runner PID25984继续普通settlement完整文件（pytest PID24668，23:12:28启动）；恢复后1/5完成，连同原同源码前5文件形成6/10文件的已验证覆盖，剩余4文件及重验静态/退出审计继续等待，尚未commit。
+
+恢复后第2个完整文件`e242-environment-002-test_controlled_case_settlement.log`已终态 **59 passed／461.71秒，exit0，无skip/deselect**，对应原中断index7；前后冻结校验一致，原2通过/57环境错误保留。当前恢复批2/5绿色，连同原同源码前5文件形成7/10完整消费文件覆盖；不把原中断后五文件中的重复部分通过累计。原runner已启动普通recovery settlement完整文件（pytest PID17664，23:20:17），后续审批settlement/recovery与最终静态/实际进程退出审计仍待收齐，§242继续未提交。
+
+恢复后第3个完整文件`e242-environment-003-test_controlled_case_recovery_settlement.log`已终态 **35 passed／317.05秒，exit0，无skip/deselect**，对应原index8的35环境错误。前后全树冻结摘要一致，包含原scope-only领取/并发结算/失租/回滚/只读ACK漂移和等待取消消费回归，不把隔离fixture等同真实供应商/领域Runner验收。当前重验3/5、同源码完整文件覆盖8/10；原runner PID25984继续审批settlement（pytest PID25000，23:25:40启动）。提交前只读核查Git目录及钩子：无自定义hooksPath，未发现pre-commit/prepare-commit-msg/commit-msg；现有post-commit只有`#!/bin/sh`，未改Git配置。暂存集合仍精确17相关文件，审批settlement/recovery及收尾审计未结束，仍未commit。
+
+等待原审批settlement时完成只读跨层消费核对，证据`e242-contract-consumers-audit.json`：后端原AgentTaskOperation与前端AgentTaskRecord均已有case_execute/case_settle/case_approval，现有resolveApproval请求和AgentTaskAccepted响应不变；RuntimeOutcome dataclass AST与HEAD一致，schema及前端无本节暂存修改。既有4处monitor调用中只有专用claim等待处显式传owner_task，其余使用默认None；既有3处resolved原件reader调用都匹配7个位置参数及既有可选event/budget参数。此为静态源码契约核对，未运行前端构建/端到端，也不代替main/CLI实际装配验收。随后实际确认原pytest PID25000仍存活，CPU685.41秒、启动时钟23:25:40与原manifest上下文一致，stderr为空，尚无终态；没有因观察等待而重启、变更TTL或沿用历史49通过作为当前结果。
+
+### 审批结算真实终态与共享时钟复发（2026-11-11）
+
+继续沿原PID25000等待后，恢复批index4 `e242-environment-004-test_controlled_case_approval_settlement.log`实际 **45 passed、4 errors／1741.81秒，exit1，无skip/deselect**。4项均为setup错误，测试正文未完成，不能称49通过或9/10完整文件通过：`test_new_settlement_keeps_owner_native_drain_and_all_live_fences[scope]`、`test_terminal_reference_ack_rejects_original_drift_without_repair[parent_return]`在原等待历史读取中拒绝`Controlled wait original settled model ledger changed`；`test_settlement_preserves_each_serial_decision_and_evidence_verdict[approval_assessment_ready4]`、`test_settlement_business_rows_and_receipt_share_one_real_transaction[audit]`拒绝原Worker activity时间乱序。原runner已进入最后审批recovery文件（pytest PID17868，11月10日23:54:46启动），并未重跑该4项取绿。曾只读核同一PID的命令/启动时钟后读取单一PYTEST_CURRENT_TEST键辅助识别进展，未输出其它环境值；依psutil文档该值可能滞后，正式结果仍仅认原日志汇总与manifest。
+
+查阅既有§222–223共享WSL时钟问题后，先复用§223原120秒只读probe，仅更换本轮独立证据路径：`e242_clock_observation.py`、`e242-clock-observation.log`及summary。没有执行trace或修改时钟参数；adjtimex结构modes保持0。实际该probe **exit1**：4个PG backend共38256次原clock_timestamp查询，按采样顺序全局倒退7次、同backend合计28次（不是另28个独立跳变），最大倒退0.445887秒；独立容器采样11947次，REALTIME倒退7次，MONOTONIC/RAW未倒退，MONOTONIC相对RAW速率约1.0296923。直接证明本次仍有真实DB/guest时间倒退，不能用排序、钳制、删除messages、替换时间源或放宽原件断言获取通过；尚未据此证明上述每项失败的唯一原因或具体调时写入者。
+
+只读查得Ubuntu systemd-timesyncd在本次启动后恢复active/running/enabled；Ubuntu与PG容器boot_id同为`14dd5322-75ee-4f10-879b-af2d5c7a4e97`，影响范围仍为同一共享WSL内核。依据§223“按后续授权暂维持暂停”的已有授权，于00:03:53仅恢复原`systemctl stop systemd-timesyncd.service`临时状态，核为inactive/dead且仍enabled，记录`e242-timesync-state-restoration.log`；没有disable、再次写tick、设置日期/freq/offset、操作根chronyd或重启服务/容器。该授权不扩展为任意根时钟操作。
+
+随后同一原只读probe另存`e242-clock-restored-observation.log`/summary，原无倒退断言保留，仍 **exit1**：PG40544次采样全局倒退4次、同backend合计16次，最大0.798671秒；guest11888次采样REALTIME倒退4次，MONOTONIC/RAW未倒退，MONOTONIC/RAW约1.0182329。这证明仅恢复Ubuntu服务暂停尚未稳定环境，不将第二次失败抹去或反复重设tick。根命名空间入口`wsl --debug-shell`仍exit1；终端输出有转码缺损，原生捕获保存`e242-root-namespace-access.json`，不从乱码补造详细诊断。§223旧根chronyd身份不直接当作本次新boot的身份。
+
+已一次请求用户在管理员PowerShell进入debug-shell，只读回传本次boot_id及chronyd/timesyncd/ntpd的PID/可执行路径。该请求源于本机根命名空间访问限制和已用完的既有有限干预范围，不是要求用户选择代码设计；未请求/执行停止根chronyd或任意时钟改写。当前保持源码/测试冻结及完整失败原件，审批recovery原进程继续收终态；时钟不稳前不启动新的重复完整验收，不把8个绿色完整文件及局部边界通过冒称§242可提交或全系统完成。§242仍为17文件未提交草稿，用户v3及日志排除，完整goal继续active。
+
+### 管理员只读事实、稳定观测与两文件重验入口（2026-11-11）
+
+原恢复批runner PID25984已实际结束，原句柄捕获exit1、00:29:31终态，`e242-environment-revalidation-process-exit.json`及`e242-environment-revalidation-audit.json`保留。最后审批recovery完整文件为 **40 passed、1 setup error／2075.90秒**，失败节点`test_scoped_claim_and_complete_cannot_borrow_normal_approval_settlement_authority[approval_writer]`在pending_formal原图调用进入model scope前由原RunItem live fence拒绝，不能称41通过。合并不重叠完整文件及这两份部分结果为 **643 passed、5 setup errors**，审计问题为空但acceptance_passed=false；compileall/pip check/diff check各exit0。未证明这5个错误都由时钟唯一造成，不为取绿改TTL或断言。
+
+用户已回传两组管理员只读输出，结构化事实另存`e242-user-root-clock-facts.json`：根Azure Linux3.0 boot_id与Ubuntu/PG一致；PID223及229均名chronyd、PPid1，UID分别0及999，229可执行文件/usr/sbin/chronyd。没有报告进程State，不能推断是两个活动调时进程冲突。现场版本为DEVELOPMENT；tracking选择PHC0、stratum1、系统慢0.000023006秒、frequency慢49.930ppm、Leap Normal；配置白名单包含`makestep 1.0 3`和PHC /dev/ptp0引用。官方chrony4.6命令文档仅用于核实只读查询语义，不把该版本行为套到现场DEVELOPMENT。没有停止根chronyd、改配置或新增调时动作，管理员信息已足够，当前无待答授权。
+
+恢复已授权Ubuntu暂停后经过15分钟以上，再以原120秒只读probe采样，`e242-clock-after-convergence.log`和summary实际 **exit0**：PG39780次查询全局/同backend倒退均0、DB相对host perf残差[-0.0025138,+0.0015732]秒；guest11841次采样三时钟倒退均0，REALTIME/RAW=0.9999998379、MONOTONIC/RAW=1.0000450087；tick10001仅观测未写入。这是该窗口稳定证据，不是永久修复或根因唯一归属证明。此前两次失败观测完整保留。
+
+据环境状态已发生且经过验证的变化，启动新的串行两文件完整重验（approval_settlement、approval_recovery），无-k/-x/自动重试，每次仍PG=1/其它live=0/diagnostics=1、清UV、SELECT1/PING及前后完整源码/测试字节核对。额外pytest失败观察器仅订阅已有activity/lease拒绝日志和真实异常traceback内原始时间字段，不替换产品函数、DB或pytest报告；诊断脚手架不计产品测试。当前仍使用src c54e7a13…／tests 22b18cc9…冻结原字节；只有完整文件实际exit0才纳入10文件覆盖，旧部分通过不重复累加。§242仍未提交，main/CLI及完整v4其余出口继续保留。
+
+新runner PID7528于00:37:44实际启动，首pytest PID5732，命令`E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/test_controlled_case_approval_settlement.py -q -rs --tb=short -p e242_temporal_diagnostics`（第二完整文件同参数、文件名approval_recovery），证据前缀`e242-clock-stable-*`；进程句柄持续持有，不重新启动原批次。观察器合成正向序列化校验`e242-temporal-observer-success-smoke.jsonl`通过，证明原异常、None hook返回和账本/lease字段可见；不计产品绿测。正式观察器已捕获`formal`测试正文的预期失租拒绝（原截止时间与DB now差-0.16504秒），未出现unhandled_test_phase记录；负例日志不能当作测试文件通过或失败的终态。
+
+等待期间仅做后续依赖只读核对，没有开始§243产品改动。除原main/CLI装配缺口外，`e243-approval-admission-source-audit.json`扫描880份实际Python源码，专用ControlledCaseApprovalSubmission尚无产品消费方；普通FrameworkApprovalSubmission明确拒绝正式case_execute来源（即使source标签缺失仍查原Task），Session入口对正式来源引导运行条目审批，`run_management.py::resolve_test_run_item_approval`当前response_model仍为RunItemApprovalPending/TestCaseResultRecord，ExecutionService转旧Agent执行适配器。故以后须补专用受理入口及跨层响应消费，不以只接main端口冒称API链路通过。本地《Agent轨迹与协议鲁棒性》“结果＋轨迹、幂等／异常注入”要求 → 本节继续核完整原Task/Attempt/PEL/决定/工具效果次数与终态，不用非空模型回答替代正式结果；没有新增LLM Judge或付费调用。整体剩余工期仍粗估4–8周有效开发/验收，环境等待另计，不将本节绿色等同全系统结束。
+
+本Agent在等待时追加的低频时钟诊断存在一次实施错误，保留而不隐去：00:59:15启动的自有observer PID27820尝试给SQLAlchemyCursorConnection设置未实现的autocommit属性，实际只读SELECT仍留在同一长事务。01:05只读pg_stat_activity发现该observer backend2691为idle in transaction，fixture清理backend2698等virtualxid、blocking_pids=[2691]已约5分15秒；这不是产品锁回归，也不能继续称该旁路无锁影响。先按实际命令行/创建时间核对自有PID，再仅结束该observer（exit1），`e242-clock-observer-stop-facts.json`和原JSONL保留。随后实际等待查询已无被阻塞backend，原pytest PID5732继续增长CPU；没有终止DB backend、重启pytest、清共享数据或改产品/测试源码。回读`postgres_runtime.py::postgres_connect`及`sqlalchemy_runtime.py::SQLAlchemyCursorConnection`已证实仅提供cursor/commit/rollback，普通属性赋值不改变驱动事务。低频观察中断，不作完整测试期间时钟稳定证明；不再加诊断长事务。完整测试真实耗时将包含此干扰，最终原件/错误/退出码仍照实记录。
+
+原失败观察器随后已留下本次具体setup失败的原始时间：`test_terminal_reference_ack_rejects_original_drift_without_repair[task]`在16:59:43.617181Z领取120秒RunItem，原截止17:01:43.617181Z；等待解除后17:05:22.886116Z才检查，remaining=-219.268935秒，继而产生原`ContinuationLeaseLostError`与unhandled setup记录。该时间窗口与自有observer2691阻塞2698一致，其他诊断未参与续租/读原件。故这次完整结算文件已不能作为绿色验收；保留该Agent诊断干扰失败，与此前共享时钟失败分别记录，不删失败、不放宽120秒fixture。先收原文件/后续recovery终态，再按已消除的具体长事务干扰决定必要重验；无产品修复或提交发生。
+
+首完整文件现已实际终态，`e242-clock-stable-001-test_controlled_case_approval_settlement.log` **48 passed、1 setup error／2176.80秒、exit1，无skip/deselect**，前后全树原字节一致。完整traceback确认`pending_formal → Runtime/Executor/adapter → execution_scope → execution_deadline → assert_runtime_owner → require_case_live`，同上述原-219.268935秒拒绝，未执行该漂移测试正文。原runner于01:14:08进入第二完整审批recovery（pytest PID8120），无低频后台reader；不在两个真实PG文件间并发启动额外重验，不以48通过替代完整49出口。后续必须在无该诊断长事务的环境完整重验结算文件，并保留本次失败及原始耗时；当前§242仍未提交。
+
+第二完整文件`e242-clock-stable-002-test_controlled_case_approval_recovery.log`现已实际 **41 passed／1843.89秒、exit0，无skip/deselect**；同一完整文件原40/1失败不覆盖。原runner PID7528的持有句柄实际捕获01:45:04终态exit1（受第一文件48/1影响），`e242-clock-stable-revalidation-process-exit.json`保留。该批compileall/pip check/diff check均exit0；`e242-clock-stable-revalidation-audit.json`实际audit_problems为空，但selected coverage为647 passed/1 error、acceptance_passed=false。前后四次全树字节校验一致、原日志hash未变；不能将审计完整性通过说成验收通过。当前来自原批前5文件、恢复批前3文件和本批recovery的9份完整文件共599 passed，唯一剩余完整出口为approval_settlement49项。
+
+已核实原pytest/runner结束、自有PID27820观察器已停止，按已消除且有直接PID/租约证据的长事务干扰，启动`e242-observer-removed-settlement.ps1`只重验结算完整文件。仍用原冻结源码/测试、PG=1/其它live=0/diagnostics=1、清UV、只读健康前置、完整49项、无-k/-x/自动重试、前后字节校验和失败日志观察器；不再运行后台DB时钟采样，不放宽TTL。原所有失败保留，当前§242继续未提交，待该完整出口及新静态/实际进程退出审计通过才提交17份相关文件。
+
+### §242 最终完整消费验收与提交归属（2026-11-11）
+
+无后台DB观察器的完整结算重验已实际终态：runner PID2160于01:45:54启动，pytest PID25916于01:45:58启动；持有原进程句柄于02:18:04捕获exit0。`e242-observer-removed-test_controlled_case_approval_settlement.log` **49 passed／1915.01秒，exit0，无skip/deselect**，包含原受干扰`[task]`与此前时钟失败四项，不以单项补测代替完整文件。失败观察器只有预期formal负例日志、无unhandled_test_phase；没有数据库旁路采样、产品/fixture替换、TTL调整、消息删减或断言放宽。此后compileall/pip check/diff check均实际exit0，pip为No broken requirements found。当前环境再次find_spec确认ruff/mypy均不存在，未安装未执行；没有用编译检查冒称lint/typecheck通过。
+
+实际命令（Agent_Server cwd，Python为`E:\MiniConda3\envs\Agent\python.exe`）：两个完整审批文件分别执行`python -u -m pytest tests/test_controlled_case_approval_settlement.py -q -rs --tb=short -p e242_temporal_diagnostics`与`python -u -m pytest tests/test_controlled_case_approval_recovery.py -q -rs --tb=short -p e242_temporal_diagnostics`；每次显式RUN_LIVE_POSTGRES_TESTS=1、其余live=0、QA_FRAMEWORK_WORKER_DIAGNOSTICS=1并执行clear_uv_environment.ps1 -ProcessOnly。`-p`为本地忽略目录内只读失败日志/traceback观察插件，未替换运行函数或pytest结果，辅助文件本身不计产品绿测。静态实际命令为`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`。其余完整文件及逐文件原命令/退出/摘要在原各批manifest/stdout内保留。
+
+最终`e242-final-consumer-acceptance-audit.json`实际 **audit_problems=[]、acceptance_passed=true、648 passed**。它选择四个实际批次中不重叠的十个完整文件，均为exit0，无skip/deselect/xfail/xpass；不是一条十文件命令的一次性全绿，也不是648个真实供应商端到端场景。src885仍`c54e7a13b5832ab079d93d59a4e13aed0c57c968d8d44e089c112b05aa0edac8`、tests712仍`22b18cc93bb6ec6565ed88f05b89cae68df3cad6440a338551bef2699a47622f`，每文件前后核原字节；全部已选原日志hash再次核验。原环境中断461/1/187、时钟期间643/5setup、诊断干扰647/1setup和早期真实代码失败均保留，未改原日志、汇总或退出码。
+
+| 完整消费文件（tests/） | 最终选取的实际完整结果 | 原批次归属 |
+| --- | --- | --- |
+| test_agent_v2_worker_contract.py | 353 passed／23.94秒 | root index1；含单元替身及格式矩阵 |
+| test_agent_task_dispatch.py | 19 passed／120.69秒 | root index2 |
+| test_controlled_case_approval_dispatch.py | 18 passed／223.20秒 | root index3 |
+| test_controlled_case_dispatch.py | 29 passed／284.76秒 | root index4 |
+| test_controlled_case_settlement_dispatch.py | 31 passed／405.81秒 | root index5 |
+| test_controlled_case_approval_producer_process.py | 14 passed／655.27秒 | environment index1／原index6 |
+| test_controlled_case_settlement.py | 59 passed／461.71秒 | environment index2／原index7 |
+| test_controlled_case_recovery_settlement.py | 35 passed／317.05秒 | environment index3／原index8 |
+| test_controlled_case_approval_settlement.py | 49 passed／1915.01秒 | observer_removed／原index9 |
+| test_controlled_case_approval_recovery.py | 41 passed／1843.89秒 | clock_stable index2／原index10 |
+
+v4 → 实施记录 → 代码/测试 → 实际验证 → 剩余出口 → commit对应：
+
+| v4 条款（E受控case及公共契约） | §242代码与测试 | 实际验证 | 剩余出口与提交归属 |
+| --- | --- | --- | --- |
+| §7.3、§12.1、§13.3 H03–H07 | AgentTaskDispatcher、ControlledCaseRuntime、FrameworkWorkerCapabilities；审批dispatch/producer_process及其进程ports | 专用资源先准入与同一monitor保活、真实强杀窗口、B运行时受理A、单次工具效果、原PEL/停车与终态ACK；完整18＋14通过 | 仍须生产main/CLI及正式HTTP受理装配；归本段所在独立17文件提交 |
+| §9.4、§10.1/10.2 | approval_progress、result_reader、settlement、recovery_settlement；result/settlement/recovery相关测试 | 完整Worker journal、live result权限与历史窄读；同事务一次历史读取、写后实际行/原件漂移回滚；最终49＋41及普通59＋35消费通过，原result43的具体旧树范围保留在前文 | 不授予重执或通用finalizer权限；真实依赖与部署验收保留；归同一提交 |
+| §8.3、§13.2/13.4 | 本节原消息/原件/终态断言及冻结审计 | 当前十份完整文件648通过；所有旧失败保留；本地官方SDK/真实PG/Redis/独立进程与本地模型/工具fixture分开标注 | 当前源码未执行全项目全量回归；E3/E4、前端端到端与模式质量不由本节获得通过；归同一提交 |
+
+本节实现与上述限定验收已通过，提交范围精确17份相关代码/测试/文档；提交归属为包含本最终记录的独立`【feat】接通审批专用Worker与原子结算复核`提交，具体SHA以Git实际生成及交付报告为准，可按该标题定位。提交前须再检查status/diff及暂存范围；用户v3草稿SHA仍8a43e941…、保持未暂存，全部.codex-logs排除；不推送、不创建PR。先前各段“未提交/失败/等待”是其发生时的历史状态，均不删除或回写。
+
+下一依赖继续专用HTTP受理与main/CLI装配，先补能证明每次投递capabilities快照不被后续替换影响的失败测试，再复用原端口接入；不能直接修改共享Executor字段或把普通approval_resume借作正式case审批。当前所有正式writer默认仍false，未启生产路由。真实供应商、对象存储/领域Runner、双制品/备份恢复/回滚/排空、其余模式与潜在中断隔离残留定向核对仍保留；没有执行共享清理、升级依赖或付费调用。整体v4目标继续active，粗估尚需4–8周有效开发及验收，外部环境等待另计；§242完成不代表任一完整阶段或全系统完成。

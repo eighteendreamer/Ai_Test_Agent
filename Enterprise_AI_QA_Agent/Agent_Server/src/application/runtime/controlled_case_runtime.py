@@ -80,9 +80,12 @@ class ControlledCaseRuntime:
         self._approval_reparks = approval_repark_service
 
     def require_dispatch_ready(self, task, *, capabilities):
-        """Check full first-execution composition before taking either owner."""
+        """Check complete producer composition before taking either owner."""
         if any(port is None for port in (self._sessions, self._assessments, self._settlements, self._executor)):
             raise ValueError("Controlled dispatch requires executor, finalizer, assessment and settlement")
+        if task.operation == "case_approval":
+            self._require_approval_dispatch_ready(task, capabilities)
+            return
         if self._approval_waits is not None and capabilities.controlled_case_approval_wait_max_version < 1:
             from src.runtime.task_deferred import TaskDeferred
 
@@ -105,12 +108,56 @@ class ControlledCaseRuntime:
                 or self._runtime._tool_governance_service is None):
             raise ValueError("Controlled dispatch requires original business tool governance")
 
+    def _require_approval_dispatch_ready(self, task, capabilities):
+        """Complete producer composition only; dedicated claim still reads originals."""
+        from src.runtime.task_deferred import TaskDeferred
+
+        continuation = self._executor._approval_continuations
+        if continuation is None or self._approval_reparks is None:
+            raise ValueError("Controlled approval dispatch requires its continuation and return parking ports")
+        if self._executor._framework_capabilities != capabilities:
+            raise ValueError("Controlled approval dispatch requires the same admitted Worker capabilities")
+        if not (continuation._tasks is self._approval_reparks._tasks is self._settlements._tasks):
+            raise ValueError("Controlled approval dispatch requires the same original Task store")
+        for name in ('claim', 'delivery', 'successor', 'result', 'finalization', 'assessment', 'settlement'):
+            if not getattr(capabilities, 'controlled_case_approval_' + name + '_available'):
+                raise TaskDeferred('framework_case_approval_' + name + '_unavailable')
+        if capabilities.controlled_case_checkpoint_max_version < 13:
+            raise TaskDeferred("framework_case_checkpoint_format_unavailable")
+        self._approval_reparks.require_return_parking_available(capabilities)
+        self._executor.require_execution_available()
+        if set(task.input) != {'controlled_case_approval_admission'}:
+            raise ValueError("Controlled approval dispatch requires its single original admission")
+        capabilities.require_case_approval_admission_format(task.input['controlled_case_approval_admission'])
+        if not self._runtime._deep_agent_governed_tools_enabled or self._runtime._tool_governance_service is None:
+            raise ValueError("Controlled approval dispatch requires original business tool governance")
+
+    async def claim_approval_delivery(self, delivery, *, worker_id, capabilities):
+        """Delegate unchanged dual-owner admission; never fabricate a first task."""
+        return await self._executor._approval_continuations.claim(delivery,
+            worker_id=worker_id, capabilities=capabilities)
+
     async def acknowledge_delivery(self, delivery, *, capabilities, controlled_case_reader=None):
         # Read-only receipt admission is deliberately independent of executor
         # availability and the current writer switch.
+        command = capabilities.require_command_format(delivery)
+        if command.operation == 'case_approval':
+            if self._approval_reparks is None:
+                raise ValueError("Controlled approval delivery requires its original return parking reader")
+            stored = await self._approval_reparks._tasks.get(command.task_id, framework_capabilities=capabilities)
+            if stored.result_status == 'waiting_approval':
+                return await self._approval_reparks.acknowledge_delivery(delivery, capabilities=capabilities)
+            if self._settlements is None:
+                raise ValueError("Controlled approval delivery requires its original settlement reader")
+            if controlled_case_reader is None:
+                from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+
+                controlled_case_reader = ControlledCaseResultReader(self._approval_reparks._tasks,
+                    approval_continuations=self._approval_reparks._continuations, capabilities=capabilities)
+            return await self._settlements.acknowledge_delivery(delivery, capabilities=capabilities,
+                controlled_case_reader=controlled_case_reader)
         if self._settlements is None:
             raise ValueError("Controlled delivery requires its original settlement reader")
-        command = capabilities.require_command_format(delivery)
         stored = await self._settlements._tasks.get(command.task_id, framework_capabilities=capabilities)
         if stored.result_status == "waiting_approval":
             # This read is routing only. The dedicated reader rechecks the

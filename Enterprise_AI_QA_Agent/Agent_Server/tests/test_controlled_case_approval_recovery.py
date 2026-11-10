@@ -400,3 +400,78 @@ async def test_real_redis_worker_uses_configured_approval_recovery_port_then_onl
     await queue.enqueue(raw)
     assert await worker.run_once() == 1 and database_digest(p.s) == before
     assert await p.s.h.resources.list_active() == [] and len(p.requests) == 2 and len(p.effects) == 1
+
+
+@pytest.mark.asyncio
+async def test_settlement_materials_resolve_history_once_in_the_same_locked_transaction(lost_approval, monkeypatch):
+    from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+
+    t, p = lost_approval, lost_approval.p
+    port = reader(t)
+    before = database_digest(p.s)
+    calls = []
+    original = ControlledCaseResultReader.original_input_in_transaction
+    def measured(self, cur, owner, locked, task):
+        calls.append((cur, owner, locked, task))
+        return original(self, cur, owner, locked, task)
+    monkeypatch.setattr(ControlledCaseResultReader, 'original_input_in_transaction', measured)
+    loaded = await ControlledCaseSettlements(p.s.h.tasks).read_expired_assessment(wire(p, t.a.id),
+        capabilities=port._capabilities, controlled_case_reader=port)
+    assert loaded == t.assessment and database_digest(p.s) == before
+    assert len(p.requests) == 2 and len(p.effects) == 1
+    assert len(calls) == 1, 'One locked material read resolved the same immutable approval history more than once'
+
+
+@pytest.mark.asyncio
+async def test_scoped_completion_reads_originals_once_and_verifies_actual_terminal_rows(lost_approval, monkeypatch):
+    t, p = lost_approval, lost_approval.p
+    port, raw, lease = await claimed(t)
+    reads, terminals = [], []
+    read = port._read_source
+    terminal = ControlledCaseRecoverySettlement._terminal_materials
+    def read_source(cur, *args, **kwargs):
+        reads.append(cur)
+        return read(cur, *args, **kwargs)
+    def actual_terminal(self, cur, source, asset, row, proof, result_id):
+        terminals.append((cur, source.locked.item.result_id, source.locked.item.status,
+            source.locked.attempt.status, row['status'], result_id))
+        return terminal(self, cur, source, asset, row, proof, result_id)
+    monkeypatch.setattr(port, '_read_source', read_source)
+    monkeypatch.setattr(ControlledCaseRecoverySettlement, '_terminal_materials', actual_terminal)
+    before = protected(t)
+    receipt = await port.complete(lease, capabilities=caps(t))
+    assert len(terminals) == 1
+    assert terminals[0][1:] == (receipt.result_id, t.assessment.completion.status,
+        t.assessment.completion.status, 'completed', receipt.result_id)
+    assert protected(t) == before and len(p.requests) == 2 and len(p.effects) == 1
+    assert reads == [terminals[0][0]], 'One locked completion rebuilt its complete historical source after its own writes'
+    assert await port.acknowledge(raw, capabilities=caps(t)) == receipt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('changed', ['checkpoint', 'task_envelope', 'case_lease'])
+async def test_post_write_terminal_refresh_rejects_changed_originals_atomically(lost_approval, monkeypatch, changed):
+    t, p = lost_approval, lost_approval.p
+    port, raw, lease = await claimed(t)
+    target = type(p.s.d.runs)
+    complete = target._complete_locked_item_in_transaction
+    def changed_after_write(store, cur, *args, **kwargs):
+        result = complete(store, cur, *args, **kwargs)
+        if changed == 'task_envelope':
+            cur.execute(f"UPDATE {p.s.h.tasks._tasks} SET input_hash=%s WHERE id=%s", ('b' * 64, lease.task_id))
+        else:
+            attempt = store._get_attempt_by_id(cur, p.s.attempt.id)
+            if changed == 'checkpoint':
+                payload = deepcopy(attempt.checkpoint_payload)
+                payload['assessment']['completion']['summary'] = 'changed inside original settlement transaction'
+                attempt = attempt.model_copy(update={'checkpoint_payload': payload})
+            else:
+                attempt = attempt.model_copy(update={'worker_id': 'foreign-terminal-writer'})
+            store._write_attempt(cur, attempt)
+        return result
+    before = database_digest(p.s)
+    with monkeypatch.context() as patch:
+        patch.setattr(target, '_complete_locked_item_in_transaction', changed_after_write)
+        with pytest.raises((RuntimeError, ValueError)):
+            await port.complete(lease, capabilities=caps(t))
+    assert database_digest(p.s) == before and len(p.requests) == 2 and len(p.effects) == 1

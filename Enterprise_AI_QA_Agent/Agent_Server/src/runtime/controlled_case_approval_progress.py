@@ -121,7 +121,12 @@ class ControlledCaseApprovalProgress:
             and (attempt['task_id'], attempt['worker_id'], attempt['lease_token'], attempt['attempt_no'])
                 == (saved.task['id'], saved.task['worker_id'], saved.task['lease_token'], saved.task['attempt_no']),
             "Controlled progress changed its physical Worker attempt")
-        self._continuations._submission._waits._worker_fact(cur, source, saved.task, attempt, 'agent_task.claimed')
+        from src.runtime.controlled_case_approval_continuation import read_approval_worker_original
+
+        # Retention can precede process loss. Read the complete original
+        # Worker journal, including a later non-returned loss observation;
+        # a claim/running/completed-only prefix contradicts recovery_required.
+        read_approval_worker_original(cur, self._settings, saved.task, attempt, epoch)
         return source
 
     def _validate(self, cur, saved, parent, asset, capabilities):

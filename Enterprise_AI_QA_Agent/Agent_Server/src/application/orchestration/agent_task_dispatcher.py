@@ -722,7 +722,7 @@ class AgentTaskDispatcher:
                 # send it through ordinary capability/claim/begin/finish.
                 await self._handle_case_settlement(command, stored, capabilities, worker_id, queue)
                 return
-            if command.operation == "case_execute":
+            if command.operation in {"case_execute", "case_approval"}:
                 await self._handle_controlled_case(command, stored, capabilities, worker_id, queue)
                 return
             try:
@@ -807,9 +807,43 @@ class AgentTaskDispatcher:
         # owners. Keep one-shot execution and receipt-only ACK separate.
         runtime = self._controlled_case_runtime
         lease, monitor, execution = None, None, None
+        admission = None
         task, stop = stored, asyncio.Event()
         clock, completed = monotonic(), False
         config = self._settings.orchestration
+        async def acquire(candidate):
+            return await self._resources.acquire(resource_type="agent", resource_id=f"turn:{candidate.id}",
+                worker_id=worker_id, lease_seconds=config.resource_default_lease_seconds,
+                session_id=candidate.session_id, project_id=candidate.project_id, run_id=candidate.run_id,
+                run_item_id=candidate.run_item_id, attempt_id=candidate.attempt_id)
+        owner_ready = asyncio.Event()
+        async def renew():
+            nonlocal task
+            if admission is not None:
+                task = await asyncio.shield(admission)
+            if await self._tasks.renew_framework_execution(task, config.turn_execution_lease_seconds):
+                owner_ready.set()
+                return
+            # The atomic return deliberately closes both running
+            # leases before the Python waiter receives its receipt.
+            # End monitoring only after the existing scoped reader
+            # proves THIS attempt's commit; never renew a terminal
+            # owner or turn an unknown/foreign result into success.
+            returned = await self._tasks.get(task.id, framework_capabilities=capabilities)
+            if (returned.status != "completed" or returned.attempt_id != task.attempt_id
+                    or returned.attempt_no != task.attempt_no):
+                raise ContinuationLeaseLostError("Controlled execution lost its original dual owner")
+            receipt = await runtime.acknowledge_delivery(delivery, capabilities=capabilities)
+            if (receipt.task_id != task.id or receipt.attempt_id != task.attempt_id
+                    or receipt.owner_epoch != task.runtime_owner.owner_epoch
+                    or receipt.binding_fingerprint != task.runtime_binding.fingerprint):
+                raise ValueError("Controlled monitor return differs from its captured attempt")
+            stop.set()
+            owner_ready.set()
+            LOGGER.info("agent_case_execution_monitor_completed", extra={"task_id": task.id,
+                "attempt_id": task.attempt_id, "worker_id": worker_id,
+                **_case_receipt_fields(receipt), "automatic_replay": False})
+
         try:
             if runtime is None and stored.status in TERMINAL_AGENT_TASK_STATUSES:
                 raise TaskDeferred("framework_case_execution_port_unavailable")
@@ -824,59 +858,58 @@ class AgentTaskDispatcher:
             if runtime is None:
                 raise TaskDeferred("framework_case_execution_port_unavailable")
             runtime.require_dispatch_ready(stored, capabilities=capabilities)
-            task = await self._tasks.claim_controlled_case(delivery, worker_id=worker_id,
-                framework_capabilities=capabilities)
+            if command.operation == 'case_approval':
+                # The dedicated approval claim rotates the parked formal
+                # owner. Reserve admission first: generic waiting_resource
+                # cannot undo that claim or reset its physical Attempt.
+                try:
+                    lease = await acquire(stored)
+                except ResourceUnavailable as exc:
+                    LOGGER.info("agent_case_approval_resource_wait", extra={"task_id": stored.id,
+                        "worker_id": worker_id, "defer_reason": exc.reason, "automatic_replay": False})
+                    raise TaskDeferred(exc.reason) from exc
+                admission = asyncio.create_task(runtime.claim_approval_delivery(delivery,
+                    worker_id=worker_id, capabilities=capabilities))
+                execution = admission
+                # The same resource/owner monitor spans admission too. Its
+                # control branch waits for the original claim; Redis renewal
+                # must not wait for a potentially contended DB transaction.
+                monitor = asyncio.create_task(self._monitor(stored, lease, stop,
+                    renew_owner=renew, owner_task=admission))
+                LOGGER.info("agent_case_approval_admission_started", extra={"task_id": stored.id,
+                    "worker_id": worker_id, "resource_id": lease.resource_id, "automatic_replay": False})
+                done, _ = await asyncio.wait({admission, monitor}, return_when=asyncio.FIRST_COMPLETED)
+                if monitor in done:
+                    await monitor
+                task = await admission
+            else:
+                task = await self._tasks.claim_controlled_case(delivery, worker_id=worker_id,
+                    framework_capabilities=capabilities)
             if task.status in TERMINAL_AGENT_TASK_STATUSES:
                 await runtime.acknowledge_delivery(delivery, capabilities=capabilities)
                 return
             with bind_request_context(request_id=task.request_id, trace_id=task.trace_id,
                 project_id=task.project_id, session_id=task.session_id, turn_id=task.turn_id,
                 run_id=task.run_id, run_item_id=task.run_item_id, attempt_id=task.attempt_id,
-                worker_id=worker_id, task_type="case_execute", queue=queue):
-                agent_task_wait_seconds().labels(task_type="case_execute").observe(_seconds_since(task.created_at))
+                worker_id=worker_id, task_type=command.operation, queue=queue):
+                agent_task_wait_seconds().labels(task_type=command.operation).observe(_seconds_since(task.created_at))
                 if task.attempt_no > 1:
-                    agent_task_retries_total().labels(task_type="case_execute").inc()
+                    agent_task_retries_total().labels(task_type=command.operation).inc()
                 LOGGER.info("agent_case_execution_claimed", extra={"task_id": task.id,
                     "attempt_id": task.attempt_id, "attempt_no": task.attempt_no, "worker_id": worker_id,
                     "binding_id": task.runtime_binding.binding_id,
                     "execution_id": task.runtime_owner.controlled_case_lease.run_item_execution_attempt_id})
                 try:
-                    lease = await self._resources.acquire(resource_type="agent", resource_id=f"turn:{task.id}",
-                        worker_id=worker_id, lease_seconds=config.resource_default_lease_seconds,
-                        session_id=task.session_id, project_id=task.project_id, run_id=task.run_id,
-                        run_item_id=task.run_item_id, attempt_id=task.attempt_id)
+                    if lease is None:
+                        lease = await acquire(task)
                 except ResourceUnavailable as exc:
                     await self._tasks.defer(task, exc.reason)
                     raise TaskDeferred(exc.reason) from exc
 
-                owner_ready = asyncio.Event()
-                async def renew():
-                    if await self._tasks.renew_framework_execution(task, config.turn_execution_lease_seconds):
-                        owner_ready.set()
-                        return
-                    # The atomic return deliberately closes both running
-                    # leases before the Python waiter receives its receipt.
-                    # End monitoring only after the existing scoped reader
-                    # proves THIS attempt's commit; never renew a terminal
-                    # owner or turn an unknown/foreign result into success.
-                    returned = await self._tasks.get(task.id, framework_capabilities=capabilities)
-                    if (returned.status != "completed" or returned.attempt_id != task.attempt_id
-                            or returned.attempt_no != task.attempt_no):
-                        raise ContinuationLeaseLostError("Controlled execution lost its original dual owner")
-                    receipt = await runtime.acknowledge_delivery(delivery, capabilities=capabilities)
-                    if (receipt.task_id != task.id or receipt.attempt_id != task.attempt_id
-                            or receipt.owner_epoch != task.runtime_owner.owner_epoch
-                            or receipt.binding_fingerprint != task.runtime_binding.fingerprint):
-                        raise ValueError("Controlled monitor return differs from its captured attempt")
-                    stop.set()
-                    owner_ready.set()
-                    LOGGER.info("agent_case_execution_monitor_completed", extra={"task_id": task.id,
-                        "attempt_id": task.attempt_id, "worker_id": worker_id,
-                        **_case_receipt_fields(receipt), "automatic_replay": False})
-
                 if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
                     raise ContinuationLeaseLostError("Controlled admission resource was lost before execution")
-                monitor = asyncio.create_task(self._monitor(task, lease, stop, renew_owner=renew))
+                if monitor is None:
+                    monitor = asyncio.create_task(self._monitor(task, lease, stop, renew_owner=renew))
                 async def execute_after_refresh():
                     await owner_ready.wait()
                     if stop.is_set():
@@ -888,11 +921,12 @@ class AgentTaskDispatcher:
                     await monitor
                 outcome = await execution
                 receipt = outcome.settlement_receipt
-                if outcome.approval_wait_receipt is not None:
-                    if receipt is not None:
+                waits = [r for r in (outcome.approval_wait_receipt, outcome.approval_repark_receipt) if r is not None]
+                if waits:
+                    if receipt is not None or len(waits) != 1:
                         raise ValueError("Controlled execution cannot both park and settle")
                     receipt = await runtime.acknowledge_delivery(delivery, capabilities=capabilities)
-                    if receipt != outcome.approval_wait_receipt:
+                    if receipt != waits[0]:
                         raise ValueError("Controlled execution wait differs from its acknowledged original")
                 if receipt is None:
                     reason = ("framework_case_approval_projection_unavailable"
@@ -916,8 +950,8 @@ class AgentTaskDispatcher:
             raise TaskDeferred("framework_case_execution_requires_reconciliation") from None
         finally:
             if completed:
-                agent_tasks_finished_total().labels(task_type="case_execute", status="completed").inc()
-                agent_task_execution_seconds().labels(task_type="case_execute").observe(max(0, monotonic()-clock))
+                agent_tasks_finished_total().labels(task_type=command.operation, status="completed").inc()
+                agent_task_execution_seconds().labels(task_type=command.operation).observe(max(0, monotonic()-clock))
 
             async def cleanup():
                 if execution is not None:
@@ -1277,7 +1311,7 @@ class AgentTaskDispatcher:
                 LOGGER.error("agent_task_slot_release_pending", extra={"task_id": task.id,
                     "error_type": type(exc).__name__})
 
-    async def _monitor(self, task, lease, stop, *, renew_owner=None):
+    async def _monitor(self, task, lease, stop, *, renew_owner=None, owner_task=None):
         """Keep Redis liveness independent of potentially blocked DB controls.
 
         The existing resource and owner/control operations keep their own
@@ -1341,10 +1375,12 @@ class AgentTaskDispatcher:
                 raise
 
         async def controls():
-            nonlocal last_interrupt_poll_seconds
+            nonlocal last_interrupt_poll_seconds, task
             interrupt_sent = False
             operation, operation_clock = "wait", monitor_clock
             try:
+                if owner_task is not None:
+                    task = await asyncio.shield(owner_task)
                 while not stop.is_set():
                     await ticks.get()
                     if stop.is_set():

@@ -7,6 +7,7 @@ and successor Task attempt. Store the atomic receipt in that Task's result.
 """
 import asyncio
 from copy import deepcopy
+from dataclasses import replace
 import json
 import logging
 from typing import Any
@@ -15,6 +16,7 @@ from uuid import NAMESPACE_URL, uuid5
 from pydantic import TypeAdapter
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime.controlled_case_execution import lock_case_execution
 from src.runtime.controlled_case_settlement import _hash
 from src.runtime.framework_application_projection import _require, _require_event_intent
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
@@ -220,8 +222,24 @@ class ControlledCaseRecoverySettlement:
             result = case.store._complete_locked_item_in_transaction(cur, case.item, case.attempt, asset.completion, now)
             tasks._update_task_status(cur, row, "completed", "completed", None, execution_returned=True)
             tasks._clear_lease(cur, row)
-            # Refresh actual terminal rows through the same original reader.
-            source, asset, row, proof = self._locked(cur, value, capabilities)
+            # As in normal settlement, the full source was validated under
+            # locks before writing. Refresh actual changed rows, not the
+            # entire immutable native/approval/application history again.
+            terminal_case = lock_case_execution(cur, settings, case.lease,
+                task_id=case.checkpoint.task_id, binding=source.owner.binding, require_active=False)
+            self._originals._require_case_identity(terminal_case)
+            _require(terminal_case.checkpoint == case.checkpoint and all(
+                getattr(terminal_case.attempt, name) == getattr(case.attempt, name)
+                for name in ("checkpoint_key", "checkpoint_version", "checkpoint_payload", "checkpoint_at")),
+                "Controlled recovery settlement changed its locked original preparation")
+            source = replace(source, locked=terminal_case)
+            cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (value.task_id,))
+            row = cur.fetchone()
+            _require(row is not None, "Controlled recovery settlement successor disappeared during completion")
+            self._lease_identity(row, value)
+            current = self._admission._validate_envelope(cur, row, source, capabilities,
+                tasks._idempotency_key("case_settle", value.task_id))
+            _require(current == proof, "Controlled recovery settlement changed its original admission")
             hashes = self._terminal_materials(cur, source, asset, row, proof, result.id)
             values = TypeAdapter(Any).dump_python(dict(schema_version=1, scope="controlled_case_recovery_settlement_only",
                 task_id=row["id"], attempt_id=row["attempt_id"], origin_task_id=proof.origin_task_id,

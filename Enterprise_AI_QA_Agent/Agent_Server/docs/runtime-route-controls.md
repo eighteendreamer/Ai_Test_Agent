@@ -1413,6 +1413,32 @@ uv.lock、Git 配置或既有绑定。对象身份、长度和批次边界必须
 旧制品读取/恢复格式不变；源码归档成功不等于依赖环境恢复或生产部署完成。
 Windows 真实换行失败样本、原始 blob 红绿及发布消费验证见实施记录§241。
 
+#### 显式装配的审批 producer Worker（§242）
+
+**默认仍关闭，main/CLI未安装生产审批执行。** 在显式装配完整受控 Runtime、
+Executor/continuation/repark、Session finalizer/Assessment/settlement 后，Dispatcher
+的 `case_approval` 与 `case_execute` 复用同一个 `_handle_controlled_case`，而不是普通
+message/approval_resume 循环。专用claim仍核原root/批次/双owner，能力默认值不变。
+
+活跃审批执行必须显式具 claim/delivery/successor/result/finalization/assessment/
+settlement/progress/repark能力及相应reader，Executor持有的capabilities必须与本次
+Dispatcher准入相同。新批次writer若显式启用，继续要求checkpoint14/repark2。所有
+完整装配检查先于资源/owner；工具现场权限、原参数和批准范围仍由原治理执行边界核验。
+
+审批资源准入在原双owner claim前，资源不足只保留queued原任务与原停车态，不调用
+通用waiting_resource去撤销审批claim或创建空AgentAttempt。资源取得后使用原monitor
+立即续租资源，control分支等待同一原claim返回后先刷新owner再执行；领取等待期间
+的资源保活不授予图执行权。停车/结算提交即由原历史reader证明当前Task/Attempt返回。资源
+退休、Redis PEL/heartbeat/ACK及取消未知回执继续用已有内核，不新增调度或重派层。
+
+终态投递先走原repark/settlement ACK，不要求新执行writer或Executor在线；结算及
+失租入口核验scope后的result9–13历史原件读取不受result创建开关影响。普通live
+result load/freeze/read及投影入口仍要求result能力；未留存结果7/8/14仍受writer控制。
+失租后progress读取使用完整原Worker journal（包含非returned的recovery_required），
+不能截断成claimed/running/completed前缀，也不把保留材料等同已经停车/可继续图。
+真实独立进程强杀、B运行期间受理A、单次工具效果/PEL及新批次故障窗见实施记录§242；
+测试handler/HTTP仍为本地fixture，不是实际目标或供应商验收。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

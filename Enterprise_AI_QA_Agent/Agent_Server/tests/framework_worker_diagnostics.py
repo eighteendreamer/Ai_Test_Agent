@@ -48,6 +48,17 @@ def controlled_case_wait_worker_process(settings, config, prefix, raw, gate, mod
         wait_worker(settings, config, prefix, raw, gate, mode)
 
 
+def controlled_case_approval_worker_process(settings, config, prefix, raw, gate, mode):
+    """Keep original approval producer imports inside the same bounded diagnostics."""
+    with framework_worker_diagnostics() as started:
+        from tests.controlled_case_approval_process_ports import approval_worker
+
+        if started is not None:
+            logger.info("framework_test_worker_fixtures_loaded", extra={
+                "worker_id": str(os.getpid()), "operation_seconds": monotonic() - started})
+        approval_worker(settings, config, prefix, raw, gate, mode)
+
+
 @contextmanager
 def framework_worker_diagnostics():
     from src.core.log_format import configure_logging

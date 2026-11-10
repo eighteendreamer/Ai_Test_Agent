@@ -229,6 +229,7 @@ async def test_terminal_reference_ack_is_read_only_without_a_live_owner_or_write
     port = ControlledCaseResultReader(p.s.h.tasks, approval_continuations=t.service,
         capabilities=replace(reader(t)._capabilities, controlled_case_approval_settlement_available=False,
             controlled_case_available=False, controlled_case_approval_claim_available=False,
+            controlled_case_approval_result_available=False,
             controlled_case_approval_delivery_available=False, controlled_case_approval_finalization_available=False,
             controlled_case_approval_assessment_available=False))
     before = database_digest(p.s)

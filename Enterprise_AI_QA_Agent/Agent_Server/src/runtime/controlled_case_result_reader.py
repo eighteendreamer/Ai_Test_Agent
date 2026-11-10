@@ -74,7 +74,11 @@ class ControlledCaseResultReader:
         if task['operation'] == 'case_execute':
             return parse_controlled_case_task_input(task['input_payload']['case_execution_input']), None, None, (), task
         continuation, caps = self._approval_continuations, self._capabilities
-        if caps is None or not caps.controlled_case_approval_result_available:
+        # Retained result originals remain readable with creation disabled.
+        # The writer switch still gates the pending7/8/14 -> result9 boundary;
+        # it must not prevent a terminal delivery from proving its exact ACK.
+        if caps is None or (not caps.controlled_case_approval_result_available
+                and locked.attempt.checkpoint_version not in {9, 10, 11, 12, 13}):
             raise TaskDeferred("framework_case_approval_result_unavailable")
         if caps.controlled_case_checkpoint_max_version < 9:
             raise TaskDeferred("framework_case_checkpoint_format_unavailable")
@@ -177,6 +181,12 @@ class ControlledCaseResultReader:
         task = cur.fetchone()
         _require(task is not None and task["status"] == "running" and task["lease_token"] == owner.owner_token,
             "Controlled result task is not running or its captured lease changed")
+        # Live result/asset/projection reads need the explicit result port.
+        # Historical settlement readers validate their own scoped originals
+        # and bypass this live-owner entry, never the shared material checks.
+        caps = self._capabilities
+        if task["operation"] == "case_approval" and (caps is None or not caps.controlled_case_approval_result_available):
+            raise TaskDeferred("framework_case_approval_result_unavailable")
         return locked, task
 
     def read_projection_source_in_transaction(self, cur, owner, native):
