@@ -12525,3 +12525,52 @@ v4 → 实施记录 → 代码/测试 → 实际验证 → 剩余出口 → comm
 本节实现与上述限定验收已通过，提交范围精确17份相关代码/测试/文档；提交归属为包含本最终记录的独立`【feat】接通审批专用Worker与原子结算复核`提交，具体SHA以Git实际生成及交付报告为准，可按该标题定位。提交前须再检查status/diff及暂存范围；用户v3草稿SHA仍8a43e941…、保持未暂存，全部.codex-logs排除；不推送、不创建PR。先前各段“未提交/失败/等待”是其发生时的历史状态，均不删除或回写。
 
 下一依赖继续专用HTTP受理与main/CLI装配，先补能证明每次投递capabilities快照不被后续替换影响的失败测试，再复用原端口接入；不能直接修改共享Executor字段或把普通approval_resume借作正式case审批。当前所有正式writer默认仍false，未启生产路由。真实供应商、对象存储/领域Runner、双制品/备份恢复/回滚/排空、其余模式与潜在中断隔离残留定向核对仍保留；没有执行共享清理、升级依赖或付费调用。整体v4目标继续active，粗估尚需4–8周有效开发及验收，外部环境等待另计；§242完成不代表任一完整阶段或全系统完成。
+
+## 243. E／C：受控执行投递能力快照与正式装配前置（2026-11-11）
+
+### §243-1 入口查证、真实红绿与变更范围
+
+续接基线已实查HEAD=`550f4358320584ea27516b2f73268f26d5c4ff7f`（§242独立17文件提交），工作树仅有原用户v3草稿未暂存；§242提交内容与最终冻结源码/测试已核一致。本节对应v4 §7.3、§8.1、§10.2、§12.1/§13.3 H07，是专用HTTP受理及main/CLI装配的必要前置；不以本子步代替完整装配、模式验收或全系统完成。
+
+依据 → 采用方式：`AgentTaskDispatcher._handle`已在第一次await前捕获不可变FrameworkWorkerCapabilities，既有`test_one_delivery_keeps_its_captured_capabilities_across_awaited_reads`证明替换仅影响后续投递；实际ControlledCaseRuntime.execute未接收该局部值、Executor在begin/工具组装await后重复读共享`_framework_capabilities`，Runtime初次停车也重新读取一次。沿现有显式参数机制贯穿同一个对象，复用全部原continuation/begin/prepare_delivery、事件排空与停车/结算内核，不新增调度、ContextVar权限层或复制恢复分支。这里是跨层调用边界缺失，不以反复fallback修补。只改Dispatcher/Runtime/Executor三个调用边界、两个审批测试模块、route-controls与本记录，main/CLI、HTTP/schema/前端仍是后续待实现项，生产writer默认值保持false。
+
+先补真实失败反例而未改源码：Runtime用例分别在原prepare_runtime返回、begin返回、工具组装返回后替换Executor默认能力；Dispatcher用例在原资源准入await返回时替换Dispatcher/Executor默认能力，验证在途完成原审批、单次效果、原root不变与PEL清除，而下一投递按新能力在claim前拒绝。包装器只观察并调用真实原方法，未替换模型/图/DB为假链路。两模块原所有函数/fixture/class AST与保存基线一致，仅增加两函数共4参数化项。Agent_Server cwd清UV、PG=1/其它live=0/diagnostics=1，PG SELECT1/Redis PING前置通过。
+
+实际红测命令：`E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/test_controlled_case_approval_runtime.py::test_approval_execution_keeps_one_capability_snapshot_across_awaits tests/test_controlled_case_approval_dispatch.py::test_approval_dispatch_keeps_captured_capabilities_after_resource_await -q -rs --tb=short`，`e243-capability-snapshot-red.log` **4 failed／28.80秒、exit1，无skip/deselect/setup error**。前三项确因await后读新默认能力而拒绝framework_case_approval_delivery_unavailable，最后Worker实际processed0而应1；不是环境失联、租约超时或用例导入失败。红测基线在`e243-capability-red-baseline.json`，原日志保留。
+
+最小修复：Runtime/Executor execute增加可选capabilities关键字参数；Dispatcher传已捕获局部值，Runtime入口一次捕获显式值或既有Executor默认，再传到底，移除初次停车二次读取；Executor同样只在入口捕获一次。没有新增能力/默认权限，原装配错配拒绝断言不变。原始4项同命令复跑`e243-capability-snapshot-green.log` **4 passed／33.58秒、exit0，无skip/deselect**，含真实官方框架/本地HTTP/真实隔离PG与Redis，工具handler为本地fixture，不是实际供应商/领域Runner。当前只是目标绿测，尚未提交；接下来完整受影响模块/跨层消费回归、契约引用核对、静态检查与范围复核后才提交。
+
+### §243-1 完整消费回归进行中与下一装配环境事实
+
+已启动`e243-capability-consumers.py`串行十份完整文件，各pytest独立进程、无-k/-x/自动重试，每文件前只读SELECT1/PING、前后Python全树摘要核对。冻结src885=`7c70b08dae3b5156119336ddc4a7c0d2ca7338878923b9864b7d0584e6dd1196`、tests712=`6d3f16cd216e5a3b35e5e1e6990916ae23149d31f1ca1397086f7b93c1e7e1e5`；runner实际PID5732，原unified handle22210持续等待，未按观察超时重启。当前前5完整文件已终态exit0、无skip/deselect：Worker契约353／15.86秒、Executor30／108.18秒、Runtime36／106.47秒、审批Runtime49／223.85秒、审批Dispatcher19／142.26秒，共487 passed；其余五文件和最终静态/退出未收齐，不能预先称全部通过。两个测试模块原函数/fixture/class AST保持不变，外部DTO/消息/schema/前端无本子步改动。
+
+等待期间只读核对下一装配环境：Docker既有bigdata-major/Memgraph仍在运行，未发起重启；redis:7-alpine标签实际不存在，没有拉取镜像。缓存精确身份为redis@sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848，回环16379无现有监听，尚未创建新服务。`e243-composition-prerequisites.py`实际确认PG/MySQL回环端点SELECT1通过、不打印连接串/密钥；配置RustFS端点也是回环，但实际只读list_buckets返回ConnectionClosedError，`e243-rustfs-readiness.json`保存，不能沿用历史对象存储可用性。该限制不影响当前PG/Redis快照回归；正式main/CLI及资产验收仍须在明确隔离环境实际执行，现有`isolated_runtime`要求独立Redis、自建唯一PG库/MySQL表，不能对DB13/14/15等共享非空Redis做清理。没有因此降低E3/E4或开启生产writer。
+
+### §243-1 最终验证与提交出口
+
+十份完整消费文件均已实际终态，runner PID5732的原unified handle22210实际返回 **exit0**，记录`e243-capability-consumers-process-exit.json`。每份文件独立pytest进程、同一冻结源码/测试、无-k/-x/自动重试；`e243-capability-consumers-audit.json`实际 **617 passed、audit_problems=[]、acceptance_passed=true，无failed/error/skip/deselect/xfail/xpass**。这是当前子步十份完整文件的结果，不与§242旧648或本轮目标4项重复累计；不宣称617份真实供应商端到端。原四项红测和绿测日志均未覆盖。
+
+| 完整文件（tests/） | 实际结果 | 当前独立日志编号 |
+| --- | --- | --- |
+| test_agent_v2_worker_contract.py | 353 passed／15.86秒 | e243-capability-001 |
+| test_controlled_case_executor.py | 30 passed／108.18秒 | e243-capability-002 |
+| test_controlled_case_runtime.py | 36 passed／106.47秒 | e243-capability-003 |
+| test_controlled_case_approval_runtime.py | 49 passed／223.85秒 | e243-capability-004 |
+| test_controlled_case_approval_dispatch.py | 19 passed／142.26秒 | e243-capability-005 |
+| test_controlled_case_dispatch.py | 29 passed／120.88秒 | e243-capability-006 |
+| test_controlled_case_approval_wait_ack.py | 36 passed／137.97秒 | e243-capability-007 |
+| test_controlled_case_approval_repark.py | 27 passed／191.93秒 | e243-capability-008 |
+| test_controlled_case_approval_generation.py | 24 passed／272.31秒 | e243-capability-009 |
+| test_controlled_case_approval_producer_process.py | 14 passed／598.28秒 | e243-capability-010 |
+
+实际完整文件命令逐一为`E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/<上表完整文件名> -q -rs --tb=short`，各原命令、实际PID、退出、日志名称与前后全树摘要在runner stdout及`e243-capability-consumers-manifest.jsonl`保留；显式PG=1/其它live=0/diagnostics=1、启动前清UV。target4项命令见前文。收尾实际`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`各exit0，pip为No broken requirements found；`e243-capability-final-static.log`保存。ruff/mypy再次find_spec均false，未安装未运行，不将编译成功说成lint/typecheck通过。
+
+最后全树仍src885=7c70b08d…／tests712=6d3f16cd…，两个测试模块所有原函数/fixture/class AST与保存基线精确一致，仅新增上述两函数/4参数化项。实际链路包括固定官方框架、真实隔离PG/Redis、受控本地HTTP、进程强杀；模型、工具handler及部分单元格式测试为fixture/替身，非真实付费供应商或领域目标。外部DTO/schema/Redis格式不变，内部Dispatcher → Runtime → Executor调用及正常/审批停车消费均已核对。
+
+| v4 → 本记录 | 代码/测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3、§8.1、§10.2、§12.1/§13.3 H07 → §243-1 | agent_task_dispatcher、controlled_case_runtime、controlled_case_executor；approval_runtime、approval_dispatch新反例；route-controls契约同步 | 4失败→最小显式快照传递→4通过；10完整消费文件617通过、静态3项通过、原断言未删 | 正式main/CLI及HTTP装配尚未完成；归包含本段的独立`【fix】固定受控执行投递的能力快照`七文件提交，实际SHA以Git生成/交付报告为准 |
+
+提交前检查status/diff/精确暂存范围，仅上述3源码、2测试、2文档；用户v3草稿SHA仍8a43e941…且不暂存，全部.codex-logs排除；不推送/建PR。当前仅§243-1实现及限定验收已完成，之前“进行中”描述作为历史保留，不回写旧结果。
+
+下一子步必须继续：正式main/CLI安装原continuation/repark及结算历史reader，并用每次投递快照装配，不能以修改共享Executor默认字段解决CLI能力更新；专用HTTP受理需同步运行条目响应模型、前端projects.api.ts及session.resolveApproval对accepted回执/decision_submitted的消费。`e243-next-admission-consumers.json`保存7处实际消费方原字节及缺口，属于只读映射，未运行前端构建/端到端。当前对象存储未就绪、正式lifespan需独立Redis的环境事实保留，尚未创建新服务或运行真实供应商/领域Runner/E4验收；不以此缩小总体v4范围。全项目全量回归未运行，整体goal继续active，剩余工期仍粗估4–8周有效开发/验收，环境等待另计。

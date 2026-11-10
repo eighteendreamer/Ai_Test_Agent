@@ -33,7 +33,11 @@ class ControlledCaseExecutor:
     def require_execution_available(self):
         self._adapter.require_execution_available()
 
-    async def execute(self, task, *, build_business_tools, resource_id, fencing_token, project_outcome=None):
+    async def execute(self, task, *, build_business_tools, resource_id, fencing_token, project_outcome=None,
+                      capabilities=None):
+        # A delivery keeps its admitted immutable capabilities across every
+        # await. Defaults are only for callers without a Dispatcher snapshot.
+        capabilities = capabilities if capabilities is not None else self._framework_capabilities
         # Capture worker-only authority too: serialization deliberately strips
         # the second lease, while a shallow copy retains mutable input aliases.
         task = task.model_copy(deep=True)
@@ -51,7 +55,7 @@ class ControlledCaseExecutor:
             if approval:
                 if self._approval_continuations is None:
                     raise ValueError("Controlled approval execution requires its dedicated continuation port")
-                self._approval_continuations.require_delivery_available(self._framework_capabilities)
+                self._approval_continuations.require_delivery_available(capabilities)
             else:
                 if set(task.input) != {"case_execution_input"}:
                     raise ValueError("Controlled execution requires its single frozen case input")
@@ -63,7 +67,7 @@ class ControlledCaseExecutor:
             # both live leases, then commits running BEFORE any graph action.
             # A cancelled to_thread waiter may still commit: never auto-retry.
             prepared = (await self._approval_continuations.begin(task, resource_id=resource_id, fencing_token=fencing_token,
-                capabilities=self._framework_capabilities) if approval else
+                capabilities=capabilities) if approval else
                 await self._tasks.begin(task, resource_id=resource_id, fencing_token=fencing_token))
             logger.info("controlled_case_execution_started", extra={**scope,
                 "binding_id": owner.binding.binding_id, "execution_id": owner.controlled_case_lease.run_item_execution_attempt_id})
@@ -81,7 +85,7 @@ class ControlledCaseExecutor:
                     invocation = {}
                     if approval:
                         phase = "decision_delivery_receipt_unknown"
-                        plan = await self._approval_continuations.prepare_delivery(task, capabilities=self._framework_capabilities)
+                        plan = await self._approval_continuations.prepare_delivery(task, capabilities=capabilities)
                         invocation = {"resume": plan.resume}
                     phase = "native_outcome_unknown"
                     outcome = await self._adapter.execute_frozen(prepared.graph_input, business_tools=tools, **invocation)

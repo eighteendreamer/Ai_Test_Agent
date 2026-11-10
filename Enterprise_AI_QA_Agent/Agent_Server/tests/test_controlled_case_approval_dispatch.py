@@ -300,3 +300,50 @@ async def test_unknown_approval_claim_reply_keeps_original_claim_and_drains_wait
     assert executions == [] and len(p.requests) == 1 and p.effects == []
     assert await p.s.h.resources.list_active() == [] and await p.s.h.resources.usage_snapshot() == {}
     assert (await p.s.h.redis.xpending(queue.stream, queue.group))['pending'] == 1
+
+
+@pytest.mark.asyncio
+async def test_approval_dispatch_keeps_captured_capabilities_after_resource_await(pending_formal, monkeypatch):
+    p = pending_formal
+    _, b, raw = await queued_b(p)
+    captured = dispatch_caps()
+    replacement = replace(captured, controlled_case_approval_delivery_available=False)
+    dispatcher, runtime = compose(p, caps=captured)
+    queue = await queue_for(p, raw)
+    acquire = p.s.h.resources.acquire
+    service = runtime._executor._approval_continuations
+    observed = []
+    root = await p.s.h.tasks.get(p.h.task.id)
+
+    async def acquire_then_replace(*args, **kwargs):
+        lease = await acquire(*args, **kwargs)
+        dispatcher.set_framework_capabilities(replacement)
+        monkeypatch.setattr(runtime._executor, "_framework_capabilities", replacement)
+        return lease
+
+    def observe(name, original):
+        async def call(*args, **kwargs):
+            observed.append((name, kwargs["capabilities"]))
+            return await original(*args, **kwargs)
+        return call
+
+    monkeypatch.setattr(p.s.h.resources, "acquire", acquire_then_replace)
+    for name in ("claim", "prepare_runtime", "begin", "prepare_delivery", "apply_decision", "read_tool_projection"):
+        monkeypatch.setattr(service, name, observe(name, getattr(service, name)))
+    assert await worker(p, queue, dispatcher, name="captured-formal-dispatch").run_once() == 1
+    assert [name for name, _ in observed] == ["claim", "prepare_runtime", "begin", "prepare_delivery", "apply_decision", "read_tool_projection"]
+    assert all(value is captured for _, value in observed)
+    assert dispatcher._framework_capabilities is replacement and runtime._executor._framework_capabilities is replacement
+    parked = await reparks(p).acknowledge_delivery(raw, capabilities=captured)
+    assert parked.task_id == b.id and len(parked.batch) == 1
+    assert await p.s.h.tasks.get(p.h.task.id) == root
+    assert len(p.requests) == len(p.effects) == 1 and await p.s.h.resources.list_active() == []
+    assert (await p.s.h.redis.xpending(queue.stream, queue.group))["pending"] == 0
+    a = await submissions(p).submit(wire(p, p.h.task.id), parked.batch[0].approval_id,
+        ApprovalDecisionRequest(decision="approved"), capabilities=captured)
+    await queue.enqueue(wire(p, a.id))
+    before = facts(p), native_originals(p)
+    assert await worker(p, queue, dispatcher, name="subsequent-formal-dispatch").run_once() == 0
+    assert (facts(p), native_originals(p)) == before
+    assert (await p.s.h.tasks.get(a.id)).attempt_no == 0
+    assert len(p.requests) == len(p.effects) == 1

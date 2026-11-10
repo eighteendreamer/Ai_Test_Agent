@@ -317,6 +317,52 @@ async def test_unavailable_runtime_composition_rejects_before_running_or_any_nat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("window", ["prepare_runtime", "begin", "tool_assembly"])
+async def test_approval_execution_keeps_one_capability_snapshot_across_awaits(pending_formal, monkeypatch, window):
+    p = pending_formal
+    asset, task = await owned(p)
+    captured = state_caps()
+    replacement = replace(captured, controlled_case_approval_delivery_available=False)
+    service = continuations(p)
+    runtime, worker = ports(p, caps=captured, continuation=service)
+    observed = []
+    root = await p.s.h.tasks.get(p.h.task.id)
+    original_input = deepcopy(task.input)
+
+    def observe(name, original):
+        async def call(*args, **kwargs):
+            observed.append((name, kwargs["capabilities"]))
+            result = await original(*args, **kwargs)
+            if window == name:
+                monkeypatch.setattr(worker, "_framework_capabilities", replacement)
+            return result
+        return call
+
+    for name in ("prepare_runtime", "begin", "prepare_delivery", "apply_decision", "read_tool_projection"):
+        monkeypatch.setattr(service, name, observe(name, getattr(service, name)))
+    build = runtime._runtime._build_deep_agent_business_tools
+
+    async def build_then_replace(*args, **kwargs):
+        result = await build(*args, **kwargs)
+        if window == "tool_assembly":
+            monkeypatch.setattr(worker, "_framework_capabilities", replacement)
+        return result
+
+    monkeypatch.setattr(runtime._runtime, "_build_deep_agent_business_tools", build_then_replace)
+    outcome = await runtime.execute(task, executor=worker, resource_id="captured-formal-capabilities", fencing_token=2)
+    assert [name for name, _ in observed] == ["prepare_runtime", "begin", "prepare_delivery", "apply_decision", "read_tool_projection"]
+    assert all(value is captured for _, value in observed)
+    assert worker._framework_capabilities is replacement
+    assert outcome.graph_outcome.native_terminal is None and len(outcome.graph_outcome.native_interrupts) == 1
+    assert outcome.approval_tool_projection.record.approval_id == task.reference_id
+    assert outcome.state["pending_approvals"] == [asset.state["pending_approvals"][0]]
+    assert task.input == original_input and await p.s.h.tasks.get(p.h.task.id) == root
+    assert (await p.s.h.tasks.get(task.id)).status == "running"
+    assert receipt(p, task.reference_id).applied_at is not None
+    assert len(p.requests) == len(p.effects) == 1
+
+
+@pytest.mark.asyncio
 async def test_legacy_wait_has_no_invented_runtime_state_and_stays_claimed(pending_formal):
     from tests.test_controlled_case_approval_delivery import successor
 

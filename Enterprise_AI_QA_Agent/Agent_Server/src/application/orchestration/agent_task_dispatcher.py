@@ -914,7 +914,8 @@ class AgentTaskDispatcher:
                     await owner_ready.wait()
                     if stop.is_set():
                         raise ContinuationLeaseLostError("Controlled execution returned before its initial owner refresh")
-                    return await runtime.execute(task, resource_id=lease.resource_id, fencing_token=lease.fencing_token)
+                    return await runtime.execute(task, resource_id=lease.resource_id, fencing_token=lease.fencing_token,
+                        capabilities=capabilities)
                 execution = asyncio.create_task(execute_after_refresh())
                 done, _ = await asyncio.wait({execution, monitor}, return_when=asyncio.FIRST_COMPLETED)
                 if monitor in done:

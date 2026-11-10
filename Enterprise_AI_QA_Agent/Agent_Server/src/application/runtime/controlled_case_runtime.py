@@ -257,7 +257,7 @@ class ControlledCaseRuntime:
             "artifact_id": asset.asset_sha256, "visible_tool_count": len(state["model_visible_tool_keys"])})
         return asset
 
-    async def execute(self, task, *, executor=None, resource_id, fencing_token):
+    async def execute(self, task, *, executor=None, resource_id, fencing_token, capabilities=None):
         task = task.model_copy(deep=True)
         executor = executor if executor is not None else self._executor
         if executor is None:
@@ -267,7 +267,9 @@ class ControlledCaseRuntime:
         approval = task.operation == "case_approval"
         wait_asset = None
         continuation = getattr(executor, "_approval_continuations", None) if approval else None
-        capabilities = getattr(executor, "_framework_capabilities", None)
+        # Carry the same delivery snapshot through preparation, graph and
+        # post-drain parking/settlement. Never re-read defaults after awaiting.
+        capabilities = capabilities if capabilities is not None else getattr(executor, "_framework_capabilities", None)
         try:
             if approval:
                 if continuation is None:
@@ -420,7 +422,7 @@ class ControlledCaseRuntime:
             state = deepcopy(projected.state)
 
         outcome = await executor.execute(task, build_business_tools=build,
-            resource_id=resource_id, fencing_token=fencing_token, project_outcome=project)
+            resource_id=resource_id, fencing_token=fencing_token, project_outcome=project, capabilities=capabilities)
         settlement_receipt = None
         approval_wait_receipt = None
         approval_repark_receipt = None
@@ -459,7 +461,6 @@ class ControlledCaseRuntime:
                 context = self._runtime._deep_agent_governance_context(state)
                 proposals = [governance.prepare_framework_approval(settlement_owner.binding, item, context)
                     for item in outcome.native_interrupts]
-                capabilities = executor._framework_capabilities
                 if capabilities is not None and capabilities.controlled_case_approval_state_available:
                     approval_wait_receipt = await self._approval_waits.park(settlement_owner, proposals=proposals,
                         event_log=state["event_log"], capabilities=capabilities,

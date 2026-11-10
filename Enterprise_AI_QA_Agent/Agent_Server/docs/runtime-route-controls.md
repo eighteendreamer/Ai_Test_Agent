@@ -1439,6 +1439,19 @@ result load/freeze/read及投影入口仍要求result能力；未留存结果7/8
 真实独立进程强杀、B运行期间受理A、单次工具效果/PEL及新批次故障窗见实施记录§242；
 测试handler/HTTP仍为本地fixture，不是实际目标或供应商验收。
 
+#### 受控执行贯穿同一投递能力快照（§243）
+
+Dispatcher 把本次准入时捕获的不可变 capabilities 显式传给
+`ControlledCaseRuntime.execute(..., capabilities=...)`，Runtime 再传给
+`ControlledCaseExecutor.execute(..., capabilities=...)`。准备、begin、原生决定投递、
+应用投影及事件排空后的停车/结算共用该对象，不在 await 后重新读取共享默认值。
+没有 Dispatcher 的既有内部调用仅在入口捕获 Executor 默认能力一次；参数缺省
+不新增 writer 权限。装配不完整或显式能力错配仍在资源/owner 前拒绝。
+
+安装替换能力只影响后续投递；它不是在途停止命令。Session/owner/RunItem live
+fence、权限、预算与未知效果检查不变。此处是后续 main/CLI 正式装配的前置契约，
+尚不代表这些入口或 HTTP 专用受理已经接入，也不启用默认关闭的正式 writer。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。
