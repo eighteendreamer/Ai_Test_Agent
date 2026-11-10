@@ -1470,6 +1470,20 @@ Session finalizer、Assessment、唯一settlement及既有资源/owner monitor�
 另外验证显式能力和历史读取。二者不等同main/CLI已执行正式case审批、HTTP受理、
 真实供应商/领域Runner或E4部署验收；这些完整出口继续保留。
 
+#### 正式审批回执的 HTTP 与前端契约（§243-3）
+
+`POST /run-items/{item_id}/approval`兼容原`RunItemApprovalPending`及
+`TestCaseResultRecord`的200响应；当专用服务返回已有`AgentTaskAccepted`时，
+响应为202，OpenAPI同步声明。回执仅暴露原公共Task字段，不携带Worker输入或租约；
+202表示决定已受理，不表示工具已执行或结果已保存。此处准备响应消费契约，
+不单凭序列化测试宣称ExecutionService已接通专用ControlledCaseApprovalSubmission。
+
+projects.api.ts使用同一响应联合类型。Session工作台正式审批消费返回值后，沿原
+普通审批的同一决定投影、observed_at、读修订及事件去重链路合并，不覆盖并发兄弟
+决定或较新终态；临时工具消息保持decision_submitted/未终结，等待真实执行结果。
+项目运行详情收到Task回执时提示“审批决定已提交，等待执行结果”，保留原pending
+和结果提示。实际HTTP受理事务、真实供应商/领域Runner及浏览器端到端验收另列。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

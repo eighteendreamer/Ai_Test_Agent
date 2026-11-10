@@ -681,7 +681,8 @@ async function decideRunItemApproval(item: TestRunDetail["items"][number], decis
     const outcome = await api.resolveTestRunItemApproval(item.id, item.approval_id, decision, `Project operator ${decision}`);
     if (runDetail.value) runDetail.value = await api.getTestRun(runDetail.value.run.id);
     await loadTestRuns();
-    toast.success("approval_id" in outcome ? "审批已处理，条目还有待审批操作"
+    toast.success("task" in outcome ? "审批决定已提交，等待执行结果"
+      : "approval_id" in outcome ? "审批已处理，条目还有待审批操作"
       : decision === "approved" ? "审批已通过，执行结果已保存" : "审批已拒绝，执行结果已保存");
   } catch (err) {
     toast.error(err instanceof Error ? err.message : "审批处理失败");

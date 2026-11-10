@@ -38,6 +38,7 @@ import type {
   TestRunStatus,
   TestCaseResultRecord,
   RunItemApprovalPending,
+  AgentTaskAccepted,
   RegressionBatchPage,
   RegressionContext,
   RegressionFailurePage,
@@ -327,7 +328,7 @@ export function resolveTestRunItemApproval(
   approvalId: string,
   decision: "approved" | "denied",
   reason?: string,
-): Promise<TestCaseResultRecord | RunItemApprovalPending> {
+): Promise<TestCaseResultRecord | RunItemApprovalPending | AgentTaskAccepted> {
   return request(`/api/v1/run-items/${encodeURIComponent(itemId)}/approval`, {
     method: "POST",
     body: JSON.stringify({ approval_id: approvalId, decision, reason: reason || null }),

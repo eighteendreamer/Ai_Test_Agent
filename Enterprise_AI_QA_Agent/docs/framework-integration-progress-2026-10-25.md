@@ -12626,3 +12626,35 @@ v4 → 实施记录 → 代码/测试 → 实际验证 → 剩余出口 → comm
 | E/C；§7.3、§8.1、§10.2、§12.1/§13.3 H07 → §243-2 | main、controlled_case_runtime、controlled_case_settlement_recovery；worker_composition/真实main ports helper、approval_dispatch/recovery、普通dispatch契约；route-controls | 5失败→最小装配→5通过；当前九完整文件545通过；compileall/pip check/diff check通过；自有服务已清理 | 正式HTTP专用受理与跨层accepted消费、正式main/CLI case审批执行、初次admission/模式/E3/E4保留；归包含本段的独立十文件`【feat】装配受控审批原端口与投递历史读取`提交，实际SHA以Git生成及交付为准 |
 
 提交前再次检查status/diff和精确十文件暂存范围，仅本轮代码/测试/两文档；两个新增测试文件受父级ignore影响，仅按确切路径force-add。用户v3草稿原SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4且不暂存，全部.codex-logs排除，不推送/建PR。本节此前“进行中/未提交”均为历史状态，保留而不回写。当前只完成§243-2限定子步，整体v4 goal继续active；下一依赖为专用正式审批受理及run_management/projects.api.ts/session.resolveApproval消费同步。RustFS现场不可用、真实供应商/领域Runner、逐模式及部署E4仍待验收；全项目全量回归未运行，整体剩余粗估4–8周有效开发/验收，环境等待另计。
+
+### §243-3 正式审批回执跨层契约：起点与红测范围
+
+续接§243-2实际提交ed974ba89fd0f0554824e8c11a9bbbfff4157808，提交后字节/范围核验通过，工作树只余原v3草稿。本子步对应v4 E/C §7.3、§11、§12.1及§13.3 H07，先同步专用受理未来返回的既有AgentTaskAccepted到HTTP响应和全部前端消费方，保留旧pending/result的200语义。专用ControlledCaseApprovalSubmission目前只有main内部原continuation端口装配，尚未从正式ExecutionService接受HTTP决定；本节不以回执单元测试代替该后续真实事务入口、正式main/CLI执行、初次admission、供应商/领域Runner或E4。
+
+参考位置 → 问题 → 本项目采用方式：sessions.py既有202/AgentTaskAccepted、AgentTaskDispatcher._accepted及session.ts普通审批回执的按决定合并/observed_at/读修订机制 → 正式run-item路由response_model缺回执、正式前端分支丢弃返回值 → 复用同一类型及原合并链路，不增加另一投影/调度/恢复分支。全局搜索还发现ProjectsView.decideRunItemApproval把所有无approval_id响应提示为“执行结果已保存”，其accepted提示必须同步。当前TS字段和服务端已有case_approval操作，无须新响应schema。新增HTTP序列化测试明确使用receipt stub；前端测试使用合成的原回执结构、真实Pinia/SSE reducer，覆盖批准/拒绝、旧GET、并发决定和迟到回执，不能说成真实数据库或浏览器端到端。
+
+已保存五份实际源码/测试基线与hash到e2433-baseline.json；先只添加HTTP response测试和独立formal前端反例，保留原普通审批describe全部断言，产品源码尚未修改。实际红测、根因、最小修改与完整回归结果待收集，当前未提交。
+
+实际红测：Agent_Server cwd `python -u -m pytest tests/test_controlled_case_approval_response.py -q -rs --tb=short`为 **3 failed、1 passed／2.66秒、exit1**，两个真实ASGI请求因缺少AgentTaskAccepted响应类型产生ResponseValidationError，OpenAPI缺202；合成的旧pending200通过。agent_web cwd `npm test -- src/stores/sessionFrameworkApproval.test.ts --reporter=verbose`为 **6 failed、11 passed／2.15秒、exit1**，四个正式source/决定组合、旧GET及并发回执均因正式分支丢弃返回值失败，原10项普通测试全通过，迟到终态反例也通过。未改产品前的缺陷已复现，日志e2433-http-red/e2433-frontend-red保留，无skip/deselect/导入或setup错误。
+
+最小修改仅run_management显式声明既有回执类型/202并沿sessions.py原JSONResponse方式返回及结构化受理日志；前端projects.api.ts拓展联合类型、session.ts保存正式分支返回值并复用同一合并路径；ProjectsView只同步回执提示，不新增权限/能力或调用供应商。前端同命令完整17项已通过／1.41秒、exit0。HTTP首次修复验证为 **2 failed、2 passed／1.98秒、exit1**：回执/202/私有字段保护已过，但新增测试末尾预期遗漏RunItemApprovalDecisionRequest从ApprovalDecisionRequest继承的client_request_id=None。查当前schema后只把精确预期补上该字段，未忽略字段/放宽比较或改产品，原失败保留；e2433-http-schema-green相同完整文件 **4 passed／1.77秒、exit0**。以下扩大回归前保留该测试编写错误，不能将首次绿测命名当作结果通过。
+
+扩大验证原批e2433：后端runner首次健康前置因本Agent遗漏PYTHONPATH=Agent_Server而ModuleNotFoundError/exit1，尚未启动pytest；e2433-backend-runner-entry-failure.json保留。补回既有环境契约后SELECT1/PING通过，四份完整文件（approval_response、case_execution_service、controlled_case_completion_boundary、cancelled_run_missing_approval_recovery）实际 **58 passed／62.93秒、exit0，无skip/deselect**；compileall/pip check各exit0，原handle77841实际exit0。PG=1/其它live=0、清UV，没有新服务/付费目标或后台DB观察器。该结果含HTTP receipt stub、内存替身及真实PG边界，不把58项混称全真实链路。
+
+原前端完整`npm test -- --maxWorkers=2`实际80文件 **592 passed／68.87秒、exit0，无skip/deselect**；但随后的`npm run build -- --outDir ../.codex-logs/e2433-web-dist`在vue-tsc阶段 **TS2352/exit2**，runner原handle44688实际exit1。新增formalReceipt夹具只提供session/events/task，缺必填output，故单测运行成功不等于类型检查通过，构建尚未运行Vite。原终态/日志保留，不归因产品或忽略类型错误。已将新增夹具补成完整AgentTaskAccepted（公共Task全字段、系统output和非转录metadata），移除新增mock的多余unknown断言，不改原普通审批测试或产品源码；只重新执行受改夹具影响的完整前端单测及构建，后端源码/测试字节未变不重复累计58。当前final runner进行中，尚未提交。
+
+### §243-3 最终验证及提交出口
+
+final runner原handle21974实际exit0，e2433-final-web-process-exit.json保存；80份完整前端文件再次 **592 passed／64.43秒，无skip/deselect**，原失败及首次592不覆盖或重复累计。相同`npm run build -- --outDir ../.codex-logs/e2433-web-dist`实际exit0：先执行vue-tsc --noEmit -p tsconfig.json通过，再Vite6.4.3转换3311模块、6.91秒构建成功；未发布或启服务。输出到本地新忽略目录，保留既有dist；唯一Vite提示为outDir在项目根外且不自动清空，没有为消除此提示增加破坏性清理。目标17项已包含在最终592内，不重复累计。
+
+最终e2433-consumers-audit.json实际acceptance_passed=true：后端同源码四完整文件58通过、compileall/pip check通过；最终前端592通过及类型/构建通过。后端src885=3fc2137883c5291dd689c941a10a8a862bf24803c6c66e3bb612d688935540bb、tests715=b6441303351c7c8951f8753aafdcf5615c1994e1b9a40fb4a6e73794d3b44320，与首次扩大验证完全一致；最终web src262（ts/vue）=c81935f130382667509be8ef9bf72cac79be43227dd44bab94a58f243d5071e9。各批前后字节核验，两个实际进程退出均0，原普通审批describe正文与保存基线逐字一致。main/ExecutionService/能力及依赖清单、Node锁均与本节HEAD一致；现有本地uv.lock仍629844ef…原字节，未升级/安装依赖。Python ruff/mypy本环境未安装、未运行，前端类型检查通过不替代Python静态类型验证。
+
+本Agent忽略目录审计脚本另有一次失败：误把现有ignored uv.lock当作Git跟踪文件，git show返回128/helper exit1；e2433-audit-entry-failure.json保留。实查git ls-files后，对已跟踪依赖继续比HEAD，对ignored lock改比§243-2已保存SHA，实际原字节相同，产品/lock均未修改，随后审计exit0。该错误不改变实际pytest、Vitest或构建退出，不把失败审计改写为首次通过。
+
+| v4 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3、§11、§12.1/§13.3 H07 → §243-3 | run_management回执联合类型/202；projects.api.ts、session.ts、ProjectsView消费；新增approval_response及formal前端反例；route-controls | HTTP3失败/1通过、前端6失败/11通过→最小消费同步；最终后端四完整文件58通过，前端80完整文件592通过，compileall/pip check/vue-tsc/Vite/diff check通过；原失败均保留 | 专用Submission尚未从ExecutionService调用，真实正式受理事务/并发与main/CLI执行仍待实现验证；归包含本段的独立八文件`【fix】同步正式审批受理回执与前端进度`提交，实际SHA见Git及交付报告 |
+
+该子步仅证明HTTP响应序列化与前端类型/reducer/构建：HTTP执行服务为明确的receipt stub，Pinia反例为合成回执；四后端消费含真实PG完成/恢复边界和单元替身；未执行正式HTTP审批事务、实际浏览器端到端、完整旧agent_case_execution依赖RustFS的验收、真实供应商/领域Runner或E4。ProjectsView文本分支已同步和编译，未做浏览器交互验收。RustFS此前ConnectionClosedError仍为待环境出口，不静默跳过上述阶段必跑项或把本节单测冒称这些已通过。
+
+提交前检查Git status/diff及精确八文件暂存，仅本节四产品文件、两个测试、两文档；新增Python测试受父级ignore影响，仅确切路径force-add，全部.codex-logs/构建输出和用户v3草稿排除，v3原SHA256仍8a43e941…，不推送/建PR。本节只完成限定回执消费契约，整体goal继续active。下一步须在既有ExecutionService明确识别正式原checkpoint/Task，复用ControlledCaseApprovalSubmission、原能力快照及公共accepted构造，先补真实原件/并发/重复决定/错误路由反例，不借普通approval_resume或旧AgentCase检查点续跑。正式初次admission、main/CLI真实执行、逐模式、真实供应商/对象存储/领域Runner及E3/E4继续保留，整体剩余仍粗估4–8周有效开发/验收，环境等待另计。

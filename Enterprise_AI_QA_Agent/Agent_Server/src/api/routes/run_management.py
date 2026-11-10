@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 
 from src.schemas.run_management import (
     ProjectExecutionSummary,
@@ -33,6 +34,7 @@ from src.schemas.run_management import (
     TestRunStatus,
 )
 from src.schemas.run_dispatch import RunDispatchAccepted
+from src.schemas.agent_task import AgentTaskAccepted
 from src.schemas.case_planning_task import CasePlanningTaskRecord
 from src.schemas.run_revision_planning import RunRevisionPlanningRequest
 from src.core.request_context import correlation_fields
@@ -291,17 +293,24 @@ async def execute_test_run_item(
         raise _http_error(exc) from exc
 
 
-@router.post("/run-items/{item_id}/approval", response_model=RunItemApprovalPending | TestCaseResultRecord)
+@router.post("/run-items/{item_id}/approval",
+    response_model=RunItemApprovalPending | TestCaseResultRecord | AgentTaskAccepted,
+    responses={202: {"model": AgentTaskAccepted}})
 async def resolve_test_run_item_approval(
     item_id: str,
     payload: RunItemApprovalDecisionRequest,
     request: Request,
 ):
     try:
-        return await request.app.state.test_run_execution_service.resolve_item_approval(
+        result = await request.app.state.test_run_execution_service.resolve_item_approval(
             item_id,
             payload,
         )
+        if isinstance(result, AgentTaskAccepted):
+            logger.info("test_run_item_approval_decision_accepted", extra={
+                "run_item_id": item_id, "approval_id": payload.approval_id, "task_id": result.task.id})
+            return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=result.model_dump(mode="json"))
+        return result
     except (KeyError, ValueError, RuntimeError) as exc:
         raise _http_error(exc) from exc
 

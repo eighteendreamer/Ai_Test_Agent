@@ -1185,14 +1185,15 @@ export const useSessionStore = defineStore("session", {
       _approvalManager.markResolving(approvalId);
       this.error = "";
       try {
-        let accepted: Awaited<ReturnType<typeof api.resolveApproval>> | undefined;
+        let accepted: Awaited<ReturnType<typeof api.resolveApproval>>
+          | Awaited<ReturnType<typeof api.resolveTestRunItemApproval>> | undefined;
         if (approval?.metadata?.source === "test_run_case_execution"
           || approval?.metadata?.source === "test_run_agent_execution") {
           const runItemId = String(approval.metadata.run_item_id || "").trim();
           if (!runItemId) {
             throw new Error("Test run approval is missing run_item_id.");
           }
-          await api.resolveTestRunItemApproval(runItemId, approvalId, decision, reason);
+          accepted = await api.resolveTestRunItemApproval(runItemId, approvalId, decision, reason);
         } else {
           accepted = await api.resolveApproval(
             sessionId,
