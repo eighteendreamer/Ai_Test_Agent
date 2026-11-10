@@ -115,7 +115,8 @@ class ControlledCaseRuntime:
         continuation = self._executor._approval_continuations
         if continuation is None or self._approval_reparks is None:
             raise ValueError("Controlled approval dispatch requires its continuation and return parking ports")
-        if self._executor._framework_capabilities != capabilities:
+        configured = self._executor._framework_capabilities
+        if configured is not None and configured != capabilities:
             raise ValueError("Controlled approval dispatch requires the same admitted Worker capabilities")
         if not (continuation._tasks is self._approval_reparks._tasks is self._settlements._tasks):
             raise ValueError("Controlled approval dispatch requires the same original Task store")

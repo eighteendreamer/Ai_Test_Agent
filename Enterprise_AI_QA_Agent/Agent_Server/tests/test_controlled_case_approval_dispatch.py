@@ -347,3 +347,22 @@ async def test_approval_dispatch_keeps_captured_capabilities_after_resource_awai
     assert (facts(p), native_originals(p)) == before
     assert (await p.s.h.tasks.get(a.id)).attempt_no == 0
     assert len(p.requests) == len(p.effects) == 1
+
+
+@pytest.mark.asyncio
+async def test_approval_dispatch_uses_only_explicit_delivery_capabilities_when_executor_has_no_default(pending_formal):
+    p = pending_formal
+    _, b, raw = await queued_b(p)
+    captured = dispatch_caps()
+    dispatcher, runtime = compose(p, caps=captured)
+    runtime._executor._framework_capabilities = None
+    queue = await queue_for(p, raw)
+    original_root = await p.s.h.tasks.get(p.h.task.id)
+    assert await worker(p, queue, dispatcher, name="explicit-capability-composition").run_once() == 1
+    parked = await reparks(p).acknowledge_delivery(raw, capabilities=captured)
+    assert parked.task_id == b.id and len(parked.batch) == 1
+    assert runtime._executor._framework_capabilities is None
+    assert await p.s.h.tasks.get(p.h.task.id) == original_root
+    assert (await p.s.h.tasks.get(b.id)).attempt_no == 1 and len(p.requests) == len(p.effects) == 1
+    assert await p.s.h.resources.list_active() == []
+    assert (await p.s.h.redis.xpending(queue.stream, queue.group))["pending"] == 0

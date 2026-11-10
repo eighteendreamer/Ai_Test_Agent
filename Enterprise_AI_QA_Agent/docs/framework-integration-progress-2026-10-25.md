@@ -12574,3 +12574,55 @@ v4 → 实施记录 → 代码/测试 → 实际验证 → 剩余出口 → comm
 提交前检查status/diff/精确暂存范围，仅上述3源码、2测试、2文档；用户v3草稿SHA仍8a43e941…且不暂存，全部.codex-logs排除；不推送/建PR。当前仅§243-1实现及限定验收已完成，之前“进行中”描述作为历史保留，不回写旧结果。
 
 下一子步必须继续：正式main/CLI安装原continuation/repark及结算历史reader，并用每次投递快照装配，不能以修改共享Executor默认字段解决CLI能力更新；专用HTTP受理需同步运行条目响应模型、前端projects.api.ts及session.resolveApproval对accepted回执/decision_submitted的消费。`e243-next-admission-consumers.json`保存7处实际消费方原字节及缺口，属于只读映射，未运行前端构建/端到端。当前对象存储未就绪、正式lifespan需独立Redis的环境事实保留，尚未创建新服务或运行真实供应商/领域Runner/E4验收；不以此缩小总体v4范围。全项目全量回归未运行，整体goal继续active，剩余工期仍粗估4–8周有效开发/验收，环境等待另计。
+
+### §243-2 正式端口装配：起点、范围与红测入口（2026-11-11）
+
+续接已提交且验证的§243-1，实际HEAD=`044d454083e0f7737411ee95431b2c0ed51877ef`，开始前Git仅原用户v3草稿未暂存。对应v4 E/C §7.3、§8.1、§10.2、§12.1/§13.3 H07；本子步接通main的既有continuation/repark/历史result reader，复用CLI原lifespan与Dispatcher。HTTP受理、前端accepted消费、正式初次admission/模式路由、E3/E4仍是后续出口，不把端口/空队列验证等同审批端到端完成。
+
+先查证 → 采用方式：main现有ControlledCaseExecutor缺continuation，Runtime缺repark，SettlementRecovery缺专用历史reader；CLI在lifespan后只给Dispatcher安装当前能力，不能给共享Executor写默认值。§243-1已支持把投递快照显式传到底，但Runtime准入仍把“没有Executor默认能力”错误当成错配。保留显式错配拒绝，只允许无默认的Executor消费显式投递能力。SettlementRecovery当前固定reader将冻结其能力，故拟参照Dispatcher“固定preparer或loader二选一”的既有注入约定，提供互斥的固定reader/按投递capabilities创建reader工厂；工厂只构造原ControlledCaseResultReader，不增调度层、权限转换或恢复分支。正常/恢复继续使用原原件验证和唯一投影链路，所有writer默认false。
+
+已核实当前Docker既有bigdata-major/Memgraph运行、16379无监听及缓存镜像身份；未重启既有服务、未拉取镜像。为实际main/CLI测试创建唯一标签的本轮Redis：容器`2bc3af6172ce534a85392c7c0844b136790eef70c218229166cf20338bce7302`（qa-e2432-redis-59fbc9cf8a76），精确缓存redis@sha256:de1068af…，仅127.0.0.1:16379，128MiB/0.5CPU、只读根、/data tmpfs、save空/appendonly no；PING成功、初始DBSIZE0。`e2432-isolated-redis.json`保存身份/标签，供完成后仅清理此自有容器；不使用/清理共享6379或DB13/14/15。实际main/CLI测试复用现有isolated_runtime，自建唯一PG数据库和MySQL表并按既有归属清理；无对象写入或供应商调用，未以不可用RustFS替身通过资产验收。
+
+先补5项：互斥reader配置负例、真实main lifespan/实际CLI空队列两项、真实审批Dispatcher仅显式投递能力、真实失租结算工厂在writer/只读/旧格式快照间隔离。新增Dispatcher函数最初因非唯一锚点插入旧函数中间，运行前AST审查发现，未运行错误脚手架或改产品；只把新增函数移到末尾，`e2432-new-test-placement-audit.json`确认两个原模块所有旧函数/fixture/class定义已精确保留。`e2432-red-baseline.json`保存基线；产品源码此时未改。
+
+实际红测入口（Agent_Server cwd）：`E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/test_controlled_case_worker_composition.py tests/test_controlled_case_approval_dispatch.py::test_approval_dispatch_uses_only_explicit_delivery_capabilities_when_executor_has_no_default tests/test_controlled_case_approval_recovery.py::test_recovery_reader_factory_uses_each_delivery_snapshot_without_changing_shared_readers -q -rs --tb=short`，清UV、PG=1/EXECUTION_CLI=1/其它live=0/diagnostics=1，显式独立Redis地址；原handle45462、pytest PID25328已启动，证据`e2432-composition-red.log`，尚待真实终态。实际子进程进入main/CLI完整lifespan，不替换AppContainer/队列/生产服务；这两项只证明装配和默认关闭，非正式case审批执行或E4部署验收。当前未提交。
+
+### §243-2 红绿已核与完整回归出口
+
+原handle45462实际exit1，`e2432-composition-red.log` **5 failed／71.01秒，无skip/deselect/setup error**。已额外读取两个原子进程stderr并核实都已完成真实startup/cleanup，明确断言`main omitted the dedicated approval continuation`，不是依赖/环境启动失败；`e2432-red-lifespan.stdout/stderr`、`e2432-red-cli.stdout/stderr`及hash审计保存原件，未因临时目录轮转遗失。其余三项分别为工厂参数不存在的两个TypeError与无默认能力在途投递processed0，均是目标契约缺失；红测不覆盖。
+
+最小实现：main共享原Task store/projection构造wait/submission/continuation/repark，Executor不设置默认能力；Runtime保留非空显式默认错配拒绝，允许纯显式投递快照。SettlementRecovery新增与固定reader互斥的reader_factory，在_read_source中按本次capabilities构造原Reader并进入同一既有材料内核，不修改共享reader或任何capability字段。main以标准库partial绑定Task store/continuation，CLI无需改源码，继续沿既有真实lifespan与Dispatcher快照；没有新增writer、路由开关、依赖、队列或恢复分支。原main静态接线测试同步新的实参和完整reader工厂断言，其它旧测试定义保留；这项AST变更为契约同步，不能替代实际lifespan。
+
+相同5项命令实际复跑`e2432-composition-green.log` **5 passed／78.58秒、exit0，无skip/deselect**。真实main/CLI报告同Task store、原continuation/repark对象、每次reader与capabilities隔离、Executor默认None及所有正式writer false；真实审批投递完成原停车/单次效果/PEL ACK，真实失租结算在writer/只读快照下仅产生一个原结果、旧max7 reader拒绝，原producer/owner不变且禁止构造执行owner或begin/finish。上述分别为实际装配/空队列、受控本地官方框架/PG/Redis链路证据，不混称正式CLI审批端到端或E3/E4。当前尚未提交，接下来完整受影响模块、跨层消费和静态检查后再提交；HTTP/schema/前端仍无本子步改动。
+
+完整九文件串行回归已启动`e2432-composition-consumers.py`（runner实际PID25588、原handle4185），PG=1/MYSQL=1/EXECUTION_CLI=1/其它live=0/diagnostics=1、清UV、显式独立Redis；每份完整文件独立pytest进程、无-k/-x/自动重试，前后全树字节核验。冻结src885=`cd9e2951fda43c251f55170e95395bb20324656993d825add72af6485d641c47`、tests714=`892d1df53e6190ca638f33c346ab8ba1f2f8a269b7742edc6588fb91bdc8d511`。完整装配helper另外补强实际模型策略/checkpoint/工具治理可用性断言，当前index1完整模块 **3 passed／26.97秒**，原子进程输出另存`e2432-full-lifespan.stdout/stderr`、`e2432-full-cli.stdout/stderr`和`e2432-full-children-audit.json`，不与目标5项旧helper字节范围混称一次运行。两个真实模式报告默认writer false及端口可用，不替换AppContainer或队列。
+
+当前前5文件均完整exit0、无skip/deselect：新装配3／26.97秒、v2 Worker353／13.09秒、普通Dispatcher29／118.64秒、审批Dispatcher20／148.91秒、普通SettlementRecovery30／209.16秒，共435 passed；原普通RecoverySettlement仍在真实运行，随后审批Recovery、lifespan清理及路由回滚。未收齐最终退出/静态前不预先提交；源码/测试仍冻结，不在长测试期间增删断言或按局部绿色推断余下通过。用户v3摘要仍8a43e941…且排除，测试专用Redis尚保留供本批使用，结束后按精确ID/标签/tmpfs归属清理。
+
+### §243-2 最终完整消费验收、服务清理及提交归属
+
+原runner PID25588／unified session4185已实际返回exit0，`e2432-composition-consumers-process-exit.json`保存持有句柄结果；没有因观察超时重启或补跑到绿。`e2432-composition-consumers-audit.json`实际audit_problems=[]、acceptance_passed=true，九份完整文件共 **545 passed，无failed/error/skip/deselect/xfail/xpass**。每文件前后全树字节一致，最终src885仍cd9e2951…、tests714仍892d1df5…，完整hash见前文及冻结文件；未在长回归中修改产品或测试。上述5项红测/绿测属于TDD阶段，未重复累计入545。
+
+| 完整文件（tests/） | 实际结果 | 独立日志编号 |
+| --- | --- | --- |
+| test_controlled_case_worker_composition.py | 3 passed／26.97秒 | e2432-composition-001 |
+| test_agent_v2_worker_contract.py | 353 passed／13.09秒 | e2432-composition-002 |
+| test_controlled_case_dispatch.py | 29 passed／118.64秒 | e2432-composition-003 |
+| test_controlled_case_approval_dispatch.py | 20 passed／148.91秒 | e2432-composition-004 |
+| test_controlled_case_settlement_recovery.py | 30 passed／209.16秒 | e2432-composition-005 |
+| test_controlled_case_recovery_settlement.py | 35 passed／264.81秒 | e2432-composition-006 |
+| test_controlled_case_approval_recovery.py | 42 passed／1745.83秒 | e2432-composition-007 |
+| test_lifespan_resource_cleanup.py | 9 passed／6.11秒 | e2432-composition-008 |
+| test_framework_route_rollback.py | 24 passed／6.02秒 | e2432-composition-009 |
+
+实际命令逐一为Agent_Server cwd下`E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/<完整文件名> -q -rs --tb=short`，使用前述PG/MYSQL/EXECUTION_CLI显式门及独立Redis、清UV；原命令、PID、退出和字节校验保存在runner输出与manifest。收尾实际`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`各exit0，pip为No broken requirements found，`e2432-composition-final-static.log`保留。当前再次find_spec确认ruff/mypy均false，未安装未运行，不以编译成功代替lint/typecheck。
+
+装配原子进程stdout/stderr及hash已逐一重核，真实lifespan/实际CLI空队列都证明原continuation/repark、同Task store、投递reader隔离、Executor默认None、checkpoint/模型策略/工具治理可用以及全部正式writer false。审批Dispatcher和Recovery模块另用固定官方SDK、本地HTTP合成服务、真实PG/Redis核原消息/原件、原producer/root、单次效果、历史只读及PEL ACK；包含单元替身和本地模型/工具fixture，不是实际供应商、领域Runner、正式CLI审批执行或HTTP端到端。除main静态实参契约测试的明确同步外，三个旧测试模块全部原函数/fixture/class定义已核保留，没有删消息/断言或吞异常。
+
+清理仅作用本轮唯一Redis容器2bc3af61…：原`e2432-clean-owned-redis.py`先核精确ID/名称/标签、只读根/tmpfs及无bind/volume，再依序执行checked stop/rm。两命令均返回0，但最后验证错误文本使用大小写敏感`No such`，现场Docker实际返回`error: no such object`，故helper **exit1/AssertionError**；这是本Agent清理诊断错误，原文件/失败保留，不改称首次通过。随后只运行`e2432-verify-removed-redis.py`读取完整容器清单与inspect，实际exit0，精确ID/名称均不存在，bigdata-major与Memgraph仍running；`e2432-isolated-redis-cleanup.json`同时记录原exit1和只读复核原输出。没有重发停止/删除、清共享6379、重启既有服务或改系统时钟。删除前key数未保存，不补造。该诊断不改变已完成545项及静态结果。
+
+| v4 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3、§8.1、§10.2、§12.1/§13.3 H07 → §243-2 | main、controlled_case_runtime、controlled_case_settlement_recovery；worker_composition/真实main ports helper、approval_dispatch/recovery、普通dispatch契约；route-controls | 5失败→最小装配→5通过；当前九完整文件545通过；compileall/pip check/diff check通过；自有服务已清理 | 正式HTTP专用受理与跨层accepted消费、正式main/CLI case审批执行、初次admission/模式/E3/E4保留；归包含本段的独立十文件`【feat】装配受控审批原端口与投递历史读取`提交，实际SHA以Git生成及交付为准 |
+
+提交前再次检查status/diff和精确十文件暂存范围，仅本轮代码/测试/两文档；两个新增测试文件受父级ignore影响，仅按确切路径force-add。用户v3草稿原SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4且不暂存，全部.codex-logs排除，不推送/建PR。本节此前“进行中/未提交”均为历史状态，保留而不回写。当前只完成§243-2限定子步，整体v4 goal继续active；下一依赖为专用正式审批受理及run_management/projects.api.ts/session.resolveApproval消费同步。RustFS现场不可用、真实供应商/领域Runner、逐模式及部署E4仍待验收；全项目全量回归未运行，整体剩余粗估4–8周有效开发/验收，环境等待另计。

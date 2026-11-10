@@ -4,6 +4,7 @@ import asyncio
 import logging
 import sys
 from contextlib import AsyncExitStack, asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -181,6 +182,10 @@ from src.runtime.controlled_case_settlement_recovery import ControlledCaseSettle
 from src.runtime.controlled_case_assessment import ControlledCaseAssessments
 from src.runtime.controlled_case_settlement import ControlledCaseSettlements
 from src.runtime.controlled_case_approval_wait import ControlledCaseApprovalWaits
+from src.runtime.controlled_case_approval_submission import ControlledCaseApprovalSubmission
+from src.runtime.controlled_case_approval_continuation import ControlledCaseApprovalContinuations
+from src.runtime.controlled_case_approval_repark import ControlledCaseApprovalReparks
+from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
 from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy
@@ -915,18 +920,25 @@ async def _initialize_lifespan_resources(
             if deep_agent_checkpoint_provider is not None else None),
         model_call_policy=framework_model_call_policy,
     )
+    controlled_case_approval_waits = ControlledCaseApprovalWaits(agent_task_store, projection=framework_approval_projection)
+    controlled_case_approval_continuations = ControlledCaseApprovalContinuations(
+        ControlledCaseApprovalSubmission(controlled_case_approval_waits))
     controlled_case_executor = ControlledCaseExecutor(
-        task_store=agent_task_store, graph_adapter=controlled_case_graph_adapter)
+        task_store=agent_task_store, graph_adapter=controlled_case_graph_adapter,
+        approval_continuations=controlled_case_approval_continuations)
     controlled_case_runtime = ControlledCaseRuntime(
         runtime_service=runtime_service, session_service=session_service,
         assessment_service=ControlledCaseAssessments(agent_task_store),
         settlement_service=ControlledCaseSettlements(agent_task_store), executor=controlled_case_executor,
-        approval_wait_service=ControlledCaseApprovalWaits(agent_task_store, projection=framework_approval_projection))
+        approval_wait_service=controlled_case_approval_waits,
+        approval_repark_service=ControlledCaseApprovalReparks(controlled_case_approval_continuations))
     app.state.agent_task_dispatcher = AgentTaskDispatcher(
         settings, agent_task_store, session_service, resource_lease_manager,
         framework_capabilities=app.state.framework_worker_capabilities,
         framework_model_calls=framework_model_calls,
-        controlled_case_settlements=ControlledCaseSettlementRecovery(agent_task_store),
+        controlled_case_settlements=ControlledCaseSettlementRecovery(agent_task_store,
+            controlled_case_reader_factory=partial(ControlledCaseResultReader, agent_task_store,
+                approval_continuations=controlled_case_approval_continuations)),
         controlled_case_runtime=controlled_case_runtime,
         framework_native_reader=(deep_agent_bound_runtime_adapter.open_native_reader
             if deep_agent_bound_runtime_adapter is not None else None),

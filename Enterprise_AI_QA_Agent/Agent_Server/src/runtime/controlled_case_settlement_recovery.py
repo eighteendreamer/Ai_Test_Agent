@@ -43,13 +43,22 @@ def admission_event(proof, command):
 
 
 class ControlledCaseSettlementRecovery:
-    def __init__(self, tasks, *, controlled_case_reader=None):
+    def __init__(self, tasks, *, controlled_case_reader=None, controlled_case_reader_factory=None):
+        if controlled_case_reader is not None and controlled_case_reader_factory is not None:
+            raise ValueError("Configure either a fixed reader or a delivery reader factory, not both")
         self._tasks, self._settings = tasks, tasks._settings
         self._originals = ControlledCaseSettlements(tasks)
         self._source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+        self._controlled_case_reader_factory = controlled_case_reader_factory
 
     def _read_source(self, cur, command, capabilities):
-        return self._originals._expired_assessment_source(cur, command, capabilities, **self._source_options)
+        # A process may install new capabilities between deliveries. Construct
+        # a stateless reader for this captured transaction, never mutate one
+        # shared with a live projection or another recovery delivery.
+        source_options = self._source_options
+        if self._controlled_case_reader_factory is not None:
+            source_options = {"controlled_case_reader": self._controlled_case_reader_factory(capabilities=capabilities)}
+        return self._originals._expired_assessment_source(cur, command, capabilities, **source_options)
 
     def _require_source_writer(self, source, capabilities):
         if (isinstance(source.checkpoint, ControlledCaseApprovalAssessmentCheckpoint)

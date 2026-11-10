@@ -1415,14 +1415,15 @@ Windows 真实换行失败样本、原始 blob 红绿及发布消费验证见实
 
 #### 显式装配的审批 producer Worker（§242）
 
-**默认仍关闭，main/CLI未安装生产审批执行。** 在显式装配完整受控 Runtime、
+**正式 writer 默认仍关闭；main/lifespan已安装原审批端口（§243-2）。** 在显式装配完整受控 Runtime、
 Executor/continuation/repark、Session finalizer/Assessment/settlement 后，Dispatcher
 的 `case_approval` 与 `case_execute` 复用同一个 `_handle_controlled_case`，而不是普通
 message/approval_resume 循环。专用claim仍核原root/批次/双owner，能力默认值不变。
 
 活跃审批执行必须显式具 claim/delivery/successor/result/finalization/assessment/
-settlement/progress/repark能力及相应reader，Executor持有的capabilities必须与本次
-Dispatcher准入相同。新批次writer若显式启用，继续要求checkpoint14/repark2。所有
+settlement/progress/repark能力及相应reader。Executor若配置默认capabilities，必须与本次
+Dispatcher准入相同；没有默认值时只消费本次显式投递快照，不从端口装配获得权限。
+新批次writer若显式启用，继续要求checkpoint14/repark2。所有
 完整装配检查先于资源/owner；工具现场权限、原参数和批准范围仍由原治理执行边界核验。
 
 审批资源准入在原双owner claim前，资源不足只保留queued原任务与原停车态，不调用
@@ -1449,8 +1450,25 @@ Dispatcher 把本次准入时捕获的不可变 capabilities 显式传给
 不新增 writer 权限。装配不完整或显式能力错配仍在资源/owner 前拒绝。
 
 安装替换能力只影响后续投递；它不是在途停止命令。Session/owner/RunItem live
-fence、权限、预算与未知效果检查不变。此处是后续 main/CLI 正式装配的前置契约，
-尚不代表这些入口或 HTTP 专用受理已经接入，也不启用默认关闭的正式 writer。
+fence、权限、预算与未知效果检查不变。main/CLI沿§243-2复用此契约安装原端口，
+HTTP专用受理仍待接入；端口可用不启用默认关闭的正式writer。
+
+#### main/CLI 复用原审批与历史读取端口（§243-2）
+
+main在同一Task store/FrameworkApprovalProjection上组装wait → submission →
+continuation，Runtime/Executor与repark共用这些原对象。Executor不保存进程级默认
+capabilities；现有CLI加载能力后仍只安装到Dispatcher，由投递局部值显式传到底。
+Session finalizer、Assessment、唯一settlement及既有资源/owner monitor保持原入口。
+
+`ControlledCaseSettlementRecovery(..., controlled_case_reader_factory=...)`按每次
+调用的capabilities新建原ControlledCaseResultReader。main用标准库partial只绑定
+原Task store/continuation，不绑定或改写capabilities；每个事务仍完整核原件。
+既有固定`controlled_case_reader`保持兼容，两种配置互斥，不能隐式选择或覆盖。
+工厂异常沿原结算拒绝日志传播，不获得新执行、投影或writer权限。
+
+实际app lifespan及真实CLI空队列测试验证端口与默认关闭；真实本地审批/恢复测试
+另外验证显式能力和历史读取。二者不等同main/CLI已执行正式case审批、HTTP受理、
+真实供应商/领域Runner或E4部署验收；这些完整出口继续保留。
 
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 

@@ -346,8 +346,12 @@ def test_main_composes_existing_controlled_ports_without_enabling_writer():
     assert runtime == {"runtime_service": "runtime_service", "session_service": "session_service",
         "assessment_service": "ControlledCaseAssessments(agent_task_store)",
         "settlement_service": "ControlledCaseSettlements(agent_task_store)", "executor": "controlled_case_executor",
-        "approval_wait_service": "ControlledCaseApprovalWaits(agent_task_store, projection=framework_approval_projection)"}
-    assert runner == {"task_store": "agent_task_store", "graph_adapter": "controlled_case_graph_adapter"}
+        "approval_wait_service": "controlled_case_approval_waits",
+        "approval_repark_service": "ControlledCaseApprovalReparks(controlled_case_approval_continuations)"}
+    assert runner == {"task_store": "agent_task_store", "graph_adapter": "controlled_case_graph_adapter",
+        "approval_continuations": "controlled_case_approval_continuations"}
+    assert keywords("ControlledCaseSettlementRecovery") == {
+        "controlled_case_reader_factory": "partial(ControlledCaseResultReader, agent_task_store, approval_continuations=controlled_case_approval_continuations)"}
     assert adapter == {"model_resolver": "model_runtime_service.resolve_langchain_chat_model",
         "checkpointer_factory": "deep_agent_checkpoint_provider.open if deep_agent_checkpoint_provider is not None else None",
         "model_call_policy": "framework_model_call_policy"}

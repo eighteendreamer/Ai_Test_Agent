@@ -475,3 +475,45 @@ async def test_post_write_terminal_refresh_rejects_changed_originals_atomically(
         with pytest.raises((RuntimeError, ValueError)):
             await port.complete(lease, capabilities=caps(t))
     assert database_digest(p.s) == before and len(p.requests) == 2 and len(p.effects) == 1
+
+
+@pytest.mark.asyncio
+async def test_recovery_reader_factory_uses_each_delivery_snapshot_without_changing_shared_readers(lost_approval, monkeypatch):
+    from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+
+    t, p = lost_approval, lost_approval.p
+    source = reader(t)
+    writer = caps(t)
+    observed = []
+    def factory(*, capabilities):
+        original = ControlledCaseResultReader(p.s.h.tasks, approval_continuations=source._approval_continuations,
+            capabilities=capabilities)
+        observed.append((capabilities, original))
+        return original
+    service = ControlledCaseSettlementRecovery(p.s.h.tasks, controlled_case_reader_factory=factory)
+    original = protected(t)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Historical composition cannot acquire a graph owner or execute a producer")
+    monkeypatch.setattr(RuntimeExecutionOwner, "__init__", forbidden)
+    for name in ("claim_controlled_case", "begin", "finish"):
+        monkeypatch.setattr(p.s.h.tasks, name, forbidden)
+    admission = await service.ensure(wire(p, t.a.id), capabilities=writer)
+    raw = wire(p, admission.id)
+    lease = await service.claim(raw, worker_id="delivery-scoped-reader", capabilities=writer)
+    receipt = await service.complete(lease, capabilities=writer)
+    assert observed and all(selected is writer and port._capabilities is writer for selected, port in observed)
+    assert len({id(port) for _, port in observed}) == len(observed)
+    assert protected(t) == original
+    readonly = replace(writer, controlled_case_approval_result_available=False,
+        controlled_case_approval_settlement_available=False, controlled_case_settlement_available=False,
+        controlled_case_settlement_admission_available=False, controlled_case_approval_settlement_recovery_available=False)
+    observed.clear()
+    before = database_digest(p.s)
+    assert await service.acknowledge(raw, capabilities=readonly) == receipt
+    assert observed and all(selected is readonly and port._capabilities is readonly for selected, port in observed)
+    assert source._capabilities is not readonly and source._capabilities.controlled_case_approval_result_available
+    with pytest.raises(TaskDeferred):
+        await service.acknowledge(raw, capabilities=replace(readonly, controlled_case_checkpoint_max_version=7))
+    assert database_digest(p.s) == before and protected(t) == original
+    assert len((await p.s.d.runs.get_run(p.s.item.run_id)).results) == 1
+    assert len(p.requests) == 2 and len(p.effects) == 1
