@@ -13316,3 +13316,49 @@ harness仍用同一16模式列表，构建backend时传只读tuple，根图和re
 ### §248 提交后交付闭环
 
 六文件已实际提交964503547bf4d8b9df0c831e0179e711361dd4ef（【fix】统一只读文件真实路径的权限边界）。对应v4 D／§7.3／§12.2 → §248 → 原受限backend两统一路径出口、harness相同策略传参、有限日志、新48项测试与route-controls → 10完整文件297 passed／无skip、静态三项exit0、自有Redis精确移除且共享容器不变 → 此commit。事前已审阅完整diff及暂存六文件，事后核实际同六文件、index为空；原v3 hash不变，全部日志与运维脚本未提交，未推送或建PR。§247的五文件提交2bb82388902d7c825faf056a0f6e213c878befbc保留为前一独立子步。完整D／全系统及共享数据库未归属清点、真实供应商／其它模式／E4出口仍在，goal保持active；下步应推进代码审查正式入口的固定项目证据与恢复／流式验收，不把局部路径反例继续扩展成无界重构。
+
+### §249 代码审查正式 API／独立 CLI 的固定项目文件证据验收（进行中）
+
+续接§248的964503547及交付记录4ef9dc77e，上一轮属于已提交代码／实际验证的进展，不把局部文件边界当全系统完成。当前Git仅原v3草稿与日志，先核v4 D／§12.2、正式Runtime调用链及现有测试，再选正式入口验收；没有重写现有审批／调度／领域Runner。开始前说明范围为新test_code_review_execution_cli、原route-controls与本记录；若真实链路失败，再按证据决定产品改动，不预设必须制造修复。
+
+参考位置 → 解决问题 → 本项目采用：test_execution_worker_cli.py::isolated_runtime已有隔离PG数据库、MySQL专用配置表、完整main lifespan、独立进程／失败状态导出／定向清理；test_controlled_case_execution_cli.py已有可信制品、Agent v2正式CLI、真实RustFS材料hash／size与终态重投；test_framework_chat_models.py::_provider已有固定官方SDK的loopback HTTP协议 → 原子文件测试不证明生产装配链路 → 新代码审查验收复用这些原夹具和端口，不绕过生产HTTP／CLI、不用Runtime替身代替正式组装。样本是冻结的小型本地项目，src/addition.py第二行减法与加法契约冲突，另有隐藏私有合成标记；它是受控协议样本，不冒称真实业务仓库或真实模型质量基线。
+
+新测试依次要求正式project_id／code_review会话和code-review-agent选模、202持久受理、独立v2 CLI实际读原文件和拒绝secrets/.hidden文件、模型下一真实HTTP请求含源行且不含私有正文、FrameworkCognitiveResult仅认知建议／源行引用原样持久、正式模型账本及真实对象逐项hash／size、终态重投不增加调用、队列排空和原文件字节不变。全部严格断言保留，不因非空答案而判通过。
+
+首次实际命令为E:\MiniConda3\envs\Agent\python.exe `-m pytest tests/test_code_review_execution_cli.py -q -rs --tb=short --basetemp=.codex-logs/d249/first/pytest`（实际runner使用该目录的绝对路径），1 failed／70.39秒／exit1。失败停在POST /sessions：夹具将MySQL数值id=5传入要求字符串的preferred_model，返回422；不是Worker／产品文件边界红测，尚未调用模型。查ModelConfigRecord的key与既有正式CLI的model.key后修正新夹具，未放宽API类型。另在下次执行前查证Session详情按设计仅compact快照，改为原GET /sessions/{id}/snapshots?include_graph_state=true&limit=1核完整原生消息／结构化结果并比较同一快照ID，不扩展API或忽略messages。
+
+first目录保留原失败stdout／stderr和数据库finally导出；自有Redis／RustFS均已按确切ID／name／image／task/purpose及loopback/read-only/tmpfs/无卷身份核对并精确删除，shared前后不变，失败时RustFS对象0。运行器只记录inspect身份／状态，临时RustFS凭据仅内存／进程环境传递，不写日志。当前second目录已重新启动修正后的完整测试，使用新自有资源；这是夹具修订后的新运行，不是观察超时后重复启动。尚无终态，不宣称正式链路通过。
+
+完整D和全系统仍未完成；真实供应商／真实固定业务项目质量基线、完整恢复／流式／取消、其它模式、E4继续保留。当前新测试仍为未提交验收草稿，原v3草稿不覆盖、不暂存。goal active。
+
+§249 second实际1 failed／52.29秒／exit1，仍未进入Worker或模型：POST /sessions按现有路由返回200，新夹具误预期201。随后完整阅读该路由、Create／Send DTO、任务operation与ModelConfigUpdateRequest；修正精确返回码，并删除新夹具误传但DTO未定义的transport_options（其本来被Pydantic忽略，不能声称已配置SDK参数）。以上都是夹具错误，未改产品API或弱化原结果断言。second新建资源已精确清理，共享容器不变、RustFS对象0。
+
+third在自设1GiB可用物理内存预留处exit1，run.json明确owned=[]／commands=[]，没有运行pytest或创建服务。该经验值不是v4契约，也未证明系统无法执行；重新核现场可用物理约1.96GiB、Win32可用虚拟约23GiB／pagefile余量约39GiB后，撤掉本次运维脚本的硬阈值，仅记录内存诊断，保留既有Docker128MiB／512MiB限额、单模块顺序执行和300秒Worker上界。没有修改产品预算／租约／deadline、关闭用户进程或以循环重启求绿。fourth是上述夹具修订与预检路线调整后的新运行，目前真实session64672仍未终态，按原句柄继续观察。
+
+§249 fourth实际1 failed／93.48秒／exit1，已202受理并实际启动独立v2 Worker。失败为Session interrupted，Worker原堆栈明确RuntimeService._execute_turn在完整上下文装配后抛`Framework assembled business tool governance is unavailable`，图／模型尚未调用，RustFS对象0。查同方法与完整上下文既有测试确认：code-review-agent当前会装配业务工具，完整v2上下文必须有既有governed_tools_enabled和治理服务；新夹具只开文件／结构化输出，漏掉了该正式模式能力。按原契约补齐夹具governed_tools_enabled=True，不修改／绕过治理保护。顺便按原正式CLI夹具把v2 stream也设为本次唯一值；原默认stream此前只在自有Redis中，没有访问共享Redis。合成HTTP响应按已有context SDK测试用每请求独立response id，避免fixture常量ID替换消息，不将未发生的消息缺口冒称产品失败。
+
+fourth原件保留且自有两容器已定向清理、shared前后相同。新fifth目录／session98465当前执行修正后的正式模式配置，原300秒Worker上界、根调用预算4与所有证据／重投断言不变；未取得终态前仍是未提交验收草稿。
+
+§249 fifth取得首次完整绿色：实际session98465／pytest exit0，1 passed／149.12秒，无skip／deselect／warning。正式API 202→独立生产v2 CLI→真实文件read_file／隐藏拒绝→第二个官方SDK loopback请求实际含源行→仅认知结构化结果→Session／正式完整snapshot→真实模型账本／RustFS逐项hash／size→终态重复投递均通过。code-review-agent真实被选中，正式project_id不由自由名称代替；两次模型调用、8个真实模型材料对象，原源文件SHA256=53791e677bee743217cfb4525f0b21b1bc68d640e902df996b30987954f219bb，私有合成正文未进入模型请求／Session。新测试没有修改或替换领域Runner／Verification。
+
+该结果是现有产品链路首次获得这一正式入口验收证据，未发现需要改动产品代码的缺陷；前述红测均是新夹具错误／正式能力漏配，不包装成产品TDD修复。成功后fixture删除了8个已核验对象，runner只读list后retained_objects=0，并按确切身份清理本次两容器，共享两容器running／ID前后一致；失败目录原件保留。
+
+提交前补上终态不可重领的直接断言：重投后同一Task的status／attempt_no和完整模型账本原样不变，另核wire无请求／响应截断。只增强新测试，不改产品行为／期限。当前最终新测试在sixth目录／session20437完整执行，未取回终态；149.12秒绿色不冒称覆盖这些后补断言。route-controls同步记录正式模式治理能力前提、模型key、原完整snapshot API与认知引用不升格为测试裁决的边界。
+
+### §249 最终验收、证据边界与提交出口
+
+最终session20437／sixth真实exit0，完整新模块1 passed／133.58秒，无skip／deselect／warning，覆盖最后增加的Task status／attempt_no与完整模型账本原样不变、wire无截断断言。第五次的149.12秒保留为早一版本的首次绿色，不重复计数；当前唯一新完整模块通过数为1。正式API使用code_review和原code-review-agent，绑定deepagents；普通详情与显式完整snapshot的同一ID核对通过，根源码读取与拒绝ToolMessage、结构化认知scope／源行引用均保持原件。最终2次官方SDK本地HTTP调用、2条completed账本、8个RustFS原件逐项hash／size核对，终态重投新增模型调用0、Task attempt仍1、完整Session和账本未变，队列pending／末条／dead-letter严格通过；两源文件字节未变。
+
+实际命令：cwd Agent_Server，解释器E:\MiniConda3\envs\Agent\python.exe，设置RUN_LIVE_EXECUTION_CLI_TESTS=1、显式自有QA_ISOLATED_RUNTIME_REDIS_URL及仅进程环境中的临时RustFS凭据，执行`-m pytest tests/test_code_review_execution_cli.py -q -rs --tb=short --basetemp=.codex-logs/d249/sixth/pytest`（runner实际使用等价绝对目录）。原first／second／fourth失败、third启动前退出、fifth首次绿及sixth最终绿均有独立目录；不覆盖历史。final-audit.json核真实exit／摘要、原日志与最终测试SHA256、对象引用证据和进程／资源收尾。
+
+每轮真实服务结束后均按确切ID／name／image／task与purpose标签、loopback、read-only／tmpfs／无卷身份核对再移除；最终审计复核五个实际pytest运行的十个自有容器均expected-absent、shared前后ID／running相同，third没有创建容器。fifth／sixth的8对象均在测试内真实读回核验后由fixture删除，runner只读list得到0残留对象；三个失败运行未到模型材料生成，retained_objects也是0，不把其当作对象存储验收。无pytest／API／Worker进程，现匹配up_execution_cli_%数据库及up_cli_%配置表数均0，未删除§248未归属共享表／schema。没有停止共享服务、调整时钟或关闭用户IDE。
+
+证据级别是完整main lifespan／真实生产HTTP／独立正式CLI、真实隔离PG／MySQL／Redis／RustFS与固定官方SDK，模型服务和小型项目仍是本地合成协议样本。没有使用Runtime替身、直接调adapter代替链路、付费供应商、真实业务仓库或领域Runner；不能证明实际问题质量／召回误报、真实Token成本／性能基线、流式／取消／强杀恢复或E4。API隔离配置按原fixture关闭鉴权，有明确日志；模型配置仅task_execution，无embedding_retrieval，存在既有KeyError与未向量化告警，不声称鉴权部署／向量质量通过。
+
+本轮只新增验收测试／契约记录，产品src未修改，不需要为既有实现重复造修复；§248的297项没有在本节重跑或计入当前验收。最终当前字节compileall／pip check／git diff --check均实际exit0，No broken requirements found；ruff／mypy缺失未运行，全量前后端／部署构建未运行。原v3 hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，未覆盖或暂存；仅新测试精确force-add、route-controls及本记录候选提交，运维脚本／日志全排除。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§12.2、B／完整上下文、H09/H11 → §249 | 新test_code_review_execution_cli复用原生产API／独立CLI／资源与制品夹具，route-controls同步完整能力前提与原snapshot端口 | 夹具三次真实失败及一次启动前退出均保留；首次绿1／149.12秒→加强断言最终完整1／133.58秒；2模型调用／8对象hash、Task终态attempt和账本不变、源字节不变、队列排空；静态三项exit0；自有资源清理通过 | 此正式入口文件证据子步候选【test】验证代码审查正式入口的文件证据链；真实质量、完整流式／取消／恢复及其它模式／E4仍在，实际SHA在提交后追加 |
+
+全系统goal保持active，下一步继续同一代码审查正式入口的流式／取消／故障恢复及其跨层消费，不能以当前单例通过代替完整D。整体剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。

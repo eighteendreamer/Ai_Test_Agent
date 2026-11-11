@@ -23,6 +23,20 @@ wcmatch 增加 `DOTGLOB` 语义，覆盖隐藏目录和根内文件／目录链�
 改写／硬链接别名的操作系统沙箱；这些场景未验收，完整恢复／流式和模式质量仍有独立出口。
 本地官方图与模型替身的文件测试不能代替代码审查模式的真实项目灰度验收。
 
+### 正式代码审查入口的受控验收（实施记录 §249）
+
+`test_code_review_execution_cli.py` 沿正式 Project／Session／202 消息受理、完整 API lifespan
+和独立 `run_agent_v2_worker` 验证文件读取与结构化认知引用；模型仍是 loopback 合成 HTTP。
+此完整上下文模式使用原 `code-review-agent`，需要原业务工具治理能力以及文件读取、
+checkpoint、结构化输出和可信制品／消息受理策略。装配了业务工具却缺少治理能力时，
+Runtime 会在图调用前明确失败；不能用文件开关绕过治理，也不据此开启生产配置。
+
+API 的模型身份使用 `model.key`。普通会话详情保持精简快照；需要核对完整原生消息时，
+测试消费已有 snapshots API 的显式 `include_graph_state=true`，并比较同一快照身份。
+文件读取结果和 `FrameworkCognitiveResult.evidence_refs` 均保留为认知证据与模型声明，
+不自动升格为领域 Runner／Verification 的通过结果。真实模型质量、业务仓库基线、
+流式／取消／故障恢复仍需独立验收。
+
 ## 只停止新接入
 
 在已经具备兼容运行能力的服务配置中设置：
