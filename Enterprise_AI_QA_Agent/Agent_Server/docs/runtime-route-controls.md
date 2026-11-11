@@ -1626,6 +1626,18 @@ Task执行证据须区分，空队列不能代替模型/资产/正式结果链�
 
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
+#### 正式执行的模型可见工具证据（§246-5）
+
+框架业务工具的新返回内容复用原`build_tool_message()`，同时提供业务`call_id`、
+`job_id`及已结算Job的`output_reference`。原生`ToolMessage.tool_call_id`仍为provider
+工具调用身份；正式回执的observations/outputs须引用content中的业务证据身份，
+不能把provider ID当作Job引用。未结算或无Job时output_reference仍按共享规则为null。
+模型只能使用实际收到的工具内容，不需要读取私有handler、数据库或投影artifact。
+
+原模型消息字符串随原生checkpoint/投影材料保存；恢复继续读取原model_content和
+runtime_message，不用当前序列化器重写历史、不新增provider别名恢复分支。此处不
+改变任何owner、审批或结果结算权限；真实CLI与本地合成模型的证据边界见实施记录。
+
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。
 - `tests/test_framework_approval_runtime.py`：固定官方框架和真实隔离 PostgreSQL/Redis 下，关闭新接入后重建 Runtime，仍保留审批重放、后继、工具效果次数和原消息身份。该开关场景本身不是独立进程部署验收。
 - `tests/test_deep_agent_runtime_adapter.py`：原无绑定 pilot 在途审批的批准、拒绝、范围改变与混合批次；官方框架、内存 saver、受控工具，不是实际 CLI 工具或供应商验收。

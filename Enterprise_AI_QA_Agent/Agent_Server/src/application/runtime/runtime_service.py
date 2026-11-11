@@ -1729,10 +1729,10 @@ class RuntimeService:
                 tool_job_id=result.record.job_id, approval_id=result.record.approval_id,
                 status=result.record.status, replayed=result.replayed, harness=tool_harness,
             )
-            content = json.dumps(make_json_safe({
-                "status": result.record.status, "summary": result.record.summary,
-                "output": result.record.output, "instruction_authority": "none",
-            }), ensure_ascii=False)
+            # Native tool_call_id stays provider-owned. The shared model slot
+            # exposes the settled business evidence identity used by receipts;
+            # historical native/material strings are still read verbatim.
+            content = self._build_tool_message(result.record)["content"]
             if projection_version is None:
                 return content
             from langchain_core.messages import ToolMessage

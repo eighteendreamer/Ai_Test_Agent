@@ -13083,3 +13083,72 @@ settlement-dispatch旧AST失败及修复见上文。旧最终批次manifest中�
 该子步修复后完整消费矩阵有26份manifest完整文件exit0（1272 passed）；manifest第24份旧settlement-dispatch断言曾1失败/30通过，不能删除此事实。按当前delivery-scoped reader契约更新该AST断言后，完整同模块独立31 passed。修复后被用户中断而尚未启动的最后三个完整消费者分别独立13、9、19 passed。另完整release-binding74 passed、执行配置17 passed、真实main/CLI装配7 passed。target18是该配置目标17外加真实release-binding失败节点1项的组合命令；target/count均不混入完整文件计数。全量静态compileall/pip check/diff-check均exit0；ruff/mypy不可用未运行。
 
 提交后唯一剩余工作树变更是用户原有v3草稿，SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4；未暂存未混入。没有推送或创建PR。当前执行能力配置默认false，完整goal继续active；空队列CLI装配并非正式Task执行证明，真实正式Task、RustFS、供应商/领域Runner、逐模式及E3/E4均待实现/环境验收。本轮自有Redis仅能证实现已不存在，具体移除者/时间未查明；共享PG/MySQL/Redis和仍运行的bigdata-major/Memgraph未被本轮停止或清理。整体剩余仍粗估4–8周有效开发/验收，外部等待另计。
+
+### §246-5 正式 CLI 真实任务、模型可见证据身份与严格结算验收
+
+续接§246-4的63dc6bab992cc875ba3073eecd6bd719f17aab0b及交付记录230a855e1b40f3cd72821457fefde09a734980b0b。对应v4 E/C、§7.3/§8.3/§9.2/§12.1、H11；P0原messages顺序问题已在§54查清固定版Delta回放根因，本步不重复排序、不删除消息比较。修改前核既有受理/审批/Assessment/settlement调用链、官方模型HTTP夹具、唯一tool_messages序列化器和历史材料读者；用户原v3草稿hash保持不变且排除。本节初始为未提交草稿，最终实际验证与commit另追加，不把中间通过当作整体完成。
+
+范围：原RuntimeService模型工具消息的一处序列化、原bridge反例、原CLI HTTP夹具的显式formal规划分支、新正式CLI验收模块、route-controls及本记录；不改依赖、预算算法、生产开关、TTL/deadline、调度/结算协议。参考位置→问题→采用方式：`application/runtime/tool_messages.py::build_tool_message`已定义业务call_id/job_id/output_reference→框架分支手写摘要导致模型看不到真实证据身份→直接复用同一序列化器；`schemas/framework_tool_projection.py`原model_content/runtime_message保留原字符串→历史恢复不能重写→仅改变新执行内容，原生tool_call_id继续provider身份，历史材料按原件读回。课程`项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html`轨迹/幂等要求→结果passed不足以证明链路→同时验Task/模型账本/对象/业务效果和终态重投，不以CLI exit0替代ACK。
+
+本轮早期真实失败与纠正必须保留：Redis protected mode曾拒绝Docker转发连接；RustFS只读logs/非root权限使两次临时服务启动失败；均仅针对自有临时服务修正。HTTP规划夹具曾使用旧case_key=query，实际formal-order-query，触发StopIteration。缺材料策略/pilot配置的几次运行走旧TestRun直连路径，业务passed不算正式AgentTask验收。Session finalizer中间Task可以running，但唯一原子settlement必须completed；早期无依据的状态/查询推断已纠正，正式断言恢复。child_environment没有丢nested配置的证据，显式环境workaround已删除，真实问题为profile未配齐。100000测试Token预算曾被原FrameworkModelBudgetExceeded(tokens)正确拒绝，happy-path合成profile改1000000，产品预算未改。SQL JSON时间通过既有RunRecord规范化比较Z/+00:00，不忽略字段。正式审批仍严格202/case_approval，首受理立即验唯一queued case_execute、attempt_no=0且无业务效果，旧路径不能冒充。较早pytest自动清理删除部分临时原件，现存pytest-186/187/188已另存，不能声称全部早期原件保留。
+
+严格真实样本`.codex-logs/e2465/strict-profile-test`：完整生产API lifespan、TestRun CLI、初始Agent v2 CLI和三个独立审批CLI，真实本地API Runner已POST/GET/DELETE各一次；官方SDK调用本地合成OpenAI HTTP，真实PG/MySQL/Redis及隔离RustFS。实际1 failed/425.20秒/exit1：第4轮relay期待1却为0；原最后Worker因Assessment ValueError defer，checkpoint=11，RunItem仍running且无正式结果。run=14a61f97-0199-5f16-857c-2e6b2ad24cec、item=031a29a0-f168-52c5-a625-24329c5c4880、binding=fe71b7ea-6e9c-5d9d-9983-47e9c2fc8145；原任务task_a0c4d4ac001448ba9e30fcd1702c17c5。保留原wire `model-005-request.json`：工具content仅status/summary/output/instruction_authority，没有output_reference；provider id为seed/target/cleanup，业务证据id为framework哈希。回执引用provider别名不能匹配实际Job。既有部分单元夹具从业务handler私有context.call_id直接生成回执，掩盖了外部模型不可见此身份的缺口。本步不用别名fallback，也不从DB/handler推算模型回执。
+
+TDD：先在既有真实PG/官方Deep Agents bridge四参数场景加模型content必须与共享序列化器完全一致并含实际业务引用的断言，产品未改时4 failed/13.65秒/exit1，全部KeyError: output_reference（bridge-red.log）；最小替换手写JSON后完整bridge模块17 passed/17.33秒/exit0（bridge-green.log）。再整理严格CLI夹具：只从HTTP收到的工具output_reference生成回执全部observations/outputs，缺字段直接失败；修正账本表无created_at列的SQL为record->>'created_at'；Task查询限定原run/item并断言1执行+3审批全部completed。要求规划1+框架4次模型调用，真实RustFS读回原request/response/wire并核hash/size；初始等待ACK、最终settlement ACK和原TestRun重投均验pending为空、consumer已读至末条及无dead letter。新完整CLI命令使用独立shared-tool-message-test目录保留红测，尚待终态，不沿用旧结果。
+
+环境范围：自有qa-formal-redis-1a235aeb6b7c（3f6b64acd451…、loopback16379、128MiB/tmpfs）及qa-formal-rustfs-1a235aeb6b7c（27877ab52106…、loopback19000、512MiB/tmpfs），复用本机固定镜像无拉取。共享bigdata-major/Memgraph未启停；随机测试数据库/配置表/对象在fixture内精确清理，失败前导出原状态。首次Redis拒绝遗留的up_execution_cli_00a0f22eca5440ec及对应配置表已核owner/无连接后精确清理，后续及最终仍需核残留。用户提供本次WSL boot_id和chronyd PID223/229、PHC0 tracking；只读跨服务UTC当时在1秒内，仅是现场观察，不证明时钟倒退已修复，本步未调时/停调时进程。
+
+严格CLI修复后仍失败，不能报告E2/E3正式链路通过：`shared-tool-message-test.log`实际1 failed/499.17秒/exit1，最后formal-v2-3在原300秒等待上界TimeoutExpired；原18事件/3工具结果已到checkpoint11、具application_projection_commit，但无Assessment/正式result。原件保存于独立shared-tool-message-test目录；没有改TTL、deadline或超时上界。日志有35次controlled_case_projection_parts_recorded，提示每个应用写入的原件验证成本需进一步测量，暂不把相关性当成已确认性能根因。随后仅用本轮未跟踪诊断插件包装同一真实CLI、标准库跨线程函数计数与栈采样，不替换SDK/服务/原业务路径，300秒和严格断言不变；profile-shared-tool-message-test为独立目录，等待实际终态。该诊断不是未插桩性能基线，也不使正式验收变绿。
+
+消费矩阵首6完整文件exit0后，完整test_controlled_case_result.py实际1 failed/35 passed/107.14秒；唯一失败为旧断言显式要求应用content与原生content不等。唯一序列化契约下应完整相等，故同步该断言，并增加应用tool_call_id=业务ID、原生provider ID不同的检查；原回放结果完整相等与漂移负例保留。独立完整重跑36 passed/120.77秒/exit0。旧首批manifest/log原样保留；后续从此完整文件开始重新冻结tests，src未变化，不重复计首6文件。其余消费者及最终静态尚未收齐。
+
+针对shared-tool-message-test保存的真实HTTP末请求、checkpoint11中原模型回执及失败清理前导出的真实ToolJobs，独立只读审计实际exit0：3个模型可见引用、回执9处observations/outputs引用与3个业务Job的call_id集合完全相等，并且都不同于seed/target/cleanup别名（tool-reference-audit.json）。它只证明身份缺口已修复，正式result仍0，不冒充实际Assessment/settlement执行。诊断profile完整尝试实际1 failed/521.72秒/exit1，同300秒界限，原profile/独立状态原件保留；最后294.52秒采样累计original_input读取24次、审批_locked147次、_read_chain29次、_read_receipt57次，投影source读取17次、prepare_event_projection16次。各函数累计时间含嵌套与插桩成本，不能相加当总耗时，也不能据此宣称根因修复；后续改用更小的调用计数反例查重读结构，不继续重复完整CLI。未插桩真实失败仍为前述499.17秒样本。
+
+两次CLI结束后只读核`up_execution_cli_%`数据库为空、`up_cli_%`MySQL配置表数0（cli-resource-recheck.json），无CLI/API子进程遗留；其余消费者使用各自UUID表。新正式CLI测试及其HTTP规划助手仍为本轮已审阅的未提交验收草稿，超时/终态重投出口未通过；它们与可独立验证的工具序列化修复须分开标注，不能提交时把草稿宣称完成。完整v4目标保持active。
+
+
+### §246-5 完整消费回归、原队列范围修订与限定交付
+
+完整矩阵期间，仅精确交接测试协调器：核原driver PID14124/cwd/cmdline与当前pytest37732关系、可用内存约1.7GiB后暂停/终止协调器（实际exit15），pytest保持自然运行，其最终35 passed/1727.11秒/exit0由新协调器观察到。新协调器最多两个独立pytest；源码和测试冻结至这批终态。handoff、真实命令、各文件退出均见remaining-consumers.json；旧统一工具session79795最终exit1是协调器停止，不将它当作pytest失败或整批通过。新协调器在完成所有计划文件后实际exit1：唯一业务失败为下述旧CLI三项；not_run为空、final_source_matches=true，没有遗漏未跑文件。
+
+旧完整test_execution_worker_cli.py实际3 failed/144.67秒/exit1，均停在SELECT整个outbox后断言总行数为1，实际3行，可见embedding等其它任务；原TestRun投递身份本来就有固定stream/run_id。只限定该查询WHERE stream=%s AND payload->>'run_id'=%s，原len=1/published_at非空、模型/效果/结果/原终态重投断言均保留，未修改产品outbox/调度器。保存改前完整测试字节6d017f695b87ee5efc45d43e8c7ce72011bf1fe4832d6e505093e363b7da86a2；其余文件冻结结束才修改，未让正在执行的结算文件消费变化。新目录legacy-cli-after-scope-temp及独立输出legacy-cli-after-scope保留重跑原件：完整3 passed/281.59秒/exit0。原CLI属于原TestRun执行链，不能替代新正式Agent v2 CLI验收。
+
+最终从Agent_Server以E:\MiniConda3\envs\Agent\python.exe逐文件实际执行`-m pytest tests/<下表文件> -q -rs --tb=short`；CLI最终另有`--basetemp=.codex-logs/e2465/legacy-cli-after-scope-temp`。PG组RUN_LIVE_POSTGRES_TESTS=1、DATABASE__REDIS_URL指向本轮loopback16379；CLI组另有RUN_LIVE_EXECUTION_CLI_TESTS=1、显式隔离Redis与loopback19000 RustFS，模型/业务HTTP均本地合成。每份完整文件最终结果如下，全部exit0、无skip/deselect/xfail：
+
+| 完整文件 | passed | 秒 |
+| --- | --- | --- |
+| test_framework_tool_messages.py | 26 | 5.42 |
+| test_framework_tool_bridge.py | 17 | 17.00 |
+| test_framework_tool_projection.py | 53 | 143.80 |
+| test_framework_tool_authority.py | 23 | 31.15 |
+| test_framework_tool_activity.py | 32 | 25.51 |
+| test_controlled_case_runtime.py | 36 | 59.97 |
+| test_controlled_case_result.py | 36 | 120.77 |
+| test_controlled_case_approval_runtime.py | 49 | 218.42 |
+| test_controlled_case_approval_application.py | 72 | 526.05 |
+| test_controlled_case_approval_assessment.py | 35 | 1727.11 |
+| test_framework_native_terminal.py | 28 | 58.92 |
+| test_framework_terminal_gap.py | 8 | 165.29 |
+| test_framework_approval_recovery.py | 31 | 355.78 |
+| test_deep_agent_runtime_adapter.py | 100 | 12.55 |
+| test_framework_application_projection.py | 51 | 184.91 |
+| test_framework_partial_projection_recovery.py | 34 | 131.49 |
+| test_controlled_case_approval_settlement.py | 49 | 2463.96 |
+| test_execution_worker_cli.py | 3 | 281.59 |
+
+18份唯一完整文件共683 passed。首批旧结果文件35通过伴随1失败不计最终绿色总数；原bridge单独17绿/四参数红4已包含于完整模块，也不重复累计。final-regression-audit.json逐项核真实exit、唯一pytest摘要、原日志SHA256、无skip/deselect及当前源码/测试原字节。产品src摘要始终4b7dffe23543d7070384b198843922cd22162f08ee20cb80c01b1ee2aa6c1b99；测试先22ad152d73453d7cb075bee2666cf0829dea58483f93509778bf5dbd3ad748aa，仅result契约断言修订后0f4ca63a66d22058811067a9c6ddf18078091988d79c55795a9a192023215ce6。分别在审计内存替换回原result/原CLI文件可准确重建上一个全树摘要；最终仅上述两个已说明的旧断言/SQL修订，无其它测试漂移。当前最终tests摘要见final-regression-audit.json，未把历史字节绿色泛化到其它源码。
+
+证据级别：bridge/正式结果/审批/投影等模块分别为声明的单元替身、固定官方框架＋本地HTTP及真实隔离PG/Redis，部分模块含独立Worker/强杀；旧CLI三项为完整生产lifespan/独立CLI、真实PG/MySQL/RustFS/Redis及本地API Runner/合成模型。它们没有证明真实付费供应商、其它模式Runner/浏览器、固定业务环境、双制品/E4。新正式CLI仍是实际失败：旧样本Assessment缺业务引用，修复后499.17秒超时，诊断521.72秒超时；终态重投和RunItem原子结果未获正式链路通过。其模型对象hash/size核验块当时未执行，不能将旧CLI绿色替代。
+
+收尾前按本轮确切RustFS容器ID、loopback19000/read-only/tmpfs身份只读导出52对象、52独立blob、1918468字节至retained-rustfs；按SDK已安装service model核ListBuckets/ListObjectsV2/GetObject及分页能力，没有新增依赖。三份严格失败样本各16模型对象引用全部保留，另离线逐项核原账本SHA256/size一致；这是事后证据保全/校验，不改判原CLI。清理首脚本因Docker error文案大小写的过严断言在Redis已stop/rm后exit1，初次命令流尚未持久化，不能倒填原stdout；只读复核精确Redis ID已不存在、RustFS仍running（cleanup-reinspection.json）。随后仅处理剩余RustFS并逐命令保存stdout/stderr/真实exit，实际exit0且两ID不存在。shared_before/after均bigdata-major/Memgraph原ID、running=true；随机CLI数据库/配置表数0，无pytest/API/Worker残留。初次清理失败不删除，最终依据owned-service-cleanup.json；无生产服务/时钟操作。
+
+提交范围限定六文件：RuntimeService、bridge测试、结果契约测试、原CLI仅上述SQL hunk、route-controls与本记录。原CLI的planning_model/原始HTTP诊断助手和新test_controlled_case_execution_cli.py仍是本轮已审阅的未提交验收草稿；不覆盖/丢弃，不混入该限定修复。日志及原v3不暂存；v3 SHA256保持8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。新测试受父级ignore，尚未force-add，后续真正验收后仅精确路径处理。当前生产正式execution=false、submission_policy=None，未升级依赖/付费调用/推送/PR。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3/§8.3/§9.2/§12.1、H11 → §246-5 | 统一框架/应用工具content的业务证据引用；bridge/结果断言；旧CLI原队列查询范围；route-controls | 原wire真实缺口、bridge红4→完整17绿；完整结果旧断言红1/35→36绿；旧CLI全表断言红3→范围修订完整3绿；18完整文件683通过 | 可独立验证的序列化缺陷修复；六文件拟【fix】统一框架工具结果的业务证据引用，实际SHA在交付闭环追加 |
+| E/C；正式CLI → §246-5 | 新formal CLI及HTTP规划助手 | 首次严格失败1/425.20秒；身份修复后1失败/499.17秒，诊断1失败/521.72秒；3引用/9回执与Job相符、原对象已保全 | 未提交草稿：收尾性能、Assessment/settlement、队列排空/终态重复投递仍待完整通过，不视为当前完成 |
+
+下一步先围绕真实末审批样本，以较小的调用计数反例核finalizer逐事件事务的重复原件读取，保留已有“每次锁定结果完整历史只读一次”及所有owner/消息/材料校验，避免跨事务缓存证明、延长TTL或另起收尾/调度分支；然后重跑正式CLI并推进其余模式/E3/E4。全量前后端、真实供应商/其它领域Runner/浏览器、双制品一致备份恢复/灰度回滚仍未完成；时钟倒退未证明修复。完整v4 goal继续active，剩余粗估4–8周有效开发与验收，环境/人工等待另计，待收尾性能出口通过后再校准。
+
+最终当前字节的`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`均再次实际exit0，No broken requirements found；ruff/mypy缺失未安装未运行。当前tests原字节摘要为4f9895c7c9f4b8309eaaa648361ae4176c293afa9c291b82c6940e7eff74035f。本轮未跑全量前后端或部署构建，不以语法检查替代这些出口。

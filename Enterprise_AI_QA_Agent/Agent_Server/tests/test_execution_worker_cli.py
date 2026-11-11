@@ -473,7 +473,9 @@ async def test_production_api_and_execution_cli_preserve_approval_then_complete_
                 await wait_api(client, api)
                 assert (await client.get("/runs/" + run_id)).json() == waiting
                 with postgres_connect(settings) as conn, conn.cursor() as cur:
-                    cur.execute(f"SELECT payload,published_at FROM {settings.database.postgres_task_outbox_table}")
+                    cur.execute(f"SELECT payload,published_at FROM {settings.database.postgres_task_outbox_table} "
+                        "WHERE stream=%s AND payload->>'run_id'=%s",
+                        (settings.orchestration.redis_task_stream, run_id))
                     delivery = cur.fetchall()
                 assert len(delivery) == 1 and delivery[0]["published_at"] is not None
                 # Identity replay after both full-lifespan processes have stopped.

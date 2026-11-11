@@ -98,7 +98,11 @@ async def test_tool_result_reuses_original_display_and_runtime_slots_not_jsonb_r
     replay = await reader(p.s.h.tasks).read(p.h.task.runtime_owner, p.s.asset, p.result.graph_outcome.native_terminal)
     assert FrameworkRuntimeResult.from_result(result) == FrameworkRuntimeResult.from_result(replay)
     assert len(p.requests) == 2 and len(p.effects) == 1
-    assert result.state["tool_messages"][0]["content"] != p.result.graph_outcome.values["messages"][2].content
+    native_message = p.result.graph_outcome.values["messages"][2]
+    runtime_message = result.state["tool_messages"][0]
+    assert runtime_message["content"] == native_message.content
+    assert runtime_message["tool_call_id"] == record["call_id"]
+    assert native_message.tool_call_id != record["call_id"]
     assert "output_reference" in result.state["tool_messages"][0]["content"]
 
 

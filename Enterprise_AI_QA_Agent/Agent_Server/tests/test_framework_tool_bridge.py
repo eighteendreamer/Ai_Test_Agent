@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 from types import SimpleNamespace
 from dataclasses import replace
+import json
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command
@@ -16,6 +17,8 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.control import RuntimeControlRegistry
 from src.runtime.execution_context import framework_owner_scope
 from src.schemas.framework_approval import framework_tool_call_id
+from src.schemas.tool_runtime import ToolExecutionRecord
+from src.application.runtime.tool_messages import build_tool_message
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness, config, start
 from tests.test_framework_approval_projection import projection_harness, prepare, projector
@@ -160,6 +163,14 @@ async def test_bound_bridge_loads_current_decision_without_batch_and_executes_or
     b_task = next(task for task in native.tasks if task.id == selected.link.graph_task_id)
     assert any(isinstance(item, ToolMessage) and item.tool_call_id == "B" for item in b_task.result["messages"])
     message, = b_task.result["messages"]
+    # Production formal CLI sample: native provider id "B" cannot identify
+    # the persisted business evidence. The model must receive the same settled
+    # reference as the application slot, without reading private artifacts.
+    payload = json.loads(message.content)
+    assert payload["output_reference"] == {"call_id": selected.job.call_id, "output_path_tokens": []}
+    assert payload["call_id"] != message.tool_call_id
+    assert payload["job_id"] == selected.job.id
+    assert message.content == build_tool_message(ToolExecutionRecord.model_validate(records[0]))["content"]
     if projection_enabled:
         from src.schemas.framework_tool_projection import FrameworkToolProjection, TOOL_PROJECTION_KEY
 
