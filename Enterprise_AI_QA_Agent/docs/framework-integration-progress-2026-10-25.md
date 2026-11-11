@@ -13612,3 +13612,7 @@ queued_followup在供应商首片未release、原Task仍running／interrupt_requ
 | D／§11／§12.2、B跨Turn／H07／H10 → §256 | 原stream CLI新增queued／interrupting followup，原端口受理／消费／新旧终态重投、完整Task／账本／native当前用户及保留前缀、队列／对象证明；route-controls | 首次2 passed／2deselect／274.76秒；增强后5唯一完整模块104 passed／579.52秒，无skip/deselect/warning；真实PG／MySQL／Redis／RustFS／API／独立CLI，本地合成模型；静态／最终审计exit0 | 候选【test】验证正式流中的排队与中断后续输入，实际SHA提交后追加；产品src未改、已有机制通过；已准入恢复后继与后续输入交错、非空领域观察／Verification、Memory清理、真实质量／其它模式／E4继续保留 |
 
 完整goal仍active，完整D／B／H07／H10不由本节替代。下一步继续已准入恢复后继与新输入交错的正式边界，再推进真实业务质量出口。整体剩余粗估仍4–8周有效开发与验收，真实业务环境／供应商与授权等待另计。
+
+### §256 提交后交付闭环
+
+3文件已实际提交f785f5c61f60f2b122457fe508837f8b6ea4941f（【test】验证正式流中的排队与中断后续输入）。v4 D／§11／§12.2、B／H07／H10 → §256 → 原stream CLI双新增后续输入变体及route-controls → 最终5唯一完整模块104 passed／579.52秒无skip/deselect/warning、原4条native精确前缀／中断轨迹不发布、当前用户一次／两账本／两Task与终态重投不变、对象及队列／静态／最终资源审计exit0 → 此commit。首次审计导入错误及只读路径误查已在上文保留，不伪称pytest失败或沿用未收齐结果。提交前暂存恰3文件／diff-check，提交后实际同3文件／index为空；产品src未改，v3原草稿与运维／日志未暂存，未推送／建PR。完整goal active，已准入恢复后继交错、非空领域／质量／其它模式／E4出口仍在。
