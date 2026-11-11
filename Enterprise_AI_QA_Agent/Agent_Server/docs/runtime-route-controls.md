@@ -35,7 +35,28 @@ API 的模型身份使用 `model.key`。普通会话详情保持精简快照；�
 测试消费已有 snapshots API 的显式 `include_graph_state=true`，并比较同一快照身份。
 文件读取结果和 `FrameworkCognitiveResult.evidence_refs` 均保留为认知证据与模型声明，
 不自动升格为领域 Runner／Verification 的通过结果。真实模型质量、业务仓库基线、
-流式／取消／故障恢复仍需独立验收。
+取消／故障恢复仍需独立验收；实时正文流的本地正式链路见下节。
+
+### 主模型实时正文与原持久 SSE（实施记录 §250）
+
+Runtime 把进程内 `on_model_chunk` 回调交给原 adapter；官方 SDK 的执行侧回调直接等待
+现有 `SessionAssistantStream`，首片在提交后才确认，后续沿原有合并、背压、fence 和关闭
+规则处理。SDK v2 队列事件仍用于图返回值／中断观察，不作为持久 ACK。收到实时正文后，
+完成阶段不再重复发送整个答案；未产生 Token 的非流式调用沿原完成后输出一次。
+
+正文选择使用固定 SDK 的根 model 命名空间、官方内部调用标记和 `BaseMessage.text`：
+具名子代理、摘要、thinking／reasoning 和工具参数不进入父会话答案流，原生 messages
+仍保留完整材料。回调写入失败／失租向原调用者传播，取消关闭 SDK 流，不以进度片段
+授予图终态、恢复或工具效果裁决权限。
+
+官方模型工厂将既有 `capabilities.streaming=False` 映射到固定 `BaseChatModel.disable_streaming`，
+避免 SDK 事件观察擅自切换到流式传输；四协议正反例均由实际 SDK 到本地 HTTP 验证。
+创建日志的 `streaming_enabled` 表示配置能力，实际发送模式仍以原 wire 记录为准。
+
+正式验收在供应商 SSE 首片后设置屏障：Session 客户端必须先收到并从 history 读回同一
+完整事件，且模型账本仍为 invoking，才释放后续响应；`Last-Event-ID` 重连不得重复首片。
+该证明是本地合成供应商＋真实 API／CLI／数据库链路，不是实际供应商、质量／性能基线、
+生产取消／强杀恢复或 E4。SSE 消费端继续使用原持久事件游标，不新增消息格式或轮询层。
 
 ## 只停止新接入
 

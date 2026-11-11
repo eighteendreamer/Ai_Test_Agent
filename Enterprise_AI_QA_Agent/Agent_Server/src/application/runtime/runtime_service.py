@@ -440,6 +440,13 @@ class RuntimeService:
                 persistent_worker=False,
             )
         approvals: list[dict[str, Any]] = []
+        streamed_output = False
+
+        async def forward_model_chunk(text: str) -> None:
+            nonlocal streamed_output
+            await on_model_chunk(text)
+            streamed_output = True
+
         tool_records: list[dict[str, Any]] = list(state.get("tool_results") or [])
         original_tool_materials = []
         business_tools, interrupt_on = await self._build_deep_agent_business_tools(
@@ -482,6 +489,7 @@ class RuntimeService:
             subagent_model_call_limit=self._deep_agent_subagent_model_call_limit,
             subagent_tool_call_limit=self._deep_agent_subagent_tool_call_limit,
             on_subagent_event=on_subagent_event if self._deep_agent_cognitive_subagents_enabled else None,
+            on_model_chunk=forward_model_chunk if on_model_chunk is not None else None,
             business_tools=business_tools,
             interrupt_on=interrupt_on,
             resume=(continuation_plan.resume if continuation_plan is not None
@@ -732,7 +740,7 @@ class RuntimeService:
             await append_terminal_event(0)
         state.update(completed_deep_agent_state(state, result, tool_records=tool_records,
             binding=request.runtime_binding, pilot_stage=pilot_stage))
-        if on_model_chunk is not None:
+        if on_model_chunk is not None and not streamed_output:
             await on_model_chunk(result.output_text)
         await append_terminal_event(-1)
         if result.metadata.get("native_terminal") is not None:

@@ -84,11 +84,15 @@ class OfficialChatModelFactory:
         if transport == "openai_chat_completions" and "max_tokens" in parameters:
             kwargs["extra_body"] = {**kwargs.get("extra_body", {}), "max_tokens": parameters.pop("max_tokens")}
         kwargs.update(parameters)
+        # BaseChatModel's event observer otherwise opts into streaming. Preserve
+        # the configured capability for every pinned provider implementation.
+        kwargs["disable_streaming"] = not config.capabilities.streaming
         model = constructor(**kwargs)
         logger.info("official_chat_model_created", extra={
             "model_key": config.key, "transport": transport,
             "timeout_seconds": self._options.timeout_seconds,
             "max_retries": self._options.max_retries,
+            "streaming_enabled": config.capabilities.streaming,
         })
         return model
 

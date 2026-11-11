@@ -89,7 +89,7 @@ def _stream_events(transport, response):
 
 
 @contextmanager
-def _provider(transport, *, status=200, first_reply=None, stream_events=None):
+def _provider(transport, *, status=200, first_reply=None, stream_events=None, write_body=None):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -119,7 +119,12 @@ def _provider(transport, *, status=200, first_reply=None, stream_events=None):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(raw)
+            if write_body is None:
+                self.wfile.write(raw)
+            else:
+                # A transport barrier can flush a real SSE prefix before the
+                # controlled server releases the rest of the same response.
+                write_body(self, raw)
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     serving = threading.Thread(target=server.serve_forever, daemon=True)

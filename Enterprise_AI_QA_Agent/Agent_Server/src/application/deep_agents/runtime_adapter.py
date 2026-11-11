@@ -46,6 +46,7 @@ class DeepAgentRuntimeRequest:
     subagent_model_call_limit: int = 6
     subagent_tool_call_limit: int = 12
     on_subagent_event: Callable[[dict[str, Any]], Awaitable[None] | None] | None = None
+    on_model_chunk: Callable[[str], Awaitable[None]] | None = None
     business_tools: list[Any] = field(default_factory=list)
     interrupt_on: dict[str, Any] = field(default_factory=dict)
     resume: dict[str, Any] | None = None
@@ -263,8 +264,9 @@ class DeepAgentRuntimeAdapter:
                     invoke_config=invoke_config, checkpointer=checkpointer, execution_owner=execution_owner,
                     model_call_policy=self._model_call_policy, execution_deadline=execution_deadline,
                     invoke_with_events=(lambda options: _invoke_with_subagent_events(agent, invoke_input, invoke_config,
-                        on_event=request.on_subagent_event, persistence_options=options))
-                        if request.cognitive_subagents_enabled else None)
+                        on_event=request.on_subagent_event, on_model_chunk=request.on_model_chunk,
+                        persistence_options=options))
+                        if request.cognitive_subagents_enabled or request.on_model_chunk is not None else None)
                 result, subagent_events, native_interrupts = outcome.values, outcome.subagent_events, outcome.native_interrupts
                 root_model_budget = outcome.root_model_budget
                 if outcome.native_terminal is not None:
@@ -665,6 +667,7 @@ async def _invoke_with_subagent_events(
     *,
     on_event: Callable[[dict[str, Any]], Awaitable[None] | None] | None,
     persistence_options: dict[str, Any],
+    on_model_chunk: Callable[[str], Awaitable[None]] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """ACK audit callbacks inside SDK execution; use v2 only for graph output.
 
@@ -674,20 +677,57 @@ async def _invoke_with_subagent_events(
     """
     from langchain_core.callbacks import AsyncCallbackHandler
     from langchain_core.runnables.config import merge_configs
+    from langchain.agents.middleware.internal_call_transformer import internal_call_metadata, INTERNAL_CALL_METADATA_KEY
 
     result: dict[str, Any] | None = None
     projected: list[dict[str, Any]] = []
     active_runs: dict[str, str] = {}
+    root_model_runs: set[str] = set()
     interrupts: dict[str, Any] = {}
     context = invoke_config.get("metadata") or {}
     audit_scope = {"session_id": context.get("session_id"), "turn_id": context.get("turn_id"),
         "event_source": "sdk_execution_callbacks"}
     logger.info("deep_agent_subagent_audit_bound", extra={**audit_scope,
         "ack_required": on_event is not None, "durability": persistence_options.get("durability", "none")})
+    if on_model_chunk is not None:
+        logger.info("deep_agent_root_stream_bound", extra=audit_scope)
 
     class SubagentAuditCallbacks(AsyncCallbackHandler):
         raise_error = True
         run_inline = True
+
+        async def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, **kwargs):
+            if on_model_chunk is None:
+                return
+            metadata = metadata or {}
+            namespace = metadata.get("langgraph_checkpoint_ns")
+            # Pinned SDK root model nodes have one namespace segment; named
+            # subgraphs add '|'. The official internal marker excludes summary
+            # calls even when they inherit the root node's metadata.
+            if (metadata.get("langgraph_node") == "model" and isinstance(namespace, str)
+                and "|" not in namespace and metadata.get(INTERNAL_CALL_METADATA_KEY)
+                != internal_call_metadata()[INTERNAL_CALL_METADATA_KEY]):
+                root_model_runs.add(str(run_id))
+
+        async def on_llm_new_token(self, token, *, run_id, chunk=None, **kwargs):
+            if str(run_id) not in root_model_runs:
+                return
+            # BaseMessage.text in the pinned core selects text blocks, excluding
+            # reasoning and tool-argument fragments. Do not stringify content.
+            text = str(chunk.message.text) if chunk is not None else token
+            if text:
+                try:
+                    await on_model_chunk(text)
+                except Exception as exc:
+                    logger.warning("deep_agent_root_stream_rejected", extra={**audit_scope,
+                        "error_type": type(exc).__name__})
+                    raise
+
+        async def on_llm_end(self, response, *, run_id, **kwargs):
+            root_model_runs.discard(str(run_id))
+
+        async def on_llm_error(self, error, *, run_id, **kwargs):
+            root_model_runs.discard(str(run_id))
 
         async def emit(self, event_type, run_id, parent_run_id):
             item = {"type": event_type, "name": active_runs[str(run_id)], "run_id": str(run_id),

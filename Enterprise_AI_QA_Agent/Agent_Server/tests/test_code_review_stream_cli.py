@@ -1,0 +1,212 @@
+"""Real provider SSE prefix to durable Session SSE before graph completion."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+from threading import Event
+from time import monotonic
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from src.core.config import FrameworkMessageSubmissionPolicy
+from src.infrastructure.model_config_store import MySQLModelConfigStore
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.redis_task_queue import RedisTaskQueue
+from src.runtime.postgres_task_outbox import PostgresTaskOutbox
+from src.schemas.framework_model_call import FrameworkModelCallRecord
+from src.schemas.model_config import ModelCapabilitiesOverride
+from src.schemas.settings import ModelConfigUpdateRequest
+from tests import test_framework_chat_models as providers
+from tests.test_execution_worker_cli import child_environment, free_port, isolated_runtime, wait_api
+from tests.test_framework_release_binding import current_source_release
+
+
+pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
+    reason="requires isolated PostgreSQL/MySQL/RustFS/Redis and owned API/Worker processes")
+FIRST, LAST = "审查 src/example.py:1：🙂", "VALUE 为 7。"
+
+
+@pytest.mark.asyncio
+async def test_code_review_provider_prefix_is_persisted_and_replayed_before_completion(
+    tmp_path, current_source_release, monkeypatch,
+):
+    source = tmp_path / "project" / "src" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("VALUE = 7\n", encoding="utf-8")
+    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    sent, release = Event(), Event()
+    timing = {}
+    original = providers._reply
+
+    def reply(transport):
+        response = original(transport)
+        response["id"] = f"chatcmpl_stream_{len(requests)}"
+        if len(requests) == 1:
+            response["choices"][0].update(finish_reason="tool_calls", message={"role": "assistant", "content": "",
+                "tool_calls": [{"id": "read-source", "type": "function", "function": {
+                    "name": "read_file", "arguments": json.dumps({"file_path": "/src/example.py"})}}]})
+        else:
+            assert len(requests) == 2
+            tool, = [row for row in requests[-1]["body"]["messages"] if row["role"] == "tool"]
+            assert tool["tool_call_id"] == "read-source" and "VALUE = 7" in tool["content"]
+            response["choices"][0]["message"]["content"] = FIRST + LAST
+        return response
+
+    def frames(events):
+        if len(requests) != 2:
+            return events
+        event, = events
+        return [{**event, "usage": None, "choices": [{"index": 0, "finish_reason": None,
+            "delta": {"role": "assistant", "content": FIRST}}]},
+            {**event, "choices": [{"index": 0, "finish_reason": "stop", "delta": {"content": LAST}}]}]
+
+    def write_body(handler, raw):
+        if len(requests) != 2:
+            handler.wfile.write(raw)
+            return
+        prefix, rest = raw.split(b"\n\n", 1)
+        handler.wfile.write(prefix + b"\n\n")
+        handler.wfile.flush()
+        timing["provider_prefix"] = monotonic()
+        sent.set()
+        assert release.wait(60), "Test did not release the controlled provider response"
+        handler.wfile.write(rest)
+
+    monkeypatch.setattr(providers, "_reply", reply)
+    with providers._provider("openai_chat_completions", stream_events=frames, write_body=write_body) as (url, requests):
+        try:
+            async with isolated_runtime(tmp_path) as (settings, processes, _run_queue, objects, owned_objects):
+                release_store, reference = current_source_release
+                reference_path = tmp_path / "stream-release.json"
+                reference_path.write_text(reference.model_dump_json(), encoding="utf-8")
+                settings.deep_agents.enabled = True
+                settings.deep_agents.checkpoint_enabled = True
+                settings.deep_agents.read_only_filesystem_enabled = True
+                settings.deep_agents.governed_tools_enabled = True
+                settings.deep_agents.pilot_mode_keys = ["code_review"]
+                settings.deep_agents.release_store = release_store
+                settings.deep_agents.release_reference = reference_path
+                settings.deep_agents.message_submission_policy = FrameworkMessageSubmissionPolicy(
+                    checkpoint_namespace="review-stream:v2", max_calls=4, max_tokens=1_000_000, deadline_seconds=300)
+                settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":stream:v2"
+                settings.orchestration.agent_task_v2_consumer_group = "review-stream-" + uuid4().hex[:16]
+                settings.orchestration.session_sse_poll_seconds = .05
+                settings.storage.rustfs_endpoint = "127.0.0.1:19000"
+                settings.storage.rustfs_access_key = os.environ["QA_LIVE_RUSTFS_ACCESS_KEY"]
+                settings.storage.rustfs_secret_key = os.environ["QA_LIVE_RUSTFS_SECRET_KEY"]
+                settings.storage.rustfs_bucket = "stream-" + uuid4().hex[:20]
+                models = MySQLModelConfigStore(settings)
+                models.initialize()
+                model = models.upsert(ModelConfigUpdateRequest(model_name="review-stream-local", provider="openai",
+                    transport="openai_chat_completions", base_url=url, api_key=uuid4().hex, is_active=True,
+                    use_provider_defaults=False, capability_overrides=ModelCapabilitiesOverride(streaming=True), max_output_tokens=2048))
+                processes.env = child_environment(settings)
+                port = free_port()
+                api = processes.start("review-stream-api", "-m", "uvicorn", "src.main:app", "--host", "127.0.0.1", "--port", str(port))
+                queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
+                    group=settings.orchestration.agent_task_v2_consumer_group, socket_timeout_seconds=1)
+                await queue.connect()
+                try:
+                    async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}/api/v1", timeout=60) as client:
+                        await wait_api(client, api)
+
+                        async def post(path, body, expected):
+                            response = await client.post(path, json=body)
+                            assert response.status_code == expected, (response.status_code, response.text)
+                            return response.json()
+
+                        async def get(path):
+                            response = await client.get(path)
+                            assert response.status_code == 200, (response.status_code, response.text)
+                            return response.json()
+
+                        project = await post("/projects", {"project_key": "stream-" + uuid4().hex, "name": "Stream fixture"}, 201)
+                        session = await post("/sessions", {"mode_key": "code_review", "project_id": project["id"]}, 200)
+                        accepted = await post(f"/sessions/{session['id']}/messages", {
+                            "content": "Read the fixed source and explain it.", "mode_key": "code_review",
+                            "agent_key": "code-review-agent", "model_key": model.key,
+                            "context": {"project_source": {"source_type": "local", "root_path": str(source.parents[1])}},
+                            "metadata": {"client_message_id": "stream-review"}}, 202)
+                        task = accepted["task"]
+                        await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
+                        child = processes.start("review-stream-worker", "-m", "src.cli.run_agent_v2_worker", "--once",
+                            "--worker-id", "review-stream-worker", "--release-store", str(release_store),
+                            "--release-reference", str(reference_path))
+                        first_delta = None
+                        try:
+                            async with asyncio.timeout(60):
+                                async with client.stream("GET", f"/sessions/{session['id']}/events") as response:
+                                    assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
+                                    async for line in response.aiter_lines():
+                                        if line.startswith("data:"):
+                                            event = json.loads(line[5:].strip())
+                                            if event["type"] == "assistant.stream.delta":
+                                                first_delta = event
+                                                break
+                            timing["client_prefix"] = monotonic()
+                            assert first_delta is not None and first_delta["payload"]["delta"] == FIRST
+                            assert sent.is_set() and not release.is_set() and child.poll() is None
+                            persisted = await get(f"/sessions/{session['id']}/events/history?limit=500")
+                            assert first_delta == next(row for row in persisted if row["id"] == first_delta["id"])
+                            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                cur.execute(f"SELECT record->>'phase' AS phase FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s",
+                                    (task["runtime_binding"]["binding_id"],))
+                                phases = [row["phase"] for row in cur.fetchall()]
+                            assert sorted(phases) == ["completed", "invoking"]
+                        finally:
+                            release.set()
+                        assert await processes.wait(child, timeout=300) == 0
+                        completed = await get("/sessions/" + session["id"])
+                        assert completed["status"] == "completed", completed
+                        assistant, = [row for row in completed["messages"] if row["role"] == "assistant"]
+                        assert assistant["content"] == FIRST + LAST
+                        events = await get(f"/sessions/{session['id']}/events/history?limit=500")
+                        deltas = [row for row in events if row["type"] == "assistant.stream.delta"]
+                        assert "".join(row["payload"]["delta"] for row in deltas) == FIRST + LAST
+                        assert len([row for row in events if row["type"] == "assistant.stream.started"]) == 1
+                        assert {(row["payload"]["turn_id"], row["payload"]["message_id"]) for row in deltas} == {
+                            (task["turn_id"], assistant["id"])}
+                        replayed = []
+                        async with asyncio.timeout(30):
+                            async with client.stream("GET", f"/sessions/{session['id']}/events",
+                                headers={"Last-Event-ID": first_delta["id"]}) as response:
+                                async for line in response.aiter_lines():
+                                    if line.startswith("data:"):
+                                        event = json.loads(line[5:].strip())
+                                        replayed.append(event)
+                                        if event["type"] == "turn.completed":
+                                            break
+                        assert [row["id"] for row in replayed if row["type"] == "assistant.stream.delta"] == [row["id"] for row in deltas[1:]]
+                        assert first_delta["id"] not in {row["id"] for row in replayed}
+                        assert len(requests) == 2 and all(row["body"].get("stream") is True for row in requests)
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",
+                                (task["runtime_binding"]["binding_id"],))
+                            ledger = [row["record"] for row in cur.fetchall()]
+                        assert len(ledger) == 2 and all(row["phase"] == "completed" for row in ledger)
+                        verified = {}
+                        for row in ledger:
+                            call = FrameworkModelCallRecord.model_validate(row)
+                            wire, = call.wire_observations
+                            assert wire.response_complete and wire.response_status_code == 200
+                            for ref in (call.request, *[item.response for item in call.response_observations], wire.request, wire.response):
+                                assert ref is not None
+                                owned_objects.append(ref.storage_uri)
+                                raw = (await objects.read_object_uri(ref.storage_uri))["content"]
+                                assert len(raw) == ref.size_bytes and hashlib.sha256(raw).hexdigest() == ref.sha256
+                                verified[ref.storage_uri] = ref.model_dump(mode="json")
+                        assert hashlib.sha256(source.read_bytes()).hexdigest() == source_hash and not await queue.pending()
+                        (tmp_path / "review-stream-evidence.json").write_text(json.dumps({"task_id": task["id"],
+                            "session_id": session["id"], "first_delta": first_delta, "deltas": deltas,
+                            "model_phases_at_first_delta": phases, "model_calls": 2, "verified_objects": list(verified.values()),
+                            "provider_prefix_to_client_seconds": timing["client_prefix"] - timing["provider_prefix"],
+                            "scope": "local synthetic provider SSE, real API/CLI/PG/RustFS; one observation, no performance baseline"},
+                            ensure_ascii=False, indent=2), encoding="utf-8")
+                finally:
+                    await queue.close()
+        finally:
+            release.set()

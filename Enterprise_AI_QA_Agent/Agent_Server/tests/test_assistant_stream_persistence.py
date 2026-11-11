@@ -23,6 +23,17 @@ from tests import test_session_event_delivery
 stores = test_session_event_delivery.stores
 
 
+def test_stream_probe_does_not_mutate_cached_application_settings():
+    from src.core.config import get_settings
+
+    settings = get_settings()
+    before = settings.model_dump(mode="json")
+    app = create_app()
+    unchanged = settings.model_dump(mode="json") == before
+    assert unchanged, "Stream fixture mutated shared application configuration"
+    assert app.state.settings is not settings
+
+
 def test_fragmented_model_output_coalesces_slow_store_writes(monkeypatch):
     """Replay the existing formal model/tool probe as character-sized SDK chunks."""
     emit = ModelRuntimeService._emit_stream_chunk

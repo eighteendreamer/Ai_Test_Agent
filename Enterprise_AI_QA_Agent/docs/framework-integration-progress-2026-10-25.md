@@ -13366,3 +13366,61 @@ fourth原件保留且自有两容器已定向清理、shared前后相同。新fi
 ### §249 提交后交付闭环
 
 三文件已实际提交031c2ac395b8cc9a6d134cded94b26fbb592b437（【test】验证代码审查正式入口的文件证据链）。对应v4 D／§12.2、B完整上下文、H09/H11 → §249 → 新正式CLI验收测试及route-controls → 当前完整模块1 passed／133.58秒、2模型调用／8真实对象hash、终态Task attempt及完整账本不变、源字节／队列／资源收尾通过、静态三项exit0 → 此commit。事前核暂存恰三文件且diff-check通过，事后核实际同三文件／index为空；原v3草稿hash不变，日志／运维脚本未提交，未推送或建PR。现有产品源码未改，前述夹具失败／首次绿记录均保留。完整D与全系统继续active，下一步仍须同一正式入口的流式／取消／故障恢复和真实质量等剩余出口。
+
+### §250 Deep Agents 主模型 Token 到原持久 Session 流的统一接入（进行中）
+
+续接§249已提交的031c2ac39／4b499df99，上一轮属于正式API／独立CLI真实验收的进展。本轮对应v4 D／§11／§12.2、H01/H10，开始先核Git和最新记录，再追实际RuntimeService→DeepAgentRuntimeAdapter→官方模型／图→SessionAssistantStream调用链。范围为原adapter临时回调及SDK执行回调、Runtime转交、官方模型工厂能力映射／有限日志、新流契约测试与正式SSE验收、原测试HTTP服务的可选传输屏障、route-controls和本记录；不新增流存储／调度／恢复分支、不升级依赖／开放生产配置。
+
+查明根因：原RuntimeService只在整图完成后调用on_model_chunk(result.output_text)；adapter没有Token回调，已用的astream_events也只消费图终态与子代理审计。现有SessionAssistantStream已有首片即时提交、UTF8合并窗口、fence、背压、失败监控和取消收尾，不能重造。参考位置 → 问题 → 采用方式：固定langchain-core 1.6.10的AsyncCallbackHandler／AsyncCallbackManager，以及本项目已有SubagentAuditCallbacks的run_inline／raise_error和原SessionAssistantStream → 队列事件旁观不能保证模型继续前完成首片持久ACK → 在原执行侧回调转交主模型正文，SDK v2事件流仍只读图values／interrupt；正常与审批继续复用同一入口。Runtime仅记录本次是否已转交正文，避免完成后重复推送整个答案；未产生Token的非流式路径保留原完成后输出一次。
+
+先做固定SDK分支探针：前两份脚本误用agent_factory参数而绕过原_configure_harness，分别在最终答案／子代理结果断言失败（metadata-probe.log、metadata-probe-deterministic.log），不作为生产失败。查原adapter后改用已有测试的_resolve_factory观察方式，保留完整harness，实际看到根model命名空间为model:<id>，researcher为tools:<id>|model:<id>（metadata-probe-official-harness.log）。固定官方internal_call_metadata标记用于排除摘要内部调用；BaseMessage.text只取text块、不字符串化thinking或工具参数。执行／恢复权限没有由这些展示过滤规则授予。
+
+TDD：新test_framework_assistant_stream使用真实官方图／RuntimeService／原SessionAssistantStream与内存store，模型只在合成首片后屏障阻塞。普通图／认知图原产品均实际2 failed／9.00秒／exit1，明确“模型未完成时没有durable delta”（stream-red.log），不是缺字段TypeError或API夹具失败。原调用链接入后同2项2 passed／6.27秒，无最终答案重复。再查证SDK事件观察会强制选择stream API，而工厂未映射已有capabilities.streaming=False；四协议真实官方SDK到loopback分别在stream:true／streamGenerateContent失败，完整6项4 failed／2 passed／10.05秒（capability-red.log）。按固定BaseChatModel.disable_streaming字段在原工厂统一映射，保留显式非流式配置，6项6 passed／8.68秒。
+
+扩展真实SDK图的内部标记调用／具名researcher／root工具参数／reasoning块及公开正文，只允许正文入流，原framework_messages仍保留reasoning／子代理结果／工具参数，不删原生材料；另测持久失败、失租异常原样传播和取消后SDK生成器关闭。完整新10项10 passed／9.75秒（stream-boundaries.log）。后续追加工厂streaming_enabled有限标量日志／formatter断言，最终消费仍待收齐。on_model_chunk是默认None的进程内回调，原graph-input显式序列化不保存它；未增加持久字段／拓扑通道或改变native schema-only读取。
+
+首轮本地6完整文件实际208 passed／50.02秒，无skip/deselect/warning：test_framework_assistant_stream、test_deep_agent_runtime_adapter、test_framework_chat_models、test_sdk_stream_observation、test_framework_turn_context、test_framework_project_context。该绿色早于新增HTTP helper可选write_body与工厂日志断言的测试字节，最终将重跑受影响文件，不冒称旧208覆盖后补内容。HTTP helper默认仍原write(raw)，可选屏障仅用于真实SSE前缀flush后等待，非替换SDK或客户端链路。
+
+当前启动真实隔离PG／MySQL和自有Redis／RustFS，复用§249已审阅运维生命周期（仅身份inspect、凭据只经内存／进程环境，128MiB／512MiB、loopback、read-only／tmpfs无卷），未用经验内存阈值误挡；执行前可用内存约6GiB。真实session59675运行5个完整模块：model_policy、context_runtime、assistant_stream_persistence、code_review_execution_cli、code_review_stream_cli。新正式流验收沿完整API／独立CLI，从真实HTTP SSE连接收到首片、再经history API比对同一完整事件、PG账本仍completed+invoking且供应商屏障未释放，之后才读后半段／终态，最后Last-Event-ID重连不得重复原首片；真实模型对象核hash／size，非真实供应商／质量或性能基线。当前尚未终态，不提前宣称PG／正式SSE通过。
+
+原v3草稿继续保留，日志不提交；本节产品和新测试尚未提交。完整goal active；流式的本子步完成也不代表生产取消／强杀恢复、真实业务质量、其它模式和E4完成。
+
+§250首轮真实消费最终为2 failed／84 passed／1 skipped／1既有warning／279.43秒，session59675 exit1（core-and-cli/pytest.log）。两失败均在独立API import Settings时，明确session_sse_poll_seconds=0.02违反ge=0.05；没有进入这两次CLI验收，不能说正式SSE已经通过。追查共享配置：原scripts/assistant_stream_browser_probe.py::create_app直接修改缓存get_settings的poll为0.02，test_assistant_stream_persistence先执行后污染了同进程后续isolated_runtime；新stream CLI也误设0.02。现有Settings校验正确，不能放宽。新定向配置隔离测试先实际1 failed／8.58秒／1第三方warning（settings-red.log），原脚本改为深复制本轮settings并取合法0.05，新CLI也取0.05；同目标1 passed／7.59秒／1既有warning（settings-green.log）。这是验收夹具的共享配置根因修复，不把API启动失败伪装为产品实时Token失败。
+
+该轮1 skip是assistant_stream_persistence的内存后端不适用PG／Redis变体，同测试的PG变体实际通过；84绿色是当时字节的model-policy／context-runtime／stream持久消费，不代替修订后的最终组。运维runner已保全／核对象后精确清理本次两个服务，shared前后不变。之后继续原完整5文件组，失败不删除，未跳过CLI。新目标同时补四协议启用流式时真实SDK正文回调与最终正文一致的正例；正式SSE仍等实际终态。产品src自首轮已无新改动，本轮后补均为目标测试／helper合法配置与文档，不据此宣称全部最新测试已绿。
+
+§250修正后的真实5文件组session67770实际exit0：87 passed／1 skipped／1既有warning／412.58秒，无failed/deselect（core-and-cli-final/pytest.log）。包含原正式非流式CLI及新实时CLI两项均通过。新SSE原件review-stream-evidence.json核：首片已通过生产HTTP SSE收到、经history API逐字段比对同一事件，供应商release屏障仍关闭、CLI仍存活、PG两模型账本phase恰completed＋invoking；随后两段delta恰拼接最终正文、message_id与真正assistant行一致，Last-Event-ID重连只返回后续delta，首片不重复。正式调用2次、真实RustFS对象8个hash／size均核验。供应商前缀flush到客户端观测0.031000000002677552秒只是该本地合成样本的单次阶段观测，不能外推真实供应商TTFT、SLA或性能改进比例。
+
+该组1 skip仍为内存后端不适用的PG／Redis专用变体，对应PG变体实际通过，不是环境不足。warning是已安装Starlette引用anyio.abc.BlockingPortal的既有DeprecationWarning，未升级依赖。运维已逐身份清理该组自有Redis／RustFS并核shared前后不变；修订前2失败／84通过组保留，不重复累计早期绿色。
+
+最终本地完整矩阵现为12份唯一文件320 passed／58.39秒／exit0，无skip/deselect/warning（local-consumers-final.log），已覆盖新14项目标、原adapter／四协议与SDK观察、统一上下文／正式项目、LangChain模型／消息／工具／中间件、两个文件边界模块的当前字节。早期208不重复计数。完整目标14 passed／11.52秒另作目标终态记录，包含启用／禁用流式四协议真实wire正反例、工厂有限日志及展示过滤／取消／失租；这些已包含于320。
+
+后续真实恢复消费使用新自有资源继续跑12个完整文件：session_event_delivery、framework_approval_result_reconstruction、framework_cognitive_limits、framework_native_terminal、framework_execution_deadline、framework_model_evidence_cancellation、framework_application_projection、framework_finalization_projection、framework_event_batch_projection、framework_approval_recovery、framework_structured_result、framework_approval_graph_input。真实session68130仍运行，未取得终态；当前生产／测试字节不再修改，文档同步不替代其出口。运维为这组显式绑定本轮16379／19000，S3凭据仅进程环境，不使用共享对象存储。
+
+另外按原P0要求，在先核当前自有Redis确切ID／purpose／name及running后，独立运行完整test_framework_delta_replay_order.py（session88057），测试只在独立UUID表／schema，未重写§54排序机制；该句柄终态按实追加。当前字节compileall -q src tests scripts及pip check已实际exit0，No broken requirements found，最终收尾再核diff／暂存。目标仍active，不将本步局部实时链路通过当完整D或全系统完成。
+
+### §250 最终矩阵与提交前审计
+
+恢复组session68130已取得真实终态exit0：465 passed、2 skipped、1379.05秒（recovery-consumers/pytest.log），12个完整模块均跑完，无failed/deselect/warning。两skip分别为session_event_delivery内存后端不适用的事务顺序／跨进程场景；相同模块的PG变体实际通过。另一个assistant_stream_persistence内存skip及唯一Starlette既有warning已在上文说明，不将skip计为通过。独立P0 session88057最终exit0：完整test_framework_delta_replay_order为7 passed／9.82秒，原messages排序与原生终态断言未削弱。
+
+以下为本轮最终字节的去重矩阵，不累计早期目标14、旧208、修订前84或历史§248／§249绿色。工作目录Agent_Server、解释器E:\MiniConda3\envs\Agent\python.exe；实际pytest命令均为`-m pytest <下列完整文件> -q -rs --tb=short`，两个真实资源组另带各自`--basetemp=.codex-logs/d250/<组>/pytest`，原始全命令在各run.json。真实组设置RUN_LIVE_POSTGRES_TESTS=1、RUN_LIVE_EXECUTION_CLI_TESTS=1和本轮独占loopback Redis／RustFS；P0只使用经身份核对的恢复组Redis。未新增外部／付费调用。
+
+| 完整文件组（均为tests/test_前缀、.py后缀） | passed | skipped | warning | 秒 |
+| --- | --- | --- | --- | --- |
+| framework_assistant_stream、deep_agent_runtime_adapter、framework_chat_models、sdk_stream_observation、framework_turn_context、framework_project_context、langchain_model_adapter、langchain_message_adapter、langchain_tool_adapter、langchain_middleware_registry、code_review_file_boundaries、code_review_resolved_file_boundaries | 320 | 0 | 0 | 58.39 |
+| framework_model_policy、framework_context_runtime、assistant_stream_persistence、code_review_execution_cli、code_review_stream_cli | 87 | 1 | 1 | 412.58 |
+| session_event_delivery、framework_approval_result_reconstruction、framework_cognitive_limits、framework_native_terminal、framework_execution_deadline、framework_model_evidence_cancellation、framework_application_projection、framework_finalization_projection、framework_event_batch_projection、framework_approval_recovery、framework_structured_result、framework_approval_graph_input | 465 | 2 | 0 | 1379.05 |
+| framework_delta_replay_order | 7 | 0 | 0 | 9.82 |
+| 合计30份唯一完整文件 | 879 | 3 | 1 | 不作为性能基线 |
+
+`.codex-logs/d250/audit.py`最终exit0，final-audit.json核上述唯一文件集合／各真实pytest摘要及日志SHA256、两个真实资源组exit0／旧失败组exit1、原红测日志hash、当前30文件hash；此处源码hash是事后审计，不伪称预先freeze。正式CLI两份实际trusted-source-snapshot与当前全部受归档产品src文件集合和字节一致。审计脚本首次错误地将pytest的current符号链接当第三份独立快照，assert 3失败；只对resolve后的相同路径去重后审计通过，未更改产品或测试。正式SSE证据仍为2模型调用、8对象hash／size、首片completed＋invoking、两delta及Last-Event-ID重连；不能扩张为实际供应商质量／性能或生产取消验收。
+
+三次真实资源组的自有Redis／RustFS共6个确切ID均核expected-absent，run.json均cleaned=true、shared_before等于shared_after；没有操作bigdata-major／Memgraph。残留pytest／API／v2 Worker进程为空，专用up_execution_cli_%数据库和up_cli_% MySQL表均0。未清理或宣称共享PG未归属表／schema为0；§248已记的历史盘点继续有效。对象夹具已按自有身份清理，本轮runner最后均retained_objects=0，不把终态对象清理后无原件说成未曾执行实时hash核验。
+
+当前字节最终`-m compileall -q src tests scripts`、`-m pip check`与`git diff --check`均实际exit0，No broken requirements found。ruff／mypy未安装，未运行；全量前后端／部署构建／wheel未运行。原v3草稿SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，不纳入暂存。两新测试受父ignore，提交时仅对确切路径force-add；运维脚本／全部日志排除。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§11、§12.2、H01/H10；B/C及P0消费 → §250 | 原adapter执行侧主模型回调＋Runtime去重；原官方工厂能力映射与有限日志；两个新流测试、原provider屏障／probe配置隔离；route-controls | 首片真实红测2失败→修复、四协议能力红测4失败→修复、配置污染红测1失败→修复；最终30唯一完整文件879 passed／3后端不适用skip／1既有warning；正式API／独立CLI／真实PG／Redis／MySQL／RustFS首片提前持久与重连通过；审计／静态exit0 | 本实时正文子步候选【fix】接通主模型实时正文与持久SSE，实际SHA提交后追加；正式入口取消／强杀恢复、真实固定业务项目质量、其它模式／E4仍待验收 |
+
+全系统goal仍active，完整D未完成；下一独立子步沿本正式入口验证显式取消与不可重领，不增控制层。剩余整体粗估仍4–8周有效开发与验收，真实环境／授权／供应商等待另计，本局部绿色不足以缩短整体承诺。

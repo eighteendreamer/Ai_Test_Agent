@@ -50,6 +50,7 @@ DIAGNOSTIC_FIELDS = (
     "event_count", "inserted_count",
     "permission_pattern_count",
     "filesystem_boundary",
+    "streaming_enabled",
 )
 
 

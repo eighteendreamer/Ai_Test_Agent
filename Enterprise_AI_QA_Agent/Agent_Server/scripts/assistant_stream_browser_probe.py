@@ -245,8 +245,8 @@ def _build_probe_runtime(settings, tool_job_service: ToolJobService):
 
 
 def create_app() -> FastAPI:
-    settings = get_settings()
-    settings.orchestration.session_sse_poll_seconds = 0.02
+    settings = get_settings().model_copy(deep=True)
+    settings.orchestration.session_sse_poll_seconds = 0.05
     store = InMemorySessionStore()
     tool_job_service = ToolJobService(InMemoryToolJobStore())
     runtime_service, model_runtime_service, tool_invocations = _build_probe_runtime(
