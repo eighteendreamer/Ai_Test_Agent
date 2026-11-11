@@ -13640,3 +13640,7 @@ session73833实际exit0：111 passed／439.80秒，无failed／skip／deselect�
 | D／§11／§12.2、A2-1控制／H07／H10 → §257 | 新recovery_followup CLI复用原SQL屏障／正式messages／outbox／独立CLI，验证已准入旧finalizing后继取消、新Turn完成、三个投递终态重放；route-controls | 首轮1 passed／214.31秒；5唯一完整模块111 passed／439.80秒，无skip/deselect/warning；真实PG／MySQL／Redis／RustFS／API／独立CLI＋本地合成模型／项目；静态／资源／源码与原件审计exit0 | 候选【test】验证中断式新输入取消已准入恢复后继，实际SHA提交后追加；活动恢复owner其它窗口、非空领域观察／Verification、Memory清理、真实质量／其它模式／E4仍保留 |
 
 完整goal继续active，本子步不是完整D／H07／全系统完成。下一步转向非空领域结果的正式链路故障验收，复用已有受控用例、领域Runner和结算／投影机制；真实业务质量／供应商验收仍独立保留，不新增付费调用。整个项目剩余粗估仍4–8周有效开发与验收，真实业务环境／供应商授权与外部等待另计，当前合成样本无法收窄这些不确定性。
+
+### §257 提交后交付闭环
+
+3文件已实际提交52201509e924f76f84baf830ae9d6770ccc9c0d8（【test】验证中断式新输入取消已准入恢复后继）。v4 D／§11／§12.2、A2-1控制／H07／H10 → §257 → 新recovery_followup CLI及route-controls → 最终5唯一完整模块111 passed／439.80秒无skip/deselect/warning、三个终态Task／两账本／旧stage与snapshot／最终Session及事件重投不变、新当前用户一次／旧未完成工具轨迹不导入、16对象引用运行时读回、静态及资源／源码审计exit0 → 此commit。提交前暂存恰3文件、diff-check通过；提交后实际同3文件／index为空。产品src未改，原v3草稿和运维／日志未暂存，未推送／建PR。完整goal active，后续仍须非空领域结果／派生清理／真实业务质量／其它模式与E4各自验收。
