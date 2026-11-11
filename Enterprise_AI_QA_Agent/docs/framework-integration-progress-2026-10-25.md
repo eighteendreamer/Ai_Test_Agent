@@ -13486,3 +13486,29 @@ session46261已取得真实exit0：85 passed／459.63秒，无failed／skip／de
 ### §252 提交后交付闭环
 
 3文件已实际提交8bf60147005d3373f168762706f2676bcb481aa6（【test】验证正式审查在资产前强杀后的恢复）。v4 D／§12.2、A2-2／H05 → §252 → 原execution CLI的asset_gap变体与route-controls → 最终6唯一完整模块85 passed／459.63秒无skip/deselect/warning、正式CLI强杀及原唯一finalizer、完整6条native messages／proof与2模型账本不变／8对象hash、静态及资源审计exit0 → 此commit。提交前暂存恰3文件／diff-check，提交后实际同3文件、index为空；产品src未修改，v3草稿／运维／日志未暂存，未推送／建PR。全系统仍active，完整D与其它故障点／质量／其它模式／E4出口不变。
+
+### §253 正式CLI资产后／projected后强杀恢复（进行中）
+
+续接§252的8bf601470／e2fd0642。本步对应v4 D／§12.2、A2-2／A2-3、H05／H06，先查原PostgresSessionStore.snapshot写入、Task finish事务的projected证明检查、FrameworkMessageRecovery的finalizing／settling分支及Dispatcher settling直结算入口。沿§252同一正式测试与原生SQL屏障扩两个真实故障点：资产已提交但首snapshot INSERT尚未提交；应用stage已projected但原Task completed UPDATE尚未提交。参考位置 → 问题 → 采用方式：§252既有PG提交屏障＋原framework_projected_settlement契约 → 防止把资产前恢复等同资产后／projected后结算 → 参数化屏障表／触发条件，只在本轮自建库阻塞；保留原结果资产字节，后继分别finalizing／settling，后者不进Session finalizer。
+
+修改范围原execution CLI测试、route-controls／本记录，不改生产恢复链／依赖。先执行两个新场景确认现有契约；若失败保留原件并定位，不削弱完整messages／账本／owner断言。出口为真实独立生产API／CLI与PG／Redis／MySQL／RustFS、本地合成模型，原资产／native messages／proof／调用账本、原失败Task／attempt、唯一后继和终态重投不变；尚不代替每个中间投影故障点、真实质量或E4。
+
+§253首轮新两边界目标session83955实际exit0：2 passed／2 deselected／285.77秒（projection-gaps-first/pytest.log）。deselect是同文件complete／asset_gap已有变体，后续完整必跑。after_asset已提交资产保持不变、finalizing后继完成；projected已持久应用证明且finish未提交，settling后继仅原finish事务，日志无Session finalizer／模型执行入口。完整native messages／proof／两模型账本／8对象hash／终态重投断言均通过，现有产品能力已满足本样本、不伪造红测或改src。两自有容器已清理、shared不变。首次绿后补强：恢复准入后保存原失败Task整行，仅进程内逐字段比较最终投影及再次重投前后不变；证据只输出该行hash，不输出lease token。增加完整projected_stage原件保存。最终新字节开始5份完整文件：execution CLI四变体、stream CLI双变体、partial_projection_recovery、projected_settlement、application_projection；尚待真实终态。
+
+### §253 最终完整回归与提交前审计
+
+session36078已取得真实exit0：144 passed／932.12秒，无failed／skip／deselect／warning（final-consumers/pytest.log），5份唯一完整文件均跑完。实际命令（工作目录Agent_Server、解释器E:\MiniConda3\envs\Agent\python.exe）：`-m pytest tests/test_code_review_execution_cli.py tests/test_code_review_stream_cli.py tests/test_framework_partial_projection_recovery.py tests/test_framework_projected_settlement.py tests/test_framework_application_projection.py -q -rs --tb=short --basetemp=.codex-logs/d253/final-consumers/pytest`。RUN_LIVE_POSTGRES_TESTS=1／RUN_LIVE_EXECUTION_CLI_TESTS=1，显式本轮独占Redis／RustFS＋真实PG／MySQL。首次目标2 passed／2deselect不重复累计；§252的85也是独立历史运行，不与本节144相加冒称无重叠总数。
+
+四个正式execution CLI变体complete／asset_gap／after_asset／projected、两个实时CLI变体complete／interrupt均通过。after_asset的原stage为runtime_submitted且已有asset；projected的原stage已projected且Task finish尚阻塞。两个新边界都经真实SQL advisory观察、CLI非零kill、确切自有backend回滚并移除trigger／function、实际租约过期后恢复。原结果资产逐字段不变；三强杀变体6条完整native messages／proof均与源只读oracle一致、原两模型调用完整账本不变／请求仍2、8模型对象均实际核hash／size。后继分别finalizing／finalizing／settling且恰1个，原Task整行在恢复准入之后、后继完成和再次投递后都相同（原件仅保存行hash，不记录租约令牌）；原Task仍recovery_required／attempt=1。
+
+projected后继的独立CLI记录原framework_message_projected_settled，framework_message_finalization_resuming=0；三恢复场景都无模型工厂／原图执行入口，日志与原生证明／账本／谱系共同核验，不单凭日志授予权限。最终再次重放原消息完整Session／事件／账本不变，turn.completed恰1、队列排空和dead_letter=0。资产后／projected后未重建资产，未把原失败Task改成completed或重用其attempt。
+
+`.codex-logs/d253/audit.py`实际exit0，final-audit.json核本节两次真实exit0、真实摘要与日志SHA256、5唯一完整文件的当前hash、正式四个execution证据集合、三强杀前阶段／native oracle／最终projected_stage／资产／账本对应关系、完整行hash、独立CLI入口诊断及8对象引用。正式CLI actual trusted-source-snapshot与当前所有归档src集合及字节相同，产品src相对HEAD未改。hash为事后审计，未声称预先freeze。
+
+4个本节自有Redis／RustFS确切ID均expected-absent，两份run.json均cleaned=true且shared前后相同；未操作bigdata-major／Memgraph。pytest／API／v2 Worker残留为空，专用up_execution_cli_%数据库／up_cli_% MySQL表均0；没有处理共享PG历史未归属对象、不宣称共享全库无残留。最终目标compileall、pip check、git diff --check实际exit0，No broken requirements found；ruff／mypy未安装未运行，全量前后端／部署构建未运行。原v3草稿hash不变，运维和日志继续排除提交。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§12.2；A2-2／A2-3／H05／H06 → §253 | 原execution CLI参数化资产后snapshot前／projected后finish前SQL屏障，原资产／原失败Task整行／后继权限边界，route-controls | 首次新目标2 passed／2deselect／285.77秒；最终5唯一完整模块144 passed／932.12秒无skip/deselect/warning；真实生产API／独立CLI与PG／MySQL／Redis／RustFS，本地合成模型；静态／审计exit0 | 候选【test】验证正式审查资产后与投影后强杀边界，实际SHA提交后追加；产品已有机制通过、未改src；各中间投影／Memory清理／再次失租并发、真实质量、其它模式／E4仍在 |
+
+全系统goal保持active，完整D／H05／H06没有由本节替代。下一步继续明确的正式入口中间投影与第二次接管边界，随后冻结真实业务质量验收，不能把三故障点的合成样本当作模式开放。整体剩余粗估仍4–8周有效开发与验收，真实业务环境／供应商与授权等待另计。

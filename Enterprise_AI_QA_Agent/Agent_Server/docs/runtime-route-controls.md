@@ -90,6 +90,22 @@ finalizing 完成。8 个模型对象实际读回核 hash／size；再投原消�
 此处覆盖本地合成模型、固定合成项目与真实 API／CLI／存储的资产前故障点，仍需其它
 提交／投影／结算故障点、真实业务质量及 E4 独立验收，不能据此开放整个代码审查模式。
 
+
+### 资产后与 projected 后强杀（实施记录 §253）
+
+同一正式 CLI 验收增加 `after_asset` 与 `projected`：前者在资产已提交、首个 snapshot
+INSERT 尚未提交时强杀，后者在应用 stage 已 projected、Task finish 的 completed
+UPDATE 尚未提交时强杀。均以自建库的 SQL advisory 等待确认边界；恢复前移除测试屏障，
+等待真实租约过期，沿原投递发布唯一恢复后继。
+
+`after_asset` 使用原资产进入 finalizing；`projected` 只进入 settling 的原 finish 事务，
+不进入 Session finalizer。两场景均核已提交结果资产字节不变、完整 native messages／proof
+与模型账本不变、原失败 Task 整行在后继完成和再次重投后不变；证据仅保存该行 hash。
+最终应用事件只完成一次，8 个模型对象读回核 hash／size，队列与独立进程按原夹具收尾。
+
+这些本地合成模型／固定项目的正式入口样本不等于完整 H05／H06；各中间投影、Memory／
+清理中途故障、再次失租／并发输入、真实质量及 E4 仍须各自证据。
+
 ## 只停止新接入
 
 在已经具备兼容运行能力的服务配置中设置：
