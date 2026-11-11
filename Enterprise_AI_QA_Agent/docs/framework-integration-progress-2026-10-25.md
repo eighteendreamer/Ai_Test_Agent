@@ -13688,3 +13688,7 @@ logging-cli的session41066实际exit0：1 passed／509.79秒，无skip／deselec
 | E／§12.1、A2-3／§10.1、H06／H07 → §258 | 原Dispatcher按running／recovery_required区分失租观察与既有仅结算准入，Runtime窄委派，原formatter标量诊断；正式CLI强杀／完整Task身份hash／非空verdict及实际日志、7实库正反例、复用SQL观察期限与日志隐私测试，route-controls | 实库目标红测及读取边界红测保留；6完整模块132 passed／3005.58秒；日志收尾2完整模块46 passed／5.75秒；当前源码CLI显式节点1 passed／509.79秒，各scope无skip/deselect/warning；真实PG／MySQL／Redis／RustFS／API／CLI＋官方框架、本地合成模型及loopback真实领域HTTP Runner；最终审计／静态exit0 | 候选【fix】让失租正式审批投递准入仅结算后继，验证通过待提交；原失败Task不可重置、无模型／工具重放；A3及其它故障／竞态、真实质量／其它模式／E4仍待验收 |
 
 完整goal保持active，本节只闭合正式非空Assessment后的一个结算事务强杀出口，不是整个E／全系统完成。下一步先核实已知失租后的更晚控制竞态与派生失败，按真实失败继续TDD，复用既有状态／谱系／投影机制；不能擅自配置外部embedding或新增付费调用。整个项目剩余粗估仍4–8周有效开发与验收，供应商／真实业务环境与授权等待另计。
+
+### §258 提交后交付闭环
+
+9文件已实际提交9d63fc48c905a3d8ebc96a23cad85e34ac88825d（【fix】让失租正式审批投递准入仅结算后继）。v4 E／§12.1、A2-3／§10.1、H06／H07 → §258 → 原Dispatcher／Runtime接回expiry与仅结算准入、formatter诊断及对应正式CLI／实库／隐私测试／route-controls → 功能矩阵132 passed／3005.58秒；其后仅日志白名单源码差异，完整日志消费46 passed／5.75秒、当前源码真实CLI节点1 passed／509.79秒，全部按独立scope无skip/deselect/warning、最终原件／源码差异／资源审计exit0 → 此commit。提交前暂存恰9文件、diff-check通过；提交后实际同9文件／index为空，原v3草稿与运维／日志均未暂存，未推送／建PR。首轮观察超时、夹具装配错误、真正状态路由／只读边界红测和日志红测均在原节保留，未覆盖原失败。完整goal active，A3派生KeyError及晚控制竞态／其它故障、真实质量／其它模式／E4继续保留。
