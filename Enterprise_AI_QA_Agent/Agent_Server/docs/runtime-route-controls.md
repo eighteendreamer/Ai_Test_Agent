@@ -137,6 +137,22 @@ predecessor task／attempt 连续；最终仍使用原资产和唯一 finalizer�
 该样本证明第二次接管和完成后的迟到写入边界，尚不覆盖所有并发后续输入窗口、非空
 领域裁决／派生清理、真实供应商质量或 E4。
 
+
+### 在途流式执行期间的后续输入（实施记录 §256）
+
+正式 stream CLI 增加 `queued_followup` 与 `interrupting_followup`：客户端已持久读回首片、
+旧模型仍 invoking 时，通过原 messages API 以 `submit_mode=queued` 受理新输入。前者
+保持旧 Task running／interrupt_requested=false；后者使用既有 `interrupt_if_busy=true`
+原子撤销旧执行，实际供应商 socket EOF，旧账本仍保留 completed＋invoking。
+
+新 Turn 保持 queued／attempt=0，随后经原 outbox 与独立 CLI 执行，使用独立绑定／预算，
+实际 wire 与 native 当前用户均恰一次。排队场景保留旧已完成 native 消息的精确前缀；
+中断场景保留用户输入，旧未完成工具轨迹不发布到新 Turn。新旧两账本及终态 Task 整行、
+最终 Session／事件在各自投递重放后不变，Redis 无 pending／未消费尾项／dead letter。
+
+该证明来自本地合成供应商、固定项目与真实 API／CLI／存储。受理耗时仅作单次功能观测，
+30 秒为测试屏障期限；完整 H07 其它竞态、真实业务质量及 E4 仍需各自验收。
+
 ## 只停止新接入
 
 在已经具备兼容运行能力的服务配置中设置：

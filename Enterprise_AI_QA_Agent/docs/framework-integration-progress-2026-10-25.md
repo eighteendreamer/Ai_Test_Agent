@@ -13582,3 +13582,33 @@ session23075实际exit0：135 passed／1106.21秒，无failed／skip／deselect�
 ### §255 提交后交付闭环
 
 3文件已实际提交137a52aac262146739edfc7c3aabc80d44f7bf84（【test】验证正式审查恢复后继再次失租的谱系）。v4 D／§12.2、A2-1／H07 → §255 → 原execution CLI的snapshot_second_loss与SQL屏障函数复用、route-controls → 最终5唯一完整模块135 passed／1106.21秒无skip/deselect/warning、两失败Task整行／两段谱系／旧owner完成后迟到写拒绝、原6条native messages／proof／2调用账本／8对象hash与部分原行不变、静态／资源审计exit0 → 此commit。提交前暂存恰3文件／diff-check，提交后实际同3文件／index为空；产品src未改，v3原草稿与运维／日志未暂存，未推送／建PR。完整goal active，活动owner并发后续输入等H07窗口与非空领域／质量／其它模式／E4出口继续保留。
+
+### §256 正式流式执行期间的排队／中断后续输入（进行中）
+
+续接§255的137a52aac／ad07141fe，上一goal轮有实际测试与提交进展。本轮对应v4 D／§11／§12.2、B跨Turn、H07／H10。开始核Git／最新记录，先读原Dispatcher.submit→正式材料受理→PostgresAgentTaskStore同事务interrupt_if_busy／queued输入、FrameworkTaskControl和恢复准入的last_interrupt／较新attempt拒绝规则，及原正式stream CLI与task_control同类测试。参考位置 → 所解决问题 → 采用方式：原正式首片屏障／取消与终态重投，加test_framework_task_control的原子interrupting followup → 组件证明尚未覆盖“生产API并发受理未来输入，再独立CLI完成新Turn” → 参数化同一正式流测试，首片已持久且模型仍invoking时分别受理queued与queued＋interrupt_if_busy，原Turn按声明策略完成或停止，新Turn随后沿原outbox／CLI执行，再重投新旧投递验证不覆盖。
+
+修改范围先限原test_code_review_stream_cli及route-controls／本记录；新增测试内后续执行／模型证据核验复用原生产端口，不新增API／调度／恢复分支。新契约先实际执行，现有机制若通过只记录新增证据、不伪造红测；若失败保留原件查根因。旧中断调用必须保留completed＋invoking，不用新Turn成功掩盖旧未知效果；新绑定／当前用户一次、真实wire／完整账本／对象hash／原Task终态与最终Session／事件重投不变作为出口。仍为本地合成供应商／固定合成项目＋真实PG／MySQL／Redis／RustFS与生产API／独立CLI，不是质量／性能SLA或全部并发窗口。
+
+§256首轮两新目标session92881实际exit0：2 passed／2 deselected／274.76秒（followup-first/pytest.log）。deselect为原complete／interrupt变体，完整文件稍后必跑。queued_followup实际在旧模型invoking且供应商未release时202受理，新Turn保持queued／attempt0，旧Turn先正常完成；interrupting_followup经原子受理撤销旧owner，供应商EOF且suffix未释放，旧账本completed＋invoking保留。两个样本新Turn均独立binding／turn、两真实SDK调用／8对象hash，wire及完整native当前用户恰1，完成后原新旧投递分别由独立CLI重投，最终Session／事件、旧Task整行和两账本不变，总模型请求恰4。queued样本受理单次观测5.5秒，只是本地样本／30秒测试屏障期限，不是生产SLA。现有产品通过新增契约，未改src或伪造红测。
+
+首次绿后补强：恢复原首轮ToolMessage总数必须恰1的严格断言，未来Turn才按调用ID区分合法历史工具消息；不能以更宽筛选取代原约束。增加queued受理后旧Task仍running／interrupt_requested=false及原ledger仍invoking、新旧两终态Task整行不变、Redis组last-delivered等于last-generated／pending为空／dead_letter=0。原SessionDetail schema核对使用既有metadata.control.last_turn_id和完整snapshot graph_state，未编造顶层API字段。新字节开始5完整文件：stream CLI四变体、task_control、message_recovery、context_runtime、turn_context；尚未收齐终态，早期2目标不代表增强后的矩阵。
+
+### §256 最终完整回归与提交前审计
+
+session42233真实exit0：104 passed／579.52秒，无failed／skip／deselect／warning（final-consumers/pytest.log），5份唯一完整文件全部执行。实际命令（工作目录Agent_Server，解释器E:\MiniConda3\envs\Agent\python.exe）：`-m pytest tests/test_code_review_stream_cli.py tests/test_framework_task_control.py tests/test_framework_message_recovery.py tests/test_framework_context_runtime.py tests/test_framework_turn_context.py -q -rs --tb=short --basetemp=.codex-logs/d256/final-consumers/pytest`。RUN_LIVE_POSTGRES_TESTS=1／RUN_LIVE_EXECUTION_CLI_TESTS=1，显式独占Redis／RustFS＋真实PG／MySQL／生产API／独立CLI。原complete／interrupt和新增queued_followup／interrupting_followup四正式变体全部通过；首轮2 passed／2deselect不重复累计，§255的135也不与本节104相加宣称无重叠总数。
+
+queued_followup在供应商首片未release、原Task仍running／interrupt_requested=false、原ledger仍completed＋invoking时202受理未来输入，未来Task保持queued／attempt0。旧Turn先正常完成，新Turn经原outbox／独立CLI执行后有8条native messages；保留的postgres-finally.json原snapshot中旧Turn四条完整messages与新Turn前四条逐字段相同。interrupting_followup以原interrupt_if_busy受理同事务撤销旧owner，实际socket EOF且suffix未释放，旧Task保持interrupted／attempt1，旧两调用账本保留completed＋invoking；新Turn的5条native messages没有旧read-source工具结果，旧未完成轨迹未发布。两个样本的新Turn均独立binding／turn与预算、实际wire和native当前用户恰1，新两调用均completed、8模型对象实际读回hash／size。
+
+新旧投递分别由独立CLI消费后，两个终态Task整行、完整新旧账本、最终Session／事件逐字段不变；新Turn恰1个turn.completed，排队场景两Turn共2个完成事件、中断场景只有新Turn1个，旧中断Turn未伪造完成。每样本总模型请求恰4，Redis pending为空、组last-delivered等于last-generated、dead_letter=0；固定源文件hash不变。当前两次受理观测为5.391秒／5.328秒，仅本地合成样本的功能阶段观测，30秒为测试屏障期限，不是生产API SLA／真实供应商TTFT／性能基线。
+
+`.codex-logs/d256/audit.py`最终实际exit0，final-audit.json核两个真实exit0、所有pytest摘要／日志SHA256、5唯一完整测试当前hash、六份正式stream／interrupt／followup证据及保留snapshot原件对应关系，额外逐字段核旧4条native精确前缀／中断工具未导入及终态proof线程身份。旧未决调用相关对象在两中断场景共10个引用逐一用保全原件核hash／size（引用数，不冒称去重内容数）；新Turn的每8对象已在运行时实际读回，成功fixture按自有引用清理，审计不假称销毁后重新读取。实际trusted-source-snapshot与当前全部归档src集合及字节一致，产品src相对HEAD未改；hash是事后审计，不声称预先freeze。
+
+首次独立审计因直接导入测试常量触发测试夹具的裸模块依赖，在非pytest搜索路径下ModuleNotFoundError: test_agent_case_assessment而exit1；失败输出在工具记录保留。审计改为标准库AST读取当前测试的字面量常量，不导入／执行测试夹具，随后审计exit0，产品／测试字节未改，不需重启或重跑已终态pytest。另一次只读尾查误加Agent_Server路径返回exit1，纠正到本工作目录docs路径后exit0；不是pytest失败，未据此重启测试。所有真实pytest本节均exit0，未将工具错误包装成产品红测。
+
+4个本节自有Redis／RustFS确切ID均expected-absent，run.json均cleaned=true且shared前后不变；共享bigdata-major／Memgraph容器未启停。pytest／API／v2 Worker残留为空，专用up_execution_cli_%数据库与up_cli_% MySQL表均0；未清理共享PG历史未归属对象，不宣称共享全库无残留。当前目标compileall、pip check、git diff --check均实际exit0，No broken requirements found；ruff／mypy未安装未运行，全量前后端／部署构建未运行。原v3草稿hash不变、不暂存；运维／全部日志排除提交。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§11／§12.2、B跨Turn／H07／H10 → §256 | 原stream CLI新增queued／interrupting followup，原端口受理／消费／新旧终态重投、完整Task／账本／native当前用户及保留前缀、队列／对象证明；route-controls | 首次2 passed／2deselect／274.76秒；增强后5唯一完整模块104 passed／579.52秒，无skip/deselect/warning；真实PG／MySQL／Redis／RustFS／API／独立CLI，本地合成模型；静态／最终审计exit0 | 候选【test】验证正式流中的排队与中断后续输入，实际SHA提交后追加；产品src未改、已有机制通过；已准入恢复后继与后续输入交错、非空领域观察／Verification、Memory清理、真实质量／其它模式／E4继续保留 |
+
+完整goal仍active，完整D／B／H07／H10不由本节替代。下一步继续已准入恢复后继与新输入交错的正式边界，再推进真实业务质量出口。整体剩余粗估仍4–8周有效开发与验收，真实业务环境／供应商与授权等待另计。
