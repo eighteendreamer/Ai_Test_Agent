@@ -13428,3 +13428,25 @@ TDD：新test_framework_assistant_stream使用真实官方图／RuntimeService�
 ### §250 提交后交付闭环
 
 11文件已实际提交67b2640c56611dc15680a84d9de90383de64f45f（【fix】接通主模型实时正文与持久SSE）。v4 D／§11、§12.2、H01/H10 → §250 → 原adapter／Runtime／官方工厂及流契约测试 → 最终30份唯一完整文件879 passed／3内存不适用skip／1既有warning、正式HTTP SSE／独立CLI首片持久ACK与重连、2调用／8真实对象hash、静态及资源审计exit0 → 此commit。提交前已核暂存恰11文件／diff-check，提交后实际文件集合相同且index为空；v3原草稿与全部运维原件未提交，未推送／建PR。全系统仍active，正式取消／强杀恢复、真实业务质量、其余模式／E4均未由本子步证明。
+
+### §251 正式代码审查首片后的用户取消验收（进行中）
+
+续接§250的67b2640c5／bf1de769。本子步对应v4 D／§11、§12.2及C停止语义，先读取原API interrupt→Dispatcher→FrameworkTaskControl事务撤销→既有监控／RuntimeControl／SDK取消链，以及test_framework_task_control的原终态重领契约；参考位置 → 所解决问题 → 采用方式：原正式test_code_review_stream_cli的首片屏障／独立CLI夹具＋原test_framework_task_control的HTTP撤销与重复claim断言 → 补足“框架内取消”与“生产HTTP控制真实在途模型”之间的证据空白 → 参数化同一正式SSE链路，首片持久后从API请求interrupt，并由供应商socket EOF核连接实际关闭，随后重投原消息验证不重执。不新增控制API／调度／停止分支，不用终态Task状态替代物理连接关闭证据。
+
+修改范围先限原正式流验收测试与route-controls／本记录；新契约先实际执行，若已有实现通过则记录为验证既有能力，不伪造产品红测；若失败先保留原件并定位根因。出口为真实PG／Redis／MySQL／RustFS、完整API lifespan／独立原v2 CLI、供应商合成HTTP SSE的首片取消／未知调用账本保留／不可重领／资源收尾；仍不是付费供应商质量、强杀恢复或E4。
+
+§251首轮目标真实终态session72175 exit0：`-m pytest tests/test_code_review_stream_cli.py -k interrupt -q -rs --tb=short`为1 passed／1 deselected／110.77秒（interrupt-first/pytest.log）；deselect是同文件正常完成变体，本轮只选取消目标，稍后完整文件必跑。现有产品已通过该新增取消契约，产品src未修改，不伪造红测或为绿色用例重造取消。实际API撤销owner、供应商socket EOF且suffix未放行、CLI正常退出、完整事件／两模型账本及attempt=1重投不变；留下completed＋invoking的未决物理调用，未声称外部效果已撤销。自有两容器清理、shared前后不变，runner保全5对象hash／size。之后增强验收原件：额外实时读回这5对象逐一hash／size，并保存完整原账本；新字节待完整消费回归，首次绿色不冒充覆盖增强内容。
+
+### §251 最终完整回归与提交前审计
+
+session13918最终真实exit0：66 passed、1 skipped、1既有warning、182.32秒，无failed/deselect（final-consumers/pytest.log）。工作目录Agent_Server，解释器E:\MiniConda3\envs\Agent\python.exe，实际完整命令为`-m pytest tests/test_code_review_stream_cli.py tests/test_framework_task_control.py tests/test_agent_task_monitor.py tests/test_assistant_stream_persistence.py tests/test_framework_assistant_stream.py -q -rs --tb=short --basetemp=.codex-logs/d251/final-consumers/pytest`。开启RUN_LIVE_POSTGRES_TESTS=1／RUN_LIVE_EXECUTION_CLI_TESTS=1，显式本轮自有loopback Redis／RustFS。唯一skip为assistant_stream_persistence内存后端不适用PG／Redis发布场景，对应PG变体实际通过；warning仍已安装Starlette引用anyio.abc.BlockingPortal的弃用，不修改依赖。首次1目标＋1deselect不累计；§250的879也不冒称本节新字节的完整回归。
+
+正常完成／取消两变体均取得真实终态。最终review-interrupt-evidence.json保留完整两调用账本、首片原事件、原Task status=interrupted／attempt_no=1／interrupt_requested=true及固定文件hash。供应商socket确实收到EOF、后半段从未释放，当前root模型未知执行效果保留invoking；另一独立原CLI重投后完整Session／持久事件／原账本逐字段相同，调用次数仍2、attempt仍1，无turn.completed／伪完整assistant。已完整读回5个持久对象并核hash／size，运行收尾前保全到retained-objects，非凭引用存在推断内容。
+
+审计脚本`.codex-logs/d251/audit.py`实际exit0，final-audit.json核两次真实exit0、首轮deselect与最终无deselect、5唯一完整文件／日志及当前测试SHA256、所有保全对象原件hash／size、正式CLI实际源码快照与当前归档src字节一致、当前产品src相对HEAD无改动。审计hash是事后记录，不假称预先冻结。4个本节自有容器确切ID均expected-absent，run.json均cleaned=true且shared前后相同；pytest／API／Worker残留进程为空、专用up_execution_cli_%数据库／up_cli_% MySQL表均0，未处理共享历史未归属对象。最终测试文件compileall及git diff --check实际exit0；ruff／mypy、全量前后端／部署构建未运行。原v3草稿hash仍不变，运维及日志排除提交。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§11、§12.2；C取消／终态不可重领 → §251 | 参数化原test_code_review_stream_cli，供应商EOF与未释放suffix、原完整账本／事件重投和5对象校验；route-controls同步 | 首次目标1 passed／1 deselected／110.77秒；增强后5唯一完整文件66 passed／1内存不适用skip／1既有warning／182.32秒，无deselect；真实API／独立CLI与PG／MySQL／Redis／RustFS，静态／资源审计exit0 | 此验收子步候选【test】验证正式审查流取消后的执行边界，实际SHA提交后追加；产品已有能力通过，未伪造红测／新增取消实现；正式强杀恢复、真实业务质量、其它模式／E4仍待验收 |
+
+全系统goal继续active，下一步仍需正式代码审查CLI的原生终态／资产前强杀与唯一投影恢复证据，不能将本节当作完整D。整体剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。

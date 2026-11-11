@@ -17,6 +17,7 @@ from src.infrastructure.model_config_store import MySQLModelConfigStore
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
+from src.runtime.postgres_runtime_owner import runtime_owner_table
 from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.settings import ModelConfigUpdateRequest
@@ -31,14 +32,15 @@ FIRST, LAST = "审查 src/example.py:1：🙂", "VALUE 为 7。"
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("control", ["complete", "interrupt"])
 async def test_code_review_provider_prefix_is_persisted_and_replayed_before_completion(
-    tmp_path, current_source_release, monkeypatch,
+    tmp_path, current_source_release, monkeypatch, control,
 ):
     source = tmp_path / "project" / "src" / "example.py"
     source.parent.mkdir(parents=True)
     source.write_text("VALUE = 7\n", encoding="utf-8")
     source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
-    sent, release = Event(), Event()
+    sent, release, disconnected = Event(), Event(), Event()
     timing = {}
     original = providers._reply
 
@@ -73,8 +75,16 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
         handler.wfile.flush()
         timing["provider_prefix"] = monotonic()
         sent.set()
-        assert release.wait(60), "Test did not release the controlled provider response"
-        handler.wfile.write(rest)
+        if control == "interrupt":
+            # Only the actual SDK closing this in-flight response produces EOF.
+            # The provider never releases the suffix in this scenario.
+            handler.connection.settimeout(45)
+            assert handler.connection.recv(1) == b"", "Unexpected extra provider request bytes"
+            timing["provider_disconnect"] = monotonic()
+            disconnected.set()
+        else:
+            assert release.wait(60), "Test did not release the controlled provider response"
+            handler.wfile.write(rest)
 
     monkeypatch.setattr(providers, "_reply", reply)
     with providers._provider("openai_chat_completions", stream_events=frames, write_body=write_body) as (url, requests):
@@ -157,6 +167,73 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                                     (task["runtime_binding"]["binding_id"],))
                                 phases = [row["phase"] for row in cur.fetchall()]
                             assert sorted(phases) == ["completed", "invoking"]
+                            if control == "interrupt":
+                                stopped = await post(f"/sessions/{session['id']}/interrupt",
+                                    {"source": "formal-stream-test", "reason": "Stop the in-flight review"}, 200)
+                                assert stopped["status"] == stopped["control_state"] == "interrupted"
+                                assert stopped["is_interrupted"] and not stopped["is_resumable"]
+                                assert await asyncio.to_thread(disconnected.wait, 30), "Cancelled CLI kept the provider connection open"
+                                assert not release.is_set()
+                                assert await processes.wait(child, timeout=60) == 0
+                                detail = await get("/sessions/" + session["id"])
+                                events = await get(f"/sessions/{session['id']}/events/history?limit=500")
+                                assert detail["status"] == "interrupted" and not detail["is_resumable"]
+                                assert [row for row in events if row["type"] == "assistant.stream.delta"] == [first_delta]
+                                assert not any(row["type"] == "turn.completed" for row in events)
+                                assert not any(row["role"] == "assistant" and LAST in row["content"] for row in detail["messages"])
+                                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                    cur.execute(f"SELECT status,attempt_no,interrupt_requested FROM {settings.database.postgres_agent_task_table} WHERE id=%s",
+                                        (task["id"],))
+                                    saved_task = dict(cur.fetchone())
+                                    cur.execute(f"SELECT execution_state,expires_at<=clock_timestamp() AS expired FROM {runtime_owner_table(settings)} WHERE binding_id=%s",
+                                        (task["runtime_binding"]["binding_id"],))
+                                    assert dict(cur.fetchone()) == {"execution_state": "interrupted", "expired": True}
+                                    cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",
+                                        (task["runtime_binding"]["binding_id"],))
+                                    ledger = [row["record"] for row in cur.fetchall()]
+                                    cur.execute(f"SELECT payload FROM {settings.database.postgres_task_outbox_table} WHERE stream=%s AND payload->>'task_id'=%s ORDER BY id LIMIT 1",
+                                        (queue.stream, task["id"]))
+                                    delivery = cur.fetchone()["payload"]
+                                assert saved_task == {"status": "interrupted", "attempt_no": 1, "interrupt_requested": True}
+                                assert [row["phase"] for row in ledger] == ["completed", "invoking"], "Cancellation must preserve the unresolved physical call"
+                                verified = {}
+                                for row in ledger:
+                                    call = FrameworkModelCallRecord.model_validate(row)
+                                    references = [call.request, *[item.response for item in call.response_observations]]
+                                    for wire in call.wire_observations:
+                                        references.extend([wire.request, wire.response])
+                                    for ref in references:
+                                        assert ref is not None
+                                        raw = (await objects.read_object_uri(ref.storage_uri))["content"]
+                                        assert len(raw) == ref.size_bytes and hashlib.sha256(raw).hexdigest() == ref.sha256
+                                        verified[ref.storage_uri] = ref.model_dump(mode="json")
+                                assert len(verified) == 5  # First complete call's four objects, then the pending request.
+                                assert len(requests) == 2
+                                await queue.enqueue(delivery)
+                                replay = processes.start("review-interrupt-replay", "-m", "src.cli.run_agent_v2_worker", "--once",
+                                    "--worker-id", "review-interrupt-replay", "--release-store", str(release_store),
+                                    "--release-reference", str(reference_path))
+                                assert await processes.wait(replay, timeout=180) == 0
+                                assert await get("/sessions/" + session["id"]) == detail
+                                assert await get(f"/sessions/{session['id']}/events/history?limit=500") == events
+                                assert len(requests) == 2 and not await queue.pending()
+                                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                    cur.execute(f"SELECT status,attempt_no,interrupt_requested FROM {settings.database.postgres_agent_task_table} WHERE id=%s",
+                                        (task["id"],))
+                                    assert dict(cur.fetchone()) == saved_task
+                                    cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",
+                                        (task["runtime_binding"]["binding_id"],))
+                                    assert [row["record"] for row in cur.fetchall()] == ledger
+                                assert hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
+                                (tmp_path / "review-interrupt-evidence.json").write_text(json.dumps({
+                                    "scope": "production API/independent CLI; real storage; local synthetic provider socket EOF",
+                                    "task_id": task["id"], "session_id": session["id"], "task": saved_task,
+                                    "model_phases": [row["phase"] for row in ledger], "model_calls": len(requests),
+                                    "model_ledger": ledger, "verified_objects": list(verified.values()),
+                                    "provider_connection_closed": disconnected.is_set(), "provider_suffix_released": release.is_set(),
+                                    "terminal_replay_additional_calls": 0, "first_delta": first_delta,
+                                    "source_sha256": source_hash}, ensure_ascii=False, indent=2), encoding="utf-8")
+                                return
                         finally:
                             release.set()
                         assert await processes.wait(child, timeout=300) == 0
