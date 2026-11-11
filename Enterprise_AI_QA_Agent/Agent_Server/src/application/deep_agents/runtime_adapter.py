@@ -469,18 +469,27 @@ class DeepAgentRuntimeAdapter:
             FilesystemPermission(
                 operations=["read", "write"],
                 paths=[
-                    "/.env",
-                    "/.env.*",
-                    "/**/.env",
-                    "/**/.env.*",
-                    "/**/*credentials*",
-                    "/**/*secret*",
-                    "/**/*.pem",
-                    "/**/*.key",
+                    path
+                    for pattern in (
+                        "/.env",
+                        "/.env.*",
+                        "/**/.env",
+                        "/**/.env.*",
+                        "/**/*credentials*",
+                        "/**/*secret*",
+                        "/**/*.pem",
+                        "/**/*.key",
+                    )
+                    for path in (pattern, f"{pattern}/**")
                 ],
                 mode="deny",
             )
         ]
+        # The pinned middleware matches complete paths; a denied directory's
+        # children need the same explicit policy. Both root and researcher
+        # reuse this list, including recursive ls/glob/grep result filtering.
+        logger.info("framework_filesystem_permissions_configured", extra={
+            "permission_pattern_count": len(permissions[0].paths)})
         backend = project_backend
         middleware = [
             *planning_middleware,

@@ -48,6 +48,7 @@ DIAGNOSTIC_FIELDS = (
     "case_lease_expires_at", "case_lease_remaining_seconds", "case_lease_started_at", "case_heartbeat_at",
     "case_item_status", "case_expected_states",
     "event_count", "inserted_count",
+    "permission_pattern_count",
 )
 
 

@@ -13246,3 +13246,27 @@ formal-cli-evidence.json及formal-cli-audit.json/失败清理前导出的PG状�
 ### §246-6 提交后交付闭环
 
 实际十文件提交 7d28cd65f0492acf65f9a6a32051dc05c938a2a1（【perf】合并返回事件投影事务并验证正式CLI链路）已经创建。对应v4 E/C、A2公共收尾、§8.1/§8.3/§9.4/§12.1 → 本节 → 原Session/PG事件写者与协议及新16项事务/正式CLI测试 → 31完整模块1129 passed/3内存后端不适用skip/1既有warning，正式CLI1 passed/673.89秒且checkpoint13/4Task completed/一正式结果/16对象hash及三终态重投通过 → 此commit。事前精确暂存审计10文件/仅两个新测试force-add、diff-check通过；事后核实际同十文件、index为空，原v3 hash不变，未推送/PR。所有本轮测试/服务已收尾，失败/绿测日志保留。正式CLI及规划助手已提交验证，§246-5的未通过/未提交是历史事实，以本闭环作为当前状态；性能稳定性、向量/真实供应商/其它模式及E4剩余出口仍在，完整goal继续active。
+
+### §247 代码审查只读拒绝目录的后代范围
+
+续接§246-6已提交的7d28cd65f及74d9b6671，不重新实现原P0 messages顺序修复或已经验收的正式CLI。对应v4 D／§7.3／§12.2的文件范围与路径隔离子步；完整D及全系统goal继续active。修改限于runtime_adapter既有权限配置、日志标量白名单、新文件边界测试、runtime-route-controls与本记录。原v3草稿先核SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，未覆盖或暂存；本轮未启动服务或操作用户IDE，Docker仅原bigdata-major／Memgraph。
+
+参考位置 → 问题 → 采用方式：本机固定deepagents 0.7.13 middleware/filesystem.py::_check_fs_permission约424行以BRACE|GLOBSTAR对完整路径globmatch；ls／glob／grep逐结果复用该判断，没有目录继承 → 原/**/*secret*等只拒绝匹配目录本身，普通后代仍成功读取／发现 → 原8模式各补自身及/**后代，共16项，根图与认知researcher复用同一规则；保留SDK四工具与其过滤器，不复制工具实现或新增调度／恢复分支。配置日志只输出permission_pattern_count，ContextFormatter白名单同步，不含路径／文件内容。没有依赖、公开API、schema或生产开关变更。
+
+TDD真实小样本为本地临时secrets及credentials目录中的archive/restricted-record.txt，仅含合成私有标记；public.txt为合成公开正例。官方图发read_file／ls／glob／grep及公开文件读取，原产品实际8 failed／20.01秒／exit1（read-boundary-red.log）：read和grep将私有正文送入framework_messages，ls和glob返回受限文件名，工具均成功；公开读取正常，证明是权限范围缺口。最小修复后原同8项实际8 passed／12.07秒／exit0（read-boundary-first-green.log），未删除messages或削弱结果断言。
+
+扩展42项包括8类根／嵌套目录命名×4工具、认知researcher真实四入口×2目录、正常及schema-only配置两变体。子模型根据每分支真实messages作确定性回答，在子代理内部严格检查私有标记不可见、拒绝／过滤结果及公开正例；不使用共享response index的宽松答案。执行／schema共用权限，schema-only用禁止文件解析／backend构建的替身证明确实无文件访问。原叶子拒绝与公开路径允许、配置日志16项及不泄漏路径均核验。扩展独立42 passed／13.78秒；最终7个完整文件一次216 passed／25.24秒／exit0，无skip/deselect/warning。所有日志保存在Agent_Server/.codex-logs/d247，原红测不覆盖。
+
+实际工作目录Agent_Server，解释器E:\MiniConda3\envs\Agent\python.exe。命令：`-m pytest tests/test_code_review_file_boundaries.py -q -rs --tb=short`；最终完整消费命令为`-m pytest tests/test_code_review_file_boundaries.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_turn_context.py tests/test_framework_project_context.py tests/test_code_review_skills.py tests/test_code_review_ssh_source.py tests/test_agent_task_monitor.py -q -rs --tb=short`。SSH模块是原LocalRemoteShell在WSL的本地POSIX模拟，不连接外部SSH目标；本次Windows symlink／junction用例均实际通过，没有skip。证据是固定官方框架＋本地文件＋确定性模型替身及现有单元消费方，不是HTTP供应商、PG／独立生产CLI、真实固定项目或模型质量评测；没有借用§246-6的历史绿色作为当前源码证明。
+
+后续探针发现且保留未关闭出口：SDK通配符默认不匹配点目录，/secrets/.hidden/file.txt、/.hidden/secrets/file.txt、/.secrets/file.txt仍判allow；目前16模式只能证明非隐藏后代。符号链接／junction别名指向根内拒绝目标尚未验收，现有越根测试不能替代该契约。下一子步先用这批实际路径补官方图红测，再审阅backend统一的_resolve_path／_to_virtual_path调用链，避免继续堆叠有限深度的点目录模式或复制四工具过滤器。D的完整恢复／流式／取消、真实固定项目证据引用与质量基线，以及其它模式、真实供应商、E4仍待实现或待环境验收。
+
+用户补回的旧时钟现场表明当次boot的Azure Linux根命名空间有两个chronyd进程，PHC0为当前源，配置makestep 1.0 3及/dev/ptp0；仅作为当次只读现场，不推断本次PID／状态，不将本轮文件测试当时钟倒退修复。本轮未停止调时服务或调整时钟。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§7.3／§12.2 → §247 | 原runtime_adapter权限列表及日志、log_format标量、新test_code_review_file_boundaries、route-controls | 原8红→8绿；扩展42绿；7完整模块216通过，无skip；静态检查按实际结果追加 | 非隐藏目录后代这一子步候选提交；拟【fix】限制只读审查访问拒绝目录的后代；隐藏／别名及完整D仍未关闭，实际SHA在后续交付闭环记录 |
+
+整体剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计；本轮不以局部文件规则或此前正式CLI单例通过宣称全系统完成。
+
+§247静态出口：最终当前字节实际`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`均exit0，No broken requirements found。ruff／mypy模块均缺失，未安装未运行；未跑全前后端构建、真实供应商或生产代码审查。当前五文件具备限定提交条件，原v3／全部日志排除，未推送或建PR。
