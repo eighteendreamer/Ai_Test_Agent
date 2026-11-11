@@ -6,6 +6,7 @@ not a real-provider review quality benchmark.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
@@ -26,9 +27,12 @@ from src.infrastructure.storage_utils import make_json_safe
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.framework_event_completion import original_checkpoint_source
-from src.runtime.framework_message_stages import message_stage_table
+from src.runtime.framework_message_stages import FrameworkMessageStages, message_stage_table
+from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
+from src.runtime.postgres_session_store import PostgresSessionStore
+from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.framework_graph_input import parse_graph_input_asset
-from src.schemas.runtime_binding import RuntimeBinding
+from src.schemas.runtime_binding import RuntimeBinding, RuntimeExecutionOwner
 from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.settings import ModelConfigUpdateRequest
@@ -46,8 +50,78 @@ GUIDANCE = {"schema_version": 1, "scope": "cognitive_guidance_only",
     "evidence_refs": ["src/addition.py:2"], "limitations": ["Synthetic protocol fixture; not a model quality score."]}
 
 
+
+@asynccontextmanager
+async def review_sql_gate(settings, table, trigger_event, condition):
+    """Owned test DB barrier; the trigger returns the original row unchanged."""
+    function = "qa_review_gate_" + uuid4().hex[:12]
+    lock_key = int(uuid4().hex[:14], 16)
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        cur.execute(f"""CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF {condition} THEN
+                    PERFORM pg_advisory_xact_lock({lock_key}::bigint);
+                END IF;
+                RETURN NEW;
+            END $$""")
+        cur.execute(f"CREATE TRIGGER review_asset_gate BEFORE {trigger_event} ON {table} "
+            f"FOR EACH ROW EXECUTE FUNCTION {function}()")
+    try:
+        with postgres_connect(settings) as blocker, blocker.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s::bigint)", (lock_key,))
+            cur.execute("SELECT pg_backend_pid() AS pid")
+            yield cur.fetchone()["pid"]
+    finally:
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TRIGGER review_asset_gate ON {table}")
+            cur.execute(f"DROP FUNCTION {function}()")
+
+
+async def wait_review_gate(settings, child, blocker_pid):
+    async with asyncio.timeout(120):
+        while True:
+            assert child.poll() is None, "Worker exited before the SQL boundary; see preserved stderr"
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                cur.execute("SELECT pid,wait_event FROM pg_stat_activity WHERE datname=current_database() "
+                    "AND state='active' AND wait_event='advisory' AND %s=ANY(pg_blocking_pids(pid))", (blocker_pid,))
+                observed = cur.fetchone()
+            if observed is not None:
+                return observed
+            await asyncio.sleep(.05)
+
+
+async def kill_review_at_gate(settings, processes, child, observed, blocker_pid):
+    child.kill()
+    assert await processes.wait(child, timeout=15) != 0
+    # A Windows process exit may leave the exact blocked owned backend alive.
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        cur.execute("SELECT pg_terminate_backend(pid) AS stopped FROM pg_stat_activity "
+            "WHERE pid=%s AND datname=current_database() AND wait_event='advisory' "
+            "AND %s=ANY(pg_blocking_pids(pid))", (observed["pid"], blocker_pid))
+        row = cur.fetchone()
+        assert row is None or row["stopped"] is True
+    async with asyncio.timeout(15):
+        while True:
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM pg_stat_activity WHERE pid=%s AND datname=current_database()", (observed["pid"],))
+                if cur.fetchone() is None:
+                    return
+            await asyncio.sleep(.05)
+
+
+async def wait_review_expiry(settings, session_id):
+    async with asyncio.timeout(45):
+        while True:
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                cur.execute(f"SELECT COALESCE((metadata->>'turn_lease_expires_at')::timestamptz<=clock_timestamp(),TRUE) AS expired "
+                    f"FROM {settings.database.postgres_session_table} WHERE id=%s", (session_id,))
+                if cur.fetchone()["expired"]:
+                    return
+            await asyncio.sleep(.1)
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "asset_gap", "after_asset", "after_snapshot", "final_transaction", "projected"])
+@pytest.mark.parametrize("boundary", ["complete", "asset_gap", "after_asset", "after_snapshot", "final_transaction", "projected", "snapshot_second_loss"])
 async def test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli(
     tmp_path, current_source_release, monkeypatch, boundary,
 ):
@@ -157,94 +231,52 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                     oracle = None
                     terminal_origin = None
                     partial_rows = None
+                    terminal_lost = None
+                    late_owner = None
                     if boundary != "complete":
                         stage_table = message_stage_table(settings)
+                        gate_boundary = "after_snapshot" if boundary == "snapshot_second_loss" else boundary
                         table = {"asset_gap": stage_table, "after_asset": settings.database.postgres_snapshot_table,
                             "projected": settings.database.postgres_agent_task_table,
-                            "after_snapshot": settings.database.postgres_event_table, "final_transaction": settings.database.postgres_event_table}[boundary]
+                            "after_snapshot": settings.database.postgres_event_table, "final_transaction": settings.database.postgres_event_table}[gate_boundary]
                         trigger_event = {"asset_gap": "UPDATE OF record", "after_asset": "INSERT", "projected": "UPDATE OF status",
-                            "after_snapshot": "INSERT", "final_transaction": "INSERT"}[boundary]
+                            "after_snapshot": "INSERT", "final_transaction": "INSERT"}[gate_boundary]
                         condition = {"asset_gap": "NOT (OLD.record->'source_manifest' ? 'runtime_result_asset') AND NEW.record->'source_manifest' ? 'runtime_result_asset'",
                             "after_asset": "TRUE", "projected": "NEW.operation='message' AND NEW.status='completed'",
-                            "after_snapshot": "NEW.type='snapshot.saved'", "final_transaction": "NEW.type='turn.completed'"}[boundary]
-                        function = "qa_review_gate_" + uuid4().hex[:12]
-                        lock_key = int(uuid4().hex[:14], 16)
-                        with postgres_connect(settings) as conn, conn.cursor() as cur:
-                            cur.execute(f"""CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$
-                                BEGIN
-                                    IF {condition} THEN
-                                        PERFORM pg_advisory_xact_lock({lock_key}::bigint);
-                                    END IF;
-                                    RETURN NEW;
-                                END $$""")
-                            cur.execute(f"CREATE TRIGGER review_asset_gate BEFORE {trigger_event} ON {table} "
-                                f"FOR EACH ROW EXECUTE FUNCTION {function}()")
-                        try:
-                            with postgres_connect(settings) as blocker, blocker.cursor() as cur:
-                                cur.execute("SELECT pg_advisory_xact_lock(%s::bigint)", (lock_key,))
-                                cur.execute("SELECT pg_backend_pid() AS pid")
-                                blocker_pid = cur.fetchone()["pid"]
-                                child = processes.start("code-review-killed", "-m", "src.cli.run_agent_v2_worker", "--once",
-                                    "--worker-id", "code-review-killed", "--release-store", str(release_store),
-                                    "--release-reference", str(reference_path))
-                                observed = None
-                                async with asyncio.timeout(120):
-                                    while observed is None:
-                                        assert child.poll() is None, "Worker exited before the asset boundary; see preserved stderr"
-                                        with postgres_connect(settings) as conn, conn.cursor() as query:
-                                            query.execute("SELECT pid,wait_event FROM pg_stat_activity WHERE datname=current_database() "
-                                                "AND state='active' AND wait_event='advisory' AND %s=ANY(pg_blocking_pids(pid))",
-                                                (blocker_pid,))
-                                            observed = query.fetchone()
-                                        if observed is None:
-                                            await asyncio.sleep(.05)
-                                with postgres_connect(settings) as conn, conn.cursor() as query:
-                                    query.execute(f"SELECT record FROM {stage_table} WHERE task_id=%s", (task["id"],))
-                                    original_stage = query.fetchone()["record"]
-                                    assert original_stage["phase"] == ("projected" if boundary == "projected" else "runtime_submitted")
-                                    original_asset = original_stage["source_manifest"].get("runtime_result_asset")
-                                    assert (original_asset is None) == (boundary == "asset_gap")
-                                    if boundary in {"after_snapshot", "final_transaction"}:
-                                        assert "snapshot_projection_commit" in original_stage["source_manifest"]
-                                        assert "application_projection_commit" not in original_stage["source_manifest"]
-                                        query.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE id=%s",
-                                            (original_asset["runtime_result"]["snapshot"]["id"],))
-                                        snapshot_row = query.fetchone()
-                                        assert snapshot_row is not None
-                                        query.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE session_id=%s ORDER BY event_sequence",
-                                            (session["id"],))
-                                        partial_rows = make_json_safe({"snapshot": dict(snapshot_row), "events": [dict(row) for row in query.fetchall()]})
-                                        assert len([row for row in partial_rows["events"] if row["type"] == "snapshot.saved"]) == (boundary == "final_transaction")
-                                        assert not any(row["type"] == "turn.completed" for row in partial_rows["events"])
-                                    query.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (task["id"],))
-                                    origin = query.fetchone()
-                                    binding = RuntimeBinding.model_validate(task["runtime_binding"])
-                                    source_identity = original_checkpoint_source(query, settings, binding, origin, original_stage["owner_epoch"])
-                                    query.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",
-                                        (binding.binding_id,))
-                                    original_ledger = [row["record"] for row in query.fetchall()]
-                                assert len(requests) == 2 and len(original_ledger) == 2
-                                assert all(row["phase"] == "completed" for row in original_ledger)
-                                child.kill()
-                                assert await processes.wait(child, timeout=15) != 0
-                                # Terminate only the exact backend observed blocked in this owned DB.
-                                with postgres_connect(settings) as conn, conn.cursor() as query:
-                                    query.execute("SELECT pg_terminate_backend(pid) AS stopped FROM pg_stat_activity "
-                                        "WHERE pid=%s AND datname=current_database() AND wait_event='advisory' "
-                                        "AND %s=ANY(pg_blocking_pids(pid))", (observed["pid"], blocker_pid))
-                                    row = query.fetchone()
-                                    assert row is None or row["stopped"] is True
-                                async with asyncio.timeout(15):
-                                    while True:
-                                        with postgres_connect(settings) as conn, conn.cursor() as query:
-                                            query.execute("SELECT 1 FROM pg_stat_activity WHERE pid=%s AND datname=current_database()", (observed["pid"],))
-                                            if query.fetchone() is None:
-                                                break
-                                        await asyncio.sleep(.05)
-                        finally:
-                            with postgres_connect(settings) as conn, conn.cursor() as cur:
-                                cur.execute(f"DROP TRIGGER review_asset_gate ON {table}")
-                                cur.execute(f"DROP FUNCTION {function}()")
+                            "after_snapshot": "NEW.type='snapshot.saved'", "final_transaction": "NEW.type='turn.completed'"}[gate_boundary]
+                        async with review_sql_gate(settings, table, trigger_event, condition) as blocker_pid:
+                            child = processes.start("code-review-killed", "-m", "src.cli.run_agent_v2_worker", "--once",
+                                "--worker-id", "code-review-killed", "--release-store", str(release_store),
+                                "--release-reference", str(reference_path))
+                            observed = await wait_review_gate(settings, child, blocker_pid)
+                            with postgres_connect(settings) as conn, conn.cursor() as query:
+                                query.execute(f"SELECT record FROM {stage_table} WHERE task_id=%s", (task["id"],))
+                                original_stage = query.fetchone()["record"]
+                                assert original_stage["phase"] == ("projected" if boundary == "projected" else "runtime_submitted")
+                                original_asset = original_stage["source_manifest"].get("runtime_result_asset")
+                                assert (original_asset is None) == (boundary == "asset_gap")
+                                if boundary in {"after_snapshot", "final_transaction", "snapshot_second_loss"}:
+                                    assert "snapshot_projection_commit" in original_stage["source_manifest"]
+                                    assert "application_projection_commit" not in original_stage["source_manifest"]
+                                    query.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE id=%s",
+                                        (original_asset["runtime_result"]["snapshot"]["id"],))
+                                    snapshot_row = query.fetchone()
+                                    assert snapshot_row is not None
+                                    query.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE session_id=%s ORDER BY event_sequence",
+                                        (session["id"],))
+                                    partial_rows = make_json_safe({"snapshot": dict(snapshot_row), "events": [dict(row) for row in query.fetchall()]})
+                                    assert len([row for row in partial_rows["events"] if row["type"] == "snapshot.saved"]) == (boundary == "final_transaction")
+                                    assert not any(row["type"] == "turn.completed" for row in partial_rows["events"])
+                                query.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (task["id"],))
+                                origin = query.fetchone()
+                                binding = RuntimeBinding.model_validate(task["runtime_binding"])
+                                source_identity = original_checkpoint_source(query, settings, binding, origin, original_stage["owner_epoch"])
+                                query.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",
+                                    (binding.binding_id,))
+                                original_ledger = [row["record"] for row in query.fetchall()]
+                            assert len(requests) == 2 and len(original_ledger) == 2
+                            assert all(row["phase"] == "completed" for row in original_ledger)
+                            await kill_review_at_gate(settings, processes, child, observed, blocker_pid)
                         (tmp_path / "asset-gap-before-recovery.json").write_text(json.dumps({
                             "stage": original_stage, "model_ledger": original_ledger,
                             "source_identity": source_identity.model_dump(mode="json"),
@@ -265,20 +297,43 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         (tmp_path / "asset-gap-native.json").write_text(json.dumps({
                             "stage": original_stage, "native": oracle, "model_ledger": original_ledger,
                             "worker_pid": child.pid, "boundary": boundary, "blocked_backend": dict(observed), "partial_rows": partial_rows}, ensure_ascii=False, indent=2), encoding="utf-8")
-                        async with asyncio.timeout(45):
-                            while True:
-                                with postgres_connect(settings) as conn, conn.cursor() as cur:
-                                    cur.execute(f"SELECT COALESCE((metadata->>'turn_lease_expires_at')::timestamptz<=clock_timestamp(),TRUE) AS expired "
-                                        f"FROM {settings.database.postgres_session_table} WHERE id=%s", (session["id"],))
-                                    if cur.fetchone()["expired"]:
-                                        break
-                                await asyncio.sleep(.1)
+                        await wait_review_expiry(settings, session["id"])
                         await worker("code-review-recovery-admission")
                         with postgres_connect(settings) as conn, conn.cursor() as cur:
                             cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (task["id"],))
                             terminal_origin = dict(cur.fetchone())
                             assert terminal_origin["status"] == "recovery_required" and terminal_origin["attempt_no"] == 1
                         await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
+                        if boundary == "snapshot_second_loss":
+                            async with review_sql_gate(settings, settings.database.postgres_event_table,
+                                "INSERT", "NEW.type='snapshot.saved'") as second_blocker:
+                                lost = processes.start("code-review-recovery-lost", "-m", "src.cli.run_agent_v2_worker", "--once",
+                                    "--worker-id", "code-review-recovery-lost", "--release-store", str(release_store),
+                                    "--release-reference", str(reference_path))
+                                second_observed = await wait_review_gate(settings, lost, second_blocker)
+                                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                    cur.execute(f"SELECT record FROM {stage_table} WHERE task_id=%s", (task["id"],))
+                                    second_stage = cur.fetchone()["record"]
+                                    first_link, = second_stage["recoveries"]
+                                    assert first_link["resume_phase"] == "finalizing"
+                                    assert second_stage["source_manifest"]["runtime_result_asset"] == original_asset
+                                    cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (first_link["task_id"],))
+                                    lost_row = dict(cur.fetchone())
+                                    assert lost_row["status"] == "running" and lost_row["attempt_no"] == 1
+                                    late_owner = RuntimeExecutionOwner(binding=binding, owner_epoch=second_stage["owner_epoch"],
+                                        owner_token=lost_row["lease_token"], task_id=lost_row["id"], attempt_id=lost_row["attempt_id"],
+                                        worker_id=lost_row["worker_id"])
+                                await kill_review_at_gate(settings, processes, lost, second_observed, second_blocker)
+                            (tmp_path / "second-loss-before-recovery.json").write_text(json.dumps({"stage": second_stage,
+                                "task_id": lost_row["id"], "attempt_id": lost_row["attempt_id"],
+                                "blocked_backend": dict(second_observed), "worker_pid": lost.pid}, ensure_ascii=False, indent=2), encoding="utf-8")
+                            await wait_review_expiry(settings, session["id"])
+                            await worker("code-review-recovery-admission-second")
+                            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (lost_row["id"],))
+                                terminal_lost = dict(cur.fetchone())
+                                assert terminal_lost["status"] == "recovery_required" and terminal_lost["attempt_no"] == 1
+                            await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
                         await worker("code-review-recovery-finalizer")
                     else:
                         await worker("code-review-worker")
@@ -300,6 +355,9 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                     assert tools["read-denied"]["status"] == "error" and PRIVATE not in json.dumps(completed)
                     assert not completed["pending_approvals"]
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        if terminal_lost is not None:
+                            cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (terminal_lost["id"],))
+                            assert dict(cur.fetchone()) == terminal_lost
                         if terminal_origin is not None:
                             cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (task["id"],))
                             assert dict(cur.fetchone()) == terminal_origin
@@ -317,8 +375,13 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         with postgres_connect(settings) as conn, conn.cursor() as cur:
                             cur.execute(f"SELECT record FROM {message_stage_table(settings)} WHERE task_id=%s", (task["id"],))
                             projected = cur.fetchone()["record"]
-                            assert projected["phase"] == "projected" and len(projected["recoveries"]) == 1
-                            link, = projected["recoveries"]
+                            assert projected["phase"] == "projected" and len(projected["recoveries"]) == (2 if terminal_lost is not None else 1)
+                            link = projected["recoveries"][-1]
+                            if terminal_lost is not None:
+                                first, second = projected["recoveries"]
+                                assert first["task_id"] == second["predecessor_task_id"] == terminal_lost["id"]
+                                assert first["predecessor_task_id"] == task["id"]
+                                assert second["predecessor_attempt_id"] == terminal_lost["attempt_id"]
                             assert link["resume_phase"] == ("settling" if boundary == "projected" else "finalizing")
                             if original_asset is not None:
                                 assert projected["source_manifest"]["runtime_result_asset"] == original_asset
@@ -330,7 +393,14 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                                     cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE id=%s", (row["id"],))
                                     assert make_json_safe(dict(cur.fetchone())) == row
                             cur.execute(f"SELECT status,operation,parent_task_id,attempt_no FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (link["task_id"],))
-                            assert dict(cur.fetchone()) == {"status": "completed", "operation": "message_recover", "parent_task_id": task["id"], "attempt_no": 1}
+                            assert dict(cur.fetchone()) == {"status": "completed", "operation": "message_recover", "parent_task_id": terminal_lost["id"] if terminal_lost is not None else task["id"], "attempt_no": 1}
+                    if late_owner is not None:
+                        stages = FrameworkMessageStages(PostgresAgentTaskStore(settings, PostgresSessionStore(settings)))
+                        with pytest.raises(ContinuationLeaseLostError):
+                            await stages.resume_finalizing(late_owner)
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"SELECT record FROM {message_stage_table(settings)} WHERE task_id=%s", (task["id"],))
+                            assert cur.fetchone()["record"] == projected
                     assert len(ledger) == 2 and all(row["phase"] == "completed" for row in ledger)
                     verified_objects = {}
                     for row in ledger:
@@ -353,6 +423,9 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                     await worker("code-review-terminal-replay")
                     assert await detail(session["id"]) == completed and len(requests) == 2
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        if terminal_lost is not None:
+                            cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (terminal_lost["id"],))
+                            assert dict(cur.fetchone()) == terminal_lost
                         if terminal_origin is not None:
                             cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (task["id"],))
                             assert dict(cur.fetchone()) == terminal_origin
@@ -365,7 +438,10 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                     assert events_after.status_code == 200 and events_after.json() == events_before
                     recovery_markers = {}
                     if boundary != "complete":
-                        for name in ("code-review-recovery-admission", "code-review-recovery-finalizer", "code-review-terminal-replay"):
+                        names = ["code-review-recovery-admission", "code-review-recovery-finalizer", "code-review-terminal-replay"]
+                        if terminal_lost is not None:
+                            names.extend(["code-review-recovery-lost", "code-review-recovery-admission-second"])
+                        for name in names:
                             raw = (tmp_path / (name + ".stderr")).read_text(encoding="utf-8")
                             markers = {marker: raw.count(marker) for marker in (
                                 "official_chat_model_created", "deep_agent_root_stream_bound",
@@ -395,6 +471,10 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         "verified_model_objects": list(verified_objects.values()), "terminal_replay_additional_calls": 0, "boundary": boundary, "native_oracle": oracle,
                         "origin_task": saved_task, "recovery_markers": recovery_markers, "events": events_before,
                         "projected_stage": projected if boundary != "complete" else None, "partial_rows": partial_rows,
+                        "lost_task_id": terminal_lost["id"] if terminal_lost is not None else None,
+                        "late_owner_write_rejected": late_owner is not None,
+                        "terminal_lost_sha256": (hashlib.sha256(json.dumps(terminal_lost, sort_keys=True, default=str).encode()).hexdigest()
+                            if terminal_lost is not None else None),
                         "terminal_origin_sha256": (hashlib.sha256(json.dumps(terminal_origin, sort_keys=True, default=str).encode()).hexdigest()
                             if terminal_origin is not None else None),
                     }, indent=2), encoding="utf-8")

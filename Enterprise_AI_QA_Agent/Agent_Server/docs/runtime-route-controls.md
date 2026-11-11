@@ -121,6 +121,22 @@ INSERT 前、最终事务的 `turn.completed` INSERT 前设置测试 SQL 屏障�
 这两个只读代码审查样本没有业务 Runner 的非空 Verification／观察结果，因此不据此
 宣称这些领域消费已验收；再次接管、非空观察／Verification、派生清理及真实质量仍需证据。
 
+
+### 恢复后继再次强杀与迟到写入（实施记录 §255）
+
+`snapshot_second_loss` 在原 Worker 的 snapshot 缺口强杀后，令第一个恢复 CLI 在同一
+缺失 `snapshot.saved` 写入处再次阻塞并强杀。两次都使用同一测试内 SQL 屏障／观察／
+自有 backend 回滚函数，等待实际租约过期，再由原投递准入第二个恢复后继。
+
+测试要求两个失败 Task 整行保持 recovery_required／attempt=1，两个 recovery link 的
+predecessor task／attempt 连续；最终仍使用原资产和唯一 finalizer，已提交 snapshot／
+事件／回执、完整 native messages／proof、两模型账本与调用次数保持不变。旧恢复 owner
+在最终完成后迟到调用原 `resume_finalizing` 写端口，被原 fence 拒绝且最终 stage 不变；
+其凭据只在测试进程内使用，证据仅保存失败行 hash。
+
+该样本证明第二次接管和完成后的迟到写入边界，尚不覆盖所有并发后续输入窗口、非空
+领域裁决／派生清理、真实供应商质量或 E4。
+
 ## 只停止新接入
 
 在已经具备兼容运行能力的服务配置中设置：

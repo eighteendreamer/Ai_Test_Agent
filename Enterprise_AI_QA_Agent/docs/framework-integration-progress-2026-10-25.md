@@ -13548,3 +13548,33 @@ session15261真实终态exit0：109 passed／899.71秒，无failed／skip／dese
 ### §254 提交后交付闭环
 
 3文件已实际提交efd2d9bcee0d0b353ca9b3ed992c9a3b93cd19e1（【test】验证正式审查中间投影的强杀补缺）。v4 D／§12.2、A2-1／H05 → §254 → 原execution CLI双新增中间投影边界及route-controls → 最终5唯一完整模块109 passed／899.71秒无skip/deselect/warning、原snapshot全行／15与16事件行／回执不变、原6条native messages／proof及2调用账本／8对象hash、静态／资源审计exit0 → 此commit。提交前暂存恰3文件／diff-check，提交后实际同3文件／index为空；产品src未改，v3原草稿和运维／日志未暂存，未推送／建PR。完整goal active，第二次接管及非空领域／质量／其它模式／E4出口仍在。
+
+### §255 正式恢复后继第二次强杀与原谱系（进行中）
+
+续接§254的efd2d9bce／cdf7c60b，开始核当前测试及原message恢复谱系、resume_finalizing／owner fence调用链。对应v4 D／§12.2、A2-1／H07。参考位置 → 问题 → 采用方式：test_framework_partial_projection_recovery的second_owner_loss与原FrameworkMessageRecovery的predecessor/task/attempt/epoch验证 → 单次正式强杀不能替代恢复后继再次失租 → 在原after_snapshot正式样本上让第一个独立恢复CLI再次阻塞／kill，经原投递和准入发布第二个后继；原root和第一个恢复Task都保持失败终态，第二个后继只补原缺项。
+
+范围为原execution CLI测试／route-controls／本记录。为复用同一强杀边界，只将已验证SQL屏障安装／观察／自有backend回滚提取为测试内函数；不新增生产恢复分支／调度层、不复制恢复实现。新场景先实际运行；若失败定位原件，不改弱原native messages／账本／资产／分项行比较。旧恢复owner凭据仅测试进程内捕获，最终迟到调用原resume_finalizing写端口必须失租拒绝且不改变最终投影；不把该完成后迟到场景扩张成所有并发窗口。完整H07并发后续输入／非空领域、真实质量／其它模式／E4仍保留。
+
+§255新增snapshot_second_loss目标session70045真实exit0：1 passed／6 deselected／206.77秒（second-loss-first/pytest.log）。deselect是原六变体，后续完整必跑；本轮产品src未改、不伪造红测。实际先kill原CLI，再在同一snapshot.saved缺口kill第一恢复CLI，等待两次真实租约到期，经两个原投递／准入和最终唯一finalizer完成。原root与第一恢复Task整行保持失败终态recovery_required／attempt=1，最终两条recoveries的task／predecessor／attempt连续；原snapshot／15事件行／回执／资产、6条native messages／proof、两模型完整账本和8对象hash通过。捕获第一恢复owner仅进程内，最终迟到调用原resume_finalizing端口被ContinuationLeaseLostError拒绝，最终projected_stage不变；不外推所有并发写入窗口。自有两服务已清理且shared不变。
+
+目标字节不再修改，开始5个完整文件回归：execution CLI七变体、partial_projection_recovery、projected_settlement、checkpoint_fencing、message_recovery。包括提取后的同一SQL屏障生命周期全变体；尚未取得完整终态，不将1目标或§254的109当作本节最终绿色。
+
+另按AGENTS第7章对照本地课程原文：项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html的轨迹／系统级重复执行与半成功链路，及Agent测试专项.html的§5测试维度／§6轨迹测试 → 终态答案正确不能替代执行顺序／幂等／权限证据 → 本样本同时冻结调用账本、Task谱系与attempt、原生消息、分项投影及旧owner写入拒绝，不用最终文字打分替代协议裁决。首次文本抽取stdout遇Windows GBK无法编码emoji而exit1，显式UTF-8后原文读取exit0；非pytest失败，未改课程／依赖。
+
+### §255 最终完整回归与提交前审计
+
+session23075实际exit0：135 passed／1106.21秒，无failed／skip／deselect／warning（final-consumers/pytest.log），5份唯一完整文件全部执行。实际命令（工作目录Agent_Server、解释器E:\MiniConda3\envs\Agent\python.exe）：`-m pytest tests/test_code_review_execution_cli.py tests/test_framework_partial_projection_recovery.py tests/test_framework_projected_settlement.py tests/test_framework_checkpoint_fencing.py tests/test_framework_message_recovery.py -q -rs --tb=short --basetemp=.codex-logs/d255/final-consumers/pytest`。RUN_LIVE_POSTGRES_TESTS=1／RUN_LIVE_EXECUTION_CLI_TESTS=1、显式独占Redis／RustFS与真实PG／MySQL／生产API／独立CLI。首轮1目标／6deselect不累计；§254的109与本节135有重叠，不相加宣称总数。
+
+完整execution CLI七个变体全部通过，覆盖提取后的同一测试SQL屏障全生命周期。snapshot_second_loss实际强杀原Worker和第一恢复Worker两次、观察两次自有SQL advisory等待、仅回滚仍符合PID／当前测试库／blocker身份的单一backend、两次删除测试trigger／function，等待两次真实租约过期。最终两条recoveries分别引用原Task与第一恢复Task及各自实际attempt，恰2段连续谱系；最终第二后继沿finalizing和唯一finalizer补缺，不重执原图／模型／文件工具。
+
+以各自进入recovery_required后的原行为基准，原root与第一恢复Task整行在最终完成和再次投递后都不变，均保持recovery_required／attempt=1；证据仅存两行hash和公开谱系身份，旧lease凭据从未序列化。原snapshot全行、15条已提交事件和snapshot投影回执／结果资产均不变；6条完整native messages／proof等于原只读oracle，完整两模型账本不变／供应商仍2请求，8模型对象实际读回核hash／size。最终迟到调用原resume_finalizing写端口被ContinuationLeaseLostError拒绝，完整projected_stage不变；该场景是完成后迟到写入，不外推替换Worker活动期间所有竞态。最终原投递再消费后完整Session／事件／账本和两个失败Task不变、turn.completed恰1、队列排空／dead_letter=0。
+
+`.codex-logs/d255/audit.py`实际exit0，final-audit.json核两个真实exit0、全部摘要／日志SHA256、5唯一完整测试当前hash、七份正式证据集合、六强杀变体原stage／native／最终projected_stage／资产／账本／部分原行对应关系；新场景另核second-loss-before-recovery.json的第一后继阶段、task／attempt与最终两link连续、两失败行hash和旧owner拒绝证据。实际trusted-source-snapshot与当前所有归档src集合及字节一致，产品src相对HEAD未改。hash为事后审计，不假称预先freeze；本节没有产品红测或修复声明，已有机制已通过新增验收。
+
+4个本节自有Redis／RustFS确切ID均expected-absent，两份run.json均cleaned=true且shared前后不变；未操作bigdata-major／Memgraph。pytest／API／v2 Worker残留为空、专用up_execution_cli_%数据库与up_cli_% MySQL表均0；未清理共享PG历史未归属对象，不宣称全库零残留。当前目标compileall、pip check及git diff --check实际exit0，No broken requirements found；ruff／mypy未安装未运行，全量前后端／部署构建未运行。原v3草稿hash不变、不暂存，运维和日志排除提交。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§12.2；A2-1／H07 → §255 | 原execution CLI增加snapshot_second_loss、复用提取后的SQL屏障／过期观察、两失败Task整行／两段谱系及旧owner迟到写入拒绝；route-controls | 首次1 passed／6deselect／206.77秒；最终5唯一完整模块135 passed／1106.21秒无skip/deselect/warning；真实PG／MySQL／Redis／RustFS／API／独立CLI，本地合成模型；静态／审计exit0 | 候选【test】验证正式审查恢复后继再次失租的谱系，实际SHA提交后追加；产品src未改；活动owner并发窗口／后续输入、非空领域观察／Verification、Memory清理、真实质量／其它模式／E4仍保留 |
+
+完整goal继续active，完整D／H07未由本节替代。下一步继续正式后续输入并发／停止与恢复资格边界，并冻结真实业务质量出口；不因已过七个合成变体而开放生产模式。整体剩余粗估仍4–8周有效开发与验收，真实业务环境／供应商与授权等待另计。
