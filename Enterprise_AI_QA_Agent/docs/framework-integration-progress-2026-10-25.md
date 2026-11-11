@@ -13454,3 +13454,31 @@ session13918最终真实exit0：66 passed、1 skipped、1既有warning、182.32�
 ### §251 提交后交付闭环
 
 3文件已实际提交1e7328b71a5d25b75f362a57115c9ce482f93643（【test】验证正式审查流取消后的执行边界）。v4 D／§11、§12.2、C取消 → §251 → 原正式SSE测试的取消变体与route-controls → 当前5唯一完整模块66 passed／1内存不适用skip／1既有warning、API撤销／供应商EOF／5对象hash、完整账本与事件及attempt重投不变、静态／资源审计exit0 → 此commit。提交前核恰3文件／diff-check，提交后实际同3文件／index为空；产品src无新增修改，v3原草稿与运维／日志未暂存，未推送／建PR。完整D／全系统继续active，正式强杀恢复及其余已列出口不变。
+
+### §252 正式代码审查CLI在结果资产前强杀恢复（进行中）
+
+续接§251的1e7328b71／40893b1cd，上一goal轮为实际代码／验证／提交进展。本步对应v4 D／§12.2、A2-2及§8–11，开始核Git后仅读现有runtime_result freeze、原生schema-only reader、message恢复准入／finalizer和同类真实SQL强杀测试。参考位置 → 解决的问题 → 采用方式：test_run_revision_planning_process_live的原生PG trigger＋advisory lock＋pg_stat_activity阻塞观察 → 独立生产CLI不能依靠进程内monkeypatch停在资产边界 → 仅在本轮自建测试数据库安装返回NEW不改内容的trigger，首次加入runtime_result_asset时阻塞；确切观察自有backend／模型已完成／无资产后才kill本轮自有Worker。Windows客户端退出可能不终止blocked backend，复用同类测试对已观察且仍属当前自建库的单一backend终止回滚，不操作共享服务／数据。
+
+范围先限原test_code_review_execution_cli的参数化正常／asset-gap变体、测试SQL屏障与原生只读oracle、route-controls／本记录；新契约先实际执行，已有实现若通过只补验证，不伪造红测。恢复等待原短测试租约真实过期，经原队列独立CLI／原恢复任务／唯一finalizer；不新建恢复分支、不重置已结束条目。完整原生messages必须比较，保留原失败Task／attempt，模型请求和完整账本不增加，最终原投递重放不变。出口仍为官方SDK＋本地合成模型／固定合成项目＋真实PG／Redis／MySQL／RustFS／独立生产API与CLI，非实际供应商质量、其它故障点或E4。
+
+§252首轮目标session87213实际exit1：1 failed／1 deselected／76.14秒（asset-gap-first/pytest.log）。已通过SQL阻塞观察、两模型调用completed、runtime_submitted无资产及自有CLI强杀／单一blocked backend回滚，随后验收oracle构造漏传DeepAgentRuntimeAdapter必填model_resolver，在TypeError退出，未进入恢复，不包装为产品缺陷。核当前构造器签名后补“调用即pytest.fail”的resolver，继续只读schema-only原生读取；新增独立阶段原件在oracle前先落盘，以免后续夹具失败丢失该轮状态。首轮8模型对象原件已hash保全，自有两容器清理且shared未变；正常变体deselect，后续完整文件必跑。源码src尚未改动。
+
+§252修正oracle后的目标session8742实际exit0：1 passed／1 deselected／153.22秒（asset-gap-second/pytest.log）。正常完成变体仍被定向排除，最终将完整运行。真实结果为原生messages与proof逐字段保留、两模型账本等于强杀前、原Task终态recovery_required／attempt=1、唯一message_recover后继resume_phase=finalizing并完成、8对象hash／size、原投递再重放不增调用及队列排空。原生oracle使用原graph_input＋原producer只读source构建同一官方schema，resolver调用即失败，没有用当前模型执行重建结果；产品src未改动。真实stage／native／账本原件分别保留在本轮basetemp，首轮夹具失败及8对象仍留存。
+
+首次绿后进一步增加完整持久事件重放不变／turn.completed恰1断言，并把独立CLI已实际日志中的“original_result_read=1、finalization_resuming=1、official_chat_model_created=0、deep_agent_root_stream_bound=0”加入执行入口诊断断言；这些只与完整账本／原生proof／messages共同证明本样本恢复，不单靠日志授予执行／恢复权。最终新字节开始6个完整模块回归：code_review_execution_cli、code_review_stream_cli、framework_message_result_reconstruction、framework_message_asset_gap_recovery、framework_native_terminal、framework_delta_replay_order；仍待真实终态，早期1通过不冒充完整矩阵。
+
+### §252 最终完整回归与提交前审计
+
+session46261已取得真实exit0：85 passed／459.63秒，无failed／skip／deselect／warning（final-consumers/pytest.log），6份唯一完整文件全部执行。实际命令（工作目录Agent_Server，E:\MiniConda3\envs\Agent\python.exe）：`-m pytest tests/test_code_review_execution_cli.py tests/test_code_review_stream_cli.py tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py tests/test_framework_native_terminal.py tests/test_framework_delta_replay_order.py -q -rs --tb=short --basetemp=.codex-logs/d252/final-consumers/pytest`。真实PG／独占Redis／RustFS及MySQL均按原runner显式环境启用，RUN_LIVE_POSTGRES_TESTS=1／RUN_LIVE_EXECUTION_CLI_TESTS=1；完整正常／asset_gap及complete／interrupt四个正式CLI变体均通过。首轮失败／第二轮1通过和前两节历史结果均不重复累计。
+
+最终强杀原件证明：SQL advisory等待确实处于自有测试库首次runtime_result_asset更新，已提交stage为runtime_submitted且无资产；同一阶段两物理模型调用completed。自有CLI kill非零退出后，仅对仍符合PID／当前库／blocker身份的单一backend回滚，trigger／function在恢复前移除。原冻结graph_input＋producer身份只读oracle回读6条完整native messages及原checkpoint proof，最终snapshot逐字段相同；没有忽略messages。原完整模型账本与强杀前逐字段相同、供应商仍恰2请求；恢复准入独立CLI只读original result，唯一message_recover后继resume_phase=finalizing并经原finalizer完成。原Task仍recovery_required／attempt=1，不重置为completed或重领；最终再投原消息完整Session／事件／账本不变，turn.completed恰1、队列排空、dead_letter=0。
+
+`.codex-logs/d252/audit.py`实际exit0，final-audit.json核本节三次真实exit（首轮1、后两轮0）、所有pytest摘要／日志SHA256、6唯一完整测试文件当前hash、8实际模型对象引用hash／size、强杀前阶段／原生oracle／最终evidence对应关系、CLI原始日志读回／finalizer入口断言。实际trusted-source-snapshot与当前所有归档src文件集合及字节一致；当前产品src相对HEAD无修改。hash为事后审计，不声称预先freeze。首轮8模型对象保全原件完整hash核验；后续成功测试按自有引用清理为0，保留当时实际读回核验的证据。
+
+6个本节自有Redis／RustFS确切ID均expected-absent，三份run.json均cleaned=true且shared_before等于shared_after；未操作bigdata-major／Memgraph。pytest／API／v2 Worker残留为空，专用up_execution_cli_%数据库与up_cli_% MySQL表均0；共享PG历史未归属对象未清理、不宣称全库零残留。最终目标文件compileall、pip check与git diff --check均实际exit0，No broken requirements found；ruff／mypy未安装未运行，全量前后端／部署构建未运行。原v3草稿hash继续不变，不暂存；本节运维脚本及日志排除提交。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§12.2；A2-2／H05；§8–11／H12 → §252 | 原正式execution CLI参数化正常／asset_gap，PG提交屏障＋真实强杀、原生只读oracle、完整消息／账本／事件／后继／日志入口与8对象断言；route-controls | 首轮夹具构造失败1／1deselect保留，修正目标1 passed／1deselect；最终6唯一完整模块85 passed／459.63秒，无skip/deselect/warning；真实独立API／CLI与PG／Redis／MySQL／RustFS，审计／静态exit0 | 候选【test】验证正式审查在资产前强杀后的恢复，SHA提交后追加；产品已有机制通过，未增加恢复层／改src；其它投影／结算强杀点、真实业务质量、其它模式和E4仍在 |
+
+全系统goal继续active、完整D未完成。本节证明正式资产前这一故障点，不把它外推成完整H05／E3／E4。下一子步继续原正式入口的资产后／投影后到finish前边界及唯一结算／重复投递。整体粗估仍4–8周有效开发与验收，真实供应商／业务环境与授权等待另计。

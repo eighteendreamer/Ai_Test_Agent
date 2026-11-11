@@ -5,6 +5,7 @@ not a real-provider review quality benchmark.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -15,10 +16,18 @@ import pytest
 from redis.asyncio import Redis
 
 from src.core.config import FrameworkMessageSubmissionPolicy
+from src.application.deep_agents import DeepAgentRuntimeAdapter
+from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+from src.application.deep_agents.framework_transcript import serialize_messages
+from src.application.deep_agents.native_terminal import collect_native_terminal
 from src.infrastructure.model_config_store import MySQLModelConfigStore
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
+from src.runtime.framework_event_completion import original_checkpoint_source
+from src.runtime.framework_message_stages import message_stage_table
+from src.schemas.framework_graph_input import parse_graph_input_asset
+from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.settings import ModelConfigUpdateRequest
@@ -37,8 +46,9 @@ GUIDANCE = {"schema_version": 1, "scope": "cognitive_guidance_only",
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["complete", "asset_gap"])
 async def test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli(
-    tmp_path, current_source_release, monkeypatch,
+    tmp_path, current_source_release, monkeypatch, boundary,
 ):
     project_root = tmp_path / "fixed-project"
     source = project_root / "src" / "addition.py"
@@ -89,6 +99,9 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
             settings.deep_agents.release_reference = reference_path
             settings.deep_agents.message_submission_policy = FrameworkMessageSubmissionPolicy(
                 checkpoint_namespace="code-review-cli:v2", max_calls=4, max_tokens=1_000_000, deadline_seconds=300)
+            settings.orchestration.turn_execution_lease_seconds = 20
+            settings.orchestration.turn_execution_heartbeat_seconds = 2
+            settings.orchestration.resource_default_lease_seconds = 20
             settings.orchestration.agent_task_v2_consumer_group = "code-review-" + uuid4().hex[:16]
             settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":review:v2"
             settings.storage.rustfs_endpoint = "127.0.0.1:19000"
@@ -140,7 +153,108 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                             "--release-store", str(release_store), "--release-reference", str(reference_path))
                         assert await processes.wait(child, timeout=300) == 0
 
-                    await worker("code-review-worker")
+                    oracle = None
+                    if boundary == "asset_gap":
+                        table = message_stage_table(settings)
+                        function = "qa_review_gate_" + uuid4().hex[:12]
+                        lock_key = int(uuid4().hex[:14], 16)
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"""CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$
+                                BEGIN
+                                    IF NOT (OLD.record->'source_manifest' ? 'runtime_result_asset')
+                                       AND NEW.record->'source_manifest' ? 'runtime_result_asset' THEN
+                                        PERFORM pg_advisory_xact_lock({lock_key}::bigint);
+                                    END IF;
+                                    RETURN NEW;
+                                END $$""")
+                            cur.execute(f"CREATE TRIGGER review_asset_gate BEFORE UPDATE OF record ON {table} "
+                                f"FOR EACH ROW EXECUTE FUNCTION {function}()")
+                        try:
+                            with postgres_connect(settings) as blocker, blocker.cursor() as cur:
+                                cur.execute("SELECT pg_advisory_xact_lock(%s::bigint)", (lock_key,))
+                                cur.execute("SELECT pg_backend_pid() AS pid")
+                                blocker_pid = cur.fetchone()["pid"]
+                                child = processes.start("code-review-killed", "-m", "src.cli.run_agent_v2_worker", "--once",
+                                    "--worker-id", "code-review-killed", "--release-store", str(release_store),
+                                    "--release-reference", str(reference_path))
+                                observed = None
+                                async with asyncio.timeout(120):
+                                    while observed is None:
+                                        assert child.poll() is None, "Worker exited before the asset boundary; see preserved stderr"
+                                        with postgres_connect(settings) as conn, conn.cursor() as query:
+                                            query.execute("SELECT pid,wait_event FROM pg_stat_activity WHERE datname=current_database() "
+                                                "AND state='active' AND wait_event='advisory' AND %s=ANY(pg_blocking_pids(pid))",
+                                                (blocker_pid,))
+                                            observed = query.fetchone()
+                                        if observed is None:
+                                            await asyncio.sleep(.05)
+                                with postgres_connect(settings) as conn, conn.cursor() as query:
+                                    query.execute(f"SELECT record FROM {table} WHERE task_id=%s", (task["id"],))
+                                    original_stage = query.fetchone()["record"]
+                                    assert original_stage["phase"] == "runtime_submitted"
+                                    assert "runtime_result_asset" not in original_stage["source_manifest"]
+                                    query.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (task["id"],))
+                                    origin = query.fetchone()
+                                    binding = RuntimeBinding.model_validate(task["runtime_binding"])
+                                    source_identity = original_checkpoint_source(query, settings, binding, origin, original_stage["owner_epoch"])
+                                    query.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",
+                                        (binding.binding_id,))
+                                    original_ledger = [row["record"] for row in query.fetchall()]
+                                assert len(requests) == 2 and len(original_ledger) == 2
+                                assert all(row["phase"] == "completed" for row in original_ledger)
+                                child.kill()
+                                assert await processes.wait(child, timeout=15) != 0
+                                # Terminate only the exact backend observed blocked in this owned DB.
+                                with postgres_connect(settings) as conn, conn.cursor() as query:
+                                    query.execute("SELECT pg_terminate_backend(pid) AS stopped FROM pg_stat_activity "
+                                        "WHERE pid=%s AND datname=current_database() AND wait_event='advisory' "
+                                        "AND %s=ANY(pg_blocking_pids(pid))", (observed["pid"], blocker_pid))
+                                    row = query.fetchone()
+                                    assert row is None or row["stopped"] is True
+                                async with asyncio.timeout(15):
+                                    while True:
+                                        with postgres_connect(settings) as conn, conn.cursor() as query:
+                                            query.execute("SELECT 1 FROM pg_stat_activity WHERE pid=%s AND datname=current_database()", (observed["pid"],))
+                                            if query.fetchone() is None:
+                                                break
+                                        await asyncio.sleep(.05)
+                        finally:
+                            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                cur.execute(f"DROP TRIGGER review_asset_gate ON {table}")
+                                cur.execute(f"DROP FUNCTION {function}()")
+                        (tmp_path / "asset-gap-before-recovery.json").write_text(json.dumps({
+                            "stage": original_stage, "model_ledger": original_ledger,
+                            "source_identity": source_identity.model_dump(mode="json"),
+                            "worker_pid": child.pid, "blocked_backend": dict(observed)}, ensure_ascii=False, indent=2), encoding="utf-8")
+                        provider = DeepAgentCheckpointProvider(settings)
+                        async def forbidden_model_resolution(*args, **kwargs):
+                            pytest.fail("Source-only terminal oracle must not resolve a current model")
+
+                        adapter = DeepAgentRuntimeAdapter(model_resolver=forbidden_model_resolution,
+                            checkpointer_factory=provider.open)
+                        try:
+                            async with adapter.open_native_reader(parse_graph_input_asset(original_stage["source_manifest"]["graph_input_asset"]),
+                                source=source_identity) as (graph, saver):
+                                native = await collect_native_terminal(graph, saver, {"configurable": {"thread_id": binding.thread_id}})
+                                oracle = {"messages": serialize_messages(native.values["messages"]), "proof": native.proof.model_dump(mode="json")}
+                        finally:
+                            await provider.close()
+                        (tmp_path / "asset-gap-native.json").write_text(json.dumps({
+                            "stage": original_stage, "native": oracle, "model_ledger": original_ledger,
+                            "worker_pid": child.pid, "blocked_backend": dict(observed)}, ensure_ascii=False, indent=2), encoding="utf-8")
+                        async with asyncio.timeout(45):
+                            while True:
+                                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                    cur.execute(f"SELECT COALESCE((metadata->>'turn_lease_expires_at')::timestamptz<=clock_timestamp(),TRUE) AS expired "
+                                        f"FROM {settings.database.postgres_session_table} WHERE id=%s", (session["id"],))
+                                    if cur.fetchone()["expired"]:
+                                        break
+                                await asyncio.sleep(.1)
+                        await worker("code-review-recovery-admission")
+                        await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
+                        await worker("code-review-recovery-finalizer")
+                    else:
+                        await worker("code-review-worker")
                     completed = await detail(session["id"])
                     assert completed["status"] == "completed", completed
                     assert len(requests) == 2 and len(observed_file_evidence) == 1
@@ -151,6 +265,9 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                     snapshot = full_snapshot["graph_state"]
                     assert snapshot["selected_agent_key"] == "code-review-agent"
                     assert snapshot["model_response_summary"]["structured_result"] == GUIDANCE
+                    if oracle is not None:
+                        assert snapshot["framework_messages"] == oracle["messages"]
+                        assert snapshot["model_response_summary"]["native_terminal"] == oracle["proof"]
                     tools = {row["data"]["tool_call_id"]: row["data"] for row in snapshot["framework_messages"] if row["type"] == "tool"}
                     assert tools["read-addition"]["status"] == "success" and "return left - right" in tools["read-addition"]["content"]
                     assert tools["read-denied"]["status"] == "error" and PRIVATE not in json.dumps(completed)
@@ -164,7 +281,17 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         cur.execute(f"SELECT payload FROM {settings.database.postgres_task_outbox_table} WHERE stream=%s AND payload->>'task_id'=%s ORDER BY id LIMIT 1",
                             (queue.stream, task["id"]))
                         delivery = cur.fetchone()["payload"]
-                    assert saved_task == {"status": "completed", "attempt_no": 1}
+                    assert saved_task == {"status": "recovery_required" if boundary == "asset_gap" else "completed", "attempt_no": 1}
+                    if boundary == "asset_gap":
+                        assert ledger == original_ledger
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"SELECT record FROM {message_stage_table(settings)} WHERE task_id=%s", (task["id"],))
+                            projected = cur.fetchone()["record"]
+                            assert projected["phase"] == "projected" and len(projected["recoveries"]) == 1
+                            link, = projected["recoveries"]
+                            assert link["resume_phase"] == "finalizing"
+                            cur.execute(f"SELECT status,operation,parent_task_id,attempt_no FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (link["task_id"],))
+                            assert dict(cur.fetchone()) == {"status": "completed", "operation": "message_recover", "parent_task_id": task["id"], "attempt_no": 1}
                     assert len(ledger) == 2 and all(row["phase"] == "completed" for row in ledger)
                     verified_objects = {}
                     for row in ledger:
@@ -179,6 +306,10 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                             raw = (await objects.read_object_uri(ref.storage_uri))["content"]
                             assert len(raw) == ref.size_bytes and hashlib.sha256(raw).hexdigest() == ref.sha256
                             verified_objects[ref.storage_uri] = ref.model_dump(mode="json")
+                    events_response = await client.get(f"/sessions/{session['id']}/events/history?limit=500")
+                    assert events_response.status_code == 200
+                    events_before = events_response.json()
+                    assert len([row for row in events_before if row["type"] == "turn.completed"]) == 1
                     await queue.enqueue(delivery)
                     await worker("code-review-terminal-replay")
                     assert await detail(session["id"]) == completed and len(requests) == 2
@@ -188,6 +319,20 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",
                             (task["runtime_binding"]["binding_id"],))
                         assert [row["record"] for row in cur.fetchall()] == ledger
+                    events_after = await client.get(f"/sessions/{session['id']}/events/history?limit=500")
+                    assert events_after.status_code == 200 and events_after.json() == events_before
+                    recovery_markers = {}
+                    if boundary == "asset_gap":
+                        for name in ("code-review-recovery-admission", "code-review-recovery-finalizer", "code-review-terminal-replay"):
+                            raw = (tmp_path / (name + ".stderr")).read_text(encoding="utf-8")
+                            markers = {marker: raw.count(marker) for marker in (
+                                "official_chat_model_created", "deep_agent_root_stream_bound",
+                                "framework_message_original_result_read", "framework_message_finalization_resuming")}
+                            executed = markers["official_chat_model_created"] or markers["deep_agent_root_stream_bound"]
+                            assert not executed, "Recovery entered the original model/execution entry; see preserved CLI stderr"
+                            recovery_markers[name] = markers
+                        assert recovery_markers["code-review-recovery-admission"]["framework_message_original_result_read"] == 1
+                        assert recovery_markers["code-review-recovery-finalizer"]["framework_message_finalization_resuming"] == 1
                     assert not await queue.pending()
                     probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
                     try:
@@ -203,7 +348,8 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         "scope": "production API/independent CLI, local synthetic HTTP model and fixed local project",
                         "task_id": task["id"], "session_id": session["id"], "project_id": project["id"],
                         "source_sha256": source_sha, "structured_guidance": GUIDANCE, "model_ledger": ledger,
-                        "verified_model_objects": list(verified_objects.values()), "terminal_replay_additional_calls": 0,
+                        "verified_model_objects": list(verified_objects.values()), "terminal_replay_additional_calls": 0, "boundary": boundary, "native_oracle": oracle,
+                        "origin_task": saved_task, "recovery_markers": recovery_markers, "events": events_before,
                     }, indent=2), encoding="utf-8")
             finally:
                 await queue.close()

@@ -73,6 +73,23 @@ Runtime 把进程内 `on_model_chunk` 回调交给原 adapter；官方 SDK 的�
 证据范围为本地合成供应商、只读文件探索和真实数据库／API／CLI；尚未覆盖真实供应商、
 领域 Runner 副作用停止、强杀后的结果恢复或 E4，模式灰度仍受原完整验收出口约束。
 
+
+### 结果资产前强杀与原结果恢复（实施记录 §252）
+
+正式代码审查 CLI 增加 `asset_gap` 变体：在自建测试库首次写入结果资产处用原生 SQL
+屏障观察提交边界，确认原图已终态、两模型调用 completed、资产尚不存在后，强杀自有
+Worker。Windows 上仍阻塞的单一 backend 仅按已观察 PID／当前测试库／blocker 身份回滚。
+测试 SQL 屏障和短租约属于验收夹具；恢复等待实际租约过期，不重置原任务。
+
+只读 oracle 以原冻结 graph input 和 producer 身份构造同一官方 schema。原投递经新
+独立 CLI 进入原恢复准入和唯一 finalizer，完整原生 messages／proof 与原两调用账本
+保持一致；原 Task 保留 recovery_required／attempt=1，唯一 message_recover 后继沿
+finalizing 完成。8 个模型对象实际读回核 hash／size；再投原消息不增加调用、事件或 attempt。
+恢复 CLI 的既有读回／finalizer 日志与账本、原生证明共同核验，不单靠日志判断恢复权。
+
+此处覆盖本地合成模型、固定合成项目与真实 API／CLI／存储的资产前故障点，仍需其它
+提交／投影／结算故障点、真实业务质量及 E4 独立验收，不能据此开放整个代码审查模式。
+
 ## 只停止新接入
 
 在已经具备兼容运行能力的服务配置中设置：
