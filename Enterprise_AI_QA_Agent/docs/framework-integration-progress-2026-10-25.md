@@ -13075,3 +13075,11 @@ settlement-dispatch旧AST失败及修复见上文。旧最终批次manifest中�
 | v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
 | --- | --- | --- | --- |
 | E/C；§8.1/§12.1/§14.1–2 → §246-4 | 原DeepAgentsConfig、FrameworkWorkerCapabilities、Agent v2 CLI；新execution配置及原main/CLI助手；旧settlement-dispatch AST契约同步；route-controls | 配置红15/最终目标17绿；修复目标node+配置18绿；26份其它完整manifest消费者1272通过；release binding 74、修正dispatch 31、尾部完整13/9/19通过；静态3项exit0 | 正式CLI Task、账本/结果/证据及重复投递，RustFS E2、供应商/领域Runner E3、逐模式/E4仍待验收；九文件尚未提交，拟【feat】配置正式用例执行能力与统一CLI策略 |
+
+### §246-4 最终交付闭环
+
+本节前面的多段“批次/commit待完成”记录是各自实际观察时点的状态，存在重复中间摘要；本闭环是§246-4当前权威交付状态，不删除历史失败或原观察。最终可提交相关文件实际为9个：三产品文件、四份测试/组合助手、一路由控制说明及本进度记录，已仅此9文件创建commit 63dc6bab992cc875ba3073eecd6bd719f17aab0b（【feat】配置正式用例执行能力与统一CLI策略）。事前审计报告9个暂存文件、diff-check通过；事后核提交同9文件、index为空、无pytest/multiprocessing遗留。
+
+该子步修复后完整消费矩阵有26份manifest完整文件exit0（1272 passed）；manifest第24份旧settlement-dispatch断言曾1失败/30通过，不能删除此事实。按当前delivery-scoped reader契约更新该AST断言后，完整同模块独立31 passed。修复后被用户中断而尚未启动的最后三个完整消费者分别独立13、9、19 passed。另完整release-binding74 passed、执行配置17 passed、真实main/CLI装配7 passed。target18是该配置目标17外加真实release-binding失败节点1项的组合命令；target/count均不混入完整文件计数。全量静态compileall/pip check/diff-check均exit0；ruff/mypy不可用未运行。
+
+提交后唯一剩余工作树变更是用户原有v3草稿，SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4；未暂存未混入。没有推送或创建PR。当前执行能力配置默认false，完整goal继续active；空队列CLI装配并非正式Task执行证明，真实正式Task、RustFS、供应商/领域Runner、逐模式及E3/E4均待实现/环境验收。本轮自有Redis仅能证实现已不存在，具体移除者/时间未查明；共享PG/MySQL/Redis和仍运行的bigdata-major/Memgraph未被本轮停止或清理。整体剩余仍粗估4–8周有效开发/验收，外部等待另计。
