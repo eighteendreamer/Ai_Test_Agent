@@ -194,6 +194,8 @@ from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatc
 from src.application.runtime.controlled_case_adapter import ControlledCaseGraphAdapter
 from src.application.runtime.controlled_case_executor import ControlledCaseExecutor
 from src.application.runtime.controlled_case_runtime import ControlledCaseRuntime
+from src.application.test_runs.controlled_case_admission import ControlledCaseAdmission
+from src.application.test_runs.controlled_case_submission import ControlledCaseSubmission
 from src.application.orchestration.framework_submission_service import FrameworkReleaseSubmissionLoader
 from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
 from src.runtime.postgres_browser_allocation_store import PostgresBrowserAllocationStore
@@ -933,6 +935,15 @@ async def _initialize_lifespan_resources(
         settlement_service=ControlledCaseSettlements(agent_task_store), executor=controlled_case_executor,
         approval_wait_service=controlled_case_approval_waits,
         approval_repark_service=ControlledCaseApprovalReparks(controlled_case_approval_continuations))
+    controlled_case_admission = ControlledCaseAdmission(
+        run_store=test_run_store, case_store=test_case_store, task_store=agent_task_store)
+    controlled_case_submission = ControlledCaseSubmission(
+        run_service=test_run_service, test_case_service=test_case_service,
+        session_service=session_service, session_store=store, admission=controlled_case_admission,
+        runtime=controlled_case_runtime,
+        submission_loader=FrameworkReleaseSubmissionLoader.from_configuration(
+            settings.deep_agents, app.state.framework_worker_capabilities,
+            agent_registry=agent_registry, model_registry=model_registry, runtime_kind="langgraph"))
     app.state.agent_task_dispatcher = AgentTaskDispatcher(
         settings, agent_task_store, session_service, resource_lease_manager,
         framework_capabilities=app.state.framework_worker_capabilities,
@@ -942,6 +953,7 @@ async def _initialize_lifespan_resources(
                 approval_continuations=controlled_case_approval_continuations)),
         controlled_case_runtime=controlled_case_runtime,
         controlled_case_approval_submission=controlled_case_approval_submission,
+        controlled_case_submission=controlled_case_submission,
         framework_native_reader=(deep_agent_bound_runtime_adapter.open_native_reader
             if deep_agent_bound_runtime_adapter is not None else None),
         framework_submission_loader=FrameworkReleaseSubmissionLoader.from_configuration(
@@ -953,6 +965,7 @@ async def _initialize_lifespan_resources(
     )
     session_service.set_agent_task_dispatcher(app.state.agent_task_dispatcher)
     test_run_execution_service.set_controlled_case_approval_dispatcher(app.state.agent_task_dispatcher)
+    test_run_execution_service.set_controlled_case_initial_dispatcher(app.state.agent_task_dispatcher)
     coordinator_runtime_service.set_agent_task_store(agent_task_store)
     coordinator_runtime_service.set_agent_task_dispatcher(app.state.agent_task_dispatcher)
     app.state.agent_task_dispatcher.set_coordinator_service(coordinator_runtime_service)

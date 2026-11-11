@@ -1587,6 +1587,25 @@ new_turns_enabled仍控制新意图；原Admission在所有可能等待的来源
 已有审批使用同一AgentTaskAccepted类型。本节显式HTTP组合的真实PG/Redis/制品与
 替身证据见§246-2；main默认装配、真实CLI任务、供应商/领域Runner及E3/E4另行验收。
 
+#### 正式首次受理的 main 装配与独立策略（§246-3）
+
+main现显式构造原ControlledCaseAdmission/Submission，使用同一Run/Case/Task stores、
+SessionService和ControlledCaseRuntime，并安装到原Dispatcher/ExecutionService。
+无策略时保留原件回执读取，不能从端口存在推定新意图或Worker执行权限。
+
+`deep_agents.controlled_case_submission_policy`默认None；复用现有严格策略类型，
+checkpoint_namespace、max_calls、max_tokens、deadline_seconds全部必填，未知字段拒绝。
+嵌套环境变量前缀为`DEEP_AGENTS__CONTROLLED_CASE_SUBMISSION_POLICY__`。
+显式配置必须已有enabled/checkpoint及完整release路径；启动仍先核真实安装制品。
+原FrameworkReleaseSubmissionLoader配置工厂显式runtime_kind="langgraph"选此策略，
+冻结同一registry/模式/预算，不读取或借用message_submission_policy；默认消息工厂
+仍为deepagents。配置日志沿既有格式器公开固定runtime_kind诊断，不输出材料路径。
+
+策略只装配材料来源，不开启任何controlled_case writer，也不改变new_turns_enabled。
+所有正式writer工厂默认false，未有显式执行能力时按原契约可见defer；不因策略存在
+打开生产路由或新增CLI执行权限。默认与显式策略的真实main/CLI装配证据、单元/替身
+边界见§246-3；空队列CLI不等于正式任务执行、供应商/领域Runner或E3/E4通过。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

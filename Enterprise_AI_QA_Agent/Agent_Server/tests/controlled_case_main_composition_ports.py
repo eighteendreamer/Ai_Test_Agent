@@ -5,7 +5,7 @@ import json
 import sys
 
 
-def inspect_ports(app):
+def inspect_ports(app, *, configured=False):
     from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 
@@ -19,6 +19,27 @@ def inspect_ports(app):
     assert continuation._submission._waits is runtime._approval_waits
     assert dispatcher._controlled_case_approval_submission is continuation._submission
     assert app.state.test_run_execution_service._controlled_case_approval_dispatcher is dispatcher
+    initial = dispatcher._controlled_case_submission
+    assert initial is not None, "main omitted the original initial admission port"
+    assert app.state.test_run_execution_service._controlled_case_initial_dispatcher is dispatcher
+    assert initial._runtime is runtime and initial._sessions is app.state.session_service
+    assert initial._runs is app.state.test_run_service and initial._cases is app.state.test_case_service
+    assert initial._store is app.state.store
+    assert initial._admission._runs is app.state.test_run_store
+    assert initial._admission._cases is app.state.test_case_store
+    assert initial._admission._tasks is app.state.agent_task_store
+    if not configured:
+        assert initial._loader is None, "default initial composition must not infer a policy"
+    else:
+        from src.core.config import get_settings
+
+        policy = get_settings().deep_agents.controlled_case_submission_policy
+        loader = initial._loader
+        assert policy is not None and loader is not None
+        assert loader.runtime_kind == "langgraph" and loader.mode_keys == frozenset({"code_review"})
+        assert {key: getattr(loader, key) for key in type(policy).model_fields} == policy.model_dump()
+        assert loader.release_reference == app.state.framework_worker_capabilities.release_reference
+        assert dispatcher._framework_submission_loader is None, "case policy cannot install a message loader"
     assert continuation._tasks is runtime._settlements._tasks is executor._tasks is app.state.agent_task_store
     executor.require_execution_available()
     assert runtime._runtime._deep_agent_governed_tools_enabled
@@ -39,20 +60,22 @@ def inspect_ports(app):
         if field.name.startswith("controlled_case") and field.name.endswith("_available"))
     return dict(continuation_installed=True, original_repark_installed=True, same_task_store=True,
         delivery_scoped_readers=True, executor_default_capabilities_unset=True, all_formal_writers_off=True,
-        checkpoint_model_policy_and_governance_installed=True, formal_http_submission_shares_original_ports=True)
+        checkpoint_model_policy_and_governance_installed=True, formal_http_submission_shares_original_ports=True,
+        formal_initial_shares_original_stores_and_runtime=True, initial_policy_unconfigured=not configured,
+        explicit_initial_policy_captured=configured)
 
 
-async def probe(mode):
+async def probe(mode, *, configured=False):
     from src.main import app
 
     if mode == "lifespan":
         async with app.router.lifespan_context(app):
-            result = inspect_ports(app)
+            result = inspect_ports(app, configured=configured)
     elif mode == "cli":
         from src.cli.run_agent_v2_worker import _run
 
         await _run(once=True, worker_id="e2432-real-cli-composition")
-        result = inspect_ports(app)
+        result = inspect_ports(app, configured=configured)
         assert app.state.agent_task_dispatcher._framework_capabilities is not None
     else:
         raise ValueError("Unknown real composition probe")
@@ -60,4 +83,4 @@ async def probe(mode):
 
 
 if __name__ == "__main__":
-    asyncio.run(probe(sys.argv[1]))
+    asyncio.run(probe(sys.argv[1], configured=len(sys.argv) > 2 and sys.argv[2] == "configured"))

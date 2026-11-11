@@ -12960,3 +12960,64 @@ routing-green原session26161实际exit0，完整 **21 passed／256.72秒**，无
 本次新增HTTP证明真实隔离PG/Redis、原HTTP→原启动→制品/共享准备→原子受理；配置/检索/规划/对象仍是显式fixture替身，不执行模型、受控图或领域目标，不能当作E3、实际main/CLI任务或全系统验收。main当前仍仅安装消息loader及审批端口，正式writer工厂默认关闭，首次端口尚未装配；没有以私有测试组合冒称默认运行入口完成。对象存储上次就绪检查失败见§244，当前未重新启停或改配置，仍保留真实RustFS出口；时钟只读身份/PHC证据见§242，不据此推定倒退根因，本轮未操作时钟/chronyd。全量前后端、真实浏览器、真实供应商、领域Runner、双制品/一致备份恢复及E4未获本节通过。
 
 下一独立子步继续main/配置及实际CLI的正式任务装配与验收，保持未验收能力和生产默认关闭；复用同一Admission/Runtime/Runner，不新增调度层。整个v4 goal继续active，本节只完成限定HTTP消费子步。整体剩余仍粗估 **4–8周有效开发/验收**，外部环境/人工授权等待另计，不能给出已有完整系统的完成声明。
+
+### §246-3 正式首次受理的 main 显式装配与独立材料策略
+
+续接§246-2实际commit 72cff62d553cefb413649fc0a05175dad0532545，上一轮为实质进展；当前仅用户v3原草稿，无pytest/multiprocessing残留。仍按v4 E/C、§7.3/§8.1/§12.1/§14.1–2推进实际入口，不重做P0或原审批/调度。先完成独立可验的配置与main原实例装配，再以实际进程核入口；实际CLI正式任务及生产能力配置仍需自己的证明，不以空队列启动替代。
+
+修改范围：原DeepAgentsConfig、原FrameworkReleaseSubmissionLoader、main原装配、Admission过时范围注释、新配置测试、现有真实main/CLI端口检查助手、route-controls及本记录；不升级依赖、不改生产.env/配置、不新增调度/表/公开DTO，不开启正式writer。依据 → 采用：现有FrameworkMessageSubmissionPolicy严格预算/namespace校验 → 正式用例以独立可选controlled_case_submission_policy复用同一类型，不借用消息预算；原loader已有显式runtime_kind且共用制品验证/registry → 扩展同一配置工厂参数，按用途选择策略，默认message行为不变；main已有同一受控Runtime/原PG stores/Dispatcher → 只安装原ControlledCaseAdmission/Submission及ExecutionService setter，缺策略时保留原件读取、不可创建正式新意图。正式writer工厂仍默认false，不从端口安装或策略存在推定执行权限。
+
+先新增配置模块：默认不借消息策略、全部限制/必填/运行时前置条件、独立冻结策略/模式、不启writer、缺制品/能力的安全错误、嵌套环境解析、main唯一原实例AST契约；强化既有真实main/CLI助手核相同Runtime/Session/Run/Case/Task实例。AST/配置属于单元证据；实际生产providers/lifespan必须另外运行。当前产品未改，先执行完整配置红测；共享服务仅只读清单，现有只有bigdata-major与Memgraph，无隔离Redis，尚未启动新服务。
+
+配置完整红测实际 **25 failed／4.92秒、exit1**（e2463-configuration-red.log，实际工具chunk bb8e62），无setup/import/skip/deselect：字段尚被忽略、工厂无显式用途参数、main无原Admission/Submission。产品仍未改时，核已有Redis固定镜像、空闲loopback16379后，沿§244成熟脚本创建仅本轮tmpfs容器162f69a10cece4d292584ba22e0481a231a844b315959e6880a144ffcf416ad7；标签owner/purpose、128MB/0.5CPU、只读root、/data32MB、无持久卷且--pull=never，不改共享6379/既有容器。首次只读MySQL助手误把contextmanager当connection而AttributeError，纠正为源码规定的with后SELECT1实际通过；不归因产品或服务故障。
+
+真实main/CLI原模块红测实际 **2 failed、1 passed／35.24秒、exit1**（原session98437工具chunk fd663e）。逐份核实际子进程stderr，两者明确AssertionError: main omitted the original initial admission port；不是启动依赖失败。四份原stdout/stderr保留在e2463-composition-red-children及hash审计，未弱化原审批/同store/关闭writer断言。随后最小修改原config/工厂/main装配，Admission只纠正已过时“尚未安装”注释，未改其事务算法；配置完整 **25 passed／5.38秒、exit0**。工厂的默认消息用途/错误文本兼容，正式策略独立且不授予writer。
+
+再补同契约的显式策略实际入口验证：真实安装制品归档/registry、相同providers/stores/Runtime，默认及配置策略两种各运行main/CLI；原完整模块实际 **5 passed／115.32秒、exit0**（原session71463工具chunk81a0b8），四份JSON报告均核正式writer全部false及同一原首次端口，配置两份loader为langgraph、预算捕获且未安装消息loader。八份原子进程stdout/stderr及四报告另存e2463-composition-green-children/审计。此时结果不替代后续最终字节回归；CLI仍空队列，不是正式任务执行证明。测试助手将Pydantic字段读取改为类属性以避免弃用接口，未削弱断言。
+
+日志复查发现runtime_kind只在LogRecord、被既有ContextFormatter白名单丢弃。先补实际格式化输出断言，完整logging-red实际 **3 failed、22 passed／4.19秒、exit1**（chunk ed7e54），三个错误记录只渲染error_type、缺runtime_kind。最小修复仅将固定runtime_kind加入原DIAGNOSTIC_FIELDS，不新增日志设施/任意extra输出；最终配置目标完整 **25 passed／3.78秒、exit0**（chunk4d31df）。范围追加原log_format及其既有消费回归，不以先前五项装配绿色代表新最终字节。接下来冻结src/tests，串行完整消费矩阵并重跑四真实装配进程，未收齐真实终态前不提交。
+
+
+### §246-3 最终完整回归、真实装配及提交出口
+
+同一原unified session85024已实际exit0（e2463-consumers-process-exit.json保存真实工具退出）。21份完整文件分别独立pytest进程、串行运行；Agent_Server cwd，实际命令均为`E:\MiniConda3\envs\Agent\python.exe -u -m pytest <完整文件> -q -rs --tb=short`，第一文件另用全新`.codex-logs/e2463-composition-tmp`作--basetemp以保留原子进程证据，没有复用/删除别人的测试目录。PG/MySQL/EXECUTION_CLI=1，其余live=0，diagnostics=1，清UV；每文件前只读SELECT1/PING，前后全src/tests原字节比对；无-k/-x/自动重试。
+
+| 完整文件 | 本批实际结果 | exit |
+| --- | --- | --- |
+| tests/test_controlled_case_worker_composition.py | 5 passed in 89.65s (0:01:29) | 0 |
+| tests/test_controlled_case_submission_configuration.py | 25 passed in 4.74s | 0 |
+| tests/test_framework_submission_configuration.py | 25 passed in 4.60s | 0 |
+| tests/test_framework_release_startup.py | 23 passed in 126.20s (0:02:06) | 0 |
+| tests/test_controlled_case_submission_materials.py | 15 passed in 125.06s (0:02:05) | 0 |
+| tests/test_controlled_case_initial_http.py | 21 passed in 314.42s (0:05:14) | 0 |
+| tests/test_controlled_case_initial_submission.py | 10 passed in 174.91s (0:02:54) | 0 |
+| tests/test_framework_submission_loading.py | 17 passed in 248.27s (0:04:08) | 0 |
+| tests/test_framework_mysql_submission.py | 14 passed in 111.44s (0:01:51) | 0 |
+| tests/test_framework_release_binding.py | 74 passed in 602.33s (0:10:02) | 0 |
+| tests/test_framework_route_rollback.py | 24 passed in 8.45s | 0 |
+| tests/test_agent_v2_worker_contract.py | 353 passed in 15.94s | 0 |
+| tests/test_lifespan_resource_cleanup.py | 9 passed in 7.53s | 0 |
+| tests/test_controlled_case_runtime.py | 36 passed in 104.84s (0:01:44) | 0 |
+| tests/test_controlled_case_dispatch.py | 29 passed in 139.55s (0:02:19) | 0 |
+| tests/test_controlled_case_approval_dispatch.py | 20 passed in 187.41s (0:03:07) | 0 |
+| tests/test_controlled_case_approval_http.py | 19 passed in 93.90s (0:01:33) | 0 |
+| tests/test_case_execution_service.py | 17 passed in 6.05s | 0 |
+| tests/test_redis_execution_dispatcher.py | 3 passed in 0.63s | 0 |
+| tests/test_framework_authority_diagnostics.py | 20 passed in 35.25s | 0 |
+| tests/test_redis_task_worker.py | 20 passed in 0.66s | 0 |
+
+最终共 **779 passed／21完整文件**，无skip/deselect/xfail；早期target25和composition5均已包含，不重复累计。e2463-consumers-audit.json从全部原日志核唯一终态、实际进程退出及原hash；冻结/每文件/终态/审计均同一原字节：src886=61ae39fd29948a1b056cee00cd5ec77e4fd5a113a220a0e13446c55ff02265b8; tests722=2a7deae07a9ac8161c51f3790c26e597c50baf8e24c278946ab23bebe5a05c77。产品方法审计仅原loader配置工厂、DeepAgentsConfig校验器、main原初始化函数；Admission仅类注释，log_format仅固定诊断白名单。既有测试仅强化原worker_composition及其检查助手，未删原审批/同store/默认关闭断言；新增configuration单独归属。所有红测和中间绿色保留，未用旧源码结果替代当前字节。
+
+最终第一文件实际产出四份真实main/CLI报告，原八份stdout/stderr及hash见e2463-final-composition-children.json；默认与显式策略两组均为真实生产providers/官方框架/隔离PG/MySQL和本轮独有Redis，无AppContainer/队列替身。四者均确认同一首次Admission/Submission/Runtime/Session/Run/Case/Task端口，原审批/恢复读者仍在，正式writer全部false。配置两者核真实制品预检、独立LangGraph预算/模式和无消息loader。子进程没有模型/领域请求或对象上传，CLI仍为空队列；这证明实际装配与资源生命周期，不能当正式case_execute执行、真实供应商/Runner或E3/E4。
+
+其余模块证据各自保持原范围：原HTTP→原PG/Redis受理、官方制品与SDK、本地合成模型或单元/配置/检索/对象替身；真实MySQL模型材料模块只读原SELECT，不初始化/修改现有模型表、不调用供应商。测试临时库表由各自原fixture隔离与核清，不清理共享数据。静态`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`均实际exit0，pip原输出见e2463-static.log；ruff/mypy当前find_spec均false，未安装未运行，不宣称lint/类型检查通过。Git换行提示未计作测试错误，源码/测试原字节未改。
+
+全批终态后，e2463-clean-owned-redis.py核本轮精确ID162f69a10cece4d292584ba22e0481a231a844b315959e6880a144ffcf416ad7、名称/owner/purpose标签、只读root/tmpfs且无bind/volume，再checked stop/rm；实际exit0，原命令stdout/stderr/exit及不存在核验见e2463-isolated-redis-cleanup.json。共享6379、bigdata-major和Memgraph未停止/重启，没有新镜像拉取、付费调用、外部目标或时钟/chronyd操作。临时服务不遗留。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3/§8.1/§12.1/§14.1–2 → §246-3 | 原config/loader/main、Admission范围注释、原log_format；新configuration与强化实际worker_composition/助手；route-controls | 配置25红→25绿；真实main/CLI缺端口2红/1绿→5绿；日志3红/22绿→25绿；最终21完整文件779通过、三项静态exit0，四实际子进程及自有服务清理核实 | 显式执行能力与实际CLI正式任务、对象存储/供应商/领域Runner、逐模式、E3/E4等仍待实现或环境验收；归独立十文件`【feat】装配正式用例首次受理与独立材料策略`，实际SHA见Git及交付报告 |
+
+提交范围严格十文件：五产品文件、原两测试/助手及确切新增configuration测试、route-controls、本记录。仅新增测试确切路径force-add；全部.codex-logs、临时归档/数据库/子进程输出及原v3草稿排除。v3 SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4；uv.lock仍629844ef0f4a3e3bf278dc810dd26b0004569aa0fdbe142e4c99555e2250ce6d。暂存/提交后继续核精确文件、blob、冻结字节和index，不推送/建PR。此前未提交/进行中为各时点事实，保留不覆盖。
+
+下一步沿原能力工厂/CLI补显式、默认关闭的正式执行能力及实际任务证明，继续复用当前Admission/Runtime/Runner与唯一投影。不能将本节独立材料策略当作执行许可，也不能只凭实际空队列启动报告任务已执行；固定目标、真实供应商/RustFS/领域Runner/浏览器、全量前后端、其他模式、双制品/一致备份恢复及E3/E4仍未完成。对象存储上次未就绪证据见§244，本节未擅自启停共享服务；根时钟只读事实见§242，不据此推断倒退根因。整个v4 goal保持active，剩余仍粗估 **4–8周有效开发/验收**，环境/人工等待另计。

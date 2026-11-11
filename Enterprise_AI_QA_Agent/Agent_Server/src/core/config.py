@@ -528,6 +528,7 @@ class DeepAgentsConfig(BaseModel):
     release_store: Path | None = None
     release_reference: Path | None = None
     message_submission_policy: FrameworkMessageSubmissionPolicy | None = None
+    controlled_case_submission_policy: FrameworkMessageSubmissionPolicy | None = None
     pilot_mode_keys: list[str] = Field(default_factory=lambda: ["code_review"])
     read_only_filesystem_enabled: bool = False
     read_only_max_file_size_mb: int = 10
@@ -561,6 +562,10 @@ class DeepAgentsConfig(BaseModel):
             not self.enabled or not self.checkpoint_enabled or self.release_reference is None
         ):
             raise ValueError("Message submission policy requires enabled checkpoint runtime and configured release")
+        if self.controlled_case_submission_policy is not None and (
+            not self.enabled or not self.checkpoint_enabled or self.release_reference is None
+        ):
+            raise ValueError("Controlled case submission policy requires enabled checkpoint runtime and configured release")
         return self
 
     @field_validator("checkpoint_schema")

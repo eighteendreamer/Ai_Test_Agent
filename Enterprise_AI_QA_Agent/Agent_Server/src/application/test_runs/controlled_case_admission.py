@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 
 class ControlledCaseAdmission:
-    """Internal, deliberately not installed in main or a public route yet.
+    """Internal transaction port, explicitly composed at the original dispatcher.
 
     Caller prepares values outside locks. The original RunItem lease permits
     first admission only; an idempotent receipt is never execution authority.
