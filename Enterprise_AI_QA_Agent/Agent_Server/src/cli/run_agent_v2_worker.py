@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from copy import deepcopy
 import json
 from pathlib import Path
 
@@ -20,14 +21,17 @@ async def _run(*, once: bool, worker_id: str, release_store: Path | None = None,
     if (release_store is None) != (release_reference is None):
         raise ValueError("Both release store and reference are required")
     settings = get_settings()
-    available = settings.deep_agents.enabled and settings.deep_agents.checkpoint_enabled
+    configuration = deepcopy(settings.deep_agents)
+    available = configuration.enabled and configuration.checkpoint_enabled
     if release_reference is None:
-        capabilities = await asyncio.to_thread(FrameworkWorkerCapabilities.from_configuration, settings.deep_agents)
+        capabilities = await asyncio.to_thread(FrameworkWorkerCapabilities.from_configuration, configuration)
         if capabilities is None:
             capabilities = FrameworkWorkerCapabilities.from_artifact(deepagents_available=available)
     else:
         capabilities = await asyncio.to_thread(FrameworkWorkerCapabilities.from_release, release_store,
             json.loads(release_reference.read_text(encoding="utf-8-sig")), deepagents_available=available)
+        capabilities = capabilities.with_controlled_case_execution(enabled=configuration.controlled_case_execution_enabled,
+            governed_tools_enabled=configuration.governed_tools_enabled)
     async with app.router.lifespan_context(app):
         dispatcher = getattr(app.state, "agent_task_dispatcher", None)
         if dispatcher is None:

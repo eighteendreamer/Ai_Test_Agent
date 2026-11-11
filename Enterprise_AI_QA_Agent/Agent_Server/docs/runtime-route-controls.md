@@ -1606,6 +1606,24 @@ checkpoint_namespace、max_calls、max_tokens、deadline_seconds全部必填，�
 打开生产路由或新增CLI执行权限。默认与显式策略的真实main/CLI装配证据、单元/替身
 边界见§246-3；空队列CLI不等于正式任务执行、供应商/领域Runner或E3/E4通过。
 
+#### 显式正式执行能力（§246-4）
+
+`deep_agents.controlled_case_execution_enabled`默认false，嵌套环境变量为
+`DEEP_AGENTS__CONTROLLED_CASE_EXECUTION_ENABLED`。显式true要求已开启checkpoint
+运行时、工具治理及完整release配置；不能从材料策略存在或新接入开关推定执行权。
+`from_artifact/from_release`继续只构造默认关闭的能力；配置预检先验证真实安装制品，
+再通过同一不可变能力应用方法显式开启当前已实现的正式执行/审批/结算/恢复能力。
+该方法逐项列举当前能力，不用反射自动授予未来字段，也不提升任何格式读者上界。
+
+配置工厂在制品检查前深捕获配置；原CLI也在首await前捕获一次，配置及命令行制品
+两入口采用同一规则。原Dispatcher按投递捕获该不可变能力，执行仍须原所有权、
+格式、治理及唯一投影/结算契约；没有新增队列或调度层。
+
+执行能力独立于`new_turns_enabled`和两个材料策略，故关闭新接入或缺新材料策略
+仍可保留已有绑定的执行/恢复。此项为启动时能力配置，不是热取消或外部操作停止
+回执；默认部署仍关闭，本次不改生产配置。显式能力的真实main/CLI装配与后续正式
+Task执行证据须区分，空队列不能代替模型/资产/正式结果链路或E3/E4验收。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

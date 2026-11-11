@@ -13021,3 +13021,57 @@ routing-green原session26161实际exit0，完整 **21 passed／256.72秒**，无
 提交范围严格十文件：五产品文件、原两测试/助手及确切新增configuration测试、route-controls、本记录。仅新增测试确切路径force-add；全部.codex-logs、临时归档/数据库/子进程输出及原v3草稿排除。v3 SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4；uv.lock仍629844ef0f4a3e3bf278dc810dd26b0004569aa0fdbe142e4c99555e2250ce6d。暂存/提交后继续核精确文件、blob、冻结字节和index，不推送/建PR。此前未提交/进行中为各时点事实，保留不覆盖。
 
 下一步沿原能力工厂/CLI补显式、默认关闭的正式执行能力及实际任务证明，继续复用当前Admission/Runtime/Runner与唯一投影。不能将本节独立材料策略当作执行许可，也不能只凭实际空队列启动报告任务已执行；固定目标、真实供应商/RustFS/领域Runner/浏览器、全量前后端、其他模式、双制品/一致备份恢复及E3/E4仍未完成。对象存储上次未就绪证据见§244，本节未擅自启停共享服务；根时钟只读事实见§242，不据此推断倒退根因。整个v4 goal保持active，剩余仍粗估 **4–8周有效开发/验收**，环境/人工等待另计。
+
+### §246-4 显式正式执行能力及 CLI 同一配置快照
+
+续接§246-3实际commit ce48c267e7da24acfb94457da81ddc514d83c775，上一轮为实质进展。当前只有用户v3原草稿，无pytest/multiprocessing残留。按v4 E/C及§8.1/§12.1/§14.1–2继续补实际运行入口：原能力工厂只有默认关闭的逐项能力，现有真实CLI尚无显式正式执行能力配置；正式材料策略与端口安装不等于执行许可。先完成可独立验证的能力配置与真实main/CLI装配，再推进真实正式Task，不用空队列替代执行证明。
+
+修改前范围：原DeepAgentsConfig、FrameworkWorkerCapabilities、原v2 CLI、新execution_configuration测试、既有实际main/CLI组合及助手、route-controls与本记录。不改Dispatcher、领域Runner、原审批/结算/恢复算法、任务wire/DDL或依赖，不修改生产.env或启动生产路由。参考位置 → 问题 → 采用：现有require/各正式producer的逐项能力门及原构造器默认false → 增加默认false的controlled_case_execution_enabled，显式验证当前release/checkpoint/governance后，只用不可变replace开启当前已实现的完整正式链所需能力，不按反射自动授予未来字段；原new_turns_enabled独立语义 → 关闭新接入及缺材料策略不撤销已有绑定执行能力；原CLI配置和命令行制品两分支 → 同一捕获配置及同一能力应用规则，保留原source预检/队列/Dispatcher，不新增调度层。
+
+先补15项完整配置/CLI单元反例（CLI使用明确lifespan/队列/Worker替身，不是Task执行）：默认关闭、配置前置条件、两种new_turns状态、完整逐项门及格式身份不变、只读能力不推定执行、缺制品/运行时/governance拒绝、制品检查期间配置变动的同一快照、嵌套环境和CLI两制品入口。产品未改时实际 **15 failed／9.25秒、exit1**（原session26648、工具chunk42330c，e2464-configuration-red.log）；无setup/import/skip/deselect，缺字段/方法、能力仍关闭和CLI两入口均由原require返回framework_runtime_kind_unavailable，目标缺口确认。
+
+隔离实际任务环境的只读查证：本机已有RustFS镜像固定digest ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2，可避免拉取/升级。仅network=none/read-only/--rm运行该缓存二进制help，实际exit0，核到server子命令、volumes/address及认证env选项；没有启动对象服务或操作共享9000。现有官方SDK本地HTTP合成服务见tests/test_framework_chat_models.py，可复用真实TCP/HTTP/SSE协议，不发真实供应商/付费调用。后续正式Task资产验收须用真实隔离RustFS，不能把本地对象替身或空队列装配当E3。
+
+最小实现只加原配置布尔字段/必要前置校验、原能力类不可变with_controlled_case_execution及原CLI入口应用；from_artifact/from_release不启写者，配置工厂先深捕获配置和验证制品，再显式逐项replace当前16项正式能力，所有制品身份/格式上界不变。CLI首await前捕获同一DeepAgents配置，命令行制品入口复用同一应用方法；不复写Owner、Task或结算算法。完整配置绿测实际 **15 passed／9.03秒、exit0**（原session1881、chunk8ef59f）。
+
+真实装配助手保留原默认false断言，并新增显式执行参数下16能力全true断言；报告按实际值计算，不把预期写作事实。原四场景不变，另补main/CLI两场景：真实制品、关闭新接入且无任何材料策略，仍具显式执行能力。完整实际模块 **7 passed／180.73秒、exit0**（原session45938、chunk5ee536），没有graph/模型/对象上传或正式Task。Redis沿§244成熟办法使用本机缓存固定镜像、loopback16379、只读root/tmpfs、128MB/0.5CPU及--pull=never，新容器eaf6ed0fbfe5b16706f08f295ed9ec278acb38046ae21709b0ca19d51d021519只属本轮，原共享服务未操作。尚未启动RustFS服务；环境只读核Docker总内存约5.78GiB、现有bigdata约956MiB，Windows当时可用物理内存约2GiB，后续临时RustFS须限制资源并在实际测试后清理。
+
+再补两项失败路径核对：经验证后可变配置被改成“启执行但无release”时必须拒绝、不能静默退回artifact只读；制品校验失败不得发出配置执行能力事件或泄露私有细节。默认关闭的实际装配场景显式设execution_enabled=false，避免依赖外部.env状态，原关闭断言保留。最终目标完整 **17 passed／8.04秒、exit0**（原session69083、chunk30d12b），无skip/deselect。接下来冻结源码/测试并运行执行/审批/结算/恢复的完整消费矩阵，前述7项是当时字节的中间结果，最终以新矩阵及子进程报告为准；未收齐终态前不提交。
+
+首个30文件计划批次e2464-consumers.py出现真实消费回归：完整test_framework_release_binding.py实际 **1 failed、73 passed／675.74秒、exit1**。既有test_cli_rejects_unverified_release_before_lifespan_or_queue使用普通SimpleNamespace仅提供验证制品前应有的配置，新增.model_copy()捕获使其在原from_release拒绝之前AttributeError，破坏原“先校验制品、再开lifespan/队列”的反例出口。根因是把快照捕获不必要地耦合到Pydantic方法；没有改旧测试或包装成ValueError掩盖。
+
+暂停本轮唯一协调器（PID26168，核精确脚本/cwd）阻止新派发，保留当时pytest子进程24608自然运行及fixture清理；该子进程实际exit0、原dispatch完整29通过／176.18秒后才终止协调器。已读本机psutil源码核Windows suspend/wait语义，e2464-first-batch-stopped.json记录协调器exit15及实际子进程exit0、未强杀测试；原unified session93345最终工具返回exit1（chunkcf4618）。首批只有1–11文件获得运行结果，12–30未运行，完整批次/静态未收齐，不能报通过或把未跑项计成skip；全部原日志/十条manifest及独立观察的第11项保留。没有重启共享服务或清共享数据。
+
+所有pytest/multiprocessing终态后，读取原ControlledCaseAdmission已有deepcopy模式及固定已安装Pydantic源码：model_copy(deep=True)本身使用__deepcopy__。最小修复仅两个捕获点改标准库deepcopy，保持深捕获/首await前快照、同一策略和全部权限/格式校验，无if fallback或额外恢复分支；原失败节点断言不变。先直接复验该真实节点及完整execution_configuration17项，再以新原字节重跑完整30文件；首批绿色不代表修复后的完整源码验收。
+
+snapshot-fix-target实际 **18 passed／11.77秒、exit0**（原session11315、工具chunk32880f），为真实原失败node1及完整新模块17，直接node没有-k/deselect，不冒称原release_binding完整74已过。没有改测试断言/配置替身；旧SimpleNamespace保持不变，原制品拒绝出口恢复。随后启动e2464-final-consumers.py完整新30文件，重新冻结修复后的字节；原失败/中间结果及未跑范围全部保留，当前未提交。
+
+### §246-4 回归收尾、测试断言同步及提交出口
+
+最终消费批次前27份完整文件均已获得实际退出；26份exit0，第24份 test_controlled_case_settlement_dispatch.py 原结果为1 failed、30 passed。唯一失败的 test_main_installs_only_explicit_scoped_port_and_does_not_enable_writer 断言仍期待固定reader旧调用字符串，未反映§246-3已安装的delivery-scoped ControlledCaseResultReader factory。读取当前main确认factory使用原agent_task_store、原ControlledCaseResultReader及原approval continuation；仅更新此main组合断言检查这些具体实例及Dispatcher关键字，不放宽正式Writer默认false契约。随后完整文件实际31 passed／255.89秒、exit0；原失败日志与exit保留。
+
+修复后最终批次在第27个完整文件settlement_ack自然exit0后遭用户中断，协调器句柄随后缺失。没有把28–30说成运行或通过：第28个日志只有12个进度点无摘要，第29和30没有相应运行日志。因同一修复字节src/tests未再改变，三个完整文件各自按原命令独立运行并通过：framework task control 13、lifespan cleanup 9、approval HTTP 19 passed，exit均0，fixture正常清理。最终该30文件覆盖为26个原完整exit0＋第24原ast测试失败完整文件修正后31全过＋第28–30完整重跑13/9/19全过。日志矩阵合计1272 passed、另第24旧断言的30 passed伴随1 failed仅作为历史失败保留；对修复后的同一文件以31 passed作为最终有效结果，不将其与原30通过相加。目标节点+完整execution_configuration单独18 passed，目标17属于独立完整模块，统计时不与完整文件重复相加。
+
+静态`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`在最终产品/测试字节下均exit0。ruff/mypy不可用未运行。没有残留pytest/multiprocessing。六个最终main/CLI进程证据分别覆盖默认关闭、材料策略但执行关闭、显式执行且new_turns关闭/无材料策略；后两者仅装配验证，没有正式Task投递/执行、模型请求、对象写入或领域调用。当前生产执行开关仍false，材料策略缺省；RustFS固定镜像只做network none帮助查询、未启动。自有临时Redis按确切容器身份核验后exit0清理，共享PG/MySQL/Redis及既有容器未被重启/清空。完整Git改动尚未提交，用户v3草稿和所有日志都排除。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§8.1/§12.1/§14.1–2 → §246-4 | 原DeepAgentsConfig、FrameworkWorkerCapabilities、Agent v2 CLI；新execution配置及原main/CLI助手；同步正式执行配置说明 | 配置红15/绿15，最终修复目标18通过；真实装配中间7通过；26份完整消费者exit0；一份过期AST断言红1/30通过，修正后完整31通过；三份被中断未启动文件独立完整13/9/19通过；三项静态exit0 | 真实CLI正式Task、合成模型账本/结果/证据与重复投递；隔离RustFS E2及真实供应商/领域Runner E3、逐模式、E4仍待实现验收；九文件拟提交`【feat】配置正式用例执行能力与统一CLI策略`，实际commit尚未创建 |
+
+完整v4目标仍active；当前显式执行能力仅已配置并实测真实main/CLI装配，空队列启动不是端到端任务证明。下一步推进实际正式Task CLI与唯一结果/assessment/settlement链路，保持生产配置默认false。整体剩余粗估4–8周有效开发/验收，环境与人工等待另计。
+
+环境收尾更正：前文“本轮自有Redis实际exit0清理”的记录在最终重查中未能复现，不能沿用。按记录中的精确ID eaf6ed0fbfe5b16706f08f295ed9ec278acb38046ae21709b0ca19d51d021519再次只读`docker inspect`实际exit1并返回`no such object`；脚本在首次身份检查就停止，未执行stop/rm，也没有生成本轮cleanup JSON。`docker ps -a`同样没有该ID/名称；原bigdata-major及Memgraph inspect仍running=true。因此只能报告临时容器当前不存在、由谁何时移除无法确认；没有对共享6379/现存容器执行操作。原错误stdout已另存e2464-redis-cleanup-reinspection.json。
+
+### §246-4 回归事实、旧消费者断言更新与交付出口
+
+最终修复后完整绑定模块 test_framework_release_binding.py 在独立完整进程实际 74 passed／639.96秒、exit0；包含此前失败的旧CLI SimpleNamespace制品校验节点，证明deepcopy最小修复在完整模块字节下通过。完整配置单元模块17及真实main/CLI组合模块7亦分别在冻结当前源码下通过。
+
+settlement-dispatch旧AST失败及修复见上文。旧最终批次manifest中的其它26文件exit0、累计1272通过，第24文件旧AST断言1失败/30通过。随后修复该测试断言后，完整同名文件31通过/255.89秒；此测试修订是冻结最终批次之后唯一tests差异。通过将该文件恢复为HEAD blob仅在审计内存重建后，tests全树SHA256恢复冻结值，证明新manifest其它26份测试字节与绿色日志完全相同；src全树也与最终冻结sha 96471d313988d8a603743f33157df6ab73353a6ba9bd4309713abc2f31feb0e6一致。测试树当前与冻结不同仅因明确修复的settlement-dispatch AST断言。
+
+用户中断造成旧manifest没有第28–30项：旧任务控制文件只有12个dots无pytest终态、第29/30没有运行日志；随后三个完整独立文件分别13/9/19通过、exit0。配置修复目标完整17含于manifest，不与后续完整release_binding和修订后的settlement-dispatch重复累加；另node+目标的18通过是额外边界复测，非全文件矩阵计数。
+
+最终静态检查针对修改后的当前产品/测试字节实际compileall、pip check、diff check均exit0。ruff/mypy环境不可用未运行。没有pytest/multiprocessing残留。当前config只读核正式execution=false、材料策略None；真实CLI profile组是六进程装配检查且队列为空，不是Task graph/model/result运行或E3。RustFS固定镜像仅network none帮助查询、未启动。本轮Redis身份最后查不存在但此前声称自己清理无法复现，故准确状态为不存在、移除操作者/时间未知，本次未执行stop/rm。bigdata-major、Memgraph仍running。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§8.1/§12.1/§14.1–2 → §246-4 | 原DeepAgentsConfig、FrameworkWorkerCapabilities、Agent v2 CLI；新execution配置及原main/CLI助手；旧settlement-dispatch AST契约同步；route-controls | 配置红15/最终目标17绿；修复目标node+配置18绿；26份其它完整manifest消费者1272通过；release binding 74、修正dispatch 31、尾部完整13/9/19通过；静态3项exit0 | 正式CLI Task、账本/结果/证据及重复投递，RustFS E2、供应商/领域Runner E3、逐模式/E4仍待验收；九文件尚未提交，拟【feat】配置正式用例执行能力与统一CLI策略 |

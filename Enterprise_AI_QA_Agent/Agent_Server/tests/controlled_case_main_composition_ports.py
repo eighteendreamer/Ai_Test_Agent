@@ -5,7 +5,7 @@ import json
 import sys
 
 
-def inspect_ports(app, *, configured=False):
+def inspect_ports(app, *, configured=False, execution=False):
     from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 
@@ -56,26 +56,30 @@ def inspect_ports(app, *, configured=False):
         assert isinstance(reader, ControlledCaseResultReader)
         assert reader._tasks is executor._tasks and reader._approval_continuations is continuation
         assert reader._capabilities is caps
-    assert all(not getattr(first, field.name) for field in fields(first)
-        if field.name.startswith("controlled_case") and field.name.endswith("_available"))
+    writer_values = [getattr(first, field.name) for field in fields(first)
+        if field.name.startswith("controlled_case") and field.name.endswith("_available")]
+    if execution:
+        assert all(writer_values), "explicit execution profile omitted an implemented formal capability"
+    else:
+        assert all(not value for value in writer_values), "default composition enabled a formal writer"
     return dict(continuation_installed=True, original_repark_installed=True, same_task_store=True,
-        delivery_scoped_readers=True, executor_default_capabilities_unset=True, all_formal_writers_off=True,
+        delivery_scoped_readers=True, executor_default_capabilities_unset=True, all_formal_writers_off=not any(writer_values),
         checkpoint_model_policy_and_governance_installed=True, formal_http_submission_shares_original_ports=True,
         formal_initial_shares_original_stores_and_runtime=True, initial_policy_unconfigured=not configured,
-        explicit_initial_policy_captured=configured)
+        explicit_initial_policy_captured=configured, explicit_case_execution_enabled=all(writer_values))
 
 
-async def probe(mode, *, configured=False):
+async def probe(mode, *, configured=False, execution=False):
     from src.main import app
 
     if mode == "lifespan":
         async with app.router.lifespan_context(app):
-            result = inspect_ports(app, configured=configured)
+            result = inspect_ports(app, configured=configured, execution=execution)
     elif mode == "cli":
         from src.cli.run_agent_v2_worker import _run
 
         await _run(once=True, worker_id="e2432-real-cli-composition")
-        result = inspect_ports(app, configured=configured)
+        result = inspect_ports(app, configured=configured, execution=execution)
         assert app.state.agent_task_dispatcher._framework_capabilities is not None
     else:
         raise ValueError("Unknown real composition probe")
@@ -83,4 +87,5 @@ async def probe(mode, *, configured=False):
 
 
 if __name__ == "__main__":
-    asyncio.run(probe(sys.argv[1], configured=len(sys.argv) > 2 and sys.argv[2] == "configured"))
+    asyncio.run(probe(sys.argv[1], configured=len(sys.argv) > 2 and sys.argv[2] == "configured",
+        execution="execution" in sys.argv[2:]))

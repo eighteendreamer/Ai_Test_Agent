@@ -497,7 +497,16 @@ def test_main_installs_only_explicit_scoped_port_and_does_not_enable_writer():
         and isinstance(node.func, ast.Name) and node.func.id == "AgentTaskDispatcher"]
     assert len(calls) == 1
     keywords = {item.arg: ast.unparse(item.value) for item in calls[0].keywords}
-    assert keywords["controlled_case_settlements"] == "ControlledCaseSettlementRecovery(agent_task_store)"
+    settlement = next(node for node in ast.walk(tree) if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name) and node.func.id == "ControlledCaseSettlementRecovery")
+    assert ast.unparse(settlement.args[0]) == "agent_task_store"
+    reader = {item.arg:item.value for item in settlement.keywords}["controlled_case_reader_factory"]
+    assert ast.unparse(reader.func) == "partial"
+    assert ast.unparse(reader.args[0]) == "ControlledCaseResultReader"
+    assert ast.unparse(reader.args[1]) == "agent_task_store"
+    reader_keywords = {item.arg:ast.unparse(item.value) for item in reader.keywords}
+    assert reader_keywords == {"approval_continuations": "controlled_case_approval_continuations"}
+    assert keywords["controlled_case_settlements"] == ast.unparse(settlement)
     assert FrameworkWorkerCapabilities("a"*64, True).controlled_case_settlement_available is False
 
 

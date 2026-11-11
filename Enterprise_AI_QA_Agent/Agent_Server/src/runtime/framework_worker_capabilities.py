@@ -7,6 +7,7 @@ integration plan, sections 3 and 8). Keep this separate from business leases.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -86,16 +87,21 @@ class FrameworkWorkerCapabilities:
 
     @classmethod
     def from_configuration(cls, config):
-        """Optional application preflight; never infer a release or enable writers."""
+        """Verify installed material, then apply only explicit execution policy."""
         try:
+            config = deepcopy(config)
             if (config.release_store is None) != (config.release_reference is None):
                 raise ValueError("Release store and reference must be configured together")
             if config.release_reference is None:
+                if config.controlled_case_execution_enabled:
+                    raise ValueError("Controlled case execution requires a configured release")
                 LOGGER.info("framework_release_preflight_unconfigured")
                 return None
             reference = json.loads(config.release_reference.read_text(encoding="utf-8-sig"))
             capabilities = cls.from_release(config.release_store, reference,
                 deepagents_available=config.enabled and config.checkpoint_enabled)
+            capabilities = capabilities.with_controlled_case_execution(enabled=config.controlled_case_execution_enabled,
+                governed_tools_enabled=config.governed_tools_enabled)
         except Exception as exc:
             # Paths and reference validation input can contain private data.
             LOGGER.error("framework_release_preflight_failed", extra={"error_type": type(exc).__name__})
@@ -104,6 +110,30 @@ class FrameworkWorkerCapabilities:
             "framework_release_revision": capabilities.release_reference.source_revision,
             "framework_release_sha256": capabilities.release_reference.archive_sha256})
         return capabilities
+
+    def with_controlled_case_execution(self, *, enabled: bool, governed_tools_enabled: bool):
+        """Explicit server capability, independent of new admission and policy.
+
+        Preserve all artifact/format fields. Enumerate this implemented chain;
+        a future writer must not inherit permission merely by gaining a field.
+        """
+        if not enabled:
+            return self
+        if self.release_reference is None or not self.deepagents_available or not governed_tools_enabled:
+            raise ValueError("Controlled case execution requires verified release, checkpoint runtime and tool governance")
+        configured = replace(self, controlled_case_available=True,
+            controlled_case_settlement_admission_available=True, controlled_case_settlement_available=True,
+            controlled_case_approval_claim_available=True, controlled_case_approval_delivery_available=True,
+            controlled_case_approval_state_available=True, controlled_case_approval_progress_available=True,
+            controlled_case_approval_repark_available=True, controlled_case_approval_generation_available=True,
+            controlled_case_approval_successor_available=True, controlled_case_approval_result_available=True,
+            controlled_case_approval_finalization_available=True, controlled_case_approval_assessment_available=True,
+            controlled_case_approval_settlement_available=True, controlled_case_approval_expiry_observation_available=True,
+            controlled_case_approval_settlement_recovery_available=True)
+        LOGGER.info("framework_controlled_case_execution_configured", extra={"runtime_kind": "langgraph",
+            "framework_release_revision": self.release_reference.source_revision,
+            "framework_release_sha256": self.release_reference.archive_sha256})
+        return configured
 
     def require_release(self, binding: RuntimeBinding) -> None:
         if binding.release_reference is not None and binding.release_reference != self.release_reference:
