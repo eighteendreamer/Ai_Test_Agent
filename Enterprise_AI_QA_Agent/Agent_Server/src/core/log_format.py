@@ -49,6 +49,7 @@ DIAGNOSTIC_FIELDS = (
     "case_item_status", "case_expected_states",
     "event_count", "inserted_count",
     "permission_pattern_count",
+    "filesystem_boundary",
 )
 
 

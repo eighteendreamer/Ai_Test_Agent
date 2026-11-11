@@ -451,20 +451,6 @@ class DeepAgentRuntimeAdapter:
                 "DA-E2 read-only filesystem requires Deep Agents filesystem APIs."
             ) from exc
 
-        if _schema_only:
-            from deepagents.backends.protocol import BackendProtocol
-
-            # FilesystemMiddleware selects FilesystemState only for StateBackend
-            # (or a Composite containing one). Original project/Skills backends
-            # are physical, so an inert base protocol preserves AgentState and
-            # exposes no file implementation. StateBackend would add a channel.
-            project_backend = BackendProtocol()
-        else:
-            project_backend = build_read_only_filesystem_backend(
-                root,
-                max_file_size_mb=read_only_max_file_size_mb,
-                max_output_chars=read_only_max_output_chars,
-            )
         permissions = [
             FilesystemPermission(
                 operations=["read", "write"],
@@ -490,6 +476,21 @@ class DeepAgentRuntimeAdapter:
         # reuse this list, including recursive ls/glob/grep result filtering.
         logger.info("framework_filesystem_permissions_configured", extra={
             "permission_pattern_count": len(permissions[0].paths)})
+        if _schema_only:
+            from deepagents.backends.protocol import BackendProtocol
+
+            # FilesystemMiddleware selects FilesystemState only for StateBackend
+            # (or a Composite containing one). Original project/Skills backends
+            # are physical, so an inert base protocol preserves AgentState and
+            # exposes no file implementation. StateBackend would add a channel.
+            project_backend = BackendProtocol()
+        else:
+            project_backend = build_read_only_filesystem_backend(
+                root,
+                max_file_size_mb=read_only_max_file_size_mb,
+                max_output_chars=read_only_max_output_chars,
+                read_denied_paths=tuple(permissions[0].paths),
+            )
         backend = project_backend
         middleware = [
             *planning_middleware,

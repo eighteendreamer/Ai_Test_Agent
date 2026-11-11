@@ -13270,3 +13270,45 @@ TDD真实小样本为本地临时secrets及credentials目录中的archive/restri
 整体剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计；本轮不以局部文件规则或此前正式CLI单例通过宣称全系统完成。
 
 §247静态出口：最终当前字节实际`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`均exit0，No broken requirements found。ruff／mypy模块均缺失，未安装未运行；未跑全前后端构建、真实供应商或生产代码审查。当前五文件具备限定提交条件，原v3／全部日志排除，未推送或建PR。
+
+### §247 提交后交付闭环
+
+五文件已实际提交2bb82388902d7c825faf056a0f6e213c878befbc（【fix】限制只读审查访问拒绝目录的后代）。对应v4 D／§7.3／§12.2 → §247 → runtime_adapter原权限配置与日志、新边界测试及route-controls → 7完整模块216通过、静态三项exit0 → 该commit。提交后index为空，原v3 hash不变、日志未提交，不推送／PR；隐藏路径和根内别名当时尚未关闭的事实保留，继续下节修复，不把此子步当完整D完成。
+
+### §248 统一底层路径边界的隐藏目录与根内别名拒绝
+
+对应v4 D／§7.3／§12.2，续接§247真实隐藏路径探针。开始前已说明范围：原read_only_backend、harness传参、有限日志字段、新官方图测试、route-controls与本记录；无依赖／公开API／持久格式变更，不扩展目录授权或启生产路由。原v3草稿hash再次核对不变，保留在未提交区。
+
+这是文件权限落点缺失，不能继续堆点目录模式：固定0.7.13的middleware/filesystem.py::_check_fs_permission只用请求路径＋BRACE|GLOBSTAR，默认不匹配点目录，也不检查真实链接目标。参考位置 → 问题 → 采用方式：同版本backends/filesystem.py::_resolve_path保留原虚拟根解析／越根检查，_to_virtual_path约228行被ls／glob及_python_search共同调用，后者在fp.open前转换虚拟路径 → 请求文本检查不足以约束实际资源 → 原受限backend在这两个统一出口复核请求与解析后的虚拟路径及祖先。wcmatch已是固定SDK依赖，直接复用compile／match并加DOTGLOB，不安装新包、不修改SDK、无四工具复制过滤器或新调度／恢复分支。代码按规则标注固定信源与无上游对应的具体缺口。
+
+harness仍用同一16模式列表，构建backend时传只读tuple，根图和researcher复用同一个受限backend；没有另一份手写文件名策略。直接构建backend的原调用者默认空列表，签名向后兼容；全局搜索实现／消费方已核对，正式harness总是显式传列表，schema-only仍是无文件实现的BackendProtocol，不构建或解析项目文件。拒绝直读／基础目录由上游OSError契约返回错误；枚举按上游捕获ValueError的既有路径过滤，日志framework_filesystem_read_denied只携带filesystem_boundary=requested|resolved，formatter白名单同步，不记录路径或正文。
+
+新增test_code_review_resolved_file_boundaries来自§247实测路径：secrets/.hidden、.hidden/secrets、.secrets，外加中性目录／文件symlink及Windows junction指向根内secrets。固定官方图实际root四入口24项、真实researcher四入口20项，共44项；原§247源码下33 failed、11 passed／35.82秒／exit1（resolved-boundary-red.log），其中读私有正文和枚举私有文件的证据均保留。11原通过不抹掉33失败。统一出口后同44项44 passed／14.19秒／exit0，未忽略framework_messages、tool status、事件或原文件不变断言。
+
+再补同步／异步各两项：Path.open拦截器证明受限正文在读取前就被拒绝，read／grep／glob／ls保留公开正例；公开.github文件／安全别名仍可读，隐藏祖先中的拒绝别名即便解析到公开目标也不能获权；日志两种boundary及不输出路径／正文均核验。最终8个完整文件一次264 passed／31.39秒／exit0，无skip/deselect/warning，见resolved-boundary-regression.log。该8文件是§247原7文件＋新48项模块，不把216和264重复累计。Windows所有新旧symlink／junction场景实际运行通过。
+
+实际本地完整命令（cwd Agent_Server，E:\MiniConda3\envs\Agent\python.exe）：`-m pytest tests/test_code_review_resolved_file_boundaries.py tests/test_code_review_file_boundaries.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_turn_context.py tests/test_framework_project_context.py tests/test_code_review_skills.py tests/test_code_review_ssh_source.py tests/test_agent_task_monitor.py -q -rs --tb=short`。证据是固定官方图／本地文件／确定性模型，SSH仍原WSL本地shell替身，不是外部SSH／真实供应商／PG恢复或独立CLI。
+
+真实数据库消费回归先只读确认本机PG SELECT 1。两次启动前可用内存低于本轮800MiB预留，均在创建容器前exit1；这两次不是pytest失败或skip，第二次完整原输出在service-start.log，第一次输出在工具执行记录，不倒填原始文件。用户随后回复已释放，复核可用约3GiB／实际3115819008字节，才创建自有Redis 1acf9c9feaeb56e88ad59ebc1a2ca6c3cb8ac17e618be0db99311633ad9343c3（qa-file-boundary-redis-80a10adb36d4），固定缓存镜像、loopback16379、128MiB／0.25CPU、只读root／tmpfs无卷。首次PING早于Redis ready，连接关闭导致start脚本exit1；原容器仍running、非OOM，读取其Ready日志后只重查原端点PING成功，没有再创建容器／循环重启。启动失败原件和owned-redis.json均保留。未启动完整API或RustFS，未操作用户IDE或共享服务。
+
+设置RUN_LIVE_POSTGRES_TESTS=1、DATABASE__REDIS_URL=本轮loopback16379后，实际启动`-m pytest tests/test_framework_approval_result_reconstruction.py tests/test_framework_cognitive_limits.py -q -rs --tb=short`，当前尚未取得终态；不可将264项局部绿色或§246-6历史绿色代替其结果。后续按真实终态、服务收尾和提交状态追加。static当前字节compileall／pip check／diff-check均实际exit0，No broken requirements found；ruff／mypy仍缺失未运行，全量前后端／部署构建未运行。
+
+本节关闭的是已捕获静态隐藏路径／根内符号链接与junction别名样本，不建立恶意并发改写／硬链接同inode的OS沙箱承诺；这些未验场景保留。完整D仍需真实固定项目的证据引用、问题质量版本基线、完整恢复／流式／取消与资源清理；其它模式、真实供应商、E4仍未完成。整体goal保持active，剩余粗估4–8周有效开发与验收，外部等待另计。
+
+### §248 集成终态、资源收尾与限定提交出口
+
+原session43403实际exit0，两个完整集成文件共33 passed／85.16秒／无skip、deselect、warning。命令和真实资源见上文，日志resolved-boundary-postgres.log。它们验证官方框架／SDK到本地合成HTTP、真实隔离PG表与checkpoint、只读原生终态拓扑及严格messages/proof、审批恢复后的认知配额；不是付费供应商、独立生产CLI、固定业务项目或完整D质量基线。当前10份唯一完整文件=264+33=297 passed，未重复计算§247的216或44项目标；全部均在本节最终产品源码下运行，final-audit.json保存日志SHA256、当前代码／测试字节与固定依赖版本，不把事后摘要冒称预先冻结的制品。
+
+`services.py cleanup`先核确切自有Redis的ID／name／image／task与purpose标签、loopback16379、read-only／tmpfs／无卷，才stop／rm该ID。实际exit0，随后inspect expected-absent；shared_before／after均原bigdata-major、Memgraph同ID且running=true。没有pytest／API／Worker进程残留。首次立即PING失败和两次资源预留失败均保留，不将其删除或视为pytest通过。当前未创建RustFS或操作共享服务／时钟。
+
+收尾审阅发现本轮运维脚本记录完整docker inspect过宽，曾包含共享容器配置元数据；当即告知用户，并将该脚本及owned-redis.json改为只保存身份、指定qa标签、状态、端口／资源限制和命令结果，删除环境变量／启动配置等无关元数据，不输出其值、不提交日志。final-audit逐条确认成功inspect的Config仅含指定Labels；原命令exit及相关失败原件保留，未用敏感配置作为测试证据。这个收尾改动仅在未提交日志区，不改变产品测试字节。
+
+另有只读盘点事实：共享PG当前匹配agent_test_%的表201个，fence_test_%／model_policy_%的schema共5个。没有本轮前快照或确切归属证据，不把它们称为本轮新建残留，也不声称共享库零残留；未删除任何未归属对象。原pytest fixture的定向teardown均完成，没有teardown error；全库资源归属／清点仍是独立剩余出口。
+
+当前最终字节再次实际compileall／pip check均exit0，No broken requirements found；git diff --check通过。ruff／mypy未安装未运行，无前后端全量／wheel／部署构建；本次没有新的生产路由、schema写者、依赖升级或外部调用。原v3草稿hash仍不变，日志／运维脚本不暂存。仅原backend、harness传参、日志字段、新48项测试、route-controls及本记录六文件具备提交条件，拟【fix】统一只读文件真实路径的权限边界。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§7.3／§12.2 → §248 | 原read_only_backend两上游路径出口及共同祖先规则；runtime_adapter共用路径tuple；有限日志；新resolved-file-boundaries及route-controls | 真实官方图44项先33红／11绿→44绿；扩展48项纳入本地8文件264绿；真实PG／Redis两完整文件33绿；唯一10文件297 passed，无skip；静态三项exit0；自有Redis已精确清理 | 已捕获隐藏路径、根内symlink／junction样本验证；不代表OS沙箱／完整D；六文件拟fix提交，实际SHA在提交后闭环追加 |
+
+后续仍按v4整体范围推进，真实固定项目的质量集与证据引用、代码审查完整生产入口／流式／恢复／取消、其它模式与E4尚未完成；不把当前子步或局部297项当全系统完成。整体goal继续active，剩余粗估仍4–8周有效开发与验收，外部等待另计。
