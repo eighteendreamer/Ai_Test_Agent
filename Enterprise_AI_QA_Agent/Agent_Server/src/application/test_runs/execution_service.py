@@ -119,9 +119,13 @@ class TestRunExecutionService:
         self._observability = observability_service
         self._agent_adapter: AgentCaseExecutionAdapter | None = None
         self._controlled_case_approval_dispatcher = None
+        self._controlled_case_initial_dispatcher = None
 
     def set_controlled_case_approval_dispatcher(self, dispatcher) -> None:
         self._controlled_case_approval_dispatcher = dispatcher
+
+    def set_controlled_case_initial_dispatcher(self, dispatcher) -> None:
+        self._controlled_case_initial_dispatcher = dispatcher
 
     def set_agent_execution_adapter(self, adapter: AgentCaseExecutionAdapter) -> None:
         self._agent_adapter = adapter
@@ -135,8 +139,29 @@ class TestRunExecutionService:
         payload: RunItemExecuteRequest,
         *,
         _approval_decision: ApprovalDecisionRequest | None = None,
-    ) -> TestCaseResultRecord | RunItemApprovalPending:
+    ) -> TestCaseResultRecord | RunItemApprovalPending | AgentTaskAccepted:
         execution_clock = monotonic()
+        dispatcher = self._controlled_case_initial_dispatcher
+        submission, capabilities, enabled = dispatcher.capture_case_submission() if dispatcher is not None else (None, None, False)
+        formal_initial = False
+        if submission is not None:
+            original = await dispatcher.find_case_submission_receipt(item_id, lease_token=payload.lease_token,
+                submission=submission, capabilities=capabilities)
+            if original is not None:
+                if payload.approval_id:
+                    raise ValueError("Formal case decisions require the dedicated approval endpoint")
+                return original
+            if enabled and not payload.approval_id:
+                current = await self._runs.get_item(item_id)
+                candidate_run = await self._runs.get_record(current.run_id)
+                candidate_attempt = await self._runs.get_latest_attempt(item_id)
+                formal_initial = (submission.selects_mode(candidate_run)
+                    and not (candidate_attempt is not None and candidate_attempt.checkpoint_key == CHECKPOINT_KEY
+                        and candidate_attempt.checkpoint_version > 0))
+                if formal_initial:
+                    submission.require_new_admission(capabilities)
+                logger.info("test_run_case_initial_route_selected", extra={"run_id": candidate_run.id,
+                    "run_item_id": item_id, "formal_initial": formal_initial, "new_turns_enabled": enabled})
         if (getattr(self._runs, "supports_atomic_approval_wait", False) or self._agent_adapter is not None) and not payload.approval_id:
             current = await self._runs.get_item(item_id)
             if self._agent_adapter is not None and current.result_id:
@@ -165,10 +190,16 @@ class TestRunExecutionService:
                     approval_id=current.approval_id, tool_job_id=current.tool_job_id,
                     session_id=session_id, summary=summary,
                 )
-        item = await self._runs.start_item(
-            item_id,
-            RunItemLeaseRequest(lease_token=payload.lease_token),
-        )
+        options = {"formal_initial": True} if formal_initial else {}
+        try:
+            item = await self._runs.start_item(item_id, RunItemLeaseRequest(lease_token=payload.lease_token), **options)
+        except ValueError:
+            if formal_initial:
+                original = await dispatcher.find_case_submission_receipt(item_id, lease_token=payload.lease_token,
+                    submission=submission, capabilities=capabilities)
+                if original is not None:
+                    return original
+            raise
         if item.status == "blocked" and item.result_id:
             result = await self._runs.get_result(item.result_id)
             if result.actual.get("business_execution_started") is False and result.actual.get("environment_restriction"):
@@ -189,8 +220,6 @@ class TestRunExecutionService:
             lease_token=payload.lease_token,
             latest_attempt=latest_attempt,
         )
-        case = await self._cases.get_case(item.case_id)
-        version = await self._cases.get_version(item.case_version_id)
         heartbeat_errors: list[str] = []
         resource_heartbeat_errors: list[str] = []
         resource_leases: list[ResourceLease] = []
@@ -206,6 +235,12 @@ class TestRunExecutionService:
             )
         )
         try:
+            if formal_initial:
+                return await self._execute_with_lease_watch(monitors=[heartbeat_task], run=run, item=item,
+                    attempt_id=latest_attempt.id, operation=lambda: dispatcher.submit_case_execution(item.id,
+                        lease_token=payload.lease_token, submission=submission, capabilities=capabilities))
+            case = await self._cases.get_case(item.case_id)
+            version = await self._cases.get_version(item.case_version_id)
             try:
                 trusted_context_bundle = {} if run.execution_strategy == "agent" else await self._trusted_case_context(
                     run=run,
@@ -482,15 +517,17 @@ class TestRunExecutionService:
                     pass
             await self._release_execution_resources(resource_leases)
 
-    async def _execute_with_lease_watch(self, *, monitors: list[asyncio.Task], **kwargs):
+    async def _execute_with_lease_watch(self, *, monitors: list[asyncio.Task], operation=None, **kwargs):
         # Same FIRST_COMPLETED ownership pattern as RedisTaskWorker._run_handler.
         # Do not start a runner if ownership was lost during admission/approval.
         if any(task.done() for task in monitors):
             raise RuntimeError("Execution lease heartbeat stopped before runner admission")
-        adapter = self._agent_adapter if kwargs["run"].execution_strategy == "agent" else self._adapter
-        if adapter is None:
-            raise CaseExecutionBlockedError("Agent execution adapter is not configured")
-        execution = asyncio.create_task(adapter.execute(**kwargs))
+        if operation is None:
+            adapter = self._agent_adapter if kwargs["run"].execution_strategy == "agent" else self._adapter
+            if adapter is None:
+                raise CaseExecutionBlockedError("Agent execution adapter is not configured")
+            operation = lambda: adapter.execute(**kwargs)
+        execution = asyncio.create_task(operation())
         try:
             done, _ = await asyncio.wait({execution, *monitors}, return_when=asyncio.FIRST_COMPLETED)
             if any(task in done for task in monitors):

@@ -278,7 +278,8 @@ async def save_test_run_item_checkpoint(
 
 @router.post(
     "/run-items/{item_id}/execute",
-    response_model=RunItemApprovalPending | TestCaseResultRecord,
+    response_model=RunItemApprovalPending | TestCaseResultRecord | AgentTaskAccepted,
+    responses={202: {"model": AgentTaskAccepted}},
 )
 async def execute_test_run_item(
     item_id: str,
@@ -286,10 +287,17 @@ async def execute_test_run_item(
     request: Request,
 ):
     try:
-        return await request.app.state.test_run_execution_service.execute_item(
+        result = await request.app.state.test_run_execution_service.execute_item(
             item_id,
             payload,
         )
+        if isinstance(result, AgentTaskAccepted):
+            logger.info("test_run_item_initial_admission_accepted", extra={"run_item_id": item_id, "task_id": result.task.id})
+            return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=result.model_dump(mode="json"))
+        return result
+    except TaskDeferred as exc:
+        logger.warning("test_run_item_initial_admission_deferred", extra={"run_item_id": item_id, "defer_reason": str(exc)})
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except (KeyError, ValueError, RuntimeError) as exc:
         raise _http_error(exc) from exc
 

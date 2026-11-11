@@ -37,17 +37,37 @@ class ControlledCaseSubmission:
         self._sessions, self._store = session_service, session_store
         self._admission, self._runtime, self._loader = admission, runtime, submission_loader
 
-    async def submit(self, item_id, *, lease_token, capabilities) -> AgentTaskRecord:
-        receipt = await self._admission.find_receipt(item_id, lease_token=lease_token, capabilities=capabilities)
-        if receipt is not None:
-            return receipt
+    async def find_receipt(self, item_id, *, lease_token, capabilities):
+        return await self._admission.find_receipt(item_id, lease_token=lease_token, capabilities=capabilities)
+
+    @staticmethod
+    def _initial_attempt(attempt):
+        return (attempt is not None and attempt.checkpoint_version == 0 and attempt.checkpoint_key is None
+            and not attempt.checkpoint_payload and attempt.checkpoint_at is None and attempt.recovered_from_attempt_id is None)
+
+    def selects_mode(self, run):
+        # Routing does not certify an Attempt. Unknown/recovered originals must
+        # reach the strict preparation contract, not become a legacy execution.
+        return self._loader is not None and run.execution_strategy == "agent" and run.mode_key in self._loader.mode_keys
+
+    @staticmethod
+    def require_new_admission(capabilities):
         if capabilities is None or not capabilities.controlled_case_available:
             raise TaskDeferred("framework_case_execution_unavailable")
         if capabilities.controlled_case_checkpoint_max_version < 1:
             raise TaskDeferred("framework_case_checkpoint_format_unavailable")
+
+    async def submit(self, item_id, *, lease_token, capabilities, new_admission_allowed=None) -> AgentTaskRecord:
+        receipt = await self.find_receipt(item_id, lease_token=lease_token, capabilities=capabilities)
+        if receipt is not None:
+            return receipt
+        self.require_new_admission(capabilities)
+        if new_admission_allowed is not None and not new_admission_allowed():
+            raise TaskDeferred("framework_case_initial_admission_disabled")
         scope = {"run_item_id": item_id, "operation": "formal_initial_submission", "automatic_replay": False}
         try:
-            receipt = await self._prepare_and_submit(item_id, lease_token, capabilities, scope)
+            options = {"new_admission_allowed": new_admission_allowed} if new_admission_allowed is not None else {}
+            receipt = await self._prepare_and_submit(item_id, lease_token, capabilities, scope, **options)
         except asyncio.CancelledError:
             # An Admission thread may have committed. Preserve its original
             # intent; cancellation is not evidence that SQL rolled back.
@@ -58,7 +78,7 @@ class ControlledCaseSubmission:
             # Another candidate may have committed during material loading or
             # won admission. Only the original locked receipt can settle this;
             # a miss never permits a different engine or a second execution.
-            receipt = await self._admission.find_receipt(item_id, lease_token=lease_token, capabilities=capabilities)
+            receipt = await self.find_receipt(item_id, lease_token=lease_token, capabilities=capabilities)
             if receipt is None:
                 logger.warning("controlled_case_initial_preparation_failed", extra={**scope,
                     "error_type": type(exc).__name__})
@@ -70,15 +90,13 @@ class ControlledCaseSubmission:
             "task_id": receipt.id, "session_id": receipt.session_id, "binding_id": receipt.runtime_binding.binding_id})
         return receipt
 
-    async def _prepare_and_submit(self, item_id, lease_token, capabilities, scope):
+    async def _prepare_and_submit(self, item_id, lease_token, capabilities, scope, *, new_admission_allowed=None):
         scope["recovery_reason"] = "formal_source"
         item = await self._runs.get_item(item_id)
         run = await self._runs.get_record(item.run_id)
         attempt = await self._runs.get_latest_attempt(item.id)
         if (run.execution_strategy != "agent" or item.status != "running" or item.lease_token != lease_token
-            or attempt is None or attempt.status != "running" or attempt.lease_token != lease_token
-            or any((attempt.checkpoint_version, attempt.checkpoint_key, attempt.checkpoint_payload,
-                attempt.checkpoint_at, attempt.recovered_from_attempt_id))):
+            or not self._initial_attempt(attempt) or attempt.status != "running" or attempt.lease_token != lease_token):
             raise ValueError("Initial preparation requires its unstarted original formal execution")
         detail = await self._runs.get_execution_detail(run.id, item.id, attempt.id, supplied_run=run)
         version = await self._cases.get_version(item.case_version_id)
@@ -128,5 +146,6 @@ class ControlledCaseSubmission:
         command = AgentTaskCommandV2.model_validate({**command.model_dump(mode="json"), "schema_version": 2,
             "operation": "case_execute", "runtime_binding": prepared.binding, "case_execution_input": asset})
         scope["recovery_reason"] = "atomic_admission"
+        options = {"new_admission_allowed": new_admission_allowed} if new_admission_allowed is not None else {}
         return await self._admission.submit(command, lease_token=lease_token,
-            model_budget=prepared.model_budget, new_session=session)
+            model_budget=prepared.model_budget, new_session=session, **options)

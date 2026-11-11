@@ -76,7 +76,7 @@ class AgentTaskDispatcher:
                  framework_model_calls=None, framework_native_reader=None,
                  framework_submission_preparer=None, framework_submission_loader=None,
                  controlled_case_settlements=None, controlled_case_runtime=None,
-                 controlled_case_approval_submission=None):
+                 controlled_case_approval_submission=None, controlled_case_submission=None):
         if framework_submission_preparer is not None and framework_submission_loader is not None:
             raise ValueError("Configure either a captured preparer or an async material loader, not both")
         self._settings = settings
@@ -85,6 +85,7 @@ class AgentTaskDispatcher:
         self._resources = resources
         self._framework_capabilities = framework_capabilities
         self._controlled_case_approval_submission = controlled_case_approval_submission
+        self._controlled_case_submission = controlled_case_submission
         self._framework_model_calls = framework_model_calls
         self._framework_native_reader = framework_native_reader
         # Explicit composition only. No production caller installs this port
@@ -381,6 +382,26 @@ class AgentTaskDispatcher:
             task,
             "Headless 任务已接收，执行状态请查看编排轨迹。",
         )
+
+    def capture_case_submission(self):
+        """Capture the same initial port/capabilities before the first await."""
+        return (self._controlled_case_submission, self._framework_capabilities,
+            self._settings.deep_agents.new_turns_enabled)
+
+    async def find_case_submission_receipt(self, item_id, *, lease_token, submission, capabilities):
+        task = await submission.find_receipt(item_id, lease_token=lease_token, capabilities=capabilities)
+        return await self._accept_case_submission(task) if task is not None else None
+
+    async def submit_case_execution(self, item_id, *, lease_token, submission, capabilities):
+        task = await submission.submit(item_id, lease_token=lease_token, capabilities=capabilities,
+            new_admission_allowed=lambda: self._settings.deep_agents.new_turns_enabled)
+        return await self._accept_case_submission(task)
+
+    async def _accept_case_submission(self, task):
+        self._record_submission(task)
+        LOGGER.info("agent_case_initial_submission_accepted", extra={"task_id": task.id,
+            "run_id": task.run_id, "run_item_id": task.run_item_id, "session_id": task.session_id})
+        return await self._accepted(task, "运行条目已受理，等待执行结果。")
 
     async def submit_case_approval(self, item_id, approval_id, payload) -> AgentTaskAccepted | None:
         """Admit a formal decision on the original Task; never resume its graph."""

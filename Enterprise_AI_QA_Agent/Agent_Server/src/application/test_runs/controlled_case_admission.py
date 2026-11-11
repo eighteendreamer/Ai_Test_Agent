@@ -8,6 +8,7 @@ do not create a queue, claim a Worker lease or invoke the graph here.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from copy import deepcopy
 import json
 import logging
@@ -50,7 +51,8 @@ class ControlledCaseAdmission:
             raise ValueError("Controlled case admission requires stores in the same PostgreSQL database configuration")
 
     async def submit(self, command: AgentTaskCommandV2, *, lease_token: str,
-                     model_budget: FrameworkModelBudget, new_session: SessionRecord | None = None) -> AgentTaskRecord:
+                     model_budget: FrameworkModelBudget, new_session: SessionRecord | None = None,
+                     new_admission_allowed: Callable[[], bool] | None = None) -> AgentTaskRecord:
         # frozen=True does not freeze nested JSON. Capture before yielding to a
         # thread, then use the strict readers rather than caller object aliases.
         original = command.case_execution_input or command.case_execution_reference
@@ -64,6 +66,8 @@ class ControlledCaseAdmission:
             command = AgentTaskCommandV2.model_validate(command.model_dump(mode="json", warnings="error"))
             budget = FrameworkModelBudget.model_validate(model_budget.model_dump(mode="json", warnings="error"))
             options = {"new_session": deepcopy(new_session)} if new_session is not None else {}
+            if new_admission_allowed is not None:
+                options["new_admission_allowed"] = new_admission_allowed
             receipt, reused = await asyncio.to_thread(self._submit_sync, command, lease_token, budget, audit, **options)
         except asyncio.CancelledError:
             # Cancelling to_thread's waiter does not cancel its SQL transaction.
@@ -144,7 +148,8 @@ class ControlledCaseAdmission:
             capabilities.require_model_ledger_format("budget", budget.model_dump(mode="json"))
             return command, budget, delivery
 
-    def _submit_sync(self, command, lease_token, budget, audit, *, new_session=None, receipt_only_delivery=None):
+    def _submit_sync(self, command, lease_token, budget, audit, *, new_session=None, receipt_only_delivery=None,
+                     new_admission_allowed=None):
         if command.operation != "case_execute" or command.case_execution_input is None:
             raise ValueError("Controlled case admission accepts only case_execute commands")
         asset, binding = command.case_execution_input, command.runtime_binding
@@ -285,6 +290,9 @@ class ControlledCaseAdmission:
             self._runs._validate_lease(item, lease_token, now, {"running"})
             if budget.deadline_at <= now:
                 raise ValueError("Controlled case model budget deadline has expired")
+            audit["recovery_reason"] = "new_initial_admission"
+            if new_admission_allowed is not None and not new_admission_allowed():
+                raise TaskDeferred("framework_case_initial_admission_disabled")
             audit["recovery_reason"] = "atomic_write"
             cur.execute(f"""INSERT INTO {self._tasks._tasks}
                 (id,session_id,operation,turn_id,project_id,request_id,trace_id,run_id,run_item_id,

@@ -1565,6 +1565,28 @@ Session，沿同步输入编排、原release loader和Runtime.prepare_input冻�
 及公开start继续原行为。两store共用纯事实规则，PG继续原锁序。读回原启动不等于
 正式受理或执行权限，后续仍须原Admission和Worker双所有权检查。本节未安装新路由。
 
+#### 正式首次受理的原 HTTP 消费链（§246-2）
+
+原Dispatcher可显式安装ControlledCaseSubmission。ExecutionService在首await前
+捕获同一端口/能力/新接入标志；先查经原Admission锁内核验的回执，已有原件不受
+关闭新接入或当前材料不可用影响。没有原件时，按显式模式选择正式准备，已知旧
+Agent checkpoint仍由旧处理验证；未知/继承状态不能因不合法而降级为旧业务结果。
+
+正式新意图继续原start_item环境检查，仅服务端显式使用formal_initial；原心跳和
+FIRST_COMPLETED/取消清理监护材料准备及受理。准备异常/defer在旧“业务结果完成”
+分支之外传播，不伪造blocked/error结果。并发start或受理冲突后只读回同原受理。
+
+new_turns_enabled仍控制新意图；原Admission在所有可能等待的来源/预算/owner锁、
+数据库时钟/lease/deadline校验后、Task INSERT前核同一服务端谓词。候选Session、
+事件、owner/预算与outbox同事务回滚；不重复检查SQL、不刷新捕获的能力，不中断
+已经受理或在途执行。该谓词不进入Task wire或公共DTO。
+
+`POST /run-items/{item_id}/execute`继续200返回原pending/result；正式公共回执为
+202 AgentTaskAccepted，OpenAPI同步，权限/格式/关闭新接入的defer为503并记录原因。
+回执的输入/租约不外露，父历史不成为正式输入。当前agent_web没有execute入口消费方，
+已有审批使用同一AgentTaskAccepted类型。本节显式HTTP组合的真实PG/Redis/制品与
+替身证据见§246-2；main默认装配、真实CLI任务、供应商/领域Runner及E3/E4另行验收。
+
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。

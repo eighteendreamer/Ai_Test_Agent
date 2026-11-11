@@ -12890,3 +12890,73 @@ scope-green原session14225实际exit0，完整 **19 passed／69.61秒**，无ski
 | E/C；§7.3、§8.1、§12.1 → §246-1 | 原run_store/RunService、formally scoped start与新formal_start_receipt；route-controls | 实际材料故障后启动读回3红/11绿；首版16绿因范围过宽未交付；scope16红/2绿→19绿；最终15完整文件647通过、静态3项通过 | 上层Dispatcher/ExecutionService/main首次受理安装、HTTP202/前端及实际CLI、固定目标环境/供应商/领域Runner/E3/E4仍待接或验收；归独立5文件`【fix】限定正式首次准备的原启动回执读回`，实际SHA以Git及交付报告为准 |
 
 本子步具限定提交出口：提交前核status/diff/五文件暂存，新测试仅确切路径force-add，日志/原v3排除；v3 SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。不推送/建PR。没有停止/改时钟或服务、重置运行条目、捐赠lease/创建调度层、启生产路由/升级依赖/付费调用。下一步继续原首次受理接入：原回执先于start/材料，按服务端选定的新路由显式使用formal_initial，同一能力快照进入原准备/受理，保留原环境启动检查与心跳；并发受理或准备失败不落成伪业务终态。整体goal继续active；全项目剩余粗估4–8周有效开发/验收，外部环境等待另计。
+
+### §246-2 原 ExecutionService／Dispatcher／HTTP 的正式首次受理
+
+续接§246-1实际提交159b531813918c9e86ba5346438026307c3200c7，上一轮为实质进展。当前仅原v3草稿且hash未变，无测试残留。本轮仍对应v4 E/C、§7.3/§8.1/§9/§12.1：以§245-3准备服务、§246-1显式原start读回为基础，真正接通既有execute HTTP链路；不因子步或框架替身回归宣称整个系统完成。
+
+修改前范围：原ControlledCaseSubmission/Admission、原Dispatcher/ExecutionService、run_management HTTP、新initial_http集成模块、route-controls和本记录。main/配置/CLI及生产默认开关不改，下一独立子步验收真实main装配/实际任务。全局搜索agent_web当前没有execute RunItem调用消费方，仅审批消费既有AgentTaskAccepted；本步同步已有HTTP/OpenAPI联合类型，不添加无调用的前端接口。后续实际运行页和浏览器验收仍保留。
+
+参考位置 → 问题 → 采用方式：原Dispatcher.submit_case_approval与_accepted已提供公共回执投影；原message提交在首await前捕获能力/提交后重查原回执 → 首次正式受理复用同一Dispatcher及原回执核验，不在HTTP/Worker之间另起任务体系。原ExecutionService._execute_with_lease_watch已有FIRST_COMPLETED和取消清理 → 正式准备复用该监护，将准备/受理失败置于旧“生成业务失败结果”的分支之外。原message准备在事务内复核new_turns_enabled → 正式Admission只在新意图写入前复核同一服务端谓词，既有回执不受关闭新接入影响，候选Session/事件随原事务回滚。不复制原恢复执行分支、不忽略messages、不新建调度层。
+
+先新增17项完整initial_http：真实原计划创建新claimed RunItem（含实际父Session/历史）、实际HTTP202与取消后重试、单次能力快照、writer/旧reader拒绝、材料故障非业务终态并用原start重试、三并发唯一Task/子Session、复用心跳监护、材料中/SQL入口关闭新接入、原件损坏拒绝、未选模式/关闭新接入保持原start及OpenAPI。真实隔离PG/Redis/制品验证与共享准备，配置/retrieval/planning/objects仍为明确替身；不发模型请求、不执行图/领域目标。测试仅显式私有端口组合以使红测进入原HTTP处理，不替换生产链路实现；产品源码尚未修改，先运行完整红测。
+
+首份完整红测原session41949实际exit1，**1 failed、16 errors／163.22秒**；不可作为17项有效目标红测。16项是本Agent新fixture误用不存在的PostgresSessionStore.append_message，schema项确实缺202。保留原日志/e2462-red-process-exit.json，产品未改；读取现有Store源码后，用既有update_status_and_append_messages_and_events(status=None,messages=...,events=[])构造真实父历史并断言写入成功，不替换或改产品以适配测试。重新完整fixture-red待真实终态。
+
+fixture-red原session88227实际exit1，完整 **15 failed、2 passed／159.61秒**，无setup/import/skip/deselect。真实请求未使用正式端口而进入旧adapter缺失分支、持久化blocked业务结果/HTTP200；OpenAPI缺202，能力/关闭路由/心跳/原件等新契约未进入，两个未选路保持原start的反例已通过。由真实HTTP结果确认装配缺口，不把旧blocked结果当正式模型执行失败。
+
+随后最小接线：Dispatcher显式可选端口，ExecutionService首await前捕获同一服务/能力/新接入标志；原回执先于start/当前材料，正式新意图按原模式/初始Attempt选择并显式formal_initial。原start竞争后只查同原回执；新准备沿原FIRST_COMPLETED/取消清理，放在旧业务失败完成分支之外，材料异常不生成伪结果。Submission复用原receipt/new-admission检查与唯一准备；原Admission在existing-only/幂等返回之后、新意图写入前复核服务端new_turns_enabled谓词（候选Session/事件随事务回滚），不刷新capabilities或停在途执行。HTTP兼容200两种旧结果，正式回执202，defer503及日志；公共Task仍不含Worker输入/租约。main/配置/CLI/前端未改，下一步跑同17项绿测。
+
+同17项完整绿测原session34800实际exit0，**17 passed／223.69秒**，无skip/deselect。提交前核查callback位置发现它仍早于budget/owner等可能等待的锁；为证明关闭新接入的最终写入边界，新增同真实HTTP参数budget：原freeze_submission取得实际预算锁后关闭服务端开关，要求Task写入前拒绝并回滚候选。先仅此新node运行guard-red，不把已通过17项代表该边界已获证明；产品此时未再改。
+
+guard-red精确新node实际 **1 failed／47.39秒、exit1**（session78104）：预算锁后关闭开关仍得到HTTP202，证明早期检查确实陈旧，非fixture问题；该命令为直接node，无-k/deselect，不代表完整模块运行。最小修复仅把原同一谓词检查移动到预算/owner及来源锁全部取得、原数据库clock/lease/deadline核验之后、首次Task INSERT之前，不新增重复SQL检查或fallback。幂等/原回执早已返回，不会因关新接入被停执行。补强三种关闭边界均核真实Task/owner/outbox/budget零残留；随后final-target完整18项待终态。
+
+final-target原session3252实际exit1，完整 **3 failed、15 passed／229.96秒**。三种关闭边界的503及无Task/子Session/业务结果已正确通过，但本Agent新增的残留计数helper取p.s.h.calls，实际模型账本在p.s.calls，导致断言阶段AttributeError；原输出保留，不归因产品/环境。读取既有helper的实际参数后，传真实settings与真实p.s.calls的只读视图，所有owner/outbox/budget零残留断言保持不变，并移除本新模块两个未用导入。产品字节未改；同完整18项final-fixture-green待终态。
+
+final-fixture-green原session35640实际exit0，完整 **18 passed／227.31秒**、无skip/deselect，产品维持检查点后移后的字节。继续审查首次选路发现can_prepare同时用“模式是否选择”和“Attempt是否可首次准备”判断，未知checkpoint/继承Attempt可能因返回false进入旧业务执行。为避免以旧blocked/error结果掩盖无法证明的新来源，新增两个真实PG故障状态HTTP反例，先直接节点routing-red；并补已知旧Agent checkpoint仍走原start的对照（此对照只证明选路，不宣称旧checkpoint内容通过执行验证）。完整模块将为21项。原正式Task/reservation查回仍先于任何选路，不改原件证明规则。
+
+routing-red两node实际 **2 failed／50.92秒、exit1**（session49994），两种状态均被旧“Agent adapter未配置”分支落成blocked结果/HTTP200；原日志保留。根因是将来源不合法误作模式不参与。修复只将Submission纯模式选择命名为selects_mode，ExecutionService仅把已知旧Agent的CHECKPOINT_KEY且version>0交回旧处理；已选中模式的未知/继承等状态继续原正式prepare严格拒绝，不增加恢复执行分支，不放宽_initial_attempt或原Admission。没有正式原件的继承来源仍须核实，不自动重冻结；该恢复出口不冒称完成。随后routing-green完整21项待终态。
+
+routing-green原session26161实际exit0，完整 **21 passed／256.72秒**，无skip/deselect；实际父Session历史隔离、三并发唯一受理、原件损坏/未知来源拒绝、单次能力快照、心跳及所有关闭边界均按本模块声明范围通过。开始e2462-consumers.py十九完整模块，每份独立pytest进程，无-k/-x/自动重试；PG=1/其它live=0/diagnostics=1、清UV，前置只读SELECT1/PING，前后src/tests原字节核验，源码/测试冻结至批次终态。未启动新服务、未改时钟/配置/依赖或调用付费/领域目标；固定目标全栈、main/实际CLI及E3/E4仍保留后续出口。
+
+### §246-2 完整回归、消费方核对与限定提交出口
+
+同一原unified session87450已实际 **exit0**，实际工具返回保留在e2462-consumers-process-exit.json；未因观察超时重启。Agent_Server cwd，各行命令均为`E:\MiniConda3\envs\Agent\python.exe -u -m pytest <完整文件> -q -rs --tb=short`。十九完整文件各自独立进程，无-k/-x、自动重试、skip/deselect或xfail：
+
+| 完整文件 | 本批实际结果 | exit |
+| --- | --- | --- |
+| tests/test_controlled_case_initial_http.py | 21 passed／254.70秒 | 0 |
+| tests/test_controlled_case_initial_submission.py | 10 passed／146.64秒 | 0 |
+| tests/test_controlled_case_initial_session.py | 26 passed／69.25秒 | 0 |
+| tests/test_controlled_case_admission.py | 59 passed／111.19秒 | 0 |
+| tests/test_formal_start_receipt.py | 19 passed／78.12秒 | 0 |
+| tests/test_controlled_case_approval_http.py | 19 passed／85.38秒 | 0 |
+| tests/test_controlled_case_execution_lease.py | 31 passed／65.96秒 | 0 |
+| tests/test_controlled_case_runtime.py | 36 passed／94.39秒 | 0 |
+| tests/test_controlled_case_dispatch.py | 29 passed／145.60秒 | 0 |
+| tests/test_controlled_case_approval_dispatch.py | 20 passed／180.49秒 | 0 |
+| tests/test_case_execution_service.py | 17 passed／7.04秒 | 0 |
+| tests/test_execution_resource_waiting.py | 7 passed／5.84秒 | 0 |
+| tests/test_test_run_lifecycle.py | 15 passed／7.93秒 | 0 |
+| tests/test_test_run_duration_transitions.py | 10 passed／6.43秒 | 0 |
+| tests/test_live_postgres_concurrency.py | 18 passed／35.42秒 | 0 |
+| tests/test_agent_v2_worker_contract.py | 353 passed／14.63秒 | 0 |
+| tests/test_framework_submission_loading.py | 17 passed／247.93秒 | 0 |
+| tests/test_framework_route_rollback.py | 24 passed／6.90秒 | 0 |
+| tests/test_controlled_case_task_input.py | 54 passed／27.89秒 | 0 |
+
+该批共 **785 passed**，target21已包含，不重复累计。e2462-consumers-audit.json从十九原日志逐项核计数/终态/原SHA256和真实总退出：src886原字节摘要仍b347238e5875839258fe9c70cf2bd976f2400350496a850965b46c766730134b，tests721仍8a5e5f1cbb4f4bef2c84dbae1721bf534efd51dcfe159523166e10941f7cfc99；每文件前后/批次结束/交付审计与冻结相同。全部既有已跟踪测试未改；AST核产品仅五文件的已声明方法，无删除方法。原失败和中间绿色日志仍全部保留，未用较早target绿色替代最终字节。
+
+跨层全局搜索execute_item、execute HTTP与联合类型：HTTP/OpenAPI已同步；ExecutionService的两个旧审批调用仍复用原路径，正式审批走既有专用入口；RedisExecutionDispatcher不把返回值当业务终态，随后重读run状态，未新增完成/重领分支。为覆盖此直接消费方，同冻结字节额外完整运行`tests/test_redis_execution_dispatcher.py -q -rs --tb=short`，实际 **3 passed／0.63秒、exit0**，为现有单元替身范围，无skip/deselect；e2462-extra-terminal.json及实际工具退出另存。故本轮最终共 **20份完整文件、788 passed**，与十九批的785分别列明，不叠加其他历史结果。
+
+静态实际运行`python -m compileall -q src tests`、`python -m pip check`、`git diff --check`，均exit0；pip明确No broken requirements found。Git输出LF→CRLF提示为工作树换行提示，没有将它计作错误，也不对源码换行改写。当前Agent环境find_spec再次确认ruff/mypy均不可用，未安装、未运行，不宣称lint/类型检查通过。没有pytest/multiprocessing测试残留进程。uv.lock原SHA256仍629844ef0f4a3e3bf278dc810dd26b0004569aa0fdbe142e4c99555e2250ce6d，未升级依赖。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C；§7.3、§8.1、§9、§12.1及H07 → §246-2 | 原Admission/Submission/Dispatcher/ExecutionService/execute HTTP；新initial_http21项；route-controls | 有效HTTP红15失败/2通过；预算锁红1失败；未知/继承来源红2失败；最终21绿；20完整文件788通过及三项静态exit0，全部原断言保留 | main显式装配/安全配置及实际CLI正式任务、固定目标环境、领域Runner/对象存储/供应商、逐模式/E3/E4仍待实现或验收；归独立八文件`【feat】接通正式用例首次HTTP受理与原事务校验`，实际SHA以Git和交付报告为准 |
+
+提交前限定八文件：上述五个产品文件、确切新initial_http测试、route-controls及本记录；仅新增测试按确切路径force-add，不纳入整个ignore目录。用户v3草稿SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，保持原样并排除；全部.codex-logs/诊断助手均不暂存。暂存逐文件比对当前/暂存blob、原日志hash与范围，提交后再核实际八文件/冻结源码/index。此前“未提交/进行中”是对应时点事实，保留不覆盖。
+
+本次新增HTTP证明真实隔离PG/Redis、原HTTP→原启动→制品/共享准备→原子受理；配置/检索/规划/对象仍是显式fixture替身，不执行模型、受控图或领域目标，不能当作E3、实际main/CLI任务或全系统验收。main当前仍仅安装消息loader及审批端口，正式writer工厂默认关闭，首次端口尚未装配；没有以私有测试组合冒称默认运行入口完成。对象存储上次就绪检查失败见§244，当前未重新启停或改配置，仍保留真实RustFS出口；时钟只读身份/PHC证据见§242，不据此推定倒退根因，本轮未操作时钟/chronyd。全量前后端、真实浏览器、真实供应商、领域Runner、双制品/一致备份恢复及E4未获本节通过。
+
+下一独立子步继续main/配置及实际CLI的正式任务装配与验收，保持未验收能力和生产默认关闭；复用同一Admission/Runtime/Runner，不新增调度层。整个v4 goal继续active，本节只完成限定HTTP消费子步。整体剩余仍粗估 **4–8周有效开发/验收**，外部环境/人工授权等待另计，不能给出已有完整系统的完成声明。
