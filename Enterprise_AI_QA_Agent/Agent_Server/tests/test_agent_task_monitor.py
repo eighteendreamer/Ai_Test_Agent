@@ -210,6 +210,33 @@ def test_diagnostic_formatter_never_formats_non_scalar_values():
     assert json.loads(rendered.split(" diagnostics=", 1)[1]) == {"error_type": "<unsupported>"}
 
 
+def test_diagnostic_formatter_preserves_scalar_settlement_lineage_without_private_values():
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+
+    class PrivateValue:
+        def __str__(self):
+            raise AssertionError("must not inspect a private value")
+
+        __repr__ = __str__
+
+    record = logging.LogRecord("test", logging.INFO, __file__, 1, "agent_case_settlement_admission_observed", (), None)
+    record.task_id = "original-task"
+    record.successor_task_id = "settlement-task"
+    record.successor_status = "queued"
+    record.automatic_replay = False
+    record.payload = PrivateValue()
+    ContextFilter().filter(record)
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
+    expected = {"task_id": "original-task", "successor_task_id": "settlement-task",
+        "successor_status": "queued", "automatic_replay": False}
+    assert json.loads(rendered.split(" diagnostics=", 1)[1]) == expected
+    record.successor_task_id = PrivateValue()
+    record.successor_status = PrivateValue()
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
+    assert json.loads(rendered.split(" diagnostics=", 1)[1]) == {**expected,
+        "successor_task_id": "<unsupported>", "successor_status": "<unsupported>"}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("alive,exitcode", [(True, None), (False, 3)])
 async def test_worker_gate_timeout_keeps_exception_and_reports_only_process_state(alive, exitcode):

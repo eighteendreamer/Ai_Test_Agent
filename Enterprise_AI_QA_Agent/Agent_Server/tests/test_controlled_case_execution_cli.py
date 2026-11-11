@@ -19,6 +19,7 @@ from redis.asyncio import Redis
 from src.infrastructure.model_config_store import MySQLModelConfigStore
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_task_queue import RedisTaskQueue
+from src.infrastructure.storage_utils import make_json_safe
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.core.config import FrameworkMessageSubmissionPolicy
 from src.schemas.model_config import ModelCapabilitiesOverride
@@ -34,6 +35,9 @@ from tests.test_execution_worker_cli import (
     wait_api,
 )
 from tests.test_framework_release_binding import current_source_release
+from tests.test_code_review_execution_cli import (
+    kill_review_at_gate, review_sql_gate, wait_review_expiry, wait_review_gate,
+)
 
 
 pytestmark = pytest.mark.skipif(
@@ -43,8 +47,9 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback"])
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
-    tmp_path, current_source_release,
+    tmp_path, current_source_release, boundary,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     rustfs_access_key = os.getenv("QA_LIVE_RUSTFS_ACCESS_KEY", "").strip()
@@ -65,6 +70,9 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
             settings.orchestration.agent_task_v2_consumer_group = "formal-case-" + uuid4().hex[:16]
             settings.orchestration.redis_task_block_ms = 100
             settings.orchestration.redis_task_reclaim_idle_ms = 1000
+            settings.orchestration.turn_execution_lease_seconds = 20
+            settings.orchestration.turn_execution_heartbeat_seconds = 2
+            settings.orchestration.resource_default_lease_seconds = 20
             settings.storage.rustfs_endpoint = "127.0.0.1:19000"
             settings.storage.rustfs_access_key = rustfs_access_key
             settings.storage.rustfs_secret_key = rustfs_secret_key
@@ -79,7 +87,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                 checkpoint_namespace="formal-case-cli:v2",
                 max_calls=8,
                 max_tokens=1_000_000,
-                deadline_seconds=300,
+                deadline_seconds=900,
             )
             settings.deep_agents.release_store = release_store
             settings.deep_agents.release_reference = reference_path
@@ -209,6 +217,35 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                     assert len(model_calls) == 1 and effects == [], (model_calls, effects)
 
                     completed = None
+                    approved_ids = []
+                    lost_task_id = None
+                    retained = None
+                    lost_identity = None
+
+                    def task_hashes(*, original_only=False):
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE run_item_id=%s ORDER BY id", (item["id"],))
+                            rows = [dict(row) for row in cur.fetchall()]
+                            if original_only:
+                                rows = [row for row in rows if row["id"] == lost_task_id]
+                                assert len(rows) == 1
+                                cur.execute(f"SELECT * FROM {settings.database.postgres_agent_attempt_table} WHERE task_id=%s ORDER BY id", (lost_task_id,))
+                                rows += [dict(row) for row in cur.fetchall()]
+                                cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table}_runtime WHERE binding_id=%s", (initial_task["runtime_binding"]["binding_id"],))
+                                rows += [dict(cur.fetchone())]
+                            return hashlib.sha256(json.dumps(rows, sort_keys=True, default=str).encode()).hexdigest()
+
+                    def original_rows():
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"SELECT record FROM {settings.database.postgres_test_run_attempt_table} WHERE run_item_id=%s", (item["id"],))
+                            attempt, = [row["record"] for row in cur.fetchall()]
+                            checkpoint = attempt["checkpoint_payload"]
+                            cur.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE session_id=%s ORDER BY id", (initial_task["runtime_binding"]["session_id"],))
+                            snapshots = make_json_safe([dict(row) for row in cur.fetchall()])
+                            cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'", (initial_task["runtime_binding"]["binding_id"],))
+                            calls = [row["record"] for row in cur.fetchall()]
+                            return {"checkpoint": checkpoint, "snapshots": snapshots, "model_ledger": calls}
+
                     for step in range(10):
                         published = await PostgresTaskOutbox(settings).relay_once(v2_queue, limit=10)
                         detail = await get("/runs/" + run_id)
@@ -232,6 +269,47 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 "decision": "approved",
                             }, 202)
                             assert approved["task"]["operation"] == "case_approval"
+                            approved_ids.append(approved["task"]["id"])
+                            if boundary == "settlement_rollback" and len(approved_ids) == 3:
+                                assert await PostgresTaskOutbox(settings).relay_once(v2_queue, limit=10) == 1
+                                async with review_sql_gate(settings, settings.database.postgres_event_table,
+                                    "INSERT", "NEW.type='test_run.case_settled'") as blocker:
+                                    worker = processes.start("formal-final-approval-killed", "-m", "src.cli.run_agent_v2_worker",
+                                        "--once", "--worker-id", "formal-final-approval-killed",
+                                        "--release-store", str(release_store), "--release-reference", str(reference_path))
+                                    observed = await wait_review_gate(settings, worker, blocker, timeout_seconds=300)
+                                    retained = original_rows()
+                                    assessment = retained["checkpoint"]["assessment"]
+                                    assert assessment["task_id"] == approved["task"]["id"]
+                                    assert assessment["completion"]["status"] == "passed"
+                                    assert assessment["verification_results"] and all(row["evidence"] for row in assessment["verification_results"])
+                                    assert len(retained["model_ledger"]) == 4 and all(row["phase"] == "completed" for row in retained["model_ledger"])
+                                    assert len(model_calls) == 5 and [method for method, _ in effects] == ["POST", "GET", "DELETE"]
+                                    assert (await get("/runs/" + run_id))["results"] == []
+                                    await kill_review_at_gate(settings, processes, worker, observed, blocker)
+                                lost_task_id = approved["task"]["id"]
+                                assert original_rows() == retained
+                                (tmp_path / "formal-before-settlement-loss.json").write_text(json.dumps({
+                                    "scope": "assessment committed; atomic formal settlement rolled back after owned CLI kill",
+                                    "lost_task_id": lost_task_id, "assessment": assessment,
+                                    "snapshots": retained["snapshots"], "model_ledger": retained["model_ledger"],
+                                    "tool_effects": effects}, ensure_ascii=False, indent=2), encoding="utf-8")
+                                await wait_review_expiry(settings, initial_task["runtime_binding"]["session_id"])
+                                recovery = processes.start("formal-loss-redelivery", "-m", "src.cli.run_agent_v2_worker",
+                                    "--once", "--worker-id", "formal-loss-redelivery",
+                                    "--release-store", str(release_store), "--release-reference", str(reference_path))
+                                assert await processes.wait(recovery, timeout=180) == 0
+                                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                    cur.execute(f"SELECT id,status,attempt_no,parent_task_id FROM {settings.database.postgres_agent_task_table} WHERE run_item_id=%s AND operation='case_settle'", (item["id"],))
+                                    successor, = cur.fetchall()
+                                assert successor["status"] == "queued" and successor["attempt_no"] == 0 and successor["parent_task_id"] == lost_task_id
+                                diagnostics, = [json.loads(line.split(" diagnostics=", 1)[1])
+                                    for line in (tmp_path / "formal-loss-redelivery.stderr").read_text(encoding="utf-8").splitlines()
+                                    if ": agent_case_settlement_admission_observed diagnostics=" in line]
+                                assert diagnostics["task_id"] == lost_task_id and diagnostics["successor_task_id"] == successor["id"]
+                                assert diagnostics["successor_status"] == "queued" and diagnostics["automatic_replay"] is False
+                                assert original_rows() == retained and len(model_calls) == 5 and not orders
+                                lost_identity = task_hashes(original_only=True)
                             continue
                         if detail["run"]["status"] in {"completed", "cancelled"}:
                             completed = detail
@@ -281,8 +359,13 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         )
                         tool_jobs = cur.fetchall()
                     assert RunRecord.model_validate(saved_run).model_dump(mode="json") == completed["run"]
-                    assert [row["operation"] for row in agent_tasks] == ["case_execute", *(["case_approval"] * 3)], agent_tasks
-                    assert all(row["status"] == "completed" and row["attempt_no"] == 1 for row in agent_tasks), agent_tasks
+                    assert [row["operation"] for row in agent_tasks] == ["case_execute", *(["case_approval"] * 3), *(["case_settle"] if lost_task_id else [])], agent_tasks
+                    assert all(row["status"] == ("recovery_required" if row["id"] == lost_task_id else "completed") and row["attempt_no"] == 1 for row in agent_tasks), agent_tasks
+                    if retained is not None:
+                        assert original_rows() == retained
+                        assert task_hashes(original_only=True) == lost_identity
+                        assessment = retained["checkpoint"]["assessment"]
+                        assert {key: result[key] for key in assessment["completion"]} == assessment["completion"]
                     assert len(tool_jobs) == 3 and all(row["status"] == "completed" for row in tool_jobs), tool_jobs
                     assert all(row["tool_key"] == "api-test-runner" for row in tool_jobs)
                     binding = next(row["runtime_binding"] for row in agent_tasks if row["operation"] == "case_execute")
@@ -311,9 +394,11 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
 
                     baseline_calls = len(model_calls)
                     baseline_effects = list(effects)
+                    terminal_tasks = task_hashes()
                     # Replay the initial wait ACK and the final settlement ACK;
                     # neither may claim another execution or regenerate assets.
-                    for index, original in enumerate((agent_tasks[0], agent_tasks[-1])):
+                    replay_tasks = [agent_tasks[0], *([next(row for row in agent_tasks if row["id"] == lost_task_id)] if lost_task_id else []), agent_tasks[-1]]
+                    for index, original in enumerate(replay_tasks):
                         with postgres_connect(settings) as conn, conn.cursor() as cur:
                             cur.execute(
                                 f"SELECT payload FROM {settings.database.postgres_task_outbox_table} "
@@ -347,9 +432,17 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                     await assert_drained(run_queue)
                     assert await get("/runs/" + run_id) == completed
                     assert len(model_calls) == baseline_calls and effects == baseline_effects
+                    assert task_hashes() == terminal_tasks
+                    if retained is not None:
+                        assert original_rows() == retained
+                        assert task_hashes(original_only=True) == lost_identity
 
                     (tmp_path / "formal-cli-evidence.json").write_text(json.dumps({
                         "scope": "production API + TestRun Worker CLI + Agent v2 Worker CLI; isolated PostgreSQL/MySQL/RustFS/Redis; local synthetic model and business HTTP",
+                        "boundary": boundary,
+                        "lost_task_id": lost_task_id,
+                        "lost_producer_identity_sha256": lost_identity,
+                        "terminal_tasks_sha256": terminal_tasks,
                         "run_id": run_id,
                         "run_item_id": item["id"],
                         "agent_tasks": [{key: row[key] for key in ("id", "operation", "status", "attempt_no", "result_status")}

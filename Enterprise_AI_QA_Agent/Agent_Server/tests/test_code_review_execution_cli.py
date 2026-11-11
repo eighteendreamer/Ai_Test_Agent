@@ -77,8 +77,8 @@ async def review_sql_gate(settings, table, trigger_event, condition):
             cur.execute(f"DROP FUNCTION {function}()")
 
 
-async def wait_review_gate(settings, child, blocker_pid):
-    async with asyncio.timeout(120):
+async def wait_review_gate(settings, child, blocker_pid, *, timeout_seconds=120):
+    async with asyncio.timeout(timeout_seconds):
         while True:
             assert child.poll() is None, "Worker exited before the SQL boundary; see preserved stderr"
             with postgres_connect(settings) as conn, conn.cursor() as cur:

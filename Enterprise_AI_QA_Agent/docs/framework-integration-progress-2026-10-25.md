@@ -13644,3 +13644,47 @@ session73833实际exit0：111 passed／439.80秒，无failed／skip／deselect�
 ### §257 提交后交付闭环
 
 3文件已实际提交52201509e924f76f84baf830ae9d6770ccc9c0d8（【test】验证中断式新输入取消已准入恢复后继）。v4 D／§11／§12.2、A2-1控制／H07／H10 → §257 → 新recovery_followup CLI及route-controls → 最终5唯一完整模块111 passed／439.80秒无skip/deselect/warning、三个终态Task／两账本／旧stage与snapshot／最终Session及事件重投不变、新当前用户一次／旧未完成工具轨迹不导入、16对象引用运行时读回、静态及资源／源码审计exit0 → 此commit。提交前暂存恰3文件、diff-check通过；提交后实际同3文件／index为空。产品src未改，原v3草稿和运维／日志未暂存，未推送／建PR。完整goal active，后续仍须非空领域结果／派生清理／真实业务质量／其它模式与E4各自验收。
+
+### §258 正式非空领域Assessment后的结算事务强杀（进行中）
+
+续接§257的52201509e／2838d4aaf。上一goal轮有真实111项回归、审计与提交进展。对应v4 E／§12.1、A2-3／§10.1、H06／H07：先读原controlled_case CLI、Runtime／finalizer／Assessment／settlement与approval expiry／settlement recovery端口。参考位置 → 问题 → 采用方式：原test_controlled_case_execution_cli的真实创建／查询／删除及三次审批＋controlled_case_settlement_process／approval_recovery_process已证内部机制＋§255 SQL强杀屏障 → 内部端口通过不等于正式CLI重复投递已准入仅结算后继 → 原正式CLI参数化complete／settlement_rollback，在最终test_run.case_settled写入前阻塞，证明非空Verification／证据与原Assessment已持久后强杀，实际过期，再由原CLI消费原投递并要求唯一case_settle后继沿既有内核完成。
+
+变更范围先限原正式CLI测试、本记录及route-controls；产品若真实失败，只接回已有失租观察与仅结算准入，不复制恢复分支或新调度。出口为原非空Assessment／完整snapshot与native／账本保持不变，原失败Task不可重置，原正式Attempt与用例版本保留，唯一领域结果等于原completion，模型五请求／业务POST GET DELETE各一次，原TestRun与v2队列排空、终态重复投递不改结果。仍是本地合成模型和loopback业务HTTP＋真实领域Runner／PG／MySQL／Redis／RustFS／API／独立CLI；不是供应商质量、其它模式或E4。当前产品未改，新增契约尚未执行；测试失败保全原件，先分清夹具与目标根因。
+
+首轮session20278实际exit1：1 failed／1 deselected／274.46秒，失败为wait_review_gate原120秒观察期限耗尽，尚未抵达目标结算事务。原件显示最终模型第五请求已返回，正式完整三代审批的历史／投影仍在读取，03:40:43还在记录projection parts；未得到目标case_settled屏障，不把此超时称作目标缺陷或重启同一活跃进程。终态已核、两自有容器清理且shared不变后，按具体差异让原共享SQL观察helper显式接受timeout_seconds（默认仍120，原代码审查样本不变），本正式样本观察300／冻结根deadline900，仍保留所有非空证据／终态／调用次数断言，超时不代表产品SLA。另一次只读pg_stat_activity查询漏将LIKE参数化而报占位符错误，已改为原参数化查询，未改服务或时钟。此前几次猜测源码路径报不存在，均改用真实rg --files定位，不当成pytest产品失败。新增原审批Dispatcher的实库正反例，先验证缺失准入与live／关闭能力／旧读者／缺端口不取资源的边界，再做产品改动。
+
+dispatch-red的session98915实际exit1：1 failed／4 passed／20 deselected／148.69秒。首个消费者夹具缺少Runtime完整finalizer／Assessment／settlement，初次commentary过早将其解释为取资源，已明确更正；改为原compose完整装配并保留禁止调用列表／原结构化错误后，dispatch-red-composed的session80998实际exit1：1 failed／24 deselected／34.77秒。真实失败为旧running审批投递仍被送入正常执行require_dispatch_ready，返回framework_case_approval_settlement_unavailable，未调用原expiry或仅结算准入；禁止调用列表为空，不声称实际重新执行或取资源。本样本持有恢复写者但无正常结算执行写者，二者不应混淆。根因是状态路由缺失，不是需新恢复架构：在原Dispatcher的running／recovery_required case_approval投递上先经原Runtime窄委派调用observe_expired，再交已装配ControlledCaseSettlementRecovery.ensure；正常queued审批与terminal ACK保留原路径。活租约／显式停止／缺原件继续原可见defer，未将任意失租解释为可恢复，不新增图／审批交付或调度层。新增日志带原Task／后继／状态／Worker，不含租约或模型正文。产品变更仅此两原模块，开始目标绿测与真实CLI重验。
+
+target-green的session95195实际exit0：5 passed／20 deselected／149.60秒。新Dispatcher正例原Task变为recovery_required但原attempt不变，唯一case_settle queued／attempt0，原投递重复准入不改数据库；全程禁止RuntimeExecutionOwner构造、资源acquire、executor.execute及finalizer。live／关闭observer／缺settlement端口／旧checkpoint读者保持原库与PEL不变，无调用或副作用增长。随后增加stopped负例，待最终完整文件回归，不把早期5绿当作六变体已通过。已启动cli-green（session1275）验证生产API／独立CLI；其运行期间追加了原Task／AgentAttempt／owner及所有终态Task整行hash的增强断言，故此早期CLI结果即使通过也只代表加载时测试，增强后的当前字节必须由最终完整矩阵证明，不沿用旧结果。
+
+cli-green的session1275实际exit0：1 passed／1 deselected／511.25秒，完整正常变体仍待最终运行。真实屏障已到达，强杀前有3条Verification／证据数量1、4、1，1份完整snapshot及4个completed模型账本，业务POST／GET／DELETE各一次。原事务回滚后实际过期，原CLI消费原投递准入唯一case_settle queued0；后继由原CLI沿既有scoped内核完成，原最终审批Task保留recovery_required／attempt1，其余原Task／新后继completed。原非空completion与领域结果逐字段一致，原checkpoint／snapshot／完整native／账本及调用不变，终态重投与队列收尾通过；规划模型1请求＋框架4请求，16个框架模型对象引用实际读回hash／size。此早期样本未含运行期间追加的整行hash增强，不作为最终当前测试字节的完整证明。
+
+复核将已失租／已准入的原Task改为无executor且关闭expiry／admission／settlement写者后重复投递，receipt-red的session97632实际exit1：1 failed／26 deselected／36.33秒。这是本轮首次接线把recovery_required也重复送expiry委派而造成的读取边界缺陷，不能要求旧执行端口存在才能复核持久原件。修正为仅running调用observe_expired；recovery_required直接交原ensure核验已知失租及已有准入／结算原件，缺新准入仍按原能力拒绝，没有捕获ACK错误后再fallback。增加缺expiry端口负例，最终消费者矩阵须证明7个新变体及无executor／无写者复核；原红测不删除。
+
+### §258 完整功能矩阵与日志收尾差异
+
+final-consumers的session12756实际exit0：132 passed／3005.58秒，无skip／deselect／warning。实际命令（工作目录Agent_Server，解释器E:\MiniConda3\envs\Agent\python.exe）：`-m pytest tests/test_controlled_case_execution_cli.py tests/test_controlled_case_approval_dispatch.py tests/test_controlled_case_dispatch.py tests/test_controlled_case_approval_recovery.py tests/test_controlled_case_settlement_dispatch.py tests/test_code_review_recovery_followup_cli.py -q -rs --tb=short --basetemp=.codex-logs/d258/final-consumers/pytest`。RUN_LIVE_POSTGRES_TESTS=1／RUN_LIVE_EXECUTION_CLI_TESTS=1，6份唯一完整文件均执行；complete／settlement_rollback两个正式变体、7个新Dispatcher正反例、原四协议执行／审批恢复／scoped结算与§257独立CLI均通过。早期5绿／1CLI绿与本组有重叠，不相加。
+
+增强后真实强杀样本在原非空Assessment已持久、case_settled事务未提交处kill：3条Verification及1／4／1条证据、原snapshot全行／完整native／checkpoint、4条completed框架账本保留；实际过期后原最终审批Task为recovery_required／attempt1，原AgentAttempt／owner整行hash不变，唯一case_settle queued0后由独立CLI完成。领域结果逐字段等于原completion，保留原正式Attempt／case_version；规划1请求＋框架4请求，POST／GET／DELETE各一次，16个框架模型对象引用实际读回hash／size。原TestRun、初始Task、失租producer与新结算Task逐个重投后，所有终态Task整行hash、完整原件／账本／最终结果不变，双队列无pending／未消费尾项／dead_letter。完整snapshots／非空verdict不以模型文字或空集合替代。
+
+功能矩阵终态后先实际运行audit.py exit0，再以独占新文件保全functional-audit.json／functional-audit.py／functional-freeze.json及对应原始源码，标记为“功能回归后、日志差异前”，不冒称运行前freeze。该审计核全部7份运行的真实exit／摘要／日志与原件hash、14个自有容器expected-absent、shared前后不变、无pytest／API／Worker残留、专用CLI数据库和MySQL表0；两份实际trusted-source-snapshot的1053个产品文件均与当时源码集合／字节一致。共享历史未归属对象未清理，也不声称共享全库无残留。
+
+功能矩阵运行中检查真实formal-loss-redelivery.stderr，发现新successor_task_id／successor_status虽写入LogRecord，但原ContextFormatter的显式DIAGNOSTIC_FIELDS未收录，实际只渲染原task_id与automatic_replay。新增test_agent_task_monitor的序列化／隐私契约先实际红测：log-red exit1，1 failed／20 deselected／2.29秒，明确缺这两个标量，不把它当业务恢复失败。保持正在运行的产品源码不动直至上述132项终态及审计完成；随后仅在原formatter白名单增加两项，保留非标量<unsupported>和未知payload不访问规则。日志收尾不改Dispatcher／Runtime／结算规则，但它是新的源码差异，不能把132项说成新增formatter字节也已全量执行。
+
+日志收尾后完整`-m pytest tests/test_agent_task_monitor.py tests/test_observability_contracts.py -q -rs --tb=short`实际exit0：46 passed／5.75秒，无skip／deselect／warning。两个完整模块涵盖新标量的精确输出、私有值不格式化及原监控／追踪消费；后者是单元替身，不冒充外部LangSmith。正式CLI增加原投递准入日志的actual原Task／successor ID／queued状态／automatic_replay=false断言，开始logging-cli的独立节点重验当前日志源码；尚未收齐结果，不能用上述早期CLI绿色替代此新增断言。
+
+### §258 当前日志源码的真实CLI补验与最终审计
+
+logging-cli的session41066实际exit0：1 passed／509.79秒，无skip／deselect／warning。实际命令（同一Agent解释器、工作目录Agent_Server）：`-m pytest tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[settlement_rollback] -q -rs --tb=short --basetemp=.codex-logs/d258/logging-cli/pytest`。这是显式选择一个参数节点，不是运行完整文件或把另一变体静默跳过；完整complete／settlement_rollback两个变体已在前述132项矩阵执行。新原件继续证明3条非空Verification／证据1、4、1，原completion／完整snapshot与native／checkpoint／4模型账本、原失败producer／AgentAttempt／owner整行hash、所有终态Task整行hash、原正式Attempt／case_version不变；实际HTTP POST／GET／DELETE各一次、模型5请求、16个框架模型对象引用运行时读回核hash／size，终态重投及双队列排空通过。新增断言直接解析独立CLI实际stderr，原Task／唯一successor ID／queued状态／automatic_replay=false四项均正确。
+
+最终audit.py实际exit0，final-audit.json保留所有8个真实服务运行的exit／摘要／日志SHA256、前述红测与原件、当前9个相关测试模块的hash（功能矩阵6模块＋复用helper＋2日志消费模块）、全部三份正式CLI原件与对应保全PG结果／snapshot及完整账本的关系。日志收尾前两份可信源码快照与functional-audit中的当时1053文件逐字节一致；和当前产品源码相比，唯一变化为src/core/log_format.py。审计用AST证明该文件除DIAGNOSTIC_FIELDS增加两个各恰一次的标量名外，其余语法树完全相同；新logging-cli可信快照的全部1053文件与当前字节一致。功能矩阵后的测试变化仅为原CLI的5行实际日志断言，已由本补验执行，其他功能矩阵测试字节未变；新日志测试由完整46项验证。132、46与补验1分别按对应源码／证据范围报告，不相加成无重叠总数，也不声称最后日志差异又完整重跑132项。
+
+16个本节自有Redis／RustFS确切ID均expected-absent，全部run.json cleaned=true且shared前后不变；共享bigdata-major／Memgraph未启停。当前pytest／API／两类Worker残留为空，专用up_execution_cli_%数据库／up_cli_% MySQL表均0。首轮失败保全的16个对象原件逐一hash／size核验，其他成功fixture清理后的对象不冒充事后再次读取；共享PG历史未归属对象未清理。当前目标compileall、pip check、git diff --check均实际exit0，No broken requirements found；ruff／mypy未安装未运行，全量前后端／部署构建未执行。v3原草稿hash保持8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，继续排除提交；运维／所有日志不提交。
+
+独立CLI原始日志仍保留memory_embedding_attach_failed（error_type=KeyError）的派生链路诊断，本节未查证／修复该派生失败，不宣称Memory／embedding验收通过；132项“无warning”仅指pytest汇总，没有把子进程的诊断抹成无错误日志。正式非空领域结果与该派生出口保持原v4分离，A3仍待继续。初始case_execute的其它故障点、已知失租后更晚的取消／新输入竞态、非空观察投影缺口、真实业务质量／供应商、其它模式及E4仍保留，不能由本例代替。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E／§12.1、A2-3／§10.1、H06／H07 → §258 | 原Dispatcher按running／recovery_required区分失租观察与既有仅结算准入，Runtime窄委派，原formatter标量诊断；正式CLI强杀／完整Task身份hash／非空verdict及实际日志、7实库正反例、复用SQL观察期限与日志隐私测试，route-controls | 实库目标红测及读取边界红测保留；6完整模块132 passed／3005.58秒；日志收尾2完整模块46 passed／5.75秒；当前源码CLI显式节点1 passed／509.79秒，各scope无skip/deselect/warning；真实PG／MySQL／Redis／RustFS／API／CLI＋官方框架、本地合成模型及loopback真实领域HTTP Runner；最终审计／静态exit0 | 候选【fix】让失租正式审批投递准入仅结算后继，验证通过待提交；原失败Task不可重置、无模型／工具重放；A3及其它故障／竞态、真实质量／其它模式／E4仍待验收 |
+
+完整goal保持active，本节只闭合正式非空Assessment后的一个结算事务强杀出口，不是整个E／全系统完成。下一步先核实已知失租后的更晚控制竞态与派生失败，按真实失败继续TDD，复用既有状态／谱系／投影机制；不能擅自配置外部embedding或新增付费调用。整个项目剩余粗估仍4–8周有效开发与验收，供应商／真实业务环境与授权等待另计。

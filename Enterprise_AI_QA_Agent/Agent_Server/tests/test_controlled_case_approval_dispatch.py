@@ -23,6 +23,12 @@ from tests.test_controlled_case_approval_repark import implementation as reparks
 from tests.test_controlled_case_approval_generation import generation_caps
 from tests.test_controlled_case_approval_runtime import ports
 from tests.test_controlled_case_settlement_dispatch import queue_for
+from tests.test_controlled_case_approval_assessment import approval_assessment_ready, approval_assessment, freeze
+from tests.test_controlled_case_approval_recovery import caps as recovery_caps, service as recovery_service
+from tests.test_controlled_case_approval_runtime import expire_lease
+from tests.test_controlled_case_admission import database_digest
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.schemas.runtime_binding import RuntimeExecutionOwner
 
 
 def dispatch_caps():
@@ -107,6 +113,65 @@ async def test_approval_resource_wait_keeps_original_parked_owners_until_admissi
     assert await worker(p, queue, dispatcher, name='admitted-approval').run_once() == 1
     assert (await p.s.h.tasks.get(b.id)).attempt_no == 1
     assert len(p.requests) == len(p.effects) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('condition', ['expired', 'live', 'observer_disabled', 'missing_settlement_port', 'old_reader', 'stopped', 'missing_expiry_port'])
+async def test_original_approval_redelivery_admits_only_scoped_settlement_without_execution(
+    approval_assessment, monkeypatch, caplog, condition,
+):
+    t, p = approval_assessment, approval_assessment.p
+    asset = await freeze(t)
+    caps = replace(recovery_caps(t), controlled_case_approval_expiry_observation_available=condition != 'observer_disabled')
+    if condition == 'old_reader':
+        caps = replace(caps, controlled_case_checkpoint_max_version=11)
+    if condition != 'live':
+        with postgres_connect(p.h.settings) as conn, conn.cursor() as cur:
+            expire_lease(p, cur, 'session')
+            if condition == 'stopped':
+                cur.execute(f"UPDATE {p.s.h.tasks._tasks} SET interrupt_requested=TRUE WHERE id=%s", (t.a.id,))
+    dispatcher, runtime = compose(p, caps=caps)
+    dispatcher._controlled_case_settlements = None if condition == 'missing_settlement_port' else recovery_service(t)
+    raw = wire(p, t.a.id)
+    queue = await queue_for(p, raw)
+    before, native = database_digest(p.s), native_originals(p)
+    forbidden_calls = []
+    def forbidden(*args, **kwargs):
+        forbidden_calls.append(True)
+        raise AssertionError('Original approval recovery cannot acquire resources, adopt owner, execute or finalize')
+    monkeypatch.setattr(RuntimeExecutionOwner, '__init__', forbidden)
+    monkeypatch.setattr(p.s.h.resources, 'acquire', forbidden)
+    monkeypatch.setattr(runtime._executor, 'execute', forbidden)
+    monkeypatch.setattr(p.s.h.sessions, '_finalize_runtime_result', forbidden)
+    if condition == 'missing_expiry_port':
+        runtime._executor = None
+    assert await worker(p, queue, dispatcher, name='original-approval-redelivery').run_once() == int(condition == 'expired'), (
+        forbidden_calls, [(r.message, getattr(r, 'error_type', None), getattr(r, 'defer_reason', None)) for r in caplog.records if r.message.startswith('agent_case_')])
+    assert forbidden_calls == []
+    assert native_originals(p) == native and len(p.requests) == 2 and len(p.effects) == 1
+    if condition != 'expired':
+        assert database_digest(p.s) == before
+        assert len(await queue.pending()) == 1
+        assert (await p.s.h.tasks.get(t.a.id)).status == 'running'
+        return
+    observed = await p.s.h.tasks.get(t.a.id)
+    assert observed.status == 'recovery_required' and observed.attempt_no == 1 and observed.attempt_id == t.a.attempt_id
+    with postgres_connect(p.h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT * FROM {p.s.h.tasks._tasks} WHERE operation='case_settle' AND parent_task_id=%s", (t.a.id,))
+        successor, = cur.fetchall()
+    assert successor['status'] == 'queued' and successor['attempt_no'] == 0 and successor['attempt_id'] is None
+    assert successor['input_payload']['case_settlement_admission']['assessment_sha256'] == asset.asset_sha256
+    assert not await queue.pending() and (await p.s.d.runs.get_run(p.s.item.run_id)).results == []
+    after = database_digest(p.s)
+    # A persisted loss/admission is read material. Receipt reuse must remain
+    # independent of the old execution/expiry writer and executor composition.
+    runtime._executor = None
+    dispatcher.set_framework_capabilities(replace(caps, controlled_case_approval_expiry_observation_available=False,
+        controlled_case_settlement_admission_available=False, controlled_case_settlement_available=False,
+        controlled_case_approval_settlement_recovery_available=False))
+    await queue.enqueue(raw)
+    assert await worker(p, queue, dispatcher, name='original-approval-admission-replay').run_once() == 1
+    assert database_digest(p.s) == after and native_originals(p) == native
 
 
 @pytest.mark.asyncio

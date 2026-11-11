@@ -1793,6 +1793,24 @@ Task执行证据须区分，空队列不能代替模型/资产/正式结果链�
 
 关闭新选路时记录 `deep_agent_new_turn_route_disabled`，带 `session_id`、`turn_id` 和 `recovery_reason=new_turn_admission_disabled`；这是路由决定，不是取消/停止回执。
 
+#### 旧正式审批投递的仅结算准入（§258）
+
+原 Dispatcher 对 `running` 的 `case_approval` 投递先经 Runtime 委派到已有
+`observe_expired`，再交原 `ControlledCaseSettlementRecovery.ensure`。已持久为
+`recovery_required` 的原投递直接复核准入原件，不再要求 executor 或失租观察写者。
+此路径使用该投递已捕获的能力，不进入正常执行预检、资源领取或决定交付。失租观察
+只记录旧物理 producer 的事实；后继准入独立核对原 Assessment、应用提交、原生
+结果及谱系，不能从失租直接获得结算权。旧 running producer 的活租约／停止意图由原
+observer 拒绝，缺原件或能力不兼容由对应原端口保留为可见等待；其他取消竞态仍需独立验收。
+
+后继沿既有 `case_settle`／outbox 和 scoped Task 结算内核执行，原失败 Task／Attempt
+保持原终态，不重进图／模型／工具／finalizer。重复原投递复核已有准入或结算原件，
+不重置原任务。日志 `agent_case_settlement_admission_observed` 仅包含原 Task、后继
+Task／状态及 Worker，`automatic_replay=false`；不把该日志当成领域结果或外部停止证明。
+
+此接线保留原默认关闭的正式执行能力，没有新增生产路由或恢复调度层。正式 API／
+独立 CLI、领域非空证据和故障样本的实际结果、未通过项及环境边界以实施记录 §258 为准。
+
 #### 正式执行的模型可见工具证据（§246-5）
 
 框架业务工具的新返回内容复用原`build_tool_message()`，同时提供业务`call_id`、

@@ -138,6 +138,14 @@ class ControlledCaseRuntime:
         return await self._executor._approval_continuations.claim(delivery,
             worker_id=worker_id, capabilities=capabilities)
 
+    async def observe_expired_approval_delivery(self, delivery, *, capabilities):
+        """Observe the original producer only; no execution or settlement grant."""
+        from src.runtime.task_deferred import TaskDeferred
+
+        if self._executor is None or self._executor._approval_continuations is None:
+            raise TaskDeferred("framework_case_approval_expiry_port_unavailable")
+        return await self._executor._approval_continuations.observe_expired(delivery, capabilities=capabilities)
+
     async def acknowledge_delivery(self, delivery, *, capabilities, controlled_case_reader=None):
         # Read-only receipt admission is deliberately independent of executor
         # availability and the current writer switch.

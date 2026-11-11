@@ -881,18 +881,30 @@ class AgentTaskDispatcher:
                 **_case_receipt_fields(receipt), "automatic_replay": False})
 
         try:
-            if runtime is None and stored.status in TERMINAL_AGENT_TASK_STATUSES:
+            if runtime is None:
                 raise TaskDeferred("framework_case_execution_port_unavailable")
             delivery = command.model_dump(mode="json")
             capabilities.require_runtime_artifact(command.runtime_binding)
+            if command.operation == "case_approval" and stored.status in {"running", "recovery_required"}:
+                # A redelivered physical producer cannot claim/deliver its
+                # decision again. Observe loss, then let the existing scoped
+                # admission recheck the full Assessment/application originals.
+                # Live, stopped or incomplete sources remain visibly deferred.
+                if self._controlled_case_settlements is None:
+                    raise TaskDeferred("framework_case_settlement_port_unavailable")
+                if stored.status == "running":
+                    await runtime.observe_expired_approval_delivery(delivery, capabilities=capabilities)
+                successor = await self._controlled_case_settlements.ensure(delivery, capabilities=capabilities)
+                LOGGER.info("agent_case_settlement_admission_observed", extra={"task_id": stored.id,
+                    "successor_task_id": successor.id, "successor_status": successor.status,
+                    "worker_id": worker_id, "automatic_replay": False})
+                return
             if stored.status in TERMINAL_AGENT_TASK_STATUSES:
                 receipt = await runtime.acknowledge_delivery(delivery, capabilities=capabilities)
                 LOGGER.info("agent_case_delivery_acknowledged", extra={"task_id": task.id,
                     "worker_id": worker_id, **_case_receipt_fields(receipt), "automatic_replay": False})
                 return
             capabilities.require(command.runtime_binding, operation=command.operation)
-            if runtime is None:
-                raise TaskDeferred("framework_case_execution_port_unavailable")
             runtime.require_dispatch_ready(stored, capabilities=capabilities)
             if command.operation == 'case_approval':
                 # The dedicated approval claim rotates the parked formal
