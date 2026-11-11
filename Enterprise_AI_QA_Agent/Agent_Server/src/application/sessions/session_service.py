@@ -2962,12 +2962,16 @@ class SessionService:
             })
         # Live graph events are already durable. Stable IDs make this flush
         # idempotent, including runtimes which only return a final event log.
-        for event in runtime_result.events:
-            await self._store.append_event(
-                session_id,
-                event,
-                **event_fenced_write,
-            )
+        if projection_asset is not None and framework_projection is not None:
+            await self._store.append_projected_events(session_id, runtime_result.events,
+                framework_projection=framework_projection, **fenced_write)
+        else:
+            for event in runtime_result.events:
+                await self._store.append_event(
+                    session_id,
+                    event,
+                    **event_fenced_write,
+                )
 
         for tool_message in runtime_result.tool_messages:
             session.messages.append(tool_message)

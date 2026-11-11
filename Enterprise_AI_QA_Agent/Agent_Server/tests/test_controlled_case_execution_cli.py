@@ -1,0 +1,375 @@
+"""Formal controlled-case execution through independent production CLIs.
+
+PostgreSQL/MySQL/RustFS are isolated for each test, Redis is an explicitly
+owned local test service, and both model and business HTTP stay on loopback.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import json
+import os
+from uuid import uuid4
+
+import httpx
+import pytest
+from redis.asyncio import Redis
+
+from src.infrastructure.model_config_store import MySQLModelConfigStore
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.redis_task_queue import RedisTaskQueue
+from src.runtime.postgres_task_outbox import PostgresTaskOutbox
+from src.core.config import FrameworkMessageSubmissionPolicy
+from src.schemas.model_config import ModelCapabilitiesOverride
+from src.schemas.framework_model_call import FrameworkModelCallRecord
+from src.schemas.run_management import TestRunRecord as RunRecord
+from src.schemas.settings import ModelConfigUpdateRequest
+from tests.test_execution_worker_cli import (
+    child_environment,
+    controlled_case_content,
+    controlled_http,
+    free_port,
+    isolated_runtime,
+    wait_api,
+)
+from tests.test_framework_release_binding import current_source_release
+
+
+pytestmark = pytest.mark.skipif(
+    os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
+    reason="requires isolated PostgreSQL/MySQL/RustFS, an explicitly configured test Redis, and owned API/Worker processes",
+)
+
+
+@pytest.mark.asyncio
+async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
+    tmp_path, current_source_release,
+):
+    redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
+    rustfs_access_key = os.getenv("QA_LIVE_RUSTFS_ACCESS_KEY", "").strip()
+    rustfs_secret_key = os.getenv("QA_LIVE_RUSTFS_SECRET_KEY", "").strip()
+    assert redis_url and rustfs_access_key and rustfs_secret_key, "isolated service credentials must be supplied by the test environment"
+
+    async with controlled_http(tmp_path, planning_model=True) as (business, model_calls, effects, orders, actual_id, model_errors):
+        async with isolated_runtime(tmp_path, redis_url=redis_url) as (
+            settings, processes, run_queue, objects, owned_objects,
+        ):
+            release_store, release_reference = current_source_release
+            reference_path = tmp_path / "verified-release-reference.json"
+            reference_path.write_text(release_reference.model_dump_json(), encoding="utf-8")
+
+            settings.orchestration.agent_task_v2_stream = (
+                "qa:test:" + uuid4().hex + ":formal:v2"
+            )
+            settings.orchestration.agent_task_v2_consumer_group = "formal-case-" + uuid4().hex[:16]
+            settings.orchestration.redis_task_block_ms = 100
+            settings.orchestration.redis_task_reclaim_idle_ms = 1000
+            settings.storage.rustfs_endpoint = "127.0.0.1:19000"
+            settings.storage.rustfs_access_key = rustfs_access_key
+            settings.storage.rustfs_secret_key = rustfs_secret_key
+            settings.storage.rustfs_bucket = "formal-" + uuid4().hex[:20]
+            settings.deep_agents.enabled = True
+            settings.deep_agents.checkpoint_enabled = True
+            settings.deep_agents.governed_tools_enabled = True
+            settings.deep_agents.controlled_case_execution_enabled = True
+            settings.deep_agents.new_turns_enabled = True
+            settings.deep_agents.pilot_mode_keys = ["api_testing"]
+            settings.deep_agents.controlled_case_submission_policy = FrameworkMessageSubmissionPolicy(
+                checkpoint_namespace="formal-case-cli:v2",
+                max_calls=8,
+                max_tokens=1_000_000,
+                deadline_seconds=300,
+            )
+            settings.deep_agents.release_store = release_store
+            settings.deep_agents.release_reference = reference_path
+            processes.env = child_environment(settings)
+
+            models = MySQLModelConfigStore(settings)
+            models.initialize()
+            model = models.upsert(ModelConfigUpdateRequest(
+                model_name="controlled-formal-cli",
+                provider="openai",
+                transport="openai_chat_completions",
+                base_url=business + "/v1",
+                api_key=uuid4().hex,
+                is_active=True,
+                use_provider_defaults=False,
+                capability_overrides=ModelCapabilitiesOverride(streaming=False),
+                max_output_tokens=4096,
+            ))
+
+            api_port = free_port()
+            api_args = ("-m", "uvicorn", "src.main:app", "--host", "127.0.0.1", "--port", str(api_port))
+            api = processes.start("formal-case-api", *api_args)
+            v2_queue = RedisTaskQueue(
+                settings.database.redis_url,
+                stream=settings.orchestration.agent_task_v2_stream,
+                group=settings.orchestration.agent_task_v2_consumer_group,
+                socket_timeout_seconds=1,
+            )
+            await v2_queue.connect()
+            try:
+                async with httpx.AsyncClient(
+                    base_url=f"http://127.0.0.1:{api_port}/api/v1", timeout=60,
+                ) as client:
+                    await wait_api(client, api)
+
+                    async def post(path, payload=None, status=200):
+                        response = await client.post(path, json=payload)
+                        expected = status if isinstance(status, tuple) else (status,)
+                        assert response.status_code in expected, (
+                            response.status_code, response.text, model_errors,
+                        )
+                        return response.json()
+
+                    async def get(path):
+                        response = await client.get(path)
+                        assert response.status_code == 200, (response.status_code, response.text)
+                        return response.json()
+
+                    async def assert_drained(queue):
+                        assert not await queue.pending()
+                        probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
+                        try:
+                            groups = await probe.xinfo_groups(queue.stream)
+                            group, = [row for row in groups if row["name"] == queue.group]
+                            stream = await probe.xinfo_stream(queue.stream)
+                            assert group["last-delivered-id"] == stream["last-generated-id"], (group, stream)
+                            assert await probe.xlen(queue.stream + ":dead_letter") == 0
+                        finally:
+                            await probe.aclose()
+
+                    project = await post("/projects", {
+                        "project_key": "formal-" + uuid4().hex,
+                        "name": "受控正式执行 CLI",
+                        "base_url": business,
+                    }, 201)
+                    source = tmp_path / "formal-case-source.md"
+                    source.write_text(
+                        f"# 订单查询\nPOST {business}/orders 创建订单并返回 order.id。\n"
+                        f"GET {business}/orders/{{id}} 查询订单返回完整 JSON。\n"
+                        f"DELETE {business}/orders/{{id}} 删除本次订单。\n",
+                        encoding="utf-8",
+                    )
+                    document = await post("/registry/api-docs/upload", {
+                        "project_id": project["id"],
+                        "filename": source.name,
+                        "content_base64": base64.b64encode(source.read_bytes()).decode("ascii"),
+                    }, 200)
+                    owned_objects.append(document["storage_uri"])
+                    stored_document = await objects.read_object_uri(document["storage_uri"])
+                    assert stored_document["content"] == source.read_bytes()
+
+                    case = await post(f"/projects/{project['id']}/test-cases", {
+                        "case_key": "formal-order-query",
+                        "title": "查询订单完整响应",
+                        "mode_key": "api_testing",
+                        "case_type": "json",
+                        "content_json": controlled_case_content(business),
+                        "execution_notes": "执行冻结用例并按模型回执逐字段核对实际 HTTP 证据。",
+                        "source_refs": [{"source_type": "api_doc", "source_id": document["id"]}],
+                        "model_key": "manual",
+                        "prompt_version": "manual-v1",
+                        "skill_versions": {"manual": "v1"},
+                        "generation_metadata": {"template": {"writing_guidance": "DO-NOT-INJECT-TEMPLATE"}},
+                    }, 201)
+                    case_id = case["case"]["id"]
+                    await post(f"/test-cases/{case_id}/submit-review", {})
+                    await post(f"/test-cases/{case_id}/activate", {})
+
+                    plan = await post(f"/projects/{project['id']}/case-plans", {
+                        "objective": "创建、查询并清理订单，核对冻结用例期望",
+                        "model_key": model.key,
+                        "candidate_case_ids": [case_id],
+                    }, 201)
+                    assert plan["status"] == "planned", plan
+                    launched = await post(f"/projects/{project['id']}/case-plans/{plan['id']}/runs", {
+                        "creation_key": "formal-cli-" + uuid4().hex,
+                        "mode_key": "api_testing",
+                    }, 201)
+                    run_id = launched["run"]["id"]
+                    item = launched["items"][0]
+
+                    assert await PostgresTaskOutbox(settings).relay_once(run_queue, limit=1) == 1
+                    initial_worker = processes.start(
+                        "formal-case-run-worker", "-m", "src.cli.run_redis_worker",
+                        "--once", "--worker-id", "formal-run-worker",
+                    )
+                    assert await processes.wait(initial_worker, timeout=180) == 0
+                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        cur.execute(f"SELECT id,operation,status,attempt_no,runtime_binding FROM "
+                            f"{settings.database.postgres_agent_task_table} WHERE run_id=%s AND run_item_id=%s",
+                            (run_id, item["id"]))
+                        initial_tasks = [dict(row) for row in cur.fetchall()]
+                    assert len(initial_tasks) == 1, initial_tasks
+                    initial_task, = initial_tasks
+                    assert initial_task["operation"] == "case_execute" and initial_task["status"] == "queued"
+                    assert initial_task["attempt_no"] == 0 and initial_task["runtime_binding"]["runtime_kind"] == "langgraph"
+                    assert len(model_calls) == 1 and effects == [], (model_calls, effects)
+
+                    completed = None
+                    for step in range(10):
+                        published = await PostgresTaskOutbox(settings).relay_once(v2_queue, limit=10)
+                        detail = await get("/runs/" + run_id)
+                        if detail["run"]["status"] in {"completed", "cancelled"}:
+                            completed = detail
+                            break
+                        assert published == 1, (step, published, detail)
+                        if published:
+                            worker = processes.start(
+                                f"formal-case-v2-{step}", "-m", "src.cli.run_agent_v2_worker",
+                                "--once", "--worker-id", f"formal-v2-{step}",
+                                "--release-store", str(release_store),
+                                "--release-reference", str(reference_path),
+                            )
+                            assert await processes.wait(worker, timeout=300) == 0
+                            detail = await get("/runs/" + run_id)
+                        waiting = next((row for row in detail["items"] if row["status"] == "waiting_approval"), None)
+                        if waiting is not None:
+                            approved = await post("/run-items/" + waiting["id"] + "/approval", {
+                                "approval_id": waiting["approval_id"],
+                                "decision": "approved",
+                            }, 202)
+                            assert approved["task"]["operation"] == "case_approval"
+                            continue
+                        if detail["run"]["status"] in {"completed", "cancelled"}:
+                            completed = detail
+                            break
+                        await asyncio.sleep(1.1)
+                    assert completed is not None, await get("/runs/" + run_id)
+                    assert completed["run"]["status"] == "completed", completed
+                    assert completed["items"][0]["status"] == "passed", completed
+                    assert len(completed["results"]) == 1
+                    result = completed["results"][0]
+                    assert result["status"] == "passed" and result["actual"]["case_status"] == "passed", result
+                    assert [method for method, _ in effects] == ["POST", "GET", "DELETE"], effects
+                    assert not orders and actual_id
+                    assert len(model_calls) == 5 and not model_errors, (model_calls, model_errors)
+                    assert [row["phase"] for row in model_calls] == ["planning", *(["agent_operation"] * 3), "receipt"]
+                    await assert_drained(v2_queue)
+                    # The original TestRun delivery stays in the PEL while its
+                    # formal Task is outstanding. Consume its terminal ACK via
+                    # the real worker before testing a new duplicate delivery.
+                    assert len(await run_queue.pending()) == 1
+                    settled_effects = list(effects)
+                    terminal = processes.start(
+                        "formal-run-deferred-terminal", "-m", "src.cli.run_redis_worker",
+                        "--once", "--worker-id", "formal-run-deferred-terminal",
+                    )
+                    assert await processes.wait(terminal, timeout=180) == 0
+                    await assert_drained(run_queue)
+                    assert await get("/runs/" + run_id) == completed
+                    assert len(model_calls) == 5 and effects == settled_effects
+
+                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        cur.execute(
+                            f"SELECT record FROM {settings.database.postgres_test_run_table} WHERE id=%s",
+                            (run_id,),
+                        )
+                        saved_run = cur.fetchone()["record"]
+                        cur.execute(
+                            f"SELECT id,operation,status,attempt_no,result_status,runtime_binding,run_id,run_item_id "
+                            f"FROM {settings.database.postgres_agent_task_table} WHERE run_id=%s AND run_item_id=%s ORDER BY sequence,id",
+                            (run_id, item["id"]),
+                        )
+                        agent_tasks = cur.fetchall()
+                        cur.execute(
+                            f"SELECT id,tool_key,status,output_payload FROM {settings.database.postgres_tool_job_table} "
+                            "WHERE metadata->>'run_id'=%s ORDER BY created_at,id",
+                            (run_id,),
+                        )
+                        tool_jobs = cur.fetchall()
+                    assert RunRecord.model_validate(saved_run).model_dump(mode="json") == completed["run"]
+                    assert [row["operation"] for row in agent_tasks] == ["case_execute", *(["case_approval"] * 3)], agent_tasks
+                    assert all(row["status"] == "completed" and row["attempt_no"] == 1 for row in agent_tasks), agent_tasks
+                    assert len(tool_jobs) == 3 and all(row["status"] == "completed" for row in tool_jobs), tool_jobs
+                    assert all(row["tool_key"] == "api-test-runner" for row in tool_jobs)
+                    binding = next(row["runtime_binding"] for row in agent_tasks if row["operation"] == "case_execute")
+                    ledger_table = f"{settings.database.postgres_agent_task_table}_model_call"
+                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        cur.execute(f"SELECT record FROM {ledger_table} WHERE binding_id=%s ORDER BY record->>'created_at',attempt_id",
+                            (binding["binding_id"],))
+                        ledger = [row["record"] for row in cur.fetchall()]
+                    assert len(ledger) == 4 and all(row["phase"] == "completed" for row in ledger), ledger
+                    verified_objects = {}
+                    for row in ledger:
+                        call = FrameworkModelCallRecord.model_validate(row)
+                        assert call.request is not None and call.settled_response_id is not None
+                        assert call.settled_response_id in {value.observation_id for value in call.response_observations}
+                        wire, = call.wire_observations
+                        assert wire.request is not None and wire.response is not None
+                        assert wire.response_complete and wire.response_status_code == 200
+                        assert not wire.request_body_truncated and not wire.response_body_truncated
+                        for reference in [call.request, *[value.response for value in call.response_observations],
+                            wire.request, wire.response]:
+                            owned_objects.append(reference.storage_uri)
+                            raw = (await objects.read_object_uri(reference.storage_uri))["content"]
+                            assert len(raw) == reference.size_bytes
+                            assert hashlib.sha256(raw).hexdigest() == reference.sha256
+                            verified_objects[reference.storage_uri] = reference.model_dump(mode="json")
+
+                    baseline_calls = len(model_calls)
+                    baseline_effects = list(effects)
+                    # Replay the initial wait ACK and the final settlement ACK;
+                    # neither may claim another execution or regenerate assets.
+                    for index, original in enumerate((agent_tasks[0], agent_tasks[-1])):
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(
+                                f"SELECT payload FROM {settings.database.postgres_task_outbox_table} "
+                                "WHERE stream=%s AND payload->>'task_id'=%s ORDER BY id LIMIT 1",
+                                (settings.orchestration.agent_task_v2_stream, original["id"]),
+                            )
+                            delivery = cur.fetchone()["payload"]
+                        await v2_queue.enqueue(delivery)
+                        replay = processes.start(
+                            f"formal-case-terminal-replay-{index}", "-m", "src.cli.run_agent_v2_worker",
+                            "--once", "--worker-id", f"formal-terminal-replay-{index}",
+                            "--release-store", str(release_store),
+                            "--release-reference", str(reference_path),
+                        )
+                        assert await processes.wait(replay, timeout=180) == 0
+                        await assert_drained(v2_queue)
+
+                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        cur.execute(
+                            f"SELECT payload FROM {settings.database.postgres_task_outbox_table} "
+                            "WHERE stream=%s AND payload->>'run_id'=%s ORDER BY id LIMIT 1",
+                            (settings.orchestration.redis_task_stream, run_id),
+                        )
+                        run_delivery = cur.fetchone()["payload"]
+                    await run_queue.enqueue(run_delivery)
+                    replay = processes.start(
+                        "formal-run-terminal-replay", "-m", "src.cli.run_redis_worker",
+                        "--once", "--worker-id", "formal-run-terminal-replay",
+                    )
+                    assert await processes.wait(replay, timeout=180) == 0
+                    await assert_drained(run_queue)
+                    assert await get("/runs/" + run_id) == completed
+                    assert len(model_calls) == baseline_calls and effects == baseline_effects
+
+                    (tmp_path / "formal-cli-evidence.json").write_text(json.dumps({
+                        "scope": "production API + TestRun Worker CLI + Agent v2 Worker CLI; isolated PostgreSQL/MySQL/RustFS/Redis; local synthetic model and business HTTP",
+                        "run_id": run_id,
+                        "run_item_id": item["id"],
+                        "agent_tasks": [{key: row[key] for key in ("id", "operation", "status", "attempt_no", "result_status")}
+                            for row in agent_tasks],
+                        "model_calls": model_calls,
+                        "tool_effects": effects,
+                        "tool_job_ids": [row["id"] for row in tool_jobs],
+                        "model_ledger": ledger,
+                        "verified_model_objects": list(verified_objects.values()),
+                        "result_id": result["id"],
+                        "terminal_replay_additional_model_calls": 0,
+                        "terminal_replay_additional_effects": 0,
+                    }, ensure_ascii=False, indent=2), encoding="utf-8")
+            finally:
+                await v2_queue.close()
+                cleanup = Redis.from_url(settings.database.redis_url)
+                try:
+                    await cleanup.delete(
+                        settings.orchestration.agent_task_v2_stream,
+                        settings.orchestration.agent_task_v2_stream + ":dead_letter",
+                    )
+                finally:
+                    await cleanup.aclose()

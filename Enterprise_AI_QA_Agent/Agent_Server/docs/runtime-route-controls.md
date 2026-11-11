@@ -1638,6 +1638,22 @@ Task执行证据须区分，空队列不能代替模型/资产/正式结果链�
 runtime_message，不用当前序列化器重写历史、不新增provider别名恢复分支。此处不
 改变任何owner、审批或结果结算权限；真实CLI与本地合成模型的证据边界见实施记录。
 
+#### 返回事件集合的同事务投影（§246-6）
+
+唯一Session finalizer将有冻结结果资产的返回事件集合交给
+`SessionStore.append_projected_events`。PG在同一事务/cursor内读取并锁定一次原结果
+来源，逐项复用原意图、完整实际行、回执校验和同一事件/序列/counter/outbox写者，
+最后重新核对原owner及租约。任一项冲突或失租时整批回滚；已提交但ACK未知时，
+后续仍须按原件核验，不能凭方法返回、事件ID或进程内缓存获得投影权限。
+
+该端口只复用事务内锁定来源，原事件字符串、时间、关联字段及数据格式保留。
+正常与恢复共用同一finalizer和规则，内存后端拒绝投影事务；不带冻结投影资产的
+legacy路径仍使用原append_event。新插入事件仅在整批提交后进入既有派生热存储，
+重复原件不增加事件计数或再次发布。正式结果的最终事务仍复核全部原分项。
+
+日志沿既有格式记录event_count/inserted_count；异常/取消标记回执未知，保留原件
+供后续核验，不自动重派模型或工具。此项没有开启生产执行能力或增加调度层。
+
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。
 - `tests/test_framework_approval_runtime.py`：固定官方框架和真实隔离 PostgreSQL/Redis 下，关闭新接入后重建 Runtime，仍保留审批重放、后继、工具效果次数和原消息身份。该开关场景本身不是独立进程部署验收。
 - `tests/test_deep_agent_runtime_adapter.py`：原无绑定 pilot 在途审批的批准、拒绝、范围改变与混合批次；官方框架、内存 saver、受控工具，不是实际 CLI 工具或供应商验收。

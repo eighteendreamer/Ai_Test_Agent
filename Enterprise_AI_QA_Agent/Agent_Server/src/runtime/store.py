@@ -226,6 +226,16 @@ class SessionStore(Protocol):
         framework_projection: FrameworkProjectionWrite | None = None,
         runtime_owner: RuntimeExecutionOwner | None = None,
     ) -> None: ...
+    async def append_projected_events(
+        self,
+        session_id: str,
+        events: list[ExecutionEvent],
+        *,
+        framework_projection: FrameworkProjectionWrite,
+        continuation_approval_id: str | None = None,
+        continuation_lease_token: str | None = None,
+        turn_lease_token: str | None = None,
+    ) -> None: ...
     async def list_events(
         self,
         session_id: str,
@@ -761,6 +771,18 @@ class InMemorySessionStore:
             if turn_lease_token:
                 self._assert_turn_lease_locked(session_id, turn_lease_token)
             self._append_event_locked(session_id, event)
+
+    async def append_projected_events(
+        self,
+        session_id: str,
+        events: list[ExecutionEvent],
+        *,
+        framework_projection: FrameworkProjectionWrite,
+        continuation_approval_id: str | None = None,
+        continuation_lease_token: str | None = None,
+        turn_lease_token: str | None = None,
+    ) -> None:
+        raise ValueError("Framework event receipts require a PostgreSQL owner transaction")
 
     async def update_metadata_and_append_event(
         self,

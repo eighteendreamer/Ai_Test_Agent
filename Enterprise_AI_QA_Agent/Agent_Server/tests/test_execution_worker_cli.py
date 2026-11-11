@@ -241,7 +241,7 @@ async def isolated_runtime(
 
 
 @asynccontextmanager
-async def controlled_http(tmp_path, *, mixed_report=False, correction_gate=None):
+async def controlled_http(tmp_path, *, mixed_report=False, correction_gate=None, planning_model=False):
     calls, effects, orders, errors = [], [], {}, []
     actual_id = "actual-" + uuid4().hex
     body = {"order.id": actual_id, "flag": False, "count": 0, "nullable": None,
@@ -267,10 +267,25 @@ async def controlled_http(tmp_path, *, mixed_report=False, correction_gate=None)
                 return
             try:
                 request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                (tmp_path / f"model-raw-{len(calls)+1:03d}.json").write_text(
+                    json.dumps(request, ensure_ascii=False, indent=2), encoding="utf-8")
                 messages = request["messages"]
                 system = "\n".join(str(m.get("content", "")) for m in messages if m["role"] == "system")
                 assert "DO-NOT-INJECT-TEMPLATE" not in json.dumps(request)
-                if "Review this completed Agent execution against its complete frozen cases" in system:
+                if planning_model and not calls:
+                    context = json.loads(next(m["content"] for m in messages if m["role"] == "user"))
+                    target = item(context, "formal-order-query", key="target", depends_on=["seed"],
+                        input_bindings={"id": {"source_item": "seed", "output_path_tokens": ["body", "order.id"]}})
+                    refs = target["evidence_ids"]
+                    data = finish({"key": "seed", "kind": "prepare", "reason": "创建查询所需订单",
+                        "evidence_ids": refs,
+                        "instructions": {"method": "POST", "url": base_url + "/orders", "expected": 201}}, target,
+                        {"key": "cleanup", "kind": "prepare", "reason": "清理本次订单",
+                            "evidence_ids": refs, "depends_on": ["target"],
+                            "input_bindings": target["input_bindings"],
+                            "instructions": {"method": "DELETE", "url": base_url + "/orders/{id}", "expected": 200}})
+                    result, reason, phase = {"role": "assistant", "content": json.dumps(data, ensure_ascii=False)}, "stop", "planning"
+                elif "Review this completed Agent execution against its complete frozen cases" in system:
                     assert not request.get("tools")
                     data = receipt()
                     for field in ("flag", "count", "nullable"):
@@ -301,6 +316,16 @@ async def controlled_http(tmp_path, *, mixed_report=False, correction_gate=None)
                             data["steps"][1]["checks"].append({"name": field, "expected_path_tokens": ["期望", field],
                                 "operator": "equals", "observations": [{"call_id": "target",
                                     "output_path_tokens": ["task_result", "response_body", field]}]})
+                        if planning_model:
+                            # An external model can only cite identities delivered
+                            # over HTTP, never the handler's private execution context.
+                            references = {message["tool_call_id"]: json.loads(message["content"])["output_reference"]
+                                for message in messages if message["role"] == "tool"}
+                            assert set(references) == {"seed", "target", "cleanup"}
+                            for step in data["steps"]:
+                                observed = [ref for check in step["checks"] for ref in check["observations"]]
+                                for ref in [*observed, *step["outputs"].values()]:
+                                    ref["call_id"] = references[ref["call_id"]]["call_id"]
                         result, reason, phase = {"role": "assistant", "content": json.dumps(data, ensure_ascii=False)}, "stop", "receipt"
                         if mixed_report:
                             old = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p0-tool-evidence-production-final/trusted-parent/postgres-execution.json"

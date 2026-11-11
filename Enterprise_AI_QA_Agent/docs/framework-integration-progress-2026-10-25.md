@@ -13156,3 +13156,89 @@ TDD：先在既有真实PG/官方Deep Agents bridge四参数场景加模型conte
 ### §246-5 提交后交付闭环
 
 六文件限定修复已实际提交 10820a756c9634a95140c887f9e5892389181129（【fix】统一框架工具结果的业务证据引用）。提交前精确审计六文件及CLI仅SQL hunk，提交后核实际同六文件、index为空，原v3 hash未变。对应v4 E/C、§7.3/§8.3/§9.2/§12.1、H11 → 本节 → 原RuntimeService/两结果测试与原CLI查询 → 18完整文件683通过及静态三项exit0 → 该commit。正式CLI及规划/原HTTP诊断助手仍为未提交草稿，完整新链路超时未解决；日志保留未提交，不推送/PR。此闭环仅确认可独立验证的业务证据身份缺口修复；完整goal继续active，下一步仍须原件读取性能与正式Assessment/settlement/终态重投出口，之后继续全系统其余阶段。
+
+
+### §246-6 返回事件集合的同事务投影与正式 CLI 性能续接
+
+上一轮为实际progress：10820a756c9634a95140c887f9e5892389181129修复模型可见业务证据身份，a993f7a4b记录交付；不把683项消费回归或子步当完整v4完成。本轮仍对应v4 E/C、§8.1/§8.3/§9.4/§12.1，保持原P0严格messages比较、现有完整历史一次/锁定结果读取及全部审批/结算规则。当前未提交原CLI规划/HTTP诊断助手、新formal CLI以及原v3均先核原件，v3 hash保持不变；生产execution=false及材料策略缺省未改。
+
+真实依据是§246-5未插桩末审批300秒超时、checkpoint11且未正式结算的样本；插桩计数只作调用关系证据，不作性能基线。读调用链确认唯一finalizer逐条append_event，每条另开事务并经lock_projection_source完整读原输入/审批历史；单次锁定结果内部的历史读取已经有既有49项结算模块末例覆盖，不能重复实现该优化。参考位置→问题→采用方式：原PostgresSessionStore.save_session_with_events/append_event_in_transaction已有原子行、序列、counter/outbox写者；framework_application_projection已有逐项意图/行内容/原回执校验→返回事件集合不应重复开事务/读取完整历史→新增明确append_projected_events端口，同一cursor内读取一次source，逐项复用原校验器与唯一行/outbox/回执写者，末项后鲜活owner/租约再核验。源对象不跨事务缓存，不提供外部跳过原件的选项。SessionStore协议/PG/内存边界同步，正常与恢复使用同一finalizer；无投影原件的legacy仍原单事件调用。没有新调度层、恢复分支、schema、依赖或TTL/deadline变更。
+
+TDD分两出口：真实PG/官方框架projected_case准备后，新集合端口与一次原件读取/完整行及重复写无变化契约先实际1 failed/20.65秒/exit1（batch-red.log，明确缺API，不冒称这是CLI原性能失败的同一次运行）；实现端口后同目标1 passed/14.28秒/exit0。保持原consumer逐条循环，新增唯一finalizer消费者测试实际1 failed/16.93秒/exit1（collections为0，finalizer-batch-red.log），随后把唯一finalizer的已冻结事件集合接到原事务端口。没有放宽原事件或回执比较。
+
+新增完整目标16项覆盖：多事件/重复集合仅一次原件读取、末项payload/Session/时间/关联漂移整批回滚、写入rollback/真实提交后ACK丢失/取消等待但线程自然提交、末项审计后三类实际租约过期回滚、完整提交后才发布新行至派生热存储、并发集合、空集合无写和内存后端拒绝投影权限、唯一finalizer实际消费集合。首次完整1 failed/15 passed/69.24秒，是热存储替身错误期待对象.id；现有_publish_hot_event实际传JSON dict。只修正该替身并增加完整JSON内容断言，未改产品吞错规则；最终完整16 passed/71.79秒/exit0，无skip/deselect（batch-target-final.log）。当前仍未提交，消费者与真实CLI尚待验收，不沿用§246-5绿色代表当前字节。
+
+环境先核Docker现有两共享容器、内存占用及Windows可用约2.1GiB；新自有Redis 388d7e6fbc6f64da1d41e139fe1069e6e735660e1d02244b210a38358047070a（qa-projection-redis-ac525193f7c7），复用固定缓存镜像、loopback16379、128MiB/0.25CPU、read-only/tmpfs无卷，设置专用task/purpose标签，未启停共享服务。RustFS缓存镜像和entrypoint已通过未启动的network-none临时容器只读copy核查，临时元数据容器已精确删除；原非root/tmpfs/log目录行为复用，不拉取镜像或付费调用。后续实际RustFS/CLI结果与资源收尾按真实终态追加，整体goal继续active。
+
+
+§246-6消费预检：完整test_framework_event_projection.py实际29 passed/36.81秒/exit0；完整test_session_event_delivery.py实际30 passed、2 skipped/31.50秒/exit0，两个skip明确为内存后端不适用的事务顺序/跨进程场景，对应PG变体通过，不将其说成无skip。真实RustFS本轮为cd13b202dd8ae245bed442051a2b98a4a58d7cde0e2bf520f5b2aceb222ad818（qa-projection-rustfs-b4d3c0125b01），固定缓存镜像、非root/read-only、loopback19000、512MiB/0.5CPU、三个mode0777 tmpfs无卷；已按本地entrypoint与固定二进制server --help核实际参数，真实SDK只读list_buckets成功且初始bucket数0，未操作共享9000。
+
+正式CLI草稿读当前RedisExecutionDispatcher/RedisTaskWorker后修正验收顺序：TaskDeferred准确行为为保留原PEL，不发布新的延迟投递（纠正本轮中间口头推断）；正式Run完成后先严格确认原TestRun pending1，再由实际TestRun CLI认领/终态ACK并验证pending/lag/dead-letter及原Run/5次模型调用/3次业务效果不变，之后另外重投原outbox作为重复投递反例。原assert_drained和所有正式身份/结果/模型对象核验均保留，不改产品投递规则。
+
+正式-batch-CLI开始前冻结当前src886=b62559f8367549c2b82e7868c0f0e3a1d1ab033f0c811bbb694ff43555c739d4、tests725=8ea0f6ad01447e3369c6d60a7d237d6ca9304956e74f541b75199eac37804624（formal-freeze.json）；独立formal-batch-cli目录保留本次原件，不覆盖§246-5三个原失败目录。实际命令仍为python -m pytest tests/test_controlled_case_execution_cli.py -q -rs --tb=short --basetemp=.codex-logs/e2466/formal-batch-cli，原末审批300秒上界、预算和严格完整消息校验不变；当前已启动但尚无终态，不报告正式链路通过。
+
+
+§246-6正式CLI首次完整通过：原session67011实际exit0，完整1 passed/673.89秒，无skip/deselect。formal-batch-cli下保留生产lifespan/API、TestRun首次CLI、四个Agent v2 CLI（初始+三个审批）、原TestRun deferred PEL终态认领、初始wait ACK/末审批settlement ACK两个重投以及新TestRun重投的stdout/stderr原件。当前未插桩末Worker文件20:23:13创建、首日志20:23:36/末日志20:28:02，保持原300秒上界；这是本机单次实际兼容证据，不能外推稳定性能基线或SLA。18返回事件一次framework_event_batch_projection_saved，inserted_count=0；随后真实应用finalized、Assessment retained、唯一settled，RunItem/Attempt/checkpoint13与正式结果完成。
+
+formal-cli-evidence.json及formal-cli-audit.json/失败清理前导出的PG状态相互核对：恰1个case_execute+3个case_approval，全部completed且各attempt_no=1；规划1+框架4共5次真实官方SDK本地HTTP调用，4条完整结算模型账本；真实RustFS读回16个request/response/wire对象，逐项原引用hash/size一致；业务API Runner真实POST/GET/DELETE各一次、生成订单已清理。严格Run/结果落库与API完整字段一致；三个终态重投不新增模型/业务效果、Run不变，v2及原TestRun pending清空、consumer已读至末条、无dead letter。原生messages/模型材料/业务证据比较未删除。由模型实际工具wire生成业务引用，不读handler私有ID。该链路属于真实本地PG/MySQL/Redis/RustFS＋独立生产CLI＋固定官方框架/SDK、本地合成模型和本地API Runner；不是付费供应商、其它Runner/浏览器/固定业务环境、E4或全系统通过。
+
+对应旧失败425.20秒的缺引用已由§246-5提交修复，499.17秒及插桩521.72秒的末审批超时样本全部保留。新集合入口将18个事件的完整source读取限制为一次，逐项行/回执及末owner检查仍在同一事务，原finalizer后续派生分项仍按原规则读取，不用跨事务缓存。当前真实完整绿测证明本次上界内结算并完成重投，不宣称所有性能问题已消失。本步尚未提交，正式CLI规划助手从已审阅草稿取得实际绿测后具备候选提交条件；接下来完成同一冻结字节的27完整消费模块，未收齐前不提交。
+
+§246-6完整消费中间终态：首14份唯一完整文件均实际exit0，包含审批Assessment35/1309.54秒、审批settlement49/1856.36秒、snapshot21、finalization32、observation32、result11、application51、partial-recovery34、turn-memory1、memory-reconciliation8、native-terminal28、projected-settlement53、tool-projection53及approval-recovery31。详细原命令/终态/日志见e2466/consumers.json；当前仍运行其余13文件，未把首批绿色等同完整矩阵。跨次墙钟/机器负载不固定，本轮没有为这些耗时设性能改进百分比。当前生产/测试源码保持formal-freeze原字节，文档追加不改变release源码。
+
+
+### §246-6 完整回归、证据边界与限定交付出口
+
+27份计划消费者全部获得独立pytest真实终态，协调器session58882最终exit0、not_run为空、final_source_matches=true。再加单独完整目标16、原事件29、投递30/2skip及正式CLI1，构成31份唯一完整文件，合计1129 passed、3 skipped、1 warning，无failed/deselect/xfail。3个skip均内存后端不适用：session_event_delivery的事务顺序/跨进程两个变体、assistant_stream_persistence的真实PG/Redis发布一个变体；对应PG场景均实际通过，不把skip说成通过或环境缺失。唯一warning为已安装Starlette引用anyio.abc.BlockingPortal的既有DeprecationWarning，本轮未改依赖。audit_consumers.py逐项核真实exit/唯一pytest摘要、日志SHA256、freeze原字节与文件集合一致；没有将旧历史绿色或重叠目标重复计数。
+
+本轮工作目录Agent_Server，解释器E:\MiniConda3\envs\Agent\python.exe；目标/消费者完整命令为`-m pytest tests/<下表文件> -q -rs --tb=short`，正式CLI另带`--basetemp=.codex-logs/e2466/formal-batch-cli`。PG启RUN_LIVE_POSTGRES_TESTS=1、DATABASE__REDIS_URL指本轮loopback16379，CLI另启RUN_LIVE_EXECUTION_CLI_TESTS=1及显式自有Redis/RustFS，未付费/真实供应商调用。详细命令、边界与中间红测见前文和e2466原日志。
+
+| 完整文件 | passed | skipped | 秒 |
+| --- | --- | --- | --- |
+| test_controlled_case_approval_assessment.py | 35 | 0 | 1309.54 |
+| test_framework_snapshot_projection.py | 21 | 0 | 77.56 |
+| test_framework_finalization_projection.py | 32 | 0 | 165.81 |
+| test_framework_observation_projection.py | 32 | 0 | 146.14 |
+| test_framework_result_projection.py | 11 | 0 | 12.81 |
+| test_controlled_case_approval_settlement.py | 49 | 0 | 1856.36 |
+| test_framework_application_projection.py | 51 | 0 | 156.25 |
+| test_framework_partial_projection_recovery.py | 34 | 0 | 48.32 |
+| test_framework_turn_memory_projection.py | 1 | 0 | 9.08 |
+| test_framework_turn_memory_reconciliation.py | 8 | 0 | 6.64 |
+| test_framework_native_terminal.py | 28 | 0 | 22.11 |
+| test_framework_projected_settlement.py | 53 | 0 | 185.46 |
+| test_framework_tool_projection.py | 53 | 0 | 188.71 |
+| test_framework_approval_recovery.py | 31 | 0 | 317.78 |
+| test_controlled_case_projection_parts.py | 32 | 0 | 144.81 |
+| test_controlled_case_finalization.py | 31 | 0 | 229.05 |
+| test_controlled_case_settlement_process.py | 3 | 0 | 119.57 |
+| test_controlled_case_recovery_settlement_process.py | 3 | 0 | 148.43 |
+| test_controlled_case_settlement_dispatch.py | 31 | 0 | 279.93 |
+| test_agent_v2_worker_contract.py | 353 | 0 | 17.46 |
+| test_session_store_value_contract.py | 75 | 0 | 17.10 |
+| test_session_store_limits.py | 5 | 0 | 1.35 |
+| test_session_hot_memory_integration.py | 1 | 0 | 1.26 |
+| test_assistant_stream_persistence.py | 16 | 1 | 14.37 |
+| test_agent_task_monitor.py | 20 | 0 | 10.59 |
+| test_execution_worker_cli.py | 3 | 0 | 334.62 |
+| test_controlled_case_approval_finalization.py | 41 | 0 | 1554.68 |
+| test_framework_event_batch_projection.py | 16 | 0 | 71.79 |
+| test_framework_event_projection.py | 29 | 0 | 36.81 |
+| test_session_event_delivery.py | 30 | 2 | 31.50 |
+| test_controlled_case_execution_cli.py | 1 | 0 | 673.89 |
+
+代码范围审计product-method-audit.json：只改原唯一_finalizer、事件准备/回执和原Store事件写者，新增事务集合入口/共享内部函数及协议/内存拒绝边界；没有删除既有方法、修改快照算法、审批/调度/Runner、schema或能力上界。单事件准备入口与新集合入口共享完整意图/实际行/原回执规则，单事件行/counter/outbox写者提取后共用；集合末项重新核owner/三类租约，回滚与提交未知按真实收据读回。原正常/恢复finalizer与正式CLI都实际消费该端口，跨边界方法的所有实现/消费方已搜索核对。原生messages、历史字符串/身份/时间和配对比较未删除。
+
+完整31份均与src886=b62559f8367549c2b82e7868c0f0e3a1d1ab033f0c811bbb694ff43555c739d4、tests725=8ea0f6ad01447e3369c6d60a7d237d6ca9304956e74f541b75199eac37804624一致；完整矩阵后实际python -m compileall -q src tests、python -m pip check、git diff --check均exit0，No broken requirements found。ruff/mypy仍不可用、未安装未运行。未跑全量前后端/build/wheel/部署包，不能把语法检查或本地release快照替代部署验收。
+
+真实CLI绿测日志仍有33次agent_task_owner_refresh_contended和4次已结算/返还后owner_rejected等观测，记录保留；末审批临近原300秒边界，不宣称性能稳定或SLA通过。隔离模型表只创建本地chat配置，无embedding_retrieval模型，官方EmbeddingRuntime在模型选择阶段KeyError，2次query/7次attach告警沿既有未向量化路径保存材料；查实际get_for_application在解析client前执行，未调用外部embedding供应商。本轮证明正式证据/结果/结算与重投，不证明向量检索质量、真实embedding、所有派生能力或无竞争。原API测试配置关闭鉴权亦有明确告警，仅限本地隔离测试，不是安全部署验收。生产execution默认仍false、controlled_case_submission_policy=None。
+
+31份回归结束后，先核自有RustFS确切ID/name/image/task/purpose标签、loopback19000、只读root/tmpfs无卷，read-only列桶及对象；本轮对象已由fixture清理，保全manifest真实objects=0（不是未运行真实对象存储；formal CLI在清理前已实际读回16对象并验hash/size）。§246-5的52个失败对象导出仍保留未覆盖。当前所有pytest/API/Worker已终态，随机CLI数据库/配置表均0。随后cleanup.py再次核精确Redis/RustFS身份、标签/无卷/tmpfs/loopback后逐命令保存stdout/stderr/exit，实际exit0移除两容器，inspect均按expected-absent返回1；shared_before/after的bigdata-major/Memgraph原ID及running=true完全一致。见owned-cleanup.json；未清共享Redis/数据、停共享服务/调时。日志与本轮脚本不提交。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| E/C、A2公共收尾；§8.1/§8.3/§9.4/§12.1 → §246-6 | 原PG/SessionStore协议/唯一finalizer、原事件校验器、日志计数；新16项事务集合模块、正式CLI与原HTTP合成助手；route-controls | 新端口红1→绿1，旧finalizer消费红1→新完整目标16绿；中间热存储替身红1/15绿如实保留并修正；31完整文件1129通过/3内存skip/1既有warning，含正式CLI全链1通过、真实对象16验hash、checkpoint13/4Task completed/一正式结果、终态重投零新增效果；静态3项exit0 | 本子步具候选提交出口；拟【perf】合并返回事件投影事务并验证正式CLI链路，实际SHA在交付闭环追加 |
+
+新正式CLI和规划助手本轮已由草稿取得真实完整绿测，纳入该候选提交，不把旧§246-5“仍未通过/草稿”历史删除；历史是当时事实，当前以本节新证据推进。新两个测试仅确切路径force-add，不扩大ignore规则；原v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，排除且未修改。提交前再次核status/diff/暂存范围；不推送/建PR。
+
+当前全系统仍未完成：本地合成供应商与本地API Runner不能替代真实供应商、其它模式Runner/浏览器、固定业务环境、模式质量基线、双制品/一致备份恢复/灰度回滚/E4。下一步按v4依赖继续逐模式验收和当前正式链路剩余故障出口，先审阅已有测试覆盖再选择独立子步；需外部资源授权时才提出具体事项，不启生产路由或新增付费目标。还须校准末审批延迟/续租竞争与embedding等环境边界；时钟倒退没有被本轮证明修复。完整goal保持active，整体剩余粗估4–8周有效开发与验收，环境与人工等待另计；不因当前正式单例通过宣称E或全系统完成。

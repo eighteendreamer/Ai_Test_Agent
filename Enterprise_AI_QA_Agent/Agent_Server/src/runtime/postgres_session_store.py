@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Callable
 
@@ -250,6 +251,41 @@ class PostgresSessionStore:
         if not inserted:
             return
         await self._publish_hot_event(session_id, event)
+
+    async def append_projected_events(
+        self,
+        session_id: str,
+        events: list[ExecutionEvent],
+        *,
+        framework_projection: FrameworkProjectionWrite,
+        continuation_approval_id: str | None = None,
+        continuation_lease_token: str | None = None,
+        turn_lease_token: str | None = None,
+    ) -> None:
+        """Freeze one event collection under one transaction's original read.
+
+        No upstream counterpart (checked: save_session_with_events, original
+        event/receipt writers, v4 section 9.4): retain those same writers and
+        checks while sharing only their locked source within this transaction.
+        """
+        if not events:
+            return
+        events = deepcopy(events)
+        write = replace(framework_projection, owner=deepcopy(framework_projection.owner),
+            controlled_case_native=deepcopy(framework_projection.controlled_case_native))
+        scope = {"session_id": session_id, "binding_id": write.owner.binding.binding_id,
+            "task_id": write.owner.task_id, "event_count": len(events)}
+        try:
+            inserted = await asyncio.to_thread(self._append_projected_events_sync, session_id, events, write,
+                continuation_approval_id, continuation_lease_token, turn_lease_token)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("framework_event_batch_projection_unsettled", extra={**scope,
+                "error_type": type(exc).__name__, "recovery_reason": "event_batch_projection_receipt_unknown",
+                "automatic_replay": False})
+            raise
+        LOGGER.info("framework_event_batch_projection_saved", extra={**scope, "inserted_count": len(inserted)})
+        for event in inserted:
+            await self._publish_hot_event(session_id, event)
 
     async def _publish_hot_event(self, session_id: str, event: ExecutionEvent) -> None:
         if self._hot_memory_store is not None:
@@ -1560,6 +1596,32 @@ class PostgresSessionStore:
                     runtime_owner,
                 )
 
+    def _append_projected_events_sync(self, session_id, events, write,
+            continuation_approval_id, continuation_lease_token, turn_lease_token):
+        from src.runtime.framework_application_projection import _prepare_event_projection, record_event_projection
+        from src.runtime.framework_projection_source import lock_projection_source
+        from src.runtime.postgres_runtime_owner import assert_runtime_owner
+
+        if write.owner.binding.session_id != session_id:
+            raise ValueError("Event projection belongs to another Session")
+        inserted = []
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            self._assert_continuation_lease_sync(cur, session_id, continuation_approval_id, continuation_lease_token)
+            self._assert_turn_lease_sync(cur, session_id, turn_lease_token)
+            stage, task = lock_projection_source(cur, self._settings, write)
+            for event in events:
+                _prepare_event_projection(cur, self._settings, write, event, stage, task)
+                saved = self._insert_event_in_transaction(cur, session_id, event)
+                stage = record_event_projection(cur, self._settings, write, event, stage, inserted=saved)
+                if saved:
+                    inserted.append(event)
+            # No authority is cached across commits. The last fence covers all
+            # event/receipt/outbox writes, including time spent waiting on them.
+            self._assert_continuation_lease_sync(cur, session_id, continuation_approval_id, continuation_lease_token)
+            self._assert_turn_lease_sync(cur, session_id, turn_lease_token)
+            assert_runtime_owner(cur, self._settings, write.owner)
+        return inserted
+
     def append_event_in_transaction(
         self, cur, session_id: str, event: ExecutionEvent,
         continuation_approval_id: str | None = None,
@@ -1591,6 +1653,15 @@ class PostgresSessionStore:
             if framework_projection.owner.binding.session_id != session_id:
                 raise ValueError("Event projection belongs to another Session")
             projection_stage = prepare_event_projection(cur, self._settings, framework_projection, event)
+        inserted = self._insert_event_in_transaction(cur, session_id, event, runtime_owner=runtime_owner)
+        if framework_projection is not None:
+            from src.runtime.framework_application_projection import record_event_projection
+
+            record_event_projection(cur, self._settings, framework_projection, event, projection_stage, inserted=inserted)
+        return inserted
+
+    def _insert_event_in_transaction(self, cur, session_id, event, *, runtime_owner=None):
+        """The same row, sequence, counter and outbox writer for both callers."""
         # Serialize each session BEFORE allocating its sequence value.
         # A bare sequence does not guarantee transaction commit order.
         cur.execute(
@@ -1651,10 +1722,6 @@ class PostgresSessionStore:
             from src.runtime.framework_application_projection import _event_row, _require_event_intent
 
             _require_event_intent(_event_row(cur, self._settings, event.id), event)
-        if framework_projection is not None:
-            from src.runtime.framework_application_projection import record_event_projection
-
-            record_event_projection(cur, self._settings, framework_projection, event, projection_stage, inserted=inserted)
         if not inserted:
             return False
         cur.execute(

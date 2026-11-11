@@ -288,11 +288,22 @@ def prepare_event_projection(cur, settings, write, event):
     LangGraph persistence/interrupts, plan v3 §12.1 A2-1): event delivery IDs
     alone do not prove that the original application projection is unchanged.
     """
+    from src.runtime.framework_projection_source import lock_projection_source
+
+    stage, task = lock_projection_source(cur, settings, write)
+    return _prepare_event_projection(cur, settings, write, event, stage, task)
+
+
+def _prepare_event_projection(cur, settings, write, event, stage, task):
+    """Same event checks against a source held on this transaction's cursor.
+
+    The batch writer alone retains the source between its own row writes.
+    No source or validation receipt escapes to a later transaction.
+    """
     from src.runtime.framework_runtime_results import RESULT_KEY
-    from src.runtime.framework_projection_source import lock_projection_source, validate_projection_result
+    from src.runtime.framework_projection_source import validate_projection_result
 
     owner, binding = write.owner, write.owner.binding
-    stage, task = lock_projection_source(cur, settings, write)
     manifest = stage.source_manifest or {}
     _require(COMMIT_KEY not in manifest, "Committed application events must use ACK recovery")
     _require(manifest.get(RESULT_KEY) is not None, "Event projection has no original runtime result")
@@ -350,7 +361,7 @@ def record_event_projection(cur, settings, write, event, stage, *, inserted):
     manifest[EVENT_COMMITS_KEY] = receipt.model_dump(mode="json")
     from src.runtime.framework_projection_source import save_projection_manifest
 
-    save_projection_manifest(cur, settings, stage, manifest, message_version=9)
+    return save_projection_manifest(cur, settings, stage, manifest, message_version=9)
 
 
 def require_event_projections(cur, settings, stage, binding, asset_sha256, required_ids=()):
