@@ -10,6 +10,8 @@ import base64
 import hashlib
 import json
 import os
+from copy import deepcopy
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import httpx
@@ -47,7 +49,7 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback"])
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission"])
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     tmp_path, current_source_release, boundary,
 ):
@@ -148,6 +150,28 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         finally:
                             await probe.aclose()
 
+                    async def verify_model_objects(ledger):
+                        verified = {}
+                        retained_objects = tmp_path / "verified-model-objects"
+                        retained_objects.mkdir(exist_ok=True)
+                        for row in ledger:
+                            call = FrameworkModelCallRecord.model_validate(row)
+                            assert call.request is not None and call.settled_response_id is not None
+                            assert call.settled_response_id in {value.observation_id for value in call.response_observations}
+                            wire, = call.wire_observations
+                            assert wire.request is not None and wire.response is not None
+                            assert wire.response_complete and wire.response_status_code == 200
+                            assert not wire.request_body_truncated and not wire.response_body_truncated
+                            for reference in [call.request, *[value.response for value in call.response_observations],
+                                wire.request, wire.response]:
+                                owned_objects.append(reference.storage_uri)
+                                raw = (await objects.read_object_uri(reference.storage_uri))["content"]
+                                assert len(raw) == reference.size_bytes and hashlib.sha256(raw).hexdigest() == reference.sha256
+                                (retained_objects / reference.sha256).write_bytes(raw)
+                                verified[reference.storage_uri] = reference.model_dump(mode="json")
+                        assert len(verified) == 16
+                        return verified
+
                     project = await post("/projects", {
                         "project_key": "formal-" + uuid4().hex,
                         "name": "受控正式执行 CLI",
@@ -244,7 +268,36 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             snapshots = make_json_safe([dict(row) for row in cur.fetchall()])
                             cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'", (initial_task["runtime_binding"]["binding_id"],))
                             calls = [row["record"] for row in cur.fetchall()]
-                            return {"checkpoint": checkpoint, "snapshots": snapshots, "model_ledger": calls}
+                            native = {}
+                            for table in ("checkpoint_migrations", "checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+                                cur.execute(f"SELECT to_jsonb(t) AS original FROM {settings.deep_agents.checkpoint_schema}.{table} t ORDER BY to_jsonb(t)::text")
+                                native[table] = [row["original"] for row in cur.fetchall()]
+                            return {"checkpoint": checkpoint, "snapshots": snapshots, "model_ledger": calls, "native": native}
+
+                    def stored_session_sha256():
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"SELECT to_jsonb(t) AS original FROM {settings.database.postgres_session_table} t WHERE id=%s",
+                                (initial_task["runtime_binding"]["session_id"],))
+                            return hashlib.sha256(json.dumps(cur.fetchone()["original"], sort_keys=True).encode()).hexdigest()
+
+                    session_observations = []
+
+                    def assert_session_unchanged(actual, expected):
+                        # The public read model deliberately stamps each read
+                        # with statement_timestamp (framework_approval_read_model).
+                        # Preserve both raw responses and check every persisted
+                        # Session column separately; this is no durable timestamp.
+                        session_observations.append({"expected": expected, "actual": actual})
+                        (tmp_path / "session-observations.json").write_text(json.dumps(session_observations,
+                            ensure_ascii=False, indent=2), encoding="utf-8")
+                        compared = deepcopy(actual)
+                        assert len(actual["framework_approval_progress"]) == len(expected["framework_approval_progress"])
+                        for new, previous in zip(compared["framework_approval_progress"], expected["framework_approval_progress"], strict=True):
+                            for item in (new, previous):
+                                assert datetime.fromisoformat(item["observed_at"].replace("Z", "+00:00")).utcoffset() == timezone.utc.utcoffset(None)
+                            assert new["approval_id"] == previous["approval_id"]
+                            new["observed_at"] = previous["observed_at"]
+                        assert compared == expected
 
                     for step in range(10):
                         published = await PostgresTaskOutbox(settings).relay_once(v2_queue, limit=10)
@@ -270,7 +323,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             }, 202)
                             assert approved["task"]["operation"] == "case_approval"
                             approved_ids.append(approved["task"]["id"])
-                            if boundary == "settlement_rollback" and len(approved_ids) == 3:
+                            if boundary in {"settlement_rollback", "stop_before_admission"} and len(approved_ids) == 3:
                                 assert await PostgresTaskOutbox(settings).relay_once(v2_queue, limit=10) == 1
                                 async with review_sql_gate(settings, settings.database.postgres_event_table,
                                     "INSERT", "NEW.type='test_run.case_settled'") as blocker:
@@ -292,9 +345,82 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 (tmp_path / "formal-before-settlement-loss.json").write_text(json.dumps({
                                     "scope": "assessment committed; atomic formal settlement rolled back after owned CLI kill",
                                     "lost_task_id": lost_task_id, "assessment": assessment,
-                                    "snapshots": retained["snapshots"], "model_ledger": retained["model_ledger"],
+                                    "snapshots": retained["snapshots"], "model_ledger": retained["model_ledger"], "native": retained["native"],
                                     "tool_effects": effects}, ensure_ascii=False, indent=2), encoding="utf-8")
                                 await wait_review_expiry(settings, initial_task["runtime_binding"]["session_id"])
+                                if boundary == "stop_before_admission":
+                                    async with review_sql_gate(settings, settings.database.postgres_event_table,
+                                        "INSERT", "NEW.type='test_run.case_settlement_admitted'") as blocker:
+                                        recovery = processes.start("formal-admission-killed", "-m", "src.cli.run_agent_v2_worker",
+                                            "--once", "--worker-id", "formal-admission-killed",
+                                            "--release-store", str(release_store), "--release-reference", str(reference_path))
+                                        observed = await wait_review_gate(settings, recovery, blocker)
+                                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                            cur.execute(f"SELECT status,attempt_no,error_code FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (lost_task_id,))
+                                            assert dict(cur.fetchone()) == dict(status="recovery_required", attempt_no=1, error_code="execution_owner_expired")
+                                        lost_identity = task_hashes(original_only=True)
+                                        assert original_rows() == retained
+                                        await kill_review_at_gate(settings, processes, recovery, observed, blocker)
+                                    current_session_id = initial_task["runtime_binding"]["session_id"]
+                                    stopped = await post("/sessions/" + current_session_id + "/interrupt",
+                                        {"reason": "Stop before formal settlement admission.", "source": "user"}, 200)
+                                    assert stopped["control_state"] == "interrupted" and not stopped["is_resumable"]
+                                    baseline_tasks = task_hashes()
+                                    stopped_session_sha256 = stored_session_sha256()
+                                    events = await get("/sessions/" + current_session_id + "/events/history?limit=500")
+                                    stop_event, = [row for row in events if row["type"] == "runtime.interrupt_requested"
+                                        and row["payload"].get("scope") == "controlled_case_recovery_settlement_only"]
+                                    assert stop_event["payload"]["task_id"] == lost_task_id
+                                    assert stop_event["payload"]["binding_id"] == initial_task["runtime_binding"]["binding_id"]
+                                    assert stop_event["payload"]["owner_revoked"] is False and stop_event["payload"]["automatic_resume"] is False
+                                    repeated = await post("/sessions/" + current_session_id + "/interrupt",
+                                        {"reason": "Repeated stop must remain read only.", "source": "user"}, 200)
+                                    assert_session_unchanged(repeated, stopped)
+                                    assert stored_session_sha256() == stopped_session_sha256
+                                    uncompleted = await get("/runs/" + run_id)
+                                    assert uncompleted["results"] == [] and uncompleted["items"][0]["status"] == "running"
+                                    for index in range(2):
+                                        replay = processes.start("formal-stopped-replay-" + str(index), "-m", "src.cli.run_agent_v2_worker",
+                                            "--once", "--worker-id", "formal-stopped-replay-" + str(index),
+                                            "--release-store", str(release_store), "--release-reference", str(reference_path))
+                                        assert await processes.wait(replay, timeout=180) == 0
+                                        assert len(await v2_queue.pending()) == 1
+                                        assert_session_unchanged(await get("/sessions/" + current_session_id), stopped)
+                                        assert stored_session_sha256() == stopped_session_sha256
+                                        assert await get("/sessions/" + current_session_id + "/events/history?limit=500") == events
+                                        assert await get("/runs/" + run_id) == uncompleted
+                                        assert original_rows() == retained and task_hashes(original_only=True) == lost_identity
+                                        assert task_hashes() == baseline_tasks
+                                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                        cur.execute(f"SELECT id FROM {settings.database.postgres_agent_task_table} WHERE operation='case_settle' AND run_item_id=%s", (item["id"],))
+                                        assert cur.fetchall() == []
+                                    assert await PostgresTaskOutbox(settings).relay_once(v2_queue, limit=10) == 0
+                                    assert len(model_calls) == 5 and not model_errors and not orders
+                                    assert [method for method, _ in effects] == ["POST", "GET", "DELETE"]
+                                    verified = await verify_model_objects(retained["model_ledger"])
+                                    queue_state = {}
+                                    probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
+                                    try:
+                                        for name, queue in (("agent", v2_queue), ("run", run_queue)):
+                                            assert len(await queue.pending()) == 1
+                                            group, = [row for row in await probe.xinfo_groups(queue.stream) if row["name"] == queue.group]
+                                            stream = await probe.xinfo_stream(queue.stream)
+                                            assert group["last-delivered-id"] == stream["last-generated-id"]
+                                            assert await probe.xlen(queue.stream + ":dead_letter") == 0
+                                            queue_state[name] = dict(pending=1, dead_letter=0,
+                                                last_delivered_id=group["last-delivered-id"], last_generated_id=stream["last-generated-id"])
+                                    finally:
+                                        await probe.aclose()
+                                    (tmp_path / "formal-stop-evidence.json").write_text(json.dumps({
+                                        "scope": "real production API/independent CLIs and stores; local synthetic model and business HTTP; stopped settlement remains uncompleted",
+                                        "boundary": boundary, "run_id": run_id, "run_item_id": item["id"], "lost_task_id": lost_task_id,
+                                        "lost_producer_identity_sha256": lost_identity, "terminal_tasks_sha256": baseline_tasks,
+                                        "assessment": assessment, "snapshots": retained["snapshots"], "model_ledger": retained["model_ledger"], "native": retained["native"],
+                                        "model_calls": model_calls, "tool_effects": effects, "stop_event": stop_event,
+                                        "events": events, "session": stopped, "run_detail": uncompleted, "queue_state": queue_state,
+                                        "session_sha256": stopped_session_sha256, "session_observations": session_observations,
+                                        "verified_model_objects": list(verified.values())}, ensure_ascii=False, indent=2), encoding="utf-8")
+                                    return
                                 recovery = processes.start("formal-loss-redelivery", "-m", "src.cli.run_agent_v2_worker",
                                     "--once", "--worker-id", "formal-loss-redelivery",
                                     "--release-store", str(release_store), "--release-reference", str(reference_path))
@@ -375,22 +501,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             (binding["binding_id"],))
                         ledger = [row["record"] for row in cur.fetchall()]
                     assert len(ledger) == 4 and all(row["phase"] == "completed" for row in ledger), ledger
-                    verified_objects = {}
-                    for row in ledger:
-                        call = FrameworkModelCallRecord.model_validate(row)
-                        assert call.request is not None and call.settled_response_id is not None
-                        assert call.settled_response_id in {value.observation_id for value in call.response_observations}
-                        wire, = call.wire_observations
-                        assert wire.request is not None and wire.response is not None
-                        assert wire.response_complete and wire.response_status_code == 200
-                        assert not wire.request_body_truncated and not wire.response_body_truncated
-                        for reference in [call.request, *[value.response for value in call.response_observations],
-                            wire.request, wire.response]:
-                            owned_objects.append(reference.storage_uri)
-                            raw = (await objects.read_object_uri(reference.storage_uri))["content"]
-                            assert len(raw) == reference.size_bytes
-                            assert hashlib.sha256(raw).hexdigest() == reference.sha256
-                            verified_objects[reference.storage_uri] = reference.model_dump(mode="json")
+                    verified_objects = await verify_model_objects(ledger)
 
                     baseline_calls = len(model_calls)
                     baseline_effects = list(effects)

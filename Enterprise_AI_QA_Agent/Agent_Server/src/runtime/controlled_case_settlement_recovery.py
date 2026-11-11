@@ -17,6 +17,7 @@ from pydantic import TypeAdapter
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.controlled_case_settlement import ControlledCaseSettlements, _hash
 from src.runtime.framework_application_projection import _require, _require_event_intent
+from src.runtime.framework_task_control import settlement_stop_requested
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.agent_task import AgentTaskCommandV2, AgentTaskRecord
@@ -215,6 +216,8 @@ class ControlledCaseSettlementRecovery:
             # Session lease on the DB clock rather than reuse a pre-wait check.
             session = tasks._lock_session(cur, command.session_id)
             run = case.store._read_run(cur, case.item.run_id)
+            _require(not settlement_stop_requested(cur, settings, command.runtime_binding),
+                "Controlled settlement source was explicitly stopped")
             _require(not session["lease_active"] and session["status"] not in {"running", "waiting_approval", "cancelled"}
                 and run.status not in {"completed", "cancelled"}
                 and case.item.status == case.attempt.status == "running" and case.item.result_id is None,

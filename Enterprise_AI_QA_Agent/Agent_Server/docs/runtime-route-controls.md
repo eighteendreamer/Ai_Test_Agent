@@ -867,6 +867,26 @@ scope／task 身份保存在 Session control，重复取消只读核验；is_res
 共享 binding 反向获得图恢复资格。该历史 scope 不参与图 owner 的历史绑定查找；后来
 新排队 Turn 的取消解析自己的 binding，不撤销原生产者。取消后不重领、不自动结算或 ACK 缺失回执。
 
+原控制器先解析当前 Turn／control 绑定（包括重复停止的幂等读取），仅在原绑定
+解析无来源时发现历史未结算工作，避免重新写入后来仅排队便已取消的 Turn 控制。
+后继尚未准入且原正式 `case_execute/case_approval` 已明确失租时，原控制器在无
+pending／active Task、无 pending Turn 且 Session 无活租约的窗口解析未结算来源。
+仅同 Session／project、`execution_owner_expired`、物理 Task／Attempt／worker／token
+与仍为 recovery_required 的 owner 一致、RunItem 仍 running 且无 result、没有更晚
+不同 Turn 已执行的来源可进入同一个 scoped stop。此时只写 Session 控制与原审计，
+不改原 Task／Attempt／owner，不创建后继，也不声明外部效果或业务 Run 已取消完成。
+
+停止的持久权限来源是原停止事务原子写入的 `runtime.interrupt_requested` 事件，
+按 Session／binding／Turn／`controlled_case_recovery_settlement_only` 及 JSON 布尔
+`owner_revoked=false/automatic_resume=false` 精确读取。Session 最新 control 只用于
+展示与重复控制，后续 Turn 覆盖它不能撤销早先的绑定级停止。新准入与 pending
+结算复用同一个读取规则；已完成回执的 ACK 仍核验原件，不因晚停止重写正式结果。
+
+同一 scope 的 `last_interrupt_task_id` 现也可引用准入前的失租 producer；准入后仍
+引用停止的 case_settle。当前控制读者同步支持两者，旧严格控制器不支持新增引用
+种类，混合旧控制器部署／E4 尚未验收。默认生产写者仍关闭。实际 ASGI 实库与
+独立正式 API／CLI 的红绿、未完成条目和 PEL 残留边界见实施记录 §259。
+
 Worker 仍在 handler 成功确认持久结果后才执行 `ack_owned`。提交回复丢失、ACK 返回0或
 Redis 传输失败不撤销已提交结果，后续兼容 reader 只读 ACK。取消 asyncio 等待者不代表
 to_thread 内 SQL 已停止；日志 `agent_case_settlement_receipt_unknown` 保留不确定性，

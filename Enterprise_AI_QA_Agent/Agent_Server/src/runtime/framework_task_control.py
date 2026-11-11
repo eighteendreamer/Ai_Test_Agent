@@ -19,6 +19,20 @@ LEASE_KEYS = ("turn_lease_turn_id", "turn_lease_owner", "turn_lease_token", "tur
 SETTLEMENT_SCOPE = "controlled_case_recovery_settlement_only"
 
 
+def settlement_stop_requested(cur, settings, binding):
+    """Read durable binding-scoped intent, never the mutable latest UI control.
+
+    The existing stop transaction atomically appends this audit. A later Turn
+    may replace Session control metadata without revoking the earlier stop.
+    This exact match can only reject pending work; it grants no recovery right.
+    """
+    cur.execute(f"SELECT 1 FROM {settings.database.postgres_event_table} WHERE session_id=%s "
+        "AND type='runtime.interrupt_requested' AND payload @> %s::jsonb LIMIT 1", (binding.session_id,
+        json.dumps({"binding_id": binding.binding_id, "turn_id": binding.turn_id, "scope": SETTLEMENT_SCOPE,
+            "owner_revoked": False, "automatic_resume": False})))
+    return cur.fetchone() is not None
+
+
 class FrameworkTaskControl:
     def __init__(self, tasks):
         self._tasks, self._settings = tasks, tasks._settings
@@ -48,8 +62,12 @@ class FrameworkTaskControl:
             cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s AND session_id=%s FOR UPDATE",
                 (control.get("last_interrupt_task_id"), session["id"]))
             saved = cur.fetchone()
-            if (saved is None or saved["operation"] != "case_settle" or not saved["interrupt_requested"]
-                or saved["status"] not in {"cancelled", "interrupted"}
+            stopped_task = (saved is not None and saved["operation"] == "case_settle" and saved["interrupt_requested"]
+                and saved["status"] in {"cancelled", "interrupted"})
+            stopped_origin = (saved is not None and saved["operation"] in {"case_execute", "case_approval"}
+                and saved["status"] == "recovery_required" and saved["error_code"] == "execution_owner_expired"
+                and not saved["interrupt_requested"])
+            if (not (stopped_task or stopped_origin)
                 or RuntimeBinding.model_validate(saved["runtime_binding"]).binding_id != control.get("last_interrupt_binding_id")):
                 raise FrameworkApprovalRecoveryRequired("Interrupted settlement has no canonical stopped task")
             return True  # It never owned the original graph lease, including on repeat.
@@ -75,6 +93,13 @@ class FrameworkTaskControl:
                 queued = cur.fetchone()
                 bound = queued["runtime_binding"] if queued is not None else None
         if bound is None:
+            # Resolve the current Turn (including a repeat of its stop) before
+            # discovering historical work. A cancelled queued Turn has no
+            # attempt, but still owns the latest control intent.
+            if candidate is None and not metadata.get("pending_turn"):
+                origin = self._unsettled_origin(cur, session)
+                if origin is not None:
+                    return self._interrupt_settlement(cur, session, origin, reason=reason, source=source)
             return False
         binding = RuntimeBinding.model_validate(bound)
         if binding.session_id != session["id"]:
@@ -122,12 +147,49 @@ class FrameworkTaskControl:
             "owner_epoch": owner["owner_epoch"], "task_count": len(pending_tasks), "source": source})
         return True
 
+    def _unsettled_origin(self, cur, session):
+        """Resolve the lost formal producer without changing its terminal facts.
+
+        The caller holds Session, the same first lock used by settlement
+        admission. Task/owner identity and the uncompleted RunItem distinguish
+        a pending formal result from unrelated historical failed Turns.
+        """
+        if session["lease_active"]:
+            return None
+        tasks = self._tasks
+        cur.execute(f"SELECT task.* FROM {tasks._tasks} task WHERE task.session_id=%s "
+            "AND task.operation IN ('case_execute','case_approval') AND task.status='recovery_required' "
+            "AND task.error_code='execution_owner_expired' AND NOT task.interrupt_requested "
+            "AND task.runtime_binding IS NOT NULL AND task.run_id IS NOT NULL AND task.run_item_id IS NOT NULL "
+            f"AND NOT EXISTS (SELECT 1 FROM {tasks._tasks} later WHERE later.session_id=task.session_id "
+            "AND later.sequence>task.sequence AND later.turn_id<>task.turn_id AND later.attempt_id IS NOT NULL) "
+            "ORDER BY task.sequence DESC LIMIT 1", (session["id"],))
+        origin = cur.fetchone()
+        if origin is None:
+            return None
+        binding = RuntimeBinding.model_validate(origin["runtime_binding"])
+        if binding.session_id != session["id"] or origin["project_id"] != session["project_id"]:
+            raise FrameworkApprovalRecoveryRequired("Lost formal stop source belongs to another Session or project")
+        cur.execute(f"SELECT * FROM {runtime_owner_table(self._settings)} WHERE binding_id=%s", (binding.binding_id,))
+        owner = cur.fetchone()
+        if (owner is None or owner["execution_state"] != "recovery_required"
+            or owner["runtime_binding"] != origin["runtime_binding"]
+            or (owner["task_id"], owner["attempt_id"], owner["worker_id"], owner["owner_token"])
+                != (origin["id"], origin["attempt_id"], origin["worker_id"], origin["lease_token"])):
+            return None
+        cur.execute(f"SELECT status,result_id FROM {self._settings.database.postgres_test_run_item_table} "
+            "WHERE id=%s AND run_id=%s", (origin["run_item_id"], origin["run_id"]))
+        item = cur.fetchone()
+        return origin if item is not None and item["status"] == "running" and item["result_id"] is None else None
+
     def _interrupt_settlement(self, cur, session, candidate, *, reason, source):
         """Cancel the scoped Task/Session lease, never the lost producer's owner.
 
         No upstream counterpart (checked: Task control, scoped settlement lease,
         v4 §10.1/§11): a settlement successor shares a binding but holds no graph
-        authority. Use the existing task status kernel without owner mutation.
+        authority. Before admission, candidate may be its expired producer;
+        only the Session stop intent is written, never that producer/owner.
+        Use the existing task status kernel without owner mutation.
         """
         tasks = self._tasks
         binding = RuntimeBinding.model_validate(candidate["runtime_binding"])

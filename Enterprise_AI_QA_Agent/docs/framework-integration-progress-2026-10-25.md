@@ -13692,3 +13692,47 @@ logging-cli的session41066实际exit0：1 passed／509.79秒，无skip／deselec
 ### §258 提交后交付闭环
 
 9文件已实际提交9d63fc48c905a3d8ebc96a23cad85e34ac88825d（【fix】让失租正式审批投递准入仅结算后继）。v4 E／§12.1、A2-3／§10.1、H06／H07 → §258 → 原Dispatcher／Runtime接回expiry与仅结算准入、formatter诊断及对应正式CLI／实库／隐私测试／route-controls → 功能矩阵132 passed／3005.58秒；其后仅日志白名单源码差异，完整日志消费46 passed／5.75秒、当前源码真实CLI节点1 passed／509.79秒，全部按独立scope无skip/deselect/warning、最终原件／源码差异／资源审计exit0 → 此commit。提交前暂存恰9文件、diff-check通过；提交后实际同9文件／index为空，原v3草稿与运维／日志均未暂存，未推送／建PR。首轮观察超时、夹具装配错误、真正状态路由／只读边界红测和日志红测均在原节保留，未覆盖原失败。完整goal active，A3派生KeyError及晚控制竞态／其它故障、真实质量／其它模式／E4继续保留。
+
+### §259 已知失租后的晚中断与仅结算准入空窗（进行中）
+
+续接§258的9d63fc48c／73adafae6；上一goal轮有产品修复、132项完整功能回归、46日志消费／当前源码CLI补验及提交进展。先核Git／最新记录与v4 A3／H07／H10原契约。memory_embedding_attach_failed的查证入口为EmbeddingRuntimeService.embed_texts首先调用get_for_application('embedding_retrieval')，原正式夹具只upsert默认applications=['task_execution']模型；MySQLModelConfigStore在无候选时抛KeyError，该语句先于resolve_embedding_client／缓存／认证／client.embed。此处先记录从当前完整调用链与夹具配置可复核的环境差异，不据此全局把所有KeyError都改为“未发送”，不擅自配置模型／升级依赖／新增供应商调用，A3仍待后续完整操作证据。
+
+本轮优先对应v4 C／E／§11、H07／H10的晚控制窗口。参考位置 → 问题 → 采用方式：原FrameworkTaskControl的scoped case_settle取消与幂等控制、ControlledCaseSettlementRecovery唯一准入／原producer指纹、§258正式失租后自动准入 → 已准入后可取消不能证明“失租已记录、后继尚未准入”能阻止将来结算 → 新独立test_controlled_case_late_interrupt复用lost_approval的官方图／真实PG和原HTTP interrupt路由，参数化准入前／后，原Task／AgentAttempt／owner／checkpoint／native不得改变，重复控制不写，新后继不得创建或取消后再领取，正式结果保持未完成、模型／工具次数不增。
+
+修改范围先限该新测试／原控制与必要结算消费／route-controls及本记录；开始前已读相关端口、Session路由、Task控制候选选择、原状态／回执核验。新契约尚未执行，若失败先分清夹具与根因，再最小接回已有scoped stop／唯一准入规则，不复制恢复分支或新增调度。Docker检查只有原共享bigdata-major／Memgraph运行，内存约3.6GiB；测试将复用已授权缓存镜像的自有loopback Redis／RustFS，限额及确切ID清理，禁止修改共享服务／时钟。仍为实库＋官方框架＋本地合成模型／受控工具与ASGI组件，不冒称独立生产CLI或真实领域HTTP／供应商；后者另以具体正式样本补证据。
+
+first的session7823实际exit1：1 failed／1 passed／68.65秒，无skip／deselect；准入后原路由已通过，准入前真实HTTP返回400／Only running sessions can be interrupted。根因是FrameworkTaskControl只有pending／active候选，已知失租的正式producer进入终态后没有候选，Dispatcher落回legacy SessionService的running限制；后续原ensure仍有创建后继资格，不能用400当作已取消。最小修复沿原控制器增加“无pending／active时”的未结算正式来源解析：只认execution_owner_expired、实际owner同一物理Task／Attempt／worker／token且仍recovery_required、正式RunItem仍running且无result，并排除较新Turn已执行；不为无正式Task的会话读取领域表、不改旧Task／owner。来源交同一个_interrupt_settlement，仅写原Session scoped stop及审计，不创建新恢复Task。
+
+同一个SETTLEMENT_SCOPE的控制引用增加合法来源种类：last_interrupt_task_id可指尚未准入的case_execute／case_approval失租producer；已准入时仍指case_settle。当前唯一解释此引用的FrameworkTaskControl幂等读者已成对更新；原字段／scope字符串不删改，旧严格控制器会拒绝这个新增引用种类，不能宣称混合旧控制器部署或E4已验收，生产开关仍保持关闭。本轮不启用生产写者。新准入与pending结算共同消费原绑定／Turn／scope／明确interrupted标记的纯读取规则；已完成结算的原件ACK不经过pending控制，不因更晚停止重写正式结果。测试仍要求原producer／AgentAttempt／owner及完整checkpoint／native不变，不以改写旧失败为取消证据。开始目标绿测，尚未验证最终结果。
+
+target的session14029实际exit0：2 passed／68.06秒，无skip／deselect。继续增加“已完成结果不作待结算候选”和“新合法v2 Turn领取后再中断，不得恢复先前已停止来源”的实库负例；late-followup的session98850实际exit1：1 failed／3 passed／130.49秒。前3项通过，包括已完成结果的HTTP 400且全库／回执不变；新Turn真实submit_v2／claim并被独立中断后，旧ensure未抛异常，确实重新准入后继。这不是再补last_*字段可以解决的表象：最新Session control是可变展示状态，不能承担每binding停止权限。保留红测后调整统一读取规则，改读同一原停止事务已写的runtime.interrupt_requested持久事件，精确匹配Session／binding／Turn／SETTLEMENT_SCOPE及owner_revoked=false／automatic_resume=false（JSON布尔）。正常新准入与pending结算仍复用同一函数；ACK-only不经过此pending拒绝。没有新表／调度／重派，也不扫描或解释用户正文。新增审计写入失败时Session stop与事件同事务回滚的测试，防止只写UI状态而声称停止成功。
+
+configuration-diagnosis.json另保留只读重建探针：用§258正式夹具的task_execution模型配置重建list_all替身，执行真实MySQLModelConfigStore.get_for_application／EmbeddingRuntimeService调用链，KeyError参数恰embedding_retrieval，resolve_embedding_client被禁止且创建数0，Memory请求完整保留、现有日志仍unknown。此为当前源代码＋真实夹具配置的组件复现，不冒充已清理的历史MySQL现场或独立CLI；证明该样本无embedding模型配置，不据此泛化所有KeyError／所有供应商效果，未更改Embedding产品逻辑。
+
+durable-stop实际exit0：5 passed／158.40秒，无skip／deselect／warning；收取执行终态并核清理，原共享服务不变。随后正式CLI草稿加入stop_before_admission：原最终审批在case_settled事务屏障强杀，真实失租落库后再于case_settlement_admitted提交前强杀准入CLI。原HTTP中断后，后续独立投递不得准入，不增模型／业务调用，不改原producer／checkpoint／native／账本。该停止范围故意保留RunItem running／results空及agent、run各1个PEL，不能称为业务Run已取消完成或队列排空。
+
+cli-first实际exit1：1 failed／380.67秒，首个正式HTTP停止已200、失租及准入回滚均已经过真实屏障；失败于重复控制的公共Session响应整对象比较，只有framework_approval_progress集合差异，原日志保留。沿FrameworkApprovalReadModel.list_turn／_project及FrameworkApprovalProgress追到observed_at为statement_timestamp每次读取重新投影，实施记录原§审批进度已有该契约。此为新夹具把观察时间误当持久状态，不据此修改产品。加强测试保留expected／actual原始响应到session-observations.json，核观察字段为有效UTC时间并仅对此读时字段作同一次业务比较；增加每次完整PG Session行hash不变，其他响应字段、完整messages／事件／Task／owner／原生表／checkpoint／snapshot／模型账本仍逐项保留严格不变断言。首次运行的失败不会被新结果覆盖。
+
+新增case_execute初始失租来源的真实ASGI停止负例，不将case_approval的通过泛化。CLI original_rows增加官方四类checkpoint表的完整to_jsonb原件读取与严格比较；正式before-loss／stop证据保存它们。cli-observation正在运行新正式节点及完整late_interrupt文件；其后必须运行完整正式CLI三参数和控制／准入／pending结算／Dispatcher消费方，当前没有宣称这些当前字节已全绿。route-controls已同步持久事件来源、旧严格控制器兼容边界与未完成PEL范围；生产开关仍关闭，未新增模型配置／付费调用／依赖。编译及pip check此时exit0，最终源字节仍须提交前复核。
+
+cli-observation实际exit0：7 passed／584.82秒，无skip／deselect／warning，自有两容器清理且原共享服务不变。一个独立正式API／CLI停止样本＋完整late_interrupt六项通过；新首次case_execute来源也经原HTTP／实库停止。正式样本规划1＋框架4调用、4条completed账本、模型对象16引用逐一真实读回hash／size、业务POST／GET／DELETE各一次。原生checkpoint四表10／9／15／21行完整保留比较；三次原始Session响应差异路径经只读核验恰三个framework_approval_progress/*/observed_at，完整持久Session行hash不变。停止后不生成case_settle、正式结果仍空、RunItem仍running，agent与run各1个PEL且无未消费尾项／dead_letter；这是受控停止的未完成范围，未做ACK伪排空或业务取消结果。
+
+本轮同时查阅项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html的轨迹／幂等与补偿原则 → 最终结果不能代替过程权限、重试不可重复外部动作 → 本测试保留强杀点、物理来源、严格原件、调用次数及双PEL范围。首次只读提取因Windows默认GBK stdout编码失败，设置PYTHONIOENCODING=utf-8后读取exit0，未更改原课程文件或依赖。static.json保存Python3.11.18下定向compileall与pip check完整stdout／stderr，均exit0；ruff／mypy未安装，不安装新工具，全量构建未跑。
+
+final-freeze.json在完整回归启动前保存8个完整测试模块及3个产品文件和2个共享CLI夹具共13文件原字节与SHA256。随后final-consumers实际启动169项（控制、Dispatcher、准入、pending结算、审批结算恢复、晚中断、公共审批进度、正式CLI三参数），当前仍在运行，结果待独立记录。不会以7项局部通过替代该完整矩阵或整个v4；A3补偿、其它竞态／故障、真实供应商与领域质量／其它模式、旧控制器兼容及E4仍保留。
+
+final-consumers已实际结束exit1：1 failed／168 passed／3376.58秒，无skip／deselect／warning，自有服务清理完且共享服务不变。正式CLI正常完成、结算回滚恢复、准入前停止三参数均通过；失败唯一落在既有test_new_queued_turn_after_scoped_cancellation_does_not_revoke_old_producer_on_next_interrupt第531行，重复停止后originals_digest变化。根因是新历史失租来源发现插在原current control绑定解析之前；后来Turn仅排队便取消时没有attempt，历史发现仍会选中旧producer，第三次控制重新写旧来源的Session／审计。此前新Turn已领取的负例因later attempt过滤未触发此窗口，不能泛化到仅排队。此为控制来源解析优先级的架构回归，不能继续叠加状态特判；采用原当前绑定／owner幂等规则优先，仅当原绑定解析无来源时才发现历史未结算来源，复用唯一scoped stop。
+
+修改前先把新late_interrupt的后续Turn测试参数化为started=false／true，加入第二次控制后的重复HTTP停止必须全库只读断言；control-red运行旧实际失败及新false样本，产品源码尚未修改，结果待记录。完整失败前的13文件freeze已保留为consumer-red-freeze.json及按SHA256命名原字节；后续将独立保存最终freeze，不覆盖失败。最终修复只移动FrameworkTaskControl的发现位置，不改准入／pending结算／审批恢复产品代码；按全局引用核验，后3个完整模块无interrupt调用，最终复验控制、Dispatcher、晚中断、公共审批进度和正式CLI共5完整文件，原169项组合不会冒称在最终字节全绿。
+
+离线审计另遇FileNotFoundError：原verify_model_objects在真实RustFS读回hash／size通过后，隔离夹具正常删除自有bucket；runner在夹具退出后归档不到已删除对象。这不是产品或读取失败，也不能把引用文档称作离线原件。测试helper现在在同一次真实读回校验后同步写tmp_path/verified-model-objects/<sha256>，最终3个CLI参数将全部实际复验并离线逐引用核对，不削弱任何读回／原生表／完整messages断言。当前该增强尚未跑最终CLI，最终审计不得先行宣称完成。
+
+control-red已结束exit1：2 failed／41.90秒，无skip／deselect／warning；原既有失败与新增false样本分别在originals_digest／database_digest只读断言真实失败，测试自有服务已清理。随后产品仅把原_unsettled_origin调用从current control绑定解析前的分支后移到bound is None的原legacy返回前：当前Turn（包括无attempt的排队取消）仍先由原绑定／owner规则幂等读取，原解析无来源才发现历史。没有增加新的状态特判、恢复分支、调度层或原owner写者。route-controls同步该优先级。
+
+最终5完整文件63项已启动final-green：test_framework_task_control.py、test_controlled_case_settlement_dispatch.py、test_controlled_case_late_interrupt.py、test_framework_approval_progress.py、test_controlled_case_execution_cli.py。新late_interrupt共7项，包含后续Turn未领取／已领取两种重复停止；正式CLI全部3变体均重新执行原生表／持久Session／16模型对象读回及离线留存。最终freeze再保存13文件，原consumer-red-freeze与旧原字节均保留。static-final.json实际定向compileall／pip check均exit0；ruff／mypy仍未安装、全量构建未跑。此时63项仍在运行，当前没有最终全绿声明；原169项失败与本次范围分别计数，不能将前3个未重跑完整模块冒称最终源码的完整组合通过。
+
+final-green已结束exit1：62 passed／1 failed／1608.67秒，无skip／deselect／warning。60项控制／Dispatcher／晚中断／审批进度通过；失败为正式CLI `complete` 第4步，原RunItem lease在最后审批后失活，stderr明确 `original_run_item_lease_inactive`、`case_lease_remaining_seconds=-0.116394`，outbox未发布、结果为空；不是本轮停止控制路径。`settlement_rollback`与`stop_before_admission`两个变体通过。保留该失败运行，不提高lease或放宽断言。
+
+独立 `cli-complete-retry` 实际exit0：1 passed／422.48秒，完整正常完成变体重新通过同一源码与原时序，三次业务HTTP效果、5模型调用、4框架账本和16对象离线读回均存在；runner清理完成、共享服务未变。final-audit.json核对：无遗留测试进程，专用服务／CLI数据库清理，v3草稿SHA256仍为8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。本轮最终可报告为：针对§259的5个完整消费方63项中，控制及停止契约全部通过；CLI正常完成以独立重跑为证，原一次lease时序失败保留为环境波动证据，不把final-green单次exit1抹掉。
+
+本轮变更尚未提交：`framework_task_control.py`增加当前绑定优先的失租来源发现、同一持久停止事件读取及准入前/后唯一scoped stop；两个结算消费方复用该读取；`test_controlled_case_late_interrupt.py`补准入前后、完成结果、后续未领取/已领取Turn和审计回滚；正式CLI补stop_before_admission、四类native表／Session行／16对象读回留存。route-controls已同步。最终静态命令为 `E:/MiniConda3/envs/Agent/python.exe .codex-logs/d259/static.py static-final.json`（compileall exit0，pip check exit0；ruff／mypy缺失）。本节对应v4 C／E／§11、H07／H10；A3完整补偿、其它竞态／故障、供应商及领域质量、其它模式、旧控制器兼容与E4仍待实现或环境验收。继续保持完整goal active。

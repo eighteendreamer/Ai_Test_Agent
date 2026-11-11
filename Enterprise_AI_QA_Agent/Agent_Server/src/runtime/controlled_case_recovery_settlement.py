@@ -19,6 +19,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.controlled_case_execution import lock_case_execution
 from src.runtime.controlled_case_settlement import _hash
 from src.runtime.framework_application_projection import _require, _require_event_intent
+from src.runtime.framework_task_control import settlement_stop_requested
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
 from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
@@ -137,6 +138,8 @@ class ControlledCaseRecoverySettlement:
         case = source.locked
         session = self._tasks._lock_session(cur, source.owner.binding.session_id)
         run = case.store._read_run(cur, case.item.run_id)
+        _require(not settlement_stop_requested(cur, self._settings, source.owner.binding),
+            "Controlled settlement source was explicitly stopped")
         _require(session["status"] not in {"running", "waiting_approval", "cancelled"}
             and run.status not in {"completed", "cancelled"}
             and case.item.status == case.attempt.status == "running" and case.item.result_id is None
