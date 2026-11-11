@@ -153,6 +153,22 @@ predecessor task／attempt 连续；最终仍使用原资产和唯一 finalizer�
 该证明来自本地合成供应商、固定项目与真实 API／CLI／存储。受理耗时仅作单次功能观测，
 30 秒为测试屏障期限；完整 H07 其它竞态、真实业务质量及 E4 仍需各自验收。
 
+### 已准入恢复后继与中断式后续输入（实施记录 §257）
+
+`test_code_review_recovery_followup_cli.py` 在 `snapshot.saved` 缺口强杀原 CLI，等待实际
+租约过期并由原投递准入 `finalizing` 后继。随后原 messages API 以
+`submit_mode=queued`、`interrupt_if_busy=true` 受理新 Turn，原控制事务撤销旧 owner，
+取消尚未领取的旧恢复后继；后继保持 attempt=0，原失败 Task 保留原终态与 attempt。
+
+旧后继投递先被消费，不调用模型或补旧投影；新 Turn 再经原 outbox／独立 CLI 完成。
+旧结果资产、snapshot、stage 和完整模型账本保留，旧未完成工具轨迹不导入新请求。
+新当前用户在实际 wire 与 native 均恰一次，三个原投递重放后，三个 Task 整行、两份
+完整账本及最终 Session／事件均不变，队列无 pending／未消费尾项／dead letter。
+
+此处是本地合成供应商和固定项目配合真实存储／API／独立 CLI 的特定交错窗口，
+没有新增调度或恢复分支。活动恢复 owner 的其它竞态、领域非空结果、派生清理、
+真实业务质量及 E4 仍需独立验收，不能据此开放生产模式。
+
 ## 只停止新接入
 
 在已经具备兼容运行能力的服务配置中设置：

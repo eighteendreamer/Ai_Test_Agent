@@ -13616,3 +13616,27 @@ queued_followup在供应商首片未release、原Task仍running／interrupt_requ
 ### §256 提交后交付闭环
 
 3文件已实际提交f785f5c61f60f2b122457fe508837f8b6ea4941f（【test】验证正式流中的排队与中断后续输入）。v4 D／§11／§12.2、B／H07／H10 → §256 → 原stream CLI双新增后续输入变体及route-controls → 最终5唯一完整模块104 passed／579.52秒无skip/deselect/warning、原4条native精确前缀／中断轨迹不发布、当前用户一次／两账本／两Task与终态重投不变、对象及队列／静态／最终资源审计exit0 → 此commit。首次审计导入错误及只读路径误查已在上文保留，不伪称pytest失败或沿用未收齐结果。提交前暂存恰3文件／diff-check，提交后实际同3文件／index为空；产品src未改，v3原草稿与运维／日志未暂存，未推送／建PR。完整goal active，已准入恢复后继交错、非空领域／质量／其它模式／E4出口仍在。
+
+### §257 已准入旧恢复后继与中断式新输入交错（进行中）
+
+续接§256的f785f5c61／1feedbc21，上一goal轮有真实测试／提交进展。对应v4 D／§11／§12.2、A2-1控制／H07／H10。开始先核Git／最新记录，读FrameworkTaskControl对queued后继／exclude_task_id的选择、原MessageRecovery的last_interrupt／较新attempt校验、Task claim终态与原outbox次序。参考位置 → 问题 → 采用方式：§255已提交SQL强杀屏障与§256正式后续输入，加现有task_control／partial_projection恢复资格负例 → “旧在途调用停止”不足以证明“已准入但未领取的恢复后继停止” → 独立新测试复用原生产API／CLI／isolated_runtime及原SQL屏障，先在snapshot.saved缺口kill并真实过期，原投递准入finalizing后继，再以queued＋interrupt_if_busy受理新输入。
+
+修改范围为新test_code_review_recovery_followup_cli、route-controls／本记录，原execution／stream测试与其helper不修改；不新建调度／恢复分支或升级依赖。新测试先执行：要求旧后继cancelled／attempt0，新Task queued／attempt0，先消费旧后继不调模型／不补旧投影，再完成新Turn，重投原Task／旧后继／新Task均不覆盖新结果。原旧资产／snapshot／stage与完整账本、新当前用户一次／原生消息／对象hash／所有终态Task整行、队列收尾为出口。仍是本地合成模型／固定合成项目＋真实PG／MySQL／Redis／RustFS／生产API／独立CLI，不是质量基线或全部H07竞态。现有机制若通过只补证据；失败先留原件定位，不削弱断言。
+
+§257首轮session46183实际exit0：1 passed／214.31秒，无skip／deselect／warning（.codex-logs/d257/first/pytest.log）。旧Task在snapshot.saved写入前强杀，原资产／snapshot回执保留、应用投影未提交；实际租约过期后原投递准入唯一finalizing后继。正式messages API的queued＋interrupt_if_busy将旧后继取消且attempt0／attempt_id=null，原root保留recovery_required／attempt1，新Task独立Turn／binding且queued0。先消费旧取消投递不调模型／不补旧stage，再完成新Turn；三个原投递分别由独立CLI重投后，三个Task整行／新旧完整账本／旧stage／旧snapshot／最终Session和事件不变。新当前用户在wire与native恰1，旧old-read工具轨迹未导入；四调用全部completed，每Turn两次，16对象引用实际读回核hash／size。Redis无pending／未消费尾项／dead_letter，源文件hash未变。产品src未改，既有机制通过新增契约，没有伪造红测。首轮两自有容器已清理、shared前后不变；开始5完整文件消费者回归，尚未收齐终态，首轮1通过不代表完整矩阵。
+
+### §257 最终完整回归与提交前审计
+
+session73833实际exit0：111 passed／439.80秒，无failed／skip／deselect／warning（.codex-logs/d257/final-consumers/pytest.log）。实际命令（工作目录Agent_Server，解释器E:\MiniConda3\envs\Agent\python.exe）：`-m pytest tests/test_code_review_recovery_followup_cli.py tests/test_framework_task_control.py tests/test_framework_partial_projection_recovery.py tests/test_framework_message_recovery.py tests/test_framework_context_runtime.py -q -rs --tb=short --basetemp=.codex-logs/d257/final-consumers/pytest`，RUN_LIVE_POSTGRES_TESTS=1、RUN_LIVE_EXECUTION_CLI_TESTS=1，5份唯一完整文件均执行。首轮1通过与本节111有重叠，不相加；§256结果不冒充本轮源码验证。
+
+最终样本再次证明旧后继cancelled／attempt0／attempt_id=null／interrupt_requested=true，新Turn独立完成，两Turn共四调用且全部completed，新native六条且当前用户恰1、无旧old-read工具结果。原Task保留recovery_required／attempt1，旧应用结果没有补交；原资产／snapshot／stage完整保留，新Turn恰1个turn.completed。三个终态Task整行、两完整账本、最终Session／事件及旧snapshot在三个原投递逐个独立CLI重放后不变；每Turn各8个模型对象引用均在运行时读回hash／size，队列无pending／未消费尾项／dead_letter，固定源文件hash不变。不是通过删旧结果或重置旧任务实现新输入成功。
+
+`.codex-logs/d257/audit.py`实际exit0，final-audit.json核两个真实exit0、所有日志／证据SHA256、5唯一完整测试当前hash、两个准入前原件与最终证据的stage／旧账本／旧snapshot逐字段一致、保全postgres-finally.json中的原行及新graph_state、原生终态proof的线程／绑定身份。raw fixture的created_at为default=str，正式API为原serialize_datetime；审计使用项目原UTC序列化规则归一表示后仍比较全行，不删除时间字段，运行中的旧snapshot比较本身已严格通过。16个模型对象引用由运行时读回，成功fixture随后按引用清理，本轮retained-objects为0，不声称销毁后重新读回。实际trusted-source-snapshot与当前全部归档src集合／字节一致，产品src相对HEAD未改；hash为事后审计，不冒称预先freeze。
+
+4个自有Redis／RustFS确切ID均expected-absent，两个run.json均cleaned=true且shared前后不变；共享bigdata-major／Memgraph未启停。pytest／API／v2 Worker残留为空，专用up_execution_cli_%数据库／up_cli_% MySQL表均0；不清理或宣称共享PG历史未归属对象为空。目标compileall、pip check、git diff --check实际exit0，No broken requirements found；ruff／mypy未安装未运行，全量前后端／部署构建未运行。一次下一步源码定位使用了不存在的猜测路径而rg报错，已改用rg --files定位真实controlled_case文件；未改产品／测试或据此重跑pytest，不将定位工具错误称作产品红测。v3原草稿hash不变、继续排除，运维／日志不提交。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§11／§12.2、A2-1控制／H07／H10 → §257 | 新recovery_followup CLI复用原SQL屏障／正式messages／outbox／独立CLI，验证已准入旧finalizing后继取消、新Turn完成、三个投递终态重放；route-controls | 首轮1 passed／214.31秒；5唯一完整模块111 passed／439.80秒，无skip/deselect/warning；真实PG／MySQL／Redis／RustFS／API／独立CLI＋本地合成模型／项目；静态／资源／源码与原件审计exit0 | 候选【test】验证中断式新输入取消已准入恢复后继，实际SHA提交后追加；活动恢复owner其它窗口、非空领域观察／Verification、Memory清理、真实质量／其它模式／E4仍保留 |
+
+完整goal继续active，本子步不是完整D／H07／全系统完成。下一步转向非空领域结果的正式链路故障验收，复用已有受控用例、领域Runner和结算／投影机制；真实业务质量／供应商验收仍独立保留，不新增付费调用。整个项目剩余粗估仍4–8周有效开发与验收，真实业务环境／供应商授权与外部等待另计，当前合成样本无法收窄这些不确定性。
