@@ -13516,3 +13516,31 @@ projected后继的独立CLI记录原framework_message_projected_settled，framew
 ### §253 提交后交付闭环
 
 3文件已实际提交92882ed8591cb61d5da946a2f7d9ace6d18c8326（【test】验证正式审查资产后与投影后强杀边界）。v4 D／§12.2、A2-2／A2-3／H05／H06 → §253 → 原execution CLI双新增强杀边界及route-controls → 最终5唯一完整模块144 passed／932.12秒无skip/deselect/warning、资产／整行Task／6条native messages／proof／2调用账本不变、分别finalizing／settling且8对象hash、静态及资源审计exit0 → 此commit。提交前暂存恰3文件／diff-check，提交后实际同3文件／index为空；产品src未改，原v3草稿和运维／日志未暂存，未推送／建PR。全系统保持active，完整D及前述剩余故障／质量／其它模式／E4出口继续保留。
+
+### §254 正式CLI中间snapshot投影与最终事务前强杀（进行中）
+
+续接§253的92882ed85／a42329f89，上一goal轮已有真实测试／提交进展。本轮对应v4 D／§12.2、A2-1／H05，先核Git及最新记录，再读Session唯一finalizer、PostgresSessionStore.snapshot／event／最终事务和现有partial_projection_recovery／snapshot_projection。参考位置 → 解决的问题 → 采用方式：原finalizer的事件批量投影→snapshot及同事务回执→snapshot.saved→最终消息／完成事务，及§253自建库SQL屏障 → 资产后／projected后样本不能证明中间分项补缺 → 参数化原正式execution CLI，在snapshot.saved INSERT前、turn.completed INSERT前阻塞并实际强杀自有CLI；保留已提交snapshot／事件原行与原回执，恢复必须逐字段不变只补缺项。
+
+范围限原正式CLI验收测试／route-controls／本记录，不新增投影器／恢复调度，不改依赖／生产路由。先实际执行新两契约；已有机制若通过，只报告新增真实证据，不伪造产品红测。原生messages／proof、两模型完整账本、原结果资产和失败Task整行、唯一finalizing后继及终态再投均保留原严格断言。证据仍本地合成模型／固定合成项目＋真实生产API／独立CLI／PG／Redis／MySQL／RustFS；代码审查没有业务Runner Verification／观察时不能把空集合说成领域验收，完整H05／H07及真实质量等仍保留。
+
+§254两新增目标session13179实际exit0：2 passed／4 deselected／279.54秒（partial-first/pytest.log）。deselect是原complete／asset_gap／after_asset／projected四变体，最终完整文件必跑。两场景都实际强杀后经唯一finalizing后继完成，已提交snapshot整行、原事件行及snapshot_projection_commit逐字段不变；final_transaction样本原snapshot.saved已提交但turn.completed尚不存在，最终事务未被误当成功。原6条native messages／proof、两模型账本／调用数、原结果资产／Task整行、8对象hash及终态重投断言均通过；现有产品机制通过，未新增生产修复／伪造红测。自有两服务清理、shared不变。
+
+当前字节不再改动，开始5个完整文件：execution CLI六变体、snapshot_projection、finalization_projection、partial_projection_recovery、event_batch_projection。该组真实终态未收齐，不把前述两目标或§253历史144绿色代替当前完整回归。
+
+### §254 最终完整回归与提交前审计
+
+session15261真实终态exit0：109 passed／899.71秒，无failed／skip／deselect／warning（final-consumers/pytest.log），5份唯一完整文件全部执行。实际命令（工作目录Agent_Server、解释器E:\MiniConda3\envs\Agent\python.exe）：`-m pytest tests/test_code_review_execution_cli.py tests/test_framework_snapshot_projection.py tests/test_framework_finalization_projection.py tests/test_framework_partial_projection_recovery.py tests/test_framework_event_batch_projection.py -q -rs --tb=short --basetemp=.codex-logs/d254/final-consumers/pytest`。RUN_LIVE_POSTGRES_TESTS=1／RUN_LIVE_EXECUTION_CLI_TESTS=1，显式独占Redis／RustFS、真实PG／MySQL与生产API／独立CLI。首次两目标2 passed／4deselect不累计，§253的144也不与本节109相加冒称无重叠总数。
+
+六个完整正式CLI变体complete／asset_gap／after_asset／after_snapshot／final_transaction／projected均通过。新增after_snapshot样本已有snapshot整行及snapshot_projection_commit、15条原事件行，snapshot.saved尚未提交；final_transaction已有同一snapshot与回执及16条原事件行（含snapshot.saved），turn.completed与application_projection_commit尚未提交。两边界真实观察SQL advisory等待后kill自有CLI，回滚仍匹配PID／当前测试库／blocker的单一backend，移除trigger／function，等待实际租约过期，再经原唯一finalizing后继补缺。原snapshot所有字段（含ID／版本／时间／graph_state）、原15／16事件行和snapshot回执逐字段不变，原资产也不替换。
+
+五个强杀场景仍各6条完整native messages／proof与源只读oracle一致、原完整两模型账本／请求数不变、8模型对象读回核hash／size；原失败Task整行在恢复准入后、最终投影及再次投递后相同，仍recovery_required／attempt=1，后继finalizing或projected样本settling，恰1条恢复谱系。最终再投原消息完整Session／事件／账本不变、turn.completed恰1、队列排空／dead_letter=0。此代码审查样本没有领域Runner非空Verification／观察，不能由空集合推定这些链路通过；对应回归模块的替身边界沿原测试声明保留。
+
+`.codex-logs/d254/audit.py`实际exit0，final-audit.json核本节两个真实exit0／完整摘要／日志SHA256、5唯一完整测试当前hash、六份正式CLI证据集合、五强杀前stage／native／最终projected_stage／原资产／账本对应关系，以及两新增partial_rows中的snapshot与15／16事件及原snapshot回执。实际trusted-source-snapshot与当前所有归档src集合及字节一致，产品src相对HEAD未改。hash为事后审计，不假称预先freeze；没有为绿色用例修改产品或伪造红测。
+
+4个本节自有Redis／RustFS确切ID均expected-absent，run.json均cleaned=true且shared前后不变；未操作bigdata-major／Memgraph。pytest／API／v2 Worker残留为空，专用up_execution_cli_%数据库／up_cli_% MySQL表均0；未清理共享PG历史未归属对象，不宣称全库无残留。当前目标compileall、pip check和git diff --check均实际exit0，No broken requirements found；ruff／mypy未安装未运行，全量前后端／部署构建未运行。原v3草稿hash不变、不暂存，运维及全部日志排除提交。
+
+| v4阶段／条款 → 实施记录 | 代码与测试 | 实际验证 | 剩余出口 → commit |
+| --- | --- | --- | --- |
+| D／§12.2；A2-1／H05 → §254 | 原正式execution CLI新增after_snapshot／final_transaction SQL屏障与已提交原行／回执严格比较，route-controls | 首次2 passed／4deselect／279.54秒；最终5唯一完整模块109 passed／899.71秒无skip/deselect/warning；真实PG／MySQL／Redis／RustFS／生产API／独立CLI，本地合成模型；静态／审计exit0 | 候选【test】验证正式审查中间投影的强杀补缺，实际SHA提交后追加；产品src未改；正式恢复后继第二次失租／并发输入、非空领域观察／Verification、Memory清理、真实质量／其它模式／E4仍保留 |
+
+全系统goal继续active，完整D／H05／H07未由当前五故障点替代。下一独立子步验证正式恢复后继再次强杀与谱系／旧owner写入边界，再推进真实业务质量。整体剩余粗估仍4–8周有效开发与验收，业务环境／供应商与授权等待另计。

@@ -22,6 +22,7 @@ from src.application.deep_agents.framework_transcript import serialize_messages
 from src.application.deep_agents.native_terminal import collect_native_terminal
 from src.infrastructure.model_config_store import MySQLModelConfigStore
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.storage_utils import make_json_safe
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.framework_event_completion import original_checkpoint_source
@@ -46,7 +47,7 @@ GUIDANCE = {"schema_version": 1, "scope": "cognitive_guidance_only",
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "asset_gap", "after_asset", "projected"])
+@pytest.mark.parametrize("boundary", ["complete", "asset_gap", "after_asset", "after_snapshot", "final_transaction", "projected"])
 async def test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli(
     tmp_path, current_source_release, monkeypatch, boundary,
 ):
@@ -155,13 +156,17 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
 
                     oracle = None
                     terminal_origin = None
+                    partial_rows = None
                     if boundary != "complete":
                         stage_table = message_stage_table(settings)
                         table = {"asset_gap": stage_table, "after_asset": settings.database.postgres_snapshot_table,
-                            "projected": settings.database.postgres_agent_task_table}[boundary]
-                        trigger_event = {"asset_gap": "UPDATE OF record", "after_asset": "INSERT", "projected": "UPDATE OF status"}[boundary]
+                            "projected": settings.database.postgres_agent_task_table,
+                            "after_snapshot": settings.database.postgres_event_table, "final_transaction": settings.database.postgres_event_table}[boundary]
+                        trigger_event = {"asset_gap": "UPDATE OF record", "after_asset": "INSERT", "projected": "UPDATE OF status",
+                            "after_snapshot": "INSERT", "final_transaction": "INSERT"}[boundary]
                         condition = {"asset_gap": "NOT (OLD.record->'source_manifest' ? 'runtime_result_asset') AND NEW.record->'source_manifest' ? 'runtime_result_asset'",
-                            "after_asset": "TRUE", "projected": "NEW.operation='message' AND NEW.status='completed'"}[boundary]
+                            "after_asset": "TRUE", "projected": "NEW.operation='message' AND NEW.status='completed'",
+                            "after_snapshot": "NEW.type='snapshot.saved'", "final_transaction": "NEW.type='turn.completed'"}[boundary]
                         function = "qa_review_gate_" + uuid4().hex[:12]
                         lock_key = int(uuid4().hex[:14], 16)
                         with postgres_connect(settings) as conn, conn.cursor() as cur:
@@ -199,6 +204,18 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                                     assert original_stage["phase"] == ("projected" if boundary == "projected" else "runtime_submitted")
                                     original_asset = original_stage["source_manifest"].get("runtime_result_asset")
                                     assert (original_asset is None) == (boundary == "asset_gap")
+                                    if boundary in {"after_snapshot", "final_transaction"}:
+                                        assert "snapshot_projection_commit" in original_stage["source_manifest"]
+                                        assert "application_projection_commit" not in original_stage["source_manifest"]
+                                        query.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE id=%s",
+                                            (original_asset["runtime_result"]["snapshot"]["id"],))
+                                        snapshot_row = query.fetchone()
+                                        assert snapshot_row is not None
+                                        query.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE session_id=%s ORDER BY event_sequence",
+                                            (session["id"],))
+                                        partial_rows = make_json_safe({"snapshot": dict(snapshot_row), "events": [dict(row) for row in query.fetchall()]})
+                                        assert len([row for row in partial_rows["events"] if row["type"] == "snapshot.saved"]) == (boundary == "final_transaction")
+                                        assert not any(row["type"] == "turn.completed" for row in partial_rows["events"])
                                     query.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (task["id"],))
                                     origin = query.fetchone()
                                     binding = RuntimeBinding.model_validate(task["runtime_binding"])
@@ -231,7 +248,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         (tmp_path / "asset-gap-before-recovery.json").write_text(json.dumps({
                             "stage": original_stage, "model_ledger": original_ledger,
                             "source_identity": source_identity.model_dump(mode="json"),
-                            "worker_pid": child.pid, "boundary": boundary, "blocked_backend": dict(observed)}, ensure_ascii=False, indent=2), encoding="utf-8")
+                            "worker_pid": child.pid, "boundary": boundary, "blocked_backend": dict(observed), "partial_rows": partial_rows}, ensure_ascii=False, indent=2), encoding="utf-8")
                         provider = DeepAgentCheckpointProvider(settings)
                         async def forbidden_model_resolution(*args, **kwargs):
                             pytest.fail("Source-only terminal oracle must not resolve a current model")
@@ -247,7 +264,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                             await provider.close()
                         (tmp_path / "asset-gap-native.json").write_text(json.dumps({
                             "stage": original_stage, "native": oracle, "model_ledger": original_ledger,
-                            "worker_pid": child.pid, "boundary": boundary, "blocked_backend": dict(observed)}, ensure_ascii=False, indent=2), encoding="utf-8")
+                            "worker_pid": child.pid, "boundary": boundary, "blocked_backend": dict(observed), "partial_rows": partial_rows}, ensure_ascii=False, indent=2), encoding="utf-8")
                         async with asyncio.timeout(45):
                             while True:
                                 with postgres_connect(settings) as conn, conn.cursor() as cur:
@@ -305,6 +322,13 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                             assert link["resume_phase"] == ("settling" if boundary == "projected" else "finalizing")
                             if original_asset is not None:
                                 assert projected["source_manifest"]["runtime_result_asset"] == original_asset
+                            if partial_rows is not None:
+                                assert projected["source_manifest"]["snapshot_projection_commit"] == original_stage["source_manifest"]["snapshot_projection_commit"]
+                                cur.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE id=%s", (partial_rows["snapshot"]["id"],))
+                                assert make_json_safe(dict(cur.fetchone())) == partial_rows["snapshot"]
+                                for row in partial_rows["events"]:
+                                    cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE id=%s", (row["id"],))
+                                    assert make_json_safe(dict(cur.fetchone())) == row
                             cur.execute(f"SELECT status,operation,parent_task_id,attempt_no FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (link["task_id"],))
                             assert dict(cur.fetchone()) == {"status": "completed", "operation": "message_recover", "parent_task_id": task["id"], "attempt_no": 1}
                     assert len(ledger) == 2 and all(row["phase"] == "completed" for row in ledger)
@@ -370,7 +394,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         "source_sha256": source_sha, "structured_guidance": GUIDANCE, "model_ledger": ledger,
                         "verified_model_objects": list(verified_objects.values()), "terminal_replay_additional_calls": 0, "boundary": boundary, "native_oracle": oracle,
                         "origin_task": saved_task, "recovery_markers": recovery_markers, "events": events_before,
-                        "projected_stage": projected if boundary != "complete" else None,
+                        "projected_stage": projected if boundary != "complete" else None, "partial_rows": partial_rows,
                         "terminal_origin_sha256": (hashlib.sha256(json.dumps(terminal_origin, sort_keys=True, default=str).encode()).hexdigest()
                             if terminal_origin is not None else None),
                     }, indent=2), encoding="utf-8")

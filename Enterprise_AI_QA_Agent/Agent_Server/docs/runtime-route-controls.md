@@ -106,6 +106,21 @@ UPDATE 尚未提交时强杀。均以自建库的 SQL advisory 等待确认边�
 这些本地合成模型／固定项目的正式入口样本不等于完整 H05／H06；各中间投影、Memory／
 清理中途故障、再次失租／并发输入、真实质量及 E4 仍须各自证据。
 
+
+### 中间 snapshot 与最终事务前强杀（实施记录 §254）
+
+正式 CLI 验收增加 `after_snapshot` 与 `final_transaction`：分别在 `snapshot.saved`
+INSERT 前、最终事务的 `turn.completed` INSERT 前设置测试 SQL 屏障。强杀前必须已有
+实际 snapshot 行及原 snapshot 投影回执，应用提交证明尚不存在；后者还要求原
+`snapshot.saved` 已持久且没有 `turn.completed`，不能把部分投影当作应用完成。
+
+恢复复用原 finalizing 后继和唯一 finalizer。测试逐字段比较原 snapshot 全行、所有已提交
+事件原行、snapshot 回执、结果资产、完整 native messages／proof 及模型账本；缺失项
+完成后再投原消息，原失败 Task 整行、完整 Session／事件和调用次数保持不变。
+
+这两个只读代码审查样本没有业务 Runner 的非空 Verification／观察结果，因此不据此
+宣称这些领域消费已验收；再次接管、非空观察／Verification、派生清理及真实质量仍需证据。
+
 ## 只停止新接入
 
 在已经具备兼容运行能力的服务配置中设置：
