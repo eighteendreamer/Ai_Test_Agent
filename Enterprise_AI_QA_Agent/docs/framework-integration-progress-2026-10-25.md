@@ -13773,7 +13773,7 @@ live实库验收已收终态：在原已有PostgreSQL/Redis Docker（未启停�
 
 当前证据只是配置失败分类，不是缺配置自动修复、Retry或provider验收。后续需用稳定embedding operation identity区分批次／源行版本，持久化请求及响应回执并只读对账已更新行；还需对Memory首次page write、provider unknown和副本写中断做隔离实库强杀矩阵，检验vector replica补偿；无配置正式部署则需提供经授权配置的环境验收。本节对应v4 A3／H06／§10.1；其它A3 Memory补偿、资源/Runner未知效果、B/C/D/E/F及完整goal仍active。代码、测试、route-controls和进度共7个相关文件已提交`fcb64ae4b`（`【fix】区分Embedding配置缺失与未知效果`），未推送／建PR。ruff／mypy未安装；全量构建未跑。
 
-## §261 A3／H06／§10.1：持久化 Turn Memory embedding 操作回执与 unknown 对账（已验证，提交闭环见后续）
+## §261 A3／H06／§10.1：持久化 Turn Memory embedding 操作回执与 unknown 对账（已提交且验证）
 
 续接 §260 commit `fcb64ae4b`。对照 v4 A3／H06／§10.1 与 §14.1：embedding provider 调用不是 Memory 行事务的一部分；响应返回后、Memory 行提交前退出时，既有恢复路径会再次 embedding，而冻结计划／行回执不能证明该外部效果是否发生。目标范围只处理正式 Turn Memory plan 的 embedding 调用身份、响应落点、行写入校验和只读 reconciliation；backfill、page Memory、资源清理及 Runner 不在本子步内。
 
@@ -13791,4 +13791,4 @@ TDD 真实失败：先在 opt-in 实库夹具中执行“provider 替身成功�
 - v30 消费者集成集涵盖 application、event、observation、partial recovery、projected settlement、runtime result、Turn Memory projection/reconciliation：初次源码结果 **245 passed、6 failed**，6 项均是旧 stage 版本预期；更新相应断言后，原失败路径定向回归 **10 passed**，projected Worker kill/settlement 的四个完整参数 **4 passed**。全套集成集未在断言同步后再完整运行，不能报告全套同一次 run 全绿。
 - 定向 `compileall`、`pip check`（No broken requirements found）及 `git diff --check` 通过；ruff/mypy 未安装，未运行。没有启停容器；共享 `bigdata-major` 与 `Memgraph` 保持运行。
 
-只读 reconciliation 目前是 `MemoryRuntimeService` 内部端口，无公开 API／运维 UI；本节只证明内部读者对 unknown operation 的分类，不宣称运营者可直接查询或进行补偿。下一出口仍包括 Memory backfill/page 写入的稳定操作身份与回执、unknown 补偿授权与入口、Redis replica 失败／恢复矩阵、资源清理及领域 Runner 的未知效果；另有真实供应商和正式配置环境验收。v4 A3 未完成；P0、A1/A2、B/C/D/E/F 和整体目标保持 active。代码／测试／route-controls 共 23 个相关文件仅允许本轮暂存；本进度文件另随最终验收闭环提交。用户 v3 草稿与 `.codex-logs/` 不属于本子步。commit：待本节最终代码与进度闭环后回填；不推送、不建 PR。
+只读 reconciliation 目前是 `MemoryRuntimeService` 内部端口，无公开 API／运维 UI；本节只证明内部读者对 unknown operation 的分类，不宣称运营者可直接查询或进行补偿。下一出口仍包括 Memory backfill/page 写入的稳定操作身份与回执、unknown 补偿授权与入口、Redis replica 失败／恢复矩阵、资源清理及领域 Runner 的未知效果；另有真实供应商和正式配置环境验收。v4 A3 未完成；P0、A1/A2、B/C/D/E/F 和整体目标保持 active。代码／测试／route-controls 共 23 个相关文件已提交 `62772358b`（`【fix】持久化Memory embedding操作回执`）。本进度闭环随后单独提交。用户 v3 草稿与 `.codex-logs/` 不属于本子步；不推送、不建 PR。
