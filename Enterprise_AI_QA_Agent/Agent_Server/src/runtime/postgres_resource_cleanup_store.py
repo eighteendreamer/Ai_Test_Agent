@@ -16,7 +16,10 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_index_name, postgres_relation_sql
 from src.runtime.resource_lease_manager import ExpiredResourceLease
 from src.schemas.resource_cleanup import (DockerResourceAbsenceObservation, DockerResourceQueryObservation,
-    ResourceCleanupReconciliation, ResourceCleanupTargetQueryRequest, ResourceCleanupClaim)
+    ResourceCleanupReconciliation, ResourceCleanupTargetQueryRequest, ResourceCleanupClaim,
+    cleanup_query_request_adapter,cleanup_query_result_adapter)
+from src.schemas.browser_cleanup_query import (BrowserCleanupTargetQueryRequest,BrowserResourceQueryObservation,
+    browser_allocation_fingerprint,browser_process_identities)
 from src.schemas.framework_approval import approval_value_hash
 
 
@@ -69,6 +72,10 @@ def _receipt_identity_matches(lease: ExpiredResourceLease, record: Any) -> bool:
 
 def _query_absence_matches(lease, namespace, observer_worker_id, observation):
     absence = observation.absence_observation
+    if isinstance(observation,BrowserResourceQueryObservation):
+        return absence is None or (lease.resource_type=="browser" and absence.allocation_id==lease.allocation_id
+            and lease.external_resource_id==lease.allocation_id and absence.lease_namespace==namespace
+            and absence.observer_worker_id==observer_worker_id)
     return absence is None or (absence.container_id == lease.external_resource_id
         and absence.allocation_id == lease.allocation_id and absence.lease_namespace == namespace
         and absence.observer_worker_id == observer_worker_id)
@@ -253,7 +260,13 @@ class PostgresResourceCleanupStore:
         return await asyncio.to_thread(self._completed_sync, task_id, allocation_id, lease, namespace)
 
     @staticmethod
-    def _query_request(lease, namespace, observer_worker_id, *, failure_receipt_sha256=None):
+    def _query_request(lease, namespace, observer_worker_id, *, failure_receipt_sha256=None,
+        browser_binding=None,original_receipt_sha256=None):
+        if lease.resource_type=="browser" and browser_binding is not None:
+            return BrowserCleanupTargetQueryRequest(schema_version=3,scope="resource_cleanup_target_query_only",
+                method="psutil_allocation_pid_create_time",lease=_lease_record(lease),lease_namespace=namespace,
+                observer_worker_id=observer_worker_id,original_receipt_sha256=original_receipt_sha256,
+                **browser_binding).model_dump(mode="json")
         if lease.resource_type != "docker" or not namespace or not observer_worker_id:
             raise ValueError("Target query requires a Docker lease, namespace and observer identity")
         return ResourceCleanupTargetQueryRequest(schema_version=2 if failure_receipt_sha256 else 1,
@@ -265,6 +278,17 @@ class PostgresResourceCleanupStore:
         cur.execute(sql.SQL("SELECT r.*,to_jsonb(r) AS original FROM {} r WHERE task_id=%s" +
             (" FOR UPDATE" if lock else "")).format(self._table), (task_id,))
         return cur.fetchone()
+
+    def _browser_query_binding(self,cur,lease,namespace):
+        table=sql.Identifier(self._settings.database.postgres_browser_allocation_table)
+        cur.execute(sql.SQL("SELECT * FROM {} WHERE allocation_id=%s AND lease_namespace=%s").format(table),
+            (lease.allocation_id,namespace))
+        allocation=cur.fetchone()
+        if allocation is None or ExpiredResourceLease.from_payload(allocation["lease_record"])!=lease:
+            raise ValueError("Browser query allocation identity differs from its original")
+        records=browser_process_identities.validate_python(allocation["processes"])
+        return {"host_id":allocation["host_id"],"allocation_sha256":browser_allocation_fingerprint(allocation),
+            "process_set_sha256":approval_value_hash(allocation["processes"]),"process_count":len(records)}
 
     def _operation_receipt(self,cur,task_id,lease,*,lock=False):
         record=_lease_record(lease)
@@ -290,10 +314,15 @@ class PostgresResourceCleanupStore:
             raise CleanupOperationIdentityDrift("Cleanup external operation source identity differs")
         return matches[0] if matches else None
 
-    def _validate_query(self, row, lease, namespace, receipt):
-        request=ResourceCleanupTargetQueryRequest.model_validate_json(json.dumps(row["request"]))
-        expected=self._query_request(lease,namespace,request.observer_worker_id,
-            failure_receipt_sha256=request.failure_receipt_sha256)
+    def _validate_query(self, row, lease, namespace, receipt, cur):
+        request=cleanup_query_request_adapter.validate_json(json.dumps(row["request"]))
+        if isinstance(request,BrowserCleanupTargetQueryRequest):
+            expected=self._query_request(lease,namespace,request.observer_worker_id,
+                browser_binding=self._browser_query_binding(cur,lease,namespace),
+                original_receipt_sha256=approval_value_hash(receipt["original"]))
+        else:
+            expected=self._query_request(lease,namespace,request.observer_worker_id,
+                failure_receipt_sha256=request.failure_receipt_sha256)
         if row["request"]!=expected:
             raise ValueError("Persisted cleanup query identity differs")
         if request.schema_version==2 and (receipt["status"]!="failed"
@@ -301,9 +330,17 @@ class PostgresResourceCleanupStore:
             raise ValueError("Cleanup query failed original changed")
         result=None
         if row["result"] is not None:
-            result=DockerResourceQueryObservation.model_validate_json(json.dumps(row["result"]))
+            result=cleanup_query_result_adapter.validate_json(json.dumps(row["result"]))
+            if isinstance(result,BrowserResourceQueryObservation)!=isinstance(request,BrowserCleanupTargetQueryRequest):
+                raise ValueError("Cleanup query result resource kind differs")
             if not _query_absence_matches(lease,namespace,request.observer_worker_id,result):
                 raise ValueError("Persisted cleanup query evidence differs")
+            if isinstance(request,BrowserCleanupTargetQueryRequest) and result.absence_observation is not None:
+                absence=result.absence_observation
+                if absence.host_id!=request.host_id or absence.allocation_sha256!=request.allocation_sha256:
+                    raise ValueError("Browser query absence differs from its frozen allocation")
+                if absence.process_count!=request.process_count or absence.process_set_sha256!=request.process_set_sha256:
+                    raise ValueError("Browser query process set differs from its original")
         return request,result
 
     def _failure_resolution(self, cur, task_id, lease, namespace, receipt, *, observation=None):
@@ -314,7 +351,7 @@ class PostgresResourceCleanupStore:
         cur.execute(sql.SQL("SELECT * FROM {} WHERE task_id=%s ORDER BY sequence").format(self._queries), (task_id,))
         resolved=None
         for row in cur.fetchall():
-            request,result=self._validate_query(row,lease,namespace,receipt)
+            request,result=self._validate_query(row,lease,namespace,receipt,cur)
             if (request.schema_version==2 and result is not None and result.absence_observation is not None
                 and (observation is None or result.absence_observation.model_dump(mode="json")==observation)):
                 resolved=resolved or row
@@ -332,10 +369,23 @@ class PostgresResourceCleanupStore:
                     return None
                 if row["status"] not in {"running","failed"}:
                     raise ValueError("Target query requires an unresolved cleanup receipt")
-                request=self._query_request(lease,namespace,observer_worker_id,
-                    failure_receipt_sha256=approval_value_hash(row["original"]) if row["status"]=="failed" else None)
+                if lease.resource_type=="browser":
+                    request=self._query_request(lease,namespace,observer_worker_id,
+                        browser_binding=self._browser_query_binding(cur,lease,namespace),
+                        original_receipt_sha256=approval_value_hash(row["original"]))
+                else:
+                    request=self._query_request(lease,namespace,observer_worker_id,
+                        failure_receipt_sha256=approval_value_hash(row["original"]) if row["status"]=="failed" else None)
                 cur.execute(sql.SQL("INSERT INTO {} (query_id,task_id,request) VALUES (%s,%s,%s::jsonb)").format(
                     self._queries), (query_id, task_id, json.dumps(request)))
+                current_receipt=self._receipt(cur,task_id)
+                cur.execute(sql.SQL("SELECT * FROM {} WHERE query_id=%s").format(self._queries),(query_id,))
+                current_query=cur.fetchone()
+                current_request,_=self._validate_query(current_query,lease,namespace,current_receipt,cur)
+                if (not _receipt_identity_matches(lease,current_receipt["record"])
+                    or current_request.model_dump(mode="json")!=request or current_query["task_id"]!=task_id
+                    or current_query["result"] is not None or current_query["recorded_at"] is not None):
+                    raise ValueError("Cleanup query request changed during its transaction")
             return query_id
         result = await asyncio.to_thread(begin)
         LOGGER.info("resource_cleanup_target_query_requested" if result else "resource_cleanup_target_query_superseded",
@@ -344,9 +394,9 @@ class PostgresResourceCleanupStore:
         return result
 
     async def finish_target_query(self, task_id: str, lease: ExpiredResourceLease, query_id: str,
-                                  observation: DockerResourceQueryObservation, *, namespace: str,
+                                  observation, *, namespace: str,
                                   observer_worker_id: str) -> None:
-        observation = DockerResourceQueryObservation.model_validate(observation.model_dump())
+        observation = cleanup_query_result_adapter.validate_json(observation.model_dump_json())
         if not _query_absence_matches(lease, namespace, observer_worker_id, observation):
             raise ValueError("Target query absence evidence differs from its request")
         result = observation.model_dump(mode="json")
@@ -360,7 +410,7 @@ class PostgresResourceCleanupStore:
                 row = cur.fetchone()
                 if row is None or row["task_id"] != task_id:
                     raise ValueError("Cleanup query request identity differs")
-                request,_=self._validate_query(row,lease,namespace,receipt)
+                request,_=self._validate_query(row,lease,namespace,receipt,cur)
                 if request.observer_worker_id!=observer_worker_id:
                     raise ValueError("Cleanup query observer identity differs")
                 if row["result"] is not None:
@@ -374,7 +424,7 @@ class PostgresResourceCleanupStore:
                 current_receipt=self._receipt(cur,task_id)
                 cur.execute(sql.SQL("SELECT * FROM {} WHERE query_id=%s").format(self._queries),(query_id,))
                 current_query=cur.fetchone()
-                current_request,_=self._validate_query(current_query,lease,namespace,current_receipt)
+                current_request,_=self._validate_query(current_query,lease,namespace,current_receipt,cur)
                 if (current_request!=request or current_query["result"]!=result
                     or current_query["task_id"]!=task_id or current_query["recorded_at"] is None):
                     raise ValueError("Cleanup query result changed during its transaction")
@@ -399,7 +449,7 @@ class PostgresResourceCleanupStore:
                     self._queries), (task_id, after_sequence, limit))
                 rows = [dict(row) for row in cur.fetchall()]
                 for row in rows:
-                    self._validate_query(row,lease,namespace,receipt)
+                    self._validate_query(row,lease,namespace,receipt,cur)
             return rows
         return await asyncio.to_thread(read)
 

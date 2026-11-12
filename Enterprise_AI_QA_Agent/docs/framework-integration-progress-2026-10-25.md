@@ -14402,3 +14402,31 @@ skip来源据最终XML核实为84个Docker flag联绑项（其中1项只是alloc
 ### §280 提交后闭环
 
 本子步八个相关文件已提交 `0edfdfd18`（`【fix】按原操作对账失败清理并阻止重复派发`）；提交前核status、完整diff、精确暂存和cached diff-check，未包含原v3草稿／诊断日志，未推送／建PR。本段仅回填commit，不覆盖历史红测、SQL测试构造失败、首审计失败或skip分类纠正。最终18完整模块293 passed／132 skipped、32份冻结文件、真实PG／Redis／三独立进程窗口和限界资源审计只证明本子步；原failed保持原状态，readonly observed_absent不是正式测试成功。下一步继续A3 Browser目标查询与Session／录制收尾及其它Runner未知效果，不把已提交子步视为整个项目完成。完整goal active，仍粗估4–8周有效开发与验收，外部等待另计。
+
+## §281 A3／§10.1／§10.2：浏览器已绑定原 PID 集的只读查询 journal
+
+续接§280 `0edfdfd18`／`770cb6876`，上一goal轮有真实实现／回归／提交，为进展。Git仅原v3草稿和日志未提交，读v4、BrowserResourceCleanup／BrowserResourceManager／PostgresBrowserAllocationStore、原Docker query／cleanup receipt和Session／录制投影。确认事实：Browser callback可杀原allocation进程并投影Session／录制，但无query_target；原in_progress不查询而直接待对账。缺失进程不等于启动已封闭、晚到子进程已清理或录制已收尾，不能照搬Docker缺失即资源完成规则。本子步是完整浏览器恢复的必要查询依赖；Session／录制共同投影及整个allocation生命周期封闭仍是后续出口，未缩小完整A3目标。
+
+参考位置 → 问题 → 采用方式：原DockerResourceCleanup.query_target／PostgresResourceCleanupStore的先持久请求再读目标、§280共同失败原件与分项权限，现有Browser allocation PID＋create_time和namespace／host标记，已安装psutil 7.2.2 Process.create_time／is_running官方源码 → 浏览器未知目标无只读证据且不能把PID缺失授为完整cleanup → 原journal新增严格query3，冻结原receipt全行摘要、完整allocation authority摘要、PID集hash／count和目标host；按精确PID＋创建时间查询，PID复用不读其环境、不信号、不投影。Docker request1／2及result原格式保留，由method／scope判别统一严格读者，handler只消费结果类型声明的cleanup_completion_observation：Docker仍可授原规则，Browser始终None。
+
+初次测试路径构造遇.gitignore上下文不匹配，随后测试文件尚未创建而pytest no tests ran（实际shell exit1），不是产品红测；修正文件创建后 `browser-query-red.xml` 实际**4 failed／9.43秒**：两项缺query_target、两项原Worker没有查询journal。新增fixture使用隔离真实PG allocation／receipt、真实Redis acquire／bind／retire及原队列、带三marker的真实Python helper；helper经stdin关闭正常退出，不启动Chromium，不发送kill信号。首四完整模块 `browser-query-first.xml` **135 passed／3 failed／103.01秒**，三失败是初稿错误地将整机同账户盘点完整性加入“原PID集缺失”资格，现场8个同账户进程环境不可读导致原helper已退出仍unknown。
+
+此处修复的是证明范围建模：browser_bound_process_set_absence_only只证明冻结的非空PID／create-time集，不声称整个allocation或未绑定子进程不存在，不以进程名白名单／过滤／提权绕过全局未知。query只查已绑定原集，正常cleanup的原inventory函数保持不变；新增真实晚到同marker helper仍活着而原集已退出样本，明确结果不授cleanup完成／quota释放。首scope修复四完整模块 `browser-query-scope-green.xml` **138 passed／92.02秒**、无skip／deselect；完整资源闭合仍待后续实现验收。
+
+`browser-process-proof-red.xml` **5 failed／4 deselected／9.96秒**：两个历史读者没有校验原集count/hash，三个畸形PID原件进入OS端口。补共享严格BrowserProcessIdentity与request3绑定process_set_sha256／count，`browser-process-proof-green.xml` **9 passed／16.62秒**。boolean版本被Pydantic Literal1接受，`browser-version-red.xml` **2 failed／9 deselected／4.40秒**，补request／result／absence三端显式integer validator。随后四完整模块 `browser-boundary-first.xml` **153 passed／113.12秒**：真实原集present／absent及晚到helper、未绑定launch unknown、foreign host／lease／namespace拒查、AccessDenied只类型不正文、模拟PID复用但真实当前进程创建时间、显式observer和查询中allocation漂移、原Docker与cleanup全部消费者保持。模拟PID复用不冒称实际OS复用了PID。
+
+真实SQL触发器检查请求／结果写时改allocation或query observer，`browser-query-trigger-red.xml` **2 failed／2 passed／19 deselected／7.62秒**：result写后共同postimage已拒绝，两项request INSERT后尚未重验。补共用请求postimage解析及原lease／原件核对，不能让自事务触发器静默改变冻结意图；最终矩阵、ACK／取消／独立进程与完整消费者、静态和资源审计待下文追加。当前变更未提交，原失败不删除。Browser完整allocation清理、Session／录制投影回执、其它资源／Runner、供应商unknown查询、逐模式／E4／F仍保留，goal active，全项目仍粗估4–8周有效开发与验收，外部等待另计。
+
+### §281 最终窗口、消费者、静态与资源
+
+request写后修复四完整模块 `browser-query-trigger-green.xml` 实际**157 passed／128.65秒**、无skip／deselect。扩展原件／processes／版本／host／跨资源kind冲突、request及result SQL已提交ACK丢失、真实async任务取消、独立spawn Worker分别在请求提交后／OS观察返回后结果未存／结果提交后强杀，四完整模块 `browser-query-windows.xml` 实际**169 passed／146.99秒**、无skip／deselect。35个新Browser样本使用真实PG／Redis／真实本机helper及查询Worker，保留原receipt和allocation全行、所有请求／结果历史；恢复只再读原PID集并保持PEL待对账、quota为1，不重进_cleanup_sync／mark_session_released，不调用模型。OShelper由stdin正常结束；强杀的是本测试独立查询Worker。权限故障和PID复用为明确注入／模拟，真实helper缺失与存活、晚到同marker进程存活均实际检查，不冒称Chromium或整机／整个allocation缺失验收。
+
+随后冻结34份源码／测试不再修改，工作目录Agent_Server；六flags RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS 均实际设1，PYTHONPATH仅d281诊断目录与项目目录，`$consumerModules=Get-Content -LiteralPath .codex-logs/d281/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -q -rs --tb=short --junitxml=.codex-logs/d281/consumers.xml` 实际exit0：**328 passed／132 skipped／431.02秒**，无失败／deselect／警告；JUnit460为含skip的收集数量，不能称460通过。完整19模块为新test_browser_cleanup_query加§280的18份完整模块，未用-k筛必跑项。按清单逐模块收集数量35／53／54／27／3／3／99／32／1／3／7／3／21／2／9／32／52／3／21（含skip）；新35实际全跑。原messages／正式结果投影／transport retry消费者断言保留，不以169或§280旧绿色代本次最终源码。
+
+132 skip来源仍为84个Docker flag联绑项（含1个仅allocation DB但旧flag联绑）、32个Chromium、13个固定用例MySQL／PG／RustFS／规划、2个生产API／独立CLI、1个MySQL pool，均明确保留未验收；未设这些额外flags，未启动Docker／Chromium或测试服务，没有将必跑项deselect取得绿色。全量前后端／部署构建、真实供应商、其它领域Runner及整机权限／浏览器完整资源闭合未验收。新窄scope不是对完整目标的替代：即便原集缺失，晚到子进程／未封闭启动／Session与录制仍可能未完，原worker保持未知状态和资源占用，这些出口下一子步继续实现。
+
+冻结34文件compileall、pip check（No broken requirements found）、run_resource_cleanup_worker --help、Alembic heads（20261112_0010，无新增DDL／migration）、git diff-check实际全部exit0，命令与stdout／stderr保存static.json。ruff／mypy未安装未运行，无依赖安装／升级。新增query3只使用已有query表，method／scope严格判别读者覆盖1／2／3，旧1／2原JSON serializer不加新null字段；部署新Browser查询写者前须先具备query3及结果范围兼容读者，未上线生产或新开路由。
+
+最终 `E:/MiniConda3/envs/Agent/python.exe .codex-logs/d281/audit.py` 实际exit0：34文件hash与消费者前一致；本轮browser_query_receipt／alloc／query派生表、browser_query_fn及原cleanup_failure／allocation测试表／函数、精确Redis fixture模式无残留，84个graph harness捕获身份无残留。宽清单206表／1schema／42key启动前后完全一致；共享cleanup receipt12、query0、Docker allocation0、Browser allocation1、Session resource0、recording1整表摘要不变。§280发现的9月未知诊断stream本轮已纳入起止metadata比较，仍1条且首末ID均1790688994314-0，保留不删。无其它Python进程，Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍原ID／Up 2 days，无启停；v3草稿hash仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。audit.json含11份红绿／最终XML、hash／逐模块和限界资源信息，诊断脚本／日志不提交，不宣称全环境无历史对象。
+
+交付映射：v4 A3／§10.1／§10.2 → §281 → BrowserResourceCleanup原集只读查询、browser_cleanup_query严格PID／request3／窄scope结果、共同query journal的binding／postimage／判别解析、handler按类型消费完成权限、35新样本及原完整消费者 → 初4红／135＋3证明范围错误、138修正、PID集5红／9绿、bool版本2红、153边界、request触发器2红、157／169窗口、最终328＋132skip、静态／资源审计 → 实现commit待回填。已提交前验证范围是原PID集查询和证据持久化，不是完整Browser恢复、Session／录制收尾或A3完成。后续先用真实晚到PID／orphan复核旧completed回执的资源身份边界，再推进共同投影／回执，不能把原集缺失直接升格收尾。其它资源／Runner、供应商unknown、完整A3／B/C剩余故障／逐模式／E4／F继续保留，goal active；全项目剩余仍粗估4–8周有效开发与验收，外部等待另计。

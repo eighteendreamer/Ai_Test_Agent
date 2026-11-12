@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, field_validator, model_validator, model_serializer
+from src.schemas.browser_cleanup_query import BrowserCleanupTargetQueryRequest,BrowserResourceQueryObservation
 
 
 class ResourceCleanupClaim(BaseModel):
@@ -108,6 +109,16 @@ class DockerResourceQueryObservation(BaseModel):
         if (self.reason_code == "query_failed") != (self.error_type is not None):
             raise ValueError("Only a failed Docker query carries an error type")
         return self
+
+    @property
+    def cleanup_completion_observation(self):
+        return self.absence_observation
+
+
+cleanup_query_request_adapter=TypeAdapter(Annotated[ResourceCleanupTargetQueryRequest|BrowserCleanupTargetQueryRequest,
+    Field(discriminator="method")])
+cleanup_query_result_adapter=TypeAdapter(Annotated[DockerResourceQueryObservation|BrowserResourceQueryObservation,
+    Field(discriminator="scope")])
 
 
 class ResourceCleanupReconciliation(BaseModel):

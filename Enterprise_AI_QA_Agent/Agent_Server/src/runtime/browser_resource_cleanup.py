@@ -8,11 +8,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from datetime import datetime,timezone
 
 import psutil
 
 from src.infrastructure.recording_store import PostgresRecordingStore
 from src.runtime.postgres_browser_allocation_store import PostgresBrowserAllocationStore
+from src.runtime.resource_lease_manager import ExpiredResourceLease
+from src.core.request_context import get_request_context
+from src.schemas.browser_cleanup_query import (BrowserResourceQueryObservation,BrowserResourceAbsenceObservation,
+    browser_allocation_fingerprint,browser_process_identities)
+from src.schemas.framework_approval import approval_value_hash
 
 LOGGER = logging.getLogger(__name__)
 ALLOCATION_ENV = "QA_HARNESS_BROWSER_ALLOCATION"
@@ -65,6 +71,62 @@ class BrowserResourceCleanup:
         self._host_id = settings.orchestration.resource_browser_host_id
         self._recording_cursor = 0
         self._recordings = PostgresRecordingStore(settings)
+
+    async def query_target(self,lease):
+        """Observe this host's original processes without signalling or projecting."""
+        def observation(reason,*,error_type=None,proof=None):
+            now=proof.observed_at if proof else datetime.now(timezone.utc)
+            result=BrowserResourceQueryObservation(status={"processes_absent":"absent","process_present":"present"}.get(reason,"unknown"),
+                reason_code=reason,observed_at=now,error_type=error_type,absence_observation=proof)
+            LOGGER.info("browser_cleanup_target_observed",extra={"allocation_id":lease.allocation_id,
+                "resource_id":lease.resource_id,"host_id":self._host_id,"status":result.status,"reason_code":reason,
+                "error_type":error_type,"automatic_replay":False})
+            return result
+        if lease.resource_type!="browser" or not re.fullmatch(r"[a-f0-9]{32}",lease.allocation_id or ""):
+            return observation("identity_unavailable")
+        rows=await self._allocations.get_many([lease.allocation_id],namespace=self._namespace)
+        allocation=rows.get(lease.allocation_id)
+        if allocation is None or ExpiredResourceLease.from_payload(allocation["lease_record"])!=lease:
+            return observation("allocation_identity_mismatch")
+        if allocation["host_id"]!=self._host_id:
+            return observation("host_mismatch")
+        try:
+            reason=await asyncio.to_thread(self._query_sync,allocation)
+        except psutil.Error as exc:
+            return observation("query_failed",error_type=type(exc).__name__)
+        current=(await self._allocations.get_many([lease.allocation_id],namespace=self._namespace)).get(lease.allocation_id)
+        fingerprint=browser_allocation_fingerprint(allocation)
+        if current is None or browser_allocation_fingerprint(current)!=fingerprint:
+            return observation("allocation_identity_mismatch")
+        if reason!="processes_absent":
+            return observation(reason)
+        context=get_request_context()
+        proof=BrowserResourceAbsenceObservation(allocation_id=lease.allocation_id,lease_namespace=self._namespace,
+            host_id=self._host_id,observer_worker_id=str(context.worker_id if context and context.worker_id else "cleanup"),
+            allocation_sha256=fingerprint,process_set_sha256=approval_value_hash(allocation["processes"]),
+            process_count=len(allocation["processes"]),observed_at=datetime.now(timezone.utc))
+        return observation(reason,proof=proof)
+
+    def _query_sync(self,allocation):
+        # Query only the committed PID/create-time set. Global same-account
+        # inventory cannot prove descendants or a closed launch lifecycle; that
+        # authority is deliberately absent from this observation.
+        records=browser_process_identities.validate_python(allocation["processes"])
+        if not records:
+            return "launch_unconfirmed"
+        for record in records:
+            try:
+                process=psutil.Process(record.pid)
+                if process.create_time()!=record.created_at or not process.is_running():
+                    continue  # PID reuse proves only that this original process is gone.
+                env=process.environ()
+                if (env.get(ALLOCATION_ENV)!=allocation["allocation_id"] or env.get(NAMESPACE_ENV)!=self._namespace
+                    or env.get(HOST_ENV)!=self._host_id):
+                    return "process_identity_unavailable"
+                return "process_present"
+            except psutil.NoSuchProcess:
+                continue
+        return "processes_absent"
 
     async def __call__(self, lease):
         if lease.resource_type != "browser" or not lease.allocation_id:

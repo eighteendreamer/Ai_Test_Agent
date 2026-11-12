@@ -180,8 +180,8 @@ class ResourceCleanupTaskHandler:
             # unconfirmed DB commit; it proves neither dispatch nor absence.
             await self._store.finish_target_query(task_id, lease, query_id, result,
                 namespace=self._manager.namespace, observer_worker_id=worker_id)
-            if result.absence_observation is not None:
-                await self._store.complete_observed_absence(task_id, lease, result.absence_observation,
+            if result.cleanup_completion_observation is not None:
+                await self._store.complete_observed_absence(task_id, lease, result.cleanup_completion_observation,
                     namespace=self._manager.namespace)
                 return
         LOGGER.info("resource_cleanup_receipt_in_progress", extra={
