@@ -22,6 +22,10 @@ from src.schemas.model_request_options import ModelRequestProfile, validate_prof
 logger = logging.getLogger(__name__)
 
 
+class ModelApplicationConfigMissing(KeyError):
+    """No model is registered for the requested application."""
+
+
 class MySQLModelConfigStore:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -311,7 +315,7 @@ class MySQLModelConfigStore:
             if application in item.applications
         ]
         if not candidates:
-            raise KeyError(application)
+            raise ModelApplicationConfigMissing(application)
         active = [
             item
             for item in candidates

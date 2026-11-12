@@ -10,7 +10,10 @@ if TYPE_CHECKING:
     from src.runtime.framework_application_projection import FrameworkProjectionWrite
 
 from src.contracts.memory_store import MemoryStoreProtocol
-from src.application.context.embedding_runtime_service import EmbeddingRuntimeService
+from src.application.context.embedding_runtime_service import (
+    EmbeddingConfigurationUnavailable,
+    EmbeddingRuntimeService,
+)
 from src.runtime.execution_logging import truncate_text
 from src.schemas.observation import ObservationRecord
 from src.schemas.memory import MemoryPoint, MemorySearchRequest, MemorySearchResult, MemoryWriteRequest
@@ -73,6 +76,17 @@ class MemoryRuntimeService:
             ]
             try:
                 result = await self._embedding_runtime_service.embed_texts(texts)
+            except EmbeddingConfigurationUnavailable as exc:
+                first = batch[0]
+                LOGGER.warning("memory_embedding_backfill_configuration_unavailable", extra={
+                    "session_id": first.session_id,
+                    "turn_id": first.turn_id,
+                    "trace_id": first.trace_id,
+                    "request_count": len(batch),
+                    "application": exc.application,
+                    "status": "unavailable",
+                })
+                raise
             except Exception as exc:
                 first = batch[0]
                 LOGGER.warning("memory_embedding_backfill_failed", extra={
@@ -755,6 +769,12 @@ class MemoryRuntimeService:
             return filters
         try:
             result = await self._embedding_runtime_service.embed_texts([query])
+        except EmbeddingConfigurationUnavailable as exc:
+            LOGGER.warning("memory_query_embedding_unavailable", extra={
+                "application": exc.application,
+                "status": "unavailable",
+            })
+            return filters
         except Exception as exc:
             LOGGER.warning("memory_query_embedding_failed", extra={"error_type": type(exc).__name__})
             return filters
@@ -778,6 +798,18 @@ class MemoryRuntimeService:
         ]
         try:
             result = await self._embedding_runtime_service.embed_texts(texts)
+        except EmbeddingConfigurationUnavailable as exc:
+            first = requests[0]
+            LOGGER.warning("memory_embedding_configuration_unavailable", extra={
+                "session_id": first.session_id,
+                "turn_id": first.turn_id,
+                "trace_id": first.trace_id,
+                "request_count": len(requests),
+                "application": exc.application,
+                "status": "unavailable",
+                "fallback": "unembedded_requests",
+            })
+            return requests
         except Exception as exc:
             first = requests[0]
             # The provider call may have reached an external service before

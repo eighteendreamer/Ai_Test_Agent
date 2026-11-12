@@ -22,11 +22,22 @@ from src.application.observability.business_metrics import (
     embedding_cache_total,
 )
 from src.core.config import Settings
-from src.infrastructure.model_config_store import MySQLModelConfigStore
+from src.infrastructure.model_config_store import (
+    ModelApplicationConfigMissing,
+    MySQLModelConfigStore,
+)
 from src.schemas.model_config import ModelConfigRecord
 
 
 LOGGER = logging.getLogger(__name__)
+
+
+class EmbeddingConfigurationUnavailable(RuntimeError):
+    """The configured model store has no embedding application selection."""
+
+    def __init__(self, application: str) -> None:
+        self.application = application
+        super().__init__(f"No embedding model configuration for application: {application}")
 
 
 @dataclass(frozen=True)
@@ -75,10 +86,17 @@ class EmbeddingRuntimeService:
         prepared = [self._prepare_text(text) for text in texts]
         if not prepared:
             raise ValueError("At least one text is required for embedding.")
-        resolved_config = config or await asyncio.to_thread(
-            self._model_config_store.get_for_application,
-            "embedding_retrieval",
-        )
+        if config is None:
+            application = "embedding_retrieval"
+            try:
+                resolved_config = await asyncio.to_thread(
+                    self._model_config_store.get_for_application,
+                    application,
+                )
+            except ModelApplicationConfigMissing as exc:
+                raise EmbeddingConfigurationUnavailable(application) from exc
+        else:
+            resolved_config = config
         client = resolve_embedding_client(
             resolved_config,
             timeout_seconds=self._settings.model.llm_request_timeout_seconds,

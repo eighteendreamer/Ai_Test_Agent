@@ -1,12 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timezone
 
 import pytest
 
-from src.application.context.embedding_runtime_service import EmbeddingBatchResult
+from src.application.context.embedding_runtime_service import (
+    EmbeddingBatchResult,
+    EmbeddingConfigurationUnavailable,
+    EmbeddingRuntimeService,
+)
 from src.application.context.memory_runtime_service import MemoryRuntimeService
+from src.infrastructure.model_config_store import (
+    ModelApplicationConfigMissing,
+    MySQLModelConfigStore,
+)
 from src.application.runtime.tool_runtime_service import (
     ToolExecutionContext,
     ToolRuntimeService,
@@ -35,6 +44,11 @@ class _EmbeddingService:
 class _BrokenEmbeddingService:
     async def embed_texts(self, _texts, **_kwargs):
         raise ConnectionError("embedding-provider-private-failure")
+
+
+class _MissingConfigurationEmbeddingService:
+    async def embed_texts(self, _texts, **_kwargs):
+        raise EmbeddingConfigurationUnavailable("embedding_retrieval")
 
 
 class _ShortEmbeddingService:
@@ -233,6 +247,136 @@ def test_turn_memory_embedding_failure_is_visible_without_exposing_content(caplo
     assert record.fallback == "unembedded_requests"
     assert "embedding-provider-private-failure" not in caplog.text
     assert "private user content" not in caplog.text
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+
+    ContextFilter().filter(records[0])
+    rendered = ContextFormatter(LOG_FORMAT).format(records[0])
+    assert rendered.split("] ", 1)[0].endswith(" unknown")
+    assert json.loads(rendered.split(" diagnostics=", 1)[1]) == {
+        "error_type": "ConnectionError",
+        "fallback": "unembedded_requests",
+        "request_count": 1,
+    }
+    assert "embedding-provider-private-failure" not in rendered
+
+
+def test_turn_memory_missing_embedding_configuration_is_distinct_from_unknown(caplog) -> None:
+    async def run() -> None:
+        service = MemoryRuntimeService(
+            _MemoryStore(),
+            embedding_runtime_service=_MissingConfigurationEmbeddingService(),
+        )
+        request = MemoryWriteRequest(
+            content="private content",
+            session_id="session-embedding-config",
+            turn_id="turn-embedding-config",
+            trace_id="trace-embedding-config",
+        )
+        caplog.set_level("WARNING", logger="src.application.context.memory_runtime_service")
+        assert await service._attach_embeddings([request]) == [request]
+
+    asyncio.run(run())
+    records = [record for record in caplog.records
+        if record.getMessage() == "memory_embedding_configuration_unavailable"]
+    assert len(records) == 1
+    assert records[0].application == "embedding_retrieval"
+    assert records[0].status == "unavailable"
+    assert records[0].fallback == "unembedded_requests"
+    assert "private content" not in caplog.text
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+
+    ContextFilter().filter(records[0])
+    rendered = ContextFormatter(LOG_FORMAT).format(records[0])
+    diagnostics = json.loads(rendered.split(" diagnostics=", 1)[1])
+    assert diagnostics == {
+        "application": "embedding_retrieval",
+        "fallback": "unembedded_requests",
+        "request_count": 1,
+    }
+    assert rendered.split("] ", 1)[0].endswith(" unavailable")
+    assert "private content" not in rendered
+
+
+def test_embedding_missing_application_configuration_is_rejected_before_client_creation(monkeypatch) -> None:
+    settings = type("Settings", (), {
+        "model": type("Model", (), {"llm_request_timeout_seconds": 1})(),
+    })()
+    model_store = object.__new__(MySQLModelConfigStore)
+    monkeypatch.setattr(model_store, "list_all", lambda: [])
+    with pytest.raises(ModelApplicationConfigMissing) as missing:
+        model_store.get_for_application("embedding_retrieval")
+    assert missing.value.args == ("embedding_retrieval",)
+    service = EmbeddingRuntimeService(
+        model_config_store=model_store,
+        settings=settings,
+    )
+    monkeypatch.setattr(
+        "src.application.context.embedding_runtime_service.resolve_embedding_client",
+        lambda *_args, **_kwargs: pytest.fail("provider client must not be created"),
+    )
+
+    async def run() -> None:
+        with pytest.raises(EmbeddingConfigurationUnavailable) as error:
+            await service.embed_texts(["query"])
+        assert error.value.application == "embedding_retrieval"
+
+    asyncio.run(run())
+
+
+def test_embedding_model_store_key_error_is_not_misclassified_as_missing_application(monkeypatch) -> None:
+    settings = type("Settings", (), {
+        "model": type("Model", (), {"llm_request_timeout_seconds": 1})(),
+    })()
+    model_store = object.__new__(MySQLModelConfigStore)
+    def broken_list_all():
+        raise KeyError("malformed_model_row")
+    monkeypatch.setattr(model_store, "list_all", broken_list_all)
+    service = EmbeddingRuntimeService(model_config_store=model_store, settings=settings)
+
+    async def run() -> None:
+        with pytest.raises(KeyError, match="malformed_model_row") as error:
+            await service.embed_texts(["query"])
+        assert not isinstance(error.value, EmbeddingConfigurationUnavailable)
+
+    asyncio.run(run())
+
+
+def test_embedding_backfill_missing_configuration_is_visible_without_provider_retry(caplog) -> None:
+    async def run() -> None:
+        service = MemoryRuntimeService(
+            _BackfillStore(),
+            embedding_runtime_service=_MissingConfigurationEmbeddingService(),
+        )
+        caplog.set_level("WARNING", logger="src.application.context.memory_runtime_service")
+        with pytest.raises(EmbeddingConfigurationUnavailable):
+            await service.backfill_missing_embeddings(limit=2, batch_size=2, execute=True)
+
+    asyncio.run(run())
+    records = [record for record in caplog.records
+        if record.getMessage() == "memory_embedding_backfill_configuration_unavailable"]
+    assert len(records) == 1
+    assert records[0].application == "embedding_retrieval"
+    assert records[0].request_count == 2
+    assert records[0].status == "unavailable"
+
+
+def test_memory_query_missing_configuration_falls_back_as_unavailable(caplog) -> None:
+    async def run() -> None:
+        service = MemoryRuntimeService(
+            _MemoryStore(),
+            embedding_runtime_service=_MissingConfigurationEmbeddingService(),
+        )
+        caplog.set_level("WARNING", logger="src.application.context.memory_runtime_service")
+        assert await service._build_search_filters("query", {}) == {}
+
+    asyncio.run(run())
+    records = [record for record in caplog.records
+        if record.getMessage() == "memory_query_embedding_unavailable"]
+    assert len(records) == 1
+    assert records[0].application == "embedding_retrieval"
+    assert records[0].status == "unavailable"
+    assert not [record for record in caplog.records
+        if record.getMessage() == "memory_query_embedding_failed"]
 
 
 def test_turn_memory_embedding_short_response_keeps_all_requests_and_is_visible(caplog) -> None:

@@ -774,6 +774,22 @@ Assessment 读者共用同一事务内的原交付、schema5、制品兼容、�
 未增加持久格式、DDL、公开 REST／前端契约、main／Worker 装配或生产路由。
 实际验证与未完成出口见实施记录 §200；只读对账不等于 A3 补偿或正式仅结算恢复已完成。
 
+#### Memory embedding 配置缺失与外部效果未知的区分（v4 A3／§10.1）
+
+`MySQLModelConfigStore.get_for_application("embedding_retrieval")` 无候选时以
+`ModelApplicationConfigMissing`（兼容 `KeyError`）明确表示配置不可用。
+`EmbeddingRuntimeService` 只将此类型映射为 `EmbeddingConfigurationUnavailable`，
+且发生在 provider client／认证／缓存／`embed()` 之前；存储解析中的其它
+`KeyError` 保持原错误。Memory query 使用既有 PostgreSQL 检索降级，Memory 写入保留
+原 unembedded 请求，backfill 保留原批次并抛出不可用；均记录 `unavailable`，不把
+它描述为已发出的 provider 请求或 `unknown` 效果。
+
+Provider 请求异常、响应形状错误和 Redis 副本写失败仍沿原规则标为 `unknown`，
+不得自动重试。现有 formatter 白名单显式渲染固定 `application`、`fallback`、
+`request_count` 标量；不输出请求正文、向量或凭据。此分类不配置模型、不授予外部
+调用／补偿权限，也不构成完整 A3 operation journal；后者和缺 embedding 行的
+稳定身份对账仍待实现。红绿与消费边界见实施记录 §260。
+
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 
 `ControlledCaseSettlements.ensure_recovery(delivery, capabilities=...)` 复用 §199–200
