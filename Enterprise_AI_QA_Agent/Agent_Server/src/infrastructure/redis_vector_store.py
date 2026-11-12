@@ -324,7 +324,20 @@ class RedisVectorStore:
                 "SORTBY", "vector_distance", "LIMIT", "0", str(count),
                 "RETURN", "5", "vector_distance", "project_id", "case_version_id", "status", "environment", "DIALECT", "2",
             )
-            return self._decode_search(raw)
+            decoded = self._decode_search(raw)
+            missing = sum("vector_distance" not in hit for hit in decoded)
+            null = sum("vector_distance" in hit and hit["vector_distance"] is None for hit in decoded)
+            if missing or null:
+                # §264 retained None at the validator boundary but no wire
+                # reply. Preserve behavior; record shape, never keys/values,
+                # so a future occurrence can distinguish absent vs null alias.
+                warnings = raw.get(b"warning", raw.get("warning", [])) if isinstance(raw, dict) else []
+                LOGGER.warning("redis_vector_search_distance_unavailable", extra={
+                    "operation_id": index, "reply_type": type(raw).__name__, "result_count": len(decoded),
+                    "missing_distance_count": missing, "null_distance_count": null,
+                    "reply_warning_count": len(warnings) if isinstance(warnings, (list, tuple)) else 0,
+                })
+            return decoded
         except Exception:
             vector_errors_total().labels(store=REDIS_VECTOR_STORE).inc()
             raise

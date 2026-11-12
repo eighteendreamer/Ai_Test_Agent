@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta, timezone
+import logging
 import pytest
 from redis.exceptions import ResponseError
 
@@ -203,3 +204,45 @@ def test_version_names_do_not_collide_by_lossy_sanitization():
         RedisVectorStore.index_name("memory", "v/1")
     with pytest.raises(ValueError):
         RedisVectorStore.index_name("memory", "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("protocol", [2, 3])
+@pytest.mark.parametrize("distance", ["missing", "null"])
+async def test_incomplete_distance_reply_keeps_failure_and_logs_only_safe_shape(caplog, protocol, distance):
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+
+    client = FakeRedis()
+    store = RedisVectorStore("unused", client=client)
+    await store.create_index(entity="memory", embedding_version="v1", dimension=2)
+    key = await store.upsert(entity="memory", embedding_version="v1", point_id="private-probe-id", vector=[1., 0.])
+    attributes = {b"status": b"private-reply-payload"}
+    if distance == "null":
+        attributes[b"vector_distance"] = None
+    reply = ({b"total_results": 1, b"results": [{b"id": key.encode(), b"extra_attributes": attributes}],
+        b"warning": [b"private-warning-payload"]} if protocol == 3
+        else [1, key.encode(), [item for pair in attributes.items() for item in pair]])
+    command = client.execute_command
+
+    async def reply_without_distance(*args):
+        return reply if args[0] == "FT.SEARCH" else await command(*args)
+
+    client.execute_command = reply_without_distance
+    # §264 proves None at the validator boundary, but its original raw reply was
+    # not saved. These two controlled shapes do not claim to reproduce that wire.
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(TypeError, match="NoneType"):
+            await store.validate_replica(entity="memory", embedding_version="v1", dimension=2,
+                expected_count=1, probe_id="private-probe-id", probe_vector=[1., 0.])
+    record, = [item for item in caplog.records if item.getMessage() == "redis_vector_search_distance_unavailable"]
+    assert record.missing_distance_count == int(distance == "missing")
+    assert record.null_distance_count == int(distance == "null")
+    ContextFilter().filter(record)
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
+    assert '"operation_id":"qa:vector:memory:v1"' in rendered
+    assert f'"reply_type":"{"dict" if protocol == 3 else "list"}"' in rendered
+    assert '"result_count":1' in rendered
+    assert f'"missing_distance_count":{int(distance == "missing")}' in rendered
+    assert f'"null_distance_count":{int(distance == "null")}' in rendered
+    assert '"reply_warning_count":1' in rendered if protocol == 3 else '"reply_warning_count":0' in rendered
+    assert "private-" not in rendered and "vector=[" not in rendered

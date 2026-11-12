@@ -35,6 +35,7 @@ DIAGNOSTIC_FIELDS = (
     "task_id", "monitor_operation", "operation_seconds", "monitor_seconds", "error_type",
     "application", "fallback", "request_count",
     "operation_id",
+    "reply_type", "result_count", "missing_distance_count", "null_distance_count", "reply_warning_count",
     "successor_task_id", "successor_status",
     "resource_lease_seconds", "since_resource_renew_seconds", "last_interrupt_poll_seconds",
     "runner_id", "assignment_id", "recovery_source", "recovery_reason",

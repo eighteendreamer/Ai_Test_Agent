@@ -879,6 +879,12 @@ not_recorded，不能当作从未发送；applied 必须核原物理摘要，响
 不修改或补写。所有结果的 automatic_replay_allowed 固定 false；此只读观察不能授权
 重试、补偿或覆盖，仍不是供应商侧查询、公开 API/UI 或旧CLI混跑／E4验收。
 
+§266 仅补 Redis 距离缺失诊断：`redis_vector_search_distance_unavailable` 经统一formatter
+输出索引operation ID、reply类型、结果数、缺失／null距离数与warning数量；不记录key、
+字段值、向量、查询或warning正文。search返回及验证失败行为保持不变，不补默认距离、
+不忽略结果或自动重试。§264 原None失败未保存wire，RESP2／3各150次有界删除重建未
+再现；四个受控形状测试只证明诊断和隐私，不是该历史wire的根因证明，原失败仍待查。
+
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 
 `ControlledCaseSettlements.ensure_recovery(delivery, capabilities=...)` 复用 §199–200

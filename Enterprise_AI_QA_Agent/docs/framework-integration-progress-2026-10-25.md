@@ -13890,3 +13890,19 @@ TDD 第一真实 PG 样本 `unknown-red.xml` 为 **1 failed／11.13秒**：同�
 ### §265 提交后闭环
 
 8个相关文件已实际提交 `a287f4ab5`（`【feat】提供Memory回填操作的只读对账出口`）。提交前已核status／完整diff／精确暂存及cached diff-check，提交后仍只保留原v3草稿和诊断日志；不推送／建PR。本段单独回填commit。当前A3维护回执与只读对账子步已提交且验证，完整A3／P0、A1/A2、B/C/D/E/F总体出口仍按v4和历史真实验收继续推进；下一步优先查证已保存的Redis null失败与副本恢复边界，再处理page／资源／Runner未知效果，不把此只读命令当作已获补偿权或全系统完成。粗估仍4–8周有效开发与验收，受真实环境、逐模式质量和部署演练结果影响，外部等待另计。
+
+## §266 A3／§10.1：Redis 空距离值的证据补全（诊断，非根因修复）
+
+续接 §264/265 实现 `ba7c77965`／`a287f4ab5`、记录 `d66276ff0`。上一goal轮有两个代码子步、真实回归与提交进展。本轮先核Git与§264原failure，物理工作区仅原v3草稿和诊断日志；读取原Redis search→decode→validate_replica、MemoryVectorRebuild、完整vector／compaction夹具和统一formatter。§264唯一可证明的是validator在vector_distance=None时TypeError，原raw reply缺失，不能从下一轮绿色推断其原因。
+
+现场只读查询：Redis8.8.0、Search模块80800、redis-py8.1.0（均现场值，不升级）。`.codex-logs/d266/redis_probe.py` 在自有随机entity/index/key下，对RESP3与RESP2各最多150次，按原upsert→delete→upsert→validate_replica真实执行；实际两组均150次、无异常，保存 `probe.json`，finally只清理自有index与数据，原共享容器不启停。该有界捕获没有重跑历史测试取绿，也没有证明历史失败已消失；没有继续空循环。查当前官方[FT.SEARCH返回文档](https://redis.io/docs/latest/commands/ft.search/)关于运行中键更新／过期可能空返回，仅作调查线索；没有用最新版说明替代当前8.8.0行为，更不能把它当作本次根因。
+
+参考位置 → 问题 → 采用方式：项目原 `RedisVectorStore.search/_decode_search` 与 `ContextFormatter.DIAGNOSTIC_FIELDS` → 既有异常只留下None的消费堆栈，不能区分字段缺失／显式null且不能安全dump私有响应 → 在原decode之后仅增加白名单标量统计与事件，统一formatter增加对应标量。search原返回对象、候选和原validator TypeError不变，不加fallback、默认距离、忽略异常或重试。输出索引operation ID、reply类型、result数、missing／null距离数和warning数；不输出document key／字段值／向量／query／warning正文。这是按AGENTS无法复现先补日志的诊断改动，明确不是根因修复。
+
+TDD：`python -m pytest tests/test_redis_vector_store.py -k incomplete_distance -q -rs --tb=short --junitxml=.codex-logs/d266/diagnostic-red.xml` 实际 **4 failed／15 deselected／0.78秒**，均因原失败后缺诊断事件。受控RESP2／3与missing／null四形状重建已证实的消费边界，但不冒称原wire。测试继续要求原TypeError、formatter数值／身份可见且private正文不可见。最小诊断后，带PG/Redis live flags执行五个完整文件 `test_redis_vector_store.py test_memory_vector_rebuild.py test_memory_vector_retrieval.py test_memory_vector_replica.py test_live_compaction_ownership.py`，实际 **72 passed／89.16秒**，无skip／deselect，见diagnostic-consumers.xml；真实PG／Redis、provider无调用。
+
+统一日志四消费者 `test_agent_task_monitor.py test_memory_embedding_runtime.py test_framework_assistant_stream.py test_framework_worker_activity.py` 首次命令漏设live flags，实际 **52 passed／20 skipped／16.73秒**，log-consumers.xml保留，不能把skip算通过。随后已启动带live flags的完整Worker activity文件，终态、静态与commit随后追加。§264原Redis根因仍未证明，不把诊断子步当作A3或整体完成；下一独立实现为按已保存completed回执、无需provider的明确维护补偿，未知结果不重发。
+
+完整activity补验：`$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_worker_activity.py -q -rs --tb=short --junitxml=.codex-logs/d266/activity-live.xml` 实际 **25 passed／69.13秒**、无skip／deselect；首次52通过包含该文件5个单元，不能再把52＋25当无重复总数。`post-run.json`保存诊断／首轮日志XML和3文件运行后SHA256，activity终态另有原XML。当前3文件定向compileall、pip check（No broken requirements found）、diff-check全exit0；ruff/mypy缺失未运行，全量构建未跑。
+
+交付映射：v4 A3／§10.1（无法复现先留可检索诊断）→ §266 → 原Redis search、统一formatter、原vector测试及route-controls → 有界现场300次无再现、4真实诊断红测、72完整vector/compaction、日志52通过/20skip与独立activity25通过、静态 → commit待回填。证据边界：真实服务验证不能证明原空值根因，受控响应只验证诊断；没有开启生产／升级／真实provider／共享服务启停，整体goal继续active。
