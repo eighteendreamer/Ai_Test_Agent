@@ -14468,3 +14468,9 @@ receipt-postimage-green.xml最终实际**178 passed／188.38秒**，四完整模
 `& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d282/audit.py`实际exit0，35份文件与冻结hash一致；本轮browser_query receipt／allocation／Session／recording／event／query派生表、browser_query_fn及原cleanup fixture表／函数，Redis精确fixture keys／索引均零残留，84个graph harness捕获身份无残留。宽清单206表／1schema／42key和共享cleanup receipts12／queries0、Docker allocation0、Browser allocation1、Session resource0、recording1完整行摘要前后不变；未知9月诊断stream仍1条且首末ID1790688994314-0，保留不删除。无其它Python进程，Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍原ID／Up 2 days，无启停。v3草稿hash仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。诊断XML／audit／脚本不提交；不据限界清单宣称全环境无历史对象。
 
 交付映射：v4 A3／§10.1／§10.2 → §282 → ExpiredResourceLease严格实例pair／delivery1-2、原PG按实例领取与allocation锁／claim及finish原件postimage、原Browser统一清理／query4窄证明、Redis实例无quota权／readonly2、handler三结果端口同步、原browser模块新增29及新receipt模块7／白名单 → 真实晚到PID红、夹具与batch历史失败、scope两红、畸形pair红、7真实SQL红、取消／四ACK边界／双独立强杀、最终364＋132skip、静态／35hash／资源审计 → 实现commit待回填。已验证的是新实例不会被旧completed allocation回执吸收，原失败／未知不被绕过，新owner／Session及配额不受实例清理影响；不是完整A3或全系统完成。下一步继续浏览器生命周期及Session／录制共同恢复，之后其它资源／Runner与供应商unknown、B/C剩余故障、逐模式质量与E4／F仍待实现或环境验收。整体goal保持active，全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §282 提交后闭环
+
+本子步11个相关文件已实际提交 `e82f26c92`（`【fix】按进程实例回收浏览器残留并校验原回执`）。提交前核status／完整diff／cached diff-check，staged-audit.json验证精确11文件及暂存内容等于已审阅工作区；未包含v3草稿／诊断日志，无推送／PR。提交后post-commit.json再核35份文件hash与最终测试冻结相同，HEAD每份源码内容与实测工作区一致。本段只回填实现commit，不改写任何历史夹具失败、真实红测、首357或最终364＋132skip范围。
+
+已提交且验证的是进程实例操作身份、受限清理及原回执写入边界；未提交仅原v3草稿／诊断日志。完整Browser恢复、Session／录制共同收尾、其它Runner／供应商unknown、逐模式真实验收及E4／F仍待，不以本子步代表A3或全系统完成。下一步继续上述剩余依赖，整体goal继续active；全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
