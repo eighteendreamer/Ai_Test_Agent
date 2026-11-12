@@ -936,6 +936,32 @@ Alembic 20261112_0006只增加provider_operation可空JSONB，不合成旧记录
 回执completed声称向量／Redis／正式测试已完成。下一步复用原UPSERT补同事务应用
 proof，再复用原副本修复链，不重跑provider；历史unknown仍先查询或人工对账。
 
+#### 用例向量的同事务应用证明（§273）
+
+§273补足上一段的正常应用事务。原index_active_version将同一领取能力传给原
+PostgresTestCaseEmbeddingStore.upsert；独立组件调用保留原签名的可选参数。
+case_embedding_text／environment只从原service提取为共享函数，正常发送与锁内
+来源验证使用同一投影，不改变字段、截断、私有值过滤或文本字节。
+
+事务按case→version→job取锁。锁内核case/version索引与record一致、原source身份／
+active版本、完整请求文本／environment／mode、原completed响应及当前attempt／
+worker／执行协议／现场租约。调用方写请求须完整匹配原响应构造的VectorWrite。
+然后执行原唯一UPSERT；核实际存储的所有输入标量及PostgreSQL向量cast后的值，
+才计算完整to_jsonb行摘要。同一事务最后写原job的vector_application，并再次在
+UPDATE中核现场租约；此时失租，向量与证明全部回滚，不仅拒绝后续progress。
+
+证明独立于provider_operation，绑定其完整原件摘要、operation_id、目标向量表、
+物理行摘要与applied时间；不改原响应或job阶段／租约。已有证明的重复应用只核
+原行，漂移／缺行不覆写。普通get只读原证明，不能据它断言当前物理行始终未变；
+当前写者的重入会重新核行。原ANN预备仍沿原短事务，不将其视为数据应用证明。
+
+Alembic20261112_0007只增加可空vector_application，不回填旧行／合成证明，原
+provider JSON格式不变。旧worker不认识这项proof，禁止混跑；生产升级／双制品
+尚未验收。此步没有增加known-response维护执行入口或改变recovery_required的
+自动领取权限，completed原响应的授权应用和副本补偿仍待后续。Redis发生在PG
+提交之后；本地HTTP＋真实PG／Redis测试只证明该组件链，不是实际供应商或完整
+正式用例启用／领域测试质量验收。
+
 §265 增加独立只读维护命令，工作目录 `Agent_Server`：
 
 ```powershell

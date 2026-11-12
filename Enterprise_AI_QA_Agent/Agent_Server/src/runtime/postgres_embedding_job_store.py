@@ -16,6 +16,7 @@ from src.schemas.case_embedding_operation import (
     CASE_EMBEDDING_SOURCE_FIELDS, CaseEmbeddingOperation, CaseEmbeddingRequest, case_embedding_operation_id,
 )
 from src.schemas.framework_approval import approval_value_hash
+from src.schemas.case_embedding_application import CaseEmbeddingApplication
 
 
 TERMINAL_STATUSES = frozenset({"completed", "superseded"})
@@ -49,6 +50,7 @@ class EmbeddingJob:
     recovery_phase: str | None = None
     execution_protocol_version: int | None = None
     provider_operation: CaseEmbeddingOperation | None = None
+    vector_application: CaseEmbeddingApplication | None = None
 
 
 class PostgresEmbeddingJobStore:
@@ -228,13 +230,15 @@ class PostgresEmbeddingJobStore:
                         completed_at TIMESTAMPTZ NULL,
                         recovery_phase TEXT NULL,
                         execution_protocol_version INTEGER NULL,
-                        provider_operation JSONB NULL
+                        provider_operation JSONB NULL,
+                        vector_application JSONB NULL
                     )
                     """
                 )
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS recovery_phase TEXT NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS execution_protocol_version INTEGER NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS provider_operation JSONB NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS vector_application JSONB NULL")
                 cur.execute(
                     f"CREATE INDEX IF NOT EXISTS {self._table}_status_idx "
                     f"ON {self._table} (status, updated_at DESC)"
@@ -450,6 +454,8 @@ class PostgresEmbeddingJobStore:
 
     @staticmethod
     def _from_row(row) -> EmbeddingJob:
+        operation = PostgresEmbeddingJobStore._operation(row)
+        application = PostgresEmbeddingJobStore._application(row, operation)
         return EmbeddingJob(
             task_id=str(row["task_id"]),
             source_type=str(row["source_type"]),
@@ -476,5 +482,19 @@ class PostgresEmbeddingJobStore:
             completed_at=row.get("completed_at"),
             recovery_phase=row.get("recovery_phase"),
             execution_protocol_version=row.get("execution_protocol_version"),
-            provider_operation=PostgresEmbeddingJobStore._operation(row),
+            provider_operation=operation,
+            vector_application=application,
         )
+
+    @staticmethod
+    def _application(row, operation):
+        if row.get("vector_application") is None:
+            return None
+        try:
+            proof = CaseEmbeddingApplication.model_validate_json(json.dumps(row["vector_application"]))
+            if (operation is None or operation.status != "completed" or proof.operation_id != operation.operation_id
+                or proof.operation_sha256 != approval_value_hash(operation.model_dump(mode="json"))):
+                raise ValueError("Application differs from its original provider evidence")
+            return proof
+        except (ValueError, TypeError):
+            raise ValueError("Case embedding application evidence is invalid or differs from its original") from None

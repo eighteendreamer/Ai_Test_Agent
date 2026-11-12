@@ -15,6 +15,7 @@ from typing import Any
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.schemas.case_management import TestCaseRecord, TestCaseVersionRecord
+from src.infrastructure.postgres_case_embedding_application import PostgresCaseEmbeddingApplication
 
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 LOGGER = logging.getLogger(__name__)
@@ -37,6 +38,18 @@ class TestCaseEmbeddingWrite:
     normalized: bool = True
     environment: str = "any"
     mode_key: str = "default"
+
+    @classmethod
+    def from_operation(cls, operation):
+        request, response = operation.request, operation.response
+        if response is None or operation.status != "completed":
+            raise ValueError("Case embedding write requires a completed original response")
+        return cls(case_id=operation.case_id, case_version_id=operation.case_version_id,
+            project_id=operation.project_id, content=request.content, content_hash=operation.content_hash,
+            embedding=list(response.vectors[0]), embedding_model_key=response.model_key,
+            embedding_provider=response.provider, embedding_model_id=response.model_id,
+            embedding_version=response.embedding_version, embedding_dimension=response.stored_dimension,
+            normalized=response.normalized, environment=request.environment, mode_key=request.mode_key)
 
 
 @dataclass(frozen=True)
@@ -66,12 +79,22 @@ class PostgresTestCaseEmbeddingStore:
         self._version_table = settings.database.postgres_test_case_version_table
         self._prepared_ann_indexes: set[tuple[str, int]] = set()
         self._ann_index_lock = threading.Lock()
+        self._application = PostgresCaseEmbeddingApplication(settings)
 
     async def initialize(self) -> None:
         await asyncio.to_thread(self._initialize_sync)
 
-    async def upsert(self, record: TestCaseEmbeddingWrite) -> None:
-        await asyncio.to_thread(self._upsert_sync, record)
+    async def upsert(self, record: TestCaseEmbeddingWrite, *, execution=None) -> None:
+        try:
+            await asyncio.to_thread(self._upsert_sync, record, **({"execution": execution} if execution is not None else {}))
+        except Exception as exc:
+            if execution is not None:
+                LOGGER.warning("case_embedding_application_unconfirmed", extra={"task_id": execution.claim.task_id,
+                    "error_type": type(exc).__name__, "automatic_replay": False})
+            raise
+        if execution is not None:
+            LOGGER.info("case_embedding_application_saved", extra={"task_id": execution.claim.task_id,
+                "execution_attempt": execution.claim.attempts})
 
     async def search(
         self,
@@ -175,7 +198,7 @@ class PostgresTestCaseEmbeddingStore:
                     f"ON {self._table} (case_id, case_version_id)"
                 )
 
-    def _upsert_sync(self, record: TestCaseEmbeddingWrite) -> None:
+    def _upsert_sync(self, record: TestCaseEmbeddingWrite, *, execution=None) -> None:
         dimension = self._validate_vector(
             record.embedding,
             expected_dimension=record.embedding_dimension,
@@ -184,6 +207,10 @@ class PostgresTestCaseEmbeddingStore:
         self._prepare_ann_index_sync(version, dimension)
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
+                if execution is not None:
+                    operation, proof = self._application.prepare(cur, record, execution)
+                    if proof is not None:
+                        return
                 cur.execute(
                     f"""
                     INSERT INTO {self._table} (
@@ -230,6 +257,8 @@ class PostgresTestCaseEmbeddingStore:
                         self._serialize_vector(record.embedding),
                     ),
                 )
+                if execution is not None:
+                    self._application.record_applied(cur, record, execution, operation)
 
     def _prepare_ann_index_sync(self, version: str, dimension: int) -> None:
         key = (version, dimension)

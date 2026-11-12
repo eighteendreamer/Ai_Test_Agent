@@ -14098,3 +14098,31 @@ final-audit.json确认九文件与final-source-before完全一致，保留全部
 ### §272 提交后闭环
 
 12个本轮相关文件已实际提交 `9928595ae`（`【feat】保存用例向量任务的原请求与完整响应`），提交前核status／完整diff／精确暂存与cached diff-check；提交后只保留原v3草稿和日志，不推送／建PR。最终229、首轮406与其未变Memory180的证据边界保持上文；原worker --help另保留stdout／stderr和exit0，不运行lifespan或Worker。此段仅回填实现commit，整体goal继续active。下一实际子步为原case向量应用proof／SQL提交fencing及已知响应补偿；缓存仍保留、未知不重发，不把本步当作全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部等待另计。
+
+## §273 A3／§10.1：用例向量的同事务应用与失租提交隔离
+
+续接§272 `9928595ae`／`75a719587`，上一轮有实际回执实现、回归与提交，为进展。本轮核Git仍原v3草稿／日志，读取service→job capability→唯一向量UPSERT／ANN、case activation锁与Memory applied回执；开始空闲约899MiB，两共享容器ID／Running不变，不启停服务。范围是上一节声明未闭合的正常向量应用事务，后续原completed响应补偿与副本对账仍保留，不将此子步替代整体目标。
+
+参考位置 → 问题 → 采用方式：Memory record_applied的全行摘要／同事务证明、原case版本启用的case锁、§271 job attempt／锁后clock、原case向量UPSERT及_embedding_text → 写者提交和persisted进度分离，失租可先写向量再被progress拒绝；保存provider响应并不能证明向量等于该响应 → 在原upsert可选execution路径内共享case→version→job锁、完整来源／回执校验、原唯一SQL、同事务vector_application与最终现场租约CAS，不加调度或另一恢复写者。原文本／environment提取为唯一embedding_source函数；service的原静态入口仍引用它，字段／截断／敏感值规则不改变。测试依据本地《Agent轨迹与协议鲁棒性》结果＋轨迹和执行N次效果等于1的要求，实际比较完整行／证明／调用次数而不只看最后成功。
+
+首 `application-red.xml` **1 collection error／15.75秒** 为新fixture把原PostgresTestCaseStore的测试别名误当导出类，修正真实类导入后 `application-target-red.xml` **3 failed／23.08秒**：两官方SDK本地HTTP响应保存后真实令租约过期，原PG向量仍提交；正常应用也没有vector_application属性。新事务接入后，目标＋原provider receipts／pipeline三个完整文件 `application-green.xml` **49 passed／77.12秒**。原ANN预备短事务未重写，不把DDL成功当作向量应用；实际权威数据事务随后复核source／claim。
+
+新增PostgresCaseEmbeddingApplication只做原UPSERT前后的事务校验。锁内核case/version索引与JSON一致、原job source／内容hash／active版本，复用require_source和唯一文本投影；请求content／environment／mode与当前来源一致，caller VectorWrite完整匹配原completed response工厂。核当前worker／attempt／协议／租约，原唯一UPSERT后取完整to_jsonb，proof绑定provider原件摘要／operation／向量表／物理行hash与时间。同一个cur最后写job的vector_application，UPDATE现场lease predicate失败会连向量一起回滚；证明不修改provider_operation／job阶段／租约。已有证明重入只验证全行而不重写，漂移／缺失明确拒绝。
+
+`application-matrix.xml` **25 passed／80.48秒**，覆盖真实来源／向量／job SQL、两套SDK，proof前SQL错误回滚／提交ACK丢失、向量写后和等待源行锁的实际租约到期、并发和重建store幂等、caller内容／project／vector／model／environment漂移、title／environment／active版本／索引漂移及不参与投影的secret值变化合法正例、已应用向量／metadata／缺行／目标表漂移拒绝。独立spawn producer在response已存但写者前、SQL已写但proof前、两者提交但progress前强杀，各自读回完整原件；前两窗口向量／proof均无，最后均有，原response均保留，expire后重复投递不重发。本地fixture以直接SQL建合成active case/version，读取和写入使用真实store，不是从API生成／评审／启用的完整产品流；配置和cache为替身，不冒称实际供应商。
+
+新迁移先红 `migration-red.xml` **3 failed／38 deselected／5.52秒**，缺0007 revision；沿0006规则只加可空vector_application后 `migration-green.xml` **3 passed／38 deselected／2.36秒**。缺表不创建业务表，原provider JSON／状态不改，重复升级保留全行，破坏性降级拒绝；旧provider schema1仍按原格式读取，不无痕给原响应加应用字段。
+
+进一步用真实PG BEFORE触发器改向量或environment，`postimage-red.xml` **2 failed／29 deselected／19.71秒**：初稿直接hash读到的行，会把被改值升格为proof。根因收敛为先逐项核所有已提供标量及embedding的PostgreSQL同cast结果，允许float存储表示变化但不接受另一个值，再计算完整行hash；不是只比较caller值或仅检测row存在。最终新application31项＋完整schema迁移41项 `application-contracts.xml` **72 passed／106.19秒**，无skip／deselect；包含坏proof版本／operation／摘要安全拒绝，以及一条官方SDK本地HTTP→真实case/version/job/vector PG→真实Redis文档的组件链，重复投递全PG行和Redis文档不变、HTTP1次。触发器与自有函数在fixture内清理，不接触共享业务数据。
+
+此后冻结9文件hash，启动15完整受影响模块及四live flags，终态、静态、资源审计和commit待追加。当前未开放known-response维护应用／副本补偿，没有给unknown自动重试权限；其余A3资源／Runner、真实供应商、逐模式质量及迁移／双制品E4仍待。整体goal active，全项目剩余粗估仍4–8周有效开发与验收，外部等待另计。
+
+### §273 完整消费者、静态与资源审计
+
+工作目录Agent_Server。实际命令 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; $env:RUN_LIVE_CASE_VERSION_REVIEWS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_application.py tests/test_case_embedding_receipts.py tests/test_embedding_job_recovery.py tests/test_test_case_embedding_pipeline.py tests/test_embedding_sdk_attempts.py tests/test_embedding_runtime_cache.py tests/test_embedding_model_routing.py tests/test_case_embedding_index_lifecycle.py tests/test_live_test_case_embedding_pipeline.py tests/test_case_version_reviews.py tests/test_schema_migrations.py tests/test_redis_task_retry.py tests/test_agent_task_monitor.py tests/test_framework_worker_activity.py tests/test_framework_assistant_stream.py -q -rs --tb=short --junitxml=.codex-logs/d273/consumers.xml`，实际exit0：**263 passed／273.57秒**，无skip／deselect。逐XML31／35／31／11／24／5／7／3／1／11／41／3／21／25／14；49、25、72与目标红绿均有重叠，分开保留不叠加为独立通过数。原35回执fixture仍是其明确声明的向量替身；本步31以实际case读取／向量SQL补证明，不能把旧替身的completed当作实际应用证据。
+
+audit.json核九源码／测试与consumer-source-before完全一致，逐XML保留九份原始结果。自有embedding_receipt／case_apply表、migration_test schema、case_apply_mutation函数、qa:test:embedding-recovery及qa:test:case-application Redis keys和自有FT索引均零遗留，Python进程为空。共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍Running约43小时，无启停；v3草稿hash仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，日志与草稿不提交。
+
+九文件compileall、pip check（No broken requirements found）、alembic heads（20261112_0007 head）、diff-check均exit0；独立`python -m src.cli.run_embedding_worker --help`已保留stdout／stderr和exit0，只导入／显示参数，不启动lifespan／Worker。ruff/mypy均未安装未运行，全量前后端及部署构建未跑，没有对共享业务表运行新迁移，不宣称生产切换／双制品可混跑。代码／测试自最终回归启动后不再修改。
+
+交付映射：v4 A3／§10.1／H06／H09-H11 → §273 → 原UPSERT与可选原领取能力、共享唯一embedding_source、锁内应用validator／postimage核验、独立应用proof／job读取、0007迁移、新完整31和原迁移消费方／route-controls → 失租实际写入红测、postimage两红、263完整范围、三新强杀、真实PG／HTTP／Redis组件链及静态／清理 → 实现commit待回填。下一步是只读应用对账及按精确原completed响应、复用本写者的授权补偿；普通get不校当前行，未知或历史无proof不能被自动收养。副本失败补偿、其它资源／Runner、逐模式／真实供应商及E4仍未完成，完整goal active；全项目粗估仍4–8周有效开发与验收，外部等待另计。

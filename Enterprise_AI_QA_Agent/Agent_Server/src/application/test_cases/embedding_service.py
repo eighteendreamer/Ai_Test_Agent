@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -11,6 +10,7 @@ from typing import Literal
 from src.application.context.embedding_runtime_service import EmbeddingRuntimeService
 from src.application.test_cases.case_store import TestCaseStore
 from src.application.test_cases.embedding_execution import CaseEmbeddingExecution
+from src.application.test_cases.embedding_source import case_embedding_text, case_embedding_environment
 from src.infrastructure.postgres_test_case_embedding_store import (
     PostgresTestCaseEmbeddingStore,
     TestCaseEmbeddingWrite,
@@ -125,7 +125,8 @@ class TestCaseEmbeddingService:
                 normalized=result.normalized,
                 environment=environment,
                 mode_key=case.mode_key,
-            )
+            ),
+            **({"execution": execution} if execution is not None else {}),
         )
         await self._notify(
             progress,
@@ -274,53 +275,8 @@ class TestCaseEmbeddingService:
             embedding_version=result.embedding_version,
         )
 
-    @staticmethod
-    def _embedding_text(case, version) -> str:
-        payload = {
-            "case_key": case.case_key,
-            "title": case.title,
-            "mode_key": case.mode_key,
-            "case_type": case.case_type,
-            "priority": case.priority,
-            "preconditions": version.preconditions,
-            "steps": [
-                {
-                    "order": step.order,
-                    "kind": step.kind,
-                    "action": step.action,
-                    "expected": step.expected,
-                }
-                for step in version.steps
-            ],
-            "assertions": [
-                {
-                    "kind": item.kind,
-                    "target": item.target,
-                    "operator": item.operator,
-                    "expected": item.expected,
-                    "description": item.description,
-                }
-                for item in version.assertions
-            ],
-            "cleanup": version.cleanup,
-            # Test data values can contain credentials. Keys are useful for
-            # retrieval without sending their values to an Embedding provider.
-            "test_data_keys": sorted(str(key) for key in version.test_data),
-        }
-        if version.content_json is not None:
-            # Custom JSON may carry credentials anywhere. Recall by governance
-            # and structure; retrieve full versions only inside the project.
-            payload["content_keys"] = sorted(version.content_json)
-        return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))[
-            :8000
-        ]
-
-    @staticmethod
-    def _environment(test_data: dict) -> str:
-        value = test_data.get("environment")
-        if isinstance(value, str) and value.strip():
-            return value.strip()[:120]
-        return "any"
+    _embedding_text = staticmethod(case_embedding_text)
+    _environment = staticmethod(case_embedding_environment)
 
     @staticmethod
     def _prompt_block(hit: TestCaseVectorHit) -> str:
