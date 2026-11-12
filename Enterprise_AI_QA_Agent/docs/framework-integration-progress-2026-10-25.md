@@ -14126,3 +14126,7 @@ audit.json核九源码／测试与consumer-source-before完全一致，逐XML保
 九文件compileall、pip check（No broken requirements found）、alembic heads（20261112_0007 head）、diff-check均exit0；独立`python -m src.cli.run_embedding_worker --help`已保留stdout／stderr和exit0，只导入／显示参数，不启动lifespan／Worker。ruff/mypy均未安装未运行，全量前后端及部署构建未跑，没有对共享业务表运行新迁移，不宣称生产切换／双制品可混跑。代码／测试自最终回归启动后不再修改。
 
 交付映射：v4 A3／§10.1／H06／H09-H11 → §273 → 原UPSERT与可选原领取能力、共享唯一embedding_source、锁内应用validator／postimage核验、独立应用proof／job读取、0007迁移、新完整31和原迁移消费方／route-controls → 失租实际写入红测、postimage两红、263完整范围、三新强杀、真实PG／HTTP／Redis组件链及静态／清理 → 实现commit待回填。下一步是只读应用对账及按精确原completed响应、复用本写者的授权补偿；普通get不校当前行，未知或历史无proof不能被自动收养。副本失败补偿、其它资源／Runner、逐模式／真实供应商及E4仍未完成，完整goal active；全项目粗估仍4–8周有效开发与验收，外部等待另计。
+
+### §273 提交后闭环
+
+12个相关文件已实际提交 `99879d8ae`（`【fix】原子提交用例向量与应用证明并阻止失租写入`）。提交前核完整diff／status／精确暂存与cached diff-check，提交后仅原v3草稿与诊断日志未提交，不推送／建PR。本段只回填实现commit。263完整回归及初始导入错误、真实失租／postimage红测保持上述原范围，不冒称真实供应商或完整领域产品验收。下一步只读应用对账与已知原响应补偿仍需实际代码／测试，整体goal继续active，不把同事务proof子步视为全系统完成；剩余仍粗估4–8周有效开发与验收，外部等待另计。
