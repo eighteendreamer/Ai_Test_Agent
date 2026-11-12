@@ -7,11 +7,13 @@ import os
 from dataclasses import dataclass
 from uuid import uuid4
 
-from src.core.request_context import get_request_context
+from src.core.request_context import get_request_context,bind_request_context
 from src.runtime.browser_resource_cleanup import ALLOCATION_ENV, HOST_ENV, NAMESPACE_ENV, BrowserResourceCleanup, browser_processes, process_records
 from src.runtime.postgres_browser_allocation_store import PostgresBrowserAllocationStore
 from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
 from src.runtime.resource_lease_manager import ExpiredResourceLease, RedisResourceLeaseManager, ResourceLease, ResourceUnavailable
+from src.runtime.resource_cleanup_worker import ResourceCleanupTaskHandler
+from src.runtime.task_deferred import TaskDeferred
 
 LOGGER = logging.getLogger(__name__)
 
@@ -108,7 +110,7 @@ class BrowserResourceManager:
             LOGGER.error("browser_resource_retire_deferred", extra={"resource_id": lease.resource_id,
                 "error_type": type(exc).__name__})
 
-    async def request_close(self, session_name, *, allocation_id=None):
+    async def request_close(self, session_name, *, allocation_id=None,close_handle=None):
         """Revoke the durable owner even when this API process has no local handle."""
         if allocation_id:
             rows = await self._allocations.get_many([allocation_id], namespace=self._manager.namespace)
@@ -124,8 +126,16 @@ class BrowserResourceManager:
         if not await self._manager.retire(lease):
             LOGGER.info("browser_remote_close_already_retired", extra={"resource_id": lease.resource_id})
         if allocation["host_id"] == self._settings.orchestration.resource_browser_host_id:
-            await BrowserResourceCleanup(self._settings, allocations=self._allocations,
-                                         namespace=self._manager.namespace)(lease)
+            handler=ResourceCleanupTaskHandler(PostgresResourceCleanupStore(self._settings),
+                {"browser":BrowserResourceCleanup(self._settings,allocations=self._allocations,
+                    namespace=self._manager.namespace,close_handle=close_handle)},manager=self._manager)
+            try:
+                with bind_request_context(worker_id=self._worker_id,task_type="resource_cleanup"):
+                    await handler.execute(lease,task_id=f"task_cleanup_{lease.lease_token}")
+            except TaskDeferred as exc:
+                LOGGER.info("browser_local_close_pending",extra={"allocation_id":allocation["allocation_id"],
+                    "resource_id":lease.resource_id,"automatic_replay":False})
+                raise ResourceUnavailable("browser_cleanup_pending_on_owner_host") from exc
             return
         receipts = PostgresResourceCleanupStore(self._settings)
         deadline = asyncio.get_running_loop().time() + self._settings.orchestration.resource_browser_cleanup_timeout_seconds

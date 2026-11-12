@@ -64,13 +64,14 @@ def process_records(processes):
 
 
 class BrowserResourceCleanup:
-    def __init__(self, settings, *, allocations=None, namespace="qa"):
+    def __init__(self, settings, *, allocations=None, namespace="qa",close_handle=None):
         self._settings = settings
         self._allocations = allocations or PostgresBrowserAllocationStore(settings)
         self._namespace = namespace
         self._host_id = settings.orchestration.resource_browser_host_id
         self._recording_cursor = 0
         self._recordings = PostgresRecordingStore(settings)
+        self._close_handle=close_handle
 
     async def query_target(self,lease):
         """Observe this host's original processes without signalling or projecting."""
@@ -143,6 +144,12 @@ class BrowserResourceCleanup:
         if lease.external_resource_id and lease.external_resource_id != lease.allocation_id:
             raise ValueError("Browser external identity does not match allocation")
         if lease.browser_process is None:
+            if self._close_handle is not None:
+                LOGGER.info("browser_cleanup_local_handle_closing",extra={"allocation_id":lease.allocation_id,
+                    "resource_id":lease.resource_id,"session_id":lease.session_id})
+                await self._close_handle()
+                LOGGER.info("browser_cleanup_local_handle_closed",extra={"allocation_id":lease.allocation_id,
+                    "resource_id":lease.resource_id,"session_id":lease.session_id})
             await asyncio.to_thread(self._cleanup_sync, allocation)
             await self._allocations.mark_session_released(allocation)
         else:

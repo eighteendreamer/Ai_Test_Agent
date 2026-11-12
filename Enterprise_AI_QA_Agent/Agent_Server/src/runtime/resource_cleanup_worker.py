@@ -80,7 +80,7 @@ class ResourceCleanupWorker:
 
 
 class ResourceCleanupTaskHandler:
-    """Execute external cleanup from an at-least-once Redis delivery."""
+    """One receipt protocol for an explicit close and its Stream recovery."""
 
     def __init__(self, store: PostgresResourceCleanupStore,
                  callbacks: dict[str, CleanupCallback] | None = None,
@@ -98,6 +98,13 @@ class ResourceCleanupTaskHandler:
             )
         lease = ExpiredResourceLease.from_payload(payload)
         delivery_task_id = str(payload.get("task_id") or f"task_cleanup_{lease.lease_token}")
+        await self.execute(lease,task_id=delivery_task_id,orphan_inventory=payload.get("cleanup_reason")=="orphan_inventory")
+
+    async def execute(self,lease: ExpiredResourceLease,*,task_id: str,orphan_inventory: bool=False) -> None:
+        """Use the original operation identity without fabricating a delivery."""
+        if not isinstance(task_id,str) or not task_id.strip():
+            raise ValueError("Cleanup requires its original task identity")
+        delivery_task_id=task_id
         context = get_request_context()
         worker_id = str(context.worker_id if context and context.worker_id else "cleanup")
         decision = await self._store.begin(delivery_task_id, lease, worker_id=worker_id,namespace=self._manager.namespace)
@@ -111,7 +118,7 @@ class ResourceCleanupTaskHandler:
             # Crash after PG commit but before Redis finalization/ACK: replay only
             # the fenced finalization, never call the external adapter again.
             await self._manager.complete_cleanup(lease)
-            if payload.get("cleanup_reason") == "orphan_inventory":
+            if orphan_inventory:
                 await self._manager.complete_orphan_delivery(delivery_task_id)
             return
         if begin_result != "started":
@@ -136,7 +143,7 @@ class ResourceCleanupTaskHandler:
                 LOGGER.error("resource_cleanup_failure_record_failed", extra={"task_id": task_id,
                     "error_type":type(record_error).__name__})
             LOGGER.error("resource_lease_external_cleanup_failed", extra={
-                "task_id": payload.get("task_id"),
+                "task_id": delivery_task_id,
                 "resource_type": lease.resource_type,
                 "resource_id": lease.resource_id,
                 "external_resource_id": lease.external_resource_id,
@@ -158,10 +165,10 @@ class ResourceCleanupTaskHandler:
             })
             raise
         await self._manager.complete_cleanup(lease)
-        if payload.get("cleanup_reason") == "orphan_inventory":
+        if orphan_inventory:
             await self._manager.complete_orphan_delivery(delivery_task_id)
         LOGGER.info("resource_lease_external_cleanup_completed", extra={
-            "task_id": payload.get("task_id"),
+            "task_id": delivery_task_id,
             "resource_type": lease.resource_type,
             "resource_id": lease.resource_id,
             "external_resource_id": lease.external_resource_id,

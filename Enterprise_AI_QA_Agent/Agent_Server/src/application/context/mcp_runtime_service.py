@@ -50,11 +50,15 @@ class MCPRuntimeService:
 
     async def close_browser_session(self, session_name: str, *, allocation_id: str | None = None) -> None:
         info = self._playwright_cli.session_info(session_name)
-        if allocation_id is None or (info or {}).get("allocation_id") == allocation_id:
-            await self._playwright_cli.close_session(session_name)
+        matches_local=allocation_id is None or (info or {}).get("allocation_id")==allocation_id
         if self.browser_resources is not None:
+            target_allocation=allocation_id or (info or {}).get("allocation_id")
             await self.browser_resources.request_close(session_name,
-                allocation_id=allocation_id or (info or {}).get("allocation_id"))
+                allocation_id=target_allocation,
+                close_handle=(lambda:self._playwright_cli.close_session(session_name,allocation_id=target_allocation))
+                    if matches_local and info else None)
+        elif matches_local:
+            await self._playwright_cli.close_session(session_name,allocation_id=allocation_id)
 
     async def close(self) -> None:
         try:
@@ -468,8 +472,6 @@ class MCPRuntimeService:
         command_log: list[dict[str, Any]] = []
         command_completed = False
         try:
-            if args[0] in {"close", "delete-data", "close-all", "kill-all"} and self._playwright_cli.session_info(session_name) is None:
-                await self.close_browser_session(session_name)
             result = await self._run_playwright_cli(
                 session_name=session_name,
                 args=args,
@@ -619,7 +621,7 @@ class MCPRuntimeService:
 
     async def _close_playwright_session(self, session_name: str, artifact_dir: Path) -> None:
         try:
-            await self._playwright_cli.close_session(session_name)
+            await self.close_browser_session(session_name)
         except Exception as exc:
             LOGGER.error("browser_session_close_failed", extra={
                 "browser_session": session_name, "error_type": type(exc).__name__,

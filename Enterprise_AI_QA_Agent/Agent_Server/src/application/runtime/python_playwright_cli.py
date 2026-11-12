@@ -168,6 +168,11 @@ class PythonPlaywrightCliRuntime:
             verb = normalized_args[0].strip().lower()
             rest = normalized_args[1:]
 
+            if verb in {"close", "close-all", "kill-all", "delete-data"}:
+                # Keep explicit close outside the ordinary command failure
+                # disposal path: an unknown receipt cannot grant another close.
+                return await self._run_close_command(session_name,verb,command,raw)
+
             try:
                 if verb in {"--help", "-h", "help"}:
                     return self._success(command, self._help_text())
@@ -175,13 +180,6 @@ class PythonPlaywrightCliRuntime:
                     return self._success(command, "0.1.7-python\n")
                 if verb == "list":
                     return self._success(command, self._list_sessions(raw, session_name))
-                if verb in {"close", "close-all", "kill-all", "delete-data"}:
-                    session = self._sessions.get(session_name)
-                    await self._close_session(session_name)
-                    if verb == "delete-data" and session and session.output_dir.exists():
-                        shutil.rmtree(session.output_dir)
-                    return self._success(command, "" if raw else f"Closed browser session '{session_name}'.\n")
-
                 session = await self._ensure_session(session_name, cwd, rest if verb == "open" else [])
                 if verb == "eval":
                     value = await self._evaluate(session, rest)
@@ -239,8 +237,36 @@ class PythonPlaywrightCliRuntime:
         await asyncio.gather(*commands, return_exceptions=True)
         await self.close_all()
 
-    async def close_session(self, session_name: str) -> None:
+    async def _run_close_command(self,session_name,verb,command,raw):
+        """Called under the original session lock; the manager owns the receipt."""
+        session=self._sessions.get(session_name)
+        try:
+            if self._resource_manager is not None:
+                allocation_id=getattr(getattr(session,"allocation",None),"allocation_id",None)
+                await self._resource_manager.request_close(session_name,allocation_id=allocation_id,
+                    close_handle=(lambda:self._close_session(session_name)) if session is not None else None)
+            else:
+                await self._close_session(session_name)
+            if verb=="delete-data" and session and session.output_dir.exists():
+                shutil.rmtree(session.output_dir)
+            return self._success(command,"" if raw else f"Closed browser session '{session_name}'.\n")
+        except (asyncio.CancelledError,ResourceUnavailable):
+            raise
+        except Exception as exc:
+            LOGGER.warning("browser_command_failed",extra={"browser_session":session_name,
+                "verb":verb,"error_type":type(exc).__name__})
+            return PlaywrightCliCommandResult(command=command,exit_code=1,
+                stderr=f"{type(exc).__name__}: {exc}").model_dump()
+
+    async def close_session(self, session_name: str, *, allocation_id: str | None = None) -> None:
         async with self._session_scope(session_name):
+            if allocation_id is not None:
+                session=self._sessions.get(session_name)
+                current=getattr(getattr(session,"allocation",None),"allocation_id",None)
+                if current!=allocation_id:
+                    LOGGER.info("browser_session_close_allocation_superseded",extra={"browser_session":session_name,
+                        "allocation_id":allocation_id,"current_allocation_id":current})
+                    return
             await self._close_session(session_name)
 
     async def open_context(self, session_name: str, cwd: Path, *, url: str, open_args: list[str],
