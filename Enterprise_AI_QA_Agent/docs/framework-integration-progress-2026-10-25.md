@@ -14014,3 +14014,7 @@ TDD `read-only-red.xml` **2 failed／17.56秒**，分别为新端口缺失Attrib
 `consumer-source-before.json`于回归前保存3个变更源码／测试hash，运行后`audit.json`逐项确认完全一致并审计六份XML；产品源码在完整回归后没有再改变。定向`python -m compileall -q src/application/model_clients/embeddings.py tests/test_embedding_model_routing.py tests/test_embedding_sdk_attempts.py`、`python -m pip check`（No broken requirements found）和`git diff --check`均exit0。ruff/mypy均未安装未运行，全量前后端／部署构建未运行。自有backfill_receipt及派生表零遗留、Python/pytest进程为空；共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍Running，无启停。原v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`；草稿和日志不提交。
 
 交付映射：v4 A3／§6.2／H09／§10.1 → §270 → 原embedding SDK策略、原routing消费方、新物理HTTP完整测试及route-controls → 两份OpenAI真实3次红测、Google原单次的相反事实、24矩阵与最终231完整范围、静态／hash／清理 → 实现commit待回填。此变更只保证当前resolver单次SDK调用不隐式多发；不证明整个系统跨job／队列重领已具备provider调用账本。后续优先实测用例embedding failed／过期重领与原已存向量的关系，再复用现有job／唯一向量链收敛，不能靠禁SDK重试宣布全局无重复。供应商unknown查询／授权补偿、Redis原None根因、其它副本／资源／Runner、逐模式质量及迁移／备份／双制品E4仍待。整体goal active，剩余粗估仍4–8周有效开发与验收，外部等待另计。
+
+### §270 提交后闭环
+
+6个本轮相关文件已实际提交 `ca192d8c6`（`【fix】阻止向量SDK隐式重发绕过操作回执`）。提交前核status／完整diff／精确暂存名单与cached diff-check，提交后仅原v3草稿及日志未提交，不推送／建PR。本段单独回填实现commit；231完整回归与Google原单次的证据边界保持上述记录，整体goal仍active，下一步继续用例embedding job失败／过期重领的真实样本，不把SDK单次修复当作全系统接入完成。
