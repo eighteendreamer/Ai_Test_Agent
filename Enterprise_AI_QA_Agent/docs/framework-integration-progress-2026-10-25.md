@@ -14130,3 +14130,27 @@ audit.json核九源码／测试与consumer-source-before完全一致，逐XML保
 ### §273 提交后闭环
 
 12个相关文件已实际提交 `99879d8ae`（`【fix】原子提交用例向量与应用证明并阻止失租写入`）。提交前核完整diff／status／精确暂存与cached diff-check，提交后仅原v3草稿与诊断日志未提交，不推送／建PR。本段只回填实现commit。263完整回归及初始导入错误、真实失租／postimage红测保持上述原范围，不冒称真实供应商或完整领域产品验收。下一步只读应用对账与已知原响应补偿仍需实际代码／测试，整体goal继续active，不把同事务proof子步视为全系统完成；剩余仍粗估4–8周有效开发与验收，外部等待另计。
+
+## §274 A3／§10.1：用例 embedding 应用的单快照只读对账
+
+续接§273 `99879d8ae`／`41de28bf0`，上一goal轮有实际实现、回归和提交，为进展。先核Git仅原v3草稿与日志，读v4故障矩阵、Memory／页面只读CLI、原job读者、case应用validator／source及CLI环境约定。参考位置 → 问题 → 采用方式：§265／§269首SQL REPEATABLE READ READ ONLY、§273共享来源／postimage／proof → 原raw get不能证明当前物理行，独立PG查询可能混合两次提交，也不能由诊断者初始化／补证据 → 原向量store增安全read model／端口和独立CLI，在一快照复用原验证器，无owner领取／provider／Redis／DDL。不新增调度／fallback／重发权限，原正常与重入写者仍用唯一UPSERT。
+
+TDD `read-only-red.xml` **2 failed／10.98秒**，真实PG样本缺reconcile_application端口，独立CLI模块不存在；不是连接／权限问题。新增CaseEmbeddingReconciliation、只读端口与src.cli.reconcile_case_embedding后，初步目标＋完整原application文件 `read-only-green.xml` **32 passed／1 skipped／55.92秒**，原application的真实Redis用例因命令漏设RUN_LIVE_REDIS_TESTS而skip，保留原结果，不算完整通过。后续命令均显式设四live flags，当前不沿用历史绿色或skip代替必跑项。
+
+报告按持久事实区分not_recorded／unknown／unavailable／response_saved／applied／unproven／drifted／superseded；source_status与physical_row_verified分开，当前source改变或合法active版本停用不篡改原应用发生的事实。缺job／provider不等于从未发过；completed provider结果不代表向量应用，裸向量无proof不收养；unknown没响应时目标向量键不可证明，row_present为None而不是伪报不存在。所有automatic_replay_allowed恒false。DTO只返回安全身份／状态／snapshot时间，CLI错误只操作与error_type，不出正文、向量、URL、nonce或私有traceback。
+
+重用方式：原require_source的身份条件提取到embedding_source，CaseEmbeddingExecution委托同一函数；原application源索引／active／冻结文本与行证明核验提取可无锁读取方法，正常prepare仍保留case→version→job锁与原owner准入。原job查询共用_read_job、原_lock_job仍明确FOR UPDATE；观察使用不加锁的同一原件解析，不invoke／prepare／initialize，也不查询模型配置或Redis。旧表缺回执列按原row.get(None)观察为not_recorded，不ALTER／合成历史。
+
+初矩阵 `observation-matrix.xml` **21 passed／1 failed／24.12秒**，合法状态、源／行漂移、缺store／row、未知／不可用、单快照并发、失租可读、独立CLI坏原件隐私均已执行；失败是实际将向量改为[0,1]并重算proof.row_sha256后，读者仍报告applied。追加写者重入同样抓到问题，`postimage-reentry-red.xml` **2 failed／21 deselected／13.82秒**，两个真实PG样本均只靠hash放行。根因是§273只有首次提交调用postimage语义核验，原proof重入只核行hash；最小修复把原postimage函数提取并共用于首次提交、原写者重入与readonly，向量仍按PostgreSQL同cast比较，所有输入标量同原请求比较，不新增特判或恢复分支。
+
+两个完整文件 `observation-and-writer-green.xml` **54 passed／102.22秒**，无skip／deselect；包括23只读与原31应用样本（原强杀／租约／触发器／真实Redis仍重跑），重算摘要不能升格另一个provider向量。随后仅新增旧job缺两回执列的兼容样本，待最终完整模块验证；当前已经冻结8份源码／测试hash启动16完整消费者，终态、静态审计和commit随后追加。当前只是安全观察和共享postimage闭环，已知响应授权应用／副本补偿、供应商unknown查询、其它资源／Runner、逐模式与E4仍待；整体goal active，完整范围不缩小。
+
+### §274 最终完整消费者、静态与资源审计
+
+工作目录Agent_Server，实际命令 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; $env:RUN_LIVE_CASE_VERSION_REVIEWS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_reconciliation.py tests/test_case_embedding_application.py tests/test_case_embedding_receipts.py tests/test_embedding_job_recovery.py tests/test_test_case_embedding_pipeline.py tests/test_embedding_sdk_attempts.py tests/test_embedding_runtime_cache.py tests/test_embedding_model_routing.py tests/test_case_embedding_index_lifecycle.py tests/test_live_test_case_embedding_pipeline.py tests/test_case_version_reviews.py tests/test_schema_migrations.py tests/test_redis_task_retry.py tests/test_agent_task_monitor.py tests/test_framework_worker_activity.py tests/test_framework_assistant_stream.py -q -rs --tb=short --junitxml=.codex-logs/d274/consumers.xml`，实际exit0：**287 passed／264.81秒**，无skip／deselect。逐XML24／31／35／31／11／24／5／7／3／1／11／41／3／21／25／14；初32＋1skip、矩阵21＋1fail、目标两红及54分别保留，不叠加成独立总数，不以历史绿色代表当前源码。
+
+最终24只读测试含四表完整to_jsonb前后不变、缺store／缺job／legacy缺列不初始化、invoking／unknown／unavailable／response_saved／applied、无proof向量unproven、source缺失／漂移／合法superseded与物理行独立标记、重算proof不能升格不同响应、写者同规则拒绝、失租只读与写权隔离、真实并发单快照和两种坏原件CLI安全输出。实际SHOW验证read_only=on及repeatable read：读job后独立连接改向量，本次仍applied，下一快照drifted。独立CLI把MySQL端口与Redis URL都指向端口1仍读取原response_saved，不初始化模型服务／缓存；provider计数和四表原件不变。供应商为本地HTTP合成目标，非付费／真实供应商；原完整application的真实Redis及强杀也在最终范围重跑，不宣称全部产品链或部署验证。
+
+audit.json核8文件与consumer-source-before一致，逐XML保留六份结果；自有embedding_receipt／case_apply／case_observe表、migration schema、trigger函数、两个测试前缀Redis键和自有FT索引均零遗留，Python进程为空。共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍Running约43小时，无启停；原v3草稿hash仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，草稿和日志不提交。8文件compileall、pip check（No broken requirements found）、新CLI --help、diff-check均exit0（static.json）；ruff/mypy缺失未运行，全量前后端／部署构建未跑。
+
+交付映射：v4 A3／§10.1 → §274 → safe观察DTO／原PG端口／原job读者／共享来源和postimage校验／独立CLI／新24项及route-controls → 两缺端口／CLI红、重算proof与写者重入两红、287完整消费者和只读／隐私／单快照证据、静态／hash／清理 → 实现commit待回填。此子步没有新增写格式、模型调用／重发或补偿权限。下一步仍需按精确原completed响应、复用唯一UPSERT建立受限应用入口及补偿结果，再处理副本／其它资源／Runner；unknown和无原件仍先对账，不以only-read命令宣布完整A3或全系统完成。整体goal active，剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。

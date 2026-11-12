@@ -962,6 +962,29 @@ provider JSON格式不变。旧worker不认识这项proof，禁止混跑；生�
 提交之后；本地HTTP＋真实PG／Redis测试只证明该组件链，不是实际供应商或完整
 正式用例启用／领域测试质量验收。
 
+#### 用例 embedding 的单快照只读对账（§274）
+
+工作目录Agent_Server，`python -m src.cli.reconcile_case_embedding --task-id <原job-id>`
+只构造原向量store并调用reconcile_application；不initialize、prepare、领取／续租、
+执行模型配置查询或访问Redis。首SQL为REPEATABLE READ READ ONLY，在同一快照
+读取job／provider／application原件、case/version源和物理向量。
+
+报告区分not_recorded／unknown／unavailable／response_saved／applied／unproven／
+drifted／superseded，另给source_status、response／application存在性和物理行是否
+实际核验。缺job／回执不证明未发送，provider completed不等于向量已应用；有向量
+无本job的证明仍是unproven。来源已变／合法版本停用和原应用行是否仍吻合分开呈现，
+不据当前active状态改写历史事实。未有响应时不能确定目标向量键，row_present为null。
+
+来源身份、投影文本／environment／mode、原JSON／索引、proof与完整行摘要及落库值
+比较均复用写者规则；§274将首次提交的postimage核验也用于写者重入和只读观察，
+重算行摘要不能把另一个向量或标量升格为原响应。坏原件明确拒绝，CLI只报操作和
+error_type，不输出私有输入／向量／URL／nonce或Traceback。
+
+automatic_replay_allowed始终false；过期owner可读报告，但原写权仍受原事务约束。
+旧job表没有provider/application列时只观察缺记录，不建列或合成证据。此步没有
+增加授权apply／provider查询／重发接口；真实PG单快照、独立CLI、原写者与本地
+HTTP测试不代表实际供应商或全部生产部署验收。
+
 §265 增加独立只读维护命令，工作目录 `Agent_Server`：
 
 ```powershell

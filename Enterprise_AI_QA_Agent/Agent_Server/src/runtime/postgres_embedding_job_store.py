@@ -437,17 +437,16 @@ class PostgresEmbeddingJobStore:
                 return cur.rowcount == 1
 
     def _lock_job(self, cur, task_id):
-        cur.execute(f"SELECT * FROM {self._table} WHERE task_id=%s FOR UPDATE", (task_id,))
+        return self._read_job(cur, task_id, lock=True)
+
+    def _read_job(self, cur, task_id, *, lock=False):
+        cur.execute(f"SELECT * FROM {self._table} WHERE task_id=%s" + (" FOR UPDATE" if lock else ""), (task_id,))
         return cur.fetchone()
 
     def _get_sync(self, task_id: str) -> EmbeddingJob | None:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    f"SELECT * FROM {self._table} WHERE task_id = %s",
-                    (task_id,),
-                )
-                row = cur.fetchone()
+                row = self._read_job(cur, task_id)
         if not row:
             return None
         return self._from_row(row)

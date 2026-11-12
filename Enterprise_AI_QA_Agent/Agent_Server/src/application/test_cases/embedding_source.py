@@ -2,6 +2,25 @@
 import json
 
 
+class CaseEmbeddingSourceChanged(ValueError):
+    pass
+
+
+class CaseEmbeddingSourceMissing(CaseEmbeddingSourceChanged):
+    pass
+
+
+class CaseEmbeddingSourceInactive(CaseEmbeddingSourceChanged):
+    pass
+
+
+def require_case_embedding_source(source, case, version):
+    if (case.id, case.project_id, version.id, str(version.version), version.case_id, version.content_hash) != (
+        source.case_id, source.project_id, source.source_id, source.source_version,
+        source.case_id, source.content_hash) or version.id != source.case_version_id:
+        raise CaseEmbeddingSourceChanged("Case embedding loaded source differs from its original job")
+
+
 def case_embedding_text(case, version) -> str:
     payload = {
         "case_key": case.case_key,

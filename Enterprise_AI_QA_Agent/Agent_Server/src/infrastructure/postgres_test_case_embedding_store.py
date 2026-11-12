@@ -16,6 +16,7 @@ from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.schemas.case_management import TestCaseRecord, TestCaseVersionRecord
 from src.infrastructure.postgres_case_embedding_application import PostgresCaseEmbeddingApplication
+from src.runtime.postgres_embedding_job_store import PostgresEmbeddingJobStore
 
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 LOGGER = logging.getLogger(__name__)
@@ -83,6 +84,20 @@ class PostgresTestCaseEmbeddingStore:
 
     async def initialize(self) -> None:
         await asyncio.to_thread(self._initialize_sync)
+
+    async def reconcile_application(self, task_id):
+        def read():
+            with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+                return self._application.reconcile(cur, task_id, PostgresEmbeddingJobStore(self._settings), TestCaseEmbeddingWrite)
+        try:
+            report = await asyncio.to_thread(read)
+        except Exception as exc:
+            LOGGER.warning("case_embedding_reconciliation_rejected", extra={"task_id": task_id,
+                "error_type": type(exc).__name__, "automatic_replay": False})
+            raise
+        LOGGER.info("case_embedding_reconciliation_read", extra={"task_id": task_id,
+            "status": report.status, "recovery_reason": report.reason_code, "automatic_replay": False})
+        return report
 
     async def upsert(self, record: TestCaseEmbeddingWrite, *, execution=None) -> None:
         try:

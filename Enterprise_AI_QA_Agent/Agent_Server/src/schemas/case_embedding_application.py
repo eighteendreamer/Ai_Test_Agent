@@ -22,3 +22,37 @@ class CaseEmbeddingApplication(BaseModel):
         if type(value) is not int:
             raise ValueError("Case embedding application requires an integer version")
         return value
+
+
+class CaseEmbeddingReconciliation(BaseModel):
+    """Observation of original facts; no invocation, apply or retry authority."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["case_embedding_observation_only"] = "case_embedding_observation_only"
+    task_id: str
+    observed_at: datetime
+    snapshot_id: str
+    job_store_present: bool
+    case_store_present: bool
+    version_store_present: bool
+    vector_store_present: bool
+    job_recorded: bool = False
+    job_status: Literal["queued", "claimed", "embedding", "persisted", "replicating", "retryable",
+        "failed", "recovery_required", "completed", "superseded"] | None = None
+    project_id: str | None = None
+    case_id: str | None = None
+    case_version_id: str | None = None
+    provider_recorded: bool = False
+    operation_id: str | None = None
+    provider_status: Literal["invoking", "completed", "unknown", "unavailable"] | None = None
+    response_recorded: bool = False
+    application_recorded: bool = False
+    physical_row_present: bool | None = None
+    physical_row_verified: bool = False
+    source_status: Literal["not_checked", "missing", "verified", "drifted", "superseded"] = "not_checked"
+    status: Literal["not_recorded", "unknown", "unavailable", "response_saved", "applied", "unproven", "drifted", "superseded"]
+    reason_code: Literal["job_store_missing", "job_not_recorded", "provider_not_recorded", "provider_effect_unknown",
+        "embedding_configuration_unavailable", "provider_response_recorded", "application_verified", "vector_without_application_proof",
+        "source_store_missing", "source_missing", "source_changed", "source_no_longer_active", "vector_store_missing",
+        "application_target_changed", "applied_row_missing", "applied_row_changed", "applied_row_mismatches_response"]
+    automatic_replay_allowed: Literal[False] = False

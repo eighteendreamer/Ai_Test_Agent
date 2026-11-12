@@ -9,6 +9,7 @@ import logging
 from src.application.context.embedding_runtime_service import EmbeddingBatchResult, EmbeddingConfigurationUnavailable, EmbeddingRuntimeService
 from src.runtime.postgres_embedding_job_store import EmbeddingJob, PostgresEmbeddingJobStore
 from src.schemas.case_embedding_operation import CaseEmbeddingRequest, CaseEmbeddingResponse
+from src.application.test_cases.embedding_source import require_case_embedding_source
 
 LOGGER = logging.getLogger(__name__)
 
@@ -19,10 +20,7 @@ class CaseEmbeddingExecution:
     claim: EmbeddingJob
 
     def require_source(self, case, version):
-        if (case.id, case.project_id, version.id, str(version.version), version.case_id, version.content_hash) != (
-            self.claim.case_id, self.claim.project_id, self.claim.source_id, self.claim.source_version,
-            self.claim.case_id, self.claim.content_hash) or version.id != self.claim.case_version_id:
-            raise ValueError("Case embedding loaded source differs from its original job")
+        require_case_embedding_source(self.claim, case, version)
 
     async def embed(self, runtime: EmbeddingRuntimeService, content, *, environment, mode_key):
         config = (await runtime.resolve_configuration()).model_copy(deep=True)
