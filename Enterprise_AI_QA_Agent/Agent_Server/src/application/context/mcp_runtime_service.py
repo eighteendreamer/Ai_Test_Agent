@@ -51,12 +51,12 @@ class MCPRuntimeService:
     async def close_browser_session(self, session_name: str, *, allocation_id: str | None = None) -> None:
         info = self._playwright_cli.session_info(session_name)
         matches_local=allocation_id is None or (info or {}).get("allocation_id")==allocation_id
-        if self.browser_resources is not None:
+        if info and (matches_local or info.get("allocation_id") is None):
+            await self._playwright_cli.close_session(session_name,allocation_id=allocation_id)
+        elif self.browser_resources is not None:
             target_allocation=allocation_id or (info or {}).get("allocation_id")
             await self.browser_resources.request_close(session_name,
-                allocation_id=target_allocation,
-                close_handle=(lambda:self._playwright_cli.dispose_session_handle(session_name,allocation_id=target_allocation))
-                    if matches_local and info else None)
+                allocation_id=target_allocation)
         elif matches_local:
             await self._playwright_cli.close_session(session_name,allocation_id=allocation_id)
 

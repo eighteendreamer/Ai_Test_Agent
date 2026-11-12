@@ -69,6 +69,9 @@ async def test_cancelled_startup_retains_late_creation_until_receipt_owned_clean
     resources=close_manager(h)
     allocation=SimpleNamespace(allocation_id=h.allocation_id,lease=h.lease,environment=h.environment)
     resources.acquire=AsyncMock(return_value=allocation)
+    # This pre-existing creation-window fixture supplies a retired cleanup
+    # source. Real startup lease checks live in test_browser_admission_lifecycle.
+    resources.validate=AsyncMock()
     resources.started=AsyncMock()
     async def watch(_): await asyncio.Event().wait()
     resources.watch=watch
@@ -240,6 +243,7 @@ async def test_unknown_cleanup_does_not_leave_late_startup_exception_unobserved(
     resources=close_manager(h)
     resources.acquire=AsyncMock(return_value=SimpleNamespace(allocation_id=h.allocation_id,
         lease=h.lease,environment=h.environment))
+    resources.validate=AsyncMock()
     async def watch(_): await asyncio.Event().wait()
     resources.watch=watch
     await h.store.begin(h.task.payload['task_id'],h.lease,worker_id='original',namespace=h.prefix)

@@ -86,8 +86,11 @@ async def test_local_close_commits_receipt_then_stream_only_finalizes_and_acks(b
 def mcp_service(h,close):
     service=MCPRuntimeService.__new__(MCPRuntimeService)
     service.browser_resources=close_manager(h)
+    async def request(scope,**kwargs):
+        await service.browser_resources.request_close(scope,allocation_id=kwargs.get("allocation_id") or h.allocation_id,
+            close_handle=lambda:close(scope,**kwargs))
     service._playwright_cli=SimpleNamespace(session_info=lambda scope:{"allocation_id":h.allocation_id},
-        close_session=close,dispose_session_handle=close)
+        close_session=request)
     return service
 
 
@@ -141,8 +144,9 @@ async def test_mcp_close_cannot_dispose_replacement_handle_after_claim(browser_i
     session=runtime._sessions[scope]
     session.profile_dir=None
     session.allocation=SimpleNamespace(allocation_id=h.allocation_id,generation=1,lease=h.lease)
-    runtime._resource_manager=SimpleNamespace(retire=AsyncMock())
     service=mcp_service(h,None)
+    runtime._resource_manager=service.browser_resources
+    runtime._resource_manager.retire=AsyncMock()
     service._playwright_cli=runtime
     begin=type(h.store).begin
     async def replace_after_claim(store,*args,**kwargs):

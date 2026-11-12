@@ -31,6 +31,14 @@ class _SessionLock:
 class _SessionCloseRequest:
     allocation_id: str | None
     task: asyncio.Task
+    admission: asyncio.Task | None = None
+
+    @property
+    def original_allocation_id(self):
+        if (self.admission is not None and self.admission.done() and not self.admission.cancelled()
+                and self.admission.exception() is None):
+            return self.admission.result().allocation_id
+        return self.allocation_id
 
 
 @dataclass
@@ -64,6 +72,7 @@ class _BrowserSession:
     persistent: bool = False
     profile_dir: Path | None = None
     driver_start: asyncio.Task | None = None
+    admission: asyncio.Task | None = None
     startup: asyncio.Task | None = None
     stop_requested: bool = False
     allocation: Any = field(default=None, repr=False)
@@ -275,13 +284,24 @@ class PythonPlaywrightCliRuntime:
                 stderr=f"{type(exc).__name__}: {exc}").model_dump()
 
     async def close_session(self, session_name: str, *, allocation_id: str | None = None) -> None:
+        # Stop in-flight startup before waiting for its command lock. Capture
+        # that admission, so a removed handle cannot redirect us to a new owner.
+        session=self._sessions.get(session_name)
+        admission=getattr(session,"admission",None)
+        if (allocation_id is not None and session is not None and session.allocation is None
+                and admission is not None):
+            allocation=await asyncio.shield(admission)
+            if allocation.allocation_id!=allocation_id:
+                return
+            session.allocation=allocation
+        if session is not None and not self._matches_local_allocation(session_name,allocation_id):
+            return
+        if session is not None:
+            self._stop_session_admission(session)
         async with self._session_scope(session_name):
+            if admission is not None and allocation_id is None:
+                allocation_id=(await asyncio.shield(admission)).allocation_id
             await self._request_session_close(session_name,allocation_id=allocation_id)
-
-    async def dispose_session_handle(self, session_name: str, *, allocation_id: str | None = None) -> None:
-        """Handle-only callback for an already granted cleanup receipt."""
-        async with self._session_scope(session_name):
-            await self._close_session(session_name,allocation_id=allocation_id)
 
     def _matches_local_allocation(self,session_name,allocation_id):
         current=getattr(getattr(self._sessions.get(session_name),"allocation",None),"allocation_id",None)
@@ -298,20 +318,37 @@ class PythonPlaywrightCliRuntime:
         if session is not None:
             self._stop_session_admission(session)
         request=self._close_requests.get(session_name)
+        admission=request.admission if request is not None else getattr(session,"admission",None)
         target=(allocation_id or getattr(getattr(session,"allocation",None),"allocation_id",None)
-            or (request.allocation_id if request is not None else None))
-        if request is not None and request.allocation_id!=target:
+            or (request.original_allocation_id if request is not None else None))
+        if request is not None and request.original_allocation_id!=target:
             raise ResourceUnavailable("browser_cleanup_pending_on_owner_host")
         task=request.task if request is not None else None
         if task is None or (task.done() and (task.cancelled() or task.exception() is not None)):
             async def close():
+                original_target=target
+                if admission is not None:
+                    try:
+                        allocation=await asyncio.shield(admission)
+                    except Exception as exc:
+                        # No driver can be sent before admission returns. Its
+                        # manager retains or retires its original lease on failure.
+                        LOGGER.warning("browser_admission_settled_without_handle",extra={"browser_session":session_name,
+                            "error_type":type(exc).__name__})
+                        await self._close_session(session_name)
+                        return
+                    original_target=allocation.allocation_id
+                    if target is not None and target!=original_target:
+                        raise ValueError("Browser close differs from its original admission")
+                    if session is not None:
+                        session.allocation=allocation
                 if self._resource_manager is None:
-                    await self._close_session(session_name,allocation_id=target)
+                    await self._close_session(session_name,allocation_id=original_target)
                 else:
-                    await self._resource_manager.request_close(session_name,allocation_id=target,
-                        close_handle=(lambda:self._close_session(session_name,allocation_id=target)) if session is not None else None)
+                    await self._resource_manager.request_close(session_name,allocation_id=original_target,
+                        close_handle=(lambda:self._close_session(session_name,allocation_id=original_target)) if session is not None else None)
             task=asyncio.create_task(close())
-            self._close_requests[session_name]=_SessionCloseRequest(target,task)
+            self._close_requests[session_name]=_SessionCloseRequest(target,task,admission)
             task.add_done_callback(lambda completed:self._close_request_done(session_name,completed))
             LOGGER.info("browser_lifecycle_close_requested",extra={"browser_session":session_name,"allocation_id":target})
         # Own the entire receipt transaction, not only the local destructor.
@@ -404,18 +441,15 @@ class PythonPlaywrightCliRuntime:
         if browser_name == "edge":
             browser_type_name = "chromium"
             launch_options["channel"] = "msedge"
-        allocation = await self._resource_manager.acquire(session_name, recording_id=recording_id) if self._resource_manager else None
-        if allocation is not None:
-            launch_options["env"] = {**os.environ, **allocation.environment}
         session = _BrowserSession(
             name=session_name, playwright=None, browser=None, context=None,
             page=None, output_dir=output_dir, persistent=persistent,
-            driver_start=asyncio.create_task(self._start_playwright()),
-            allocation=allocation,
         )
         self._sessions[session_name] = session
-        if allocation is not None:
-            session.lease_watch = asyncio.create_task(self._watch_lease(session))
+        if self._resource_manager is not None:
+            session.admission=asyncio.create_task(self._resource_manager.acquire(session_name,recording_id=recording_id))
+            session.admission.add_done_callback(lambda done:self._observe_owned_failure(done,
+                "browser_owned_admission_failed",session_name=session_name))
         session.startup=asyncio.create_task(self._start_browser_session(session,browser_type_name,
             launch_options,viewport,profile,cwd,scope_digest))
         session.startup.add_done_callback(lambda done:self._observe_owned_failure(done,
@@ -428,16 +462,26 @@ class PythonPlaywrightCliRuntime:
         LOGGER.info("browser_session_started", extra={"browser_session": session_name, "persistent": persistent})
         return session
 
-    @staticmethod
-    def _require_starting(session):
+    async def _require_starting(self,session):
+        if session.stop_requested:
+            raise ResourceUnavailable("browser_startup_stopped")
+        if session.allocation is not None:
+            await self._resource_manager.validate(session.allocation)
         if session.stop_requested:
             raise ResourceUnavailable("browser_startup_stopped")
 
     async def _start_browser_session(self,session,browser_type_name,launch_options,viewport,profile,cwd,scope_digest):
         # Keep every sent creation call owned until its returned handle is
         # captured. Stop intent prevents dispatch of the next creation step.
+        if session.admission is not None:
+            session.allocation=await session.admission
+            launch_options["env"]={**os.environ,**session.allocation.environment}
+        await self._require_starting(session)
+        session.driver_start=asyncio.create_task(self._start_playwright())
+        if session.allocation is not None:
+            session.lease_watch=asyncio.create_task(self._watch_lease(session))
         session.playwright = await session.driver_start
-        self._require_starting(session)
+        await self._require_starting(session)
         browser_type = getattr(session.playwright, browser_type_name, session.playwright.chromium)
         if session.persistent:
             if profile:
@@ -453,15 +497,15 @@ class PythonPlaywrightCliRuntime:
             session.context = await browser_type.launch_persistent_context(
                 str(profile_dir), viewport=viewport, **launch_options,
             )
-            self._require_starting(session)
+            await self._require_starting(session)
             session.page = session.context.pages[0] if session.context.pages else await session.context.new_page()
         else:
             session.browser = await browser_type.launch(**launch_options)
-            self._require_starting(session)
+            await self._require_starting(session)
             session.context = await session.browser.new_context(viewport=viewport)
-            self._require_starting(session)
+            await self._require_starting(session)
             session.page = await session.context.new_page()
-        self._require_starting(session)
+        await self._require_starting(session)
         self._wire_session_events(session)
         if session.allocation is not None:
             await self._resource_manager.started(session.allocation)

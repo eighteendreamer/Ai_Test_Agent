@@ -99,10 +99,17 @@ class ExpiredResourceLease:
         if missing:
             raise ValueError(f"Expired resource lease is missing: {', '.join(missing)}")
         lease_token = str(payload["lease_token"])
+        external_id=_optional_text(payload.get("external_resource_id"))
+        # Browser prepare persists this exact external identity before Redis's
+        # external-field ACK. A legacy schema-1 delivery from that window still
+        # names the same allocation; process-instance deliveries stay strict.
+        if (payload.get("resource_type")=="browser" and not targeted
+                and payload.get("external_resource_id") is None):
+            external_id=_optional_text(payload.get("allocation_id"))
         return cls(
             resource_id=str(payload["resource_id"]),
             resource_type=str(payload["resource_type"]),
-            external_resource_id=_optional_text(payload.get("external_resource_id")),
+            external_resource_id=external_id,
             project_id=_optional_text(payload.get("project_id")),
             session_id=_optional_text(payload.get("session_id")),
             turn_id=_optional_text(payload.get("turn_id")),
