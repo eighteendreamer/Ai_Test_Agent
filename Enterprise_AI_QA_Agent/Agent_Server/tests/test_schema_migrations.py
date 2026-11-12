@@ -28,12 +28,51 @@ REVISION = "20261002_0001"
 TOOL_REVISION = "20261002_0002"
 COMPACTION_REVISION = "20261002_0003"
 PLAN_REVISION = "20261019_0004"
+EMBEDDING_REVISION = "20261112_0005"
 
 
 def configuration(settings=None, *, output=None):
     config = Config(ROOT / "alembic.ini", output_buffer=output)
     config.attributes["settings"] = settings or get_settings()
     return config
+
+
+def test_embedding_recovery_offline_migration_is_additive_and_handles_absent_table():
+    output = io.StringIO()
+    command.upgrade(configuration(output=output), EMBEDDING_REVISION, sql=True)
+    sql = output.getvalue()
+    assert "ALTER TABLE IF EXISTS agent_embedding_jobs ADD COLUMN IF NOT EXISTS recovery_phase TEXT" in sql
+    assert "ADD COLUMN IF NOT EXISTS execution_protocol_version INTEGER" in sql
+    assert "UPDATE agent_embedding_jobs" not in sql
+    assert EMBEDDING_REVISION in sql
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_embedding_recovery_migration_preserves_original_job_rows(live_schema, exists):
+    settings, engine, schema = live_schema
+    settings.database.postgres_embedding_job_table = f"{schema}.embedding_jobs"
+    with engine.begin() as connection:
+        if exists:
+            connection.exec_driver_sql(f'CREATE TABLE "{schema}".embedding_jobs (task_id TEXT PRIMARY KEY, status TEXT, record JSONB)')
+            connection.exec_driver_sql(f'''INSERT INTO "{schema}".embedding_jobs VALUES
+                ('legacy-failed','failed','{{"error":"original failure"}}'),
+                ('legacy-completed','completed','{{"result":"original result"}}')''')
+            before = connection.exec_driver_sql(f'SELECT to_jsonb(original) FROM "{schema}".embedding_jobs original ORDER BY task_id').scalars().all()
+        config = migrate(connection, settings, schema, EMBEDDING_REVISION)
+        command.upgrade(config, EMBEDDING_REVISION)
+        if exists:
+            after = connection.exec_driver_sql(f'SELECT to_jsonb(original) FROM "{schema}".embedding_jobs original ORDER BY task_id').scalars().all()
+            added = {"recovery_phase", "execution_protocol_version"}
+            assert all(value["recovery_phase"] is None and value["execution_protocol_version"] is None for value in after)
+            assert [{k: v for k, v in value.items() if k not in added} for value in after] == before
+        else:
+            assert connection.exec_driver_sql(f"SELECT to_regclass('{schema}.embedding_jobs')").scalar_one() is None
+    with pytest.raises(RuntimeError, match="cannot be destructively downgraded"), engine.begin() as connection:
+        connection.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
+        config.attributes["connection"] = connection
+        command.downgrade(config, PLAN_REVISION)
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql(f'SELECT version_num FROM "{schema}".alembic_version').scalar_one() == EMBEDDING_REVISION
 
 
 def test_offline_upgrade_contains_real_ddl_and_version_without_a_database_url():

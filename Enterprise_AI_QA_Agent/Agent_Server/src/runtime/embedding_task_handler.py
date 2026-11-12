@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -10,6 +11,7 @@ from src.core.request_context import get_request_context
 from src.infrastructure.redis_task_queue import QueuedTask
 from src.runtime.postgres_embedding_job_store import (
     TERMINAL_STATUSES,
+    RECOVERY_REQUIRED,
     PostgresEmbeddingJobStore,
 )
 from src.runtime.task_deferred import TaskDeferred
@@ -46,6 +48,11 @@ class EmbeddingTaskHandler:
                 )
             if current.status in TERMINAL_STATUSES:
                 return
+            if current.status == RECOVERY_REQUIRED:
+                LOGGER.warning("embedding_task_reconciliation_required", extra={
+                    "task_id": command.task_id, "status": current.status,
+                    "recovery_phase": current.recovery_phase, "automatic_replay": False})
+                return
             raise TaskDeferred(
                 f"Embedding task {command.task_id} is owned by another worker"
             )
@@ -57,6 +64,7 @@ class EmbeddingTaskHandler:
                 "source_type": command.source_type,
                 "source_id": command.source_id,
                 "project_id": command.project_id,
+                "execution_attempt": claimed.attempts,
             },
         )
 
@@ -64,6 +72,7 @@ class EmbeddingTaskHandler:
             updated = await self._jobs.progress(
                 command.task_id,
                 worker_id=worker_id,
+                expected_attempt=claimed.attempts,
                 status=status,
                 embedding_version=_optional_text(details.get("embedding_version")),
                 embedding_dimension=_optional_int(details.get("dimension")),
@@ -84,6 +93,11 @@ class EmbeddingTaskHandler:
             )
 
         try:
+            if (claimed.source_type, claimed.source_id, claimed.source_version, claimed.project_id,
+                claimed.case_id, claimed.case_version_id, claimed.content_hash) != (
+                command.source_type, command.source_id, command.source_version, command.project_id,
+                command.case_id, command.case_version_id, command.content_hash):
+                raise ValueError("Embedding delivery differs from its durable original job")
             outcome = await self._service.index_active_version(
                 case_id=command.case_id,
                 case_version_id=command.case_version_id,
@@ -93,6 +107,7 @@ class EmbeddingTaskHandler:
             completed = await self._jobs.complete(
                 command.task_id,
                 worker_id=worker_id,
+                expected_attempt=claimed.attempts,
                 status=outcome.status,
                 embedding_version=outcome.embedding_version,
                 embedding_dimension=outcome.embedding_dimension,
@@ -112,22 +127,28 @@ class EmbeddingTaskHandler:
                     "embedding_dimension": outcome.embedding_dimension,
                 },
             )
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
             try:
-                await self._jobs.fail(
+                recorded = await self._jobs.fail(
                     command.task_id,
                     worker_id=worker_id,
+                    expected_attempt=claimed.attempts,
                     error_type=type(exc).__name__,
                 )
-            except Exception:
-                LOGGER.exception(
+                if not recorded:
+                    LOGGER.warning("embedding_task_failure_record_unconfirmed", extra={
+                        "task_id": command.task_id, "worker_id": worker_id,
+                        "execution_attempt": claimed.attempts, "automatic_replay": False})
+            except Exception as record_error:
+                LOGGER.error(
                     "embedding_task_failure_record_failed",
                     extra={
                         "task_id": command.task_id,
                         "worker_id": worker_id,
+                        "error_type": type(record_error).__name__,
                     },
                 )
-            LOGGER.error(
+            LOGGER.log(logging.WARNING if isinstance(exc, asyncio.CancelledError) else logging.ERROR,
                 "embedding_task_failed",
                 extra={
                     "task_id": command.task_id,

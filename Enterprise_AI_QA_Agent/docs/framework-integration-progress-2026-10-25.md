@@ -14018,3 +14018,39 @@ TDD `read-only-red.xml` **2 failed／17.56秒**，分别为新端口缺失Attrib
 ### §270 提交后闭环
 
 6个本轮相关文件已实际提交 `ca192d8c6`（`【fix】阻止向量SDK隐式重发绕过操作回执`）。提交前核status／完整diff／精确暂存名单与cached diff-check，提交后仅原v3草稿及日志未提交，不推送／建PR。本段单独回填实现commit；231完整回归与Google原单次的证据边界保持上述记录，整体goal仍active，下一步继续用例embedding job失败／过期重领的真实样本，不把SDK单次修复当作全系统接入完成。
+
+## §271 A3／§6.2／§10.1：用例 embedding job 的持久阶段与领取代次
+
+续接§270 `ca192d8c6`／`cd5f98f4d`，上一goal轮有代码／真实回归与提交，为实际进展。本轮先核Git仅原v3草稿／日志，读取index_active_version→原progress→EmbeddingTaskHandler→PostgresEmbeddingJobStore、通用RedisWorker retry／ACK、Memory回执和原Alembic0004；未升级依赖、未开生产路由或启停共享容器。参考位置 → 问题 → 采用方式：现有job的持久embedding／persisted／replicating阶段、既有attempts与framework epoch的代次约束、0004可加性迁移 → fail覆盖为failed使未知provider／副本效果丢失，任何failed／失租重领从头执行；同worker ID不构成领取身份 → 在原行锁／租约／阶段状态机内区分可执行与待对账，返回原领取记录并用原attempts作CAS，不新增调度或复制恢复执行链。
+
+首 `job-wire-red.xml` **2 errors／19.89秒** 是新fixture漏填队列模型默认source_type；改为正式EmbeddingTask解析后，`job-wire-target-red.xml` **2 failed／16.49秒**：官方OpenAI／Google SDK各向本地HTTP先发1次并失败，原真实PG job被改failed，重建handler／配置／cache后重复投递，又发第2次并可伪装完成。这是跨job重领缺口，§270的SDK单次修复并未解决。新状态机后 `job-wire-green.xml` **13 passed／22.28秒**（当时2新＋原11pipeline），不冒称后来扩展字节也已通过。
+
+原begin现返回冻结EmbeddingJob领取对象；progress／complete／fail同步required expected_attempt，handler及原测试替身成对更新。同一worker ID的旧代次不能推进／完成／失败新领取。锁后clock_timestamp复核租约，三个mutation也先锁后查；阶段只有claimed→embedding→persisted→replicating，completed必须已有persisted／replicating，superseded仍可从claimed无provider结束。原claimed内失败是retryable；已进入效果阶段的异常／实际取消保留recovery_required与recovery_phase、版本／维度和错误类型。失租效果阶段由同一begin原子转待对账且attempts不增加。handler二次投递只记录并返回，Redis ACK只结束传输，不把领域job改成功；记录未知／失权仍可检索，原异常／取消继续抛出。
+
+首次扩展 `job-matrix.xml` **16 passed／1 failed／61.87秒**，失败为新增旧行比较只在一侧排除了3个允许改变字段，已改两侧同一字段集，不改产品获绿。矩阵含同worker旧代次、并发首次领取、可安全首次发送、已结终态不动、三个效果阶段失败／失租保留原件，以及独立spawn producer在claimed已存但provider前／HTTP500已收到但fail尚未记回两窗口强杀；前者才首次发送，后者永不补发。三个真实等待锁样本先在pg_stat_activity确认Lock，等租约实际过期后释放，progress／complete／fail均拒绝并保留完整原行。进程样本是真实job PG＋本地HTTP／官方SDK，case/version与向量store、配置库、Redis cache为替身，不冒称实际case向量SQL已受同一事务约束。
+
+`contracts-red.xml` **4 failed／49 deselected／19.79秒**：一项真实Formatter不输出previous_status／execution_attempt，三项因正式Alembic新revision尚不存在。补两个安全标量字段和20261112_0005后 `contracts-green.xml` **4 passed／49 deselected／15.31秒**。新迁移沿0004冻结引用解析，只加可空recovery_phase／execution_protocol_version，原行不变、业务表缺失不建表、重复upgrade可执行、拒绝破坏性downgrade；store initializer兼容旧表。对日志只查白名单字段，未输出正文、密钥或异常私有body。
+
+继续查证历史领取资格发现：旧claimed／attempts=3可能由旧failed重领而来，不能凭当前claimed当作从未发过。`legacy-claim-red.xml` **1 failed／20 deselected／10.87秒**，确实又获得第4次领取。新增execution_protocol_version只由新领取显式写1；旧行保持NULL，旧failed／旧claimed不从缺标记获得许可。queued初始attempts=0仍可首次领，新协议claimed与retryable可安全继续；未知版本／状态明确拒绝且整行不变，未重置历史次数或错误。中间两个完整模块 `final-contracts.xml` **56 passed／53.00秒**，不含随后新增的source漂移／superseded／未知格式负例及downgrade断言；最终另行冻结7源码／测试hash运行完整消费者，结果随后追加。
+
+当前实现仅补job自身执行边界及停机事实。完整provider请求／响应保存、case向量的应用proof与SQL提交fencing、已知响应／副本补偿、供应商unknown查询仍未闭合，不能据job的版本／维度收养向量或继续重派。旧worker不理解新状态，不允许混跑；生产迁移、双制品E4、其它A3资源／Runner及逐模式质量均保留，整体goal active；没有把停机状态当作补偿完成。当前尚未提交。
+
+### §271 最终完整消费者、静态与清理审计
+
+工作目录Agent_Server。实际运行 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; $env:RUN_LIVE_CASE_VERSION_REVIEWS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_embedding_job_recovery.py tests/test_test_case_embedding_pipeline.py tests/test_embedding_sdk_attempts.py tests/test_embedding_runtime_cache.py tests/test_embedding_model_routing.py tests/test_case_embedding_index_lifecycle.py tests/test_live_test_case_embedding_pipeline.py tests/test_case_version_reviews.py tests/test_schema_migrations.py tests/test_redis_task_retry.py tests/test_agent_task_monitor.py tests/test_framework_worker_activity.py tests/test_framework_assistant_stream.py -q -rs --tb=short --junitxml=.codex-logs/d271/consumers.xml`，实际exit0：**187 passed／160.02秒**，无skip／deselect。逐XML为27／11／24／5／7／3／1／11／35／3／21／25／14。中间56和定向13／4不叠加成独立通过总数，原红测／fixture错误均保留；最终完整35迁移项还实际验证新revision的非破坏性downgrade拒绝与版本保留。
+
+新真实Redis两transport样本：通用Worker首次错误按原atomic transfer产生一个后继，第二Worker消费原持久recovery_required并ACK；HTTP总数始终1，PG整行不变／completed_at为空，stream恰有2条历史、PEL为0且无dead letter，不进入轮询重派。队列ACK不是领域完成。新增source_id／project_id／hash三负例均在provider前拒绝、superseded两次投递不发送、未知状态／执行协议整行拒绝；完整进程强杀与三个锁等待过期样本也在最终27内重跑。
+
+`consumer-source-before.json`预先保存7份变更源码／测试hash，`audit.json`确认回归后完全一致，逐XML审计九份结果。7文件compileall、pip check（No broken requirements found）、`python -m alembic heads`（20261112_0005 head）、diff-check均exit0；ruff/mypy未安装未运行，全量前后端／部署构建未跑。自有embedding_receipt表、migration_test schema和qa:test:embedding-recovery Redis keys均零遗留；Python/pytest进程为空。共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍运行约41小时，无启停。v3草稿SHA256仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，草稿及日志不提交。
+
+交付映射：v4 A3／§6.2／§10.1／H09-H11 → §271 → 原job状态／行锁／attempt CAS、原handler、日志白名单、正式可加性迁移、原两个消费测试与新完整27项及route-controls → 真实HTTP二次重发红测、历史claimed资格红测、187完整消费者、hash／静态／资源审计 → 实现commit待回填。没有据此声称provider完整调用账本、case向量写入和补偿已完成；下一实际实现继续把原请求／响应保存与唯一case向量写者的应用证明接上，避免只用停机门代替可恢复能力。其余A3、全模式与E4范围不缩小，整体goal active；全项目仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §271 取消与协议写边界的补充查证
+
+提交前补足实际取消证据：新样本用原embedding runtime／官方OpenAI SDK完成本地HTTP500后，只暂停结果交回、实际cancel handler；原CancelledError继续抛出，真实job保存recovery_required／embedding／CancelledError，目标转健康后重投仍为一次HTTP且完整原行不变。28项新job模块随相同13完整模块重跑，`final-consumers.xml` **188 passed／177.61秒**，无skip／deselect；这不是上文187字节的结果，上文原XML／hash和audit保留。
+
+再沿新协议准入核实际回写发现：begin虽拒未知execution_protocol_version，已持有旧claim的progress／complete／fail却未核版本。新增新行为边界样本在原领取后把自有行协议设2，`protocol-mutation-red.xml` **3 failed／28 deselected／14.40秒**，三个旧callback均实际写入。最小修复在原三个UPDATE的attempt／phase／lease同一WHERE增加execution_protocol_version=1，没有新增门卫分支／fallback；目标 `protocol-mutation-green.xml` **3 passed／28 deselected／11.46秒**，三个原件完整不变。188是此修正前代码，不能替代最终回归。当前按上文相同13完整模块、四个live flags与参数，仅将JUnit出口换为`.codex-logs/d271/protocol-consumers.xml`重跑，并于开始前独立保存`protocol-source-before.json`七文件hash；尚未据此宣布最终通过或提交。
+
+### §271 最终协议范围与审计终态
+
+上述完整命令的`protocol-consumers.xml`实际exit0：**191 passed／160.87秒**，无skip／deselect；仅新job模块从27→31，其余12完整模块计数同上。最终31覆盖实际取消和3个protocol mutation样本；187／188／191三次结果对应各自源码范围、均保留、不叠加为独立通过数。`final-audit.json`核7文件与protocol-source-before完全一致，逐XML核全部13份结果；自有PG表／migration schema／Redis键均零遗留，Python进程为空，原共享容器不变，v3草稿hash仍同上。最终compileall／pip check／alembic heads／diff-check均exit0（final-static.json），ruff/mypy与部署验证限制保持上文，未以缺工具冒称通过。产品和测试不再改，下一步精确暂存相关10文件并提交；完整A3／全系统goal未完成，仍需原请求／响应回执及唯一case向量应用／副本恢复。

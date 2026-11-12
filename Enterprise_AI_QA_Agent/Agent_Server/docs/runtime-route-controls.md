@@ -874,6 +874,36 @@ embedding 客户端默认 `max_retries=0`，Google 明确 `HttpRetryOptions(atte
 验证为官方 SDK＋本地 loopback HTTP、真实 PG 下普通／页面 Memory 重建及原响应应用；
 模型配置与 Redis cache 为测试替身，不是供应商端幂等、全链路真实缓存或付费调用验收。
 
+#### 用例 embedding job 的发送与对账边界（§271）
+
+原 `PostgresEmbeddingJobStore` 继续负责唯一领取、阶段和租约，不新增调度层。
+`begin` 在原行锁内返回包含 attempts 的不可变领取记录；progress／complete／fail
+必须带该 expected_attempt。同一 worker ID 再次领取也不能消费旧代次的写权。
+三个写入口也在原UPDATE内核对execution_protocol_version=1，协议改变后原callback
+不能只凭旧attempt继续回写，不只在begin入口检查版本。
+所有租约判定在取得行锁后使用现场时间；embedding／persisted／replicating 按唯一
+前驱推进，同一领取不能第二次进入 embedding，也不能越过 persisted 宣称完成。
+
+新领取写 execution_protocol_version=1。原 queued／attempts=0、已证的新协议
+claimed 未发送位置和 retryable（仅 claimed 内失败）可首次执行／安全重领。
+已进入 embedding／persisted／replicating 后失败或失租，保留 recovery_required、
+原 recovery_phase、原版本／维度和错误类型，不盲重发。历史 failed／没有新协议证明的
+claimed 也转待对账；未知协议／状态拒绝且不覆写。投递原 source／project／case／
+version／hash 与持久 job 不符时，在 provider 前拒绝。
+
+handler 对已持久 recovery_required 的再投递只记录并返回，Redis 只 ACK 原传输；
+领域 job 不变为 completed，completed_at 保持空，不创建循环重派。首次错误和取消
+仍向调用方传播；记录失败／失权有独立安全日志，不吞异常或输出私有异常正文。
+Alembic 20261112_0005 只增加 recovery_phase／execution_protocol_version 两个可空
+字段，不回填历史许可，不重写原行，缺 job 表时不建业务表，禁止破坏性降级。
+旧 worker 不理解此停机状态，禁止混跑；滚动升级／双制品与生产迁移仍须独立验收。
+
+此步修复 job 盲重领与 job 自身状态写权；尚无用例 provider 完整请求／响应回执及原
+向量应用证明。persisted／replicating 中断保持待对账，不能据 job 的版本／维度自动
+收养现存向量。向量 SQL 与 Redis 自身提交边界、已知响应补偿、供应商 unknown 查询
+仍待后续；本地 HTTP／SDK＋真实 job PG／Redis 队列证据不等于实际用例向量写入或
+供应商端到端验收。
+
 §265 增加独立只读维护命令，工作目录 `Agent_Server`：
 
 ```powershell

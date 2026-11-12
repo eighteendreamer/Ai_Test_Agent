@@ -392,7 +392,7 @@ async def test_embedding_worker_persists_progress_before_terminal_ack() -> None:
         index_active_version=AsyncMock(side_effect=index_active_version)
     )
     jobs = SimpleNamespace(
-        begin=AsyncMock(return_value=True),
+        begin=AsyncMock(return_value=_job("claimed")),
         get=AsyncMock(),
         progress=AsyncMock(return_value=True),
         complete=AsyncMock(return_value=True),
@@ -408,12 +408,12 @@ async def test_embedding_worker_persists_progress_before_terminal_ack() -> None:
 
 
 @pytest.mark.asyncio
-async def test_embedding_worker_records_provider_failure_for_retry() -> None:
+async def test_embedding_worker_records_pre_send_failure_for_retry() -> None:
     service = SimpleNamespace(
         index_active_version=AsyncMock(side_effect=ConnectionError("private"))
     )
     jobs = SimpleNamespace(
-        begin=AsyncMock(return_value=True),
+        begin=AsyncMock(return_value=_job("claimed")),
         get=AsyncMock(),
         progress=AsyncMock(return_value=True),
         complete=AsyncMock(return_value=True),

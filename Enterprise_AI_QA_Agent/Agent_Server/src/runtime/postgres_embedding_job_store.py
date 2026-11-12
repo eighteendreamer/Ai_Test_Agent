@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -14,6 +15,9 @@ from src.infrastructure.postgres_runtime import postgres_connect
 
 TERMINAL_STATUSES = frozenset({"completed", "superseded"})
 PROGRESS_STATUSES = frozenset({"embedding", "persisted", "replicating"})
+RECOVERY_REQUIRED = "recovery_required"
+PROGRESS_PREDECESSORS = {"embedding": "claimed", "persisted": "embedding", "replicating": "persisted"}
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,8 @@ class EmbeddingJob:
     created_at: datetime | None
     updated_at: datetime | None
     completed_at: datetime | None
+    recovery_phase: str | None = None
+    execution_protocol_version: int | None = None
 
 
 class PostgresEmbeddingJobStore:
@@ -62,7 +68,7 @@ class PostgresEmbeddingJobStore:
             outbox_table,
         )
 
-    async def begin(self, task_id: str, *, worker_id: str) -> bool:
+    async def begin(self, task_id: str, *, worker_id: str) -> EmbeddingJob | None:
         return await asyncio.to_thread(self._begin_sync, task_id, worker_id)
 
     async def progress(
@@ -70,6 +76,7 @@ class PostgresEmbeddingJobStore:
         task_id: str,
         *,
         worker_id: str,
+        expected_attempt: int,
         status: str,
         embedding_version: str | None,
         embedding_dimension: int | None,
@@ -80,6 +87,7 @@ class PostgresEmbeddingJobStore:
             self._progress_sync,
             task_id,
             worker_id,
+            expected_attempt,
             status,
             embedding_version,
             embedding_dimension,
@@ -90,6 +98,7 @@ class PostgresEmbeddingJobStore:
         task_id: str,
         *,
         worker_id: str,
+        expected_attempt: int,
         status: str,
         embedding_version: str | None,
         embedding_dimension: int | None,
@@ -101,17 +110,19 @@ class PostgresEmbeddingJobStore:
             self._complete_sync,
             task_id,
             worker_id,
+            expected_attempt,
             status,
             embedding_version,
             embedding_dimension,
             redis_key,
         )
 
-    async def fail(self, task_id: str, *, worker_id: str, error_type: str) -> bool:
+    async def fail(self, task_id: str, *, worker_id: str, expected_attempt: int, error_type: str) -> bool:
         return await asyncio.to_thread(
             self._fail_sync,
             task_id,
             worker_id,
+            expected_attempt,
             error_type,
         )
 
@@ -142,10 +153,14 @@ class PostgresEmbeddingJobStore:
                         last_error_type TEXT NULL,
                         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                        completed_at TIMESTAMPTZ NULL
+                        completed_at TIMESTAMPTZ NULL,
+                        recovery_phase TEXT NULL,
+                        execution_protocol_version INTEGER NULL
                     )
                     """
                 )
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS recovery_phase TEXT NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS execution_protocol_version INTEGER NULL")
                 cur.execute(
                     f"CREATE INDEX IF NOT EXISTS {self._table}_status_idx "
                     f"ON {self._table} (status, updated_at DESC)"
@@ -207,50 +222,70 @@ class PostgresEmbeddingJobStore:
         )
         return cur.rowcount == 1
 
-    def _begin_sync(self, task_id: str, worker_id: str) -> bool:
+    def _begin_sync(self, task_id: str, worker_id: str) -> EmbeddingJob | None:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
+                # The existing phase distinguishes pre-send reclaim from unknown I/O.
+                row = self._lock_job(cur, task_id)
+                if row is None or row["status"] in TERMINAL_STATUSES | {RECOVERY_REQUIRED}:
+                    return None
+                if (row["status"] not in {"queued", "retryable", "claimed", "failed"} | PROGRESS_STATUSES
+                    or row.get("execution_protocol_version") not in (None, 1)):
+                    raise ValueError("Embedding job execution format is not supported")
+                cur.execute("SELECT clock_timestamp() AS now")
+                observed_at = cur.fetchone()["now"]
+                if row["lease_expires_at"] is not None and row["lease_expires_at"] > observed_at:
+                    return None
+                safe_to_start = {"queued": row["attempts"] == 0,
+                    "retryable": row.get("execution_protocol_version") == 1,
+                    "claimed": row.get("execution_protocol_version") == 1}.get(row["status"], False)
+                if not safe_to_start:
+                    cur.execute(f"""UPDATE {self._table} SET status=%s, recovery_phase=status,
+                        worker_id=NULL, lease_expires_at=NULL, updated_at=clock_timestamp()
+                        WHERE task_id=%s""", (RECOVERY_REQUIRED, task_id))
+                    LOGGER.warning("embedding_job_recovery_required", extra={"task_id": task_id,
+                        "previous_status": row["status"], "execution_attempt": row["attempts"],
+                        "automatic_replay": False})
+                    return None
                 cur.execute(
                     f"""
                     UPDATE {self._table}
                     SET status = 'claimed', attempts = attempts + 1,
                         worker_id = %s,
-                        lease_expires_at = NOW() + %s * INTERVAL '1 second',
-                        last_error_type = NULL, updated_at = NOW()
+                        execution_protocol_version = 1,
+                        lease_expires_at = clock_timestamp() + %s * INTERVAL '1 second',
+                        last_error_type = NULL, recovery_phase=NULL, updated_at = clock_timestamp()
                     WHERE task_id = %s
-                      AND (
-                        status IN ('queued', 'failed')
-                        OR (
-                            status NOT IN ('completed', 'superseded')
-                            AND lease_expires_at <= NOW()
-                        )
-                      )
+                    RETURNING *
                     """,
                     (worker_id, self._lease_seconds, task_id),
                 )
-                return cur.rowcount == 1
+                return self._from_row(cur.fetchone())
 
     def _progress_sync(
         self,
         task_id: str,
         worker_id: str,
+        expected_attempt: int,
         status: str,
         embedding_version: str | None,
         embedding_dimension: int | None,
     ) -> bool:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
+                self._lock_job(cur, task_id)
                 cur.execute(
                     f"""
                     UPDATE {self._table}
                     SET status = %s,
                         embedding_version = COALESCE(%s, embedding_version),
                         embedding_dimension = COALESCE(%s, embedding_dimension),
-                        lease_expires_at = NOW() + %s * INTERVAL '1 second',
-                        updated_at = NOW()
+                        lease_expires_at = clock_timestamp() + %s * INTERVAL '1 second',
+                        updated_at = clock_timestamp()
                     WHERE task_id = %s AND worker_id = %s
-                      AND lease_expires_at > NOW()
-                      AND status NOT IN ('completed', 'superseded')
+                      AND attempts = %s AND status = %s
+                      AND execution_protocol_version = 1
+                      AND lease_expires_at > clock_timestamp()
                     """,
                     (
                         status,
@@ -259,6 +294,8 @@ class PostgresEmbeddingJobStore:
                         self._lease_seconds,
                         task_id,
                         worker_id,
+                        expected_attempt,
+                        PROGRESS_PREDECESSORS[status],
                     ),
                 )
                 return cur.rowcount == 1
@@ -267,6 +304,7 @@ class PostgresEmbeddingJobStore:
         self,
         task_id: str,
         worker_id: str,
+        expected_attempt: int,
         status: str,
         embedding_version: str | None,
         embedding_dimension: int | None,
@@ -274,15 +312,18 @@ class PostgresEmbeddingJobStore:
     ) -> bool:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
+                self._lock_job(cur, task_id)
                 cur.execute(
                     f"""
                     UPDATE {self._table}
                     SET status = %s, embedding_version = %s,
                         embedding_dimension = %s, redis_key = %s,
                         worker_id = NULL, lease_expires_at = NULL,
-                        last_error_type = NULL, completed_at = NOW(), updated_at = NOW()
+                        last_error_type = NULL, completed_at = clock_timestamp(), updated_at = clock_timestamp()
                     WHERE task_id = %s AND worker_id = %s
-                      AND lease_expires_at > NOW()
+                      AND attempts = %s AND status = ANY(%s)
+                      AND execution_protocol_version = 1
+                      AND lease_expires_at > clock_timestamp()
                     """,
                     (
                         status,
@@ -291,24 +332,35 @@ class PostgresEmbeddingJobStore:
                         redis_key,
                         task_id,
                         worker_id,
+                        expected_attempt,
+                        ["persisted", "replicating"] if status == "completed" else ["claimed"],
                     ),
                 )
                 return cur.rowcount == 1
 
-    def _fail_sync(self, task_id: str, worker_id: str, error_type: str) -> bool:
+    def _fail_sync(self, task_id: str, worker_id: str, expected_attempt: int, error_type: str) -> bool:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
+                self._lock_job(cur, task_id)
                 cur.execute(
                     f"""
                     UPDATE {self._table}
-                    SET status = 'failed', last_error_type = %s,
-                        worker_id = NULL, lease_expires_at = NULL, updated_at = NOW()
+                    SET status = CASE WHEN status='claimed' THEN 'retryable' ELSE 'recovery_required' END,
+                        recovery_phase = CASE WHEN status='claimed' THEN NULL ELSE status END,
+                        last_error_type = %s,
+                        worker_id = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
                     WHERE task_id = %s AND worker_id = %s
-                      AND status NOT IN ('completed', 'superseded')
+                      AND attempts = %s AND lease_expires_at > clock_timestamp()
+                      AND execution_protocol_version = 1
+                      AND status IN ('claimed', 'embedding', 'persisted', 'replicating')
                     """,
-                    (str(error_type)[:200], task_id, worker_id),
+                    (str(error_type)[:200], task_id, worker_id, expected_attempt),
                 )
                 return cur.rowcount == 1
+
+    def _lock_job(self, cur, task_id):
+        cur.execute(f"SELECT * FROM {self._table} WHERE task_id=%s FOR UPDATE", (task_id,))
+        return cur.fetchone()
 
     def _get_sync(self, task_id: str) -> EmbeddingJob | None:
         with postgres_connect(self._settings) as conn:
@@ -320,6 +372,10 @@ class PostgresEmbeddingJobStore:
                 row = cur.fetchone()
         if not row:
             return None
+        return self._from_row(row)
+
+    @staticmethod
+    def _from_row(row) -> EmbeddingJob:
         return EmbeddingJob(
             task_id=str(row["task_id"]),
             source_type=str(row["source_type"]),
@@ -344,4 +400,6 @@ class PostgresEmbeddingJobStore:
             created_at=row.get("created_at"),
             updated_at=row.get("updated_at"),
             completed_at=row.get("completed_at"),
+            recovery_phase=row.get("recovery_phase"),
+            execution_protocol_version=row.get("execution_protocol_version"),
         )
