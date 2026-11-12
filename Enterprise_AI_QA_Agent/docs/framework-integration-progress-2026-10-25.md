@@ -14638,3 +14638,9 @@ admission-consumers-third.xml实际**109 passed／176.34秒**，六完整模块�
 跨边界引用已核acquire唯一生产调用、原close_session／内部_close_session及移除的dispose_session_handle全部消费。占位session持有原admission结果，原close request同时保留该task；每次创建前复用既有validate并在await前后检查停止，关闭只处理其原allocation。MCP与原CLI／UI Explorer／managed recorder仍共用同一runtime；没有新增调度层／表／列／迁移／依赖。Browser schema1部分字段交付解析依据为PostgresBrowserAllocationStore.prepare原external=allocation，以及原COMPLETE_CLEANUP已有“allocation非空、原external ACK为空”的finalize规则；只解析该既有身份，不从空字段推断执行未发生。显式错误external／schema2实例不改，旧已持久unknown／failed／completed receipt不回填，真实三状态负例均拒绝重写与重执。生产路由未开启，未用新解析冒称旧存量已结清。
 
 交付映射：v4 A3／§10.1／§10.2／§11 → §286 → 原Runtime占位session／admission持有／精确停止与MCP唯一入口、ExpiredResourceLease schema1 Browser部分交付共同解析、33新回归及旧fixture契约／白名单 → 确认3红＋8绿、6个旧替身资格失败／同步、ACK错误假设纠正、103／109绿、队列选错四失败／来源核实、独立强杀真实allocation-gap失败、显式close两红／精确ID两红与不同ID负例、首584／最终588＋143skip＋1warning、62hash／静态／限界审计 → 实现commit待回填。已验证的是准入返回交接、停止与原身份不丢失、四个准入进程故障的原清理及拒绝旧unknown重派；完整OS创建封闭、真实Chromium／driver归属、Session／录制缺失投影与持久回执恢复、旧PEL／历史unknown收敛仍保留。其它资源／Runner／供应商unknown、B/C剩余故障、逐模式质量与E4／F仍待实现或环境验收；整体goal active，不把本子步当作完整A3或全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §286 提交后闭环
+
+本子步8个相关文件已实际提交 `a75cd6ba7`（`【fix】持有浏览器准入并按原身份停止启动`）。提交前检查完整diff／status／cached diff-check，staged-audit.json确认精确8文件且暂存与审阅工作区一致；原v3草稿及诊断日志未暂存，未推送／建PR。提交后post-commit.json确认62份最终freeze不变、HEAD源码与实际回归内容一致。本段仅回填实现commit，不改写真实红测、测试替身与队列路由纠正、首584／最终588的不同源码范围、143skip或警告。
+
+已提交且验证的是启动准入交接、每步创建前原owner校验、精确ID停止及四个准入进程故障的既有回收。未提交仍仅原v3草稿／日志。下一步继续OS级创建封闭及真实Chromium／driver生命周期，随后推进Session／录制缺失投影和持久恢复；旧unknown／PEL不以本轮交付解析自动清空。完整A3、其它资源／Runner／供应商unknown、B/C剩余故障、逐模式与E4／F继续保留，整体goal active；全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
