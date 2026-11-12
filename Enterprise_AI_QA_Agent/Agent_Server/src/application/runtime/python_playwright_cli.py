@@ -511,8 +511,13 @@ class PythonPlaywrightCliRuntime:
             await self._resource_manager.started(session.allocation)
 
     async def _start_playwright(self):
+        if os.name=="nt":
+            from src.runtime.playwright_driver_process import start_owned_playwright
+            return await start_owned_playwright(
+                close_timeout=self._settings.orchestration.resource_browser_cleanup_timeout_seconds)
         from playwright.async_api import async_playwright
 
+        LOGGER.info("browser_driver_scope_unavailable",extra={"scope_method":"standard_sdk","platform":os.name})
         return await async_playwright().start()
 
     async def _watch_lease(self, session):

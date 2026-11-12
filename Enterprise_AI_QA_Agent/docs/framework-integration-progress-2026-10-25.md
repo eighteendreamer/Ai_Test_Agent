@@ -14644,3 +14644,43 @@ admission-consumers-third.xml实际**109 passed／176.34秒**，六完整模块�
 本子步8个相关文件已实际提交 `a75cd6ba7`（`【fix】持有浏览器准入并按原身份停止启动`）。提交前检查完整diff／status／cached diff-check，staged-audit.json确认精确8文件且暂存与审阅工作区一致；原v3草稿及诊断日志未暂存，未推送／建PR。提交后post-commit.json确认62份最终freeze不变、HEAD源码与实际回归内容一致。本段仅回填实现commit，不改写真实红测、测试替身与队列路由纠正、首584／最终588的不同源码范围、143skip或警告。
 
 已提交且验证的是启动准入交接、每步创建前原owner校验、精确ID停止及四个准入进程故障的既有回收。未提交仍仅原v3草稿／日志。下一步继续OS级创建封闭及真实Chromium／driver生命周期，随后推进Session／录制缺失投影和持久恢复；旧unknown／PEL不以本轮交付解析自动清空。完整A3、其它资源／Runner／供应商unknown、B/C剩余故障、逐模式与E4／F继续保留，整体goal active；全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+## 287. A3／§11 Windows 驱动创建时归属与原生退出证明
+
+续接§286已提交实现a75cd6ba7／记录c34f6752b；本步只处理Windows官方Playwright驱动的OS创建归属和管道退出边界，未重新实现审批、租约、领域Runner或调度。v4 A3／§11 → 本节 → WindowsProcessScope、playwright_driver_process单一SDK边界适配、原PythonPlaywrightCliRuntime._start_playwright及两新测试模块／白名单 → 实际红绿、真实官方驱动与独立进程 → Chromium／跨平台／持久投影出口仍保留 → 实现commit待回填。页首§219是历史快照且尚未随后续章节前移，不能以它覆盖§220–286已记录事实；本步追加差异，不重写历史失败。原v3草稿继续保持原hash和未提交归属。
+
+### §287 依据与采用边界
+
+实际环境Python3.11.18、Playwright1.62.0、pywin32 312。pywin32已作为Windows MCP传递依赖在uv.lock中，无依赖安装／升级。读固定SDK async_api/_context_manager.py、_impl/_transport.py／_connection.py／_driver.py与CPython3.11 Windows subprocess源码：public start未提供transport注入；SDK start返回后再AssignProcessToJobObject不能证明创建后、注册前的强杀窗口。该问题属于创建归属缺失，不能靠PID递归扫描或复制恢复分支修补。
+
+本地参考`G:/Code_Warehouse/DeepAgent-Studio/借鉴/codex/codex-rs/utils/pty/src/win/job.rs`的匿名Job、真实handle与kill-on-close → 父进程死亡后的后代归属 → 本项目采用匿名不可继承Job，未采用其post-spawn fallback；`借鉴/grok-build/crates/codegen/xai-tty-utils/src/process_scope.rs`的关闭锁存 → 关闭后不能登记晚到子进程 → 原scope锁覆盖spawn／关闭，closing后拒绝新创建。[Microsoft UpdateProcThreadAttribute](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute)、[CreateProcessW](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw)、[Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)、[CreateJobObjectW](https://learn.microsoft.com/en-us/windows/win32/api/jobapi2/nf-jobapi2-createjobobjectw)及WinSDK WinBase.h → PROC_THREAD_ATTRIBUTE_JOB_LIST在初始线程运行前加入Job，HANDLE_LIST只继承stdin／stdout／stderr，不给breakaway。CPython3.11和[pywin32 b312 win32process.i](https://raw.githubusercontent.com/mhammond/pywin32/b312/win32/src/win32process.i)不暴露该JobList → 仅CreateProcess／STARTUPINFOEX边界使用ctypes，Job查询／终止与真实进程handle沿用既有pywin32。
+
+官方Connection、generated Playwright、object factory与PipeTransport framing／run保持官方实现；Windows只替换其创建／二进制管道进程边界，不新增队列或调度。stop等待官方stop与完整transport收尾，不能将SDK提前释放的stopped future冒称Job已关闭。启动／停止任务被取消时保留同一清理task，失败保留原异常类型和可检索事件，不记录协议正文。非Windows仍沿用官方SDK并显式记录browser_driver_scope_unavailable；未实现跨平台OS封闭，不能据Windows结果扩称。
+
+### §287 TDD与根因记录
+
+证据均保留在Agent_Server/.codex-logs/d287，不提交私有诊断脚本／XML。`python -m pytest tests/test_windows_browser_process_scope.py -q --tb=short --junitxml=...`首process-scope-red.xml实际3 failed／1 passed／0.69秒：未封闭对照真实复现父进程强杀后Python后代仍活，新的scope端口尚无实现。first.xml为3 failed／1 passed／20.70秒，现场pywin32 CreateJobObject(None,None)拒绝None名字，改为官方CreateJobObjectW(None,None)创建匿名Job并交现有HANDLE管理。second.xml为1 failed／3 passed／1.38秒，原测试错误假定成员恰好2；inspect_tree.py实见额外conhost后代，改为成员至少2并保留所有已捕获原实例退出、另scope仍活、关闭后不能spawn的强断言。
+
+增加Unicode参数／env及双向pipe／stderr、breakaway拒绝等样本后，process-scope-green.xml实际1 failed／5 passed／1.42秒：Job ActiveProcesses已0，但原进程仍未signal退出。inspect_exit.py八棵自有树均实见accounting零时WaitForSingleObject=258；exit-observation.json保留原pid／create_time与退出码。修复为终止前从Job原成员取得并核归属的真实wait handles，等待原handles signalled后再核Job清零，不按裸PID发信号，不将accounting零当退出证明；process-scope-wait-green.xml实际6 passed／1.35秒。
+
+driver-scope-red.xml实际3 failed／3.70秒：原官方驱动无创建归属、适配端口不存在；driver-scope-first.xml实际9 passed／4.04秒，包括上述6项与实际Node驱动正常stop及创建后／SDK ready两个独立spawn父进程强杀窗口。此轮selectors.register未建立浏览器context时只更新Python本地状态，后来复读固定SDK _selectors.py／_fetch.py查实，故不将该调用写成协议往返证据；最终样本改用公共request.new_context／storage_state／dispose，真实发送newRequest／storageState／dispose并核空cookies／origins，无HTTP请求、网站或浏览器创建。真实SDK初始化本身仍是既有wire交互，未把错误的selector证明沿用。
+
+复核补三异常边界，native-failure-red.xml实际3 failed／6 passed／1.50秒：pywintypes.error不继承OSError使已消失成员error87漏接；进程已创建后的第二fdopen失败遗留第一个已接管stream；初始Job查询失败未关闭handle。将异常类型对齐实际312、管道所有权成对关闭、Job初始查询纳入原try／close；membership查询抛错时也关闭当前handle。first.xml实际1 failed／8 passed／1.46秒，是本轮将pywintypes局部import误放到active_processes导致NameError，已改到_member_handles；native-failure-green.xml实际12 passed／3.92秒，两完整模块均运行。三异常为真实原生资源上注入故障／现场异常类型，不能称真实OS自行故障。
+
+再补启动取消、停止取消／另scope独立、写pipe与读pipe失败、Job关闭超时不可报成功。driver-errors-red.xml实际1 failed／6 passed／3.97秒是测试误用仅本地的selectors.register而未产生写调用；改为真正newRequest后second.xml实际7 passed／4.07秒，但stop抢先到达而遮蔽EOF顺序。third.xml固定先等待原transport读侧结束后实际2 failed／6 passed／3.98秒：写错误已填on_error_future，EOF再次填同future触发InvalidStateError；读错误原原因被随后初始化写端EINVAL遮蔽，且出现init task未观察异常。修复为写错误发布后走同一request_stop，让EOF按已停止退出；run捕获读错误立即发布原异常并停止，统一原communicate清理；Connection原init task也注册安全异常观察。最终driver-errors-green.xml实际17 passed／5.20秒，两完整模块9＋8无skip／deselect。关闭Timeout仍两次明确向stop调用者返回并留browser_driver_stop_failed，不吞错／冒称成功；该注入样本最终仅测试夹具关闭自有Job及handle。
+
+### §287 最终消费者待核验出口
+
+当前最终源码已冻结66文件、35完整模块，含§286原33模块与两新模块；静态compileall、pip check、cleanup CLI --help、Alembic heads（20261112_0010）、git diff-check实际全部exit0。ruff／mypy未安装未运行，无依赖升级。六项原live flags实际开启，原resource_probe继续只读观察真实PG／Redis隔离fixture、共享六表整行摘要和未归属宽清单。消费者正在运行，结果及最终资源审计随后追加，不能将17项定向绿代替完整消费者。没有启动／停止任何测试服务或容器、未启Chromium／MySQL／生产flags或真实供应商。当前内存检查从1283 MiB下降到725 MiB，继续串行，不并发另启Chromium。
+
+已实现待最终验证提交：Windows官方驱动出生归属、失败／取消收尾与真实成员wait证明。待环境验收／实现：真实Chromium launch／abort／后代继承、其它OS封闭、allocation完整生命周期与Session／录制缺失投影／持久回执、旧unknown／PEL结清、其它Runner／供应商unknown及B/C剩余故障、逐模式质量、E4／F。Job消失不自动授予缺失的业务投影权限；本步不改变原数据库／Redis清理证明契约、无schema迁移，不开启生产路由。完整goal active，剩余全项目粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §287 最终验证、审计与交付范围
+
+工作目录Agent_Server，RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS六flags实际均设1，PYTHONPATH为d287及Agent_Server绝对目录。实际命令`$consumerModules=Get-Content -LiteralPath .codex-logs/d287/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -q -rs --tb=short --junitxml=.codex-logs/d287/consumers.xml` exit0：**605 passed／143 skipped／1 warning／761.10秒**（JUnit761.348秒），无fail／deselect。35完整模块／66文件：新增原生scope9＋官方driver8，§286其余完整模块全部重跑；12／17定向绿与605重叠，不累计。143 skip仍为84 Docker flag联绑、43真实Chromium、13正式用例环境、2生产入口、1MySQL pool；警告仍为Starlette／anyio.abc.BlockingPortal弃用，未压制／升级。
+
+`python .codex-logs/d287/audit.py`实际exit0，66文件与冻结hash不变，84个graph harness身份、本轮自有表／函数／schema、Redis key／索引均无残留；共享六表完整行摘要和原未归属206表／1schema／42key不变。9月未知Stream仍原1条／TTL-1／首末1790688994314-0，保留未删；Memgraph b307d38bb515／bigdata-major e09812135a09仍原ID／Up2days，无服务启停、其它Python进程为0。`python .codex-logs/d287/process_audit.py`实际exit0，最终JUnit六个pid＋create_time实例（未封闭对照／封闭helper树、两个官方driver强杀窗口）全部原实例不活，不扩称全机无其它应用进程。v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4；静态五命令及限界资源审计同前通过，ruff／mypy未运行。
+
+本轮实际启动仅官方Node驱动及测试自有Python／conhost树；故障注入与真实非合作父进程强杀分别标明。真实PG／Redis仍经既有清理／准入／回执／消费者执行，不以新的原生进程测试替代供应商或领域Runner验收。最终复读真实浏览器消费者发现test_live_browser_lifecycle的三阶段取消测试仍直接拦截官方ContextManager.start；Windows边界已迁入Runtime，下一子步需TDD同步该测试入口，并在已安装的当前Chromium1234上验证。完整回归期间未改冻结源码；结束后可用内存1238 MiB，允许评估串行本地浏览器验收，不需安装浏览器或启服务。当前143 skip和此项尚未执行的测试入口同步明确保留，不宣称完整浏览器生命周期或A3完成。
+
+交付映射：v4 A3／§11 → §287 → 原Runtime单一启动边界／匿名Job创建归属、真实handle退出与锁存关闭、官方协议适配及17新测试／白名单 → 原生红3／配置失败／conhost计数纠正／Job零但未退出红、官方driver红3、三异常红与局部import错误、真实wire证据纠正／两个错误顺序红、最终605＋143skip＋1warning／静态／66hash／资源审计 → 实现commit待回填。已验证的范围限Windows Node driver出生归属与收尾，真实Chromium及业务投影恢复等前述出口仍保留；整体goal active，完成本子步后继续，不以605代替全系统验收。
