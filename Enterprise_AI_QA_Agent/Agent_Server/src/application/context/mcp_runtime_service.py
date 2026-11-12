@@ -55,7 +55,7 @@ class MCPRuntimeService:
             target_allocation=allocation_id or (info or {}).get("allocation_id")
             await self.browser_resources.request_close(session_name,
                 allocation_id=target_allocation,
-                close_handle=(lambda:self._playwright_cli.close_session(session_name,allocation_id=target_allocation))
+                close_handle=(lambda:self._playwright_cli.dispose_session_handle(session_name,allocation_id=target_allocation))
                     if matches_local and info else None)
         elif matches_local:
             await self._playwright_cli.close_session(session_name,allocation_id=allocation_id)

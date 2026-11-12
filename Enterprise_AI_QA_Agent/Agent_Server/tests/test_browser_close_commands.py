@@ -34,6 +34,7 @@ async def test_native_close_commands_cannot_bypass_original_receipt(browser_inve
         assert originals(h)==before and h.process.poll() is None and runtime._sessions[scope] is session
         assert tmp_path.exists() and (await h.manager.usage_snapshot())["global:all"]==1
     finally:
+        runtime._resource_manager=None
         await runtime.close()
 
 
@@ -99,4 +100,5 @@ async def test_native_close_error_preserves_cli_result_shape_and_no_second_dispo
         assert "private-cli-close-diagnostic" not in caplog.text
     finally:
         session.context.close.side_effect=None
+        runtime._resource_manager=None
         await runtime.close()

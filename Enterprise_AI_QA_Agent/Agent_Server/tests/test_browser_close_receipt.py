@@ -86,7 +86,8 @@ async def test_local_close_commits_receipt_then_stream_only_finalizes_and_acks(b
 def mcp_service(h,close):
     service=MCPRuntimeService.__new__(MCPRuntimeService)
     service.browser_resources=close_manager(h)
-    service._playwright_cli=SimpleNamespace(session_info=lambda scope:{"allocation_id":h.allocation_id},close_session=close)
+    service._playwright_cli=SimpleNamespace(session_info=lambda scope:{"allocation_id":h.allocation_id},
+        close_session=close,dispose_session_handle=close)
     return service
 
 
@@ -157,6 +158,7 @@ async def test_mcp_close_cannot_dispose_replacement_handle_after_claim(browser_i
         runtime._resource_manager.retire.assert_not_awaited()
         assert runtime._sessions[scope] is session and h.process.poll() is not None
     finally:
+        runtime._resource_manager=None
         await runtime.close()
 
 

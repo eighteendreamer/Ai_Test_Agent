@@ -14562,3 +14562,39 @@ history-windows.xml实际**221 passed／256.43秒**，六完整模块为result19
 本子步9个相关文件已实际提交 `0c1db780a`（`【fix】冻结清理查询原件并证明结果迁移`）。提交前核status／完整diff／cached diff-check，staged-audit.json确认精确9文件且暂存内容等于审阅工作区；原v3草稿及诊断日志未暂存，未推送／建PR。提交后post-commit.json验证48份最终冻结hash不变且HEAD内容与实测源码完全一致。本段仅回填实现commit，不改写初始真实失败、旧格式边界修正、首492与最终498的各自源码范围、143skip或依赖警告。
 
 已提交且验证的是在途查询历史及结果迁移证明，未提交仍仅原v3草稿／诊断日志。下一独立子步沿现有BrowserResourceManager／PythonPlaywrightCliRuntime核启动与取消／监督退出的归属，先复现晚到创建和清理窗口，再统一持久资格；随后继续Session／录制缺失投影恢复。完整A3、其它Runner／供应商unknown、B/C剩余故障、逐模式与E4／F保留，整体goal继续active；全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+## §285 A3／§11：浏览器生命周期关闭归属与在途创建任务
+
+续接§284 `0c1db780a`／`27c16177e`，上一goal轮有实际代码／498完整回归及提交，为进展。本轮Git原v3草稿／日志保持，读现有Runtime全部关闭入口、MCP／UI Explorer／managed recorder消费、BrowserResourceManager与cleanup原handler，以及本地process_scope.rs、win/job.rs和固定Playwright 1.62.0源码。范围是生命周期关闭入口与已发送创建任务的持有，不开启真实浏览器／新服务、不移植其它项目的SDK行为。
+
+参考位置 → 问题 → 采用：本项目driver_start的shield与关闭任务持有、本地grok-build的process_scope.rs关闭锁存及晚到注册清理 → shutdown／取消／watch／public close绕过原回执，后续launch／context／page无独立持有任务 → 标准关闭复用原manager／handler，单独命名receipt内的handle-only回调，保存完整startup及close request任务；停止意图阻止下一步创建，已发送调用返回后先保存handle再由原清理关闭。win/job.rs的挂起创建／Job归属仅说明OS封闭仍是独立出口，此轮没有移植或宣称具备Job／cgroup隔离。
+
+lifecycle-red.xml实际**17 failed／5 warnings／29.21秒**。其中测试watch替身把sleep协程当普通返回值，先修正为真正async等待，lifecycle-confirm-red.xml仍实际**17 failed／28.46秒**、无警告：running／failed／completed × public close／shutdown／cancel／watch十二组合均在资格之外关handle；受控driver／browser／persistent／context／page五窗口中，driver虽等待已有future但没有原回执及外部helper清理，其余四窗口在未结算创建前停driver。second-cancel-red.xml实际**1 failed／17 deselected／2.65秒**：原清理回执缺失。使用真实PG／Redis及本轮marker helper，创建／handle延迟是受控替身，不是实际Chromium。
+
+固定SDK `_connection.py` 的_inner_send取消会调用_abort，发送__abort__并等待原callback；driver的coreBundle.js确有对应progress abort。因此不能把本轮受控延迟样本说成“真实SDK所有取消均会泄漏”或推断不存在框架abort。此次保证的是本项目持有和等待创建／清理任务，普通及第二次取消不丢失归属，原SDK异常仍可见；真实Chromium abort、进程强杀下OS归属及分布式晚到创建仍待验收。
+
+初实现lifecycle-first.xml实际**14 passed／4 failed／32.55秒**：四个completed样本错误要求旧quota保留，但原completed允许既有fenced finalize。没有改动不重复关handle／原件不变的断言；quota应按原规则为空，unknown仍比较原完整usage。当前跨层模块回归中，后续失败、契约同步、完整消费者／审计及commit另记，未把14当最终源码完成，整体goal active。
+
+lifecycle-boundary-first.xml实际**59 passed／23 failed／130.65秒**，五完整模块。8项是随后手写quota字段错误，查现有_lease_quota_fields后改为比较真实执行前完整usage；6项MCP替身尚无新dispose_session_handle消费契约；9项旧teardown依赖shutdown绕过原unknown清理。MCP替身同步专用回调；fixture在断言全部原件／不重复handle关闭后解除其测试替身manager，由fixture自己清理nonce helper，不改生产unknown规则。另有实际asyncio日志“Task exception was never retrieved”：wait_for调用者收到取消，但其_owned command随后清理拒绝异常无人领取。command-observation-red.xml实际**1 failed／18 deselected／2.83秒**，loop exception handler明确捕获；统一_own_command持有至真正done并读取／安全记录异常类型，异常正常向调用者传播，取消调用者仍保持取消语义。lifecycle-boundary-second.xml实际**83 passed／111.46秒**，五完整模块且无skip／deselect／警告。
+
+继续核handle已移除后的ACK丢失，close-target-red.xml实际**1 failed／19 deselected／3.26秒**：真实PG原completed已提交但finish确认丢失，随后同scope新Redis owner／allocation成立，shutdown丢失旧target按scope清理了替代owner，新增不应有的receipt。将allocation_id随原close task固定保存为_SessionCloseRequest，后继查询仍用原目标；shutdown只收敛真实本地session／closing／requests，不把仅有等待锁的名字当资源；watch同样携带原allocation。没有重置原回执或复制恢复分支。lifecycle-boundary-third.xml实际**84 passed／114.16秒**，新增原目标红测及此前全部五模块均通过。
+
+当前冻结61份源码／测试，完整32模块为§284原28＋新lifecycle20／managed recorder12／录制服务／驱动纯契约。原close_session签名保留，普通关闭语义统一委托manager；MCP已授权回执内仅调用dispose_session_handle，所有底层_close_session引用已逐一核查。新增startup future保存driver／browser／persistent context／context／page阶段handle，停止标记在下一创建步骤前检查；原driver／SDK异常可检索，清理不会在未结算创建前宣称completed。没有新增调度层／schema／依赖，完整OS封闭和跨进程持久恢复仍未宣称完成。完整消费者结果、静态／61hash／资源审计与提交在后文追加；不以84替代完整验收，整体goal active。
+
+首完整32模块consumers-first.xml实际**553 passed／143 skipped／1 warning／665.21秒**（JUnit665.319秒），61文件冻结未变。audit-first.json实际通过：84个graph harness、本轮PG／Redis fixture均无残留，共享原件及206表／1schema／42key宽清单不变，未知诊断stream保留；静态检查全部exit0。此时尚未包含下面的晚到任务异常观察修复，不能将首553当作最终源码验收。
+
+首轮结束及审计后，补核拒绝清理资格时仍晚到的startup：startup-observer-red.xml实际**1 failed／2.79秒**，GC时出现Task exception was never retrieved。进一步owned-tasks-red.xml实际**2 failed／4.45秒**，loop exception handler记录精确协程分别为PythonPlaywrightCliRuntime._start_browser_session和._shutdown；两项均用真实PG／Redis的原running拒绝，不关原helper、不改原件／quota，显式取消调用者后等待任务真正done，再观察GC异常，未将异常读掉以取得绿色。根因是只观察了命令和关闭请求，startup／shutdown的持有任务仍可能失去等待者。统一_observe_owned_failure供三类持有任务done callback调用，记录安全error_type，不吞调用者错误或清理拒绝；两项样本已移入同一正式lifecycle模块，后续当前源码完整验证另记。
+
+owned-tasks-green.xml实际**86 passed／115.57秒**，新lifecycle22＋原close receipt26／commands14／Python lifecycle12／managed recorder12五完整模块，无skip／deselect／警告。再次冻结同61文件，32完整模块已开始最终回归；当前61文件compileall、pip check、cleanup CLI --help、Alembic heads（20261112_0010）及diff-check均exit0。ruff／mypy未安装未运行，未安装／升级依赖。首553与最终源码两份freeze／XML／静态／审计分别保留，不覆盖首轮证据；本次追加两项无后台异常并不授予unknown重发权，原running／helper／配额仍保留。
+
+### §285 最终消费者、资源审计与交付范围
+
+工作目录Agent_Server，六flags RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS实际均设1，PYTHONPATH为`.codex-logs/d285`绝对目录及项目工作目录。实际命令 `$consumerModules=Get-Content -LiteralPath .codex-logs/d285/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -q -rs --tb=short --junitxml=.codex-logs/d285/consumers.xml` exit0：**555 passed／143 skipped／1 warning／668.64秒**（JUnit668.660秒），无fail／deselect。完整32模块收集数22／12／13／10／6／24／25／14／26／12／11／27／7／64／53／54／27／3／3／99／32／1／3／7／3／21／2／9／32／52／3／21。新lifecycle22全部实际运行，新增其它三模块35项纯契约与§284原消费者本次重跑；84／86／首553和本轮555均有重叠，不累计为覆盖总数，不用旧源码通过替代最终源码。
+
+143 skip仍按原环境门保留：84项Docker flag联绑（含1项allocation DB旧flag联绑）、43项真实Chromium、13项正式用例MySQL／PG／RustFS／规划、2项生产API／CLI和1项MySQL pool。1 warning仍为Starlette TestClient的anyio.abc.BlockingPortal弃用，没有压制／升级。没有启用这些额外flags、启动真实Chromium或真实供应商／付费调用，也没有启停测试服务或容器。本轮窗口中真实PG／Redis／nonce helper，Playwright创建与handle为受控替身；完整消费者保留既有独立Worker强杀回归，但不能说本轮新增startup已完成独立进程强杀或真实浏览器OS封闭验收。源messages／应用结果与正式投影断言保留，完整前后端／部署构建、其它Runner／逐模式真实供应商／E4验收未在本轮运行。
+
+`& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d285/static_checks.py`实际exit0：61文件compileall、pip check（No broken requirements found）、cleanup CLI --help、Alembic heads（仍20261112_0010）及diff-check，stdout／stderr保存static.json；ruff／mypy未安装未运行，未安装／升级依赖。`& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d285/audit.py`实际exit0：61文件hash与最终冻结完全一致；本轮自有表／函数／schema、Redis key／索引均0，84个graph harness捕获身份无残留。未归属宽清单206表／1schema／42key及共享cleanup receipt12／query0、Docker allocation0、Browser allocation1、Session resource0、recording1整行摘要前后完全相同；未知9月诊断stream仍1条，首末ID1790688994314-0，未删。无其它Python进程，Memgraph `b307d38bb515`及bigdata-major `e09812135a09`仍原ID／Up 2 days，未启停。v3草稿hash仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`；限界审计不冒称全库无历史对象，诊断XML／脚本不提交。
+
+契约核查：普通close_session签名保留，统一manager资格；MCP回执内callback改为单独dispose_session_handle并在原锁内核allocation，UI Explorer／managed recorder直接关闭及shutdown沿普通关闭入口。原CLI四显式verb与普通取消／ResourceUnavailable、open_context失败、watch复用_request_session_close；底层_close_session只从已授权callback或无manager原本地模式调用。关闭任务保存原allocation和完整事务任务，第二次取消不取消该任务；startup在每一创建调用返回后保存handle并核停止标记，未结算创建时不报告清理完成。命令／startup／shutdown持有任务共用安全异常观察。没有公共wire／数据库schema／依赖变更，未新增调度机制；清理拒绝可见，不改正式业务结果，不将观察升格执行权。
+
+交付映射：v4 A3／§10.1／§10.2／§11 → §285 → PythonPlaywrightCliRuntime统一生命周期请求／固定目标及startup任务持有、MCP handle-only回调、22新真实PG／Redis样本／旧契约同步与白名单 → 初17红／watch替身警告纠正／第二取消红、首14＋4失败／边界59＋23失败、命令异常红、83绿、ACK目标红、84绿、首553、late startup1红／owned tasks2红／86绿、最终555＋143skip＋1warning及61hash／静态／限界审计 → 实现commit待回填。已验证的是本进程持有任务、关闭权限与原目标不丢失，不是完整Browser生命周期或A3完成。启动准入交接／OS级创建封闭、独立进程强杀与真实Chromium abort／晚到创建、Session／录制缺失投影和持久回执恢复、旧PEL／历史unknown收敛继续保留；其它资源／Runner／供应商unknown、B/C剩余故障、逐模式质量、E4／F仍待。整体goal active，不把本子步当作全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
