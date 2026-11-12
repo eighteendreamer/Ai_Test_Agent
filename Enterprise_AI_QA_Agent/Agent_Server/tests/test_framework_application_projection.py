@@ -906,6 +906,71 @@ async def test_memory_plan_freezes_each_policy_request_with_stable_identities(pr
 
 
 @pytest.mark.asyncio
+async def test_historical_v1_memory_plan_reads_without_rewriting_original_projection(projection, monkeypatch):
+    from copy import deepcopy
+
+    from src.runtime import framework_application_projection as commits
+    from src.runtime.framework_message_stages import validate_message_stage
+    from src.schemas.framework_projection_commit import FrameworkTurnMemoryPlan
+
+    h = projection
+    build = commits.build_turn_memory_plan
+
+    def historical_plan(asset, **_kwargs):
+        # 62772358b wrote this exact policy and digest with plan schema v1.
+        values = build(asset).model_dump(mode="json", exclude={"asset_sha256"})
+        values["schema_version"] = 1
+        return FrameworkTurnMemoryPlan.model_validate({
+            **values, "asset_sha256": approval_value_hash(values),
+        })
+
+    original = await selected(h)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(commits, "build_turn_memory_plan", historical_plan)
+        await run(h, original)
+        historical = await stage(h, original)
+    original_bytes = historical.model_dump_json()
+
+    assert historical.source_manifest["post_commit_memory_plan"]["schema_version"] == 1
+    assert validate_message_stage(historical.model_dump()) == historical
+    assert (await stage(h, original)).model_dump_json() == original_bytes
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT * FROM {h.settings.database.postgres_session_table} WHERE id=%s", (h.session_id,))
+        proof = commits.require_application_commit(cur, h.settings, cur.fetchone(), h.binding, historical)
+    assert proof.model_dump(mode="json") == historical.source_manifest["application_projection_commit"]
+
+    forged = deepcopy(historical.source_manifest)
+    plan = forged["post_commit_memory_plan"]
+    plan["requests"][0]["request"]["content"] = "changed historical request"
+    plan["asset_sha256"] = approval_value_hash({key: value for key, value in plan.items() if key != "asset_sha256"})
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="Memory plan differs"):
+        validate_message_stage(historical.model_copy(update={
+            "source_manifest": forged, "source_sha256": approval_value_hash(forged),
+        }).model_dump())
+
+    from tests.test_framework_partial_projection_recovery import dispatch, expire
+    from tests.test_framework_projected_settlement import forbid_pipeline
+
+    snapshot = await h.store.get_latest_snapshot(h.session_id)
+    budget = await h.calls.snapshot(h.binding)
+    terminal = await expire(h, original)
+    successor = await h.tasks.ensure_framework_message_recovery(original.id)
+    assert successor is not None
+    retained = await stage(h, successor)
+    assert retained.recoveries[-1].resume_phase == "settling"
+    assert retained.source_manifest == historical.source_manifest
+    forbid_pipeline(h, monkeypatch)
+    await dispatch(h, successor)
+    await dispatch(h, successor)
+    assert (await h.tasks.get(successor.id)).status == "completed"
+    assert await h.tasks.get(original.id) == terminal
+    assert await stage(h, successor) == retained
+    assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+    assert await h.calls.snapshot(h.binding) == budget
+    assert h.native_runs == len(h.runtime.calls) == 1
+
+
+@pytest.mark.asyncio
 async def test_memory_plan_rolls_back_with_the_real_application_transaction(projection, monkeypatch):
     from src.runtime import framework_application_projection as commits
     from src.runtime.framework_message_stages import message_stage_table

@@ -132,7 +132,7 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Memory plan has no atomic application commit or compatible format")
         asset = read_message_stage_material("runtime_result_asset", manifest["runtime_result_asset"])
         plan = read_message_stage_material("post_commit_memory_plan", manifest["post_commit_memory_plan"])
-        expected = build_turn_memory_plan(asset)
+        expected = build_turn_memory_plan(asset, schema_version=plan.schema_version)
         if plan != expected:
             raise FrameworkMessageStageRecoveryRequired("Memory plan differs from its frozen original result")
         intent = read_message_stage_material("post_commit_memory_intent", manifest["post_commit_memory_intent"])

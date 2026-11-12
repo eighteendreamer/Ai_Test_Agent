@@ -832,6 +832,13 @@ operation marker 的 legacy 行。unknown Turn Memory 行保留在物理库供�
 响应回执或补偿，也不覆盖 page Memory、Redis replica 修复、资源清理或 Runner；完整 A3
 仍未完成。真实红绿、controlled source 差异与剩余验收见实施记录 §262。
 
+§263 补充历史计划的读取边界：唯一 `build_turn_memory_plan` 按已解析的 plan
+`schema_version` 重算预期请求与摘要；新写入默认 v2，旧 v1 用原格式校验。
+读取不改 plan、application proof 或原 stage 摘要，也不跳过内容比较。已有应用提交的
+v1 历史 Turn 仍只允许原有 ACK／仅结算后继；v1 未知 embedding 继续不得重发。
+实际兼容回归包含旧格式写入后的当前 reader、原 proof、请求漂移负例和失租后仅结算。
+这不是新旧部署制品并存或完整 E4 验收。
+
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 
 `ControlledCaseSettlements.ensure_recovery(delivery, capabilities=...)` 复用 §199–200

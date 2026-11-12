@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import asyncio
 from threading import Event
+from typing import get_args
 
 import pytest
 import pytest_asyncio
@@ -13,6 +14,7 @@ from src.runtime.framework_message_stages import message_stage_table
 from src.runtime.task_deferred import TaskDeferred
 from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 from src.schemas.framework_approval import approval_value_hash
+from src.schemas.framework_message_stage import FrameworkMessageStage
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_model_admission import admission
 from tests.test_framework_message_recovery import isolate_recovery_stores
@@ -127,7 +129,8 @@ async def test_stage_version_is_rechecked_inside_the_waiting_claim(admission, mo
             cur.execute(f"SELECT id FROM {h.tasks._session_table} WHERE id=%s FOR UPDATE", (h.session_id,))
             pending = asyncio.create_task(deliver(h, selected))
             assert await asyncio.to_thread(reached.wait, 5)
-            change_stage(h, lambda raw: raw.update(schema_version=30))
+            unknown_version = max(get_args(FrameworkMessageStage.model_fields["schema_version"].annotation)) + 1
+            change_stage(h, lambda raw: raw.update(schema_version=unknown_version))
             before = database_state(h)
         with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
             await pending

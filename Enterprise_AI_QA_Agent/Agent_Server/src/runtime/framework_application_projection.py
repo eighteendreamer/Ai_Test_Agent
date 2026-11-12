@@ -68,8 +68,8 @@ def application_source_manifest(manifest):
     return value
 
 
-def build_turn_memory_plan(asset):
-    """Freeze the pure Memory policy without embedding or execution authority."""
+def build_turn_memory_plan(asset, *, schema_version: int = 2):
+    """Freeze the original policy in its recorded format, without execution rights."""
     from src.application.context.memory_runtime_service import MemoryRuntimeService
 
     binding, result = asset.binding, asset.runtime_result
@@ -95,7 +95,7 @@ def build_turn_memory_plan(asset):
         for ordinal, request in enumerate(requests)
     ]
     values = {
-        "schema_version": 2,
+        "schema_version": schema_version,
         "scope": "derived_turn_memory_plan_only",
         "derivation_contract_version": 1,
         "effect_id": effect_id,

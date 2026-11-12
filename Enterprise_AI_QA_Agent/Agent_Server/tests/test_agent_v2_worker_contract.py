@@ -3,12 +3,14 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from contextlib import asynccontextmanager
+from typing import get_args
 
 import pytest
 
 from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatcher
 from src.infrastructure.redis_task_queue import QueuedTask
 from src.schemas.agent_task import AgentTaskCommandV2
+from src.schemas.framework_message_stage import FrameworkMessageStage
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.session import ChatMessage, MessageRole, SendMessageRequest
 from tests.test_agent_task_dispatch import harness
@@ -786,7 +788,7 @@ def test_known_stage_materials_use_the_installed_strict_codecs(key, new_field):
     assert caught.value.__suppress_context__ and "private-material-input" not in str(caught.value)
 
 
-@pytest.mark.parametrize("version", range(1, 30))
+@pytest.mark.parametrize("version", get_args(FrameworkMessageStage.model_fields["schema_version"].annotation))
 def test_stage_format_reader_retains_each_existing_version(version):
     from src.runtime.framework_message_stages import validate_message_stage
 
@@ -806,7 +808,8 @@ def test_missing_stage_version_keeps_the_original_default_without_rewriting_inpu
 
 
 @pytest.mark.parametrize("version,reason", [(None, "framework_message_stage_format_unavailable"),
-    *[(value, "framework_message_stage_unavailable") for value in (True, "3", 3.0, 0, 30)]])
+    *[(value, "framework_message_stage_unavailable") for value in (True, "3", 3.0, 0,
+        max(get_args(FrameworkMessageStage.model_fields["schema_version"].annotation)) + 1)]])
 def test_stage_format_requires_an_explicit_supported_integer_version(version, reason):
     with pytest.raises(TaskDeferred, match=reason):
         FrameworkWorkerCapabilities("a" * 64, True).require_message_stage_format(stage_record(schema_version=version))
