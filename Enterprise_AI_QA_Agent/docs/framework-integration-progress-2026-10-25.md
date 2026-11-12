@@ -13990,3 +13990,7 @@ TDD `read-only-red.xml` **2 failed／17.56秒**，分别为新端口缺失Attrib
 `audit.json`为运行后SHA256／XML审计，不冒称预先freeze。6个变更生产／测试文件compileall、pip check（No broken requirements found）、新CLI --help、diff-check均exit0；ruff/mypy缺失未运行，全量前后端／部署构建未跑。自有backfill_receipt表（含page_ops）零遗留，Python／pytest进程为空；两个共享容器ID／Running不变，无启停；原v3草稿SHA256仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不提交草稿／日志。
 
 交付映射：v4 A3／§10.1 → §269 → safe read model／原source reader／PG端口／MemoryStoreProtocol／独立CLI与新完整测试／route-controls → 两红、2／15阶段绿、最终147完整消费者及只读／隐私／失效owner证据 → commit待回填。没有新增数据格式写者、执行权限或补偿；供应商unknown查询／授权重试、其它副本／资源／Runner、逐模式和E4仍待，完整goal active。继续查证现有embedding SDK重试配置与真实物理请求次数，避免用一次上层调用伪称一次供应商发送。整体仍粗估4–8周有效开发与验收，外部等待另计。
+
+### §269 提交后闭环
+
+9个相关文件已实际提交 `d46d02c07`（`【feat】提供页面Memory来源的只读对账出口`），提交前已核status／完整diff／精确暂存及cached diff-check。提交后原v3草稿和日志仍不提交，不推送／建PR。本段单独回填实现commit；整体goal仍active，接续查证实际embedding发送链路的SDK重试，不把只读管理当作完整A3或全系统完成。
