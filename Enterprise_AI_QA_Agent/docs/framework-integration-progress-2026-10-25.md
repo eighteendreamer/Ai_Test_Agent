@@ -14184,3 +14184,7 @@ TDD `compensation-red.xml` **2 failed／18.83秒**：真实PG prepared response�
 audit.json核5源码／测试与consumer-source-before完全一致，逐XML审计十份结果；自有embedding_receipt／case_apply／case_observe表、migration schema、trigger函数、两个测试前缀Redis键和自有FT索引均零遗留，Python进程为空。共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍Running约43小时，无启停。v3草稿hash仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，草稿／诊断日志不提交。5文件compileall、pip check（No broken requirements found）、新CLI --help、diff-check均exit0（static.json）；ruff/mypy未安装未运行，全量前后端及部署构建未跑。本步不新增schema写格式或迁移，不开启生产路由，不调用真实供应商。
 
 交付映射：v4 A3／§10.1／H06／H09-H11 → §275 → 受限SavedCaseEmbeddingApplication、原应用权限入口／最终CAS、原唯一UPSERT计数结果、精确job维护端口／CLI、新30项与route-controls → 缺端口／CLI红、旧invocation代次红、日志／取消红绿、317完整消费者、两补偿强杀及原job／case/vector全行证据、静态／hash／清理 → 实现commit待回填。已完成的是PG原响应补偿与证明，不把recovery_required改成功，也不将Redis／正式测试当作已完成。下一实际子步继续派生副本与原job收尾的权限／回执，unknown查询／其它资源和Runner、逐模式／真实供应商及E4均待；整体goal active，全项目剩余仍粗估4–8周有效开发与验收，外部等待另计。
+
+### §275 提交后闭环
+
+8个本轮相关文件已实际提交 `28cae34c8`（`【feat】按原响应补偿用例向量并保留原任务状态`），提交前核完整diff／status／精确暂存及cached diff-check，原v3草稿和诊断日志不暂存、不推送／建PR。本段只回填实现commit；317完整回归、首32＋1fail及日志／取消／代次红测保持上文原范围。受限维护只补PG向量与proof，原job仍保留其真实状态；下一步继续副本与允许的job收尾，不把该局部出口当作完整A3或全系统完成。整体goal active，剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
