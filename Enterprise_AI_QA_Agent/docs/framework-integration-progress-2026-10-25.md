@@ -14356,3 +14356,7 @@ readonly仍严格解析回执形状、原source／invocation／worker／attempt�
 交付映射：v4 A3／§10.1／§10.2 → §279 → case_embedding_settlement schema和schema1／2交付读者、CaseEmbeddingSettlements原件资格／固定谱系／原子后继与outbox／专用结算回执、原job与handler端口、require_completion_effects唯一规则、readonly分项DTO与CLI、0010、57恢复及5新增迁移样本 → 真实初始缺端口红、datetime规范化失败、三项契约红、receipt红、来源／种类6红、不可达phase2红、原任务kind1红，ACK／取消／四SQL触发器／三独立强杀，最终580及静态／资源审计 → 实现commit待回填。已验证的是失权case embedding在原效果全部可证时的仅结算后继；原recovery_required及其attempt／proof整行保持，后继completed不升级正式测试结果，不授予模型／向量重跑权。unknown或来源／效果冲突仍拒绝并保留对账，不重置失败后继。
 
 新格式写者上线前必须先具备0010列及schema2兼容Worker读者；本轮只运行隔离迁移，不执行共享业务表upgrade，不启生产路由、不升级依赖、不新增付费调用。默认CLI只读，--execute仅准入outbox，真实消费沿原worker。完整A3、供应商unknown查询、其它资源／Runner补偿、B/C剩余故障与逐模式质量、真实供应商、E4／F环境与存量验收均继续保留，goal active，未将本子步当作全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §279 提交后闭环
+
+本子步14个相关文件已实际提交 `39955241b`（`【feat】保留原失败并按证明恢复用例向量结算`），提交前核Git status／完整变更／精确暂存及cached diff-check；未提交原v3草稿与.codex-logs，未推送／建PR。本段只回填实现commit，不改写任何历史失败或验证范围。最终580完整回归及15份XML、46份冻结hash、真实PG／Redis与独立进程窗口、静态和限界资源审计按上述原范围成立。已提交且验证的是该领域仅结算后继；完整A3、剩余公共故障／逐模式／真实供应商与E4／F待实现或环境验收，goal继续active。下一步沿v4依赖核查剩余A3未知效果查询与资源／Runner补偿，不重跑已提交完整链路来冒充进展；全项目仍粗估4–8周有效开发与验收，外部等待另计。
