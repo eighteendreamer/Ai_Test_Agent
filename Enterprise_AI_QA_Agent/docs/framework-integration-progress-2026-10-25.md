@@ -13815,7 +13815,7 @@ TDD 与真实差异保留：无 live flag 的首次实库目标得到 skip，不
 
 交付映射：v4 A3／H06／§10.1、§14.1 → §262 → 上述生产模块／测试／`runtime-route-controls.md` → 红绿、完整受控 38 项、应用投影 51 项、stage 15 项、Memory/vector 48 项与静态出口 → 实现及验证 commit `b789158b8`（`【fix】防止Turn Memory未知embedding被backfill重发`）。shared `bigdata-major`、`Memgraph` 容器 ID 与状态前后不变，pytest／Python 进程为空。普通 legacy backfill 自身仍没有 provider 请求／响应回执；其 provider unknown、page Memory、Redis replica 补偿、资源清理与 Runner unknown effects 均待后续 A3 子步；无真实供应商验收。本子步不代表 A3、P0 或全系统完成；完整 goal 继续 active。该进度记录与 commit id 另作文档闭环提交；不推送／建 PR。
 
-## §263 A3／H11／§14.1：按原格式读取历史 Memory plan（进行中）
+## §263 A3／H11／§14.1：按原格式读取历史 Memory plan（已提交且验证）
 
 续接 §262 实现 `b789158b8`、交付记录 `9fccef41e`，上一 goal 轮有代码、真实回归和提交进展。继续检查普通 backfill 的持久回执之前，发现 §262 的 v1 兼容声明尚未覆盖完整 stage reader：`FrameworkTurnMemoryPlan` 能解析 v1，`begin_turn_memory_embedding` 也保守禁止旧计划调用 provider，但 `validate_message_stage` 却将原 v1 plan 与默认生成的 v2 plan 做全对象比较，合法历史因此报漂移。此项是已提交版本迁移的真实缺口，优先修复，不用旧绿色结果代表该历史入口。
 
@@ -13836,3 +13836,7 @@ TDD 首轮真实 PG／Redis 样本：在原 projection fixture 内仅将计划 w
 `post-run-audit.json` 为运行后审计，不冒称预先 freeze；逐 testcase 核首七完整文件196项均无 failure/error/skip、后续完整两文件377项均无 failure/error/skip，并保留四份 XML 及当前五份生产／测试文件 SHA256。当前 `compileall -q src/runtime/framework_application_projection.py src/runtime/framework_message_stages.py tests/test_framework_application_projection.py tests/test_agent_v2_worker_contract.py tests/test_framework_stage_reader_admission.py`、`pip check`（No broken requirements found）、`git diff --check` 全部 exit 0；ruff/mypy 经 import 查询确认均未安装，未运行，全量前后端／部署构建未运行。共享 bigdata-major／Memgraph ID和Running状态不变，没有启动或停止容器；最终 Python/pytest 进程为空。v3草稿 SHA256 仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，未暂存；日志／审计亦不提交。
 
 交付映射：v4 A3／H11／§14.1 → §263 → 唯一 plan builder 原版本校验、三个受影响测试文件及 route-controls → 历史 v1 真实红绿、原 proof／漂移／仅结算不重执行、上述分开计数的消费者与静态审计 → commit 待提交后闭环。下一实现仍是普通 backfill 自身的 provider 请求/响应持久回执与 unknown 不盲重发，page／副本／资源／Runner补偿、逐模式质量和E4未因此完成。当前只是同制品内历史格式读取及原领取协议回归，不是双制品部署／真实供应商验收。整体 goal active，剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计，未据本局部结果虚报整体完成日期。
+
+### §263 提交后闭环
+
+7个本轮相关文件已实际提交 `396433329`（`【fix】按冻结版本校验历史Memory计划`），范围为2生产模块、3测试文件、route-controls和原实施记录。提交前已核 status／完整diff／精确暂存名单及cached diff-check，原 v3 草稿和 `.codex-logs/` 未暂存；未推送、未建 PR。本段单独作提交id闭环。首轮组合477通过／1失败与后续377通过分别保留，上文7完整文件196通过按XML逐项审计；不宣称9完整文件同一次run全绿。完整goal继续active，下一步普通backfill稳定操作身份／provider回执仍待实际实现。
