@@ -14094,3 +14094,7 @@ final-audit.json确认九文件与final-source-before完全一致，保留全部
 九文件compileall、pip check（No broken requirements found）、alembic heads（20261112_0006 head）、diff-check与新链路原worker CLI `python -m src.cli.run_embedding_worker --help`均实际exit0；CLI只验证独立导入／参数，不启动Worker／lifespan／服务。ruff/mypy未安装未运行，全量前后端及部署构建未运行。SDK仍openai3.14.0／google-genai2.23.0，未升级。当前只对自有表执行迁移测试，没有对生产或共享job表运行升级。
 
 交付映射：v4 A3／§6.2／§10.1 → §272 → CaseEmbeddingOperation schema、原job provider端口／JSONB、原service＋job capability、唯一配置选择、原handler、0006迁移与两测试／route-controls → 两响应丢失红测、来源／响应值／租约／格式／缓存红绿、最终229与分开保留首406／Memory180、hash／静态／清理 → 实现commit待回填。下一步仍是用原completed回执与唯一case向量UPSERT共事务建立applied行证明／提交fencing，再开放无需provider的原响应应用与原副本修复。此步未新增自动重领／provider重发权；source／provider事实保存不等于正式结果／向量／副本完成。总体P0、A1/A2/A3、B/C/D/E/F的原范围继续，整体goal active；全项目仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §272 提交后闭环
+
+12个本轮相关文件已实际提交 `9928595ae`（`【feat】保存用例向量任务的原请求与完整响应`），提交前核status／完整diff／精确暂存与cached diff-check；提交后只保留原v3草稿和日志，不推送／建PR。最终229、首轮406与其未变Memory180的证据边界保持上文；原worker --help另保留stdout／stderr和exit0，不运行lifespan或Worker。此段仅回填实现commit，整体goal继续active。下一实际子步为原case向量应用proof／SQL提交fencing及已知响应补偿；缓存仍保留、未知不重发，不把本步当作全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部等待另计。
