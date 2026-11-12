@@ -13793,7 +13793,7 @@ TDD 真实失败：先在 opt-in 实库夹具中执行“provider 替身成功�
 
 只读 reconciliation 目前是 `MemoryRuntimeService` 内部端口，无公开 API／运维 UI；本节只证明内部读者对 unknown operation 的分类，不宣称运营者可直接查询或进行补偿。下一出口仍包括 Memory backfill/page 写入的稳定操作身份与回执、unknown 补偿授权与入口、Redis replica 失败／恢复矩阵、资源清理及领域 Runner 的未知效果；另有真实供应商和正式配置环境验收。v4 A3 未完成；P0、A1/A2、B/C/D/E/F 和整体目标保持 active。代码／测试／route-controls 共 23 个相关文件已提交 `62772358b`（`【fix】持久化Memory embedding操作回执`）。本进度闭环随后单独提交。用户 v3 草稿与 `.codex-logs/` 不属于本子步；不推送、不建 PR。
 
-## §262 A3／H06／§10.1：隔离 Turn Memory unknown 行与通用 backfill（代码与验证已完成，提交待闭环）
+## §262 A3／H06／§10.1：隔离 Turn Memory unknown 行与通用 backfill（已提交且验证）
 
 续接 §261 commit `62772358b`。本子步按 v4 A3／H06／§10.1（并沿用 §14.1 的 unknown 不盲重发契约），只补 Turn Memory 持久行被通用 backfill 再次请求的交叉路径，不把它扩称完整 A3。
 
@@ -13813,4 +13813,4 @@ TDD 与真实差异保留：无 live flag 的首次实库目标得到 skip，不
 - 未为此命令设置 live flags 时，`& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_turn_memory_reconciliation.py tests/test_memory_embedding_runtime.py tests/test_framework_message_stages.py tests/test_framework_harness_settings.py tests/test_agent_task_monitor.py -q -rs --tb=short`：**65 passed、22 skipped**；22 项为测试显式要求真实 PG/Redis flag，已分别在上述 live 投影／stage/Memory 完整文件中执行相关范围，skip 不计入通过数。
 - `& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src/application/context/memory_runtime_service.py src/infrastructure/postgres_vector_memory_store.py src/runtime/framework_application_projection.py src/runtime/framework_turn_memory_projection.py src/schemas/framework_projection_commit.py src/schemas/memory.py tests/test_controlled_case_memory_reconciliation.py tests/test_framework_application_projection.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_memory_embedding_runtime.py`、`& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check`（`No broken requirements found`）及 `git diff --check` 均 exit 0。ruff/mypy 未运行；全量构建未运行。
 
-提交前映射：v4 A3／H06／§10.1、§14.1 → §262 → 上述生产模块／测试／`runtime-route-controls.md` → 红绿、完整受控 38 项、应用投影 51 项、stage 15 项、Memory/vector 48 项与静态出口 → commit 待闭环。shared `bigdata-major`、`Memgraph` 容器 ID 与状态前后不变，pytest／Python 进程为空。普通 legacy backfill 自身仍没有 provider 请求／响应回执；其 provider unknown、page Memory、Redis replica 补偿、资源清理与 Runner unknown effects 均待后续 A3 子步；无真实供应商验收。本子步不代表 A3、P0 或全系统完成；完整 goal 继续 active。
+交付映射：v4 A3／H06／§10.1、§14.1 → §262 → 上述生产模块／测试／`runtime-route-controls.md` → 红绿、完整受控 38 项、应用投影 51 项、stage 15 项、Memory/vector 48 项与静态出口 → 实现及验证 commit `b789158b8`（`【fix】防止Turn Memory未知embedding被backfill重发`）。shared `bigdata-major`、`Memgraph` 容器 ID 与状态前后不变，pytest／Python 进程为空。普通 legacy backfill 自身仍没有 provider 请求／响应回执；其 provider unknown、page Memory、Redis replica 补偿、资源清理与 Runner unknown effects 均待后续 A3 子步；无真实供应商验收。本子步不代表 A3、P0 或全系统完成；完整 goal 继续 active。该进度记录与 commit id 另作文档闭环提交；不推送／建 PR。
