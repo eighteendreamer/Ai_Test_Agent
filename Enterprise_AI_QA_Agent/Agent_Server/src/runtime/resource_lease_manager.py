@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass,replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -19,6 +19,7 @@ from src.application.observability.business_metrics import (
     resource_release_errors_total,
 )
 from src.core.request_context import get_request_context, new_id
+from src.schemas.browser_cleanup_query import BrowserProcessIdentity
 from src.runtime.resource_lease_scripts import (
     BIND,
     CLAIM,
@@ -69,9 +70,30 @@ class ExpiredResourceLease:
     request_id: str
     trace_id: str
     allocation_id: str | None = None
+    browser_process_pid: int | None = None
+    browser_process_created_at: float | None = None
+
+    def __post_init__(self):
+        if self.browser_process_pid is not None or self.browser_process_created_at is not None:
+            if self.resource_type!="browser" or not self.allocation_id or self.external_resource_id!=self.allocation_id:
+                raise ValueError("Process cleanup requires the original browser allocation")
+            BrowserProcessIdentity(pid=self.browser_process_pid,created_at=self.browser_process_created_at)
+
+    @property
+    def browser_process(self):
+        if self.browser_process_pid is None:
+            return None
+        return BrowserProcessIdentity(pid=self.browser_process_pid,created_at=self.browser_process_created_at)
+
+    def allocation_lease(self):
+        return replace(self,browser_process_pid=None,browser_process_created_at=None)
 
     @classmethod
     def from_payload(cls, payload: dict[str, Any]) -> "ExpiredResourceLease":
+        version=payload.get("schema_version",1)
+        targeted=payload.get("browser_process_pid") is not None or payload.get("browser_process_created_at") is not None
+        if type(version) is not int or version not in (1,2) or (version==2)!=targeted:
+            raise ValueError("Cleanup delivery version differs from its process target")
         required = ("resource_id", "resource_type", "worker_id", "lease_token")
         missing = [field for field in required if not str(payload.get(field) or "").strip()]
         if missing:
@@ -93,6 +115,8 @@ class ExpiredResourceLease:
             request_id=str(payload.get("request_id") or f"req_cleanup_{lease_token}"),
             trace_id=str(payload.get("trace_id") or f"trace_cleanup_{lease_token}"),
             allocation_id=_optional_text(payload.get("allocation_id")),
+            browser_process_pid=payload.get("browser_process_pid"),
+            browser_process_created_at=payload.get("browser_process_created_at"),
         )
 
 
@@ -333,6 +357,10 @@ class RedisResourceLeaseManager:
         A false result is an idempotent no-op (already finalized or newer owner).
         Transport errors propagate so the delivery cannot ACK before finalization.
         """
+        if lease.browser_process is not None:
+            LOGGER.info("resource_cleanup_finalize_process_only",extra={"resource_id":lease.resource_id,
+                "allocation_id":lease.allocation_id,"process_pid":lease.browser_process_pid})
+            return False  # A process instance receipt has no allocation quota authority.
         released = bool(await self._client.eval(
             COMPLETE_CLEANUP, 3,
             self._lease_key(lease.resource_type, lease.resource_id),

@@ -118,7 +118,7 @@ class ResourceCleanupTaskHandler:
             raise ValueError(f"Unsupported cleanup begin result: {begin_result!r}")
         try:
             if not lease.external_resource_id and not lease.allocation_id:
-                await self._store.finish(task_id, worker_id=worker_id, status="skipped")
+                await self._store.finish(task_id, worker_id=worker_id, status="skipped",lease=lease)
                 LOGGER.info("resource_cleanup_skipped", extra={
                     "task_id": task_id, "resource_id": lease.resource_id,
                     "reason": "no_external_resource_bound",
@@ -131,7 +131,7 @@ class ResourceCleanupTaskHandler:
         except Exception as exc:
             try:
                 await self._store.finish(task_id, worker_id=worker_id, status="failed",
-                                         error_type=type(exc).__name__)
+                                         error_type=type(exc).__name__,lease=lease)
             except Exception as record_error:
                 LOGGER.error("resource_cleanup_failure_record_failed", extra={"task_id": task_id,
                     "error_type":type(record_error).__name__})
@@ -144,7 +144,7 @@ class ResourceCleanupTaskHandler:
             })
             raise
         try:
-            await self._store.finish(task_id, worker_id=worker_id, status="completed")
+            await self._store.finish(task_id, worker_id=worker_id, status="completed",lease=lease)
         except Exception as exc:
             # The adapter returned successfully. A failed commit/ack does not
             # authorize another dispatch; retain running or committed terminal

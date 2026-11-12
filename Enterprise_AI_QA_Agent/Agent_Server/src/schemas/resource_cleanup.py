@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, field_validator, model_validator, model_serializer
-from src.schemas.browser_cleanup_query import BrowserCleanupTargetQueryRequest,BrowserResourceQueryObservation
+from src.schemas.browser_cleanup_query import BrowserCleanupTargetQueryRequest,BrowserResourceQueryObservation,BrowserProcessIdentity
 
 
 class ResourceCleanupClaim(BaseModel):
@@ -126,7 +126,7 @@ class ResourceCleanupReconciliation(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1,2] = 1
     scope: Literal["resource_cleanup_reconciliation_only"] = "resource_cleanup_reconciliation_only"
     task_id: str = Field(min_length=1)
     receipt_task_id: str | None = Field(default=None, min_length=1)
@@ -134,6 +134,8 @@ class ResourceCleanupReconciliation(BaseModel):
     resource_type: str = Field(min_length=1)
     external_resource_id: str | None = None
     allocation_id: str | None = None
+    browser_process_pid: int | None = Field(default=None,ge=1,strict=True)
+    browser_process_created_at: float | None = None
     status: Literal["completed", "unknown", "drifted", "observed_absent"]
     receipt_status: Literal["running", "completed", "skipped", "failed"] | None = None
     terminal_status: Literal["completed", "skipped"] | None = None
@@ -158,6 +160,13 @@ class ResourceCleanupReconciliation(BaseModel):
 
     @model_validator(mode="after")
     def require_target_scope(self):
+        targeted=self.browser_process_pid is not None or self.browser_process_created_at is not None
+        if (self.schema_version==2)!=targeted:
+            raise ValueError("Cleanup reconciliation version differs from its process scope")
+        if targeted:
+            BrowserProcessIdentity(pid=self.browser_process_pid,created_at=self.browser_process_created_at)
+            if self.resource_type!="browser" or not self.allocation_id or self.external_resource_id!=self.allocation_id:
+                raise ValueError("Cleanup process reconciliation requires its browser allocation")
         proof=(self.target_query_id,self.target_observed_at,self.target_absence_scope)
         if self.status=="observed_absent":
             if (any(value is None for value in proof) or self.receipt_task_id is None
@@ -168,3 +177,11 @@ class ResourceCleanupReconciliation(BaseModel):
         elif any(value is not None for value in proof) or self.reason_code=="failed_receipt_target_absent":
             raise ValueError("Cleanup target proof differs from its observation scope")
         return self
+
+    @model_serializer(mode="wrap")
+    def preserve_original_format(self,handler):
+        data=handler(self)
+        if self.schema_version==1:
+            data.pop("browser_process_pid",None)
+            data.pop("browser_process_created_at",None)
+        return data

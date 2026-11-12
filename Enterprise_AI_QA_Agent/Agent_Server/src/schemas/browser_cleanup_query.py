@@ -22,9 +22,18 @@ class BrowserProcessIdentity(BaseModel):
 browser_process_identities=TypeAdapter(list[BrowserProcessIdentity])
 
 
+def browser_cleanup_process_records(allocation,lease):
+    """One process from the cleanup intent, or the allocation's original set."""
+    target=lease.browser_process
+    if target is not None:
+        return [target.model_dump()]
+    browser_process_identities.validate_python(allocation["processes"])
+    return allocation["processes"]  # Keep the exact original JSON and schema3 hash.
+
+
 class BrowserCleanupTargetQueryRequest(BaseModel):
     model_config=ConfigDict(extra="forbid",frozen=True,strict=True)
-    schema_version:Literal[3]
+    schema_version:Literal[3,4]
     scope:Literal["resource_cleanup_target_query_only"]
     method:Literal["psutil_allocation_pid_create_time"]
     lease:dict[str,Any]
@@ -47,13 +56,18 @@ class BrowserCleanupTargetQueryRequest(BaseModel):
     def require_browser(self):
         if self.lease.get("resource_type")!="browser" or "lease_token" in self.lease:
             raise ValueError("Browser query has no original safe lease identity")
+        targeted=self.lease.get("browser_process_pid") is not None or self.lease.get("browser_process_created_at") is not None
+        if (self.schema_version==4)!=targeted:
+            raise ValueError("Browser query version differs from its process target")
+        if targeted:
+            BrowserProcessIdentity(pid=self.lease.get("browser_process_pid"),created_at=self.lease.get("browser_process_created_at"))
         return self
 
 
 class BrowserResourceAbsenceObservation(BaseModel):
     model_config=ConfigDict(extra="forbid",frozen=True,strict=True)
-    schema_version:Literal[1]=1
-    scope:Literal["browser_bound_process_set_absence_only"]="browser_bound_process_set_absence_only"
+    schema_version:Literal[1,2]=1
+    scope:Literal["browser_bound_process_set_absence_only","browser_cleanup_process_instance_absence_only"]="browser_bound_process_set_absence_only"
     method:Literal["psutil_allocation_pid_create_time"]="psutil_allocation_pid_create_time"
     allocation_id:str=Field(pattern=r"^[0-9a-f]{32}$")
     lease_namespace:str=Field(min_length=1)
@@ -63,6 +77,13 @@ class BrowserResourceAbsenceObservation(BaseModel):
     process_set_sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
     process_count:int=Field(ge=1,strict=True)
     observed_at:datetime
+
+    @model_validator(mode="after")
+    def process_scope(self):
+        targeted=self.scope=="browser_cleanup_process_instance_absence_only"
+        if (self.schema_version==2)!=targeted or targeted and self.process_count!=1:
+            raise ValueError("Browser absence version differs from its process scope")
+        return self
 
     @field_validator("schema_version",mode="before")
     @classmethod

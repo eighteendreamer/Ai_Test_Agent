@@ -14434,3 +14434,37 @@ request写后修复四完整模块 `browser-query-trigger-green.xml` 实际**157
 ### §281 提交后闭环
 
 八个本轮相关文件已提交 `04fb5c5a5`（`【feat】记录浏览器原进程查询并限定证明权限`）；提交前核status／完整diff／精确暂存／cached diff-check，原v3草稿及诊断日志未纳入，未推送／建PR。本段仅回填实现commit，不覆盖路径构造错误、初始红测、证明范围错误或所有真实失败／skip。最终35个新查询样本及19完整模块328 passed／132 skipped、34份冻结hash、真实PG／Redis／本机helper／三独立查询Worker和限界资源审计按上述范围成立；尚未证明完整allocation关闭或Session／录制已恢复。下一步先复现晚到进程的orphan身份边界，再做共同收尾投影。完整A3与全系统goal继续active，剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+## §282 A3／§10.1／§10.2：晚到浏览器进程的独立操作身份
+
+续接§281 `04fb5c5a5`／`6afa3bde0`，上一goal轮实际实现／验证／提交，为进展。本轮检查Git仅原v3草稿及日志，读原Browser inventory／callback、PG操作回执与query、Redis配额／orphan去重、Session／录制投影及v4证明范围。内存起始863800 KiB，未启停服务或容器，真实PG／Redis仍使用既有连接；只给本轮三marker nonce所属helper发信号。此刻修改未提交，完整A3与全系统目标保持active。
+
+真实失败：初测orphan-red.xml为夹具设置只读property失败，**1 error／35 deselected／3.97秒**，不是产品红；查config的现有redis_task_outbox_streams及派生browser stream后改用独立queue。orphan-effect-red.xml **1 failed／35 deselected／4.13秒**，现场不是预想的单进程，inventory实际还发现继承marker的conhost；保留该失败，按真实完整盘点数量验证。orphan-late-red.xml **1 failed／35 deselected／3.55秒**，初次正常cleanup已completed，之后Python helper PID53260／create_time1794503892.6645994及子conhost54388进入真实inventory／Redis／Worker；旧回执吸收新投递，helper仍活着，确认目标缺陷。该命令附带读XML导致组合shell exit0，但pytest真实失败为上述1 failed，未算绿色。
+
+根因是操作身份架构缺项：task_id有PID／create_time而PG receipt只含allocation／外部目标，completed历史可错误授予后来实例的完成。参考位置 → 问题 → 采用：原BrowserProcessIdentity严格PID／创建时间、正常psutil复用检查和§280唯一operation领取／短allocation锁、v4§10.2 → 目标实例身份与整allocation权限混合 → ExpiredResourceLease新增可选标量pair、schema2投递且严格双读，原领取链按实例匹配、按allocation共享锁；不同明确实例可独立，未决全allocation操作仍重叠阻止绕过。复用同一cleanup信号／等待实现，实例不盘点或杀其它实例／子孙，不投影Session／录制、不释放allocation quota；正常whole路径保留。未新增调度层、依赖或生产路由。
+
+orphan-first-green.xml实际仍**1 failed／35 deselected／3.49秒**：修复后batch1可能先处理conhost而Python尚未领取；夹具改为消费本次实际inventory全部条目并逐个核回执数量，未删进程存活断言。随后首四完整模块orphan-boundary-first.xml实际**146 passed／158.45秒**，这是该版源码范围，后续仍需重跑。新增权限红测instance-scope-red.xml **2 failed／40 deselected／5.10秒**：readonly未标实例scope、query4可接受旧bound-set absence scope。补schema2 readonly的完整PID pair／原格式serializer及query scope匹配后，instance-scope-green.xml实际**7 passed／35 deselected／13.35秒**。query4冻结原receipt及allocation authority，进程集来自本次实例意图；结果absence2只授该实例缺失查询，始终无cleanup完成权限。完整Session／录制恢复和allocation启动生命周期封闭仍待；ACK／独立进程窗口、最终全部消费者、静态／资源审计和提交随后追加，不沿用146或历史328代表最终源码。
+
+补不完整历史pair红测instance-identity-red.xml **1 failed／50 deselected／2.89秒**：缺create_time的running原件可被当成与后来实例不相交。共同record校验改用BrowserProcessIdentity，畸形pair先归为identity drift；合法不同实例仍可独立领取。instance-boundary-green.xml **16 passed／35 deselected／28.05秒**，包括新目标与原whole未知操作双向重叠拒绝、精确PID复用／外marker／来源Session拒绝、并发不同实例及相同实例alias、同allocation其它活进程不被信号、配额与原Session整行不变、未决running／failed只记query4不自动完成、四种回执／去重／Stream ACK丢失。bound-set原schema3验证后仍使用原JSON，不因整数时间转float改变旧hash。
+
+随后instance-windows.xml实际**64 passed／96.10秒**，全模块无skip／deselect，包括callback实际取消、两独立Worker在真实helper已被清理后、receipt提交前／后分别强杀；恢复只查原实例或确认已提交receipt，不重复信号，不投影Session／录制，不释放整allocation配额。新10项输入边界核schema1／2对应、bool／未知版本、缺pair、PID类型、NaN／Infinity及非Browser目标。进一步将晚到样本扩为原cleanup完成且新owner已接管：真实新lease／allocation／Session generation冻结，新inventory2只清旧allocation晚到的实例，整份新Redis租约及Session原件不变。
+
+首轮19完整模块consumer-first（文件名consumers-first.xml）实际**357 passed／132 skipped／461.36秒**，34份冻结源码hash不变。audit-first.json确认84个graph fixture身份及本轮browser_query／原cleanup测试表／函数、Redis fixture keys和索引无残留；宽清单206表／1schema／42key与共享6表整行摘要不变，未知9月诊断stream仍保留原metadata，无其它Python进程、原两容器不变。该轮包含新owner接管样本，但尚无下面的SQL回执边界修复，不能当作最终源码绿色。
+
+代码复核后新增test_browser_cleanup_receipt_identity，复用真实PG／Redis及marker helper，原query postimage机制 → 新增实例领取和结果写入也必须核原权限 → 在原短事务复读，不另起ledger或调度。receipt-postimage-red.xml实际**7 failed／12.81秒**：六真实BEFORE INSERT／UPDATE触发器改变目标pair、worker或attempt，以及一次callback返回后、结果事务前身份改变；claim未核postimage使helper先被信号，finish未核原lease或postimage会存错完成事实。worker-claim当时为副作用后才报RuntimeError，仍属缺陷红测而非预期拒绝。JUnit保留原helper／另一helper存活和receipt行数，未隐藏实际副作用。
+
+最小修复：begin插入后查完整record、worker、running、attempt1和无终态；finish先锁原row，生产handler的skipped／failed／completed三调用都携原lease校验，再按同事务postimage核所有非可变字段与目标终态。SQL写中漂移会回滚；若身份在事务前已漂移，不伪造恢复，保留实际running原件。原finish端口新增可选lease以兼容已有直接store调用，唯一生产handler全部明确提供，测试ReceiptStore替身同步签名。当前受影响四完整模块回归中；完成后重新冻结并跑含新模块的20完整消费者，不拿首357替代最终源码。
+
+receipt-postimage-green.xml最终实际**178 passed／188.38秒**，四完整模块为新receipt identity7＋原worker54＋query journal53＋browser query64，无skip／deselect。相同七项真实SQL样本现在拒绝错误权限，正常／失败／取消／ACK／两种独立进程窗口均重跑。另读本地课程`项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html`的04.5幂等与补偿及权限／隔离要求 → 不能仅核非空结果 → 本步同时断言真实轨迹、PID实例权限、原失败与新owner不变。最终20完整模块和35文件冻结已启动，结果随后追加；未运行项仍保留，不以178或首轮357替代最后源码。
+
+### §282 最终验证与交付范围
+
+最终源码冻结35文件（consumer-source-before.json），工作目录Agent_Server，RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS六flags实际设1，PYTHONPATH为`.codex-logs/d282`绝对目录及项目工作目录。实际命令 `$consumerModules=Get-Content -LiteralPath .codex-logs/d282/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -q -rs --tb=short --junitxml=.codex-logs/d282/consumers.xml` exit0：**364 passed／132 skipped／469.72秒**（JUnit含hooks469.797秒），无fail／deselect／警告。20份完整模块为新receipt identity加§281原19模块，逐模块总数7／64／53／54／27／3／3／99／32／1／3／7／3／21／2／9／32／52／3／21。36项新增（Browser原35到64新增29＋receipt identity7）全实际执行，含真实PG／Redis、原inventory／队列／Worker、自有helper及独立进程；未将146／7／16／64／178／首357等重叠结果相加。
+
+132 skip仍为84项Docker flag联绑（含1项仅allocation DB但旧flag联绑）、32项真实Chromium、13项正式用例MySQL／PG／RustFS／规划、2项生产API／CLI及1项MySQL pool。未设这些额外环境flags，未启动Docker／Chromium或测试服务、未新增真实供应商／付费请求；替身框架消费方不等于真实供应商与领域Runner验收。浏览器完整allocation生命周期关闭、晚到启动阻断、Session与录制共同投影／回执、旧PEL／历史未知操作收敛仍未完成；实例gone不升格为allocation完成，query4／absence2仍不授quota或Session／录制收尾权。
+
+35文件compileall、pip check（No broken requirements found）、cleanup CLI --help、Alembic heads（仍20261112_0010）及git diff-check均实际exit0，static.json保留命令／stdout／stderr；ruff与mypy未安装未运行，无安装／依赖升级。此次只扩已有JSON格式，无新增列／DDL／迁移。旧lease record与query1／2／3、旧readonly1不添加新null字段；新delivery2／query4／Browser absence2／readonly2上线前必须先部署全部兼容cleanup读者，再开放inventory2写者。本轮不部署或启生产路由。旧格式保持allocation范围，不从task ID猜造PID资格，存量PEL／unknown仍需对账和排空验收。
+
+`& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d282/audit.py`实际exit0，35份文件与冻结hash一致；本轮browser_query receipt／allocation／Session／recording／event／query派生表、browser_query_fn及原cleanup fixture表／函数，Redis精确fixture keys／索引均零残留，84个graph harness捕获身份无残留。宽清单206表／1schema／42key和共享cleanup receipts12／queries0、Docker allocation0、Browser allocation1、Session resource0、recording1完整行摘要前后不变；未知9月诊断stream仍1条且首末ID1790688994314-0，保留不删除。无其它Python进程，Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍原ID／Up 2 days，无启停。v3草稿hash仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。诊断XML／audit／脚本不提交；不据限界清单宣称全环境无历史对象。
+
+交付映射：v4 A3／§10.1／§10.2 → §282 → ExpiredResourceLease严格实例pair／delivery1-2、原PG按实例领取与allocation锁／claim及finish原件postimage、原Browser统一清理／query4窄证明、Redis实例无quota权／readonly2、handler三结果端口同步、原browser模块新增29及新receipt模块7／白名单 → 真实晚到PID红、夹具与batch历史失败、scope两红、畸形pair红、7真实SQL红、取消／四ACK边界／双独立强杀、最终364＋132skip、静态／35hash／资源审计 → 实现commit待回填。已验证的是新实例不会被旧completed allocation回执吸收，原失败／未知不被绕过，新owner／Session及配额不受实例清理影响；不是完整A3或全系统完成。下一步继续浏览器生命周期及Session／录制共同恢复，之后其它资源／Runner与供应商unknown、B/C剩余故障、逐模式质量与E4／F仍待实现或环境验收。整体goal保持active，全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。

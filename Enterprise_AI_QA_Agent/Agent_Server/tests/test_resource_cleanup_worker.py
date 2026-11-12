@@ -57,7 +57,7 @@ class ReceiptStore:
         self.running = True
         return result("started")
 
-    async def finish(self, task_id, *, worker_id, status, error_type=None):
+    async def finish(self, task_id, *, worker_id, status, error_type=None,lease=None):
         self.statuses.append(status)
         self.running = False
 

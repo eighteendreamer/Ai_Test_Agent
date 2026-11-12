@@ -19,8 +19,8 @@ from psycopg import sql
 
 from src.core.config import get_settings
 from src.infrastructure.postgres_runtime import postgres_connect
-from src.infrastructure.redis_task_queue import RedisTaskQueue
-from src.runtime.browser_resource_cleanup import BrowserResourceCleanup,ALLOCATION_ENV,NAMESPACE_ENV,HOST_ENV
+from src.infrastructure.redis_task_queue import RedisTaskQueue,QueuedTask
+from src.runtime.browser_resource_cleanup import BrowserResourceCleanup,ALLOCATION_ENV,NAMESPACE_ENV,HOST_ENV,browser_processes
 from src.runtime.postgres_browser_allocation_store import PostgresBrowserAllocationStore
 from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
 from src.runtime.resource_cleanup_worker import ResourceCleanupTaskHandler
@@ -31,6 +31,9 @@ from src.core.config import Settings
 from src.core.request_context import bind_request_context
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.resource_cleanup import cleanup_query_result_adapter
+from src.runtime.session_resource_store import PostgresSessionResourceStore
+from src.infrastructure.recording_store import PostgresRecordingStore
+from src.schemas.session_resource import SessionResourceRecord,SessionResourceKind
 
 
 @pytest_asyncio.fixture
@@ -523,3 +526,405 @@ async def test_independent_browser_query_worker_kill_never_completes_cleanup(bro
     assert len(after)==2 and after[:1]==rows and after[-1]["result"]["status"]=="absent"
     assert originals(h)==before and (await h.manager.usage_snapshot())["global:all"]==1
     assert (await h.queue._client.xpending(h.queue.stream,h.queue.group))["pending"]==1
+
+
+@pytest_asyncio.fixture
+async def browser_inventory(browser_query):
+    h=browser_query
+    suffix=h.allocation_id[:12]
+    h.settings.database.postgres_session_resource_table="browser_query_session_"+suffix
+    h.settings.database.postgres_recording_table="browser_query_recording_"+suffix
+    h.settings.database.postgres_recording_event_table="browser_query_event_"+suffix
+    h.settings.orchestration.redis_task_outbox_streams=h.queue.stream
+    h.inventory_queue=RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.browser_cleanup_task_stream,group="inventory",retention_seconds=0)
+    h.sessions=PostgresSessionResourceStore(h.settings)
+    try:
+        await h.sessions.initialize()
+        await PostgresRecordingStore(h.settings).initialize()
+        await h.inventory_queue.connect()
+        await h.sessions.save(SessionResourceRecord(session_id=h.lease.session_id,
+            kind=SessionResourceKind.browser_session,resource_key=h.lease.resource_id,
+            metadata={"allocation_id":h.allocation_id,"allocation_generation":1}))
+        yield h
+    finally:
+        await h.inventory_queue.close()
+        with postgres_connect(h.settings) as conn,conn.cursor() as cur:
+            for name in (h.settings.database.postgres_recording_event_table,
+                h.settings.database.postgres_recording_table,h.settings.database.postgres_session_resource_table):
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(name)))
+
+
+async def start_later_helper(h):
+    process=subprocess.Popen([sys.executable,"-c","import sys; print('ready',flush=True); sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=h.environment,
+        creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    h.helpers.append(process)
+    assert (await asyncio.to_thread(process.stdout.readline)).rstrip(b"\r\n")==b"ready"
+    return process
+
+
+@pytest.mark.asyncio
+async def test_late_real_orphan_is_not_absorbed_by_completed_allocation_receipt(browser_inventory,request):
+    h=browser_inventory
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    handler=ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)
+    await handler(h.task)
+    assert h.process.poll() is not None
+    await h.queue.ack(h.task.message_id)
+    replacement=await h.manager.acquire(resource_type="browser",resource_id=h.lease.resource_id,
+        worker_id="replacement-owner",session_id=h.lease.session_id,lease_seconds=60)
+    replacement_allocation=uuid4().hex
+    generation=await h.allocations.prepare(replacement_allocation,replacement,namespace=h.prefix,
+        host_id=h.settings.orchestration.resource_browser_host_id,session_name=h.lease.resource_id)
+    assert await h.manager.prepare_allocation(replacement,replacement_allocation)
+    assert await h.manager.bind(replacement,replacement_allocation)
+    await h.sessions.save(SessionResourceRecord(session_id=h.lease.session_id,kind=SessionResourceKind.browser_session,
+        resource_key=h.lease.resource_id,metadata={"allocation_id":replacement_allocation,"allocation_generation":generation}))
+    live_key=h.manager._lease_key("browser",h.lease.resource_id)
+    live_before=await h.manager._client.get(live_key)
+    before=originals(h)
+    assert before["receipt"][0]["record"]["status"]=="completed"
+    sessions=[r.model_dump(mode="json") for r in await h.sessions.list(h.lease.session_id)]
+    later=await start_later_helper(h)
+    request.node.user_properties.append(("late_process",json.dumps({"pid":later.pid,
+        "created_at":psutil.Process(later.pid).create_time(),"allocation_id":h.allocation_id})))
+    inventory=await asyncio.to_thread(browser_processes,namespace=h.prefix,
+        host_id=h.settings.orchestration.resource_browser_host_id)
+    request.node.user_properties.append(("late_inventory",json.dumps([
+        {"pid":p.pid,"parent_pid":p.ppid(),"created_at":p.create_time(),"executable":p.exe()} for _,p in inventory])))
+    assert later.pid in [p.pid for _,p in inventory]
+    assert await callback.reconcile(h.manager)==len(inventory)
+    worker=RedisTaskWorker(h.inventory_queue,consumer="late-orphan",batch_size=len(inventory),
+        reclaim_idle_ms=1,block_ms=5,handler=handler)
+    assert await worker.run_once()==len(inventory)
+    assert later.poll() is not None,"completed allocation receipt incorrectly absorbed a later process instance"
+    after=originals(h)
+    assert after["allocation"]==before["allocation"]
+    assert len(after["receipt"])==1+len(inventory) and before["receipt"][0] in after["receipt"]
+    assert [r.model_dump(mode="json") for r in await h.sessions.list(h.lease.session_id)]==sessions
+    assert await h.manager._client.get(live_key)==live_before
+    assert (await h.manager.usage_snapshot())["global:all"]==1
+    assert await callback.reconcile(h.manager)==0
+    assert (await h.inventory_queue._client.xpending(h.inventory_queue.stream,h.inventory_queue.group))["pending"]==0
+
+
+def process_delivery(h,*,process=None,task_id="instance-cleanup"):
+    process=process or h.process
+    return QueuedTask("instance-0",{**h.task.payload,"schema_version":2,"task_id":task_id,
+        "cleanup_reason":"orphan_inventory","browser_process_pid":process.pid,
+        "browser_process_created_at":psutil.Process(process.pid).create_time()})
+
+
+@pytest.mark.asyncio
+async def test_instance_cleanup_and_duplicate_preserve_other_processes_quota_and_session(browser_inventory):
+    h=browser_inventory
+    later=await start_later_helper(h)
+    task=process_delivery(h)
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    handler=ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)
+    before=originals(h)
+    sessions=[r.model_dump(mode="json") for r in await h.sessions.list(h.lease.session_id)]
+    await handler(task)
+    assert h.process.poll() is not None and later.poll() is None
+    assert (await h.manager.usage_snapshot())["global:all"]==1
+    assert [r.model_dump(mode="json") for r in await h.sessions.list(h.lease.session_id)]==sessions
+    after=originals(h)
+    assert after["allocation"]==before["allocation"] and len(after["receipt"])==1
+    def forbidden(*args,**kwargs):
+        raise AssertionError("duplicate instance redispatched or projected Session")
+    callback._cleanup_sync=forbidden
+    h.allocations.mark_session_released=forbidden
+    await handler(QueuedTask("instance-repeat-0",{**task.payload,"task_id":"instance-alias"}))
+    assert originals(h)==after and later.poll() is None
+    lease=ExpiredResourceLease.from_payload(task.payload)
+    report=await h.store.reconcile("instance-alias",lease,namespace=h.prefix)
+    data=report.model_dump(mode="json")
+    assert data["schema_version"]==2 and data["browser_process_pid"]==h.process.pid
+    assert data["browser_process_created_at"]==h.created_at and data["status"]=="completed"
+    assert not await h.store.completed("whole-allocation",allocation_id=h.allocation_id,lease=h.lease,namespace=h.prefix)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status",["running","failed"])
+async def test_unknown_whole_allocation_cannot_be_bypassed_by_process_target(browser_inventory,status):
+    h=browser_inventory
+    await h.store.begin(h.task.payload["task_id"],h.lease,worker_id="whole")
+    if status=="failed":
+        await h.store.finish(h.task.payload["task_id"],worker_id="whole",status="failed",error_type="ConnectionError")
+    before=originals(h)
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    with pytest.raises(ValueError,match="unresolved"):
+        await ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)(process_delivery(h))
+    assert originals(h)==before and h.process.poll() is None
+    assert (await h.manager.usage_snapshot())["global:all"]==1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed",[False,True])
+async def test_unknown_instance_queries_only_its_original_target_and_never_finalizes(browser_inventory,failed):
+    h=browser_inventory
+    later=await start_later_helper(h)
+    task=process_delivery(h)
+    lease=ExpiredResourceLease.from_payload(task.payload)
+    await h.store.begin(task.payload["task_id"],lease,worker_id="original-instance")
+    if failed:
+        await h.store.finish(task.payload["task_id"],worker_id="original-instance",status="failed",error_type="ConnectionError")
+    await close_helper(h)
+    before=originals(h)
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    with pytest.raises(TaskDeferred):
+        await ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)(task)
+    rows=await h.store.list_target_queries(task.payload["task_id"],lease,namespace=h.prefix)
+    assert len(rows)==1 and rows[0]["request"]["schema_version"]==4
+    proof=rows[0]["result"]["absence_observation"]
+    assert proof["schema_version"]==2 and proof["scope"]=="browser_cleanup_process_instance_absence_only"
+    assert proof["process_count"]==1 and proof["process_set_sha256"]==approval_value_hash([
+        {"pid":h.process.pid,"created_at":h.created_at}])
+    assert originals(h)==before and later.poll() is None
+    assert (await h.manager.usage_snapshot())["global:all"]==1
+
+
+@pytest.mark.asyncio
+async def test_instance_query_rejects_allocation_bound_set_scope(browser_inventory):
+    h=browser_inventory
+    task=process_delivery(h)
+    lease=ExpiredResourceLease.from_payload(task.payload)
+    await close_helper(h)
+    await h.store.begin(task.payload["task_id"],lease,worker_id="original-instance")
+    args=dict(namespace=h.prefix,observer_worker_id="cleanup")
+    query_id=await h.store.begin_target_query(task.payload["task_id"],lease,**args)
+    result=await BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix).query_target(lease)
+    data=result.model_dump(mode="json")
+    data["absence_observation"].update(schema_version=1,scope="browser_bound_process_set_absence_only")
+    observation=cleanup_query_result_adapter.validate_json(json.dumps(data))
+    with pytest.raises(ValueError,match="scope"):
+        await h.store.finish_target_query(task.payload["task_id"],lease,query_id,observation,**args)
+    rows=await h.store.list_target_queries(task.payload["task_id"],lease,namespace=h.prefix)
+    assert len(rows)==1 and rows[0]["result"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change",["reused_pid","foreign_marker","different_session"])
+async def test_instance_cleanup_cannot_signal_another_identity(browser_inventory,change):
+    h=browser_inventory
+    payload=process_delivery(h).payload
+    other=await start_later_helper(h)
+    if change=="reused_pid":
+        payload["browser_process_created_at"]+=1.0
+    elif change=="foreign_marker":
+        environment=h.environment
+        h.environment={**environment,NAMESPACE_ENV:h.prefix+":other"}
+        foreign=await start_later_helper(h)
+        h.environment=environment
+        payload.update(browser_process_pid=foreign.pid,browser_process_created_at=psutil.Process(foreign.pid).create_time())
+    else:
+        payload["session_id"]="other-session"
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    before=originals(h)
+    if change=="reused_pid":
+        await callback(ExpiredResourceLease.from_payload(payload))
+    else:
+        with pytest.raises(ValueError,match="marker|ownership"):
+            await callback(ExpiredResourceLease.from_payload(payload))
+    assert h.process.poll() is None and other.poll() is None and originals(h)==before
+    if change=="foreign_marker": assert foreign.poll() is None
+    assert (await h.manager.usage_snapshot())["global:all"]==1
+
+
+@pytest.mark.asyncio
+async def test_distinct_instance_claims_share_allocation_lock_without_sharing_dispatch(browser_inventory):
+    h=browser_inventory
+    later=await start_later_helper(h)
+    first=process_delivery(h,task_id="first-instance")
+    second=process_delivery(h,process=later,task_id="second-instance")
+    leases=[ExpiredResourceLease.from_payload(t.payload) for t in (first,second)]
+    decisions=await asyncio.gather(*(h.store.begin(t.payload["task_id"],lease,worker_id="concurrent")
+        for t,lease in zip((first,second),leases)))
+    assert [d.status for d in decisions]==["started","started"]
+    before=originals(h)
+    alias=await h.store.begin("same-instance-alias",leases[0],worker_id="replacement")
+    assert alias.status=="in_progress" and alias.receipt_task_id=="first-instance"
+    with pytest.raises(ValueError,match="unresolved"):
+        await h.store.begin("whole-instance-overlap",h.lease,worker_id="replacement")
+    assert originals(h)==before and h.process.poll() is None and later.poll() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary",["before_receipt","after_receipt","orphan_finalize","stream_ack"])
+async def test_instance_cleanup_commit_or_ack_loss_never_redispatches(browser_inventory,boundary,monkeypatch):
+    h=browser_inventory
+    task=process_delivery(h)
+    lease=ExpiredResourceLease.from_payload(task.payload)
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    handler=ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)
+    assert await h.manager.enqueue_orphan_cleanup(task.payload,stream=h.inventory_queue.stream)
+    finish=h.store.finish
+    finalize=h.manager.complete_orphan_delivery
+    ack=h.inventory_queue.ack_owned
+    calls=[]
+    async def lose_finish(*args,**kwargs):
+        if boundary=="after_receipt": await finish(*args,**kwargs)
+        raise ConnectionError("controlled receipt acknowledgement loss")
+    async def lose_finalize(*args,**kwargs):
+        await finalize(*args,**kwargs)
+        raise ConnectionError("controlled finalization acknowledgement loss")
+    async def lose_ack(*args,**kwargs):
+        raise ConnectionError("controlled Stream acknowledgement loss")
+    if boundary in {"before_receipt","after_receipt"}: monkeypatch.setattr(h.store,"finish",lose_finish)
+    if boundary=="orphan_finalize": monkeypatch.setattr(h.manager,"complete_orphan_delivery",lose_finalize)
+    if boundary=="stream_ack": monkeypatch.setattr(h.inventory_queue,"ack_owned",lose_ack)
+    worker=RedisTaskWorker(h.inventory_queue,consumer="instance-first",reclaim_idle_ms=100,block_ms=5,handler=handler,
+        retry_base_ms=1,retry_max_ms=1)
+    if boundary=="stream_ack":
+        with pytest.raises(ConnectionError): await worker.run_once()
+    else:
+        assert await worker.run_once()==0
+    assert h.process.poll() is not None
+    assert (await h.manager.usage_snapshot())["global:all"]==1
+    before=originals(h)
+    monkeypatch.setattr(h.store,"finish",finish)
+    monkeypatch.setattr(h.manager,"complete_orphan_delivery",finalize)
+    monkeypatch.setattr(h.inventory_queue,"ack_owned",ack)
+    def forbidden(*args,**kwargs):
+        calls.append("redispatch")
+        raise AssertionError("unknown or terminal instance repeated its signal")
+    callback._cleanup_sync=forbidden
+    h.allocations.mark_session_released=forbidden
+    replacement=RedisTaskWorker(h.inventory_queue,consumer="instance-replacement",reclaim_idle_ms=1,block_ms=5,
+        handler=handler,retry_base_ms=1,retry_max_ms=1)
+    processed=await replacement.run_once()
+    assert processed==(0 if boundary=="before_receipt" else 1)
+    assert not calls and originals(h)==before
+    report=await h.store.reconcile(task.payload["task_id"],lease,namespace=h.prefix)
+    assert report.status==("unknown" if boundary=="before_receipt" else "completed")
+    assert not await h.store.completed(task.payload["task_id"],allocation_id=h.allocation_id)
+    assert (await h.manager.usage_snapshot())["global:all"]==1
+
+
+@pytest.mark.asyncio
+async def test_incomplete_instance_receipt_cannot_grant_disjoint_dispatch(browser_inventory):
+    h=browser_inventory
+    later=await start_later_helper(h)
+    first=process_delivery(h)
+    lease=ExpiredResourceLease.from_payload(first.payload)
+    await h.store.begin(first.payload["task_id"],lease,worker_id="original")
+    with postgres_connect(h.settings) as conn,conn.cursor() as cur:
+        cur.execute(sql.SQL("UPDATE {} SET record=record-'browser_process_created_at'").format(h.store._table))
+    before=originals(h)
+    second=process_delivery(h,process=later,task_id="disjoint-instance")
+    with pytest.raises(ValueError,match="identity"):
+        await h.store.begin(second.payload["task_id"],ExpiredResourceLease.from_payload(second.payload),worker_id="other")
+    assert originals(h)==before and later.poll() is None and h.process.poll() is None
+
+
+def browser_instance_worker(settings_data,prefix,window,entered,trace):
+    async def run():
+        settings=Settings.model_validate(settings_data)
+        store=PostgresResourceCleanupStore(settings)
+        manager=RedisResourceLeaseManager(settings.database.redis_url,key_prefix=prefix,cleanup_stream=prefix+":cleanup")
+        queue=RedisTaskQueue(settings.database.redis_url,stream=settings.orchestration.browser_cleanup_task_stream,
+            group="inventory",retention_seconds=0)
+        callback=BrowserResourceCleanup(settings,namespace=prefix)
+        finish=store.finish
+        async def pause_finish(*args,**kwargs):
+            if window=="committed": await finish(*args,**kwargs)
+            trace.put("instance_absent_receipt_"+window)
+            entered.set()
+            await asyncio.Event().wait()
+        store.finish=pause_finish
+        await manager.connect()
+        await queue.connect()
+        try:
+            worker=RedisTaskWorker(queue,consumer="independent-instance",reclaim_idle_ms=100,block_ms=5,
+                handler=ResourceCleanupTaskHandler(store,{"browser":callback},manager=manager))
+            await worker.run_once()
+            raise AssertionError("instance worker missed its interruption window")
+        finally:
+            await queue.close()
+            await manager.close()
+    trace.put("instance_worker_started")
+    asyncio.run(run())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window",["uncommitted","committed"])
+async def test_independent_instance_worker_kill_preserves_process_scope(browser_inventory,window,request):
+    h=browser_inventory
+    task=process_delivery(h)
+    lease=ExpiredResourceLease.from_payload(task.payload)
+    assert await h.manager.enqueue_orphan_cleanup(task.payload,stream=h.inventory_queue.stream)
+    sessions=[r.model_dump(mode="json") for r in await h.sessions.list(h.lease.session_id)]
+    ctx=multiprocessing.get_context("spawn")
+    entered,trace=ctx.Event(),ctx.Queue()
+    process=ctx.Process(target=browser_instance_worker,args=(h.settings.model_dump(mode="json"),h.prefix,window,entered,trace))
+    process.start()
+    try:
+        reached=await asyncio.to_thread(entered.wait,25)
+        events=[]
+        while True:
+            try: events.append(trace.get_nowait())
+            except process_queue.Empty: break
+        request.node.user_properties.append(("instance_worker_trace",json.dumps(events)))
+        assert reached,f"instance missed {window}; exit={process.exitcode}; trace={events}"
+        assert h.process.poll() is not None
+        before=originals(h)
+        assert before["receipt"][0]["record"]["status"]==("running" if window=="uncommitted" else "completed")
+    finally:
+        if process.is_alive(): process.terminate()
+        await asyncio.to_thread(process.join,10)
+        trace.close()
+    assert not process.is_alive() and process.exitcode!=0
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    def forbidden(*args,**kwargs):
+        raise AssertionError("instance recovery signalled again or projected allocation")
+    callback._cleanup_sync=forbidden
+    h.allocations.mark_session_released=forbidden
+    handler=ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)
+    worker=RedisTaskWorker(h.inventory_queue,consumer="replacement-instance",reclaim_idle_ms=1,block_ms=5,handler=handler)
+    assert await worker.run_once()==(0 if window=="uncommitted" else 1)
+    assert originals(h)==before and (await h.manager.usage_snapshot())["global:all"]==1
+    assert [r.model_dump(mode="json") for r in await h.sessions.list(h.lease.session_id)]==sessions
+    rows=await h.store.list_target_queries(task.payload["task_id"],lease,namespace=h.prefix)
+    assert len(rows)==(1 if window=="uncommitted" else 0)
+    if rows:
+        assert rows[0]["result"]["absence_observation"]["scope"]=="browser_cleanup_process_instance_absence_only"
+    pending=await h.inventory_queue._client.xpending(h.inventory_queue.stream,h.inventory_queue.group)
+    assert pending["pending"]==(1 if window=="uncommitted" else 0)
+
+
+@pytest.mark.asyncio
+async def test_instance_callback_cancellation_keeps_original_unknown(browser_inventory):
+    h=browser_inventory
+    task=process_delivery(h)
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    entered=asyncio.Event()
+    async def cancelled_callback(lease):
+        await callback(lease)
+        entered.set()
+        await asyncio.Event().wait()
+    handler=ResourceCleanupTaskHandler(h.store,{"browser":cancelled_callback},manager=h.manager)
+    operation=asyncio.create_task(handler(task))
+    try:
+        await asyncio.wait_for(entered.wait(),10)
+    finally:
+        operation.cancel()
+        with pytest.raises(asyncio.CancelledError): await operation
+    assert h.process.poll() is not None
+    before=originals(h)
+    with pytest.raises(TaskDeferred):
+        await ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)(task)
+    assert originals(h)==before and (await h.manager.usage_snapshot())["global:all"]==1
+
+
+@pytest.mark.parametrize("change",[
+    {"schema_version":1},{"schema_version":True},{"schema_version":3},
+    {"browser_process_pid":None},{"browser_process_pid":True},{"browser_process_pid":"12"},
+    {"browser_process_created_at":None},{"browser_process_created_at":float("nan")},
+    {"browser_process_created_at":float("inf")},{"resource_type":"docker"},
+])
+def test_process_delivery_rejects_incompatible_or_malformed_scope(change):
+    payload=dict(schema_version=2,resource_type="browser",resource_id="scope",worker_id="owner",lease_token="private",
+        allocation_id="a"*32,external_resource_id="a"*32,browser_process_pid=12,browser_process_created_at=1.0)
+    with pytest.raises(ValueError):
+        ExpiredResourceLease.from_payload({**payload,**change})

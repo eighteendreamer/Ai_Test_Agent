@@ -17,7 +17,7 @@ from src.runtime.postgres_browser_allocation_store import PostgresBrowserAllocat
 from src.runtime.resource_lease_manager import ExpiredResourceLease
 from src.core.request_context import get_request_context
 from src.schemas.browser_cleanup_query import (BrowserResourceQueryObservation,BrowserResourceAbsenceObservation,
-    browser_allocation_fingerprint,browser_process_identities)
+    browser_allocation_fingerprint,browser_process_identities,browser_cleanup_process_records)
 from src.schemas.framework_approval import approval_value_hash
 
 LOGGER = logging.getLogger(__name__)
@@ -86,12 +86,13 @@ class BrowserResourceCleanup:
             return observation("identity_unavailable")
         rows=await self._allocations.get_many([lease.allocation_id],namespace=self._namespace)
         allocation=rows.get(lease.allocation_id)
-        if allocation is None or ExpiredResourceLease.from_payload(allocation["lease_record"])!=lease:
+        if allocation is None or ExpiredResourceLease.from_payload(allocation["lease_record"])!=lease.allocation_lease():
             return observation("allocation_identity_mismatch")
         if allocation["host_id"]!=self._host_id:
             return observation("host_mismatch")
         try:
-            reason=await asyncio.to_thread(self._query_sync,allocation)
+            records=browser_cleanup_process_records(allocation,lease)
+            reason=await asyncio.to_thread(self._query_sync,{**allocation,"processes":records})
         except psutil.Error as exc:
             return observation("query_failed",error_type=type(exc).__name__)
         current=(await self._allocations.get_many([lease.allocation_id],namespace=self._namespace)).get(lease.allocation_id)
@@ -101,10 +102,13 @@ class BrowserResourceCleanup:
         if reason!="processes_absent":
             return observation(reason)
         context=get_request_context()
-        proof=BrowserResourceAbsenceObservation(allocation_id=lease.allocation_id,lease_namespace=self._namespace,
+        targeted=lease.browser_process is not None
+        proof=BrowserResourceAbsenceObservation(schema_version=2 if targeted else 1,
+            scope="browser_cleanup_process_instance_absence_only" if targeted else "browser_bound_process_set_absence_only",
+            allocation_id=lease.allocation_id,lease_namespace=self._namespace,
             host_id=self._host_id,observer_worker_id=str(context.worker_id if context and context.worker_id else "cleanup"),
-            allocation_sha256=fingerprint,process_set_sha256=approval_value_hash(allocation["processes"]),
-            process_count=len(allocation["processes"]),observed_at=datetime.now(timezone.utc))
+            allocation_sha256=fingerprint,process_set_sha256=approval_value_hash(records),
+            process_count=len(records),observed_at=datetime.now(timezone.utc))
         return observation(reason,proof=proof)
 
     def _query_sync(self,allocation):
@@ -133,21 +137,23 @@ class BrowserResourceCleanup:
             raise ValueError("Native browser cleanup requires durable allocation identity")
         allocations = await self._allocations.get_many([lease.allocation_id], namespace=self._namespace)
         allocation = allocations.get(lease.allocation_id)
-        if allocation is None or allocation["host_id"] != self._host_id or any(
-            allocation["lease_record"].get(key) != getattr(lease, key)
-            for key in ("lease_token", "fencing_token", "resource_id", "resource_type")
-        ):
+        if (allocation is None or allocation["host_id"] != self._host_id
+            or ExpiredResourceLease.from_payload(allocation["lease_record"])!=lease.allocation_lease()):
             raise ValueError("Browser cleanup ownership or host does not match durable intent")
         if lease.external_resource_id and lease.external_resource_id != lease.allocation_id:
             raise ValueError("Browser external identity does not match allocation")
-        await asyncio.to_thread(self._cleanup_sync, allocation)
-        await self._allocations.mark_session_released(allocation)
+        if lease.browser_process is None:
+            await asyncio.to_thread(self._cleanup_sync, allocation)
+            await self._allocations.mark_session_released(allocation)
+        else:
+            await asyncio.to_thread(self._cleanup_sync,allocation,process_target=lease.browser_process)
 
-    def _cleanup_sync(self, allocation):
+    def _cleanup_sync(self, allocation, *, process_target=None):
         allocation_id = allocation["allocation_id"]
-        processes = {process.pid: process for marker, process in browser_processes(
+        processes = {} if process_target is not None else {process.pid: process for marker, process in browser_processes(
             namespace=self._namespace, host_id=self._host_id) if marker == allocation_id}
-        for record in allocation["processes"]:
+        records=[process_target.model_dump()] if process_target is not None else allocation["processes"]
+        for record in records:
             try:
                 process = psutil.Process(record["pid"])
                 if process.create_time() != record["created_at"]:
@@ -160,7 +166,7 @@ class BrowserResourceCleanup:
             except psutil.NoSuchProcess:
                 continue
         # Descendants are captured from validated parents, not from process names.
-        for process in list(processes.values()):
+        for process in list(processes.values()) if process_target is None else ():
             try:
                 processes.update({child.pid: child for child in process.children(recursive=True)})
             except psutil.NoSuchProcess:
@@ -174,12 +180,14 @@ class BrowserResourceCleanup:
                                     timeout=self._settings.orchestration.resource_browser_cleanup_timeout_seconds)
         if alive:
             raise TimeoutError("Browser processes did not exit after cleanup")
-        remaining = [p for marker, p in browser_processes(namespace=self._namespace, host_id=self._host_id)
-                     if marker == allocation_id]
+        remaining = (self._query_sync({**allocation,"processes":records})!="processes_absent"
+            if process_target is not None else [p for marker,p in browser_processes(
+                namespace=self._namespace,host_id=self._host_id) if marker==allocation_id])
         if remaining:
             raise RuntimeError("Browser allocation still has live processes; cleanup must retry")
         LOGGER.info("browser_process_cleanup_completed", extra={
             "allocation_id": allocation_id, "host_id": self._host_id, "process_count": len(processes),
+            "cleanup_scope":"process_instance" if process_target is not None else "allocation",
         })
 
     async def reconcile(self, manager):
@@ -194,10 +202,12 @@ class BrowserResourceCleanup:
                 LOGGER.warning("browser_inventory_unverified_resource", extra={"allocation_id": marker})
                 continue
             try:
-                identity = f"{process.pid}_{int(process.create_time() * 1000000)}"
+                created_at=process.create_time()
+                identity = f"{process.pid}_{int(created_at * 1000000)}"
             except psutil.NoSuchProcess:
                 continue
-            payload = {**allocation["lease_record"], "schema_version": 1, "task_type": "cleanup_task",
+            payload = {**allocation["lease_record"], "schema_version": 2, "task_type": "cleanup_task",
+                       "browser_process_pid":process.pid,"browser_process_created_at":created_at,
                        "task_id": f"task_browser_orphan_{marker}_{identity}", "cleanup_reason": "orphan_inventory",
                        "created_at": allocation["created_at"].isoformat()}
             if await manager.enqueue_orphan_cleanup(payload, stream=self._settings.orchestration.browser_cleanup_task_stream):
