@@ -14316,3 +14316,7 @@ readonly仍严格解析回执形状、原source／invocation／worker／attempt�
 19文件compileall、pip check（No broken requirements found）、reconcile CLI --help、Alembic heads（20261112_0009）、diff-check均实际exit0（static.json）。ruff／mypy未安装未运行，全量前后端／部署构建、真实供应商与其它领域Runner验收未跑。新格式上线要求0009及相应v2 provider读者先具备；本轮只对隔离测试schema迁移，不运行共享业务表upgrade，不启生产路由、不升级依赖或新增付费调用。原v1格式和缺新列仍只读兼容，不从历史缺字段补造完成范围／回执。
 
 交付映射：v4 A3／§10.1／证明仅授对应权限 → §278 → frozen completion scope／provider1-2双读与原格式serializer、原job同事务完成回执／唯一资格校验器、共同superseded规则、应用专用Saved claim与readonly分项状态、0009迁移、33新样本及共享真实夹具／原竞态注入同步 → 初7红、readonly／终态／源触发器红、真实ACK／取消／双强杀、首512＋3边界失败、87边界矩阵、518完整消费者、静态／冻结hash／限界资源审计 → 实现commit待回填。已验证的是原活owner正常完成和历史证明／分项权限边界；失权job的仅结算恢复资格／后继仍待，不能据补向量／副本把原失败改成功。完整A3、供应商unknown查询、其它资源／Runner、逐模式与E4继续保留，goal active；全项目仍粗估4–8周有效开发与验收，外部等待另计。
+
+### §278 提交后闭环
+
+21个本轮相关文件已实际提交 `46e86f6a5`（`【fix】按原应用证明原子结算用例向量任务`），提交前核完整diff／status／精确暂存及cached diff-check，未暂存原v3草稿／诊断日志，未推送／建PR。本段只回填实现commit。518完整回归、首512＋3证明权限边界失败、真实源触发器及所有红绿／夹具失败均保留；原完成回执与应用补偿分项权限明确分开，旧格式不补造完成证明。新增0009仅隔离迁移验收；失权job仅结算恢复／后继仍待，完整A3与全系统goal继续active，不把正常完成契约子步视为整体完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
