@@ -155,7 +155,8 @@ async def test_original_worker_journals_browser_absence_but_keeps_projection_and
     with pytest.raises(TaskDeferred):
         await handler(h.task)
     rows=await h.store.list_target_queries(task_id,h.lease,namespace=h.prefix)
-    assert len(rows)==1 and rows[0]["request"]["schema_version"]==3
+    assert len(rows)==1 and rows[0]["request"]["schema_version"]==5
+    assert approval_value_hash(rows[0]["request"]["original_receipt"])==rows[0]["request"]["original_receipt_sha256"]
     assert rows[0]["request"]["method"]=="psutil_allocation_pid_create_time"
     assert rows[0]["result"]["status"]=="absent" and rows[0]["result"]["absence_observation"]
     assert "lease_token" not in json.dumps(rows,default=str)
@@ -676,7 +677,8 @@ async def test_unknown_instance_queries_only_its_original_target_and_never_final
     with pytest.raises(TaskDeferred):
         await ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)(task)
     rows=await h.store.list_target_queries(task.payload["task_id"],lease,namespace=h.prefix)
-    assert len(rows)==1 and rows[0]["request"]["schema_version"]==4
+    assert len(rows)==1 and rows[0]["request"]["schema_version"]==6
+    assert approval_value_hash(rows[0]["request"]["original_receipt"])==rows[0]["request"]["original_receipt_sha256"]
     proof=rows[0]["result"]["absence_observation"]
     assert proof["schema_version"]==2 and proof["scope"]=="browser_cleanup_process_instance_absence_only"
     assert proof["process_count"]==1 and proof["process_set_sha256"]==approval_value_hash([

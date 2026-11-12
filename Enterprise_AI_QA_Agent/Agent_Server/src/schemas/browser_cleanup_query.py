@@ -2,9 +2,10 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel,ConfigDict,Field,FiniteFloat,TypeAdapter,field_validator,model_validator
+from pydantic import BaseModel,ConfigDict,Field,FiniteFloat,TypeAdapter,field_validator,model_validator,model_serializer
 
 from src.schemas.framework_approval import approval_value_hash
+from src.schemas.resource_cleanup_receipt import cleanup_snapshot,CLEANUP_RECEIPT_LEASE_FIELDS
 
 
 def browser_allocation_fingerprint(row):
@@ -32,8 +33,8 @@ def browser_cleanup_process_records(allocation,lease):
 
 
 class BrowserCleanupTargetQueryRequest(BaseModel):
-    model_config=ConfigDict(extra="forbid",frozen=True,strict=True)
-    schema_version:Literal[3,4]
+    model_config=ConfigDict(extra="forbid",frozen=True,strict=True,hide_input_in_errors=True)
+    schema_version:Literal[3,4,5,6]
     scope:Literal["resource_cleanup_target_query_only"]
     method:Literal["psutil_allocation_pid_create_time"]
     lease:dict[str,Any]
@@ -44,6 +45,7 @@ class BrowserCleanupTargetQueryRequest(BaseModel):
     process_set_sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
     process_count:int=Field(ge=0,strict=True)
     original_receipt_sha256:str=Field(pattern=r"^[0-9a-f]{64}$")
+    original_receipt:dict[str,Any]|None=None
 
     @field_validator("schema_version",mode="before")
     @classmethod
@@ -57,11 +59,25 @@ class BrowserCleanupTargetQueryRequest(BaseModel):
         if self.lease.get("resource_type")!="browser" or "lease_token" in self.lease:
             raise ValueError("Browser query has no original safe lease identity")
         targeted=self.lease.get("browser_process_pid") is not None or self.lease.get("browser_process_created_at") is not None
-        if (self.schema_version==4)!=targeted:
+        if (self.schema_version in {4,6})!=targeted:
             raise ValueError("Browser query version differs from its process target")
         if targeted:
             BrowserProcessIdentity(pid=self.lease.get("browser_process_pid"),created_at=self.lease.get("browser_process_created_at"))
+        if (self.schema_version>=5)!=(self.original_receipt is not None):
+            raise ValueError("Browser query version differs from its frozen receipt")
+        if self.original_receipt is not None:
+            snapshot=cleanup_snapshot(self.original_receipt)
+            if (snapshot.status not in {"running","failed"} or approval_value_hash(self.original_receipt)!=self.original_receipt_sha256
+                or any(snapshot.record.get(key)!=self.lease.get(key) for key in CLEANUP_RECEIPT_LEASE_FIELDS)):
+                raise ValueError("Browser query frozen receipt identity differs")
         return self
+
+    @model_serializer(mode="wrap")
+    def preserve_original_format(self,handler):
+        data=handler(self)
+        if self.schema_version<5:
+            data.pop("original_receipt",None)
+        return data
 
 
 class BrowserResourceAbsenceObservation(BaseModel):

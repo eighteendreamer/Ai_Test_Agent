@@ -14516,3 +14516,43 @@ close-command-shape.xml实际**14 passed／25.50秒**，普通handle错误保持
 本子步9个相关文件已提交 `48b738ffb`（`【fix】统一显式浏览器关闭以阻止未知清理重派`）。提交前核status／完整diff与暂存范围，staged-audit.json验证精确9文件且暂存等于审阅工作区，cached diff-check通过；原v3草稿及诊断日志未暂存，无推送／PR。提交后post-commit.json核44份文件hash与最终测试冻结相同，HEAD内容与实测源码一致。本段仅回填实现commit，不改写首429／最终443、143skip／1warning、所有真实红测、夹具失败或录制证据范围纠正。
 
 已提交且验证的是显式关闭入口统一、原回执权限及范围隔离；未提交仍仅原v3草稿／诊断日志。下一步继续完整浏览器生命周期封闭、并发在途查询历史及Session／录制持久恢复边界，再推进其它Runner／供应商unknown、逐模式和E4／F。整体goal保持active，不把本子步当作完整A3或全系统完成；全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+## §284 A3／§10.1／§10.2：在途查询的冻结原件与正常结果迁移证明
+
+续接§283 `48b738ffb`／`e5ec756d6`，上一goal轮有实际代码／验证／提交，为进展。本轮Git仅原v3草稿和日志，读v4证明范围、Browser query3／4、原handler及cleanup receipt领取／finish／readonly、既有case completion／settlement receipt；初始空闲1560064 KiB。继续使用既有PG／Redis和本轮独有marker helper，未启停服务／容器、未启动Chromium或新增供应商请求。当前草稿未提交，完整A3及全系统范围不变。
+
+query-history-red.xml实际**8 failed／15.86秒**：真实异步owner先领取并暂停，另一观察者提交query后owner才信号／完成或报错；whole与instance、requested与recorded、completed与failed全组合均不能补记／读取历史，报Persisted cleanup query identity differs。根因是请求冻结整张running回执摘要，但读／写result时重算当前可变回执，合法状态和时间戳变化被误当原身份漂移。不是忽略messages或忽略动态字段能解决，缺少冻结事实和合法迁移证据。
+
+参考位置 → 问题 → 采用：原case_embedding_completion／case_embedding_settlement的来源摘要、自校验回执及同事务postimage，§282 cleanup的原owner／attempt和结果事务 → 查询原件与可变结果混在一份live row → 新Browser query5／6保存安全完整原回执及摘要，旧3／4原JSON serializer与严格校验保留；原finish同事务追加result_commit，绑定完整running原件、完整结果摘要、task／worker／attempt和结果状态，读者验证原件与postimage，不从历史presence／absence授重发／quota／业务成功权。复用原receipt JSON与query表，无新队列／调度层或依赖。仅新查询有足够材料支持后续正常迁移；缺材料的旧格式不反推或补造历史。
+
+初实现query-history-first.xml实际**8 passed／15.16秒**；随后query-origin-red.xml实际**6 failed／8 deselected／12.45秒**：将worker／attempt和结果摘要／自摘要一致重算后，history／claim／readonly仍接受来源重绑。补原running快照材料及摘要与worker／attempt一致约束，结果回执必须核所有原不可变字段，不能只信自摘要。当前五完整模块回归中，后续SQL触发器／ACK／强杀、旧格式边界与最终消费者另记；不沿用首8或§283的443当作本轮最终源码通过。浏览器启动封闭、监督退出、Session／录制共同恢复、其它Runner／供应商unknown、逐模式及E4／F均继续保留，goal active。
+
+history-boundary-first.xml实际**187 passed／5 failed／211.88秒**，五完整模块共192：四项仍断言新writer写3／4，已按版本契约同步精确5／6并新增完整snapshot摘要断言；另一项原“多个历史回执必须ambiguous”负例因新增proof校验先报malformed，调整共同operation读取的诊断优先级，仍先拒绝歧义而不挑terminal，未削弱原负例。新result-format-red.xml实际**6 failed／1 passed／12.31秒**：三种畸形record导致AttributeError，删掉proof后claim／completed／readonly又当legacy完成；history本身已拒绝。明确新claim record格式2与必须结果证明，旧无标记原件仍按legacy读，畸形数据按ValueError／drifted可见而非吞程序错误；正常finish和Docker observed-absence复用_commit_result，分别以adapter_return／docker_absence_query限定合法record变化，failed恢复不改原件。
+
+history-boundary-second.xml实际**199 passed／218.53秒**，上述五完整模块加新结果模块7，无skip／deselect。扩四个真实PG BEFORE UPDATE触发器在proof追加时改摘要／删proof／降级格式／换原worker，事务应回滚到原running；增加bool／字符串／null／格式降级与禁止私有字段入snapshot。history-legacy-first.xml实际**36 passed／2 failed／66.37秒**：旧3／4在新finish确实保存了原running原件时仍被拒读。此处修正初始“旧格式一概保留错误”的过窄边界：只要真实result_commit保留的原件摘要与旧query原摘要完全一致，就有材料可验证；缺材料的旧结果依然拒绝，不按当前row反推历史。新旧查询统一frozen_cleanup_query_receipt规则：完全相同当前原件，或同事务result_commit内完全相同原件，且请求已带快照时还须逐字段相等，不忽略状态／时间字段，不复制恢复分支。
+
+snapshot-privacy-red.xml实际**3 failed／16 deselected／10.91秒**：新snapshot／commit／query的Pydantic异常字符串回显受控私有输入。查固定环境`pydantic/config.py`的hide_input_in_errors官方源码后，三个新涉及原件的模型均设该既有能力，保留异常及字段错误，不输出输入正文；没有升级依赖。history-legacy-green.xml实际**41 passed／70.17秒**（history22＋result19）无skip／deselect，覆盖真实旧3／4原JSON精确读写、可证结果后的历史读取、无proof旧终态明确拒绝、新格式降级拒绝、SQL postimage与隐私文本边界。正常结果提交追加结构化resource_cleanup_result_committed日志，不输出snapshot／proof正文。之后新增两个真实独立Worker在同一SQL事务proof追加前／后强杀，当前六完整模块重跑中，结果另记；41不代表新增窗口已通过。
+
+history-windows.xml实际**221 passed／256.43秒**，六完整模块为result19／history24／browser64／Docker query53／worker54／receipt identity7。新增两例真实RedisTaskWorker自己领取原PEL，父进程在原owner暂停时存query，owner实际清理marker helper／投影Session后，在结果事务第一个UPDATE之后、proof追加之前，或proof追加之后但SQL COMMIT之前分别停住并强杀；PG整笔回滚到同一running原件，原query历史精确不变。后继Worker只补新的absence查询，原PEL和配额保持pending，不再次signal、不补造completed。强杀的是本轮自有Python进程，未杀PG／Redis／非本轮进程；Session投影已提交不等于原cleanup结果已提交，未把该窗口当作完整恢复。
+
+进一步逐个核对终态提前返回，terminal-reader-red.xml实际**6 failed／19 deselected／15.48秒**：缺proof或digest坏时，begin_target_query先返回None、空history直接返回[]、Docker completed absence分支直接返回False，均未核原证明。为避免三处再堆局部判断，统一_receipt的默认权威读取先验result_commit；只有原结果事务内部尚在写proof的临时postimage和只读诊断分类显式读取raw，所有正常／恢复消费共用同一validator。terminal-reader-green.xml实际**56 passed／97.23秒**（result25＋history24＋原receipt identity7），六个原红测、旧格式、SQL触发器与双事务强杀均重跑通过，无skip／deselect。现冻结47文件，准备27完整消费者最终回归；不拿221或56代替最终源码验收。
+
+### §284 后续范围核查与最终源码重验
+
+首轮27完整消费者consumers-first.xml实际**492 passed／143 skipped／1 warning／618.06秒**，47文件冻结一致；audit-first.json实际通过，本轮资源无残留、共享原件和宽清单不变。此轮运行期间，额外scope诊断曾使用互不相同的隔离fixture，二者均结束后才做审计。该结果保留为首轮源码证据，不替代下面追加修复后的验收。
+
+继续核Docker缺席证明的无lease历史completed读者，新增test_cleanup_absence_commit_scope的真实PG＋受控absence DTO六项：改写container_id或allocation_id后同时重算结果／自摘要，absence-scope-red.xml实际**2 failed／4 passed／11.78秒**；带原lease的claim和readonly已拒绝，但只传task／allocation的completed仍返回True。根因是共同result validator只核absence作用域，未把两个目标ID绑定到冻结原record。最小补齐_result_record_matches的原external_resource_id／allocation_id比较，全部读者继续共用该规则，未新增恢复分支。absence-scope-green.xml实际exit0：**6 passed／10.42秒**，未skip／deselect。仅验证PG结果证明与DTO目标范围，没有连接Docker daemon或执行容器操作，不冒称真实Docker验收。
+
+为避免沿用修复前结果，重新冻结48份源码／测试，完整28模块加入新scope模块，当前最终消费者重跑中。刷新后的48文件compileall、pip check、cleanup CLI --help、Alembic heads（20261112_0010）、git diff-check均实际exit0；ruff／mypy未安装未运行，未安装／升级依赖。最终消费者、资源审计与提交映射在后文追加；143项环境门仍明确保留，整体goal继续active。
+
+### §284 最终验证、格式兼容与交付范围
+
+工作目录Agent_Server，六flags RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS实际均设1，PYTHONPATH为`.codex-logs/d284`绝对目录和项目工作目录。刷新freeze后，实际命令 `$consumerModules=Get-Content -LiteralPath .codex-logs/d284/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -q -rs --tb=short --junitxml=.codex-logs/d284/consumers.xml` exit0：**498 passed／143 skipped／1 warning／629.79秒**（JUnit 629.798秒），无fail／deselect。完整28模块为新absence scope6、history24、result commit25及§283原25模块，逐模块收集数6／24／25／14／26／12／11／27／7／64／53／54／27／3／3／99／32／1／3／7／3／21／2／9／32／52／3／21。新增55项全部实际执行；早先8／199／41／221／56／首492及定向6有重叠，不相加，不拿修复前绿色替代当前源码。
+
+143 skip仍为84个Docker flag联绑项（含1个allocation DB旧flag联绑）、43个真实Chromium、13个正式用例MySQL／PG／RustFS／规划、2个生产API／CLI、1个MySQL pool。1 warning仍是Starlette TestClient引用弃用anyio.abc.BlockingPortal，没有压制／升级。未设置这些额外环境flags，未启停服务／容器、未启动Chromium或真实供应商／付费／未授权目标请求。真实PG／Redis、独立Worker与nonce marker helper、受控absence DTO／Playwright handle的证据分别成立，不能把DTO说成真实Docker或将helper说成Chromium。源messages／正式结果与框架投影消费者断言保留；完整前后端／部署构建、其它Runner／逐模式真实供应商／E4验收未在本轮运行。
+
+`& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d284/static_checks.py`实际exit0，48文件compileall、pip check（No broken requirements found）、cleanup CLI --help、Alembic heads（20261112_0010）与diff-check输出保存在static.json；ruff／mypy未安装未运行。`& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d284/audit.py`实际exit0，48文件hash与最终回归前完全一致。自有fixture表／函数／schema、Redis keys／索引均0，84个graph harness身份无残留；未归属宽清单仍206表／1schema／42key完全相同。共享cleanup receipt12／query0、Docker allocation0、Browser allocation1、Session resource0、recording1整行摘要不变。未知9月诊断stream仍1条、首末ID1790688994314-0，未删除。无其它Python进程，Memgraph `b307d38bb515`和bigdata-major `e09812135a09`仍原ID／Up 2 days。v3草稿hash仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`；不将限界审计说成全库无历史残留，诊断日志不提交。
+
+跨边界引用已搜索BrowserCleanupTargetQueryRequest／cleanup_query_request_adapter／original_receipt_sha256／receipt_schema_version及所有raw读取。query3／4保持原JSON精确双读，query5／6冻结原件；legacy terminal不补造proof，确有同事务保留原件的旧query仍按共同规则可读。新claim record2要求正常结果证明，新旧finish沿同一结果事务；默认_receipt及operation／completed／readonly／query读者共用校验，只在同事务临时postimage和诊断分类显式raw。没有新增表／列／迁移、依赖或调度层。新JSON写者上线前仍须全部相关读者／Worker具备新格式能力，不允许回滚到不识别格式的写者处理存量；本轮只提交源码，不部署或开启生产写路由。
+
+交付映射：v4 A3／§10.1／§10.2 → §284 → 共同CleanupReceiptSnapshot／CleanupResultCommit／冻结来源规则、新旧Browser query schema、PostgresResourceCleanupStore同事务结果证明及权威读者、3新模块55项／原query契约和白名单 → 真实并发8红、来源6红、格式6红／1绿、旧格式2红、隐私3红、终态读者6红、scope2红／4绿、SQL触发器及双独立事务强杀，最终498＋143skip＋1warning、48hash／静态／限界审计 → 实现commit待回填。已验证范围是合法owner结果迁移后的在途历史可读、原权限与目标不重绑、半事务不产生完成权；浏览器完整启动封闭／监督退出、Session／录制缺失投影与持久恢复、旧PEL／历史unknown收敛仍待。其它资源／Runner与供应商unknown、B/C剩余故障、逐模式质量与E4／F继续保留，整体goal active，不把本子步当作完整A3或全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
