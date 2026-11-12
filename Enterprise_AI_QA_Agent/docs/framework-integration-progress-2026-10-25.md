@@ -14510,3 +14510,9 @@ close-command-shape.xml实际**14 passed／25.50秒**，普通handle错误保持
 `& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d283/audit.py`实际exit0：44份源码hash与冻结一致；browser_query receipt／allocation／Session／recording／event／query派生表、相关函数及原cleanup fixture表／函数、Redis精确fixture keys／索引均无残留，84个graph harness捕获身份无残留。宽清单206表／1schema／42key和共享cleanup receipt12／query0、Docker allocation0、Browser allocation1、Session resource0、recording1完整行摘要前后不变；未知9月诊断stream仍1条且首末ID1790688994314-0，保留不删。不存在其它Python进程，Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍原ID／Up 2 days，无启停。v3草稿hash仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。限界资源审计不代表整机所有历史对象清空；诊断XML／脚本／audit不提交。
 
 交付映射：v4 A3／§10.1／§10.2 → §283 → 原ResourceCleanupTaskHandler.execute共同核心、BrowserResourceManager显式关闭资格、BrowserResourceCleanup受限handle回调、MCP本地／一次性入口与CLI显式命令、原会话锁内allocation复核、两新测试模块40项及白名单 → manager四红／MCP四红／替身构造失败与真实handle竞态红／CLI十三红、取消／三ACK／三独立强杀／Session录制范围校验，最终443＋143skip＋1warning、静态／44hash／资源审计 → 实现commit待回填。已验证且可提交的是显式浏览器关闭入口与Stream恢复共用原回执，未知不重发、completed不重关、新owner及实例权限隔离；完整启动封闭、监督退出、Session／录制缺失投影与独立持久回执恢复、旧PEL／历史unknown收敛仍待。其它资源／Runner与供应商unknown、B/C剩余故障、逐模式质量、E4／F继续保留，未以本子步宣称A3或全系统完成。整体goal active；全项目仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §283 提交后闭环
+
+本子步9个相关文件已提交 `48b738ffb`（`【fix】统一显式浏览器关闭以阻止未知清理重派`）。提交前核status／完整diff与暂存范围，staged-audit.json验证精确9文件且暂存等于审阅工作区，cached diff-check通过；原v3草稿及诊断日志未暂存，无推送／PR。提交后post-commit.json核44份文件hash与最终测试冻结相同，HEAD内容与实测源码一致。本段仅回填实现commit，不改写首429／最终443、143skip／1warning、所有真实红测、夹具失败或录制证据范围纠正。
+
+已提交且验证的是显式关闭入口统一、原回执权限及范围隔离；未提交仍仅原v3草稿／诊断日志。下一步继续完整浏览器生命周期封闭、并发在途查询历史及Session／录制持久恢复边界，再推进其它Runner／供应商unknown、逐模式和E4／F。整体goal保持active，不把本子步当作完整A3或全系统完成；全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
