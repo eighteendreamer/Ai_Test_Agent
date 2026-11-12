@@ -102,3 +102,22 @@ class MemoryEmbeddingBackfillOperation(BaseModel):
 class MemoryEmbeddingBackfillWork:
     operation: MemoryEmbeddingBackfillOperation
     may_invoke: bool
+
+
+class MemoryEmbeddingBackfillReconciliation(BaseModel):
+    """A scoped observation, without provider material or execution authority."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["memory_embedding_backfill_only"] = "memory_embedding_backfill_only"
+    operation_id: str
+    observed_at: datetime
+    snapshot_id: str
+    memory_id: str | None = None
+    source_updated_at: datetime | None = None
+    operation_status: Literal["invoking", "completed", "unknown", "unavailable"] | None = None
+    status: Literal["not_recorded", "unknown", "unavailable", "response_saved", "applied", "drifted"]
+    reason_code: Literal["operation_not_recorded", "provider_effect_unknown", "embedding_configuration_unavailable",
+        "provider_response_recorded", "applied_row_verified", "source_missing", "source_changed",
+        "source_embedded_without_application_receipt", "applied_row_drifted"]
+    response_recorded: bool = False
+    automatic_replay_allowed: Literal[False] = False

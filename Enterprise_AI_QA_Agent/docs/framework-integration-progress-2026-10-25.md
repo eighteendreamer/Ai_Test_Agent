@@ -13864,3 +13864,25 @@ TDD 第一真实 PG 样本 `unknown-red.xml` 为 **1 failed／11.13秒**：同�
 `.codex-logs/d264/final-audit.json` 实际核10文件与回归前SHA256完全一致、逐XML测试数及结果。定向 `python -m compileall -q`（5个变更生产文件、3个变更测试及未改Redis／formatter）、`python -m pip check`（No broken requirements found）、`python -m src.cli.backfill_memory_embeddings --help`、`git diff --check` 全exit0；ruff/mypy均未安装、未运行，全量前后端／部署构建未运行。首次审计脚本仅在查表LIKE字面量的百分号被驱动误当占位符时exit1，改参数绑定后审计exit0；未改产品代码或重跑测试取绿。最终自有backfill_receipt表零遗留、Python/pytest进程为空；原共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09` 运行状态不变，未启动／停止容器。v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，日志和草稿均不提交。
 
 交付映射：v4 A3／H06／§10.1 → §264 → maintenance schema／PG operation store／原向量写者／MemoryRuntimeService／协议与3测试、route-controls → 真实红绿、三个独立producer强杀、14完整模块分批145＋90通过及上述静态审计 → 实现commit提交后回填。Redis null原失败根因待独立查证；授权补偿、page／副本／资源／Runner、部署及逐模式出口未完成，完整goal继续active。
+
+### §264 提交后闭环
+
+11个相关文件已提交 `ba7c77965`（`【fix】持久化普通Memory回填的请求与响应回执`）。提交前已核完整diff／精确暂存名单及cached diff-check；提交后仅原v3草稿与诊断日志未提交，不推送／建PR。上述145＋90为本步最终字节的两批完整模块回归，首轮Redis null失败仍保留，不宣称整体A3完成。
+
+## §265 A3／§10.1：普通 backfill 的单快照只读对账出口
+
+续接 §264 `ba7c77965`。参考位置 → 问题 → 采用方式：现有 `FrameworkMessageDiagnostics._inspect`／`PostgresFrameworkModelCalls.root_activity_intervals` 的首语句 REPEATABLE READ READ ONLY 与 §264 原件读者 → 原 raw get 端口不能直接表达“缺记录不等于未发送”、响应保存与物理应用的区别，也缺独立只读维护入口 → 沿原 PG operation store 共用 read／source校验／row_hash，在单一只读snapshot生成安全观察报告，独立CLI只读取、不初始化服务、不配置模型、不调用provider。不增加task／调度／补偿／重发分支。
+
+开始前已读上述调用链、原CLI／Settings嵌套环境约定、Turn Memory reconciliation及完整回执测试。真实红测 `read-only-red.xml` 为 **2 failed／27 deselected／7.06秒**：无ledger样本因缺 `reconcile_embedding_backfill` 端口失败，独立CLI因模块不存在exit1；不是连接／环境失败。最小接入后 `read-only-green.xml` **9 passed／20 deselected／8.35秒**，有意选择不称全模块；新测试仍逐行比较两张自有表的完整to_jsonb原件，缺ledger前后均不存在，不以预览创建维护表。
+
+新增 transient `MemoryEmbeddingBackfillReconciliation`、PG store／协议只读端口和 `src.cli.reconcile_memory_embeddings`。status区分 not_recorded／unknown／unavailable／response_saved／applied／drifted，报告原operation status、源Memory ID／revision、snapshot与观测时间，automatic_replay_allowed恒false；不带正文、向量、response或nonce，CLI异常只输出操作与类型。缺表／缺回执不声称未调用；applied校物理摘要，源不存在／变化／无applied回执却有向量／应用后漂移只报告事实，无效JSON/索引身份仍拒绝，不覆写历史。
+
+新增真实PG并发观察：在同一snapshot已读receipt后，以另一连接修改源行；原观察仍应校验原applied行，下一观察才见drifted，并实际检查事务read_only=on／isolation=repeatable read。独立CLI进程使用自有表／显式PG环境，将MySQL端口设1证明不依赖模型配置库；读前后完整原件、provider计数不变。当前七个完整消费者文件已启动，终态及静态审计待后续追加；本步尚未提交。其范围仅维护对账观察，不授予unknown／unavailable重试或provider查询能力，page／副本／资源／Runner补偿、双制品E4和整体goal仍待完成。
+
+### §265 完整回归、静态与交付审计
+
+在Agent_Server实际运行 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_memory_embedding_backfill_receipts.py tests/test_memory_embedding_runtime.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py -q -rs --tb=short --junitxml=.codex-logs/d265/consumers.xml`，实际exit0：**81 passed／44.39秒**，无skip／deselect；逐XML为33／12／2／9／9／3／13。新源漂移、无应用回执却已有向量、missing source、invalid original和并发单快照均包含在33项内；三个原producer强杀窗口也在完整文件重新实际执行。此批不覆盖§264的其它7完整模块，未以历史145＋90替代本步完整范围；本步仅新增只读消费路径，未再改backfill provider／应用写者。
+
+`.codex-logs/d265/audit.json` 为运行后SHA256与XML审计（不冒称预先freeze）。6个变更生产／测试文件的 `python -m compileall -q`、`python -m pip check`、`python -m src.cli.reconcile_memory_embeddings --help`、`git diff --check` 全exit0；ruff/mypy缺失未运行、全量前后端及部署构建未运行。自有backfill_receipt表零遗留、Python/pytest进程为空；两个原共享容器ID／状态不变，无启停。v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不提交草稿／日志，不推送／建PR。
+
+交付映射：v4 A3／§10.1 → §265 → read model／原operation store和PG端口／MemoryStoreProtocol／独立CLI／原完整回执测试／route-controls → 两真实红测、9目标绿、81完整消费者、单快照与独立CLI及静态审计 → 实现commit提交后回填。§264原Redis null失败仍未查明；本步仅对账，不解决供应商侧未知效果或授权补偿，A3与整体goal继续active，整体粗估仍4–8周有效开发及验收、外部等待另计。

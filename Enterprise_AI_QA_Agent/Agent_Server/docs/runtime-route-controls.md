@@ -864,6 +864,21 @@ unavailable，均不自动重发。completed response 遇源漂移保留原件�
 供应商调用。§264 保留首轮 Redis vector_distance=None 的既有消费者失败及后续未再现
 结果，未将该异常宣称修复。page Memory、副本／资源／Runner 补偿和完整 A3 仍未完成。
 
+§265 增加独立只读维护命令，工作目录 `Agent_Server`：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.reconcile_memory_embeddings --operation-id <原operation-id>
+```
+
+命令不调用 initializer／模型配置／provider，只在单一 PostgreSQL `REPEATABLE READ
+READ ONLY` snapshot 读取该回执与对应物理行。输出明确区分 not_recorded、unknown、
+unavailable、response_saved、applied、drifted，并携带观测时间／snapshot、源 Memory ID／
+revision；不输出正文、向量、响应原件或 invocation nonce。无 ledger／无 operation 只表示
+not_recorded，不能当作从未发送；applied 必须核原物理摘要，响应存在不代替行已应用。
+源缺失／变化、无 applied 回执的已嵌入行和应用后漂移均只报告 drifted；无效原件拒绝，
+不修改或补写。所有结果的 automatic_replay_allowed 固定 false；此只读观察不能授权
+重试、补偿或覆盖，仍不是供应商侧查询、公开 API/UI 或旧CLI混跑／E4验收。
+
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 
 `ControlledCaseSettlements.ensure_recovery(delivery, capabilities=...)` 复用 §199–200

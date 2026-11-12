@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
+from datetime import datetime, timezone
+import json
 import multiprocessing
+import os
+import subprocess
+import sys
 from threading import Barrier
 from types import SimpleNamespace
 from uuid import uuid4
@@ -405,3 +410,145 @@ async def test_outcome_formatter_preserves_operation_identity_without_private_ma
     assert expected_id in rendered
     assert record.status == ("unavailable" if unavailable else "unknown")
     assert "private-log-source" not in rendered and "private-provider-outcome-unobserved" not in rendered
+
+
+def physical_backfill_rows(h):
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        rows = {}
+        for table in (h.settings.database.postgres_memory_table, h.store._embedding_operations.table):
+            cur.execute("SELECT to_regclass(%s) AS relation", (table,))
+            if cur.fetchone()["relation"] is None:
+                rows[table] = None
+                continue
+            cur.execute(f"SELECT to_jsonb(original) AS record FROM {table} original ORDER BY 1")
+            rows[table] = cur.fetchall()
+        return rows
+
+
+@pytest.mark.asyncio
+async def test_backfill_reconciliation_without_ledger_does_not_initialize_or_grant_replay(memory_backfill):
+    h = memory_backfill
+    point = await h.store.write(MemoryWriteRequest(content="private-not-recorded-source"))
+    operation_id = backfill_operation_id(point.id, point.updated_at)
+    before = physical_backfill_rows(h)
+    report = await h.store.reconcile_embedding_backfill(operation_id)
+    assert report.status == "not_recorded" and report.reason_code == "operation_not_recorded"
+    assert report.operation_id == operation_id and report.memory_id is None
+    assert report.automatic_replay_allowed is False
+    assert report.snapshot_id and report.observed_at.tzinfo is not None
+    assert physical_backfill_rows(h) == before
+    assert before[h.store._embedding_operations.table] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["invoking", "unknown", "unavailable", "response_saved", "applied", "drifted", "source_missing",
+    "source_changed", "source_embedded_without_application_receipt"])
+async def test_backfill_reconciliation_reads_original_receipt_without_writes(memory_backfill, phase):
+    from src.schemas.memory_embedding_backfill import MemoryEmbeddingResponse
+
+    h = memory_backfill
+    point = await h.store.write(MemoryWriteRequest(content="private-reconciliation-source"))
+    work, = await h.store.prepare_embedding_backfill([point])
+    operation = work.operation
+    if phase != "invoking":
+        update = {"status": phase if phase in {"unknown", "unavailable"} else "completed",
+            "completed_at": datetime.now(timezone.utc)}
+        if update["status"] == "completed":
+            result = await Provider().embed_texts(["private-reconciliation-source"])
+            update["response"] = MemoryEmbeddingResponse.from_result(result, 0)
+        else:
+            update["error_type"] = "ConnectionError" if phase == "unknown" else "EmbeddingConfigurationUnavailable"
+        operation = operation.model_copy(update=update)
+        await h.store.record_embedding_backfill_outcomes([operation])
+    if phase in {"applied", "drifted"}:
+        await h.store.apply_embedding_backfill([operation])
+    if phase in {"drifted", "source_missing", "source_changed", "source_embedded_without_application_receipt"}:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            if phase == "source_missing":
+                command = "DELETE FROM {table} WHERE id=%s"
+            elif phase == "source_embedded_without_application_receipt":
+                command = "UPDATE {table} SET embedding='[0,1]'::vector WHERE id=%s"
+            else:
+                command = "UPDATE {table} SET content='physical drift' WHERE id=%s"
+            cur.execute(command.format(table=h.settings.database.postgres_memory_table), (point.id,))
+    before = physical_backfill_rows(h)
+    report = await PostgresVectorMemoryStore(h.settings).reconcile_embedding_backfill(operation.operation_id)
+    expected = "unknown" if phase == "invoking" else "drifted" if phase.startswith("source_") else phase
+    assert report.status == expected and report.memory_id == point.id
+    if phase.startswith("source_"):
+        assert report.reason_code == phase
+    assert report.operation_status == operation.status and report.automatic_replay_allowed is False
+    assert report.response_recorded is (operation.response is not None)
+    assert report.snapshot_id and report.observed_at.tzinfo is not None
+    encoded = report.model_dump_json()
+    assert "private-reconciliation-source" not in encoded and operation.invocation_id not in encoded
+    assert '"vector"' not in encoded and '"response"' not in encoded
+    assert physical_backfill_rows(h) == before
+
+
+@pytest.mark.asyncio
+async def test_backfill_reconciliation_cli_is_read_only_in_an_independent_process(memory_backfill):
+    h = memory_backfill
+    point = await h.store.write(MemoryWriteRequest(content="private-cli-source"))
+    provider = Provider(unknown=True)
+    with pytest.raises(ConnectionError):
+        await MemoryRuntimeService(h.store, embedding_runtime_service=provider).backfill_missing_embeddings(execute=True)
+    operation_id = backfill_operation_id(point.id, point.updated_at)
+    before = physical_backfill_rows(h)
+    environment = {**os.environ, "DATABASE__POSTGRES_MEMORY_TABLE": h.settings.database.postgres_memory_table,
+        "DATABASE__MYSQL_PORT": "1", "PYTHONIOENCODING": "utf-8"}
+    for key in ("host", "port", "user", "password", "database"):
+        environment["DATABASE__POSTGRES_" + key.upper()] = str(getattr(h.settings.database, "postgres_" + key))
+    result = await asyncio.to_thread(subprocess.run,
+        [sys.executable, "-m", "src.cli.reconcile_memory_embeddings", "--operation-id", operation_id],
+        env=environment, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    report = json.loads(result.stdout)
+    assert report["status"] == "unknown" and report["operation_id"] == operation_id
+    assert report["automatic_replay_allowed"] is False
+    assert "private-cli-source" not in result.stdout + result.stderr
+    assert len(provider.calls) == 1 and physical_backfill_rows(h) == before
+
+
+@pytest.mark.asyncio
+async def test_backfill_reconciliation_uses_one_read_only_snapshot_during_concurrent_change(memory_backfill, monkeypatch):
+    h = memory_backfill
+    point = await h.store.write(MemoryWriteRequest(content="snapshot source"))
+    await MemoryRuntimeService(h.store, embedding_runtime_service=Provider()).backfill_missing_embeddings(execute=True)
+    operation_id = backfill_operation_id(point.id, point.updated_at)
+    original_read = h.store._embedding_operations.read
+
+    def read_then_change(cur, selected_id, **kwargs):
+        receipt = original_read(cur, selected_id, **kwargs)
+        cur.execute("SHOW transaction_read_only")
+        assert cur.fetchone()["transaction_read_only"] == "on"
+        cur.execute("SHOW transaction_isolation")
+        assert cur.fetchone()["transaction_isolation"] == "repeatable read"
+        with postgres_connect(h.settings) as conn, conn.cursor() as writer:
+            writer.execute(f"UPDATE {h.settings.database.postgres_memory_table} SET summary='concurrent drift' WHERE id=%s", (point.id,))
+        return receipt
+
+    with monkeypatch.context() as concurrent:
+        concurrent.setattr(h.store._embedding_operations, "read", read_then_change)
+        snapshot = await h.store.reconcile_embedding_backfill(operation_id)
+    assert snapshot.status == "applied"
+    next_snapshot = await h.store.reconcile_embedding_backfill(operation_id)
+    assert next_snapshot.status == "drifted" and next_snapshot.reason_code == "applied_row_drifted"
+    assert next_snapshot.automatic_replay_allowed is False
+
+
+@pytest.mark.asyncio
+async def test_backfill_reconciliation_rejects_invalid_original_without_overwriting(memory_backfill):
+    h = memory_backfill
+    point = await h.store.write(MemoryWriteRequest(content="invalid-original-source"))
+    work, = await h.store.prepare_embedding_backfill([point])
+    operation = work.operation
+    forged = operation.model_copy(update={"memory_id": "foreign-memory",
+        "operation_id": backfill_operation_id("foreign-memory", operation.source_updated_at)})
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {h.store._embedding_operations.table} SET record=%s::jsonb WHERE operation_id=%s",
+            (forged.model_dump_json(), operation.operation_id))
+    before = physical_backfill_rows(h)
+    with pytest.raises(ValueError, match="index differs"):
+        await h.store.reconcile_embedding_backfill(operation.operation_id)
+    assert physical_backfill_rows(h) == before

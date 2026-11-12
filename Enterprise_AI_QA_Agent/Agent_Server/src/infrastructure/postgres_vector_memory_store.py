@@ -262,6 +262,23 @@ class PostgresVectorMemoryStore:
             })
             raise
 
+    async def reconcile_embedding_backfill(self, operation_id):
+        def read():
+            with self._connect() as conn, conn.cursor() as cur:
+                return self._embedding_operations.reconcile(cur, operation_id)
+        try:
+            report = await asyncio.to_thread(read)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_embedding_backfill_reconciliation_rejected", extra={
+                "operation_id": operation_id, "error_type": type(exc).__name__, "automatic_replay": False,
+            })
+            raise
+        LOGGER.info("memory_embedding_backfill_reconciliation_read", extra={
+            "operation_id": operation_id, "memory_id": report.memory_id, "status": report.status,
+            "reason_code": report.reason_code, "automatic_replay": False,
+        })
+        return report
+
     async def apply_embedding_backfill(self, operations):
         items = [(operation.memory_id, operation.response.vector, operation.response.metadata()) for operation in operations]
         try:

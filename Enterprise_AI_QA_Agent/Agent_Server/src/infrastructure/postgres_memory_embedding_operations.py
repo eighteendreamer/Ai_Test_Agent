@@ -15,7 +15,7 @@ from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.memory import MEMORY_EMBEDDING_OPERATION_ID_KEY
 from src.schemas.memory_embedding_backfill import (
-    MemoryEmbeddingBackfillOperation, MemoryEmbeddingBackfillWork,
+    MemoryEmbeddingBackfillOperation, MemoryEmbeddingBackfillWork, MemoryEmbeddingBackfillReconciliation,
     backfill_input_sha256, backfill_operation_id,
 )
 
@@ -73,6 +73,39 @@ class PostgresMemoryEmbeddingOperations:
             != (operation.operation_id, operation.memory_id, ensure_utc_datetime(operation.source_updated_at))):
             raise ValueError("Backfill operation index differs from its recorded source identity")
         return operation
+
+    def reconcile(self, cur, operation_id):
+        # Same first-statement snapshot contract as FrameworkMessageDiagnostics.
+        # Catalog absence is an observation, never evidence that old I/O did not occur.
+        cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        cur.execute("SELECT transaction_timestamp() AS observed_at, pg_current_snapshot()::text AS snapshot_id")
+        observation = cur.fetchone()
+        original = self.read(cur, operation_id) if self.exists(cur) else None
+        if original is None:
+            return MemoryEmbeddingBackfillReconciliation(**observation, operation_id=operation_id,
+                status="not_recorded", reason_code="operation_not_recorded")
+        cur.execute(f"SELECT *,embedding::text AS embedding FROM {self.memory} WHERE id=%s", (original.memory_id,))
+        row = cur.fetchone()
+        if row is None:
+            status, reason = "drifted", "source_missing"
+        elif original.applied_at is not None:
+            verified = self.row_hash(row) == original.applied_row_sha256
+            status, reason = ("applied", "applied_row_verified") if verified else ("drifted", "applied_row_drifted")
+        elif row["embedding"] is not None:
+            status, reason = "drifted", "source_embedded_without_application_receipt"
+        elif not self._same_source(row, original):
+            status, reason = "drifted", "source_changed"
+        else:
+            status, reason = {
+                "invoking": ("unknown", "provider_effect_unknown"),
+                "unknown": ("unknown", "provider_effect_unknown"),
+                "unavailable": ("unavailable", "embedding_configuration_unavailable"),
+                "completed": ("response_saved", "provider_response_recorded"),
+            }[original.status]
+        return MemoryEmbeddingBackfillReconciliation(**observation, operation_id=original.operation_id,
+            memory_id=original.memory_id, source_updated_at=original.source_updated_at,
+            operation_status=original.status, status=status, reason_code=reason,
+            response_recorded=original.response is not None)
 
     @staticmethod
     def _same_source(row, operation):
