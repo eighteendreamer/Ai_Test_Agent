@@ -62,7 +62,7 @@ async def test_projected_owner_loss_publishes_only_settlement_and_preserves_orig
     assert len({item.id for item in successors}) == 1
     successor = successors[0]
     saved = await stage(h, successor)
-    assert saved.phase == "projected" and saved.schema_version == 26
+    assert saved.phase == "projected" and saved.schema_version == 30
     assert "post_commit_memory_intent" in saved.source_manifest
     assert saved.result_reference == projected.result_reference
     assert saved.source_manifest == projected.source_manifest
@@ -254,7 +254,7 @@ async def test_settlement_success_cannot_omit_its_completed_result(projection):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("reader,version", [(21, 22), (22, 23), (25, 26)])
+@pytest.mark.parametrize("reader,version", [(21, 22), (22, 23), (25, 30)])
 async def test_projected_settlement_format_is_rejected_before_real_claim(projection, reader, version):
     from src.infrastructure.redis_task_queue import QueuedTask
     from tests.test_framework_application_projection import legacy_application_commit_stage
@@ -460,7 +460,7 @@ async def test_official_projected_worker_kill_and_settlement_worker_kill_preserv
             reached = await waiting.blpop(gate, timeout=50)
             assert reached is not None and reached[1] == "stage-projected", f"origin worker exit={process.exitcode}"
             projected = await stage(h, original)
-            assert projected.phase == "projected" and projected.schema_version == expected_graph_stage_version(projected, minimum=26)
+            assert projected.phase == "projected" and projected.schema_version == expected_graph_stage_version(projected, minimum=30)
             assert "post_commit_memory_intent" in projected.source_manifest
             snapshot = await h.store.get_latest_snapshot(h.session_id)
             budget = await h.calls.snapshot(h.binding)

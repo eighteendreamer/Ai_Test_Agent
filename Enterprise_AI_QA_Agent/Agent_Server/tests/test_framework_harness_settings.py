@@ -147,6 +147,16 @@ def test_new_format_is_rejected_by_old_worker_before_claim():
         current.require_message_stage(current.message_stage_max_version + 1)
 
 
+def test_memory_embedding_receipt_format_requires_v30_reader_before_claim():
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+
+    current = FrameworkWorkerCapabilities("a" * 64, True)
+    current.require_message_stage(30)
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=29).require_message_stage(30)
+
+
 @pytest.mark.parametrize("cognitive", [False, True])
 def test_source_only_schema_uses_exact_original_harness_options(monkeypatch, cognitive):
     from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter

@@ -392,7 +392,7 @@ async def test_native_checkpoint_and_committed_application_recover_without_reexe
     assert (await h.tasks.get(successor.id)).status == "completed"
     assert await h.tasks.get(original.id) == terminal
     saved = await stage(h, original)
-    assert saved.phase == "projected" and saved.schema_version == 26
+    assert saved.phase == "projected" and saved.schema_version == 30
     assert saved.source_manifest["post_commit_memory_intent"]["source_snapshot_id"] == saved.source_manifest["application_projection_commit"]["snapshot_id"]
     after = await h.store.get_session(h.session_id)
     assert after.status.value == "completed" and after.metadata["control"]["control_state"] == "completed"
@@ -963,7 +963,7 @@ async def test_memory_plan_persists_each_row_receipt_and_resumes_missing_rows(pr
     response = await run(h, task)
     saved = await stage(h, task)
     assert response.session.status.value == "completed", calls
-    assert saved.schema_version == 27, calls
+    assert saved.schema_version == 30, calls
     raw = saved.source_manifest["post_commit_memory_execution"]
     execution = FrameworkTurnMemoryExecution.model_validate(raw)
     assert execution.state == "running" and len(execution.row_receipts) == 1
@@ -997,7 +997,7 @@ async def test_memory_plan_persists_each_row_receipt_and_resumes_missing_rows(pr
 
 
 @pytest.mark.asyncio
-async def test_memory_row_and_execution_receipt_roll_back_together(projection, monkeypatch):
+async def test_memory_row_receipt_rollback_preserves_unavailable_embedding_outcome(projection, monkeypatch):
     from src.application.context.memory_runtime_service import MemoryRuntimeService
     from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
     import src.runtime.framework_turn_memory_projection as receipts
@@ -1018,7 +1018,12 @@ async def test_memory_row_and_execution_receipt_roll_back_together(projection, m
     response = await run(h, task)
     assert response.session.status.value == "completed"
     saved = await stage(h, task)
-    assert "post_commit_memory_execution" not in saved.source_manifest
+    execution = saved.source_manifest["post_commit_memory_execution"]
+    assert execution["schema_version"] == 2
+    assert execution["state"] == "running"
+    assert execution["row_receipts"] == []
+    assert len(execution["embedding_receipts"]) == 1
+    assert execution["embedding_receipts"][0]["status"] == "unavailable"
     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
         cur.execute(f"SELECT count(*) AS n FROM {h.settings.database.postgres_memory_table}")
         assert cur.fetchone()["n"] == 0
@@ -1096,7 +1101,10 @@ async def test_memory_request_id_collision_without_receipt_requires_reconciliati
     assert failure_events[0].payload["effect_kind"] == "turn_memory"
     assert failure_events[0].payload["status"] == "unknown"
     saved = await stage(h, task)
-    assert "post_commit_memory_execution" not in saved.source_manifest
+    execution = saved.source_manifest["post_commit_memory_execution"]
+    assert execution["row_receipts"] == []
+    assert len(execution["embedding_receipts"]) == 1
+    assert execution["embedding_receipts"][0]["status"] == "unavailable"
     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
         cur.execute(f"SELECT count(*) AS n FROM {h.settings.database.postgres_memory_table}")
         assert cur.fetchone()["n"] == 1

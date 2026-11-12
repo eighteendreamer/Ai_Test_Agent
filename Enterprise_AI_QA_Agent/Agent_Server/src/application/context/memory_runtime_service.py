@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import Iterable
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -16,6 +17,7 @@ from src.application.context.embedding_runtime_service import (
 )
 from src.runtime.execution_logging import truncate_text
 from src.schemas.observation import ObservationRecord
+from src.schemas.framework_projection_commit import FrameworkTurnMemoryEmbeddingReceipt
 from src.schemas.memory import MemoryPoint, MemorySearchRequest, MemorySearchResult, MemoryWriteRequest
 
 LOGGER = logging.getLogger(__name__)
@@ -470,7 +472,86 @@ class MemoryRuntimeService:
             request = item.request
             if turn_lease_token:
                 request = request.model_copy(update={"turn_lease_token": turn_lease_token})
-            prepared = await self._attach_embeddings([request])
+            from src.runtime.framework_turn_memory_projection import (
+                begin_turn_memory_embedding_async,
+                record_turn_memory_embedding_async,
+            )
+
+            embedding_receipt, may_invoke = await begin_turn_memory_embedding_async(
+                framework_owner, self._memory_store._settings, item.request_id, **source_options,
+            )
+            if may_invoke:
+                now = datetime.now(timezone.utc)
+                if self._embedding_runtime_service is None:
+                    embedding_receipt = embedding_receipt.model_copy(update={
+                        "status": "unavailable",
+                        "completed_at": now,
+                        "error_type": "EmbeddingRuntimeUnavailable",
+                    })
+                else:
+                    text = "\n".join(part for part in (item.request.summary, item.request.content) if part)
+                    try:
+                        result = await self._embedding_runtime_service.embed_texts([text])
+                        if len(result.vectors) != 1:
+                            raise ValueError("Embedding provider returned a different number of vectors than inputs.")
+                        vector = [float(value) for value in result.vectors[0]]
+                        embedding_receipt = embedding_receipt.model_copy(update={
+                            "status": "completed",
+                            "completed_at": datetime.now(timezone.utc),
+                            "vector": vector,
+                            "model_name": result.model_name,
+                            "provider": result.provider,
+                            "adapter": result.adapter,
+                            "original_dimension": result.original_dimension,
+                            "stored_dimension": result.stored_dimension,
+                            "embedding_version": result.embedding_version,
+                            "normalized": result.normalized,
+                            "error_type": None,
+                        })
+                    except EmbeddingConfigurationUnavailable as exc:
+                        embedding_receipt = embedding_receipt.model_copy(update={
+                            "status": "unavailable",
+                            "completed_at": datetime.now(timezone.utc),
+                            "error_type": type(exc).__name__,
+                        })
+                    except Exception as exc:
+                        embedding_receipt = embedding_receipt.model_copy(update={
+                            "status": "unknown",
+                            "completed_at": datetime.now(timezone.utc),
+                            "error_type": type(exc).__name__,
+                        })
+                await record_turn_memory_embedding_async(
+                    framework_owner, self._memory_store._settings, embedding_receipt, **source_options,
+                )
+                LOGGER.log(
+                    logging.WARNING if embedding_receipt.status in {"unknown", "unavailable"} else logging.INFO,
+                    "framework_turn_memory_embedding_outcome_recorded",
+                    extra={
+                        "session_id": plan.session_id,
+                        "turn_id": plan.turn_id,
+                        "request_id": item.request_id,
+                        "operation_id": embedding_receipt.operation_id,
+                        "attempt_id": framework_owner.attempt_id,
+                        "owner_epoch": framework_owner.owner_epoch,
+                        "status": embedding_receipt.status,
+                        "error_type": embedding_receipt.error_type or "",
+                    },
+                )
+            if embedding_receipt.status == "completed":
+                request = request.model_copy(update={
+                    "metadata": {
+                        **request.metadata,
+                        "embedding": embedding_receipt.vector,
+                        "embedding_model": embedding_receipt.model_name,
+                        "embedding_provider": embedding_receipt.provider,
+                        "embedding_adapter": embedding_receipt.adapter,
+                        "embedding_source_dimension": embedding_receipt.original_dimension,
+                        "embedding_dimension": embedding_receipt.stored_dimension,
+                        "embedding_version": embedding_receipt.embedding_version,
+                        "normalized": embedding_receipt.normalized,
+                    }
+                })
+            prepared = [request]
             point = await self._write_point(prepared[0], framework_memory_execution=FrameworkTurnMemoryExecutionWrite(
                 owner=framework_owner, request_id=item.request_id, **source_options))
             if point is not None:

@@ -45,7 +45,7 @@ async def test_framework_turn_memory_plan_has_per_request_execution_receipts(tur
     plan = FrameworkTurnMemoryPlan.model_validate(saved.source_manifest["post_commit_memory_plan"])
     execution = FrameworkTurnMemoryExecution.model_validate(saved.source_manifest[TURN_MEMORY_EXECUTION_KEY])
     assert response.session.status.value == "completed"
-    assert saved.schema_version == expected_graph_stage_version(saved, minimum=27)
+    assert saved.schema_version == expected_graph_stage_version(saved, minimum=30)
     assert execution.binding_fingerprint == plan.binding_fingerprint
     assert execution.plan_asset_sha256 == plan.asset_sha256
     assert execution.runtime_result_asset_sha256 == plan.runtime_result_asset_sha256
@@ -71,3 +71,141 @@ async def test_framework_turn_memory_plan_has_per_request_execution_receipts(tur
         assert receipt.row_sha256 == _row_hash(rows[receipt.memory_id])
     events = await h.store.list_events(h.session_id)
     assert len([event for event in events if event.type == "memory.persisted"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_memory_embedding_response_is_reused_after_row_write_failure(turn_memory_projection, monkeypatch):
+    from types import SimpleNamespace
+
+    from src.application.context.memory_runtime_service import MemoryRuntimeService
+    from src.schemas.framework_projection_commit import FrameworkTurnMemoryPlan, TURN_MEMORY_EXECUTION_KEY
+
+    h = turn_memory_projection
+
+    class CountingEmbeddings:
+        def __init__(self):
+            self.calls = 0
+
+        async def embed_texts(self, texts):
+            self.calls += 1
+            vector = [float(self.calls), 1.0]
+            return SimpleNamespace(
+                vectors=[vector for _ in texts],
+                model_name="test-embedding",
+                provider="test-provider",
+                adapter="test-adapter",
+                original_dimension=2,
+                stored_dimension=2,
+                embedding_version="test-v1",
+                normalized=False,
+            )
+
+    embeddings = CountingEmbeddings()
+    h.sessions._memory_runtime_service = MemoryRuntimeService(
+        h.sessions._memory_runtime_service._memory_store,
+        embedding_runtime_service=embeddings,
+    )
+    write = h.sessions._memory_runtime_service._memory_store.write
+    fail_once = True
+
+    async def fail_first_row(request, **kwargs):
+        nonlocal fail_once
+        if fail_once:
+            fail_once = False
+            raise ConnectionError("injected failure after embedding response")
+        return await write(request, **kwargs)
+
+    monkeypatch.setattr(h.sessions._memory_runtime_service._memory_store, "write", fail_first_row)
+    task = await selected(h)
+    response = await run(h, task)
+    assert response.session.status.value == "completed"
+    after_first_attempt = await stage(h, task)
+    plan = FrameworkTurnMemoryPlan.model_validate(
+        after_first_attempt.source_manifest["post_commit_memory_plan"]
+    )
+    assert embeddings.calls == 1
+
+    await h.sessions._persist_turn_memory(
+        session=await h.store.get_session(h.session_id),
+        turn_id=h.binding.turn_id,
+        trace_id="test-trace",
+        user_message="ignored recovery input",
+        assistant_message="ignored recovery output",
+        tool_results=[],
+        context_bundle={},
+        fenced_write={"turn_lease_token": task.lease_token},
+        framework_owner=task.runtime_owner,
+    )
+
+    recovered = await stage(h, task)
+    execution = recovered.source_manifest[TURN_MEMORY_EXECUTION_KEY]
+    assert embeddings.calls == len(plan.requests), "recovery repeated the first embedding request"
+    first_request = plan.requests[0]
+    first_receipt = next(
+        item for item in execution["embedding_receipts"] if item["request_id"] == first_request.request_id
+    )
+    assert first_receipt["status"] == "completed"
+    assert first_receipt["vector"] == [1.0, 1.0]
+    point = await h.sessions._memory_runtime_service._memory_store.get_vector_record(first_request.request_id)
+    assert point.embedding == [1.0, 1.0]
+
+
+@pytest.mark.asyncio
+async def test_unknown_embedding_outcome_is_reconciled_without_provider_replay(turn_memory_projection, caplog):
+    from src.application.context.memory_runtime_service import MemoryRuntimeService
+    from src.schemas.framework_projection_commit import FrameworkTurnMemoryPlan, TURN_MEMORY_EXECUTION_KEY
+
+    h = turn_memory_projection
+    caplog.set_level("INFO", logger="src.runtime.framework_turn_memory_projection")
+    caplog.set_level("INFO", logger="src.application.context.memory_runtime_service")
+
+    class FailingEmbeddings:
+        def __init__(self):
+            self.calls = 0
+
+        async def embed_texts(self, texts):
+            self.calls += 1
+            raise ConnectionError("private-provider-response-material")
+
+    embeddings = FailingEmbeddings()
+    h.sessions._memory_runtime_service = MemoryRuntimeService(
+        h.sessions._memory_runtime_service._memory_store,
+        embedding_runtime_service=embeddings,
+    )
+    task = await selected(h)
+    response = await run(h, task)
+    assert response.session.status.value == "completed"
+    saved = await stage(h, task)
+    plan = FrameworkTurnMemoryPlan.model_validate(saved.source_manifest["post_commit_memory_plan"])
+    execution = saved.source_manifest[TURN_MEMORY_EXECUTION_KEY]
+    assert embeddings.calls == len(plan.requests)
+    assert execution["state"] == "completed"
+    assert len(execution["row_receipts"]) == len(plan.requests)
+    assert {item["status"] for item in execution["embedding_receipts"]} == {"unknown"}
+
+    reconciliation = await h.sessions._memory_runtime_service.reconcile_turn_memory(task.runtime_owner)
+    assert reconciliation.status == "unknown"
+    assert set(reconciliation.unknown_request_ids) == {item.request_id for item in plan.requests}
+    assert len(reconciliation.unknown_embedding_operation_ids) == len(plan.requests)
+    states = [record for record in caplog.records
+        if record.getMessage() == "framework_turn_memory_embedding_state_observed"]
+    outcomes = [record for record in caplog.records
+        if record.getMessage() == "framework_turn_memory_embedding_outcome_recorded"]
+    assert len(states) == len(outcomes) == len(plan.requests)
+    assert {record.status for record in states} == {"invoking"}
+    assert {record.status for record in outcomes} == {"unknown"}
+    assert all(record.operation_id for record in [*states, *outcomes])
+    assert "private-provider-response-material" not in caplog.text
+
+    await h.sessions._persist_turn_memory(
+        session=await h.store.get_session(h.session_id),
+        turn_id=h.binding.turn_id,
+        trace_id="test-trace",
+        user_message="ignored recovery input",
+        assistant_message="ignored recovery output",
+        tool_results=[],
+        context_bundle={},
+        fenced_write={"turn_lease_token": task.lease_token},
+        framework_owner=task.runtime_owner,
+    )
+    assert embeddings.calls == len(plan.requests), "recovery resent an unknown embedding operation"

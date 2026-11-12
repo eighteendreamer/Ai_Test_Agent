@@ -26,6 +26,7 @@ from src.runtime.framework_message_stages import (
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_projection_commit import (
+    FrameworkTurnMemoryEmbeddingReceipt,
     FrameworkTurnMemoryExecution,
     FrameworkTurnMemoryPlan,
     FrameworkTurnMemoryReconciliation,
@@ -33,6 +34,8 @@ from src.schemas.framework_projection_commit import (
     FrameworkTurnMemoryRowReceipt,
     TURN_MEMORY_EXECUTION_KEY,
     TURN_MEMORY_PLAN_KEY,
+    turn_memory_embedding_input_sha256,
+    turn_memory_embedding_operation_id,
 )
 
 if TYPE_CHECKING:
@@ -59,7 +62,7 @@ def _save_stage(cur, settings, stage, values):
     from src.runtime.framework_projection_source import save_projection_manifest
 
     manifest = {**(stage.source_manifest or {}), **values}
-    return save_projection_manifest(cur, settings, stage, manifest, message_version=27)
+    return save_projection_manifest(cur, settings, stage, manifest, message_version=30)
 
 
 def _execution(stage, plan: FrameworkTurnMemoryPlan) -> FrameworkTurnMemoryExecution | None:
@@ -82,17 +85,27 @@ def _execution(stage, plan: FrameworkTurnMemoryPlan) -> FrameworkTurnMemoryExecu
         item = by_id.get(receipt.request_id)
         _require(item is not None, "Memory execution receipt has an unknown request identity")
         _require(item.ordinal == receipt.ordinal, "Memory execution receipt ordinal differs from its plan")
+    for receipt in value.embedding_receipts:
+        item = by_id.get(receipt.request_id)
+        _require(item is not None, "Memory embedding receipt has an unknown request identity")
+        _require(item.ordinal == receipt.ordinal, "Memory embedding receipt ordinal differs from its plan")
+        _require(receipt.operation_id == turn_memory_embedding_operation_id(plan.effect_id, item.request_id)
+            and receipt.request_sha256 == turn_memory_embedding_input_sha256(item.request),
+            "Memory embedding receipt differs from its frozen request")
     _require(
         value.state != "completed" or {item.request_id for item in value.row_receipts}
         == set(by_id),
         "Completed Memory execution is missing a row receipt",
     )
+    if value.schema_version == 2 and value.state == "completed":
+        _require({item.request_id for item in value.embedding_receipts} == set(by_id),
+            "Completed Memory execution is missing an embedding outcome")
     return value
 
 
 def _new_execution(plan: FrameworkTurnMemoryPlan, *, state: str = "running") -> FrameworkTurnMemoryExecution:
     values = {
-        "schema_version": 1,
+        "schema_version": 2,
         "scope": "derived_turn_memory_execution_receipt_only",
         "effect_id": plan.effect_id,
         "session_id": plan.session_id,
@@ -103,8 +116,132 @@ def _new_execution(plan: FrameworkTurnMemoryPlan, *, state: str = "running") -> 
         "plan_asset_sha256": plan.asset_sha256,
         "state": state,
         "row_receipts": [],
+        "embedding_receipts": [],
     }
     return FrameworkTurnMemoryExecution(**values, asset_sha256=approval_value_hash(values))
+
+
+def _execution_with_embedding_receipt(execution: FrameworkTurnMemoryExecution,
+    receipt: FrameworkTurnMemoryEmbeddingReceipt) -> FrameworkTurnMemoryExecution:
+    values = execution.model_dump(mode="python", exclude={"asset_sha256"})
+    values.update(schema_version=2, embedding_receipts=[
+        item.model_dump(mode="python") for item in execution.embedding_receipts if item.request_id != receipt.request_id
+    ] + [receipt.model_dump(mode="python")])
+    values["embedding_receipts"].sort(key=lambda item: item["ordinal"])
+    json_values = execution.model_dump(mode="json", exclude={"asset_sha256"})
+    json_values.update(schema_version=2, embedding_receipts=[
+        item.model_dump(mode="json") for item in execution.embedding_receipts if item.request_id != receipt.request_id
+    ] + [receipt.model_dump(mode="json")])
+    json_values["embedding_receipts"].sort(key=lambda item: item["ordinal"])
+    return FrameworkTurnMemoryExecution(**values, asset_sha256=approval_value_hash(json_values))
+
+
+def _require_embedding_invocation_takeover(receipt, owner) -> None:
+    _require(receipt.owner_epoch != owner.owner_epoch or receipt.attempt_id != owner.attempt_id,
+        "Memory embedding operation is already invoking under the current owner")
+
+
+def begin_turn_memory_embedding(owner, settings, request_id: str, *,
+    controlled_case_native=None, controlled_case_reader=None):
+    """Persist the stable operation before provider I/O; never reclaim invoking work."""
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        stage, plan = _lock_stage_and_plan(cur, settings, owner,
+            controlled_case_native=controlled_case_native, controlled_case_reader=controlled_case_reader)
+        item = _request_by_id(plan, request_id)
+        execution = _execution(stage, plan)
+        legacy = stage.schema_version < 30 or (execution is not None and execution.schema_version == 1)
+        if execution is None:
+            execution = _new_execution(plan)
+        existing = next((value for value in execution.embedding_receipts
+            if value.request_id == request_id), None)
+        if existing is not None:
+            if existing.status == "invoking":
+                if existing.owner_epoch == owner.owner_epoch and existing.attempt_id == owner.attempt_id:
+                    LOGGER.warning("framework_turn_memory_embedding_already_invoking", extra={
+                        "session_id": plan.session_id,
+                        "turn_id": plan.turn_id,
+                        "request_id": item.request_id,
+                        "operation_id": existing.operation_id,
+                        "attempt_id": owner.attempt_id,
+                        "owner_epoch": owner.owner_epoch,
+                        "status": "invoking",
+                    })
+                _require_embedding_invocation_takeover(existing, owner)
+                existing = existing.model_copy(update={
+                    "status": "unknown",
+                    "completed_at": datetime.now(timezone.utc),
+                    "error_type": "InvocationOutcomeUnobserved",
+                })
+                updated = _execution_with_embedding_receipt(execution, existing)
+                _save_stage(cur, settings, stage, {TURN_MEMORY_EXECUTION_KEY: updated.model_dump(mode="json")})
+                return existing, False
+            return existing, False
+        now = datetime.now(timezone.utc)
+        receipt = FrameworkTurnMemoryEmbeddingReceipt(
+            request_id=item.request_id,
+            operation_id=turn_memory_embedding_operation_id(plan.effect_id, item.request_id),
+            ordinal=item.ordinal,
+            owner_epoch=owner.owner_epoch,
+            attempt_id=owner.attempt_id,
+            request_sha256=turn_memory_embedding_input_sha256(item.request),
+            status="unknown" if legacy else "invoking",
+            started_at=now,
+            completed_at=now if legacy else None,
+            error_type="LegacyExecutionHasNoEmbeddingReceipt" if legacy else None,
+        )
+        updated = _execution_with_embedding_receipt(execution, receipt)
+        _save_stage(cur, settings, stage, {TURN_MEMORY_EXECUTION_KEY: updated.model_dump(mode="json")})
+        return receipt, not legacy
+
+
+async def begin_turn_memory_embedding_async(owner, settings, request_id: str, *,
+    controlled_case_native=None, controlled_case_reader=None):
+    receipt, may_invoke = await asyncio.to_thread(begin_turn_memory_embedding, owner, settings, request_id,
+        controlled_case_native=controlled_case_native, controlled_case_reader=controlled_case_reader)
+    level = logging.WARNING if receipt.status == "unknown" else logging.INFO
+    LOGGER.log(level, "framework_turn_memory_embedding_state_observed", extra={
+            "session_id": owner.binding.session_id,
+            "turn_id": owner.binding.turn_id,
+            "request_id": receipt.request_id,
+            "operation_id": receipt.operation_id,
+            "attempt_id": receipt.attempt_id,
+            "owner_epoch": receipt.owner_epoch,
+            "status": receipt.status,
+            "error_type": receipt.error_type or "",
+        })
+    return receipt, may_invoke
+
+
+def record_turn_memory_embedding(owner, settings, receipt: FrameworkTurnMemoryEmbeddingReceipt, *,
+    controlled_case_native=None, controlled_case_reader=None):
+    """Persist the provider response before the associated Memory row write."""
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        stage, plan = _lock_stage_and_plan(cur, settings, owner,
+            controlled_case_native=controlled_case_native, controlled_case_reader=controlled_case_reader)
+        item = _request_by_id(plan, receipt.request_id)
+        _require(receipt.ordinal == item.ordinal
+            and receipt.operation_id == turn_memory_embedding_operation_id(plan.effect_id, item.request_id)
+            and receipt.request_sha256 == turn_memory_embedding_input_sha256(item.request),
+            "Memory embedding response differs from its frozen operation")
+        current = _execution(stage, plan)
+        _require(current is not None and current.schema_version == 2,
+            "Memory embedding response has no current execution receipt")
+        prior = next((value for value in current.embedding_receipts if value.request_id == receipt.request_id), None)
+        if prior is not None and prior == receipt:
+            return current
+        _require(prior is not None and prior.status == "invoking",
+            "Memory embedding outcome cannot replace a terminal or missing operation")
+        _require(prior.owner_epoch == receipt.owner_epoch and prior.attempt_id == receipt.attempt_id,
+            "Memory embedding response belongs to another execution attempt")
+        updated = _execution_with_embedding_receipt(current, receipt)
+        _save_stage(cur, settings, stage, {TURN_MEMORY_EXECUTION_KEY: updated.model_dump(mode="json")})
+        return updated
+
+
+async def record_turn_memory_embedding_async(owner, settings, receipt: FrameworkTurnMemoryEmbeddingReceipt, *,
+    controlled_case_native=None, controlled_case_reader=None):
+    return await asyncio.to_thread(record_turn_memory_embedding, owner, settings, receipt,
+        controlled_case_native=controlled_case_native, controlled_case_reader=controlled_case_reader)
 
 
 def _plan_from_stage(stage, owner) -> FrameworkTurnMemoryPlan:
@@ -196,6 +333,9 @@ def reconcile_turn_memory_execution(
 
     committed.sort(key=lambda request_id: expected[request_id])
     missing = [request_id for request_id in expected if request_id not in receipts]
+    embedding_receipts = execution.embedding_receipts if execution is not None else []
+    unknown_embedding = [item.operation_id for item in embedding_receipts if item.status in {"invoking", "unknown"}]
+    unavailable_embedding = [item.request_id for item in embedding_receipts if item.status == "unavailable"]
     if drifted:
         return FrameworkTurnMemoryReconciliation(
             effect_id=plan.effect_id,
@@ -209,8 +349,29 @@ def reconcile_turn_memory_execution(
             request_ids=committed,
             missing_request_ids=missing,
             drifted_request_ids=sorted(drifted),
+            unknown_embedding_operation_ids=unknown_embedding,
+            unavailable_embedding_request_ids=unavailable_embedding,
             failure_observed=effect_failure_observed,
             reason_code="row_evidence_drifted",
+        )
+    if unknown_embedding:
+        return FrameworkTurnMemoryReconciliation(
+            effect_id=plan.effect_id,
+            session_id=plan.session_id,
+            turn_id=plan.turn_id,
+            binding_fingerprint=plan.binding_fingerprint,
+            runtime_result_asset_sha256=plan.runtime_result_asset_sha256,
+            source_snapshot_id=plan.source_snapshot_id,
+            plan_asset_sha256=plan.asset_sha256,
+            status="unknown",
+            request_ids=committed,
+            missing_request_ids=missing,
+            unknown_request_ids=[item.request_id for item in embedding_receipts
+                if item.status in {"invoking", "unknown"}],
+            unknown_embedding_operation_ids=unknown_embedding,
+            unavailable_embedding_request_ids=unavailable_embedding,
+            failure_observed=effect_failure_observed,
+            reason_code="embedding_effect_unknown",
         )
     if not missing:
         if execution is None or execution.state != "completed":
@@ -227,6 +388,7 @@ def reconcile_turn_memory_execution(
                 failure_observed=effect_failure_observed,
                 reason_code="execution_state_inconsistent",
                 drifted_request_ids=committed,
+                unavailable_embedding_request_ids=unavailable_embedding,
             )
         return FrameworkTurnMemoryReconciliation(
             effect_id=plan.effect_id,
@@ -238,8 +400,10 @@ def reconcile_turn_memory_execution(
             plan_asset_sha256=plan.asset_sha256,
             status="completed",
             request_ids=committed,
+            unavailable_embedding_request_ids=unavailable_embedding,
             failure_observed=effect_failure_observed,
-            reason_code="all_rows_verified",
+            reason_code=("embedding_configuration_unavailable" if unavailable_embedding
+                         else "all_rows_verified"),
         )
     unknown = missing if effect_failure_observed or execution is None else []
     return FrameworkTurnMemoryReconciliation(
@@ -254,6 +418,7 @@ def reconcile_turn_memory_execution(
         request_ids=committed,
         missing_request_ids=missing,
         unknown_request_ids=unknown,
+        unavailable_embedding_request_ids=unavailable_embedding,
         failure_observed=effect_failure_observed,
         reason_code=("effect_failure_observed" if effect_failure_observed
                       else "missing_execution_receipt" if execution is None
@@ -354,9 +519,34 @@ def prepare_memory_row_projection(cur, settings, execution: FrameworkTurnMemoryE
         "compaction_key": None,
         "compaction_owner_id": None,
     })
+    receipt = _execution(stage, plan)
+    embedding_fields = {
+        "embedding", "embedding_model", "embedding_provider", "embedding_adapter",
+        "embedding_source_dimension", "embedding_dimension", "embedding_version", "normalized",
+    }
+    attached = embedding_fields.intersection(normalized.metadata)
+    if attached:
+        embedding_receipt = next((value for value in (receipt.embedding_receipts if receipt is not None else [])
+            if value.request_id == item.request_id), None)
+        _require(embedding_receipt is not None and embedding_receipt.status == "completed",
+            "Memory row contains an embedding without a completed operation receipt")
+        expected = {
+            "embedding": embedding_receipt.vector,
+            "embedding_model": embedding_receipt.model_name,
+            "embedding_provider": embedding_receipt.provider,
+            "embedding_adapter": embedding_receipt.adapter,
+            "embedding_source_dimension": embedding_receipt.original_dimension,
+            "embedding_dimension": embedding_receipt.stored_dimension,
+            "embedding_version": embedding_receipt.embedding_version,
+            "normalized": embedding_receipt.normalized,
+        }
+        _require(all(normalized.metadata.get(key) == value for key, value in expected.items()),
+            "Memory row embedding differs from its durable operation receipt")
+        normalized = normalized.model_copy(update={
+            "metadata": {key: value for key, value in normalized.metadata.items() if key not in embedding_fields},
+        })
     _require(normalized == item.request, "Memory execution request differs from its frozen plan")
     _require(memory_id == execution.request_id, "Memory row identity is not derived from its request")
-    receipt = _execution(stage, plan)
     if receipt is None:
         receipt = _new_execution(plan, state="running")
         stage = _save_stage(cur, settings, stage, {TURN_MEMORY_EXECUTION_KEY: receipt.model_dump(mode="json")})

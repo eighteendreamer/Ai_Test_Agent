@@ -769,10 +769,10 @@ async def test_initial_runtime_and_session_continuations_share_the_official_harn
         # The server-owned feature survives pending_turn and separate approval
         # tasks. Partial sibling results retain their original display slots.
         assert inputs[0]["feature_flags"]["tool_projection_version"] == 3
-        # Application commit freezes the Memory plan in v26, independently of
+        # Application commit freezes the Memory plan in v30, independently of
         # whether the original graph prefix had an acknowledged event sink.
         assert await h.tasks.get_framework_message_stage_version(a.id, session_id=h.session_id) == expected_graph_stage_version(
-            original_stage, minimum=26)
+            original_stage, minimum=30)
         snapshot = await h.store.get_latest_snapshot(h.session_id)
         from src.schemas.framework_projection_commit import FrameworkTurnMemoryPlan
 

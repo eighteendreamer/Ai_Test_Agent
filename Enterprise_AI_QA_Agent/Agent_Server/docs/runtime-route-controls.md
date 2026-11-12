@@ -790,6 +790,27 @@ Provider 请求异常、响应形状错误和 Redis 副本写失败仍沿原规�
 调用／补偿权限，也不构成完整 A3 operation journal；后者和缺 embedding 行的
 稳定身份对账仍待实现。红绿与消费边界见实施记录 §260。
 
+#### Memory embedding 操作回执与未知结果对账（v4 A3／H06／§10.1；stage v30）
+
+§261 在既有不可变 `post_commit_memory_plan` 和 `post_commit_memory_execution` 上，
+按 effect 与稳定 request identity 派生 embedding operation ID；只持久化请求摘要，
+不重复保存输入正文。provider 调用前以原 owner／attempt 保存 `invoking`，
+provider 响应随后以 `completed` 回执保存，向量和模型描述与 operation 绑定；
+之后才写 Memory 行。响应已持久化而 Memory 行尚未落库时，恢复复用该向量；
+Memory 行与其物理行回执仍在原 PostgreSQL 事务内提交。生命周期日志携带稳定
+`operation_id`、attempt 和状态；formatter 只渲染白名单标量，不输出输入正文、向量或异常正文。
+
+provider 异常或调用进程在响应回执前退出时保留 `unknown`，不因超时或缓存缺失重发；
+接管的新 attempt 将旧 `invoking` 收敛为 `unknown`。同一有效 owner 的重复 `invoking`
+请求拒绝继续执行。配置未提供时记为 `unavailable`，保留既有无向量 Memory fallback。
+只读 reconciliation 核对 embedding operation 与 Memory 行证据；`unknown` 仍是对账结果，
+不授予重试或补偿权。执行 v1 回执可按历史摘要读取，不会被猜测为 provider 从未调用。
+
+应用提交从一开始即写 message-stage v30；Worker reader 上界同步为 30，v29 reader 在
+claim 前拒绝，避免旧代码执行没有 operation receipt 的 embedding 路径。此子步未新增 DDL、
+Task、scheduler、API、provider 配置或真实供应商调用，也未声称完整 A3 补偿、vector replica
+修复或资源清理完成。红绿、未知效果对账和 stage 消费者回归见实施记录 §261。
+
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 
 `ControlledCaseSettlements.ensure_recovery(delivery, capabilities=...)` 复用 §199–200

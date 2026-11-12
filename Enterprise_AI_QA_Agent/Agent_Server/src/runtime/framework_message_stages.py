@@ -146,6 +146,10 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Memory execution has no compatible frozen plan format")
         plan = read_message_stage_material("post_commit_memory_plan", manifest["post_commit_memory_plan"])
         execution = read_message_stage_material("post_commit_memory_execution", manifest["post_commit_memory_execution"])
+        if (execution.schema_version == 2 and stage.schema_version < 30):
+            raise FrameworkMessageStageRecoveryRequired(
+                "Memory embedding receipts require message-stage v30"
+            )
         if (execution.effect_id != plan.effect_id
             or execution.session_id != plan.session_id
             or execution.turn_id != plan.turn_id
@@ -159,6 +163,16 @@ def validate_message_stage(record):
         if any(item.request_id not in request_ids
             or plan_by_id[item.request_id].ordinal != item.ordinal for item in execution.row_receipts):
             raise FrameworkMessageStageRecoveryRequired("Memory execution contains an unknown frozen request")
+        from src.schemas.framework_projection_commit import (
+            turn_memory_embedding_input_sha256,
+            turn_memory_embedding_operation_id,
+        )
+        if any(item.request_id not in request_ids
+            or plan_by_id[item.request_id].ordinal != item.ordinal
+            or item.operation_id != turn_memory_embedding_operation_id(plan.effect_id, item.request_id)
+            or item.request_sha256 != turn_memory_embedding_input_sha256(plan_by_id[item.request_id].request)
+            for item in execution.embedding_receipts):
+            raise FrameworkMessageStageRecoveryRequired("Memory execution contains an invalid embedding operation")
         if execution.state == "completed" and {item.request_id for item in execution.row_receipts} != request_ids:
             raise FrameworkMessageStageRecoveryRequired("Completed Memory execution is missing a row receipt")
     if "approval_graph_inputs" in manifest:

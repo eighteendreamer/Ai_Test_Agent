@@ -84,7 +84,7 @@ async def test_projected_approval_loss_reconciles_and_only_settles(projected_app
     successor = await h.tasks.get(reconciled.result_payload["successor_task_id"])
     assert outbox(h, successor.id) is not None
     saved = h.stages.get(h.initial_task_id, h.session_id)
-    assert saved.schema_version == expected_graph_stage_version(saved, minimum=26) and saved.phase == "projected"
+    assert saved.schema_version == expected_graph_stage_version(saved, minimum=30) and saved.phase == "projected"
     assert "post_commit_memory_intent" in saved.source_manifest
     assert saved.source_manifest == before.source_manifest
     assert saved.result_reference == before.result_reference

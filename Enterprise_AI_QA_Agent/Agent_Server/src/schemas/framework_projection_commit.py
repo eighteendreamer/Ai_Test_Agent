@@ -1,6 +1,8 @@
 """Versioned proof of the application database projection, not external effects."""
 from __future__ import annotations
 
+import hashlib
+import math
 from datetime import datetime
 from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
@@ -24,6 +26,19 @@ def post_commit_effect_id(session_id: str, turn_id: str, snapshot_id: str, effec
 def turn_memory_request_id(effect_id: str, ordinal: int) -> str:
     return str(uuid5(NAMESPACE_URL,
         f"enterprise-ai-qa-agent:turn-memory-request:{effect_id}:{ordinal}"))
+
+
+def turn_memory_embedding_operation_id(effect_id: str, request_id: str) -> str:
+    return str(uuid5(NAMESPACE_URL,
+        f"enterprise-ai-qa-agent:turn-memory-embedding:{effect_id}:{request_id}"))
+
+
+def turn_memory_embedding_input(request: "MemoryWriteRequest") -> str:
+    return "\n".join(part for part in (request.summary, request.content) if part)
+
+
+def turn_memory_embedding_input_sha256(request: "MemoryWriteRequest") -> str:
+    return hashlib.sha256(turn_memory_embedding_input(request).encode("utf-8")).hexdigest()
 
 
 def turn_memory_requested(result) -> bool:
@@ -174,11 +189,67 @@ class FrameworkTurnMemoryRowReceipt(BaseModel):
         return value
 
 
+class FrameworkTurnMemoryEmbeddingReceipt(BaseModel):
+    """Durable status and optional response for one stable embedding operation."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    request_id: str = Field(min_length=1)
+    operation_id: str = Field(min_length=1)
+    ordinal: int = Field(ge=0)
+    owner_epoch: int = Field(ge=1)
+    attempt_id: str = Field(min_length=1)
+    request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    status: Literal["invoking", "completed", "unknown", "unavailable"]
+    started_at: datetime
+    completed_at: datetime | None = None
+    vector: list[float] | None = None
+    model_name: str | None = None
+    provider: str | None = None
+    adapter: str | None = None
+    original_dimension: int | None = Field(default=None, ge=1)
+    stored_dimension: int | None = Field(default=None, ge=1)
+    embedding_version: str | None = None
+    normalized: StrictBool | None = None
+    error_type: str | None = None
+
+    @field_validator("schema_version", "ordinal", "owner_epoch", mode="before")
+    @classmethod
+    def require_integer_fields(cls, value):
+        if type(value) is not int:
+            raise ValueError("Memory embedding receipt requires explicit integer fields")
+        return value
+
+    @field_validator("vector")
+    @classmethod
+    def require_finite_vector(cls, value):
+        if value is not None and (not value or not all(math.isfinite(item) for item in value)):
+            raise ValueError("Memory embedding receipt requires a non-empty finite vector")
+        return value
+
+    @model_validator(mode="after")
+    def verify(self):
+        response_fields = (self.vector, self.model_name, self.provider, self.adapter,
+            self.original_dimension, self.stored_dimension, self.embedding_version, self.normalized)
+        if self.status == "completed":
+            if (any(value is None for value in response_fields)
+                or len(self.vector or []) != self.stored_dimension
+                or self.completed_at is None or self.error_type is not None):
+                raise ValueError("Completed Memory embedding receipt has incomplete response evidence")
+        elif any(value is not None for value in response_fields):
+            raise ValueError("Non-completed Memory embedding receipt cannot carry a provider response")
+        if self.status == "invoking" and (self.completed_at is not None or self.error_type is not None):
+            raise ValueError("Invoking Memory embedding receipt cannot have a completion outcome")
+        if self.status in {"unknown", "unavailable"} and self.completed_at is None:
+            raise ValueError("Terminal Memory embedding receipt requires an observation time")
+        return self
+
+
 class FrameworkTurnMemoryExecution(BaseModel):
     """Mutable derived execution state; it never changes the immutable plan."""
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     scope: Literal["derived_turn_memory_execution_receipt_only"] = "derived_turn_memory_execution_receipt_only"
     effect_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
@@ -189,6 +260,7 @@ class FrameworkTurnMemoryExecution(BaseModel):
     plan_asset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     state: Literal["running", "completed"]
     row_receipts: list[FrameworkTurnMemoryRowReceipt] = Field(default_factory=list)
+    embedding_receipts: list[FrameworkTurnMemoryEmbeddingReceipt] = Field(default_factory=list)
     asset_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
     @field_validator("schema_version", mode="before")
@@ -200,13 +272,21 @@ class FrameworkTurnMemoryExecution(BaseModel):
 
     @model_validator(mode="after")
     def verify(self):
+        if type(self.schema_version) is not int:
+            raise ValueError("Memory execution requires an explicit integer version")
         request_ids = [item.request_id for item in self.row_receipts]
         if len(request_ids) != len(set(request_ids)):
             raise ValueError("Memory execution contains duplicate row receipts")
+        embedding_request_ids = [item.request_id for item in self.embedding_receipts]
+        if len(embedding_request_ids) != len(set(embedding_request_ids)):
+            raise ValueError("Memory execution contains duplicate embedding receipts")
+        if self.schema_version == 1 and self.embedding_receipts:
+            raise ValueError("Memory execution v1 cannot contain embedding receipts")
         if self.state == "completed" and not self.row_receipts:
             # An empty requested plan is a valid completed derived effect.
             pass
-        if self.asset_sha256 != approval_value_hash(self.model_dump(mode="json", exclude={"asset_sha256"})):
+        excluded = {"asset_sha256"} | ({"embedding_receipts"} if self.schema_version == 1 else set())
+        if self.asset_sha256 != approval_value_hash(self.model_dump(mode="json", exclude=excluded)):
             raise ValueError("Memory execution digest differs from its contents")
         return self
 
@@ -237,6 +317,8 @@ class FrameworkTurnMemoryReconciliation(BaseModel):
     missing_request_ids: list[str] = Field(default_factory=list)
     unknown_request_ids: list[str] = Field(default_factory=list)
     drifted_request_ids: list[str] = Field(default_factory=list)
+    unknown_embedding_operation_ids: list[str] = Field(default_factory=list)
+    unavailable_embedding_request_ids: list[str] = Field(default_factory=list)
     failure_observed: StrictBool = False
     reason_code: Literal[
         "all_rows_verified",
@@ -245,6 +327,8 @@ class FrameworkTurnMemoryReconciliation(BaseModel):
         "effect_failure_observed",
         "row_evidence_drifted",
         "execution_state_inconsistent",
+        "embedding_effect_unknown",
+        "embedding_configuration_unavailable",
     ]
 
     @field_validator("schema_version", mode="before")

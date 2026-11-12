@@ -459,8 +459,8 @@ def record_application_commit(cur, settings, session, events, write):
         == proof.model_dump(exclude={"committed_at"}), "Application commit cannot replace a different result")
     manifest[COMMIT_KEY] = previous or proof.model_dump(mode="json")
     save_projection_manifest(cur, settings, stage, manifest, message_version=(
-        27 if TURN_MEMORY_EXECUTION_KEY in manifest else (
-            26 if TURN_MEMORY_PLAN_KEY in manifest else (25 if TURN_MEMORY_INTENT_KEY in manifest else 6))))
+        30 if TURN_MEMORY_PLAN_KEY in manifest or TURN_MEMORY_EXECUTION_KEY in manifest else (
+            25 if TURN_MEMORY_INTENT_KEY in manifest else 6)))
 
 
 def require_application_commit(cur, settings, session, binding, stage):

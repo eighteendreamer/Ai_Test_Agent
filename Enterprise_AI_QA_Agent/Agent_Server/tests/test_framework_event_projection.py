@@ -115,7 +115,7 @@ async def test_original_streamed_event_is_collected_without_rewriting_or_recount
     assert saved.source_manifest["event_projection_commits"]["event_hashes"][h.live_event.id] == _hash(original)
     assert event_row(h, h.live_event.id) == original
     assert len([e for e in await h.store.list_events(h.session_id) if e.id == h.live_event.id]) == 1
-    assert saved.schema_version == 26
+    assert saved.schema_version == 30
     assert "post_commit_memory_intent" in saved.source_manifest
 
 

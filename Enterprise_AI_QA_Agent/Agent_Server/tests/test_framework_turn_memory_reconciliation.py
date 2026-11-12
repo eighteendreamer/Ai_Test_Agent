@@ -1,26 +1,32 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
 
 from src.runtime.framework_turn_memory_projection import (
     _row_hash,
+    _require_embedding_invocation_takeover,
     read_turn_memory_reconciliation,
     reconcile_turn_memory_execution,
 )
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_projection_commit import (
     FrameworkTurnMemoryExecution,
+    FrameworkTurnMemoryEmbeddingReceipt,
     FrameworkTurnMemoryPlan,
     FrameworkTurnMemoryRequest,
     FrameworkTurnMemoryRowReceipt,
     post_commit_effect_id,
     turn_memory_request_id,
+    turn_memory_embedding_input_sha256,
+    turn_memory_embedding_operation_id,
 )
 from src.schemas.memory import MemoryWriteRequest
 from src.schemas.runtime_binding import RuntimeBinding, RuntimeExecutionOwner
+from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
 
 def _plan(count: int = 2) -> FrameworkTurnMemoryPlan:
@@ -134,6 +140,93 @@ def test_reconciliation_reports_unknown_effect_when_failure_observation_has_miss
     assert result.status == "unknown"
     assert result.unknown_request_ids == [plan.requests[1].request_id]
     assert result.missing_request_ids == [plan.requests[1].request_id]
+
+
+def test_reconciliation_reports_unknown_embedding_even_when_memory_rows_are_committed():
+    plan = _plan(1)
+    item = plan.requests[0]
+    execution = _execution(plan, [item.request_id], state="completed")
+    now = datetime(2026, 11, 12, tzinfo=timezone.utc)
+    embedding = FrameworkTurnMemoryEmbeddingReceipt(
+        request_id=item.request_id,
+        operation_id=turn_memory_embedding_operation_id(plan.effect_id, item.request_id),
+        ordinal=item.ordinal,
+        owner_epoch=1,
+        attempt_id="attempt-memory-reconcile",
+        request_sha256=turn_memory_embedding_input_sha256(item.request),
+        status="unknown",
+        started_at=now,
+        completed_at=now,
+        error_type="ConnectionError",
+    )
+    values = execution.model_dump(mode="json", exclude={"asset_sha256"})
+    values.update(schema_version=2, embedding_receipts=[embedding.model_dump(mode="json")])
+    execution = FrameworkTurnMemoryExecution(**values, asset_sha256=approval_value_hash(values))
+
+    result = reconcile_turn_memory_execution(plan, execution, _rows([item.request_id]))
+
+    assert result.status == "unknown"
+    assert result.request_ids == [item.request_id]
+    assert result.unknown_request_ids == [item.request_id]
+    assert result.unknown_embedding_operation_ids == [embedding.operation_id]
+    assert result.reason_code == "embedding_effect_unknown"
+
+
+def test_reconciliation_reports_known_embedding_configuration_unavailable():
+    plan = _plan(1)
+    item = plan.requests[0]
+    execution = _execution(plan, [item.request_id], state="completed")
+    now = datetime(2026, 11, 12, tzinfo=timezone.utc)
+    embedding = FrameworkTurnMemoryEmbeddingReceipt(
+        request_id=item.request_id,
+        operation_id=turn_memory_embedding_operation_id(plan.effect_id, item.request_id),
+        ordinal=item.ordinal,
+        owner_epoch=1,
+        attempt_id="attempt-memory-reconcile",
+        request_sha256=turn_memory_embedding_input_sha256(item.request),
+        status="unavailable",
+        started_at=now,
+        completed_at=now,
+        error_type="EmbeddingConfigurationUnavailable",
+    )
+    values = execution.model_dump(mode="json", exclude={"asset_sha256"})
+    values.update(schema_version=2, embedding_receipts=[embedding.model_dump(mode="json")])
+    execution = FrameworkTurnMemoryExecution(**values, asset_sha256=approval_value_hash(values))
+
+    result = reconcile_turn_memory_execution(plan, execution, _rows([item.request_id]))
+
+    assert result.status == "completed"
+    assert result.unavailable_embedding_request_ids == [item.request_id]
+    assert result.unknown_embedding_operation_ids == []
+    assert result.reason_code == "embedding_configuration_unavailable"
+
+
+def test_turn_memory_embedding_operation_identity_is_stable_and_request_scoped():
+    plan = _plan(2)
+    first, second = plan.requests
+
+    assert turn_memory_embedding_operation_id(plan.effect_id, first.request_id) == \
+        turn_memory_embedding_operation_id(plan.effect_id, first.request_id)
+    assert turn_memory_embedding_operation_id(plan.effect_id, first.request_id) != \
+        turn_memory_embedding_operation_id(plan.effect_id, second.request_id)
+    assert turn_memory_embedding_input_sha256(first.request) == sha256(
+        "summary-0\nmemory-0".encode("utf-8")
+    ).hexdigest()
+
+
+def test_same_live_owner_cannot_reclaim_invoking_embedding_operation():
+    receipt = SimpleNamespace(status="invoking", owner_epoch=2, attempt_id="attempt-current")
+
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="already invoking"):
+        _require_embedding_invocation_takeover(
+            receipt,
+            SimpleNamespace(owner_epoch=2, attempt_id="attempt-current"),
+        )
+
+    _require_embedding_invocation_takeover(
+        receipt,
+        SimpleNamespace(owner_epoch=3, attempt_id="attempt-successor"),
+    )
 
 
 @pytest.mark.parametrize("rows", [

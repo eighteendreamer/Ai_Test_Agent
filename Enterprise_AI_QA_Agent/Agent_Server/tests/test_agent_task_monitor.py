@@ -147,7 +147,8 @@ def test_configured_log_handler_renders_monitor_diagnostics_but_not_arbitrary_ex
     configure_logging(root.level)
     logger = logging.getLogger("src.application.orchestration.agent_task_dispatcher")
     expected = {"task_id": "diagnostic-task", "monitor_operation": "resource_renew", "operation_seconds": 3.25,
-        "monitor_seconds": 4.75, "error_type": "TimeoutError", "resource_lease_seconds": 3,
+        "monitor_seconds": 4.75, "error_type": "TimeoutError", "operation_id": "embedding-operation",
+        "resource_lease_seconds": 3,
         "since_resource_renew_seconds": 4.0, "last_interrupt_poll_seconds": 3.5}
     private = "fixture-private-diagnostic-input"
     logger.warning("agent_task_resource_renew_failed", extra={**expected,
