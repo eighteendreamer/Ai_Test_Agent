@@ -14684,3 +14684,7 @@ driver-scope-red.xml实际3 failed／3.70秒：原官方驱动无创建归属、
 本轮实际启动仅官方Node驱动及测试自有Python／conhost树；故障注入与真实非合作父进程强杀分别标明。真实PG／Redis仍经既有清理／准入／回执／消费者执行，不以新的原生进程测试替代供应商或领域Runner验收。最终复读真实浏览器消费者发现test_live_browser_lifecycle的三阶段取消测试仍直接拦截官方ContextManager.start；Windows边界已迁入Runtime，下一子步需TDD同步该测试入口，并在已安装的当前Chromium1234上验证。完整回归期间未改冻结源码；结束后可用内存1238 MiB，允许评估串行本地浏览器验收，不需安装浏览器或启服务。当前143 skip和此项尚未执行的测试入口同步明确保留，不宣称完整浏览器生命周期或A3完成。
 
 交付映射：v4 A3／§11 → §287 → 原Runtime单一启动边界／匿名Job创建归属、真实handle退出与锁存关闭、官方协议适配及17新测试／白名单 → 原生红3／配置失败／conhost计数纠正／Job零但未退出红、官方driver红3、三异常红与局部import错误、真实wire证据纠正／两个错误顺序红、最终605＋143skip＋1warning／静态／66hash／资源审计 → 实现commit待回填。已验证的范围限Windows Node driver出生归属与收尾，真实Chromium及业务投影恢复等前述出口仍保留；整体goal active，完成本子步后继续，不以605代替全系统验收。
+
+### §287 提交后闭环
+
+相关7文件已实际提交ba13214fc（`【fix】在创建时封闭浏览器驱动并证明原进程退出`）。提交前cached diff-check及staged-audit.json确认精确7文件且index与审阅工作区一致；v3原草稿／诊断日志未暂存，未推送／建PR。post_commit.py首次从项目根调用遗漏Agent_Server目录，真实exit2未执行验证；随即从Agent_Server正确目录运行exit0，post-commit.json确认66文件hash不变、HEAD源码与最终消费者内容一致。本段只回填提交与诊断调用纠正，605／143skip／1warning及未运行的Chromium／其它出口不改写。下一步继续§288真实Chromium入口同步与验收，整体goal active。
