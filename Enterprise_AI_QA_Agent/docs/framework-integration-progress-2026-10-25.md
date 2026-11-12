@@ -14054,3 +14054,7 @@ TDD `read-only-red.xml` **2 failed／17.56秒**，分别为新端口缺失Attrib
 ### §271 最终协议范围与审计终态
 
 上述完整命令的`protocol-consumers.xml`实际exit0：**191 passed／160.87秒**，无skip／deselect；仅新job模块从27→31，其余12完整模块计数同上。最终31覆盖实际取消和3个protocol mutation样本；187／188／191三次结果对应各自源码范围、均保留、不叠加为独立通过数。`final-audit.json`核7文件与protocol-source-before完全一致，逐XML核全部13份结果；自有PG表／migration schema／Redis键均零遗留，Python进程为空，原共享容器不变，v3草稿hash仍同上。最终compileall／pip check／alembic heads／diff-check均exit0（final-static.json），ruff/mypy与部署验证限制保持上文，未以缺工具冒称通过。产品和测试不再改，下一步精确暂存相关10文件并提交；完整A3／全系统goal未完成，仍需原请求／响应回执及唯一case向量应用／副本恢复。
+
+### §271 提交后闭环
+
+10个本轮相关文件已实际提交 `4d56d4e06`（`【fix】保留向量任务未知阶段并隔离旧领取回写`）。提交前已核完整diff／status／精确暂存名单与cached diff-check，原v3草稿、诊断日志不暂存，不推送／建PR。191完整回归只对应最终协议写边界修正后的字节，历史187／188及全部红测／fixture错误仍各自保留。此段只回填commit，整体goal仍active；下一实现继续用例embedding原请求／响应与向量应用回执，不将recovery_required停机事实当作已可补偿或全系统完成。剩余粗估仍4–8周有效开发与验收，外部等待另计。
