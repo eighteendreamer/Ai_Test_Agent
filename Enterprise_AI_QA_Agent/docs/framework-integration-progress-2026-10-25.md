@@ -14702,3 +14702,7 @@ driver-scope-red.xml实际3 failed／3.70秒：原官方驱动无创建归属、
 最终67文件source-final.json与验证工作区一致；相对§287原66文件，只有旧live测试入口发生变化，增加1新测试文件，全部生产源码仍与已提交且完整回归过的§287逐字一致。因此本步运行受影响六完整模块，不重复无生产变更的全部35模块。`python .codex-logs/d288/static_checks.py`实际exit0：67文件compileall、pip check、cleanup CLI --help、Alembic heads仍20261112_0010、diff-check；ruff／mypy未安装未运行。`python .codex-logs/d288/audit.py`实际exit0：18个JUnit捕获原实例均已退出，当前无其它Python；共享六表整行摘要、206表／1schema／42key的历史清单与9月未知Stream仍与§287基线相同，原两容器同ID／Up2days，v3原草稿hash不变。该审计读取真实PG／Redis，但54项本身不使用真实数据库租约，不能与§287真实PG／Redis消费者混称单次端到端运行。诊断脚本／XML不提交，无DDL／依赖／生产路由变化。
 
 交付映射：v4 A3／§11 → §288 → 原live取消测试入口、新Windows Chromium归属／强杀／关闭错误样本及白名单 → 原入口1红、完整11绿、首Job样本1绿1失败及SDK关闭顺序查证、最终54绿／静态／67hash／18原实例与共享资源审计 → 实现commit待回填。已验证是当前Windows已安装Chromium的所测生命周期及Job后代继承／退出，尚不构成跨OS、全部创建中断窗口、真实租约／Session／录制持久投影或完整A3验收。下一步先核32项真实浏览器租约fixture隔离，再推进allocation生命周期闭合与Session／录制缺失投影／持久回执；旧unknown／PEL、其它资源／Runner／供应商unknown、B/C剩余故障、逐模式质量与E4／F仍保留。整体goal active，剩余全项目粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §288 提交后闭环
+
+本步4个相关文件已提交8c7c0bcdc（`【test】验证真实浏览器后代归属并同步生命周期入口`）；提交前完整diff、cached diff-check与staged-audit.json核精确4文件且index／工作区一致，原v3草稿及所有诊断未暂存，未推送／建PR。提交后post-commit.json已实际核67文件hash和HEAD逐字匹配；本段仅回填commit，不覆盖首入口超时、首SDK重试失败或任何未运行出口。§287的605／143skip与§288的54分属各自源码／flags范围且有重叠，不相加。整体goal active，下一步仍按上述真实租约隔离与业务投影出口推进。
