@@ -29,12 +29,48 @@ TOOL_REVISION = "20261002_0002"
 COMPACTION_REVISION = "20261002_0003"
 PLAN_REVISION = "20261019_0004"
 EMBEDDING_REVISION = "20261112_0005"
+EMBEDDING_RECEIPT_REVISION = "20261112_0006"
 
 
 def configuration(settings=None, *, output=None):
     config = Config(ROOT / "alembic.ini", output_buffer=output)
     config.attributes["settings"] = settings or get_settings()
     return config
+
+
+def test_embedding_receipt_offline_migration_preserves_legacy_absence():
+    output = io.StringIO()
+    command.upgrade(configuration(output=output), EMBEDDING_RECEIPT_REVISION, sql=True)
+    sql = output.getvalue()
+    assert "ALTER TABLE IF EXISTS agent_embedding_jobs ADD COLUMN IF NOT EXISTS provider_operation JSONB NULL" in sql
+    assert "UPDATE agent_embedding_jobs" not in sql and EMBEDDING_RECEIPT_REVISION in sql
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_embedding_receipt_migration_preserves_original_request_and_result(live_schema, exists):
+    settings, engine, schema = live_schema
+    settings.database.postgres_embedding_job_table = f"{schema}.embedding_jobs"
+    with engine.begin() as connection:
+        if exists:
+            connection.exec_driver_sql(f'CREATE TABLE "{schema}".embedding_jobs (task_id TEXT PRIMARY KEY, status TEXT, record JSONB)')
+            connection.exec_driver_sql(f'''INSERT INTO "{schema}".embedding_jobs VALUES ('original','failed','{{"retained":true}}')''')
+        config = migrate(connection, settings, schema, EMBEDDING_REVISION)
+        if exists:
+            before = connection.exec_driver_sql(f'SELECT to_jsonb(original) FROM "{schema}".embedding_jobs original').scalars().all()
+        command.upgrade(config, EMBEDDING_RECEIPT_REVISION)
+        command.upgrade(config, EMBEDDING_RECEIPT_REVISION)
+        if exists:
+            after = connection.exec_driver_sql(f'SELECT to_jsonb(original) FROM "{schema}".embedding_jobs original').scalars().all()
+            assert after[0]["provider_operation"] is None
+            assert [{k: v for k, v in value.items() if k != "provider_operation"} for value in after] == before
+        else:
+            assert connection.exec_driver_sql(f"SELECT to_regclass('{schema}.embedding_jobs')").scalar_one() is None
+    with pytest.raises(RuntimeError, match="cannot be destructively downgraded"), engine.begin() as connection:
+        connection.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
+        config.attributes["connection"] = connection
+        command.downgrade(config, EMBEDDING_REVISION)
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql(f'SELECT version_num FROM "{schema}".alembic_version').scalar_one() == EMBEDDING_RECEIPT_REVISION
 
 
 def test_embedding_recovery_offline_migration_is_additive_and_handles_absent_table():

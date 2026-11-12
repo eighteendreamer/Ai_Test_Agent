@@ -10,6 +10,7 @@ from typing import Literal
 
 from src.application.context.embedding_runtime_service import EmbeddingRuntimeService
 from src.application.test_cases.case_store import TestCaseStore
+from src.application.test_cases.embedding_execution import CaseEmbeddingExecution
 from src.infrastructure.postgres_test_case_embedding_store import (
     PostgresTestCaseEmbeddingStore,
     TestCaseEmbeddingWrite,
@@ -73,6 +74,7 @@ class TestCaseEmbeddingService:
         case_version_id: str,
         expected_content_hash: str,
         progress: EmbeddingProgress | None = None,
+        execution: CaseEmbeddingExecution | None = None,
     ) -> TestCaseEmbeddingOutcome:
         case = await self._cases.get_case(case_id)
         version = await self._cases.get_version(case_version_id)
@@ -98,10 +100,14 @@ class TestCaseEmbeddingService:
             )
 
         content = self._embedding_text(case, version)
-        await self._notify(progress, "embedding", embedding_version=None, dimension=None)
-        result = await self._embedding.embed_texts([content])
-        vector = result.vectors[0]
         environment = self._environment(version.test_data)
+        if execution is not None:
+            execution.require_source(case, version)
+            result = await execution.embed(self._embedding, content, environment=environment, mode_key=case.mode_key)
+        else:
+            await self._notify(progress, "embedding", embedding_version=None, dimension=None)
+            result = await self._embedding.embed_texts([content])
+        vector = result.vectors[0]
         await self._store.upsert(
             TestCaseEmbeddingWrite(
                 case_id=case.id,

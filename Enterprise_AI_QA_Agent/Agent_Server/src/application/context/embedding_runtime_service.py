@@ -86,17 +86,7 @@ class EmbeddingRuntimeService:
         prepared = [self._prepare_text(text) for text in texts]
         if not prepared:
             raise ValueError("At least one text is required for embedding.")
-        if config is None:
-            application = "embedding_retrieval"
-            try:
-                resolved_config = await asyncio.to_thread(
-                    self._model_config_store.get_for_application,
-                    application,
-                )
-            except ModelApplicationConfigMissing as exc:
-                raise EmbeddingConfigurationUnavailable(application) from exc
-        else:
-            resolved_config = config
+        resolved_config = config if config is not None else await self.resolve_configuration()
         client = resolve_embedding_client(
             resolved_config,
             timeout_seconds=self._settings.model.llm_request_timeout_seconds,
@@ -209,6 +199,13 @@ class EmbeddingRuntimeService:
             model_key=resolved_config.key,
             model_id=resolved_config.model_id,
         )
+
+    async def resolve_configuration(self) -> ModelConfigRecord:
+        application = "embedding_retrieval"
+        try:
+            return await asyncio.to_thread(self._model_config_store.get_for_application, application)
+        except ModelApplicationConfigMissing as exc:
+            raise EmbeddingConfigurationUnavailable(application) from exc
 
     async def close(self) -> None:
         client = self._redis_cache

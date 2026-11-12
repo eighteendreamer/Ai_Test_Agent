@@ -14058,3 +14058,39 @@ TDD `read-only-red.xml` **2 failed／17.56秒**，分别为新端口缺失Attrib
 ### §271 提交后闭环
 
 10个本轮相关文件已实际提交 `4d56d4e06`（`【fix】保留向量任务未知阶段并隔离旧领取回写`）。提交前已核完整diff／status／精确暂存名单与cached diff-check，原v3草稿、诊断日志不暂存，不推送／建PR。191完整回归只对应最终协议写边界修正后的字节，历史187／188及全部红测／fixture错误仍各自保留。此段只回填commit，整体goal仍active；下一实现继续用例embedding原请求／响应与向量应用回执，不将recovery_required停机事实当作已可补偿或全系统完成。剩余粗估仍4–8周有效开发与验收，外部等待另计。
+
+## §272 A3／§6.2／§10.1：用例 embedding 原请求与响应事实
+
+续接§271 `4d56d4e06`／`3d9e29526`，上轮为代码、真实回归与提交进展。核Git仍只有原v3草稿与日志、读原index_active_version、唯一case向量UPSERT、job领取和Memory回执后，将本轮拆为下一应用proof所需的provider事实子步；不以停机状态代替恢复能力，也不把本步当作完整向量恢复。开始时内存约654MiB，沿既有PG/Redis和loopback HTTP，无新增容器、付费调用、生产开关或依赖变化。
+
+参考位置 → 问题 → 采用方式：§264原invoking→完整结果→唯一向量UPDATE、§271原job行锁／attempt、原embedding配置选择与0005可加性迁移 → provider响应只在内存，写者失败后不可对账或复用；先禁重发也救不回原响应 → 原job附provider_operation JSONB，准备与embedding阶段同事务，结果独立持久化先于原写者，正常执行消费同一保存值，不加调度或恢复执行分支。测试参考本地《Agent轨迹与协议鲁棒性》的结果＋轨迹与幂等／补偿要求 → 不只看最终status → 实际核HTTP次数、原请求／完整向量、job三类状态变化、ACK／强杀及原件隐私。
+
+`response-red.xml` **2 failed／20.68秒**：两官方SDK完成本地HTTP后，原case向量写者注入ConnectionError，真实PG job没有provider_operation属性，响应丢失。新schema固定source身份、请求摘要／nonce／原领取及完整有限向量结果；准备端口在原job锁下核source／attempt／worker／协议／租约后原子登记invoking。原handler向原service传CaseEmbeddingExecution；只提取原模型配置选择为resolve_configuration，复制一次配置并显式传入原embed_texts(use_cache=False)，不经过新的provider工厂。请求保存原_embedding_text产生的文本／environment／mode及非密钥模型描述和header摘要；API key／token／header值不入回执。原直接组件入口兼容保留，全局查index_active_version生产仅原handler调用。
+
+原typed结果及模型身份验证后先record_provider_outcome，再交原UPSERT；该记录只改provider_operation，不改job阶段／租约／attempts／updated_at或权威结果。原调用迟到也可保存相同invoking的观察；未知／配置不可用／取消保存unknown／unavailable，原异常继续抛出。响应持久／ACK失败不触发provider结果改写、不得继续向量写；原件重复一致可重入，nonce／source／request摘要／model或已保存response冲突拒绝。`.get`严格核JSON与job源身份，坏原件只抛安全错误类型／上下文，不输出正文。初步目标＋原pipeline `response-green.xml` **13 passed／15.12秒**，随后的20项 `receipt-matrix.xml` **20 passed／44.45秒**，分别保留不叠加。
+
+`source-migration-red.xml` **5 failed／55 deselected／15.19秒**，其中两项实际证明已加载case的project与版本号可偏离原job仍发送，另三项因正式revision尚无；新增require_source在发送前核已加载来源，0006沿原迁移引用规则只加可空JSONB、重复升级不改原行／缺表不创建／拒绝破坏性降级后 `source-migration-green.xml` **5 passed／55 deselected／16.46秒**。`consumer-value-red.xml` **1 failed／22 deselected／17.30秒**：保存后改临时向量[1,0]→[9,0]，原写者仍收到9而回执1；改为从validated response重建原EmbeddingBatchResult，两目标 `preparation-value-green.xml` **2 passed／22 deselected／15.10秒**同时覆盖消费值和下面租约边界。
+
+`prepare-lease-red.xml` **1 failed／23 deselected／13.79秒**：请求摘要准备期间实际租约过期，原仅开头clock检查仍会续租并登记invoking；同一UPDATE增加lease_expires_at>clock_timestamp，失败抛原领取上下文并回滚整个准备事务，不靠事务开始时间或第二恢复分支。原中间三个完整模块 `receipt-contracts.xml` **90 passed／2 skipped／98.44秒**，遗漏Redis flag导致两真实Streams用例skip，不能称完整通过，且它只对应prepare租约修正前的源码；原XML保留。最后32矩阵 `receipt-matrix-final.xml` **31 passed／1 failed／52.52秒**，唯一失败是新日志断言误以status处在JSON diagnostics，实际既有统一日志在头部渲染status；改断言核原头部，未改产品格式。
+
+矩阵包括两套SDK真实wire与原请求、配置只选一次且后续切换不改变本次请求；unknown不重发；prepare ACK／response SQL／response ACK三个窗口；晚到原响应只增观察；非法／缺向量、非有限／维度／模型不符与实际CancelledError；旧代次准备拒绝、并发准备一次、两独立spawn producer在invoking已提交但HTTP前／completed已存但writer前强杀；完整原件与HTTP计数核验。PG job与HTTP／SDK真实，配置库、case/version读取与向量写者为显式替身；该证据不证明case向量SQL／Redis已入原事务或供应商端幂等。
+
+当前已预先保存9源码／测试hash，运行24完整消费者；运行期间继续补格式负例时发现缺schema_version／scope被Pydantic默认值补成合法v1，`explicit-format-red.xml` **2 failed／32 deselected／16.94秒**。这两新增测试使该首轮测试文件hash已与pre-run不同，不能把首轮作为最终冻结字节通过；首轮生产仍保持未变，终态独立记录，待结束后收敛必填格式再跑最终受影响完整消费者。此时尚未提交；完整case向量应用proof／SQL fencing与授权已知响应补偿、副本／资源／Runner、供应商unknown查询、逐模式和E4仍待，整体goal active，不因事实已存宣布系统完成。
+
+### §272 首轮跨层结果与缓存／格式收敛
+
+首轮工作目录Agent_Server，实际命令 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; $env:RUN_LIVE_CASE_VERSION_REVIEWS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_receipts.py tests/test_embedding_job_recovery.py tests/test_test_case_embedding_pipeline.py tests/test_embedding_sdk_attempts.py tests/test_embedding_runtime_cache.py tests/test_embedding_model_routing.py tests/test_case_embedding_index_lifecycle.py tests/test_live_test_case_embedding_pipeline.py tests/test_case_version_reviews.py tests/test_schema_migrations.py tests/test_redis_task_retry.py tests/test_agent_task_monitor.py tests/test_framework_worker_activity.py tests/test_framework_assistant_stream.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_projection.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_live_compaction_ownership.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py -q -rs --tb=short --junitxml=.codex-logs/d272/consumers.xml`，实际 **406 passed／462.74秒**，无skip／deselect。逐XML32／31／11／24／5／7／3／1／11／38／3／21／25／14／12／44／37／18／3／13／33／2／9／9。first-audit.json核除新增测试文件外8文件与pre-run hash一致；32项为该进程收集时版本，随后新增缺格式和缓存测试不在此406内，不用它冒称最终字节全绿。
+
+首轮终态后再补既有缓存正例，`cache-policy-red.xml` **1 failed／34 deselected／16.86秒**：两个不同task、同一内容／模型、共享原Redis cache替身时，接入稿use_cache=False导致HTTP2次，原缓存能力被禁用。该初稿设计不必要地改变现有调用成本与缓存契约，已恢复use_cache=True并明确记入冻结请求。回执是embedding解析意图与完整原结果，不把invoking／completed冒充物理HTTP发送证明；cache命中可合法完成新job但无新HTTP，两个job仍有不同operation_id。本步无真实付费调用。格式则将schema_version／scope变为必填，仅writer显式写固定值，不用默认值补原件；不改已保存源／结果语义，也不升级新格式。`format-cache-green.xml` **5 passed／30 deselected／15.41秒**，包含两缺格式拒绝、两个transport原请求／只选一次配置和缓存复用。
+
+最终开始前重新保存final-source-before.json九文件hash；以同样四live flags运行上述首14完整模块（截至framework_assistant_stream），JUnit出口final-consumers.xml。缓存恢复与格式必填只改变新case回执schema／准备／执行，不改变原resolve_configuration、Memory／Turn／page写者或其消费者；首轮后10完整Memory模块180项按原源码结果单列，不与最后14文件冒称同一次run，也不将重叠项叠加为独立总数。当前最终结果／静态审计／commit仍待追加；总体goal与其余范围不变。
+
+### §272 最终结果、静态与提交前审计
+
+最终实际命令 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; $env:RUN_LIVE_CASE_VERSION_REVIEWS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_receipts.py tests/test_embedding_job_recovery.py tests/test_test_case_embedding_pipeline.py tests/test_embedding_sdk_attempts.py tests/test_embedding_runtime_cache.py tests/test_embedding_model_routing.py tests/test_case_embedding_index_lifecycle.py tests/test_live_test_case_embedding_pipeline.py tests/test_case_version_reviews.py tests/test_schema_migrations.py tests/test_redis_task_retry.py tests/test_agent_task_monitor.py tests/test_framework_worker_activity.py tests/test_framework_assistant_stream.py -q -rs --tb=short --junitxml=.codex-logs/d272/final-consumers.xml`，实际exit0：**229 passed／195.70秒**，无skip／deselect。逐XML35／31／11／24／5／7／3／1／11／38／3／21／25／14；包含最终缓存正例、缺格式拒绝、已保存响应消费值、实际取消、两个原强杀与两个新回执强杀、真实PG锁／租约／Streams和38迁移项。仍不把不同组件的PG／HTTP／4096维／Redis测试拼为真实供应商或真实case向量同事务端到端。
+
+final-audit.json确认九文件与final-source-before完全一致，保留全部15份XML的原失败／skip／deselect范围，不使用首406替代最终229。自有embedding_receipt／backfill_receipt表、migration_test schema、qa:test:embedding-recovery Redis keys均零遗留；Python进程为空。共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍运行约42小时，未启停。v3草稿SHA256仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，草稿／日志不提交。
+
+九文件compileall、pip check（No broken requirements found）、alembic heads（20261112_0006 head）、diff-check与新链路原worker CLI `python -m src.cli.run_embedding_worker --help`均实际exit0；CLI只验证独立导入／参数，不启动Worker／lifespan／服务。ruff/mypy未安装未运行，全量前后端及部署构建未运行。SDK仍openai3.14.0／google-genai2.23.0，未升级。当前只对自有表执行迁移测试，没有对生产或共享job表运行升级。
+
+交付映射：v4 A3／§6.2／§10.1 → §272 → CaseEmbeddingOperation schema、原job provider端口／JSONB、原service＋job capability、唯一配置选择、原handler、0006迁移与两测试／route-controls → 两响应丢失红测、来源／响应值／租约／格式／缓存红绿、最终229与分开保留首406／Memory180、hash／静态／清理 → 实现commit待回填。下一步仍是用原completed回执与唯一case向量UPSERT共事务建立applied行证明／提交fencing，再开放无需provider的原响应应用与原副本修复。此步未新增自动重领／provider重发权；source／provider事实保存不等于正式结果／向量／副本完成。总体P0、A1/A2/A3、B/C/D/E/F的原范围继续，整体goal active；全项目仍粗估4–8周有效开发与验收，外部环境／授权等待另计。

@@ -8,9 +8,14 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from uuid import uuid4
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.schemas.case_embedding_operation import (
+    CASE_EMBEDDING_SOURCE_FIELDS, CaseEmbeddingOperation, CaseEmbeddingRequest, case_embedding_operation_id,
+)
+from src.schemas.framework_approval import approval_value_hash
 
 
 TERMINAL_STATUSES = frozenset({"completed", "superseded"})
@@ -43,6 +48,7 @@ class EmbeddingJob:
     completed_at: datetime | None
     recovery_phase: str | None = None
     execution_protocol_version: int | None = None
+    provider_operation: CaseEmbeddingOperation | None = None
 
 
 class PostgresEmbeddingJobStore:
@@ -129,6 +135,72 @@ class PostgresEmbeddingJobStore:
     async def get(self, task_id: str) -> EmbeddingJob | None:
         return await asyncio.to_thread(self._get_sync, task_id)
 
+    async def prepare_provider_operation(self, claim: EmbeddingJob, request: CaseEmbeddingRequest) -> CaseEmbeddingOperation:
+        return await asyncio.to_thread(self._prepare_provider_operation_sync, claim, request)
+
+    async def record_provider_outcome(self, operation: CaseEmbeddingOperation) -> None:
+        await asyncio.to_thread(self._record_provider_outcome_sync, operation)
+
+    def _prepare_provider_operation_sync(self, claim, request):
+        request = CaseEmbeddingRequest.model_validate_json(request.model_dump_json())
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            row = self._lock_job(cur, claim.task_id)
+            cur.execute("SELECT clock_timestamp() AS now")
+            now = cur.fetchone()["now"]
+            if (row is None or row["status"] != "claimed" or row["attempts"] != claim.attempts
+                or row["worker_id"] != claim.worker_id or row["execution_protocol_version"] != 1
+                or row["lease_expires_at"] is None or row["lease_expires_at"] <= now
+                or tuple(row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS) != tuple(getattr(claim, key) for key in CASE_EMBEDDING_SOURCE_FIELDS)):
+                raise RuntimeError("Case embedding invocation has no current original claim")
+            if row.get("provider_operation") is not None:
+                self._operation(row)
+                raise RuntimeError("Case embedding invocation already has provider evidence; reconcile without replay")
+            operation = CaseEmbeddingOperation(**{key: row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS},
+                schema_version=1, scope="case_embedding_provider_only",
+                operation_id=case_embedding_operation_id(claim.task_id), request=request,
+                request_sha256=approval_value_hash(request.model_dump(mode="json")), invocation_id=str(uuid4()),
+                execution_attempt=claim.attempts, worker_id=claim.worker_id, started_at=now, status="invoking")
+            cur.execute(f"""UPDATE {self._table} SET status='embedding', provider_operation=%s::jsonb,
+                lease_expires_at=clock_timestamp()+%s*interval '1 second', updated_at=clock_timestamp()
+                WHERE task_id=%s AND lease_expires_at>clock_timestamp()""",
+                (operation.model_dump_json(), self._lease_seconds, claim.task_id))
+            if cur.rowcount != 1:
+                raise RuntimeError("Case embedding invocation claim expired during preparation")
+        LOGGER.info("case_embedding_provider_prepared", extra={"task_id": claim.task_id,
+            "operation_id": operation.operation_id, "execution_attempt": claim.attempts, "status": "invoking"})
+        return operation
+
+    def _record_provider_outcome_sync(self, operation):
+        operation = CaseEmbeddingOperation.model_validate_json(operation.model_dump_json())
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            row = self._lock_job(cur, operation.task_id)
+            original = self._operation(row) if row is not None else None
+            if original == operation:
+                return
+            expected = operation.model_copy(update={"status": "invoking", "completed_at": None,
+                "response": None, "error_type": None})
+            if original is None or original != expected or operation.status == "invoking":
+                raise RuntimeError("Case embedding outcome differs from its invoking original")
+            # An original late response is evidence only. Never renew or change
+            # the job phase, execution owner, attempts or authoritative result.
+            cur.execute(f"UPDATE {self._table} SET provider_operation=%s::jsonb WHERE task_id=%s",
+                (operation.model_dump_json(), operation.task_id))
+        LOGGER.info("case_embedding_provider_outcome_saved", extra={"task_id": operation.task_id,
+            "operation_id": operation.operation_id, "execution_attempt": operation.execution_attempt,
+            "status": operation.status, "automatic_replay": False})
+
+    @staticmethod
+    def _operation(row):
+        if row.get("provider_operation") is None:
+            return None
+        try:
+            operation = CaseEmbeddingOperation.model_validate_json(json.dumps(row["provider_operation"]))
+            if operation.source_identity() != tuple(row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS):
+                raise ValueError("source identity differs")
+            return operation
+        except (ValueError, TypeError):
+            raise ValueError("Case embedding provider evidence is invalid or differs from its job") from None
+
     def _initialize_sync(self) -> None:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
@@ -155,12 +227,14 @@ class PostgresEmbeddingJobStore:
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                         completed_at TIMESTAMPTZ NULL,
                         recovery_phase TEXT NULL,
-                        execution_protocol_version INTEGER NULL
+                        execution_protocol_version INTEGER NULL,
+                        provider_operation JSONB NULL
                     )
                     """
                 )
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS recovery_phase TEXT NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS execution_protocol_version INTEGER NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS provider_operation JSONB NULL")
                 cur.execute(
                     f"CREATE INDEX IF NOT EXISTS {self._table}_status_idx "
                     f"ON {self._table} (status, updated_at DESC)"
@@ -402,4 +476,5 @@ class PostgresEmbeddingJobStore:
             completed_at=row.get("completed_at"),
             recovery_phase=row.get("recovery_phase"),
             execution_protocol_version=row.get("execution_protocol_version"),
+            provider_operation=PostgresEmbeddingJobStore._operation(row),
         )

@@ -904,6 +904,38 @@ Alembic 20261112_0005 只增加 recovery_phase／execution_protocol_version 两�
 仍待后续；本地 HTTP／SDK＋真实 job PG／Redis 队列证据不等于实际用例向量写入或
 供应商端到端验收。
 
+#### 用例 embedding provider 的原请求／响应回执（§272）
+
+生产 `EmbeddingTaskHandler` 向原 `index_active_version` 传入同一 job 的领取能力，
+不增加Worker或调度器。原模型配置选择抽为 `EmbeddingRuntimeService.resolve_configuration`，
+仅选一次、复制并传入原embed_texts；请求明确保存use_cache=True，保留既有缓存复用。
+回执记录embedding解析意图与结果，不能据invoking／completed推断本次实际发送了HTTP，
+缓存命中也可产生本job的合法完整结果。原独立组件入口仍可无job运行，当前生产代码
+仅handler调用该索引方法。
+
+在provider前，同一job行锁下核原source／attempt／worker／协议／现场租约，一次事务
+写入provider_operation及embedding阶段。原source含task、case/version、project和内容
+hash；请求含原脱敏embedding文本、environment／mode、模型身份／transport／base URL、
+auth类型和headers摘要；不保存API key／token／header值。向量／原输入在repr及日志中
+隐藏。实际发送使用这份已选配置；内容仍由原_embedding_text唯一生成，不另造文本。
+
+响应必须是一条有限、非零且维度一致的完整向量，模型身份须与原请求相符；先持久化
+completed观察，再将已验证响应重建为原EmbeddingBatchResult交给唯一向量写者。
+异常／实际取消保留unknown／unavailable且原异常抛出。结果记录只接受原invoking的
+同一source／request digest／nonce，完全相同结果可重复保存，冲突／坏格式拒绝。
+迟到原响应只修改provider_operation，不续租或改job状态／attempts／业务结果。
+
+发送准备的ACK未知保留原invoking，不推断未发送；响应持久化或ACK失败不继续向量
+写入，不把SQL错误改写成新的provider结果。新服务读到原回执也不获得重发／补偿权。
+Alembic 20261112_0006只增加provider_operation可空JSONB，不合成旧记录，缺表不创建
+业务表，重复迁移保留原件并拒绝破坏性降级。旧worker不认识新回执，禁止混跑；生产
+部署／双制品E4尚未验收。
+
+本步是provider事实保存，并非向量应用证明：目前case向量UPSERT和job仍非同事务，
+尚无applied行摘要、失租向量提交fencing或completed响应的授权应用出口，不能据
+回执completed声称向量／Redis／正式测试已完成。下一步复用原UPSERT补同事务应用
+proof，再复用原副本修复链，不重跑provider；历史unknown仍先查询或人工对账。
+
 §265 增加独立只读维护命令，工作目录 `Agent_Server`：
 
 ```powershell

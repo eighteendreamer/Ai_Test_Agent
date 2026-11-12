@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from src.application.test_cases.embedding_service import TestCaseEmbeddingService
+from src.application.test_cases.embedding_execution import CaseEmbeddingExecution
 from src.core.request_context import get_request_context
 from src.infrastructure.redis_task_queue import QueuedTask
 from src.runtime.postgres_embedding_job_store import (
@@ -103,6 +104,7 @@ class EmbeddingTaskHandler:
                 case_version_id=command.case_version_id,
                 expected_content_hash=command.content_hash,
                 progress=progress,
+                execution=CaseEmbeddingExecution(self._jobs, claimed),
             )
             completed = await self._jobs.complete(
                 command.task_id,
