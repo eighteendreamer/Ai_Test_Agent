@@ -14598,3 +14598,9 @@ owned-tasks-green.xml实际**86 passed／115.57秒**，新lifecycle22＋原close
 契约核查：普通close_session签名保留，统一manager资格；MCP回执内callback改为单独dispose_session_handle并在原锁内核allocation，UI Explorer／managed recorder直接关闭及shutdown沿普通关闭入口。原CLI四显式verb与普通取消／ResourceUnavailable、open_context失败、watch复用_request_session_close；底层_close_session只从已授权callback或无manager原本地模式调用。关闭任务保存原allocation和完整事务任务，第二次取消不取消该任务；startup在每一创建调用返回后保存handle并核停止标记，未结算创建时不报告清理完成。命令／startup／shutdown持有任务共用安全异常观察。没有公共wire／数据库schema／依赖变更，未新增调度机制；清理拒绝可见，不改正式业务结果，不将观察升格执行权。
 
 交付映射：v4 A3／§10.1／§10.2／§11 → §285 → PythonPlaywrightCliRuntime统一生命周期请求／固定目标及startup任务持有、MCP handle-only回调、22新真实PG／Redis样本／旧契约同步与白名单 → 初17红／watch替身警告纠正／第二取消红、首14＋4失败／边界59＋23失败、命令异常红、83绿、ACK目标红、84绿、首553、late startup1红／owned tasks2红／86绿、最终555＋143skip＋1warning及61hash／静态／限界审计 → 实现commit待回填。已验证的是本进程持有任务、关闭权限与原目标不丢失，不是完整Browser生命周期或A3完成。启动准入交接／OS级创建封闭、独立进程强杀与真实Chromium abort／晚到创建、Session／录制缺失投影和持久回执恢复、旧PEL／历史unknown收敛继续保留；其它资源／Runner／供应商unknown、B/C剩余故障、逐模式质量、E4／F仍待。整体goal active，不把本子步当作全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §285 提交后闭环
+
+本子步7个相关文件已实际提交 `3bb22301a`（`【fix】持有浏览器启动与清理任务并保留原关闭目标`）。提交前核完整diff／status／cached diff-check，staged-audit.json验证精确7文件且暂存等于审阅工作区；原v3草稿和诊断日志未暂存，未推送／建PR。提交后post-commit.json确认61份最终freeze与工作区hash一致、HEAD内容与实测源码完全一致。本段仅回填实现commit，不改写所有红测／测试替身纠正、首553与最终555／143skip／1warning的原证据范围。
+
+已提交且验证的是本进程启动与关闭任务归属、回执内handle权限、原目标保持和异常可见性。未提交仅原v3草稿／日志；下一步继续启动准入及OS封闭／独立进程故障，再处理Session／录制缺失投影及持久恢复，不能用等待已有创建任务替代全生命周期封闭。其它资源／Runner与供应商unknown、B/C剩余故障、逐模式质量及E4／F保留，整体goal继续active；全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
