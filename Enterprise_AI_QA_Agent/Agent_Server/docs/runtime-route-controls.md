@@ -864,6 +864,16 @@ unavailable，均不自动重发。completed response 遇源漂移保留原件�
 供应商调用。§264 保留首轮 Redis vector_distance=None 的既有消费者失败及后续未再现
 结果，未将该异常宣称修复。page Memory、副本／资源／Runner 补偿和完整 A3 仍未完成。
 
+§270 补充物理发送边界：`resolve_embedding_client` 使用的 OpenAI-compatible
+embedding 客户端默认 `max_retries=0`，Google 明确 `HttpRetryOptions(attempts=1)`，
+后者的次数包含首次发送。首次 408／409／429／5xx 或连接中断不会被 SDK 内第二次
+请求掩盖为成功；仍沿原错误和 unknown 回执处理，不新增自动 retry／fallback。
+现场 openai 3.14.0 原默认2确实发出3次；google-genai 2.23.0 的原 None 策略实测
+只发1次，显式1固定同一行为，不能把“配置了空 retry options 时默认5次”冒称
+原 Google 路径已发生重试。现有 Chat／framework 工厂和模型账本策略未改。
+验证为官方 SDK＋本地 loopback HTTP、真实 PG 下普通／页面 Memory 重建及原响应应用；
+模型配置与 Redis cache 为测试替身，不是供应商端幂等、全链路真实缓存或付费调用验收。
+
 §265 增加独立只读维护命令，工作目录 `Agent_Server`：
 
 ```powershell

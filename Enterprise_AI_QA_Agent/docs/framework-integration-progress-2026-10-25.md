@@ -13994,3 +13994,23 @@ TDD `read-only-red.xml` **2 failed／17.56秒**，分别为新端口缺失Attrib
 ### §269 提交后闭环
 
 9个相关文件已实际提交 `d46d02c07`（`【feat】提供页面Memory来源的只读对账出口`），提交前已核status／完整diff／精确暂存及cached diff-check。提交后原v3草稿和日志仍不提交，不推送／建PR。本段单独回填实现commit；整体goal仍active，接续查证实际embedding发送链路的SDK重试，不把只读管理当作完整A3或全系统完成。
+
+## §270 A3／§6.2／§10.1：embedding 的单次物理发送边界
+
+续接§269 `d46d02c07`／`a9d777686`。用户已回复释放内存；开始实查空闲约973MiB，两个共享容器ID／Running不变，不新建容器／服务依赖。读取embedding resolver、EmbeddingRuntimeService→Memory唯一`_embed_memory_points`、模型受管transport和Google原`_make_client`，核当前OpenAI-compatible构造器所有引用点；没有生产调用显式传入retry值。参考位置 → 问题 → 采用方式：现有`model_runtime_service._transport_options`的max_retries=0、`google_client._make_client`的官方attempts映射、安装版openai 3.14.0 `_base_client.request`循环与google-genai 2.23.0 `retry_args` → 上层provider替身计数不能证明真实物理请求次数 → 仅关闭embedding默认SDK重试并固定Google单次策略，保留原错误与ledger，不新增attempt／调度／恢复分支、不升级依赖。
+
+真实loopback红测 `sdk-red.xml` 为 **1 failed／1 passed／2 deselected／9.32秒**：本地目标记录完整POST后返回500，OpenAI同一次embed实际3个HTTP请求，期望1；Google实际1个。真实PG原maintenance链 `memory-wire-red.xml` 同样 **1 failed／1 passed／2 deselected／9.19秒**：原回执只有一个unknown，OpenAI已发3个物理请求。两次红测的deselect均有意选择，不称完整模块。根因是客户端默认max_retries=2绕过上层operation边界，不是PG回执恢复再次调用；不能凭历史Provider替身计数1宣称物理发送1。
+
+同步查证纠正初始Google假设：固定SDK的HttpOptions.retry_options默认None，retry_args(None)明确只尝试1次；只有非None空options的attempts才默认5。Google500实测通过，未发生重试，不将其写为已发现的Google缺陷。生产最小变更：OpenAI默认0，Google显式HttpRetryOptions(attempts=1)固定同一单次行为；原可显式指定的低层OpenAI参数保留，当前resolver／生产runtime不配置额外尝试。两个原routing测试核传给SDK的策略，已有Chat受管工厂不改。初步目标＋routing `sdk-green.xml` **23 passed／14.56秒**。
+
+新完整物理矩阵覆盖两官方SDK的500、408／409／429／503、收到请求后连接中断、目标随后可成功但首次错误不得自动变绿，以及成功时完整wire路径／body／向量。真实PG普通Memory使用原配置选择→embedding runtime→SDK→HTTP→ledger链，unknown后重建runtime、目标恢复健康仍不重发；完整response已存但原UPDATE失败时，只应用原响应且再次执行不变。页面Memory同链覆盖成功、500、断连及冻结source重入，完整Memory／page_ops／emb_ops原件保持不变。配置库与Redis cache是显式单元替身，PG／HTTP／SDK真实；不是外部供应商或独立producer强杀验收，原强杀范围另由既有完整消费者重跑。
+
+扩展页测试首轮 `wire-matrix.xml` **18 passed／6 failed／23.67秒** 是新增测试误调用不存在的get_page_memory_projection端口，不是产品缺陷；已删除该臆造调用，改复用现有reconciliation测试的三表完整to_jsonb比较，未加产品端口或放宽断言。完整修正 `wire-matrix-green.xml` **24 passed／24.54秒**。所有原失败XML保留，不以绿色覆盖。接下来对最终源码运行完整受影响消费者并记录静态、资源、精确提交与剩余出口；当前尚未提交，不据本段声明整体A3完成。
+
+### §270 最终完整消费者、静态与提交前审计
+
+工作目录Agent_Server，解释器 `E:/MiniConda3/envs/Agent/python.exe`。实际运行 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_embedding_sdk_attempts.py tests/test_embedding_model_routing.py tests/test_embedding_runtime_cache.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_projection.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_live_compaction_ownership.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_test_case_embedding_pipeline.py tests/test_case_embedding_index_lifecycle.py tests/test_live_test_case_embedding_pipeline.py -q -rs --tb=short --junitxml=.codex-logs/d270/consumers.xml`，实际exit0：**231 passed／220.43秒**，无skip／deselect，逐XML为24／7／5／12／44／37／18／3／13／33／2／9／9／11／3／1。包含原独立producer强杀、来源漂移和失效owner完整消费方；用例4096维真实PG/Redis验收仍使用embedding替身，不能与新的Memory本地HTTP测试拼称全链路真实供应商。
+
+`consumer-source-before.json`于回归前保存3个变更源码／测试hash，运行后`audit.json`逐项确认完全一致并审计六份XML；产品源码在完整回归后没有再改变。定向`python -m compileall -q src/application/model_clients/embeddings.py tests/test_embedding_model_routing.py tests/test_embedding_sdk_attempts.py`、`python -m pip check`（No broken requirements found）和`git diff --check`均exit0。ruff/mypy均未安装未运行，全量前后端／部署构建未运行。自有backfill_receipt及派生表零遗留、Python/pytest进程为空；共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍Running，无启停。原v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`；草稿和日志不提交。
+
+交付映射：v4 A3／§6.2／H09／§10.1 → §270 → 原embedding SDK策略、原routing消费方、新物理HTTP完整测试及route-controls → 两份OpenAI真实3次红测、Google原单次的相反事实、24矩阵与最终231完整范围、静态／hash／清理 → 实现commit待回填。此变更只保证当前resolver单次SDK调用不隐式多发；不证明整个系统跨job／队列重领已具备provider调用账本。后续优先实测用例embedding failed／过期重领与原已存向量的关系，再复用现有job／唯一向量链收敛，不能靠禁SDK重试宣布全局无重复。供应商unknown查询／授权补偿、Redis原None根因、其它副本／资源／Runner、逐模式质量及迁移／备份／双制品E4仍待。整体goal active，剩余粗估仍4–8周有效开发与验收，外部等待另计。

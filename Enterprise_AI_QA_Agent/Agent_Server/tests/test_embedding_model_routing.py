@@ -164,6 +164,7 @@ def test_openai_embedding_orders_vectors_by_index(monkeypatch: pytest.MonkeyPatc
     client_kwargs = captured["client_kwargs"]
     assert client_kwargs["api_key"] == "secret"
     assert client_kwargs["base_url"] == "https://api.openai.com/v1"
+    assert client_kwargs["max_retries"] == 0
 
 
 def test_google_embedding_uses_sdk_and_prefixes_model(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -207,3 +208,4 @@ def test_google_embedding_uses_sdk_and_prefixes_model(monkeypatch: pytest.Monkey
         client_kwargs["http_options"].base_url
         == "https://generativelanguage.googleapis.com"
     )
+    assert client_kwargs["http_options"].retry_options.attempts == 1

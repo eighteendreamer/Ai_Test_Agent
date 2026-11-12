@@ -22,7 +22,8 @@ _ANTHROPIC_NO_EMBEDDINGS_MESSAGE = (
 class OpenAICompatibleEmbeddingClient:
     key = "openai_compatible_embeddings"
 
-    def __init__(self, *, timeout_seconds: float = 300.0, max_retries: int = 2) -> None:
+    def __init__(self, *, timeout_seconds: float = 300.0, max_retries: int = 0) -> None:
+        # The runtime accounts for sends outside the SDK; retries must be explicit.
         self._timeout_seconds = timeout_seconds
         self._max_retries = max_retries
 
@@ -97,6 +98,9 @@ class GoogleEmbeddingClient:
                 base_url=GoogleGenAIClient._normalize_base_url(config.api_base_url),
                 headers=headers or None,
                 timeout=int(self._timeout_seconds * 1000),
+                # One ledger invocation permits one physical request, including
+                # retryable errors. Official attempts includes the first send.
+                retry_options=genai_types.HttpRetryOptions(attempts=1),
             ),
         )
         try:
