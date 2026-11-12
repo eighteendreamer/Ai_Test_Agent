@@ -35,6 +35,12 @@ return 1
 """
 
 
+def _index_is_missing(error):
+    text = str(error).lower()
+    # Includes the error code returned by the local Redis Search service.
+    return text.startswith("search_index_not_found ") or "unknown index" in text or "no such index" in text
+
+
 class RedisVectorStore:
     def __init__(
         self, redis_url: str, *, client: Redis | Any | None = None,
@@ -292,12 +298,31 @@ class RedisVectorStore:
                 entity=entity, embedding_version=embedding_version, dimension=int(dimension)
             )
         except ResponseError as exc:
-            if "unknown index" in str(exc).lower() or "no such index" in str(exc).lower():
+            if _index_is_missing(exc):
                 return False
             raise
         key = f"{self.prefix(entity, embedding_version)}{point_id}"
         raw = await self._client.hget(key, "_source_updated_at")
         return raw is not None and _text(raw) == expected.isoformat(timespec="microseconds")
+
+    async def matches_replica(self, *, entity: str, embedding_version: str, point_id: str,
+        vector: list[float], metadata: dict[str, str], source_updated_at: datetime) -> bool:
+        """Read the actual indexed target, including revision, vector and declared tags."""
+        revision = ensure_utc_datetime(source_updated_at)
+        if revision is None:
+            raise ValueError("Replica verification requires an authoritative source revision")
+        blob = self.pack_vector(vector)
+        try:
+            await self.validate_index(entity=entity, embedding_version=embedding_version, dimension=len(vector))
+        except ResponseError as exc:
+            if _index_is_missing(exc):
+                return False
+            raise
+        key = f"{self.prefix(entity, embedding_version)}{point_id}"
+        target = {_text(name): value for name, value in (await self._client.hgetall(key)).items()}
+        return (target.get("embedding") == blob
+            and _text(target.get("_source_updated_at", "")) == revision.isoformat(timespec="microseconds")
+            and all(name in target and _text(target[name]) == str(value) for name, value in metadata.items()))
 
     async def search(
         self,

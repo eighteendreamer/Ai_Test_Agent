@@ -11,6 +11,7 @@ from src.application.context.embedding_runtime_service import EmbeddingRuntimeSe
 from src.application.test_cases.case_store import TestCaseStore
 from src.application.test_cases.embedding_execution import CaseEmbeddingExecution
 from src.application.test_cases.embedding_source import case_embedding_text, case_embedding_environment
+from src.application.test_cases.embedding_replica_service import CaseEmbeddingReplicaService
 from src.infrastructure.postgres_test_case_embedding_store import (
     PostgresTestCaseEmbeddingStore,
     TestCaseEmbeddingWrite,
@@ -143,23 +144,15 @@ class TestCaseEmbeddingService:
                 embedding_version=result.embedding_version,
                 dimension=result.stored_dimension,
             )
-            await self._redis.create_index(
-                entity="test_case",
-                embedding_version=result.embedding_version,
-                dimension=result.stored_dimension,
-            )
-            redis_key = await self._redis.upsert(
-                entity="test_case",
-                embedding_version=result.embedding_version,
-                point_id=version.id,
-                vector=vector,
-                metadata={
-                    "project_id": case.project_id,
-                    "case_version_id": version.id,
-                    "status": "active",
-                    "environment": environment,
-                },
-            )
+            if execution is not None:
+                replica = await CaseEmbeddingReplicaService(self._store, self._redis).publish(execution)
+                redis_key = replica.redis_key
+            else:
+                await self._redis.create_index(entity="test_case", embedding_version=result.embedding_version,
+                    dimension=result.stored_dimension)
+                redis_key = await self._redis.upsert(entity="test_case", embedding_version=result.embedding_version,
+                    point_id=version.id, vector=vector, metadata={"project_id": case.project_id,
+                        "case_version_id": version.id, "status": "active", "environment": environment})
         LOGGER.info(
             "test_case_embedding_completed",
             extra={

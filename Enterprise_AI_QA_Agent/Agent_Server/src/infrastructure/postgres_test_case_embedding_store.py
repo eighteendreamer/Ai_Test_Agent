@@ -18,6 +18,9 @@ from src.schemas.case_management import TestCaseRecord, TestCaseVersionRecord
 from src.infrastructure.postgres_case_embedding_application import PostgresCaseEmbeddingApplication
 from src.runtime.postgres_embedding_job_store import PostgresEmbeddingJobStore
 from src.application.test_cases.embedding_saved_response import SavedCaseEmbeddingApplication
+from src.schemas.case_embedding_replica import AppliedCaseEmbeddingReplica
+from src.schemas.framework_approval import approval_value_hash
+from src.infrastructure.storage_utils import ensure_utc_datetime
 
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 LOGGER = logging.getLogger(__name__)
@@ -102,14 +105,12 @@ class PostgresTestCaseEmbeddingStore:
 
     async def apply_saved_response(self, task_id) -> int:
         try:
-            jobs = PostgresEmbeddingJobStore(self._settings)
-            original = await jobs.get(task_id)
-            if original is None or original.provider_operation is None or original.provider_operation.status != "completed":
-                raise ValueError("Saved case embedding response is not recorded or completed")
+            execution = await self._saved_application(task_id)
+            original = execution.claim
             # This read does not grant authority. The original writer revalidates
             # the exact response, source and dead owner inside its transaction.
             updated = await self.upsert(TestCaseEmbeddingWrite.from_operation(original.provider_operation),
-                execution=SavedCaseEmbeddingApplication(jobs, original))
+                execution=execution)
         except (Exception, asyncio.CancelledError) as exc:
             LOGGER.warning("case_embedding_saved_response_unconfirmed", extra={"task_id": task_id,
                 "error_type": type(exc).__name__, "automatic_replay": False})
@@ -118,6 +119,39 @@ class PostgresTestCaseEmbeddingStore:
             "operation_id": original.provider_operation.operation_id, "status": original.status,
             "inserted_count": updated, "automatic_replay": False})
         return updated
+
+    async def _saved_application(self, task_id):
+        jobs = PostgresEmbeddingJobStore(self._settings)
+        original = await jobs.get(task_id)
+        if original is None or original.provider_operation is None or original.provider_operation.status != "completed":
+            raise ValueError("Saved case embedding response is not recorded or completed")
+        return SavedCaseEmbeddingApplication(jobs, original)
+
+    async def load_saved_replica_source(self, task_id) -> AppliedCaseEmbeddingReplica:
+        return await self.load_applied_replica_source(await self._saved_application(task_id))
+
+    async def load_applied_replica_source(self, execution) -> AppliedCaseEmbeddingReplica:
+        def read():
+            with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+                original = execution.jobs._read_job(cur, execution.claim.task_id)
+                operation = execution.jobs._operation(original) if original is not None else None
+                if operation is None or operation.status != "completed":
+                    raise ValueError("Case replica source has no original completed response")
+                record = TestCaseEmbeddingWrite.from_operation(operation)
+                operation, proof = self._application.prepare(cur, record, execution)
+                if proof is None:
+                    raise ValueError("Case replica source has no committed vector application proof")
+                physical = self._application.physical_row(cur, record)
+                revision = ensure_utc_datetime(physical["updated_at"])
+                if revision is None:
+                    raise ValueError("Case replica source has no physical vector revision")
+                return AppliedCaseEmbeddingReplica(task_id=operation.task_id, operation_id=operation.operation_id,
+                    application_sha256=approval_value_hash(proof.model_dump(mode="json")), row_sha256=proof.row_sha256,
+                    embedding_version=record.embedding_version, point_id=record.case_version_id, source_updated_at=revision,
+                    vector=tuple(json.loads(physical["embedding"])), metadata=tuple({
+                        "project_id": record.project_id, "case_version_id": record.case_version_id,
+                        "status": "active", "environment": record.environment}.items()))
+        return await asyncio.to_thread(read)
 
     async def upsert(self, record: TestCaseEmbeddingWrite, *, execution=None) -> int:
         try:
