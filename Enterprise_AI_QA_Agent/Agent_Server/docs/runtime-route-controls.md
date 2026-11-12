@@ -811,6 +811,27 @@ claim 前拒绝，避免旧代码执行没有 operation receipt 的 embedding �
 Task、scheduler、API、provider 配置或真实供应商调用，也未声称完整 A3 补偿、vector replica
 修复或资源清理完成。红绿、未知效果对账和 stage 消费者回归见实施记录 §261。
 
+#### Turn Memory unknown 行与通用 backfill 隔离（v4 A3／H06／§10.1；§262）
+
+`FrameworkTurnMemoryPlan` v2 表明来源计划使用 provider 操作回执协议；v1 历史计划或
+v1 execution 不具备该证明时一律保守记为 `unknown`，不调用 provider。计划版本属于
+冻结契约，避免把 message-stage 格式号读取成 `ControlledCaseProjectionSource` 的字段；
+受控 RunItem 来源继续用原 checkpoint 和原读取器，不伪造 message stage。
+
+已写入 Memory 行的 Turn Memory 操作，在 PostgreSQL metadata 保存保留的 operation ID
+与状态标记，供通用 backfill 从缺向量候选中排除；原 stage／controlled checkpoint
+embedding receipt 才是 operation 事实来源，metadata 标记只表示该行暂不得盲补。
+普通 Memory／Observation 写入没有 `framework_memory_execution` 时，PostgreSQL store
+剥离调用方提供的两个保留字段，避免伪造标记把 legacy 行藏出 backfill。正式 Turn Memory
+写入必须先由原 source、plan 与 durable embedding receipt 核对 operation ID、状态和响应。
+`MemoryPoint.metadata` 对外隐藏内部标记。
+
+backfill preview 分开返回缺向量总数、可处理数和 withheld 操作数；execute 只枚举无
+operation marker 的 legacy 行。unknown Turn Memory 行保留在物理库供原只读 reconciliation，
+不会被 backfill 触发 provider 重发。此项不实现普通 legacy backfill 自身的 provider 请求／
+响应回执或补偿，也不覆盖 page Memory、Redis replica 修复、资源清理或 Runner；完整 A3
+仍未完成。真实红绿、controlled source 差异与剩余验收见实施记录 §262。
+
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 
 `ControlledCaseSettlements.ensure_recovery(delivery, capabilities=...)` 复用 §199–200

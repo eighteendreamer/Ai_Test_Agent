@@ -37,6 +37,10 @@ from src.schemas.framework_projection_commit import (
     turn_memory_embedding_input_sha256,
     turn_memory_embedding_operation_id,
 )
+from src.schemas.memory import (
+    MEMORY_EMBEDDING_OPERATION_ID_KEY,
+    MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
+)
 
 if TYPE_CHECKING:
     from src.schemas.memory import MemoryWriteRequest
@@ -149,7 +153,7 @@ def begin_turn_memory_embedding(owner, settings, request_id: str, *,
             controlled_case_native=controlled_case_native, controlled_case_reader=controlled_case_reader)
         item = _request_by_id(plan, request_id)
         execution = _execution(stage, plan)
-        legacy = stage.schema_version < 30 or (execution is not None and execution.schema_version == 1)
+        legacy = plan.schema_version < 2 or (execution is not None and execution.schema_version == 1)
         if execution is None:
             execution = _new_execution(plan)
         existing = next((value for value in execution.embedding_receipts
@@ -520,14 +524,30 @@ def prepare_memory_row_projection(cur, settings, execution: FrameworkTurnMemoryE
         "compaction_owner_id": None,
     })
     receipt = _execution(stage, plan)
+    operation_fields = {
+        MEMORY_EMBEDDING_OPERATION_ID_KEY,
+        MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
+    }
     embedding_fields = {
         "embedding", "embedding_model", "embedding_provider", "embedding_adapter",
         "embedding_source_dimension", "embedding_dimension", "embedding_version", "normalized",
     }
+    operation_values = operation_fields.intersection(normalized.metadata)
+    embedding_receipt = next((value for value in (receipt.embedding_receipts if receipt is not None else [])
+        if value.request_id == item.request_id), None)
+    if receipt is not None and receipt.schema_version == 2:
+        _require(operation_values == operation_fields,
+            "Memory row is missing its durable embedding operation identity")
+    if operation_values:
+        _require(operation_values == operation_fields and embedding_receipt is not None
+            and normalized.metadata[MEMORY_EMBEDDING_OPERATION_ID_KEY] == embedding_receipt.operation_id
+            and normalized.metadata[MEMORY_EMBEDDING_OPERATION_STATUS_KEY] == embedding_receipt.status,
+            "Memory row embedding operation differs from its durable receipt")
+        normalized = normalized.model_copy(update={
+            "metadata": {key: value for key, value in normalized.metadata.items() if key not in operation_fields},
+        })
     attached = embedding_fields.intersection(normalized.metadata)
     if attached:
-        embedding_receipt = next((value for value in (receipt.embedding_receipts if receipt is not None else [])
-            if value.request_id == item.request_id), None)
         _require(embedding_receipt is not None and embedding_receipt.status == "completed",
             "Memory row contains an embedding without a completed operation receipt")
         expected = {

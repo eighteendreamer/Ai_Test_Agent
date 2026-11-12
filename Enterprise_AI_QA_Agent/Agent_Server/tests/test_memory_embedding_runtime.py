@@ -21,7 +21,11 @@ from src.application.runtime.tool_runtime_service import (
     ToolRuntimeService,
 )
 from src.schemas.memory import MemoryPoint
-from src.schemas.memory import MemoryWriteRequest
+from src.schemas.memory import (
+    MEMORY_EMBEDDING_OPERATION_ID_KEY,
+    MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
+    MemoryWriteRequest,
+)
 
 
 class _EmbeddingService:
@@ -109,6 +113,9 @@ class _MemoryStore:
     async def count_missing_embeddings(self):
         return 12
 
+    async def count_memory_embedding_operation_receipts(self):
+        return 0
+
 
 class _BackfillStore(_MemoryStore):
     def __init__(self) -> None:
@@ -184,12 +191,32 @@ def test_embedding_backfill_is_preview_only_by_default() -> None:
         assert result == {
             "execute": False,
             "missing_total": 12,
+            "backfillable_total": 12,
+            "withheld_operation_total": 0,
             "requested": 5,
             "updated": 0,
         }
         assert embedding.calls == []
 
     asyncio.run(run())
+
+
+def test_memory_point_does_not_expose_internal_embedding_operation_metadata():
+    from datetime import datetime, timezone
+
+    point = MemoryPoint(
+        id="memory-with-operation",
+        content="public memory text",
+        created_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(timezone.utc),
+        metadata={
+            MEMORY_EMBEDDING_OPERATION_ID_KEY: "stable-operation-id",
+            MEMORY_EMBEDDING_OPERATION_STATUS_KEY: "unknown",
+            "project_id": "project-public",
+        },
+    )
+
+    assert point.metadata == {"project_id": "project-public"}
 
 
 def test_embedding_backfill_rejects_short_provider_response_without_partial_update(caplog) -> None:

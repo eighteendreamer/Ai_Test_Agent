@@ -46,6 +46,7 @@ async def test_framework_turn_memory_plan_has_per_request_execution_receipts(tur
     execution = FrameworkTurnMemoryExecution.model_validate(saved.source_manifest[TURN_MEMORY_EXECUTION_KEY])
     assert response.session.status.value == "completed"
     assert saved.schema_version == expected_graph_stage_version(saved, minimum=30)
+    assert plan.schema_version == 2
     assert execution.binding_fingerprint == plan.binding_fingerprint
     assert execution.plan_asset_sha256 == plan.asset_sha256
     assert execution.runtime_result_asset_sha256 == plan.runtime_result_asset_sha256
@@ -152,8 +153,15 @@ async def test_memory_embedding_response_is_reused_after_row_write_failure(turn_
 
 @pytest.mark.asyncio
 async def test_unknown_embedding_outcome_is_reconciled_without_provider_replay(turn_memory_projection, caplog):
+    from src.application.context.embedding_runtime_service import EmbeddingBatchResult
     from src.application.context.memory_runtime_service import MemoryRuntimeService
     from src.schemas.framework_projection_commit import FrameworkTurnMemoryPlan, TURN_MEMORY_EXECUTION_KEY
+    from src.schemas.memory import (
+        MEMORY_EMBEDDING_OPERATION_ID_KEY,
+        MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
+        MemorySearchRequest,
+        MemoryWriteRequest,
+    )
 
     h = turn_memory_projection
     caplog.set_level("INFO", logger="src.runtime.framework_turn_memory_projection")
@@ -162,10 +170,25 @@ async def test_unknown_embedding_outcome_is_reconciled_without_provider_replay(t
     class FailingEmbeddings:
         def __init__(self):
             self.calls = 0
+            self.inputs = []
+            self.fail = True
 
         async def embed_texts(self, texts):
             self.calls += 1
-            raise ConnectionError("private-provider-response-material")
+            self.inputs.append(list(texts))
+            if self.fail:
+                raise ConnectionError("private-provider-response-material")
+            return EmbeddingBatchResult(
+                vectors=[[1.0, 0.0] for _ in texts],
+                model_name="controlled-backfill",
+                provider="test-provider",
+                adapter="test-adapter",
+                original_dimension=2,
+                stored_dimension=2,
+                latency_ms=1,
+                normalized=False,
+                embedding_version="test-v1",
+            )
 
     embeddings = FailingEmbeddings()
     h.sessions._memory_runtime_service = MemoryRuntimeService(
@@ -182,6 +205,15 @@ async def test_unknown_embedding_outcome_is_reconciled_without_provider_replay(t
     assert execution["state"] == "completed"
     assert len(execution["row_receipts"]) == len(plan.requests)
     assert {item["status"] for item in execution["embedding_receipts"]} == {"unknown"}
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT id,metadata FROM {h.settings.database.postgres_memory_table} WHERE id=ANY(%s)",
+            ([item.request_id for item in plan.requests],),
+        )
+        rows = {row["id"]: row["metadata"] for row in cur.fetchall()}
+    for item, embedding_receipt in zip(plan.requests, execution["embedding_receipts"]):
+        assert rows[item.request_id][MEMORY_EMBEDDING_OPERATION_ID_KEY] == embedding_receipt["operation_id"]
+        assert rows[item.request_id][MEMORY_EMBEDDING_OPERATION_STATUS_KEY] == "unknown"
 
     reconciliation = await h.sessions._memory_runtime_service.reconcile_turn_memory(task.runtime_owner)
     assert reconciliation.status == "unknown"
@@ -197,6 +229,14 @@ async def test_unknown_embedding_outcome_is_reconciled_without_provider_replay(t
     assert all(record.operation_id for record in [*states, *outcomes])
     assert "private-provider-response-material" not in caplog.text
 
+    points = await h.sessions._memory_runtime_service._memory_store.list_points(MemorySearchRequest(
+        query="", session_id=h.session_id, top_k=50, day_window=0,
+    ))
+    formal_points = [point for point in points if point.id in {item.request_id for item in plan.requests}]
+    assert len(formal_points) == len(plan.requests)
+    assert all(MEMORY_EMBEDDING_OPERATION_ID_KEY not in point.metadata
+        and MEMORY_EMBEDDING_OPERATION_STATUS_KEY not in point.metadata for point in formal_points)
+
     await h.sessions._persist_turn_memory(
         session=await h.store.get_session(h.session_id),
         turn_id=h.binding.turn_id,
@@ -209,3 +249,39 @@ async def test_unknown_embedding_outcome_is_reconciled_without_provider_replay(t
         framework_owner=task.runtime_owner,
     )
     assert embeddings.calls == len(plan.requests), "recovery resent an unknown embedding operation"
+
+    store = h.sessions._memory_runtime_service._memory_store
+    legacy = await store.write(MemoryWriteRequest(
+        content="legacy backfill content",
+        summary="legacy backfill summary",
+        metadata={
+            MEMORY_EMBEDDING_OPERATION_ID_KEY: "caller-forged-operation-id",
+            MEMORY_EMBEDDING_OPERATION_STATUS_KEY: "unknown",
+        },
+    ))
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT metadata FROM {h.settings.database.postgres_memory_table} WHERE id=%s",
+            (legacy.id,),
+        )
+        legacy_metadata = cur.fetchone()["metadata"]
+    assert MEMORY_EMBEDDING_OPERATION_ID_KEY not in legacy_metadata
+    assert MEMORY_EMBEDDING_OPERATION_STATUS_KEY not in legacy_metadata
+    preview = await h.sessions._memory_runtime_service.backfill_missing_embeddings(limit=10)
+    assert preview["missing_total"] == len(plan.requests) + 1
+    assert preview["backfillable_total"] == 1
+    assert preview["withheld_operation_total"] == len(plan.requests)
+    assert embeddings.calls == len(plan.requests)
+
+    embeddings.fail = False
+    backfill_result = await h.sessions._memory_runtime_service.backfill_missing_embeddings(
+        limit=10, batch_size=10, execute=True,
+    )
+    assert embeddings.calls == len(plan.requests) + 1, "backfill resent an unresolved Turn Memory operation"
+    assert embeddings.inputs[-1] == ["legacy backfill summary\nlegacy backfill content"]
+    assert backfill_result["execute"] is True
+    assert backfill_result["missing_total"] == len(plan.requests) + 1
+    assert backfill_result["backfillable_total"] == 1
+    assert backfill_result["withheld_operation_total"] == len(plan.requests)
+    assert backfill_result["updated"] == 1
+    assert await store.get_vector_record(legacy.id) is not None

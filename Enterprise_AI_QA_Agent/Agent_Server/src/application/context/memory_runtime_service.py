@@ -18,7 +18,14 @@ from src.application.context.embedding_runtime_service import (
 from src.runtime.execution_logging import truncate_text
 from src.schemas.observation import ObservationRecord
 from src.schemas.framework_projection_commit import FrameworkTurnMemoryEmbeddingReceipt
-from src.schemas.memory import MemoryPoint, MemorySearchRequest, MemorySearchResult, MemoryWriteRequest
+from src.schemas.memory import (
+    MEMORY_EMBEDDING_OPERATION_ID_KEY,
+    MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
+    MemoryPoint,
+    MemorySearchRequest,
+    MemorySearchResult,
+    MemoryWriteRequest,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -57,11 +64,15 @@ class MemoryRuntimeService:
         execute: bool = False,
     ) -> dict[str, Any]:
         missing_total = await self._memory_store.count_missing_embeddings()
-        requested = min(max(int(limit), 1), missing_total)
+        withheld_operation_total = await self._memory_store.count_memory_embedding_operation_receipts()
+        backfillable_total = max(0, missing_total - withheld_operation_total)
+        requested = min(max(int(limit), 1), backfillable_total)
         if not execute or requested == 0:
             return {
                 "execute": False,
                 "missing_total": missing_total,
+                "backfillable_total": backfillable_total,
+                "withheld_operation_total": withheld_operation_total,
                 "requested": requested,
                 "updated": 0,
             }
@@ -131,6 +142,8 @@ class MemoryRuntimeService:
         return {
             "execute": True,
             "missing_total": missing_total,
+            "backfillable_total": backfillable_total,
+            "withheld_operation_total": withheld_operation_total,
             "requested": len(points),
             "updated": updated,
         }
@@ -541,6 +554,8 @@ class MemoryRuntimeService:
                 request = request.model_copy(update={
                     "metadata": {
                         **request.metadata,
+                        MEMORY_EMBEDDING_OPERATION_ID_KEY: embedding_receipt.operation_id,
+                        MEMORY_EMBEDDING_OPERATION_STATUS_KEY: embedding_receipt.status,
                         "embedding": embedding_receipt.vector,
                         "embedding_model": embedding_receipt.model_name,
                         "embedding_provider": embedding_receipt.provider,
@@ -549,6 +564,14 @@ class MemoryRuntimeService:
                         "embedding_dimension": embedding_receipt.stored_dimension,
                         "embedding_version": embedding_receipt.embedding_version,
                         "normalized": embedding_receipt.normalized,
+                    }
+                })
+            else:
+                request = request.model_copy(update={
+                    "metadata": {
+                        **request.metadata,
+                        MEMORY_EMBEDDING_OPERATION_ID_KEY: embedding_receipt.operation_id,
+                        MEMORY_EMBEDDING_OPERATION_STATUS_KEY: embedding_receipt.status,
                     }
                 })
             prepared = [request]

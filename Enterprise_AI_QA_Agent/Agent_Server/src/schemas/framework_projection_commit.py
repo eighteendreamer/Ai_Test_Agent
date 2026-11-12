@@ -10,7 +10,11 @@ from uuid import NAMESPACE_URL, uuid5
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from src.schemas.framework_approval import approval_value_hash
-from src.schemas.memory import MemoryWriteRequest
+from src.schemas.memory import (
+    MEMORY_EMBEDDING_OPERATION_ID_KEY,
+    MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
+    MemoryWriteRequest,
+)
 
 
 TURN_MEMORY_INTENT_KEY = "post_commit_memory_intent"
@@ -117,6 +121,7 @@ class FrameworkTurnMemoryRequest(BaseModel):
             "memory_ids", "completed_at", "execution_authority", "retry_authority", "status",
             "embedding", "embedding_model", "embedding_provider", "embedding_adapter",
             "embedding_source_dimension", "embedding_dimension", "embedding_version", "normalized",
+            MEMORY_EMBEDDING_OPERATION_ID_KEY, MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
         }
         if forbidden.intersection(self.request.metadata):
             raise ValueError("Frozen Memory request contains execution-only metadata")
@@ -127,7 +132,7 @@ class FrameworkTurnMemoryPlan(BaseModel):
     """Atomic per-request Memory intent bound to the original runtime result."""
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     scope: Literal["derived_turn_memory_plan_only"] = "derived_turn_memory_plan_only"
     derivation_contract_version: Literal[1] = 1
     effect_id: str = Field(min_length=1)

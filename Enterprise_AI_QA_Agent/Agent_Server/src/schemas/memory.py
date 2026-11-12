@@ -3,11 +3,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 MemoryScope = Literal["session", "global", "page", "artifact"]
 MemoryKind = Literal["episodic", "semantic", "page_knowledge", "verification", "artifact", "observation"]
+MEMORY_EMBEDDING_OPERATION_ID_KEY = "_framework_embedding_operation_id"
+MEMORY_EMBEDDING_OPERATION_STATUS_KEY = "_framework_embedding_operation_status"
 
 
 class MemoryPoint(BaseModel):
@@ -26,6 +28,16 @@ class MemoryPoint(BaseModel):
     created_at: datetime
     updated_at: datetime
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("metadata", mode="before")
+    @classmethod
+    def hide_internal_embedding_operation(cls, value):
+        if not isinstance(value, dict):
+            return value
+        return {
+            key: item for key, item in value.items()
+            if key not in {MEMORY_EMBEDDING_OPERATION_ID_KEY, MEMORY_EMBEDDING_OPERATION_STATUS_KEY}
+        }
 
 
 class MemorySearchRequest(BaseModel):

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.runtime.framework_turn_memory_projection import (
+    begin_turn_memory_embedding,
     _row_hash,
     _require_embedding_invocation_takeover,
     read_turn_memory_reconciliation,
@@ -313,6 +314,34 @@ class _Connection:
 
     def cursor(self):
         return self._cursor
+
+
+def test_legacy_memory_plan_from_formal_source_is_unknown_without_provider_replay(monkeypatch):
+    from src.runtime.framework_projection_source import ControlledCaseProjectionSource
+
+    plan = _plan(1)
+    source = ControlledCaseProjectionSource(
+        locked=None,
+        owner=_owner(),
+        checkpoint=SimpleNamespace(runtime_result_asset=SimpleNamespace(model_dump=lambda **_kwargs: {})),
+    )
+    cursor = _Cursor(None, None, [], None)
+    writes = []
+    monkeypatch.setattr("src.runtime.framework_turn_memory_projection.postgres_connect",
+        lambda _settings: _Connection(cursor))
+    monkeypatch.setattr("src.runtime.framework_turn_memory_projection._lock_stage_and_plan",
+        lambda *_args, **_kwargs: (source, plan))
+    monkeypatch.setattr("src.runtime.framework_turn_memory_projection._save_stage",
+        lambda _cur, _settings, _source, values: writes.append(values) or source)
+
+    receipt, may_invoke = begin_turn_memory_embedding(
+        _owner(), SimpleNamespace(), plan.requests[0].request_id,
+    )
+
+    assert receipt.status == "unknown"
+    assert receipt.error_type == "LegacyExecutionHasNoEmbeddingReceipt"
+    assert may_invoke is False
+    assert writes[-1]["post_commit_memory_execution"]["embedding_receipts"][0]["status"] == "unknown"
 
 
 def test_read_reconciliation_works_after_terminal_task_without_live_owner(monkeypatch):

@@ -867,7 +867,7 @@ async def test_memory_plan_freezes_each_policy_request_with_stable_identities(pr
         context_bundle=dict(result["state"].get("context_bundle", {})),
     )
     plan = FrameworkTurnMemoryPlan.model_validate(raw)
-    assert plan.schema_version == 1
+    assert plan.schema_version == 2
     assert plan.binding_fingerprint == h.binding.fingerprint
     assert plan.runtime_result_asset_sha256 == saved.source_manifest["runtime_result_asset"]["asset_sha256"]
     assert plan.source_snapshot_id == saved.source_manifest["application_projection_commit"]["snapshot_id"]

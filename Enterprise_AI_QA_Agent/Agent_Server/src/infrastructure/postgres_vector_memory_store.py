@@ -22,7 +22,14 @@ from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.storage_utils import ensure_utc_datetime, recent_day_buckets
 from src.runtime.store import ContinuationLeaseLostError
-from src.schemas.memory import MemoryPoint, MemorySearchRequest, MemoryWriteRequest, MemoryVectorRecord
+from src.schemas.memory import (
+    MEMORY_EMBEDDING_OPERATION_ID_KEY,
+    MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
+    MemoryPoint,
+    MemorySearchRequest,
+    MemoryWriteRequest,
+    MemoryVectorRecord,
+)
 
 LOGGER = logging.getLogger(__name__)
 MEMORY_COLUMNS = (
@@ -53,6 +60,12 @@ class PostgresVectorMemoryStore:
     async def write(self, request: MemoryWriteRequest, *,
         framework_projection: FrameworkProjectionWrite | None = None,
         framework_memory_execution=None) -> MemoryPoint | None:
+        if framework_memory_execution is None:
+            reserved = {MEMORY_EMBEDDING_OPERATION_ID_KEY, MEMORY_EMBEDDING_OPERATION_STATUS_KEY}
+            if reserved.intersection(request.metadata):
+                request = request.model_copy(update={
+                    "metadata": {key: value for key, value in request.metadata.items() if key not in reserved},
+                })
         try:
             options = {}
             if framework_projection is not None:
@@ -198,6 +211,9 @@ class PostgresVectorMemoryStore:
 
     async def count_missing_embeddings(self) -> int:
         return await asyncio.to_thread(self._count_missing_embeddings_sync)
+
+    async def count_memory_embedding_operation_receipts(self) -> int:
+        return await asyncio.to_thread(self._count_memory_embedding_operation_receipts_sync)
 
     async def list_missing_embeddings(self, limit: int) -> list[MemoryPoint]:
         return await asyncio.to_thread(self._list_missing_embeddings_sync, limit)
@@ -537,6 +553,17 @@ class PostgresVectorMemoryStore:
                 row = cur.fetchone()
         return int((row or {}).get("total") or 0)
 
+    def _count_memory_embedding_operation_receipts_sync(self) -> int:
+        with self._connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT COUNT(*) AS total FROM {self._settings.database.postgres_memory_table} "
+                    "WHERE embedding IS NULL AND metadata ? %s",
+                    (MEMORY_EMBEDDING_OPERATION_ID_KEY,),
+                )
+                row = cur.fetchone()
+        return int((row or {}).get("total") or 0)
+
     def _list_missing_embeddings_sync(self, limit: int) -> list[MemoryPoint]:
         with self._connect() as conn:
             with conn.cursor() as cur:
@@ -545,11 +572,11 @@ class PostgresVectorMemoryStore:
                     SELECT id, scope, kind, content, summary, tags, session_id, turn_id,
                            trace_id, source, stale, metadata, created_at, updated_at
                     FROM {self._settings.database.postgres_memory_table}
-                    WHERE embedding IS NULL
+                    WHERE embedding IS NULL AND NOT (metadata ? %s)
                     ORDER BY created_at ASC, id ASC
                     LIMIT %s
                     """,
-                    (max(int(limit), 1),),
+                    (MEMORY_EMBEDDING_OPERATION_ID_KEY, max(int(limit), 1)),
                 )
                 rows = list(cur.fetchall() or [])
         return [

@@ -95,7 +95,7 @@ def build_turn_memory_plan(asset):
         for ordinal, request in enumerate(requests)
     ]
     values = {
-        "schema_version": 1,
+        "schema_version": 2,
         "scope": "derived_turn_memory_plan_only",
         "derivation_contract_version": 1,
         "effect_id": effect_id,

@@ -10,6 +10,7 @@ import pytest
 import pytest_asyncio
 
 from src.application.context.observation_runtime_service import ObservationRuntimeService
+from src.application.context.embedding_runtime_service import EmbeddingConfigurationUnavailable
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 from src.schemas.framework_approval import approval_value_hash
@@ -37,6 +38,11 @@ async def memory_case(assessment_case, request, monkeypatch):
     p = assessment_case
     options = getattr(request, "param", {})
     async with observation_services(p) as (store, memories, build):
+        class MissingEmbeddingConfiguration:
+            async def embed_texts(self, _texts):
+                raise EmbeddingConfigurationUnavailable("embedding_retrieval")
+
+        memories._embedding_runtime_service = MissingEmbeddingConfiguration()
         p.s.h.sessions._memory_runtime_service = memories
         p.s.h.sessions._observation_runtime_service = ObservationRuntimeService()
         record, recorded = memory_parts.record_memory_row_projection, []
@@ -58,7 +64,9 @@ async def memory_case(assessment_case, request, monkeypatch):
         if options.get("fail_after"):
             assert len(recorded) == options["fail_after"]
             if options["fail_after"] == 1:
-                assert execution is None
+                assert execution["state"] == "running"
+                assert execution["row_receipts"] == []
+                assert {item["status"] for item in execution["embedding_receipts"]} == {"unavailable"}
             else:
                 assert execution["state"] == "running"
         else:
@@ -94,7 +102,9 @@ async def test_expired_formal_memory_reconciliation_verifies_real_rows_without_o
     caplog.set_level("INFO")
     result = await read(m)
     assert result.scope == "derived_turn_memory_reconciliation_only" and result.status == "completed"
-    assert result.reason_code == "all_rows_verified" and result.request_ids == [r["request_id"] for r in m.plan["requests"]]
+    request_ids = [r["request_id"] for r in m.plan["requests"]]
+    assert result.reason_code == "embedding_configuration_unavailable" and result.request_ids == request_ids
+    assert result.unavailable_embedding_request_ids == request_ids
     assert result.missing_request_ids == result.unknown_request_ids == result.drifted_request_ids == []
     assert await read(m) == result
     assert digest(m) == before and len(p.requests) == 2 and len(p.effects) == 1
