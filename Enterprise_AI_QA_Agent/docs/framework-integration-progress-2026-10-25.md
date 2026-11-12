@@ -14218,3 +14218,7 @@ PG新loader复用原case→version→job锁序及prepare，正常路径要求原
 最终audit.py实际exit0：7文件hash与consumer-source-before完全一致，case／embedding／ownership自有表、migration schema、case触发器、五类Redis前缀和副本FT索引均零遗留；52个图harness归属与前后清单核验通过，未知归属对象均原样保留；无其它Python进程，Memgraph／bigdata-major仍原ID且Running约44小时，无启停，v3草稿hash保持原值。audit.json逐XML保留全部红绿及资源复跑，静态检查见static.json；日志／草稿和诊断脚本不提交。
 
 交付映射：v4 A3／§10.1 → §276 → AppliedCaseEmbeddingReplica／原PG应用loader、唯一CaseEmbeddingReplicaService、Redis完整目标比对／原CAS、正常case消费者和独立repair CLI、新27项／测试白名单 → 两真实效果红、现场索引错误与缺CLI红、450完整消费者、57图资源归属复跑、实际取消／双强杀／原件不变、静态／冻结hash与限界资源审计 → 实现commit待回填。已验证的是同一原应用派生的条件发布／目标核验／受限修复；持久副本分项回执及原job允许的结算仍为下一子步，不在recovery_required上改成功或重启pipeline。完整A3、其它资源／Runner、逐模式／真实供应商／E4未完成，goal保持active，剩余粗估仍4–8周有效开发与验收，外部等待另计。
+
+### §276 提交后闭环
+
+9个本轮相关文件已实际提交 `5664bd401`（`【fix】核验用例副本实际效果并按原应用修复`），提交前核完整diff／status／精确暂存及cached diff-check，原v3草稿和诊断日志未暂存，不推送／建PR。本段只回填实现commit；450完整消费者和57重叠资源归属复跑、初始效果／索引／CLI失败、诊断中断及限界清理证据均保留原范围。只读审计明确没有全库零遗留结论，未归属对象仍保留；副本持久分项回执与原job允许的结算为下一实际子步，整体goal继续active，不能将这个子步替代全系统目标。全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
