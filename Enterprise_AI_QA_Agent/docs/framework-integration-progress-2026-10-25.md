@@ -14556,3 +14556,9 @@ history-windows.xml实际**221 passed／256.43秒**，六完整模块为result19
 跨边界引用已搜索BrowserCleanupTargetQueryRequest／cleanup_query_request_adapter／original_receipt_sha256／receipt_schema_version及所有raw读取。query3／4保持原JSON精确双读，query5／6冻结原件；legacy terminal不补造proof，确有同事务保留原件的旧query仍按共同规则可读。新claim record2要求正常结果证明，新旧finish沿同一结果事务；默认_receipt及operation／completed／readonly／query读者共用校验，只在同事务临时postimage和诊断分类显式raw。没有新增表／列／迁移、依赖或调度层。新JSON写者上线前仍须全部相关读者／Worker具备新格式能力，不允许回滚到不识别格式的写者处理存量；本轮只提交源码，不部署或开启生产写路由。
 
 交付映射：v4 A3／§10.1／§10.2 → §284 → 共同CleanupReceiptSnapshot／CleanupResultCommit／冻结来源规则、新旧Browser query schema、PostgresResourceCleanupStore同事务结果证明及权威读者、3新模块55项／原query契约和白名单 → 真实并发8红、来源6红、格式6红／1绿、旧格式2红、隐私3红、终态读者6红、scope2红／4绿、SQL触发器及双独立事务强杀，最终498＋143skip＋1warning、48hash／静态／限界审计 → 实现commit待回填。已验证范围是合法owner结果迁移后的在途历史可读、原权限与目标不重绑、半事务不产生完成权；浏览器完整启动封闭／监督退出、Session／录制缺失投影与持久恢复、旧PEL／历史unknown收敛仍待。其它资源／Runner与供应商unknown、B/C剩余故障、逐模式质量与E4／F继续保留，整体goal active，不把本子步当作完整A3或全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §284 提交后闭环
+
+本子步9个相关文件已实际提交 `0c1db780a`（`【fix】冻结清理查询原件并证明结果迁移`）。提交前核status／完整diff／cached diff-check，staged-audit.json确认精确9文件且暂存内容等于审阅工作区；原v3草稿及诊断日志未暂存，未推送／建PR。提交后post-commit.json验证48份最终冻结hash不变且HEAD内容与实测源码完全一致。本段仅回填实现commit，不改写初始真实失败、旧格式边界修正、首492与最终498的各自源码范围、143skip或依赖警告。
+
+已提交且验证的是在途查询历史及结果迁移证明，未提交仍仅原v3草稿／诊断日志。下一独立子步沿现有BrowserResourceManager／PythonPlaywrightCliRuntime核启动与取消／监督退出的归属，先复现晚到创建和清理窗口，再统一持久资格；随后继续Session／录制缺失投影恢复。完整A3、其它Runner／供应商unknown、B/C剩余故障、逐模式与E4／F保留，整体goal继续active；全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
