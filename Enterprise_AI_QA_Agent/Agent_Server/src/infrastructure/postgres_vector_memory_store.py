@@ -21,6 +21,7 @@ from src.application.observability.business_metrics import (
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_memory_embedding_operations import PostgresMemoryEmbeddingOperations
+from src.infrastructure.postgres_page_memory_projections import PostgresPageMemoryProjections
 from src.infrastructure.storage_utils import ensure_utc_datetime, recent_day_buckets
 from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.memory import (
@@ -31,6 +32,7 @@ from src.schemas.memory import (
     MemoryWriteRequest,
     MemoryVectorRecord,
 )
+from src.schemas.page_memory_projection import PageMemoryIntent, PreparedPageMemory
 
 LOGGER = logging.getLogger(__name__)
 MEMORY_COLUMNS = (
@@ -44,6 +46,7 @@ class PostgresVectorMemoryStore:
         self._settings = settings
         self._backend = "postgres_pgvector"
         self._embedding_operations = PostgresMemoryEmbeddingOperations(settings)
+        self._page_projections = PostgresPageMemoryProjections(settings, self._embedding_operations)
 
     @property
     def backend(self) -> str:
@@ -61,7 +64,7 @@ class PostgresVectorMemoryStore:
 
     async def write(self, request: MemoryWriteRequest, *,
         framework_projection: FrameworkProjectionWrite | None = None,
-        framework_memory_execution=None) -> MemoryPoint | None:
+        framework_memory_execution=None, page_projection: PageMemoryIntent | None = None) -> MemoryPoint | None:
         if framework_memory_execution is None:
             reserved = {MEMORY_EMBEDDING_OPERATION_ID_KEY, MEMORY_EMBEDDING_OPERATION_STATUS_KEY}
             if reserved.intersection(request.metadata):
@@ -74,6 +77,8 @@ class PostgresVectorMemoryStore:
                 options["framework_projection"] = framework_projection
             if framework_memory_execution is not None:
                 options["framework_memory_execution"] = framework_memory_execution
+            if page_projection is not None:
+                options["page_projection"] = page_projection
             point = await asyncio.to_thread(self._write_sync, request, **options)
         except Exception as exc:
             if framework_projection is not None:
@@ -95,6 +100,21 @@ class PostgresVectorMemoryStore:
                 "request_id": framework_memory_execution.request_id,
                 "memory_id": point.id})
         return point
+
+    async def prepare_page_memory(self, intent: PageMemoryIntent) -> PreparedPageMemory:
+        try:
+            point = await self.write(intent.request, page_projection=intent)
+            def read():
+                with self._connect() as conn, conn.cursor() as cur:
+                    return self._page_projections.read(cur, intent.memory_id)
+            receipt = await asyncio.to_thread(read)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("page_memory_source_unconfirmed", extra={
+                "operation_id": intent.memory_id, "error_type": type(exc).__name__, "automatic_replay": False})
+            raise
+        LOGGER.info("page_memory_source_prepared", extra={"operation_id": intent.memory_id,
+            "session_id": intent.request.session_id, "turn_id": intent.request.turn_id})
+        return PreparedPageMemory(point, receipt)
 
     async def load_observation_projection(self, request: MemoryWriteRequest, *,
         framework_projection: FrameworkProjectionWrite) -> MemoryPoint | None:
@@ -223,7 +243,8 @@ class PostgresVectorMemoryStore:
     async def prepare_embedding_backfill(self, points):
         def prepare():
             with self._connect() as conn, conn.cursor() as cur:
-                return self._embedding_operations.prepare(cur, points)
+                self._assert_embedding_owner(cur)
+                return self._embedding_operations.prepare(cur, points, validate_rows=self._page_projections.validate_rows)
         try:
             work = await asyncio.to_thread(prepare)
             for item in work:
@@ -237,6 +258,15 @@ class PostgresVectorMemoryStore:
                 "request_count": len(points), "error_type": type(exc).__name__, "automatic_replay": False,
             })
             raise
+
+    def _assert_embedding_owner(self, cur):
+        from src.runtime.execution_context import current_framework_owner
+        from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
+
+        owner = current_framework_owner()
+        if owner is not None:
+            configure_runtime_owner_transaction(cur, self._settings)
+            assert_runtime_owner(cur, self._settings, owner)
 
     async def record_embedding_backfill_outcomes(self, operations):
         def record():
@@ -375,7 +405,10 @@ class PostgresVectorMemoryStore:
 
     def _write_sync(self, request: MemoryWriteRequest,
         framework_projection: FrameworkProjectionWrite | None = None,
-        framework_memory_execution=None) -> MemoryPoint | None:
+        framework_memory_execution=None, page_projection: PageMemoryIntent | None = None) -> MemoryPoint | None:
+        if page_projection is not None and (framework_projection is not None or framework_memory_execution is not None
+            or request != page_projection.request):
+            raise ValueError("Page Memory must use only its exact frozen request")
         now = datetime.utcnow()
         point_id = str(framework_memory_execution.request_id) if framework_memory_execution is not None else str(
             request.metadata.get("memory_id") or request.metadata.get("id") or uuid4()
@@ -420,6 +453,10 @@ class PostgresVectorMemoryStore:
                         )
                 if request.compaction_key or request.compaction_owner_id:
                     self._assert_compaction_owner(cur, request)
+                if page_projection is not None:
+                    existing = self._page_projections.prepare(cur, page_projection)
+                    if existing is not None:
+                        return _observation_point(existing)
                 if framework_projection is not None:
                     from src.runtime.framework_observation_projection import prepare_memory_projection
 
@@ -457,7 +494,7 @@ class PostgresVectorMemoryStore:
                             {self._settings.database.postgres_memory_table}.updated_at + INTERVAL '1 microsecond'
                         )
                 """
-                if framework_memory_execution is not None:
+                if framework_memory_execution is not None or page_projection is not None:
                     conflict_clause = "ON CONFLICT (id) DO NOTHING"
                 cur.execute(
                     f"""
@@ -490,6 +527,12 @@ class PostgresVectorMemoryStore:
                     ),
                 )
                 row = cur.fetchone()
+                if page_projection is not None:
+                    if row is None:
+                        raise RuntimeError("Page Memory row appeared without its original source receipt")
+                    cur.execute(f"SELECT {MEMORY_COLUMNS} FROM {self._settings.database.postgres_memory_table} WHERE id=%s", (point.id,))
+                    row = cur.fetchone()
+                    self._page_projections.record(cur, page_projection, dict(row))
                 if framework_projection is not None:
                     from src.runtime.framework_application_projection import _require
                     from src.runtime.framework_observation_projection import record_memory_projection
@@ -690,7 +733,9 @@ class PostgresVectorMemoryStore:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 if backfill_operations is not None:
-                    backfill_operations = self._embedding_operations.require_apply(cur, backfill_operations)
+                    self._assert_embedding_owner(cur)
+                    backfill_operations = self._embedding_operations.require_apply(cur, backfill_operations,
+                        validate_rows=self._page_projections.validate_rows)
                     items = [(operation.memory_id, operation.response.vector, operation.response.metadata())
                         for operation in backfill_operations]
                 if not items:

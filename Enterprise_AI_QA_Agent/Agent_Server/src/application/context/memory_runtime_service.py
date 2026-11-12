@@ -19,6 +19,7 @@ from src.runtime.execution_logging import truncate_text
 from src.schemas.observation import ObservationRecord
 from src.schemas.framework_projection_commit import FrameworkTurnMemoryEmbeddingReceipt
 from src.schemas.memory_embedding_backfill import MemoryEmbeddingResponse
+from src.schemas.page_memory_projection import PageMemoryIntent, PageMemoryWriteResult
 from src.schemas.memory import (
     MEMORY_EMBEDDING_OPERATION_ID_KEY,
     MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
@@ -80,6 +81,18 @@ class MemoryRuntimeService:
         if self._embedding_runtime_service is None:
             raise RuntimeError("Embedding runtime service is not configured.")
         points = await self._memory_store.list_missing_embeddings(requested)
+        updated = await self._embed_memory_points(points, batch_size=batch_size)
+        return {
+            "execute": True,
+            "missing_total": missing_total,
+            "backfillable_total": backfillable_total,
+            "withheld_operation_total": withheld_operation_total,
+            "requested": len(points),
+            "updated": updated,
+        }
+
+    async def _embed_memory_points(self, points: list[MemoryPoint], *, batch_size: int) -> int:
+        """One provider/receipt/application rule for maintenance and frozen page rows."""
         updated = 0
         size = max(1, min(int(batch_size), 100))
         for offset in range(0, len(points), size):
@@ -99,6 +112,8 @@ class MemoryRuntimeService:
             failure_event = "memory_embedding_backfill_failed"
             vector_count = None
             try:
+                if self._embedding_runtime_service is None:
+                    raise EmbeddingConfigurationUnavailable("embedding_retrieval")
                 result = await self._embedding_runtime_service.embed_texts(texts)
                 vector_count = len(result.vectors)
                 if vector_count != len(batch):
@@ -146,14 +161,7 @@ class MemoryRuntimeService:
                     "memory_id": operation.memory_id, "operation_id": operation.operation_id, "status": operation.status,
                 })
             updated += await self._memory_store.apply_embedding_backfill([*completed, *outcomes])
-        return {
-            "execute": True,
-            "missing_total": missing_total,
-            "backfillable_total": backfillable_total,
-            "withheld_operation_total": withheld_operation_total,
-            "requested": len(points),
-            "updated": updated,
-        }
+        return updated
 
     async def retrieve_for_turn(
         self,
@@ -612,7 +620,12 @@ class MemoryRuntimeService:
         selectors: list[str] | None = None,
         assertions: list[dict[str, Any]] | None = None,
         artifacts: list[dict[str, Any]] | None = None,
-    ) -> str | None:
+        *,
+        source_call_id: str,
+        source_ordinal: int = 0,
+        tool_job_id: str = "",
+        source_tool_key: str = "",
+    ) -> PageMemoryWriteResult:
         content_parts = [
             f"title={title or 'n/a'}",
             f"url={current_url or 'n/a'}",
@@ -642,9 +655,31 @@ class MemoryRuntimeService:
                 "artifact_count": len(artifacts or []),
             },
         )
-        request = (await self._attach_embeddings([request]))[0]
-        point = await self._write_point(request)
-        return point.id if point is not None else None
+        intent = PageMemoryIntent.build(request, source_call_id=source_call_id,
+            source_ordinal=source_ordinal, tool_job_id=tool_job_id, source_tool_key=source_tool_key)
+        prepared = await self._memory_store.prepare_page_memory(intent)
+        operation_id = prepared.receipt.embedding_operation_id
+        try:
+            await self._embed_memory_points([prepared.point], batch_size=1)
+        except Exception:
+            # Only a durable provider outcome may become an explicit nonterminal
+            # page result. SQL/source/application errors retain their exception.
+            operation = await self._memory_store.get_embedding_backfill_operation(operation_id)
+            if operation is None or operation.status not in {"unknown", "unavailable"}:
+                raise
+        operation = await self._memory_store.get_embedding_backfill_operation(operation_id)
+        if operation is None:
+            raise RuntimeError("Page Memory has no durable embedding invocation")
+        if operation.status == "completed":
+            status = "completed" if operation.applied_at is not None else "response_saved"
+            if operation.applied_at is not None:
+                await self._repair_vector_replica(intent.memory_id)
+        else:
+            status = "unavailable" if operation.status == "unavailable" else "unknown"
+        LOGGER.info("page_memory_projection_observed", extra={"session_id": session_id, "turn_id": turn_id,
+            "operation_id": operation_id, "status": status, "automatic_replay": False})
+        return PageMemoryWriteResult(memory_id=intent.memory_id, source_ordinal=source_ordinal,
+            embedding_operation_id=operation_id, status=status)
 
     async def write_observations(
         self,

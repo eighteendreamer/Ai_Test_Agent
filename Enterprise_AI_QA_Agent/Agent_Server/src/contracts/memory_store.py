@@ -9,6 +9,7 @@ from src.schemas.memory import MemoryPoint, MemorySearchRequest, MemoryWriteRequ
 from src.schemas.memory_embedding_backfill import (
     MemoryEmbeddingBackfillOperation, MemoryEmbeddingBackfillWork, MemoryEmbeddingBackfillReconciliation,
 )
+from src.schemas.page_memory_projection import PageMemoryIntent, PreparedPageMemory
 
 
 class MemoryStoreProtocol(Protocol):
@@ -21,9 +22,11 @@ class MemoryStoreProtocol(Protocol):
 
     async def write(self, request: MemoryWriteRequest, *,
         framework_projection: FrameworkProjectionWrite | None = None,
-        framework_memory_execution=None) -> MemoryPoint | None:
+        framework_memory_execution=None, page_projection: PageMemoryIntent | None = None) -> MemoryPoint | None:
         """Check supplied turn/compaction ownership in the memory write transaction."""
         ...
+
+    async def prepare_page_memory(self, intent: PageMemoryIntent) -> PreparedPageMemory: ...
 
     async def load_observation_projection(self, request: MemoryWriteRequest, *,
         framework_projection: FrameworkProjectionWrite) -> MemoryPoint | None: ...

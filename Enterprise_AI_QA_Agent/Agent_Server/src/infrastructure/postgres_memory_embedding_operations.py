@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_parts, postgres_relation_sql
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
+from src.infrastructure.postgres_memory_evidence import initialize_memory_evidence
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.memory import MEMORY_EMBEDDING_OPERATION_ID_KEY
 from src.schemas.memory_embedding_backfill import (
@@ -35,23 +36,11 @@ class PostgresMemoryEmbeddingOperations:
         return cur.fetchone()["relation"] is not None
 
     def initialize(self, cur):
-        if self.exists(cur):
-            return
-        # Same short transaction-scoped initialization lock as the existing
-        # plan_projection lock; no provider I/O occurs under this lock.
-        cur.execute("SELECT %s::regclass::oid AS table_oid", (self.memory,))
-        digest = approval_value_hash({"resource": "memory_embedding_operations_init_v1",
-            "table_oid": int(cur.fetchone()["table_oid"])})
-        key = int(digest[:16], 16)
-        if key >= 1 << 63:
-            key -= 1 << 64
-        cur.execute("SELECT pg_catalog.pg_advisory_xact_lock(%s::bigint)", (key,))
-        if self.exists(cur):
-            return
-        cur.execute(f"""CREATE TABLE IF NOT EXISTS {self.table} (
+        initialize_memory_evidence(cur, memory=self.memory, table=self.table,
+            resource="memory_embedding_operations_init_v1", definition="""
             operation_id TEXT PRIMARY KEY, memory_id TEXT NOT NULL,
             source_updated_at TIMESTAMPTZ NOT NULL, record JSONB NOT NULL,
-            UNIQUE(memory_id, source_updated_at))""")
+            UNIQUE(memory_id, source_updated_at)""")
 
     def blocked(self, cur, *, alias="memory") -> str:
         # Before the first maintenance invocation, no new-protocol ledger exists.
@@ -114,15 +103,17 @@ class PostgresMemoryEmbeddingOperations:
             and backfill_input_sha256(point) == operation.request_sha256
             and MEMORY_EMBEDDING_OPERATION_ID_KEY not in (row["metadata"] or {}))
 
-    def prepare(self, cur, points):
+    def prepare(self, cur, points, *, validate_rows=None):
         if not points:
             return []
         if len({point.id for point in points}) != len(points):
             raise ValueError("Backfill batch contains duplicate Memory identities")
         self.initialize(cur)
-        cur.execute(f"SELECT * FROM {self.memory} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
+        cur.execute(f"SELECT *,embedding::text AS embedding FROM {self.memory} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
             ([point.id for point in points],))
         rows = {row["id"]: row for row in cur.fetchall()}
+        if validate_rows is not None:
+            validate_rows(cur, rows)
         cur.execute("SELECT clock_timestamp() AS now")
         now = cur.fetchone()["now"]
         work = []
@@ -162,12 +153,14 @@ class PostgresMemoryEmbeddingOperations:
             cur.execute(f"UPDATE {self.table} SET record=%s::jsonb WHERE operation_id=%s",
                 (operation.model_dump_json(), operation.operation_id))
 
-    def require_apply(self, cur, operations):
+    def require_apply(self, cur, operations, *, validate_rows=None):
         if len({operation.memory_id for operation in operations}) != len(operations):
             raise ValueError("Backfill application contains duplicate Memory identities")
         cur.execute(f"SELECT *,embedding::text AS embedding FROM {self.memory} WHERE id=ANY(%s) ORDER BY id FOR UPDATE",
             ([operation.memory_id for operation in operations],))
         rows = {row["id"]: row for row in cur.fetchall()}
+        if validate_rows is not None:
+            validate_rows(cur, rows)
         pending = []
         for expected in sorted(operations, key=lambda value: value.operation_id):
             original = self.read(cur, expected.operation_id, lock=True)

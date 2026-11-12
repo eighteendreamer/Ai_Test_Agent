@@ -165,9 +165,29 @@ class _BackfillStore(_MemoryStore):
         ])
 
 
+class _PageMemoryStore(_BackfillStore):
+    async def prepare_page_memory(self, intent):
+        from src.schemas.page_memory_projection import PageMemoryReceipt, PreparedPageMemory
+        from src.schemas.memory_embedding_backfill import backfill_operation_id
+
+        point = (await self.write(intent.request)).model_copy(update={"id": intent.memory_id})
+        return PreparedPageMemory(point, PageMemoryReceipt(intent=intent, source_updated_at=point.updated_at,
+            source_row_sha256="a" * 64, embedding_operation_id=backfill_operation_id(point.id, point.updated_at)))
+
+    async def get_embedding_backfill_operation(self, operation_id):
+        return self.backfill_operations.get(operation_id)
+
+    async def apply_embedding_backfill(self, operations):
+        updated = await super().apply_embedding_backfill(operations)
+        for operation in operations:
+            self.backfill_operations[operation.operation_id] = operation.model_copy(update={
+                "applied_at": datetime.now(timezone.utc), "applied_row_sha256": "b" * 64})
+        return updated
+
+
 def test_memory_runtime_attaches_query_and_write_embeddings() -> None:
     async def run() -> None:
-        store = _MemoryStore()
+        store = _PageMemoryStore()
         embedding = _EmbeddingService()
         service = MemoryRuntimeService(
             store,
@@ -193,9 +213,11 @@ def test_memory_runtime_attaches_query_and_write_embeddings() -> None:
             "Login",
             "https://example.test/login",
             "Login form discovered",
+            source_call_id="page-call",
         )
-        metadata = store.write_requests[0].metadata
-        assert metadata["embedding"] == [1.0, 0.0, 0.0]
+        _, vector, metadata = store.updated_items[0]
+        assert vector == [1.0, 0.0, 0.0]
+        assert "embedding" not in store.write_requests[0].metadata
         assert metadata["embedding_model"] == "embedding-test"
 
     asyncio.run(run())

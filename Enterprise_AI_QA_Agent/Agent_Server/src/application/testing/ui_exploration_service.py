@@ -1,6 +1,7 @@
 ﻿from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -16,6 +17,8 @@ from src.runtime.resource_lease_manager import ResourceUnavailable
 
 if TYPE_CHECKING:
     from src.application.runtime.tool_runtime_service import ToolExecutionContext
+
+LOGGER = logging.getLogger(__name__)
 
 
 class UIExplorationService:
@@ -111,7 +114,8 @@ class UIExplorationService:
         app_map.setdefault("generated_at", datetime.utcnow().isoformat() + "Z")
         app_map["artifacts"] = artifacts
         graph_write = await self._write_graph(app_map, arguments, context)
-        memory_write_ids = await self._write_page_memory(app_map, context)
+        memory_projections = await self._write_page_memory(app_map, context)
+        memory_write_ids = [item["memory_id"] for item in memory_projections if item.get("row_committed") is True]
         return {
             "status": "success",
             "summary": (
@@ -123,6 +127,7 @@ class UIExplorationService:
             "semantic_graph": app_map.get("graph") or {},
             "graph_storage": graph_write,
             "memory_write_ids": memory_write_ids,
+            "memory_projections": memory_projections,
             "artifacts": artifacts,
             "metrics": {
                 "page_count": int(app_map.get("page_count") or 0),
@@ -163,11 +168,11 @@ class UIExplorationService:
         self,
         app_map: dict[str, Any],
         context: ToolExecutionContext,
-    ) -> list[str]:
+    ) -> list[dict[str, Any]]:
         if self._memory_runtime_service is None:
             return []
-        write_ids: list[str] = []
-        for page in app_map.get("pages") or []:
+        projections: list[dict[str, Any]] = []
+        for ordinal, page in enumerate(app_map.get("pages") or []):
             if not isinstance(page, dict):
                 continue
             nodes = page.get("semantic_nodes") if isinstance(page.get("semantic_nodes"), list) else []
@@ -176,7 +181,7 @@ class UIExplorationService:
                 "This is structural knowledge only; no test assertions or verification were produced."
             )
             try:
-                write_id = await self._memory_runtime_service.write_page_memory(
+                projection = await self._memory_runtime_service.write_page_memory(
                     session_id=context.session_id,
                     turn_id=context.turn_id,
                     trace_id=context.trace_id,
@@ -185,12 +190,19 @@ class UIExplorationService:
                     summary=summary,
                     selectors=[str(node.get("locator") or "") for node in nodes if isinstance(node, dict) and node.get("locator")],
                     artifacts=(app_map.get("artifacts") or []),
+                    source_call_id=context.call_id,
+                    source_ordinal=ordinal,
+                    tool_job_id=context.tool_job_id,
+                    source_tool_key=context.tool_key,
                 )
-                if write_id:
-                    write_ids.append(write_id)
-            except Exception:
-                continue
-        return write_ids
+                projections.append(projection.model_dump(mode="json"))
+            except Exception as exc:
+                LOGGER.warning("ui_page_memory_projection_failed", extra={"session_id": context.session_id,
+                    "turn_id": context.turn_id, "trace_id": context.trace_id,
+                    "operation_id": context.call_id, "error_type": type(exc).__name__, "automatic_replay": False})
+                projections.append({"source_ordinal": ordinal, "status": "failed", "row_committed": None,
+                    "error_type": type(exc).__name__, "automatic_replay_allowed": False})
+        return projections
 
     def _slug(self, value: str) -> str:
         return "".join(ch if ch.isalnum() or ch in "._-" else "-" for ch in value).strip("-") or "item"

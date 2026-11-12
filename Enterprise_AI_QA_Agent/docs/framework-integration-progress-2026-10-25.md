@@ -13934,3 +13934,41 @@ Agent_Server中实际执行 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_RED
 ### §267 提交后闭环
 
 5个相关文件已实际提交 `ca2e88be9`（`【feat】按原回执补偿已保存的Memory向量响应`）。提交前已核status／完整diff／精确暂存与cached diff-check，提交后仅原v3草稿和日志未提交，不推送／建PR。本段与§266 commit id一并闭环；§266诊断 `c38e93420` 不代表Redis原根因已修复。§267已知响应维护补偿已提交且验证，完整goal仍active；下一实际子步为page Memory稳定身份／未知效果，provider查询、未知补偿、其它副本／资源／Runner、逐模式质量及部署E4均保留。
+
+## §268 A3／H06／§10.1：页面 Memory 的冻结来源与统一 embedding 链路
+
+续接§267实现 `ca2e88be9`／记录 `128fc627c`；上一goal轮有实际代码、真实回归与提交进展。本轮先核Git，原v3草稿与日志仍独立未提交；阅读完整page调用链、ToolExecutionContext/ToolJob、原Memory writer、Turn／Observation projection、EmbeddingJobStore与maintenance回执。事实差异：旧page先 `_attach_embeddings` 再随机ID写行；同一请求重建服务后可再发unknown，UIExplorationService还把普通异常直接continue，原进度“page待实现”与代码一致，未复用旧绿色冒称已完成。
+
+第一真实PG红测 `page-unknown-red.xml` 实际 **1 failed／10.61秒**，用原签名连续执行同一页面并重建service，provider调用数1→2；当前例来自真实原代码执行而非只测试新接口缺失。开始修改前明确本步范围为schema／原写者／共享embedding／UI消费与测试，出口为稳定来源、漂移、回执／进程故障、跨层消费者。参考位置 → 问题 → 采用方式：原Observation完整请求资产＋原行事务receipt → page无finalizer stage、不能拿图快照证明派生效果 → 以现有服务端call_id＋页面ordinal冻结PageMemoryIntent，派生稳定Memory ID，在同一原INSERT事务保存完整请求与source行hash；原§264/267维护ledger → 不复制provider恢复逻辑 → 抽出原 `_embed_memory_points`，page与普通backfill共用唯一prepare/provider/outcome/apply。原plan_revision_lock／embedding首次DDL短事务锁 → 两类派生表初始化共用helper，原embedding锁resource与key不变。原lock_tool_authority／assert_runtime_owner → 同事务核原Job及当前owner，不自行创造owner或调度。
+
+代码范围：`page_memory_projection.py` 定义schema1 intent／source receipt／安全write result；`postgres_page_memory_projections.py` 是Memory表派生page_ops journal，完整source与源行同事务，不把裸行收养为回执；原`postgres_vector_memory_store._write_sync`仍是唯一行写者，新增显式page_projection选项与prepare端口，向量仍由唯一UPDATE及原proof完成；`postgres_memory_evidence.py`抽取原短DDL锁，原emb_ops格式／operation ID／scope均不改；`MemoryRuntimeService`冻结页请求后行先落库、再共用原embedding链路。source原件漂移／缺失、同源新输入、已应用行hash不符均拒绝，不覆盖旧事实。当前framework owner失租后不应用向量，已收到响应仍存原ledger供独立维护校验；普通无owner维护路径不借此复活原ToolJob／Task。
+
+内部契约成对同步：write_page_memory必需source_call_id并接收ordinal／原Job／工具key，返回PageMemoryWriteResult；原UI探索按原ToolExecutionContext传入，保留memory_write_ids且增加逐页memory_projections。source row_committed=true不等于embedding完成；unknown／unavailable明确返回状态，普通异常记录failed/null及类型、取消不吞。原UI mode在exploration_result保留完整输出，registry output_schema同步；没有新增公开路由／生产开关、依赖或真实provider。原embedding单元替身先真实 **1 failed／11 passed** 于旧签名，按行先落库／向量另应用的新端口更新夹具和断言，不再断言向量在初始INSERT metadata。
+
+新目标 `page-unknown-green.xml` **1 passed／8.03秒**。首矩阵 `page-matrix-first.xml` **29 passed／1 error／20.46秒**，error为新owner测试漏导入其harness fixture，未执行该项；显式导入后原owner目标 `page-owner.xml` **1 passed／15.01秒**。`tool-scope-first.xml` **5 failed／23 deselected／14.17秒**：wrong tool确实未被拒绝，另四项是测试把save返回值当成物理读回oracle（updated_at等投影不同），改为操作前读回再严格比较；未改产品时间或弱化身份。增加来源工具校验后，`page-matrix-second.xml` 三完整文件 **85 passed／113.03秒**（当时page29＋runtime12＋maintenance44），无skip／deselect。
+
+跨层审阅发现UIAutomationRuntime也经ui-automation-runner调用explorer，不应把页面来源硬编码成ui-page-explorer。新真实PG原ToolJob合法runner红测 `runner-scope-red.xml` **1 failed／29 deselected／14.59秒**，真实失败于该硬编码。改为冻结并校验原上下文source_tool_key，仍精确匹配原Job；不是放宽到任意不匹配工具名。最终新完整page文件 `page-final.xml` **31 passed／57.84秒**，含合法两工具／错误tool/call/session/status、unknown不重发、并发唯一、完整请求漂移／原行缺失与漂移、裸行拒绝、schema/digest、源row+receipt回滚／ACK未知、已存response复用、配置缺失／禁用／非法响应与UI公共结果显式unknown。
+
+独立spawn真实PG在source事务未提交／source已提交但provider前／invoking／response已存／row已应用五窗口各强杀一次；source事务回滚后才可首次调用，其余沿原source与embedding receipt读回；总受控provider次数均1、重复恢复全行原件不变。owner真实PG测试保留原framework租约协议：返回provider响应后主动令原租约过期，旧owner两次page调用均被拒绝，response保持completed但未applied；退出该过期owner上下文的独立维护校验可应用原响应，未重跑图／工具。UI完整方法使用真实Memory/PG＋受控Playwright命令返回，两个invocation保持相同memory_projections和1次provider；这是组件证据，不冒称浏览器／供应商端幂等。
+
+已在跨层回归前保存11源码／测试hash并启动15个完整消费者文件；另启动既有Chromium完整生命周期文件，先核内存约2.3GiB及仅data:／localhost用例，无外部目标，不启停Docker。此时这些仍在运行，终态、静态／清理和commit随后追加，不能用page31或历史消费者代替最终范围。旧页面写者／旧维护CLI不认识新page_ops／ledger，混跑／迁移／备份／权限分离／E4仍待；页面source专用只读管理、外部unknown查询、其它副本／资源／Runner和逐模式质量未完成。整体goal active，粗估仍4–8周有效开发与验收，外部等待另计。
+
+### §268 跨层结果与统一来源校验的真实收敛
+
+首15文件消费者 `consumers.xml` 实际 **276 passed／854.53秒**，无skip／deselect；`first-consumer-audit.json`核11源码／测试与其启动前hash一致。真实Chromium完整 `RUN_LIVE_BROWSER_TESTS=1 python -m pytest tests/test_live_browser_lifecycle.py -q -rs --tb=short --junitxml=.codex-logs/d268/browser-consumer.xml` **11 passed／41.72秒**、无skip／deselect，全部本地内容，已清理浏览器；该浏览器fixture未配置PG页面Memory，不能与受控CLI输入的PG页面测试拼称同一真实浏览器+供应商端到端。
+
+在首消费者源码保持冻结时，对自有表做一次有界探针 `probe_page_backfill.py`，实际exit1并保存page-backfill-drift-probe.json：初始page unknown，随后物理正文和revision变动，普通backfill provider数1→2、updated1，原operation仍unknown。page31与首276绿色没有覆盖该交叉路径，不能据此提交。根因是maintenance只核当前行revision／文本，与页面冻结source分离；已保存响应还可在同revision元数据漂移后应用，并让其新embedding proof掩盖原source变化。新增 `cross-source-red.xml` **4 failed／32 deselected／14.12秒**，分别证明新revision重发、普通backfill与直接apply收养元数据漂移、以及新embedding proof掩盖旧source四窗口；没有修改原断言或故意丢弃metadata。
+
+另一准入红测 `owner-admission-red.xml` **1 failed／14.85秒**：source事务后令原framework租约过期，原方法虽最终拒绝apply，但provider已调用1次。不能用“最后没写向量”冒充没发请求。最小根因收敛为：原page require_row统一用于源重入与两maintenance边界，Memory行锁下只读不可变source，不反向取得source锁；已applied时，核原response metadata与物理proof，再仅逆转唯一UPDATE允许的字段、重算原source行hash，不能靠新proof升格漂移。原prepare／require_apply只接受该可选同一validator，不为page复制provider／恢复分支。两个事务统一 `_assert_embedding_owner`，invoking登记前拒绝失效owner，原响应观察仍保留且apply再次复核。已登记页面才核page来源，不误杀普通未登记Memory。
+
+新五目标 `source-and-owner-green.xml` 实际 **5 passed／32 deselected／14.70秒**；有意选择不称全文件。当前保存独立 `final-source-before.json` 并启动18个完整受影响模块（含最终page37、maintenance／Turn／compaction／tool权限、registry／UI判定／Playwright单元与embedding消费），等待终态。首15全绿对应上述收敛前代码，最后两大application／controlled文件没有在本次收敛后重复跑；它们未调用这次改变的prepare/apply helper且原_write_sync未再改变，仍明确保留为前一源码范围，不冒称最终18与首15同一次全绿。完整goal active，尚未提交。
+
+### §268 最终完整范围、静态与资源审计
+
+最终在Agent_Server实际运行 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_page_memory_projection.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_live_compaction_ownership.py tests/test_postgres_vector_memory_schema.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_framework_tool_authority.py tests/test_tool_registry_lazy_catalog.py tests/test_case_execution_verification.py tests/test_python_playwright_lifecycle.py tests/test_agent_task_monitor.py tests/test_embedding_runtime_cache.py tests/test_embedding_model_routing.py tests/test_test_case_embedding_pipeline.py -q -rs --tb=short --junitxml=.codex-logs/d268/final-consumers.xml`，实际 **267 passed／257.04秒**，无skip／deselect。逐XML为37／12／44／3／13／33／1／2／9／9／23／2／23／12／21／5／7／11；包含最终page五进程强杀、两owner窗口、四来源交叉负例及未登记普通Memory正例。首276、浏览器11、定向红绿与最终267分别保留，不相加成无重复总数；最后app52／controlled38仍只归属首源码范围。
+
+`final-audit.json` 核11源码／测试与最终回归前hash完全一致，逐XML保留所有真实失败／fixture error。定向 `python -m compileall -q`（这11文件）、`python -m pip check`（No broken requirements found）、backfill/apply/reconcile三个CLI的 `--help`、`git diff --check` 全exit0。ruff/mypy均缺失未运行，全量前后端／部署构建未跑。自有backfill_receipt／page_probe表（含派生page_ops）零遗留，Python／pytest进程为空；真实浏览器11项自身验证close与资源隔离，未关闭用户浏览器／IDE。共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09` 仍运行，无启停；v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，日志与草稿不提交。
+
+测试专业参考为本地《Agent轨迹与协议鲁棒性》的结果＋轨迹、幂等／补偿原则 → 不只断言最后成功 → 本步实际核provider次数、原行和回执、五个强杀点、失效owner准入与原失败保留；没有用UI成功状态替代Memory／业务验证。当前代码引用核验已覆盖UI服务、UI mode的原exploration_result、Tool descriptor、Memory协议／单元替身和普通backfill／显式apply两消费者。
+
+交付映射：v4 A3／H06／§10.1 → §268 → PageMemory schema、原Memory INSERT／UPDATE、page_ops source／DDL helper、统一embedding／owner准入、UI输出／registry／协议和两个测试文件 → 初始真实重发、合法runner、四交叉及owner红绿、最终267／浏览器11与分开保留的首276、静态与清理 → 实现commit待提交后回填。已实现的是新页面来源协议、同制品恢复与现有维护应用；不是旧制品混跑、页面专用只读管理、外部provider unknown查询／授权重试、其它副本／资源／Runner补偿或逐模式／E4验收。下一步继续页面来源只读管理和剩余A3出口；整体goal active，仍粗估4–8周有效开发与验收，外部环境／授权等待另计。

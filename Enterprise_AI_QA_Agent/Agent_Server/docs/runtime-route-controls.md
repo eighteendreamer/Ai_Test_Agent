@@ -902,6 +902,44 @@ unavailable 不访问空response，也不能绕过权威校验。无记录／源
 已知响应的维护工具，不提供unknown重试／供应商查询，也不代替部署权限、双制品E4或
 完整A3验收。提交前／后两窗口强杀与独立CLI恢复的实际证据见§267。
 
+#### 页面 Memory 的冻结来源与 embedding 回执（v4 A3／H06／§10.1；§268）
+
+`write_page_memory` 内部契约增加必需 `source_call_id`、页面 `source_ordinal` 及可选原
+`tool_job_id/source_tool_key`，返回安全的 `PageMemoryWriteResult`。唯一 UI 探索消费方按
+原服务端 ToolExecutionContext 的调用身份和页面序号传递，不能以 URL 或随机浏览器会话
+名代替同一调用。现有 `ui-page-explorer` 与 `ui-automation-runner` 都可保留各自原工具
+身份；如有原 ToolJob，则复用 lock_tool_authority 并核原 Session／Turn／call／tool／running
+执行。当前 framework owner 还须匹配源 binding 且有效，不因来源表存在获得执行权限。
+
+按 Session／Turn／call／ordinal 派生固定 Memory ID；`PageMemoryIntent` 保存完整原请求和
+版本摘要。由原 `_write_sync` 的 INSERT 与 Memory 表派生 `page_ops` source receipt 同事务
+完成，首次 DDL 共用短事务 advisory lock，保留已有 embedding ledger 的原锁键。遇到同一
+来源的新正文／元数据、裸行、缺失或漂移原件一律拒绝，不覆盖／重建，不制造第二次来源。
+此 source receipt 仅证明初始派生行，后续向量应用仍消费原 embedding operation proof。
+
+页面先持久化未嵌入源行，再与普通 backfill 共用唯一 `_embed_memory_points` 和原 invoking／
+response／apply 链路。unknown／invoking／unavailable 不重发；已保存响应复用；已应用后
+校原物理hash。当前 owner 失效仍可保留完整 provider 响应观察，但原向量应用事务拒绝该
+owner；独立维护方可沿§267原校验应用已知响应，不复活工具／图。没有新增调度层或升级。
+
+UI结果保留原 `memory_write_ids`（只计已提交源行），新增逐页 `memory_projections`，明确
+completed／response_saved／unknown／unavailable 及 source_ordinal／embedding operation。
+普通异常返回逐页failed／row_committed=null和安全error_type，并留日志，不再静默continue；
+取消继续向上传播。探索成功仍只表示结构采集，不是测试通过或全部Memory派生已完成。
+Tool descriptor已同步新字段，UI模式的原exploration_result继续保留完整工具输出。
+
+这是同制品内的新来源协议与维护消费。旧页面写者不认识page_ops，旧维护CLI仍可能绕过
+新ledger；新旧制品混跑、迁移／备份／权限分离和E4尚未验收，生产开关仍关闭。现有独立
+维护命令仅处理已知embedding响应；页面源的专用只读管理／外部unknown查询和其它派生／
+清理出口仍待后续。真实PG／进程强杀、受控provider与浏览器证据分开见实施记录§268。
+
+§268 收敛补充：`require_row` 是页面重入、普通backfill准备与显式向量应用共用的源校验。
+它在原Memory行锁下只读冻结来源；不反向锁source，避免破坏原source→Memory锁序。
+已应用时除核embedding物理proof，还仅逆转原UPDATE允许的向量／metadata／updated_at，
+核回原source行hash，禁止用新向量proof收养原字段漂移。普通Memory没有已登记page来源
+时沿原协议处理，不把所有legacy行猜成页面来源。invoking登记和向量应用两个事务均复用
+同一当前framework owner检查，源行已提交也不能允许过期owner新增provider请求。
+
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 
 `ControlledCaseSettlements.ensure_recovery(delivery, capabilities=...)` 复用 §199–200
