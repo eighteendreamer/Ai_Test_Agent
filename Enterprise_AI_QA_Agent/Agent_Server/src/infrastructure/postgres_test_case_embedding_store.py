@@ -17,6 +17,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.schemas.case_management import TestCaseRecord, TestCaseVersionRecord
 from src.infrastructure.postgres_case_embedding_application import PostgresCaseEmbeddingApplication
 from src.runtime.postgres_embedding_job_store import PostgresEmbeddingJobStore
+from src.application.test_cases.embedding_saved_response import SavedCaseEmbeddingApplication
 
 _VERSION_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,120}$")
 LOGGER = logging.getLogger(__name__)
@@ -99,10 +100,29 @@ class PostgresTestCaseEmbeddingStore:
             "status": report.status, "recovery_reason": report.reason_code, "automatic_replay": False})
         return report
 
-    async def upsert(self, record: TestCaseEmbeddingWrite, *, execution=None) -> None:
+    async def apply_saved_response(self, task_id) -> int:
         try:
-            await asyncio.to_thread(self._upsert_sync, record, **({"execution": execution} if execution is not None else {}))
-        except Exception as exc:
+            jobs = PostgresEmbeddingJobStore(self._settings)
+            original = await jobs.get(task_id)
+            if original is None or original.provider_operation is None or original.provider_operation.status != "completed":
+                raise ValueError("Saved case embedding response is not recorded or completed")
+            # This read does not grant authority. The original writer revalidates
+            # the exact response, source and dead owner inside its transaction.
+            updated = await self.upsert(TestCaseEmbeddingWrite.from_operation(original.provider_operation),
+                execution=SavedCaseEmbeddingApplication(jobs, original))
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("case_embedding_saved_response_unconfirmed", extra={"task_id": task_id,
+                "error_type": type(exc).__name__, "automatic_replay": False})
+            raise
+        LOGGER.info("case_embedding_saved_response_applied", extra={"task_id": task_id,
+            "operation_id": original.provider_operation.operation_id, "status": original.status,
+            "inserted_count": updated, "automatic_replay": False})
+        return updated
+
+    async def upsert(self, record: TestCaseEmbeddingWrite, *, execution=None) -> int:
+        try:
+            updated = await asyncio.to_thread(self._upsert_sync, record, **({"execution": execution} if execution is not None else {}))
+        except (Exception, asyncio.CancelledError) as exc:
             if execution is not None:
                 LOGGER.warning("case_embedding_application_unconfirmed", extra={"task_id": execution.claim.task_id,
                     "error_type": type(exc).__name__, "automatic_replay": False})
@@ -110,6 +130,7 @@ class PostgresTestCaseEmbeddingStore:
         if execution is not None:
             LOGGER.info("case_embedding_application_saved", extra={"task_id": execution.claim.task_id,
                 "execution_attempt": execution.claim.attempts})
+        return updated
 
     async def search(
         self,
@@ -213,7 +234,7 @@ class PostgresTestCaseEmbeddingStore:
                     f"ON {self._table} (case_id, case_version_id)"
                 )
 
-    def _upsert_sync(self, record: TestCaseEmbeddingWrite, *, execution=None) -> None:
+    def _upsert_sync(self, record: TestCaseEmbeddingWrite, *, execution=None) -> int:
         dimension = self._validate_vector(
             record.embedding,
             expected_dimension=record.embedding_dimension,
@@ -225,7 +246,7 @@ class PostgresTestCaseEmbeddingStore:
                 if execution is not None:
                     operation, proof = self._application.prepare(cur, record, execution)
                     if proof is not None:
-                        return
+                        return 0
                 cur.execute(
                     f"""
                     INSERT INTO {self._table} (
@@ -274,6 +295,7 @@ class PostgresTestCaseEmbeddingStore:
                 )
                 if execution is not None:
                     self._application.record_applied(cur, record, execution, operation)
+        return 1
 
     def _prepare_ann_index_sync(self, version: str, dimension: int) -> None:
         key = (version, dimension)

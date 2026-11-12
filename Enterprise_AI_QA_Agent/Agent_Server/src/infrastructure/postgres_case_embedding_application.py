@@ -12,6 +12,7 @@ from src.schemas.case_embedding_application import CaseEmbeddingApplication, Cas
 from src.schemas.case_embedding_operation import CASE_EMBEDDING_SOURCE_FIELDS
 from src.schemas.framework_approval import approval_value_hash
 from src.infrastructure.postgres_memory_evidence import evidence_table_exists
+from src.application.test_cases.embedding_saved_response import SavedCaseEmbeddingApplication
 
 
 class CaseEmbeddingApplicationDrift(ValueError):
@@ -34,17 +35,21 @@ class PostgresCaseEmbeddingApplication:
         execution.require_source(case, version)
         self.require_active(case, version)
         row = execution.jobs._lock_job(cur, execution.claim.task_id)
-        self.require_owner(cur, row, execution.claim)
+        self.require_authority(cur, row, execution)
         operation = execution.jobs._operation(row)
         if operation is None or operation.status != "completed":
             raise ValueError("Case embedding application has no completed original response")
+        if operation.execution_attempt != execution.claim.attempts:
+            raise ValueError("Case embedding application differs from its original invocation attempt")
         self.require_request_source(case, version, operation.request)
         if asdict(record) != asdict(type(record).from_operation(operation)):
             raise ValueError("Case embedding application differs from its original request and response")
         proof = execution.jobs._application(row, operation)
         if proof is not None:
             self.require_applied_row(cur, record, proof)
-            self.require_owner(cur, row, execution.claim)
+            self.require_authority(cur, row, execution)
+        elif isinstance(execution, SavedCaseEmbeddingApplication) and self.physical_row(cur, record) is not None:
+            raise ValueError("Saved case embedding response cannot adopt a vector without its application proof")
         return operation, proof
 
     def read_source(self, cur, case_id, version_id, *, lock=False):
@@ -161,6 +166,42 @@ class PostgresCaseEmbeddingApplication:
             or tuple(row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS) != tuple(getattr(claim, key) for key in CASE_EMBEDDING_SOURCE_FIELDS)):
             raise RuntimeError("Case embedding application has no current original claim")
 
+    def require_authority(self, cur, row, execution):
+        if isinstance(execution, SavedCaseEmbeddingApplication):
+            self.require_saved_response(cur, row, execution)
+            return
+        self.require_owner(cur, row, execution.claim)
+
+    @staticmethod
+    def commit_permission(execution):
+        if isinstance(execution, SavedCaseEmbeddingApplication):
+            return ("status=%s AND recovery_phase IS NOT DISTINCT FROM %s AND "
+                "(lease_expires_at IS NULL OR lease_expires_at<=clock_timestamp())",
+                (execution.claim.status, execution.claim.recovery_phase))
+        return "status IN ('embedding','persisted','replicating') AND lease_expires_at>clock_timestamp()", ()
+
+    @staticmethod
+    def require_saved_response(cur, row, execution):
+        cur.execute("SELECT clock_timestamp() AS now")
+        now = cur.fetchone()["now"]
+        claim = execution.claim
+        if (row is None or row["execution_protocol_version"] != 1 or row["attempts"] != claim.attempts
+            or tuple(row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS) != tuple(getattr(claim, key) for key in CASE_EMBEDDING_SOURCE_FIELDS)
+            or row["status"] != claim.status or row["worker_id"] != claim.worker_id
+            or row.get("recovery_phase") != claim.recovery_phase
+            or row["lease_expires_at"] is not None and row["lease_expires_at"] > now):
+            raise RuntimeError("Saved case embedding application has an active or changed original owner")
+        operation = execution.jobs._operation(row)
+        if operation is None or operation.status != "completed" or operation != claim.provider_operation:
+            raise ValueError("Saved case embedding application requires its exact original completed response")
+        # A terminated job may only verify its existing application. Interrupted
+        # effect phases may install the response without resetting the job.
+        allowed = (row["status"] in {"embedding", "persisted", "replicating"}
+            or row["status"] == "recovery_required" and row.get("recovery_phase") in {"embedding", "persisted", "replicating"}
+            or row["status"] == "completed" and row.get("vector_application") is not None)
+        if not allowed:
+            raise RuntimeError("Saved case embedding job has no interrupted application authority")
+
     def physical_row(self, cur, record):
         cur.execute(f"SELECT to_jsonb(original) AS record FROM {self.vectors} original WHERE case_version_id=%s AND embedding_version=%s",
             (record.case_version_id, record.embedding_version))
@@ -189,10 +230,11 @@ class PostgresCaseEmbeddingApplication:
             operation_id=operation.operation_id, operation_sha256=approval_value_hash(operation.model_dump(mode="json")),
             vector_table=self.vectors, row_sha256=approval_value_hash(physical), applied_at=cur.fetchone()["now"])
         claim = execution.claim
+        permission, permission_values = self.commit_permission(execution)
         cur.execute(f"""UPDATE {execution.jobs._table} SET vector_application=%s::jsonb
-            WHERE task_id=%s AND attempts=%s AND worker_id=%s AND execution_protocol_version=1
-            AND status IN ('embedding','persisted','replicating') AND lease_expires_at>clock_timestamp()""",
-            (proof.model_dump_json(), claim.task_id, claim.attempts, claim.worker_id))
+            WHERE task_id=%s AND attempts=%s AND worker_id IS NOT DISTINCT FROM %s AND execution_protocol_version=1
+            AND provider_operation=%s::jsonb AND {permission}""",
+            (proof.model_dump_json(), claim.task_id, claim.attempts, claim.worker_id, operation.model_dump_json(), *permission_values))
         if cur.rowcount != 1:
             raise RuntimeError("Case embedding application claim expired before vector commit")
         return proof

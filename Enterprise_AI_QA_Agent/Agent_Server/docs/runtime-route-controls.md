@@ -985,6 +985,32 @@ automatic_replay_allowed始终false；过期owner可读报告，但原写权仍�
 增加授权apply／provider查询／重发接口；真实PG单快照、独立CLI、原写者与本地
 HTTP测试不代表实际供应商或全部生产部署验收。
 
+#### 已保存 case embedding 响应的受限补偿（§275）
+
+`python -m src.cli.apply_case_embedding_receipt --task-id <原job-id>` 默认仅调用原单快照
+对账；`--execute` 读取原completed响应，再交原upsert及同一应用验证／证明事务。
+不initialize、调用provider／模型配置／Redis，不生成任务或增加attempt，不重置job
+终态。结果返回updated与新的只读observation；applied仅指PG向量，不代表Redis或
+正式领域测试完成。
+
+SavedCaseEmbeddingApplication只携带原job与原件，无embed或派发能力。事务仍按
+case→version→job取锁，正常owner权与维护权在同一授权入口分别核验。维护须确认
+原执行协议／source／attempt／worker／status／recovery_phase未变、租约已失效或
+为空、原completed响应与预读原件完全相同，且provider invocation代次与job一致。
+只允许中断的embedding／persisted／replicating或这些阶段的recovery_required；
+completed job只可验证已有proof，不能补造缺失证明。当前仍有写权的owner拒绝维护。
+
+正常执行和维护共用原UPSERT、source／postimage校验与vector_application。维护
+无proof而已有物理行时拒绝收养或覆盖；有proof只校完整行和原响应，漂移／缺行
+仍拒绝。最终proof UPDATE还原子核原attempt／worker／协议、完整provider原件与
+对应权限谓词；任一不符，向量及proof整笔回滚。维护只新增vector_application，
+原job状态、attempts、租约、时间、provider原件和正式用例／版本均不修改。
+
+事务异常、ACK丢失、实际等待者取消均保留application_unconfirmed安全日志并抛出；
+to_thread取消不证明SQL已回滚，须用原只读对账查原件。补偿成功／已应用重入日志
+记录原task、operation、job状态与实际写入数，不输出原文／向量／nonce或私有异常。
+此步不修Redis、不开放unknown重发，也不宣称旧worker混跑、生产迁移或供应商验收。
+
 §265 增加独立只读维护命令，工作目录 `Agent_Server`：
 
 ```powershell

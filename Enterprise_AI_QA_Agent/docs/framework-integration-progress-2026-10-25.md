@@ -14158,3 +14158,29 @@ audit.json核8文件与consumer-source-before一致，逐XML保留六份结果�
 ### §274 提交后闭环
 
 11个本轮相关文件已实际提交 `70db09f6e`（`【feat】只读对账用例向量并统一原响应校验`）。提交前核status／完整diff／精确暂存和cached diff-check；提交后仍仅原v3草稿及日志未提交，不推送／建PR。本段只回填commit。287完整回归、初32＋1skip与真实重算proof失败均保持原证据范围，旧格式只读不建表／不合成原件。已知响应补偿及完整A3／逐模式／E4仍未完成，整体goal继续active，下一步接入原completed响应的受限应用入口；全项目仍粗估4–8周有效开发与验收，外部等待另计。
+
+## §275 A3／§10.1：原 completed case 响应的受限向量补偿
+
+续接§274 `70db09f6e`／`bc703462e`，上一goal轮有代码、真实回归和提交，为进展。开始核Git仅原v3草稿／日志，读v4恢复矩阵、原apply_memory_embedding_receipt、case应用权限／唯一UPSERT／proof及readonly端口；初始可用内存约1.2GiB，两共享容器ID／Running未变，不启停新服务。参考位置 → 问题 → 采用方式：§267默认只读／显式执行且只消费原completed响应、§273-274的唯一UPSERT和来源／postimage／proof、§271失租事实 → known response已持久但无维护应用出口，旧owner不能重新取得写权或重跑pipeline → 增只带原件的SavedCaseEmbeddingApplication和精确job-id维护端口／CLI，复用同一个应用事务，正常owner与维护失权条件分别在统一入口核验，无调度、provider或恢复写者复制。
+
+TDD `compensation-red.xml` **2 failed／18.83秒**：真实PG prepared response失租并转recovery_required后，缺apply_saved_response端口；独立CLI不存在。最小实现后首目标＋原application完整文件 `compensation-green.xml` **32 passed／1 failed／76.72秒**：实际失租后向量和proof均回滚，但新增提前校验改变了原测试要求的“expired before vector commit”错误出口。没有放宽原断言；恢复正常路径最后原SQL权限谓词判定，将维护权限也绑定进同一个UPDATE，原初始owner校验仍保留。随后 `compensation-matrix.xml` **52 passed／103.09秒**（当时21新＋原31），无skip／deselect。
+
+维护端口只读原job／完整completed provider operation，转原TestCaseEmbeddingWrite后交原upsert；预读不授予权，事务中再核source／project／case/version／active状态／文本／environment／mode／response。维护时job原协议／attempt／worker／status／recovery_phase必须与预读一致，原租约为空或已过期；仅中断的效果阶段及其recovery_required可补，completed只验证已有proof。当前owner仍有权时拒绝维护、原owner可正常写。无proof却有物理向量不覆盖／收养；proof漂移、源漂移、inactive／旧版本仍按原规则拒绝。同一case／job锁使并发维护结果1／0／0，重复完整行及proof均不变。
+
+最终proof UPDATE共用正常写者，原attempt／worker／执行协议、完整provider JSON和权限谓词均在同一WHERE；改变租约／响应会整笔回滚向量与proof。只加vector_application，不改job状态、attempts、租约、updated_at、provider原件或case/version。expired但尚未begin分类的效果状态也可维护，不为了补向量伪造recovery_required；新CLI默认preview不写，execute后再单快照对账，MySQL／Redis端口1仍能执行，不加载provider配置或再次调用。A3补偿不代表领域job或正式测试已completed，不对Redis作任何写入。
+
+扩展真实PG矩阵包含active owner拒绝、terminal已有proof只读、缺／invoking／unknown／unavailable不获应用权、裸向量不收养、source／应用漂移、并发、proof前SQL异常／commit ACK未知、预读后lease／status／response改变、两个独立spawn补偿进程在SQL已写但proof前／已提交但返回前强杀。前窗口整笔回滚后可原响应补偿1次，后窗口原proof已存且重复0次；原job除proof外全行不变，HTTP总数始终1。测试参考本地《Agent轨迹与协议鲁棒性》的幂等＋补偿与结果／轨迹共同断言，未用“恢复命令返回成功”替代原行核验。合成active case/version由自有fixture SQL建，原读写store／PG、官方SDK＋本地HTTP均真实，非API完整生成／评审／启用产品流或供应商调用。
+
+追加代次负例 `invocation-attempt-red.xml` **1 failed／27 deselected／11.72秒**：job attempts被改为下一代后，旧provider response仍可被维护应用。最小根因修复在所有应用共用prepare中核operation.execution_attempt==原claim.attempts，未知代次不从相同内容／job-id获得许可；`compensation-matrix-final.xml` **28 passed／57.37秒**，随后新增日志及取消样本不冒称当时已执行。日志红 `log-red.xml` **1 failed／28 deselected／12.96秒** 精确缺维护专用结果事件，补原任务／operation／写入数日志后 `log-green.xml` **1 passed／28 deselected／11.42秒**，无私有正文／向量／nonce。
+
+实际取消红测 `cancel-red.xml` **1 failed／29 deselected／13.36秒**：to_thread已在向量事务中、proof前受控等待，取消协程确实抛CancelledError，但没有保留未确认日志；释放线程后SQL仍可提交，不能宣称取消即回滚。upsert与维护边界捕获CancelledError只记录安全诊断并继续抛出，`cancel-green.xml` **1 passed／29 deselected／12.42秒**，线程真正结束后只读对账applied、重复补偿0、完整job／向量不变、HTTP1。最终事件统一称case_embedding_saved_response_unconfirmed以涵盖SQL／ACK／取消未知，不把已可能提交的操作误报成拒绝或回滚；成功事件只在真实返回后记录。
+
+已冻结5源码／测试hash，按四live flags启动17完整消费者；此刻最终终态、静态／资源审计与commit待追加，产品与测试不再修改。当前只补PG向量与原应用proof，Redis副本补偿／job允许的原结算／供应商unknown查询／其它资源与Runner、逐模式及E4仍保留，完整goal active。全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §275 最终完整消费者、静态与资源审计
+
+工作目录Agent_Server。实际命令 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; $env:RUN_LIVE_CASE_VERSION_REVIEWS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_compensation.py tests/test_case_embedding_reconciliation.py tests/test_case_embedding_application.py tests/test_case_embedding_receipts.py tests/test_embedding_job_recovery.py tests/test_test_case_embedding_pipeline.py tests/test_embedding_sdk_attempts.py tests/test_embedding_runtime_cache.py tests/test_embedding_model_routing.py tests/test_case_embedding_index_lifecycle.py tests/test_live_test_case_embedding_pipeline.py tests/test_case_version_reviews.py tests/test_schema_migrations.py tests/test_redis_task_retry.py tests/test_agent_task_monitor.py tests/test_framework_worker_activity.py tests/test_framework_assistant_stream.py -q -rs --tb=short --junitxml=.codex-logs/d275/consumers.xml`，实际exit0：**317 passed／356.99秒**，无skip／deselect。逐XML30／24／31／35／31／11／24／5／7／3／1／11／41／3／21／25／14，包含最终日志事件名的实际取消样本、两个独立补偿producer强杀和原应用／job强杀范围。52、28、定向日志／取消结果各自保留，不相加成独立通过总数；首32＋1fail的原断言完全保留，最终原application31实际通过。
+
+audit.json核5源码／测试与consumer-source-before完全一致，逐XML审计十份结果；自有embedding_receipt／case_apply／case_observe表、migration schema、trigger函数、两个测试前缀Redis键和自有FT索引均零遗留，Python进程为空。共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍Running约43小时，无启停。v3草稿hash仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，草稿／诊断日志不提交。5文件compileall、pip check（No broken requirements found）、新CLI --help、diff-check均exit0（static.json）；ruff/mypy未安装未运行，全量前后端及部署构建未跑。本步不新增schema写格式或迁移，不开启生产路由，不调用真实供应商。
+
+交付映射：v4 A3／§10.1／H06／H09-H11 → §275 → 受限SavedCaseEmbeddingApplication、原应用权限入口／最终CAS、原唯一UPSERT计数结果、精确job维护端口／CLI、新30项与route-controls → 缺端口／CLI红、旧invocation代次红、日志／取消红绿、317完整消费者、两补偿强杀及原job／case/vector全行证据、静态／hash／清理 → 实现commit待回填。已完成的是PG原响应补偿与证明，不把recovery_required改成功，也不将Redis／正式测试当作已完成。下一实际子步继续派生副本与原job收尾的权限／回执，unknown查询／其它资源和Runner、逐模式／真实供应商及E4均待；整体goal active，全项目剩余仍粗估4–8周有效开发与验收，外部等待另计。
