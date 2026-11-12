@@ -29,6 +29,8 @@ from tests.test_embedding_sdk_attempts import embedding_endpoint
 from tests.test_test_case_embedding_pipeline import _case, _version, _task_payload
 from src.schemas.model_config import ModelConfigRecord
 from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+from src.application.test_cases.case_store import PostgresTestCaseStore
+from src.infrastructure.postgres_test_case_embedding_store import PostgresTestCaseEmbeddingStore
 
 
 @pytest_asyncio.fixture
@@ -36,25 +38,47 @@ async def embedding_job():
     if not LivePostgresTestConfig().run_live_postgres_tests:
         pytest.skip("requires real PostgreSQL")
     settings = get_settings().model_copy(deep=True)
-    settings.database.postgres_embedding_job_table = "embedding_receipt_" + uuid4().hex[:12]
+    suffix = uuid4().hex[:12]
+    settings.database.postgres_embedding_job_table = "embedding_receipt_" + suffix
+    settings.database.postgres_test_case_table = "case_apply_case_" + suffix
+    settings.database.postgres_test_case_version_table = "case_apply_version_" + suffix
+    settings.database.postgres_test_case_embedding_table = "case_apply_vector_" + suffix
     jobs = PostgresEmbeddingJobStore(settings)
+    vectors = PostgresTestCaseEmbeddingStore(settings)
     try:
         await jobs.initialize()
         payload = EmbeddingTask.model_validate(_task_payload()).model_dump(mode="json")
+        case_id, version_id, project_id = (str(uuid4()) for _ in range(3))
+        payload.update(source_id=version_id,case_id=case_id,case_version_id=version_id,project_id=project_id)
+        case = _case(active_version_id=version_id).model_copy(update={"id":case_id,"project_id":project_id})
+        version = _version().model_copy(update={"id":version_id,"case_id":case_id})
+        db = settings.database
         with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute(f"CREATE TABLE {db.postgres_test_case_table} (id UUID PRIMARY KEY,project_id UUID,lifecycle_status TEXT,active_version_id UUID,record JSONB)")
+            cur.execute(f"CREATE TABLE {db.postgres_test_case_version_table} (id UUID PRIMARY KEY,case_id UUID,content_hash TEXT,record JSONB)")
+            cur.execute(f"INSERT INTO {db.postgres_test_case_table} VALUES (%s,%s,'active',%s,%s::jsonb)",
+                (case_id,project_id,version_id,case.model_dump_json()))
+            cur.execute(f"INSERT INTO {db.postgres_test_case_version_table} VALUES (%s,%s,%s,%s::jsonb)",
+                (version_id,case_id,version.content_hash,version.model_dump_json()))
             assert jobs.insert_job(cur, payload, table_name=jobs._table)
-        yield SimpleNamespace(settings=settings, jobs=jobs, payload=payload)
+        await vectors.initialize()
+        yield SimpleNamespace(settings=settings, jobs=jobs, payload=payload, vectors=vectors)
     finally:
         with postgres_connect(settings) as conn, conn.cursor() as cur:
-            cur.execute(f"DROP TABLE IF EXISTS {jobs._table}")
+            for table in (vectors._table,vectors._version_table,vectors._case_table,jobs._table):
+                cur.execute(f"DROP TABLE IF EXISTS {table}")
 
 
 def fresh_handler(h, endpoint):
     runtime = EmbeddingRuntimeService(settings=h.settings, model_config_store=SimpleNamespace(
         get_for_application=lambda _application: endpoint.config), redis_client=_FakeRedis(), cache_size=0)
-    service = EmbeddingService(case_store=SimpleNamespace(get_case=AsyncMock(return_value=_case()),
-        get_version=AsyncMock(return_value=_version())), embedding_store=SimpleNamespace(upsert=AsyncMock()),
-        embedding_runtime=runtime)
+    cases, vectors = PostgresTestCaseStore(h.settings), PostgresTestCaseEmbeddingStore(h.settings)
+    # Spies retain deliberate fault injection and request assertions; default
+    # execution now reaches the real source reader, vector UPSERT and proof.
+    cases.get_case = AsyncMock(wraps=cases.get_case)
+    cases.get_version = AsyncMock(wraps=cases.get_version)
+    vectors.upsert = AsyncMock(wraps=vectors.upsert)
+    service = EmbeddingService(case_store=cases, embedding_store=vectors, embedding_runtime=runtime)
     return EmbeddingTaskHandler(service, PostgresEmbeddingJobStore(h.settings), worker_id="embedding-worker")
 
 
@@ -92,8 +116,11 @@ async def progress(h, claim, phase):
 
 
 async def complete(h, claim, status="completed"):
+    job = await h.jobs.get(claim.task_id)
+    response = job.provider_operation.response if job.provider_operation is not None else None
     return await h.jobs.complete(claim.task_id, worker_id=claim.worker_id, expected_attempt=claim.attempts,
-        status=status, embedding_version="fixture-v1", embedding_dimension=2, redis_key=None)
+        status=status, embedding_version=response.embedding_version if response is not None else "fixture-v1",
+        embedding_dimension=response.stored_dimension if response is not None else 2, redis_key=None)
 
 
 @pytest.mark.asyncio
@@ -129,10 +156,11 @@ async def test_same_worker_id_old_attempt_cannot_progress_complete_or_fail_new_c
     assert await progress(h, current, "embedding")
     assert not await progress(h, current, "embedding"), "one claim admitted a second invocation"
     assert not await complete(h, current), "completed without persisted phase"
-    assert await progress(h, current, "persisted") and await complete(h, current)
-    terminal = row(h)
-    assert await h.jobs.begin(current.task_id, worker_id="same-worker") is None
-    assert row(h) == terminal
+    assert await progress(h, current, "persisted")
+    unproven = row(h)
+    with pytest.raises(ValueError, match="application"):
+        await complete(h, current)
+    assert row(h) == unproven and unproven["completed_at"] is None
 
 
 @pytest.mark.asyncio
@@ -255,7 +283,14 @@ async def test_independent_producer_kill_distinguishes_unsent_and_unknown(embedd
 async def test_waiting_row_lock_does_not_extend_an_expired_execution_right(embedding_job, mutation):
     h = embedding_job
     claim = await h.jobs.begin(h.payload["task_id"], worker_id="worker-1")
-    assert await progress(h, claim, "embedding") and await progress(h, claim, "persisted")
+    if mutation == "complete":
+        from tests.test_case_embedding_application import prepared_application
+        with embedding_endpoint("openai", outcome=200) as endpoint:
+            execution, record = await prepared_application(h, endpoint, claim=claim)
+            await h.vectors.upsert(record, execution=execution)
+        assert await progress(h, claim, "persisted")
+    else:
+        assert await progress(h, claim, "embedding") and await progress(h, claim, "persisted")
     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
         cur.execute(f"UPDATE {h.jobs._table} SET lease_expires_at=clock_timestamp()+interval '2 seconds' WHERE task_id=%s", (claim.task_id,))
     before = row(h)
@@ -359,7 +394,8 @@ async def test_superseded_job_finishes_once_without_http_request(embedding_job):
     h = embedding_job
     with embedding_endpoint("openai", outcome=200) as endpoint:
         handler = fresh_handler(h, endpoint)
-        handler._service._cases.get_case.return_value = _case(active_version_id="different-version")
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"UPDATE {h.vectors._case_table} SET active_version_id=NULL,record=jsonb_set(record,'{{active_version_id}}','null')")
         await handler(QueuedTask("1-0", h.payload))
         assert (await h.jobs.get(h.payload["task_id"])).status == "superseded"
         before = row(h)

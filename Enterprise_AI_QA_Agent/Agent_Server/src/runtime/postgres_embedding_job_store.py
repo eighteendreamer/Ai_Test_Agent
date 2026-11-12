@@ -18,6 +18,8 @@ from src.schemas.case_embedding_operation import (
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.case_embedding_application import CaseEmbeddingApplication
 from src.schemas.case_embedding_replica import CaseEmbeddingReplicaReceipt, case_replica_metadata
+from src.schemas.case_embedding_completion import (CaseEmbeddingCompletionIntent, CaseEmbeddingCompletionReceipt,
+    CaseEmbeddingCompletionDependencyDrift)
 
 
 TERMINAL_STATUSES = frozenset({"completed", "superseded"})
@@ -53,6 +55,8 @@ class EmbeddingJob:
     provider_operation: CaseEmbeddingOperation | None = None
     vector_application: CaseEmbeddingApplication | None = None
     vector_replica: CaseEmbeddingReplicaReceipt | None = None
+    completion_intent: CaseEmbeddingCompletionIntent | None = None
+    completion_receipt: CaseEmbeddingCompletionReceipt | None = None
 
 
 class PostgresEmbeddingJobStore:
@@ -116,16 +120,13 @@ class PostgresEmbeddingJobStore:
     ) -> bool:
         if status not in TERMINAL_STATUSES:
             raise ValueError(f"Unsupported embedding terminal status: {status}")
-        return await asyncio.to_thread(
-            self._complete_sync,
-            task_id,
-            worker_id,
-            expected_attempt,
-            status,
-            embedding_version,
-            embedding_dimension,
-            redis_key,
-        )
+        try:
+            return await asyncio.to_thread(self._complete_sync,task_id,worker_id,expected_attempt,status,
+                embedding_version,embedding_dimension,redis_key)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("case_embedding_completion_unconfirmed", extra={"task_id":task_id,
+                "execution_attempt":expected_attempt,"error_type":type(exc).__name__,"automatic_replay":False})
+            raise
 
     async def fail(self, task_id: str, *, worker_id: str, expected_attempt: int, error_type: str) -> bool:
         return await asyncio.to_thread(
@@ -145,6 +146,35 @@ class PostgresEmbeddingJobStore:
     async def record_provider_outcome(self, operation: CaseEmbeddingOperation) -> None:
         await asyncio.to_thread(self._record_provider_outcome_sync, operation)
 
+    async def prepare_completion_intent(self, claim, *, replica_required):
+        return await asyncio.to_thread(self._prepare_completion_intent, claim, replica_required)
+
+    def _prepare_completion_intent(self, claim, replica_required):
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            row = self._lock_job(cur, claim.task_id)
+            cur.execute("SELECT clock_timestamp() AS now")
+            now = cur.fetchone()["now"]
+            if (row is None or row["status"] != "claimed" or row["attempts"] != claim.attempts
+                or row["worker_id"] != claim.worker_id or row["execution_protocol_version"] != 1
+                or row["lease_expires_at"] is None or row["lease_expires_at"] <= now
+                or tuple(row[k] for k in CASE_EMBEDDING_SOURCE_FIELDS) != tuple(getattr(claim, k) for k in CASE_EMBEDDING_SOURCE_FIELDS)
+                or row.get("provider_operation") is not None):
+                raise RuntimeError("Case embedding completion intent has no current pre-send claim")
+            original = self._completion_intent(row)
+            if original is not None:
+                if original.replica_required != replica_required:
+                    raise ValueError("Case embedding completion scope differs from its frozen original")
+                return original
+            intent = CaseEmbeddingCompletionIntent(**{k:row[k] for k in CASE_EMBEDDING_SOURCE_FIELDS},
+                schema_version=1, scope="case_embedding_completion_intent_only", replica_required=replica_required,
+                recorded_at=now)
+            cur.execute(f"""UPDATE {self._table} SET completion_intent=%s::jsonb
+                WHERE task_id=%s AND lease_expires_at>clock_timestamp()""", (intent.model_dump_json(), claim.task_id))
+            if cur.rowcount != 1:
+                raise RuntimeError("Case embedding claim expired before completion scope commit")
+        LOGGER.info("case_embedding_completion_intent_saved", extra={"task_id": claim.task_id, "automatic_replay": False})
+        return intent
+
     def _prepare_provider_operation_sync(self, claim, request):
         request = CaseEmbeddingRequest.model_validate_json(request.model_dump_json())
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
@@ -159,11 +189,15 @@ class PostgresEmbeddingJobStore:
             if row.get("provider_operation") is not None:
                 self._operation(row)
                 raise RuntimeError("Case embedding invocation already has provider evidence; reconcile without replay")
+            intent = self._completion_intent(row)
+            if intent is None:
+                raise ValueError("Case embedding invocation has no frozen completion intent")
             operation = CaseEmbeddingOperation(**{key: row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS},
-                schema_version=1, scope="case_embedding_provider_only",
+                schema_version=2, scope="case_embedding_provider_only",
                 operation_id=case_embedding_operation_id(claim.task_id), request=request,
                 request_sha256=approval_value_hash(request.model_dump(mode="json")), invocation_id=str(uuid4()),
-                execution_attempt=claim.attempts, worker_id=claim.worker_id, started_at=now, status="invoking")
+                execution_attempt=claim.attempts, worker_id=claim.worker_id, started_at=now, status="invoking",
+                completion_intent_sha256=approval_value_hash(intent.model_dump(mode="json")))
             cur.execute(f"""UPDATE {self._table} SET status='embedding', provider_operation=%s::jsonb,
                 lease_expires_at=clock_timestamp()+%s*interval '1 second', updated_at=clock_timestamp()
                 WHERE task_id=%s AND lease_expires_at>clock_timestamp()""",
@@ -201,6 +235,10 @@ class PostgresEmbeddingJobStore:
             operation = CaseEmbeddingOperation.model_validate_json(json.dumps(row["provider_operation"]))
             if operation.source_identity() != tuple(row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS):
                 raise ValueError("source identity differs")
+            if operation.schema_version == 2:
+                intent = PostgresEmbeddingJobStore._completion_intent(row)
+                if intent is None or operation.completion_intent_sha256 != approval_value_hash(intent.model_dump(mode="json")):
+                    raise ValueError("completion intent differs")
             return operation
         except (ValueError, TypeError):
             raise ValueError("Case embedding provider evidence is invalid or differs from its job") from None
@@ -234,7 +272,9 @@ class PostgresEmbeddingJobStore:
                         execution_protocol_version INTEGER NULL,
                         provider_operation JSONB NULL,
                         vector_application JSONB NULL,
-                        vector_replica JSONB NULL
+                        vector_replica JSONB NULL,
+                        completion_intent JSONB NULL,
+                        completion_receipt JSONB NULL
                     )
                     """
                 )
@@ -243,6 +283,8 @@ class PostgresEmbeddingJobStore:
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS provider_operation JSONB NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS vector_application JSONB NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS vector_replica JSONB NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS completion_intent JSONB NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS completion_receipt JSONB NULL")
                 cur.execute(
                     f"CREATE INDEX IF NOT EXISTS {self._table}_status_idx "
                     f"ON {self._table} (status, updated_at DESC)"
@@ -392,33 +434,11 @@ class PostgresEmbeddingJobStore:
         embedding_dimension: int | None,
         redis_key: str | None,
     ) -> bool:
-        with postgres_connect(self._settings) as conn:
-            with conn.cursor() as cur:
-                self._lock_job(cur, task_id)
-                cur.execute(
-                    f"""
-                    UPDATE {self._table}
-                    SET status = %s, embedding_version = %s,
-                        embedding_dimension = %s, redis_key = %s,
-                        worker_id = NULL, lease_expires_at = NULL,
-                        last_error_type = NULL, completed_at = clock_timestamp(), updated_at = clock_timestamp()
-                    WHERE task_id = %s AND worker_id = %s
-                      AND attempts = %s AND status = ANY(%s)
-                      AND execution_protocol_version = 1
-                      AND lease_expires_at > clock_timestamp()
-                    """,
-                    (
-                        status,
-                        embedding_version,
-                        embedding_dimension,
-                        redis_key,
-                        task_id,
-                        worker_id,
-                        expected_attempt,
-                        ["persisted", "replicating"] if status == "completed" else ["claimed"],
-                    ),
-                )
-                return cur.rowcount == 1
+        # Import here to keep the existing application capability / job reader
+        # dependency acyclic. Completion uses the same case -> version -> job order.
+        from src.infrastructure.postgres_case_embedding_completion import complete_case_embedding_job
+        return complete_case_embedding_job(self, task_id, worker_id, expected_attempt, status,
+            embedding_version, embedding_dimension, redis_key)
 
     def _fail_sync(self, task_id: str, worker_id: str, expected_attempt: int, error_type: str) -> bool:
         with postgres_connect(self._settings) as conn:
@@ -488,7 +508,61 @@ class PostgresEmbeddingJobStore:
             provider_operation=operation,
             vector_application=application,
             vector_replica=PostgresEmbeddingJobStore._replica(row, application),
+            completion_intent=PostgresEmbeddingJobStore._completion_intent(row),
+            completion_receipt=PostgresEmbeddingJobStore._completion_receipt(row),
         )
+
+    @staticmethod
+    def _completion_intent(row):
+        if row.get("completion_intent") is None:
+            return None
+        try:
+            intent = CaseEmbeddingCompletionIntent.model_validate(row["completion_intent"])
+            if intent.source_identity() != tuple(row[k] for k in CASE_EMBEDDING_SOURCE_FIELDS):
+                raise ValueError("completion intent source differs")
+            return intent
+        except (ValueError, TypeError):
+            raise ValueError("Case embedding completion intent is invalid or differs from its original") from None
+
+    @staticmethod
+    def _completion_receipt(row):
+        if row.get("completion_receipt") is None:
+            return None
+        try:
+            receipt = CaseEmbeddingCompletionReceipt.model_validate(row["completion_receipt"])
+            if (receipt.task_id != row["task_id"] or receipt.execution_attempt != row["attempts"]
+                or receipt.status != row["status"] or receipt.source_sha256 != approval_value_hash({k:row[k] for k in CASE_EMBEDDING_SOURCE_FIELDS})
+                or (receipt.embedding_version, receipt.embedding_dimension, receipt.redis_key) != (
+                    row.get("embedding_version"), row.get("embedding_dimension"), row.get("redis_key"))):
+                raise ValueError("completion receipt differs from its original job")
+            if (row["worker_id"] is not None or row["lease_expires_at"] is not None
+                or row.get("recovery_phase") is not None or row["completed_at"] != receipt.recorded_at):
+                raise ValueError("completion receipt differs from its terminal postimage")
+            if receipt.status == "completed":
+                for field, expected in (("completion_intent", receipt.intent_sha256), ("provider_operation", receipt.operation_sha256)):
+                    if row.get(field) is None or approval_value_hash(row[field]) != expected:
+                        raise ValueError("completion receipt original facts differ")
+                intent = PostgresEmbeddingJobStore._completion_intent(row)
+                operation = PostgresEmbeddingJobStore._operation(row)
+                if (operation.schema_version != 2 or receipt.worker_id != operation.worker_id
+                    or receipt.execution_attempt != operation.execution_attempt):
+                    raise ValueError("completion receipt differs from its original invocation")
+                if intent.replica_required:
+                    if (row.get("vector_replica") is None or row["vector_replica"].get("status") != "verified"
+                        or approval_value_hash(row["vector_replica"]) != receipt.replica_sha256):
+                        raise ValueError("completion receipt replica differs")
+                elif receipt.replica_sha256 is not None or receipt.redis_key is not None:
+                    raise ValueError("completion receipt scope differs")
+                if row.get("vector_application") is None or approval_value_hash(row["vector_application"])!=receipt.application_sha256:
+                    raise CaseEmbeddingCompletionDependencyDrift("Case embedding completion receipt application dependency differs")
+            elif (any(row.get(k) is not None for k in ("provider_operation","vector_application","vector_replica"))
+                or receipt.intent_sha256 != (approval_value_hash(row["completion_intent"]) if row.get("completion_intent") is not None else None)):
+                raise ValueError("superseded completion contradicts its original facts")
+            return receipt
+        except CaseEmbeddingCompletionDependencyDrift:
+            raise
+        except (ValueError, TypeError):
+            raise ValueError("Case embedding completion receipt is invalid or differs from its original") from None
 
     @staticmethod
     def _replica(row, application):

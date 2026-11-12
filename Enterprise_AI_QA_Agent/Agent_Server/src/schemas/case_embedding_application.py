@@ -47,6 +47,11 @@ class CaseEmbeddingReconciliation(BaseModel):
     provider_status: Literal["invoking", "completed", "unknown", "unavailable"] | None = None
     response_recorded: bool = False
     application_recorded: bool = False
+    completion_intent_recorded: bool = False
+    completion_replica_required: bool | None = None
+    completion_recorded: bool = False
+    completion_status: Literal["completed", "superseded"] | None = None
+    completion_evidence_status: Literal["not_recorded","verified","unproven_application"] = "not_recorded"
     replica_recorded: bool = False
     replica_status: Literal["intent_recorded", "verified"] | None = None
     replica_operation_id: str | None = None

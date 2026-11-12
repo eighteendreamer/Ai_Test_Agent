@@ -14270,3 +14270,49 @@ PG新loader复用原case→version→job锁序及prepare，正常路径要求原
 15个本轮相关文件已实际提交 `ff2e5c856`（`【fix】持久记录用例副本并协调并发索引首建`），提交前核完整diff／status／精确暂存及cached diff-check，未混入原v3草稿或诊断日志，未推送／建PR。本段只回填实现commit。480完整回归、首次477中的ANN错误、23回执／双会话／强杀／目标变化各自原证据及未确认的窗口超时原因均保留，未知归属对象不动，不以子步完成替代全系统目标。新0008仅隔离迁移验收；后续job原状态继续保留，下一步建立合法结算资格及其回执。完整goal继续active，全项目仍粗估4–8周有效开发与验收，外部等待另计。
 
 措辞校正：前文“后续两完整消费者均实测通过”仅指该强杀单项在两次完整回归中通过；首完整整体仍为476 passed＋1 ANN失败，只有最后一次整体480 passed。保留原句并在此限定证据范围，不将首次完整回归改写成全绿。
+
+## §278 A3／§10.1：原 owner 的 case job 完成资格与同事务回执
+
+续接§277 `ff2e5c856`／`1f0bc0818`，上一goal轮有实际代码、480完整回归及提交，为进展。核Git只有原v3草稿和日志，读v4证明权限／仅结算约束、原handler／job complete／case应用事务、§277副本回执和固定版本schema serializer。本步是恢复结算的正常契约前置：查证原_complete_sync只核persisted／replicating、attempt和租约，没有校验provider／PG应用／副本证明，也未冻结本次是否需要副本；不能直接以补偿后存在proof为由把recovery_required改成功。本轮先闭合原活owner正常完成，失权恢复的仅结算资格／后继仍留后续，不新增调度或重置原终态。
+
+参考位置 → 问题 → 采用方式：PostgresCaseEmbeddingApplication的case→version→job锁序及共享来源／postimage、原provider原件、§277副本历史确认、case_effects等wrap serializer保留旧格式 → 阶段标签／调用返回值不能证明应用，当前Redis配置不能作为原完成范围，新增None字段会改变旧原件摘要 → invocation前冻结completion_intent，provider新格式2绑定其摘要；旧格式1的serializer不增None字段，保持旧canonical事实／proof可读。正常complete委托一个同事务资格校验器，复用原application.prepare和现有job更新；无新调度、provider或重复恢复写者。正常service与superseded完成读者复用同一个case_embedding_is_superseded；superseded只允许实际来源不再当前且没有embedding效果，不能借终止范围携带成功向量结果。
+
+真实PG／Redis＋官方SDK本地HTTP `completion-red.xml` **7 failed／36.21秒**：未应用却只报persisted可完成、实际写者仅返回也可完成、SDK发送前缺完成范围、声明副本回执被删除仍完成、version／dimension／key三种返回值漂移仍被存为终态。最小实现后 `completion-first.xml` **7 passed／33.97秒**。新增nullable completion_intent／completion_receipt及0009增量迁移，不回填旧范围；新provider operation schema2明确绑定intent hash，1／2双读且旧1按原序列化形状输出，不从旧记录缺字段推断replica_required=False。
+
+新PostgresCaseEmbeddingCompletion沿原锁序先锁case／version，再锁job并用现场clock_timestamp复核owner／attempt／协议／阶段和租约；completed要求原completed response、同attempt应用proof及真实物理postimage、原声明需要时的历史verified副本，并核返回的version／dimension／key与原件一致。status／completed_at／释放owner／completion_receipt同一个UPDATE提交，最后谓词再核租约和原intent／provider／application／replica JSON，更新后仍解析终态postimage并核原向量。回执不是当前Redis存活或整个正式测试完成证明，也不给失权owner恢复权。
+
+原SDK／job夹具曾使用真实PG job但空upsert替身仍取得completed。为保持正常成功契约，合并原case_vector_job中的真实case／version／vector建表到共享embedding_job夹具，默认SDK路径现在走真实源读者／唯一UPSERT／应用proof；AsyncMock只作为wraps spy保留故障注入和调用断言，不替换默认效果。原仅以阶段证明完成的断言改为“无应用不能完成”，其terminal不可重领／同worker旧attempt约束迁入两种副本范围下真实第二代正常完成用例，未删除验证目标。原held-row-lock完成样本先准备真实response／应用，再检验锁后时钟失权，不能因缺proof提前失败。未使用unit空写回执来通过新门槛。
+
+首四完整消费者 `completion-consumers-first.xml` **102 passed／2 failed／208.33秒**：两失败均是夹具从return_value替身转wraps后，原漂移注入仍对AsyncMock默认sentinel调用model_copy。改为先读真实记录再注入漂移，保留“SDK前拒绝且HTTP0”断言。扩展 `completion-reader-red.xml` **11 passed／8 failed／60.91秒**：缺readonly完成字段3项，5种坏完成回执job.get已拒绝但readonly尚未复用解析；追加worker／记录时间／已终态仍有owner／把有效完成伪装为superseded的四负例，`terminal-postimage-red.xml` **4 failed／19 deselected／15.94秒**，原job解析确实未拒绝。共享完成解析补齐原invocation worker／attempt、终态owner清空／completed_at与回执一致、scope与有无效果；readonly复用同一解析，旧列缺失保持未记录／未知范围。当前五完整模块矩阵仍在执行，后续强杀／ACK／取消及最终完整消费者和提交另记，不以§277绿色代当前源码结果。
+
+五完整模块 `completion-contract-green.xml` 实际**171 passed／215.83秒**、无skip／deselect：23个当时完成样本、原31 job／35 provider回执／31应用及51迁移，包括v1原格式roundtrip与原应用hash、缺新列只读且不能补造完成范围、两种真实第二attempt成功和终态不可重领、失权后已补副本仍不能完成原job。正常superseded旧用例改为真实源数据库停用，不能仅用构造器返回值证明来源已变。0009只添加nullable completion_intent／completion_receipt，缺表不建、重复升级不改原事实，mixed case／引号带点表名及拒绝破坏性降级均实际执行，不是只看迁移源码。
+
+追加真实SQL触发器在终态UPDATE内改变来源，`terminal-source-red.xml` **2 failed／23 deselected／14.27秒**，completed和superseded都未拒绝；原仅核向量postimage不足以证明提交来源。最小修复在同一事务更新后、commit前，completed复核原source／active／请求，superseded比较原源指纹，实际冲突整笔回滚终态／回执；`completion-source-green.xml` **25 passed／55.67秒**、无skip／deselect。
+
+窗口扩展 `completion-window-matrix.xml` **28 passed／2 failed／103.94秒**：PG已提交ACK丢失后原终态／completion_receipt存在、重复delivery不重发、独立CLI在MySQL／Redis端口1仍可安全读历史完成；BEFORE UPDATE真实SQL异常整笔回滚、实际取消to_thread等待但SQL已提交后保留unconfirmed并继续抛取消，均已执行。两失败是新独立producer harness遗漏vectors属性，spawn退出1且trace仅producer_started，没有到达目标窗口；补真实PostgresTestCaseEmbeddingStore构造、不改25秒或断言后，`completion-window-green.xml` **30 passed／80.34秒**、无skip／deselect，独立producer在terminal UPDATE前／已提交返回前分别强杀，前者失租转recovery_required并保留原proof，后者原completed／receipt和所有四表完全不变，HTTP始终1。不把源物理／副本或已完成记录删除来重跑。初始窗口失败和SDK／单元边界分别保留，不算历史绿色为当前通过。
+
+本轮completion scope／receipt双读契约已搜索消费者，原handler保持唯一正常结算调用，原prepare_provider_operation生产调用先冻结范围。provider格式1读者保留原schema1字段及摘要，格式2必须有与completion_intent相同摘要；scope漂移／降级不能借相同内容获得完成权。新格式上线仍需0009迁移及全部相应Worker读者先具备v2能力，本轮不部署／启动生产写者。不宣称失权job完成恢复已实现；只读字段明确未记录不等于已完成、replica_target_checked仍false。完整28模块、冻结hash和资源审计随后追加；完整A3及其它资源／Runner、逐模式／真实供应商／E4保留，goal继续active，全项目粗估仍4–8周有效开发与验收，外部等待另计。
+
+### §278 首完整消费者与分项证明权限边界修复
+
+首28完整消费者 `consumers-first.xml` 实际**512 passed／3 failed／792.64秒**、无skip／deselect；不是全绿，原hash／清单／静态分别保留*-first.json。三个失败是原completed缺应用proof维护拒绝应到interrupted application authority，却被新completion_receipt依赖校验提前改为ValueError；原readonly的proof_target漂移及重算row hash仍不同provider vector应报告原drifted reason，却被新完成校验提前抛错。根因是把整个job完成证明加入了所有应用维护／观察前置条件，扩大分项证明权限，不是原三断言错误；原测试不改。
+
+修复以角色分离公共事实读取：SavedCaseEmbeddingApplication新增只含原source、attempt／worker／status／recovery phase与completed provider原件的不可变SavedCaseEmbeddingClaim，原_saved_application在PG读取同一raw job，通过原provider／application／replica解析后构造该能力；它没有完成回执、模型invoke或终态写入能力。实际apply／副本仍在原事务prepare及最终权限谓词核验，不能从预读获得写权。正常job.get／complete仍完整严格校验completion_receipt，不为维护增加忽略校验开关或fallback。这样只补PG应用不依赖无关job完成事实，也不裁定／修补它。
+
+readonly仍严格解析回执形状、原source／invocation／worker／attempt／终态postimage与其它依赖；只有类型化CaseEmbeddingCompletionDependencyDrift指向application摘要不完整时，先执行原物理／语义核验。确有原应用漂移／缺proof则保留原status／reason，并明确completion_recorded=true、completion_status=None、completion_evidence_status=unproven_application，记录case_embedding_completion_application_unproven；没有应用漂移证据时仍抛该错误，不能将坏完成回执升格verified。其余回执格式／worker／时间坏数据仍直接拒绝，不吞通用异常，不给恢复权。新增字段区分历史回执存在与当前完成依赖可证，不削弱原应用比较或新完成校验。三完整模块当前正在回归，最终完整范围另记。
+
+首边界三模块 `completion-scope-boundary-green.xml` 实际**81 passed／3 failed／139.10秒**：上面原三个跨层失败已消除；此次三失败为test_authority_is_rechecked_after_preflight_read仍monkeypatch旧PostgresEmbeddingJobStore.get，维护改为应用专用声明后该注入根本未发生。没有放宽拒绝断言；将完全相同的lease／status／response三种数据库变更移到新_saved_application真实预读返回后，保留向量0行与HTTP1要求。新增应用专用能力不含embed／completion_receipt、坏完成回执不能被维护悄悄修补且get／readonly仍拒绝；新增proof_target与row_rehash样本同时断言原drifted reason、物理未验证、completion_evidence_status=unproven_application和automatic_replay_allowed=false，四表原件完全不变。当前三完整模块最终矩阵含这三项新增，终态另记。未把反复消费方失败归为环境或重试绿色；按实际架构职责修正共享读取，原失败全部保留。
+
+边界最终三完整模块 `completion-scope-boundary-final.xml` 实际**87 passed／146.40秒**、无skip／deselect：33完成＋30补偿＋24readonly，原三断言和迁移后的三预读竞态、三个新分项边界样本均通过。随后冻结19份源码／测试hash，不再修改；工作目录Agent_Server，实际设置六flags RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS 均为1，PYTHONPATH只含本地d278诊断目录和项目目录，`$consumerModules=Get-Content -LiteralPath .codex-logs/d278/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -q -rs --tb=short --junitxml=.codex-logs/d278/consumers.xml`。完整28模块为test_case_embedding_completion／test_case_embedding_replica_receipts／test_case_embedding_replica／test_case_embedding_compensation／test_case_embedding_reconciliation／test_case_embedding_application／test_case_embedding_receipts／test_embedding_job_recovery／test_test_case_embedding_pipeline／test_embedding_sdk_attempts／test_embedding_runtime_cache／test_embedding_model_routing／test_case_embedding_index_lifecycle／test_live_test_case_embedding_pipeline／test_case_version_reviews／test_schema_migrations／test_redis_task_retry／test_agent_task_monitor／test_framework_worker_activity／test_framework_assistant_stream／test_redis_vector_store／test_memory_vector_replica／test_memory_vector_rebuild／test_memory_vector_retrieval／test_live_compaction_ownership／test_framework_observation_projection／test_live_redis_vector_activation／test_live_vector_rebuild_task_pipeline，均为tests/下同名.py完整文件，未用-k筛必跑项。resource_probe只读元数据和原fixture身份，不替换执行链。静态五项按19文件重新实际执行全部exit0；最终完整终态／资源审计和commit待下面追加，首512＋3及所有红绿保留。
+
+### §278 最终完整消费者、静态与资源审计
+
+上述28完整模块命令实际exit0：**518 passed／845.39秒**，无skip／deselect／警告（JUnit含session hooks为845.503秒）。按命令顺序逐模块33／23／27／30／24／31／35／31／11／24／5／7／5／1／11／51／3／21／25／14／19／2／9／9／33／32／1／1；33新完成样本、原35 provider／31 job／31应用／30补偿／24只读、23副本回执及51迁移均完整重跑。保留原messages／官方框架消费者断言，不以调用成功替代效果证据。518与7／171／30／87等重叠结果不相加；首512＋3、夹具错误及所有真实源／终态红测保持历史原范围。
+
+实际覆盖官方SDK＋本地HTTP、真实PG／Redis、两个独立结算producer在UPDATE前／提交后强杀、实际取消已提交SQL等待、SQL触发器原子失败和原完整消费者中的强杀／租约／重复场景。共享embedding_job夹具现为真实case/version/vector表及wraps spy，较旧仅job真实的证据范围已提升；仍是合成来源夹具，不冒称生成→评审→启用的完整API产品流或真实供应商／领域Runner验收。新结算校验器没有给失权owner开权，原已终态／recovery_required保持原记录，Transport ACK不是业务完成。
+
+最终audit.py实际exit0：19文件与consumer-source-before完全一致，自有embedding_receipt／case_apply／case_observe／ownership表、migration schema、case_apply函数（含本轮completion触发器函数）、五类Redis前缀／副本FT索引均0；52个图harness捕获身份下无残留，宽清单从启动前至结束保持206表／1schema／42key完全相同，不清理未知归属对象，不宣称全库无残留。无其它Python进程，Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍原ID、Running约47小时，无启停；v3草稿hash仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。audit.json保留14份XML、逐模块、hash与资源边界，日志／诊断脚本不提交。
+
+19文件compileall、pip check（No broken requirements found）、reconcile CLI --help、Alembic heads（20261112_0009）、diff-check均实际exit0（static.json）。ruff／mypy未安装未运行，全量前后端／部署构建、真实供应商与其它领域Runner验收未跑。新格式上线要求0009及相应v2 provider读者先具备；本轮只对隔离测试schema迁移，不运行共享业务表upgrade，不启生产路由、不升级依赖或新增付费调用。原v1格式和缺新列仍只读兼容，不从历史缺字段补造完成范围／回执。
+
+交付映射：v4 A3／§10.1／证明仅授对应权限 → §278 → frozen completion scope／provider1-2双读与原格式serializer、原job同事务完成回执／唯一资格校验器、共同superseded规则、应用专用Saved claim与readonly分项状态、0009迁移、33新样本及共享真实夹具／原竞态注入同步 → 初7红、readonly／终态／源触发器红、真实ACK／取消／双强杀、首512＋3边界失败、87边界矩阵、518完整消费者、静态／冻结hash／限界资源审计 → 实现commit待回填。已验证的是原活owner正常完成和历史证明／分项权限边界；失权job的仅结算恢复资格／后继仍待，不能据补向量／副本把原失败改成功。完整A3、供应商unknown查询、其它资源／Runner、逐模式与E4继续保留，goal active；全项目仍粗估4–8周有效开发与验收，外部等待另计。

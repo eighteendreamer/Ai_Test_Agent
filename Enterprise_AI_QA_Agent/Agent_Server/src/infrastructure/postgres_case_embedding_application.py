@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import json
+import logging
 
 from src.application.test_cases.embedding_source import (case_embedding_text, case_embedding_environment,
     require_case_embedding_source, CaseEmbeddingSourceChanged, CaseEmbeddingSourceMissing, CaseEmbeddingSourceInactive)
@@ -13,6 +14,9 @@ from src.schemas.case_embedding_operation import CASE_EMBEDDING_SOURCE_FIELDS
 from src.schemas.framework_approval import approval_value_hash
 from src.infrastructure.postgres_memory_evidence import evidence_table_exists
 from src.application.test_cases.embedding_saved_response import SavedCaseEmbeddingApplication
+from src.schemas.case_embedding_completion import CaseEmbeddingCompletionDependencyDrift
+
+LOGGER=logging.getLogger(__name__)
 
 
 class CaseEmbeddingApplicationDrift(ValueError):
@@ -108,6 +112,18 @@ class PostgresCaseEmbeddingApplication:
         operation = jobs._operation(row)
         proof = jobs._application(row, operation)
         replica = jobs._replica(row, proof)
+        completion_intent = jobs._completion_intent(row)
+        completion_issue=None
+        try:
+            completion = jobs._completion_receipt(row)
+        except CaseEmbeddingCompletionDependencyDrift as exc:
+            completion=None
+            completion_issue=exc
+        values.update(completion_intent_recorded=completion_intent is not None,
+            completion_replica_required=completion_intent.replica_required if completion_intent is not None else None,
+            completion_recorded=row.get("completion_receipt") is not None,
+            completion_status=completion.status if completion is not None else None,
+            completion_evidence_status="verified" if completion is not None else "not_recorded")
         if replica is not None:
             values.update(replica_recorded=True, replica_status=replica.status,
                 replica_operation_id=replica.replica_operation_id)
@@ -158,6 +174,12 @@ class PostgresCaseEmbeddingApplication:
                     values["physical_row_verified"] = True
                     status, reason = "applied", "application_verified"
         status, reason = physical_issue or source_issue or (status, reason)
+        if completion_issue is not None:
+            if physical_issue is None and proof is not None:
+                raise completion_issue
+            values["completion_evidence_status"]="unproven_application"
+            LOGGER.warning("case_embedding_completion_application_unproven",extra={"task_id":task_id,
+                "recovery_reason":reason,"automatic_replay":False})
         return CaseEmbeddingReconciliation(**values, status=status, reason_code=reason)
 
     @staticmethod

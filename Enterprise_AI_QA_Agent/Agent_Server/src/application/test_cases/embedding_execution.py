@@ -22,7 +22,8 @@ class CaseEmbeddingExecution:
     def require_source(self, case, version):
         require_case_embedding_source(self.claim, case, version)
 
-    async def embed(self, runtime: EmbeddingRuntimeService, content, *, environment, mode_key):
+    async def embed(self, runtime: EmbeddingRuntimeService, content, *, environment, mode_key, replica_required=False):
+        await self.jobs.prepare_completion_intent(self.claim, replica_required=replica_required)
         config = (await runtime.resolve_configuration()).model_copy(deep=True)
         request = CaseEmbeddingRequest.build(content, environment=environment, mode_key=mode_key, config=config)
         operation = await self.jobs.prepare_provider_operation(self.claim, request)

@@ -205,9 +205,9 @@ async def test_authority_is_rechecked_after_preflight_read(case_vector_job, chan
     with embedding_endpoint("openai", outcome=200) as endpoint:
         execution, _ = await prepared_application(h, endpoint)
         expire(h)
-        read = PostgresEmbeddingJobStore.get
-        async def change_after_original(self, task_id):
-            original = await read(self, task_id)
+        read = h.vectors._saved_application
+        async def change_after_original(task_id):
+            original = await read(task_id)
             with postgres_connect(h.settings) as conn, conn.cursor() as cur:
                 if change == "lease":
                     cur.execute(f"UPDATE {h.jobs._table} SET lease_expires_at=clock_timestamp()+interval '1 hour'")
@@ -217,7 +217,7 @@ async def test_authority_is_rechecked_after_preflight_read(case_vector_job, chan
                     cur.execute(f"UPDATE {h.jobs._table} SET provider_operation=jsonb_set(provider_operation,'{{response,vectors}}','[[0,1]]')")
             return original
         with monkeypatch.context() as race:
-            race.setattr(PostgresEmbeddingJobStore, "get", change_after_original)
+            race.setattr(h.vectors, "_saved_application", change_after_original)
             with pytest.raises((RuntimeError, ValueError)):
                 await h.vectors.apply_saved_response(execution.claim.task_id)
         assert vector_rows(h) == [] and len(endpoint.requests) == 1

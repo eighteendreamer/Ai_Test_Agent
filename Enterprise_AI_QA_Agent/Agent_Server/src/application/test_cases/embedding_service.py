@@ -10,7 +10,7 @@ from typing import Literal
 from src.application.context.embedding_runtime_service import EmbeddingRuntimeService
 from src.application.test_cases.case_store import TestCaseStore
 from src.application.test_cases.embedding_execution import CaseEmbeddingExecution
-from src.application.test_cases.embedding_source import case_embedding_text, case_embedding_environment
+from src.application.test_cases.embedding_source import case_embedding_text, case_embedding_environment, case_embedding_is_superseded
 from src.application.test_cases.embedding_replica_service import CaseEmbeddingReplicaService
 from src.infrastructure.postgres_test_case_embedding_store import (
     PostgresTestCaseEmbeddingStore,
@@ -79,14 +79,8 @@ class TestCaseEmbeddingService:
     ) -> TestCaseEmbeddingOutcome:
         case = await self._cases.get_case(case_id)
         version = await self._cases.get_version(case_version_id)
-        if (
-            case is None
-            or version is None
-            or case.lifecycle_status != "active"
-            or case.active_version_id != case_version_id
-            or version.case_id != case_id
-            or version.content_hash != expected_content_hash
-        ):
+        if case_embedding_is_superseded(case, version, case_id=case_id,
+            case_version_id=case_version_id, content_hash=expected_content_hash):
             LOGGER.info(
                 "test_case_embedding_superseded",
                 extra={
@@ -104,7 +98,8 @@ class TestCaseEmbeddingService:
         environment = self._environment(version.test_data)
         if execution is not None:
             execution.require_source(case, version)
-            result = await execution.embed(self._embedding, content, environment=environment, mode_key=case.mode_key)
+            result = await execution.embed(self._embedding, content, environment=environment, mode_key=case.mode_key,
+                replica_required=self._redis is not None)
         else:
             await self._notify(progress, "embedding", embedding_version=None, dimension=None)
             result = await self._embedding.embed_texts([content])

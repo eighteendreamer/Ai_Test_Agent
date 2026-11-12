@@ -103,6 +103,7 @@ async def test_existing_store_with_missing_job_does_not_mean_no_effect(case_vect
 
 async def invoking(h, endpoint):
     claim = await h.jobs.begin(h.payload["task_id"], worker_id="observation-source")
+    await h.jobs.prepare_completion_intent(claim, replica_required=False)
     service = handler(h, endpoint)._service
     case = await service._cases.get_case(h.payload["case_id"])
     version = await service._cases.get_version(h.payload["case_version_id"])

@@ -14,6 +14,12 @@ class CaseEmbeddingSourceInactive(CaseEmbeddingSourceChanged):
     pass
 
 
+def case_embedding_is_superseded(case, version, *, case_id, case_version_id, content_hash):
+    return (case is None or version is None or case.lifecycle_status != "active"
+        or case.active_version_id != case_version_id or version.case_id != case_id
+        or version.content_hash != content_hash)
+
+
 def require_case_embedding_source(source, case, version):
     if (case.id, case.project_id, version.id, str(version.version), version.case_id, version.content_hash) != (
         source.case_id, source.project_id, source.source_id, source.source_version,

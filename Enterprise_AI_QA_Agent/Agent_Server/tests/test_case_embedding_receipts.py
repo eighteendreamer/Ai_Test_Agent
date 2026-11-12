@@ -262,9 +262,11 @@ async def test_loaded_source_identity_must_match_the_claim_before_invocation(emb
         handler = fresh_handler(h, endpoint)
         cases = handler._service._cases
         if change == "project":
-            cases.get_case.return_value = cases.get_case.return_value.model_copy(update={"project_id": "other-project"})
+            loaded = await cases.get_case(h.payload["case_id"])
+            cases.get_case.return_value = loaded.model_copy(update={"project_id": "other-project"})
         else:
-            cases.get_version.return_value = cases.get_version.return_value.model_copy(update={"version": 2})
+            loaded = await cases.get_version(h.payload["case_version_id"])
+            cases.get_version.return_value = loaded.model_copy(update={"version": 2})
         with pytest.raises(ValueError, match="source differs"):
             await handler(QueuedTask("1-0", h.payload))
         assert len(endpoint.requests) == 0
@@ -298,6 +300,7 @@ async def test_vector_consumer_uses_the_saved_response_value(embedding_job):
 async def test_invocation_does_not_renew_a_claim_that_expired_during_preparation(embedding_job, monkeypatch):
     h = embedding_job
     claim = await h.jobs.begin(h.payload["task_id"], worker_id="worker-1")
+    await h.jobs.prepare_completion_intent(claim, replica_required=False)
     with embedding_endpoint("openai", outcome=200) as endpoint:
         request = CaseEmbeddingRequest.build("fixture text", environment="qa", mode_key="api_testing", config=endpoint.config)
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
@@ -353,6 +356,7 @@ async def test_preparation_is_single_use_and_old_claim_does_not_gain_invocation(
     old = await h.jobs.begin(h.payload["task_id"], worker_id="same-worker")
     expire(h)
     current = await h.jobs.begin(old.task_id, worker_id="same-worker")
+    await h.jobs.prepare_completion_intent(current, replica_required=False)
     with embedding_endpoint("openai", outcome=200) as endpoint:
         request = CaseEmbeddingRequest.build("fixture text", environment="qa", mode_key="api_testing", config=endpoint.config)
         before = row(h)

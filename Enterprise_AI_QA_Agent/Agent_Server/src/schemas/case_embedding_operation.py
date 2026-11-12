@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StrictBool, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StrictBool, field_validator, model_validator, model_serializer
 
 from src.schemas.framework_approval import approval_value_hash
 
@@ -67,7 +67,7 @@ def case_embedding_operation_id(task_id):
 class CaseEmbeddingOperation(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     scope: Literal["case_embedding_provider_only"]
     operation_id: str
     task_id: str
@@ -88,6 +88,14 @@ class CaseEmbeddingOperation(BaseModel):
     completed_at: datetime | None = None
     response: CaseEmbeddingResponse | None = Field(default=None, repr=False)
     error_type: str | None = None
+    completion_intent_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @model_serializer(mode="wrap")
+    def preserve_original_provider_facts(self, handler):
+        data = handler(self)
+        if self.schema_version == 1:
+            data.pop("completion_intent_sha256", None)
+        return data
 
     @field_validator("schema_version", mode="before")
     @classmethod
@@ -98,6 +106,8 @@ class CaseEmbeddingOperation(BaseModel):
 
     @model_validator(mode="after")
     def require_evidence(self):
+        if (self.schema_version == 2) != (self.completion_intent_sha256 is not None):
+            raise ValueError("Case embedding operation differs from its completion intent format")
         if self.operation_id != case_embedding_operation_id(self.task_id):
             raise ValueError("Case embedding operation identity differs from its job")
         if self.request_sha256 != approval_value_hash(self.request.model_dump(mode="json")):

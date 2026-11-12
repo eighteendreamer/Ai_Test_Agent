@@ -123,10 +123,10 @@ class PostgresTestCaseEmbeddingStore:
 
     async def _saved_application(self, task_id):
         jobs = PostgresEmbeddingJobStore(self._settings)
-        original = await jobs.get(task_id)
-        if original is None or original.provider_operation is None or original.provider_operation.status != "completed":
-            raise ValueError("Saved case embedding response is not recorded or completed")
-        return SavedCaseEmbeddingApplication(jobs, original)
+        def read():
+            with postgres_connect(self._settings) as conn,conn.cursor() as cur:
+                return SavedCaseEmbeddingApplication.from_row(jobs,jobs._read_job(cur,task_id))
+        return await asyncio.to_thread(read)
 
     async def load_saved_replica_source(self, task_id) -> AppliedCaseEmbeddingReplica:
         return await self.load_applied_replica_source(await self._saved_application(task_id))

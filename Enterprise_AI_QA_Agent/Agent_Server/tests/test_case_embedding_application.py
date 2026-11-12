@@ -25,7 +25,6 @@ from src.runtime.postgres_embedding_job_store import PostgresEmbeddingJobStore
 from tests.test_embedding_job_recovery import embedding_job, expire
 from tests.test_embedding_runtime_cache import _FakeRedis
 from tests.test_embedding_sdk_attempts import embedding_endpoint
-from tests.test_test_case_embedding_pipeline import _case, _version
 from src.schemas.framework_approval import approval_value_hash
 from tests.test_embedding_job_recovery import row as job_row
 from src.core.config import Settings
@@ -36,33 +35,7 @@ import os
 
 @pytest_asyncio.fixture
 async def case_vector_job(embedding_job):
-    h = embedding_job
-    suffix = uuid4().hex[:12]
-    h.settings.database.postgres_test_case_table = "case_apply_case_" + suffix
-    h.settings.database.postgres_test_case_version_table = "case_apply_version_" + suffix
-    h.settings.database.postgres_test_case_embedding_table = "case_apply_vector_" + suffix
-    case_id, version_id, project_id = (str(uuid4()) for _ in range(3))
-    case = _case(active_version_id=version_id).model_copy(update={"id": case_id, "project_id": project_id})
-    version = _version().model_copy(update={"id": version_id, "case_id": case_id})
-    h.payload.update(source_id=version_id, case_id=case_id, case_version_id=version_id, project_id=project_id)
-    db = h.settings.database
-    h.vectors = VectorStore(h.settings)
-    try:
-        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
-            cur.execute(f"CREATE TABLE {db.postgres_test_case_table} (id UUID PRIMARY KEY,project_id UUID,lifecycle_status TEXT,active_version_id UUID,record JSONB)")
-            cur.execute(f"CREATE TABLE {db.postgres_test_case_version_table} (id UUID PRIMARY KEY,case_id UUID,content_hash TEXT,record JSONB)")
-            cur.execute(f"INSERT INTO {db.postgres_test_case_table} VALUES (%s,%s,'active',%s,%s::jsonb)",
-                (case_id, project_id, version_id, case.model_dump_json()))
-            cur.execute(f"INSERT INTO {db.postgres_test_case_version_table} VALUES (%s,%s,%s,%s::jsonb)",
-                (version_id, case_id, version.content_hash, version.model_dump_json()))
-            cur.execute(f"UPDATE {h.jobs._table} SET source_id=%s,case_id=%s,case_version_id=%s,project_id=%s WHERE task_id=%s",
-                (version_id, case_id, version_id, project_id, h.payload["task_id"]))
-        await h.vectors.initialize()
-        yield h
-    finally:
-        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
-            for name in (db.postgres_test_case_embedding_table, db.postgres_test_case_version_table, db.postgres_test_case_table):
-                cur.execute(f"DROP TABLE IF EXISTS {name}")
+    yield embedding_job
 
 
 def handler(h, endpoint):
@@ -111,8 +84,9 @@ async def test_vector_commit_has_a_matching_atomic_application_proof(case_vector
         assert proof.row_sha256 == approval_value_hash(rows[0]["record"])
 
 
-async def prepared_application(h, endpoint):
-    claim = await h.jobs.begin(h.payload["task_id"], worker_id="direct-application")
+async def prepared_application(h, endpoint, *, claim=None):
+    if claim is None:
+        claim = await h.jobs.begin(h.payload["task_id"], worker_id="direct-application")
     execution = CaseEmbeddingExecution(h.jobs, claim)
     service = handler(h, endpoint)._service
     case = await service._cases.get_case(h.payload["case_id"])
