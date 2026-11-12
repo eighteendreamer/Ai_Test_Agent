@@ -209,7 +209,6 @@ def test_mcp_navigation_keeps_the_command_session_for_follow_up_actions(tmp_path
 @pytest.mark.parametrize("phase", ["driver", "context", "page"])
 def test_cancel_during_real_startup_reclaims_driver_and_browser(tmp_path, monkeypatch, phase):
     from playwright.async_api import Browser, BrowserContext
-    from playwright.async_api._context_manager import PlaywrightContextManager
 
     async def run():
         runtime = PythonPlaywrightCliRuntime(browser_settings())
@@ -217,12 +216,12 @@ def test_cancel_during_real_startup_reclaims_driver_and_browser(tmp_path, monkey
         release = asyncio.Event()
         drivers = []
         browsers = []
-        original_start = PlaywrightContextManager.start
+        original_start = PythonPlaywrightCliRuntime._start_playwright
         original_context = Browser.new_context
         original_page = BrowserContext.new_page
 
-        async def start(manager):
-            driver = await original_start(manager)
+        async def start(runtime_owner):
+            driver = await original_start(runtime_owner)
             drivers.append(driver)
             if phase == "driver":
                 entered.set()
@@ -244,7 +243,7 @@ def test_cancel_during_real_startup_reclaims_driver_and_browser(tmp_path, monkey
                 await release.wait()
             return page
 
-        monkeypatch.setattr(PlaywrightContextManager, "start", start)
+        monkeypatch.setattr(PythonPlaywrightCliRuntime, "_start_playwright", start)
         monkeypatch.setattr(Browser, "new_context", new_context)
         monkeypatch.setattr(BrowserContext, "new_page", new_page)
         command = asyncio.create_task(runtime.run("starting", ["eval", "1"], tmp_path))
