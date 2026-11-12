@@ -13886,3 +13886,7 @@ TDD 第一真实 PG 样本 `unknown-red.xml` 为 **1 failed／11.13秒**：同�
 `.codex-logs/d265/audit.json` 为运行后SHA256与XML审计（不冒称预先freeze）。6个变更生产／测试文件的 `python -m compileall -q`、`python -m pip check`、`python -m src.cli.reconcile_memory_embeddings --help`、`git diff --check` 全exit0；ruff/mypy缺失未运行、全量前后端及部署构建未运行。自有backfill_receipt表零遗留、Python/pytest进程为空；两个原共享容器ID／状态不变，无启停。v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不提交草稿／日志，不推送／建PR。
 
 交付映射：v4 A3／§10.1 → §265 → read model／原operation store和PG端口／MemoryStoreProtocol／独立CLI／原完整回执测试／route-controls → 两真实红测、9目标绿、81完整消费者、单快照与独立CLI及静态审计 → 实现commit提交后回填。§264原Redis null失败仍未查明；本步仅对账，不解决供应商侧未知效果或授权补偿，A3与整体goal继续active，整体粗估仍4–8周有效开发及验收、外部等待另计。
+
+### §265 提交后闭环
+
+8个相关文件已实际提交 `a287f4ab5`（`【feat】提供Memory回填操作的只读对账出口`）。提交前已核status／完整diff／精确暂存及cached diff-check，提交后仍只保留原v3草稿和诊断日志；不推送／建PR。本段单独回填commit。当前A3维护回执与只读对账子步已提交且验证，完整A3／P0、A1/A2、B/C/D/E/F总体出口仍按v4和历史真实验收继续推进；下一步优先查证已保存的Redis null失败与副本恢复边界，再处理page／资源／Runner未知效果，不把此只读命令当作已获补偿权或全系统完成。粗估仍4–8周有效开发与验收，受真实环境、逐模式质量和部署演练结果影响，外部等待另计。
