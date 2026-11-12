@@ -14,7 +14,7 @@ from src.infrastructure.postgres_memory_embedding_operations import MemoryBackfi
 from src.runtime.execution_context import current_framework_owner
 from src.runtime.framework_tool_authority import lock_tool_authority
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
-from src.schemas.page_memory_projection import PageMemoryIntent, PageMemoryReceipt
+from src.schemas.page_memory_projection import PageMemoryIntent, PageMemoryReceipt, PageMemoryReconciliation
 from src.schemas.memory_embedding_backfill import backfill_input_sha256, backfill_operation_id
 from src.schemas.framework_approval import approval_value_hash
 
@@ -41,11 +41,61 @@ class PostgresPageMemoryProjections:
             assert_runtime_owner(cur, self.settings, owner)
 
     def read(self, cur, memory_id):
+        receipt = self.find(cur, memory_id)
+        if receipt is None:
+            raise ValueError("Page Memory has no frozen original")
+        return receipt
+
+    def find(self, cur, memory_id):
         cur.execute(f"SELECT memory_id,record FROM {self.table} WHERE memory_id=%s", (memory_id,))
         row = cur.fetchone()
-        if row is None:
-            raise ValueError("Page Memory has no frozen original")
-        return self._receipt(row)
+        return self._receipt(row) if row is not None else None
+
+    def reconcile(self, cur, memory_id):
+        # Same first-statement contract as the existing maintenance diagnostic.
+        # Never initialize missing stores or require an active producer owner.
+        cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        cur.execute("SELECT transaction_timestamp() AS observed_at, pg_current_snapshot()::text AS snapshot_id")
+        observation = cur.fetchone()
+        source_present = evidence_table_exists(cur, self.table)
+        memory_present = evidence_table_exists(cur, self.operations.memory)
+        embedding_present = self.operations.exists(cur)
+        row = None
+        if memory_present:
+            cur.execute(f"SELECT *,embedding::text AS embedding FROM {self.operations.memory} WHERE id=%s", (memory_id,))
+            row = cur.fetchone()
+        values = dict(**observation, memory_id=memory_id, source_store_present=source_present,
+            memory_store_present=memory_present, embedding_store_present=embedding_present, memory_row_present=row is not None)
+        receipt = self.find(cur, memory_id) if source_present else None
+        if receipt is None:
+            return PageMemoryReconciliation(**values, status="not_recorded",
+                reason_code="source_not_recorded" if source_present else "source_store_missing")
+        operation = self.operations.read(cur, receipt.embedding_operation_id) if embedding_present else None
+        values.update(source_recorded=True, source_call_id=receipt.intent.source_call_id,
+            source_ordinal=receipt.intent.source_ordinal, source_tool_key=receipt.intent.source_tool_key,
+            tool_job_id=receipt.intent.tool_job_id, source_updated_at=receipt.source_updated_at,
+            embedding_operation_id=receipt.embedding_operation_id,
+            embedding_status=operation.status if operation is not None else None,
+            response_recorded=operation is not None and operation.response is not None)
+        try:
+            self.require_row(cur, receipt, row)
+        except MemoryBackfillSourceChanged:
+            status = "drifted"
+            reason = ("memory_store_missing" if not memory_present else "memory_row_missing" if row is None
+                else "source_proof_mismatch")
+        else:
+            if operation is None:
+                status, reason = "source_verified", "embedding_not_recorded"
+            elif operation.applied_at is not None:
+                status, reason = "completed", "all_page_evidence_verified"
+            else:
+                status, reason = {
+                    "invoking": ("unknown", "embedding_effect_unknown"),
+                    "unknown": ("unknown", "embedding_effect_unknown"),
+                    "unavailable": ("unavailable", "embedding_configuration_unavailable"),
+                    "completed": ("response_saved", "embedding_response_saved"),
+                }[operation.status]
+        return PageMemoryReconciliation(**values, status=status, reason_code=reason)
 
     @staticmethod
     def _receipt(row):

@@ -9,7 +9,7 @@ from src.schemas.memory import MemoryPoint, MemorySearchRequest, MemoryWriteRequ
 from src.schemas.memory_embedding_backfill import (
     MemoryEmbeddingBackfillOperation, MemoryEmbeddingBackfillWork, MemoryEmbeddingBackfillReconciliation,
 )
-from src.schemas.page_memory_projection import PageMemoryIntent, PreparedPageMemory
+from src.schemas.page_memory_projection import PageMemoryIntent, PreparedPageMemory, PageMemoryReconciliation
 
 
 class MemoryStoreProtocol(Protocol):
@@ -27,6 +27,8 @@ class MemoryStoreProtocol(Protocol):
         ...
 
     async def prepare_page_memory(self, intent: PageMemoryIntent) -> PreparedPageMemory: ...
+
+    async def reconcile_page_memory(self, memory_id: str) -> PageMemoryReconciliation: ...
 
     async def load_observation_projection(self, request: MemoryWriteRequest, *,
         framework_projection: FrameworkProjectionWrite) -> MemoryPoint | None: ...

@@ -930,8 +930,8 @@ Tool descriptor已同步新字段，UI模式的原exploration_result继续保留
 
 这是同制品内的新来源协议与维护消费。旧页面写者不认识page_ops，旧维护CLI仍可能绕过
 新ledger；新旧制品混跑、迁移／备份／权限分离和E4尚未验收，生产开关仍关闭。现有独立
-维护命令仅处理已知embedding响应；页面源的专用只读管理／外部unknown查询和其它派生／
-清理出口仍待后续。真实PG／进程强杀、受控provider与浏览器证据分开见实施记录§268。
+维护命令仅处理已知embedding响应；页面源的专用只读管理见§269，外部unknown查询和其它
+派生／清理出口仍待后续。真实PG／进程强杀、受控provider与浏览器证据分开见实施记录§268。
 
 §268 收敛补充：`require_row` 是页面重入、普通backfill准备与显式向量应用共用的源校验。
 它在原Memory行锁下只读冻结来源；不反向锁source，避免破坏原source→Memory锁序。
@@ -939,6 +939,23 @@ Tool descriptor已同步新字段，UI模式的原exploration_result继续保留
 核回原source行hash，禁止用新向量proof收养原字段漂移。普通Memory没有已登记page来源
 时沿原协议处理，不把所有legacy行猜成页面来源。invoking登记和向量应用两个事务均复用
 同一当前framework owner检查，源行已提交也不能允许过期owner新增provider请求。
+
+§269 页面只读管理命令（工作目录 `Agent_Server`）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.reconcile_page_memory --memory-id <原Memory-id>
+```
+
+原PG store的 `reconcile_page_memory` 在一个REPEATABLE READ READ ONLY快照读取page_ops、
+Memory行与embedding ledger，复用同一require_row，不调用prepare、initializer、owner领取、
+模型配置或provider。返回各store是否存在、来源调用／序号／工具标识、embedding原状态与
+安全观察结果。not_recorded不表示未调用；source_verified仅证明初始源行，不证明provider
+未发送。source-only／unknown／unavailable／response_saved／completed／drifted分别可见，
+已应用proof不能掩盖冻结源漂移；缺store不创建，坏schema／digest／索引原件拒绝，不修写。
+查询无需原owner活跃，观察结果的automatic_replay_allowed恒false，不能用于重试或领取。
+输出不含title／URL／selectors／正文／向量／nonce；CLI错误仅输出类型，无私有校验输入。
+真实PG完整原件不变、单快照并发、失效owner与独立CLI证据见实施记录§269。这不是provider
+侧对账、公共管理API/UI、补偿授权或E4部署验收。
 
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 

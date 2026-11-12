@@ -90,3 +90,31 @@ class PageMemoryWriteResult(BaseModel):
     status: Literal["completed", "response_saved", "unknown", "unavailable"]
     row_committed: Literal[True] = True
     automatic_replay_allowed: Literal[False] = False
+
+
+class PageMemoryReconciliation(BaseModel):
+    """One safe observation of page evidence; it grants no execution rights."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["page_memory_projection_only"] = "page_memory_projection_only"
+    memory_id: str
+    observed_at: datetime
+    snapshot_id: str
+    source_store_present: bool
+    memory_store_present: bool
+    embedding_store_present: bool
+    source_recorded: bool = False
+    memory_row_present: bool
+    source_call_id: str | None = None
+    source_ordinal: int | None = None
+    source_tool_key: str | None = None
+    tool_job_id: str | None = None
+    source_updated_at: datetime | None = None
+    embedding_operation_id: str | None = None
+    embedding_status: Literal["invoking", "completed", "unknown", "unavailable"] | None = None
+    response_recorded: bool = False
+    status: Literal["not_recorded", "source_verified", "unknown", "unavailable", "response_saved", "completed", "drifted"]
+    reason_code: Literal["source_store_missing", "source_not_recorded", "memory_store_missing", "memory_row_missing",
+        "source_proof_mismatch", "embedding_not_recorded", "embedding_effect_unknown", "embedding_configuration_unavailable",
+        "embedding_response_saved", "all_page_evidence_verified"]
+    automatic_replay_allowed: Literal[False] = False

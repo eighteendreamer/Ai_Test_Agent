@@ -116,6 +116,20 @@ class PostgresVectorMemoryStore:
             "session_id": intent.request.session_id, "turn_id": intent.request.turn_id})
         return PreparedPageMemory(point, receipt)
 
+    async def reconcile_page_memory(self, memory_id):
+        def read():
+            with self._connect() as conn, conn.cursor() as cur:
+                return self._page_projections.reconcile(cur, memory_id)
+        try:
+            report = await asyncio.to_thread(read)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("page_memory_reconciliation_rejected", extra={
+                "operation_id": memory_id, "error_type": type(exc).__name__, "automatic_replay": False})
+            raise
+        LOGGER.info("page_memory_reconciliation_read", extra={"operation_id": memory_id,
+            "status": report.status, "reason_code": report.reason_code, "automatic_replay": False})
+        return report
+
     async def load_observation_projection(self, request: MemoryWriteRequest, *,
         framework_projection: FrameworkProjectionWrite) -> MemoryPoint | None:
         def read():

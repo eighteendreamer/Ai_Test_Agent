@@ -13976,3 +13976,17 @@ Agent_Server中实际执行 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_RED
 ### §268 提交后闭环
 
 14个本轮相关文件已提交 `7213372ab`（`【fix】冻结页面Memory来源并统一向量恢复校验`）。提交前核status／完整diff／精确暂存及cached diff-check，提交后原v3草稿和日志仍未提交，不推送／建PR。本段只回填实现commit。最终267与浏览器11的证据边界、收敛前276及全部红测／fixture error保持上文原记录；A3及整体goal未完成，下一步仍是页面来源只读管理、其它派生／清理／领域Runner、真实供应商和逐模式／E4验收。
+
+## §269 A3／§10.1：页面来源的单快照只读管理
+
+续接§268 `7213372ab`／`2256a4803`，上一goal轮有实际代码、跨层回归与提交进展。先核Git仍仅原v3草稿／日志，读取原page require_row、maintenance reconcile／CLI、Memory协议及完整page fixture。参考位置 → 问题 → 采用方式：§268冻结source／统一原件校验与§265单快照只读事务 → 页面source-only可已持久化但还没有embedding operation，原maintenance只读命令不能证明整页source；不允许观察者调用prepare来“补出”证据 → 增加页面专用安全read model与原PG端口，在一个REPEATABLE READ READ ONLY快照消费原require_row，不新增验证／恢复分支、provider查询或Task／owner领取。
+
+TDD `read-only-red.xml` **2 failed／17.56秒**，分别为新端口缺失AttributeError、独立CLI模块不存在，真实PG现场不是连接失败；实现后 `read-only-green.xml` **2 passed／13.78秒**。`PageMemoryReconciliation`区分not_recorded／source_verified／unknown／unavailable／response_saved／completed／drifted，附store存在性、原source调用／ordinal／工具／Job及embedding原状态，不带页面正文、URL、selectors、向量、request或nonce。缺source／ledger不推断provider未发送，source_verified不代表embedding完成；所有观察automatic_replay_allowed恒false，无效schema/digest/index原件拒绝。原page read改为共用find＋原严格read包装，writer缺原件仍抛原错误，不重写source或原行。
+
+新 `src.cli.reconcile_page_memory --memory-id` 只构造原store并调用readonly端口，无initializer／模型配置／provider／Redis操作；错误只报操作与类型，不输出校验输入／driver正文／Traceback。独立进程测试显式MySQL端口1，成功读取原unknown；完整三表to_jsonb原件和provider计数不变。15项初矩阵 `read-only-matrix.xml` **15 passed／22.98秒**，覆盖source-only、invoking、unknown、配置不可用、已存response、已应用、metadata漂移／缺行／缺embedding proof、原store缺失／裸行、合法新embedding proof不能提升源漂移、并发单快照及坏原件CLI隐私；随后补现有store缺目标receipt、原Memory表缺失不重建与失效owner下readonly仍不授予write，形成18项完整新模块。
+
+最终工作目录Agent_Server，解释器 `E:/MiniConda3/envs/Agent/python.exe`。实际命令 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_page_memory_reconciliation.py tests/test_page_memory_projection.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py -q -rs --tb=short --junitxml=.codex-logs/d269/consumers.xml` 实际 **147 passed／176.32秒**，无skip／deselect，逐XML18／37／12／44／3／13／2／9／9。新来源查询在read_only=on、repeatable read的真实SQL快照中观察并发写：本次仍为原completed，下次才见drifted；真实过期owner上下文可只读，但同上下文再写仍被拒绝。provider全为受控替身，不是实际供应商／完整浏览器链路。
+
+`audit.json`为运行后SHA256／XML审计，不冒称预先freeze。6个变更生产／测试文件compileall、pip check（No broken requirements found）、新CLI --help、diff-check均exit0；ruff/mypy缺失未运行，全量前后端／部署构建未跑。自有backfill_receipt表（含page_ops）零遗留，Python／pytest进程为空；两个共享容器ID／Running不变，无启停；原v3草稿SHA256仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不提交草稿／日志。
+
+交付映射：v4 A3／§10.1 → §269 → safe read model／原source reader／PG端口／MemoryStoreProtocol／独立CLI与新完整测试／route-controls → 两红、2／15阶段绿、最终147完整消费者及只读／隐私／失效owner证据 → commit待回填。没有新增数据格式写者、执行权限或补偿；供应商unknown查询／授权重试、其它副本／资源／Runner、逐模式和E4仍待，完整goal active。继续查证现有embedding SDK重试配置与真实物理请求次数，避免用一次上层调用伪称一次供应商发送。整体仍粗估4–8周有效开发与验收，外部等待另计。
