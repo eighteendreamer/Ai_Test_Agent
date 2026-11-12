@@ -13840,3 +13840,27 @@ TDD 首轮真实 PG／Redis 样本：在原 projection fixture 内仅将计划 w
 ### §263 提交后闭环
 
 7个本轮相关文件已实际提交 `396433329`（`【fix】按冻结版本校验历史Memory计划`），范围为2生产模块、3测试文件、route-controls和原实施记录。提交前已核 status／完整diff／精确暂存名单及cached diff-check，原 v3 草稿和 `.codex-logs/` 未暂存；未推送、未建 PR。本段单独作提交id闭环。首轮组合477通过／1失败与后续377通过分别保留，上文7完整文件196通过按XML逐项审计；不宣称9完整文件同一次run全绿。完整goal继续active，下一步普通backfill稳定操作身份／provider回执仍待实际实现。
+
+## §264 A3／H06／§10.1：普通 Memory backfill 的持久请求与响应回执
+
+续接 §263 实现 `396433329`／记录 `925ad4714`。本子步只补普通 Memory backfill 的 maintenance provider 事实，不承担 framework owner／Task 权限，不扩大 application commit scope，不重跑图或正式结果。开始前已核现有 backfill、Turn receipt、EmbeddingJobStore、CaseOperations、唯一 `_update_embeddings_sync` 与 `plan_revision_lock.py` 的事务 advisory lock；参考这些原有机制 → 普通 backfill 无 framework stage 可保存外部操作事实 → 单独按 Memory ID＋源 updated_at 建稳定 operation，以源行锁串行登记、事务外调用、持久完整响应后复用原 UPDATE，首次派生表初始化沿用短事务锁。没有新调度／fallback 分支、依赖升级或真实 provider 配置。
+
+TDD 第一真实 PG 样本 `unknown-red.xml` 为 **1 failed／11.13秒**：同一源行 provider 抛连接异常后，新 service 再执行使调用数从1变2。根因是旧 backfill 只有向量 UPDATE，无持久 invocation/outcome，缺向量不等于请求没发生。新回执后该样本 **1 passed**。首次并发建表目标 `concurrency-red.xml` 为 **1 failed／2 passed**，真实 PostgreSQL catalog IntegrityError；最小改为 Memory 表 OID 派生的事务 advisory lock，二次 exists 在锁内，目标 **3 passed**，不在 provider I/O 期间持锁。
+
+新增 `memory_embedding_backfill.py` 固定 schema1／scope、稳定 operation ID、输入摘要、invocation nonce、invoking/completed/unknown/unavailable、完整有限向量及维度描述、applied 物理行摘要。`postgres_memory_embedding_operations.py` 保存到 Memory 表派生 `emb_ops` 表；`postgres_vector_memory_store.py` 同步四个内部端口、withheld 查询、源行锁复核及原向量 UPDATE 的原子 applied proof；`memory_runtime_service.py` 使用 prepare→provider→persist response→原 UPDATE，未知／配置不可用均持久保留且不重发。`memory_store.py` 同步协议，两个已有 Memory 测试消费方同步端口／自有表清理，新 `test_memory_embedding_backfill_receipts.py` 通过项目现有 .gitignore 白名单纳入。日志只记录白名单身份／状态／错误类型，不输出正文、向量、nonce 或异常正文。
+
+真实测试差异逐次保留：`receipt-matrix-first.xml` **22 passed／2 failed**，两项因测试试图修改 frozen EmbeddingBatchResult，改用原 dataclasses.replace；`receipt-matrix-second.xml` **28 passed**。`identity-red.xml` 两失败中一项真实证明 schema bool 被接受，另一项是新增断言归属错误、已恢复原测试尾部；独立 `identity-index-red.xml` **1 failed／1 passed** 证明 JSON 与索引源身份不符未拒绝，补原件读者身份核对后 `receipt-matrix-third.xml` **30 passed／31.87秒**（当时18 backfill＋12 runtime）。`log-red.xml` **1 failed／1 passed**，真实 formatter 未渲染配置 unavailable 日志的 operation ID；在原日志补该标量，未修改 formatter。最终 backfill 文件20项包括并发、源 revision／同 revision 正文漂移、短／非有限响应、不可用／实际 waiter cancel、真实 SQL 回滚、响应／行提交 ACK 丢失、终态不可覆盖、物理漂移、索引/JSON一致及日志隐私。独立 spawn producer 在 invoking／response已存／row已应用三窗口各强杀一次，父进程重建 store 后读回原件并恢复；共享调用 counter 均为1。它们是真实 PG＋独立 producer 进程＋受控 provider，不是供应商端幂等验收。
+
+工作目录均为 Agent_Server，解释器 `E:/MiniConda3/envs/Agent/python.exe`。首个12文件消费者命令带 live PG/Redis、`-x`，`final-consumers.xml` 实际 **97 passed／1 failed／138.79秒**，后续项被截断；失败为既有 `test_current_rebuild_restores_versioned_replica_and_rejects_unversioned_overwrite`，原 RedisVectorStore.validate_replica 对 vector_distance=None 作 float 转换。此步没有修改 redis_vector_store.py 或 rebuild service。单项只读 spy 探针 `redis-response-probe.xml` **1 passed／12.06秒**，实际 RESP3 dict 中 distance 为字符串0，不能据此解释前次 null。
+
+为执行被截断的所有消费者并保留异常原结构，运行 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d264/run_consumers.py`。该 runner 只给原 `_decode_search` 包一层原样返回的 spy，不重试／不改hit／不放宽断言。`final-consumers-current.xml` 实际 **145 passed／117.28秒**，无skip／deselect：backfill20、runtime12、vector replica2／rebuild9／retrieval9、Turn projection3／reconciliation13、live compaction33、agent monitor21、embedding cache5／routing7、case embedding12文件中的pipeline11。运行前保存10生产／测试文件 SHA256（含原Redis实现），运行期间未改源码；spy 的 `redis-null-current.json` 为[]，未再捕获null。首轮失败仍保留为**根因未确定、未宣称修复**，不能把后续绿色当作该异常已解决。
+
+当前开始补验完整 application projection 与 controlled Memory reconciliation 两个跨层消费者，结果及最终hash／静态／清理核验随后追加。route-controls 已同步新 maintenance 回执、unknown 限制与旧CLI混跑边界。此时本步代码尚未提交，不能称已提交且验证。旧协议历史 unknown 无行级回执，不能据新表无记录断言未调用；invoking／unknown／unavailable 目前无授权重试入口；completed 源漂移保留响应，page Memory、副本／资源／Runner unknown、完整 migration／backup、双制品E4、逐模式质量和真实供应商均待后续。完整goal active，整体仍粗估4–8周有效开发与验收，外部等待另计。
+
+### §264 完整跨层消费者与最终审计
+
+补验命令 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_application_projection.py tests/test_controlled_case_memory_reconciliation.py -q -rs --tb=short --junitxml=.codex-logs/d264/application-consumers.xml` 实际 exit0：**90 passed／723.94秒**（52＋38），无skip／deselect。与上面的145项是两个独立完整范围，合计覆盖14个完整模块；不把历史红测、重复目标或首轮97项叠加为额外独立通过数。provider 均替身；跨层 fixture 使用官方框架、真实PG/Redis与独立进程恢复范围，不称真实供应商或正式领域质量验收。
+
+`.codex-logs/d264/final-audit.json` 实际核10文件与回归前SHA256完全一致、逐XML测试数及结果。定向 `python -m compileall -q`（5个变更生产文件、3个变更测试及未改Redis／formatter）、`python -m pip check`（No broken requirements found）、`python -m src.cli.backfill_memory_embeddings --help`、`git diff --check` 全exit0；ruff/mypy均未安装、未运行，全量前后端／部署构建未运行。首次审计脚本仅在查表LIKE字面量的百分号被驱动误当占位符时exit1，改参数绑定后审计exit0；未改产品代码或重跑测试取绿。最终自有backfill_receipt表零遗留、Python/pytest进程为空；原共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09` 运行状态不变，未启动／停止容器。v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，日志和草稿均不提交。
+
+交付映射：v4 A3／H06／§10.1 → §264 → maintenance schema／PG operation store／原向量写者／MemoryRuntimeService／协议与3测试、route-controls → 真实红绿、三个独立producer强杀、14完整模块分批145＋90通过及上述静态审计 → 实现commit提交后回填。Redis null原失败根因待独立查证；授权补偿、page／副本／资源／Runner、部署及逐模式出口未完成，完整goal继续active。

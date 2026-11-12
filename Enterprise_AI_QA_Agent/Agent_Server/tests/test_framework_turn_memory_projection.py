@@ -4,6 +4,7 @@ import pytest
 import pytest_asyncio
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_identifiers import derived_postgres_table
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
 from src.application.context.memory_runtime_service import MemoryRuntimeService
 from tests.test_agent_task_dispatch import harness
@@ -25,6 +26,7 @@ async def turn_memory_projection(projection):
         yield h
     finally:
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {derived_postgres_table(h.settings.database.postgres_memory_table, 'emb_ops')}")
             cur.execute(f"DROP TABLE IF EXISTS {h.settings.database.postgres_memory_table}")
 
 

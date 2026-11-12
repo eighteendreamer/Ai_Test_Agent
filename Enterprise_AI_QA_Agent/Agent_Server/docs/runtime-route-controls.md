@@ -828,9 +828,9 @@ embedding receipt 才是 operation 事实来源，metadata 标记只表示该行
 
 backfill preview 分开返回缺向量总数、可处理数和 withheld 操作数；execute 只枚举无
 operation marker 的 legacy 行。unknown Turn Memory 行保留在物理库供原只读 reconciliation，
-不会被 backfill 触发 provider 重发。此项不实现普通 legacy backfill 自身的 provider 请求／
-响应回执或补偿，也不覆盖 page Memory、Redis replica 修复、资源清理或 Runner；完整 A3
-仍未完成。真实红绿、controlled source 差异与剩余验收见实施记录 §262。
+不会被 backfill 触发 provider 重发。§262 当时未实现普通 legacy backfill 的请求／响应回执，
+其后续实现见下面 §264；page Memory、Redis replica 修复、资源清理或 Runner 仍未因此
+完成。真实红绿、controlled source 差异与当时剩余验收见实施记录 §262。
 
 §263 补充历史计划的读取边界：唯一 `build_turn_memory_plan` 按已解析的 plan
 `schema_version` 重算预期请求与摘要；新写入默认 v2，旧 v1 用原格式校验。
@@ -838,6 +838,31 @@ operation marker 的 legacy 行。unknown Turn Memory 行保留在物理库供�
 v1 历史 Turn 仍只允许原有 ACK／仅结算后继；v1 未知 embedding 继续不得重发。
 实际兼容回归包含旧格式写入后的当前 reader、原 proof、请求漂移负例和失租后仅结算。
 这不是新旧部署制品并存或完整 E4 验收。
+
+#### 普通 Memory backfill 的持久操作回执（v4 A3／H06／§10.1；§264）
+
+`MemoryRuntimeService.backfill_missing_embeddings` 在 provider 前，以 Memory ID 与原
+`updated_at` 派生稳定 operation ID，并在同一源行锁事务中写入 invoking。输入摘要绑定
+原 summary/content；provider I/O 在事务外。独立 maintenance ledger 为 Memory 表派生的
+`emb_ops` 表，首次实际 prepare 按原 runtime initializer 模式建表并使用事务 advisory lock
+串行化首次 DDL；只读 preview 不创建该表。这不是 Task、framework owner 或调度层。
+
+完整有限向量及维度描述通过校验后，先持久化 completed response，再调用唯一原向量
+UPDATE。源 revision／正文摘要再次校验；向量与 applied 时间／物理行摘要同事务提交。
+响应已存而行事务失败或 ACK 丢失时，新 service 复用原响应；已应用回执只校验原物理行，
+不覆写漂移。invoking／unknown／unavailable 行从普通候选中排除，preview 的 withheld
+计数同时包含 Turn marker 与 maintenance ledger；并发调用只有一个新 invocation。
+
+provider 异常、实际取消、响应数量或有限值不符保留 unknown；明确配置缺失保留
+unavailable，均不自动重发。completed response 遇源漂移保留原件，不套到新 revision。
+内部 `get_embedding_backfill_operation` 只读原回执，不授予补偿权；目前没有公共 API/UI、
+供应商查询或授权重试入口。旧协议的历史未知调用没有这种行级回执，不能据新表缺行
+推断旧请求从未发送。旧维护 CLI 不消费新 ledger，禁止将其与新回执写者混跑当作兼容
+验收；生产切换、完整部署 migration／backup、双制品与 E4 仍须单独验证。
+
+本步验证使用真实 PostgreSQL、独立 spawn producer 强杀及受控 embedding 替身；无真实
+供应商调用。§264 保留首轮 Redis vector_distance=None 的既有消费者失败及后续未再现
+结果，未将该异常宣称修复。page Memory、副本／资源／Runner 补偿和完整 A3 仍未完成。
 
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 

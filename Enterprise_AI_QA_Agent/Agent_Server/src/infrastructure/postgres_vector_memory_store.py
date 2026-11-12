@@ -20,6 +20,7 @@ from src.application.observability.business_metrics import (
 )
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_memory_embedding_operations import PostgresMemoryEmbeddingOperations
 from src.infrastructure.storage_utils import ensure_utc_datetime, recent_day_buckets
 from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.memory import (
@@ -42,6 +43,7 @@ class PostgresVectorMemoryStore:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self._backend = "postgres_pgvector"
+        self._embedding_operations = PostgresMemoryEmbeddingOperations(settings)
 
     @property
     def backend(self) -> str:
@@ -217,6 +219,63 @@ class PostgresVectorMemoryStore:
 
     async def list_missing_embeddings(self, limit: int) -> list[MemoryPoint]:
         return await asyncio.to_thread(self._list_missing_embeddings_sync, limit)
+
+    async def prepare_embedding_backfill(self, points):
+        def prepare():
+            with self._connect() as conn, conn.cursor() as cur:
+                return self._embedding_operations.prepare(cur, points)
+        try:
+            work = await asyncio.to_thread(prepare)
+            for item in work:
+                LOGGER.info("memory_embedding_backfill_operation_prepared", extra={
+                    "memory_id": item.operation.memory_id, "operation_id": item.operation.operation_id,
+                    "status": item.operation.status, "automatic_replay": False,
+                })
+            return work
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_embedding_backfill_prepare_unconfirmed", extra={
+                "request_count": len(points), "error_type": type(exc).__name__, "automatic_replay": False,
+            })
+            raise
+
+    async def record_embedding_backfill_outcomes(self, operations):
+        def record():
+            with self._connect() as conn, conn.cursor() as cur:
+                self._embedding_operations.record_outcomes(cur, operations)
+        try:
+            await asyncio.to_thread(record)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_embedding_backfill_outcome_unconfirmed", extra={
+                "request_count": len(operations), "error_type": type(exc).__name__, "automatic_replay": False,
+            })
+            raise
+
+    async def get_embedding_backfill_operation(self, operation_id):
+        def read():
+            with self._connect() as conn, conn.cursor() as cur:
+                return self._embedding_operations.read(cur, operation_id) if self._embedding_operations.exists(cur) else None
+        try:
+            return await asyncio.to_thread(read)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_embedding_backfill_read_rejected", extra={
+                "operation_id": operation_id, "error_type": type(exc).__name__, "automatic_replay": False,
+            })
+            raise
+
+    async def apply_embedding_backfill(self, operations):
+        items = [(operation.memory_id, operation.response.vector, operation.response.metadata()) for operation in operations]
+        try:
+            updated = await asyncio.to_thread(self._update_embeddings_sync, items, operations)
+            for operation in operations:
+                LOGGER.info("memory_embedding_backfill_application_observed", extra={
+                    "memory_id": operation.memory_id, "operation_id": operation.operation_id, "status": "completed",
+                })
+            return updated
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_embedding_backfill_apply_unconfirmed", extra={
+                "request_count": len(operations), "error_type": type(exc).__name__, "automatic_replay": False,
+            })
+            raise
 
     async def update_embeddings(
         self,
@@ -556,9 +615,10 @@ class PostgresVectorMemoryStore:
     def _count_memory_embedding_operation_receipts_sync(self) -> int:
         with self._connect() as conn:
             with conn.cursor() as cur:
+                blocked = self._embedding_operations.blocked(cur)
                 cur.execute(
-                    f"SELECT COUNT(*) AS total FROM {self._settings.database.postgres_memory_table} "
-                    "WHERE embedding IS NULL AND metadata ? %s",
+                    f"SELECT COUNT(*) AS total FROM {self._settings.database.postgres_memory_table} memory "
+                    f"WHERE embedding IS NULL AND (metadata ? %s OR {blocked})",
                     (MEMORY_EMBEDDING_OPERATION_ID_KEY,),
                 )
                 row = cur.fetchone()
@@ -567,12 +627,13 @@ class PostgresVectorMemoryStore:
     def _list_missing_embeddings_sync(self, limit: int) -> list[MemoryPoint]:
         with self._connect() as conn:
             with conn.cursor() as cur:
+                blocked = self._embedding_operations.blocked(cur)
                 cur.execute(
                     f"""
                     SELECT id, scope, kind, content, summary, tags, session_id, turn_id,
                            trace_id, source, stale, metadata, created_at, updated_at
-                    FROM {self._settings.database.postgres_memory_table}
-                    WHERE embedding IS NULL AND NOT (metadata ? %s)
+                    FROM {self._settings.database.postgres_memory_table} memory
+                    WHERE embedding IS NULL AND NOT (metadata ? %s) AND NOT ({blocked})
                     ORDER BY created_at ASC, id ASC
                     LIMIT %s
                     """,
@@ -604,19 +665,20 @@ class PostgresVectorMemoryStore:
     def _update_embeddings_sync(
         self,
         items: list[tuple[str, list[float], dict]],
+        backfill_operations=None,
     ) -> int:
         if not items:
             return 0
-        values = [
-            (
-                self._serialize_embedding(embedding),
-                json.dumps(metadata, ensure_ascii=False),
-                point_id,
-            )
-            for point_id, embedding, metadata in items
-        ]
         with self._connect() as conn:
             with conn.cursor() as cur:
+                if backfill_operations is not None:
+                    backfill_operations = self._embedding_operations.require_apply(cur, backfill_operations)
+                    items = [(operation.memory_id, operation.response.vector, operation.response.metadata())
+                        for operation in backfill_operations]
+                if not items:
+                    return 0
+                values = [(self._serialize_embedding(vector), json.dumps(metadata, ensure_ascii=False), point_id)
+                    for point_id, vector, metadata in items]
                 cur.executemany(
                     f"""
                     UPDATE {self._settings.database.postgres_memory_table}
@@ -628,6 +690,10 @@ class PostgresVectorMemoryStore:
                     values,
                 )
                 updated = int(cur.rowcount or 0)
+                if backfill_operations is not None:
+                    if updated != len(backfill_operations):
+                        raise RuntimeError("Backfill row application did not match its locked response batch")
+                    self._embedding_operations.record_applied(cur, backfill_operations)
         return updated
 
     def _select_rows(

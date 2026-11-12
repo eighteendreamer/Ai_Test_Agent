@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from src.runtime.framework_application_projection import FrameworkProjectionWrite
 
 from src.schemas.memory import MemoryPoint, MemorySearchRequest, MemoryWriteRequest, MemoryVectorRecord
+from src.schemas.memory_embedding_backfill import MemoryEmbeddingBackfillOperation, MemoryEmbeddingBackfillWork
 
 
 class MemoryStoreProtocol(Protocol):
@@ -48,6 +49,14 @@ class MemoryStoreProtocol(Protocol):
     async def count_memory_embedding_operation_receipts(self) -> int: ...
 
     async def list_missing_embeddings(self, limit: int) -> list[MemoryPoint]: ...
+
+    async def prepare_embedding_backfill(self, points: list[MemoryPoint]) -> list[MemoryEmbeddingBackfillWork]: ...
+
+    async def record_embedding_backfill_outcomes(self, operations: list[MemoryEmbeddingBackfillOperation]) -> None: ...
+
+    async def apply_embedding_backfill(self, operations: list[MemoryEmbeddingBackfillOperation]) -> int: ...
+
+    async def get_embedding_backfill_operation(self, operation_id: str) -> MemoryEmbeddingBackfillOperation | None: ...
 
     async def update_embeddings(
         self,

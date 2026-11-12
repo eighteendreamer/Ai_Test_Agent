@@ -18,6 +18,7 @@ from src.application.context.embedding_runtime_service import (
 from src.runtime.execution_logging import truncate_text
 from src.schemas.observation import ObservationRecord
 from src.schemas.framework_projection_commit import FrameworkTurnMemoryEmbeddingReceipt
+from src.schemas.memory_embedding_backfill import MemoryEmbeddingResponse
 from src.schemas.memory import (
     MEMORY_EMBEDDING_OPERATION_ID_KEY,
     MEMORY_EMBEDDING_OPERATION_STATUS_KEY,
@@ -83,13 +84,32 @@ class MemoryRuntimeService:
         size = max(1, min(int(batch_size), 100))
         for offset in range(0, len(points), size):
             batch = points[offset : offset + size]
+            work = await self._memory_store.prepare_embedding_backfill(batch)
+            completed = [item.operation for item in work if item.operation.status == "completed"]
+            invoking = [item.operation for item in work if item.may_invoke]
+            by_id = {point.id: point for point in batch}
+            batch = [by_id[operation.memory_id] for operation in invoking]
+            if not invoking:
+                updated += await self._memory_store.apply_embedding_backfill(completed)
+                continue
             texts = [
                 "\n".join(part for part in (point.summary, point.content) if part)
                 for point in batch
             ]
+            failure_event = "memory_embedding_backfill_failed"
+            vector_count = None
             try:
                 result = await self._embedding_runtime_service.embed_texts(texts)
+                vector_count = len(result.vectors)
+                if vector_count != len(batch):
+                    failure_event = "memory_embedding_backfill_invalid_response"
+                    raise ValueError("Embedding provider returned a different number of vectors than backfill items.")
+                responses = [MemoryEmbeddingResponse.from_result(result, index) for index in range(len(batch))]
             except EmbeddingConfigurationUnavailable as exc:
+                await self._memory_store.record_embedding_backfill_outcomes([
+                    operation.model_copy(update={"status": "unavailable", "completed_at": datetime.now(timezone.utc),
+                        "error_type": type(exc).__name__}) for operation in invoking
+                ])
                 first = batch[0]
                 LOGGER.warning("memory_embedding_backfill_configuration_unavailable", extra={
                     "session_id": first.session_id,
@@ -98,47 +118,34 @@ class MemoryRuntimeService:
                     "request_count": len(batch),
                     "application": exc.application,
                     "status": "unavailable",
+                    "operation_id": invoking[0].operation_id,
                 })
                 raise
-            except Exception as exc:
+            except (Exception, asyncio.CancelledError) as exc:
+                await self._memory_store.record_embedding_backfill_outcomes([
+                    operation.model_copy(update={"status": "unknown", "completed_at": datetime.now(timezone.utc),
+                        "error_type": type(exc).__name__}) for operation in invoking
+                ])
                 first = batch[0]
-                LOGGER.warning("memory_embedding_backfill_failed", extra={
+                LOGGER.warning(failure_event, extra={
                     "session_id": first.session_id,
                     "turn_id": first.turn_id,
                     "trace_id": first.trace_id,
                     "request_count": len(batch),
                     "status": "unknown",
                     "error_type": type(exc).__name__,
+                    "vector_count": vector_count,
+                    "operation_id": invoking[0].operation_id,
                 })
                 raise
-            if len(result.vectors) != len(batch):
-                first = batch[0]
-                LOGGER.warning("memory_embedding_backfill_invalid_response", extra={
-                    "session_id": first.session_id,
-                    "turn_id": first.turn_id,
-                    "trace_id": first.trace_id,
-                    "request_count": len(batch),
-                    "vector_count": len(result.vectors),
-                    "status": "unknown",
+            outcomes = [operation.model_copy(update={"status": "completed", "completed_at": datetime.now(timezone.utc),
+                "response": response}) for operation, response in zip(invoking, responses)]
+            await self._memory_store.record_embedding_backfill_outcomes(outcomes)
+            for operation in outcomes:
+                LOGGER.info("memory_embedding_backfill_response_recorded", extra={
+                    "memory_id": operation.memory_id, "operation_id": operation.operation_id, "status": operation.status,
                 })
-                raise ValueError(
-                    "Embedding provider returned a different number of vectors than backfill items."
-                )
-            metadata = {
-                "embedding_model": result.model_name,
-                "embedding_provider": result.provider,
-                "embedding_adapter": result.adapter,
-                "embedding_source_dimension": result.original_dimension,
-                "embedding_dimension": result.stored_dimension,
-                "embedding_version": result.embedding_version,
-                "normalized": result.normalized,
-            }
-            updated += await self._memory_store.update_embeddings(
-                [
-                    (point.id, vector, metadata)
-                    for point, vector in zip(batch, result.vectors)
-                ]
-            )
+            updated += await self._memory_store.apply_embedding_backfill([*completed, *outcomes])
         return {
             "execute": True,
             "missing_total": missing_total,

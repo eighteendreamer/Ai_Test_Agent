@@ -132,6 +132,7 @@ class _BackfillStore(_MemoryStore):
             for index in range(2)
         ]
         self.updated_items = []
+        self.backfill_operations = {}
 
     async def count_missing_embeddings(self):
         return len(self.points)
@@ -142,6 +143,26 @@ class _BackfillStore(_MemoryStore):
     async def update_embeddings(self, items):
         self.updated_items.extend(items)
         return len(items)
+
+    async def prepare_embedding_backfill(self, points):
+        from src.schemas.memory_embedding_backfill import (
+            MemoryEmbeddingBackfillOperation, MemoryEmbeddingBackfillWork,
+            backfill_input_sha256, backfill_operation_id,
+        )
+
+        return [MemoryEmbeddingBackfillWork(MemoryEmbeddingBackfillOperation(
+            operation_id=backfill_operation_id(point.id, point.updated_at), memory_id=point.id,
+            source_updated_at=point.updated_at, request_sha256=backfill_input_sha256(point),
+            invocation_id="unit-invocation", status="invoking", started_at=datetime.now(timezone.utc),
+        ), True) for point in points]
+
+    async def record_embedding_backfill_outcomes(self, operations):
+        self.backfill_operations.update({operation.operation_id: operation for operation in operations})
+
+    async def apply_embedding_backfill(self, operations):
+        return await self.update_embeddings([
+            (operation.memory_id, operation.response.vector, operation.response.metadata()) for operation in operations
+        ])
 
 
 def test_memory_runtime_attaches_query_and_write_embeddings() -> None:
