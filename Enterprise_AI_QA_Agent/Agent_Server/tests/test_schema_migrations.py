@@ -33,12 +33,49 @@ EMBEDDING_RECEIPT_REVISION = "20261112_0006"
 EMBEDDING_APPLICATION_REVISION = "20261112_0007"
 EMBEDDING_REPLICA_REVISION = "20261112_0008"
 EMBEDDING_COMPLETION_REVISION = "20261112_0009"
+EMBEDDING_SETTLEMENT_REVISION = "20261112_0010"
 
 
 def configuration(settings=None, *, output=None):
     config = Config(ROOT / "alembic.ini", output_buffer=output)
     config.attributes["settings"] = settings or get_settings()
     return config
+
+
+def test_case_settlement_offline_upgrade_does_not_invent_job_kind_or_lineage():
+    output=io.StringIO()
+    command.upgrade(configuration(output=output),EMBEDDING_SETTLEMENT_REVISION,sql=True)
+    sql=output.getvalue()
+    for column,kind in (("execution_kind","TEXT"),("settlement_admission","JSONB"),("settlement_receipt","JSONB")):
+        assert f"ALTER TABLE IF EXISTS agent_embedding_jobs ADD COLUMN IF NOT EXISTS {column} {kind} NULL" in sql
+    assert "UPDATE agent_embedding_jobs" not in sql and EMBEDDING_SETTLEMENT_REVISION in sql
+
+
+@pytest.mark.parametrize("table_name",[None,"embedding_jobs","EMBEDDING_JOBS",'"Embedding.Jobs"'])
+def test_case_settlement_migration_preserves_original_terminal_and_frozen_effects(live_schema,table_name):
+    settings,engine,schema=live_schema
+    name=table_name or "absent_embedding_jobs"
+    settings.database.postgres_embedding_job_table=f"{schema}.{name}"
+    with engine.begin() as connection:
+        config=migrate(connection,settings,schema,EMBEDDING_COMPLETION_REVISION)
+        if table_name:
+            connection.exec_driver_sql(f"CREATE TABLE {schema}.{name} (task_id TEXT PRIMARY KEY,status TEXT,completion_intent JSONB,completion_receipt JSONB)")
+            connection.exec_driver_sql(f"INSERT INTO {schema}.{name} VALUES ('retained','recovery_required','{{\"original\":true}}',NULL)")
+            before=connection.exec_driver_sql(f"SELECT to_jsonb(r) FROM {schema}.{name} r").scalars().all()
+        command.upgrade(config,EMBEDDING_SETTLEMENT_REVISION)
+        command.upgrade(config,EMBEDDING_SETTLEMENT_REVISION)
+        if table_name:
+            after=connection.exec_driver_sql(f"SELECT to_jsonb(r) FROM {schema}.{name} r").scalars().all()
+            assert all(after[0][k] is None for k in ("execution_kind","settlement_admission","settlement_receipt"))
+            assert [{k:v for k,v in r.items() if k not in {"execution_kind","settlement_admission","settlement_receipt"}} for r in after]==before
+        else:
+            assert connection.exec_driver_sql(f"SELECT to_regclass('{schema}.{name}')").scalar_one() is None
+    with pytest.raises(RuntimeError,match="cannot be destructively downgraded"),engine.begin() as connection:
+        connection.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
+        config.attributes["connection"]=connection
+        command.downgrade(config,EMBEDDING_COMPLETION_REVISION)
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql(f'SELECT version_num FROM "{schema}".alembic_version').scalar_one()==EMBEDDING_SETTLEMENT_REVISION
 
 
 def test_case_completion_offline_upgrade_preserves_absent_legacy_scope():

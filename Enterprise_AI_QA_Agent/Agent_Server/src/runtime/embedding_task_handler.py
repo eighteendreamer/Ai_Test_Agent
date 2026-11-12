@@ -16,7 +16,7 @@ from src.runtime.postgres_embedding_job_store import (
     PostgresEmbeddingJobStore,
 )
 from src.runtime.task_deferred import TaskDeferred
-from src.schemas.embedding_task import TestCaseEmbeddingTask
+from src.schemas.embedding_task import parse_embedding_task,TestCaseEmbeddingSettlementTask
 
 
 LOGGER = logging.getLogger(__name__)
@@ -35,12 +35,16 @@ class EmbeddingTaskHandler:
         self._worker_id = worker_id
 
     async def __call__(self, task: QueuedTask) -> None:
-        command = TestCaseEmbeddingTask.model_validate(task.payload)
+        command = parse_embedding_task(task.payload)
+        settlement_only=isinstance(command,TestCaseEmbeddingSettlementTask)
+        if settlement_only:
+            await self._jobs.validate_settlement_delivery(command)
         context = get_request_context()
         worker_id = str(
             (context.worker_id if context is not None else None) or self._worker_id
         )
-        claimed = await self._jobs.begin(command.task_id, worker_id=worker_id)
+        claimed = await self._jobs.begin(command.task_id, worker_id=worker_id,
+            **({"execution_kind":"settlement_only"} if settlement_only else {}))
         if not claimed:
             current = await self._jobs.get(command.task_id)
             if current is None:
@@ -99,22 +103,28 @@ class EmbeddingTaskHandler:
                 command.source_type, command.source_id, command.source_version, command.project_id,
                 command.case_id, command.case_version_id, command.content_hash):
                 raise ValueError("Embedding delivery differs from its durable original job")
-            outcome = await self._service.index_active_version(
-                case_id=command.case_id,
-                case_version_id=command.case_version_id,
-                expected_content_hash=command.content_hash,
-                progress=progress,
-                execution=CaseEmbeddingExecution(self._jobs, claimed),
-            )
-            completed = await self._jobs.complete(
-                command.task_id,
-                worker_id=worker_id,
-                expected_attempt=claimed.attempts,
-                status=outcome.status,
-                embedding_version=outcome.embedding_version,
-                embedding_dimension=outcome.embedding_dimension,
-                redis_key=outcome.redis_key,
-            )
+            if settlement_only:
+                completed=await self._jobs.complete_settlement(command,claimed)
+                outcome=command.settlement_admission
+                outcome_status="completed"
+            else:
+                outcome = await self._service.index_active_version(
+                    case_id=command.case_id,
+                    case_version_id=command.case_version_id,
+                    expected_content_hash=command.content_hash,
+                    progress=progress,
+                    execution=CaseEmbeddingExecution(self._jobs, claimed),
+                )
+                completed = await self._jobs.complete(
+                    command.task_id,
+                    worker_id=worker_id,
+                    expected_attempt=claimed.attempts,
+                    status=outcome.status,
+                    embedding_version=outcome.embedding_version,
+                    embedding_dimension=outcome.embedding_dimension,
+                    redis_key=outcome.redis_key,
+                )
+                outcome_status=outcome.status
             if not completed:
                 raise RuntimeError(
                     f"Embedding task {command.task_id} lost completion ownership"
@@ -124,7 +134,7 @@ class EmbeddingTaskHandler:
                 extra={
                     "task_id": command.task_id,
                     "worker_id": worker_id,
-                    "status": outcome.status,
+                    "status": outcome_status,
                     "embedding_version": outcome.embedding_version,
                     "embedding_dimension": outcome.embedding_dimension,
                 },

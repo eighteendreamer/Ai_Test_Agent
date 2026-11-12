@@ -11,6 +11,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.schemas.case_embedding_completion import CaseEmbeddingCompletionReceipt
 from src.schemas.case_embedding_operation import CASE_EMBEDDING_SOURCE_FIELDS
 from src.schemas.framework_approval import approval_value_hash
+from src.schemas.case_embedding_settlement import embedding_execution_kind
 
 LOGGER = logging.getLogger(__name__)
 
@@ -19,6 +20,7 @@ def _eligible(cur, row, worker_id, attempt, status):
     cur.execute("SELECT clock_timestamp() AS now")
     now = cur.fetchone()["now"]
     return (row is not None and row["worker_id"] == worker_id and row["attempts"] == attempt
+        and embedding_execution_kind(row)=="embedding"
         and row["execution_protocol_version"] == 1 and row["lease_expires_at"] is not None
         and row["lease_expires_at"] > now and row["status"] in (
             {"persisted", "replicating"} if status == "completed" else {"claimed"}))
@@ -26,6 +28,27 @@ def _eligible(cur, row, worker_id, attempt, status):
 
 def _digest(value):
     return approval_value_hash(value) if value is not None else None
+
+
+def require_completion_effects(cur,jobs,execution):
+    """One source/proof rule for a live completion and an admitted settlement."""
+    application=PostgresCaseEmbeddingApplication(jobs._settings)
+    row=jobs._read_job(cur,execution.claim.task_id)
+    operation=jobs._operation(row) if row is not None else None
+    if operation is None or operation.status!="completed":
+        raise ValueError("Case embedding completion has no original completed application response")
+    record=TestCaseEmbeddingWrite.from_operation(operation)
+    operation,proof=application.prepare(cur,record,execution)
+    if proof is None:
+        raise ValueError("Case embedding completion has no committed original application proof")
+    row=jobs._read_job(cur,execution.claim.task_id)
+    intent=jobs._completion_intent(row)
+    if intent is None or operation.schema_version!=2:
+        raise ValueError("Case embedding completion has no invocation-bound frozen scope")
+    replica=jobs._replica(row,proof)
+    if intent.replica_required and (replica is None or replica.status!="verified"):
+        raise ValueError("Case embedding completion is missing its declared replica confirmation")
+    return application,row,operation,record,proof,intent,replica
 
 
 def complete_case_embedding_job(jobs, task_id, worker_id, attempt, status, version, dimension, redis_key):
@@ -48,14 +71,7 @@ def complete_case_embedding_job(jobs, task_id, worker_id, attempt, status, versi
             row = jobs._lock_job(cur, task_id)
             if not _eligible(cur, row, worker_id, attempt, status):
                 return False
-            operation, proof = application.prepare(cur, record, CaseEmbeddingExecution(jobs, claim))
-            if proof is None:
-                raise ValueError("Case embedding completion has no committed original application proof")
-            row = jobs._read_job(cur, task_id)
-            intent = jobs._completion_intent(row)
-            if intent is None or operation.schema_version != 2:
-                raise ValueError("Case embedding completion has no invocation-bound frozen scope")
-            replica = jobs._replica(row, proof)
+            application,row,operation,record,proof,intent,replica=require_completion_effects(cur,jobs,CaseEmbeddingExecution(jobs,claim))
             expected_key = None
             if intent.replica_required:
                 if row["status"] != "replicating" or replica is None or replica.status != "verified":

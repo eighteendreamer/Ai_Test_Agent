@@ -109,6 +109,13 @@ class PostgresCaseEmbeddingApplication:
             return CaseEmbeddingReconciliation(**values, status="not_recorded", reason_code="job_not_recorded")
         values.update(job_recorded=True, job_status=row["status"], project_id=row["project_id"],
             case_id=row["case_id"], case_version_id=row["case_version_id"])
+        kind,admission,settlement=jobs._settlement_state(row)
+        values["execution_kind"]=kind
+        if kind=="settlement_only":
+            return CaseEmbeddingReconciliation(**values,origin_task_id=admission.origin_task_id,
+                settlement_admission_recorded=True,settlement_recorded=settlement is not None,
+                status="settled" if settlement is not None else "settlement_pending",
+                reason_code="settlement_receipt_recorded" if settlement is not None else "settlement_admitted")
         operation = jobs._operation(row)
         proof = jobs._application(row, operation)
         replica = jobs._replica(row, proof)

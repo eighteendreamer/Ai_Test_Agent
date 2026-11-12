@@ -14320,3 +14320,39 @@ readonly仍严格解析回执形状、原source／invocation／worker／attempt�
 ### §278 提交后闭环
 
 21个本轮相关文件已实际提交 `46e86f6a5`（`【fix】按原应用证明原子结算用例向量任务`），提交前核完整diff／status／精确暂存及cached diff-check，未暂存原v3草稿／诊断日志，未推送／建PR。本段只回填实现commit。518完整回归、首512＋3证明权限边界失败、真实源触发器及所有红绿／夹具失败均保留；原完成回执与应用补偿分项权限明确分开，旧格式不补造完成证明。新增0009仅隔离迁移验收；失权job仅结算恢复／后继仍待，完整A3与全系统goal继续active，不把正常完成契约子步视为整体完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+## §279 A3／§10.1：失权 case embedding 的仅结算后继
+
+续接§278 `46e86f6a5`／`ffc816695`，上一goal轮有实际代码、518完整回归及提交，为进展。核Git仍只有原v3草稿／诊断日志，读v4原终态不可重置／仅结算语义、现有embedding job／handler／outbox／relay和ControlledCaseSettlementRecovery／其schema，未新开服务。参考位置 → 问题 → 采用方式：ControlledCaseSettlementRecovery原producer outbox绑定＋固定原attempt谱系＋任务和outbox同事务、§278原完成资格和§277副本历史确认 → 失权原job不得改成功，也不能重发provider／重跑index_active_version，缺独立结算资格 → 沿原embedding job／outbox／Redis worker新增明确settlement_only后继，正常与恢复共用require_completion_effects的一套来源／原响应／应用／副本规则，后继没有provider、vector写者或新调度实现。
+
+真实PG／Redis `settlement-red.xml` **2 failed／19.58秒**，缺ensure_settlement端口；最小接入后 `settlement-first.xml` **2 failed／20.13秒**，回执资产摘要手写datetime.isoformat与Pydantic JSON的UTC Z表示不同而拒绝。未放宽摘要断言；参考同类ControlledCaseSettlementRecovery._proof的TypeAdapter(Any).dump_python(mode="json")规范化后hash，`settlement-initial-green.xml` **46 passed／113.97秒**：新2项＋原33完成＋11pipeline完整模块。原outbox→真实Redis→现有worker处理原重复delivery和settlement后继，原job全行不变、provider1，重复后继delivery只确认原终态回执。
+
+新交付格式schema2、execution_kind=settlement_only、固定admission；schema1旧正常任务仍双读。job新增nullable execution_kind／settlement_admission／settlement_receipt，旧NULL仅按embedding读取，不回填历史身份。正常begin、provider准备、progress及complete拒绝settlement_only；新worker在原handler内分支后只调用complete_settlement，复用原领取／失租／失败／Transport ACK规则。原job须已有recovery_required及效果阶段，原owner失权、protocol1和相同attempt、scope绑定的completed响应／实际应用proof／声明需要的副本confirmed均可证；unknown、旧scope缺失、活owner、已正常completed或缺producer均拒绝。尚未分类的过期效果job仍由既有普通delivery／begin记录recovery_required，准入本身不改原job。
+
+准入固定原task／attempt、原job全JSON摘要、原producer payload＋stream摘要、完成范围／provider／application／必要replica摘要及安全outcome。沿case→version→原job锁序重验，再创建固定后继ID与同stream outbox；重复／并发只复用一份原资格。执行时重新验证原source和冻结事实、自己的owner／attempt／现场租约，原子更新后继终态＋专用receipt，提交前再次核原job／producer／source与后继outbox，原记录不写。后继已有终态时只校验其专用回执／exact delivery，不重验当前Redis或执行模型。后继失败保留recovery_required，不把原或后继失败记录自动重置；领取后再次失租的尚未产生SQL终态事务，可按原claimed领取机制增加后继attempt，仅原当前owner有结算权。
+
+扩展 `settlement-contract-red.xml` **11 passed／3 failed／30.34秒**：缺独立CLI、缺readonly分项字段、空字符串execution_kind被`or 'embedding'`误当旧NULL。补默认PG只读preview／execute仅建job+outbox的CLI、readonly的settlement_pending／settled安全观察，统一embedding_execution_kind只接受真正None的旧格式及两个明确枚举，空／未知类型拒绝；`settlement-contract-green.xml` **14 passed／31.62秒**。CLI execute不连接Redis／MySQL／provider、不初始化表，实际完成仍由原worker消费。日志／DTO不输出原请求、向量、URL或私有traceback。
+
+新增回执worker字段漂移 `settlement-receipt-red.xml` **1 failed／16 deselected／27.73秒**，job.get没有拒绝。按ControlledCaseRecoverySettlementReceipt同类receipt_sha256＋原谱系校验实现自校验回执，仍核真实postimage／admission／原origin摘要；结构字段漂移不能被正常读者或readonly升格。0010只ADD nullable字段、缺表不建、不回填原kind／lineage且拒绝破坏性降级；当前完整恢复模块与迁移矩阵正在运行，后续ACK／强杀及最终完整消费者另记，不沿用46／14证明后续源码通过。本步仍是A3一条领域派生链路，完整A3／供应商unknown查询／其它资源和Runner、逐模式／E4均保留，goal active；全项目粗估4–8周有效开发与验收，外部等待另计。
+
+### §279 来源绑定、任务种类与故障窗口
+
+上述完整恢复27项＋迁移56项 `settlement-matrix-first.xml` 实际**83 passed／111.28秒**，无skip／deselect。续接检查发现执行入口核exact delivery，但历史get／readonly未绑定后继source；真实PG改写project_id／source_id的queued和completed四负例，以及普通claim在含矛盾settlement_admission后仍能prepare intent／provider两负例，`settlement-source-red.xml` 实际**6 failed／27 deselected／34.61秒**。没有削弱原断言；准入加入完整后继source_sha256，历史解析／领取／执行复用同一绑定，普通模型准备入口也复用_settlement_state的种类与证据规则。完整模块 `settlement-source-green.xml` 实际**33 passed／128.36秒**，无skip／deselect。这是原格式的证明身份缺失，采用共同证明解析收敛，未复制恢复分支或添加新调度层。
+
+故障窗口完整模块 `settlement-windows-first.xml` 实际**43 passed／189.79秒**、无skip／deselect：准入SQL已提交ACK丢失后复用原单一job／outbox，结算提交ACK丢失及真实取消to_thread等待后保留专用终态／receipt，重复delivery只确认历史；AFTER UPDATE真实SQL触发器分别改原job、源case、原producer payload和后继source，同事务全部回滚。三个独立spawn进程分别在已准入尚未领取、已领取尚未结算事务、已提交尚未Transport ACK强杀；用现有outbox→真实Redis→原worker重投／PEL reclaim恢复，第二窗口仅后继claimed增加attempt，第三窗口全表原件完全不变，所有原recovery_required整行保持，真实HTTP始终1。参考本地课程Agent轨迹与协议鲁棒性.html中幂等／恢复与权限测试要求；没有用新进程打印成功替代状态／PEL／原效果断言。
+
+再补两项真实后继种类被改为普通superseded／embedding阶段，`settlement-phase-red.xml` 实际**2 failed／43 deselected／21.72秒**，历史解析接受了不可达状态。共享种类解析限定结算自身queued／claimed／recovery_required／completed，保持普通embedding原规则；当前五完整模块测试正在运行，另含重算准入hash不能替代五类原事实、缺失／未来版本／坏摘要、旧0010列缺失只读且execute事务回滚、独立CLI缺表不初始化及隐私错误输出。未把新回执状态解释为原job或正式测试成功。最终完整消费者、冻结hash、静态与资源审计及commit在下文追加；所有初始失败和绿色按原范围保留，不相加为总覆盖。
+
+五完整模块 `settlement-contract-final.xml` 实际**187 passed／371.43秒**、无skip／deselect：当时恢复56＋正常结算33＋迁移56＋原job恢复31＋管线11。随后补核原任务含矛盾结算证据的准入，`settlement-origin-kind-red.xml` 实际**1 failed／56 deselected／20.43秒**，准入仅读kind，绕过了共同证据一致性解析；最小改为同样调用_settlement_state，不加专用过滤分支。该新增样本不计入前187，定向修复结果及最终57恢复样本与全消费者范围另记。原五模块的冻结46文件清单保存为source-before-origin-kind.json，最终消费者前重新冻结同一清单，后续不修改源码／测试。
+
+### §279 最终消费者、静态、资源与交付边界
+
+原任务kind定向修复 `settlement-origin-kind-green.xml` 实际**1 passed／56 deselected／15.26秒**，只算定向验证。随后重新冻结46份源码／测试（consumer-source-before.json）；工作目录Agent_Server，六flags RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS 均实际设1，PYTHONPATH为本地d279诊断目录和项目目录，`$consumerModules=Get-Content -LiteralPath .codex-logs/d279/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -q -rs --tb=short --junitxml=.codex-logs/d279/consumers.xml` 实际exit0：**580 passed／1081.89秒**，无skip／deselect／警告（JUnit含hooks为1082.395秒）。完整29模块为新test_case_embedding_settlement_recovery加§278的28份原完整模块，未用-k筛必跑项。按清单顺序逐模块57／33／23／27／30／24／31／35／31／11／24／5／7／5／1／11／56／3／21／25／14／19／2／9／9／33／32／1／1；57项恢复、56项迁移及所有原跨层消费者本次重跑，不拿187／43／§278绿色替代最终源码，也不把重叠结果相加。
+
+冻结46文件compileall、pip check（No broken requirements found）、新recover CLI --help、Alembic heads（20261112_0010）、git diff-check实际全部exit0，命令与stdout／stderr保存static.json。ruff／mypy未安装未运行，没有安装依赖。完整前后端／部署构建、真实供应商与其它领域Runner验收未跑；官方SDK使用loopback HTTP，来源仍为合成真实PG case／version／vector／job夹具，不能冒称生成→评审→启用→正式运行产品闭环或供应商端真实恢复能力。
+
+最终 `E:/MiniConda3/envs/Agent/python.exe .codex-logs/d279/audit.py` 实际exit0：46份hash与完整消费者前一致；自有embedding_receipt／case_apply／case_observe／ownership表、migration schema、case_apply函数、含embedding-settlement的新六类Redis前缀及副本FT索引均0。52个原graph harness捕获身份无残留，宽清单从启动前至结束仍206表／1schema／42key完全相同；不清理未知归属对象，不宣称全库无残留。无其它Python进程，Memgraph `b307d38bb515`、bigdata-major `e09812135a09`保持原ID／Up 2 days，未启停。v3草稿hash仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。audit.json保留全部15份XML（14份阶段红绿及最终消费者）、逐模块、静态工具可用性与限界资源证据；诊断脚本／日志不提交。
+
+交付映射：v4 A3／§10.1／§10.2 → §279 → case_embedding_settlement schema和schema1／2交付读者、CaseEmbeddingSettlements原件资格／固定谱系／原子后继与outbox／专用结算回执、原job与handler端口、require_completion_effects唯一规则、readonly分项DTO与CLI、0010、57恢复及5新增迁移样本 → 真实初始缺端口红、datetime规范化失败、三项契约红、receipt红、来源／种类6红、不可达phase2红、原任务kind1红，ACK／取消／四SQL触发器／三独立强杀，最终580及静态／资源审计 → 实现commit待回填。已验证的是失权case embedding在原效果全部可证时的仅结算后继；原recovery_required及其attempt／proof整行保持，后继completed不升级正式测试结果，不授予模型／向量重跑权。unknown或来源／效果冲突仍拒绝并保留对账，不重置失败后继。
+
+新格式写者上线前必须先具备0010列及schema2兼容Worker读者；本轮只运行隔离迁移，不执行共享业务表upgrade，不启生产路由、不升级依赖、不新增付费调用。默认CLI只读，--execute仅准入outbox，真实消费沿原worker。完整A3、供应商unknown查询、其它资源／Runner补偿、B/C剩余故障与逐模式质量、真实供应商、E4／F环境与存量验收均继续保留，goal active，未将本子步当作全系统完成。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。

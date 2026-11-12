@@ -37,6 +37,10 @@ class CaseEmbeddingReconciliation(BaseModel):
     version_store_present: bool
     vector_store_present: bool
     job_recorded: bool = False
+    execution_kind:Literal["embedding","settlement_only"]="embedding"
+    origin_task_id:str|None=None
+    settlement_admission_recorded:bool=False
+    settlement_recorded:bool=False
     job_status: Literal["queued", "claimed", "embedding", "persisted", "replicating", "retryable",
         "failed", "recovery_required", "completed", "superseded"] | None = None
     project_id: str | None = None
@@ -59,9 +63,10 @@ class CaseEmbeddingReconciliation(BaseModel):
     physical_row_present: bool | None = None
     physical_row_verified: bool = False
     source_status: Literal["not_checked", "missing", "verified", "drifted", "superseded"] = "not_checked"
-    status: Literal["not_recorded", "unknown", "unavailable", "response_saved", "applied", "unproven", "drifted", "superseded"]
+    status: Literal["not_recorded", "unknown", "unavailable", "response_saved", "applied", "unproven", "drifted", "superseded","settled","settlement_pending"]
     reason_code: Literal["job_store_missing", "job_not_recorded", "provider_not_recorded", "provider_effect_unknown",
         "embedding_configuration_unavailable", "provider_response_recorded", "application_verified", "vector_without_application_proof",
         "source_store_missing", "source_missing", "source_changed", "source_no_longer_active", "vector_store_missing",
-        "application_target_changed", "applied_row_missing", "applied_row_changed", "applied_row_mismatches_response"]
+        "application_target_changed", "applied_row_missing", "applied_row_changed", "applied_row_mismatches_response",
+        "settlement_receipt_recorded","settlement_admitted"]
     automatic_replay_allowed: Literal[False] = False

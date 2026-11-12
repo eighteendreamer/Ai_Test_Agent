@@ -20,6 +20,7 @@ from src.schemas.case_embedding_application import CaseEmbeddingApplication
 from src.schemas.case_embedding_replica import CaseEmbeddingReplicaReceipt, case_replica_metadata
 from src.schemas.case_embedding_completion import (CaseEmbeddingCompletionIntent, CaseEmbeddingCompletionReceipt,
     CaseEmbeddingCompletionDependencyDrift)
+from src.schemas.case_embedding_settlement import CaseEmbeddingSettlementAdmission,CaseEmbeddingSettlementReceipt,embedding_execution_kind
 
 
 TERMINAL_STATUSES = frozenset({"completed", "superseded"})
@@ -57,6 +58,9 @@ class EmbeddingJob:
     vector_replica: CaseEmbeddingReplicaReceipt | None = None
     completion_intent: CaseEmbeddingCompletionIntent | None = None
     completion_receipt: CaseEmbeddingCompletionReceipt | None = None
+    execution_kind:str="embedding"
+    settlement_admission:CaseEmbeddingSettlementAdmission|None=None
+    settlement_receipt:CaseEmbeddingSettlementReceipt|None=None
 
 
 class PostgresEmbeddingJobStore:
@@ -82,8 +86,30 @@ class PostgresEmbeddingJobStore:
             outbox_table,
         )
 
-    async def begin(self, task_id: str, *, worker_id: str) -> EmbeddingJob | None:
-        return await asyncio.to_thread(self._begin_sync, task_id, worker_id)
+    async def begin(self, task_id: str, *, worker_id: str, execution_kind="embedding") -> EmbeddingJob | None:
+        return await asyncio.to_thread(self._begin_sync, task_id, worker_id,execution_kind)
+
+    async def ensure_settlement(self,task_id):
+        from src.runtime.case_embedding_settlement_recovery import CaseEmbeddingSettlements
+        try:
+            return await asyncio.to_thread(CaseEmbeddingSettlements(self).admit,task_id)
+        except (Exception,asyncio.CancelledError) as exc:
+            LOGGER.warning("case_embedding_settlement_admission_unconfirmed",extra={"task_id":task_id,
+                "error_type":type(exc).__name__,"automatic_replay":False})
+            raise
+
+    async def validate_settlement_delivery(self,command):
+        from src.runtime.case_embedding_settlement_recovery import CaseEmbeddingSettlements
+        await asyncio.to_thread(CaseEmbeddingSettlements(self).validate_delivery,command)
+
+    async def complete_settlement(self,command,claim):
+        from src.runtime.case_embedding_settlement_recovery import CaseEmbeddingSettlements
+        try:
+            return await asyncio.to_thread(CaseEmbeddingSettlements(self).complete,command,claim)
+        except (Exception,asyncio.CancelledError) as exc:
+            LOGGER.warning("case_embedding_settlement_unconfirmed",extra={"task_id":command.task_id,
+                "execution_attempt":claim.attempts,"error_type":type(exc).__name__,"automatic_replay":False})
+            raise
 
     async def progress(
         self,
@@ -158,7 +184,7 @@ class PostgresEmbeddingJobStore:
                 or row["worker_id"] != claim.worker_id or row["execution_protocol_version"] != 1
                 or row["lease_expires_at"] is None or row["lease_expires_at"] <= now
                 or tuple(row[k] for k in CASE_EMBEDDING_SOURCE_FIELDS) != tuple(getattr(claim, k) for k in CASE_EMBEDDING_SOURCE_FIELDS)
-                or row.get("provider_operation") is not None):
+                or row.get("provider_operation") is not None or self._settlement_state(row)[0]!="embedding"):
                 raise RuntimeError("Case embedding completion intent has no current pre-send claim")
             original = self._completion_intent(row)
             if original is not None:
@@ -184,7 +210,8 @@ class PostgresEmbeddingJobStore:
             if (row is None or row["status"] != "claimed" or row["attempts"] != claim.attempts
                 or row["worker_id"] != claim.worker_id or row["execution_protocol_version"] != 1
                 or row["lease_expires_at"] is None or row["lease_expires_at"] <= now
-                or tuple(row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS) != tuple(getattr(claim, key) for key in CASE_EMBEDDING_SOURCE_FIELDS)):
+                or tuple(row[key] for key in CASE_EMBEDDING_SOURCE_FIELDS) != tuple(getattr(claim, key) for key in CASE_EMBEDDING_SOURCE_FIELDS)
+                or self._settlement_state(row)[0]!="embedding"):
                 raise RuntimeError("Case embedding invocation has no current original claim")
             if row.get("provider_operation") is not None:
                 self._operation(row)
@@ -274,7 +301,10 @@ class PostgresEmbeddingJobStore:
                         vector_application JSONB NULL,
                         vector_replica JSONB NULL,
                         completion_intent JSONB NULL,
-                        completion_receipt JSONB NULL
+                        completion_receipt JSONB NULL,
+                        execution_kind TEXT NULL,
+                        settlement_admission JSONB NULL,
+                        settlement_receipt JSONB NULL
                     )
                     """
                 )
@@ -285,6 +315,9 @@ class PostgresEmbeddingJobStore:
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS vector_replica JSONB NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS completion_intent JSONB NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS completion_receipt JSONB NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS execution_kind TEXT NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS settlement_admission JSONB NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS settlement_receipt JSONB NULL")
                 cur.execute(
                     f"CREATE INDEX IF NOT EXISTS {self._table}_status_idx "
                     f"ON {self._table} (status, updated_at DESC)"
@@ -346,11 +379,17 @@ class PostgresEmbeddingJobStore:
         )
         return cur.rowcount == 1
 
-    def _begin_sync(self, task_id: str, worker_id: str) -> EmbeddingJob | None:
+    def _begin_sync(self, task_id: str, worker_id: str,execution_kind="embedding") -> EmbeddingJob | None:
         with postgres_connect(self._settings) as conn:
             with conn.cursor() as cur:
                 # The existing phase distinguishes pre-send reclaim from unknown I/O.
                 row = self._lock_job(cur, task_id)
+                if execution_kind not in {"embedding","settlement_only"}:
+                    raise ValueError("Embedding claim execution kind is unsupported")
+                if row is not None and embedding_execution_kind(row)!=execution_kind:
+                    raise ValueError("Embedding claim differs from its durable execution kind")
+                if row is not None and execution_kind=="settlement_only":
+                    self._settlement_state(row)
                 if row is None or row["status"] in TERMINAL_STATUSES | {RECOVERY_REQUIRED}:
                     return None
                 if (row["status"] not in {"queued", "retryable", "claimed", "failed"} | PROGRESS_STATUSES
@@ -409,6 +448,7 @@ class PostgresEmbeddingJobStore:
                     WHERE task_id = %s AND worker_id = %s
                       AND attempts = %s AND status = %s
                       AND execution_protocol_version = 1
+                      AND COALESCE(execution_kind,'embedding')='embedding'
                       AND lease_expires_at > clock_timestamp()
                     """,
                     (
@@ -447,8 +487,8 @@ class PostgresEmbeddingJobStore:
                 cur.execute(
                     f"""
                     UPDATE {self._table}
-                    SET status = CASE WHEN status='claimed' THEN 'retryable' ELSE 'recovery_required' END,
-                        recovery_phase = CASE WHEN status='claimed' THEN NULL ELSE status END,
+                    SET status = CASE WHEN status='claimed' AND COALESCE(execution_kind,'embedding')='embedding' THEN 'retryable' ELSE 'recovery_required' END,
+                        recovery_phase = CASE WHEN status='claimed' AND COALESCE(execution_kind,'embedding')='embedding' THEN NULL ELSE status END,
                         last_error_type = %s,
                         worker_id = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
                     WHERE task_id = %s AND worker_id = %s
@@ -479,6 +519,7 @@ class PostgresEmbeddingJobStore:
     def _from_row(row) -> EmbeddingJob:
         operation = PostgresEmbeddingJobStore._operation(row)
         application = PostgresEmbeddingJobStore._application(row, operation)
+        kind,admission,settlement=PostgresEmbeddingJobStore._settlement_state(row)
         return EmbeddingJob(
             task_id=str(row["task_id"]),
             source_type=str(row["source_type"]),
@@ -510,7 +551,43 @@ class PostgresEmbeddingJobStore:
             vector_replica=PostgresEmbeddingJobStore._replica(row, application),
             completion_intent=PostgresEmbeddingJobStore._completion_intent(row),
             completion_receipt=PostgresEmbeddingJobStore._completion_receipt(row),
+            execution_kind=kind,settlement_admission=admission,settlement_receipt=settlement,
         )
+
+    @staticmethod
+    def _settlement_state(row):
+        kind=embedding_execution_kind(row)
+        if kind=="embedding":
+            if row.get("settlement_admission") is not None or row.get("settlement_receipt") is not None:
+                raise ValueError("Embedding job has settlement evidence outside its execution kind")
+            return kind,None,None
+        if kind!="settlement_only":
+            raise ValueError("Embedding job execution kind is unsupported")
+        try:
+            admission=CaseEmbeddingSettlementAdmission.model_validate(row.get("settlement_admission"))
+            if (admission.task_id!=row["task_id"]
+                or row["status"] not in {"queued","claimed","recovery_required","completed"}
+                or admission.source_sha256!=approval_value_hash({k:row[k] for k in CASE_EMBEDDING_SOURCE_FIELDS})
+                or any(row.get(k) is not None for k in (
+                "provider_operation","vector_application","vector_replica","completion_intent","completion_receipt"))):
+                raise ValueError("Settlement-only job has embedding authority")
+            receipt=None
+            if row.get("settlement_receipt") is not None:
+                receipt=CaseEmbeddingSettlementReceipt.model_validate(row["settlement_receipt"])
+                if (row["status"]!="completed" or row["worker_id"] is not None or row["lease_expires_at"] is not None
+                    or row.get("recovery_phase") is not None or row["completed_at"]!=receipt.recorded_at
+                    or receipt.task_id!=row["task_id"] or receipt.execution_attempt!=row["attempts"]
+                    or receipt.origin_task_id!=admission.origin_task_id or receipt.origin_attempt!=admission.origin_attempt
+                    or receipt.origin_sha256!=admission.origin_sha256
+                    or receipt.admission_sha256!=approval_value_hash(admission.model_dump(mode="json"))
+                    or (row.get("embedding_version"),row.get("embedding_dimension"),row.get("redis_key"))!=(
+                        admission.embedding_version,admission.embedding_dimension,admission.redis_key)):
+                    raise ValueError("Settlement receipt differs from its terminal postimage")
+            elif row["status"]=="completed":
+                raise ValueError("Settlement-only completion has no receipt")
+            return kind,admission,receipt
+        except (ValueError,TypeError):
+            raise ValueError("Case embedding settlement evidence is invalid or differs from its original") from None
 
     @staticmethod
     def _completion_intent(row):
