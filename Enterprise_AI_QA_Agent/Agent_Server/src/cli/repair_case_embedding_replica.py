@@ -1,4 +1,4 @@
-"""Preview or repair one applied case vector in Redis without provider or job replay."""
+"""Preview or repair one case replica with durable evidence, without provider or job replay."""
 from __future__ import annotations
 
 import argparse
@@ -34,7 +34,7 @@ async def _run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--task-id", required=True, help="Exact existing job identity")
-    parser.add_argument("--execute", action="store_true", help="Repair Redis only; default is read-only PostgreSQL preview")
+    parser.add_argument("--execute", action="store_true", help="Repair Redis and record replica evidence; default is read-only PostgreSQL preview")
     args = parser.parse_args()
     try:
         print(json.dumps(asyncio.run(_run(args)), ensure_ascii=False))

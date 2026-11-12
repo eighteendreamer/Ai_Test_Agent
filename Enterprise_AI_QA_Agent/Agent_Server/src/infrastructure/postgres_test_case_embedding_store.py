@@ -18,7 +18,8 @@ from src.schemas.case_management import TestCaseRecord, TestCaseVersionRecord
 from src.infrastructure.postgres_case_embedding_application import PostgresCaseEmbeddingApplication
 from src.runtime.postgres_embedding_job_store import PostgresEmbeddingJobStore
 from src.application.test_cases.embedding_saved_response import SavedCaseEmbeddingApplication
-from src.schemas.case_embedding_replica import AppliedCaseEmbeddingReplica
+from src.schemas.case_embedding_replica import (AppliedCaseEmbeddingReplica, CaseEmbeddingReplicaIntent,
+    CaseEmbeddingReplicaReceipt, case_replica_metadata)
 from src.schemas.framework_approval import approval_value_hash
 from src.infrastructure.storage_utils import ensure_utc_datetime
 
@@ -133,25 +134,68 @@ class PostgresTestCaseEmbeddingStore:
     async def load_applied_replica_source(self, execution) -> AppliedCaseEmbeddingReplica:
         def read():
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
-                original = execution.jobs._read_job(cur, execution.claim.task_id)
-                operation = execution.jobs._operation(original) if original is not None else None
-                if operation is None or operation.status != "completed":
-                    raise ValueError("Case replica source has no original completed response")
-                record = TestCaseEmbeddingWrite.from_operation(operation)
-                operation, proof = self._application.prepare(cur, record, execution)
-                if proof is None:
-                    raise ValueError("Case replica source has no committed vector application proof")
-                physical = self._application.physical_row(cur, record)
-                revision = ensure_utc_datetime(physical["updated_at"])
-                if revision is None:
-                    raise ValueError("Case replica source has no physical vector revision")
-                return AppliedCaseEmbeddingReplica(task_id=operation.task_id, operation_id=operation.operation_id,
-                    application_sha256=approval_value_hash(proof.model_dump(mode="json")), row_sha256=proof.row_sha256,
-                    embedding_version=record.embedding_version, point_id=record.case_version_id, source_updated_at=revision,
-                    vector=tuple(json.loads(physical["embedding"])), metadata=tuple({
-                        "project_id": record.project_id, "case_version_id": record.case_version_id,
-                        "status": "active", "environment": record.environment}.items()))
+                return self._read_replica_source(cur, execution)
         return await asyncio.to_thread(read)
+
+    def _read_replica_source(self, cur, execution):
+        original = execution.jobs._read_job(cur, execution.claim.task_id)
+        operation = execution.jobs._operation(original) if original is not None else None
+        if operation is None or operation.status != "completed":
+            raise ValueError("Case replica source has no original completed response")
+        record = TestCaseEmbeddingWrite.from_operation(operation)
+        operation, proof = self._application.prepare(cur, record, execution)
+        if proof is None:
+            raise ValueError("Case replica source has no committed vector application proof")
+        physical = self._application.physical_row(cur, record)
+        revision = ensure_utc_datetime(physical["updated_at"])
+        if revision is None:
+            raise ValueError("Case replica source has no physical vector revision")
+        return AppliedCaseEmbeddingReplica(task_id=operation.task_id, operation_id=operation.operation_id,
+            application_sha256=approval_value_hash(proof.model_dump(mode="json")), row_sha256=proof.row_sha256,
+            embedding_version=record.embedding_version, point_id=record.case_version_id, source_updated_at=revision,
+            vector=tuple(json.loads(physical["embedding"])), metadata=tuple(case_replica_metadata(operation).items()))
+
+    async def record_replica_observation(self, source, target, *, verified, execution=None):
+        if execution is None:
+            execution = await self._saved_application(source.task_id)
+        return await asyncio.to_thread(self._record_replica_observation, source, target, verified, execution)
+
+    def _record_replica_observation(self, source, target, verified, execution):
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            if self._read_replica_source(cur, execution) != source:
+                raise ValueError("Case replica source changed before receipt commit")
+            row = execution.jobs._read_job(cur, execution.claim.task_id)
+            operation = execution.jobs._operation(row)
+            proof = execution.jobs._application(row, operation)
+            current = execution.jobs._replica(row, proof)
+            intent = CaseEmbeddingReplicaIntent.from_source(source, target)
+            if current is not None and current.original_intent() != intent:
+                raise ValueError("Case replica target differs from its original intent")
+            cur.execute("SELECT clock_timestamp() AS now")
+            now = cur.fetchone()["now"]
+            if current is None:
+                if verified:
+                    raise ValueError("Case replica confirmation has no original durable intent")
+                candidate = CaseEmbeddingReplicaReceipt(**intent.model_dump(),
+                    replica_operation_id=approval_value_hash(intent.model_dump(mode="json")),
+                    status="intent_recorded", intent_at=now, verified_at=None)
+            elif verified and current.status != "verified":
+                candidate = CaseEmbeddingReplicaReceipt.model_validate({**current.model_dump(),
+                    "status": "verified", "verified_at": now})
+            else:
+                return current
+            claim = execution.claim
+            permission, values = self._application.commit_permission(execution)
+            cur.execute(f"""UPDATE {execution.jobs._table} SET vector_replica=%s::jsonb
+                WHERE task_id=%s AND attempts=%s AND worker_id IS NOT DISTINCT FROM %s AND execution_protocol_version=1
+                AND provider_operation=%s::jsonb AND vector_application=%s::jsonb AND {permission}""",
+                (candidate.model_dump_json(), claim.task_id, claim.attempts, claim.worker_id,
+                    operation.model_dump_json(), proof.model_dump_json(), *values))
+            if cur.rowcount != 1:
+                raise RuntimeError("Case replica authority changed before receipt commit")
+        LOGGER.info("case_embedding_replica_receipt_saved", extra={"task_id": source.task_id,
+            "operation_id": candidate.replica_operation_id, "status": candidate.status, "automatic_replay": False})
+        return candidate
 
     async def upsert(self, record: TestCaseEmbeddingWrite, *, execution=None) -> int:
         try:
@@ -494,6 +538,19 @@ class PostgresTestCaseEmbeddingStore:
 
     def _ensure_ann_index(self, cur, version: str, dimension: int) -> None:
         strategy = self._index_strategy(dimension)
+        # Same physical-relation / transaction-scoped coordination as
+        # initialize_memory_evidence: IF NOT EXISTS alone cannot serialize
+        # concurrent pg_class inserts from different stores or processes.
+        cur.execute("SELECT %s::regclass::oid AS table_oid", (self._table,))
+        lock_digest = approval_value_hash({"resource": "case_embedding_ann_first_use_v1",
+            "table_oid": int(cur.fetchone()["table_oid"]), "version": version,
+            "dimension": dimension, "strategy": strategy})
+        lock_key = int(lock_digest[:16], 16)
+        if lock_key >= 1 << 63:
+            lock_key -= 1 << 64
+        cur.execute("SELECT pg_catalog.pg_advisory_xact_lock(%s::bigint)", (lock_key,))
+        LOGGER.info("test_case_ann_index_locked", extra={"embedding_version": version,
+            "embedding_dimension": dimension})
         digest = hashlib.sha256(
             f"{self._table}:{version}:{dimension}:{strategy}".encode("utf-8")
         ).hexdigest()[:20]

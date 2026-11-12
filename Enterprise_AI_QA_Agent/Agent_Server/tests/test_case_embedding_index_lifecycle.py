@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
+import asyncio
+import threading
+from time import monotonic
 
 import pytest
 
@@ -9,6 +12,9 @@ from src.infrastructure import postgres_test_case_embedding_store as store_modul
 from src.infrastructure.postgres_test_case_embedding_store import (
     PostgresTestCaseEmbeddingStore,
 )
+from src.infrastructure.postgres_runtime import postgres_connect
+from tests.test_case_embedding_application import case_vector_job
+from tests.test_embedding_job_recovery import embedding_job
 
 
 class _Cursor:
@@ -23,6 +29,9 @@ class _Cursor:
 
     def execute(self, statement, _parameters=None):
         self._commands.append(statement.lstrip().split(maxsplit=1)[0].upper())
+
+    def fetchone(self):
+        return {"table_oid": 1}
 
 
 class _Connection:
@@ -85,12 +94,12 @@ def test_index_ddl_is_once_per_version_dimension_and_outside_write_transaction(m
     store._upsert_sync(_write("version-4", embedding_version="version-2"))
 
     assert transactions == [
-        ["CREATE"],
+        ["SELECT", "SELECT", "CREATE"],
         ["INSERT"],
         ["INSERT"],
-        ["CREATE"],
+        ["SELECT", "SELECT", "CREATE"],
         ["INSERT"],
-        ["CREATE"],
+        ["SELECT", "SELECT", "CREATE"],
         ["INSERT"],
     ]
 
@@ -123,4 +132,57 @@ def test_failed_index_prepare_does_not_start_row_write_or_poison_retry(monkeypat
     store._upsert_sync(_write("version-1"))
 
     assert attempts == 2
-    assert transactions == [[], ["CREATE"], ["INSERT"]]
+    assert transactions == [[], ["SELECT", "SELECT", "CREATE"], ["INSERT"]]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first_outcome", ["commit", "rollback"])
+async def test_distinct_stores_serialize_captured_first_index_creation_in_postgres(case_vector_job, monkeypatch, first_outcome):
+    """Captured pg_class_relname_nsp_index race: hold first DDL uncommitted."""
+    h = case_vector_job
+    first, second = (PostgresTestCaseEmbeddingStore(h.settings) for _ in range(2))
+    created, release, entered = threading.Event(), threading.Event(), threading.Event()
+    second_pid = []
+    first_ensure, second_ensure = first._ensure_ann_index, second._ensure_ann_index
+    def hold_first(cur, version, dimension):
+        first_ensure(cur, version, dimension)
+        created.set()
+        if not release.wait(15):
+            raise TimeoutError("controlled first ANN preparation was not released")
+        if first_outcome == "rollback":
+            raise ConnectionError("controlled first ANN DDL rollback")
+    def observe_second(cur, version, dimension):
+        cur.execute("SELECT pg_backend_pid() AS pid")
+        second_pid.append(cur.fetchone()["pid"])
+        entered.set()
+        second_ensure(cur, version, dimension)
+    monkeypatch.setattr(first, "_ensure_ann_index", hold_first)
+    monkeypatch.setattr(second, "_ensure_ann_index", observe_second)
+    one = asyncio.create_task(asyncio.to_thread(first._prepare_ann_index_sync, "emb_459428da01adfb71", 2))
+    two = None
+    try:
+        assert await asyncio.to_thread(created.wait, 10)
+        two = asyncio.create_task(asyncio.to_thread(second._prepare_ann_index_sync, "emb_459428da01adfb71", 2))
+        assert await asyncio.to_thread(entered.wait, 10)
+        deadline = monotonic() + 5
+        observed = None
+        while monotonic() < deadline:
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute("SELECT wait_event_type,wait_event FROM pg_stat_activity WHERE pid=%s", (second_pid[0],))
+                row = cur.fetchone()
+            observed = row["wait_event"] if row else None
+            if row and row["wait_event_type"] == "Lock":
+                break
+            await asyncio.sleep(.01)
+        assert observed == "advisory", f"ANN first-use DDL did not coordinate in PostgreSQL: {observed}"
+    finally:
+        release.set()
+        results = await asyncio.gather(one, *([two] if two is not None else []), return_exceptions=True)
+    assert len(results) == 2 and results[1] is None
+    assert results[0] is None if first_outcome == "commit" else isinstance(results[0], ConnectionError)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*) AS total FROM pg_indexes WHERE tablename=%s AND indexdef LIKE %s",
+            (h.settings.database.postgres_test_case_embedding_table, "%USING hnsw%"))
+        assert cur.fetchone()["total"] == 1
+        cur.execute(f"SELECT count(*) AS total FROM {h.vectors._table}")
+        assert cur.fetchone()["total"] == 0

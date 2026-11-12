@@ -8,6 +8,7 @@ import subprocess
 import sys
 import logging
 import multiprocessing
+from copy import deepcopy
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -64,6 +65,24 @@ def replica_handler(h, endpoint):
     worker = handler(h, endpoint)
     worker._service._redis = h.redis
     return worker
+
+
+def assert_replica_confirmation_only(h, before):
+    """The new contract permits only replica evidence; every original fact stays exact."""
+    after = originals(h)
+    old = deepcopy(before)
+    comparable = deepcopy(after)
+    for record in comparable[h.jobs._table]:
+        original = next(item["record"] for item in old[h.jobs._table]
+            if item["record"]["task_id"] == record["record"]["task_id"])
+        receipt = record["record"]["vector_replica"]
+        assert receipt["status"] == "verified" and receipt["verified_at"]
+        if original.get("vector_replica") is not None:
+            assert {k:v for k,v in receipt.items() if k not in {"status", "verified_at"}} == {
+                k:v for k,v in original["vector_replica"].items() if k not in {"status", "verified_at"}}
+        record["record"]["vector_replica"] = original.get("vector_replica")
+    assert comparable == old
+    return after
 
 
 @pytest.mark.asyncio
@@ -156,13 +175,14 @@ async def test_repair_reads_target_and_never_reinvokes_the_provider(case_replica
         monkeypatch.setattr(h.redis, "upsert", original_upsert)
         service = CaseEmbeddingReplicaService(h.vectors, h.redis)
         recovered = await service.repair(job.task_id)
-        assert recovered.updated and originals(h) == before and len(endpoint.requests) == 1
+        assert recovered.updated and len(endpoint.requests) == 1
+        confirmed = assert_replica_confirmation_only(h, before)
         async def forbidden(**_kwargs):
             raise AssertionError("an already matching target was rewritten")
         monkeypatch.setattr(h.redis, "upsert", forbidden)
         repeated = await service.repair(job.task_id)
         assert not repeated.updated and recovered.redis_key == repeated.redis_key
-        assert originals(h) == before and len(endpoint.requests) == 1
+        assert originals(h) == confirmed and len(endpoint.requests) == 1
 
 
 @pytest.mark.asyncio
@@ -226,7 +246,8 @@ async def test_lost_redis_ack_is_queried_without_rewriting_or_changing_originals
         monkeypatch.setattr(h.redis, "upsert", forbidden)
         result = await CaseEmbeddingReplicaService(h.vectors, h.redis).repair(job.task_id)
         assert not result.updated and await h.redis._client.hgetall(key) == target
-        assert originals(h) == before and len(endpoint.requests) == 1
+        assert_replica_confirmation_only(h, before)
+        assert len(endpoint.requests) == 1
 
 
 @pytest.mark.asyncio
@@ -318,10 +339,13 @@ async def test_cancellation_after_redis_write_preserves_queryable_effect_and_saf
         assert job.status == "recovery_required" and job.recovery_phase == "replicating"
         before = originals(h)
         result = await CaseEmbeddingReplicaService(h.vectors, h.redis).repair(job.task_id)
-        assert not result.updated and originals(h) == before and len(endpoint.requests) == 1
+        assert not result.updated and len(endpoint.requests) == 1
+        assert_replica_confirmation_only(h, before)
         records = [record for record in caplog.records if record.message.startswith("case_embedding_replica_")]
-        assert [r.message for r in records] == ["case_embedding_replica_unconfirmed", "case_embedding_replica_verified"]
-        assert records[0].error_type == "CancelledError" and records[0].task_id == job.task_id
+        assert [r.message for r in records] == ["case_embedding_replica_receipt_saved", "case_embedding_replica_unconfirmed",
+            "case_embedding_replica_receipt_saved", "case_embedding_replica_verified"]
+        assert records[0].status == "intent_recorded" and records[2].status == "verified"
+        assert records[1].error_type == "CancelledError" and records[1].task_id == job.task_id
         formatter = ContextFormatter(LOG_FORMAT)
         for record in records:
             ContextFilter().filter(record)
@@ -376,7 +400,8 @@ async def test_independent_replica_producer_kill_queries_same_target_without_pro
         assert bool(await h.redis._client.exists(key)) == (window == "after_write")
         result = await CaseEmbeddingReplicaService(h.vectors, h.redis).repair(execution.claim.task_id)
         assert result.updated == (window == "before_write")
-        assert await h.redis._client.exists(key) and originals(h) == before and len(endpoint.requests) == 1
+        assert await h.redis._client.exists(key) and len(endpoint.requests) == 1
+        assert_replica_confirmation_only(h, before)
         assert not (await CaseEmbeddingReplicaService(h.vectors, h.redis).repair(execution.claim.task_id)).updated
 
 

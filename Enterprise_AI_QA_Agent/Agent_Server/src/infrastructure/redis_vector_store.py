@@ -7,6 +7,7 @@ import logging
 import math
 import re
 import struct
+import hashlib
 from datetime import datetime
 from time import perf_counter
 from typing import Any
@@ -20,6 +21,8 @@ from src.application.observability.business_metrics import (
     vector_query_seconds,
 )
 from src.infrastructure.storage_utils import ensure_utc_datetime
+from src.schemas.case_embedding_replica import CaseEmbeddingReplicaTarget
+from src.schemas.framework_approval import approval_value_hash
 
 
 LOGGER = logging.getLogger(__name__)
@@ -64,6 +67,20 @@ class RedisVectorStore:
     async def close(self) -> None:
         if self._client is not None and hasattr(self._client, "aclose"):
             await self._client.aclose()
+
+    def case_replica_target(self, source) -> CaseEmbeddingReplicaTarget:
+        # Installed redis ConnectionPool.connection_kwargs describe the effective
+        # host/port/db after URL query precedence; credentials are never copied.
+        pool = self._client.connection_pool
+        options = pool.connection_kwargs
+        address = {"host": options.get("host", "localhost"), "port": options.get("port", 6379),
+            "db": options.get("db", 0), "path": options.get("path"),
+            "connection_class": pool.connection_class.__module__ + "." + pool.connection_class.__name__}
+        return CaseEmbeddingReplicaTarget(redis_sha256=approval_value_hash(address),
+            index_name=self.index_name("test_case", source.embedding_version),
+            redis_key=self.prefix("test_case", source.embedding_version) + source.point_id,
+            vector_sha256=hashlib.sha256(self.pack_vector(list(source.vector))).hexdigest(),
+            metadata_sha256=approval_value_hash(dict(source.metadata)))
 
     async def get_active_version(self, *, entity: str) -> str | None:
         """Read the version selected for online retrieval.

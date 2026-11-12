@@ -17,6 +17,7 @@ from src.schemas.case_embedding_operation import (
 )
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.case_embedding_application import CaseEmbeddingApplication
+from src.schemas.case_embedding_replica import CaseEmbeddingReplicaReceipt, case_replica_metadata
 
 
 TERMINAL_STATUSES = frozenset({"completed", "superseded"})
@@ -51,6 +52,7 @@ class EmbeddingJob:
     execution_protocol_version: int | None = None
     provider_operation: CaseEmbeddingOperation | None = None
     vector_application: CaseEmbeddingApplication | None = None
+    vector_replica: CaseEmbeddingReplicaReceipt | None = None
 
 
 class PostgresEmbeddingJobStore:
@@ -231,7 +233,8 @@ class PostgresEmbeddingJobStore:
                         recovery_phase TEXT NULL,
                         execution_protocol_version INTEGER NULL,
                         provider_operation JSONB NULL,
-                        vector_application JSONB NULL
+                        vector_application JSONB NULL,
+                        vector_replica JSONB NULL
                     )
                     """
                 )
@@ -239,6 +242,7 @@ class PostgresEmbeddingJobStore:
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS execution_protocol_version INTEGER NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS provider_operation JSONB NULL")
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS vector_application JSONB NULL")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS vector_replica JSONB NULL")
                 cur.execute(
                     f"CREATE INDEX IF NOT EXISTS {self._table}_status_idx "
                     f"ON {self._table} (status, updated_at DESC)"
@@ -483,7 +487,26 @@ class PostgresEmbeddingJobStore:
             execution_protocol_version=row.get("execution_protocol_version"),
             provider_operation=operation,
             vector_application=application,
+            vector_replica=PostgresEmbeddingJobStore._replica(row, application),
         )
+
+    @staticmethod
+    def _replica(row, application):
+        if row.get("vector_replica") is None:
+            return None
+        try:
+            receipt = CaseEmbeddingReplicaReceipt.model_validate(row["vector_replica"])
+            operation = PostgresEmbeddingJobStore._operation(row)
+            if (application is None or receipt.task_id != row["task_id"]
+                or receipt.operation_id != application.operation_id or receipt.row_sha256 != application.row_sha256
+                or receipt.application_sha256 != approval_value_hash(application.model_dump(mode="json"))):
+                raise ValueError("Replica differs from its original applied source")
+            if receipt.embedding_version != operation.response.embedding_version:
+                raise ValueError("Replica differs from its original embedding version")
+            receipt.target.require_content(operation.response.vectors[0], case_replica_metadata(operation))
+            return receipt
+        except (ValueError, TypeError):
+            raise ValueError("Case embedding replica evidence is invalid or differs from its original") from None
 
     @staticmethod
     def _application(row, operation):

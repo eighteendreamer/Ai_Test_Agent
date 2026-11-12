@@ -14222,3 +14222,45 @@ PG新loader复用原case→version→job锁序及prepare，正常路径要求原
 ### §276 提交后闭环
 
 9个本轮相关文件已实际提交 `5664bd401`（`【fix】核验用例副本实际效果并按原应用修复`），提交前核完整diff／status／精确暂存及cached diff-check，原v3草稿和诊断日志未暂存，不推送／建PR。本段只回填实现commit；450完整消费者和57重叠资源归属复跑、初始效果／索引／CLI失败、诊断中断及限界清理证据均保留原范围。只读审计明确没有全库零遗留结论，未归属对象仍保留；副本持久分项回执与原job允许的结算为下一实际子步，整体goal继续active，不能将这个子步替代全系统目标。全项目剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+## §277 A3／§10.1：case 副本发送前持久意图与历史确认回执
+
+续接§276 `5664bd401`／`6e45024a8`，上一goal轮有实际代码、450完整回归和提交，为进展。核Git仍只有原v3草稿／日志，读v4证明权限、原应用事务、§276统一publisher／CLI／只读读者、原job解析／初始化及0007增量迁移。参考位置 → 问题 → 采用方式：原provider／application回执、FrameworkTurnMemoryExecution的分项事实、§276目标实读与同版本CAS → 进程重启后缺发送意图与持久目标确认，日志／返回值不能作为恢复依据 → 原job仅新增nullable vector_replica，原case→version→job锁序和prepare复用，统一publisher发送前提交原意图、目标实读后提交确认，不新建调度或复制恢复写者。Redis目标身份来自当前已安装redis的ConnectionPool.connection_kwargs／connection_class（已读固定源码），采用实际URL查询优先级后的host／port／db／path／连接类摘要，排除用户名、密码和其它连接选项；不按传入URL猜实际目标，也不把换键空间当同一副本。
+
+新真实PG／Redis样本 `replica-receipt-red.xml` **2 failed／25.79秒**：upsert前job无vector_replica，真实Redis已写但ACK失联后也无原副本意图。根因是§276只持有进程内source／target核验结果，缺稳定持久事实。最小写者后 `replica-receipt-first.xml` **2 passed／21.03秒**：发送前原意图已提交，实读后仅添加确认；ACK丢失可查原目标，无重发provider，原job仍recovery_required，重复修复全行不变。
+
+扩展只读／坏原件 `replica-reader-red.xml` **3 passed／10 failed／64.80秒**：两项缺readonly字段；八种坏回执job.get已拒绝，但readonly未调用共同解析器。没有改断言；DTO及原单快照读者接入同一jobs._replica校验，schema显式整数／scope／原应用摘要／原行hash／稳定副本操作身份／status与verified_at一致。报告replica_target_checked恒false，历史verified不证明Redis当前还存在，更不授予原job完成权；旧列缺失返回None，不DDL／合成旧回执。
+
+新回执只绑定原task／provider operation／application hash／row hash／embedding version／PG微秒revision及目标Redis地址摘要、index／key、FLOAT32向量和标签摘要，intent_at／verified_at用现场PG时钟。intent_recorded表示已持久意图、效果未确认，不等于一定发送；verified是历史实读确认。未知／取消不清空意图，不降级或重写原确认。准备与确认走同一个PG事务方法，重新加载实际source／原应用／权限，正常owner与维护失权规则仍共用，最终UPDATE再核attempt／worker／provider原件／应用proof／租约。只允许vector_replica变化，不改job状态、attempt、租约、updated_at、provider原件、vector_application、case/version或向量。CLI execute的明确范围同步扩为“Redis＋副本回执”，默认preview仍PG只读，不加载provider或初始化schema。
+
+新0008迁移沿原0007只ADD nullable JSONB，无表时不建、不回填旧事实，拒绝破坏性降级；旧格式读者、大小写／带点引号表名及原事实前后不变由实际Alembic测试核验。§276原测试同步新契约时，新增严格“只允许vector_replica确认”的四表比较，并校验原意图所有其它字段不变；不是忽略messages／provider／原任务事实。原有已verified／重复／漂移拒绝仍保留全行比较，实际取消日志扩为意图／unconfirmed／确认／verified四事件。此刻三完整模块矩阵仍在运行，终态及之后扩展另记，不沿用§276的450作为当前源码绿色。原job结算、完整A3和其它资源／Runner、逐模式／真实供应商／E4继续保留；全项目粗估4–8周有效开发与验收，外部等待另计。
+
+三完整模块矩阵 `replica-contract-first.xml` 实际**86 passed／197.67秒**、无skip／deselect：13项回执＋原27副本＋完整46迁移。随后 `replica-receipt-matrix.xml` **20 passed／95.23秒**：新增意图／确认两窗口PG已提交但返回ACK丢失、在原source核验后同事务注入租约过期使最终UPDATE拒绝并回滚、三维护并发确认和重复全行不变、实际Redis pool的URL db查询优先级与换凭据不换目标、独立spawn修复producer在确认已提交但返回前强杀。恢复只增副本确认，原job仍保持embedding或recovery_required原状态，provider每合法job1次；两种已提交ACK丢失不重放已存在目标。强杀后的producer确切exit非0，复用原receipt而不从日志猜效果。
+
+追加重算身份负例 `rehashed-intent-red.xml` **2 failed／20 deselected／20.26秒**：实际将原回执向量／标签摘要改为0并重算replica_operation_id，只读读者仍接受。根因是原解析只核自身摘要与application绑定，没有比较“声明的目标内容”与原provider响应。最小修复将四标签投影提取为唯一case_replica_metadata，原PG来源与读者复用；目标require_content共用于发送意图构造及原job／readonly解析，将原response按同一FLOAT32 cast做hash并比较标签；同时核原embedding_version。未改负例断言，未增加恢复fallback。完整22项回执最终矩阵正在执行，终态、冻结完整消费者和提交随后追加。
+
+`replica-receipt-final.xml` 实际**21 passed／1 failed／151.52秒**、无skip：重算身份两负例已通过，独立producer未在25秒到达确认提交窗口，exitcode当时None，测试finally已终止／join，并没有观察到该轮强杀前的确认窗口，不能计该项通过或推断是产品回执错误。未放宽25秒或删断言；新增跨进程安全阶段trace后定向 `confirmation-kill-diagnostic.xml` **1 passed／21 deselected／34.07秒**，实际目标和PG确认已提交、强杀退出后不重发／改原job。先前未到窗口的具体原因仍未证实，不冒称根因已修复；阶段trace保留到最终JUnit的producer_trace属性，后续若再现可区分启动／连接／意图／确认。此后冻结13份源码／测试（含未改的正常embedding service）运行27完整消费者，当前结果待追加。
+
+已实际执行冻结文件compileall、pip check、repair CLI --help、`python -m alembic heads`及diff-check，均exit0，head为20261112_0008，完整stdout／stderr在static.json。仅测试schema执行新迁移，没有对共享业务表运行upgrade。完整消费者采用原pytest CLI加只读resource_probe插件，PYTHONPATH仅增加本地诊断目录和项目目录；插件仅读取session前后元数据及原fixture身份，不替换Runtime／provider／PG／Redis或任何断言，spawn由python -m pytest自身入口保护。启动时已与§276保留的206／1／42宽清单逐项一致，本轮从开始保存清单；不会把正式agent_test_*表作为垃圾删除。原v3草稿／日志不提交，未升级依赖、未启生产路由、未调用真实付费供应商、未启停共享容器。
+
+### §277 首完整消费者暴露的 ANN 首建竞态与目标绑定缺口
+
+首27完整消费者实际exit1，`consumers-first.xml` **476 passed／1 failed／819.36秒**、无skip／deselect。新回执22项包括强杀及其阶段trace均通过；唯一失败是原test_concurrent_maintenance_uses_one_original_upsert_and_proof，三个新store争建同一`idx_tc_embedding_9026f06cef27c9732dfa`，PG `UniqueViolation pg_class_relname_nsp_index`，原SQL为case_apply_vector_3fc94d934618／emb_459428da01adfb71／vector(2)。根因在原_prepare_ann_index_sync只用每实例threading.Lock和本地cache，`CREATE INDEX IF NOT EXISTS`不能协调不同连接同时插入pg_class；不能用重试、吞UniqueViolation或放宽并发1／0／0断言取得绿色。该完整结果不是当前修复后的绿色，原hash及resource清单分别保留*-first.json，不覆盖失败JUnit。
+
+在原index_lifecycle增加真实PG双连接受控首DDL未提交场景、固定捕获版本emb_459428da01adfb71和dimension2，分别提交／回滚首DDL。`ann-race-red.xml` **3 passed／2 failed／19.44秒**：现场pg_stat_activity第二连接wait_event=transactionid，commit分支再次实际抛同pg_class唯一约束；rollback分支保留注入回滚。参考原postgres_memory_evidence.initialize_memory_evidence与test_runs.plan_revision_lock的“实际relation OID＋稳定资源摘要→有符号bigint→事务级advisory lock”机制，在唯一_ensure_ann_index的原DDL事务中协调table OID／version／dimension／strategy，仍在向量写事务外；保留原索引名、每实例cache、已有异常日志及失败可再准备行为。新增test_case_ann_index_locked安全事件。单元替身补真实新增SELECT的返回／事务边界断言，不删原CREATE／INSERT次序和只准备一次要求；真实用例仍核首连接提交／回滚后第二连接能继续、只一个ANN索引且无向量行写入。
+
+审阅同时发现原目标在发送前冻结后，若Redis地址／键空间在第一次目标查询后变化，新位置写入和查询都成功时，原publisher仍可能给旧意图加verified。受控改变实例实际index／prefix并走真实Redis，`target-switch-red.xml` **1 failed／22 deselected／30.83秒**，确实未抛异常。修复是在确认前对实际Redis目标再次做同一case_replica_target比对，改变则保留原intent_recorded和已可能写出的派生残留，不伪造旧目标确认、不自动换目标或重发模型。原源／权限仍由同一PG事务再核验，没有新增恢复分支。
+
+首消费者另有1条pytest xunit2／record_property兼容警告；按当前安装_pytest/junitxml.py中该fixture实际实现，直接向request.node.user_properties追加同一安全trace，保留诊断而不调用警告入口。将误放在强杀用例的“different命名空间无写”断言归回其原目标变更用例，未删除该约束。这些测试／源码改变后必须重新冻结并验证，不沿用首476通过代表当前状态。索引根因修复、新目标负例及原完整补偿模块矩阵正在执行，最终完整消费者随后追加；原job结算仍未实现。
+
+索引／回执／原完整补偿三模块 `ann-and-receipt-green.xml` 实际**58 passed／165.99秒**、无skip／deselect／兼容警告：5项ANN（含两真实会话等待advisory及提交／回滚）、23项回执（含目标中途变化）与原30项补偿并发1／0／0均通过。之后重新冻结14份源码／测试hash，不再修改；六live flags及同一PYTHONPATH下实际运行 `& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -q -rs --tb=short --junitxml=.codex-logs/d277/consumers.xml`，consumerModules由该目录consumer-modules.txt逐行读入，完整27模块为test_case_embedding_replica_receipts／test_case_embedding_replica／test_case_embedding_compensation／test_case_embedding_reconciliation／test_case_embedding_application／test_case_embedding_receipts／test_embedding_job_recovery／test_test_case_embedding_pipeline／test_embedding_sdk_attempts／test_embedding_runtime_cache／test_embedding_model_routing／test_case_embedding_index_lifecycle／test_live_test_case_embedding_pipeline／test_case_version_reviews／test_schema_migrations／test_redis_task_retry／test_agent_task_monitor／test_framework_worker_activity／test_framework_assistant_stream／test_redis_vector_store／test_memory_vector_replica／test_memory_vector_rebuild／test_memory_vector_retrieval／test_live_compaction_ownership／test_framework_observation_projection／test_live_redis_vector_activation／test_live_vector_rebuild_task_pipeline，均为tests/下同名.py完整文件。六flags为RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS，值均1。新静态五项同前重新执行全部exit0；首静态／hash／清单分别保留static-first.json／consumer-source-first.json／graph-resource-*-first.json，旧失败没有被最终路径覆盖。
+
+### §277 最终完整消费者、迁移与资源审计
+
+上述27完整模块命令实际exit0：**480 passed／734.26秒**、无skip／deselect／警告（JUnit包含session hooks计734.997秒）。按命令顺序逐模块23／27／30／24／31／35／31／11／24／5／7／5／1／11／46／3／21／25／14／19／2／9／9／33／32／1／1；新23回执和原30补偿并发、31应用、31原job、46迁移均完整执行，当前真实PG双会话ANN根因样本与三个副本强杀窗口（原发送前／写后、新确认提交后）均在范围内。480不与初86／20／58等重叠结果相加；首476＋1失败、21＋1未到窗口、所有目标红测继续保留。官方框架／固定SDK＋本地HTTP、真实PG／Redis和独立process均按各fixture原范围运行；不将单元替身、4096维组件、本地HTTP拼称真实供应商或完整领域Runner产品验收。
+
+最终audit.py实际exit0：14文件与consumer-source-before完全一致，自有embedding_receipt／case_apply／case_observe／ownership表、migration schema、case触发器函数、所列五类Redis前缀／副本FT索引计数均0；52个图harness实际捕获身份下无残留，宽清单与开始206表／1schema／42key完全一致。未知归属对象保留，无全库零遗留结论。Python进程为空，Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍原ID、Running约45小时，无启停；v3草稿hash保持`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。audit.json保留13份XML、hash、逐模块结果、清理及原清单边界；诊断脚本／日志不提交。
+
+14文件compileall、pip check（No broken requirements found）、新repair CLI --help、Alembic heads（20261112_0008）及diff-check实际exit0，完整输出在static.json。ruff／mypy未安装未运行，全量前后端／部署构建、真实供应商及其它领域Runner验收未跑。升级要求是新增nullable vector_replica列；老表仍可只读，维护写者缺列会在副本发送前失败，需要正常schema迁移；本轮只在隔离测试schema执行0008，不对共享业务表执行upgrade，不启新路由／服务或付费调用。尚未证实先前强杀25秒未到窗口的具体环境原因，后续两完整消费者均实测通过且保留阶段诊断，不将偶发窗口失败从历史删除。
+
+交付映射：v4 A3／§10.1／证明仅授对应权限 → §277 → replica target／intent／receipt schema、原job可选字段及共同解析、原PG唯一来源／回执事务、正常／维护统一publisher与CLI／readonly消费方、0008迁移、23新回执与ANN两真实样本及原测试契约同步 → 发送前意图两红、readonly十红、重算身份两红、首完整ANN实错及受控两红、目标中途改变红、58根因矩阵、480完整消费者、静态／冻结hash／限界资源审计 → 实现commit待回填。只追加副本意图和历史确认，不将其当作当前目标／检索可见性或原job结算证明。下一实际子步继续原job允许的结算资格与回执，不重置原终态、不重跑pipeline；完整A3、unknown供应商查询、其它资源／Runner、逐模式与E4保留，goal继续active。全项目剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。

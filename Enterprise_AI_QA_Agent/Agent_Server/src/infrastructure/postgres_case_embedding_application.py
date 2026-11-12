@@ -107,6 +107,10 @@ class PostgresCaseEmbeddingApplication:
             case_id=row["case_id"], case_version_id=row["case_version_id"])
         operation = jobs._operation(row)
         proof = jobs._application(row, operation)
+        replica = jobs._replica(row, proof)
+        if replica is not None:
+            values.update(replica_recorded=True, replica_status=replica.status,
+                replica_operation_id=replica.replica_operation_id)
         if operation is None:
             return CaseEmbeddingReconciliation(**values, status="not_recorded", reason_code="provider_not_recorded")
         values.update(provider_recorded=True, operation_id=operation.operation_id, provider_status=operation.status,
