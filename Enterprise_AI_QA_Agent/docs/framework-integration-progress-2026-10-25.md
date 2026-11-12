@@ -14154,3 +14154,7 @@ TDD `read-only-red.xml` **2 failed／10.98秒**，真实PG样本缺reconcile_app
 audit.json核8文件与consumer-source-before一致，逐XML保留六份结果；自有embedding_receipt／case_apply／case_observe表、migration schema、trigger函数、两个测试前缀Redis键和自有FT索引均零遗留，Python进程为空。共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09`仍Running约43小时，无启停；原v3草稿hash仍 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，草稿和日志不提交。8文件compileall、pip check（No broken requirements found）、新CLI --help、diff-check均exit0（static.json）；ruff/mypy缺失未运行，全量前后端／部署构建未跑。
 
 交付映射：v4 A3／§10.1 → §274 → safe观察DTO／原PG端口／原job读者／共享来源和postimage校验／独立CLI／新24项及route-controls → 两缺端口／CLI红、重算proof与写者重入两红、287完整消费者和只读／隐私／单快照证据、静态／hash／清理 → 实现commit待回填。此子步没有新增写格式、模型调用／重发或补偿权限。下一步仍需按精确原completed响应、复用唯一UPSERT建立受限应用入口及补偿结果，再处理副本／其它资源／Runner；unknown和无原件仍先对账，不以only-read命令宣布完整A3或全系统完成。整体goal active，剩余粗估仍4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §274 提交后闭环
+
+11个本轮相关文件已实际提交 `70db09f6e`（`【feat】只读对账用例向量并统一原响应校验`）。提交前核status／完整diff／精确暂存和cached diff-check；提交后仍仅原v3草稿及日志未提交，不推送／建PR。本段只回填commit。287完整回归、初32＋1skip与真实重算proof失败均保持原证据范围，旧格式只读不建表／不合成原件。已知响应补偿及完整A3／逐模式／E4仍未完成，整体goal继续active，下一步接入原completed响应的受限应用入口；全项目仍粗估4–8周有效开发与验收，外部等待另计。
