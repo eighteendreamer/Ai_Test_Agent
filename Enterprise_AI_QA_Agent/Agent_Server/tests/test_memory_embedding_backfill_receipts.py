@@ -552,3 +552,191 @@ async def test_backfill_reconciliation_rejects_invalid_original_without_overwrit
     with pytest.raises(ValueError, match="index differs"):
         await h.store.reconcile_embedding_backfill(operation.operation_id)
     assert physical_backfill_rows(h) == before
+
+
+def maintenance_environment(h):
+    environment = {**os.environ, "DATABASE__POSTGRES_MEMORY_TABLE": h.settings.database.postgres_memory_table,
+        "DATABASE__MYSQL_PORT": "1", "PYTHONIOENCODING": "utf-8"}
+    for key in ("host", "port", "user", "password", "database"):
+        environment["DATABASE__POSTGRES_" + key.upper()] = str(getattr(h.settings.database, "postgres_" + key))
+    return environment
+
+
+async def apply_receipt_cli(h, operation_id, *, execute=False):
+    command = [sys.executable, "-m", "src.cli.apply_memory_embedding_receipt", "--operation-id", operation_id]
+    if execute:
+        command.append("--execute")
+    return await asyncio.to_thread(subprocess.run, command, env=maintenance_environment(h),
+        capture_output=True, text=True, encoding="utf-8", timeout=30)
+
+
+async def save_response_before_application(h, monkeypatch):
+    point = await h.store.write(MemoryWriteRequest(content="private-compensation-source"))
+    provider = Provider()
+
+    def fail_application(*_args, **_kwargs):
+        raise ConnectionError("response saved; application not committed")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(h.store, "_update_embeddings_sync", fail_application)
+        with pytest.raises(ConnectionError):
+            await MemoryRuntimeService(h.store, embedding_runtime_service=provider).backfill_missing_embeddings(execute=True)
+    receipt = await h.store.get_embedding_backfill_operation(backfill_operation_id(point.id, point.updated_at))
+    assert receipt.status == "completed" and receipt.applied_at is None
+    assert len(provider.calls) == 1 and await h.store.get_vector_record(point.id) is None
+    return point, receipt, provider
+
+
+@pytest.mark.asyncio
+async def test_saved_response_compensation_cli_previews_then_applies_without_a_provider(memory_backfill, monkeypatch):
+    h = memory_backfill
+    point, receipt, provider = await save_response_before_application(h, monkeypatch)
+    before = physical_backfill_rows(h)
+    preview = await apply_receipt_cli(h, receipt.operation_id)
+    assert preview.returncode == 0, (preview.stdout, preview.stderr)
+    report = json.loads(preview.stdout)
+    assert report["execute"] is False and report["updated"] == 0
+    assert report["observation"]["status"] == "response_saved"
+    assert physical_backfill_rows(h) == before
+    applied = await apply_receipt_cli(h, receipt.operation_id, execute=True)
+    assert applied.returncode == 0, (applied.stdout, applied.stderr)
+    report = json.loads(applied.stdout)
+    assert report["execute"] is True and report["updated"] == 1
+    assert report["observation"]["status"] == "applied"
+    assert (await h.store.get_vector_record(point.id)).embedding == receipt.response.vector
+    after = physical_backfill_rows(h)
+    repeated = await apply_receipt_cli(h, receipt.operation_id, execute=True)
+    assert repeated.returncode == 0 and json.loads(repeated.stdout)["updated"] == 0
+    assert physical_backfill_rows(h) == after and len(provider.calls) == 1
+    for result in (preview, applied, repeated):
+        assert "private-compensation-source" not in result.stdout + result.stderr
+        assert '"vector"' not in result.stdout and receipt.invocation_id not in result.stdout
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["invoking", "unknown", "unavailable"])
+async def test_noncompleted_receipt_is_rejected_by_authoritative_gate_before_response_access(memory_backfill, status):
+    h = memory_backfill
+    point = await h.store.write(MemoryWriteRequest(content="unknown-response-source"))
+    work, = await h.store.prepare_embedding_backfill([point])
+    receipt = work.operation
+    if status != "invoking":
+        receipt = receipt.model_copy(update={"status": status, "completed_at": datetime.now(timezone.utc)})
+        await h.store.record_embedding_backfill_outcomes([receipt])
+    before = physical_backfill_rows(h)
+    with pytest.raises(RuntimeError, match="no matching response"):
+        await h.store.apply_embedding_backfill([receipt])
+    rejected = await apply_receipt_cli(h, receipt.operation_id, execute=True)
+    assert rejected.returncode == 1 and "error_type=RuntimeError" in rejected.stderr
+    assert not rejected.stdout and "unknown-response-source" not in rejected.stderr
+    assert physical_backfill_rows(h) == before
+
+
+@pytest.mark.asyncio
+async def test_compensation_without_ledger_does_not_initialize_or_create_an_invocation(memory_backfill):
+    h = memory_backfill
+    point = await h.store.write(MemoryWriteRequest(content="unrecorded-source"))
+    operation_id = backfill_operation_id(point.id, point.updated_at)
+    before = physical_backfill_rows(h)
+    preview = await apply_receipt_cli(h, operation_id)
+    assert preview.returncode == 0 and json.loads(preview.stdout)["observation"]["status"] == "not_recorded"
+    execute = await apply_receipt_cli(h, operation_id, execute=True)
+    assert execute.returncode == 1 and "error_type=ValueError" in execute.stderr
+    assert not execute.stdout and physical_backfill_rows(h) == before
+    assert before[h.store._embedding_operations.table] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["revision", "content_without_revision", "deleted"])
+async def test_saved_response_compensation_rejects_source_drift_without_changes(memory_backfill, monkeypatch, change):
+    h = memory_backfill
+    point, receipt, provider = await save_response_before_application(h, monkeypatch)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        if change == "deleted":
+            statement = "DELETE FROM {table} WHERE id=%s"
+        elif change == "revision":
+            statement = "UPDATE {table} SET updated_at=updated_at+interval '1 second' WHERE id=%s"
+        else:
+            statement = "UPDATE {table} SET content='changed source' WHERE id=%s"
+        cur.execute(statement.format(table=h.settings.database.postgres_memory_table), (point.id,))
+    before = physical_backfill_rows(h)
+    rejected = await apply_receipt_cli(h, receipt.operation_id, execute=True)
+    assert rejected.returncode == 1 and "error_type=MemoryBackfillSourceChanged" in rejected.stderr
+    assert not rejected.stdout and "private-compensation-source" not in rejected.stderr
+    assert physical_backfill_rows(h) == before and len(provider.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_concurrent_compensation_cli_applies_one_saved_response_once(memory_backfill, monkeypatch):
+    h = memory_backfill
+    point, receipt, provider = await save_response_before_application(h, monkeypatch)
+    results = await asyncio.gather(*(apply_receipt_cli(h, receipt.operation_id, execute=True) for _ in range(2)))
+    assert all(result.returncode == 0 for result in results), [(result.stdout, result.stderr) for result in results]
+    assert sorted(json.loads(result.stdout)["updated"] for result in results) == [0, 1]
+    assert all(json.loads(result.stdout)["observation"]["status"] == "applied" for result in results)
+    assert (await h.store.get_vector_record(point.id)).embedding == receipt.response.vector
+    assert len(provider.calls) == 1
+
+
+def apply_receipt_process(settings_data, operation_id, window, entered):
+    from src.cli import apply_memory_embedding_receipt as command
+    from src.infrastructure.postgres_memory_embedding_operations import PostgresMemoryEmbeddingOperations
+
+    command.get_settings = lambda: Settings.model_validate(settings_data)
+    blocked = multiprocessing.Event()
+    if window == "before_commit":
+        record = PostgresMemoryEmbeddingOperations.record_applied
+
+        def hold_transaction(self, cur, operations):
+            record(self, cur, operations)
+            entered.set()
+            assert blocked.wait(90), "compensation transaction gate was not killed"
+
+        PostgresMemoryEmbeddingOperations.record_applied = hold_transaction
+    else:
+        update = PostgresVectorMemoryStore._update_embeddings_sync
+
+        def lose_ack(self, *args, **kwargs):
+            result = update(self, *args, **kwargs)
+            entered.set()
+            assert blocked.wait(90), "compensation commit gate was not killed"
+            return result
+
+        PostgresVectorMemoryStore._update_embeddings_sync = lose_ack
+    asyncio.run(command._run(SimpleNamespace(operation_id=operation_id, execute=True)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", ["before_commit", "after_commit"])
+async def test_compensation_strong_kill_reuses_original_response_and_atomic_row_receipt(memory_backfill, monkeypatch, window):
+    h = memory_backfill
+    point, receipt, provider = await save_response_before_application(h, monkeypatch)
+    ctx = multiprocessing.get_context("spawn")
+    entered = ctx.Event()
+    child = ctx.Process(target=apply_receipt_process, args=(h.settings.model_dump(mode="json"), receipt.operation_id, window, entered))
+    child.start()
+    try:
+        assert await asyncio.to_thread(entered.wait, 35), "compensation process did not reach its SQL boundary"
+        child.kill()
+        await asyncio.to_thread(child.join, 10)
+        assert child.exitcode is not None and child.exitcode != 0
+        observed = await h.store.get_embedding_backfill_operation(receipt.operation_id)
+        assert observed.response == receipt.response
+        if window == "before_commit":
+            assert observed == receipt and await h.store.get_vector_record(point.id) is None
+        else:
+            assert observed.applied_at is not None and observed.applied_row_sha256
+            assert (await h.store.get_vector_record(point.id)).embedding == receipt.response.vector
+        before = physical_backfill_rows(h)
+        restored = await apply_receipt_cli(h, receipt.operation_id, execute=True)
+        assert restored.returncode == 0, (restored.stdout, restored.stderr)
+        assert json.loads(restored.stdout)["updated"] == int(window == "before_commit")
+        assert json.loads(restored.stdout)["observation"]["status"] == "applied"
+        if window == "after_commit":
+            assert physical_backfill_rows(h) == before
+        assert len(provider.calls) == 1
+    finally:
+        if child.is_alive():
+            child.kill()
+        await asyncio.to_thread(child.join, 10)
+        child.close()

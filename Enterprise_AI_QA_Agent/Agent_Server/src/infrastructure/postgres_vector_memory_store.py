@@ -280,9 +280,10 @@ class PostgresVectorMemoryStore:
         return report
 
     async def apply_embedding_backfill(self, operations):
-        items = [(operation.memory_id, operation.response.vector, operation.response.metadata()) for operation in operations]
         try:
-            updated = await asyncio.to_thread(self._update_embeddings_sync, items, operations)
+            # The existing locked response gate constructs vectors from the
+            # authoritative receipt; do not access caller material before it.
+            updated = await asyncio.to_thread(self._update_embeddings_sync, [], operations)
             for operation in operations:
                 LOGGER.info("memory_embedding_backfill_application_observed", extra={
                     "memory_id": operation.memory_id, "operation_id": operation.operation_id, "status": "completed",
@@ -684,7 +685,7 @@ class PostgresVectorMemoryStore:
         items: list[tuple[str, list[float], dict]],
         backfill_operations=None,
     ) -> int:
-        if not items:
+        if not items and not backfill_operations:
             return 0
         with self._connect() as conn:
             with conn.cursor() as cur:

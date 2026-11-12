@@ -885,6 +885,23 @@ not_recorded，不能当作从未发送；applied 必须核原物理摘要，响
 不忽略结果或自动重试。§264 原None失败未保存wire，RESP2／3各150次有界删除重建未
 再现；四个受控形状测试只证明诊断和隐私，不是该历史wire的根因证明，原失败仍待查。
 
+§267 提供精确 operation ID 的已保存响应补偿，仍从 `Agent_Server` 运行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.apply_memory_embedding_receipt --operation-id <原operation-id>
+# 明确执行同一已保存响应的应用：在上条命令追加 --execute
+```
+
+默认只调用原单快照对账；`--execute` 读取原receipt，再交原 `apply_embedding_backfill`。
+只有原行锁事务中的 `require_apply` 可核准：原completed响应精确相等、源revision／摘要
+未变且无向量，或已应用的物理行摘要仍一致。向量构造放在此校验之后，invoking／unknown／
+unavailable 不访问空response，也不能绕过权威校验。无记录／源漂移／源缺失／原件冲突
+拒绝且不初始化ledger。应用仍由原唯一向量UPDATE与applied proof同事务完成；重复／并发
+执行只允许一次实际更新，SQL提交后ACK未知也只核原回执。命令无需provider或MySQL模型
+配置、不写Redis／新Task／framework stage或正式结果、不调用initializer。它是明确执行
+已知响应的维护工具，不提供unknown重试／供应商查询，也不代替部署权限、双制品E4或
+完整A3验收。提交前／后两窗口强杀与独立CLI恢复的实际证据见§267。
+
 ### 正式 case 失租后的仅结算后继准入（v4 E／§12.1；内部显式端口）
 
 `ControlledCaseSettlements.ensure_recovery(delivery, capabilities=...)` 复用 §199–200

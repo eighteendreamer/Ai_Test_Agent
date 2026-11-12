@@ -13906,3 +13906,27 @@ TDD：`python -m pytest tests/test_redis_vector_store.py -k incomplete_distance 
 完整activity补验：`$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_worker_activity.py -q -rs --tb=short --junitxml=.codex-logs/d266/activity-live.xml` 实际 **25 passed／69.13秒**、无skip／deselect；首次52通过包含该文件5个单元，不能再把52＋25当无重复总数。`post-run.json`保存诊断／首轮日志XML和3文件运行后SHA256，activity终态另有原XML。当前3文件定向compileall、pip check（No broken requirements found）、diff-check全exit0；ruff/mypy缺失未运行，全量构建未跑。
 
 交付映射：v4 A3／§10.1（无法复现先留可检索诊断）→ §266 → 原Redis search、统一formatter、原vector测试及route-controls → 有界现场300次无再现、4真实诊断红测、72完整vector/compaction、日志52通过/20skip与独立activity25通过、静态 → commit待回填。证据边界：真实服务验证不能证明原空值根因，受控响应只验证诊断；没有开启生产／升级／真实provider／共享服务启停，整体goal继续active。
+
+### §266 提交后闭环
+
+5个相关文件已提交 `c38e93420`（`【fix】保留Redis向量距离缺失的安全诊断`），提交前核status／完整diff／精确暂存与cached diff-check。原v3草稿和日志未提交，不推送／建PR。诊断已验证；原Redis None根因仍待捕获对应wire或可复现现场，不能把commit类型fix当作原缺陷已修复的证据。
+
+## §267 A3／H06／§10.1：已保存 backfill 响应的精确维护补偿
+
+续接§265 `a287f4ab5` 与§266 `c38e93420`。本步继续A3已知效果补偿，不用“只读对账”代替可执行出口。开始前读取原 `_update_embeddings_sync`／`PostgresMemoryEmbeddingOperations.require_apply`／回执协议、只读CLI与原rebuild维护CLI。参考位置 → 问题 → 采用方式：原maintenance completed response、唯一向量UPDATE与锁内proof → 原响应可复用但维护入口仍须经过普通backfill及provider配置，且应用端口在DB准入前读取caller空response → 独立精确operation ID的默认只读／显式execute CLI，读取原件后仅交同一个apply入口；向量构造完全留给原锁内准入之后，未另建恢复分支／调度或重复状态判断。
+
+真实红测 `compensation-red.xml` **4 failed／33 deselected／7.36秒**：一个独立CLI因模块不存在失败，invoking／unknown／unavailable三项各在原DB校验前AttributeError于response.vector，证明调用顺序缺口。将端口改为传原operations进同一 `_update_embeddings_sync`，原无工作return仅在items和operations均空时触发，原require_apply持行锁／回执锁后构造向量；普通update_embeddings路径不变。目标 `compensation-green.xml` **4 passed／33 deselected／8.89秒**。此修复不是给unknown加另一个if，权威状态／源／响应／已应用行始终只由原validator判定。
+
+新 `src.cli.apply_memory_embedding_receipt` 默认只复用原单快照对账；`--execute` 才按精确ID读原件并调用原apply，不初始化表／服务／模型配置、不调用provider、不写Redis或Task／framework stage／正式结果。输出安全观察和本次updated计数，错误只报操作与类型；read model的automatic_replay_allowed仍false，不授予新provider请求。无记录执行拒绝；未知／不可用／调用中交同一validator拒绝；已保存completed响应且源未变才可应用，重复已应用必须核原物理hash。
+
+扩展真实PG回执完整文件 `RUN_LIVE_POSTGRES_TESTS=1 python -m pytest tests/test_memory_embedding_backfill_receipts.py -q -rs --tb=short --junitxml=.codex-logs/d267/receipt-matrix.xml` 实际 **44 passed／52.88秒**，无skip／deselect；包含普通producer原三强杀、独立CLI预览不变／应用1／重复0、缺ledger不建表、unknown三状态execute拒绝、源revision／无revision正文漂移／删除、两个独立CLI并发sum(updated)=1。新增独立spawn补偿进程在SQL行与proof均写完但事务未提交时、以及原事务已提交但调用尚未返回时各强杀一次，再由真正新CLI进程执行；前者SQL回滚后应用1，后者核原applied行且updated0，provider原调用计数始终1。测试MySQL端口设1、输入输出不含正文／向量／nonce。它们是真实PG、独立producer／补偿／CLI进程＋受控provider，不是供应商端幂等或unknown恢复验收。
+
+随后启动其余12完整消费者文件，并在启动前保存5源码／测试SHA256；产品和测试不再修改，只补记录。最终结果、静态／资源审计和commit随后追加。§264 Redis None原根因、page／副本／资源／Runner、部署迁移／备份／双制品E4及逐模式质量仍保留；整体goal active，粗估仍4–8周有效开发与验收，外部等待另计。
+
+### §267 完整消费者、最终审计与交付范围
+
+Agent_Server中实际执行 `$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_memory_embedding_runtime.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_live_compaction_ownership.py tests/test_agent_task_monitor.py tests/test_embedding_runtime_cache.py tests/test_embedding_model_routing.py tests/test_test_case_embedding_pipeline.py tests/test_postgres_vector_memory_schema.py -q -rs --tb=short --junitxml=.codex-logs/d267/consumers.xml`，实际 **126 passed／88.37秒**，无skip／deselect；逐XML为12／2／9／9／3／13／33／21／5／7／11／1。与本步完整receipt44项为互不重叠的13模块170项，两批运行分别保留，不再叠加定向4或历史回归。官方框架／真实PG／Redis与受控provider证据范围按具体fixture区分，未跑应用投影／正式controlled两大文件或真实供应商，不把它们上轮绿色移作当前源码证明；本步正常Memory行写入 `_write_sync`／正式投影链未改。
+
+`final-audit.json`核5源码／测试与消费者前hash相同；当前定向compileall、pip check（No broken requirements found）、apply／reconcile两CLI的--help、diff-check全exit0。ruff/mypy缺失未运行，全量前后端／部署构建未跑。自有backfill_receipt表、§266自有probe index零遗留，Python／pytest进程为空；共享Memgraph `b307d38bb515`／bigdata-major `e09812135a09` ID与Running状态不变，无启停。v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，原草稿和日志不提交。
+
+交付映射：v4 A3／H06／§10.1 → §267 → 原PG应用准入顺序／精确维护CLI／完整回执测试／route-controls → 4真实红测、4目标绿、44完整回执（含两补偿强杀）＋126完整消费者、静态／清理 → commit提交后回填。已完成范围仅已知completed response的维护应用，未知provider效果仍不可重试；不补Redis或page请求、不改正式Task／原终态，完整A3／逐模式／E4仍未完成。下一实际实现继续page Memory稳定身份与未知效果，Redis安全诊断保留待再现证据，整体goal active，粗估仍4–8周有效开发与验收。
