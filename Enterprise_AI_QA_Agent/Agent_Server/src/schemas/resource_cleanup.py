@@ -3,9 +3,56 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator, model_serializer
+
+
+class ResourceCleanupClaim(BaseModel):
+    """One existing external operation, possibly reached by another delivery."""
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    status: Literal["started", "in_progress", "terminal"]
+    delivery_task_id: str = Field(min_length=1)
+    receipt_task_id: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def require_started_identity(self):
+        if self.status=="started" and self.receipt_task_id!=self.delivery_task_id:
+            raise ValueError("A cleanup alias cannot authorize a new external dispatch")
+        return self
+
+
+class ResourceCleanupTargetQueryRequest(BaseModel):
+    """Version 2 binds a failed original; version 1 keeps its exact old shape."""
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    schema_version: Literal[1, 2]
+    scope: Literal["resource_cleanup_target_query_only"]
+    method: Literal["docker_ps_all_full_id"]
+    lease: dict[str, Any]
+    lease_namespace: str = Field(min_length=1)
+    observer_worker_id: str = Field(min_length=1)
+    failure_receipt_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def explicit_version(cls, value):
+        if type(value) is not int:
+            raise ValueError("Cleanup query requires an explicit integer version")
+        return value
+
+    @model_validator(mode="after")
+    def require_scope(self):
+        if ((self.schema_version == 2) != (self.failure_receipt_sha256 is not None)
+                or "lease_token" in self.lease):
+            raise ValueError("Cleanup query scope differs from its original evidence")
+        return self
+
+    @model_serializer(mode="wrap")
+    def preserve_original_format(self, handler):
+        data = handler(self)
+        if self.schema_version == 1:
+            data.pop("failure_receipt_sha256", None)
+        return data
 
 
 class DockerResourceAbsenceObservation(BaseModel):
@@ -71,17 +118,21 @@ class ResourceCleanupReconciliation(BaseModel):
     schema_version: Literal[1] = 1
     scope: Literal["resource_cleanup_reconciliation_only"] = "resource_cleanup_reconciliation_only"
     task_id: str = Field(min_length=1)
+    receipt_task_id: str | None = Field(default=None, min_length=1)
     resource_id: str = Field(min_length=1)
     resource_type: str = Field(min_length=1)
     external_resource_id: str | None = None
     allocation_id: str | None = None
-    status: Literal["completed", "unknown", "drifted"]
+    status: Literal["completed", "unknown", "drifted", "observed_absent"]
     receipt_status: Literal["running", "completed", "skipped", "failed"] | None = None
     terminal_status: Literal["completed", "skipped"] | None = None
     attempts: StrictInt = Field(ge=0)
     worker_id: str | None = None
     error_type: str | None = None
     completed_at: datetime | None = None
+    target_query_id: str | None = Field(default=None, min_length=1)
+    target_observed_at: datetime | None = None
+    target_absence_scope: Literal["docker_container_absence_only"] | None = None
     reason_code: Literal[
         "receipt_missing",
         "receipt_running",
@@ -90,4 +141,19 @@ class ResourceCleanupReconciliation(BaseModel):
         "receipt_skipped",
         "receipt_identity_drift",
         "receipt_status_invalid",
+        "failed_receipt_target_absent",
+        "receipt_operation_ambiguous",
     ]
+
+    @model_validator(mode="after")
+    def require_target_scope(self):
+        proof=(self.target_query_id,self.target_observed_at,self.target_absence_scope)
+        if self.status=="observed_absent":
+            if (any(value is None for value in proof) or self.receipt_task_id is None
+                or self.receipt_status!="failed" or self.terminal_status is not None
+                or self.reason_code!="failed_receipt_target_absent"):
+                raise ValueError("Observed target absence has no coherent independent proof")
+            DockerResourceAbsenceObservation.require_timezone(self.target_observed_at)
+        elif any(value is not None for value in proof) or self.reason_code=="failed_receipt_target_absent":
+            raise ValueError("Cleanup target proof differs from its observation scope")
+        return self

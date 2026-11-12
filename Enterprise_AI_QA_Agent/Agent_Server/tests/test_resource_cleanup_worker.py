@@ -30,7 +30,7 @@ from src.core.config import get_settings
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.session import SessionStatus
-from src.schemas.resource_cleanup import DockerResourceAbsenceObservation, DockerResourceQueryObservation
+from src.schemas.resource_cleanup import DockerResourceAbsenceObservation, DockerResourceQueryObservation, ResourceCleanupClaim
 from src.runtime.session_resource_store import InMemorySessionResourceStore
 from src.schemas.session_resource import (
     SessionResourceKind,
@@ -45,13 +45,17 @@ class ReceiptStore:
         self.statuses = []
         self.running = False
 
-    async def begin(self, *args, **kwargs):
+    async def begin(self, task_id, *args, **kwargs):
+        def result(status):
+            return ResourceCleanupClaim(status=status,delivery_task_id=task_id,receipt_task_id=task_id)
         if self.statuses and self.statuses[-1] in {"completed", "skipped"}:
-            return "terminal"
+            return result("terminal")
+        if self.statuses and self.statuses[-1]=="failed":
+            return result("in_progress")
         if self.running:
-            return "in_progress"
+            return result("in_progress")
         self.running = True
-        return "started"
+        return result("started")
 
     async def finish(self, task_id, *, worker_id, status, error_type=None):
         self.statuses.append(status)
@@ -59,6 +63,7 @@ class ReceiptStore:
 
 
 class Manager:
+    namespace = "qa:test"
     def __init__(self):
         self.reconciled = 0
         self.finalized = []
@@ -252,8 +257,8 @@ async def test_cleanup_handler_does_not_call_external_adapter_for_in_progress_re
     calls = []
 
     class InProgressStore:
-        async def begin(self, *_args, **_kwargs):
-            return "in_progress"
+        async def begin(self, task_id, *_args, **_kwargs):
+            return ResourceCleanupClaim(status="in_progress",delivery_task_id=task_id,receipt_task_id=task_id)
 
         async def finish(self, *_args, **_kwargs):
             raise AssertionError("an in-progress receipt must not be finalized")
@@ -289,7 +294,8 @@ async def test_postgres_cleanup_begin_does_not_reclaim_running_receipt():
             store.begin(task_id, lease, worker_id="worker-a"),
             store.begin(task_id, lease, worker_id="worker-b"),
         )
-        assert sorted(results) == ["in_progress", "started"]
+        assert sorted(result.status for result in results) == ["in_progress", "started"]
+        assert all(result.delivery_task_id==task_id and result.receipt_task_id==task_id for result in results)
         result = await store.reconcile(task_id, lease)
         assert result.status == "unknown"
         assert result.reason_code == "receipt_running"
@@ -315,7 +321,8 @@ async def test_cleanup_delivery_cannot_reuse_another_resources_receipt(status):
         calls.append(lease.external_resource_id)
     manager = Manager()
     try:
-        assert await store.begin(task_id, original, worker_id="original") == "started"
+        claim=await store.begin(task_id, original, worker_id="original")
+        assert claim.status=="started" and claim.receipt_task_id==claim.delivery_task_id==task_id
         if status != "running":
             await store.finish(task_id, worker_id="original", status=status)
         before = await asyncio.to_thread(store._read_sync, task_id)
@@ -428,7 +435,8 @@ async def test_absence_receipt_commit_and_finalization_failures_never_repeat_cle
     async def uncertain_finalize(_lease):
         raise ConnectionError("injected Redis failure")
     try:
-        assert await store.begin(task_id, lease, worker_id="original-worker") == "started"
+        claim=await store.begin(task_id, lease, worker_id="original-worker")
+        assert claim.status=="started" and claim.receipt_task_id==claim.delivery_task_id==task_id
         if failure == "redis":
             manager.complete_cleanup = uncertain_finalize
         else:
@@ -511,7 +519,8 @@ async def test_concurrent_absence_settlements_preserve_one_receipt_and_original_
         assert row["record"]["absence_observation"] in [item.model_dump(mode="json") for item in observations]
         assert [record.message for record in caplog.records].count("resource_cleanup_absence_committed") == 1
         assert [record.message for record in caplog.records].count("resource_cleanup_absence_superseded") == 1
-        assert await store.begin(task_id, lease, worker_id="another-delivery") == "terminal"
+        claim=await store.begin(task_id, lease, worker_id="another-delivery")
+        assert claim.status=="terminal" and claim.receipt_task_id==claim.delivery_task_id==task_id
         assert await asyncio.to_thread(store._read_sync, task_id) == row
     finally:
         with postgres_connect(settings) as conn, conn.cursor() as cur:

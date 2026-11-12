@@ -130,7 +130,8 @@ class BrowserResourceManager:
         receipts = PostgresResourceCleanupStore(self._settings)
         deadline = asyncio.get_running_loop().time() + self._settings.orchestration.resource_browser_cleanup_timeout_seconds
         while asyncio.get_running_loop().time() < deadline:
-            if await receipts.completed(f"task_cleanup_{lease.lease_token}", allocation_id=allocation["allocation_id"]):
+            if await receipts.completed(f"task_cleanup_{lease.lease_token}", allocation_id=allocation["allocation_id"],
+                lease=lease,namespace=self._manager.namespace):
                 return
             await asyncio.sleep(.25)
         raise ResourceUnavailable("browser_cleanup_pending_on_owner_host")

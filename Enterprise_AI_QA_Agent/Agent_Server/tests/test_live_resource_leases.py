@@ -1355,7 +1355,8 @@ async def test_security_background_cancel_remains_unknown_until_real_deferred_cl
             payload = json.loads(deliveries[0][1]["payload"])
             cleanup_task_id = payload["task_id"]
             lease = ExpiredResourceLease.from_payload(payload)
-            assert await receipt_store.begin(cleanup_task_id, lease, worker_id="original-cleanup-worker") == "started"
+            claim=await receipt_store.begin(cleanup_task_id, lease, worker_id="original-cleanup-worker")
+            assert claim.status=="started" and claim.receipt_task_id==claim.delivery_task_id==cleanup_task_id
             interrupted = []
             if cleanup_failure == "kill_during_query":
                 context = multiprocessing.get_context("spawn")
@@ -2027,7 +2028,9 @@ async def test_quota_reconciliation_counts_active_and_unreaped_owners(manager):
 
 
 @pytest.mark.asyncio
-async def test_cleanup_pending_recovery_retry_and_dead_letter(manager):
+async def test_failed_cleanup_redelivery_stays_pending_without_repeating_external_command(manager):
+    if os.environ.get("RUN_LIVE_POSTGRES_TESTS")!="1":
+        pytest.skip("requires real PostgreSQL cleanup receipt")
     m, resource_id = manager
     lease = await m.acquire(resource_type="docker", resource_id=resource_id,
                             worker_id="creator", lease_seconds=10)
@@ -2036,12 +2039,17 @@ async def test_cleanup_pending_recovery_retry_and_dead_letter(manager):
     await m.reap_expired()
     queue = RedisTaskQueue(get_settings().database.redis_url,
                            stream=m._cleanup_stream, group="cleanup-test")
+    settings=get_settings().model_copy(deep=True)
+    settings.database.postgres_resource_cleanup_table="cleanup_failure_"+uuid4().hex[:12]
+    store=PostgresResourceCleanupStore(settings)
+    await store.initialize()
+    calls=[]
     await queue.connect()
     try:
         # Delivery disappears with its consumer before ACK; another worker must reclaim it.
         assert len(await queue.consume(consumer="crashed", block_ms=0)) == 1
-        store = ReceiptStore()
         async def unavailable(_lease):
+            calls.append(_lease.external_resource_id)
             raise ConnectionError("Docker daemon unavailable")
         worker = RedisTaskWorker(queue, consumer="replacement", block_ms=0,
             handler=ResourceCleanupTaskHandler(store, {"docker": unavailable}, manager=m),
@@ -2051,15 +2059,19 @@ async def test_cleanup_pending_recovery_retry_and_dead_letter(manager):
         for _ in range(10):
             await asyncio.sleep(.03)
             await worker.run_once()
-            if await queue._client.xlen(f"{queue.stream}:dead_letter"):
-                break
-        assert await queue._client.xlen(f"{queue.stream}:dead_letter") == 1
-        assert not await queue.pending()
-        assert store.statuses == ["failed", "failed"]
+        assert await queue._client.xlen(f"{queue.stream}:dead_letter") == 0
+        assert len(await queue.pending())==1 and calls==["a"*64]
+        with postgres_connect(settings) as conn,conn.cursor() as cur:
+            cur.execute(sql.SQL("SELECT status,attempts FROM {}").format(store._table))
+            receipts=cur.fetchall()
+        assert len(receipts)==1 and receipts[0]["status"]=="failed" and receipts[0]["attempts"]==1
         assert (await m.usage_snapshot())["global:all"] == 1
         assert len(await m.list_cleanup_pending()) == 1
     finally:
         await queue.close()
+        with postgres_connect(settings) as conn,conn.cursor() as cur:
+            for table in (store._queries,store._table):
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(table))
 
 
 @pytest.mark.skipif(
