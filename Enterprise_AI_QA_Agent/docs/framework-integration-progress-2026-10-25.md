@@ -14899,3 +14899,20 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 ### §294 交付映射与剩余
 
 v4 A3／§10.1／§10.2／§11／H06 → §294 → 原Browser scope ACK-loss live测试 → 即时unknown真实证据、三条测试身份失败诊断、修正后14 passed → 测试／记录commit `d360cd6b5`（`【test】验证浏览器关闭回执丢失后的恢复`）。不能据此关闭所有scope ACK、projection/result commit、旧PEL、多服务重启、其它OS、其它资源／Runner、完整A3、B/C、逐模式D/E或F/E4出口；整体goal仍active，全项目剩余粗估4–8周有效开发与验收，环境及授权等待另计。
+
+## 295. v4 P0／§8.3／§15：当前源码审批原生messages比较复验
+
+回查发现v4 §2.2仍写“根因未复现或确定”，这是2026-10-27方案的当时快照；实施记录§54已保存后续真实复现、固定版本根因及修复，根因是并行Delta writes按task_id/hash顺序回放而非原task_path顺序。实现提交为 `449746190`（`【fix】按任务路径恢复原生终态消息顺序`）。不改写v4历史快照，也不据§54历史绿数替代当前源码验证；本节登记当前新环境复验及与方案快照的差异。
+
+依据与复用：§54 `PathOrderedPostgresSaver` 对固定官方SQL行带出原task_path／idx，按 LangGraph 1.2.12 `pregel/_algo.py::apply_writes` 的顺序排序后仍交给官方 `BaseCheckpointSaver`／`DeltaChannel`，不在终态比较器中忽略messages或自拼Delta。当前解释器 `E:/MiniConda3/envs/Agent/python.exe` 的实际发行版本为 langgraph `1.2.12`、langgraph-checkpoint-postgres `3.1.2`、deepagents `0.7.13`、langchain-core `1.6.10`；无依赖变更。
+
+当前工作目录 `Agent_Server`，`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`PYTHONIOENCODING=utf-8`，运行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_delta_replay_order.py tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling -q -x -rs --tb=short
+# 13 passed，257.39 秒，exit 0，无skip/deselect
+```
+
+覆盖完整 Delta path/task_id/numeric-index顺序、snapshot seed、pending writes／list、旁支排除、图返回与官方持久回读一致，以及审批恢复函数当前 `approved/denied × after_native/after_applied × none/reconcile_before_commit/reconcile_after_commit` 六参数。最初失败的单一历史nodeid `[reconcile_after_commit]` 已不再是当前参数形式，故按整个函数完整运行，没有丢弃原失败类别或只挑历史分支。当前六参数均通过，messages仍按原生字段严格比较；本次是 P0 当前专项复验，不是完整审批／恢复消费矩阵、全H01–H12、供应商签名或E3/E4验收。原root cause与旧失败保留在§54；v4 §2.2文字差异不覆盖。
+
+交付映射：v4 P0／§8.3／§15 → §54根因与修复提交`449746190`、当前复验§295 → `path_ordered_postgres_saver.py`、Delta顺序及审批独立Worker真实PG／Redis测试 → 当前13 passed／无skip、固定版本实测 → 本节文档提交待回填。P0当前样本已复验通过；完整相关审批消费者矩阵尚未在这轮重跑，整体goal仍active。
