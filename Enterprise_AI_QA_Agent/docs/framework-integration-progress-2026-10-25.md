@@ -15051,3 +15051,7 @@ Agent_Server下，`E:/MiniConda3/envs/Agent/python.exe`，实际设RUN_LIVE_POST
 `.codex-logs/d299/verify.py`实际exit0：16份源码／测试hash与运行前一致，全部public表名和FT索引清单前后相同，Memory副本表／本步测试函数0，六类共享原件及未知Stream摘要与§298现场一致，v3草稿hash不变。最终compileall、pip check（No broken requirements found）、git diff-check与CLI --help通过；ruff／mypy仍未安装未运行。诊断与XML不提交。
 
 交付映射：v4 A3／H06／§10.1–10.2 → §299 → 原PG分类器的内部snapshot／原配置Redis target延迟解析、诊断服务与安全外层观察、新CLI flag、15实库／故障样本及route-controls → 新行为2红、29绿、首矩阵59绿2测试构造失败、修正61绿、最终339完整消费者／16hash／资源审计 → 实现commit待回填。默认历史命令保留原输出，显式目标观察只读取，不产生持久查询／修复或结算权限。完整A3及B/C/D/E/F／供应商／Runner／部署与备份恢复出口仍待，整体goal active。
+
+### §299 提交后闭环
+
+本步10个相关文件实际提交`94cf263e4`（`【feat】按原Memory副本身份观察当前Redis目标`）。提交前status、cached diff-check和精确名单／diff已检查；提交后`.codex-logs/d299/post_commit.py`实际exit0，16份源码／测试hash与339项运行前相同，HEAD归档文本与测试源码对应（仅Git换行规范化）。仍只有原v3草稿和本地诊断未提交，无推送／PR。后续补偿必须重新核对原operation／source／target并复用现有唯一发布链，不能把只读报告当持久执行许可。完整goal继续active；全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
