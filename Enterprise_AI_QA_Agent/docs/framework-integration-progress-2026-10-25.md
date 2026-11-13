@@ -14791,4 +14791,4 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 
 ### §290 提交后闭环
 
-本子步15个相关代码／迁移／测试文件已实际提交`fcf8cc364`（`【feat】持久化浏览器创建作用域并保留关闭事实`）。提交前已检查精确staged name list、cached diff-check与stat；暂存审计脚本在提交前因相对诊断目录解析失败未写出，未把它冒称成功，随后`post_commit.py`从Agent_Server正确目录实际exit0：79文件hash保持当前测试源码，HEAD `fcf8cc364649ebbec5ae4ad1ea872880a585f037`与测试源码逐字匹配。原v3草稿、诊断日志未暂存／未推送。§290文档本段尚待单独记录提交；当前完整goal active，未将作用域closed或750通过升级为完整A3／全系统完成。
+本子步15个相关代码／迁移／测试文件已实际提交`fcf8cc364`（`【feat】持久化浏览器创建作用域并保留关闭事实`）。提交前已检查精确staged name list、cached diff-check与stat；暂存审计脚本在提交前因相对诊断目录解析失败未写出，未把它冒称成功，随后`post_commit.py`从Agent_Server正确目录实际exit0：79文件hash保持当前测试源码，HEAD `fcf8cc364649ebbec5ae4ad1ea872880a585f037`与测试源码逐字匹配。原v3草稿、诊断日志未暂存／未推送。§290记录已单独提交`2bd9bbe4c`（`【docs】闭环记录原生创建作用域与未知回执边界`）；当前完整goal active，未将作用域closed或750通过升级为完整A3／全系统完成。
