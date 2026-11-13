@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前子步（2026-11-14，§311）：§307–308的429项回归与Memory修复已提交2a6765c94；§309服务重建／legacy夹层107项已提交4d8dc178b；§310公共H09–H12回归已提交9cdcb84c，跳过项与完整conformance缺口保留。§311修复合法UTF-8跨64 KiB采样边界误拒，先15条目标红测，再六完整消费者309 passed及15份源码／资源审计通过，当前待精确四文件提交。实际命令、失败、证据等级及剩余出口见末节。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
+**当前子步（2026-11-14，§312）：§307–308的429项回归与Memory修复已提交2a6765c94；§309服务重建／legacy夹层107项已提交4d8dc178b；§310公共H09–H12回归已提交9cdcb84c，历史跳过项保留。§311合法UTF-8跨采样边界修复已提交9f56fe39c，六完整消费者309项及15hash／资源审计通过。§312补固定版官方saver源17hash、六能力66断言与缺Delta负对照；完整入口／fence／Delta三个模块23项及10项目hash／17官方hash／资源审计通过，当前待四文件提交。实际命令、失败与剩余出口见末节。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
 
 **历史页首快照（截至§221，原结果保留）：§219 正式后继状态材料仍为未提交草稿，44项专项通过，但33文件消费者回归实际3 failed／1699 passed。§221 带实际formatter的三文件诊断再现1 failed／195 passed／1 setup error：原Worker事件序号3→4，时间倒退76.757毫秒；另有正式RunItem租约失效，尚无同源证据。写入侧有界取证未复现，不能据定点绿色关闭风险；本步仅补租约拒绝原始到期值诊断，不改校验／时间／租约。§219仍为pre-repark，不释放B、不让A领取；重新停车、完整多步继续、后继结果／唯一结算及独立强杀仍待后续。§215两项账本风险独立保留。完整v4及H01–H12／E3／E4范围不缩减，生产默认关闭，整体goal active。**
 
@@ -15386,3 +15386,36 @@ TDD与真实失败记录保留在`.codex-logs/b309`：第一次真实目标因�
 终态probe和独立XML／hash核对均实际exit0：309项无失败／错误／跳过，15份源码／测试hash与运行前一致；所查public表、函数、非pg schema清单、FT索引和共享业务原件／unknown Stream摘要前后一致，v3草稿SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。只证明该审计范围，没有清理旧未知资源。当前源码`compileall -q src tests`、`pip check`（No broken requirements found）和`git diff --check`均exit0；ruff／mypy未安装未运行，未安装依赖。
 
 全局核对backend构造／日志引用，唯一生产消费方仍是`runtime_adapter`；正常图与researcher复用同一backend，schema／API／DTO无变化。交付映射：v4 D／§12.2、H11 → §311 → 有界采样与严格增量UTF-8分类、固定分类日志、真实文件／图／SDK／子图样本及运维契约 → 15条目标红测、有界I/O有效红测、最终309绿及15hash／限界资源审计 → 待本轮四文件commit回填。原v3草稿和全部诊断继续排除。完整D质量基线、真实供应商、完整H12 conformance与备份恢复、模式E3/E4及其余阶段出口保留，goal active；全项目粗估仍4–8周有效开发与验收，外部等待另计。
+
+### §311 提交后闭环
+
+四个相关文件实际提交`9f56fe39c`（`【fix】保留跨采样边界的UTF8代码证据`），提交前status、cached diff-check及精确清单已核对。提交后独立对照15份受测源码／测试：当前字节hash与309项运行前一致，HEAD文本与实际受测文件一致（仅Git CRLF规范化）。v3草稿和全部诊断仍未暂存，未推送／建PR。本步只收口采样误拒，下一子步补官方固定版本saver conformance，完整目标继续active。
+
+## 312. C／H12：固定版官方 saver conformance 与缺能力负对照
+
+续接`9f56fe39c`。§310的214项没有运行官方完整conformance，不能用项目自有fence／Delta用例替代该出口。本步没有生产修改，复用当前DeepAgentCheckpointProvider／ThreadedPostgresSaver及官方祖先遍历适配器，增加可重复执行的测试入口，不开放runtime owner管理权限。
+
+参考位置 → 问题 → 本项目采用：官方`langchain-ai/langgraph`的`checkpointpostgres==3.1.2`固定标签（commit `fde3068970679184b68d3d068a92c83c966a4888`）中`libs/checkpoint-postgres/tests/test_conformance_delta.py`、`libs/checkpoint-conformance/{README.md,langgraph/checkpoint/conformance/validate.py,capabilities.py,spec/*}` → 项目只跑过局部消费者，没有官方契约全量结果，且官方FULL只针对检测到的能力 → 使用相同标签原样conformance源0.0.2及官方validate，不复制／改写官方断言；测试在外部源码路径上核对17份Python源码hash并逐能力冻结预期数量。采用项目已有真实PG隔离schema／provider生命周期与官方checkpointer_test factory，九种能力每次各用新UUID schema，退出后仅清理刚创建的schema。没有安装conformance依赖、升级SDK或修改业务schema。
+
+查证过程保留：GitHub API查询遭403 rate limit，改用只读git ls-remote与固定标签sparse clone获得准确revision；一次raw源码打印因Windows GBK不支持README字符而失败，未执行该输出。真实固定源码及完整stdout／XML在`.codex-logs/d315`，没有以main／最新版行为替代当前事实。
+
+首次私有诊断`official-first.xml`实际 **1 passed／11.53秒**，其中官方put17／put_writes10／get_tuple10／list16／delete_thread5／Delta8共 **66断言通过**。三种可选扩展delete_for_runs／copy_thread／prune未实现，官方各记1个能力skip；这三个不是通过，也不补加生产能力。运行时删除／setup继续用原fence测试拒绝。
+
+TDD针对本步验收草稿的实质缺口：只使用官方`passed_all_base()/passed_all()`时，真实移除测试类的异步Delta读者后，剩余五能力58断言通过，官方仍报告FULL，草稿错误放行。`gate-red.xml`实际 **1 failed／1 passed／11.89秒**，目标负对照`DID NOT RAISE AssertionError`，不是生产saver缺失Delta。最小修复只在测试验收断言中逐项要求六能力与精确断言数量／0失败／0跳过，并显式保留三个未实现扩展；原官方suite完全不改。`gate-green.xml`实际 **2 passed／9.68秒**，包含66正例及真实缺Delta的58断言负对照，不把后者算成生产66再次通过。
+
+目标绿测的只读probe确认10份项目源码／测试和17份官方源码hash前后相同，所查public表／函数／非pg schema／FT索引／共享原件及unknown Stream摘要不变，匹配§311资源终态；v3草稿hash不变。当前已开始官方入口＋完整fence＋完整Delta三个模块消费者回归，终态、静态检查与commit随后追加。待提交范围仅新测试、测试白名单、route-controls和本实施记录；其余D质量集、真实供应商／对象存储／领域Runner、备份恢复、双制品／E4及完整v4其余出口仍保留，goal active；全项目粗估4–8周有效开发与验收，环境／授权等待另计。
+
+### §312 最终消费者、审计与交付映射
+
+实际在`Agent_Server`设置`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=$PWD/.codex-logs/d315/upstream`、`PYTHONPATH=$PWD/.codex-logs/d315;$PWD`及诊断标签`CONFORMANCE_AUDIT_LABEL=consumers`，执行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_framework_saver_conformance.py tests/test_framework_checkpoint_fencing.py tests/test_framework_delta_replay_order.py -q -rs --tb=short --junitxml=.codex-logs/d315/consumers.xml
+# 23 passed／56.26秒／exit0，无pytest skip／deselect／warning
+```
+
+三个完整模块分别2／14／7。官方入口正例实际执行66个官方断言，负对照另运行58个基础断言后由项目测试拒绝缺Delta；这些是两个pytest item内部执行，不将66或58与23直接累加。官方正例三种可选扩展仍各记1能力skip，明确未实现，不把“无pytest skip”描述成九能力全部通过。fence14与Delta7使用真实PG／Redis验证owner失租／替换／事务回滚、运行时删除／setup拒绝、官方审批恢复及Delta谱系与并行顺序；不是备份恢复或部署演练。
+
+终态probe和独立XML／hash检查实际exit0：10份项目源码／测试与17份官方源码hash前后相同，所查public表／函数／非pg schema清单、FT索引及共享业务原件／未知Stream摘要不变，v3草稿hash仍为§311原值，临时conformance schema无残留。当前源码`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`均exit0；ruff／mypy未安装未运行。新环境变量仅为测试输入，已全局核对，无生产Settings／API／DTO／安装锁变化。全部诊断／参考checkout不提交。
+
+映射：v4 C／§13.3 H12 → §312 → 原样固定官方suite、17源码摘要与六能力66断言校验、真实缺Delta负对照及运行时权限回归 → 66官方断言首次绿、验收草稿1红／1绿、2目标绿、最终23项及限界资源审计 → 四相关文件commit待回填。此子步收口当前固定版本存储契约验收，不代表完整H12：真实一致备份恢复后继续原审批、历史记录／双制品／E4仍待；D质量基线和逐模式E3及其余v4出口保持。无新付费调用、生产路由、依赖升级、服务启停、旧未知资源清理；goal active，整体剩余粗估4–8周有效开发与验收，外部等待另计。

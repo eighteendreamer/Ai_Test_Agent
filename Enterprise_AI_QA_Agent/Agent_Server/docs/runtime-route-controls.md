@@ -2,6 +2,30 @@
 
 本说明对应 v4 §14.2 和实施记录 §106，描述当前实现，不是生产灰度或 E4 回滚演练的验收证明。
 
+## 固定版本 saver conformance（v4 H12，实施记录 §312）
+
+`tests/test_framework_saver_conformance.py` 调用官方原样 `validate()`，测试输入为
+`checkpointpostgres==3.1.2` 标签的官方源码（revision
+`fde3068970679184b68d3d068a92c83c966a4888`，conformance 源码版本 0.0.2）。
+不安装该测试包、不更新应用依赖；测试先核对全部17份Python源码的固定摘要，只规范化Git换行。
+开启 live PG 后，缺源码或摘要变化会明确失败；未开启时沿既有 live fixture 规则跳过，跳过不能算H12通过。
+
+可在独立参考目录使用 `git clone --depth 1 --filter=blob:none --sparse --branch 'checkpointpostgres==3.1.2' https://github.com/langchain-ai/langgraph.git <参考目录>`，
+再 `git -C <参考目录> sparse-checkout set libs/checkpoint-conformance`，核对上述 revision。
+在`Agent_Server`设置`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`PYTHONPATH=$PWD`、
+`FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=<参考目录的绝对路径>`，运行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_saver_conformance.py tests/test_framework_checkpoint_fencing.py tests/test_framework_delta_replay_order.py -q -rs --tb=short
+```
+
+官方存储层要求 put17／put_writes10／get_tuple10／list16／delete_thread5／Delta8，
+逐项核对66个实际断言，不能只看官方`FULL`标签。delete_for_runs／copy_thread／prune
+是本固定适配器未实现的三种可选扩展，报告为not implemented，不计通过。
+负对照真实移除测试实例的Delta读者，证明其余能力仍为`FULL`时项目验收也会拒绝。
+每个能力使用新UUID schema，官方删除测试只操作该fixture；运行时owner的删除／setup仍明确禁止，
+由同命令的fence模块验证。此结果不替代备份恢复、双制品发布、模式质量或E3/E4验收。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、
