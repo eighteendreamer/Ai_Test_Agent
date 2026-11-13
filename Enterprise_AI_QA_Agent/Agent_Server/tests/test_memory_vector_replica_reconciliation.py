@@ -1526,6 +1526,45 @@ def repair_rows(h):
         return cur.fetchall()
 
 
+def repair_terminal_process(settings_data, operation_id, repair_id, boundary, entered):
+    import multiprocessing
+    import os
+    import asyncio
+    from src.application.context.memory_runtime_service import MemoryRuntimeService
+    from src.core.config import Settings
+    from src.infrastructure.postgres_memory_vector_replica_repairs import PostgresMemoryVectorReplicaRepairs
+    from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
+    from src.infrastructure.redis_vector_store import RedisVectorStore
+
+    settings = Settings.model_validate(settings_data)
+    blocked = multiprocessing.Event()
+    if boundary == "before_commit":
+        original = PostgresMemoryVectorReplicaRepairs.finish
+
+        def pause_before_commit(self, cur, pending, outcome):
+            result = original(self, cur, pending, outcome)
+            entered.set()
+            if not blocked.wait(90):
+                raise TimeoutError("repair result commit gate expired")
+            return result
+
+        PostgresMemoryVectorReplicaRepairs.finish = pause_before_commit
+
+    class ExitAfterCommitStore(PostgresVectorMemoryStore):
+        async def record_vector_replica_repair(self, pending, outcome):
+            result = await super().record_vector_replica_repair(pending, outcome)
+            if boundary == "after_commit":
+                entered.set()
+                os._exit(76)
+            return result
+
+    store = ExitAfterCommitStore(settings)
+    vector = RedisVectorStore(settings.database.redis_url)
+    asyncio.run(MemoryRuntimeService(store, vector_store=vector).repair_vector_replica(
+        operation_id, repair_id=repair_id))
+    raise AssertionError("configured repair result exit boundary was not reached")
+
+
 @pytest.mark.asyncio
 async def test_completed_repair_history_survives_original_stores_and_redis_target_disappearing(replica_target):
     h = replica_target
@@ -1722,3 +1761,47 @@ async def test_repair_terminal_journal_postimage_mutation_rolls_back_confirmatio
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(f"DROP TRIGGER IF EXISTS repair_postimage_fault ON {table}")
             cur.execute(f"DROP FUNCTION IF EXISTS {function}()")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["before_commit", "after_commit"])
+async def test_repair_result_transaction_process_exit_has_atomic_same_id_recovery(replica_target, boundary):
+    import multiprocessing
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version, verified=False)
+    ctx = multiprocessing.get_context("spawn")
+    entered = ctx.Event()
+    child = ctx.Process(target=repair_terminal_process, args=(
+        h.settings.model_dump(mode="json"), operation_id, "terminal-process", boundary, entered,
+    ))
+    child.start()
+    try:
+        assert await asyncio.to_thread(entered.wait, 35), "repair result process did not reach its SQL boundary"
+        if boundary == "before_commit":
+            child.kill()
+        await asyncio.to_thread(child.join, 15)
+        assert child.exitcode is not None and child.exitcode != 0
+        history = await h.store.get_vector_replica_repair(operation_id, "terminal-process")
+        if boundary == "before_commit":
+            assert history.status == "requested" and history.outcome is None
+        else:
+            assert history.status == "completed" and history.outcome.result.receipt_status == "verified"
+            assert history.outcome.result.redis_write_attempted is True
+        assert (await h.store.get_vector_replica_receipt(operation_id)).status == "verified"
+        assert await h.redis.matches_replica(entity="memory", embedding_version=h.version, point_id=source.id,
+            vector=source.embedding, metadata={"project_id": "", "case_version_id": "", "status": "active", "environment": "qa"},
+            source_updated_at=source.updated_at)
+        before, rows = originals(h), repair_rows(h)
+        await h.redis._client.delete(target.redis_key)
+        replay = await cli(h, operation_id, record_repair="terminal-process", redis_url="redis://127.0.0.1:1/0")
+        assert replay.returncode == 0, (replay.stdout, replay.stderr)
+        assert json.loads(replay.stdout)["status"] == history.status
+        assert await h.store.get_vector_replica_repair(operation_id, "terminal-process") == history
+        assert originals(h) == before and repair_rows(h) == rows
+        assert not await h.redis._client.exists(target.redis_key)
+    finally:
+        if child.is_alive():
+            child.kill()
+        await asyncio.to_thread(child.join, 10)
+        child.close()

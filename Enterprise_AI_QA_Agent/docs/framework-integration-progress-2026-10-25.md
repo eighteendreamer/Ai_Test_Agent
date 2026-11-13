@@ -15263,3 +15263,21 @@ CLI新增互斥--record-target-query／--read-target-query；默认及原--check
 本步仅两个相关文件：真实回执触发器测试与原实施记录。提交前精确名单／cached diff-check已核。实现代码未变，§303的19源码hash／415消费者验证仍对应当前生产源码；本轮新增的两个测试不冒称重跑了18模块。逐次repair结果ACK测试已由§304覆盖；该终态postimage项补充由生产触发器修改JSON与索引ID的真实事务测试。
 
 最终映射：v4 A3／H06／§10.1–10.2／§6后像 → §305 → 两类真实repair终态trigger篡改、异常与全事务回滚断言 → 首轮测试断言红后修正、最终2目标绿／140三模块绿／资源清理相同 → test commit待回填。无生产代码改动；更广host crash／备份恢复、完整A3资源／Runner／供应商与B/C/D/E/F/E3/E4仍未完成，goal继续active，全项目余约4–8周有效开发与验收，外部等待另计。
+
+## 306. A3／H06／§10.1–10.2：repair结果事务内部强杀及提交后退出
+
+续接§305已提交`9ca9efd07`，工作区开始仍仅原v3草稿与诊断未提交。参考`test_memory_embedding_backfill_receipts.py`的原补偿事务前后独立进程kill fixture → §304只模拟异常ACK、§303只覆盖Redis与副本receipt窗口，不能证明repair结果UPDATE未commit时的原子性 → 以独立spawn进程调用原Runtime唯一publisher，在原repair adapter.finish完成UPDATE和后像检查但连接尚未commit的位置同步给父进程，父进程实际kill；另一个样本在原Store.record提交返回后os._exit(76)。不替换SQL／Redis返回值，不改生产路径。
+
+首次运行没有XML终态且进程停滞；只读确认PG连接idle无锁等待、pytest无存活子进程，并发现本轮随机repair请求已存在。检查新夹具发现receipt读取`await`缺少括号，且finally在子进程被kill后尝试对其正在等待的multiprocessing Event.set，可能卡住清理。中断唯一停滞pytest会话后，按项目既有backfill强杀夹具改用子进程局部blocked Event（只在子进程wait、不在父进程set），并修正receipt读取。未把此失败归为产品问题或循环重启未知会话。
+
+中断后比对§303只读inventory，新增资源只为随机`backfill_receipt_b7738507e97a`和其derived副本／repair表、`replica_b7738507e97a` Redis索引；先读source metadata.embedding_version与repair ID terminal-process及memory_id关联验证所有权，再FT.INFO核实原doc prefix，只清理该组三表／索引和精确自有key。读现场摘要保留`.codex-logs/d306/interrupted-owned-resources.json`，无共享原件／未归属资源删除。首次清理脚本因诊断目录不存在而在任何删除前失败，建目录后完成精确清理。
+
+改进夹具后显式pytest `-vv -o faulthandler_timeout=45` 目标2项实际 **2 passed／113 deselected／25.60秒**。before_commit样本kill后repair仍原requested且outcome为空；after_commit样本exit76后completed结果持久。两项都确认原source／副本receipt和真实Redis精确匹配，再删自有key并以不可达Redis配置启动独立CLI；相同repair ID只返回原历史，不补写key，PG原件不变。只证明这些独立进程故障窗口，不是服务宿主／整机崩溃或正式Worker全链路验收。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §306 → 原repair事务、spawn进程与Runtime／CLI真实链、2项事务前后退出样本 → 首次夹具停滞／精确清理、改进后2绿 → 待三完整模块／源码与资源审计／test commit。生产源文件未改；完整A3／其它Runner和B/C/D/E/F／E3/E4仍保留，goal active。项目剩余粗估4–8周有效开发验收，环境／授权等待另计。
+
+### §306 最终验证
+
+Agent_Server下实际设RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS=1与PYTHONPATH含d306和当前目录，执行`E:/MiniConda3/envs/Agent/python.exe -m pytest -p resource_probe tests/test_memory_vector_replica_reconciliation.py tests/test_memory_vector_replica.py tests/test_redis_vector_store.py -q -rs --tb=short -o faulthandler_timeout=45 --junitxml=.codex-logs/d306/terminal-matrix.xml`，实际 **142 passed／194.21秒／exit0**，模块115／8／19，无skip／deselect／warning。probe实际运行前与§303资源基线相同，运行后public表／FT索引／测试函数与共享原件及unknown Stream摘要均相同，19份源码／测试hash前后不变；中断自有资源清理后未遗留新增资源。compileall测试与本轮diff-check通过。真实独立进程kill／exit是本步证据，历史§303的415不替代本轮142；未执行18模块或host crash／部署／备份验收，无真实provider调用和依赖改动。
+
+提交范围为测试与原实施记录两文件。映射终态：v4 A3／H06 → §306 → 原PG repair finish与真实spawn强杀／exit → 2目标绿／142完整目标模块／资源probe通过 → test commit待回填。整体goal继续active，其余原范围保持，项目剩余粗估4–8周有效开发与验收，外部等待另计。
