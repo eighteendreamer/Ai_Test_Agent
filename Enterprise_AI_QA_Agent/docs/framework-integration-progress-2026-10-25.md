@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前子步（2026-11-13，§307–308）：§306真实repair事务强杀两窗口及142项目标模块已验证并提交639178a；§307完成证明绑定修复为未提交草稿，真实6红／8目标绿，首次18完整消费者为1 failed／427 passed，失败停在既有case副本producer入口之前；§308已用有效冷导入红测证明原target加载16个无关测试模块，抽出轻量入口后两目标绿，当前重新运行429项／18完整模块与20份源码及资源审计。完整结果与commit见末节，不沿用历史绿测替代当前源码。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
+**当前子步（2026-11-14，§311）：§307–308的429项回归与Memory修复已提交2a6765c94；§309服务重建／legacy夹层107项已提交4d8dc178b；§310公共H09–H12回归已提交9cdcb84c，跳过项与完整conformance缺口保留。§311修复合法UTF-8跨64 KiB采样边界误拒，先15条目标红测，再六完整消费者309 passed及15份源码／资源审计通过，当前待精确四文件提交。实际命令、失败、证据等级及剩余出口见末节。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
 
 **历史页首快照（截至§221，原结果保留）：§219 正式后继状态材料仍为未提交草稿，44项专项通过，但33文件消费者回归实际3 failed／1699 passed。§221 带实际formatter的三文件诊断再现1 failed／195 passed／1 setup error：原Worker事件序号3→4，时间倒退76.757毫秒；另有正式RunItem租约失效，尚无同源证据。写入侧有界取证未复现，不能据定点绿色关闭风险；本步仅补租约拒绝原始到期值诊断，不改校验／时间／租约。§219仍为pre-repark，不释放B、不让A领取；重新停车、完整多步继续、后继结果／唯一结算及独立强杀仍待后续。§215两项账本风险独立保留。完整v4及H01–H12／E3／E4范围不缩减，生产默认关闭，整体goal active。**
 
@@ -15352,3 +15352,37 @@ TDD与真实失败记录保留在`.codex-logs/b309`：第一次真实目标因�
 - H12：`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、`test_framework_release_archive.py`、`test_framework_release_binding.py`、`test_framework_release_workers.py`、`test_framework_release_startup.py`、`test_framework_transcript_reader_admission.py`，**214 passed／1294.69秒／exit0**；覆盖固定版本 saver/Delta 顺序、owner fence、release archive/binding/worker/startup 与旧 transcript reader。未开启生产删除/管理能力，未做真实备份恢复或双制品部署。
 
 本步没有生产代码修改；这些结果只证明所列公共契约和当前测试替身／本地服务范围。H09–H12 的真实供应商、对象存储、正式领域 Runner、备份恢复、E3/E4 仍待验收。下一子步进入 v4 D/E 代码审查首模式的真实固定项目／文件范围／证据引用质量门，不把公共回归集合当作模式发布授权；goal继续active，全项目剩余粗估4–8周有效开发与验收。
+
+### §310 事实限定补充
+
+本节已提交`9cdcb84c`。复读`test_assistant_stream_persistence.py::test_postgres_and_redis_publish_the_same_coalesced_facts`与`test_session_event_delivery.stores`后确认：H10第一条skip来自该测试的**memory参数不适用PG/Redis**，同名postgres参数实际通过；此前写作“额外PG/Redis流式环境未授权”不准确，这里纠正，不删除原输出。另两项skip仍是真实供应商／组合环境与活动模型未启用。H12列出的214只运行项目的固定SDK/fence/Delta/release消费者，并未运行官方完整saver conformance，仍保留完整conformance和备份恢复出口；不能用这组通过推断完整H12验收。
+
+## 311. D／§12.2、H11：合法UTF-8源码跨采样边界不应被误拒
+
+续接§310公共回归，不停止在文档更新。检查现有`read_only_backend.py`、§247–248目录／alias回归与固定Deep Agents 0.7.13 `FilesystemBackend.read/aread`，发现项目分类先`read_bytes()`读整文件再截取65536字节，并对该前缀使用完整UTF-8解码；当采样截在合法多字节字符内部时，分类误报Binary，官方read_file把错误交回模型，阻断代码审查的真实源码证据读取。这是把采样结束错当文件结束的契约缺失，修原共享backend，不加恢复分支／fallback／新工具。
+
+参考位置 → 解决的问题 → 采用方式：项目已有`test_da_e2_read_matches_legacy_project_file_reader`与官方`FilesystemBackend.read`严格UTF-8／原分页 → 保留完整正文和行号语义；本机Python3.11 `Lib/codecs.py::BufferedIncrementalDecoder.decode`与`encodings/utf_8.py::IncrementalDecoder` → 允许未完成的采样尾字节，同时对已确定非法字节继续严格拒绝。只把本项目额外分类改为有界`read(sample_limit)`＋严格增量解码，短读才标final；完整文件仍由原官方端口严格读取。未升级依赖、改变schema／公共参数、放宽路径和二进制权限或提供写入执行能力。
+
+真实TDD证据在`.codex-logs/d314`（本节独立诊断目录名，不是进度章节号）：
+
+- `unicode-red.xml`：**15 failed／42 deselected／7.75秒**，2／3／4字节字符的所有采样截断位置经同步／异步真实文件和官方图read_file均返回原错误`Binary file reads are not enabled`，断言失败确由目标缺陷产生，非用户自然触发现场。
+- `classification-red.xml`：**11 failed／57 deselected／6.82秒**，其中10条证明原二进制／截断拒绝没有安全诊断事件；1条取样spy漏匹配Path.open的keyword mode，不能算有效有界I/O红测。修spy匹配位置后`bounded-io-red.xml` **1 failed／29.74秒**，实际`Path.read_bytes → f.read(size=-1)`触发明确无界读取断言。
+- 最小修复后`target-green.xml`：**26 passed／42 deselected／10.05秒**；NUL、非法UTF-8、真正EOF截断仍被拒绝，日志经实际formatter仅输出固定分类值，不输出路径／正文；有界I/O实读65536字节，输出仍用官方分页。
+- 完整文件边界模块`complete-file-boundaries.xml` **75 passed／15.33秒**，含采样后非法／不完整尾字节拒绝、四传输官方SDK到本地HTTP的工具证据后续请求；加入受限researcher真实子图后`boundaries-with-researcher.xml` **76 passed／14.30秒**，根图／研究分支不改动源文件。所有旧目录／隐藏路径／链接权限断言保留。
+
+六完整消费者带RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS=1及15份源码hash／原资源只读探针运行。首探针因schema清单SQL的字面%触发psycopg占位符错误，在sessionstart前退出，未跑测试／未修改资源；改参数化查询后真实回归仍在运行，最终结果／资源审计／commit随后追加。范围为一个生产backend、一份原测试、route-controls与本实施记录。完整D质量基线／真实供应商、模式灰度、完整H12 conformance、E3/E4及其余A3/B/C/D/E/F仍未完成；整体goal active，剩余全项目粗估4–8周有效开发与验收，外部环境与授权等待另计。
+
+### §311 最终消费者、资源审计与交付映射
+
+工作目录`Agent_Server`，`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，`PYTHONPATH`为`.codex-logs/d314`及项目目录，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_code_review_file_boundaries.py tests/test_code_review_resolved_file_boundaries.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_model_policy.py tests/test_framework_assistant_stream.py tests/test_framework_structured_result.py -q -rs --tb=short --junitxml=.codex-logs/d314/consumers.xml
+# 309 passed／272.19秒／exit0，无skip／deselect／warning
+```
+
+六模块分别76／48／100／32／14／39；309包含本节76目标模块，不累计。真实官方图／researcher与四种固定SDK到本地合成HTTP验证源码工具证据，原消费者含真实PG／Redis及其恢复路径；没有真实供应商／付费调用、目标系统测试或服务启停。不是完整D质量基线／E3或全系统验收。
+
+终态probe和独立XML／hash核对均实际exit0：309项无失败／错误／跳过，15份源码／测试hash与运行前一致；所查public表、函数、非pg schema清单、FT索引和共享业务原件／unknown Stream摘要前后一致，v3草稿SHA256仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。只证明该审计范围，没有清理旧未知资源。当前源码`compileall -q src tests`、`pip check`（No broken requirements found）和`git diff --check`均exit0；ruff／mypy未安装未运行，未安装依赖。
+
+全局核对backend构造／日志引用，唯一生产消费方仍是`runtime_adapter`；正常图与researcher复用同一backend，schema／API／DTO无变化。交付映射：v4 D／§12.2、H11 → §311 → 有界采样与严格增量UTF-8分类、固定分类日志、真实文件／图／SDK／子图样本及运维契约 → 15条目标红测、有界I/O有效红测、最终309绿及15hash／限界资源审计 → 待本轮四文件commit回填。原v3草稿和全部诊断继续排除。完整D质量基线、真实供应商、完整H12 conformance与备份恢复、模式E3/E4及其余阶段出口保留，goal active；全项目粗估仍4–8周有效开发与验收，外部等待另计。

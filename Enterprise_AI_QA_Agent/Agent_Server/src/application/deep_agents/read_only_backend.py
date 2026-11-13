@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import logging
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -81,14 +82,22 @@ def build_read_only_filesystem_backend(
                         )
                     )
                 if resolved.is_file():
-                    sample = resolved.read_bytes()[: min(max_bytes, 65536)]
+                    sample_limit = min(max_bytes, 65536)
+                    with resolved.open("rb") as handle:
+                        sample = handle.read(sample_limit)
                     if b"\x00" in sample:
+                        logger.info("framework_filesystem_sample_rejected", extra={"filesystem_boundary": "nul_sample"})
                         return ReadResult(
                             error=f"Binary file reads are not enabled for '{file_path}'."
                         )
                     try:
-                        sample.decode("utf-8")
+                        # A bounded sample can end within a valid code point.
+                        # Only a short read proves EOF; upstream still strictly
+                        # decodes the full text and owns line pagination.
+                        codecs.getincrementaldecoder("utf-8")(errors="strict").decode(
+                            sample, final=len(sample) < sample_limit)
                     except UnicodeDecodeError:
+                        logger.info("framework_filesystem_sample_rejected", extra={"filesystem_boundary": "invalid_utf8_sample"})
                         return ReadResult(
                             error=f"Binary file reads are not enabled for '{file_path}'."
                         )

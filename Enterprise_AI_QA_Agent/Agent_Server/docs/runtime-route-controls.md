@@ -23,6 +23,13 @@ wcmatch 增加 `DOTGLOB` 语义，覆盖隐藏目录和根内文件／目录链�
 改写／硬链接别名的操作系统沙箱；这些场景未验收，完整恢复／流式和模式质量仍有独立出口。
 本地官方图与模型替身的文件测试不能代替代码审查模式的真实项目灰度验收。
 
+§311 修复只读文本分类的采样边界：分类只读取前 64 KiB，使用严格 UTF-8 增量解码，
+避免将采样末尾尚未完整的中文／emoji 误判为二进制；短读取才作为实际 EOF 检查。
+完整文本的严格解码、行号与分页继续交给固定版官方 backend，真正的截断或非法文本仍报错。
+原 NUL 拒绝、文件大小／输出窗口限制与路径权限保持原契约。采样拒绝事件
+`framework_filesystem_sample_rejected` 仅带 `filesystem_boundary=nul_sample|invalid_utf8_sample`，
+不记录项目路径或文件正文。四传输本机 SDK 与受限 researcher 回归不替代真实模型质量集。
+
 ### 正式代码审查入口的受控验收（实施记录 §249）
 
 `test_code_review_execution_cli.py` 沿正式 Project／Session／202 消息受理、完整 API lifespan
