@@ -15245,3 +15245,21 @@ CLI新增互斥--record-target-query／--read-target-query；默认及原--check
 本步2个相关文件实际提交`79667367f`（`【test】验证Memory repair结果ACK丢失恢复`）。提交前仅repair ACK回归与原实施记录进入暂存，cached diff-check／精确名单通过；原v3草稿及诊断排除。未修改生产源码，因此§303提交后19份源码一致证据继续适用；新增测试真实跑过并验证fixture恢复。未推送／建PR。
 
 该窗口已有窄验证，不代表repair PG结果事务内部强杀、服务宿主崩溃、备份恢复或完整A3已验收。全goal继续active，剩余全项目粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+## 305. A3／H06／§10.1–10.2：repair终态回执的数据库触发器后像
+
+续接§304测试提交`79667367f`／记录`b6bb9aaf7`。针对v4 §6结果后像与§10.1 A3持久回执要求，确认query／repair共用journal虽然检查JSON DTO与查询列一致，但repair terminal 的数据库触发器篡改目前缺少本地真实覆盖。本步只补这个PG事务边界测试，不修改生产逻辑；参考§297 Memory 副本 receipt/source触发器测试与当前共用Journal.finish → 行级触发器也属于提交结果的一部分 → 用真实BEFORE UPDATE trigger改写repair JSON中的recorded_at或repair_id，期待DTO／索引后像验证拒绝并整笔回滚。
+
+首轮`.codex-logs/d305/postimage-green.xml`实际 **1 failed／1 passed／111 deselected／13.94秒**。失败不是产品准入，而是测试给recorded_at损坏样本强行期待“journal index differs”；实际Pydantic RepairRecord在落到索引比较前先拒绝status／recorded_at矛盾。身份改写样本则到journal检查拒绝。保留失败证据，按两层实际契约分别匹配`durable status`与`journal index differs`，未弱化故障注入或要求同一层报错。
+
+修正后两个真实PG／Redis触发器样本`.codex-logs/d305/postimage-final.xml` **2 passed／111 deselected／10.32秒**：确认recorded_at损坏及索引／JSON repair ID脱节都异常传播、触发器事务回滚，repair仍为原requested，replica receipt/vector source保持目标publisher确认后的实际状态，Redis key仍精确匹配；fixture teardown移除自有函数／表／索引。生产源文件未修改。下步完成三个受影响模块矩阵与资源审计后单独提交。
+
+映射：v4 A3／H06／§10.1–10.2＋§6后像契约 → §305 → 原repair journal／真实SQL触发器回归 → 1条fixture断言红、两条负例绿 → 待完整目标模块／共享资源清理审计／test commit。仍不覆盖全部A3资源、Runner／host crash／备份恢复或系统其余B/C/D/E/F；goal active，剩余全项目粗估4–8周，外部等待另计。
+
+### §305 最终目标矩阵与交付闭环
+
+完整三个目标模块`test_memory_vector_replica_reconciliation.py`／`test_memory_vector_replica.py`／`test_redis_vector_store.py`实际 **140 passed／218.07秒／exit0**，按模块113／8／19，无skip／deselect。目标两种repair trigger负例`postimage-final.xml` **2 passed／111 deselected／10.32秒**；第一轮1失败1通过是预期文本层级不符，已如实记录。`compileall -q tests`、本轮git diff-check通过。资源复核对照§303 inventory，全部public表、FT索引、函数及共享业务／unknown Stream摘要一致；fixture teardown移除了其随机PG／Redis资源。
+
+本步仅两个相关文件：真实回执触发器测试与原实施记录。提交前精确名单／cached diff-check已核。实现代码未变，§303的19源码hash／415消费者验证仍对应当前生产源码；本轮新增的两个测试不冒称重跑了18模块。逐次repair结果ACK测试已由§304覆盖；该终态postimage项补充由生产触发器修改JSON与索引ID的真实事务测试。
+
+最终映射：v4 A3／H06／§10.1–10.2／§6后像 → §305 → 两类真实repair终态trigger篡改、异常与全事务回滚断言 → 首轮测试断言红后修正、最终2目标绿／140三模块绿／资源清理相同 → test commit待回填。无生产代码改动；更广host crash／备份恢复、完整A3资源／Runner／供应商与B/C/D/E/F/E3/E4仍未完成，goal继续active，全项目余约4–8周有效开发与验收，外部等待另计。

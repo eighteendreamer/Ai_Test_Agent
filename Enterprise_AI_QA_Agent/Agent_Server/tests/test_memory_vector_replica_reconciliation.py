@@ -1679,3 +1679,46 @@ async def test_completed_repair_commit_ack_loss_reuses_terminal_history_without_
     assert await h.store.get_vector_replica_repair(operation_id, "result-ack-loss") == committed
     assert await h.store.get_vector_replica_receipt(operation_id) == original
     assert not await h.redis._client.exists(target.redis_key)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mutation,reason", [
+    ("journal_record", "durable status"), ("journal_identity", "journal index differs"),
+])
+async def test_repair_terminal_journal_postimage_mutation_rolls_back_confirmation(replica_target, mutation, reason):
+    from src.schemas.memory_vector_replica import MemoryVectorReplicaRepairOutcome
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version, verified=False)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    pending, created = await h.store.begin_vector_replica_repair(snapshot, "postimage")
+    assert created and pending.status == "requested"
+    before_intent = await h.store.get_vector_replica_receipt(operation_id)
+    result = await h.service._publish_vector_replica(source, target, expected_receipt=before_intent)
+    outcome = MemoryVectorReplicaRepairOutcome(status="completed", result=result)
+    table = h.store._vector_replica_repairs.table
+    function = h.settings.database.postgres_memory_table + "_repair_postimage_fault"
+    body = ({"journal_record": "NEW.record=jsonb_set(NEW.record,'{recorded_at}','null'::jsonb);",
+        "journal_identity": "NEW.record=jsonb_set(NEW.record,'{repair_id}','\"foreign-repair\"'::jsonb);"})[mutation]
+    before_rows = repair_rows(h)
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                f"BEGIN {body} RETURN NEW; END $$")
+            cur.execute(f"CREATE TRIGGER repair_postimage_fault BEFORE UPDATE ON {table} "
+                f"FOR EACH ROW EXECUTE FUNCTION {function}()")
+
+        with pytest.raises(ValueError, match=reason):
+            await h.store.record_vector_replica_repair(pending, outcome)
+
+        assert await h.store.get_vector_replica_repair(operation_id, "postimage") == pending
+        assert repair_rows(h) == before_rows
+        assert (await h.store.get_vector_replica_receipt(operation_id)).status == "verified"
+        assert await h.store.get_vector_record(source.id) == source
+        assert await h.redis.matches_replica(entity="memory", embedding_version=h.version, point_id=source.id,
+            vector=source.embedding, metadata={"project_id": "", "case_version_id": "", "status": "active", "environment": "qa"},
+            source_updated_at=source.updated_at)
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TRIGGER IF EXISTS repair_postimage_fault ON {table}")
+            cur.execute(f"DROP FUNCTION IF EXISTS {function}()")
