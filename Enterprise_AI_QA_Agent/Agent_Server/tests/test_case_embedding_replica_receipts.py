@@ -5,7 +5,6 @@ import pytest
 import asyncio
 import json
 import multiprocessing
-import threading
 import queue
 
 from tests.test_case_embedding_replica import case_replica, replica_handler, isolated_redis, assert_replica_confirmation_only
@@ -18,8 +17,8 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_vector_store import RedisVectorStore
 from src.infrastructure.postgres_test_case_embedding_store import PostgresTestCaseEmbeddingStore as VectorStore
 from tests.test_case_embedding_reconciliation import originals
-from src.core.config import Settings
 from src.schemas.framework_approval import approval_value_hash
+from tests.case_embedding_replica_process import confirmed_replica_producer
 
 
 @pytest.mark.asyncio
@@ -221,28 +220,27 @@ async def test_target_identity_uses_effective_database_and_does_not_bind_credent
         assert "must-not-leak" not in targets[0].model_dump_json()
 
 
-def confirmed_replica_producer(settings_data, task_id, prefix, entered, trace):
-    trace.put("producer_started")
-    async def run():
-        settings = Settings.model_validate(settings_data)
-        store, redis = VectorStore(settings), isolated_redis(settings.database.redis_url, prefix)
-        save = store._record_replica_observation
-        def committed(source, target, verified, execution):
-            trace.put("confirmation_started" if verified else "intent_started")
-            result = save(source, target, verified, execution)
-            trace.put("confirmation_committed" if verified else "intent_committed")
-            if verified:
-                entered.set()
-                threading.Event().wait()
-            return result
-        store._record_replica_observation = committed
-        try:
-            await redis.connect()
-            trace.put("redis_connected")
-            await CaseEmbeddingReplicaService(store, redis).repair(task_id)
-        finally:
-            await redis.close()
-    asyncio.run(run())
+def test_confirmation_spawn_target_does_not_collect_unrelated_test_fixtures():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = """
+import importlib
+import sys
+sys.path.insert(0, sys.argv[3])
+module = importlib.import_module(sys.argv[1])
+assert callable(getattr(module, sys.argv[2]))
+fixtures = sorted(name for name in sys.modules if name.startswith(('tests.test_', 'test_')))
+assert not fixtures, f'spawn target collected unrelated fixtures before entry: {fixtures}'
+assert 'pytest' not in sys.modules and 'fastapi' not in sys.modules
+print('fixture_independent_spawn_target')
+"""
+    result = subprocess.run([sys.executable, "-c", script, confirmed_replica_producer.__module__,
+        confirmed_replica_producer.__name__, str(Path(__file__).resolve().parent)], cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, text=True, timeout=25)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip() == "fixture_independent_spawn_target"
 
 
 @pytest.mark.asyncio

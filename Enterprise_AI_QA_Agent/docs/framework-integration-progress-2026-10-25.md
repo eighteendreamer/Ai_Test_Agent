@@ -2,7 +2,9 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前子步：§219 正式后继状态材料仍为未提交草稿，44项专项通过，但33文件消费者回归实际3 failed／1699 passed。§221 带实际formatter的三文件诊断再现1 failed／195 passed／1 setup error：原Worker事件序号3→4，时间倒退76.757毫秒；另有正式RunItem租约失效，尚无同源证据。写入侧有界取证未复现，不能据定点绿色关闭风险；本步仅补租约拒绝原始到期值诊断，不改校验／时间／租约。§219仍为pre-repark，不释放B、不让A领取；重新停车、完整多步继续、后继结果／唯一结算及独立强杀仍待后续。§215两项账本风险独立保留。完整v4及H01–H12／E3／E4范围不缩减，生产默认关闭，整体goal active。**
+**当前子步（2026-11-13，§307–308）：§306真实repair事务强杀两窗口及142项目标模块已验证并提交639178a；§307完成证明绑定修复为未提交草稿，真实6红／8目标绿，首次18完整消费者为1 failed／427 passed，失败停在既有case副本producer入口之前；§308已用有效冷导入红测证明原target加载16个无关测试模块，抽出轻量入口后两目标绿，当前重新运行429项／18完整模块与20份源码及资源审计。完整结果与commit见末节，不沿用历史绿测替代当前源码。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
+
+**历史页首快照（截至§221，原结果保留）：§219 正式后继状态材料仍为未提交草稿，44项专项通过，但33文件消费者回归实际3 failed／1699 passed。§221 带实际formatter的三文件诊断再现1 failed／195 passed／1 setup error：原Worker事件序号3→4，时间倒退76.757毫秒；另有正式RunItem租约失效，尚无同源证据。写入侧有界取证未复现，不能据定点绿色关闭风险；本步仅补租约拒绝原始到期值诊断，不改校验／时间／租约。§219仍为pre-repark，不释放B、不让A领取；重新停车、完整多步继续、后继结果／唯一结算及独立强杀仍待后续。§215两项账本风险独立保留。完整v4及H01–H12／E3／E4范围不缩减，生产默认关闭，整体goal active。**
 
 2026-10-26 附件再复核见 §37；冻结请求恢复见 §38，语义输入冻结见 §39，结算响应绑定及已结算 DTO 只读导入见 §40，语义服务消费原结算见 §41，冻结语义输入的应用编排消费见 §42，orchestrating 安全后继与代码制品指纹见 §43，Deep Agents 图输入资产见 §44。各阶段记录保留当时结果，以本页顶部快照及最新阶段的限定范围为准。
 
@@ -15281,3 +15283,43 @@ CLI新增互斥--record-target-query／--read-target-query；默认及原--check
 Agent_Server下实际设RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS=1与PYTHONPATH含d306和当前目录，执行`E:/MiniConda3/envs/Agent/python.exe -m pytest -p resource_probe tests/test_memory_vector_replica_reconciliation.py tests/test_memory_vector_replica.py tests/test_redis_vector_store.py -q -rs --tb=short -o faulthandler_timeout=45 --junitxml=.codex-logs/d306/terminal-matrix.xml`，实际 **142 passed／194.21秒／exit0**，模块115／8／19，无skip／deselect／warning。probe实际运行前与§303资源基线相同，运行后public表／FT索引／测试函数与共享原件及unknown Stream摘要均相同，19份源码／测试hash前后不变；中断自有资源清理后未遗留新增资源。compileall测试与本轮diff-check通过。真实独立进程kill／exit是本步证据，历史§303的415不替代本轮142；未执行18模块或host crash／部署／备份验收，无真实provider调用和依赖改动。
 
 提交范围为测试与原实施记录两文件。映射终态：v4 A3／H06 → §306 → 原PG repair finish与真实spawn强杀／exit → 2目标绿／142完整目标模块／资源probe通过 → test commit待回填。整体goal继续active，其余原范围保持，项目剩余粗估4–8周有效开发与验收，外部等待另计。
+
+### §306 提交后闭环
+
+两文件实际提交`639178a`（`【test】验证repair结果事务强杀后的持久事实`）。提交前精确范围与cached diff-check已核，原v3草稿及诊断未暂存，无推送／PR。两个独立进程窗口和142项目标模块证据仅对应本步，不等同服务／host崩溃验收。
+
+## 307. A3／H06／§10.2：repair完成结果绑定与单向终态证明
+
+续接§306实现验证／提交，上一轮属于实质进展。本步根据v4证明只授予对应权限，重读原`RepairRecord`、`Repairs.finish`、共用`Journal.finish`及§302查询request/result绑定机制，发现repair已存DTO形状但未绑定完成结果的operation／Memory／revision；PG记录端允许原intent未verified仍保存completed；journal允许把terminal对象当pending覆盖终态，幂等复用也只比outcome而未比初始request时间。这些是同一持久证明契约缺口，修复统一规则，不加恢复分支、fallback、调度器、公共参数或schema版本。
+
+参考位置 → 问题 → 采用方式：§302 QueryRecord validator把observation绑定初始source；§297副本observe行锁与完整postimage比较；原journal requested→terminal事务 → repair完成DTO和可复用终态不能从错误request或缺确认取得证明 → 原RepairRecord绑定结果身份元组；repair begin和completed继续统一source→receipt行锁；completed须读取已verified原件并在事务尾比较完整authority；共用journal只接受原requested，terminal幂等复用须核完整request／requested_at／version／scope。unknown只记录异常，不获完成权。现有Runtime／CLI仍消费同一端口，无字段或DB表迁移。
+
+### §307 真实红测与修复
+
+6条负例先用真实PG／Redis publisher完成结果，分别改写结果operation／Memory／revision、把真实receipt回退到原intent、将unknown当pending改写为completed、用changed requested_at复用已有completed。`.codex-logs/d307/proof-red.xml`实际 **6 failed／115 deselected／24.32秒**，全为DID NOT RAISE，旧源码误接收并保存或复用错误证明；不冒称生产用户自然触发。正常publisher／SQL原件均真实执行，注入只改变本步fixture的结果或receipt。
+
+最小统一规则修复后`.codex-logs/d307/proof-green.xml` **6 passed／115 deselected／20.01秒**。再加两条真实AFTER UPDATE触发器改变source stale／receipt verified_at，最终8项`.codex-logs/d307/proof-matrix.xml` **8 passed／115 deselected／12.54秒**。两种触发器均实际执行SQL、异常传播、repair仍requested、同事务source／receipt改写与result全部回滚。旧原requested重复提交仍复用同一completed，并验证unknown不可重新改写；未放宽只读观察或unknown重发规则。
+
+当前开始18完整消费者／源码冻结／资源审计，不用§303的415代表当前源码通过。交付映射：v4 A3／H06／§10.2 → §307 → DTO结果绑定、原repair锁内verified证明与完整postimage、共用journal单向终态、8个实库负例与route-controls → 6红／6绿／8绿 → 待完整消费者与审计／commit。其它A3资源、存量unknown、Runner／供应商、主机崩溃／服务重启／双制品／备份恢复及B/C/D/E/F／E3/E4仍保留；goal active，全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
+
+### §307 首次完整消费者失败保留
+
+Agent解释器、四个live flags与只读resource_probe的18完整模块实际 **1 failed／427 passed／1239.96秒／exit1**，无skip／deselect；原件见`.codex-logs/d307/consumers.xml`。失败为原`test_case_embedding_replica_receipts.py::test_independent_producer_kill_after_confirmation_commit_keeps_original_evidence`：父进程25秒等待后`exit=None; trace=[]`，没有到producer函数第一条trace；未获得该样本的确认提交／强杀证明，不能把它当业务确认失败或全组绿色。probe确认19份源码／测试hash、public表／FT索引／测试函数与共享原件／unknown Stream摘要前后相同。§307新增8项及完整Memory相关模块通过，但不以它们替代失败消费者。转入下节查证该验证入口；原失败XML及资源快照保留，不覆盖，不加期限求绿。
+
+## 308. C／H06测试Harness：用例副本确认spawn入口去除无关夹具导入
+
+本子步因§307必跑消费者的真实`trace=[]`失败而触发，优先解决验证可见性／启动边界，暂缓原定B/H08服务重建链路。参考§107与`tests/framework_worker_diagnostics.py`的轻量spawn职责、原`controlled_case_approval_process_ports.py`局部生产端口导入 → spawn在函数入口前加载target模块，原target位于重型测试文件，第一条trace无法观察该加载阶段 → 抽到标准库顶层的`tests/case_embedding_replica_process.py`，第一条trace后才导入所需生产端口；把原`isolated_redis`统一移至该helper并在原测试模块重导出，父子继续复用一份隔离规则。没有复制生产恢复逻辑、加调度层、改生产端口、延长期限或移除强杀／原件严格断言。
+
+新增冷解释器导入契约首次`bootstrap-red.xml`因遗漏pytest追加的tests搜索路径而ModuleNotFoundError，属于夹具错误，不算有效红测；补齐同一搜索路径后`bootstrap-valid-red.xml`实际 **1 failed／29.57秒**：真实导入target确定加载16个测试模块，含Agent调度、checkpoint、Memory backfill与embedding系列，且导入pytest／FastAPI。这个有效失败证明启动职责混入无关夹具，不能证明首次25秒超时的全部环境诱因。
+
+抽取后`bootstrap-green.xml`实际 **2 passed／16.14秒／exit0**，分别为独立解释器无测试模块／pytest／FastAPI导入，以及原真实PG／Redis producer确认commit后强杀。实际trace为`producer_started → replica_ports_loaded → redis_connected → intent_started → intent_committed → confirmation_started → confirmation_committed`；确认后原件与重复修复仍精确保持，父等待仍25秒。只有这次样本证明通过，不宣称全部历史冷启动／环境慢或整机故障根因已修复。新helper及两消费测试compileall通过。
+
+交付映射：v4 C／§11／§13、H06的真实故障取证 → §308 → 原确认producer及共享Redis隔离factory、冷导入契约、原强杀样本、测试白名单 → 无效路径红／有效16模块导入红／两目标绿 → 当前重新运行原18完整模块（新增1项后429，源码快照20份）及资源审计，最终状态与独立commit随后追加。§307生产改动仍未提交，不混入本节测试入口提交；B/H08和完整A3／B/C/D/E/F、E3/E4范围保持，goal active，整体剩余粗估4–8周有效开发与验收，外部等待另计。
+
+### §307–308 最终验证与交付闭环
+
+修复入口后的同一完整命令实际 **429 passed／898.08秒／exit0**，18模块分别123／8／9／9／12／44／18／3／13／32／52／27／24／33／19／1／1／1，无skip／deselect／warning。命令在`Agent_Server`运行，四个live flags均为1，`PYTHONPATH`含`.codex-logs/d307_final`与项目目录，JUnit为`.codex-logs/d307_final/consumers.xml`。独立`.codex-logs/d307_final/verify.py`（设置`PYTHONPATH=$PWD`）exit0：429测试无失败／错误／跳过，20份源码hash不变，public表／FT索引／测试函数前后不变，副本／查询／repair表为0，共享原件与§306一致，v3草稿SHA256仍为`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。
+
+本轮还实际运行`compileall -q src tests`、`pip check`（`No broken requirements found`）和`git diff --check`，均exit0；ruff／mypy未安装未运行。第一次完整回归的1失败、有效冷导入红测和两项入口绿测均保留在`.codex-logs/d307`及`.codex-logs/d307_final`，没有用重跑覆盖历史失败。
+
+提交范围将包含§307生产校验、§308轻量spawn入口与直接消费测试、route-controls、`.gitignore`和本实施记录；明确排除用户原v3草稿与全部`.codex-logs`。提交前status／cached diff-check／精确清单待执行，commit随后回填。该提交只收口Memory副本repair完成证明与相关验证入口，不代表完整A3、B/H08、C公共故障、Runner／供应商、E3/E4或全系统完成；goal继续active，整体剩余粗估4–8周有效开发与验收，外部环境与授权等待另计。

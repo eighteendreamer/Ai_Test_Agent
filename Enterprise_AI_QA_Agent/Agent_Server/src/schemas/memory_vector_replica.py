@@ -302,6 +302,11 @@ class MemoryVectorReplicaRepairRecord(BaseModel):
             raise ValueError("Memory replica repair outcome status differs from its request")
         if self.replica_operation_id != self.request.source_observation.replica_operation_id:
             raise ValueError("Memory replica repair request differs from its original operation")
+        if self.outcome is not None and self.outcome.result is not None:
+            result, source = self.outcome.result, self.request.source_observation
+            if (result.replica_operation_id, result.memory_id, result.source_updated_at) != (
+                self.replica_operation_id, source.memory_id, source.source_updated_at):
+                raise ValueError("Memory replica repair result differs from its frozen request")
         return self
 
 

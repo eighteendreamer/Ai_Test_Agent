@@ -22,16 +22,16 @@ class PostgresMemoryVectorReplicaRepairs:
     def read(self, cur, operation_id, repair_id, *, lock=False):
         return self.journal.read(cur, operation_id, repair_id, lock=lock)
 
-    def _authority(self, cur, request):
+    def _authority(self, cur, request, *, lock=False):
         source = request.source_observation
         source_present = evidence_table_exists(cur, self.operations.memory)
         if source_present:
-            current_source = self.operations.read_source(cur, source.memory_id)
+            current_source = self.operations.read_source(cur, source.memory_id, lock=lock)
             source_hash = None if current_source is None else memory_vector_source_sha256(current_source)
         else:
             source_hash = None
         receipt_present = self.operations.exists(cur)
-        receipt = self.operations.read(cur, source.replica_operation_id) if receipt_present else None
+        receipt = self.operations.read(cur, source.replica_operation_id, lock=lock) if receipt_present else None
         return source_present, source_hash, receipt_present, receipt
 
     def _matches_authority(self, request, authority, *, allow_confirmation=False):
@@ -62,7 +62,7 @@ class PostgresMemoryVectorReplicaRepairs:
         if existing is not None:
             return existing, False
         request = MemoryVectorReplicaRepairRequest.from_snapshot(snapshot)
-        authority = self._authority(cur, request)
+        authority = self._authority(cur, request, lock=True)
         if (not self._matches_authority(request, authority)
             or self.operations.read_source(cur, snapshot.source.id) != snapshot.source):
             raise ValueError("Memory replica repair original changed before dispatch")
@@ -76,16 +76,17 @@ class PostgresMemoryVectorReplicaRepairs:
 
     def finish(self, cur, pending, outcome):
         if outcome.status == "completed":
-            authority = self._authority(cur, pending.request)
+            authority = self._authority(cur, pending.request, lock=True)
             if not self._matches_authority(pending.request, authority, allow_confirmation=True):
                 raise ValueError("Memory replica repair original changed before recording its result")
+            if authority[3].status != "verified":
+                raise ValueError("Memory replica repair completion requires its verified replica receipt")
         cur.execute("SELECT clock_timestamp() AS now")
         candidate = MemoryVectorReplicaRepairRecord.model_validate({**pending.model_dump(),
             "status": outcome.status, "outcome": outcome, "recorded_at": cur.fetchone()["now"]})
         result = self.journal.finish(cur, pending.replica_operation_id, pending.repair_id, pending, candidate,
             is_same_terminal=lambda left, right: left.outcome == right.outcome)
         if outcome.status == "completed":
-            authority = self._authority(cur, pending.request)
-            if not self._matches_authority(pending.request, authority, allow_confirmation=True):
+            if self._authority(cur, pending.request) != authority:
                 raise RuntimeError("Memory replica repair changed authority during its result transaction")
         return result

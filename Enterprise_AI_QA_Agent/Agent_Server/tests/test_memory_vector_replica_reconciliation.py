@@ -1805,3 +1805,125 @@ async def test_repair_result_transaction_process_exit_has_atomic_same_id_recover
             child.kill()
         await asyncio.to_thread(child.join, 10)
         child.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["replica_operation_id", "memory_id", "source_updated_at"])
+async def test_repair_completed_result_must_match_frozen_request(replica_target, field):
+    from src.schemas.memory_vector_replica import MemoryVectorReplicaRepairOutcome, MemoryVectorReplicaRepairResult
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    pending, created = await h.store.begin_vector_replica_repair(snapshot, "bound-result")
+    assert created
+    result = await h.service._publish_vector_replica(source, target, expected_receipt=snapshot.receipt)
+    replacement = {"replica_operation_id": "f" * 64, "memory_id": "another-memory",
+        "source_updated_at": source.updated_at + timedelta(seconds=1)}[field]
+    altered = MemoryVectorReplicaRepairResult.model_validate({**result.model_dump(), field: replacement})
+    outcome = MemoryVectorReplicaRepairOutcome(status="completed", result=altered)
+    before, history_before = originals(h), repair_rows(h)
+
+    with pytest.raises(ValueError, match="result differs from its frozen request"):
+        await h.store.record_vector_replica_repair(pending, outcome)
+
+    assert originals(h) == before and repair_rows(h) == history_before
+    assert await h.store.get_vector_replica_repair(operation_id, "bound-result") == pending
+
+
+@pytest.mark.asyncio
+async def test_repair_completed_record_requires_the_verified_replica_receipt(replica_target):
+    from src.schemas.memory_vector_replica import MemoryVectorReplicaRepairOutcome
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    pending, _created = await h.store.begin_vector_replica_repair(snapshot, "receipt-proof")
+    result = await h.service._publish_vector_replica(source, target, expected_receipt=snapshot.receipt)
+    # Reproduce loss/regression of the actual committed confirmation before the
+    # separate repair-result transaction. A result DTO alone is no PG proof.
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {h.store._vector_replica_operations.table} SET record=%s::jsonb "
+            "WHERE replica_operation_id=%s", (snapshot.receipt.model_dump_json(), operation_id))
+    before, history_before = originals(h), repair_rows(h)
+
+    with pytest.raises(ValueError, match="verified replica receipt"):
+        await h.store.record_vector_replica_repair(pending,
+            MemoryVectorReplicaRepairOutcome(status="completed", result=result))
+
+    assert originals(h) == before and repair_rows(h) == history_before
+
+
+@pytest.mark.asyncio
+async def test_repair_terminal_cannot_be_rewritten_by_passing_terminal_as_pending(replica_target):
+    from src.schemas.memory_vector_replica import MemoryVectorReplicaRepairOutcome
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    pending, _created = await h.store.begin_vector_replica_repair(snapshot, "immutable-terminal")
+    result = await h.service._publish_vector_replica(source, target, expected_receipt=snapshot.receipt)
+    unknown = await h.store.record_vector_replica_repair(pending,
+        MemoryVectorReplicaRepairOutcome(status="unknown", error_type="ConnectionError"))
+    before, history_before = originals(h), repair_rows(h)
+
+    with pytest.raises(ValueError, match="requested original"):
+        await h.store.record_vector_replica_repair(unknown,
+            MemoryVectorReplicaRepairOutcome(status="completed", result=result))
+
+    assert originals(h) == before and repair_rows(h) == history_before
+
+
+@pytest.mark.asyncio
+async def test_repair_terminal_reuse_still_requires_the_original_request_time(replica_target):
+    from src.schemas.memory_vector_replica import MemoryVectorReplicaRepairOutcome
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    pending, _created = await h.store.begin_vector_replica_repair(snapshot, "request-time")
+    result = await h.service._publish_vector_replica(source, target, expected_receipt=snapshot.receipt)
+    outcome = MemoryVectorReplicaRepairOutcome(status="completed", result=result)
+    completed = await h.store.record_vector_replica_repair(pending, outcome)
+    changed = pending.model_copy(update={"requested_at": pending.requested_at + timedelta(seconds=1)})
+    before, history_before = originals(h), repair_rows(h)
+
+    with pytest.raises(ValueError, match="request changed"):
+        await h.store.record_vector_replica_repair(changed, outcome)
+
+    assert originals(h) == before and repair_rows(h) == history_before
+    assert await h.store.record_vector_replica_repair(pending, outcome) == completed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mutation", ["source", "verified_at"])
+async def test_completed_repair_transaction_rejects_authority_changed_by_trigger(replica_target, mutation):
+    from src.schemas.memory_vector_replica import MemoryVectorReplicaRepairOutcome
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    pending, _created = await h.store.begin_vector_replica_repair(snapshot, "proof-postimage")
+    result = await h.service._publish_vector_replica(source, target, expected_receipt=snapshot.receipt)
+    table, function = h.store._vector_replica_repairs.table, h.settings.database.postgres_memory_table + "_replica_fault"
+    if mutation == "source":
+        body = f"UPDATE {h.settings.database.postgres_memory_table} SET stale=TRUE;"
+    else:
+        body = (f"UPDATE {h.store._vector_replica_operations.table} SET record=jsonb_set(record,'{{verified_at}}',"
+            "to_jsonb((record->>'verified_at')::timestamptz + interval '1 second'));")
+    before, history_before = originals(h), repair_rows(h)
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                f"BEGIN {body} RETURN NEW; END $$")
+            cur.execute(f"CREATE TRIGGER repair_proof_fault AFTER UPDATE ON {table} "
+                f"FOR EACH ROW EXECUTE FUNCTION {function}()")
+        with pytest.raises(RuntimeError, match="changed authority"):
+            await h.store.record_vector_replica_repair(pending,
+                MemoryVectorReplicaRepairOutcome(status="completed", result=result))
+        assert originals(h) == before and repair_rows(h) == history_before
+        assert await h.store.get_vector_replica_repair(operation_id, "proof-postimage") == pending
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TRIGGER IF EXISTS repair_proof_fault ON {table}")
+            cur.execute(f"DROP FUNCTION IF EXISTS {function}()")

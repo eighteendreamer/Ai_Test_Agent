@@ -41,9 +41,14 @@ class PostgresMemoryVectorReplicaJournal:
         return observed, created
 
     def finish(self, cur, operation_id, entry_id, pending, candidate, *, is_same_terminal):
+        if pending.status != "requested":
+            raise ValueError("Memory replica journal result requires its requested original")
         current = self.read(cur, operation_id, entry_id, lock=True)
         if current is None or getattr(current, self.id_field) != getattr(pending, self.id_field):
             raise ValueError("Memory replica journal request identity differs before recording its result")
+        if (current.request, current.requested_at, current.schema_version, current.scope) != (
+            pending.request, pending.requested_at, pending.schema_version, pending.scope):
+            raise ValueError("Memory replica journal request changed before recording its result")
         if current != pending:
             if current.status != "requested" and is_same_terminal(current, candidate):
                 return current

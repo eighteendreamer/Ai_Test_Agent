@@ -1027,6 +1027,14 @@ repair结果与历史scope分别为`memory_vector_replica_repair_attempt_only`�
 原Memory／副本表及Redis目标丢失后保留query／repair历史，不代表当前目标仍存在。
 完整A3仍需存量unknown人工／目标对账、更多强杀／并发／备份恢复与Runner覆盖。证据见§303。
 
+§307补齐完成证明绑定：repair completed结果中的operation／Memory ID／源revision必须等于
+冻结请求；结果DTO中的verified字样不能替代PG原receipt的verified事实。begin与completed
+记录均按既有source→receipt顺序锁定原行；completed提交前后比较完整权威原件，触发器
+改写verified_at也拒绝并回滚。unknown继续只记录安全失败事实，不从缺证明推导完成。
+共用journal终态写入只能提交原requested对象；终态幂等复用还须核完整request、初始时间、
+版本和scope。把unknown／completed对象当pending重写终态或用改过时间的pending复用均拒绝。
+既有query格式／CLI参数／schema版本保持相同，合法原requested重复提交仍复用原终态。
+
 #### 用例 embedding job 的发送与对账边界（§271）
 
 原 `PostgresEmbeddingJobStore` 继续负责唯一领取、阶段和租约，不新增调度层。

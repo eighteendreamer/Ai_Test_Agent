@@ -25,18 +25,10 @@ from tests.test_case_embedding_reconciliation import originals, cli_environment,
 from src.application.context.embedding_runtime_service import EmbeddingRuntimeService
 from src.application.test_cases.embedding_replica_service import CaseEmbeddingReplicaService
 from src.infrastructure.postgres_test_case_embedding_store import PostgresTestCaseEmbeddingStore as VectorStore
+from tests.case_embedding_replica_process import isolated_redis
 from src.core.config import Settings
 from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
 from redis.exceptions import ResponseError
-
-
-def isolated_redis(url, prefix):
-    class IsolatedRedis(RedisVectorStore):
-        def index_name(self, entity, version):
-            return f"{prefix}index:{entity}:{version}"
-        def prefix(self, entity, version):
-            return f"{prefix}doc:{entity}:{version}:"
-    return IsolatedRedis(url)
 
 
 @pytest_asyncio.fixture
