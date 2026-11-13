@@ -14754,3 +14754,7 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 最终源码71文件已实际compileall、pip check、cleanup CLI --help、Alembic heads及git diff-check通过；本次schema／依赖／生产路由均未改，ruff／mypy未安装未运行。引用核对覆盖_stop_session_admission三消费点、原Recorder shutdown及统一driver.close；新watch事件只补原结构化日志，不另起状态或调度。本轮两个生产根因修复只涉及Runtime原停止入口和Recorder关闭顺序；live fixture／旧失效断言按实际既有receipt契约同步，原失败样本与新未知操作事实完整保留。
 
 交付映射：v4 A3／§10.1／§11 → §289 → 两处原生命周期代码、真实PG／Redis／Chromium Harness隔离／原件保护与旧契约同步、新supervision1／fixture3／shutdown2及白名单 → 真实CancelledError首红与延迟复现、旧配额红、31项6失败／25绿、shutdown先后1红1绿、同名表／SQLAlchemy连接边界红、最终663／100skip／1deselect／1warning／71hash与两审计 → 实现commit待回填。已验证显式关闭不被自己监督取消、原server_shutdown不会被资源回收原因抢写，及所列真实Browser／recording／任务准入当前契约；完整allocation生命周期证明和Session／录制缺失投影恢复未完成，main环境／其它OS／历史unknown／PEL／其它Runner／B/C剩余／逐模式／E4／F仍待。下一子步以本轮真实projection失败原件为样本，补生命周期关闭资格与唯一投影链路，不能从“原PID不活”直接授予完整清理权。整体goal active，剩余粗估4–8周有效开发与验收，环境／授权等待另计。
+
+### §289 提交后闭环
+
+本子步8个相关文件已实际提交8acd5f702（`【fix】在撤租约前停止浏览器监督并保留录制关闭原因`）。提交前完整diff／status／cached diff-check及staged-audit.json核精确8文件且index与审阅工作区一致；原v3草稿与所有诊断未暂存，未推送／建PR。post_commit.py实际exit0，post-commit.json核71hash保持最终冻结、HEAD与实际测试源码逐字一致。本段仅回填实现commit，不改写真实失败／敏感诊断脱敏事实、旧断言与注入时点差异、未知操作仍待恢复的边界，以及663／100skip／1deselect／1warning。本轮可提交子步完成，完整goal仍active，下一步继续allocation生命周期关闭资格与原Session／录制缺失投影，main独立环境及全系统余项保持未完成。
