@@ -15323,3 +15323,15 @@ Agent解释器、四个live flags与只读resource_probe的18完整模块实际 
 本轮还实际运行`compileall -q src tests`、`pip check`（`No broken requirements found`）和`git diff --check`，均exit0；ruff／mypy未安装未运行。第一次完整回归的1失败、有效冷导入红测和两项入口绿测均保留在`.codex-logs/d307`及`.codex-logs/d307_final`，没有用重跑覆盖历史失败。
 
 提交范围将包含§307生产校验、§308轻量spawn入口与直接消费测试、route-controls、`.gitignore`和本实施记录；明确排除用户原v3草稿与全部`.codex-logs`。提交前status／cached diff-check／精确清单待执行，commit随后回填。该提交只收口Memory副本repair完成证明与相关验证入口，不代表完整A3、B/H08、C公共故障、Runner／供应商、E3/E4或全系统完成；goal继续active，整体剩余粗估4–8周有效开发与验收，外部环境与授权等待另计。
+
+## 309. B／§4–5、H08：服务重建后的 legacy 夹层与新框架回合
+
+续接已提交`2a6765c94`；§307–308收口Memory repair证明和spawn验证入口后，补做v4 H08的真实跨层缺口。已有§110–117测试覆盖身份化 transcript、legacy消息筛选和两个新框架回合，但没有同时证明“框架回合完成 → RuntimeService重建 → 旧无绑定task／StateGraph执行 → 再重建 → 新绑定回合”的实际入口顺序。这里不把直接改Session消息当旧服务执行，也不新增兼容调度层。
+
+依据v4 §4.1／§5.1.3、已有`PostgresAgentTaskStore.submit`旧命令入口、`SessionService.execute_claimed_message`唯一Worker入口、`build_agent_graph`旧StateGraph组合根及§111的`TurnContextAssembly` → 在现有`test_framework_context_runtime.py`加入单个真实PG／Redis／本机官方SDK样本：首个v2.2回合完成并发布原生asset；保存旧asset后用v1 `AgentTaskCommand`提交legacy夹层，实际claim／begin／execute_claimed_message运行legacy graph并产生assistant事实；再构造新的RuntimeService和v2.2绑定回合。
+
+TDD与真实失败记录保留在`.codex-logs/b309`：第一次真实目标因临时Skill目录遗漏项目默认`playwright-e2e-testing`而在SDK前`FileNotFoundError`（`real-red.xml`）；修正为项目SkillRegistry后因重建函数局部导入缺失得到`UnboundLocalError`（`real-current.xml`）；随后原生前缀覆盖首次因按HTTP wire查provider signature错误（`final-native-red.xml`），改为adapter native messages核对。中间legacy输出先误按`LEGACY_MIDDLE_OUTPUT`断言，实际旧图使用合成模型返回`fixture answer`；更正为两次真实assistant结果并保留失败XML。最终`legacy-native-green-final.xml` **1 passed／17.05秒**。
+
+最终真实样本断言：第二个框架Runtime对象与首个不同，legacy Runtime再次不同；旧命令及旧StateGraph真实产生`LEGACY_MIDDLE_INPUT`和assistant结果；legacy wire含该用户输入；legacy完成后原`framework_transcript_asset`字节不变；新框架HTTP请求一次保留首回合原生signature／tool-call与ToolMessage配对、legacy输入／回答和当前输入各一份。三文件消费回归`context-consumers-final.xml`实际 **107 passed／304.31秒／exit0**，无skip/deselect。命令设置`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，只用本机合成HTTP，不调用真实供应商或目标系统。
+
+本步只改测试与实施记录；`compileall -q src tests`、`pip check`、`git diff --check`及提交后源码对照待执行。映射：v4 B／§4–5、H08 → §309 → 旧task／StateGraph真实中间回合、两次Runtime重建、原生asset和wire身份断言 → 2个夹具／契约失败保留、1目标绿、107消费者绿 → 待commit。H08的服务重启／独立Worker／部署制品与H01–H12其他窗口、完整B/C/D/E/F、E3/E4仍未完成；goal active，整体剩余粗估4–8周有效开发与验收，外部环境与授权等待另计。

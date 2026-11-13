@@ -313,6 +313,175 @@ async def test_admitted_context_reaches_sdk_and_next_turn_reuses_the_published_n
 
 
 @pytest.mark.asyncio
+async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_input_once(
+    projection_harness, tmp_path, context_project,
+):
+    """A rebuilt service must reuse the same identity-based context boundary."""
+    from tests.test_framework_context_transcript import message
+    from tests.test_framework_turn_context import assembly_components, build_assembly
+    from src.application.runtime.tool_runtime_service import ToolRuntimeService
+    from src.application.runtime.runtime_service import RuntimeService
+    from src.application.skills.skill_runtime_service import SkillRuntimeService
+    from src.graph.builder import build_agent_graph
+    from src.runtime.control import RuntimeControlRegistry
+    from src.schemas.agent_task import AgentTaskCommand
+    from src.registry.skills import SkillRegistry
+
+    h = projection_harness
+    h.sessions._project_service = context_project.service
+    await h.tasks.finish(h.owner, status="completed", result_status="completed")
+    session = await h.store.get_session(h.session_id)
+    session.status = SessionStatus.idle
+    session.project_id = context_project.project.id
+    await h.store.save_session(session)
+    calls = PostgresFrameworkModelCalls(h.settings)
+    await calls.initialize()
+    h.tables.extend([calls.budgets_table, calls.calls_table, calls.uploads_table])
+    parts = None
+
+    with _provider("openai_chat_completions") as (url, requests):
+        config = _config("openai_chat_completions", url, key="fake")
+        fingerprint = model_config_fingerprint(config)
+        policy = FrameworkModelCallPolicy(calls=calls, model_config_resolver=lambda key: config)
+
+        def rebuild_runtime():
+            nonlocal parts
+            build_runtime(h, model_call_policy=policy)
+            models = ModelRuntimeService(SimpleNamespace(get_runtime_config=lambda key: config), h.settings)
+            h.runtime._model_runtime_service = models
+            h.runtime._deep_agent_bound_runtime_adapter._model_resolver = models.resolve_langchain_chat_model
+            if parts is None:
+                parts = assembly_components(tmp_path, tools=h.registry)
+                parts.skill_registry = SkillRegistry()
+                parts.skill_runtime_service = SkillRuntimeService(parts.skill_registry)
+                parts.project_service = context_project.service
+            h.runtime._turn_context_assembly = build_assembly(parts)
+            h.sessions._runtime_service = h.runtime
+
+        rebuild_runtime()
+        previous_output = None
+        framework_runtime = None
+        framework_asset = None
+        for index in range(2):
+            if index == 1:
+                # Exercise the original unbound task and StateGraph path between
+                # the two independently bound Deep Agents Turns.
+                framework_runtime = h.runtime
+                latest = await h.store.get_session(h.session_id)
+                framework_asset = deepcopy(latest.metadata["framework_transcript_asset"])
+                latest.status = SessionStatus.idle
+                await h.store.save_session(latest)
+                legacy_turn = f"legacy-middle-{uuid4().hex}"
+                legacy_payload = make_payload().model_copy(update={"content": "LEGACY_MIDDLE_INPUT",
+                    "mode_key": "default", "model_key": "fake", "skill_keys": [], "attachments": [],
+                    "context": {"requested_tool_keys": ["inspect_value"]}})
+                legacy_user = message(f"legacy-user-{uuid4().hex}", "user", "LEGACY_MIDDLE_INPUT", legacy_turn)
+                legacy_command = AgentTaskCommand(task_id=f"legacy-task-{uuid4().hex}", session_id=h.session_id,
+                    turn_id=legacy_turn, request_id=uuid4().hex, trace_id=uuid4().hex,
+                    project_id=session.project_id)
+                legacy_task = await h.tasks.submit(legacy_command, legacy_payload, legacy_user,
+                    idempotency_key=uuid4().hex)
+
+                legacy_models = ModelRuntimeService(SimpleNamespace(get_runtime_config=lambda key: config), h.settings)
+                legacy_skills = SkillRegistry()
+                legacy_skill_runtime = SkillRuntimeService(legacy_skills)
+                legacy_parts = SimpleNamespace(**vars(parts))
+                legacy_parts.skill_registry = legacy_skills
+                legacy_parts.skill_runtime_service = legacy_skill_runtime
+                legacy_graph = build_agent_graph(**{key: getattr(legacy_parts, key) for key in (
+                    "agent_registry", "tool_registry", "model_registry", "skill_registry", "skill_runtime_service",
+                    "memory_runtime_service", "mcp_runtime_service", "test_case_embedding_service", "permission_service",
+                    "prompt_assembly_service")}, model_runtime_service=legacy_models,
+                    tool_runtime_service=ToolRuntimeService(tool_job_service=h.jobs),
+                    runtime_control=RuntimeControlRegistry(), tool_job_service=h.jobs,
+                    turn_context_assembly=build_assembly(legacy_parts))
+                legacy_runtime = RuntimeService(graph=legacy_graph, model_runtime_service=legacy_models,
+                    tool_runtime_service=ToolRuntimeService(tool_job_service=h.jobs), tool_registry=h.registry,
+                    runtime_control=RuntimeControlRegistry(), permission_service=parts.permission_service,
+                    agent_registry=parts.agent_registry, skill_registry=legacy_skills, deep_agent_enabled=False)
+                assert legacy_runtime is not framework_runtime
+                h.sessions._runtime_service = legacy_runtime
+                legacy_owner = await h.tasks.claim(legacy_task.id, worker_id="legacy-middle")
+                await h.tasks.begin(legacy_owner, resource_id="legacy-middle", fencing_token=2)
+                legacy_monitor = asyncio.create_task(asyncio.Event().wait())
+                try:
+                    legacy_response = await h.sessions.execute_claimed_message(legacy_owner,
+                        ownership_monitor=legacy_monitor)
+                finally:
+                    legacy_monitor.cancel()
+                    await asyncio.gather(legacy_monitor, return_exceptions=True)
+                assert legacy_response.session.status.value == "completed"
+                assert legacy_response.output.content == "fixture answer"
+                legacy_wire = requests[-1]["body"]["messages"]
+                assert any(item.get("role") == "user" and item.get("content") == "LEGACY_MIDDLE_INPUT"
+                    for item in legacy_wire)
+                await h.tasks.finish(legacy_owner, status="completed", result_status="completed")
+                legacy_session = await h.store.get_session(h.session_id)
+                assert legacy_session.metadata["framework_transcript_asset"] == framework_asset
+                assert [item.content for item in legacy_session.messages if item.id == legacy_user.id] == [
+                    "LEGACY_MIDDLE_INPUT"]
+                assert any(item.role.value == "assistant" and item.content == "fixture answer"
+                    and item.metadata.get("turn_id") == legacy_turn for item in legacy_session.messages)
+                rebuild_runtime()
+                assert h.runtime is not legacy_runtime and h.runtime is not framework_runtime
+
+            h.binding = make_binding(h.session_id, f"rebuild-turn-{uuid4().hex}", runtime_version="v2.2.0",
+                model_config_fingerprint=fingerprint)
+            budget = FrameworkModelBudget(max_calls=2, max_tokens=500_000,
+                deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+                model_config_fingerprints={"fake": fingerprint})
+            input_text = "FIRST_REBUILT_INPUT" if index == 0 else "CURRENT_REBUILT_INPUT"
+            payload = make_payload().model_copy(update={"content": input_text, "model_key": "fake",
+                "agent_key": "context-reviewer", "skill_keys": ["tdd-review"],
+                "attachments": [InputAttachment(name="context.txt", text_excerpt="REBUILD_ATTACHMENT")],
+                "context": {"requested_tool_keys": ["inspect_value"]}})
+            admitted = make_message(h, h.binding).model_copy(update={"content": input_text})
+            command = make_command(h, h.binding).model_copy(update={"project_id": session.project_id})
+            if index == 0:
+                from tests.test_framework_context_transcript import covered_asset, message
+
+                latest = await h.store.get_session(h.session_id)
+                admitted_at = admitted.created_at
+                latest.messages = [
+                    message("old-user", "user", "Earlier review", "old-turn").model_copy(
+                        update={"created_at": admitted_at - timedelta(seconds=2)}),
+                    message("old-answer", "assistant", "Earlier answer", "old-turn").model_copy(
+                        update={"created_at": admitted_at - timedelta(seconds=1)}),
+                ]
+                latest.metadata["framework_transcript_asset"] = covered_asset(latest, h.binding)
+                await h.store.save_session(latest)
+            submitted = await h.tasks.submit_v2(command, payload, admitted,
+                idempotency_key=uuid4().hex, model_budget=budget)
+            owner = await h.tasks.claim(submitted.id, worker_id="rebuild-context", expected_binding=h.binding)
+            await h.tasks.begin(owner, resource_id="rebuild-context", fencing_token=index + 1)
+            monitor = asyncio.create_task(asyncio.Event().wait())
+            try:
+                response = await h.sessions.execute_claimed_message(owner, ownership_monitor=monitor)
+            finally:
+                monitor.cancel()
+                await asyncio.gather(monitor, return_exceptions=True)
+            assert response.session.status.value == "completed"
+            assert response.output.content == "fixture answer"
+            body = requests[-1]["body"]["messages"]
+            users = [item["content"] for item in body if item["role"] == "user"]
+            assert users == (["Earlier review", "FIRST_REBUILT_INPUT"] if index == 0 else
+                ["Earlier review", "FIRST_REBUILT_INPUT", "LEGACY_MIDDLE_INPUT", "CURRENT_REBUILT_INPUT"])
+            if index == 1:
+                wire = json.dumps(body, ensure_ascii=False)
+                assert wire.count("LEGACY_MIDDLE_INPUT") == 1
+                assert wire.count("fixture answer") == 2
+                assert wire.count("CURRENT_REBUILT_INPUT") == 1
+                native_request = json.dumps(h.adapter_requests[-1].framework_messages, ensure_ascii=False)
+                assert native_request.count("fixture-native-signature") == 1
+                assert wire.count("previous-call") >= 2
+            previous_output = response.output.id
+            await h.tasks.finish(owner, status="completed", result_status="completed")
+
+        assert previous_output is not None
+        assert len(requests) == 3
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["old_reader", "legacy_binding", "bad_digest", "old_assembly_reader"])
 async def test_real_durable_task_is_not_claimed_when_transcript_capability_is_incompatible(harness, case):
     from src.infrastructure.redis_task_queue import QueuedTask
