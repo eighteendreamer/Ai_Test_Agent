@@ -14857,3 +14857,23 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 尚未证明：scope closure提交本身ACK丢失后的全链路原生收尾、receipt／派生投影多事务间强杀全部位置、无scope/open scope后的人工对账、跨OS、完整main lifespan、其他资源／领域Runner／供应商unknown、H01–H12全套、B/C剩余、D/E逐模式E3和F/E4。A3与全系统迁移未完成。全项目剩余仍粗估4–8周有效开发与验收，外部环境及授权等待另计。
 
 交付映射：v4 A3／§10.1／§10.2／§11 → §292 → `browser_cleanup_completion.py`、Browser／resource cleanup/result commit消费者、三个真实测试模块合同 → 真实红测TaskDeferred、schema／reconciliation修正、初次扩大回归中的旧合同失败与修复、最终158 passed及当前静态验证 → 实现commit `5a88c49ee`（`【fix】凭闭合浏览器作用域结算清理回执`）。`process_scope.closed`自身仍不授终态；只有同一已记录原进程集absent及closed scope的联合证明可结算该Browser allocation。
+
+### §292 提交后闭环
+
+本子步11个相关实现／测试／记录文件已提交 `5a88c49ee`（`【fix】凭闭合浏览器作用域结算清理回执`）；随后仅本段commit id回填另提交 `7a7c56b70`（`【docs】回填浏览器清理结算实现提交`）。提交前逐项核对cached文件清单、diff-check与完整diff，原v3计划草稿、`.codex-logs`均未纳入。最终完整七模块158 passed、ResourceCleanupTaskHandler完整文件54 passed、静态检查全绿；ruff/mypy未安装未运行。实现已提交，完整A3／全系统goal仍active。
+
+## 293. A3／§10.1–11：派生投影与receipt结算跨事务重入
+
+续接§292实现 `5a88c49ee`。本步只验证两个既有事务间的强制失败窗口：浏览器 query 已持久化，Session／recording派生投影事务已提交，但 receipt 的completed/result-commit事务失败；重投是否复用原cleanup权威、幂等重验投影并最终结算，而不再次派发外部cleanup。目标是补齐§292列明的“receipt／派生投影多事务间强杀”矩阵之一，不宣称其余所有时序已覆盖。
+
+### §293 故障注入与TDD结果
+
+依据项目现有 `tests/test_browser_cleanup_query.py` 与 `tests/test_resource_cleanup_result_commit.py` 的真实 PostgreSQL触发器注入方式，在隔离 Browser fixture的receipt表加测试自有 `BEFORE UPDATE` trigger，只在写入 completed＋absence result时抛 PostgreSQL异常。第一次worker执行确实完成原 PID 集 absent query并提交Session resource released的派生事务，然后在receipt事务收到数据库错误；断言原receipt整行仍running／attempt 1、quota仍占、原query result已保存。移除trigger后重投原 delivery，禁止 `_cleanup_sync` 外部派发，要求原query保留不变、允许生成第二条观察query、同一投影链幂等重入、result commit完成且quota归零。
+
+用例构造阶段保留了三条真实诊断：首次运行在register scope处失败，因为fixture沿用了“已有PID再登记scope”的非法顺序；改为保存原PID集、空集状态登记scope、再绑定PID。下一次注入得到实际 `psycopg.errors.RaiseException`，但项目连接边界按现有SQLAlchemy适配器向调用方暴露 `sqlalchemy.exc.ProgrammingError`（DBAPIError）；断言同步为固定接口异常层级。之后投影及结算行为已通过，测试对query含PostgreSQL返回的datetime对象做JSON摘要时失败于 `TypeError: Object of type datetime is not JSON serializable`，将不可变摘要范围收敛到query_id/request/result JSONB，保留原query不变断言。最终目标用例 **1 passed，3.81秒**；新完整 `test_browser_closed_scope_projection.py` **7 passed，15.95秒，无skip/deselect**。这一步没有修改生产源码，仅新增真实故障回归和记录，不把注入的数据库异常称为生产现场自然故障。
+
+### §293 交付范围与剩余
+
+证据证明receipt事务失败会回滚receipt更新但不会回滚此前独立投影／query事务；同一原attempt保持可重入，恢复期间不再次调用外部cleanup，最终产生单一completed receipt并释放quota。真实范围为隔离 PostgreSQL／Redis及闭合浏览器原scope；不代表多进程service restart后全部部署、ACK丢失、scope closure ACK损坏、每条recording字段触发器变更、其它资源／Runner或E3/E4已覆盖。整体目标继续active；下一出口是把这类两事务故障窗口整合到完整Browser恢复消费者，再推进其它A3资源与B/C依赖。
+
+交付映射：v4 A3／§10.1／§11／H06 → §293 → 原始七模块中闭合scope故障Harness新增SQL触发器前后断点回归 → 注入receipt UPDATE失败、原投影/query保留、无外部cleanup重派、最终新完整模块7 passed → 测试／记录commit待回填；没有新增生产代码／DDL／依赖。
