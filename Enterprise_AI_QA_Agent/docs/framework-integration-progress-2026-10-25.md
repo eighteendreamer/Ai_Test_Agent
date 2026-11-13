@@ -15016,3 +15016,7 @@ TDD在真实隔离PostgreSQL／Redis下新增 `test_memory_replica_transaction_r
 最终`.codex-logs/d298/verify.py`实际exit0：11份源码／测试hash与运行前一致，全部public表名和FT索引清单前后相同，Memory副本派生表／本步测试函数0，六类共享业务原件及未知Stream摘要与§297现场一致；v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。范围只涵盖所列元数据和共享原件，不宣称全库／全机零未知资源。最终compileall、pip check（No broken requirements found）、git diff-check和新CLI --help通过；ruff／mypy未安装，未运行。诊断脚本／XML不提交。
 
 交付映射：v4 A3／H06／§10.1–10.2 → §298 → 原journal reconcile／Store与Protocol端口、新安全报告DTO／只读CLI、新19测试／白名单及route-controls → 新行为2红、20／27阶段绿、最终302完整消费者／11hash／限界资源审计 → 实现commit待回填。已实现历史receipt＋当前PG source的只读运维查询；当前Redis目标查询、补偿准入与执行入口、旧unknown回填、更多ACK／服务重启／跨进程与双制品／备份恢复、其它Runner／供应商及完整A3／B/C/D/E/F仍待，整体goal保持active。
+
+### §298 提交后闭环
+
+本步9个相关文件已实际提交`1746c05cf`（`【feat】提供Memory副本历史回执的只读对账`）。提交前status、cached diff-check、精确名单及完整diff已检查；提交后`post_commit.py`实际exit0，11份源码／测试hash仍与302项运行前相同，HEAD归档源码与测试源码对应（仅Git换行规范化）。当前仍只有原v3草稿与诊断日志未提交，无推送／PR。下一步继续按原operation／source／target核对当前Redis事实，再实现有依据的补偿入口；全系统目标继续active，剩余粗估4–8周有效开发与验收，外部等待另计。
