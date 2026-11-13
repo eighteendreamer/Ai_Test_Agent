@@ -15221,3 +15221,9 @@ CLI新增互斥--record-target-query／--read-target-query；默认及原--check
 最终compileall、pip check（No broken requirements found）、CLI --help、相关git diff-check分别exit0；ruff／mypy未安装未运行，未升级依赖。只完成本轮范围，不做数据库预迁移；显式命令的派生表按原relation惰性初始化。精确提交范围为11个相关文件：8份源码／契约文件、一份回归测试及两份文档；原v3草稿和诊断日志排除暂存。
 
 最终交付映射：v4 A3／H06／§10.1–10.2 → §303 → query／repair共用journal事务后像内核、稳定repair ID只调用唯一publisher、completed严格核原件而unknown漂移仍可持久记录、新CLI与10个新增repair样本 → 新功能红测、实现修正阶段失败、source／receipt漂移2红2绿、最终137目标模块测试、415跨层消费者／19hash／资源审计 → 实现commit待回填。pending／unknown不重放；completed不是正式测试结论或跨库原子证据。本轮不覆盖repair outcome ACK丢失、更多主机级强杀／服务重启、其他A3资源与Runner／供应商、备份恢复、完整A3及B/C/D/E/F／E3/E4。全目标继续active，全项目剩余约4–8周有效开发与验收，环境及授权等待另计。
+
+### §303 提交后闭环
+
+本步11个相关文件已实际提交`751afc675`（`【feat】持久记录Memory副本repair结果`）。提交前核对精确名单、cached diff-check与完整实现／契约差异，原v3草稿和全部`.codex-logs`未暂存。提交后`.codex-logs/d303/post_commit.py`实际exit0，19份源码／测试hash与415项完整消费者运行前相同，HEAD归档源码与已测试源码对应（仅Git换行规范化）。未推送／建PR。requested／unknown不以相同ID重放；repair completed scope仍只代表副本尝试结果，不是正式应用结果／跨库事务。
+
+本节收口不代表完整A3或全系统完成。后续仍需repair结果提交ACK丢失窗口、更多主机级强杀与备份恢复、存量unknown人工／目标对账、其它资源清理／Runner／真实供应商，以及A2／B/C/D/E/F和E3/E4出口。全goal保持active；全项目剩余粗估4–8周有效开发与验收，环境／授权等待另计。
