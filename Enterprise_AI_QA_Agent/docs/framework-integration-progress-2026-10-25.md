@@ -15101,3 +15101,7 @@ pytest内只读probe实际前后相同：16份源码／测试hash、全部public
 最终分别执行`python -m compileall -q src tests`、`python -m pip check`、新CLI --help以及本轮相关文件git diff-check均exit0（pip: No broken requirements found）。ruff／mypy仍未安装未运行；未升级依赖或启停服务／容器。诊断脚本／XML不提交。实际可提交范围为6个源码／契约文件、1个测试文件与2份文档；原v3草稿保留且不暂存。
 
 最终映射：v4 A3／H06／§10.1–10.2 → §300 → 唯一Memory publisher的原operation补偿、PG完整expected_receipt事务比较、CLI／DTO／Protocol及31个真实故障样本 → 2红、44／89／92阶段绿、最终370完整消费者／16hash／资源审计 → 实现commit待回填。当前已验证窄范围显式补偿与两种独立进程退出窗口；持久逐次repair／query回执、旧unknown、更多并发／服务重启／双制品／备份恢复、其它资源／Runner／供应商以及完整A3／B/C/D/E/F／E3/E4继续保留。整体goal保持active；全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
+
+### §300 提交后闭环
+
+本步9个相关文件实际提交`eb1c1c2e3`（`【feat】绑定原操作身份补偿Memory副本`）。提交前status、cached diff-check、精确九文件清单与diff已复核；原v3草稿和所有诊断未暂存。提交后`.codex-logs/d300/post_commit.py`实际exit0，16份源码／测试hash与370项运行前一致，HEAD归档文本与测试源码对应（仅Git换行规范化）。当前只余原v3草稿与本地日志未提交，无推送／PR。本步收口不代表A3／全系统完成，后续继续并发补偿、持久分项查询／修复回执及v4其余出口；整体goal仍active，剩余全项目粗估4–8周有效开发与验收，环境／授权等待另计。
