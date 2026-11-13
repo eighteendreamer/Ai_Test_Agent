@@ -1651,3 +1651,31 @@ async def test_repair_effect_with_original_drift_records_unknown_without_confirm
     assert len(changed_rows) == 1 and await h.redis._client.exists(target.redis_key)
     replay = await h.service.repair_vector_replica(operation_id, repair_id="drifted-result")
     assert replay == record and await h.store.get_vector_replica_repair(operation_id, "drifted-result") == record
+
+
+@pytest.mark.asyncio
+async def test_completed_repair_commit_ack_loss_reuses_terminal_history_without_redis(replica_target, monkeypatch):
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version)
+    original = await h.store.get_vector_replica_receipt(operation_id)
+    await h.redis._client.delete(target.redis_key)
+    save, writes = h.store.record_vector_replica_repair, []
+
+    async def commit_then_lose_ack(pending, outcome):
+        record = await save(pending, outcome)
+        writes.append(record)
+        raise ConnectionError("private-repair-result-ack-lost")
+
+    monkeypatch.setattr(h.store, "record_vector_replica_repair", commit_then_lose_ack)
+    with pytest.raises(ConnectionError, match="ack-lost"):
+        await h.service.repair_vector_replica(operation_id, repair_id="result-ack-loss")
+    committed = await h.store.get_vector_replica_repair(operation_id, "result-ack-loss")
+    assert committed.status == "completed" and committed.outcome.result.receipt_status == "verified"
+    assert committed.outcome.result.redis_write_attempted is True
+    assert len(writes) == 1 and await h.store.get_vector_replica_receipt(operation_id) == original
+    await h.redis._client.delete(target.redis_key)
+    replay = await cli(h, operation_id, record_repair="result-ack-loss", redis_url="redis://127.0.0.1:1/0")
+    assert replay.returncode == 0 and json.loads(replay.stdout) == committed.model_dump(mode="json")
+    assert await h.store.get_vector_replica_repair(operation_id, "result-ack-loss") == committed
+    assert await h.store.get_vector_replica_receipt(operation_id) == original
+    assert not await h.redis._client.exists(target.redis_key)

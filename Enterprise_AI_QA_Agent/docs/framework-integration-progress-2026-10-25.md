@@ -15227,3 +15227,15 @@ CLI新增互斥--record-target-query／--read-target-query；默认及原--check
 本步11个相关文件已实际提交`751afc675`（`【feat】持久记录Memory副本repair结果`）。提交前核对精确名单、cached diff-check与完整实现／契约差异，原v3草稿和全部`.codex-logs`未暂存。提交后`.codex-logs/d303/post_commit.py`实际exit0，19份源码／测试hash与415项完整消费者运行前相同，HEAD归档源码与已测试源码对应（仅Git换行规范化）。未推送／建PR。requested／unknown不以相同ID重放；repair completed scope仍只代表副本尝试结果，不是正式应用结果／跨库事务。
 
 本节收口不代表完整A3或全系统完成。后续仍需repair结果提交ACK丢失窗口、更多主机级强杀与备份恢复、存量unknown人工／目标对账、其它资源清理／Runner／真实供应商，以及A2／B/C/D/E/F和E3/E4出口。全goal保持active；全项目剩余粗估4–8周有效开发与验收，环境／授权等待另计。
+
+## 304. A3／H06／§10.1–10.2：repair completed提交后确认丢失的幂等重读
+
+续接§303已提交repair journal与唯一publisher。复核当前源码后发现独立进程覆盖Redis upsert提交和副本receipt提交，但repair completed行提交后客户端ACK丢失窗口尚无专测。参照§302查询journal的stable-ID历史重读及§303 repair同ID单向terminal规则，本步只补此故障样本；无需生产代码分支或schema修改：重放由已有`get_vector_replica_repair`按operation／repair ID读取终态。
+
+新增真实PostgreSQL／Redis契约：从隔离随机目标先删Redis key，以独立PG写端记录completed后注入ConnectionError丢ACK；确认原publisher已实际upsert、repair completed已持久、原verified receipt／verified_at未变化。然后再次删掉同一个Redis key，将CLI连接配置设为loopback不可达；同repair ID应返回字节语义相同的completed历史、不请求Redis／不补回key。可观察历史与当前目标缺失保持分项，不以replay伪造新的repair。
+
+首次新增测试`.codex-logs/d304/ack-red.xml`实际 **1 failed／110 deselected／14.02秒**，目标repair完成并提交后，测试错误断言原verified receipt理应变化；现有唯一publisher正确保留原verified时间。修正为先制造缺Redis key并断言repair实际写入，再验证receipt完整相同。该首败是测试预期／夹具问题，不是生产缺陷，未改弱状态断言。
+
+修正后目标样本实际 **1 passed／110 deselected／12.73秒**；三个完整模块`test_memory_vector_replica_reconciliation.py`／`test_memory_vector_replica.py`／`test_redis_vector_store.py`实际 **138 passed／144.62秒／exit0**，无skip／deselect。既有消费者覆盖同源码`415 passed`来自§303且本步没有生产源码变化；本轮只新增回执ACK窗口测试，无需声称重新执行18模块。资源核验实际逐项确认全部public表、FT索引、测试函数和共享原件摘要与§303运行后相同；原fixture清理其随机索引／key／PG表。本步仅测试与进度文档变更。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §304 → 稳定repair ID、既有PG terminal lookup／CLI回放、单一真实ACK丢失样本 → 1测试预期失败、1目标绿、三模块138绿 → 清理审计／diff／单测试commit待回填。更广的host crash、completed结果PG事务内部强杀、备份恢复、存量unknown与其他A3资源／Runner及全系统其它阶段仍待；整体goal保持active，全项目粗估4–8周有效开发与验收，环境／授权等待另计。
