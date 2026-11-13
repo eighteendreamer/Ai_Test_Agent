@@ -14758,3 +14758,37 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 ### §289 提交后闭环
 
 本子步8个相关文件已实际提交8acd5f702（`【fix】在撤租约前停止浏览器监督并保留录制关闭原因`）。提交前完整diff／status／cached diff-check及staged-audit.json核精确8文件且index与审阅工作区一致；原v3草稿与所有诊断未暂存，未推送／建PR。post_commit.py实际exit0，post-commit.json核71hash保持最终冻结、HEAD与实际测试源码逐字一致。本段仅回填实现commit，不改写真实失败／敏感诊断脱敏事实、旧断言与注入时点差异、未知操作仍待恢复的边界，以及663／100skip／1deselect／1warning。本轮可提交子步完成，完整goal仍active，下一步继续allocation生命周期关闭资格与原Session／录制缺失投影，main独立环境及全系统余项保持未完成。
+
+## 290. A3／§10–11 Native creation scope durable fact and unknown cleanup boundary
+
+续接§289实现8acd5f702／记录03b349088。本轮范围是把Windows创建时Job事实接入原Browser allocation唯一投影链，验证作用域登记／关闭／ACK丢失／父进程强杀／迁移与旧恢复消费者；不把作用域关闭升级为Session／recording完成，不增加调度层、供应商调用或生产开关。对应v4 A3／§10.1、§10.2、§11；实施位置为本节、原allocation store／BrowserResourceManager／Runtime／固定SDK transport、Alembic与测试消费者。
+
+### §290 依据与采用方式
+
+固定Playwright1.62.0、CPython3.11、pywin32312和既有WindowsProcessScope；官方Connection／PipeTransport仍负责wire与对象生命周期。内部参考`DeepAgent-Studio/借鉴/codex/.../win/job.rs`的匿名Job／真实handle／kill-on-close → 本项目沿用原生Job成员wait证明；`借鉴/grok-build/.../process_scope.rs`的关闭锁存 → scope在spawn／close同一锁下记录唯一scope_id，关闭后拒绝新增；Microsoft `PROC_THREAD_ATTRIBUTE_JOB_LIST`／CreateProcessW → 保持创建时归属。新增schema `BrowserAllocationProcessScope`只表达`browser_native_creation_lifecycle_only`，包含allocation hash、scope身份、open／closed、wait handle／ActiveProcesses=0、spawned roots；不表达业务结果、Session或录制终态。
+
+原PostgresResourceAllocationStore“先写不可变意图，再创建外部资源”和原cleanup receipt postimage／fencing → `PostgresBrowserAllocationStore.process_scope JSONB NULL`只允许原allocation hash一致、open一次、closed一次、同事实幂等；旧行保持NULL，外部过程失败不回填伪造scope。`BrowserResourceManager`复核generation、host、lease record和session scope后才登记／关闭。Runtime在driver创建前登记open；Native Job关闭后提交closed closure；登记或关闭ACK丢失保留原scope事实，调用方仍看到原错误，后续清理不重写。现有录制／Session finalizer继续共用同一Runtime与receipt链。
+
+新增Alembic `20261113_0011_browser_process_scope`只添加可空JSONB，不更新旧行、无破坏性downgrade。依据项目迁移测试的quoted／schema-qualified方式解析表名，避免把限定名整体引用。旧test替身统一接受`process_scope`关键字并显式mock资源scope写入；真实Windows／Chromium样本不使用替身。
+
+### §290 TDD失败、修复与验证
+
+先新增两个真实Chromium＋PG／Redis lifecycle红测。`lifecycle-red.xml`实际2 failed／6.30秒：allocation无持久scope，录制projection失败后scope事实丢失。接入open／closed事实和原allocation postimage后，`lifecycle-first.xml`19 passed／11.42秒；再补真实scope ACK丢失、父进程强杀前／后两个窗口，`lifecycle-ack-red.xml`实际2 failed／4项12.49秒：测试把scope登记返回值当成绑定，及closure时间`+00:00`与JSON `Z`格式不一致；修复为先保存原descriptor、统一UTC `Z`，`lifecycle-ack-green.xml`4 passed／10.89秒，`lifecycle-windows.xml`7 passed／21.99秒。7项覆盖真实原生Job／Chromium、取消登记、关闭提交前／后独立进程强杀和unknown receipt。
+
+补固定SDK读pipe异常观察：`callback-observation-red.xml`实际1 failed／0.47秒，真实启动读错后出现`Future exception was never retrieved`；根因是SDK在transport.send前已登记callback，abort路径只清Connection而未观察其future。cleanup为既有callback futures注册安全done observer，保留原OSError给调用方；`callback-observation-green.xml`18 passed／6.39秒（含原native／driver模块），无未观察异常。
+
+补scope store真实PG边界：初始`store-consumers-first.xml`实际11 failed／66项，集中在旧受控替身未接受新关键字／mock资源端口和迁移限定名；不是生产scope契约失败。修复测试替身参数与schema迁移引用后，`store-consumers-second.xml`实际71 passed／157.67秒，含scope migration5、scope store18、原admission33、lifecycle receipt22及旧schema消费者；migration-red.xml保留2失败（旧名引用未加列），二次迁移绿确认旧行原JSON与缺表均安全。
+
+最后一次完整消费者命令为七flags＋RUN_LIVE_BROWSER_TESTS，deselect唯一完整main lifespan项：`$consumerModules=Get-Content -LiteralPath .codex-logs/d290/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -k 'not application_lifespan_wires_native_browser_harness' -q -rs --tb=short --junitxml=.codex-logs/d290/consumers.xml` exit0，JUnit **850 tests：750 passed／100 skipped／0 failures／0 errors**，另pytest输出**1 deselected、1 warning**，1035.90秒。当前源码变更后的`tests/test_live_browser_leases.py`独立重跑实际**32 passed／123.42秒**；本次模块结果作为当前源码证据，完整消费者中的重叠项不累计。100 skip仍为Docker／正式用例／生产CLI／MySQL环境门，完整main未执行；真实PG／Redis／Chromium、独立进程、SQL postimage、迁移与官方SDK边界按各测试证据分别标注。
+
+### §290 审计、剩余与提交前状态
+
+静态实际exit0：79文件compileall、pip check（No broken requirements found）、cleanup CLI help、Alembic head `20261113_0011`、git diff-check；ruff／mypy未安装未运行。`audit.py`实际exit0：79 source hash当前冻结、131个fixture namespace，自有表／函数／schema／Redis key／index均0，shared cleanup receipt12／query0、Browser allocation1、recording1及宽清单206／1／42与基线相同，9月未知Stream原1条保留；`live_audit.py`实际exit0：live作用域表0、新作用域keys0、未归属6个旧Browser key名清单相同，JUnit捕获30个原pid＋create_time实例全部不活、可读同账户无marker，8个AccessDenied进程明确未纳入全机证明。两容器ID仍b307d38bb515／e09812135a09，未启停服务；v3草稿hash不变。
+
+本轮已验证的是原生创建作用域事实可持久化、可幂等关闭、ACK丢失与强杀后不篡改原件，以及unknown cleanup不自动升格。仍未完成：作用域closed到Session／recording缺失投影的合法后继、全部allocation清理生命周期最终收敛、main独立环境、其它OS、旧unknown／PEL、其它Runner／供应商unknown、B/C剩余、逐模式、E4／F。不要把`process_scope.closed`当作业务清理完成，也不把进程消失当作Session／recording投影证明。整体goal active，剩余全项目粗估4–8周有效开发与验收，环境／授权等待另计。
+
+交付映射：v4 A3／§10.1／§10.2／§11 → §290 → `process_scope`可空事实、Windows native scope登记／关闭／ACK观察、Runtime唯一创建／清理入口、Alembic quoted迁移、scope／store／migration／callback／强杀测试 → 2项真实红、11项替身／迁移红、callback红、最终750 passed／100skip／1deselect／1warning、79hash／资源审计 → 实现commit待回填。当前已验证原生创建生命周期证据，不宣称完整A3或全系统完成。
+
+### §290 提交后闭环
+
+本子步15个相关代码／迁移／测试文件已实际提交`fcf8cc364`（`【feat】持久化浏览器创建作用域并保留关闭事实`）。提交前已检查精确staged name list、cached diff-check与stat；暂存审计脚本在提交前因相对诊断目录解析失败未写出，未把它冒称成功，随后`post_commit.py`从Agent_Server正确目录实际exit0：79文件hash保持当前测试源码，HEAD `fcf8cc364649ebbec5ae4ad1ea872880a585f037`与测试源码逐字匹配。原v3草稿、诊断日志未暂存／未推送。§290文档本段尚待单独记录提交；当前完整goal active，未将作用域closed或750通过升级为完整A3／全系统完成。
