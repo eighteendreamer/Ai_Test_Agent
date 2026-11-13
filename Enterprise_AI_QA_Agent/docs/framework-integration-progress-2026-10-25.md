@@ -14983,3 +14983,7 @@ TDD在真实隔离PostgreSQL／Redis下新增 `test_memory_replica_transaction_r
 `.codex-logs/d297/verify.py`实际exit0：JUnit完整283／13模块，全部public表名清单、FT索引清单与运行前相同，Memory副本回执表和本步触发器函数均0；共享cleanup/query/Docker/Browser/Session/recording及未知Stream摘要与§296现场一致，v3草稿hash不变。只读probe只记录元数据和源码hash，不替换生产链。最终compileall、pip check（No broken requirements found）、git diff-check通过；ruff／mypy仍未安装未运行，未安装依赖或启停服务／容器。诊断脚本和XML排除提交。
 
 交付映射：v4 A3／H06／§10.1–10.2 → §297 → 原Memory副本observe统一后像／源行重读、四参数真实触发器测试、route-controls → 3失败1通过红测、完整8绿、最终283绿／同源码／资源审计 → 实现commit待回填。已证明本步事务回滚边界；运维只读对账／补偿入口、旧unknown、更多ACK／服务重启与多进程故障、其它资源／Runner／供应商、完整A3和B/C/D/E/F仍待，整体goal继续active。
+
+### §297 提交后闭环
+
+本步4个相关文件已实际提交 `7f1b75e09`（`【fix】提交Memory副本确认前复核事务原件`）。提交前cached diff-check及精确四文件完整diff已检查，原v3草稿和所有诊断未暂存；提交后`post_commit.py`实际exit0，9份源码／测试hash仍与283项运行前一致，HEAD归档文本与测试源码逐字对应（仅Git换行规范化）。当前仅原v3草稿／本地日志未提交，未推送／建PR。下一步继续Memory副本只读运维对账及有依据的补偿，不将两个局部提交当作A3／全系统完成；整体goal仍active，剩余粗估4–8周有效开发与验收，外部等待另计。
