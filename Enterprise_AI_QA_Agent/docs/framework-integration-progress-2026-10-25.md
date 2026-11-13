@@ -14956,3 +14956,30 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
 另查到新ACK-loss测试恢复前把计数wrapper换回原upsert，旧calls断言无法证明恢复没重发；将同一计数wrapper覆盖恢复和损坏修复两阶段，仍分别要求调用数1与2。`python -m pytest tests/test_memory_vector_replica.py -q -rs --tb=short --junitxml=.codex-logs/d296/replica-final.xml` 实际 **4 passed／5.38秒／exit0**。这两组是279项之后的测试／teardown补强，未把重叠项相加；生产行为仍由279完整矩阵覆盖。最终再次compileall、pip check和cached diff-check通过。
 
 `.codex-logs/d296/final_audit.py`初次失败于与§289共享Browser allocation整行摘要不同；另一次工具读取glob路径失败保留，不作产品红测。核实唯一结构差异是§290后新增`process_scope:null`列；只读剔除该新增列后，原1行的旧字段摘要与§289完全相同，其余共享cleanup／query／Docker／Session／recording及9月未知Stream摘要一致。最终审计exit0，历史agent_test对象清单不变、v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。不宣称当前整行与旧schema逐字相同，也不声称全机／全库无未知资源。诊断和日志不提交，实际提交范围为9个源码／测试文件与2份文档。
+
+### §296 提交后闭环
+
+本节11个相关文件实际提交 `57a973165`（`【feat】持久化Memory副本意图并精确确认目标`）。提交前cached diff-check、精确文件清单和diff已复核；提交后仅原v3草稿与本地日志未提交，未推送／建PR。279完整消费者与随后65／4测试补强分别保留，不累计。完整A3与总体goal继续active。
+
+## 297. A3／H06／§10.1–10.2：Memory副本回执事务后像及源行原件复核
+
+续接§296已提交 `57a973165`；本轮是有真实实现／验证／提交的进展。读原 `PostgresMemoryVectorReplicaOperations.observe` 与项目现有Browser／Memory回执SQL触发器故障样本，发现确认UPDATE后直接返回内存候选receipt，插入／确认事务也没有再次读取被触发器改变的source。参考位置 → 解决问题 → 采用方式：现有Memory backfill原子applied proof／Browser query request-result postimage校验 → 行锁不能阻止同事务触发器修改源行／回执 → 在原observe同一事务统一重读实际receipt并完整比较候选，再重读权威vector source，任何差异抛错回滚。正常写入／恢复仍调用唯一端口，不加fallback／调度器、不更改schema或DDL。
+
+TDD在真实隔离PostgreSQL／Redis下新增 `test_memory_replica_transaction_rejects_drifted_postimage`：intent INSERT／confirmation UPDATE × receipt／source两种注入。receipt用BEFORE触发器修改原redis_key，source用AFTER触发器改变原Memory检索metadata，均实际执行SQL，不替换store方法。首次 `.codex-logs/d296/postimage-red.xml` 实际 **3 failed／1 passed／4 deselected／8.57秒**，三个失败均DID NOT RAISE：原INSERT receipt已有读取校验通过反例，confirmation receipt及两种source漂移未拒绝。最小修复后整个副本模块 `.codex-logs/d296/postimage-green.xml` 实际 **8 passed／12.52秒／exit0**。四个注入都验证异常传播、整笔回滚后source及原receipt未变；确认失败时Redis已写入的效果不被伪装撤销，原intent保留。
+
+改动为原PostgresMemoryVectorReplicaOperations最后统一postimage验证、既有副本测试新增真实transaction fixture和四参数矩阵，route-controls同步窄证明边界。完整13模块消费者按当前源码冻结hash并带只读resource_probe运行，结束后追加确切结果及资源审计，不沿用§296的279绿数替代。实现尚未提交；operator reconciliation／修复CLI、未知provider／Runner、A3完整矩阵、B/C/D/E/F与E3/E4仍保留。整体goal active，全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
+
+### §297 最终消费者、审计与交付映射
+
+工作目录Agent_Server，`E:/MiniConda3/envs/Agent/python.exe`，RUN_LIVE_POSTGRES_TESTS与RUN_LIVE_REDIS_TESTS实际设1，PYTHONPATH含本地d297诊断目录及项目目录。实际完整命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_observation_projection.py tests/test_framework_application_projection.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_live_compaction_ownership.py -q -rs --tb=short --junitxml=.codex-logs/d297/consumers.xml
+# 283 passed／726.25秒，exit0，无skip/deselect/warning
+```
+
+逐模块8／9／9／12／44／18／3／13／32／52／27／23／33；最终9份源码／测试hash与运行前一致。该范围含真实PG／Redis、旧维护／case副本消费者的原独立进程窗口，以及所列框架投影；新增4个SQL注入本身不是独立进程强杀。embedding使用原替身或case原官方SDK＋本地合成HTTP，没有真实供应商／付费请求。8项与283有重叠，不累计；不扩大为完整H01–H12／A3／逐模式E3或E4。
+
+`.codex-logs/d297/verify.py`实际exit0：JUnit完整283／13模块，全部public表名清单、FT索引清单与运行前相同，Memory副本回执表和本步触发器函数均0；共享cleanup/query/Docker/Browser/Session/recording及未知Stream摘要与§296现场一致，v3草稿hash不变。只读probe只记录元数据和源码hash，不替换生产链。最终compileall、pip check（No broken requirements found）、git diff-check通过；ruff／mypy仍未安装未运行，未安装依赖或启停服务／容器。诊断脚本和XML排除提交。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §297 → 原Memory副本observe统一后像／源行重读、四参数真实触发器测试、route-controls → 3失败1通过红测、完整8绿、最终283绿／同源码／资源审计 → 实现commit待回填。已证明本步事务回滚边界；运维只读对账／补偿入口、旧unknown、更多ACK／服务重启与多进程故障、其它资源／Runner／供应商、完整A3和B/C/D/E/F仍待，整体goal继续active。

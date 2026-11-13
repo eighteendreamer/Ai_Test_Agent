@@ -9,12 +9,14 @@ import struct
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
 
 from src.application.context.memory_runtime_service import MemoryRuntimeService
 from src.core.config import get_settings
 from src.infrastructure.postgres_identifiers import derived_postgres_table
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
+from src.infrastructure.redis_vector_store import RedisVectorStore
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.memory import MemoryPoint, MemoryVectorRecord, MemoryWriteRequest
 from src.schemas.memory_vector_replica import (
@@ -24,6 +26,7 @@ from src.schemas.memory_vector_replica import (
     memory_vector_replica_metadata,
     memory_vector_replica_operation_id,
 )
+from tests.test_memory_embedding_backfill_receipts import memory_backfill
 
 
 class Store:
@@ -252,3 +255,73 @@ async def test_memory_replica_ack_loss_keeps_a_durable_intent_for_the_committed_
             cur.execute(f"DROP TABLE IF EXISTS {derived_postgres_table(table, 'emb_ops')}")
             cur.execute(f"DROP TABLE IF EXISTS {derived_postgres_table(table, 'page_ops')}")
             cur.execute(f"DROP TABLE IF EXISTS {table}")
+
+
+@pytest_asyncio.fixture
+async def replica_transaction(memory_backfill):
+    if os.getenv("RUN_LIVE_REDIS_TESTS") != "1":
+        pytest.skip("requires real Redis")
+    h = memory_backfill
+    prefix = "qa:test:" + h.settings.database.postgres_memory_table
+
+    class TransactionRedis(RedisVectorStore):
+        def index_name(self, entity, embedding_version):
+            return f"{prefix}:index:{embedding_version}"
+
+        def prefix(self, entity, embedding_version):
+            return f"{prefix}:doc:{embedding_version}:"
+
+    h.redis = TransactionRedis(h.settings.database.redis_url)
+    h.service = MemoryRuntimeService(h.store, vector_store=h.redis)
+    index = None
+    try:
+        await h.redis.connect()
+        index = await h.redis.create_index(entity="memory", embedding_version="fixture-v1", dimension=2)
+        yield h
+    finally:
+        if index is not None:
+            await h.redis._client.execute_command("FT.DROPINDEX", index, "DD")
+        await h.redis.close()
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {h.store._vector_replica_operations.table}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["intent", "confirmation"])
+@pytest.mark.parametrize("mutation", ["receipt", "source"])
+async def test_memory_replica_transaction_rejects_drifted_postimage(replica_transaction, boundary, mutation):
+    h = replica_transaction
+    point = await h.store.write(MemoryWriteRequest(content="fixture transaction source", metadata={
+        "embedding": [1., 0.], "embedding_version": "fixture-v1", "environment": "qa",
+    }))
+    source = await h.store.get_vector_record(point.id)
+    target = h.redis.memory_replica_target(source)
+    operation_id = memory_vector_replica_operation_id(source, target)
+    if boundary == "confirmation":
+        await h.store.record_vector_replica_observation(source, target, verified=False)
+    before = await h.store.get_vector_replica_receipt(operation_id)
+    table = h.store._vector_replica_operations.table
+    function = h.settings.database.postgres_memory_table + "_replica_fault"
+    event = "INSERT" if boundary == "intent" else "UPDATE"
+    if mutation == "receipt":
+        timing = "BEFORE"
+        body = "NEW.record = jsonb_set(NEW.record,'{target,redis_key}','\"foreign-target\"'::jsonb);"
+    else:
+        timing = "AFTER"
+        body = (f"UPDATE {h.settings.database.postgres_memory_table} "
+            "SET metadata=jsonb_set(metadata,'{environment}','\"drifted\"'::jsonb) WHERE id=NEW.memory_id;")
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            h.store._vector_replica_operations.initialize(cur)
+            cur.execute(f"CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                f"BEGIN {body} RETURN NEW; END $$")
+            cur.execute(f"CREATE TRIGGER memory_replica_fault {timing} {event} ON {table} "
+                f"FOR EACH ROW EXECUTE FUNCTION {function}()")
+        with pytest.raises((ValueError, RuntimeError)):
+            await h.service._repair_vector_replica(point.id)
+        assert await h.store.get_vector_record(point.id) == source
+        assert await h.store.get_vector_replica_receipt(operation_id) == before
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TRIGGER IF EXISTS memory_replica_fault ON {table}")
+            cur.execute(f"DROP FUNCTION IF EXISTS {function}()")

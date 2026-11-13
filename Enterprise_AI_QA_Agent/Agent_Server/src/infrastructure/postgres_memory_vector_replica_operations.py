@@ -81,9 +81,7 @@ class PostgresMemoryVectorReplicaOperations:
                 (replica_operation_id,memory_id,source_updated_at,redis_sha256,record)
                 VALUES(%s,%s,%s,%s,%s::jsonb) ON CONFLICT DO NOTHING""",
                 (operation_id, source.id, source.updated_at, target.redis_sha256, receipt.model_dump_json()))
-            original = self.read(cur, operation_id, lock=True)
-            if original is None or original.original_intent() != intent:
-                raise RuntimeError("Memory replica intent was not durably recorded")
+            original = receipt
         if verified and original.status != "verified":
             cur.execute("SELECT clock_timestamp() AS now")
             receipt = original.model_copy(update={"status": "verified", "verified_at": cur.fetchone()["now"]})
@@ -91,5 +89,10 @@ class PostgresMemoryVectorReplicaOperations:
                 (receipt.model_dump_json(), operation_id))
             if cur.rowcount != 1:
                 raise RuntimeError("Memory replica confirmation was not persisted")
-            return receipt
-        return original
+            original = receipt
+        observed = self.read(cur, operation_id, lock=True)
+        if observed != original:
+            raise RuntimeError("Memory replica receipt postimage differs from its intended observation")
+        if self.read_source(cur, source.id, lock=True) != source:
+            raise MemoryVectorReplicaSourceChanged("Memory replica source changed during receipt observation")
+        return observed

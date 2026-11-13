@@ -895,6 +895,11 @@ Redis 写入后 ACK 丢失时，原意图保留；恢复先实读相同目标，
 没有恢复 CLI／公共 API、旧未知操作回填或双制品部署验收。真实 PG／Redis 故障矩阵与
 尚未覆盖出口以实施记录 §296 为准。
 
+§297 补充事务后像校验：副本意图 INSERT、确认 UPDATE 或复用原件后，在同一源行锁事务
+结束前重新解析实际 receipt 并与预期完整对象比较，再核权威 vector source 未变；
+数据库触发器改变原件或源行时拒绝并整笔回滚。不能以 UPDATE rowcount 或内存候选值
+替代已持久的目标确认；Redis 已发生的效果不随 PG 回滚撤销，原 intent 仍供后续核对。
+
 #### 用例 embedding job 的发送与对账边界（§271）
 
 原 `PostgresEmbeddingJobStore` 继续负责唯一领取、阶段和租约，不新增调度层。
