@@ -14915,4 +14915,4 @@ v4 A3／§10.1／§10.2／§11／H06 → §294 → 原Browser scope ACK-loss liv
 
 覆盖完整 Delta path/task_id/numeric-index顺序、snapshot seed、pending writes／list、旁支排除、图返回与官方持久回读一致，以及审批恢复函数当前 `approved/denied × after_native/after_applied × none/reconcile_before_commit/reconcile_after_commit` 六参数。最初失败的单一历史nodeid `[reconcile_after_commit]` 已不再是当前参数形式，故按整个函数完整运行，没有丢弃原失败类别或只挑历史分支。当前六参数均通过，messages仍按原生字段严格比较；本次是 P0 当前专项复验，不是完整审批／恢复消费矩阵、全H01–H12、供应商签名或E3/E4验收。原root cause与旧失败保留在§54；v4 §2.2文字差异不覆盖。
 
-交付映射：v4 P0／§8.3／§15 → §54根因与修复提交`449746190`、当前复验§295 → `path_ordered_postgres_saver.py`、Delta顺序及审批独立Worker真实PG／Redis测试 → 当前13 passed／无skip、固定版本实测 → 本节文档提交待回填。P0当前样本已复验通过；完整相关审批消费者矩阵尚未在这轮重跑，整体goal仍active。
+交付映射：v4 P0／§8.3／§15 → §54根因与修复提交`449746190`、当前复验§295 → `path_ordered_postgres_saver.py`、Delta顺序及审批独立Worker真实PG／Redis测试 → 当前13 passed／无skip、固定版本实测 → 本节状态记录commit `a8ffd61d`（`【docs】核对P0原生消息比较当前状态`）。P0当前样本已复验通过；完整相关审批消费者矩阵尚未在这轮重跑，整体goal仍active。
