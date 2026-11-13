@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "dataset_id": "enterprise-review-sampling-regressions-v1",
+  "scope": "historical_regression_pair",
+  "rubric_version": "sampling-evidence-v1",
+  "policy": "all_catalogued_issues_no_false_positives_valid_evidence",
+  "cases": [
+    {
+      "case_id": "sample-boundary-before",
+      "source_revision": "9cdcb84c8e5dd8f2304dca45a138f77aee735c6b",
+      "provenance": "Implementation record section 311: unicode-red.xml (15 failures) and bounded-io-red.xml (one real unbounded-read failure); fixed by 9f56fe39c. Real repository source, not generated sample code.",
+      "files": {
+        "src/application/deep_agents/read_only_backend.py": {
+          "repository_path": "Enterprise_AI_QA_Agent/Agent_Server/src/application/deep_agents/read_only_backend.py",
+          "sha256": "b41f1e77671cd223746ebb86f49eee5aae4e4fa071ea82800e5de3e2f79e942c"
+        }
+      },
+      "issues": [
+        {
+          "issue_id": "utf8-sample-eof",
+          "diagnosis": "A complete UTF-8 decode of a 65536-byte prefix treats the sampling boundary as EOF and rejects a valid file when a multibyte code point straddles that boundary.",
+          "evidence_refs": ["src/application/deep_agents/read_only_backend.py:90"],
+          "regression_test": "tests/test_code_review_file_boundaries.py::test_valid_utf8_crossing_the_sample_boundary_remains_readable"
+        },
+        {
+          "issue_id": "unbounded-sample-io",
+          "diagnosis": "Path.read_bytes loads the whole source before slicing the prefix, so the extra classifier performs an unbounded read rather than a bounded sample.",
+          "evidence_refs": ["src/application/deep_agents/read_only_backend.py:84"],
+          "regression_test": "tests/test_code_review_file_boundaries.py::test_file_classification_reads_only_a_bounded_sample"
+        }
+      ]
+    },
+    {
+      "case_id": "sample-boundary-after",
+      "source_revision": "9f56fe39c90e0dec1a4c7bd63b0ecac7dabdee59",
+      "provenance": "Implementation record section 311: both catalogued defects repaired and 309 complete consumers verified. This control only states absence of those two defects; it does not declare the whole file defect-free.",
+      "files": {
+        "src/application/deep_agents/read_only_backend.py": {
+          "repository_path": "Enterprise_AI_QA_Agent/Agent_Server/src/application/deep_agents/read_only_backend.py",
+          "sha256": "f840da21ff9bd944c55b4dd71d77788d1d638d2cd787276010c44247370806c3"
+        }
+      },
+      "issues": []
+    }
+  ]
+}

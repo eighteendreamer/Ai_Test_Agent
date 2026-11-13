@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前子步（2026-11-14，§312）：§307–308的429项回归与Memory修复已提交2a6765c94；§309服务重建／legacy夹层107项已提交4d8dc178b；§310公共H09–H12回归已提交9cdcb84c，历史跳过项保留。§311合法UTF-8跨采样边界修复已提交9f56fe39c，六完整消费者309项及15hash／资源审计通过。§312补固定版官方saver源17hash、六能力66断言与缺Delta负对照；完整入口／fence／Delta三个模块23项及10项目hash／17官方hash／资源审计通过，已提交6b96c201e且提交后源码对照通过。实际命令、失败与剩余出口见末节。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
+**当前子步（2026-11-14，§313）：§311合法UTF-8跨采样边界修复已提交9f56fe39c，309消费者通过；§312固定版官方saver六能力66断言及缺Delta负对照已提交6b96c201e，23消费者通过，H12备份／部署仍待。§313建立本项目真实历史问题对与独立裁决的离线评分入口，先红后绿并保留输入／脚本身份；最终35项专项及四完整消费者154项、12文件hash与限界资源审计通过，当前待六文件提交。该分数入口尚未接正式API／CLI capture，没有真实模型质量分数，实际命令、失败与剩余出口见末节。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
 
 **历史页首快照（截至§221，原结果保留）：§219 正式后继状态材料仍为未提交草稿，44项专项通过，但33文件消费者回归实际3 failed／1699 passed。§221 带实际formatter的三文件诊断再现1 failed／195 passed／1 setup error：原Worker事件序号3→4，时间倒退76.757毫秒；另有正式RunItem租约失效，尚无同源证据。写入侧有界取证未复现，不能据定点绿色关闭风险；本步仅补租约拒绝原始到期值诊断，不改校验／时间／租约。§219仍为pre-repark，不释放B、不让A领取；重新停车、完整多步继续、后继结果／唯一结算及独立强杀仍待后续。§215两项账本风险独立保留。完整v4及H01–H12／E3／E4范围不缩减，生产默认关闭，整体goal active。**
 
@@ -15423,3 +15423,52 @@ TDD针对本步验收草稿的实质缺口：只使用官方`passed_all_base()/p
 ### §312 提交后闭环
 
 四个相关文件实际提交`6b96c201e`（`【test】接入固定版官方saver契约验收`）。提交前status、cached diff-check与精确四文件清单已核对；提交后10份受测项目源码／测试hash与23项运行前一致，HEAD与受测文本对应（仅Git换行规范化）。当前仅原v3草稿和全部私有诊断／参考checkout未提交，未推送／建PR。后续继续D代码审查质量基线与模式验收，并保留H12备份恢复及F/E4；不将66断言或本轮两个子步称为全系统完成，goal保持active。
+
+## 313. D／§12.2、§13.4：真实历史问题集与独立裁决评分入口
+
+上一goal轮§311生产修复／§312官方saver验收均有实际提交与验证进展。本轮重新核Git只余原v3草稿和私有诊断，续接`0e3b14b87`，不重复P0或把§249–257真实API／CLI／流／恢复样本误作尚无接线。代码审查当前`FrameworkCognitiveResult`只表达认知建议；旧模式的debated findings／ApprovalDecision并不能从非空guidance或evidence_refs字符串自动获得。缺口是没有版本化真实问题集和独立评分输入；本步补测试Harness，不改应用结果schema、Verification、审批或发布权限。
+
+参考位置 → 问题 → 采用方式：本地课程`评测工程化与CICD.html`的数据／评分／基线版本化、独立评分与原失败保留，以及`Agent轨迹与协议鲁棒性.html`的事实、轨迹与指标分离；项目`scripts/run_test_quality_gate.py`的唯一目录、running／partial与release_ready=false → 只看测试绿色或模型自报无法证明问题质量 → 新离线`code_review_quality_gate.py`读取冻结数据、模型capture和独立裁决，不调用模型／Runner，分别计算语义TP／FP／FN、重复、目录外新有效发现和引用位置错误。`DeepAgent-Studio/借鉴/claude-code/plugins/pr-review-toolkit/agents/code-reviewer.md`的具体源码位置与原因、高信号发现 → 要求可定位证据和独立逐项裁决，不照搬其confidence≥80阈值或委派／发评论动作。配置摘要仅用于追踪，不是认证；脚本不认证capture或评审者，不构成应用／恢复／发布授权。
+
+首组`tests/fixtures/code_review_quality_v1.json`是本项目实际Git源码：修复前`9cdcb84c8e5dd8f2304dca45a138f77aee735c6b`的read_only_backend，SHA256 b41f1e77671cd223746ebb86f49eee5aae4e4fa071ea82800e5de3e2f79e942c；修复后`9f56fe39c90e0dec1a4c7bd63b0ecac7dabdee59`对应f840da21ff9bd944c55b4dd71d77788d1d638d2cd787276010c44247370806c3。正例目录只标§311真实红测的UTF-8采样EOF误判与分类前整文件读取两问题，修复后对照只声明这两问题消失，不声明整个文件无缺陷。测试实际重执行这两个冻结实现：同一合法中文边界文件旧版Binary且binary read(-1)，新版可读且取样read(65536)，源字节不变。没有将人工生成addition样本冒充真实业务项目质量集。
+
+有限问题集评分规则在运行前冻结：两个已知问题须被独立裁决匹配，不允许误报／重复或错误引用；后续发现的目录外有效问题单独记valid_out_of_catalog并partial，须更新下一版问题集，不自动罚成FP。无capture为not_run，无裁决为pending_adjudication，无调用／Token／耗时数据保留null并partial，零分母precision／recall为null。裁决必须绑定完整capture、dataset、rubric和实际输出片段／引用；输出／模型／Prompt／Skill／工具／环境／测量变化不能复用旧裁决。JSON保留来源级别和release_ready=false；合成capture通过只证明评分算术／输入契约，不是模型质量分数。
+
+TDD证据在`.codex-logs/d316`：`quality-red.xml` **22 failed／2.15秒**，新入口缺失ModuleNotFoundError，证明尚无该行为；初稿`quality-first.xml` **1 failed／21 passed／14.36秒**，唯一失败是测试期望小写duplicate、实际诊断Duplicate，属于夹具字符串匹配错误，修为大小写同义后保留原失败。输入补查`input-contract-red.xml` **7 failed／23 passed／14.60秒**：三种bool版本被当1、空dict裁决被当空列表、两个null包抛未分类TypeError及Git失败仅有error_type未留完整双流。修复只在原Pydantic验证边界复用项目的严格版本与TypeAdapter列表校验，并保存失败Git命令的stdout／stderr sidecar，汇总不复制源码／模型正文。
+
+`quality-green.xml` **30 passed／12.04秒**；再加官方Deep Agents图真实read_file读取两个冻结版本、固定结构化输出和未计量usage保留null后，`quality-with-graph.xml` **32 passed／15.09秒**。这两项使用受控本地模型，结果内容预设，属于官方图／输入传递验收，不是独立模型发现质量。实际CLI合成演示无裁决exit2／partial，有裁决新目录exit0／passed，前一报告不改；两个case仅得到人工预置的TP2、FP0／FN0，不以此宣称真实供应商基线。
+
+四完整消费者（新评分、原quality gate、文件边界、结构化结果）现已按12文件hash冻结运行，只读probe比较既有资源，不启停任何服务、不发付费调用。后续需补查输入原件是否随独立报告保存，完整终态／静态／审计与commit随后追加；当前均为未提交草稿。实际运行捕获／生产API和独立CLI接入、多样真实业务项目质量集、独立语义裁决、模型配置和费用授权后的E3、工具轨迹／成本性能对比仍待，不能用本节有限历史问题对缩小完整D或其余v4／H01–H12／E4目标。goal active，整体剩余粗估4–8周有效开发与验收，外部等待另计。
+
+### §313 消费者初次结果、原件归档与合法区间补查
+
+`.codex-logs/d316/consumers.xml`实际 **151 passed／143.69秒／exit0**，四完整模块32／4／76／39，无skip／deselect／warning；12份源码／测试／数据集hash及既有资源probe前后相同。这是补查归档和合法区间之前的真实结果，不用它代替随后修订的脚本终态。
+
+审阅确认初稿只保存输入hash，没有随报告保存输入原件。扩展原CLI的两次独立运行：第二次覆盖调用方裁决文件后，要求首目录仍有原dataset／capture／完整裁决。`input-archive-red.xml`实际 **1 failed／1.11秒**，真实FileNotFoundError；最小修复在唯一新run目录保存已验证输入并登记各规范摘要，不改调用方原件，`input-archive-green.xml` **32 passed／9.83秒**。校验错误仅汇总安全error_type／operation，Git命令失败仍保留完整双流，不复制进汇总JSON。
+
+另三条合法上下文区间正例`legal-context-red.xml`实际 **3 failed／0.64秒**：初稿要求引用范围完全落在单行锚点内，把含缺陷行的89–91、84–92、82–85误拒。根因是把定位锚点误当输出格式限制；改为同一冻结文件的合法行区间与该问题锚点相交，不新增格式fallback或强制精确单行。原七种路径越界／非法／倒序／无关行负例原样保留，语义与引用正确性仍分开。`quality-final-target.xml`实际 **35 passed／9.89秒**。
+
+按最终脚本重新冻结同12份源码／测试／数据集，四完整消费者已用独立`consumers-final.xml`和`resource-consumers-before/final.json`运行，原151项XML／资源快照及所有红测不覆盖。最终结果、静态／审计与commit随后追加；产品src／公共schema／调度／领域Runner未改，实际供应商与完整模式质量仍未验收。
+
+### §313 报告自身的评分器身份
+
+上述四完整消费者实际 **154 passed／126.94秒／exit0**，35／4／76／39，无skip／deselect／warning；12份源码／数据集hash及限界资源审计均通过。交付审阅再补报告自身的可追踪身份，防止报告移出UUID目录后无法识别评分器源码：`scorer-identity-red.xml`实际 **1 failed／1.16秒**，原报告缺run_id；最小修改在唯一CLI入口的running／终态报告共同登记本次目录ID及启动时评分脚本字节SHA256，语义评分规则不变。`scorer-identity-green.xml` **1 passed／1.61秒**，同时核对输入原件及旧报告未覆盖。当前重新按最终12文件hash运行同四完整模块，另用`delivery.xml`／`resource-delivery-before/final.json`保留终态，不覆盖前述151／154结果。完整供应商／模式质量和v4剩余出口不变。
+
+### §313 最终消费者、资源审计与交付映射
+
+工作目录`Agent_Server`，解释器`E:/MiniConda3/envs/Agent/python.exe`，设置`PYTHONPATH=$PWD/.codex-logs/d316;$PWD`、`PYTHONIOENCODING=utf-8`、`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`及只读审计标签`QUALITY_AUDIT_LABEL=delivery`，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_code_review_quality_gate.py tests/test_quality_gate_reporting.py tests/test_code_review_file_boundaries.py tests/test_framework_structured_result.py -q -rs --tb=short --junitxml=.codex-logs/d316/delivery.xml
+# 154 passed／117.41秒／exit0，无skip／deselect／warning
+```
+
+四完整模块分别35／4／76／39，154包含专项35，不累计前述151／154或中间目标结果。新增35项含两个冻结历史实现的真实文件复现、评分反例与独立CLI、官方图读取／结构化结果；模型答案和语义裁决为合成输入，不能据TP2例子报真实质量分数。原消费方包含真实PG／Redis和固定SDK到本地合成HTTP，不是新生产API／独立Worker质量评测，未调用真实供应商、未启停服务或容器。
+
+终态probe与独立XML／hash核对实际exit0：12份脚本／源码／测试／数据集hash与运行前相同，所查public表／函数／非pg schema清单、FT索引及共享业务原件／unknown Stream摘要前后相同，v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。只证明所列范围，没有清理任何旧未知资源。当前源码`compileall -q src tests scripts/code_review_quality_gate.py`、`pip check`（No broken requirements found）、`git diff --check`均exit0；ruff／mypy实查未安装未运行，未安装依赖。
+
+当前脚本再次实际执行合成演示，命令为`python -m scripts.code_review_quality_gate --dataset tests/fixtures/code_review_quality_v1.json --captures .codex-logs/d316/synthetic-captures.json --adjudications .codex-logs/d316/synthetic-adjudications.json --output-root .codex-logs/d316/delivery-example`，exit0／release_ready=false；独立读取核对run_id、评分器实际字节hash、三份已验证输入原件及规范摘要。旧无裁决partial示例、旧输入未归档草稿结果和全部红测均保留，演示输入／输出不提交。
+
+全局核对新入口、fixture、版本及配置字段消费方，当前仅离线脚本／测试／本文档，不扩生产Settings／API／DTO／持久schema。映射：v4 D／§12.2、§13.4 → §313 → 冻结真实源码／两问题及反例、独立裁决绑定／计数、引用位置、未知指标／目录外新发现、唯一结果目录／输入原件／评分器身份、契约说明 → 22新行为红、7输入红、归档1红、合法范围3红、身份1红，最终35专项／154消费者及12hash／资源审计 → 待六相关文件commit回填。原v3草稿和全部私有诊断／参考checkout排除。
+
+下一出口为正式API／独立CLI实际结果到capture、更多真实业务项目／语义裁决和经授权模型配置下的质量／工具轨迹／成本性能基线；本节不替代完整D、其它模式E3、H12备份恢复／双制品E4与其余v4阶段。生产路由、依赖、付费供应商和未知资源处置均未扩权；整体goal active，剩余全项目粗估4–8周有效开发与验收，外部环境／授权等待另计。

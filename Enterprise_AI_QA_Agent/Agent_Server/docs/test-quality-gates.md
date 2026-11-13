@@ -1,5 +1,52 @@
 # 后端测试分组与执行证据
 
+## 代码审查冻结问题集评分（v4 D／§13.4，实施记录 §313）
+
+`scripts/code_review_quality_gate.py` 是离线评分入口，不调用模型或启动服务。
+首组 `tests/fixtures/code_review_quality_v1.json` 固定本项目真实Git源码与SHA256，
+覆盖§311的UTF-8采样误拒、分类先整文件读取两个已复现缺陷及修复后对照。
+修复后对照只说明两个目录内问题不存在；新有效发现须修订后续数据集，不能自动算误报。
+该有限历史回归对不是完整业务项目质量集，合成capture通过不证明真实模型发现能力。
+
+在`Agent_Server`运行，输入均为JSON，captures／adjudications为列表：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m scripts.code_review_quality_gate --dataset tests/fixtures/code_review_quality_v1.json --captures <本次捕获.json> --adjudications <独立裁决.json> --output-root artifacts/review-quality
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_quality_gate.py tests/test_quality_gate_reporting.py tests/test_code_review_file_boundaries.py tests/test_framework_structured_result.py -q -rs --tb=short
+```
+
+第一条无需外部服务；第二条包含原结构化持久化消费者，需要事先可用且获准的测试PG／Redis，
+按原夹具设置`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`及`PYTHONPATH=$PWD`。
+不要为该命令安装依赖或自动启动服务。输入schema可从脚本中的`Dataset`、`Capture`、
+`Adjudication`查看，`digest()`是规范JSON的SHA256（不是缩进后的文件字节hash）。
+
+| 输入 | 必需内容与含义 |
+| --- | --- |
+| dataset | 数据集／评分版本、逐case真实revision、相对文件范围和原Git blob摘要、已知问题锚点及真实回归来源；格式版本为整数1 |
+| capture | 同一数据集摘要和case ID、原`FrameworkCognitiveResult`、model key及配置／Prompt／Skill／工具／环境摘要、runtime版本和来源种类；独立保存调用数／输入输出Token／耗时，未知为null |
+| adjudication | 完整capture摘要、rubric版本、评审者标识和已完整评审的声明；每项引用实际输出片段和原引用，独立判断matched_issue／false_positive／valid_out_of_catalog |
+
+裁决输入由独立评审者负责其语义判断，脚本只检查绑定、计数及源码位置，不认证评审者身份或
+capture真实性。报告明确`capture_authentication=not_performed`、
+`score_basis=supplied_adjudication_bound_to_capture`。模型的evidence_refs仍是建议中的声明，
+本评分不将它们升级为可信工具证据、领域结果、应用完成或恢复许可。
+
+有限目录要求已知问题无漏报、误报、重复或错误引用；合法引用区间只需包含对应问题锚点，
+不强制恰好单行，越界／目录外路径不读取。新有效问题记partial并要求下一版目录，不能罚为FP。
+无capture为not_run；无独立裁决为pending_adjudication；未知指标保留null／partial，
+零分母precision／recall为null。语义TP与引用错误分开计数，不能用平均分覆盖确定性错误。
+
+每次在新的UUID目录先写running，之后保存报告和经过验证的dataset／captures／adjudications原件；
+报告含run ID、实际评分脚本字节摘要、三份输入的规范摘要和逐case来源／配置／测量。
+原件含模型输出与评审内容，仅作本地证据，
+不自动提交或外发；摘要报告不复制源码或模型正文。Git读取失败另保留完整command.stdout／stderr。
+重跑创建新目录，不覆盖旧报告或旧裁决原件。进程被杀留下running不算通过。
+passed／failed／partial分别exit0／1／2，所有报告始终`release_ready=false`。
+
+§313已验证评分器、真实历史缺陷复现和官方图读取／结构化结果消费；模型答案与独立裁决在测试中
+均为受控输入，不能据此填写供应商质量分数。正式API／独立CLI capture接线、更多真实业务样本、
+独立语义复核、经授权的真实模型／完整工具轨迹与成本性能对比、跨基线容差及模式发布仍待验收。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。
