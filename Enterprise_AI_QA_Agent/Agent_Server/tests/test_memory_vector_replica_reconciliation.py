@@ -137,9 +137,10 @@ async def test_replica_diagnosis_separates_historical_confirmation_from_current_
     assert originals(h) == before
 
 
-async def cli(h, operation_id, *, check_target=False, execute=False, record_query=None, read_query=None, redis_url=None):
+async def cli(h, operation_id, *, check_target=False, execute=False, record_query=None, read_query=None,
+    record_repair=None, read_repair=None, redis_url=None):
     env = maintenance_environment(h)
-    env["DATABASE__REDIS_URL"] = h.settings.database.redis_url if check_target or execute or record_query else "redis://127.0.0.1:1/0"
+    env["DATABASE__REDIS_URL"] = h.settings.database.redis_url if check_target or execute or record_query or record_repair else "redis://127.0.0.1:1/0"
     if redis_url is not None:
         env["DATABASE__REDIS_URL"] = redis_url
     command = [sys.executable, "-m", "src.cli.reconcile_memory_vector_replica", "--operation-id", operation_id]
@@ -151,6 +152,10 @@ async def cli(h, operation_id, *, check_target=False, execute=False, record_quer
         command.extend(["--record-target-query", record_query])
     if read_query:
         command.extend(["--read-target-query", read_query])
+    if record_repair:
+        command.extend(["--record-repair", record_repair])
+    if read_repair:
+        command.extend(["--read-repair", read_repair])
     return await asyncio.to_thread(subprocess.run,
         command,
         env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -229,6 +234,7 @@ async def replica_target(memory_backfill):
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(f"DROP TABLE IF EXISTS {h.store._vector_replica_operations.table}")
             cur.execute(f"DROP TABLE IF EXISTS {derived_postgres_table(h.settings.database.postgres_memory_table, 'vec_queries')}")
+            cur.execute(f"DROP TABLE IF EXISTS {derived_postgres_table(h.settings.database.postgres_memory_table, 'vec_repairs')}")
 
 
 @pytest.mark.asyncio
@@ -1419,3 +1425,229 @@ async def test_query_history_rejects_incompatible_or_misindexed_originals(replic
     assert "error_type=" in process.stderr and "Traceback" not in process.stderr
     assert "private-" not in process.stderr
     assert originals(h) == before and query_rows(h) == queries_before
+
+
+@pytest.mark.asyncio
+async def test_recorded_repair_cli_keeps_one_attempt_and_replays_only_history(replica_target):
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version)
+    await h.redis._client.delete(target.redis_key)
+    before = originals(h)
+
+    process = await cli(h, operation_id, record_repair="repair-one")
+
+    assert process.returncode == 0, (process.stdout, process.stderr)
+    record = json.loads(process.stdout)
+    assert record["scope"] == "memory_vector_replica_repair_attempt_only" and record["repair_id"] == "repair-one"
+    assert record["status"] == "completed" and record["outcome"]["status"] == "completed"
+    assert record["outcome"]["result"]["receipt_status"] == "verified"
+    assert record["outcome"]["result"]["redis_write_attempted"] is True
+    assert record["automatic_replay_allowed"] is False and record["replica_operation_id"] == operation_id
+    assert originals(h) == before and await h.store.get_vector_record(source.id) == source
+    assert "private-" not in process.stdout + process.stderr and "redis_key" not in process.stdout
+    await h.redis._client.delete(target.redis_key)
+    replay = await cli(h, operation_id, record_repair="repair-one", redis_url="redis://127.0.0.1:1/0")
+    assert replay.returncode == 0 and json.loads(replay.stdout) == record, (replay.stdout, replay.stderr)
+    history = await cli(h, operation_id, read_repair="repair-one")
+    assert history.returncode == 0 and json.loads(history.stdout)["repair"] == record
+    assert not await h.redis._client.exists(target.redis_key) and originals(h) == before
+
+
+@pytest.mark.asyncio
+async def test_recorded_repair_unknown_effect_keeps_original_intent_and_does_not_retry_id(replica_target, monkeypatch):
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version, verified=False)
+    upsert, calls = h.redis.upsert, []
+    original = await h.store.get_vector_replica_receipt(operation_id)
+
+    async def committed_but_ack_lost(**kwargs):
+        calls.append(kwargs)
+        await upsert(**kwargs)
+        raise ConnectionError("private-repair-ack-lost")
+
+    monkeypatch.setattr(h.redis, "upsert", committed_but_ack_lost)
+    with pytest.raises(ConnectionError, match="ack-lost"):
+        await h.service.repair_vector_replica(operation_id, repair_id="unknown-effect")
+    saved = await h.store.get_vector_replica_repair(operation_id, "unknown-effect")
+    assert saved.status == "unknown" and saved.outcome.status == "unknown"
+    assert saved.outcome.result is None and saved.outcome.error_type == "ConnectionError"
+    repeated = await h.service.repair_vector_replica(operation_id, repair_id="unknown-effect")
+    assert repeated == saved and len(calls) == 1
+    assert await h.store.get_vector_replica_receipt(operation_id) == original
+    assert await h.redis._client.hget(target.redis_key, "embedding") == h.redis.pack_vector(source.embedding)
+
+
+@pytest.mark.asyncio
+async def test_recorded_repair_history_survives_original_sources_and_redis_disappearing(replica_target):
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    saved = await h.service.repair_vector_replica(operation_id, repair_id="survives-source")
+    original_rows = originals(h)
+    await h.redis._client.delete(target.redis_key)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"DROP TABLE {h.store._vector_replica_operations.table}")
+        cur.execute(f"DROP TABLE {h.settings.database.postgres_memory_table}")
+    before, repair_rows = originals(h), query_rows(h)
+
+    history = await cli(h, operation_id, record_repair="survives-source", redis_url="redis://127.0.0.1:1/0")
+    lookup = await cli(h, operation_id, read_repair="survives-source")
+
+    assert history.returncode == 0 and json.loads(history.stdout) == saved.model_dump(mode="json")
+    assert lookup.returncode == 0 and json.loads(lookup.stdout)["repair"] == saved.model_dump(mode="json")
+    assert originals(h) == before and query_rows(h) == repair_rows
+    assert not await h.redis._client.exists(target.redis_key) and original_rows[h.store._vector_replica_operations.table]
+
+
+@pytest.mark.asyncio
+async def test_recorded_repair_id_cannot_be_rebound_to_another_operation(replica_target):
+    h = replica_target
+    _source1, _target1, operation1 = await prepared(h, version=h.version)
+    first = await h.service.repair_vector_replica(operation1, repair_id="global-id")
+    source2, _target2, operation2 = await prepared(h, version=h.version + "-other", verified=False)
+    # The second source is independently recorded without creating another Redis index.
+    target2 = h.redis.memory_replica_target(source2)
+    await h.store.record_vector_replica_observation(source2, target2, verified=False)
+    before = originals(h)
+
+    process = await cli(h, operation2, record_repair="global-id", redis_url="redis://127.0.0.1:1/0")
+
+    assert process.returncode == 1 and process.stdout == ""
+    assert "error_type=ValueError" in process.stderr
+    assert originals(h) == before and await h.store.get_vector_replica_repair(operation1, "global-id") == first
+
+
+def repair_rows(h):
+    table = derived_postgres_table(h.settings.database.postgres_memory_table, "vec_repairs")
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute("SELECT to_regclass(%s) AS relation", (table,))
+        if cur.fetchone()["relation"] is None:
+            return None
+        cur.execute(f"SELECT to_jsonb(r) AS record FROM {table} r ORDER BY 1")
+        return cur.fetchall()
+
+
+@pytest.mark.asyncio
+async def test_completed_repair_history_survives_original_stores_and_redis_target_disappearing(replica_target):
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    completed = await h.service.repair_vector_replica(operation_id, repair_id="durable-history")
+    history_before = repair_rows(h)
+    await h.redis._client.delete(target.redis_key)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"DROP TABLE {h.store._vector_replica_operations.table}")
+        cur.execute(f"DROP TABLE {h.settings.database.postgres_memory_table}")
+    before = originals(h)
+
+    same_id = await cli(h, operation_id, record_repair="durable-history", redis_url="redis://127.0.0.1:1/0")
+    lookup = await cli(h, operation_id, read_repair="durable-history")
+
+    assert same_id.returncode == 0 and json.loads(same_id.stdout) == completed.model_dump(mode="json")
+    assert lookup.returncode == 0 and json.loads(lookup.stdout)["repair"] == completed.model_dump(mode="json")
+    assert originals(h) == before and repair_rows(h) == history_before
+    assert not await h.redis._client.exists(target.redis_key)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_same_repair_id_publishes_once_and_returns_one_record(replica_target, monkeypatch):
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version)
+    service = h.service
+    upsert, calls = h.redis.upsert, []
+
+    async def counted(**kwargs):
+        calls.append(kwargs)
+        return await upsert(**kwargs)
+
+    monkeypatch.setattr(h.redis, "upsert", counted)
+    services = [type(service)(h.store, vector_store=h.redis) for _ in range(2)]
+    results = await asyncio.gather(*(item.repair_vector_replica(operation_id, repair_id="concurrent") for item in services))
+    record = await h.store.get_vector_replica_repair(operation_id, "concurrent")
+    assert record.status == "completed" and record.outcome.result.receipt_status == "verified"
+    assert all(result.repair_id == record.repair_id for result in results)
+    assert {result.status for result in results} <= {"requested", "completed"} and len(repair_rows(h)) == 1
+    assert len(calls) <= 1 and await h.store.get_vector_record(source.id) == source
+    assert await h.redis.matches_replica(entity="memory", embedding_version=h.version, point_id=source.id,
+        vector=source.embedding, metadata={"project_id": "", "case_version_id": "", "status": "active", "environment": "qa"},
+        source_updated_at=source.updated_at)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["redis_committed", "receipt_committed"])
+async def test_repair_id_process_exit_keeps_requested_record_and_never_replays(replica_target, boundary):
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version, verified=False)
+    program = '''
+import asyncio, os, sys
+from src.application.context.memory_runtime_service import MemoryRuntimeService
+from src.core.config import get_settings
+from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
+from src.infrastructure.redis_vector_store import RedisVectorStore
+class CrashStore(PostgresVectorMemoryStore):
+    async def record_vector_replica_observation(self, *args, **kwargs):
+        result = await super().record_vector_replica_observation(*args, **kwargs)
+        if kwargs["verified"] and sys.argv[2] == "receipt_committed": os._exit(75)
+        return result
+class CrashVector(RedisVectorStore):
+    async def upsert(self, **kwargs):
+        result = await super().upsert(**kwargs)
+        if sys.argv[2] == "redis_committed": os._exit(75)
+        return result
+async def run():
+    settings=get_settings(); store=CrashStore(settings); vector=CrashVector(settings.database.redis_url)
+    await MemoryRuntimeService(store,vector_store=vector).repair_vector_replica(sys.argv[1],repair_id="process-exit")
+    raise AssertionError("fault boundary was not reached")
+asyncio.run(run())
+'''
+    process = await asyncio.to_thread(subprocess.run, [sys.executable, "-c", program, operation_id, boundary],
+        env=maintenance_environment(h), capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert process.returncode == 75, (process.stdout, process.stderr)
+    pending = await h.store.get_vector_replica_repair(operation_id, "process-exit")
+    assert pending.status == "requested" and pending.outcome is None
+    receipt = await h.store.get_vector_replica_receipt(operation_id)
+    assert receipt.status == ("intent_recorded" if boundary == "redis_committed" else "verified")
+    if boundary == "redis_committed":
+        assert await h.redis._client.hget(target.redis_key, "embedding") == h.redis.pack_vector(source.embedding)
+    history = await cli(h, operation_id, record_repair="process-exit", redis_url="redis://127.0.0.1:1/0")
+    assert history.returncode == 0 and json.loads(history.stdout) == pending.model_dump(mode="json")
+    assert await h.store.get_vector_replica_repair(operation_id, "process-exit") == pending
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mutation", ["source", "receipt"])
+async def test_repair_effect_with_original_drift_records_unknown_without_confirmation(replica_target, monkeypatch, mutation):
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version, verified=False)
+    original_receipt = await h.store.get_vector_replica_receipt(operation_id)
+    upsert = h.redis.upsert
+    changed_rows = []
+
+    async def write_then_drift(**kwargs):
+        result = await upsert(**kwargs)
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            if mutation == "source":
+                cur.execute(f"UPDATE {h.settings.database.postgres_memory_table} SET stale=TRUE WHERE id=%s",
+                    (source.id,))
+            else:
+                changed = original_receipt.model_copy(update={"intent_at": original_receipt.intent_at + timedelta(seconds=1)})
+                cur.execute(f"UPDATE {h.store._vector_replica_operations.table} SET record=%s::jsonb "
+                    "WHERE replica_operation_id=%s", (changed.model_dump_json(), operation_id))
+        changed_rows.append(originals(h))
+        return result
+
+    monkeypatch.setattr(h.redis, "upsert", write_then_drift)
+
+    with pytest.raises(RuntimeError):
+        await h.service.repair_vector_replica(operation_id, repair_id="drifted-result")
+
+    record = await h.store.get_vector_replica_repair(operation_id, "drifted-result")
+    assert record.status == "unknown" and record.outcome.error_type == "RuntimeError"
+    assert record.request.receipt_sha256 and record.automatic_replay_allowed is False
+    current_receipt = await h.store.get_vector_replica_receipt(operation_id)
+    assert current_receipt.status == "intent_recorded"
+    if mutation == "receipt":
+        assert current_receipt.intent_at == original_receipt.intent_at + timedelta(seconds=1)
+    else:
+        assert (await h.store.get_vector_record(source.id)).stale is True
+    assert len(changed_rows) == 1 and await h.redis._client.exists(target.redis_key)
+    replay = await h.service.repair_vector_replica(operation_id, repair_id="drifted-result")
+    assert replay == record and await h.store.get_vector_replica_repair(operation_id, "drifted-result") == record

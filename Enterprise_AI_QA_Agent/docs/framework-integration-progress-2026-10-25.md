@@ -15193,3 +15193,31 @@ CLI新增互斥--record-target-query／--read-target-query；默认及原--check
 ### §302 提交后闭环
 
 本步9个相关文件实际提交`aadb8bb54`（`【feat】持久化Memory目标查询请求与结果`）。提交前status、cached diff-check、精确九文件清单和diff已复核；原v3草稿及所有诊断未暂存。提交后`.codex-logs/d302/post_commit.py`实际exit0，17份源码／测试hash与405项运行前一致，HEAD归档文本与测试源码对应（仅Git换行规范化）。当前只余原v3草稿和本地日志未提交，未推送／建PR。后续继续逐次repair事实及v4其它未验收出口，不能把持久query子步当作完整A3／全系统完成；整体goal继续active，全项目剩余粗估4–8周有效开发与验收，环境／授权等待另计。
+
+## 303. A3／H06／§10.1–10.2：绑定原operation的逐次Memory repair历史
+
+续接§302已提交`aadb8bb54`／记录`30984c926`；重新核status仅原v3草稿和本地诊断未提交。用户已回复释放内存；开始目标回归前实际available 2369 MiB，继续复用现有PG／Redis，不启停服务／容器。本步填补§302已明确保留的逐次repair回执出口。
+
+参考位置 → 问题 → 采用方式：§302 `PostgresMemoryVectorReplicaQueries`已有request先提交／结果另提交、事务后像与幂等稳定query ID；§300 `MemoryRuntimeService._publish_vector_replica`是唯一原source／target校验、必要Redis CAS、再确认链 → repair效果与单次结果之间没有可恢复operation记录，同ID不能区分已完成／未知，也无法阻止运维重发 → 提取共用`PostgresMemoryVectorReplicaJournal`承担query与repair的派生证据表惰性DDL、ID／index对照、begin请求后像、行锁与单向terminal record；二者adapter分别绑定自身source／receipt／观察契约，不复制执行逻辑或调度层。新`PostgresMemoryVectorReplicaRepairs`绑定稳定repair ID与原operation／receipt／source／target摘要；`MemoryRuntimeService`仍调用唯一publisher。成功记录completed，效果或确认异常只记录unknown＋error_type并原样传播；任何既存ID（包括requested／unknown）只返回历史，不能自动重发。
+
+### §303 TDD与阶段验证
+
+新契约先补两条真实PG／Redis样本：独立CLI持久记录修复结果并同ID断网重读历史；Redis已提交但ACK丢失后保存unknown且同ID不重试。`.codex-logs/d303/repair-red.xml`实际 **2 failed／100 deselected／17.76秒**，分别旧CLI不支持record-repair与Runtime没有repair_id入口，确认为新功能缺失。
+
+实现初期两条样本先后揭露`MemoryVectorReplicaReceipt`不存在target_sha256属性，以及共用DDL忘了格式化journal ID列；修正后目标断言又确认CLI／DTO实际状态名是completed／unknown，而非测试原先假设的通用recorded／verified，测试按代码契约校正，没有放宽完成／unknown断言。初版repair矩阵首次出现23 failures：22个全部来自query adapter引用`evidence_table_exists`时提取journal内核后漏导入，另1个并发同ID测试错误要求第二调用一定已看到terminal；恢复原query import，测试验证合法requested或completed返回、恰一行及不重复Redis写。这些阶段失败原始输出均保留于本地诊断日志，不删除历史。
+
+实际改动为唯一journal内核、query adapter接入、repair adapter／记录DTO／Store与Protocol端口、Runtime稳定ID准入、CLI读写选项、真实测试及文档契约。目标修复／未知效果两测试已实际通过；修正后135项目标矩阵通过。新增两条source／receipt漂移样本先实际 **2 failed／108 deselected／10.18秒**：Redis upsert已发生、publisher因原件漂移正确拒绝确认，但journal也拒绝持久unknown，留下requested。最小修复令completed继续严格核原件，unknown仅校验并锁定journal本身；不因原件漂移授予副本confirmation。修后两项实际 **2 passed／108 deselected／8.63秒**，仍须带该最终改动重跑所有受影响模块／消费者。
+
+第一次18模块消费者实际`413 passed`，pytest本体exit0，但只读资源probe比较失败使pytest整体exit1：唯一新增资源是本步跨operation负例误用默认`prepared(...,verified=True)`，在独立`-other` embedding版本触发正常publisher，夹具只清理主版本索引。probe输出精确指向`qa:vector:memory:replica_218caa2e7c06-other`及其随机doc prefix；本条应只写PG原intent，不需要publish。已改为`verified=False`，并先FT.INFO核对该精确索引确由测试prefix拥有，再只清理该随机prefix键及该索引（该运行实际删除其键0个）。此首次资源审计失败保留，不把413称为完整回归通过；重复最终消费者前会确认全局表／索引与共享业务基线已恢复。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §303 → query／repair共用journal后像内核、原Memory publisher与稳定repair ID端口、新CLI／DTO及真实PG／Redis故障样本 → 新行为2红、实现中真实失败与修正记录、验证待完成 → 待完整目标／18模块回归、源码／资源审计、精确提交。requested／unknown不可同ID重放；新ID是新的人工尝试，不自动归纳之前外部效果未发生。更多同进程并发／强杀窗口、repair结果ACK丢失／源漂移与历史独立恢复继续验证；其他A3资源／Runner／供应商及B/C/D/E/F／E3/E4仍待。整体goal active，全项目剩余粗估4–8周有效开发与验收，环境／授权等待另计。
+
+### §303 最终消费者、资源审计与交付映射
+
+最终源码下Agent_Server使用`E:/MiniConda3/envs/Agent/python.exe`，四个RUN_LIVE_POSTGRES／REDIS／REDIS_VECTOR／VECTOR_REBUILD_PIPELINE flags均实际为1，完整pytest命令与§302相同，资源probe及JUnit输出路径为`.codex-logs/d303`。实际 **415 passed／754.09秒／exit0，无skip/deselect/warning**，18模块顺序110／8／9／9／12／44／18／3／13／32／52／27／23／33／19／1／1／1。415含最终repair语义、真实PG／Redis和独立进程退出窗口；没有真实供应商／付费调用或服务／容器启停，不扩大成完整H01–H12、正式Runner、A3全域或E3/E4验收。
+
+`$env:PYTHONPATH="$PWD"`后`.codex-logs/d303/verify.py`实际exit0：18模块415／0失败／跳过，19份源码／测试hash一致；全部public表名、FT索引清单与本轮前相同，vec_replicas／vec_queries／vec_repairs派生表和测试触发器函数均0，六类共享业务原件与未知Stream摘要同§302并保持不变，v3草稿hash不变。第一次资源审计对应的413已通过本地probe检查缺陷归属、清理确切测试index后重跑；最终审计不再有表／索引差异，也未删共享未归属资源。
+
+最终compileall、pip check（No broken requirements found）、CLI --help、相关git diff-check分别exit0；ruff／mypy未安装未运行，未升级依赖。只完成本轮范围，不做数据库预迁移；显式命令的派生表按原relation惰性初始化。精确提交范围为11个相关文件：8份源码／契约文件、一份回归测试及两份文档；原v3草稿和诊断日志排除暂存。
+
+最终交付映射：v4 A3／H06／§10.1–10.2 → §303 → query／repair共用journal事务后像内核、稳定repair ID只调用唯一publisher、completed严格核原件而unknown漂移仍可持久记录、新CLI与10个新增repair样本 → 新功能红测、实现修正阶段失败、source／receipt漂移2红2绿、最终137目标模块测试、415跨层消费者／19hash／资源审计 → 实现commit待回填。pending／unknown不重放；completed不是正式测试结论或跨库原子证据。本轮不覆盖repair outcome ACK丢失、更多主机级强杀／服务重启、其他A3资源与Runner／供应商、备份恢复、完整A3及B/C/D/E/F／E3/E4。全目标继续active，全项目剩余约4–8周有效开发与验收，环境及授权等待另计。

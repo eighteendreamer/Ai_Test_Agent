@@ -20,7 +20,8 @@ from src.schemas.observation import ObservationRecord
 from src.schemas.framework_projection_commit import FrameworkTurnMemoryEmbeddingReceipt
 from src.schemas.memory_embedding_backfill import MemoryEmbeddingResponse
 from src.schemas.memory_vector_replica import (
-    MemoryVectorReplicaRepairResult, memory_vector_replica_metadata, memory_vector_replica_operation_id,
+    MemoryVectorReplicaRepairOutcome, MemoryVectorReplicaRepairRecord, MemoryVectorReplicaRepairResult,
+    memory_vector_replica_metadata, memory_vector_replica_operation_id,
 )
 from src.schemas.page_memory_projection import PageMemoryIntent, PageMemoryWriteResult
 from src.schemas.memory import (
@@ -780,9 +781,18 @@ class MemoryRuntimeService:
             return
         await self._publish_vector_replica(record, self._vector_store.memory_replica_target(record))
 
-    async def repair_vector_replica(self, operation_id: str) -> MemoryVectorReplicaRepairResult:
+    async def repair_vector_replica(self, operation_id: str, *, repair_id: str | None = None
+        ) -> MemoryVectorReplicaRepairResult | MemoryVectorReplicaRepairRecord:
         """Explicit compensation binds the original operation, never the latest target."""
         try:
+            if repair_id is not None:
+                existing = await self._memory_store.get_vector_replica_repair(operation_id, repair_id)
+                if existing is not None:
+                    LOGGER.info("memory_vector_replica_repair_reused", extra={
+                        "operation_id": operation_id, "repair_id": repair_id, "status": existing.status,
+                        "automatic_replay": False,
+                    })
+                    return existing
             if self._vector_store is None:
                 raise RuntimeError("Memory replica repair requires its original Redis target")
             snapshot = await self._memory_store.load_vector_replica_diagnostic(operation_id)
@@ -792,10 +802,33 @@ class MemoryRuntimeService:
             target = self._vector_store.memory_replica_target(snapshot.source)
             if target != snapshot.receipt.target:
                 raise ValueError("Memory replica repair target differs from its original identity")
+            if repair_id is not None:
+                pending, created = await self._memory_store.begin_vector_replica_repair(snapshot, repair_id)
+                if not created:
+                    LOGGER.info("memory_vector_replica_repair_not_replayed", extra={
+                        "operation_id": operation_id, "repair_id": repair_id, "status": pending.status,
+                        "automatic_replay": False,
+                    })
+                    return pending
+                try:
+                    result = await self._publish_vector_replica(snapshot.source, target, expected_receipt=snapshot.receipt)
+                except (Exception, asyncio.CancelledError) as exc:
+                    try:
+                        await self._memory_store.record_vector_replica_repair(pending,
+                            MemoryVectorReplicaRepairOutcome(status="unknown", error_type=type(exc).__name__))
+                    except (Exception, asyncio.CancelledError) as record_exc:
+                        LOGGER.warning("memory_vector_replica_repair_outcome_unrecorded", extra={
+                            "operation_id": operation_id, "repair_id": repair_id,
+                            "error_type": type(record_exc).__name__, "automatic_replay": False,
+                        })
+                    raise
+                return await self._memory_store.record_vector_replica_repair(pending,
+                    MemoryVectorReplicaRepairOutcome(status="completed", result=result))
             return await self._publish_vector_replica(snapshot.source, target, expected_receipt=snapshot.receipt)
         except (Exception, asyncio.CancelledError) as exc:
             LOGGER.warning("memory_vector_replica_repair_rejected", extra={
-                "operation_id": operation_id, "error_type": type(exc).__name__, "automatic_replay": False,
+                "operation_id": operation_id, "repair_id": repair_id or "",
+                "error_type": type(exc).__name__, "automatic_replay": False,
             })
             raise
 

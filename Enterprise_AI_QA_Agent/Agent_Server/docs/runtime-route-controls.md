@@ -997,8 +997,35 @@ PG确认已提交后丢失ACK则保留原verified_at，不重写历史确认时�
 memory_vector_replica_target_query_only，均automatic_replay_allowed=false。原Memory表、
 副本journal或Redis目标丢失后仍可读过去的查询事实；这不证明当前目标存在，不提供原
 向量／正文的恢复材料，也不授予repair、provider／图、任务结算或active index切换权。
-result仅是两个PG快照与一次Redis读取的有界观察，不是跨库原子证明；更多repair逐次
-回执、存量unknown、服务重启／双制品／备份恢复及完整A3继续保留。证据见实施记录§302。
+result仅是两个PG快照与一次Redis读取的有界观察，不是跨库原子证明；持久repair逐次
+回执见§303，存量unknown、服务重启／双制品／备份恢复及完整A3继续保留。证据见实施记录§302。
+
+#### 持久记录原Memory副本repair尝试（§303）
+
+CLI增加互斥选项`--record-repair <稳定repair ID>`与PG-only `--read-repair <repair ID>`。
+它们分别记录一次显式repair尝试及读取其历史。现有无ID `--execute`与正常Memory发布／
+恢复兼容原行为；可追溯运维补偿使用显式`--record-repair`。
+
+显式repair先按原operation读取并校验历史；ID已存在时只回放同一PG repair记录，不读取
+Redis、不按当前source／配置重建身份。新ID下先冻结原PG source observation、receipt／
+source／target摘要并提交`requested`，随后调用唯一`MemoryRuntimeService._publish_vector_replica`。
+结果落库为`completed`（包含原窄scope结果）或`unknown`（只含安全error_type），不持久化
+异常文本、向量、正文、Redis key或凭证。`requested`表示是否发生外部效果未知；同ID绝不
+自动重发，先对账后若要新一次人工尝试必须给新ID。
+
+query／repair共用`PostgresMemoryVectorReplicaJournal`处理派生表惰性初始化、稳定journal ID、
+唯一索引、请求后像、原记录锁定、单向terminal write及结果后像。各operation adapter另按
+自身scope核source／receipt与提交前后权威原件，查询仍不授予写权，repair仍复用唯一publisher。
+独立事务记录尝试不与Redis构成原子提交；若结果已提交而ACK丢失，同ID读回终态；若进程在
+Redis效果或PG副本确认后、repair结果提交前退出，记录保持requested且同ID不再执行。效果后
+source／receipt漂移而publisher拒绝确认时，unknown仍可持久记录；completed则必须再次核对
+原件。未知效果不可仅因pending自动重派；需新ID的显式新尝试属于新的人工授权事实。
+
+repair结果与历史scope分别为`memory_vector_replica_repair_attempt_only`和
+`memory_vector_replica_repair_history_only`，所有状态`automatic_replay_allowed=false`。
+结果仍不证明正式测试通过、owner结算、provider／图完成、active index切换或跨库原子性。
+原Memory／副本表及Redis目标丢失后保留query／repair历史，不代表当前目标仍存在。
+完整A3仍需存量unknown人工／目标对账、更多强杀／并发／备份恢复与Runner覆盖。证据见§303。
 
 #### 用例 embedding job 的发送与对账边界（§271）
 

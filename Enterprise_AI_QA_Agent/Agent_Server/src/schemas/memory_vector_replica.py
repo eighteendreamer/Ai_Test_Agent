@@ -242,3 +242,74 @@ class MemoryVectorReplicaTargetQueryLookup(BaseModel):
     query_id: str
     query: MemoryVectorReplicaTargetQueryRecord | None
     automatic_replay_allowed: Literal[False] = False
+
+
+class MemoryVectorReplicaRepairRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_observation: MemoryVectorReplicaReconciliation
+    receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    target_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    receipt_intent_at: datetime
+
+    @classmethod
+    def from_snapshot(cls, snapshot):
+        bound = MemoryVectorReplicaTargetQueryRequest.from_snapshot(snapshot)
+        if snapshot.receipt is None:
+            raise ValueError("Memory repair requires its original receipt")
+        return cls(**bound.model_dump(), receipt_intent_at=snapshot.receipt.intent_at)
+
+
+class MemoryVectorReplicaRepairOutcome(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["memory_vector_replica_repair_outcome_only"] = "memory_vector_replica_repair_outcome_only"
+    status: Literal["unknown", "completed"]
+    result: MemoryVectorReplicaRepairResult | None = None
+    error_type: str | None = None
+    automatic_replay_allowed: Literal[False] = False
+
+    @model_validator(mode="after")
+    def require_outcome(self):
+        if (self.status == "completed") != (self.result is not None):
+            raise ValueError("Memory replica repair outcome differs from its terminal status")
+        if self.status == "unknown" and not self.error_type:
+            raise ValueError("Unknown Memory replica repair outcome requires an error type")
+        return self
+
+
+class MemoryVectorReplicaRepairRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: int = Field(strict=True, ge=1, le=1)
+    scope: Literal["memory_vector_replica_repair_attempt_only"] = "memory_vector_replica_repair_attempt_only"
+    repair_id: str = Field(min_length=1, max_length=128)
+    replica_operation_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    request: MemoryVectorReplicaRepairRequest
+    requested_at: datetime
+    status: Literal["requested", "unknown", "completed"]
+    outcome: MemoryVectorReplicaRepairOutcome | None = None
+    recorded_at: datetime | None = None
+    automatic_replay_allowed: Literal[False] = False
+
+    @model_validator(mode="after")
+    def require_terminal_record(self):
+        terminal = self.status in {"unknown", "completed"}
+        if terminal != (self.outcome is not None) or terminal != (self.recorded_at is not None):
+            raise ValueError("Memory replica repair record differs from its durable status")
+        if self.outcome is not None and self.outcome.status != self.status:
+            raise ValueError("Memory replica repair outcome status differs from its request")
+        if self.replica_operation_id != self.request.source_observation.replica_operation_id:
+            raise ValueError("Memory replica repair request differs from its original operation")
+        return self
+
+
+class MemoryVectorReplicaRepairLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["memory_vector_replica_repair_history_only"] = "memory_vector_replica_repair_history_only"
+    replica_operation_id: str
+    repair_id: str
+    repair: MemoryVectorReplicaRepairRecord | None
+    automatic_replay_allowed: Literal[False] = False

@@ -14,6 +14,7 @@ from src.schemas.memory_vector_replica import (
     MemoryVectorReplicaReceipt, MemoryVectorReplicaTarget, MemoryVectorReplicaReconciliation,
     MemoryVectorReplicaDiagnosticSnapshot,
     MemoryVectorReplicaTargetQueryRecord, MemoryVectorReplicaTargetObservation,
+    MemoryVectorReplicaRepairRecord, MemoryVectorReplicaRepairOutcome,
 )
 
 
@@ -72,6 +73,15 @@ class MemoryStoreProtocol(Protocol):
 
     async def record_vector_replica_target_query(self, pending: MemoryVectorReplicaTargetQueryRecord,
         observation: MemoryVectorReplicaTargetObservation) -> MemoryVectorReplicaTargetQueryRecord: ...
+
+    async def get_vector_replica_repair(self, operation_id: str,
+        repair_id: str) -> MemoryVectorReplicaRepairRecord | None: ...
+
+    async def begin_vector_replica_repair(self, snapshot: MemoryVectorReplicaDiagnosticSnapshot,
+        repair_id: str) -> tuple[MemoryVectorReplicaRepairRecord, bool]: ...
+
+    async def record_vector_replica_repair(self, pending: MemoryVectorReplicaRepairRecord,
+        outcome: MemoryVectorReplicaRepairOutcome) -> MemoryVectorReplicaRepairRecord: ...
 
     async def count_documents(self, request: MemorySearchRequest) -> int: ...
 
