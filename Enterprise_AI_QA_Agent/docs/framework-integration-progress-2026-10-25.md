@@ -15144,3 +15144,7 @@ pytest内只读probe实际前后相同：16份源码／测试hash、全部public
 最终compileall、pip check（No broken requirements found）、CLI --help、本轮diff-check分别exit0；ruff／mypy未安装未运行，未安装依赖。代码只改原receipt单向关系和PG比较／复用日志，Runtime／CLI／Protocol／持久schema没有新增分支或字段；当前提交范围为两份源码、一份测试、两份文档，原v3草稿继续保留。
 
 交付映射：v4 A3／H06／§10.1–10.2 → §301 → 真实并发误拒绝的三失败样本、单向确认关系与PG统一准入／日志、8个新样本及运维契约 → 3红、95／100阶段绿、最终378／16hash／资源审计 → 实现commit待回填。只收敛同一原件确认前进的误拒绝，不放宽不可变字段、source／target或只读稳定观察；持久逐次回执、旧unknown、更多服务重启／双制品／备份恢复、其它资源／Runner／供应商及完整A3／B/C/D/E/F／E3/E4仍待。整体goal继续active，全项目剩余粗估4–8周有效开发与验收，外部环境及授权等待另计。
+
+### §301 提交后闭环
+
+本步5个相关文件实际提交`c8920812c`（`【fix】复用Memory副本并发提交的同一确认`）。提交前status、cached diff-check及精确五文件清单／diff已核对；提交后`.codex-logs/d301/post_commit.py`实际exit0，16份源码／测试hash与378项运行前一致，HEAD归档文本与测试源码对应（仅Git换行规范化）。原v3草稿和全部诊断未暂存，仍保留未提交；未推送／建PR。后续继续持久分项事实与v4其余未验收出口，不能将本轮并发契约收敛当作完整A3或全系统完成；整体goal保持active，剩余全项目粗估4–8周有效开发与验收，环境／授权等待另计。
