@@ -15189,3 +15189,7 @@ CLI新增互斥--record-target-query／--read-target-query；默认及原--check
 最终compileall、pip check（No broken requirements found）、CLI --help及本轮diff-check分别exit0；ruff／mypy未安装未运行。新表仅显式记录查询时按原Memory relation派生并惰性初始化，未执行生产迁移或打开生产路由，未升级依赖。诊断／XML不提交；提交范围六份源码／契约、一份测试及两份文档，原v3草稿保留且不暂存。
 
 交付映射：v4 A3／H06／§10.1–10.2 → §302 → 持久query请求／结果与安全DTO、原诊断读取链复用、PG原件／后像复核、CLI／Protocol及27个新样本 → 2条新行为红测、102／118绿、3条草稿快照绑定红测、最终127／405绿及17hash／限界资源审计 → 实现commit待回填。只实现窄范围查询事实，不授予补偿或正式结算权；逐次repair事实、旧unknown、更多服务重启／双制品／备份恢复、其它资源／Runner／供应商、完整A3和B/C/D/E/F／E3/E4仍待，整体goal保持active。全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
+
+### §302 提交后闭环
+
+本步9个相关文件实际提交`aadb8bb54`（`【feat】持久化Memory目标查询请求与结果`）。提交前status、cached diff-check、精确九文件清单和diff已复核；原v3草稿及所有诊断未暂存。提交后`.codex-logs/d302/post_commit.py`实际exit0，17份源码／测试hash与405项运行前一致，HEAD归档文本与测试源码对应（仅Git换行规范化）。当前只余原v3草稿和本地日志未提交，未推送／建PR。后续继续逐次repair事实及v4其它未验收出口，不能把持久query子步当作完整A3／全系统完成；整体goal继续active，全项目剩余粗估4–8周有效开发与验收，环境／授权等待另计。
