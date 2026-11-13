@@ -10,6 +10,7 @@ from src.schemas.memory_embedding_backfill import (
     MemoryEmbeddingBackfillOperation, MemoryEmbeddingBackfillWork, MemoryEmbeddingBackfillReconciliation,
 )
 from src.schemas.page_memory_projection import PageMemoryIntent, PreparedPageMemory, PageMemoryReconciliation
+from src.schemas.memory_vector_replica import MemoryVectorReplicaReceipt, MemoryVectorReplicaTarget
 
 
 class MemoryStoreProtocol(Protocol):
@@ -48,6 +49,11 @@ class MemoryStoreProtocol(Protocol):
     ) -> list[MemoryVectorRecord]: ...
 
     async def get_vector_record(self, memory_id: str) -> MemoryVectorRecord | None: ...
+
+    async def record_vector_replica_observation(self, source: MemoryVectorRecord,
+        target: MemoryVectorReplicaTarget, *, verified: bool) -> MemoryVectorReplicaReceipt: ...
+
+    async def get_vector_replica_receipt(self, operation_id: str) -> MemoryVectorReplicaReceipt | None: ...
 
     async def count_documents(self, request: MemorySearchRequest) -> int: ...
 

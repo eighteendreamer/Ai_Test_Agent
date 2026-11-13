@@ -874,6 +874,27 @@ embedding 客户端默认 `max_retries=0`，Google 明确 `HttpRetryOptions(atte
 验证为官方 SDK＋本地 loopback HTTP、真实 PG 下普通／页面 Memory 重建及原响应应用；
 模型配置与 Redis cache 为测试替身，不是供应商端幂等、全链路真实缓存或付费调用验收。
 
+#### Memory Redis 副本的持久意图与精确目标确认（v4 A3／H06／§10.1–10.2；§296）
+
+PostgreSQL Memory embedding 是权威行。每次首次发布或恢复读取该行后，先按行 ID、
+source updated_at、向量／metadata 摘要及当前 Redis endpoint/index/key 冻结稳定副本操作，
+在源行锁事务内保存 `intent_recorded`。随后只用原向量发布或检查目标；Redis `matches_replica`
+核实完整 FLOAT32 向量、声明的检索 metadata 与精确 source revision 后，重新读取 PostgreSQL
+行和目标身份，仍一致才将同一操作记为 `verified`。没有 DDL migration；首次真实副本意图
+写入时按现有 Memory evidence advisory-lock initializer 创建该 Memory 表派生回执表。
+
+Redis 写入后 ACK 丢失时，原意图保留；恢复先实读相同目标，已精确匹配则只提交确认，
+不重发 upsert。相同 revision 但向量／metadata 不同视为损坏并按 PostgreSQL 原行修复。
+并发期间原 PostgreSQL source 已被新 revision 取代时，旧目标保持未确认并记录 superseded；
+旧 writer 不可覆盖 Redis 的较新 CAS revision，也不能将新目标错记成旧操作完成。
+副本写入或确认失败仍向原 post-commit 调用方传播，记录结构化 unknown，不改正式结果、
+不重跑图／模型／工具，不新增队列、scheduler 或自动 provider retry。
+
+此回执只证明特定 Memory 行版本到特定 Redis target 的历史确认，不证明当前 Redis 可用、
+在线索引已切换或正式测试结果完成。内部回执读取不是 operator reconciliation／补偿授权；
+没有恢复 CLI／公共 API、旧未知操作回填或双制品部署验收。真实 PG／Redis 故障矩阵与
+尚未覆盖出口以实施记录 §296 为准。
+
 #### 用例 embedding job 的发送与对账边界（§271）
 
 原 `PostgresEmbeddingJobStore` 继续负责唯一领取、阶段和租约，不新增调度层。

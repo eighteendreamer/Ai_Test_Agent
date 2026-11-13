@@ -21,6 +21,7 @@ from src.application.observability.business_metrics import (
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_memory_embedding_operations import PostgresMemoryEmbeddingOperations
+from src.infrastructure.postgres_memory_vector_replica_operations import PostgresMemoryVectorReplicaOperations
 from src.infrastructure.postgres_page_memory_projections import PostgresPageMemoryProjections
 from src.infrastructure.storage_utils import ensure_utc_datetime, recent_day_buckets
 from src.runtime.store import ContinuationLeaseLostError
@@ -46,6 +47,7 @@ class PostgresVectorMemoryStore:
         self._settings = settings
         self._backend = "postgres_pgvector"
         self._embedding_operations = PostgresMemoryEmbeddingOperations(settings)
+        self._vector_replica_operations = PostgresMemoryVectorReplicaOperations(settings)
         self._page_projections = PostgresPageMemoryProjections(settings, self._embedding_operations)
 
     @property
@@ -190,6 +192,33 @@ class PostgresVectorMemoryStore:
 
     async def get_vector_record(self, memory_id: str) -> MemoryVectorRecord | None:
         return await asyncio.to_thread(self._get_vector_record_sync, memory_id)
+
+    async def record_vector_replica_observation(self, source, target, *, verified):
+        from src.schemas.memory_vector_replica import memory_vector_replica_operation_id
+
+        operation_id = memory_vector_replica_operation_id(source, target)
+        try:
+            def record():
+                with self._connect() as conn, conn.cursor() as cur:
+                    return self._vector_replica_operations.observe(cur, source, target, verified=verified)
+            receipt = await asyncio.to_thread(record)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_vector_replica_receipt_unconfirmed", extra={
+                "memory_id": source.id, "operation_id": operation_id,
+                "status": "unknown", "error_type": type(exc).__name__, "automatic_replay": False,
+            })
+            raise
+        LOGGER.info("memory_vector_replica_receipt_saved", extra={
+            "memory_id": source.id, "operation_id": receipt.replica_operation_id,
+            "status": receipt.status, "automatic_replay": False,
+        })
+        return receipt
+
+    async def get_vector_replica_receipt(self, operation_id):
+        def read():
+            with self._connect() as conn, conn.cursor() as cur:
+                return self._vector_replica_operations.read(cur, operation_id)
+        return await asyncio.to_thread(read)
 
     def _vector_inventory_sync(self, embedding_version: str) -> dict[int, int]:
         with self._connect() as conn:

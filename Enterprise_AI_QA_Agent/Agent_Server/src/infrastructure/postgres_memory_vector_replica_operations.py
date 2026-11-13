@@ -1,0 +1,95 @@
+"""PostgreSQL journal for one Memory row's derived Redis vector target."""
+from __future__ import annotations
+
+import json
+
+from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_parts, postgres_relation_sql
+from src.infrastructure.postgres_memory_evidence import initialize_memory_evidence
+from src.infrastructure.storage_utils import ensure_utc_datetime
+from src.schemas.memory import MemoryVectorRecord
+from src.schemas.memory_vector_replica import MemoryVectorReplicaIntent, MemoryVectorReplicaReceipt
+from src.schemas.framework_approval import approval_value_hash
+
+
+class MemoryVectorReplicaSourceChanged(RuntimeError):
+    pass
+
+
+class PostgresMemoryVectorReplicaOperations:
+    def __init__(self, settings):
+        relation = settings.database.postgres_memory_table
+        self.memory = postgres_relation_sql(postgres_relation_parts(relation))
+        self.table = derived_postgres_table(relation, "vec_replicas")
+
+    def exists(self, cur):
+        cur.execute("SELECT to_regclass(%s) AS relation", (self.table,))
+        return cur.fetchone()["relation"] is not None
+
+    def initialize(self, cur):
+        initialize_memory_evidence(cur, memory=self.memory, table=self.table,
+            resource="memory_vector_replica_operations_init_v1", definition="""
+            replica_operation_id TEXT PRIMARY KEY, memory_id TEXT NOT NULL,
+            source_updated_at TIMESTAMPTZ NOT NULL, redis_sha256 TEXT NOT NULL,
+            record JSONB NOT NULL""")
+
+    def read(self, cur, operation_id, *, lock=False):
+        if not self.exists(cur):
+            return None
+        cur.execute(f"SELECT replica_operation_id,memory_id,source_updated_at,redis_sha256,record "
+            f"FROM {self.table} WHERE replica_operation_id=%s" + (" FOR UPDATE" if lock else ""),
+            (operation_id,))
+        row = cur.fetchone()
+        if row is None:
+            return None
+        receipt = MemoryVectorReplicaReceipt.model_validate_json(json.dumps(row["record"]))
+        if (row["replica_operation_id"], row["memory_id"], ensure_utc_datetime(row["source_updated_at"]),
+            row["redis_sha256"]) != (receipt.replica_operation_id, receipt.memory_id,
+                ensure_utc_datetime(receipt.source_updated_at), receipt.target.redis_sha256):
+            raise ValueError("Memory replica receipt index differs from its immutable record")
+        return receipt
+
+    def read_source(self, cur, memory_id, *, lock=False):
+        cur.execute(f"SELECT id,embedding::text AS embedding,stale,metadata,updated_at FROM {self.memory} "
+            "WHERE id=%s" + (" FOR UPDATE" if lock else ""), (memory_id,))
+        row = cur.fetchone()
+        if row is None or row["embedding"] is None:
+            return None
+        embedding = json.loads(row["embedding"])
+        if not isinstance(embedding, list) or not embedding:
+            raise ValueError("Stored Memory vector is not a non-empty list")
+        return MemoryVectorRecord(id=row["id"], embedding=[float(value) for value in embedding],
+            stale=bool(row["stale"]), metadata=row["metadata"] or {},
+            updated_at=ensure_utc_datetime(row["updated_at"]))
+
+    def observe(self, cur, source, target, *, verified):
+        self.initialize(cur)
+        current_source = self.read_source(cur, source.id, lock=True)
+        if current_source != source:
+            raise MemoryVectorReplicaSourceChanged("Memory replica source changed before receipt observation")
+        intent = MemoryVectorReplicaIntent.from_source(source, target)
+        operation_id = approval_value_hash(intent.model_dump(mode="json"))
+        original = self.read(cur, operation_id, lock=True)
+        if original is not None and original.original_intent() != intent:
+            raise ValueError("Memory replica target differs from its original durable intent")
+        if original is None:
+            if verified:
+                raise ValueError("Memory replica confirmation has no durable original intent")
+            cur.execute("SELECT clock_timestamp() AS now")
+            receipt = MemoryVectorReplicaReceipt(**intent.model_dump(), replica_operation_id=operation_id,
+                status="intent_recorded", intent_at=cur.fetchone()["now"], verified_at=None)
+            cur.execute(f"""INSERT INTO {self.table}
+                (replica_operation_id,memory_id,source_updated_at,redis_sha256,record)
+                VALUES(%s,%s,%s,%s,%s::jsonb) ON CONFLICT DO NOTHING""",
+                (operation_id, source.id, source.updated_at, target.redis_sha256, receipt.model_dump_json()))
+            original = self.read(cur, operation_id, lock=True)
+            if original is None or original.original_intent() != intent:
+                raise RuntimeError("Memory replica intent was not durably recorded")
+        if verified and original.status != "verified":
+            cur.execute("SELECT clock_timestamp() AS now")
+            receipt = original.model_copy(update={"status": "verified", "verified_at": cur.fetchone()["now"]})
+            cur.execute(f"UPDATE {self.table} SET record=%s::jsonb WHERE replica_operation_id=%s",
+                (receipt.model_dump_json(), operation_id))
+            if cur.rowcount != 1:
+                raise RuntimeError("Memory replica confirmation was not persisted")
+            return receipt
+        return original

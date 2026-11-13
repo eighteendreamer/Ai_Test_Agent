@@ -19,6 +19,7 @@ from src.runtime.execution_logging import truncate_text
 from src.schemas.observation import ObservationRecord
 from src.schemas.framework_projection_commit import FrameworkTurnMemoryEmbeddingReceipt
 from src.schemas.memory_embedding_backfill import MemoryEmbeddingResponse
+from src.schemas.memory_vector_replica import memory_vector_replica_operation_id
 from src.schemas.page_memory_projection import PageMemoryIntent, PageMemoryWriteResult
 from src.schemas.memory import (
     MEMORY_EMBEDDING_OPERATION_ID_KEY,
@@ -757,23 +758,13 @@ class MemoryRuntimeService:
             {"framework_projection": framework_projection} if framework_projection is not None else {}), **(
             {"framework_memory_execution": framework_memory_execution}
             if framework_memory_execution is not None else {}))
-        if point is None or self._vector_store is None:
-            return point
-        vector = request.metadata.get("embedding")
-        version = str(request.metadata.get("embedding_version") or "")
-        if not vector or not version:
-            return point
-        await self._publish_vector_replica(
-            point_id=point.id,
-            source_updated_at=point.updated_at,
-            vector=list(vector),
-            embedding_version=version,
-            metadata=request.metadata,
-        )
+        if (point is not None and self._vector_store is not None
+            and request.metadata.get("embedding") and request.metadata.get("embedding_version")):
+            await self._repair_vector_replica(point.id)
         return point
 
     async def _repair_vector_replica(self, memory_id: str) -> None:
-        """Repair only a missing/stale Redis point from the durable row."""
+        """Publish or repair one exact Redis target from its durable Memory row."""
         if self._vector_store is None:
             return
         loader = getattr(self._memory_store, "get_vector_record", None)
@@ -785,58 +776,61 @@ class MemoryRuntimeService:
         version = str(record.metadata.get("embedding_version") or "")
         if not version:
             return
-        checker = getattr(self._vector_store, "is_current", None)
-        if checker is None:
-            raise RuntimeError("Vector store cannot verify an existing replica revision")
-        if await checker(
-            entity="memory", embedding_version=version, point_id=record.id,
-            dimension=len(record.embedding),
-            source_updated_at=record.updated_at,
-        ):
-            LOGGER.info("memory_vector_replica_already_current", extra={
-                "memory_id": record.id, "embedding_version": version,
-            })
-            return
-        await self._publish_vector_replica(
-            point_id=record.id,
-            source_updated_at=record.updated_at,
-            vector=list(record.embedding),
-            embedding_version=version,
-            metadata=record.metadata,
-            stale=record.stale,
-        )
-
-    async def _publish_vector_replica(
-        self, *, point_id: str, source_updated_at, vector: list[float],
-        embedding_version: str, metadata: dict[str, Any], stale: bool = False,
-    ) -> None:
+        target_builder = getattr(self._vector_store, "memory_replica_target", None)
+        matcher = getattr(self._vector_store, "matches_replica", None)
+        observer = getattr(self._memory_store, "record_vector_replica_observation", None)
+        if target_builder is None or matcher is None or observer is None:
+            raise RuntimeError("Memory replica stores cannot persist and verify the original target")
+        target = target_builder(record)
+        operation_id = memory_vector_replica_operation_id(record, target)
         try:
-            await self._vector_store.create_index(
-                entity="memory", embedding_version=embedding_version, dimension=len(vector)
-            )
-            await self._vector_store.upsert(
-                entity="memory", embedding_version=embedding_version, point_id=point_id,
-                source_updated_at=source_updated_at,
-                vector=list(vector), metadata={
-                    "project_id": str(metadata.get("project_id") or ""),
-                    "case_version_id": str(metadata.get("case_version_id") or ""),
-                    "status": "active" if not stale else "stale",
-                    "environment": str(metadata.get("environment") or ""),
-                },
-            )
-        except Exception as exc:
-            # PostgreSQL is authoritative and the row is already committed,
-            # but a failed Redis projection is an unknown derived effect.  Do
-            # not turn it into a successful ``memory.persisted`` result: the
-            # post-commit caller must record its existing unknown-effect
-            # evidence so recovery can reconcile the durable row later.
-            LOGGER.warning("memory_vector_replica_write_failed", extra={
-                "memory_id": point_id,
-                "embedding_version": embedding_version,
-                "status": "unknown",
-                "error_type": type(exc).__name__,
+            receipt = await observer(record, target, verified=False)
+            request = dict(entity="memory", embedding_version=version, point_id=record.id,
+                vector=list(record.embedding), metadata={
+                    "project_id": str(record.metadata.get("project_id") or ""),
+                    "case_version_id": str(record.metadata.get("case_version_id") or ""),
+                    "status": "stale" if record.stale else "active",
+                    "environment": str(record.metadata.get("environment") or ""),
+                }, source_updated_at=record.updated_at)
+            current = await matcher(**request)
+            if not current:
+                try:
+                    await self._vector_store.create_index(
+                        entity="memory", embedding_version=version, dimension=len(record.embedding)
+                    )
+                    await self._vector_store.upsert(**request)
+                except (Exception, asyncio.CancelledError) as exc:
+                    LOGGER.warning("memory_vector_replica_write_failed", extra={
+                        "memory_id": record.id, "embedding_version": version,
+                        "operation_id": receipt.replica_operation_id,
+                        "status": "unknown", "error_type": type(exc).__name__,
+                    })
+                    raise
+                current = await matcher(**request)
+            latest = await loader(memory_id)
+            if latest != record:
+                LOGGER.info("memory_vector_replica_source_superseded", extra={
+                    "memory_id": record.id, "operation_id": operation_id,
+                    "embedding_version": version, "status": "superseded",
+                    "automatic_replay": False,
+                })
+                return
+            if target_builder(latest) != target:
+                raise RuntimeError("Memory replica source or Redis target changed during publication")
+            if not current:
+                raise RuntimeError("Redis Memory replica does not match its recorded authoritative source")
+            receipt = await observer(record, target, verified=True)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_vector_replica_unconfirmed", extra={
+                "memory_id": record.id, "embedding_version": version,
+                "operation_id": operation_id,
+                "status": "unknown", "error_type": type(exc).__name__, "automatic_replay": False,
             })
             raise
+        LOGGER.info("memory_vector_replica_verified", extra={
+            "memory_id": record.id, "embedding_version": version,
+            "operation_id": receipt.replica_operation_id, "status": "verified", "automatic_replay": False,
+        })
 
     async def _search_memory(self, request: MemorySearchRequest) -> list[MemoryPoint]:
         """Redis supplies IDs only; PostgreSQL rechecks scope and computes scores."""

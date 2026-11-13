@@ -22,6 +22,7 @@ from src.application.observability.business_metrics import (
 )
 from src.infrastructure.storage_utils import ensure_utc_datetime
 from src.schemas.case_embedding_replica import CaseEmbeddingReplicaTarget
+from src.schemas.memory_vector_replica import MemoryVectorReplicaTarget, memory_vector_replica_metadata
 from src.schemas.framework_approval import approval_value_hash
 
 
@@ -71,16 +72,27 @@ class RedisVectorStore:
     def case_replica_target(self, source) -> CaseEmbeddingReplicaTarget:
         # Installed redis ConnectionPool.connection_kwargs describe the effective
         # host/port/db after URL query precedence; credentials are never copied.
+        return CaseEmbeddingReplicaTarget(redis_sha256=self._target_redis_sha256(),
+            index_name=self.index_name("test_case", source.embedding_version),
+            redis_key=self.prefix("test_case", source.embedding_version) + source.point_id,
+            vector_sha256=hashlib.sha256(self.pack_vector(list(source.vector))).hexdigest(),
+            metadata_sha256=approval_value_hash(dict(source.metadata)))
+
+    def memory_replica_target(self, source) -> MemoryVectorReplicaTarget:
+        metadata = memory_vector_replica_metadata(source)
+        return MemoryVectorReplicaTarget(redis_sha256=self._target_redis_sha256(),
+            index_name=self.index_name("memory", str(source.metadata.get("embedding_version") or "")),
+            redis_key=self.prefix("memory", str(source.metadata.get("embedding_version") or "")) + source.id,
+            vector_sha256=hashlib.sha256(self.pack_vector(list(source.embedding))).hexdigest(),
+            metadata_sha256=approval_value_hash(metadata))
+
+    def _target_redis_sha256(self) -> str:
         pool = self._client.connection_pool
         options = pool.connection_kwargs
         address = {"host": options.get("host", "localhost"), "port": options.get("port", 6379),
             "db": options.get("db", 0), "path": options.get("path"),
             "connection_class": pool.connection_class.__module__ + "." + pool.connection_class.__name__}
-        return CaseEmbeddingReplicaTarget(redis_sha256=approval_value_hash(address),
-            index_name=self.index_name("test_case", source.embedding_version),
-            redis_key=self.prefix("test_case", source.embedding_version) + source.point_id,
-            vector_sha256=hashlib.sha256(self.pack_vector(list(source.vector))).hexdigest(),
-            metadata_sha256=approval_value_hash(dict(source.metadata)))
+        return approval_value_hash(address)
 
     async def get_active_version(self, *, entity: str) -> str | None:
         """Read the version selected for online retrieval.

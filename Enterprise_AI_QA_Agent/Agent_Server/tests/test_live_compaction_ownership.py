@@ -15,6 +15,7 @@ from src.application.context.memory_vector_rebuild_service import (
     MemoryVectorRebuildService,
 )
 from src.core.config import get_settings
+from src.infrastructure.postgres_identifiers import derived_postgres_table
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
 from src.infrastructure.redis_hot_memory_store import RedisHotMemoryStore
@@ -38,6 +39,7 @@ async def compaction_harness():
     settings.database.postgres_event_table = f"ownership_event_{suffix}"
     settings.database.postgres_memory_table = f"ownership_memory_{suffix}"
     tables = [
+        derived_postgres_table(settings.database.postgres_memory_table, "vec_replicas"),
         settings.database.postgres_compaction_table,
         settings.database.postgres_event_table,
         settings.database.postgres_memory_table,

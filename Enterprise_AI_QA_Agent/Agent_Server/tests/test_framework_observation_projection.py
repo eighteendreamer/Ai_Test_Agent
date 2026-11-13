@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import multiprocessing
+import struct
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +13,7 @@ import pytest_asyncio
 
 from src.application.context.memory_runtime_service import MemoryRuntimeService
 from src.application.context.observation_runtime_service import ObservationRuntimeService
+from src.infrastructure.postgres_identifiers import derived_postgres_table
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
 from src.runtime.execution_context import framework_owner_scope
@@ -20,6 +23,7 @@ from src.runtime.framework_observation_projection import FrameworkObservationPro
 from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_observation_projection import FrameworkObservationAsset
+from src.schemas.memory_vector_replica import MemoryVectorReplicaTarget, memory_vector_replica_metadata
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_model_admission import admission
 from tests.test_framework_message_recovery import isolate_recovery_stores
@@ -62,6 +66,7 @@ async def observation_result(projection, monkeypatch):
         yield h
     finally:
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {derived_postgres_table(h.settings.database.postgres_memory_table, 'vec_replicas')}")
             cur.execute(f"DROP TABLE {h.settings.database.postgres_memory_table}")
 
 
@@ -70,6 +75,44 @@ def memory_rows(h):
         cur.execute(f"SELECT *, embedding::text AS embedding FROM {h.settings.database.postgres_memory_table} "
             "WHERE kind='observation' AND session_id=%s ORDER BY id", (h.session_id,))
         return [dict(row) for row in cur.fetchall()]
+
+
+class ReplicaVectors:
+    def __init__(self, writes, *, fail_first=False):
+        self.writes = writes
+        self.current = {}
+        self.fail_first = fail_first
+
+    async def create_index(self, **_kwargs):
+        return None
+
+    def memory_replica_target(self, source):
+        version = str(source.metadata["embedding_version"])
+        metadata = memory_vector_replica_metadata(source)
+        blob = struct.pack(f"<{len(source.embedding)}f", *source.embedding)
+        return MemoryVectorReplicaTarget(
+            redis_sha256="a" * 64,
+            index_name=f"memory:{version}",
+            redis_key=f"memory:{version}:{source.id}",
+            vector_sha256=hashlib.sha256(blob).hexdigest(),
+            metadata_sha256=approval_value_hash(metadata),
+        )
+
+    async def matches_replica(self, *, point_id, vector, metadata, source_updated_at, **_kwargs):
+        blob = struct.pack(f"<{len(vector)}f", *vector)
+        current = self.current.get(point_id)
+        return current == (blob, dict(metadata), source_updated_at.isoformat(timespec="microseconds"))
+
+    async def upsert(self, **kwargs):
+        self.writes.append(kwargs)
+        if self.fail_first:
+            self.fail_first = False
+            raise ConnectionError("injected vector replica failure")
+        self.current[kwargs["point_id"]] = (
+            struct.pack(f"<{len(kwargs['vector'])}f", *kwargs["vector"]),
+            dict(kwargs["metadata"]),
+            kwargs["source_updated_at"].isoformat(timespec="microseconds"),
+        )
 
 
 @pytest.mark.asyncio
@@ -213,21 +256,8 @@ async def test_successful_rows_skip_reembedding_and_vector_republication(observa
             embeddings.append(list(texts))
             return SimpleNamespace(vectors=[[1., 0.] for _ in texts], model_name="fixture", provider="fixture",
                 adapter="fixture", original_dimension=2, stored_dimension=2, embedding_version="fixture-v1", normalized=True)
-    class Vectors:
-        def __init__(self):
-            self.current = set()
-
-        async def create_index(self, **kwargs):
-            pass
-
-        async def is_current(self, **kwargs):
-            return kwargs["point_id"] in self.current
-
-        async def upsert(self, **kwargs):
-            vectors.append(kwargs)
-            self.current.add(kwargs["point_id"])
     h.sessions._memory_runtime_service._embedding_runtime_service = Embeddings()
-    h.sessions._memory_runtime_service.set_vector_store(Vectors())
+    h.sessions._memory_runtime_service.set_vector_store(ReplicaVectors(vectors))
     await stop_after_snapshot(h, monkeypatch)
     original = memory_rows(h)
     assert len(embeddings) == 1 and len(vectors) == 2
@@ -250,25 +280,7 @@ async def test_recovery_repairs_missing_vector_replica_without_reembedding_exist
                 embedding_version="fixture-v1", normalized=True,
             )
 
-    class Vectors:
-        def __init__(self):
-            self.current = set()
-            self.failed = False
-
-        async def create_index(self, **kwargs):
-            pass
-
-        async def is_current(self, **kwargs):
-            return kwargs["point_id"] in self.current
-
-        async def upsert(self, **kwargs):
-            vectors.append(kwargs)
-            if not self.failed:
-                self.failed = True
-                raise ConnectionError("injected vector replica failure")
-            self.current.add(kwargs["point_id"])
-
-    vector = Vectors()
+    vector = ReplicaVectors(vectors, fail_first=True)
     h.sessions._memory_runtime_service._embedding_runtime_service = Embeddings()
     h.sessions._memory_runtime_service.set_vector_store(vector)
 

@@ -14916,3 +14916,43 @@ v4 A3／§10.1／§10.2／§11／H06 → §294 → 原Browser scope ACK-loss liv
 覆盖完整 Delta path/task_id/numeric-index顺序、snapshot seed、pending writes／list、旁支排除、图返回与官方持久回读一致，以及审批恢复函数当前 `approved/denied × after_native/after_applied × none/reconcile_before_commit/reconcile_after_commit` 六参数。最初失败的单一历史nodeid `[reconcile_after_commit]` 已不再是当前参数形式，故按整个函数完整运行，没有丢弃原失败类别或只挑历史分支。当前六参数均通过，messages仍按原生字段严格比较；本次是 P0 当前专项复验，不是完整审批／恢复消费矩阵、全H01–H12、供应商签名或E3/E4验收。原root cause与旧失败保留在§54；v4 §2.2文字差异不覆盖。
 
 交付映射：v4 P0／§8.3／§15 → §54根因与修复提交`449746190`、当前复验§295 → `path_ordered_postgres_saver.py`、Delta顺序及审批独立Worker真实PG／Redis测试 → 当前13 passed／无skip、固定版本实测 → 本节状态记录commit `a8ffd61d`（`【docs】核对P0原生消息比较当前状态`）。P0当前样本已复验通过；完整相关审批消费者矩阵尚未在这轮重跑，整体goal仍active。
+
+## 296. A3／H06／§10.1–10.2：Memory Redis 副本意图、精确确认与并发恢复
+
+续接§148已提交的 Memory 行副本恢复及§261／§264已有 Turn Memory、普通 embedding 操作回执。本子步对应 v4 A3／H06／§10.1–10.2；处理“PostgreSQL 行已提交，但 Redis 副本写入／确认发生 ACK 丢失或目标同版本漂移”的独立窗口。开始前核对 `MemoryRuntimeService` 唯一 `_write_point`／`_repair_vector_replica`、PostgreSQL `get_vector_record`、Redis `is_current`／`matches_replica`、重建 CAS、既有 case embedding replica receipt、观察／Turn 的已有行回执入口。保留 §147–148 历史事实，不重做 provider／Runner／审批，也不把新向量回执升级为原测试完成证据。
+
+依据位置 → 问题 → 本项目采用方式：现有 `MemoryVectorRebuildService`／`RedisVectorStore.upsert` 的 PostgreSQL 权威行、稳定 ID 和 `_source_updated_at` CAS → 恢复必须复用原向量且不能让迟到旧版本覆盖新版本；case embedding 的 `CaseEmbeddingReplicaIntent`／`CaseEmbeddingReplicaReceipt`、`matches_replica` 与 §276 的原目标摘要 → ACK 丢失后没有可跨进程读取的目标意图，原 `is_current` 又只比较 timestamp、无法识别同版本错误向量或检索 metadata → 新 Memory 专属 schema／PostgreSQL 派生 journal，按原行版本、完整向量／metadata 摘要和 Redis endpoint/index/key 形成稳定操作 ID，统一首次写入与恢复：先行锁并保存 intent，再对目标精确读取／必要时按 PG 原行 upsert，重新核源行及 target，最后保存 verified。metadata 只取 Redis 现有投影白名单；不保存连接凭据，不增调度层、provider 调用、公开 API 或生产路由。若并发期间 PG 原行已被新 revision 取代，旧 intent 保持未确认，旧 writer 不将 superseded 当作 Redis 失败或完成。
+
+### §296 TDD、失败样本与修复
+
+真实隔离 PG／Redis 测试先令 `upsert` 实际写入目标，再注入“写成功、响应 ACK 丢失”。旧源码实际 **1 failed／12.33 秒**：Redis 已有原向量及 revision，回执派生表不存在；生产只留下失败日志。实施 receipt 后，同测试恢复读取完整目标、verified 原 operation，且确认 ACK-loss 后没有第二次 upsert；再把同一 revision 下的 Redis vector／project_id 改坏，`matches_replica` 判定不一致，恢复复用 PG 权威向量修复，operation 原始身份不变。
+
+首轮扩展的12完整模块实际 **243 passed／2 failed／555.04 秒**。两失败在 `test_framework_observation_projection.py` 旧 Redis 替身仍只实现时间戳／point_id 布尔判断，没有新目标和回执接口，不代表生产 PG／Redis 失败；按原精确副本契约同步替身，整个观察投影模块实际 **32 passed／150.24 秒**。
+
+随后从既有真实 compaction 竞态 `test_late_old_replica_cannot_replace_new_compaction_vector` 复现到第二个生产边界：Redis CAS 已正确拒绝迟到旧 revision，但旧 Memory writer 因仍校验旧目标而抛 `Redis Memory replica does not match...`。这不是 Redis 应接受旧向量；根因是旧 writer 未在校验前重读 PostgreSQL 当前版本。最小调整为重读源行：若原 source 已被替换，只记录 `memory_vector_replica_source_superseded` 并保留旧 receipt 为 intent_recorded，不声称新目标属于旧操作，也不改变 CAS／新 revision。该真实竞态与六个失效租约分支定向实测 **7 passed／28.99 秒**。最终审查还恢复 `_write_point` 的旧无向量边界：没有同时提供 embedding 和 embedding_version 时不触发副本读取，新增单元防回归。
+
+### §296 最终验证
+
+工作目录 `Agent_Server`，解释器 `E:/MiniConda3/envs/Agent/python.exe`；实际设置 `RUN_LIVE_POSTGRES_TESTS=1` 与 `RUN_LIVE_REDIS_TESTS=1`，复用当前本地服务，没有启动／重启 Docker、PostgreSQL 或 Redis。为覆盖最后一次生产源码调整后的全部消费者，实际执行：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_observation_projection.py tests/test_framework_application_projection.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_live_compaction_ownership.py -q -rs --tb=short
+# 最终 279 passed／685.95 秒，exit 0，无skip/deselect/warning
+```
+
+此范围覆盖13个完整模块：新真实 ACK-loss／精确向量和 metadata 漂移修复、embedding／page 回执、Turn Memory、Observation／application、case replica receipts 及完整 Redis CAS／compaction ownership。真实 Redis 写入没有使用模型／embedding provider；不得把它扩大为真实供应商、operator reconciliation、生产部署／双制品或整个 A3 验收。终态回归后重新执行 `compileall -q src tests`、`pip check`（No broken requirements found）和 `git diff --check`，均 exit 0；ruff／mypy 未安装，因此未运行。
+
+文件与契约：`src/schemas/memory_vector_replica.py` 固定 Memory replica intent／receipt／target schema；`src/infrastructure/postgres_memory_vector_replica_operations.py` 在原 Memory 表派生 evidence 表读写原件、锁定／核对源行；`postgres_vector_memory_store.py` 与 `MemoryStoreProtocol` 暴露原观察端口；`redis_vector_store.py` 复用现有连接目标摘要与 `matches_replica`，`case_replica_target` 的原编码保持不变；`memory_runtime_service.py` 让原写入和恢复共用 publish／verify 唯一路径；Observation 测试替身更新为按完整 FLOAT32／metadata／revision 验证。`Agent_Server/docs/runtime-route-controls.md` 同步记录此内部操作边界。
+
+本子步闭合的是“当前实现下单个 PostgreSQL Memory vector revision 到指定 Redis target 有稳定意图、精确历史确认及 ACK-loss／损坏目标／迟到旧版本恢复”这一 A3 出口。尚无 operator reconciliation／修复 CLI、旧 unknown 回填、跨 Redis 实例运行、服务重启及 rolling 双制品／backup 验收；其它 Memory／资源／Runner／供应商 unknown、A3全矩阵、B/C/D/E/F、逐模式质量和E3/E4仍待。整体 goal 继续 active，项目剩余粗估 4–8 周有效开发与验收，外部环境及授权等待另计。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §296 → Memory replica schema／PostgreSQL journal／Store protocol／Redis exact match／Runtime统一写入恢复／Observation与真实 compaction consumers → ACK-loss原红、旧测试替身2失败、真实迟到revision原红与修复、最终279 passed及静态验证 → 实现 commit 待回填。此子步不代表全系统完成。
+
+### §296 提交前复核、夹具与证据补强
+
+279 项之后生产源码仅移除文件末尾空行，行为未再调整。复核发现两个 fixture teardown 未覆盖新 `vec_replicas` 表；只读清点有18张本轮新表，其完整派生名、record schema／稳定ID、Observation fixture-v1／固定假Redis target或Compaction ownership suffix／原index，以及主表不存在事实均核对成功。保存原件摘要后只删除这18个精确自有测试表，没有按宽pattern清理。修正两个fixture清理后，`python -m pytest tests/test_framework_observation_projection.py tests/test_live_compaction_ownership.py -q -rs --tb=short --junitxml=.codex-logs/d296/fixture-consumers.xml` 实际 **65 passed／202.20秒／exit0**；结束再清点Memory副本派生表0、ownership索引0。历史未知对象保留。
+
+另查到新ACK-loss测试恢复前把计数wrapper换回原upsert，旧calls断言无法证明恢复没重发；将同一计数wrapper覆盖恢复和损坏修复两阶段，仍分别要求调用数1与2。`python -m pytest tests/test_memory_vector_replica.py -q -rs --tb=short --junitxml=.codex-logs/d296/replica-final.xml` 实际 **4 passed／5.38秒／exit0**。这两组是279项之后的测试／teardown补强，未把重叠项相加；生产行为仍由279完整矩阵覆盖。最终再次compileall、pip check和cached diff-check通过。
+
+`.codex-logs/d296/final_audit.py`初次失败于与§289共享Browser allocation整行摘要不同；另一次工具读取glob路径失败保留，不作产品红测。核实唯一结构差异是§290后新增`process_scope:null`列；只读剔除该新增列后，原1行的旧字段摘要与§289完全相同，其余共享cleanup／query／Docker／Session／recording及9月未知Stream摘要一致。最终审计exit0，历史agent_test对象清单不变、v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。不宣称当前整行与旧schema逐字相同，也不声称全机／全库无未知资源。诊断和日志不提交，实际提交范围为9个源码／测试文件与2份文档。
