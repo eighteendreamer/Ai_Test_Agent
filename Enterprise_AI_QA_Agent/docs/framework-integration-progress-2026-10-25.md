@@ -15020,3 +15020,34 @@ TDD在真实隔离PostgreSQL／Redis下新增 `test_memory_replica_transaction_r
 ### §298 提交后闭环
 
 本步9个相关文件已实际提交`1746c05cf`（`【feat】提供Memory副本历史回执的只读对账`）。提交前status、cached diff-check、精确名单及完整diff已检查；提交后`post_commit.py`实际exit0，11份源码／测试hash仍与302项运行前相同，HEAD归档源码与测试源码对应（仅Git换行规范化）。当前仍只有原v3草稿与诊断日志未提交，无推送／PR。下一步继续按原operation／source／target核对当前Redis事实，再实现有依据的补偿入口；全系统目标继续active，剩余粗估4–8周有效开发与验收，外部等待另计。
+
+## 299. A3／H06／§10.1–10.2：Memory副本原目标的当前只读观察
+
+续接§298已提交`1746c05cf`／记录`a596ed4f2`，先核工作区仍仅原v3草稿与日志未提交。§298只能读取历史PG回执，不能证明当前Redis存在；本子步沿原CLI增加显式--check-target，默认PG-only输出保持不变，不接修复写者或provider／图调用。
+
+参考位置 → 问题 → 本项目采用方式：CaseEmbeddingReplicaService._publish的source／target前后核验、原RedisVectorStore.matches_replica的精确FLOAT32／metadata／revision读取，以及原PG副本reconcile的只读snapshot → 运维目标检查必须绑定实际endpoint/index/key，不能读错目标或将不同时刻原件拼成稳定证明 → 原PG分类器共用内部DiagnosticSnapshot（安全报告＋receipt＋vector source），诊断服务先核source与原件，再用实际配置pool目标匹配原target后读取Redis；读取后在新PG只读快照复核receipt／source及当前target身份。CLI只输出安全外层TargetObservation，分列matching／not_matching／identity_mismatch／unavailable／incompatible／unknown。所有状态不授予重派／修复／结算权，不更改原receipt。连接pool惰性构造只解析当前配置，身份不符前不PING；默认历史命令仍完全不构造Redis client。没有增加队列／scheduler、DDL、依赖或生产路由。
+
+### §299 TDD与当前结果
+
+新增真实PG／Redis＋独立CLI检查匹配目标、未确认intent实读匹配但不升级原件两条契约，`.codex-logs/d299/target-red.xml`实际 **2 failed／19 deselected／13.35秒**：旧CLI不识别--check-target，诊断服务模块不存在。这是新行为缺失红测，不称旧生产自然故障。实现后完整对账＋原副本模块`.codex-logs/d299/target-first.xml`实际 **29 passed／28.74秒**。
+
+扩展当前key／索引缺失、原revision下vector／metadata损坏、revision不符、endpoint身份不符在I/O前拒绝、原endpoint不可达、索引dimension不符、读取中source／receipt／target改变、source预先漂移及普通程序错误传播；首次三个完整模块`.codex-logs/d299/target-matrix.xml`实际 **59 passed／2 failed／33.01秒**。两失败是新测试预期／构造问题：本机端口1实际TimeoutError而非固定ConnectionError，两种均属于原RedisError不可用边界；receipt竞态注入用PostgreSQL timestamp::text得到+00格式，原Pydantic正确拒绝，不是未捕获产品故障。测试按原receipt DTO序列化合法时间，连接故障保留明确ConnectionError／TimeoutError分类；不放宽source／target比较或消除异常。修正后三个完整模块`.codex-logs/d299/target-matrix-final.xml`实际 **61 passed／19.28秒／exit0**，34个对账（原19＋新15）、8个原副本、19个Redis store测试，无skip/deselect。
+
+当前目标测试使用自有PG表、随机embedding version的默认Redis命名空间／原key，可由独立CLI使用原配置解析同一目标；先核自有FT索引不存在，teardown仅删除该精确索引／key与自有回执表。真实key／索引被测试故意删坏后，诊断只报告不匹配，PG原件与故障后Redis内容不变；原intent实读匹配保持unknown／intent_recorded，历史verified保持原件。新报告不暴露原向量、正文或Redis key；编程RuntimeError与取消不会被转换为成功诊断。
+
+18个完整消费者（包含原14模块及Redis store／配置／真实索引切换／原Outbox重建任务）已按当前源码冻结16份hash，四live flags实际设1并带只读resource_probe运行。当前compileall、pip check和新CLI --help通过；最终完整终态／资源审计随后追加，不用§298的302或本节61替代。尚无补偿准入／执行入口、持久目标查询回执、旧unknown回填、多服务重启／更多独立进程与双制品／备份恢复、其它资源／Runner／供应商及完整A3／B/C/D/E/F／E3/E4验收。整体goal active，剩余全项目粗估4–8周有效开发与验收，外部等待另计。
+
+### §299 最终消费者与审计
+
+Agent_Server下，`E:/MiniConda3/envs/Agent/python.exe`，实际设RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS均1，PYTHONPATH含d299诊断目录和项目目录。实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_memory_vector_replica_reconciliation.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_observation_projection.py tests/test_framework_application_projection.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_live_compaction_ownership.py tests/test_redis_vector_store.py tests/test_redis_vector_store_runtime.py tests/test_live_redis_vector_activation.py tests/test_live_vector_rebuild_task_pipeline.py -q -rs --tb=short --junitxml=.codex-logs/d299/consumers.xml
+# 339 passed／870.16秒，exit0，无skip/deselect/warning
+```
+
+18完整模块按顺序34／8／9／9／12／44／18／3／13／32／52／27／23／33／19／1／1／1。新增15项包括真实PG／Redis及独立CLI目标读取；全部消费者包括原官方框架、真实PG／Redis、旧case／backfill独立进程与本地SDK合成HTTP；没有真实供应商／付费调用，未启停服务／容器。该组合与前述61重叠，不累加。只证明这些目标观察与相应消费者，不升级为完整H01–H12、E3/E4或A3验收。
+
+`.codex-logs/d299/verify.py`实际exit0：16份源码／测试hash与运行前一致，全部public表名和FT索引清单前后相同，Memory副本表／本步测试函数0，六类共享原件及未知Stream摘要与§298现场一致，v3草稿hash不变。最终compileall、pip check（No broken requirements found）、git diff-check与CLI --help通过；ruff／mypy仍未安装未运行。诊断与XML不提交。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §299 → 原PG分类器的内部snapshot／原配置Redis target延迟解析、诊断服务与安全外层观察、新CLI flag、15实库／故障样本及route-controls → 新行为2红、29绿、首矩阵59绿2测试构造失败、修正61绿、最终339完整消费者／16hash／资源审计 → 实现commit待回填。默认历史命令保留原输出，显式目标观察只读取，不产生持久查询／修复或结算权限。完整A3及B/C/D/E/F／供应商／Runner／部署与备份恢复出口仍待，整体goal active。

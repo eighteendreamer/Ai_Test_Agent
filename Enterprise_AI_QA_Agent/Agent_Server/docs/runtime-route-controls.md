@@ -919,6 +919,28 @@ intent未确认报告unknown；源版本、向量或metadata变化／源行或�
 不输出私有traceback、向量、源正文或Redis key。该命令没有execute／repair选项；当前目标
 查询、补偿准入／入口、存量unknown及部署演练继续另行实施。实际证据见实施记录§298。
 
+#### 按原Memory副本身份只读检查当前Redis目标（§299）
+
+原CLI显式加`--check-target`时才进入当前目标观察；默认无flag的历史报告结构／PG-only行为
+保持§298。原PG对账分类器现在同时在同一只读快照中返回内部receipt／vector source，
+历史报告与当前目标诊断共用该分类，不另写恢复规则。内部对象不直接序列化给CLI。
+
+当前目标检查先验证PG原件与source匹配，再用实际配置解析出的Redis连接pool、index、key、
+FLOAT32与metadata摘要比对原target。连接pool延迟构造只解析配置，不在身份核对前PING；
+身份不符时不向该目标发请求。合法目标复用原`matches_replica`的FT.INFO／HGETALL只读链，
+不调用create_index／upsert／activate，不依据receipt中的字符串连接任意端点。
+
+外层报告scope为`memory_vector_replica_target_observation_only`，含原source报告、读取后的
+新PG只读source_recheck与target_observed_at。两次PG源行／receipt完全相同且target身份
+未变时，目标分别报告matching／not_matching；期间PG原件改变则unknown，target身份改变
+则identity_mismatch。连接／超时错误报告unavailable，已存在但契约不符的索引报告incompatible；
+普通程序异常与取消继续传播并留安全日志。任何状态均`automatic_replay_allowed=false`。
+
+原intent即使实读匹配也不在此升级verified；历史verified与当前缺key／损坏目标分项保留。
+本次观察跨两个PG快照和一次Redis读取，不是跨库原子快照，也不证明读取返回之后目标
+持续存在、active index已切换或正式结果完成。运维补偿准入／入口、持久目标查询回执、
+更多跨进程故障与部署验收继续另行实施；本次CLI只读输出不授予任何写权。
+
 #### 用例 embedding job 的发送与对账边界（§271）
 
 原 `PostgresEmbeddingJobStore` 继续负责唯一领取、阶段和租约，不新增调度层。

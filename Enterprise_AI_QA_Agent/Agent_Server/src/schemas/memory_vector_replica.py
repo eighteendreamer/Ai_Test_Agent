@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from src.infrastructure.storage_utils import serialize_datetime
 from src.schemas.framework_approval import approval_value_hash
+from src.schemas.memory import MemoryVectorRecord
 
 
 def memory_vector_replica_metadata(source) -> dict[str, str]:
@@ -126,4 +128,27 @@ class MemoryVectorReplicaReconciliation(BaseModel):
         "target_proof_mismatch", "intent_unconfirmed", "receipt_source_verified"]
     target_checked: Literal[False] = False
     target_status: Literal["not_checked"] = "not_checked"
+    automatic_replay_allowed: Literal[False] = False
+
+
+@dataclass(frozen=True)
+class MemoryVectorReplicaDiagnosticSnapshot:
+    observation: MemoryVectorReplicaReconciliation
+    receipt: MemoryVectorReplicaReceipt | None = field(repr=False)
+    source: MemoryVectorRecord | None = field(repr=False)
+
+
+class MemoryVectorReplicaTargetObservation(BaseModel):
+    """Bounded cross-store observation; neither a commit nor repair permission."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["memory_vector_replica_target_observation_only"] = "memory_vector_replica_target_observation_only"
+    source: MemoryVectorReplicaReconciliation
+    source_recheck: MemoryVectorReplicaReconciliation | None = None
+    target_checked: bool = False
+    target_observed_at: datetime | None = None
+    target_status: Literal["not_checked", "matching", "not_matching", "identity_mismatch", "unavailable", "incompatible", "unknown"]
+    reason_code: Literal["source_not_verified", "target_identity_mismatch", "target_read_failed",
+        "target_contract_mismatch", "target_identity_changed", "source_or_receipt_changed", "target_matches", "target_not_matching"]
+    error_type: str | None = None
     automatic_replay_allowed: Literal[False] = False

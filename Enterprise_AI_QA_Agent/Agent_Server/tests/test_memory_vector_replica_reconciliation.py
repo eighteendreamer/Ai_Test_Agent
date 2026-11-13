@@ -5,12 +5,15 @@ import asyncio
 import json
 import subprocess
 import sys
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
+import pytest_asyncio
 
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
+from src.infrastructure.redis_vector_store import RedisVectorStore
 from src.schemas.memory import MemoryWriteRequest
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.memory_vector_replica import memory_vector_replica_operation_id
@@ -32,9 +35,9 @@ def originals(h):
     return result
 
 
-async def prepared(h, *, verified=True):
+async def prepared(h, *, verified=True, version="fixture-v1"):
     point = await h.store.write(MemoryWriteRequest(content="private-replica-source", metadata={
-        "embedding": [1., 0.], "embedding_version": "fixture-v1", "environment": "qa",
+        "embedding": [1., 0.], "embedding_version": version, "environment": "qa",
     }))
     source = await h.store.get_vector_record(point.id)
     target = h.redis.memory_replica_target(source)
@@ -133,11 +136,14 @@ async def test_replica_diagnosis_separates_historical_confirmation_from_current_
     assert originals(h) == before
 
 
-async def cli(h, operation_id):
+async def cli(h, operation_id, *, check_target=False):
     env = maintenance_environment(h)
-    env["DATABASE__REDIS_URL"] = "redis://127.0.0.1:1/0"
+    env["DATABASE__REDIS_URL"] = h.settings.database.redis_url if check_target else "redis://127.0.0.1:1/0"
+    command = [sys.executable, "-m", "src.cli.reconcile_memory_vector_replica", "--operation-id", operation_id]
+    if check_target:
+        command.append("--check-target")
     return await asyncio.to_thread(subprocess.run,
-        [sys.executable, "-m", "src.cli.reconcile_memory_vector_replica", "--operation-id", operation_id],
+        command,
         env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
 
 
@@ -184,6 +190,236 @@ async def test_replica_diagnosis_uses_one_read_only_snapshot_during_source_chang
     before = originals(h)
     next_observed = await h.store.reconcile_vector_replica(operation_id)
     assert next_observed.status == "drifted" and next_observed.reason_code == "source_proof_mismatch"
+    assert originals(h) == before
+
+
+@pytest_asyncio.fixture
+async def replica_target(memory_backfill):
+    import os
+
+    if os.getenv("RUN_LIVE_REDIS_TESTS") != "1":
+        pytest.skip("requires real Redis")
+    h = memory_backfill
+    h.version = "replica_" + h.settings.database.postgres_memory_table.removeprefix("backfill_receipt_")
+    h.redis = RedisVectorStore(h.settings.database.redis_url)
+    from src.application.context.memory_runtime_service import MemoryRuntimeService
+
+    h.service = MemoryRuntimeService(h.store, vector_store=h.redis)
+    index = h.redis.index_name("memory", h.version)
+    owned = False
+    try:
+        await h.redis.connect()
+        assert index.encode() not in await h.redis._client.execute_command("FT._LIST")
+        await h.redis.create_index(entity="memory", embedding_version=h.version, dimension=2)
+        owned = True
+        yield h
+    finally:
+        if owned and index.encode() in await h.redis._client.execute_command("FT._LIST"):
+            await h.redis._client.execute_command("FT.DROPINDEX", index, "DD")
+        await h.redis.close()
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {h.store._vector_replica_operations.table}")
+
+
+@pytest.mark.asyncio
+async def test_replica_cli_checks_exact_current_target_without_modifying_any_original(replica_target):
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    before = originals(h)
+    redis_before = await h.redis._client.hgetall(target.redis_key)
+
+    process = await cli(h, operation_id, check_target=True)
+
+    assert process.returncode == 0, (process.stdout, process.stderr)
+    report = json.loads(process.stdout)
+    assert report["target_checked"] is True and report["target_status"] == "matching"
+    assert report["source"]["historical_verified"] is True
+    assert report["automatic_replay_allowed"] is False
+    assert "private-" not in process.stdout + process.stderr and "redis_key" not in process.stdout
+    assert originals(h) == before and await h.redis._client.hgetall(target.redis_key) == redis_before
+
+
+@pytest.mark.asyncio
+async def test_replica_target_observation_does_not_upgrade_an_unconfirmed_intent(replica_target):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    await h.redis.upsert(entity="memory", embedding_version=h.version, point_id=source.id,
+        vector=source.embedding, metadata={"project_id": "", "case_version_id": "", "status": "active", "environment": "qa"},
+        source_updated_at=source.updated_at)
+    before = originals(h)
+
+    report = await MemoryVectorReplicaDiagnostics(h.store, h.redis).inspect(operation_id)
+
+    assert report.target_checked is True and report.target_status == "matching"
+    assert report.source.status == "unknown" and report.source.historical_verified is False
+    assert report.automatic_replay_allowed is False and originals(h) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["missing_key", "missing_index", "vector", "metadata", "revision"])
+async def test_current_target_mismatch_never_repairs_or_erases_historical_confirmation(replica_target, fault):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    if fault == "missing_key":
+        await h.redis._client.delete(target.redis_key)
+    elif fault == "missing_index":
+        await h.redis._client.execute_command("FT.DROPINDEX", target.index_name)
+    else:
+        fields = {"vector": {"embedding": h.redis.pack_vector([0., 1.])},
+            "metadata": {"environment": "wrong"}, "revision": {"_source_updated_at": "future-revision"}}
+        await h.redis._client.hset(target.redis_key, mapping=fields[fault])
+    before = originals(h)
+    raw = await h.redis._client.hgetall(target.redis_key)
+    try:
+        report = await MemoryVectorReplicaDiagnostics(h.store, h.redis).inspect(operation_id)
+
+        assert report.target_checked is True and report.target_status == "not_matching"
+        assert report.reason_code == "target_not_matching"
+        assert report.source.historical_verified is True and report.source.status == "receipt_verified"
+        assert report.source_recheck.source_matches is True and report.automatic_replay_allowed is False
+        assert originals(h) == before and await h.redis._client.hgetall(target.redis_key) == raw
+    finally:
+        if fault == "missing_index":
+            await h.redis._client.delete(target.redis_key)
+
+
+@pytest.mark.asyncio
+async def test_target_identity_mismatch_is_detected_before_any_redis_request(replica_target, monkeypatch):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, _target, operation_id = await prepared(h, version=h.version)
+    before = originals(h)
+    wrong = RedisVectorStore("redis://127.0.0.1:1/0")
+
+    async def forbidden(**_kwargs):
+        raise AssertionError("different target must be rejected before Redis I/O")
+
+    monkeypatch.setattr(wrong, "matches_replica", forbidden)
+    try:
+        report = await MemoryVectorReplicaDiagnostics(h.store, wrong).inspect(operation_id)
+        assert report.target_checked is False and report.target_status == "identity_mismatch"
+        assert report.reason_code == "target_identity_mismatch" and originals(h) == before
+    finally:
+        await wrong.close()
+
+
+@pytest.mark.asyncio
+async def test_target_with_original_unreachable_endpoint_reports_unknown_without_replay(replica_target):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    source, _target, _operation_id = await prepared(h, verified=False, version=h.version)
+    unreachable = RedisVectorStore("redis://127.0.0.1:1/0", socket_timeout_seconds=0.5)
+    try:
+        target = unreachable.memory_replica_target(source)
+        receipt = await h.store.record_vector_replica_observation(source, target, verified=False)
+        before = originals(h)
+        report = await MemoryVectorReplicaDiagnostics(h.store, unreachable).inspect(receipt.replica_operation_id)
+        assert report.target_checked is False and report.target_status == "unavailable"
+        assert report.reason_code == "target_read_failed" and report.error_type in {"ConnectionError", "TimeoutError"}
+        assert report.source.status == "unknown" and report.automatic_replay_allowed is False
+        assert originals(h) == before
+    finally:
+        await unreachable.close()
+
+
+@pytest.mark.asyncio
+async def test_incompatible_target_index_is_reported_without_rebuilding_it(replica_target):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    await h.redis._client.execute_command("FT.DROPINDEX", target.index_name, "DD")
+    await h.redis.create_index(entity="memory", embedding_version=h.version, dimension=3)
+    before = originals(h)
+    report = await MemoryVectorReplicaDiagnostics(h.store, h.redis).inspect(operation_id)
+    assert report.target_checked is False and report.target_status == "incompatible"
+    assert report.reason_code == "target_contract_mismatch" and report.error_type == "ValueError"
+    assert report.source.historical_verified is True and originals(h) == before
+    await h.redis.validate_index(entity="memory", embedding_version=h.version, dimension=3)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["source", "receipt", "target"])
+async def test_target_read_race_does_not_report_a_stable_matching_observation(replica_target, monkeypatch, fault):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    matcher = h.redis.matches_replica
+    before = originals(h)
+    mutation = {}
+    original_receipt = await h.store.get_vector_replica_receipt(operation_id)
+
+    async def matching_then_change(**kwargs):
+        matching = await matcher(**kwargs)
+        if fault == "target":
+            prefix = h.redis.prefix
+            monkeypatch.setattr(h.redis, "prefix", lambda entity, version: prefix(entity, version) + "changed:")
+        else:
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                if fault == "source":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_memory_table} SET metadata="
+                        "jsonb_set(metadata,'{environment}','\"racing-change\"'::jsonb) WHERE id=%s", (_source.id,))
+                else:
+                    changed_receipt = original_receipt.model_copy(update={
+                        "intent_at": original_receipt.intent_at + timedelta(seconds=1),
+                    })
+                    cur.execute(f"UPDATE {h.store._vector_replica_operations.table} SET record="
+                        "%s::jsonb WHERE replica_operation_id=%s", (changed_receipt.model_dump_json(), operation_id))
+            mutation.update(originals(h))
+        return matching
+
+    monkeypatch.setattr(h.redis, "matches_replica", matching_then_change)
+    report = await MemoryVectorReplicaDiagnostics(h.store, h.redis).inspect(operation_id)
+    assert report.target_checked is True and report.automatic_replay_allowed is False
+    if fault == "target":
+        assert report.target_status == "identity_mismatch" and report.reason_code == "target_identity_changed"
+        assert originals(h) == before
+    else:
+        assert report.target_status == "unknown" and report.reason_code == "source_or_receipt_changed"
+        assert originals(h) == mutation
+    assert await h.redis._client.exists(target.redis_key)
+
+
+@pytest.mark.asyncio
+async def test_target_check_with_drifted_source_never_contacts_redis(replica_target, monkeypatch):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    source, _target, operation_id = await prepared(h, version=h.version)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {h.settings.database.postgres_memory_table} SET stale=TRUE WHERE id=%s", (source.id,))
+
+    def forbidden(_source):
+        raise AssertionError("drifted source must not grant target read authority")
+
+    monkeypatch.setattr(h.redis, "memory_replica_target", forbidden)
+    before = originals(h)
+    report = await MemoryVectorReplicaDiagnostics(h.store, h.redis).inspect(operation_id)
+    assert report.target_checked is False and report.target_status == "not_checked"
+    assert report.source.status == "drifted" and originals(h) == before
+
+
+@pytest.mark.asyncio
+async def test_target_programming_error_is_not_swallowed_as_unavailability(replica_target, monkeypatch):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, _target, operation_id = await prepared(h, version=h.version)
+
+    async def broken(**_kwargs):
+        raise RuntimeError("private-programming-failure")
+
+    monkeypatch.setattr(h.redis, "matches_replica", broken)
+    before = originals(h)
+    with pytest.raises(RuntimeError, match="private-programming-failure"):
+        await MemoryVectorReplicaDiagnostics(h.store, h.redis).inspect(operation_id)
     assert originals(h) == before
 
 

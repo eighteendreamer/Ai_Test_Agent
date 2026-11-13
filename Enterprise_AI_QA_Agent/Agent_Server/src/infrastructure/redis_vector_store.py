@@ -57,13 +57,17 @@ class RedisVectorStore:
         self._socket_timeout_seconds = socket_timeout_seconds
 
     async def connect(self) -> None:
+        await self._ensure_client().ping()
+
+    def _ensure_client(self):
+        # Pool creation parses effective target options without contacting Redis.
         if self._client is None:
             self._client = Redis.from_url(
                 self._redis_url, decode_responses=False,
                 socket_timeout=self._socket_timeout_seconds,
                 socket_connect_timeout=self._socket_timeout_seconds,
             )
-        await self._client.ping()
+        return self._client
 
     async def close(self) -> None:
         if self._client is not None and hasattr(self._client, "aclose"):
@@ -87,7 +91,7 @@ class RedisVectorStore:
             metadata_sha256=approval_value_hash(metadata))
 
     def _target_redis_sha256(self) -> str:
-        pool = self._client.connection_pool
+        pool = self._ensure_client().connection_pool
         options = pool.connection_kwargs
         address = {"host": options.get("host", "localhost"), "port": options.get("port", 6379),
             "db": options.get("db", 0), "path": options.get("path"),

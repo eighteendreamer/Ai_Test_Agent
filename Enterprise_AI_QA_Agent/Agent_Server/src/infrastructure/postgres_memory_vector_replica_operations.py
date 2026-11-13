@@ -9,7 +9,7 @@ from src.infrastructure.storage_utils import ensure_utc_datetime
 from src.schemas.memory import MemoryVectorRecord
 from src.schemas.memory_vector_replica import (
     MemoryVectorReplicaIntent, MemoryVectorReplicaReceipt, MemoryVectorReplicaReconciliation,
-    memory_vector_source_sha256, memory_vector_replica_metadata,
+    MemoryVectorReplicaDiagnosticSnapshot, memory_vector_source_sha256, memory_vector_replica_metadata,
 )
 from src.schemas.framework_approval import approval_value_hash
 
@@ -65,6 +65,9 @@ class PostgresMemoryVectorReplicaOperations:
             updated_at=ensure_utc_datetime(row["updated_at"]))
 
     def reconcile(self, cur, operation_id):
+        return self.diagnostic_snapshot(cur, operation_id).observation
+
+    def diagnostic_snapshot(self, cur, operation_id):
         # Reuse the maintenance/page diagnostic snapshot contract; never initialize
         # missing stores or turn a historical confirmation into a live target check.
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -73,10 +76,15 @@ class PostgresMemoryVectorReplicaOperations:
         receipt_present = self.exists(cur)
         source_present = evidence_table_exists(cur, self.memory)
         original = self.read(cur, operation_id) if receipt_present else None
+        source = None
+
+        def result(**values):
+            return MemoryVectorReplicaDiagnosticSnapshot(MemoryVectorReplicaReconciliation(**values), original, source)
+
         values = dict(**observation, replica_operation_id=operation_id,
             receipt_store_present=receipt_present, source_store_present=source_present)
         if original is None:
-            return MemoryVectorReplicaReconciliation(**values, status="not_recorded",
+            return result(**values, status="not_recorded",
                 reason_code="receipt_not_recorded" if receipt_present else "receipt_store_missing")
         values.update(receipt_recorded=True, memory_id=original.memory_id,
             source_updated_at=original.source_updated_at, embedding_version=original.embedding_version,
@@ -84,24 +92,24 @@ class PostgresMemoryVectorReplicaOperations:
             verified_at=original.verified_at)
         source = self.read_source(cur, original.memory_id) if source_present else None
         if not source_present:
-            return MemoryVectorReplicaReconciliation(**values, status="drifted", reason_code="source_store_missing")
+            return result(**values, status="drifted", reason_code="source_store_missing")
         if source is None:
             cur.execute(f"SELECT 1 FROM {self.memory} WHERE id=%s", (original.memory_id,))
             row_present = cur.fetchone() is not None
-            return MemoryVectorReplicaReconciliation(**values, source_row_present=row_present, status="drifted",
+            return result(**values, source_row_present=row_present, status="drifted",
                 reason_code="source_unembedded" if row_present else "source_missing")
         values["source_row_present"] = True
         if ensure_utc_datetime(source.updated_at) != ensure_utc_datetime(original.source_updated_at):
-            return MemoryVectorReplicaReconciliation(**values, status="drifted", reason_code="source_changed")
+            return result(**values, status="drifted", reason_code="source_changed")
         if (memory_vector_source_sha256(source) != original.source_sha256
             or str(source.metadata.get("embedding_version") or "") != original.embedding_version):
-            return MemoryVectorReplicaReconciliation(**values, status="drifted", reason_code="source_proof_mismatch")
+            return result(**values, status="drifted", reason_code="source_proof_mismatch")
         values["source_matches"] = True
         try:
             original.target.require_content(source.embedding, memory_vector_replica_metadata(source))
         except ValueError:
-            return MemoryVectorReplicaReconciliation(**values, status="drifted", reason_code="target_proof_mismatch")
-        return MemoryVectorReplicaReconciliation(**values,
+            return result(**values, status="drifted", reason_code="target_proof_mismatch")
+        return result(**values,
             status="receipt_verified" if original.status == "verified" else "unknown",
             reason_code="receipt_source_verified" if original.status == "verified" else "intent_unconfirmed")
 
