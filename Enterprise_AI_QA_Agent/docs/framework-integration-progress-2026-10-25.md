@@ -15335,3 +15335,7 @@ TDD与真实失败记录保留在`.codex-logs/b309`：第一次真实目标因�
 最终真实样本断言：第二个框架Runtime对象与首个不同，legacy Runtime再次不同；旧命令及旧StateGraph真实产生`LEGACY_MIDDLE_INPUT`和assistant结果；legacy wire含该用户输入；legacy完成后原`framework_transcript_asset`字节不变；新框架HTTP请求一次保留首回合原生signature／tool-call与ToolMessage配对、legacy输入／回答和当前输入各一份。三文件消费回归`context-consumers-final.xml`实际 **107 passed／304.31秒／exit0**，无skip/deselect。命令设置`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`，只用本机合成HTTP，不调用真实供应商或目标系统。
 
 本步只改测试与实施记录；`compileall -q src tests`、`pip check`、`git diff --check`及提交后源码对照待执行。映射：v4 B／§4–5、H08 → §309 → 旧task／StateGraph真实中间回合、两次Runtime重建、原生asset和wire身份断言 → 2个夹具／契约失败保留、1目标绿、107消费者绿 → 待commit。H08的服务重启／独立Worker／部署制品与H01–H12其他窗口、完整B/C/D/E/F、E3/E4仍未完成；goal active，整体剩余粗估4–8周有效开发与验收，外部环境与授权等待另计。
+
+### §309 提交后闭环
+
+本步测试与记录已提交`4d8dc178b`（`【test】验证服务重建后的legacy上下文续接`）。提交前精确暂存仅`tests/test_framework_context_runtime.py`与本实施记录，cached diff-check通过；v3草稿与`.codex-logs`继续未暂存。提交后工作区仍只保留该v3草稿和诊断日志；没有生产代码、依赖、路由或数据库迁移变更。107项真实消费者、目标H08样本和静态检查均对应提交前同一源码快照。
