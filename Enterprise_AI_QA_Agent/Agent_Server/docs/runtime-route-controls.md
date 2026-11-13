@@ -900,6 +900,25 @@ Redis 写入后 ACK 丢失时，原意图保留；恢复先实读相同目标，
 数据库触发器改变原件或源行时拒绝并整笔回滚。不能以 UPDATE rowcount 或内存候选值
 替代已持久的目标确认；Redis 已发生的效果不随 PG 回滚撤销，原 intent 仍供后续核对。
 
+#### Memory副本的只读运维对账（§298）
+
+§296–297之后新增 `python -m src.cli.reconcile_memory_vector_replica --operation-id <原副本操作ID>`，
+补齐上述历史回执的运维查询出口，补偿权限不变。命令仅构造PostgreSQL Memory store，
+不初始化表、不加载模型／Redis client、不要求活跃owner。所有catalog、receipt和源行读取
+在一个REPEATABLE READ READ ONLY快照内完成；没有Redis目标读取或写入。
+
+报告scope固定为`memory_vector_replica_only`。`receipt_verified`表示原verified回执和当前
+快照中的源行／目标内容摘要匹配；`historical_verified`单独保留原回执状态，即使源行漂移
+也不将历史确认抹去。`source_matches`仅表示当前PG vector source匹配原receipt。
+所有状态都明确`target_checked=false`、`target_status=not_checked`以及
+`automatic_replay_allowed=false`，不能用于宣布Redis当前可用、索引已切换或正式测试完成。
+
+intent未确认报告unknown；源版本、向量或metadata变化／源行或表缺失报告drifted；
+缺回执报告not_recorded，不推断历史从未发送。自洽重算的target内容摘要仍须匹配原PG源行；
+索引列与原JSON不符或原件格式损坏直接拒绝。CLI异常只输出固定失败事件和error_type，
+不输出私有traceback、向量、源正文或Redis key。该命令没有execute／repair选项；当前目标
+查询、补偿准入／入口、存量unknown及部署演练继续另行实施。实际证据见实施记录§298。
+
 #### 用例 embedding job 的发送与对账边界（§271）
 
 原 `PostgresEmbeddingJobStore` 继续负责唯一领取、阶段和租约，不新增调度层。

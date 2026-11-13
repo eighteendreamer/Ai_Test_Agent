@@ -14987,3 +14987,32 @@ TDD在真实隔离PostgreSQL／Redis下新增 `test_memory_replica_transaction_r
 ### §297 提交后闭环
 
 本步4个相关文件已实际提交 `7f1b75e09`（`【fix】提交Memory副本确认前复核事务原件`）。提交前cached diff-check及精确四文件完整diff已检查，原v3草稿和所有诊断未暂存；提交后`post_commit.py`实际exit0，9份源码／测试hash仍与283项运行前一致，HEAD归档文本与测试源码逐字对应（仅Git换行规范化）。当前仅原v3草稿／本地日志未提交，未推送／建PR。下一步继续Memory副本只读运维对账及有依据的补偿，不将两个局部提交当作A3／全系统完成；整体goal仍active，剩余粗估4–8周有效开发与验收，外部等待另计。
+
+## 298. A3／H06／§10.1–10.2：Memory副本历史回执与源行的只读运维对账
+
+续接§296–297已提交的原意图／精确确认与事务后像机制。开始前核Git当前HEAD为`17291592a`、仅原v3草稿和诊断目录未提交，并重新读取原副本Runtime／Store／receipt、page/backfill对账及CLI。此前两节已能保存事实，但只有内部get_receipt；本子步补运维按稳定operation ID读取原事实的出口，不获得provider／图／Redis写入权。v4 A3完整范围不缩为此只读子步。
+
+参考位置 → 问题 → 本项目采用方式：`PostgresMemoryEmbeddingOperations.reconcile`／`PostgresPageMemoryProjections.reconcile`与原maintenance CLI → 缺表和owner终态后也要安全读取、不能因诊断建表或重发外部操作 → 复用单事务REPEATABLE READ READ ONLY＋catalog存在检查＋原receipt解析器／源行导出；新MemoryVectorReplicaReconciliation分列historical_verified、source_matches、target_checked／target_status，scope固定memory_vector_replica_only。诊断仅读PG，当前Redis目标明确not_checked；不从历史verified推断目标当前仍存在或正式结果完成。原writer与恢复路径不修改，不增schema／DDL、Task／scheduler、生产路由或依赖。
+
+### §298 TDD与当前实现
+
+新实库目标先执行缺journal不建表与独立CLI读取历史确认两条契约，`.codex-logs/d298/readonly-red.xml`实际 **2 failed／11.34秒**：内部端口不存在，CLI模块不存在。这是新行为的缺失红测，不冒称旧生产缺陷。实现报告DTO、原PG副本journal的reconcile、Store／Protocol端口与CLI后，首个两个完整模块 `.codex-logs/d298/readonly-first.xml` **20 passed／14.97秒**；再补双存储缺失、已有journal中无目标操作、重算摘要的错误vector／metadata target及三种索引列漂移，`.codex-logs/d298/readonly-matrix.xml`实际 **27 passed／17.71秒**，19个新对账样本＋原8个副本样本，无skip／deselect。新测试按项目既有`.gitignore`白名单纳入，未改父仓库总规则。
+
+已执行样本分别证明：缺ledger／缺Memory表不会初始化；intent未确认为unknown；confirmed receipt即使当前源revision／vector／metadata漂移仍保留historical_verified但报告drifted；缺行／缺vector／缺表分项可见；同一快照内另连接修改源行，当前报告读旧一致快照、下一报告看到漂移；原JSON与索引列冲突拒绝；自洽重算的错误target内容摘要不被提升为确认；无私有CLI traceback。独立CLI进程把MySQL和Redis端口设1且真实删除自有Redis key后仍能读PG历史，只报告target_not_checked，不重建Redis key或改PG原件。该证据不是Redis实时目标查询或修复、真实供应商或生产部署验收。
+
+14个完整Memory／Turn／Observation／application／case副本／compaction消费者已按当前源码冻结11份hash并带只读resource_probe运行，终态后追加确切结果；compileall／pip check及新CLI --help当前已通过，ruff／mypy仍未安装。实现暂未提交，不沿用§297的283结果代表新源码通过。运维补偿入口／当前target查询、旧unknown、更多服务重启与跨进程故障、其它资源／Runner／供应商和完整A3／B/C/D/E/F／E3/E4继续保留，整体goal active；全项目剩余粗估4–8周有效开发与验收，外部等待另计。
+
+### §298 最终消费者、资源审计与交付范围
+
+工作目录Agent_Server，解释器`E:/MiniConda3/envs/Agent/python.exe`；实际RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS均设1，PYTHONPATH含本地d298诊断目录与项目目录。实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_memory_vector_replica_reconciliation.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_observation_projection.py tests/test_framework_application_projection.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_live_compaction_ownership.py -q -rs --tb=short --junitxml=.codex-logs/d298/consumers.xml
+# 302 passed／662.51秒，exit0，无skip/deselect/warning
+```
+
+按顺序逐模块19／8／9／9／12／44／18／3／13／32／52／27／23／33。14个完整模块包含新CLI独立进程／实际缺失Redis key、19项PG只读契约、原维护／case独立进程窗口与框架PG／Redis投影消费者；新CLI本身不读取或恢复Redis。模型为原替身或case固定官方SDK＋本地合成HTTP，没有真实供应商或付费请求、未启动／停止服务／容器；不当作E3／E4或完整A3验收。
+
+最终`.codex-logs/d298/verify.py`实际exit0：11份源码／测试hash与运行前一致，全部public表名和FT索引清单前后相同，Memory副本派生表／本步测试函数0，六类共享业务原件及未知Stream摘要与§297现场一致；v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。范围只涵盖所列元数据和共享原件，不宣称全库／全机零未知资源。最终compileall、pip check（No broken requirements found）、git diff-check和新CLI --help通过；ruff／mypy未安装，未运行。诊断脚本／XML不提交。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §298 → 原journal reconcile／Store与Protocol端口、新安全报告DTO／只读CLI、新19测试／白名单及route-controls → 新行为2红、20／27阶段绿、最终302完整消费者／11hash／限界资源审计 → 实现commit待回填。已实现历史receipt＋当前PG source的只读运维查询；当前Redis目标查询、补偿准入与执行入口、旧unknown回填、更多ACK／服务重启／跨进程与双制品／备份恢复、其它Runner／供应商及完整A3／B/C/D/E/F仍待，整体goal保持active。

@@ -99,3 +99,31 @@ class MemoryVectorReplicaReceipt(MemoryVectorReplicaIntent):
         if (self.status == "verified") != (self.verified_at is not None):
             raise ValueError("Memory replica receipt status has no matching observation time")
         return self
+
+
+class MemoryVectorReplicaReconciliation(BaseModel):
+    """Historical receipt/source observation; no live Redis or execution authority."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["memory_vector_replica_only"] = "memory_vector_replica_only"
+    replica_operation_id: str
+    observed_at: datetime
+    snapshot_id: str
+    receipt_store_present: bool
+    source_store_present: bool
+    receipt_recorded: bool = False
+    source_row_present: bool = False
+    source_matches: bool = False
+    memory_id: str | None = None
+    source_updated_at: datetime | None = None
+    embedding_version: str | None = None
+    receipt_status: Literal["intent_recorded", "verified"] | None = None
+    historical_verified: bool = False
+    verified_at: datetime | None = None
+    status: Literal["not_recorded", "unknown", "receipt_verified", "drifted"]
+    reason_code: Literal["receipt_store_missing", "receipt_not_recorded", "source_store_missing",
+        "source_missing", "source_unembedded", "source_changed", "source_proof_mismatch",
+        "target_proof_mismatch", "intent_unconfirmed", "receipt_source_verified"]
+    target_checked: Literal[False] = False
+    target_status: Literal["not_checked"] = "not_checked"
+    automatic_replay_allowed: Literal[False] = False
