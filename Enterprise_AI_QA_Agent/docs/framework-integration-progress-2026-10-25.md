@@ -14876,4 +14876,4 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 
 证据证明receipt事务失败会回滚receipt更新但不会回滚此前独立投影／query事务；同一原attempt保持可重入，恢复期间不再次调用外部cleanup，最终产生单一completed receipt并释放quota。真实范围为隔离 PostgreSQL／Redis及闭合浏览器原scope；不代表多进程service restart后全部部署、ACK丢失、scope closure ACK损坏、每条recording字段触发器变更、其它资源／Runner或E3/E4已覆盖。整体目标继续active；下一出口是把这类两事务故障窗口整合到完整Browser恢复消费者，再推进其它A3资源与B/C依赖。
 
-交付映射：v4 A3／§10.1／§11／H06 → §293 → 原始七模块中闭合scope故障Harness新增SQL触发器前后断点回归 → 注入receipt UPDATE失败、原投影/query保留、无外部cleanup重派、最终新完整模块7 passed → 测试／记录commit待回填；没有新增生产代码／DDL／依赖。
+交付映射：v4 A3／§10.1／§11／H06 → §293 → 原始七模块中闭合scope故障Harness新增SQL触发器前后断点回归 → 注入receipt UPDATE失败、原投影/query保留、无外部cleanup重派、最终新完整模块7 passed → 测试／记录commit `989dfa9df`（`【test】验证浏览器派生投影后的回执重入`）；没有新增生产代码／DDL／依赖。
