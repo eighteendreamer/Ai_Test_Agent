@@ -15339,3 +15339,16 @@ TDD与真实失败记录保留在`.codex-logs/b309`：第一次真实目标因�
 ### §309 提交后闭环
 
 本步测试与记录已提交`4d8dc178b`（`【test】验证服务重建后的legacy上下文续接`）。提交前精确暂存仅`tests/test_framework_context_runtime.py`与本实施记录，cached diff-check通过；v3草稿与`.codex-logs`继续未暂存。提交后工作区仍只保留该v3草稿和诊断日志；没有生产代码、依赖、路由或数据库迁移变更。107项真实消费者、目标H08样本和静态检查均对应提交前同一源码快照。
+
+## 310. C／H09–H12：公共预算、流、对账与 saver 兼容回归
+
+续接`22c0ac504`。本步先查当前 v4 §13.3 的 H09–H12 必跑契约及已有实现，确认根预算／活动并集、流取消、结果证明／漂移和官方 saver/Delta 读者均已有对应代码与测试；不重复添加第二套预算或恢复门卫。
+
+实际验证均在`Agent_Server`使用`E:/MiniConda3/envs/Agent/python.exe`，只复用已运行的隔离 PostgreSQL／Redis，不启停服务，不调用真实供应商：
+
+- H09：`test_framework_model_budget_projection.py`、`test_framework_worker_activity.py`、`test_framework_model_policy.py`、`test_turn_budget_persistence.py`，**89 passed／162.85秒／exit0**；覆盖根调用／Token账本、模型／Worker／ToolJob活动并集、审批等待间隔、未闭合调用观察边界、预算拒绝与unknown不重发。
+- H10：`test_framework_assistant_stream.py`、`test_assistant_stream_persistence.py`、`test_sdk_midstream_retry_boundary.py`、`test_model_stream_terminal_http.py`、`test_receipt_stream_response.py`、`test_default_receipt_stream_live.py`、`test_live_model_tool_stream.py`，**65 passed／3 skipped／1 warning／47.09秒／exit0**。skip明确是默认供应商、实际模型配置或额外PG/Redis流式环境未授权；没有把skip算通过。取消、断线、持久写失败、尾事件与中途错误均有当前代码证据。
+- H11：`test_framework_message_diagnostics.py`、`test_framework_recovery_proof_reader_admission.py`、`test_framework_result_projection.py`、`test_framework_unsealed_result_reconstruction.py`、`test_framework_native_terminal.py`、`test_framework_transcript_reader_admission.py`、`test_framework_approval_result_reconstruction.py`、`test_framework_message_result_reconstruction.py`，**241 passed／1172.75秒／exit0**；覆盖缺资产、漂移、未知格式、伪造metadata、未封口结果与合法空结果，不吞错或从最后文本重建。
+- H12：`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、`test_framework_release_archive.py`、`test_framework_release_binding.py`、`test_framework_release_workers.py`、`test_framework_release_startup.py`、`test_framework_transcript_reader_admission.py`，**214 passed／1294.69秒／exit0**；覆盖固定版本 saver/Delta 顺序、owner fence、release archive/binding/worker/startup 与旧 transcript reader。未开启生产删除/管理能力，未做真实备份恢复或双制品部署。
+
+本步没有生产代码修改；这些结果只证明所列公共契约和当前测试替身／本地服务范围。H09–H12 的真实供应商、对象存储、正式领域 Runner、备份恢复、E3/E4 仍待验收。下一子步进入 v4 D/E 代码审查首模式的真实固定项目／文件范围／证据引用质量门，不把公共回归集合当作模式发布授权；goal继续active，全项目剩余粗估4–8周有效开发与验收。
