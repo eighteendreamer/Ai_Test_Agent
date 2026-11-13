@@ -14822,6 +14822,38 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 
 ### §291 交付范围与剩余出口
 
-本子步只证明：明确 closed 的原生浏览器 scope 可以在 allocation 身份不漂移时修复已有 Session／录制派生行；不存在 Session resource 不伪造；receipt／配额仍按未知效果保留，重复 observer 不重发外部清理。未证明也未实现：scope closed 到完整 cleanup receipt/quota 收敛、正常 owner 与恢复统一 ACK 的全部窗口、无 scope／open scope／晚到子进程、旧 unknown/PEL 对账、完整 allocation 生命周期、跨 OS、真实 main lifespan、其它资源／Runner／供应商 unknown、B/C、逐模式质量、E4／F。整体 goal 仍 active，全项目剩余粗估 4–8 周有效开发与验收，环境与授权等待另计。
+本子步只证明：明确 closed 的原生浏览器 scope 可以在 allocation 身份不漂移时修复已有 Session／录制派生行；不存在 Session resource 不伪造；当同一原 allocation PID 集也有持久 absent query 时，running receipt 可按专用 result commit 完成，failed receipt 保持整行原状并仅允许 quota 幂等收尾。无 scope／open scope、PID-only instance query、未封闭创建仍不能完成；正常 owner 与恢复统一 ACK 的全部窗口、旧 unknown/PEL 对账、完整 allocation 生命周期、跨 OS、真实 main lifespan、其它资源／Runner／供应商 unknown、B/C、逐模式质量、E4／F仍待实现／验收。整体 goal 仍 active，全项目剩余粗估 4–8 周有效开发与验收，环境与授权等待另计。
 
 交付映射：v4 A3／§10.1／§10.2／§11 → §291 → 三个生产入口、新 closed-scope fixture 与 live 兼容断言 → 初次 PEL/receipt 竞态红测、最终 97＋79 passed、真实 PG／Redis／Chromium 范围 → 实现 commit 待回填。不得把本节绿色结果或 `process_scope.closed` 宣称为完整 A3／全系统完成。
+
+### §291 提交后闭环
+
+本子步7个相关代码／测试／记录文件已提交 `b077b94e4`（`【fix】恢复已关闭浏览器作用域的业务投影`）。该提交仅补 closed scope 的 Session／recording 派生行，没有 receipt 完成权限；提交后仅保留原 v3 草稿和 `.codex-logs` 未提交。完整 A3／全系统 goal 继续 active。
+
+## 292. A3／§10.1–11：闭合原生浏览器作用域后的清理终态证明
+
+续接§291提交 `b077b94e4`。本步只补齐原 Browser allocation receipt 的安全终态：既有只读查询证明原 PID/create-time 集 absent，且同一 allocation 的持久 `process_scope` 有效、state 为 closed 时，先补齐 Session／录制派生投影，再为原 cleanup 操作提交结果／ACK并释放 quota；不创建新外部清理调用。对应 v4 A3／§10.1、§10.2、§11 → 本节 → Browser query／native scope组合证明、`ResourceCleanupTaskHandler`、`PostgresResourceCleanupStore` 原receipt事务／result commit与 reconciliation DTO → 真实 PG／Redis／Windows Chromium、旧 Docker receipt合同及完整 Browser 消费模块 → 其它资源／Runner、main lifespan、全生命周期和其余 A/B/C/D/E/F范围仍待验收。
+
+### §292 根因与采用方式
+
+§291已能修复派生行，但 receipt 保持 `running`、quota 保留且 Redis delivery deferred。缺口在 Browser 目标查询仍是 process-set absence-only，`cleanup_completion_observation` 恒为 `None`；`PostgresResourceCleanupStore._failure_resolution` 与 `complete_observed_absence` 原生只承认 Docker schema-2 absence query。若把 PID absent 单独提升为完成会跳过未注册／open scope、晚到创建或后代事实；这是证明能力缺失，不能给查询结果加一个模糊 `complete` 标志。
+
+参考位置 → 解决的问题 → 本项目采用方式：v4 §10.1/§10.2、`PostgresResourceCleanupStore` 的 Docker 原查询请求、failed 原件绑定、result commit 与 quota finalize → 如何只结算原操作、保留失败原行；§290持久原生创建 scope／closed closure与Browser schema 5原件／进程集查询 → PID缺失不足以证明创建已封闭 → 新增严格 `BrowserCleanupCompletionObservation`，要求 browser allocation级（不含 process-instance orphan）、原 schema-5 query/result 明确 absent、完整 allocation／lease／host／namespace／原进程集摘要一致、process_scope JSON严格解析且 closed，scope allocation hash与closure身份核验。新证据同时冻结 allocation／进程集／scope／closure hash与observer时间。
+
+唯一 Browser恢复路径仍是原 `_observe_in_progress`：先写并复核原 query intent/result；adapter依据同一 absent证据在现有 allocation store 投影 Session／recording，再返回组合证明；receipt store在原 cleanup行锁事务中重新读取原查询、锁定 allocation并复算全部 hash／原件，才允许 running receipt 从原attempt结算为 completed，写 `browser_native_scope_absence` schema-2 result commit。提交前再次复核 query、scope与receipt postimage。failed receipt只核对同一证明并返回原 operation 可 finalize 的资格，保留failed状态、worker、attempt、error与时间原件不变；随后沿既有 `complete_cleanup` 释放 quota。没有 Session resource 仍更新0行，不插入伪记录。没有scope、scope open、process query未知／present、查询为单进程orphan，均不产生Browser completion proof；正常路径不增派handler／scheduler，不改 Docker absence语义。
+
+### §292 TDD与真实结果
+
+新真实 PG／Redis Browser组合样本先断言 closed scope + PID absent 应完成原running receipt；首轮实际 **1 failed，6.21秒**，原 handler抛 `TaskDeferred("cleanup receipt is already running")`，证实Browser absent虽完成投影却没有receipt结算权限。加入组合proof与原事务结算后，定向两项 **2 passed，6.11秒**。追加running／failed receipt × Session resource有／无，以及无scope／open scope反例；扩展过程中一项 **1 failed，0.47秒**暴露 reconciliation将已经解析的 `BrowserResourceQueryObservation` 再次按JSON序列化，修正为直接消费解析对象；另一轮 **1 failed，4 passed，15.09秒**来自测试错误地在已有绑定进程后注册open scope，违反“创建scope先于进程绑定”原合同，按真实顺序构造。新组合模块随后 **6 passed，12.84秒**，failed原receipt整行不变，reconcile为observed_absent且quota释放；missing/open scope继续unknown且原running receipt／quota不变。
+
+首次完整七模块回归实际 **2 failed／3 errors，355.54秒**，其核心组合样本已通过；失败是两个旧消费者仍要求closed scope情形永久pending/quota占用，teardown也将即时 `unknown` 错当作测试全程必须unknown。修正两个live合同：scope close写入前强杀仍unknown，close已提交后强杀允许通过原query结算；recording projection失败当下仍先断言unknown、后续隔离恢复worker按proof释放quota，并保留failed receipt原行。定向复验 **4 passed，21.79秒**。下一次完整七模块结果为 **158 passed／1 teardown error，376.70秒**；唯一error是 `test_recording_unknown_keeps_business_original_but_retains_closed_scope` 将“立即reconcile为unknown”登记为整个fixture都必须unknown，和fixture在退出前主动恢复worker冲突，移除该错误的永久unknown标记并保留测试内即时unknown断言后，第三次完整七模块实际 **158 passed，345.00秒，exit 0，无skip／deselect**：`test_browser_closed_scope_projection`、`test_browser_cleanup_query`、`test_browser_process_scope_store`、`test_browser_process_scope_lifecycle`、`test_resource_cleanup_result_commit`、`test_cleanup_absence_commit_scope`、`test_live_browser_leases`。证据包括真实 PostgreSQL／Redis、当前 Windows Chromium与真实进程关闭、failed原件、closed/open/missing scope、无Session行及旧Docker settlement；未调用供应商、外网或生产目标。
+
+另将共享 `tests/test_resource_cleanup_worker.py` 在真实 PG／Redis flags下完整重跑：**54 passed，9.34秒，exit 0，无skip/deselect**。最终静态 `compileall -q src tests`、`pip check`、`alembic heads`（`20261113_0011`）、cleanup worker `--help`、`git diff --check` 均 exit 0；ruff／mypy未安装，未执行。无DDL／依赖变更。
+
+### §292 范围、兼容与剩余
+
+改动限新内部proof DTO、既有 receipt result commit schema版本2的新专用method、原 Browser allocation／cleanup／query消费端及其测试；无DDL、Alembic迁移、依赖、公共API或生产路由变化。schema 1的历史Docker／adapter result commit序列化保持既有值；Browser query writer仍schema 5，未增写入字段。reconciliation `target_absence_scope`同步接纳新精确scope，failed Browser原receipt仅报告observed_absent，不伪装failed为completed。部署生产前仍须按v4 §14验证新旧 Worker／result-commit reader能力；本轮没有做部署／滚动兼容验收。
+
+尚未证明：scope closure提交本身ACK丢失后的全链路原生收尾、receipt／派生投影多事务间强杀全部位置、无scope/open scope后的人工对账、跨OS、完整main lifespan、其他资源／领域Runner／供应商unknown、H01–H12全套、B/C剩余、D/E逐模式E3和F/E4。A3与全系统迁移未完成。全项目剩余仍粗估4–8周有效开发与验收，外部环境及授权等待另计。
+
+交付映射：v4 A3／§10.1／§10.2／§11 → §292 → `browser_cleanup_completion.py`、Browser／resource cleanup/result commit消费者、三个真实测试模块合同 → 真实红测TaskDeferred、schema／reconciliation修正、初次扩大回归中的旧合同失败与修复、最终158 passed及当前静态验证 → 实现commit待回填。`process_scope.closed`自身仍不授终态；只有同一已记录原进程集absent及closed scope的联合证明可结算该Browser allocation。

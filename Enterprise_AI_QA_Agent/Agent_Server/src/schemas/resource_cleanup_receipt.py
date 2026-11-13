@@ -5,6 +5,7 @@ from typing import Any,Literal
 
 from pydantic import BaseModel,ConfigDict,Field,field_validator,model_validator
 
+from src.schemas.browser_cleanup_completion import BrowserCleanupCompletionObservation
 from src.schemas.framework_approval import approval_value_hash
 
 
@@ -48,9 +49,9 @@ class CleanupReceiptSnapshot(BaseModel):
 
 class CleanupResultCommit(BaseModel):
     model_config=ConfigDict(extra="forbid",frozen=True,strict=True,hide_input_in_errors=True)
-    schema_version:Literal[1]
+    schema_version:Literal[1,2]
     scope:Literal["resource_cleanup_result_commit_only"]
-    method:Literal["adapter_return","docker_absence_query"]
+    method:Literal["adapter_return","docker_absence_query","browser_native_scope_absence"]
     task_id:str=Field(min_length=1)
     worker_id:str=Field(min_length=1)
     attempts:int=Field(ge=1,strict=True)
@@ -73,7 +74,8 @@ class CleanupResultCommit(BaseModel):
         if (source.status!="running" or "result_commit" in source.record
             or source.task_id!=self.task_id or source.worker_id!=self.worker_id or source.attempts!=self.attempts
             or self.original_receipt_sha256!=approval_value_hash(self.original_receipt)
-            or self.receipt_sha256!=approval_value_hash(self.model_dump(mode="json",exclude={"receipt_sha256"}))):
+            or self.receipt_sha256!=approval_value_hash(self.model_dump(mode="json",exclude={"receipt_sha256"}))
+            or (self.method=="browser_native_scope_absence")!=(self.schema_version==2)):
             raise ValueError("Cleanup result commit identity differs")
         return self
 
@@ -85,12 +87,25 @@ def cleanup_snapshot(value):
 def _result_record_matches(original,result,method):
     if method=="adapter_return":
         return result==original
-    return (original.get("resource_type")=="docker" and "absence_observation" not in original
-        and isinstance(result.get("absence_observation"),dict)
-        and result["absence_observation"].get("scope")=="docker_container_absence_only"
-        and result["absence_observation"].get("container_id")==original.get("external_resource_id")
-        and result["absence_observation"].get("allocation_id")==original.get("allocation_id")
-        and {key:value for key,value in result.items() if key!="absence_observation"}==original)
+    if "absence_observation" in original or not isinstance(result.get("absence_observation"),dict):
+        return False
+    if method=="docker_absence_query":
+        absence=result["absence_observation"]
+        return (original.get("resource_type")=="docker"
+            and absence.get("schema_version")==1 and absence.get("scope")=="docker_container_absence_only"
+            and absence.get("container_id")==original.get("external_resource_id")
+            and absence.get("allocation_id")==original.get("allocation_id")
+            and {key:value for key,value in result.items() if key!="absence_observation"}==original)
+    if method=="browser_native_scope_absence":
+        try:
+            absence=BrowserCleanupCompletionObservation.model_validate_json(json.dumps(result["absence_observation"]))
+        except (TypeError,ValueError):
+            return False
+        return (original.get("resource_type")=="browser" and original.get("browser_process_pid") is None
+            and original.get("browser_process_created_at") is None
+            and absence.allocation_id==original.get("allocation_id")
+            and {key:value for key,value in result.items() if key!="absence_observation"}==original)
+    return False
 
 
 def cleanup_result_commit(original,result,*,method="adapter_return"):
@@ -100,7 +115,8 @@ def cleanup_result_commit(original,result,*,method="adapter_return"):
         or not _result_record_matches(original["record"],result["record"],method)
         or any(result.get(key)!=value for key,value in original.items() if key not in mutable|{"record"})):
         raise ValueError("Cleanup result commit differs from its running original")
-    data=dict(schema_version=1,scope="resource_cleanup_result_commit_only",method=method,task_id=after.task_id,
+    version=2 if method=="browser_native_scope_absence" else 1
+    data=dict(schema_version=version,scope="resource_cleanup_result_commit_only",method=method,task_id=after.task_id,
         worker_id=after.worker_id,attempts=after.attempts,status=after.status,
         original_receipt=original,
         original_receipt_sha256=approval_value_hash(original),result_receipt_sha256=approval_value_hash(result))

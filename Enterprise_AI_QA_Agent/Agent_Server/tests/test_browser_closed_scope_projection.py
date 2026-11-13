@@ -1,4 +1,4 @@
-"""Closed native scope can repair projections, but cannot finish cleanup."""
+"""Closed native scope plus original process absence can finish cleanup."""
 import json
 from datetime import datetime,timezone
 from uuid import uuid4
@@ -20,8 +20,9 @@ pytest_plugins=("test_browser_cleanup_query",)
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("session_resource_exists",[True,False])
-async def test_closed_scope_repairs_session_recording_projection_without_receipt_completion(
-        browser_inventory,session_resource_exists):
+@pytest.mark.parametrize("receipt_status",["running","failed"])
+async def test_closed_scope_completes_original_cleanup_after_projection_repair(
+        browser_inventory,session_resource_exists,receipt_status):
     h=browser_inventory
     recording_store=PostgresRecordingStore(h.settings)
     await recording_store.initialize()
@@ -57,12 +58,13 @@ async def test_closed_scope_repairs_session_recording_projection_without_receipt
                 (h.lease.session_id,h.lease.resource_id,h.allocation_id))
     task_id=h.task.payload["task_id"]
     await h.store.begin(task_id,h.lease,worker_id="source-cleanup",namespace=h.prefix)
+    if receipt_status=="failed":
+        await h.store.finish(task_id,worker_id="source-cleanup",status="failed",error_type="ConnectionError",lease=h.lease)
+    receipt_before=h.store._read_sync(task_id)
     callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
     handler=ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)
-    with pytest.raises(TaskDeferred,match="cleanup receipt"):
-        await handler(h.task)
-    # Desired contract: closed native scope allows only the missing derived
-    # projection. Receipt/quota remain unresolved until the normal owner path.
+    await handler(h.task)
+    # Settlement is authorized only by the closed-scope and original-set proof.
     session_resources=await h.sessions.list(h.lease.session_id,active_only=False)
     if session_resource_exists:
         assert len(session_resources)==1 and session_resources[0].status.value=="released"
@@ -70,7 +72,47 @@ async def test_closed_scope_repairs_session_recording_projection_without_receipt
         assert session_resources==[]
     assert (await recording_store.get_session(recording.id)).status==RecordingStatus.failed
     assert (await recording_store.get_session(recording.id)).finalize_metrics["failure_reason"]=="browser_resource_recovered"
+    assert (await h.manager.usage_snapshot()).get("global:all",0)==0
+    report=await h.store.reconcile(task_id,h.lease,namespace=h.prefix)
+    if receipt_status=="running":
+        assert report.status=="completed" and report.attempts==1
+        with postgres_connect(h.settings) as conn,conn.cursor() as cur:
+            cur.execute(sql.SQL("SELECT status,record->'result_commit' AS result_commit FROM {} WHERE task_id=%s").format(
+                h.store._table),(task_id,))
+            receipt=cur.fetchone()
+        assert receipt["status"]=="completed"
+        assert receipt["result_commit"]["method"]=="browser_native_scope_absence"
+    else:
+        assert report.status=="observed_absent" and report.attempts==1
+        assert h.store._read_sync(task_id)==receipt_before
+    await recording_store.delete_session(recording.id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope_state",["missing","open"])
+async def test_process_absence_without_closed_native_scope_keeps_receipt_and_quota_unknown(
+        browser_inventory,scope_state):
+    h=browser_inventory
+    await close_helper(h)
+    if scope_state=="open":
+        allocation=(await h.allocations.get_many([h.allocation_id],namespace=h.prefix))[h.allocation_id]
+        with postgres_connect(h.settings) as conn,conn.cursor() as cur:
+            cur.execute(sql.SQL("UPDATE {} SET processes='[]'::jsonb WHERE allocation_id=%s").format(
+                h.allocations._table),(h.allocation_id,))
+        allocation=(await h.allocations.get_many([h.allocation_id],namespace=h.prefix))[h.allocation_id]
+        await h.allocations.register_process_scope(allocation,{"scope_id":uuid4().hex,
+            "method":"windows_job_at_creation","owner":{"pid":1,"created_at":1.0}})
+        with postgres_connect(h.settings) as conn,conn.cursor() as cur:
+            cur.execute(sql.SQL("UPDATE {} SET processes=%s::jsonb WHERE allocation_id=%s").format(
+                h.allocations._table),(json.dumps([{"pid":h.process.pid,"created_at":h.created_at}]),h.allocation_id))
+    task_id=h.task.payload["task_id"]
+    await h.store.begin(task_id,h.lease,worker_id="source-cleanup",namespace=h.prefix)
+    before=h.store._read_sync(task_id)
+    callback=BrowserResourceCleanup(h.settings,allocations=h.allocations,namespace=h.prefix)
+    handler=ResourceCleanupTaskHandler(h.store,{"browser":callback},manager=h.manager)
+    with pytest.raises(TaskDeferred,match="cleanup receipt"):
+        await handler(h.task)
+    assert h.store._read_sync(task_id)==before
     assert (await h.manager.usage_snapshot())["global:all"]==1
     report=await h.store.reconcile(task_id,h.lease,namespace=h.prefix)
     assert report.status=="unknown" and report.attempts==1
-    await recording_store.delete_session(recording.id)

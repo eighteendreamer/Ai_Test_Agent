@@ -10,6 +10,7 @@ from dataclasses import asdict
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.schemas.framework_approval import approval_value_hash
 from src.schemas.browser_process_scope import (BrowserAllocationProcessScope,BrowserNativeScope,
     BrowserNativeScopeClosure,browser_scope_allocation_hash)
 
@@ -147,7 +148,10 @@ class PostgresBrowserAllocationStore:
             "allocation_id":allocation["allocation_id"],"scope_id":scope.scope.scope_id,
             "session_released":session_released,"recording_failed":recording_failed,
             "quota_finalized":False,"receipt_completed":False})
-        return {"scope_closed":True,"session_released":session_released,"recording_failed":recording_failed}
+        return {"scope_closed":True,"session_released":session_released,"recording_failed":recording_failed,
+            "process_scope_sha256":approval_value_hash(scope.model_dump(mode="json")),
+            "scope_id":scope.scope.scope_id,
+            "closure_sha256":approval_value_hash(scope.closure.model_dump(mode="json"))}
 
     def _process_scope_sync(self, allocation, descriptor, closure):
         """One immutable identity, a single open-to-closed transition, full postimage."""

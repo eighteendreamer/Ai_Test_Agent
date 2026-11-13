@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, TypeAdapter, field_validator, model_validator, model_serializer
 from src.schemas.browser_cleanup_query import BrowserCleanupTargetQueryRequest,BrowserResourceQueryObservation,BrowserProcessIdentity
+from src.schemas.browser_cleanup_completion import BrowserCleanupCompletionObservation
 
 
 class ResourceCleanupClaim(BaseModel):
@@ -145,7 +146,8 @@ class ResourceCleanupReconciliation(BaseModel):
     completed_at: datetime | None = None
     target_query_id: str | None = Field(default=None, min_length=1)
     target_observed_at: datetime | None = None
-    target_absence_scope: Literal["docker_container_absence_only"] | None = None
+    target_absence_scope: Literal["docker_container_absence_only",
+        "browser_native_scope_closed_process_set_absent"] | None = None
     reason_code: Literal[
         "receipt_missing",
         "receipt_running",

@@ -18,6 +18,7 @@ from src.runtime.resource_lease_manager import ExpiredResourceLease
 from src.core.request_context import get_request_context
 from src.schemas.browser_cleanup_query import (BrowserResourceQueryObservation,BrowserResourceAbsenceObservation,
     browser_allocation_fingerprint,browser_process_identities,browser_cleanup_process_records)
+from src.schemas.browser_cleanup_completion import BrowserCleanupCompletionObservation
 from src.schemas.framework_approval import approval_value_hash
 
 LOGGER = logging.getLogger(__name__)
@@ -155,17 +156,31 @@ class BrowserResourceCleanup:
         else:
             await asyncio.to_thread(self._cleanup_sync,allocation,process_target=lease.browser_process)
 
-    async def project_closed_scope(self, lease):
-        """Repair Session/recording projections only after native closure proof."""
+    async def project_closed_scope(self, lease, absence):
+        """Repair projections and derive completion authority from closed scope plus absence."""
         if lease.browser_process is not None or not lease.allocation_id:
-            return False
+            return None
+        if (lease.resource_type!="browser" or lease.external_resource_id!=lease.allocation_id
+            or absence.scope!="browser_bound_process_set_absence_only" or absence.schema_version!=1):
+            raise ValueError("Browser scope completion requires whole-allocation process absence")
         rows=await self._allocations.get_many([lease.allocation_id],namespace=self._namespace)
         allocation=rows.get(lease.allocation_id)
         if (allocation is None or allocation["host_id"]!=self._host_id
             or ExpiredResourceLease.from_payload(allocation["lease_record"])!=lease.allocation_lease()):
             raise ValueError("Closed scope projection ownership differs from durable intent")
+        records=browser_cleanup_process_records(allocation,lease)
+        if (absence.allocation_id!=lease.allocation_id or absence.lease_namespace!=self._namespace
+            or absence.host_id!=self._host_id or absence.allocation_sha256!=browser_allocation_fingerprint(allocation)
+            or absence.process_count!=len(records) or absence.process_set_sha256!=approval_value_hash(records)):
+            raise ValueError("Browser scope completion differs from the original process absence")
         result=await self._allocations.project_closed_scope(allocation)
-        return bool(result["scope_closed"])
+        if not result["scope_closed"]:
+            return None
+        return BrowserCleanupCompletionObservation(allocation_id=lease.allocation_id,
+            lease_namespace=self._namespace,host_id=self._host_id,observer_worker_id=absence.observer_worker_id,
+            allocation_sha256=absence.allocation_sha256,process_set_sha256=absence.process_set_sha256,
+            process_count=absence.process_count,process_scope_sha256=result["process_scope_sha256"],
+            scope_id=result["scope_id"],closure_sha256=result["closure_sha256"],observed_at=absence.observed_at)
 
     def _cleanup_sync(self, allocation, *, process_target=None):
         allocation_id = allocation["allocation_id"]

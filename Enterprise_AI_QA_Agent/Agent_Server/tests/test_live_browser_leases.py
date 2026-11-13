@@ -809,7 +809,7 @@ async def test_recording_cleanup_preserves_terminal_result(harness, recorder, te
 
 
 @pytest.mark.asyncio
-async def test_recording_recovery_commit_failure_keeps_quota_and_repairs_projection(harness, recorder, monkeypatch):
+async def test_recording_recovery_commit_failure_repairs_projection_and_resolves_closed_scope(harness, recorder, monkeypatch):
     from src.schemas.recording import RecordingStatus
 
     service, drivers = recorder
@@ -827,19 +827,21 @@ async def test_recording_recovery_commit_failure_keeps_quota_and_repairs_project
         patch.setattr(PostgresBrowserAllocationStore,"mark_session_released",fail_projection)
         with pytest.raises(RuntimeError,match="recovery database failure"):
             await drivers[0].close()
-    harness.unknown_receipts.append((task_id,lease))
     assert (await service.get_session(session.id)).status == RecordingStatus.ready
     assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
     before=cleanup_original(harness,task_id)
     recording_before=await service.get_session(session.id)
-    await harness.cleanup_all(expect_pending=1)
+    assert (await harness.receipts.reconcile(task_id,lease,namespace=harness.prefix)).status=="unknown"
+    await harness.cleanup_all(expect_pending=0)
     recovered = await service.get_session(session.id)
     assert recovered.status == RecordingStatus.failed
     assert recovered.finalize_metrics["failure_reason"]=="browser_resource_recovered"
-    assert recovered != recording_before and cleanup_original(harness,task_id)==before
-    assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
+    assert recovered != recording_before
+    receipt_after=cleanup_original(harness,task_id)
+    assert receipt_after["status"]=="failed" and receipt_after==before
+    assert (await harness.manager.usage_snapshot()).get("resource_type:browser",0)==0
     report=await harness.receipts.reconcile(task_id,lease,namespace=harness.prefix)
-    assert report.status=="unknown" and report.attempts==1
+    assert report.status=="observed_absent" and report.attempts==1
     queries=await harness.receipts.list_target_queries(task_id,lease,namespace=harness.prefix)
     assert len(queries)==1 and queries[0]["result"]["status"]=="absent"
 

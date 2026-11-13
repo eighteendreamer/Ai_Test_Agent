@@ -134,19 +134,26 @@ async def test_killed_native_scope_writer_keeps_only_its_committed_fact(harness,
         assert all(not live(identity) for identity in identities)
         lease=ExpiredResourceLease.from_payload(row["lease_record"])
         task_id="task_cleanup_"+lease.lease_token
-        harness.unknown_receipts.append((task_id,lease))
+        if phase=="before":
+            harness.unknown_receipts.append((task_id,lease))
         from test_live_browser_leases import cleanup_original
         original=cleanup_original(harness,task_id)
         assert original["status"]=="running"
         owner.terminate()
         await asyncio.to_thread(owner.join,10)
         assert not owner.is_alive() and owner.exitcode!=0
-        await harness.cleanup_all(expect_pending=1)
+        await harness.cleanup_all(expect_pending=1 if phase=="before" else 0)
         after=(await harness.allocations.get_many([row["allocation_id"]],namespace=harness.prefix))[row["allocation_id"]]
-        assert after==row and cleanup_original(harness,task_id)==original
+        assert after==row
+        receipt=cleanup_original(harness,task_id)
+        if phase=="before":
+            assert receipt==original and (await harness.manager.usage_snapshot())["resource_type:browser"]==1
+            assert (await harness.receipts.reconcile(task_id,lease,namespace=harness.prefix)).status=="unknown"
+        else:
+            assert receipt["status"]=="completed" and receipt["record"]["result_commit"]["method"]=="browser_native_scope_absence"
+            assert not await harness.manager.usage_snapshot()
         queries=await harness.receipts.list_target_queries(task_id,lease,namespace=harness.prefix)
         assert len(queries)==1 and queries[0]["result"]["status"]=="absent"
-        assert (await harness.manager.usage_snapshot())["resource_type:browser"]==1
         request.node.user_properties.append(("browser_tree",json.dumps(identities)))
     finally:
         if owner.is_alive(): owner.terminate()
@@ -165,7 +172,6 @@ async def test_recording_unknown_keeps_business_original_but_retains_closed_scop
     allocation=next(iter(drivers[0]._runtime._sessions.values())).allocation
     row=(await harness.allocations.get_many([allocation.allocation_id],namespace=harness.prefix))[allocation.allocation_id]
     lease=ExpiredResourceLease.from_payload(row["lease_record"])
-    harness.unknown_receipts.append(("task_cleanup_"+lease.lease_token,lease))
     original=await service.get_session(session.id)
     async def fail(*args): raise RuntimeError("controlled recording projection failure")
     with monkeypatch.context() as patch:

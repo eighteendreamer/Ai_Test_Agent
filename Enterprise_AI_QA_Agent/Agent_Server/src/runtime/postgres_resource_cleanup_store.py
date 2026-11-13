@@ -20,6 +20,8 @@ from src.schemas.resource_cleanup import (DockerResourceAbsenceObservation, Dock
     cleanup_query_request_adapter,cleanup_query_result_adapter)
 from src.schemas.browser_cleanup_query import (BrowserCleanupTargetQueryRequest,BrowserResourceQueryObservation,
     BrowserProcessIdentity,browser_allocation_fingerprint,browser_cleanup_process_records)
+from src.schemas.browser_cleanup_completion import BrowserCleanupCompletionObservation
+from src.schemas.browser_process_scope import BrowserAllocationProcessScope,browser_scope_allocation_hash
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.resource_cleanup_receipt import (CLEANUP_RECEIPT_LEASE_FIELDS,cleanup_result_commit,
     validate_cleanup_result_commit,cleanup_record_version,frozen_cleanup_query_receipt)
@@ -93,12 +95,16 @@ def _record_identity_matches(expected: dict[str, Any], record: Any) -> bool:
         return False
     if "absence_observation" in record:
         try:
-            observation = DockerResourceAbsenceObservation.model_validate_json(json.dumps(record["absence_observation"]))
+            if expected.get("resource_type")=="docker":
+                observation = DockerResourceAbsenceObservation.model_validate_json(json.dumps(record["absence_observation"]))
+                return (observation.container_id==expected.get("external_resource_id")
+                    and observation.allocation_id==expected.get("allocation_id"))
+            observation = BrowserCleanupCompletionObservation.model_validate_json(json.dumps(record["absence_observation"]))
         except (TypeError, ValueError):
             return False
-        return (expected.get("resource_type") == "docker"
-            and observation.container_id == expected.get("external_resource_id")
-            and observation.allocation_id == expected.get("allocation_id"))
+        return (expected.get("resource_type")=="browser" and expected.get("browser_process_pid") is None
+            and expected.get("browser_process_created_at") is None
+            and observation.allocation_id==expected.get("allocation_id"))
     return True
 
 
@@ -310,6 +316,46 @@ class PostgresResourceCleanupStore:
         return {"host_id":allocation["host_id"],"allocation_sha256":browser_allocation_fingerprint(allocation),
             "process_set_sha256":approval_value_hash(records),"process_count":len(records)}
 
+    def _browser_scope_completion_observation(self,cur,lease,namespace,request,result,query_row,*,lock_allocation=False):
+        if (lease.resource_type!="browser" or lease.browser_process is not None
+            or not isinstance(request,BrowserCleanupTargetQueryRequest) or request.schema_version!=5
+            or not isinstance(result,BrowserResourceQueryObservation) or result.status!="absent"
+            or result.absence_observation is None or query_row["recorded_at"] is None):
+            return None
+        absence=result.absence_observation
+        if absence.scope!="browser_bound_process_set_absence_only" or absence.schema_version!=1:
+            return None
+        table=sql.Identifier(self._settings.database.postgres_browser_allocation_table)
+        lock_sql=sql.SQL(" FOR UPDATE") if lock_allocation else sql.SQL("")
+        cur.execute(sql.SQL("SELECT * FROM {} WHERE allocation_id=%s AND lease_namespace=%s").format(table)+lock_sql,
+            (lease.allocation_id,namespace))
+        allocation=cur.fetchone()
+        if (allocation is None or allocation["host_id"]!=request.host_id
+            or ExpiredResourceLease.from_payload(allocation["lease_record"])!=lease.allocation_lease()):
+            raise ValueError("Browser completion allocation differs from its original lease")
+        records=browser_cleanup_process_records(allocation,lease)
+        fingerprint=browser_allocation_fingerprint(allocation)
+        if (request.allocation_sha256!=fingerprint or absence.allocation_sha256!=fingerprint
+            or request.process_set_sha256!=approval_value_hash(records)
+            or request.process_set_sha256!=absence.process_set_sha256
+            or request.process_count!=len(records) or absence.process_count!=len(records)
+            or request.host_id!=absence.host_id or request.observer_worker_id!=absence.observer_worker_id
+            or request.lease_namespace!=namespace or absence.lease_namespace!=namespace):
+            raise ValueError("Browser completion process absence differs from its frozen query")
+        raw_scope=allocation.get("process_scope")
+        if raw_scope is None:
+            return None
+        scope=BrowserAllocationProcessScope.model_validate_json(json.dumps(raw_scope))
+        if scope.state!="closed":
+            return None
+        if scope.allocation_sha256!=browser_scope_allocation_hash(allocation):
+            raise ValueError("Browser native closure differs from its original allocation")
+        return BrowserCleanupCompletionObservation(allocation_id=lease.allocation_id,
+            lease_namespace=namespace,host_id=allocation["host_id"],observer_worker_id=request.observer_worker_id,
+            allocation_sha256=fingerprint,process_set_sha256=approval_value_hash(records),process_count=len(records),
+            process_scope_sha256=approval_value_hash(scope.model_dump(mode="json")),scope_id=scope.scope.scope_id,
+            closure_sha256=approval_value_hash(scope.closure.model_dump(mode="json")),observed_at=absence.observed_at)
+
     def _operation_receipt(self,cur,task_id,lease,*,lock=False):
         record=_lease_record(lease)
         delivered=self._receipt(cur,task_id,lock=lock)
@@ -393,6 +439,9 @@ class PostgresResourceCleanupStore:
         # stays failed; only exact target absence permits fenced finalization.
         if receipt["status"]!="failed" or namespace is None:
             return None
+        if lease.resource_type=="browser":
+            resolved=self._browser_scope_completion_query(cur,task_id,lease,namespace,receipt,observation)
+            return resolved[0] if resolved is not None else None
         cur.execute(sql.SQL("SELECT * FROM {} WHERE task_id=%s ORDER BY sequence").format(self._queries), (task_id,))
         resolved=None
         for row in cur.fetchall():
@@ -401,6 +450,18 @@ class PostgresResourceCleanupStore:
                 and (observation is None or result.absence_observation.model_dump(mode="json")==observation)):
                 resolved=resolved or row
         return resolved
+
+    def _browser_scope_completion_query(self,cur,task_id,lease,namespace,receipt,expected=None,*,lock_allocation=False):
+        cur.execute(sql.SQL("SELECT * FROM {} WHERE task_id=%s ORDER BY sequence DESC").format(self._queries),(task_id,))
+        for row in cur.fetchall():
+            request,result=self._validate_query(row,lease,namespace,receipt,cur)
+            if not isinstance(request,BrowserCleanupTargetQueryRequest):
+                continue
+            proof=self._browser_scope_completion_observation(cur,lease,namespace,request,result,row,
+                lock_allocation=lock_allocation)
+            if proof is not None and (expected is None or proof.model_dump(mode="json")==expected):
+                return row,proof,request,result
+        return None
 
     async def begin_target_query(self, task_id: str, lease: ExpiredResourceLease, *,
                                  namespace: str, observer_worker_id: str) -> str | None:
@@ -539,9 +600,19 @@ class PostgresResourceCleanupStore:
             if result.status=="unknown" and receipt is not None and receipt["status"]=="failed":
                 query=self._failure_resolution(cur,receipt["task_id"],lease,namespace,receipt)
                 if query is not None:
+                    if lease.resource_type=="browser":
+                        completion=self._browser_scope_completion_query(
+                            cur,receipt["task_id"],lease,namespace,receipt)
+                        if completion is None or completion[0]["query_id"]!=query["query_id"]:
+                            raise ValueError("Browser reconciliation lost its closed-scope query proof")
+                        observed=completion[3]
+                        absence_scope=completion[1].scope
+                    else:
+                        observed=DockerResourceQueryObservation.model_validate_json(json.dumps(query["result"]))
+                        absence_scope="docker_container_absence_only"
                     return ResourceCleanupReconciliation(**{**result.model_dump(),"status":"observed_absent","reason_code":"failed_receipt_target_absent",
-                        "target_query_id":query["query_id"],"target_observed_at":DockerResourceQueryObservation.model_validate_json(
-                            json.dumps(query["result"])).observed_at,"target_absence_scope":"docker_container_absence_only"})
+                        "target_query_id":query["query_id"],"target_observed_at":observed.observed_at,
+                        "target_absence_scope":absence_scope})
             return result
 
     def _read_sync(self, task_id: str) -> dict[str, Any] | None:
@@ -624,15 +695,25 @@ class PostgresResourceCleanupStore:
             raise RuntimeError(f"Cleanup operation insert conflicted for task {task_id}")
 
     async def complete_observed_absence(self, task_id: str, lease: ExpiredResourceLease,
-                                       observation: DockerResourceAbsenceObservation, *, namespace: str) -> None:
-        if (lease.resource_type != "docker" or observation.container_id != lease.external_resource_id
-            or observation.allocation_id != lease.allocation_id or observation.lease_namespace != namespace):
-            raise ValueError("Cleanup absence observation identity differs from its lease")
+                                       observation: DockerResourceAbsenceObservation|BrowserCleanupCompletionObservation,
+                                       *, namespace: str) -> None:
+        if isinstance(observation,DockerResourceAbsenceObservation):
+            if (lease.resource_type!="docker" or observation.container_id!=lease.external_resource_id
+                or observation.allocation_id!=lease.allocation_id or observation.lease_namespace!=namespace):
+                raise ValueError("Cleanup absence observation identity differs from its lease")
+        elif isinstance(observation,BrowserCleanupCompletionObservation):
+            if (lease.resource_type!="browser" or lease.browser_process is not None
+                or observation.allocation_id!=lease.allocation_id or lease.external_resource_id!=lease.allocation_id
+                or observation.lease_namespace!=namespace):
+                raise ValueError("Browser completion observation identity differs from its allocation lease")
+        else:
+            raise ValueError("Unsupported cleanup completion observation")
         committed = await asyncio.to_thread(self._complete_observed_absence_sync, task_id, lease,
             observation.model_dump(mode="json"))
         LOGGER.info("resource_cleanup_absence_committed" if committed else "resource_cleanup_absence_superseded", extra={"task_id": task_id,
-            "resource_id": lease.resource_id, "container_id": observation.container_id,
-            "allocation_id": observation.allocation_id, "observer_worker_id": observation.observer_worker_id})
+            "resource_id": lease.resource_id,"resource_type":lease.resource_type,
+            "allocation_id": observation.allocation_id,"observer_worker_id": observation.observer_worker_id,
+            "proof_scope":observation.scope})
 
     def _complete_observed_absence_sync(self, task_id, lease, observation) -> bool:
         record=_lease_record(lease)
@@ -649,6 +730,16 @@ class PostgresResourceCleanupStore:
                 return True  # Preserve worker, attempt, error, timestamps and original failure.
             if row["status"] != "running":
                 raise ValueError(f"Cleanup absence settlement requires a running receipt for task {task_id}")
+            method="docker_absence_query"
+            completion_query=None
+            if observation.get("scope")=="browser_native_scope_closed_process_set_absent":
+                completion_query=self._browser_scope_completion_query(
+                    cur,task_id,lease,observation["lease_namespace"],row,observation,lock_allocation=True)
+                if completion_query is None:
+                    raise ValueError("Browser completion has no committed original-bound closed-scope query")
+                method="browser_native_scope_absence"
+            elif lease.resource_type!="docker":
+                raise ValueError("Browser cleanup cannot complete from process absence alone")
             cur.execute(sql.SQL("""
                 UPDATE {} SET status = 'completed', error_type = NULL, updated_at = NOW(), completed_at = NOW(),
                     record = jsonb_set(record, '{{absence_observation}}', %s::jsonb)
@@ -656,7 +747,23 @@ class PostgresResourceCleanupStore:
             """).format(self._table), (json.dumps(observation), task_id))
             if cur.rowcount != 1:
                 raise RuntimeError(f"Cleanup absence settlement lost for task {task_id}")
-            self._commit_result(cur,row,self._receipt(cur,task_id,validate_result=False),method="docker_absence_query")
+            current=self._receipt(cur,task_id,validate_result=False)
+            if method=="browser_native_scope_absence":
+                immutable={key:value for key,value in row["original"].items()
+                    if key not in {"status","error_type","updated_at","completed_at","record"}}
+                if (current is None or any(current["original"].get(key)!=value for key,value in immutable.items())
+                    or current["status"]!="completed" or current["error_type"] is not None
+                    or current["record"].get("absence_observation")!=observation):
+                    raise ValueError("Browser cleanup completion receipt changed during settlement")
+                cur.execute(sql.SQL("SELECT * FROM {} WHERE query_id=%s").format(self._queries),(completion_query[0]["query_id"],))
+                current_query=cur.fetchone()
+                request,result=self._validate_query(current_query,lease,observation["lease_namespace"],row,cur)
+                proof=self._browser_scope_completion_observation(
+                    cur,lease,observation["lease_namespace"],request,result,current_query,lock_allocation=True)
+                if (current_query!=completion_query[0] or proof is None
+                    or proof.model_dump(mode="json")!=observation):
+                    raise ValueError("Browser completion query or native closure changed during settlement")
+            self._commit_result(cur,row,current,method=method)
         return True
 
     async def finish(self, task_id: str, *, worker_id: str, status: str,
