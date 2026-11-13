@@ -15055,3 +15055,49 @@ Agent_Server下，`E:/MiniConda3/envs/Agent/python.exe`，实际设RUN_LIVE_POST
 ### §299 提交后闭环
 
 本步10个相关文件实际提交`94cf263e4`（`【feat】按原Memory副本身份观察当前Redis目标`）。提交前status、cached diff-check和精确名单／diff已检查；提交后`.codex-logs/d299/post_commit.py`实际exit0，16份源码／测试hash与339项运行前相同，HEAD归档文本与测试源码对应（仅Git换行规范化）。仍只有原v3草稿和本地诊断未提交，无推送／PR。后续补偿必须重新核对原operation／source／target并复用现有唯一发布链，不能把只读报告当持久执行许可。完整goal继续active；全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
+
+## 300. A3／H06／§10.1–10.2：绑定原operation的显式Memory副本补偿
+
+续接§299实现`94cf263e4`／记录`ad8f99a6`，开始前确认仅原v3草稿与诊断未提交。本子步填补的是显式运维补偿的身份准入缺口：现有内部按memory_id发布路径服务正常写入／框架恢复，可以从当前源行生成operation；直接把该路径当作原operation补偿，会在source／配置变化时偏离原目标。§299只读观察本身没有写权限，不能作为持久执行许可。
+
+参考位置 → 问题 → 采用方式：原`MemoryRuntimeService._repair_vector_replica`的intent→精确匹配→必要upsert→重验→确认、`PostgresMemoryVectorReplicaOperations.observe`的源行锁与事务后像、`CaseEmbeddingReplicaService.repair`／原CLI显式execute → 需要原operation补偿却不能复制发布分支或改用当前其它target → 抽出唯一`_publish_vector_replica`，正常发布／框架恢复／新增显式repair共用；repair重新读取原DiagnosticSnapshot并核实际配置target，向原PG端口传入完整expected_receipt。事务内比较缺失或改变的原件，补偿不初始化／补建journal。异步目标读取后、写前再经同一端口核source／receipt，效果边界核target，最后仍走原精确Redis匹配与PG确认，不加调度器／fallback／DDL／依赖。
+
+CLI新增与--check-target互斥的--execute；默认PG-only路径和显式只读观察保持原职责。只返回安全`MemoryVectorReplicaRepairResult`，scope限定memory_vector_replica_only、列明原operation／memory_id／revision、redis_write_attempted和receipt_status；不输出原正文／向量／Redis key，不启动provider／图／owner或active index切换。返回成功不代表跨库原子性，尚无持久逐次repair／query receipt；已历史verified的receipt不被重置时间，也不借此升级为当前目标的持久证明。
+
+### §300 TDD与阶段验证
+
+两条新契约先真实运行：独立CLI修复原缺key目标、已有匹配目标只确认同一intent。`.codex-logs/d300/repair-red.xml`实际 **2 failed／34 deselected／14.14秒**，分别为旧CLI不识别--execute与Runtime缺按operation入口，属于新行为缺失，不称旧生产自然故障。最小共用链路实现后两个完整模块`.codex-logs/d300/repair-first.xml`实际 **44 passed／31.86秒**。
+
+随后增加真实源revision／metadata／vector漂移、缺／变化receipt与缺journal、snapshot或Redis读取间隙原件变化、不同端点I/O前拒绝、较新Redis revision CAS拒写、索引契约不符不重建、实际upsert后ACK丢失、效果后source／receipt／target漂移、编程异常与取消传播等矩阵。三个完整模块`.codex-logs/d300/repair-matrix.xml`实际 **89 passed／37.65秒**；不累计前述重叠结果。所有SQL与Redis效果在原真实链上执行，包装器仅注入故障窗口；无真实供应商／付费调用，未启停服务／容器。开始前可用内存1099 MiB，本次复用已运行服务，未据较早“已释放”反馈推断当前环境。
+
+独立进程在原Redis upsert已返回、PG verified事务已返回两处os._exit(73)，再以独立CLI重建恢复的窗口，以及create_index异步返回后target漂移样本继续执行；完整矩阵与最终消费者终态后追加，不先宣称通过。当前compileall、pip check、CLI --help和git diff-check通过，ruff／mypy未安装未运行，未安装依赖。实现尚未提交。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §300 → 共用Memory publisher、原PG expected_receipt比较、Protocol／Store／DTO／CLI及真实故障样本和route-controls → 2红、44绿、89绿与后续实际结果 → 待最终消费者／同源码／资源审计／commit回填。存量unknown、持久逐次查询／补偿回执、更多并发／服务重启／双制品／备份恢复、其它资源／Runner／供应商、完整A3与B/C/D/E/F及E3/E4仍待；整体goal active，全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
+
+### §300 独立进程窗口与完整目标矩阵
+
+`.codex-logs/d300/repair-matrix-final.xml`实际 **92 passed／66.96秒／exit0**，对账65（原34＋本步31）／原副本8／Redis store19，无skip／deselect／warning。新增两个独立Python进程沿原真实Store／Redis链执行补偿，分别在Redis upsert提交返回后与PG verified事务提交返回后直接os._exit(73)，父进程实际收到73且读取到对应intent／verified原件；再启动独立CLI只读匹配目标、收尾原intent或复用已verified原件，redis_write_attempted均false，未复制新operation，源行和已提交Redis效果保持一致。此处证明Memory补偿的独立进程退出窗口，不扩大为完整Worker强杀／服务重启／供应商验收。
+
+另实测create_index异步返回后target漂移拒绝upsert；CLI --check-target与--execute混用实际argparse exit2，在运行初始化前拒绝。18完整消费者已带四live flags、16份源码hash与只读resource_probe启动；除全部public表名／FT索引／测试函数清单外，本次在前后快照也加入六类共享原件和未知Stream摘要，先确认与§299现场一致，再比较运行后。终态与资源审计结果待追加，不沿用§299的339或当前92代替。
+
+### §300 最终消费者、审计与交付范围
+
+工作目录Agent_Server，解释器`E:/MiniConda3/envs/Agent/python.exe`，实际执行：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_REDIS_VECTOR_TESTS='1'
+$env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'
+$env:PYTHONPATH="$PWD/.codex-logs/d300;$PWD"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_memory_vector_replica_reconciliation.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_observation_projection.py tests/test_framework_application_projection.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_live_compaction_ownership.py tests/test_redis_vector_store.py tests/test_redis_vector_store_runtime.py tests/test_live_redis_vector_activation.py tests/test_live_vector_rebuild_task_pipeline.py -q -rs --tb=short --junitxml=.codex-logs/d300/consumers.xml
+# 370 passed／700.72秒，exit0，无skip/deselect/warning
+```
+
+18完整模块按顺序65／8／9／9／12／44／18／3／13／32／52／27／23／33／19／1／1／1。本步新增31项中的两个os._exit窗口均为独立进程与真实PG／Redis，恢复亦走独立CLI；原消费者还包括官方框架、case固定SDK＋本地合成HTTP和原独立进程窗口，没有真实供应商／付费调用。370包含前述92，不累计；不扩大为完整H01–H12／A3／E3/E4验收。
+
+pytest内只读probe实际前后相同：16份源码／测试hash、全部public表名、FT索引清单、测试触发器函数及六类共享业务原件／未知Stream摘要；Memory副本表与本步测试函数均0，v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。独立`.codex-logs/d300/verify.py`首次启动未设PYTHONPATH，实际ModuleNotFoundError: src／exit1，在导入共享probe处中止；仅补`$env:PYTHONPATH="$PWD"`后重跑实际exit0，输出370／18模块、同源码与限界资源审计通过，产品源码未修改。这次脚本启动失败不被删去或称作产品测试失败，也不扩大为全机／全库零未知资源证明。
+
+最终分别执行`python -m compileall -q src tests`、`python -m pip check`、新CLI --help以及本轮相关文件git diff-check均exit0（pip: No broken requirements found）。ruff／mypy仍未安装未运行；未升级依赖或启停服务／容器。诊断脚本／XML不提交。实际可提交范围为6个源码／契约文件、1个测试文件与2份文档；原v3草稿保留且不暂存。
+
+最终映射：v4 A3／H06／§10.1–10.2 → §300 → 唯一Memory publisher的原operation补偿、PG完整expected_receipt事务比较、CLI／DTO／Protocol及31个真实故障样本 → 2红、44／89／92阶段绿、最终370完整消费者／16hash／资源审计 → 实现commit待回填。当前已验证窄范围显式补偿与两种独立进程退出窗口；持久逐次repair／query回执、旧unknown、更多并发／服务重启／双制品／备份恢复、其它资源／Runner／供应商以及完整A3／B/C/D/E/F／E3/E4继续保留。整体goal保持active；全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。

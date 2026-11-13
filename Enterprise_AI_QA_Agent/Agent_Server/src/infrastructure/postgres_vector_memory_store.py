@@ -193,14 +193,15 @@ class PostgresVectorMemoryStore:
     async def get_vector_record(self, memory_id: str) -> MemoryVectorRecord | None:
         return await asyncio.to_thread(self._get_vector_record_sync, memory_id)
 
-    async def record_vector_replica_observation(self, source, target, *, verified):
+    async def record_vector_replica_observation(self, source, target, *, verified, expected_receipt=None):
         from src.schemas.memory_vector_replica import memory_vector_replica_operation_id
 
         operation_id = memory_vector_replica_operation_id(source, target)
         try:
             def record():
                 with self._connect() as conn, conn.cursor() as cur:
-                    return self._vector_replica_operations.observe(cur, source, target, verified=verified)
+                    return self._vector_replica_operations.observe(cur, source, target, verified=verified,
+                        expected_receipt=expected_receipt)
             receipt = await asyncio.to_thread(record)
         except (Exception, asyncio.CancelledError) as exc:
             LOGGER.warning("memory_vector_replica_receipt_unconfirmed", extra={

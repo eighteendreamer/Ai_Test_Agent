@@ -916,8 +916,9 @@ Redis 写入后 ACK 丢失时，原意图保留；恢复先实读相同目标，
 intent未确认报告unknown；源版本、向量或metadata变化／源行或表缺失报告drifted；
 缺回执报告not_recorded，不推断历史从未发送。自洽重算的target内容摘要仍须匹配原PG源行；
 索引列与原JSON不符或原件格式损坏直接拒绝。CLI异常只输出固定失败事件和error_type，
-不输出私有traceback、向量、源正文或Redis key。该命令没有execute／repair选项；当前目标
-查询、补偿准入／入口、存量unknown及部署演练继续另行实施。实际证据见实施记录§298。
+不输出私有traceback、向量、源正文或Redis key。本段默认命令保持PG-only；显式目标查询
+见§299，显式原operation补偿见§300，存量unknown及部署演练继续另行实施。
+历史只读证据见实施记录§298。
 
 #### 按原Memory副本身份只读检查当前Redis目标（§299）
 
@@ -938,8 +939,33 @@ FLOAT32与metadata摘要比对原target。连接pool延迟构造只解析配置�
 
 原intent即使实读匹配也不在此升级verified；历史verified与当前缺key／损坏目标分项保留。
 本次观察跨两个PG快照和一次Redis读取，不是跨库原子快照，也不证明读取返回之后目标
-持续存在、active index已切换或正式结果完成。运维补偿准入／入口、持久目标查询回执、
-更多跨进程故障与部署验收继续另行实施；本次CLI只读输出不授予任何写权。
+持续存在、active index已切换或正式结果完成。显式运维补偿入口见§300；持久目标查询回执、
+更多跨进程故障与部署验收继续另行实施；本段CLI只读输出不授予任何写权。
+
+#### 显式补偿原Memory副本operation（§300）
+
+`python -m src.cli.reconcile_memory_vector_replica --operation-id <原副本操作ID> --execute`
+只补偿已持久的原source／Redis target，和`--check-target`互斥。无flag仍执行§298只读路径，
+默认查询和§299观察不自动进入补偿。执行时重新读取原PG快照，源revision／vector／metadata
+及target摘要均须匹配；当前实际配置的endpoint／index／key也须等于原target，不能依据
+receipt连接其它端点，不能改用最新Memory源行创建不同operation。
+
+正常发布、框架恢复及显式补偿共用`MemoryRuntimeService._publish_vector_replica`。
+补偿把完整原receipt传入既有PG观察事务，在源行／receipt锁下比较；缺journal／缺receipt
+不会初始化或补建，原件改变直接拒绝。Redis读取后、写入前再经同一事务端口复核，
+各异步效果边界复核target身份。只在目标不匹配时调用原create_index／upsert及revision CAS，
+随后精确重读目标、源行并由原事务确认。较新Redis revision不被覆盖，契约不符的索引不重建。
+
+返回`MemoryVectorReplicaRepairResult`，scope固定`memory_vector_replica_only`，列明原operation、
+memory_id、源revision、`redis_write_attempted`及`receipt_status=verified`。尝试写入不等同
+于CAS实际改写；成功须有最后的精确目标读取和PG原件确认。普通异常与取消保留异常及安全日志，
+不转成功或自动重试。Redis已提交但ACK丢失时原intent保持可查，再执行先核对事实；
+PG确认已提交后丢失ACK则保留原verified_at，不重写历史确认时间。
+
+本入口没有provider／图／owner恢复、active index切换、Task后继或正式结果结算权；
+没有跨库原子性，也未新增持久的逐次repair／query回执。原历史verified不被解释为
+每次补偿后的持久当前目标证明，CLI结果仅限本次执行窗口。更多服务重启／并发进程／
+双制品与备份恢复、存量unknown、其它资源和完整A3继续保留。证据见实施记录§300。
 
 #### 用例 embedding job 的发送与对账边界（§271）
 

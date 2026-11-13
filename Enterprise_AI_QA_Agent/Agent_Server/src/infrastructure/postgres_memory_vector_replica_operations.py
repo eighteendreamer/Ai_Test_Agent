@@ -113,14 +113,19 @@ class PostgresMemoryVectorReplicaOperations:
             status="receipt_verified" if original.status == "verified" else "unknown",
             reason_code="receipt_source_verified" if original.status == "verified" else "intent_unconfirmed")
 
-    def observe(self, cur, source, target, *, verified):
-        self.initialize(cur)
+    def observe(self, cur, source, target, *, verified, expected_receipt=None):
+        if expected_receipt is None:
+            self.initialize(cur)
+        elif not self.exists(cur):
+            raise RuntimeError("Memory replica repair has no original receipt store")
         current_source = self.read_source(cur, source.id, lock=True)
         if current_source != source:
             raise MemoryVectorReplicaSourceChanged("Memory replica source changed before receipt observation")
         intent = MemoryVectorReplicaIntent.from_source(source, target)
         operation_id = approval_value_hash(intent.model_dump(mode="json"))
         original = self.read(cur, operation_id, lock=True)
+        if expected_receipt is not None and original != expected_receipt:
+            raise RuntimeError("Memory replica receipt changed before original-target repair")
         if original is not None and original.original_intent() != intent:
             raise ValueError("Memory replica target differs from its original durable intent")
         if original is None:

@@ -19,7 +19,9 @@ from src.runtime.execution_logging import truncate_text
 from src.schemas.observation import ObservationRecord
 from src.schemas.framework_projection_commit import FrameworkTurnMemoryEmbeddingReceipt
 from src.schemas.memory_embedding_backfill import MemoryEmbeddingResponse
-from src.schemas.memory_vector_replica import memory_vector_replica_operation_id
+from src.schemas.memory_vector_replica import (
+    MemoryVectorReplicaRepairResult, memory_vector_replica_metadata, memory_vector_replica_operation_id,
+)
 from src.schemas.page_memory_projection import PageMemoryIntent, PageMemoryWriteResult
 from src.schemas.memory import (
     MEMORY_EMBEDDING_OPERATION_ID_KEY,
@@ -776,28 +778,61 @@ class MemoryRuntimeService:
         version = str(record.metadata.get("embedding_version") or "")
         if not version:
             return
+        await self._publish_vector_replica(record, self._vector_store.memory_replica_target(record))
+
+    async def repair_vector_replica(self, operation_id: str) -> MemoryVectorReplicaRepairResult:
+        """Explicit compensation binds the original operation, never the latest target."""
+        try:
+            if self._vector_store is None:
+                raise RuntimeError("Memory replica repair requires its original Redis target")
+            snapshot = await self._memory_store.load_vector_replica_diagnostic(operation_id)
+            if (snapshot.receipt is None or snapshot.source is None
+                or snapshot.observation.reason_code not in {"intent_unconfirmed", "receipt_source_verified"}):
+                raise ValueError("Memory replica repair source is not verified: " + snapshot.observation.reason_code)
+            target = self._vector_store.memory_replica_target(snapshot.source)
+            if target != snapshot.receipt.target:
+                raise ValueError("Memory replica repair target differs from its original identity")
+            return await self._publish_vector_replica(snapshot.source, target, expected_receipt=snapshot.receipt)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_vector_replica_repair_rejected", extra={
+                "operation_id": operation_id, "error_type": type(exc).__name__, "automatic_replay": False,
+            })
+            raise
+
+    def _require_vector_replica_target(self, record, target):
+        if self._vector_store.memory_replica_target(record) != target:
+            raise RuntimeError("Memory replica Redis target changed during publication")
+
+    async def _publish_vector_replica(self, record, target, *, expected_receipt=None):
+        """One intent/read/write/recheck/confirmation path for publication and repair."""
+        version = str(record.metadata.get("embedding_version") or "")
+        loader = self._memory_store.get_vector_record
         target_builder = getattr(self._vector_store, "memory_replica_target", None)
         matcher = getattr(self._vector_store, "matches_replica", None)
         observer = getattr(self._memory_store, "record_vector_replica_observation", None)
         if target_builder is None or matcher is None or observer is None:
             raise RuntimeError("Memory replica stores cannot persist and verify the original target")
-        target = target_builder(record)
         operation_id = memory_vector_replica_operation_id(record, target)
+        guard = {"expected_receipt": expected_receipt} if expected_receipt is not None else {}
+        write_attempted = False
         try:
-            receipt = await observer(record, target, verified=False)
+            receipt = await observer(record, target, verified=False, **guard)
+            self._require_vector_replica_target(record, target)
             request = dict(entity="memory", embedding_version=version, point_id=record.id,
-                vector=list(record.embedding), metadata={
-                    "project_id": str(record.metadata.get("project_id") or ""),
-                    "case_version_id": str(record.metadata.get("case_version_id") or ""),
-                    "status": "stale" if record.stale else "active",
-                    "environment": str(record.metadata.get("environment") or ""),
-                }, source_updated_at=record.updated_at)
+                vector=list(record.embedding), metadata=memory_vector_replica_metadata(record),
+                source_updated_at=record.updated_at)
             current = await matcher(**request)
             if not current:
                 try:
+                    # Recheck the durable source/receipt after the asynchronous read,
+                    # immediately before effects, through the same transaction port.
+                    await observer(record, target, verified=False, **guard)
+                    self._require_vector_replica_target(record, target)
                     await self._vector_store.create_index(
                         entity="memory", embedding_version=version, dimension=len(record.embedding)
                     )
+                    self._require_vector_replica_target(record, target)
+                    write_attempted = True
                     await self._vector_store.upsert(**request)
                 except (Exception, asyncio.CancelledError) as exc:
                     LOGGER.warning("memory_vector_replica_write_failed", extra={
@@ -806,20 +841,23 @@ class MemoryRuntimeService:
                         "status": "unknown", "error_type": type(exc).__name__,
                     })
                     raise
+                self._require_vector_replica_target(record, target)
                 current = await matcher(**request)
-            latest = await loader(memory_id)
+            latest = await loader(record.id)
             if latest != record:
                 LOGGER.info("memory_vector_replica_source_superseded", extra={
                     "memory_id": record.id, "operation_id": operation_id,
                     "embedding_version": version, "status": "superseded",
                     "automatic_replay": False,
                 })
+                if expected_receipt is not None:
+                    raise RuntimeError("Memory replica repair source changed during publication")
                 return
             if target_builder(latest) != target:
                 raise RuntimeError("Memory replica source or Redis target changed during publication")
             if not current:
                 raise RuntimeError("Redis Memory replica does not match its recorded authoritative source")
-            receipt = await observer(record, target, verified=True)
+            receipt = await observer(record, target, verified=True, **guard)
         except (Exception, asyncio.CancelledError) as exc:
             LOGGER.warning("memory_vector_replica_unconfirmed", extra={
                 "memory_id": record.id, "embedding_version": version,
@@ -831,6 +869,8 @@ class MemoryRuntimeService:
             "memory_id": record.id, "embedding_version": version,
             "operation_id": receipt.replica_operation_id, "status": "verified", "automatic_replay": False,
         })
+        return MemoryVectorReplicaRepairResult(replica_operation_id=receipt.replica_operation_id,
+            memory_id=record.id, source_updated_at=record.updated_at, redis_write_attempted=write_attempted)
 
     async def _search_memory(self, request: MemorySearchRequest) -> list[MemoryPoint]:
         """Redis supplies IDs only; PostgreSQL rechecks scope and computes scores."""

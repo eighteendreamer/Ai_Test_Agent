@@ -152,3 +152,16 @@ class MemoryVectorReplicaTargetObservation(BaseModel):
         "target_contract_mismatch", "target_identity_changed", "source_or_receipt_changed", "target_matches", "target_not_matching"]
     error_type: str | None = None
     automatic_replay_allowed: Literal[False] = False
+
+
+class MemoryVectorReplicaRepairResult(BaseModel):
+    """One explicit original-target repair; no graph or provider execution proof."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["memory_vector_replica_only"] = "memory_vector_replica_only"
+    replica_operation_id: str
+    memory_id: str
+    source_updated_at: datetime
+    redis_write_attempted: bool
+    receipt_status: Literal["verified"] = "verified"
+    automatic_replay_allowed: Literal[False] = False
