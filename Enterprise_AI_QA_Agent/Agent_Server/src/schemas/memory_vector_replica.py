@@ -94,6 +94,13 @@ class MemoryVectorReplicaReceipt(MemoryVectorReplicaIntent):
             self.model_dump(include=set(MemoryVectorReplicaIntent.model_fields))
         )
 
+    def is_same_or_confirmation_of(self, earlier):
+        """Only the original intent's terminal confirmation may advance a snapshot."""
+        return self == earlier or (
+            earlier.status == "intent_recorded" and self.status == "verified"
+            and self.model_copy(update={"status": "intent_recorded", "verified_at": None}) == earlier
+        )
+
     @model_validator(mode="after")
     def require_original_identity(self):
         if self.replica_operation_id != approval_value_hash(self.original_intent().model_dump(mode="json")):

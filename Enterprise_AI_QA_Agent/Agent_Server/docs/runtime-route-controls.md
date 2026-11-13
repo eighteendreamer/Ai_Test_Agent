@@ -952,7 +952,9 @@ receipt连接其它端点，不能改用最新Memory源行创建不同operation�
 
 正常发布、框架恢复及显式补偿共用`MemoryRuntimeService._publish_vector_replica`。
 补偿把完整原receipt传入既有PG观察事务，在源行／receipt锁下比较；缺journal／缺receipt
-不会初始化或补建，原件改变直接拒绝。Redis读取后、写入前再经同一事务端口复核，
+不会初始化或补建，原件漂移直接拒绝。§301仅允许完整原件相同的intent→verified确认前进，
+复用其它执行者的既有确认而不重写时间；已verified回执的时间改变、状态倒退和intent_at改变
+仍拒绝。Redis读取后、写入前再经同一事务端口复核，
 各异步效果边界复核target身份。只在目标不匹配时调用原create_index／upsert及revision CAS，
 随后精确重读目标、源行并由原事务确认。较新Redis revision不被覆盖，契约不符的索引不重建。
 
@@ -966,6 +968,12 @@ PG确认已提交后丢失ACK则保留原verified_at，不重写历史确认时�
 没有跨库原子性，也未新增持久的逐次repair／query回执。原历史verified不被解释为
 每次补偿后的持久当前目标证明，CLI结果仅限本次执行窗口。更多服务重启／并发进程／
 双制品与备份恢复、存量unknown、其它资源和完整A3继续保留。证据见实施记录§300。
+
+§301补充并发确认边界：PG行锁内以原receipt定义的单向关系比较，同一operation的两个
+补偿可复用第一个确认；不新增恢复分支、全局锁或调度器。其它source／target／原件校验
+继续执行，接受前进不授予provider／图调用权。并发相同Redis upsert仍可能发生，依赖
+原revision CAS保护较新值，本步不承诺Redis单次执行。只读目标观察仍比较完整两次快照，
+读取期间出现intent→verified也报告unknown，不把本规则扩张成只读观察的稳定证明。
 
 #### 用例 embedding job 的发送与对账边界（§271）
 

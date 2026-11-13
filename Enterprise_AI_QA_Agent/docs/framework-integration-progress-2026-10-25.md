@@ -15105,3 +15105,42 @@ pytest内只读probe实际前后相同：16份源码／测试hash、全部public
 ### §300 提交后闭环
 
 本步9个相关文件实际提交`eb1c1c2e3`（`【feat】绑定原操作身份补偿Memory副本`）。提交前status、cached diff-check、精确九文件清单与diff已复核；原v3草稿和所有诊断未暂存。提交后`.codex-logs/d300/post_commit.py`实际exit0，16份源码／测试hash与370项运行前一致，HEAD归档文本与测试源码对应（仅Git换行规范化）。当前只余原v3草稿与本地日志未提交，无推送／PR。本步收口不代表A3／全系统完成，后续继续并发补偿、持久分项查询／修复回执及v4其余出口；整体goal仍active，剩余全项目粗估4–8周有效开发与验收，环境／授权等待另计。
+
+## 301. A3／H06／§10.1–10.2：原Memory副本并发确认的单向复用
+
+上一goal轮完成§300实现／真实回归／提交，归类实质进展；本轮续接`eb1c1c2e3`／记录`c1f3f8b5a`，重新核实仅原v3草稿及诊断未提交，当前可用内存2643 MiB。复用已运行的真实PG／Redis，未启停服务／容器。范围限定原operation补偿的并发准入，不新增修复分支、锁层、调度器、schema或依赖，不把本步当作完整A3。
+
+先查原Memory `expected_receipt`比较与Case `PostgresTestCaseEmbeddingStore._record_replica_observation`／`test_concurrent_original_replica_repairs_commit_one_monotone_receipt`，以及Memory backfill独立CLI并发样本。参考位置 → 问题 → 本项目采用方式：Case原意图不变时复用已verified回执、Memory现有PG源行／回执锁和后像检查 → §300完整相等把合法intent→verified前进也误判漂移 → 在原receipt定义“相同或同一intent的确认”关系，原PG事务统一采用；只允许status／verified_at从未确认进入已确认，其余字段完整相同。已verified时间被改、状态倒退、intent_at改变仍拒绝；source／target／事务后像校验及唯一publisher不改变。复用确认新增安全结构化日志，不重写第一个verified_at，也不回退正式结果或调用provider／图。
+
+### §301 真实红测与最小修复
+
+三个真实交错窗口先执行：两调用都到确认边界后先提交一个、另一Store在原snapshot返回前确认、另一Store在Redis目标读取后确认。`.codex-logs/d301/concurrency-red.xml`实际 **3 failed／65 deselected／14.14秒**，均因`RuntimeError: Memory replica receipt changed before original-target repair`；第一个已有有效确认，原source／target／operation未漂移，旧完整相等错误拒绝后到者。包装器只同步故障窗口，PG／Redis及publisher均原真实链，不称生产现场自然故障。
+
+最小修复只改receipt关系方法与原PG比较／安全复用日志。三个完整模块`.codex-logs/d301/concurrency-first.xml`实际 **95 passed／106.29秒／exit0**，无skip／deselect。继续补独立spawn进程的真实CLI同一intent竞争、已verified时间改写／状态倒退／intent时间改变的拒绝，以及确认竞争不得升级只读目标观察等矩阵；终态后追加确切结果，不沿用§300的370或当前95替代当前最终源码验证。
+
+本步允许并发相同Redis upsert，继续由原revision CAS保护较新值，不宣称外部操作只执行一次；只读观察仍完整比较两次receipt，合法确认前进也只能报告unknown，不获得写权。持久逐次repair／query回执、旧unknown、更多服务重启／强杀／双制品／备份恢复、其它资源／Runner／供应商、完整A3及B/C/D/E/F／E3/E4仍保留。交付映射：v4 A3／H06／§10.1–10.2 → §301 → 原receipt关系／PG比较与复用日志、真实并发与负面样本、route-controls → 3红、95阶段绿及后续验证 → 待最终消费者／资源审计／commit。实现尚未提交；整体goal active，全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
+
+### §301 完整目标矩阵与独立进程竞争
+
+`.codex-logs/d301/concurrency-matrix.xml`实际 **100 passed／87.63秒／exit0**，对账73（原65＋本步8）／原副本8／Redis store19，无skip／deselect／warning。一个样本启动两个spawn独立进程，均沿真实CLI main／Runtime／Store／Redis读取同一intent后再释放执行，第二个确认等待第一个PG确认提交；两进程exit0且CLI报告同一operation，表内仍一条原件，后续独立CLI幂等读取匹配目标、不重写确认。子类仅在真实端口返回后设置同步门，不替换SQL／Redis效果或返回值；进程只操作fixture随机表／key／index，未启停任何服务。
+
+另三个负例实际改写PG JSON：intent时间随确认一起改变、已verified时间被改写、已verified倒退为intent，均在Redis I/O前拒绝且故障后原件与目标保持不变。真实目标读取后另一Store确认原intent时，诊断仍报告unknown／source_or_receipt_changed，验证新关系仅用于执行准入而非扩张只读证明。复用日志亦实际断言operation ID／verified状态。
+
+最终18完整消费者已带四live flags、16份源码hash及与§300一致的只读资源probe启动；最终终态／审计随后追加，不用100或§300的370替代。当前compileall、pip check、CLI --help及本轮diff-check均分别exit0；ruff／mypy仍未安装未运行，未升级依赖。
+
+### §301 最终消费者、资源审计与交付映射
+
+工作目录Agent_Server，实际解释器`E:/MiniConda3/envs/Agent/python.exe`；RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS实际均设1，PYTHONPATH为当前`.codex-logs/d301`与项目目录。实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_memory_vector_replica_reconciliation.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_observation_projection.py tests/test_framework_application_projection.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_live_compaction_ownership.py tests/test_redis_vector_store.py tests/test_redis_vector_store_runtime.py tests/test_live_redis_vector_activation.py tests/test_live_vector_rebuild_task_pipeline.py -q -rs --tb=short --junitxml=.codex-logs/d301/consumers.xml
+# 378 passed／719.27秒，exit0，无skip/deselect/warning
+```
+
+逐模块73／8／9／9／12／44／18／3／13／32／52／27／23／33／19／1／1／1；378包含前述100，不累计。新增8项使用真实PG／Redis，包含独立spawn进程CLI main和独立CLI重放，原消费者还含官方框架、固定SDK＋本地合成HTTP及原独立进程窗口；没有真实供应商／付费调用，未启停服务或容器。不升级为完整H01–H12／A3／E3/E4或正式Runner验收。
+
+设`$env:PYTHONPATH="$PWD"`后独立运行`.codex-logs/d301/verify.py`实际exit0：JUnit378／18模块无失败／跳过，16份源码／测试hash与运行前相同，全部public表名和FT索引清单前后相同，Memory副本表／测试触发器函数0；六类共享业务原件与未知Stream摘要在运行前后相同且与§300现场一致，v3草稿hash不变。只证明所列资源范围，不扩大为全库／全机零未知资源。诊断脚本／XML不提交。
+
+最终compileall、pip check（No broken requirements found）、CLI --help、本轮diff-check分别exit0；ruff／mypy未安装未运行，未安装依赖。代码只改原receipt单向关系和PG比较／复用日志，Runtime／CLI／Protocol／持久schema没有新增分支或字段；当前提交范围为两份源码、一份测试、两份文档，原v3草稿继续保留。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §301 → 真实并发误拒绝的三失败样本、单向确认关系与PG统一准入／日志、8个新样本及运维契约 → 3红、95／100阶段绿、最终378／16hash／资源审计 → 实现commit待回填。只收敛同一原件确认前进的误拒绝，不放宽不可变字段、source／target或只读稳定观察；持久逐次回执、旧unknown、更多服务重启／双制品／备份恢复、其它资源／Runner／供应商及完整A3／B/C/D/E/F／E3/E4仍待。整体goal继续active，全项目剩余粗估4–8周有效开发与验收，外部环境及授权等待另计。

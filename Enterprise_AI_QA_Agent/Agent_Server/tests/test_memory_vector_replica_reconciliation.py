@@ -825,3 +825,234 @@ async def test_replica_execute_rechecks_target_after_index_await_before_upsert(r
         await h.service.repair_vector_replica(operation_id)
     assert originals(h) == before and not await h.redis._client.exists(target.redis_key)
     assert not await h.redis._client.exists(target.redis_key.replace(source.id, "changed:" + source.id))
+
+
+@pytest.mark.asyncio
+async def test_concurrent_replica_repairs_reuse_one_original_confirmation(replica_target, monkeypatch, caplog):
+    from src.application.context.memory_runtime_service import MemoryRuntimeService
+
+    h = replica_target
+    caplog.set_level("INFO", logger="src.infrastructure.postgres_memory_vector_replica_operations")
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    original = await h.store.get_vector_replica_receipt(operation_id)
+    observe = h.store.record_vector_replica_observation
+    both_confirming, first_committed = asyncio.Event(), asyncio.Event()
+    entries, committed = [], []
+
+    async def serialize_competing_confirmations(*args, **kwargs):
+        if not kwargs["verified"]:
+            return await observe(*args, **kwargs)
+        entries.append(len(entries))
+        ordinal = len(entries)
+        if ordinal == 2:
+            both_confirming.set()
+        await asyncio.wait_for(both_confirming.wait(), 15)
+        if ordinal == 2:
+            await asyncio.wait_for(first_committed.wait(), 15)
+        result = await observe(*args, **kwargs)
+        committed.append(result)
+        if ordinal == 1:
+            first_committed.set()
+        return result
+
+    monkeypatch.setattr(h.store, "record_vector_replica_observation", serialize_competing_confirmations)
+    services = [MemoryRuntimeService(h.store, vector_store=h.redis) for _ in range(2)]
+    results = await asyncio.gather(*(service.repair_vector_replica(operation_id) for service in services),
+        return_exceptions=True)
+
+    assert not any(isinstance(result, BaseException) for result in results), [repr(result) for result in results]
+    assert len({result.replica_operation_id for result in results}) == 1
+    confirmed = await h.store.get_vector_replica_receipt(operation_id)
+    assert confirmed.original_intent() == original.original_intent() and confirmed.intent_at == original.intent_at
+    assert confirmed.status == "verified" and committed == [confirmed, confirmed]
+    assert any(record.getMessage() == "memory_vector_replica_confirmation_reused"
+        and record.operation_id == operation_id and record.receipt_status == "verified" for record in caplog.records)
+    assert await h.store.get_vector_record(source.id) == source
+    assert await h.redis._client.hget(target.redis_key, "embedding") == h.redis.pack_vector(source.embedding)
+    before = originals(h)
+    repeated = await asyncio.gather(*(service.repair_vector_replica(operation_id) for service in services))
+    assert all(not result.redis_write_attempted for result in repeated) and originals(h) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["snapshot", "target_read"])
+async def test_replica_repair_accepts_same_operation_confirmed_by_another_store(replica_target, monkeypatch, boundary):
+    from src.application.context.memory_runtime_service import MemoryRuntimeService
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    winner = MemoryRuntimeService(PostgresVectorMemoryStore(h.settings), vector_store=h.redis)
+    load, match = h.store.load_vector_replica_diagnostic, h.redis.matches_replica
+    finished = []
+
+    async def win():
+        # The winner uses its own PG store/transactions and the real publisher.
+        with monkeypatch.context() as isolated:
+            isolated.setattr(h.redis, "matches_replica", match)
+            result = await winner.repair_vector_replica(operation_id)
+        finished.append((result, await h.store.get_vector_replica_receipt(operation_id)))
+
+    async def snapshot_then_win(identity):
+        snapshot = await load(identity)
+        await win()
+        return snapshot
+
+    async def read_then_win(**kwargs):
+        matching = await match(**kwargs)
+        if not finished:
+            await win()
+        return matching
+
+    if boundary == "snapshot":
+        monkeypatch.setattr(h.store, "load_vector_replica_diagnostic", snapshot_then_win)
+    else:
+        monkeypatch.setattr(h.redis, "matches_replica", read_then_win)
+
+    result = await h.service.repair_vector_replica(operation_id)
+
+    assert result.replica_operation_id == operation_id
+    assert await h.store.get_vector_replica_receipt(operation_id) == finished[0][1]
+    assert await h.store.get_vector_record(source.id) == source
+    assert await h.redis._client.hget(target.redis_key, "embedding") == h.redis.pack_vector(source.embedding)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT count(*) AS total FROM {h.store._vector_replica_operations.table}")
+        assert cur.fetchone()["total"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mutation", ["intent_time", "verified_time", "status_regression"])
+async def test_replica_confirmation_forward_rule_still_rejects_rewritten_originals(replica_target, monkeypatch, mutation):
+    h = replica_target
+    verified = mutation != "intent_time"
+    source, target, operation_id = await prepared(h, verified=verified, version=h.version)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    original = snapshot.receipt
+    if mutation == "intent_time":
+        changed = original.model_copy(update={"status": "verified", "verified_at": original.intent_at,
+            "intent_at": original.intent_at + timedelta(seconds=1)})
+    elif mutation == "verified_time":
+        changed = original.model_copy(update={"verified_at": original.verified_at + timedelta(seconds=1)})
+    else:
+        changed = original.model_copy(update={"status": "intent_recorded", "verified_at": None})
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {h.store._vector_replica_operations.table} SET record=%s::jsonb WHERE replica_operation_id=%s",
+            (changed.model_dump_json(), operation_id))
+    before, redis_before = originals(h), await h.redis._client.hgetall(target.redis_key)
+
+    async def stale_snapshot(identity):
+        assert identity == operation_id
+        return snapshot
+
+    monkeypatch.setattr(h.store, "load_vector_replica_diagnostic", stale_snapshot)
+    with pytest.raises(RuntimeError, match="receipt changed"):
+        await h.service.repair_vector_replica(operation_id)
+
+    assert originals(h) == before and await h.store.get_vector_record(source.id) == source
+    assert await h.redis._client.hgetall(target.redis_key) == redis_before
+
+
+@pytest.mark.asyncio
+async def test_confirmation_race_does_not_upgrade_a_read_only_target_observation(replica_target, monkeypatch):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+    from src.schemas.memory_vector_replica import memory_vector_replica_metadata
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    await h.redis.upsert(entity="memory", embedding_version=h.version, point_id=source.id,
+        vector=source.embedding, metadata=memory_vector_replica_metadata(source), source_updated_at=source.updated_at)
+    match = h.redis.matches_replica
+    confirmations = []
+
+    async def read_then_confirm(**kwargs):
+        result = await match(**kwargs)
+        confirmations.append(await PostgresVectorMemoryStore(h.settings).record_vector_replica_observation(
+            source, target, verified=True))
+        return result
+
+    monkeypatch.setattr(h.redis, "matches_replica", read_then_confirm)
+    report = await MemoryVectorReplicaDiagnostics(h.store, h.redis).inspect(operation_id)
+
+    assert report.target_checked is True and report.target_status == "unknown"
+    assert report.reason_code == "source_or_receipt_changed" and report.automatic_replay_allowed is False
+    assert report.source.receipt_status == "intent_recorded" and report.source_recheck.receipt_status == "verified"
+    assert await h.store.get_vector_replica_receipt(operation_id) == confirmations[0]
+
+
+def competing_replica_cli_process(settings_data, operation_id, ordinal, ready, release, first_committed, results):
+    from contextlib import redirect_stdout, redirect_stderr
+    from io import StringIO
+    from src.core.config import Settings
+    from src.cli import reconcile_memory_vector_replica as command
+
+    class CoordinatedStore(PostgresVectorMemoryStore):
+        async def load_vector_replica_diagnostic(self, identity):
+            snapshot = await super().load_vector_replica_diagnostic(identity)
+            assert snapshot.receipt.status == "intent_recorded"
+            ready.set()
+            assert await asyncio.to_thread(release.wait, 30), "both CLI snapshots were not released"
+            return snapshot
+
+        async def record_vector_replica_observation(self, *args, **kwargs):
+            if kwargs["verified"] and ordinal == 1:
+                assert await asyncio.to_thread(first_committed.wait, 30), "the first CLI did not confirm"
+            receipt = await super().record_vector_replica_observation(*args, **kwargs)
+            if kwargs["verified"] and ordinal == 0:
+                first_committed.set()
+            return receipt
+
+    command.get_settings = lambda: Settings.model_validate(settings_data)
+    command.PostgresVectorMemoryStore = CoordinatedStore
+    sys.argv = ["reconcile_memory_vector_replica", "--operation-id", operation_id, "--execute"]
+    stdout, stderr = StringIO(), StringIO()
+    returncode = 1
+    try:
+        with redirect_stdout(stdout), redirect_stderr(stderr):
+            command.main()
+        returncode = 0
+    except SystemExit as exc:
+        returncode = exc.code
+    finally:
+        results.put((returncode, stdout.getvalue(), stderr.getvalue()))
+
+
+@pytest.mark.asyncio
+async def test_independent_competing_replica_clis_finish_one_original_receipt(replica_target):
+    import multiprocessing
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, verified=False, version=h.version)
+    original = await h.store.get_vector_replica_receipt(operation_id)
+    ctx = multiprocessing.get_context("spawn")
+    ready, release, first_committed, output = [ctx.Event(), ctx.Event()], ctx.Event(), ctx.Event(), ctx.Queue()
+    children = [ctx.Process(target=competing_replica_cli_process, args=(
+        h.settings.model_dump(mode="json"), operation_id, index, ready[index], release, first_committed, output,
+    )) for index in range(2)]
+    for child in children:
+        child.start()
+    try:
+        assert all(await asyncio.gather(*(asyncio.to_thread(event.wait, 30) for event in ready)))
+        release.set()
+        await asyncio.gather(*(asyncio.to_thread(child.join, 40) for child in children))
+        assert all(child.exitcode == 0 for child in children), [child.exitcode for child in children]
+        reports = [await asyncio.to_thread(output.get, True, 10) for _ in children]
+        assert all(code == 0 for code, _stdout, _stderr in reports), reports
+        assert all(json.loads(stdout)["replica_operation_id"] == operation_id for _code, stdout, _stderr in reports)
+        confirmed = await h.store.get_vector_replica_receipt(operation_id)
+        assert confirmed.status == "verified" and confirmed.original_intent() == original.original_intent()
+        assert confirmed.intent_at == original.intent_at and await h.store.get_vector_record(source.id) == source
+        assert await h.redis._client.hget(target.redis_key, "embedding") == h.redis.pack_vector(source.embedding)
+        before = originals(h)
+        replay = await cli(h, operation_id, execute=True)
+        assert replay.returncode == 0, (replay.stdout, replay.stderr)
+        assert json.loads(replay.stdout)["redis_write_attempted"] is False and originals(h) == before
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT count(*) AS total FROM {h.store._vector_replica_operations.table}")
+            assert cur.fetchone()["total"] == 1
+    finally:
+        for child in children:
+            if child.is_alive():
+                child.kill()
+            await asyncio.to_thread(child.join, 10)
+            child.close()
+        output.close()
+        output.join_thread()

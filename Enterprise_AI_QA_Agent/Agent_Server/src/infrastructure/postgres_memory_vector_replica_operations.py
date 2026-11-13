@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_parts, postgres_relation_sql
 from src.infrastructure.postgres_memory_evidence import evidence_table_exists, initialize_memory_evidence
@@ -12,6 +13,8 @@ from src.schemas.memory_vector_replica import (
     MemoryVectorReplicaDiagnosticSnapshot, memory_vector_source_sha256, memory_vector_replica_metadata,
 )
 from src.schemas.framework_approval import approval_value_hash
+
+LOGGER = logging.getLogger(__name__)
 
 
 class MemoryVectorReplicaSourceChanged(RuntimeError):
@@ -124,8 +127,10 @@ class PostgresMemoryVectorReplicaOperations:
         intent = MemoryVectorReplicaIntent.from_source(source, target)
         operation_id = approval_value_hash(intent.model_dump(mode="json"))
         original = self.read(cur, operation_id, lock=True)
-        if expected_receipt is not None and original != expected_receipt:
+        if expected_receipt is not None and (original is None
+            or not original.is_same_or_confirmation_of(expected_receipt)):
             raise RuntimeError("Memory replica receipt changed before original-target repair")
+        confirmation_reused = expected_receipt is not None and original != expected_receipt
         if original is not None and original.original_intent() != intent:
             raise ValueError("Memory replica target differs from its original durable intent")
         if original is None:
@@ -152,4 +157,9 @@ class PostgresMemoryVectorReplicaOperations:
             raise RuntimeError("Memory replica receipt postimage differs from its intended observation")
         if self.read_source(cur, source.id, lock=True) != source:
             raise MemoryVectorReplicaSourceChanged("Memory replica source changed during receipt observation")
+        if confirmation_reused:
+            LOGGER.info("memory_vector_replica_confirmation_reused", extra={
+                "operation_id": observed.replica_operation_id, "receipt_status": observed.status,
+                "automatic_replay": False,
+            })
         return observed
