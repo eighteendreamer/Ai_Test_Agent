@@ -15239,3 +15239,9 @@ CLI新增互斥--record-target-query／--read-target-query；默认及原--check
 修正后目标样本实际 **1 passed／110 deselected／12.73秒**；三个完整模块`test_memory_vector_replica_reconciliation.py`／`test_memory_vector_replica.py`／`test_redis_vector_store.py`实际 **138 passed／144.62秒／exit0**，无skip／deselect。既有消费者覆盖同源码`415 passed`来自§303且本步没有生产源码变化；本轮只新增回执ACK窗口测试，无需声称重新执行18模块。资源核验实际逐项确认全部public表、FT索引、测试函数和共享原件摘要与§303运行后相同；原fixture清理其随机索引／key／PG表。本步仅测试与进度文档变更。
 
 交付映射：v4 A3／H06／§10.1–10.2 → §304 → 稳定repair ID、既有PG terminal lookup／CLI回放、单一真实ACK丢失样本 → 1测试预期失败、1目标绿、三模块138绿 → 清理审计／diff／单测试commit待回填。更广的host crash、completed结果PG事务内部强杀、备份恢复、存量unknown与其他A3资源／Runner及全系统其它阶段仍待；整体goal保持active，全项目粗估4–8周有效开发与验收，环境／授权等待另计。
+
+### §304 提交后闭环
+
+本步2个相关文件实际提交`79667367f`（`【test】验证Memory repair结果ACK丢失恢复`）。提交前仅repair ACK回归与原实施记录进入暂存，cached diff-check／精确名单通过；原v3草稿及诊断排除。未修改生产源码，因此§303提交后19份源码一致证据继续适用；新增测试真实跑过并验证fixture恢复。未推送／建PR。
+
+该窗口已有窄验证，不代表repair PG结果事务内部强杀、服务宿主崩溃、备份恢复或完整A3已验收。全goal继续active，剩余全项目粗估4–8周有效开发与验收，外部环境／授权等待另计。
