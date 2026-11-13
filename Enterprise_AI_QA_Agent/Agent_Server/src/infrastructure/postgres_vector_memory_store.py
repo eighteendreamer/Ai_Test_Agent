@@ -22,6 +22,7 @@ from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_memory_embedding_operations import PostgresMemoryEmbeddingOperations
 from src.infrastructure.postgres_memory_vector_replica_operations import PostgresMemoryVectorReplicaOperations
+from src.infrastructure.postgres_memory_vector_replica_queries import PostgresMemoryVectorReplicaQueries
 from src.infrastructure.postgres_page_memory_projections import PostgresPageMemoryProjections
 from src.infrastructure.storage_utils import ensure_utc_datetime, recent_day_buckets
 from src.runtime.store import ContinuationLeaseLostError
@@ -48,6 +49,7 @@ class PostgresVectorMemoryStore:
         self._backend = "postgres_pgvector"
         self._embedding_operations = PostgresMemoryEmbeddingOperations(settings)
         self._vector_replica_operations = PostgresMemoryVectorReplicaOperations(settings)
+        self._vector_replica_queries = PostgresMemoryVectorReplicaQueries(settings, self._vector_replica_operations)
         self._page_projections = PostgresPageMemoryProjections(settings, self._embedding_operations)
 
     @property
@@ -241,6 +243,37 @@ class PostgresVectorMemoryStore:
             "reason_code": report.reason_code, "automatic_replay": False,
         })
         return snapshot
+
+    async def _vector_query_transaction(self, operation_id, query_id, action, *, phase, read_only=False):
+        def run():
+            with self._connect() as conn, conn.cursor() as cur:
+                if read_only:
+                    cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                return action(cur)
+        try:
+            result = await asyncio.to_thread(run)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_vector_replica_target_query_unconfirmed", extra={
+                "operation_id": operation_id, "query_id": query_id, "error_type": type(exc).__name__,
+                "phase": phase, "automatic_replay": False,
+            })
+            raise
+        LOGGER.info("memory_vector_replica_target_query_store_observed", extra={
+            "operation_id": operation_id, "query_id": query_id, "phase": phase, "automatic_replay": False,
+        })
+        return result
+
+    async def get_vector_replica_target_query(self, operation_id, query_id):
+        return await self._vector_query_transaction(operation_id, query_id,
+            lambda cur: self._vector_replica_queries.read(cur, operation_id, query_id), phase="read", read_only=True)
+
+    async def begin_vector_replica_target_query(self, snapshot, query_id):
+        return await self._vector_query_transaction(snapshot.observation.replica_operation_id, query_id,
+            lambda cur: self._vector_replica_queries.begin(cur, snapshot, query_id), phase="begin")
+
+    async def record_vector_replica_target_query(self, pending, observation):
+        return await self._vector_query_transaction(pending.replica_operation_id, pending.query_id,
+            lambda cur: self._vector_replica_queries.finish(cur, pending, observation), phase="record")
 
     def _vector_inventory_sync(self, embedding_version: str) -> dict[int, int]:
         with self._connect() as conn:

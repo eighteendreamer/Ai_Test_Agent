@@ -12,6 +12,7 @@ import pytest
 import pytest_asyncio
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_identifiers import derived_postgres_table
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
 from src.infrastructure.redis_vector_store import RedisVectorStore
 from src.schemas.memory import MemoryWriteRequest
@@ -136,14 +137,20 @@ async def test_replica_diagnosis_separates_historical_confirmation_from_current_
     assert originals(h) == before
 
 
-async def cli(h, operation_id, *, check_target=False, execute=False):
+async def cli(h, operation_id, *, check_target=False, execute=False, record_query=None, read_query=None, redis_url=None):
     env = maintenance_environment(h)
-    env["DATABASE__REDIS_URL"] = h.settings.database.redis_url if check_target or execute else "redis://127.0.0.1:1/0"
+    env["DATABASE__REDIS_URL"] = h.settings.database.redis_url if check_target or execute or record_query else "redis://127.0.0.1:1/0"
+    if redis_url is not None:
+        env["DATABASE__REDIS_URL"] = redis_url
     command = [sys.executable, "-m", "src.cli.reconcile_memory_vector_replica", "--operation-id", operation_id]
     if check_target:
         command.append("--check-target")
     if execute:
         command.append("--execute")
+    if record_query:
+        command.extend(["--record-target-query", record_query])
+    if read_query:
+        command.extend(["--read-target-query", read_query])
     return await asyncio.to_thread(subprocess.run,
         command,
         env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -221,6 +228,7 @@ async def replica_target(memory_backfill):
         await h.redis.close()
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(f"DROP TABLE IF EXISTS {h.store._vector_replica_operations.table}")
+            cur.execute(f"DROP TABLE IF EXISTS {derived_postgres_table(h.settings.database.postgres_memory_table, 'vec_queries')}")
 
 
 @pytest.mark.asyncio
@@ -1056,3 +1064,358 @@ async def test_independent_competing_replica_clis_finish_one_original_receipt(re
             child.close()
         output.close()
         output.join_thread()
+
+
+@pytest.mark.asyncio
+async def test_recorded_target_query_cli_preserves_history_without_changing_replica(replica_target):
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version)
+    before, redis_before = originals(h), await h.redis._client.hgetall(target.redis_key)
+    query_id = "query-" + h.version
+
+    process = await cli(h, operation_id, record_query=query_id)
+
+    assert process.returncode == 0, (process.stdout, process.stderr)
+    record = json.loads(process.stdout)
+    assert record["query_id"] == query_id and record["status"] == "recorded"
+    assert record["scope"] == "memory_vector_replica_target_query_only"
+    assert record["observation"]["target_status"] == "matching" and record["automatic_replay_allowed"] is False
+    assert originals(h) == before and await h.redis._client.hgetall(target.redis_key) == redis_before
+    assert "private-" not in process.stdout + process.stderr and "redis_key" not in process.stdout
+    await h.redis._client.delete(target.redis_key)
+    history = await cli(h, operation_id, read_query=query_id)
+    assert history.returncode == 0, (history.stdout, history.stderr)
+    assert json.loads(history.stdout)["query"] == record
+    assert not await h.redis._client.exists(target.redis_key) and await h.store.get_vector_record(source.id) == source
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+async def test_target_query_read_failure_keeps_original_request_without_redis_replay(replica_target, monkeypatch, error):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    before = originals(h)
+    match, reads = h.redis.matches_replica, []
+    query_id = "pending-" + h.version
+
+    async def read_but_result_lost(**kwargs):
+        reads.append(await match(**kwargs))
+        raise error("private-target-observation-lost")
+
+    monkeypatch.setattr(h.redis, "matches_replica", read_but_result_lost)
+    with pytest.raises(error, match="observation-lost"):
+        await MemoryVectorReplicaDiagnostics(h.store, h.redis).record_query(operation_id, query_id)
+    pending = await h.store.get_vector_replica_target_query(operation_id, query_id)
+    assert pending.status == "requested" and pending.observation is None and pending.recorded_at is None
+    repeated = await MemoryVectorReplicaDiagnostics(PostgresVectorMemoryStore(h.settings), h.redis).record_query(
+        operation_id, query_id)
+    assert repeated == pending and reads == [True]
+    assert originals(h) == before and await h.redis._client.exists(target.redis_key)
+
+
+def query_rows(h):
+    table = derived_postgres_table(h.settings.database.postgres_memory_table, "vec_queries")
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute("SELECT to_regclass(%s) AS relation", (table,))
+        if cur.fetchone()["relation"] is None:
+            return None
+        cur.execute(f"SELECT to_jsonb(r) AS record FROM {table} r ORDER BY 1")
+        return cur.fetchall()
+
+
+@pytest.mark.asyncio
+async def test_target_query_lookup_of_missing_store_never_initializes_it(memory_backfill):
+    h = memory_backfill
+    before = originals(h)
+    process = await cli(h, "unrecorded", read_query="unrecorded")
+    assert process.returncode == 0, (process.stdout, process.stderr)
+    report = json.loads(process.stdout)
+    assert report["scope"] == "memory_vector_replica_target_query_history_only" and report["query"] is None
+    assert originals(h) == before and query_rows(h) is None
+
+
+@pytest.mark.asyncio
+async def test_competing_same_query_id_only_dispatches_one_real_redis_read(replica_target, monkeypatch):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, _target, operation_id = await prepared(h, version=h.version)
+    match, reads = h.redis.matches_replica, []
+
+    async def counted(**kwargs):
+        result = await match(**kwargs)
+        reads.append(result)
+        return result
+
+    monkeypatch.setattr(h.redis, "matches_replica", counted)
+    services = [MemoryVectorReplicaDiagnostics(PostgresVectorMemoryStore(h.settings), h.redis) for _ in range(2)]
+    results = await asyncio.gather(*(service.record_query(operation_id, "competing") for service in services))
+    final = await h.store.get_vector_replica_target_query(operation_id, "competing")
+    assert final.status == "recorded" and final.observation.target_status == "matching" and reads == [True]
+    assert all(result.query_id == final.query_id and result.request == final.request for result in results)
+    assert len(query_rows(h)) == 1
+
+
+@pytest.mark.asyncio
+async def test_target_query_result_is_immutable_and_bound_to_its_operation(replica_target):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, _target, operation_id = await prepared(h, version=h.version)
+    result = await MemoryVectorReplicaDiagnostics(h.store, h.redis).record_query(operation_id, "immutable")
+    pending = result.model_copy(update={"status": "requested", "observation": None, "recorded_at": None})
+    before = query_rows(h)
+    assert await h.store.record_vector_replica_target_query(pending, result.observation) == result
+    changed = result.observation.model_copy(update={"target_status": "not_matching", "reason_code": "target_not_matching"})
+    with pytest.raises(ValueError, match="immutable"):
+        await h.store.record_vector_replica_target_query(pending, changed)
+    with pytest.raises(ValueError, match="different operation"):
+        await h.store.get_vector_replica_target_query("another-operation", result.query_id)
+    assert query_rows(h) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["begin", "finish"])
+@pytest.mark.parametrize("mutation", ["query", "source", "receipt"])
+async def test_target_query_transactions_reject_changed_postimages(replica_target, boundary, mutation):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, _target, operation_id = await prepared(h, version=h.version)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    pending, created = await h.store.begin_vector_replica_target_query(snapshot, "seed")
+    assert created
+    observation = await MemoryVectorReplicaDiagnostics(h.store, h.redis)._inspect(operation_id, snapshot=snapshot)
+    table = h.store._vector_replica_queries.table
+    function = h.settings.database.postgres_memory_table + "_replica_fault"
+    event = "INSERT" if boundary == "begin" else "UPDATE"
+    if mutation == "query":
+        timing, body = "BEFORE", "NEW.record=jsonb_set(NEW.record,'{schema_version}','2'::jsonb);"
+    elif mutation == "source":
+        timing, body = "AFTER", (f"UPDATE {h.settings.database.postgres_memory_table} "
+            "SET metadata=jsonb_set(metadata,'{environment}','\"query-trigger\"'::jsonb);")
+    else:
+        timing, body = "AFTER", (f"UPDATE {h.store._vector_replica_operations.table} SET record="
+            "jsonb_set(jsonb_set(record,'{status}','\"intent_recorded\"'::jsonb),'{verified_at}','null'::jsonb);")
+    before, queries_before = originals(h), query_rows(h)
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$ "
+                f"BEGIN {body} RETURN NEW; END $$")
+            cur.execute(f"CREATE TRIGGER query_fault {timing} {event} ON {table} "
+                f"FOR EACH ROW EXECUTE FUNCTION {function}()")
+        with pytest.raises((ValueError, RuntimeError)):
+            if boundary == "begin":
+                await h.store.begin_vector_replica_target_query(snapshot, "fault")
+            else:
+                await h.store.record_vector_replica_target_query(pending, observation)
+        assert originals(h) == before and query_rows(h) == queries_before
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TRIGGER IF EXISTS query_fault ON {table}")
+            cur.execute(f"DROP FUNCTION IF EXISTS {function}()")
+
+
+@pytest.mark.asyncio
+async def test_recorded_query_commit_ack_loss_reuses_history_without_contacting_redis(replica_target, monkeypatch):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, _target, operation_id = await prepared(h, version=h.version)
+    record = h.store.record_vector_replica_target_query
+
+    async def saved_then_ack_lost(*args):
+        await record(*args)
+        raise ConnectionError("private-query-commit-ack-lost")
+
+    monkeypatch.setattr(h.store, "record_vector_replica_target_query", saved_then_ack_lost)
+    with pytest.raises(ConnectionError, match="ack-lost"):
+        await MemoryVectorReplicaDiagnostics(h.store, h.redis).record_query(operation_id, "ack-lost")
+    saved = await h.store.get_vector_replica_target_query(operation_id, "ack-lost")
+    assert saved.status == "recorded" and saved.observation.target_status == "matching"
+    replay = await cli(h, operation_id, record_query="ack-lost", redis_url="redis://127.0.0.1:1/0")
+    assert replay.returncode == 0, (replay.stdout, replay.stderr)
+    assert json.loads(replay.stdout) == saved.model_dump(mode="json")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["request_committed", "observation_read"])
+async def test_target_query_process_exit_keeps_pending_history_without_redis_replay(replica_target, boundary):
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    before, redis_before = originals(h), await h.redis._client.hgetall(target.redis_key)
+    program = '''
+import asyncio, os, sys
+from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+from src.core.config import get_settings
+from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
+from src.infrastructure.redis_vector_store import RedisVectorStore
+class CrashStore(PostgresVectorMemoryStore):
+    async def begin_vector_replica_target_query(self, *args):
+        result = await super().begin_vector_replica_target_query(*args)
+        if sys.argv[2] == "request_committed": os._exit(74)
+        return result
+class CrashVector(RedisVectorStore):
+    async def matches_replica(self, **kwargs):
+        result = await super().matches_replica(**kwargs)
+        if sys.argv[2] == "observation_read": os._exit(74)
+        return result
+async def run():
+    settings = get_settings()
+    await MemoryVectorReplicaDiagnostics(CrashStore(settings), CrashVector(settings.database.redis_url)).record_query(sys.argv[1], "crash-query")
+    raise AssertionError("fault boundary was not reached")
+asyncio.run(run())
+'''
+    env = maintenance_environment(h)
+    process = await asyncio.to_thread(subprocess.run, [sys.executable, "-c", program, operation_id, boundary],
+        env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert process.returncode == 74, (process.stdout, process.stderr)
+    pending = await h.store.get_vector_replica_target_query(operation_id, "crash-query")
+    assert pending.status == "requested" and pending.observation is None
+    replay = await cli(h, operation_id, record_query="crash-query", redis_url="redis://127.0.0.1:1/0")
+    assert replay.returncode == 0, (replay.stdout, replay.stderr)
+    assert json.loads(replay.stdout) == pending.model_dump(mode="json")
+    assert originals(h) == before and await h.redis._client.hgetall(target.redis_key) == redis_before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault,expected", [("intent", "matching"), ("missing_key", "not_matching"),
+    ("identity", "identity_mismatch"), ("source_race", "unknown")])
+async def test_persisted_target_query_keeps_bounded_observation_semantics(replica_target, monkeypatch, fault, expected):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+    from src.schemas.memory_vector_replica import memory_vector_replica_metadata
+
+    h = replica_target
+    source, target, operation_id = await prepared(h, version=h.version, verified=fault != "intent")
+    if fault == "intent":
+        await h.redis.upsert(entity="memory", embedding_version=h.version, point_id=source.id,
+            vector=source.embedding, metadata=memory_vector_replica_metadata(source), source_updated_at=source.updated_at)
+    elif fault == "missing_key":
+        await h.redis._client.delete(target.redis_key)
+    before = originals(h)
+    if fault == "identity":
+        prefix = h.redis.prefix
+        monkeypatch.setattr(h.redis, "prefix", lambda entity, version: prefix(entity, version) + "changed:")
+    elif fault == "source_race":
+        match = h.redis.matches_replica
+
+        async def read_then_drift(**kwargs):
+            result = await match(**kwargs)
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"UPDATE {h.settings.database.postgres_memory_table} SET stale=TRUE WHERE id=%s", (source.id,))
+            return result
+
+        monkeypatch.setattr(h.redis, "matches_replica", read_then_drift)
+    record = await MemoryVectorReplicaDiagnostics(h.store, h.redis).record_query(operation_id, "bounded")
+    assert record.status == "recorded" and record.observation.target_status == expected
+    assert record.automatic_replay_allowed is False
+    if fault != "source_race":
+        assert originals(h) == before
+    else:
+        assert (await h.store.get_vector_record(source.id)).stale is True
+    if fault == "intent":
+        assert (await h.store.get_vector_replica_receipt(operation_id)).status == "intent_recorded"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["memory_id", "source_updated_at", "receipt_status"])
+async def test_target_query_rejects_snapshot_fields_unbound_to_original(replica_target, field):
+    from dataclasses import replace
+
+    h = replica_target
+    _source, _target, operation_id = await prepared(h, version=h.version)
+    snapshot = await h.store.load_vector_replica_diagnostic(operation_id)
+    values = {"memory_id": "foreign-memory", "source_updated_at": snapshot.source.updated_at + timedelta(seconds=1),
+        "receipt_status": "intent_recorded"}
+    changed = replace(snapshot, observation=snapshot.observation.model_copy(update={field: values[field]}))
+    before = originals(h)
+    with pytest.raises(ValueError, match="snapshot"):
+        await h.store.begin_vector_replica_target_query(changed, "unbound")
+    assert originals(h) == before and query_rows(h) is None
+
+
+@pytest.mark.asyncio
+async def test_target_query_history_survives_loss_of_original_stores_and_target(replica_target):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, target, operation_id = await prepared(h, version=h.version)
+    record = await MemoryVectorReplicaDiagnostics(h.store, h.redis).record_query(operation_id, "history")
+    await h.redis._client.delete(target.redis_key)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"DROP TABLE {h.store._vector_replica_operations.table}")
+        cur.execute(f"DROP TABLE {h.settings.database.postgres_memory_table}")
+    before, queries_before = originals(h), query_rows(h)
+
+    history = await cli(h, operation_id, read_query="history")
+
+    assert history.returncode == 0, (history.stdout, history.stderr)
+    report = json.loads(history.stdout)
+    assert report["scope"] == "memory_vector_replica_target_query_history_only"
+    assert report["query"] == record.model_dump(mode="json")
+    assert originals(h) == before and query_rows(h) == queries_before
+    assert not await h.redis._client.exists(target.redis_key)
+
+
+@pytest.mark.asyncio
+async def test_unreachable_original_target_query_records_unavailable_without_confirming_intent(replica_target):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    source, _target, _operation_id = await prepared(h, version=h.version)
+    unreachable = RedisVectorStore("redis://127.0.0.1:1/0", socket_timeout_seconds=0.2)
+    try:
+        target = unreachable.memory_replica_target(source)
+        receipt = await h.store.record_vector_replica_observation(source, target, verified=False)
+        before = originals(h)
+        record = await MemoryVectorReplicaDiagnostics(h.store, unreachable).record_query(
+            receipt.replica_operation_id, "unavailable")
+        assert record.status == "recorded" and record.observation.target_status == "unavailable"
+        assert record.observation.error_type in {"ConnectionError", "TimeoutError"}
+        assert record.observation.target_checked is False and originals(h) == before
+    finally:
+        await unreachable.close()
+
+
+@pytest.mark.asyncio
+async def test_unproven_source_never_initializes_a_query_or_contacts_redis(replica_target, monkeypatch):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    source, _target, operation_id = await prepared(h, version=h.version)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {h.settings.database.postgres_memory_table} SET stale=TRUE WHERE id=%s", (source.id,))
+    before = originals(h)
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("unproven source must not contact Redis")
+
+    with monkeypatch.context() as guard:
+        guard.setattr(h.redis._client, "execute_command", forbidden)
+        with pytest.raises(ValueError, match="original verified source"):
+            await MemoryVectorReplicaDiagnostics(h.store, h.redis).record_query(operation_id, "unproven")
+    assert originals(h) == before and query_rows(h) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["version", "index"])
+async def test_query_history_rejects_incompatible_or_misindexed_originals(replica_target, fault):
+    from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
+
+    h = replica_target
+    _source, _target, operation_id = await prepared(h, version=h.version)
+    await MemoryVectorReplicaDiagnostics(h.store, h.redis).record_query(operation_id, "corrupted")
+    assignment = {"version": "record=jsonb_set(record,'{schema_version}','2'::jsonb)",
+        "index": "replica_operation_id=repeat('f',64)"}[fault]
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {h.store._vector_replica_queries.table} SET {assignment} WHERE query_id='corrupted'")
+    before, queries_before = originals(h), query_rows(h)
+
+    process = await cli(h, operation_id, read_query="corrupted")
+
+    assert process.returncode == 1 and process.stdout == ""
+    assert "error_type=" in process.stderr and "Traceback" not in process.stderr
+    assert "private-" not in process.stderr
+    assert originals(h) == before and query_rows(h) == queries_before

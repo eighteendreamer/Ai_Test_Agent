@@ -30,8 +30,39 @@ class MemoryVectorReplicaDiagnostics:
         })
         return report
 
-    async def _inspect(self, operation_id):
-        snapshot = await self._memory.load_vector_replica_diagnostic(operation_id)
+    async def record_query(self, operation_id, query_id):
+        try:
+            existing = await self._memory.get_vector_replica_target_query(operation_id, query_id)
+            if existing is not None:
+                LOGGER.info("memory_vector_replica_target_query_reused", extra={
+                    "operation_id": operation_id, "query_id": query_id, "status": existing.status,
+                    "automatic_replay": False,
+                })
+                return existing
+            snapshot = await self._memory.load_vector_replica_diagnostic(operation_id)
+            pending, may_read = await self._memory.begin_vector_replica_target_query(snapshot, query_id)
+            LOGGER.info("memory_vector_replica_target_query_requested", extra={
+                "operation_id": operation_id, "query_id": query_id, "may_read": may_read, "automatic_replay": False,
+            })
+            if not may_read:
+                return pending
+            observation = await self._inspect(operation_id, snapshot=snapshot)
+            recorded = await self._memory.record_vector_replica_target_query(pending, observation)
+        except (Exception, asyncio.CancelledError) as exc:
+            LOGGER.warning("memory_vector_replica_target_query_failed", extra={
+                "operation_id": operation_id, "query_id": query_id, "error_type": type(exc).__name__,
+                "automatic_replay": False,
+            })
+            raise
+        LOGGER.info("memory_vector_replica_target_query_recorded", extra={
+            "operation_id": operation_id, "query_id": query_id, "status": observation.target_status,
+            "automatic_replay": False,
+        })
+        return recorded
+
+    async def _inspect(self, operation_id, *, snapshot=None):
+        if snapshot is None:
+            snapshot = await self._memory.load_vector_replica_diagnostic(operation_id)
         observation, receipt, source = snapshot.observation, snapshot.receipt, snapshot.source
         if (receipt is None or source is None
             or observation.reason_code not in {"intent_unconfirmed", "receipt_source_verified"}):

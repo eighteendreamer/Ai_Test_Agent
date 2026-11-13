@@ -13,6 +13,7 @@ from src.schemas.page_memory_projection import PageMemoryIntent, PreparedPageMem
 from src.schemas.memory_vector_replica import (
     MemoryVectorReplicaReceipt, MemoryVectorReplicaTarget, MemoryVectorReplicaReconciliation,
     MemoryVectorReplicaDiagnosticSnapshot,
+    MemoryVectorReplicaTargetQueryRecord, MemoryVectorReplicaTargetObservation,
 )
 
 
@@ -62,6 +63,15 @@ class MemoryStoreProtocol(Protocol):
     async def reconcile_vector_replica(self, operation_id: str) -> MemoryVectorReplicaReconciliation: ...
 
     async def load_vector_replica_diagnostic(self, operation_id: str) -> MemoryVectorReplicaDiagnosticSnapshot: ...
+
+    async def get_vector_replica_target_query(self, operation_id: str,
+        query_id: str) -> MemoryVectorReplicaTargetQueryRecord | None: ...
+
+    async def begin_vector_replica_target_query(self, snapshot: MemoryVectorReplicaDiagnosticSnapshot,
+        query_id: str) -> tuple[MemoryVectorReplicaTargetQueryRecord, bool]: ...
+
+    async def record_vector_replica_target_query(self, pending: MemoryVectorReplicaTargetQueryRecord,
+        observation: MemoryVectorReplicaTargetObservation) -> MemoryVectorReplicaTargetQueryRecord: ...
 
     async def count_documents(self, request: MemorySearchRequest) -> int: ...
 

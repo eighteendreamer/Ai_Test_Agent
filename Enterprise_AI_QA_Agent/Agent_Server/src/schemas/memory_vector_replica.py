@@ -172,3 +172,73 @@ class MemoryVectorReplicaRepairResult(BaseModel):
     redis_write_attempted: bool
     receipt_status: Literal["verified"] = "verified"
     automatic_replay_allowed: Literal[False] = False
+
+
+class MemoryVectorReplicaTargetQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_observation: MemoryVectorReplicaReconciliation
+    receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    target_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def require_source_proof(self):
+        if (self.source_observation.reason_code not in {"intent_unconfirmed", "receipt_source_verified"}
+            or not self.source_observation.source_matches or self.source_observation.memory_id is None):
+            raise ValueError("Memory target query request has no original source proof")
+        return self
+
+    @classmethod
+    def from_snapshot(cls, snapshot):
+        if (snapshot.receipt is None or snapshot.source is None
+            or snapshot.observation.reason_code not in {"intent_unconfirmed", "receipt_source_verified"}):
+            raise ValueError("Memory target query requires its original verified source")
+        original, observed = snapshot.receipt, snapshot.observation
+        if (MemoryVectorReplicaIntent.from_source(snapshot.source, original.target) != original.original_intent()
+            or (observed.replica_operation_id, observed.memory_id, observed.source_updated_at,
+                observed.embedding_version, observed.receipt_status, observed.historical_verified, observed.verified_at)
+            != (original.replica_operation_id, original.memory_id, original.source_updated_at,
+                original.embedding_version, original.status, original.status == "verified", original.verified_at)):
+            raise ValueError("Memory target query snapshot differs from its original source or receipt")
+        return cls(source_observation=snapshot.observation,
+            receipt_sha256=approval_value_hash(snapshot.receipt.model_dump(mode="json")),
+            source_sha256=memory_vector_source_sha256(snapshot.source),
+            target_sha256=approval_value_hash(snapshot.receipt.target.model_dump(mode="json")))
+
+
+class MemoryVectorReplicaTargetQueryRecord(BaseModel):
+    """Durable bounded observation; a pending request never permits replay."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: int = Field(strict=True, ge=1, le=1)
+    scope: Literal["memory_vector_replica_target_query_only"] = "memory_vector_replica_target_query_only"
+    query_id: str = Field(min_length=1, max_length=128)
+    replica_operation_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    request: MemoryVectorReplicaTargetQueryRequest
+    requested_at: datetime
+    status: Literal["requested", "recorded"]
+    observation: MemoryVectorReplicaTargetObservation | None = None
+    recorded_at: datetime | None = None
+    automatic_replay_allowed: Literal[False] = False
+
+    @model_validator(mode="after")
+    def require_original_query(self):
+        if self.replica_operation_id != self.request.source_observation.replica_operation_id:
+            raise ValueError("Memory target query differs from its original operation")
+        completed = self.status == "recorded"
+        if completed != (self.observation is not None) or completed != (self.recorded_at is not None):
+            raise ValueError("Memory target query status has no matching result")
+        if self.observation is not None and self.observation.source != self.request.source_observation:
+            raise ValueError("Memory target query result differs from its frozen source observation")
+        return self
+
+
+class MemoryVectorReplicaTargetQueryLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    scope: Literal["memory_vector_replica_target_query_history_only"] = "memory_vector_replica_target_query_history_only"
+    replica_operation_id: str
+    query_id: str
+    query: MemoryVectorReplicaTargetQueryRecord | None
+    automatic_replay_allowed: Literal[False] = False

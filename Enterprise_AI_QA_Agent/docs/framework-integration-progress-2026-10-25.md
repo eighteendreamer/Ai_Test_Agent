@@ -15148,3 +15148,44 @@ pytest内只读probe实际前后相同：16份源码／测试hash、全部public
 ### §301 提交后闭环
 
 本步5个相关文件实际提交`c8920812c`（`【fix】复用Memory副本并发提交的同一确认`）。提交前status、cached diff-check及精确五文件清单／diff已核对；提交后`.codex-logs/d301/post_commit.py`实际exit0，16份源码／测试hash与378项运行前一致，HEAD归档文本与测试源码对应（仅Git换行规范化）。原v3草稿和全部诊断未暂存，仍保留未提交；未推送／建PR。后续继续持久分项事实与v4其余未验收出口，不能将本轮并发契约收敛当作完整A3或全系统完成；整体goal保持active，剩余全项目粗估4–8周有效开发与验收，环境／授权等待另计。
+
+## 302. A3／H06／§10.1–10.2：原Memory目标查询的持久请求与结果
+
+上一goal轮§301已实质修复、验证并提交；本轮续接`c8920812c`／记录`f0d22bcff`，重新核Git仅原v3草稿与诊断未提交。开始前当前可用内存2175 MiB，复用既有PG／Redis，不启停服务／容器。§299当前目标观察仅在内存返回，进程在读取或返回前退出会丢失本次范围／结果；本步补可追踪查询事实，不把它升级为修复权限或全系统完成。
+
+参考位置 → 问题 → 本项目采用方式：`PostgresResourceCleanupStore.begin_target_query/finish_target_query`的请求先提交／结果另提交与事务后像检查、`initialize_memory_evidence`既有短事务DDL锁、原Memory diagnostics唯一读取规则 → 无持久query身份，无法区分原查询结果与新查现场，且不能重复派发未知请求 → 新PG Memory relation派生vec_queries journal只记录稳定query ID、原operation、安全初始PG观察、原receipt／source／target摘要及最终有界观察。显式记录时begin提交requested，再复用原_inspect；record另事务保存结果。source／receipt锁内复核、请求／结果后像及同事务权威原件复核沿现有机制，不加调度器、恢复writer或fallback。
+
+CLI新增互斥--record-target-query／--read-target-query；默认及原--check-target／--execute不扩权。历史端口PG只读且不建表，即使原Memory／副本journal／目标已失仍只输出历史wrapper；requested不会被当成尚未派发，同一ID只返回旧请求／结果，不重读Redis。只有显式新请求才初始化派生表；不升级依赖、不启生产路由，不写Redis、不触发embedding／图。历史只存安全摘要及观察，不具备原向量／正文恢复材料，也不是持久repair准入。
+
+### §302 TDD与阶段结果
+
+两条新契约先真实运行：独立CLI记录并只读取回历史、真实Redis读取后程序异常留下requested且同ID不重查。`.codex-logs/d302/query-red.xml`实际 **2 failed／73 deselected／18.51秒**，旧CLI不识别选项及diagnostics无record_query入口，属于新行为缺失。最小实现后三个完整模块`.codex-logs/d302/query-first.xml`实际 **102 passed／111.08秒**。
+
+扩展begin／record × query／source／receipt六种真实SQL触发器，验证事务拒绝并回滚；同ID并发只有一次实际Redis读取、结果不可变和operation绑定、PG已提交但ACK丢失、独立进程在请求提交后／目标读取后os._exit(74)，以及intent／缺key／身份不符／读取中source漂移等窗口。`.codex-logs/d302/query-matrix.xml`实际 **118 passed／113.55秒／exit0**，无skip／deselect。包装器只注入故障，SQL／Redis与原诊断读取均实际执行；两个独立退出窗口之后用不可达Redis配置重建CLI，同ID仍返回原pending历史，原副本和目标不被改写。
+
+补查快照绑定时捕获本步草稿缺口：新端口仅核原receipt／source对象，却未把展示快照的Memory ID、revision、receipt状态绑定到原件。三种真实PG新请求负例`.codex-logs/d302/query-binding-red.xml`实际 **3 failed／91 deselected／7.22秒**，均DID NOT RAISE，草稿会持久不一致展示快照。最小修复在原QueryRequest.from_snapshot复用MemoryVectorReplicaIntent，并比较这些原件字段；不另写SQL分类器／恢复分支。再补取消传播、原存储／目标丢失后的历史查询、不可达原endpoint、无source证明不建表／不发I/O，以及未知版本／错索引拒绝的完整矩阵，终态后追加。
+
+目前均未提交；实际改动是六份源码／契约（含新PG query journal）、一份测试和两份文档。v4 A3／H06／§10.1–10.2 → §302 → 持久查询request/result、唯一诊断链复用、CLI／DTO／Protocol与真实故障样本 → 2红、102／118阶段绿、补查3红及后续验证 → 待完整消费者／17份hash／资源审计／commit回填。逐次repair事实、旧unknown、更多服务重启／双制品／备份恢复、其它资源／Runner／供应商、完整A3及B/C/D/E/F／E3/E4继续保留，整体goal active。全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。
+
+### §302 最终目标矩阵与验证边界
+
+`.codex-logs/d302/query-matrix-final.xml`实际 **127 passed／118.21秒／exit0**，对账100（原73＋本步27）／原副本8／Redis store19，无skip／deselect／warning。补查三种快照字段均在建表前拒绝；取消／普通程序错误传播并保留requested；原Memory和副本表／Redis key丢失后只读历史仍返回原recorded观察，不补建原件；不可达原端点持久记录unavailable且原intent未升级；未知query版本与索引原件不符均CLI exit1并仅输出安全error_type。
+
+18完整消费者已按当前17份源码／测试hash冻结并带四live flags运行，只读probe比较全部public表名、FT索引、测试函数与六类共享原件／未知Stream摘要，并检查无派生vec_queries／vec_replicas残留。最终结果随后追加，不用本节127或§301的378代替。当前compileall、pip check、CLI --help与本轮diff-check分别实际exit0；--record-target-query与--read-target-query混用实际argparse exit2，在初始化前拒绝。Protocol／Store／诊断服务／CLI新端口与选项引用已全局核对，无前端生产消费方变更。
+
+### §302 最终消费者、审计与交付映射
+
+工作目录Agent_Server，解释器`E:/MiniConda3/envs/Agent/python.exe`，实际四live flags均1、PYTHONPATH含当前d302诊断目录及项目目录，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_memory_vector_replica_reconciliation.py tests/test_memory_vector_replica.py tests/test_memory_vector_rebuild.py tests/test_memory_vector_retrieval.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_page_memory_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_observation_projection.py tests/test_framework_application_projection.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_live_compaction_ownership.py tests/test_redis_vector_store.py tests/test_redis_vector_store_runtime.py tests/test_live_redis_vector_activation.py tests/test_live_vector_rebuild_task_pipeline.py -q -rs --tb=short --junitxml=.codex-logs/d302/consumers.xml
+# 405 passed／921.55秒，exit0，无skip/deselect/warning
+```
+
+18完整模块按顺序100／8／9／9／12／44／18／3／13／32／52／27／23／33／19／1／1／1。405包含前述127，不累计。本步27个新样本使用真实PG／Redis、两个os._exit独立进程窗口与独立CLI历史读取／重放；原消费者仍含官方框架、固定SDK＋本地合成HTTP及原独立进程窗口，无真实供应商／付费调用、无服务或容器启停。不扩大为完整H01–H12／A3／E3/E4或正式Runner验收。
+
+`$env:PYTHONPATH="$PWD"`后独立执行`.codex-logs/d302/verify.py`实际exit0：405／18模块无失败／跳过，17份源码／测试hash与运行前一致，全部public表名、FT索引清单前后相同，Memory副本派生表／查询派生表／本步触发器函数均0；六类共享业务原件与未知Stream摘要前后相同且匹配§301现场，v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4。范围仅这些资源和元数据，不声称全机／全库零未知资源，不删除原未归属Stream。
+
+最终compileall、pip check（No broken requirements found）、CLI --help及本轮diff-check分别exit0；ruff／mypy未安装未运行。新表仅显式记录查询时按原Memory relation派生并惰性初始化，未执行生产迁移或打开生产路由，未升级依赖。诊断／XML不提交；提交范围六份源码／契约、一份测试及两份文档，原v3草稿保留且不暂存。
+
+交付映射：v4 A3／H06／§10.1–10.2 → §302 → 持久query请求／结果与安全DTO、原诊断读取链复用、PG原件／后像复核、CLI／Protocol及27个新样本 → 2条新行为红测、102／118绿、3条草稿快照绑定红测、最终127／405绿及17hash／限界资源审计 → 实现commit待回填。只实现窄范围查询事实，不授予补偿或正式结算权；逐次repair事实、旧unknown、更多服务重启／双制品／备份恢复、其它资源／Runner／供应商、完整A3和B/C/D/E/F／E3/E4仍待，整体goal保持active。全项目剩余粗估4–8周有效开发与验收，环境与授权等待另计。

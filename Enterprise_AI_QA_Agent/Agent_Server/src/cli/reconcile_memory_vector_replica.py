@@ -9,9 +9,14 @@ from src.core.config import get_settings
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
 
 
-async def inspect(settings, operation_id, *, check_target, execute=False):
+async def inspect(settings, operation_id, *, check_target, execute=False, record_query=None, read_query=None):
     store = PostgresVectorMemoryStore(settings)
-    if not check_target and not execute:
+    if read_query is not None:
+        from src.schemas.memory_vector_replica import MemoryVectorReplicaTargetQueryLookup
+
+        return MemoryVectorReplicaTargetQueryLookup(replica_operation_id=operation_id, query_id=read_query,
+            query=await store.get_vector_replica_target_query(operation_id, read_query))
+    if not check_target and not execute and record_query is None:
         return await store.reconcile_vector_replica(operation_id)
     from src.application.context.memory_vector_replica_diagnostics import MemoryVectorReplicaDiagnostics
     from src.infrastructure.redis_vector_store import RedisVectorStore
@@ -23,6 +28,8 @@ async def inspect(settings, operation_id, *, check_target, execute=False):
             from src.application.context.memory_runtime_service import MemoryRuntimeService
 
             return await MemoryRuntimeService(store, vector_store=vector).repair_vector_replica(operation_id)
+        if record_query is not None:
+            return await MemoryVectorReplicaDiagnostics(store, vector).record_query(operation_id, record_query)
         return await MemoryVectorReplicaDiagnostics(store, vector).inspect(operation_id)
     finally:
         await vector.close()
@@ -37,10 +44,15 @@ def main():
         help="Read only the exact recorded Redis target after source/connection identity checks")
     action.add_argument("--execute", action="store_true",
         help="Repair only the original source/Redis target; never replay a provider or graph")
+    action.add_argument("--record-target-query", metavar="QUERY_ID",
+        help="Persist one exact target query; an existing ID only returns its original history")
+    action.add_argument("--read-target-query", metavar="QUERY_ID",
+        help="Read persisted query history from PostgreSQL only, without initializing missing stores")
     args = parser.parse_args()
     try:
         report = asyncio.run(inspect(get_settings(), args.operation_id,
-            check_target=args.check_target, execute=args.execute))
+            check_target=args.check_target, execute=args.execute,
+            record_query=args.record_target_query, read_query=args.read_target_query))
         print(report.model_dump_json())
     except Exception as exc:
         # Driver/validation errors can carry private source or target material.

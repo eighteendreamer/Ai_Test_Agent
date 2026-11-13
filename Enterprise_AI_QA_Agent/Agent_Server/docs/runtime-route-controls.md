@@ -965,7 +965,7 @@ memory_id、源revision、`redis_write_attempted`及`receipt_status=verified`。
 PG确认已提交后丢失ACK则保留原verified_at，不重写历史确认时间。
 
 本入口没有provider／图／owner恢复、active index切换、Task后继或正式结果结算权；
-没有跨库原子性，也未新增持久的逐次repair／query回执。原历史verified不被解释为
+没有跨库原子性，也未新增持久的逐次repair回执；显式持久query回执见§302。原历史verified不被解释为
 每次补偿后的持久当前目标证明，CLI结果仅限本次执行窗口。更多服务重启／并发进程／
 双制品与备份恢复、存量unknown、其它资源和完整A3继续保留。证据见实施记录§300。
 
@@ -974,6 +974,31 @@ PG确认已提交后丢失ACK则保留原verified_at，不重写历史确认时�
 继续执行，接受前进不授予provider／图调用权。并发相同Redis upsert仍可能发生，依赖
 原revision CAS保护较新值，本步不承诺Redis单次执行。只读目标观察仍比较完整两次快照，
 读取期间出现intent→verified也报告unknown，不把本规则扩张成只读观察的稳定证明。
+
+#### 持久记录原Memory目标查询（§302）
+
+原CLI增加互斥选项`--record-target-query <稳定查询ID>`与`--read-target-query <查询ID>`。
+无flag、--check-target、--execute行为保持原范围。记录查询是显式PG写操作，只有首次有效
+请求才初始化当前Memory relation派生的vec_queries表；正常启动／默认查询不建该表。
+读取历史只使用PG只读事务，缺表或缺ID返回query=null，不初始化、不构造Redis client。
+
+新请求先冻结原operation、receipt／vector source／target摘要及初始安全PG观察，源行／原件
+锁内复核后提交requested记录，再复用原`MemoryVectorReplicaDiagnostics._inspect`唯一
+读取链；结果另事务写为recorded。请求快照中的Memory ID／revision／receipt状态等必须
+匹配原件，不允许把摘要与其它展示快照拼接。begin／record均复核实际查询后像及同事务
+权威原件，触发器改变query、源行或receipt时整笔回滚。不会写Redis或升级副本确认。
+
+同一query ID只返回原历史，requested表示结果未知，不表示查询尚未发送；崩溃、取消或
+程序异常后不以该ID重发。PG结果提交后ACK丢失可读取同一recorded原件。并发同ID只有
+一个请求获得本次读取资格；新的人工查询需显式新ID，既有ID不得改绑其它operation。
+普通程序异常／取消继续传播，连接不可用／索引不兼容沿原诊断分项记录，不转为匹配。
+
+历史wrapper scope为memory_vector_replica_target_query_history_only，record scope为
+memory_vector_replica_target_query_only，均automatic_replay_allowed=false。原Memory表、
+副本journal或Redis目标丢失后仍可读过去的查询事实；这不证明当前目标存在，不提供原
+向量／正文的恢复材料，也不授予repair、provider／图、任务结算或active index切换权。
+result仅是两个PG快照与一次Redis读取的有界观察，不是跨库原子证明；更多repair逐次
+回执、存量unknown、服务重启／双制品／备份恢复及完整A3继续保留。证据见实施记录§302。
 
 #### 用例 embedding job 的发送与对账边界（§271）
 
