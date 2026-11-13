@@ -14898,4 +14898,4 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 
 ### §294 交付映射与剩余
 
-v4 A3／§10.1／§10.2／§11／H06 → §294 → 原Browser scope ACK-loss live测试 → 即时unknown真实证据、三条测试身份失败诊断、修正后14 passed → 测试／记录commit待回填。不能据此关闭所有scope ACK、projection/result commit、旧PEL、多服务重启、其它OS、其它资源／Runner、完整A3、B/C、逐模式D/E或F/E4出口；整体goal仍active，全项目剩余粗估4–8周有效开发与验收，环境及授权等待另计。
+v4 A3／§10.1／§10.2／§11／H06 → §294 → 原Browser scope ACK-loss live测试 → 即时unknown真实证据、三条测试身份失败诊断、修正后14 passed → 测试／记录commit `d360cd6b5`（`【test】验证浏览器关闭回执丢失后的恢复`）。不能据此关闭所有scope ACK、projection/result commit、旧PEL、多服务重启、其它OS、其它资源／Runner、完整A3、B/C、逐模式D/E或F/E4出口；整体goal仍active，全项目剩余粗估4–8周有效开发与验收，环境及授权等待另计。
