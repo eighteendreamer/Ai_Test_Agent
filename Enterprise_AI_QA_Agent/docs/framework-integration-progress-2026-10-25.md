@@ -14856,4 +14856,4 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 
 尚未证明：scope closure提交本身ACK丢失后的全链路原生收尾、receipt／派生投影多事务间强杀全部位置、无scope/open scope后的人工对账、跨OS、完整main lifespan、其他资源／领域Runner／供应商unknown、H01–H12全套、B/C剩余、D/E逐模式E3和F/E4。A3与全系统迁移未完成。全项目剩余仍粗估4–8周有效开发与验收，外部环境及授权等待另计。
 
-交付映射：v4 A3／§10.1／§10.2／§11 → §292 → `browser_cleanup_completion.py`、Browser／resource cleanup/result commit消费者、三个真实测试模块合同 → 真实红测TaskDeferred、schema／reconciliation修正、初次扩大回归中的旧合同失败与修复、最终158 passed及当前静态验证 → 实现commit待回填。`process_scope.closed`自身仍不授终态；只有同一已记录原进程集absent及closed scope的联合证明可结算该Browser allocation。
+交付映射：v4 A3／§10.1／§10.2／§11 → §292 → `browser_cleanup_completion.py`、Browser／resource cleanup/result commit消费者、三个真实测试模块合同 → 真实红测TaskDeferred、schema／reconciliation修正、初次扩大回归中的旧合同失败与修复、最终158 passed及当前静态验证 → 实现commit `5a88c49ee`（`【fix】凭闭合浏览器作用域结算清理回执`）。`process_scope.closed`自身仍不授终态；只有同一已记录原进程集absent及closed scope的联合证明可结算该Browser allocation。
