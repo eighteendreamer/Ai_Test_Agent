@@ -14877,3 +14877,25 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 证据证明receipt事务失败会回滚receipt更新但不会回滚此前独立投影／query事务；同一原attempt保持可重入，恢复期间不再次调用外部cleanup，最终产生单一completed receipt并释放quota。真实范围为隔离 PostgreSQL／Redis及闭合浏览器原scope；不代表多进程service restart后全部部署、ACK丢失、scope closure ACK损坏、每条recording字段触发器变更、其它资源／Runner或E3/E4已覆盖。整体目标继续active；下一出口是把这类两事务故障窗口整合到完整Browser恢复消费者，再推进其它A3资源与B/C依赖。
 
 交付映射：v4 A3／§10.1／§11／H06 → §293 → 原始七模块中闭合scope故障Harness新增SQL触发器前后断点回归 → 注入receipt UPDATE失败、原投影/query保留、无外部cleanup重派、最终新完整模块7 passed → 测试／记录commit `989dfa9df`（`【test】验证浏览器派生投影后的回执重入`）；没有新增生产代码／DDL／依赖。
+
+### §293 提交后闭环
+
+本步仅新增真实 SQL trigger的跨事务故障测试及本节记录，已提交 `989dfa9df`；commit id回填另提交 `8aa0904a`（`【docs】回填投影重入回归提交`）。生产实现沿用§292，未混入本步；整体A3与全系统目标继续active。
+
+## 294. A3／§10.1–11：原生close ACK丢失后的receipt对账恢复
+
+续接§292组合证明与§293跨事务重入。本步沿用§290已经存在的Windows `close_process_scope`提交后ACK丢失样本，验证它实际跨过failed receipt→原Browser absent query→closed scope组合证明→派生Session投影→quota/PEL收尾；不把scope close调用抛错直接当cleanup已完成，也不重复已有driver／审批／Runner实现。
+
+### §294 依据与故障现场
+
+原测试 `test_native_closure_commit_ack_loss_keeps_exact_closed_fact_and_unknown_receipt` 只证明同步close调用报错后数据库closed closure不回滚、即时receipt为unknown且quota保留，随后由Harness将该状态永久标为unknown。v4 §10.1要求重新读取持久事实决定是否可结算，§10.2明确原生scope关闭不等于业务清理完成；§292新增的Browser completion proof正好需要再结合原进程集absent query。采用方式：扩展同一实际Windows Node/Chromium ACK-loss入口，先保留即时unknown断言，再以隔离Redis stream交给原 `ResourceCleanupTaskHandler`，核原 failed receipt不变、只读进程查询absent、closed scope身份一致、Session resource由active投影为released、receipt仍failed、quota释放、PEL ACK。测试把 `_cleanup_sync` 替换为必失败断言，证明恢复没重派外部kill/cleanup。
+
+### §294 TDD与验证
+
+新增测试构造初次三次失败均为Harness/测试身份问题，完整保留且未把它们写成产品红测：缺少 `harness.sessions`属性时应直接构造原 `PostgresSessionResourceStore`；第一版无Session行，因为临时resource key错误使用 `lease.resource_id`，与生产SQL `resource_key=session_name`不匹配；按原allocation `session_name`和generation建立真实active行后，查询投影符合生产谓词。纠正后目标真实样本 **1 passed，4.59秒**；加入no-redispatch强断言后完整 `test_browser_process_scope_lifecycle.py` + `test_browser_closed_scope_projection.py` **14 passed，44.21秒，exit 0，无skip/deselect**。使用真实 PostgreSQL／Redis、本机Windows Chromium／native scope及独立browser cleanup worker；没有启动服务／容器或调用外部供应商。
+
+实际观察顺序：原生close commit在返回ACK前注入 `ConnectionError`；原runtime保留failed receipt与closed scope，首次reconcile为unknown，quota仍为1。恢复worker只新增原绑定Browser query，未调用cleanup callback；既有Session resource标released、原failed receipt整行保持相同、reconcile转为observed_absent、quota为0、Redis pending为0。结论限本机Windows原scope与该事务窗口。
+
+### §294 交付映射与剩余
+
+v4 A3／§10.1／§10.2／§11／H06 → §294 → 原Browser scope ACK-loss live测试 → 即时unknown真实证据、三条测试身份失败诊断、修正后14 passed → 测试／记录commit待回填。不能据此关闭所有scope ACK、projection/result commit、旧PEL、多服务重启、其它OS、其它资源／Runner、完整A3、B/C、逐模式D/E或F/E4出口；整体goal仍active，全项目剩余粗估4–8周有效开发与验收，环境及授权等待另计。

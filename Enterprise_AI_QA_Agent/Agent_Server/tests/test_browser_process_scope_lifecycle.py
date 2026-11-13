@@ -209,7 +209,7 @@ async def test_scope_registration_ack_loss_closes_original_before_any_driver(har
 
 
 @pytest.mark.asyncio
-async def test_native_closure_commit_ack_loss_keeps_exact_closed_fact_and_unknown_receipt(harness,monkeypatch):
+async def test_native_closure_commit_ack_loss_recovers_from_closed_scope_without_replaying_cleanup(harness,monkeypatch):
     service=harness.service()
     runtime=service._playwright_cli
     await command(service)
@@ -217,7 +217,13 @@ async def test_native_closure_commit_ack_loss_keeps_exact_closed_fact_and_unknow
     row=(await harness.allocations.get_many([session.allocation.allocation_id],namespace=harness.prefix))[
         session.allocation.allocation_id]
     lease=ExpiredResourceLease.from_payload(row["lease_record"])
-    harness.unknown_receipts.append(("task_cleanup_"+lease.lease_token,lease))
+    task_id="task_cleanup_"+lease.lease_token
+    from src.runtime.session_resource_store import PostgresSessionResourceStore
+    from src.schemas.session_resource import SessionResourceKind,SessionResourceRecord
+    session_store=PostgresSessionResourceStore(harness.settings)
+    await session_store.save(SessionResourceRecord(session_id=lease.session_id,kind=SessionResourceKind.browser_session,
+        resource_key=row["session_name"],metadata={"allocation_id":lease.allocation_id,
+            "allocation_generation":row["generation"]}))
     close=service.browser_resources._allocations.close_process_scope
     async def lose_ack(*args,**kwargs):
         await close(*args,**kwargs)
@@ -230,3 +236,19 @@ async def test_native_closure_commit_ack_loss_keeps_exact_closed_fact_and_unknow
     assert session.process_scope.closed and runtime._sessions[session.name] is session
     assert session.process_scope.closure()==after["process_scope"]["closure"]
     assert (await harness.manager.usage_snapshot())["resource_type:browser"]==1
+    receipt_before=harness.receipts._read_sync(task_id)
+    assert receipt_before["status"]=="failed"
+    assert (await harness.receipts.reconcile(task_id,lease,namespace=harness.prefix)).status=="unknown"
+    def forbidden_cleanup(*args,**kwargs):
+        raise AssertionError("closed-scope recovery must not redispatch browser cleanup")
+    harness.cleanup._cleanup_sync=forbidden_cleanup
+    await harness.cleanup_all(expect_pending=0)
+    receipt_after=harness.receipts._read_sync(task_id)
+    assert receipt_after==receipt_before
+    assert (await harness.manager.usage_snapshot()).get("resource_type:browser",0)==0
+    report=await harness.receipts.reconcile(task_id,lease,namespace=harness.prefix)
+    assert report.status=="observed_absent" and report.attempts==receipt_before["attempts"]
+    queries=await harness.receipts.list_target_queries(task_id,lease,namespace=harness.prefix)
+    assert len(queries)==1 and queries[0]["result"]["status"]=="absent"
+    session_resources=await session_store.list(lease.session_id,active_only=False)
+    assert len(session_resources)==1 and session_resources[0].status.value=="released"
