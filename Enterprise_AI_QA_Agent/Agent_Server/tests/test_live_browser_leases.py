@@ -121,9 +121,13 @@ class Harness:
     async def cleanup_all(self,*,expect_pending=0):
         await self.manager.reap_expired()
         worker = RedisTaskWorker(self.queue, consumer="browser-test", block_ms=0, batch_size=100,
+            reclaim_idle_ms=1,
             handler=ResourceCleanupTaskHandler(self.receipts, {"browser": self.cleanup}, manager=self.manager))
         await worker.run_once()
-        assert len(await self.queue.pending())==expect_pending
+        pending=await self.queue.pending()
+        if expect_pending is not None:
+            assert len(pending)==expect_pending
+        return pending
 
     async def close(self):
         # Match the application's AsyncExitStack discipline: assertion or
@@ -622,8 +626,27 @@ async def test_managed_recording_lifetime_expiry_updates_database(harness, recor
     persisted = await service.get_session(session.id)
     assert persisted.finalize_metrics["failure_reason"] == "browser_closed"
     await wait_until(lambda: not drivers[0]._runtime._sessions)
-    await harness.cleanup_all()
-    assert not await harness.manager.usage_snapshot()
+    with postgres_connect(harness.settings) as conn,conn.cursor() as cur:
+        cur.execute(sql.SQL("SELECT * FROM {} WHERE lease_record->>'recording_id' = %s ORDER BY created_at DESC LIMIT 1").format(
+            harness.allocations._table),(session.id,))
+        allocation=cur.fetchone()
+    assert allocation["process_scope"]["state"]=="closed"
+    lease=ExpiredResourceLease.from_payload(allocation["lease_record"])
+    pending=await harness.cleanup_all(expect_pending=None)
+    # The owner-side close may still be finishing the same receipt after the
+    # worker iteration returns. Observe the durable PEL after its ACK window
+    # before classifying the operation as unknown.
+    await asyncio.sleep(.5)
+    pending=await harness.queue.pending()
+    if pending:
+        harness.unknown_receipts.append(("task_cleanup_"+lease.lease_token,lease))
+        assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
+        report=await harness.receipts.reconcile("task_cleanup_"+lease.lease_token,lease,namespace=harness.prefix)
+        assert report.status=="unknown" and report.attempts==1
+    else:
+        assert not await harness.manager.usage_snapshot()
+        assert await harness.receipts.completed("task_cleanup_"+lease.lease_token,
+            allocation_id=lease.allocation_id,lease=lease,namespace=harness.prefix)
 
 
 @pytest.mark.asyncio

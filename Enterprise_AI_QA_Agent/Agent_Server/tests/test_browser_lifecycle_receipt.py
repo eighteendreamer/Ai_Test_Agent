@@ -72,6 +72,8 @@ async def test_cancelled_startup_retains_late_creation_until_receipt_owned_clean
     # This pre-existing creation-window fixture supplies a retired cleanup
     # source. Real startup lease checks live in test_browser_admission_lifecycle.
     resources.validate=AsyncMock()
+    resources.register_process_scope=AsyncMock(return_value=None)
+    resources.close_process_scope=AsyncMock(return_value=None)
     resources.started=AsyncMock()
     async def watch(_): await asyncio.Event().wait()
     resources.watch=watch
@@ -98,7 +100,7 @@ async def test_cancelled_startup_retains_late_creation_until_receipt_owned_clean
     async def persistent(*args,**kwargs): return await creation("persistent",context)
     async def new_context(**kwargs): return await creation("context",context)
     async def new_page(): return await creation("page",page)
-    async def start(): return await creation("driver",driver)
+    async def start(**kwargs): return await creation("driver",driver)
     driver.chromium=SimpleNamespace(launch=launch,launch_persistent_context=persistent)
     browser.new_context=new_context
     context.new_page=new_page
@@ -244,13 +246,15 @@ async def test_unknown_cleanup_does_not_leave_late_startup_exception_unobserved(
     resources.acquire=AsyncMock(return_value=SimpleNamespace(allocation_id=h.allocation_id,
         lease=h.lease,environment=h.environment))
     resources.validate=AsyncMock()
+    resources.register_process_scope=AsyncMock(return_value=None)
+    resources.close_process_scope=AsyncMock(return_value=None)
     async def watch(_): await asyncio.Event().wait()
     resources.watch=watch
     await h.store.begin(h.task.payload['task_id'],h.lease,worker_id='original',namespace=h.prefix)
     before=originals(h)
     entered,resume=asyncio.Event(),asyncio.Event()
     driver=SimpleNamespace(stop=AsyncMock())
-    async def start():
+    async def start(**kwargs):
         entered.set()
         await resume.wait()
         return driver

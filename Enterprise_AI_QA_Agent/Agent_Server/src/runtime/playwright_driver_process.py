@@ -110,9 +110,9 @@ class WindowsPipeTransport(PipeTransport):
     async_api/_context_manager.py and _impl/_transport.py): the public start
     factory has no transport injection. Keep this adapter at that boundary.
     """
-    def __init__(self,loop,*,close_timeout):
+    def __init__(self,loop,*,close_timeout,process_scope=None):
         super().__init__(loop)
-        self.job_scope=WindowsProcessScope()
+        self.job_scope=process_scope if process_scope is not None else WindowsProcessScope()
         self.close_timeout=close_timeout
         self._stopped_future=loop.create_future()
         self._proc=None
@@ -161,10 +161,10 @@ class WindowsPipeTransport(PipeTransport):
             if self._native is not None: self._native.close()
 
 
-async def start_owned_playwright(*,close_timeout):
+async def start_owned_playwright(*,close_timeout,process_scope=None):
     """Same official SDK objects; stop observes the complete transport teardown."""
     loop=asyncio.get_running_loop()
-    transport=WindowsPipeTransport(loop,close_timeout=close_timeout)
+    transport=WindowsPipeTransport(loop,close_timeout=close_timeout,process_scope=process_scope)
     connection=Connection(None,create_remote_object,transport,loop)
     async def run_connection():
         try:
@@ -196,6 +196,11 @@ async def start_owned_playwright(*,close_timeout):
         async def cleanup():
             await transport.abort()
             await asyncio.gather(run,return_exceptions=True)
+            # The fixed SDK registers a callback before transport.send. If
+            # startup already closed the pipe, send raises before Channel can
+            # await that callback; cleanup must still observe its terminal error.
+            for callback in connection._callbacks.values():
+                callback.future.add_done_callback(lambda done:_observe(done,"browser_driver_start_callback_failed"))
             connection.cleanup()
         task=asyncio.create_task(cleanup())
         task.add_done_callback(lambda done:_observe(done,"browser_driver_start_cleanup_failed"))

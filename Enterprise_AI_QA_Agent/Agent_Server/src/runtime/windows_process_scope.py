@@ -8,6 +8,8 @@ import os
 import subprocess
 import threading
 import time
+from datetime import datetime,timezone
+from uuid import uuid4
 
 LOGGER=logging.getLogger(__name__)
 
@@ -89,6 +91,9 @@ class WindowsProcessScope:
         self.closed=False
         self._closing=False
         self._exit_handles=[]
+        self.scope_id=uuid4().hex
+        self.spawned_roots=0
+        self._closure=None
         try:
             limits=win32job.QueryInformationJobObject(self._job,win32job.JobObjectExtendedLimitInformation)
             limits["BasicLimitInformation"]["LimitFlags"]=win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
@@ -105,6 +110,16 @@ class WindowsProcessScope:
                 return 0
             return win32job.QueryInformationJobObject(self._job,
                 win32job.JobObjectBasicAccountingInformation)["ActiveProcesses"]
+
+    def descriptor(self):
+        import psutil
+        return {"scope_id":self.scope_id,"method":"windows_job_at_creation",
+            "owner":{"pid":os.getpid(),"created_at":psutil.Process().create_time()}}
+
+    def closure(self):
+        if self._closure is None:
+            raise RuntimeError("Native process scope has no confirmed closure")
+        return dict(self._closure)
 
     def terminate(self):
         import win32job
@@ -170,6 +185,9 @@ class WindowsProcessScope:
                     raise TimeoutError("Windows browser Job still has active processes")
                 time.sleep(.01)
             self._job.Close()
+            self._closure={"scope_id":self.scope_id,"method":"windows_job_wait_handles_and_accounting_zero",
+                "closed_at":datetime.now(timezone.utc).isoformat().replace("+00:00","Z"),"active_processes":0,
+                "waited_processes":len(self._exit_handles),"spawned_roots":self.spawned_roots}
             for handle in self._exit_handles: handle.Close()
             self._exit_handles=[]
             self.closed=True
@@ -224,6 +242,7 @@ class WindowsProcessScope:
                 _require(kernel.CreateProcessW(str(argv[0]),command,None,None,True,
                     win32con.CREATE_NO_WINDOW|win32con.CREATE_UNICODE_ENVIRONMENT|0x80000,
                     environment,None,ctypes.byref(startup),ctypes.byref(process)),"create")
+                self.spawned_roots+=1
                 win32api.CloseHandle(process.hThread)
                 process.hThread=None
                 stdin=os.fdopen(parent_in,"wb",buffering=0)

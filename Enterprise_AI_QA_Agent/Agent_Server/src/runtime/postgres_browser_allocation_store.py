@@ -10,6 +10,8 @@ from dataclasses import asdict
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.schemas.browser_process_scope import (BrowserAllocationProcessScope,BrowserNativeScope,
+    BrowserNativeScopeClosure,browser_scope_allocation_hash)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +39,7 @@ class PostgresBrowserAllocationStore:
                 )
             """).format(self._table))
             cur.execute(sql.SQL("ALTER TABLE {} ADD COLUMN IF NOT EXISTS generation BIGSERIAL").format(self._table))
+            cur.execute(sql.SQL("ALTER TABLE {} ADD COLUMN IF NOT EXISTS process_scope JSONB NULL").format(self._table))
             cur.execute(sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} (lease_namespace, host_id, session_name)").format(
                 sql.Identifier(self._settings.database.postgres_browser_allocation_table + "_scope_idx"), self._table))
 
@@ -88,9 +91,57 @@ class PostgresBrowserAllocationStore:
             cur.execute(sql.SQL("""
                 UPDATE {} SET processes = %s::jsonb WHERE allocation_id = %s
                 AND (processes = '[]'::jsonb OR processes = %s::jsonb)
-            """).format(self._table), (json.dumps(processes), allocation_id, json.dumps(processes)))
+                AND (process_scope IS NULL OR process_scope->>'state' = 'open' OR processes = %s::jsonb)
+            """).format(self._table), (json.dumps(processes), allocation_id, json.dumps(processes),json.dumps(processes)))
             if cur.rowcount != 1:
                 raise ValueError("Browser allocation intent is missing or already bound")
+
+    async def register_process_scope(self, allocation, scope):
+        descriptor=BrowserNativeScope.model_validate_json(json.dumps(scope))
+        return await asyncio.to_thread(self._process_scope_sync,allocation,descriptor,None)
+
+    async def close_process_scope(self, allocation, scope, closure):
+        descriptor=BrowserNativeScope.model_validate_json(json.dumps(scope))
+        evidence=BrowserNativeScopeClosure.model_validate_json(json.dumps(closure))
+        return await asyncio.to_thread(self._process_scope_sync,allocation,descriptor,evidence)
+
+    def _process_scope_sync(self, allocation, descriptor, closure):
+        """One immutable identity, a single open-to-closed transition, full postimage."""
+        allocation_hash=browser_scope_allocation_hash(allocation)
+        with postgres_connect(self._settings) as conn,conn.cursor() as cur:
+            cur.execute(sql.SQL("SELECT * FROM {} WHERE allocation_id=%s FOR UPDATE").format(self._table),
+                (allocation["allocation_id"],))
+            row=cur.fetchone()
+            if row is None or browser_scope_allocation_hash(row)!=allocation_hash:
+                raise ValueError("Browser process scope allocation identity differs")
+            previous=row["process_scope"]
+            if previous is None:
+                if closure is not None or row["processes"]:
+                    raise ValueError("Browser process scope must be registered before creation")
+                result=BrowserAllocationProcessScope(allocation_sha256=allocation_hash,state="open",scope=descriptor)
+            else:
+                original=BrowserAllocationProcessScope.model_validate_json(json.dumps(previous))
+                if original.scope!=descriptor or original.allocation_sha256!=allocation_hash:
+                    raise ValueError("Browser process scope cannot be reassigned")
+                if closure is None:
+                    if original.state!="open":
+                        raise ValueError("Browser process scope cannot reopen after closure")
+                    return previous
+                result=BrowserAllocationProcessScope(allocation_sha256=allocation_hash,state="closed",
+                    scope=descriptor,closure=closure)
+                if original.state=="closed":
+                    if original!=result:
+                        raise ValueError("Browser process scope closure cannot be rewritten")
+                    return previous
+            payload=result.model_dump(mode="json")
+            cur.execute(sql.SQL("UPDATE {} SET process_scope=%s::jsonb WHERE allocation_id=%s").format(self._table),
+                (json.dumps(payload),row["allocation_id"]))
+            cur.execute(sql.SQL("SELECT * FROM {} WHERE allocation_id=%s").format(self._table),(row["allocation_id"],))
+            if cur.fetchone()!={**row,"process_scope":payload}:
+                raise RuntimeError("Browser process scope postimage differs")
+        LOGGER.info("browser_process_scope_recorded",extra={"allocation_id":row["allocation_id"],
+            "scope_id":descriptor.scope_id,"scope_state":result.state,"generation":row["generation"]})
+        return payload
 
     async def get_many(self, allocation_ids, *, namespace):
         if not allocation_ids:

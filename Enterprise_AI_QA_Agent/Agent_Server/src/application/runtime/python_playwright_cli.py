@@ -75,6 +75,8 @@ class _BrowserSession:
     admission: asyncio.Task | None = None
     startup: asyncio.Task | None = None
     stop_requested: bool = False
+    process_scope: Any = field(default=None,repr=False)
+    process_scope_binding: Any = field(default=None,repr=False)
     allocation: Any = field(default=None, repr=False)
     lease_watch: asyncio.Task | None = None
     lease_error: str | None = None
@@ -483,7 +485,7 @@ class PythonPlaywrightCliRuntime:
             session.allocation=await session.admission
             launch_options["env"]={**os.environ,**session.allocation.environment}
         await self._require_starting(session)
-        session.driver_start=asyncio.create_task(self._start_playwright())
+        session.driver_start=asyncio.create_task(self._start_session_driver(session))
         if session.allocation is not None:
             session.lease_watch=asyncio.create_task(self._watch_lease(session))
         session.playwright = await session.driver_start
@@ -516,11 +518,22 @@ class PythonPlaywrightCliRuntime:
         if session.allocation is not None:
             await self._resource_manager.started(session.allocation)
 
-    async def _start_playwright(self):
+    async def _start_session_driver(self,session):
+        if os.name=="nt" and session.allocation is not None:
+            from src.runtime.windows_process_scope import WindowsProcessScope
+            session.process_scope=WindowsProcessScope()
+            session.process_scope_binding=session.process_scope.descriptor()
+            await self._resource_manager.register_process_scope(session.allocation,session.process_scope_binding)
+            await self._require_starting(session)
+            return await self._start_playwright(process_scope=session.process_scope)
+        return await self._start_playwright()
+
+    async def _start_playwright(self,*,process_scope=None):
         if os.name=="nt":
             from src.runtime.playwright_driver_process import start_owned_playwright
             return await start_owned_playwright(
-                close_timeout=self._settings.orchestration.resource_browser_cleanup_timeout_seconds)
+                close_timeout=self._settings.orchestration.resource_browser_cleanup_timeout_seconds,
+                process_scope=process_scope)
         from playwright.async_api import async_playwright
 
         LOGGER.info("browser_driver_scope_unavailable",extra={"scope_method":"standard_sdk","platform":os.name})
@@ -2212,6 +2225,18 @@ class PythonPlaywrightCliRuntime:
                 LOGGER.error("browser_cleanup_phase_failed", extra={
                     "browser_session": session.name, "phase": phase, "error_type": type(exc).__name__,
                 })
+        scope=getattr(session,"process_scope",None)
+        if scope is not None:
+            try:
+                await asyncio.to_thread(scope.close,
+                    timeout=self._settings.orchestration.resource_browser_cleanup_timeout_seconds)
+                if session.process_scope_binding is not None and self._resource_manager is not None:
+                    await self._resource_manager.close_process_scope(session.allocation,
+                        scope.descriptor(),scope.closure())
+            except Exception as exc:
+                errors.append(exc)
+                LOGGER.error("browser_native_scope_close_pending",extra={"browser_session":session.name,
+                    "scope_id":scope.scope_id,"error_type":type(exc).__name__})
         if errors:
             raise errors[0]
         self._sessions.pop(session.name, None)

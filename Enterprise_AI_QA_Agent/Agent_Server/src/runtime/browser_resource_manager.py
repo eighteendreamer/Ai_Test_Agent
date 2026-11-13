@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import asdict,dataclass
 from uuid import uuid4
 
 from src.core.request_context import get_request_context,bind_request_context
@@ -81,6 +81,24 @@ class BrowserResourceManager:
             raise RuntimeError("Browser started without an inspectable allocation marker")
         await self._allocations.bind(allocation.allocation_id, records)
         await self.validate(allocation)
+
+    async def _process_scope_allocation(self, allocation):
+        row=(await self._allocations.get_many([allocation.allocation_id],namespace=self._manager.namespace)).get(
+            allocation.allocation_id)
+        expected=asdict(allocation.lease)
+        expected["lease_expire_at"]=allocation.lease.lease_expire_at.isoformat()
+        if (row is None or row["generation"]!=allocation.generation
+            or row["host_id"]!=self._settings.orchestration.resource_browser_host_id
+            or allocation.lease.resource_id!="browser:"+row["session_name"]
+            or any(row["lease_record"].get(key)!=value for key,value in expected.items())):
+            raise ValueError("Browser process scope differs from its original admission")
+        return row
+
+    async def register_process_scope(self, allocation, scope):
+        return await self._allocations.register_process_scope(await self._process_scope_allocation(allocation),scope)
+
+    async def close_process_scope(self, allocation, scope, closure):
+        return await self._allocations.close_process_scope(await self._process_scope_allocation(allocation),scope,closure)
 
     async def validate(self, allocation):
         try:

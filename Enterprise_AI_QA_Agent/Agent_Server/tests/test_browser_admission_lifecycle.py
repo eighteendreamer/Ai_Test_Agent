@@ -145,7 +145,7 @@ async def test_lost_owner_between_creation_steps_cannot_dispatch_next_step(brows
             await start_later_helper(marker)
             assert await h.manager.retire(admitted[0].lease)
         return value
-    async def start(): return await step("driver",driver)
+    async def start(**kwargs): return await step("driver",driver)
     async def launch(**kwargs): return await step("browser",browser)
     async def persistent(*args,**kwargs): return await step("persistent",context)
     async def new_context(**kwargs): return await step("context",context)
@@ -154,6 +154,10 @@ async def test_lost_owner_between_creation_steps_cannot_dispatch_next_step(brows
     browser.new_context=new_context
     context.new_page=new_page
     runtime._start_playwright=start
+    # This test deliberately substitutes the driver; native scope persistence
+    # is independently exercised with the real SDK and Chromium.
+    resources.register_process_scope=AsyncMock(return_value=None)
+    resources.close_process_scope=AsyncMock(return_value=None)
     usage=await h.manager.usage_snapshot()
     try:
         with bind_request_context(session_id=h.lease.session_id):
@@ -470,6 +474,8 @@ async def test_different_allocation_close_cannot_stop_pending_admission(browser_
         launch_persistent_context=AsyncMock(return_value=context)))
     runtime=PythonPlaywrightCliRuntime(h.settings,resource_manager=resources)
     runtime._start_playwright=AsyncMock(return_value=driver)
+    resources.register_process_scope=AsyncMock(return_value=None)
+    resources.close_process_scope=AsyncMock(return_value=None)
     service=MCPRuntimeService.__new__(MCPRuntimeService)
     service.browser_resources=resources
     service._playwright_cli=runtime
