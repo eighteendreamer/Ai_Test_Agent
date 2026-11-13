@@ -14706,3 +14706,51 @@ driver-scope-red.xml实际3 failed／3.70秒：原官方驱动无创建归属、
 ### §288 提交后闭环
 
 本步4个相关文件已提交8c7c0bcdc（`【test】验证真实浏览器后代归属并同步生命周期入口`）；提交前完整diff、cached diff-check与staged-audit.json核精确4文件且index／工作区一致，原v3草稿及所有诊断未暂存，未推送／建PR。提交后post-commit.json已实际核67文件hash和HEAD逐字匹配；本段仅回填commit，不覆盖首入口超时、首SDK重试失败或任何未运行出口。§287的605／143skip与§288的54分属各自源码／flags范围且有重叠，不相加。整体goal active，下一步仍按上述真实租约隔离与业务投影出口推进。
+
+## 289. A3／§11 真实浏览器租约回归、关闭监督归属与录制关闭原因
+
+续接§288已提交8c7c0bcdc／记录592992ad9；上轮为实际进展，本轮继续真实PG／Redis＋当前Chromium租约消费，不重复安装／升级／重造Runner。开始前说明本节对应v4 A3／§11，范围为旧live fixture隔离、关闭监督归属、录制shutdown与清理投影先后以及原回执未知效果边界，出口为真实Chromium／PG／Redis、独立spawn强杀及跨层消费方。完整方案／§52和后续事实仍保留，不以本节替代完整A3或全系统目标。原v3草稿／私有诊断继续不提交。
+
+### §289 先查证隔离与环境
+
+读旧test_live_browser_leases全调用链，发现Harness.configured_settings只隔离Redis prefix，PG receipt／allocation／Session／recording／event仍默认共享表；spawn子进程会重新调用相同函数；teardown仅删部分allocation和receipt行，未处理派生query表，断言失败还会越过资源关闭。32项中31项可通过此Harness隔离，另一项test_application_lifespan_wires_native_browser_harness直接执行真实main lifespan，初始化完整MySQL／PG／其它存储并可能跑默认后台工作，不能当作窄Browser fixture执行。
+
+依据原test_browser_cleanup_query／browser_inventory的逐fixture表名与host／queue隔离 → 同一namespace的父子进程应确定性解析同一组对象 → configured_settings用prefix SHA256前12位生成五个live_browser表名及host；保持原stream property解析，不新增配置或任务层。原main AsyncExitStack／test_lifespan_resource_cleanup失败也释放资源的纪律 → teardown使用同一标准库ExitStack，最后只drop自己已确认不存在并取得所有权的六表（含原receipt派生query），删除精确prefix自有keys，关闭自有句柄与client。原记录未归属对象不接管、不删除。对于断言过的unknown，先复核原receipt仍unknown／不completed和配额保留，再作为测试夹具终止自有进程／销毁隔离表；该teardown不计生产恢复成功，不改旧receipt或走新恢复分支。
+
+fixture-scope-red.xml实际**2 failed／1.03秒**，确认父／spawn使用共享默认表、无关fixture表与host重叠。pytest展开settings对象意外使敏感本地配置进入失败诊断，本轮立即报告、将私有XML按实际配置值脱敏并核不再含敏感值，保留失败数／堆栈；后续断言先取字符串再比较，避免展开完整配置对象。该工件与所有诊断均未暂存，提交源码／记录不含密钥；不在记录复述敏感值。最小隔离后fixture-scope-green.xml实际**2 passed／1.00秒**。
+
+追加同名表已存在必须拒绝且保留原表红测：fixture-existing-red.xml实际**1 failed／2 passed／3.52秒**，现场初始化误读保留表schema，在索引处报UndefinedColumn，未主动拒绝。新增初始化前只读to_regclass检查及_owns_tables后，fixture-existing-green.xml仍**1 failed／2 passed／1.42秒**：本项目SQLAlchemyCursorConnection不是psycopg connection，table.as_string(conn)误用，复读同类现有调用改为as_string()，未改数据库层。fixture-existing-final.xml实际**3 passed／1.49秒**，原marker表完整保留。首红绕开普通Harness teardown留下一个自有quota:limits；凭红测表suffix反算prefix并核精确key／type／唯一字段值后仅删该自有1键，未按宽pattern删除。该用例测试自己的“已存在原件”，不证明任意共享旧对象归属。
+
+完整main验收仍保留：本机MySQL TCP可达，但QA_ISOLATED_RUNTIME_REDIS_URL未配置。读现有test_execution_worker_cli.isolated_runtime要求明确测试Redis，并为hardcoded smoke tables创建独立PG库、隔离MySQL配置表及其它对象；不能凭MySQL端口通或Browser flag把共享main生命周期当作已授权隔离验收。本轮明确deselect该1项，未执行main、不启动Docker／测试服务，不把“环境缺口”改成绿色。其它31项原live Browser／recording实际运行，访问about:blank／cookie地址（不发送网络）及Chromium直接拒绝的本地unsafe port，不发外部网站／扫描或供应商请求。
+
+### §289 真实红样本与最小根因修复
+
+隔离后首次`RUN_LIVE_BROWSER_TESTS=1 python -m pytest tests/test_live_browser_leases.py -k 'not application_lifespan' -x -q --tb=short --junitxml=.codex-logs/d289/leases-first.xml`实际**1 failed／1 deselected／4.15秒**，首persistent样本显式close在等待原receipt时被CancelledError取消。沿Runtime._request_session_close → BrowserResourceManager.request_close → manager.retire → 旧_watch_lease追到第一错误：主动关闭撤销自己租约时，原续租监督仍运行，把自己的retire看成外部失租，再取消正在关闭的命令。这是监督任务所有权交接遗漏，不能堆新cleanup fallback。共享六表与原未归属agent_test宽清单在此失败后只读核与§287不变。
+
+新test_browser_close_supervision使用真实Chromium／PG／Redis，retire原调用后延迟1秒，让旧watch必在回执析构前看见已撤租约；close-supervision-red.xml实际**1 failed／4.66秒**，同一CancelledError。沿现有唯一_stop_session_admission锁存入口，停止意图一旦接管便cancel原watch（避免cancel当前正在处理失租的watch本身），后续原dispose仍join同一watch／原receipt任务；添加browser_lease_watch_stop_requested结构化事件，不新增投影或恢复分支。close-supervision-green.xml实际**3 passed／4.76秒**（新真实样本1＋fixture单元2），核关闭成功、原receipt completed、配额0、watch结束。
+
+leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要求close后配额1，现有§284–286已让显式关闭同步提交原清理回执，不应等待另一个Worker才释放。同步为精确核原lease／allocation回执completed和配额0，保留后继同scope启动／容量隔离。随后不-x执行31项，leases-third.xml实际**6 failed／25 passed／1 deselected／107.52秒**：startup binding／录制导航失败旧样本也仍要求已提交清理后配额1；cleanup失败／recording projection失败的旧注入在实际同步close完成后才装入，根本未命中原操作；录制service.shutdown原因变为browser_resource_recovered；固定metadata断言遗漏后续已实现的finish_settings。
+
+逐一按现代码契约对齐，未放宽为“任意状态可接受”：startup binding／导航失败仍必须原异常、真实browser不连接，另核唯一持久receipt completed及配额0。metadata仍整份精确比较，增加原Recorder._launch实际冻结的internal_default revision0、timeout30.0，未删finish_settings。两个旧“失败后自动再执行”样本按v4 §10.1未知效果不重派及原handler.begin in_progress→query规则，提前注入到实际回调；cleanup真实running后报错保留failed原件，原query观察present不信号；recording projection在原close内真实失败，原browser／Job已退出但recording仍ready／原finalize_metrics，query只记absent不升格为清理完成。二者都核receipt整行原件不变、attempt1、unknown、原配额1和PEL1；原回流成功与Session／recording缺投影恢复出口继续待实现，未把拒绝重派当作恢复完成。
+
+录制原因是真实生产顺序缺陷：Recorder.close先driver.close，当前唯一Browser清理随即将非终态recording投影failed／browser_resource_recovered；之后server_shutdown写入已晚，被终态保护拒绝覆盖。参考Recorder既有stop／destroy先写业务状态再收尾、PostgresRecordingStore终态不可覆盖机制 → close先持久化原server_shutdown原因，再在finally调用原_shutdown_driver；状态写失败仍停资源且向调用方抛错，不移除终态保护、不让清理回写“成功”。test_recorder_shutdown_order红测实际**1 failed／1 passed／1.41秒**：driver.close时原store仍ready／无原因；绿色两新项＋原13项完整service模块实际**15 passed／6.42秒**。六个真实失败边界复跑leases-boundary-first.xml实际**6 passed／26 deselected／20.58秒**，包含原shutdown精确原因，未把选择性6绿当全模块通过。
+
+再跑live leases31＋新supervision1＋shutdown2＋fixture2＋原任务准入8，leases-full.xml实际**44 passed／1 deselected／137.40秒**，当时同名表拒绝样本尚未写入，不能计入44。除完整main项外，旧31项含真实录制／终态保护、Session原allocation匹配、两worker强杀与四recorder强杀窗口、真实PG锁等待deadline／skip locked及原RedisTaskWorker；任务准入中的领域执行Adapter仍替身，不将其passed结论当真实领域Runner／供应商。首1红、3绿、6绿、44绿与最终完整消费者有重叠，不累计。后续同名表边界修复后重新冻结并跑最终40模块。
+
+### §289 最终冻结与剩余出口
+
+当前最终71份源码／测试hash、40模块清单已冻结，其中39完整模块及live leases的31／32项，原六live flags加RUN_LIVE_BROWSER_TESTS实际设1；只明确deselect完整main项，其它Docker／MySQL／正式用例门保持原状态。最终消费者带原resource_probe正在运行，结束后追加确切数值与审计，不用历史605／54／44替代。静态71文件compileall、pip check、cleanup CLI --help、Alembic heads仍20261112_0010、diff-check实际全部exit0；ruff／mypy未安装未运行，无依赖／DDL／生产路由变更。
+
+新live-resource-before.json首次清点qa:test:browser:*存在六个旧local-browser-host键，当前无法归属，原先agent_test／browser-query等审计未覆盖此pattern，不能将其称本轮产生或擅删。其表清单为空，六键作为新增只读基线保留；本轮随机namespace与独立host均不同。最终probe将核live_browser／live_admission派生表清单及该六个Redis键名清单前后相同（未冻结六键的全部值），同时继续原共享六表／206表／1schema／42key及9月未知Stream审计，不扩称全环境无未知对象。录制32项中的main1、完整业务projection恢复／跨OS／全创建中断窗口、历史unknown／PEL、其它资源／Runner／供应商unknown及B/C／逐模式／E4／F仍待；整体goal active。全项目剩余粗估仍4–8周有效开发与验收，外部环境和授权等待另计。
+
+### §289 最终消费者、审计与交付范围
+
+工作目录Agent_Server，RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_TEST_CASE_EMBEDDING_TESTS／RUN_LIVE_CASE_VERSION_REVIEWS／RUN_LIVE_REDIS_VECTOR_TESTS／RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS／RUN_LIVE_BROWSER_TESTS七flags实际均设1，PYTHONPATH为d289及Agent_Server绝对目录。实际命令`$consumerModules=Get-Content -LiteralPath .codex-logs/d289/consumer-modules.txt; & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe @consumerModules -k 'not application_lifespan_wires_native_browser_harness' -q -rs --tb=short --junitxml=.codex-logs/d289/consumers.xml`实际exit0：**663 passed／100 skipped／1 deselected／1 warning／919.15秒**（JUnit919.813秒）。清单40模块，39完整模块＋live leases31／32；新6专项全部执行，旧真实Browser lifecycle11／租约31、真实任务准入8、Windows原生／driver17及Chromium scope2均实际执行，其余消费方逐模块保留在audit.json。单测替身、官方SDK／Node／Chromium、真实PG／Redis、SQL锁／触发器与独立进程分别依各样本界限，不混称真实供应商或所有领域Runner。
+
+100 skip为84 Docker flag联绑（含旧1项纯allocation DB联绑）、13正式用例环境、2生产CLI入口及1MySQL pool；main lifespan1明确deselect，未拿端口通当完整隔离环境。1 warning仍为Starlette／anyio.abc.BlockingPortal弃用，未压制或升级。§287原143skip中的43 Browser项本轮实际运行42，余main1为本次deselect；新增Windows Chromium2来自§288且实际执行。663与旧605／54／44等重叠，不累加为新增通过。两项未知效果样本的绿色代表原件不变／拒绝重派，原本希望达到的缺投影收敛仍在待实现出口，未据绿色关闭该需求。
+
+`& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/d289/audit.py`实际exit0：71hash保持冻结，124个harness捕获namespace／prefix（含原84与本次live／任务准入40）自有表／函数／schema、Redis keys／索引无残留，共享cleanup receipt12／query0、Docker allocation0、Browser allocation1、Session0、recording1整行摘要与基线一致，原未归属206表／1schema／42key清单不变；9月未知Stream原1条／TTL-1／首末1790688994314-0保留。`python .codex-logs/d289/live_audit.py`实际exit0：live_browser／live_admission自有表0，新增Browser prefix keys0，原6个未归属Browser键名清单不变；JUnit捕获18个pid＋create_time原实例均不活、124namespace在可读同账户进程中无marker残留。另有8个AccessDenied进程未读取，未把它们纳入不存在证明；不声称全机无所有未知进程。无其它Python；Memgraph b307d38bb515／bigdata-major e09812135a09仍同ID／Up2days，未启停容器／服务。v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，私有日志／脚本未提交。
+
+最终源码71文件已实际compileall、pip check、cleanup CLI --help、Alembic heads及git diff-check通过；本次schema／依赖／生产路由均未改，ruff／mypy未安装未运行。引用核对覆盖_stop_session_admission三消费点、原Recorder shutdown及统一driver.close；新watch事件只补原结构化日志，不另起状态或调度。本轮两个生产根因修复只涉及Runtime原停止入口和Recorder关闭顺序；live fixture／旧失效断言按实际既有receipt契约同步，原失败样本与新未知操作事实完整保留。
+
+交付映射：v4 A3／§10.1／§11 → §289 → 两处原生命周期代码、真实PG／Redis／Chromium Harness隔离／原件保护与旧契约同步、新supervision1／fixture3／shutdown2及白名单 → 真实CancelledError首红与延迟复现、旧配额红、31项6失败／25绿、shutdown先后1红1绿、同名表／SQLAlchemy连接边界红、最终663／100skip／1deselect／1warning／71hash与两审计 → 实现commit待回填。已验证显式关闭不被自己监督取消、原server_shutdown不会被资源回收原因抢写，及所列真实Browser／recording／任务准入当前契约；完整allocation生命周期证明和Session／录制缺失投影恢复未完成，main环境／其它OS／历史unknown／PEL／其它Runner／B/C剩余／逐模式／E4／F仍待。下一子步以本轮真实projection失败原件为样本，补生命周期关闭资格与唯一投影链路，不能从“原PID不活”直接授予完整清理权。整体goal active，剩余粗估4–8周有效开发与验收，环境／授权等待另计。

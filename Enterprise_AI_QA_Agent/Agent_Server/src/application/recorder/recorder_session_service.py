@@ -286,10 +286,15 @@ class RecorderSessionService:
             await self._cancel_task(runtime.closed_task)
             await self._cancel_task(runtime.ready_task)
             await self._cancel_task(runtime.consume_task)
-            await self._shutdown_driver(runtime)
-            if runtime.status not in (RecordingStatus.completed, RecordingStatus.failed, RecordingStatus.discarded):
-                await self._update(runtime, RecordingStatus.failed,
-                    finalize_metrics={"failure_reason": "server_shutdown"})
+            try:
+                if runtime.status not in (RecordingStatus.completed, RecordingStatus.failed, RecordingStatus.discarded):
+                    await self._update(runtime, RecordingStatus.failed,
+                        finalize_metrics={"failure_reason": "server_shutdown"})
+            finally:
+                # Persist why this server is stopping before the same driver
+                # close can trigger a resource-recovery projection. A failed
+                # status write must still stop the owned external resource.
+                await self._shutdown_driver(runtime)
 
         results = await asyncio.gather(*(close_runtime(runtime) for runtime in self._runtimes.values()),
                                        return_exceptions=True)

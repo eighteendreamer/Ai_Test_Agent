@@ -372,6 +372,12 @@ class PythonPlaywrightCliRuntime:
             session.stop_requested=True
             LOGGER.info("browser_session_stop_requested",extra={"browser_session":session.name,
                 "allocation_id":getattr(getattr(session,"allocation",None),"allocation_id",None)})
+            watch=getattr(session,"lease_watch",None)
+            if watch is not None and not watch.done() and watch is not asyncio.current_task():
+                # The close task now owns retirement. Its supervisor must stop
+                # before that retirement can be mistaken for external loss.
+                watch.cancel()
+                LOGGER.info("browser_lease_watch_stop_requested",extra={"browser_session":session.name})
 
     async def open_context(self, session_name: str, cwd: Path, *, url: str, open_args: list[str],
                            recording_id: str | None = None) -> _BrowserSession:

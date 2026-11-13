@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import AsyncExitStack
+import hashlib
 import multiprocessing
 import os
 from types import SimpleNamespace
@@ -14,7 +16,7 @@ from psycopg import sql
 from src.application.context.mcp_runtime_service import MCPRuntimeService
 from src.application.runtime.python_playwright_cli import PythonPlaywrightCliRuntime
 from src.core.config import get_settings
-from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+from src.runtime.resource_lease_manager import RedisResourceLeaseManager,ExpiredResourceLease
 from src.runtime.postgres_browser_allocation_store import PostgresBrowserAllocationStore
 from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -31,6 +33,12 @@ pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_BROWSER_TESTS") != "1",
 
 def configured_settings(prefix):
     settings = get_settings().model_copy(deep=True)
+    suffix=hashlib.sha256(prefix.encode()).hexdigest()[:12]
+    for field,kind in (("postgres_resource_cleanup_table","receipt"),("postgres_browser_allocation_table","allocation"),
+        ("postgres_session_resource_table","session"),("postgres_recording_table","recording"),
+        ("postgres_recording_event_table","event")):
+        setattr(settings.database,field,f"live_browser_{kind}_{suffix}")
+    settings.orchestration.resource_browser_host_id="live-browser-"+suffix
     settings.orchestration.browser_headless = True
     settings.orchestration.browser_default_name = "chromium"
     settings.orchestration.resource_default_lease_seconds = 2
@@ -67,6 +75,13 @@ async def wait_until(predicate, timeout=10):
     await asyncio.wait_for(wait(), timeout)
 
 
+def cleanup_original(harness,task_id):
+    with postgres_connect(harness.settings) as conn,conn.cursor() as cur:
+        cur.execute(sql.SQL("SELECT to_jsonb(r) AS original FROM {} r WHERE task_id=%s").format(
+            harness.receipts._table),(task_id,))
+        return cur.fetchone()["original"]
+
+
 class Harness:
     def __init__(self, settings, prefix, root):
         self.settings, self.prefix, self.root = settings, prefix, root
@@ -76,8 +91,11 @@ class Harness:
         self.receipts = PostgresResourceCleanupStore(settings)
         self.cleanup = BrowserResourceCleanup(settings, allocations=self.allocations, namespace=prefix)
         self.services = []
+        self.unknown_receipts=[]
+        self.native_runtimes=[]
+        self._owns_tables=False
         self.queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.browser_cleanup_task_stream,
-                                    group="browser-test-cleanup")
+                                    group="browser-test-cleanup",retention_seconds=0)
 
     def service(self):
         value = make_service(self.settings, self.manager, self.root / str(len(self.services)))
@@ -85,6 +103,12 @@ class Harness:
         return value
 
     async def initialize(self):
+        with postgres_connect(self.settings) as conn,conn.cursor() as cur:
+            for table in self._owned_tables():
+                cur.execute("SELECT to_regclass(%s) AS relation",(table.as_string(),))
+                if cur.fetchone()["relation"] is not None:
+                    raise RuntimeError("Live browser fixture relation already exists")
+        self._owns_tables=True
         await self.manager.connect()
         await self.manager.configure_quota(scope="resource_type", identifier="browser", limit=1)
         await self.allocations.initialize()
@@ -94,37 +118,69 @@ class Harness:
         await PostgresRecordingStore(self.settings).initialize()
         await self.queue.connect()
 
-    async def cleanup_all(self):
+    async def cleanup_all(self,*,expect_pending=0):
         await self.manager.reap_expired()
         worker = RedisTaskWorker(self.queue, consumer="browser-test", block_ms=0, batch_size=100,
             handler=ResourceCleanupTaskHandler(self.receipts, {"browser": self.cleanup}, manager=self.manager))
         await worker.run_once()
-        assert not await self.queue.pending()
+        assert len(await self.queue.pending())==expect_pending
 
     async def close(self):
-        for service in self.services:
-            await service.close()
-        await self.cleanup_all()
-        assert not await self.manager.usage_snapshot()
-        await self.queue.close()
+        # Match the application's AsyncExitStack discipline: assertion or
+        # production cleanup failures cannot bypass disposal of owned fixtures.
+        async with AsyncExitStack() as cleanup:
+            cleanup.push_async_callback(self.manager.close)
+            cleanup.push_async_callback(self.queue.close)
+            cleanup.push_async_callback(self._delete_owned_keys)
+            cleanup.callback(self._drop_owned_tables)
+            cleanup.push_async_callback(self._dispose_owned_test_handles)
+            if not self._owns_tables:
+                return
+            if self.unknown_receipts:
+                assert await self.manager.usage_snapshot()
+                for task_id,lease in self.unknown_receipts:
+                    report=await self.receipts.reconcile(task_id,lease,namespace=self.prefix)
+                    assert report.status=="unknown"
+                    assert not await self.receipts.completed(task_id,allocation_id=lease.allocation_id,
+                        lease=lease,namespace=self.prefix)
+            else:
+                for service in self.services:
+                    await service.close()
+                await self.cleanup_all()
+                assert not await self.manager.usage_snapshot()
+
+    async def _dispose_owned_test_handles(self):
+        # Test teardown only, after all business assertions. Do not rewrite a
+        # failed/unknown receipt or call this path successful recovery evidence.
+        for runtime in [service._playwright_cli for service in self.services]+self.native_runtimes:
+            runtime._resource_manager=None
+            await runtime.close()
+
+    def _owned_tables(self):
+        return (self.receipts._queries,self.receipts._table,self.allocations._table,
+            *(sql.Identifier(getattr(self.settings.database,field)) for field in
+                ("postgres_recording_event_table","postgres_recording_table","postgres_session_resource_table")))
+
+    def _drop_owned_tables(self):
+        if not self._owns_tables:
+            return
         with postgres_connect(self.settings) as conn, conn.cursor() as cur:
-            cur.execute(sql.SQL("DELETE FROM {} WHERE lease_namespace = %s RETURNING allocation_id").format(
-                sql.Identifier(self.settings.database.postgres_browser_allocation_table)), (self.prefix,))
-            ids = [row["allocation_id"] for row in cur.fetchall()]
-            cur.execute(sql.SQL("DELETE FROM {} WHERE record->>'allocation_id' = ANY(%s)").format(
-                sql.Identifier(self.settings.database.postgres_resource_cleanup_table)), (ids,))
-        keys = [key async for key in self.manager._client.scan_iter(match=self.prefix + ":*")]
+            for table in self._owned_tables():
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(table))
+
+    async def _delete_owned_keys(self):
+        keys = ([key async for key in self.manager._client.scan_iter(match=self.prefix + ":*")]
+            if self.manager._client is not None else [])
         if keys:
             await self.manager._client.delete(*keys)
-        await self.manager.close()
 
 
 @pytest_asyncio.fixture
 async def harness(tmp_path):
     prefix = "qa:test:browser:" + uuid4().hex
     value = Harness(configured_settings(prefix), prefix, tmp_path)
-    await value.initialize()
     try:
+        await value.initialize()
         yield value
     finally:
         await value.close()
@@ -140,8 +196,14 @@ async def test_persistent_browser_keeps_redis_capacity_between_commands(harness)
     blocked = await command(service, attempt="a2")
     assert blocked == {"status": "waiting_resource", "waiting_reason": "resource_type:browser"}
     assert len(service._playwright_cli._sessions) == 1
-    await command(service, ["close"])
-    assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
+    original=next(iter(service._playwright_cli._sessions.values())).allocation
+    allocation=(await harness.allocations.get_many([original.allocation_id],namespace=harness.prefix))[original.allocation_id]
+    lease=ExpiredResourceLease.from_payload(allocation["lease_record"])
+    assert (await command(service, ["close"]))["status"]=="success"
+    confirmed=await harness.receipts.completed("task_cleanup_"+lease.lease_token,
+        allocation_id=lease.allocation_id,lease=lease,namespace=harness.prefix)
+    assert confirmed
+    assert not await harness.manager.usage_snapshot()
     await harness.cleanup_all()
     assert not await harness.manager.usage_snapshot()
     assert (await command(service, attempt="a2"))["status"] == "success"
@@ -183,7 +245,7 @@ async def test_active_command_stops_when_ownership_or_lifetime_ends(harness, rea
 
 
 @pytest.mark.asyncio
-async def test_startup_binding_failure_closes_real_browser_and_defers_quota(harness, monkeypatch):
+async def test_startup_binding_failure_closes_real_browser_with_committed_receipt(harness, monkeypatch):
     service = harness.service()
     started = []
     from playwright.async_api import Browser
@@ -201,7 +263,10 @@ async def test_startup_binding_failure_closes_real_browser_and_defers_quota(harn
     with pytest.raises(RuntimeError, match="injected durable process binding failure"):
         await command(service)
     assert started and not started[0].is_connected()
-    assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
+    assert not await harness.manager.usage_snapshot()
+    with postgres_connect(harness.settings) as conn,conn.cursor() as cur:
+        cur.execute(sql.SQL("SELECT status FROM {}").format(harness.receipts._table))
+        assert [row["status"] for row in cur.fetchall()]==["completed"]
 
 
 @pytest.mark.asyncio
@@ -278,10 +343,17 @@ async def test_killed_worker_recovered_from_durable_browser_intent(harness, befo
 
 
 @pytest.mark.asyncio
-async def test_cleanup_failure_keeps_capacity_until_retry_commits(harness, monkeypatch):
+async def test_cleanup_failure_keeps_capacity_and_never_blindly_retries(harness, monkeypatch):
     service = harness.service()
     await command(service)
-    await command(service, ["close"])
+    session=next(iter(service._playwright_cli._sessions.values()))
+    session.lease_watch.cancel()
+    await session.lease_watch
+    allocation=(await harness.allocations.get_many([session.allocation.allocation_id],namespace=harness.prefix))[
+        session.allocation.allocation_id]
+    lease=ExpiredResourceLease.from_payload(allocation["lease_record"])
+    task_id="task_cleanup_"+lease.lease_token
+    await harness.manager.retire(lease)
     original = harness.cleanup._cleanup_sync
 
     def fail_cleanup(allocation):
@@ -297,10 +369,18 @@ async def test_cleanup_failure_keeps_capacity_until_retry_commits(harness, monke
             sql.Identifier(harness.settings.database.postgres_browser_allocation_table)),
             (context()["session_id"], harness.prefix))
         assert cur.fetchone()["status"] == "failed"
+    before=cleanup_original(harness,task_id)
     monkeypatch.setattr(harness.cleanup, "_cleanup_sync", original)
     await asyncio.sleep(1.1)
-    await harness.cleanup_all()
-    assert not await harness.manager.usage_snapshot()
+    harness.unknown_receipts.append((task_id,lease))
+    await harness.cleanup_all(expect_pending=1)
+    assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
+    assert session.browser.is_connected()
+    report=await harness.receipts.reconcile(task_id,lease,namespace=harness.prefix)
+    assert report.status=="unknown" and report.attempts==1
+    assert cleanup_original(harness,task_id)==before
+    queries=await harness.receipts.list_target_queries(task_id,lease,namespace=harness.prefix)
+    assert len(queries)==1 and queries[0]["result"]["status"]=="present"
 
 
 @pytest.mark.asyncio
@@ -452,6 +532,7 @@ async def recorder(harness):
         # Chromium, driver lifecycle, Redis manager and PostgreSQL stores.
         driver._runtime._settings.orchestration.browser_headless = True
         drivers.append(driver)
+        harness.native_runtimes.append(driver._runtime)
         return driver
 
     registry.create = headless_driver
@@ -462,7 +543,7 @@ async def recorder(harness):
         yield service, drivers
     finally:
         await service.close()
-        await harness.cleanup_all()
+        await harness.cleanup_all(expect_pending=1 if harness.unknown_receipts else 0)
         for runtime in service._runtimes.values():
             await store.delete_session(runtime.session.id)
 
@@ -523,7 +604,10 @@ async def test_managed_recording_navigation_failure_retires_lease(harness, recor
     with pytest.raises(Exception, match="ERR_UNSAFE_PORT"):
         await service.launch(request)
     assert not drivers[0]._runtime._sessions
-    assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
+    assert not await harness.manager.usage_snapshot()
+    with postgres_connect(harness.settings) as conn,conn.cursor() as cur:
+        cur.execute(sql.SQL("SELECT status FROM {}").format(harness.receipts._table))
+        assert [row["status"] for row in cur.fetchall()]==["completed"]
     await harness.cleanup_all()
     assert not await harness.manager.usage_snapshot()
 
@@ -694,7 +778,7 @@ async def test_recording_cleanup_preserves_terminal_result(harness, recorder, te
 
 
 @pytest.mark.asyncio
-async def test_recording_recovery_commit_failure_keeps_quota_for_retry(harness, recorder, monkeypatch):
+async def test_recording_recovery_commit_failure_keeps_quota_and_original_projection(harness, recorder, monkeypatch):
     from src.schemas.recording import RecordingStatus
 
     service, drivers = recorder
@@ -702,23 +786,30 @@ async def test_recording_recovery_commit_failure_keeps_quota_for_retry(harness, 
     await wait_until(lambda: service.runtime_status(session.id) == RecordingStatus.ready)
     runtime = service._runtimes[session.id]
     await service._cancel_task(runtime.closed_task)
-    await drivers[0].close()
-    original = harness.allocations.mark_session_released
-
-    async def fail_projection(*args):
-        raise RuntimeError("injected recording recovery database failure")
-
-    monkeypatch.setattr(harness.allocations, "mark_session_released", fail_projection)
-    await harness.cleanup_all()
+    allocation=next(iter(drivers[0]._runtime._sessions.values())).allocation
+    row=(await harness.allocations.get_many([allocation.allocation_id],namespace=harness.prefix))[allocation.allocation_id]
+    lease=ExpiredResourceLease.from_payload(row["lease_record"])
+    task_id="task_cleanup_"+lease.lease_token
+    with monkeypatch.context() as patch:
+        async def fail_projection(*args):
+            raise RuntimeError("injected recording recovery database failure")
+        patch.setattr(PostgresBrowserAllocationStore,"mark_session_released",fail_projection)
+        with pytest.raises(RuntimeError,match="recovery database failure"):
+            await drivers[0].close()
+    harness.unknown_receipts.append((task_id,lease))
     assert (await service.get_session(session.id)).status == RecordingStatus.ready
     assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
-    monkeypatch.setattr(harness.allocations, "mark_session_released", original)
-    await asyncio.sleep(1.1)
-    await harness.cleanup_all()
+    before=cleanup_original(harness,task_id)
+    recording_before=await service.get_session(session.id)
+    await harness.cleanup_all(expect_pending=1)
     recovered = await service.get_session(session.id)
-    assert recovered.status == RecordingStatus.failed
-    assert recovered.finalize_metrics["failure_reason"] == "browser_resource_recovered"
-    assert not await harness.manager.usage_snapshot()
+    assert recovered.status == RecordingStatus.ready and recovered.finalize_metrics=={}
+    assert recovered==recording_before and cleanup_original(harness,task_id)==before
+    assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
+    report=await harness.receipts.reconcile(task_id,lease,namespace=harness.prefix)
+    assert report.status=="unknown" and report.attempts==1
+    queries=await harness.receipts.list_target_queries(task_id,lease,namespace=harness.prefix)
+    assert len(queries)==1 and queries[0]["result"]["status"]=="absent"
 
 
 @pytest.mark.asyncio
@@ -905,6 +996,7 @@ async def test_bound_recording_ignores_launch_deadline_and_client_ownership(harn
         "browser_allocation_id": allocation.allocation_id,
         "browser_host_id": harness.settings.orchestration.resource_browser_host_id,
         "browser_lease_namespace": harness.prefix, "label": "preserved",
+        "finish_settings": {"scope_key":"internal_default","revision":0,"payload":{"timeout_seconds":30.0}},
     }
     with postgres_connect(harness.settings) as conn, conn.cursor() as cur:
         cur.execute(sql.SQL("UPDATE {} SET launch_expires_at = clock_timestamp() - INTERVAL '1 second' WHERE id = %s").format(
