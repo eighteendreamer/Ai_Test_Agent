@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前子步（2026-11-14，§312）：§307–308的429项回归与Memory修复已提交2a6765c94；§309服务重建／legacy夹层107项已提交4d8dc178b；§310公共H09–H12回归已提交9cdcb84c，历史跳过项保留。§311合法UTF-8跨采样边界修复已提交9f56fe39c，六完整消费者309项及15hash／资源审计通过。§312补固定版官方saver源17hash、六能力66断言与缺Delta负对照；完整入口／fence／Delta三个模块23项及10项目hash／17官方hash／资源审计通过，当前待四文件提交。实际命令、失败与剩余出口见末节。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
+**当前子步（2026-11-14，§312）：§307–308的429项回归与Memory修复已提交2a6765c94；§309服务重建／legacy夹层107项已提交4d8dc178b；§310公共H09–H12回归已提交9cdcb84c，历史跳过项保留。§311合法UTF-8跨采样边界修复已提交9f56fe39c，六完整消费者309项及15hash／资源审计通过。§312补固定版官方saver源17hash、六能力66断言与缺Delta负对照；完整入口／fence／Delta三个模块23项及10项目hash／17官方hash／资源审计通过，已提交6b96c201e且提交后源码对照通过。实际命令、失败与剩余出口见末节。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
 
 **历史页首快照（截至§221，原结果保留）：§219 正式后继状态材料仍为未提交草稿，44项专项通过，但33文件消费者回归实际3 failed／1699 passed。§221 带实际formatter的三文件诊断再现1 failed／195 passed／1 setup error：原Worker事件序号3→4，时间倒退76.757毫秒；另有正式RunItem租约失效，尚无同源证据。写入侧有界取证未复现，不能据定点绿色关闭风险；本步仅补租约拒绝原始到期值诊断，不改校验／时间／租约。§219仍为pre-repark，不释放B、不让A领取；重新停车、完整多步继续、后继结果／唯一结算及独立强杀仍待后续。§215两项账本风险独立保留。完整v4及H01–H12／E3／E4范围不缩减，生产默认关闭，整体goal active。**
 
@@ -15419,3 +15419,7 @@ TDD针对本步验收草稿的实质缺口：只使用官方`passed_all_base()/p
 终态probe和独立XML／hash检查实际exit0：10份项目源码／测试与17份官方源码hash前后相同，所查public表／函数／非pg schema清单、FT索引及共享业务原件／未知Stream摘要不变，v3草稿hash仍为§311原值，临时conformance schema无残留。当前源码`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`均exit0；ruff／mypy未安装未运行。新环境变量仅为测试输入，已全局核对，无生产Settings／API／DTO／安装锁变化。全部诊断／参考checkout不提交。
 
 映射：v4 C／§13.3 H12 → §312 → 原样固定官方suite、17源码摘要与六能力66断言校验、真实缺Delta负对照及运行时权限回归 → 66官方断言首次绿、验收草稿1红／1绿、2目标绿、最终23项及限界资源审计 → 四相关文件commit待回填。此子步收口当前固定版本存储契约验收，不代表完整H12：真实一致备份恢复后继续原审批、历史记录／双制品／E4仍待；D质量基线和逐模式E3及其余v4出口保持。无新付费调用、生产路由、依赖升级、服务启停、旧未知资源清理；goal active，整体剩余粗估4–8周有效开发与验收，外部等待另计。
+
+### §312 提交后闭环
+
+四个相关文件实际提交`6b96c201e`（`【test】接入固定版官方saver契约验收`）。提交前status、cached diff-check与精确四文件清单已核对；提交后10份受测项目源码／测试hash与23项运行前一致，HEAD与受测文本对应（仅Git换行规范化）。当前仅原v3草稿和全部私有诊断／参考checkout未提交，未推送／建PR。后续继续D代码审查质量基线与模式验收，并保留H12备份恢复及F/E4；不将66断言或本轮两个子步称为全系统完成，goal保持active。
