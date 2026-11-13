@@ -638,15 +638,23 @@ async def test_managed_recording_lifetime_expiry_updates_database(harness, recor
     # before classifying the operation as unknown.
     await asyncio.sleep(.5)
     pending=await harness.queue.pending()
-    if pending:
+    completed=await harness.receipts.completed("task_cleanup_"+lease.lease_token,
+        allocation_id=lease.allocation_id,lease=lease,namespace=harness.prefix)
+    if completed:
+        # A concurrent observer may leave its delivery pending after the
+        # owner committed the same receipt. Durable completion, rather than
+        # PEL presence, is the authority; replay only ACKs that delivery.
+        if pending:
+            await harness.cleanup_all(expect_pending=None)
+        assert not await harness.manager.usage_snapshot()
+        assert not await harness.queue.pending()
+    elif pending:
         harness.unknown_receipts.append(("task_cleanup_"+lease.lease_token,lease))
         assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
         report=await harness.receipts.reconcile("task_cleanup_"+lease.lease_token,lease,namespace=harness.prefix)
         assert report.status=="unknown" and report.attempts==1
     else:
-        assert not await harness.manager.usage_snapshot()
-        assert await harness.receipts.completed("task_cleanup_"+lease.lease_token,
-            allocation_id=lease.allocation_id,lease=lease,namespace=harness.prefix)
+        pytest.fail("cleanup delivery disappeared before durable completion or unknown classification")
 
 
 @pytest.mark.asyncio
@@ -801,7 +809,7 @@ async def test_recording_cleanup_preserves_terminal_result(harness, recorder, te
 
 
 @pytest.mark.asyncio
-async def test_recording_recovery_commit_failure_keeps_quota_and_original_projection(harness, recorder, monkeypatch):
+async def test_recording_recovery_commit_failure_keeps_quota_and_repairs_projection(harness, recorder, monkeypatch):
     from src.schemas.recording import RecordingStatus
 
     service, drivers = recorder
@@ -826,8 +834,9 @@ async def test_recording_recovery_commit_failure_keeps_quota_and_original_projec
     recording_before=await service.get_session(session.id)
     await harness.cleanup_all(expect_pending=1)
     recovered = await service.get_session(session.id)
-    assert recovered.status == RecordingStatus.ready and recovered.finalize_metrics=={}
-    assert recovered==recording_before and cleanup_original(harness,task_id)==before
+    assert recovered.status == RecordingStatus.failed
+    assert recovered.finalize_metrics["failure_reason"]=="browser_resource_recovered"
+    assert recovered != recording_before and cleanup_original(harness,task_id)==before
     assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
     report=await harness.receipts.reconcile(task_id,lease,namespace=harness.prefix)
     assert report.status=="unknown" and report.attempts==1

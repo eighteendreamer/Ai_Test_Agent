@@ -105,6 +105,50 @@ class PostgresBrowserAllocationStore:
         evidence=BrowserNativeScopeClosure.model_validate_json(json.dumps(closure))
         return await asyncio.to_thread(self._process_scope_sync,allocation,descriptor,evidence)
 
+    async def project_closed_scope(self, allocation):
+        return await asyncio.to_thread(self._project_closed_scope_sync, allocation)
+
+    def _project_closed_scope_sync(self, allocation):
+        """Repair derived rows after native closure; never settle quota or receipt."""
+        allocation_hash=browser_scope_allocation_hash(allocation)
+        with postgres_connect(self._settings) as conn,conn.cursor() as cur:
+            cur.execute(sql.SQL("SELECT * FROM {} WHERE allocation_id=%s FOR UPDATE").format(self._table),
+                (allocation["allocation_id"],))
+            row=cur.fetchone()
+            if row is None or browser_scope_allocation_hash(row)!=allocation_hash:
+                raise ValueError("Closed browser scope allocation identity differs")
+            raw_scope=row["process_scope"]
+            if not isinstance(raw_scope,dict) or raw_scope.get("state")!="closed":
+                return {"scope_closed":False,"session_released":0,"recording_failed":0}
+            scope=BrowserAllocationProcessScope.model_validate_json(json.dumps(raw_scope))
+            lease_record=row["lease_record"]
+            cur.execute(sql.SQL("""
+                UPDATE {} SET status='released', released_at=NOW(), updated_at=NOW(),
+                    metadata=metadata || %s::jsonb
+                WHERE session_id=%s AND kind='browser_session' AND resource_key=%s
+                    AND metadata->>'allocation_id'=%s AND status <> 'released'
+            """).format(sql.Identifier(self._settings.database.postgres_session_resource_table)),
+                (json.dumps({"release_reason":"browser_process_scope_closed_projection"}),
+                 lease_record.get("session_id"),row["session_name"],row["allocation_id"]))
+            session_released=cur.rowcount
+            recording_failed=0
+            recording_id=lease_record.get("recording_id")
+            if recording_id:
+                cur.execute(sql.SQL("""
+                    UPDATE {} SET status='failed', ended_at=NOW(), updated_at=NOW(),
+                        finalize_metrics=finalize_metrics || %s::jsonb
+                    WHERE id=%s AND metadata->>'browser_allocation_id'=%s
+                        AND status NOT IN ('completed','failed','discarded')
+                """).format(sql.Identifier(self._settings.database.postgres_recording_table)),
+                    (json.dumps({"failure_reason":"browser_resource_recovered",
+                                 "browser_allocation_id":row["allocation_id"]}),recording_id,row["allocation_id"]))
+                recording_failed=cur.rowcount
+        LOGGER.warning("browser_closed_scope_projection_repaired",extra={
+            "allocation_id":allocation["allocation_id"],"scope_id":scope.scope.scope_id,
+            "session_released":session_released,"recording_failed":recording_failed,
+            "quota_finalized":False,"receipt_completed":False})
+        return {"scope_closed":True,"session_released":session_released,"recording_failed":recording_failed}
+
     def _process_scope_sync(self, allocation, descriptor, closure):
         """One immutable identity, a single open-to-closed transition, full postimage."""
         allocation_hash=browser_scope_allocation_hash(allocation)

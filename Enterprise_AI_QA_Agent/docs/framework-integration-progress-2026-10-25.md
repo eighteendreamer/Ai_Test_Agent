@@ -14792,3 +14792,36 @@ leases-second.xml实际**1 failed／1 deselected／3.62秒**是旧断言仍要�
 ### §290 提交后闭环
 
 本子步15个相关代码／迁移／测试文件已实际提交`fcf8cc364`（`【feat】持久化浏览器创建作用域并保留关闭事实`）。提交前已检查精确staged name list、cached diff-check与stat；暂存审计脚本在提交前因相对诊断目录解析失败未写出，未把它冒称成功，随后`post_commit.py`从Agent_Server正确目录实际exit0：79文件hash保持当前测试源码，HEAD `fcf8cc364649ebbec5ae4ad1ea872880a585f037`与测试源码逐字匹配。原v3草稿、诊断日志未暂存／未推送。§290记录已单独提交`2bd9bbe4c`（`【docs】闭环记录原生创建作用域与未知回执边界`）；当前完整goal active，未将作用域closed或750通过升级为完整A3／全系统完成。
+
+## 291. A3／§10.1–11：closed scope 后的 Session／录制派生投影
+
+续接§290实现`fcf8cc364`／记录`2bd9bbe4c`。本子步处理已持久化 `process_scope.state=closed`、但清理 receipt 仍为 running/in-progress 时的缺失派生投影；不把原生进程消失或 scope closed 直接升级为 cleanup 完成。对应 v4 A3／§10.1、§10.2、§11 → 本节 → `BrowserResourceCleanup.project_closed_scope`、`PostgresBrowserAllocationStore.project_closed_scope`、`ResourceCleanupTaskHandler._observe_in_progress`消费点及新 `test_browser_closed_scope_projection`／live leases 兼容断言 → 真实 PostgreSQL／Redis／Chromium 与独立 worker 证据 → receipt／配额结算、历史 unknown/PEL、完整 allocation 生命周期、其它 Runner 与全系统 A3 仍待实现。
+
+### §291 依据、根因与采用方式
+
+原 browser query 只读严格校验原 allocation／lease／PID 集，scope closed 只证明 Windows 原生创建作用域已经关闭；§290 已明确不能把它当业务终态。原 Session resource、recording store 与 cleanup receipt 分属既有表和事务，缺失的派生行应在原 allocation 身份上补齐，不能伪造 Session 或重新调用 driver／模型／外部清理。采用既有 `PostgresBrowserAllocationStore` 行锁与 `browser_scope_allocation_hash`，在同一事务中重读 allocation、核对完整 lease／host／namespace／hash 和 closed scope：精确释放带 allocation metadata 的 browser Session resource；若原 lease 有 recording_id，按 allocation metadata 将非终态录制标为 `failed`，原因固定为 `browser_resource_recovered`。没有 Session resource 时只更新 0 行，不插入记录；receipt、attempt、query、配额和外部操作事实不改写。worker 只在 browser、allocation级（`browser_process is None`）、query result 为明确 `absent` 且 projector 返回 closed 时调用，随后保持 `TaskDeferred`，避免重复派发。
+
+### §291 TDD、失败样本与验证
+
+新增真实隔离 PG／Redis fixture：先保存原 allocation/process scope，构造 closed native scope，清空 Session resource／录制派生，再让 receipt 进入 running 并由原 handler 观察 absent。最终断言 Session resource 被释放、录制失败原因被补齐、没有 Session 时不插入伪记录、receipt 仍 `unknown`、attempt 仍 1、配额仍为 1。旧 `test_managed_recording_lifetime_expiry_updates_database` 首次回归为 **1 failed + 1 teardown error**：owner close 已提交同一 receipt 并释放配额，但并发 observer 的 Redis PEL 尚未 ACK，旧测试错误地以 PEL pending 推断 receipt unknown；现场日志同时有 `resource_cleanup_result_committed`、`resource_cleanup_quota_released` 与 observer `TaskDeferred`。根因是测试把投递层状态当持久事实，修正为先读取 `receipts.completed`，completed 时只幂等 ACK pending delivery，只有未 completed 且 PEL 存在才保留 unknown／配额断言；未增加生产竞态 fallback。
+
+最终在 `Agent_Server` 使用 `E:/MiniConda3/envs/Agent/python.exe`，设置 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`RUN_LIVE_BROWSER_TESTS=1`、`PYTHONIOENCODING=utf-8`：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_browser_closed_scope_projection.py tests/test_browser_cleanup_query.py tests/test_live_browser_leases.py -q -rs --tb=short
+# 初始正例完整三模块：97 passed，255.20 秒，exit 0，无 skip/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_resource_cleanup_worker.py tests/test_browser_process_scope_store.py tests/test_browser_process_scope_lifecycle.py -q -rs --tb=short
+# 79 passed，51.68 秒，exit 0，无 skip/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_browser_closed_scope_projection.py tests/test_live_browser_leases.py -q -rs --tb=short
+# 增加“Session resource 不存在”真实 PG 负例后的最终受影响模块：34 passed，161.77 秒，exit 0，无 skip/deselect
+```
+
+三组均使用真实 PostgreSQL／Redis；live leases 使用当前 Windows Chromium 与既有独立进程 harness。扩展负例后生产源码未再变化；完整 query 模块仍有本轮同一生产源码下的 97 项证据。静态 `compileall`、`pip check`、cleanup CLI help、Alembic heads（仍 `20261113_0011`）和 `git diff --check` 在最终测试编辑后重跑；ruff／mypy 未安装未运行。诊断 XML 保留在 `.codex-logs`，不纳入提交。
+
+### §291 交付范围与剩余出口
+
+本子步只证明：明确 closed 的原生浏览器 scope 可以在 allocation 身份不漂移时修复已有 Session／录制派生行；不存在 Session resource 不伪造；receipt／配额仍按未知效果保留，重复 observer 不重发外部清理。未证明也未实现：scope closed 到完整 cleanup receipt/quota 收敛、正常 owner 与恢复统一 ACK 的全部窗口、无 scope／open scope／晚到子进程、旧 unknown/PEL 对账、完整 allocation 生命周期、跨 OS、真实 main lifespan、其它资源／Runner／供应商 unknown、B/C、逐模式质量、E4／F。整体 goal 仍 active，全项目剩余粗估 4–8 周有效开发与验收，环境与授权等待另计。
+
+交付映射：v4 A3／§10.1／§10.2／§11 → §291 → 三个生产入口、新 closed-scope fixture 与 live 兼容断言 → 初次 PEL/receipt 竞态红测、最终 97＋79 passed、真实 PG／Redis／Chromium 范围 → 实现 commit 待回填。不得把本节绿色结果或 `process_scope.closed` 宣称为完整 A3／全系统完成。

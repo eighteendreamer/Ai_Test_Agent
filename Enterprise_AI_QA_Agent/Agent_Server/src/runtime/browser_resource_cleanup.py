@@ -155,6 +155,18 @@ class BrowserResourceCleanup:
         else:
             await asyncio.to_thread(self._cleanup_sync,allocation,process_target=lease.browser_process)
 
+    async def project_closed_scope(self, lease):
+        """Repair Session/recording projections only after native closure proof."""
+        if lease.browser_process is not None or not lease.allocation_id:
+            return False
+        rows=await self._allocations.get_many([lease.allocation_id],namespace=self._namespace)
+        allocation=rows.get(lease.allocation_id)
+        if (allocation is None or allocation["host_id"]!=self._host_id
+            or ExpiredResourceLease.from_payload(allocation["lease_record"])!=lease.allocation_lease()):
+            raise ValueError("Closed scope projection ownership differs from durable intent")
+        result=await self._allocations.project_closed_scope(allocation)
+        return bool(result["scope_closed"])
+
     def _cleanup_sync(self, allocation, *, process_target=None):
         allocation_id = allocation["allocation_id"]
         processes = {} if process_target is not None else {process.pid: process for marker, process in browser_processes(

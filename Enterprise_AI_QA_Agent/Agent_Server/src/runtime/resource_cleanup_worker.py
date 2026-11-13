@@ -191,6 +191,14 @@ class ResourceCleanupTaskHandler:
                 await self._store.complete_observed_absence(task_id, lease, result.cleanup_completion_observation,
                     namespace=self._manager.namespace)
                 return
+            projector=getattr(callback,"project_closed_scope",None)
+            if (projector is not None and lease.resource_type=="browser"
+                    and lease.browser_process is None and result.status=="absent"):
+                repaired=await projector(lease)
+                if repaired:
+                    LOGGER.warning("resource_cleanup_projection_repaired_without_completion",extra={
+                        "task_id":task_id,"resource_id":lease.resource_id,
+                        "receipt_completed":False,"quota_finalized":False})
         LOGGER.info("resource_cleanup_receipt_in_progress", extra={
             "task_id": task_id, "resource_id": lease.resource_id,
             "resource_type": lease.resource_type, "worker_id": worker_id,
