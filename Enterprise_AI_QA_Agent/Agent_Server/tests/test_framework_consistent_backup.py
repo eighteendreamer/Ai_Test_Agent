@@ -166,6 +166,98 @@ async def test_cli_captures_live_closure_without_opening_object_storage(checkpoi
 
 
 @pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("RUN_LIVE_POSTGRES_TESTS") != "1"
+    or os.getenv("RUN_LIVE_REDIS_TESTS") != "1" or os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1",
+    reason="requires the existing authorized PostgreSQL/Redis and RustFS services")
+async def test_cli_captures_postgres_tool_artifact_then_restores_its_live_rustfs_object(
+    checkpoint_harness, tmp_path, monkeypatch,
+):
+    import json
+    from types import SimpleNamespace
+    from psycopg import sql
+
+    import src.cli.framework_object_backup as cli
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    h = checkpoint_harness
+    await start(h)
+    table = f"agent_test_tool_artifact_{uuid4().hex[:12]}"
+    h.settings.database.postgres_tool_artifact_table = table
+    artifact_id = f"artifact-{uuid4().hex}"
+    object_key = f"codex-tool-artifact-e2e/{uuid4().hex}/report.json"
+    uri = f"rustfs://{h.settings.storage.rustfs_bucket}/{object_key}"
+    content = b"{\"result\":\"postgres-rustfs-e2e\"}"
+    service = ArtifactStorageService(h.settings)
+    source_path = tmp_path / "source.json"
+    checkpoint_config_path = tmp_path / "checkpoint-config.json"
+    closure_path = tmp_path / "captured-closure.json"
+    archive_path = tmp_path / "captured-tool-artifacts.zip"
+    reference_path = tmp_path / "captured-tool-artifacts.reference.json"
+
+    try:
+        await service.store_uploaded_bytes(content=content, filename="report.json", object_prefix="",
+            object_name=object_key, bucket_name=h.settings.storage.rustfs_bucket, content_type="application/json")
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("""
+                CREATE TABLE {} (
+                    id TEXT PRIMARY KEY,
+                    tool_job_id TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    turn_id TEXT NOT NULL,
+                    trace_id TEXT NOT NULL,
+                    tool_key TEXT NOT NULL,
+                    artifact_type TEXT NOT NULL,
+                    label TEXT NULL,
+                    path TEXT NOT NULL,
+                    storage_mode TEXT NOT NULL DEFAULT 'path_only',
+                    content_text TEXT NOT NULL DEFAULT '',
+                    metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb,
+                    created_at TIMESTAMPTZ NOT NULL
+                )
+            """).format(sql.Identifier(table)))
+            cur.execute(sql.SQL("""
+                INSERT INTO {} (
+                    id, tool_job_id, session_id, turn_id, trace_id, tool_key,
+                    artifact_type, label, path, storage_mode, content_text, metadata, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '', '{{}}'::jsonb, %s)
+            """).format(sql.Identifier(table)), (
+                artifact_id, f"job-{artifact_id}", h.session_id, h.binding.turn_id, "trace", "report",
+                "report_json", None, uri, "path_only", datetime.now(timezone.utc),
+            ))
+
+        async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+            saved = await saver.aput(config(h), empty_checkpoint(), {"source": "loop", "step": 0}, {})
+            checkpoint = await saver.aget_tuple(saved)
+        source = RuntimeCheckpointSource.model_validate(h.owner.runtime_owner.model_dump(exclude={"owner_token"}))
+        source_path.write_text(source.model_dump_json(), encoding="utf-8")
+        checkpoint_config_path.write_text(json.dumps(checkpoint.config), encoding="utf-8")
+        monkeypatch.setattr(cli, "get_settings", lambda: h.settings)
+
+        capture_result = await cli.execute(SimpleNamespace(command="capture-tool-artifact-closure",
+            source=source_path, checkpoint_config=checkpoint_config_path, output=closure_path))
+        closure = FrameworkBackupClosure.model_validate_json(closure_path.read_text(encoding="utf-8"))
+        assert capture_result["tool_artifact_reference_count"] == 1
+        assert [(item.artifact_id, item.path) for item in closure.tool_artifact_references] == [(artifact_id, uri)]
+
+        dump_result = await cli.execute(SimpleNamespace(command="dump-tool-artifacts", closure=closure_path,
+            archive=archive_path, reference=reference_path))
+        assert dump_result["archive_created"] is True and dump_result["object_count"] == 1
+        await service.delete_object_uri(uri)
+        assert await cli.execute(SimpleNamespace(command="restore", archive=archive_path,
+            reference=reference_path)) == {"created": 1, "existing": 0}
+        assert (await service.read_object_uri(uri))["content"] == content
+    finally:
+        try:
+            await service.delete_object_uri(uri)
+        finally:
+            await service.close()
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
 async def test_live_capture_includes_tool_artifact_path_references(checkpoint_harness):
     from psycopg import sql
 

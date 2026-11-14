@@ -16338,3 +16338,11 @@ TDD与实际验证：首轮红测原件`.codex-logs/h12-artifact-capture-cli-red
 ### §345 提交后闭环
 
 capture CLI、闭包原子发布、测试及本节已提交`40fbcd82e`（`【feat】新增 ToolArtifact 闭包捕获命令`）。提交后真实 PostgreSQL／Redis DB2／RustFS 完整闭包模块**17 passed／18.12秒／exit0，无skip**；对象归档原命令模块**13 passed／2 skipped／3.88秒**，2个skip仍受RustFS门控；新 CLI 的真实RustFS子进程 archive/reference/restore 往返单测**1 passed／4.22秒／exit0**。JUnit原件分别为`.codex-logs/h12-artifact-capture-postcommit.xml`、`.codex-logs/h12-object-backup-capture-postcommit.xml`和`.codex-logs/h12-artifact-cli-capture-postcommit-rustfs.xml`。`git diff HEAD^ HEAD --check`通过，五个代码／测试／记录文件与HEAD一致；既有v3草稿和私有日志保持未暂存，未推送。
+
+## 346. H12／v4 §14.3：真实 PostgreSQL ToolArtifact 闭包到 RustFS CLI 恢复链（2026-11-15）
+
+§345 已分别验证闭包捕获和 RustFS CLI 归档；本步把两者在一个独立 E3 测试中串起来，确认数据库持久路径确实能驱动对象归档，而不是只靠手写 closure fixture。测试在 checkpoint harness 的随机 PostgreSQL 表中创建 ToolArtifact path-only 行，先通过官方 saver 创建 checkpoint，再用 `capture-tool-artifact-closure` 读 source/config 生成 closure JSON；随后 `dump-tool-artifacts` 读取该闭包、以当前配置 bucket 归档 RustFS 对象，删除同一个随机对象，执行既有 `restore` CLI，并按原字节读取校验。每个临时表、对象键、archive/reference 文件均随机且 finally 精确清理；未调用模型、API 领域 Runner、生产路由或 Docker。
+
+TDD/环境过程：首次复现因命令`--basetemp=.codex-logs/h12-artifact-crossstore-red?`含Windows非法`?`，fixture setup报`WinError 123`，**未执行测试**；修正到合法私有目录后，测试先被测试自身漏导入`SimpleNamespace`阻断，补齐导入后真实节点运行通过。该两次准备错误均不计业务红测。最终节点在Agent Python、真实本地PostgreSQL／Redis DB2／RustFS `127.0.0.1:9000`上**1 passed／16.36秒／exit0**，JUnit`.codex-logs/h12-artifact-crossstore.xml`；随后完整闭包模块**18 passed／18.88秒／exit0，无skip**，JUnit`.codex-logs/h12-artifact-crossstore-module.xml`。对象归档模块**13 passed／2 skipped／3.93秒／exit0**，两个skip仍是既有RustFS门控测试；`compileall -q src tests`、`pip check`（`No broken requirements found`）、`git diff --check`通过。
+
+映射：v4 H12／§14.3 → §346 → 真实PG ToolArtifact行／官方checkpoint → capture CLI → RustFS归档 CLI → 删除／restore CLI → 字节比对 → 跨层E3通过，闭包全组与对象消费者保持绿。该结果证明当前受控测试路径中PG引用与对象归档可串联；仍不是PG dump、Redis声明键、checkpoint/Delta、transcript、结果资产和对象包的共同原子恢复点，也未覆盖本地path-only、零字节对象、完整旧审批消费或E4制品演练。H12/E4及全系统目标继续未完成；P0根因和A2-2扩展终态仍关闭。本节与测试同一逻辑提交，提交后补记commit id。
