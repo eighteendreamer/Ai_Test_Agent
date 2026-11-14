@@ -16360,3 +16360,7 @@ TDD/环境过程：首次复现因命令`--basetemp=.codex-logs/h12-artifact-cro
 TDD：先新增 manifest 红测，当前模块因 `framework_backup_manifest` 尚不存在而**4 failed／0.32秒**；实现后基础目标**4 passed／0.78秒**。再补 closure SHA-256 不匹配负例，最终 manifest **5 passed／0.77秒**。与既有真实 PostgreSQL/checkpoint/RustFS 闭包消费者合并运行，**23 passed／19.34秒／exit0，无skip**；对象归档消费者另为**13 passed／2 skipped／3.86秒**，2个skip仍是既有 RustFS 门控测试。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。
 
 映射：v4 H12／§14.3 → §347 → `framework_backup_manifest.py`、manifest 红绿测试、closure/object 跨层消费者 → 缺模块红4、实现与摘要/数量/路径负例绿5、真实闭包消费者23绿、对象消费者13绿2门控skip → 共同恢复引用契约已具备；仍待把 manifest 接入正式 capture/PG/MySQL/Redis/object 运维编排，真实四介质同点备份与空库/空目标恢复，完整旧审批消费、保留期、双制品 E4。H12/E4及全系统目标继续未完成；P0根因和A2-2扩展终态仍关闭。本节与代码/测试同一逻辑提交，提交后补记 commit id。
+
+### §347 提交后闭环
+
+manifest 实现、5项测试及实施记录已提交`2ddbf84a7`（`【feat】绑定多介质备份恢复 manifest`）。提交后从HEAD以真实 PostgreSQL／Redis DB2／RustFS设置重跑`tests/test_framework_backup_manifest.py tests/test_framework_consistent_backup.py`，**23 passed／18.94秒／exit0，无skip**，JUnit原件`.codex-logs/h12-backup-manifest-postcommit.xml`；`compileall -q src tests`与`pip check`（`No broken requirements found`）在`Agent_Server`工作目录通过，`git diff HEAD^ HEAD --check`通过。首次在仓库根目录执行compileall曾因路径不存在输出`Can't list 'src'/'tests'`，不计通过，随后按正确工作目录重跑成功。提交仅含manifest源码、强制纳入的manifest测试和实施记录；v3草稿与私有日志仍未暂存，未推送。
