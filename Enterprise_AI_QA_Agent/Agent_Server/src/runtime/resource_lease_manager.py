@@ -254,9 +254,19 @@ class RedisResourceLeaseManager:
             RENEW, 2, self._lease_key(lease.resource_type, lease.resource_id), self._key("lease:registry"),
             lease.lease_token, int(lease_seconds * 1000),
         )
-        if not result:
+        if isinstance(result, (list, tuple)):
+            result = result[0] if result else 0
+        result = int(result or 0)
+        renewed = result == 1
+        if not renewed:
             resource_lease_renew_lost_total().labels(resource_type=lease.resource_type).inc()
-        return bool(result)
+            reason = {-2: "lease_owner_changed", -1: "lease_missing", 0: "lease_not_extended"}.get(
+                result, "unexpected_renew_result")
+            LOGGER.warning("resource_lease_renew_lost", extra={
+                "resource_type": lease.resource_type,
+                "lease_renew_reason": reason,
+            })
+        return renewed
 
     async def acquire_first_available(self, *, resource_type: str, resource_ids: list[str], **kwargs) -> ResourceLease:
         """Atomically claim the first free slot; all slots share normal quotas."""

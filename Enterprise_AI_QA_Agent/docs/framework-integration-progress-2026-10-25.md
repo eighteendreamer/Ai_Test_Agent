@@ -16154,3 +16154,30 @@ P0环境诊断继续保留§333原失败，不以本轮绿色替换：原denied�
 §336三个相关文件已提交`045b8e0f8`（`【feat】纳入模型证据对象引用闭包`），包含closure源码、PG对象引用／对象writer消费者测试及本节progress记录。提交后在Agent_Server以Agent Python重跑`tests/test_framework_consistent_backup.py`，**5 passed／12.12秒／exit0**；三份提交文件的工作区内容与HEAD blob在统一LF换行后hash相同，`git diff HEAD^ HEAD --check`通过。没有把前置134项结果或该提交误报为完整H12／E4。
 
 提交后工作区仅保留既有`docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md`修改与私有`.codex-logs/`，未暂存、未推送。当前已提交且验证的范围为模型ledger/upload journal对象引用闭包及其到既有RustFS对象归档器的消费；P0短租约根因、跨全部存储的同一恢复点／引用闭包、保留策略、全Redis共享租约／quota、全MySQL业务表／权限、其余A/B/C/D/E/F与完整H12／E4仍待。goal active，整体剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+## 337. P0：原子区分 Redis 续租拒绝原因（2026-11-15）
+
+依据v4 P0／§15、实施记录§333：旧denied强杀失败的观测间隔为3.343秒，超过3秒测试租约；原Lua只返回0，无法区分key过期与token不匹配，manager只把它转为`False`和lost计数。此步只改善原因可见性，不改调用方布尔契约、TTL、key、token比较、fencing或重试行为。
+
+参考位置 → 问题 → 采用方式：现有`resource_lease_scripts.RENEW`在Lua原子区检查key和token，`RedisResourceLeaseManager.renew`被Agent／Browser／Docker等多个执行路径共同调用 → 返回0丢失拒绝原因，且泛化布尔化会把诊断负码误作成功 → 脚本返回固定整数（`-1` missing、`-2` owner changed、`0`未续期、`1`成功），manager仅将`1`映射成True，其余保持False并记录固定`lease_renew_reason`；沿现有`ContextFormatter`白名单渲染有限字段，不记录token或异常正文。
+
+TDD红测`p0-redis-renew-red.xml` **4 failed／10.50秒**：两类负码当前被`bool(result)`误判True、格式器不渲染租约原因、真实Redis stale-token／已删key路径没有结构化原因。改后`p0-redis-renew-green.xml` **4 passed／8.86秒**；其中真实Redis确认stale token与missing key分别产生`lease_owner_changed`及`lease_missing`，两条调用都仍返回False，日志不含token。
+
+共享消费者命令在Agent_Server设置`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`DATABASE__REDIS_URL=redis://127.0.0.1:6379/2`、`QA_ISOLATED_RUNTIME_REDIS_URL`同值、`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`后运行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest `
+  tests/test_resource_lease_manager.py `
+  'tests/test_live_resource_leases.py::test_renew_extends_live_resource_ttl_and_rejects_stale_token' `
+  tests/test_framework_redis_backup.py tests/test_agent_task_monitor.py `
+  tests/test_framework_worker_diagnostics.py `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -s -q -rs --tb=short --basetemp=.codex-logs/p0-lease-renew-consumers `
+  --junitxml=.codex-logs/p0-lease-renew-consumers.xml
+```
+
+结果**56 passed／83.53秒／exit0，无skip**，包括原denied after_applied独立Worker强杀节点；该节点通过且没有发生新的renew拒绝，因此这次没有现场`lease_renew_reason`，不等于旧根因已查明。之后在`RUN_LIVE_DOCKER_TESTS`保持关闭时执行`tests/test_live_resource_leases.py`：**15 passed、84 skipped／17.73秒／exit0**。84个skip均是用例显式要求真实Docker／Kali镜像，未启动容器；不能计作Docker消费者通过。只读`redis_probe`审计exit0／stable=true：39份源码hash稳定、测试PG库归零、DB0相同，DB2七个观测键无增删和值变化。`compileall -q src tests`、`pip check`（No broken requirements found）和`git diff --check`通过；ruff／mypy未安装，未运行。
+
+P0状态仍为**诊断增强已实现、待提交；根因未定**。旧失败没有保存当时的原子拒绝分类；本轮相同denied样本绿测也未产生拒绝日志。memory压力与进程调度仍只是待验证环境因素；不以新增日志能力冒充修复、不延长租约掩盖间歇失调，也未开启Docker测试。下一出口是保留这次记录与新诊断，并在同一denied失败自然复现时读取原因：missing key支持租约过期路径，owner changed则指向并发所有权变更；若长期不复现，P0仍待在可证明产生事件循环／Redis延迟的授权环境中验收。
+
+映射：v4 P0／§15 → §337，依赖§333真实失败 → `resource_lease_scripts.py`、`resource_lease_manager.py`、formatter白名单及两组资源／Worker测试 → 四项红／绿、56消费者全绿、15通过／84 Docker专项skip、原P0节点通过但未重现 → 保持P0根因未定，等待有分类的现场失败；提交待续。此项只完善Redis续租拒绝证据，不代表H12、C或全系统阶段完成。goal active，整体估算仍约4–8周有效开发与验收，环境／授权等待另计。

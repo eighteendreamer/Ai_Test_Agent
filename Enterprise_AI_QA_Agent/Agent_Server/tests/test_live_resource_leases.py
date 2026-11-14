@@ -1800,8 +1800,9 @@ async def test_expired_lease_can_be_reclaimed(manager):
 
 
 @pytest.mark.asyncio
-async def test_renew_extends_live_resource_ttl_and_rejects_stale_token(manager):
+async def test_renew_extends_live_resource_ttl_and_rejects_stale_token(manager, caplog):
     lease_manager, resource_id = manager
+    caplog.set_level("WARNING", logger="src.runtime.resource_lease_manager")
     lease = await lease_manager.acquire(
         resource_type="browser",
         resource_id=resource_id,
@@ -1816,6 +1817,11 @@ async def test_renew_extends_live_resource_ttl_and_rejects_stale_token(manager):
     stale = lease.__class__(**{**lease.__dict__, "lease_token": "stale-token"})
     assert not await lease_manager.renew(stale, lease_seconds=3)
     assert await lease_manager.release(lease)
+    assert not await lease_manager.renew(lease, lease_seconds=3)
+
+    records = [record for record in caplog.records if record.message == "resource_lease_renew_lost"]
+    assert [record.lease_renew_reason for record in records] == ["lease_owner_changed", "lease_missing"]
+    assert all("lease_token" not in record.__dict__ for record in records)
 
 
 async def _expire(manager, lease):

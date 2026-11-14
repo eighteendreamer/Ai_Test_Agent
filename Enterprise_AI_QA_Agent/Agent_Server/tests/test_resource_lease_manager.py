@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timezone
 
 import pytest
@@ -19,6 +20,18 @@ class FakeRedis:
             return [7, "ok"]
         return 1
     async def get(self, key): return None
+
+
+class RenewRedis(FakeRedis):
+    def __init__(self, result):
+        super().__init__()
+        self.renew_result = result
+
+    async def eval(self, *args):
+        if "PEXPIRE" in args[0]:
+            self.calls.append(("eval", args))
+            return self.renew_result
+        return await super().eval(*args)
 
 
 def test_claim_release_contract_carries_all_scope_identifiers():
@@ -81,3 +94,36 @@ def test_invalid_resource_parts_are_rejected():
         with pytest.raises(ValueError):
             await manager.acquire(resource_type="browser", resource_id="bad/key", worker_id="w", lease_seconds=1)
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("result,reason", [([-1], "lease_missing"), ([-2], "lease_owner_changed")])
+@pytest.mark.asyncio
+async def test_renew_rejection_preserves_boolean_contract_and_logs_safe_reason(caplog, result, reason):
+    redis = RenewRedis(result)
+    manager = RedisResourceLeaseManager("unused", client=redis)
+    lease = await manager.acquire(resource_type="agent", resource_id="agent-1", worker_id="worker-1",
+        lease_seconds=3)
+
+    with caplog.at_level(logging.WARNING, logger="src.runtime.resource_lease_manager"):
+        assert not await manager.renew(lease, lease_seconds=3)
+
+    records = [record for record in caplog.records if record.message == "resource_lease_renew_lost"]
+    assert len(records) == 1
+    assert records[0].resource_type == "agent"
+    assert records[0].lease_renew_reason == reason
+    assert "lease_token" not in records[0].__dict__
+
+
+def test_renew_rejection_reason_is_rendered_without_lease_capabilities():
+    from src.core.log_format import ContextFormatter
+
+    record = logging.LogRecord("resource-lease", logging.WARNING, "", 1,
+        "resource_lease_renew_lost", (), None)
+    record.__dict__.update(resource_type="agent", lease_renew_reason="lease_missing",
+        lease_token="private-lease-token")
+
+    rendered = ContextFormatter("%(message)s").format(record)
+
+    assert '"resource_type":"agent"' in rendered
+    assert '"lease_renew_reason":"lease_missing"' in rendered
+    assert "private-lease-token" not in rendered
