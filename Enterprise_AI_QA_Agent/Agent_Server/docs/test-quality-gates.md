@@ -118,6 +118,27 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_execution_cli.py tests/test_framework_redis_backup.py tests/test_live_redis_task_delivery.py -q -rs --tb=short
 ```
 
+### 原生 MySQL 声明表与配置消费者恢复
+
+`test_framework_mysql_backup.py`仅新建UUID自有源／目标库，使用原生MySQL 8.0客户端。
+真实`MySQLModelConfigStore`写入原配置并从目标读取，完整原字段、ID、时间、JSON、
+NULL、零值、binary及AUTO_INCREMENT不变，源库不变；不发送模型HTTP。
+目标占用（含无表routine）、损坏、非InnoDB／缺失声明、并发建表均有负例。
+真实SQL错误保留部分恢复目标及原stderr、下一次拒绝重试；native exit0但缺声明表
+同样失败。子进程错误双流测试是受控命令样本，不能算原生MySQL自身故障。
+独立CLI实际dump／restore并重读同一配置，密码经私有option file传递。
+
+```powershell
+$env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+# 仅复用已核实运行、已安装mysql/mysqldump的容器；fixture不会启动服务。
+$env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_mysql_backup.py -q -rs --tb=short
+```
+
+fixture只移除本次成功创建且无连接的两个数据库，以及本次mode600 option file。
+不dump或恢复共享库全表、不备份数据库用户／全局权限／GTID／服务器配置。
+配置消费者等价不代表正式API审批跨MySQL恢复或全系统一致恢复已验收。
+
 ## 代码审查冻结问题集评分（v4 D／§13.4，实施记录 §313）
 
 `scripts/code_review_quality_gate.py` 是离线评分入口，不调用模型或启动服务。

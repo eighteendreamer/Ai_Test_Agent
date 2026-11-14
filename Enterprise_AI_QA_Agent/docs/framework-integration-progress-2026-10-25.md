@@ -16034,3 +16034,43 @@ $env:QA_H12_AUDIT_RUN='target'
 此前首次沿§54旧参数`[reconcile_after_commit]`收集失败，**0项执行／27.61秒／exit1**；实际`--collect-only`确认当前参数已扩为decision／pause／reconcile三元组后才运行上面的两个实际节点。错误XML保留，不算产品红测。39份hash在新复验前后不变，P0消息比较本次没有再出现差异；不扩大为所有P0/C工况已稳定。
 
 当前`compileall -q src tests`、`pip check`（No broken requirements found）和相关`git diff --check`实际通过；ruff／mypy未安装未运行。新运维reference／函数／CLI／正式边界及日志字段消费方全局核对，运行时Worker未接入维护写者；无API、依赖、schema或生产路由变化。提交范围为Redis模块／CLI／8测试、正式第六边界、测试白名单、两份运维质量契约和本实施记录八文件，私有日志与v3不暂存。映射：v4 C／F、H12／§14.3 → §333 → 上述代码测试 → 原红绿、78／23／4原证据及本轮P0复验／资源审计 → 声明Redis恢复子步可提交；续租抖动、MySQL、完整引用闭包／跨存储一致点、双安装制品／完整E4、模式真实质量／性能仍待。整体goal active，全项目余量仍粗估4–8周有效开发与验收，外部等待另计。
+
+### §333 提交后验证
+
+八文件已提交`680055b53`（`【feat】保留原生Redis投递与绝对租约期限恢复`）。精确暂存范围、cached diff-check均核过，原v3及全部私有日志排除。提交后以Agent解释器运行完整`tests/test_framework_release_archive.py -q -rs --tb=short --basetemp=.codex-logs/h12-redis-postcommit-release --junitxml=.codex-logs/h12-redis-delivery/postcommit-release.xml`，**44 passed／68.30秒／exit0**，无skip／deselect。这是当前HEAD源码归档能力，不能替代wheel安装／双制品E4。随后直接进入下节MySQL子步，没有把§333算作整体完成。
+
+## 334. C／F、H12／§14.3：声明MySQL表的原生归档、空库恢复与原配置读取（2026-11-14）
+
+从`680055b53`继续。前节仍明确MySQL自身恢复未验；本步只补显式维护端口与真实配置消费者，不修改运行时、审批、调度、原schema、依赖或生产开关。既有`bigdata-major`与Memgraph保持运行，核实原生mysql／mysqldump **8.0.45**可用，未新建／启动／重启容器；所有SQL写入仅本次UUID自建MySQL库，源共享配置只由既有Settings建立连接，未dump共享全库或调用真实模型。
+
+参考位置 → 问题 → 采用方式：项目`framework_postgres_backup`／object／Redis归档的fsync、不覆盖发布及私有双流错误 → MySQL此前没有等价维护端口 → 新`framework_mysql_backup`沿原归档发布方式封装native SQL与reference，不自写DDL／数据序列化。现有`MySQLModelConfigStore`与SQLAlchemy映射cursor → 重建最新模型配置会丢原ID／时间／参数 → 恢复原表后直接由同一store读取全部原字段。已读[MySQL 8.0 mysqldump](https://dev.mysql.com/doc/refman/8.0/en/mysqldump.html)、[option file](https://dev.mysql.com/doc/refman/8.0/en/option-files.html)、[mysql客户端](https://dev.mysql.com/doc/refman/8.0/en/mysql-command-options.html)及现场help：single-transaction只保证InnoDB，禁止并发DDL；不生成DROP TABLE／CREATE DATABASE／GTID_PURGED，hex-blob保留原binary，native binary-mode避免正文换行转换。安装版`--no-login-paths --version`实测unknown option／exit1，故未采用该无本版依据参数，未升级工具。
+
+维护入口要求显式表名列表和private client-options；Settings显式覆盖host／port／user／TCP／charset，密码不进入参数或MYSQL_PWD。现场测试只将原Settings密码经stdin写入本轮mode600容器option file，最终精确删除。reference保留SHA／大小／源库／服务版本／声明表，command_output私有不序列化。恢复先核完整性和空目标（含views／routines／events），不使用force；并发同名表由native CREATE失败而保留。MySQL DDL隐式提交，不声称全库SQL失败可回滚；保留部分目标与原stdout／stderr，后续空库检查拒绝重试，不自动drop或清理。
+
+TDD与真实结果（全部Agent_Server、Agent Python）：
+
+- `h12-mysql-red.xml` **7 failed／11.69秒**，缺新library入口；实现后`h12-mysql-green.xml` **7 passed／27.84秒**。
+- `h12-mysql-cli-red.xml` **1 failed／12.62秒**，独立CLI模块缺失；实现后`h12-mysql-cli-green.xml` **8 passed／29.87秒**，对应新增后置条件前的8项测试字节。
+- 补真正native exit0但缺声明表的语义反例，与并发建表对照：`h12-mysql-inventory-red.xml` **1 failed／1 passed／10.85秒**，缺表未raise。根因是把native命令成功当作恢复承诺；恢复后复用唯一声明InnoDB检查，既不降低原SHA／空库断言也不删除部分目标。完整`h12-mysql-final.xml` **10 passed／34.71秒**。
+
+真实MySQL正例保存原模型全部字段、ID、创建更新时间与随机自有凭据；目标的原`MySQLModelConfigStore.get_default_active()`完整等于源。另一表原BLOB含NUL／CRLF／0xff、JSON中文／false／0、NULL／zero，完整行与源相同，恢复后自增37→38且源不变。真实SQL错误在已建表／插入后停止，stderr保留，源不变，部分目标不回滚也不重试。篡改外层digest、非InnoDB／缺失表、occupied table／无表routine均拒绝；并发新建原同名表42不被drop或覆盖。subprocess双流失败样本是受控Python子进程，明确不算native MySQL故障；其余schema／数据及独立CLI为真实服务。
+
+最终消费者实际命令：
+
+```powershell
+$env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:PYTHONIOENCODING='utf-8'
+$env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p mysql_probe tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_postgres_backup.py tests/test_framework_consistent_backup.py -q -rs --tb=short --basetemp=.codex-logs/h12-mysql-consumers --junitxml=.codex-logs/h12-mysql-delivery/consumers.xml
+# 29 passed／89.79秒／exit0，无skip／deselect
+```
+
+组成MySQL10／Redis8／PG8／闭包3；没有将各轮重复目标数相加。私有只读`mysql_probe`无生产替换，42份源码／测试hash、v3 SHA、共享MySQL表清单及database清单、PG限界原件／schema／表／索引／函数、选取DB0／DB2完整摘要前后一致，`after.json`exitstatus=0／stable=true；新测试库和mode600临时凭据文件无残留。`compileall -q src tests`、`pip check`、相关diff-check实际通过；ruff／mypy仍未安装未执行。日志字段沿现有白名单，reference／native端口／CLI参数／环境标志消费方均查；只新运维CLI与测试使用，无HTTP／前端契约变更。
+
+映射：v4 C／F、H12／§14.3 → §334 → library／CLI／10项真实测试、白名单和两份运维质量契约 → 7入口红、CLI红、语义红、最终29绿／42hash／资源审计 → 本节七文件可提交。当前仅证明声明InnoDB表及原配置消费者恢复；正式API／独立Worker跨MySQL审批恢复、未声明表依赖／跨存储统一冻结／完整引用闭包、全局权限／服务器配置、双安装制品E4与逐模式E3／质量／性能仍待，§333的续租抖动未宣称修复。下一步沿原正式CLI恢复分支组合验证，不新增恢复调度。整体goal保持active，全部余量仍粗估4–8周有效开发与验收，环境／外部授权等待另计。

@@ -125,6 +125,36 @@ manifest保留原键、源版本和恢复点，完整fsync后不覆盖发布。
 cleanup和制品。显式键清单不证明这些引用已完整；运行时Worker没有接入此维护写者，
 生产路由和权限保持原契约，完整H12／E4尚须独立验收。
 
+### 声明 MySQL InnoDB 表的原生归档恢复（§334）
+
+`src.cli.framework_mysql_backup`只用于显式维护。`dump --tables`读取私有JSON表名列表，
+核对这些原表均为InnoDB后使用现场MySQL 8.0原生`mysqldump --single-transaction`；
+原schema、数据、JSON、binary及自增序列由原生工具保存，文件fsync后以不覆盖方式发布。
+该快照只包含声明表；表外依赖、PG／Redis／对象／制品的一致点必须另行冻结，不能
+把InnoDB单事务扩大成跨存储原子快照。采集期间禁止声明表的并发DDL。
+
+`restore`先核SHA／大小，再检查目标库没有表、视图、routine或event；原生mysql以
+binary-mode执行，不使用force。dump不生成DROP TABLE、CREATE DATABASE或全局GTID
+设置；并发新建同名表时原生CREATE失败，不覆盖新表。原生退出0后仍重查声明表均存在
+且为InnoDB。MySQL DDL会隐式提交，任何失败都可能保留已恢复前项；保留现场与原命令
+stdout／stderr，禁止自动清理目标或无条件重试。原生输出／SQL和配置表含私有数据。
+
+部署预先准备仅维护者可读的`--client-options`文件；密码不放命令参数或MYSQL_PWD。
+本地工具读取本地文件，选择已有容器时必须是**容器内**可读路径；不创建或启动容器。
+Settings显式指定host／port／user／protocol／charset，option file不能悄悄换连接目标。
+CLI stdout只给reference／安全计数；库调用者保留原生诊断，不把诊断打印进共享日志。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_mysql_backup dump --database "$sourceDatabase" --tables "$privateBackupFolder/tables.json" --client-options "$privateClientOptions" --archive "$privateBackupFolder/mysql.sql" --reference "$privateBackupFolder/mysql-reference.json"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_mysql_backup restore --database "$emptyTargetDatabase" --client-options "$privateClientOptions" --archive "$privateBackupFolder/mysql.sql" --reference "$privateBackupFolder/mysql-reference.json"
+```
+
+实现依据：[MySQL 8.0 mysqldump](https://dev.mysql.com/doc/refman/8.0/en/mysqldump.html)、
+[私有option file](https://dev.mysql.com/doc/refman/8.0/en/option-files.html)、
+[mysql binary-mode](https://dev.mysql.com/doc/refman/8.0/en/mysql-command-options.html)。
+reference是完整性证明，不认证任意SQL来源；这里只恢复受信任的原生归档，运行时Worker
+没有接入维护入口。正式API／独立Worker消费恢复后MySQL与其它存储的组合仍须单独验收。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、
