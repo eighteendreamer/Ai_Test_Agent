@@ -15629,3 +15629,16 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 三项分别覆盖final transaction前、application projection后和snapshot二次丢失／接管；与§316、§320的complete、asset_gap、after_asset、after_snapshot合并，既有生产代码审查CLI的7个收集边界全部逐项独立通过。每次均验证原model／tool调用不重复、producer／ledger／snapshot／event谱系不被接管覆盖、终态重放无额外效果；空DB2运行后核对并清理各自5个归属键，未清空DB0。
 
 映射：v4 D／§12.2、§13.3 → §321 → 代码审查生产API／Agent v2 Worker的完整结果资产／投影／恢复矩阵 → final_transaction、projected、snapshot_second_loss各1个独立E3回归绿，连同此前4项共7项全绿、资源清理 → 待本节记录commit。真实供应商质量、其它模式E3、H12备份恢复、E4仍待，goal active。
+
+## 322. D／§12.2、§13.3：代码审查恢复中的后续输入回归
+
+续接`2af977d3a`，运行既有`test_code_review_recovery_followup_cli.py`唯一测试，复用空DB2、RustFS 9000和独立API／Worker。实测命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_recovery_followup_cli.py::test_interrupting_input_cancels_admitted_recovery_without_overwriting_new_turn -q -rs --tb=short --junitxml=.codex-logs/d318/code-review-recovery-followup.xml
+# 1 passed／303.25秒／exit0，无skip／deselect
+```
+
+样本覆盖旧回合强杀、恢复投递取消、后续输入受理、独立Worker完成新Turn及旧回合重放；断言旧工具／模型事实不覆盖新Turn，新用户输入只出现一次。运行前DB2为空，结束5个本次唯一`qa:*`键已核对归属并清理归零；没有清空DB0、启动容器或调用真实供应商。
+
+映射：v4 D／§12.2、§13.3 → §322 → 恢复排队期间后续输入的取消／谱系与终态 → 1个独立E3回归绿、资源清理 → 待本节记录commit。代码审查真实供应商质量、其它模式E3、H12备份恢复与E4仍待，goal active。

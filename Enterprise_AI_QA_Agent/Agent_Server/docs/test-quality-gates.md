@@ -138,6 +138,10 @@ RustFS／DB2 夹具，测试结束后需核对并清理本次唯一 `qa:*` 键�
 `after_snapshot`、`final_transaction`、`projected` 与 `snapshot_second_loss` 继续覆盖更晚
 的结果／snapshot／application 投影恢复窗口。该矩阵仍不覆盖真实供应商或 E4。
 
+`tests/test_code_review_recovery_followup_cli.py` 另验证旧回合已进入恢复排队时提交新输入：
+旧回合被取消，新的 Turn 只保留一次当前用户输入，旧工具结果／模型调用不能覆盖新 Turn。
+该测试仍属于受控 provider 的 E3 恢复契约，不代表真实供应商或生产灰度。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。
