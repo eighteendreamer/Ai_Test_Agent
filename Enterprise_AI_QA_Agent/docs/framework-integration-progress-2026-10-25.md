@@ -16346,3 +16346,7 @@ capture CLI、闭包原子发布、测试及本节已提交`40fbcd82e`（`【fea
 TDD/环境过程：首次复现因命令`--basetemp=.codex-logs/h12-artifact-crossstore-red?`含Windows非法`?`，fixture setup报`WinError 123`，**未执行测试**；修正到合法私有目录后，测试先被测试自身漏导入`SimpleNamespace`阻断，补齐导入后真实节点运行通过。该两次准备错误均不计业务红测。最终节点在Agent Python、真实本地PostgreSQL／Redis DB2／RustFS `127.0.0.1:9000`上**1 passed／16.36秒／exit0**，JUnit`.codex-logs/h12-artifact-crossstore.xml`；随后完整闭包模块**18 passed／18.88秒／exit0，无skip**，JUnit`.codex-logs/h12-artifact-crossstore-module.xml`。对象归档模块**13 passed／2 skipped／3.93秒／exit0**，两个skip仍是既有RustFS门控测试；`compileall -q src tests`、`pip check`（`No broken requirements found`）、`git diff --check`通过。
 
 映射：v4 H12／§14.3 → §346 → 真实PG ToolArtifact行／官方checkpoint → capture CLI → RustFS归档 CLI → 删除／restore CLI → 字节比对 → 跨层E3通过，闭包全组与对象消费者保持绿。该结果证明当前受控测试路径中PG引用与对象归档可串联；仍不是PG dump、Redis声明键、checkpoint/Delta、transcript、结果资产和对象包的共同原子恢复点，也未覆盖本地path-only、零字节对象、完整旧审批消费或E4制品演练。H12/E4及全系统目标继续未完成；P0根因和A2-2扩展终态仍关闭。本节与测试同一逻辑提交，提交后补记commit id。
+
+### §346 提交后闭环
+
+跨存储测试及本节已提交`2f95f4b0e`（`【test】验证 ToolArtifact 跨存储恢复链路`）。提交后从HEAD以真实 PostgreSQL／Redis DB2／RustFS重跑该节点，**1 passed／16.08秒／exit0，无skip**，JUnit原件`.codex-logs/h12-artifact-crossstore-postcommit.xml`为1 test／0 failures／0 errors／0 skipped。`git diff HEAD^ HEAD --check`通过，测试与HEAD一致；提交仅含跨层测试和实施记录。v3草稿与私有`.codex-logs/`未暂存，未推送。
