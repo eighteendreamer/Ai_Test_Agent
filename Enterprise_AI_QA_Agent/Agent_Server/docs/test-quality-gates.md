@@ -87,6 +87,37 @@ $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
 证据保存在原PG行，非空RustFS对象为根模型应用／wire证据；不据此宣称真实供应商、
 任意非模型资产、完整RustFS服务、MySQL／Redis或外部Runner均已备份恢复。
 
+### 原生 Redis delivery／PEL 与正式审批恢复
+
+`test_framework_redis_backup.py`使用既有获准Redis的UUID专属键，保存原生stream、
+多个consumer、ACK／PEL／未读消息、二进制值、绝对TTL及不存在键。恢复后比较完整
+DUMP和group cursor，再由原`RedisTaskQueue`领取／ACK剩余消息；不手工重建PEL。
+过期键不复活，原目标或并发写入不覆盖，外层／内部损坏不写入；独立CLI额外验证显式
+database与URL解析库号不符时在访问前拒绝。fixture仅删除本次精确键，不清库。
+
+另以原`RedisResourceLeaseManager`创建真实逻辑agent租约，原生恢复时保留fencing、
+quota和metadata但不复活已过期的租约键；旧owner续租失败，原带fence的retire结清
+quota，新领取fencing递增，旧owner不能退休替代者。该样本隔离namespace、无外部资源，
+不代表浏览器／容器／远端Runner资源已恢复。
+
+`test_controlled_case_execution_cli.py[redis_database_restore]`复用原待审批PG恢复边界，
+增加原TestRun／Agent v2投递、legacy与outbox配置stream／dead letter、原Session热键的
+显式归档恢复。全部本轮生产者停止后，先恢复PG空库，再实际移除这些自有Redis键，
+按原键恢复，严格比较全DUMP与PEXPIRETIME；原PEL message_id／consumer／交付次数
+不变，读取生成的idle只要求自然增加，原始交付时间已由完整DUMP比较覆盖。
+新API／独立Worker继续原第三审批，最终仍需原5次模型请求、3项领域效果、16对象，
+终态重放不得新增调用。MySQL、RustFS与全局fencing／quota／cleanup保留原处，
+不是全Redis服务或全系统一致恢复验收。
+
+```powershell
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_redis_backup.py tests/test_redis_task_queue.py tests/test_redis_task_retry.py tests/test_redis_task_worker.py -q -rs --tb=short
+# 正式CLI仍需前述真实PG／MySQL／RustFS、release与RUN_LIVE_EXECUTION_CLI_TESTS环境。
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_execution_cli.py tests/test_framework_redis_backup.py tests/test_live_redis_task_delivery.py -q -rs --tb=short
+```
+
 ## 代码审查冻结问题集评分（v4 D／§13.4，实施记录 §313）
 
 `scripts/code_review_quality_gate.py` 是离线评分入口，不调用模型或启动服务。

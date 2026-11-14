@@ -93,6 +93,38 @@ RustFS行为由真实服务测试验证。目标 bucket 须预先准备，入口
 备份期间必须停写并把PG恢复点、对象归档和原制品一并保留，切换前完整核验；
 MySQL／Redis恢复、跨存储原子快照、历史制品安装与完整H12／E4仍是独立出口。
 
+### 声明 Redis 键的原生归档与绝对过期恢复（§333）
+
+`src.cli.framework_redis_backup` 仅用于显式运维。`dump --keys`读取私有JSON键名列表，
+在一个只读Lua执行内用原生DUMP和PEXPIRETIME取得所有声明键的值／绝对过期时间；
+不存在的键也记录为不存在，不扫描或自动推导namespace。私有ZIP按SHA保存RDB字节，
+manifest保留原键、源版本和恢复点，完整fsync后不覆盖发布。
+
+`restore`先核整体与内部成员SHA／大小／清单，再要求**所有声明目标键不存在**。
+每个原生RESTORE保持原键，使用ABSTTL、不使用REPLACE；并发新写者由同一Lua中的
+存在检查和Redis自身拒绝覆盖保护。已过绝对期限的键保持不存在，不延长旧租约；
+未到期的TTL沿用原期限。任一声明键已存在即拒绝，不把不同序列化排序当成合并依据。
+版本／RDB校验交给原生RESTORE；传输或原生错误后可能已有合法前项写入，应保留现场检查，
+不得自动REPLACE、删除回滚或无条件重试。
+
+现场客户端redis-py 8.1.0、服务Redis 8.8.0实际验证；PEXPIRETIME要求Redis 7+，
+[DUMP](https://redis.io/docs/latest/commands/dump/)不含过期时间，
+[RESTORE ABSTTL](https://redis.io/docs/latest/commands/restore/)保留绝对期限，
+[PEXPIRETIME](https://redis.io/docs/latest/commands/pexpiretime/)读取该期限。
+没有根据最新版文档升级SDK或服务。stream的group／PEL保真由真实服务专项核验。
+
+```powershell
+# Settings／环境中的Redis URL由运维准备；必须与显式database一致，凭据不放命令参数。
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_redis_backup dump --database 2 --keys "$privateBackupFolder/keys.json" --archive "$privateBackupFolder/redis.zip" --reference "$privateBackupFolder/redis-reference.json"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_redis_backup restore --database 2 --archive "$privateBackupFolder/redis.zip" --reference "$privateBackupFolder/redis-reference.json"
+```
+
+`--database`确认redis-py实际从URL解析的库号，不能覆盖URL后悄悄访问另一个库。
+归档含私有消息／租约／token，清单也可能敏感，不进入日志或Git；reference只证明完整性。
+恢复前停止声明范围的全部读写者，整体切换仍须协调PG、对象、MySQL、fencing、quota、
+cleanup和制品。显式键清单不证明这些引用已完整；运行时Worker没有接入此维护写者，
+生产路由和权限保持原契约，完整H12／E4尚须独立验收。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

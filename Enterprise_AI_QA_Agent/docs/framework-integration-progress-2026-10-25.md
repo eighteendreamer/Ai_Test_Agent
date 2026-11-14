@@ -2,6 +2,8 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
+最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
+
 最新续接入口：§332（2026-11-14），显式RustFS对象归档／原URI恢复与已完成正式结果的组合验收；§331及更早快照作为当时事实保留，最终状态以末节为准。
 
 最新续接入口：§331（2026-11-14），从§329–330已提交的单PG恢复能力延伸到正式API／独立Worker消费原RunItem；以下§313及更早页首快照保留为历史，不代替末节的实际结果。整体v4目标仍active。
@@ -15973,3 +15975,62 @@ $env:QA_H12_AUDIT_RUN='matrix'
 私有成员补查首次误按`src/...`寻找文件而断言失败；查现有归档测试及实际成员确认固定布局为`Agent_Server/src/...`后纠正补查路径，不修改产品格式或重跑用例冒充修复。随后用原`verify_release`验证实际正例归档的完整manifest／当前commit／SHA／size，并逐字节确认两个新增运维模块都在该归档中，`postcommit-audit.json`保留真实reference与安全源码摘要。31份受测文件hash再核不变；进程只读检查无pytest／本轮API／Worker残留。
 
 当前已提交且验证的能力为声明RustFS对象的私有归档／原URI安全恢复，以及原已完成正式Result与16个模型对象的组合恢复和全部五个正式CLI边界回归。原v3草稿保持不变，暂存区应为空，剩余仅其原修改与私有诊断。MySQL／Redis自身恢复、完整引用闭包／保留策略、双安装制品／完整H12／E4、逐模式真实质量与性能仍待；下一步继续这些跨存储与部署出口，整体goal保持active，全项目粗估仍4–8周有效开发与验收，环境／授权等待另计。
+
+## 333. C／F、H12／§14.3：原生 Redis 声明键、绝对过期及 PEL 恢复（2026-11-14）
+
+上一轮§332实际提交／验证，属于progress。当前从`5523c10f8`续接，先查Git、v4／最新记录、原RedisTaskQueue／lease／outbox与备份调用链；起点仅原v3草稿和私有诊断，无pytest／本轮API或Worker残留。§332仍保留Redis投递，不能用其对象恢复证明Redis自身恢复。本步范围为显式维护归档／空目标键restore、真实Redis与独立CLI测试、正式待审批PG＋Redis组合边界和对应运维／质量契约；不改队列调度、owner、公开API、生产路由或依赖。
+
+参考位置 → 问题 → 采用方式：原`RedisTaskQueue`的XREADGROUP／ACK／XAUTOCLAIM、delivery scripts的consumer fencing → 只保存消息文本会丢原投递／group／PEL → 使用官方原生DUMP／RESTORE，不逐项重建消息或消费者。现场固定redis-py **8.1.0** 源码`BasicKeyCommands.restore`／`parse_url`与Redis **8.8.0**只读INFO，[DUMP](https://redis.io/docs/latest/commands/dump/)、[PEXPIRETIME](https://redis.io/docs/latest/commands/pexpiretime/)、[RESTORE](https://redis.io/docs/latest/commands/restore/) → DUMP本身无TTL、相对TTL会延长旧租约、URL库号优先于db kwarg → 同一次只读Lua捕获全部声明键的原生字节和绝对期限，restore使用ABSTTL，CLI要求显式库号等于URL解析库号；没有依据新版文档升级SDK／服务。原release／object archive的内容摘要、manifest和fsync／不覆盖发布 → 新`framework_redis_backup`仅封装私有RDB材料，不另造数据库格式或恢复调度。
+
+归档保留原键、存在／不存在事实、源Redis版本、恢复点、值SHA／大小和绝对TTL，原生值负责stream／group／PEL、hash及二进制内容。只有显式键列表，无SCAN／通配收集或全局key清理。恢复先核整体和所有内部成员，再要求所有声明目标键不存在；每键Lua检查并调用原生RESTORE，无REPLACE。过期项保持不存在，未到期项沿原截止时间；并发新键或原有键拒绝且不覆盖。不是幂等合并器，不拿可能非规范排序的RDB字节判断已有业务值等价。部分合法写入后的原生／传输失败保留现场，不自动删除／覆盖重试。私有归档可能含lease token与消息，reference／日志／CLI只输出安全摘要／计数／错误类型。
+
+### §333 TDD与专项结果
+
+`h12-redis-red.xml` **4 failed／0.67秒**，新的归档恢复入口缺失；实现后`h12-redis-green.xml` **4 passed／0.93秒**。真实Redis样本含多个consumer、ACK／两个PEL及未读消息、binary、绝对TTL与不存在键；恢复前后完整DUMP和group cursor一致，原RedisTaskQueue可继续reclaim／ACK及领取未读原消息。过期lease不复活，既有目标不覆盖，损坏外层／内部拒绝且不写前项，同名归档不替换。没有忽略原消息或手写理想PEL。
+
+`h12-redis-cli-red.xml` **1 failed／0.76秒**证明独立运维入口缺失；接入`src.cli.framework_redis_backup`并加入并发插入／库号不符负例后，`h12-redis-cli-green.xml` **7 passed／3.29秒／exit0**，无skip。CLI实际新进程dump／restore原binary，不符库号在访问前拒绝；凭据沿Settings／环境，不放参数。并发样本在真实preflight后插入新owner字节，原生Lua拒绝且新值不变。所有测试只创建UUID自有键，在DB2精确清理，不创建容器或清库。
+
+### §333 正式组合边界与审计入口
+
+原正式CLI增加第六边界`redis_database_restore`，与既有`database_restore`共用PG恢复／原件比较／审批后继链。前两项POST／GET已完成、DELETE待审批时停原API及全部Worker，恢复PG到空库；再从本轮Settings明确列出Run／v2／legacy／outbox各stream及dead letter与原Session热键，归档后实际删除这些自有键并恢复。比较每键完整DUMP与绝对PEXPIRETIME，原TestRun PEL的message_id／consumer／交付次数不变；读取生成的idle只验证自然增长，原始交付时间仍由完整DUMP覆盖。随后重启原API／独立Worker继续第三审批，仍须5次模型请求、3次领域效果、16对象和终态重放零新增。未备份／回滚共享global fencing、quota或cleanup，MySQL／RustFS仍保留原处，因此不称为全Redis或全系统灾备。
+
+首次组合在pytest收集前因私有探针层层导入旧`completed_probe`失败，**0项测试执行／exit1**，不算产品红测。改为自包含只读snapshot，历史JSON只提供被核文件名，所有hash／服务事实重新读取；保留`h12-redis-delivery/probe-import-error.json`，没有再叠一层导入fallback。随后以独立basetemp和XML启动真实正式目标与完整queue／retry／worker／live delivery消费者，最终结果待续记。当前compileall、pip check和diff-check通过；环境复核内存约4GiB，既有bigdata-major／Memgraph运行，无新容器／付费模型调用。
+
+映射：v4 C／F、H12／§14.3 → §333 → 原生Redis归档／restore与CLI、7项真实专项、正式第六边界及运维质量契约 → 有效入口红／CLI红及7绿、正式组合待终态 → 当前未提交。完整跨存储冻结／引用清单、MySQL、全局fencing／quota／cleanup与旧资源恢复、保留策略、双安装制品／切换／回滚、RPO／RTO及完整H12／E4仍待；其余v4阶段、模式真实供应商质量与性能不缩减。整体goal active，全项目粗估仍4–8周有效开发与验收，环境／授权等待另计。
+
+### §333 正式目标与租约消费者
+
+原组合handle实际返回 **78 passed／603.19秒／exit0**，JUnit suite为604.477秒，计时范围单列；无failure／error／skip／deselect。组成是正式redis_database_restore 1、对象原生Redis专项7、完整queue 12／retry 3／worker 20／live delivery 35。首次7专项包含在78中，不重复相加。`target-audit.json`确认87张PG表、原模型／审批材料及源表摘要一致；Redis声明15键，实际3键恢复、12键保持不存在、expired=0，ZIP7806字节。原TestRun PEL message_id／`formal-run-worker` consumer／交付次数1不变，完整原生字节与PEXPIRETIME严格相同；原API／Worker继续第三审批后总5次模型、POST-GET-DELETE各一次、16对象，终态重放新增均0。
+
+实际命令（Agent_Server，沿本节PG／Redis／CLI环境）：
+
+```powershell
+$env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
+$env:QA_H12_AUDIT_RUN='target'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p redis_probe 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[redis_database_restore]' tests/test_framework_redis_backup.py tests/test_redis_task_queue.py tests/test_redis_task_retry.py tests/test_redis_task_worker.py tests/test_live_redis_task_delivery.py -q -rs --tb=short --basetemp=.codex-logs/h12-redis-target2 --junitxml=.codex-logs/h12-redis-delivery/target-final.xml
+```
+
+目标审计冻结38份源码／测试hash，前后稳定；PG隔离库归零，MySQL表清单与共享PG限界原件不变，56个所选DB0键不变。核原ToolJob的run／session归属后，只删除本轮精确Session热键；原3个DB2键保留，正常agent fencing推进，其余原键摘要不变。未修改global lease／quota／cleanup或回滚共享Redis。
+
+目标后增加一个真实**验证样本**（生产实现不变）：原`RedisResourceLeaseManager`的UUID隔离namespace，备份活agent租约／原fencing／quota／registry／metadata，实际经过1.1秒到期后恢复，结果4 created／1 expired／2 absent；旧owner不能续租，原token＋fence退休结清quota，新领取fencing 1→2，旧owner不能退休新owner。无外部resource／allocation，精确清理自有键。该样本首次直接绿，不虚构新生产缺陷红测；完整`h12-redis-lease.xml` **8 passed／4.61秒**。本次仅增加测试末尾，首轮78对应该新增前的7项测试字节；产品模块／正式CLI字节未再变更，后续最终消费者会重新核当前8项与旧PG恢复共用分支，不以首轮结果掩盖测试源码变化。
+
+### §333 续接核验、消费者终态与P0复验（2026-11-14）
+
+从`5523c10f8`重新读取v4、§52–54及至§333的最新事实，审阅当前八份相关草稿。P0根因及正式修复已在§54／`449746190`：官方固定版Postgres优化读取按散列task_id排序，实时apply_writes按task_path排序；现有PathOrderedPostgresSaver与官方默认祖先遍历保留，不重写Delta或豁免messages。旧v3草稿继续排除，SHA仍`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。
+
+取回而非重跑的最终证据：`h12-redis-delivery/consumers.xml` **23 passed／JUnit 607.271秒**，包括旧database_restore 1、当前Redis专项8、resource lease 3、PG备份8、闭包3；`matrix.xml` **4 passed／JUnit 2154.307秒**，为complete、settlement_rollback、completed_database_restore、stop_before_admission。两份after快照exitstatus=0／checked_stable=true，39份受测源码／测试hash与本轮当前字节逐份相同；首轮78的38份中仅新增末尾lease测试变化，明确不混作同一源码结果。三个组合已经覆盖正式CLI全部六个参数边界，不叠加重叠专项数。
+
+本轮执行原`finish_audit.py matrix .codex-logs/h12-redis-matrix matrix.xml`实际exit0：读取四份原Run／Session／ToolJob及恢复证据，验证每份5模型／3领域效果／16对象，终态重放零新增，completed恢复87张表及源表摘要不变；stop保持interrupted。按原token／fence及run／session归属只调用既有retire结清本轮过期逻辑agent租约，无外部资源，再精确移除四个本轮Session热键。最终原3个DB2键保留、56个所选DB0键摘要不变、隔离PG库归零、共享PG限界原件和MySQL表清单不变；无全局reap／flush／通配删除或关闭其它应用。私有`matrix-audit.json`／`resume-delivery-audit.json`保留原件。
+
+本轮新环境复验（Agent_Server，Agent Python，`RUN_LIVE_POSTGRES_TESTS=1`／`RUN_LIVE_REDIS_TESTS=1`、DB2显式URL、UTF-8，`-p redis_probe`只读取证）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p redis_probe tests/test_framework_redis_backup.py tests/test_framework_delta_replay_order.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[approved-after_native-reconcile_after_commit]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --basetemp=.codex-logs/h12-redis-resume-check-final --junitxml=.codex-logs/h12-redis-delivery/resume-check-final.xml
+# 1 failed, 16 passed／113.95秒／exit1，无skip／deselect
+```
+
+失败是denied变体在首个after_applied断点前3秒Redis资源租约已失效：日志`since_resource_renew_seconds=3.343`、`monitor_seconds=3.484`，子进程退出1，父进程20秒gate超时；未走到messages比较。主机此时可用内存约0.54–0.56GiB，仅为观测，尚无证据证明内存就是因果。Redis8、Delta7、approved变体通过。随后保持相同源码／租约／gate／断言，设置既有`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`与`PYTHONASYNCIODEBUG=1`单独运行同一denied节点，`p0-denial-diagnostic.xml` **1 passed／68.06秒／exit0**；不以孤立绿覆盖组合失败，不宣称已修复续租抖动，后续C回归仍需关注。用户明确选择继续当前环境诊断，没有授权关闭其它应用。
+
+此前首次沿§54旧参数`[reconcile_after_commit]`收集失败，**0项执行／27.61秒／exit1**；实际`--collect-only`确认当前参数已扩为decision／pause／reconcile三元组后才运行上面的两个实际节点。错误XML保留，不算产品红测。39份hash在新复验前后不变，P0消息比较本次没有再出现差异；不扩大为所有P0/C工况已稳定。
+
+当前`compileall -q src tests`、`pip check`（No broken requirements found）和相关`git diff --check`实际通过；ruff／mypy未安装未运行。新运维reference／函数／CLI／正式边界及日志字段消费方全局核对，运行时Worker未接入维护写者；无API、依赖、schema或生产路由变化。提交范围为Redis模块／CLI／8测试、正式第六边界、测试白名单、两份运维质量契约和本实施记录八文件，私有日志与v3不暂存。映射：v4 C／F、H12／§14.3 → §333 → 上述代码测试 → 原红绿、78／23／4原证据及本轮P0复验／资源审计 → 声明Redis恢复子步可提交；续租抖动、MySQL、完整引用闭包／跨存储一致点、双安装制品／完整E4、模式真实质量／性能仍待。整体goal active，全项目余量仍粗估4–8周有效开发与验收，外部等待另计。

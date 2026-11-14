@@ -52,14 +52,14 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission", "database_restore", "completed_database_restore"])
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission", "database_restore", "completed_database_restore", "redis_database_restore"])
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     tmp_path, current_source_release, boundary, request,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "isolated Redis must be supplied by the test environment"
     restore_commands = request.getfixturevalue("postgres_commands") if boundary in {
-        "database_restore", "completed_database_restore"} else None
+        "database_restore", "completed_database_restore", "redis_database_restore"} else None
 
     async with controlled_http(tmp_path, planning_model=True) as (business, model_calls, effects, orders, actual_id, model_errors):
         async with isolated_runtime(tmp_path, redis_url=redis_url) as (
@@ -320,7 +320,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             detail = await get("/runs/" + run_id)
                         waiting = next((row for row in detail["items"] if row["status"] == "waiting_approval"), None)
                         if waiting is not None:
-                            if boundary == "database_restore" and restore_evidence is None and len(approved_ids) == 2:
+                            if boundary in {"database_restore", "redis_database_restore"} and restore_evidence is None and len(approved_ids) == 2:
                                 from tests.framework_backup_trial import restored_formal_database
 
                                 assert [method for method, _ in effects] == ["POST", "GET"]
@@ -335,6 +335,43 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 await processes.stop(api)
                                 restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
                                     settings, processes, tmp_path, commands=restore_commands))
+                                if boundary == "redis_database_restore":
+                                    from src.runtime.framework_redis_backup import backup_redis_keys, restore_redis_keys
+
+                                    streams = [run_queue.stream, v2_queue.stream,
+                                        settings.orchestration.agent_task_stream,
+                                        *settings.orchestration.redis_task_outbox_streams.split(",")]
+                                    redis_keys = [key for stream in streams for key in (stream, stream + ":dead_letter")]
+                                    redis_keys.append("qa:session:" + initial_task["runtime_binding"]["session_id"] + ":events")
+                                    assert all(key.startswith("qa:test:") or key == redis_keys[-1] for key in redis_keys)
+                                    probe = Redis.from_url(settings.database.redis_url, decode_responses=False)
+                                    try:
+                                        before_dump = {key: await probe.dump(key) for key in redis_keys}
+                                        before_expiry = {key: await probe.pexpiretime(key) for key in redis_keys}
+                                        pending, = await run_queue.pending()
+                                        assert pending["message_id"] and pending["times_delivered"] >= 1
+                                        assert await v2_queue.pending() == []
+                                        redis_archive = tmp_path / "private-formal-redis.zip"
+                                        redis_reference = await backup_redis_keys(probe, redis_keys, redis_archive)
+                                        await probe.delete(*redis_keys)
+                                        assert not await probe.exists(*redis_keys)
+                                        restored_keys = await restore_redis_keys(probe, redis_archive, redis_reference)
+                                        assert restored_keys == {"created": sum(value is not None for value in before_dump.values()),
+                                            "expired": 0, "absent": sum(value is None for value in before_dump.values())}
+                                        assert {key: await probe.dump(key) for key in redis_keys} == before_dump
+                                        assert {key: await probe.pexpiretime(key) for key in redis_keys} == before_expiry
+                                        restored_pending, = await run_queue.pending()
+                                        assert {key: value for key, value in restored_pending.items() if key != "time_since_delivered"} == {
+                                            key: value for key, value in pending.items() if key != "time_since_delivered"}
+                                        assert restored_pending["time_since_delivered"] >= pending["time_since_delivered"]
+                                        assert await v2_queue.pending() == []
+                                        restore_evidence.update(redis_archive=redis_reference.model_dump(mode="json"),
+                                            redis_restore=restored_keys, original_run_delivery={key: value for key, value in pending.items()
+                                                if key != "time_since_delivered"},
+                                            original_redis_keys={key: {"sha256": hashlib.sha256(raw).hexdigest() if raw else None,
+                                                "expire_at_ms": before_expiry[key]} for key, raw in before_dump.items()})
+                                    finally:
+                                        await probe.aclose()
                                 assert original_rows() == persisted and task_hashes() == old_tasks
                                 assert stored_session_sha256() == old_session_row
                                 api = processes.start("formal-restored-api", *api_args)
@@ -474,7 +511,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             break
                         await asyncio.sleep(1.1)
                     assert completed is not None, await get("/runs/" + run_id)
-                    if boundary == "database_restore":
+                    if boundary in {"database_restore", "redis_database_restore"}:
                         assert restore_evidence is not None, "The formal restore window was not exercised"
                     assert completed["run"]["status"] == "completed", completed
                     assert completed["items"][0]["status"] == "passed", completed
