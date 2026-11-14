@@ -132,8 +132,9 @@ Worker／capture／评分进程，模型与业务目标仍为本机受控服务�
 既有 `tests/test_code_review_execution_cli.py` 的 `complete` 与 `asset_gap` 边界分别验证
 正常终态和结果资产缺窗后的独立 recovery-finalizer；既有
 `tests/test_code_review_stream_cli.py` 的 `complete` 边界验证原生 provider 前缀持久化、
-重放和无重复副作用。它们复用同一现有 RustFS／DB2 夹具，测试结束后需核对并清理本次
-唯一 `qa:*` 键；这些回归仍不覆盖所有强杀窗口、queued follow-up、真实供应商或 E4。
+重放和无重复副作用，`interrupt` 边界另验证中断后的相同终态约束。它们复用同一现有
+RustFS／DB2 夹具，测试结束后需核对并清理本次唯一 `qa:*` 键；这些回归仍不覆盖所有强杀
+窗口、queued follow-up、真实供应商或 E4。
 
 ## 正式 case_execute 接线专项（实施记录 §205）
 
