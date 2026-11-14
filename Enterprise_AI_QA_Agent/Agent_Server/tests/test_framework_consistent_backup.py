@@ -53,6 +53,29 @@ def test_final_checkpoint_only_snapshot_is_rejected_before_restore():
         assert_backup_closure_complete(closure)
 
 
+def test_backup_closure_file_publication_is_exclusive_and_integrity_reported(tmp_path):
+    import hashlib
+    import json
+
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure, write_backup_closure
+
+    closure = FrameworkBackupClosure(binding_fingerprint="b" * 64, session_id="session", thread_id="thread",
+        checkpoint_schema="backup_test", latest_checkpoint_id="checkpoint", checkpoint_ids=("checkpoint",),
+        delta_checkpoint_ids=("checkpoint",), application_identities={"session": ("session",),
+            "task": ("task",), "attempt": ("attempt",)})
+    destination = tmp_path / "closure.json"
+
+    digest = write_backup_closure(destination, closure)
+    original = destination.read_bytes()
+    assert digest == hashlib.sha256(original).hexdigest()
+    assert json.loads(original)["schema_version"] == closure.schema_version
+
+    with pytest.raises(FileExistsError):
+        write_backup_closure(destination, closure)
+
+    assert destination.read_bytes() == original
+
+
 @pytest.mark.asyncio
 async def test_live_capture_keeps_approval_and_delta_ancestor_closure(checkpoint_harness):
     from src.runtime.framework_consistent_backup import capture_backup_closure
@@ -99,6 +122,47 @@ async def test_live_capture_keeps_approval_and_delta_ancestor_closure(checkpoint
     assert approval.id in closure.application_identities["approval"]
     assert closure.application_identities["task"] == (h.owner.id,)
     assert h.owner.attempt_id in closure.application_identities["attempt"]
+
+
+@pytest.mark.asyncio
+async def test_cli_captures_live_closure_without_opening_object_storage(checkpoint_harness, tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from types import SimpleNamespace
+
+    import src.cli.framework_object_backup as cli
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    h = checkpoint_harness
+    await start(h)
+    async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+        saved = await saver.aput(config(h), empty_checkpoint(), {"source": "loop", "step": 0}, {})
+        checkpoint = await saver.aget_tuple(saved)
+
+    source = RuntimeCheckpointSource.model_validate(h.owner.runtime_owner.model_dump(exclude={"owner_token"}))
+    source_path = tmp_path / "source.json"
+    checkpoint_config_path = tmp_path / "checkpoint-config.json"
+    output_path = tmp_path / "captured-closure.json"
+    source_path.write_text(source.model_dump_json(), encoding="utf-8")
+    checkpoint_config_path.write_text(json.dumps(checkpoint.config), encoding="utf-8")
+    monkeypatch.setattr(cli, "get_settings", lambda: h.settings)
+    monkeypatch.setattr(cli, "ArtifactStorageService",
+        lambda _: pytest.fail("Closure capture must not open object storage"))
+    args = SimpleNamespace(command="capture-tool-artifact-closure", source=source_path,
+        checkpoint_config=checkpoint_config_path, output=output_path)
+
+    result = await cli.execute(args)
+    captured = FrameworkBackupClosure.model_validate_json(output_path.read_text(encoding="utf-8"))
+    assert result["closure_schema_version"] == captured.schema_version == 4
+    assert result["closure_sha256"] == hashlib.sha256(output_path.read_bytes()).hexdigest()
+    assert captured.latest_checkpoint_id == checkpoint.config["configurable"]["checkpoint_id"]
+    assert "owner_token" not in source_path.read_text(encoding="utf-8")
+
+    monkeypatch.setattr(cli, "capture_backup_closure",
+        lambda *args, **kwargs: pytest.fail("Existing closure output must be rejected before another capture"))
+    with pytest.raises(FileExistsError):
+        await cli.execute(args)
 
 
 @pytest.mark.asyncio

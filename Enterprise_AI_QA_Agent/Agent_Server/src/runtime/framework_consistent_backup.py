@@ -13,8 +13,10 @@ import asyncio
 from collections.abc import Mapping
 import hashlib
 import logging
+import os
 from pathlib import Path
 import re
+import tempfile
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -362,6 +364,37 @@ async def capture_backup_closure(settings, *, source: RuntimeCheckpointSource, c
     """Capture one read-only application/checkpoint/Delta identity closure."""
 
     return await asyncio.to_thread(_capture_sync, settings, source, checkpoint_config)
+
+
+def write_backup_closure(destination: Path, closure: FrameworkBackupClosure) -> str:
+    """Atomically publish one validated closure JSON file without replacing prior evidence."""
+
+    closure = FrameworkBackupClosure.model_validate(closure)
+    assert_backup_closure_complete(closure)
+    destination = Path(destination)
+    if destination.exists():
+        raise FileExistsError("Backup closure destination already exists")
+    if not destination.parent.is_dir():
+        raise FileNotFoundError("Backup closure destination directory does not exist")
+
+    payload = closure.model_dump_json(indent=2).encode("utf-8")
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".framework-closure-", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary, destination)
+        digest = hashlib.sha256(payload).hexdigest()
+        LOGGER.info("framework_backup_closure_published")
+        return digest
+    except Exception as exc:
+        LOGGER.error("framework_backup_closure_publish_failed", extra={"error_type": type(exc).__name__})
+        raise
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 async def backup_tool_artifact_objects(

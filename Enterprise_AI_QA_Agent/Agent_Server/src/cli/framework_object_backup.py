@@ -10,14 +10,36 @@ import sys
 from src.application.artifacts.artifact_storage_service import ArtifactStorageService
 from src.core.config import get_settings
 from src.core.log_format import configure_logging
-from src.runtime.framework_consistent_backup import FrameworkBackupClosure, backup_tool_artifact_objects
+from src.runtime.framework_consistent_backup import (
+    FrameworkBackupClosure, backup_tool_artifact_objects, capture_backup_closure, write_backup_closure,
+)
 from src.runtime.framework_object_backup import (
     ObjectBackupReference, backup_framework_objects, restore_framework_objects,
 )
+from src.schemas.runtime_binding import RuntimeCheckpointSource
 
 
 async def execute(args):
     settings = get_settings()
+    if args.command == "capture-tool-artifact-closure":
+        if args.output.exists():
+            raise FileExistsError("Backup closure output already exists")
+        if not args.output.parent.is_dir():
+            raise FileNotFoundError("Backup closure output directory does not exist")
+        source = RuntimeCheckpointSource.model_validate_json(args.source.read_text(encoding="utf-8-sig"))
+        checkpoint_config = json.loads(args.checkpoint_config.read_text(encoding="utf-8-sig"))
+        if not isinstance(checkpoint_config, dict):
+            raise ValueError("Checkpoint config must be a JSON object")
+        closure = await capture_backup_closure(settings, source=source, checkpoint_config=checkpoint_config)
+        digest = write_backup_closure(args.output, closure)
+        return {
+            "closure_schema_version": closure.schema_version,
+            "closure_sha256": digest,
+            "checkpoint_count": len(closure.checkpoint_ids),
+            "model_evidence_object_reference_count": len(closure.model_evidence_objects),
+            "tool_artifact_reference_count": len(closure.tool_artifact_references),
+        }
+
     storage = ArtifactStorageService(settings)
     try:
         if args.command == "dump":
@@ -73,6 +95,14 @@ def main():
     artifact_dump.add_argument("--archive", type=Path, required=True, help="Private object ZIP archive")
     artifact_dump.add_argument("--reference", type=Path,
         help="Output archive SHA/size reference; required when the closure contains RustFS objects")
+    closure_capture = commands.add_parser("capture-tool-artifact-closure",
+        help="Capture a read-only backup closure for an existing checkpoint")
+    closure_capture.add_argument("--source", type=Path, required=True,
+        help="RuntimeCheckpointSource JSON without owner credentials")
+    closure_capture.add_argument("--checkpoint-config", type=Path, required=True,
+        help="Checkpoint config JSON for the selected checkpoint")
+    closure_capture.add_argument("--output", type=Path, required=True,
+        help="New private closure JSON file; existing files are never replaced")
     args = parser.parse_args()
     configure_logging()
     try:

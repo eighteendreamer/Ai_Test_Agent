@@ -208,6 +208,16 @@ def test_operator_cli_exposes_tool_artifact_closure_dump(tmp_path):
     assert all(name in observed.stdout for name in (b'--closure', b'--archive', b'--reference'))
 
 
+def test_operator_cli_exposes_read_only_closure_capture(tmp_path):
+    observed = subprocess.run([sys.executable, '-m', 'src.cli.framework_object_backup',
+        'capture-tool-artifact-closure', '--help'], cwd=Path(__file__).resolve().parents[1],
+        capture_output=True, timeout=30)
+    (tmp_path / 'cli-capture-closure.stdout').write_bytes(observed.stdout)
+    (tmp_path / 'cli-capture-closure.stderr').write_bytes(observed.stderr)
+    assert observed.returncode == 0, (observed.stdout, observed.stderr)
+    assert all(name in observed.stdout for name in (b'--source', b'--checkpoint-config', b'--output'))
+
+
 @pytest.mark.asyncio
 async def test_operator_cli_dumps_and_restores_tool_artifact_closure(tmp_path, monkeypatch):
     import src.cli.framework_object_backup as cli

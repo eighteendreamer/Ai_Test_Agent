@@ -16322,3 +16322,15 @@ TDD 与验证：CLI 红测先运行，`.codex-logs/h12-artifact-cli-red2.xml`为
 ### §344 提交后闭环
 
 CLI、测试及实施记录已提交`b7de7396a`（`【feat】接入 ToolArtifact 闭包归档 CLI`）。提交后对象备份模块原命令回归为**12 passed／2 skipped／2.85秒／exit0**；其中两个skip按`RUN_LIVE_RUSTFS_TESTS`门控。另在已运行的本机RustFS上重跑新 CLI 子进程闭环，**1 passed／4.21秒／exit0，无skip**，JUnit原件`.codex-logs/h12-artifact-cli-postcommit-rustfs.xml`。`git diff HEAD^ HEAD --check`通过，CLI源码／测试与HEAD一致；提交仅含CLI、测试、实施记录三文件。v3草稿和私有日志仍未暂存，未推送。
+
+## 345. H12／v4 §14.3：CLI 只读捕获并原子发布一致闭包文件（2026-11-15）
+
+承接§344的闭包消费命令，补齐生成输入文件的同一维护CLI子命令`capture-tool-artifact-closure`。要求操作方提供`RuntimeCheckpointSource` JSON与checkpoint config JSON，schema以`extra="forbid"`拒绝owner token；调用现有`capture_backup_closure`在 PostgreSQL `REPEATABLE READ READ ONLY`中捕获，再用同目录临时文件、`fsync`、hard-link原子且不覆盖地发布。输出仅给schema版本、摘要和各类引用数，不打印artifact URI。capture分支不构造RustFS client；既有数据库配置、Worker和生产路由不变。
+
+参考位置 → 问题 → 采用方式：`RuntimeCheckpointSource`是无lease token的只读producer身份；`capture_backup_closure`已实现事务内数据库捕获；`framework_object_backup`与PG/MySQL/Redis归档采用同目录临时文件、fsync、hard-link不覆盖发布 → §344消费者虽然已有闭包文件接口，但没有可复用的CLI生成口，直接普通文件写会留下部分证据或覆盖旧文件 → 新capture子命令在任何数据库读取前检查输出路径，消费严格source/config JSON，调用现有捕获器，再沿成熟发布模式写独占文件。已存在的输出路径会在capture前拒绝。
+
+TDD与实际验证：首轮红测原件`.codex-logs/h12-artifact-capture-cli-red.xml`为**3 failed**：解析器缺子命令、闭包发布函数缺失，另有一项新测试自身漏导入`SimpleNamespace`；修正测试后`.codex-logs/h12-artifact-capture-cli-red-final.xml`**1 failed／16.01秒**，失败现场为capture分支仍构造RustFS client。实现后CLI help／原子写入／真实PG捕获三个目标**3 passed／16.75秒**；真实PG用例由checkpoint harness与官方 saver创建选定checkpoint，CLI捕获后校验写出JSON、schema v4、最新checkpoint ID、SHA及source中不含owner token，并确认重用输出路径会在第二次数据库capture前拒绝。
+
+最终在Agent Python使用真实PostgreSQL／Redis DB2／RustFS环境运行`tests/test_framework_consistent_backup.py`，**17 passed／18.42秒／exit0，无skip**，JUnit原件`.codex-logs/h12-artifact-closure-capture-final.xml`。`tests/test_framework_object_backup.py`为**13 passed／2 skipped／3.84秒**；2个skip为同文件既有RustFS服务门控项，其中新CLI真实RustFS dump/reference/restore子进程另单独**1 passed／4.16秒**，JUnit原件`.codex-logs/h12-artifact-cli-capture-final-live.xml`。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。该CLI捕获的是数据库/官方checkpoint身份快照；capture与后续RustFS archive为两个操作，数据库dump、生产者quiesce、对象归档和恢复尚未由一个编排动作锁定共同恢复点。
+
+映射：v4 H12／§14.3 → §345 → closure JSON原子发布函数、`capture-tool-artifact-closure` CLI、真实PG/checkpoint测试 → 初始CLI/文件发布红测、真实PG capture与原子不覆盖验证、对象模块13通过／2门控skip及真实RustFS CLI 1通过 → capture 文件生产口已具备；仍待把capture／数据库备份／对象包绑定成操作员可复核的共同恢复记录、完整旧审批恢复、非RustFS本地文件、双制品与E4演练。H12和全系统目标继续未完成；P0根因及A2-2扩展终态仍关闭。本节及代码／测试同一逻辑提交，提交后补记commit id。
