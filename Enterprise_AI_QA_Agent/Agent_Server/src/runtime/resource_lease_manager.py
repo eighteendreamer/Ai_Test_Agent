@@ -8,6 +8,7 @@ import re
 import uuid
 from dataclasses import dataclass,replace
 from datetime import datetime, timedelta, timezone
+from time import perf_counter
 from typing import Any
 
 from redis.asyncio import Redis
@@ -250,10 +251,12 @@ class RedisResourceLeaseManager:
         )
 
     async def renew(self, lease: ResourceLease, *, lease_seconds: int) -> bool:
+        operation_started = perf_counter()
         result = await self._client.eval(
             RENEW, 2, self._lease_key(lease.resource_type, lease.resource_id), self._key("lease:registry"),
             lease.lease_token, int(lease_seconds * 1000),
         )
+        operation_seconds = perf_counter() - operation_started
         if isinstance(result, (list, tuple)):
             result = result[0] if result else 0
         result = int(result or 0)
@@ -263,8 +266,12 @@ class RedisResourceLeaseManager:
             reason = {-2: "lease_owner_changed", -1: "lease_missing", 0: "lease_not_extended"}.get(
                 result, "unexpected_renew_result")
             LOGGER.warning("resource_lease_renew_lost", extra={
+                "resource_id": lease.resource_id,
                 "resource_type": lease.resource_type,
+                "worker_id": lease.worker_id,
+                "fencing_token": lease.fencing_token,
                 "lease_renew_reason": reason,
+                "lease_renew_operation_seconds": operation_seconds,
             })
         return renewed
 

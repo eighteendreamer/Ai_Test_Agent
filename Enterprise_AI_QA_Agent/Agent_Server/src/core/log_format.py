@@ -33,7 +33,8 @@ LOG_FORMAT = (
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 DIAGNOSTIC_FIELDS = (
     "task_id", "monitor_operation", "operation_seconds", "monitor_seconds", "error_type",
-    "resource_type", "lease_renew_reason",
+    "resource_type", "fencing_token", "lease_renew_reason",
+    "lease_renew_operation_seconds",
     "application", "fallback", "request_count",
     "operation_id",
     "execution_attempt", "previous_status",

@@ -16191,3 +16191,21 @@ P0状态仍为**诊断增强已实现、待提交；根因未定**。旧失败�
 六份相关文件已提交`dbea2ede6`（`【fix】区分 Redis 租约续期拒绝原因`），包括Lua返回分类、布尔映射／安全日志、formatter白名单、fake与真实Redis测试及本节记录。提交后重跑`tests/test_resource_lease_manager.py`和`tests/test_live_resource_leases.py::test_renew_extends_live_resource_ttl_and_rejects_stale_token`，**7 passed／9.85秒／exit0**；六份文件工作区内容与HEAD blob统一LF后hash一致，`git diff HEAD^ HEAD --check`通过。
 
 提交后工作区仅保留既有v3方案草稿修改和私有`.codex-logs/`，未暂存／推送。该提交仅使将来的失租事件可区分missing key与owner changed；当前原denied强杀样本仍通过、未产生该事件，P0间歇失租根因仍待可复现样本。全系统目标继续active，不以诊断增强视为P0根因解决或全系统完成。
+
+### §337 再次环境采样
+
+诊断commit后先启动只读PowerShell采样，再运行同一`denied-after_applied-reconcile_after_commit`节点（Agent Python、真实本地PostgreSQL／Redis DB2、`resource_default_lease_seconds=3`、未启用`PYTHONASYNCIODEBUG`）。结果**1 passed／45.10秒／exit0**，未出现`resource_lease_renew_lost`。采样覆盖首次Worker启动到后继Worker结束，可用物理内存约3.12→2.41GiB，`link`／`rustc`工作集均为0；这不是§333失败时约0.54–0.56GiB的状态，不能据此次绿测推断低内存无因果。
+
+另只读查询Windows日志：原失败窗口2026-11-14 22:50–23:10未发现System event 2004，也未发现Resource-Exhaustion-Detector／Resolver两个Operational channel在该窗口的记录。日志缺失仅表示没有记录到系统级资源耗尽事件，不排除短时调度延迟或内存压力。下一步继续以新原因码等待/捕获相同denied样本的真实租约拒绝；P0根因仍待，当前不进入依赖该契约的恢复扩展。
+
+## 338. P0：续租拒绝日志关联 Worker 与 Redis 调用耗时（2026-11-15）
+
+续接§337提交后的环境采样。前一步虽然能分辨missing key／owner changed，但manager事件自身缺少资源ID／Worker身份／EVAL耗时，不能直接和`agent_task_resource_renew_failed`里的monitor总耗时及`since_resource_renew_seconds`对齐。此步只补拒绝日志的限界标量诊断，不改Lua状态机、布尔结果、租约时长、调度或权限。
+
+参考位置 → 问题 → 采用方式：`RedisResourceLeaseManager.renew`持有`ResourceLease.resource_id／worker_id／fencing_token`并调用单个Lua EVAL，`AgentTaskDispatcher._monitor`已有调用总耗时与距上次成功续租间隔 → manager层原警告只有resource_type和原因，无法关联任务也无法估计Redis调用本身耗时 → 仅拒绝事件增加资源ID、Worker、fencing token和单次EVAL `lease_renew_operation_seconds`；资源／Worker身份沿现有ContextFormatter correlation前缀，JSON白名单只输出明确标量，不输出lease token。与monitor日志同一`resource_id`可关联：operation耗时显著小于since间隔时支持“续租调用前未及时调度”假设；这只是下次故障的证据区分，不预判本次根因。
+
+先加新断言后，目标红测 **3 failed／0.79秒**，缺失项正是resource_id、worker_id、fencing token、Redis操作耗时及格式化输出。首轮共享回归发现formatter契约副作用：把resource_id／worker_id重复加入diagnostic JSON白名单会给所有日志额外渲染空字符串，原`test_agent_task_monitor`三项精确日志契约失败，整组为**3 failed、53 passed／82.68秒**。修复是保留两个字段在既有correlation前缀，移除其重复JSON白名单项；只将fencing token和operation耗时加入JSON诊断白名单，未放宽原断言。新目标 **4 passed／6.80秒**；最终完整共享消费者重跑 **56 passed／81.25秒／exit0，无skip**，原denied after_applied强杀节点通过，无续租拒绝事件。
+
+同一原denied节点另从采样器启动后再启动测试，**1 passed／45.10秒**；Worker／租约活跃窗口内可用物理内存约3.12降至2.41GiB，`link`／`rustc`工作集为0，最终仍未出现拒绝事件。因此本轮没有获取新增manager原因／EVAL耗时的故障样本，不能用普通绿测验证分支根因，也不证明§333低内存时的环境等价。测试后DB2的`agent_test_*`、`qa:test:lease:*`、`qa:test:cleanup:*`为0；`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`通过。ruff／mypy未安装未运行。
+
+映射：v4 P0／§15、H07租约fencing → §338 → `resource_lease_manager.py`、`log_format.py`、renew原因测试与monitor/Worker消费者 → 3项诊断红、formatter兼容真实失败及定向修复、4项目标绿、56项最终消费者绿、原denied重新采样1绿／未触发 → 仅完成诊断可关联性；P0根因未定、仍待一次分类拒绝现场和完整合法／漂移分支验证。该子步不授权推进依赖P0的终态扩展，也不代表C或全系统完成；goal active。

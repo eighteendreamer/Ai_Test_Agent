@@ -111,6 +111,10 @@ async def test_renew_rejection_preserves_boolean_contract_and_logs_safe_reason(c
     assert len(records) == 1
     assert records[0].resource_type == "agent"
     assert records[0].lease_renew_reason == reason
+    assert records[0].resource_id == "agent-1"
+    assert records[0].worker_id == "worker-1"
+    assert records[0].fencing_token == 7
+    assert records[0].lease_renew_operation_seconds >= 0
     assert "lease_token" not in records[0].__dict__
 
 
@@ -120,10 +124,14 @@ def test_renew_rejection_reason_is_rendered_without_lease_capabilities():
     record = logging.LogRecord("resource-lease", logging.WARNING, "", 1,
         "resource_lease_renew_lost", (), None)
     record.__dict__.update(resource_type="agent", lease_renew_reason="lease_missing",
-        lease_token="private-lease-token")
+        resource_id="agent-1", worker_id="worker-1", fencing_token=7,
+        lease_renew_operation_seconds=0.125, lease_token="private-lease-token")
 
-    rendered = ContextFormatter("%(message)s").format(record)
+    rendered = ContextFormatter("%(resource_id)s %(worker_id)s %(message)s").format(record)
 
+    assert rendered.startswith("agent-1 worker-1 resource_lease_renew_lost")
     assert '"resource_type":"agent"' in rendered
     assert '"lease_renew_reason":"lease_missing"' in rendered
+    assert '"fencing_token":7' in rendered
+    assert '"lease_renew_operation_seconds":0.125' in rendered
     assert "private-lease-token" not in rendered
