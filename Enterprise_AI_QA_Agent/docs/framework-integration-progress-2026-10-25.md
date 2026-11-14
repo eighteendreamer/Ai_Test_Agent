@@ -15963,3 +15963,13 @@ $env:QA_H12_AUDIT_RUN='matrix'
 当前 `compileall -q src tests`、`pip check`（No broken requirements found）及相关diff-check实际通过；ruff／mypy未安装未运行。原v3 SHA仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。运维CLI参数／对象reference／restore方法／六个日志字段的消费方已全局核对，只影响显式运维、测试及限定诊断输出，无HTTP／前端／Settings／Worker能力／依赖锁变更。私有归档、原始SDK／API／Worker流、审计脚本及失败结果不暂存。
 
 最终映射：v4 C／F、H12／§14.3 → §332 → 对象归档／原URI条件恢复＋独立CLI、原存储端口／日志、对象专项／正式第五边界及运维质量契约 → 有效入口红／日志缺陷红／formatter红／CLI红，28目标＋87消费者＋3剩余矩阵、27／31hash与原件归属审计 → 待十文件精确提交及提交后制品归档复验。当前仅证明声明对象与已完成正式Result组合恢复，完整跨存储引用闭包／MySQL／Redis恢复、保留策略、双安装制品／切换／回滚、RPO／RTO及完整H12／E4仍待；模式真实供应商质量、性能与其它v4出口不缩减。整体goal active，全项目仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §332 提交及真实制品归档复验
+
+十份相关文件已实际提交 `1184ce5ebfc4e6cfc0a73695233c3edb21ff86d6`（`【feat】归档恢复原对象以保留正式测试结果`）。提交前status、完整相关diff、cached diff-check与精确十文件清单已核；31份受测hash不变，六份产品／测试暂存及提交后HEAD blob与实测原件一致，仅Git换行规范化。原v3及全部私有归档／证据／脚本均排除，未推送／建PR。
+
+提交后运行 `& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_archive.py -q -rs --tb=short --basetemp=.codex-logs/h12-object-postcommit-release --junitxml=.codex-logs/h12-completed-delivery/postcommit-release.xml`，实际 **44 passed／81.28秒／exit0**，无skip／deselect。这是直接归档新HEAD的完整模块，独立于前面临时源码制品；仍不代表wheel／隔离安装环境或双制品部署。
+
+私有成员补查首次误按`src/...`寻找文件而断言失败；查现有归档测试及实际成员确认固定布局为`Agent_Server/src/...`后纠正补查路径，不修改产品格式或重跑用例冒充修复。随后用原`verify_release`验证实际正例归档的完整manifest／当前commit／SHA／size，并逐字节确认两个新增运维模块都在该归档中，`postcommit-audit.json`保留真实reference与安全源码摘要。31份受测文件hash再核不变；进程只读检查无pytest／本轮API／Worker残留。
+
+当前已提交且验证的能力为声明RustFS对象的私有归档／原URI安全恢复，以及原已完成正式Result与16个模型对象的组合恢复和全部五个正式CLI边界回归。原v3草稿保持不变，暂存区应为空，剩余仅其原修改与私有诊断。MySQL／Redis自身恢复、完整引用闭包／保留策略、双安装制品／完整H12／E4、逐模式真实质量与性能仍待；下一步继续这些跨存储与部署出口，整体goal保持active，全项目粗估仍4–8周有效开发与验收，环境／授权等待另计。
