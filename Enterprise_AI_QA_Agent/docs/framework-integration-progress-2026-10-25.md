@@ -16104,3 +16104,9 @@ $env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
 验证后`compileall -q src tests`、`pip check`（No broken requirements found）及三文件diff-check通过；ruff／mypy未安装／未运行。当前未提交修改限于测试辅助context、MySQL恢复Harness测试和正式CLI扩展；§334产品MySQL／CLI、§333 Redis及§332 RustFS生产模块均为已提交并由正式组合重新消费。私有SQL／ZIP／PG dump／对象正文／模型HTTP体／诊断日志不进Git。映射：v4 C／F、H12／§14.3 → §335 → 三测试文件和前述四份已提交维护模块 → 真正objects缺口红、错误断言位置红、31消费者绿（cleanup修改前字节）、最终最新正式boundary 1绿／42 hash／MySQL/PG/Redis/RustFS资源审计 → 待本节三相关文件提交及当前HEAD release archive复验。
 
 此处只完成一个受控正式边界；完整H12跨所有引用、全Redis租约／quota／cleanup、MySQL全部业务表／权限、其它RustFS对象、非空普通Session快照、真实供应商及各领域模式、双制品部署／回滚／RPO／RTO、完整A3/B/C/D/E/F仍待。§333拒绝审批恢复中偶发3秒租约续租失败的根因仍未确定，单次绿不算修复。goal保持active，不把本组合称全项目完成；整体剩余仍粗估4–8周有效开发与验收，之后环境／授权等待另计。
+
+### §334–335 提交后闭环
+
+§334七文件于`46b7922ab`（`【feat】归档恢复声明的MySQL表与原模型配置`）提交；此前§334十项真实MySQL模块与29项PG／Redis／Delta消费者均在该提交内容下验证。§335六文件于`777e5eff2`（`【test】验证四类存储恢复后的原审批续接`）提交，提交前精确暂存范围及cached diff-check已核；原v3草稿和私有日志未提交。提交后在当前HEAD实际运行`tests/test_framework_release_archive.py -q -rs --tb=short --basetemp=.codex-logs/h12-formal-mysql-postcommit-release --junitxml=.codex-logs/h12-formal-mysql-delivery/postcommit-release.xml`，**44 passed／64.49秒／exit0**，无skip／deselect。这证明当前已提交checkout的正式制品归档回归，不替代wheel／隔离安装或双制品E4。
+
+当前已提交且验证：§333原生Redis显式键／绝对TTL／PEL、§334声明MySQL InnoDB表及原模型配置读取、§335同一正式待审批Run跨MySQL／PG／显式Redis键／12个ledger引用RustFS对象恢复后继续消费。未提交且未归属本轮：原`docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md`修改和`Agent_Server/.codex-logs/`私有红／绿／归档／请求证据。goal仍active；剩余H12完整引用发现、全Redis共享资源、全MySQL权限／业务表、对象全集与保留期、P0租约抖动根因、其它A/B/C/D/E/F、真实供应商／目标、性能、E4部署及回滚仍未通过。整体余量仍约4–8周有效开发与验收，属于基于现有完整范围的粗估，不是完成承诺。
