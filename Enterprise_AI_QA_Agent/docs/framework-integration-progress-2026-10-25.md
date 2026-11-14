@@ -16209,3 +16209,7 @@ P0状态仍为**诊断增强已实现、待提交；根因未定**。旧失败�
 同一原denied节点另从采样器启动后再启动测试，**1 passed／45.10秒**；Worker／租约活跃窗口内可用物理内存约3.12降至2.41GiB，`link`／`rustc`工作集为0，最终仍未出现拒绝事件。因此本轮没有获取新增manager原因／EVAL耗时的故障样本，不能用普通绿测验证分支根因，也不证明§333低内存时的环境等价。测试后DB2的`agent_test_*`、`qa:test:lease:*`、`qa:test:cleanup:*`为0；`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`通过。ruff／mypy未安装未运行。
 
 映射：v4 P0／§15、H07租约fencing → §338 → `resource_lease_manager.py`、`log_format.py`、renew原因测试与monitor/Worker消费者 → 3项诊断红、formatter兼容真实失败及定向修复、4项目标绿、56项最终消费者绿、原denied重新采样1绿／未触发 → 仅完成诊断可关联性；P0根因未定、仍待一次分类拒绝现场和完整合法／漂移分支验证。该子步不授权推进依赖P0的终态扩展，也不代表C或全系统完成；goal active。
+
+### §338 提交后闭环
+
+四份相关文件已提交`dafb1e19a`（`【fix】关联租约续期耗时诊断`）。提交后在Agent_Server以Agent Python重跑lease manager模块、真实Redis续租样本及三项受影响的monitor formatter契约，**10 passed／6.82秒／exit0，无skip**；四份文件工作区与HEAD blob统一LF后hash一致，提交diff check通过。工作区只保留原v3草稿修改与私有日志，未推送。P0拒绝事件的关联／耗时已具备，根因仍因原denied强杀样本多次未再触发失租而未定；后续要求在真实失败事件中联合判断`since_resource_renew_seconds`与`lease_renew_operation_seconds`，不能把观测能力提交视为缺陷修复或完整系统验收。
