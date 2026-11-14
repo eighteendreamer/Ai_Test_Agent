@@ -153,7 +153,9 @@ CLI stdout只给reference／安全计数；库调用者保留原生诊断，不�
 [私有option file](https://dev.mysql.com/doc/refman/8.0/en/option-files.html)、
 [mysql binary-mode](https://dev.mysql.com/doc/refman/8.0/en/mysql-command-options.html)。
 reference是完整性证明，不认证任意SQL来源；这里只恢复受信任的原生归档，运行时Worker
-没有接入维护入口。正式API／独立Worker消费恢复后MySQL与其它存储的组合仍须单独验收。
+没有接入维护入口。§335的正式API／独立Worker边界已联合验收五张配置表、PG、显式Redis
+投递和ledger引用的RustFS原件；仍不包含MySQL用户／权限、其它表、全Redis共享租约／
+quota或所有未引用对象。完整跨存储引用发现、统一恢复点、制品切换与E4仍待验。
 
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 

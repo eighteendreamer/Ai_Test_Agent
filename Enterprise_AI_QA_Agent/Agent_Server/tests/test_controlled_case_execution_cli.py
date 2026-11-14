@@ -40,6 +40,7 @@ from tests.test_execution_worker_cli import (
 )
 from tests.test_framework_release_binding import current_source_release
 from tests.test_framework_postgres_backup import postgres_commands
+from tests.test_framework_mysql_backup import mysql_tools
 from tests.test_code_review_execution_cli import (
     kill_review_at_gate, review_sql_gate, wait_review_expiry, wait_review_gate,
 )
@@ -52,14 +53,15 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission", "database_restore", "completed_database_restore", "redis_database_restore"])
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission", "database_restore", "completed_database_restore", "redis_database_restore", "mysql_redis_database_restore"])
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     tmp_path, current_source_release, boundary, request,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "isolated Redis must be supplied by the test environment"
     restore_commands = request.getfixturevalue("postgres_commands") if boundary in {
-        "database_restore", "completed_database_restore", "redis_database_restore"} else None
+        "database_restore", "completed_database_restore", "redis_database_restore", "mysql_redis_database_restore"} else None
+    restore_mysql_tools = request.getfixturevalue("mysql_tools") if boundary == "mysql_redis_database_restore" else None
 
     async with controlled_http(tmp_path, planning_model=True) as (business, model_calls, effects, orders, actual_id, model_errors):
         async with isolated_runtime(tmp_path, redis_url=redis_url) as (
@@ -320,7 +322,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             detail = await get("/runs/" + run_id)
                         waiting = next((row for row in detail["items"] if row["status"] == "waiting_approval"), None)
                         if waiting is not None:
-                            if boundary in {"database_restore", "redis_database_restore"} and restore_evidence is None and len(approved_ids) == 2:
+                            if boundary in {"database_restore", "redis_database_restore", "mysql_redis_database_restore"} and restore_evidence is None and len(approved_ids) == 2:
                                 from tests.framework_backup_trial import restored_formal_database
 
                                 assert [method for method, _ in effects] == ["POST", "GET"]
@@ -333,9 +335,31 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 old_session = await get("/sessions/" + initial_task["runtime_binding"]["session_id"])
                                 old_session_row = stored_session_sha256()
                                 await processes.stop(api)
+                                mysql_restore = None
+                                object_archive_evidence = None
+                                if boundary == "mysql_redis_database_restore":
+                                    from tests.framework_backup_trial import restored_formal_mysql
+                                    from src.runtime.framework_object_backup import backup_framework_objects
+
+                                    old_model = models.get_default_active()
+                                    mysql_restore = await restore_stack.enter_async_context(restored_formal_mysql(
+                                        settings, processes, tmp_path, tools=restore_mysql_tools, tables=[
+                                            getattr(settings.database, field) for field in ("llm_model_table", "email_config_table",
+                                                "channel_config_table", "sponsor_config_table", "application_config_table")]))
+                                    assert models.get_default_active() == old_model
+                                    object_archive = tmp_path / "private-formal-objects.zip"
+                                    object_reference = await backup_framework_objects(objects, old_objects.values(), object_archive)
+                                    for uri in old_objects:
+                                        await objects.delete_object_uri(uri)
+                                        with pytest.raises(RuntimeError):
+                                            await objects.read_object_uri(uri)
+                                    object_archive_evidence = {"archive": object_reference.model_dump(mode="json"),
+                                        "original_model_objects": list(old_objects.values())}
                                 restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
                                     settings, processes, tmp_path, commands=restore_commands))
-                                if boundary == "redis_database_restore":
+                                if mysql_restore is not None:
+                                    restore_evidence["mysql_restore"] = mysql_restore
+                                if boundary in {"redis_database_restore", "mysql_redis_database_restore"}:
                                     from src.runtime.framework_redis_backup import backup_redis_keys, restore_redis_keys
 
                                     streams = [run_queue.stream, v2_queue.stream,
@@ -372,6 +396,19 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                                 "expire_at_ms": before_expiry[key]} for key, raw in before_dump.items()})
                                     finally:
                                         await probe.aclose()
+                                if object_archive_evidence is not None:
+                                    from src.runtime.framework_object_backup import restore_framework_objects
+
+                                    object_reference = object_archive_evidence["archive"]
+                                    from src.runtime.framework_object_backup import ObjectBackupReference
+                                    restored_objects = await restore_framework_objects(objects,
+                                        tmp_path / "private-formal-objects.zip", ObjectBackupReference.model_validate(object_reference))
+                                    assert restored_objects == {"created": 12, "existing": 0}
+                                    assert await verify_model_objects(persisted["model_ledger"], expected_count=12) == old_objects
+                                    restore_evidence.update(object_archive=object_reference, object_restore=restored_objects,
+                                        verified_original_model_objects=list(old_objects.values()))
+                                    assert restore_evidence["object_restore"] == {"created": 12, "existing": 0}
+                                    assert restore_evidence["object_archive"]["object_count"] == 12
                                 assert original_rows() == persisted and task_hashes() == old_tasks
                                 assert stored_session_sha256() == old_session_row
                                 api = processes.start("formal-restored-api", *api_args)
@@ -511,8 +548,10 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             break
                         await asyncio.sleep(1.1)
                     assert completed is not None, await get("/runs/" + run_id)
-                    if boundary in {"database_restore", "redis_database_restore"}:
+                    if boundary in {"database_restore", "redis_database_restore", "mysql_redis_database_restore"}:
                         assert restore_evidence is not None, "The formal restore window was not exercised"
+                        if boundary == "mysql_redis_database_restore":
+                            assert restore_evidence["mysql_restore"]["original_tables"] == restore_evidence["mysql_restore"]["restored_tables"]
                     assert completed["run"]["status"] == "completed", completed
                     assert completed["items"][0]["status"] == "passed", completed
                     assert len(completed["results"]) == 1
@@ -680,10 +719,13 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                     await v2_queue.close()
                     cleanup = Redis.from_url(settings.database.redis_url)
                     try:
+                        session_events = "qa:session:" + initial_task["runtime_binding"]["session_id"] + ":events"
                         await cleanup.delete(
                             settings.orchestration.agent_task_v2_stream,
                             settings.orchestration.agent_task_v2_stream + ":dead_letter",
+                            session_events,
                         )
+                        assert not await cleanup.exists(session_events)
                     finally:
                         await cleanup.aclose()
                 finally:

@@ -16074,3 +16074,33 @@ $env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
 组成MySQL10／Redis8／PG8／闭包3；没有将各轮重复目标数相加。私有只读`mysql_probe`无生产替换，42份源码／测试hash、v3 SHA、共享MySQL表清单及database清单、PG限界原件／schema／表／索引／函数、选取DB0／DB2完整摘要前后一致，`after.json`exitstatus=0／stable=true；新测试库和mode600临时凭据文件无残留。`compileall -q src tests`、`pip check`、相关diff-check实际通过；ruff／mypy仍未安装未执行。日志字段沿现有白名单，reference／native端口／CLI参数／环境标志消费方均查；只新运维CLI与测试使用，无HTTP／前端契约变更。
 
 映射：v4 C／F、H12／§14.3 → §334 → library／CLI／10项真实测试、白名单和两份运维质量契约 → 7入口红、CLI红、语义红、最终29绿／42hash／资源审计 → 本节七文件可提交。当前仅证明声明InnoDB表及原配置消费者恢复；正式API／独立Worker跨MySQL审批恢复、未声明表依赖／跨存储统一冻结／完整引用闭包、全局权限／服务器配置、双安装制品E4与逐模式E3／质量／性能仍待，§333的续租抖动未宣称修复。下一步沿原正式CLI恢复分支组合验证，不新增恢复调度。整体goal保持active，全部余量仍粗估4–8周有效开发与验收，环境／外部授权等待另计。
+
+## 335. C／F、H12／§14.3：MySQL／PostgreSQL／Redis／RustFS恢复后的正式审批消费（2026-11-15）
+
+续接§334，不改变公开API、运行时审批、队列调度或生产路由。把正式CLI的第七边界`mysql_redis_database_restore`纳入已有TestRun／Agent v2恢复Harness：原第三审批待继续时停API、Worker与生产者；先将5张本轮MySQL配置表恢复至新的空库，再恢复87张PostgreSQL原数据库；显式声明Redis的15键保持原生值／绝对过期，其中3键恢复、12个原不存在键仍缺失；按原PG模型ledger归档、逐个删除12个RustFS原URI，再恢复原URI并由原ledger重读；然后重启原正式API／独立Worker继续同一个审批及RunItem。RustFS、MySQL及Redis底层端口均复用§332–334既有维护实现，没有新建恢复器或调度层。
+
+TDD证据：新增正式断言后，`object-red.xml` **1 failed／210.97秒**，失败明确为该组合尚无object_restore事实，暴露当时仍依赖原RustFS对象存在的问题。首次接入对象归档时，`object-final.xml` **1 failed／38 passed／1 skipped／278.14秒**；红点是验收断言误放在对象恢复调用之前，测试在执行恢复前短路，未削弱断言，将检查移动到真实restore及原URI重新读取之后。随后原source版本`cross-final.xml` **31 passed／573.43秒／exit0，无skip／deselect**，覆盖正式CLI 1、MySQL 11、Redis 8、PG 8及Delta闭包3。该组完整消费者对应最后Session-event清理改动之前的源码，不能冒充该一行后续测试helper改动的当前组结果。
+
+只读限界审计随后发现该正式Harness在Redis DB2遗留一个本轮`qa:session:<uuid>:events`热键，且全局`qa:fencing:agent`正常推进。按正式boundary输出的原session ID和显式Redis inventory确认归属后，在测试finally精确删除该一个热键；全局fencing不回滚。`formal_mysql_probe`增补前后DB2逐键约束：除全局fencing值允许递增外，其他键集合和值摘要必须完全一致。当前代码最终实际命令：
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+$env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p formal_mysql_probe 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-formal-mysql-cross-final-confirm --junitxml=.codex-logs/h12-formal-mysql-delivery/cross-final-confirm.xml
+# 当前source正式边界：1 passed／520.58秒／exit0，无skip／deselect
+```
+
+当前版本正式证据：总计5次受控模型调用，领域HTTP恰为POST／GET／DELETE各一次；RunItem唯一结果passed、3个ToolJob completed、终态重投新增模型／效果均0。RustFS先删除且确认12个原URI不可读，再归档恢复`created=12/existing=0`并按原ledger验证；该审批之后正常新增对象，结束时16项原账本对象均可读。Redis原PEL message_id／consumer／delivery count=1不变。PG 87表、MySQL 5表的源／目标／目标消费后摘要分别相等；源数据库不变，两个本轮目标库确认无活动连接后删除。前后42份代码／测试hash、共享MySQL表／库名、PG限界schema／public表／索引／函数／共享资源行以及DB0摘要不变；DB2其它键完整稳定，仅全局fencing按真实领取推进，Session热键没有遗留。RustFS为既有授权服务，模型和领域Runner仍为本地合成HTTP，不是实际供应商／外部目标测试。
+
+验证后`compileall -q src tests`、`pip check`（No broken requirements found）及三文件diff-check通过；ruff／mypy未安装／未运行。当前未提交修改限于测试辅助context、MySQL恢复Harness测试和正式CLI扩展；§334产品MySQL／CLI、§333 Redis及§332 RustFS生产模块均为已提交并由正式组合重新消费。私有SQL／ZIP／PG dump／对象正文／模型HTTP体／诊断日志不进Git。映射：v4 C／F、H12／§14.3 → §335 → 三测试文件和前述四份已提交维护模块 → 真正objects缺口红、错误断言位置红、31消费者绿（cleanup修改前字节）、最终最新正式boundary 1绿／42 hash／MySQL/PG/Redis/RustFS资源审计 → 待本节三相关文件提交及当前HEAD release archive复验。
+
+此处只完成一个受控正式边界；完整H12跨所有引用、全Redis租约／quota／cleanup、MySQL全部业务表／权限、其它RustFS对象、非空普通Session快照、真实供应商及各领域模式、双制品部署／回滚／RPO／RTO、完整A3/B/C/D/E/F仍待。§333拒绝审批恢复中偶发3秒租约续租失败的根因仍未确定，单次绿不算修复。goal保持active，不把本组合称全项目完成；整体剩余仍粗估4–8周有效开发与验收，之后环境／授权等待另计。

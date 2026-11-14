@@ -9,6 +9,8 @@ import re
 import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -285,3 +287,29 @@ def test_concurrent_native_table_creation_is_never_dropped_or_overwritten(mysql_
     with mysql_raw_connection(target) as conn, conn.cursor() as cur:
         cur.execute("SHOW TABLES")
         assert len(cur.fetchall()) == 1
+
+
+@pytest.mark.asyncio
+async def test_quiesced_formal_mysql_relocation_preserves_original_configuration(mysql_pair, mysql_tools, tmp_path):
+    from tests.framework_backup_trial import restored_formal_mysql
+
+    settings, unused_target = mysql_pair
+    tables = populate(settings)
+    source = settings.model_copy(deep=True)
+    original = {table: rows(source, table) for table in tables}
+    # This checks the Harness lifecycle, with no API or Worker. The independent
+    # production-process consumer is exercised by test_controlled_case_execution_cli.
+    processes = SimpleNamespace(children=[], env={}, close=AsyncMock())
+    async with restored_formal_mysql(settings, processes, tmp_path, tables=tables, tools=mysql_tools) as evidence:
+        name = settings.database.mysql_database
+        assert name != source.database.mysql_database
+        assert evidence['original_tables'] == evidence['restored_tables']
+        assert {table: rows(settings, table) for table in tables} == original
+        assert MySQLModelConfigStore(settings).get_default_active() == MySQLModelConfigStore(source).get_default_active()
+    assert settings.database.mysql_database == source.database.mysql_database
+    assert {table: rows(source, table) for table in tables} == original
+    assert evidence['source_unchanged_after_target_consumption']
+    assert evidence['owned_target_removed_after_no_connections']
+    with mysql_raw_connection(source) as conn, conn.cursor() as cur:
+        cur.execute("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=%s", (name,))
+        assert cur.fetchone() is None

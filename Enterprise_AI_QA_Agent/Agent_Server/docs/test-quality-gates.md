@@ -106,7 +106,7 @@ quota，新领取fencing递增，旧owner不能退休替代者。该样本隔离
 按原键恢复，严格比较全DUMP与PEXPIRETIME；原PEL message_id／consumer／交付次数
 不变，读取生成的idle只要求自然增加，原始交付时间已由完整DUMP比较覆盖。
 新API／独立Worker继续原第三审批，最终仍需原5次模型请求、3项领域效果、16对象，
-终态重放不得新增调用。MySQL、RustFS与全局fencing／quota／cleanup保留原处，
+终态重放不得新增调用。该单Redis边界保留MySQL与RustFS对象原处，
 不是全Redis服务或全系统一致恢复验收。
 
 ```powershell
@@ -127,6 +127,15 @@ NULL、零值、binary及AUTO_INCREMENT不变，源库不变；不发送模型HT
 真实SQL错误保留部分恢复目标及原stderr、下一次拒绝重试；native exit0但缺声明表
 同样失败。子进程错误双流测试是受控命令样本，不能算原生MySQL自身故障。
 独立CLI实际dump／restore并重读同一配置，密码经私有option file传递。
+
+`test_controlled_case_execution_cli.py[mysql_redis_database_restore]`把MySQL、PG、Redis及
+RustFS原件接入同一个正式审批暂停点：所有生产者停止后，迁移5张配置表、恢复PG 87张表、
+Redis显式声明15键及原PEL，以及原Run ledger引用的12个模型对象。RustFS恢复后按原账本
+重读URI与SHA；API／独立Worker继续第三审批并完成原RunItem，5个模型调用、POST／GET／
+DELETE效果和16个最终模型对象均核对，终态重放增加调用与效果均为0。fixture精确删除
+唯一Session event热键，DB2前后只允许全局agent fencing递增；其余key名／值摘要不变。
+这是限定对象与显式Redis键清单的恢复验收，不证明完整引用闭包、所有对象／队列、租约／
+quota／cleanup或MySQL权限也随恢复。
 
 ```powershell
 $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
