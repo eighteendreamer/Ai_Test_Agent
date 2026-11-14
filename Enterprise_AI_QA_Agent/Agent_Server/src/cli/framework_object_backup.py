@@ -10,13 +10,15 @@ import sys
 from src.application.artifacts.artifact_storage_service import ArtifactStorageService
 from src.core.config import get_settings
 from src.core.log_format import configure_logging
+from src.runtime.framework_consistent_backup import FrameworkBackupClosure, backup_tool_artifact_objects
 from src.runtime.framework_object_backup import (
     ObjectBackupReference, backup_framework_objects, restore_framework_objects,
 )
 
 
 async def execute(args):
-    storage = ArtifactStorageService(get_settings())
+    settings = get_settings()
+    storage = ArtifactStorageService(settings)
     try:
         if args.command == "dump":
             if args.reference.exists():
@@ -28,6 +30,28 @@ async def execute(args):
             with args.reference.open("x", encoding="utf-8") as stream:
                 stream.write(reference.model_dump_json(indent=2))
             return reference.model_dump(mode="json")
+        if args.command == "dump-tool-artifacts":
+            closure = FrameworkBackupClosure.model_validate_json(args.closure.read_text(encoding="utf-8-sig"))
+            external_objects = any(item.path.startswith("rustfs://")
+                for item in closure.tool_artifact_references)
+            if args.archive.exists():
+                raise FileExistsError("Object backup archive already exists")
+            if external_objects:
+                if args.reference is None:
+                    raise ValueError("--reference is required when the closure contains RustFS objects")
+                if args.reference.exists():
+                    raise FileExistsError("Object backup reference already exists")
+                if args.reference.resolve() == args.archive.resolve():
+                    raise ValueError("Archive and reference paths must be different")
+                if not args.reference.parent.is_dir():
+                    raise FileNotFoundError("Object backup reference directory does not exist")
+            reference = await backup_tool_artifact_objects(storage, closure, args.archive,
+                bucket_name=settings.storage.rustfs_bucket)
+            if reference is None:
+                return {"archive_created": False, "object_count": 0}
+            with args.reference.open("x", encoding="utf-8") as stream:
+                stream.write(reference.model_dump_json(indent=2))
+            return {"archive_created": True, **reference.model_dump(mode="json")}
         reference = ObjectBackupReference.model_validate_json(args.reference.read_text(encoding="utf-8-sig"))
         return await restore_framework_objects(storage, args.archive, reference)
     finally:
@@ -43,6 +67,12 @@ def main():
         command.add_argument("--reference", type=Path, required=True, help="Archive SHA/size reference")
         if name == "dump":
             command.add_argument("--objects", type=Path, required=True, help="Private JSON list of URI/SHA/size references")
+    artifact_dump = commands.add_parser("dump-tool-artifacts",
+        help="Archive RustFS objects selected by a captured ToolArtifact closure")
+    artifact_dump.add_argument("--closure", type=Path, required=True, help="Private captured backup closure JSON")
+    artifact_dump.add_argument("--archive", type=Path, required=True, help="Private object ZIP archive")
+    artifact_dump.add_argument("--reference", type=Path,
+        help="Output archive SHA/size reference; required when the closure contains RustFS objects")
     args = parser.parse_args()
     configure_logging()
     try:

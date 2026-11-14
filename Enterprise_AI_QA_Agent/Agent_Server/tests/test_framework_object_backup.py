@@ -199,6 +199,188 @@ def test_operator_cli_exposes_explicit_dump_and_restore_arguments(tmp_path):
     assert all(name in observed.stdout for name in (b'--objects', b'--archive', b'--reference'))
 
 
+def test_operator_cli_exposes_tool_artifact_closure_dump(tmp_path):
+    observed = subprocess.run([sys.executable, '-m', 'src.cli.framework_object_backup',
+        'dump-tool-artifacts', '--help'], cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
+    (tmp_path / 'cli-tool-artifacts.stdout').write_bytes(observed.stdout)
+    (tmp_path / 'cli-tool-artifacts.stderr').write_bytes(observed.stderr)
+    assert observed.returncode == 0, (observed.stdout, observed.stderr)
+    assert all(name in observed.stdout for name in (b'--closure', b'--archive', b'--reference'))
+
+
+@pytest.mark.asyncio
+async def test_operator_cli_dumps_and_restores_tool_artifact_closure(tmp_path, monkeypatch):
+    import src.cli.framework_object_backup as cli
+
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference, FrameworkBackupClosure
+
+    uri = 'rustfs://configured/session/report.json'
+    content = b'{"result":"cli-restore"}'
+    artifact = FrameworkBackupArtifactReference(artifact_id='artifact-cli', path=uri,
+        storage_mode='path_only', database_content_available=False)
+    closure = FrameworkBackupClosure(binding_fingerprint='b' * 64, session_id='session', thread_id='thread',
+        checkpoint_schema='backup_test', latest_checkpoint_id='checkpoint', checkpoint_ids=('checkpoint',),
+        delta_checkpoint_ids=('checkpoint',), application_identities={'session': ('session',),
+            'task': ('task',), 'attempt': ('attempt',), 'tool_artifact': (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+    closure_path = tmp_path / 'closure.json'
+    closure_path.write_text(closure.model_dump_json(), encoding='utf-8')
+    archive_path = tmp_path / 'tool-artifacts.zip'
+    reference_path = tmp_path / 'tool-artifacts.reference.json'
+
+    class Storage:
+        def __init__(self):
+            self.objects = {uri: (content, 'application/json')}
+
+        async def read_object_uri(self, object_uri):
+            return {'content': self.objects[object_uri][0], 'content_type': self.objects[object_uri][1]}
+
+        async def restore_object_uri_if_absent(self, object_uri, *, content, content_type):
+            if object_uri in self.objects:
+                return False
+            self.objects[object_uri] = (content, content_type)
+            return True
+
+        async def close(self):
+            pass
+
+    storage = Storage()
+    settings = SimpleNamespace(storage=SimpleNamespace(rustfs_bucket='configured'))
+    monkeypatch.setattr(cli, 'get_settings', lambda: settings)
+    monkeypatch.setattr(cli, 'ArtifactStorageService', lambda _: storage)
+
+    result = await cli.execute(SimpleNamespace(command='dump-tool-artifacts', closure=closure_path,
+        archive=archive_path, reference=reference_path))
+    assert result['archive_created'] is True and result['object_count'] == 1
+    assert archive_path.exists() and reference_path.exists()
+
+    storage.objects.clear()
+    restored = await cli.execute(SimpleNamespace(command='restore', archive=archive_path, reference=reference_path))
+    assert restored == {'created': 1, 'existing': 0}
+    assert storage.objects[uri] == (content, 'application/json')
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires the existing authorized RustFS service')
+async def test_real_rustfs_tool_artifact_cli_dumps_and_restores_closure(tmp_path):
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.core.config import get_settings
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference, FrameworkBackupClosure
+
+    settings = get_settings().model_copy(deep=True)
+    settings.storage.rustfs_endpoint = os.getenv('QA_LIVE_RUSTFS_ENDPOINT', settings.storage.rustfs_endpoint)
+    service = ArtifactStorageService(settings)
+    artifact_key = f'codex-tool-artifact-cli/{uuid4().hex}/report.json'
+    uri = f'rustfs://{settings.storage.rustfs_bucket}/{artifact_key}'
+    content = b'{"result":"live-cli-restore"}'
+    artifact = FrameworkBackupArtifactReference(artifact_id=f'artifact-{uuid4().hex}', path=uri,
+        storage_mode='path_only', database_content_available=False)
+    closure = FrameworkBackupClosure(binding_fingerprint='b' * 64, session_id='session', thread_id='thread',
+        checkpoint_schema='backup_test', latest_checkpoint_id='checkpoint', checkpoint_ids=('checkpoint',),
+        delta_checkpoint_ids=('checkpoint',), application_identities={'session': ('session',),
+            'task': ('task',), 'attempt': ('attempt',), 'tool_artifact': (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+    closure_path = tmp_path / 'live-closure.json'
+    archive_path = tmp_path / 'live-cli-tool-artifact.zip'
+    reference_path = tmp_path / 'live-cli-tool-artifact.reference.json'
+    closure_path.write_text(closure.model_dump_json(), encoding='utf-8')
+    env = {key: value for key, value in os.environ.items() if key.upper().split('__')[0] != 'STORAGE'}
+    env['STORAGE'] = settings.storage.model_dump_json()
+
+    async def cli(*arguments):
+        result = await asyncio.to_thread(subprocess.run,
+            [sys.executable, '-m', 'src.cli.framework_object_backup', *arguments],
+            env=env, cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=45)
+        (tmp_path / ('cli-' + arguments[0] + '.stdout')).write_bytes(result.stdout)
+        (tmp_path / ('cli-' + arguments[0] + '.stderr')).write_bytes(result.stderr)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        return json.loads(result.stdout)
+
+    try:
+        await service.store_uploaded_bytes(content=content, filename='report.json', object_prefix='',
+            object_name=artifact_key, bucket_name=settings.storage.rustfs_bucket, content_type='application/json')
+        dumped = await cli('dump-tool-artifacts', '--closure', str(closure_path), '--archive', str(archive_path),
+            '--reference', str(reference_path))
+        assert dumped['archive_created'] is True and dumped['object_count'] == 1
+        await service.delete_object_uri(uri)
+        assert await cli('restore', '--archive', str(archive_path), '--reference', str(reference_path)) == {
+            'created': 1, 'existing': 0,
+        }
+        assert (await service.read_object_uri(uri))['content'] == content
+    finally:
+        await service.delete_object_uri(uri)
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_operator_cli_skips_object_archive_for_database_only_artifacts(tmp_path, monkeypatch):
+    import src.cli.framework_object_backup as cli
+
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference, FrameworkBackupClosure
+
+    artifact = FrameworkBackupArtifactReference(artifact_id='artifact-inline', path='inline://artifact',
+        storage_mode='inline_text', database_content_available=True)
+    closure = FrameworkBackupClosure(binding_fingerprint='b' * 64, session_id='session', thread_id='thread',
+        checkpoint_schema='backup_test', latest_checkpoint_id='checkpoint', checkpoint_ids=('checkpoint',),
+        delta_checkpoint_ids=('checkpoint',), application_identities={'session': ('session',),
+            'task': ('task',), 'attempt': ('attempt',), 'tool_artifact': (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+    closure_path = tmp_path / 'closure-inline.json'
+    closure_path.write_text(closure.model_dump_json(), encoding='utf-8')
+    archive_path = tmp_path / 'no-object-archive.zip'
+
+    class NoRead:
+        async def read_object_uri(self, object_uri):
+            pytest.fail('Database-only artifact unexpectedly contacted RustFS')
+
+        async def close(self):
+            pass
+
+    settings = SimpleNamespace(storage=SimpleNamespace(rustfs_bucket='configured'))
+    monkeypatch.setattr(cli, 'get_settings', lambda: settings)
+    monkeypatch.setattr(cli, 'ArtifactStorageService', lambda _: NoRead())
+    result = await cli.execute(SimpleNamespace(command='dump-tool-artifacts', closure=closure_path,
+        archive=archive_path, reference=None))
+
+    assert result == {'archive_created': False, 'object_count': 0}
+    assert not archive_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_operator_cli_requires_reference_path_before_reading_external_objects(tmp_path, monkeypatch):
+    import src.cli.framework_object_backup as cli
+
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference, FrameworkBackupClosure
+
+    artifact = FrameworkBackupArtifactReference(artifact_id='artifact-rustfs',
+        path='rustfs://configured/session/report.json', storage_mode='path_only', database_content_available=False)
+    closure = FrameworkBackupClosure(binding_fingerprint='b' * 64, session_id='session', thread_id='thread',
+        checkpoint_schema='backup_test', latest_checkpoint_id='checkpoint', checkpoint_ids=('checkpoint',),
+        delta_checkpoint_ids=('checkpoint',), application_identities={'session': ('session',),
+            'task': ('task',), 'attempt': ('attempt',), 'tool_artifact': (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+    closure_path = tmp_path / 'closure-external.json'
+    closure_path.write_text(closure.model_dump_json(), encoding='utf-8')
+    archive_path = tmp_path / 'orphaned-archive.zip'
+
+    class NoRead:
+        async def read_object_uri(self, object_uri):
+            pytest.fail('CLI read RustFS before requiring an archive reference path')
+
+        async def close(self):
+            pass
+
+    settings = SimpleNamespace(storage=SimpleNamespace(rustfs_bucket='configured'))
+    monkeypatch.setattr(cli, 'get_settings', lambda: settings)
+    monkeypatch.setattr(cli, 'ArtifactStorageService', lambda _: NoRead())
+
+    with pytest.raises(ValueError, match='--reference'):
+        await cli.execute(SimpleNamespace(command='dump-tool-artifacts', closure=closure_path,
+            archive=archive_path, reference=None))
+
+    assert not archive_path.exists()
+
+
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires the existing authorized RustFS service')
 async def test_real_rustfs_restores_only_owned_missing_objects_and_keeps_conflicting_bytes(tmp_path):

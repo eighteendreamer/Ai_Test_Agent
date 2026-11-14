@@ -16308,3 +16308,13 @@ TDD：新增目标在存储替身上禁止任何对象读取，并分别保留�
 ### §343 提交后闭环
 
 预检实现、测试及本节已提交`bb79154a0`（`【fix】归档前预检 ToolArtifact 备份路径`）。提交后从 HEAD 以真实 PostgreSQL／Redis DB2 和本机 RustFS 重跑完整模块，**15 passed／19.09秒／exit0**；JUnit原件`.codex-logs/h12-artifact-closure-postcommit-v5.xml`为15 tests／0 failures／0 errors／0 skipped。`git diff HEAD^ HEAD --check`通过，源码及测试与HEAD一致；提交仅含闭包实现、测试、实施记录三文件。既有v3方案草稿与私有`.codex-logs/`仍未暂存，未推送。
+
+## 344. H12／v4 §14.3：对象备份 CLI 消费 ToolArtifact 闭包（2026-11-15）
+
+§342 的字节桥接仍只有 Python 维护函数，既有`framework_object_backup` CLI 只接受人工 URI/SHA/size 列表，无法直接消费 ToolArtifact 闭包。新增独立`dump-tool-artifacts`命令读取此前已保存的严格闭包 JSON，采用当前配置 bucket 调用同一归档桥接，并输出与旧`restore`兼容的 archive reference sidecar；已有`dump`和`restore`参数及行为不变。若闭包只有数据库内联正文则返回`archive_created=false`且不生成空 ZIP；有 RustFS 对象必须提供 reference 输出路径。CLI 会先检查archive/reference路径冲突、占用及父目录，再读取对象。
+
+参考位置 → 问题 → 采用方式：`src/cli/framework_object_backup.py`的`dump`/`restore`子命令与对应`ObjectBackupReference` → 原命令要求调用者自己整理并提交每个 URI 的摘要，未接入新的闭包合同 → 增加独立子命令读 closure DTO，复用§342库函数；不复制归档格式，不放宽 bucket／目的地限制，也不启用生产路由。当前命令消费`capture_backup_closure`已生成并保存的 JSON；自动从活动 binding/checkpoint 配置捕获并保存该文件尚未接入。
+
+TDD 与验证：CLI 红测先运行，`.codex-logs/h12-artifact-cli-red2.xml`为**4 failed／1.48秒**：解析器拒绝新子命令，直接执行则落入restore分支读取不存在的reference；新增用例未放宽。实现后`tests/test_framework_object_backup.py`为**12 passed、2 skipped／2.88秒**；2个skip是文件中要求启用现有RustFS服务的测试。新 CLI 端到端另在现有RustFS上运行`test_real_rustfs_tool_artifact_cli_dumps_and_restores_closure`，**1 passed／4.28秒／exit0**：子进程读取闭包、用真实bucket归档、写reference、经原`restore`命令恢复并比对字节；测试只创建和清理随机对象键，不创建bucket或启动服务。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过；CLI没有新增依赖。
+
+映射：v4 H12／§14.3 → §344 → `src/cli/framework_object_backup.py`、CLI／RustFS 测试 → 4项CLI红测、对象备份模块12通过／2个受门控skip、真实RustFS CLI往返1通过 → 已能从已有闭包文件经CLI归档并恢复RustFS对象；仍待 CLI capture 命令、PG dump与closure/object archive统一恢复点、完整会话审批恢复、非RustFS本地文件与零字节对象、生产保留期和双制品演练。H12/E4不因此标记完成；P0根因和A2-2终态扩展仍未解决。本节、CLI和测试为同一逻辑提交，提交后补记commit id。
