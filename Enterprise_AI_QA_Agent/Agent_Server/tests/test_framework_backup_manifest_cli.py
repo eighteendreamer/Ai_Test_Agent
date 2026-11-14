@@ -66,14 +66,18 @@ async def test_manifest_cli_publishes_bound_reference_json(tmp_path):
     args = SimpleNamespace(
         manifest_id="backup-1", captured_at="2026-11-15T00:00:00+00:00", closure=closure_path,
         postgres_reference=refs["postgres"], mysql_reference=refs["mysql"], redis_reference=refs["redis"],
-        object_reference=None, closure_file="closure.json", object_archive_file=None, output=output,
+        object_reference=None, closure_file="captured/closure.json", postgres_file="pg.custom.dump",
+        mysql_file="mysql.custom.sql", redis_file="redis.custom.zip", object_archive_file=None, output=output,
     )
 
     result = await cli.execute(args)
     payload = json.loads(output.read_text(encoding="utf-8"))
     assert result["manifest_id"] == "backup-1"
     assert result["manifest_sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
-    assert payload["closure_file"] == "closure.json"
+    assert payload["closure_file"] == "captured/closure.json"
+    assert payload["postgres_file"] == "pg.custom.dump"
+    assert payload["mysql_file"] == "mysql.custom.sql"
+    assert payload["redis_file"] == "redis.custom.zip"
     assert payload["object_archive"] is None
 
     with pytest.raises(FileExistsError):

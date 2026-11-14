@@ -52,6 +52,9 @@ async def execute(args):
         redis=redis,
         closure=closure,
         closure_file=args.closure_file,
+        postgres_file=getattr(args, "postgres_file", "postgres.dump"),
+        mysql_file=getattr(args, "mysql_file", "mysql.sql"),
+        redis_file=getattr(args, "redis_file", "redis.zip"),
         closure_sha256=hashlib.sha256(
             closure.model_dump_json(indent=2).encode("utf-8")
         ).hexdigest(),
@@ -72,6 +75,9 @@ def main():
     parser.add_argument("--redis-reference", type=Path, required=True)
     parser.add_argument("--closure", type=Path, required=True, help="Captured FrameworkBackupClosure JSON")
     parser.add_argument("--closure-file", default="closure.json")
+    parser.add_argument("--postgres-file", default="postgres.dump")
+    parser.add_argument("--mysql-file", default="mysql.sql")
+    parser.add_argument("--redis-file", default="redis.zip")
     parser.add_argument("--object-reference", type=Path)
     parser.add_argument("--object-archive-file")
     parser.add_argument("--output", type=Path, required=True)
