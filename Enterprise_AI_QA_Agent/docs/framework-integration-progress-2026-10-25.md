@@ -15779,4 +15779,4 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 
 ### §328 剩余出口与交付映射
 
-v4 C／H12／§14.3 → 本节 → `framework_consistent_backup.py` 与 `test_framework_consistent_backup.py` → 真实红测、2 项目标绿测、25 项 saver/fence/Delta/闭包消费者、静态检查 → **待提交**。当前闭包只证明同一恢复点必须包含哪些身份，尚未导出／写回完整业务行、checkpoint blobs、pending writes、Transcript／结果资产或 Redis namespace，也未在新隔离库恢复原审批继续、验证身份不漂移、验证不重放模型／工具；这些是下一 H12 子步。H12 完整一致备份、旧记录／Delta 清理闭包、双制品 E4、D/E 模式 E3、真实供应商／对象存储／领域 Runner、性能及全系统切换继续待验收。整体 goal 仍 active，剩余粗估 **4–8 周有效开发与验收**，不含外部环境／授权等待。
+v4 C／H12／§14.3 → 本节 → `framework_consistent_backup.py` 与 `test_framework_consistent_backup.py` → 真实红测、2 项目标绿测、25 项 saver/fence/Delta/闭包消费者、静态检查 → **已提交且验证 `26d14fb32`**。当前闭包只证明同一恢复点必须包含哪些身份，尚未导出／写回完整业务行、checkpoint blobs、pending writes、Transcript／结果资产或 Redis namespace，也未在新隔离库恢复原审批继续、验证身份不漂移、验证不重放模型／工具；这些是下一 H12 子步。H12 完整一致备份、旧记录／Delta 清理闭包、双制品 E4、D/E 模式 E3、真实供应商／对象存储／领域 Runner、性能及全系统切换继续待验收。整体 goal 仍 active，剩余粗估 **4–8 周有效开发与验收**，不含外部环境／授权等待。
