@@ -16181,3 +16181,9 @@ TDD红测`p0-redis-renew-red.xml` **4 failed／10.50秒**：两类负码当前�
 P0状态仍为**诊断增强已实现、待提交；根因未定**。旧失败没有保存当时的原子拒绝分类；本轮相同denied样本绿测也未产生拒绝日志。memory压力与进程调度仍只是待验证环境因素；不以新增日志能力冒充修复、不延长租约掩盖间歇失调，也未开启Docker测试。下一出口是保留这次记录与新诊断，并在同一denied失败自然复现时读取原因：missing key支持租约过期路径，owner changed则指向并发所有权变更；若长期不复现，P0仍待在可证明产生事件循环／Redis延迟的授权环境中验收。
 
 映射：v4 P0／§15 → §337，依赖§333真实失败 → `resource_lease_scripts.py`、`resource_lease_manager.py`、formatter白名单及两组资源／Worker测试 → 四项红／绿、56消费者全绿、15通过／84 Docker专项skip、原P0节点通过但未重现 → 保持P0根因未定，等待有分类的现场失败；提交待续。此项只完善Redis续租拒绝证据，不代表H12、C或全系统阶段完成。goal active，整体估算仍约4–8周有效开发与验收，环境／授权等待另计。
+
+### §337 提交后闭环
+
+六份相关文件已提交`dbea2ede6`（`【fix】区分 Redis 租约续期拒绝原因`），包括Lua返回分类、布尔映射／安全日志、formatter白名单、fake与真实Redis测试及本节记录。提交后重跑`tests/test_resource_lease_manager.py`和`tests/test_live_resource_leases.py::test_renew_extends_live_resource_ttl_and_rejects_stale_token`，**7 passed／9.85秒／exit0**；六份文件工作区内容与HEAD blob统一LF后hash一致，`git diff HEAD^ HEAD --check`通过。
+
+提交后工作区仅保留既有v3方案草稿修改和私有`.codex-logs/`，未暂存／推送。该提交仅使将来的失租事件可区分missing key与owner changed；当前原denied强杀样本仍通过、未产生该事件，P0间歇失租根因仍待可复现样本。全系统目标继续active，不以诊断增强视为P0根因解决或全系统完成。
