@@ -16236,3 +16236,7 @@ P0状态仍为**诊断增强已实现、待提交；根因未定**。旧失败�
 结果**10 passed／8.62秒／exit0，无skip**，包含fake契约、真实Redis stale／missing／自然过期、原monitor formatter三项兼容回归。测试后Redis DB2 `agent_test_*`、`qa:test:lease:*`、`qa:test:cleanup:*`均为0；`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`通过。真实自然过期分支现已证明是missing分类，但这只覆盖受控1秒TTL样本，不能证明§333间歇性3秒租约失败当时也是自然TTL到期。
 
 映射：v4 P0／§15 → §339 → 真实Redis live renewal测试（生产诊断实现复用§337–338） → 新增自然PTTL到期合同验证、10项消费者绿、测试键清零 → 已验证自然过期分类；旧denied样本P0根因仍待，需捕获该失败本身的分类、`since_resource_renew_seconds`与`lease_renew_operation_seconds`。未更改运行时生产代码、不延长lease、不开放Docker；goal active，不将该覆盖子步算作P0根因解决或全系统完成。
+
+### §339 提交后闭环
+
+两份相关文件已提交`7f2a85947`（`【test】验证自然过期租约拒绝分类`）。提交后在Agent_Server使用Agent Python与真实Redis DB2重跑自然TTL用例，**1 passed／7.99秒／exit0**；测试及progress文件统一LF后与HEAD blob hash一致，提交diff check通过。该结果证明当前HEAD测试里的自然过期分类，不提供§333原失败的旧时点遥测。工作区仍只有原v3草稿修改和私有日志，未推送；P0根因保持未定，goal继续active。
