@@ -16416,3 +16416,15 @@ TDD：先把 CLI 测试改为自定义 `pg.custom.dump/mysql.custom.sql/redis.cu
 ### §351 提交后闭环
 
 自定义文件名修复、测试及本节已提交`3000ee613`（`【fix】支持 manifest 自定义归档文件名`）。提交后在`Agent_Server`重跑 manifest/发布/verify 全套，**10 passed／5.00秒／exit0，无skip**，JUnit原件`.codex-logs/h12-backup-manifest-files-postcommit.xml`；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff HEAD^ HEAD --check`通过。提交仅含CLI、显式纳入测试和实施记录；v3草稿与私有日志未暂存，未推送。
+
+## 352. E／v4 §12.2、§13.3：当前 HEAD 正式 API 测试三边界复验（2026-11-15）
+
+在不修改代码的情况下复验当前 HEAD 的正式 API 测试 E3 边界，避免沿用§326历史绿色结果。测试入口为`test_controlled_case_execution_cli.py`，设置`RUN_LIVE_EXECUTION_CLI_TESTS=1`、真实隔离 PostgreSQL/MySQL、Redis DB2、RustFS `127.0.0.1:9000`；模型和业务 HTTP 均为测试 fixture 的 loopback 服务，未调用真实供应商或 Docker。
+
+实际独立命令与结果：
+
+- `...[complete]`：**1 passed／438.59秒／exit0**，5次受控模型请求、API ToolJob/Verification/Assessment/Result 及终态投递链完成。
+- `...[settlement_rollback]`：**1 passed／540.93秒／exit0**，真实到达结算回滚 SQL gate，强杀后恢复 Worker 完成唯一正式结果；未把原任务重置为普通 completed。
+- `...[stop_before_admission]`：**1 passed／436.11秒／exit0**，在 settlement admission 前强杀，停止终态和未执行事实保持可核对。
+
+三项是独立进程、独立隔离资源和独立 JUnit 原件，不累计为一次测试；本轮没有修改生产代码，因此没有新代码 commit。它们只覆盖 API 模式的三个 formal 边界，不证明 API 全部正常/异常/鉴权/幂等/并发矩阵、真实供应商、性能目标或 E4；P0 根因、其他模式和完整 H12 共同恢复仍待。映射：v4 E／C、H02/H04/H05/H07/H11 → §352 → formal API production CLI 三边界 → 三个当前 HEAD E3 回归分别通过 → API 三边界已复验，剩余模式与发布门保持关闭。
