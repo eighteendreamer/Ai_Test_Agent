@@ -16428,3 +16428,27 @@ TDD：先把 CLI 测试改为自定义 `pg.custom.dump/mysql.custom.sql/redis.cu
 - `...[stop_before_admission]`：**1 passed／436.11秒／exit0**，在 settlement admission 前强杀，停止终态和未执行事实保持可核对。
 
 三项是独立进程、独立隔离资源和独立 JUnit 原件，不累计为一次测试；本轮没有修改生产代码，因此没有新代码 commit。它们只覆盖 API 模式的三个 formal 边界，不证明 API 全部正常/异常/鉴权/幂等/并发矩阵、真实供应商、性能目标或 E4；P0 根因、其他模式和完整 H12 共同恢复仍待。映射：v4 E／C、H02/H04/H05/H07/H11 → §352 → formal API production CLI 三边界 → 三个当前 HEAD E3 回归分别通过 → API 三边界已复验，剩余模式与发布门保持关闭。
+## 353. D／E／v4 §12.4、§13：安全模式非实时契约复验（2026-11-15）
+
+承接§352，继续当前 HEAD 的安全模式接入审计；本步只运行本地替身和确定性契约测试，不开启 Docker、Kali、真实目标、真实供应商或生产路由。先按用户要求复核 `test_security_mode_skills.py` 与 `test_security_execution_environment_upgrade.py`，随后用 PowerShell 明确展开 `tests/test_security_*.py` 文件列表，避免 shell 通配符未展开造成“未运行”误记。
+
+实际命令（工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`）：
+
+```powershell
+& 'E:\MiniConda3\envs\Agent\python.exe' -m pytest `
+  tests/test_security_mode_skills.py `
+  tests/test_security_execution_environment_upgrade.py -q -rs --tb=short
+```
+
+结果为 **38 passed／8.19秒／exit0**。随后明确传入全部 `test_security_*.py`：
+
+```powershell
+$files = Get-ChildItem tests -Filter 'test_security_*.py' | ForEach-Object { $_.FullName }
+& 'E:\MiniConda3\envs\Agent\python.exe' -m pytest $files -q -rs --tb=short
+```
+
+结果为 **192 passed／9 skipped／1 warning／17.19秒／exit0**。9 个 skip 分别要求明确选择模型、独立 Worker、真实 PostgreSQL、Kali、MySQL、RustFS、Redis 或完整 App；本轮未借 skip 声明通过，也未发起安全目标测试。唯一 warning 是 Starlette TestClient 的既有 `BlockingPortal` 弃用提示。中间一次未展开通配符命令得到 `file or directory not found`、`0 tests ran`，不计入验证，随后已用显式文件列表重跑。
+
+本步没有生产代码或跨边界契约修改；结果证明当前安全技能注册、授权门、受限 runner、隔离 artifact、后台执行／清理、图存储脱敏、callback lease、工具 bootstrap 失败与资源等待等本地非实时消费者保持绿色，不证明真实 Kali／多存储／独立进程链路或安全模式发布门已满足。P0 原始审批租约失败仍未取得同一现场的分类根因，A2-2、真实安全 E3 与全系统目标继续关闭。
+
+映射：v4 D／E、H01/H03/H07/H10/H11 → §353 → `tests/test_security_*.py` 本地契约消费者 → 38 项目标复验、全组 192 绿／9 环境 skip／1 既有 warning → 非实时安全接入当前 HEAD 已复验；真实环境出口、P0 根因、模式灰度与 F 阶段仍待。
