@@ -134,9 +134,9 @@ Worker／capture／评分进程，模型与业务目标仍为本机受控服务�
 `tests/test_code_review_stream_cli.py` 的 `complete` 边界验证原生 provider 前缀持久化、
 重放和无重复副作用，`interrupt` 边界另验证中断后的相同终态约束；`queued_followup` 与
 `interrupting_followup` 继续验证排队输入和中断中的后续输入不重放旧效果。它们复用同一现有
-RustFS／DB2 夹具，测试结束后需核对并清理本次唯一 `qa:*` 键；这些回归仍不覆盖所有强杀
-窗口；`after_asset` 与 `after_snapshot` 继续覆盖更晚的结果／snapshot 投影恢复，真实供应商
-或 E4 仍未覆盖。
+RustFS／DB2 夹具，测试结束后需核对并清理本次唯一 `qa:*` 键；`after_asset`、
+`after_snapshot`、`final_transaction`、`projected` 与 `snapshot_second_loss` 继续覆盖更晚
+的结果／snapshot／application 投影恢复窗口。该矩阵仍不覆盖真实供应商或 E4。
 
 ## 正式 case_execute 接线专项（实施记录 §205）
 
