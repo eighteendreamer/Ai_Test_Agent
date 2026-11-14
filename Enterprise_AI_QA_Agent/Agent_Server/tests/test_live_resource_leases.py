@@ -1800,7 +1800,7 @@ async def test_expired_lease_can_be_reclaimed(manager):
 
 
 @pytest.mark.asyncio
-async def test_renew_extends_live_resource_ttl_and_rejects_stale_token(manager, caplog):
+async def test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners(manager, caplog):
     lease_manager, resource_id = manager
     caplog.set_level("WARNING", logger="src.runtime.resource_lease_manager")
     lease = await lease_manager.acquire(
@@ -1819,8 +1819,23 @@ async def test_renew_extends_live_resource_ttl_and_rejects_stale_token(manager, 
     assert await lease_manager.release(lease)
     assert not await lease_manager.renew(lease, lease_seconds=3)
 
+    expiring = await lease_manager.acquire(resource_type="browser", resource_id=resource_id,
+        worker_id="w2", lease_seconds=1)
+    key = lease_manager._lease_key("browser", resource_id)
+    deadline = asyncio.get_running_loop().time() + 4
+    while await lease_manager._client.pttl(key) > 0 and asyncio.get_running_loop().time() < deadline:
+        await asyncio.sleep(.02)
+    assert await lease_manager._client.pttl(key) == -2
+    assert not await lease_manager.renew(expiring, lease_seconds=3)
+
     records = [record for record in caplog.records if record.message == "resource_lease_renew_lost"]
-    assert [record.lease_renew_reason for record in records] == ["lease_owner_changed", "lease_missing"]
+    assert [record.lease_renew_reason for record in records] == [
+        "lease_owner_changed", "lease_missing", "lease_missing",
+    ]
+    assert records[-1].resource_id == expiring.resource_id
+    assert records[-1].worker_id == expiring.worker_id
+    assert records[-1].fencing_token == expiring.fencing_token
+    assert records[-1].lease_renew_operation_seconds >= 0
     assert all("lease_token" not in record.__dict__ for record in records)
 
 

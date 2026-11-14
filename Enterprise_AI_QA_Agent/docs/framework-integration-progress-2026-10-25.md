@@ -16213,3 +16213,26 @@ P0状态仍为**诊断增强已实现、待提交；根因未定**。旧失败�
 ### §338 提交后闭环
 
 四份相关文件已提交`dafb1e19a`（`【fix】关联租约续期耗时诊断`）。提交后在Agent_Server以Agent Python重跑lease manager模块、真实Redis续租样本及三项受影响的monitor formatter契约，**10 passed／6.82秒／exit0，无skip**；四份文件工作区与HEAD blob统一LF后hash一致，提交diff check通过。工作区只保留原v3草稿修改与私有日志，未推送。P0拒绝事件的关联／耗时已具备，根因仍因原denied强杀样本多次未再触发失租而未定；后续要求在真实失败事件中联合判断`since_resource_renew_seconds`与`lease_renew_operation_seconds`，不能把观测能力提交视为缺陷修复或完整系统验收。
+
+## 339. P0：以真实 Redis TTL 到期验证续租拒绝分类（2026-11-15）
+
+依据v4 P0／§15，承接§337–338已提交的拒绝原因与耗时遥测。本步发现已有live Redis用例虽测试stale token和被主动release后的missing key，但未直接证明自然TTL过期时key消失并落入missing分类；因此扩展同一个真实Redis测试：租约先正常续期，旧token触发owner_changed，释放后的key触发missing，再领取1秒租约、轮询原生`PTTL`直到自然到期并精确断言`PTTL=-2`后续租，验证日志为missing且resource_id／worker_id／fencing token／EVAL耗时都对应刚过期的原Lease。未改生产实现或过期策略。
+
+参考位置 → 问题 → 采用方式：`RedisResourceLeaseManager.renew`生产Lua用`GET`发现自然过期key缺失时返回`lease_missing`，现有live测试只覆盖stale token／主动release → 需要确认真实Redis TTL过期与原子拒绝分类一致 → 在现有自有测试namespace内等原生TTL自然消失后调用原renew契约；不mock Lua、不清除其他key、不修改TTL。沿用项目`tests/test_live_resource_leases.py::manager`的随机namespace与finally清理。
+
+首次真实Redis目标 **1 passed／8.11秒**；补充身份和耗时关联断言后，最终命令在Agent_Server设置`RUN_LIVE_REDIS_TESTS=1`、`DATABASE__REDIS_URL=redis://127.0.0.1:6379/2`并运行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest `
+  tests/test_resource_lease_manager.py `
+  'tests/test_live_resource_leases.py::test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners' `
+  'tests/test_agent_task_monitor.py::test_configured_log_handler_renders_monitor_diagnostics_but_not_arbitrary_extra' `
+  'tests/test_agent_task_monitor.py::test_diagnostic_formatter_never_formats_non_scalar_values' `
+  'tests/test_agent_task_monitor.py::test_diagnostic_formatter_preserves_scalar_settlement_lineage_without_private_values' `
+  -q -rs --tb=short --basetemp=.codex-logs/p0-natural-expiry-consumers `
+  --junitxml=.codex-logs/p0-natural-expiry-consumers.xml
+```
+
+结果**10 passed／8.62秒／exit0，无skip**，包含fake契约、真实Redis stale／missing／自然过期、原monitor formatter三项兼容回归。测试后Redis DB2 `agent_test_*`、`qa:test:lease:*`、`qa:test:cleanup:*`均为0；`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`通过。真实自然过期分支现已证明是missing分类，但这只覆盖受控1秒TTL样本，不能证明§333间歇性3秒租约失败当时也是自然TTL到期。
+
+映射：v4 P0／§15 → §339 → 真实Redis live renewal测试（生产诊断实现复用§337–338） → 新增自然PTTL到期合同验证、10项消费者绿、测试键清零 → 已验证自然过期分类；旧denied样本P0根因仍待，需捕获该失败本身的分类、`since_resource_renew_seconds`与`lease_renew_operation_seconds`。未更改运行时生产代码、不延长lease、不开放Docker；goal active，不将该覆盖子步算作P0根因解决或全系统完成。
