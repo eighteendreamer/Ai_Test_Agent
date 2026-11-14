@@ -86,6 +86,28 @@ class Measurements(InputModel):
     elapsed_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class CaptureOrigin(InputModel):
+    """Stable source identities; neither a signature nor recovery authority."""
+    schema_version: Literal[1]
+    scope: Literal["committed_review_observation"]
+    session_id: str
+    turn_id: str
+    project_id: str
+    root_task_id: str
+    result_task_id: str
+    commit_task_id: str
+    snapshot_id: str
+    binding_sha256: str = Field(pattern=SHA256)
+    graph_input_sha256: str = Field(pattern=SHA256)
+    result_asset_sha256: str = Field(pattern=SHA256)
+    application_commit_sha256: str = Field(pattern=SHA256)
+    model_calls_sha256: str = Field(pattern=SHA256)
+    tool_trace_sha256: str = Field(pattern=SHA256)
+    source_manifest_sha256: str = Field(pattern=SHA256)
+    elapsed_scope: Literal["persisted_execution_envelope"]
+    environment_source: Literal["benchmark_pre_run_declaration"]
+
+
 class Capture(InputModel):
     schema_version: Literal[1]
     case_id: str
@@ -93,6 +115,7 @@ class Capture(InputModel):
     result: FrameworkCognitiveResult
     configuration: Configuration
     measurements: Measurements
+    origin: CaptureOrigin | None = None
 
 
 class FindingJudgement(InputModel):
@@ -195,6 +218,8 @@ def evaluate(dataset: dict, captures: list[dict], adjudications: list[dict], pro
         capture, capture_hash = captured[case.case_id]
         measurements = capture.measurements.model_dump()
         report.update(capture_sha256=capture_hash, configuration=capture.configuration.model_dump(), measurements=measurements)
+        if capture.origin is not None:
+            report["origin"] = capture.origin.model_dump()
         references = set(capture.result.evidence_refs)
         invalid = {ref for ref in references if location(ref, sources) is None}
         if capture_hash not in judged:

@@ -47,6 +47,52 @@ passed／failed／partial分别exit0／1／2，所有报告始终`release_ready=
 均为受控输入，不能据此填写供应商质量分数。正式API／独立CLI capture接线、更多真实业务样本、
 独立语义复核、经授权的真实模型／完整工具轨迹与成本性能对比、跨基线容差及模式发布仍待验收。
 
+## 已提交审查结果的只读捕获（v4 D／§12.2、§13.4，实施记录 §314）
+
+`scripts/capture_code_review_quality.py` 从原 message task 的正式 project／Session／Turn
+读取已提交的代码审查结果。在同一 PostgreSQL REPEATABLE READ READ ONLY 事务中复用
+`require_application_commit`、`validate_runtime_result_binding`、原图准备输入和根模型账本；
+不领取任务、不初始化表、不修复资产，也不执行模型、工具或恢复链路。
+事务后通过既有对象端口读取原模型 request 对象，并核对其字节数、SHA256 和配置指纹。
+缺少提交证明、原件、预先冻结的评测声明或发生漂移时失败，不从最后一条文本推导结果。
+
+测试运行前，在正式 `SendMessageRequest.context.review_quality` 冻结如下声明：
+
+```json
+{
+  "dataset_sha256": "<digest(dataset)>",
+  "case_id": "sample-boundary-before",
+  "files": {"src/application/deep_agents/read_only_backend.py": "<冻结源码SHA256>"},
+  "environment_sha256": "<本次评测环境声明的摘要>"
+}
+```
+
+它绑定评测输入，不能授权任务或证明 Worker 部署环境、实际读取的文件内容；
+导出时不读取当前项目文件，也不把文件名／模型引用当作可信工具证据。
+原 `FrameworkCognitiveResult`、冻结 Prompt／Skill、实际模型 request 工具 schema 集摘要、
+模型配置／运行时版本随 capture 保存。调用与 Token 来自原账本，缺失 usage 保留 null；
+耗时复用持久执行区间并集，包含执行信封开销，不能当模型延迟或精确 CPU 时间；
+未闭合区间不以导出时间补齐。
+
+```powershell
+# Agent_Server；仅连接已获准且正在运行的测试资源，不启动任何服务。
+$env:PYTHONPATH="$PWD"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m scripts.capture_code_review_quality --dataset tests/fixtures/code_review_quality_v1.json --case-id sample-boundary-before --task-id <原message-task-id> --session-id <原session-id> --capture-kind local_synthetic --output-root artifacts/review-captures
+```
+
+每次创建唯一目录，先写 running 报告，再保存 captures.json、observation.json 和终态报告。
+报告含 run ID 与实际捕获脚本字节摘要；成功 exported／失败分别 exit0／1，始终
+`release_ready=false`。捕获原件含模型输出，仅供本地证据，不自动提交或外发。
+capture 中可选的 `origin` 保存原任务／结果生产者／提交者／snapshot 和资产摘要；
+导出时间及 PG 观察快照单列到 observation，原事实不变时重复导出的 capture 摘要稳定，
+能够绑定同一份独立裁决。离线评分器透传 origin，但仍不认证输入文件或评审者。
+旧版没有 origin 的 capture 保持可读，生产 API／DTO／数据库 schema 不变。
+
+本节测试经过真实 PG／Redis、正式 Session 执行入口和固定官方 SDK／本地 HTTP 模型；
+对象服务使用既有 ArtifactStorageService 加受控 S3 客户端，模型答案预设。
+CLI 在同进程线程内验证入口生命周期，不构成独立进程或生产 API 验收。
+实际 RustFS、完整 API／独立 CLI 捕获、真实供应商质量与部署环境仍待验证。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。

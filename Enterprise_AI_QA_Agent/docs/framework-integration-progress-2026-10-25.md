@@ -15476,3 +15476,50 @@ TDD证据在`.codex-logs/d316`：`quality-red.xml` **22 failed／2.15秒**，新
 ### §313 提交后闭环
 
 六个相关文件实际提交`76021ba3d`（`【feat】建立可追溯的代码审查质量评分入口`）。提交前status、完整源码／数据集及契约diff、cached diff-check和精确六文件清单已核对；提交后12份实际受测脚本／源码／测试／数据集hash与154项运行前相同，HEAD文本与受测文件对应（仅Git换行规范化）。当前仅原v3草稿和全部私有诊断／参考checkout未提交，未推送／建PR。本节离线评分入口已提交且验证；实际生产链路capture、独立真实模型质量与其余v4整体出口继续待做，goal保持active。
+
+## 314. D／§12.2、§13.4：原应用结果与根模型事实的只读 capture
+
+续接§313实现`76021ba3d`及记录闭环`7afae020c`。本步先核当前草稿、已有正式API／CLI隔离夹具和环境：PG／MySQL可连接，RustFS `127.0.0.1:19000`超时，`QA_ISOLATED_RUNTIME_REDIS_URL`及两项RustFS测试凭据环境变量未设置。`test_execution_worker_cli.isolated_runtime`要求显式隔离Redis，且使用真实RustFS，不再自动启动容器。因此完整生产API／独立CLI质量捕获仍待环境，不用内存对象或共享Redis冒充该出口；没有启停Docker／服务、调用真实供应商或测试外部目标。
+
+参考位置 → 问题 → 采用方式：`framework_application_projection.require_application_commit`、`framework_runtime_results.validate_runtime_result_binding/_prepared_graph_input` → 最新文本或裸snapshot不能证明原应用提交，审批结果生产者可能不同于原message → 新离线`capture_code_review_quality.py`在同一PG REPEATABLE READ READ ONLY事务复用原证明及统一准备输入选择，不复制审批／恢复分支；`PostgresFrameworkModelCalls._snapshot/root_activity_intervals_in_transaction`及既有对象端口 → 导出时计数、reservation或当前时间不能重建真实成本 → 原账本usage、实际request对象字节／配置指纹与持久执行区间并集；§313评分CLI → 失败或强杀仍需可追溯运行身份 → 唯一目录先写running、记录run ID与捕获脚本实际字节hash，再保存原capture及单独observation。
+
+评测声明必须在运行前随`SendMessageRequest.context.review_quality`冻结：dataset摘要、case ID、源码manifest及环境摘要。它只是输入声明，不证明部署环境或实际文件读取，也不授予执行／恢复权限。导出读取原`FrameworkCognitiveResult`、Prompt／Skill快照和实际request工具schema集合；验证对象字节数／SHA256和配置指纹，缺usage保留null，不用预算预留量代替计量。耗时来自闭合的持久执行信封并集，不是模型延迟／CPU时间，未闭合区间不以导出时间补齐。导出时间与PG观察snapshot单独保存，原事实不变时重复capture摘要稳定，不因观察时间变化废弃原裁决。评分器新增可选`CaptureOrigin`并透传原身份与资产摘要，旧capture保持可读；不改生产API／DTO／schema，不认证输入文件或评审者，始终release_ready=false。
+
+真实fixture先从§313冻结Git blob建立自有项目文件，创建正式Project／Session及v2.2绑定，经过真实PG任务受理／claim／Session执行／应用提交与finish、原上下文装配、SkillRegistry、官方SDK和本机HTTP。模型先真实调用read_file，再返回预设结构化建议；两次请求，计量样本实际输入／输出14／6 Token，去除provider usage的样本仍为null。对象服务是`ArtifactStorageService`加既有受控S3客户端，**不是RustFS**；模型答案是预设，不能报告真实发现能力。测试只删除其自建源码后再次导出，要求原结果／摘要稳定、HTTP仍两次、原任务／snapshot／消息／事件／stage／账本行完全不变；另对错误Session／case／dataset、原snapshot漂移和对象字节漂移逐项拒绝。CLI测试在同进程线程内执行入口，避免嵌套asyncio.run，不当独立进程验收。
+
+TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／76.28秒**，两份真实结果完成且各有两次SDK请求后因新模块不存在而红；`capture-first.xml` **2 failed／96.26秒**，错误地从结果state顶层取project_id导致KeyError。核对实际图输入契约后改为读取并校验冻结`graph.context.project_id`，不从当前Session默认值fallback；`capture-green.xml` **2 passed／84.76秒**。CLI首红`cli-red.xml` **1 failed／39.94秒**证实缺run_id；审阅发现wrapper内断言可能被CLI异常边界捕获，因此改用外部observation断言，`cli-observation-red.xml` **1 failed／29.59秒**明确执行前没有running报告。随后复用评分CLI的报告生命周期，不吞掉该失败或削弱断言。
+
+完整捕获模块初次`capture-all-first.xml`实际 **1 failed／3 passed／104.78秒**：计量True样本在生成原结果时，Session心跳等待自有Session行锁超过原5秒上限，抛`LockNotAvailable`并按既有规则失去执行权，尚未进入导出器。用户释放内存后读数仍约434 MiB，失败后约185 MiB；这只是环境相关事实，不能单凭内存读数宣称锁超时根因已修复。没有调整锁超时、租约或绕过心跳。带只读锁等待／内存采样及资源审计的同参数复验`capture-lock-observed.xml` **1 passed／71.44秒**；110个样本中10个观察到锁等待，最低可用内存约0.62 MiB，既有资源清单／原件摘要不变。该单例绿不替代完整消费者，也不抹除原锁超时。
+
+当前按15份脚本／源码／测试／fixture hash串行运行捕获、评分、模型证据、根预算投影四完整模块，独立XML `capture-consumers.xml`及前后资源／锁等待观测均使用新文件。增加实际capture到评分器的跨层断言：origin／测量原样保留，没有独立裁决仍pending_adjudication／partial，不被计为质量通过。最终测试、静态、资源审计与提交随后追加。固定SDK JsonPlusSerializer未注册类型的未来严格策略日志和fixture模型配置fallback日志仍有出现，不宣称日志清零，不据此盲改生产serializer。
+
+映射：v4 D／§12.2、§13.4 → §314 → 只读原结果／request／根账本capture、稳定原身份与观察分离、评分消费／CLI生命周期及漂移负例 → 已保留新行为红／错误字段假设红／CLI红／真实心跳失败和复验 → 待完整消费者／静态／审计／六文件commit。原v3草稿和全部私有诊断排除。完整API／独立CLI、真实RustFS／供应商质量、多样业务评测与独立语义裁决、其它模式E3、H12备份恢复和F／E4仍待；goal继续active。全项目剩余粗估4–8周有效开发与验收，外部环境／授权等待另计。
+
+### §314 完整消费者初次结果与持锁观测
+
+工作目录`Agent_Server`，解释器`E:/MiniConda3/envs/Agent/python.exe`，设置`PYTHONPATH=$PWD/.codex-logs/d317;$PWD`、`PYTHONIOENCODING=utf-8`、`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`QUALITY_AUDIT_LABEL=capture-consumers`，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p resource_probe tests/test_code_review_quality_capture.py tests/test_code_review_quality_gate.py tests/test_framework_model_evidence.py tests/test_framework_model_budget_projection.py -q -rs --tb=short --junitxml=.codex-logs/d317/capture-consumers.xml
+# 1 failed／82 passed／167.54秒／exit1，无skip／deselect
+```
+
+模块收集为4／35／16／28。失败项是`test_capture_rejects_scoped_source_and_object_drift_without_writes`，同样在原Session执行阶段心跳行锁超时，未进入负例导出逻辑；本轮计量True／False、CLI生命周期及35评分／16模型证据／28预算投影均通过。此前该漂移负例在`capture-all-first.xml`通过，但不能以此替代本次完整组结果。15份受测文件hash、public表／函数／schema清单、FT索引和共享业务原件／unknown Stream摘要前后一致，v3草稿hash仍8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4；失败未遗留本轮资源，未清理任何未知旧资源。
+
+`observations-capture-consumers.json`保留274个只读样本，最低可用内存约0.61 MiB。实际阻塞链中，等待心跳的SELECT被另一应用事务阻塞，后者无更上游blocker，在UPDATE／SELECT、ClientRead和DataFileExtend／WalSync之间切换，事务年龄到4.97秒，等待者到4.81秒；未观察到死锁环。该证据定位到事务持锁与客户端／数据库IO延迟，不能证明具体内存因果，也没有为了过测扩大5秒锁超时或绕过owner。另只读进程核查未发现遗留Python测试进程；约7 GiB自动化Chrome来自其它项目的js-reverse-mcp，未擅自终止，已单独询问是否可关闭。需要稳定资源后复验，不循环空跑。
+
+当前源码`compileall -q src tests scripts/capture_code_review_quality.py scripts/code_review_quality_gate.py`、`pip check`（No broken requirements found）和本轮相关路径`git diff --check`实际exit0。完整消费者仍有上述失败，六文件保持未提交草稿，不能报告本子步完成或用82个通过覆盖失败；等待环境条件期间继续保留完整v4出口。
+
+### §314 连续环境阻塞核验
+
+随后两轮goal续接没有新实现或测试通过，只做权威状态复核，不记为开发进展。2026-11-14 02:52的内存三次采样30／138／218 MiB；02:54虽一度1071 MiB，接着三次为85／310／25 MiB，未获得稳定内存。RustFS TCP仍不可达、隔离Redis环境变量仍缺失；另一项目Chrome仍在，未收到关闭授权，因此未终止任何相关进程。15份受测文件hash未变，无存活pytest，无暂存文件；没有将旧测试换算成本轮通过，也未重复启动服务或付费调用。
+
+同一环境条件已连续三轮阻止必要回归／后续真实API链路，按goal阻塞审计规则标记blocked，完整目标不缩小、不标complete。恢复条件是稳定可用内存，以及完整API出口所需的获准隔离Redis和可达RustFS配置；关闭其它项目Chrome仅是待确认的内存释放方式之一，并非必需技术前提。原83项结果仍为82 passed／1 failed，六相关文件保持未提交草稿，无新commit。恢复后优先在同一源码上串行独立进程覆盖捕获全部参数，再补完整消费者／审计并提交；真实对象存储、供应商与其它v4出口仍按原范围保留。
+
+### §314 用户释放资源后的最终回归与端口纠正
+
+用户确认释放内存并自行关闭浏览器，且明确可复用现有RustFS／Redis；goal已恢复active。原§314源码15份hash不变，不调整5秒锁超时／心跳／租约，同一四完整模块以`QUALITY_AUDIT_LABEL=resumed-final`、XML `.codex-logs/d317/resumed-final.xml`和原pytest命令重新实际运行，结果 **83 passed／75.57秒／exit0，无skip／deselect**，模块4／35／16／28。前后资源审计unchanged=true，15hash相同，观测无错误，最低可用内存1541.84 MiB。该结果证明当前资源条件下完整消费组通过，不把前两次心跳锁超时改记成功，也不宣称已修复生产持锁延迟。当前`compileall -q src tests scripts/capture_code_review_quality.py scripts/code_review_quality_gate.py`、`pip check`（No broken requirements found）和相关diff-check再次实际exit0；ruff／mypy未安装未运行。
+
+只读核实项目当前配置本来就是RustFS `127.0.0.1:9000`，已有凭据可用，实际head_bucket HTTP200；Redis `127.0.0.1:6379` PING通过。此前把代码审查CLI夹具硬编码的19000及QA_LIVE变量缺失当作真实对象服务不可用，遗漏了9000项目配置；这里纠正，不删除原失败／环境观测。无需新建容器；后续将修正测试配置入口，沿用项目Settings或显式测试覆盖。DB0／DB15已有数据，不能清空或冒充空库；拟复用已核无键／无其它客户端的逻辑DB2，使用唯一键／桶前缀和自有资源清理，不启停任何服务。
+
+映射终态：v4 D／§12.2、§13.4 → §314 → 只读capture及可选origin／CLI报告、原件漂移反例、评分消费和说明 → 红测／真实历史失败均保留，最终83消费者与15hash／资源审计、静态通过 → 待六文件commit回填。完整生产API／独立Worker／捕获CLI／真实RustFS闭环将作为下一子步，不把本节同进程测试升级为该证据。完整质量、其它E3和E4范围不变，goal active。
