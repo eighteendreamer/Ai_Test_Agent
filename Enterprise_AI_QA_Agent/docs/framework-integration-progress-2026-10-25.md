@@ -16350,3 +16350,13 @@ TDD/环境过程：首次复现因命令`--basetemp=.codex-logs/h12-artifact-cro
 ### §346 提交后闭环
 
 跨存储测试及本节已提交`2f95f4b0e`（`【test】验证 ToolArtifact 跨存储恢复链路`）。提交后从HEAD以真实 PostgreSQL／Redis DB2／RustFS重跑该节点，**1 passed／16.08秒／exit0，无skip**，JUnit原件`.codex-logs/h12-artifact-crossstore-postcommit.xml`为1 test／0 failures／0 errors／0 skipped。`git diff HEAD^ HEAD --check`通过，测试与HEAD一致；提交仅含跨层测试和实施记录。v3草稿与私有`.codex-logs/`未暂存，未推送。
+
+## 347. H12／v4 §14.3：绑定四类存储引用的共同恢复 manifest 契约（2026-11-15）
+
+§346 已验证 PostgreSQL ToolArtifact 闭包可以驱动 RustFS 对象恢复，但四类维护归档仍各自只有独立 reference；没有一个可审计文件证明 PostgreSQL、MySQL、Redis、checkpoint/Delta closure 与对象包属于同一恢复点。新增维护侧 `FrameworkBackupManifest`，绑定三类数据库 archive reference、closure JSON 的 SHA-256、相对文件名，以及可选对象 archive reference；closure 含模型/ToolArtifact 外部对象时，manifest 必须有对象包且 `object_count` 精确等于 closure 中唯一外部 URI 数；纯数据库内联 closure 不允许凭空附带对象包。manifest 校验 serialized closure 的 SHA-256，文件名拒绝绝对路径和 `..`，写入沿既有 temp+fsync+hard-link 且不覆盖模式。
+
+参考位置 → 问题 → 采用方式：`framework_postgres_backup.PostgresBackupReference`、`framework_mysql_backup.MySQLBackupReference`、`framework_redis_backup.RedisBackupReference`、`framework_object_backup.ObjectBackupReference` 均已有独立摘要/大小/清单；`FrameworkBackupClosure`已有Delta与对象引用 → 独立成功结果无法证明共同恢复点，且对象包缺失或数量漂移可能只在恢复时才暴露 → 新 `src/runtime/framework_backup_manifest.py` 只做维护侧 reference 绑定和确定性完整性门，不复制归档格式、不访问数据库/Redis/RustFS、不授予运行时 owner 权限，也不伪装成分布式事务。
+
+TDD：先新增 manifest 红测，当前模块因 `framework_backup_manifest` 尚不存在而**4 failed／0.32秒**；实现后基础目标**4 passed／0.78秒**。再补 closure SHA-256 不匹配负例，最终 manifest **5 passed／0.77秒**。与既有真实 PostgreSQL/checkpoint/RustFS 闭包消费者合并运行，**23 passed／19.34秒／exit0，无skip**；对象归档消费者另为**13 passed／2 skipped／3.86秒**，2个skip仍是既有 RustFS 门控测试。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。
+
+映射：v4 H12／§14.3 → §347 → `framework_backup_manifest.py`、manifest 红绿测试、closure/object 跨层消费者 → 缺模块红4、实现与摘要/数量/路径负例绿5、真实闭包消费者23绿、对象消费者13绿2门控skip → 共同恢复引用契约已具备；仍待把 manifest 接入正式 capture/PG/MySQL/Redis/object 运维编排，真实四介质同点备份与空库/空目标恢复，完整旧审批消费、保留期、双制品 E4。H12/E4及全系统目标继续未完成；P0根因和A2-2扩展终态仍关闭。本节与代码/测试同一逻辑提交，提交后补记 commit id。
