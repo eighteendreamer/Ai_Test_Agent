@@ -16452,3 +16452,24 @@ $files = Get-ChildItem tests -Filter 'test_security_*.py' | ForEach-Object { $_.
 本步没有生产代码或跨边界契约修改；结果证明当前安全技能注册、授权门、受限 runner、隔离 artifact、后台执行／清理、图存储脱敏、callback lease、工具 bootstrap 失败与资源等待等本地非实时消费者保持绿色，不证明真实 Kali／多存储／独立进程链路或安全模式发布门已满足。P0 原始审批租约失败仍未取得同一现场的分类根因，A2-2、真实安全 E3 与全系统目标继续关闭。
 
 映射：v4 D／E、H01/H03/H07/H10/H11 → §353 → `tests/test_security_*.py` 本地契约消费者 → 38 项目标复验、全组 192 绿／9 环境 skip／1 既有 warning → 非实时安全接入当前 HEAD 已复验；真实环境出口、P0 根因、模式灰度与 F 阶段仍待。
+
+## 354. B／D／E／v4 §5、§12、§13：前端消费方与当前主机诊断复验（2026-11-15）
+
+安全模式非实时消费者通过后，按方案要求核对 `agent_web/package.json` 的实际脚本，运行当前前端消费方完整出口；未修改前端代码、API 契约或依赖。
+
+工作目录 `agent_web` 的实际命令与结果：
+
+```powershell
+npm run typecheck
+# exit 0
+npm test -- --run
+# Test Files 80 passed；Tests 592 passed；exit 0；Duration 70.35s
+npm run build
+# vue-tsc 通过；Vite 3311 modules transformed；built in 9.88s；exit 0
+```
+
+上述结果证明当前前端 TypeScript、Vitest 消费者与生产构建通过；不证明后端真实服务已启动、前后端正式 API 全矩阵或生产发布门通过。构建产物由既有脚本生成，未将其纳入提交。
+
+为继续 P0 现场诊断，本轮只读采集当前主机快照：总物理内存约 15.73 GiB，空闲约 3.70 GiB；相关进程中 `com.docker.backend` 工作集约 361.2 MiB、Codex 约 143.4 MiB，未关闭或暂停任何用户应用，未启动 Docker／数据库／测试服务，也未重跑§340已明确未复现的审批强杀用例。该快照只说明当前环境未处于此前约 0.54–0.56 GiB 的低空闲内存窗口，不能解释或排除§333原始租约失效根因。
+
+映射：v4 B／D／E、§5／§12／§13 → §354 → `agent_web` typecheck／Vitest／Vite build 与主机只读资源快照 → 80文件／592测试、构建与类型检查全绿，当前空闲内存3.70GiB → 前端当前 HEAD 消费通过，P0仍等待带分类拒绝事件的原始失败现场；真实供应商、安全目标、完整 API 矩阵、E3/E4 与全系统目标继续待验。
