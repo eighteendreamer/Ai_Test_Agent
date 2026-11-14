@@ -16292,3 +16292,7 @@ $env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
 该组覆盖真实 PostgreSQL／Redis、官方 checkpoint saver、真实 RustFS 以及替身归档／恢复边界。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过；项目无ruff／mypy配置，未安装或运行。
 
 映射：v4 H12／§14.3 → §342 → 一致闭包、ToolArtifact字节归档桥接及测试 → 两轮TDD红测、最终真实服务模块13项通过 → RustFS对象可经现有格式归档／恢复，跨bucket读取被拒绝；仍待维护 CLI/正式运维编排、PG dump与对象包共同恢复屏障、真实完整会话审批恢复、生产保留期与双制品演练。非RustFS本地路径和零字节外部对象不受当前归档格式支持，H12与E4仍未完成；P0根因及A2-2终态扩展仍关闭。代码／测试／本节同一逻辑提交，提交后补记commit id。
+
+### §342 提交后闭环
+
+归档桥接、测试和实施记录已提交`9fd120334`（`【feat】归档 ToolArtifact 引用的 RustFS 字节`）。提交后从 HEAD 以相同 Agent Python、真实 PostgreSQL／Redis DB2、既有 RustFS `127.0.0.1:9000` 重跑完整闭包模块，**13 passed／17.43秒／exit0**；JUnit原件`.codex-logs/h12-artifact-closure-postcommit-v4.xml`为13 tests／0 failures／0 errors／0 skipped。`git diff HEAD^ HEAD --check`通过，源码与测试和HEAD一致；提交仅含闭包实现、测试、实施记录三文件。既有v3方案草稿和私有`.codex-logs/`仍未暂存，未推送。
