@@ -15535,3 +15535,7 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 静态与交付范围：本步相关`compileall`、`pip check`（No broken requirements found）和`git diff --check`通过；完整§314消费者`resumed-final.xml`仍为83 passed／无skip。变更仅`.gitignore`、统一RustFS配置测试入口及代码审查独立CLI测试、质量门文档／本记录；排除v3草稿与全部`.codex-logs`。当前证据是E3目标依赖／代码审查模式链路（真实PG／MySQL／Redis／RustFS和独立API／Worker／capture／评分进程，模型与业务目标为本机受控服务），不证明真实供应商质量、真实生产部署／备份恢复或其它模式。
 
 映射：v4 D／§12.2、§13.4 → §315 → 正式API／独立Worker结果进入独立capture与评分、真实RustFS／Redis资源清理和默认配置契约 → 2项配置红／2项API图状态红保留，5配置绿、2独立E3 case绿、DB2／bucket清理证据 → 待本步相关文件commit。完整代码审查真实供应商质量、其它模式E3、H12备份恢复与E4仍待；goal active。
+
+### §315 提交后闭环
+
+本步相关10个文件已提交`2cd1614c0`（`【test】验证代码审查真实独立CLI闭环`）。提交前精确暂存、cached diff-check和排除v3草稿／`.codex-logs`已核对；提交后工作区仅保留这两类既有未提交内容。`quality-api-case0-green.xml`与`quality-api-case1-green.xml`对应提交前同一源码快照，各1 passed；`storage-config-green.xml`为5 passed，静态compileall／pip check／diff-check亦对应。实际E3样本、DB2、RustFS随机桶和8个对象清理均已留证；没有推送、建PR、启停服务或新增付费调用。完整D质量基线、真实供应商质量、其它模式E3、H12备份恢复与E4仍待，goal继续active。
