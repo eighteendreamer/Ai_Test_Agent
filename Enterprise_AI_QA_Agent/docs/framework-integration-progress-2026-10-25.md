@@ -16388,3 +16388,7 @@ manifest CLI、显式纳入的测试及本节已提交`d0f9b6809`（`【feat】�
 TDD：新增验证测试首次因模块缺少`verify_backup_manifest`而**1 failed／0.78秒**；实现后该目标**1 passed／0.78秒**，其中 MySQL archive 字节篡改被明确拒绝。与现有 manifest/CLI 消费者合并运行**8 passed／1.83秒／exit0，无skip**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。当前没有独立 verify CLI，维护编排可直接调用该只读函数；四介质实际备份/恢复和共同 quiesce 仍待。
 
 映射：v4 H12／§14.3 → §349 → `verify_backup_manifest`、manifest/CLI测试 → 缺函数红1、完整摘要/篡改消费者绿8 → 本地 manifest 文件完整性门已验证；仍待正式四介质编排、空目标恢复、旧审批消费、保留期与 E4。H12/E4/全系统未完成，P0与A2-2继续关闭。本节与实现/测试同一逻辑提交，提交后补记 commit id。
+
+### §349 提交后闭环
+
+manifest 字节校验、测试及本节已提交`92a79aa57`（`【fix】校验多介质 manifest 归档字节`）。提交后在`Agent_Server`重跑 manifest/CLI 消费者，**8 passed／1.92秒／exit0，无skip**，JUnit原件`.codex-logs/h12-backup-manifest-verify-postcommit.xml`；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff HEAD^ HEAD --check`通过。提交未包含私有日志或v3草稿，未推送。
