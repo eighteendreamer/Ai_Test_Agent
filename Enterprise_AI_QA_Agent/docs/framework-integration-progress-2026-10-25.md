@@ -15763,3 +15763,20 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 ### §327 提交后审计
 
 §327两文件实际提交`23dad2504b86bd4db9f2efe31b7f52e2c40cc44d`（`【test】同步Memory回滚后已持久化的embedding回执`）。提交后7份受测产品／测试hash均不变，HEAD原blob与受测文本一致（仅Git换行规范化）；工作区实际仅原v3草稿与私有诊断，暂存区为空，原v3 SHA256不变。进程只读检查无pytest／本轮API或Worker残留；DB2上述3键保留不动。无push／PR／生产开关或依赖变化。§326–327的代码／测试／当前结果／commit对应关系闭合；后续仍按v4依赖推进剩余出口，goal active，整体余量仍为4–8周有效开发与验收估算，非承诺完成日期。
+
+## 328. C／H12／§14.3：一致备份的应用与 Delta 闭包采集前置契约（2026-11-14）
+
+续接§312固定版官方 saver conformance（`6b96c201e`）与当前 §313–327 事实；本步先实现 H12 一致备份的“不可缩减材料”入口，不把代码制品 `framework_release_archive` 或 `PostgresSessionStore.bulk_export` 当成业务／checkpoint 一致备份。范围仅为只读 PostgreSQL 闭包采集、失败门和真实 PG／官方 saver 测试；不写 Redis、不启动服务、不开放删除／管理权限、不执行恢复写入。
+
+参考位置 → 解决的问题 → 本项目采用方式：v4 §14.3 要求业务表、checkpoint／pending writes、Delta 祖先、审批／结果身份处于同一恢复点；固定 `checkpoint-postgres==3.1.2` 的 `checkpoints`、`checkpoint_blobs`、`checkpoint_writes` 与项目 `BoundPostgresReader` 的 namespace 映射 → 只复制最终 checkpoint 会丢 parent／Delta seed／pending write；新增 `src/runtime/framework_consistent_backup.py`，使用同一 PostgreSQL `REPEATABLE READ READ ONLY` 事务沿 `parent_checkpoint_id` 走到根，收集所需 blob／write 键，并同时读取 Session、消息、事件、snapshot、Approval、Task、Attempt、ToolJob 及审批 journal 身份。捕获结果是冻结的 `FrameworkBackupClosure`，带 binding fingerprint、物理 namespace、latest parent 和应用身份计数；它不是恢复写入器，也不授予 owner 新权限。
+
+### §328 TDD 与实际结果
+
+- `.codex-logs/h12-backup-red2.xml`：实现前 **2 failed**，两项均因缺少闭包入口；失败样本明确落在“最终 checkpoint-only 材料无法验证恢复闭包”，不是削弱断言取得的红测。
+- `.codex-logs/h12-backup-green3.xml`／`.codex-logs/h12-backup-target-final.xml`：真实隔离 PostgreSQL、官方 saver、Redis fixture 下目标 **2 passed**；root→terminal ancestor、Delta write/blob 身份、Session／Task／Attempt／Approval 身份均来自现场读取。随后 `h12-backup-consumers-final.xml` 的 saver／fence／Delta／本步组合回归 **25 passed／75.28 秒／exit0**，无 pytest skip/deselect。
+- 首次组合命令未设置固定官方 conformance 源，`h12-backup-consumers.xml` 为 **23 passed／2 errors**；错误是测试入口缺少 `FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT`，不是产品失败。补回本地固定 checkout `.codex-logs/d315/upstream` 后才采用 25 项结果，不把前一次错误计为通过。
+- `compileall -q src tests`、`pip check`（`No broken requirements found`）、`git diff --check` 均通过；固定环境未安装 `ruff`／`mypy`，未运行且不宣称通过。没有修改 v4、schema、公开 API、依赖锁或生产设置。
+
+### §328 剩余出口与交付映射
+
+v4 C／H12／§14.3 → 本节 → `framework_consistent_backup.py` 与 `test_framework_consistent_backup.py` → 真实红测、2 项目标绿测、25 项 saver/fence/Delta/闭包消费者、静态检查 → **待提交**。当前闭包只证明同一恢复点必须包含哪些身份，尚未导出／写回完整业务行、checkpoint blobs、pending writes、Transcript／结果资产或 Redis namespace，也未在新隔离库恢复原审批继续、验证身份不漂移、验证不重放模型／工具；这些是下一 H12 子步。H12 完整一致备份、旧记录／Delta 清理闭包、双制品 E4、D/E 模式 E3、真实供应商／对象存储／领域 Runner、性能及全系统切换继续待验收。整体 goal 仍 active，剩余粗估 **4–8 周有效开发与验收**，不含外部环境／授权等待。
