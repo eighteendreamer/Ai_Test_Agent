@@ -129,6 +129,12 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 Worker／capture／评分进程，模型与业务目标仍为本机受控服务），不等同真实供应商质量、
 独立部署制品、备份恢复或生产灰度。完整 E3/E4 和其它模式仍需单独验收。
 
+既有 `tests/test_code_review_execution_cli.py` 的 `complete` 与 `asset_gap` 边界分别验证
+正常终态和结果资产缺窗后的独立 recovery-finalizer；既有
+`tests/test_code_review_stream_cli.py` 的 `complete` 边界验证原生 provider 前缀持久化、
+重放和无重复副作用。它们复用同一现有 RustFS／DB2 夹具，测试结束后需核对并清理本次
+唯一 `qa:*` 键；这些回归仍不覆盖所有强杀窗口、queued follow-up、真实供应商或 E4。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。
