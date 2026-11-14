@@ -16334,3 +16334,7 @@ TDD与实际验证：首轮红测原件`.codex-logs/h12-artifact-capture-cli-red
 最终在Agent Python使用真实PostgreSQL／Redis DB2／RustFS环境运行`tests/test_framework_consistent_backup.py`，**17 passed／18.42秒／exit0，无skip**，JUnit原件`.codex-logs/h12-artifact-closure-capture-final.xml`。`tests/test_framework_object_backup.py`为**13 passed／2 skipped／3.84秒**；2个skip为同文件既有RustFS服务门控项，其中新CLI真实RustFS dump/reference/restore子进程另单独**1 passed／4.16秒**，JUnit原件`.codex-logs/h12-artifact-cli-capture-final-live.xml`。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。该CLI捕获的是数据库/官方checkpoint身份快照；capture与后续RustFS archive为两个操作，数据库dump、生产者quiesce、对象归档和恢复尚未由一个编排动作锁定共同恢复点。
 
 映射：v4 H12／§14.3 → §345 → closure JSON原子发布函数、`capture-tool-artifact-closure` CLI、真实PG/checkpoint测试 → 初始CLI/文件发布红测、真实PG capture与原子不覆盖验证、对象模块13通过／2门控skip及真实RustFS CLI 1通过 → capture 文件生产口已具备；仍待把capture／数据库备份／对象包绑定成操作员可复核的共同恢复记录、完整旧审批恢复、非RustFS本地文件、双制品与E4演练。H12和全系统目标继续未完成；P0根因及A2-2扩展终态仍关闭。本节及代码／测试同一逻辑提交，提交后补记commit id。
+
+### §345 提交后闭环
+
+capture CLI、闭包原子发布、测试及本节已提交`40fbcd82e`（`【feat】新增 ToolArtifact 闭包捕获命令`）。提交后真实 PostgreSQL／Redis DB2／RustFS 完整闭包模块**17 passed／18.12秒／exit0，无skip**；对象归档原命令模块**13 passed／2 skipped／3.88秒**，2个skip仍受RustFS门控；新 CLI 的真实RustFS子进程 archive/reference/restore 往返单测**1 passed／4.22秒／exit0**。JUnit原件分别为`.codex-logs/h12-artifact-capture-postcommit.xml`、`.codex-logs/h12-object-backup-capture-postcommit.xml`和`.codex-logs/h12-artifact-cli-capture-postcommit-rustfs.xml`。`git diff HEAD^ HEAD --check`通过，五个代码／测试／记录文件与HEAD一致；既有v3草稿和私有日志保持未暂存，未推送。
