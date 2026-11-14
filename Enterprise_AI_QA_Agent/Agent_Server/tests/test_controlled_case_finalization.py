@@ -403,9 +403,10 @@ async def test_derived_memory_transaction_failure_does_not_undo_session_or_autho
     async with observation_services(p) as (store, memories, build):
         p.s.h.sessions._memory_runtime_service = memories
         p.s.h.sessions._observation_runtime_service = ObservationRuntimeService()
-        record = memory_parts.record_memory_row_projection
+        record, recorded = memory_parts.record_memory_row_projection, []
         def fail(*args, **kwargs):
             record(*args, **kwargs)
+            recorded.append(True)
             raise RuntimeError("isolated derived Memory row rollback after application commit")
         with monkeypatch.context() as patch:
             patch.setattr(memory_parts, "record_memory_row_projection", fail)
@@ -413,7 +414,35 @@ async def test_derived_memory_transaction_failure_does_not_undo_session_or_autho
         assert response.session.status.value == "completed"
         saved = checkpoint(p)
         parts = saved.checkpoint_payload["projection_receipts"]
-        assert saved.checkpoint_version == 4 and parts["post_commit_memory_execution"] is None
+        from src.schemas.framework_projection_commit import (
+            FrameworkTurnMemoryExecution, FrameworkTurnMemoryPlan,
+            turn_memory_embedding_input_sha256, turn_memory_embedding_operation_id,
+        )
+
+        plan = FrameworkTurnMemoryPlan.model_validate(parts["post_commit_memory_plan"])
+        execution = FrameworkTurnMemoryExecution.model_validate(parts["post_commit_memory_execution"])
+        assert recorded == [True] and saved.checkpoint_version == 4
+        assert execution.schema_version == 2 and execution.state == "running" and execution.row_receipts == []
+        assert execution.plan_asset_sha256 == plan.asset_sha256 and all(
+            getattr(execution, name) == getattr(plan, name) for name in (
+                "effect_id", "session_id", "turn_id", "binding_fingerprint",
+                "runtime_result_asset_sha256", "source_snapshot_id"))
+        embedding, = execution.embedding_receipts
+        first = plan.requests[0]
+        assert (embedding.request_id, embedding.ordinal, embedding.operation_id, embedding.request_sha256) == (
+            first.request_id, first.ordinal, turn_memory_embedding_operation_id(plan.effect_id, first.request_id),
+            turn_memory_embedding_input_sha256(first.request))
+        assert embedding.status == "unavailable" and embedding.error_type == "EmbeddingRuntimeUnavailable"
+        assert (embedding.owner_epoch, embedding.attempt_id) == (p.h.task.runtime_owner.owner_epoch, p.h.task.attempt_id)
+        assert embedding.completed_at is not None
+        with postgres_connect(p.s.h.settings) as conn, conn.cursor() as cur:
+            # Observation persistence has its own committed row in this table;
+            # only the frozen derived requests belong to the failed transaction.
+            cur.execute(f"SELECT count(*) AS n FROM {p.s.h.settings.database.postgres_memory_table} WHERE id=ANY(%s)",
+                ([item.request_id for item in plan.requests],))
+            assert cur.fetchone()["n"] == 0
+        assert parts[COMMIT_KEY]["task_id"] == p.h.task.id
+        assert (await p.s.d.runs.get_item(p.s.item.id)).result_id is None
         events = [e for e in await p.s.h.store.list_events(p.s.session.id) if e.type == "session.post_commit_effect_failed"]
         assert len(events) == 1 and events[0].payload["effect_kind"] == "turn_memory"
         assert events[0].payload["status"] == "unknown"
