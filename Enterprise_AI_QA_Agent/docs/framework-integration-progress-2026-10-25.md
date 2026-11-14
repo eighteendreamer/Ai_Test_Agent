@@ -16392,3 +16392,13 @@ TDD：新增验证测试首次因模块缺少`verify_backup_manifest`而**1 fail
 ### §349 提交后闭环
 
 manifest 字节校验、测试及本节已提交`92a79aa57`（`【fix】校验多介质 manifest 归档字节`）。提交后在`Agent_Server`重跑 manifest/CLI 消费者，**8 passed／1.92秒／exit0，无skip**，JUnit原件`.codex-logs/h12-backup-manifest-verify-postcommit.xml`；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff HEAD^ HEAD --check`通过。提交未包含私有日志或v3草稿，未推送。
+
+## 350. H12／v4 §14.3：提供只读 manifest 验证 CLI（2026-11-15）
+
+为便于恢复前人工/自动门禁复核，新增独立`src/cli/framework_backup_manifest_verify.py`。CLI 只读取 manifest 所列 closure 与四类 archive 文件，返回 manifest ID/SHA/verified；若 archive 字节被替换，退出1并只报告错误类型，不输出私有内容。它不连接 PostgreSQL、MySQL、Redis、RustFS，不执行 restore，不修改任何文件。
+
+参考位置 → 问题 → 采用方式：§349 已有 `verify_backup_manifest` 只读函数，原维护入口没有独立命令 → 新 CLI 薄封装既有验证函数，保留 reference/归档 writer 唯一路径，不新增恢复分支或外部 fallback。
+
+TDD：CLI 新增前 help/成功/篡改测试**2 failed／0.97秒**，模块不存在；实现后目标**2 passed／3.76秒**，篡改 archive 的 stderr 未泄漏正文。manifest、发布 CLI、验证 CLI 合并消费者**10 passed／5.24秒／exit0，无skip**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。新测试受仓库 `tests/**` ignore 规则影响，提交时显式 force-add。
+
+映射：v4 H12／§14.3 → §350 → manifest verify runtime + `framework_backup_manifest_verify` CLI → CLI红2、成功/篡改绿10 → 恢复前本地引用一致性门已具备；仍待四介质实际共同备份/空目标恢复、quiesce 证明、完整旧审批消费和E4。H12/E4/全系统未完成，P0及A2-2继续关闭。本节与CLI/测试同一逻辑提交，提交后补记 commit id。
