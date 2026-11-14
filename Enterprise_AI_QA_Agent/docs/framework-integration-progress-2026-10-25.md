@@ -15642,3 +15642,15 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 样本覆盖旧回合强杀、恢复投递取消、后续输入受理、独立Worker完成新Turn及旧回合重放；断言旧工具／模型事实不覆盖新Turn，新用户输入只出现一次。运行前DB2为空，结束5个本次唯一`qa:*`键已核对归属并清理归零；没有清空DB0、启动容器或调用真实供应商。
 
 映射：v4 D／§12.2、§13.3 → §322 → 恢复排队期间后续输入的取消／谱系与终态 → 1个独立E3回归绿、资源清理 → 待本节记录commit。代码审查真实供应商质量、其它模式E3、H12备份恢复与E4仍待，goal active。
+
+## 323. C／§12.2、§13.3：正式 API 测试 CLI complete 首次真实失败
+
+代码审查 D 模式矩阵收口后，切入 v4 API 测试模式既有`test_controlled_case_execution_cli.py`。collect 实际发现3个边界：`complete`、`settlement_rollback`、`stop_before_admission`。第一次运行因当前 shell 未设置`RUN_LIVE_EXECUTION_CLI_TESTS`得到 **1 skipped／7.26秒**，保留为配置性skip，不算通过；随后显式设置`RUN_LIVE_EXECUTION_CLI_TESTS=1`、`QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2`，复跑`complete`。
+
+实测结果：`controlled-case-complete-live.xml` **1 failed／391.50秒／exit1**。正式API、TestRun／Agent v2独立Worker、真实PG／MySQL／Redis／RustFS和本机受控模型均运行；模型请求5次，领域HTTP效果按预期发生POST／GET／DELETE，3个API ToolJob均`completed`，3个Verification均`passed`，Assessment及原checkpoint／snapshot／model ledger均已持久化。失败发生在第4轮汇总读取：RunItem仍`running`、TestRun仍`running`、`postgres_test_case_result_table`为0、API返回`results=[]`。
+
+根因证据来自`formal-case-v2-3.stderr`：最终`case_approval`结算持续读取历史审批原件，期间出现`agent_task_owner_refresh_contended`／`owner_row_lock_busy`（约5.047秒）；随后在`2026-11-14T04:50:27Z`安全拒绝`original_run_item_lease_inactive`，RunItem lease已到期约0.145秒，应用提交／结果结算返回`ContinuationLeaseLostError`，Worker安全defer。既有§237的monitor契约要求锁等待不得冒充续租成功；本轮没有扩大租约、吞掉55P03、跳过原件或把`completed`字段当结算证明。该失败说明 formal case 的审批结算读／写与RunItem lease仍存在真实背压／长结算出口，不能被代码审查E3绿证据覆盖。
+
+失败后只清理本轮空DB2中可归属的3个`qa:*`键并确认回零；未清空DB0、未启停服务、未调用真实供应商。失败时可用内存约2GiB以上；锁等待和lease失效是直接日志事实。下一步先沿`case_approval`历史读取→结算→RunItem续租调用链补最小真实失败测试，查明为何已完成3个ToolJob／Verification仍持续读取历史原件，再修复统一事务／监控生命周期；不能通过延长lease或重试掩盖。
+
+映射：v4 C／§12.2、§13.3 → §323 → 正式API测试模式真实API／领域Runner／审批／Assessment／结果入库 → collect 3边界，live complete真实红，失败根因与资源清理留证 → `settlement_rollback`、`stop_before_admission`、修复后complete、完整C矩阵及真实供应商／目标质量仍待；goal active。

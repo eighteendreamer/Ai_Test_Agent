@@ -142,6 +142,9 @@ RustFS／DB2 夹具，测试结束后需核对并清理本次唯一 `qa:*` 键�
 旧回合被取消，新的 Turn 只保留一次当前用户输入，旧工具结果／模型调用不能覆盖新 Turn。
 该测试仍属于受控 provider 的 E3 恢复契约，不代表真实供应商或生产灰度。
 
+API 测试模式的正式 `case_execute` CLI 另有独立边界，包含 TestRun／RunItem／审批／
+Assessment／领域 API Runner，不能由代码审查 capture 证据替代。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。
