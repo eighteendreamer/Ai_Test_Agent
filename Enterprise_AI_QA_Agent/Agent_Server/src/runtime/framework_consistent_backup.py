@@ -44,12 +44,22 @@ class FrameworkBackupObjectReference(BaseModel):
     reference: FrameworkModelObject
 
 
+class FrameworkBackupArtifactReference(BaseModel):
+    """Durable ToolArtifact path identity; this does not prove object bytes were backed up."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    artifact_id: str = Field(min_length=1)
+    path: str = Field(min_length=1)
+    storage_mode: str = Field(min_length=1)
+
+
 class FrameworkBackupClosure(BaseModel):
     """Immutable identity inventory for one checkpoint recovery point."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2] = 2
+    schema_version: Literal[1, 2, 3] = 3
     binding_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     session_id: str = Field(min_length=1)
     thread_id: str = Field(min_length=1)
@@ -63,6 +73,7 @@ class FrameworkBackupClosure(BaseModel):
     checkpoint_write_keys: tuple[str, ...] = ()
     application_identities: dict[str, tuple[str, ...]]
     model_evidence_objects: tuple[FrameworkBackupObjectReference, ...] = ()
+    tool_artifact_references: tuple[FrameworkBackupArtifactReference, ...] = ()
 
     @field_validator("checkpoint_ids", "delta_checkpoint_ids", "checkpoint_blob_keys", "checkpoint_write_keys")
     @classmethod
@@ -79,6 +90,11 @@ class FrameworkBackupClosure(BaseModel):
             raise ValueError("Backup closure does not include its Session identity")
         if self.schema_version == 1 and self.model_evidence_objects:
             raise ValueError("Backup closure v1 has no model object inventory contract")
+        if self.schema_version < 3 and self.tool_artifact_references:
+            raise ValueError("Backup closure v1/v2 has no ToolArtifact path inventory contract")
+        artifact_ids = [item.artifact_id for item in self.tool_artifact_references]
+        if len(artifact_ids) != len(set(artifact_ids)):
+            raise ValueError("Backup closure contains a duplicate ToolArtifact reference")
         by_uri = {}
         origins = set()
         for item in self.model_evidence_objects:
@@ -103,6 +119,11 @@ def assert_backup_closure_complete(closure: FrameworkBackupClosure) -> None:
     missing = sorted(name for name in required if not closure.application_identities.get(name))
     if missing:
         raise BackupClosureError("application identity closure is incomplete: " + ",".join(missing))
+    if closure.schema_version >= 3:
+        artifact_ids = set(closure.application_identities.get("tool_artifact", ()))
+        referenced_artifact_ids = {item.artifact_id for item in closure.tool_artifact_references}
+        if artifact_ids != referenced_artifact_ids:
+            raise BackupClosureError("ToolArtifact path reference closure is incomplete")
 
 
 def _table_name(value: str) -> str:
@@ -160,6 +181,17 @@ def _model_evidence_objects(cur, settings, binding_id: str) -> tuple[FrameworkBa
 
     return tuple(sorted(references, key=lambda item: (item.attempt_id, item.origin, item.source_id or "",
         item.reference.storage_uri)))
+
+
+def _tool_artifact_references(cur, settings, session_id: str) -> tuple[FrameworkBackupArtifactReference, ...]:
+    table = _table_name(settings.database.postgres_tool_artifact_table)
+    if not _table_exists(cur, table):
+        return ()
+    cur.execute(sql.SQL("SELECT id,path,storage_mode FROM {} WHERE session_id=%s ORDER BY id")
+        .format(sql.Identifier(table)), (session_id,))
+    return tuple(FrameworkBackupArtifactReference(
+        artifact_id=str(row["id"]), path=str(row["path"]), storage_mode=str(row["storage_mode"]),
+    ) for row in cur.fetchall())
 
 
 def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: Mapping[str, Any]) -> FrameworkBackupClosure:
@@ -259,6 +291,7 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
                     identities[label] = _ids_for_session(cur, table, source.binding.session_id) if _table_exists(cur, table) else ()
 
                 model_objects = _model_evidence_objects(cur, settings, source.binding.binding_id)
+                tool_artifact_references = _tool_artifact_references(cur, settings, source.binding.session_id)
 
                 links = f"{task_table}_interrupt"
                 if _table_exists(cur, links):
@@ -293,6 +326,7 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
                     checkpoint_write_keys=write_keys,
                     application_identities=identities,
                     model_evidence_objects=model_objects,
+                    tool_artifact_references=tool_artifact_references,
                 )
                 assert_backup_closure_complete(closure)
                 LOGGER.info("framework_backup_closure_captured", extra={
@@ -306,6 +340,7 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
                     },
                     "model_evidence_object_reference_count": len(closure.model_evidence_objects),
                     "model_evidence_object_count": len({item.reference.storage_uri for item in closure.model_evidence_objects}),
+                    "tool_artifact_reference_count": len(closure.tool_artifact_references),
                 })
                 connection.commit()
                 return closure

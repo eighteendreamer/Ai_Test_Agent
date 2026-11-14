@@ -101,6 +101,79 @@ async def test_live_capture_keeps_approval_and_delta_ancestor_closure(checkpoint
 
 
 @pytest.mark.asyncio
+async def test_live_capture_includes_tool_artifact_path_references(checkpoint_harness):
+    from psycopg import sql
+
+    from src.runtime.framework_consistent_backup import (
+        BackupClosureError,
+        assert_backup_closure_complete,
+        capture_backup_closure,
+    )
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    h = checkpoint_harness
+    await start(h)
+    table = f"agent_test_tool_artifact_{uuid4().hex[:12]}"
+    h.settings.database.postgres_tool_artifact_table = table
+    artifacts = (
+        (f"artifact-rustfs-{uuid4().hex}", f"rustfs://qa-test/{uuid4().hex}/report.json", "path_only", ""),
+        (f"artifact-inline-{uuid4().hex}", "inline://artifact", "inline_text", "{\"result\":\"saved\"}"),
+    )
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("""
+                CREATE TABLE {} (
+                    id TEXT PRIMARY KEY,
+                    tool_job_id TEXT NOT NULL,
+                    session_id TEXT NOT NULL,
+                    turn_id TEXT NOT NULL,
+                    trace_id TEXT NOT NULL,
+                    tool_key TEXT NOT NULL,
+                    artifact_type TEXT NOT NULL,
+                    label TEXT NULL,
+                    path TEXT NOT NULL,
+                    storage_mode TEXT NOT NULL DEFAULT 'path_only',
+                    content_text TEXT NOT NULL DEFAULT '',
+                    metadata JSONB NOT NULL DEFAULT '{{}}'::jsonb,
+                    created_at TIMESTAMPTZ NOT NULL
+                )
+            """).format(sql.Identifier(table)))
+            for artifact_id, path, storage_mode, content_text in artifacts:
+                cur.execute(sql.SQL("""
+                    INSERT INTO {} (
+                        id, tool_job_id, session_id, turn_id, trace_id, tool_key,
+                        artifact_type, label, path, storage_mode, content_text, metadata, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '{{}}'::jsonb, %s)
+                """).format(sql.Identifier(table)), (
+                    artifact_id, f"job-{artifact_id}", h.session_id, h.binding.turn_id, "trace",
+                    "report", "report_json", None, path, storage_mode, content_text, datetime.now(timezone.utc),
+                ))
+
+        async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+            saved = await saver.aput(config(h), empty_checkpoint(), {"source": "loop", "step": 0}, {})
+            checkpoint = await saver.aget_tuple(saved)
+        source = RuntimeCheckpointSource.model_validate(
+            h.owner.runtime_owner.model_dump(exclude={"owner_token"})
+        )
+        closure = await capture_backup_closure(h.settings, source=source, checkpoint_config=checkpoint.config)
+
+        observed = {(item.artifact_id, item.path, item.storage_mode)
+            for item in closure.tool_artifact_references}
+        assert observed == {(artifact_id, path, storage_mode) for artifact_id, path, storage_mode, _ in artifacts}
+        assert set(closure.application_identities["tool_artifact"]) == {item[0] for item in artifacts}
+        assert all(set(item.model_dump()) == {"artifact_id", "path", "storage_mode"}
+            for item in closure.tool_artifact_references)
+        incomplete = closure.model_copy(update={
+            "tool_artifact_references": closure.tool_artifact_references[:-1],
+        })
+        with pytest.raises(BackupClosureError, match="ToolArtifact path reference closure is incomplete"):
+            assert_backup_closure_complete(incomplete)
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
 async def test_live_capture_includes_every_model_evidence_object_reference(model_reference_harness, tmp_path):
     import hashlib
     import json
