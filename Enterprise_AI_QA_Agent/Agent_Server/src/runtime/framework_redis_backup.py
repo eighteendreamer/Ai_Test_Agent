@@ -189,3 +189,20 @@ async def restore_redis_keys(client, path: Path, reference: RedisBackupReference
         logger.error("framework_redis_restore_failed", extra={"archive_sha256": reference.archive_sha256,
             "created_count": result["created"], "error_type": type(exc).__name__})
         raise
+
+
+async def validate_redis_restore_target(client, path: Path, reference: RedisBackupReference):
+    """Validate Redis archive members and target occupancy without writing."""
+
+    reference = RedisBackupReference.model_validate(reference)
+    with Path(path).open("rb") as stream:
+        if (os.fstat(stream.fileno()).st_size != reference.size_bytes
+            or hashlib.file_digest(stream, "sha256").hexdigest() != reference.archive_sha256):
+            raise ValueError("Redis archive differs from its backup reference")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as archive:
+            manifest = await asyncio.to_thread(_verify_archive, archive, reference)
+            keys = tuple(value.key for value in manifest.keys)
+            if await client.exists(*keys):
+                raise ValueError("Redis restore target contains occupied declared keys")
+            return manifest

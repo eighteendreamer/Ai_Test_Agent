@@ -151,3 +151,16 @@ async def restore_framework_objects(storage, path: Path, reference: ObjectBackup
             "existing_count": result["existing"], "error_type": type(exc).__name__,
             "archive_sha256": reference.archive_sha256})
         raise
+
+
+def validate_framework_object_archive(path: Path, reference: ObjectBackupReference):
+    """Validate object archive bytes and members without contacting storage."""
+
+    reference = ObjectBackupReference.model_validate(reference)
+    with Path(path).open("rb") as stream:
+        if (os.fstat(stream.fileno()).st_size != reference.size_bytes
+            or hashlib.file_digest(stream, "sha256").hexdigest() != reference.archive_sha256):
+            raise ValueError("Object archive differs from its backup reference")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as archive:
+            return _verify_archive(archive, reference)

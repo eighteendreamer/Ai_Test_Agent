@@ -16510,3 +16510,14 @@ TDD：先新增恢复库测试，当前模块不存在导致 **2 failed／2.49�
 ### §356 提交后闭环
 
 恢复库、维护 CLI、两份强制纳入测试及本节已提交 `abccec053`（`【feat】提供多介质 manifest 恢复入口`）。提交后从 HEAD 重跑恢复库、CLI、manifest 发布/验证和对象闭包消费者，**15 passed／6.32秒／exit0，无skip**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）及 `git diff HEAD^ HEAD --check`通过。提交不含用户 v3 草稿和私有 `.codex-logs/`，未推送。该 commit 只提供已验证 manifest 的维护恢复串联入口，未改变四类 native restore 的非原子边界；H12 共同 quiesce、实际空目标恢复和 E4 仍待。
+## 357. H12／v4 §14.3：manifest 恢复前多目标只读预检（2026-11-15）
+
+承接§356，发现统一恢复入口虽然先校验 manifest 文件和归档摘要，但 PostgreSQL 可能已经恢复写入后才发现 Redis 声明 key 被占用或 Redis/RustFS 归档内部成员损坏。该顺序会扩大非原子恢复的部分写入窗口。本步只加强维护入口的恢复前门，不改变各 native restore 的写入、并发条件写或部分失败语义。
+
+参考位置 → 问题 → 采用方式：既有 PostgreSQL/MySQL `_require_empty_database`、Redis `_verify_archive`／声明 key 检查、RustFS `_verify_archive` 已分别具备所需事实 → 统一入口此前没有跨目标的只读阶段 → 暴露 PG/MySQL 空库检查包装器，增加 Redis `validate_redis_restore_target`（外层摘要、成员、key 占用）和 RustFS `validate_framework_object_archive`（外层摘要、成员、内部 SHA/size），统一入口固定执行 `preflight.postgres → preflight.mysql → preflight.redis → preflight.objects` 后才进入原 restore 顺序。预检失败通过 `BackupManifestRestoreError.stage` 暴露，不调用任何 restore，不新增 fallback、回滚或调度器。
+
+TDD：新增预检顺序与“Redis 预检失败不得写任何目标”测试，旧入口缺少四个 validator，**3 failed／0.96秒**；实现后恢复库 **4 passed／0.83秒**。随后运行相关消费者 **40 passed／9 skipped／16.14秒／exit0**，包含恢复库、CLI、manifest、对象闭包和一致备份单元/门控测试。扩展命令同时纳入原 PostgreSQL/MySQL/Redis 模块，结果为 **40 passed／28 skipped／8 setup errors／18.54秒**；8 个 setup error 均来自 `test_framework_postgres_backup.py` 的环境断言：当前主机未选择已安装 `pg_dump/pg_restore` 或授权容器，未进入业务断言；MySQL/Redis真实门控也保持 skip。本轮未执行真实恢复写入。
+
+`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）和 `git diff --check`通过。该步只证明本地完整性与目标占用事实能在第一份目标写入前被检查，不证明四介质共同 quiesced 恢复点、不证明 RustFS 目标既有对象的远端占用预检、不证明跨库原子回滚；H12共同备份、真实空目标演练、P0租约根因和E4继续待。
+
+映射：v4 H12／§14.3 → §357 → `framework_backup_restore.py`、PG/MySQL/Redis/Object backup validator、恢复库测试 → 预检缺口红3、预检顺序与失败阻断绿4、相关消费者40绿／9环境skip；原生PG工具环境不足的8 setup error单独保留 → 已提交的维护恢复入口具备恢复前本地/目标事实门，分布式一致点和真实多存储恢复仍待。

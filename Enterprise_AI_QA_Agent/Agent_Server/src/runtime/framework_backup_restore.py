@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from src.runtime.framework_backup_manifest import verify_backup_manifest
-from src.runtime.framework_mysql_backup import restore_mysql_tables
-from src.runtime.framework_object_backup import restore_framework_objects
-from src.runtime.framework_postgres_backup import restore_postgres_database
-from src.runtime.framework_redis_backup import restore_redis_keys
+from src.runtime.framework_mysql_backup import restore_mysql_tables, validate_mysql_restore_target
+from src.runtime.framework_object_backup import restore_framework_objects, validate_framework_object_archive
+from src.runtime.framework_postgres_backup import restore_postgres_database, validate_postgres_restore_target
+from src.runtime.framework_redis_backup import restore_redis_keys, validate_redis_restore_target
 
 
 LOGGER = logging.getLogger(__name__)
@@ -74,8 +74,22 @@ async def restore_backup_manifest(
         archives["objects"] = _archive(root, manifest.object_archive_file, "Object")
 
     stages: dict[str, Any] = {}
-    stage = "postgres"
+    stage = "preflight.postgres"
     try:
+        await asyncio.to_thread(validate_postgres_restore_target, settings)
+        stage = "preflight.mysql"
+        await asyncio.to_thread(validate_mysql_restore_target, settings)
+        stage = "preflight.redis"
+        await validate_redis_restore_target(redis_client, archives["redis"], manifest.redis)
+        if manifest.object_archive is not None:
+            stage = "preflight.objects"
+            await asyncio.to_thread(
+                validate_framework_object_archive,
+                archives["objects"],
+                manifest.object_archive,
+            )
+
+        stage = "postgres"
         await asyncio.to_thread(
             restore_postgres_database,
             settings,

@@ -146,6 +146,12 @@ def _require_empty_database(settings):
             raise ValueError("PostgreSQL restore requires an empty database")
 
 
+def validate_postgres_restore_target(settings):
+    """Check the PostgreSQL target without reading or writing the archive."""
+
+    _require_empty_database(settings)
+
+
 def restore_postgres_database(settings, archive: Path, reference: PostgresBackupReference, *,
     restore_command=("pg_restore",), timeout=120,
 ):

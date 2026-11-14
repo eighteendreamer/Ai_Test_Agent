@@ -158,10 +158,26 @@ async def test_restore_manifest_verifies_then_restores_all_stores_in_order(monke
         calls.append("objects")
         return {"created": 2, "existing": 0}
 
+    async def redis_preflight(*args, **kwargs):
+        calls.append("preflight-redis")
+
+    def objects_preflight(*args, **kwargs):
+        calls.append("preflight-objects")
+
+    def postgres_preflight(*args, **kwargs):
+        calls.append("preflight-postgres")
+
+    def mysql_preflight(*args, **kwargs):
+        calls.append("preflight-mysql")
+
     monkeypatch.setattr(restore, "restore_postgres_database", postgres)
     monkeypatch.setattr(restore, "restore_mysql_tables", mysql)
     monkeypatch.setattr(restore, "restore_redis_keys", redis)
     monkeypatch.setattr(restore, "restore_framework_objects", objects)
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", postgres_preflight)
+    monkeypatch.setattr(restore, "validate_mysql_restore_target", mysql_preflight)
+    monkeypatch.setattr(restore, "validate_redis_restore_target", redis_preflight)
+    monkeypatch.setattr(restore, "validate_framework_object_archive", objects_preflight)
 
     result = await restore.restore_backup_manifest(
         object(),
@@ -171,7 +187,10 @@ async def test_restore_manifest_verifies_then_restores_all_stores_in_order(monke
         mysql_client_options="private.cnf",
     )
 
-    assert calls == ["postgres", "mysql", "redis", "objects"]
+    assert calls == [
+        "preflight-postgres", "preflight-mysql", "preflight-redis", "preflight-objects",
+        "postgres", "mysql", "redis", "objects",
+    ]
     assert result["manifest_id"] == manifest.manifest_id
     assert result["stages"]["redis"] == {"created": 1, "expired": 0, "absent": 0}
     assert result["stages"]["objects"] == {"created": 2, "existing": 0}
@@ -210,6 +229,14 @@ async def test_restore_manifest_reports_stage_and_does_not_continue_after_failur
         calls.append("redis")
         return {}
 
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "validate_mysql_restore_target", lambda *args, **kwargs: None)
+    async def valid_redis(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(restore, "validate_redis_restore_target", valid_redis)
+    monkeypatch.setattr(restore, "validate_framework_object_archive", lambda *args, **kwargs: None)
+
     monkeypatch.setattr(restore, "restore_postgres_database", postgres)
     monkeypatch.setattr(restore, "restore_mysql_tables", mysql)
     monkeypatch.setattr(restore, "restore_redis_keys", redis)
@@ -224,3 +251,31 @@ async def test_restore_manifest_reports_stage_and_does_not_continue_after_failur
     assert caught.value.stage == "mysql"
     assert isinstance(caught.value.__cause__, OSError)
     assert calls == ["postgres", "mysql"]
+
+
+@pytest.mark.asyncio
+async def test_restore_manifest_preflight_failure_prevents_all_target_writes(monkeypatch, tmp_path):
+    from src.runtime import framework_backup_restore as restore
+
+    manifest_path, _ = _manifest_files(tmp_path, external=False)
+    writes = []
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "validate_mysql_restore_target", lambda *args, **kwargs: None)
+
+    async def fail_redis(*args, **kwargs):
+        raise ValueError("occupied declared key")
+
+    monkeypatch.setattr(restore, "validate_redis_restore_target", fail_redis)
+    monkeypatch.setattr(restore, "validate_framework_object_archive", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: writes.append("postgres"))
+    monkeypatch.setattr(restore, "restore_mysql_tables", lambda *args, **kwargs: writes.append("mysql"))
+    monkeypatch.setattr(restore, "restore_redis_keys", lambda *args, **kwargs: writes.append("redis"))
+
+    with pytest.raises(restore.BackupManifestRestoreError, match="preflight.redis"):
+        await restore.restore_backup_manifest(
+            object(),
+            manifest_path,
+            redis_client=object(),
+            mysql_client_options="private.cnf",
+        )
+    assert writes == []

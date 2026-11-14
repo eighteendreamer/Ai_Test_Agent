@@ -161,6 +161,12 @@ def _require_empty_database(settings):
             raise ValueError("MySQL restore requires an empty database")
 
 
+def validate_mysql_restore_target(settings):
+    """Check the MySQL target without reading or writing the archive."""
+
+    _require_empty_database(settings)
+
+
 def restore_mysql_tables(settings, archive: Path, reference: MySQLBackupReference, *, client_options,
     restore_command=("mysql",), timeout=120,
 ):
