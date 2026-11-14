@@ -16374,3 +16374,7 @@ manifest 实现、5项测试及实施记录已提交`2ddbf84a7`（`【feat】绑
 TDD：CLI 新增前 `tests/test_framework_backup_manifest_cli.py` **2 failed／0.47秒**，分别因模块和命令不存在；实现后 help／reference 绑定发布**2 passed／1.94秒**。manifest 与 CLI 合并消费者**7 passed／1.91秒／exit0，无skip**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。新测试文件被仓库 `.gitignore` 的 `Agent_Server/tests/**` 规则忽略，提交时会像§347一样显式 force-add 该测试，避免测试未进入版本。
 
 映射：v4 H12／§14.3 → §348 → `framework_backup_manifest.py`、`framework_backup_manifest.py` CLI、CLI/manifest测试 → CLI缺失红2、实现后7项绿 → reference 绑定入口已具备；仍待实际编排 capture + PG/MySQL/Redis/object archive、同点 quiesce 证明、四介质空目标恢复、旧审批消费和 E4。H12/E4/全系统仍未完成，P0及A2-2继续关闭。本节与CLI/测试同一逻辑提交，提交后补记 commit id。
+
+### §348 提交后闭环
+
+manifest CLI、显式纳入的测试及本节已提交`d0f9b6809`（`【feat】提供多介质 manifest 发布 CLI`）。提交后在`Agent_Server`工作目录重跑 manifest/CLI 消费者，**7 passed／2.01秒／exit0，无skip**，JUnit原件`.codex-logs/h12-backup-manifest-cli-postcommit.xml`；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff HEAD^ HEAD --check`通过。提交仅含CLI、CLI测试和实施记录；v3草稿与私有日志仍未暂存，未推送。
