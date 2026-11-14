@@ -123,6 +123,38 @@ class ArtifactStorageService:
         bucket, object_name = self._parse_rustfs_uri(uri)
         return await asyncio.to_thread(self._read_object, uri, bucket, object_name)
 
+    async def restore_object_uri_if_absent(self, uri: str, *, content: bytes, content_type: str) -> bool:
+        """Operator restore only: preserve the exact URI in an existing bucket.
+
+        S3 PutObject IfNoneMatch='*' is atomic; a pre-read cannot protect a
+        concurrent writer. False means the caller must verify existing bytes,
+        not that an existing object's integrity has already been established.
+        """
+        if not self.enabled or not uri.startswith("rustfs://"):
+            raise ValueError("Object restoration requires an enabled RustFS URI")
+        bucket, object_name = self._parse_rustfs_uri(uri)
+        return await asyncio.to_thread(self._restore_object_if_absent, bucket, object_name, content, content_type)
+
+    def _restore_object_if_absent(self, bucket, object_name, content, content_type):
+        from botocore.exceptions import ClientError
+
+        try:
+            self._rustfs_client().put_object(Bucket=bucket, Key=object_name, Body=content,
+                ContentType=content_type, IfNoneMatch="*")
+        except ClientError as exc:
+            status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            if status == 412:
+                logger.info("rustfs_restore_object_already_exists")
+                return False
+            logger.error("rustfs_restore_object_failed", extra={"error_type": type(exc).__name__,
+                "status_code": status})
+            raise
+        except Exception as exc:
+            logger.error("rustfs_restore_object_unsettled", extra={"error_type": type(exc).__name__})
+            raise
+        logger.info("rustfs_restore_object_created", extra={"size_bytes": len(content)})
+        return True
+
     async def copy_object_uri(
         self,
         uri: str,

@@ -62,6 +62,31 @@ $env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
 HTTP 服务，制品由当前源码的临时 Git 快照构建。它不证明 MySQL／Redis／RustFS 自身恢复、
 外部目标／真实供应商质量、独立安装制品、双制品切换、RPO／RTO或完整 H12／E4。
 
+### 已完成正式结果与原模型对象的组合恢复
+
+`test_controlled_case_execution_cli.py[completed_database_restore]` 在唯一正式结果已passed、
+原TestRun投递已ACK后，停止全部本轮生产者，归档16个原模型／wire对象和完整PG数据库。
+恢复PG到本轮空库后，删除且确认本轮16个对象不可读，再从私有归档按原URI恢复；
+重复恢复必须核验已有字节，随后新API读取同一Run／Result、Session、Task及原生材料。
+独立Worker重放原Task／Run投递，仍须保持原结果身份与完整终态，模型／领域调用均不增加。
+MySQL配置、Redis和源码制品保留原处，这不是其自身恢复或全系统部署演练。
+
+`test_framework_object_backup.py` 同时覆盖重复内容去重、源摘要变化不发布、外部摘要／
+内部成员损坏不写入、同名归档和声明冲突、403不fallback、日志可见且不打印正文，以及
+真实RustFS条件写／冲突保留和独立运维CLI。只删除本轮唯一bucket中的测试对象。
+
+```powershell
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_object_backup.py tests/test_artifact_storage_service.py -q -rs --tb=short
+# 完整正式链路仍需上段PG／Redis／CLI环境；所有既有边界保持必跑。
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_execution_cli.py tests/test_framework_object_backup.py tests/test_artifact_storage_service.py tests/test_framework_postgres_backup.py tests/test_framework_consistent_backup.py -q -rs --tb=short
+```
+
+归档器只处理声明的对象清单，不扫描或证明全部外部引用闭包。当前正式受控样本的领域
+证据保存在原PG行，非空RustFS对象为根模型应用／wire证据；不据此宣称真实供应商、
+任意非模型资产、完整RustFS服务、MySQL／Redis或外部Runner均已备份恢复。
+
 ## 代码审查冻结问题集评分（v4 D／§13.4，实施记录 §313）
 
 `scripts/code_review_quality_gate.py` 是离线评分入口，不调用模型或启动服务。

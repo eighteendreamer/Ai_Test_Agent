@@ -65,6 +65,34 @@ reference 记录数据库／服务器版本、snapshot ID、归档字节摘要�
 同时核验保留在原 RustFS 的请求／响应对象和原 Redis 投递。该测试不新增恢复调度或
 生产路由；MySQL／Redis／RustFS 自身的备份恢复仍须另验，不能据此启用生产目标。
 
+### 声明对象的私有归档与原 URI 恢复（§332）
+
+`src.cli.framework_object_backup` 是显式运维入口，复用现有 RustFS 客户端。
+`dump --objects` 读取私有 JSON 列表，每项使用现有 `FrameworkModelObject` 的
+`storage_uri`／`sha256`／`size_bytes`（非空对象）契约。它逐个读取并核验原字节，
+将原 URI、MIME 和摘要写入私有 manifest，按内容摘要去重 ZIP 成员；fsync 后发布新文件，
+同名归档不覆盖，失败不发布部分文件。该声明清单不能充当数据库全部外部引用的自动闭包。
+
+`restore` 先验证归档整体、完整成员清单和所有对象摘要，再调用
+`PutObject(IfNoneMatch="*")` 按**原 URI**写入。已有对象返回412后仍须重读比较字节／MIME，
+一致才计为已存在；内容冲突、403、409或其它错误明确退出，不退回普通覆盖写。
+这一条件由固定现场 botocore 1.43.94 的 S3 模型和
+[官方条件写契约](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)确认，
+RustFS行为由真实服务测试验证。目标 bucket 须预先准备，入口不创建 bucket 或更改 URI。
+部分对象已写入后失败时保留现场，可用原归档重新核验／继续；不自动删除回滚。
+
+```powershell
+# 私有目录和声明清单由运维准备；不启动服务。
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_object_backup dump --objects "$privateBackupFolder/objects.json" --archive "$privateBackupFolder/objects.zip" --reference "$privateBackupFolder/objects-reference.json"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_object_backup restore --archive "$privateBackupFolder/objects.zip" --reference "$privateBackupFolder/objects-reference.json"
+```
+
+凭据仍通过既有 Settings／环境取得，不进入清单或reference。对象 ZIP／manifest 本身
+包含私有请求响应与原 URI，应与数据库归档按部署权限／保留要求保管；reference只证明字节
+完整性，不认证不可信归档。正常执行和Worker没有接入该维护写者或取得新增维护权限。
+备份期间必须停写并把PG恢复点、对象归档和原制品一并保留，切换前完整核验；
+MySQL／Redis恢复、跨存储原子快照、历史制品安装与完整H12／E4仍是独立出口。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

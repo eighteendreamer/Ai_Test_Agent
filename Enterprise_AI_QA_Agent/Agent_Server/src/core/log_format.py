@@ -56,6 +56,7 @@ DIAGNOSTIC_FIELDS = (
     "permission_pattern_count",
     "filesystem_boundary",
     "streaming_enabled",
+    "archive_sha256", "size_bytes", "object_count", "created_count", "existing_count", "status_code",
 )
 
 

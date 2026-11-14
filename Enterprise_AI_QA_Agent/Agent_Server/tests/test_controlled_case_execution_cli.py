@@ -52,13 +52,14 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission", "database_restore"])
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission", "database_restore", "completed_database_restore"])
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     tmp_path, current_source_release, boundary, request,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "isolated Redis must be supplied by the test environment"
-    restore_commands = request.getfixturevalue("postgres_commands") if boundary == "database_restore" else None
+    restore_commands = request.getfixturevalue("postgres_commands") if boundary in {
+        "database_restore", "completed_database_restore"} else None
 
     async with controlled_http(tmp_path, planning_model=True) as (business, model_calls, effects, orders, actual_id, model_errors):
         async with isolated_runtime(tmp_path, redis_url=redis_url) as (
@@ -539,6 +540,42 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                     baseline_calls = len(model_calls)
                     baseline_effects = list(effects)
                     terminal_tasks = task_hashes()
+                    if boundary == "completed_database_restore":
+                        from tests.framework_backup_trial import restored_formal_database
+                        from src.runtime.framework_object_backup import backup_framework_objects, restore_framework_objects
+
+                        original_session = await get("/sessions/" + binding["session_id"])
+                        session_sha256 = stored_session_sha256()
+                        originals = original_rows()
+                        await processes.stop(api)
+                        object_archive = tmp_path / "private-formal-objects.zip"
+                        object_reference = await backup_framework_objects(objects, verified_objects.values(), object_archive)
+                        restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
+                            settings, processes, tmp_path, commands=restore_commands))
+                        assert await verify_model_objects(ledger) == verified_objects
+                        for uri in verified_objects:
+                            await objects.delete_object_uri(uri)
+                            with pytest.raises(RuntimeError):
+                                await objects.read_object_uri(uri)
+                        restored_objects = await restore_framework_objects(objects, object_archive, object_reference)
+                        assert restored_objects == {"created": 16, "existing": 0}
+                        assert await restore_framework_objects(objects, object_archive, object_reference) == {
+                            "created": 0, "existing": 16}
+                        assert await verify_model_objects(ledger) == verified_objects
+                        assert original_rows() == originals and task_hashes() == terminal_tasks
+                        assert stored_session_sha256() == session_sha256
+                        api = processes.start("formal-restored-completed-api", *api_args)
+                        await wait_api(client, api)
+                        assert await get("/runs/" + run_id) == completed
+                        assert_session_unchanged(await get("/sessions/" + binding["session_id"]), original_session)
+                        assert stored_session_sha256() == session_sha256
+                        assert original_rows() == originals and task_hashes() == terminal_tasks
+                        assert len(model_calls) == baseline_calls and effects == baseline_effects
+                        restore_evidence.update(object_archive=object_reference.model_dump(mode="json"),
+                            object_restore=restored_objects, original_model_objects=list(verified_objects.values()),
+                            model_calls_at_restore=baseline_calls, existing_tool_effects=len(baseline_effects),
+                            run_id=run_id, run_item_id=item["id"], result_id=result["id"], session_id=binding["session_id"],
+                            original_tasks_sha256=terminal_tasks, original_session_sha256=session_sha256)
                     # Replay the initial wait ACK and the final settlement ACK;
                     # neither may claim another execution or regenerate assets.
                     replay_tasks = [agent_tasks[0], *([next(row for row in agent_tasks if row["id"] == lost_task_id)] if lost_task_id else []), agent_tasks[-1]]
