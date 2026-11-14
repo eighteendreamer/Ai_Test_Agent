@@ -15837,3 +15837,11 @@ $env:PYTHONIOENCODING='utf-8'
 当前源码compileall、pip check（No broken requirements found）、CLI help和diff-check实际通过；ruff／mypy未安装未运行。新端口／reference／CLI参数／测试变量已全局查消费方：只有显式运维CLI与测试，不改API／前端／Settings／Worker能力／依赖锁。新增测试白名单与运维／质量文档同步。归档载荷、进程流、源码摘要、参考checkout及诊断都保留本地且不暂存。待提交范围仅本轮9份相关文件；最终提交ID随后追加，原v3继续排除。
 
 交付对应：v4 C／H12／§14.3 → §329 → 原审计器＋真实官方图反例 → 真实1红、3项专项及最终184消费者 → 合法Delta误拒已修；v4 C／F、H12／§14.3 → §330 → 官方全库snapshot／空库restore、运维CLI与双库／原审批／新进程测试 → 新入口红、I/O与enum红、真实SQL回滚负例、8项目标和最终184＋19hash／限界资源审计 → 单PG能力验收收口。两个映射共同归入同一H12实现提交。正式RunItem／模型账本和RustFS原对象、MySQL／Redis／外部Runner与制品的组合恢复及完整H12／E4仍待；下一步沿已审阅的正式API／独立Worker Harness继续，不能用本轮局部范围授权生产切换。整体goal active，全项目粗估仍4–8周有效开发与验收，环境／授权等待另计。
+
+### §329–330 提交后闭环
+
+本轮9份相关文件已实际提交 `d57986b790f6d75ac54c7cb65f24273787a2b984`（`【feat】一致备份数据库并恢复原审批`）。提交前status、完整diff、cached diff-check和精确9文件清单均核对；5份新增／修改产品与测试的暂存blob已逐一与受测原件比较，仅Git换行规范化，19份文件hash与两轮184运行一致。原v3及全部私有产物未暂存；没有push／PR。
+
+提交后重新运行 `& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_archive.py -q -rs --tb=short --basetemp=.codex-logs/h12-postcommit-release --junitxml=.codex-logs/h12_delivery/postcommit-release.xml`，实际 **44 passed／82.64秒／exit0**，无skip／deselect。原因是该模块直接归档HEAD，新增模块进入新提交后必须验证新的制品快照；这44是独立复验，不与184相加冒充全量。此次源码未再变更，最终HEAD／当前19份hash及v3原hash再核后记录本段；工作区仍只留原v3草稿及私有诊断。
+
+已提交且验证的范围是§329合法Delta审计修正与§330单PG全库归档／空库恢复及原审批消费。首页§313“当前子步”是未随近期章节回填的旧摘要，不能据它忽略§314–330；本段记录该差异，保留原首页与历史结果。正式RunItem／ledger／对象资产及Redis／MySQL／Runner／制品的组合恢复、完整H12／E4、其它模式E3及真实供应商质量仍待，下一goal轮从这些真实出口继续。整体goal active，全项目仍粗估4–8周有效开发与验收，外部等待另计。
