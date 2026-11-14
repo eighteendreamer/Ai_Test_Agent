@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+
+def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
+    result = subprocess.run(
+        [sys.executable, "-m", "src.cli.framework_backup_restore", "--help"],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert all(
+        value in result.stdout
+        for value in (
+            b"--manifest",
+            b"--postgres-database",
+            b"--mysql-database",
+            b"--mysql-client-options",
+            b"--redis-database",
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path: Path):
+    import src.cli.framework_backup_restore as cli
+
+    class Settings:
+        def __init__(self):
+            self.database = SimpleNamespace(
+                redis_url="redis://127.0.0.1:6379/2",
+                postgres_database="configured-pg",
+                mysql_database="configured-mysql",
+            )
+
+        def model_copy(self, **_kwargs):
+            return self
+
+    class RedisClient:
+        connection_pool = SimpleNamespace(connection_kwargs={"db": 2})
+
+        async def aclose(self):
+            self.closed = True
+
+    class Storage:
+        async def close(self):
+            self.closed = True
+
+    captured = {}
+
+    monkeypatch.setattr(cli, "get_settings", lambda: Settings())
+    monkeypatch.setattr(cli.Redis, "from_url", lambda *_args, **_kwargs: RedisClient())
+    monkeypatch.setattr(cli, "ArtifactStorageService", lambda _settings: Storage())
+
+    async def restore(settings, manifest, **kwargs):
+        captured.update({
+            "postgres": settings.database.postgres_database,
+            "mysql": settings.database.mysql_database,
+            "manifest": manifest,
+            **kwargs,
+        })
+        return {"manifest_id": "test", "stages": {}}
+
+    monkeypatch.setattr(cli, "restore_backup_manifest", restore)
+    result = await cli.execute(SimpleNamespace(
+        manifest=tmp_path / "manifest.json",
+        postgres_database="target-pg",
+        mysql_database="target-mysql",
+        mysql_client_options="private.cnf",
+        redis_database=2,
+        timeout=7,
+    ))
+
+    assert result["manifest_id"] == "test"
+    assert captured["postgres"] == "target-pg"
+    assert captured["mysql"] == "target-mysql"
+    assert captured["redis_client"].connection_pool.connection_kwargs["db"] == 2
+    assert captured["mysql_client_options"] == "private.cnf"
+    assert captured["timeout"] == 7

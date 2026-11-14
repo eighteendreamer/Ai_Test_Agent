@@ -16492,3 +16492,17 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 结果 **59 passed／282.72秒／exit0，无skip**。该组保留原生 `messages` 的身份、顺序、内容块、tool-call 关联和 metadata 严格比较，覆盖 native terminal 只读读取、非终态拒绝、审批逐项继续、独立 Worker 强杀／租约过期／对账重跑及兄弟审批闭合；没有删除 `messages` 断言，也没有以展示文本替代原件。当前组仍未触发§333原 denied 强杀现场的 `lease_missing`／`owner_changed`，因此只能证明当前合法路径通过，不能给出短租约失效根因或宣称 P0 已解。原失败 XML、§54 task-path 根因和§337–§340诊断记录继续保留。
 
 映射：v4 P0／A2-2、§8.3／§9.4、H02/H03/H07/H11 → §355 → `test_framework_native_terminal.py`、`test_framework_approval_recovery.py` 当前 live 消费者 → 默认门控8绿/51 skip（不计验收），真实 PG/Redis 59绿/0 skip → 严格 native 终态与审批恢复当前消费者复验通过；待分类租约拒绝现场、A2-2全部资产空窗、真实供应商/领域 Runner及完整 E3/E4。
+
+## 356. H12／v4 §14.3：共同 manifest 驱动的维护恢复入口（2026-11-15）
+
+§347–§351 已提供 manifest 绑定、发布和字节校验，但操作员仍需手工分别调用 PostgreSQL、MySQL、Redis 与 RustFS restore 入口；这会使“同一 manifest 已验证”与“实际按同一顺序消费”之间存在维护侧断口。本步不把它接入运行时 Worker、API 或生产路由，不宣称四介质分布式事务；只增加维护侧库函数和 CLI，复用四个既有 native restore 函数。
+
+参考位置 → 问题 → 采用方式：`framework_backup_manifest.verify_backup_manifest` 已能在任何目标写入前校验 closure 与全部归档字节；`restore_postgres_database`、`restore_mysql_tables`、`restore_redis_keys`、`restore_framework_objects` 已分别实现空目标／不覆盖／绝对 TTL／对象字节校验 → 缺少统一消费顺序和失败阶段回执 → 新 `framework_backup_restore.restore_backup_manifest` 先复用 manifest 验证，再固定 PostgreSQL → MySQL → Redis → RustFS；同步 native 客户端放入线程，异步 Redis/RustFS 沿原端口；失败抛出带 `stage` 的 `BackupManifestRestoreError`，保留已完成阶段计数，不重试、不回滚、不吞异常。
+
+TDD：先新增恢复库测试，当前模块不存在导致 **2 failed／2.49秒**；实现后目标 **2 passed／0.85秒**，再增加 MySQL 阶段失败不继续 Redis 的回归，库目标 **3 passed**。随后新增 CLI help／显式目标绑定测试，CLI 缺失时 **1 failed**（`No module named src.cli.framework_backup_restore`），实现后恢复库与 CLI **5 passed／2.05秒**。与 manifest、对象闭包、既有归档消费者合并运行：**39 passed／9 skipped／16.56秒**；9 个 skip 均为既有真实 RustFS 或 PostgreSQL/Redis 门控，本步未执行真实恢复写入。
+
+新增维护 CLI 要求显式 `--manifest`、`--postgres-database`、`--mysql-database`、`--mysql-client-options`、`--redis-database`，并核对 Redis URL 的实际 database；目标名称不会从 manifest 或默认配置隐式推断。CLI 只输出 manifest/stage 摘要，凭据、SQL、对象正文和 native stderr 保持私有。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）和 `git diff --check`通过。
+
+本步证明的是“已验证 manifest 的维护侧顺序消费入口”和失败阶段可见性，不证明 PG/MySQL/Redis/RustFS 在同一 quiesced 点的原子备份，不证明空目标真实恢复或跨库回滚；MySQL DDL、Redis/对象部分写入仍遵循各自原模块边界，目标环境演练仍待。P0 短租约根因、A2-2 终态资产空窗、真实安全/供应商 E3、E4 继续未完成。
+
+映射：v4 H12／§14.3 → §356 → `src/runtime/framework_backup_restore.py`、`src/cli/framework_backup_restore.py`、强制纳入的恢复库/CLI测试 → 缺入口红测、阶段顺序／依赖门／CLI显式目标绿测、既有 manifest/对象消费者39绿／9环境skip → 维护恢复串联入口已提交且验证；共同 quiesce、空目标真实恢复、分布式一致点和 E4 仍待。
