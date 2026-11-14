@@ -16412,3 +16412,7 @@ verify CLI、测试及本节已提交`302d02119`（`【feat】提供多介质 ma
 复核§350发现 `FrameworkBackupManifest` 已保存 `postgres_file/mysql_file/redis_file`，但发布 CLI 仍只写默认文件名；操作方若使用自定义归档名，后续 verify 会查错文件。新增三个显式 CLI 参数并透传到 manifest；保留默认值以兼容已有调用。未改变 archive writer、验证算法或运行时权限。
 
 TDD：先把 CLI 测试改为自定义 `pg.custom.dump/mysql.custom.sql/redis.custom.zip`，旧实现目标**1 failed**（manifest 仍写`postgres.dump`）；修复后 CLI/verify 消费者**4 passed／4.96秒**，与 manifest 全套合并**10 passed／4.99秒／exit0**，`compileall -q src tests`、`pip check`（`No broken requirements found`）、`git diff --check`通过。映射：v4 H12／§14.3 → §351 → manifest publish CLI 文件名字段 → 自定义文件名红1/绿10 → 维护 manifest 与实际 archive 命名一致；联合备份、空目标恢复和 E4 仍待。本节与 CLI/测试同一逻辑提交，提交后补记 commit id。
+
+### §351 提交后闭环
+
+自定义文件名修复、测试及本节已提交`3000ee613`（`【fix】支持 manifest 自定义归档文件名`）。提交后在`Agent_Server`重跑 manifest/发布/verify 全套，**10 passed／5.00秒／exit0，无skip**，JUnit原件`.codex-logs/h12-backup-manifest-files-postcommit.xml`；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff HEAD^ HEAD --check`通过。提交仅含CLI、显式纳入测试和实施记录；v3草稿与私有日志未暂存，未推送。
