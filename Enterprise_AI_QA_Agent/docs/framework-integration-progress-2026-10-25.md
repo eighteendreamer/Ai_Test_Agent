@@ -16141,6 +16141,8 @@ $env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
   --junitxml=.codex-logs/h12-redis-delivery/object-closure-final-consumers.xml
 ```
 
+首次合并运行因未设置`FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT`而有**34 passed、2 setup errors**，两个错误都在官方conformance fixture校验源码目录时发生；0 skip。该错误不算产品失败或通过。核实`.codex-logs/d315/upstream`的HEAD为固定revision后补上该变量，最终完整消费者结果如下。
+
 结果**134 passed／148.43秒／exit0**，pytest层0 failure／error／skip／deselect。固定官方`checkpoint-conformance`源码revision `fde3068970679184b68d3d068a92c83c966a4888`报告基础及支持的put 17、put_writes 10、get_tuple 10、list 16、delete_thread 5、delta_channel_history 8项通过；`delete_for_runs`、`copy_thread`、`prune`三项未实现扩展各有1个能力级skip。负控制另主动移除Delta reader，因此该报告中Delta skip是预期负例；这些能力skip未计成pytest通过，也不宣称相应管理能力已实现。真实RustFS测试创建的两个测试对象在finally精确删除；UUID测试bucket元数据保留，不清理未知bucket。
 
 只读审计`object-closure-final-consumers-after.json`显示39份受测源码／测试hash稳定，隔离PG库归零，Redis DB0及DB2各自7个所选键集合和值摘要前后一致。`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`实际通过；ruff／mypy未安装，未运行。新增测试不改变HTTP／前端／Settings契约。
@@ -16162,6 +16164,8 @@ P0环境诊断继续保留§333原失败，不以本轮绿色替换：原denied�
 参考位置 → 问题 → 采用方式：现有`resource_lease_scripts.RENEW`在Lua原子区检查key和token，`RedisResourceLeaseManager.renew`被Agent／Browser／Docker等多个执行路径共同调用 → 返回0丢失拒绝原因，且泛化布尔化会把诊断负码误作成功 → 脚本返回固定整数（`-1` missing、`-2` owner changed、`0`未续期、`1`成功），manager仅将`1`映射成True，其余保持False并记录固定`lease_renew_reason`；沿现有`ContextFormatter`白名单渲染有限字段，不记录token或异常正文。
 
 TDD红测`p0-redis-renew-red.xml` **4 failed／10.50秒**：两类负码当前被`bool(result)`误判True、格式器不渲染租约原因、真实Redis stale-token／已删key路径没有结构化原因。改后`p0-redis-renew-green.xml` **4 passed／8.86秒**；其中真实Redis确认stale token与missing key分别产生`lease_owner_changed`及`lease_missing`，两条调用都仍返回False，日志不含token。
+
+首次P0诊断复测命令遗漏私有审计插件目录`PYTHONPATH`，pytest在导入`redis_probe`时报`ModuleNotFoundError`，**0项测试收集／执行**；随后按§333既有命令加入`.codex-logs/h12-redis-delivery;$PWD;$PWD/tests`再运行。两个只读服务探针首轮分别误用不存在的Settings `postgres_dsn`属性和未进入`postgres_connect`上下文的连接对象，均未写数据；改用项目现有`postgres_connect(settings)`后Redis PING与PostgreSQL `SELECT 1`均通过。
 
 共享消费者命令在Agent_Server设置`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`DATABASE__REDIS_URL=redis://127.0.0.1:6379/2`、`QA_ISOLATED_RUNTIME_REDIS_URL`同值、`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`后运行：
 
