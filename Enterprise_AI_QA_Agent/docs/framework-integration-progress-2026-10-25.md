@@ -16258,3 +16258,7 @@ P0状态仍为**诊断增强已实现、待提交；根因未定**。旧失败�
 TDD 与实际验证（Agent Python、真实本地 PostgreSQL／Redis DB2，无 Docker）：新增测试首次运行保留原件`.codex-logs/h12-tool-artifact-path-red.xml`，**1 failed／16.35秒**，失败为`FrameworkBackupClosure`没有`tool_artifact_references`字段；未改断言。实现后目标测试**1 passed／15.15秒**；再运行完整`tests/test_framework_consistent_backup.py`，最终原件`.codex-logs/h12-artifact-closure-final.xml`为**6 passed／17.26秒／exit0，无skip／deselect**。新测试向 UUID 临时真实 PostgreSQL 表写入符合 ToolArtifact schema 的 RustFS path-only 与 inline-text 行，再通过官方 checkpoint saver 创建恢复点并捕获闭包，断言路径／模式齐全、无伪造 SHA／size 字段，以及缺少 path 引用时完整性检查拒绝闭包。该用例直接写测试表，不代表`ToolJobService`写入链路或 RustFS 服务验收；同模块原模型对象闭包测试仍把5项 URI引用交给对象归档／恢复器的内存替身，不能代表本轮 ToolArtifact 字节恢复。
 
 最终源码`compileall -q src tests`通过；Agent Python `pip check`报告`No broken requirements found`；`git diff --check`通过。未运行ruff/mypy（本项目未发现对应配置／入口），未运行 RustFS 实物归档／恢复或双制品部署。当前验证只证明数据库快照中的 artifact 路径引用清点；因为 ToolArtifact 没有可依赖的持久内容摘要，此步不证明 RustFS 对象字节完整性或跨存储一致恢复点。映射：v4 H12／§14.3 → §341 → `framework_consistent_backup.py`、真实 PG 闭包测试 → 真实数据库红测1失败、目标与模块6项通过、旧模型对象归档替身消费者仍通过 → URI/path inventory 已验证；对象 SHA／size 事实契约、RustFS 字节归档恢复、数据库与对象存储一致点、H12 全验收仍待；P0根因及 A2-2 扩展终态继续关闭。代码／测试／本节为同一逻辑提交，提交后补记准确 commit id。
+
+### §341 提交后闭环
+
+闭包实现、真实 PostgreSQL 测试及进度记录已提交`d0429fb90`（`【feat】清点 ToolArtifact 备份路径引用`）。提交后以Agent Python／真实PostgreSQL与Redis DB2复跑目标用例，**1 passed／15.94秒／exit0，无skip**，JUnit原件`.codex-logs/h12-artifact-closure-postcommit.xml`。`git diff HEAD^ HEAD --check`通过，源码和测试与HEAD一致；提交仅含闭包实现、测试、实施记录三文件。用户既有v3方案改动与私有`.codex-logs/`保持未暂存，未推送。
