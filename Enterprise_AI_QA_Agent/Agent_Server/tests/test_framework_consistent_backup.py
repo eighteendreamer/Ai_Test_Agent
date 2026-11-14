@@ -234,6 +234,45 @@ async def test_backup_tool_artifact_objects_archives_rustfs_and_restores_exact_b
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("destination_state", ["existing", "missing_parent"])
+async def test_backup_tool_artifact_objects_preflights_destination_before_object_reads(tmp_path, destination_state):
+    from src.runtime.framework_consistent_backup import (
+        FrameworkBackupArtifactReference,
+        FrameworkBackupClosure,
+        backup_tool_artifact_objects,
+    )
+
+    uri = "rustfs://backup-test/session/report.json"
+    artifact = FrameworkBackupArtifactReference(artifact_id="artifact-rustfs", path=uri,
+        storage_mode="path_only", database_content_available=False)
+    closure = FrameworkBackupClosure(binding_fingerprint="b" * 64, session_id="session", thread_id="thread",
+        checkpoint_schema="backup_test", latest_checkpoint_id="checkpoint", checkpoint_ids=("checkpoint",),
+        delta_checkpoint_ids=("checkpoint",), application_identities={"session": ("session",),
+            "task": ("task",), "attempt": ("attempt",), "tool_artifact": (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+
+    class NoRead:
+        async def read_object_uri(self, object_uri):
+            pytest.fail("Object bytes were read before checking the archive destination")
+
+    if destination_state == "existing":
+        destination = tmp_path / "occupied.zip"
+        destination.write_bytes(b"preserve-existing-archive")
+        expected_error = FileExistsError
+    else:
+        destination = tmp_path / "missing-parent" / "archive.zip"
+        expected_error = FileNotFoundError
+
+    with pytest.raises(expected_error):
+        await backup_tool_artifact_objects(NoRead(), closure, destination, bucket_name="backup-test")
+
+    if destination_state == "existing":
+        assert destination.read_bytes() == b"preserve-existing-archive"
+    else:
+        assert not destination.parent.exists()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("path,storage_mode,database_content_available", [
     ("C:/artifacts/report.bin", "path_only", False),
     ("inline://artifact", "inline_text", False),

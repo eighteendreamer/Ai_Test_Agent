@@ -379,6 +379,11 @@ async def backup_tool_artifact_objects(
         raise BackupClosureError("A single configured RustFS bucket is required for ToolArtifact backup")
     if closure.schema_version < 3 and closure.application_identities.get("tool_artifact"):
         raise BackupClosureError("Backup closure version does not include ToolArtifact paths")
+    destination = Path(destination)
+    if destination.exists():
+        raise FileExistsError("Object backup destination already exists")
+    if not destination.parent.is_dir():
+        raise FileNotFoundError("Object backup parent directory does not exist")
 
     bucket_prefix = f"rustfs://{bucket_name}/"
     references: dict[str, FrameworkModelObject] = {}
