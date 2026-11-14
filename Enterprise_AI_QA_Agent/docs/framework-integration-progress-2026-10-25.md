@@ -15667,3 +15667,16 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 实际覆盖原Assessment→Result／RunItem／Attempt一次性结算、case／agent两种租约读后重新核验，以及真实PostgreSQL Run锁等待不得消耗等待前租约；DB2运行前后为空。它证明既有结算局部契约，不证明formal三审批长链已完成。下一步必须围绕`case_approval`历史原件读取持续时间、owner row lock contention与RunItem heartbeat交互补最小失败测试，再修统一事务／monitor生命周期；不得简单提高lease或重试。
 
 映射：v4 C／§12.1、§13.3 → §324 → formal红测后的结算局部契约回归 → 5项定向PG／Redis测试绿、资源无残留 → 待formal长审批根因修复与完整C矩阵；`settlement_rollback`、`stop_before_admission`、真实供应商／目标质量及其它v4出口仍待，goal active。
+
+## 325. C／§12.2、§13.3：formal settlement_rollback 第二次真实红测
+
+在§324局部结算契约绿后，运行 API 测试模式`settlement_rollback`：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[settlement_rollback] -q -rs --tb=short --junitxml=.codex-logs/d318/controlled-case-settlement-rollback.xml
+# 1 failed／401.91秒／exit1
+```
+
+本次仍真实完成API／领域ToolJob与Verification，最终`formal-final-approval-killed` Worker在SQL gate前退出0；测试`wait_review_gate`因此报告子进程已退出，未到预期 rollback gate。stderr再次显示多次`framework_historical_wait_originals_read`后，原RunItem lease过期，`original_run_item_lease_inactive`、`ContinuationLeaseLostError`和安全defer。结束后仅清理3个本次DB2键并确认回零。
+
+这不是成功的回滚验收；它与§323共同确认 formal 多审批链在结算前长时间读取原件并耗尽RunItem lease。下一步必须补最小失败样本，核对最后审批决定已持久化后为何仍重复历史读取，并使统一monitor／结算只沿原件一次性读与原事务继续；禁止延长lease、重试或取消gate断言来取得绿色。`stop_before_admission`及完整C矩阵继续待实现／验收，goal active。
