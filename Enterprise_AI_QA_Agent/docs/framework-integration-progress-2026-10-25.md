@@ -16304,3 +16304,7 @@ $env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
 TDD：新增目标在存储替身上禁止任何对象读取，并分别保留已有目的地字节、验证缺失父目录不会被创建。实现前`.codex-logs/h12-artifact-destination-red.xml`为**2 failed／7.44秒**，两案都先触发`read_object_uri`；实现后目标**2 passed／6.83秒**。归档桥接现先检查闭包完整性、显式 bucket、旧版本，再检查目标文件与父目录，最后才读取 RustFS；底层发布时仍保留原子不覆盖竞争检查。
 
 最终 Agent Python 环境沿§342的真实 PostgreSQL／Redis DB2／RustFS设置重跑完整`tests/test_framework_consistent_backup.py`：**15 passed／17.61秒／exit0，无skip／deselect**，JUnit原件`.codex-logs/h12-artifact-closure-final-v5.xml`。`compileall -q src tests`、`pip check`（`No broken requirements found`）、`git diff --check`通过。映射：v4 H12／§14.3 → §343 → `backup_tool_artifact_objects`及闭包模块 → 预检红2／绿2、真实服务完整模块15通过 → 目的地与目录错误不会触发对象读；CLI正式接入、完整跨库恢复屏障、本地文件归档及H12/E4仍待，P0及A2-2扩展终态未完成。本节与代码／测试同一逻辑提交，提交后补记 commit id。
+
+### §343 提交后闭环
+
+预检实现、测试及本节已提交`bb79154a0`（`【fix】归档前预检 ToolArtifact 备份路径`）。提交后从 HEAD 以真实 PostgreSQL／Redis DB2 和本机 RustFS 重跑完整模块，**15 passed／19.09秒／exit0**；JUnit原件`.codex-logs/h12-artifact-closure-postcommit-v5.xml`为15 tests／0 failures／0 errors／0 skipped。`git diff HEAD^ HEAD --check`通过，源码及测试与HEAD一致；提交仅含闭包实现、测试、实施记录三文件。既有v3方案草稿与私有`.codex-logs/`仍未暂存，未推送。
