@@ -16521,3 +16521,7 @@ TDD：新增预检顺序与“Redis 预检失败不得写任何目标”测试�
 `compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）和 `git diff --check`通过。该步只证明本地完整性与目标占用事实能在第一份目标写入前被检查，不证明四介质共同 quiesced 恢复点、不证明 RustFS 目标既有对象的远端占用预检、不证明跨库原子回滚；H12共同备份、真实空目标演练、P0租约根因和E4继续待。
 
 映射：v4 H12／§14.3 → §357 → `framework_backup_restore.py`、PG/MySQL/Redis/Object backup validator、恢复库测试 → 预检缺口红3、预检顺序与失败阻断绿4、相关消费者40绿／9环境skip；原生PG工具环境不足的8 setup error单独保留 → 已提交的维护恢复入口具备恢复前本地/目标事实门，分布式一致点和真实多存储恢复仍待。
+
+### §357 提交后闭环
+
+预检实现、四个 restore validator、恢复测试及本节已提交 `124e1f90f`（`【fix】增加 manifest 恢复前目标预检`）。提交后从 HEAD 重跑相关 H12 消费者，**40 passed／9 skipped／15.06秒／exit0**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）及 `git diff HEAD^ HEAD --check`通过。9 个 skip 仍为既有真实 RustFS/PG/Redis 门控；未执行真实恢复写入。工作区仍只保留用户 v3 草稿和私有 `.codex-logs/`，未推送。
