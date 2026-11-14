@@ -16148,3 +16148,9 @@ $env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
 P0环境诊断继续保留§333原失败，不以本轮绿色替换：原denied样本在3秒resource lease下`since_resource_renew_seconds=3.343`、`monitor_seconds=3.484`，没有到达after_applied gate；Redis `RENEW`只在key不存在或token不匹配时返回false，旧日志不能区分两者。本轮相同单项在asyncio debug下**1 passed／58.09秒**、关闭debug下**1 passed／66.34秒**；debug样本最长slow callback为0.344秒。无debug样本观测到的可用内存约0.55GiB及`link`进程约2.14GiB工作集发生在新资源租约领取前，故不足以证明内存是根因；先前系统可用内存也曾在0.09–3.85GiB波动。间歇性续租间隔的根因仍未确定，未调整TTL、未关闭其它应用，也未把单项绿说成修复。原消息排序差异仍按§54既有根因／修复；本轮没有重现messages与原生终态比较失败。
 
 映射：v4 C／F、H12／§14.3 → §336 → `framework_consistent_backup.py`、`test_framework_consistent_backup.py`及本节 → 对象字段缺失红、五项capture绿、闭包到writer目标绿、134项跨层回归与真实RustFS测试、39 hash／资源审计 → 已验证声明模型ledger对象引用并由既有对象归档器消费；全存储同一恢复点、其它领域制品引用、对象保留策略及完整H12／E4仍待。短租约P0根因、全Redis共享租约／quota、全MySQL业务表／权限及其它A/B/C/D/E/F也继续保留。当前代码、测试和本节尚待仅相关文件提交；v3草稿与私有`.codex-logs/`不纳入本步。goal保持active，不把该子步称为全系统完成；整体余量仍粗估4–8周有效开发与验收，环境／授权等待另计。
+
+### §336 提交后闭环
+
+§336三个相关文件已提交`045b8e0f8`（`【feat】纳入模型证据对象引用闭包`），包含closure源码、PG对象引用／对象writer消费者测试及本节progress记录。提交后在Agent_Server以Agent Python重跑`tests/test_framework_consistent_backup.py`，**5 passed／12.12秒／exit0**；三份提交文件的工作区内容与HEAD blob在统一LF换行后hash相同，`git diff HEAD^ HEAD --check`通过。没有把前置134项结果或该提交误报为完整H12／E4。
+
+提交后工作区仅保留既有`docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md`修改与私有`.codex-logs/`，未暂存、未推送。当前已提交且验证的范围为模型ledger/upload journal对象引用闭包及其到既有RustFS对象归档器的消费；P0短租约根因、跨全部存储的同一恢复点／引用闭包、保留策略、全Redis共享租约／quota、全MySQL业务表／权限、其余A/B/C/D/E/F与完整H12／E4仍待。goal active，整体剩余仍粗估4–8周有效开发与验收，外部环境／授权等待另计。
