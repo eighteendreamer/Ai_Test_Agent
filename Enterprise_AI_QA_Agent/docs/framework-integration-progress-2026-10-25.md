@@ -15890,3 +15890,9 @@ $env:PYTHONPATH="$PWD/.codex-logs/h12-formal-delivery;$PWD;$PWD/tests"
 当前源码 `compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`均实际通过；`ruff`／`mypy`现场确认未安装，未运行。进程只读检查无pytest／本轮API／Worker残留。原v3草稿SHA仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`；归档、原始模型／命令流、故障XML、私有probe和审计均不提交。
 
 最终映射：v4 C／F、H12／§14.3 → §331 → 正式CLI恢复边界＋helper、测试白名单及运维／质量契约 → 首次1绿、最终15绿／21hash／限界资源清理 → 待本节所列六文件精确提交。生产源码无变化，本步没有新增生产缺陷修复或授权生产切换；跨存储自身恢复、已完成结果／历史制品保留及新旧制品切换、完整H12／E4、逐模式真实质量与性能仍按v4保留。整体goal active，下一步继续这些剩余恢复／部署出口，全项目粗估仍4–8周有效开发与验收，环境／授权等待另计。
+
+### §331 提交后闭环
+
+六份相关文件实际提交 `4b393a7f3c8a0d8a6757cab78beb776d561d4dc5`（`【test】验证正式审批跨数据库恢复与终态重放`）。提交前status、完整相关diff、cached diff-check和精确六文件清单已核；21份受测产品／测试hash不变，两个提交后HEAD测试blob与实测原件一致，仅Git换行规范化。`git diff HEAD^ HEAD -- Agent_Server/src`为空，本次没有改生产实现，不以文档／测试提交冒充新的发布制品或重新部署验收。`postcommit-audit.json`保留本地。
+
+提交后工作区仅原v3草稿及私有日志，暂存区为空；原v3 SHA保持，未推送／建PR。上文初始“待终态／待提交”保留为本轮过程，当前真实状态为**已提交且验证的正式单PG恢复消费子步**。跨存储自身恢复、非空既有正式结果／资产保留、双安装制品及完整H12／E4仍待，整体goal保持active，不将本子步视为全系统完成；总体余量估算仍为4–8周有效开发与验收，外部环境／授权等待另计。
