@@ -16110,3 +16110,41 @@ $env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
 §334七文件于`46b7922ab`（`【feat】归档恢复声明的MySQL表与原模型配置`）提交；此前§334十项真实MySQL模块与29项PG／Redis／Delta消费者均在该提交内容下验证。§335六文件于`777e5eff2`（`【test】验证四类存储恢复后的原审批续接`）提交，提交前精确暂存范围及cached diff-check已核；原v3草稿和私有日志未提交。提交后在当前HEAD实际运行`tests/test_framework_release_archive.py -q -rs --tb=short --basetemp=.codex-logs/h12-formal-mysql-postcommit-release --junitxml=.codex-logs/h12-formal-mysql-delivery/postcommit-release.xml`，**44 passed／64.49秒／exit0**，无skip／deselect。这证明当前已提交checkout的正式制品归档回归，不替代wheel／隔离安装或双制品E4。
 
 当前已提交且验证：§333原生Redis显式键／绝对TTL／PEL、§334声明MySQL InnoDB表及原模型配置读取、§335同一正式待审批Run跨MySQL／PG／显式Redis键／12个ledger引用RustFS对象恢复后继续消费。未提交且未归属本轮：原`docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md`修改和`Agent_Server/.codex-logs/`私有红／绿／归档／请求证据。goal仍active；剩余H12完整引用发现、全Redis共享资源、全MySQL权限／业务表、对象全集与保留期、P0租约抖动根因、其它A/B/C/D/E/F、真实供应商／目标、性能、E4部署及回滚仍未通过。整体余量仍约4–8周有效开发与验收，属于基于现有完整范围的粗估，不是完成承诺。
+
+## 336. C／F、H12／§14.3：模型账本对象引用闭包接入归档消费者（2026-11-15）
+
+续接§335。当前未提交草稿已扩展`FrameworkBackupClosure`，从同一PostgreSQL只读一致事务读取绑定下的模型调用ledger与upload journal，保留request、response observation、wire request／response及upload target的URI／SHA／size和来源身份，并拒绝同URI字节身份冲突。测试将闭包中全部五类引用传入既有对象归档／恢复入口，核归档manifest逐项保留原URI／SHA／size，并从内存对象适配器恢复原字节；未增加生产调用API或恢复调度。
+
+参考位置 → 问题 → 采用方式：`PostgresFrameworkModelCalls`及`framework_model_call` schema → checkpoint closure此前未发现模型ledger／upload journal外部对象 → 在既有repeatable-read closure里读取并校验账本身份；`framework_object_backup.backup_framework_objects／restore_framework_objects`及`tests/test_framework_object_backup.py::Objects` → 已有writer只接受显式`FrameworkModelObject`且按原URI／digest工作 → 直接传闭包引用，不复制归档格式或增加fallback。新组合测试的对象适配器是内存替身，不冒充RustFS字节验收；同一消费者组另实际执行既有RustFS真实服务测试。
+
+TDD与结果：保留的`h12-object-closure-red3.xml`为**1 failed**，失败明确为闭包尚无`model_evidence_objects`字段；补齐capture后，`h12-object-closure-green3.xml` **5 passed**。本轮新加闭包→writer→restore消费者目标测试 **1 passed／15.76秒**。完整命令在Agent_Server设置`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`RUN_LIVE_RUSTFS_TESTS=1`、Redis DB2、RustFS `127.0.0.1:9000`、`FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`及固定官方源码根目录后，运行：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT="$PWD/.codex-logs/d315/upstream"
+$env:PYTHONIOENCODING='utf-8'
+$env:QA_H12_AUDIT_RUN='object-closure-final-consumers'
+$env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p redis_probe `
+  tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py `
+  tests/test_framework_postgres_backup.py tests/test_framework_saver_conformance.py `
+  tests/test_framework_checkpoint_fencing.py tests/test_framework_delta_replay_order.py `
+  tests/test_framework_model_calls.py tests/test_framework_model_evidence.py `
+  tests/test_framework_model_uploads.py -q -rs --tb=short `
+  --basetemp=.codex-logs/h12-object-closure-final-consumers `
+  --junitxml=.codex-logs/h12-redis-delivery/object-closure-final-consumers.xml
+```
+
+结果**134 passed／148.43秒／exit0**，pytest层0 failure／error／skip／deselect。固定官方`checkpoint-conformance`源码revision `fde3068970679184b68d3d068a92c83c966a4888`报告基础及支持的put 17、put_writes 10、get_tuple 10、list 16、delete_thread 5、delta_channel_history 8项通过；`delete_for_runs`、`copy_thread`、`prune`三项未实现扩展各有1个能力级skip。负控制另主动移除Delta reader，因此该报告中Delta skip是预期负例；这些能力skip未计成pytest通过，也不宣称相应管理能力已实现。真实RustFS测试创建的两个测试对象在finally精确删除；UUID测试bucket元数据保留，不清理未知bucket。
+
+只读审计`object-closure-final-consumers-after.json`显示39份受测源码／测试hash稳定，隔离PG库归零，Redis DB0及DB2各自7个所选键集合和值摘要前后一致。`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`实际通过；ruff／mypy未安装，未运行。新增测试不改变HTTP／前端／Settings契约。
+
+P0环境诊断继续保留§333原失败，不以本轮绿色替换：原denied样本在3秒resource lease下`since_resource_renew_seconds=3.343`、`monitor_seconds=3.484`，没有到达after_applied gate；Redis `RENEW`只在key不存在或token不匹配时返回false，旧日志不能区分两者。本轮相同单项在asyncio debug下**1 passed／58.09秒**、关闭debug下**1 passed／66.34秒**；debug样本最长slow callback为0.344秒。无debug样本观测到的可用内存约0.55GiB及`link`进程约2.14GiB工作集发生在新资源租约领取前，故不足以证明内存是根因；先前系统可用内存也曾在0.09–3.85GiB波动。间歇性续租间隔的根因仍未确定，未调整TTL、未关闭其它应用，也未把单项绿说成修复。原消息排序差异仍按§54既有根因／修复；本轮没有重现messages与原生终态比较失败。
+
+映射：v4 C／F、H12／§14.3 → §336 → `framework_consistent_backup.py`、`test_framework_consistent_backup.py`及本节 → 对象字段缺失红、五项capture绿、闭包到writer目标绿、134项跨层回归与真实RustFS测试、39 hash／资源审计 → 已验证声明模型ledger对象引用并由既有对象归档器消费；全存储同一恢复点、其它领域制品引用、对象保留策略及完整H12／E4仍待。短租约P0根因、全Redis共享租约／quota、全MySQL业务表／权限及其它A/B/C/D/E/F也继续保留。当前代码、测试和本节尚待仅相关文件提交；v3草稿与私有`.codex-logs/`不纳入本步。goal保持active，不把该子步称为全系统完成；整体余量仍粗估4–8周有效开发与验收，环境／授权等待另计。

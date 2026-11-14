@@ -19,6 +19,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.schemas.framework_model_call import (
+    FrameworkModelCallRecord, FrameworkModelEvidenceUpload, FrameworkModelObject,
+)
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 
 
@@ -29,12 +32,24 @@ class BackupClosureError(ValueError):
     """The proposed backup does not contain the identities needed to restore."""
 
 
+class FrameworkBackupObjectReference(BaseModel):
+    """One durable model-ledger/upload origin for an external object identity."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    binding_id: str = Field(min_length=1)
+    attempt_id: str = Field(min_length=1)
+    origin: Literal["call_request", "response_observation", "wire_request", "wire_response", "upload_target"]
+    source_id: str | None = Field(default=None, min_length=1)
+    reference: FrameworkModelObject
+
+
 class FrameworkBackupClosure(BaseModel):
     """Immutable identity inventory for one checkpoint recovery point."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     binding_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     session_id: str = Field(min_length=1)
     thread_id: str = Field(min_length=1)
@@ -47,6 +62,7 @@ class FrameworkBackupClosure(BaseModel):
     checkpoint_blob_keys: tuple[str, ...] = ()
     checkpoint_write_keys: tuple[str, ...] = ()
     application_identities: dict[str, tuple[str, ...]]
+    model_evidence_objects: tuple[FrameworkBackupObjectReference, ...] = ()
 
     @field_validator("checkpoint_ids", "delta_checkpoint_ids", "checkpoint_blob_keys", "checkpoint_write_keys")
     @classmethod
@@ -61,6 +77,18 @@ class FrameworkBackupClosure(BaseModel):
             raise ValueError("Latest checkpoint is absent from the backup closure")
         if self.session_id not in self.application_identities.get("session", ()):
             raise ValueError("Backup closure does not include its Session identity")
+        if self.schema_version == 1 and self.model_evidence_objects:
+            raise ValueError("Backup closure v1 has no model object inventory contract")
+        by_uri = {}
+        origins = set()
+        for item in self.model_evidence_objects:
+            key = (item.binding_id, item.attempt_id, item.origin, item.source_id, item.reference.storage_uri)
+            if key in origins:
+                raise ValueError("Backup closure contains a duplicate model object origin")
+            origins.add(key)
+            previous = by_uri.setdefault(item.reference.storage_uri, item.reference)
+            if previous.sha256 != item.reference.sha256 or previous.size_bytes != item.reference.size_bytes:
+                raise ValueError("Backup closure contains conflicting model object identities")
         return self
 
 
@@ -93,6 +121,45 @@ def _ids_for_session(cur, table: str, session_id: str) -> tuple[str, ...]:
     cur.execute(sql.SQL("SELECT id FROM {} WHERE session_id=%s ORDER BY id").format(sql.Identifier(table)),
         (session_id,))
     return tuple(str(row["id"]) for row in cur.fetchall())
+
+
+def _model_evidence_objects(cur, settings, binding_id: str) -> tuple[FrameworkBackupObjectReference, ...]:
+    base = _table_name(settings.database.postgres_agent_task_table)
+    references = []
+
+    def append(attempt_id, origin, source_id, reference):
+        if reference is not None:
+            references.append(FrameworkBackupObjectReference(binding_id=binding_id,
+                attempt_id=attempt_id, origin=origin, source_id=source_id, reference=reference))
+
+    calls = _table_name(base + "_model_call")
+    if _table_exists(cur, calls):
+        cur.execute(sql.SQL("SELECT attempt_id,record FROM {} WHERE binding_id=%s ORDER BY attempt_id")
+            .format(sql.Identifier(calls)), (binding_id,))
+        for row in cur.fetchall():
+            call = FrameworkModelCallRecord.model_validate(row["record"])
+            if call.binding_id != binding_id or call.intent.attempt_id != str(row["attempt_id"]):
+                raise BackupClosureError("Model call object reference has a changed ledger identity")
+            append(call.intent.attempt_id, "call_request", None, call.request)
+            for item in call.response_observations:
+                append(call.intent.attempt_id, "response_observation", item.observation_id, item.response)
+            for item in call.wire_observations:
+                append(call.intent.attempt_id, "wire_request", item.observation_id, item.request)
+                append(call.intent.attempt_id, "wire_response", item.observation_id, item.response)
+
+    uploads = _table_name(base + "_model_upload")
+    if _table_exists(cur, uploads):
+        cur.execute(sql.SQL("SELECT attempt_id,upload_id,record FROM {} WHERE binding_id=%s ORDER BY attempt_id,upload_id")
+            .format(sql.Identifier(uploads)), (binding_id,))
+        for row in cur.fetchall():
+            upload = FrameworkModelEvidenceUpload.model_validate(row["record"])
+            if (upload.binding_id != binding_id or upload.intent.attempt_id != str(row["attempt_id"])
+                or upload.upload_id != str(row["upload_id"])):
+                raise BackupClosureError("Model upload object reference has a changed journal identity")
+            append(upload.intent.attempt_id, "upload_target", upload.upload_id, upload.target)
+
+    return tuple(sorted(references, key=lambda item: (item.attempt_id, item.origin, item.source_id or "",
+        item.reference.storage_uri)))
 
 
 def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: Mapping[str, Any]) -> FrameworkBackupClosure:
@@ -191,6 +258,8 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
                 for label, table in optional.items():
                     identities[label] = _ids_for_session(cur, table, source.binding.session_id) if _table_exists(cur, table) else ()
 
+                model_objects = _model_evidence_objects(cur, settings, source.binding.binding_id)
+
                 links = f"{task_table}_interrupt"
                 if _table_exists(cur, links):
                     cur.execute(sql.SQL("SELECT link.approval_id FROM {} link JOIN {} approval "
@@ -223,6 +292,7 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
                     checkpoint_blob_keys=blob_keys,
                     checkpoint_write_keys=write_keys,
                     application_identities=identities,
+                    model_evidence_objects=model_objects,
                 )
                 assert_backup_closure_complete(closure)
                 LOGGER.info("framework_backup_closure_captured", extra={
@@ -234,6 +304,8 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
                     "application_identity_counts": {
                         name: len(values) for name, values in closure.application_identities.items()
                     },
+                    "model_evidence_object_reference_count": len(closure.model_evidence_objects),
+                    "model_evidence_object_count": len({item.reference.storage_uri for item in closure.model_evidence_objects}),
                 })
                 connection.commit()
                 return closure

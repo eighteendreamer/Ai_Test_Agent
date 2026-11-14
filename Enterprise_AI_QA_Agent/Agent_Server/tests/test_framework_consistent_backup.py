@@ -1,14 +1,31 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
+import pytest_asyncio
 from langgraph.checkpoint.base import empty_checkpoint
 
 from src.schemas.session import ToolApprovalRequest
+from src.infrastructure.postgres_runtime import postgres_connect
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness, config, start
+
+
+@pytest_asyncio.fixture
+async def model_reference_harness(checkpoint_harness):
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+
+    h = checkpoint_harness
+    h.calls = PostgresFrameworkModelCalls(h.settings)
+    await h.calls.initialize()
+    try:
+        yield h
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            for table in (h.calls.uploads_table, h.calls.calls_table, h.calls.budgets_table):
+                cur.execute(f"DROP TABLE IF EXISTS {table}")
 
 
 def test_final_checkpoint_only_snapshot_is_rejected_before_restore():
@@ -81,6 +98,130 @@ async def test_live_capture_keeps_approval_and_delta_ancestor_closure(checkpoint
     assert approval.id in closure.application_identities["approval"]
     assert closure.application_identities["task"] == (h.owner.id,)
     assert h.owner.attempt_id in closure.application_identities["attempt"]
+
+
+@pytest.mark.asyncio
+async def test_live_capture_includes_every_model_evidence_object_reference(model_reference_harness, tmp_path):
+    import hashlib
+    import json
+    import zipfile
+
+    from src.schemas.framework_model_call import (
+        FrameworkModelBudget, FrameworkModelCallIntent, FrameworkModelObject, model_evidence_prefix,
+    )
+    from src.runtime.framework_consistent_backup import capture_backup_closure
+    from src.runtime.framework_object_backup import backup_framework_objects, restore_framework_objects
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    h = model_reference_harness
+    await start(h)
+    await h.calls.freeze(h.owner.runtime_owner, FrameworkModelBudget(
+        max_calls=8, max_tokens=10_000, deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        model_config_fingerprints={"primary": h.binding.model_config_fingerprint}))
+
+    def reference(name: str, content: bytes) -> FrameworkModelObject:
+        return FrameworkModelObject(storage_uri=f"rustfs://closure-test/{name}",
+            sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+
+    request, response = reference("request.json", b"request"), reference("response.json", b"response")
+    wire_request, wire_response = reference("wire-request.bin", b"wire-request"), reference("wire-response.bin", b"wire-response")
+    intent = FrameworkModelCallIntent(position_version=1, attempt_id="closure-attempt",
+        logical_call_id="closure-call", branch_id="root", purpose="agent", model_key="primary",
+        model_config_fingerprint=h.binding.model_config_fingerprint, transport="openai_chat_completions",
+        request_sha256=request.sha256, reserved_input_tokens=0, reserved_output_tokens=1)
+    await h.calls.prepare_initial(h.owner.runtime_owner, intent, request=request)
+    assert (await h.calls.start(h.owner.runtime_owner, intent.attempt_id))[1]
+    response_record = await h.calls.append_response_observation(h.owner.runtime_owner, intent.attempt_id,
+        response=response, response_kind="model_invocation_result")
+    wire_record = await h.calls.append_wire_observation(h.owner.runtime_owner, intent.attempt_id,
+        observation={"request": wire_request, "response": wire_response, "attempt_sequence": 1,
+            "response_status_code": 200, "response_complete": True})
+
+    upload_id = uuid4().hex
+    upload_content = b"pending-upload"
+    upload = FrameworkModelObject(storage_uri=f"rustfs://{h.settings.storage.rustfs_bucket}/"
+        + model_evidence_prefix(h.binding.binding_id, intent.attempt_id, upload_id) + "/response.json",
+        sha256=hashlib.sha256(upload_content).hexdigest(), size_bytes=len(upload_content))
+    await h.calls.prepare_evidence_upload(h.owner.runtime_owner, intent, upload_id=upload_id,
+        stage="response", target=upload)
+
+    async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+        root_config = await saver.aput(config(h), empty_checkpoint(), {"source": "loop", "step": 0}, {})
+        checkpoint = await saver.aget_tuple(root_config)
+    source = RuntimeCheckpointSource.model_validate(h.owner.runtime_owner.model_dump(exclude={"owner_token"}))
+    closure = await capture_backup_closure(h.settings, source=source, checkpoint_config=checkpoint.config)
+    observed = {(item.attempt_id, item.origin, item.source_id, item.reference) for item in
+        closure.model_evidence_objects}
+    expected = {
+        (intent.attempt_id, "call_request", None, request),
+        (intent.attempt_id, "response_observation", response_record.observation_id, response),
+        (intent.attempt_id, "wire_request", wire_record.observation_id, wire_request),
+        (intent.attempt_id, "wire_response", wire_record.observation_id, wire_response),
+        (intent.attempt_id, "upload_target", upload_id, upload),
+    }
+    assert observed == expected
+    assert len(closure.model_evidence_objects) == 5
+
+    object_bytes = {
+        request.storage_uri: (b"request", "application/octet-stream"),
+        response.storage_uri: (b"response", "application/octet-stream"),
+        wire_request.storage_uri: (b"wire-request", "application/octet-stream"),
+        wire_response.storage_uri: (b"wire-response", "application/octet-stream"),
+        upload.storage_uri: (upload_content, "application/octet-stream"),
+    }
+
+    class ObjectStorage:
+        def __init__(self, values):
+            self.values = dict(values)
+
+        async def read_object_uri(self, uri):
+            content, content_type = self.values[uri]
+            return {"content": content, "content_type": content_type}
+
+        async def restore_object_uri_if_absent(self, uri, *, content, content_type):
+            if uri in self.values:
+                return False
+            self.values[uri] = (content, content_type)
+            return True
+
+    object_storage = ObjectStorage(object_bytes)
+    archive_path = tmp_path / "model-evidence-closure.zip"
+    archive_reference = await backup_framework_objects(
+        object_storage,
+        (item.reference for item in closure.model_evidence_objects),
+        archive_path,
+    )
+    with zipfile.ZipFile(archive_path) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    assert {
+        (item["storage_uri"], item["sha256"], item["size_bytes"])
+        for item in manifest["objects"]
+    } == {(item.reference.storage_uri, item.reference.sha256, item.reference.size_bytes)
+        for item in closure.model_evidence_objects}
+
+    object_storage.values.clear()
+    assert await restore_framework_objects(object_storage, archive_path, archive_reference) == {
+        "created": 5, "existing": 0,
+    }
+    assert object_storage.values == object_bytes
+
+
+def test_backup_closure_rejects_conflicting_object_bytes_for_the_same_uri():
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure, FrameworkBackupObjectReference
+    from src.schemas.framework_model_call import FrameworkModelObject
+
+    uri = "rustfs://closure-test/shared-response.bin"
+    common = dict(binding_id="binding", attempt_id="attempt", reference=FrameworkModelObject(
+        storage_uri=uri, sha256="a" * 64, size_bytes=1))
+    with pytest.raises(ValueError, match="conflicting model object identities"):
+        FrameworkBackupClosure(binding_fingerprint="b" * 64, session_id="session", thread_id="turn",
+            checkpoint_schema="checkpoint_schema", latest_checkpoint_id="checkpoint",
+            checkpoint_ids=("checkpoint",), application_identities={"session": ("session",),
+                "task": ("task",), "attempt": ("attempt",)}, model_evidence_objects=(
+                    FrameworkBackupObjectReference(origin="call_request", **common),
+                    FrameworkBackupObjectReference(origin="upload_target", **{
+                        **common, "reference": FrameworkModelObject(storage_uri=uri, sha256="c" * 64, size_bytes=1)}),
+                ))
 
 
 @pytest.mark.asyncio
