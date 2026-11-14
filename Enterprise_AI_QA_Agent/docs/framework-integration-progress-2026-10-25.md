@@ -15539,3 +15539,20 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 ### §315 提交后闭环
 
 本步相关10个文件已提交`2cd1614c0`（`【test】验证代码审查真实独立CLI闭环`）。提交前精确暂存、cached diff-check和排除v3草稿／`.codex-logs`已核对；提交后工作区仅保留这两类既有未提交内容。`quality-api-case0-green.xml`与`quality-api-case1-green.xml`对应提交前同一源码快照，各1 passed；`storage-config-green.xml`为5 passed，静态compileall／pip check／diff-check亦对应。实际E3样本、DB2、RustFS随机桶和8个对象清理均已留证；没有推送、建PR、启停服务或新增付费调用。完整D质量基线、真实供应商质量、其它模式E3、H12备份恢复与E4仍待，goal继续active。
+
+## 316. D／§12.2：既有代码审查生产 CLI 的 complete／asset_gap 恢复回归
+
+§315提交后继续复用同一项目 Settings、RustFS 9000 和空DB2，未改生产锁／租约／恢复实现。先collect确认`test_code_review_execution_cli.py`共有7个边界，再只运行`complete`与`asset_gap`两个独立进程样本，验证配置入口改动没有削弱既有领域 Runner。
+
+实测命令（Agent_Server，`RUN_LIVE_EXECUTION_CLI_TESTS=1`、`QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2`）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_execution_cli.py::test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli[complete] -q -rs --tb=short --junitxml=.codex-logs/d318/code-review-complete.xml
+# 1 passed／138.38秒／exit0
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_execution_cli.py::test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli[asset_gap] -q -rs --tb=short --junitxml=.codex-logs/d318/code-review-asset-gap.xml
+# 1 passed／225.57秒／exit0
+```
+
+`complete`覆盖正式API／Agent v2 Worker、两次真实模型请求、真实RustFS对象读回、终态重放及无额外模型调用；`asset_gap`覆盖应用结果资产缺窗、独立recovery-finalizer、原生产者身份／账本／事件不变及终态重放。两项均无skip／deselect。既有fixture在空DB2分别留下4／5个`qa:*`键；核对运行前DB2为空、唯一随机stream／session事件／cleanup stream及本次全局测试键后，按归属删除，DB2回到0；这暴露出既有通用fixture不会自动清理quota／fencing／session事件，后续测试继续采用外部归属核对，不直接改生产服务。
+
+映射：v4 D／§12.2 → §316 → 既有代码审查生产CLI正常完成与资产缺窗恢复 → collect 7边界，complete／asset_gap各1绿，Redis归属清理 → 待本节记录commit。其余after_asset／after_snapshot／final_transaction／projected／snapshot_second_loss、流式／followup恢复仍待单独运行；本步不宣称完整D或全系统完成。
