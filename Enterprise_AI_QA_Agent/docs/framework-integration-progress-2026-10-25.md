@@ -15654,3 +15654,16 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 失败后只清理本轮空DB2中可归属的3个`qa:*`键并确认回零；未清空DB0、未启停服务、未调用真实供应商。失败时可用内存约2GiB以上；锁等待和lease失效是直接日志事实。下一步先沿`case_approval`历史读取→结算→RunItem续租调用链补最小真实失败测试，查明为何已完成3个ToolJob／Verification仍持续读取历史原件，再修复统一事务／监控生命周期；不能通过延长lease或重试掩盖。
 
 映射：v4 C／§12.2、§13.3 → §323 → 正式API测试模式真实API／领域Runner／审批／Assessment／结果入库 → collect 3边界，live complete真实红，失败根因与资源清理留证 → `settlement_rollback`、`stop_before_admission`、修复后complete、完整C矩阵及真实供应商／目标质量仍待；goal active。
+
+## 324. C／§12.1、§13.3：formal 红测后的结算契约定向回归
+
+续接§323红测，不修改生产代码或延长任何租约；用既有结算内核的最小受影响消费方做定向回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_settlement.py::test_original_assessment_settles_result_item_attempt_totals_and_task_once tests/test_controlled_case_settlement.py::test_leases_rechecked_after_source_reads_before_any_terminal_write tests/test_controlled_case_settlement.py::test_real_run_lock_wait_cannot_spend_a_pre_wait_lease -q -rs --tb=short --junitxml=.codex-logs/d318/settlement-contracts.xml
+# 5 passed／59.25秒／exit0，无skip／deselect
+```
+
+实际覆盖原Assessment→Result／RunItem／Attempt一次性结算、case／agent两种租约读后重新核验，以及真实PostgreSQL Run锁等待不得消耗等待前租约；DB2运行前后为空。它证明既有结算局部契约，不证明formal三审批长链已完成。下一步必须围绕`case_approval`历史原件读取持续时间、owner row lock contention与RunItem heartbeat交互补最小失败测试，再修统一事务／monitor生命周期；不得简单提高lease或重试。
+
+映射：v4 C／§12.1、§13.3 → §324 → formal红测后的结算局部契约回归 → 5项定向PG／Redis测试绿、资源无残留 → 待formal长审批根因修复与完整C矩阵；`settlement_rollback`、`stop_before_admission`、真实供应商／目标质量及其它v4出口仍待，goal active。

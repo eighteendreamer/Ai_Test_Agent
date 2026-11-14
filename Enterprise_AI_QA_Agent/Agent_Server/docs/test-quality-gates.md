@@ -145,6 +145,10 @@ RustFS／DB2 夹具，测试结束后需核对并清理本次唯一 `qa:*` 键�
 API 测试模式的正式 `case_execute` CLI 另有独立边界，包含 TestRun／RunItem／审批／
 Assessment／领域 API Runner，不能由代码审查 capture 证据替代。
 
+本轮 formal `complete` 的真实红测已保留在实施记录 §323；既有结算契约的三个选定
+PG／Redis 测试另行通过，说明“原 Assessment 原件结算、读后重新核租约、真实 Run 锁等待
+不能消耗 pre-wait lease”局部内核仍满足既有契约，但不能覆盖 formal 多审批长链的失败。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。
