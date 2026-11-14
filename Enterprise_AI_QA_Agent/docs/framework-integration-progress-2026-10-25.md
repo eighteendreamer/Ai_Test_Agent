@@ -16240,3 +16240,11 @@ P0状态仍为**诊断增强已实现、待提交；根因未定**。旧失败�
 ### §339 提交后闭环
 
 两份相关文件已提交`7f2a85947`（`【test】验证自然过期租约拒绝分类`）。提交后在Agent_Server使用Agent Python与真实Redis DB2重跑自然TTL用例，**1 passed／7.99秒／exit0**；测试及progress文件统一LF后与HEAD blob hash一致，提交diff check通过。该结果证明当前HEAD测试里的自然过期分类，不提供§333原失败的旧时点遥测。工作区仍只有原v3草稿修改和私有日志，未推送；P0根因保持未定，goal继续active。
+
+## 340. P0：继续现有环境诊断，denied 强杀节点在可用内存约 2 GiB 时未复现（2026-11-15）
+
+按用户选择继续当前环境诊断，不关闭其它应用、不施加内存压力。修改前复核 HEAD `3eba9c6ec`、§337–§339记录及原失败证据；本节追加新的现场结果，不覆盖原来`since_resource_renew_seconds=3.343`、`monitor_seconds=3.484`的失败。
+
+复用`tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]`，Agent Python、真实本地PostgreSQL和Redis DB2、3秒资源租约，`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`、`-s`保留Worker日志，JUnit原件为`.codex-logs/p0-current-env-diagnostic.xml`。结果**1 passed／52.51秒／exit0，无skip**；XML为1 test／0 failures／0 errors／0 skipped。独立主机采样覆盖测试执行中段，可用物理内存约2.01–2.23 GiB。XML中`resource_lease_renew_lost`、`agent_task_resource_renew_failed`、`lease_renew_reason`和`lease_renew_operation_seconds`均为0次。
+
+该结果表明本次测试全链路成功，但没有触发待诊断分支。当前资源曲线仍未达到旧失败观测的0.54–0.56 GiB，不能证明或排除内存压力，也不能把多次绿测当作根因。P0仍待在自然发生的相同失败中取得续租原因、距上次成功续租间隔与单次Redis EVAL耗时；不再连续重复同一绿测。映射：v4 P0／§15 → §340 → 原 denied 独立Worker强杀节点及Redis续租遥测 → 本轮1项真实服务／进程测试通过但失租未复现 → P0根因与依赖它的A2-2终态扩展保持未完成；本节提交只保存现场证据，不代表P0修复或全系统完成。
