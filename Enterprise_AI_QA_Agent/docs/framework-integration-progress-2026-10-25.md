@@ -15582,3 +15582,18 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 样本通过独立API／Worker和受控本机HTTP，校验中断边界的provider原生前缀、持久事件、终态重放及无重复请求／副作用。运行前DB2为空，结束后仅有本次唯一stream、session事件、quota、fencing共4个键；逐项核对归属后删除并确认DB2回零。`complete`／`interrupt`已绿，`queued_followup`／`interrupting_followup`仍待，不能把本节称完整流式或完整D完成。
 
 映射：v4 D／§12.2、§13.3 → §318 → 中断后的流式原生前缀和终态不变量 → 1个interrupt独立E3回归绿、资源归属清理 → 待本节记录commit；其余stream follow-up、恢复窗口、真实供应商与E4仍待，goal active。
+
+## 319. D／§12.2、§13.3：代码审查 queued／interrupting follow-up 回归
+
+续接`29baa1089`，完成stream矩阵剩余两个边界，仍复用现有RustFS 9000和空DB2，不修改生产实现。实测命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_stream_cli.py::test_code_review_provider_prefix_is_persisted_and_replayed_before_completion[queued_followup] -q -rs --tb=short --junitxml=.codex-logs/d318/code-review-stream-queued-followup.xml
+# 1 passed／193.45秒／exit0，无skip／deselect
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_stream_cli.py::test_code_review_provider_prefix_is_persisted_and_replayed_before_completion[interrupting_followup] -q -rs --tb=short --junitxml=.codex-logs/d318/code-review-stream-interrupting-followup.xml
+# 1 passed／230.36秒／exit0，无skip／deselect
+```
+
+两项均通过正式API／独立Worker／受控HTTP，验证排队后续输入、中断期间后续输入、原生provider前缀／消息谱系、终态重放及无重复模型／工具副作用。每次运行前DB2为空，结束分别核对并删除4个本次唯一`qa:*`键后回零。至此该stream文件4个已收集边界均各有独立通过证据；真实供应商流、其它模式、完整E3/E4仍待。
+
+映射：v4 D／§12.2、§13.3 → §319 → 代码审查流式排队／中断后续输入的唯一谱系与终态 → queued_followup、interrupting_followup各1个独立E3回归绿，资源归属清理 → 待本节记录commit；goal active。
