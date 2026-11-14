@@ -60,6 +60,11 @@ reference 记录数据库／服务器版本、snapshot ID、归档字节摘要�
 当前通过样本是官方框架、真实隔离 PG／Redis、受控模型／工具和新进程只读检查，
 尚不代表正式 RunItem／对象资产组合恢复、双制品部署或完整 H12／E4 已验收。
 
+正式 RunItem 的后续验证见 `test_controlled_case_execution_cli.py[database_restore]`
+与实施记录 §331：停止本轮原 API／Worker 进程、恢复 PostgreSQL 后，新进程继续原审批，
+同时核验保留在原 RustFS 的请求／响应对象和原 Redis 投递。该测试不新增恢复调度或
+生产路由；MySQL／Redis／RustFS 自身的备份恢复仍须另验，不能据此启用生产目标。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

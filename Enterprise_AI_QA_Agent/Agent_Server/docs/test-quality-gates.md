@@ -28,6 +28,40 @@ $env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
 也未建立生产保留期／备份位置／RPO／RTO或双制品切换证明；这些仍是 H12／E4 独立出口。
 完整消费者的命令、环境、失败与当前结果以实施记录末节为准。
 
+### 正式 RunItem 在待审批点恢复数据库
+
+`test_controlled_case_execution_cli.py` 的 `database_restore` 边界复用正式项目／固定用例／
+冻结套件／RunItem／审批 API、TestRun Worker 和 Agent v2 Worker。前两项 POST／GET
+已产生效果、第三项 DELETE 待审批时，停止原 API 和所有本轮 Worker，经同一官方
+`framework_postgres_backup` 入口归档，再恢复到本轮新建的空数据库。原 Redis DB2 的
+队列／PEL、MySQL 配置表、RustFS 对象及已验证的当前源码制品保留原地址。
+
+恢复前后核对全部用户表的行数／摘要、原 Session 持久行及完整公开读模型、
+Run／RunItem、Task、原生 checkpoint／blobs／writes、snapshot 和模型账本。
+公开读模型仅单独处理每次读取生成的 `observed_at`，持久 Session 行另做严格摘要比较；
+messages 及其它原生材料不排除。恢复本身不得新增模型／领域 HTTP 调用；
+既有 12 个模型／wire 请求响应对象逐字节核验后，再经原审批与 Worker 执行剩余操作。
+最终仍要求单一 passed 结果、POST／GET／DELETE 各一次、五次模型请求和 16 个模型对象，
+重复投递不得新增调用或改变原终态。目标消费期间原库冻结，关闭本轮进程且连接归零后，
+只清理本轮创建的目标库。
+
+```powershell
+# Agent_Server；复用获准的现有服务，不创建容器；不向真实模型供应商请求。
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_execution_cli.py tests/test_framework_postgres_backup.py tests/test_framework_consistent_backup.py -q -rs --tb=short
+```
+
+这是 PostgreSQL 恢复后对保留外部资源的正式消费验收。真实数据库／对象服务、官方
+框架／SDK、独立 API／Worker 和领域 API Runner 实际运行；模型及业务目标为本机受控
+HTTP 服务，制品由当前源码的临时 Git 快照构建。它不证明 MySQL／Redis／RustFS 自身恢复、
+外部目标／真实供应商质量、独立安装制品、双制品切换、RPO／RTO或完整 H12／E4。
+
 ## 代码审查冻结问题集评分（v4 D／§13.4，实施记录 §313）
 
 `scripts/code_review_quality_gate.py` 是离线评分入口，不调用模型或启动服务。

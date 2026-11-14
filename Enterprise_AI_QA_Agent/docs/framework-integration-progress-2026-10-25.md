@@ -2,6 +2,8 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
+最新续接入口：§331（2026-11-14），从§329–330已提交的单PG恢复能力延伸到正式API／独立Worker消费原RunItem；以下§313及更早页首快照保留为历史，不代替末节的实际结果。整体v4目标仍active。
+
 **当前子步（2026-11-14，§313）：§311合法UTF-8跨采样边界修复已提交9f56fe39c，309消费者通过；§312固定版官方saver六能力66断言及缺Delta负对照已提交6b96c201e，23消费者通过，H12备份／部署仍待。§313建立本项目真实历史问题对与独立裁决的离线评分入口，先红后绿并保留输入／脚本身份；最终35项专项及四完整消费者154项、12文件hash与限界资源审计通过，六文件已提交76021ba3d且提交后12文件对照通过。该分数入口尚未接正式API／CLI capture，没有真实模型质量分数，实际命令、失败与剩余出口见末节。P0的messages根因仍以§54／§295实际证据为准；A2、B/C、正式用例及资源已有实现见各后续记录，不能凭下方旧快照判为从零待实现。完整v4与H01–H12／E3/E4范围不缩减，整体goal active。**
 
 **历史页首快照（截至§221，原结果保留）：§219 正式后继状态材料仍为未提交草稿，44项专项通过，但33文件消费者回归实际3 failed／1699 passed。§221 带实际formatter的三文件诊断再现1 failed／195 passed／1 setup error：原Worker事件序号3→4，时间倒退76.757毫秒；另有正式RunItem租约失效，尚无同源证据。写入侧有界取证未复现，不能据定点绿色关闭风险；本步仅补租约拒绝原始到期值诊断，不改校验／时间／租约。§219仍为pre-repark，不释放B、不让A领取；重新停车、完整多步继续、后继结果／唯一结算及独立强杀仍待后续。§215两项账本风险独立保留。完整v4及H01–H12／E3／E4范围不缩减，生产默认关闭，整体goal active。**
@@ -15845,3 +15847,46 @@ $env:PYTHONIOENCODING='utf-8'
 提交后重新运行 `& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_archive.py -q -rs --tb=short --basetemp=.codex-logs/h12-postcommit-release --junitxml=.codex-logs/h12_delivery/postcommit-release.xml`，实际 **44 passed／82.64秒／exit0**，无skip／deselect。原因是该模块直接归档HEAD，新增模块进入新提交后必须验证新的制品快照；这44是独立复验，不与184相加冒充全量。此次源码未再变更，最终HEAD／当前19份hash及v3原hash再核后记录本段；工作区仍只留原v3草稿及私有诊断。
 
 已提交且验证的范围是§329合法Delta审计修正与§330单PG全库归档／空库恢复及原审批消费。首页§313“当前子步”是未随近期章节回填的旧摘要，不能据它忽略§314–330；本段记录该差异，保留原首页与历史结果。正式RunItem／ledger／对象资产及Redis／MySQL／Runner／制品的组合恢复、完整H12／E4、其它模式E3及真实供应商质量仍待，下一goal轮从这些真实出口继续。整体goal active，全项目仍粗估4–8周有效开发与验收，外部等待另计。
+
+## 331. C／F、H12／§14.3：正式 API／独立 Worker 消费恢复后的原 RunItem（2026-11-14）
+
+续接 `c68a80db5`／§329–330，先复核当前代码、§52以来的后续事实及原草稿。Git起点只有原v3草稿和私有诊断；没有回到旧§52描述重做既有审批。范围是正式执行Harness的一个独立恢复边界，不增加生产源码、恢复调度、schema、依赖或默认路由。既有RustFS `127.0.0.1:9000`、Redis `127.0.0.1:6379/2`、PG／MySQL可复用，不需要新容器；只创建本轮唯一PG数据库／配置表与本机受控HTTP服务。既有运行中容器 `bigdata-major` 仅提供匹配服务端的18.6客户端。
+
+参考位置 → 解决的问题 → 采用方式：`test_controlled_case_execution_cli.py`的正式项目→草稿评审→固定版本→冻结套件→RunItem／审批／Worker、`test_execution_worker_cli.isolated_runtime`的进程和资源归属 → §330直接Session样本未证明正式业务消费 → 原测试增加`database_restore`边界，不另建简化执行链。`framework_postgres_backup`及`test_framework_postgres_backup.database_rows` → 防止手挑行漏原件 → 新测试helper `tests/framework_backup_trial.py`复用官方全库snapshot／空库restore，并核全部用户表。`项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html`轨迹与重复动作度量 → 仅终态字段不足证明恢复 → 原模型调用轨迹、真实领域HTTP效果次数及重复投递断言全部保留。
+
+在前两次批准已实际执行POST／GET、第三次DELETE仍等待审批时，核三项completed根模型账本及12个RustFS应用／wire请求响应对象，停止原API；所有本轮Worker已退出后才备份。目标库恢复后先比较全部表，再启动连接目标的新API，严格比较Session持久行、原Run／RunItem、Task、snapshot、模型账本和全部原生checkpoint／blobs／writes；公开Session读模型只单独核对读取时生成的`observed_at`，messages及持久原件不排除。继续原审批API和原独立Worker，最终仍核唯一passed结果、3个completed ToolJob、4项根账本／总5次模型请求、16个原模型对象，以及原任务／Run终态重放零新增调用。原MySQL／Redis队列和PEL／RustFS／当前源码制品地址保持，源数据库不能再启动生产者，目标消费后再确认源表摘要不变。
+
+这一步是既有生产实现的验收扩展，首个新测试直接通过，没有为取得红测虚构生产缺陷或修改已通过实现。§329–330有效红／绿与历史失败保留。首次目标 `h12-formal-first.xml` 实际 **1 passed／546.58秒／exit0**，无skip／deselect；87张用户表恢复前后完全一致，源库消费后不变，目标库在关闭本轮进程、无连接后精确移除。恢复本身没有额外模型／工具调用；原12对象和最终16对象逐字节SHA／长度核验，POST／GET／DELETE各一次，终态重放新增模型／效果均0。首轮期间对测试做了后续收尾修改（Redis清理异常也必须关闭restore scope，以及工具fixture前置解析）；首轮结果对应加载前测试SHA `742f9541fa864e506102b1d2f1f2abcabfa41a2791e523ff0aff5d11dc3cbb01`，不能以它替代最终源码的消费者结果。
+
+首轮最终Worker有 `owner_refresh_contended` 和关闭资源后的 `original_execution_identity_changed` 警告，正式结果与全部重放断言通过；不把警告删掉或说成没有争用。未配置embedding沿既有可见`unavailable`路径，不调用付费供应商；本测试不证明embedding质量／外部服务能力。
+
+组合回归第一次在`pytest_sessionstart`、测试收集前因**私有取证脚本**把项目MySQL映射行当元组而退出（`NoSuchColumnError: Could not locate column in row for column '0'`），0项测试执行，不算产品红测。对照现有`SQLAlchemyCursor`契约改用映射值，单独snapshot探针exit0后，再以独立目录／XML启动完整三个模块。错误摘要保留`h12-formal-delivery/probe-first-error.json`，不覆盖为绿色。最终测试、资源／源码审计和commit映射将在本节续记。
+
+v4 C／F、H12／§14.3 → §331 → 正式CLI第四边界、测试数据库迁移／生命周期helper、测试白名单及质量／运维契约 → 首轮1项真实正式恢复已通过、最终消费者待终态 → 尚未提交。范围仅是单PG恢复对**保留外部资源**的消费，MySQL／Redis／RustFS自身恢复、跨存储一致恢复点、保留／清理、角色权限、旧／新独立安装制品、灰度回滚、RPO／RTO及完整H12／E4继续待验；各模式真实供应商／目标质量、性能及其它A3/B/C/D/E/F出口不缩减。整体goal active，全项目仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+### §331 最终消费者、原件与归属审计
+
+最终组合运行已从原handle取得 **15 passed／2089.05秒／exit0**，JUnit `time=2087.950`（计时范围不同，单独保留），无failure／error／skip／deselect。三个完整模块分别为正式CLI四边界4项、全库备份8项、闭包3项；其中`stop_before_admission`的正确业务结果是保持interrupted／未结算、两次重投不建后继，不能把15项测试通过说成所有业务Run都completed。首次单项1绿包含在同一恢复契约内，不与15相加冒充16个不同验收项。
+
+实际命令（Agent_Server；私有probe只读取证并核对前后摘要，不替换测试链路）：
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:PYTHONIOENCODING='utf-8'
+$env:PYTHONPATH="$PWD/.codex-logs/h12-formal-delivery;$PWD;$PWD/tests"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p formal_probe tests/test_controlled_case_execution_cli.py tests/test_framework_postgres_backup.py tests/test_framework_consistent_backup.py -q -rs --tb=short --basetemp=.codex-logs/h12-formal-final2 --junitxml=.codex-logs/h12-formal-delivery/consumers-final.xml
+```
+
+两次正式恢复样本均有87张用户表，待审批时原生7个checkpoint、12个blob、17个pending write及10个migration行严格一致；3项原根账本／12对象在恢复期间不变，目标完成后4项根账本／16对象、总5次模型请求／3次领域HTTP效果均精确核验。该受控正式样本普通Session snapshot表为0行，不能把空表比较当作非空Session snapshot恢复；非空原生checkpoint、消息／阶段／审批／模型原件及正式业务结果才是本步现场材料。`postgres-finally.json`是外层fixture对冻结**源库**的取证，仍等待审批且无最终结果符合预期；目标的结果与最终表摘要在`formal-cli-evidence.json`及`database-restore-evidence.json.final_restored_tables`，不混淆源／目标。每次恢复均确认原库消费后不变、目标进程关闭且连接为0后移除唯一新库。
+
+独立终态审计 `h12-formal-delivery/delivery-audit.json` 解析XML及首次／四边界共5份现场样本，核21份受测产品／测试SHA不变；共享PG所查schema／public表索引函数及五类资源表行摘要不变，MySQL表清单前后相同，`up_execution_cli_%`／`up_formal_restore_%`／`up_h12_%`测试库均无残留。56个选取的DB0键摘要不变；DB2从本步前原3键加首次已证明的热键共4键，到组合后8键，最后对本步5个Session逐一用本轮ToolJob的run_id／session_id证明归属，只删除其精确`qa:session:<id>:events`键，原3键全部保留。真实领取会推进全局fencing计数，不声称整个Redis字节不变；没有flush、通配删除或清理未知资源。未扫描所有服务数据，也不把该限界审计扩展成全站无变化证明。
+
+当前源码 `compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`均实际通过；`ruff`／`mypy`现场确认未安装，未运行。进程只读检查无pytest／本轮API／Worker残留。原v3草稿SHA仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`；归档、原始模型／命令流、故障XML、私有probe和审计均不提交。
+
+最终映射：v4 C／F、H12／§14.3 → §331 → 正式CLI恢复边界＋helper、测试白名单及运维／质量契约 → 首次1绿、最终15绿／21hash／限界资源清理 → 待本节所列六文件精确提交。生产源码无变化，本步没有新增生产缺陷修复或授权生产切换；跨存储自身恢复、已完成结果／历史制品保留及新旧制品切换、完整H12／E4、逐模式真实质量与性能仍按v4保留。整体goal active，下一步继续这些剩余恢复／部署出口，全项目粗估仍4–8周有效开发与验收，环境／授权等待另计。

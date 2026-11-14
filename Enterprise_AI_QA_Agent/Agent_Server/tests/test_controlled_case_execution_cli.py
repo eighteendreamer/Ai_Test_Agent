@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from copy import deepcopy
+from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -38,6 +39,7 @@ from tests.test_execution_worker_cli import (
     wait_api,
 )
 from tests.test_framework_release_binding import current_source_release
+from tests.test_framework_postgres_backup import postgres_commands
 from tests.test_code_review_execution_cli import (
     kill_review_at_gate, review_sql_gate, wait_review_expiry, wait_review_gate,
 )
@@ -50,12 +52,13 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission"])
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission", "database_restore"])
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
-    tmp_path, current_source_release, boundary,
+    tmp_path, current_source_release, boundary, request,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "isolated Redis must be supplied by the test environment"
+    restore_commands = request.getfixturevalue("postgres_commands") if boundary == "database_restore" else None
 
     async with controlled_http(tmp_path, planning_model=True) as (business, model_calls, effects, orders, actual_id, model_errors):
         async with isolated_runtime(tmp_path, redis_url=redis_url) as (
@@ -116,6 +119,8 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                 socket_timeout_seconds=1,
             )
             await v2_queue.connect()
+            restore_stack = AsyncExitStack()
+            restore_evidence = None
             try:
                 async with httpx.AsyncClient(
                     base_url=f"http://127.0.0.1:{api_port}/api/v1", timeout=60,
@@ -147,7 +152,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         finally:
                             await probe.aclose()
 
-                    async def verify_model_objects(ledger):
+                    async def verify_model_objects(ledger, *, expected_count=16):
                         verified = {}
                         retained_objects = tmp_path / "verified-model-objects"
                         retained_objects.mkdir(exist_ok=True)
@@ -166,7 +171,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 assert len(raw) == reference.size_bytes and hashlib.sha256(raw).hexdigest() == reference.sha256
                                 (retained_objects / reference.sha256).write_bytes(raw)
                                 verified[reference.storage_uri] = reference.model_dump(mode="json")
-                        assert len(verified) == 16
+                        assert len(verified) == expected_count
                         return verified
 
                     project = await post("/projects", {
@@ -314,6 +319,35 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             detail = await get("/runs/" + run_id)
                         waiting = next((row for row in detail["items"] if row["status"] == "waiting_approval"), None)
                         if waiting is not None:
+                            if boundary == "database_restore" and restore_evidence is None and len(approved_ids) == 2:
+                                from tests.framework_backup_trial import restored_formal_database
+
+                                assert [method for method, _ in effects] == ["POST", "GET"]
+                                assert len(model_calls) == 4
+                                persisted = original_rows()
+                                assert len(persisted["model_ledger"]) == 3
+                                assert all(row["phase"] == "completed" for row in persisted["model_ledger"])
+                                old_objects = await verify_model_objects(persisted["model_ledger"], expected_count=12)
+                                old_tasks = task_hashes()
+                                old_session = await get("/sessions/" + initial_task["runtime_binding"]["session_id"])
+                                old_session_row = stored_session_sha256()
+                                await processes.stop(api)
+                                restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
+                                    settings, processes, tmp_path, commands=restore_commands))
+                                assert original_rows() == persisted and task_hashes() == old_tasks
+                                assert stored_session_sha256() == old_session_row
+                                api = processes.start("formal-restored-api", *api_args)
+                                await wait_api(client, api)
+                                assert_session_unchanged(await get("/sessions/" + initial_task["runtime_binding"]["session_id"]), old_session)
+                                assert stored_session_sha256() == old_session_row
+                                assert await get("/runs/" + run_id) == detail
+                                assert original_rows() == persisted and task_hashes() == old_tasks
+                                assert await verify_model_objects(persisted["model_ledger"], expected_count=12) == old_objects
+                                assert len(model_calls) == 4 and [method for method, _ in effects] == ["POST", "GET"]
+                                restore_evidence.update(model_calls_at_restore=4, existing_tool_effects=2,
+                                    verified_original_model_objects=list(old_objects.values()),
+                                    run_id=run_id, run_item_id=item["id"], session_id=initial_task["runtime_binding"]["session_id"],
+                                    original_tasks_sha256=old_tasks, original_session_sha256=old_session_row)
                             approved = await post("/run-items/" + waiting["id"] + "/approval", {
                                 "approval_id": waiting["approval_id"],
                                 "decision": "approved",
@@ -439,6 +473,8 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             break
                         await asyncio.sleep(1.1)
                     assert completed is not None, await get("/runs/" + run_id)
+                    if boundary == "database_restore":
+                        assert restore_evidence is not None, "The formal restore window was not exercised"
                     assert completed["run"]["status"] == "completed", completed
                     assert completed["items"][0]["status"] == "passed", completed
                     assert len(completed["results"]) == 1
@@ -548,6 +584,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                     (tmp_path / "formal-cli-evidence.json").write_text(json.dumps({
                         "scope": "production API + TestRun Worker CLI + Agent v2 Worker CLI; isolated PostgreSQL/MySQL/RustFS/Redis; local synthetic model and business HTTP",
                         "boundary": boundary,
+                        "database_restore": restore_evidence,
                         "lost_task_id": lost_task_id,
                         "lost_producer_identity_sha256": lost_identity,
                         "terminal_tasks_sha256": terminal_tasks,
@@ -565,12 +602,15 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         "terminal_replay_additional_effects": 0,
                     }, ensure_ascii=False, indent=2), encoding="utf-8")
             finally:
-                await v2_queue.close()
-                cleanup = Redis.from_url(settings.database.redis_url)
                 try:
-                    await cleanup.delete(
-                        settings.orchestration.agent_task_v2_stream,
-                        settings.orchestration.agent_task_v2_stream + ":dead_letter",
-                    )
+                    await v2_queue.close()
+                    cleanup = Redis.from_url(settings.database.redis_url)
+                    try:
+                        await cleanup.delete(
+                            settings.orchestration.agent_task_v2_stream,
+                            settings.orchestration.agent_task_v2_stream + ":dead_letter",
+                        )
+                    finally:
+                        await cleanup.aclose()
                 finally:
-                    await cleanup.aclose()
+                    await restore_stack.aclose()
