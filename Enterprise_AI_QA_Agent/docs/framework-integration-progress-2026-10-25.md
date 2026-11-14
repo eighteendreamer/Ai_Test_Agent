@@ -16318,3 +16318,7 @@ TDD：新增目标在存储替身上禁止任何对象读取，并分别保留�
 TDD 与验证：CLI 红测先运行，`.codex-logs/h12-artifact-cli-red2.xml`为**4 failed／1.48秒**：解析器拒绝新子命令，直接执行则落入restore分支读取不存在的reference；新增用例未放宽。实现后`tests/test_framework_object_backup.py`为**12 passed、2 skipped／2.88秒**；2个skip是文件中要求启用现有RustFS服务的测试。新 CLI 端到端另在现有RustFS上运行`test_real_rustfs_tool_artifact_cli_dumps_and_restores_closure`，**1 passed／4.28秒／exit0**：子进程读取闭包、用真实bucket归档、写reference、经原`restore`命令恢复并比对字节；测试只创建和清理随机对象键，不创建bucket或启动服务。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过；CLI没有新增依赖。
 
 映射：v4 H12／§14.3 → §344 → `src/cli/framework_object_backup.py`、CLI／RustFS 测试 → 4项CLI红测、对象备份模块12通过／2个受门控skip、真实RustFS CLI往返1通过 → 已能从已有闭包文件经CLI归档并恢复RustFS对象；仍待 CLI capture 命令、PG dump与closure/object archive统一恢复点、完整会话审批恢复、非RustFS本地文件与零字节对象、生产保留期和双制品演练。H12/E4不因此标记完成；P0根因和A2-2终态扩展仍未解决。本节、CLI和测试为同一逻辑提交，提交后补记commit id。
+
+### §344 提交后闭环
+
+CLI、测试及实施记录已提交`b7de7396a`（`【feat】接入 ToolArtifact 闭包归档 CLI`）。提交后对象备份模块原命令回归为**12 passed／2 skipped／2.85秒／exit0**；其中两个skip按`RUN_LIVE_RUSTFS_TESTS`门控。另在已运行的本机RustFS上重跑新 CLI 子进程闭环，**1 passed／4.21秒／exit0，无skip**，JUnit原件`.codex-logs/h12-artifact-cli-postcommit-rustfs.xml`。`git diff HEAD^ HEAD --check`通过，CLI源码／测试与HEAD一致；提交仅含CLI、测试、实施记录三文件。v3草稿和私有日志仍未暂存，未推送。
