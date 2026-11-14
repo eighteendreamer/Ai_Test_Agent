@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import os
 from uuid import uuid4
 
 import pytest
@@ -157,11 +158,12 @@ async def test_live_capture_includes_tool_artifact_path_references(checkpoint_ha
         )
         closure = await capture_backup_closure(h.settings, source=source, checkpoint_config=checkpoint.config)
 
-        observed = {(item.artifact_id, item.path, item.storage_mode)
+        observed = {(item.artifact_id, item.path, item.storage_mode, item.database_content_available)
             for item in closure.tool_artifact_references}
-        assert observed == {(artifact_id, path, storage_mode) for artifact_id, path, storage_mode, _ in artifacts}
+        assert observed == {(artifact_id, path, storage_mode, bool(content_text))
+            for artifact_id, path, storage_mode, content_text in artifacts}
         assert set(closure.application_identities["tool_artifact"]) == {item[0] for item in artifacts}
-        assert all(set(item.model_dump()) == {"artifact_id", "path", "storage_mode"}
+        assert all(set(item.model_dump()) == {"artifact_id", "path", "storage_mode", "database_content_available"}
             for item in closure.tool_artifact_references)
         incomplete = closure.model_copy(update={
             "tool_artifact_references": closure.tool_artifact_references[:-1],
@@ -171,6 +173,202 @@ async def test_live_capture_includes_tool_artifact_path_references(checkpoint_ha
     finally:
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
+async def test_backup_tool_artifact_objects_archives_rustfs_and_restores_exact_bytes(tmp_path):
+    import hashlib
+    import json
+    import zipfile
+
+    from src.runtime.framework_consistent_backup import (
+        FrameworkBackupArtifactReference,
+        FrameworkBackupClosure,
+        backup_tool_artifact_objects,
+    )
+    from src.runtime.framework_object_backup import restore_framework_objects
+
+    uri = "rustfs://backup-test/session/report.json"
+    content = b"{\"result\":\"verified\"}"
+    refs = (
+        FrameworkBackupArtifactReference(artifact_id="artifact-rustfs", path=uri, storage_mode="path_only",
+            database_content_available=False),
+        FrameworkBackupArtifactReference(artifact_id="artifact-inline", path="inline://artifact",
+            storage_mode="inline_text", database_content_available=True),
+    )
+    closure = FrameworkBackupClosure(binding_fingerprint="b" * 64, session_id="session", thread_id="thread",
+        checkpoint_schema="backup_test", latest_checkpoint_id="checkpoint", checkpoint_ids=("checkpoint",),
+        delta_checkpoint_ids=("checkpoint",), application_identities={"session": ("session",),
+            "task": ("task",), "attempt": ("attempt",), "tool_artifact": tuple(item.artifact_id for item in refs)},
+        tool_artifact_references=refs)
+
+    class ObjectStorage:
+        def __init__(self):
+            self.objects = {uri: (content, "application/json")}
+
+        async def read_object_uri(self, object_uri):
+            return {"content": self.objects[object_uri][0], "content_type": self.objects[object_uri][1]}
+
+        async def restore_object_uri_if_absent(self, object_uri, *, content, content_type):
+            if object_uri in self.objects:
+                return False
+            self.objects[object_uri] = (content, content_type)
+            return True
+
+    storage = ObjectStorage()
+    archive_path = tmp_path / "tool-artifacts.zip"
+    reference = await backup_tool_artifact_objects(storage, closure, archive_path, bucket_name="backup-test")
+
+    assert reference.object_count == 1
+    with zipfile.ZipFile(archive_path) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    assert manifest["objects"] == [{
+        "storage_uri": uri,
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "size_bytes": len(content),
+        "content_type": "application/json",
+    }]
+    storage.objects.clear()
+    assert await restore_framework_objects(storage, archive_path, reference) == {"created": 1, "existing": 0}
+    assert storage.objects[uri] == (content, "application/json")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path,storage_mode,database_content_available", [
+    ("C:/artifacts/report.bin", "path_only", False),
+    ("inline://artifact", "inline_text", False),
+])
+async def test_backup_tool_artifact_objects_rejects_unrestorable_paths(
+    tmp_path, path, storage_mode, database_content_available,
+):
+    from src.runtime.framework_consistent_backup import (
+        BackupClosureError,
+        FrameworkBackupArtifactReference,
+        FrameworkBackupClosure,
+        backup_tool_artifact_objects,
+    )
+
+    artifact = FrameworkBackupArtifactReference(artifact_id="artifact-unrestorable", path=path,
+        storage_mode=storage_mode, database_content_available=database_content_available)
+    closure = FrameworkBackupClosure(binding_fingerprint="b" * 64, session_id="session", thread_id="thread",
+        checkpoint_schema="backup_test", latest_checkpoint_id="checkpoint", checkpoint_ids=("checkpoint",),
+        delta_checkpoint_ids=("checkpoint",), application_identities={"session": ("session",),
+            "task": ("task",), "attempt": ("attempt",), "tool_artifact": (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+    destination = tmp_path / "must-not-exist.zip"
+
+    with pytest.raises(BackupClosureError, match="does not have a restorable object reference"):
+        await backup_tool_artifact_objects(object(), closure, destination, bucket_name="qa-agent")
+
+    assert not destination.exists()
+
+
+@pytest.mark.asyncio
+async def test_backup_tool_artifact_objects_rejects_uri_outside_configured_bucket(tmp_path):
+    from src.runtime.framework_consistent_backup import (
+        BackupClosureError,
+        FrameworkBackupArtifactReference,
+        FrameworkBackupClosure,
+        backup_tool_artifact_objects,
+    )
+
+    artifact = FrameworkBackupArtifactReference(artifact_id="artifact-foreign-bucket",
+        path="rustfs://other-bucket/session/report.bin", storage_mode="path_only",
+        database_content_available=False)
+    closure = FrameworkBackupClosure(binding_fingerprint="b" * 64, session_id="session", thread_id="thread",
+        checkpoint_schema="backup_test", latest_checkpoint_id="checkpoint", checkpoint_ids=("checkpoint",),
+        delta_checkpoint_ids=("checkpoint",), application_identities={"session": ("session",),
+            "task": ("task",), "attempt": ("attempt",), "tool_artifact": (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+    destination = tmp_path / "foreign-bucket-must-not-publish.zip"
+
+    with pytest.raises(BackupClosureError, match="outside the configured backup bucket"):
+        await backup_tool_artifact_objects(object(), closure, destination, bucket_name="qa-agent")
+
+    assert not destination.exists()
+
+
+@pytest.mark.asyncio
+async def test_backup_tool_artifact_objects_rejects_legacy_closure_missing_paths(tmp_path):
+    from src.runtime.framework_consistent_backup import (
+        BackupClosureError,
+        FrameworkBackupClosure,
+        backup_tool_artifact_objects,
+    )
+
+    closure = FrameworkBackupClosure(schema_version=2, binding_fingerprint="b" * 64,
+        session_id="session", thread_id="thread", checkpoint_schema="backup_test",
+        latest_checkpoint_id="checkpoint", checkpoint_ids=("checkpoint",), delta_checkpoint_ids=("checkpoint",),
+        application_identities={"session": ("session",), "task": ("task",), "attempt": ("attempt",),
+            "tool_artifact": ("artifact-legacy",)})
+    destination = tmp_path / "legacy-must-not-publish.zip"
+
+    with pytest.raises(BackupClosureError, match="does not include ToolArtifact paths"):
+        await backup_tool_artifact_objects(object(), closure, destination, bucket_name="qa-agent")
+
+    assert not destination.exists()
+
+
+@pytest.mark.asyncio
+async def test_backup_tool_artifact_objects_does_not_create_empty_archive_for_inline_only():
+    from src.runtime.framework_consistent_backup import (
+        FrameworkBackupArtifactReference,
+        FrameworkBackupClosure,
+        backup_tool_artifact_objects,
+    )
+
+    artifact = FrameworkBackupArtifactReference(artifact_id="artifact-inline", path="inline://artifact",
+        storage_mode="inline_text", database_content_available=True)
+    closure = FrameworkBackupClosure(binding_fingerprint="b" * 64, session_id="session", thread_id="thread",
+        checkpoint_schema="backup_test", latest_checkpoint_id="checkpoint", checkpoint_ids=("checkpoint",),
+        delta_checkpoint_ids=("checkpoint",), application_identities={"session": ("session",),
+            "task": ("task",), "attempt": ("attempt",), "tool_artifact": (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+
+    assert await backup_tool_artifact_objects(object(), closure, "unused.zip", bucket_name="qa-agent") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires the existing authorized RustFS service")
+async def test_live_rustfs_backups_and_restores_tool_artifact_from_captured_path(tmp_path):
+    import os
+
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.core.config import get_settings
+    from src.runtime.framework_consistent_backup import (
+        FrameworkBackupArtifactReference,
+        FrameworkBackupClosure,
+        backup_tool_artifact_objects,
+    )
+    from src.runtime.framework_object_backup import restore_framework_objects
+
+    settings = get_settings().model_copy(deep=True)
+    settings.storage.rustfs_endpoint = os.getenv("QA_LIVE_RUSTFS_ENDPOINT", settings.storage.rustfs_endpoint)
+    service = ArtifactStorageService(settings)
+    artifact_key = f"codex-tool-artifact-backup/{uuid4().hex}/report.json"
+    uri = f"rustfs://{settings.storage.rustfs_bucket}/{artifact_key}"
+    content = b"{\"result\":\"live-rustfs-restore\"}"
+    artifact = FrameworkBackupArtifactReference(artifact_id=f"artifact-{uuid4().hex}", path=uri,
+        storage_mode="path_only", database_content_available=False)
+    closure = FrameworkBackupClosure(binding_fingerprint="b" * 64, session_id="session", thread_id="thread",
+        checkpoint_schema="backup_test", latest_checkpoint_id="checkpoint", checkpoint_ids=("checkpoint",),
+        delta_checkpoint_ids=("checkpoint",), application_identities={"session": ("session",),
+            "task": ("task",), "attempt": ("attempt",), "tool_artifact": (artifact.artifact_id,)},
+        tool_artifact_references=(artifact,))
+    archive_path = tmp_path / "live-tool-artifact.zip"
+
+    try:
+        await service.store_uploaded_bytes(content=content, filename="report.json", object_prefix="",
+            object_name=artifact_key, bucket_name=settings.storage.rustfs_bucket, content_type="application/json")
+        reference = await backup_tool_artifact_objects(service, closure, archive_path,
+            bucket_name=settings.storage.rustfs_bucket)
+        assert reference.object_count == 1
+        await service.delete_object_uri(uri)
+        assert await restore_framework_objects(service, archive_path, reference) == {"created": 1, "existing": 0}
+        assert (await service.read_object_uri(uri))["content"] == content
+    finally:
+        await service.delete_object_uri(uri)
+        await service.close()
 
 
 @pytest.mark.asyncio

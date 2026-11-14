@@ -16262,3 +16262,33 @@ TDD 与实际验证（Agent Python、真实本地 PostgreSQL／Redis DB2，无 D
 ### §341 提交后闭环
 
 闭包实现、真实 PostgreSQL 测试及进度记录已提交`d0429fb90`（`【feat】清点 ToolArtifact 备份路径引用`）。提交后以Agent Python／真实PostgreSQL与Redis DB2复跑目标用例，**1 passed／15.94秒／exit0，无skip**，JUnit原件`.codex-logs/h12-artifact-closure-postcommit.xml`。`git diff HEAD^ HEAD --check`通过，源码和测试与HEAD一致；提交仅含闭包实现、测试、实施记录三文件。用户既有v3方案改动与私有`.codex-logs/`保持未暂存，未推送。
+
+## 342. H12／v4 §14.3：由 ToolArtifact 路径归档并恢复 RustFS 字节（2026-11-15）
+
+续接§341路径清点，补齐从 artifact URI 到既有字节归档器的维护侧桥接。`FrameworkModelObject.size_bytes`要求正数且归档器需要 URI／SHA／size；仅有路径不能验证或恢复对象内容。闭包版本升至4，在同一 PostgreSQL 只读快照记录`content_text`是否随数据库保存；新增归档函数只在快照事务结束后读取 RustFS 字节、计算 SHA／size，再委托既有`backup_framework_objects`做二次读取校验、归档完整性校验与原子发布。操作方必须显式给出配置 bucket；只接受`rustfs://<configured bucket>/...`，inline 路径仅在`inline_text`且数据库正文非空时依赖 PG 备份，不可恢复的本地 path-only、空 inline 和旧版缺失路径清单均明确失败，不生成部分归档。运行时 Worker 和 ToolArtifact 写入不变。
+
+参考位置 → 问题 → 采用方式：模型证据闭包已将 URI 限定在当前配置 bucket；`framework_object_backup.backup_framework_objects`验证声明摘要并校验归档成员，`restore_framework_objects`只在 URI 缺失时写入 → ToolArtifact 只有 URI 时无法满足该归档契约，且同一 RustFS 凭据可能访问多个 bucket → 事务外读取真实字节形成`FrameworkModelObject`，并复用既有归档／恢复实现；archive 前校验 bucket，日志只写 artifact_id／错误类型、不写 URI 或正文。跨存储共同恢复点仍依赖外部 quiesce；函数不会伪装成 PostgreSQL 与 RustFS 分布式事务。
+
+TDD 与验证：先加真实闭包／归档／路径边界测试，原`.codex-logs/h12-artifact-object-backup-red.xml`为**3 failed／15.79秒**：闭包缺数据库正文标记，归档入口缺失。实现后目标用例**3 passed／15.45秒**；随后新增 bucket 范围契约，原`.codex-logs/h12-artifact-bucket-red.xml`为**1 failed／7.93秒**，显示入口没有`bucket_name`约束。加入必填 bucket 后，两项 bucket／归档消费者**2 passed／7.27秒**。
+
+E3 本地 RustFS 验证未启动服务或 Docker：先只读确认现有`127.0.0.1:9000`监听，再以随机对象名在配置 bucket 上传本轮自有 JSON，由测试构造带该 URI 的闭包、执行真实 RustFS 归档、删除这一个测试对象、恢复并比对原字节，finally 精确清理并关闭客户端。数据库路径捕获由另一个真实 PostgreSQL 测试覆盖；两项测试不构成同一个跨存储事务或共同恢复点。bucket 收敛后的单测**1 passed／7.46秒**。完整模块最终执行命令：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+$env:PYTHONPATH="$PWD/.codex-logs/h12-redis-delivery;$PWD;$PWD/tests"
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p redis_probe `
+  tests/test_framework_consistent_backup.py -q -rs --tb=short `
+  --basetemp=.codex-logs/h12-artifact-closure-final-v4 `
+  --junitxml=.codex-logs/h12-artifact-closure-final-v4.xml
+# 13 passed／17.29秒／exit0，无skip／deselect
+```
+
+该组覆盖真实 PostgreSQL／Redis、官方 checkpoint saver、真实 RustFS 以及替身归档／恢复边界。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过；项目无ruff／mypy配置，未安装或运行。
+
+映射：v4 H12／§14.3 → §342 → 一致闭包、ToolArtifact字节归档桥接及测试 → 两轮TDD红测、最终真实服务模块13项通过 → RustFS对象可经现有格式归档／恢复，跨bucket读取被拒绝；仍待维护 CLI/正式运维编排、PG dump与对象包共同恢复屏障、真实完整会话审批恢复、生产保留期与双制品演练。非RustFS本地路径和零字节外部对象不受当前归档格式支持，H12与E4仍未完成；P0根因及A2-2终态扩展仍关闭。代码／测试／本节同一逻辑提交，提交后补记commit id。

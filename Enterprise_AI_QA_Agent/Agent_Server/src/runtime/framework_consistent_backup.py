@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
+import hashlib
 import logging
+from pathlib import Path
 import re
 from typing import Any, Literal
 
@@ -22,6 +24,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.schemas.framework_model_call import (
     FrameworkModelCallRecord, FrameworkModelEvidenceUpload, FrameworkModelObject,
 )
+from src.runtime.framework_object_backup import ObjectBackupReference, backup_framework_objects
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 
 
@@ -52,6 +55,7 @@ class FrameworkBackupArtifactReference(BaseModel):
     artifact_id: str = Field(min_length=1)
     path: str = Field(min_length=1)
     storage_mode: str = Field(min_length=1)
+    database_content_available: bool = False
 
 
 class FrameworkBackupClosure(BaseModel):
@@ -59,7 +63,7 @@ class FrameworkBackupClosure(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2, 3] = 3
+    schema_version: Literal[1, 2, 3, 4] = 4
     binding_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     session_id: str = Field(min_length=1)
     thread_id: str = Field(min_length=1)
@@ -92,6 +96,9 @@ class FrameworkBackupClosure(BaseModel):
             raise ValueError("Backup closure v1 has no model object inventory contract")
         if self.schema_version < 3 and self.tool_artifact_references:
             raise ValueError("Backup closure v1/v2 has no ToolArtifact path inventory contract")
+        if self.schema_version < 4 and any(item.database_content_available
+            for item in self.tool_artifact_references):
+            raise ValueError("Backup closure v1/v2/v3 has no ToolArtifact database-content contract")
         artifact_ids = [item.artifact_id for item in self.tool_artifact_references]
         if len(artifact_ids) != len(set(artifact_ids)):
             raise ValueError("Backup closure contains a duplicate ToolArtifact reference")
@@ -187,10 +194,12 @@ def _tool_artifact_references(cur, settings, session_id: str) -> tuple[Framework
     table = _table_name(settings.database.postgres_tool_artifact_table)
     if not _table_exists(cur, table):
         return ()
-    cur.execute(sql.SQL("SELECT id,path,storage_mode FROM {} WHERE session_id=%s ORDER BY id")
+    cur.execute(sql.SQL("SELECT id,path,storage_mode,(content_text <> '') AS database_content_available "
+        "FROM {} WHERE session_id=%s ORDER BY id")
         .format(sql.Identifier(table)), (session_id,))
     return tuple(FrameworkBackupArtifactReference(
         artifact_id=str(row["id"]), path=str(row["path"]), storage_mode=str(row["storage_mode"]),
+        database_content_available=bool(row["database_content_available"]),
     ) for row in cur.fetchall())
 
 
@@ -353,3 +362,73 @@ async def capture_backup_closure(settings, *, source: RuntimeCheckpointSource, c
     """Capture one read-only application/checkpoint/Delta identity closure."""
 
     return await asyncio.to_thread(_capture_sync, settings, source, checkpoint_config)
+
+
+async def backup_tool_artifact_objects(
+    storage,
+    closure: FrameworkBackupClosure,
+    destination: Path,
+    *,
+    bucket_name: str,
+) -> ObjectBackupReference | None:
+    """Archive RustFS bytes referenced by a captured closure after its DB transaction ends."""
+
+    closure = FrameworkBackupClosure.model_validate(closure)
+    assert_backup_closure_complete(closure)
+    if not bucket_name or "/" in bucket_name:
+        raise BackupClosureError("A single configured RustFS bucket is required for ToolArtifact backup")
+    if closure.schema_version < 3 and closure.application_identities.get("tool_artifact"):
+        raise BackupClosureError("Backup closure version does not include ToolArtifact paths")
+
+    bucket_prefix = f"rustfs://{bucket_name}/"
+    references: dict[str, FrameworkModelObject] = {}
+    for artifact in closure.tool_artifact_references:
+        if artifact.path.startswith("rustfs://"):
+            if not artifact.path.startswith(bucket_prefix):
+                LOGGER.error("framework_tool_artifact_backup_reference_failed", extra={
+                    "artifact_id": artifact.artifact_id, "error_type": "BucketMismatch",
+                })
+                raise BackupClosureError(
+                    f"ToolArtifact {artifact.artifact_id} is outside the configured backup bucket"
+                )
+            if artifact.path in references:
+                continue
+            try:
+                observed = await storage.read_object_uri(artifact.path)
+                content = observed["content"]
+                if not isinstance(content, (bytes, bytearray, memoryview)):
+                    raise TypeError("RustFS returned non-binary ToolArtifact content")
+                content = bytes(content)
+                if not content:
+                    raise BackupClosureError("Empty ToolArtifact objects are unsupported by the archive contract")
+                references[artifact.path] = FrameworkModelObject(
+                    storage_uri=artifact.path,
+                    sha256=hashlib.sha256(content).hexdigest(),
+                    size_bytes=len(content),
+                )
+            except Exception as exc:
+                LOGGER.error("framework_tool_artifact_backup_reference_failed", extra={
+                    "artifact_id": artifact.artifact_id, "error_type": type(exc).__name__,
+                })
+                raise RuntimeError(
+                    f"Failed to resolve RustFS bytes for ToolArtifact {artifact.artifact_id} "
+                    f"(error_type={type(exc).__name__})"
+                ) from exc
+            continue
+
+        if (artifact.path.startswith("inline://") and artifact.storage_mode == "inline_text"
+            and artifact.database_content_available):
+            continue
+
+        LOGGER.error("framework_tool_artifact_backup_reference_failed", extra={
+            "artifact_id": artifact.artifact_id, "error_type": "UnrestorablePath",
+        })
+        raise BackupClosureError(
+            f"ToolArtifact {artifact.artifact_id} does not have a restorable object reference"
+        )
+
+    if not references:
+        LOGGER.info("framework_tool_artifact_backup_no_external_objects")
+        return None
+
+    return await backup_framework_objects(storage, (references[uri] for uri in sorted(references)), destination)
