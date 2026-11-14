@@ -16506,3 +16506,7 @@ TDD：先新增恢复库测试，当前模块不存在导致 **2 failed／2.49�
 本步证明的是“已验证 manifest 的维护侧顺序消费入口”和失败阶段可见性，不证明 PG/MySQL/Redis/RustFS 在同一 quiesced 点的原子备份，不证明空目标真实恢复或跨库回滚；MySQL DDL、Redis/对象部分写入仍遵循各自原模块边界，目标环境演练仍待。P0 短租约根因、A2-2 终态资产空窗、真实安全/供应商 E3、E4 继续未完成。
 
 映射：v4 H12／§14.3 → §356 → `src/runtime/framework_backup_restore.py`、`src/cli/framework_backup_restore.py`、强制纳入的恢复库/CLI测试 → 缺入口红测、阶段顺序／依赖门／CLI显式目标绿测、既有 manifest/对象消费者39绿／9环境skip → 维护恢复串联入口已提交且验证；共同 quiesce、空目标真实恢复、分布式一致点和 E4 仍待。
+
+### §356 提交后闭环
+
+恢复库、维护 CLI、两份强制纳入测试及本节已提交 `abccec053`（`【feat】提供多介质 manifest 恢复入口`）。提交后从 HEAD 重跑恢复库、CLI、manifest 发布/验证和对象闭包消费者，**15 passed／6.32秒／exit0，无skip**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）及 `git diff HEAD^ HEAD --check`通过。提交不含用户 v3 草稿和私有 `.codex-logs/`，未推送。该 commit 只提供已验证 manifest 的维护恢复串联入口，未改变四类 native restore 的非原子边界；H12 共同 quiesce、实际空目标恢复和 E4 仍待。
