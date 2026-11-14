@@ -62,6 +62,7 @@ def test_manifest_binds_all_store_references_and_external_object_count():
         manifest_id="backup-1", captured_at=datetime.now(timezone.utc),
         postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
         closure=closure, closure_file="closure.json", closure_sha256=closure_sha256,
+        postgres_file="postgres.dump", mysql_file="mysql.sql", redis_file="redis.zip",
         object_archive=refs["object"], object_archive_file="objects.zip",
     )
     assert manifest.external_object_count == 2
@@ -77,7 +78,8 @@ def test_manifest_rejects_missing_object_archive_for_external_closure():
         FrameworkBackupManifest(
             manifest_id="backup-1", captured_at=datetime.now(timezone.utc),
             postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
-            closure=closure, closure_file="closure.json",
+            closure=closure, closure_file="closure.json", postgres_file="postgres.dump",
+            mysql_file="mysql.sql", redis_file="redis.zip",
             closure_sha256=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest(),
         )
 
@@ -91,7 +93,8 @@ def test_manifest_rejects_incomplete_object_count_and_unsafe_paths():
         FrameworkBackupManifest(
             manifest_id="backup-1", captured_at=datetime.now(timezone.utc),
             postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
-            closure=closure, closure_file="closure.json",
+            closure=closure, closure_file="closure.json", postgres_file="postgres.dump",
+            mysql_file="mysql.sql", redis_file="redis.zip",
             closure_sha256=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest(),
             object_archive=refs["object"].model_copy(update={"object_count": 1}),
             object_archive_file="objects.zip",
@@ -101,7 +104,8 @@ def test_manifest_rejects_incomplete_object_count_and_unsafe_paths():
         FrameworkBackupManifest(
             manifest_id="backup-1", captured_at=datetime.now(timezone.utc),
             postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
-            closure=inline, closure_file="../closure.json",
+            closure=inline, closure_file="../closure.json", postgres_file="postgres.dump",
+            mysql_file="mysql.sql", redis_file="redis.zip",
             closure_sha256=hashlib.sha256(inline.model_dump_json(indent=2).encode()).hexdigest(),
         )
 
@@ -116,6 +120,7 @@ def test_manifest_rejects_closure_digest_that_does_not_match_serialized_closure(
             manifest_id="backup-1", captured_at=datetime.now(timezone.utc),
             postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
             closure=closure, closure_file="closure.json", closure_sha256="f" * 64,
+            postgres_file="postgres.dump", mysql_file="mysql.sql", redis_file="redis.zip",
         )
 
 
@@ -129,6 +134,7 @@ def test_manifest_writes_exclusive_integrity_checked_json(tmp_path):
         postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
         closure=closure, closure_file="closure.json",
         closure_sha256=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest(),
+        postgres_file="postgres.dump", mysql_file="mysql.sql", redis_file="redis.zip",
     )
     destination = tmp_path / "manifest.json"
     digest = write_backup_manifest(destination, manifest)
@@ -137,3 +143,41 @@ def test_manifest_writes_exclusive_integrity_checked_json(tmp_path):
     with pytest.raises(FileExistsError):
         write_backup_manifest(destination, manifest)
     assert destination.read_bytes() == original
+
+
+def test_verify_backup_manifest_checks_all_declared_archive_files(tmp_path):
+    from src.runtime.framework_backup_manifest import (
+        FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest,
+    )
+
+    refs = _reference_models()
+    closure = _closure(external=False)
+    closure_bytes = closure.model_dump_json(indent=2).encode("utf-8")
+    files = {
+        "closure.json": closure_bytes,
+        "postgres.dump": b"postgres-archive",
+        "mysql.sql": b"mysql-archive",
+        "redis.zip": b"redis-archive",
+    }
+    for name, content in files.items():
+        (tmp_path / name).write_bytes(content)
+    refs["postgres"] = refs["postgres"].model_copy(update={"archive_sha256": hashlib.sha256(files["postgres.dump"]).hexdigest(),
+        "size_bytes": len(files["postgres.dump"])})
+    refs["mysql"] = refs["mysql"].model_copy(update={"archive_sha256": hashlib.sha256(files["mysql.sql"]).hexdigest(),
+        "size_bytes": len(files["mysql.sql"])})
+    refs["redis"] = refs["redis"].model_copy(update={"archive_sha256": hashlib.sha256(files["redis.zip"]).hexdigest(),
+        "size_bytes": len(files["redis.zip"])})
+    manifest = FrameworkBackupManifest(
+        manifest_id="backup-verify", captured_at=datetime.now(timezone.utc),
+        postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
+        closure=closure, closure_file="closure.json",
+        closure_sha256=hashlib.sha256(closure_bytes).hexdigest(),
+        postgres_file="postgres.dump", mysql_file="mysql.sql", redis_file="redis.zip",
+    )
+    manifest_path = tmp_path / "manifest.json"
+    write_backup_manifest(manifest_path, manifest)
+    assert verify_backup_manifest(manifest_path) == manifest
+
+    (tmp_path / "mysql.sql").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="MySQL archive"):
+        verify_backup_manifest(manifest_path)

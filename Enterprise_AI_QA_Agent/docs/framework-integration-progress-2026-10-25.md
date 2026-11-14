@@ -16378,3 +16378,13 @@ TDD：CLI 新增前 `tests/test_framework_backup_manifest_cli.py` **2 failed／0
 ### §348 提交后闭环
 
 manifest CLI、显式纳入的测试及本节已提交`d0f9b6809`（`【feat】提供多介质 manifest 发布 CLI`）。提交后在`Agent_Server`工作目录重跑 manifest/CLI 消费者，**7 passed／2.01秒／exit0，无skip**，JUnit原件`.codex-logs/h12-backup-manifest-cli-postcommit.xml`；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff HEAD^ HEAD --check`通过。提交仅含CLI、CLI测试和实施记录；v3草稿与私有日志仍未暂存，未推送。
+
+## 349. H12／v4 §14.3：只读校验 manifest 所列 closure 与四类归档字节（2026-11-15）
+
+§348 CLI 已能发布 manifest，但此前只绑定 reference 值，未验证同目录实际文件仍与 reference 一致。新增 `verify_backup_manifest`：读取 manifest，解析并校验 closure 原文 SHA-256，检查 PostgreSQL、MySQL、Redis archive 的文件存在性、大小和摘要，并对可选 object archive 做相同检查；所有路径限制在 manifest 所在目录，越界/缺失/篡改明确失败。该函数是维护侧只读门，不访问数据库、Redis、RustFS，不恢复任何目标，也不改变现有 archive writer。
+
+参考位置 → 问题 → 采用方式：四类 archive reference 已提供 `archive_sha256/size_bytes`，closure 已提供 serialized SHA → 仅保存 reference 不能证明操作员拿到的文件与 reference 是同一字节 → `verify_backup_manifest`按 manifest 的相对文件名读取本地 bytes，逐项核对摘要/大小并重新解析 closure；保留独占 manifest 发布和运行时权限边界，不引入第二套归档格式。
+
+TDD：新增验证测试首次因模块缺少`verify_backup_manifest`而**1 failed／0.78秒**；实现后该目标**1 passed／0.78秒**，其中 MySQL archive 字节篡改被明确拒绝。与现有 manifest/CLI 消费者合并运行**8 passed／1.83秒／exit0，无skip**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。当前没有独立 verify CLI，维护编排可直接调用该只读函数；四介质实际备份/恢复和共同 quiesce 仍待。
+
+映射：v4 H12／§14.3 → §349 → `verify_backup_manifest`、manifest/CLI测试 → 缺函数红1、完整摘要/篡改消费者绿8 → 本地 manifest 文件完整性门已验证；仍待正式四介质编排、空目标恢复、旧审批消费、保留期与 E4。H12/E4/全系统未完成，P0与A2-2继续关闭。本节与实现/测试同一逻辑提交，提交后补记 commit id。

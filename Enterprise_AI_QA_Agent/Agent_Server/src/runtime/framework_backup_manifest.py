@@ -46,6 +46,9 @@ class FrameworkBackupManifest(BaseModel):
     closure: FrameworkBackupClosure
     closure_file: str = Field(min_length=1)
     closure_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    postgres_file: str = "postgres.dump"
+    mysql_file: str = "mysql.sql"
+    redis_file: str = "redis.zip"
     object_archive: ObjectBackupReference | None = None
     object_archive_file: str | None = None
 
@@ -115,3 +118,38 @@ def write_backup_manifest(destination: Path, manifest: FrameworkBackupManifest) 
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
+    """Verify manifest JSON and every declared local archive byte sequence."""
+
+    path = Path(path)
+    manifest = FrameworkBackupManifest.model_validate_json(path.read_text(encoding="utf-8-sig"))
+    root = path.parent.resolve()
+
+    def local_file(name: str, label: str) -> Path:
+        candidate = (root / name).resolve()
+        if root not in candidate.parents or not candidate.is_file():
+            raise ValueError(f"{label} file is missing or outside the manifest directory")
+        return candidate
+
+    closure_path = local_file(manifest.closure_file, "Closure")
+    closure_bytes = closure_path.read_bytes()
+    if hashlib.sha256(closure_bytes).hexdigest() != manifest.closure_sha256:
+        raise ValueError("Closure file SHA-256 differs from manifest")
+    FrameworkBackupClosure.model_validate_json(closure_bytes)
+
+    archives = (
+        (manifest.postgres_file, manifest.postgres.archive_sha256, manifest.postgres.size_bytes, "PostgreSQL archive"),
+        (manifest.mysql_file, manifest.mysql.archive_sha256, manifest.mysql.size_bytes, "MySQL archive"),
+        (manifest.redis_file, manifest.redis.archive_sha256, manifest.redis.size_bytes, "Redis archive"),
+    )
+    if manifest.object_archive is not None:
+        archives += ((manifest.object_archive_file, manifest.object_archive.archive_sha256,
+            manifest.object_archive.size_bytes, "Object archive"),)
+    for filename, expected_sha256, expected_size, label in archives:
+        actual = local_file(filename, label)
+        content = actual.read_bytes()
+        if len(content) != expected_size or hashlib.sha256(content).hexdigest() != expected_sha256:
+            raise ValueError(f"{label} differs from manifest")
+    return manifest
