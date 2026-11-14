@@ -1,5 +1,33 @@
 # 后端测试分组与执行证据
 
+## PostgreSQL 备份恢复与 Delta 前置审计（v4 H12／§14.3）
+
+`test_framework_postgres_backup.py` 为每项新建两个隔离数据库，不启停服务。
+全库归档样本先经原 SessionService 完成 B、保留 A 待审批，恢复后比较所有用户表的行数／
+摘要，并在新 Python 进程只读物化原 checkpoint，再由原 claim／审批链执行 A。
+断言 B 的 applied 回执、工具结果、消息及原 Task／Attempt 不变，重复决定仍返回原任务；
+恢复本身不调用模型／工具，最终仅有 A 对应的新工具效果及闭合模型调用。
+fixture 只清理本次创建且已无连接的数据库，不终止共享会话或清空 Redis。
+
+另验证 snapshot 导出后的两表同事务更新不会混入归档、bytea／identity 序列由 CLI 完整恢复、
+损坏摘要和非空表／类型拒绝，以及恢复 COPY 真实违反约束时 schema／函数／数据整笔回滚。
+故障注入命令保留两个流、失败临时归档不发布；真实工具正例继续实际运行 pg_dump/pg_restore。
+`test_framework_consistent_backup.py` 的官方 Delta 图反例覆盖 primitive 内联与非快照版本无 blob，
+不再用手工每版本补 blob 的样本代替合法 Delta 图。
+
+```powershell
+# Agent_Server；既有获准服务和匹配服务器版本的 pg_dump/pg_restore 必须已可用。
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+# 本机没有 native 工具时可显式选择已运行的容器，不会创建／启动它。
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_postgres_backup.py tests/test_framework_consistent_backup.py -q -rs --tb=short
+```
+
+本入口未涵盖正式 RunItem、真实供应商／RustFS 对象和 MySQL／Redis／Runner 的跨存储恢复，
+也未建立生产保留期／备份位置／RPO／RTO或双制品切换证明；这些仍是 H12／E4 独立出口。
+完整消费者的命令、环境、失败与当前结果以实施记录末节为准。
+
 ## 代码审查冻结问题集评分（v4 D／§13.4，实施记录 §313）
 
 `scripts/code_review_quality_gate.py` 是离线评分入口，不调用模型或启动服务。

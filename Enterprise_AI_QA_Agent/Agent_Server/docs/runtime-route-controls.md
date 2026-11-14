@@ -26,6 +26,40 @@
 每个能力使用新UUID schema，官方删除测试只操作该fixture；运行时owner的删除／setup仍明确禁止，
 由同命令的fence模块验证。此结果不替代备份恢复、双制品发布、模式质量或E3/E4验收。
 
+## PostgreSQL 一致归档与空库恢复（v4 H12／§14.3）
+
+`src.cli.framework_postgres_backup` 是显式运维入口，不装配 API／Worker，也不改变执行能力。
+`dump` 在只读 REPEATABLE READ 事务中导出 PostgreSQL snapshot，并让官方 `pg_dump --snapshot`
+生成全库 custom-format 归档；不筛选最终 checkpoint 或自定义复制业务行。
+`restore` 先核字节数／SHA256，再要求显式指定的目标为空库，调用官方
+`pg_restore --single-transaction --no-owner --no-acl`；不提供 clean/drop、合并或覆盖现有数据的选项。
+空库检查包含表、序列、视图、函数、类型及自定义 schema；数据库由运维在此前准备。
+
+```powershell
+# Agent_Server；先设置获准的私有备份目录和已准备的空目标数据库名。
+# 默认用已安装的本机 pg_dump/pg_restore；以下仅示例复用现有 bigdata-major 容器。
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_postgres_backup dump --archive "$privateBackupFolder/runtime.dump" --reference "$privateBackupFolder/runtime-reference.json" --docker-container bigdata-major
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_postgres_backup restore --database $emptyRestoreDatabase --archive "$privateBackupFolder/runtime.dump" --reference "$privateBackupFolder/runtime-reference.json" --docker-container bigdata-major
+```
+
+`--docker-container` 只执行现有工具，不创建／启动容器；其网络视角中的 PG 配置须指向同一服务器。
+本次实际工具和数据库均为18.6。连接凭据沿环境传递，不进入命令参数、reference 或日志；
+归档本身是私有恢复数据，包含原业务／owner／attempt 行，不是可提交或可公开的诊断产物。
+归档完整发布前先 fsync，发布不覆盖同名文件；失败清理本次临时文件。
+reference 记录数据库／服务器版本、snapshot ID、归档字节摘要；它只证明字节身份，不认证不可信 SQL。
+命令 stdout/stderr 由库保留，日志仅记录固定操作、退出码和长度，CLI 输出诊断长度与安全错误类型。
+
+恢复保持原审批、消息、Task／Attempt、checkpoint／pending writes、祖先链和序列；
+执行资格仍由原 claimant／owner fence 授予，新领取使用新 epoch／attempt，不延长旧租约或重置原终态。
+`framework_consistent_backup` 的身份清单仅供前置审计，不能替代全库归档内容或官方图实际物化验证；
+固定 saver 的内联 primitive 和 Delta 非快照版本并不要求每个 channel_version 都有 blob。
+
+该入口只覆盖一个 PostgreSQL 数据库。对象存储、MySQL、Redis 队列／资源、外部 Runner、
+历史制品／依赖、角色／权限和保留期仍需部署环境的一致恢复协议。恢复验收期间保持 Worker 停止，
+完成外部资产核验和切换后才允许消费者连接目标；不能让克隆的源／目标同时消费同一外部执行队列。
+当前通过样本是官方框架、真实隔离 PG／Redis、受控模型／工具和新进程只读检查，
+尚不代表正式 RunItem／对象资产组合恢复、双制品部署或完整 H12／E4 已验收。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

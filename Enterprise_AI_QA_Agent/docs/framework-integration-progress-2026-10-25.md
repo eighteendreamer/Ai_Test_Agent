@@ -15780,3 +15780,60 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 ### §328 剩余出口与交付映射
 
 v4 C／H12／§14.3 → 本节 → `framework_consistent_backup.py` 与 `test_framework_consistent_backup.py` → 真实红测、2 项目标绿测、25 项 saver/fence/Delta/闭包消费者、静态检查 → **已提交且验证 `26d14fb32`**。当前闭包只证明同一恢复点必须包含哪些身份，尚未导出／写回完整业务行、checkpoint blobs、pending writes、Transcript／结果资产或 Redis namespace，也未在新隔离库恢复原审批继续、验证身份不漂移、验证不重放模型／工具；这些是下一 H12 子步。H12 完整一致备份、旧记录／Delta 清理闭包、双制品 E4、D/E 模式 E3、真实供应商／对象存储／领域 Runner、性能及全系统切换继续待验收。整体 goal 仍 active，剩余粗估 **4–8 周有效开发与验收**，不含外部环境／授权等待。
+
+## 329. C／H12：官方 Delta 合法无 blob 版本的闭包审计修正（2026-11-14）
+
+上一 goal 轮 §328 已提交实际代码与目标／消费者结果，属于 progress；本轮从 `b62374405` 续接，Git 起点仅原 v3 草稿和私有诊断。§328 的“待完整恢复”范围保持；复查其两个测试发现 terminal 手工补了完整 channel blob，尚未证明官方 Delta 图可通过。不能用当时25项绿色结果推断该前置门已覆盖真实图。
+
+固定 `langgraph-checkpoint-postgres==3.1.2` 的 `PostgresSaver.put` 将 primitive 内联，DeltaChannel 非快照版本可只保留祖先 writes；`BaseCheckpointSaver.get_delta_channel_history` 经项目原 task_path 顺序读取和官方 reducer 物化。原采集器把所有 `channel_versions` 都当作 blob 承诺，是自定义审计规则的误拒绝，并非官方数据缺失。
+
+真实 TDD：`h12-official-closure-red.xml` **1 failed／17.92秒**。原官方 StateGraph 实际返回且重读 `events=['input','node']`，有祖先 writes，但采集器对 `__start__`、内联 branch 和 events 多个合法版本抛 `BackupClosureError`。最小修复只移除“版本数等于 blob 数”的无依据断言，保留完整 parent 遍历、存在的 blob/write 身份清单、Session／Task／Attempt及审批材料读取；不补造 blob、不自写 Delta reducer、不减少 messages/native 严格比较。身份清单仍只是前置审计，不是内容完整性／恢复许可；实际备份由 §330 的官方全库工具和原图消费者验证。
+
+映射：v4 C／H12／§14.3 → §329 → `framework_consistent_backup.py` 与同名测试 → 官方图真实误拒红测、`h12-target-final.xml`中三个完整前置审计实例通过（该次合计11还含§330八项） → 待完整消费者及精确提交回填。§328历史结果不删除；完整跨存储一致恢复和E4继续待验收。
+
+## 330. C／F、H12／§14.3：官方 PostgreSQL 全库快照归档、空库恢复及原审批消费（2026-11-14）
+
+本轮先核 v4、§328及Git事实、原Session导入／saver／审批调用链。发现本机PATH与Ubuntu入口不能提供native客户端后，只读 `docker ps` 和既有容器的 `--version/--help`，确认 **bigdata-major已在运行，pg_dump／pg_restore均18.6，与现场服务18.6一致**。没有启动Docker、新容器／测试服务、安装依赖、升级SDK、改生产开关或调用真实供应商。
+
+曾在本轮未验证草稿中添加自定义行归档DTO，进一步查证标准工具后完整撤回该草稿，没有混入用户原v3修改。此前 commentary 对“备份包含原lease字段即违反权限”的判断过宽：私有恢复归档必须保留原owner／Attempt事实，权限由既有新领取／fence保障；它不应进入日志、公开JSON或代码提交。本实现不裁剪原行、不改写lease／epoch，也不引入新owner、恢复调度或另一套Session finalizer。
+
+参考位置 → 解决的问题 → 采用方式：项目 `test_execution_worker_cli.isolated_runtime` 的新UUID数据库／无连接后精确清理、`SessionService.execute_claimed_approval`／原claim／applied回执 → 部分投影不能靠进程内重建，恢复需要同一原件；采用原Harness与原消费链验证。官方 PostgreSQL 18 [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html)、[snapshot synchronization](https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION)、[pg_restore](https://www.postgresql.org/docs/18/app-pgrestore.html)及现场18.6 help → 自定义表列表容易漏祖先、bytea、journal和序列 → `framework_postgres_backup`只封装官方全库custom-format、导出的只读REPEATABLE READ snapshot与`--single-transaction`空库恢复，不挑表／namespace／最终checkpoint。客户端或已运行容器由运维明确选择，凭据仅沿环境传递。
+
+代码包括显式运维CLI、reference字节数／SHA256／版本／snapshot身份、临时文件fsync及不覆盖发布、空目标检查、失败输出保存和安全结构化日志。CLI不装配API／Worker，不提供clean/drop或自动启用目标。归档是私有数据，reference与日志不复制密码、lease token、正文；库调用方可检查两个原命令流，CLI只输出长度和错误类型。源／目标schema、历史记录和应用行保持原件格式。
+
+### §330 TDD、失败与当前证据
+
+- 首次 `h12-roundtrip-red.xml` 是fixture缺少项目表的setup error，未到目标行为，不算有效红测；初始化原 `PostgresProjectStore` 后，`h12-roundtrip-red2.xml` **1 failed／18.50秒**：原B已真实经SessionService执行且applied，A仍等待，随后因缺少备份恢复入口失败。最小实现后 `h12-roundtrip-green.xml` **1 passed／20.45秒**。
+- `h12-command-red.xml` **1 failed／13.08秒** 证明失败dump草稿只保存stderr而丢stdout；修复后完整保留故障命令两个流并不发布部分文件。`h12-cli-red.xml` **1 failed／12.45秒** 证明独立CLI入口缺失，实际接入后通过。`h12-enum-red.xml` **1 failed／17.05秒** 捕获仅有自定义enum的非空目标仍进入restore；补齐类型检查后在写入前拒绝，原enum不变。
+- `h12-backup-matrix.xml` **6 passed／1 teardown error／38.88秒**：业务断言通过但刚关闭连接后立即检查服务端backend仍在退出。没有强杀会话或把该次计为完整通过；fixture改为只观察这些自有backend在5秒内断开。该次残留的两个自有隔离库在进程终止后核其测试表归属且连接为零，再精确清理，记录 `h12-owned-orphans-cleanup.json`；未删除共享库或终止别的连接。
+- `h12-operator-final.xml` **7 passed／46.20秒**；补新进程只读物化后 `h12-independent.xml` **7 passed／56.72秒**；加入enum负例和§329官方图后 `h12-target-final.xml` **11 passed／57.93秒**（本步8／前置审计3），无skip／deselect。各次失败XML保留，没有覆盖为绿色。
+- 主样本在新数据库恢复前后核对**全部用户表**的行数与安全摘要，包含官方checkpoint／blobs／writes、业务Session／消息／snapshot、原Task／Attempt／owner及审批journal。新Python进程使用source-only reader且禁止模型生成，消息摘要、checkpoint与pending task身份均与原件相同；恢复和只读检查的模型／工具调用为0。随后由原claim／SessionService继续A：新epoch／attempt、仅A工具一次／闭合模型一次，B原applied回执／结果／消息和完成任务不变，重复B决定返回原Task／Attempt。模型与工具为受控替身，PG／Redis及官方框架和pg_dump／restore为真实；这不是正式RunItem、真实供应商或领域Runner验收。
+- 其它真实边界：snapshot导出后另事务更新两张表，目标仍恢复旧的同一快照；损坏归档、目标有表或enum均拒绝；目标COPY真实违反源约束时，pg_restore单事务使此前已建schema／函数／数据回滚；独立CLI恢复bytea与identity序列，后续id为2。
+
+### §330 环境差异、待验收与映射
+
+本轮早期复用旧fixture默认Redis **DB0的UUID专属前缀**，而不是前轮约定的DB2；没有清库或删除共享键，也不能宣称DB0未被访问。最终受影响消费者将显式 `DATABASE__REDIS_URL=redis://127.0.0.1:6379/2` 再验，前后资源／源码摘要另记；未拿历史绿色替代本轮结果。第一组九完整消费者正在执行，终态后追加。当前compileall、pip check与CLI help实际exit0；ruff／mypy未安装未跑。
+
+v4 C／F、H12／§14.3 → §330 → 官方PG备份／恢复模块、运维CLI、真实双库／原审批／独立进程与故障测试、测试白名单及运维／质量契约 → 当前8项本步目标绿、§329三项绿及九完整消费者待终态 → 待最终DB2／hash／资源审计／精确提交。只完成**单PostgreSQL数据库**的归档／空库恢复能力；MySQL、Redis队列／资源、RustFS模型／结果对象、RunItem／模型ledger／外部Runner与制品引用组合恢复、旧记录保留／清理、跨服务冻结／切换、角色权限、RPO／RTO／保留期、双制品与完整E4仍待。运行时owner管理权限未改变；目标Worker应在外部资产核验和切换前保持停用，不能把克隆源／目标同时接同一外部队列。整体goal保持active，其余A3/B/C/D/E/F、逐模式E3／真实供应商质量及性能出口不缩减；全项目仍粗估 **4–8周有效开发与验收**，环境／授权等待另计。
+### §329–330 最终消费者、DB2复验与限界审计
+
+两个独立运行均已从原进程handle取得exit0，不把重复次数相加：第一轮 `h12_delivery/consumers.xml` **184 passed／626.47秒**；最终明确指定DB2的 `h12_delivery/db2-consumers.xml` **184 passed／390.59秒**（console；JUnit suite分别626.300／395.330秒，含测量／probe开销差异，不混用计时口径）。九个完整模块分别8／3／2／14／7／28／19／59／44，无pytest failure/error/skip/deselect/warning。目标11包含在184中。两个官方conformance item内部仍要求六能力66断言；另三种可选扩展各记1能力skip／未实现，不把“无pytest skip”说成九能力全部通过。
+
+最终实际命令（Agent_Server）：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=(Join-Path $PWD '.codex-logs/d315/upstream')
+$env:PYTHONPATH="$PWD/.codex-logs/h12_delivery;$PWD"
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest -p db2_probe tests/test_framework_postgres_backup.py tests/test_framework_consistent_backup.py tests/test_framework_saver_conformance.py tests/test_framework_checkpoint_fencing.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_approval_continuation.py tests/test_framework_approval_runtime.py tests/test_framework_release_archive.py -q -rs --tb=short --basetemp=.codex-logs/h12-private-db2-consumers --junitxml=.codex-logs/h12_delivery/db2-consumers.xml
+```
+
+独立 `h12_delivery/delivery-audit.json` 实际解析两份XML并按模块核数；19份受测源码／测试hash在两轮前后及最终检查全部一致。首轮既有范围probe不变；DB2最终probe确认所查public表／索引／函数／非pg schema清单、五类共享原件行摘要、DB0五种前缀选取的56键及DB2对应3键的字节摘要前后一致，`up_h12_%`测试库终态为空。只证明该审计范围，没有扫描或清空全服务、回收未知资源、导出共享业务库或复制整个Redis。v3草稿SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。
+
+当前源码compileall、pip check（No broken requirements found）、CLI help和diff-check实际通过；ruff／mypy未安装未运行。新端口／reference／CLI参数／测试变量已全局查消费方：只有显式运维CLI与测试，不改API／前端／Settings／Worker能力／依赖锁。新增测试白名单与运维／质量文档同步。归档载荷、进程流、源码摘要、参考checkout及诊断都保留本地且不暂存。待提交范围仅本轮9份相关文件；最终提交ID随后追加，原v3继续排除。
+
+交付对应：v4 C／H12／§14.3 → §329 → 原审计器＋真实官方图反例 → 真实1红、3项专项及最终184消费者 → 合法Delta误拒已修；v4 C／F、H12／§14.3 → §330 → 官方全库snapshot／空库restore、运维CLI与双库／原审批／新进程测试 → 新入口红、I/O与enum红、真实SQL回滚负例、8项目标和最终184＋19hash／限界资源审计 → 单PG能力验收收口。两个映射共同归入同一H12实现提交。正式RunItem／模型账本和RustFS原对象、MySQL／Redis／外部Runner与制品的组合恢复及完整H12／E4仍待；下一步沿已审阅的正式API／独立Worker Harness继续，不能用本轮局部范围授权生产切换。整体goal active，全项目粗估仍4–8周有效开发与验收，环境／授权等待另计。

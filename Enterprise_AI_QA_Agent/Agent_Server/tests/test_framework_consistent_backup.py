@@ -81,3 +81,29 @@ async def test_live_capture_keeps_approval_and_delta_ancestor_closure(checkpoint
     assert approval.id in closure.application_identities["approval"]
     assert closure.application_identities["task"] == (h.owner.id,)
     assert h.owner.attempt_id in closure.application_identities["attempt"]
+
+
+@pytest.mark.asyncio
+async def test_actual_official_delta_graph_does_not_require_a_blob_for_each_version(checkpoint_harness):
+    from langgraph.graph import StateGraph, START, END
+    from src.runtime.framework_consistent_backup import capture_backup_closure
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+    from tests.test_framework_checkpoint_fencing import DeltaState
+
+    h = checkpoint_harness
+    await start(h)
+    builder = StateGraph(DeltaState)
+    builder.add_node("append", lambda state: {"events": ["node"]})
+    builder.add_edge(START, "append")
+    builder.add_edge("append", END)
+    async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+        graph = builder.compile(checkpointer=saver)
+        returned = await graph.ainvoke({"events": ["input"]}, config(h), durability="sync")
+        saved = await graph.aget_state(config(h))
+        assert saved.values == returned == {"events": ["input", "node"]}
+        history = await saver.aget_delta_channel_history(config=saved.config, channels=["events"])
+        assert history["events"]["writes"]
+    source = RuntimeCheckpointSource.model_validate(h.owner.runtime_owner.model_dump(exclude={"owner_token"}))
+    closure = await capture_backup_closure(h.settings, source=source, checkpoint_config=saved.config)
+    assert closure.latest_checkpoint_id == saved.config["configurable"]["checkpoint_id"]
+    assert len(closure.checkpoint_ids) > 1 and closure.checkpoint_write_keys

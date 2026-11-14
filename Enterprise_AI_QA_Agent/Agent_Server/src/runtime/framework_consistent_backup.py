@@ -161,11 +161,11 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
                         (str(row["channel"]), str(row["version"])) for row in cur.fetchall()
                     ) if (channel, version) in blob_versions
                 ))
-                if blob_versions and len(blob_keys) != len(blob_versions):
-                    observed = set(blob_keys)
-                    missing = sorted(f"{channel}:{version}" for channel, version in blob_versions
-                        if f"{channel}:{version}" not in observed)
-                    raise BackupClosureError("checkpoint Delta blob closure is incomplete: " + ",".join(missing))
+                # PostgresSaver.put (3.1.2) keeps primitives inline, and official
+                # DeltaChannel omits non-snapshot values in favor of ancestor
+                # writes. A channel version therefore does not promise a blob.
+                # Inventory the actual rows; byte-complete backup/restore is
+                # verified through pg_dump and the official graph consumer.
 
                 database = settings.database
                 identities: dict[str, tuple[str, ...]] = {
