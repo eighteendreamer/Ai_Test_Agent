@@ -16473,3 +16473,22 @@ npm run build
 为继续 P0 现场诊断，本轮只读采集当前主机快照：总物理内存约 15.73 GiB，空闲约 3.70 GiB；相关进程中 `com.docker.backend` 工作集约 361.2 MiB、Codex 约 143.4 MiB，未关闭或暂停任何用户应用，未启动 Docker／数据库／测试服务，也未重跑§340已明确未复现的审批强杀用例。该快照只说明当前环境未处于此前约 0.54–0.56 GiB 的低空闲内存窗口，不能解释或排除§333原始租约失效根因。
 
 映射：v4 B／D／E、§5／§12／§13 → §354 → `agent_web` typecheck／Vitest／Vite build 与主机只读资源快照 → 80文件／592测试、构建与类型检查全绿，当前空闲内存3.70GiB → 前端当前 HEAD 消费通过，P0仍等待带分类拒绝事件的原始失败现场；真实供应商、安全目标、完整 API 矩阵、E3/E4 与全系统目标继续待验。
+
+## 355. P0／A2-2／v4 §8.3、§9.4：当前 native terminal 与审批恢复真实消费者回归（2026-11-15）
+
+为核实§54历史 `messages` 根因修复在当前源码仍生效，先运行同一测试文件的默认门控，得到 **8 passed／51 skipped／11.30秒**；skip 全部因为未显式开启真实 PostgreSQL/Redis，不能作为审批恢复通过。随后按仓库现有 live 门控设置 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`DATABASE__REDIS_URL=redis://127.0.0.1:6379/2`、`QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2`，不启动 Docker、不调用模型供应商或领域 Runner，重跑同一当前 HEAD 文件：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:\MiniConda3\envs\Agent\python.exe' -m pytest `
+  tests/test_framework_native_terminal.py `
+  tests/test_framework_approval_recovery.py -q -rs --tb=short `
+  --junitxml=.codex-logs/p0-native-approval-current-live.xml
+```
+
+结果 **59 passed／282.72秒／exit0，无skip**。该组保留原生 `messages` 的身份、顺序、内容块、tool-call 关联和 metadata 严格比较，覆盖 native terminal 只读读取、非终态拒绝、审批逐项继续、独立 Worker 强杀／租约过期／对账重跑及兄弟审批闭合；没有删除 `messages` 断言，也没有以展示文本替代原件。当前组仍未触发§333原 denied 强杀现场的 `lease_missing`／`owner_changed`，因此只能证明当前合法路径通过，不能给出短租约失效根因或宣称 P0 已解。原失败 XML、§54 task-path 根因和§337–§340诊断记录继续保留。
+
+映射：v4 P0／A2-2、§8.3／§9.4、H02/H03/H07/H11 → §355 → `test_framework_native_terminal.py`、`test_framework_approval_recovery.py` 当前 live 消费者 → 默认门控8绿/51 skip（不计验收），真实 PG/Redis 59绿/0 skip → 严格 native 终态与审批恢复当前消费者复验通过；待分类租约拒绝现场、A2-2全部资产空窗、真实供应商/领域 Runner及完整 E3/E4。
