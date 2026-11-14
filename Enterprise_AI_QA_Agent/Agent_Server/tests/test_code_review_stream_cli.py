@@ -23,7 +23,7 @@ from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.settings import ModelConfigUpdateRequest
 from tests import test_framework_chat_models as providers
-from tests.test_execution_worker_cli import child_environment, free_port, isolated_runtime, wait_api
+from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, free_port, isolated_runtime, wait_api
 from tests.test_framework_release_binding import current_source_release
 
 
@@ -116,9 +116,7 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                 settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":stream:v2"
                 settings.orchestration.agent_task_v2_consumer_group = "review-stream-" + uuid4().hex[:16]
                 settings.orchestration.session_sse_poll_seconds = .05
-                settings.storage.rustfs_endpoint = "127.0.0.1:19000"
-                settings.storage.rustfs_access_key = os.environ["QA_LIVE_RUSTFS_ACCESS_KEY"]
-                settings.storage.rustfs_secret_key = os.environ["QA_LIVE_RUSTFS_SECRET_KEY"]
+                configure_live_rustfs(settings)
                 settings.storage.rustfs_bucket = "stream-" + uuid4().hex[:20]
                 models = MySQLModelConfigStore(settings)
                 models.initialize()

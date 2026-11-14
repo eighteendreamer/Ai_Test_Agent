@@ -93,6 +93,42 @@ capture 中可选的 `origin` 保存原任务／结果生产者／提交者／sn
 CLI 在同进程线程内验证入口生命周期，不构成独立进程或生产 API 验收。
 实际 RustFS、完整 API／独立 CLI 捕获、真实供应商质量与部署环境仍待验证。
 
+## 真实 API 与独立 CLI capture（v4 D／§12.2、§13.4，实施记录 §315）
+
+`tests/test_code_review_quality_capture_cli.py` 将同一冻结历史问题集分别跑成 before／after
+两个 case：正式 API 创建 project／Session／message，Agent v2 Worker 进程通过官方 Deep
+Agents／SDK 调用本机受控 HTTP 模型，结果写入真实 PostgreSQL／MySQL／Redis 与项目配置的
+RustFS `127.0.0.1:9000`。随后停止 API，使用两个独立进程运行
+`scripts.capture_code_review_quality`，再使用独立进程运行评分 CLI；捕获和评分进程均不重跑
+模型或 Worker。provider answer 是预设协议样本，不能代表真实模型发现质量。
+
+Redis 使用显式分配且运行前为空的逻辑库；本轮实测复用 DB2，未清空项目 DB0。测试只删除
+自有 `qa:*` stream/key，并在结束时确认 DB2 为空。RustFS 先确认随机 bucket 不存在，
+只使用该 bucket，结束时删除 bucket 内 8 个自有对象并删除 bucket。项目原有 endpoint／
+凭据默认生效；`QA_LIVE_RUSTFS_ENDPOINT`、`QA_LIVE_RUSTFS_ACCESS_KEY`、
+`QA_LIVE_RUSTFS_SECRET_KEY` 仅作为显式测试覆盖。旧测试中硬编码不可达的 19000 已移除，
+不启动新容器。
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest `
+  tests/test_code_review_quality_capture_cli.py -q -rs --tb=short
+# 两个独立 case：分别 1 passed；case0 132.58s，case1 153.40s；无 skip/deselect
+```
+
+每个 case 实际两次模型 request、两次 capture、8 个对象删除，Redis 自有 key 清理后为零；
+源文件在第一次 capture 后删除，第二次 capture 仍与第一次 capture 完全相同，原数据库全表
+快照不变。评分结果为 `partial`／`pending_adjudication`，`release_ready=false`，origin、
+测量和正式项目身份原样透传。首次红测 `quality-api-first.xml` 为 **2 failed**，根因为测试
+从不带 `include_graph_state` 的 Session detail 读取图状态；改为调用已有 snapshots API 后，
+两个独立 case 均通过。配置入口先红 `storage-config-red.xml` **2 failed／3 passed**，
+补充 Settings 默认端口与显式覆盖后 `storage-config-green.xml` **5 passed**。
+
+该证据等级为 E3 的目标依赖／代码审查模式链路（真实 PG／MySQL／Redis／RustFS、独立 API／
+Worker／capture／评分进程，模型与业务目标仍为本机受控服务），不等同真实供应商质量、
+独立部署制品、备份恢复或生产灰度。完整 E3/E4 和其它模式仍需单独验收。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。

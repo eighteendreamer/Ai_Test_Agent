@@ -37,7 +37,7 @@ from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.settings import ModelConfigUpdateRequest
 from tests import test_framework_chat_models as providers
-from tests.test_execution_worker_cli import child_environment, free_port, isolated_runtime, wait_api
+from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, free_port, isolated_runtime, wait_api
 from tests.test_framework_release_binding import current_source_release
 
 
@@ -179,9 +179,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
             settings.orchestration.resource_default_lease_seconds = 20
             settings.orchestration.agent_task_v2_consumer_group = "code-review-" + uuid4().hex[:16]
             settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":review:v2"
-            settings.storage.rustfs_endpoint = "127.0.0.1:19000"
-            settings.storage.rustfs_access_key = os.environ["QA_LIVE_RUSTFS_ACCESS_KEY"]
-            settings.storage.rustfs_secret_key = os.environ["QA_LIVE_RUSTFS_SECRET_KEY"]
+            configure_live_rustfs(settings)
             settings.storage.rustfs_bucket = "review-" + uuid4().hex[:20]
             models = MySQLModelConfigStore(settings)
             models.initialize()

@@ -30,6 +30,7 @@ from src.schemas.run_management import TestRunRecord as RunRecord
 from src.schemas.settings import ModelConfigUpdateRequest
 from tests.test_execution_worker_cli import (
     child_environment,
+    configure_live_rustfs,
     controlled_case_content,
     controlled_http,
     free_port,
@@ -54,9 +55,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     tmp_path, current_source_release, boundary,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
-    rustfs_access_key = os.getenv("QA_LIVE_RUSTFS_ACCESS_KEY", "").strip()
-    rustfs_secret_key = os.getenv("QA_LIVE_RUSTFS_SECRET_KEY", "").strip()
-    assert redis_url and rustfs_access_key and rustfs_secret_key, "isolated service credentials must be supplied by the test environment"
+    assert redis_url, "isolated Redis must be supplied by the test environment"
 
     async with controlled_http(tmp_path, planning_model=True) as (business, model_calls, effects, orders, actual_id, model_errors):
         async with isolated_runtime(tmp_path, redis_url=redis_url) as (
@@ -75,9 +74,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
             settings.orchestration.turn_execution_lease_seconds = 20
             settings.orchestration.turn_execution_heartbeat_seconds = 2
             settings.orchestration.resource_default_lease_seconds = 20
-            settings.storage.rustfs_endpoint = "127.0.0.1:19000"
-            settings.storage.rustfs_access_key = rustfs_access_key
-            settings.storage.rustfs_secret_key = rustfs_secret_key
+            configure_live_rustfs(settings)
             settings.storage.rustfs_bucket = "formal-" + uuid4().hex[:20]
             settings.deep_agents.enabled = True
             settings.deep_agents.checkpoint_enabled = True

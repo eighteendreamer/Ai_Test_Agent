@@ -26,7 +26,7 @@ from tests import test_framework_chat_models as providers
 from tests.test_code_review_execution_cli import (
     GUIDANCE, SOURCE, kill_review_at_gate, review_sql_gate, wait_review_expiry, wait_review_gate,
 )
-from tests.test_execution_worker_cli import child_environment, free_port, isolated_runtime, wait_api
+from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, free_port, isolated_runtime, wait_api
 from tests.test_framework_release_binding import current_source_release
 
 
@@ -90,9 +90,7 @@ async def test_interrupting_input_cancels_admitted_recovery_without_overwriting_
             settings.orchestration.resource_default_lease_seconds = 20
             settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":recovery-followup:v2"
             settings.orchestration.agent_task_v2_consumer_group = "recovery-followup-" + uuid4().hex[:16]
-            settings.storage.rustfs_endpoint = "127.0.0.1:19000"
-            settings.storage.rustfs_access_key = os.environ["QA_LIVE_RUSTFS_ACCESS_KEY"]
-            settings.storage.rustfs_secret_key = os.environ["QA_LIVE_RUSTFS_SECRET_KEY"]
+            configure_live_rustfs(settings)
             settings.storage.rustfs_bucket = "recovery-followup-" + uuid4().hex[:16]
             models = MySQLModelConfigStore(settings)
             models.initialize()

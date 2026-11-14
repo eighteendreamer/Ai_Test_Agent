@@ -15523,3 +15523,15 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 只读核实项目当前配置本来就是RustFS `127.0.0.1:9000`，已有凭据可用，实际head_bucket HTTP200；Redis `127.0.0.1:6379` PING通过。此前把代码审查CLI夹具硬编码的19000及QA_LIVE变量缺失当作真实对象服务不可用，遗漏了9000项目配置；这里纠正，不删除原失败／环境观测。无需新建容器；后续将修正测试配置入口，沿用项目Settings或显式测试覆盖。DB0／DB15已有数据，不能清空或冒充空库；拟复用已核无键／无其它客户端的逻辑DB2，使用唯一键／桶前缀和自有资源清理，不启停任何服务。
 
 映射终态：v4 D／§12.2、§13.4 → §314 → 只读capture及可选origin／CLI报告、原件漂移反例、评分消费和说明 → 红测／真实历史失败均保留，最终83消费者与15hash／资源审计、静态通过 → 待六文件commit回填。完整生产API／独立Worker／捕获CLI／真实RustFS闭环将作为下一子步，不把本节同进程测试升级为该证据。完整质量、其它E3和E4范围不变，goal active。
+
+## 315. D／§12.2、§13.4：正式 API／独立 Worker 到 capture 与评分 CLI
+
+续接已提交`a803e6274`（§314），先复核用户释放内存后环境：项目 Settings 已配置RustFS `127.0.0.1:9000`，凭据存在，head_bucket HTTP200；Redis `127.0.0.1:6379` PING通过。实测复用空逻辑DB2，运行前`dbsize=0`且没有其它客户端；没有清空DB0、启停服务或创建容器。之前§314把测试夹具硬编码19000与QA_LIVE凭据缺失误作项目服务不可用，本步纠正为统一`configure_live_rustfs(settings)`：默认复用Settings，只有显式`QA_LIVE_RUSTFS_ENDPOINT／ACCESS_KEY／SECRET_KEY`才覆盖。参考既有`child_environment`／`isolated_runtime`与代码审查／controlled-case CLI → 保持正式API／Worker与资源清理边界，不另建调度层。
+
+本步新增`test_code_review_quality_capture_cli.py`：从§313冻结真实源码构造自有project文件，正式API创建Project／Session／message，真实Agent v2 Worker独立进程运行固定Deep Agents／官方SDK，模型只访问本机受控HTTP。API完成后停止API，独立capture CLI读取同一已提交结果两次，第一次后删除fixture自有源码，再独立评分CLI读取第二份capture；要求两次capture完全相同、正式project／origin／测量保留、原PostgreSQL全表快照及模型请求数不变。真实RustFS用随机自有bucket写入并删除8个模型证据对象，Redis只使用DB2的`qa:*`键并清理回零。评分保持`partial`／`pending_adjudication`／`release_ready=false`，不把预设回答或裁决升级为质量通过。
+
+配置行为先补TDD：`storage-config-red.xml` **2 failed／3 passed／9.68秒**，新测试发现生产CLI夹具没有统一RustFS入口；最小实现后`storage-config-green.xml` **5 passed／7.75秒**。独立链路首轮`quality-api-first.xml` **2 failed／167.74秒**，两次正式API／Worker均完成但测试从不带`include_graph_state`的Session detail读取图状态，得到`KeyError:model_response_summary`；已有消费方使用snapshots API，修正测试读取边界后，case0 `quality-api-case0-green.xml` **1 passed／132.58秒**，case1 `quality-api-case1-green.xml` **1 passed／153.40秒**。每个case均有2个request、2次独立capture、8个RustFS对象清理、4个Redis自有key清理；空DB2运行前后为0，源文件删除后capture仍稳定。首轮失败与修复前配置XML均保留，不把测试边界错误归因生产代码。
+
+静态与交付范围：本步相关`compileall`、`pip check`（No broken requirements found）和`git diff --check`通过；完整§314消费者`resumed-final.xml`仍为83 passed／无skip。变更仅`.gitignore`、统一RustFS配置测试入口及代码审查独立CLI测试、质量门文档／本记录；排除v3草稿与全部`.codex-logs`。当前证据是E3目标依赖／代码审查模式链路（真实PG／MySQL／Redis／RustFS和独立API／Worker／capture／评分进程，模型与业务目标为本机受控服务），不证明真实供应商质量、真实生产部署／备份恢复或其它模式。
+
+映射：v4 D／§12.2、§13.4 → §315 → 正式API／独立Worker结果进入独立capture与评分、真实RustFS／Redis资源清理和默认配置契约 → 2项配置红／2项API图状态红保留，5配置绿、2独立E3 case绿、DB2／bucket清理证据 → 待本步相关文件commit。完整代码审查真实供应商质量、其它模式E3、H12备份恢复与E4仍待；goal active。

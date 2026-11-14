@@ -53,6 +53,14 @@ def free_port():
         return listener.getsockname()[1]
 
 
+def configure_live_rustfs(settings):
+    """Use the existing project service, with explicit test overrides if supplied."""
+    for field in ("endpoint", "access_key", "secret_key"):
+        value = os.getenv("QA_LIVE_RUSTFS_" + field.upper())
+        if value is not None:
+            setattr(settings.storage, "rustfs_" + field, value)
+
+
 def child_environment(settings):
     fields = settings.model_dump(mode="json")
     values = {key: value for key, value in os.environ.items() if key.split("__")[0].lower() not in fields}
