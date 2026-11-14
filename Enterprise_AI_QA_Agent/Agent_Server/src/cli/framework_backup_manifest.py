@@ -1,0 +1,88 @@
+"""Bind existing database, closure and object archive references."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+from src.core.log_format import configure_logging
+from src.runtime.framework_backup_manifest import (
+    FrameworkBackupManifest, write_backup_manifest,
+)
+from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+from src.runtime.framework_mysql_backup import MySQLBackupReference
+from src.runtime.framework_object_backup import ObjectBackupReference
+from src.runtime.framework_postgres_backup import PostgresBackupReference
+from src.runtime.framework_redis_backup import RedisBackupReference
+
+
+async def execute(args):
+    if args.output.exists():
+        raise FileExistsError("Backup manifest destination already exists")
+    if not args.output.parent.is_dir():
+        raise FileNotFoundError("Backup manifest destination directory does not exist")
+
+    closure = FrameworkBackupClosure.model_validate_json(args.closure.read_text(encoding="utf-8-sig"))
+    captured_at = datetime.fromisoformat(args.captured_at)
+    if captured_at.tzinfo is None:
+        raise ValueError("--captured-at must include a timezone")
+    postgres = PostgresBackupReference.model_validate_json(
+        args.postgres_reference.read_text(encoding="utf-8-sig")
+    )
+    mysql = MySQLBackupReference.model_validate_json(
+        args.mysql_reference.read_text(encoding="utf-8-sig")
+    )
+    redis = RedisBackupReference.model_validate_json(
+        args.redis_reference.read_text(encoding="utf-8-sig")
+    )
+    object_archive = None
+    if args.object_reference is not None:
+        object_archive = ObjectBackupReference.model_validate_json(
+            args.object_reference.read_text(encoding="utf-8-sig")
+        )
+    manifest = FrameworkBackupManifest(
+        manifest_id=args.manifest_id,
+        captured_at=captured_at,
+        postgres=postgres,
+        mysql=mysql,
+        redis=redis,
+        closure=closure,
+        closure_file=args.closure_file,
+        closure_sha256=hashlib.sha256(
+            closure.model_dump_json(indent=2).encode("utf-8")
+        ).hexdigest(),
+        object_archive=object_archive,
+        object_archive_file=args.object_archive_file,
+    )
+    digest = write_backup_manifest(args.output, manifest)
+    return {"manifest_id": manifest.manifest_id, "manifest_sha256": digest}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest-id", required=True, help="Immutable operator manifest identity")
+    parser.add_argument("--captured-at", default=datetime.now(timezone.utc).isoformat(),
+        help="Capture timestamp including timezone")
+    parser.add_argument("--postgres-reference", type=Path, required=True)
+    parser.add_argument("--mysql-reference", type=Path, required=True)
+    parser.add_argument("--redis-reference", type=Path, required=True)
+    parser.add_argument("--closure", type=Path, required=True, help="Captured FrameworkBackupClosure JSON")
+    parser.add_argument("--closure-file", default="closure.json")
+    parser.add_argument("--object-reference", type=Path)
+    parser.add_argument("--object-archive-file")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    configure_logging()
+    try:
+        print(json.dumps(asyncio.run(execute(args)), sort_keys=True))
+    except Exception as exc:
+        print(f"framework_backup_manifest_failed error_type={type(exc).__name__}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+if __name__ == "__main__":
+    main()

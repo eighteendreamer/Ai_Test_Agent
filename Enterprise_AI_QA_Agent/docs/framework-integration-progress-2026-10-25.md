@@ -16364,3 +16364,13 @@ TDD：先新增 manifest 红测，当前模块因 `framework_backup_manifest` �
 ### §347 提交后闭环
 
 manifest 实现、5项测试及实施记录已提交`2ddbf84a7`（`【feat】绑定多介质备份恢复 manifest`）。提交后从HEAD以真实 PostgreSQL／Redis DB2／RustFS设置重跑`tests/test_framework_backup_manifest.py tests/test_framework_consistent_backup.py`，**23 passed／18.94秒／exit0，无skip**，JUnit原件`.codex-logs/h12-backup-manifest-postcommit.xml`；`compileall -q src tests`与`pip check`（`No broken requirements found`）在`Agent_Server`工作目录通过，`git diff HEAD^ HEAD --check`通过。首次在仓库根目录执行compileall曾因路径不存在输出`Can't list 'src'/'tests'`，不计通过，随后按正确工作目录重跑成功。提交仅含manifest源码、强制纳入的manifest测试和实施记录；v3草稿与私有日志仍未暂存，未推送。
+
+## 348. H12／v4 §14.3：通过维护 CLI 发布共同恢复 manifest（2026-11-15）
+
+承接§347 manifest 契约，增加独立`src/cli/framework_backup_manifest.py`。命令只读取 PostgreSQL/MySQL/Redis reference JSON、closure JSON 和可选 object reference，校验 closure SHA、对象数量和相对文件名，再以既有 temp+fsync+hard-link 不覆盖模式写出 manifest；不访问任何数据库、Redis、RustFS，不启动服务，不把 reference 绑定伪装成备份执行。命令输出仅 manifest ID 和 manifest 文件 SHA。
+
+参考位置 → 问题 → 采用方式：既有各 archive CLI 只写各自 reference，§347 新 manifest 仍需人工 Python 构造 → 新 CLI 复用四类 Pydantic reference 与 `write_backup_manifest`，不新增归档格式、不重造对象/数据库 writer；closure file 名和 object archive file 名仍由操作方显式提供，后续正式编排需在同一 quiesced recovery point 产出它们。
+
+TDD：CLI 新增前 `tests/test_framework_backup_manifest_cli.py` **2 failed／0.47秒**，分别因模块和命令不存在；实现后 help／reference 绑定发布**2 passed／1.94秒**。manifest 与 CLI 合并消费者**7 passed／1.91秒／exit0，无skip**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）、`git diff --check`通过。新测试文件被仓库 `.gitignore` 的 `Agent_Server/tests/**` 规则忽略，提交时会像§347一样显式 force-add 该测试，避免测试未进入版本。
+
+映射：v4 H12／§14.3 → §348 → `framework_backup_manifest.py`、`framework_backup_manifest.py` CLI、CLI/manifest测试 → CLI缺失红2、实现后7项绿 → reference 绑定入口已具备；仍待实际编排 capture + PG/MySQL/Redis/object archive、同点 quiesce 证明、四介质空目标恢复、旧审批消费和 E4。H12/E4/全系统仍未完成，P0及A2-2继续关闭。本节与CLI/测试同一逻辑提交，提交后补记 commit id。
