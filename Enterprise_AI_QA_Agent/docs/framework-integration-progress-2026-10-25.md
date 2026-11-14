@@ -15597,3 +15597,18 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 两项均通过正式API／独立Worker／受控HTTP，验证排队后续输入、中断期间后续输入、原生provider前缀／消息谱系、终态重放及无重复模型／工具副作用。每次运行前DB2为空，结束分别核对并删除4个本次唯一`qa:*`键后回零。至此该stream文件4个已收集边界均各有独立通过证据；真实供应商流、其它模式、完整E3/E4仍待。
 
 映射：v4 D／§12.2、§13.3 → §319 → 代码审查流式排队／中断后续输入的唯一谱系与终态 → queued_followup、interrupting_followup各1个独立E3回归绿，资源归属清理 → 待本节记录commit；goal active。
+
+## 320. D／§12.2、§13.3：代码审查结果／snapshot 晚窗口恢复回归
+
+续接`afb9356ce`，运行既有生产CLI恢复矩阵的`after_asset`和`after_snapshot`边界；两项均使用空DB2、项目RustFS 9000和独立API／Worker，不改实现。实测命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_execution_cli.py::test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli[after_asset] -q -rs --tb=short --junitxml=.codex-logs/d318/code-review-after-asset.xml
+# 1 passed／208.49秒／exit0，无skip／deselect
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_execution_cli.py::test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli[after_snapshot] -q -rs --tb=short --junitxml=.codex-logs/d318/code-review-after-snapshot.xml
+# 1 passed／263.92秒／exit0，无skip／deselect
+```
+
+`after_asset`覆盖原runtime result asset已持久化后的强杀／接管；`after_snapshot`覆盖snapshot projection已保存、application commit尚未完成的窗口。两项均证明独立恢复不重发模型／工具、原ledger／producer／snapshot／事件谱系保留，终态重放无额外效果。运行前DB2为空，结束各自核对并删除本次4／5个`qa:*`键后回零。
+
+映射：v4 D／§12.2、§13.3 → §320 → 结果资产与snapshot晚窗口恢复 → after_asset、after_snapshot各1个独立E3回归绿、资源归属清理 → 待本节记录commit；final_transaction、projected、snapshot_second_loss、真实供应商与E4仍待，goal active。
