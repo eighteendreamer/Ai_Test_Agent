@@ -15680,3 +15680,76 @@ TDD和诊断原件保留在`.codex-logs/d317`：`capture-red.xml` **2 failed／7
 本次仍真实完成API／领域ToolJob与Verification，最终`formal-final-approval-killed` Worker在SQL gate前退出0；测试`wait_review_gate`因此报告子进程已退出，未到预期 rollback gate。stderr再次显示多次`framework_historical_wait_originals_read`后，原RunItem lease过期，`original_run_item_lease_inactive`、`ContinuationLeaseLostError`和安全defer。结束后仅清理3个本次DB2键并确认回零。
 
 这不是成功的回滚验收；它与§323共同确认 formal 多审批链在结算前长时间读取原件并耗尽RunItem lease。下一步必须补最小失败样本，核对最后审批决定已持久化后为何仍重复历史读取，并使统一monitor／结算只沿原件一次性读与原事务继续；禁止延长lease、重试或取消gate断言来取得绿色。`stop_before_admission`及完整C矩阵继续待实现／验收，goal active。
+
+## 326. C／E、§12.1–12.2、§13.3：审批原件读取的事务内复用
+
+续接`9cc1a23fa`与§323–325。按v4 §15，本步是C公共故障／租约契约与E正式AgentCase／API模式的交叉子步，不沿旧C标题缩小E的逐模式验收目标。起始Git仅用户v3草稿与私有日志；v3 SHA256仍为`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，没有覆盖或暂存。历史P0消息顺序根因与修复仍见§54，不把本步称为重新修复P0。沿用现有RustFS `127.0.0.1:9000`、PG／MySQL、Redis DB2；未启动Docker、重启服务、升级依赖或调用真实供应商。
+
+### 诊断修正及撤回的草稿
+
+先尝试在Assessment已保存后直接消费checkpoint中的历史材料。该草稿的局部测试曾绿（结算筛选14 passed／36 deselected、历史筛选18 passed／7 deselected），但不能据此证明formal通过。独立`complete`三次诊断依次为`.codex-logs/d319-controlled-case-complete.xml` **1 failed／443.86秒**、`d319-controlled-case-complete-diagnostic.xml` **1 failed／495.03秒**、`d319-controlled-case-complete-diagnostic2.xml` **1 failed／349.43秒**，均在第4次relay发现results为空。前一次没有固定tmp目录，后两次固定保存API／Worker双流及`postgres-finally.json`，不覆盖历史证据。
+
+后两份实际快照的原RunItem Attempt均是**checkpoint10**，没有application commit／Assessment；stderr明确是`framework_application_projection_rejected`／`controlled_case_application_finalization_unsettled`，伴随`owner_row_lock_busy`与RunItem lease失活。因此原“Assessment之后结算重读”的假设不足，不能把§323摘要或ToolJob／Verification完成当作已落Assessment的证据；这里追加差异，不重写§323–325。草稿中跨事务以checkpoint代替历史原件的fast path也会弱化漂移核验，已全部撤回，相关结算跳读测试删除；最终`controlled_case_settlement.py`与HEAD无差异。中间变量误用的`UnboundLocalError`、重复`-k`导致仅1 passed／118 deselected的选择错误，以及fast path使次数断言为0的1 failed／1 passed也保留在d319，均不充作最终源码通过。
+
+### 根因、依据与最终修改
+
+这是原件读取职责重复：`ControlledCaseResults._material`先解析完整历史，再经`read_in_transaction`重复解析同一历史；每次历史遍历又对每个predecessor调用`continuation._locked`，反复重读**同一已锁定root**的native／Worker／ledger／批次，随后为repark receipt再次重读同一predecessor。长事务持有Session／RunItem／owner锁，使原monitor无法续租；原fence安全失败，没有把锁等待当成功。
+
+参考位置 → 问题 → 采用方式：项目`PostgresSessionStore._append_projected_events_sync`与`_prepare_event_projection`只复用同一事务/cursor内锁定source → 重复root证明扩大了critical section而无新增事实 → 抽出continuation唯一`_lock_admission`，`_lock_predecessor`只复用当前遍历已锁定root；progress的`_read_history`返回逐项完整验证的predecessor／asset，current parking及result reader继续读取每个原repark receipt。result retention复用已解析的`resolved`材料，入口统一为原`_lock_running_source`，保留能力门及末尾真实数据库时钟／dual-owner fence。没有进程级／跨事务cache，没有用checkpoint代替历史原件，没有修改messages／native比较、lease期限、monitor、调度、数据库schema、公共API或正常／恢复规则。
+
+本地课程`Agent轨迹与协议鲁棒性.html`的结果与轨迹双断言、`评测工程化与CICD.html`的失败保留与可追踪回归 → 用真实原件fixture检验读取轨迹，同时保留完整历史漂移／失租反例和独立生产入口验收，不把读取次数或模型预设结果当业务质量分数。
+
+有效TDD红测：`d319-retention-valid-red.xml` **1 failed／36.53秒**，同一事务实际调用完整history reader两次，期望一次；`d319-root-redundancy-red.xml` **1 failed／35.45秒**，同一predecessor被重复验证。两者均真实PG／Redis／固定官方图到本机受控模型，不是mock返回的伪链路。最终两个新增测试一起`d319-transaction-history-green.xml` **2 passed／41.82秒**：root读取一次；每个predecessor的原admission／decision／Worker／native／projection及repark receipt仍被校验；原PG与native行不变，末尾fence保留。
+
+### 当前端到端出口
+
+最终事务内复用源码的正式API／独立CLI `complete`，`d319-transaction-complete.xml`实际 **1 passed／455.67秒／exit0**，无skip／deselect。固定目录`d319-transaction-complete-tmp`留存API／Worker双流、原PG快照及`formal-cli-evidence.json`：5次受控模型请求、POST／GET／DELETE各一次、3个ToolJob、Verification、Assessment、唯一正式Result及终态投递重放均完成。该Worker日志仍有owner refresh竞争，但无`original_run_item_lease_inactive`；这是一份通过样本，不是所有压力环境无竞争或性能SLO证明。
+
+`settlement_rollback`与`stop_before_admission`正使用固定`d319-transaction-recovery-tmp`运行，必须实际到原SQL gate并完成原件／停止断言后才记录通过。完整受影响模块、§324的5项局部契约、最终静态／资源／源码hash审计与commit随后追加；本节实现当前仍为**未提交草稿**。映射：v4 C／§12.1–12.2、H02／H05／H07／H11 → §326 → 5个原产品文件及history测试 → 真实次数红／两项绿／独立complete绿 → 待两个故障边界与完整回归／精确提交。完整其它模式、真实供应商质量、H12备份恢复、双制品／E4及其余v4出口保持待验收；goal active，全项目剩余仍粗估**4–8周有效开发与验收**，外部环境／授权等待另计。
+
+### §326 原SQL gate、恢复及停止终态
+
+同一冻结源码的两个独立边界现已终态，`d319-transaction-recovery.xml` **2 passed／921.80秒／exit0**，无skip／deselect；JUnit单case时间分别527.783／385.951秒（不含公共启动开销），与前一complete单次总耗时不混合为单个原子测试结果。实际命令在Agent_Server下使用Agent解释器与`RUN_LIVE_EXECUTION_CLI_TESTS=1`、两个PG／Redis live flags、`QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2`，指定`test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[settlement_rollback]`与`[stop_before_admission]`，其余选项为`-q -rs --tb=short --basetemp=.codex-logs/d319-transaction-recovery-tmp --junitxml=.codex-logs/d319-transaction-recovery.xml`。
+
+独立读取两份evidence再次核对：rollback真实到`test_run.case_settled` INSERT gate，强杀后原final approval仍`recovery_required`，由新`case_settle`完成唯一正式Result；5个模型请求、3个Job、POST／GET／DELETE各一次，终态重放额外模型／工具为0。stop在原producer强杀后、后继准入窗口强杀，正式停止后results仍0，run未被伪装为completed；两个原队列PEL各1、dead-letter各0，Session／checkpoint／snapshot／ledger和原producer身份按既有严格断言保留。三个formal CLI边界在本步各有完整当前源码通过证据，不把停止样本的未结算误报为业务完成。
+
+资源审计保存在`d319-redis-owned-review.json`与`d319-redis-cleanup.json`。五个有PG快照证明归属的Session热事件已精确删除；stop样本遗留的自有agent逻辑lease先核Session／RunItem／worker／资源身份且无外部资源，再调用既有`RedisResourceLeaseManager.retire`，并精确清除自有cleanup消息。DB2仍保留3个键：首轮未固定tmp的`qa:session:1aa1e5f4-556c-418e-b83a-2a90fc9bce74:events`（其时间与首轮失败一致，但已无独立PG／Worker身份快照）及`qa:quota:limits`、`qa:fencing:agent`；**本次不宣称DB2回零**，不因时间相近删除未完整归属资源，不清空DB0。该限制没有被忽略，也没有将这些热事件当作正式结果证明。
+
+当前八个完整模块（claim、progress、repark、successor、generation、result、result_history、approval_settlement）及§324三个node／五种参数实例正在同一串行pytest运行，输出`d319-transaction-consumers.xml`，最终结果随后追加。静态compileall／pip check／diff-check当前已通过；ruff／mypy未安装未运行。六个生产／测试文件hash仍与complete及两个故障样本启动前的冻结清单一致。
+
+### §326 完整审批消费者终态
+
+`d319-transaction-consumers.xml`现已终态：**364 passed／4871.94秒／exit0**，无failure／error／skip／deselect／warning；独立XML审计实际364个case，八个完整模块103／44／27／42／24／43／27／49，加§324原结算5项，未与其它筛选或CLI次数累计。实际Agent_Server命令：
+
+```powershell
+# Agent解释器；PYTHONPATH=$PWD，PYTHONIOENCODING=utf-8，PG／Redis live flags均为1
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_approval_claim.py tests/test_controlled_case_approval_progress.py tests/test_controlled_case_approval_repark.py tests/test_controlled_case_approval_successor.py tests/test_controlled_case_approval_generation.py tests/test_controlled_case_approval_result.py tests/test_controlled_case_approval_result_history.py tests/test_controlled_case_approval_settlement.py tests/test_controlled_case_settlement.py::test_original_assessment_settles_result_item_attempt_totals_and_task_once tests/test_controlled_case_settlement.py::test_leases_rechecked_after_source_reads_before_any_terminal_write tests/test_controlled_case_settlement.py::test_real_run_lock_wait_cannot_spend_a_pre_wait_lease -q -rs --tb=short --basetemp=.codex-logs/d319-transaction-consumers-tmp --junitxml=.codex-logs/d319-transaction-consumers.xml
+```
+
+`d319-final-source-hashes.json`的5份产品源码＋history测试6份hash，在complete、两个故障CLI及364项终态之后均一致。未重跑完整仓库／前端、全部P0矩阵、审批producer全部独立进程故障文件或供应商／外部目标；364项使用真实隔离PG／Redis与固定官方图／本机受控模型，三个formal CLI另外使用真实RustFS、MySQL及独立API／Worker，不能混为真实供应商质量或E4。普通case_execute共享消费者另外暴露旧Memory断言漂移，按§327保留失败、独立HEAD验证和校准，不以364项掩盖它；本步产品改动仍未提交，待该消费出口终态后精确提交。
+
+## 327. A3／C、§10.1、H06／H11：正式Memory回滚测试与持久embedding回执同步
+
+§326产品源码冻结期间补跑普通`test_controlled_case_result.py`／`test_controlled_case_result_asset.py`／`test_controlled_case_finalization.py`，`d319-normal-consumers.xml`真实 **1 failed／93 passed／742.71秒／exit1**。唯一失败是`test_derived_memory_transaction_failure_does_not_undo_session_or_authorize_ack_replay`仍断言`post_commit_memory_execution is None`，实际为running。没有忽略该失败、删除测试或把93绿色称作完整通过。
+
+查证：该测试最后改于`294465862`；后续`62772358b`已在embedding调用前持久化stable operation，`b789158b8`相关对账fixture明确要求首行事务回滚时保留running／空row_receipts／unavailable embedding_receipt。独立`git archive`导出当前HEAD `9cc1a23fa9e771395eef850f1fc58079f18ab77d`的src／tests／pyproject原始字节到自有目录，保存archive摘要与逐文件hash，环境从现有Settings经原child_environment传递，凭据不落新文件／输出；真实执行原目标仍 **1 failed／23.63秒**（`d319-head-baseline.xml`）。它证明旧断言在本步产品修改之前已经失败，不把路径／环境假设当根因。首次baseline准备因未加入tests搜索路径在测试前ModuleNotFoundError，随后修正；后续只改测试的验证准备首次因Windows manifest路径分隔符KeyError未执行pytest，修正后实际运行，均未把准备失败当有效业务红测。
+
+依据原`test_controlled_case_memory_reconciliation.memory_case`、`begin_turn_memory_embedding`和schema／operation identity → Memory行事务不能回滚此前独立持久的embedding事实 → 只同步这一旧测试。新增严格断言：失败注入恰一次；完整execution DTO及hash有效、plan身份精确绑定；running且row_receipts空；唯一embedding请求／ordinal／stable operation／input hash／原owner attempt匹配，unavailable／EmbeddingRuntimeUnavailable及完成时间保留；所有冻结派生request_id的真实Memory行均不存在；Session application commit保留、RunItem尚无Result，原unknown事件一次，重复ACK既不重跑finalizer／Memory也不改任何原checkpoint。没有修改Memory产品实现或减少原ACK／异常断言。
+
+首次补强误断言整个Memory表为空，`d319-memory-contract-green.xml` **1 failed／23.63秒**，发现该表另有已独立提交的Observation行；按既有稳定request_id收窄到本失败事务的全部冻结派生请求，保留Observation事实，`d319-memory-contract-green2.xml` **1 passed／18.68秒**。再在HEAD原始快照中仅替换这一测试文件，逐文件hash证明所有产品文件仍为HEAD，`d319-head-test-fixed.xml` **1 passed／25.37秒**，证据是测试契约同步而非本轮读取优化改变了Memory语义。原失败源码另存，原HEAD红XML不覆盖。
+
+当前最终产品源码及修正测试正在运行普通result／result_asset／finalization＋memory_reconciliation四完整模块，`d319-normal-final.xml`，固定新tmp目录，PG／Redis live flags显式1；最终计数、静态／源码与资源审计随后追加。此测试修正与§326读取修复分开提交，均排除原v3及全部私有日志；全项目目标继续active，不将两个子步当整体完成。
+
+### §326–327 最终消费者、审计及交付映射
+
+最终四完整模块`d319-normal-final.xml` **132 passed／1219.32秒／exit0**，按result／asset／finalization／memory_reconciliation分别36／27／31／38，无failure／error／skip／deselect／warning。Agent_Server、Agent解释器、`PYTHONPATH=$PWD`、`PYTHONIOENCODING=utf-8`和PG／Redis live flags均为1，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_result.py tests/test_controlled_case_result_asset.py tests/test_controlled_case_finalization.py tests/test_controlled_case_memory_reconciliation.py -q -rs --tb=short --basetemp=.codex-logs/d319-normal-final-tmp --junitxml=.codex-logs/d319-normal-final.xml
+```
+
+`d319-delivery-audit.json`独立解析364／132及CLI 1／2四份XML，实际数量与模块清单相符且无失败／错误／跳过；两份源码与测试hash清单全部匹配。364与132是独立运行，不声称一次全量pytest；早期14／18筛选属于已撤回草稿，不纳最终通过依据。最终`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`均exit0；ruff／mypy未安装未跑，未安装依赖。用户v3 SHA256仍原值。
+
+最终DB2仍且仅有上述3键，保留热事件的完整字节SHA256与清理前一致，`d319-redis-final.json`留证；未触碰DB0。CLI fixture teardown实际检查其自建PG数据库无连接后移除并验证不存在、删除自有MySQL配置表和登记的RustFS对象；普通PG／Redis随机表／schema／prefix由fixture清理。未做共享生产库全量数据摘要或RustFS全服务桶扫描，不以测试teardown通过夸称全局无残留，私有原日志保留未提交。
+
+最终映射：v4 C／E、§12.1–12.2、H02／H05／H07／H11 → §326 → 5份原读取模块、2个有效真实红绿回归、route-controls／quality-gates → 两项有效红、两项绿、364完整审批消费者、132普通跨层消费者、三个独立formal CLI边界全绿、静态／hash／限界资源审计 → 9相关文件fix commit待创建。v4 A3／C、§10.1、H06／H11 → §327 → 单一旧finalization测试同步持久embedding事实 → 当前源码93绿1红、HEAD原始相同红、补强范围红、目标绿、HEAD仅换测试绿、最终132完整消费者 → 独立test commit待创建。仅§326产品与§327测试验收收口，完整C／E、其他模式E3、真实供应商／目标质量、性能、H12一致备份恢复、双制品F／E4仍未完成；不自动推送／建PR或开放生产能力。goal保持active，全项目仍粗估**4–8周有效开发与验收**，外部环境／授权等待另计。

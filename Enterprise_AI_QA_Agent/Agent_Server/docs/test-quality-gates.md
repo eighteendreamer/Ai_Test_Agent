@@ -153,6 +153,14 @@ PG／Redis 测试另行通过，说明“原 Assessment 原件结算、读后重
 Worker 在到 gate 前已因原 RunItem lease 失活而安全 defer，测试结果保持失败，不能把
 “没有写入结果”当作回滚通过。
 
+实施记录§326的审批原件优化仅限同一事务内：结果retention解析history一次，
+历史遍历复用已锁定root，每个predecessor的admission／decision／Worker／native／
+投影及repark receipt仍完整核验。跨事务原件漂移、messages比较、能力关闭和末尾
+lease fence必须保留。新增真实PG回归见`test_controlled_case_approval_result_history.py`
+的`test_result_retention_reuses_resolved_history_for_material_read`与
+`test_locked_history_reads_root_once_but_validates_every_predecessor`；读取次数只证明
+消除了事务内重复工作，不能代替正式API／CLI、回滚／停止、完整漂移反例或性能验收。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。

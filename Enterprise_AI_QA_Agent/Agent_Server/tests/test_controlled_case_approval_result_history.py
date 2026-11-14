@@ -250,3 +250,59 @@ async def test_consumed_parking_cannot_bypass_explicit_ports_and_format_limits(t
     with pytest.raises(TaskDeferred, match="case_.*unavailable"):
         await FrameworkRuntimeResults(p.s.h.tasks).load_controlled_case(t.a.runtime_owner, **kwargs)
     assert facts(p) == before and len(p.requests) == 2 and len(p.effects) == 1
+
+
+@pytest.mark.asyncio
+async def test_result_retention_reuses_resolved_history_for_material_read(terminal_result, monkeypatch):
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+
+    t, p = terminal_result, terminal_result.p
+    original = ControlledCaseResultReader.original_input_in_transaction
+    calls = []
+
+    def observed(self, *args, **kwargs):
+        calls.append(True)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(ControlledCaseResultReader, "original_input_in_transaction", observed)
+    with framework_owner_scope(t.a.runtime_owner):
+        await FrameworkRuntimeResults(p.s.h.tasks).freeze_controlled_case(
+            t.a.runtime_owner, runtime_result=t.outcome.runtime_result,
+            native=t.outcome.graph_outcome.native_terminal,
+            approval_continuations=t.service, capabilities=t.caps)
+    assert calls == [True]
+
+
+@pytest.mark.asyncio
+async def test_locked_history_reads_root_once_but_validates_every_predecessor(terminal_result, monkeypatch):
+    from src.runtime.controlled_case_approval_wait import ControlledCaseApprovalWaits
+    from src.runtime.controlled_case_approval_progress import ControlledCaseApprovalProgress
+    from src.runtime.controlled_case_approval_repark import ControlledCaseApprovalReparks
+
+    t, p = terminal_result, terminal_result.p
+    root_read = ControlledCaseApprovalWaits.require_original_in_transaction
+    validate = ControlledCaseApprovalProgress._validate
+    receipt_read = ControlledCaseApprovalReparks._read_receipt
+    roots, assets, receipts = [], [], []
+
+    def read_root(self, cur, command, *args, **kwargs):
+        roots.append(command.task_id)
+        return root_read(self, cur, command, *args, **kwargs)
+
+    def validate_asset(self, cur, saved, parent, asset, capabilities):
+        assets.append(asset.task_id)
+        return validate(self, cur, saved, parent, asset, capabilities)
+
+    def read_receipt(self, cur, saved, asset, capabilities):
+        receipts.append(asset.task_id)
+        return receipt_read(self, cur, saved, asset, capabilities)
+
+    monkeypatch.setattr(ControlledCaseApprovalWaits, "require_original_in_transaction", read_root)
+    monkeypatch.setattr(ControlledCaseApprovalProgress, "_validate", validate_asset)
+    monkeypatch.setattr(ControlledCaseApprovalReparks, "_read_receipt", read_receipt)
+    before = facts(p), native_originals(p)
+    assert await FrameworkRuntimeResults(p.s.h.tasks).load_controlled_case(t.a.runtime_owner, **load_options(t)) == t.outcome.result_asset
+    assert (facts(p), native_originals(p)) == before
+    assert assets == receipts == [t.b.id]
+    assert roots == [p.h.task.id]

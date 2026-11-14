@@ -84,15 +84,16 @@ class ControlledCaseResults:
         tasks, binding = self._tasks, owner.binding
         settings = tasks._settings
         with postgres_connect(settings) as connection, connection.cursor() as cur:
-            configure_runtime_owner_transaction(cur, settings)
-            locked = assert_runtime_owner(cur, settings, owner)
-            cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (owner.task_id,))
-            task = cur.fetchone()
-            _require(task is not None, "Controlled result asset original task is missing")
-            original, lineage, _, _, _ = self._reader.original_input_in_transaction(cur, owner, locked, task)
+            locked, task = self._reader._lock_running_source(cur, owner)
+            resolved = self._reader.original_input_in_transaction(cur, owner, locked, task)
+            original, lineage, _, _, _ = resolved
             _require(isinstance(original, ControlledCaseFinalizationTaskInputAsset),
                 "Controlled result asset has no original retention/Verification preparation")
-            result = self._reader.read_in_transaction(cur, owner, original, native)
+            # This transaction already holds the source and full approval
+            # history locks. Reuse those originals, keeping the fresh fence.
+            result = self._reader._read_resolved_originals_in_transaction(
+                cur, owner, original, native, locked, task, resolved)
+            assert_runtime_owner(cur, settings, owner)
             material = FrameworkRuntimeResult.from_result(result).model_dump(mode="json")
             _require(supplied is None or supplied == material,
                 "Controlled result asset differs from its deterministic original projection")

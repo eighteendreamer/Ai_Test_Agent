@@ -162,13 +162,24 @@ class ControlledCaseApprovalProgress:
         return asset
 
     def _read_chain(self, cur, saved, capabilities):
+        initial, predecessors = self._read_history(cur, saved, capabilities)
+        return initial, [asset for _, asset in predecessors]
+
+    def _read_history(self, cur, saved, capabilities):
+        """Validate every original once using the root locked by this caller.
+
+        No result is cached on the port or reused across transactions. Each
+        predecessor still reads its admission, decision, Worker, native and
+        projection originals on this same cursor.
+        """
         initial, assets = self._chain(saved)
-        parent = initial.state_asset
+        parent, predecessors = initial.state_asset, []
         for asset in assets:
-            original = self._continuations._locked(cur, self._continuations._wire(cur, asset.task_id, capabilities), capabilities)
+            original = self._continuations._lock_predecessor(cur, saved, asset.task_id, capabilities)
             self._validate(cur, original, parent, asset, capabilities)
+            predecessors.append((original, asset))
             parent = asset
-        return initial, assets
+        return initial, predecessors
 
     def _read(self, command, capabilities):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:

@@ -392,6 +392,20 @@ class ControlledCaseApprovalContinuations:
         _require(original.runtime_binding == binding, "Formal approval binding differs from its original producer")
         owner = lock_owner_row(cur, self._settings, binding)
         wait = submission._waits.require_original_in_transaction(cur, original, capabilities, {})
+        return self._lock_admission(cur, command, capabilities, case, original, origin, session, owner, wait)
+
+    def _lock_predecessor(self, cur, saved, task_id, capabilities):
+        """Reuse only this traversal's locked root, never a past transaction's proof."""
+        command = self._wire(cur, task_id, capabilities)
+        return self._lock_admission(cur, command, capabilities, saved.case, saved.origin_command,
+            saved.origin, saved.session, saved.owner, saved.wait)
+
+    def _lock_admission(self, cur, command, capabilities, case, original, origin, session, owner, wait):
+        tasks, submission, binding = self._tasks, self._submission, command.runtime_binding
+        _require(command.operation == "case_approval" and command.case_approval_reference is not None
+            and command.case_approval_reference.origin_task_id == original.task_id == origin["id"]
+            and original.runtime_binding == binding,
+            "Formal approval binding differs from its original producer")
         _require(submission.belongs_to_original_batch(case, wait, command.reference_id),
             "Formal approval is outside its original complete batch")
         cur.execute(f"SELECT * FROM {self._settings.database.postgres_approval_table} WHERE id=%s FOR UPDATE",

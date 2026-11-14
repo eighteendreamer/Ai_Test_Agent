@@ -2381,6 +2381,12 @@ legacy路径仍使用原append_event。新插入事件仅在整批提交后进�
 日志沿既有格式记录event_count/inserted_count；异常/取消标记回执未知，保留原件
 供后续核验，不自动重派模型或工具。此项没有开启生产执行能力或增加调度层。
 
+正式审批历史读取（实施记录§326）同样只复用当前事务/cursor内已锁定的root。
+每个predecessor仍读取并验证自己的admission、decision、Worker、native、投影和
+repark receipt；结果retention只解析一次同一history，随后使用同一组已锁定材料。
+后续事务重新读取全部原件，仍执行能力检查和末尾dual-owner／数据库时钟fence。
+checkpoint、Assessment和completed字段不替代历史原件；没有跨事务缓存或新增恢复分支。
+
 - `tests/test_framework_route_rollback.py`：配置、实际 Runtime 选路、绑定矩阵、在途调用、请求覆盖负例，以及真实 CLI/dispatcher 搭配替身队列的能力准入。main 的接线审计为静态 AST 检查，不替代完整 lifespan。
 - `tests/test_framework_approval_runtime.py`：固定官方框架和真实隔离 PostgreSQL/Redis 下，关闭新接入后重建 Runtime，仍保留审批重放、后继、工具效果次数和原消息身份。该开关场景本身不是独立进程部署验收。
 - `tests/test_deep_agent_runtime_adapter.py`：原无绑定 pilot 在途审批的批准、拒绝、范围改变与混合批次；官方框架、内存 saver、受控工具，不是实际 CLI 工具或供应商验收。

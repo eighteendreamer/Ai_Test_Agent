@@ -45,16 +45,14 @@ def read_current_approval_wait(cur, submission, command, case, session, owner, r
         reparks = ControlledCaseApprovalReparks(shared)
         last = checkpoint.progress_assets[-1]
         saved = shared._locked(cur, shared._wire(cur, last.task_id, capabilities), capabilities)
-        _, assets = reparks._progress._read_chain(cur, saved, capabilities)
+        _, predecessors = reparks._progress._read_history(cur, saved, capabilities)
         retained_by_active_owner = owner['execution_state'] in {'claimed', 'running'} and (
             last.task_id, last.attempt_id, last.owner_epoch) == (
                 owner['task_id'], owner['attempt_id'], owner['owner_epoch'])
-        parked = assets[:-1] if retained_by_active_owner else assets
+        parked = predecessors[:-1] if retained_by_active_owner else predecessors
         if parked and not capabilities.controlled_case_approval_successor_available:
             raise TaskDeferred("framework_case_approval_successor_unavailable")
-        for asset in parked:
-            original = saved if asset.task_id == last.task_id else shared._locked(
-                cur, shared._wire(cur, asset.task_id, capabilities), capabilities)
+        for original, asset in parked:
             receipt = reparks._read_receipt(cur, original, asset, capabilities)
             producer, state = original.task, asset
     if (session['metadata'].get('pending_turn') or {}).get('controlled_case_wait_sha256') != receipt.receipt_sha256:

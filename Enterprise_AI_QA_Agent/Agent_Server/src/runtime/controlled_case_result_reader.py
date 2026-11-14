@@ -105,16 +105,15 @@ class ControlledCaseResultReader:
             # historical state/decision/parking originals, not that mutable
             # current-admission marker. Every predecessor must have returned;
             # unlike current admission, no trailing live progress is allowed.
-            initial, assets = progress._read_chain(cur, saved, caps)
-            if assets and not caps.controlled_case_approval_successor_available:
+            initial, predecessors = progress._read_history(cur, saved, caps)
+            if predecessors and not caps.controlled_case_approval_successor_available:
                 raise TaskDeferred("framework_case_approval_successor_unavailable")
             reparks, parent = ControlledCaseApprovalReparks(continuation), initial.state_asset
-            for asset in assets:
-                predecessor = continuation._locked(cur, continuation._wire(cur, asset.task_id, caps), caps)
+            for predecessor, asset in predecessors:
                 reparks._read_receipt(cur, predecessor, asset, caps)
                 parent = asset
             logger.info("controlled_case_result_approval_history_read", extra={"task_id": task['id'],
-                "binding_id": owner.binding.binding_id, "predecessor_count": len(assets), "automatic_replay": False})
+                "binding_id": owner.binding.binding_id, "predecessor_count": len(predecessors), "automatic_replay": False})
         _require(parent is not None and len(parent.natives) == 1
             and framework_approval_id(owner.binding, parent.natives[0]) == task['reference_id'],
             "Controlled approval terminal requires its last original pending sibling")
