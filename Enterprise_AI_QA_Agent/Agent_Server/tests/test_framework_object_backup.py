@@ -625,6 +625,7 @@ async def test_database_inventory_cli_requires_explicit_additional_bucket(tmp_pa
 @pytest.mark.asyncio
 async def test_database_inventory_cli_archives_present_local_files_with_explicit_outputs(tmp_path, monkeypatch):
     from src.cli import framework_object_backup as cli
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference
     from src.runtime.framework_database_backup_inventory import (
         FrameworkDatabaseBackupInventory, FrameworkLocalFileReference,
     )
@@ -635,7 +636,9 @@ async def test_database_inventory_cli_archives_present_local_files_with_explicit
     facts = FrameworkDatabaseBackupInventory(
         source_database='test', checkpoint_schema='checkpoints', observed_at=datetime.now(timezone.utc),
         database_snapshot='1:1:', source_tables={}, table_presence={}, session_ids=(), runtime_bindings=(),
-        artifact_sessions={}, checkpoint_scopes=(), model_evidence_objects=(), tool_artifact_references=(),
+        artifact_sessions={}, checkpoint_scopes=(), model_evidence_objects=(),
+        tool_artifact_references=(FrameworkBackupArtifactReference(artifact_id='artifact-local',
+            path=str(source), storage_mode='path_only'),),
         local_file_references=(FrameworkLocalFileReference(artifact_id='artifact-local', path=str(source),
             status='present', sha256=digest, size_bytes=source.stat().st_size),),
     )

@@ -498,11 +498,18 @@ def _normalize_bucket_names(*, bucket_name: str | None = None,
 
 
 async def _resolve_tool_artifact_objects(storage, artifacts, *,
-    bucket_name: str | None = None, bucket_names: Sequence[str] | None = None) -> tuple[ObjectBackupItem, ...]:
+    bucket_name: str | None = None, bucket_names: Sequence[str] | None = None,
+    local_file_references=()) -> tuple[ObjectBackupItem, ...]:
     """Resolve durable paths once, shared by checkpoint and database inventories."""
 
     allowed_buckets = _normalize_bucket_names(bucket_name=bucket_name, bucket_names=bucket_names)
     references: dict[str, ObjectBackupItem] = {}
+    local_files = {}
+    for item in local_file_references:
+        if item.status == "present" and item.sha256 is not None and item.size_bytes is not None:
+            if item.artifact_id in local_files:
+                raise BackupClosureError("Local artifact backup contains a duplicate identity")
+            local_files[item.artifact_id] = item
     for artifact in artifacts:
         if artifact.path.startswith("rustfs://"):
             bucket = artifact.path[len("rustfs://"):].split("/", 1)[0]
@@ -538,6 +545,16 @@ async def _resolve_tool_artifact_objects(storage, artifacts, *,
 
         if (artifact.path.startswith("inline://") and artifact.storage_mode == "inline_text"
             and artifact.database_content_available):
+            continue
+
+        if artifact.artifact_id in local_files:
+            if local_files[artifact.artifact_id].path != artifact.path or "://" in artifact.path:
+                raise BackupClosureError("Local artifact path differs from its inventory observation")
+            # The object writer selects RustFS bytes; the same inventory's
+            # local writer/manifest must carry these separately, with a digest.
+            LOGGER.info("framework_tool_artifact_backup_local_file_selected", extra={
+                "artifact_id": artifact.artifact_id, "filesystem_boundary": "local_file_archive",
+            })
             continue
 
         LOGGER.error("framework_tool_artifact_backup_reference_failed", extra={

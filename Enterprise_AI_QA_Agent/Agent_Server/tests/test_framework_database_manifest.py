@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -93,6 +95,65 @@ async def test_v2_manifest_requires_local_archive_for_present_inventory_files(tm
     payload["database_inventory_sha256"] = hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()
     with pytest.raises(ValueError, match="local file archive"):
         FrameworkBackupManifest.model_validate(payload)
+
+
+@pytest.mark.asyncio
+async def test_v2_restore_keeps_original_local_artifact_download_path(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from src.api.routes.sessions import router
+    from src.runtime import framework_backup_restore as restore
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference
+    from src.runtime.framework_database_backup_inventory import FrameworkLocalFileReference
+    from src.runtime.framework_local_file_backup import backup_local_files
+    from src.schemas.tool_job import ToolArtifactRecord
+
+    _, original = await manifest_files(tmp_path)
+    artifact_root = tmp_path / 'artifacts'
+    path = artifact_root / 'session' / 'turn' / 'evidence.bin'
+    path.parent.mkdir(parents=True)
+    content = b'\x00original-local-evidence\xff'
+    path.write_bytes(content)
+    local = FrameworkLocalFileReference(artifact_id='local-artifact', path=str(path), status='present',
+        sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+    archived = await backup_local_files((local,), tmp_path / 'local.zip')
+    facts = original.database_inventory.model_copy(update={
+        'local_file_references': (local,),
+        'tool_artifact_references': (FrameworkBackupArtifactReference(artifact_id=local.artifact_id,
+            path=local.path, storage_mode='path_only'),),
+    })
+    inventory_sha = write_database_backup_inventory(tmp_path / 'local-inventory.json', facts)
+    manifest = FrameworkBackupManifest.model_validate({**original.model_dump(),
+        'database_inventory': facts, 'database_inventory_file': 'local-inventory.json',
+        'database_inventory_sha256': inventory_sha, 'local_file_archive': archived,
+        'local_file_archive_file': 'local.zip'})
+    manifest_path = tmp_path / 'local-manifest.json'
+    write_backup_manifest(manifest_path, manifest)
+    artifact = ToolArtifactRecord(id=local.artifact_id, tool_job_id='job', session_id='session', turn_id='turn',
+        trace_id='trace', tool_key='test', artifact_type='file', path=local.path, created_at=datetime.now(timezone.utc))
+    app = FastAPI()
+    app.include_router(router, prefix='/api/v1')
+    app.state.session_service = SimpleNamespace(get_session=AsyncMock(return_value=object()))
+    app.state.tool_job_service = SimpleNamespace(get_artifact=AsyncMock(return_value=artifact))
+    app.state.settings = SimpleNamespace(storage=SimpleNamespace(artifact_root_dir=str(artifact_root)))
+    for name in ('validate_postgres_restore_target', 'validate_mysql_restore_target',
+        'restore_postgres_database', 'restore_mysql_tables'):
+        monkeypatch.setattr(restore, name, lambda *args, **kwargs: None)
+    for name in ('validate_redis_restore_target', 'validate_framework_object_restore_target',
+        'restore_redis_keys', 'restore_framework_objects'):
+        monkeypatch.setattr(restore, name, AsyncMock(return_value={}))
+    path.unlink()  # Remove only this test's source to expose reliance on the old path.
+    async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+        url = f'/api/v1/sessions/session/artifacts/{artifact.id}/content'
+        assert (await client.get(url)).status_code == 404
+        result = await restore.restore_backup_manifest(object(), manifest_path, redis_client=object(),
+            object_storage=object(), mysql_client_options='private.cnf', local_file_destination_root=artifact_root)
+        assert result['stages']['local_files'] == {'created': 1, 'existing': 0}
+        response = await client.get(url)
+        assert response.status_code == 200, 'Restored bytes must be reachable through the persisted artifact path'
+        assert response.content == content
+    assert artifact.path == local.path and path.read_bytes() == content
 
 
 @pytest.mark.asyncio

@@ -777,11 +777,13 @@ CLI 使用 `python -m src.cli.framework_runner_backup dump --state ... --journal
 
 manifest 恢复入口在调用 PostgreSQL/MySQL/Redis/Object 写入前，若声明 Runner 归档则要求显式存在的 `--runner-destination-root`，先只读比较每个 `server_state/`、`runner_journal/` 目标；冲突在 `preflight.runner` 阶段失败并保持其它目标零写入。所有其它介质完成后才写 Runner 文件，结果单独记录为 `runner` stage；没有该字段的历史 manifest 行为不变。
 
-数据库 inventory 的 `local_file_references` 可由维护者显式转为 `local_file_archive`。归档只接受状态为 `present` 且 SHA/大小完整的普通文件，比较打开前后设备/inode/大小/时间并再次核对 inventory 观察；manifest 仅保存 artifact ID、源文件名、成员名、SHA/大小。恢复要求 `--local-file-destination-root`，先执行 `preflight.local_files`，按 `artifact_id/<source_name>` 写入，同字节可重放，冲突拒绝且不覆盖；绝对源路径不会进入归档 manifest。
+数据库 inventory 的 `local_file_references` 可由维护者显式转为 `local_file_archive`。归档只接受状态为 `present` 且 SHA/大小完整的普通文件，比较打开前后设备/inode/大小/时间并再次核对 inventory 观察；ZIP 内的 manifest 仅保存 artifact ID、源文件名、成员名、SHA/大小。恢复要求 `--local-file-destination-root`，先执行 `preflight.local_files`。带 database inventory 时使用其中冻结的原 path，目标必须在显式授权根内；无 inventory 的历史 manifest 保留 `artifact_id/<source_name>` staging 布局。同字节可重放，冲突拒绝且不覆盖；不改数据库原 path 或下载路由。
 
 manifest CLI 可显式绑定 `--runner-reference/--runner-archive-file` 和 `--local-file-reference/--local-file-archive-file`；引用文件与归档路径必须成对进入 manifest，路径仍按相对文件名规则验证。未提供这些参数的历史 manifest 仍按原 schema/恢复路径处理。
 
-当 v2 database inventory 含 `status=present` 的 `local_file_references` 时，manifest 必须带 local file archive；验证阶段逐个比较 artifact ID、SHA-256 和大小，漏项、额外项或漂移均拒绝。`missing`、`outside_root` 等不可归档观察保持可见，但不伪造副本要求。
+当 v2 database inventory 含 `status=present` 的 `local_file_references` 时，manifest 必须带 local file archive；共享 matcher 逐个比较 artifact ID、SHA-256、大小和原 path 的 basename，漏项、额外项、重复身份或漂移均拒绝。preflight 和实际恢复复用同一目标解析，整组检查根目录、目标冲突、内容不同的重复目标和父路径冲突后才写入。多个身份引用同一路径的相同字节仍合法。`missing`、`outside_root` 等不可归档观察保持可见，实际本地 ToolArtifact 缺完整 present 观察时仍拒绝，不能伪造对象备份成功。
+
+`test_framework_database_manifest_live.py` 在真实 PostgreSQL ToolJobStore 保存行、同快照 inventory/dump、MySQL/Redis/RustFS 和本地 ZIP 上验证独立 CLI：错误根目录时各介质零写入，合法恢复后原 PG path 不变，正式 sessions 下载路由返回原字节。HTTP 消费为进程内 ASGI，恢复 CLI 为独立进程；不代表完整服务部署或任意跨主机路径重映射。相对 path 仍依赖冻结时相同工作目录解析，跨部署目标映射、共同停写和保留期继续独立验收。
 
 `framework_object_backup dump-database-inventory` 现在可用成对 `--local-archive`／`--local-reference` 消费 present 本地引用；缺少成对参数或输出路径冲突在读取对象前拒绝，无本地引用时保持旧返回契约。对象 ZIP 与本地 ZIP 仍是两个独立归档，跨归档的共同停写、发布顺序和恢复点由上层维护流程负责，不能把两个成功返回拼成分布式原子事务。
 

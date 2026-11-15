@@ -17544,3 +17544,108 @@ dispatcher继续，完整messages/native checkpoint摘要、PEL原message_id/con
 真实红3＋上限红1、Runner9绿、最终178绿、真实1绿及只读资源审计 → **Runner WAL提交记录保全与恢复消费已验证**。
 剩余：跨部署共同停写与恢复点冻结、保留期／目标映射、未落库且无journal的领域上传、全领域共享闭包、真实供应商和Runner、
 双独立安装制品E4、P0原三秒租约现场首因及完整A/B/C/D/E/F；goal保持active，整体仍粗估4–8周有效开发／验收，外部环境与授权等待另计。
+
+## 392. H12／v4 §14.3、C/F：本地 ToolArtifact 原路径恢复与下载消费闭环（2026-11-15）
+
+从§391提交`0ccb84a60`继续。开始时仅本轮自身的本地恢复草稿、原v3方案草稿和私有日志；本节审阅并续接自身草稿，
+原v3不纳入提交。用户要求“先继续现有环境诊断”，本轮未关闭其它应用或施加内存压力；主机空闲物理内存曾约350MiB，
+后续观察约1.57GiB。这些是观测值，不作为历史审批失租首因证明。
+
+### 真实缺口、参考与采用方式
+
+查证发现两处断链：§386的自动归档测试仅提供`local_file_references`，遗漏真实inventory中同一文件必有的
+`tool_artifact_references`；补齐后对象resolver在local writer前拒绝路径，报`does not have a restorable object reference`。
+§383的created计数只证明staging文件写入：正式`sessions.get_session_artifact_content`按数据库原`artifact.path`读文件，
+旧恢复写到`destination_root/artifact_id/source_name`，即使返回created1，原下载仍404。保留这些历史测试的原结果，
+本节补正其证据范围，不将旧绿色扩为真实消费通过。
+
+这是持久引用与恢复目标投影没有对齐的契约缺口。参考位置 → 问题 → 本项目采用：
+
+- `framework_database_backup_inventory.FrameworkLocalFileReference`、现有v2 manifest及正式sessions下载 → 已冻结原path/SHA/大小却未被恢复消费 →
+  复用inventory原事实，不新增数据库字段，不改下载规则、不静默重写PG行。
+- 原`framework_local_file_backup`的摘要、硬链接不可覆盖和preflight → 两条路径各自猜目标易产生半成功 → 共享matcher绑定ID/SHA/大小/basename，
+  preflight与写入共用唯一目标解析；先整组检查再写。不同artifact同路径同字节仍合法，冲突字节或父路径冲突拒绝。
+- 本地课程`项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html`的系统级半成功、权限和幂等测试 → 返回成功不足以证明资产可用 →
+  同时断言实际下载、原路径、重复消费、零写入预检和真实多介质结果，区分替身对象端口与真实服务。
+
+对象resolver仅把ID/path完全匹配且摘要完整的present文件交给独立local ZIP；完整manifest继续强制配对该ZIP。
+无完整观察的本地/URI路径仍拒绝，旧closure对象入口不放宽。带database inventory时恢复冻结原path，必须落在显式
+`--local-file-destination-root`内；无inventory的历史入口保留原staging布局。ZIP schema仍为1，没有依赖升级或生产路由变化。
+原绝对路径要求目标主机有同一授权路径，相对路径要求同一工作目录解析；任意跨主机映射仍未实现。
+
+### TDD与中间失败（均保留原件）
+
+- `.codex-logs/h12-local-consumer-path-red.xml`：正式ASGI下载消费 **1 failed／18.86秒**，旧恢复成功后`404 == 200`。
+  native PG/MySQL/Redis/object端口在此项为明确替身，真实文件和正式路由是真实实现。
+- `.codex-logs/h12-local-real-reference-red.xml`：补齐真实ToolArtifact reference后 **1 failed／1.50秒**，resolver拒绝本地path。
+- `.codex-logs/h12-local-original-preflight-red.xml`：新增originals契约 **4 failed、2 deselected／2.30秒**，旧函数无该参数。
+  首实现定向`.codex-logs/h12-local-consumer-path-green.xml` **8 passed／11.97秒**。
+- `.codex-logs/h12-local-competing-red.xml` **1 failed／3.02秒**：两项冻结引用竞争同一目标的不同内容，第二项报错前已写第一项；
+  `.codex-logs/h12-local-blocked-parent-red.xml` **1 failed、8 deselected／2.80秒**：已有普通文件占据目标父目录，写入途中报FileExistsError。
+  两者均纳入共享整组目标解析，另验证计划目标互为父子、相同字节共享目标仍合法。
+- 首轮11模块`.codex-logs/h12-local-path-cross-first.xml` **135 passed、15 skipped／46.96秒**，环境门未开启，不能算真实服务通过。
+- 首次真实五类介质`.codex-logs/h12-local-path-live-first.xml` **1 passed／53.78秒**；HTTP为进程内ASGI，恢复CLI为独立进程。
+- 13模块首轮`.codex-logs/h12-local-path-cross-final.xml` **191 passed、4 failed／171.84秒**，无skip。
+  本轮同步观察测试时错误地把完整object writer配为None，夹具里仍有两份模型对象引用；应保留这些引用并提供对象端口。
+  修正为既有生产ArtifactStorageService＋既有S3替身后，首次断言又错用嵌套`FrameworkBackupObjectReference.storage_uri`，
+  `.codex-logs/h12-local-observation-port-fix.xml`为 **4 failed、4 passed、32 deselected／22.20秒**。
+  读取DTO后改为真实`reference.storage_uri`并逐项核对URI/SHA/大小，未删引用、未跳过参数、未改生产逻辑；
+  `.codex-logs/h12-local-observation-final.xml` **8 passed、32 deselected／19.92秒**。
+
+### 最终验证出口与剩余范围
+
+本节10份Python源码/测试的LF规范SHA冻结在`.codex-logs/h12-local-path-source-hashes.json`。
+最终13模块完整回归使用Agent Python及§391同一已运行bigdata-major完整容器ID，四个RUN_LIVE门为1、Redis DB2、
+RustFS环回地址；没有启停容器或新增供应商调用。实际命令：
+
+```powershell
+$modules = @('tests/test_framework_local_file_backup.py', 'tests/test_framework_file_restore_logging.py',
+  'tests/test_framework_database_manifest.py', 'tests/test_framework_backup_manifest.py',
+  'tests/test_framework_backup_restore.py', 'tests/test_framework_backup_restore_cli.py',
+  'tests/test_framework_backup_manifest_cli.py', 'tests/test_framework_backup_manifest_verify_cli.py',
+  'tests/test_framework_object_backup.py', 'tests/test_framework_consistent_backup.py',
+  'tests/test_framework_database_backup_inventory.py', 'tests/test_framework_database_manifest_live.py',
+  'tests/test_xlsx_artifact_download.py')
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest @modules -q -rs --tb=short --basetemp=.codex-logs/h12-local-path-final --junitxml=.codex-logs/h12-local-path-final.xml
+```
+
+最终结果及只读资源审计在下条续记。本节待该出口通过才提交，不用历史绿色替代当前结果。完整v4保持active；P0原3秒租约现场首因、
+部署级共同停写/恢复点冻结、目标映射/保留期、无journal未落库上传、全领域共享闭包、真实供应商/领域Runner、双独立安装制品E4
+以及完整A/B/C/D/E/F仍有未完成出口。全前后端、其它正式模式/安全与性能目标本轮未运行；整体仍粗估4–8周有效开发/验收，
+外部环境与授权等待另计。下一独立出口继续部署生产者/资源边界，并在出现可分类租约现场时优先收敛P0，不反复空跑同一绿色样本。
+
+#### 392.1 首次完整绿色、提交前writer契约补齐
+
+上述13模块`.codex-logs/h12-local-path-final.xml`实际为 **195 passed／116.46秒／exit0，无skip/error/deselect**，
+有一条既有Starlette/anyio BlockingPortal弃用warning。真实样本有2 Session、3 binding、5 scope、6 checkpoint，
+23张PG用户表与2张MySQL表摘要、原native checkpoint、Redis原DUMP/绝对到期时间和4个对象字节相等。
+错误根目录在`preflight.local_files`拒绝且各介质零写入；合法恢复local stage created1，真实恢复PG的ToolJobService返回原path，
+正式sessions下载200且原二进制相等。源PG/MySQL表摘要不变；HTTP为进程内ASGI，恢复CLI是独立进程，不冒充独立API/Agent Worker。
+该项没有调用模型/领域Runner。观察参数组的对象端口为S3替身，完整多介质样本为真实RustFS，证据分开。
+
+只读审计`.codex-logs/h12-local-path-audit.json`确认本次2个PG/2个MySQL UUID数据库、2个Redis声明键、4个RustFS URI已由fixture
+清理，恢复的1个本地文件仍与inventory SHA/大小相等。没有清理未知资源。`compileall -q src tests`、Agent Python `pip check`
+（No broken requirements found）、diff-check通过；ruff/mypy实测未安装，未执行。
+
+提交前核对reader/writer又发现：reader新契约拒绝重复artifact ID，原writer只拒绝重复(ID,path)对，仍可发布不可读归档。
+新增`.codex-logs/h12-local-writer-identity-red.xml` **1 failed／1.76秒**（DID NOT RAISE ValueError），随后将writer同样按artifact ID
+去重，归档前拒绝、不发布临时文件；不是对合法不同ID/同字节共享路径的限制。195项仅代表这行修改之前的源码，
+最终再次运行同一13模块，basename改为`.codex-logs/h12-local-identity-final`，结果在下条续记。所有原失败与绿色保留，不覆盖。
+
+#### 392.2 最终源码验证与提交映射
+
+writer补齐后的同一13模块`.codex-logs/h12-local-identity-final.xml`：**196 passed／170.65秒／exit0，无skip/error/deselect**，
+仅一条既有Starlette/anyio弃用warning。真实多介质、独立CLI与恢复PG原路径下载消费再次实际通过，未沿用195项的历史结果。
+10份源码/测试最终SHA冻结在`.codex-logs/h12-local-identity-source-hashes.json`；最终`compileall -q src tests`实际exit0，
+依赖未变，前述pip check结果仍属本轮实际环境检查。ruff/mypy未安装、未运行，未升级依赖。
+
+最终只读审计`.codex-logs/h12-local-identity-audit.json`：原2个PG/2个MySQL UUID库、2个声明Redis键和4个对象URI均不存在，
+恢复文件1份与冻结SHA/大小一致；没有扫描或清理未知业务资源。正式存储/原生客户端/官方checkpoint为真实实现，
+恢复CLI是独立进程，下载为正式路由＋真实PG service的进程内ASGI；本节不证明独立API/Agent Worker、真实供应商/领域Runner或E4。
+
+映射：v4 H12／§14.3、C/F → §392 → inventory对象resolver、本地archive matcher与统一目标解析、原manifest verifier/restore、
+真实附件引用与下载/整组预检/reader-writer一致性测试、两份运维质量契约 → 实际红测、最终196绿与只读资源审计 →
+**本地ToolArtifact的原路径恢复及正式下载消费已验证**。本节与上述13个相关文件同提交，提交标题为
+`【fix】按冻结原路径恢复本地附件供下载消费`，可由本节git history唯一定位；交付报告给出实际commit id。
+原v3草稿/私有日志不暂存，不推送/建PR。P0原现场首因、共同停写/目标映射/保留期、完整资产闭包、双制品E4及完整v4继续active；
+本子步不关闭全系统目标，项目剩余时间仍为前述4–8周有效开发/验收的粗估。

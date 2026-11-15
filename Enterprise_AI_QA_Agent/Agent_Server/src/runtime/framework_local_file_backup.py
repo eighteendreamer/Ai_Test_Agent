@@ -81,7 +81,9 @@ def _validate_reference(value) -> FrameworkLocalFileReference:
 def _validate_archive(archive: zipfile.ZipFile, reference: LocalFileBackupReference) -> _LocalFileManifest:
     manifest = _LocalFileManifest.model_validate_json(archive.read("manifest.json"))
     members = [item.member_name for item in manifest.files]
+    identities = [item.artifact_id for item in manifest.files]
     if (len(manifest.files) != reference.file_count or len(members) != len(set(members))
+        or len(identities) != len(set(identities))
         or len(archive.namelist()) != len(set(archive.namelist()))
         or set(archive.namelist()) != {"manifest.json", *members}):
         raise ValueError("Local artifact archive inventory differs from its backup reference")
@@ -90,6 +92,52 @@ def _validate_archive(archive: zipfile.ZipFile, reference: LocalFileBackupRefere
         if len(content) != item.size_bytes or hashlib.sha256(content).hexdigest() != item.sha256:
             raise ValueError("Local artifact archive member differs from its reference")
     return manifest
+
+
+def match_local_file_archive_references(manifest: _LocalFileManifest,
+    references: Sequence[FrameworkLocalFileReference]) -> dict[str, FrameworkLocalFileReference]:
+    """Bind archive members to frozen inventory facts, never guess a path."""
+    originals = {}
+    for item in references:
+        if item.status != "present":
+            continue
+        item = _validate_reference(item)
+        if item.artifact_id in originals:
+            raise ValueError("Local file inventory contains a duplicate artifact identity")
+        originals[item.artifact_id] = item
+    if {item.artifact_id for item in manifest.files} != set(originals):
+        raise ValueError("Local file archive inventory differs from database inventory")
+    for item in manifest.files:
+        original = originals[item.artifact_id]
+        if (item.sha256, item.size_bytes, item.source_name) != (
+            original.sha256, original.size_bytes, Path(original.path).name
+        ):
+            raise ValueError("Local file archive identity differs from database inventory")
+    return originals
+
+
+def _restore_targets(manifest: _LocalFileManifest, destination_root: Path,
+    originals: Sequence[FrameworkLocalFileReference] | None) -> tuple[tuple[_LocalFileEntry, Path], ...]:
+    frozen = match_local_file_archive_references(manifest, originals) if originals is not None else None
+    targets = []
+    identities = {}
+    for item in manifest.files:
+        target = (Path(frozen[item.artifact_id].path) if frozen is not None
+            else destination_root / item.artifact_id / item.source_name).resolve()
+        if destination_root not in target.parents:
+            raise ValueError("Local artifact restore target escapes destination root")
+        identity = (item.sha256, item.size_bytes)
+        if target in identities and identities[target] != identity:
+            raise ValueError("Local artifact restore targets have conflicting content")
+        identities[target] = identity
+        targets.append((item, target))
+    for target in identities:
+        for parent in target.parents:
+            if parent == destination_root:
+                break
+            if parent in identities or (parent.exists() and not parent.is_dir()):
+                raise ValueError("Local artifact restore target has a conflicting parent")
+    return tuple(targets)
 
 
 async def backup_local_files(references: Sequence[FrameworkLocalFileReference], destination: Path) -> LocalFileBackupReference:
@@ -101,7 +149,7 @@ async def backup_local_files(references: Sequence[FrameworkLocalFileReference], 
     selected = [_validate_reference(value) for value in references]
     if not selected:
         raise ValueError("Local artifact backup requires explicit references")
-    identities = {(item.artifact_id, item.path) for item in selected}
+    identities = {item.artifact_id for item in selected}
     if len(identities) != len(selected):
         raise ValueError("Local artifact references must be unique")
     temporary = None
@@ -149,31 +197,31 @@ def validate_local_file_archive(path: Path, reference: LocalFileBackupReference)
             return _validate_archive(archive, reference)
 
 
-async def validate_local_file_restore_target(path: Path, reference: LocalFileBackupReference, destination_root: Path) -> None:
+async def validate_local_file_restore_target(path: Path, reference: LocalFileBackupReference, destination_root: Path,
+    *, originals: Sequence[FrameworkLocalFileReference] | None = None) -> None:
     destination_root = Path(destination_root).expanduser().resolve()
     if not destination_root.is_dir():
         raise FileNotFoundError("Local artifact restore destination root does not exist")
     manifest = validate_local_file_archive(path, reference)
     with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
-        for item in manifest.files:
-            target = (destination_root / item.artifact_id / item.source_name).resolve()
-            if destination_root not in target.parents:
-                raise ValueError("Local artifact restore target escapes destination root")
+        for item, target in _restore_targets(manifest, destination_root, originals):
             if target.exists() and target.read_bytes() != archive.read(item.member_name):
                 raise ValueError("Existing local artifact restore target differs")
 
 
-async def restore_local_files(path: Path, reference: LocalFileBackupReference, destination_root: Path) -> dict[str, int]:
-    await validate_local_file_restore_target(path, reference, destination_root)
+async def restore_local_files(path: Path, reference: LocalFileBackupReference, destination_root: Path,
+    *, originals: Sequence[FrameworkLocalFileReference] | None = None) -> dict[str, int]:
+    await validate_local_file_restore_target(path, reference, destination_root, originals=originals)
     destination_root = Path(destination_root).expanduser().resolve()
     manifest = validate_local_file_archive(path, reference)
     result = {"created": 0, "existing": 0}
     with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
-        for item in manifest.files:
-            target = (destination_root / item.artifact_id / item.source_name).resolve()
+        for item, target in _restore_targets(manifest, destination_root, originals):
             target.parent.mkdir(parents=True, exist_ok=True)
             content = await asyncio.to_thread(archive.read, item.member_name)
             if target.exists():
+                if target.read_bytes() != content:
+                    raise ValueError("Existing local artifact restore target differs")
                 result["existing"] += 1
                 continue
             temporary = None

@@ -27,7 +27,9 @@ from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBac
 from src.runtime.framework_mysql_backup import MySQLBackupReference
 from src.runtime.framework_object_backup import ObjectBackupReference, validate_framework_object_archive
 from src.runtime.framework_runner_backup import RunnerBackupReference, validate_runner_archive
-from src.runtime.framework_local_file_backup import LocalFileBackupReference, validate_local_file_archive
+from src.runtime.framework_local_file_backup import (
+    LocalFileBackupReference, match_local_file_archive_references, validate_local_file_archive,
+)
 from src.runtime.framework_postgres_backup import PostgresBackupReference
 from src.runtime.framework_redis_backup import RedisBackupReference
 
@@ -252,12 +254,8 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
             manifest.local_file_archive,
         )
         if manifest.database_inventory is not None:
-            expected = {
-                item.artifact_id: (item.sha256, item.size_bytes)
-                for item in manifest.database_inventory.local_file_references
-                if item.status == "present"
-            }
-            actual = {item.artifact_id: (item.sha256, item.size_bytes) for item in local_manifest.files}
-            if actual != expected:
-                raise BackupManifestError("Local file archive inventory differs from database inventory")
+            try:
+                match_local_file_archive_references(local_manifest, manifest.database_inventory.local_file_references)
+            except ValueError as exc:
+                raise BackupManifestError(str(exc)) from exc
     return manifest

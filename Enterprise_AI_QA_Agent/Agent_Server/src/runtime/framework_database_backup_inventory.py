@@ -769,7 +769,7 @@ async def backup_database_inventory_objects(storage, inventory: FrameworkDatabas
         LOGGER.error("framework_database_inventory_object_reference_rejected", extra={"error_type": "BucketMismatch"})
         raise BackupClosureError("Database object is outside the configured backup bucket set")
     artifacts = await _resolve_tool_artifact_objects(storage, inventory.tool_artifact_references,
-        bucket_names=allowed_buckets)
+        bucket_names=allowed_buckets, local_file_references=inventory.local_file_references)
     references = [*declared, *artifacts]
     if not references:
         LOGGER.info("framework_database_inventory_no_external_objects")

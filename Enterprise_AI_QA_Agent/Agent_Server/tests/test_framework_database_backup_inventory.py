@@ -23,6 +23,7 @@ from src.schemas.session import SessionStatus
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness, config, start
 from tests.test_framework_consistent_backup import model_reference_harness
+from tests.test_framework_object_backup import storage
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
 
@@ -356,7 +357,7 @@ async def test_database_inventory_captures_deep_document_impact_objects(inventor
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('variant', ['absolute', 'relative_root', 'relative_path', 'empty', 'missing', 'directory', 'outside', 'uri'])
-async def test_database_inventory_discovers_local_tool_artifact_files(inventory_harness, tmp_path, variant):
+async def test_database_inventory_discovers_local_tool_artifact_files(inventory_harness, storage, tmp_path, variant):
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 
     h = inventory_harness.h
@@ -397,11 +398,28 @@ async def test_database_inventory_discovers_local_tool_artifact_files(inventory_
             assert item.size_bytes == len(content) and item.sha256 == hashlib.sha256(content).hexdigest()
         else:
             assert item.size_bytes is None and item.sha256 is None
-        # Observation never makes local bytes restorable through the RustFS port.
+        # Present local bytes belong to the paired local archive, never RustFS.
+        # The inventory fixture also has model objects; retain and archive them
+        # through the existing production storage adapter with a fake S3 port.
+        service, client = storage
+        for uri, value in inventory_harness.object_contents.items():
+            bucket, key = uri[len('rustfs://'):].split('/', 1)
+            client.values[bucket, key] = value, 'application/json'
         from src.runtime.framework_database_backup_inventory import backup_database_inventory_objects
-        with pytest.raises(ValueError, match='restorable object reference'):
-            await backup_database_inventory_objects(None, facts, tmp_path / 'objects.zip', bucket_name=h.settings.storage.rustfs_bucket)
-        assert not (tmp_path / 'objects.zip').exists()
+        if expected == 'present':
+            result = await backup_database_inventory_objects(service, facts, tmp_path / 'objects.zip',
+                bucket_name=h.settings.storage.rustfs_bucket)
+            from src.runtime.framework_object_backup import validate_framework_object_archive
+            archived = validate_framework_object_archive(tmp_path / 'objects.zip', result)
+            assert {(ref.storage_uri, ref.sha256, ref.size_bytes) for ref in archived.objects} == {
+                (ref.reference.storage_uri, ref.reference.sha256, ref.reference.size_bytes)
+                for ref in facts.model_evidence_objects}
+            assert result.object_count == len(facts.model_evidence_objects) == len(client.gets)
+        else:
+            with pytest.raises(ValueError, match='restorable object reference'):
+                await backup_database_inventory_objects(service, facts, tmp_path / 'objects.zip',
+                    bucket_name=h.settings.storage.rustfs_bucket)
+            assert not (tmp_path / 'objects.zip').exists() and not client.gets
         if variant == 'absolute':
             output = tmp_path / 'local-inventory.json'
             environment = {key: value for key, value in os.environ.items()

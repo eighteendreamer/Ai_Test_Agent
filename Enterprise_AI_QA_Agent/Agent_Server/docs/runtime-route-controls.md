@@ -2768,3 +2768,18 @@ WAL是数据库事实的一部分，不能只复制主文件或用stat稳定证�
 单个SQLite快照不证明与服务端JSON、PG/MySQL、Redis、RustFS处在同一分布式恢复点；仍须部署级共同停写、
 冻结保留期和目标映射，再完成历史审批及双制品恢复演练。当前真实五类介质测试的模型与工具是受控样本，
 不代表真实供应商／领域Runner或E4通过。
+
+## 本地 ToolArtifact 原路径恢复（§392）
+
+带 database inventory 的 manifest 使用冻结的 `local_file_references` 绑定 ZIP 中每个 artifact 的
+ID、SHA/大小和源文件名。对象 writer 将路径一致且观察完整的 present 本地文件交给 local ZIP，
+不尝试经 RustFS 读取；manifest 仍强制配对本地归档，缺失/越界/不可读引用不会被静默排除。
+无本地观察的旧 closure 对象入口保持严格拒绝。
+
+统一恢复的 `preflight.local_files` 和实际写入使用同一解析：恢复 inventory 原 path，且只允许
+落在显式 `--local-file-destination-root` 内。整组核对目标/父路径及字节冲突后再写入，保留
+同字节重放；不修改 PG 行或正式下载规则。无 inventory 的历史 manifest 继续原 staging 布局。
+ZIP schema 保持1；不新增生产执行权、默认路由或调度层。
+
+原绝对路径要求目标主机具有该授权路径；相对路径要求相同工作目录语义。本能力没有提供跨主机
+rebase、在线文件切换或跨存储事务。共同停写、目标映射、保留期及双制品 E4 仍保留为独立出口。
