@@ -18749,4 +18749,4 @@ git diff --check
 
 本步证明四类 Memory 派生 journal 的身份可进入 retention inventory，unknown/requested 操作可被 audit 识别，且不导出 record/vector/content。未证明真实 embedding provider、Redis vector 目标终态、跨进程 Memory repair、保留期限、生产共同停写、E4 回滚或 P0 三秒租约首因。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
-映射：v4 A3／H12 前置、§10.1、§14.3、§17.2 → §427 → Memory 四类派生 journal redacted inventory、未知操作 retention audit、真实 PG 1项与104项受影响回归/1 skip、静态检查 → 红1、目标1绿、真实1绿、104绿/1 skip → **Memory 未知派生效果具备可检索保留身份，真实外部对账与完整 A3/E4 仍待** → 待提交。
+映射：v4 A3／H12 前置、§10.1、§14.3、§17.2 → §427 → Memory 四类派生 journal redacted inventory、未知操作 retention audit、真实 PG 1项与104项受影响回归/1 skip、静态检查 → 红1、目标1绿、真实1绿、104绿/1 skip → **Memory 未知派生效果具备可检索保留身份，真实外部对账与完整 A3/E4 仍待** → commit `61fcf43db`（代码与测试）；本映射修正另见后续 docs commit。
