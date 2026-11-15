@@ -49,6 +49,12 @@ def _same_bytes(content, expected):
         raise ValueError("Object content differs from its declared reference")
 
 
+def _same_object(observed, expected):
+    _same_bytes(observed["content"], expected)
+    if observed["content_type"] != expected.content_type:
+        raise ValueError("Object content type differs from its archive")
+
+
 async def backup_framework_objects(storage, references, destination: Path) -> ObjectBackupReference:
     """Archive declared immutable bytes; failed capture never publishes a file.
 
@@ -139,9 +145,7 @@ async def restore_framework_objects(storage, path: Path, reference: ObjectBackup
                     created = await storage.restore_object_uri_if_absent(value.storage_uri,
                         content=content, content_type=value.content_type)
                     actual = await storage.read_object_uri(value.storage_uri)
-                    _same_bytes(actual["content"], value)
-                    if actual["content_type"] != value.content_type:
-                        raise ValueError("Object content type differs from its archive")
+                    _same_object(actual, value)
                     result["created" if created else "existing"] += 1
         logger.info("framework_object_backup_restored", extra={**reference.model_dump(),
             "created_count": result["created"], "existing_count": result["existing"]})
@@ -164,3 +168,24 @@ def validate_framework_object_archive(path: Path, reference: ObjectBackupReferen
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
             return _verify_archive(archive, reference)
+
+
+async def validate_framework_object_restore_target(storage, path: Path, reference: ObjectBackupReference) -> None:
+    """Read declared targets before any store writes; retain conditional writes.
+
+    This observation cannot fence concurrent writers. Restore still verifies
+    every object after the existing atomic IfNoneMatch operation.
+    """
+    inspected = 0
+    try:
+        manifest = await asyncio.to_thread(validate_framework_object_archive, path, reference)
+        for value in manifest.objects:
+            observed = await storage.read_object_uri_if_exists(value.storage_uri)
+            if observed is not None:
+                _same_object(observed, value)
+            inspected += 1
+        logger.info("framework_object_restore_target_validated", extra={"object_count": inspected})
+    except Exception as exc:
+        logger.error("framework_object_restore_target_rejected", extra={
+            "object_count": inspected, "error_type": type(exc).__name__})
+        raise

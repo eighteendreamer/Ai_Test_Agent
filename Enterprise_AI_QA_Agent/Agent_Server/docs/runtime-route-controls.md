@@ -181,6 +181,11 @@ SHA/size保证，不能据此证明采集前的远端历史字节或生产者已
 MySQL option file。它复用 manifest verifier 及原生恢复器，按 PG → MySQL → Redis →
 RustFS 消费；目标预检、字节验证和条件写不能代替全范围生产者停写。PG/MySQL 目标必须
 为空，Redis 只要求声明的 key 全部不存在；对象按原 URI 条件写且核验已有内容。
+§363的 `preflight.objects` 在任何介质恢复写入前读取声明的远端对象：仅确认
+`404/NoSuchKey`可视为缺失，既有对象必须与归档SHA/size及content type相同；403、
+缺bucket和其它错误保持失败。该步骤使用独立只读探测口，原普通read仍对缺失抛错。
+拒绝阶段通过既有 `recovery_phase` 日志字段显示。预检后仍可能出现并发写入，
+所以实际restore继续原 `IfNoneMatch='*'` 条件写与写后字节核验；不授予覆盖或删除权限。
 MySQL/Redis/Object 后项失败会保留已写前项，入口没有跨介质事务或自动回滚，不能无条件重试。
 
 本机缺 native client 时，可分别用 `--postgres-docker-container` 和

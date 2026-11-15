@@ -168,7 +168,7 @@ async def test_restore_manifest_verifies_then_restores_all_stores_in_order(monke
     async def redis_preflight(*args, **kwargs):
         calls.append("preflight-redis")
 
-    def objects_preflight(*args, **kwargs):
+    async def objects_preflight(*args, **kwargs):
         calls.append("preflight-objects")
 
     def postgres_preflight(*args, **kwargs):
@@ -184,7 +184,7 @@ async def test_restore_manifest_verifies_then_restores_all_stores_in_order(monke
     monkeypatch.setattr(restore, "validate_postgres_restore_target", postgres_preflight)
     monkeypatch.setattr(restore, "validate_mysql_restore_target", mysql_preflight)
     monkeypatch.setattr(restore, "validate_redis_restore_target", redis_preflight)
-    monkeypatch.setattr(restore, "validate_framework_object_archive", objects_preflight)
+    monkeypatch.setattr(restore, "validate_framework_object_restore_target", objects_preflight)
 
     result = await restore.restore_backup_manifest(
         object(),
@@ -242,7 +242,6 @@ async def test_restore_manifest_reports_stage_and_does_not_continue_after_failur
         return None
 
     monkeypatch.setattr(restore, "validate_redis_restore_target", valid_redis)
-    monkeypatch.setattr(restore, "validate_framework_object_archive", lambda *args, **kwargs: None)
 
     monkeypatch.setattr(restore, "restore_postgres_database", postgres)
     monkeypatch.setattr(restore, "restore_mysql_tables", mysql)
@@ -273,7 +272,6 @@ async def test_restore_manifest_preflight_failure_prevents_all_target_writes(mon
         raise ValueError("occupied declared key")
 
     monkeypatch.setattr(restore, "validate_redis_restore_target", fail_redis)
-    monkeypatch.setattr(restore, "validate_framework_object_archive", lambda *args, **kwargs: None)
     monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: writes.append("postgres"))
     monkeypatch.setattr(restore, "restore_mysql_tables", lambda *args, **kwargs: writes.append("mysql"))
     monkeypatch.setattr(restore, "restore_redis_keys", lambda *args, **kwargs: writes.append("redis"))
@@ -345,3 +343,48 @@ async def test_restore_rejects_incomplete_delta_closure_before_target_access(mon
         await restore.restore_backup_manifest(object(), path, redis_client=object(),
             mysql_client_options="private.cnf")
     assert {item.name: item.read_bytes() for item in tmp_path.iterdir()} == before
+
+
+@pytest.mark.asyncio
+async def test_existing_remote_object_conflict_prevents_all_manifest_target_writes(monkeypatch, tmp_path, caplog):
+    from src.runtime import framework_backup_restore as restore
+
+    path, _ = await _manifest_files(tmp_path, external=True)
+    writes = []
+
+    class Storage:
+        async def read_object_uri_if_exists(self, uri):
+            return {"content": b"existing conflicting bytes", "content_type": "application/json"}
+
+        async def restore_object_uri_if_absent(self, uri, **kwargs):
+            writes.append("objects")
+            return False
+
+        async def read_object_uri(self, uri):
+            return await self.read_object_uri_if_exists(uri)
+
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", lambda *args: None)
+    monkeypatch.setattr(restore, "validate_mysql_restore_target", lambda *args: None)
+
+    async def valid_redis(*args):
+        return None
+
+    monkeypatch.setattr(restore, "validate_redis_restore_target", valid_redis)
+    monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: writes.append("postgres"))
+    monkeypatch.setattr(restore, "restore_mysql_tables", lambda *args, **kwargs: writes.append("mysql"))
+
+    async def redis_write(*args):
+        writes.append("redis")
+        return {}
+
+    monkeypatch.setattr(restore, "restore_redis_keys", redis_write)
+    with pytest.raises(restore.BackupManifestRestoreError) as caught:
+        await restore.restore_backup_manifest(object(), path, redis_client=object(), object_storage=Storage(),
+            mysql_client_options="private.cnf")
+    assert writes == [], "A known remote object conflict was discovered after earlier target writes"
+    assert caught.value.stage == "preflight.objects"
+    from src.core.log_format import ContextFormatter
+
+    record, = [item for item in caplog.records if item.message == "framework_backup_manifest_restore_failed"]
+    assert record.completed_stage_count == 0
+    assert '"recovery_phase":"preflight.objects"' in ContextFormatter('%(message)s').format(record)

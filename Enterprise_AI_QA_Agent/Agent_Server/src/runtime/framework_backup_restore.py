@@ -13,7 +13,7 @@ from typing import Any, Sequence
 
 from src.runtime.framework_backup_manifest import verify_backup_manifest
 from src.runtime.framework_mysql_backup import restore_mysql_tables, validate_mysql_restore_target
-from src.runtime.framework_object_backup import restore_framework_objects, validate_framework_object_archive
+from src.runtime.framework_object_backup import restore_framework_objects, validate_framework_object_restore_target
 from src.runtime.framework_postgres_backup import restore_postgres_database, validate_postgres_restore_target
 from src.runtime.framework_redis_backup import restore_redis_keys, validate_redis_restore_target
 
@@ -83,8 +83,8 @@ async def restore_backup_manifest(
         await validate_redis_restore_target(redis_client, archives["redis"], manifest.redis)
         if manifest.object_archive is not None:
             stage = "preflight.objects"
-            await asyncio.to_thread(
-                validate_framework_object_archive,
+            await validate_framework_object_restore_target(
+                object_storage,
                 archives["objects"],
                 manifest.object_archive,
             )
@@ -130,6 +130,7 @@ async def restore_backup_manifest(
         LOGGER.error("framework_backup_manifest_restore_failed", extra={
             "manifest_id": manifest.manifest_id,
             "stage": stage,
+            "recovery_phase": stage,
             "error_type": type(exc).__name__,
             "completed_stage_count": len(stages),
         })

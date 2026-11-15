@@ -105,6 +105,13 @@ task 或 attempt，即使重算 closure 摘要也不能构造 manifest；完整 
 只排除另一Session。capture前后各binding的原预算/ledger快照保持一致，无供应商调用。
 该测试验证数据库引用发现，不代表这些URI的远端字节已经写入/恢复或全部署引用已齐全。
 
+§363补充远端对象预检：缺失/相同对象通过，字节或content type冲突拒绝；损坏本地包
+不触发远端读取，403/NoSuchBucket/500不当成缺失，预检后的并发冲突仍由原条件写拒绝。
+manifest负例验证已知对象冲突时四类写入口均未调用，实际日志含 `preflight.objects`。
+`test_framework_backup_restore_live.py`先用本轮UUID URI制造真实冲突，再由独立CLI拒绝；
+PG/MySQL目标仍为空、Redis声明key仍缺失、冲突原字节及源库不变。移除本轮冲突对象后
+继续既有真实四介质恢复、完整native messages和原审批/终态重投，不能以负例代替正链。
+
 ```powershell
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py -q -rs --tb=short
 ```

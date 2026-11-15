@@ -123,6 +123,13 @@ class ArtifactStorageService:
         bucket, object_name = self._parse_rustfs_uri(uri)
         return await asyncio.to_thread(self._read_object, uri, bucket, object_name)
 
+    async def read_object_uri_if_exists(self, uri: str) -> dict[str, Any] | None:
+        """Read an operator target; only S3's confirmed NoSuchKey means absent."""
+        if not self.enabled or not uri.startswith("rustfs://"):
+            raise ValueError("Object inspection requires an enabled RustFS URI")
+        bucket, object_name = self._parse_rustfs_uri(uri)
+        return await asyncio.to_thread(self._read_object, uri, bucket, object_name, allow_missing=True)
+
     async def restore_object_uri_if_absent(self, uri: str, *, content: bytes, content_type: str) -> bool:
         """Operator restore only: preserve the exact URI in an existing bucket.
 
@@ -528,11 +535,18 @@ class ArtifactStorageService:
             len(content),
         )
 
-    def _read_object(self, uri: str, bucket: str, object_name: str) -> dict[str, Any]:
+    def _read_object(self, uri: str, bucket: str, object_name: str, *, allow_missing=False) -> dict[str, Any] | None:
+        from botocore.exceptions import ClientError
+
         client = self._rustfs_client()
         try:
             response = client.get_object(Bucket=bucket, Key=object_name)
         except Exception as exc:
+            if (allow_missing and isinstance(exc, ClientError)
+                and exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404
+                and exc.response.get("Error", {}).get("Code") == "NoSuchKey"):
+                logger.info("rustfs_object_inspected_absent")
+                return None
             logger.exception(
                 "rustfs_object_read_failed bucket=%s object_name=%s",
                 bucket,

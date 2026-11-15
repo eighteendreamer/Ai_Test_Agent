@@ -29,7 +29,7 @@ from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.runtime.execution_context import framework_owner_scope
 from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
 from src.runtime.framework_consistent_backup import capture_backup_closure, backup_tool_artifact_objects, write_backup_closure
-from src.runtime.framework_mysql_backup import backup_mysql_tables
+from src.runtime.framework_mysql_backup import backup_mysql_tables, validate_mysql_restore_target
 from src.runtime.framework_postgres_backup import backup_postgres_database
 from src.runtime.framework_redis_backup import backup_redis_keys
 from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
@@ -169,10 +169,30 @@ async def test_manifest_cli_restores_four_stores_and_consumes_original_pending_a
             ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
             if os.getenv(variable):
                 arguments += [option, os.environ[variable]]
-        observed = await asyncio.to_thread(subprocess.run, arguments, env=environment, capture_output=True,
-            cwd=Path(__file__).resolve().parents[1], timeout=120)
-        (tmp_path / "restore.stdout").write_bytes(observed.stdout)
-        (tmp_path / "restore.stderr").write_bytes(observed.stderr)
+        async def restore_cli(label):
+            observed = await asyncio.to_thread(subprocess.run, arguments, env=environment, capture_output=True,
+                cwd=Path(__file__).resolve().parents[1], timeout=120)
+            (tmp_path / (label + ".stdout")).write_bytes(observed.stdout)
+            (tmp_path / (label + ".stderr")).write_bytes(observed.stderr)
+            return observed
+
+        # A real pre-existing conflict must fail before the first target write.
+        # This object belongs to this test's exact UUID URI; no shared object
+        # or archive is changed to exercise the negative path.
+        await objects.store_uploaded_bytes(content=b"owned-preflight-conflict", filename="evidence.json",
+            object_prefix="", object_name=key, content_type="application/json")
+        rejected = await restore_cli("conflict-preflight")
+        assert rejected.returncode == 1 and not rejected.stdout.strip()
+        assert b'"recovery_phase":"preflight.objects"' in rejected.stderr
+        assert await asyncio.to_thread(database_rows, target) == {}
+        await asyncio.to_thread(validate_mysql_restore_target, mysql_target)
+        assert not await binary_redis.exists(*keys)
+        assert (await objects.read_object_uri(uri))["content"] == b"owned-preflight-conflict"
+        assert await asyncio.to_thread(database_rows, source) == pg_before
+        assert await asyncio.to_thread(mysql_table_hashes, mysql_source, tables) == mysql_before
+        await objects.delete_object_uri(uri)
+
+        observed = await restore_cli("restore")
         assert observed.returncode == 0, (observed.stdout, observed.stderr)
         result = json.loads(observed.stdout)
         assert result["manifest_id"] == manifest.manifest_id

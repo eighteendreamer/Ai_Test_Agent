@@ -16708,3 +16708,56 @@ TDD真实PG/Redis测试通过现有Task/owner/model ledger端口：前一Turn写
 ### §362 提交闭环
 
 五份相关文件已提交 `5ed13a430`（`【fix】保留同会话历史绑定的模型备份引用`）。提交前精确暂存五文件、cached diff-check及暂存/工作树LF规范化字节一致，提交后六份冻结源码与HEAD blob再次逐字节相等；不为取得提交后绿色重复96项或9分钟正式链。前一步 `e1da81e9d` 的完整性门也由本节最终96项与正式当前源码1项复验，原失败仍保留。最终工作树只留下用户v3草稿和私有日志，本条归档提交除外；未推送或建PR。总goal继续active，后续远端对象预检、多Session/领域/共享闭包、停写编排/保留期、E4与P0未定首因均未关闭。
+
+
+## 363. C/F、H12／v4 §14.3：统一恢复在首份写入前预检远端对象（2026-11-15）
+
+前一goal turn为实际进展：§360–362已提交代码、TDD、最终96项和正式API/独立Worker1项，不是待运行计划。本轮从 `b1dc8d3c6` 续接，工作树只有原v3草稿和私有日志；两个原容器ID/启动时间与§360相同，当前约2.6GiB空闲内存，不关闭其它应用、不启停服务。P0短租约无新增分类现场，保持未定；本步只修维护侧恢复预检，不扩展任何终态或执行权限。
+
+查证根因：manifest已核本地对象包，而 `preflight.objects`仍只是再次调用同一本地校验器，未读取目标URI。既存对象内容冲突因此只能在PG/MySQL/Redis已恢复后由原 `restore_framework_objects`发现，扩大可避免的部分写入。参考位置 → 问题 → 采用方式：原 `ArtifactStorageService._read_object`/条件Put及 `_same_bytes` 已有完整读、字节和不覆盖机制，固定boto3 **1.43.94**安装模型将GetObject的NoSuchKey列为官方错误，本机现有RustFS对随机缺失key实际返回404/NoSuchKey → 需要区分确定缺失与读取失败，并在首份介质写入前核已有对象 → 新 `read_object_uri_if_exists`仅对真实ClientError的404且NoSuchKey返回None，普通read保持缺失抛错；403、NoSuchBucket、500及未知异常保留原失败/原因。新对象目标validator复用既有本地包校验，逐URI只读；预检及写后共用 `_same_object`核SHA/size/content type，不新增格式、覆盖、回滚或调度。
+
+TDD首轮 `.codex-logs/h12-object-preflight-red.xml` **9 failed／2.10秒**。其中一项用原writer的有效对象包和冲突远端替身实际走过旧三介质恢复/对象写口，writes为postgres/mysql/redis/objects，随后才失败；其它八项是新只读预检/可选读入口缺失。不是把缺模块八项冒称八个生产故障。实现后同组 **9 passed／1.52秒**；另补损坏本地包不得远端读取、预检之后并发插入仍必须由原条件写拒绝，保留并发对象字节。
+
+可见性单独红测发现既有失败日志的 `stage`未进入ContextFormatter白名单，只显示ValueError，**1 failed／1.51秒**（`h12-object-preflight-diagnostic-red.xml`）。修复沿现有允许的 `recovery_phase`字段记录同一stage，保留库错误的stage属性与原异常，不全局扩大日志白名单或输出私有对象/SQL。新测试仍精确要求preflight.objects、已完成阶段0和所有写口未调用。原恢复顺序测试仅把被调用的对象预检替身改为async新端口，顺序/结果断言保留；非对象两个fixture移除未被执行的旧本地validator替身。
+
+实际模块首轮命令 `pytest tests/test_framework_backup_restore.py tests/test_framework_object_backup.py tests/test_artifact_storage_service.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore_cli.py -q -rs --tb=short` 为 **59 passed／2 skipped／10.44秒**，两skip是未开启RustFS门，不能作为真实对象验收。随后沿§360原四服务/容器配置，开启PG/Redis/MySQL/RustFS门，运行新增真实冲突和原四介质恢复正链：
+
+```powershell
+# Agent_Server；E:/MiniConda3/envs/Agent/python.exe；沿§360明确服务、Redis DB2与已运行容器ID
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore_live.py tests/test_framework_backup_restore.py tests/test_framework_object_backup.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-object-preflight-live --junitxml=.codex-logs/h12-object-preflight-live.xml
+# 40 passed／56.91秒／exit0，无skip
+```
+
+真实live样本沿原独立CLI参数，在声明PG/MySQL空目标、声明Redis键缺失时，向本轮UUID ToolArtifact URI写入冲突字节。CLI返回1、stdout为空、stderr实际渲染preflight.objects；PG目标仍无用户表、原MySQL空目标validator仍通过、Redis声明键仍缺失、冲突字节保留，源PG/MySQL摘要不变。仅移除本轮冲突对象后，原独立CLI恢复四介质、完整native messages原件比较、原审批消费及终态重投继续通过。模型/tool handler是替身、dispatcher仍在pytest内；不能替代正式API/独立业务Worker、部署停写或E4。
+
+两份运维/质量契约已同步，十份源码/测试hash在后续完整组启动时冻结。`compileall -q src tests`、Agent Python `pip check`（No broken requirements found）和diff-check实际通过；未运行ruff/mypy或前端。最终完整消费者/正式边界在下文追加，不把早期59/2skip或40项当作全量验收。原v3 SHA仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，未修改；所有私有归档/native输出与日志均不提交。
+
+
+### §363 最终完整消费者
+
+Agent_Server中沿§360四个live存储门、显式Redis DB2、RustFS loopback及确切已运行PG/MySQL容器ID，实际执行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-object-preflight-final --junitxml=.codex-logs/h12-object-preflight-final.xml
+# 114 passed／141.00秒／exit0，无skip/deselect/error/warning；包含前述目标/消费者，不重复累计
+```
+
+上述覆盖当前全部备份/manifest/归档/restore消费者和ArtifactStorage普通读写回归，含真实本地四介质、官方checkpoint/完整messages、新进程CLI及恢复原审批/终态重投。最终XML与真实冲突CLI stderr已独立解析：114 tests、0 failures/errors/skips，conflict-preflight stdout为空且阶段实际可见。后续正式边界基于同一冻结字节，另行记录结果；不是以这一pytest内dispatcher正链替代正式API/业务Worker。
+
+
+### §363 正式API/独立Worker、最终审计与剩余出口
+
+最终源码沿同一服务配置另开启 `RUN_LIVE_EXECUTION_CLI_TESTS=1`，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-object-preflight-formal --junitxml=.codex-logs/h12-object-preflight-formal.xml
+# 1 passed／549.13秒／exit0，无skip/error/warning
+```
+
+独立解析XML、formal/manifest原件和真实冲突负例，`.codex-logs/h12-object-preflight-audit/final-evidence.json`记录：114模块项和正式1项均0失败/错误/skip；正式87张PG用户表、5张MySQL配置表全摘要相等，源PG/MySQL在目标消费后不变，两个目标在本轮进程/连接退出后移除。统一CLI先读12个真实缺失原URI再按原路径恢复，后续新API/独立Agent v2及TestRun Worker继续第三审批；唯一正式Result passed，总5次模型HTTP、4项模型账本、16个最终对象，POST/GET/DELETE各一次，终态重投新增模型/领域调用均0。
+
+三份改动产品模块在子进程实际所用临时源码制品中与冻结工作字节一致，十份源码/测试SHA最终仍相同；提交后不为了取得“提交后绿色”重跑无变更同组。正式证据是官方SDK/框架、真实本地四介质、实际API Runner、生产API与独立CLI/Worker，但模型/业务目标为loopback HTTP，制品为当前源码临时Git快照，不是独立依赖安装或完整E4。该正式样本对象缺失路径通过；“既有冲突对象不得先写数据库”的真实负例由前述独立维护CLI/四介质样本证明，不混称正式业务API负例。
+
+限界资源审计只读exit0：本轮规则下UUID PG库剩余0、MySQL目标0、正式5张源配置表0；从两个真实manifest精确合并19个Redis声明键，剩余0；最终16个模型对象和一个ToolArtifact原URI均404。没有全局reap/flush、清共享quota/fencing或bucket；空UUID测试bucket按既有fixture约定保留。两个容器ID、运行状态及原启动时间再次核对不变。私有SQL/ZIP/请求正文/native输出均留在`.codex-logs/`，不提交。
+
+映射：v4 C/F、H12／§14.3 → §363 → ArtifactStorage可选只读、统一对象预检/共享内容比较、stage可见性、三份测试与运维/质量契约 → 旧链late-write红1/入口缺失红8、目标绿9、阶段日志红1、初始59绿/2环境skip、真实40绿、最终114全消费者绿＋正式1绿、字节与限界资源审计 → 本步可提交。预检只能提前发现已存在的冲突/读失败，不能证明后续写权限、阻止并发新写或提供跨介质事务；原条件写/后项失败留现场合同不变。多Session/领域/共享资源完整引用、其它binding checkpoint链、生产停写/共同编排/保留期、双制品E4、P0旧短租约首因和剩余逐模式真实质量/性能继续待。其它六个正式参数、全后端/前端及ruff/mypy本轮未运行。下一步继续完整资源闭包与部署边界，不能把已修复对象预检当全系统交付。总goal active；全项目剩余仍粗估4–8周有效开发/验收，外部环境/授权等待另计。

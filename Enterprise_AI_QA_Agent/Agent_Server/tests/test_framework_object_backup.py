@@ -95,6 +95,83 @@ async def test_changed_source_never_publishes_archive(storage, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('state', ['missing', 'existing', 'bytes', 'content_type'])
+async def test_remote_object_preflight_is_read_only_and_compares_existing_content(storage, tmp_path, state):
+    from src.runtime import framework_object_backup as backup
+
+    service, client = storage
+    value = original(client, 'result.json', b'original')
+    path = tmp_path / 'preflight.zip'
+    reference = await backup.backup_framework_objects(service, [value], path)
+    if state == 'missing':
+        client.values.clear()
+    elif state == 'bytes':
+        client.values['owned-test', 'result.json'] = b'conflict', 'application/json'
+    elif state == 'content_type':
+        client.values['owned-test', 'result.json'] = b'original', 'text/plain'
+    before = dict(client.values)
+    if state in {'bytes', 'content_type'}:
+        with pytest.raises(ValueError, match='differs'):
+            await backup.validate_framework_object_restore_target(service, path, reference)
+    else:
+        await backup.validate_framework_object_restore_target(service, path, reference)
+    assert client.values == before and not client.puts
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status,code', [(404, 'NoSuchKey'), (404, 'NoSuchBucket'),
+    (403, 'AccessDenied'), (500, 'InternalError')])
+async def test_optional_object_read_only_classifies_confirmed_missing_key(storage, monkeypatch, status, code):
+    service, client = storage
+    failure = ClientError({'Error': {'Code': code}, 'ResponseMetadata': {'HTTPStatusCode': status}}, 'GetObject')
+
+    def failed_get(**kwargs):
+        raise failure
+
+    monkeypatch.setattr(client, 'get_object', failed_get)
+    if (status, code) == (404, 'NoSuchKey'):
+        assert await service.read_object_uri_if_exists('rustfs://owned-test/missing.json') is None
+    else:
+        with pytest.raises(RuntimeError) as caught:
+            await service.read_object_uri_if_exists('rustfs://owned-test/missing.json')
+        assert caught.value.__cause__ is failure
+    assert not client.puts and not client.values
+
+
+@pytest.mark.asyncio
+async def test_object_preflight_does_not_read_remote_targets_for_corrupt_archive(storage, tmp_path):
+    from src.runtime import framework_object_backup as backup
+
+    service, client = storage
+    value = original(client, 'result.json', b'original')
+    path = tmp_path / 'corrupt-preflight.zip'
+    reference = await backup.backup_framework_objects(service, [value], path)
+    before = dict(client.values)
+    client.gets.clear()
+    path.write_bytes(path.read_bytes() + b'corrupt')
+    with pytest.raises(ValueError, match='differs'):
+        await backup.validate_framework_object_restore_target(service, path, reference)
+    assert client.values == before and not client.puts and not client.gets
+
+
+@pytest.mark.asyncio
+async def test_preflight_does_not_replace_atomic_restore_check_after_concurrent_write(storage, tmp_path):
+    from src.runtime import framework_object_backup as backup
+
+    service, client = storage
+    value = original(client, 'result.json', b'original')
+    path = tmp_path / 'race.zip'
+    reference = await backup.backup_framework_objects(service, [value], path)
+    client.values.clear()
+    await backup.validate_framework_object_restore_target(service, path, reference)
+    client.values['owned-test', 'result.json'] = b'concurrent-owner', 'application/json'
+    with pytest.raises(ValueError, match='differs'):
+        await backup.restore_framework_objects(service, path, reference)
+    assert client.values['owned-test', 'result.json'] == (b'concurrent-owner', 'application/json')
+    assert len(client.puts) == 1 and client.puts[0]['IfNoneMatch'] == '*'
+
+
+@pytest.mark.asyncio
 async def test_corrupt_archive_never_writes_and_existing_conflict_is_preserved(storage, tmp_path):
     from src.runtime.framework_object_backup import backup_framework_objects, restore_framework_objects
 
