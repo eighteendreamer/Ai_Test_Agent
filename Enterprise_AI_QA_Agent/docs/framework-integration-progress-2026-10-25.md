@@ -18504,4 +18504,4 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 
 `compileall -q src tests`、`pip check`、`git diff --check` 通过。该步证明 inventory 中 Delta 父链缺口可被只读报告发现；不证明任何保留时长、自动清理、生产控制面停写或 E4 回滚，H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 H12／F 前置、§14.3、§17.2 → §419 → retention audit runtime/CLI、v2 inventory 正例/孤立父链负例、83项本地回归与1项真实五介质消费者 → 红1、3绿、83绿/16 skip、真实1绿 → **Delta 保留依赖缺口具备可检索只读报告，清理策略与部署控制面仍待验收** → commit 待本轮提交。
+映射：v4 H12／F 前置、§14.3、§17.2 → §419 → retention audit runtime/CLI、v2 inventory 正例/孤立父链负例、83项本地回归与1项真实五介质消费者 → 红1、3绿、83绿/16 skip、真实1绿 → **Delta 保留依赖缺口具备可检索只读报告，清理策略与部署控制面仍待验收** → commit `cb76c9779`。
