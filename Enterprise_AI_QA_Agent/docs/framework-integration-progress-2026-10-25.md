@@ -17460,3 +17460,23 @@ asyncio事件循环同步阻塞1.35秒，再读取原生PTTL并调用既有renew
 映射：v4 H12／§14.3、C/F → §386 → `dump-database-inventory`本地副本输出、旧返回兼容、成对路径预检与local backup消费 →
 产品红1、目标1绿、受影响104绿／7 skip → **inventory维护CLI已能生成本地副本reference**。仍待跨归档共同停写／原子发布、
 manifest CLI自动编排、未落库上传、全领域共享闭包、真实Runner未知效果查询、双制品E4及P0三秒租约首因；完整A2/A3/B/C/D/E/F和v4继续active。
+
+## 390. H12／v4 §14.3：修复文件恢复在 INFO 日志下已写成功却报错（2026-11-15）
+
+从`b5200966b`续接；上一轮属于实际进展（§386–389代码、复验和提交），不是阻塞或无进展。本轮审计Runner SQLite归档时，
+新增真实WAL反例已红，相关snapshot修复仍是本轮未提交草稿，归入下一节，不提前宣称完成。扩展真实四介质独立恢复CLI后，
+`.codex-logs/h12-runner-sqlite-live.xml` **1 failed／48.35秒**：PG/MySQL/Redis/RustFS均写入成功，Runner文件也已创建，
+随后日志在`runner`阶段报`KeyError`，不是数据库或SQLite快照读取失败。原XML、ZIP和子进程stderr保留，不改写为绿色。
+
+根因：Runner和本地文件恢复器均`LOGGER.info(..., extra=result)`，result包含`created`，与Python `LogRecord.created`
+保留字段碰撞；pytest默认WARNING掩盖了此路径。既有对象恢复器已使用`created_count`／`existing_count`，沿同一设施修正
+两处日志，不改返回值、恢复顺序、权限或归档格式，不吞异常或降低日志级别。
+
+TDD：`tests/test_framework_file_restore_logging.py`在INFO下首次运行
+`.codex-logs/h12-file-restore-info-red.xml` **2 failed／1.57秒**，两项均为`Attempt to overwrite 'created' in LogRecord`。
+修后新日志测试和本地归档完整模块`.codex-logs/h12-file-restore-info-final.xml` **4 passed／1.29秒／exit0，无skip**，
+同时验证首次创建、同字节重放、计数日志渲染和路径／正文不外泄。较大组另为26 passed，但包含下一节SQLite草稿，不算本提交独立覆盖。
+本步仅暂存Runner的两行日志映射、本地同类日志、新日志测试、本契约和记录；SQLite源码及其测试／真实集成扩展继续留为本轮自身草稿。
+
+映射：v4 H12／§14.3、C/F → §390 → 两类文件恢复成功日志、INFO回归 → 真实CLI红1＋INFO红2、4项定向绿 →
+**日志保留属性碰撞已修复，跨层真实恢复仍待下一节重跑**。P0原审批三秒租约首因、共同停写／保留期、双制品E4和完整v4继续active。

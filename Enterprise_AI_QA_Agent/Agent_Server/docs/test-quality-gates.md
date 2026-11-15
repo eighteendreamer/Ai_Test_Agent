@@ -786,3 +786,5 @@ manifest CLI 可显式绑定 `--runner-reference/--runner-archive-file` 和 `--l
 `framework_object_backup dump-database-inventory` 现在可用成对 `--local-archive`／`--local-reference` 消费 present 本地引用；缺少成对参数或输出路径冲突在读取对象前拒绝，无本地引用时保持旧返回契约。对象 ZIP 与本地 ZIP 仍是两个独立归档，跨归档的共同停写、发布顺序和恢复点由上层维护流程负责，不能把两个成功返回拼成分布式原子事务。
 
 对象 archive、对象 reference、本地 archive、本地 reference 四类输出路径统一做 realpath 去重；任何跨输出碰撞在 storage reader 和归档 writer 前拒绝，保留原文件不动。
+
+文件恢复必须在生产 INFO 日志级别验收。`created` 是 Python LogRecord 保留属性，不能把恢复返回的字典直接作为日志 extra；Runner／本地文件恢复统一输出既有安全字段 `created_count`／`existing_count`。目标命令为 `python -m pytest tests/test_framework_file_restore_logging.py tests/test_framework_local_file_backup.py -q -rs --tb=short`，验证首次恢复和同字节重放均返回成功且日志可渲染。

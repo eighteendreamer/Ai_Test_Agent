@@ -188,5 +188,7 @@ async def restore_local_files(path: Path, reference: LocalFileBackupReference, d
             finally:
                 if temporary is not None:
                     temporary.unlink(missing_ok=True)
-    LOGGER.info("framework_local_file_backup_restored", extra=result)
+    LOGGER.info("framework_local_file_backup_restored", extra={
+        "created_count": result["created"], "existing_count": result["existing"],
+    })
     return result

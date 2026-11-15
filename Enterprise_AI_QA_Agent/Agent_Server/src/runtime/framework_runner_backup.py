@@ -262,7 +262,9 @@ async def restore_runner_files(
                 finally:
                     if temporary is not None:
                         temporary.unlink(missing_ok=True)
-        LOGGER.info("framework_runner_backup_restored", extra=result)
+        LOGGER.info("framework_runner_backup_restored", extra={
+            "created_count": result["created"], "existing_count": result["existing"],
+        })
         return result
     except Exception as exc:
         LOGGER.error("framework_runner_restore_failed", extra={
