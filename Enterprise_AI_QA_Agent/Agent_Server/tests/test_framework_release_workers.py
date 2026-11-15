@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from uuid import uuid4
 
 import pytest
 
@@ -16,6 +17,7 @@ from tests.test_agent_task_dispatch import harness
 from tests.test_framework_model_admission import admission, submit
 from tests.test_framework_model_reader_admission import database_state
 from tests.test_framework_release_binding import isolate_recovery_stores
+from tests.test_runtime_binding_persistence import make_command, make_message, make_payload
 
 
 BASELINE = "b6646d89c83bd4cc9e45fc2b8bdca4499a407039"
@@ -278,5 +280,60 @@ async def test_unpinned_historical_binding_initializes_and_completes_with_old_so
         assert reader["processed"] == reader["seen"] == 1 and reader["executions"] == 0
         assert database_state(h) == settled and not await queue.pending()
         assert h.runtime.calls == [] and await h.redis.xlen(queue.stream + ":dead_letter") == 0
+    finally:
+        await queue.close()
+
+
+@pytest.mark.asyncio
+async def test_independent_old_and_new_workers_claim_their_bindings_in_one_queue(
+        admission, isolate_recovery_stores, releases):
+    """Two restored source directories can roll through one v2 queue safely."""
+    h = admission
+    _, versions = releases
+    old_lock = versions["old"][2].environment["worker_capabilities"]["dependency_lock_sha256"]
+    h.settings.deep_agents.enabled = True
+    h.settings.deep_agents.checkpoint_enabled = True
+
+    # The old source has no release-reference reader, so its historical task
+    # intentionally uses the legacy unpinned binding contract.
+    h.binding = RuntimeBinding.model_validate({
+        **h.binding.model_dump(mode="json", exclude={"fingerprint"}),
+        "release_reference": None,
+        "dependency_lock_sha256": old_lock,
+    })
+    h.command = h.command.model_copy(update={"runtime_binding": h.binding})
+    h.key = uuid4().hex
+    h.payload = make_payload().model_copy(update={"content": "old-worker-task"})
+    h.message = make_message(h, h.binding)
+    old_task = await submit(h)
+
+    pin(h, releases, "reader")
+    turn_id = "turn-" + uuid4().hex
+    h.binding = h.binding.model_copy(update={
+        "binding_id": "rolling-reader-" + uuid4().hex,
+        "turn_id": turn_id,
+        "thread_id": turn_id,
+    })
+    h.command = make_command(h, h.binding)
+    h.key = uuid4().hex
+    h.payload = make_payload().model_copy(update={"content": "new-worker-task", "submit_mode": "background"})
+    h.message = make_message(h, h.binding)
+    new_task = await submit(h)
+
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="source-releases-rolling")
+    await queue.connect()
+    try:
+        assert await h.outbox.relay_once(queue_for_stream=lambda stream: queue if stream == queue.stream else None) == 2
+
+        old = await run_worker(h, releases, "old", consumer="rolling-old")
+        reader = await run_worker(h, releases, "reader", consumer="rolling-reader", initialize=True)
+
+        assert old["processed"] == old["executions"] == old["seen"] == 1 and old["reasons"] == []
+        assert reader["processed"] == reader["executions"] == reader["seen"] == 1 and reader["reasons"] == []
+        assert (await h.tasks.get(old_task.id)).worker_id == "rolling-old"
+        assert (await h.tasks.get(new_task.id)).worker_id == "rolling-reader"
+        assert not await queue.pending()
+        assert h.runtime.calls == []
     finally:
         await queue.close()

@@ -18139,3 +18139,37 @@ release reference 与 runtime binding/command/message-stage/model-ledger 能力�
 映射：v4 P0／§15、H07 → §404 → `resource_lease_manager.py` 单一续租实现、`agent_task_dispatcher.py` 统一失败投影、
 续租/monitor/真实Redis/审批终态回归 → 红1、单元32绿、真实诊断2绿、总192/136 → **后续自然租约失效可在同一失败事件读取原因与调用耗时**；
 下一出口仍是取得自然失败本身或获授权的可证明延迟环境，不能以本次绿色回归关闭P0。
+
+## 405. F／E4前置、v4 §14.1–§14.2：两个独立制品目录在同一 v2 队列滚动领取（2026-11-15）
+
+承接§403，补齐当前发布兼容门缺少的一个可执行消费者：同一隔离 v2 Redis Stream 中同时存在一个历史未绑定制品引用的任务和一个
+新制品明确绑定的任务，分别由两个独立 `restore_release` 目录启动的 Worker 领取。范围只覆盖本地双目录／独立子进程／真实 PG+Redis；
+不把它提升为生产滚动、灰度、排空或回滚演练，不改变发布器、路由、Worker claim 或制品格式。
+
+参考位置 → 问题 → 采用方式：现有 `tests/test_framework_release_workers.py` 的 `run_worker()`、`archive_release()`／`restore_release()`、
+旧读者 defer 和新读者 claim/finish 测试 → 单制品测试分别证明旧／新读者，但没有证明两个独立安装目录能在同一队列按各自绑定连续领取 →
+新增真实同队列消费者：旧目录处理旧锁摘要的 unpinned 历史任务，新目录处理新 `release_reference` 绑定任务；第二任务使用新的
+`turn_id/thread_id` 和 background 提交，保留任务身份隔离；两条 outbox 事实由同一 relay 发布，不新增调度器或路由 fallback。
+
+### TDD 与验证
+
+默认运行先因既有环境门 **1 skipped／28.35秒**，未计为通过。显式设置既有
+`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、Redis DB2 后，目标首次运行暴露测试构造问题（位置参数、复用 turn binding、
+未使用 background、relay 数量断言），逐项按现有提交/队列契约修正；没有修改生产代码或放宽断言。修正后的真实证据：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_workers.py::test_independent_old_and_new_workers_claim_their_bindings_in_one_queue -q -rs --tb=short --junitxml=.codex-logs/e4-dual-release-live6.xml
+# 1 passed／52.52秒／无skip、failure、error
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_workers.py -q -rs --tb=short --basetemp=.codex-logs/e4-dual-release-workers --junitxml=.codex-logs/e4-dual-release-workers.xml
+# 5 passed／74.19秒／无skip、failure、error
+```
+
+证据证明两个独立恢复源码目录确实进入同一 v2 Stream，旧 Worker 与新 Worker 各完成一次真实 claim/finish，队列无 pending，未产生模型调用。
+它仍不证明独立依赖安装、在线生产发布、旧 Worker 排空、灰度路由切换、紧急停止、回滚窗口、保留策略或真实供应商／领域 Runner；E4 仍需部署环境验收。
+H12 共同停写/保留期、P0 自然租约首因以及 A2/A3/B/C/D/E 继续 active。
+
+映射：v4 F／E4前置、§14.1–§14.2 → §405 → `test_framework_release_workers.py` 双制品同队列真实消费者、旧/新 binding claim、队列收尾 →
+默认skip1、目标1绿、模块5绿 → **本地双制品滚动领取前置已验证**；生产 E4、排空/回滚和完整系统目标未完成。
