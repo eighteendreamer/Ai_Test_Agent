@@ -18085,3 +18085,23 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 
 该回归重新验证真实 PG/MySQL/Redis/RustFS、Runner WAL、manifest preflight、独立 restore CLI 和原审批继续；本地映射新增参数在该样本未被选用，
 因此这里只证明兼容性，不宣称跨主机映射在真实在线 Runner 进程或部署级共同停写下通过。
+
+## 403. F／v4 §14.1、§17.2：当前 HEAD 发布归档与 Worker 能力门回归（2026-11-15）
+
+承接§402，先核对当前 `framework_release_archive`、`framework_worker_capabilities`、legacy deployment reference 与 v4 §14.1/§17.2。
+本轮不修改发布器、能力字段、依赖或 deployment 配置，只验证当前提交链上的不可变 source release、安装目录完整性、格式/工具定义和 claim 前能力检查。
+
+实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_archive.py tests/test_framework_release_binding.py tests/test_framework_release_startup.py tests/test_framework_release_workers.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short --basetemp=.codex-logs/e4-release-current --junitxml=.codex-logs/e4-release-current.xml
+# 473 passed，36 skipped／335.57秒／exit0
+```
+
+测试覆盖当前 source release 的 Git committed blob 归档、lock/environment/formats/tools 摘要、离线 archive verifier、安装源码逐文件核对、
+release reference 与 runtime binding/command/message-stage/model-ledger 能力兼容、legacy/v2 Worker claim 前拒绝和已绑定 release 的能力传播。
+36 个 skip 均来自既有真实 PostgreSQL/Redis 环境门，本轮未伪造通过，也未启停服务或构建双独立安装环境。
+
+映射：v4 F／§14.1、§17.2 → §403 → `framework_release_archive.py`、`framework_worker_capabilities.py`、发布/Worker 合同测试 →
+473绿/36环境skip → **当前 HEAD 的发布归档与 claim 前兼容门已验证**。仍待真实双独立安装制品并存、滚动领取、旧绑定恢复、灰度/回滚、生产者排空和真实部署 E4；
+这一步不等于 F 阶段完成，也不关闭 H12、P0 或完整 A/B/C/D/E。
