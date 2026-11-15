@@ -16989,3 +16989,17 @@ Agent_Server，Agent Python，沿§360四个live门、显式Redis DB2/RustFS loo
 ### §368 提交闭环
 
 十二份相关文件已提交 `ffb05a9e2`（`【feat】以同一快照采集闭包及数据库恢复点`）。提交前精确暂存十二文件、cached diff-check与暂存/受测工作树统一LF字节逐份相等，九份源码/测试SHA与本轮156项＋正式1项原件一致；提交后九份HEAD blob再次与受测工作字节相同。没有据提交动作重复无变更重跑17模块或正式10分钟链，原失败及最终结果保持原件。原v3草稿/私有日志未暂存，无推送/PR；本条另作证据归档，最终工作区仅原v3与日志。完整goal继续active，下一步继续部署生产者/资源边界、共同停写和保留期等出口；不将PG共同读取点或本节提交当作整体完成。
+
+
+## 369. P0／v4 §15：当前原失败组合复验，仍未触发三秒租约拒绝（2026-11-15）
+
+从§368的 `088c53296` 续接，工作树仅原v3草稿/私有日志，原容器不变、可用内存约1.72GiB；按用户继续现有环境诊断。重读§333原XML及§337–340/§355：原denied节点失败在首after_applied gate前，资源续租间隔3.343秒超过3秒，未到messages比较；旧现场缺新增分类/EVAL耗时，不能仅按低内存观测推断因果。当前独立resource/control监控在原失败前已存在（原实现提交 `106c72d1ac`），也不能把它追认为本次修复。
+
+沿原3秒lease、20秒gate、原断言和独立spawn路径，开启既有Worker日志，未修改实现、超时或施加内存压力。Agent_Server、Agent Python、本地PG/Redis DB2及 `RUN_LIVE_POSTGRES_TESTS=1`／`RUN_LIVE_REDIS_TESTS=1`、显式DB2 URL、`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_redis_backup.py tests/test_framework_delta_replay_order.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[approved-after_native-reconcile_after_commit]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p0-369-current-combination --junitxml=.codex-logs/p0-369-current-combination.xml
+# 17 passed／132.48秒／exit0，无skip/deselect/error/warning
+```
+
+原Redis8、Delta7、approved/denied独立Worker节点均通过；没有新的资源renew拒绝，不能给旧失租首因或关闭P0。Worker日志显示冷fixture导入约9.9–11.5秒，随后正常经过原native/对账/兄弟审批完成；它是进程启动观测，不证明租约存活时该导入导致故障。没有连续重跑同一绿测，不因此扩张终态恢复权限。旧真实失败/§54排序根因和所有诊断结果保留。下一步转向与P0终态扩展无依赖的H12领域资产缺口；总goal active，完整A/B/C/D/E/F范围不缩减。
