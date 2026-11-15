@@ -18308,3 +18308,23 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 不证明生产双依赖安装、信号排空、灰度窗口、回滚条件、部署保留期或真实供应商/领域 Runner；H12、P0、A2/A3/B/C/D/E/F继续 active。
 
 映射：v4 F／§14.1–§14.2 → §410 → route rollback 单元＋真实 release binding/PG/Redis 消费集合 → 8绿/90 deselect → **绑定兼容与新接入关闭的真实消费边界已复验**；生产 E4 仍待环境验收。
+
+## 411. F／v4 §14.1、§17.2：只读制品审计后的完整发布基线回归（2026-11-16）
+
+承接§409、§410。新增 release-store audit 后，重新运行完整发布/兼容测试集合，确认审计模型和 CLI 没有改变 source release、安装校验、
+binding、Worker claim 或 v2 contract。首轮使用较长 basetemp 路径得到 **473 passed、37 skipped、1 failed**；唯一失败是既有
+`test_previous_source_without_material_inventory_keeps_its_original_release_definitions` 在 Windows 深路径下写旧 revision source 时
+`FileNotFoundError`，错误落在临时目录路径长度/目录创建边界，不是审计断言或 release 内容校验。将相同测试改用短 basetemp 单独重跑 **1 passed／18.46秒**，
+再用短 basetemp 重跑完整集合得到最终证据：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_archive.py tests/test_framework_release_binding.py tests/test_framework_release_startup.py tests/test_framework_release_workers.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short --basetemp=.codex-logs/fb2 --junitxml=.codex-logs/f-release-baseline-short.xml
+# 511 passed，37 skipped／344.812秒／0 failure、0 error
+```
+
+37个 skip 是既有真实 PG/Redis 环境门；没有把它们合并为通过。该回归证明当前 HEAD 的 release archive/只读审计、安装 source、binding、
+旧/新 Worker 与 v2 contract 组合保持绿色；Windows 长路径属于本地测试环境限制，当前不修改生产路径策略。生产双依赖安装、灰度/回滚、
+保留期限、H12部署共同停写、P0自然租约首因和完整 A2/A3/B/C/D/E/F仍 active。
+
+映射：v4 F／§14.1、§17.2 → §411 → release archive/binding/startup/workers/Worker contract 全集合 → 长路径环境红1、短路径单测1绿、最终511/37绿 →
+**只读制品审计接入后的完整发布基线已复验**；部署级 E4 仍待环境验收。
