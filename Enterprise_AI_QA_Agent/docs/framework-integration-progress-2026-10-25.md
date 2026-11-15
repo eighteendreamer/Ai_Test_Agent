@@ -19354,3 +19354,27 @@ git diff --check
 证据覆盖 effect declaration/frozen scope/terminal consumer、unknown/partial/external effect、cleanup coverage/budget、PG v2 logic ACK loss、owned action pre-case denial、edited parameters/expired lease、concurrent claim、governance pending job replay、API adapter 固定版本输入、smoke/UI/performance/security adapter 的授权/profile/runner contract 和 server-only approval 参数。测试替身与 loopback 目标不替代真实供应商、真实浏览器、真实安全扫描、真实性能基线、P0 首因或 E4。
 
 映射：v4 E3 API／C、§10.1、§11、§12.2 → §453 → `test_case_effect_relations.py`、`test_case_action_admission.py`、`test_case_execution_adapter.py` → 首轮47绿/19目录准备错误，补目录后25绿，合计66绿、静态检查通过 → **API effect/admission/adapter 当前 HEAD 在受控 live 环境复验通过，真实目标质量与其它模式发布门仍待** → 待提交。
+
+## 454. A3、v4 §10.1、§11、§15：embedding job 与 Memory backfill durable 回归（2026-11-16）
+
+承接§430、§432、§433、§453。为继续 A3 而避开已确认的 RedisSearch DB0 环境门，运行不创建 vector index 的 embedding job recovery 与 Memory backfill receipt 集合；使用真实 PostgreSQL、Redis DB2、独立/重建 Worker 和受控 embedding provider，不调用真实 embedding 供应商，不连接外部目标。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_embedding_job_recovery.py tests/test_memory_embedding_backfill_receipts.py -q -rs --tb=short --basetemp=.codex-logs/a3-embedding-durable-current
+# 75 passed／82.62秒／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖 embedding job unknown/重建服务/独立 producer kill、pre-send retry、attempt fencing、effect phase reconciliation、Redis retry、source drift、Memory invoking/response/applied/unavailable/cancelled durable receipt、row transaction rollback、强杀后不重发 provider、saved response compensation、只读 reconciliation/补偿 CLI、并发单次补偿和原子 row/application receipt。`test_case_embedding_application.py` 的真实 Redis vector projection 仍需 Redis DB0/独立 RediSearch 实例，未以 DB2 结果替代该验收。
+
+映射：v4 A3、§10.1、§11、§15 → §454 → `test_embedding_job_recovery.py` 与 `test_memory_embedding_backfill_receipts.py` → 75绿、无 skip/deselect/error、静态检查通过 → **A3 durable embedding/backfill 回执与恢复当前 HEAD 复验通过，Redis vector/case replica 外部终态仍待 DB0 环境** → 待提交。
