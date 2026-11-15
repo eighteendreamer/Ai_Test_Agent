@@ -18971,3 +18971,16 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 证据覆盖旧/新 release reference binding、同队列 claim/finish、旧 Worker 排空后的未读任务接管与兼容读者约束；不证明独立生产依赖安装、在线灰度/回滚窗口、真实远端 Runner、保留策略、共同停写、E4 生产演练或 P0 首因。F、H12、A3、P0、A2/B/C/D/E 继续 active。
 
 映射：v4 F／E4 前置、§14.1–§14.2 → §438 → release workers/binding 真实 PG/Redis 消费回归 → 79绿、无 skip → **双制品绑定/排空/接管当前隔离环境复验通过，生产 E4 仍待** → 待提交。
+
+## 439. F／E4 前置、v4 §14.1–§14.2：release archive/startup/binding 当前 HEAD 回归（2026-11-16）
+
+承接§403、§405、§411、§438。复验当前 HEAD 的 release archive、startup 能力门与 release binding 消费者，确认 retention/deployment 相关改动没有回退制品身份、安装校验、兼容绑定或启动前拒绝契约；本轮不启服务、不写 release store。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_archive.py tests/test_framework_release_startup.py tests/test_framework_release_binding.py -q -x -rs --tb=short --basetemp=.codex-logs/f-release-gates-current
+# 114 passed，29 skipped／260.09秒（4分20秒）；无 failure/error
+```
+
+29 个 skip 均为既有 release binding 真实 PostgreSQL/Redis 环境门，未计为生产 E4 通过。证据覆盖离线 archive/startup 及受控 binding 消费，不证明独立生产依赖安装、在线灰度/回滚、共同停写、保留策略、远端 Runner 或真实供应商。F、H12、A3、P0、A2/B/C/D/E 继续 active。
+
+映射：v4 F／E4 前置、§14.1–§14.2 → §439 → release archive/startup/binding 当前 HEAD 回归 → 114绿/29环境skip → **制品与启动契约当前 HEAD 未回退，生产 E4 仍待环境验收** → 待提交。
