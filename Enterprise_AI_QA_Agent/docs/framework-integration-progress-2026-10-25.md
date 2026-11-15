@@ -18940,3 +18940,19 @@ git diff --check
 证据覆盖 Runner journal identity/assignment drift、server non-terminal/recovery_required、迟到 report、mode execution unknown/conflict 与本地独立 journal 恢复规则；不证明真实远端 Runner、真实领域目标、跨主机网络/停止回执、部署制品 E4 或外部副作用终态。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3／H06、§10.1 → §436 → Runner reconciliation/late-report/mode-recovery 三模块 → 154绿、无 skip、1 warning → **本地 Runner 对账共享规则已复验，真实远端 Runner 与未知外部效果仍待** → 待提交。
+
+## 437. H12／F 前置、v4 §14.3、§17.2：真实五介质 manifest 恢复消费者复验（2026-11-16）
+
+承接§408、§415–§426。只读核实当前已有 `bigdata-major` 与 `Memgraph` 容器均运行约5天；本轮不启动/重启服务，沿既有隔离配置使用 PostgreSQL/MySQL、Redis DB2、RustFS loopback，运行正式五介质 manifest restore consumer。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=.codex-logs/h12-five-media-live-current
+# 1 passed／36.76秒／无 failure、error、skip
+```
+
+该证据覆盖真实 PostgreSQL/MySQL/Redis/RustFS 与统一 manifest restore、恢复后内容消费者和既有 Runner WAL/审批兼容边界；不证明生产级共同停写来源、保留期限、灰度回滚、双制品 E4、在线远端 Runner、真实供应商或 P0 三秒租约首因。未启停容器、未调用外部供应商。H12、F、A3、P0、A2/B/C/D/E 继续 active。
+
+映射：v4 H12／F 前置、§14.3、§17.2 → §437 → 真实五介质 manifest restore live consumer、现有容器/Redis DB2/RustFS 配置 → 1绿、无 skip → **五介质恢复消费者当前 HEAD 复验通过，生产部署与完整 E4 仍待** → 待提交。
