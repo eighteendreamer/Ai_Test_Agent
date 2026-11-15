@@ -18618,4 +18618,4 @@ git diff --check
 
 审计正例验证了 failed cleanup → `unknown`、unbound allocation 保留、Runner `recovery_required`／未 ACK journal → `unknown`，以及 unknown／drifted ID 投影；序列化结果不含 `lease_token`、`lease_record`、`command`。本步不验证真实外部资源删除结果、Runner 与服务端快照的跨进程在线对账、保留期限、自动清理、生产停写或 E4 回滚；当前 inventory 只读取调用方显式提供的 state/journal 文件。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §423 → inventory 资源 cleanup/allocation 与 Runner reconciliation redacted facts、retention preservation IDs、真实 PG/SQLite 1项与80+1/28项受影响回归 → 红1、目标1绿、真实1绿、80绿/1 skip、28绿 → **未知资源／Runner 效果具备可检索保留身份，外部对账与部署清理仍待环境验收** → 待提交（本轮代码、测试、记录一起提交）。
+映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §423 → inventory 资源 cleanup/allocation 与 Runner reconciliation redacted facts、retention preservation IDs、真实 PG/SQLite 1项与80+1/28项受影响回归 → 红1、目标1绿、真实1绿、80绿/1 skip、28绿 → **未知资源／Runner 效果具备可检索保留身份，外部对账与部署清理仍待环境验收** → commit `c3024ca5e`（代码与测试）；本映射修正另见后续 docs commit。
