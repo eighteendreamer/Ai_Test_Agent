@@ -101,7 +101,7 @@ async def work():
 
     dispatcher._execute = execute
     queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
-        group="source-releases")
+        group=data.get("group", "source-releases"))
     await queue.connect()
 
     async def handle(item):
@@ -138,11 +138,13 @@ except BaseException as exc:
 '''
 
 
-async def run_worker(h, releases, name, *, consumer, initialize=False, initialize_only=False):
+async def run_worker(h, releases, name, *, consumer, initialize=False, initialize_only=False,
+        group="source-releases"):
     store, versions = releases
     source, reference, _ = versions[name]
     data = {"settings": h.settings.model_dump(mode="json"), "prefix": h.prefix, "store": str(store),
         "reference": reference.model_dump(mode="json"), "old": name == "old", "consumer": consumer,
+        "group": group,
         "initialize": initialize, "initialize_only": initialize_only}
     result = await asyncio.to_thread(subprocess.run,
         [sys.executable, "-I", "-B", "-c", WORKER, str(source)], input=json.dumps(data).encode("utf-8"),
@@ -326,8 +328,12 @@ async def test_independent_old_and_new_workers_claim_their_bindings_in_one_queue
     try:
         assert await h.outbox.relay_once(queue_for_stream=lambda stream: queue if stream == queue.stream else None) == 2
 
-        old = await run_worker(h, releases, "old", consumer="rolling-old")
-        reader = await run_worker(h, releases, "reader", consumer="rolling-reader", initialize=True)
+        old = await run_worker(h, releases, "old", consumer="rolling-old", group="source-releases-rolling")
+        assert await h.redis.xlen(queue.stream) == 2
+        assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 0
+        assert (await h.tasks.get(new_task.id)).status == "queued"
+        reader = await run_worker(h, releases, "reader", consumer="rolling-reader", initialize=True,
+            group="source-releases-rolling")
 
         assert old["processed"] == old["executions"] == old["seen"] == 1 and old["reasons"] == []
         assert reader["processed"] == reader["executions"] == reader["seen"] == 1 and reader["reasons"] == []

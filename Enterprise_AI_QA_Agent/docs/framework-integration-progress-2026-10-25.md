@@ -18201,3 +18201,35 @@ H12 共同停写/保留期、P0 自然租约首因以及 A2/A3/B/C/D/E 继续 ac
 
 映射：v4 P0／§15、H07 → §406 → monitor 异常分类与耗时、续租/真实Redis/审批终态受影响回归 → 红1、单元26绿、真实异常1绿、总194/136 →
 **Redis续租调用异常现在与返回拒绝可在同一失败事件中区分**；下一出口仍是取得自然生产等价失租现场或获授权的可证明延迟环境。
+
+## 407. F／E4前置、v4 §14.1–§14.2：旧 Worker 排空后保留未读任务并由新 Worker 接管（2026-11-15）
+
+承接§405。为验证“旧 Worker 排空不等于删除或误 ACK 未启动任务”，在同一真实隔离 PG/Redis Stream 中增加跨层断言：旧 Worker
+只完成第一条任务后退出；Stream 历史仍有两条、第二任务数据库状态仍为 `queued`，且第二条尚未进入该 consumer group 的 PEL；随后新 Worker
+使用同一 group 领取并完成第二条。没有改变 `RedisTaskWorker`、claim、ACK 或 retention 实现。
+
+查证位置 → 问题 → 采用方式：`RedisTaskWorker.run_once()` 的 `stop`/batch=1 语义、release Worker 子进程脚本和 Redis Streams `XLEN/XPENDING`
+语义 → §405 的 helper 曾把外层 `source-releases-rolling` 与子进程硬编码 `source-releases` 混用，无法证明同一 group 的排空接管；且
+`XPENDING` 只统计已领取未 ACK 的 PEL，不统计尚未领取的第二条 → `run_worker()` 显式传递 group，目标断言 Stream 历史长度、`XPENDING=0`
+和第二任务 `queued`，再由新 Worker 完成接管。该修复只校正测试证据边界，不引入新调度层。
+
+### TDD 与验证
+
+先加排空断言，真实目标 **1 failed／33.84秒**：错误使用 `XPENDING=1`，实际为0；随后查明 Redis Streams 语义与 group 混用问题，修正
+helper 和断言。最终真实 PG/Redis目标：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_workers.py::test_independent_old_and_new_workers_claim_their_bindings_in_one_queue -q -rs --tb=short --junitxml=.codex-logs/e4-drain-handoff-target3.xml
+# 1 passed／57.11秒／无skip、failure、error
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_workers.py -q -rs --tb=short --basetemp=.codex-logs/e4-drain-handoff-module --junitxml=.codex-logs/e4-drain-handoff-module.xml
+# 5 passed／75.45秒／无skip、failure、error
+```
+
+证据证明旧 Worker 完成当前任务后没有启动或 ACK 第二条，第二条由同一 group 的新 Worker 接管；不证明生产进程信号排空、在线灰度/回滚、
+真实依赖安装、保留策略或部署范围共同停写。F/E4 仍待部署环境验收，H12、P0、A2/A3/B/C/D/E继续 active。
+
+映射：v4 F／E4前置、§14.1–§14.2 → §407 → release Worker 同 group 排空/接管断言、helper group 契约、真实 PG/Redis目标及模块回归 →
+红1、目标1绿、模块5绿 → **旧 Worker 排空后的未读任务接管证据已补齐**；生产排空/回滚与全系统目标未完成。
