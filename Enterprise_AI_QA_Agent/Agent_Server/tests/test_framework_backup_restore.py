@@ -289,6 +289,20 @@ async def test_restore_manifest_require_quiescence_allows_verified_v3(monkeypatc
     assert result["manifest_id"] == v3.manifest_id
 
 
+@pytest.mark.asyncio
+async def test_restore_manifest_requires_complete_retention_before_target_access(monkeypatch, tmp_path):
+    from src.runtime import framework_backup_restore as restore
+
+    manifest_path, _ = await _manifest_files(tmp_path, external=False)
+    monkeypatch.setattr(restore, "validate_postgres_restore_target",
+        lambda *args, **kwargs: pytest.fail("retention gate must run before target access"))
+    with pytest.raises(ValueError, match="retention"):
+        await restore.restore_backup_manifest(
+            object(), manifest_path, redis_client=object(), mysql_client_options="private.cnf",
+            require_retention_complete=True,
+        )
+
+
 async def _empty_restore():
     return {"created": 0, "expired": 0, "absent": 0}
 

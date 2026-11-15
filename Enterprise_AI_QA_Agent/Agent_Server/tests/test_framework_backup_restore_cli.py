@@ -31,6 +31,7 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
             b"--local-file-destination-root",
             b"--local-artifact-destinations",
             b"--require-quiescence",
+            b"--require-retention-complete",
         )
     )
 
@@ -96,6 +97,7 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
         runner_artifact_destinations=destination_map,
         local_file_destination_root=tmp_path / "local-target",
         local_artifact_destinations=local_destination_map,
+        require_retention_complete=True,
     ))
 
     assert result["manifest_id"] == "test"
@@ -108,6 +110,7 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
     assert captured["runner_artifact_destinations"] == {}
     assert captured["local_file_destination_root"] == tmp_path / "local-target"
     assert captured["local_artifact_destinations"] == {}
+    assert captured["require_retention_complete"] is True
     if container:
         assert captured["postgres_restore_command"] == (
             "C:/tools/docker.exe", "exec", "--interactive", *(part for key in (

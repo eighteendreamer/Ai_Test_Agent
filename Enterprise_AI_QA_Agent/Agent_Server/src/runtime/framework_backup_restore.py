@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from src.runtime.framework_backup_manifest import verify_backup_manifest
+from src.runtime.framework_backup_retention_audit import audit_backup_retention
 from src.runtime.framework_mysql_backup import restore_mysql_tables, validate_mysql_restore_target
 from src.runtime.framework_object_backup import restore_framework_objects, validate_framework_object_restore_target
 from src.runtime.framework_runner_backup import restore_runner_files, validate_runner_restore_target
@@ -53,6 +54,7 @@ async def restore_backup_manifest(
     local_file_destination_root: Path | None = None,
     local_artifact_destinations=None,
     require_quiescence: bool = False,
+    require_retention_complete: bool = False,
     timeout: int = 120,
 ) -> dict[str, Any]:
     """Restore all stores declared by one verified manifest.
@@ -70,6 +72,11 @@ async def restore_backup_manifest(
     manifest = verify_backup_manifest(path)
     if require_quiescence and manifest.schema_version != 3:
         raise ValueError("Manifest lacks schema v3 producer quiescence evidence")
+    if require_retention_complete:
+        retention = audit_backup_retention(path)
+        if retention.status != "complete":
+            issues = ",".join(retention.issues) or "unknown_issue"
+            raise ValueError(f"Backup retention audit is incomplete: {issues}")
     if manifest.object_archive is not None and object_storage is None:
         raise ValueError("Manifest contains external objects but no object storage was provided")
     if manifest.runner_archive is not None and runner_destination_root is None:

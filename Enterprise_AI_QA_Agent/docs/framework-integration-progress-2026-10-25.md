@@ -18688,3 +18688,29 @@ git diff --check
 本步证明显式 retention 完整性门能消费当前只读 audit，并在启动前区分 incomplete/complete；默认 preflight 仍只要求 release 与 quiescence，旧 manifest/旧调用兼容。未证明生产控制面真实共同停写、保留期限来源、在线 Runner 服务端对账、外部资源终态、E4 回滚或 P0 三秒租约首因。H12、P0、A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 F／H12 前置、§14.3、§17.2 → §425 → runtime/CLI retention gate、缺失/完整 retention TDD、5项 preflight 与67项跨层回归 → 红1、目标5绿、跨层67绿 → **部署入口具备显式 retention 完整性门，生产部署与全系统验收仍待** → commit `94ad584c7`（代码与测试）；本映射修正另见后续 docs commit。
+
+## 426. F／H12 前置、v4 §14.3、§17.2：统一 manifest restore 接入 retention 完整性门（2026-11-16）
+
+承接§425。部署 preflight 已能显式要求 retention 完整，但统一 `restore_backup_manifest` 仍只接收 quiescence gate；调用方若直接进入 restore，仍可能绕过 retention 审计。沿同一 manifest verify → audit → native target preflight 顺序增加可选 `require_retention_complete` 和 CLI `--require-retention-complete`，默认值保持兼容。门控失败发生在 PostgreSQL/MySQL/Redis/object/Runner/local target 访问之前，不执行 restore、不改变 manifest、也不选择 prune 集合。
+
+依据与采用方式：`framework_deployment_preflight.run_deployment_preflight` 的 retention gate、`audit_backup_retention()` 唯一只读审计链、`restore_backup_manifest` 既有 quiescence 入口 → 将相同显式参数传递到实际 restore，避免 preflight 与 restore 两套 retention 判断或新增恢复分支。
+
+### TDD 与验证
+
+先加入旧 restore API 的缺失 retention gate 红测，旧实现 **1 failed（TypeError: unexpected keyword argument `require_retention_complete`）**；最小接入 runtime/CLI 后，目标 gate、CLI help 和透传测试 **4 passed／3.06秒**。
+
+受影响维护回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_manifest.py tests/test_framework_deployment_preflight.py tests/test_framework_database_manifest.py tests/test_framework_database_backup_inventory.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-restore-retention-final
+# 110 passed，18 skipped／87.26秒；skip 为既有 PG/Redis/RustFS 环境门
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 均通过；pip check 输出 No broken requirements found
+```
+
+本步证明 restore 入口可以在显式要求时消费 retention audit，并在任何目标 preflight 前拒绝不完整 inventory；默认 restore 顺序和旧调用保持兼容。未证明真实生产共同停写、保留期限来源、跨进程 Runner 服务端对账、外部资源终态、E4 回滚或 P0 三秒租约首因。H12、P0、A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 F／H12 前置、§14.3、§17.2 → §426 → restore runtime/CLI retention gate、目标红1/绿4、110项受影响回归/18 skip、静态检查 → **统一 restore 不再绕过显式 retention 完整性门，生产恢复与全系统验收仍待** → 待提交。
