@@ -19426,3 +19426,24 @@ git diff --check
 证据覆盖 cleanup receipt worker、target-query journal pending/recorded、result commit 后像、unknown/drifted 分类和真实 PG/Redis 消费；vector reconciliation 仍待授权 Redis DB0/独立 RediSearch 实例，不能用 DB2 setup error 替代验收。
 
 映射：v4 A3/H12、§10.1、§11、§14.3 → §456 → cleanup 三文件真实 PG/Redis 回归与 vector reconciliation DB2 环境门 → cleanup 132绿；vector 119 setup error 均为显式 DB0 配置阻塞；静态检查通过 → **cleanup durable consumer 当前 HEAD 复验通过，Redis vector/case replica 仍待 DB0 环境** → 待提交。
+
+## 457. P4 冒烟模式、v4 §12.2、§10.1：smoke plan/version 当前 HEAD 回归（2026-11-16）
+
+承接§456。选择不依赖真实供应商、浏览器或外部目标的 smoke 模式前置契约，运行 smoke skills/router、reviewed plan execution boundary、project isolation 和真实 PostgreSQL plan/version conflict 集合。该步只验证计划冻结、确认版本、项目身份和执行准入，不宣称冒烟模式完整 Runner/外部目标验收。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_smoke_mode_skills.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/p4-smoke-current
+# 12 passed／11.43秒／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖 smoke manifest/agent skill、planning skill 注入、用户确认协议、仅 reviewed plan 执行、版本冻结与 stale revision 拒绝、无法冻结时等待、trusted case run 兼容路径，以及 project_id 隔离读取。真实 Runner、浏览器、目标系统、供应商质量和 E4 仍待。
+
+映射：v4 P4 smoke、§12.2、§10.1 → §457 → smoke skills/plan boundary/project isolation/live version conflict 四组测试 → 12绿、无 skip/deselect/error、静态检查通过 → **smoke 计划与版本前置契约当前 HEAD 复验通过，完整冒烟 Runner/外部目标验收仍待** → 待提交。
