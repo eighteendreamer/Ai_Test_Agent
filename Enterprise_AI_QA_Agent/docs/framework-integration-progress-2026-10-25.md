@@ -18854,3 +18854,18 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 本证据证明当前真实 PG/Redis 下 cleanup receipt 状态、pending/recorded target-query journal、result commit 后像、未知/漂移分类与 Worker 消费者保持既有契约；不证明 Docker/browser 真实外部删除、跨主机 Runner、主进程生命周期、生产保留期限/共同停写、E4 或 P0 首因。A3 其它外部效果和完整 A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3、§10.1、§11 → §431 → 真实 PG/Redis cleanup receipt/query/result/worker 消费、DB2 隔离边界 → 132绿、无 skip → **cleanup durable journal 的真实数据库/Redis消费边界已复验，Docker/browser/Runner外部效果仍待** → 待提交。
+
+## 432. A3／v4 §10.1、H06：真实 PostgreSQL/Redis Memory embedding 与 Turn Memory unknown 对账回归（2026-11-16）
+
+承接§260–§264、§427、§430。首次回归命令误包含不存在的 `tests/test_memory_turn_reconciliation.py`，pytest **未执行任何测试**，该准备错误保留但不计为业务失败。按当前仓库实际文件清单修正后，使用真实 PostgreSQL/Redis DB2 和测试替身 embedding，运行 backfill receipts、Turn Memory reconciliation/projection；不调用付费 embedding provider、不依赖 RediSearch FT.CREATE。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_memory_embedding_backfill_receipts.py tests/test_framework_turn_memory_reconciliation.py tests/test_framework_turn_memory_projection.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-memory-backfill-current2
+# 60 passed／62.54秒／无 failure、error、skip
+```
+
+证据覆盖 embedding invoking/completed/unknown/unavailable 回执、source drift、Turn Memory row receipt、恢复不重发 provider 及真实 PostgreSQL/Redis 持久读写；不证明真实 embedding provider、Redis vector index/目标终态（当前 DB2 受 §430 DB0 约束阻塞）、Docker/browser/Runner 外部效果、生产保留期限、E4 或 P0 首因。A3、H12、P0、A2/B/C/D/E/F 继续 active。
+
+映射：v4 A3、§10.1、H06 → §432 → backfill/Turn Memory receipt 与 unknown 对账、真实 PG/Redis DB2、修正命令准备错误 → 预备命令未执行、有效回归60绿/无skip → **Memory embedding/Turn Memory 持久回执边界已在真实 PG/Redis 复验，真实 provider 与 Redis vector 外部终态仍待** → 待提交。
