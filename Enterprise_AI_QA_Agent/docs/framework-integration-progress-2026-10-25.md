@@ -18956,3 +18956,18 @@ $env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_
 该证据覆盖真实 PostgreSQL/MySQL/Redis/RustFS 与统一 manifest restore、恢复后内容消费者和既有 Runner WAL/审批兼容边界；不证明生产级共同停写来源、保留期限、灰度回滚、双制品 E4、在线远端 Runner、真实供应商或 P0 三秒租约首因。未启停容器、未调用外部供应商。H12、F、A3、P0、A2/B/C/D/E 继续 active。
 
 映射：v4 H12／F 前置、§14.3、§17.2 → §437 → 真实五介质 manifest restore live consumer、现有容器/Redis DB2/RustFS 配置 → 1绿、无 skip → **五介质恢复消费者当前 HEAD 复验通过，生产部署与完整 E4 仍待** → 待提交。
+
+## 438. F／E4 前置、v4 §14.1–§14.2：双制品 Worker 真实绑定、排空与接管复验（2026-11-16）
+
+承接§405、§407、§411、§437。沿既有隔离 PostgreSQL/Redis DB2、release archive/binding 与 Worker harness，复验旧/新制品在同一 v2 Stream 的 binding claim、制品兼容、旧 Worker 排空后新 Worker 接管，以及 release binding 消费边界。不启动生产路由、不启新容器、不调用供应商。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_workers.py tests/test_framework_release_binding.py -q -x -rs --tb=short --basetemp=.codex-logs/f-dual-release-current
+# 79 passed／504.91秒（8分24秒）／无 failure、error、skip
+```
+
+证据覆盖旧/新 release reference binding、同队列 claim/finish、旧 Worker 排空后的未读任务接管与兼容读者约束；不证明独立生产依赖安装、在线灰度/回滚窗口、真实远端 Runner、保留策略、共同停写、E4 生产演练或 P0 首因。F、H12、A3、P0、A2/B/C/D/E 继续 active。
+
+映射：v4 F／E4 前置、§14.1–§14.2 → §438 → release workers/binding 真实 PG/Redis 消费回归 → 79绿、无 skip → **双制品绑定/排空/接管当前隔离环境复验通过，生产 E4 仍待** → 待提交。
