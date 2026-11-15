@@ -12,6 +12,7 @@ from src.core.config import get_settings
 from src.core.log_format import configure_logging
 from src.runtime.framework_consistent_backup import (
     FrameworkBackupClosure, backup_tool_artifact_objects, capture_backup_closure, write_backup_closure,
+    backup_external_object_uris,
 )
 from src.runtime.framework_object_backup import (
     ObjectBackupReference, backup_framework_objects, restore_framework_objects,
@@ -57,13 +58,11 @@ async def execute(args):
             if args.command == "dump-tool-artifacts":
                 selected = FrameworkBackupClosure.model_validate_json(args.closure.read_text(encoding="utf-8-sig"))
                 writer = backup_tool_artifact_objects
-                external_objects = False
+                external_objects = any(item.path.startswith("rustfs://") for item in selected.tool_artifact_references)
             else:
                 selected = FrameworkDatabaseBackupInventory.model_validate_json(args.inventory.read_text(encoding="utf-8-sig"))
                 writer = backup_database_inventory_objects
-                external_objects = bool(selected.model_evidence_objects)
-            external_objects = external_objects or any(item.path.startswith("rustfs://")
-                for item in selected.tool_artifact_references)
+                external_objects = bool(backup_external_object_uris(selected))
             if args.archive.exists():
                 raise FileExistsError("Object backup archive already exists")
             if external_objects:

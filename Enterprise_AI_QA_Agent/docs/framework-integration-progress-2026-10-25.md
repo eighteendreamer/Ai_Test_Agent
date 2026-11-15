@@ -17143,3 +17143,26 @@ TDD 首轮真实 PostgreSQL `.codex-logs/h12-impact-deep-red.xml` **1 failed／2
 本轮只读核实原两容器仍运行，原bigdata-major中实际有pg_dump/pg_restore 18.6与mysqldump 8.0.45。补正§373对7 setup errors的解释：当时没有选容器native工具，不能据此认定主机环境无法提供工具；原错误XML不删除。本轮已显式选择原容器并取得当前183项无skip结果。`compileall -q src tests`、Agent Python `pip check`（No broken requirements found）与`git diff --check`均exit0；三份受测源码/测试和原v3字节的四项SHA在运行期间及结束后相同。两份运维/质量契约同步§373/374和本节能力/限界。
 
 映射：v4 H12／§14.3、C/F → §375 → 本地reference DTO/同一inventory读取、原存储路径规则、状态/摘要校验和CLI、真实PG与文件/独立CLI测试、两份契约 → 基线红1、草稿边界红4、目标13绿、当前17模块183绿 → 本地文件引用观察已验证，拟与本节一起精确提交。发现但尚未修复：object CLI的reference预检仍只看模型/ToolArtifact，漏API/operation/generation，正式helper也漏operation；下一独立出口统一对象投影。正式生产API/独立Worker本轮尚未重跑，183项中的四介质样本不冒充该边界；P0短租约首因、完整本地/外部Runner归档、全领域共享闭包、共同停写/sequence/DDL/保留期/E4、其它正式参数、真实供应商/安全压测、ruff/mypy与完整v4仍未完成。goal active，整体仍粗估4–8周有效开发/验收，环境授权等待另计；没有启停服务、升级依赖或推送/PR。
+
+## 376. H12／v4 §14.3、C/F：统一领域对象投影并修复CLI先写归档后报输出错误（2026-11-15）
+
+§375六份文件已提交`9259c0e06`（`【feat】清点本地工件文件与不可恢复状态`），原v3及私有日志未纳入。本轮沿其当前源码继续实际推进；复核CLI→数据库writer→ObjectBackup→manifest→正式恢复helper，发现相同四类对象来源在多处独立枚举，CLI仅看model/ToolArtifact、正式helper漏operation，属于对象投影缺少唯一来源，不是再补一个CLI if就能闭合的架构缺口。
+
+TDD先补三类纯领域inventory（API/operation/generation）×四种reference输出错误的可复现样本：`.codex-logs/h12-domain-preflight-red.xml` **12 failed、3 passed／3.28秒**。缺reference时真实ZIP已发布才在`None.open`报AttributeError；已存在/同名/缺父目录时也先读对象并留下归档。三个合法往返正例原来就通过，不能将其当作新修复。参考位置 → 问题 → 采用方式：原`ObjectBackupItem`、数据库writer的四类引用、manifest URI/逐对象校验 → 多处列表漂移使consumer遗漏 → 在原`framework_consistent_backup`抽出纯`backup_object_references`（来源标签＋URI/SHA/size）和`backup_external_object_uris`，writer、manifest、数据库CLI和正式helper共用；重复事实保留给原writer拒绝冲突，ToolArtifact无摘要的path仍走原resolver。正式helper同时严格比较已有model原件与投影，不能setdefault后忽略漂移。原ToolArtifact专用命令范围、诊断错误消息、归档schema、恢复流程、运行时/审批权限和依赖均不变。
+
+实现后定向`.codex-logs/h12-domain-preflight-green.xml` **53 passed／21.07秒**，包括所有输出错误零对象读/零ZIP、三个合法往返、原v1/v2和manifest消费者。增加每类实际RustFS＋独立CLI样本，原配置bucket中本轮唯一`codex-domain-inventory/<uuid>/...`：缺reference退出1且无ZIP，合法dump后恢复原URI并逐字节相等。另有三类×SHA/size负例，即使重算inventory SHA也必须拒绝错误字节。二者`.codex-logs/h12-domain-real-cli.xml` **9 passed／33.88秒**；真实供应商没有调用。
+
+当前源码的最终17模块与§375同一列表、相同四个live门/DB2/RustFS/原容器ID，新增basename为`h12-domain-projection-final`，实际 **207 passed／314.89秒／exit0**，XML为207 tests、0 failures/errors/skipped。随后在Agent_Server执行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-domain-projection-formal --junitxml=.codex-logs/h12-domain-projection-formal.xml
+# 1 passed／752.42秒／exit0；XML 1 test、0 failures/errors/skipped
+```
+
+正式当前字节：manifest2/inventory2/closure5的导出snapshot身份一致；87张PG用户表/5张MySQL配置表恢复摘要相等，目标消费后源库不变。原审批由新API/独立Agent v2与TestRun Worker继续，唯一正式结果passed；总5次模型HTTP、4条completed ledger、16个最终模型对象，POST/GET/DELETE各一次，终态重投新增模型/业务效果均0，原messages/native断言保留。正式对象包13项，真实API原件1项，operation/generation/local引用均0，不能用该正式绿证明这些新增领域的真实Worker端到端。补正§372前段“1个operation资产”的笔误：本轮只读重开其旧formal2原manifest，实际operation=0、API=1、对象13；原结果/原件不改写，operation仍由真实PG静态样本及消费者证明。
+
+独立审计`.codex-logs/h12-domain-projection-audit.json`再核XML/实物/原件与精确资源：两份本轮PG库不存在；MySQL共享源库内五张本轮UUID表已移除，独立目标库由原fixture验证无连接后移除；15个manifest声明Redis键不存在；正式17个对象与三个真实领域CLI对象共20个精确URI均HEAD 404。审计首稿误假定MySQL源也是整库自建、第二稿误假定API原件和模型使用同bucket，分别保留audit-first/audit-second并先查真实fixture/schema再修正，只做SELECT/EXISTS/HEAD，没有按错误假设删数据。实际API原件在`upload-safe/api-docs`，模型在本轮formal bucket；因此后续还须解决数据库对象CLI的显式多bucket采集契约，当前单bucket参数不能冒充覆盖此正式跨bucket源。保持严格拒绝，不在本步隐式扩大bucket范围。
+
+正式过程中只读观测可用物理内存曾约0.23GiB；专用五秒采样124条，窗口最低182.67MiB/最高4580.39MiB，未施加压力或关闭其它应用，日志无resource_lease_renew_lost。该正式用例用20秒lease，不能用其绿色给原三秒P0失败定因。pytest、所有fixture子进程和sampler句柄均终态，原两容器ID/运行状态未变。七份受测源码/测试SHA在完整组、正式组和最终审计时相同；`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`通过；实际探测ruff/mypy均未安装、未运行。两份契约同步共享投影及证据范围。
+
+映射：v4 H12／§14.3、C/F → §376 → 原模块纯投影、CLI输出预检、writer/manifest/正式helper消费者、三类正负例与真实独立CLI、两份契约 → 红12/原正3、目标53绿、真实与摘要9绿、最终207绿＋正式1绿、字节/精确资源审计 → 领域对象投影遗漏/输出预检缺陷已验证，拟仅提交本轮十份相关文件。下一出口是显式多bucket归档、真实本地/Runner JSON/SQLite归档、未落库上传、全领域共享闭包及共同停写/保留期/E4；P0三秒首因、其余正式参数、全前后端、真实供应商/安全压测和完整v4仍待。全系统goal继续active，整体仍粗估4–8周有效开发/验收，外部授权与环境等待另计；无生产路由、付费调用、依赖升级、推送或PR。

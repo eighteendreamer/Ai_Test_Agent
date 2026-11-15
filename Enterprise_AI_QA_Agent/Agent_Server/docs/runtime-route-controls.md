@@ -354,6 +354,14 @@ inventory增加可省略的`local_file_references`，与原`tool_artifact_refere
 生产者停写。当前RustFS归档器仍拒绝这些本地path，不能凭present状态宣称已备份或已可恢复。
 外部Runner的JSON目录与SQLite journal、未落库临时上传、归档/恢复和保留期仍需后续接入。
 
+### 领域对象的统一投影与CLI输出预检（§376）
+
+`backup_object_references`统一枚举模型、API文档、operation和generation的URI/SHA/大小，
+保留重复来源交给原writer核冲突；`backup_external_object_uris`再并入RustFS ToolArtifact路径。
+数据库对象writer、manifest计数/逐对象校验、数据库对象CLI预检及正式恢复夹具均消费这组规则。
+仅含领域对象时，CLI同样必须在读对象/写ZIP之前拒绝缺失、已占用、同名或父目录不存在的
+reference输出。ToolArtifact专用命令仍只选择其原路径范围；没有新增归档格式或运行时权限。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

@@ -181,6 +181,12 @@ manifest/reasoning plan的数据库引用样本。生成对象writer和manifest�
 因此此组不能算本地文件备份/恢复通过。当前源字节的完整维护回归、所有skip/错误及正式进程
 边界另记在实施记录中，不能用历史167/168绿代替当前源码。
 
+§376对象CLI用三种领域来源分别覆盖reference缺失/已存在/同名/父目录缺失，均要求零对象读、
+零ZIP发布；合法路径继续逐字节往返。三类另用真实RustFS和独立Python CLI验证缺reference
+拒绝和原URI恢复。manifest负例即使重新计算inventory自身SHA，API/operation/generation的
+错误SHA或大小也必须各自被拒绝；不得删去消息或模型原件断言来取得绿色。共享投影本身不
+证明所有领域引用都已发现，正式API/独立Worker和静态多Session恢复样本分别报告。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

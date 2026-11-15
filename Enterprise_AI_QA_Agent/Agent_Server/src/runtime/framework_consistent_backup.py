@@ -142,6 +142,28 @@ def assert_backup_closure_complete(closure: FrameworkBackupClosure) -> None:
             raise BackupClosureError("ToolArtifact path reference closure is incomplete")
 
 
+def backup_object_references(inventory) -> tuple[tuple[str, ObjectBackupItem], ...]:
+    """One projection of declared digest/size facts for archive consumers.
+
+    ToolArtifact paths have no declared digest; they still use the shared
+    resolver. Preserve duplicate facts so the existing writer detects conflicts.
+    """
+    groups = [("model", tuple(item.reference for item in inventory.model_evidence_objects))]
+    groups.extend((label, getattr(inventory, field, ())) for label, field in (
+        ("API document", "api_document_references"),
+        ("document operation", "document_operation_references"),
+        ("generation", "generation_object_references")))
+    return tuple((label, ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes))
+        for label, items in groups for item in items)
+
+
+def backup_external_object_uris(inventory) -> tuple[str, ...]:
+    """Share the exact URI union between CLI preflight, manifest and trials."""
+    uris = {item.storage_uri for _, item in backup_object_references(inventory)}
+    uris.update(item.path for item in inventory.tool_artifact_references if item.path.startswith("rustfs://"))
+    return tuple(sorted(uris))
+
+
 def _table_name(value: str) -> str:
     if not isinstance(value, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", value):
         raise BackupClosureError("Backup table name is not a safe identifier")

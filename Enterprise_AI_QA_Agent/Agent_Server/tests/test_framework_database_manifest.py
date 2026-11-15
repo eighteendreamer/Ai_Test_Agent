@@ -255,3 +255,40 @@ async def test_manifest_verifies_api_document_asset_bytes_from_database_inventor
     output = tmp_path / 'api-manifest.json'
     write_backup_manifest(output, manifest)
     assert verify_backup_manifest(output).external_object_uris == tuple(sorted((model.storage_uri, api_uri, generation_uri)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind,label,field', [
+    ('api', 'API document', 'api_document_references'),
+    ('operation', 'document operation', 'document_operation_references'),
+    ('generation', 'generation', 'generation_object_references'),
+])
+@pytest.mark.parametrize('corrupt', ['sha256', 'size_bytes'])
+async def test_manifest_rejects_each_domain_digest_even_with_valid_inventory_hash(tmp_path, kind, label, field, corrupt):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
+    from src.runtime.framework_object_backup import ObjectBackupItem, backup_framework_objects
+    from tests.test_framework_object_backup import domain_object_inventory
+
+    _, original = await manifest_files(tmp_path)
+    content, uri = b'domain-evidence', 'rustfs://owned/domain/evidence.json'
+    reference, = getattr(domain_object_inventory(kind, uri, content), field)
+    model = original.database_inventory.model_evidence_objects[0].reference
+    class Storage:
+        async def read_object_uri(self, target):
+            return {'content': content if target == uri else b'second-model', 'content_type': 'application/json'}
+    archive = tmp_path / 'domain-objects.zip'
+    objects = await backup_framework_objects(Storage(), [model, ObjectBackupItem(storage_uri=uri,
+        sha256=reference.sha256, size_bytes=reference.size_bytes)], archive)
+    drift = reference.model_copy(update={corrupt: '0' * 64 if corrupt == 'sha256' else reference.size_bytes + 1})
+    facts = original.database_inventory.model_copy(update={field: (drift,)})
+    inventory_path = tmp_path / 'domain-inventory.json'
+    inventory_hash = write_database_backup_inventory(inventory_path, facts)
+    manifest = FrameworkBackupManifest.model_validate({**original.model_dump(), 'database_inventory': facts.model_dump(),
+        'database_inventory_file': inventory_path.name, 'database_inventory_sha256': inventory_hash,
+        'object_archive': objects.model_dump(), 'object_archive_file': archive.name})
+    path = tmp_path / 'domain-manifest.json'
+    write_backup_manifest(path, manifest)
+    before = {value.name: value.read_bytes() for value in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match=f'Object archive {label} bytes differ from inventory reference'):
+        verify_backup_manifest(path)
+    assert {value.name: value.read_bytes() for value in tmp_path.iterdir()} == before

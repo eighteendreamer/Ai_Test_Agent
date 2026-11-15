@@ -24,9 +24,9 @@ from src.runtime import framework_consistent_backup as closure_reader
 from src.runtime.framework_consistent_backup import (
     BackupClosureError, FrameworkBackupArtifactReference, FrameworkBackupObjectReference,
     _model_evidence_objects, _publish_backup_model, _resolve_tool_artifact_objects, _table_name, _tool_artifact_references,
+    backup_object_references,
 )
 from src.runtime.framework_object_backup import ObjectBackupReference, backup_framework_objects
-from src.runtime.framework_object_backup import ObjectBackupItem
 from src.runtime.postgres_runtime_owner import runtime_owner_table
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.api_docs import ApiDocRecord, ApiDocSubmission, ApiDocVersionRecord, ApiDocumentAsset
@@ -556,18 +556,12 @@ async def backup_database_inventory_objects(storage, inventory: FrameworkDatabas
     if not bucket_name or '/' in bucket_name:
         raise BackupClosureError("A single configured RustFS bucket is required for database inventory backup")
     prefix = f'rustfs://{bucket_name}/'
-    models = [item.reference for item in inventory.model_evidence_objects]
-    api_documents = [ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes)
-        for item in inventory.api_document_references]
-    operation_objects = [ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes)
-        for item in inventory.document_operation_references]
-    generation_objects = [ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes)
-        for item in inventory.generation_object_references]
-    if any(not item.storage_uri.startswith(prefix) for item in [*models, *api_documents, *operation_objects, *generation_objects]):
+    declared = [item for _, item in backup_object_references(inventory)]
+    if any(not item.storage_uri.startswith(prefix) for item in declared):
         LOGGER.error("framework_database_inventory_object_reference_rejected", extra={"error_type": "BucketMismatch"})
         raise BackupClosureError("Database model object is outside the configured backup bucket")
     artifacts = await _resolve_tool_artifact_objects(storage, inventory.tool_artifact_references, bucket_name=bucket_name)
-    references = [*models, *api_documents, *operation_objects, *generation_objects, *artifacts]
+    references = [*declared, *artifacts]
     if not references:
         LOGGER.info("framework_database_inventory_no_external_objects")
         return None

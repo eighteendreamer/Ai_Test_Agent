@@ -20,7 +20,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from src.runtime.framework_consistent_backup import FrameworkBackupClosure, assert_backup_closure_complete
+from src.runtime.framework_consistent_backup import (
+    FrameworkBackupClosure, assert_backup_closure_complete, backup_object_references, backup_external_object_uris,
+)
 from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 from src.runtime.framework_mysql_backup import MySQLBackupReference
 from src.runtime.framework_object_backup import ObjectBackupReference, validate_framework_object_archive
@@ -73,13 +75,7 @@ class FrameworkBackupManifest(BaseModel):
 
     @property
     def external_object_uris(self) -> tuple[str, ...]:
-        uris = {item.reference.storage_uri for item in self.object_reference_inventory.model_evidence_objects}
-        uris.update(item.path for item in self.object_reference_inventory.tool_artifact_references
-            if item.path.startswith("rustfs://"))
-        uris.update(item.storage_uri for item in getattr(self.object_reference_inventory, "api_document_references", ()))
-        uris.update(item.storage_uri for item in getattr(self.object_reference_inventory, "document_operation_references", ()))
-        uris.update(item.storage_uri for item in getattr(self.object_reference_inventory, "generation_object_references", ()))
-        return tuple(sorted(uris))
+        return backup_external_object_uris(self.object_reference_inventory)
 
     @property
     def external_object_count(self) -> int:
@@ -222,21 +218,9 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
         by_uri = {item.storage_uri: item for item in inventory.objects}
         if set(by_uri) != set(manifest.external_object_uris):
             raise BackupManifestError("Object archive URI inventory differs from closure")
-        for item in manifest.object_reference_inventory.model_evidence_objects:
-            expected = item.reference
+        for label, expected in backup_object_references(manifest.object_reference_inventory):
             actual = by_uri[expected.storage_uri]
             if (actual.sha256, actual.size_bytes) != (expected.sha256, expected.size_bytes):
-                raise BackupManifestError("Object archive model bytes differ from closure reference")
-        for item in getattr(manifest.object_reference_inventory, "api_document_references", ()):
-            actual = by_uri[item.storage_uri]
-            if (actual.sha256, actual.size_bytes) != (item.sha256, item.size_bytes):
-                raise BackupManifestError("Object archive API document bytes differ from inventory reference")
-        for item in getattr(manifest.object_reference_inventory, "document_operation_references", ()):
-            actual = by_uri[item.storage_uri]
-            if (actual.sha256, actual.size_bytes) != (item.sha256, item.size_bytes):
-                raise BackupManifestError("Object archive document operation bytes differ from inventory reference")
-        for item in getattr(manifest.object_reference_inventory, "generation_object_references", ()):
-            actual = by_uri[item.storage_uri]
-            if (actual.sha256, actual.size_bytes) != (item.sha256, item.size_bytes):
-                raise BackupManifestError("Object archive generation bytes differ from inventory reference")
+                origin = "closure" if label == "model" else "inventory"
+                raise BackupManifestError(f"Object archive {label} bytes differ from {origin} reference")
     return manifest

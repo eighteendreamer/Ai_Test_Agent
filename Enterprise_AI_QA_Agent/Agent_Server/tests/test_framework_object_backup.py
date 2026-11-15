@@ -509,6 +509,138 @@ async def test_operator_cli_requires_reference_path_before_reading_external_obje
     assert not archive_path.exists()
 
 
+def domain_object_inventory(kind, uri, content):
+    from datetime import datetime, timezone
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkApiDocumentAssetReference, FrameworkDatabaseBackupInventory,
+        FrameworkDocumentOperationObjectReference, FrameworkGenerationObjectReference,
+    )
+    common = dict(storage_uri=uri, sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+    fields = {
+        'api': ('api_document_references', FrameworkApiDocumentAssetReference(asset_id='api-asset', document_id='document',
+            kind='original', filename='document.json', content_type='application/json', reason='test', **common)),
+        'operation': ('document_operation_references', FrameworkDocumentOperationObjectReference(
+            operation='impact', source_kind='call_response', source_id='call', **common)),
+        'generation': ('generation_object_references', FrameworkGenerationObjectReference(
+            source_kind='task_response', source_id='task', **common)),
+    }
+    field, reference = fields[kind]
+    return FrameworkDatabaseBackupInventory(source_database='test', checkpoint_schema='checkpoints',
+        observed_at=datetime.now(timezone.utc), database_snapshot='1:1:', source_tables={}, table_presence={},
+        session_ids=(), runtime_bindings=(), artifact_sessions={}, checkpoint_scopes=(),
+        model_evidence_objects=(), tool_artifact_references=(), **{field: (reference,)})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['api', 'operation', 'generation'])
+@pytest.mark.parametrize('invalid', ['missing', 'existing', 'same', 'missing_parent'])
+async def test_database_only_domain_objects_require_valid_reference_before_storage(tmp_path, monkeypatch, kind, invalid):
+    from src.cli import framework_object_backup as cli
+
+    uri, content = 'rustfs://configured/domain/result.json', b'domain-object'
+    facts = domain_object_inventory(kind, uri, content)
+    inventory = tmp_path / 'inventory.json'
+    inventory.write_text(facts.model_dump_json(), encoding='utf-8')
+    archive = tmp_path / 'objects.zip'
+    reference = None if invalid == 'missing' else archive if invalid == 'same' else tmp_path / 'reference.json'
+    if invalid == 'existing':
+        reference.write_bytes(b'original-reference')
+    if invalid == 'missing_parent':
+        reference = tmp_path / 'absent' / 'reference.json'
+    reads = []
+    class Storage:
+        async def read_object_uri(self, target):
+            reads.append(target)
+            return {'content': content, 'content_type': 'application/json'}
+        async def close(self):
+            pass
+    monkeypatch.setattr(cli, 'get_settings', lambda: SimpleNamespace(storage=SimpleNamespace(rustfs_bucket='configured')))
+    monkeypatch.setattr(cli, 'ArtifactStorageService', lambda _: Storage())
+    error = FileExistsError if invalid == 'existing' else FileNotFoundError if invalid == 'missing_parent' else ValueError
+    with pytest.raises(error):
+        await cli.execute(SimpleNamespace(command='dump-database-inventory', inventory=inventory, archive=archive, reference=reference))
+    assert not reads and not archive.exists()
+    if invalid == 'existing':
+        assert reference.read_bytes() == b'original-reference'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['api', 'operation', 'generation'])
+async def test_database_only_domain_object_cli_archives_and_restores_exact_bytes(tmp_path, monkeypatch, kind):
+    from src.cli import framework_object_backup as cli
+
+    uri, content = 'rustfs://configured/domain/result.json', b'domain-object'
+    facts = domain_object_inventory(kind, uri, content)
+    inventory = tmp_path / 'inventory.json'
+    inventory.write_text(facts.model_dump_json(), encoding='utf-8')
+    archive, reference = tmp_path / 'objects.zip', tmp_path / 'reference.json'
+    values = {uri: content}
+    class Storage:
+        async def read_object_uri(self, target):
+            return {'content': values[target], 'content_type': 'application/json'}
+        async def restore_object_uri_if_absent(self, target, *, content, content_type):
+            if target in values:
+                return False
+            values[target] = content
+            return True
+        async def close(self):
+            pass
+    monkeypatch.setattr(cli, 'get_settings', lambda: SimpleNamespace(storage=SimpleNamespace(rustfs_bucket='configured')))
+    monkeypatch.setattr(cli, 'ArtifactStorageService', lambda _: Storage())
+    assert (await cli.execute(SimpleNamespace(command='dump-database-inventory', inventory=inventory,
+        archive=archive, reference=reference)))['object_count'] == 1
+    values.clear()
+    assert await cli.execute(SimpleNamespace(command='restore', archive=archive, reference=reference)) == {'created': 1, 'existing': 0}
+    assert values == {uri: content}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('kind', ['api', 'operation', 'generation'])
+@pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires the existing authorized RustFS service')
+async def test_real_domain_only_inventory_cli_round_trip(tmp_path, kind):
+    from src.core.config import get_settings
+
+    settings = get_settings().model_copy(deep=True)
+    settings.storage.rustfs_endpoint = os.getenv('QA_LIVE_RUSTFS_ENDPOINT', settings.storage.rustfs_endpoint)
+    service = ArtifactStorageService(settings)
+    uri = f'rustfs://{settings.storage.rustfs_bucket}/codex-domain-inventory/{uuid4().hex}/{kind}.json'
+    content = b'{"domain_original":true}'
+    inventory, archive, reference = (tmp_path / name for name in ('inventory.json', 'objects.zip', 'reference.json'))
+    inventory.write_text(domain_object_inventory(kind, uri, content).model_dump_json(), encoding='utf-8')
+    environment = {key: value for key, value in os.environ.items() if key.upper().split('__')[0] != 'STORAGE'}
+    environment['STORAGE'] = settings.storage.model_dump_json()
+    async def run(operation, *, with_reference=True, label=None):
+        args = [sys.executable, '-m', 'src.cli.framework_object_backup', operation, '--archive', str(archive)]
+        if operation == 'dump-database-inventory':
+            args += ['--inventory', str(inventory)]
+        if with_reference:
+            args += ['--reference', str(reference)]
+        observed = await asyncio.to_thread(subprocess.run, args, env=environment, capture_output=True,
+            cwd=Path(__file__).resolve().parents[1], timeout=60)
+        name = label or operation
+        (tmp_path / (name + '.stdout')).write_bytes(observed.stdout)
+        (tmp_path / (name + '.stderr')).write_bytes(observed.stderr)
+        return observed
+    try:
+        await asyncio.to_thread(service._rustfs_client().head_bucket, Bucket=settings.storage.rustfs_bucket)
+        await service.store_uploaded_bytes(content=content, filename='domain.json', object_prefix='',
+            object_name=uri.split('/', 3)[3], content_type='application/json')
+        rejected = await run('dump-database-inventory', with_reference=False, label='missing-reference')
+        assert rejected.returncode == 1 and b'ValueError' in rejected.stderr
+        assert not archive.exists() and not reference.exists()
+        dumped = await run('dump-database-inventory')
+        assert dumped.returncode == 0, (dumped.stdout, dumped.stderr)
+        assert json.loads(dumped.stdout)['object_count'] == 1
+        await service.delete_object_uri(uri)
+        restored = await run('restore')
+        assert restored.returncode == 0, (restored.stdout, restored.stderr)
+        assert json.loads(restored.stdout) == {'created': 1, 'existing': 0}
+        assert (await service.read_object_uri(uri))['content'] == content
+    finally:
+        await service.delete_object_uri(uri)
+        await service.close()
+
+
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires the existing authorized RustFS service')
 async def test_real_rustfs_restores_only_owned_missing_objects_and_keeps_conflicting_bytes(tmp_path):
