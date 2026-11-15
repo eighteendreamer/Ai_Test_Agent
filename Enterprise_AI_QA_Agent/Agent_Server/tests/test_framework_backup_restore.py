@@ -84,7 +84,7 @@ def _references():
     }
 
 
-async def _manifest_files(tmp_path, *, external: bool, runner: bool = False):
+async def _manifest_files(tmp_path, *, external: bool, runner: bool = False, local: bool = False):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
 
     closure = _closure(external=external)
@@ -138,6 +138,19 @@ async def _manifest_files(tmp_path, *, external: bool, runner: bool = False):
             (("server_state", state),), tmp_path / "runner.zip"
         )
         runner_archive_file = "runner.zip"
+    local_file_archive = None
+    local_file_archive_file = None
+    if local:
+        from src.runtime.framework_database_backup_inventory import FrameworkLocalFileReference
+        from src.runtime.framework_local_file_backup import backup_local_files
+
+        local_source = tmp_path / "artifact.txt"
+        local_source.write_bytes(b"local-artifact")
+        local_content = local_source.read_bytes()
+        local_ref = FrameworkLocalFileReference(artifact_id="artifact", path=str(local_source), status="present",
+            sha256=hashlib.sha256(local_content).hexdigest(), size_bytes=len(local_content))
+        local_file_archive = await backup_local_files((local_ref,), tmp_path / "local.zip")
+        local_file_archive_file = "local.zip"
     manifest = FrameworkBackupManifest(
         manifest_id="restore-manifest",
         captured_at=datetime.now(timezone.utc),
@@ -151,6 +164,8 @@ async def _manifest_files(tmp_path, *, external: bool, runner: bool = False):
         object_archive_file=object_archive_file,
         runner_archive=runner_archive,
         runner_archive_file=runner_archive_file,
+        local_file_archive=local_file_archive,
+        local_file_archive_file=local_file_archive_file,
     )
     path = tmp_path / "manifest.json"
     write_backup_manifest(path, manifest)
@@ -276,6 +291,34 @@ async def test_restore_manifest_runner_conflict_is_preflight_only(monkeypatch, t
             runner_destination_root=target,
         )
     assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_restore_manifest_restores_local_files_after_preflight(monkeypatch, tmp_path):
+    from src.runtime import framework_backup_restore as restore
+
+    manifest_path, _ = await _manifest_files(tmp_path, external=False, local=True)
+    target = tmp_path / "local-target"
+    target.mkdir()
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "validate_mysql_restore_target", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "restore_mysql_tables", lambda *args, **kwargs: None)
+
+    async def valid_redis(*args, **kwargs):
+        return {}
+
+    async def restore_redis(*args, **kwargs):
+        return {}
+
+    monkeypatch.setattr(restore, "validate_redis_restore_target", valid_redis)
+    monkeypatch.setattr(restore, "restore_redis_keys", restore_redis)
+    result = await restore.restore_backup_manifest(
+        object(), manifest_path, redis_client=object(), mysql_client_options="private.cnf",
+        local_file_destination_root=target,
+    )
+    assert result["stages"]["local_files"] == {"created": 1, "existing": 0}
+    assert (target / "artifact" / "artifact.txt").read_bytes() == b"local-artifact"
 
 
 @pytest.mark.asyncio

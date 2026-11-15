@@ -50,7 +50,8 @@ async def execute(args):
             object_storage=storage,
             postgres_restore_command=postgres_command,
             mysql_restore_command=mysql_command,
-            runner_destination_root=args.runner_destination_root,
+            runner_destination_root=getattr(args, "runner_destination_root", None),
+            local_file_destination_root=getattr(args, "local_file_destination_root", None),
             timeout=args.timeout,
         )
     finally:
@@ -70,6 +71,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--runner-destination-root", type=Path,
         help="Existing root for manifest-declared Runner state/journal files")
+    parser.add_argument("--local-file-destination-root", type=Path,
+        help="Existing root for manifest-declared local ToolArtifact files")
     parser.add_argument("--postgres-docker-container",
         help="Use pg_restore in an already running container; starts no service")
     parser.add_argument("--mysql-docker-container",

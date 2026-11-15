@@ -17338,6 +17338,35 @@ TDD先新增真实临时Runner state、ZIP和manifest验证样本，`.codex-logs
 演练、保留期、未落库上传／本地ToolArtifact副本、全领域共享闭包、真实Runner未知效果查询、双制品E4及P0三秒租约首因；
 完整A2/A3/B/C/D/E/F和v4继续active，项目余量仍粗估 **4–8周有效开发／验收**。
 
+## 383. H12／v4 §14.3、C/F：本地 ToolArtifact 文件副本归档与 manifest 恢复（2026-11-15）
+
+从§382的`58da5a450`继续。当前`FrameworkLocalFileReference`只在数据库inventory中观察本地路径、SHA和大小，
+RustFS对象writer明确拒绝本地path，manifest/restore也没有本地副本入口；本步补维护侧文件副本，不把路径伪造成
+`rustfs://`。参考本项目对象/Runner归档的manifest、稳定读取、临时发布和不可覆盖恢复边界。
+
+### TDD 与实现
+
+本步首次添加测试后先直接运行目标，模块已存在于同一工作区，得到`.codex-logs/h12-local-file-backup-red.xml`
+**2 passed**，该结果不能计作红测。为补齐真实基线，临时移开本轮新模块并运行同一测试，
+`.codex-logs/h12-local-file-backup-baseline-red.xml` **2 failed**（`ModuleNotFoundError`），随后恢复模块；
+该顺序偏差保留，不改写为标准先红后绿。
+
+实现`framework_local_file_backup.py`：只接受`present`且摘要完整的`FrameworkLocalFileReference`；打开前后比较
+设备/inode/大小/mtime/ctime并核对inventory SHA/大小；ZIP manifest不写绝对源路径，恢复目标为显式根目录下
+`artifact_id/<source_name>`，归档和目标冲突均拒绝，不删除、不覆盖。`FrameworkBackupManifest`增加成对的
+`local_file_archive`字段并验证归档成员；统一恢复入口/CLI增加`--local-file-destination-root`，在
+`preflight.local_files`完成只读冲突检查后才执行`local_files` stage。
+
+目标`.codex-logs/h12-local-file-target.xml` **4 passed／1.96秒**；修复CLI旧SimpleNamespace缺字段后，受影响
+`.codex-logs/h12-local-file-affected-final.xml` **106 passed、23 skipped／23.63秒／exit0**。skip均为既有
+PG/Redis/RustFS live门；`compileall -q src tests`、`pip check`和`git diff --check`在提交前执行。未启动服务、
+未读取或修改真实Runner/ToolArtifact持久正文、未调用外部供应商。
+
+映射：v4 H12／§14.3、C/F → §383 → 本地文件归档/恢复模块、manifest字段、统一恢复与CLI、真实文件冲突/摘要回归 →
+基线红2（模块隐藏）、目标4绿、受影响106绿／23 skip → **本地ToolArtifact文件副本已具备显式归档和受控恢复**。
+仍待数据库inventory自动绑定本地副本清单、共同停写/跨存储一致演练、保留期、未落库上传、全领域共享闭包、真实
+Runner未知效果查询、双制品E4及P0三秒租约首因；完整A2/A3/B/C/D/E/F和v4继续active，项目余量仍粗估4–8周有效开发／验收。
+
 ### §380 提交闭环
 
 归档器、CLI、质量契约和本节记录已提交`c6da03601`（`【feat】增加外部Runner副本归档恢复`）。由于仓库既有忽略规则会匹配新测试路径，回归测试随后以独立提交强制纳入；两次提交均只包含本轮文件，原v3草稿和私有`.codex-logs/`继续排除。

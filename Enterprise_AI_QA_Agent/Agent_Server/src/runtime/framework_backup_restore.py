@@ -15,6 +15,7 @@ from src.runtime.framework_backup_manifest import verify_backup_manifest
 from src.runtime.framework_mysql_backup import restore_mysql_tables, validate_mysql_restore_target
 from src.runtime.framework_object_backup import restore_framework_objects, validate_framework_object_restore_target
 from src.runtime.framework_runner_backup import restore_runner_files, validate_runner_restore_target
+from src.runtime.framework_local_file_backup import restore_local_files, validate_local_file_restore_target
 from src.runtime.framework_postgres_backup import restore_postgres_database, validate_postgres_restore_target
 from src.runtime.framework_redis_backup import restore_redis_keys, validate_redis_restore_target
 
@@ -48,6 +49,7 @@ async def restore_backup_manifest(
     postgres_restore_command: Sequence[str] = ("pg_restore",),
     mysql_restore_command: Sequence[str] = ("mysql",),
     runner_destination_root: Path | None = None,
+    local_file_destination_root: Path | None = None,
     timeout: int = 120,
 ) -> dict[str, Any]:
     """Restore all stores declared by one verified manifest.
@@ -67,6 +69,8 @@ async def restore_backup_manifest(
         raise ValueError("Manifest contains external objects but no object storage was provided")
     if manifest.runner_archive is not None and runner_destination_root is None:
         raise ValueError("Manifest contains Runner files but no destination root was provided")
+    if manifest.local_file_archive is not None and local_file_destination_root is None:
+        raise ValueError("Manifest contains local files but no destination root was provided")
 
     root = path.resolve().parent
     archives = {
@@ -78,6 +82,8 @@ async def restore_backup_manifest(
         archives["objects"] = _archive(root, manifest.object_archive_file, "Object")
     if manifest.runner_archive is not None:
         archives["runner"] = _archive(root, manifest.runner_archive_file, "Runner")
+    if manifest.local_file_archive is not None:
+        archives["local_files"] = _archive(root, manifest.local_file_archive_file, "Local file")
 
     stages: dict[str, Any] = {}
     stage = "preflight.postgres"
@@ -98,6 +104,11 @@ async def restore_backup_manifest(
             stage = "preflight.runner"
             await validate_runner_restore_target(
                 archives["runner"], manifest.runner_archive, runner_destination_root
+            )
+        if manifest.local_file_archive is not None:
+            stage = "preflight.local_files"
+            await validate_local_file_restore_target(
+                archives["local_files"], manifest.local_file_archive, local_file_destination_root
             )
 
         stage = "postgres"
@@ -141,6 +152,11 @@ async def restore_backup_manifest(
             stage = "runner"
             stages[stage] = await restore_runner_files(
                 archives["runner"], manifest.runner_archive, runner_destination_root
+            )
+        if manifest.local_file_archive is not None:
+            stage = "local_files"
+            stages[stage] = await restore_local_files(
+                archives["local_files"], manifest.local_file_archive, local_file_destination_root
             )
     except Exception as exc:
         LOGGER.error("framework_backup_manifest_restore_failed", extra={
