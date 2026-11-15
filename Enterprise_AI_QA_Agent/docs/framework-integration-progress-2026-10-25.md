@@ -19327,3 +19327,30 @@ git diff --check
 证据覆盖 v2.1/v2.2/v2.3 context assembly、native transcript 发布/跨 Turn 重用、legacy middle 保留、不可用 transcript 禁止回退 display text、worker capability/reader admission、根预算/并发 branch/subagent/summary reservation、model send/usage/unknown charge、原始 request/response/wire evidence、上传 intent/target immutable、对象 readback/故障/取消/owner transfer，以及 transcript 兼容性检查在 claim 前后的一致性。受控 provider/object harness 不替代真实供应商质量、真实仓库、P0 首因或 E4。
 
 映射：v4 B／C、E3 前置、§4–§6、§10.1、§12.2 → §452 → 六个 context/model/upload/transcript 测试集合 → 192绿、无 skip/deselect/error、静态检查通过 → **公共上下文与模型账本当前 HEAD 在真实 PG/Redis 受控环境复验通过，真实供应商质量与发布门仍待** → 待提交。
+
+## 453. E3 API／C、v4 §10.1、§11、§12.2：effect relation、owned action admission 与 mode adapter 当前 HEAD 回归（2026-11-16）
+
+承接§452。运行 API effect relation、owned action admission 和 case execution adapter 共 66 项，覆盖固定 effect closure、未知/部分/外部效果、ack loss、owned action claim/lease、审批回执、API/smoke/UI/performance/security adapter 的范围门。live 路径使用真实隔离 PostgreSQL/MySQL/RustFS 与 loopback HTTP；安全/性能只验证授权资料和执行契约，不发起真实扫描、压测或外部目标请求。
+
+首轮命令遗漏 effect 测试要求的 `QA_EFFECT_RELATIONS_DIR`，19 项在业务断言后证据写入处报 `KeyError`，其它 47 项通过；该准备错误和日志保留，不计为产品失败。补齐目录后只重跑 effect 文件：
+
+```powershell
+$env:RUN_LIVE_CASE_EFFECT_RELATIONS='1'
+$env:RUN_LIVE_DOCUMENT_IMPACT_TASKS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:QA_EFFECT_RELATIONS_DIR='.codex-logs/e3-effect-relations-evidence'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_effect_relations.py -q -rs --tb=short --basetemp=.codex-logs/e3-effect-relations-current2
+# 25 passed／50.38秒／无 failure、error、skip、deselect
+
+# 首轮同一源码的 action admission + execution adapter 其余 41 项随集合通过；有效集合合计 66 项绿
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖 effect declaration/frozen scope/terminal consumer、unknown/partial/external effect、cleanup coverage/budget、PG v2 logic ACK loss、owned action pre-case denial、edited parameters/expired lease、concurrent claim、governance pending job replay、API adapter 固定版本输入、smoke/UI/performance/security adapter 的授权/profile/runner contract 和 server-only approval 参数。测试替身与 loopback 目标不替代真实供应商、真实浏览器、真实安全扫描、真实性能基线、P0 首因或 E4。
+
+映射：v4 E3 API／C、§10.1、§11、§12.2 → §453 → `test_case_effect_relations.py`、`test_case_action_admission.py`、`test_case_execution_adapter.py` → 首轮47绿/19目录准备错误，补目录后25绿，合计66绿、静态检查通过 → **API effect/admission/adapter 当前 HEAD 在受控 live 环境复验通过，真实目标质量与其它模式发布门仍待** → 待提交。
