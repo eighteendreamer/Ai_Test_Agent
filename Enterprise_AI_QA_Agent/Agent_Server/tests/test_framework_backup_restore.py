@@ -318,3 +318,30 @@ async def test_restore_rejects_same_count_unrelated_objects_before_target_access
     with pytest.raises(ValueError, match="Object archive URI inventory differs from closure"):
         await restore.restore_backup_manifest(object(), path, redis_client=object(),
             object_storage=object(), mysql_client_options="private.cnf")
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_incomplete_delta_closure_before_target_access(monkeypatch, tmp_path):
+    import json
+
+    from src.runtime import framework_backup_restore as restore
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+
+    path, _ = await _manifest_files(tmp_path, external=False)
+    payload = json.loads(path.read_text())
+    payload["closure"]["delta_checkpoint_ids"] = []
+    closure_bytes = FrameworkBackupClosure.model_validate(payload["closure"]).model_dump_json(indent=2).encode()
+    (tmp_path / "closure.json").write_bytes(closure_bytes)
+    payload["closure_sha256"] = hashlib.sha256(closure_bytes).hexdigest()
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    before = {item.name: item.read_bytes() for item in tmp_path.iterdir()}
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("An incomplete closure reached restore target I/O")
+
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", forbidden)
+    monkeypatch.setattr(restore, "restore_postgres_database", forbidden)
+    with pytest.raises(ValueError, match="Delta ancestor closure is incomplete"):
+        await restore.restore_backup_manifest(object(), path, redis_client=object(),
+            mysql_client_options="private.cnf")
+    assert {item.name: item.read_bytes() for item in tmp_path.iterdir()} == before

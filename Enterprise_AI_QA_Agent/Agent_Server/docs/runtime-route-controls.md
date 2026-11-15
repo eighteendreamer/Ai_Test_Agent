@@ -160,7 +160,11 @@ quota或所有未引用对象。完整跨存储引用发现、统一恢复点、
 ### 多介质 manifest 的对象闭包核验（§358）
 
 `framework_backup_manifest_verify` 和 `framework_backup_restore` 共用
-`verify_backup_manifest`：除了 closure 和各 archive 的外层 SHA/size，还复用原对象
+`verify_backup_manifest`。manifest 构造、发布、读取均复用 capture 的
+`assert_backup_closure_complete`：祖先、Delta 或必要 task/attempt、ToolArtifact 路径
+身份缺失时，即使重新计算了 closure SHA，也在任何恢复目标访问前拒绝（§361）。
+完整的 v1–v4 closure 继续沿原版本规则读取；这只验证声明内部完整性，不能发现未声明资源。
+除了 closure 和各 archive 的外层 SHA/size，还复用原对象
 archive 校验器检查内部成员，再要求 archive 的 URI 集合精确等于 closure 的模型对象与
 RustFS ToolArtifact URI 并集。相同数量的其它对象不能替代原引用；模型对象的 SHA/size
 还必须与原 ledger closure 一致。ToolArtifact 目前没有持久 SHA，内容完整性由对象包内部

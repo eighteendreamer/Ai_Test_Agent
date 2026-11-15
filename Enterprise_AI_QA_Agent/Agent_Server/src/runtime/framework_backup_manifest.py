@@ -20,7 +20,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+from src.runtime.framework_consistent_backup import FrameworkBackupClosure, assert_backup_closure_complete
 from src.runtime.framework_mysql_backup import MySQLBackupReference
 from src.runtime.framework_object_backup import ObjectBackupReference, validate_framework_object_archive
 from src.runtime.framework_postgres_backup import PostgresBackupReference
@@ -75,6 +75,8 @@ class FrameworkBackupManifest(BaseModel):
 
     @model_validator(mode="after")
     def validate_recovery_point(self):
+        # Match the capture/publish gate for caller-supplied closure JSON too.
+        assert_backup_closure_complete(self.closure)
         expected_closure_sha256 = hashlib.sha256(
             self.closure.model_dump_json(indent=2).encode("utf-8")
         ).hexdigest()

@@ -95,6 +95,11 @@ ToolArtifact URI、同 URI 模型字节和内部成员（重算外层摘要）�
 既有 writer 生成有效 archive，不再用任意字节冒充 ZIP；反例证明相同数量的无关对象
 在目标预检或恢复开始前拒绝。上述为本地对象服务替身，不代表真实 RustFS 或共同停写。
 
+§361另以§360真实审批 manifest 的脱敏最小样本验证：缺少父 checkpoint、Delta 祖先、
+task 或 attempt，即使重算 closure 摘要也不能构造 manifest；完整 v1–v4 仍可读取。
+恢复负例直接修改文件及合法摘要，证明错误在目标查询/写入前拒绝且输入文件未变。
+这不证明声明清单覆盖所有 binding、领域对象、共享资源或生产停写。
+
 ```powershell
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py -q -rs --tb=short
 ```

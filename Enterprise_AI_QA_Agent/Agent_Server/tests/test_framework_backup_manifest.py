@@ -52,6 +52,67 @@ def _reference_models():
     }
 
 
+def _recorded_approval_closure():
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+
+    # Minimized/anonymized from the real §360 formal approval manifest
+    # SHA256 275187e39345b5b159154f99f46e7a3882c506d6220e07653cd9be257ab1c357.
+    # Preserve its seven ancestors and three task/attempt identities. Unrelated
+    # ledger objects, writes and events are omitted: none causes this failure.
+    return FrameworkBackupClosure(
+        binding_fingerprint="b" * 64, session_id="session", thread_id="thread",
+        checkpoint_schema="backup_test", latest_checkpoint_id="checkpoint-6",
+        latest_parent_checkpoint_id="checkpoint-5",
+        checkpoint_ids=tuple(f"checkpoint-{index}" for index in range(7)),
+        delta_checkpoint_ids=tuple(f"checkpoint-{index}" for index in range(7)),
+        application_identities={"session": ("session",),
+            "task": ("task-0", "task-1", "task-2"),
+            "attempt": ("attempt-0", "attempt-1", "attempt-2")},
+    )
+
+
+@pytest.mark.parametrize("missing,reason", [
+    ("parent", "checkpoint ancestor closure is incomplete"),
+    ("delta", "Delta ancestor closure is incomplete"),
+    ("task", "application identity closure is incomplete: task"),
+    ("attempt", "application identity closure is incomplete: attempt"),
+])
+def test_manifest_rejects_incomplete_recorded_approval_closure_even_with_valid_digest(missing, reason):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+
+    closure = _recorded_approval_closure()
+    if missing == "parent":
+        closure = closure.model_copy(update={
+            "checkpoint_ids": tuple(item for item in closure.checkpoint_ids if item != closure.latest_parent_checkpoint_id),
+            "delta_checkpoint_ids": tuple(item for item in closure.delta_checkpoint_ids if item != closure.latest_parent_checkpoint_id),
+        })
+    elif missing == "delta":
+        closure = closure.model_copy(update={"delta_checkpoint_ids": tuple(
+            item for item in closure.delta_checkpoint_ids if item != closure.latest_parent_checkpoint_id)})
+    else:
+        closure = closure.model_copy(update={"application_identities": {
+            **closure.application_identities, missing: ()}})
+    refs = _reference_models()
+    with pytest.raises(ValueError, match=reason):
+        FrameworkBackupManifest(manifest_id="incomplete-approval", captured_at=datetime.now(timezone.utc),
+            postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
+            closure=closure, closure_file="closure.json",
+            closure_sha256=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest())
+
+
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
+def test_manifest_still_accepts_complete_historical_closure_versions(version):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+
+    closure = _recorded_approval_closure().model_copy(update={"schema_version": version})
+    refs = _reference_models()
+    manifest = FrameworkBackupManifest(manifest_id="complete-approval", captured_at=datetime.now(timezone.utc),
+        postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
+        closure=closure, closure_file="closure.json",
+        closure_sha256=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest())
+    assert manifest.closure == closure
+
+
 def test_manifest_binds_all_store_references_and_external_object_count():
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest
 

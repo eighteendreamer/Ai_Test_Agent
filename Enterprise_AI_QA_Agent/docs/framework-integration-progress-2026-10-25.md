@@ -16629,3 +16629,35 @@ $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='e09812135a097e18c1272b9d41b3cd2e836f7aab1
 资源审计：PG `up_formal_restore_* / up_execution_cli_*` 剩余库0，MySQL目标库和本轮5张源配置表均0；原Session event key与归档声明15键剩余0，UUID自有formal bucket内剩余对象0（空bucket按既有fixture约定保留）。证据中两个目标均在所有本轮进程结束、连接归零后精确移除；未清共享quota/fencing、不flush或清共享bucket。本轮限定审计不声称全Redis共享状态未变，容器未启停。
 
 映射：v4 C／F、H12／§14.3 → §360 → 正式CLI四介质边界、manifest测试辅助和两项前置测试、运维/质量契约 → 两项辅助入口红/绿、完整正式恢复1绿、25消费者绿、源码hash与资源审计 → 当前待精确提交。本轮最高证据为真实官方框架/SDK、真实本地PG/MySQL/Redis/RustFS、正式API／独立维护CLI与业务Worker、真实API Runner；模型和业务目标为受控loopback HTTP，不是外部供应商质量。只对该RunItem和声明对象/键证明一致恢复；完整绑定/领域/共享资源闭包、部署级全部生产者停写/备份编排、保留期、双制品E4与P0短租约首因仍待。整体goal保持active，全部余量仍粗估4–8周有效开发与验收，外部环境/授权等待另计。
+
+
+### §360 提交闭环
+
+六份相关文件已提交 `295e0cba5`（`【test】以统一 manifest 验收正式审批恢复`）。提交前逐一确认六份实测源码/测试 SHA 与私有冻结清单一致，XML为正式边界1项、消费者25项，均0失败/错误/skip；精确暂存六文件与工作树统一LF后逐字节相等。未重跑八分钟正式测试来制造提交后绿色，提交仅改变其归属。原v3 SHA保持不变，私有dump、对象包和日志均未暂存，无推送/PR。后续§361修改manifest完整性门，§360原测试结果仍只对应本节当时源码；后续实际回归另外记录，不沿用为新源码全参数验收。
+
+
+## 361. H12／v4 §14.3：manifest 与采集入口复用同一个闭包完整性门（2026-11-15）
+
+从§360已提交 `295e0cba5` 继续，发现 capture、closure发布及ToolArtifact归档会调用 `assert_backup_closure_complete`，而manifest只验证closure DTO、SHA和对象数量/内容。DTO故意可表示不完整材料，不等于通过完整性验收。因而CLI读入或手工提供的缺祖先/Delta/task/attempt清单可重算SHA后被manifest接受，restore仍会访问目标。根因是同一维护契约的消费入口漏用了已有规则，不是需要第二套恢复逻辑。
+
+真实材料反例：只读加载§360正式manifest（SHA256 `275187e39345b5b159154f99f46e7a3882c506d6220e07653cd9be257ab1c357`），分别移除直接父checkpoint与对应Delta项、仅移除父的Delta项、清空task、清空attempt；每项重算closure SHA。原manifest构造四项均accepted，未访问或写入任何恢复目标，`.codex-logs/h12-closure-validation/actual-manifest-before.json`保存计数。回归将该七祖先/三task/三attempt形状脱敏并最小化，省略不影响失败的ledger对象、writes和事件；不是冒称原合法包自然损坏或P0租约故障。
+
+TDD先运行四个构造反例、四个完整v1–v4正例及一个文件级restore负例：**5 failed／4 passed／1.94秒／exit1**。四项为 `DID NOT RAISE ValueError`，restore一项明确到达被禁止的PG目标预检。修复只在原 `FrameworkBackupManifest.validate_recovery_point`调用既有 `assert_backup_closure_complete`，由构造、发布、verify和restore共享；没有改DTO/归档格式、schema版本、原生messages、权限或依赖，不新增fallback。后续只读重放原四项均rejected，原完整§360包通过真实文件/成员/SHA校验，`.codex-logs/h12-closure-validation/actual-manifest-after.json`保留结果。
+
+实际命令（Agent_Server，Agent Python）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py::test_manifest_rejects_incomplete_recorded_approval_closure_even_with_valid_digest tests/test_framework_backup_manifest.py::test_manifest_still_accepts_complete_historical_closure_versions tests/test_framework_backup_restore.py::test_restore_rejects_incomplete_delta_closure_before_target_access -q -rs --tb=short --junitxml=.codex-logs/h12-closure-validation/red.xml
+# 5 failed／4 passed；预期缺陷红测
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_backup_restore_cli.py tests/test_framework_manifest_trial.py -q -rs --tb=short --junitxml=.codex-logs/h12-closure-validation/green-consumers.xml
+# 34 passed／27.65秒／exit0，无skip
+# 沿§360明确的原容器ID、真实PG/MySQL/Redis DB2/RustFS配置；四个RUN_LIVE_*门均为1
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py -q -rs --tb=short --basetemp=.codex-logs/h12-closure-validation/pytest-live --junitxml=.codex-logs/h12-closure-validation/live-consumers.xml
+# 95 passed／213.24秒／exit0，无skip/deselect/error/warning；包含前述34，不重复累计
+```
+
+95项含官方框架/真实本地PG/MySQL/Redis/RustFS、独立restore CLI与只读checkpoint进程、恢复后的原审批消费和终态重投；该live样本模型/工具handler为替身、dispatcher在pytest内，不能据此重新声称新校验源码已跑过§360正式API/独立业务Worker或其它六个参数。§360八分钟结果保持原源码证据；本轮只读验证其完整归档，未重复正式链。
+
+受测产品/测试源码自本组启动后未变，六份冻结hash最终一致；`compileall -q src tests`、Agent Python `pip check`（No broken requirements found）与diff-check通过。同步运维/质量契约；未运行ruff/mypy、前端或全后端。首次只读资源审计glob同时命中pytest的原目录与current链接，解包失败且未访问服务；改为已核实的确切样本目录后exit0：本轮PG/MySQL UUID测试库0、声明4个Redis键剩余0、原ToolArtifact URI为404，无清共享quota/lease/fencing或bucket。原有两容器ID/启动时间不变，没有启停服务。
+
+映射：v4 C/F、H12／§14.3 → §361 → manifest原validator、真实样本最小化负例/历史正例、restore目标前拒绝及两份契约 → 原实物四反例accepted、5红/4正、34绿、最终95真服务消费者绿、原包只读通过及限界资源审计 → 子步可提交，完整引用发现/部署停写/共同编排/保留期/E4仍待。当前采集模型引用仍限于指定binding，同Session其它Turn、其它Session和共享资源尚未纳入完整发现；下一步先补同Session绑定范围的真实数据库反例。P0旧3秒租约首因没有分类现场，保持未定；不扩展依赖它的终态权限。整体goal active，全项目仍粗估4–8周有效开发与验收，外部等待另计。
