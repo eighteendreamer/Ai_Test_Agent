@@ -18011,3 +18011,24 @@ local artifact archive，删除 source-host 附件，再通过 `restore_backup_m
 映射：v4 H12／§14.3、C/F → §400 → v2 manifest + Runner archive + 删除源附件 + 统一 restore + mapped target 实际字节消费者、102/16回归 →
 **manifest 驱动的 Runner 跨主机附件恢复消费者已验证**。本节仅含测试与实施记录，待静态检查后提交；完整 v4、P0、部署共同停写、保留期、E4 和
 A2/A3/B/C/D/E/F 继续 active，整体余量仍粗估4–8周有效开发／验收，外部环境与授权等待另计。
+
+## 401. P0／v4 §15、H07：低内存窗口原 denied 强杀节点复验仍未触发租约拒绝（2026-11-15）
+
+承接§394、§369及此前原始§333失败。当前主机只读采样可用物理内存约601MiB，接近历史失败窗口0.54–0.56GiB；没有关闭其它应用、
+施加压力、修改TTL/断言或重启服务。本轮只运行一次原始 denied-after_applied/reconcile_after_commit 节点，避免重复同一绿色实验。
+
+实际命令使用 Agent Python、真实本地PG/Redis DB2、`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`、`PYTHONASYNCIODEBUG=1`，完整stdout/stderr保存在
+`.codex-logs/p0-low-memory-current.log`，JUnit为`.codex-logs/p0-low-memory-current.xml`：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p0-low-memory-current --junitxml=.codex-logs/p0-low-memory-current.xml *> .codex-logs/p0-low-memory-current.log
+# 1 passed／50.98秒／exit0，无skip/error
+```
+
+本次日志没有 `resource_lease_renew_lost` 或 `agent_task_resource_renew_failed`。asyncio debug 仅观察到0.234–0.422秒 slow callback；四个冷Worker
+fixture导入约7.11–7.94秒，均发生在各Worker进入任务/租约监控之前，不能充作活跃3秒租约内阻塞。原审批拒绝、强杀、恢复、终态 messages 严格断言
+均通过，但旧现场的原子拒绝分类、`since_resource_renew_seconds` 与 Redis EVAL 耗时仍不存在，因此 P0 首因未定，未开放依赖它的终态权限。
+
+映射：v4 P0／§15、H07 → §401 → 低内存近似窗口下单次真实独立Worker复验与诊断日志 → 1项绿、拒绝事件0、slow callback/冷导入观测 →
+**再次证明当前环境无法复现原三秒租约失效，不能据此关闭P0**。下一次有效诊断需取得自然失败本身的分类事件，或获得授权的可证明事件循环/Redis延迟环境；
+本节不改变生产代码、调度、TTL或权限。完整 H12/A2/A3/B/C/D/E/F、部署共同停写、保留期与E4继续 active。
