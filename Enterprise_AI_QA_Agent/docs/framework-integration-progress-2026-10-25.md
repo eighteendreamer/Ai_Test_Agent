@@ -18839,3 +18839,18 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 该修复只提高配置错误可见性，不能把当前 DB2 变成可执行 RediSearch vector 环境；复验确认错误已在 `FT.CREATE` 前被项目契约拒绝。完成真实 A3 需要授权的 Redis DB0/独立 RediSearch 测试实例，且不得清理共享 DB0。`compileall`、`pip check`、`git diff --check` 均通过。P0、A3 其余资源/Runner/embedding 外部对账、H12/E4 和完整 A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3／H06、§10.1 → §430 → Redis vector DB0 前置契约、真实失败样本、21项 store 回归、A3 专项 DB2 环境错误 → 红1、目标1绿、21绿、真实业务集受环境阻塞 → **DB2 配置错误不再以 opaque FT.CREATE 失败呈现，真实 vector reconciliation 待 DB0/专用实例验收** → commit `7fe1e521a`（代码与测试）；本映射修正另见后续 docs commit。
+
+## 431. A3／v4 §10.1、§11：真实 PostgreSQL/Redis cleanup receipt 与 query journal 消费回归（2026-11-16）
+
+承接§423–§424、§430。前序 cleanup 套件在未启用 live flags 时为 `39 passed/93 skipped`，不能代表 durable cleanup receipt、target-query journal 和 result commit 已被真实存储消费。本轮沿既有隔离配置启用真实 PostgreSQL 与 Redis DB2，保持 Docker 关闭；不启动外部资源、不调用供应商，复用测试自有表名、stream 和资源身份。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_resource_cleanup_worker.py tests/test_resource_cleanup_query_journal.py tests/test_resource_cleanup_result_commit.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-resource-cleanup-live
+# 132 passed／38.64秒／无 failure、error、skip
+```
+
+本证据证明当前真实 PG/Redis 下 cleanup receipt 状态、pending/recorded target-query journal、result commit 后像、未知/漂移分类与 Worker 消费者保持既有契约；不证明 Docker/browser 真实外部删除、跨主机 Runner、主进程生命周期、生产保留期限/共同停写、E4 或 P0 首因。A3 其它外部效果和完整 A2/B/C/D/E/F 继续 active。
+
+映射：v4 A3、§10.1、§11 → §431 → 真实 PG/Redis cleanup receipt/query/result/worker 消费、DB2 隔离边界 → 132绿、无 skip → **cleanup durable journal 的真实数据库/Redis消费边界已复验，Docker/browser/Runner外部效果仍待** → 待提交。
