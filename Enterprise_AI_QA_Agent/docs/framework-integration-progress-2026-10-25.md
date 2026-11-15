@@ -19156,3 +19156,33 @@ git diff --check
 证据覆盖正式多效果消费顺序、ToolJob/原始 PostgreSQL claim、审批逐项继续、cleanup closure、failed/rollback/parallel/lost-claim/unknown/cancelled 分支、graph passed/failed、共享原始来源、早期/迟到/部分返回、formal/legacy 失败输入和 wait provenance 漂移拒绝。loopback HTTP 与受控 Agent 不替代真实供应商、浏览器、领域 Runner 或外部副作用；P0 首因、完整 E4 和生产停写仍待。
 
 映射：v4 E3／C、§10.1、§11、§12.2 → §446 → `test_case_consumption_phase.py` 与 `test_case_consumption_external.py` 当前 HEAD live 回归 → 15绿＋13绿、无 skip/deselect/error；首轮证据目录准备错误已保留 → **正式消费与失败 provenance 当前受控环境复验通过，真实外部目标效果与发布验收仍待** → 待提交。
+
+## 447. E3／C、v4 §10.1、§11、§12.2：Agent assessment 与审批 assessment 当前 HEAD 回归（2026-11-16）
+
+承接§446。运行普通 Agent case assessment 与受控审批 assessment 两个跨层集合。普通 assessment 使用真实 PG/RustFS/loopback 文件 HTTP 和受控模型；真实模型质量门保持关闭。审批 assessment 使用真实 PG/Redis DB2、官方框架测试 harness 和受控工具，验证 assessment 与 finalizer、原生历史和三类租约的边界；不调用真实供应商、不连接真实外部目标、不启动 Docker。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_agent_case_assessment.py -q -rs --tb=short --basetemp=.codex-logs/e3-agent-assessment-current
+# 49 passed，1 skipped／24.77秒；唯一 skip 为 tests/test_agent_case_assessment.py:657 的真实 MySQL 模型配置门
+
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_approval_assessment.py -q -rs --tb=short --basetemp=.codex-logs/e3-controlled-assessment-current
+# 35 passed／670.39秒（11:10）／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖真实文件/HTTP 输出形成 receipt、依赖结果、数值和负向条件、伪造/跨 Run/跨 ToolJob 证据拒绝、空检查禁止通过、审批 assessment 原始 lineage、原生 history/三租约保持、并发单 verdict、assessment/审计原子提交、unknown ACK 不重复 assessment、取消和原件漂移拒绝。普通测试的 1 个真实模型门未计为通过；受控模型/工具不替代真实供应商质量、浏览器、领域 Runner、P0 首因或 E4。
+
+映射：v4 E3／C、§10.1、§11、§12.2 → §447 → `test_agent_case_assessment.py` 与 `test_controlled_case_approval_assessment.py` 当前 HEAD 回归 → 49绿/1真实模型skip、35绿、无错误、静态检查通过 → **assessment 与审批 assessment 当前受控环境契约复验通过，真实模型质量与生产发布门仍待** → 待提交。
