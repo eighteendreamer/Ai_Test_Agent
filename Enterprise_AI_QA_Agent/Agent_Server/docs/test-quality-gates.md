@@ -613,6 +613,11 @@ exit $result
 - 在子进程函数入口、原重型 fixture 模块导入后、作用域退出时记录 `framework_test_worker_entered`／`framework_test_worker_fixtures_loaded`／`framework_test_worker_exited`。后两者的 `operation_seconds` 均为自进入作用域起的累计耗时，能区分 fixture 导入前后；不是完整解释器启动时间或每个业务操作的精确耗时。
 - `error_type` 只记录未处理异常类型，不记录 Settings、绑定、凭据或异常正文；原异常／取消原样传播。退出事件不等于业务成功，强杀不会运行 finally；没有后台采样线程，不终止、取消、重试或延长执行。
 
+P0 审批恢复强杀用例的 `reconcile_after_commit` gate 使用 45 秒父侧观察上限，原因是本机
+Windows spawn 的完整框架 fixture 冷导入实测约 8–15 秒，历史窗口最高约 19 秒；该上限只属于
+测试 gate，不改变生产租约、Worker 行为或消息断言。若 gate 超时，仍保留子 Worker 存活状态、阶段
+日志和原任务事实，不把超时当作业务成功或租约拒绝。
+
 本轮曾试用原生 `faulthandler.dump_traceback_later`，但当前 CPython 3.11.16 在真实 Worker 和独立导入实验中都出现采样期间 `0xC0000005` 崩溃，故已撤掉该路线，不作为诊断命令提供。官方 [CPython #158200](https://github.com/python/cpython/issues/158200) 也报告了采样读取代码元数据时的崩溃风险，但版本／系统与本机不同，不能据此宣称已确定本机原生缺陷的精确根因。旧失败日志保留，见实施记录 §107。
 
 需要单独检查导入链时，使用现有解释器的标准选项，不执行 Worker 或 pytest fixture；每次保留新日志：

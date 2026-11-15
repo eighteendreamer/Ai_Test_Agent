@@ -17224,3 +17224,41 @@ exit0。
 §378提交后收口复验：`.codex-logs/h12-runner-artifacts-target-final.xml` **3 passed／8.03秒**；随后
 `compileall -q src tests`、`pip check`（`No broken requirements found`）和`git diff --check`均exit0。
 该复验覆盖严格的Runner state schema/工件集合解析与完整摘要准入，代码提交后的工作树仍只保留用户v3草稿和私有日志。
+
+## 379. P0／v4 §15：收敛审批强杀 gate 超时根因并修正测试观察窗口（2026-11-15）
+
+从§378的`835bb06e5`继续。本轮先按P0要求复核§54的历史 `messages` 严格比较和当前审批恢复调用链。
+§54的真实消息失败根因仍是LangGraph Delta并行写按`task_path`与Postgres固定版按`task_id`排序不一致，
+已由历史提交`449746190`修复；当前 `native_terminal_read` 继续逐条核对消息身份、顺序、正文、工具关联和元数据，
+本轮没有重新出现messages漂移。
+
+### 真实失败与根因
+
+当前源码、真实PG/Redis DB2、独立spawn Worker和`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`下，原测试变体
+`denied-after-applied-reconcile_after_commit`首次复验为 **1 failed／106.65秒**，`.codex-logs/p0-current-diagnostic-20261115.xml`。
+失败位置是父侧`wait_gate(...,20)`，异常为gate `TimeoutError`，子Worker仍`alive=True`，没有
+`resource_lease_renew_lost`，也没有native messages比较异常。Worker阶段证据显示冷fixture导入约
+19.19秒，之后尚未达到`framework.recovery_succeeded`；因此这是测试观察窗口过短，不是生产审批恢复或租约
+拒绝的证据。
+
+为区分装配污染，先用wrapper延长gate但预导入测试模块，结果 **1 passed／60.23秒**，因改变了spawn冷启动
+（fixture导入约0秒）不计为根因证据。随后使用仅在父pytest进程替换gate、保持原始spawn路径的临时插件，
+真实冷启动仍约14.66秒，扩展45秒观察后 **1 passed／72.56秒**；Worker实际到达
+`framework_reconciliation_succeeded`、继续处理 successor 并正常退出。该临时插件未纳入代码。
+
+### 最小修复与验证
+
+测试侧将`test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling`的暂停gate上限由
+20秒调整为45秒，正常Worker join由20秒调整为45秒，强杀后的join由10秒调整为15秒；生产Settings、资源租约、
+审批状态机、native比较器和消息契约均未改变。修后原始两个变体 **2 passed／116.42秒**，
+`.codex-logs/p0-current-fixed-20261115.xml`；受影响回归
+`tests/test_framework_approval_recovery.py tests/test_framework_native_terminal.py tests/test_agent_task_monitor.py`
+为 **80 passed／327.58秒／exit0**，`.codex-logs/p0-affected-final-20261115.xml`。当前日志未出现
+`resource_lease_renew_lost`，native terminal读和严格messages路径均通过。
+
+映射：v4 P0／§8.3／§15 → §379 → `test_framework_approval_recovery.py`冷spawn gate观察契约、历史§54
+Delta/messages根因复核、真实独立Worker诊断及native/monitor受影响回归 → 真实超时红1、原始spawn扩展观察绿1、
+修后目标2绿、受影响80绿 → **本轮P0测试观察窗口根因已验证并修正**。这不关闭历史三秒资源租约首因：
+当前证据只证明本失败是冷启动gate超时，尚未在同一现场捕获真实`resource_lease_renew_lost`；仍需独立
+事件循环阻塞／物理资源压力条件下的租约首因验收。整体goal继续active，H12 Runner实际归档、A2/A3/B/C/D/E/F、
+真实供应商／领域Runner、E3/E4和完整v4仍未完成，项目余量仍粗估 **4–8周有效开发／验收**。

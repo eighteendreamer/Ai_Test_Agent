@@ -500,20 +500,22 @@ async def test_separate_workers_reconcile_native_result_after_hard_kill_and_fini
         processes.append(process)
         process.start()
         if pause_at != "none":
-            phase = await wait_gate(h.redis, f"{h.prefix}:control:entered", 20, process=process)
+            # Spawned Workers import the full framework fixture before entering
+            # the gate; on a cold Windows process this can exceed 20 seconds.
+            phase = await wait_gate(h.redis, f"{h.prefix}:control:entered", 45, process=process)
             assert phase[1] == pause_at, f"worker exit code: {process.exitcode}"
             process.terminate()
-            await asyncio.to_thread(process.join, 10)
+            await asyncio.to_thread(process.join, 15)
             assert process.exitcode is not None and process.exitcode != 0
             return
-        await asyncio.to_thread(process.join, 20)
+        await asyncio.to_thread(process.join, 45)
         exitcode = process.exitcode
         if exitcode is None:
-            # Keep the original deadline, but preserve authoritative task
+            # Preserve authoritative task
             # phases before finally terminates the still-live test Worker.
             phases = [(item.operation, item.status, item.result_status, item.error_code)
                 for item in await h.tasks.list_session(h.session_id)]
-            pytest.fail(f"Replacement Worker exceeded its 20-second deadline: pid={process.pid}, "
+            pytest.fail(f"Replacement Worker exceeded its 45-second deadline: pid={process.pid}, "
                 f"alive={process.is_alive()}, task_phases={phases}")
         assert exitcode == 0
 
