@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.runtime.framework_backup_manifest import audit_backup_manifest
+from src.runtime.framework_backup_retention_audit import audit_backup_retention
 from src.runtime.framework_release_archive import require_installed_release
 from src.schemas.framework_release import FrameworkReleaseReference
 
@@ -33,6 +34,8 @@ def run_deployment_preflight(
     release_store: Path,
     release_reference,
     backup_manifest: Path,
+    *,
+    require_retention_complete: bool = False,
 ) -> FrameworkDeploymentPreflightReport:
     """Verify installed release bytes and a quiesced backup before startup.
 
@@ -44,6 +47,11 @@ def run_deployment_preflight(
         reference = FrameworkReleaseReference.model_validate(release_reference)
         release = require_installed_release(Path(project), Path(release_store), reference)
         backup = audit_backup_manifest(Path(backup_manifest), require_quiescence=True)
+        if require_retention_complete:
+            retention = audit_backup_retention(Path(backup_manifest))
+            if retention.status != "complete":
+                issues = ",".join(retention.issues) or "unknown_issue"
+                raise ValueError(f"Backup retention audit is incomplete: {issues}")
         report = FrameworkDeploymentPreflightReport(
             release_source_revision=release.source_revision,
             release_archive_sha256=reference.archive_sha256,

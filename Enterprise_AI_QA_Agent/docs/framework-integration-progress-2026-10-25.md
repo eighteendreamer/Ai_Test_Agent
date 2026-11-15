@@ -18661,3 +18661,30 @@ git diff --check
 该步证明 pending query journal 的身份能随 inventory 进入 retention audit，且 query/result 正文、lease 与命令材料未被导出；不证明目标查询已执行、外部资源已不存在、Runner 在线服务端快照对账、保留期限、自动清理、共同停写或 E4 回滚。H12、P0、A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 H12／A3 前置、§10.1、§14.3、§17.2 → §424 → cleanup query journal redacted reference、pending query preservation audit、真实 PG/SQLite 1项与80+1/28项回归 → 红1、目标1绿、真实1绿、审计1绿、80绿/1 skip、28绿 → **cleanup receipt 与 pending target-query journal 均具备可检索保留身份，外部对账与部署验收仍待** → commit `028410c4b`（代码与测试）；本映射修正另见后续 docs commit。
+
+## 425. F／H12 前置、v4 §14.3、§17.2：联合部署前置显式接入 retention 完整性门（2026-11-16）
+
+承接§417、§419–§424。联合 `run_deployment_preflight` 之前只验证 release bytes 与 v3 quiescence sidecar；即使备份字节完整，缺少数据库全量 inventory、task/approval/resource/Runner 活动事实仍可能把未知效果带入部署恢复点。本轮复用 `audit_backup_retention()` 唯一只读审计链，增加可选 `require_retention_complete` 与 CLI `--require-retention-complete`。默认参数保持兼容，不把维护恢复默认升级为生产清理授权；显式部署门在启动前拒绝 `status=incomplete`，只报告 issue 类型，不连接服务、不恢复归档、不执行 prune。
+
+参考位置 → 问题 → 采用方式：现有 `run_deployment_preflight` release/quiescence 联合门、`audit_backup_retention()` 的 checkpoint/task/approval/resource/Runner/query 只读报告 → 在同一 preflight 顺序内增加 retention gate，避免另造部署调度器或重复 inventory 读取链。
+
+### TDD 与验证
+
+先加入 v3 quiescence 正例但无 database inventory 的显式 gate 负测，旧 API **1 failed（TypeError: unexpected keyword argument `require_retention_complete`）**；实现 runtime/CLI 参数后，缺 retention 的 manifest 在 release 启动前拒绝，补充完整 retention inventory 正例和 CLI flag 负例。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_deployment_preflight.py -q -x -rs --tb=short --basetemp=.codex-logs/f-retention-preflight-target2
+# 5 passed／78.38秒／无 failure、error、skip
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_deployment_preflight.py tests/test_framework_backup_manifest.py tests/test_framework_database_manifest.py -q -x -rs --tb=short --basetemp=.codex-logs/f-retention-preflight-consumers
+# 67 passed／66.60秒／无 failure、error、skip
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 均通过；pip check 输出 No broken requirements found
+```
+
+本步证明显式 retention 完整性门能消费当前只读 audit，并在启动前区分 incomplete/complete；默认 preflight 仍只要求 release 与 quiescence，旧 manifest/旧调用兼容。未证明生产控制面真实共同停写、保留期限来源、在线 Runner 服务端对账、外部资源终态、E4 回滚或 P0 三秒租约首因。H12、P0、A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 F／H12 前置、§14.3、§17.2 → §425 → runtime/CLI retention gate、缺失/完整 retention TDD、5项 preflight 与67项跨层回归 → 红1、目标5绿、跨层67绿 → **部署入口具备显式 retention 完整性门，生产部署与全系统验收仍待** → 待提交。

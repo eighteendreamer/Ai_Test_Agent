@@ -17,12 +17,15 @@ def main():
     parser.add_argument("--release-reference", type=Path, required=True)
     parser.add_argument("--backup-manifest", type=Path, required=True,
         help="v3 manifest with hash-bound quiescence evidence")
+    parser.add_argument("--require-retention-complete", action="store_true",
+        help="Require the manifest's read-only retention audit to be complete")
     args = parser.parse_args()
     configure_logging()
     try:
         reference = json.loads(args.release_reference.read_text(encoding="utf-8-sig"))
         report = run_deployment_preflight(
             args.project, args.release_store, reference, args.backup_manifest,
+            require_retention_complete=args.require_retention_complete,
         )
         print(json.dumps(report.model_dump(mode="json"), sort_keys=True))
     except Exception as exc:
