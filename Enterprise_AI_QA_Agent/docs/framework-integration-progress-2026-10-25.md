@@ -16984,3 +16984,8 @@ Agent_Server，Agent Python，沿§360四个live门、显式Redis DB2/RustFS loo
 九份冻结源码/测试SHA最终不变，正式临时制品四个相关产品模块与当前工作字节统一LF后完全相同，`child-source-match.json`留证；它仍是临时Git源码制品，不是双独立安装/E4。限定只读审计exit0：UUID PG/MySQL目标库0、五张正式源配置表0；两manifest精确合并17个Redis键剩余0，正式16个最终模型对象及多Session四对象逐URI head404。未flush/全局清理/清共享quota或fencing/bucket，原容器无启停；私有JSON/native输出/请求正文/dump/ZIP不提交。等待只轮询同一live句柄；本次耗时超过上一轮，在terminal replay子进程退出后正常收尾，没有因此重启用例。按用户现有环境继续，未关闭其它应用。
 
 映射：v4 C/F、H12／§14.3 → §368 → 原closure参数/SELECT抽取、原pair唯一exporter复用、新显式v5来源及CLI选择、manifest来源门、真实并发/失败流/独立CLI/旧格式及输出边界、两Session/正式消费与两份契约 → 新能力红4、首实现红1/38绿、目标40绿、最终17模块156绿＋正式1绿、原AST/源字节/实物/限定清理审计 → selected closure/inventory/PG MVCC共同读取点已验证可提交。默认旧v4 closure及原三文件配对行为保留，新v5须先提供兼容维护reader；运行时恢复权限不变。全部生产者/其他存储停写、sequence/DDL、领域/共享资源引用及保留期、双独立安装制品E4、原P0三秒租约首因和剩余逐模式质量/性能验收继续待。模型/业务为受控loopback HTTP，官方SDK/框架、真实本地四存储、生产API/独立Worker/维护CLI/API Runner为真实实现，不代表外部供应商/目标验收。其它六正式参数、全后端/前端、ruff/mypy本步未跑；完整goal active，后续优先查部署生产者与资源清单边界，不将本节当H12或全系统关闭。总余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
+
+
+### §368 提交闭环
+
+十二份相关文件已提交 `ffb05a9e2`（`【feat】以同一快照采集闭包及数据库恢复点`）。提交前精确暂存十二文件、cached diff-check与暂存/受测工作树统一LF字节逐份相等，九份源码/测试SHA与本轮156项＋正式1项原件一致；提交后九份HEAD blob再次与受测工作字节相同。没有据提交动作重复无变更重跑17模块或正式10分钟链，原失败及最终结果保持原件。原v3草稿/私有日志未暂存，无推送/PR；本条另作证据归档，最终工作区仅原v3与日志。完整goal继续active，下一步继续部署生产者/资源边界、共同停写和保留期等出口；不将PG共同读取点或本节提交当作整体完成。
