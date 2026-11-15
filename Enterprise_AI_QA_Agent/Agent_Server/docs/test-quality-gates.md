@@ -774,3 +774,5 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 CLI 使用 `python -m src.cli.framework_runner_backup dump --state ... --journal ... --archive ... --reference ...` 和 `restore --archive ... --reference ... --destination-root ...`。这是维护侧副本能力，不会停止 Runner、扫描默认目录、修改服务端 JSON/SQLite、恢复 RustFS URI 或赋予 Runtime Worker 新权限；跨存储一致性仍要求外部共同停写和数据库/对象 manifest 另行验证。
 
 统一 `FrameworkBackupManifest` 可选绑定 `runner_archive` 与相对 `runner_archive_file`；`verify_backup_manifest` 在首个目标写入前同时验证 Runner 归档 SHA/大小、manifest 成员和每个文件摘要。字段必须成对出现，缺失或漂移拒绝；这只增加维护 manifest 的只读完整性门，不授予恢复写入权限。
+
+manifest 恢复入口在调用 PostgreSQL/MySQL/Redis/Object 写入前，若声明 Runner 归档则要求显式存在的 `--runner-destination-root`，先只读比较每个 `server_state/`、`runner_journal/` 目标；冲突在 `preflight.runner` 阶段失败并保持其它目标零写入。所有其它介质完成后才写 Runner 文件，结果单独记录为 `runner` stage；没有该字段的历史 manifest 行为不变。

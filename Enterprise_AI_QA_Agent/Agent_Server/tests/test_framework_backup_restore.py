@@ -84,7 +84,7 @@ def _references():
     }
 
 
-async def _manifest_files(tmp_path, *, external: bool):
+async def _manifest_files(tmp_path, *, external: bool, runner: bool = False):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
 
     closure = _closure(external=external)
@@ -127,6 +127,17 @@ async def _manifest_files(tmp_path, *, external: bool):
             sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
             for uri, content in objects.items()], tmp_path / "objects.zip")
         object_archive_file = "objects.zip"
+    runner_archive = None
+    runner_archive_file = None
+    if runner:
+        from src.runtime.framework_runner_backup import backup_runner_files
+
+        state = tmp_path / "runner_state.json"
+        state.write_bytes(b"runner-state")
+        runner_archive = await backup_runner_files(
+            (("server_state", state),), tmp_path / "runner.zip"
+        )
+        runner_archive_file = "runner.zip"
     manifest = FrameworkBackupManifest(
         manifest_id="restore-manifest",
         captured_at=datetime.now(timezone.utc),
@@ -138,6 +149,8 @@ async def _manifest_files(tmp_path, *, external: bool):
         closure_sha256=hashlib.sha256(closure_bytes).hexdigest(),
         object_archive=object_archive,
         object_archive_file=object_archive_file,
+        runner_archive=runner_archive,
+        runner_archive_file=runner_archive_file,
     )
     path = tmp_path / "manifest.json"
     write_backup_manifest(path, manifest)
@@ -201,6 +214,68 @@ async def test_restore_manifest_verifies_then_restores_all_stores_in_order(monke
     assert result["manifest_id"] == manifest.manifest_id
     assert result["stages"]["redis"] == {"created": 1, "expired": 0, "absent": 0}
     assert result["stages"]["objects"] == {"created": 2, "existing": 0}
+
+
+@pytest.mark.asyncio
+async def test_restore_manifest_restores_runner_files_after_all_preflights(monkeypatch, tmp_path):
+    from src.runtime import framework_backup_restore as restore
+
+    manifest_path, manifest = await _manifest_files(tmp_path, external=False, runner=True)
+    target = tmp_path / "runner-target"
+    target.mkdir()
+    calls = []
+
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", lambda *args, **kwargs: calls.append("preflight-postgres"))
+    monkeypatch.setattr(restore, "validate_mysql_restore_target", lambda *args, **kwargs: calls.append("preflight-mysql"))
+
+    async def valid_redis(*args, **kwargs):
+        calls.append("preflight-redis")
+
+    monkeypatch.setattr(restore, "validate_redis_restore_target", valid_redis)
+    monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: calls.append("postgres"))
+    monkeypatch.setattr(restore, "restore_mysql_tables", lambda *args, **kwargs: calls.append("mysql"))
+
+    async def restore_redis(*args, **kwargs):
+        calls.append("redis")
+        return {}
+
+    monkeypatch.setattr(restore, "restore_redis_keys", restore_redis)
+    result = await restore.restore_backup_manifest(
+        object(), manifest_path, redis_client=object(), mysql_client_options="private.cnf",
+        runner_destination_root=target,
+    )
+    assert calls == [
+        "preflight-postgres", "preflight-mysql", "preflight-redis", "postgres", "mysql", "redis",
+    ]
+    assert result["stages"]["runner"]["created"] == 1
+    assert (target / "server_state" / "runner_state.json").read_bytes() == b"runner-state"
+    assert manifest.runner_archive is not None
+
+
+@pytest.mark.asyncio
+async def test_restore_manifest_runner_conflict_is_preflight_only(monkeypatch, tmp_path):
+    from src.runtime import framework_backup_restore as restore
+
+    manifest_path, _ = await _manifest_files(tmp_path, external=False, runner=True)
+    target = tmp_path / "runner-target"
+    (target / "server_state").mkdir(parents=True)
+    (target / "server_state" / "runner_state.json").write_bytes(b"different")
+    writes = []
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "validate_mysql_restore_target", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: writes.append("postgres"))
+    monkeypatch.setattr(restore, "restore_mysql_tables", lambda *args, **kwargs: writes.append("mysql"))
+
+    async def valid_redis(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(restore, "validate_redis_restore_target", valid_redis)
+    with pytest.raises(restore.BackupManifestRestoreError, match="preflight.runner"):
+        await restore.restore_backup_manifest(
+            object(), manifest_path, redis_client=object(), mysql_client_options="private.cnf",
+            runner_destination_root=target,
+        )
+    assert writes == []
 
 
 @pytest.mark.asyncio

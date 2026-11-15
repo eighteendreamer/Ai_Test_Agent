@@ -17316,6 +17316,28 @@ TDD先新增真实临时Runner state、ZIP和manifest验证样本，`.codex-logs
 保留期、全领域共享闭包、未落库上传／本地ToolArtifact副本、真实Runner未知效果查询、双制品E4及P0三秒租约首因；
 完整A2/A3/B/C/D/E/F及v4继续active，项目余量仍粗估 **4–8周有效开发／验收**。
 
+## 382. H12／v4 §14.3、C/F：manifest 驱动 Runner 副本预检与实际恢复（2026-11-15）
+
+从§381的`45db76ff7`继续。本轮核对`framework_backup_restore.py`及CLI的现有多介质顺序，确认manifest虽已
+校验Runner ZIP，但恢复函数仍不接收目标根目录，Runner副本会被验证后遗漏。TDD新增真实Runner state ZIP、
+恢复目标与冲突样本，`.codex-logs/h12-runner-restore-red.xml` **2 failed**：`runner_destination_root`不是
+恢复入口参数，证明统一manifest只读校验尚未形成实际恢复能力。
+
+最小实现：`restore_backup_manifest`增加显式`runner_destination_root`；Runner manifest含副本时缺少该根目录
+在任何目标IO前拒绝。预检阶段在PostgreSQL/MySQL/Redis/Object前后保持既有顺序并新增`preflight.runner`，只读
+比较目标；冲突不写任何其他介质。所有既有介质成功后才调用Runner不可覆盖恢复，结果增加`runner`阶段。CLI同步
+`--runner-destination-root`，历史无Runner字段的manifest和旧参数行为保持不变。
+
+目标`.codex-logs/h12-runner-restore-target.xml` **2 passed／1.25秒**；受影响
+`.codex-logs/h12-runner-restore-affected.xml` **12 passed／2.92秒／exit0**，含CLI显式参数绑定。随后
+`compileall -q src tests`、`pip check`和`git diff --check`均exit0；未启停服务、未修改Runner原JSON/SQLite、未升级依赖、
+未调用真实供应商或目标系统。
+
+映射：v4 H12／§14.3、C/F → §382 → manifest恢复Runner目标参数、preflight零写入门、最终Runner stage与CLI消费方 →
+红2、目标2绿、受影响12绿 → **统一manifest已能在多介质恢复前预检并恢复Runner副本**。仍待共同停写、跨存储一致恢复
+演练、保留期、未落库上传／本地ToolArtifact副本、全领域共享闭包、真实Runner未知效果查询、双制品E4及P0三秒租约首因；
+完整A2/A3/B/C/D/E/F和v4继续active，项目余量仍粗估 **4–8周有效开发／验收**。
+
 ### §380 提交闭环
 
 归档器、CLI、质量契约和本节记录已提交`c6da03601`（`【feat】增加外部Runner副本归档恢复`）。由于仓库既有忽略规则会匹配新测试路径，回归测试随后以独立提交强制纳入；两次提交均只包含本轮文件，原v3草稿和私有`.codex-logs/`继续排除。

@@ -199,6 +199,32 @@ def validate_runner_archive(path: Path, reference: RunnerBackupReference) -> _Ru
             return _validate_manifest(archive, reference)
 
 
+def _restore_target(destination_root: Path, item: _RunnerBackupFile) -> Path:
+    target = (destination_root / item.source_kind / item.source_name).resolve()
+    if destination_root not in target.parents:
+        raise ValueError("Runner restore target escapes destination root")
+    return target
+
+
+async def validate_runner_restore_target(
+    path: Path, reference: RunnerBackupReference, destination_root: Path
+) -> None:
+    """Check Runner restore targets without creating or replacing files."""
+
+    destination_root = Path(destination_root).expanduser().resolve()
+    if not destination_root.is_dir():
+        raise FileNotFoundError("Runner restore destination root does not exist")
+    manifest = validate_runner_archive(path, reference)
+    with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
+        for item in manifest.files:
+            target = _restore_target(destination_root, item)
+            if target.exists():
+                content = await asyncio.to_thread(archive.read, item.member_name)
+                if target.read_bytes() != content:
+                    raise ValueError("Existing Runner restore target differs")
+    LOGGER.info("framework_runner_restore_target_validated", extra={"file_count": len(manifest.files)})
+
+
 async def restore_runner_files(
     path: Path, reference: RunnerBackupReference, destination_root: Path
 ) -> dict[str, int]:
@@ -210,12 +236,11 @@ async def restore_runner_files(
     reference = RunnerBackupReference.model_validate(reference)
     result = {"created": 0, "existing": 0}
     try:
+        await validate_runner_restore_target(path, reference, destination_root)
         manifest = validate_runner_archive(path, reference)
         with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
             for item in manifest.files:
-                target = (destination_root / item.source_kind / item.source_name).resolve()
-                if destination_root not in target.parents:
-                    raise ValueError("Runner restore target escapes destination root")
+                target = _restore_target(destination_root, item)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 content = await asyncio.to_thread(archive.read, item.member_name)
                 if target.exists():

@@ -50,6 +50,7 @@ async def execute(args):
             object_storage=storage,
             postgres_restore_command=postgres_command,
             mysql_restore_command=mysql_command,
+            runner_destination_root=args.runner_destination_root,
             timeout=args.timeout,
         )
     finally:
@@ -67,6 +68,8 @@ def main():
     parser.add_argument("--redis-database", type=int, required=True,
         help="Redis database; must equal the configured Redis URL database")
     parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--runner-destination-root", type=Path,
+        help="Existing root for manifest-declared Runner state/journal files")
     parser.add_argument("--postgres-docker-container",
         help="Use pg_restore in an already running container; starts no service")
     parser.add_argument("--mysql-docker-container",

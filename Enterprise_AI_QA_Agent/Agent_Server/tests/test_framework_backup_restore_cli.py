@@ -26,6 +26,7 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
             b"--redis-database",
             b"--postgres-docker-container",
             b"--mysql-docker-container",
+            b"--runner-destination-root",
         )
     )
 
@@ -83,6 +84,7 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
         postgres_docker_container=container,
         mysql_docker_container=container,
         timeout=7,
+        runner_destination_root=tmp_path / "runner-target",
     ))
 
     assert result["manifest_id"] == "test"
@@ -91,6 +93,7 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
     assert captured["redis_client"].connection_pool.connection_kwargs["db"] == 2
     assert captured["mysql_client_options"] == "private.cnf"
     assert captured["timeout"] == 7
+    assert captured["runner_destination_root"] == tmp_path / "runner-target"
     if container:
         assert captured["postgres_restore_command"] == (
             "C:/tools/docker.exe", "exec", "--interactive", *(part for key in (
