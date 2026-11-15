@@ -18371,3 +18371,31 @@ F/E4生产灰度回滚和完整 A2/A3/B/C/D/E/F继续 active。
 
 映射：v4 F／H12前置、§14.1、§14.3 → §412 → release-store 审计缺失引用/摘要损坏负例、原有 archive 校验模块 → 红1、目标1绿、模块46绿 →
 **制品审计能区分 active reference 缺失与损坏 archive**；保留期限决策、自动清理、生产 E4、H12共同停写和完整系统目标继续 active。
+
+## 414. P0／v4 §15、H07：当前环境诊断区分事件循环等待与 Redis 续租调用（2026-11-16）
+
+承接§413。用户要求继续现有环境诊断；当前主机复核可用物理内存约 2.4 GiB，未处于先前约 0.56 GiB 的压力状态。先复用现有真实 Redis 诊断用例，不改变租约 TTL、审批恢复断言或 Worker 路由。
+
+### 实际验证
+
+使用用户指定的 `E:\\MiniConda3\\envs\\Agent\\python.exe`、Redis DB2 和当前隔离 fixture：
+
+```powershell
+$env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_live_resource_leases.py -k 'monitor_records_wait_and_eval_separately_on_real_expiry' -s -q -rs --tb=short --basetemp=.codex-logs/p0-delay-diagnostics-current --junitxml=.codex-logs/p0-delay-diagnostics-current.xml
+# 2 passed，100 deselected／11.52 秒／无 failure、error、skip
+```
+
+事件循环阻塞证据：`resource_renew_wait_seconds=1.352354`、`lease_renew_operation_seconds=0.001884`；Redis 调用延迟证据：`resource_renew_wait_seconds=0.055491`、`lease_renew_operation_seconds=1.352169`。两者均真实过期并分类为 `lease_missing`，没有记录 lease token。证据文件位于本轮 `.codex-logs/p0-delay-diagnostics-current`，仅用于诊断，不代表原审批失败已复现。
+
+随后在同一环境复跑原审批强杀六组合，严格 `messages`／原生终态比较保持：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_approval_recovery.py -k 'separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling' -s -q -rs --tb=short --basetemp=.codex-logs/p0-six-current-rerun --junitxml=.codex-logs/p0-six-current-rerun.xml
+# 6 passed，25 deselected／271.22 秒／无 failure、error、skip
+```
+
+当前真实审批样本仍没有租约失效失败，P0 三秒租约首因未定；受控延迟实验只证明诊断字段能区分调度等待与 Redis 调用等待。下一出口仍是自然失败现场，或获授权且可保存完整日志的 Redis／事件循环延迟环境。H12 部署共同停写／保留期、F/E4 生产灰度回滚和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 P0／§15、H07 → §414 → `test_live_resource_leases.py` 两阶段真实 Redis 过期诊断及审批六组合复跑 → 2 绿、6 绿／严格消息比较保留 → **当前环境仍无法复现 P0 原始租约失效；诊断证据已补齐但不关闭 P0** → commit 待本轮诊断提交。
