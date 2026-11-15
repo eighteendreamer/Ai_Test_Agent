@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import json
 from pathlib import Path
+import shutil
 import sys
 
 from redis.asyncio import Redis
@@ -15,10 +16,26 @@ from src.core.log_format import configure_logging
 from src.runtime.framework_backup_restore import restore_backup_manifest
 
 
+def _restore_command(tool: str, container: str | None) -> tuple[str, ...]:
+    if not container:
+        return (tool,)
+    docker = shutil.which("docker")
+    if docker is None:
+        raise FileNotFoundError("Docker CLI is unavailable")
+    # Match the existing PostgreSQL/MySQL operator CLIs: use installed clients
+    # in an explicitly selected running container, never create/start a service.
+    environment = tuple(part for key in (
+        "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
+        for part in ("--env", key)) if tool == "pg_restore" else ()
+    return (docker, "exec", "--interactive", *environment, container, tool)
+
+
 async def execute(args):
     settings = get_settings().model_copy(deep=True)
     settings.database.postgres_database = args.postgres_database
     settings.database.mysql_database = args.mysql_database
+    postgres_command = _restore_command("pg_restore", args.postgres_docker_container)
+    mysql_command = _restore_command("mysql", args.mysql_docker_container)
     redis = Redis.from_url(settings.database.redis_url, decode_responses=False)
     storage = ArtifactStorageService(settings)
     try:
@@ -31,6 +48,8 @@ async def execute(args):
             redis_client=redis,
             mysql_client_options=args.mysql_client_options,
             object_storage=storage,
+            postgres_restore_command=postgres_command,
+            mysql_restore_command=mysql_command,
             timeout=args.timeout,
         )
     finally:
@@ -48,6 +67,10 @@ def main():
     parser.add_argument("--redis-database", type=int, required=True,
         help="Redis database; must equal the configured Redis URL database")
     parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--postgres-docker-container",
+        help="Use pg_restore in an already running container; starts no service")
+    parser.add_argument("--mysql-docker-container",
+        help="Use mysql in an already running container; private options must be readable there")
     args = parser.parse_args()
     configure_logging()
     try:

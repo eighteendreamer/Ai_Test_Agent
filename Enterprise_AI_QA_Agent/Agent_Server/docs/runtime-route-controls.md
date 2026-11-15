@@ -167,6 +167,29 @@ RustFS ToolArtifact URI 并集。相同数量的其它对象不能替代原引�
 SHA/size保证，不能据此证明采集前的远端历史字节或生产者已停止。验证仍只读、无网络，
 失败发生在恢复目标查询或写入之前；不新增格式、对象发现、自动补偿或模型请求。
 
+### 共同 manifest 的维护恢复入口（§356–359）
+
+`src.cli.framework_backup_restore` 要求显式 PostgreSQL/MySQL 目标库、Redis 库号和私有
+MySQL option file。它复用 manifest verifier 及原生恢复器，按 PG → MySQL → Redis →
+RustFS 消费；目标预检、字节验证和条件写不能代替全范围生产者停写。PG/MySQL 目标必须
+为空，Redis 只要求声明的 key 全部不存在；对象按原 URI 条件写且核验已有内容。
+MySQL/Redis/Object 后项失败会保留已写前项，入口没有跨介质事务或自动回滚，不能无条件重试。
+
+本机缺 native client 时，可分别用 `--postgres-docker-container` 和
+`--mysql-docker-container` 显式选择已运行容器。PG 参数/凭据仍沿既有环境白名单，
+MySQL 密码仍由容器内可读私有 option file 提供；只执行容器中的已安装客户端，不创建
+或启动容器，不在命令参数打印密码。
+
+```powershell
+# 先由运维停写、准备可信包和空目标，不能用本命令证明停写已完成。
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_backup_restore --manifest "$privateBackupFolder/manifest.json" --postgres-database "$emptyPostgresDatabase" --mysql-database "$emptyMysqlDatabase" --redis-database 2 --mysql-client-options "$privateClientOptions" --postgres-docker-container bigdata-major --mysql-docker-container bigdata-major
+```
+
+§359 真实样本只覆盖测试 fixture 中已停止的唯一生产者、UUID 数据库/队列和一项
+ToolArtifact；独立恢复 CLI 和独立 checkpoint 读进程通过后，在 pytest 进程复用原
+dispatcher 消费原 PEL 审批。尚不是正式 API/独立 Worker、全部模型证据/领域对象、
+全 Redis 资源、生产停写协议或 E4 验收。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

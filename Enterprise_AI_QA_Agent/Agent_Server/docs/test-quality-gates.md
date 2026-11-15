@@ -99,6 +99,34 @@ ToolArtifact URI、同 URI 模型字节和内部成员（重算外层摘要）�
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py -q -rs --tb=short
 ```
 
+### 四介质 manifest 恢复与原审批消费（§359）
+
+`test_framework_backup_restore_live.py` 复用现有 UUID PG/MySQL 空库 fixture、官方
+Deep Agents/LangGraph、原 ToolArtifact store 和 RedisTaskQueue。B 已执行、A 已受理
+但未执行，唯一测试生产者/monitor 停止后，捕获闭包并调用原生 dump/对象 writer；
+仅移除本轮显式 Redis key 与一个对象，由新 Python CLI 同时恢复四种介质。核对所有
+PG 表、声明 MySQL 表、完整 Redis DUMP/绝对期限/PEL，以及原 ToolArtifact 字节；
+独立读进程重新物化完整 native messages，最后由原 dispatcher 消费恢复的 A 投递。
+B 回执和源数据库不变，A 只执行一次，终态重放不新增模型或工具调用。
+
+```powershell
+# 复用已核实、已运行的服务；不创建容器、bucket 或外部目标。
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore_live.py -q -rs --tb=short
+```
+
+最高证据为官方框架＋真实存储＋独立维护/读进程；模型和工具 handler 为替身，后续
+dispatcher 在 pytest 进程内运行。MySQL 原生输出和归档均只保存在私有测试目录。
+该样本不证明部署级 quiesce、完整共享资源/模型ledger闭包、真实供应商/领域Runner或E4。
+
 ### 原生 Redis delivery／PEL 与正式审批恢复
 
 `test_framework_redis_backup.py`使用既有获准Redis的UUID专属键，保存原生stream、

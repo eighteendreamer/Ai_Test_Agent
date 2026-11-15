@@ -24,12 +24,15 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
             b"--mysql-database",
             b"--mysql-client-options",
             b"--redis-database",
+            b"--postgres-docker-container",
+            b"--mysql-docker-container",
         )
     )
 
 
 @pytest.mark.asyncio
-async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path: Path):
+@pytest.mark.parametrize("container", [None, "existing-tools"])
+async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path: Path, container):
     import src.cli.framework_backup_restore as cli
 
     class Settings:
@@ -58,6 +61,8 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
     monkeypatch.setattr(cli, "get_settings", lambda: Settings())
     monkeypatch.setattr(cli.Redis, "from_url", lambda *_args, **_kwargs: RedisClient())
     monkeypatch.setattr(cli, "ArtifactStorageService", lambda _settings: Storage())
+    if container:
+        monkeypatch.setattr(cli.shutil, "which", lambda executable: "C:/tools/docker.exe")
 
     async def restore(settings, manifest, **kwargs):
         captured.update({
@@ -75,6 +80,8 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
         mysql_database="target-mysql",
         mysql_client_options="private.cnf",
         redis_database=2,
+        postgres_docker_container=container,
+        mysql_docker_container=container,
         timeout=7,
     ))
 
@@ -84,3 +91,13 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
     assert captured["redis_client"].connection_pool.connection_kwargs["db"] == 2
     assert captured["mysql_client_options"] == "private.cnf"
     assert captured["timeout"] == 7
+    if container:
+        assert captured["postgres_restore_command"] == (
+            "C:/tools/docker.exe", "exec", "--interactive", *(part for key in (
+                "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
+                for part in ("--env", key)), container, "pg_restore")
+        assert captured["mysql_restore_command"] == (
+            "C:/tools/docker.exe", "exec", "--interactive", container, "mysql")
+    else:
+        assert captured["postgres_restore_command"] == ("pg_restore",)
+        assert captured["mysql_restore_command"] == ("mysql",)
