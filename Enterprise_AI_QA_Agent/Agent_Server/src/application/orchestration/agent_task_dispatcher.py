@@ -1382,6 +1382,8 @@ class AgentTaskDispatcher:
         monitor_clock = perf_counter()
         last_resource_renewal = None
         resource_renew_wait_seconds = None
+        lease_renew_reason = None
+        lease_renew_operation_seconds = None
         last_interrupt_poll_seconds = None
         ticks = asyncio.Queue(maxsize=1)
 
@@ -1395,8 +1397,7 @@ class AgentTaskDispatcher:
                 "interrupt_apply": "agent_task_interrupt_apply_failed",
                 "settlement_renew": "agent_case_settlement_renew_failed",
                 "case_execution_renew": "agent_case_execution_renew_failed"}[operation]
-            LOGGER.log(logging.WARNING if isinstance(exc, ContinuationLeaseLostError) else logging.ERROR,
-                event, extra={"task_id": task.id, "attempt_id": task.attempt_id, "worker_id": task.worker_id,
+            diagnostics = {"task_id": task.id, "attempt_id": task.attempt_id, "worker_id": task.worker_id,
                     "resource_id": lease.resource_id, "monitor_operation": operation,
                     "operation_seconds": observed_at - operation_clock,
                     "monitor_seconds": observed_at - monitor_clock, "error_type": type(exc).__name__,
@@ -1405,10 +1406,16 @@ class AgentTaskDispatcher:
                     "resource_renew_interval_seconds": interval,
                     "since_resource_renew_seconds": (observed_at - last_resource_renewal
                         if last_resource_renewal is not None else None),
-                    "last_interrupt_poll_seconds": last_interrupt_poll_seconds})
+                    "last_interrupt_poll_seconds": last_interrupt_poll_seconds}
+            if operation == "resource_renew":
+                diagnostics.update({"lease_renew_reason": lease_renew_reason,
+                    "lease_renew_operation_seconds": lease_renew_operation_seconds})
+            LOGGER.log(logging.WARNING if isinstance(exc, ContinuationLeaseLostError) else logging.ERROR,
+                event, extra=diagnostics)
 
         async def resources():
             nonlocal last_resource_renewal, resource_renew_wait_seconds
+            nonlocal lease_renew_reason, lease_renew_operation_seconds
             operation, operation_clock = "wait", monitor_clock
             try:
                 while not stop.is_set():
@@ -1421,7 +1428,19 @@ class AgentTaskDispatcher:
                     renewal_clock = perf_counter()
                     resource_renew_wait_seconds = renewal_clock - operation_clock
                     operation, operation_clock = "resource_renew", renewal_clock
-                    if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
+                    lease_renew_reason = None
+                    lease_renew_operation_seconds = None
+                    renew_with_diagnostics = getattr(self._resources, "renew_with_diagnostics", None)
+                    if renew_with_diagnostics is None:
+                        renewed = await self._resources.renew(
+                            lease, lease_seconds=config.resource_default_lease_seconds)
+                    else:
+                        outcome = await renew_with_diagnostics(
+                            lease, lease_seconds=config.resource_default_lease_seconds)
+                        renewed = bool(getattr(outcome, "renewed", outcome))
+                        lease_renew_reason = getattr(outcome, "reason", None)
+                        lease_renew_operation_seconds = getattr(outcome, "operation_seconds", None)
+                    if not renewed:
                         raise ContinuationLeaseLostError("Agent resource admission lease was lost")
                     last_resource_renewal = perf_counter()
                     if ticks.empty():

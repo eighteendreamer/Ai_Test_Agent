@@ -1852,11 +1852,11 @@ async def test_monitor_records_wait_and_eval_separately_on_real_expiry(manager, 
         worker_id="renew-delay-probe", lease_seconds=1)
     first_renewal = asyncio.Event()
 
-    async def renew(*args, **kwargs):
-        renewed = await lease_manager.renew(*args, **kwargs)
-        if renewed:
+    async def renew_with_diagnostics(*args, **kwargs):
+        outcome = await lease_manager.renew_with_diagnostics(*args, **kwargs)
+        if outcome.renewed:
             first_renewal.set()
-        return renewed
+        return outcome
 
     async def interrupt_requested(task_id):
         return False  # This probe has no DB control or domain execution.
@@ -1865,7 +1865,7 @@ async def test_monitor_records_wait_and_eval_separately_on_real_expiry(manager, 
         resource_default_lease_seconds=1, agent_task_control_poll_seconds=.05))
     task = SimpleNamespace(id="renew-delay-probe", attempt_id="renew-delay-attempt", worker_id=lease.worker_id)
     dispatcher = AgentTaskDispatcher(settings, SimpleNamespace(interrupt_requested=interrupt_requested), None,
-        SimpleNamespace(renew=renew))
+        SimpleNamespace(renew=lease_manager.renew, renew_with_diagnostics=renew_with_diagnostics))
     stop = asyncio.Event()
     monitor = asyncio.create_task(dispatcher._monitor(task, lease, stop))
     try:
@@ -1888,6 +1888,9 @@ async def test_monitor_records_wait_and_eval_separately_on_real_expiry(manager, 
         lost, = [record for record in caplog.records if record.getMessage() == "resource_lease_renew_lost"]
         failed, = [record for record in caplog.records if record.getMessage() == "agent_task_resource_renew_failed"]
         assert lost.lease_renew_reason == "lease_missing"
+        assert failed.lease_renew_reason == lost.lease_renew_reason
+        assert failed.lease_renew_operation_seconds == pytest.approx(
+            lost.lease_renew_operation_seconds)
         assert failed.resource_id == lost.resource_id == lease.resource_id
         assert failed.worker_id == lost.worker_id == lease.worker_id
         assert failed.resource_renew_interval_seconds == .05

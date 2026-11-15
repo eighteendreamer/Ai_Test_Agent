@@ -18105,3 +18105,37 @@ release reference 与 runtime binding/command/message-stage/model-ledger 能力�
 映射：v4 F／§14.1、§17.2 → §403 → `framework_release_archive.py`、`framework_worker_capabilities.py`、发布/Worker 合同测试 →
 473绿/36环境skip → **当前 HEAD 的发布归档与 claim 前兼容门已验证**。仍待真实双独立安装制品并存、滚动领取、旧绑定恢复、灰度/回滚、生产者排空和真实部署 E4；
 这一步不等于 F 阶段完成，也不关闭 H12、P0 或完整 A/B/C/D/E。
+
+## 404. P0／v4 §15、H07：续租拒绝分类沿同一监控失败事件输出（2026-11-15）
+
+承接§401及本轮低内存环境诊断。只读采样显示当前可用物理内存约1.74GiB，Redis DB2 `PING/EVAL`约40/7ms，PostgreSQL
+`SELECT 1`约87ms；没有关闭其它应用、施压、调整TTL或重启服务。现有低内存审批节点仍保留其绿色结果，不重复把绿色样本当作原三秒租约失败的根因。
+
+查证位置 → 问题 → 采用方式：`RedisResourceLeaseManager.renew` 的既有 EVAL 结果分类和
+`AgentTaskDispatcher._monitor` 的既有 `resource_renew_wait_seconds`／`since_resource_renew_seconds` 失败记录 → 两条日志只能靠
+`resource_id`／`worker_id`事后拼接，审批强杀的自然失租仍难以一次读出原因与Redis调用耗时 → 保持 `renew()` 布尔契约与唯一 EVAL，
+新增同一实现的 `renew_with_diagnostics()` 结果对象；monitor 在有该能力的真实管理器上把 `lease_renew_reason`、
+`lease_renew_operation_seconds` 与等待/自上次续租时长一起写入既有失败事件。测试替身没有诊断端口时继续使用原布尔接口，
+不引入第二套续租、重试或调度层，也不记录 lease token。
+
+### TDD 与验证
+
+先加入 monitor 真实失败契约测试，旧实现因只调用布尔 `renew()` 而失败；最小修改后目标单元
+`tests/test_resource_lease_manager.py tests/test_agent_task_monitor.py` **32 passed／8.52秒**。
+真实 Redis 失租的 `event_loop` 与 `redis_operation` 两个样本补充了同一事件的分类／耗时严格断言，目标
+`tests/test_live_resource_leases.py -k monitor_records_wait_and_eval_separately_on_real_expiry` **2 passed，99 deselected／12.40秒**。
+受影响回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_resource_lease_manager.py tests/test_agent_task_monitor.py tests/test_live_resource_leases.py tests/test_framework_approval_recovery.py tests/test_framework_native_terminal.py -q -rs --tb=short --basetemp=.codex-logs/p0-renew-diagnostics-final --junitxml=.codex-logs/p0-renew-diagnostics-final.xml
+# 192 tests，0 failures，0 errors，136 skipped／42.327秒
+```
+
+其中16项真实 Redis 租约诊断、32项续租/monitor单元和原生终态纯逻辑断言通过；136个 skip 保留为既有 Docker、Kali、清理数据库或
+真实 PG/Redis 门，未伪造为通过。当前环境的完整审批恢复/原生终态真实数据库项本轮仍被环境门跳过；历史真实强杀样本与§401日志不删除。
+本子步提高下一次自然失租的可观测性，**没有复现或确定原低内存三秒租约首因**，也没有开放依赖P0的终态权限；H12部署共同停写/保留期、
+双制品E4、A2/A3/B/C/D/E/F继续active。
+
+映射：v4 P0／§15、H07 → §404 → `resource_lease_manager.py` 单一续租实现、`agent_task_dispatcher.py` 统一失败投影、
+续租/monitor/真实Redis/审批终态回归 → 红1、单元32绿、真实诊断2绿、总192/136 → **后续自然租约失效可在同一失败事件读取原因与调用耗时**；
+下一出口仍是取得自然失败本身或获授权的可证明延迟环境，不能以本次绿色回归关闭P0。

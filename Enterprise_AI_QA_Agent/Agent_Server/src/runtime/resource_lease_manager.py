@@ -55,6 +55,13 @@ class ResourceLease:
 
 
 @dataclass(frozen=True)
+class ResourceLeaseRenewal:
+    renewed: bool
+    reason: str | None = None
+    operation_seconds: float = 0.0
+
+
+@dataclass(frozen=True)
 class ExpiredResourceLease:
     resource_id: str
     resource_type: str
@@ -250,7 +257,7 @@ class RedisResourceLeaseManager:
             request_id=request_id, trace_id=trace_id, turn_id=turn_id,
         )
 
-    async def renew(self, lease: ResourceLease, *, lease_seconds: int) -> bool:
+    async def renew_with_diagnostics(self, lease: ResourceLease, *, lease_seconds: int) -> ResourceLeaseRenewal:
         operation_started = perf_counter()
         result = await self._client.eval(
             RENEW, 2, self._lease_key(lease.resource_type, lease.resource_id), self._key("lease:registry"),
@@ -261,6 +268,7 @@ class RedisResourceLeaseManager:
             result = result[0] if result else 0
         result = int(result or 0)
         renewed = result == 1
+        reason = None
         if not renewed:
             resource_lease_renew_lost_total().labels(resource_type=lease.resource_type).inc()
             reason = {-2: "lease_owner_changed", -1: "lease_missing", 0: "lease_not_extended"}.get(
@@ -273,7 +281,10 @@ class RedisResourceLeaseManager:
                 "lease_renew_reason": reason,
                 "lease_renew_operation_seconds": operation_seconds,
             })
-        return renewed
+        return ResourceLeaseRenewal(renewed=renewed, reason=reason, operation_seconds=operation_seconds)
+
+    async def renew(self, lease: ResourceLease, *, lease_seconds: int) -> bool:
+        return (await self.renew_with_diagnostics(lease, lease_seconds=lease_seconds)).renewed
 
     async def acquire_first_available(self, *, resource_type: str, resource_ids: list[str], **kwargs) -> ResourceLease:
         """Atomically claim the first free slot; all slots share normal quotas."""

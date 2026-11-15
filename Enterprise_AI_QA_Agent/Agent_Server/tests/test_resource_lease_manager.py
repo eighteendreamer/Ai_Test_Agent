@@ -118,6 +118,19 @@ async def test_renew_rejection_preserves_boolean_contract_and_logs_safe_reason(c
     assert "lease_token" not in records[0].__dict__
 
 
+@pytest.mark.asyncio
+async def test_renew_with_diagnostics_reuses_classification_and_duration():
+    manager = RedisResourceLeaseManager("unused", client=RenewRedis([-1]))
+    lease = await manager.acquire(resource_type="agent", resource_id="agent-1", worker_id="worker-1",
+        lease_seconds=3)
+
+    outcome = await manager.renew_with_diagnostics(lease, lease_seconds=3)
+
+    assert not outcome.renewed
+    assert outcome.reason == "lease_missing"
+    assert outcome.operation_seconds >= 0
+
+
 def test_renew_rejection_reason_is_rendered_without_lease_capabilities():
     from src.core.log_format import ContextFormatter
 

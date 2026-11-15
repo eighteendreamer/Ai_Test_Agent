@@ -67,6 +67,25 @@ async def test_monitor_failure_logs_its_original_operation_without_exposing_inpu
 
 
 @pytest.mark.asyncio
+async def test_monitor_failure_carries_resource_renewal_classification(caplog):
+    async def renew_with_diagnostics(lease, *, lease_seconds):
+        return SimpleNamespace(renewed=False, reason="lease_missing", operation_seconds=1.25)
+
+    settings = SimpleNamespace(orchestration=SimpleNamespace(
+        resource_default_lease_seconds=3, agent_task_control_poll_seconds=.001))
+    dispatcher = AgentTaskDispatcher(settings, None, None,
+        SimpleNamespace(renew=lambda **kwargs: False, renew_with_diagnostics=renew_with_diagnostics))
+    task = SimpleNamespace(id="diagnostic-task", attempt_id="diagnostic-attempt", worker_id="diagnostic-worker")
+
+    with pytest.raises(ContinuationLeaseLostError):
+        await dispatcher._monitor(task, SimpleNamespace(resource_id="diagnostic-slot"), asyncio.Event())
+
+    record, = [item for item in caplog.records if item.getMessage() == "agent_task_resource_renew_failed"]
+    assert record.lease_renew_reason == "lease_missing"
+    assert record.lease_renew_operation_seconds == pytest.approx(1.25)
+
+
+@pytest.mark.asyncio
 async def test_monitor_success_keeps_renewing_but_applies_an_interrupt_once(caplog):
     caplog.set_level("INFO", logger="src.application.orchestration.agent_task_dispatcher")
     stop = asyncio.Event()
