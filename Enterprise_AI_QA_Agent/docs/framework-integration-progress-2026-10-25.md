@@ -19186,3 +19186,27 @@ git diff --check
 证据覆盖真实文件/HTTP 输出形成 receipt、依赖结果、数值和负向条件、伪造/跨 Run/跨 ToolJob 证据拒绝、空检查禁止通过、审批 assessment 原始 lineage、原生 history/三租约保持、并发单 verdict、assessment/审计原子提交、unknown ACK 不重复 assessment、取消和原件漂移拒绝。普通测试的 1 个真实模型门未计为通过；受控模型/工具不替代真实供应商质量、浏览器、领域 Runner、P0 首因或 E4。
 
 映射：v4 E3／C、§10.1、§11、§12.2 → §447 → `test_agent_case_assessment.py` 与 `test_controlled_case_approval_assessment.py` 当前 HEAD 回归 → 49绿/1真实模型skip、35绿、无错误、静态检查通过 → **assessment 与审批 assessment 当前受控环境契约复验通过，真实模型质量与生产发布门仍待** → 待提交。
+
+## 448. C／A2-3、E3 前置、v4 §10.1、§11、§12.2、§15：结算与恢复结算完整回归（2026-11-16）
+
+承接§447。运行当前 `test_controlled_case_approval_settlement.py`、`test_controlled_case_settlement.py`、`test_controlled_case_recovery_settlement.py` 全部 143 项，使用真实 PostgreSQL、Redis DB2、官方框架 harness 和受控工具；不调用真实供应商、浏览器或领域 Runner，不启动 Docker，不改变生产路由。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_approval_settlement.py tests/test_controlled_case_settlement.py tests/test_controlled_case_recovery_settlement.py -q -rs --tb=short --basetemp=.codex-logs/c-settlement-full-current
+# 143 passed／1429.69秒（0:23:49）／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖 assessment→原 Run/RunItem/result 一次性结算、原始失败/blocked 保留、显式 compatible writer/reader、native/event sink/Session/owner/formal 三类租约、原始 deadline、业务行与 receipt 同事务、SQL rollback/ACK loss/cancel waiter、并发唯一 kernel、terminal ACK 只读、schema 兼容与旧 worker defer、scoped successor 恢复、过期 fencing、图 owner 伪造拒绝、pending facts 漂移拒绝及所有恢复写入的原子回滚。该集合证明受控 durable 契约，不证明真实模型质量、真实外部效果、P0 自然租约首因或 E4 生产演练。
+
+映射：v4 C／A2-3、E3 前置、§10.1、§11、§12.2、§15 → §448 → 三个结算/恢复结算模块真实 PG/Redis/官方框架回归 → 143绿、无 skip/deselect/error、静态检查通过 → **结算与恢复结算当前 HEAD 契约复验通过，真实外部效果、P0 首因和生产发布门仍待** → 待提交。
