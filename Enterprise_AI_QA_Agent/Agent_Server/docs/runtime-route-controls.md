@@ -226,9 +226,22 @@ queued binding、未绑定及仅有writes的scope不会因不属于一个选定c
 该清单不选取owner token或lease权限，只在stdout给摘要/计数，文件采用原闭包同一原子且
 不覆盖的发布器。`database_snapshot`是`pg_current_snapshot()`观测，不能当作已导出的
 `pg_dump --snapshot`令牌；关闭该只读事务后也不能据此声称多介质停写/同点备份。
-这是新维护格式v1，不替换原checkpoint closure v1–v4，目前尚未绑定manifest/对象包或
-restore入口；原manifest验收不因此扩大为全数据库所有引用的字节恢复。非配置表族、其它
+这是新维护格式v1，不替换原checkpoint closure v1–v4，目前尚未绑定manifest或统一
+restore入口；对象包消费见§365。原manifest验收不因此扩大为全数据库所有引用的字节恢复。非配置表族、其它
 checkpoint schema、领域/共享资源和保留策略仍需后续显式纳入。
+
+§365的对象维护命令可消费新inventory：`framework_object_backup dump-database-inventory`
+通过原模型SHA/size和ToolArtifact路径解析器合并对象，复用原ZIP writer及既有restore命令，
+不要求调用者人工挑选一个Session。所有模型URI必须属于当前显式bucket；同URI一致引用
+去重，冲突摘要拒绝且不发布，inline正文仍依赖数据库保存。候选upload若从未写到远端，
+读取失败会保留错误，不能无声跳过或视为备份成功。ToolArtifact仍无历史持久SHA证明。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_object_backup dump-database-inventory --inventory "$privateBackupFolder/database-inventory.json" --archive "$privateBackupFolder/database-objects.zip" --reference "$privateBackupFolder/database-objects-reference.json"
+```
+
+本对象包可由原restore恢复声明URI；inventory和包尚未与PG快照及共同manifest原子绑定，
+不能用对象往返替代全数据库审批恢复、制品/共享资源或共同停写验收。
 
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 

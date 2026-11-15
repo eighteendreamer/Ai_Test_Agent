@@ -433,9 +433,19 @@ async def backup_tool_artifact_objects(
     if not destination.parent.is_dir():
         raise FileNotFoundError("Object backup parent directory does not exist")
 
+    references = await _resolve_tool_artifact_objects(storage, closure.tool_artifact_references, bucket_name=bucket_name)
+    if not references:
+        LOGGER.info("framework_tool_artifact_backup_no_external_objects")
+        return None
+    return await backup_framework_objects(storage, references, destination)
+
+
+async def _resolve_tool_artifact_objects(storage, artifacts, *, bucket_name: str) -> tuple[FrameworkModelObject, ...]:
+    """Resolve durable paths once, shared by checkpoint and database inventories."""
+
     bucket_prefix = f"rustfs://{bucket_name}/"
     references: dict[str, FrameworkModelObject] = {}
-    for artifact in closure.tool_artifact_references:
+    for artifact in artifacts:
         if artifact.path.startswith("rustfs://"):
             if not artifact.path.startswith(bucket_prefix):
                 LOGGER.error("framework_tool_artifact_backup_reference_failed", extra={
@@ -480,8 +490,4 @@ async def backup_tool_artifact_objects(
             f"ToolArtifact {artifact.artifact_id} does not have a restorable object reference"
         )
 
-    if not references:
-        LOGGER.info("framework_tool_artifact_backup_no_external_objects")
-        return None
-
-    return await backup_framework_objects(storage, (references[uri] for uri in sorted(references)), destination)
+    return tuple(references[uri] for uri in sorted(references))

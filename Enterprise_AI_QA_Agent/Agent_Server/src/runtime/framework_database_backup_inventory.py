@@ -18,8 +18,9 @@ from psycopg import sql
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.framework_consistent_backup import (
     BackupClosureError, FrameworkBackupArtifactReference, FrameworkBackupObjectReference,
-    _model_evidence_objects, _publish_backup_model, _table_name, _tool_artifact_references,
+    _model_evidence_objects, _publish_backup_model, _resolve_tool_artifact_objects, _table_name, _tool_artifact_references,
 )
+from src.runtime.framework_object_backup import ObjectBackupReference, backup_framework_objects
 from src.runtime.postgres_runtime_owner import runtime_owner_table
 from src.schemas.runtime_binding import RuntimeBinding
 
@@ -189,3 +190,27 @@ async def capture_database_backup_inventory(settings) -> FrameworkDatabaseBackup
 def write_database_backup_inventory(destination: Path, inventory: FrameworkDatabaseBackupInventory) -> str:
     inventory = FrameworkDatabaseBackupInventory.model_validate(inventory)
     return _publish_backup_model(destination, inventory, event_prefix="framework_database_backup_inventory")
+
+
+async def backup_database_inventory_objects(storage, inventory: FrameworkDatabaseBackupInventory,
+    destination: Path, *, bucket_name: str) -> ObjectBackupReference | None:
+    """Consume every declared model/ToolArtifact object via the existing writer."""
+    inventory = FrameworkDatabaseBackupInventory.model_validate(inventory)
+    destination = Path(destination)
+    if destination.exists():
+        raise FileExistsError("Object backup destination already exists")
+    if not destination.parent.is_dir():
+        raise FileNotFoundError("Object backup parent directory does not exist")
+    if not bucket_name or '/' in bucket_name:
+        raise BackupClosureError("A single configured RustFS bucket is required for database inventory backup")
+    prefix = f'rustfs://{bucket_name}/'
+    models = [item.reference for item in inventory.model_evidence_objects]
+    if any(not item.storage_uri.startswith(prefix) for item in models):
+        LOGGER.error("framework_database_inventory_object_reference_rejected", extra={"error_type": "BucketMismatch"})
+        raise BackupClosureError("Database model object is outside the configured backup bucket")
+    artifacts = await _resolve_tool_artifact_objects(storage, inventory.tool_artifact_references, bucket_name=bucket_name)
+    references = [*models, *artifacts]
+    if not references:
+        LOGGER.info("framework_database_inventory_no_external_objects")
+        return None
+    return await backup_framework_objects(storage, references, destination)

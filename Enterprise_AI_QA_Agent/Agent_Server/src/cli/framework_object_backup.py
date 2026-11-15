@@ -16,6 +16,7 @@ from src.runtime.framework_consistent_backup import (
 from src.runtime.framework_object_backup import (
     ObjectBackupReference, backup_framework_objects, restore_framework_objects,
 )
+from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory, backup_database_inventory_objects
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 
 
@@ -52,10 +53,17 @@ async def execute(args):
             with args.reference.open("x", encoding="utf-8") as stream:
                 stream.write(reference.model_dump_json(indent=2))
             return reference.model_dump(mode="json")
-        if args.command == "dump-tool-artifacts":
-            closure = FrameworkBackupClosure.model_validate_json(args.closure.read_text(encoding="utf-8-sig"))
-            external_objects = any(item.path.startswith("rustfs://")
-                for item in closure.tool_artifact_references)
+        if args.command in {"dump-tool-artifacts", "dump-database-inventory"}:
+            if args.command == "dump-tool-artifacts":
+                selected = FrameworkBackupClosure.model_validate_json(args.closure.read_text(encoding="utf-8-sig"))
+                writer = backup_tool_artifact_objects
+                external_objects = False
+            else:
+                selected = FrameworkDatabaseBackupInventory.model_validate_json(args.inventory.read_text(encoding="utf-8-sig"))
+                writer = backup_database_inventory_objects
+                external_objects = bool(selected.model_evidence_objects)
+            external_objects = external_objects or any(item.path.startswith("rustfs://")
+                for item in selected.tool_artifact_references)
             if args.archive.exists():
                 raise FileExistsError("Object backup archive already exists")
             if external_objects:
@@ -67,7 +75,7 @@ async def execute(args):
                     raise ValueError("Archive and reference paths must be different")
                 if not args.reference.parent.is_dir():
                     raise FileNotFoundError("Object backup reference directory does not exist")
-            reference = await backup_tool_artifact_objects(storage, closure, args.archive,
+            reference = await writer(storage, selected, args.archive,
                 bucket_name=settings.storage.rustfs_bucket)
             if reference is None:
                 return {"archive_created": False, "object_count": 0}
@@ -95,6 +103,12 @@ def main():
     artifact_dump.add_argument("--archive", type=Path, required=True, help="Private object ZIP archive")
     artifact_dump.add_argument("--reference", type=Path,
         help="Output archive SHA/size reference; required when the closure contains RustFS objects")
+    inventory_dump = commands.add_parser("dump-database-inventory",
+        help="Archive all model and ToolArtifact objects in a database reference inventory")
+    inventory_dump.add_argument("--inventory", type=Path, required=True, help="Private database inventory JSON")
+    inventory_dump.add_argument("--archive", type=Path, required=True, help="Private object ZIP archive")
+    inventory_dump.add_argument("--reference", type=Path,
+        help="Output archive SHA/size reference; required for any external object")
     closure_capture = commands.add_parser("capture-tool-artifact-closure",
         help="Capture a read-only backup closure for an existing checkpoint")
     closure_capture.add_argument("--source", type=Path, required=True,

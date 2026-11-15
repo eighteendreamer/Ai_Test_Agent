@@ -126,6 +126,12 @@ PG/MySQL目标仍为空、Redis声明key仍缺失、冲突原字节及源库不�
 独立CLI写新私有JSON并拒绝覆盖，只输出摘要/计数，不访问模型、RustFS或恢复目标。
 该组不证明这些URI远端字节存在/已归档、领域写入链、停写或新清单已接入manifest恢复。
 
+§365同模块新增真实RustFS往返：UUID对象实际覆盖两Session的模型request和ToolArtifact，
+新独立dump命令读取inventory，原独立restore命令恢复四个原URI并逐字节核对，再恢复为
+existing=4；原inventory文件和两binding预算/ledger不变。负例覆盖同URI多来源去重、
+模型摘要与artifact实物不一致时不发布、外bucket在读取前拒绝。需开启RustFS门，
+未开启的该项skip不能算对象实物验收；这仍不是多Session PG/对象共同恢复或manifest消费。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

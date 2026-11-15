@@ -48,13 +48,15 @@ async def inventory_harness(model_reference_harness):
         make_payload().model_copy(update={"submit_mode": "queued"}), make_message(h, queued_binding),
         idempotency_key=uuid4().hex)
     references = []
+    object_prefix = 'codex-database-inventory/' + uuid4().hex
+    object_contents = {}
     for owner in (h.owner, second):
         binding = owner.runtime_owner.binding
         await h.calls.freeze(owner.runtime_owner, FrameworkModelBudget(max_calls=8, max_tokens=1000,
             deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
             model_config_fingerprints={"primary": binding.model_config_fingerprint}))
         content = binding.binding_id.encode()
-        reference = FrameworkModelObject(storage_uri=f"rustfs://inventory-test/{binding.binding_id}/request.json",
+        reference = FrameworkModelObject(storage_uri=f"rustfs://{h.settings.storage.rustfs_bucket}/{object_prefix}/{binding.binding_id}/request.json",
             sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
         intent = FrameworkModelCallIntent(position_version=1, attempt_id="same-attempt-id",
             logical_call_id="inventory-call", branch_id="root", purpose="agent", model_key="primary",
@@ -62,6 +64,7 @@ async def inventory_harness(model_reference_harness):
             request_sha256=reference.sha256, reserved_input_tokens=0, reserved_output_tokens=1)
         await h.calls.prepare_initial(owner.runtime_owner, intent, request=reference)
         references.append(reference)
+        object_contents[reference.storage_uri] = content
 
     checkpoint = empty_checkpoint()
     checkpoint["channel_values"] = {"payload": b"binary-checkpoint-value"}
@@ -88,8 +91,10 @@ async def inventory_harness(model_reference_harness):
             cur.execute(sql.SQL("CREATE TABLE {} (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, path TEXT NOT NULL, "
                 "storage_mode TEXT NOT NULL, content_text TEXT NOT NULL)").format(sql.Identifier(table)))
             for session_id, artifact_id in artifacts.items():
+                uri = f"rustfs://{h.settings.storage.rustfs_bucket}/{object_prefix}/{artifact_id}.json"
                 cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s,'path_only','')").format(sql.Identifier(table)),
-                    (artifact_id, session_id, f"rustfs://inventory-test/{artifact_id}.json"))
+                    (artifact_id, session_id, uri))
+                object_contents[uri] = artifact_id.encode()
             cur.execute(sql.SQL("INSERT INTO {} (thread_id,checkpoint_ns,checkpoint_id,parent_checkpoint_id,checkpoint,metadata) "
                 "SELECT %s,'historical',checkpoint_id,'missing-parent',checkpoint,metadata FROM {} "
                 "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s").format(
@@ -104,7 +109,8 @@ async def inventory_harness(model_reference_harness):
                 (write_only_thread, h.binding.thread_id, h.binding.checkpoint_namespace + "|task:child"))
         yield SimpleNamespace(h=h, second=second_binding, queued=queued_binding, references=references,
             root=root, left=left, right=right, child=child, other_checkpoint=other_checkpoint,
-            orphan_thread=orphan_thread, write_only_thread=write_only_thread, artifacts=artifacts)
+            orphan_thread=orphan_thread, write_only_thread=write_only_thread, artifacts=artifacts,
+            object_contents=object_contents)
     finally:
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(table)))
@@ -240,3 +246,96 @@ async def test_inventory_cli_rejects_blank_database_before_loading_connections(t
     with pytest.raises(ValueError, match='Explicit source database'):
         await cli.execute(SimpleNamespace(output=tmp_path/'blank.json', postgres_database='  '))
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires existing authorized RustFS')
+async def test_database_inventory_cli_archives_and_restores_two_session_objects(inventory_harness, tmp_path):
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory, write_database_backup_inventory
+
+    sample = inventory_harness
+    h = sample.h
+    settings = h.settings.model_copy(deep=True)
+    settings.storage.rustfs_endpoint = os.getenv('QA_LIVE_RUSTFS_ENDPOINT', settings.storage.rustfs_endpoint)
+    storage = ArtifactStorageService(settings)
+    inventory_path, archive, reference = (tmp_path/name for name in ('inventory.json', 'objects.zip', 'reference.json'))
+    facts = await capture_database_backup_inventory(settings)
+    budgets_before = {binding.binding_id: (await h.calls.snapshot(binding)).model_dump(mode='json')
+        for binding in (h.binding, sample.second)}
+    write_database_backup_inventory(inventory_path, facts)
+    original = inventory_path.read_bytes()
+    env = {key:value for key,value in os.environ.items() if key.upper().split('__')[0] != 'STORAGE'}
+    env['STORAGE'] = settings.storage.model_dump_json()
+
+    async def cli(operation, *, label=None):
+        args=[sys.executable,'-m','src.cli.framework_object_backup',operation,
+            '--archive',str(archive),'--reference',str(reference)]
+        if operation == 'dump-database-inventory':
+            args += ['--inventory',str(inventory_path)]
+        result=await asyncio.to_thread(subprocess.run,args,env=env,capture_output=True,
+            cwd=Path(__file__).resolve().parents[1],timeout=60)
+        label = label or operation
+        (tmp_path/(label+'.stdout')).write_bytes(result.stdout)
+        (tmp_path/(label+'.stderr')).write_bytes(result.stderr)
+        assert result.returncode==0,(result.stdout,result.stderr)
+        return json.loads(result.stdout)
+
+    try:
+        await asyncio.to_thread(storage._rustfs_client().head_bucket,Bucket=settings.storage.rustfs_bucket)
+        for uri,content in sample.object_contents.items():
+            assert uri.startswith(f'rustfs://{settings.storage.rustfs_bucket}/codex-database-inventory/')
+            await storage.store_uploaded_bytes(content=content,filename='source.json',object_prefix='',
+                object_name=uri.split('/',3)[3],content_type='application/json')
+        assert (await cli('dump-database-inventory'))['object_count']==4
+        assert inventory_path.read_bytes()==original
+        for uri in sample.object_contents:
+            await storage.delete_object_uri(uri)
+        assert await cli('restore')=={'created':4,'existing':0}
+        assert {uri:(await storage.read_object_uri(uri))['content'] for uri in sample.object_contents}==sample.object_contents
+        assert await cli('restore',label='restore-existing')=={'created':0,'existing':4}
+        assert budgets_before == {binding.binding_id: (await h.calls.snapshot(binding)).model_dump(mode='json')
+            for binding in (h.binding, sample.second)}
+    finally:
+        for uri in sample.object_contents:
+            await storage.delete_object_uri(uri)
+        await storage.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('variant', ['same', 'changed', 'foreign'])
+async def test_database_inventory_object_union_reuses_digest_and_dedup_contracts(tmp_path, variant):
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference, FrameworkBackupObjectReference
+    from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory, backup_database_inventory_objects
+    from src.schemas.framework_model_call import FrameworkModelObject
+
+    uri='rustfs://owned/same.json' if variant != 'foreign' else 'rustfs://foreign/same.json'
+    content=b'original'
+    model=FrameworkModelObject(storage_uri=uri,sha256=hashlib.sha256(content).hexdigest(),size_bytes=len(content))
+    facts=FrameworkDatabaseBackupInventory(source_database='explicit-test',checkpoint_schema='checkpoints',
+        observed_at=datetime.now(timezone.utc),database_snapshot='1:1:',source_tables={},table_presence={},
+        session_ids=('first','second'),runtime_bindings=(),artifact_sessions={'first':('artifact',)},checkpoint_scopes=(),
+        model_evidence_objects=tuple(FrameworkBackupObjectReference(binding_id=binding,attempt_id='same-attempt',
+            origin='call_request',reference=model) for binding in ('one','two')),
+        tool_artifact_references=(FrameworkBackupArtifactReference(artifact_id='artifact',path='rustfs://owned/same.json',
+            storage_mode='path_only'),))
+    reads=[]
+
+    class Storage:
+        async def read_object_uri(self, target):
+            reads.append(target)
+            return {'content':content if variant != 'changed' else b'changed','content_type':'application/json'}
+
+    archive=tmp_path/'union.zip'
+    if variant == 'foreign':
+        with pytest.raises(ValueError,match='configured backup bucket'):
+            await backup_database_inventory_objects(Storage(),facts,archive,bucket_name='owned')
+        assert not reads and not archive.exists()
+    elif variant == 'changed':
+        with pytest.raises(ValueError,match='Conflicting object references'):
+            await backup_database_inventory_objects(Storage(),facts,archive,bucket_name='owned')
+        assert not archive.exists()
+    else:
+        reference=await backup_database_inventory_objects(Storage(),facts,archive,bucket_name='owned')
+        assert reference.object_count==1 and len(facts.model_evidence_objects)==2
+    assert not list(tmp_path.glob('.framework-objects-*'))
