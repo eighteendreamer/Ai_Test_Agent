@@ -171,6 +171,16 @@ size校验和正式API/Worker恢复消费者均覆盖新增文档资产。目标
 零字节和模型对象断言继续回归。schema修复后新增目标2项、当前数据库/manifest/object模块
 90项通过，正式API/独立Worker边界也重新通过。
 
+§373–374补充生成scope/模块响应/回执/重试，以及影响分析input/call request/response/check result/
+manifest/reasoning plan的数据库引用样本。生成对象writer和manifest必须核对URI、SHA、大小；
+单元存储替身与真实PG引用读取分别报告，不将静态表夹具当成完整生成Worker或外部供应商验收。
+
+§375本地文件观察用真实PG路径行与真实文件覆盖绝对路径、相对配置根、cwd相对path、空文件、
+缺失、目录、越界和外部URI。另验读取期间真实改写、PermissionError及DTO状态/摘要一致性；
+独立inventory CLI须输出相同私有事实而不输出正文。RustFS writer对本地path的既有拒绝保留，
+因此此组不能算本地文件备份/恢复通过。当前源字节的完整维护回归、所有skip/错误及正式进程
+边界另记在实施记录中，不能用历史167/168绿代替当前源码。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

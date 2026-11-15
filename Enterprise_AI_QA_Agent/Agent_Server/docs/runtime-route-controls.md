@@ -336,6 +336,24 @@ Runner副本，也不证明对象字节在PG读取后没有并发变化。仍要
 共享operation store契约则报错而不静默跳过。此引用发现仍不证明任务生产者停写、snapshot
 正文与PG导出点以外的对象一致，也不覆盖未落库临时文件或外部Runner副本。
 
+### 生成与影响分析深层资产（§373–374）
+
+数据库inventory同时读取生成组scope、模块checkpoint.response/receipt.response和retry.response，
+只输出来源类型/ID、URI、SHA和大小。影响分析另读取任务input_checkpoint、调用request/response、
+response check的result、manifest和reasoning plan；核验结果使用call_id加validator_version区分身份。
+这些引用仍经原ObjectBackupItem并集和manifest逐对象字节验证，不复制正文、不授予重执行权限。
+非空新增字段要求先部署能读取它们的维护工具；无引用时字段省略，旧wire保持原样。
+
+### 本地 ToolArtifact 文件观察（§375）
+
+inventory增加可省略的`local_file_references`，与原`tool_artifact_references.path`并存。
+配置根目录与ArtifactStorageService同样以src/为基准；相对文件路径沿原存储端按进程cwd解析。
+根目录内普通文件记录SHA/大小（包含零字节）；缺失、非文件、越界、不支持的URI、不可读及读取
+期间变化均保留明确状态，后六种状态没有SHA/大小。日志只含artifact_id/status/error_type。
+这是文件系统观察，不属于PG MVCC同点证明；同一打开文件和路径前后身份/大小/时间核对也不替代
+生产者停写。当前RustFS归档器仍拒绝这些本地path，不能凭present状态宣称已备份或已可恢复。
+外部Runner的JSON目录与SQLite journal、未落库临时上传、归档/恢复和保留期仍需后续接入。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

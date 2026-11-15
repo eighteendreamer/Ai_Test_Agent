@@ -17124,3 +17124,22 @@ TDD 首轮真实 PostgreSQL `.codex-logs/h12-impact-deep-red.xml` **1 failed／2
 ### §374 提交闭环
 
 两份相关代码／测试文件已提交 `106211090`（`【feat】纳入影响分析深层对象引用`）；提交前精确暂存、`git diff --cached --check`通过，原 v3 草稿与私有 `.codex-logs/` 未暂存。深层真实红测、兼容 schema 红测和最终目标 XML 均保留，不覆盖历史证据。完整 goal 继续 active。
+
+## 375. H12／v4 §14.3：审阅本地文件草稿、补齐真实路径观察与当前完整回归（2026-11-15）
+
+上一goal轮属于实际进展：§373/374已有代码和独立PG证据，提交分别为`cb471495d`/`106211090`，记录为`4e66fd397`/`0348a4a6c`；全系统未完成。本轮起点另有本轮前续写的本地文件reader/test未提交草稿，归属为本聊天自身，用户原v3草稿保持不动。先取回先前pytest handle 23021：实际 **1 passed／13.35秒**。此前从Agent_Server工作目录用多了一层Agent_Server的路径导出diff，产生空patch，`git apply -R`报`No valid patches in input`，所以名为`h12-local-files-red.xml`的原件实际为绿，不能计作红测。保留原件并改用Python按Git原始blob恢复HEAD reader，私有保存自己的完整草稿，不reset其它文件。
+
+真实基线红`.codex-logs/h12-local-baseline-red.xml` **1 failed／15.05秒**：PG ToolArtifact行与真实文件已准备，HEAD DTO没有`local_file_references`。恢复自己的原草稿后再跑新边界，`h12-local-boundary-red.xml` **4 failed、1 passed／10.75秒**：相对配置根目录误锚到Agent_Server而非src，相对path误拼到artifact root而非沿原存储按cwd解析；另两项DTO缺SHA/大小或missing带伪摘要均未拒绝。之后才做对应修复；先前顺序不符合TDD的部分如实保留，不能追记为“先红后实现”。
+
+参考位置 → 问题 → 采用方式：`ArtifactStorageService.__init__`、`_store_artifact_dict`和ToolRuntime本地目录 → 文件引用有独立于PG的路径与可读性事实，原inventory只有path、原RustFS writer仍明确拒绝本地文件 → 增加可省略的`FrameworkLocalFileReference`，按相同src根/cwd规则读取，仅根内普通文件有SHA/大小（包括零字节）；missing/not_file/outside_root/unsupported_uri/unreadable/changed_during_read保留状态但不能携带伪摘要。打开文件前后、描述符和路径stat身份/大小/时间不一致时不给稳定摘要；这是局部观察，不是文件系统快照或PG MVCC保证。日志只记artifact_id/status/error_type。独立inventory CLI增加local_file_reference_count，私有JSON保留原path；正文不输出。共享ObjectBackup/恢复端口仍拒绝本地path，不伪造RustFS URI，不授予执行/覆盖权限。本地归档、跨主机路径、Runner JSON/SQLite和临时上传继续待实现。
+
+新目标含绝对/相对配置根/cwd相对路径、空文件、missing、目录、越界、外部URI、真实读中改写、PermissionError和DTO负例；`h12-local-review-green.xml` **13 passed／17.79秒**。补独立CLI后当前字节执行完整17模块，命令如下（Agent_Server；四个既有live门为1，Redis DB2、RustFS 127.0.0.1:9000，原容器完整ID`e09812135a097e18c1272b9d41b3cd2e836f7aab11698e5c211b64b0dc36bd6d`显式同时用于PG/MySQL工具）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_object_backup.py tests/test_framework_database_manifest.py tests/test_framework_database_manifest_live.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-local-observation-final --junitxml=.codex-logs/h12-local-observation-final.xml
+# 183 passed／274.19秒／exit0；XML 183 tests、0 failures/errors/skipped
+```
+
+本轮只读核实原两容器仍运行，原bigdata-major中实际有pg_dump/pg_restore 18.6与mysqldump 8.0.45。补正§373对7 setup errors的解释：当时没有选容器native工具，不能据此认定主机环境无法提供工具；原错误XML不删除。本轮已显式选择原容器并取得当前183项无skip结果。`compileall -q src tests`、Agent Python `pip check`（No broken requirements found）与`git diff --check`均exit0；三份受测源码/测试和原v3字节的四项SHA在运行期间及结束后相同。两份运维/质量契约同步§373/374和本节能力/限界。
+
+映射：v4 H12／§14.3、C/F → §375 → 本地reference DTO/同一inventory读取、原存储路径规则、状态/摘要校验和CLI、真实PG与文件/独立CLI测试、两份契约 → 基线红1、草稿边界红4、目标13绿、当前17模块183绿 → 本地文件引用观察已验证，拟与本节一起精确提交。发现但尚未修复：object CLI的reference预检仍只看模型/ToolArtifact，漏API/operation/generation，正式helper也漏operation；下一独立出口统一对象投影。正式生产API/独立Worker本轮尚未重跑，183项中的四介质样本不冒充该边界；P0短租约首因、完整本地/外部Runner归档、全领域共享闭包、共同停写/sequence/DDL/保留期/E4、其它正式参数、真实供应商/安全压测、ruff/mypy与完整v4仍未完成。goal active，整体仍粗估4–8周有效开发/验收，环境授权等待另计；没有启停服务、升级依赖或推送/PR。

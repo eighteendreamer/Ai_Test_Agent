@@ -355,6 +355,109 @@ async def test_database_inventory_captures_deep_document_impact_objects(inventor
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('variant', ['absolute', 'relative_root', 'relative_path', 'empty', 'missing', 'directory', 'outside', 'uri'])
+async def test_database_inventory_discovers_local_tool_artifact_files(inventory_harness, tmp_path, variant):
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    h = inventory_harness.h
+    root = tmp_path / 'artifacts'
+    root.mkdir()
+    h.settings.storage.artifact_root_dir = str(root)
+    if variant == 'relative_root':
+        from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+        source_root = Path(sys.modules[ArtifactStorageService.__module__].__file__).resolve().parents[2]
+        h.settings.storage.artifact_root_dir = os.path.relpath(root, source_root)
+    local_file = root / 'compatibility' / 'artifact.log'
+    local_file.parent.mkdir()
+    content = b'' if variant == 'empty' else b'local runner evidence'
+    if variant == 'outside':
+        local_file = tmp_path / 'outside.log'
+    if variant == 'directory':
+        local_file.mkdir()
+    elif variant != 'missing':
+        local_file.write_bytes(content)
+    path = os.path.relpath(local_file) if variant == 'relative_path' else str(local_file)
+    if variant == 'uri':
+        path = 'https://invalid.local/artifact'
+    table = 'agent_test_local_artifact_' + uuid4().hex[:12]
+    h.settings.database.postgres_tool_artifact_table = table
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL('CREATE TABLE {} (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, path TEXT NOT NULL, '
+                'storage_mode TEXT NOT NULL, content_text TEXT NOT NULL)').format(sql.Identifier(table)))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s,%s,%s,%s)').format(sql.Identifier(table)),
+                ('local-artifact', h.session_id, path, 'path_only', ''))
+        facts = await capture_database_backup_inventory(h.settings)
+        refs = {item.artifact_id: item for item in facts.local_file_references}
+        item = refs['local-artifact']
+        assert item.path == path and facts.tool_artifact_references[0].path == path
+        expected = {'missing': 'missing', 'directory': 'not_file', 'outside': 'outside_root', 'uri': 'unsupported_uri'}.get(variant, 'present')
+        assert item.status == expected
+        if expected == 'present':
+            assert item.size_bytes == len(content) and item.sha256 == hashlib.sha256(content).hexdigest()
+        else:
+            assert item.size_bytes is None and item.sha256 is None
+        # Observation never makes local bytes restorable through the RustFS port.
+        from src.runtime.framework_database_backup_inventory import backup_database_inventory_objects
+        with pytest.raises(ValueError, match='restorable object reference'):
+            await backup_database_inventory_objects(None, facts, tmp_path / 'objects.zip', bucket_name=h.settings.storage.rustfs_bucket)
+        assert not (tmp_path / 'objects.zip').exists()
+        if variant == 'absolute':
+            output = tmp_path / 'local-inventory.json'
+            environment = {key: value for key, value in os.environ.items()
+                if key.upper().split('__')[0] not in {'DATABASE', 'STORAGE', 'DEEP_AGENTS'}}
+            environment.update(DATABASE=h.settings.database.model_dump_json(), STORAGE=h.settings.storage.model_dump_json(),
+                DEEP_AGENTS=h.settings.deep_agents.model_dump_json())
+            observed = await asyncio.to_thread(subprocess.run, [sys.executable, '-m', 'src.cli.framework_database_backup_inventory',
+                '--postgres-database', h.settings.database.postgres_database, '--output', str(output)],
+                env=environment, capture_output=True, timeout=60)
+            (tmp_path / 'local-capture.stdout').write_bytes(observed.stdout)
+            (tmp_path / 'local-capture.stderr').write_bytes(observed.stderr)
+            assert observed.returncode == 0, (observed.stdout, observed.stderr)
+            assert json.loads(observed.stdout)['local_file_reference_count'] == 1
+            assert 'local runner evidence' not in observed.stdout.decode() + observed.stderr.decode()
+            assert json.loads(output.read_bytes())['local_file_references'] == [item.model_dump(mode='json')]
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL('DROP TABLE IF EXISTS {} CASCADE').format(sql.Identifier(table)))
+
+
+@pytest.mark.parametrize('status,digest,size', [('present', None, None), ('missing', 'a' * 64, 10), ('present', 'a' * 64, -1)])
+def test_local_file_reference_rejects_incomplete_observation(status, digest, size):
+    from src.runtime.framework_database_backup_inventory import FrameworkLocalFileReference
+
+    with pytest.raises(ValueError):
+        FrameworkLocalFileReference(artifact_id='artifact', path='relative.log', status=status, sha256=digest, size_bytes=size)
+
+
+@pytest.mark.parametrize('failure', ['changed', 'unreadable'])
+def test_local_file_observation_never_publishes_unstable_or_unreadable_digest(tmp_path, monkeypatch, caplog, failure):
+    from src.runtime import framework_database_backup_inventory as inventory
+
+    path = tmp_path / 'evidence.log'
+    path.write_bytes(b'original')
+    artifact = SimpleNamespace(artifact_id='local-observation', path=str(path))
+    if failure == 'changed':
+        digest_file = inventory.hashlib.file_digest
+        def changing_file(stream, algorithm):
+            digest = digest_file(stream, algorithm)
+            path.write_bytes(b'changed-after-read')
+            return digest
+        monkeypatch.setattr(inventory.hashlib, 'file_digest', changing_file)
+    else:
+        open_file = Path.open
+        def denied_file(target, *args, **kwargs):
+            if target == path:
+                raise PermissionError('PRIVATE_LOCAL_EVIDENCE')
+            return open_file(target, *args, **kwargs)
+        monkeypatch.setattr(Path, 'open', denied_file)
+    result = inventory._observe_local_tool_artifact(artifact, tmp_path)
+    assert result.status == ('changed_during_read' if failure == 'changed' else 'unreadable')
+    assert result.sha256 is None and result.size_bytes is None
+    assert 'PRIVATE_LOCAL_EVIDENCE' not in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_independent_inventory_cli_publishes_private_facts_without_provider_or_restore(inventory_harness, tmp_path):
     from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 

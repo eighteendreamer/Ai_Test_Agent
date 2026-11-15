@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
+import hashlib
 import logging
+import os
 from pathlib import Path
+import stat
 from typing import Literal
 from collections.abc import Mapping
 
@@ -92,6 +95,56 @@ class FrameworkDocumentOperationObjectReference(BaseModel):
     size_bytes: int = Field(ge=0, strict=True)
 
 
+class FrameworkLocalFileReference(BaseModel):
+    """Observed local ToolArtifact file identity; bytes are not archived here."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    artifact_id: str = Field(min_length=1)
+    path: str = Field(min_length=1)
+    status: Literal["present", "missing", "not_file", "outside_root", "unreadable", "unsupported_uri", "changed_during_read"]
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int | None = Field(default=None, ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def validate_observation(self):
+        complete = self.sha256 is not None and self.size_bytes is not None
+        if (self.status == "present") != complete or (not complete and (self.sha256 is not None or self.size_bytes is not None)):
+            raise ValueError("Only a present local file observation carries both SHA-256 and size")
+        return self
+
+
+def _observe_local_tool_artifact(artifact, artifact_root: Path) -> FrameworkLocalFileReference:
+    """Read local facts, separately from PostgreSQL MVCC and object archives."""
+    identity = {"artifact_id": artifact.artifact_id, "path": artifact.path}
+    if "://" in artifact.path:
+        return FrameworkLocalFileReference(**identity, status="unsupported_uri")
+    try:
+        # Match ArtifactStorageService._store_artifact_dict: relative artifact
+        # paths are relative to the process cwd; the configured root is not cwd.
+        path = Path(artifact.path).resolve()
+        if artifact_root not in path.parents:
+            return FrameworkLocalFileReference(**identity, status="outside_root")
+        before = path.stat()
+        if not stat.S_ISREG(before.st_mode):
+            return FrameworkLocalFileReference(**identity, status="not_file")
+        with path.open("rb") as stream:
+            opened = os.fstat(stream.fileno())
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            after_read = os.fstat(stream.fileno())
+        after = path.stat()
+        def fingerprint(value):
+            return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+        if len({fingerprint(item) for item in (before, opened, after_read, after)}) != 1:
+            return FrameworkLocalFileReference(**identity, status="changed_during_read")
+        return FrameworkLocalFileReference(**identity, status="present", sha256=digest, size_bytes=after.st_size)
+    except FileNotFoundError:
+        return FrameworkLocalFileReference(**identity, status="missing")
+    except (OSError, ValueError) as exc:
+        LOGGER.warning("framework_local_artifact_observation_failed", extra={
+            "artifact_id": artifact.artifact_id, "error_type": type(exc).__name__})
+        return FrameworkLocalFileReference(**identity, status="unreadable")
+
+
 class FrameworkGenerationObjectReference(BaseModel):
     """Durable case-generation object identity without generation response bodies."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -126,6 +179,8 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     document_operation_references: tuple[FrameworkDocumentOperationObjectReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
     generation_object_references: tuple[FrameworkGenerationObjectReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
+    local_file_references: tuple[FrameworkLocalFileReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
@@ -193,6 +248,22 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
     model_objects = tuple(item for binding_id in sorted(model_binding_ids)
         for item in _model_evidence_objects(cur, settings, binding_id))
     artifacts, artifact_sessions = [], {}
+    local_files = {}
+
+    # ArtifactStorageService and ToolRuntime both anchor the configured root
+    # at src/, not at Agent_Server/; absolute configuration remains absolute.
+    artifact_root = (Path(__file__).resolve().parents[1] / settings.storage.artifact_root_dir).resolve()
+
+    def collect_local_file(artifact):
+        if artifact.path.startswith(("rustfs://", "inline://")):
+            return
+        item = _observe_local_tool_artifact(artifact, artifact_root)
+        previous = local_files.get(item.artifact_id)
+        if previous is not None and previous != item:
+            raise BackupClosureError("Local ToolArtifact identity differs across sessions")
+        local_files[item.artifact_id] = item
+        LOGGER.info("framework_local_artifact_observed", extra={"artifact_id": item.artifact_id, "status": item.status})
+
     if presence["tool_artifact"]:
         cur.execute(sql.SQL("SELECT DISTINCT session_id FROM {} ORDER BY session_id")
             .format(sql.Identifier(tables["tool_artifact"])))
@@ -200,6 +271,8 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
             selected = _tool_artifact_references(cur, settings, session_id)
             artifacts.extend(selected)
             artifact_sessions[session_id] = tuple(item.artifact_id for item in selected)
+            for artifact in selected:
+                collect_local_file(artifact)
 
     api_documents = {}
 
@@ -391,6 +464,7 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
             item.operation, item.source_kind, item.source_id, item.storage_uri))),
         "generation_object_references": tuple(sorted(generation_objects.values(), key=lambda item: (
             item.source_kind, item.source_id, item.storage_uri))),
+        "local_file_references": tuple(sorted(local_files.values(), key=lambda item: item.artifact_id)),
     })
     return inventory
 

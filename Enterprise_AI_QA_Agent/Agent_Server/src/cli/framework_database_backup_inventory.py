@@ -71,7 +71,8 @@ async def execute(args):
         "artifact_reference_count": len(inventory.tool_artifact_references),
         "api_document_reference_count": len(inventory.api_document_references),
         "document_operation_reference_count": len(inventory.document_operation_references),
-        "generation_object_reference_count": len(inventory.generation_object_references)}
+        "generation_object_reference_count": len(inventory.generation_object_references),
+        "local_file_reference_count": len(inventory.local_file_references)}
     if selected:
         result.update(closure_schema_version=closure.schema_version,
             closure_sha256=write_backup_closure(args.closure_output, closure))
