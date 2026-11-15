@@ -17382,6 +17382,22 @@ manifest的成对字段验证继续拒绝半绑定。CLI/manifest/本地副本�
 帮助/发布验证 → 25绿 → **维护CLI已能把两类副本纳入统一manifest**。仍待真实多介质共同停写、保留期、数据库inventory
 自动生成副本引用、未落库上传、全领域共享闭包、真实Runner未知效果查询、双制品E4和P0三秒租约首因；完整A2/A3/B/C/D/E/F及v4继续active。
 
+## 385. H12／v4 §14.3、C/F：database inventory 本地文件副本完整性门（2026-11-15）
+
+从§384的`003a5412a`继续。发现v2 database inventory即使含`status=present`的本地ToolArtifact观察，manifest仍可
+不带local archive；恢复点会静默漏掉已有SHA/大小事实。TDD先新增真实inventory+present文件样本，旧模型目标
+`.codex-logs/h12-local-inventory-archive-red.xml` **1 failed**（未抛出要求本地归档），证实一致性缺口。
+
+实现`FrameworkBackupManifest._validate_database_inventory`：存在present本地引用时要求成对local archive；
+`verify_backup_manifest`读取local archive成员后按artifact_id逐项比较inventory的SHA/大小，缺失、额外或漂移均拒绝。
+不可归档状态仍只保留观察，不强造字节副本。目标`.codex-logs/h12-local-inventory-archive-target.xml` **2 passed／9.26秒**；
+数据库manifest、对象manifest和统一restore受影响组`.codex-logs/h12-local-inventory-archive-affected.xml`
+**55 passed／15.82秒／exit0**。未启动服务或修改真实数据；依赖、供应商、Runner状态均未变。
+
+映射：v4 H12／§14.3、C/F → §385 → inventory present本地文件与manifest archive强绑定、逐artifact SHA/大小完整性验证 →
+红1、目标2绿、受影响55绿 → **本地文件观察不再能静默绕过副本归档门**。仍待inventory自动生成归档、共同停写/保留期、
+未落库上传、全领域共享闭包、真实Runner未知效果查询、双制品E4及P0三秒租约首因；完整A2/A3/B/C/D/E/F和v4继续active。
+
 ### §380 提交闭环
 
 归档器、CLI、质量契约和本节记录已提交`c6da03601`（`【feat】增加外部Runner副本归档恢复`）。由于仓库既有忽略规则会匹配新测试路径，回归测试随后以独立提交强制纳入；两次提交均只包含本轮文件，原v3草稿和私有`.codex-logs/`继续排除。

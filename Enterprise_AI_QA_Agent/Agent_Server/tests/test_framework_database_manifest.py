@@ -74,6 +74,28 @@ async def test_v2_manifest_uses_entire_database_object_inventory_and_verifies_it
 
 
 @pytest.mark.asyncio
+async def test_v2_manifest_requires_local_archive_for_present_inventory_files(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+    from src.runtime.framework_database_backup_inventory import FrameworkLocalFileReference
+
+    path, manifest = await manifest_files(tmp_path)
+    local_path = tmp_path / "observed-artifact.txt"
+    local_path.write_bytes(b"present local artifact")
+    local_content = local_path.read_bytes()
+    facts = manifest.database_inventory.model_copy(update={
+        "local_file_references": (FrameworkLocalFileReference(
+            artifact_id="artifact", path=str(local_path), status="present",
+            sha256=hashlib.sha256(local_content).hexdigest(), size_bytes=len(local_content),
+        ),),
+    })
+    payload = manifest.model_dump(mode="json")
+    payload["database_inventory"] = facts.model_dump(mode="json")
+    payload["database_inventory_sha256"] = hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()
+    with pytest.raises(ValueError, match="local file archive"):
+        FrameworkBackupManifest.model_validate(payload)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('drift,reason',[
     ('database','source database'),('digest','inventory SHA-256'),('checkpoint','selected checkpoint'),
     ('v1','v1 cannot include database inventory'),('missing','v2 requires database inventory'),

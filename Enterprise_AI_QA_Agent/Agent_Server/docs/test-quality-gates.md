@@ -780,3 +780,5 @@ manifest 恢复入口在调用 PostgreSQL/MySQL/Redis/Object 写入前，若声�
 数据库 inventory 的 `local_file_references` 可由维护者显式转为 `local_file_archive`。归档只接受状态为 `present` 且 SHA/大小完整的普通文件，比较打开前后设备/inode/大小/时间并再次核对 inventory 观察；manifest 仅保存 artifact ID、源文件名、成员名、SHA/大小。恢复要求 `--local-file-destination-root`，先执行 `preflight.local_files`，按 `artifact_id/<source_name>` 写入，同字节可重放，冲突拒绝且不覆盖；绝对源路径不会进入归档 manifest。
 
 manifest CLI 可显式绑定 `--runner-reference/--runner-archive-file` 和 `--local-file-reference/--local-file-archive-file`；引用文件与归档路径必须成对进入 manifest，路径仍按相对文件名规则验证。未提供这些参数的历史 manifest 仍按原 schema/恢复路径处理。
+
+当 v2 database inventory 含 `status=present` 的 `local_file_references` 时，manifest 必须带 local file archive；验证阶段逐个比较 artifact ID、SHA-256 和大小，漏项、额外项或漂移均拒绝。`missing`、`outside_root` 等不可归档观察保持可见，但不伪造副本要求。

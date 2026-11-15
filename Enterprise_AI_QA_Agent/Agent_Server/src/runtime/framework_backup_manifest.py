@@ -129,6 +129,8 @@ class FrameworkBackupManifest(BaseModel):
             raise BackupManifestError("Database inventory exported snapshot differs from PostgreSQL archive")
         if facts.checkpoint_schema != self.closure.checkpoint_schema or self.closure.session_id not in facts.session_ids:
             raise BackupManifestError("Database inventory does not contain the selected checkpoint scope")
+        if any(item.status == "present" for item in facts.local_file_references) and self.local_file_archive is None:
+            raise BackupManifestError("Manifest requires a local file archive for present inventory files")
         bindings = [binding for binding in facts.runtime_bindings if binding.fingerprint == self.closure.binding_fingerprint
             and binding.thread_id == self.closure.thread_id and binding.session_id == self.closure.session_id]
         scopes = [scope for scope in facts.checkpoint_scopes if scope.thread_id == self.closure.thread_id
@@ -245,8 +247,17 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
             manifest.runner_archive,
         )
     if manifest.local_file_archive is not None:
-        validate_local_file_archive(
+        local_manifest = validate_local_file_archive(
             local_file(manifest.local_file_archive_file, "Local file archive"),
             manifest.local_file_archive,
         )
+        if manifest.database_inventory is not None:
+            expected = {
+                item.artifact_id: (item.sha256, item.size_bytes)
+                for item in manifest.database_inventory.local_file_references
+                if item.status == "present"
+            }
+            actual = {item.artifact_id: (item.sha256, item.size_bytes) for item in local_manifest.files}
+            if actual != expected:
+                raise BackupManifestError("Local file archive inventory differs from database inventory")
     return manifest
