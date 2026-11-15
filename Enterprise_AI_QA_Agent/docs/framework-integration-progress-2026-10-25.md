@@ -18714,3 +18714,39 @@ git diff --check
 本步证明 restore 入口可以在显式要求时消费 retention audit，并在任何目标 preflight 前拒绝不完整 inventory；默认 restore 顺序和旧调用保持兼容。未证明真实生产共同停写、保留期限来源、跨进程 Runner 服务端对账、外部资源终态、E4 回滚或 P0 三秒租约首因。H12、P0、A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 F／H12 前置、§14.3、§17.2 → §426 → restore runtime/CLI retention gate、目标红1/绿4、110项受影响回归/18 skip、静态检查 → **统一 restore 不再绕过显式 retention 完整性门，生产恢复与全系统验收仍待** → commit `f12b372d4`（代码与测试）；本映射修正另见后续 docs commit。
+
+## 427. A3／H12 前置、v4 §10.1、§14.3、§17.2：inventory 纳入 Memory 派生 journal 保留事实（2026-11-16）
+
+承接§327、§424–§426。当前 inventory 已覆盖 task、approval、resource cleanup/allocation/query 和 Runner journal，但仍遗漏 Memory 的 durable embedding operation、Redis vector replica receipt、target-query 和 repair journal。A3 要求未知 embedding／外部派生效果先对账；若这些派生表不进入一致 inventory，备份保留审计可能丢失 `unknown`／`requested` 操作身份。四类表的 JSONB record 含向量、内容、目标和请求材料，不能复制到维护 inventory。
+
+参考位置 → 问题 → 采用方式：`PostgresMemoryEmbeddingOperations` 的 `emb_ops`、`PostgresMemoryVectorReplicaOperations` 的 `vec_replicas`、`PostgresMemoryVectorReplicaQueries` 的 `vec_queries`、`PostgresMemoryVectorReplicaRepairs` 的 `vec_repairs` 及共享 journal index → 增加脱敏 `FrameworkMemoryRetentionReference`，只保存 source kind、operation/entry/memory 身份、状态和请求/记录时间；retention audit 列出非终态 Memory operation IDs，并在四类派生表未完整观察时报告 `memory_activity_unavailable`。不读取 record 正文、向量、Memory content，不授予 embedding provider、Redis 写入或 repair 权限。
+
+### TDD 与验证
+
+先加入 Memory reference 脱敏模型红测，旧实现 **1 failed（ImportError: FrameworkMemoryRetentionReference）**；最小实现后，真实隔离 PostgreSQL 中创建四类派生 journal 行，验证只读 capture：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_memory_retention_reference_excludes_vector_and_record_payload -q --tb=short
+# 1 passed／6.33秒
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_memory_retention_journals -q -rs --tb=short --basetemp=.codex-logs/a3-memory-retention2
+# 1 passed／7.08秒／无 failure、error、skip
+```
+
+受影响回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_deployment_preflight.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-memory-retention-final
+# 104 passed，1 skipped／106.72秒；唯一 skip 为既有授权 RustFS
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 均通过；pip check 输出 No broken requirements found
+```
+
+本步证明四类 Memory 派生 journal 的身份可进入 retention inventory，unknown/requested 操作可被 audit 识别，且不导出 record/vector/content。未证明真实 embedding provider、Redis vector 目标终态、跨进程 Memory repair、保留期限、生产共同停写、E4 回滚或 P0 三秒租约首因。A3、H12、P0、A2/B/C/D/E/F 继续 active。
+
+映射：v4 A3／H12 前置、§10.1、§14.3、§17.2 → §427 → Memory 四类派生 journal redacted inventory、未知操作 retention audit、真实 PG 1项与104项受影响回归/1 skip、静态检查 → 红1、目标1绿、真实1绿、104绿/1 skip → **Memory 未知派生效果具备可检索保留身份，真实外部对账与完整 A3/E4 仍待** → 待提交。

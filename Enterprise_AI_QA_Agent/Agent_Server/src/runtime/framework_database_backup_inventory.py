@@ -551,6 +551,20 @@ class FrameworkRunnerReconciliationReference(BaseModel):
     reason_code: str = Field(min_length=1)
 
 
+class FrameworkMemoryRetentionReference(BaseModel):
+    """Redacted Memory derived-operation facts needed to retain unknown effects."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_kind: Literal["embedding_operation", "vector_replica", "vector_query", "vector_repair"]
+    operation_id: str = Field(min_length=1)
+    entry_id: str | None = Field(default=None, min_length=1)
+    memory_id: str = Field(min_length=1)
+    status: str = Field(min_length=1)
+    requested_at: datetime | None = None
+    recorded_at: datetime | None = None
+
+
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -597,6 +611,9 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     runner_reconciliation_captured: bool = Field(default=False, exclude_if=lambda value: not value)
     runner_reconciliation_references: tuple[FrameworkRunnerReconciliationReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
+    memory_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
+    memory_references: tuple[FrameworkMemoryRetentionReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_snapshot_provenance(self):
@@ -621,6 +638,15 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         "resource_cleanup_query": derived_postgres_table(
             postgres_relation_sql((db.postgres_resource_cleanup_table,)), "query"),
         "resource_allocation": _table_name(db.postgres_resource_allocation_table),
+        "memory": _table_name(db.postgres_memory_table),
+        "memory_embedding_operations": derived_postgres_table(
+            postgres_relation_sql((db.postgres_memory_table,)), "emb_ops"),
+        "memory_vector_replicas": derived_postgres_table(
+            postgres_relation_sql((db.postgres_memory_table,)), "vec_replicas"),
+        "memory_vector_queries": derived_postgres_table(
+            postgres_relation_sql((db.postgres_memory_table,)), "vec_queries"),
+        "memory_vector_repairs": derived_postgres_table(
+            postgres_relation_sql((db.postgres_memory_table,)), "vec_repairs"),
         "runtime_binding": _table_name(runtime_owner_table(settings)),
         "model_call": _table_name(db.postgres_agent_task_table + "_model_call"),
         "model_upload": _table_name(db.postgres_agent_task_table + "_model_upload"),
@@ -653,6 +679,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     resource_cleanup_references = []
     resource_cleanup_query_references = []
     resource_allocation_references = []
+    memory_references = []
     if presence["session"]:
         cur.execute(sql.SQL("SELECT id FROM {} ORDER BY id").format(sql.Identifier(tables["session"])))
         sessions = tuple(str(row["id"]) for row in cur.fetchall())
@@ -745,6 +772,29 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
                 resource_type=row["resource_type"], external_resource_id=row["external_resource_id"],
                 state="bound" if row["container_id"] else "unbound",
                 created_at=row["created_at"], bound_at=row["bound_at"],
+            ))
+    memory_journals = (
+        ("memory_embedding_operations", "embedding_operation", "operation_id", "operation_id", "started_at", "completed_at"),
+        ("memory_vector_replicas", "vector_replica", "replica_operation_id", "replica_operation_id", "intent_at", "verified_at"),
+        ("memory_vector_queries", "vector_query", "query_id", "replica_operation_id", "requested_at", "recorded_at"),
+        ("memory_vector_repairs", "vector_repair", "repair_id", "replica_operation_id", "requested_at", "recorded_at"),
+    )
+    for label, source_kind, entry_column, operation_column, requested_field, recorded_field in memory_journals:
+        if not presence[label]:
+            continue
+        cur.execute(sql.SQL(
+            "SELECT {},{},COALESCE(record->>'memory_id',record#>>'{{request,source_observation,memory_id}}') AS memory_id,record->>'status' AS status,"
+            "NULLIF(record->>%s,'')::timestamptz AS requested_at,"
+            "NULLIF(record->>%s,'')::timestamptz AS recorded_at FROM {} ORDER BY {}"
+        ).format(sql.Identifier(entry_column), sql.Identifier(operation_column),
+            sql.Identifier(tables[label]), sql.Identifier(entry_column)),
+            (requested_field, recorded_field))
+        for row in cur.fetchall():
+            memory_references.append(FrameworkMemoryRetentionReference(
+                source_kind=source_kind, operation_id=str(row[operation_column]),
+                entry_id=str(row[entry_column]) if row[entry_column] is not None else None,
+                memory_id=str(row["memory_id"]), status=str(row["status"] or "unknown"),
+                requested_at=row["requested_at"], recorded_at=row["recorded_at"],
             ))
     # Keep ledger references even if their registration is absent. The
     # inventory records facts, never silently drops unresolved sources.
@@ -979,6 +1029,10 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         runner_reconciliation_captured=bool(runner_state_paths or runner_journal_paths),
         runner_reconciliation_references=capture_runner_reconciliation_references(
             state_paths=runner_state_paths, journal_paths=runner_journal_paths))
+    inventory = inventory.model_copy(update={
+        "memory_activity_captured": all(presence[label] for label, *_ in memory_journals),
+        "memory_references": tuple(memory_references),
+    })
     inventory = inventory.model_copy(update={
         "api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id)),
         "document_operation_references": tuple(sorted(operation_objects.values(), key=lambda item: (

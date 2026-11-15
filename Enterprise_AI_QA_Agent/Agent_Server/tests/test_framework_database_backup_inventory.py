@@ -241,6 +241,52 @@ async def test_database_inventory_captures_resource_and_runner_retention_facts(i
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_captures_memory_retention_journals(inventory_harness):
+    from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    h = inventory_harness.h
+    relation = postgres_relation_sql((h.settings.database.postgres_memory_table,))
+    tables = {
+        "emb": derived_postgres_table(relation, "emb_ops"),
+        "replica": derived_postgres_table(relation, "vec_replicas"),
+        "query": derived_postgres_table(relation, "vec_queries"),
+        "repair": derived_postgres_table(relation, "vec_repairs"),
+    }
+    now = datetime.now(timezone.utc)
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("CREATE TABLE {} (operation_id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, source_updated_at TIMESTAMPTZ NOT NULL, record JSONB NOT NULL)").format(sql.Identifier(tables["emb"])))
+            cur.execute(sql.SQL("CREATE TABLE {} (replica_operation_id TEXT PRIMARY KEY, memory_id TEXT NOT NULL, source_updated_at TIMESTAMPTZ NOT NULL, redis_sha256 TEXT NOT NULL, record JSONB NOT NULL)").format(sql.Identifier(tables["replica"])))
+            cur.execute(sql.SQL("CREATE TABLE {} (query_id TEXT PRIMARY KEY, replica_operation_id TEXT NOT NULL, record JSONB NOT NULL)").format(sql.Identifier(tables["query"])))
+            cur.execute(sql.SQL("CREATE TABLE {} (repair_id TEXT PRIMARY KEY, replica_operation_id TEXT NOT NULL, record JSONB NOT NULL)").format(sql.Identifier(tables["repair"])))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s,%s::jsonb)").format(sql.Identifier(tables["emb"])),
+                ("emb-op", "memory-1", now, json.dumps({"status": "unknown", "started_at": now.isoformat()})))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s,%s,%s::jsonb)").format(sql.Identifier(tables["replica"])),
+                ("replica-op", "memory-1", now, "a" * 64, json.dumps({"status": "intent_recorded", "intent_at": now.isoformat()})))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s::jsonb)").format(sql.Identifier(tables["query"])),
+                ("query-1", "replica-op", json.dumps({"status": "requested", "requested_at": now.isoformat(),
+                    "request": {"source_observation": {"memory_id": "memory-1"}}})))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s::jsonb)").format(sql.Identifier(tables["repair"])),
+                ("repair-1", "replica-op", json.dumps({"status": "unknown", "requested_at": now.isoformat(),
+                    "request": {"source_observation": {"memory_id": "memory-1"}}})))
+        result = await capture_database_backup_inventory(h.settings)
+        assert result.memory_activity_captured is True
+        assert {item.source_kind for item in result.memory_references} == {
+            "embedding_operation", "vector_replica", "vector_query", "vector_repair"}
+        assert {item.operation_id for item in result.memory_references} == {
+            "emb-op", "replica-op"}
+        assert {item.entry_id for item in result.memory_references} == {
+            "emb-op", "replica-op", "query-1", "repair-1"}
+        serialized = result.model_dump_json()
+        assert '"record":' not in serialized and '"embedding":' not in serialized
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            for table in tables.values():
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
 async def test_database_inventory_captures_current_and_historical_api_document_assets(inventory_harness):
     from src.schemas.api_docs import ApiDocRecord, ApiDocVersionRecord, ApiDocumentAsset
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
@@ -768,6 +814,19 @@ def test_resource_and_runner_retention_references_are_redacted():
     assert "lease_token" not in serialized
     assert "lease_record" not in serialized
     assert "command" not in serialized
+
+
+def test_memory_retention_reference_excludes_vector_and_record_payload():
+    from src.runtime.framework_database_backup_inventory import FrameworkMemoryRetentionReference
+
+    reference = FrameworkMemoryRetentionReference(
+        source_kind="vector_repair", operation_id="operation-1", entry_id="repair-1",
+        memory_id="memory-1", status="unknown", requested_at=datetime.now(timezone.utc),
+        recorded_at=None,
+    )
+    payload = reference.model_dump_json()
+    assert '"vector"' not in payload and '"embedding"' not in payload
+    assert '"record":' not in payload and '"content":' not in payload
 
 
 @pytest.mark.asyncio

@@ -41,6 +41,9 @@ class FrameworkBackupRetentionAudit(BaseModel):
     runner_reconciliation_captured: bool = False
     runner_reconciliation_reference_count: int = Field(ge=0, strict=True)
     preservation_runner_task_ids: tuple[str, ...] = ()
+    memory_activity_captured: bool = False
+    memory_reference_count: int = Field(ge=0, strict=True)
+    preservation_memory_operation_ids: tuple[str, ...] = ()
     unresolved_parent_ids: tuple[str, ...] = ()
     issues: tuple[Literal[
         "checkpoint_ancestor_unresolved", "full_inventory_unavailable",
@@ -50,6 +53,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
         "resource_cleanup_query_activity_unavailable",
         "resource_allocation_activity_unavailable",
         "runner_reconciliation_unavailable",
+        "memory_activity_unavailable",
     ], ...] = ()
 
 
@@ -86,6 +90,9 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         runner_reconciliation_captured = False
         runner_count = 0
         preservation_runner_tasks = ()
+        memory_activity_captured = False
+        memory_count = 0
+        preservation_memory_operations = ()
         issues = ("full_inventory_unavailable",)
         scope = "selected_closure"
     else:
@@ -133,6 +140,10 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         runner_count = len(inventory.runner_reconciliation_references)
         preservation_runner_tasks = tuple(sorted({item.task_id for item in inventory.runner_reconciliation_references
             if item.status in {"unknown", "drifted"}}))
+        memory_activity_captured = inventory.memory_activity_captured
+        memory_count = len(inventory.memory_references)
+        preservation_memory_operations = tuple(sorted({item.operation_id for item in inventory.memory_references
+            if item.status not in {"completed", "verified", "recorded", "response_saved", "applied"}}))
         # Older inventory files do not contain these fields. Only current
         # captures with explicit absence evidence become incomplete here.
         fields = inventory.model_fields_set
@@ -144,6 +155,8 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
             issue_values.append("resource_allocation_activity_unavailable")
         if "runner_reconciliation_captured" in fields and not runner_reconciliation_captured:
             issue_values.append("runner_reconciliation_unavailable")
+        if "memory_activity_captured" in fields and not memory_activity_captured:
+            issue_values.append("memory_activity_unavailable")
         issues = tuple(issue_values)
         scope = "database_inventory"
     return FrameworkBackupRetentionAudit(
@@ -172,6 +185,9 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         runner_reconciliation_captured=runner_reconciliation_captured,
         runner_reconciliation_reference_count=runner_count,
         preservation_runner_task_ids=preservation_runner_tasks,
+        memory_activity_captured=memory_activity_captured,
+        memory_reference_count=memory_count,
+        preservation_memory_operation_ids=preservation_memory_operations,
         unresolved_parent_ids=unresolved,
         issues=issues,
     )

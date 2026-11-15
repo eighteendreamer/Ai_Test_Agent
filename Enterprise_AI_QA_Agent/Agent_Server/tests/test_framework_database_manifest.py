@@ -234,6 +234,7 @@ async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(t
         FrameworkResourceCleanupRetentionReference,
         FrameworkResourceCleanupQueryRetentionReference,
         FrameworkRunnerReconciliationReference,
+        FrameworkMemoryRetentionReference,
     )
 
     path, original = await manifest_files(tmp_path)
@@ -265,6 +266,12 @@ async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(t
                 runner_id="runner", task_id="runner-drifted", assignment_id="assignment-2",
                 journal_phase="conflict", status="drifted", reason_code="journal_conflict"),
         ),
+        "memory_activity_captured": True,
+        "memory_references": (
+            FrameworkMemoryRetentionReference(source_kind="vector_repair", operation_id="memory-op",
+                entry_id="repair-1", memory_id="memory-1", status="unknown",
+                requested_at=now, recorded_at=None),
+        ),
     })
     inventory_path = tmp_path / "resource-retention-inventory.json"
     inventory_sha = write_database_backup_inventory(inventory_path, facts)
@@ -281,10 +288,12 @@ async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(t
     assert report.preservation_cleanup_query_ids == ("query-unknown",)
     assert report.preservation_allocation_ids == ("allocation",)
     assert report.preservation_runner_task_ids == ("runner-drifted", "runner-unknown")
+    assert report.preservation_memory_operation_ids == ("memory-op",)
     assert report.resource_cleanup_reference_count == 2
     assert report.resource_cleanup_query_reference_count == 1
     assert report.resource_allocation_reference_count == 1
     assert report.runner_reconciliation_reference_count == 2
+    assert report.memory_reference_count == 1
 
 
 @pytest.mark.asyncio
