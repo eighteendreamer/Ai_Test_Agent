@@ -18233,3 +18233,26 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 
 映射：v4 F／E4前置、§14.1–§14.2 → §407 → release Worker 同 group 排空/接管断言、helper group 契约、真实 PG/Redis目标及模块回归 →
 红1、目标1绿、模块5绿 → **旧 Worker 排空后的未读任务接管证据已补齐**；生产排空/回滚与全系统目标未完成。
+
+## 408. H12／v4 §14.3、§17.2：真实五介质 v2 manifest 恢复与内容消费者闭环（2026-11-15）
+
+承接§402、§400，重新执行已有正式 live consumer，不改备份格式、CLI、恢复顺序或数据库结构。该测试在同一隔离样本中捕获
+PostgreSQL exported snapshot/Delta ancestor closure、v2 database inventory、MySQL 表、Redis keys/TTL、RustFS 对象和 local ToolArtifact，
+删除测试自有源数据后通过 manifest CLI preflight/restore，最后由恢复后的 ToolJob API 读取 local artifact 内容并核对源端不变。
+
+依据与边界：`tests/test_framework_database_manifest_live.py` 已是当前正式 v2 manifest 消费者；沿用其“只删除 UUID/测试自有对象和目标数据库”的边界，
+未启动/停止服务或调用供应商。该测试证明五介质恢复点、对象/本地文件字节、checkpoint scopes 和恢复后 API 内容消费能共同工作，
+不把它提升为部署范围生产者共同停写、映射来源授权、保留期、在线 Runner 接管或 E4 回滚证明。
+
+实际命令（显式使用已运行的 `bigdata-major` PostgreSQL/MySQL、Redis DB2 与 RustFS；无服务重启）：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest_live.py -q -rs --tb=short --basetemp=.codex-logs/h12-formal-manifest-live --junitxml=.codex-logs/h12-formal-manifest-live.xml
+# 1 passed／26.26秒／无skip、failure、error
+```
+
+映射：v4 H12／§14.3、§17.2 → §408 → `test_framework_database_manifest_live.py` 的真实 PG/MySQL/Redis/RustFS、v2 inventory、对象/local artifact、
+CLI restore 和恢复后 API 内容读取 → **五介质 manifest 恢复消费者已复验**；部署共同停写、保留策略、E4 生产回滚、P0 首因和完整 A2/A3/B/C/D/E/F 继续 active。
