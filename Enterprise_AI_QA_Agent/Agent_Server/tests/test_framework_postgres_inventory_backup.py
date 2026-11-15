@@ -1,0 +1,129 @@
+"""One PostgreSQL exporter owns the inventory and native dump read point."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from psycopg import sql
+import pytest
+
+from src.infrastructure.postgres_runtime import postgres_connect
+from tests.test_agent_task_dispatch import harness
+from tests.test_framework_checkpoint_fencing import checkpoint_harness
+from tests.test_framework_consistent_backup import model_reference_harness
+from tests.test_framework_database_backup_inventory import inventory_harness
+from tests.test_framework_postgres_backup import backup_databases,postgres_commands,database_rows
+
+
+@pytest.mark.asyncio
+async def test_inventory_and_dump_use_same_exported_snapshot_despite_mid_capture_commit(
+    inventory_harness,backup_databases,postgres_commands,tmp_path,monkeypatch,
+):
+    from src.runtime import framework_database_backup_inventory as inventory
+    from src.runtime.framework_postgres_backup import restore_postgres_database
+
+    h=inventory_harness.h
+    source=h.settings
+    before=await asyncio.to_thread(database_rows,source)
+    original=inventory._model_evidence_objects
+    observed=[]
+    committed=False
+
+    def commit_after_export(cur,*args):
+        nonlocal committed
+        cur.execute("SELECT pg_backend_pid() AS pid,current_setting('transaction_read_only') AS read_only")
+        observed.append(dict(cur.fetchone()))
+        if not committed:
+            with postgres_connect(source) as conn,conn.cursor() as writer:
+                writer.execute(sql.SQL("INSERT INTO {} VALUES ('after-export',%s,'inline://after-export','inline_text','new body')")
+                    .format(sql.Identifier(source.database.postgres_tool_artifact_table)),(h.session_id,))
+            committed=True
+        return original(cur,*args)
+
+    monkeypatch.setattr(inventory,'_model_evidence_objects',commit_after_export)
+    pg,facts=await asyncio.to_thread(inventory.backup_postgres_database_with_inventory,
+        source,tmp_path/'paired.dump',dump_command=postgres_commands[0])
+    assert committed and len({item['pid'] for item in observed})==1
+    assert all(item['read_only']=='on' for item in observed)
+    assert facts.schema_version==2 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert {item.artifact_id for item in facts.tool_artifact_references}=={'artifact-first','artifact-second'}
+    target=source.model_copy(deep=True)
+    target.database.postgres_database=backup_databases.target_name
+    result=await asyncio.to_thread(restore_postgres_database,target,tmp_path/'paired.dump',pg,
+        restore_command=postgres_commands[1])
+    assert result.stdout==result.stderr==pg.command_output.stdout==pg.command_output.stderr==b''
+    assert await asyncio.to_thread(database_rows,target)==before
+    assert await asyncio.to_thread(database_rows,source)!=before
+    live=await inventory.capture_database_backup_inventory(source)
+    assert {item.artifact_id for item in live.tool_artifact_references}=={'artifact-first','artifact-second','after-export'}
+    restored=await inventory.capture_database_backup_inventory(target)
+    assert {item.artifact_id for item in restored.tool_artifact_references}=={'artifact-first','artifact-second'}
+
+
+@pytest.mark.asyncio
+async def test_paired_dump_cli_publishes_matching_snapshot_metadata(
+    inventory_harness,backup_databases,postgres_commands,tmp_path,
+):
+    from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
+    from src.runtime.framework_postgres_backup import PostgresBackupReference
+
+    settings=inventory_harness.h.settings
+    output,archive,reference=(tmp_path/name for name in ('inventory.json','paired.dump','postgres-reference.json'))
+    env={key:value for key,value in os.environ.items() if key.upper().split('__')[0] not in {'DATABASE','DEEP_AGENTS'}}
+    env.update(DATABASE=settings.database.model_dump_json(),DEEP_AGENTS=settings.deep_agents.model_dump_json())
+    args=[sys.executable,'-m','src.cli.framework_database_backup_inventory','--postgres-database',settings.database.postgres_database,
+        '--output',str(output),'--postgres-archive',str(archive),'--postgres-reference',str(reference)]
+    if os.getenv('FRAMEWORK_BACKUP_POSTGRES_CONTAINER'):
+        args += ['--postgres-docker-container',os.environ['FRAMEWORK_BACKUP_POSTGRES_CONTAINER']]
+    result=await asyncio.to_thread(subprocess.run,args,env=env,capture_output=True,
+        cwd=Path(__file__).resolve().parents[1],timeout=120)
+    (tmp_path/'paired.stdout').write_bytes(result.stdout)
+    (tmp_path/'paired.stderr').write_bytes(result.stderr)
+    assert result.returncode==0,(result.stdout,result.stderr)
+    facts=FrameworkDatabaseBackupInventory.model_validate_json(output.read_bytes())
+    pg=PostgresBackupReference.model_validate_json(reference.read_bytes())
+    assert facts.schema_version==2 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert pg.archive_sha256==hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert json.loads(result.stdout)['inventory_sha256']==hashlib.sha256(output.read_bytes()).hexdigest()
+    assert b'rustfs://' not in result.stdout+result.stderr
+
+
+@pytest.mark.asyncio
+async def test_failed_snapshot_inventory_reader_never_runs_or_publishes_dump(
+    inventory_harness,backup_databases,postgres_commands,tmp_path,monkeypatch,
+):
+    from src.runtime import framework_database_backup_inventory as inventory
+    from src.runtime import framework_postgres_backup as postgres
+
+    failure=RuntimeError('controlled-read-failure')
+    def reject(*args):
+        raise failure
+    monkeypatch.setattr(inventory,'_read_database_backup_inventory',reject)
+    monkeypatch.setattr(postgres,'_run',lambda *args,**kwargs:pytest.fail('Failed reader must precede pg_dump'))
+    with pytest.raises(RuntimeError) as caught:
+        await asyncio.to_thread(inventory.backup_postgres_database_with_inventory,
+            inventory_harness.h.settings,tmp_path/'failed.dump',dump_command=postgres_commands[0])
+    assert caught.value is failure
+    assert not (tmp_path/'failed.dump').exists() and not list(tmp_path.glob('.postgres-backup-*'))
+
+
+@pytest.mark.asyncio
+async def test_failed_paired_dump_preserves_native_streams_and_never_returns_a_pair(
+    inventory_harness,backup_databases,tmp_path,
+):
+    from src.runtime.framework_database_backup_inventory import backup_postgres_database_with_inventory
+    from src.runtime.framework_postgres_backup import PostgresBackupProcessError
+
+    command=(sys.executable,'-c',"import sys; sys.stdout.buffer.write(b'partial-private-dump'); "
+        "sys.stderr.buffer.write(b'private-native-failure'); sys.exit(23)")
+    with pytest.raises(PostgresBackupProcessError) as caught:
+        await asyncio.to_thread(backup_postgres_database_with_inventory,inventory_harness.h.settings,
+            tmp_path/'failed.dump',dump_command=command)
+    assert caught.value.returncode==23
+    assert caught.value.stdout==b'partial-private-dump' and caught.value.stderr==b'private-native-failure'
+    assert not (tmp_path/'failed.dump').exists() and not list(tmp_path.glob('.postgres-backup-*'))

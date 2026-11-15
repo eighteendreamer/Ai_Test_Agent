@@ -141,6 +141,13 @@ checkpoint存储身份漂移、目标访问前拒绝及新CLI发布→旧verify�
 正式 `mysql_redis_database_restore` 边界也显式构造v2，继续保留所有原身份/messages/调用次数
 及终态重投断言；实际结果见§366，不沿用§363历史结果。其它单库/v1真实恢复路径保持必跑。
 
+§367的 `test_framework_postgres_inventory_backup.py`在真实exporter读取中通过另一连接
+提交新的inline制品，断言inventory和native dump恢复均保留原点，在线源库的下一capture
+才可见新行；同时核同一backend只读、inventory v2/PG reference快照身份一致。独立配对CLI
+实际写出三文件；采集器失败不得运行dump，native失败保留stdout/stderr且不发布部分归档。
+多Session和正式v2边界改用同一配对入口；目标库重新capture的v1观察与原v2导出来源分别
+核对schema/snapshot，再比较全部持久引用事实，原PG全表和messages断言不变。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

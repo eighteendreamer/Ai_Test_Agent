@@ -16888,3 +16888,47 @@ Agent_Server，Agent Python，沿§360四个live门、显式Redis DB2/RustFS loo
 ### §366 提交闭环
 
 九份相关文件已提交 `310a72353`（`【feat】以版本化清单统一恢复数据库范围引用`）。提交前核对status/diff、精确暂存九文件和cached diff-check，暂存与实测工作字节统一LF后相等；提交后八份冻结源码/测试与HEAD blob逐份相同。两份新测试已显式force-add，原v3与私有归档/日志不暂存，无推送/PR；保留135项及正式v2 1项原结果，不重复无变更测试制造提交后绿色。最终工作树仅原v3草稿与私有日志，本条另作证据归档；下一出口仍为inventory/PG同导出snapshot及全范围停写，完整goal继续active。
+
+
+## 367. C/F、H12／v4 §14.3：inventory 与原生 PG 归档复用同一个导出快照（2026-11-15）
+
+从 §366 的 `a7462f323` 证据闭环续接；§364–366 为已提交并验证的事实，不重复实现。当前原v3草稿、私有日志保持原归属。本步缺口是清单先独立repeatable-read、PG dump再独立exporter，两次观察之间的提交可能只进入后者；源库名/摘要和selected scope校验不能证明全库引用与归档同点。这是备份读取生命周期缺失，采用原生快照协议解决，不叠加恢复fallback。
+
+参考位置 → 问题 → 采用方式：原 `framework_postgres_backup.backup_postgres_database` 已在只读repeatable-read事务内 `pg_export_snapshot()`，保持连接直到原 `pg_dump --snapshot` 结束 → 新清单不能再自行开第二事务 → 原备份器增加可选维护reader回调，原inventory SELECT提取为唯一游标reader，由同一个exporter调用。`backup_postgres_database_with_inventory`返回原PG reference及inventory v2，记录导出ID；standalone capture仍输出v1且不序列化空新字段。manifest的兼容reader增加v2来源ID与PG reference等值校验；旧inventory v1仍可读，但不获得同快照保证。原PG CLI的native/container命令构造提取后复用，不改变原dump/restore行为。没有新依赖、DDL、生产路由或新恢复调度。
+
+配对维护CLI须显式同时提供 `--postgres-archive` 与 `--postgres-reference`，三输出不同、未占用、父目录存在，先校验再读取Settings/连接；无archive却指定container也明确拒绝，不能静默忽略。三文件仍依次发布，非跨文件原子事务；后续文件失败保留已产生证据，不自动删掉或循环重试。reader失败不运行dump；native dump失败保留原stdout/stderr，原临时归档清理/不可覆盖发布机制不变。新的inventory v2需先部署兼容维护工具，默认旧写者未切换。
+
+TDD：新真实PG并发/独立CLI/reader失败三个用例先得到 `.codex-logs/h12-postgres-inventory-red.xml` **3 failed／23.37秒**，分别缺配对API、argparse不识别新参数、缺共享reader；不是伪称自然生产数据损坏。实现后 **19 passed／1 skipped／61.36秒**，skip因未启用真实RustFS门，保留原结果。输出边界组 `.codex-logs/h12-postgres-inventory-boundary-red.xml` **1 failed／5 passed／9.29秒**：container-only参数被忽略而到达禁止的Settings loader；增加前置参数约束后，配对/两Session四介质/清单/manifest目标 **30 passed／49.67秒，无skip**。随后补native exit23错误流用例，包含在下述最终当前字节145项中。
+
+真实并发用例在exporter读取inventory过程中，经另一个连接提交inline ToolArtifact `after-export`；配对清单和原生dump恢复都排除新行，在线源库下一次standalone capture则包含该行，恢复库仍仅原两条。断言全部读者同backend、read_only=on、导出ID匹配；恢复全PG表摘要等于并发提交前，源库摘要确已变化。独立新Python CLI实际发布inventory/dump/reference并逐SHA校验，reader异常对象原样抛出，native模拟exit23的stdout/stderr原字节保留且无已发布或临时dump。native失败模拟仅用于错误流分支，成功并发/CLI使用真实原生客户端及PG。
+
+两Session真实四介质回归和正式API/独立Worker helper改用同一个配对端口，保持全PG/MySQL表摘要、checkpoint tuple、messages/Task/Result/效果次数原断言。恢复目标重新独立capture自然是v1观察，schema与来源ID先独立断言，再比较全部持久引用事实；仅排除库名/观测时间/当前snapshot和schema/导出来源元数据，未忽略任何业务引用。selected closure仍在停写后的独立读取，未宣称它也共享本次exporter。
+
+### §367 最终完整消费者
+
+Agent_Server，Agent Python，沿§360四个live门、Redis DB2/RustFS loopback及原确切PG/MySQL容器ID，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_postgres_inventory_backup.py tests/test_framework_database_manifest.py tests/test_framework_database_manifest_live.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-postgres-inventory-final --junitxml=.codex-logs/h12-postgres-inventory-final.xml
+# 145 passed／190.24秒／exit0，无skip/deselect/error/warning；前述19/30与边界项有重叠，不累计
+```
+
+十份源码/测试在最终组前冻结SHA，正式组继续使用该字节，记录 `.codex-logs/h12-postgres-inventory-audit/source-hashes.json`；`compileall -q src tests`、Agent Python `pip check`（No broken requirements found）及 `git diff --check`实际通过。两份运维/质量契约同步配对入口与限界。当前可用内存约0.76GiB，按用户“先继续现有环境诊断”串行运行正式v2边界，不关闭其它应用、不启动服务；运行结果后续追加，不能用§366历史1绿替代本轮。
+
+本能力仅保证PG MVCC读取点；sequence等非事务状态、DDL/外部writer和MySQL/Redis/RustFS仍需部署级共同停写。全领域/共享资源闭包、保留期、双独立安装制品/E4仍未完成。原P0三秒短租约拒绝首因仍无可分类新现场，messages排序原根因在§54已修，但不将该历史事实扩大为P0全部完成；依赖它的终态权限扩展不开放。其它六正式参数、全后端/前端、ruff/mypy、真实外部供应商/目标本步未跑。完整goal保持active，不把本子步等同全系统；总余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
+
+
+### §367 正式同快照消费、独立审计与限界
+
+最终源码沿同一服务环境另开启 `RUN_LIVE_EXECUTION_CLI_TESTS=1`，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-postgres-inventory-formal --junitxml=.codex-logs/h12-postgres-inventory-formal.xml
+# 1 passed／574.79秒／exit0，无skip/error/warning
+```
+
+`.codex-logs/h12-postgres-inventory-audit/final-evidence.json`独立解析本轮两个XML、配对CLI三文件和正式/多Session manifest：145模块项＋正式1项均0失败/错误/skip；两manifest schema2内的inventory均为v2且导出ID等于PG reference，原verifier校验全部实物通过。配对CLI文件SHA与stdout、原生dump reference相符。正式恢复87张PG用户表与5张MySQL配置表摘要全等、源库在目标消费后不变；真实新API、独立Agent v2/业务Worker继续原审批，唯一Result passed，总5次模型HTTP请求、4项completed账本、16个最终对象，POST/GET/DELETE各一次，终态重投新增模型/业务均0。单独多Session样本为两Session/三binding/五scope/六checkpoint、21张PG表/2张MySQL表/四对象；原checkpoint tuple和全部持久引用事实相同，源库不变。不把该静态样本扩大为正式多Session审批续接。
+
+十份冻结源码/测试SHA最终不变，正式子进程临时制品五个相关产品模块均与本轮工作字节统一LF后相同，`child-source-match.json`留证；这仍不是双独立安装制品/E4。只读资源审计exit0：UUID PG/MySQL目标库0、正式五张源配置表0；两个manifest共17个明确Redis键剩余0，正式最终16对象加多Session四对象逐URI head404。审计无数据写入，不清共享quota/fencing或bucket，不flush/全局清理；两个原容器无启停。一次审计准备时误把旧证据的对象列表当dict，纯本地只读脚本得到AttributeError；按已观察结构修正后最终独立审计通过，未据此改变产品代码或断言。私有请求/归档/native原件/JSON不提交。
+
+映射：v4 C/F、H12／§14.3 → §367 → 原PG exporter回调、唯一inventory游标reader及显式配对CLI、来源v2/manifest校验、并发真实PG/独立CLI/失败流测试、两Session与正式v2消费者及两份契约 → 缺能力红3、19绿/1环境skip、container-only红1/5绿、目标30绿、最终17模块145绿＋正式1绿、字节/实物/精确资源审计 → inventory与PG MVCC dump同点已验证可提交。selected closure仍单独读取；部署级全部生产者/跨存储停写、非MVCC/DDL、领域/共享资源闭包、保留期、双独立安装制品E4及原P0短租约首因继续待。模型/业务为受控loopback HTTP，官方框架/SDK、本地四存储、生产API/独立Worker及API Runner为真实实现；不等于外部供应商质量/真实安全或压测目标验收。其它六正式参数、全后端/前端、ruff/mypy本步未跑。完整goal active，下一独立出口继续共同恢复点/生产者边界，不能用本节关闭H12或全系统；项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。

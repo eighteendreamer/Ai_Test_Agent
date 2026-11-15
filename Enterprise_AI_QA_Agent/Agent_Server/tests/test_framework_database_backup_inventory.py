@@ -249,6 +249,26 @@ async def test_inventory_cli_rejects_blank_database_before_loading_connections(t
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('variant',['archive_only','reference_only','same_path','occupied','container_only'])
+async def test_paired_inventory_cli_rejects_invalid_outputs_before_loading_connections(tmp_path,monkeypatch,variant):
+    from src.cli import framework_database_backup_inventory as cli
+
+    output,archive,reference=(tmp_path/name for name in ('inventory.json','postgres.dump','reference.json'))
+    if variant=='occupied':
+        archive.write_bytes(b'original')
+    args=SimpleNamespace(output=output,postgres_database='explicit',
+        postgres_archive=None if variant in {'reference_only','container_only'} else archive,
+        postgres_reference=None if variant in {'archive_only','container_only'} else output if variant=='same_path' else reference,
+        postgres_docker_container='selected-existing-container' if variant=='container_only' else None)
+    monkeypatch.setattr(cli,'get_settings',lambda:pytest.fail('Invalid pair must not reach connection settings'))
+    with pytest.raises(FileExistsError if variant=='occupied' else ValueError):
+        await cli.execute(args)
+    assert not output.exists() and not reference.exists()
+    if variant=='occupied':
+        assert archive.read_bytes()==b'original'
+
+
+@pytest.mark.asyncio
 @pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires existing authorized RustFS')
 async def test_database_inventory_cli_archives_and_restores_two_session_objects(inventory_harness, tmp_path):
     from src.application.artifacts.artifact_storage_service import ArtifactStorageService

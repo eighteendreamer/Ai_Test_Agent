@@ -24,10 +24,9 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.sqlalchemy_runtime import mysql_engine, mysql_raw_connection, postgres_engine
 from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
 from src.runtime.framework_consistent_backup import capture_backup_closure, write_backup_closure
-from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory, write_database_backup_inventory
+from src.runtime.framework_database_backup_inventory import backup_postgres_database_with_inventory, write_database_backup_inventory
 from src.runtime.framework_mysql_backup import backup_mysql_tables
 from src.runtime.framework_object_backup import backup_framework_objects
-from src.runtime.framework_postgres_backup import backup_postgres_database
 from src.runtime.framework_redis_backup import backup_redis_keys
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 from tests.framework_backup_trial import mysql_table_hashes
@@ -73,14 +72,14 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         before = await asyncio.to_thread(database_rows, source)
         mysql_before = await asyncio.to_thread(mysql_table_hashes, source, tables)
         closure = await capture_backup_closure(source, source=checkpoint_source, checkpoint_config=checkpoint.config)
-        database_inventory = await capture_database_backup_inventory(source)
+        pg_reference, database_inventory = await asyncio.to_thread(backup_postgres_database_with_inventory,
+            source, directory / "postgres.dump", dump_command=commands[0])
+        assert database_inventory.postgres_snapshot_id == pg_reference.snapshot_id
         inventory_sha = write_database_backup_inventory(directory / "database-inventory.json", database_inventory)
         expected_uris = {item.reference.storage_uri for item in database_inventory.model_evidence_objects}
         expected_uris.update(item.path for item in database_inventory.tool_artifact_references if item.path.startswith("rustfs://"))
         assert expected_uris == set(object_references), "Formal object inventory must cover the actual closure"
         closure_sha = write_backup_closure(directory / "closure.json", closure)
-        pg_reference = await asyncio.to_thread(backup_postgres_database, source, directory / "postgres.dump",
-            dump_command=commands[0])
         mysql_reference = await asyncio.to_thread(backup_mysql_tables, source, tables, directory / "mysql.sql",
             client_options=mysql_tools[2], dump_command=mysql_tools[0])
         for reference in (pg_reference, mysql_reference):

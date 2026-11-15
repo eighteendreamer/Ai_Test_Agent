@@ -90,13 +90,15 @@ def _run(command, settings, *, operation, stdin=None, stdout=subprocess.PIPE, ti
     return output
 
 
-def backup_postgres_database(settings, destination: Path, *, dump_command=("pg_dump",), timeout=120):
+def backup_postgres_database(settings, destination: Path, *, dump_command=("pg_dump",), timeout=120, snapshot_reader=None):
     """Archive a trusted database to a new private file without overwriting it.
 
     The command prefix may select already-installed tools in an existing
     container; it is an operator input, never derived from a task or binding.
     Credentials pass through environment variables only.  The dump itself is
     private recovery data, including original authority rows, never a log.
+    A maintenance snapshot_reader may inspect this read-only cursor before
+    pg_dump imports the same exported snapshot; it must not commit or write.
     """
     destination = Path(destination)
     if destination.exists():
@@ -108,6 +110,8 @@ def backup_postgres_database(settings, destination: Path, *, dump_command=("pg_d
             cur.execute("SELECT pg_export_snapshot() AS snapshot, current_database() AS database, "
                 "current_setting('server_version') AS version")
             snapshot = cur.fetchone()
+            if snapshot_reader is not None:
+                snapshot_reader(cur, snapshot["snapshot"])
             with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".postgres-backup-", delete=False) as stream:
                 temporary = Path(stream.name)
                 diagnostics = _run([*dump_command, "--format=custom", "--no-password",

@@ -19,9 +19,9 @@ from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verif
 from src.runtime.framework_consistent_backup import capture_backup_closure, write_backup_closure
 from src.runtime.framework_database_backup_inventory import (
     capture_database_backup_inventory, write_database_backup_inventory, backup_database_inventory_objects,
+    backup_postgres_database_with_inventory,
 )
 from src.runtime.framework_mysql_backup import backup_mysql_tables
-from src.runtime.framework_postgres_backup import backup_postgres_database
 from src.runtime.framework_redis_backup import backup_redis_keys
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 from tests.framework_backup_trial import mysql_table_hashes
@@ -70,13 +70,14 @@ async def test_v2_cli_restores_database_inventory_objects_and_all_checkpoint_sco
         # No test Worker/API/relay exists. Close the only original saver before
         # capturing the stopped fixture's snapshot/archives.
         await h.provider.close()
-        facts=await capture_database_backup_inventory(source)
         closure=await capture_backup_closure(source,source=producer,checkpoint_config=sample.root)
         pg_before=await asyncio.to_thread(database_rows,source)
         mysql_before=await asyncio.to_thread(mysql_table_hashes,mysql_source,tables)
+        pg,facts=await asyncio.to_thread(backup_postgres_database_with_inventory,source,tmp_path/'postgres.dump',
+            dump_command=postgres_commands[0])
+        assert facts.schema_version==2 and facts.postgres_snapshot_id==pg.snapshot_id
         inventory_sha=write_database_backup_inventory(tmp_path/'database-inventory.json',facts)
         closure_sha=write_backup_closure(tmp_path/'closure.json',closure)
-        pg=await asyncio.to_thread(backup_postgres_database,source,tmp_path/'postgres.dump',dump_command=postgres_commands[0])
         mysql=await asyncio.to_thread(backup_mysql_tables,mysql_source,tables,tmp_path/'mysql.sql',
             client_options=mysql_tools[2],dump_command=mysql_tools[0])
         for ref in (pg,mysql):
@@ -122,7 +123,9 @@ async def test_v2_cli_restores_database_inventory_objects_and_all_checkpoint_sco
         restored_facts=await capture_database_backup_inventory(target)
         # The actual database name/observation snapshot changes by design; all
         # persisted reference facts and configured source tables must match.
-        dynamic={'source_database','observed_at','database_snapshot'}
+        assert restored_facts.schema_version==1 and facts.schema_version==2
+        assert restored_facts.postgres_snapshot_id is None and facts.postgres_snapshot_id==pg.snapshot_id
+        dynamic={'source_database','observed_at','database_snapshot','schema_version','postgres_snapshot_id'}
         assert restored_facts.model_dump(mode='json',exclude=dynamic)==facts.model_dump(mode='json',exclude=dynamic)
         async with restored_provider.open(source=producer) as reader:
             assert await reader.aget_tuple(sample.root)==original_checkpoint

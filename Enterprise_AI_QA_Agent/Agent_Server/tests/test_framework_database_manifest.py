@@ -165,3 +165,18 @@ def test_v1_wire_does_not_gain_database_inventory_fields():
         closure_sha256=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest())
     assert old.schema_version==1
     assert 'database_inventory' not in old.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_manifest_binds_paired_inventory_exported_snapshot_to_native_archive(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+
+    _,manifest=await manifest_files(tmp_path)
+    payload=manifest.model_dump(mode='json')
+    payload['database_inventory'].update(schema_version=2,postgres_snapshot_id=manifest.postgres.snapshot_id)
+    facts=FrameworkDatabaseBackupInventory.model_validate(payload['database_inventory'])
+    payload['database_inventory_sha256']=hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()
+    assert FrameworkBackupManifest.model_validate(payload).database_inventory.schema_version==2
+    payload['postgres']['snapshot_id']='another-exported-snapshot'
+    with pytest.raises(ValueError,match='exported snapshot differs'):
+        FrameworkBackupManifest.model_validate(payload)

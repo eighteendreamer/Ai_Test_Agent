@@ -260,7 +260,26 @@ checkpoint的完整父链/blob/pending writes与closure一致，原closure模型
 SHA/size；清单文件漂移在任何目标访问前拒绝。统一restore沿原四介质端口，不新增恢复分支。
 清单中其它未绑定/缺父scope仍只是保留事实，v2不会因此授权自动重放或宣称全部记录可恢复。
 这些摘要和交叉身份约束不证明PG dump与inventory观察来自同一个已导出snapshot；本轮真实
-样本仅在本轮唯一生产者停止后采集。部署级共同停写/编排和其它领域/共享资源继续待验。
+§366样本仅在本轮唯一生产者停止后采集。§367新增下述配对入口，部署级共同停写/编排
+和其它领域/共享资源继续待验。
+
+### inventory 与 PG dump 共用导出快照（§367）
+
+`framework_database_backup_inventory`显式增加 `--postgres-archive`和`--postgres-reference`
+时，复用原native PG备份的唯一exporter事务：先在该只读游标采集inventory，再由pg_dump
+导入同一个 `pg_export_snapshot()`，直到dump结束才关闭事务。独立只读capture仍为旧v1；
+配对入口写inventory v2，保存`postgres_snapshot_id`，manifest读者核对其等于PG reference的
+snapshot_id。旧v1观察仍可读，但不能被当作同点证明；新inventory v2需先提供兼容维护工具。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_database_backup_inventory --postgres-database "$sourceDatabase" --output "$privateBackupFolder/database-inventory.json" --postgres-archive "$privateBackupFolder/postgres.dump" --postgres-reference "$privateBackupFolder/postgres-reference.json" --postgres-docker-container bigdata-major
+```
+
+原PG CLI及配对CLI共用原生工具选择/凭据环境规则，不启动容器。三份输出必须不同且未占用；
+无archive时拒绝container参数，不忽略操作方明确选择。采集器异常在dump前拒绝，dump失败
+保留原native错误流且不发布归档。文件发布仍依次完成，非跨文件事务；后续发布失败保留
+已产生的本轮证据，不自动删文件或重试。此保证只覆盖PG MVCC数据，sequence等非事务状态、
+DDL/外部writer、MySQL/Redis/RustFS对象仍需部署停写与各自协议；不宣称全系统原子备份。
 
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 

@@ -13,6 +13,17 @@ from src.runtime.framework_postgres_backup import (
 )
 
 
+def native_postgres_command(tool: str, container: str | None) -> tuple[str, ...]:
+    if not container:
+        return (tool,)
+    docker = shutil.which("docker")
+    if docker is None:
+        raise FileNotFoundError("Docker CLI is unavailable")
+    return (docker, "exec", "--interactive", *(part for key in (
+        "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
+        for part in ("--env", key)), container, tool)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -29,15 +40,7 @@ def main():
         if args.database:
             settings.database.postgres_database = args.database
         tool = "pg_dump" if args.command == "dump" else "pg_restore"
-        prefix = []
-        if args.docker_container:
-            docker = shutil.which("docker")
-            if docker is None:
-                raise FileNotFoundError("Docker CLI is unavailable")
-            prefix = [docker, "exec", "--interactive", *(part for key in (
-                "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
-                for part in ("--env", key)), args.docker_container]
-        command = (*prefix, tool)
+        command = native_postgres_command(tool, args.docker_container)
         if args.command == "dump":
             if args.reference.exists():
                 raise FileExistsError("PostgreSQL backup reference already exists")
