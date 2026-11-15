@@ -17088,3 +17088,21 @@ TDD首轮 `.codex-logs/h12-document-operation-red.xml` **1 failed／20.93秒**�
 ### §372 提交闭环
 
 六份相关文件已提交 `ece1dc2bc`（`【feat】纳入文档操作快照与失败工件归档`）。提交前精确暂存六文件、cached diff-check与暂存/工作树统一LF字节相等；原v3草稿及私有`.codex-logs/`未暂存，无推送/PR。保留真实schema红测、夹具红测、正式首次schema失败和最终168/正式1证据；不以失败中间结果替代最终验证。完整goal继续active。
+
+
+## 373. H12／v4 §14.3：纳入生成任务 scope、响应与重试对象引用（2026-11-15）
+
+从§372的 `ece1dc2bc`继续。本轮剩余的同类缺口是 `case_gen_groups`、`case_gen_tasks`、`case_gen_retries` 中的 `GenerationObject` 仍未进入数据库 inventory；若只归档模型账本、ToolArtifact、API文档和文档操作对象，生成范围、模块原响应、保存响应重试及回执响应会在恢复时缺失。范围限定为这三张已存在表的引用读取、对象归档并集、manifest校验和正式消费者测试，不新增表、调度层、运行权限或依赖。
+
+参考位置 → 问题 → 采用方式：`PostgresGenerationTaskStore` 的 `groups.record.scope`、`tasks.checkpoint.response`／`checkpoint.receipt.response`、`retries.record.response` 与 `GenerationObject` 契约 → 生成正文可能很大且重试必须保留原对象身份 → 新增 `FrameworkGenerationObjectReference`，只保留 source kind/id、RustFS URI、SHA-256、大小；reader 在同一 inventory 事务读取三张表，按稳定来源身份拒绝摘要冲突；对象 writer、manifest URI 集合和逐对象字节校验沿现有唯一链路扩展。参考现有 API 文档／文档操作 reference 的“数据库事实 → ObjectBackupItem → manifest”投影，解决跨表对象引用漏归档问题，本项目采用生成来源类型显式区分，不复制 response 正文、created_at、receipt 或租约字段。
+
+TDD 首轮真实 PostgreSQL 失败 `.codex-logs/h12-generation-red-live.xml` 为 **1 failed／22.70秒**：测试已写入三张真实配置表，当前源码的 `FrameworkDatabaseBackupInventory` 没有 `generation_object_references`，证明缺口在 reader 契约而非夹具。实现后 `.codex-logs/h12-generation-green-reader3.xml` **1 passed／17.78秒**，覆盖 group scope、task response、task receipt response、retry response 四类引用及正文不进入 DTO；同一测试未设置 live 开关时另有 `.codex-logs/h12-generation-red.xml` **1 skipped／17.56秒**，该 skip 仅记录环境门，不替代真实 PostgreSQL 红绿证据。
+
+对象 writer／manifest 定向回归 `.codex-logs/h12-generation-target.xml` **3 passed、1 skipped／15.28秒**；其中 skip 是未设置 live 开关的 reader 目标，writer 与 manifest 通过。设置既有 PostgreSQL/Redis live 开关后，inventory 与 API 文档／文档操作交叉回归 `.codex-logs/h12-generation-live-cross.xml` **3 passed／26.55秒**。受影响维护组 `.codex-logs/h12-generation-affected.xml` **106 passed、18 skipped、7 errors／44.80秒**：18 项是既有 RustFS/PG/Redis live 条件未开；7 项在 `tests/test_framework_postgres_backup.py::postgres_commands` fixture setup 因当前主机没有已安装 `pg_dump` 与 restore 工具报错，未把环境错误计入通过，也未启停服务补齐工具。当前字节另有 `compileall -q src tests` exit 0、Agent Python `pip check` 为 `No broken requirements found`、`git diff --check` exit 0。
+
+映射：v4 H12／§14.3、C/F → §373 → generation inventory DTO／三表真实读取、ObjectBackupItem 并集、manifest URI／SHA／大小验证、正式 manifest helper 消费方同步 → 真实 PostgreSQL 红1、reader绿1、定向3绿、交叉3绿、受影响106绿／18 skip／7环境错误 → 生成范围与响应对象引用归档已验证。正式 `mysql_redis_database_restore` 本轮未重跑，不能把 §372 的正式1项扩大为包含生成对象；未落库临时上传／本地文件／外部 Runner 副本、全领域及共享资源闭包、跨存储共同停写、sequence／DDL一致性、保留期、双独立安装制品 E4、P0 三秒短租约首因及其它正式参数仍待。整体 goal 继续 active，余量仍粗估 4–8 周有效开发／验收，外部环境与授权等待另计。
+
+
+### §373 提交闭环
+
+六份相关代码／测试文件已提交 `cb471495d`（`【feat】纳入生成任务对象引用归档`）；提交前只暂存本轮六文件，`git diff --cached --check`通过，原 v3 草稿及私有 `.codex-logs/` 未暂存。真实 PostgreSQL 红测、绿测、中间环境 skip 和缺 `pg_dump` 的错误 XML 均保留，不覆盖历史证据。实施记录本节随后以独立文档提交登记，完整 goal 继续 active。
