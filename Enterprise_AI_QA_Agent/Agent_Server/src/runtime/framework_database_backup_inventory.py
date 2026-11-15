@@ -11,6 +11,7 @@ from datetime import datetime
 import logging
 from pathlib import Path
 from typing import Literal
+from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg import sql
@@ -77,6 +78,18 @@ class FrameworkApiDocumentAssetReference(BaseModel):
     reason: str = Field(min_length=1)
 
 
+class FrameworkDocumentOperationObjectReference(BaseModel):
+    """Durable parse/diff/impact snapshot or failure artifact identity."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    operation: Literal["parse", "diff", "impact"]
+    source_kind: Literal["snapshot", "failure_artifact"]
+    source_id: str = Field(min_length=1)
+    storage_uri: str = Field(pattern=r"^rustfs://[^/]+/.+")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(ge=0, strict=True)
+
+
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -96,6 +109,8 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     model_evidence_objects: tuple[FrameworkBackupObjectReference, ...]
     tool_artifact_references: tuple[FrameworkBackupArtifactReference, ...]
     api_document_references: tuple[FrameworkApiDocumentAssetReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
+    document_operation_references: tuple[FrameworkDocumentOperationObjectReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
@@ -120,6 +135,8 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
         "api_doc_versions": _table_name(db.postgres_api_doc_table + "_versions"),
         "api_doc_assets": _table_name(db.postgres_api_doc_table + "_assets"),
         "api_doc_submissions": _table_name(db.postgres_api_doc_table + "_submissions"),
+        **{f"document_{operation}_{kind}": _table_name(db.postgres_api_doc_table + f"_{operation}_{kind}")
+            for operation in ("parse", "diff", "impact") for kind in ("tasks", "snapshots")},
         **{name: schema + "." + name for name in ("checkpoints", "checkpoint_blobs", "checkpoint_writes")},
     }
     cur.execute("SELECT current_database() AS database,current_timestamp AS observed_at, "
@@ -203,6 +220,38 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
                 if asset is not None:
                     add_api_asset(row["document_id"], asset.model_dump(mode="json"))
 
+    operation_objects = {}
+
+    def collect_operation(operation, source_kind, source_id, value):
+        if not isinstance(value, Mapping):
+            return
+        uri, digest, size = value.get("storage_uri"), value.get("sha256"), value.get("size_bytes")
+        if not (isinstance(uri, str) and uri.startswith("rustfs://") and
+            isinstance(digest, str) and len(digest) == 64 and isinstance(size, int) and not isinstance(size, bool) and size >= 0):
+            return
+        item = FrameworkDocumentOperationObjectReference(operation=operation, source_kind=source_kind,
+            source_id=str(source_id), storage_uri=uri, sha256=digest, size_bytes=size)
+        key = (item.source_kind, item.source_id, item.storage_uri)
+        previous = operation_objects.get(key)
+        if previous is not None and previous != item:
+            raise BackupClosureError("Document operation asset identity differs across task records")
+        operation_objects[key] = item
+
+    for operation in ("parse", "diff", "impact"):
+        for source_kind, suffix in (("snapshot", "snapshots"), ("failure_artifact", "tasks")):
+            label = f"document_{operation}_{suffix}"
+            if not presence.get(label):
+                continue
+            column = "record" if source_kind == "snapshot" else "failure_artifact"
+            cur.execute(sql.SQL("SELECT id,{} FROM {} ORDER BY id").format(
+                sql.Identifier(column), sql.Identifier(tables[label])))
+            for row in cur.fetchall():
+                record = row[column] if isinstance(row[column], Mapping) else {}
+                if source_kind == "snapshot":
+                    collect_operation(operation, source_kind, row["id"], record)
+                else:
+                    collect_operation(operation, source_kind, row["id"], record)
+
     scopes = {}
 
     def scope(row):
@@ -239,7 +288,11 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
         table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
         artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
         model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts))
-    inventory = inventory.model_copy(update={"api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id))})
+    inventory = inventory.model_copy(update={
+        "api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id)),
+        "document_operation_references": tuple(sorted(operation_objects.values(), key=lambda item: (
+            item.operation, item.source_kind, item.source_id, item.storage_uri))),
+    })
     return inventory
 
 
@@ -330,11 +383,13 @@ async def backup_database_inventory_objects(storage, inventory: FrameworkDatabas
     models = [item.reference for item in inventory.model_evidence_objects]
     api_documents = [ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes)
         for item in inventory.api_document_references]
-    if any(not item.storage_uri.startswith(prefix) for item in [*models, *api_documents]):
+    operation_objects = [ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes)
+        for item in inventory.document_operation_references]
+    if any(not item.storage_uri.startswith(prefix) for item in [*models, *api_documents, *operation_objects]):
         LOGGER.error("framework_database_inventory_object_reference_rejected", extra={"error_type": "BucketMismatch"})
         raise BackupClosureError("Database model object is outside the configured backup bucket")
     artifacts = await _resolve_tool_artifact_objects(storage, inventory.tool_artifact_references, bucket_name=bucket_name)
-    references = [*models, *api_documents, *artifacts]
+    references = [*models, *api_documents, *operation_objects, *artifacts]
     if not references:
         LOGGER.info("framework_database_inventory_no_external_objects")
         return None

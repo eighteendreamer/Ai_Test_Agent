@@ -165,6 +165,12 @@ size校验和正式API/Worker恢复消费者均覆盖新增文档资产。目标
 不再把模型账本对象数当作全量资产数。两次夹具身份错误和正式旧`created=12`断言失败均
 保留原XML；修正后目标3项、完整受影响组167项、正式边界1项通过。
 
+§372增加真实PG operation表样本：snapshot从`record`读取、task失败工件从`failure_artifact`
+读取，断言parse快照与失败工件两种来源都进入inventory且不包含owner/lease字段；错误地按
+通用`record`读取真实表的失败证据保留。对象writer/manifest并集覆盖operation URI，旧API、
+零字节和模型对象断言继续回归。schema修复后新增目标2项、当前数据库/manifest/object模块
+90项通过，正式API/独立Worker边界也重新通过。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

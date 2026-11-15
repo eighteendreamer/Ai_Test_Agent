@@ -323,6 +323,19 @@ SHA、大小、MIME和原因；正文不写入inventory。相同asset id在当�
 Runner副本，也不证明对象字节在PG读取后没有并发变化。仍要求同一PG导出快照、对象读校验、
 生产者停写和保留期；运行时Worker/API不读取该维护inventory或取得新的删除/恢复权限。
 
+### 文档操作快照与失败工件进入引用清单（§372）
+
+共享 `PostgresDocumentOperationStore` 的任务表保存 `failure_artifact` 列，快照表保存
+`record` JSON；inventory按真实schema分别读取，不把任务表误当作通用record。当前支持
+`parse`、`diff`、`impact`三类的`*_tasks`失败工件和`*_snapshots`结果快照，记录操作类型、
+来源类型、来源ID、URI、SHA和大小。正文、stdout/stderr及解析输入不写入清单；相同来源
+身份发生摘要漂移则拒绝。对象writer与manifest把这些URI并入原API/模型/ToolArtifact并集，
+并沿v2零字节规则处理合法空内容。
+
+表不存在时继续只记录presence，不创建表、不影响旧inventory wire；表存在但schema不符合
+共享operation store契约则报错而不静默跳过。此引用发现仍不证明任务生产者停写、snapshot
+正文与PG导出点以外的对象一致，也不覆盖未落库临时文件或外部Runner副本。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

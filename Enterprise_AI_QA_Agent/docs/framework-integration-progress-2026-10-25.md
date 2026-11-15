@@ -17070,3 +17070,16 @@ Agent_Server，Agent Python，沿现有PG/Redis/MySQL/RustFS live门与原容器
 ### §371 提交闭环
 
 九份相关文件已提交 `c9ff71883`（`【feat】纳入API文档历史资产引用归档`）。提交前精确暂存九文件、cached diff-check与暂存/工作树统一LF字节相等；原v3草稿及私有`.codex-logs/`未暂存，无推送/PR。保留两次夹具红XML和两次正式消费方红XML，最终167项与正式第三次1项原件未覆盖。提交后工作树只剩用户原v3草稿及私有日志，完整goal继续active。
+
+
+## 372. H12／v4 §14.3：纳入文档解析/比较/影响任务快照与失败工件引用（2026-11-15）
+
+从§371的 `8a055ed46`继续。本轮继续追查“文档资产已覆盖”是否被错误扩大：解析、比较、影响任务由共享 `PostgresDocumentOperationStore` 持久化，任务表的真实列是 `failure_artifact`，快照表的真实列是 `record`；若把所有任务表按record读取，会在正式恢复前触发真实schema错误。采用同一inventory读游标按operation/schema读取，不新增表或任务调度。
+
+参考位置 → 问题 → 采用方式：`PostgresDocumentOperationStore` 的任务/快照表、`DocumentParseSnapshot`/`DocumentDifferenceSnapshot`/`DocumentImpactSnapshot`和失败工件字段 → 任务表与快照表存储形状不同，解析正文/输入还可能很大 → 增加 `FrameworkDocumentOperationObjectReference`，只记录 operation(parse/diff/impact)、source_kind(snapshot/failure_artifact)、source_id、URI、SHA、大小；snapshot从`record`列读取，task从`failure_artifact`列读取，非RustFS/缺字段忽略为非对象事实，身份摘要冲突拒绝。对象writer和manifest把这些引用并入已有模型/API/ToolArtifact并集，零字节仍沿v2维护格式；不写正文、stdout/stderr、owner/lease字段，不改运行时权限。
+
+TDD首轮 `.codex-logs/h12-document-operation-red.xml` **1 failed／20.93秒**：夹具尝试创建应用已初始化的默认operation表，尚未进入reader；改用UUID表前缀后 **1 passed／14.53秒**，但夹具仍把failure artifact多包一层，目标断言失败并保留。修正真实`failure_artifact`列形状后，operation发现与对象消费目标 **2 passed／12.96秒**，另API/manifest目标仍通过。正式当前源码第一次复验 `.codex-logs/h12-document-operation-formal.xml` **1 failed／275.77秒**：真实schema为 task.failure_artifact、reader却查询task.record，保留该真实契约错误；修复列读取后，第二次正式 `.codex-logs/h12-document-operation-formal2.xml` **1 passed／743.47秒／exit0**。随后当前字节完整受影响组 **168 passed／301.60秒／exit0，无skip/deselect/error/warning**，编译和`pip check`通过。
+
+正式证据独立解析：manifest schema2、inventory v2、closure v5，PG/inventory导出ID一致；1个API文档资产、1个operation资产进入inventory，最终对象包13个；87张PG表摘要相等，源库不变，5次模型请求、4条completed账本、16个模型对象，终态重投新增模型/业务效果均0，正式目标库/Redis/对象精确清理。当前正式运行未包含真实operation表记录，因而没有把对象包数量从13扩大；operation真实引用由独立PG目标样本和168项消费者证明。
+
+映射：v4 H12／§14.3、C/F → §372 → operation inventory DTO/真实schema读取、对象/manifest并集、operation失败/快照TDD、正式恢复与质量/运维契约 → 真实schema红1、夹具红1、目标2绿、当前168模块绿、正式1绿 → parse/diff/impact持久快照及失败工件的引用发现已验证。仍待真实operation资产纳入正式多介质fixture、未落库临时上传/本地文件/外部Runner副本、全领域共享资源、跨存储共同停写、保留期/E4及P0短租约首因；goal active，整体余量仍粗估4–8周有效开发/验收。

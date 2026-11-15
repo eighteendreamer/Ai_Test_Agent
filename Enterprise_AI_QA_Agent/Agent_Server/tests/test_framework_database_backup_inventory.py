@@ -219,6 +219,39 @@ async def test_database_inventory_captures_current_and_historical_api_document_a
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_captures_document_operation_snapshots_and_failure_artifacts(inventory_harness):
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    h = inventory_harness.h
+    prefix = h.settings.database.postgres_api_doc_table + '_operation_' + uuid4().hex[:10]
+    h.settings.database.postgres_api_doc_table = prefix
+    tables = [f'{prefix}_parse_tasks', f'{prefix}_parse_snapshots', f'{prefix}_diff_tasks',
+        f'{prefix}_diff_snapshots', f'{prefix}_impact_tasks', f'{prefix}_impact_snapshots']
+    snapshot_id, task_id = str(uuid4()), str(uuid4())
+    snapshot_uri = f'rustfs://{h.settings.storage.rustfs_bucket}/operations/{snapshot_id}.json'
+    failure_uri = f'rustfs://{h.settings.storage.rustfs_bucket}/operations/{task_id}.stderr'
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            for table in tables:
+                column = 'record' if table.endswith('_snapshots') else 'failure_artifact'
+                cur.execute(sql.SQL("CREATE TABLE {} (id UUID PRIMARY KEY, {} JSONB NULL)").format(
+                    sql.Identifier(table), sql.Identifier(column)))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s::jsonb)").format(sql.Identifier(f'{prefix}_parse_snapshots')),
+                (snapshot_id, json.dumps({'storage_uri': snapshot_uri, 'sha256': hashlib.sha256(b'snapshot').hexdigest(), 'size_bytes': 8})))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s::jsonb)").format(sql.Identifier(f'{prefix}_parse_tasks')),
+                (task_id, json.dumps({'storage_uri': failure_uri, 'sha256': hashlib.sha256(b'failure').hexdigest(), 'size_bytes': 7})))
+        facts = await capture_database_backup_inventory(h.settings)
+        refs = {(item.operation, item.source_kind, item.storage_uri, item.size_bytes)
+            for item in facts.document_operation_references}
+        assert refs == {('parse', 'snapshot', snapshot_uri, 8), ('parse', 'failure_artifact', failure_uri, 7)}
+        assert 'owner_token' not in facts.model_dump_json() and 'lease_token' not in facts.model_dump_json()
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            for table in tables:
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
 async def test_independent_inventory_cli_publishes_private_facts_without_provider_or_restore(inventory_harness, tmp_path):
     from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 
@@ -440,7 +473,8 @@ async def test_database_inventory_object_union_reuses_digest_and_dedup_contracts
 @pytest.mark.asyncio
 async def test_database_inventory_object_writer_consumes_api_document_assets_including_empty(tmp_path):
     from src.runtime.framework_database_backup_inventory import (
-        FrameworkApiDocumentAssetReference, FrameworkDatabaseBackupInventory, backup_database_inventory_objects,
+        FrameworkApiDocumentAssetReference, FrameworkDatabaseBackupInventory, FrameworkDocumentOperationObjectReference,
+        backup_database_inventory_objects,
     )
 
     content = b''
@@ -451,12 +485,15 @@ async def test_database_inventory_object_writer_consumes_api_document_assets_inc
         tool_artifact_references=(), api_document_references=(FrameworkApiDocumentAssetReference(
             asset_id='asset-empty', document_id='document', version_id=None, kind='original', filename='empty.bin',
             content_type='application/octet-stream', storage_uri=uri, sha256=hashlib.sha256(content).hexdigest(),
-            size_bytes=0, reason='test'),))
+        size_bytes=0, reason='test'),), document_operation_references=(FrameworkDocumentOperationObjectReference(
+            operation='parse', source_kind='snapshot', source_id='snapshot', storage_uri='rustfs://owned/parse/result',
+            sha256=hashlib.sha256(b'parse').hexdigest(), size_bytes=5),))
 
     class Storage:
         async def read_object_uri(self, target):
-            assert target == uri
-            return {'content': content, 'content_type': 'application/octet-stream'}
+            assert target in {uri, 'rustfs://owned/parse/result'}
+            raw = content if target == uri else b'parse'
+            return {'content': raw, 'content_type': 'application/octet-stream'}
 
     reference = await backup_database_inventory_objects(Storage(), facts, tmp_path / 'api.zip', bucket_name='owned')
-    assert reference.schema_version == 2 and reference.object_count == 1
+    assert reference.schema_version == 2 and reference.object_count == 2
