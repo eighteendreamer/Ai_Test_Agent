@@ -292,3 +292,37 @@ async def test_runner_backup_cli_dumps_and_restores_files(tmp_path):
         assert recovered.entries() == entries
     finally:
         recovered.close()
+
+
+@pytest.mark.asyncio
+async def test_runner_backup_restores_present_local_artifact_to_frozen_path(tmp_path):
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+    from src.runtime.framework_runner_backup import backup_runner_files, restore_runner_files
+
+    state = tmp_path / "runner_state.json"
+    source = tmp_path / "artifacts" / "runner-evidence.log"
+    source.parent.mkdir()
+    content = b"runner local evidence"
+    source.write_bytes(content)
+    state.write_text(json.dumps({"schema_version": 1, "artifacts": [{
+        "artifact_id": "runner-local", "local_path": str(source),
+    }]}), encoding="utf-8")
+    reference = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id="runner-local", uri=str(source),
+        local_path=str(source), status="present", sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content))
+    archive = tmp_path / "runner-with-artifact.zip"
+    backup = await backup_runner_files((("server_state", state),), archive,
+        artifact_references=(reference,))
+    source.unlink()
+    assert await restore_runner_files(archive, backup, tmp_path, artifact_references=(reference,)) == {
+        "created": 2, "existing": 0,
+    }
+    assert source.read_bytes() == content
+
+
+def test_runner_backup_cli_help_exposes_runner_artifact_inventory():
+    observed = subprocess.run([sys.executable, "-m", "src.cli.framework_runner_backup", "dump", "--help"],
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
+    assert observed.returncode == 0
+    assert b"--artifact-inventory" in observed.stdout

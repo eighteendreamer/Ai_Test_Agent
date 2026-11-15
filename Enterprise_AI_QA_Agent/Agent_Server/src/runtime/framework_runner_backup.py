@@ -27,7 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 LOGGER = logging.getLogger(__name__)
 
-_SOURCE_KINDS = ("server_state", "runner_journal")
+_SOURCE_KINDS = ("server_state", "runner_journal", "runner_artifact")
 _SAFE_NAME = re.compile(r"^[^/\\\x00]+$")
 
 
@@ -43,7 +43,8 @@ class RunnerBackupReference(BaseModel):
 class _RunnerBackupFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    source_kind: Literal["server_state", "runner_journal"]
+    source_kind: Literal["server_state", "runner_journal", "runner_artifact"]
+    artifact_id: str | None = Field(default=None, min_length=1)
     source_name: str = Field(min_length=1)
     member_name: str = Field(pattern=r"^files/[0-9]{4}\.bin$")
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -53,6 +54,8 @@ class _RunnerBackupFile(BaseModel):
     def validate_names(self):
         if not _SAFE_NAME.fullmatch(self.source_name) or self.source_name in {".", ".."}:
             raise ValueError("Runner backup source name must be a single safe path component")
+        if (self.source_kind == "runner_artifact") != (self.artifact_id is not None):
+            raise ValueError("Runner artifact archive members require an artifact identity")
         return self
 
 
@@ -150,6 +153,25 @@ def _validate_sources(sources: Sequence[tuple[str, Path]]) -> tuple[tuple[str, P
     return tuple(values)
 
 
+def _validate_artifact_references(references) -> tuple[tuple[str, Path, str], ...]:
+    values = []
+    identities = set()
+    for reference in references:
+        if reference.status != "present" or not reference.local_path:
+            raise ValueError("Runner local artifact must be a complete present observation")
+        if reference.artifact_id in identities:
+            raise ValueError("Runner local artifact identities must be unique")
+        path = Path(reference.local_path).expanduser().resolve()
+        if not _SAFE_NAME.fullmatch(path.name) or path.name in {".", ".."}:
+            raise ValueError("Runner local artifact source name must be a single safe path component")
+        identities.add(reference.artifact_id)
+        if reference.sha256 is None or reference.size_bytes is None:
+            raise ValueError("Runner local artifact must include SHA-256 and size")
+        values.append((reference.artifact_id, path, reference.source_kind,
+            reference.sha256, reference.size_bytes))
+    return tuple(values)
+
+
 def _validate_manifest(archive: zipfile.ZipFile, reference: RunnerBackupReference) -> _RunnerBackupManifest:
     try:
         manifest = _RunnerBackupManifest.model_validate_json(archive.read("manifest.json"))
@@ -173,7 +195,8 @@ def _validate_manifest(archive: zipfile.ZipFile, reference: RunnerBackupReferenc
 
 
 async def backup_runner_files(
-    sources: Sequence[tuple[str, Path]], destination: Path, *, timeout: float = 30.0
+    sources: Sequence[tuple[str, Path]], destination: Path, *, timeout: float = 30.0,
+    artifact_references=(),
 ) -> RunnerBackupReference:
     """Publish JSON bytes and committed SQLite snapshots of explicit sources."""
 
@@ -185,6 +208,7 @@ async def backup_runner_files(
     if not destination.parent.is_dir():
         raise FileNotFoundError("Runner backup destination directory does not exist")
     selected = _validate_sources(sources)
+    artifacts = _validate_artifact_references(artifact_references)
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -205,11 +229,22 @@ async def backup_runner_files(
                         _RunnerBackupFile(
                             source_kind=source_kind,
                             source_name=path.name,
+                            artifact_id=None,
                             member_name=member_name,
                             sha256=digest,
                             size_bytes=size,
                         )
                     )
+                    archive.writestr(member_name, content)
+                for artifact_id, path, _source_kind, expected_digest, expected_size in artifacts:
+                    content, digest, size = await asyncio.to_thread(_read_stable_file, path)
+                    if (digest, size) != (expected_digest, expected_size):
+                        raise ValueError("Runner local artifact source differs from its observed reference")
+                    member_name = f"files/{len(entries):04d}.bin"
+                    entries.append(_RunnerBackupFile(
+                        source_kind="runner_artifact", artifact_id=artifact_id,
+                        source_name=path.name, member_name=member_name,
+                        sha256=digest, size_bytes=size))
                     archive.writestr(member_name, content)
                 manifest = _RunnerBackupManifest(files=tuple(entries))
                 archive.writestr("manifest.json", manifest.model_dump_json())
@@ -247,15 +282,37 @@ def validate_runner_archive(path: Path, reference: RunnerBackupReference) -> _Ru
             return _validate_manifest(archive, reference)
 
 
-def _restore_target(destination_root: Path, item: _RunnerBackupFile) -> Path:
-    target = (destination_root / item.source_kind / item.source_name).resolve()
+def match_runner_archive_artifact_references(manifest: _RunnerBackupManifest, references) -> None:
+    """Bind Runner archive artifact members to frozen inventory identities."""
+    expected = {item.artifact_id: item for item in references if item.status == "present"}
+    actual = {item.artifact_id: item for item in manifest.files if item.source_kind == "runner_artifact"}
+    if set(actual) != set(expected):
+        raise ValueError("Runner archive local artifact inventory differs from database inventory")
+    for artifact_id, item in actual.items():
+        source = expected[artifact_id]
+        if (item.source_name, item.sha256, item.size_bytes) != (
+            Path(source.local_path).name, source.sha256, source.size_bytes):
+            raise ValueError("Runner archive local artifact identity differs from database inventory")
+
+
+def _restore_target(destination_root: Path, item: _RunnerBackupFile, artifact_references=()) -> Path:
+    if item.source_kind == "runner_artifact":
+        references = {reference.artifact_id: reference for reference in artifact_references}
+        reference = references.get(item.artifact_id)
+        if reference is None or reference.status != "present" or not reference.local_path:
+            raise ValueError("Runner artifact restore requires its frozen local reference")
+        target = Path(reference.local_path).expanduser().resolve()
+    else:
+        target = (destination_root / item.source_kind / item.source_name).resolve()
     if destination_root not in target.parents:
         raise ValueError("Runner restore target escapes destination root")
+    if target.name != item.source_name:
+        raise ValueError("Runner artifact source name differs from its archive member")
     return target
 
 
 async def validate_runner_restore_target(
-    path: Path, reference: RunnerBackupReference, destination_root: Path
+    path: Path, reference: RunnerBackupReference, destination_root: Path, *, artifact_references=()
 ) -> None:
     """Check Runner restore targets without creating or replacing files."""
 
@@ -265,7 +322,7 @@ async def validate_runner_restore_target(
     manifest = validate_runner_archive(path, reference)
     with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
         for item in manifest.files:
-            target = _restore_target(destination_root, item)
+            target = _restore_target(destination_root, item, artifact_references)
             if target.exists():
                 content = await asyncio.to_thread(archive.read, item.member_name)
                 if target.read_bytes() != content:
@@ -274,7 +331,7 @@ async def validate_runner_restore_target(
 
 
 async def restore_runner_files(
-    path: Path, reference: RunnerBackupReference, destination_root: Path
+    path: Path, reference: RunnerBackupReference, destination_root: Path, *, artifact_references=()
 ) -> dict[str, int]:
     """Restore Runner files below a caller-owned root without overwriting."""
 
@@ -284,11 +341,12 @@ async def restore_runner_files(
     reference = RunnerBackupReference.model_validate(reference)
     result = {"created": 0, "existing": 0}
     try:
-        await validate_runner_restore_target(path, reference, destination_root)
+        await validate_runner_restore_target(path, reference, destination_root,
+            artifact_references=artifact_references)
         manifest = validate_runner_archive(path, reference)
         with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
             for item in manifest.files:
-                target = _restore_target(destination_root, item)
+                target = _restore_target(destination_root, item, artifact_references)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 content = await asyncio.to_thread(archive.read, item.member_name)
                 if target.exists():

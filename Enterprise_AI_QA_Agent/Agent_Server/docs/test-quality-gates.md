@@ -788,6 +788,16 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 
 该质量门只证明来源字段的冻结、拒绝和受控跨 Turn 消费；不证明真实供应商协议兼容、2.2 独立 Worker 强杀、摘要身份迁移或全量发布。
 
+## Runner local artifact closure (v4 H12 / §395)
+
+Runner JSON/SQLite 中的本地附件引用不能只随 state/journal 字节恢复。database inventory 的
+`runner_artifact_references` 在 `status=present` 且摘要完整时，可由 `framework_runner_backup dump`
+的显式 `--artifact-inventory` 加入同一 ZIP；manifest v2 会要求其与 Runner archive 成对出现。
+archive 成员绑定 artifact_id、basename、SHA/大小，恢复按冻结原 path 写入显式 root；整组 preflight
+先拒绝越界、父路径/目标冲突、重复身份和漂移。目标命令覆盖 `.codex-logs/h12-runner-local-red.xml`
+的真实红测、Runner+manifest消费者和真实 PG/Redis inventory 观察；这不是独立在线 Runner、跨主机
+路径映射或共同停写证明。
+
 ## 外部 Runner 文件归档恢复（v4 H12／§14.3 子集）
 
 `framework_runner_backup` 只接受运维者显式提供的 Runner JSON state 和 SQLite journal 文件。JSON 按打开前后设备/inode/大小/mtime/ctime比较并计算SHA；SQLite 使用只读连接和Python 3.11 `Connection.backup()`生成已提交快照，包含WAL中尚未checkpoint的数据，排除未提交事务，不能以主文件stat稳定代替数据库快照。仅私有副本转换为独立主文件并执行`quick_check`；不改原journal模式、不checkpoint或接管原Runner的`.lock`。SQLite锁等待和备份进度使用默认30秒上限，库调用可显式提供正的有限`timeout`。ZIP的schema保持1，manifest只保存来源类别、文件名、成员名、快照SHA/大小，不保存绝对源路径；发布使用同目录临时文件和硬链接。恢复先校验归档整体和每个成员，再写入调用者指定根目录下的 `server_state/` 或 `runner_journal/`，同字节目标可重放，冲突目标拒绝且不覆盖。

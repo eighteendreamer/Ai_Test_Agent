@@ -26,7 +26,9 @@ from src.runtime.framework_consistent_backup import (
 from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 from src.runtime.framework_mysql_backup import MySQLBackupReference
 from src.runtime.framework_object_backup import ObjectBackupReference, validate_framework_object_archive
-from src.runtime.framework_runner_backup import RunnerBackupReference, validate_runner_archive
+from src.runtime.framework_runner_backup import (
+    RunnerBackupReference, match_runner_archive_artifact_references, validate_runner_archive,
+)
 from src.runtime.framework_local_file_backup import (
     LocalFileBackupReference, match_local_file_archive_references, validate_local_file_archive,
 )
@@ -133,6 +135,8 @@ class FrameworkBackupManifest(BaseModel):
             raise BackupManifestError("Database inventory does not contain the selected checkpoint scope")
         if any(item.status == "present" for item in facts.local_file_references) and self.local_file_archive is None:
             raise BackupManifestError("Manifest requires a local file archive for present inventory files")
+        if any(item.status == "present" for item in facts.runner_artifact_references) and self.runner_archive is None:
+            raise BackupManifestError("Manifest requires a Runner archive for present Runner local artifacts")
         bindings = [binding for binding in facts.runtime_bindings if binding.fingerprint == self.closure.binding_fingerprint
             and binding.thread_id == self.closure.thread_id and binding.session_id == self.closure.session_id]
         scopes = [scope for scope in facts.checkpoint_scopes if scope.thread_id == self.closure.thread_id
@@ -244,10 +248,13 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
                 origin = "closure" if label == "model" else "inventory"
                 raise BackupManifestError(f"Object archive {label} bytes differ from {origin} reference")
     if manifest.runner_archive is not None:
-        validate_runner_archive(
+        runner_manifest = validate_runner_archive(
             local_file(manifest.runner_archive_file, "Runner archive"),
             manifest.runner_archive,
         )
+        if manifest.database_inventory is not None:
+            match_runner_archive_artifact_references(
+                runner_manifest, manifest.database_inventory.runner_artifact_references)
     if manifest.local_file_archive is not None:
         local_manifest = validate_local_file_archive(
             local_file(manifest.local_file_archive_file, "Local file archive"),

@@ -98,6 +98,32 @@ async def test_v2_manifest_requires_local_archive_for_present_inventory_files(tm
 
 
 @pytest.mark.asyncio
+async def test_v2_manifest_binds_runner_local_artifact_archive_to_inventory(tmp_path):
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+    from src.runtime.framework_runner_backup import backup_runner_files
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+
+    _, manifest = await manifest_files(tmp_path)
+    state = tmp_path / "runner_state.json"
+    source = tmp_path / "runner-evidence.log"
+    content = b"runner evidence"
+    source.write_bytes(content)
+    state.write_text("{}", encoding="utf-8")
+    runner = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id="runner-local", uri=str(source),
+        local_path=str(source), status="present", sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content))
+    facts = manifest.database_inventory.model_copy(update={"runner_artifact_references": (runner,)})
+    runner_archive = await backup_runner_files((("server_state", state),), tmp_path / "runner.zip",
+        artifact_references=(runner,))
+    payload = manifest.model_dump(mode="json")
+    payload.update(database_inventory=facts.model_dump(mode="json"),
+        database_inventory_sha256=hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest(),
+        runner_archive=runner_archive.model_dump(mode="json"), runner_archive_file="runner.zip")
+    assert FrameworkBackupManifest.model_validate(payload).runner_archive == runner_archive
+
+
+@pytest.mark.asyncio
 async def test_v2_restore_keeps_original_local_artifact_download_path(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient

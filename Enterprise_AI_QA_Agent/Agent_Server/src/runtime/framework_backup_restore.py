@@ -87,6 +87,10 @@ async def restore_backup_manifest(
     local_originals = (
         manifest.database_inventory.local_file_references if manifest.database_inventory is not None else None
     )
+    runner_originals = (
+        tuple(item for item in manifest.database_inventory.runner_artifact_references if item.status == "present")
+        if manifest.database_inventory is not None else ()
+    )
 
     stages: dict[str, Any] = {}
     stage = "preflight.postgres"
@@ -106,7 +110,8 @@ async def restore_backup_manifest(
         if manifest.runner_archive is not None:
             stage = "preflight.runner"
             await validate_runner_restore_target(
-                archives["runner"], manifest.runner_archive, runner_destination_root
+                archives["runner"], manifest.runner_archive, runner_destination_root,
+                artifact_references=runner_originals,
             )
         if manifest.local_file_archive is not None:
             stage = "preflight.local_files"
@@ -155,7 +160,8 @@ async def restore_backup_manifest(
         if manifest.runner_archive is not None:
             stage = "runner"
             stages[stage] = await restore_runner_files(
-                archives["runner"], manifest.runner_archive, runner_destination_root
+                archives["runner"], manifest.runner_archive, runner_destination_root,
+                artifact_references=runner_originals,
             )
         if manifest.local_file_archive is not None:
             stage = "local_files"

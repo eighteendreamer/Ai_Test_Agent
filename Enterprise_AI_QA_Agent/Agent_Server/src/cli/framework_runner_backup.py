@@ -13,6 +13,7 @@ from src.runtime.framework_runner_backup import (
     backup_runner_files,
     restore_runner_files,
 )
+from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 
 
 async def execute(args):
@@ -25,7 +26,14 @@ async def execute(args):
             raise FileNotFoundError("Runner backup output directory does not exist")
         sources = [("server_state", path) for path in (args.state or ())]
         sources.extend(("runner_journal", path) for path in (args.journal or ()))
-        reference = await backup_runner_files(sources, args.archive)
+        artifact_references = ()
+        if getattr(args, "artifact_inventory", None) is not None:
+            inventory = FrameworkDatabaseBackupInventory.model_validate_json(
+                args.artifact_inventory.read_text(encoding="utf-8-sig"))
+            artifact_references = tuple(item for item in inventory.runner_artifact_references
+                if item.status == "present")
+        reference = await backup_runner_files(sources, args.archive,
+            artifact_references=artifact_references)
         with args.reference.open("x", encoding="utf-8") as stream:
             stream.write(reference.model_dump_json(indent=2))
         return reference.model_dump(mode="json")
@@ -50,6 +58,8 @@ def main():
         help="Explicit Runner SQLite journal; may be repeated")
     dump.add_argument("--archive", type=Path, required=True, help="New private Runner ZIP archive")
     dump.add_argument("--reference", type=Path, required=True, help="New archive integrity reference JSON")
+    dump.add_argument("--artifact-inventory", type=Path,
+        help="Optional database inventory JSON; archives its present Runner local artifacts")
     restore = commands.add_parser("restore", help="Restore Runner files below a caller-owned root")
     restore.add_argument("--archive", type=Path, required=True, help="Runner ZIP archive")
     restore.add_argument("--reference", type=Path, required=True, help="Archive integrity reference JSON")

@@ -2784,6 +2784,17 @@ WAL是数据库事实的一部分，不能只复制主文件或用stat稳定证�
 冻结保留期和目标映射，再完成历史审批及双制品恢复演练。当前真实五类介质测试的模型与工具是受控样本，
 不代表真实供应商／领域Runner或E4通过。
 
+## Runner local artifact closure (v4 H12 / §395)
+
+Runner state/journal 中的 `FrameworkRunnerArtifactReference` 也属于恢复闭包：当显式 local root
+观察为 `present` 且 SHA/大小完整时，维护者可用 `framework_runner_backup dump --artifact-inventory`
+把引用的本地字节加入同一 Runner ZIP。成员只保存安全文件名、artifact_id、SHA/大小，不保存绝对路径；
+manifest v2 若 inventory 含 present Runner local artifact，必须同时绑定 Runner archive。
+恢复 preflight/写入复用 inventory 冻结原 path，要求 `--runner-destination-root` 覆盖该路径，
+并按 artifact_id 绑定 archive 成员；无完整引用、重复身份、basename/摘要漂移或父路径冲突均在写入前拒绝。
+没有 inventory 的旧 state/journal archive 行为保持不变。该路径仍是维护侧闭包，不改变在线 Runner
+状态切换、未知执行查询或重派权限，也不提供跨主机 rebase。
+
 ## 本地 ToolArtifact 原路径恢复（§392）
 
 带 database inventory 的 manifest 使用冻结的 `local_file_references` 绑定 ZIP 中每个 artifact 的

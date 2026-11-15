@@ -17809,3 +17809,48 @@ EVAL1.365857秒，分别保留在本次tmp目录的`renew-delay-evidence.json`�
 拟仅提交本节与上述4份产品/测试和2份契约共7文件，标题`【fix】精确区分续租等待与调用耗时`，实际commit id在交付报告中给出。
 原v3草稿/私有日志继续排除，不推送/建PR。P0旧失租首因仍未确定，依赖其完整契约的新增终态权限不开放；
 完整v4目标继续active，下一步按实际依赖继续生产者/资源边界，在有分类的自然失败现场优先收敛根因，不能无目的重复同一绿测。
+
+## 395. H12／v4 §14.3、C/F：Runner 本地附件引用进入统一归档与恢复映射（2026-11-15）
+
+从§394提交`d84d2b792`继续。当前工作区只保留原v3草稿与私有日志；本轮范围是既有 Runner archive、database inventory、manifest verifier/restore、
+Runner CLI、相关测试与两份契约，不改在线 Runner、执行权限、生产路由或租约。
+
+### 真实缺口与TDD
+
+已查证`framework_database_backup_inventory`能从显式 Runner JSON/SQLite 观察出 `FrameworkRunnerArtifactReference`，包括 present local_path、SHA/大小，
+但`framework_runner_backup`原来只归档 `server_state`/`runner_journal` 两类文件；恢复 state/journal 后被引用的本地附件仍不在目标，CompatibilityRunnerService
+的原路径内容端口会继续报告文件不可用。这是引用闭包缺失，不是普通 Runner journal 字节恢复问题。
+
+先加入真实 state JSON、local artifact、冻结摘要和原 archive/restore 调用的红测 `.codex-logs/h12-runner-local-red.xml`：
+**1 failed／4.47秒**，旧函数拒绝 `artifact_references` 参数；未削弱原 Runner WAL/未知执行断言。
+
+采用方式：复用同一 Runner ZIP 与 atomic/no-overwrite/preflight，新增 `runner_artifact` 成员；manifest 只保存 artifact_id、安全 basename、SHA/大小，
+不保存绝对路径。带 database inventory 的 manifest 要求 present Runner local refs 有 Runner archive；restore 根据冻结原 path 映射，且仍要求显式 root 覆盖路径。
+无 inventory 的历史 state/journal archive 保持原 staging 目标。CLI 显式增加 `--artifact-inventory`，只消费其中完整 present refs；不自动扫描 Runner 目录，
+不从不可信 URI 扩大 bucket/root 白名单。
+
+### 实现与验证
+
+新增 archive 成员 identity 校验、local reference digest/size 重核、runner archive 与 inventory matcher、manifest verifier 门、统一 restore preflight/实际写入参数。
+`tests/test_framework_database_manifest.py`新增 v2 manifest 绑定测试，验证漏 archive 会被完整性门挡住；Runner CLI帮助增加显式参数。
+
+最终定向命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_runner_backup.py tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py -q -rs --tb=short --basetemp=.codex-logs/h12-runner-local-consumers --junitxml=.codex-logs/h12-runner-local-consumers.xml
+# 95 passed，16 skipped，25.45秒；skip均为既有 live PG/Redis/RustFS 环境门
+```
+
+真实 Runner inventory 子样本与 Runner 模块：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_framework_database_backup_inventory.py::test_runner_artifact_references_read_json_state_and_sqlite_journal_without_private_bodies' tests/test_framework_runner_backup.py -q -rs --tb=short --basetemp=.codex-logs/h12-runner-local-live --junitxml=.codex-logs/h12-runner-local-live.xml
+# 12 passed，16.11秒，无skip
+```
+
+`compileall -q src tests`、`pip check`、diff-check通过；ruff/mypy未安装。真实 PG/Redis inventory 观察不写共享业务资源，Runner 状态/SQLite 和 local artifact 均为测试目录。
+完整跨存储共同停写、在线独立 Runner、跨主机路径 rebase、保留期、双制品E4及P0首因仍未完成。
+
+映射：v4 H12／§14.3、C/F → §395 → Runner artifact reference reader、统一 archive/manifest matcher、原路径恢复、CLI显式 inventory 参数与95/12项回归 →
+**Runner 本地附件闭包与冻结路径恢复已验证**。拟提交本节与5个源码/测试/CLI及两份契约，标题`【feat】归档并恢复Runner本地附件闭包`；goal继续active，整体余量仍粗估4–8周有效开发/验收。
