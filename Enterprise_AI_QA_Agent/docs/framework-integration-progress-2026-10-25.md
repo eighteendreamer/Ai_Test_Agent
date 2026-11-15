@@ -18462,4 +18462,4 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 
 `compileall -q src tests`、`pip check`、`git diff --check` 通过。该步只证明联合只读身份门及其兼容消费者；不证明真实部署已双安装依赖、信号排空、灰度窗口、回滚条件、保留期或生产路由可切换。P0 首因、H12 真实共同停写来源、F/E4 部署验收和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 F／H12 前置、§14.1、§14.3、§17.2 → §417 → `framework_deployment_preflight` runtime/CLI、独立 release 目录正例、旧 manifest 负例、99 项受影响回归 → 红1、3绿、99绿 → **release 与有停写证据的恢复点具备同一只读发布门，生产 E4 仍待部署条件** → commit 待本轮提交。
+映射：v4 F／H12 前置、§14.1、§14.3、§17.2 → §417 → `framework_deployment_preflight` runtime/CLI、独立 release 目录正例、旧 manifest 负例、99 项受影响回归 → 红1、3绿、99绿 → **release 与有停写证据的恢复点具备同一只读发布门，生产 E4 仍待部署条件** → commit `5e2c549d2`。
