@@ -52,6 +52,7 @@ async def restore_backup_manifest(
     runner_artifact_destinations=None,
     local_file_destination_root: Path | None = None,
     local_artifact_destinations=None,
+    require_quiescence: bool = False,
     timeout: int = 120,
 ) -> dict[str, Any]:
     """Restore all stores declared by one verified manifest.
@@ -67,6 +68,8 @@ async def restore_backup_manifest(
 
     path = Path(manifest_path)
     manifest = verify_backup_manifest(path)
+    if require_quiescence and manifest.schema_version != 3:
+        raise ValueError("Manifest lacks schema v3 producer quiescence evidence")
     if manifest.object_archive is not None and object_storage is None:
         raise ValueError("Manifest contains external objects but no object storage was provided")
     if manifest.runner_archive is not None and runner_destination_root is None:

@@ -242,6 +242,58 @@ async def test_restore_manifest_verifies_then_restores_all_stores_in_order(monke
 
 
 @pytest.mark.asyncio
+async def test_restore_manifest_require_quiescence_rejects_legacy_before_target_access(monkeypatch, tmp_path):
+    from src.runtime import framework_backup_restore as restore
+
+    manifest_path, _ = await _manifest_files(tmp_path, external=False)
+    monkeypatch.setattr(restore, "validate_postgres_restore_target",
+        lambda *args, **kwargs: pytest.fail("quiescence gate must run before target access"))
+    with pytest.raises(ValueError, match="quiescence"):
+        await restore.restore_backup_manifest(
+            object(), manifest_path, redis_client=object(), mysql_client_options="private.cnf",
+            require_quiescence=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_restore_manifest_require_quiescence_allows_verified_v3(monkeypatch, tmp_path):
+    from src.runtime import framework_backup_restore as restore
+    from src.runtime.framework_backup_manifest import (
+        FrameworkBackupManifest, FrameworkBackupQuiescenceEvidence, write_backup_manifest,
+    )
+
+    legacy_path, legacy = await _manifest_files(tmp_path, external=False)
+    evidence_path = tmp_path / "quiescence.json"
+    evidence_path.write_text(FrameworkBackupQuiescenceEvidence(
+        evidence_id="restore-probe", observed_at=datetime.now(timezone.utc),
+        components=("postgres", "mysql", "redis"), method="deployment_probe",
+    ).model_dump_json(indent=2), encoding="utf-8")
+    v3 = FrameworkBackupManifest.model_validate({**legacy.model_dump(),
+        "schema_version": 3, "quiescence_evidence_file": evidence_path.name,
+        "quiescence_evidence_sha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest()})
+    manifest_path = tmp_path / "v3-manifest.json"
+    write_backup_manifest(manifest_path, v3)
+    assert legacy_path.exists()
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "validate_mysql_restore_target", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "restore_mysql_tables", lambda *args, **kwargs: None)
+    async def validate_redis(*args, **kwargs):
+        return None
+    monkeypatch.setattr(restore, "validate_redis_restore_target", validate_redis)
+    monkeypatch.setattr(restore, "restore_redis_keys", lambda *args, **kwargs: _empty_restore())
+    result = await restore.restore_backup_manifest(
+        object(), manifest_path, redis_client=object(), mysql_client_options="private.cnf",
+        require_quiescence=True,
+    )
+    assert result["manifest_id"] == v3.manifest_id
+
+
+async def _empty_restore():
+    return {"created": 0, "expired": 0, "absent": 0}
+
+
+@pytest.mark.asyncio
 async def test_restore_manifest_restores_runner_files_after_all_preflights(monkeypatch, tmp_path):
     from src.runtime import framework_backup_restore as restore
 

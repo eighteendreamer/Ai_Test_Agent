@@ -76,6 +76,7 @@ async def execute(args):
             local_file_destination_root=getattr(args, "local_file_destination_root", None),
             local_artifact_destinations=_local_artifact_destinations(
                 getattr(args, "local_artifact_destinations", None)),
+            require_quiescence=getattr(args, "require_quiescence", False),
             timeout=args.timeout,
         )
     finally:
@@ -92,6 +93,8 @@ def main():
         help="Private option file readable by the native MySQL client")
     parser.add_argument("--redis-database", type=int, required=True,
         help="Redis database; must equal the configured Redis URL database")
+    parser.add_argument("--require-quiescence", action="store_true",
+        help="Fail unless the manifest carries verified schema v3 quiescence evidence")
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--runner-destination-root", type=Path,
         help="Existing root for manifest-declared Runner state/journal files")

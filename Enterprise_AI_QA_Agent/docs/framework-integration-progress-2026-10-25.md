@@ -18427,3 +18427,20 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 另外执行 `compileall -q src tests`、`pip check`、`git diff --check` 均通过。当前证据证明 v3 sidecar 的完整性／范围门和旧恢复路径兼容；不证明 sidecar 内容本身来自真实生产控制面，不证明部署已共同停写、信号排空、保留清理、灰度回滚或 P0 首因。P0、H12 部署共同停写／保留期、F/E4 生产验收和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 H12／F 前置、§14.3、§17.2 → §415 → `framework_backup_manifest` v3 sidecar、verify CLI gate、manifest writer 与 69 项本地回归、2 项真实五介质消费者 → 红1、69 绿、真实2绿 → **共同停写证据具备可绑定的只读契约，部署执行与证据来源仍待环境验收** → commit 待本轮提交。
+
+## 416. H12／F 前置、v4 §14.3、§17.2：恢复入口显式要求共同停写证据（2026-11-16）
+
+承接§415。仅在 verifier CLI 上要求 v3 evidence 仍允许实际 restore 调用方忘记门控；这会让“旧 manifest 可恢复”与“部署验收允许恢复”混在同一个默认入口。本轮沿同一 `verify_backup_manifest` 唯一校验链增加 `restore_backup_manifest(..., require_quiescence=True)` 和 restore CLI `--require-quiescence`，先完成完整 manifest/sidecar 校验，再决定是否进入任何目标 preflight；不新增恢复分支，不改变默认兼容行为。
+
+### TDD 与验证
+
+先加入旧 v1 manifest 的 restore gate 红测，旧函数 **TypeError：unexpected keyword argument `require_quiescence`**；最小接线后旧 manifest 在 PostgreSQL target 访问前以 quiescence 缺失拒绝，v3 sidecar 正例可继续进入原有 preflight/restore 顺序。CLI 单测同步检查新显式参数且兼容原调用者未提供字段。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_database_manifest.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-restore-gate
+# 43 passed／14.43秒／无 failure、error、skip
+```
+
+针对 gate 的正／负例为 `2 passed`；`compileall` 通过。实际五介质恢复消费者已在 §415 的当前源码中通过，未因该可选参数重跑服务；本步不证明生产恢复授权、共同停写来源、备份保留或回滚演练。P0、H12 部署环境、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 H12／F 前置、§14.3、§17.2 → §416 → `framework_backup_restore` 可选 gate、restore CLI 参数、旧/新 manifest 恢复测试 → 红1、43 绿、gate 正负2绿 → **部署调用方拥有显式共同停写证据门，默认兼容恢复仍保留；生产验收仍待环境条件** → commit 待本轮提交。

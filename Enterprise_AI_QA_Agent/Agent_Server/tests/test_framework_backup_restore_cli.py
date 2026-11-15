@@ -30,6 +30,7 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
             b"--runner-artifact-destinations",
             b"--local-file-destination-root",
             b"--local-artifact-destinations",
+            b"--require-quiescence",
         )
     )
 
