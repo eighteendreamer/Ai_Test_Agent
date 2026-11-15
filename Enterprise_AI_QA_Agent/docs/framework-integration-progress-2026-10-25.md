@@ -17171,3 +17171,16 @@ TDD先补三类纯领域inventory（API/operation/generation）×四种reference
 ### §376 提交闭环
 
 本轮十份相关代码／测试／契约／记录文件已提交`916d94ebc`（`【feat】统一领域对象备份投影与CLI预检`）。提交前精确暂存、`git diff --cached --check`和逐文件LF规范化字节核对通过；原v3草稿与私有`.codex-logs/`未暂存。207项完整维护回归和正式1项XML、三类真实RustFS CLI证据、两次审计修正及最终对象/数据库/Redis清理证据保留在私有日志，不覆盖历史红测。完整goal继续active。
+
+
+## 377. H12／v4 §14.3、C/F：显式多 bucket 领域对象归档白名单（2026-11-15）
+
+从§376的`916d94ebc`继续。本轮正式样本已经证明API原件在`upload-safe`、模型对象在formal bucket；原数据库对象writer只有单`bucket_name`，因此无法覆盖完整API资产闭包。采用显式`bucket_names`白名单：默认仍沿主bucket，跨bucket必须由CLI重复`--bucket`或调用者显式传入，writer与ToolArtifact resolver共用解析；URI不在白名单、bucket名重复/非法时在任何对象读取和ZIP发布前拒绝。没有自动扫描bucket、没有把配置中的safe/quarantine bucket隐式加入、没有扩大运行时权限。
+
+TDD首轮把主bucket模型/`upload-safe` API URI写入真实inventory；HEAD代码拒绝单bucket后，`bucket_names`参数不存在，`.codex-logs/h12-multibucket-red.xml` **1 failed／13.41秒**，根因是旧契约无法接收多bucket白名单。实现后单元writer、CLI预检和真实RustFS `upload-safe`独立CLI往返`.codex-logs/h12-multibucket-target.xml` **3 passed／15.88秒**：旧单bucket仍零对象读/零ZIP，显式两bucket完成归档与恢复，真实URI内容逐字节一致。
+
+当前受影响组使用Agent Python、PG/Redis DB2、RustFS 127.0.0.1:9000和原bigdata-major native客户端，实际`tests/test_framework_consistent_backup.py tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_object_backup.py tests/test_framework_backup_manifest.py tests/test_framework_mysql_backup.py`为 **162 passed／123.11秒／exit0**；并发MySQL native table负例单独重跑`.codex-logs/h12-multibucket-mysql-race.xml` **1 passed／9.23秒**。同一完整17模块组曾得到 **210 passed、1 teardown error／290.34秒**，唯一错误发生在既有`mysql_pair` fixture清理断言（测试本体通过，清理窗口见`PROCESSLIST`有1连接，随后只读检查两UUID测试库均无活动连接）；保留该XML，不把它算完整绿。多bucket变更涉及的162项和独立竞态已重新通过。
+
+随后按当前源码重跑正式`mysql_redis_database_restore`，`.codex-logs/h12-multibucket-formal.xml` **1 passed／564.76秒／exit0，无skip/error**；原messages/native终态、5次模型请求、4条completed ledger、16个模型对象、POST/GET/DELETE各一次、终态重投零新增断言继续通过。该正式恢复样本仍无operation/generation/local对象引用，不能扩大为这些来源的正式Worker端到端验收。`compileall -q src tests`、`pip check`为`No broken requirements found`、`git diff --check`通过；ruff/mypy未安装。
+
+映射：v4 H12／§14.3、C/F → §377 → 多bucket白名单、CLI输出预检、writer/resolver/manifest跨层同步、真实upload-safe对象往返、受影响回归和正式恢复 → 红1、目标3绿、受影响162绿、竞态1绿、正式1绿；当前可提交。剩余为真实本地/Runner JSON/SQLite归档、未落库上传、全领域共享闭包、共同停写/sequence/DDL/保留期/E4、P0三秒根因、其它正式参数、真实供应商/安全压测和完整v4。整体goal继续active，仍粗估4–8周有效开发/验收，外部授权/环境等待另计。
