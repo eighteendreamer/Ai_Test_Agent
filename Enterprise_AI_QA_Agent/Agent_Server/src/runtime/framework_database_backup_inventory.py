@@ -58,6 +58,14 @@ def _resource_activity_captured(table_presence: Mapping[str, bool], label: str) 
     return bool(table_presence.get(label, False))
 
 
+def _memory_activity_captured(table_presence: Mapping[str, bool]) -> bool:
+    """Require the Memory source and every derived journal for full coverage."""
+
+    return all(bool(table_presence.get(label, False)) for label in (
+        "memory", "memory_embedding_operations", "memory_vector_replicas",
+        "memory_vector_queries", "memory_vector_repairs"))
+
+
 class FrameworkCheckpointBlobInventory(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     channel: str
@@ -1030,7 +1038,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         runner_reconciliation_references=capture_runner_reconciliation_references(
             state_paths=runner_state_paths, journal_paths=runner_journal_paths))
     inventory = inventory.model_copy(update={
-        "memory_activity_captured": all(presence[label] for label, *_ in memory_journals),
+        "memory_activity_captured": _memory_activity_captured(presence),
         "memory_references": tuple(memory_references),
     })
     inventory = inventory.model_copy(update={

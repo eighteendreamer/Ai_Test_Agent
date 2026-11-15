@@ -18779,3 +18779,32 @@ git diff --check
 该修复证明当前 inventory 的缺表事实不会因兼容字段省略而绕过 retention gate；历史无 presence 字段的 inventory 仍保留兼容读取。未证明真实生产保留期限、共同停写、外部 Memory/Redis 终态、E4 回滚或 P0 首因。H12、A3、P0、A2/B/C/D/E/F 继续 active。
 
 映射：v4 H12／A3 前置、§14.3、§17.2 → §428 → retention presence-aware audit、当前缺表红测、88项回归/1 skip、静态检查 → 红1、修复1绿、88绿/1 skip → **retention gate 不再误放行当前缺失 Memory/资源事实，生产验收仍待** → commit `c14704cd7`（代码与测试）；本映射修正另见后续 docs commit。
+
+## 429. A3／H12 前置、v4 §10.1、§14.3：Memory activity 必须包含源表（2026-11-16）
+
+承接§427–§428。复核四类 Memory journal 的采集标记发现，`memory_activity_captured` 只对 `memory_embedding_operations`、`memory_vector_replicas`、`memory_vector_queries`、`memory_vector_repairs` 求全；若源 `memory` 表缺失但四个派生表残留，inventory 仍可能伪报 Memory 活动已完整采集。A3 的派生对账必须绑定源 Memory 行身份，不能只凭 journal 表存在。
+
+新增 `_memory_activity_captured()`，要求 Memory 主表和四类派生 journal 全部在 `table_presence` 中为 true；不改变历史 inventory 兼容读取，也不把派生 journal 当作源数据替代。
+
+### TDD 与验证
+
+先加入“源表缺失、四类 journal 存在”的红测，旧实现缺少 helper 直接 **1 failed（ImportError）**；最小修复后目标通过：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py::test_memory_activity_capture_requires_source_and_all_derived_tables -q --tb=short
+# 1 passed／6.22秒
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-memory-source-presence
+# 84 passed，1 skipped／29.77秒；唯一 skip 为既有授权 RustFS
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 均通过；pip check 输出 No broken requirements found
+```
+
+该步证明 Memory retention activity 只有在源表和全部四类派生 journal 同时存在时才可标记完整；源表缺失不会被残留 journal 掩盖。未证明真实 Memory/Redis 外部终态、生产保留期限、共同停写、E4 回滚或 P0 首因。A3、H12、P0、A2/B/C/D/E/F 继续 active。
+
+映射：v4 A3／H12 前置、§10.1、§14.3 → §429 → Memory source-aware activity helper、源表缺失红测、84项回归/1 skip、静态检查 → 红1、目标1绿、84绿/1 skip → **Memory retention 完整性绑定源表，外部对账与完整 A3/E4 仍待** → 待提交。

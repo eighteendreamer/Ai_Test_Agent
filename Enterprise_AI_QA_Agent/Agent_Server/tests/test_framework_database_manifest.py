@@ -182,6 +182,25 @@ def test_task_activity_capture_flag_requires_the_task_table():
     assert _task_activity_captured({"agent_task": False}) is False
 
 
+def test_memory_activity_capture_requires_source_and_all_derived_tables():
+    from src.runtime.framework_database_backup_inventory import _memory_activity_captured
+
+    assert _memory_activity_captured({
+        "memory": True,
+        "memory_embedding_operations": True,
+        "memory_vector_replicas": True,
+        "memory_vector_queries": True,
+        "memory_vector_repairs": True,
+    }) is True
+    assert _memory_activity_captured({
+        "memory": False,
+        "memory_embedding_operations": True,
+        "memory_vector_replicas": True,
+        "memory_vector_queries": True,
+        "memory_vector_repairs": True,
+    }) is False
+
+
 def test_approval_retention_reference_contains_no_decision_payload():
     from src.runtime.framework_database_backup_inventory import FrameworkApprovalRetentionReference
 
