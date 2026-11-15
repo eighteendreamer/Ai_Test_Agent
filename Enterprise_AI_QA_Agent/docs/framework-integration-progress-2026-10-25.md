@@ -17166,3 +17166,8 @@ TDD先补三类纯领域inventory（API/operation/generation）×四种reference
 正式过程中只读观测可用物理内存曾约0.23GiB；专用五秒采样124条，窗口最低182.67MiB/最高4580.39MiB，未施加压力或关闭其它应用，日志无resource_lease_renew_lost。该正式用例用20秒lease，不能用其绿色给原三秒P0失败定因。pytest、所有fixture子进程和sampler句柄均终态，原两容器ID/运行状态未变。七份受测源码/测试SHA在完整组、正式组和最终审计时相同；`compileall -q src tests`、`pip check`（No broken requirements found）、`git diff --check`通过；实际探测ruff/mypy均未安装、未运行。两份契约同步共享投影及证据范围。
 
 映射：v4 H12／§14.3、C/F → §376 → 原模块纯投影、CLI输出预检、writer/manifest/正式helper消费者、三类正负例与真实独立CLI、两份契约 → 红12/原正3、目标53绿、真实与摘要9绿、最终207绿＋正式1绿、字节/精确资源审计 → 领域对象投影遗漏/输出预检缺陷已验证，拟仅提交本轮十份相关文件。下一出口是显式多bucket归档、真实本地/Runner JSON/SQLite归档、未落库上传、全领域共享闭包及共同停写/保留期/E4；P0三秒首因、其余正式参数、全前后端、真实供应商/安全压测和完整v4仍待。全系统goal继续active，整体仍粗估4–8周有效开发/验收，外部授权与环境等待另计；无生产路由、付费调用、依赖升级、推送或PR。
+
+
+### §376 提交闭环
+
+本轮十份相关代码／测试／契约／记录文件已提交`916d94ebc`（`【feat】统一领域对象备份投影与CLI预检`）。提交前精确暂存、`git diff --cached --check`和逐文件LF规范化字节核对通过；原v3草稿与私有`.codex-logs/`未暂存。207项完整维护回归和正式1项XML、三类真实RustFS CLI证据、两次审计修正及最终对象/数据库/Redis清理证据保留在私有日志，不覆盖历史红测。完整goal继续active。
