@@ -18463,3 +18463,18 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 `compileall -q src tests`、`pip check`、`git diff --check` 通过。该步只证明联合只读身份门及其兼容消费者；不证明真实部署已双安装依赖、信号排空、灰度窗口、回滚条件、保留期或生产路由可切换。P0 首因、H12 真实共同停写来源、F/E4 部署验收和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 F／H12 前置、§14.1、§14.3、§17.2 → §417 → `framework_deployment_preflight` runtime/CLI、独立 release 目录正例、旧 manifest 负例、99 项受影响回归 → 红1、3绿、99绿 → **release 与有停写证据的恢复点具备同一只读发布门，生产 E4 仍待部署条件** → commit `5e2c549d2`。
+
+## 418. F／H12 前置、v4 §14.1、§14.2、§17.2：联合 preflight 后完整发布基线复验的路径限制（2026-11-16）
+
+承接§417。为确认只读联合 preflight 没有改变 release archive、binding、startup、Worker 或 v2 contract，按§411同一集合复验。长 basetemp 首轮到 `510 passed` 后有 2 failed；两项均是 `restore_release()` 在 Windows `WinError 206` 创建 `SKILLS/input-validation-security-testing/references` 目录，路径包含 `.codex-logs/f-release-baseline-after-preflight/...`，尚未触达 preflight 或制品内容校验。该失败是测试临时路径限制，不修改生产路径策略。
+
+将相同两个失败样本置于短 basetemp 后定向复跑：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_binding.py::test_current_source_release_archives_the_actual_stage_material_schemas tests/test_framework_release_binding.py::test_previous_source_without_material_inventory_keeps_its_original_release_definitions -q -rs --tb=short --basetemp=.codex-logs/fb-short
+# 2 passed／37.34秒／无 failure、error、skip
+```
+
+因此本轮不把长路径首轮计为完整基线绿色，也不把两个短路径定向绿扩大为 511 项全量证明；§411 的短 basetemp 全量 `511 passed/37 skipped` 仍是上一份已记录基线。联合 preflight 本身及其99项受影响回归已在§417验证，F/E4生产双依赖、排空、灰度回滚、H12共同停写来源、P0首因和完整A2/A3/B/C/D/E/F继续 active。
+
+映射：v4 F／H12 前置、§14.1、§14.2、§17.2 → §418 → release binding 长路径失败证据与短路径两个真实样本复验 → 长路径510绿/2路径红、短路径2绿 → **失败根因已归类为 Windows 测试路径限制；联合 preflight 未引入行为回归，完整短路径基线仍沿§411历史证据** → 无生产代码变更，记录随下一提交。
