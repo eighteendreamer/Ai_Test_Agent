@@ -19234,3 +19234,39 @@ git diff --check
 证据覆盖四种官方传输结果投影、原始 display/runtime slot、结果 reader 漂移拒绝、ACK failure 不返回 completed、不把拒绝当外部证据、旧 worker defer、截断响应不完成、原始 asset 冻结与重哈希拒绝、保留结果重入不重建 verification、应用事务与 receipt/snapshot 同提交、并发 parts writer、projection checkpoint 兼容、formal message/event/observation 漂移不覆盖、双租约提交前复核及 Memory 派生失败不授权 ACK 重放。该步证明唯一投影链当前受控环境稳定，不证明真实模型质量、外部副作用、P0 首因或 E4。
 
 映射：v4 A2-2/A2-3、C、E3 前置、§8.3、§10.1、§11、§12.2 → §449 → 四个结果/资产/finalizer/projection 集合 → 126绿、无 skip/deselect/error、静态检查通过 → **结果资产与唯一 finalizer/projection 当前 HEAD 回归通过，真实供应商、外部效果、P0 与生产发布门仍待** → 待提交。
+
+## 450. P0／C、E3、v4 §15、§10.1、§11：修复正式 monitor 续租端口旁路（2026-11-16）
+
+承接§441、§447–§449。§447–§449 之后的 runtime/dispatch/approval dispatch/worker composition 当前 HEAD 回归首次出现 3 个真实失败：正式 case monitor 资源续租计数只有 1；approval admission 阻塞 claim 时没有续租；unknown approval claim 在资源失效后 10 秒内未结束。三者都落在 `AgentTaskDispatcher._monitor()` 直接调用 `renew_with_diagnostics()`、绕过被注入/替换的统一 `renew()` 端口这一根因，不是 P0 原始自然 Redis 失租现场。
+
+### TDD 与最小修复
+
+保留失败命令的真实结果：原 99 项集合首轮 **3 failed、96 passed／510.22秒、无 skip/deselect**。最小修复保留原生 `RedisResourceLeaseManager` 的诊断分类；当调用方使用类级原生 `renew` 时继续调用 `renew_with_diagnostics`，当资源实现的 `renew` 被显式替换或仅提供替身诊断端口时改走唯一 `renew` 端口，避免 monitor 旁路测试/注入和其他资源实现。没有改变 TTL、调度间隔、Redis Lua、重试或审批状态机。
+
+目标红测修复后：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_dispatch.py::test_monitor_renews_both_original_owners_before_begin_without_native_interrupts tests/test_controlled_case_approval_dispatch.py::test_approval_admission_renews_reserved_resource_before_claim_returns tests/test_controlled_case_approval_dispatch.py::test_unknown_approval_claim_reply_keeps_original_claim_and_drains_waiter[resource] -q -s --tb=short --basetemp=.codex-logs/c-dispatch-fix-target
+# 3 passed／24.50秒
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_agent_task_monitor.py tests/test_resource_lease_manager.py -q -rs --tb=short --basetemp=.codex-logs/c-monitor-renew-fix-unit2
+# 33 passed／6.08秒／无 skip
+
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_runtime.py tests/test_controlled_case_dispatch.py tests/test_controlled_case_approval_dispatch.py tests/test_controlled_case_worker_composition.py -q -rs --tb=short --basetemp=.codex-logs/e3-runtime-dispatch-composition-fix
+# 99 passed／495.85秒（8:15）／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_settlement_dispatch.py tests/test_controlled_case_execution_lease.py tests/test_controlled_case_approval_claim.py tests/test_controlled_case_approval_recovery.py -q -rs --tb=short --basetemp=.codex-logs/c-monitor-consumers-fix
+# 207 passed／1460.49秒（24:20）／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+该修复证明 monitor 正常执行、approval admission、unknown claim、settlement dispatch 和审批恢复均复用统一续租端口；33 项诊断单元仍保留 `lease_missing`/异常分类。它没有复现或关闭 §333/§413/§414 的 P0 三秒自然失租根因，未改变生产 TTL/Redis 配置，也不扩大真实供应商／外部目标／E4 验收范围。
+
+映射：v4 P0／C、E3、§15、§10.1、§11 → §450 → `agent_task_dispatcher.py` monitor 续租端口选择、3项真实红测、33项诊断/资源单元、99项主回归、207项消费者回归 → 红3、修复后3绿／33绿／99绿／207绿、静态检查通过 → **正式 monitor 续租端口旁路已修复并经跨层回归，P0 自然失租首因仍待环境现场** → 待提交。

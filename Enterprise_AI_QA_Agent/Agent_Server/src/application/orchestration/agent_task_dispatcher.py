@@ -1432,15 +1432,21 @@ class AgentTaskDispatcher:
                     lease_renew_operation_seconds = None
                     renew_with_diagnostics = getattr(self._resources, "renew_with_diagnostics", None)
                     try:
-                        if renew_with_diagnostics is None:
-                            renewed = await self._resources.renew(
-                                lease, lease_seconds=config.resource_default_lease_seconds)
-                        else:
+                        renew = getattr(self._resources, "renew", None)
+                        # Keep the single public renewal port observable when a
+                        # caller replaces it, while the native Redis manager
+                        # still supplies the detailed lease-loss classification.
+                        native_renew = getattr(type(self._resources), "renew", None)
+                        renew_is_native = native_renew is None or getattr(renew, "__func__", None) is native_renew
+                        if renew_with_diagnostics is not None and renew_is_native:
                             outcome = await renew_with_diagnostics(
                                 lease, lease_seconds=config.resource_default_lease_seconds)
                             renewed = bool(getattr(outcome, "renewed", outcome))
                             lease_renew_reason = getattr(outcome, "reason", None)
                             lease_renew_operation_seconds = getattr(outcome, "operation_seconds", None)
+                        else:
+                            renewed = await renew(
+                                lease, lease_seconds=config.resource_default_lease_seconds)
                     except Exception:
                         lease_renew_reason = "renew_exception"
                         lease_renew_operation_seconds = perf_counter() - operation_clock
