@@ -18808,3 +18808,34 @@ git diff --check
 该步证明 Memory retention activity 只有在源表和全部四类派生 journal 同时存在时才可标记完整；源表缺失不会被残留 journal 掩盖。未证明真实 Memory/Redis 外部终态、生产保留期限、共同停写、E4 回滚或 P0 首因。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3／H12 前置、§10.1、§14.3 → §429 → Memory source-aware activity helper、源表缺失红测、84项回归/1 skip、静态检查 → 红1、目标1绿、84绿/1 skip → **Memory retention 完整性绑定源表，外部对账与完整 A3/E4 仍待** → commit `0d89cb494`（代码与测试）；本映射修正另见后续 docs commit。
+
+## 430. A3／H06、v4 §10.1：显式拒绝 Redis vector 在非 DB0 创建索引（2026-11-16）
+
+承接§296–§306。当前 A3 Memory vector reconciliation 专项在真实环境首次运行：前两项通过，第三项 fixture 创建 RedisSearch index 时服务返回 `Cannot create index on db != 0`；当前测试隔离连接统一使用 Redis DB2，这属于 RediSearch 服务约束与环境配置冲突，未触达 reconciliation 业务断言。此前该错误由服务端直接抛出，调用方看不到明确的 vector store 前置契约。
+
+参考位置 → 问题 → 采用方式：当前 `RedisVectorStore.create_index()` 唯一 FT.CREATE 入口、真实服务 DB2 错误、现有 Redis URL 配置 → 在发出 `FT.CREATE` 前读取连接池有效 `db`，非 0 时抛出不含凭据的明确 `ValueError`；不切换数据库、不创建 fallback index、不吞服务错误。测试替身覆盖 DB2 零命令写入，正常无 connection kwargs 的既有替身保持兼容。
+
+### TDD 与验证
+
+先加 DB2 fake client 红测，旧实现未拒绝且继续发命令；最小前置校验后通过：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_redis_vector_store.py::test_vector_index_rejects_nonzero_redis_database_before_ft_create -q --tb=short
+# 红1；修复后 1 passed／0.46秒
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_redis_vector_store.py tests/test_redis_vector_store_runtime.py -q -x -rs --tb=short
+# 21 passed／0.69秒／无 failure、error、skip
+```
+
+真实 A3 专项复验保留当前环境证据：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_memory_vector_replica_reconciliation.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-memory-reconciliation-current
+# 2 passed后 fixture setup error：Redis `Cannot create index on db != 0`
+```
+
+该修复只提高配置错误可见性，不能把当前 DB2 变成可执行 RediSearch vector 环境；完成真实 A3 需要授权的 Redis DB0/独立 RediSearch 测试实例，且不得清理共享 DB0。`compileall`、`pip check`、`git diff --check` 均通过。P0、A3 其余资源/Runner/embedding 外部对账、H12/E4 和完整 A2/B/C/D/E/F 继续 active。
+
+映射：v4 A3／H06、§10.1 → §430 → Redis vector DB0 前置契约、真实失败样本、21项 store 回归、A3 专项 DB2 环境错误 → 红1、目标1绿、21绿、真实业务集受环境阻塞 → **DB2 配置错误不再以 opaque FT.CREATE 失败呈现，真实 vector reconciliation 待 DB0/专用实例验收** → 待提交。

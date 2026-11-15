@@ -246,6 +246,13 @@ class RedisVectorStore:
         dimension = int(dimension)
         if dimension <= 0:
             raise ValueError("Vector index dimension must be greater than zero")
+        client = self._ensure_client()
+        connection_kwargs = getattr(getattr(client, "connection_pool", None), "connection_kwargs", {})
+        database = connection_kwargs.get("db") if isinstance(connection_kwargs, dict) else None
+        if database not in (None, 0):
+            raise ValueError(
+                f"Redis vector indexes require logical database 0; configured db is {database}"
+            )
         index = self.index_name(entity, embedding_version)
         prefix = self.prefix(entity, embedding_version)
         try:

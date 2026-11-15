@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta, timezone
 import logging
+from types import SimpleNamespace
 import pytest
 from redis.exceptions import ResponseError
 
@@ -52,6 +53,18 @@ class FakeRedis:
         self.commands.append(("HSET", key, mapping))
         self.hashes[key] = mapping
     async def hget(self, key, field): return self.hashes.get(key, {}).get(field)
+
+
+@pytest.mark.asyncio
+async def test_vector_index_rejects_nonzero_redis_database_before_ft_create():
+    client = FakeRedis()
+    client.connection_pool = SimpleNamespace(connection_kwargs={"db": 2})
+    store = RedisVectorStore("redis://unused", client=client)
+
+    with pytest.raises(ValueError, match="logical database 0"):
+        await store.create_index(entity="memory", embedding_version="db2", dimension=2)
+
+    assert client.commands == []
 
 
 def test_vector_index_uses_dynamic_dimension_and_versioned_names():
