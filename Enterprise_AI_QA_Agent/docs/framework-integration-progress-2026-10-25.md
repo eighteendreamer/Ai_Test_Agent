@@ -17725,3 +17725,87 @@ Redis DUMP/绝对到期与原PEL身份均通过既有严格比较。新API真实
 拟仅提交本节与上述两测试/两契约共5文件，标题`【test】验证本地附件随正式审批跨进程恢复`，交付给出commit id；
 产品src相对起始HEAD未变，没有据测试改动宣称新生产能力。原v3和私有日志不提交、不推送、不建PR。
 下一出口继续部署生产者/资源边界和P0可分类现场；本节不关闭共同停写、完整引用/保留期、E4或完整v4，goal继续active。
+
+## 394. P0／v4 §15、H07：区分续租前等待与Redis操作延迟并统一高精度诊断时钟（2026-11-15）
+
+上一轮§393已提交`815c25371`，属于实际进展。本轮起始仍仅原v3草稿/私有日志，复核§333真实失败、§337–340、§379及§389后，
+先回到P0原始3秒租约节点，不依赖局部H12绿色关闭P0。未关闭其它应用、施加主机内存压力或启停共享服务。
+
+### 当前真实现场与已确定的诊断缺口
+
+Agent Python、真实PG/Redis DB2、原3秒资源租约、`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`，执行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p0-current-recheck --junitxml=.codex-logs/p0-current-recheck.xml
+```
+
+实际 **1 passed／92.81秒／exit0，无skip/error/deselect**。原审批、强杀/对账、兄弟审批和严格native/messages断言通过，未出现
+`resource_lease_renew_lost`或`agent_task_resource_renew_failed`。本次只读主机观察空闲内存约636476KiB降到382792KiB（约0.36GiB），
+Worker冷导入13.25–15.09秒发生于领取资源租约前；不能将导入总耗时充作活租约内停顿，也不能用低内存下的一次绿测排除历史环境因素。
+§333旧3.343秒间隔的原子拒绝原因仍缺失，原现场首因继续未定。
+
+沿唯一`AgentTaskDispatcher._monitor`查证：当前已把Redis heartbeat与PG control分为独立局部协程，不应再新增调度层。
+现有失败日志有距上次成功、总操作耗时和manager单次EVAL耗时，但不保存“本轮等待开始到续租发起”的实际时长。
+因此首次续租迟调度或后续等待饥饿没有直接值，不能仅由since间隔区分等待与调用。该已确定的可观测性缺口与原失租首因分开处理。
+
+参考位置 → 问题 → 采用方式：
+
+- 原monitor的`operation_clock`/interval和manager的`perf_counter` → 缺续租前等待与配置周期关联 → 在唯一resources分支记录最近一次等待实际耗时，
+  失败事件增加`resource_renew_wait_seconds`/`resource_renew_interval_seconds`，formatter沿原有限标量白名单消费；不增加Redis命令或成功心跳日志。
+- 固定Agent Python 3.11.18的`time.get_clock_info`实测monotonic=GetTickCount64、resolution=0.015625秒；perf_counter=QPC、resolution=1e-7秒 →
+  外层monotonic可把真实毫秒调用记为0，与内层QPC失配 → monitor全部纯诊断耗时统一为manager已用的perf_counter，asyncio定时/TTL/fence不变。
+- 安装版`asyncio.BaseEventLoop._run_once`实际以`self.time()+self._clock_resolution`接收定时回调 → 测试不能假定真实等待严格不早于配置值 →
+  真实timer断言仅采用本机已核实的一个monotonic分辨率边界；确定性时钟测试仍逐值精确比较，未放宽失租、身份、原因或原异常断言。
+- 本地课程`Agent轨迹与协议鲁棒性.html`的失败来源与轨迹断言 → “失租”不等于任意归因 → 同时记录真实PTTL、原子拒绝分类、资源/Worker、
+  等待与EVAL时间；仍不能由长等待独断具体同步函数、OS抢占或内存压力。
+
+### TDD与真实样本（原失败均保留）
+
+新增缺字段/formatter测试，`.codex-logs/p0-renew-wait-red.xml` **2 failed／6.23秒**：LogRecord缺等待字段、formatter不输出新标量。
+先加两个字段后monitor完整模块`.codex-logs/p0-renew-wait-green.xml` **24 passed／16.83秒**；包含确定性长等待/短操作与短等待/长操作两组，
+原异常身份、取消、停止、中断一次、独立PG control和owner首次刷新断言保持。
+
+真实Redis新样本`.codex-logs/p0-renew-wait-live.xml`首次 **2 failed／17.52秒**，不是隐藏为绿：
+event_loop样本外层operation=0、manager EVAL=0.001721秒；redis_operation样本等待0.046秒而配置0.05秒。
+据上述实际时钟/CPython源码修正诊断计时与timer断言，未延长TTL或轮询周期。最终monitor全模块＋两个真实参数
+`.codex-logs/p0-renew-wait-clock-final.xml` **26 passed／22.47秒／exit0，无skip/error/deselect**。
+
+真实参数在原随机namespace领取1秒agent租约，先实际续租成功，再分别：同一测试event loop同步sleep1.35秒；或EVAL前注入受控async等待1.35秒。
+两者最后都执行真实Lua，原生PTTL=-2、原因`lease_missing`、原resource/worker对应、monitor抛原ContinuationLeaseLostError，token未进入日志。
+首份绿色原件实测：event_loop等待1.353878秒/EVAL0.003620秒；async传输等待样本等待0.059385秒/EVAL1.358915秒，保存在对应
+`renew-delay-evidence.json`。后者是明确注入的异步等待，不冒充真实Redis服务抖动；两者都不是§333原审批现场。
+
+### 最终消费者出口（进行中）
+
+四份产品/测试原字节SHA冻结为`.codex-logs/p0-renew-wait-source-hashes.json`。PG/Redis live门为1、Docker门为0、Redis显式DB2，
+QA_FRAMEWORK_WORKER_DIAGNOSTICS=1；以下实际命令同时保留完整stdout/stderr到私有log，最终结果续记：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_agent_task_monitor.py tests/test_resource_lease_manager.py tests/test_framework_worker_diagnostics.py tests/test_framework_approval_recovery.py tests/test_framework_native_terminal.py tests/test_live_resource_leases.py::test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners tests/test_live_resource_leases.py::test_monitor_records_wait_and_eval_separately_on_real_expiry tests/test_controlled_case_dispatch.py::test_monitor_renews_both_original_owners_before_begin_without_native_interrupts tests/test_controlled_case_settlement_dispatch.py::test_monitor_renews_real_resource_and_scoped_session_without_graph_control tests/test_controlled_case_settlement_dispatch.py::test_first_scoped_database_refresh_is_covered_by_real_resource_heartbeats_before_completion -s -q -rs --tb=short --basetemp=.codex-logs/p0-renew-wait-consumers --junitxml=.codex-logs/p0-renew-wait-consumers.xml *> .codex-logs/p0-renew-wait-consumers.log
+```
+
+本步只改唯一monitor诊断/formatter及其测试和两份契约。正常/恢复共用原规则；新字段不是持久活动、执行权或恢复证明，未更改状态机/权限/预算/租约。
+P0原始现场首因、完整A/B/C/D/E/F、部署共同停写/完整闭包/目标映射/保留期及双制品E4仍未完成，goal继续active；
+全项目仍粗估4–8周有效开发/验收，外部环境/授权等待另计。最终回归、字节核对和精确提交前不宣称此子步已交付。
+
+#### 394.1 最终消费者、证据边界与提交映射
+
+上述实际命令已终态exit0，`.codex-logs/p0-renew-wait-consumers.xml`／同名log：**114 passed／411.79秒，无failure/error/skip/deselect/warning**。
+独立XML审计`.codex-logs/p0-renew-wait-audit.json`确认8模块为monitor24、lease manager6、Worker诊断19、完整审批恢复31、完整native终态28、
+真实Redis3、正式执行owner刷新1、scoped settlement owner刷新2；原强杀函数六个approved/denied及三种reconcile参数均实际通过。
+本步覆盖scope以该清单为准，不用既往正式API、全后端/前端或其它模式/供应商的历史绿色替代本轮结果。
+
+当前源码真实Redis两样本再次通过：event_loop等待1.351905秒、EVAL0.001479秒；受控async传输等待样本等待0.060398秒、
+EVAL1.365857秒，分别保留在本次tmp目录的`renew-delay-evidence.json`；这些字段区分“发起前等待”和“操作期间等待”，不直接指认系统调度、
+内存或同步函数。原审批合法/拒绝、漂移负例、取消/异常身份和正常/恢复共用规则保持；这不能补回§333旧现场丢失的原子原因分类。
+
+四份受测产品/测试原字节SHA与冻结清单相同；AST核对确认Dispatcher除_monitor外其余37个方法与起始HEAD一致。
+`compileall -q src tests`实际exit0，`pip check`为No broken requirements found，diff-check通过；ruff/mypy实测未安装、未运行。
+真实PG/schema/Redis随机namespace由原fixture finally完成清理，JUnit没有teardown错误；本步没有作全服务扫描或删除未知资源，
+也没有运行Docker/安全目标/压测或付费供应商。原始Worker、真实SDK/PG/Redis与受控领域实现的证据等级仍分开，不冒充部署或E4。
+
+映射：v4 P0／§15、H07 → §394 → 唯一monitor等待字段/高分辨率耗时、原formatter白名单、确定性与真实Redis测试及共享消费者、两份契约 →
+当前原节点1绿/未复现、缺字段2红、24绿、实际时钟2红、26绿、最终114绿与字节/范围审计 → **续租等待可见性和计时精度缺口已验证修复**。
+拟仅提交本节与上述4份产品/测试和2份契约共7文件，标题`【fix】精确区分续租等待与调用耗时`，实际commit id在交付报告中给出。
+原v3草稿/私有日志继续排除，不推送/建PR。P0旧失租首因仍未确定，依赖其完整契约的新增终态权限不开放；
+完整v4目标继续active，下一步按实际依赖继续生产者/资源边界，在有分类的自然失败现场优先收敛根因，不能无目的重复同一绿测。

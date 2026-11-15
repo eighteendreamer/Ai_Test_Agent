@@ -41,6 +41,7 @@ DIAGNOSTIC_FIELDS = (
     "reply_type", "result_count", "missing_distance_count", "null_distance_count", "reply_warning_count",
     "successor_task_id", "successor_status",
     "resource_lease_seconds", "since_resource_renew_seconds", "last_interrupt_poll_seconds",
+    "resource_renew_wait_seconds", "resource_renew_interval_seconds",
     "runner_id", "assignment_id", "recovery_source", "recovery_reason",
     "automatic_retry_count", "automatic_retry_limit",
     "artifact_id", "task_status", "execution_id",

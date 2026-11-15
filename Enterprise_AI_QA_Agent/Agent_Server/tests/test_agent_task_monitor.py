@@ -178,7 +178,7 @@ async def test_monitor_failure_reports_previous_success_and_poll_duration(monkey
         now += 4
         return False
 
-    monkeypatch.setattr(module, "monotonic", lambda: now)
+    monkeypatch.setattr(module, "perf_counter", lambda: now)
     settings = SimpleNamespace(orchestration=SimpleNamespace(
         resource_default_lease_seconds=3, agent_task_control_poll_seconds=.001))
     dispatcher = AgentTaskDispatcher(settings, SimpleNamespace(interrupt_requested=interrupt_requested), None,
@@ -192,6 +192,52 @@ async def test_monitor_failure_reports_previous_success_and_poll_duration(monkey
     assert record.last_interrupt_poll_seconds == 4
     assert record.since_resource_renew_seconds == 4.25
     assert record.monitor_seconds == 4.5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wait_seconds,renew_seconds", [(1.25, .05), (.1, 1.25)])
+async def test_monitor_failure_records_delay_before_resource_renew(monkeypatch, caplog, wait_seconds, renew_seconds):
+    import src.application.orchestration.agent_task_dispatcher as module
+
+    clock = iter([0.0, 0.0, wait_seconds, wait_seconds + renew_seconds])
+    monkeypatch.setattr(module, "perf_counter", lambda: next(clock))
+
+    async def delayed_wait(awaitable, timeout):
+        awaitable.close()
+        raise TimeoutError
+
+    monkeypatch.setattr(module.asyncio, "wait_for", delayed_wait)
+
+    async def renew(lease, *, lease_seconds):
+        return False
+
+    settings = SimpleNamespace(orchestration=SimpleNamespace(
+        resource_default_lease_seconds=3, agent_task_control_poll_seconds=.1))
+    dispatcher = AgentTaskDispatcher(settings, None, None, SimpleNamespace(renew=renew))
+    task = SimpleNamespace(id="task", attempt_id="attempt", worker_id="worker")
+    with pytest.raises(ContinuationLeaseLostError):
+        await dispatcher._monitor(task, SimpleNamespace(resource_id="slot"), asyncio.Event())
+
+    record, = caplog.records
+    assert record.getMessage() == "agent_task_resource_renew_failed"
+    assert record.resource_renew_wait_seconds == wait_seconds
+    assert record.resource_renew_interval_seconds == .1
+    assert record.operation_seconds == pytest.approx(renew_seconds)
+
+
+def test_monitor_formatter_preserves_resource_wait_without_private_values():
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+
+    record = logging.LogRecord("test", logging.WARNING, __file__, 1, "agent_task_resource_renew_failed", (), None)
+    record.resource_renew_wait_seconds = 1.25
+    record.resource_renew_interval_seconds = .1
+    record.owner_token = "fixture-private-owner"
+    ContextFilter().filter(record)
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
+    assert json.loads(rendered.split(" diagnostics=", 1)[1]) == {
+        "resource_renew_wait_seconds": 1.25, "resource_renew_interval_seconds": .1,
+    }
+    assert "fixture-private-owner" not in rendered
 
 
 def test_diagnostic_formatter_never_formats_non_scalar_values():

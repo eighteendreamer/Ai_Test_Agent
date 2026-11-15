@@ -2422,6 +2422,14 @@ tick驱动。任何非背压异常保持原身份，停止／取消汇合局部�
 owner刷新55P03记录`agent_task_owner_refresh_contended`／`owner_row_lock_busy`，
 不宣称已续租、不授予执行权，下一普通poll重新核验；Redis资源续租独立继续。
 
+§394仅补monitor失败诊断：`resource_renew_interval_seconds`是本次配置计算出的等待周期，
+`resource_renew_wait_seconds`是最近一次等待开始到续租实际发起的耗时，包含计划等待和调度延迟。
+它与manager的`lease_renew_operation_seconds`按同一resource/worker关联，用于区分调用前延迟和
+Redis调用耗时；不是执行证明，不能单凭长等待归因于内存压力或某个同步函数。
+monitor的全部纯耗时诊断改用与manager相同的`perf_counter`，避免本机Python 3.11的
+GetTickCount64粗分辨率将毫秒调用记为0；asyncio周期、TTL、fence及停止/取消规则不变。
+新增字段仍只在失败事件输出，沿原标量白名单，不打印token、payload或异常正文。
+
 结算提交清租约后，只在同Task／Attempt／attempt_no终态且原reference ACK核验成功时
 结束monitor，日志`agent_case_settlement_monitor_completed`；单独completed字段不足。
 取消Python协程仍不证明to_thread的SQL或外部进程停止，原未知回执／PEL规则不变。

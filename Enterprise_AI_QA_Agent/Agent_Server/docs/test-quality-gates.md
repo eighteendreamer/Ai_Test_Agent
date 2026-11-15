@@ -753,6 +753,15 @@ $env:PYTHONUTF8='1'
 
 P0 强杀函数现有两个 decision/pause 参数及三个 reconciliation 参数，共六个 node ID；历史只带 `[reconcile_after_commit]` 的单参数 node ID 已不存在。应先 collect 核实，不能把未找到用例的 collection error 当作测试通过。
 
+§394的P0续租诊断必须分别验证等待和调用耗时：monitor记录`resource_renew_wait_seconds`及
+`resource_renew_interval_seconds`，manager保留`lease_renew_reason`与`lease_renew_operation_seconds`。
+二者使用同一高分辨率elapsed clock，不能拿粗分辨率monotonic外层0秒与QPC内层毫秒数作包含关系。
+`test_monitor_failure_records_delay_before_resource_renew`精确时钟验证长等待/短操作与短等待/长操作；
+`test_monitor_records_wait_and_eval_separately_on_real_expiry`使用真实Redis随机namespace、原monitor和Lua，
+分别在同一测试事件循环同步阻塞、在EVAL前注入受控异步传输等待，确认PTTL=-2及missing分类和关联字段。
+异步等待的计时断言仅允许当前CPython事件循环自身时钟分辨率，不放宽失租、身份和原异常断言。
+此样本不施加主机内存压力，也不等于§333原审批失败现场。原始3秒节点通过但未触发拒绝时，P0首因仍未确定。
+
 新版本测试经过真实 Session 入口、官方框架／OpenAI SDK、本机 HTTP、PG／Redis，外部 Memory／Observation／Case／MCP／设置端口与工具为受控样本；包含两个新 Turn、首回合审批、原生前缀不变、冻结描述复用，以及原结果空窗后仅运行唯一 finalizer 和重复交付无额外效果。真实 legacy StateGraph 另验证共享节点及旧 Prompt 契约。既有独立 Worker 强杀回归仍是原 2.0，不证明 2.2 独立 Worker／双制品部署通过。摘要覆盖迁移、provider/transport 来源、完整 Harness、其余隐私面与生产接入仍保留；最终命令、失败归因和证据等级见实施记录 §111。
 
 ## Transcript provider／transport 来源契约（v4 B／§5.1.2、§6.1 子集）

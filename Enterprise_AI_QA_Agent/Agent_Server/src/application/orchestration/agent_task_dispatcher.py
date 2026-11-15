@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
-from time import monotonic
+from time import monotonic, perf_counter
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from pydantic import ValidationError
@@ -1377,13 +1377,16 @@ class AgentTaskDispatcher:
         )
         if renew_owner is not None:
             interval = min(interval, config.turn_execution_lease_seconds / 3)
-        monitor_clock = monotonic()
+        # Match RedisResourceLeaseManager's high-resolution elapsed clock;
+        # this affects diagnostics, never asyncio's scheduling or lease policy.
+        monitor_clock = perf_counter()
         last_resource_renewal = None
+        resource_renew_wait_seconds = None
         last_interrupt_poll_seconds = None
         ticks = asyncio.Queue(maxsize=1)
 
         def failed(operation, operation_clock, exc):
-            observed_at = monotonic()
+            observed_at = perf_counter()
             # Fixed event names remain useful in a spawned Worker's default
             # formatter. Never log raw exception text, input or lease objects.
             event = {"wait": "agent_task_monitor_wait_failed",
@@ -1398,25 +1401,29 @@ class AgentTaskDispatcher:
                     "operation_seconds": observed_at - operation_clock,
                     "monitor_seconds": observed_at - monitor_clock, "error_type": type(exc).__name__,
                     "resource_lease_seconds": config.resource_default_lease_seconds,
+                    "resource_renew_wait_seconds": resource_renew_wait_seconds,
+                    "resource_renew_interval_seconds": interval,
                     "since_resource_renew_seconds": (observed_at - last_resource_renewal
                         if last_resource_renewal is not None else None),
                     "last_interrupt_poll_seconds": last_interrupt_poll_seconds})
 
         async def resources():
-            nonlocal last_resource_renewal
+            nonlocal last_resource_renewal, resource_renew_wait_seconds
             operation, operation_clock = "wait", monitor_clock
             try:
                 while not stop.is_set():
-                    operation, operation_clock = "wait", monotonic()
+                    operation, operation_clock = "wait", perf_counter()
                     try:
                         await asyncio.wait_for(stop.wait(), interval)
                         return
                     except TimeoutError:
                         pass
-                    operation, operation_clock = "resource_renew", monotonic()
+                    renewal_clock = perf_counter()
+                    resource_renew_wait_seconds = renewal_clock - operation_clock
+                    operation, operation_clock = "resource_renew", renewal_clock
                     if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
                         raise ContinuationLeaseLostError("Agent resource admission lease was lost")
-                    last_resource_renewal = monotonic()
+                    last_resource_renewal = perf_counter()
                     if ticks.empty():
                         ticks.put_nowait(None)
             except Exception as exc:
@@ -1436,7 +1443,7 @@ class AgentTaskDispatcher:
                         return
                     if renew_owner is not None:
                         operation = "settlement_renew" if task.operation == "case_settle" else "case_execution_renew"
-                        operation_clock = monotonic()
+                        operation_clock = perf_counter()
                         try:
                             await renew_owner()
                         except DBAPIError as exc:
@@ -1448,15 +1455,15 @@ class AgentTaskDispatcher:
                             LOGGER.warning("agent_task_owner_refresh_contended", extra={
                                 "task_id": task.id, "attempt_id": task.attempt_id,
                                 "worker_id": task.worker_id, "monitor_operation": operation,
-                                "operation_seconds": monotonic()-operation_clock,
+                                "operation_seconds": perf_counter()-operation_clock,
                                 "recovery_reason": "owner_row_lock_busy", "automatic_replay": False})
                         continue  # Scoped renewal checks cancellation; no graph interrupt.
-                    operation, operation_clock = "interrupt_poll", monotonic()
+                    operation, operation_clock = "interrupt_poll", perf_counter()
                     if not interrupt_sent:
                         requested = await self._tasks.interrupt_requested(task.id)
-                        last_interrupt_poll_seconds = monotonic() - operation_clock
+                        last_interrupt_poll_seconds = perf_counter() - operation_clock
                         if requested:
-                            operation, operation_clock = "interrupt_apply", monotonic()
+                            operation, operation_clock = "interrupt_apply", perf_counter()
                             self._sessions._runtime_service.request_interrupt(task.session_id,
                                 "User requested task interruption")
                             interrupt_sent = True

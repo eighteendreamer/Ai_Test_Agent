@@ -1839,6 +1839,82 @@ async def test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners(ma
     assert all("lease_token" not in record.__dict__ for record in records)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delay_phase", ["event_loop", "redis_operation"])
+async def test_monitor_records_wait_and_eval_separately_on_real_expiry(manager, caplog, monkeypatch, tmp_path, delay_phase):
+    from time import get_clock_info, sleep
+    from types import SimpleNamespace
+    from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatcher
+    from src.runtime.store import ContinuationLeaseLostError
+
+    lease_manager, resource_id = manager
+    lease = await lease_manager.acquire(resource_type="agent", resource_id=resource_id,
+        worker_id="renew-delay-probe", lease_seconds=1)
+    first_renewal = asyncio.Event()
+
+    async def renew(*args, **kwargs):
+        renewed = await lease_manager.renew(*args, **kwargs)
+        if renewed:
+            first_renewal.set()
+        return renewed
+
+    async def interrupt_requested(task_id):
+        return False  # This probe has no DB control or domain execution.
+
+    settings = SimpleNamespace(orchestration=SimpleNamespace(
+        resource_default_lease_seconds=1, agent_task_control_poll_seconds=.05))
+    task = SimpleNamespace(id="renew-delay-probe", attempt_id="renew-delay-attempt", worker_id=lease.worker_id)
+    dispatcher = AgentTaskDispatcher(settings, SimpleNamespace(interrupt_requested=interrupt_requested), None,
+        SimpleNamespace(renew=renew))
+    stop = asyncio.Event()
+    monitor = asyncio.create_task(dispatcher._monitor(task, lease, stop))
+    try:
+        await asyncio.wait_for(first_renewal.wait(), 5)
+        assert await lease_manager._client.pttl(lease_manager._lease_key("agent", resource_id)) > 0
+        if delay_phase == "event_loop":
+            # Isolated necessary-condition experiment, not host memory pressure
+            # and not a replacement for the original approval failure sample.
+            sleep(1.35)
+        else:
+            eval_original = lease_manager._client.eval
+            async def delayed_eval(*args, **kwargs):
+                # Controlled async transport delay; the actual Lua/TTL is real.
+                await asyncio.sleep(1.35)
+                return await eval_original(*args, **kwargs)
+            monkeypatch.setattr(lease_manager._client, "eval", delayed_eval)
+        with pytest.raises(ContinuationLeaseLostError):
+            await asyncio.wait_for(monitor, 5)
+        assert await lease_manager._client.pttl(lease_manager._lease_key("agent", resource_id)) == -2
+        lost, = [record for record in caplog.records if record.getMessage() == "resource_lease_renew_lost"]
+        failed, = [record for record in caplog.records if record.getMessage() == "agent_task_resource_renew_failed"]
+        assert lost.lease_renew_reason == "lease_missing"
+        assert failed.resource_id == lost.resource_id == lease.resource_id
+        assert failed.worker_id == lost.worker_id == lease.worker_id
+        assert failed.resource_renew_interval_seconds == .05
+        # BaseEventLoop._run_once admits due timers within clock resolution;
+        # Windows GetTickCount64 is coarser than the elapsed QPC diagnostics.
+        clock_resolution = get_clock_info("monotonic").resolution
+        assert failed.resource_renew_wait_seconds >= .05 - clock_resolution
+        assert failed.operation_seconds >= lost.lease_renew_operation_seconds >= 0
+        if delay_phase == "event_loop":
+            assert failed.resource_renew_wait_seconds >= 1.35
+        else:
+            assert lost.lease_renew_operation_seconds >= 1.35 - clock_resolution
+        assert all("lease_token" not in record.__dict__ for record in (lost, failed))
+        (tmp_path / "renew-delay-evidence.json").write_text(json.dumps({
+            "delay_phase": delay_phase, "lease_renew_reason": lost.lease_renew_reason,
+            "resource_renew_interval_seconds": failed.resource_renew_interval_seconds,
+            "resource_renew_wait_seconds": failed.resource_renew_wait_seconds,
+            "operation_seconds": failed.operation_seconds,
+            "lease_renew_operation_seconds": lost.lease_renew_operation_seconds,
+            "since_resource_renew_seconds": failed.since_resource_renew_seconds,
+        }, indent=2), encoding="utf-8")
+    finally:
+        stop.set()
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+
+
 async def _expire(manager, lease):
     # Deterministic fault injection: reproduce Redis TTL removal and a due registry entry.
     key = manager._lease_key(lease.resource_type, lease.resource_id)
