@@ -17065,3 +17065,8 @@ Agent_Server，Agent Python，沿现有PG/Redis/MySQL/RustFS live门与原容器
 ```
 
 提交前编译与依赖检查：`compileall -q src tests` exit0；Agent Python `pip check`为`No broken requirements found`；`git diff --check`通过。源码/测试尚未提交，下一步先精确暂存并核对消费方/文档范围，再提交。API文档资产发现只证明四表持久引用闭包；临时上传、本地文件、外部Runner副本、全领域共享资源、共同停写、保留期、双制品E4和P0短租约首因仍待。goal active，整体余量仍粗估4–8周有效开发/验收。
+
+
+### §371 提交闭环
+
+九份相关文件已提交 `c9ff71883`（`【feat】纳入API文档历史资产引用归档`）。提交前精确暂存九文件、cached diff-check与暂存/工作树统一LF字节相等；原v3草稿及私有`.codex-logs/`未暂存，无推送/PR。保留两次夹具红XML和两次正式消费方红XML，最终167项与正式第三次1项原件未覆盖。提交后工作树只剩用户原v3草稿及私有日志，完整goal继续active。
