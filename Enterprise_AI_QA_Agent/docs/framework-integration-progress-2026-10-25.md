@@ -19127,3 +19127,32 @@ git diff --check
 证据覆盖正式 plan launch 与查回/回放、冻结快照、Run/RunItem 原子创建、修订重基与队列顺序、Redis defer/XAUTOCLAIM、并发 claim、修订锁与取消锁、Outbox/事务失败回滚、跨项目/映射漂移拒绝、lost response 幂等、archive corruption 拒绝、开始前身份重核、执行详情隔离、原始快照恢复及完整 plan identity 继承。该步不证明真实模型规划质量、正式领域效果、浏览器／Runner、副作用终态、P0 首因或 E4。
 
 映射：v4 E3／C 前置、§10.1、§11、§12.1 → §445 → `test_case_plan_run_creation.py` 真实 PG/MySQL/RustFS/Redis/Outbox 回归 → 47绿、无 skip/deselect/error、静态检查通过 → **冻结计划到 Run/RunItem 的当前 HEAD live 契约复验通过，正式执行效果与发布门仍待** → 待提交。
+
+## 446. E3／C、v4 §10.1、§11、§12.2：正式消费阶段与 external consumer 当前 HEAD live 回归（2026-11-16）
+
+承接§445。沿同一 `RUN_LIVE_PLAN_RUN_CREATION` 隔离环境运行正式消费阶段和 external consumer 集合；使用真实 PostgreSQL/MySQL/RustFS、loopback 业务 HTTP、API/审批/ToolJob 原链路和受控 Agent，不调用真实供应商、不连接外部目标、不启动 Docker。测试自有表、对象、RunItem、审批和证据目录均按 fixture 清理。
+
+首次运行 `test_case_consumption_phase.py` 时遗漏测试契约要求的 `QA_CONSUMPTION_PHASE_DIR`，14 项在完成主要业务断言后于证据写入处报 `KeyError`，1 项通过；该准备错误及日志保留，不计为业务失败或通过。补齐证据目录后按同一源码重跑：
+
+```powershell
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:QA_CONSUMPTION_PHASE_DIR='.codex-logs/e3-consumption-phase-evidence'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_consumption_phase.py -q -rs --tb=short --basetemp=.codex-logs/e3-consumption-phase-current2
+# 15 passed／70.15秒／无 failure、error、skip、deselect
+
+$env:QA_CONSUMPTION_EXTERNAL_DIR='.codex-logs/e3-consumption-external-evidence'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_consumption_external.py -q -rs --tb=short --basetemp=.codex-logs/e3-consumption-external-current
+# 13 passed／83.90秒／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖正式多效果消费顺序、ToolJob/原始 PostgreSQL claim、审批逐项继续、cleanup closure、failed/rollback/parallel/lost-claim/unknown/cancelled 分支、graph passed/failed、共享原始来源、早期/迟到/部分返回、formal/legacy 失败输入和 wait provenance 漂移拒绝。loopback HTTP 与受控 Agent 不替代真实供应商、浏览器、领域 Runner 或外部副作用；P0 首因、完整 E4 和生产停写仍待。
+
+映射：v4 E3／C、§10.1、§11、§12.2 → §446 → `test_case_consumption_phase.py` 与 `test_case_consumption_external.py` 当前 HEAD live 回归 → 15绿＋13绿、无 skip/deselect/error；首轮证据目录准备错误已保留 → **正式消费与失败 provenance 当前受控环境复验通过，真实外部目标效果与发布验收仍待** → 待提交。
