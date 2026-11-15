@@ -18398,7 +18398,7 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 
 当前真实审批样本仍没有租约失效失败，P0 三秒租约首因未定；受控延迟实验只证明诊断字段能区分调度等待与 Redis 调用等待。下一出口仍是自然失败现场，或获授权且可保存完整日志的 Redis／事件循环延迟环境。H12 部署共同停写／保留期、F/E4 生产灰度回滚和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 P0／§15、H07 → §414 → `test_live_resource_leases.py` 两阶段真实 Redis 过期诊断及审批六组合复跑 → 2 绿、6 绿／严格消息比较保留 → **当前环境仍无法复现 P0 原始租约失效；诊断证据已补齐但不关闭 P0** → commit 待本轮诊断提交。
+映射：v4 P0／§15、H07 → §414 → `test_live_resource_leases.py` 两阶段真实 Redis 过期诊断及审批六组合复跑 → 2 绿、6 绿／严格消息比较保留 → **当前环境仍无法复现 P0 原始租约失效；诊断证据已补齐但不关闭 P0** → commit `b2bcb07a3`。
 
 ## 415. H12／F 前置、v4 §14.3、§17.2：manifest 共同停写证据契约与只读发布门（2026-11-16）
 
@@ -18426,7 +18426,7 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 
 另外执行 `compileall -q src tests`、`pip check`、`git diff --check` 均通过。当前证据证明 v3 sidecar 的完整性／范围门和旧恢复路径兼容；不证明 sidecar 内容本身来自真实生产控制面，不证明部署已共同停写、信号排空、保留清理、灰度回滚或 P0 首因。P0、H12 部署共同停写／保留期、F/E4 生产验收和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 H12／F 前置、§14.3、§17.2 → §415 → `framework_backup_manifest` v3 sidecar、verify CLI gate、manifest writer 与 69 项本地回归、2 项真实五介质消费者 → 红1、69 绿、真实2绿 → **共同停写证据具备可绑定的只读契约，部署执行与证据来源仍待环境验收** → commit 待本轮提交。
+映射：v4 H12／F 前置、§14.3、§17.2 → §415 → `framework_backup_manifest` v3 sidecar、verify CLI gate、manifest writer 与 69 项本地回归、2 项真实五介质消费者 → 红1、69 绿、真实2绿 → **共同停写证据具备可绑定的只读契约，部署执行与证据来源仍待环境验收** → commit `b04908dd4`。
 
 ## 416. H12／F 前置、v4 §14.3、§17.2：恢复入口显式要求共同停写证据（2026-11-16）
 
@@ -18443,4 +18443,4 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 
 针对 gate 的正／负例为 `2 passed`；`compileall` 通过。实际五介质恢复消费者已在 §415 的当前源码中通过，未因该可选参数重跑服务；本步不证明生产恢复授权、共同停写来源、备份保留或回滚演练。P0、H12 部署环境、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 H12／F 前置、§14.3、§17.2 → §416 → `framework_backup_restore` 可选 gate、restore CLI 参数、旧/新 manifest 恢复测试 → 红1、43 绿、gate 正负2绿 → **部署调用方拥有显式共同停写证据门，默认兼容恢复仍保留；生产验收仍待环境条件** → commit 待本轮提交。
+映射：v4 H12／F 前置、§14.3、§17.2 → §416 → `framework_backup_restore` 可选 gate、restore CLI 参数、旧/新 manifest 恢复测试 → 红1、43 绿、gate 正负2绿 → **部署调用方拥有显式共同停写证据门，默认兼容恢复仍保留；生产验收仍待环境条件** → commit `765dbf734`。
