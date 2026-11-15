@@ -183,6 +183,8 @@ async def test_database_inventory_captures_framework_task_retention_facts_withou
 async def test_database_inventory_captures_resource_and_runner_retention_facts(inventory_harness, tmp_path):
     from src.application.compatibility.runner_journal import RunnerJournal
     from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
+    from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
+    from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 
     h = inventory_harness.h
@@ -207,10 +209,11 @@ async def test_database_inventory_captures_resource_and_runner_retention_facts(i
     finally:
         journal.close()
     try:
+        cleanup_store = PostgresResourceCleanupStore(h.settings)
+        allocation_store = PostgresResourceAllocationStore(h.settings)
+        await cleanup_store.initialize()
+        await allocation_store.initialize()
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
-            cur.execute(sql.SQL("CREATE TABLE {} (task_id TEXT PRIMARY KEY, record JSONB NOT NULL, status TEXT NOT NULL, worker_id TEXT NOT NULL, attempts INTEGER NOT NULL, error_type TEXT, updated_at TIMESTAMPTZ NOT NULL, completed_at TIMESTAMPTZ)").format(sql.Identifier(cleanup_table)))
-            cur.execute(sql.SQL("CREATE TABLE {} (query_id TEXT PRIMARY KEY, sequence BIGSERIAL NOT NULL UNIQUE, task_id TEXT NOT NULL, request JSONB NOT NULL, result JSONB, requested_at TIMESTAMPTZ NOT NULL, recorded_at TIMESTAMPTZ)").format(sql.Identifier(query_table)))
-            cur.execute(sql.SQL("CREATE TABLE {} (allocation_id TEXT PRIMARY KEY, lease_namespace TEXT NOT NULL, lease_record JSONB NOT NULL, container_name TEXT NOT NULL, container_id TEXT, created_at TIMESTAMPTZ NOT NULL, bound_at TIMESTAMPTZ)").format(sql.Identifier(allocation_table)))
             cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s::jsonb,'failed','worker',2,'Timeout',%s,NULL)").format(sql.Identifier(cleanup_table)),
                 ("cleanup-unknown", json.dumps({"resource_id": "resource-1", "resource_type": "docker",
                     "external_resource_id": "container-1", "allocation_id": "allocation-1",

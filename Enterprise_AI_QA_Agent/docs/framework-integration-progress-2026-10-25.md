@@ -18900,3 +18900,30 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 该结果只证明一个替身边界；42 个 skip 为真实 PostgreSQL 依赖，8 个 deselect 为本次过滤选择，不计真实 replica receipt 通过。真实入口仍需 Redis DB0/独立 RediSearch 实例；未启停服务、未清理 DB0、未调用供应商。A3、H06、H12、P0 及完整 A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3／H06 → §434 → case embedding 非 live 契约过滤复核、skip/deselect 证据 → 1绿/42 skip/8 deselect → **替身边界已区分，真实 case replica receipt 仍待 DB0/专用实例** → 待提交。
+
+## 435. H12／A3、v4 §10.1、§14.3：inventory 直接消费真实 cleanup store schema（2026-11-16）
+
+承接§423–§424、§431。此前资源 retention inventory 的 PG/SQLite 联合样本手工创建 cleanup/allocation/query 表，虽然字段与生产 schema 对齐，但没有证明 `PostgresResourceCleanupStore.initialize()`／`PostgresResourceAllocationStore.initialize()` 实际发布的派生关系能被 inventory 读取。本轮改用真实 store 初始化入口，再写入测试自有 receipt/query/allocation 行；inventory 仍只读脱敏，不复制 lease/token/request/result。
+
+### TDD 与验证
+
+目标测试在当前源码下先以手工表通过；本轮把 fixture 改为生产 store 初始化入口后，未削弱断言：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_resource_and_runner_retention_facts -q -rs --tb=short --basetemp=.codex-logs/h12-cleanup-store-inventory
+# 1 passed／7.30秒／无 failure、error、skip
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-cleanup-store-inventory-module
+# 84 passed，1 skipped／30.13秒；唯一 skip 为既有授权 RustFS
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 均通过；pip check 输出 No broken requirements found
+```
+
+该步证明 cleanup receipt、derived query journal、allocation intent 的真实 store DDL 与 inventory 读取链兼容；不证明 Docker/browser 外部效果、Runner/供应商未知操作、生产共同停写、保留期限或 E4。A3、H12、P0、A2/B/C/D/E/F 继续 active。
+
+映射：v4 H12／A3、§10.1、§14.3 → §435 → 真实 PostgresResourceCleanupStore/AllocationStore 初始化、receipt/query/allocation inventory capture、84项回归/1 skip、静态检查 → 目标1绿、84绿/1 skip → **cleanup inventory 已由真实 store schema 消费验证，外部效果与部署验收仍待** → 待提交。
