@@ -230,6 +230,53 @@ async def test_v2_restore_keeps_original_local_artifact_download_path(tmp_path, 
 
 
 @pytest.mark.asyncio
+async def test_v2_manifest_restores_local_artifact_to_explicit_cross_host_target(tmp_path, monkeypatch):
+    from src.runtime import framework_backup_restore as restore
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference
+    from src.runtime.framework_database_backup_inventory import FrameworkLocalFileReference
+    from src.runtime.framework_local_file_backup import backup_local_files
+
+    _, original = await manifest_files(tmp_path)
+    source = tmp_path / "source-host" / "artifacts" / "evidence.bin"
+    source.parent.mkdir(parents=True)
+    content = b"manifest cross-host local evidence"
+    source.write_bytes(content)
+    local = FrameworkLocalFileReference(artifact_id="local-cross-host", path=str(source), status="present",
+        sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+    archive = await backup_local_files((local,), tmp_path / "local.zip")
+    facts = original.database_inventory.model_copy(update={
+        "local_file_references": (local,),
+        "tool_artifact_references": (FrameworkBackupArtifactReference(artifact_id=local.artifact_id,
+            path=local.path, storage_mode="path_only"),),
+    })
+    inventory_path = tmp_path / "local-inventory.json"
+    inventory_sha = write_database_backup_inventory(inventory_path, facts)
+    manifest = FrameworkBackupManifest.model_validate({**original.model_dump(),
+        "database_inventory": facts, "database_inventory_file": inventory_path.name,
+        "database_inventory_sha256": inventory_sha, "local_file_archive": archive,
+        "local_file_archive_file": "local.zip"})
+    manifest_path = tmp_path / "local-map-manifest.json"
+    write_backup_manifest(manifest_path, manifest)
+    target_root = tmp_path / "target-host"
+    target_root.mkdir()
+    target = target_root / "mapped" / source.name
+    for name in ("validate_postgres_restore_target", "validate_mysql_restore_target",
+        "restore_postgres_database", "restore_mysql_tables"):
+        monkeypatch.setattr(restore, name, lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "validate_redis_restore_target", AsyncMock(return_value=None))
+    monkeypatch.setattr(restore, "restore_redis_keys", AsyncMock(return_value={}))
+    monkeypatch.setattr(restore, "validate_framework_object_restore_target", AsyncMock(return_value=None))
+    monkeypatch.setattr(restore, "restore_framework_objects", AsyncMock(return_value={}))
+    source.unlink()
+    result = await restore.restore_backup_manifest(object(), manifest_path, redis_client=object(),
+        object_storage=object(), mysql_client_options="private.cnf", local_file_destination_root=target_root,
+        local_artifact_destinations={local.artifact_id: target})
+    assert result["stages"]["local_files"] == {"created": 1, "existing": 0}
+    assert target.read_bytes() == content
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('drift,reason',[
     ('database','source database'),('digest','inventory SHA-256'),('checkpoint','selected checkpoint'),
     ('v1','v1 cannot include database inventory'),('missing','v2 requires database inventory'),

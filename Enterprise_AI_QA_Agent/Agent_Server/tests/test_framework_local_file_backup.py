@@ -33,6 +33,46 @@ async def test_local_file_backup_round_trip_and_conflict_is_non_destructive(tmp_
 
 
 @pytest.mark.asyncio
+async def test_local_file_backup_restores_to_explicit_cross_host_destination(tmp_path):
+    from src.runtime.framework_local_file_backup import backup_local_files, restore_local_files
+
+    source_root = tmp_path / "source-host"
+    target_root = tmp_path / "target-host"
+    source = source_root / "artifacts" / "report.json"
+    target = target_root / "mapped" / source.name
+    source.parent.mkdir(parents=True)
+    target_root.mkdir()
+    source.write_bytes(b"cross-host local evidence")
+    reference = _reference(source, "cross-host-artifact")
+    archive = tmp_path / "local-cross-host.zip"
+    backup = await backup_local_files((reference,), archive)
+    source.unlink()
+    assert await restore_local_files(archive, backup, target_root, originals=(reference,),
+        artifact_destinations={reference.artifact_id: target}) == {"created": 1, "existing": 0}
+    assert target.read_bytes() == b"cross-host local evidence"
+
+
+@pytest.mark.asyncio
+async def test_local_file_backup_rejects_mapped_destination_escape_before_writes(tmp_path):
+    from src.runtime.framework_local_file_backup import backup_local_files, restore_local_files
+
+    source = tmp_path / "source" / "report.json"
+    source.parent.mkdir()
+    source.write_bytes(b"escape check")
+    reference = _reference(source, "escape-artifact")
+    archive = tmp_path / "local.zip"
+    backup = await backup_local_files((reference,), archive)
+    source.unlink()
+    target_root = tmp_path / "target"
+    target_root.mkdir()
+    outside = tmp_path / "outside" / source.name
+    with pytest.raises(ValueError, match="escapes destination root"):
+        await restore_local_files(archive, backup, target_root, originals=(reference,),
+            artifact_destinations={reference.artifact_id: outside})
+    assert not list(target_root.rglob("*"))
+
+
+@pytest.mark.asyncio
 async def test_local_file_backup_rejects_stale_observation_without_publishing(tmp_path):
     from src.runtime.framework_local_file_backup import backup_local_files
 

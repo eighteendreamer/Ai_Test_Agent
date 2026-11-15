@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 import hashlib
 import logging
 import os
@@ -116,14 +117,40 @@ def match_local_file_archive_references(manifest: _LocalFileManifest,
     return originals
 
 
+def _validate_artifact_destinations(destination_root: Path, manifest: _LocalFileManifest, destinations) -> dict[str, Path]:
+    if destinations is None:
+        return {}
+    if not isinstance(destinations, Mapping) or set(destinations) != {item.artifact_id for item in manifest.files}:
+        raise ValueError("Local artifact destinations must cover every archived artifact")
+    targets: dict[str, Path] = {}
+    seen: set[Path] = set()
+    entries = {item.artifact_id: item for item in manifest.files}
+    for artifact_id, raw_target in destinations.items():
+        if not isinstance(artifact_id, str) or not isinstance(raw_target, (str, Path)):
+            raise ValueError("Local artifact destination mapping is invalid")
+        target = Path(raw_target).expanduser().resolve()
+        if destination_root not in target.parents:
+            raise ValueError("Local artifact destination escapes destination root")
+        if target.name != entries[artifact_id].source_name:
+            raise ValueError("Local artifact destination name differs from archive member")
+        if target in seen:
+            raise ValueError("Local artifact destinations must be unique")
+        seen.add(target)
+        targets[artifact_id] = target
+    return targets
+
+
 def _restore_targets(manifest: _LocalFileManifest, destination_root: Path,
-    originals: Sequence[FrameworkLocalFileReference] | None) -> tuple[tuple[_LocalFileEntry, Path], ...]:
+    originals: Sequence[FrameworkLocalFileReference] | None, artifact_destinations=None,
+) -> tuple[tuple[_LocalFileEntry, Path], ...]:
     frozen = match_local_file_archive_references(manifest, originals) if originals is not None else None
+    mapped = _validate_artifact_destinations(destination_root, manifest, artifact_destinations)
     targets = []
     identities = {}
     for item in manifest.files:
-        target = (Path(frozen[item.artifact_id].path) if frozen is not None
-            else destination_root / item.artifact_id / item.source_name).resolve()
+        target = (mapped.get(item.artifact_id)
+            or (Path(frozen[item.artifact_id].path) if frozen is not None
+                else destination_root / item.artifact_id / item.source_name)).resolve()
         if destination_root not in target.parents:
             raise ValueError("Local artifact restore target escapes destination root")
         identity = (item.sha256, item.size_bytes)
@@ -198,25 +225,26 @@ def validate_local_file_archive(path: Path, reference: LocalFileBackupReference)
 
 
 async def validate_local_file_restore_target(path: Path, reference: LocalFileBackupReference, destination_root: Path,
-    *, originals: Sequence[FrameworkLocalFileReference] | None = None) -> None:
+    *, originals: Sequence[FrameworkLocalFileReference] | None = None, artifact_destinations=None) -> None:
     destination_root = Path(destination_root).expanduser().resolve()
     if not destination_root.is_dir():
         raise FileNotFoundError("Local artifact restore destination root does not exist")
     manifest = validate_local_file_archive(path, reference)
     with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
-        for item, target in _restore_targets(manifest, destination_root, originals):
+        for item, target in _restore_targets(manifest, destination_root, originals, artifact_destinations):
             if target.exists() and target.read_bytes() != archive.read(item.member_name):
                 raise ValueError("Existing local artifact restore target differs")
 
 
 async def restore_local_files(path: Path, reference: LocalFileBackupReference, destination_root: Path,
-    *, originals: Sequence[FrameworkLocalFileReference] | None = None) -> dict[str, int]:
-    await validate_local_file_restore_target(path, reference, destination_root, originals=originals)
+    *, originals: Sequence[FrameworkLocalFileReference] | None = None, artifact_destinations=None) -> dict[str, int]:
+    await validate_local_file_restore_target(path, reference, destination_root, originals=originals,
+        artifact_destinations=artifact_destinations)
     destination_root = Path(destination_root).expanduser().resolve()
     manifest = validate_local_file_archive(path, reference)
     result = {"created": 0, "existing": 0}
     with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
-        for item, target in _restore_targets(manifest, destination_root, originals):
+        for item, target in _restore_targets(manifest, destination_root, originals, artifact_destinations):
             target.parent.mkdir(parents=True, exist_ok=True)
             content = await asyncio.to_thread(archive.read, item.member_name)
             if target.exists():

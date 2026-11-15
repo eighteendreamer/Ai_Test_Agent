@@ -51,6 +51,7 @@ async def restore_backup_manifest(
     runner_destination_root: Path | None = None,
     runner_artifact_destinations=None,
     local_file_destination_root: Path | None = None,
+    local_artifact_destinations=None,
     timeout: int = 120,
 ) -> dict[str, Any]:
     """Restore all stores declared by one verified manifest.
@@ -120,6 +121,7 @@ async def restore_backup_manifest(
             await validate_local_file_restore_target(
                 archives["local_files"], manifest.local_file_archive, local_file_destination_root,
                 originals=local_originals,
+                artifact_destinations=local_artifact_destinations,
             )
 
         stage = "postgres"
@@ -171,6 +173,7 @@ async def restore_backup_manifest(
             stages[stage] = await restore_local_files(
                 archives["local_files"], manifest.local_file_archive, local_file_destination_root,
                 originals=local_originals,
+                artifact_destinations=local_artifact_destinations,
             )
     except Exception as exc:
         LOGGER.error("framework_backup_manifest_restore_failed", extra={

@@ -18032,3 +18032,40 @@ fixture导入约7.11–7.94秒，均发生在各Worker进入任务/租约监控�
 映射：v4 P0／§15、H07 → §401 → 低内存近似窗口下单次真实独立Worker复验与诊断日志 → 1项绿、拒绝事件0、slow callback/冷导入观测 →
 **再次证明当前环境无法复现原三秒租约失效，不能据此关闭P0**。下一次有效诊断需取得自然失败本身的分类事件，或获得授权的可证明事件循环/Redis延迟环境；
 本节不改变生产代码、调度、TTL或权限。完整 H12/A2/A3/B/C/D/E/F、部署共同停写、保留期与E4继续 active。
+
+## 402. H12／v4 §14.3、C/F：本地 ToolArtifact 文件跨主机显式目标映射（2026-11-15）
+
+续接§400。查证发现 Runner 映射已完成，但 `framework_local_file_backup` 仍把 present `FrameworkLocalFileReference.path` 直接作为恢复目标；
+统一 manifest 的 `local_file_destination_root` 只能覆盖同路径或默认相对布局，跨主机本地 ToolArtifact 仍无法安全落地。本轮沿§398/§399的
+既有 preflight 规则补齐同类维护契约，不改 archive schema、数据库 inventory、在线 ToolJob 或生产路由。
+
+参考位置 → 问题 → 采用方式：现有 `match_local_file_archive_references` 的 artifact_id/SHA/大小/基名绑定、`_restore_targets` 的父路径冲突检查和
+atomic/no-overwrite 写入 → 需要将冻结原路径与部署目标解耦 → `restore_local_files`／`validate_local_file_restore_target` 增加完整的
+`artifact_destinations` 映射；每个归档 artifact 必须有唯一目标，目标必须位于 caller-owned local destination root 内且基名与 archive member 相同，
+inventory 原路径仍只用于身份与摘要匹配。统一 manifest runtime/CLI 增加 `local_artifact_destinations` 与
+`--local-artifact-destinations`；没有映射的历史调用保持原行为。
+
+### TDD 与验证
+
+先补跨主机 local archive 样本，旧 `restore_local_files` 不接受映射参数，`.codex-logs/h12-local-cross-host-red2.xml`
+**1 failed／1.48秒**；实现后库级跨主机正例与越界零写入负例通过。真实 v2 manifest 样本随后经历 source-host 文件归档、删除源文件、统一
+manifest verify/preflight/restore、显式目标映射和目标字节校验，`.codex-logs/h12-local-manifest-green.xml`
+**1 passed／9.15秒**。
+
+受影响消费者：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_local_file_backup.py tests/test_framework_database_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py -q -rs --tb=short --basetemp=.codex-logs/h12-local-mapping-consumers --junitxml=.codex-logs/h12-local-mapping-consumers.xml
+# 55 passed／16.27秒／exit0，无skip/error/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_local_file_backup.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_runner_backup.py tests/test_framework_database_backup_inventory.py -q -rs --tb=short --basetemp=.codex-logs/h12-local-mapping-final-consumers --junitxml=.codex-logs/h12-local-mapping-final-consumers.xml
+# 116 passed，16 skipped／23.21秒；skip为既有PG/Redis/RustFS环境门
+```
+
+证据范围：本轮证明本地 ToolArtifact archive 与 v2 manifest 可在显式 caller-owned target root 内跨主机恢复，越界在写入前拒绝，并与既有
+Runner 映射规则保持分离。16个环境 skip 未计入通过；未证明映射文件来源授权、部署级共同停写、保留期、全领域共享闭包、真实在线 Runner/供应商、
+双制品 E4 或 P0 三秒租约首因。下一步若继续 H12，需进入部署运维编排和保留策略验收，不能再靠维护 fixture 扩大证据等级。
+
+映射：v4 H12／§14.3、C/F → §402 → local file archive 库/manifest/CLI 显式目标映射、TDD 红1、真实 manifest 消费1、55及116/16回归 →
+**本地 ToolArtifact 跨主机恢复映射已验证**。本节待静态检查后提交；完整 H12、P0、部署共同停写、保留期、E4 及 A2/A3/B/C/D/E/F 继续 active，
+整体余量仍粗估4–8周有效开发／验收，外部环境与授权等待另计。

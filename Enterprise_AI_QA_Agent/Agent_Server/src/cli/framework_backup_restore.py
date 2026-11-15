@@ -40,6 +40,16 @@ def _runner_artifact_destinations(path: Path | None):
     return payload
 
 
+def _local_artifact_destinations(path: Path | None):
+    if path is None:
+        return None
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, dict) or any(not isinstance(key, str) or not isinstance(value, str)
+        for key, value in payload.items()):
+        raise ValueError("Local artifact destinations JSON must map artifact IDs to paths")
+    return payload
+
+
 async def execute(args):
     settings = get_settings().model_copy(deep=True)
     settings.database.postgres_database = args.postgres_database
@@ -64,6 +74,8 @@ async def execute(args):
             runner_artifact_destinations=_runner_artifact_destinations(
                 getattr(args, "runner_artifact_destinations", None)),
             local_file_destination_root=getattr(args, "local_file_destination_root", None),
+            local_artifact_destinations=_local_artifact_destinations(
+                getattr(args, "local_artifact_destinations", None)),
             timeout=args.timeout,
         )
     finally:
@@ -87,6 +99,8 @@ def main():
         help="Optional JSON map of Runner artifact IDs to targets below the Runner destination root")
     parser.add_argument("--local-file-destination-root", type=Path,
         help="Existing root for manifest-declared local ToolArtifact files")
+    parser.add_argument("--local-artifact-destinations", type=Path,
+        help="Optional JSON map of local artifact IDs to targets below the local file root")
     parser.add_argument("--postgres-docker-container",
         help="Use pg_restore in an already running container; starts no service")
     parser.add_argument("--mysql-docker-container",

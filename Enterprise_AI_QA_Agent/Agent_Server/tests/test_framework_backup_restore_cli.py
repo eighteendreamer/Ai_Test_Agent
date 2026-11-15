@@ -28,6 +28,8 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
             b"--mysql-docker-container",
             b"--runner-destination-root",
             b"--runner-artifact-destinations",
+            b"--local-file-destination-root",
+            b"--local-artifact-destinations",
         )
     )
 
@@ -78,6 +80,8 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
     monkeypatch.setattr(cli, "restore_backup_manifest", restore)
     destination_map = tmp_path / "runner-destinations.json"
     destination_map.write_text("{}", encoding="utf-8")
+    local_destination_map = tmp_path / "local-destinations.json"
+    local_destination_map.write_text("{}", encoding="utf-8")
     result = await cli.execute(SimpleNamespace(
         manifest=tmp_path / "manifest.json",
         postgres_database="target-pg",
@@ -89,6 +93,8 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
         timeout=7,
         runner_destination_root=tmp_path / "runner-target",
         runner_artifact_destinations=destination_map,
+        local_file_destination_root=tmp_path / "local-target",
+        local_artifact_destinations=local_destination_map,
     ))
 
     assert result["manifest_id"] == "test"
@@ -99,6 +105,8 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
     assert captured["timeout"] == 7
     assert captured["runner_destination_root"] == tmp_path / "runner-target"
     assert captured["runner_artifact_destinations"] == {}
+    assert captured["local_file_destination_root"] == tmp_path / "local-target"
+    assert captured["local_artifact_destinations"] == {}
     if container:
         assert captured["postgres_restore_command"] == (
             "C:/tools/docker.exe", "exec", "--interactive", *(part for key in (
