@@ -18927,3 +18927,16 @@ git diff --check
 该步证明 cleanup receipt、derived query journal、allocation intent 的真实 store DDL 与 inventory 读取链兼容；不证明 Docker/browser 外部效果、Runner/供应商未知操作、生产共同停写、保留期限或 E4。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
 映射：v4 H12／A3、§10.1、§14.3 → §435 → 真实 PostgresResourceCleanupStore/AllocationStore 初始化、receipt/query/allocation inventory capture、84项回归/1 skip、静态检查 → 目标1绿、84绿/1 skip → **cleanup inventory 已由真实 store schema 消费验证，外部效果与部署验收仍待** → commit `7fe3357c8`（测试与记录）；本映射修正另见后续 docs commit。
+
+## 436. A3／H06、v4 §10.1：Runner journal reconciliation 与迟到报告恢复回归（2026-11-16）
+
+承接§423、§427、§433。当前 Runner retention inventory 已能读取 JSON/SQLite 身份与 phase，但仍需确认既有服务端 reconciliation、迟到报告和 mode execution recovery 的共享规则没有回退。运行现有 Runner 对账消费者，不启用真实远端 Runner、不连接外部目标、不调用供应商。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py tests/test_compatibility_mode_execution_recovery.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-runner-reconciliation-current
+# 154 passed／12.98秒；无 skip/deselect/error，1 个既有 Starlette deprecation warning
+```
+
+证据覆盖 Runner journal identity/assignment drift、server non-terminal/recovery_required、迟到 report、mode execution unknown/conflict 与本地独立 journal 恢复规则；不证明真实远端 Runner、真实领域目标、跨主机网络/停止回执、部署制品 E4 或外部副作用终态。A3、H12、P0、A2/B/C/D/E/F 继续 active。
+
+映射：v4 A3／H06、§10.1 → §436 → Runner reconciliation/late-report/mode-recovery 三模块 → 154绿、无 skip、1 warning → **本地 Runner 对账共享规则已复验，真实远端 Runner 与未知外部效果仍待** → 待提交。
