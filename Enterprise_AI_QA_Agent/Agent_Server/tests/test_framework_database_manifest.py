@@ -213,3 +213,38 @@ def test_closure_snapshot_provenance_rejects_incomplete_or_old_version(version,s
     value.update(schema_version=version,postgres_snapshot_id=snapshot)
     with pytest.raises(ValueError,match=reason):
         FrameworkBackupClosure.model_validate(value)
+
+
+@pytest.mark.asyncio
+async def test_manifest_verifies_api_document_asset_bytes_from_database_inventory(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
+    from src.runtime.framework_database_backup_inventory import FrameworkApiDocumentAssetReference
+    from src.runtime.framework_object_backup import ObjectBackupItem, backup_framework_objects
+
+    _, original = await manifest_files(tmp_path)
+    model = original.database_inventory.model_evidence_objects[0].reference
+    api_content = b''
+    api_uri = 'rustfs://owned/api-docs/empty'
+    api = FrameworkApiDocumentAssetReference(asset_id='asset-empty', document_id='second-session', version_id=None,
+        kind='original', filename='empty.bin', content_type='application/octet-stream', storage_uri=api_uri,
+        sha256=hashlib.sha256(api_content).hexdigest(), size_bytes=0, reason='test')
+    facts = original.database_inventory.model_copy(update={'api_document_references': (api,)})
+
+    class Storage:
+        async def read_object_uri(self, uri):
+            return {'content': api_content if uri == api_uri else b'second-model', 'content_type': 'application/octet-stream'}
+
+    object_archive = tmp_path / 'api-objects.zip'
+    object_reference = await backup_framework_objects(Storage(), [model, ObjectBackupItem(
+        storage_uri=api_uri, sha256=api.sha256, size_bytes=api.size_bytes)], object_archive)
+    inventory_path = tmp_path / 'api-database-inventory.json'
+    inventory_bytes = facts.model_dump_json(indent=2).encode()
+    inventory_path.write_bytes(inventory_bytes)
+    manifest = FrameworkBackupManifest(schema_version=2, manifest_id='api-assets', captured_at=original.captured_at,
+        postgres=original.postgres, mysql=original.mysql, redis=original.redis, closure=original.closure,
+        closure_file=original.closure_file, closure_sha256=original.closure_sha256, object_archive=object_reference,
+        object_archive_file=object_archive.name, database_inventory=facts, database_inventory_file=inventory_path.name,
+        database_inventory_sha256=hashlib.sha256(inventory_bytes).hexdigest())
+    output = tmp_path / 'api-manifest.json'
+    write_backup_manifest(output, manifest)
+    assert verify_backup_manifest(output).external_object_uris == tuple(sorted((model.storage_uri, api_uri)))

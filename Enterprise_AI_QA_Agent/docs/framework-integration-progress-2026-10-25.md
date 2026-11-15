@@ -17043,3 +17043,25 @@ Agent_Server，沿§368已授权PG/Redis/MySQL/RustFS门及原确切容器ID，�
 ### §370 提交闭环
 
 七份相关文件已提交 `c3f7ed563`（`【feat】兼容零字节领域对象归档`）。提交前精确暂存七文件、cached diff-check、暂存/工作树统一LF字节相等；私有`.codex-logs/`和原v3草稿未暂存，无推送/PR。提交前已实际运行最终164项消费者与正式1项当前源码边界，保留红测与正式审计原件；提交后不重复无变更重跑长链。完整goal继续active。
+
+
+## 371. H12／v4 §14.3：数据库清单发现 API 文档原件、派生件和历史版本资产（2026-11-15）
+
+从§370的 `63b320edd`继续。本轮缺口是数据库inventory已经覆盖模型账本和ToolArtifact，却没有读取现有 `agent_api_docs`、版本、资产和提交表；正式样本实际有一份API文档原件，若继续只按closure模型对象归档，manifest会在目标恢复前拒绝对象数量不一致。该失败说明消费方未同步全量引用，而不是允许减少断言。
+
+参考位置 → 问题 → 采用方式：`PostgresApiDocStore`的四表契约、`ApiDocRecord`/`ApiDocVersionRecord`/`ApiDocumentAsset`及`_record_assets`历史校验 → 资产身份可能只存在当前JSON、历史版本快照、资产表或提交快照，不能只查当前记录 → inventory reader在同一PG游标读取四表，按asset id合并并拒绝跨记录身份/SHA/size/URI冲突；表族缺失保持presence事实和旧wire。复用§370 `ObjectBackupItem`允许size=0，维护对象writer把API资产和模型/ToolArtifact并集交给同一ZIP/manifest；manifest external URI和归档摘要校验同步扩展。没有新增调度、DDL、生产路由、运行时权限或依赖。
+
+TDD首轮目标因夹具UUID身份错误失败两次：`.codex-logs/h12-api-doc-inventory-red.xml`第一次使用文本版本ID，第二次使用文本资产ID，均在INSERT进入产品reader前失败，保留为夹具失败证据；改为真实UUID身份后目标 **3 passed／13.35秒**，覆盖当前/历史/资产表发现、零字节资产对象writer和manifest URI/SHA/size验证。首次正式当前源码边界 `.codex-logs/h12-api-doc-inventory-formal.xml` **1 failed／239.25秒**，真实inventory已发现1个API文档资产，但正式helper仍按closure模型对象生成12个对象，manifest在首个目标写入前拒绝“object count differs”；修复helper将inventory资产并入同一原对象包后，第二次正式 `.codex-logs/h12-api-doc-inventory-formal2.xml` **1 failed／235.68秒**，恢复实际创建13个对象，但测试仍写死`created=12`。同步严格消费方断言后第三次正式 `.codex-logs/h12-api-doc-inventory-formal3.xml` **1 passed／701.57秒／exit0，无skip/error/warning**。历史两次失败不覆盖。
+
+正式helper现从database inventory资产生成`ObjectBackupItem`，保留原模型账本对象校验；正式manifest对象包从12增至13是数据库事实驱动，不是放宽断言。当前正式样本独立解析：manifest schema2、inventory v2、closure v5，inventory/closure/PG reference导出ID相等；1个API资产（224 bytes）进入清单，最终对象count=13；87张PG用户表与5张MySQL表摘要相等，源库目标消费后不变，原审批继续完成，5次模型请求、4条completed账本、16个模型对象，终态重投新增模型/业务效果均0，目标PG/MySQL/Redis/对象资源精确清理。
+
+### §371 最终完整消费者
+
+Agent_Server，Agent Python，沿现有PG/Redis/MySQL/RustFS live门与原容器：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_object_backup.py tests/test_framework_database_manifest.py tests/test_framework_database_manifest_live.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-api-doc-inventory-final --junitxml=.codex-logs/h12-api-doc-inventory-final.xml
+# 167 passed／230.32秒／exit0，无skip/deselect/error/warning
+```
+
+提交前编译与依赖检查：`compileall -q src tests` exit0；Agent Python `pip check`为`No broken requirements found`；`git diff --check`通过。源码/测试尚未提交，下一步先精确暂存并核对消费方/文档范围，再提交。API文档资产发现只证明四表持久引用闭包；临时上传、本地文件、外部Runner副本、全领域共享资源、共同停写、保留期、双制品E4和P0短租约首因仍待。goal active，整体余量仍粗估4–8周有效开发/验收。

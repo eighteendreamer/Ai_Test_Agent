@@ -165,6 +165,60 @@ async def test_database_inventory_captures_all_sessions_branches_and_namespaces_
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_captures_current_and_historical_api_document_assets(inventory_harness):
+    from src.schemas.api_docs import ApiDocRecord, ApiDocVersionRecord, ApiDocumentAsset
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    h = inventory_harness.h
+    table = 'agent_test_api_doc_inventory_' + uuid4().hex[:12]
+    h.settings.database.postgres_api_doc_table = table
+    now = datetime.now(timezone.utc)
+    current_version_id = str(uuid4())
+    historical_version_id = str(uuid4())
+
+    def asset(asset_id, content, *, version_id, kind='derived'):
+        return ApiDocumentAsset(id=asset_id, version_id=version_id, kind=kind, filename=asset_id + '.bin',
+            content_type='application/octet-stream', size_bytes=len(content), sha256=hashlib.sha256(content).hexdigest(),
+            storage_uri=f'rustfs://{h.settings.storage.rustfs_bucket}/api-docs/{asset_id}',
+            bucket=h.settings.storage.rustfs_bucket, object_name=f'api-docs/{asset_id}', created_at=now,
+            reason='inventory-fixture')
+
+    original_id, derived_id, historical_id = str(uuid4()), str(uuid4()), str(uuid4())
+    original = asset(original_id, b'', version_id=current_version_id, kind='original')
+    derived = asset(derived_id, b'derived', version_id=current_version_id)
+    historical = asset(historical_id, b'history', version_id=historical_version_id)
+    record = ApiDocRecord(id=str(uuid4()), current_version_id=current_version_id, version_number=1,
+        title='Inventory document', filename='document.json', source='test', content_type='application/json',
+        size_bytes=0, storage_uri=original.storage_uri, original_asset=original, derived_assets=[derived],
+        uploaded_at=now, updated_at=now)
+    historical_record = record.model_copy(update={'current_version_id': historical_version_id, 'version_number': 0,
+        'derived_assets': [historical], 'storage_uri': historical.storage_uri})
+    version = ApiDocVersionRecord(id=historical_version_id, document_id=record.id, version=1,
+        parent_version_id=None, created_at=now, snapshot=historical_record)
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("CREATE TABLE {} (id UUID PRIMARY KEY, project_id UUID NULL, updated_at TIMESTAMPTZ NOT NULL, record JSONB NOT NULL)").format(sql.Identifier(table)))
+            cur.execute(sql.SQL("CREATE TABLE {} (id UUID PRIMARY KEY, document_id UUID NOT NULL, version INTEGER NOT NULL, record JSONB NOT NULL)").format(sql.Identifier(table + '_versions')))
+            cur.execute(sql.SQL("CREATE TABLE {} (id UUID PRIMARY KEY, document_id UUID NOT NULL, record JSONB NOT NULL)").format(sql.Identifier(table + '_assets')))
+            cur.execute(sql.SQL("CREATE TABLE {} (document_id UUID NOT NULL, request_id TEXT NOT NULL, record JSONB NOT NULL)").format(sql.Identifier(table + '_submissions')))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,NULL,%s,%s::jsonb)").format(sql.Identifier(table)), (record.id, now, record.model_dump_json()))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s,%s::jsonb)").format(sql.Identifier(table + '_versions')), (version.id, record.id, version.version, version.model_dump_json()))
+            for item in (original, derived, historical):
+                cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s::jsonb)").format(sql.Identifier(table + '_assets')), (item.id, record.id, item.model_dump_json()))
+        facts = await capture_database_backup_inventory(h.settings)
+        refs = {item.asset_id: item for item in facts.api_document_references}
+        assert set(refs) == {original_id, derived_id, historical_id}
+        assert refs[original_id].size_bytes == 0 and refs[original_id].version_id == current_version_id
+        assert refs[historical_id].version_id == historical_version_id
+        assert all(item.storage_uri.startswith('rustfs://') for item in refs.values())
+        assert 'owner_token' not in facts.model_dump_json() and 'lease_token' not in facts.model_dump_json()
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            for suffix in ('_submissions', '_assets', '_versions', ''):
+                cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(table + suffix)))
+
+
+@pytest.mark.asyncio
 async def test_independent_inventory_cli_publishes_private_facts_without_provider_or_restore(inventory_harness, tmp_path):
     from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 
@@ -381,3 +435,28 @@ async def test_database_inventory_object_union_reuses_digest_and_dedup_contracts
         reference=await backup_database_inventory_objects(Storage(),facts,archive,bucket_name='owned')
         assert reference.object_count==1 and len(facts.model_evidence_objects)==2
     assert not list(tmp_path.glob('.framework-objects-*'))
+
+
+@pytest.mark.asyncio
+async def test_database_inventory_object_writer_consumes_api_document_assets_including_empty(tmp_path):
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkApiDocumentAssetReference, FrameworkDatabaseBackupInventory, backup_database_inventory_objects,
+    )
+
+    content = b''
+    uri = 'rustfs://owned/api-docs/empty'
+    facts = FrameworkDatabaseBackupInventory(source_database='explicit-test', checkpoint_schema='checkpoints',
+        observed_at=datetime.now(timezone.utc), database_snapshot='1:1:', source_tables={}, table_presence={},
+        session_ids=(), runtime_bindings=(), artifact_sessions={}, checkpoint_scopes=(), model_evidence_objects=(),
+        tool_artifact_references=(), api_document_references=(FrameworkApiDocumentAssetReference(
+            asset_id='asset-empty', document_id='document', version_id=None, kind='original', filename='empty.bin',
+            content_type='application/octet-stream', storage_uri=uri, sha256=hashlib.sha256(content).hexdigest(),
+            size_bytes=0, reason='test'),))
+
+    class Storage:
+        async def read_object_uri(self, target):
+            assert target == uri
+            return {'content': content, 'content_type': 'application/octet-stream'}
+
+    reference = await backup_database_inventory_objects(Storage(), facts, tmp_path / 'api.zip', bucket_name='owned')
+    assert reference.schema_version == 2 and reference.object_count == 1

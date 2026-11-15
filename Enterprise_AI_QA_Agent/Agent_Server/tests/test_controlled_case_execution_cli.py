@@ -358,8 +358,8 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                         key: value for key, value in pending.items() if key != "time_since_delivered"}
                                     assert restored_pending["time_since_delivered"] >= pending["time_since_delivered"]
                                     assert await v2_queue.pending() == []
-                                    assert restore_evidence["object_restore"] == {"created": 12, "existing": 0}
-                                    assert restore_evidence["object_archive"]["object_count"] == 12
+                                    assert restore_evidence["object_restore"] == {"created": 13, "existing": 0}
+                                    assert restore_evidence["object_archive"]["object_count"] == 13
                                     assert restore_evidence["manifest_schema_version"] == 2
                                 else:
                                     restore_evidence = await restore_stack.enter_async_context(restored_formal_database(

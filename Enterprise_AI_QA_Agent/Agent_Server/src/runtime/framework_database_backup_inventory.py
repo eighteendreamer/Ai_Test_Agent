@@ -22,8 +22,10 @@ from src.runtime.framework_consistent_backup import (
     _model_evidence_objects, _publish_backup_model, _resolve_tool_artifact_objects, _table_name, _tool_artifact_references,
 )
 from src.runtime.framework_object_backup import ObjectBackupReference, backup_framework_objects
+from src.runtime.framework_object_backup import ObjectBackupItem
 from src.runtime.postgres_runtime_owner import runtime_owner_table
 from src.schemas.runtime_binding import RuntimeBinding
+from src.schemas.api_docs import ApiDocRecord, ApiDocSubmission, ApiDocVersionRecord, ApiDocumentAsset
 
 
 LOGGER = logging.getLogger(__name__)
@@ -59,6 +61,22 @@ class FrameworkCheckpointInventory(BaseModel):
             if parent is not None and parent not in self.checkpoint_parents}))
 
 
+class FrameworkApiDocumentAssetReference(BaseModel):
+    """Durable API document asset identity across current and historical versions."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    asset_id: str = Field(min_length=1)
+    document_id: str = Field(min_length=1)
+    version_id: str | None = Field(default=None, min_length=1)
+    kind: str = Field(min_length=1)
+    filename: str = Field(min_length=1)
+    content_type: str = Field(min_length=1)
+    storage_uri: str = Field(pattern=r"^rustfs://[^/]+/.+")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(ge=0, strict=True)
+    reason: str = Field(min_length=1)
+
+
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -77,6 +95,8 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     checkpoint_scopes: tuple[FrameworkCheckpointInventory, ...]
     model_evidence_objects: tuple[FrameworkBackupObjectReference, ...]
     tool_artifact_references: tuple[FrameworkBackupArtifactReference, ...]
+    api_document_references: tuple[FrameworkApiDocumentAssetReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_snapshot_provenance(self):
@@ -96,6 +116,10 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
         "model_call": _table_name(db.postgres_agent_task_table + "_model_call"),
         "model_upload": _table_name(db.postgres_agent_task_table + "_model_upload"),
         "tool_artifact": _table_name(db.postgres_tool_artifact_table),
+        "api_doc": _table_name(db.postgres_api_doc_table),
+        "api_doc_versions": _table_name(db.postgres_api_doc_table + "_versions"),
+        "api_doc_assets": _table_name(db.postgres_api_doc_table + "_assets"),
+        "api_doc_submissions": _table_name(db.postgres_api_doc_table + "_submissions"),
         **{name: schema + "." + name for name in ("checkpoints", "checkpoint_blobs", "checkpoint_writes")},
     }
     cur.execute("SELECT current_database() AS database,current_timestamp AS observed_at, "
@@ -138,6 +162,47 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
             artifacts.extend(selected)
             artifact_sessions[session_id] = tuple(item.artifact_id for item in selected)
 
+    api_documents = {}
+
+    def add_api_asset(document_id, raw):
+        asset = ApiDocumentAsset.model_validate(raw)
+        reference = FrameworkApiDocumentAssetReference(
+            asset_id=asset.id, document_id=str(document_id), version_id=asset.version_id,
+            kind=asset.kind, filename=asset.filename, content_type=asset.content_type,
+            storage_uri=asset.storage_uri, sha256=asset.sha256, size_bytes=asset.size_bytes,
+            reason=asset.reason)
+        previous = api_documents.get(reference.asset_id)
+        if previous is not None and previous != reference:
+            raise BackupClosureError("API document asset identity differs across current/history records")
+        api_documents[reference.asset_id] = reference
+
+    if presence["api_doc"]:
+        cur.execute(sql.SQL("SELECT id,record FROM {} ORDER BY id").format(sql.Identifier(tables["api_doc"])))
+        for row in cur.fetchall():
+            record = ApiDocRecord.model_validate(row["record"])
+            for asset in [record.original_asset, *record.derived_assets]:
+                if asset is not None:
+                    add_api_asset(record.id, asset.model_dump(mode="json"))
+    if presence["api_doc_versions"]:
+        cur.execute(sql.SQL("SELECT document_id,record FROM {} ORDER BY document_id,version").format(sql.Identifier(tables["api_doc_versions"])))
+        for row in cur.fetchall():
+            record = ApiDocRecord.model_validate(ApiDocVersionRecord.model_validate(row["record"]).snapshot)
+            for asset in [record.original_asset, *record.derived_assets]:
+                if asset is not None:
+                    add_api_asset(row["document_id"], asset.model_dump(mode="json"))
+    if presence["api_doc_assets"]:
+        cur.execute(sql.SQL("SELECT document_id,record FROM {} ORDER BY document_id,id").format(sql.Identifier(tables["api_doc_assets"])))
+        for row in cur.fetchall():
+            add_api_asset(row["document_id"], row["record"])
+    if presence["api_doc_submissions"]:
+        cur.execute(sql.SQL("SELECT document_id,record FROM {} ORDER BY document_id,request_id").format(sql.Identifier(tables["api_doc_submissions"])))
+        for row in cur.fetchall():
+            submission = ApiDocSubmission.model_validate(row["record"])
+            record = submission.result.document
+            for asset in [record.original_asset, *record.derived_assets]:
+                if asset is not None:
+                    add_api_asset(row["document_id"], asset.model_dump(mode="json"))
+
     scopes = {}
 
     def scope(row):
@@ -174,6 +239,7 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
         table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
         artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
         model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts))
+    inventory = inventory.model_copy(update={"api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id))})
     return inventory
 
 
@@ -262,11 +328,13 @@ async def backup_database_inventory_objects(storage, inventory: FrameworkDatabas
         raise BackupClosureError("A single configured RustFS bucket is required for database inventory backup")
     prefix = f'rustfs://{bucket_name}/'
     models = [item.reference for item in inventory.model_evidence_objects]
-    if any(not item.storage_uri.startswith(prefix) for item in models):
+    api_documents = [ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes)
+        for item in inventory.api_document_references]
+    if any(not item.storage_uri.startswith(prefix) for item in [*models, *api_documents]):
         LOGGER.error("framework_database_inventory_object_reference_rejected", extra={"error_type": "BucketMismatch"})
         raise BackupClosureError("Database model object is outside the configured backup bucket")
     artifacts = await _resolve_tool_artifact_objects(storage, inventory.tool_artifact_references, bucket_name=bucket_name)
-    references = [*models, *artifacts]
+    references = [*models, *api_documents, *artifacts]
     if not references:
         LOGGER.info("framework_database_inventory_no_external_objects")
         return None

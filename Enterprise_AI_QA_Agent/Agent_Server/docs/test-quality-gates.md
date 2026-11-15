@@ -159,6 +159,12 @@ manifest来源漂移和CLI不完整/输出冲突在Settings前拒绝。两Sessio
 零字节ToolArtifact，通过原独立dump/restore CLI恢复，分别保留created/existing原件。两Session
 四介质样本一个真实artifact内容改为零字节，保留原四URI/完整PG引用事实及源库不变比较。
 
+§371新增真实PG表族样本，当前记录、历史版本快照、资产表和提交记录的原件/派生件/历史件
+必须合并为唯一资产身份；当前资产含零字节时仍保留size=0。对象writer、manifest URI/SHA/
+size校验和正式API/Worker恢复消费者均覆盖新增文档资产。目标对象数量由数据库事实决定，
+不再把模型账本对象数当作全量资产数。两次夹具身份错误和正式旧`created=12`断言失败均
+保留原XML；修正后目标3项、完整受影响组167项、正式边界1项通过。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

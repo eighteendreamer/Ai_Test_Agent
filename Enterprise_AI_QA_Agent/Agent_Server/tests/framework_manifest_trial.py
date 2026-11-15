@@ -27,6 +27,7 @@ from src.runtime.framework_consistent_backup import write_backup_closure
 from src.runtime.framework_database_backup_inventory import backup_postgres_recovery_point, write_database_backup_inventory
 from src.runtime.framework_mysql_backup import backup_mysql_tables
 from src.runtime.framework_object_backup import backup_framework_objects
+from src.runtime.framework_object_backup import ObjectBackupItem
 from src.runtime.framework_redis_backup import backup_redis_keys
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 from tests.framework_backup_trial import mysql_table_hashes
@@ -77,8 +78,13 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         assert closure.schema_version == 5
         assert closure.postgres_snapshot_id == database_inventory.postgres_snapshot_id == pg_reference.snapshot_id
         inventory_sha = write_database_backup_inventory(directory / "database-inventory.json", database_inventory)
+        object_references = dict(object_references)
+        for item in database_inventory.api_document_references:
+            object_references.setdefault(item.storage_uri, ObjectBackupItem(
+                storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes).model_dump(mode="json"))
         expected_uris = {item.reference.storage_uri for item in database_inventory.model_evidence_objects}
         expected_uris.update(item.path for item in database_inventory.tool_artifact_references if item.path.startswith("rustfs://"))
+        expected_uris.update(item.storage_uri for item in database_inventory.api_document_references)
         assert expected_uris == set(object_references), "Formal object inventory must cover the actual closure"
         closure_sha = write_backup_closure(directory / "closure.json", closure)
         mysql_reference = await asyncio.to_thread(backup_mysql_tables, source, tables, directory / "mysql.sql",

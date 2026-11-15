@@ -310,6 +310,19 @@ Settings/连接拒绝。source文件使用既有source-only身份，不含owner_
 此入口只闭合PG MVCC内的三个读取者，不证明全部生产者停写、其他存储共同恢复点、sequence/
 DDL一致性、全领域/共享资源引用、保留期或E4；这些部署验收仍独立保留。
 
+### API 文档资产进入数据库引用清单（§371）
+
+`framework_database_backup_inventory`同时读取配置的 `agent_api_docs`、`_versions`、`_assets`
+和`_submissions`表中的JSON快照，只保留原件、派生件及历史版本资产的身份、版本归属、URI、
+SHA、大小、MIME和原因；正文不写入inventory。相同asset id在当前/历史记录中内容不一致时
+拒绝，不按最后一次记录覆盖。表族不存在时沿`table_presence`保留旧wire，旧v1/v2消费者
+仍兼容；有资产时维护对象writer把它们作为`ObjectBackupItem`并集送入原ZIP writer，包含
+零字节资产时继续使用对象归档v2。manifest对象URI/count/SHA校验扩展到这些引用。
+
+这只覆盖已持久化到四张API文档表的引用；它不自动发现未落库的临时上传、本地文件或外部
+Runner副本，也不证明对象字节在PG读取后没有并发变化。仍要求同一PG导出快照、对象读校验、
+生产者停写和保留期；运行时Worker/API不读取该维护inventory或取得新的删除/恢复权限。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、
