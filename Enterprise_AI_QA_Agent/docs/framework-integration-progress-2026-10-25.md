@@ -18329,6 +18329,30 @@ binding、Worker claim 或 v2 contract。首轮使用较长 basetemp 路径得�
 映射：v4 F／§14.1、§17.2 → §411 → release archive/binding/startup/workers/Worker contract 全集合 → 长路径环境红1、短路径单测1绿、最终511/37绿 →
 **只读制品审计接入后的完整发布基线已复验**；部署级 E4 仍待环境验收。
 
+## 413. P0／v4 §15、H07：六个审批强杀恢复组合在当前真实环境仍未触发租约丢失（2026-11-16）
+
+承接§401、§404、§406。为核实新增 `renew_exception` 诊断是否能覆盖原始审批恢复样本，使用 Agent Python、真实隔离 PostgreSQL、Redis DB2、
+`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1` 和 `PYTHONASYNCIODEBUG=1`，一次运行六个独立 Worker 强杀组合：approved/denied ×
+`none`/`reconcile_before_commit`/`reconcile_after_commit`。不改变 TTL、断言、messages 比较、服务状态或清理范围。
+
+实际命令：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'; $env:PYTHONASYNCIODEBUG='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_approval_recovery.py -k 'separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling' -s -q -rs --tb=short --basetemp=.codex-logs/p0-approval-six-current --junitxml=.codex-logs/p0-approval-six-current.xml
+# 6 passed，25 deselected／229.91秒／无skip、failure、error
+```
+
+日志计数：`resource_lease_renew_lost=0`、`agent_task_resource_renew_failed=0`、`lease_renew_reason=0`、`renew_exception=0`；只观察到19次
+asyncio slow callback（约0.218–0.281秒），未发生在可归类的活跃租约丢失事件上。六个分支的审批、强杀、恢复、严格 messages/原生终态比较均通过。
+该结果保留原始失败历史并说明当前环境仍无法复现 P0 三秒租约首因；不调整权限、不开放终态、不把 slow callback 推断成根因。P0、H12部署共同停写/保留期、
+F/E4生产灰度回滚和完整 A2/A3/B/C/D/E/F继续 active。
+
+映射：v4 P0／§15、H07 → §413 → 六组合真实 PG/Redis/独立 Worker 强杀、严格终态比较和新增诊断日志 → 6绿/25 deselect、拒绝事件0 →
+**当前真实环境下审批恢复仍无法复现租约失效，P0 首因未定**；下一出口是自然失败现场或获授权的可证明 Redis/事件循环延迟环境。
+
 ## 412. F／H12前置、v4 §14.1、§14.3：制品审计区分缺失引用与损坏对象（2026-11-16）
 
 承接§409、§411。补充审计负例：一个文件名正确但摘要错误的 archive，同时被 active reference 引用；另一个 active reference 完全缺失。
