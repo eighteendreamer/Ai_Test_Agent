@@ -80,11 +80,12 @@ class FrameworkApiDocumentAssetReference(BaseModel):
 
 
 class FrameworkDocumentOperationObjectReference(BaseModel):
-    """Durable parse/diff/impact snapshot or failure artifact identity."""
+    """Durable document operation object identity without operation bodies."""
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     operation: Literal["parse", "diff", "impact"]
-    source_kind: Literal["snapshot", "failure_artifact"]
+    source_kind: Literal["snapshot", "failure_artifact", "input_checkpoint", "call_request", "call_response",
+        "response_result", "manifest", "reasoning_plan"]
     source_id: str = Field(min_length=1)
     storage_uri: str = Field(pattern=r"^rustfs://[^/]+/.+")
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -152,6 +153,10 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
         "generation_groups": _table_name(db.postgres_api_doc_table + "_case_gen_groups"),
         "generation_tasks": _table_name(db.postgres_api_doc_table + "_case_gen_tasks"),
         "generation_retries": _table_name(db.postgres_api_doc_table + "_case_gen_retries"),
+        "document_impact_calls": _table_name(db.postgres_api_doc_table + "_impact_calls"),
+        "document_impact_response_checks": _table_name(db.postgres_api_doc_table + "_impact_response_checks"),
+        "document_impact_manifests": _table_name(db.postgres_api_doc_table + "_impact_manifests"),
+        "document_impact_reasoning_plans": _table_name(db.postgres_api_doc_table + "_impact_reasoning_plans"),
         **{f"document_{operation}_{kind}": _table_name(db.postgres_api_doc_table + f"_{operation}_{kind}")
             for operation in ("parse", "diff", "impact") for kind in ("tasks", "snapshots")},
         **{name: schema + "." + name for name in ("checkpoints", "checkpoint_blobs", "checkpoint_writes")},
@@ -248,7 +253,7 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
             return
         item = FrameworkDocumentOperationObjectReference(operation=operation, source_kind=source_kind,
             source_id=str(source_id), storage_uri=uri, sha256=digest, size_bytes=size)
-        key = (item.source_kind, item.source_id, item.storage_uri)
+        key = (operation, item.source_kind, item.source_id)
         previous = operation_objects.get(key)
         if previous is not None and previous != item:
             raise BackupClosureError("Document operation asset identity differs across task records")
@@ -259,15 +264,55 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
             label = f"document_{operation}_{suffix}"
             if not presence.get(label):
                 continue
-            column = "record" if source_kind == "snapshot" else "failure_artifact"
-            cur.execute(sql.SQL("SELECT id,{} FROM {} ORDER BY id").format(
-                sql.Identifier(column), sql.Identifier(tables[label])))
-            for row in cur.fetchall():
-                record = row[column] if isinstance(row[column], Mapping) else {}
-                if source_kind == "snapshot":
+            if source_kind == "snapshot":
+                cur.execute(sql.SQL("SELECT id,record FROM {} ORDER BY id").format(sql.Identifier(tables[label])))
+                for row in cur.fetchall():
+                    record = row["record"] if isinstance(row["record"], Mapping) else {}
                     collect_operation(operation, source_kind, row["id"], record)
-                else:
-                    collect_operation(operation, source_kind, row["id"], record)
+            elif operation == "impact":
+                cur.execute("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s",
+                    (tables[label],))
+                columns = {row["column_name"] for row in cur.fetchall()}
+                selected = "id,failure_artifact" + (",input_checkpoint" if "input_checkpoint" in columns else "")
+                cur.execute(sql.SQL("SELECT {} FROM {} ORDER BY id").format(
+                    sql.SQL(selected), sql.Identifier(tables[label])))
+                for row in cur.fetchall():
+                    if "input_checkpoint" in columns:
+                        input_checkpoint = row["input_checkpoint"] if isinstance(row["input_checkpoint"], Mapping) else {}
+                        collect_operation(operation, "input_checkpoint", row["id"], input_checkpoint)
+                    failure = row["failure_artifact"] if isinstance(row["failure_artifact"], Mapping) else {}
+                    collect_operation(operation, source_kind, row["id"], failure)
+            else:
+                cur.execute(sql.SQL("SELECT id,failure_artifact FROM {} ORDER BY id").format(sql.Identifier(tables[label])))
+                for row in cur.fetchall():
+                    failure = row["failure_artifact"] if isinstance(row["failure_artifact"], Mapping) else {}
+                    collect_operation(operation, source_kind, row["id"], failure)
+
+    if presence["document_impact_calls"]:
+        cur.execute(sql.SQL("SELECT id,record FROM {} ORDER BY id").format(sql.Identifier(tables["document_impact_calls"])))
+        for row in cur.fetchall():
+            record = row["record"] if isinstance(row["record"], Mapping) else {}
+            collect_operation("impact", "call_request", row["id"], record.get("request"))
+            collect_operation("impact", "call_response", row["id"], record.get("response"))
+    if presence["document_impact_response_checks"]:
+        cur.execute(sql.SQL("SELECT call_id,validator_version,record FROM {} ORDER BY call_id,validator_version")
+            .format(sql.Identifier(tables["document_impact_response_checks"])))
+        for row in cur.fetchall():
+            record = row["record"] if isinstance(row["record"], Mapping) else {}
+            source_id = f"{row['call_id']}:{row['validator_version']}"
+            collect_operation("impact", "response_result", source_id, record.get("result"))
+    if presence["document_impact_manifests"]:
+        cur.execute(sql.SQL("SELECT task_id,record FROM {} ORDER BY task_id").format(
+            sql.Identifier(tables["document_impact_manifests"])))
+        for row in cur.fetchall():
+            record = row["record"] if isinstance(row["record"], Mapping) else {}
+            collect_operation("impact", "manifest", row["task_id"], record)
+    if presence["document_impact_reasoning_plans"]:
+        cur.execute(sql.SQL("SELECT task_id,record FROM {} ORDER BY task_id").format(
+            sql.Identifier(tables["document_impact_reasoning_plans"])))
+        for row in cur.fetchall():
+            record = row["record"] if isinstance(row["record"], Mapping) else {}
+            collect_operation("impact", "reasoning_plan", row["task_id"], record)
 
     generation_objects = {}
 

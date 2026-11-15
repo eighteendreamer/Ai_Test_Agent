@@ -299,6 +299,62 @@ async def test_database_inventory_captures_case_generation_objects(inventory_har
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_captures_deep_document_impact_objects(inventory_harness):
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    h = inventory_harness.h
+    prefix = h.settings.database.postgres_api_doc_table + '_impact_deep_' + uuid4().hex[:10]
+    h.settings.database.postgres_api_doc_table = prefix
+    tables = {
+        'tasks': f'{prefix}_impact_tasks', 'calls': f'{prefix}_impact_calls',
+        'responses': f'{prefix}_impact_response_checks', 'manifests': f'{prefix}_impact_manifests',
+        'plans': f'{prefix}_impact_reasoning_plans',
+    }
+
+    def reference(label):
+        content = label.encode()
+        return {'storage_uri': f'rustfs://{h.settings.storage.rustfs_bucket}/impact-deep/{label}.json',
+            'sha256': hashlib.sha256(content).hexdigest(), 'size_bytes': len(content)}
+
+    task_id, call_id = str(uuid4()), str(uuid4())
+    values = {label: reference(label) for label in ('input', 'request', 'response', 'result', 'manifest', 'plan')}
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL('CREATE TABLE {} (id UUID PRIMARY KEY, input_checkpoint JSONB NULL, failure_artifact JSONB NULL)').format(
+                sql.Identifier(tables['tasks'])))
+            cur.execute(sql.SQL('CREATE TABLE {} (id UUID PRIMARY KEY, record JSONB NOT NULL)').format(sql.Identifier(tables['calls'])))
+            cur.execute(sql.SQL('CREATE TABLE {} (call_id UUID NOT NULL, validator_version TEXT NOT NULL, record JSONB NOT NULL)').format(
+                sql.Identifier(tables['responses'])))
+            cur.execute(sql.SQL('CREATE TABLE {} (task_id UUID PRIMARY KEY, record JSONB NOT NULL)').format(sql.Identifier(tables['manifests'])))
+            cur.execute(sql.SQL('CREATE TABLE {} (task_id UUID PRIMARY KEY, record JSONB NOT NULL)').format(sql.Identifier(tables['plans'])))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s::jsonb,NULL)').format(sql.Identifier(tables['tasks'])),
+                (task_id, json.dumps(values['input'])))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s::jsonb)').format(sql.Identifier(tables['calls'])),
+                (call_id, json.dumps({'request': values['request'], 'response': values['response']})))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s,%s::jsonb)').format(sql.Identifier(tables['responses'])),
+                (call_id, 'impact-response-validator-v1', json.dumps({'result': values['result']})))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s::jsonb)').format(sql.Identifier(tables['manifests'])),
+                (task_id, json.dumps(values['manifest'])))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s::jsonb)').format(sql.Identifier(tables['plans'])),
+                (task_id, json.dumps(values['plan'])))
+        facts = await capture_database_backup_inventory(h.settings)
+        refs = {(item.source_kind, item.source_id, item.storage_uri)
+            for item in facts.document_operation_references}
+        assert refs == {
+            ('input_checkpoint', task_id, values['input']['storage_uri']),
+            ('call_request', call_id, values['request']['storage_uri']),
+            ('call_response', call_id, values['response']['storage_uri']),
+            ('response_result', f'{call_id}:impact-response-validator-v1', values['result']['storage_uri']),
+            ('manifest', task_id, values['manifest']['storage_uri']),
+            ('reasoning_plan', task_id, values['plan']['storage_uri']),
+        }
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            for table in tables.values():
+                cur.execute(sql.SQL('DROP TABLE IF EXISTS {} CASCADE').format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
 async def test_independent_inventory_cli_publishes_private_facts_without_provider_or_restore(inventory_harness, tmp_path):
     from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 
