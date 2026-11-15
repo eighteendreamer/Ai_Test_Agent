@@ -70,6 +70,11 @@ async def execute(args):
             local_reference = getattr(args, "local_reference", None)
             local_files = tuple(getattr(selected, "local_file_references", ())) if args.command == "dump-database-inventory" else ()
             present_local_files = tuple(item for item in local_files if item.status == "present")
+            output_paths = [path for path in (args.archive, getattr(args, "reference", None), local_archive, local_reference)
+                if path is not None]
+            resolved_output_paths = [Path(path).resolve() for path in output_paths]
+            if len(resolved_output_paths) != len(set(resolved_output_paths)):
+                raise ValueError("Backup output paths must be different")
             if bool(local_archive) != bool(local_reference):
                 raise ValueError("--local-archive and --local-reference must be provided together")
             if present_local_files and (local_archive is None or local_reference is None):

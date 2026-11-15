@@ -660,6 +660,39 @@ async def test_database_inventory_cli_archives_present_local_files_with_explicit
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_cli_rejects_cross_archive_output_collision_before_reads(tmp_path, monkeypatch):
+    from src.cli import framework_object_backup as cli
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkDatabaseBackupInventory, FrameworkLocalFileReference,
+    )
+
+    source = tmp_path / 'local-report.json'
+    source.write_bytes(b'local-report')
+    facts = FrameworkDatabaseBackupInventory(
+        source_database='test', checkpoint_schema='checkpoints', observed_at=datetime.now(timezone.utc),
+        database_snapshot='1:1:', source_tables={}, table_presence={}, session_ids=(), runtime_bindings=(),
+        artifact_sessions={}, checkpoint_scopes=(), model_evidence_objects=(), tool_artifact_references=(),
+        local_file_references=(FrameworkLocalFileReference(artifact_id='artifact-local', path=str(source), status='present',
+            sha256=hashlib.sha256(source.read_bytes()).hexdigest(), size_bytes=source.stat().st_size),),
+    )
+    inventory = tmp_path / 'inventory.json'
+    inventory.write_text(facts.model_dump_json(), encoding='utf-8')
+    collision = tmp_path / 'same.zip'
+    local_reference = tmp_path / 'local.reference.json'
+
+    class Storage:
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(cli, 'get_settings', lambda: SimpleNamespace(storage=SimpleNamespace(rustfs_bucket='configured')))
+    monkeypatch.setattr(cli, 'ArtifactStorageService', lambda _: Storage())
+    with pytest.raises(ValueError, match='paths must be different'):
+        await cli.execute(SimpleNamespace(command='dump-database-inventory', inventory=inventory,
+            archive=collision, reference=None, local_archive=collision, local_reference=local_reference))
+    assert not collision.exists() and not local_reference.exists()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('kind', ['api', 'operation', 'generation'])
 @pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires the existing authorized RustFS service')
 async def test_real_domain_only_inventory_cli_round_trip(tmp_path, kind):

@@ -17402,6 +17402,20 @@ manifest的成对字段验证继续拒绝半绑定。CLI/manifest/本地副本�
 
 归档器、CLI、质量契约和本节记录已提交`c6da03601`（`【feat】增加外部Runner副本归档恢复`）。由于仓库既有忽略规则会匹配新测试路径，回归测试随后以独立提交强制纳入；两次提交均只包含本轮文件，原v3草稿和私有`.codex-logs/`继续排除。
 
+## 387. H12／v4 §14.3、C/F：归档输出路径跨类型碰撞预检（2026-11-15）
+
+从§386的`205234e66`继续。复核本地副本CLI时发现对象archive与local archive可以传同一路径：旧流程先执行
+RustFS对象writer（或无对象时直接进入local writer），再在另一输出阶段失败，存在错误路径下的部分发布风险。
+TDD新增碰撞样本，`.codex-logs/h12-local-cli-collision-red.xml` **1 failed**：当前命令未拒绝，且未进入
+预期的路径契约。
+
+实现统一对`archive`、`reference`、`local_archive`、`local_reference`做`Path.resolve()`去重，任何碰撞在
+读取对象、读取本地文件和归档发布前抛出`Backup output paths must be different`；没有改变两个归档的独立发布语义。
+目标`.codex-logs/h12-local-cli-collision-target.xml` **2 passed／1.29秒**；对象／本地副本受影响回归
+`.codex-logs/h12-local-cli-collision-affected.xml` **50 passed、7 skipped／7.31秒／exit0**，skip为既有RustFS live门。
+
+映射：v4 H12／§14.3、C/F → §387 → 四类维护输出路径统一去重、零读取碰撞负例和旧对象CLI回归 → 红1、目标2绿、受影响50绿／7 skip → **跨类型输出碰撞不再造成部分发布**。仍待跨归档共同停写／原子发布、manifest自动编排、未落库上传、全领域共享闭包、真实Runner未知效果查询、双制品E4及P0三秒租约首因；完整A2/A3/B/C/D/E/F和v4继续active。
+
 ## 386. H12／v4 §14.3、C/F：database inventory CLI 自动生成本地文件副本引用（2026-11-15）
 
 从§385的`21aa30449`继续。inventory 已记录 present 本地ToolArtifact的路径/SHA/大小，但

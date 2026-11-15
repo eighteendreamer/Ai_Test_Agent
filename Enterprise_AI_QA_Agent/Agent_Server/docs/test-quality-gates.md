@@ -784,3 +784,5 @@ manifest CLI 可显式绑定 `--runner-reference/--runner-archive-file` 和 `--l
 当 v2 database inventory 含 `status=present` 的 `local_file_references` 时，manifest 必须带 local file archive；验证阶段逐个比较 artifact ID、SHA-256 和大小，漏项、额外项或漂移均拒绝。`missing`、`outside_root` 等不可归档观察保持可见，但不伪造副本要求。
 
 `framework_object_backup dump-database-inventory` 现在可用成对 `--local-archive`／`--local-reference` 消费 present 本地引用；缺少成对参数或输出路径冲突在读取对象前拒绝，无本地引用时保持旧返回契约。对象 ZIP 与本地 ZIP 仍是两个独立归档，跨归档的共同停写、发布顺序和恢复点由上层维护流程负责，不能把两个成功返回拼成分布式原子事务。
+
+对象 archive、对象 reference、本地 archive、本地 reference 四类输出路径统一做 realpath 去重；任何跨输出碰撞在 storage reader 和归档 writer 前拒绝，保留原文件不动。
