@@ -19303,3 +19303,27 @@ git diff --check
 有效证据覆盖固定项目文件读取、证据/对象保存、SQL gate 强杀后的 recovery、snapshot/final transaction/projected 窗口、质量捕获与独立评分不重执行、provider prefix 持久/回放、interrupt/queued follow-up 和新输入取消恢复。质量捕获仍是 loopback provider/固定数据，不是真实模型质量 benchmark；不证明真实供应商、真实仓库、外部目标、P0 首因或 E4。
 
 映射：v4 D／E3 前置、§10.1、§12.2 → §451 → 四个代码审查 CLI/质量/流式/恢复测试文件 → 12绿＋DB4专属2绿、无有效 skip/deselect/error；DB2 空库前置错误保留 → **代码审查首模式当前 HEAD 在受控独立进程环境复验通过，真实模型质量与生产灰度仍待** → 待提交。
+
+## 452. B／C、E3 前置、v4 §4–§6、§10.1、§12.2：上下文、模型账本、上传与 transcript admission 当前 HEAD 回归（2026-11-16）
+
+承接§451。运行 framework context runtime/transcript、model calls/evidence/uploads 与 transcript reader admission 共 192 项；使用真实 PostgreSQL、Redis DB2、官方 adapter/harness 和受控对象存储，未调用真实供应商、未启动 Docker、未修改生产路由。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_context_runtime.py tests/test_framework_context_transcript.py tests/test_framework_model_calls.py tests/test_framework_model_evidence.py tests/test_framework_model_uploads.py tests/test_framework_transcript_reader_admission.py -q -rs --tb=short --basetemp=.codex-logs/b-context-model-transcript-current
+# 192 passed／248.34秒（4:08）／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖 v2.1/v2.2/v2.3 context assembly、native transcript 发布/跨 Turn 重用、legacy middle 保留、不可用 transcript 禁止回退 display text、worker capability/reader admission、根预算/并发 branch/subagent/summary reservation、model send/usage/unknown charge、原始 request/response/wire evidence、上传 intent/target immutable、对象 readback/故障/取消/owner transfer，以及 transcript 兼容性检查在 claim 前后的一致性。受控 provider/object harness 不替代真实供应商质量、真实仓库、P0 首因或 E4。
+
+映射：v4 B／C、E3 前置、§4–§6、§10.1、§12.2 → §452 → 六个 context/model/upload/transcript 测试集合 → 192绿、无 skip/deselect/error、静态检查通过 → **公共上下文与模型账本当前 HEAD 在真实 PG/Redis 受控环境复验通过，真实供应商质量与发布门仍待** → 待提交。
