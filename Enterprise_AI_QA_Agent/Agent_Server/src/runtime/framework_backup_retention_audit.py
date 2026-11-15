@@ -32,6 +32,9 @@ class FrameworkBackupRetentionAudit(BaseModel):
     resource_cleanup_activity_captured: bool = False
     resource_cleanup_reference_count: int = Field(ge=0, strict=True)
     preservation_cleanup_task_ids: tuple[str, ...] = ()
+    resource_cleanup_query_activity_captured: bool = False
+    resource_cleanup_query_reference_count: int = Field(ge=0, strict=True)
+    preservation_cleanup_query_ids: tuple[str, ...] = ()
     resource_allocation_activity_captured: bool = False
     resource_allocation_reference_count: int = Field(ge=0, strict=True)
     preservation_allocation_ids: tuple[str, ...] = ()
@@ -44,6 +47,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
         "task_activity_unavailable",
         "approval_activity_unavailable",
         "resource_cleanup_activity_unavailable",
+        "resource_cleanup_query_activity_unavailable",
         "resource_allocation_activity_unavailable",
         "runner_reconciliation_unavailable",
     ], ...] = ()
@@ -73,6 +77,9 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         resource_cleanup_activity_captured = False
         cleanup_count = 0
         preservation_cleanup_tasks = ()
+        resource_cleanup_query_activity_captured = False
+        cleanup_query_count = 0
+        preservation_cleanup_queries = ()
         resource_allocation_activity_captured = False
         allocation_count = 0
         preservation_allocations = ()
@@ -114,6 +121,10 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         cleanup_count = len(inventory.resource_cleanup_references)
         preservation_cleanup_tasks = tuple(sorted({item.task_id for item in inventory.resource_cleanup_references
             if item.reconciliation_status != "completed" or item.status in {"running", "failed"}}))
+        resource_cleanup_query_activity_captured = inventory.resource_cleanup_query_activity_captured
+        cleanup_query_count = len(inventory.resource_cleanup_query_references)
+        preservation_cleanup_queries = tuple(sorted({item.query_id for item in inventory.resource_cleanup_query_references
+            if item.status == "pending"}))
         resource_allocation_activity_captured = inventory.resource_allocation_activity_captured
         allocation_count = len(inventory.resource_allocation_references)
         preservation_allocations = tuple(sorted({item.allocation_id for item in inventory.resource_allocation_references
@@ -127,6 +138,8 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         fields = inventory.model_fields_set
         if "resource_cleanup_activity_captured" in fields and not resource_cleanup_activity_captured:
             issue_values.append("resource_cleanup_activity_unavailable")
+        if "resource_cleanup_query_activity_captured" in fields and not resource_cleanup_query_activity_captured:
+            issue_values.append("resource_cleanup_query_activity_unavailable")
         if "resource_allocation_activity_captured" in fields and not resource_allocation_activity_captured:
             issue_values.append("resource_allocation_activity_unavailable")
         if "runner_reconciliation_captured" in fields and not runner_reconciliation_captured:
@@ -150,6 +163,9 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         resource_cleanup_activity_captured=resource_cleanup_activity_captured,
         resource_cleanup_reference_count=cleanup_count,
         preservation_cleanup_task_ids=preservation_cleanup_tasks,
+        resource_cleanup_query_activity_captured=resource_cleanup_query_activity_captured,
+        resource_cleanup_query_reference_count=cleanup_query_count,
+        preservation_cleanup_query_ids=preservation_cleanup_queries,
         resource_allocation_activity_captured=resource_allocation_activity_captured,
         resource_allocation_reference_count=allocation_count,
         preservation_allocation_ids=preservation_allocations,

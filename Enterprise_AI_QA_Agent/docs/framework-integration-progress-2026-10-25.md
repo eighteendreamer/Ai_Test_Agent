@@ -18619,3 +18619,45 @@ git diff --check
 审计正例验证了 failed cleanup → `unknown`、unbound allocation 保留、Runner `recovery_required`／未 ACK journal → `unknown`，以及 unknown／drifted ID 投影；序列化结果不含 `lease_token`、`lease_record`、`command`。本步不验证真实外部资源删除结果、Runner 与服务端快照的跨进程在线对账、保留期限、自动清理、生产停写或 E4 回滚；当前 inventory 只读取调用方显式提供的 state/journal 文件。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §423 → inventory 资源 cleanup/allocation 与 Runner reconciliation redacted facts、retention preservation IDs、真实 PG/SQLite 1项与80+1/28项受影响回归 → 红1、目标1绿、真实1绿、80绿/1 skip、28绿 → **未知资源／Runner 效果具备可检索保留身份，外部对账与部署清理仍待环境验收** → commit `c3024ca5e`（代码与测试）；本映射修正另见后续 docs commit。
+
+## 424. H12／A3 前置、v4 §10.1、§14.3、§17.2：inventory 纳入资源清理 target-query journal 保留事实（2026-11-16）
+
+承接§423。资源 cleanup receipt 的 `running`／`failed` 状态只能说明外部效果需要未知对账；同一 cleanup 表族的 durable target-query journal 还可能存在已请求但尚未记录观察结果的行。若只保留 receipt 身份而遗漏 pending query，恢复点可能丢失后续唯一目标查询的身份。query 的 request/result JSON 含目标、观察者和私有外部材料，不能复制进维护 inventory。
+
+参考位置 → 问题 → 采用方式：`PostgresResourceCleanupStore._queries` schema 的 `query_id/task_id/sequence/request/result/requested_at/recorded_at`、`finish_target_query()` 的原子 result 写入与既有 receipt 对账规则 → 增加脱敏 `FrameworkResourceCleanupQueryRetentionReference`，只保存 query/task 身份、`pending/recorded` 状态与时间；retention audit 列出 pending query IDs，旧 inventory 缺少该字段时保留兼容读取并显式报告当前采集缺失。该事实不执行目标查询、不授予 cleanup 重试或补偿权限。
+
+### TDD 与验证
+
+先加入 red model contract，旧实现 **1 failed（ImportError: FrameworkResourceCleanupQueryRetentionReference）**；最小实现后，真实隔离 PostgreSQL query journal 行与 SQLite Runner/state 样本通过：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_resource_and_runner_retention_references_are_redacted -q --tb=short
+# 1 passed／6.15秒
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_resource_and_runner_retention_facts -q -rs --tb=short --basetemp=.codex-logs/h12-resource-query-retention2
+# 1 passed／7.00秒／无 failure、error、skip
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py::test_retention_audit_preserves_uncertain_resource_and_runner_effects -q --tb=short
+# 1 passed／6.24秒
+```
+
+受影响回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-resource-query-retention-module
+# 80 passed，1 skipped／27.77秒；唯一 skip 为既有授权 RustFS
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_deployment_preflight.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-resource-query-consumers
+# 28 passed／42.27秒／无 failure、error、skip
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 均通过；pip check 输出 No broken requirements found
+```
+
+该步证明 pending query journal 的身份能随 inventory 进入 retention audit，且 query/result 正文、lease 与命令材料未被导出；不证明目标查询已执行、外部资源已不存在、Runner 在线服务端快照对账、保留期限、自动清理、共同停写或 E4 回滚。H12、P0、A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 H12／A3 前置、§10.1、§14.3、§17.2 → §424 → cleanup query journal redacted reference、pending query preservation audit、真实 PG/SQLite 1项与80+1/28项回归 → 红1、目标1绿、真实1绿、审计1绿、80绿/1 skip、28绿 → **cleanup receipt 与 pending target-query journal 均具备可检索保留身份，外部对账与部署验收仍待** → 待提交。

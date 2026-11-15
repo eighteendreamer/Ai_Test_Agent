@@ -232,6 +232,7 @@ async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(t
     from src.runtime.framework_database_backup_inventory import (
         FrameworkResourceAllocationRetentionReference,
         FrameworkResourceCleanupRetentionReference,
+        FrameworkResourceCleanupQueryRetentionReference,
         FrameworkRunnerReconciliationReference,
     )
 
@@ -247,6 +248,10 @@ async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(t
                 resource_type="docker", allocation_id="allocation", status="invalid",
                 reconciliation_status="drifted", attempts=1, updated_at=now),
         ),
+        "resource_cleanup_query_activity_captured": True,
+        "resource_cleanup_query_references": (FrameworkResourceCleanupQueryRetentionReference(
+            query_id="query-unknown", task_id="cleanup-unknown", status="pending",
+            requested_at=now, recorded_at=None),),
         "resource_allocation_activity_captured": True,
         "resource_allocation_references": (FrameworkResourceAllocationRetentionReference(
             allocation_id="allocation", resource_id="resource", resource_type="docker", state="unbound",
@@ -273,9 +278,11 @@ async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(t
     report = audit_backup_retention(manifest_path)
 
     assert report.preservation_cleanup_task_ids == ("cleanup-drifted", "cleanup-unknown")
+    assert report.preservation_cleanup_query_ids == ("query-unknown",)
     assert report.preservation_allocation_ids == ("allocation",)
     assert report.preservation_runner_task_ids == ("runner-drifted", "runner-unknown")
     assert report.resource_cleanup_reference_count == 2
+    assert report.resource_cleanup_query_reference_count == 1
     assert report.resource_allocation_reference_count == 1
     assert report.runner_reconciliation_reference_count == 2
 

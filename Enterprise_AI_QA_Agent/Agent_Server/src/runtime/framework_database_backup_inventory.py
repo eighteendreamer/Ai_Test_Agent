@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
 from src.runtime import framework_consistent_backup as closure_reader
 from src.runtime.framework_consistent_backup import (
     BackupClosureError, FrameworkBackupArtifactReference, FrameworkBackupObjectReference,
@@ -508,6 +509,18 @@ class FrameworkResourceCleanupRetentionReference(BaseModel):
     completed_at: datetime | None = None
 
 
+class FrameworkResourceCleanupQueryRetentionReference(BaseModel):
+    """Redacted cleanup target-query journal facts."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    query_id: str = Field(min_length=1)
+    task_id: str = Field(min_length=1)
+    status: Literal["pending", "recorded"]
+    requested_at: datetime
+    recorded_at: datetime | None = None
+
+
 class FrameworkResourceAllocationRetentionReference(BaseModel):
     """Redacted allocation intent facts; lease payloads are never exported."""
 
@@ -575,6 +588,9 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     resource_cleanup_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
     resource_cleanup_references: tuple[FrameworkResourceCleanupRetentionReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
+    resource_cleanup_query_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
+    resource_cleanup_query_references: tuple[FrameworkResourceCleanupQueryRetentionReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
     resource_allocation_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
     resource_allocation_references: tuple[FrameworkResourceAllocationRetentionReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
@@ -602,6 +618,8 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         "approval_interrupt": _table_name(db.postgres_agent_task_table + "_interrupt"),
         "approval_decision": _table_name(db.postgres_agent_task_table + "_decision"),
         "resource_cleanup": _table_name(db.postgres_resource_cleanup_table),
+        "resource_cleanup_query": derived_postgres_table(
+            postgres_relation_sql((db.postgres_resource_cleanup_table,)), "query"),
         "resource_allocation": _table_name(db.postgres_resource_allocation_table),
         "runtime_binding": _table_name(runtime_owner_table(settings)),
         "model_call": _table_name(db.postgres_agent_task_table + "_model_call"),
@@ -633,6 +651,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     task_references = []
     approval_references = []
     resource_cleanup_references = []
+    resource_cleanup_query_references = []
     resource_allocation_references = []
     if presence["session"]:
         cur.execute(sql.SQL("SELECT id FROM {} ORDER BY id").format(sql.Identifier(tables["session"])))
@@ -702,6 +721,16 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
                 allocation_id=row["allocation_id"], status=raw_status,
                 reconciliation_status=reconciliation_status, attempts=row["attempts"],
                 updated_at=row["updated_at"], completed_at=row["completed_at"],
+            ))
+    if presence["resource_cleanup_query"]:
+        cur.execute(sql.SQL(
+            "SELECT query_id,task_id,requested_at,recorded_at FROM {} ORDER BY sequence"
+        ).format(sql.Identifier(tables["resource_cleanup_query"])))
+        for row in cur.fetchall():
+            resource_cleanup_query_references.append(FrameworkResourceCleanupQueryRetentionReference(
+                query_id=str(row["query_id"]), task_id=str(row["task_id"]),
+                status="recorded" if row["recorded_at"] is not None else "pending",
+                requested_at=row["requested_at"], recorded_at=row["recorded_at"],
             ))
     if presence["resource_allocation"]:
         cur.execute(sql.SQL(
@@ -943,6 +972,8 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         approval_references=tuple(approval_references),
         resource_cleanup_activity_captured=_resource_activity_captured(presence, "resource_cleanup"),
         resource_cleanup_references=tuple(resource_cleanup_references),
+        resource_cleanup_query_activity_captured=_resource_activity_captured(presence, "resource_cleanup_query"),
+        resource_cleanup_query_references=tuple(resource_cleanup_query_references),
         resource_allocation_activity_captured=_resource_activity_captured(presence, "resource_allocation"),
         resource_allocation_references=tuple(resource_allocation_references),
         runner_reconciliation_captured=bool(runner_state_paths or runner_journal_paths),

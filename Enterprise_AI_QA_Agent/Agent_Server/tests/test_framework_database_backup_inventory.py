@@ -182,10 +182,12 @@ async def test_database_inventory_captures_framework_task_retention_facts_withou
 @pytest.mark.asyncio
 async def test_database_inventory_captures_resource_and_runner_retention_facts(inventory_harness, tmp_path):
     from src.application.compatibility.runner_journal import RunnerJournal
+    from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 
     h = inventory_harness.h
     cleanup_table = "agent_test_cleanup_inventory_" + uuid4().hex[:12]
+    query_table = derived_postgres_table(postgres_relation_sql((cleanup_table,)), "query")
     allocation_table = "agent_test_allocation_inventory_" + uuid4().hex[:12]
     h.settings.database.postgres_resource_cleanup_table = cleanup_table
     h.settings.database.postgres_resource_allocation_table = allocation_table
@@ -207,11 +209,14 @@ async def test_database_inventory_captures_resource_and_runner_retention_facts(i
     try:
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(sql.SQL("CREATE TABLE {} (task_id TEXT PRIMARY KEY, record JSONB NOT NULL, status TEXT NOT NULL, worker_id TEXT NOT NULL, attempts INTEGER NOT NULL, error_type TEXT, updated_at TIMESTAMPTZ NOT NULL, completed_at TIMESTAMPTZ)").format(sql.Identifier(cleanup_table)))
+            cur.execute(sql.SQL("CREATE TABLE {} (query_id TEXT PRIMARY KEY, sequence BIGSERIAL NOT NULL UNIQUE, task_id TEXT NOT NULL, request JSONB NOT NULL, result JSONB, requested_at TIMESTAMPTZ NOT NULL, recorded_at TIMESTAMPTZ)").format(sql.Identifier(query_table)))
             cur.execute(sql.SQL("CREATE TABLE {} (allocation_id TEXT PRIMARY KEY, lease_namespace TEXT NOT NULL, lease_record JSONB NOT NULL, container_name TEXT NOT NULL, container_id TEXT, created_at TIMESTAMPTZ NOT NULL, bound_at TIMESTAMPTZ)").format(sql.Identifier(allocation_table)))
             cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s::jsonb,'failed','worker',2,'Timeout',%s,NULL)").format(sql.Identifier(cleanup_table)),
                 ("cleanup-unknown", json.dumps({"resource_id": "resource-1", "resource_type": "docker",
                     "external_resource_id": "container-1", "allocation_id": "allocation-1",
                     "lease_token": "private", "command": "private"}), now))
+            cur.execute(sql.SQL("INSERT INTO {} (query_id,task_id,request,requested_at) VALUES (%s,%s,%s::jsonb,%s)").format(sql.Identifier(query_table)),
+                ("query-unknown", "cleanup-unknown", json.dumps({"private_target": "private", "command": "private"}), now))
             cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s::jsonb,%s,NULL,%s,NULL)").format(sql.Identifier(allocation_table)),
                 ("allocation-1", "namespace", json.dumps({"resource_id": "resource-1", "resource_type": "docker",
                     "external_resource_id": "container-1", "lease_token": "private"}), "container-name", now))
@@ -220,6 +225,8 @@ async def test_database_inventory_captures_resource_and_runner_retention_facts(i
         allocations = {item.allocation_id: item for item in result.resource_allocation_references}
         assert result.resource_cleanup_activity_captured and result.resource_allocation_activity_captured
         assert cleanup["cleanup-unknown"].reconciliation_status == "unknown"
+        assert result.resource_cleanup_query_activity_captured
+        assert result.resource_cleanup_query_references[0].status == "pending"
         assert allocations["allocation-1"].state == "unbound"
         assert {item.task_id for item in result.runner_reconciliation_references} == {
             "state-recovery", "journal-unknown"}
@@ -229,6 +236,7 @@ async def test_database_inventory_captures_resource_and_runner_retention_facts(i
     finally:
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(cleanup_table)))
+            cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(query_table)))
             cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(allocation_table)))
 
 
@@ -720,6 +728,7 @@ def test_resource_and_runner_retention_references_are_redacted():
     from src.runtime.framework_database_backup_inventory import (
         FrameworkResourceAllocationRetentionReference,
         FrameworkResourceCleanupRetentionReference,
+        FrameworkResourceCleanupQueryRetentionReference,
         FrameworkRunnerReconciliationReference,
     )
 
@@ -741,6 +750,10 @@ def test_resource_and_runner_retention_references_are_redacted():
         created_at=datetime.now(timezone.utc),
         bound_at=None,
     )
+    query = FrameworkResourceCleanupQueryRetentionReference(
+        query_id="query-1", task_id="cleanup-task", status="pending",
+        requested_at=datetime.now(timezone.utc), recorded_at=None,
+    )
     runner = FrameworkRunnerReconciliationReference(
         source_kind="runner_journal",
         source_path="runner.sqlite3",
@@ -751,7 +764,7 @@ def test_resource_and_runner_retention_references_are_redacted():
         status="unknown",
         reason_code="journal_unacknowledged",
     )
-    serialized = json.dumps([cleanup.model_dump(mode="json"), allocation.model_dump(mode="json"), runner.model_dump(mode="json")])
+    serialized = json.dumps([cleanup.model_dump(mode="json"), allocation.model_dump(mode="json"), query.model_dump(mode="json"), runner.model_dump(mode="json")])
     assert "lease_token" not in serialized
     assert "lease_record" not in serialized
     assert "command" not in serialized
