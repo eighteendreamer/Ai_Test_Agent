@@ -399,3 +399,40 @@ def test_cli_verifies_an_installed_release_offline_without_settings_or_service_s
     assert changed.returncode == 1 and changed.stdout == b""
     assert b"operation=verify-installed error_type=ValueError" in changed.stderr
     assert b"Traceback" not in changed.stderr
+
+
+def test_release_store_audit_reports_orphans_without_deleting_archives(tmp_path, release):
+    from src.runtime.framework_release_archive import audit_release_store
+
+    original_store, reference = release
+    store = tmp_path / "audit-store"
+    store.mkdir()
+    with zipfile.ZipFile(original_store / (reference.archive_sha256 + ".zip")) as source:
+        raw_entries = [(item.filename, source.read(item)) for item in source.infolist()]
+    orphan_path = store / "orphan.zip"
+    with zipfile.ZipFile(orphan_path, "w", compression=zipfile.ZIP_DEFLATED) as target:
+        for name, content in raw_entries:
+            target.writestr(name, content)
+    orphan_digest = hashlib.sha256(orphan_path.read_bytes()).hexdigest()
+    orphan_path.rename(store / (orphan_digest + ".zip"))
+    (store / "unexpected.txt").write_text("operator note", encoding="utf-8")
+    (store / (reference.archive_sha256 + ".zip")).write_bytes(
+        (original_store / (reference.archive_sha256 + ".zip")).read_bytes())
+
+    report = audit_release_store(store, references=[reference])
+
+    assert report.referenced_archive_sha256 == (reference.archive_sha256,)
+    assert report.unreferenced_archive_sha256 == (orphan_digest,)
+    assert report.missing_reference_sha256 == ()
+    assert [(item.name, item.reason) for item in report.invalid_entries] == [("unexpected.txt", "unexpected_entry")]
+    assert (store / (orphan_digest + ".zip")).is_file()
+
+    reference_path = tmp_path / "active-reference.json"
+    reference_path.write_text(reference.model_dump_json(), encoding="utf-8")
+    result = subprocess.run([
+        sys.executable, "-m", "src.cli.framework_release_archive", "audit",
+        "--store", str(store), "--reference", str(reference_path),
+    ], cwd=ROOT / "Agent_Server", capture_output=True, check=True, timeout=30)
+    observed = json.loads(result.stdout)
+    assert observed["unreferenced_archive_sha256"] == [orphan_digest]
+    assert observed["missing_reference_sha256"] == []

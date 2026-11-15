@@ -18,6 +18,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable, Mapping
 from typing import Any, Literal
 import zipfile
 
@@ -51,6 +52,31 @@ class FrameworkReleaseManifest(BaseModel):
     repository_path: str
     files: dict[str, ReleaseFile] = Field(min_length=1, max_length=MAX_FILES)
     environment: dict[str, Any]
+
+
+class ReleaseStoreAuditIssue(BaseModel):
+    """A read-only release-store issue safe to expose to an operator."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(min_length=1)
+    reason: Literal[
+        "unexpected_entry", "invalid_filename", "symlink", "non_regular_file",
+        "digest_mismatch", "manifest_invalid", "missing_archive",
+    ]
+
+
+class ReleaseStoreAudit(BaseModel):
+    """Content-addressed release inventory; this report never deletes files."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    archive_sha256: tuple[str, ...] = ()
+    referenced_archive_sha256: tuple[str, ...] = ()
+    unreferenced_archive_sha256: tuple[str, ...] = ()
+    missing_reference_sha256: tuple[str, ...] = ()
+    invalid_entries: tuple[ReleaseStoreAuditIssue, ...] = ()
 
 
 def _json(value) -> bytes:
@@ -298,6 +324,63 @@ def verify_release(store: Path, reference) -> FrameworkReleaseManifest:
     """Verify bytes and inventory only; never import code from an input archive."""
     manifest, _ = _verified_files(store, reference)
     return manifest
+
+
+def audit_release_store(store: Path, *, references: Iterable[FrameworkReleaseReference | Mapping[str, Any]] = ()) -> ReleaseStoreAudit:
+    """Inventory release objects without choosing or deleting a retention set.
+
+    No upstream counterpart (checked: this module, the release CLI, v4
+    section 14.3): retention ownership belongs to deployment operations, so
+    this function only verifies content-addressed objects and compares them
+    with an explicit active-reference set.
+    """
+    root = Path(store).resolve()
+    if not root.is_dir():
+        raise ValueError("Release store must be an existing directory")
+
+    normalized = tuple(FrameworkReleaseReference.model_validate(item) for item in references)
+    referenced = {item.archive_sha256 for item in normalized}
+    valid: set[str] = set()
+    issues: list[ReleaseStoreAuditIssue] = []
+    for entry in sorted(root.iterdir(), key=lambda item: item.name):
+        if entry.is_symlink():
+            issues.append(ReleaseStoreAuditIssue(name=entry.name, reason="symlink"))
+            continue
+        if not entry.is_file():
+            issues.append(ReleaseStoreAuditIssue(name=entry.name, reason="non_regular_file"))
+            continue
+        if entry.suffix != ".zip":
+            issues.append(ReleaseStoreAuditIssue(name=entry.name, reason="unexpected_entry"))
+            continue
+        digest = entry.stem
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            issues.append(ReleaseStoreAuditIssue(name=entry.name, reason="invalid_filename"))
+            continue
+        raw = None
+        try:
+            raw = entry.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != digest:
+                raise ValueError("digest")
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                manifest = json.loads(archive.read(MANIFEST))
+            source_revision = FrameworkReleaseManifest.model_validate(manifest).source_revision
+            verify_release(root, FrameworkReleaseReference(
+                archive_sha256=digest, size_bytes=len(raw), source_revision=source_revision))
+        except Exception:
+            issues.append(ReleaseStoreAuditIssue(name=entry.name, reason=(
+                "digest_mismatch" if raw is not None and hashlib.sha256(raw).hexdigest() != digest
+                else "manifest_invalid")))
+            continue
+        valid.add(digest)
+
+    missing = tuple(sorted(referenced - valid))
+    return ReleaseStoreAudit(
+        archive_sha256=tuple(sorted(valid)),
+        referenced_archive_sha256=tuple(sorted(referenced & valid)),
+        unreferenced_archive_sha256=tuple(sorted(valid - referenced)),
+        missing_reference_sha256=missing,
+        invalid_entries=tuple(sorted(issues, key=lambda item: (item.name, item.reason))),
+    )
 
 
 def require_installed_release(project: Path, store: Path, reference) -> FrameworkReleaseManifest:

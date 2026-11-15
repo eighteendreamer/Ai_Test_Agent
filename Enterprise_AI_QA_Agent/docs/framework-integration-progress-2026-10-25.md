@@ -18256,3 +18256,31 @@ $env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_
 
 映射：v4 H12／§14.3、§17.2 → §408 → `test_framework_database_manifest_live.py` 的真实 PG/MySQL/Redis/RustFS、v2 inventory、对象/local artifact、
 CLI restore 和恢复后 API 内容读取 → **五介质 manifest 恢复消费者已复验**；部署共同停写、保留策略、E4 生产回滚、P0 首因和完整 A2/A3/B/C/D/E/F 继续 active。
+
+## 409. F／H12前置、v4 §14.1、§14.3：只读制品存储保留审计（2026-11-15）
+
+承接§403、§408。当前 content-addressed release store 能按显式 reference verify/restore，但没有可审计的“合法制品、当前引用、未引用
+制品、缺失引用、非法目录条目”报告；直接删除 orphan 会破坏回滚证据，也会把部署保留策略擅自写进应用。 本轮新增只读
+`audit_release_store()` 与 `framework_release_archive audit` CLI，不删除、移动、覆盖任何 archive，不改变 release schema 或 Worker 路由。
+
+参考位置 → 问题 → 采用方式：`archive_release` 的 `<sha256>.zip` content address、`FrameworkReleaseReference` 完整身份、现有 `verify_release`
+和 v4 §14.3 “保留期限按部署环境冻结” → 运维无法在清理前获得统一可核对报告 → 操作方显式提供 active reference JSON 集合，审计器逐个校验
+合法文件名、摘要、ZIP manifest/source identity，返回 `referenced`、`unreferenced`、`missing_reference` 和有限原因的非法条目；不会猜测保留期限，
+不把路径或 archive 内容写入日志。
+
+### TDD 与验证
+
+先加入一个带合法 orphan archive 和非法 `unexpected.txt` 的真实临时 store 测试，旧实现因不存在 `audit_release_store` 而失败；最小实现后目标
+库/CLI 测试 **1 passed／11.16秒**，确认 orphan 被报告、active reference 被区分、非法条目分类且 orphan 文件仍存在。
+受影响 release archive/startup 回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_archive.py tests/test_framework_release_startup.py -q -rs --tb=short --basetemp=.codex-logs/f-release-store-audit --junitxml=.codex-logs/f-release-store-audit.xml
+# 68 passed／135.70秒／无skip、failure、error
+```
+
+证据范围：只读制品存储审计和 CLI 输出已验证；不证明运维保留期限、双独立依赖安装、生产灰度/回滚、H12 部署共同停写或自动安全清理。
+任何 prune/delete 仍需部署方依据该报告和冻结策略单独执行，应用本身不自动清理。P0、A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 F／H12前置、§14.1、§14.3 → §409 → `framework_release_archive.py` 审计模型/库、release CLI、orphan/非法条目 TDD 和 68 项回归 →
+红1、目标1绿、模块68绿 → **制品保留决策具备可核对只读报告**；部署保留策略与生产 E4 仍待环境验收。

@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 import sys
 
-from src.runtime.framework_release_archive import archive_release, require_installed_release, restore_release, verify_release
+from src.runtime.framework_release_archive import (
+    archive_release, audit_release_store, require_installed_release, restore_release, verify_release,
+)
 
 
 def main():
@@ -16,6 +18,10 @@ def main():
     export.add_argument("--project", type=Path, required=True)
     export.add_argument("--store", type=Path, required=True)
     export.add_argument("--revision", default="HEAD")
+    audit = commands.add_parser("audit", help="Inventory verified release objects without deleting them")
+    audit.add_argument("--store", type=Path, required=True)
+    audit.add_argument("--reference", type=Path, action="append", default=[],
+        help="Active release reference JSON; repeat for every retained reference")
     for name in ("verify", "restore", "verify-installed"):
         command = commands.add_parser(name)
         command.add_argument("--store", type=Path, required=True)
@@ -29,6 +35,9 @@ def main():
     try:
         if args.command == "export":
             result = archive_release(args.project, args.store, revision=args.revision).model_dump(mode="json")
+        elif args.command == "audit":
+            references = [json.loads(path.read_text(encoding="utf-8-sig")) for path in args.reference]
+            result = audit_release_store(args.store, references=references).model_dump(mode="json")
         else:
             reference = json.loads(args.reference.read_text(encoding="utf-8-sig"))
             if args.command == "verify-installed":
