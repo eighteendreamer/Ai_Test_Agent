@@ -18984,3 +18984,28 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 29 个 skip 均为既有 release binding 真实 PostgreSQL/Redis 环境门，未计为生产 E4 通过。证据覆盖离线 archive/startup 及受控 binding 消费，不证明独立生产依赖安装、在线灰度/回滚、共同停写、保留策略、远端 Runner 或真实供应商。F、H12、A3、P0、A2/B/C/D/E 继续 active。
 
 映射：v4 F／E4 前置、§14.1–§14.2 → §439 → release archive/startup/binding 当前 HEAD 回归 → 114绿/29环境skip → **制品与启动契约当前 HEAD 未回退，生产 E4 仍待环境验收** → 待提交。
+
+## 440. E3／v4 §10.1、§14.1–§14.3：正式 API 测试 CLI 当前 HEAD 七边界回归（2026-11-16）
+
+承接§437–§439。为扩展 E3 的正式 API 测试证据，沿当前 `Agent_Server` 测试入口运行 `test_controlled_case_execution_cli.py` 的全部七个参数化边界；使用真实隔离 PostgreSQL/MySQL、Redis DB2、RustFS loopback，以及 loopback 合成模型／业务 HTTP。测试通过 Agent v2 CLI/Worker 和生产 API 链路，不调用真实供应商，不启动 Docker，不开启生产路由。
+
+首次从仓库根目录执行时因测试位于 `Agent_Server/tests/`，pytest 报 **file or directory not found，未收集任何测试**；该路径准备错误不计入业务结果。按当前仓库布局修正工作目录后保留同一环境变量和 basetemp 重新执行：
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_execution_cli.py -q -rs --tb=short --basetemp=.codex-logs/e3-formal-case-cli-current
+# 工作目录：Agent_Server；7 passed in 2716.75s（0:45:16），无 failure、error、skip、deselect
+```
+
+七个边界为 `complete`、`settlement_rollback`、`stop_before_admission`、`database_restore`、`completed_database_restore`、`redis_database_restore`、`mysql_redis_database_restore`。证据覆盖正式 API 创建项目／文档／冻结用例／计划／运行、Agent v2 投递与 Worker 消费、模型与业务 loopback 证据、审批强杀后的恢复、数据库恢复组合以及任务排空和终态校验；本轮只证明当前隔离环境的正式 CLI 链路，不证明真实供应商、真实外部目标副作用、生产共享停写／保留期限、独立生产依赖、在线灰度回滚、Redis vector DB0、P0 三秒租约首因或完整 E4。
+
+映射：v4 E3／§10.1、§14.1–§14.3 → §440 → `test_controlled_case_execution_cli.py` 七边界真实隔离 API/Agent v2 CLI 回归 → 7绿、无 skip/deselect/error（2716.75秒），首次根目录路径错误已记录且不计业务结果 → **正式 API 测试 CLI 当前 HEAD 在受控隔离环境复验通过，真实供应商／生产部署与完整 E4 仍待** → 待提交。
