@@ -19075,3 +19075,28 @@ $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
 证据覆盖 Markdown/DOCX/PDF 固定范围、每模块单次模型调用与原子草稿回执、提交回执丢失查回、已保存响应重用、provider 失败与显式 retry、inflight unknown 禁止重发、并发提交／claim、锁与总预算、候选移除、重复 key 全量回滚、模型参数守卫、RustFS scope/response 损坏拒绝及恢复、禁用派发后的原组可读性。该 loopback provider 只证明持久调用与恢复协议，不证明真实供应商生成质量、浏览器／领域 Runner、完整 API 执行、P0 首因或 E4。
 
 映射：v4 B／E3 前置、§10.1、§12.1 → §443 → `test_generation_tasks.py` 真实 PG/MySQL/RustFS/Redis Worker 回归 → 16绿、无 skip/deselect/error → **固定生成任务与回执恢复链当前 HEAD 在受控 live 环境复验通过，真实供应商质量与正式执行链仍待** → 待提交。
+
+## 444. E3 前置／v4 §10.1、§12.1、§12.2：导入、评审、版本冻结当前 HEAD live 回归（2026-11-16）
+
+承接§442–§443。为闭合正式执行前的来源与版本契约，运行 Excel/JSON 用例导入、版本评审/激活及 TestSuite 版本冻结集合。导入与评审 live 变体使用真实隔离 PostgreSQL、MySQL、RustFS（loopback）；版本评审 Outbox 变体使用随机 PostgreSQL 表。测试没有调用真实模型、浏览器或外部 Runner，所有对象、表和请求身份由测试自有 fixture 管理。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_CASE_IMPORT_TESTS='1'
+$env:RUN_LIVE_CASE_VERSION_REVIEWS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_import_service.py tests/test_case_version_reviews.py tests/test_test_suite_version_freeze.py -q -rs --tb=short --basetemp=.codex-logs/e3-import-review-freeze-current
+# 29 passed／35.43秒／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖 rows/split Excel 导入预览与重复提交、导入冲突全量回滚、原件回执丢失查回、并发上传／对象清理、设置快照、v1/v2/v3 评审与 active pointer 幂等、并发 append/review、legacy 状态迁移、计划新草稿保持冻结版本、真实 PG Outbox 失败重放，以及套件只冻结显式 active version/项目隔离/批量查 active version。该步不证明真实模型质量、浏览器／领域 Runner、执行结果、P0 首因或 E4。
+
+映射：v4 E3 前置、§10.1、§12.1–§12.2 → §444 → `test_case_import_service.py`、`test_case_version_reviews.py`、`test_test_suite_version_freeze.py` 真实存储回归 → 29绿、无 skip/deselect/error、静态检查通过 → **用例来源、评审激活和套件版本冻结当前 HEAD 在受控 live 环境复验通过，正式运行与发布验收仍待** → 待提交。
