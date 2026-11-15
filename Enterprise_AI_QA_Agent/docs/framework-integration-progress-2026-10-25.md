@@ -16525,3 +16525,21 @@ TDD：新增预检顺序与“Redis 预检失败不得写任何目标”测试�
 ### §357 提交后闭环
 
 预检实现、四个 restore validator、恢复测试及本节已提交 `124e1f90f`（`【fix】增加 manifest 恢复前目标预检`）。提交后从 HEAD 重跑相关 H12 消费者，**40 passed／9 skipped／15.06秒／exit0**；`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）及 `git diff HEAD^ HEAD --check`通过。9 个 skip 仍为既有真实 RustFS/PG/Redis 门控；未执行真实恢复写入。工作区仍只保留用户 v3 草稿和私有 `.codex-logs/`，未推送。
+
+## 358. H12／v4 §14.3：对象包实际成员必须对应原闭包引用（2026-11-15）
+
+续接 HEAD `4a3b805a8`，上一轮代码和验证为实际进展。本轮先核当前 Git、AGENTS、v4 §14.3 与 §356–357；原 v3 草稿 SHA256 仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，未修改。未用人为填写的 quiesce 字段声称停写。查证 manifest 对象检查仅比较数量和 ZIP 外层 SHA/size，没有把包内 URI／模型对象字节与原 closure 绑定。
+
+先用既有 `backup_framework_objects` writer 生成真实 ZIP，保留原 closure，分别换入同数量的其它模型 URI、其它 ToolArtifact URI、同模型 URI 的其它字节，以及损坏内部对象后重算外层摘要。红测 `.codex-logs/h12-exact-object-red.xml` 为 **4 failed／1 passed／1.06秒**，四案均 `DID NOT RAISE ValueError`，直接证明原 verifier 错收错误引用；并非模块不存在或环境不足。
+
+根因／采用方式：`FrameworkBackupManifest.external_object_uris` 已提供闭包的精确 URI 并集，`validate_framework_object_archive` 已提供唯一的成员、内容 SHA/size 校验 → verifier 缺少两种事实的关联 → 在原 `verify_backup_manifest` 消费既有 validator 的实物清单，精确比较 URI 集合，并逐一核模型 ledger 引用的 SHA/size；不新增归档格式、模型调用、恢复调度或备份字段。CLI verify 和 restore 沿同一个 verifier 获得相同拒绝，错误信息不含正文和 URI。ToolArtifact 无持久 SHA 的限制继续保留，不能从 ZIP 完整性反推历史远端内容。
+
+首次实现后 **10 passed／1 failed**：内部损坏已被既有 validator 正确拒绝，但新测试正则误要求另一错误文案；改为精确匹配既有 `Archived object differs from its declared reference`。消费者首轮 **2 failed／19 passed**，发现§356恢复 fixture 的 `b"objects"` 从来不是合法 ZIP；改由原 writer 生成真实两对象包，保留原数量／顺序／错误断言。新增恢复侧负例禁止目标查询与写入，证明错误对象包在任何目标访问前拒绝。最终 Agent Python 命令：
+
+```powershell
+# Agent_Server
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py -q -rs --tb=short --junitxml=.codex-logs/h12-exact-object-final.xml
+# 16 passed／2.23秒／exit0，无skip/deselect
+```
+
+同步 `runtime-route-controls.md`／`test-quality-gates.md` 的 verifier 与测试证据范围；无 JSON schema、公共 API、依赖或运行时开关变更。映射：v4 H12／§14.3 → §358 → manifest verifier、真实对象包负例、restore fixture／拒绝测试及两份契约 → 四真实错误包红、16项最终绿 → 引用与包内对象实物关联已验证；共同生产停写、完整引用发现、保留期和 E4 仍待。此子步拟独立提交，CLI native-client 参数和新的真实四介质测试归下一节，不混入本提交。

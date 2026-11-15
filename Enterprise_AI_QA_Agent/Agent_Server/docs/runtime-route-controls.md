@@ -157,6 +157,16 @@ reference是完整性证明，不认证任意SQL来源；这里只恢复受信�
 投递和ledger引用的RustFS原件；仍不包含MySQL用户／权限、其它表、全Redis共享租约／
 quota或所有未引用对象。完整跨存储引用发现、统一恢复点、制品切换与E4仍待验。
 
+### 多介质 manifest 的对象闭包核验（§358）
+
+`framework_backup_manifest_verify` 和 `framework_backup_restore` 共用
+`verify_backup_manifest`：除了 closure 和各 archive 的外层 SHA/size，还复用原对象
+archive 校验器检查内部成员，再要求 archive 的 URI 集合精确等于 closure 的模型对象与
+RustFS ToolArtifact URI 并集。相同数量的其它对象不能替代原引用；模型对象的 SHA/size
+还必须与原 ledger closure 一致。ToolArtifact 目前没有持久 SHA，内容完整性由对象包内部
+SHA/size保证，不能据此证明采集前的远端历史字节或生产者已停止。验证仍只读、无网络，
+失败发生在恢复目标查询或写入之前；不新增格式、对象发现、自动补偿或模型请求。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from src.runtime.framework_consistent_backup import FrameworkBackupClosure
 from src.runtime.framework_mysql_backup import MySQLBackupReference
-from src.runtime.framework_object_backup import ObjectBackupReference
+from src.runtime.framework_object_backup import ObjectBackupReference, validate_framework_object_archive
 from src.runtime.framework_postgres_backup import PostgresBackupReference
 from src.runtime.framework_redis_backup import RedisBackupReference
 
@@ -152,4 +152,15 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
         content = actual.read_bytes()
         if len(content) != expected_size or hashlib.sha256(content).hexdigest() != expected_sha256:
             raise ValueError(f"{label} differs from manifest")
+    if manifest.object_archive is not None:
+        inventory = validate_framework_object_archive(
+            local_file(manifest.object_archive_file, "Object archive"), manifest.object_archive)
+        by_uri = {item.storage_uri: item for item in inventory.objects}
+        if set(by_uri) != set(manifest.external_object_uris):
+            raise BackupManifestError("Object archive URI inventory differs from closure")
+        for item in manifest.closure.model_evidence_objects:
+            expected = item.reference
+            actual = by_uri[expected.storage_uri]
+            if (actual.sha256, actual.size_bytes) != (expected.sha256, expected.size_bytes):
+                raise BackupManifestError("Object archive model bytes differ from closure reference")
     return manifest

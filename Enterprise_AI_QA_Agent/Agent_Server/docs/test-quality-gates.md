@@ -87,6 +87,18 @@ $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
 证据保存在原PG行，非空RustFS对象为根模型应用／wire证据；不据此宣称真实供应商、
 任意非模型资产、完整RustFS服务、MySQL／Redis或外部Runner均已备份恢复。
 
+### manifest 引用与对象包完整性（§358）
+
+`test_framework_backup_manifest.py` 用既有 writer 生成真实 ZIP，分别替换模型 URI、
+ToolArtifact URI、同 URI 模型字节和内部成员（重算外层摘要），验证只读入口明确拒绝，
+同一闭包的合法包保持通过。`test_framework_backup_restore.py` 的外部对象 fixture 也用
+既有 writer 生成有效 archive，不再用任意字节冒充 ZIP；反例证明相同数量的无关对象
+在目标预检或恢复开始前拒绝。上述为本地对象服务替身，不代表真实 RustFS 或共同停写。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py -q -rs --tb=short
+```
+
 ### 原生 Redis delivery／PEL 与正式审批恢复
 
 `test_framework_redis_backup.py`使用既有获准Redis的UUID专属键，保存原生stream、

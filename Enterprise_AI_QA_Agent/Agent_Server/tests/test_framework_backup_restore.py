@@ -25,8 +25,8 @@ def _closure(*, external: bool):
     if external:
         model = FrameworkModelObject(
             storage_uri="rustfs://qa-agent/model/request.json",
-            sha256="a" * 64,
-            size_bytes=1,
+            sha256=hashlib.sha256(b"model").hexdigest(),
+            size_bytes=len(b"model"),
         )
         model_objects = (
             FrameworkBackupObjectReference(
@@ -84,7 +84,7 @@ def _references():
     }
 
 
-def _manifest_files(tmp_path, *, external: bool):
+async def _manifest_files(tmp_path, *, external: bool):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
 
     closure = _closure(external=external)
@@ -113,12 +113,19 @@ def _manifest_files(tmp_path, *, external: bool):
     object_archive = None
     object_archive_file = None
     if external:
-        object_bytes = b"objects"
-        (tmp_path / "objects.zip").write_bytes(object_bytes)
-        object_archive = refs["object"].model_copy(update={
-            "archive_sha256": hashlib.sha256(object_bytes).hexdigest(),
-            "size_bytes": len(object_bytes),
-        })
+        from src.runtime.framework_object_backup import backup_framework_objects
+        from src.schemas.framework_model_call import FrameworkModelObject
+
+        objects = {closure.model_evidence_objects[0].reference.storage_uri: b"model",
+            closure.tool_artifact_references[0].path: b"artifact"}
+
+        class Storage:
+            async def read_object_uri(self, uri):
+                return {"content": objects[uri], "content_type": "application/json"}
+
+        object_archive = await backup_framework_objects(Storage(), [FrameworkModelObject(storage_uri=uri,
+            sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+            for uri, content in objects.items()], tmp_path / "objects.zip")
         object_archive_file = "objects.zip"
     manifest = FrameworkBackupManifest(
         manifest_id="restore-manifest",
@@ -141,7 +148,7 @@ def _manifest_files(tmp_path, *, external: bool):
 async def test_restore_manifest_verifies_then_restores_all_stores_in_order(monkeypatch, tmp_path):
     from src.runtime import framework_backup_restore as restore
 
-    manifest_path, manifest = _manifest_files(tmp_path, external=True)
+    manifest_path, manifest = await _manifest_files(tmp_path, external=True)
     calls = []
 
     def postgres(*args, **kwargs):
@@ -200,7 +207,7 @@ async def test_restore_manifest_verifies_then_restores_all_stores_in_order(monke
 async def test_restore_manifest_rejects_external_archive_without_object_storage(monkeypatch, tmp_path):
     from src.runtime import framework_backup_restore as restore
 
-    manifest_path, _ = _manifest_files(tmp_path, external=True)
+    manifest_path, _ = await _manifest_files(tmp_path, external=True)
     monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: pytest.fail("must not restore"))
     with pytest.raises(ValueError, match="object storage"):
         await restore.restore_backup_manifest(
@@ -215,7 +222,7 @@ async def test_restore_manifest_rejects_external_archive_without_object_storage(
 async def test_restore_manifest_reports_stage_and_does_not_continue_after_failure(monkeypatch, tmp_path):
     from src.runtime import framework_backup_restore as restore
 
-    manifest_path, _ = _manifest_files(tmp_path, external=False)
+    manifest_path, _ = await _manifest_files(tmp_path, external=False)
     calls = []
 
     def postgres(*args, **kwargs):
@@ -257,7 +264,7 @@ async def test_restore_manifest_reports_stage_and_does_not_continue_after_failur
 async def test_restore_manifest_preflight_failure_prevents_all_target_writes(monkeypatch, tmp_path):
     from src.runtime import framework_backup_restore as restore
 
-    manifest_path, _ = _manifest_files(tmp_path, external=False)
+    manifest_path, _ = await _manifest_files(tmp_path, external=False)
     writes = []
     monkeypatch.setattr(restore, "validate_postgres_restore_target", lambda *args, **kwargs: None)
     monkeypatch.setattr(restore, "validate_mysql_restore_target", lambda *args, **kwargs: None)
@@ -279,3 +286,35 @@ async def test_restore_manifest_preflight_failure_prevents_all_target_writes(mon
             mysql_client_options="private.cnf",
         )
     assert writes == []
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_same_count_unrelated_objects_before_target_access(monkeypatch, tmp_path):
+    from src.runtime import framework_backup_restore as restore
+    from src.runtime.framework_backup_manifest import write_backup_manifest
+    from src.runtime.framework_object_backup import backup_framework_objects
+    from src.schemas.framework_model_call import FrameworkModelObject
+
+    _, manifest = await _manifest_files(tmp_path, external=True)
+    objects = {"rustfs://qa-agent/unrelated.json": b"unrelated",
+        manifest.closure.tool_artifact_references[0].path: b"artifact"}
+
+    class Storage:
+        async def read_object_uri(self, uri):
+            return {"content": objects[uri], "content_type": "application/json"}
+
+    reference = await backup_framework_objects(Storage(), [FrameworkModelObject(storage_uri=uri,
+        sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+        for uri, content in objects.items()], tmp_path / "unrelated.zip")
+    changed = manifest.model_copy(update={"object_archive": reference, "object_archive_file": "unrelated.zip"})
+    path = tmp_path / "unrelated-manifest.json"
+    write_backup_manifest(path, changed)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("A mismatched object archive must be rejected before accessing restore targets")
+
+    monkeypatch.setattr(restore, "validate_postgres_restore_target", forbidden)
+    monkeypatch.setattr(restore, "restore_postgres_database", forbidden)
+    with pytest.raises(ValueError, match="Object archive URI inventory differs from closure"):
+        await restore.restore_backup_manifest(object(), path, redis_client=object(),
+            object_storage=object(), mysql_client_options="private.cnf")
