@@ -18713,4 +18713,4 @@ git diff --check
 
 本步证明 restore 入口可以在显式要求时消费 retention audit，并在任何目标 preflight 前拒绝不完整 inventory；默认 restore 顺序和旧调用保持兼容。未证明真实生产共同停写、保留期限来源、跨进程 Runner 服务端对账、外部资源终态、E4 回滚或 P0 三秒租约首因。H12、P0、A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 F／H12 前置、§14.3、§17.2 → §426 → restore runtime/CLI retention gate、目标红1/绿4、110项受影响回归/18 skip、静态检查 → **统一 restore 不再绕过显式 retention 完整性门，生产恢复与全系统验收仍待** → 待提交。
+映射：v4 F／H12 前置、§14.3、§17.2 → §426 → restore runtime/CLI retention gate、目标红1/绿4、110项受影响回归/18 skip、静态检查 → **统一 restore 不再绕过显式 retention 完整性门，生产恢复与全系统验收仍待** → commit `f12b372d4`（代码与测试）；本映射修正另见后续 docs commit。
