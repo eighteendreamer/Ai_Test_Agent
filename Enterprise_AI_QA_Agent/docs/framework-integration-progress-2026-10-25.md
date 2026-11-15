@@ -19009,3 +19009,13 @@ $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
 七个边界为 `complete`、`settlement_rollback`、`stop_before_admission`、`database_restore`、`completed_database_restore`、`redis_database_restore`、`mysql_redis_database_restore`。证据覆盖正式 API 创建项目／文档／冻结用例／计划／运行、Agent v2 投递与 Worker 消费、模型与业务 loopback 证据、审批强杀后的恢复、数据库恢复组合以及任务排空和终态校验；本轮只证明当前隔离环境的正式 CLI 链路，不证明真实供应商、真实外部目标副作用、生产共享停写／保留期限、独立生产依赖、在线灰度回滚、Redis vector DB0、P0 三秒租约首因或完整 E4。
 
 映射：v4 E3／§10.1、§14.1–§14.3 → §440 → `test_controlled_case_execution_cli.py` 七边界真实隔离 API/Agent v2 CLI 回归 → 7绿、无 skip/deselect/error（2716.75秒），首次根目录路径错误已记录且不计业务结果 → **正式 API 测试 CLI 当前 HEAD 在受控隔离环境复验通过，真实供应商／生产部署与完整 E4 仍待** → 待提交。
+
+## 441. P0／v4 §15、H07：现有环境诊断边界与任务自有残留进程清理（2026-11-16）
+
+承接§413–§414。继续核对当前审批恢复代码与既有诊断证据：`AgentTaskDispatcher._monitor()` 仍由独立 resource renewal 协程记录 `resource_renew_wait_seconds`、`lease_renew_operation_seconds`、`lease_renew_reason` 和 `since_resource_renew_seconds`；Redis lease manager 仍保留 `lease_missing`／`lease_owner_changed` 原子分类。当前没有新的自然 `resource_lease_renew_lost` 现场，不能从绿色样本推断原三秒租约首因或修改 TTL／调度架构。
+
+只读环境快照（2026-11-16 04:24:35 +08:00）显示主机总内存 15.73 GiB、可用 1.85 GiB；历史 §333 失败窗口约 0.55 GiB，二者不等价。未施加内存压力、未关闭用户应用、未启停共享服务、未修改生产代码。前序诊断脚本 `p0-current-extended-run.py` 的 JUnit 已显示测试本身 1 passed／60.204 秒，但宿主进程自 2026-11-15 完成测试后仍未退出；仅终止该任务自有孤立进程，未触碰其它应用或服务。
+
+本步没有新增产品修改或测试断言；保留§413–§414的六组合严格 `messages`／原生终态通过证据和受控延迟证据，不重复同一绿色样本。P0 的下一有效出口仍是自然 `lease_missing`／`lease_owner_changed` 失败现场，或获授权、可保存完整日志的事件循环／Redis 延迟环境；在此条件满足前，依赖 P0 的终态权限继续关闭。
+
+映射：v4 P0／§15、H07 → §441 → 当前 monitor／lease manager 诊断链、主机内存只读快照、任务自有残留进程清理 → 无新增业务测试运行、无自然租约失败、无产品修复 → **P0 仍为真实环境阻塞，未将诊断边界或历史绿色样本伪报为根因结论** → 待环境条件与自然失败证据。
