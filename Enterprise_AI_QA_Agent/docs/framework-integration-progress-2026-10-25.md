@@ -17870,3 +17870,20 @@ TDD 先将真实 state JSON、本地附件、完整 inventory 写入临时目录
 
 映射：v4 H12／§14.3、C/F → §396 → `framework_runner_backup` CLI 两端 inventory 契约、冻结路径 preflight、实际 CLI 往返 → 红1、最终12绿 →
 **Runner local artifact archive/restore CLI 消费闭环已验证**。本节与 CLI、测试和两份契约拟提交 `【fix】补齐Runner附件归档CLI往返`；跨主机映射、共同停写、保留期、E4、P0首因和完整v4仍待，goal active。
+
+#### 396.1 既有真实五介质恢复链回归
+
+为确认新增 `runner_artifact` archive 成员、manifest matcher 与 CLI inventory 参数没有破坏既有 H12 WAL/PG/MySQL/Redis/RustFS 链，复用已运行
+bigdata-major 容器和 Redis DB2，未启停服务。实际命令：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=.codex-logs/h12-runner-live-consumer --junitxml=.codex-logs/h12-runner-live-consumer.xml
+# 1 passed／59.98秒，无skip/error；真实 PG/MySQL/Redis/RustFS、WAL journal、冲突 preflight、独立 restore CLI、原审批继续
+```
+
+证据保留 `restored-reader.stdout`、`runner-conflict-preflight.stderr`、Runner source/restore journal 和 JUnit；源数据库、源 journal、Redis PEL/TTL、对象和原审批
+断言均沿既有测试通过。该回归验证兼容性，不扩大为 Runner 本地附件在真实在线 Runner 进程中的独立部署验收，也不关闭共同停写、跨主机映射、保留期、E4 或 P0。
+
+映射：v4 H12／§14.3、C/F → §396.1 → 既有真实五介质恢复消费者 → **新增 Runner artifact archive 兼容性已通过**；本条仅更新验证记录，goal继续active。
