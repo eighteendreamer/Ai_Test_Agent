@@ -19447,3 +19447,23 @@ git diff --check
 证据覆盖 smoke manifest/agent skill、planning skill 注入、用户确认协议、仅 reviewed plan 执行、版本冻结与 stale revision 拒绝、无法冻结时等待、trusted case run 兼容路径，以及 project_id 隔离读取。真实 Runner、浏览器、目标系统、供应商质量和 E4 仍待。
 
 映射：v4 P4 smoke、§12.2、§10.1 → §457 → smoke skills/plan boundary/project isolation/live version conflict 四组测试 → 12绿、无 skip/deselect/error、静态检查通过 → **smoke 计划与版本前置契约当前 HEAD 复验通过，完整冒烟 Runner/外部目标验收仍待** → 待提交。
+
+## 458. P4 兼容性模式/Runner、v4 §10.1、§11、§12.2：当前 HEAD 契约回归（2026-11-16）
+
+承接§457。运行 compatibility mode skills、execution authority/recovery，以及 Runner service/persistence/reconciliation/late reports 完整集合；不调用真实供应商、不连接外部目标、不启动浏览器或扫描服务。该集合验证本地 Runner journal、持久分配、迟到报告和只读对账规则，不能替代部署级在线 Runner 验收。
+
+实际验证：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_compatibility_mode_skills.py tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py -q -rs --tb=short --basetemp=.codex-logs/p4-compatibility-full-current
+# 302 passed、1 warning／19.61秒；无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过；warning 为既有 Starlette deprecation
+```
+
+证据覆盖 compatibility skill/router、执行权与 owner/assignment、原始结果保留、恢复查询只读、unknown/late report、Runner 注册/心跳/队列/持久 journal、上传 artifact、跨进程锁、重启/重注册/版本漂移、reconciliation 和迟到观察 receipt。真实在线 Runner、目标环境、生产停写、E4 灰度/回滚仍待。
+
+映射：v4 P4 compatibility、§10.1、§11、§12.2 → §458 → 7 个 compatibility/Runner 测试集合 → 302绿、无 skip/deselect/error、1既有warning、静态检查通过 → **兼容性模式与 Runner durable 契约当前 HEAD 复验通过，在线部署级 Runner 验收仍待** → 待提交。
