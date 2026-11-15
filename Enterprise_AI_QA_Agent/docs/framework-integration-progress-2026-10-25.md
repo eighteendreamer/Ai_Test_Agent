@@ -17987,3 +17987,27 @@ help/绑定回归 **3 passed／3.01秒**。首次目标绿运行中的测试替�
 映射：v4 H12／§14.3、C/F → §399 → `restore_backup_manifest` runtime/CLI 的 Runner 映射消费、TDD 红1/绿1、CLI3、影响55及101/16回归 →
 **统一 manifest 恢复入口已接通受控跨主机 Runner 目标映射**。本节待静态检查后提交；P0、部署共同停写、保留期、E4 及完整 A2/A3/B/C/D/E/F
 继续 active，整体余量仍粗估4–8周有效开发／验收，外部环境与授权等待另计。
+
+## 400. H12／v4 §14.3、C/F：真实 v2 manifest 跨主机 Runner 附件恢复消费者（2026-11-15）
+
+续接§399。本轮不改生产代码，只补一条真实维护链消费者：复用现有 v2 manifest/database inventory fixture，生成 Runner state 与 present
+local artifact archive，删除 source-host 附件，再通过 `restore_backup_manifest` 的统一 verify/preflight/restore 顺序，将 state 写入目标 root、
+附件写入显式 mapped path，并校验恢复字节。PG/MySQL/Redis/Object native 写入沿测试既有替身边界，不把它们替换成 Runner 逻辑。
+
+目标命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py::test_v2_manifest_restores_runner_artifact_to_explicit_cross_host_target -q -rs --tb=short --basetemp=.codex-logs/h12-manifest-runner-map-live2 --junitxml=.codex-logs/h12-manifest-runner-map-live2.xml
+# 1 passed／10.62秒／exit0，无skip/error
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_runner_backup.py tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py -q -rs --tb=short --basetemp=.codex-logs/h12-manifest-runner-map-final-consumers --junitxml=.codex-logs/h12-manifest-runner-map-final-consumers.xml
+# 102 passed，16 skipped／22.40秒；skip为既有PG/Redis/RustFS环境门
+```
+
+这条 E2 维护消费者证明 manifest v2 的 Runner inventory/archive、统一 restore 入口和显式跨主机目标可以共同工作；不证明部署级生产者共同停写、
+映射文件来源授权、真实在线 Runner 在新主机接管、保留期、全领域共享闭包、真实供应商/领域 Runner、E4 或 P0 原三秒租约首因。16个 skip 仍保留，
+未被计入通过。下一出口继续部署生产者/恢复点与保留策略，环境不足时不扩张维护测试的证据等级。
+
+映射：v4 H12／§14.3、C/F → §400 → v2 manifest + Runner archive + 删除源附件 + 统一 restore + mapped target 实际字节消费者、102/16回归 →
+**manifest 驱动的 Runner 跨主机附件恢复消费者已验证**。本节仅含测试与实施记录，待静态检查后提交；完整 v4、P0、部署共同停写、保留期、E4 和
+A2/A3/B/C/D/E/F 继续 active，整体余量仍粗估4–8周有效开发／验收，外部环境与授权等待另计。

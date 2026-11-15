@@ -124,6 +124,53 @@ async def test_v2_manifest_binds_runner_local_artifact_archive_to_inventory(tmp_
 
 
 @pytest.mark.asyncio
+async def test_v2_manifest_restores_runner_artifact_to_explicit_cross_host_target(tmp_path, monkeypatch):
+    from src.runtime import framework_backup_restore as restore
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+    from src.runtime.framework_runner_backup import backup_runner_files
+
+    original_path, original = await manifest_files(tmp_path)
+    state = tmp_path / "runner_state.json"
+    source = tmp_path / "runner-evidence.log"
+    content = b"manifest cross-host runner evidence"
+    source.write_bytes(content)
+    state.write_text("{}", encoding="utf-8")
+    runner = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id="runner-manifest-map", uri=str(source),
+        local_path=str(source), status="present", sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content))
+    facts = original.database_inventory.model_copy(update={"runner_artifact_references": (runner,)})
+    inventory_path = tmp_path / "runner-inventory.json"
+    inventory_sha = write_database_backup_inventory(inventory_path, facts)
+    runner_archive = await backup_runner_files((("server_state", state),), tmp_path / "runner.zip",
+        artifact_references=(runner,))
+    manifest = FrameworkBackupManifest.model_validate({**original.model_dump(),
+        "database_inventory": facts.model_dump(mode="json"), "database_inventory_file": inventory_path.name,
+        "database_inventory_sha256": inventory_sha, "runner_archive": runner_archive.model_dump(mode="json"),
+        "runner_archive_file": "runner.zip"})
+    manifest_path = tmp_path / "runner-map-manifest.json"
+    write_backup_manifest(manifest_path, manifest)
+    target_root = tmp_path / "target-host"
+    target_root.mkdir()
+    target = target_root / "runner-data" / source.name
+    for name in ("validate_postgres_restore_target", "validate_mysql_restore_target",
+        "restore_postgres_database", "restore_mysql_tables"):
+        monkeypatch.setattr(restore, name, lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "validate_redis_restore_target", AsyncMock(return_value=None))
+    monkeypatch.setattr(restore, "restore_redis_keys", AsyncMock(return_value={}))
+    monkeypatch.setattr(restore, "validate_framework_object_restore_target", AsyncMock(return_value=None))
+    monkeypatch.setattr(restore, "restore_framework_objects", AsyncMock(return_value={}))
+    source.unlink()
+    result = await restore.restore_backup_manifest(object(), manifest_path, redis_client=object(),
+        mysql_client_options="private.cnf", object_storage=object(), runner_destination_root=target_root,
+        runner_artifact_destinations={runner.artifact_id: target})
+    assert result["stages"]["runner"] == {"created": 2, "existing": 0}
+    assert target.read_bytes() == content
+    assert (target_root / "server_state" / state.name).read_text(encoding="utf-8") == "{}"
+
+
+@pytest.mark.asyncio
 async def test_v2_restore_keeps_original_local_artifact_download_path(tmp_path, monkeypatch):
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
