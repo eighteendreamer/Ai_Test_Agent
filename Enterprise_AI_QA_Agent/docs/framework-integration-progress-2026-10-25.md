@@ -18687,4 +18687,4 @@ git diff --check
 
 本步证明显式 retention 完整性门能消费当前只读 audit，并在启动前区分 incomplete/complete；默认 preflight 仍只要求 release 与 quiescence，旧 manifest/旧调用兼容。未证明生产控制面真实共同停写、保留期限来源、在线 Runner 服务端对账、外部资源终态、E4 回滚或 P0 三秒租约首因。H12、P0、A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 F／H12 前置、§14.3、§17.2 → §425 → runtime/CLI retention gate、缺失/完整 retention TDD、5项 preflight 与67项跨层回归 → 红1、目标5绿、跨层67绿 → **部署入口具备显式 retention 完整性门，生产部署与全系统验收仍待** → 待提交。
+映射：v4 F／H12 前置、§14.3、§17.2 → §425 → runtime/CLI retention gate、缺失/完整 retention TDD、5项 preflight 与67项跨层回归 → 红1、目标5绿、跨层67绿 → **部署入口具备显式 retention 完整性门，生产部署与全系统验收仍待** → commit `94ad584c7`（代码与测试）；本映射修正另见后续 docs commit。
