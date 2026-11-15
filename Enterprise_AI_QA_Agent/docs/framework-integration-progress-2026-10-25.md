@@ -17416,6 +17416,17 @@ TDD新增碰撞样本，`.codex-logs/h12-local-cli-collision-red.xml` **1 failed
 
 映射：v4 H12／§14.3、C/F → §387 → 四类维护输出路径统一去重、零读取碰撞负例和旧对象CLI回归 → 红1、目标2绿、受影响50绿／7 skip → **跨类型输出碰撞不再造成部分发布**。仍待跨归档共同停写／原子发布、manifest自动编排、未落库上传、全领域共享闭包、真实Runner未知效果查询、双制品E4及P0三秒租约首因；完整A2/A3/B/C/D/E/F和v4继续active。
 
+## 388. H12／v4 §14.3：当前 HEAD 复验未确认 model upload 的闭包保留（2026-11-15）
+
+本轮没有重造“未落库上传”分支：先核对`FrameworkModelEvidence.store`与`PostgresFrameworkModelCalls.prepare_evidence_upload`，确认
+应用在对象PUT前已将不可变`upload_target`写入同一绑定的PostgreSQL journal，未知PUT结果不能被当作未发生，也不能通过
+替换upload ID重派。随后在当前HEAD以Agent Python、真实本地PostgreSQL／Redis DB2运行既有
+`tests/test_framework_consistent_backup.py::test_live_capture_includes_every_model_evidence_object_reference`，
+`.codex-logs/h12-pending-upload-current.xml` **1 passed／11.62秒／exit0**。该用例在journal已有pending upload target时，
+继续从同一真实checkpoint闭包捕获request、response、wire和upload_target五类对象引用，并由既有对象归档器逐项校验SHA/size；
+没有调用真实供应商或新增上传。此证据说明当前未确认model upload不会从闭包中静默丢失，但不代表RustFS全bucket、跨存储共同停写或
+正式恢复现场已完成；这些出口继续待验收。
+
 ## 386. H12／v4 §14.3、C/F：database inventory CLI 自动生成本地文件副本引用（2026-11-15）
 
 从§385的`21aa30449`继续。inventory 已记录 present 本地ToolArtifact的路径/SHA/大小，但
