@@ -1,0 +1,191 @@
+"""Read all configured application reference tables in one PostgreSQL snapshot.
+
+This is a maintenance inventory, not proof of producer quiescence, object bytes,
+or a restore point shared with other stores. Unlike a selected-checkpoint closure,
+it keeps forks, child namespaces, queued bindings and unbound checkpoint records.
+"""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+import logging
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+from psycopg import sql
+
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime.framework_consistent_backup import (
+    BackupClosureError, FrameworkBackupArtifactReference, FrameworkBackupObjectReference,
+    _model_evidence_objects, _publish_backup_model, _table_name, _tool_artifact_references,
+)
+from src.runtime.postgres_runtime_owner import runtime_owner_table
+from src.schemas.runtime_binding import RuntimeBinding
+
+
+LOGGER = logging.getLogger(__name__)
+
+
+class FrameworkCheckpointBlobInventory(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    channel: str
+    version: str
+
+
+class FrameworkCheckpointWriteInventory(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    checkpoint_id: str
+    task_id: str
+    index: int
+    channel: str
+    task_path: str | None
+
+
+class FrameworkCheckpointInventory(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    thread_id: str
+    checkpoint_namespace: str
+    binding_id: str | None
+    checkpoint_parents: dict[str, str | None]
+    blobs: tuple[FrameworkCheckpointBlobInventory, ...]
+    writes: tuple[FrameworkCheckpointWriteInventory, ...]
+
+    @property
+    def unresolved_parent_ids(self) -> tuple[str, ...]:
+        return tuple(sorted({parent for parent in self.checkpoint_parents.values()
+            if parent is not None and parent not in self.checkpoint_parents}))
+
+
+class FrameworkDatabaseBackupInventory(BaseModel):
+    """Private reference facts for one configured table family, not all tenants."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    schema_version: Literal[1] = 1
+    source_database: str
+    checkpoint_schema: str
+    observed_at: datetime
+    # pg_current_snapshot observation; not an exported pg_dump --snapshot token.
+    database_snapshot: str
+    source_tables: dict[str, str]
+    table_presence: dict[str, bool]
+    session_ids: tuple[str, ...]
+    runtime_bindings: tuple[RuntimeBinding, ...]
+    artifact_sessions: dict[str, tuple[str, ...]]
+    checkpoint_scopes: tuple[FrameworkCheckpointInventory, ...]
+    model_evidence_objects: tuple[FrameworkBackupObjectReference, ...]
+    tool_artifact_references: tuple[FrameworkBackupArtifactReference, ...]
+
+
+def _capture_database_inventory_sync(settings) -> FrameworkDatabaseBackupInventory:
+    db = settings.database
+    schema = _table_name(settings.deep_agents.checkpoint_schema)
+    tables = {
+        "session": _table_name(db.postgres_session_table),
+        "runtime_binding": _table_name(runtime_owner_table(settings)),
+        "model_call": _table_name(db.postgres_agent_task_table + "_model_call"),
+        "model_upload": _table_name(db.postgres_agent_task_table + "_model_upload"),
+        "tool_artifact": _table_name(db.postgres_tool_artifact_table),
+        **{name: schema + "." + name for name in ("checkpoints", "checkpoint_blobs", "checkpoint_writes")},
+    }
+    with postgres_connect(settings) as connection, connection.cursor() as cur:
+        cur.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        try:
+            cur.execute("SELECT current_database() AS database,current_timestamp AS observed_at, "
+                "pg_current_snapshot()::text AS snapshot")
+            point = dict(cur.fetchone())
+            presence = {}
+            for label, table in tables.items():
+                cur.execute("SELECT to_regclass(%s) IS NOT NULL AS present", (table,))
+                presence[label] = cur.fetchone()["present"]
+            sessions, bindings = (), []
+            if presence["session"]:
+                cur.execute(sql.SQL("SELECT id FROM {} ORDER BY id").format(sql.Identifier(tables["session"])))
+                sessions = tuple(str(row["id"]) for row in cur.fetchall())
+            if presence["runtime_binding"]:
+                # Never select owner tokens, epochs, leases or worker authority.
+                cur.execute(sql.SQL("SELECT binding_id,session_id,thread_id,runtime_binding FROM {} ORDER BY binding_id")
+                    .format(sql.Identifier(tables["runtime_binding"])))
+                for row in cur.fetchall():
+                    binding = RuntimeBinding.model_validate(row["runtime_binding"])
+                    if (binding.binding_id, binding.session_id, binding.thread_id) != (
+                        row["binding_id"], row["session_id"], row["thread_id"]):
+                        raise BackupClosureError("Database inventory runtime binding identity differs from its row")
+                    bindings.append(binding)
+            # Keep ledger references even if their registration is absent. The
+            # inventory records facts, never silently drops unresolved sources.
+            model_binding_ids = {binding.binding_id for binding in bindings}
+            for label in ("model_call", "model_upload"):
+                if presence[label]:
+                    cur.execute(sql.SQL("SELECT DISTINCT binding_id FROM {} ORDER BY binding_id")
+                        .format(sql.Identifier(tables[label])))
+                    model_binding_ids.update(str(row["binding_id"]) for row in cur.fetchall())
+            model_objects = tuple(item for binding_id in sorted(model_binding_ids)
+                for item in _model_evidence_objects(cur, settings, binding_id))
+            artifacts, artifact_sessions = [], {}
+            if presence["tool_artifact"]:
+                cur.execute(sql.SQL("SELECT DISTINCT session_id FROM {} ORDER BY session_id")
+                    .format(sql.Identifier(tables["tool_artifact"])))
+                for session_id in [str(row["session_id"]) for row in cur.fetchall()]:
+                    selected = _tool_artifact_references(cur, settings, session_id)
+                    artifacts.extend(selected)
+                    artifact_sessions[session_id] = tuple(item.artifact_id for item in selected)
+
+            scopes = {}
+
+            def scope(row):
+                key = (str(row["thread_id"]), str(row["checkpoint_ns"]))
+                return scopes.setdefault(key, {"checkpoint_parents": {}, "blobs": [], "writes": []})
+
+            if presence["checkpoints"]:
+                cur.execute(sql.SQL("SELECT thread_id,checkpoint_ns,checkpoint_id,parent_checkpoint_id FROM {} "
+                    "ORDER BY thread_id,checkpoint_ns,checkpoint_id").format(sql.Identifier(schema, "checkpoints")))
+                for row in cur.fetchall():
+                    scope(row)["checkpoint_parents"][str(row["checkpoint_id"])] = row["parent_checkpoint_id"]
+            if presence["checkpoint_blobs"]:
+                cur.execute(sql.SQL("SELECT thread_id,checkpoint_ns,channel,version FROM {} "
+                    "ORDER BY thread_id,checkpoint_ns,channel,version").format(sql.Identifier(schema, "checkpoint_blobs")))
+                for row in cur.fetchall():
+                    scope(row)["blobs"].append(FrameworkCheckpointBlobInventory(channel=row["channel"], version=row["version"]))
+            if presence["checkpoint_writes"]:
+                cur.execute(sql.SQL("SELECT thread_id,checkpoint_ns,checkpoint_id,task_id,idx,channel,task_path FROM {} "
+                    "ORDER BY thread_id,checkpoint_ns,checkpoint_id,task_path,task_id,idx")
+                    .format(sql.Identifier(schema, "checkpoint_writes")))
+                for row in cur.fetchall():
+                    scope(row)["writes"].append(FrameworkCheckpointWriteInventory(checkpoint_id=row["checkpoint_id"],
+                        task_id=row["task_id"], index=row["idx"], channel=row["channel"], task_path=row["task_path"]))
+            by_thread = {binding.thread_id: binding for binding in bindings}
+            inventory_scopes = []
+            for (thread, namespace), values in sorted(scopes.items()):
+                binding = by_thread.get(thread)
+                associated = binding is not None and (namespace == binding.checkpoint_namespace
+                    or namespace.startswith(binding.checkpoint_namespace + "|"))
+                inventory_scopes.append(FrameworkCheckpointInventory(thread_id=thread,
+                    checkpoint_namespace=namespace, binding_id=binding.binding_id if associated else None, **values))
+            inventory = FrameworkDatabaseBackupInventory(source_database=point["database"], checkpoint_schema=schema,
+                observed_at=point["observed_at"], database_snapshot=point["snapshot"], source_tables=tables,
+                table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
+                artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
+                model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts))
+            connection.commit()
+            LOGGER.info("framework_database_backup_inventory_captured", extra={"object_count": len(model_objects) + len(artifacts)})
+            return inventory
+        except Exception as exc:
+            connection.rollback()
+            LOGGER.error("framework_database_backup_inventory_failed", extra={"error_type": type(exc).__name__})
+            raise
+
+
+async def capture_database_backup_inventory(settings) -> FrameworkDatabaseBackupInventory:
+    """Capture all configured reference tables in one read-only transaction.
+
+    No upstream counterpart (checked: selected-checkpoint closure, PostgreSQL
+    archive module, fixed saver schema, v4 §14.3): pg_dump exports bytes but not
+    this application's cross-store reference identities. Reuse the original
+    ledger/ToolArtifact readers and leave unresolved scopes visible.
+    """
+    return await asyncio.to_thread(_capture_database_inventory_sync, settings)
+
+
+def write_database_backup_inventory(destination: Path, inventory: FrameworkDatabaseBackupInventory) -> str:
+    inventory = FrameworkDatabaseBackupInventory.model_validate(inventory)
+    return _publish_backup_model(destination, inventory, event_prefix="framework_database_backup_inventory")

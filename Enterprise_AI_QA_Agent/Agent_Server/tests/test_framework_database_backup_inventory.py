@@ -1,0 +1,242 @@
+"""Database-wide reference facts, without runtime authority or store writes."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+from uuid import uuid4
+
+from langgraph.checkpoint.base import empty_checkpoint
+from psycopg import sql
+import pytest
+import pytest_asyncio
+
+from src.domain.models import SessionRecord
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.schemas.session import SessionStatus
+from tests.test_agent_task_dispatch import harness
+from tests.test_framework_checkpoint_fencing import checkpoint_harness, config, start
+from tests.test_framework_consistent_backup import model_reference_harness
+from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
+
+
+@pytest_asyncio.fixture
+async def inventory_harness(model_reference_harness):
+    from src.schemas.framework_model_call import FrameworkModelBudget, FrameworkModelCallIntent, FrameworkModelObject
+
+    h = model_reference_harness
+    await start(h)
+    session = await h.store.get_session(h.session_id)
+    foreign_id = str(uuid4())
+    await h.store.save_session(SessionRecord(id=foreign_id, title="Inventory second Session",
+        status=SessionStatus.idle, session_mode=session.session_mode, runtime_mode=session.runtime_mode,
+        mode_key=session.mode_key, created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc)))
+    other = SimpleNamespace(session_id=foreign_id)
+    second_binding = make_binding(foreign_id, "turn-" + uuid4().hex)
+    task = await h.tasks.submit_v2(make_command(other, second_binding), make_payload(),
+        make_message(other, second_binding), idempotency_key=uuid4().hex)
+    second = await h.tasks.claim(task.id, worker_id="inventory-second", expected_binding=second_binding)
+    await start(h, second)
+    queued_binding = make_binding(h.session_id, "turn-" + uuid4().hex)
+    await h.tasks.submit_v2(make_command(h, queued_binding),
+        make_payload().model_copy(update={"submit_mode": "queued"}), make_message(h, queued_binding),
+        idempotency_key=uuid4().hex)
+    references = []
+    for owner in (h.owner, second):
+        binding = owner.runtime_owner.binding
+        await h.calls.freeze(owner.runtime_owner, FrameworkModelBudget(max_calls=8, max_tokens=1000,
+            deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            model_config_fingerprints={"primary": binding.model_config_fingerprint}))
+        content = binding.binding_id.encode()
+        reference = FrameworkModelObject(storage_uri=f"rustfs://inventory-test/{binding.binding_id}/request.json",
+            sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+        intent = FrameworkModelCallIntent(position_version=1, attempt_id="same-attempt-id",
+            logical_call_id="inventory-call", branch_id="root", purpose="agent", model_key="primary",
+            model_config_fingerprint=binding.model_config_fingerprint, transport="openai_chat_completions",
+            request_sha256=reference.sha256, reserved_input_tokens=0, reserved_output_tokens=1)
+        await h.calls.prepare_initial(owner.runtime_owner, intent, request=reference)
+        references.append(reference)
+
+    checkpoint = empty_checkpoint()
+    checkpoint["channel_values"] = {"payload": b"binary-checkpoint-value"}
+    checkpoint["channel_versions"] = {"payload": "1"}
+    async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+        root = await saver.aput(config(h), checkpoint, {"source": "loop", "step": 0}, {"payload": "1"})
+        await saver.aput_writes(root, [("payload", "root-write")], "task-root", "branch:root")
+        left = await saver.aput(root, empty_checkpoint(), {"source": "loop", "step": 1}, {})
+        right = await saver.aput(root, empty_checkpoint(), {"source": "loop", "step": 1}, {})
+        child = await saver.aput(config(h, "task:child"), empty_checkpoint(), {"source": "loop", "step": 0}, {})
+        await saver.aput_writes(child, [("payload", "child-write")], "task-child", "branch:child")
+    async with h.provider.open(owner=second.runtime_owner) as saver:
+        other_config = {"configurable": {"thread_id": second_binding.thread_id, "checkpoint_ns": ""}}
+        other_checkpoint = await saver.aput(other_config, empty_checkpoint(), {"source": "loop", "step": 0}, {})
+    table = "agent_test_inventory_artifact_" + uuid4().hex[:12]
+    h.settings.database.postgres_tool_artifact_table = table
+    orphan_thread = "unbound-" + uuid4().hex
+    write_only_thread = "write-only-" + uuid4().hex
+    artifacts = {h.session_id: "artifact-first", foreign_id: "artifact-second"}
+    try:
+        # Deliberately create durable path rows directly. This verifies the
+        # inventory reader, not ToolJobService production artifact writes.
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("CREATE TABLE {} (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, path TEXT NOT NULL, "
+                "storage_mode TEXT NOT NULL, content_text TEXT NOT NULL)").format(sql.Identifier(table)))
+            for session_id, artifact_id in artifacts.items():
+                cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s,'path_only','')").format(sql.Identifier(table)),
+                    (artifact_id, session_id, f"rustfs://inventory-test/{artifact_id}.json"))
+            cur.execute(sql.SQL("INSERT INTO {} (thread_id,checkpoint_ns,checkpoint_id,parent_checkpoint_id,checkpoint,metadata) "
+                "SELECT %s,'historical',checkpoint_id,'missing-parent',checkpoint,metadata FROM {} "
+                "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=%s").format(
+                    sql.Identifier(h.settings.deep_agents.checkpoint_schema, "checkpoints"),
+                    sql.Identifier(h.settings.deep_agents.checkpoint_schema, "checkpoints")),
+                (orphan_thread, h.binding.thread_id, h.binding.checkpoint_namespace, root["configurable"]["checkpoint_id"]))
+            cur.execute(sql.SQL("INSERT INTO {} (thread_id,checkpoint_ns,checkpoint_id,task_id,idx,channel,type,blob,task_path) "
+                "SELECT %s,'pending-only',checkpoint_id,task_id,idx,channel,type,blob,task_path FROM {} "
+                "WHERE thread_id=%s AND checkpoint_ns=%s").format(
+                    sql.Identifier(h.settings.deep_agents.checkpoint_schema, "checkpoint_writes"),
+                    sql.Identifier(h.settings.deep_agents.checkpoint_schema, "checkpoint_writes")),
+                (write_only_thread, h.binding.thread_id, h.binding.checkpoint_namespace + "|task:child"))
+        yield SimpleNamespace(h=h, second=second_binding, queued=queued_binding, references=references,
+            root=root, left=left, right=right, child=child, other_checkpoint=other_checkpoint,
+            orphan_thread=orphan_thread, write_only_thread=write_only_thread, artifacts=artifacts)
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
+async def test_database_inventory_captures_all_sessions_branches_and_namespaces_read_only(inventory_harness, monkeypatch):
+    from src.runtime import framework_database_backup_inventory as inventory
+
+    sample = inventory_harness
+    h = sample.h
+    observed = []
+    original = inventory._model_evidence_objects
+
+    def probe(cur, *args):
+        cur.execute("SELECT pg_backend_pid() AS pid,current_setting('transaction_read_only') AS read_only, "
+            "current_setting('transaction_isolation') AS isolation")
+        observed.append(dict(cur.fetchone()))
+        return original(cur, *args)
+
+    monkeypatch.setattr(inventory, "_model_evidence_objects", probe)
+    before = {binding.binding_id: (await h.calls.snapshot(binding)).model_dump(mode="json")
+        for binding in (h.binding, sample.second)}
+    result = await inventory.capture_database_backup_inventory(h.settings)
+    assert set(result.session_ids) == {h.session_id, sample.second.session_id}
+    assert {binding.binding_id for binding in result.runtime_bindings} == {
+        h.binding.binding_id, sample.second.binding_id, sample.queued.binding_id}
+    assert {item.reference for item in result.model_evidence_objects} == set(sample.references)
+    assert {item.artifact_id for item in result.tool_artifact_references} == set(sample.artifacts.values())
+    scopes = {(item.thread_id, item.checkpoint_namespace): item for item in result.checkpoint_scopes}
+    assert len(scopes) == 5
+    primary = scopes[h.binding.thread_id, h.binding.checkpoint_namespace]
+    assert set(primary.checkpoint_parents) == {sample.root['configurable']['checkpoint_id'],
+        sample.left['configurable']['checkpoint_id'], sample.right['configurable']['checkpoint_id']}
+    assert primary.checkpoint_parents[sample.left['configurable']['checkpoint_id']] == sample.root['configurable']['checkpoint_id']
+    assert primary.checkpoint_parents[sample.right['configurable']['checkpoint_id']] == sample.root['configurable']['checkpoint_id']
+    assert [(item.channel, item.version) for item in primary.blobs] == [('payload', '1')]
+    assert [(item.task_id, item.task_path) for item in primary.writes] == [('task-root', 'branch:root')]
+    child = scopes[h.binding.thread_id, h.binding.checkpoint_namespace + '|task:child']
+    assert child.binding_id == h.binding.binding_id and child.writes[0].task_id == 'task-child'
+    assert scopes[sample.orphan_thread, 'historical'].binding_id is None
+    assert scopes[sample.orphan_thread, 'historical'].unresolved_parent_ids == ('missing-parent',)
+    pending_only = scopes[sample.write_only_thread, 'pending-only']
+    assert pending_only.binding_id is None and pending_only.checkpoint_parents == {}
+    assert pending_only.writes[0].task_id == 'task-child'
+    assert scopes[sample.second.thread_id, sample.second.checkpoint_namespace].binding_id == sample.second.binding_id
+    assert all(item['read_only'] == 'on' and item['isolation'] == 'repeatable read' for item in observed)
+    assert len({item['pid'] for item in observed}) == 1
+    assert before == {binding.binding_id: (await h.calls.snapshot(binding)).model_dump(mode="json")
+        for binding in (h.binding, sample.second)}
+    assert 'owner_token' not in result.model_dump_json() and 'lease_token' not in result.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_independent_inventory_cli_publishes_private_facts_without_provider_or_restore(inventory_harness, tmp_path):
+    from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
+
+    h = inventory_harness.h
+    output = tmp_path / 'database-inventory.json'
+    env = {key: value for key, value in os.environ.items()
+        if key.upper().split('__')[0] not in {'DATABASE', 'DEEP_AGENTS'}}
+    env.update(DATABASE=h.settings.database.model_dump_json(), DEEP_AGENTS=h.settings.deep_agents.model_dump_json())
+    args = [sys.executable, '-m', 'src.cli.framework_database_backup_inventory',
+        '--postgres-database', h.settings.database.postgres_database, '--output', str(output)]
+    result = await asyncio.to_thread(subprocess.run, args, env=env,
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=60)
+    (tmp_path/'capture.stdout').write_bytes(result.stdout)
+    (tmp_path/'capture.stderr').write_bytes(result.stderr)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    counts = json.loads(result.stdout)
+    assert counts['session_count'] == 2 and counts['binding_count'] == 3
+    assert counts['checkpoint_scope_count'] == 5 and counts['unbound_scope_count'] == 2
+    assert counts['inventory_sha256'] == hashlib.sha256(output.read_bytes()).hexdigest()
+    facts = FrameworkDatabaseBackupInventory.model_validate_json(output.read_bytes())
+    assert len(facts.model_evidence_objects) == 2 and len(facts.tool_artifact_references) == 2
+    assert b'rustfs://' not in result.stdout + result.stderr
+    original = output.read_bytes()
+    repeated = await asyncio.to_thread(subprocess.run, args, env=env,
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=60)
+    assert repeated.returncode == 1 and output.read_bytes() == original
+    assert b'FileExistsError' in repeated.stderr
+    assert b'framework_database_backup_inventory_captured' not in repeated.stderr
+
+
+@pytest.mark.asyncio
+async def test_inventory_keeps_one_snapshot_when_another_connection_commits_mid_capture(inventory_harness, monkeypatch):
+    from src.runtime import framework_database_backup_inventory as inventory
+
+    h = inventory_harness.h
+    original = inventory._model_evidence_objects
+    committed = False
+
+    def concurrent_commit(cur, *args):
+        nonlocal committed
+        if not committed:
+            with postgres_connect(h.settings) as writer, writer.cursor() as write:
+                write.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s,'inline_text','concurrent body')")
+                    .format(sql.Identifier(h.settings.database.postgres_tool_artifact_table)),
+                    ('concurrent-artifact', h.session_id, 'inline://concurrent-artifact'))
+            committed = True
+        return original(cur, *args)
+
+    monkeypatch.setattr(inventory, '_model_evidence_objects', concurrent_commit)
+    first = await inventory.capture_database_backup_inventory(h.settings)
+    assert committed and {item.artifact_id for item in first.tool_artifact_references} == {
+        'artifact-first', 'artifact-second'}
+    second = await inventory.capture_database_backup_inventory(h.settings)
+    assert {item.artifact_id for item in second.tool_artifact_references} == {
+        'artifact-first', 'artifact-second', 'concurrent-artifact'}
+
+
+def test_inventory_file_is_atomic_and_does_not_replace_existing_evidence(tmp_path):
+    from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory, write_database_backup_inventory
+
+    facts = FrameworkDatabaseBackupInventory(source_database='explicit-test', checkpoint_schema='checkpoints',
+        observed_at=datetime.now(timezone.utc), database_snapshot='1:1:', source_tables={}, table_presence={},
+        session_ids=(), runtime_bindings=(), artifact_sessions={}, checkpoint_scopes=(),
+        model_evidence_objects=(), tool_artifact_references=())
+    path = tmp_path/'inventory.json'
+    digest = write_database_backup_inventory(path, facts)
+    original = path.read_bytes()
+    assert hashlib.sha256(original).hexdigest() == digest
+    with pytest.raises(FileExistsError):
+        write_database_backup_inventory(path, facts)
+    assert path.read_bytes() == original and not list(tmp_path.glob('.framework-closure-*'))
+
+
+@pytest.mark.asyncio
+async def test_inventory_cli_rejects_blank_database_before_loading_connections(tmp_path, monkeypatch):
+    from src.cli import framework_database_backup_inventory as cli
+
+    monkeypatch.setattr(cli, 'get_settings', lambda: pytest.fail('Blank source must not reach connection settings'))
+    with pytest.raises(ValueError, match='Explicit source database'):
+        await cli.execute(SimpleNamespace(output=tmp_path/'blank.json', postgres_database='  '))
+    assert list(tmp_path.iterdir()) == []

@@ -380,13 +380,19 @@ def write_backup_closure(destination: Path, closure: FrameworkBackupClosure) -> 
 
     closure = FrameworkBackupClosure.model_validate(closure)
     assert_backup_closure_complete(closure)
+    return _publish_backup_model(destination, closure, event_prefix="framework_backup_closure")
+
+
+def _publish_backup_model(destination: Path, model: BaseModel, *, event_prefix: str) -> str:
+    """Publish private maintenance metadata using the same exclusive JSON writer."""
+
     destination = Path(destination)
     if destination.exists():
         raise FileExistsError("Backup closure destination already exists")
     if not destination.parent.is_dir():
         raise FileNotFoundError("Backup closure destination directory does not exist")
 
-    payload = closure.model_dump_json(indent=2).encode("utf-8")
+    payload = model.model_dump_json(indent=2).encode("utf-8")
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".framework-closure-", delete=False) as stream:
@@ -396,10 +402,10 @@ def write_backup_closure(destination: Path, closure: FrameworkBackupClosure) -> 
             os.fsync(stream.fileno())
         os.link(temporary, destination)
         digest = hashlib.sha256(payload).hexdigest()
-        LOGGER.info("framework_backup_closure_published")
+        LOGGER.info(event_prefix + "_published")
         return digest
     except Exception as exc:
-        LOGGER.error("framework_backup_closure_publish_failed", extra={"error_type": type(exc).__name__})
+        LOGGER.error(event_prefix + "_publish_failed", extra={"error_type": type(exc).__name__})
         raise
     finally:
         if temporary is not None:

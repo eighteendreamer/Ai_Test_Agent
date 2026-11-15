@@ -16766,3 +16766,36 @@ Agent_Server中沿§360四个live存储门、显式Redis DB2、RustFS loopback�
 ### §363 提交闭环
 
 九份相关文件已提交 `a3a3ef640`（`【fix】恢复写入前核验远端对象冲突`）。提交前检查status、完整diff、精确暂存九文件及cached diff-check；暂存字节与受测工作树统一LF后相等，十份冻结源码/测试在提交后与HEAD blob再次逐一相等。未重复已通过的114项或9分钟正式链，未提交v3草稿、私有归档/日志，无推送/PR。最终工作树仅原v3修改和私有`.codex-logs/`，本条另作证据归档提交。全系统goal保持active；本步未关闭P0短租约首因、完整引用/停写编排/保留期、E4及逐模式剩余出口。
+
+
+## 364. C/F、H12／v4 §14.3：配置表族的数据库范围引用清单（2026-11-15）
+
+前轮§363已实现/提交对象预检与真实回归，属于进展。本轮从 `0dea3cf5c` 续接，Git仅原v3草稿和私有日志；两个已运行容器ID/启动时间与§360相同，没有启停服务。v4要求业务/checkpoint/Delta/外部材料完整引用，而当前manifest绑定的是选定checkpoint closure；§362虽扩展同Session模型引用，仍不能表达其它Session、其它绑定checkpoint、分叉和子namespace。直接扩大原closure字段的意义会让旧消费者误把一个source证明用于整个数据库，因此本步新增明确的维护事实格式，不把它伪装成旧closure或全局恢复许可。
+
+参考位置 → 问题 → 采用方式：原 `FrameworkBackupClosure`的模型/ToolArtifact引用DTO、`_model_evidence_objects`与 `_tool_artifact_references` 已按持久契约读取；官方固定saver的checkpoints/blobs/writes表在既有conformance及真实备份中验证，原闭包出版采用同目录temp/fsync/hard-link → 单source过滤漏掉数据库其它恢复材料，且不能把所有scope压成一个latest → 新 `FrameworkDatabaseBackupInventory`在同一个 `REPEATABLE READ READ ONLY`事务中读配置Session表、全部注册binding、全部model call/upload来源、全部ToolArtifact Session分组及配置checkpoint schema的所有行身份。复用原两个引用读取器；原JSON出版器抽出 `_publish_backup_model`，新旧格式同用同一原子/不覆盖机制，原closure序列化/校验/事件名称不变，不复制出版或恢复分支。
+
+清单记录source_database、来源表名/存在性、PG观测snapshot、Session IDs、无owner token的完整RuntimeBinding、artifact与Session关系、每thread/物理namespace的checkpoint父关系、实际blob/version和pending write身份。根分叉、子namespace、queued但无checkpoint的binding保留；未绑定、只有writes及缺父引用的scope显式保留并可检查，不删除、不跳过、不推断它们可恢复。查询不读checkpoint/blob/write正文，不授予任何运行时owner权限。`database_snapshot`是 `pg_current_snapshot()`观测而非 `pg_export_snapshot()`可供dump消费的令牌；关闭事务不能据此宣称部署停写或跨存储一致点。
+
+新CLI `src.cli.framework_database_backup_inventory`要求 `--postgres-database`和新私有 `--output`，只stdout输出摘要/计数；不构造模型、RustFS、恢复器或runtime服务，不初始化/迁移表。已存在的输出在读Settings/数据库前拒绝，空源库也在连接配置前拒绝，防止驱动选用默认数据库。新格式v1不是旧closure v1–v4的替换，没有接入manifest/对象包/restore；表族之外的其它配置、其它checkpoint schema及领域/共享资产继续待纳入。
+
+TDD：先新增清单全范围、独立CLI与原子不覆盖三项，`.codex-logs/h12-database-inventory-red.xml` **3 failed／13.17秒**，均因新清单模块/入口不存在，是新行为缺失，不冒称生产自然故障。实现后与原完整closure模块 **20 passed／2 skipped／20.22秒**，两skip为未开启RustFS门，不能计实物通过。补充只有writes/缺父的未绑定范围及中途真实并发提交，最终目标 **4 passed／13.84秒**。完整首轮 **118 passed／168.28秒**对应空源库边界之前字节；该组运行后另加空源库合同，红测 **1 failed／14.06秒**直接到达被禁止的Settings加载。最小拒绝后目标全组 **5 passed／17.93秒**；因测试/CLI字节改变，保留首轮源码hash和XML，最终全组重新运行，结果下文追加，不以118替代最终源码通过。
+
+真实新Harness使用既有Task/owner/model ledger端口受理两Session/三binding（一个queued），同名model attempt ID在两binding下各保留request引用；官方saver实际写根checkpoint、两个同父分叉、子namespace、另一Session根，以及真实blob/pending writes。仅为读取边界测试，直接写本轮UUID临时ToolArtifact表的两条path-only行，并在同一UUID checkpoint schema直接构造未绑定/缺父和无checkpoint的历史writes行；不冒称这些行是正式领域写入或可以恢复。只读采集中两binding预算/ledger快照不变，探针确认所有模型读取是同一个PG backend PID、read_only=on/repeatable read。中途另一真实连接提交第三条inline artifact，当前capture保持两条，下一capture才看到三条，验证多表读取未混用恢复窗口。
+
+独立Python CLI实际读该配置表族，写出的私有JSON包含两Session、三binding、五scope（两unbound）、两model引用和两artifact引用；摘要精确等于文件SHA，stdout/stderr不含RustFS URI，文件不含owner_token/lease_token。重复CLI拒绝且原字节不变，没有再次capture事件。配置scope中缺省其它表族不被推定为本库没有其它应用数据。源码和来源读取器全局引用已核对，同步两份运维/质量契约；`compileall -q src tests`与Agent `pip check`（No broken requirements found）实际通过，最终CLI修改后compileall再次通过。未运行ruff/mypy、前端、正式全参数或真实外部供应商/目标。
+
+
+### §364 最终命令、实测证据及剩余出口
+
+Agent_Server，Agent Python，沿§360的四个live门、显式Redis DB2/RustFS loopback和原已运行容器确切ID，最终实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-database-inventory-final2 --junitxml=.codex-logs/h12-database-inventory-final2.xml
+# 119 passed／156.97秒／exit0，无skip/deselect/error/warning；目标5项包含其中，不重复累计
+```
+
+最终组同时覆盖新清单、原closure共享发布器、manifest/对象校验、真实四介质独立CLI拒绝/恢复及原审批/完整native messages消费。旧正式9分钟边界本轮未运行；新清单尚无恢复消费入口，不能借§363历史正式1绿宣称它已恢复全数据库引用。四份最终source/test hash前后相同，首轮118项对应初始清单/CLI字节，与空库修复后的最终119项分别保留，不叠加成测试数量。
+
+私有审计 `.codex-logs/h12-database-inventory-audit/final-evidence.json`重读当前XML和CLI文件：119项全绿，CLI实物两Session/三binding/六checkpoint/五scope（两unbound）、两model引用/两artifact引用、文件SHA等于stdout摘要、无owner_token/lease_token。按该文件列出的本轮源表族和checkpoint schema只读确认均已由fixture清理，UUID Redis namespace剩余键0。首次审计误写pytest截短目录名（多一个下划线），未读取服务即断言失败；按已观察的确切目录修正后exit0。没有清共享资源、flush、删除生产表或启动服务；URI仅为清单测试引用，本组没有访问它们的远端字节。
+
+映射：v4 C/F、H12／§14.3 → §364 → 新数据库inventory DTO/同快照reader、独立维护CLI、原子发布器复用、真实PG/独立进程5测试及两份契约 → 缺能力红3、20绿/2环境skip、边界红1、目标5绿、最终14模块119绿及精确资源/字节审计 → 配置表族全Session/binding/checkpoint身份和模型/ToolArtifact引用发现已验证，可提交。它仍只是事实inventory，不包含业务全表行身份/摘要、所有领域外部资产/共享Redis资源、其它配置族/schema或制品实物，不替代closure/manifest/对象包，也不能为缺父/未绑定记录授予恢复权。下一步将数据库清单绑定到既有备份/对象消费路径并用多Session真实恢复验收，再推进跨存储共同停写编排、保留期与双制品E4。P0旧3秒租约首因仍待分类现场，依赖它的终态扩展不开放；A/B/C/D/E/F完整目标保持active，剩余仍粗估4–8周有效开发/验收，外部环境/授权等待另计。

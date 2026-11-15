@@ -210,6 +210,26 @@ pytest内dispatcher。辅助上下文复用原UUID空目标和清理约定，在
 该停写事实仅约束测试进程集合，不能用作生产全部API、后台worker或外部writer的停写证明。
 完整验收结果与限制见实施记录§360，未通过项仍按原发布门关闭。
 
+### 数据库范围的引用事实清单（§364）
+
+`src.cli.framework_database_backup_inventory`要求显式源数据库和新私有输出文件。它在同一个
+PG `REPEATABLE READ READ ONLY`事务中读取配置表族的所有Session、注册binding、模型
+ledger/upload及ToolArtifact路径，并保留配置checkpoint schema内所有thread/namespace的
+checkpoint父关系、实际blob行和pending write身份。分叉、子namespace、尚无checkpoint的
+queued binding、未绑定及仅有writes的scope不会因不属于一个选定checkpoint而被丢弃。
+表存在性、来源表名及未解析父ID都保持可检查；这里没有推断未知记录可恢复，也没有清理它们。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_database_backup_inventory --postgres-database "$sourceDatabase" --output "$privateBackupFolder/database-inventory.json"
+```
+
+该清单不选取owner token或lease权限，只在stdout给摘要/计数，文件采用原闭包同一原子且
+不覆盖的发布器。`database_snapshot`是`pg_current_snapshot()`观测，不能当作已导出的
+`pg_dump --snapshot`令牌；关闭该只读事务后也不能据此声称多介质停写/同点备份。
+这是新维护格式v1，不替换原checkpoint closure v1–v4，目前尚未绑定manifest/对象包或
+restore入口；原manifest验收不因此扩大为全数据库所有引用的字节恢复。非配置表族、其它
+checkpoint schema、领域/共享资源和保留策略仍需后续显式纳入。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

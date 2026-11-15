@@ -116,6 +116,21 @@ PG/MySQL目标仍为空、Redis声明key仍缺失、冲突原字节及源库不�
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py -q -rs --tb=short
 ```
 
+### 数据库范围的引用事实清单（§364）
+
+§364的 `test_framework_database_backup_inventory.py`另验证数据库范围的只读引用发现：
+真实PG/Redis中的两Session、三binding（一个queued）、根分叉、子namespace、未绑定及
+仅有pending writes的scope；官方saver写入实际checkpoint/blob/write，测试另直接构造
+历史未绑定行和ToolArtifact路径行。两binding ledger预算在capture前后不变，所有读取
+处于同一只读repeatable-read连接；另一连接中途提交只会被下一次capture看见。
+独立CLI写新私有JSON并拒绝覆盖，只输出摘要/计数，不访问模型、RustFS或恢复目标。
+该组不证明这些URI远端字节存在/已归档、领域写入链、停写或新清单已接入manifest恢复。
+
+```powershell
+# 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short
+```
+
 ### 四介质 manifest 恢复与原审批消费（§359）
 
 `test_framework_backup_restore_live.py` 复用现有 UUID PG/MySQL 空库 fixture、官方
