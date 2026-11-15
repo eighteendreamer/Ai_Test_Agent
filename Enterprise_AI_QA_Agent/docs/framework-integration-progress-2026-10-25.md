@@ -16932,3 +16932,10 @@ Agent_Server，Agent Python，沿§360四个live门、Redis DB2/RustFS loopback�
 十份冻结源码/测试SHA最终不变，正式子进程临时制品五个相关产品模块均与本轮工作字节统一LF后相同，`child-source-match.json`留证；这仍不是双独立安装制品/E4。只读资源审计exit0：UUID PG/MySQL目标库0、正式五张源配置表0；两个manifest共17个明确Redis键剩余0，正式最终16对象加多Session四对象逐URI head404。审计无数据写入，不清共享quota/fencing或bucket，不flush/全局清理；两个原容器无启停。一次审计准备时误把旧证据的对象列表当dict，纯本地只读脚本得到AttributeError；按已观察结构修正后最终独立审计通过，未据此改变产品代码或断言。私有请求/归档/native原件/JSON不提交。
 
 映射：v4 C/F、H12／§14.3 → §367 → 原PG exporter回调、唯一inventory游标reader及显式配对CLI、来源v2/manifest校验、并发真实PG/独立CLI/失败流测试、两Session与正式v2消费者及两份契约 → 缺能力红3、19绿/1环境skip、container-only红1/5绿、目标30绿、最终17模块145绿＋正式1绿、字节/实物/精确资源审计 → inventory与PG MVCC dump同点已验证可提交。selected closure仍单独读取；部署级全部生产者/跨存储停写、非MVCC/DDL、领域/共享资源闭包、保留期、双独立安装制品E4及原P0短租约首因继续待。模型/业务为受控loopback HTTP，官方框架/SDK、本地四存储、生产API/独立Worker及API Runner为真实实现；不等于外部供应商质量/真实安全或压测目标验收。其它六正式参数、全后端/前端、ruff/mypy本步未跑。完整goal active，下一独立出口继续共同恢复点/生产者边界，不能用本节关闭H12或全系统；项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
+
+
+### §367 提交闭环与帮助文案校正
+
+十三份相关文件已提交 `181074f9b`（`【feat】以同一导出快照归档数据库及引用清单`）。提交前精确暂存十三文件、cached diff-check、暂存/工作字节统一LF后逐份相等，十份受测源码/测试SHA与145项＋正式1项原始清单一致；新测试显式force-add，v3与私有日志未暂存，无推送/PR。提交后核对十份HEAD blob与实测内容一致，不重复无变更的存储/9分钟正式回归。原v3 SHA不变。
+
+交付检查补正CLI模块首行帮助：原“never back up”与新显式配对archive行为矛盾，改为“Capture private references with an optional same-snapshot PostgreSQL archive.”。只修改说明字符串，实际运行 `python -m src.cli.framework_database_backup_inventory --help` 返回0并显示配对参数及新描述，`compileall -q src/cli/framework_database_backup_inventory.py`通过；去除模块首字符串后的AST与 `181074f9b` 完全一致，其它九份受测源码/测试hash不变。该说明修正与本条另作证据归档提交，不将145项和正式1项改记为说明修正后的重新运行；实际执行路径未变。本轮工作区最终仅原v3草稿与私有日志，全系统goal继续active，P0未定首因和共同停写/完整闭包/保留期/E4等后续出口保持打开。

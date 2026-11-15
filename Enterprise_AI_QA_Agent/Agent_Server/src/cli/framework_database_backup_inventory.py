@@ -1,4 +1,4 @@
-"""Capture private database reference facts; never back up, restore or quiesce."""
+"""Capture private references with an optional same-snapshot PostgreSQL archive."""
 from __future__ import annotations
 
 import argparse
