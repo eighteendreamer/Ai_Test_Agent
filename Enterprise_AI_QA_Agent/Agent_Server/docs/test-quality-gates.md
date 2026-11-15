@@ -782,3 +782,5 @@ manifest 恢复入口在调用 PostgreSQL/MySQL/Redis/Object 写入前，若声�
 manifest CLI 可显式绑定 `--runner-reference/--runner-archive-file` 和 `--local-file-reference/--local-file-archive-file`；引用文件与归档路径必须成对进入 manifest，路径仍按相对文件名规则验证。未提供这些参数的历史 manifest 仍按原 schema/恢复路径处理。
 
 当 v2 database inventory 含 `status=present` 的 `local_file_references` 时，manifest 必须带 local file archive；验证阶段逐个比较 artifact ID、SHA-256 和大小，漏项、额外项或漂移均拒绝。`missing`、`outside_root` 等不可归档观察保持可见，但不伪造副本要求。
+
+`framework_object_backup dump-database-inventory` 现在可用成对 `--local-archive`／`--local-reference` 消费 present 本地引用；缺少成对参数或输出路径冲突在读取对象前拒绝，无本地引用时保持旧返回契约。对象 ZIP 与本地 ZIP 仍是两个独立归档，跨归档的共同停写、发布顺序和恢复点由上层维护流程负责，不能把两个成功返回拼成分布式原子事务。

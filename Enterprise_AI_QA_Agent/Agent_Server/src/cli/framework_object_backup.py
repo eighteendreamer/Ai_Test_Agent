@@ -18,6 +18,7 @@ from src.runtime.framework_object_backup import (
     ObjectBackupReference, backup_framework_objects, restore_framework_objects,
 )
 from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory, backup_database_inventory_objects
+from src.runtime.framework_local_file_backup import backup_local_files
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 
 
@@ -65,6 +66,23 @@ async def execute(args):
                 writer = backup_database_inventory_objects
                 external_objects = bool(backup_external_object_uris(selected))
                 allowed_buckets = tuple(getattr(args, "buckets", None) or (settings.storage.rustfs_bucket,))
+            local_archive = getattr(args, "local_archive", None)
+            local_reference = getattr(args, "local_reference", None)
+            local_files = tuple(getattr(selected, "local_file_references", ())) if args.command == "dump-database-inventory" else ()
+            present_local_files = tuple(item for item in local_files if item.status == "present")
+            if bool(local_archive) != bool(local_reference):
+                raise ValueError("--local-archive and --local-reference must be provided together")
+            if present_local_files and (local_archive is None or local_reference is None):
+                raise ValueError("Present local inventory files require --local-archive and --local-reference")
+            if local_archive is not None:
+                if local_archive.exists() or local_reference.exists():
+                    raise FileExistsError("Local file backup output already exists")
+                if local_archive.resolve() == local_reference.resolve():
+                    raise ValueError("Local file archive and reference paths must be different")
+                if not local_archive.parent.is_dir() or not local_reference.parent.is_dir():
+                    raise FileNotFoundError("Local file backup output directory does not exist")
+            if local_archive is not None and not present_local_files:
+                raise ValueError("Local file backup outputs require present inventory files")
             if args.archive.exists():
                 raise FileExistsError("Object backup archive already exists")
             if external_objects:
@@ -77,11 +95,18 @@ async def execute(args):
                 if not args.reference.parent.is_dir():
                     raise FileNotFoundError("Object backup reference directory does not exist")
             reference = await writer(storage, selected, args.archive, bucket_names=allowed_buckets)
+            local_result = {}
+            if local_archive is not None:
+                local_reference_value = await backup_local_files(present_local_files, local_archive)
+                with local_reference.open("x", encoding="utf-8") as stream:
+                    stream.write(local_reference_value.model_dump_json(indent=2))
+                local_result = {"local_archive_created": True, "local_file_count": local_reference_value.file_count,
+                    "local_archive_sha256": local_reference_value.archive_sha256}
             if reference is None:
-                return {"archive_created": False, "object_count": 0}
+                return {"archive_created": False, "object_count": 0, **local_result}
             with args.reference.open("x", encoding="utf-8") as stream:
                 stream.write(reference.model_dump_json(indent=2))
-            return {"archive_created": True, **reference.model_dump(mode="json")}
+            return {"archive_created": True, **reference.model_dump(mode="json"), **local_result}
         reference = ObjectBackupReference.model_validate_json(args.reference.read_text(encoding="utf-8-sig"))
         return await restore_framework_objects(storage, args.archive, reference)
     finally:
@@ -113,6 +138,10 @@ def main():
         help="Output archive SHA/size reference; required for any external object")
     inventory_dump.add_argument("--bucket", dest="buckets", action="append",
         help="Explicit allowed RustFS bucket; repeat for multiple buckets (default: configured primary bucket)")
+    inventory_dump.add_argument("--local-archive", type=Path,
+        help="Output archive for present local ToolArtifact files")
+    inventory_dump.add_argument("--local-reference", type=Path,
+        help="Output integrity reference for the local file archive")
     closure_capture = commands.add_parser("capture-tool-artifact-closure",
         help="Capture a read-only backup closure for an existing checkpoint")
     closure_capture.add_argument("--source", type=Path, required=True,

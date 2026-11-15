@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 import hashlib
 from io import BytesIO
 import json
@@ -619,6 +620,43 @@ async def test_database_inventory_cli_requires_explicit_additional_bucket(tmp_pa
     result = await cli.execute(SimpleNamespace(command='dump-database-inventory', inventory=inventory,
         archive=archive, reference=reference, buckets=['owned', 'upload-safe']))
     assert result['archive_created'] is True and result['object_count'] == 1
+
+
+@pytest.mark.asyncio
+async def test_database_inventory_cli_archives_present_local_files_with_explicit_outputs(tmp_path, monkeypatch):
+    from src.cli import framework_object_backup as cli
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkDatabaseBackupInventory, FrameworkLocalFileReference,
+    )
+
+    source = tmp_path / 'local-report.json'
+    source.write_bytes(b'local-report')
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    facts = FrameworkDatabaseBackupInventory(
+        source_database='test', checkpoint_schema='checkpoints', observed_at=datetime.now(timezone.utc),
+        database_snapshot='1:1:', source_tables={}, table_presence={}, session_ids=(), runtime_bindings=(),
+        artifact_sessions={}, checkpoint_scopes=(), model_evidence_objects=(), tool_artifact_references=(),
+        local_file_references=(FrameworkLocalFileReference(artifact_id='artifact-local', path=str(source),
+            status='present', sha256=digest, size_bytes=source.stat().st_size),),
+    )
+    inventory = tmp_path / 'inventory.json'
+    inventory.write_text(facts.model_dump_json(), encoding='utf-8')
+    object_archive = tmp_path / 'objects.zip'
+    local_archive = tmp_path / 'local.zip'
+    local_reference = tmp_path / 'local.reference.json'
+
+    class Storage:
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(cli, 'get_settings', lambda: SimpleNamespace(storage=SimpleNamespace(rustfs_bucket='configured')))
+    monkeypatch.setattr(cli, 'ArtifactStorageService', lambda _: Storage())
+    result = await cli.execute(SimpleNamespace(command='dump-database-inventory', inventory=inventory,
+        archive=object_archive, reference=None, local_archive=local_archive, local_reference=local_reference))
+    assert result['archive_created'] is False
+    assert result['local_archive_created'] is True
+    assert result['local_file_count'] == 1
+    assert local_archive.exists() and local_reference.exists()
 
 
 @pytest.mark.asyncio

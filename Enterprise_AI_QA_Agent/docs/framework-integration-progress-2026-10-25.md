@@ -17401,3 +17401,23 @@ manifest的成对字段验证继续拒绝半绑定。CLI/manifest/本地副本�
 ### §380 提交闭环
 
 归档器、CLI、质量契约和本节记录已提交`c6da03601`（`【feat】增加外部Runner副本归档恢复`）。由于仓库既有忽略规则会匹配新测试路径，回归测试随后以独立提交强制纳入；两次提交均只包含本轮文件，原v3草稿和私有`.codex-logs/`继续排除。
+
+## 386. H12／v4 §14.3、C/F：database inventory CLI 自动生成本地文件副本引用（2026-11-15）
+
+从§385的`21aa30449`继续。inventory 已记录 present 本地ToolArtifact的路径/SHA/大小，但
+`dump-database-inventory` 只消费RustFS object references；即使显式传入本地输出路径也会忽略，后续manifest无法
+从同一inventory流程取得local archive reference。TDD目标首轮因测试自身漏导入`datetime`失败，修正测试装配后真实产品红测
+`.codex-logs/h12-local-cli-red.xml` **1 failed**：返回结果没有`local_archive_created`，确认CLI缺口。
+
+实现：仅`dump-database-inventory`读取`status=present`的local_file_references；有present引用时要求成对
+`--local-archive`／`--local-reference`，先检查输出占用、父目录及路径冲突，再调用`backup_local_files`并写reference。
+没有本地引用时不扫描、不创建本地归档，且保留旧`{'archive_created':False,'object_count':0}`返回结构；RustFS对象归档
+仍沿原白名单和writer。两个归档输出不做伪分布式事务，跨存储共同停写和发布顺序仍是上层出口。
+
+目标`.codex-logs/h12-local-cli-target.xml` **1 passed／1.46秒**；最终受影响组
+`.codex-logs/h12-local-cli-affected-final.xml` **104 passed、7 skipped／20.34秒／exit0**，skip为既有RustFS live门。
+随后应执行`compileall -q src tests`、`pip check`、`git diff --check`；未启动服务、未修改真实inventory/ToolArtifact、未调用供应商。
+
+映射：v4 H12／§14.3、C/F → §386 → `dump-database-inventory`本地副本输出、旧返回兼容、成对路径预检与local backup消费 →
+产品红1、目标1绿、受影响104绿／7 skip → **inventory维护CLI已能生成本地副本reference**。仍待跨归档共同停写／原子发布、
+manifest CLI自动编排、未落库上传、全领域共享闭包、真实Runner未知效果查询、双制品E4及P0三秒租约首因；完整A2/A3/B/C/D/E/F和v4继续active。
