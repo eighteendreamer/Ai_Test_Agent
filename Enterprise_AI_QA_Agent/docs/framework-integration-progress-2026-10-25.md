@@ -17220,3 +17220,7 @@ exit0。
 尚未完成的是 Runner JSON/SQLite 正文及本地/远端副本的实际归档/恢复、未落库临时上传、全领域共享资源闭包、共同
 停写、sequence/DDL/保留期、双制品E4、P0三秒租约首因及其它正式参数；不能以本节关闭H12或全系统。整体 goal
 继续 active，仍粗估 **4–8周有效开发／验收**，外部授权/环境等待另计。
+
+§378提交后收口复验：`.codex-logs/h12-runner-artifacts-target-final.xml` **3 passed／8.03秒**；随后
+`compileall -q src tests`、`pip check`（`No broken requirements found`）和`git diff --check`均exit0。
+该复验覆盖严格的Runner state schema/工件集合解析与完整摘要准入，代码提交后的工作树仍只保留用户v3草稿和私有日志。
