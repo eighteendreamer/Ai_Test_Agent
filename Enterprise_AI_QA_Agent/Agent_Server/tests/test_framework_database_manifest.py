@@ -37,7 +37,7 @@ async def manifest_files(tmp_path, *, task_activity_captured=True):
             binding_id=binding.binding_id,checkpoint_parents={'checkpoint':None},blobs=(),writes=()),),
         model_evidence_objects=(FrameworkBackupObjectReference(binding_id='second',attempt_id='model-attempt',
         origin='call_request',reference=model),),tool_artifact_references=(),
-        task_activity_captured=task_activity_captured)
+        task_activity_captured=task_activity_captured, approval_activity_captured=True)
     inventory_sha=write_database_backup_inventory(tmp_path/'database-inventory.json',facts)
     refs=_reference_models()
     for filename,key in [('postgres.dump','postgres'),('mysql.sql','mysql'),('redis.zip','redis')]:
@@ -180,6 +180,49 @@ def test_task_activity_capture_flag_requires_the_task_table():
 
     assert _task_activity_captured({"agent_task": True}) is True
     assert _task_activity_captured({"agent_task": False}) is False
+
+
+def test_approval_retention_reference_contains_no_decision_payload():
+    from src.runtime.framework_database_backup_inventory import FrameworkApprovalRetentionReference
+
+    reference = FrameworkApprovalRetentionReference(
+        approval_id="approval-1", session_id="session", binding_id="binding",
+        status="pending", journal_state="queued", created_at=datetime.now(timezone.utc),
+        resolved_at=None,
+    )
+    payload = reference.model_dump_json()
+    assert "reason" not in payload and "metadata" not in payload
+    assert "decision" not in payload and "proof" not in payload
+
+
+@pytest.mark.asyncio
+async def test_retention_audit_reports_pending_approval_that_requires_preservation(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+    from src.runtime.framework_database_backup_inventory import FrameworkApprovalRetentionReference
+
+    path, original = await manifest_files(tmp_path)
+    facts = original.database_inventory.model_copy(update={
+        "approval_references": (FrameworkApprovalRetentionReference(
+            approval_id="pending-approval", session_id="session", binding_id="binding",
+            status="pending", journal_state="queued", created_at=datetime.now(timezone.utc),
+            resolved_at=None,
+        ),),
+    })
+    inventory_path = tmp_path / "approval-inventory.json"
+    approval_sha = write_database_backup_inventory(inventory_path, facts)
+    payload = original.model_dump(mode="json")
+    payload.update(database_inventory=facts.model_dump(mode="json"),
+        database_inventory_file=inventory_path.name, database_inventory_sha256=approval_sha)
+    updated = FrameworkBackupManifest.model_validate(payload)
+    manifest_path = tmp_path / "approval-retention-manifest.json"
+    write_backup_manifest(manifest_path, updated)
+
+    report = audit_backup_retention(manifest_path)
+
+    assert report.approval_reference_count == 1
+    assert report.preservation_approval_ids == ("pending-approval",)
+    assert report.approval_activity_captured is True
 
 
 @pytest.mark.asyncio

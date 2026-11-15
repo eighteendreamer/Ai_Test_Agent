@@ -26,10 +26,14 @@ class FrameworkBackupRetentionAudit(BaseModel):
     task_activity_captured: bool = False
     task_reference_count: int = Field(ge=0, strict=True)
     preservation_task_ids: tuple[str, ...] = ()
+    approval_activity_captured: bool = False
+    approval_reference_count: int = Field(ge=0, strict=True)
+    preservation_approval_ids: tuple[str, ...] = ()
     unresolved_parent_ids: tuple[str, ...] = ()
     issues: tuple[Literal[
         "checkpoint_ancestor_unresolved", "full_inventory_unavailable",
         "task_activity_unavailable",
+        "approval_activity_unavailable",
     ], ...] = ()
 
 
@@ -51,6 +55,9 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         task_activity_captured = False
         task_count = 0
         preservation_tasks = ()
+        approval_activity_captured = False
+        approval_count = 0
+        preservation_approvals = ()
         issues = ("full_inventory_unavailable",)
         scope = "selected_closure"
     else:
@@ -71,11 +78,17 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         }
         preservation_tasks = tuple(sorted({item.task_id for item in inventory.task_references
             if item.status in preserve_statuses or item.result_status in preserve_result_statuses}))
+        approval_activity_captured = inventory.approval_activity_captured
+        approval_count = len(inventory.approval_references)
+        preservation_approvals = tuple(sorted({item.approval_id for item in inventory.approval_references
+            if item.status == "pending" or item.journal_state in {"queued", "sending"}}))
         issue_values = []
         if unresolved:
             issue_values.append("checkpoint_ancestor_unresolved")
         if not task_activity_captured:
             issue_values.append("task_activity_unavailable")
+        if not approval_activity_captured:
+            issue_values.append("approval_activity_unavailable")
         issues = tuple(issue_values)
         scope = "database_inventory"
     return FrameworkBackupRetentionAudit(
@@ -89,6 +102,9 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         task_activity_captured=task_activity_captured,
         task_reference_count=task_count,
         preservation_task_ids=preservation_tasks,
+        approval_activity_captured=approval_activity_captured,
+        approval_reference_count=approval_count,
+        preservation_approval_ids=preservation_approvals,
         unresolved_parent_ids=unresolved,
         issues=issues,
     )

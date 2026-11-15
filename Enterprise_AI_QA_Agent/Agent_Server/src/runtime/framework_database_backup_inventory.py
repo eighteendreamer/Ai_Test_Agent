@@ -45,6 +45,12 @@ def _task_activity_captured(table_presence: Mapping[str, bool]) -> bool:
     return bool(table_presence.get("agent_task", False))
 
 
+def _approval_activity_captured(table_presence: Mapping[str, bool]) -> bool:
+    """Only claim approval coverage when the approval table was observed."""
+
+    return bool(table_presence.get("approval", False))
+
+
 class FrameworkCheckpointBlobInventory(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     channel: str
@@ -366,6 +372,20 @@ class FrameworkTaskRetentionReference(BaseModel):
     updated_at: datetime
 
 
+class FrameworkApprovalRetentionReference(BaseModel):
+    """Non-secret approval/journal facts needed to retain pending decisions."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    approval_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    binding_id: str | None = Field(default=None, min_length=1)
+    status: str = Field(min_length=1)
+    journal_state: str | None = Field(default=None, min_length=1)
+    created_at: datetime
+    resolved_at: datetime | None = None
+
+
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -397,6 +417,9 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     task_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
     task_references: tuple[FrameworkTaskRetentionReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
+    approval_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
+    approval_references: tuple[FrameworkApprovalRetentionReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_snapshot_provenance(self):
@@ -414,6 +437,9 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     tables = {
         "session": _table_name(db.postgres_session_table),
         "agent_task": _table_name(db.postgres_agent_task_table),
+        "approval": _table_name(db.postgres_approval_table),
+        "approval_interrupt": _table_name(db.postgres_agent_task_table + "_interrupt"),
+        "approval_decision": _table_name(db.postgres_agent_task_table + "_decision"),
         "runtime_binding": _table_name(runtime_owner_table(settings)),
         "model_call": _table_name(db.postgres_agent_task_table + "_model_call"),
         "model_upload": _table_name(db.postgres_agent_task_table + "_model_upload"),
@@ -442,6 +468,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         presence[label] = cur.fetchone()["present"]
     sessions, bindings = (), []
     task_references = []
+    approval_references = []
     if presence["session"]:
         cur.execute(sql.SQL("SELECT id FROM {} ORDER BY id").format(sql.Identifier(tables["session"])))
         sessions = tuple(str(row["id"]) for row in cur.fetchall())
@@ -470,6 +497,27 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
                 binding_id=binding_id, parent_task_id=row["parent_task_id"],
                 reference_id=row["reference_id"], updated_at=row["updated_at"],
             ))
+    if presence["approval"]:
+        if presence["approval_interrupt"] and presence["approval_decision"]:
+            cur.execute(sql.SQL(
+                "SELECT approval.id,approval.session_id,link.binding_id,approval.status,decision.state "
+                "AS journal_state,approval.created_at,approval.resolved_at "
+                "FROM {} approval "
+                "LEFT JOIN {} link ON link.approval_id=approval.id "
+                "LEFT JOIN {} decision ON decision.approval_id=approval.id "
+                "ORDER BY approval.id"
+            ).format(sql.Identifier(tables["approval"]), sql.Identifier(tables["approval_interrupt"]),
+                sql.Identifier(tables["approval_decision"])))
+        else:
+            cur.execute(sql.SQL(
+                "SELECT id,session_id,NULL::text AS binding_id,status,NULL::text AS journal_state,created_at,resolved_at "
+                "FROM {} ORDER BY id"
+            ).format(sql.Identifier(tables["approval"])))
+        approval_references.extend(FrameworkApprovalRetentionReference(
+            approval_id=str(row["id"]), session_id=str(row["session_id"]), binding_id=row["binding_id"],
+            status=str(row["status"]), journal_state=row["journal_state"], created_at=row["created_at"],
+            resolved_at=row["resolved_at"],
+        ) for row in cur.fetchall())
     # Keep ledger references even if their registration is absent. The
     # inventory records facts, never silently drops unresolved sources.
     model_binding_ids = {binding.binding_id for binding in bindings}
@@ -691,7 +739,9 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
         artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
         model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts),
-        task_activity_captured=_task_activity_captured(presence), task_references=tuple(task_references))
+        task_activity_captured=_task_activity_captured(presence), task_references=tuple(task_references),
+        approval_activity_captured=_approval_activity_captured(presence),
+        approval_references=tuple(approval_references))
     inventory = inventory.model_copy(update={
         "api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id)),
         "document_operation_references": tuple(sorted(operation_objects.values(), key=lambda item: (

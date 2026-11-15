@@ -18551,3 +18551,32 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 修正后的受影响集合为 `103 passed，1 skipped`，唯一 skip 为既有授权 RustFS 环境门；`compileall`、`pip check`、`git diff --check` 通过。该修正只收敛审计证据可信度，不改变恢复、清理或 Worker 路由；H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 H12／§14.3 → §421 → task activity presence gate、旧 inventory 负例、真实 PG/Redis task capture、103项受影响回归 → 红1、3局部绿、真实2绿、103绿/1 skip → **缺 task 表时不再伪报活动状态已采集** → commit `12513815f`。
+
+## 422. H12／F 前置、v4 §14.2、§14.3、§17.2：inventory 纳入脱敏 approval/journal retention facts（2026-11-16）
+
+承接§420–§421。task retention facts 仍不能覆盖 pending approval 和 journal queued/sending 状态；这些状态关联的 native interrupt、decision receipt 与结果材料不能在清理时被误删。本轮复用现有 `postgres_approval_table`、`*_interrupt`、`*_decision` 三表，只读采集 approval id、session/binding、status、journal state、created/resolved 时间，不读取 reason、metadata、decision/proof payload。retention audit 额外列出 pending/queued/sending approval IDs；旧 inventory 没有 approval activity 标记时报告 `approval_activity_unavailable`。
+
+### TDD 与验证
+
+先加入脱敏 approval reference 红测，旧实现 **1 failed（ImportError: FrameworkApprovalRetentionReference）**；最小实现后：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py -k 'approval_retention or retention_audit or task_activity_capture_flag' -q -x -rs --tb=short
+# 8 passed／9.08秒／无 failure、error、skip
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_framework_task_retention_facts_without_private_payload tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_all_sessions_branches_and_namespaces_read_only -q -rs --tb=short --basetemp=.codex-logs/h12-approval-retention-live
+# 2 passed／7.83秒／无 failure、error、skip
+```
+
+受影响集合最终：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_deployment_preflight.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-approval-retention-final
+# 105 passed，1 skipped／70.46秒；唯一 skip 为既有授权 RustFS 环境门
+```
+
+`compileall -q src tests`、`pip check`、`git diff --check` 通过。该步证明待审批/decision journal 的保留身份可脱敏入库并被只读 audit 消费；不查询未知外部副作用、不执行清理、不证明生产控制面排空或 E4 回滚。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §422 → approval/journal retention model、三表只读采集、pending approval preservation audit、真实 PG/Redis 2项与105项受影响回归 → 红1、8绿、真实2绿、105绿/1 skip → **待审批与 journal 状态具备可审计保留材料，未知外部效果与部署清理仍待验收** → commit 待本轮提交。

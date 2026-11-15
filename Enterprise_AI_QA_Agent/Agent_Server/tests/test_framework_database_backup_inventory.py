@@ -172,6 +172,7 @@ async def test_database_inventory_captures_framework_task_retention_facts_withou
     result = await capture_database_backup_inventory(inventory_harness.h.settings)
 
     assert result.task_activity_captured is True
+    assert result.approval_activity_captured is True
     assert any(item.status == "queued" and item.operation == "message" for item in result.task_references)
     serialized = result.model_dump_json()
     assert "input_payload" not in serialized and "result_payload" not in serialized
