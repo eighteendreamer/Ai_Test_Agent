@@ -18579,4 +18579,4 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 
 `compileall -q src tests`、`pip check`、`git diff --check` 通过。该步证明待审批/decision journal 的保留身份可脱敏入库并被只读 audit 消费；不查询未知外部副作用、不执行清理、不证明生产控制面排空或 E4 回滚。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §422 → approval/journal retention model、三表只读采集、pending approval preservation audit、真实 PG/Redis 2项与105项受影响回归 → 红1、8绿、真实2绿、105绿/1 skip → **待审批与 journal 状态具备可审计保留材料，未知外部效果与部署清理仍待验收** → commit 待本轮提交。
+映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §422 → approval/journal retention model、三表只读采集、pending approval preservation audit、真实 PG/Redis 2项与105项受影响回归 → 红1、8绿、真实2绿、105绿/1 skip → **待审批与 journal 状态具备可审计保留材料，未知外部效果与部署清理仍待验收** → commit `aa24451d2`。
