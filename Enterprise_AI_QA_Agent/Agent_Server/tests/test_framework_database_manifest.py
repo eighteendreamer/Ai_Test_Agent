@@ -21,7 +21,7 @@ from tests.test_framework_backup_manifest import _closure, _reference_models
 from tests.test_runtime_binding_persistence import make_binding
 
 
-async def manifest_files(tmp_path):
+async def manifest_files(tmp_path, *, task_activity_captured=True):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
     from src.runtime.framework_object_backup import backup_framework_objects
 
@@ -36,7 +36,8 @@ async def manifest_files(tmp_path):
         checkpoint_scopes=(FrameworkCheckpointInventory(thread_id='thread',checkpoint_namespace=binding.checkpoint_namespace,
             binding_id=binding.binding_id,checkpoint_parents={'checkpoint':None},blobs=(),writes=()),),
         model_evidence_objects=(FrameworkBackupObjectReference(binding_id='second',attempt_id='model-attempt',
-            origin='call_request',reference=model),),tool_artifact_references=(),task_activity_captured=True)
+        origin='call_request',reference=model),),tool_artifact_references=(),
+        task_activity_captured=task_activity_captured)
     inventory_sha=write_database_backup_inventory(tmp_path/'database-inventory.json',facts)
     refs=_reference_models()
     for filename,key in [('postgres.dump','postgres'),('mysql.sql','mysql'),('redis.zip','redis')]:
@@ -172,6 +173,26 @@ def test_task_retention_reference_excludes_private_execution_material():
     payload = reference.model_dump_json()
     assert "input_payload" not in payload and "result_payload" not in payload
     assert "lease_token" not in payload and "owner_token" not in payload
+
+
+def test_task_activity_capture_flag_requires_the_task_table():
+    from src.runtime.framework_database_backup_inventory import _task_activity_captured
+
+    assert _task_activity_captured({"agent_task": True}) is True
+    assert _task_activity_captured({"agent_task": False}) is False
+
+
+@pytest.mark.asyncio
+async def test_retention_audit_marks_legacy_inventory_without_task_activity_capture(tmp_path):
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+
+    # A v2 inventory written before task retention facts were introduced must
+    # stay explicitly incomplete instead of being treated as an empty task set.
+    path, _ = await manifest_files(tmp_path, task_activity_captured=False)
+    report = audit_backup_retention(path)
+    assert report.status == "incomplete"
+    assert report.task_activity_captured is False
+    assert report.issues == ("task_activity_unavailable",)
 
 
 @pytest.mark.asyncio

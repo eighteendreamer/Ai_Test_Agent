@@ -18531,3 +18531,23 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 `compileall -q src tests`、`pip check`、`git diff --check` 通过。当前证据证明 task retention facts 能在真实 inventory 中采集并脱敏，待保留 task 可被审计列出；不证明 task 状态之外的外部未知效果已查询、不执行清理、不提供保留期限或生产控制面权限。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §420 → inventory task reference 模型/只读采集、retention preservation task 报告、脱敏正反例、真实 PG/Redis 2项与101项受影响回归 → 红1、5项局部绿、2真实绿、101绿/1 skip → **待审批/运行中/恢复任务的保留身份具备可审计材料，外部效果与部署清理仍待验收** → commit `bd36086e4`。
+
+## 421. H12／v4 §14.3：缺少 task 表时不得伪报活动状态已采集（2026-11-16）
+
+承接§420。复核 inventory capture 后发现返回模型无条件写 `task_activity_captured=True`；在尚未初始化 agent task 表的维护数据库中，这会把“没有看到任务”误报成“已完成任务活动采集”。新增 `_task_activity_captured(table_presence)` 红测，最小修正绑定实际 `presence["agent_task"]`；旧 inventory/缺表状态继续由 retention audit 报 `task_activity_unavailable`。
+
+### 实际验证
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py -k 'task_activity_capture_flag or legacy_inventory_without_task or task_retention_reference' -q -x -rs --tb=short
+# 3 passed／6.44秒／无 failure、error、skip
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_framework_task_retention_facts_without_private_payload tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_all_sessions_branches_and_namespaces_read_only -q -rs --tb=short --basetemp=.codex-logs/h12-task-retention-final-live
+# 2 passed／7.97秒／无 failure、error、skip
+```
+
+修正后的受影响集合为 `103 passed，1 skipped`，唯一 skip 为既有授权 RustFS 环境门；`compileall`、`pip check`、`git diff --check` 通过。该修正只收敛审计证据可信度，不改变恢复、清理或 Worker 路由；H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 H12／§14.3 → §421 → task activity presence gate、旧 inventory 负例、真实 PG/Redis task capture、103项受影响回归 → 红1、3局部绿、真实2绿、103绿/1 skip → **缺 task 表时不再伪报活动状态已采集** → commit 待本轮提交。

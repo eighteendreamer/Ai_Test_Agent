@@ -39,6 +39,12 @@ from src.schemas.generation_receipts import GenerationObject
 LOGGER = logging.getLogger(__name__)
 
 
+def _task_activity_captured(table_presence: Mapping[str, bool]) -> bool:
+    """Only claim task-state coverage when the task table was observed."""
+
+    return bool(table_presence.get("agent_task", False))
+
+
 class FrameworkCheckpointBlobInventory(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     channel: str
@@ -685,7 +691,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
         artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
         model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts),
-        task_activity_captured=True, task_references=tuple(task_references))
+        task_activity_captured=_task_activity_captured(presence), task_references=tuple(task_references))
     inventory = inventory.model_copy(update={
         "api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id)),
         "document_operation_references": tuple(sorted(operation_objects.values(), key=lambda item: (
