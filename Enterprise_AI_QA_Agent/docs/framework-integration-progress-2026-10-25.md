@@ -19467,3 +19467,25 @@ git diff --check
 证据覆盖 compatibility skill/router、执行权与 owner/assignment、原始结果保留、恢复查询只读、unknown/late report、Runner 注册/心跳/队列/持久 journal、上传 artifact、跨进程锁、重启/重注册/版本漂移、reconciliation 和迟到观察 receipt。真实在线 Runner、目标环境、生产停写、E4 灰度/回滚仍待。
 
 映射：v4 P4 compatibility、§10.1、§11、§12.2 → §458 → 7 个 compatibility/Runner 测试集合 → 302绿、无 skip/deselect/error、1既有warning、静态检查通过 → **兼容性模式与 Runner durable 契约当前 HEAD 复验通过，在线部署级 Runner 验收仍待** → 待提交。
+
+## 459. P4 安全测试模式前置、v4 §10.1、§12.2、§15：授权/范围/证据契约回归（2026-11-16）
+
+承接§458。运行安全模式 skills、target guard、profile capabilities、approval boundary、output compaction、session target quoting 和 detached execution evidence 集合；仅启用本地 PostgreSQL 持久化测试，不启动 Docker/Kali、不发起真实扫描或外部安全目标请求。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_security_mode_skills.py tests/test_security_target_guard.py tests/test_security_profile_capabilities.py tests/test_security_approval_boundary.py tests/test_security_output_compaction.py tests/test_security_session_target_quoting.py tests/test_security_detached_execution_evidence.py -q -rs --tb=short --basetemp=.codex-logs/p4-security-contract-current
+# 106 passed，2 skipped／14.84秒；无 failure、error、deselect
+# 2 个 skip 均为 tests/test_security_session_target_quoting.py 的本地 Kali Docker 门
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖安全模式 skill/router、目标 allowlist/CIDR/wildcard、命令范围 gate、profile capability、审批与风险容忍度、server-only 参数、输出压缩、session target quoting、取消/unknown/detached cleanup、只读目标观察和 execution identity 绑定。Kali Docker、真实扫描工具、真实安全目标和生产授权窗口仍待，不能把 2 个环境 skip 计为安全模式完整验收。
+
+映射：v4 P4 security 前置、§10.1、§12.2、§15 → §459 → 7 个 security contract/evidence 测试集合 → 106绿/2环境skip、无 error/deselect、静态检查通过 → **安全模式授权/范围/证据前置契约当前 HEAD 复验通过，真实扫描与目标验收仍待** → 待提交。
