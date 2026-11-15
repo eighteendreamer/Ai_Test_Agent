@@ -49,6 +49,7 @@ async def restore_backup_manifest(
     postgres_restore_command: Sequence[str] = ("pg_restore",),
     mysql_restore_command: Sequence[str] = ("mysql",),
     runner_destination_root: Path | None = None,
+    runner_artifact_destinations=None,
     local_file_destination_root: Path | None = None,
     timeout: int = 120,
 ) -> dict[str, Any]:
@@ -112,6 +113,7 @@ async def restore_backup_manifest(
             await validate_runner_restore_target(
                 archives["runner"], manifest.runner_archive, runner_destination_root,
                 artifact_references=runner_originals,
+                artifact_destinations=runner_artifact_destinations,
             )
         if manifest.local_file_archive is not None:
             stage = "preflight.local_files"
@@ -162,6 +164,7 @@ async def restore_backup_manifest(
             stages[stage] = await restore_runner_files(
                 archives["runner"], manifest.runner_archive, runner_destination_root,
                 artifact_references=runner_originals,
+                artifact_destinations=runner_artifact_destinations,
             )
         if manifest.local_file_archive is not None:
             stage = "local_files"

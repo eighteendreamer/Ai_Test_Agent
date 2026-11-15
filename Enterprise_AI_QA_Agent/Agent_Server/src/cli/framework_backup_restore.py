@@ -30,6 +30,16 @@ def _restore_command(tool: str, container: str | None) -> tuple[str, ...]:
     return (docker, "exec", "--interactive", *environment, container, tool)
 
 
+def _runner_artifact_destinations(path: Path | None):
+    if path is None:
+        return None
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, dict) or any(not isinstance(key, str) or not isinstance(value, str)
+        for key, value in payload.items()):
+        raise ValueError("Runner artifact destinations JSON must map artifact IDs to paths")
+    return payload
+
+
 async def execute(args):
     settings = get_settings().model_copy(deep=True)
     settings.database.postgres_database = args.postgres_database
@@ -51,6 +61,8 @@ async def execute(args):
             postgres_restore_command=postgres_command,
             mysql_restore_command=mysql_command,
             runner_destination_root=getattr(args, "runner_destination_root", None),
+            runner_artifact_destinations=_runner_artifact_destinations(
+                getattr(args, "runner_artifact_destinations", None)),
             local_file_destination_root=getattr(args, "local_file_destination_root", None),
             timeout=args.timeout,
         )
@@ -71,6 +83,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--runner-destination-root", type=Path,
         help="Existing root for manifest-declared Runner state/journal files")
+    parser.add_argument("--runner-artifact-destinations", type=Path,
+        help="Optional JSON map of Runner artifact IDs to targets below the Runner destination root")
     parser.add_argument("--local-file-destination-root", type=Path,
         help="Existing root for manifest-declared local ToolArtifact files")
     parser.add_argument("--postgres-docker-container",

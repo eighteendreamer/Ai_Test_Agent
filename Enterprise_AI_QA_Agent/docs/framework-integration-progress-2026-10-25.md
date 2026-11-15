@@ -17951,3 +17951,39 @@ JSON 映射和 restore help 三项 **3 passed／4.42秒**；再加入越界映�
 红1、目标3绿、越界1绿、16绿、受影响100/16绿、真实1绿 → **Runner 本地附件具备受控跨主机目标落地能力**。本节待静态检查后提交；
 数据库／对象／Runner 共同停写、保留期、部署制品 E4、P0 首因及完整 A2/A3/B/C/D/E/F 继续 active，整体余量仍粗估4–8周有效开发／验收，
 外部环境与授权等待另计。
+
+## 399. H12／v4 §14.3、C/F：统一 manifest 恢复入口传递 Runner 跨主机映射（2026-11-15）
+
+续接§398提交`a89a4b1b1`。§398 已让 Runner 库和独立 CLI 接受显式目标映射，但统一 `restore_backup_manifest` 的 preflight/restore
+调用仍未传递该参数；manifest 驱动恢复因此仍只能按 inventory 冻结原路径消费。本轮只补这一跨层契约，不改 manifest JSON 格式、归档内容、
+数据库／对象恢复顺序或生产路由。
+
+依据与采用方式：统一恢复入口已有“manifest 全量 verify → 所有 preflight → native restore”的唯一顺序；Runner restore 库已验证
+`artifact_destinations` 的 root/基名/摘要/不覆盖门 → 在 manifest runtime 与 CLI 增加同名可选映射参数，预检和实际写入共享同一映射对象，
+CLI 从显式 JSON 文件读取并严格要求字符串键值。没有映射的旧 manifest/旧调用继续按原路径；不把绝对目标写入 manifest 或 archive，避免把部署路径
+固化到跨主机制品。
+
+### TDD 与验证
+
+先加入统一入口真实参数传递目标，旧 `restore_backup_manifest` 调用以未知 `runner_artifact_destinations` 参数失败，
+`.codex-logs/h12-manifest-runner-map-red.xml` **1 failed／3.39秒**。实现 runtime/CLI/测试契约后目标 **1 passed／1.13秒**；CLI
+help/绑定回归 **3 passed／3.01秒**。首次目标绿运行中的测试替身把异步 Redis restore 写成同步返回，出现 **1 failed／1.32秒**；修正替身后
+没有放宽产品断言，目标重新通过。
+
+影响范围回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_runner_backup.py tests/test_framework_backup_manifest.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py -q -rs --tb=short --basetemp=.codex-logs/h12-manifest-runner-map-consumers --junitxml=.codex-logs/h12-manifest-runner-map-consumers.xml
+# 55 passed／14.79秒／exit0，无skip/error/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_runner_backup.py tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py -q -rs --tb=short --basetemp=.codex-logs/h12-manifest-runner-map-consumers2 --junitxml=.codex-logs/h12-manifest-runner-map-consumers2.xml
+# 101 passed，16 skipped／22.86秒；skip为既有PG/Redis/RustFS环境门
+```
+
+证据范围：统一维护恢复入口现在能够把显式 Runner 映射同时交给 preflight 与实际 restore；本轮未重跑47秒真实五介质链，因为 Runner
+归档核心和真实四存储消费者未改变。仍不证明映射文件来源授权、部署生产者共同停写、保留期、在线独立 Runner 跨主机上线、完整共享闭包、真实
+供应商／领域 Runner、双制品 E4 或 P0 原三秒租约首因。下一出口是将可信映射来源与部署级共同停写/保留策略纳入运维编排，条件不足时保持关闭。
+
+映射：v4 H12／§14.3、C/F → §399 → `restore_backup_manifest` runtime/CLI 的 Runner 映射消费、TDD 红1/绿1、CLI3、影响55及101/16回归 →
+**统一 manifest 恢复入口已接通受控跨主机 Runner 目标映射**。本节待静态检查后提交；P0、部署共同停写、保留期、E4 及完整 A2/A3/B/C/D/E/F
+继续 active，整体余量仍粗估4–8周有效开发／验收，外部环境与授权等待另计。

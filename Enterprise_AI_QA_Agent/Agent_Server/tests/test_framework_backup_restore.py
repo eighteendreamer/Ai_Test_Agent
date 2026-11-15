@@ -287,6 +287,62 @@ async def test_restore_manifest_restores_runner_files_after_all_preflights(monke
 
 
 @pytest.mark.asyncio
+async def test_restore_manifest_passes_runner_artifact_destinations_to_preflight_and_restore(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from src.runtime import framework_backup_restore as restore
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+    from src.runtime.framework_runner_backup import RunnerBackupReference
+
+    files = {name: tmp_path / name for name in ("postgres.dump", "mysql.sql", "redis.zip", "runner.zip")}
+    for path in files.values():
+        path.write_bytes(b"archive")
+    state = tmp_path / "source" / "runner_state.json"
+    artifact_source = tmp_path / "source" / "evidence.log"
+    target_root = tmp_path / "target"
+    target_root.mkdir()
+    target = target_root / "mapped" / artifact_source.name
+    reference = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id="runner-mapped", uri=str(artifact_source),
+        local_path=str(artifact_source), status="present", sha256="a" * 64, size_bytes=1)
+    runner_reference = RunnerBackupReference(archive_sha256="b" * 64, size_bytes=7, file_count=1)
+    refs = _references()
+    manifest = SimpleNamespace(
+        manifest_id="mapped-manifest", postgres_file="postgres.dump", mysql_file="mysql.sql", redis_file="redis.zip",
+        runner_archive_file="runner.zip", object_archive=None, local_file_archive=None,
+        runner_archive=runner_reference, postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
+        database_inventory=SimpleNamespace(runner_artifact_references=(reference,), local_file_references=()),
+    )
+    monkeypatch.setattr(restore, "verify_backup_manifest", lambda _path: manifest)
+    for name in ("validate_postgres_restore_target", "validate_mysql_restore_target"):
+        monkeypatch.setattr(restore, name, lambda *args, **kwargs: None)
+    async def validate_redis(*args, **kwargs):
+        return None
+    monkeypatch.setattr(restore, "validate_redis_restore_target", validate_redis)
+    monkeypatch.setattr(restore, "restore_postgres_database", lambda *args, **kwargs: None)
+    monkeypatch.setattr(restore, "restore_mysql_tables", lambda *args, **kwargs: None)
+    async def restore_redis(*args, **kwargs):
+        return {}
+    monkeypatch.setattr(restore, "restore_redis_keys", restore_redis)
+    captured = {}
+    async def validate_runner(*args, **kwargs):
+        captured["preflight"] = kwargs
+    async def restore_runner(*args, **kwargs):
+        captured["restore"] = kwargs
+        return {"created": 1, "existing": 0}
+    monkeypatch.setattr(restore, "validate_runner_restore_target", validate_runner)
+    monkeypatch.setattr(restore, "restore_runner_files", restore_runner)
+
+    result = await restore.restore_backup_manifest(
+        object(), tmp_path / "manifest.json", redis_client=object(), mysql_client_options="private.cnf",
+        runner_destination_root=target_root,
+        runner_artifact_destinations={reference.artifact_id: target},
+    )
+    assert result["stages"]["runner"] == {"created": 1, "existing": 0}
+    assert captured["preflight"]["artifact_destinations"] == {reference.artifact_id: target}
+    assert captured["restore"]["artifact_destinations"] == {reference.artifact_id: target}
+
+
+@pytest.mark.asyncio
 async def test_restore_manifest_runner_conflict_is_preflight_only(monkeypatch, tmp_path):
     from src.runtime import framework_backup_restore as restore
 
