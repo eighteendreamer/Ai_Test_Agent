@@ -17480,3 +17480,67 @@ TDD：`tests/test_framework_file_restore_logging.py`在INFO下首次运行
 
 映射：v4 H12／§14.3、C/F → §390 → 两类文件恢复成功日志、INFO回归 → 真实CLI红1＋INFO红2、4项定向绿 →
 **日志保留属性碰撞已修复，跨层真实恢复仍待下一节重跑**。P0原审批三秒租约首因、共同停写／保留期、双制品E4和完整v4继续active。
+
+## 391. H12／v4 §14.3、C/F：SQLite提交快照保全Runner WAL并验收真实多介质恢复（2026-11-15）
+
+基线`b5200966b`，§390日志修复已独立提交`6add2945c`。本节续接本轮自身的SQLite源码／测试草稿，原v3文档和私有日志不纳入。
+查证发现§380“SQLite往返”的测试只是带文件头的字节串，未验证数据库可读；其旧5绿只能证明文件字节复制与ZIP机制，不能
+支撑真实SQLite事务恢复。本节保留旧记录／失败原件并补正证据范围，不把过去的描述当作当前能力。
+
+### 原因、参考与TDD
+
+原writer对两种source_kind都调用普通文件读取。真实RunnerJournal处于WAL模式、已有提交但尚未checkpoint时，主文件仍可稳定
+且可读，却没有最新assignment／report／poll；复制主文件因此会成功发布丢记录的备份。这是备份没有遵守数据库事务边界，
+不能靠再比较mtime、把WAL按另一个时间点复制或延长租约解决。
+
+参考位置 → 问题 → 采用方式：本项目`runner_journal.py`的identity/entries/pending_poll和独立`.lock`所有权协议、
+[Python 3.11 Connection.backup](https://docs.python.org/3.11/library/sqlite3.html#sqlite3.Connection.backup)与
+[SQLite Online Backup](https://www.sqlite.org/backup.html) → WAL提交事实不等于主文件字节 → 在原归档模块按source_kind选择
+JSON稳定读取或只读SQLite提交快照；使用编码后的Path.as_uri()和mode=ro，固定源读取事务，以官方backup生成私有临时数据库。
+仅副本转为独立主文件并quick_check，之后复用原ZIP/SHA/大小和不可覆盖恢复链；不checkpoint源、不改源journal模式、不接管
+Runner的`.lock`，默认SQLite锁等待／backup进度上限30秒，库允许显式timeout。逐文件写ZIP，去掉保存所有文件正文的累计列表。
+归档schema仍为1，未新增依赖、生产路由或恢复权限；旧archive reader不改，备份语义改为提交快照，摘要描述实际归档副本。
+
+真实TDD `.codex-logs/h12-runner-sqlite-red.xml` **3 failed、5 deselected／1.03秒**：库及独立CLI两条路径均成功发布ZIP，
+但恢复后entries为空（应有unknown-assignment和report-assignment）；带假文件头的损坏journal也未拒绝。
+锁上限新契约`.codex-logs/h12-runner-sqlite-timeout-red.xml` **1 failed／0.43秒**：旧函数没有timeout参数。
+实现后四项目标**4 passed、5 deselected／1.35秒**；将旧字节串fixture换成真实RunnerJournal并扩展真实客户端消费后，
+完整Runner模块`.codex-logs/h12-runner-sqlite-consumer.xml` **9 passed／1.86秒，无skip/deselect**。
+库／独立CLI样本都明确证明主文件单独读取为0条，而恢复提交快照有原2条entry和原pending poll；未提交reason未进入副本，
+源main/WAL/lock字节不变，恢复库integrity_check=ok，原未知execution ID保留。真实客户端使用受控report端口补交已知报告一次，
+未知executing转review，executor和远端请求禁止调用；此为本地客户端契约，不是实际外部Runner副作用验收。
+
+### 当前最终源码验证与边界
+
+Agent Python实测为3.11.18／SQLite 3.53.4，本轮没有安装或升级依赖。Agent_Server执行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_file_restore_logging.py tests/test_framework_runner_backup.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_manifest.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_database_manifest.py tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py -q -rs --tb=short --basetemp=.codex-logs/h12-runner-sqlite-cross-final --junitxml=.codex-logs/h12-runner-sqlite-cross-final.xml
+# 178 passed，1既有Starlette/anyio弃用warning，43.82秒；无skip/error/deselect
+```
+
+真实集成只复用已运行的bigdata-major原容器完整ID`e09812135a097e18c1272b9d41b3cd2e836f7aab11698e5c211b64b0dc36bd6d`中的
+pg_dump/pg_restore、mysqldump/mysql；没有启停服务。设置RUN_LIVE_POSTGRES_TESTS、RUN_LIVE_REDIS_TESTS、
+RUN_LIVE_MYSQL_BACKUP_TESTS、RUN_LIVE_RUSTFS_TESTS四门为1、Redis DB2和RustFS环回地址后，命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=.codex-logs/h12-runner-sqlite-live-final --junitxml=.codex-logs/h12-runner-sqlite-live-final.xml
+# 1 passed，59.85秒，exit0；无skip/error/deselect
+```
+
+该组先实际捕获§390 INFO失败，日志修复后重跑同一真实链：PG/MySQL/Redis/RustFS＋WAL journal由统一manifest和独立恢复CLI
+消费；目标object冲突和Runner文件冲突各在preflight阶段拒绝，PG/MySQL为空、Redis声明键缺失、对象没有新写入。合法恢复
+Runner stage为created1，原entry/execution ID/pending poll相等；源main/WAL/lock摘要在源连接关闭前相同。原审批由恢复后的
+dispatcher继续，完整messages/native checkpoint摘要、PEL原message_id/consumer/delivery count保留，剩余工具效果一次、
+模型一次，终态重投无新增，源PG/MySQL完整用户表摘要不变。模型和工具是受控实现，恢复CLI及checkpoint探针是独立进程，
+审批dispatcher消费在测试进程内；不据此宣称真实供应商、独立Agent Worker、全领域Runner或E4通过。
+
+只读审计`.codex-logs/h12-runner-sqlite-live-audit.json`确认源UUID PG/MySQL库已由fixture退出清理、manifest声明的4个Redis键和
+1个RustFS对象均不存在，恢复journal仍integrity_check=ok、entry1/pending_poll1。目标UUID数据库由原fixture断言无活动连接后
+清理（最终XML无teardown错误）；没有另行清理未知资源。`compileall -q src tests`、`pip check`（No broken requirements found）
+和git diff --check均通过；ruff/mypy实测未安装、未运行。
+
+映射：v4 H12／§14.3、C/F → §391 → Runner提交快照、真实WAL／锁／损坏／客户端消费、manifest消费者及真实多介质CLI →
+真实红3＋上限红1、Runner9绿、最终178绿、真实1绿及只读资源审计 → **Runner WAL提交记录保全与恢复消费已验证**。
+剩余：跨部署共同停写与恢复点冻结、保留期／目标映射、未落库且无journal的领域上传、全领域共享闭包、真实供应商和Runner、
+双独立安装制品E4、P0原三秒租约现场首因及完整A/B/C/D/E/F；goal保持active，整体仍粗估4–8周有效开发／验收，外部环境与授权等待另计。

@@ -769,7 +769,7 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 
 ## 外部 Runner 文件归档恢复（v4 H12／§14.3 子集）
 
-`framework_runner_backup` 只接受运维者显式提供的 Runner JSON state 和 SQLite journal 文件；捕获前后比较设备、inode、大小、mtime/ctime 并计算 SHA-256，变化或非普通文件拒绝。ZIP 的 manifest 只保存来源类别、文件名、成员名、SHA/大小，不保存绝对路径或 Runner 正文以外的诊断内容；发布使用同目录临时文件和硬链接。恢复先校验归档整体和每个成员，再写入调用者指定根目录下的 `server_state/` 或 `runner_journal/`，同字节目标可重放，冲突目标拒绝且不覆盖。
+`framework_runner_backup` 只接受运维者显式提供的 Runner JSON state 和 SQLite journal 文件。JSON 按打开前后设备/inode/大小/mtime/ctime比较并计算SHA；SQLite 使用只读连接和Python 3.11 `Connection.backup()`生成已提交快照，包含WAL中尚未checkpoint的数据，排除未提交事务，不能以主文件stat稳定代替数据库快照。仅私有副本转换为独立主文件并执行`quick_check`；不改原journal模式、不checkpoint或接管原Runner的`.lock`。SQLite锁等待和备份进度使用默认30秒上限，库调用可显式提供正的有限`timeout`。ZIP的schema保持1，manifest只保存来源类别、文件名、成员名、快照SHA/大小，不保存绝对源路径；发布使用同目录临时文件和硬链接。恢复先校验归档整体和每个成员，再写入调用者指定根目录下的 `server_state/` 或 `runner_journal/`，同字节目标可重放，冲突目标拒绝且不覆盖。
 
 CLI 使用 `python -m src.cli.framework_runner_backup dump --state ... --journal ... --archive ... --reference ...` 和 `restore --archive ... --reference ... --destination-root ...`。这是维护侧副本能力，不会停止 Runner、扫描默认目录、修改服务端 JSON/SQLite、恢复 RustFS URI 或赋予 Runtime Worker 新权限；跨存储一致性仍要求外部共同停写和数据库/对象 manifest 另行验证。
 
@@ -788,3 +788,5 @@ manifest CLI 可显式绑定 `--runner-reference/--runner-archive-file` 和 `--l
 对象 archive、对象 reference、本地 archive、本地 reference 四类输出路径统一做 realpath 去重；任何跨输出碰撞在 storage reader 和归档 writer 前拒绝，保留原文件不动。
 
 文件恢复必须在生产 INFO 日志级别验收。`created` 是 Python LogRecord 保留属性，不能把恢复返回的字典直接作为日志 extra；Runner／本地文件恢复统一输出既有安全字段 `created_count`／`existing_count`。目标命令为 `python -m pytest tests/test_framework_file_restore_logging.py tests/test_framework_local_file_backup.py -q -rs --tb=short`，验证首次恢复和同字节重放均返回成功且日志可渲染。
+
+Runner归档的SQLite证据必须来自真实`RunnerJournal`，不能用带文件头的字节串替代数据库。`test_framework_runner_backup.py`覆盖库／独立CLI对WAL已提交记录、未提交事务、排他锁超时、损坏源、恢复后的报告补交与未知执行禁重派；`test_framework_backup_restore_live.py`将真实WAL journal与PG/MySQL/Redis/RustFS绑定同一manifest，由独立CLI先拒绝冲突再恢复，并继续原审批。该集成的模型和领域工具仍为受控实现，跨部署共同停写、真实领域Runner和E4仍须另验。

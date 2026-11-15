@@ -130,13 +130,23 @@ async def _manifest_files(tmp_path, *, external: bool, runner: bool = False, loc
     runner_archive = None
     runner_archive_file = None
     if runner:
+        from src.application.compatibility.runner_journal import RunnerJournal
         from src.runtime.framework_runner_backup import backup_runner_files
 
         state = tmp_path / "runner_state.json"
         state.write_bytes(b"runner-state")
-        runner_archive = await backup_runner_files(
-            (("server_state", state),), tmp_path / "runner.zip"
-        )
+        journal_path = tmp_path / "runner.sqlite3"
+        journal = RunnerJournal(journal_path, base_url="http://test", runner_id="runner")
+        try:
+            journal._db.execute("PRAGMA journal_mode=WAL")
+            journal._db.execute("PRAGMA wal_autocheckpoint=0")
+            journal.enqueue([{"task_id": "task", "metadata": {"assignment_id": "assignment"}}])
+            journal.update("assignment", "executing")
+            runner_archive = await backup_runner_files(
+                (("server_state", state), ("runner_journal", journal_path)), tmp_path / "runner.zip"
+            )
+        finally:
+            journal.close()
         runner_archive_file = "runner.zip"
     local_file_archive = None
     local_file_archive_file = None
@@ -262,9 +272,18 @@ async def test_restore_manifest_restores_runner_files_after_all_preflights(monke
     assert calls == [
         "preflight-postgres", "preflight-mysql", "preflight-redis", "postgres", "mysql", "redis",
     ]
-    assert result["stages"]["runner"]["created"] == 1
+    assert result["stages"]["runner"]["created"] == 2
     assert (target / "server_state" / "runner_state.json").read_bytes() == b"runner-state"
     assert manifest.runner_archive is not None
+    from src.application.compatibility.runner_journal import RunnerJournal
+
+    restored = RunnerJournal(target / "runner_journal" / "runner.sqlite3",
+        base_url="http://test", runner_id="runner")
+    try:
+        entry, = restored.entries()
+        assert entry["assignment"] == "assignment" and entry["phase"] == "executing"
+    finally:
+        restored.close()
 
 
 @pytest.mark.asyncio

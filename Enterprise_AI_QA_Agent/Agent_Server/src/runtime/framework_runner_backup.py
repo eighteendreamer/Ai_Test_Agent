@@ -2,17 +2,23 @@
 
 This is an operator maintenance path.  It does not discover Runner files,
 stop a Runner, or grant a runtime Worker filesystem permissions.  Callers must
-quiesce the Runner writers before capture; a changing source is rejected.
+quiesce producers for a cross-store recovery point. Changing JSON is rejected;
+SQLite journals use their committed database snapshot, including WAL pages.
 """
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 import hashlib
 import logging
+import math
 import os
 from pathlib import Path
 import re
+import sqlite3
+import stat
 import tempfile
+from time import monotonic
 from typing import Literal, Sequence
 import zipfile
 
@@ -87,6 +93,44 @@ def _read_stable_file(path: Path) -> tuple[bytes, str, int]:
     return content, hashlib.sha256(content).hexdigest(), len(content)
 
 
+def _read_journal_snapshot(path: Path, staging_root: Path, timeout: float) -> tuple[bytes, str, int]:
+    """Read committed SQLite pages, including WAL, without checkpointing source.
+
+    Python 3.11 Connection.backup uses SQLite's snapshot/locking protocol;
+    filesystem stat stability cannot prove completeness of a WAL database.
+    https://docs.python.org/3.11/library/sqlite3.html#sqlite3.Connection.backup
+    """
+    before = path.stat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError("Runner journal source is not a regular file")
+    deadline = monotonic() + timeout
+
+    def progress(status, remaining, total):
+        if monotonic() >= deadline:
+            raise TimeoutError("Runner SQLite snapshot exceeded its backup deadline")
+
+    with tempfile.TemporaryDirectory(dir=staging_root, prefix=".framework-runner-sqlite-") as raw:
+        snapshot_path = Path(raw) / "snapshot.sqlite3"
+        # as_uri encodes #/? in an explicit filename. mode=ro never creates a
+        # missing source or repairs/forces a source checkpoint or journal mode.
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=timeout)) as source:
+            source.execute("PRAGMA query_only=ON")
+            source.execute("BEGIN")
+            source.execute("SELECT name FROM sqlite_master LIMIT 1").fetchall()
+            with closing(sqlite3.connect(snapshot_path)) as snapshot:
+                source.backup(snapshot, pages=256, progress=progress, sleep=.05)
+                # Only the private copy is normalized to a standalone main
+                # file so restoring it does not require source WAL sidecars.
+                snapshot.execute("PRAGMA journal_mode=DELETE").fetchall()
+                if snapshot.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                    raise ValueError("Runner SQLite snapshot failed its integrity check")
+        result = _read_stable_file(snapshot_path)
+        LOGGER.info("framework_runner_journal_snapshot_created", extra={
+            "filesystem_boundary": "sqlite_snapshot", "size_bytes": result[2],
+        })
+        return result
+
+
 def _validate_sources(sources: Sequence[tuple[str, Path]]) -> tuple[tuple[str, Path], ...]:
     values = []
     identities = set()
@@ -129,10 +173,12 @@ def _validate_manifest(archive: zipfile.ZipFile, reference: RunnerBackupReferenc
 
 
 async def backup_runner_files(
-    sources: Sequence[tuple[str, Path]], destination: Path
+    sources: Sequence[tuple[str, Path]], destination: Path, *, timeout: float = 30.0
 ) -> RunnerBackupReference:
-    """Publish a stable ZIP copy of explicitly selected Runner files."""
+    """Publish JSON bytes and committed SQLite snapshots of explicit sources."""
 
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("Runner SQLite backup timeout must be finite and positive")
     destination = Path(destination)
     if destination.exists():
         raise FileExistsError("Runner backup destination already exists")
@@ -146,10 +192,14 @@ async def backup_runner_files(
         ) as stream:
             temporary = Path(stream.name)
             entries: list[_RunnerBackupFile] = []
-            contents: list[bytes] = []
             with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
                 for index, (source_kind, path) in enumerate(selected):
-                    content, digest, size = await asyncio.to_thread(_read_stable_file, path)
+                    if source_kind == "runner_journal":
+                        content, digest, size = await asyncio.to_thread(
+                            _read_journal_snapshot, path, destination.parent, timeout
+                        )
+                    else:
+                        content, digest, size = await asyncio.to_thread(_read_stable_file, path)
                     member_name = f"files/{index:04d}.bin"
                     entries.append(
                         _RunnerBackupFile(
@@ -160,10 +210,8 @@ async def backup_runner_files(
                             size_bytes=size,
                         )
                     )
-                    contents.append(content)
+                    archive.writestr(member_name, content)
                 manifest = _RunnerBackupManifest(files=tuple(entries))
-                for item, content in zip(entries, contents):
-                    archive.writestr(item.member_name, content)
                 archive.writestr("manifest.json", manifest.model_dump_json())
             stream.flush()
             os.fsync(stream.fileno())

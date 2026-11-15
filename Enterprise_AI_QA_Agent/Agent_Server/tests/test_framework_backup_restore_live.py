@@ -1,7 +1,7 @@
 """One stopped test producer, four real stores and the independent restore CLI.
 
 Only UUID databases/keys/objects created by the imported fixtures are changed.
-No service startup, real model provider, deployment-wide quiescence or runner.
+No service startup, real model provider, deployment-wide quiescence or domain execution.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ import pytest
 from redis.asyncio import Redis
 
 from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+from src.application.compatibility.runner_journal import RunnerJournal
 from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
 from src.application.runtime.tool_job_service import ToolJobService
 from src.infrastructure.redis_task_queue import RedisTaskQueue
@@ -32,6 +33,7 @@ from src.runtime.framework_consistent_backup import capture_backup_closure, back
 from src.runtime.framework_mysql_backup import backup_mysql_tables, validate_mysql_restore_target
 from src.runtime.framework_postgres_backup import backup_postgres_database
 from src.runtime.framework_redis_backup import backup_redis_keys
+from src.runtime.framework_runner_backup import backup_runner_files
 from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 from src.runtime.postgres_tool_job_store import PostgresToolJobStore
 from src.schemas.runtime_binding import RuntimeCheckpointSource
@@ -79,7 +81,19 @@ async def test_manifest_cli_restores_four_stores_and_consumes_original_pending_a
     restored = None
     object_created = False
     model_calls = []
+    journal_path = tmp_path / "source-runner.sqlite3"
+    journal = RunnerJournal(journal_path, base_url="http://test", runner_id="manifest-runner")
     try:
+        journal._db.execute("PRAGMA journal_mode=WAL")
+        journal._db.execute("PRAGMA wal_autocheckpoint=0")
+        journal._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        journal.enqueue([{"task_id": "runner-task", "metadata": {"assignment_id": "runner-assignment"}}])
+        journal.update("runner-assignment", "executing")
+        journal.begin_external_execution(journal.entries()[0]["task"])
+        journal.begin_poll(limit=1, sequence=1, epoch="manifest-poll")
+        runner_entries, runner_poll = journal.entries(), journal.pending_poll()
+        runner_source_files = (journal_path, Path(str(journal_path) + "-wal"), Path(str(journal_path) + ".lock"))
+        runner_before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in runner_source_files}
         # Refuse implicit bucket provisioning. These are the existing authorized
         # services; every changed identity below belongs to this test.
         await asyncio.to_thread(objects._rustfs_client().head_bucket, Bucket=source.storage.rustfs_bucket)
@@ -138,12 +152,14 @@ async def test_manifest_cli_restores_four_stores_and_consumes_original_pending_a
         redis_reference = await backup_redis_keys(binary_redis, list(keys), tmp_path / "redis.zip")
         object_reference = await backup_tool_artifact_objects(objects, closure, tmp_path / "objects.zip",
             bucket_name=source.storage.rustfs_bucket)
+        runner_reference = await backup_runner_files((("runner_journal", journal_path),), tmp_path / "runner.zip")
         for reference in (pg_reference, mysql_reference):
             assert reference.command_output.stdout == reference.command_output.stderr == b""
         manifest = FrameworkBackupManifest(manifest_id=uuid4().hex, captured_at=datetime.now(timezone.utc),
             postgres=pg_reference, mysql=mysql_reference, redis=redis_reference,
             closure=closure, closure_file="closure.json", closure_sha256=closure_sha,
-            object_archive=object_reference, object_archive_file="objects.zip")
+            object_archive=object_reference, object_archive_file="objects.zip",
+            runner_archive=runner_reference, runner_archive_file="runner.zip")
         path = tmp_path / "manifest.json"
         write_backup_manifest(path, manifest)
         assert verify_backup_manifest(path).model_dump(mode="json") == manifest.model_dump(mode="json")
@@ -161,10 +177,13 @@ async def test_manifest_cli_restores_four_stores_and_consumes_original_pending_a
             if name.upper().split("__")[0] not in {"DATABASE", "STORAGE", "DEEP_AGENTS"}}
         environment.update(DATABASE=target.database.model_dump_json(), STORAGE=source.storage.model_dump_json(),
             DEEP_AGENTS=target.deep_agents.model_dump_json())
+        runner_target = tmp_path / "restored-runner"
+        runner_target.mkdir()
         arguments = [sys.executable, "-m", "src.cli.framework_backup_restore", "--manifest", str(path),
             "--postgres-database", target.database.postgres_database, "--mysql-database", target.database.mysql_database,
             "--mysql-client-options", mysql_tools[2], "--redis-database",
-            str(binary_redis.connection_pool.connection_kwargs.get("db", 0))]
+            str(binary_redis.connection_pool.connection_kwargs.get("db", 0)),
+            "--runner-destination-root", str(runner_target)]
         for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
             ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
             if os.getenv(variable):
@@ -192,12 +211,34 @@ async def test_manifest_cli_restores_four_stores_and_consumes_original_pending_a
         assert await asyncio.to_thread(mysql_table_hashes, mysql_source, tables) == mysql_before
         await objects.delete_object_uri(uri)
 
+        runner_conflict = runner_target / "runner_journal" / journal_path.name
+        runner_conflict.parent.mkdir()
+        runner_conflict.write_bytes(b"owned-runner-conflict")
+        runner_rejected = await restore_cli("runner-conflict-preflight")
+        assert runner_rejected.returncode == 1 and not runner_rejected.stdout.strip()
+        assert b'"recovery_phase":"preflight.runner"' in runner_rejected.stderr
+        assert await asyncio.to_thread(database_rows, target) == {}
+        await asyncio.to_thread(validate_mysql_restore_target, mysql_target)
+        assert not await binary_redis.exists(*keys)
+        assert runner_conflict.read_bytes() == b"owned-runner-conflict"
+        assert await objects.read_object_uri_if_exists(uri) is None
+        runner_conflict.unlink()
+
         observed = await restore_cli("restore")
         assert observed.returncode == 0, (observed.stdout, observed.stderr)
         result = json.loads(observed.stdout)
         assert result["manifest_id"] == manifest.manifest_id
         assert result["stages"]["redis"] == {"created": 3, "expired": 0, "absent": 1}
         assert result["stages"]["objects"] == {"created": 1, "existing": 0}
+        assert result["stages"]["runner"] == {"created": 1, "existing": 0}
+        restored_journal = RunnerJournal(runner_target / "runner_journal" / journal_path.name,
+            base_url="http://test", runner_id="manifest-runner")
+        try:
+            assert restored_journal.entries() == runner_entries
+            assert restored_journal.pending_poll() == runner_poll
+        finally:
+            restored_journal.close()
+        assert {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in runner_source_files} == runner_before
         assert await asyncio.to_thread(database_rows, target) == pg_before
         assert await asyncio.to_thread(mysql_table_hashes, mysql_target, tables) == mysql_before
         assert {name: (await binary_redis.dump(name), await binary_redis.pexpiretime(name)) for name in keys} == redis_before
@@ -243,6 +284,7 @@ async def test_manifest_cli_restores_four_stores_and_consumes_original_pending_a
         assert await asyncio.to_thread(mysql_table_hashes, mysql_source, tables) == mysql_before
         assert (await restored.store.get_session(h.session_id)).metadata["pending_turn"] == {}
     finally:
+        journal.close()
         if restored is not None:
             await restored.provider.close()
         await queue.close()

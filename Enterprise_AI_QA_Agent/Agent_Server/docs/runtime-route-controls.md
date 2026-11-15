@@ -2751,3 +2751,20 @@ checkpoint、Assessment和completed字段不替代历史原件；没有跨事务
 - `tests/test_agent_v2_worker_contract.py`、`test_runtime_binding_persistence.py`、`test_framework_task_control.py`、`test_framework_approval_recovery.py`：沿既有版本/绑定、停止和恢复契约回归；具体命令、实际结果及证据限制见实施记录 §106。
 
 实现依据是当前 `src/application/runtime/runtime_service.py`、`src/main.py`、`src/cli/run_agent_v2_worker.py` 和 `src/runtime/framework_worker_capabilities.py`。不新增调度层，不把路由权限当成外部执行停止证明。
+
+## Runner journal 快照的恢复边界（§390–391）
+
+维护命令 `src.cli.framework_runner_backup dump --journal ... --archive ... --reference ...` 使用SQLite只读连接和
+[Python 3.11 Connection.backup](https://docs.python.org/3.11/library/sqlite3.html#sqlite3.Connection.backup)生成提交快照。
+WAL是数据库事实的一部分，不能只复制主文件或用stat稳定证明完整。备份仅在私有staging中生成独立SQLite文件、
+核验完整性并将快照SHA/大小写入原schema-1 ZIP；源journal的模式、WAL和Runner锁不主动改变。
+快照的物理字节可与源主文件不同，验收必须重新打开恢复库并核对原assignment、execution ID、报告和pending poll。
+
+独立恢复CLI通过manifest的`runner_archive`与`--runner-destination-root`选择显式目标，先预检再按
+`runner_journal/<源文件名>`创建副本，既有冲突拒绝；不会自动把副本切换为某个在线Runner的state_file。
+恢复后的Runner仍使用原journal规则：已知报告可补交，未知execution留待review，不因备份恢复重新执行。
+所有文件恢复成功日志使用`created_count`／`existing_count`，避免INFO级别撞上LogRecord保留属性而误报失败。
+
+单个SQLite快照不证明与服务端JSON、PG/MySQL、Redis、RustFS处在同一分布式恢复点；仍须部署级共同停写、
+冻结保留期和目标映射，再完成历史审批及双制品恢复演练。当前真实五类介质测试的模型与工具是受控样本，
+不代表真实供应商／领域Runner或E4通过。

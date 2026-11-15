@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
+from time import monotonic
 import zipfile
 from types import SimpleNamespace
 
@@ -12,7 +15,140 @@ import pytest
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("via_cli", [False, True], ids=["library", "independent-cli"])
+async def test_runner_backup_preserves_committed_wal_and_excludes_uncommitted_writes(tmp_path, monkeypatch, via_cli):
+    from src.application.compatibility.runner_journal import RunnerJournal
+    from src.application.compatibility import runner_client
+    from src.runtime.framework_runner_backup import (
+        RunnerBackupReference, backup_runner_files, restore_runner_files,
+    )
+
+    journal_path = tmp_path / "runner # evidence.sqlite3"
+    journal = RunnerJournal(journal_path, base_url="http://test", runner_id="runner-wal")
+    try:
+        assert journal._db.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        journal._db.execute("PRAGMA wal_autocheckpoint=0")
+        journal._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        journal.enqueue([
+            {"task_id": "unknown-task", "metadata": {"assignment_id": "unknown-assignment"}},
+            {"task_id": "report-task", "metadata": {"assignment_id": "report-assignment"}},
+        ])
+        journal.update("unknown-assignment", "executing")
+        journal.begin_external_execution(journal.entries()[0]["task"])
+        journal.update("report-assignment", "report_ready", payload={"status": "passed", "result": {"value": 7}})
+        journal.begin_poll(limit=2, sequence=1, epoch="poll-epoch")
+        expected_entries = journal.entries()
+        expected_poll = journal.pending_poll()
+
+        # Reproduce the actual gap: main-file-only copying omits all these
+        # committed records while the WAL writer remains open and quiescent.
+        raw_copy = tmp_path / "main-only.sqlite3"
+        raw_copy.write_bytes(journal_path.read_bytes())
+        with sqlite3.connect(raw_copy) as copied:
+            assert copied.execute("SELECT COUNT(*) FROM entries").fetchone()[0] == 0
+        observed_files = (journal_path, Path(str(journal_path) + "-wal"), Path(str(journal_path) + ".lock"))
+        before = {path: path.read_bytes() for path in observed_files}
+        journal._db.execute("BEGIN IMMEDIATE")
+        journal._db.execute("UPDATE entries SET reason='not-committed'")
+
+        archive = tmp_path / "runner.zip"
+        if via_cli:
+            reference_path = tmp_path / "runner.reference.json"
+            observed = await asyncio.to_thread(subprocess.run, [
+                sys.executable, "-m", "src.cli.framework_runner_backup", "dump", "--journal", str(journal_path),
+                "--archive", str(archive), "--reference", str(reference_path),
+            ], cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
+            (tmp_path / "dump.stdout").write_bytes(observed.stdout)
+            (tmp_path / "dump.stderr").write_bytes(observed.stderr)
+            assert observed.returncode == 0, (observed.stdout, observed.stderr)
+            reference = RunnerBackupReference.model_validate_json(reference_path.read_bytes())
+        else:
+            reference = await backup_runner_files((("runner_journal", journal_path),), archive)
+
+        assert {path: path.read_bytes() for path in observed_files} == before
+        target = tmp_path / "restored"
+        target.mkdir()
+        assert await restore_runner_files(archive, reference, target) == {"created": 1, "existing": 0}
+        assert await restore_runner_files(archive, reference, target) == {"created": 0, "existing": 1}
+        restored = RunnerJournal(target / "runner_journal" / journal_path.name,
+            base_url="http://test", runner_id="runner-wal")
+        try:
+            assert restored.entries() == expected_entries
+            assert restored.pending_poll() == expected_poll
+            assert restored._db.execute("PRAGMA integrity_check").fetchall()[0][0] == "ok"
+        finally:
+            restored.close()
+
+        reports = []
+        class RecoveryClient(runner_client.CompatibilityRunnerClient):
+            def heartbeat(self, status="online"):
+                pass
+
+            def execute_task(self, task):
+                pytest.fail("Restored unknown execution must not be replayed")
+
+            def report(self, task_id, payload):
+                reports.append((task_id, payload))
+
+        def forbidden_request(*args, **kwargs):
+            pytest.fail("Controlled recovery must not access a remote target")
+
+        monkeypatch.setattr(runner_client, "_json_request", forbidden_request)
+        client = RecoveryClient(base_url="http://test", runner_id="runner-wal", name="Restored Runner",
+            capabilities=[], devices=[], max_parallel=1, poll_interval=1, executor="dry-run",
+            state_file=target / "runner_journal" / journal_path.name)
+        try:
+            assert client.run_once() == 1
+            assert reports == [("report-task", expected_entries[1]["payload"])]
+            unknown, = client.journal.entries()
+            assert unknown["phase"] == "review" and unknown["reason"] == "unknown_executing"
+            assert unknown["payload"] == expected_entries[0]["payload"]
+            assert client.journal.pending_poll() == expected_poll
+        finally:
+            client.close()
+        assert journal._db.in_transaction
+        assert not list(tmp_path.glob(".framework-runner-*"))
+    finally:
+        journal.close()
+
+
+@pytest.mark.asyncio
+async def test_runner_backup_rejects_corrupt_sqlite_without_publishing(tmp_path):
+    from src.runtime.framework_runner_backup import backup_runner_files
+
+    journal_path = tmp_path / "corrupt.sqlite3"
+    journal_path.write_bytes(b"SQLite format 3\x00not-a-database")
+    archive = tmp_path / "runner.zip"
+    with pytest.raises(sqlite3.DatabaseError):
+        await backup_runner_files((("runner_journal", journal_path),), archive)
+    assert journal_path.read_bytes() == b"SQLite format 3\x00not-a-database"
+    assert not archive.exists() and not list(tmp_path.glob(".framework-runner-*"))
+
+
+@pytest.mark.asyncio
+async def test_runner_backup_bounds_exclusive_sqlite_lock_and_cleans_staging(tmp_path):
+    from src.application.compatibility.runner_journal import RunnerJournal
+    from src.runtime.framework_runner_backup import backup_runner_files
+
+    path = tmp_path / "locked.sqlite3"
+    journal = RunnerJournal(path, base_url="http://test", runner_id="runner")
+    try:
+        journal._db.execute("BEGIN EXCLUSIVE")
+        destination = tmp_path / "runner.zip"
+        started = monotonic()
+        with pytest.raises((TimeoutError, sqlite3.OperationalError)):
+            await asyncio.wait_for(backup_runner_files((("runner_journal", path),), destination,
+                timeout=.1), timeout=5)
+        assert monotonic() - started < 2, "The outer watchdog must not stand in for the SQLite deadline"
+        assert not destination.exists() and not list(tmp_path.glob(".framework-runner-*"))
+        assert journal._db.in_transaction
+    finally:
+        journal.close()
+
+
+@pytest.mark.asyncio
 async def test_runner_json_and_sqlite_files_round_trip_without_overwrite(tmp_path):
+    from src.application.compatibility.runner_journal import RunnerJournal
     from src.runtime.framework_runner_backup import (
         backup_runner_files,
         restore_runner_files,
@@ -21,7 +157,11 @@ async def test_runner_json_and_sqlite_files_round_trip_without_overwrite(tmp_pat
     state = tmp_path / "runner_state.json"
     journal = tmp_path / "runner.sqlite3"
     state.write_text(json.dumps({"task": "private-state"}), encoding="utf-8")
-    journal.write_bytes(b"SQLite format 3\x00journal-private")
+    original = RunnerJournal(journal, base_url="http://test", runner_id="runner")
+    original.enqueue([{"task_id": "task", "metadata": {"assignment_id": "assignment"}}])
+    entries = original.entries()
+    original.close()
+    original_bytes = journal.read_bytes()
     archive = tmp_path / "runner-files.zip"
     reference = await backup_runner_files(
         (("server_state", state), ("runner_journal", journal)), archive
@@ -42,7 +182,10 @@ async def test_runner_json_and_sqlite_files_round_trip_without_overwrite(tmp_pat
         "existing": 0,
     }
     assert (target / "server_state" / state.name).read_bytes() == state.read_bytes()
-    assert (target / "runner_journal" / journal.name).read_bytes() == journal.read_bytes()
+    with sqlite3.connect(target / "runner_journal" / journal.name) as database:
+        assert database.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert json.loads(database.execute("SELECT task FROM entries").fetchone()[0]) == entries[0]["task"]
+    assert journal.read_bytes() == original_bytes
     assert await restore_runner_files(archive, reference, target) == {
         "created": 0,
         "existing": 2,
@@ -106,11 +249,15 @@ def test_runner_backup_cli_exposes_explicit_archive_and_restore_commands(tmp_pat
 @pytest.mark.asyncio
 async def test_runner_backup_cli_dumps_and_restores_files(tmp_path):
     from src.cli import framework_runner_backup as cli
+    from src.application.compatibility.runner_journal import RunnerJournal
 
     state = tmp_path / "runner_state.json"
     journal = tmp_path / "runner.sqlite3"
     state.write_bytes(b"state")
-    journal.write_bytes(b"journal")
+    original = RunnerJournal(journal, base_url="http://test", runner_id="runner")
+    original.enqueue([{"task_id": "task", "metadata": {"assignment_id": "assignment"}}])
+    entries = original.entries()
+    original.close()
     archive = tmp_path / "runner.zip"
     reference = tmp_path / "runner.reference.json"
     result = await cli.execute(
@@ -140,4 +287,8 @@ async def test_runner_backup_cli_dumps_and_restores_files(tmp_path):
     )
     assert result == {"created": 2, "existing": 0}
     assert (restored / "server_state" / state.name).read_bytes() == b"state"
-    assert (restored / "runner_journal" / journal.name).read_bytes() == b"journal"
+    recovered = RunnerJournal(restored / "runner_journal" / journal.name, base_url="http://test", runner_id="runner")
+    try:
+        assert recovered.entries() == entries
+    finally:
+        recovered.close()
