@@ -766,3 +766,9 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 ```
 
 该质量门只证明来源字段的冻结、拒绝和受控跨 Turn 消费；不证明真实供应商协议兼容、2.2 独立 Worker 强杀、摘要身份迁移或全量发布。
+
+## 外部 Runner 文件归档恢复（v4 H12／§14.3 子集）
+
+`framework_runner_backup` 只接受运维者显式提供的 Runner JSON state 和 SQLite journal 文件；捕获前后比较设备、inode、大小、mtime/ctime 并计算 SHA-256，变化或非普通文件拒绝。ZIP 的 manifest 只保存来源类别、文件名、成员名、SHA/大小，不保存绝对路径或 Runner 正文以外的诊断内容；发布使用同目录临时文件和硬链接。恢复先校验归档整体和每个成员，再写入调用者指定根目录下的 `server_state/` 或 `runner_journal/`，同字节目标可重放，冲突目标拒绝且不覆盖。
+
+CLI 使用 `python -m src.cli.framework_runner_backup dump --state ... --journal ... --archive ... --reference ...` 和 `restore --archive ... --reference ... --destination-root ...`。这是维护侧副本能力，不会停止 Runner、扫描默认目录、修改服务端 JSON/SQLite、恢复 RustFS URI 或赋予 Runtime Worker 新权限；跨存储一致性仍要求外部共同停写和数据库/对象 manifest 另行验证。

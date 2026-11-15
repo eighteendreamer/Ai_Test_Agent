@@ -1,0 +1,248 @@
+"""Archive explicit compatibility Runner state and journal files.
+
+This is an operator maintenance path.  It does not discover Runner files,
+stop a Runner, or grant a runtime Worker filesystem permissions.  Callers must
+quiesce the Runner writers before capture; a changing source is rejected.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+from pathlib import Path
+import re
+import tempfile
+from typing import Literal, Sequence
+import zipfile
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+LOGGER = logging.getLogger(__name__)
+
+_SOURCE_KINDS = ("server_state", "runner_journal")
+_SAFE_NAME = re.compile(r"^[^/\\\x00]+$")
+
+
+class RunnerBackupReference(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(gt=0, strict=True)
+    file_count: int = Field(gt=0, strict=True)
+
+
+class _RunnerBackupFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_kind: Literal["server_state", "runner_journal"]
+    source_name: str = Field(min_length=1)
+    member_name: str = Field(pattern=r"^files/[0-9]{4}\.bin$")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def validate_names(self):
+        if not _SAFE_NAME.fullmatch(self.source_name) or self.source_name in {".", ".."}:
+            raise ValueError("Runner backup source name must be a single safe path component")
+        return self
+
+
+class _RunnerBackupManifest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    files: tuple[_RunnerBackupFile, ...] = Field(min_length=1)
+
+
+def _fingerprint(stat_result):
+    return (
+        stat_result.st_dev,
+        stat_result.st_ino,
+        stat_result.st_size,
+        stat_result.st_mtime_ns,
+        stat_result.st_ctime_ns,
+    )
+
+
+def _read_stable_file(path: Path) -> tuple[bytes, str, int]:
+    path = Path(path).expanduser().resolve()
+    before = path.stat()
+    if not path.is_file():
+        raise ValueError("Runner backup source is not a regular file")
+    with path.open("rb") as stream:
+        opened = os.fstat(stream.fileno())
+        content = stream.read()
+        after_read = os.fstat(stream.fileno())
+    after = path.stat()
+    if len({
+        _fingerprint(before),
+        _fingerprint(opened),
+        _fingerprint(after_read),
+        _fingerprint(after),
+    }) != 1:
+        raise ValueError("Runner backup source changed during read")
+    return content, hashlib.sha256(content).hexdigest(), len(content)
+
+
+def _validate_sources(sources: Sequence[tuple[str, Path]]) -> tuple[tuple[str, Path], ...]:
+    values = []
+    identities = set()
+    for source_kind, raw_path in sources:
+        if source_kind not in _SOURCE_KINDS:
+            raise ValueError("Unsupported Runner backup source kind")
+        path = Path(raw_path).expanduser().resolve()
+        identity = (source_kind, path.name)
+        if identity in identities:
+            raise ValueError("Runner backup source names must be unique per kind")
+        identities.add(identity)
+        if not _SAFE_NAME.fullmatch(path.name) or path.name in {".", ".."}:
+            raise ValueError("Runner backup source name must be a single safe path component")
+        values.append((source_kind, path))
+    if not values:
+        raise ValueError("Runner backup requires explicit source files")
+    return tuple(values)
+
+
+def _validate_manifest(archive: zipfile.ZipFile, reference: RunnerBackupReference) -> _RunnerBackupManifest:
+    try:
+        manifest = _RunnerBackupManifest.model_validate_json(archive.read("manifest.json"))
+    except (KeyError, ValueError, zipfile.BadZipFile) as exc:
+        raise ValueError("Runner archive manifest is invalid") from exc
+    names = archive.namelist()
+    members = [item.member_name for item in manifest.files]
+    if (
+        len(manifest.files) != reference.file_count
+        or len(names) != len(set(names))
+        or len(members) != len(set(members))
+        or set(names) != {"manifest.json", *members}
+    ):
+        raise ValueError("Runner archive inventory differs from its backup reference")
+    for item in manifest.files:
+        with archive.open(item.member_name) as stream:
+            content = stream.read()
+        if len(content) != item.size_bytes or hashlib.sha256(content).hexdigest() != item.sha256:
+            raise ValueError("Runner archived file differs from its declared reference")
+    return manifest
+
+
+async def backup_runner_files(
+    sources: Sequence[tuple[str, Path]], destination: Path
+) -> RunnerBackupReference:
+    """Publish a stable ZIP copy of explicitly selected Runner files."""
+
+    destination = Path(destination)
+    if destination.exists():
+        raise FileExistsError("Runner backup destination already exists")
+    if not destination.parent.is_dir():
+        raise FileNotFoundError("Runner backup destination directory does not exist")
+    selected = _validate_sources(sources)
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=destination.parent, prefix=".framework-runner-", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            entries: list[_RunnerBackupFile] = []
+            contents: list[bytes] = []
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for index, (source_kind, path) in enumerate(selected):
+                    content, digest, size = await asyncio.to_thread(_read_stable_file, path)
+                    member_name = f"files/{index:04d}.bin"
+                    entries.append(
+                        _RunnerBackupFile(
+                            source_kind=source_kind,
+                            source_name=path.name,
+                            member_name=member_name,
+                            sha256=digest,
+                            size_bytes=size,
+                        )
+                    )
+                    contents.append(content)
+                manifest = _RunnerBackupManifest(files=tuple(entries))
+                for item, content in zip(entries, contents):
+                    archive.writestr(item.member_name, content)
+                archive.writestr("manifest.json", manifest.model_dump_json())
+            stream.flush()
+            os.fsync(stream.fileno())
+        with temporary.open("rb") as stream:
+            reference = RunnerBackupReference(
+                archive_sha256=hashlib.file_digest(stream, "sha256").hexdigest(),
+                size_bytes=os.fstat(stream.fileno()).st_size,
+                file_count=len(entries),
+            )
+        os.link(temporary, destination)
+        LOGGER.info("framework_runner_backup_created", extra={"file_count": reference.file_count})
+        return reference
+    except Exception as exc:
+        LOGGER.error("framework_runner_backup_failed", extra={"error_type": type(exc).__name__})
+        raise
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def validate_runner_archive(path: Path, reference: RunnerBackupReference) -> _RunnerBackupManifest:
+    """Validate archive bytes and every member without writing files."""
+
+    reference = RunnerBackupReference.model_validate(reference)
+    with Path(path).open("rb") as stream:
+        if (
+            os.fstat(stream.fileno()).st_size != reference.size_bytes
+            or hashlib.file_digest(stream, "sha256").hexdigest() != reference.archive_sha256
+        ):
+            raise ValueError("Runner archive differs from its backup reference")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as archive:
+            return _validate_manifest(archive, reference)
+
+
+async def restore_runner_files(
+    path: Path, reference: RunnerBackupReference, destination_root: Path
+) -> dict[str, int]:
+    """Restore Runner files below a caller-owned root without overwriting."""
+
+    destination_root = Path(destination_root).expanduser().resolve()
+    if not destination_root.is_dir():
+        raise FileNotFoundError("Runner restore destination root does not exist")
+    reference = RunnerBackupReference.model_validate(reference)
+    result = {"created": 0, "existing": 0}
+    try:
+        manifest = validate_runner_archive(path, reference)
+        with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
+            for item in manifest.files:
+                target = (destination_root / item.source_kind / item.source_name).resolve()
+                if destination_root not in target.parents:
+                    raise ValueError("Runner restore target escapes destination root")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                content = await asyncio.to_thread(archive.read, item.member_name)
+                if target.exists():
+                    if target.read_bytes() != content:
+                        raise ValueError("Existing Runner restore target differs")
+                    result["existing"] += 1
+                    continue
+                temporary: Path | None = None
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        dir=target.parent, prefix=".framework-runner-", delete=False
+                    ) as output:
+                        temporary = Path(output.name)
+                        output.write(content)
+                        output.flush()
+                        os.fsync(output.fileno())
+                    os.link(temporary, target)
+                    result["created"] += 1
+                finally:
+                    if temporary is not None:
+                        temporary.unlink(missing_ok=True)
+        LOGGER.info("framework_runner_backup_restored", extra=result)
+        return result
+    except Exception as exc:
+        LOGGER.error("framework_runner_restore_failed", extra={
+            "created_count": result["created"],
+            "existing_count": result["existing"],
+            "error_type": type(exc).__name__,
+        })
+        raise

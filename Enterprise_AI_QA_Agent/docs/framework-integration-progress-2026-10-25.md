@@ -17262,3 +17262,36 @@ Delta/messages根因复核、真实独立Worker诊断及native/monitor受影响�
 当前证据只证明本失败是冷启动gate超时，尚未在同一现场捕获真实`resource_lease_renew_lost`；仍需独立
 事件循环阻塞／物理资源压力条件下的租约首因验收。整体goal继续active，H12 Runner实际归档、A2/A3/B/C/D/E/F、
 真实供应商／领域Runner、E3/E4和完整v4仍未完成，项目余量仍粗估 **4–8周有效开发／验收**。
+
+## 380. H12／v4 §14.3、C/F：外部 Runner JSON／SQLite 副本实际归档与受控恢复（2026-11-15）
+
+从§379的`1090ad1dd`继续。本轮按§378留下的独立缺口，先审阅`framework_database_backup_inventory.py`的Runner
+引用观察、`framework_object_backup.py`的临时ZIP/manifest/原子发布和既有Runner JSON state／SQLite journal
+调用链；同时参考本地`DeepAgent-Studio/借鉴/navop/...object-based-database-backup-design.md`的artifact
+manifest、逐项校验和staging原则。当前只有引用投影，没有Runner正文或副本归档恢复入口。
+
+### TDD 红测、根因与实现
+
+新增真实JSON state和SQLite journal临时文件回归，首轮`.codex-logs/h12-runner-backup-red.xml` **3 failed**：
+`src.runtime.framework_runner_backup`不存在，证明§378的引用观察不能提供实际副本恢复。补充CLI契约后
+`.codex-logs/h12-runner-backup-cli-red.xml` **2 failed、3 passed**：内部归档器虽已绿，公开维护CLI尚不存在。
+
+参考位置 → 问题 → 采用方式：本项目对象归档的SHA/大小、manifest、先验校验和不可覆盖恢复 → Runner文件不是
+RustFS对象，不能伪造`rustfs://`或塞入对象存储writer → 新增维护侧`framework_runner_backup.py`，仅对显式
+`server_state`／`runner_journal`文件做稳定读取、ZIP manifest和SHA/大小校验；`framework_runner_backup` CLI
+只转发显式路径。恢复目标由调用者指定根目录，按来源类别落入受控子目录，同字节重放，冲突拒绝，不覆盖、不删除、
+不调用Runner服务。NavOp参考的公开artifact/manifest原则仅用于路径、校验和发布边界，没有复制其数据库设计或
+增加本项目调度层。
+
+目标验证：`.codex-logs/h12-runner-backup-cli-target.xml` **5 passed／0.81秒**，覆盖JSON/SQLite往返、同字节
+重放、冲突不覆盖、源读取失败不发布、归档损坏先拒绝，以及CLI帮助和dump/restore。受影响回归
+`.codex-logs/h12-runner-backup-affected.xml` **94 passed、23 skipped／24.79秒／exit0**；skip为既有
+PostgreSQL/Redis/RustFS live门未开，未把它们算作真实外部存储通过。随后`compileall -q src tests`、Agent
+Python `pip check`（`No broken requirements found`）和`git diff --check`均exit0；没有启动服务、修改Runner
+状态／journal、升级依赖或发起付费／真实目标调用。
+
+映射：v4 H12／§14.3、C/F → §380 → `framework_runner_backup.py`、`framework_runner_backup` CLI及
+`test_framework_runner_backup.py` → 真实缺口红3、CLI红2、目标5绿、受影响94绿／23 skip → **Runner JSON／SQLite
+副本的显式归档与受控恢复已实现并验证**。这不等于完整H12：仍待统一BackupManifest绑定、跨存储共同停写、保留期、
+未落库上传／本地ToolArtifact副本、全领域共享资源闭包、真实Runner停止/未知效果查询、双制品E4和P0三秒租约首因；
+完整A2/A3/B/C/D/E/F及v4继续active，项目余量仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计。
