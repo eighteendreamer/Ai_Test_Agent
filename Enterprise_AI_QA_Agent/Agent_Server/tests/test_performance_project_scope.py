@@ -9,7 +9,10 @@ import pytest
 from src.application.performance.perf_metrics_store import PerfMetricsStore
 from src.core.request_context import bind_request_context
 from src.modes.performance_testing_mode.contracts import PHASE_RESULT_COLLECTED, STATE_METADATA_KEY
-from src.modes.performance_testing_mode.plan_state import PerformanceTestingState
+from src.modes.performance_testing_mode.plan_state import (
+    PerformanceTestingState,
+    PerfTestingRequestState,
+)
 from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
 
 DOCS = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03"
@@ -82,6 +85,36 @@ async def test_unscoped_state_does_not_borrow_ambient_project():
 def test_legacy_state_serialization_omits_new_unset_project():
     raw = context().context_bundle[STATE_METADATA_KEY]
     assert PerformanceTestingState.model_validate(raw).model_dump() == raw
+
+
+def test_explicit_request_compatibility_fields_are_preserved():
+    request = PerfTestingRequestState(
+        method="POST",
+        headers={},
+        body_template=None,
+    )
+
+    assert request.model_dump() == {
+        "raw_message": "",
+        "target": None,
+        "method": "POST",
+        "headers": {},
+        "body_template": None,
+        "workload_qps": None,
+        "workload_vus": None,
+        "duration_seconds": None,
+        "run_intent": None,
+        "sla_p95_ms": None,
+        "sla_p99_ms": None,
+        "sla_error_rate": None,
+        "sla_min_tps": None,
+        "auth_type": None,
+        "auth_credential_ref": None,
+        "data_csv_ref": None,
+        "engine": None,
+        "target_confirmed": False,
+        "filled_slots": {},
+    }
 
 
 @pytest.mark.asyncio

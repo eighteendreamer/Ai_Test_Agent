@@ -19489,3 +19489,36 @@ git diff --check
 证据覆盖安全模式 skill/router、目标 allowlist/CIDR/wildcard、命令范围 gate、profile capability、审批与风险容忍度、server-only 参数、输出压缩、session target quoting、取消/unknown/detached cleanup、只读目标观察和 execution identity 绑定。Kali Docker、真实扫描工具、真实安全目标和生产授权窗口仍待，不能把 2 个环境 skip 计为安全模式完整验收。
 
 映射：v4 P4 security 前置、§10.1、§12.2、§15 → §459 → 7 个 security contract/evidence 测试集合 → 106绿/2环境skip、无 error/deselect、静态检查通过 → **安全模式授权/范围/证据前置契约当前 HEAD 复验通过，真实扫描与目标验收仍待** → 待提交。
+
+## 460. P4 性能测试模式、v4 §10.1、§11、§12.2：legacy request 序列化与项目拒绝分支修复（2026-11-16）
+
+承接§459。先复现性能模式项目隔离与 legacy state 契约的真实失败样本：旧 checkpoint 的 `request` 缺少新增 `method`、`headers`、`body_template` 字段，但 `PerfTestingRequestState` 的默认序列化将它们写回，导致恢复拒绝分支也改变原始 checkpoint。
+
+首轮红测：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_project_scope.py::test_restore_rejects_different_project_without_changing_checkpoint tests/test_performance_project_scope.py::test_legacy_state_serialization_omits_new_unset_project -q -rs --tb=short --basetemp=.codex-logs/p4-performance-red-current
+# 2 failed；均为 request 序列化新增 method/headers/body_template 导致的 checkpoint 差异
+```
+
+根因修复为 `PerfTestingRequestState` 的唯一 `model_serializer`：仅当兼容字段不在 `model_fields_set` 时省略默认值；字段在输入中显式存在时保留其值，避免通过项目拒绝分支或宽泛删除默认字段掩盖状态漂移。新增正向测试锁定显式字段保留。
+
+实际验证：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_project_scope.py::test_restore_rejects_different_project_without_changing_checkpoint tests/test_performance_project_scope.py::test_legacy_state_serialization_omits_new_unset_project -q -rs --tb=short --basetemp=.codex-logs/p4-performance-green-targeted
+# 2 passed／1.39秒
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_project_scope.py -q -rs --tb=short --basetemp=.codex-logs/p4-performance-project-scope-green
+# 6 passed／1.05秒
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_mode_skills.py tests/test_performance_guard.py tests/test_performance_evidence_contract.py tests/test_performance_measurement_contract.py tests/test_performance_report_builder.py tests/test_performance_report_persistence.py tests/test_performance_project_scope.py tests/test_performance_runtime_artifacts.py -q -rs --tb=short --basetemp=.codex-logs/p4-performance-contract-final
+# 56 passed／20.55秒；无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+映射：v4 P4 performance、§10.1、§11、§12.2 → §460 → `plan_state.py`、`test_performance_project_scope.py` 与 8 组性能契约测试 → 首轮2红；修复后56绿、无 skip/deselect/error，静态检查通过 → **性能模式 legacy state/project-scope 契约当前 HEAD 已修复并复验通过；真实 Runner、供应商、浏览器、外部目标、性能基线和 E4 仍待** → 待提交。

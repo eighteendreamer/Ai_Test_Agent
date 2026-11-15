@@ -52,6 +52,14 @@ class PerfTestingRequestState(BaseModel):
     target_confirmed: bool = False
     filled_slots: dict[str, Any] = Field(default_factory=dict)
 
+    @model_serializer(mode="wrap")
+    def preserve_legacy_fields(self, handler):
+        data = handler(self)
+        for name in ("method", "headers", "body_template"):
+            if name not in self.model_fields_set:
+                data.pop(name, None)
+        return data
+
 
 # ---------------------------------------------------------------------------
 # Workload model (unified output from L1/L2/L3 drivers)
