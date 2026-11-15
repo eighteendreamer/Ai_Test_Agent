@@ -19402,3 +19402,27 @@ git diff --check
 证据覆盖 case vector application proof、冻结 source/request 对账、expired owner/lease、row lock、vector+proof 同事务、ACK loss 不重放、并发/重复 application、原始 receipt 漂移拒绝、独立进程强杀和 altered postimage 拒绝。真实 Redis vector projection 仍待 DB0/独立 RediSearch 实例，未清理共享 DB0 或修改配置。
 
 映射：v4 A3、§10.1、§11 → §455 → `test_case_embedding_application.py` 非-vector 原子 application 集合 → 30绿/1明确 vector deselect、静态检查通过 → **case embedding application durable proof 当前 HEAD 复验通过，Redis vector 外部终态仍待 DB0 环境** → 待提交。
+
+## 456. A3/H12、v4 §10.1、§11、§14.3：cleanup durable consumer 当前 HEAD 复验与 vector DB0 环境门（2026-11-16）
+
+承接§431、§454–§455。先运行 cleanup worker/query journal/result commit 与 Memory vector reconciliation 的混合集合；cleanup 部分累计通过，vector reconciliation 的 119 项均在首次 `RedisVectorStore.create_index()` setup 处被项目显式 `ValueError: Redis vector indexes require logical database 0; configured db is 2` 拦截，未进入业务断言。该结果不计为 cleanup 失败，也不把环境错误计为 vector 通过；未清理共享 DB0、未修改 Redis 配置、未启动服务。
+
+按依赖边界将 cleanup 三文件单独复验：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_resource_cleanup_worker.py tests/test_resource_cleanup_query_journal.py tests/test_resource_cleanup_result_commit.py -q -rs --tb=short --basetemp=.codex-logs/a3-cleanup-current2
+# 132 passed／34.02秒／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖 cleanup receipt worker、target-query journal pending/recorded、result commit 后像、unknown/drifted 分类和真实 PG/Redis 消费；vector reconciliation 仍待授权 Redis DB0/独立 RediSearch 实例，不能用 DB2 setup error 替代验收。
+
+映射：v4 A3/H12、§10.1、§11、§14.3 → §456 → cleanup 三文件真实 PG/Redis 回归与 vector reconciliation DB2 环境门 → cleanup 132绿；vector 119 setup error 均为显式 DB0 配置阻塞；静态检查通过 → **cleanup durable consumer 当前 HEAD 复验通过，Redis vector/case replica 仍待 DB0 环境** → 待提交。
