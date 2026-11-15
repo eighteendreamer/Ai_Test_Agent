@@ -18833,9 +18833,9 @@ git diff --check
 $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
 $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_memory_vector_replica_reconciliation.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-memory-reconciliation-current
-# 2 passed后 fixture setup error：Redis `Cannot create index on db != 0`
+# 2 passed后 fixture setup error：项目显式 `ValueError: Redis vector indexes require logical database 0; configured db is 2`
 ```
 
-该修复只提高配置错误可见性，不能把当前 DB2 变成可执行 RediSearch vector 环境；完成真实 A3 需要授权的 Redis DB0/独立 RediSearch 测试实例，且不得清理共享 DB0。`compileall`、`pip check`、`git diff --check` 均通过。P0、A3 其余资源/Runner/embedding 外部对账、H12/E4 和完整 A2/B/C/D/E/F 继续 active。
+该修复只提高配置错误可见性，不能把当前 DB2 变成可执行 RediSearch vector 环境；复验确认错误已在 `FT.CREATE` 前被项目契约拒绝。完成真实 A3 需要授权的 Redis DB0/独立 RediSearch 测试实例，且不得清理共享 DB0。`compileall`、`pip check`、`git diff --check` 均通过。P0、A3 其余资源/Runner/embedding 外部对账、H12/E4 和完整 A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3／H06、§10.1 → §430 → Redis vector DB0 前置契约、真实失败样本、21项 store 回归、A3 专项 DB2 环境错误 → 红1、目标1绿、21绿、真实业务集受环境阻塞 → **DB2 配置错误不再以 opaque FT.CREATE 失败呈现，真实 vector reconciliation 待 DB0/专用实例验收** → commit `7fe1e521a`（代码与测试）；本映射修正另见后续 docs commit。
