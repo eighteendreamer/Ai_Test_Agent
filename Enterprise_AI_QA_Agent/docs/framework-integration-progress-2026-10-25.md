@@ -18887,3 +18887,16 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 该步确认 DB2 环境门同时覆盖 Memory 与 case embedding vector 派生链；需要授权 Redis DB0/独立 RediSearch 实例后才能验收 replica intent、verified receipt、ACK-loss 和外部目标观察。未清理共享 DB0、未启停服务、未调用供应商。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3／H06、§10.1 → §433 → case embedding replica/receipt 真实入口与 DB0 前置契约 → 两个真实测试均在 setup/首次 FT.CREATE 前环境阻塞 → **case replica receipt 真实验收待 DB0/专用 RediSearch 环境，未将环境错误伪报业务失败** → 待提交。
+
+## 434. A3／H06：case embedding replica 非 live 契约范围复核（2026-11-16）
+
+承接§433。为区分真实 RedisSearch 环境门与纯逻辑契约，按测试文件实际 fixture 过滤不要求真实 PG/Redis 的 case replica 样本；不把 skip/deselect 扩大为真实 replica 验收。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py -q -x -rs --tb=short -k "not normal_replica and not replica_intent and not independent and not live"
+# 1 passed，42 skipped，8 deselected／7.88秒
+```
+
+该结果只证明一个替身边界；42 个 skip 为真实 PostgreSQL 依赖，8 个 deselect 为本次过滤选择，不计真实 replica receipt 通过。真实入口仍需 Redis DB0/独立 RediSearch 实例；未启停服务、未清理 DB0、未调用供应商。A3、H06、H12、P0 及完整 A2/B/C/D/E/F 继续 active。
+
+映射：v4 A3／H06 → §434 → case embedding 非 live 契约过滤复核、skip/deselect 证据 → 1绿/42 skip/8 deselect → **替身边界已区分，真实 case replica receipt 仍待 DB0/专用实例** → 待提交。
