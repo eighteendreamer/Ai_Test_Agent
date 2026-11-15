@@ -18069,3 +18069,19 @@ Runner 映射规则保持分离。16个环境 skip 未计入通过；未证明�
 映射：v4 H12／§14.3、C/F → §402 → local file archive 库/manifest/CLI 显式目标映射、TDD 红1、真实 manifest 消费1、55及116/16回归 →
 **本地 ToolArtifact 跨主机恢复映射已验证**。本节待静态检查后提交；完整 H12、P0、部署共同停写、保留期、E4 及 A2/A3/B/C/D/E/F 继续 active，
 整体余量仍粗估4–8周有效开发／验收，外部环境与授权等待另计。
+
+### §402.1 真实五介质兼容复验
+
+为确认本地文件映射扩展没有改变统一 manifest 的既有四存储恢复顺序，复用已运行的 `bigdata-major` PostgreSQL/MySQL、Redis DB2 与 RustFS，
+未启停服务，显式设置两个 Docker 容器参数后重跑原正式维护消费者：
+
+```powershell
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=.codex-logs/h12-local-cross-host-live --junitxml=.codex-logs/h12-local-cross-host-live.xml
+# 1 passed／54.02秒／exit0，无skip/error
+```
+
+该回归重新验证真实 PG/MySQL/Redis/RustFS、Runner WAL、manifest preflight、独立 restore CLI 和原审批继续；本地映射新增参数在该样本未被选用，
+因此这里只证明兼容性，不宣称跨主机映射在真实在线 Runner 进程或部署级共同停写下通过。
