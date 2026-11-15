@@ -18869,3 +18869,21 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 证据覆盖 embedding invoking/completed/unknown/unavailable 回执、source drift、Turn Memory row receipt、恢复不重发 provider 及真实 PostgreSQL/Redis 持久读写；不证明真实 embedding provider、Redis vector index/目标终态（当前 DB2 受 §430 DB0 约束阻塞）、Docker/browser/Runner 外部效果、生产保留期限、E4 或 P0 首因。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3、§10.1、H06 → §432 → backfill/Turn Memory receipt 与 unknown 对账、真实 PG/Redis DB2、修正命令准备错误 → 预备命令未执行、有效回归60绿/无skip → **Memory embedding/Turn Memory 持久回执边界已在真实 PG/Redis 复验，真实 provider 与 Redis vector 外部终态仍待** → 待提交。
+
+## 433. A3／H06、v4 §10.1：case embedding replica 真实入口受 Redis DB0 环境门阻塞（2026-11-16）
+
+承接§430、§432。为验证同一 Redis vector DB0 约束是否只影响 Memory，运行 case embedding replica 与 receipt 入口。两条真实 PG/Redis DB2 测试都在 `CaseEmbeddingReplicaService.publish()` 的首次 `RedisVectorStore.create_index()` 处被项目显式 `ValueError` 拒绝，未触达 replica intent/verified receipt 断言；不将其误报为 receipt 业务失败，也不修改测试断言或降级 skip。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-case-replica-current
+# 真实首测在 FT.CREATE 前失败：ValueError，configured db is 2
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_replica_receipts.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-case-receipts-current
+# 真实首测同样在 FT.CREATE 前失败：ValueError，configured db is 2
+```
+
+该步确认 DB2 环境门同时覆盖 Memory 与 case embedding vector 派生链；需要授权 Redis DB0/独立 RediSearch 实例后才能验收 replica intent、verified receipt、ACK-loss 和外部目标观察。未清理共享 DB0、未启停服务、未调用供应商。A3、H12、P0、A2/B/C/D/E/F 继续 active。
+
+映射：v4 A3／H06、§10.1 → §433 → case embedding replica/receipt 真实入口与 DB0 前置契约 → 两个真实测试均在 setup/首次 FT.CREATE 前环境阻塞 → **case replica receipt 真实验收待 DB0/专用 RediSearch 环境，未将环境错误伪报业务失败** → 待提交。
