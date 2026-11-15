@@ -45,8 +45,12 @@ async def execute(args):
             raise FileNotFoundError("Paired capture output directory does not exist")
     settings = get_settings().model_copy(deep=True)
     settings.database.postgres_database = args.postgres_database
+    runner_state_paths = tuple(getattr(args, "runner_state", None) or ())
+    runner_journal_paths = tuple(getattr(args, "runner_journal", None) or ())
+    runner_local_roots = tuple(getattr(args, "runner_local_root", None) or ())
     if archive is None:
-        inventory = await capture_database_backup_inventory(settings)
+        inventory = await capture_database_backup_inventory(settings, runner_state_paths=runner_state_paths,
+            runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
     else:
         command = native_postgres_command("pg_dump", getattr(args, "postgres_docker_container", None))
         if selected:
@@ -55,9 +59,13 @@ async def execute(args):
             if not isinstance(checkpoint_config, dict):
                 raise ValueError("Checkpoint config must be a JSON object")
             pg, inventory, closure = await asyncio.to_thread(backup_postgres_recovery_point, settings, archive,
-                source=source, checkpoint_config=checkpoint_config, dump_command=command)
+                source=source, checkpoint_config=checkpoint_config, dump_command=command,
+                runner_state_paths=runner_state_paths, runner_journal_paths=runner_journal_paths,
+                runner_local_roots=runner_local_roots)
         else:
-            pg, inventory = await asyncio.to_thread(backup_postgres_database_with_inventory, settings, archive, dump_command=command)
+            pg, inventory = await asyncio.to_thread(backup_postgres_database_with_inventory, settings, archive,
+                dump_command=command, runner_state_paths=runner_state_paths,
+                runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
     digest = write_database_backup_inventory(args.output, inventory)
     if reference_path is not None:
         with reference_path.open("x", encoding="utf-8") as stream:
@@ -72,7 +80,8 @@ async def execute(args):
         "api_document_reference_count": len(inventory.api_document_references),
         "document_operation_reference_count": len(inventory.document_operation_references),
         "generation_object_reference_count": len(inventory.generation_object_references),
-        "local_file_reference_count": len(inventory.local_file_references)}
+        "local_file_reference_count": len(inventory.local_file_references),
+        "runner_artifact_reference_count": len(inventory.runner_artifact_references)}
     if selected:
         result.update(closure_schema_version=closure.schema_version,
             closure_sha256=write_backup_closure(args.closure_output, closure))
@@ -89,6 +98,12 @@ def main():
     parser.add_argument("--checkpoint-source", type=Path, help="Explicit private checkpoint source; requires closure output/config and paired archive")
     parser.add_argument("--checkpoint-config", type=Path, help="Concrete checkpoint config for the selected closure")
     parser.add_argument("--closure-output", type=Path, help="New selected closure JSON from the same exported snapshot")
+    parser.add_argument("--runner-state", action="append", type=Path,
+        help="Explicit compatibility Runner JSON state file; may be repeated")
+    parser.add_argument("--runner-journal", action="append", type=Path,
+        help="Explicit compatibility Runner SQLite journal; may be repeated")
+    parser.add_argument("--runner-local-root", action="append", type=Path,
+        help="Explicit root permitted for observing Runner local artifact files; may be repeated")
     args = parser.parse_args()
     configure_logging()
     try:

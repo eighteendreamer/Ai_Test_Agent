@@ -17184,3 +17184,39 @@ TDD首轮把主bucket模型/`upload-safe` API URI写入真实inventory；HEAD代
 随后按当前源码重跑正式`mysql_redis_database_restore`，`.codex-logs/h12-multibucket-formal.xml` **1 passed／564.76秒／exit0，无skip/error**；原messages/native终态、5次模型请求、4条completed ledger、16个模型对象、POST/GET/DELETE各一次、终态重投零新增断言继续通过。该正式恢复样本仍无operation/generation/local对象引用，不能扩大为这些来源的正式Worker端到端验收。`compileall -q src tests`、`pip check`为`No broken requirements found`、`git diff --check`通过；ruff/mypy未安装。
 
 映射：v4 H12／§14.3、C/F → §377 → 多bucket白名单、CLI输出预检、writer/resolver/manifest跨层同步、真实upload-safe对象往返、受影响回归和正式恢复 → 红1、目标3绿、受影响162绿、竞态1绿、正式1绿；当前可提交。剩余为真实本地/Runner JSON/SQLite归档、未落库上传、全领域共享闭包、共同停写/sequence/DDL/保留期/E4、P0三秒根因、其它正式参数、真实供应商/安全压测和完整v4。整体goal继续active，仍粗估4–8周有效开发/验收，外部授权/环境等待另计。
+## 378. H12／v4 §14.3、C/F：纳入外部 Runner JSON state 与 SQLite journal artifact 引用（2026-11-15）
+
+从§377的`b2598637d`继续。本轮按下一独立出口查证了 `CompatibilityRunnerService._state_path` 的服务端
+`data/compatibility/runner_state.json`、`RunnerJournal` 的 SQLite `identity`／`entries` 表以及现有
+`CompatibilityArtifactRecord` 的 `uri`/`metadata.local_path` 形状。数据库 inventory 原先完全不知道这两条
+外部持久路径，统一对象投影也无法看见 Runner 的 RustFS 副本；直接扩大默认扫描会把 Runner 私有正文带入维护
+清单，因此采用显式文件白名单和只读引用投影。
+
+参考位置 → 问题 → 采用方式：`runner_service.py` 的 JSON state、`runner_journal.py` 的 SQLite journal 与现有
+`FrameworkLocalFileReference`/`backup_object_references` → artifact 身份分散在 state 顶层、task.artifacts、
+journal task/payload，且任务结果和 journal 正文不能进入恢复清单 → 新增冻结 `FrameworkRunnerArtifactReference`
+及 `capture_runner_artifact_references`，由 inventory/配对PG导出和 CLI 显式接收可重复的 state/journal 路径；
+只保留 source kind/path、Runner/task/artifact 身份、URI/local_path、SHA/size/status。获准
+`--runner-local-root` 内的本地文件复用同一打开前后身份观察；RustFS URI 只有完整摘要才可进入已有
+`backup_object_references`，缺摘要在对象投影前失败。没有读取/发布 JSON 或 SQLite 正文，没有新增 DDL、调度、
+运行时权限或依赖。
+
+TDD首轮真实失败证据：`.codex-logs/h12-runner-artifacts-red.xml` **1 failed**，当前模块无
+`capture_runner_artifact_references`；补齐读取前，再以同一真实契约添加投影红测，
+`.codex-logs/h12-runner-projection-red.xml` **1 failed**，旧统一投影返回空集合。两次失败均保留，
+未削弱断言。实现后的 `.codex-logs/h12-runner-artifacts-target2.xml` **3 passed／12.12秒**，覆盖 JSON
+state 本地文件、SQLite journal RustFS 引用、隐私正文不外泄、统一对象投影和缺摘要拒绝；`compileall -q src tests`
+exit0。
+
+当前源码受影响维护组（inventory、closure、manifest、object backup）`.codex-logs/h12-runner-affected-current.xml`
+为 **100 passed、31 skipped／14.02秒**。skip 均是既有真实PG/Redis/RustFS门控；不带live开关的结果不冒充真实存储验收。
+同组曾按现有PG/Redis/RustFS live门运行，得到 **128 passed、2 failed**，两个失败均发生在既有
+`relative_root`／`relative_path` 测试尝试对 C: 临时目录相对 G: 源目录调用 `os.path.relpath` 的跨盘环境错误，
+未进入 Runner 或产品断言；该环境证据保留于`.codex-logs/h12-runner-inventory-live.xml`，本轮没有启动服务或改动共享数据。
+`pip check` 为 `No broken requirements found`，`git diff --check`通过；ruff/mypy未安装未运行。
+
+映射：v4 H12／§14.3、C/F → §378 → Runner JSON/SQLite 引用 DTO、显式 CLI/inventory 参数、统一对象投影与
+隐私/状态边界测试 → 红1＋投影红1、目标3绿、受影响100绿／31 skip、live环境错误2 → **外部 Runner 引用观察已验证**。
+尚未完成的是 Runner JSON/SQLite 正文及本地/远端副本的实际归档/恢复、未落库临时上传、全领域共享资源闭包、共同
+停写、sequence/DDL/保留期、双制品E4、P0三秒租约首因及其它正式参数；不能以本节关闭H12或全系统。整体 goal
+继续 active，仍粗估 **4–8周有效开发／验收**，外部授权/环境等待另计。

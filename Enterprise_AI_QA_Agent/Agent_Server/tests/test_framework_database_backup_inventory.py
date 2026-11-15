@@ -531,6 +531,106 @@ def test_inventory_file_is_atomic_and_does_not_replace_existing_evidence(tmp_pat
     assert path.read_bytes() == original and not list(tmp_path.glob('.framework-closure-*'))
 
 
+def test_runner_artifact_references_read_json_state_and_sqlite_journal_without_private_bodies(tmp_path):
+    from src.application.compatibility.runner_journal import RunnerJournal
+    from src.runtime.framework_database_backup_inventory import capture_runner_artifact_references
+
+    local_path = tmp_path / "runner-evidence.log"
+    local_content = b"runner evidence"
+    local_path.write_bytes(local_content)
+    local_digest = hashlib.sha256(local_content).hexdigest()
+    state_path = tmp_path / "runner_state.json"
+    state_path.write_text(json.dumps({
+        "schema_version": 1,
+        "runners": [],
+        "tasks": [{
+            "task_id": "state-task",
+            "artifacts": [{
+                "artifact_id": "state-local",
+                "task_id": "state-task",
+                "dispatch_id": "dispatch",
+                "plan_id": "plan",
+                "runner_id": "runner-state",
+                "environment_id": "env",
+                "type": "runner_log",
+                "uri": "/api/v1/compatibility/artifacts/state-local/content",
+                "metadata": {"local_path": str(local_path), "size_bytes": len(local_content),
+                    "sha256": local_digest, "private_body": "do-not-export"},
+                "created_at": "2026-11-15T00:00:00Z",
+            }],
+        }],
+        "artifacts": [],
+        "private_result": "do-not-export",
+    }, ensure_ascii=False), encoding="utf-8")
+
+    journal_path = tmp_path / "runner.sqlite3"
+    journal = RunnerJournal(journal_path, base_url="http://runner", runner_id="runner-client")
+    try:
+        journal.enqueue([{
+            "task_id": "journal-task",
+            "dispatch_id": "dispatch",
+            "plan_id": "plan",
+            "environment_id": "env",
+            "metadata": {"assignment_id": "assignment"},
+            "artifacts": [{
+                "artifact_id": "journal-remote",
+                "uri": "rustfs://runner-bucket/journal/evidence.json",
+                "type": "runner_log",
+                "metadata": {"sha256": "a" * 64, "size_bytes": 17, "private_body": "do-not-export"},
+            }],
+            "private_result": "do-not-export",
+        }])
+    finally:
+        journal.close()
+
+    references = capture_runner_artifact_references(
+        state_paths=(state_path,), journal_paths=(journal_path,), local_roots=(tmp_path,))
+    by_id = {item.artifact_id: item for item in references}
+    assert by_id["state-local"].source_kind == "server_state"
+    assert by_id["state-local"].status == "present"
+    assert by_id["state-local"].sha256 == local_digest
+    assert by_id["state-local"].size_bytes == len(local_content)
+    assert by_id["journal-remote"].source_kind == "runner_journal"
+    assert by_id["journal-remote"].storage_uri == "rustfs://runner-bucket/journal/evidence.json"
+    assert by_id["journal-remote"].status == "declared"
+    assert "do-not-export" not in json.dumps([item.model_dump(mode="json") for item in references])
+
+
+def test_runner_rustfs_reference_is_shared_with_object_projection():
+    from types import SimpleNamespace
+    from src.runtime.framework_consistent_backup import backup_external_object_uris, backup_object_references
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+
+    reference = FrameworkRunnerArtifactReference(
+        source_kind="runner_journal", source_path="runner.sqlite3", runner_id="runner",
+        task_id="task", artifact_id="runner-object", uri="rustfs://runner-bucket/evidence.json",
+        storage_uri="rustfs://runner-bucket/evidence.json", status="declared",
+        sha256="a" * 64, size_bytes=17)
+    inventory = SimpleNamespace(
+        model_evidence_objects=(), api_document_references=(), document_operation_references=(),
+        generation_object_references=(), runner_artifact_references=(reference,), tool_artifact_references=())
+    projected = backup_object_references(inventory)
+    assert [(label, item.storage_uri, item.sha256, item.size_bytes) for label, item in projected] == [
+        ("Runner artifact", "rustfs://runner-bucket/evidence.json", "a" * 64, 17)]
+    assert backup_external_object_uris(inventory) == ("rustfs://runner-bucket/evidence.json",)
+
+
+def test_runner_rustfs_reference_without_digest_cannot_be_projected_for_restore():
+    from types import SimpleNamespace
+    from src.runtime.framework_consistent_backup import backup_object_references
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+
+    reference = FrameworkRunnerArtifactReference(
+        source_kind="server_state", source_path="runner_state.json", artifact_id="unknown",
+        uri="rustfs://runner-bucket/unknown", storage_uri="rustfs://runner-bucket/unknown",
+        status="declared")
+    inventory = SimpleNamespace(
+        model_evidence_objects=(), api_document_references=(), document_operation_references=(),
+        generation_object_references=(), runner_artifact_references=(reference,), tool_artifact_references=())
+    with pytest.raises(ValueError, match="restorable digest or size"):
+        backup_object_references(inventory)
+
+
 @pytest.mark.asyncio
 async def test_inventory_cli_rejects_blank_database_before_loading_connections(tmp_path, monkeypatch):
     from src.cli import framework_database_backup_inventory as cli

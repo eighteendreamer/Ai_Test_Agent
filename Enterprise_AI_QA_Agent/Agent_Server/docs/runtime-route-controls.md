@@ -370,6 +370,20 @@ reference输出。ToolArtifact专用命令仍只选择其原路径范围；没�
 额外 bucket、bucket名重复/非法或URI不在集合时，在任何对象读取和ZIP发布前拒绝。manifest继续从
 完整URI集合恢复，不把 bucket 名写成隐式当前配置；该白名单只属于维护侧，不能扩大运行时存储权限。
 
+### 外部 Runner 状态与 journal 引用观察（§378）
+
+`framework_database_backup_inventory` 现在可由运维者显式重复传入 `--runner-state`、
+`--runner-journal` 和可选的 `--runner-local-root`。前两者分别读取服务端
+`runner_state.json` 与客户端 `RunnerJournal` SQLite 的 artifact 元数据；只输出来源文件、
+Runner/task/artifact 身份、URI、本地路径以及 SHA/大小/状态，不写入任务结果、JSON 正文或
+journal payload。多个来源中同一来源文件的 artifact 身份或摘要冲突会拒绝整次清单。
+
+获准根目录内的本地副本只做打开前后文件身份观察；缺失、越界、不可读或读取期间变化保留
+状态且不给伪造摘要。RustFS URI 只有携带完整 SHA/大小时才进入既有 `backup_object_references`
+投影；缺摘要的远端 Runner 对象在维护对象归档前明确失败，不会被静默跳过。该入口仍不归档
+JSON/SQLite 正文、不恢复本地文件或外部 Runner 副作用，也不扩大运行时 owner 权限；Runner
+制品字节归档/恢复、未落库上传、共同停写和保留期继续是后续出口。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

@@ -198,6 +198,22 @@ manifest/reasoning plan的数据库引用样本。生成对象writer和manifest�
 RustFS bucket与独立CLI往返已验收；未显式加入时无对象读、无ZIP。该能力不等于运行时权限扩大，
 也不等于所有 bucket 的自动发现。
 
+§378新增 Runner 外部持久路径的引用观察：独立样本同时创建服务端 JSON state 和客户端 SQLite
+journal，引用读取必须发现本地/远端 artifact，且结果不能包含任务结果、私有正文或 journal
+payload。`--runner-state`、`--runner-journal` 可重复传入，`--runner-local-root` 只允许显式根内
+的本地文件观察；读取前后身份变化、缺失、越界和不可读均保留状态并清除摘要。具备完整
+RustFS URI/SHA/大小的 Runner 引用复用统一对象投影；缺摘要引用在恢复对象投影前失败，不得
+静默漏归档。本轮不把 JSON/SQLite 正文、本地文件恢复或外部 Runner 效果误报为已完成。
+
+```powershell
+# Agent_Server；仅使用本地临时 JSON/SQLite 与已有单元替身，不启动服务。
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest `
+  tests/test_framework_database_backup_inventory.py::test_runner_artifact_references_read_json_state_and_sqlite_journal_without_private_bodies `
+  tests/test_framework_database_backup_inventory.py::test_runner_rustfs_reference_is_shared_with_object_projection `
+  tests/test_framework_database_backup_inventory.py::test_runner_rustfs_reference_without_digest_cannot_be_projected_for_restore `
+  -q --tb=short
+```
+
 ### 四介质 manifest 恢复与原审批消费（§359）
 
 `test_framework_backup_restore_live.py` 复用现有 UUID PG/MySQL 空库 fixture、官方

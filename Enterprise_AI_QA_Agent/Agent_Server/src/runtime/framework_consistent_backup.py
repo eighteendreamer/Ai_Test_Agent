@@ -153,6 +153,13 @@ def backup_object_references(inventory) -> tuple[tuple[str, ObjectBackupItem], .
         ("API document", "api_document_references"),
         ("document operation", "document_operation_references"),
         ("generation", "generation_object_references")))
+    runner_references = tuple(getattr(inventory, "runner_artifact_references", ()))
+    incomplete_runner_objects = tuple(item for item in runner_references
+        if item.storage_uri is not None and (item.sha256 is None or item.size_bytes is None))
+    if incomplete_runner_objects:
+        raise BackupClosureError("Runner artifact reference lacks a restorable digest or size")
+    runner_items = tuple(item for item in runner_references if item.storage_uri is not None)
+    groups.append(("Runner artifact", runner_items))
     return tuple((label, ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes))
         for label, items in groups for item in items)
 

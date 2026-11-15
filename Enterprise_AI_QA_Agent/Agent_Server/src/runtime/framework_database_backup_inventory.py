@@ -9,9 +9,11 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 import hashlib
+import json
 import logging
 import os
 from pathlib import Path
+import sqlite3
 import stat
 from typing import Literal
 from collections.abc import Sequence
@@ -114,20 +116,17 @@ class FrameworkLocalFileReference(BaseModel):
         return self
 
 
-def _observe_local_tool_artifact(artifact, artifact_root: Path) -> FrameworkLocalFileReference:
-    """Read local facts, separately from PostgreSQL MVCC and object archives."""
-    identity = {"artifact_id": artifact.artifact_id, "path": artifact.path}
-    if "://" in artifact.path:
-        return FrameworkLocalFileReference(**identity, status="unsupported_uri")
+def _observe_local_path(path_value: str, roots: Sequence[Path]) -> tuple[str, str | None, int | None]:
+    """Observe one local path only when an explicit root permits it."""
+    if "://" in path_value:
+        return "unsupported_uri", None, None
     try:
-        # Match ArtifactStorageService._store_artifact_dict: relative artifact
-        # paths are relative to the process cwd; the configured root is not cwd.
-        path = Path(artifact.path).resolve()
-        if artifact_root not in path.parents:
-            return FrameworkLocalFileReference(**identity, status="outside_root")
+        path = Path(path_value).resolve()
+        if not any(path == root or root in path.parents for root in roots):
+            return "outside_root", None, None
         before = path.stat()
         if not stat.S_ISREG(before.st_mode):
-            return FrameworkLocalFileReference(**identity, status="not_file")
+            return "not_file", None, None
         with path.open("rb") as stream:
             opened = os.fstat(stream.fileno())
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -136,14 +135,169 @@ def _observe_local_tool_artifact(artifact, artifact_root: Path) -> FrameworkLoca
         def fingerprint(value):
             return (value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
         if len({fingerprint(item) for item in (before, opened, after_read, after)}) != 1:
-            return FrameworkLocalFileReference(**identity, status="changed_during_read")
-        return FrameworkLocalFileReference(**identity, status="present", sha256=digest, size_bytes=after.st_size)
+            return "changed_during_read", None, None
+        return "present", digest, after.st_size
     except FileNotFoundError:
-        return FrameworkLocalFileReference(**identity, status="missing")
+        return "missing", None, None
     except (OSError, ValueError) as exc:
         LOGGER.warning("framework_local_artifact_observation_failed", extra={
-            "artifact_id": artifact.artifact_id, "error_type": type(exc).__name__})
-        return FrameworkLocalFileReference(**identity, status="unreadable")
+            "error_type": type(exc).__name__})
+        return "unreadable", None, None
+
+
+def _observe_local_tool_artifact(artifact, artifact_root: Path) -> FrameworkLocalFileReference:
+    """Read local facts, separately from PostgreSQL MVCC and object archives."""
+    status, digest, size = _observe_local_path(artifact.path, (artifact_root,))
+    return FrameworkLocalFileReference(artifact_id=artifact.artifact_id, path=artifact.path,
+        status=status, sha256=digest, size_bytes=size)
+
+
+def _runner_artifact_reference(
+    item: Mapping[str, object], *, source_kind: Literal["server_state", "runner_journal"],
+    source_path: Path, runner_id: str | None, task_id: str | None, local_roots: Sequence[Path],
+) -> FrameworkRunnerArtifactReference:
+    artifact_id = str(item.get("artifact_id") or item.get("id") or "").strip()
+    if not artifact_id:
+        raise BackupClosureError("Runner artifact reference is missing artifact_id")
+    metadata = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+    raw_uri = item.get("uri") or item.get("url") or item.get("path")
+    uri = str(raw_uri).strip() if raw_uri is not None and str(raw_uri).strip() else None
+    raw_local_path = metadata.get("local_path") or item.get("local_path")
+    local_path = str(raw_local_path).strip() if raw_local_path is not None and str(raw_local_path).strip() else None
+    if local_path is None and uri is not None and "://" not in uri and not uri.startswith("/api/"):
+        local_path = uri
+    storage_uri = uri if uri is not None and uri.startswith("rustfs://") else None
+
+    declared_digest = metadata.get("sha256") or item.get("sha256")
+    declared_size = metadata.get("size_bytes") if "size_bytes" in metadata else item.get("size_bytes")
+    digest = (declared_digest if isinstance(declared_digest, str) and len(declared_digest) == 64
+        and all(char in "0123456789abcdef" for char in declared_digest) else None)
+    size = declared_size if isinstance(declared_size, int) and not isinstance(declared_size, bool) and declared_size >= 0 else None
+    status: str
+    if local_path is not None:
+        if local_roots:
+            status, observed_digest, observed_size = _observe_local_path(local_path, local_roots)
+            if status == "present":
+                if (digest is not None and digest != observed_digest) or (size is not None and size != observed_size):
+                    status, digest, size = "changed_during_read", None, None
+                else:
+                    digest, size = observed_digest, observed_size
+        else:
+            status = "unobserved"
+    elif storage_uri is not None:
+        status = "declared"
+    else:
+        status = "unobserved"
+    return FrameworkRunnerArtifactReference(
+        source_kind=source_kind, source_path=str(source_path), runner_id=runner_id,
+        task_id=task_id, artifact_id=artifact_id, uri=uri, storage_uri=storage_uri,
+        local_path=local_path, status=status, sha256=digest, size_bytes=size)
+
+
+def _runner_artifact_candidates(value: object) -> tuple[Mapping[str, object], ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list) or any(not isinstance(item, Mapping) for item in value):
+        raise BackupClosureError("Runner artifact collection must contain objects")
+    return tuple(value)
+
+
+def _read_runner_state_artifacts(path: Path, local_roots: Sequence[Path]) -> tuple[FrameworkRunnerArtifactReference, ...]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        LOGGER.error("framework_runner_state_reference_read_failed", extra={"error_type": type(exc).__name__})
+        raise BackupClosureError("Runner state reference file could not be read safely") from None
+    if not isinstance(raw, Mapping):
+        raise BackupClosureError("Runner state reference file must contain an object")
+    if raw.get("schema_version", 1) != 1:
+        raise BackupClosureError("Unsupported Runner state reference schema")
+    runner_by_task = {
+        str(task.get("task_id")): str(task.get("assigned_runner_id"))
+        for task in _runner_artifact_candidates(raw.get("tasks"))
+        if task.get("task_id") and task.get("assigned_runner_id")
+    }
+    candidates: list[tuple[Mapping[str, object], str | None, str | None]] = []
+    for item in _runner_artifact_candidates(raw.get("artifacts")):
+        candidates.append((item, str(item.get("runner_id")) if item.get("runner_id") else None,
+            str(item.get("task_id")) if item.get("task_id") else None))
+    for task in _runner_artifact_candidates(raw.get("tasks")):
+        task_id = str(task.get("task_id")) if task.get("task_id") else None
+        runner_id = str(task.get("assigned_runner_id")) if task.get("assigned_runner_id") else None
+        runner_id = runner_id or (runner_by_task.get(task_id) if task_id else None)
+        candidates.extend((item, runner_id or (str(item.get("runner_id")) if item.get("runner_id") else None), task_id)
+            for item in _runner_artifact_candidates(task.get("artifacts")))
+    return _dedupe_runner_artifact_references(
+        _runner_artifact_reference(item, source_kind="server_state", source_path=path,
+            runner_id=runner_id, task_id=task_id, local_roots=local_roots)
+        for item, runner_id, task_id in candidates)
+
+
+def _read_runner_journal_artifacts(path: Path, local_roots: Sequence[Path]) -> tuple[FrameworkRunnerArtifactReference, ...]:
+    if not path.is_file():
+        raise BackupClosureError("Runner journal reference file does not exist")
+    try:
+        database = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
+        database.row_factory = sqlite3.Row
+        database.execute("PRAGMA query_only = ON")
+        identity_row = database.execute("SELECT value FROM identity LIMIT 1").fetchone()
+        identity = json.loads(identity_row["value"]) if identity_row else []
+        runner_id = str(identity[2]) if isinstance(identity, list) and len(identity) >= 3 and identity[2] else None
+        rows = database.execute("SELECT task,payload FROM entries ORDER BY rowid").fetchall()
+    except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
+        LOGGER.error("framework_runner_journal_reference_read_failed", extra={"error_type": type(exc).__name__})
+        raise BackupClosureError("Runner journal reference file could not be read safely") from None
+    finally:
+        try:
+            database.close()
+        except UnboundLocalError:
+            pass
+    candidates: list[tuple[Mapping[str, object], str | None]] = []
+    for row in rows:
+        try:
+            task = json.loads(row["task"])
+            payload = json.loads(row["payload"]) if row["payload"] is not None else None
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            LOGGER.error("framework_runner_journal_reference_invalid", extra={"error_type": type(exc).__name__})
+            raise BackupClosureError("Runner journal contains invalid reference JSON") from None
+        if not isinstance(task, Mapping):
+            raise BackupClosureError("Runner journal task reference must be an object")
+        task_id = str(task.get("task_id")) if task.get("task_id") else None
+        candidates.extend((item, task_id) for item in _runner_artifact_candidates(task.get("artifacts")))
+        if isinstance(payload, Mapping):
+            candidates.extend((item, task_id) for item in _runner_artifact_candidates(payload.get("artifacts")))
+    return _dedupe_runner_artifact_references(
+        _runner_artifact_reference(item, source_kind="runner_journal", source_path=path,
+            runner_id=runner_id, task_id=task_id, local_roots=local_roots)
+        for item, task_id in candidates)
+
+
+def _dedupe_runner_artifact_references(items) -> tuple[FrameworkRunnerArtifactReference, ...]:
+    collected: dict[tuple[str, str, str], FrameworkRunnerArtifactReference] = {}
+    for item in items:
+        key = (item.source_kind, item.source_path, item.artifact_id)
+        previous = collected.get(key)
+        if previous is not None and previous != item:
+            raise BackupClosureError("Runner artifact identity differs across durable records")
+        collected[key] = item
+    return tuple(sorted(collected.values(), key=lambda item: (item.source_kind, item.source_path, item.artifact_id)))
+
+
+def capture_runner_artifact_references(
+    *, state_paths: Sequence[str | Path] = (), journal_paths: Sequence[str | Path] = (),
+    local_roots: Sequence[str | Path] = (),
+) -> tuple[FrameworkRunnerArtifactReference, ...]:
+    """Read explicit Runner files while leaving their JSON/SQLite bodies private."""
+    roots = tuple(Path(value).expanduser().resolve() for value in local_roots)
+    references = [
+        item for value in state_paths
+        for item in _read_runner_state_artifacts(Path(value).expanduser().resolve(), roots)
+    ]
+    references.extend(
+        item for value in journal_paths
+        for item in _read_runner_journal_artifacts(Path(value).expanduser().resolve(), roots)
+    )
+    return _dedupe_runner_artifact_references(references)
 
 
 class FrameworkGenerationObjectReference(BaseModel):
@@ -155,6 +309,39 @@ class FrameworkGenerationObjectReference(BaseModel):
     storage_uri: str = Field(pattern=r"^rustfs://[^/]+/.+")
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     size_bytes: int = Field(ge=1, strict=True)
+
+
+class FrameworkRunnerArtifactReference(BaseModel):
+    """Runner artifact identity without copying Runner state or journal bodies."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_kind: Literal["server_state", "runner_journal"]
+    source_path: str = Field(min_length=1)
+    runner_id: str | None = Field(default=None, min_length=1)
+    task_id: str | None = Field(default=None, min_length=1)
+    artifact_id: str = Field(min_length=1)
+    uri: str | None = Field(default=None, min_length=1)
+    storage_uri: str | None = Field(default=None, pattern=r"^rustfs://[^/]+/.+")
+    local_path: str | None = Field(default=None, min_length=1)
+    status: Literal["declared", "unobserved", "present", "missing", "not_file", "outside_root",
+        "unreadable", "unsupported_uri", "changed_during_read"]
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int | None = Field(default=None, ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def validate_reference(self):
+        if self.uri is None and self.local_path is None:
+            raise ValueError("Runner artifact reference requires a URI or local path")
+        if self.storage_uri is not None and self.uri != self.storage_uri:
+            raise ValueError("Runner storage URI must match its declared URI")
+        complete = self.sha256 is not None and self.size_bytes is not None
+        if self.status == "present" and (self.local_path is None or not complete):
+            raise ValueError("Present Runner local artifact must carry SHA-256 and size")
+        if not complete and (self.sha256 is not None or self.size_bytes is not None):
+            raise ValueError("Runner artifact digest and size must be provided together")
+        if self.status == "declared" and self.storage_uri is None:
+            raise ValueError("Declared Runner artifact must carry a RustFS URI")
+        return self
 
 
 class FrameworkDatabaseBackupInventory(BaseModel):
@@ -183,6 +370,8 @@ class FrameworkDatabaseBackupInventory(BaseModel):
         default=(), exclude_if=lambda value: not value)
     local_file_references: tuple[FrameworkLocalFileReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
+    runner_artifact_references: tuple[FrameworkRunnerArtifactReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_snapshot_provenance(self):
@@ -193,7 +382,8 @@ class FrameworkDatabaseBackupInventory(BaseModel):
         return self
 
 
-def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInventory:
+def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequence[str | Path] = (),
+    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()) -> FrameworkDatabaseBackupInventory:
     db = settings.database
     schema = _table_name(settings.deep_agents.checkpoint_schema)
     tables = {
@@ -466,20 +656,24 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
         "generation_object_references": tuple(sorted(generation_objects.values(), key=lambda item: (
             item.source_kind, item.source_id, item.storage_uri))),
         "local_file_references": tuple(sorted(local_files.values(), key=lambda item: item.artifact_id)),
+        "runner_artifact_references": capture_runner_artifact_references(
+            state_paths=runner_state_paths, journal_paths=runner_journal_paths, local_roots=runner_local_roots),
     })
     return inventory
 
 
-def _capture_database_inventory_sync(settings) -> FrameworkDatabaseBackupInventory:
+def _capture_database_inventory_sync(settings, *, runner_state_paths: Sequence[str | Path] = (),
+    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()) -> FrameworkDatabaseBackupInventory:
     with postgres_connect(settings) as connection, connection.cursor() as cur:
         cur.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         try:
-            inventory = _read_database_backup_inventory(settings, cur)
+            inventory = _read_database_backup_inventory(settings, cur, runner_state_paths=runner_state_paths,
+                runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
             connection.commit()
             LOGGER.info("framework_database_backup_inventory_captured", extra={"object_count": (
                 len(inventory.model_evidence_objects) + len(inventory.tool_artifact_references)
                 + len(inventory.api_document_references) + len(inventory.document_operation_references)
-                + len(inventory.generation_object_references))})
+                + len(inventory.generation_object_references) + len(inventory.runner_artifact_references))})
             return inventory
         except Exception as exc:
             connection.rollback()
@@ -487,7 +681,8 @@ def _capture_database_inventory_sync(settings) -> FrameworkDatabaseBackupInvento
             raise
 
 
-async def capture_database_backup_inventory(settings) -> FrameworkDatabaseBackupInventory:
+async def capture_database_backup_inventory(settings, *, runner_state_paths: Sequence[str | Path] = (),
+    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()) -> FrameworkDatabaseBackupInventory:
     """Capture all configured reference tables in one read-only transaction.
 
     No upstream counterpart (checked: selected-checkpoint closure, PostgreSQL
@@ -495,10 +690,14 @@ async def capture_database_backup_inventory(settings) -> FrameworkDatabaseBackup
     this application's cross-store reference identities. Reuse the original
     ledger/ToolArtifact readers and leave unresolved scopes visible.
     """
-    return await asyncio.to_thread(_capture_database_inventory_sync, settings)
+    return await asyncio.to_thread(_capture_database_inventory_sync, settings,
+        runner_state_paths=runner_state_paths, runner_journal_paths=runner_journal_paths,
+        runner_local_roots=runner_local_roots)
 
 
-def _backup_postgres_views(settings, destination, *, dump_command, timeout, selection=None):
+def _backup_postgres_views(settings, destination, *, dump_command, timeout, selection=None,
+    runner_state_paths: Sequence[str | Path] = (), runner_journal_paths: Sequence[str | Path] = (),
+    runner_local_roots: Sequence[str | Path] = ()):
     from src.runtime.framework_postgres_backup import backup_postgres_database
 
     inventory = None
@@ -507,7 +706,8 @@ def _backup_postgres_views(settings, destination, *, dump_command, timeout, sele
 
     def read_snapshot(cur, snapshot_id):
         nonlocal inventory, closure, phase
-        facts = _read_database_backup_inventory(settings, cur)
+        facts = _read_database_backup_inventory(settings, cur, runner_state_paths=runner_state_paths,
+            runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
         inventory = FrameworkDatabaseBackupInventory.model_validate(facts.model_copy(update={
             "schema_version": 2, "postgres_snapshot_id": snapshot_id}))
         if selection is not None:
@@ -527,17 +727,24 @@ def _backup_postgres_views(settings, destination, *, dump_command, timeout, sele
         raise
 
 
-def backup_postgres_database_with_inventory(settings, destination: Path, *, dump_command=("pg_dump",), timeout=120):
+def backup_postgres_database_with_inventory(settings, destination: Path, *, dump_command=("pg_dump",), timeout=120,
+    runner_state_paths: Sequence[str | Path] = (), runner_journal_paths: Sequence[str | Path] = (),
+    runner_local_roots: Sequence[str | Path] = ()):
     """Let the existing pg_dump exporter own both database read lifetimes."""
-    reference, inventory, _ = _backup_postgres_views(settings, destination, dump_command=dump_command, timeout=timeout)
+    reference, inventory, _ = _backup_postgres_views(settings, destination, dump_command=dump_command, timeout=timeout,
+        runner_state_paths=runner_state_paths, runner_journal_paths=runner_journal_paths,
+        runner_local_roots=runner_local_roots)
     return reference, inventory
 
 
 def backup_postgres_recovery_point(settings, destination: Path, *, source, checkpoint_config,
-    dump_command=("pg_dump",), timeout=120):
+    dump_command=("pg_dump",), timeout=120, runner_state_paths: Sequence[str | Path] = (),
+    runner_journal_paths: Sequence[str | Path] = (), runner_local_roots: Sequence[str | Path] = ()):
     """Read the selected closure and database inventory in the native dump exporter."""
     selection = closure_reader._prepare_backup_closure(settings, source, checkpoint_config)
-    return _backup_postgres_views(settings, destination, dump_command=dump_command, timeout=timeout, selection=selection)
+    return _backup_postgres_views(settings, destination, dump_command=dump_command, timeout=timeout, selection=selection,
+        runner_state_paths=runner_state_paths, runner_journal_paths=runner_journal_paths,
+        runner_local_roots=runner_local_roots)
 
 
 def write_database_backup_inventory(destination: Path, inventory: FrameworkDatabaseBackupInventory) -> str:
