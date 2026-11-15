@@ -17106,3 +17106,21 @@ TDD 首轮真实 PostgreSQL 失败 `.codex-logs/h12-generation-red-live.xml` 为
 ### §373 提交闭环
 
 六份相关代码／测试文件已提交 `cb471495d`（`【feat】纳入生成任务对象引用归档`）；提交前只暂存本轮六文件，`git diff --cached --check`通过，原 v3 草稿及私有 `.codex-logs/` 未暂存。真实 PostgreSQL 红测、绿测、中间环境 skip 和缺 `pg_dump` 的错误 XML 均保留，不覆盖历史证据。实施记录本节随后以独立文档提交登记，完整 goal 继续 active。
+
+
+## 374. H12／v4 §14.3：纳入影响分析深层对象引用（2026-11-15）
+
+从§373的 `cb471495d`继续。本轮复核 `PostgresDocumentImpactCalls`、`PostgresDocumentImpactResponses`、`PostgresDocumentImpactPlans` 与 `PostgresDocumentImpactStore` 后确认，影响分析的持久对象不止已有 parse/diff/impact snapshot 与 failure artifact：任务 `input_checkpoint`、调用 `record.request`／`record.response`、响应核验 `record.result`、批次 `impact_manifests.record`、推理 `impact_reasoning_plans.record` 均保存独立 RustFS 引用。若只读取任务 failure_artifact，会丢失恢复所需的固定输入、模型调用请求／响应和分析准备对象。
+
+参考位置 → 问题 → 采用方式：上述三个 PostgreSQL 子 store 的真实列与 schema DTO（`DocumentImpactCallObject`、`DocumentImpactResponseCheckpoint`、`DocumentImpactManifestCheckpoint`、`DocumentImpactReasoningCheckpoint`）→ 同一影响 task 的不同表中对象身份分散且正文不应进入维护清单 → 复用 `FrameworkDocumentOperationObjectReference`，扩展显式 source kind：`input_checkpoint`、`call_request`、`call_response`、`response_result`、`manifest`、`reasoning_plan`；reader 在同一 repeatable-read inventory 事务按真实列读取，旧表缺少可选 `input_checkpoint` 列时先查 information_schema 再按存在列读取，避免把历史 schema 误报为产品错误；对象 writer/manifest 沿既有 operation reference 唯一投影链路，不复制正文、seed、prompt、response metadata、租约或 owner 字段。并将 operation 引用冲突键收敛为 operation/source kind/source id，避免同一持久身份以不同 URI 静默并存。
+
+TDD 首轮真实 PostgreSQL `.codex-logs/h12-impact-deep-red.xml` **1 failed／22.38秒**：三张深层表已写入六种对象引用，inventory 返回空 operation 引用集合，证明缺口在 reader。首接线后既有 operation 夹具暴露真实兼容问题 `.codex-logs/h12-impact-existing.xml` **1 failed／19.65秒**：历史夹具只建 `failure_artifact` 列，reader 无条件查询 `input_checkpoint`，收到 `UndefinedColumn`；按真实初始化契约改为 information_schema presence 读取后，`.codex-logs/h12-impact-deep-green2.xml` **2 passed／32.80秒**，同时覆盖原 operation snapshot/failure artifact 和六种深层引用。
+
+当前受影响组 `.codex-logs/h12-impact-deep-target.xml` **16 passed、8 skipped／19.64秒／exit0**；skip 为既有 PostgreSQL/Redis 或 RustFS 环境门，未将其计入通过。`compileall -q src tests` exit 0，`git diff --check` exit 0；Agent Python 依赖检查沿前一子步仍为 `No broken requirements found`。本轮未启动服务或容器、未改数据库 schema、未调用外部供应商。
+
+映射：v4 H12／§14.3、C/F → §374 → impact 深层表真实列盘点、operation reference source kind 扩展、同一 inventory 事务读取、ObjectBackupItem／manifest 统一投影 → 真实缺口红1、兼容 schema 红1、深层与既有目标2绿、受影响16绿／8 skip → 影响分析输入、调用、响应核验、manifest、reasoning plan 对象引用发现已验证。正式 `mysql_redis_database_restore` 本轮未重跑；未落库临时上传／本地文件／外部 Runner 副本、全领域／共享资源闭包、跨存储共同停写、sequence／DDL一致性、保留期、双独立安装制品 E4、P0 三秒短租约首因及其它正式参数仍待。整体 goal 继续 active，余量仍粗估 4–8 周有效开发／验收，外部环境与授权等待另计。
+
+
+### §374 提交闭环
+
+两份相关代码／测试文件已提交 `106211090`（`【feat】纳入影响分析深层对象引用`）；提交前精确暂存、`git diff --cached --check`通过，原 v3 草稿与私有 `.codex-logs/` 未暂存。深层真实红测、兼容 schema 红测和最终目标 XML 均保留，不覆盖历史证据。完整 goal 继续 active。
