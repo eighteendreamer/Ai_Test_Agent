@@ -18284,3 +18284,27 @@ CLI restore 和恢复后 API 内容读取 → **五介质 manifest 恢复消费�
 
 映射：v4 F／H12前置、§14.1、§14.3 → §409 → `framework_release_archive.py` 审计模型/库、release CLI、orphan/非法条目 TDD 和 68 项回归 →
 红1、目标1绿、模块68绿 → **制品保留决策具备可核对只读报告**；部署保留策略与生产 E4 仍待环境验收。
+
+## 410. F／v4 §14.1–§14.2：真实 binding claim 前兼容与新接入关闭消费回归（2026-11-15）
+
+承接§405、§407、§409。为避免把 route rollback 单元替身或 release archive 纯离线验证扩大为部署结论，本轮在既有隔离 PostgreSQL/Redis
+Harness 上执行真实 release binding 消费集合：制品不匹配在 claim 前延期且不改数据库；同一 Redis delivery 保留在 PEL、不转 retry/dead-letter；
+matching reference 幂等提交一次并到达原 dispatcher；关闭新 Turn admission 时不调用 preparer。未改生产路由、Worker claim 或 release 格式。
+
+参考位置 → 问题 → 采用方式：`FrameworkWorkerCapabilities.require_release()`、`PostgresAgentTaskStore.claim()`、`RedisTaskWorker` 和
+`RuntimeService._should_use_deep_agent()` 的现有调用链 → 需要把“兼容读者／绑定执行”和“新接入关闭”在真实 PG/Redis 消费者上同时核对 →
+复用固定 release reference、隔离表/Redis DB2、原 outbox/dispatcher，保留原严格 TaskDeferred、PEL、幂等和执行次数断言。
+
+实际命令：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_route_rollback.py tests/test_framework_release_binding.py -k "release_mismatch or matching_reference or direct_pinned_claim or disabled_new_turn_admission" -q -rs --tb=short --basetemp=.codex-logs/f-route-release-consumers --junitxml=.codex-logs/f-route-release-consumers.xml
+# 8 passed，90 deselected／37.14秒／无skip、failure、error
+```
+
+证据边界：证明真实 PG/Redis 下 claim 前制品门、PEL 保留、binding 幂等和新接入关闭消费成立；90 个同文件测试按选择器 deselect，未计入通过。
+不证明生产双依赖安装、信号排空、灰度窗口、回滚条件、部署保留期或真实供应商/领域 Runner；H12、P0、A2/A3/B/C/D/E/F继续 active。
+
+映射：v4 F／§14.1–§14.2 → §410 → route rollback 单元＋真实 release binding/PG/Redis 消费集合 → 8绿/90 deselect → **绑定兼容与新接入关闭的真实消费边界已复验**；生产 E4 仍待环境验收。
