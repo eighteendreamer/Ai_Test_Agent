@@ -18580,3 +18580,42 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 `compileall -q src tests`、`pip check`、`git diff --check` 通过。该步证明待审批/decision journal 的保留身份可脱敏入库并被只读 audit 消费；不查询未知外部副作用、不执行清理、不证明生产控制面排空或 E4 回滚。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §422 → approval/journal retention model、三表只读采集、pending approval preservation audit、真实 PG/Redis 2项与105项受影响回归 → 红1、8绿、真实2绿、105绿/1 skip → **待审批与 journal 状态具备可审计保留材料，未知外部效果与部署清理仍待验收** → commit `aa24451d2`。
+
+## 423. H12／F 前置、v4 §14.2、§14.3、§17.2：inventory 纳入资源清理／分配与 Runner 未知效果保留事实（2026-11-16）
+
+承接§419–§422。现有 inventory 已能记录 Runner artifact，但没有记录资源清理 receipt、资源分配 intent，也没有把 Runner durable journal 的未 ACK 阶段作为保留信号；清理表中的 `running`／`failed` 在既有 `reconcile_cleanup_receipt()` 契约中明确是 `unknown`，不应被备份保留审计当作可安全清除。资源表的 `lease_record`、Runner task/journal payload 含 lease token、命令和私有结果，不能直接复制到维护 inventory。
+
+参考位置 → 问题 → 采用方式：`postgres_resource_cleanup_store.py` 的 receipt schema 与 `reconcile_cleanup_receipt()` unknown/drifted 语义、`postgres_resource_allocation_store.py` 的 allocation intent schema、`compatibility_runner.py` 的 `CompatibilityRunnerJournalReconciliation` 只读状态 → 在现有 repeatable-read inventory 查询中增加脱敏 `FrameworkResourceCleanupRetentionReference`／`FrameworkResourceAllocationRetentionReference`，仅保存 task/resource/allocation 身份、状态、attempts 与时间；增加 `FrameworkRunnerReconciliationReference`，只从显式 JSON state／SQLite journal 读取 task/assignment/phase/status/reason，不读取 payload、lease、命令或结果体。保留 audit 仅列出 `unknown`／`drifted` cleanup task、未绑定 allocation 和 Runner unknown/drifted task；不授予重试、执行、补偿或清理权限。
+
+### TDD 与验证
+
+先加入 red model contract，旧实现 **1 failed（ImportError: FrameworkResourceAllocationRetentionReference）**；最小实现后，目标模型、真实隔离 PostgreSQL 行和 SQLite Runner journal/state 通过：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_resource_and_runner_retention_references_are_redacted -q --tb=short
+# 1 passed／6.19秒
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_resource_and_runner_retention_facts -q -rs --tb=short --basetemp=.codex-logs/h12-resource-retention
+# 1 passed／6.98秒／无 failure、error、skip
+```
+
+受影响回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-resource-retention-module
+# 80 passed，1 skipped／28.63秒；唯一 skip 为既有授权 RustFS
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_deployment_preflight.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-resource-retention-consumers
+# 28 passed／41.94秒／无 failure、error、skip
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 均通过；pip check 输出 No broken requirements found
+```
+
+审计正例验证了 failed cleanup → `unknown`、unbound allocation 保留、Runner `recovery_required`／未 ACK journal → `unknown`，以及 unknown／drifted ID 投影；序列化结果不含 `lease_token`、`lease_record`、`command`。本步不验证真实外部资源删除结果、Runner 与服务端快照的跨进程在线对账、保留期限、自动清理、生产停写或 E4 回滚；当前 inventory 只读取调用方显式提供的 state/journal 文件。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §423 → inventory 资源 cleanup/allocation 与 Runner reconciliation redacted facts、retention preservation IDs、真实 PG/SQLite 1项与80+1/28项受影响回归 → 红1、目标1绿、真实1绿、80绿/1 skip、28绿 → **未知资源／Runner 效果具备可检索保留身份，外部对账与部署清理仍待环境验收** → 待提交（本轮代码、测试、记录一起提交）。

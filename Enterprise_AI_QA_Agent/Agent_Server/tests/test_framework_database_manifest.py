@@ -226,6 +226,61 @@ async def test_retention_audit_reports_pending_approval_that_requires_preservati
 
 
 @pytest.mark.asyncio
+async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkResourceAllocationRetentionReference,
+        FrameworkResourceCleanupRetentionReference,
+        FrameworkRunnerReconciliationReference,
+    )
+
+    path, original = await manifest_files(tmp_path)
+    now = datetime.now(timezone.utc)
+    facts = original.database_inventory.model_copy(update={
+        "resource_cleanup_activity_captured": True,
+        "resource_cleanup_references": (
+            FrameworkResourceCleanupRetentionReference(task_id="cleanup-unknown", resource_id="resource",
+                resource_type="docker", allocation_id="allocation", status="failed",
+                reconciliation_status="unknown", attempts=1, updated_at=now),
+            FrameworkResourceCleanupRetentionReference(task_id="cleanup-drifted", resource_id="resource",
+                resource_type="docker", allocation_id="allocation", status="invalid",
+                reconciliation_status="drifted", attempts=1, updated_at=now),
+        ),
+        "resource_allocation_activity_captured": True,
+        "resource_allocation_references": (FrameworkResourceAllocationRetentionReference(
+            allocation_id="allocation", resource_id="resource", resource_type="docker", state="unbound",
+            created_at=now, bound_at=None),),
+        "runner_reconciliation_captured": True,
+        "runner_reconciliation_references": (
+            FrameworkRunnerReconciliationReference(source_kind="runner_journal", source_path="journal",
+                runner_id="runner", task_id="runner-unknown", assignment_id="assignment",
+                journal_phase="executing", status="unknown", reason_code="journal_unacknowledged"),
+            FrameworkRunnerReconciliationReference(source_kind="runner_journal", source_path="journal",
+                runner_id="runner", task_id="runner-drifted", assignment_id="assignment-2",
+                journal_phase="conflict", status="drifted", reason_code="journal_conflict"),
+        ),
+    })
+    inventory_path = tmp_path / "resource-retention-inventory.json"
+    inventory_sha = write_database_backup_inventory(inventory_path, facts)
+    payload = original.model_dump(mode="json")
+    payload.update(database_inventory=facts.model_dump(mode="json"),
+        database_inventory_file=inventory_path.name, database_inventory_sha256=inventory_sha)
+    manifest = FrameworkBackupManifest.model_validate(payload)
+    manifest_path = tmp_path / "resource-retention-manifest.json"
+    write_backup_manifest(manifest_path, manifest)
+
+    report = audit_backup_retention(manifest_path)
+
+    assert report.preservation_cleanup_task_ids == ("cleanup-drifted", "cleanup-unknown")
+    assert report.preservation_allocation_ids == ("allocation",)
+    assert report.preservation_runner_task_ids == ("runner-drifted", "runner-unknown")
+    assert report.resource_cleanup_reference_count == 2
+    assert report.resource_allocation_reference_count == 1
+    assert report.runner_reconciliation_reference_count == 2
+
+
+@pytest.mark.asyncio
 async def test_retention_audit_marks_legacy_inventory_without_task_activity_capture(tmp_path):
     from src.runtime.framework_backup_retention_audit import audit_backup_retention
 

@@ -29,11 +29,23 @@ class FrameworkBackupRetentionAudit(BaseModel):
     approval_activity_captured: bool = False
     approval_reference_count: int = Field(ge=0, strict=True)
     preservation_approval_ids: tuple[str, ...] = ()
+    resource_cleanup_activity_captured: bool = False
+    resource_cleanup_reference_count: int = Field(ge=0, strict=True)
+    preservation_cleanup_task_ids: tuple[str, ...] = ()
+    resource_allocation_activity_captured: bool = False
+    resource_allocation_reference_count: int = Field(ge=0, strict=True)
+    preservation_allocation_ids: tuple[str, ...] = ()
+    runner_reconciliation_captured: bool = False
+    runner_reconciliation_reference_count: int = Field(ge=0, strict=True)
+    preservation_runner_task_ids: tuple[str, ...] = ()
     unresolved_parent_ids: tuple[str, ...] = ()
     issues: tuple[Literal[
         "checkpoint_ancestor_unresolved", "full_inventory_unavailable",
         "task_activity_unavailable",
         "approval_activity_unavailable",
+        "resource_cleanup_activity_unavailable",
+        "resource_allocation_activity_unavailable",
+        "runner_reconciliation_unavailable",
     ], ...] = ()
 
 
@@ -58,6 +70,15 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         approval_activity_captured = False
         approval_count = 0
         preservation_approvals = ()
+        resource_cleanup_activity_captured = False
+        cleanup_count = 0
+        preservation_cleanup_tasks = ()
+        resource_allocation_activity_captured = False
+        allocation_count = 0
+        preservation_allocations = ()
+        runner_reconciliation_captured = False
+        runner_count = 0
+        preservation_runner_tasks = ()
         issues = ("full_inventory_unavailable",)
         scope = "selected_closure"
     else:
@@ -89,6 +110,27 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
             issue_values.append("task_activity_unavailable")
         if not approval_activity_captured:
             issue_values.append("approval_activity_unavailable")
+        resource_cleanup_activity_captured = inventory.resource_cleanup_activity_captured
+        cleanup_count = len(inventory.resource_cleanup_references)
+        preservation_cleanup_tasks = tuple(sorted({item.task_id for item in inventory.resource_cleanup_references
+            if item.reconciliation_status != "completed" or item.status in {"running", "failed"}}))
+        resource_allocation_activity_captured = inventory.resource_allocation_activity_captured
+        allocation_count = len(inventory.resource_allocation_references)
+        preservation_allocations = tuple(sorted({item.allocation_id for item in inventory.resource_allocation_references
+            if item.state == "unbound"}))
+        runner_reconciliation_captured = inventory.runner_reconciliation_captured
+        runner_count = len(inventory.runner_reconciliation_references)
+        preservation_runner_tasks = tuple(sorted({item.task_id for item in inventory.runner_reconciliation_references
+            if item.status in {"unknown", "drifted"}}))
+        # Older inventory files do not contain these fields. Only current
+        # captures with explicit absence evidence become incomplete here.
+        fields = inventory.model_fields_set
+        if "resource_cleanup_activity_captured" in fields and not resource_cleanup_activity_captured:
+            issue_values.append("resource_cleanup_activity_unavailable")
+        if "resource_allocation_activity_captured" in fields and not resource_allocation_activity_captured:
+            issue_values.append("resource_allocation_activity_unavailable")
+        if "runner_reconciliation_captured" in fields and not runner_reconciliation_captured:
+            issue_values.append("runner_reconciliation_unavailable")
         issues = tuple(issue_values)
         scope = "database_inventory"
     return FrameworkBackupRetentionAudit(
@@ -105,6 +147,15 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         approval_activity_captured=approval_activity_captured,
         approval_reference_count=approval_count,
         preservation_approval_ids=preservation_approvals,
+        resource_cleanup_activity_captured=resource_cleanup_activity_captured,
+        resource_cleanup_reference_count=cleanup_count,
+        preservation_cleanup_task_ids=preservation_cleanup_tasks,
+        resource_allocation_activity_captured=resource_allocation_activity_captured,
+        resource_allocation_reference_count=allocation_count,
+        preservation_allocation_ids=preservation_allocations,
+        runner_reconciliation_captured=runner_reconciliation_captured,
+        runner_reconciliation_reference_count=runner_count,
+        preservation_runner_task_ids=preservation_runner_tasks,
         unresolved_parent_ids=unresolved,
         issues=issues,
     )

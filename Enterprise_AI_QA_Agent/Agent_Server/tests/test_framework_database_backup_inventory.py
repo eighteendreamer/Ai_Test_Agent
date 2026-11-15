@@ -180,6 +180,59 @@ async def test_database_inventory_captures_framework_task_retention_facts_withou
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_captures_resource_and_runner_retention_facts(inventory_harness, tmp_path):
+    from src.application.compatibility.runner_journal import RunnerJournal
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    h = inventory_harness.h
+    cleanup_table = "agent_test_cleanup_inventory_" + uuid4().hex[:12]
+    allocation_table = "agent_test_allocation_inventory_" + uuid4().hex[:12]
+    h.settings.database.postgres_resource_cleanup_table = cleanup_table
+    h.settings.database.postgres_resource_allocation_table = allocation_table
+    now = datetime.now(timezone.utc)
+    state_path = tmp_path / "runner-state.json"
+    journal_path = tmp_path / "runner-journal.sqlite3"
+    state_path.write_text(json.dumps({"schema_version": 1, "tasks": [{
+        "task_id": "state-recovery", "status": "recovery_required",
+        "assigned_runner_id": "runner-state", "metadata": {"assignment_id": "assignment-state"},
+    }], "artifacts": []}), encoding="utf-8")
+    journal = RunnerJournal(journal_path, base_url="http://runner", runner_id="runner-journal")
+    try:
+        journal.enqueue([{
+            "task_id": "journal-unknown", "dispatch_id": "dispatch", "plan_id": "plan",
+            "environment_id": "env", "metadata": {"assignment_id": "assignment-journal"},
+        }])
+    finally:
+        journal.close()
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("CREATE TABLE {} (task_id TEXT PRIMARY KEY, record JSONB NOT NULL, status TEXT NOT NULL, worker_id TEXT NOT NULL, attempts INTEGER NOT NULL, error_type TEXT, updated_at TIMESTAMPTZ NOT NULL, completed_at TIMESTAMPTZ)").format(sql.Identifier(cleanup_table)))
+            cur.execute(sql.SQL("CREATE TABLE {} (allocation_id TEXT PRIMARY KEY, lease_namespace TEXT NOT NULL, lease_record JSONB NOT NULL, container_name TEXT NOT NULL, container_id TEXT, created_at TIMESTAMPTZ NOT NULL, bound_at TIMESTAMPTZ)").format(sql.Identifier(allocation_table)))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s::jsonb,'failed','worker',2,'Timeout',%s,NULL)").format(sql.Identifier(cleanup_table)),
+                ("cleanup-unknown", json.dumps({"resource_id": "resource-1", "resource_type": "docker",
+                    "external_resource_id": "container-1", "allocation_id": "allocation-1",
+                    "lease_token": "private", "command": "private"}), now))
+            cur.execute(sql.SQL("INSERT INTO {} VALUES (%s,%s,%s::jsonb,%s,NULL,%s,NULL)").format(sql.Identifier(allocation_table)),
+                ("allocation-1", "namespace", json.dumps({"resource_id": "resource-1", "resource_type": "docker",
+                    "external_resource_id": "container-1", "lease_token": "private"}), "container-name", now))
+        result = await capture_database_backup_inventory(h.settings, runner_state_paths=(state_path,), runner_journal_paths=(journal_path,))
+        cleanup = {item.task_id: item for item in result.resource_cleanup_references}
+        allocations = {item.allocation_id: item for item in result.resource_allocation_references}
+        assert result.resource_cleanup_activity_captured and result.resource_allocation_activity_captured
+        assert cleanup["cleanup-unknown"].reconciliation_status == "unknown"
+        assert allocations["allocation-1"].state == "unbound"
+        assert {item.task_id for item in result.runner_reconciliation_references} == {
+            "state-recovery", "journal-unknown"}
+        assert all(item.status == "unknown" for item in result.runner_reconciliation_references)
+        serialized = result.model_dump_json()
+        assert "lease_token" not in serialized and "command" not in serialized
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(cleanup_table)))
+            cur.execute(sql.SQL("DROP TABLE IF EXISTS {} CASCADE").format(sql.Identifier(allocation_table)))
+
+
+@pytest.mark.asyncio
 async def test_database_inventory_captures_current_and_historical_api_document_assets(inventory_harness):
     from src.schemas.api_docs import ApiDocRecord, ApiDocVersionRecord, ApiDocumentAsset
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
@@ -661,6 +714,47 @@ def test_runner_rustfs_reference_without_digest_cannot_be_projected_for_restore(
         generation_object_references=(), runner_artifact_references=(reference,), tool_artifact_references=())
     with pytest.raises(ValueError, match="restorable digest or size"):
         backup_object_references(inventory)
+
+
+def test_resource_and_runner_retention_references_are_redacted():
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkResourceAllocationRetentionReference,
+        FrameworkResourceCleanupRetentionReference,
+        FrameworkRunnerReconciliationReference,
+    )
+
+    cleanup = FrameworkResourceCleanupRetentionReference(
+        task_id="cleanup-task",
+        resource_id="resource-1",
+        resource_type="docker",
+        allocation_id="allocation-1",
+        status="failed",
+        reconciliation_status="unknown",
+        attempts=1,
+        updated_at=datetime.now(timezone.utc),
+    )
+    allocation = FrameworkResourceAllocationRetentionReference(
+        allocation_id="allocation-1",
+        resource_id="resource-1",
+        resource_type="docker",
+        state="unbound",
+        created_at=datetime.now(timezone.utc),
+        bound_at=None,
+    )
+    runner = FrameworkRunnerReconciliationReference(
+        source_kind="runner_journal",
+        source_path="runner.sqlite3",
+        runner_id="runner-1",
+        task_id="runner-task",
+        assignment_id="assignment-1",
+        journal_phase="executing",
+        status="unknown",
+        reason_code="journal_unacknowledged",
+    )
+    serialized = json.dumps([cleanup.model_dump(mode="json"), allocation.model_dump(mode="json"), runner.model_dump(mode="json")])
+    assert "lease_token" not in serialized
+    assert "lease_record" not in serialized
+    assert "command" not in serialized
 
 
 @pytest.mark.asyncio

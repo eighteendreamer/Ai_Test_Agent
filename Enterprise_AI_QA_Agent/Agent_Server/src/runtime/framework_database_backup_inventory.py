@@ -51,6 +51,12 @@ def _approval_activity_captured(table_presence: Mapping[str, bool]) -> bool:
     return bool(table_presence.get("approval", False))
 
 
+def _resource_activity_captured(table_presence: Mapping[str, bool], label: str) -> bool:
+    """Only claim resource coverage when the corresponding table was observed."""
+
+    return bool(table_presence.get(label, False))
+
+
 class FrameworkCheckpointBlobInventory(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     channel: str
@@ -312,6 +318,105 @@ def capture_runner_artifact_references(
     return _dedupe_runner_artifact_references(references)
 
 
+_RUNNER_JOURNAL_PHASES = {
+    "queued", "executing", "executed", "uploading", "uploading_idempotent",
+    "report_ready", "review", "conflict",
+}
+
+
+def _runner_state_retention_references(path: Path) -> tuple[FrameworkRunnerReconciliationReference, ...]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        LOGGER.error("framework_runner_state_reconciliation_read_failed", extra={"error_type": type(exc).__name__})
+        raise BackupClosureError("Runner state reconciliation file could not be read safely") from None
+    if not isinstance(raw, Mapping) or raw.get("schema_version", 1) != 1:
+        raise BackupClosureError("Unsupported Runner state reconciliation schema")
+    references = []
+    for task in _runner_artifact_candidates(raw.get("tasks")):
+        task_id = str(task.get("task_id") or "").strip()
+        if not task_id:
+            raise BackupClosureError("Runner state task is missing task_id")
+        metadata = task.get("metadata") if isinstance(task.get("metadata"), Mapping) else {}
+        assignment = metadata.get("assignment_id")
+        assignment_id = str(assignment).strip() if assignment else None
+        runner = task.get("assigned_runner_id")
+        runner_id = str(runner).strip() if runner else None
+        server_status = str(task.get("status") or "").strip().lower()
+        if server_status in {"completed", "failed", "cancelled"}:
+            status, reason = "completed", "server_terminal"
+        elif server_status in {"queued", "assigned", "running", "recovery_required", "unknown",
+                               "unknown_effect", "reconciliation_required"}:
+            status, reason = "unknown", "server_non_terminal"
+        else:
+            status, reason = "drifted", "server_status_invalid"
+        references.append(FrameworkRunnerReconciliationReference(
+            source_kind="server_state", source_path=str(path), runner_id=runner_id,
+            task_id=task_id, assignment_id=assignment_id, server_status=server_status or None,
+            status=status, reason_code=reason))
+    return tuple(references)
+
+
+def _runner_journal_retention_references(path: Path) -> tuple[FrameworkRunnerReconciliationReference, ...]:
+    if not path.is_file():
+        raise BackupClosureError("Runner journal reconciliation file does not exist")
+    database = None
+    try:
+        database = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True)
+        database.row_factory = sqlite3.Row
+        database.execute("PRAGMA query_only = ON")
+        identity_row = database.execute("SELECT value FROM identity LIMIT 1").fetchone()
+        identity = json.loads(identity_row["value"]) if identity_row else []
+        runner_id = str(identity[2]) if isinstance(identity, list) and len(identity) >= 3 and identity[2] else None
+        rows = database.execute("SELECT assignment,task,phase FROM entries ORDER BY rowid").fetchall()
+    except (OSError, sqlite3.Error, TypeError, ValueError, json.JSONDecodeError) as exc:
+        LOGGER.error("framework_runner_journal_reconciliation_read_failed", extra={"error_type": type(exc).__name__})
+        raise BackupClosureError("Runner journal reconciliation file could not be read safely") from None
+    finally:
+        if database is not None:
+            database.close()
+    references = []
+    for row in rows:
+        try:
+            task = json.loads(row["task"])
+        except (TypeError, ValueError, json.JSONDecodeError):
+            raise BackupClosureError("Runner journal task cannot be decoded safely") from None
+        if not isinstance(task, Mapping):
+            raise BackupClosureError("Runner journal task must be an object")
+        task_id = str(task.get("task_id") or "").strip()
+        metadata = task.get("metadata") if isinstance(task.get("metadata"), Mapping) else {}
+        assignment = metadata.get("assignment_id")
+        assignment_id = str(assignment).strip() if assignment else None
+        phase = str(row["phase"] or "").strip()
+        if not task_id or not assignment_id or assignment_id != str(row["assignment"]):
+            status, reason = "drifted", "journal_identity_drift"
+        elif phase == "conflict":
+            status, reason = "drifted", "journal_conflict"
+        elif phase not in _RUNNER_JOURNAL_PHASES:
+            status, reason = "drifted", "journal_phase_invalid"
+        else:
+            status, reason = "unknown", "journal_unacknowledged"
+        if not task_id:
+            raise BackupClosureError("Runner journal task is missing task_id")
+        references.append(FrameworkRunnerReconciliationReference(
+            source_kind="runner_journal", source_path=str(path), runner_id=runner_id,
+            task_id=task_id, assignment_id=assignment_id, journal_phase=phase or None,
+            status=status, reason_code=reason))
+    return tuple(references)
+
+
+def capture_runner_reconciliation_references(
+    *, state_paths: Sequence[str | Path] = (), journal_paths: Sequence[str | Path] = (),
+) -> tuple[FrameworkRunnerReconciliationReference, ...]:
+    """Read Runner identities/statuses without exporting private state bodies."""
+    references = [item for value in state_paths
+        for item in _runner_state_retention_references(Path(value).expanduser().resolve())]
+    references.extend(item for value in journal_paths
+        for item in _runner_journal_retention_references(Path(value).expanduser().resolve()))
+    return tuple(sorted(references, key=lambda item: (
+        item.source_kind, item.source_path, item.task_id, item.assignment_id or "")))
+
+
 class FrameworkGenerationObjectReference(BaseModel):
     """Durable case-generation object identity without generation response bodies."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -386,6 +491,53 @@ class FrameworkApprovalRetentionReference(BaseModel):
     resolved_at: datetime | None = None
 
 
+class FrameworkResourceCleanupRetentionReference(BaseModel):
+    """Redacted cleanup receipt facts needed to retain uncertain effects."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    task_id: str = Field(min_length=1)
+    resource_id: str | None = Field(default=None, min_length=1)
+    resource_type: str | None = Field(default=None, min_length=1)
+    external_resource_id: str | None = Field(default=None, min_length=1)
+    allocation_id: str | None = Field(default=None, min_length=1)
+    status: str = Field(min_length=1)
+    reconciliation_status: Literal["completed", "unknown", "drifted"]
+    attempts: int = Field(ge=0, strict=True)
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class FrameworkResourceAllocationRetentionReference(BaseModel):
+    """Redacted allocation intent facts; lease payloads are never exported."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    allocation_id: str = Field(min_length=1)
+    resource_id: str | None = Field(default=None, min_length=1)
+    resource_type: str | None = Field(default=None, min_length=1)
+    external_resource_id: str | None = Field(default=None, min_length=1)
+    state: Literal["unbound", "bound"]
+    created_at: datetime
+    bound_at: datetime | None = None
+
+
+class FrameworkRunnerReconciliationReference(BaseModel):
+    """Runner task identity/status without journal or result payload bodies."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_kind: Literal["server_state", "runner_journal"]
+    source_path: str = Field(min_length=1)
+    runner_id: str | None = Field(default=None, min_length=1)
+    task_id: str = Field(min_length=1)
+    assignment_id: str | None = Field(default=None, min_length=1)
+    journal_phase: str | None = Field(default=None, min_length=1)
+    server_status: str | None = Field(default=None, min_length=1)
+    status: Literal["completed", "unknown", "drifted"]
+    reason_code: str = Field(min_length=1)
+
+
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -420,6 +572,15 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     approval_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
     approval_references: tuple[FrameworkApprovalRetentionReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
+    resource_cleanup_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
+    resource_cleanup_references: tuple[FrameworkResourceCleanupRetentionReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
+    resource_allocation_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
+    resource_allocation_references: tuple[FrameworkResourceAllocationRetentionReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
+    runner_reconciliation_captured: bool = Field(default=False, exclude_if=lambda value: not value)
+    runner_reconciliation_references: tuple[FrameworkRunnerReconciliationReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_snapshot_provenance(self):
@@ -440,6 +601,8 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         "approval": _table_name(db.postgres_approval_table),
         "approval_interrupt": _table_name(db.postgres_agent_task_table + "_interrupt"),
         "approval_decision": _table_name(db.postgres_agent_task_table + "_decision"),
+        "resource_cleanup": _table_name(db.postgres_resource_cleanup_table),
+        "resource_allocation": _table_name(db.postgres_resource_allocation_table),
         "runtime_binding": _table_name(runtime_owner_table(settings)),
         "model_call": _table_name(db.postgres_agent_task_table + "_model_call"),
         "model_upload": _table_name(db.postgres_agent_task_table + "_model_upload"),
@@ -469,6 +632,8 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     sessions, bindings = (), []
     task_references = []
     approval_references = []
+    resource_cleanup_references = []
+    resource_allocation_references = []
     if presence["session"]:
         cur.execute(sql.SQL("SELECT id FROM {} ORDER BY id").format(sql.Identifier(tables["session"])))
         sessions = tuple(str(row["id"]) for row in cur.fetchall())
@@ -518,6 +683,40 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
             status=str(row["status"]), journal_state=row["journal_state"], created_at=row["created_at"],
             resolved_at=row["resolved_at"],
         ) for row in cur.fetchall())
+    if presence["resource_cleanup"]:
+        cur.execute(sql.SQL(
+            "SELECT task_id,status,attempts,updated_at,completed_at,"
+            "record->>'resource_id' AS resource_id,record->>'resource_type' AS resource_type,"
+            "record->>'external_resource_id' AS external_resource_id,record->>'allocation_id' AS allocation_id "
+            "FROM {} ORDER BY task_id"
+        ).format(sql.Identifier(tables["resource_cleanup"])))
+        for row in cur.fetchall():
+            raw_status = str(row["status"] or "")
+            reconciliation_status = (
+                "completed" if raw_status in {"completed", "skipped"} else
+                "unknown" if raw_status in {"running", "failed"} else "drifted"
+            )
+            resource_cleanup_references.append(FrameworkResourceCleanupRetentionReference(
+                task_id=str(row["task_id"]), resource_id=row["resource_id"],
+                resource_type=row["resource_type"], external_resource_id=row["external_resource_id"],
+                allocation_id=row["allocation_id"], status=raw_status,
+                reconciliation_status=reconciliation_status, attempts=row["attempts"],
+                updated_at=row["updated_at"], completed_at=row["completed_at"],
+            ))
+    if presence["resource_allocation"]:
+        cur.execute(sql.SQL(
+            "SELECT allocation_id,created_at,bound_at,container_id,"
+            "lease_record->>'resource_id' AS resource_id,lease_record->>'resource_type' AS resource_type,"
+            "lease_record->>'external_resource_id' AS external_resource_id "
+            "FROM {} ORDER BY allocation_id"
+        ).format(sql.Identifier(tables["resource_allocation"])))
+        for row in cur.fetchall():
+            resource_allocation_references.append(FrameworkResourceAllocationRetentionReference(
+                allocation_id=str(row["allocation_id"]), resource_id=row["resource_id"],
+                resource_type=row["resource_type"], external_resource_id=row["external_resource_id"],
+                state="bound" if row["container_id"] else "unbound",
+                created_at=row["created_at"], bound_at=row["bound_at"],
+            ))
     # Keep ledger references even if their registration is absent. The
     # inventory records facts, never silently drops unresolved sources.
     model_binding_ids = {binding.binding_id for binding in bindings}
@@ -741,7 +940,14 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts),
         task_activity_captured=_task_activity_captured(presence), task_references=tuple(task_references),
         approval_activity_captured=_approval_activity_captured(presence),
-        approval_references=tuple(approval_references))
+        approval_references=tuple(approval_references),
+        resource_cleanup_activity_captured=_resource_activity_captured(presence, "resource_cleanup"),
+        resource_cleanup_references=tuple(resource_cleanup_references),
+        resource_allocation_activity_captured=_resource_activity_captured(presence, "resource_allocation"),
+        resource_allocation_references=tuple(resource_allocation_references),
+        runner_reconciliation_captured=bool(runner_state_paths or runner_journal_paths),
+        runner_reconciliation_references=capture_runner_reconciliation_references(
+            state_paths=runner_state_paths, journal_paths=runner_journal_paths))
     inventory = inventory.model_copy(update={
         "api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id)),
         "document_operation_references": tuple(sorted(operation_objects.values(), key=lambda item: (
