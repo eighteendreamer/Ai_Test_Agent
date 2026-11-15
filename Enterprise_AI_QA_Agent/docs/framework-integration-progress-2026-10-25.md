@@ -18530,4 +18530,4 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 
 `compileall -q src tests`、`pip check`、`git diff --check` 通过。当前证据证明 task retention facts 能在真实 inventory 中采集并脱敏，待保留 task 可被审计列出；不证明 task 状态之外的外部未知效果已查询、不执行清理、不提供保留期限或生产控制面权限。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §420 → inventory task reference 模型/只读采集、retention preservation task 报告、脱敏正反例、真实 PG/Redis 2项与101项受影响回归 → 红1、5项局部绿、2真实绿、101绿/1 skip → **待审批/运行中/恢复任务的保留身份具备可审计材料，外部效果与部署清理仍待验收** → commit 待本轮提交。
+映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §420 → inventory task reference 模型/只读采集、retention preservation task 报告、脱敏正反例、真实 PG/Redis 2项与101项受影响回归 → 红1、5项局部绿、2真实绿、101绿/1 skip → **待审批/运行中/恢复任务的保留身份具备可审计材料，外部效果与部署清理仍待验收** → commit `bd36086e4`。
