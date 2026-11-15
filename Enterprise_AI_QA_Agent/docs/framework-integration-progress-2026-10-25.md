@@ -16583,3 +16583,9 @@ $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='e09812135a097e18c1272b9d41b3cd2e836f7aab1
 证据等级／剩余出口：本轮是官方框架＋真实本地PG/MySQL/Redis/RustFS＋独立恢复CLI/只读进程；模型和领域工具handler为替身，后续dispatcher在pytest进程内，没有正式API/独立业务Worker。对象仅一项ToolArtifact，无模型ledger对象；模型引用由§358物理ZIP负例及既有closure消费者验证，不能混为本真实样本。部署级全部生产者停写、完整所有绑定/领域/Redis资源闭包、共同备份编排、保留期、正式RunItem使用新manifest入口和E4仍待；P0短租约根因也未因本次通过关闭。参考原PG/MySQL/Queue/Artifact成熟端口与本地课程“Agent轨迹与协议鲁棒性”的结果＋轨迹／重复动作要求，本项目采用全原件＋调用次数＋终态重投断言，不复制新恢复调度层。
 
 映射：v4 C／F、H12／§14.3 → §359 → restore CLI显式native客户端选择、CLI参数测试、真实四介质/原审批测试、运维及质量契约 → CLI红3/绿3、实际新进程恢复绿1、最终11模块84绿及限界清理 → 当前草稿待精确提交；H12和全系统goal仍active，整体剩余仍粗估4–8周有效开发与验收，外部环境/授权等待另计。
+
+### §359 提交与最终状态
+
+六份相关文件已提交 `3b4ddf05d`（`【feat】接通四介质 manifest 原生恢复验收`），含新CLI参数、参数测试、显式force-add的live测试、两份契约及本记录。提交前对暂存内容与工作区统一LF后逐字节核验一致，XML解析确认84 tests／0 failures／0 errors／0 skipped；提交后以HEAD blob继续核对实测源码，不为取得“提交后绿”重复相同回归。上一子步 `3ce617094` 已独立提交对象引用修复，两个实现commit不含用户v3草稿/私有归档或日志，不推送/建PR。最终工作区仅剩原v3修改及私有 `.codex-logs/`。
+
+下一出口是让正式API/独立Worker的既有四介质恢复边界实际消费新manifest入口，再处理全范围停写/备份编排、引用发现与保留策略；本节不把pytest内dispatcher、一个ToolArtifact或测试唯一生产者冻结当成这些出口。P0短租约分类失败仍未复现/定根因；完整v4目标继续active。
