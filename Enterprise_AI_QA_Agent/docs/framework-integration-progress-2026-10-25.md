@@ -17649,3 +17649,79 @@ writer补齐后的同一13模块`.codex-logs/h12-local-identity-final.xml`：**1
 `【fix】按冻结原路径恢复本地附件供下载消费`，可由本节git history唯一定位；交付报告给出实际commit id。
 原v3草稿/私有日志不暂存，不推送/建PR。P0原现场首因、共同停写/目标映射/保留期、完整资产闭包、双制品E4及完整v4继续active；
 本子步不关闭全系统目标，项目剩余时间仍为前述4–8周有效开发/验收的粗估。
+
+## 393. H12／v4 §14.3、C/F：本地附件进入正式API／独立Worker共同恢复演练（2026-11-15）
+
+上一轮§392已实际提交`14eaccd78`，本轮起始工作区只有原v3草稿与私有日志，上一轮属于实际进展。
+本节继续检验当前源码，保留完整v4目标。审阅发现§392的下载消费是进程内ASGI，而现有正式
+`mysql_redis_database_restore`虽已使用独立API/Worker、同快照PG inventory/dump和统一恢复CLI，
+其测试辅助层尚未归档inventory发现的本地附件。没有据§392的196绿宣称正式进程边界通过。
+
+### 范围、参考与真实TDD
+
+参考位置 → 问题 → 采用方式：原`tests/framework_manifest_trial.py`的已退出子进程清单/UUID空目标生命周期、
+§392的共享inventory object writer/local writer/manifest消费、正式sessions下载 → fixture只有对象包没有本地ZIP →
+沿同一正式恢复参数新增历史附件，使用真实`PostgresToolJobStore`保存独立历史Job和artifact行，原API先HTTP下载原二进制；
+停掉本次API/Worker后，从同快照inventory选择present本地引用调用原writer，绑定同一v2 manifest并显式传原根目录。
+辅助层只移除本测试directory与artifact root双重范围内、摘要匹配的文件。恢复后新API按原PG path下载，再由原独立Worker继续审批。
+新增历史Job没有本次Run身份、不执行模型/工具；不把夹具资产当成领域Runner实际生成的结果。
+
+本地课程`Agent轨迹与协议鲁棒性.html`的系统半成功/轨迹/重复执行与§392真实失败 → 必须验证独立消费者而非created计数 →
+保留原native messages、源/目标表摘要、PEL、模型/工具次数、唯一Result和终态重放断言，只增加附件可用性断言。
+没有新增产品恢复分支、调度层、生产路由、权限、租约参数或依赖；本节变更范围为测试辅助层、正式测试、两份契约和记录。
+
+1. `.codex-logs/h12-formal-local-red.xml` **1 failed／357.64秒**：原API已HTTP返回附件原字节，正式两审批及真实PG/MySQL/Redis
+   归档已执行；原helper在构造v2 manifest时报`Manifest requires a local file archive for present inventory files`。
+   失败在删除测试源资产和创建/写入恢复目标前，不能算完整恢复通过。
+2. 补齐local ZIP/manifest/CLI后，改用共享`backup_database_inventory_objects`替代helper自组writer。
+   `.codex-logs/h12-formal-local-green.xml` **1 failed／292.57秒**：共享完整性门正确拒绝`Database object is outside the configured backup bucket set`。
+   真实inventory显示模型引用在本次`formal-<UUID>`桶、API文档引用在`upload-safe`；原helper自组对象列表未消费该显式白名单门。
+   此失败不是供应商或审批异常，未忽略文档引用、扩大默认白名单或绕回旧writer。
+3. 参考现有`test_real_api_inventory_cli_round_trip_across_explicit_upload_bucket`及维护CLI的重复`--bucket` →
+   调用方通过helper显式`object_buckets`提供本次模型桶与配置upload-safe桶；未提供时保留原primary默认。
+   同一正式参数继续运行，原件`.codex-logs/h12-formal-local-final.xml`，结果后续追加；两个源码/测试文件原字节SHA已冻结在
+   `.codex-logs/h12-formal-local-source-hashes.json`。
+
+### 当前命令与后续验收出口
+
+仍只使用本机已运行bigdata-major完整容器ID（同§391）中的原生PG/MySQL客户端，没有启停任何共享服务。
+设置`RUN_LIVE_EXECUTION_CLI_TESTS/RUN_LIVE_POSTGRES_TESTS/RUN_LIVE_REDIS_TESTS/RUN_LIVE_MYSQL_BACKUP_TESTS/RUN_LIVE_RUSTFS_TESTS=1`，
+`DATABASE__REDIS_URL`与`QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2`、`QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000`，执行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-formal-local-final --junitxml=.codex-logs/h12-formal-local-final.xml
+```
+
+最终需核对当前独立API HTTP下载、独立恢复CLI、后继审批与终态重投、实际退出和精确资源清理；不能以阶段文件或观察超时判定完成/停止。
+模型与业务HTTP为loopback受控端口，SDK/服务/API/领域API Runner/Worker为真实实现；不代表真实供应商或全部领域Runner。
+该停写证据仅覆盖本次owned进程集合，不证明部署级全部生产者停写。P0原三秒租约现场首因、完整共享资源/资产闭包、目标映射/保留期、
+双独立安装制品E4和完整A/B/C/D/E/F仍待，goal保持active；整体仍粗估4–8周有效开发/验收，外部环境及授权等待另计。
+
+#### 393.1 最终独立进程证据、回归与提交范围
+
+当前两个测试文件原字节SHA与冻结清单一致，`.codex-logs/h12-formal-local-final.xml`实际 **1 passed／583.59秒／exit0，无skip/error/deselect**。
+独立恢复CLI退出0，PG/MySQL原生恢复、本地created1、对象created13、Redis created3/absent12/expired0；
+源/目标PG全部表摘要、5张MySQL配置表、原native checkpoint/messages、Run/RunItem/Task/Attempt、Session原持久字段、
+Redis DUMP/绝对到期与原PEL身份均通过既有严格比较。新API真实HTTP返回原附件27字节，PG原path不变；
+后继独立Agent v2 Worker继续第三审批并产生唯一passed结果，受控模型请求仍5次，业务POST/GET/DELETE各一次。
+原任务与TestRun终态重投的新增模型/工具效果均0；本节没有把模型loopback或历史夹具文件当作真实供应商/全部领域Runner质量证明。
+
+当前10个维护/下载消费者模块，Agent_Server执行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_manifest_trial.py tests/test_framework_local_file_backup.py tests/test_framework_file_restore_logging.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_xlsx_artifact_download.py -q -rs --tb=short --basetemp=.codex-logs/h12-formal-local-consumers --junitxml=.codex-logs/h12-formal-local-consumers.xml
+# 83 passed，23.03秒，exit0；无skip/error/deselect，1条既有Starlette/anyio弃用warning
+```
+
+这83项与正式1项是两次独立运行，不合并伪称一次全系统绿色；其它6个正式参数、全后端/前端与真实安全/性能/供应商目标本步未跑。
+`compileall -q src tests`、`pip check`（No broken requirements found）、diff-check实际通过；ruff/mypy未安装未运行，未新增依赖。
+
+只读审计`.codex-logs/h12-formal-local-audit.json`确认：2个源/目标PG库不存在，5张源MySQL UUID配置表不存在，目标MySQL由fixture
+确认无连接后drop且再次查询为空；15个manifest声明Redis键均不存在、17个原/最终登记对象URI均不存在，恢复本地文件SHA/大小相等。
+没有扫描或删除未知资源。正式API/Worker及恢复子进程由本次Processes退出，未关闭其它应用；两次失败的原证据留存，未覆盖。
+
+映射：v4 H12／§14.3、C/F → §393 → 正式manifest helper复用inventory/local writer、显式双桶、历史附件与原/新API HTTP消费及原审批/
+终态重投、两份契约 → 真实红1、白名单红1、正式最终1绿、维护83绿及精确资源/字节审计 → **本地附件进入正式独立API/Worker恢复演练已验证**。
+拟仅提交本节与上述两测试/两契约共5文件，标题`【test】验证本地附件随正式审批跨进程恢复`，交付给出commit id；
+产品src相对起始HEAD未变，没有据测试改动宣称新生产能力。原v3和私有日志不提交、不推送、不建PR。
+下一出口继续部署生产者/资源边界和P0可分类现场；本节不关闭共同停写、完整引用/保留期、E4或完整v4，goal继续active。

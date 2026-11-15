@@ -217,6 +217,13 @@ PG/MySQL/Redis/模型对象包，随后新API和独立Worker继续原RunItem审�
 pytest内dispatcher。辅助上下文复用原UUID空目标和清理约定，在本轮进程全部退出后才
 捕获/备份，退出时先关闭本轮消费者、核源数据库未变，再清理已无连接的自有目标。
 该停写事实仅约束测试进程集合，不能用作生产全部API、后台worker或外部writer的停写证明。
+
+§393将历史本地ToolArtifact纳入同一正式演练：原API先下载原附件，停止本轮进程后，
+database inventory、本地ZIP与对象归档共同进入v2 manifest；辅助层调用共享inventory
+对象writer，调用方显式指定模型桶与upload-safe桶。仅测试目录内的冻结源文件被移除，
+恢复CLI仍使用已有`--local-file-destination-root`。新独立API按恢复PG原path返回原字节，
+独立Agent Worker随后继续原审批，不能因备份恢复重放模型或原工具效果。
+该扩展是测试协调及真实消费验收，产品恢复器、路由开关、租约和执行权限没有新增规则。
 完整验收结果与限制见实施记录§360，未通过项仍按原发布门关闭。
 
 ### 数据库范围的引用事实清单（§364）

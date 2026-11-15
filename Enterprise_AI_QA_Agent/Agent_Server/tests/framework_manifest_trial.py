@@ -24,9 +24,11 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.sqlalchemy_runtime import mysql_engine, mysql_raw_connection, postgres_engine
 from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
 from src.runtime.framework_consistent_backup import write_backup_closure, backup_object_references, backup_external_object_uris
-from src.runtime.framework_database_backup_inventory import backup_postgres_recovery_point, write_database_backup_inventory
+from src.runtime.framework_database_backup_inventory import (
+    backup_postgres_recovery_point, write_database_backup_inventory, backup_database_inventory_objects,
+)
+from src.runtime.framework_local_file_backup import backup_local_files
 from src.runtime.framework_mysql_backup import backup_mysql_tables
-from src.runtime.framework_object_backup import backup_framework_objects
 from src.runtime.framework_redis_backup import backup_redis_keys
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 from tests.framework_backup_trial import mysql_table_hashes
@@ -36,7 +38,7 @@ from tests.test_framework_postgres_backup import database_rows
 
 @asynccontextmanager
 async def restored_formal_manifest(settings, processes, directory: Path, *, producer_task_id,
-    session_id, commands, mysql_tools, tables, redis_keys, objects, object_references):
+    session_id, commands, mysql_tools, tables, redis_keys, objects, object_references, object_buckets=None):
     assert all(child.poll() is not None for child, *_ in processes.children), "Stop owned producers before manifest backup"
     assert redis_keys and len(redis_keys) == len(set(redis_keys)) and all(
         key.startswith("qa:test:") or key == f"qa:session:{session_id}:events" for key in redis_keys
@@ -76,6 +78,12 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             dump_command=commands[0])
         assert closure.schema_version == 5
         assert closure.postgres_snapshot_id == database_inventory.postgres_snapshot_id == pg_reference.snapshot_id
+        local_files = tuple(item for item in database_inventory.local_file_references if item.status == "present")
+        local_root = Path(source.storage.artifact_root_dir).resolve()
+        # Deletion below belongs exclusively to this stopped UUID test. The
+        # operator restore API itself never deletes/rebases source files.
+        assert not local_files or all(directory.resolve() in Path(item.path).resolve().parents
+            and local_root in Path(item.path).resolve().parents for item in local_files), "Formal local files must be test-owned"
         inventory_sha = write_database_backup_inventory(directory / "database-inventory.json", database_inventory)
         object_references = dict(object_references)
         for _, item in backup_object_references(database_inventory):
@@ -91,13 +99,17 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         before_dump = {key: await probe.dump(key) for key in redis_keys}
         before_expiry = {key: await probe.pexpiretime(key) for key in redis_keys}
         redis_reference = await backup_redis_keys(probe, redis_keys, directory / "redis.zip")
-        object_reference = await backup_framework_objects(objects, object_references.values(), directory / "objects.zip")
+        object_reference = await backup_database_inventory_objects(objects, database_inventory,
+            directory / "objects.zip", bucket_names=object_buckets or (source.storage.rustfs_bucket,))
+        local_reference = await backup_local_files(local_files, directory / "local.zip") if local_files else None
+        local_fields = ({"local_file_archive": local_reference, "local_file_archive_file": "local.zip"}
+            if local_reference is not None else {})
         manifest = FrameworkBackupManifest(schema_version=2, manifest_id=uuid4().hex, captured_at=datetime.now(timezone.utc),
             postgres=pg_reference, mysql=mysql_reference, redis=redis_reference, closure=closure,
             closure_file="closure.json", closure_sha256=closure_sha,
             object_archive=object_reference, object_archive_file="objects.zip",
             database_inventory=database_inventory, database_inventory_file="database-inventory.json",
-            database_inventory_sha256=inventory_sha)
+            database_inventory_sha256=inventory_sha, **local_fields)
         manifest_path = directory / "manifest.json"
         write_backup_manifest(manifest_path, manifest)
         assert verify_backup_manifest(manifest_path).model_dump(mode="json") == manifest.model_dump(mode="json")
@@ -117,12 +129,19 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         assert not await probe.exists(*redis_keys)
         for uri in object_references:
             await objects.delete_object_uri(uri)
+        for item in local_files:
+            path = Path(item.path)
+            assert hashlib.sha256(path.read_bytes()).hexdigest() == item.sha256
+            path.unlink()
+            assert not path.exists()
 
         processes.env = child_environment(target)
         args = ["-m", "src.cli.framework_backup_restore", "--manifest", str(manifest_path),
             "--postgres-database", pg_name, "--mysql-database", mysql_name,
             "--mysql-client-options", mysql_tools[2], "--redis-database",
             str(probe.connection_pool.connection_kwargs.get("db", 0))]
+        if local_reference is not None:
+            args += ["--local-file-destination-root", str(local_root)]
         for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
             ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
             if os.getenv(variable):
@@ -134,6 +153,11 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         assert outcome["stages"]["redis"] == {"created": sum(value is not None for value in before_dump.values()),
             "expired": 0, "absent": sum(value is None for value in before_dump.values())}
         assert outcome["stages"]["objects"] == {"created": len(object_references), "existing": 0}
+        if local_reference is not None:
+            assert outcome["stages"]["local_files"] == {"created": len(local_files), "existing": 0}
+            for item in local_files:
+                content = Path(item.path).read_bytes()
+                assert (hashlib.sha256(content).hexdigest(), len(content)) == (item.sha256, item.size_bytes)
         after = await asyncio.to_thread(database_rows, target)
         mysql_after = await asyncio.to_thread(mysql_table_hashes, target, tables)
         assert after == before and mysql_after == mysql_before
@@ -151,6 +175,10 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             mysql_restore={"original_tables": mysql_before, "restored_tables": mysql_after},
             redis_restore=outcome["stages"]["redis"], object_restore=outcome["stages"]["objects"],
             object_archive=object_reference.model_dump(mode="json"))
+        if local_reference is not None:
+            evidence.update(local_file_restore=outcome["stages"]["local_files"],
+                local_file_archive=local_reference.model_dump(mode="json"),
+                local_files=[item.model_dump(mode="json") for item in local_files])
         settings.database.postgres_database, settings.database.mysql_database = pg_name, mysql_name
         processes.env = child_environment(settings)
         restored = True

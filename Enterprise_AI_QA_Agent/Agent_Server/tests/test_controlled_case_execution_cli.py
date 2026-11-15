@@ -13,6 +13,7 @@ import os
 from copy import deepcopy
 from contextlib import AsyncExitStack
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -24,11 +25,13 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.infrastructure.storage_utils import make_json_safe
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
+from src.runtime.postgres_tool_job_store import PostgresToolJobStore
 from src.core.config import FrameworkMessageSubmissionPolicy
 from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.run_management import TestRunRecord as RunRecord
 from src.schemas.settings import ModelConfigUpdateRequest
+from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
 from tests.test_execution_worker_cli import (
     child_environment,
     configure_live_rustfs,
@@ -330,6 +333,29 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 persisted = original_rows()
                                 assert len(persisted["model_ledger"]) == 3
                                 assert all(row["phase"] == "completed" for row in persisted["model_ledger"])
+                                if boundary == "mysql_redis_database_restore":
+                                    # A historical local artifact is independent of this
+                                    # Run's bound Jobs; preserve its real store/API path.
+                                    local_path = Path(settings.storage.artifact_root_dir) / "historical" / "original.bin"
+                                    local_path.parent.mkdir(parents=True)
+                                    local_content = b"\x00historical-local-evidence\xff"
+                                    local_path.write_bytes(local_content)
+                                    local_id = "historical-" + uuid4().hex
+                                    now = datetime.now(timezone.utc)
+                                    historical_job = ToolJobRecord(id="job-" + local_id,
+                                        session_id=initial_task["runtime_binding"]["session_id"], turn_id="historical-turn",
+                                        trace_id="historical-archive", call_id="call-" + local_id,
+                                        tool_key="historical-export", tool_name="Historical export", status=ToolJobStatus.completed,
+                                        created_at=now, updated_at=now)
+                                    job_store = PostgresToolJobStore(settings)
+                                    await job_store.save_job(historical_job)
+                                    await job_store.save_artifact(ToolArtifactRecord(id=local_id, tool_job_id=historical_job.id,
+                                        session_id=historical_job.session_id, turn_id=historical_job.turn_id,
+                                        trace_id=historical_job.trace_id, tool_key=historical_job.tool_key,
+                                        artifact_type="historical_evidence", path=str(local_path), created_at=now))
+                                    local_url = f"/sessions/{historical_job.session_id}/artifacts/{local_id}/content"
+                                    original_download = await client.get(local_url)
+                                    assert original_download.status_code == 200 and original_download.content == local_content
                                 old_objects = await verify_model_objects(persisted["model_ledger"], expected_count=12)
                                 old_tasks = task_hashes()
                                 old_session = await get("/sessions/" + initial_task["runtime_binding"]["session_id"])
@@ -351,7 +377,8 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                         commands=restore_commands, mysql_tools=restore_mysql_tools, tables=[
                                             getattr(settings.database, field) for field in ("llm_model_table", "email_config_table",
                                                 "channel_config_table", "sponsor_config_table", "application_config_table")],
-                                        redis_keys=redis_keys, objects=objects, object_references=old_objects))
+                                        redis_keys=redis_keys, objects=objects, object_references=old_objects,
+                                        object_buckets=(settings.storage.rustfs_bucket, settings.storage.rustfs_upload_safe_bucket)))
                                     assert models.get_default_active() == old_model
                                     restored_pending, = await run_queue.pending()
                                     assert {key: value for key, value in restored_pending.items() if key != "time_since_delivered"} == {
@@ -361,6 +388,8 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                     assert restore_evidence["object_restore"] == {"created": 13, "existing": 0}
                                     assert restore_evidence["object_archive"]["object_count"] == 13
                                     assert restore_evidence["manifest_schema_version"] == 2
+                                    assert restore_evidence["local_file_restore"] == {"created": 1, "existing": 0}
+                                    assert local_path.read_bytes() == local_content
                                 else:
                                     restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
                                         settings, processes, tmp_path, commands=restore_commands))
@@ -405,6 +434,16 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 assert stored_session_sha256() == old_session_row
                                 api = processes.start("formal-restored-api", *api_args)
                                 await wait_api(client, api)
+                                if boundary == "mysql_redis_database_restore":
+                                    restored_download = await client.get(local_url)
+                                    assert restored_download.status_code == 200 and restored_download.content == local_content
+                                    restored_artifact = await PostgresToolJobStore(settings).get_artifact(local_id)
+                                    assert restored_artifact.path == str(local_path)
+                                    restore_evidence["local_artifact_download"] = {
+                                        "status_code": restored_download.status_code, "original_path_equal": True,
+                                        "sha256": hashlib.sha256(restored_download.content).hexdigest(),
+                                        "size_bytes": len(restored_download.content),
+                                    }
                                 assert_session_unchanged(await get("/sessions/" + initial_task["runtime_binding"]["session_id"]), old_session)
                                 assert stored_session_sha256() == old_session_row
                                 assert await get("/runs/" + run_id) == detail

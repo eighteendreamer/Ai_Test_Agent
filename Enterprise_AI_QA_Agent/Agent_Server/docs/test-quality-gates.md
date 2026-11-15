@@ -266,6 +266,18 @@ $env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
 官方SDK、应用API、领域API Runner和独立Worker是真实实现；不代替真实供应商质量、
 全部领域对象/共享资源、生产停写协议或双制品E4。
 
+§393扩展同一个正式恢复参数：通过真实ToolJobStore保存一份历史本地附件及其独立Job，
+原API先返回原二进制。停掉全部本轮API/Worker后，辅助层从同快照database inventory
+选择present引用并调用原local writer，绑定同一v2 manifest；只移除本测试目录和显式
+artifact root双重范围内、摘要匹配的源文件，独立恢复CLI接收原根目录。
+新API重启后必须再次HTTP下载200、原字节相等且PG path不变，随后独立Worker继续原审批
+并保留原模型/工具次数和终态重投断言。新增历史Job没有本次Run的身份或执行权限，不能
+把手工夹具资产当成领域Runner实际生成结果。
+
+正式辅助层的对象归档改为直接消费共享`backup_database_inventory_objects`，模型与
+API文档引用保持完整；调用方显式提供本次专属模型桶与配置的upload-safe桶，不能自动
+从不可信URI推导白名单。§393保存实际红绿、边界与提交；该测试不证明生产停写或E4。
+
 ### 原生 Redis delivery／PEL 与正式审批恢复
 
 `test_framework_redis_backup.py`使用既有获准Redis的UUID专属键，保存原生stream、
