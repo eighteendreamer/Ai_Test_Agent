@@ -16883,3 +16883,8 @@ Agent_Server，Agent Python，沿§360四个live门、显式Redis DB2/RustFS loo
 八份冻结源码/测试hash最终相同，子进程所用临时源码制品中三个产品模块与本轮工作字节统一LF后相等，`child-source-match.json`留证；仍不是双独立依赖安装/E4。限定资源只读审计exit0：UUID PG库和MySQL目标0、正式5张源配置表0；从两个manifest精确合并17个Redis声明键，剩余0；正式16个最终模型对象加新多Session四对象均head404。没有flush、全局reap、清共享quota/fencing或bucket；空测试bucket按原fixture约定保留，原容器无启停。私有dump/请求正文/native流/ZIP/JSON不提交。
 
 映射：v4 C/F、H12／§14.1/§14.3 → §366 → manifest版本化兼容读者/显式CLI、原verifier/restore消费、新单位/真实多Session样本、正式v2边界及两份契约 → 新格式红8/旧正1、42绿、10真实目标绿、最终16模块135绿＋正式v2 1绿、源字节/引用实物/限界清理审计 → 新inventory与统一manifest/四介质恢复的引用绑定已验证，可提交。尚未将inventory与PG dump置于同一exported snapshot，hash/源库/selected scope交叉检查不能替代它；部署全生产者停写、其它领域/共享资源、保留期、双制品E4和原P0短租约首因继续待。默认v1发布不变，v2须显式选择并先部署兼容维护reader；没有生产路由开放。其它六个正式边界、全后端/前端、ruff/mypy及真实外部供应商/目标本轮未跑，不能借历史绿关闭。下一独立出口复用PG导出快照生命周期，在并发提交样本中证明全库inventory/dump同点；完整goal active，项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
+
+
+### §366 提交闭环
+
+九份相关文件已提交 `310a72353`（`【feat】以版本化清单统一恢复数据库范围引用`）。提交前核对status/diff、精确暂存九文件和cached diff-check，暂存与实测工作字节统一LF后相等；提交后八份冻结源码/测试与HEAD blob逐份相同。两份新测试已显式force-add，原v3与私有归档/日志不暂存，无推送/PR；保留135项及正式v2 1项原结果，不重复无变更测试制造提交后绿色。最终工作树仅原v3草稿与私有日志，本条另作证据归档；下一出口仍为inventory/PG同导出snapshot及全范围停写，完整goal继续active。
