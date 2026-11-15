@@ -53,6 +53,7 @@ def test_manifest_cli_help_exposes_all_reference_inputs(tmp_path):
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert all(value in result.stdout for value in (
         b"--postgres-reference", b"--mysql-reference", b"--redis-reference", b"--closure", b"--output",
+        b"--runner-reference", b"--local-file-reference",
     ))
 
 

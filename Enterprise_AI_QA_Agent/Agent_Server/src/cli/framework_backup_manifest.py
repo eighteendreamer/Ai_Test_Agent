@@ -19,6 +19,8 @@ from src.runtime.framework_mysql_backup import MySQLBackupReference
 from src.runtime.framework_object_backup import ObjectBackupReference
 from src.runtime.framework_postgres_backup import PostgresBackupReference
 from src.runtime.framework_redis_backup import RedisBackupReference
+from src.runtime.framework_runner_backup import RunnerBackupReference
+from src.runtime.framework_local_file_backup import LocalFileBackupReference
 
 
 async def execute(args):
@@ -41,6 +43,8 @@ async def execute(args):
         args.redis_reference.read_text(encoding="utf-8-sig")
     )
     object_archive = None
+    runner_archive = None
+    local_file_archive = None
     inventory_fields = {}
     inventory_path = getattr(args, "database_inventory", None)
     if inventory_path is not None:
@@ -51,6 +55,16 @@ async def execute(args):
     if args.object_reference is not None:
         object_archive = ObjectBackupReference.model_validate_json(
             args.object_reference.read_text(encoding="utf-8-sig")
+        )
+    runner_reference = getattr(args, "runner_reference", None)
+    if runner_reference is not None:
+        runner_archive = RunnerBackupReference.model_validate_json(
+            runner_reference.read_text(encoding="utf-8-sig")
+        )
+    local_reference = getattr(args, "local_file_reference", None)
+    if local_reference is not None:
+        local_file_archive = LocalFileBackupReference.model_validate_json(
+            local_reference.read_text(encoding="utf-8-sig")
         )
     manifest = FrameworkBackupManifest(
         manifest_id=args.manifest_id,
@@ -68,6 +82,10 @@ async def execute(args):
         ).hexdigest(),
         object_archive=object_archive,
         object_archive_file=args.object_archive_file,
+        runner_archive=runner_archive,
+        runner_archive_file=getattr(args, "runner_archive_file", None),
+        local_file_archive=local_file_archive,
+        local_file_archive_file=getattr(args, "local_file_archive_file", None),
         **inventory_fields,
     )
     digest = write_backup_manifest(args.output, manifest)
@@ -89,6 +107,12 @@ def main():
     parser.add_argument("--redis-file", default="redis.zip")
     parser.add_argument("--object-reference", type=Path)
     parser.add_argument("--object-archive-file")
+    parser.add_argument("--runner-reference", type=Path,
+        help="Runner JSON/SQLite archive reference JSON")
+    parser.add_argument("--runner-archive-file", help="Runner archive path relative to the manifest")
+    parser.add_argument("--local-file-reference", type=Path,
+        help="Local ToolArtifact file archive reference JSON")
+    parser.add_argument("--local-file-archive-file", help="Local file archive path relative to the manifest")
     parser.add_argument("--database-inventory", type=Path,
         help="Explicit database inventory input; opts into manifest v2, requires a compatible maintenance reader")
     parser.add_argument("--database-inventory-file", default="database-inventory.json")

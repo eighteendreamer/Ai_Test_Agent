@@ -778,3 +778,5 @@ CLI 使用 `python -m src.cli.framework_runner_backup dump --state ... --journal
 manifest 恢复入口在调用 PostgreSQL/MySQL/Redis/Object 写入前，若声明 Runner 归档则要求显式存在的 `--runner-destination-root`，先只读比较每个 `server_state/`、`runner_journal/` 目标；冲突在 `preflight.runner` 阶段失败并保持其它目标零写入。所有其它介质完成后才写 Runner 文件，结果单独记录为 `runner` stage；没有该字段的历史 manifest 行为不变。
 
 数据库 inventory 的 `local_file_references` 可由维护者显式转为 `local_file_archive`。归档只接受状态为 `present` 且 SHA/大小完整的普通文件，比较打开前后设备/inode/大小/时间并再次核对 inventory 观察；manifest 仅保存 artifact ID、源文件名、成员名、SHA/大小。恢复要求 `--local-file-destination-root`，先执行 `preflight.local_files`，按 `artifact_id/<source_name>` 写入，同字节可重放，冲突拒绝且不覆盖；绝对源路径不会进入归档 manifest。
+
+manifest CLI 可显式绑定 `--runner-reference/--runner-archive-file` 和 `--local-file-reference/--local-file-archive-file`；引用文件与归档路径必须成对进入 manifest，路径仍按相对文件名规则验证。未提供这些参数的历史 manifest 仍按原 schema/恢复路径处理。
