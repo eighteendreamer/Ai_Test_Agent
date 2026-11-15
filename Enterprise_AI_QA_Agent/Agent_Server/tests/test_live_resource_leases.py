@@ -1918,6 +1918,54 @@ async def test_monitor_records_wait_and_eval_separately_on_real_expiry(manager, 
         await asyncio.gather(monitor, return_exceptions=True)
 
 
+@pytest.mark.asyncio
+async def test_monitor_records_redis_renewal_exception_duration(manager, caplog, monkeypatch):
+    from types import SimpleNamespace
+    from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatcher
+
+    lease_manager, resource_id = manager
+    lease = await lease_manager.acquire(resource_type="agent", resource_id=resource_id,
+        worker_id="renew-exception-probe", lease_seconds=1)
+    first_renewal = asyncio.Event()
+
+    async def renew_with_diagnostics(*args, **kwargs):
+        outcome = await lease_manager.renew_with_diagnostics(*args, **kwargs)
+        if outcome.renewed:
+            first_renewal.set()
+        return outcome
+
+    async def interrupt_requested(task_id):
+        return False
+
+    original_eval = lease_manager._client.eval
+    async def failing_eval(*args, **kwargs):
+        await asyncio.sleep(.08)
+        raise TimeoutError("fixture-private-redis-timeout")
+
+    settings = SimpleNamespace(orchestration=SimpleNamespace(
+        resource_default_lease_seconds=1, agent_task_control_poll_seconds=.05))
+    task = SimpleNamespace(id="renew-exception-probe", attempt_id="renew-exception-attempt", worker_id=lease.worker_id)
+    dispatcher = AgentTaskDispatcher(settings, SimpleNamespace(interrupt_requested=interrupt_requested), None,
+        SimpleNamespace(renew=lease_manager.renew, renew_with_diagnostics=renew_with_diagnostics))
+    stop = asyncio.Event()
+    monitor = asyncio.create_task(dispatcher._monitor(task, lease, stop))
+    try:
+        await asyncio.wait_for(first_renewal.wait(), 5)
+        monkeypatch.setattr(lease_manager._client, "eval", failing_eval)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(monitor, 5)
+        failed, = [record for record in caplog.records
+            if record.getMessage() == "agent_task_resource_renew_failed"]
+        assert failed.lease_renew_reason == "renew_exception"
+        assert failed.lease_renew_operation_seconds >= .08
+        assert "fixture-private-redis-timeout" not in repr(failed.__dict__)
+    finally:
+        monkeypatch.setattr(lease_manager._client, "eval", original_eval)
+        stop.set()
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+
+
 async def _expire(manager, lease):
     # Deterministic fault injection: reproduce Redis TTL removal and a due registry entry.
     key = manager._lease_key(lease.resource_type, lease.resource_id)

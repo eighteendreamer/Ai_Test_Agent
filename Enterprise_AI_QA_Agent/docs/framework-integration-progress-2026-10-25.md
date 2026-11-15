@@ -18173,3 +18173,31 @@ H12 共同停写/保留期、P0 自然租约首因以及 A2/A3/B/C/D/E 继续 ac
 
 映射：v4 F／E4前置、§14.1–§14.2 → §405 → `test_framework_release_workers.py` 双制品同队列真实消费者、旧/新 binding claim、队列收尾 →
 默认skip1、目标1绿、模块5绿 → **本地双制品滚动领取前置已验证**；生产 E4、排空/回滚和完整系统目标未完成。
+
+## 406. P0／v4 §15、H07：续租调用异常也保留分类与独立耗时（2026-11-15）
+
+承接§404。继续核对同一 `AgentTaskDispatcher._monitor` 与 `RedisResourceLeaseManager` 调用边界时发现：Redis EVAL 返回 `-1/-2/0`
+时已有 `lease_renew_reason`，但 EVAL 本身抛出超时／连接异常时 monitor 只保留 `error_type`，没有把“调用异常”与等待时间分开；这正是
+自然低内存/调度窗口可能留下的关键证据缺口。本轮只改 monitor 诊断投影，不改变异常传播、租约 TTL、重试、claim 或终态权限。
+
+参考位置 → 问题 → 采用方式：§404 的 `renew_with_diagnostics()` 结果与 monitor 既有 `operation_clock` → 调用抛异常时没有结果对象可携带
+分类/耗时 → 在唯一续租 await 的异常分支记录固定 `lease_renew_reason="renew_exception"`，耗时复用已捕获的续租起始时刻；原异常原样继续抛出，
+不记录异常正文或 lease token。该方式不增加第二次 Redis 调用或新的恢复分支。
+
+### TDD 与验证
+
+先加入异常契约测试，旧代码目标断言失败（`lease_renew_reason` 为 `None`）；最小实现后 monitor 单元 **26 passed／6.62秒**。
+真实 Redis 管理器注入受控 EVAL 超时的消费者 **1 passed／8.63秒**，确认失败事件包含 `renew_exception` 与至少0.08秒续租耗时，
+且不泄露异常正文。第一次完整回归发现新增计时多调用一次被精确时钟替身控制的 `perf_counter`，造成2个既有诊断用例 `StopIteration`；改为
+复用既有 `operation_clock` 后最终回归：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_resource_lease_manager.py tests/test_agent_task_monitor.py tests/test_live_resource_leases.py tests/test_framework_approval_recovery.py tests/test_framework_native_terminal.py -q -rs --tb=short --basetemp=.codex-logs/p0-renew-exception-final2 --junitxml=.codex-logs/p0-renew-exception-final2.xml
+# 194 tests，0 failures，0 errors，136 skipped／45.075秒
+```
+
+136个 skip 仍是既有 Docker/Kali/清理数据库/真实 PG-Redis 环境门；本轮没有把它们计为通过。该子步只提升自然续租异常的证据质量，
+没有复现原低内存三秒租约首因，P0 仍未关闭；F/E4生产排空回滚、H12共同停写/保留期和完整 A2/A3/B/C/D/E继续 active。
+
+映射：v4 P0／§15、H07 → §406 → monitor 异常分类与耗时、续租/真实Redis/审批终态受影响回归 → 红1、单元26绿、真实异常1绿、总194/136 →
+**Redis续租调用异常现在与返回拒绝可在同一失败事件中区分**；下一出口仍是取得自然生产等价失租现场或获授权的可证明延迟环境。

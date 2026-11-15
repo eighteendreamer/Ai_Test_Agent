@@ -86,6 +86,27 @@ async def test_monitor_failure_carries_resource_renewal_classification(caplog):
 
 
 @pytest.mark.asyncio
+async def test_monitor_failure_classifies_resource_renewal_exception(caplog):
+    async def renew_with_diagnostics(lease, *, lease_seconds):
+        raise TimeoutError("fixture-private-redis-timeout")
+
+    settings = SimpleNamespace(orchestration=SimpleNamespace(
+        resource_default_lease_seconds=3, agent_task_control_poll_seconds=.001))
+    dispatcher = AgentTaskDispatcher(settings, None, None,
+        SimpleNamespace(renew=lambda *args, **kwargs: False,
+            renew_with_diagnostics=renew_with_diagnostics))
+    task = SimpleNamespace(id="diagnostic-task", attempt_id="diagnostic-attempt", worker_id="diagnostic-worker")
+
+    with pytest.raises(TimeoutError):
+        await dispatcher._monitor(task, SimpleNamespace(resource_id="diagnostic-slot"), asyncio.Event())
+
+    record, = [item for item in caplog.records if item.getMessage() == "agent_task_resource_renew_failed"]
+    assert record.lease_renew_reason == "renew_exception"
+    assert record.lease_renew_operation_seconds >= 0
+    assert "fixture-private-redis-timeout" not in repr(record.__dict__)
+
+
+@pytest.mark.asyncio
 async def test_monitor_success_keeps_renewing_but_applies_an_interrupt_once(caplog):
     caplog.set_level("INFO", logger="src.application.orchestration.agent_task_dispatcher")
     stop = asyncio.Event()

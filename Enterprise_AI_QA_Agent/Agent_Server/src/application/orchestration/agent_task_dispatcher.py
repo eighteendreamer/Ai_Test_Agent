@@ -1431,15 +1431,20 @@ class AgentTaskDispatcher:
                     lease_renew_reason = None
                     lease_renew_operation_seconds = None
                     renew_with_diagnostics = getattr(self._resources, "renew_with_diagnostics", None)
-                    if renew_with_diagnostics is None:
-                        renewed = await self._resources.renew(
-                            lease, lease_seconds=config.resource_default_lease_seconds)
-                    else:
-                        outcome = await renew_with_diagnostics(
-                            lease, lease_seconds=config.resource_default_lease_seconds)
-                        renewed = bool(getattr(outcome, "renewed", outcome))
-                        lease_renew_reason = getattr(outcome, "reason", None)
-                        lease_renew_operation_seconds = getattr(outcome, "operation_seconds", None)
+                    try:
+                        if renew_with_diagnostics is None:
+                            renewed = await self._resources.renew(
+                                lease, lease_seconds=config.resource_default_lease_seconds)
+                        else:
+                            outcome = await renew_with_diagnostics(
+                                lease, lease_seconds=config.resource_default_lease_seconds)
+                            renewed = bool(getattr(outcome, "renewed", outcome))
+                            lease_renew_reason = getattr(outcome, "reason", None)
+                            lease_renew_operation_seconds = getattr(outcome, "operation_seconds", None)
+                    except Exception:
+                        lease_renew_reason = "renew_exception"
+                        lease_renew_operation_seconds = perf_counter() - operation_clock
+                        raise
                     if not renewed:
                         raise ContinuationLeaseLostError("Agent resource admission lease was lost")
                     last_resource_renewal = perf_counter()
