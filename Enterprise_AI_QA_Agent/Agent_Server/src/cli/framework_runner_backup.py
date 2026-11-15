@@ -16,6 +16,14 @@ from src.runtime.framework_runner_backup import (
 from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 
 
+def _artifact_references(path: Path | None):
+    if path is None:
+        return ()
+    inventory = FrameworkDatabaseBackupInventory.model_validate_json(
+        path.read_text(encoding="utf-8-sig"))
+    return tuple(item for item in inventory.runner_artifact_references if item.status == "present")
+
+
 async def execute(args):
     if args.command == "dump":
         if args.archive.exists() or args.reference.exists():
@@ -26,12 +34,7 @@ async def execute(args):
             raise FileNotFoundError("Runner backup output directory does not exist")
         sources = [("server_state", path) for path in (args.state or ())]
         sources.extend(("runner_journal", path) for path in (args.journal or ()))
-        artifact_references = ()
-        if getattr(args, "artifact_inventory", None) is not None:
-            inventory = FrameworkDatabaseBackupInventory.model_validate_json(
-                args.artifact_inventory.read_text(encoding="utf-8-sig"))
-            artifact_references = tuple(item for item in inventory.runner_artifact_references
-                if item.status == "present")
+        artifact_references = _artifact_references(getattr(args, "artifact_inventory", None))
         reference = await backup_runner_files(sources, args.archive,
             artifact_references=artifact_references)
         with args.reference.open("x", encoding="utf-8") as stream:
@@ -45,7 +48,8 @@ async def execute(args):
     reference = RunnerBackupReference.model_validate_json(
         args.reference.read_text(encoding="utf-8-sig")
     )
-    return await restore_runner_files(args.archive, reference, args.destination_root)
+    return await restore_runner_files(args.archive, reference, args.destination_root,
+        artifact_references=_artifact_references(getattr(args, "artifact_inventory", None)))
 
 
 def main():
@@ -65,6 +69,8 @@ def main():
     restore.add_argument("--reference", type=Path, required=True, help="Archive integrity reference JSON")
     restore.add_argument("--destination-root", type=Path, required=True,
         help="Existing root; files are restored under server_state/ or runner_journal/")
+    restore.add_argument("--artifact-inventory", type=Path,
+        help="Optional database inventory JSON; restores present Runner artifacts to frozen paths")
     args = parser.parse_args()
     configure_logging()
     try:

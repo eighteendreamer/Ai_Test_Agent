@@ -2794,6 +2794,7 @@ manifest v2 若 inventory 含 present Runner local artifact，必须同时绑定
 并按 artifact_id 绑定 archive 成员；无完整引用、重复身份、basename/摘要漂移或父路径冲突均在写入前拒绝。
 没有 inventory 的旧 state/journal archive 行为保持不变。该路径仍是维护侧闭包，不改变在线 Runner
 状态切换、未知执行查询或重派权限，也不提供跨主机 rebase。
+restore CLI 同样显式接收 `--artifact-inventory`；目标 root 必须覆盖冻结原 path，越界在 preflight 拒绝。
 
 ## 本地 ToolArtifact 原路径恢复（§392）
 

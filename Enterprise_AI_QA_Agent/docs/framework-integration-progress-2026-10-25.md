@@ -17854,3 +17854,19 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 
 映射：v4 H12／§14.3、C/F → §395 → Runner artifact reference reader、统一 archive/manifest matcher、原路径恢复、CLI显式 inventory 参数与95/12项回归 →
 **Runner 本地附件闭包与冻结路径恢复已验证**。拟提交本节与5个源码/测试/CLI及两份契约，标题`【feat】归档并恢复Runner本地附件闭包`；goal继续active，整体余量仍粗估4–8周有效开发/验收。
+
+## 396. H12／v4 §14.3、C/F：Runner artifact inventory 的独立 CLI 往返闭环（2026-11-15）
+
+续接§395提交`50a8576fd`。上一节已实现库层和 manifest 绑定，但 CLI 只有 dump 端消费 `--artifact-inventory`，restore 仍不能接收同一冻结 inventory，
+操作员无法完成原路径映射；本节不改 archive 核心或在线 Runner，只补 CLI 消费契约和测试。
+
+TDD 先将真实 state JSON、本地附件、完整 inventory 写入临时目录，dump 生成两成员 ZIP 后删除源文件，再调用 restore。第一次测试把目标设为不包含冻结原 path 的
+`restored/` 子目录，`.codex-logs/h12-runner-cli-final.xml` **1 failed／7.74秒**，preflight 报 `Runner restore target escapes destination root`；保留该失败，
+证明路径授权门没有被 CLI 绕过。修正测试使用显式覆盖原路径的 root，并实现 restore CLI 同样读取 inventory、传入 present refs；最终
+`.codex-logs/h12-runner-cli-final2.xml` **12 passed／6.67秒，无skip/error**。
+
+本节实际覆盖：CLI dump/restore、Runner WAL/JSON 原有模块回归、artifact_id/SHA/大小绑定、删除源后原路径重建、越界拒绝与旧调用兼容。
+`compileall -q src tests`、`pip check`、diff-check通过；ruff/mypy未安装。只使用测试目录和显式路径，没有在线 Runner、共享业务库或生产路由。
+
+映射：v4 H12／§14.3、C/F → §396 → `framework_runner_backup` CLI 两端 inventory 契约、冻结路径 preflight、实际 CLI 往返 → 红1、最终12绿 →
+**Runner local artifact archive/restore CLI 消费闭环已验证**。本节与 CLI、测试和两份契约拟提交 `【fix】补齐Runner附件归档CLI往返`；跨主机映射、共同停写、保留期、E4、P0首因和完整v4仍待，goal active。

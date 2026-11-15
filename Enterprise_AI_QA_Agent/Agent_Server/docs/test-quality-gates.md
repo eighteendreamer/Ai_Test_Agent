@@ -797,6 +797,8 @@ archive 成员绑定 artifact_id、basename、SHA/大小，恢复按冻结原 pa
 先拒绝越界、父路径/目标冲突、重复身份和漂移。目标命令覆盖 `.codex-logs/h12-runner-local-red.xml`
 的真实红测、Runner+manifest消费者和真实 PG/Redis inventory 观察；这不是独立在线 Runner、跨主机
 路径映射或共同停写证明。
+dump 与 restore 两端都必须显式传入同一 inventory；restore 目标 root 不覆盖冻结原 path 时，必须在写入前失败，
+不能把文件改写到临时 staging 目录后宣称 Runner 引用可用。
 
 ## 外部 Runner 文件归档恢复（v4 H12／§14.3 子集）
 

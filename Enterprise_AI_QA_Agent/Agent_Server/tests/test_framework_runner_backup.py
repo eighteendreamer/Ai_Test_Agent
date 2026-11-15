@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -318,6 +319,40 @@ async def test_runner_backup_restores_present_local_artifact_to_frozen_path(tmp_
     assert await restore_runner_files(archive, backup, tmp_path, artifact_references=(reference,)) == {
         "created": 2, "existing": 0,
     }
+    assert source.read_bytes() == content
+
+
+@pytest.mark.asyncio
+async def test_runner_backup_cli_round_trips_present_local_artifact_inventory(tmp_path):
+    from src.cli import framework_runner_backup as cli
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkDatabaseBackupInventory, FrameworkRunnerArtifactReference,
+    )
+
+    state = tmp_path / "runner_state.json"
+    source = tmp_path / "artifacts" / "runner-evidence.log"
+    source.parent.mkdir()
+    content = b"runner cli local evidence"
+    source.write_bytes(content)
+    state.write_text("{}", encoding="utf-8")
+    artifact = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id="runner-local", uri=str(source),
+        local_path=str(source), status="present", sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content))
+    inventory = FrameworkDatabaseBackupInventory(source_database="qa", checkpoint_schema="checkpoints",
+        observed_at=datetime.now(timezone.utc), database_snapshot="1:1:", source_tables={}, table_presence={},
+        session_ids=(), runtime_bindings=(), artifact_sessions={}, checkpoint_scopes=(),
+        model_evidence_objects=(), tool_artifact_references=(), runner_artifact_references=(artifact,))
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(inventory.model_dump_json(), encoding="utf-8")
+    archive, reference = tmp_path / "runner.zip", tmp_path / "runner.reference.json"
+    result = await cli.execute(SimpleNamespace(command="dump", state=[state], journal=[], archive=archive,
+        reference=reference, artifact_inventory=inventory_path))
+    assert result["file_count"] == 2
+    source.unlink()
+    result = await cli.execute(SimpleNamespace(command="restore", archive=archive, reference=reference,
+        destination_root=tmp_path, artifact_inventory=inventory_path))
+    assert result == {"created": 2, "existing": 0}
     assert source.read_bytes() == content
 
 
