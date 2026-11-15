@@ -356,6 +356,42 @@ async def test_runner_backup_cli_round_trips_present_local_artifact_inventory(tm
     assert source.read_bytes() == content
 
 
+@pytest.mark.asyncio
+async def test_restored_runner_artifact_is_readable_through_runner_service(tmp_path):
+    from types import SimpleNamespace
+    from src.application.compatibility.runner_service import CompatibilityRunnerService
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+    from src.schemas.compatibility_runner import CompatibilityArtifactRecord
+    from src.runtime.framework_runner_backup import backup_runner_files, restore_runner_files
+
+    artifact_root = tmp_path / "artifacts"
+    source = artifact_root / "runner-evidence.log"
+    source.parent.mkdir(parents=True)
+    content = b"runner service evidence"
+    source.write_bytes(content)
+    settings = SimpleNamespace(storage=SimpleNamespace(artifact_root_dir=str(artifact_root)),
+        data_dir=str(tmp_path / "data"))
+    service = CompatibilityRunnerService(settings=settings)
+    artifact_id = "runner-service-local"
+    service._artifacts[artifact_id] = CompatibilityArtifactRecord(
+        artifact_id=artifact_id, task_id="task", dispatch_id="dispatch", plan_id="plan",
+        runner_id="runner", environment_id="env", type="runner_log", uri="/api/v1/compatibility/artifacts/runner-service-local/content",
+        label=source.name, created_at="2026-11-15T00:00:00Z", metadata={"local_path": str(source)})
+    assert (await service.read_artifact_content(artifact_id))["path"] == source.resolve()
+    state = tmp_path / "runner_state.json"
+    state.write_text("{}", encoding="utf-8")
+    frozen = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id=artifact_id, uri=str(source),
+        local_path=str(source), status="present", sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content))
+    archive = tmp_path / "runner-service.zip"
+    reference = await backup_runner_files((("server_state", state),), archive,
+        artifact_references=(frozen,))
+    source.unlink()
+    await restore_runner_files(archive, reference, tmp_path, artifact_references=(frozen,))
+    assert (await service.read_artifact_content(artifact_id))["path"] == source.resolve()
+
+
 def test_runner_backup_cli_help_exposes_runner_artifact_inventory():
     observed = subprocess.run([sys.executable, "-m", "src.cli.framework_runner_backup", "dump", "--help"],
         cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)

@@ -17887,3 +17887,27 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 断言均沿既有测试通过。该回归验证兼容性，不扩大为 Runner 本地附件在真实在线 Runner 进程中的独立部署验收，也不关闭共同停写、跨主机映射、保留期、E4 或 P0。
 
 映射：v4 H12／§14.3、C/F → §396.1 → 既有真实五介质恢复消费者 → **新增 Runner artifact archive 兼容性已通过**；本条仅更新验证记录，goal继续active。
+
+## 397. H12／v4 §14.3、C/F：Runner 归档恢复后内容消费者回归（2026-11-15）
+
+续接§396.1提交`be3061254`。上一轮已用真实五介质恢复链验证新增 Runner archive 成员没有破坏既有恢复；本轮只补齐
+`CompatibilityRunnerService.read_artifact_content` 对恢复后原路径的正式消费证据，不改在线 Runner、执行权限、生产路由、租约或调度。
+
+TDD 先保留本地附件闭包的真实样本：服务 catalog 记录 `local_path`，读取原文件成功；随后通过同一
+`backup_runner_files`／`restore_runner_files` 归档并删除冻结文件，再从 Runner archive 恢复，要求服务仍能按原 artifact ID
+读取相同路径和字节。测试保留原 archive/manifest matcher、SHA/大小和 CLI 回归，未以直接读取 ZIP 内部内容替代服务消费。
+
+实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_runner_backup.py -q -rs --tb=short --basetemp=.codex-logs/h12-runner-service-consumer --junitxml=.codex-logs/h12-runner-service-consumer.xml
+# 13 passed／7.87秒／exit0，无skip/error/deselect
+```
+
+本节证据范围是测试目录中的 `CompatibilityRunnerService` 内容消费者与 Runner archive 恢复闭环；不证明独立部署 Runner
+进程、跨主机路径 rebase、部署级共同停写、保留期、未落库领域上传、全领域共享闭包、真实供应商／领域 Runner、双制品 E4
+或 P0 原三秒租约现场首因。下一步仍需补全 H12 的跨部署目标映射和共同停写出口，并继续保留 P0 诊断失败证据。
+
+映射：v4 H12／§14.3、C/F → §397 → `test_framework_runner_backup.py` 的恢复后 service consumer 测试 → 13项绿 →
+**Runner archive 恢复结果已被正式内容消费者读取的本地闭环通过**。本节仅包含测试与实施记录，待静态检查后提交；完整
+A2/A3/B/C/D/E/F、P0 原因与 v4 总目标继续 active，整体余量仍粗估4–8周有效开发／验收，外部环境与授权等待另计。
