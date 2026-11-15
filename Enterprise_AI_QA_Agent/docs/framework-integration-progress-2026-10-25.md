@@ -18778,4 +18778,4 @@ git diff --check
 
 该修复证明当前 inventory 的缺表事实不会因兼容字段省略而绕过 retention gate；历史无 presence 字段的 inventory 仍保留兼容读取。未证明真实生产保留期限、共同停写、外部 Memory/Redis 终态、E4 回滚或 P0 首因。H12、A3、P0、A2/B/C/D/E/F 继续 active。
 
-映射：v4 H12／A3 前置、§14.3、§17.2 → §428 → retention presence-aware audit、当前缺表红测、88项回归/1 skip、静态检查 → 红1、修复1绿、88绿/1 skip → **retention gate 不再误放行当前缺失 Memory/资源事实，生产验收仍待** → 待提交。
+映射：v4 H12／A3 前置、§14.3、§17.2 → §428 → retention presence-aware audit、当前缺表红测、88项回归/1 skip、静态检查 → 红1、修复1绿、88绿/1 skip → **retention gate 不再误放行当前缺失 Memory/资源事实，生产验收仍待** → commit `c14704cd7`（代码与测试）；本映射修正另见后续 docs commit。
