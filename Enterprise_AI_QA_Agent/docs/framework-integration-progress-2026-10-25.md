@@ -19053,3 +19053,25 @@ git diff --check
 证据覆盖规划候选查询／跨模式依赖排序、项目隔离、负向条件和 HTTP 计划快照，以及规划任务 202/查回、lost-ack 幂等、并发提交、Outbox 原子性、checkpoint 恢复、模型快照脱敏、真实 Redis outbox/terminal redelivery、MySQL 模型配置与独立 Worker 重启。唯一 skip 是当前配置真实模型调用门，不能计为真实供应商规划质量通过；本步也不证明正式执行、真实模型质量、浏览器／领域 Runner、P0 租约首因或 E4。
 
 映射：v4 B／E3 前置、§10.1、§12.1 → §442 → `test_case_planning.py` 与 `test_case_planning_tasks.py` 真实存储／Redis／独立 Worker 回归 → 22绿/1真实模型skip、13绿、静态检查通过 → **规划与持久任务层当前 HEAD 在受控 live 环境未回退，真实模型规划质量及正式执行链仍待** → 待提交。
+
+## 443. B／E3 前置、v4 §10.1、§12.1：固定用例生成任务当前 HEAD live 回归（2026-11-16）
+
+承接§442。继续验证规划结果进入固定用例草稿前的持久生成链，运行 `test_generation_tasks.py` 全部 16 项。测试使用真实隔离 PostgreSQL/MySQL/RustFS、Redis DB2、真实 Redis Worker/Outbox 和本地 loopback provider；文档解析与 provider 响应由测试固定输入提供，不调用真实供应商，不启动 Docker，不改变生产路由。测试表、对象、Redis stream 和 URI 均按 UUID 隔离并由 fixture 清理。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_DOCUMENT_IMPACT_TASKS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_generation_tasks.py -q -rs --tb=short --basetemp=.codex-logs/e3-generation-tasks-current
+# 16 passed／164.01秒／无 failure、error、skip、deselect
+```
+
+证据覆盖 Markdown/DOCX/PDF 固定范围、每模块单次模型调用与原子草稿回执、提交回执丢失查回、已保存响应重用、provider 失败与显式 retry、inflight unknown 禁止重发、并发提交／claim、锁与总预算、候选移除、重复 key 全量回滚、模型参数守卫、RustFS scope/response 损坏拒绝及恢复、禁用派发后的原组可读性。该 loopback provider 只证明持久调用与恢复协议，不证明真实供应商生成质量、浏览器／领域 Runner、完整 API 执行、P0 首因或 E4。
+
+映射：v4 B／E3 前置、§10.1、§12.1 → §443 → `test_generation_tasks.py` 真实 PG/MySQL/RustFS/Redis Worker 回归 → 16绿、无 skip/deselect/error → **固定生成任务与回执恢复链当前 HEAD 在受控 live 环境复验通过，真实供应商质量与正式执行链仍待** → 待提交。
