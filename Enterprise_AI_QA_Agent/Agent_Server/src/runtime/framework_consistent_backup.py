@@ -5,7 +5,8 @@ identities that must be copied together so a deployment cannot mistake one
 final checkpoint blob for a recoverable approval or Delta history.  Capture is
 one PostgreSQL repeatable-read transaction; the follow-up export/restore step
 will consume this contract without granting runtime owners database-admin
-rights.
+rights. Model assets cover all registered bindings of the selected Session;
+the explicit checkpoint/Delta chain still belongs to the selected source.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from src.schemas.framework_model_call import (
     FrameworkModelCallRecord, FrameworkModelEvidenceUpload, FrameworkModelObject,
 )
 from src.runtime.framework_object_backup import ObjectBackupReference, backup_framework_objects
+from src.runtime.postgres_runtime_owner import runtime_owner_table
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 
 
@@ -301,7 +303,14 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
                 for label, table in optional.items():
                     identities[label] = _ids_for_session(cur, table, source.binding.session_id) if _table_exists(cur, table) else ()
 
-                model_objects = _model_evidence_objects(cur, settings, source.binding.binding_id)
+                # Session rows include all Turns; retain the model assets of
+                # those bindings in the same read-only snapshot as well.
+                owners = _table_name(runtime_owner_table(settings))
+                cur.execute(sql.SQL("SELECT binding_id FROM {} WHERE session_id=%s ORDER BY binding_id")
+                    .format(sql.Identifier(owners)), (source.binding.session_id,))
+                identities["runtime_binding"] = tuple(str(row["binding_id"]) for row in cur.fetchall())
+                model_objects = tuple(item for binding_id in identities["runtime_binding"]
+                    for item in _model_evidence_objects(cur, settings, binding_id))
                 tool_artifact_references = _tool_artifact_references(cur, settings, source.binding.session_id)
 
                 links = f"{task_table}_interrupt"

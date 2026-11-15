@@ -164,6 +164,10 @@ quota或所有未引用对象。完整跨存储引用发现、统一恢复点、
 `assert_backup_closure_complete`：祖先、Delta 或必要 task/attempt、ToolArtifact 路径
 身份缺失时，即使重新计算了 closure SHA，也在任何恢复目标访问前拒绝（§361）。
 完整的 v1–v4 closure 继续沿原版本规则读取；这只验证声明内部完整性，不能发现未声明资源。
+§362的capture在同一个PG只读快照中按Session枚举注册binding，将其身份写入既有
+`application_identities.runtime_binding`，再复用原ledger reader收集各Turn的模型/wire/upload
+引用。当前source仍决定精确checkpoint/Delta链；这不包含其它Session、其它绑定的checkpoint链
+或部署级共享资源，也不能从旧closure推断其已包含所有Session绑定。
 除了 closure 和各 archive 的外层 SHA/size，还复用原对象
 archive 校验器检查内部成员，再要求 archive 的 URI 集合精确等于 closure 的模型对象与
 RustFS ToolArtifact URI 并集。相同数量的其它对象不能替代原引用；模型对象的 SHA/size

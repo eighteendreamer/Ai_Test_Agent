@@ -100,6 +100,11 @@ task 或 attempt，即使重算 closure 摘要也不能构造 manifest；完整 
 恢复负例直接修改文件及合法摘要，证明错误在目标查询/写入前拒绝且输入文件未变。
 这不证明声明清单覆盖所有 binding、领域对象、共享资源或生产停写。
 
+§362的真实PG反例通过既有Task/owner和模型ledger端口写入同Session的前一Turn、当前Turn及
+另一Session；相同attempt ID在不同binding下仍须保留各自request/response/upload身份，
+只排除另一Session。capture前后各binding的原预算/ledger快照保持一致，无供应商调用。
+该测试验证数据库引用发现，不代表这些URI的远端字节已经写入/恢复或全部署引用已齐全。
+
 ```powershell
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py -q -rs --tb=short
 ```

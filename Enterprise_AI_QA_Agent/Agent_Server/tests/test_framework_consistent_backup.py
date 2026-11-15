@@ -714,3 +714,93 @@ async def test_actual_official_delta_graph_does_not_require_a_blob_for_each_vers
     closure = await capture_backup_closure(h.settings, source=source, checkpoint_config=saved.config)
     assert closure.latest_checkpoint_id == saved.config["configurable"]["checkpoint_id"]
     assert len(closure.checkpoint_ids) > 1 and closure.checkpoint_write_keys
+
+
+@pytest.mark.asyncio
+async def test_live_capture_includes_prior_session_bindings_but_excludes_other_sessions(model_reference_harness):
+    import hashlib
+    from types import SimpleNamespace
+
+    from src.domain.models import SessionRecord
+    from src.runtime.framework_consistent_backup import capture_backup_closure
+    from src.schemas.framework_model_call import (
+        FrameworkModelBudget, FrameworkModelCallIntent, FrameworkModelObject, model_evidence_prefix,
+    )
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+    from src.schemas.session import SessionStatus
+    from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
+
+    h = model_reference_harness
+    await start(h)
+
+    async def populate(owner, label):
+        binding = owner.runtime_owner.binding
+        await h.calls.freeze(owner.runtime_owner, FrameworkModelBudget(max_calls=8, max_tokens=10_000,
+            deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            model_config_fingerprints={"primary": binding.model_config_fingerprint}))
+        content = label.encode()
+        request = FrameworkModelObject(storage_uri=f"rustfs://closure-test/{label}/request.json",
+            sha256=hashlib.sha256(content).hexdigest(), size_bytes=len(content))
+        # Same physical attempt ID across bindings is legal and must not dedupe
+        # the previous Turn's distinct source identities.
+        intent = FrameworkModelCallIntent(position_version=1, attempt_id="cross-turn-attempt",
+            logical_call_id="cross-turn-call", branch_id="root", purpose="agent", model_key="primary",
+            model_config_fingerprint=binding.model_config_fingerprint, transport="openai_chat_completions",
+            request_sha256=request.sha256, reserved_input_tokens=0, reserved_output_tokens=1)
+        await h.calls.prepare_initial(owner.runtime_owner, intent, request=request)
+        assert (await h.calls.start(owner.runtime_owner, intent.attempt_id))[1]
+        response = request.model_copy(update={"storage_uri": f"rustfs://closure-test/{label}/response.json"})
+        observation = await h.calls.append_response_observation(owner.runtime_owner, intent.attempt_id,
+            response=response, response_kind="model_invocation_result")
+        upload_id = uuid4().hex
+        upload = request.model_copy(update={"storage_uri": f"rustfs://{h.settings.storage.rustfs_bucket}/"
+            + model_evidence_prefix(binding.binding_id, intent.attempt_id, upload_id) + "/response.json"})
+        await h.calls.prepare_evidence_upload(owner.runtime_owner, intent, upload_id=upload_id,
+            stage="response", target=upload)
+        await h.calls.complete(owner.runtime_owner, intent.attempt_id, usage=None,
+            response_id=observation.observation_id)
+        return {(binding.binding_id, "call_request", None, request),
+            (binding.binding_id, "response_observation", observation.observation_id, response),
+            (binding.binding_id, "upload_target", upload_id, upload)}
+
+    previous = await populate(h.owner, "previous")
+    await h.tasks.finish(h.owner, status="completed", result_status="completed")
+    session = await h.store.get_session(h.session_id)
+    session.status = SessionStatus.idle
+    await h.store.save_session(session)
+    latest_binding = make_binding(h.session_id, f"turn-{uuid4().hex}")
+    task = await h.tasks.submit_v2(make_command(h, latest_binding), make_payload(),
+        make_message(h, latest_binding), idempotency_key=uuid4().hex)
+    latest = await h.tasks.claim(task.id, worker_id="latest-owner", expected_binding=latest_binding)
+    await start(h, latest)
+    current = await populate(latest, "current")
+
+    foreign_id = str(uuid4())
+    await h.store.save_session(SessionRecord(id=foreign_id, title="Foreign closure control",
+        status=SessionStatus.idle, session_mode=session.session_mode, runtime_mode=session.runtime_mode,
+        mode_key=session.mode_key, created_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc)))
+    foreign_h = SimpleNamespace(session_id=foreign_id)
+    foreign_binding = make_binding(foreign_id, f"turn-{uuid4().hex}")
+    foreign_task = await h.tasks.submit_v2(make_command(foreign_h, foreign_binding), make_payload(),
+        make_message(foreign_h, foreign_binding), idempotency_key=uuid4().hex)
+    foreign = await h.tasks.claim(foreign_task.id, worker_id="foreign-owner", expected_binding=foreign_binding)
+    await start(h, foreign)
+    foreign_objects = await populate(foreign, "foreign")
+    before = {binding.binding_id: (await h.calls.snapshot(binding)).model_dump(mode="json")
+        for binding in (h.binding, latest_binding, foreign_binding)}
+
+    checkpoint_config = {"configurable": {"thread_id": latest_binding.thread_id, "checkpoint_ns": ""}}
+    async with h.provider.open(owner=latest.runtime_owner) as saver:
+        saved = await saver.aput(checkpoint_config, empty_checkpoint(), {"source": "loop", "step": 0}, {})
+    source = RuntimeCheckpointSource.model_validate(latest.runtime_owner.model_dump(exclude={"owner_token"}))
+    closure = await capture_backup_closure(h.settings, source=source, checkpoint_config=saved)
+    observed = {(item.binding_id, item.origin, item.source_id, item.reference)
+        for item in closure.model_evidence_objects}
+    assert observed == previous | current
+    assert observed.isdisjoint(foreign_objects)
+    assert closure.application_identities["runtime_binding"] == tuple(sorted(
+        (h.binding.binding_id, latest_binding.binding_id)))
+    assert closure.binding_fingerprint == latest_binding.fingerprint
+    assert closure.latest_checkpoint_id == saved["configurable"]["checkpoint_id"]
+    assert before == {binding.binding_id: (await h.calls.snapshot(binding)).model_dump(mode="json")
+        for binding in (h.binding, latest_binding, foreign_binding)}

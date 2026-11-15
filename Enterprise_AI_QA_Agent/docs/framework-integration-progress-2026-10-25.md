@@ -16661,3 +16661,45 @@ TDD先运行四个构造反例、四个完整v1–v4正例及一个文件级rest
 受测产品/测试源码自本组启动后未变，六份冻结hash最终一致；`compileall -q src tests`、Agent Python `pip check`（No broken requirements found）与diff-check通过。同步运维/质量契约；未运行ruff/mypy、前端或全后端。首次只读资源审计glob同时命中pytest的原目录与current链接，解包失败且未访问服务；改为已核实的确切样本目录后exit0：本轮PG/MySQL UUID测试库0、声明4个Redis键剩余0、原ToolArtifact URI为404，无清共享quota/lease/fencing或bucket。原有两容器ID/启动时间不变，没有启停服务。
 
 映射：v4 C/F、H12／§14.3 → §361 → manifest原validator、真实样本最小化负例/历史正例、restore目标前拒绝及两份契约 → 原实物四反例accepted、5红/4正、34绿、最终95真服务消费者绿、原包只读通过及限界资源审计 → 子步可提交，完整引用发现/部署停写/共同编排/保留期/E4仍待。当前采集模型引用仍限于指定binding，同Session其它Turn、其它Session和共享资源尚未纳入完整发现；下一步先补同Session绑定范围的真实数据库反例。P0旧3秒租约首因没有分类现场，保持未定；不扩展依赖它的终态权限。整体goal active，全项目仍粗估4–8周有效开发与验收，外部等待另计。
+
+
+### §361 提交闭环
+
+六文件已提交 `e1da81e9d`（`【fix】统一备份清单与采集端的闭包完整性校验`）。提交前核对精确暂存、受测六份源码SHA与LF规范化后暂存字节一致，cached diff-check通过；保留95项最终结果，未重复运行冒充新证据。用户v3/私有日志未暂存，无推送/PR。随后实际进入§362的同Session模型引用发现，不把本子步当完整H12或全系统完成。
+
+
+## 362. H12／v4 §14.3：同一Session跨Turn模型引用发现（2026-11-15）
+
+承接§361已提交完整性门，继续发现范围的真实缺口。原 `_capture_sync` 按Session清点业务task/attempt/approval/ToolArtifact，却只对 `source.binding.binding_id` 查询模型ledger/upload。全库PG备份虽保留其它Turn账本，外部对象清单仍漏掉同Session其它绑定的引用；只恢复当前Turn对象无法证明该Session旧Turn材料可用。此步只扩展维护侧同Session模型引用发现，不改运行时/模型执行/终态或全局备份权限。
+
+参考位置 → 问题 → 采用方式：`postgres_runtime_owner.runtime_owner_table` 的binding注册表持久保存 `binding_id/session_id`，`PostgresFrameworkModelCalls` 的budget/call/upload以binding外键关联，原 `_model_evidence_objects` 已解析call/request/response/wire/upload身份并检查账本一致性 → 单binding过滤与Session业务备份范围不一致 → 在既有PG `REPEATABLE READ READ ONLY` 事务内按Session有序读取全部注册binding，存入现有字典 `application_identities.runtime_binding`，逐个复用同一个ledger读取器。schema仍v4，旧v1–v4材料读取不变；显式checkpoint/Delta链仍只属于当前source，不冒称其它binding的祖先链已被该字段清点。
+
+TDD真实PG/Redis测试通过现有Task/owner/model ledger端口：前一Turn写request、response及upload候选并完成原Task，再受理/领取当前Turn、写第二组；另建独立Session和绑定，写对照组。不同binding故意使用同一个物理attempt ID，确认去重不能丢跨绑定身份。没有调用供应商，候选URI只存在账本，未声称这些URI已写入RustFS。首次新测试误把dataclass SessionRecord当Pydantic对象调用model_copy，**1 failed／14.76秒**；改用deepcopy又把state_revision带入新ID，乐观锁正确拒绝，**1 failed／10.63秒**。两次为fixture准备错误，不算产品红测；随后按原harness新建SessionRecord，获得目标红测 **1 failed／11.93秒**，缺失正是前一Turn三项引用。
+
+最小修复后目标 **1 passed／8.76秒**：两绑定六项引用齐全、另一Session三项全部排除；runtime_binding身份精确有序、current source/checkpoint身份不漂移，各binding的预算/ledger完整快照在capture前后相等。最终同§361的12模块完整命令、全部四个live存储门开启，并使用相同已运行容器的确切ID：
+
+```powershell
+# Agent_Server；Agent Python；环境沿§360，正式CLI门在此组未启用
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py -q -rs --tb=short --basetemp=.codex-logs/h12-closure-validation/pytest-session-bindings --junitxml=.codex-logs/h12-closure-validation/session-bindings-live-consumers.xml
+# 96 passed／145.10秒／exit0，无skip/deselect/error/warning；前述目标含于96，不重复累计
+```
+
+本轮六份相关源码/测试在该组及后续正式边界期间冻结hash，当前核验一致；`compileall -q src tests`、Agent Python `pip check`（No broken requirements found）实际通过。原运维/质量文档同步同Session范围与局限。因§361和本节都修改维护侧生产代码，继续以最终源码运行§360的正式API/独立Worker四介质边界，结果在下文续记，不沿用旧1绿替代。没有开生产路由、升级依赖、启动容器、访问外部付费模型或目标。
+
+
+### §362 最终正式边界、资源审计与限界
+
+最终源码实际命令（Agent_Server，§360原服务配置和两个确切容器ID，另显式 `RUN_LIVE_EXECUTION_CLI_TESTS=1`）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-closure-validation/pytest-formal-final --junitxml=.codex-logs/h12-closure-validation/formal-final.xml
+# 1 passed／540.39秒／exit0，无skip/error/warning
+```
+
+`.codex-logs/h12-closure-validation/formal-final-audit.json`独立解析最终XML及原formal/manifest证据：87张PG用户表、5张MySQL配置表摘要全等；closure含1个registered binding、7个祖先checkpoint、24条模型对象引用/12个原URI；新CLI返回PG/MySQL restored、Redis3 created/12 absent/0 expired、对象12 created/0 existing。恢复后新API/独立Agent v2与TestRun Worker继续原审批，唯一正式Result passed；总5次模型HTTP请求、4项completed模型账本、16个最终对象、POST/GET/DELETE各一次，终态重投模型/领域新增均0；源PG/MySQL在目标消费后不变，两个目标在本轮进程/连接退出后精确移除。
+
+正式子进程使用的隔离源码制品中三个维护模块与本轮工作字节统一LF后相等，`formal-child-source-match.json`保存布尔结果；它仍是当前源码临时Git制品，不是双独立依赖安装或E4。最终六份冻结源码SHA相同，未在正式组期间改源。资源只读审计exit0：正式UUID PG库剩余0、MySQL目标库0、源5张配置表0、声明15个Redis键剩余0、最终16个声明模型对象均404。空测试bucket沿既有fixture约定保留，不清共享quota/fencing或全局bucket；不声称全Redis共享状态未变。私有JSON/native输出、归档和checkpoint原件不纳入提交。
+
+本正式样本只有1个binding，所以证明新capture字典可被完整正式链消费；同Session跨Turn六引用的发现由前述三binding真实PG用例证明，不把两种证据混称为正式多Turn对象灾备。模型和业务目标是loopback受控HTTP，官方SDK、生产API、独立CLI/Worker及领域API Runner是真实实现。其它6个正式参数、全后端/前端、ruff/mypy、真实外部供应商/安全/压测目标本轮未跑，不能借本结果关闭它们。
+
+映射：v4 C/F、H12／§14.3 → §362 → Session绑定registry枚举＋复用原ledger读取器、三binding真实数据库回归、运维/质量契约 → 两次fixture准备错误、目标红1/绿1、最终96模块消费者绿＋正式当前源码1绿、子进程字节/资源审计 → 同Session模型引用发现及既有正式边界已验证，待精确提交。完整多Session/领域/共享资源引用、其它binding的checkpoint链清点、部署级全部生产者停写及共同备份编排、保留期、双制品E4仍待；原P0短租约拒绝首因仍未定，A2-2依赖它的终态扩展不开放。下一独立出口继续核查完整引用与恢复预检，现有对象预检仅验证本地包，远端既存冲突仍可能在后项restore才暴露。全系统goal active，不将§360–362等同整体完成；总余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
