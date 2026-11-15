@@ -16,7 +16,7 @@ import tempfile
 from typing import Literal
 import zipfile
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.framework_model_call import FrameworkModelObject
 
@@ -27,21 +27,33 @@ logger = logging.getLogger(__name__)
 class ObjectBackupReference(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     archive_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     size_bytes: int = Field(gt=0, strict=True)
     object_count: int = Field(gt=0, strict=True)
 
 
-class _Entry(FrameworkModelObject):
+class ObjectBackupItem(FrameworkModelObject):
+    """Maintenance bytes may be empty; model-ledger evidence remains nonempty."""
+
+    size_bytes: int = Field(ge=0, strict=True)
+
+
+class _Entry(ObjectBackupItem):
     content_type: str = Field(min_length=1)
 
 
 class _Manifest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     objects: tuple[_Entry, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_zero_size_contract(self):
+        if self.schema_version == 1 and any(value.size_bytes == 0 for value in self.objects):
+            raise ValueError("Object archive v1 has no empty-object contract")
+        return self
 
 
 def _same_bytes(content, expected):
@@ -68,12 +80,13 @@ async def backup_framework_objects(storage, references, destination: Path) -> Ob
         raise FileExistsError("Object backup destination already exists")
     selected = {}
     for value in references:
-        value = FrameworkModelObject.model_validate(value.model_dump() if isinstance(value, BaseModel) else value)
+        value = ObjectBackupItem.model_validate(value.model_dump() if isinstance(value, BaseModel) else value)
         if value.storage_uri in selected and selected[value.storage_uri] != value:
             raise ValueError("Conflicting object references for the same URI")
         selected[value.storage_uri] = value
     if not selected:
         raise ValueError("Object backup requires explicit references")
+    version = 2 if any(value.size_bytes == 0 for value in selected.values()) else 1
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".framework-objects-", delete=False) as stream:
@@ -87,11 +100,11 @@ async def backup_framework_objects(storage, references, destination: Path) -> Ob
                     if value.sha256 not in written:
                         await asyncio.to_thread(archive.writestr, "objects/" + value.sha256, observed["content"])
                         written.add(value.sha256)
-                archive.writestr("manifest.json", _Manifest(objects=tuple(entries)).model_dump_json())
+                archive.writestr("manifest.json", _Manifest(schema_version=version, objects=tuple(entries)).model_dump_json())
             stream.flush()
             os.fsync(stream.fileno())
         with temporary.open("rb") as stream:
-            reference = ObjectBackupReference(archive_sha256=hashlib.file_digest(stream, "sha256").hexdigest(),
+            reference = ObjectBackupReference(schema_version=version, archive_sha256=hashlib.file_digest(stream, "sha256").hexdigest(),
                 size_bytes=os.fstat(stream.fileno()).st_size, object_count=len(entries))
         os.link(temporary, destination)
         logger.info("framework_object_backup_created", extra=reference.model_dump())
@@ -106,6 +119,8 @@ async def backup_framework_objects(storage, references, destination: Path) -> Ob
 
 def _verify_archive(archive, reference):
     manifest = _Manifest.model_validate_json(archive.read("manifest.json"))
+    if manifest.schema_version != reference.schema_version:
+        raise ValueError("Object archive version differs from its reference")
     names = archive.namelist()
     uris = [value.storage_uri for value in manifest.objects]
     if (len(uris) != len(set(uris)) or len(uris) != reference.object_count

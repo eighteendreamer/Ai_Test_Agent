@@ -17003,3 +17003,38 @@ Agent_Server，Agent Python，沿§360四个live门、显式Redis DB2/RustFS loo
 ```
 
 原Redis8、Delta7、approved/denied独立Worker节点均通过；没有新的资源renew拒绝，不能给旧失租首因或关闭P0。Worker日志显示冷fixture导入约9.9–11.5秒，随后正常经过原native/对账/兄弟审批完成；它是进程启动观测，不证明租约存活时该导入导致故障。没有连续重跑同一绿测，不因此扩张终态恢复权限。旧真实失败/§54排序根因和所有诊断结果保留。下一步转向与P0终态扩展无依赖的H12领域资产缺口；总goal active，完整A/B/C/D/E/F范围不缩减。
+
+
+## 370. H12／v4 §14.3：维护对象归档兼容零字节 ToolArtifact（2026-11-15）
+
+从§369的 `d5f9f789`继续。本轮发现当前对象归档/清单消费仍有一个领域前提：`FrameworkModelObject.size_bytes>=1`和`_resolve_tool_artifact_objects`拒绝空RustFS内容；但API文档资产的`ApiDocumentAsset.size_bytes`允许0，ToolArtifact持久路径也没有“非空”契约。若直接沿用v1，合法零字节资产会在数据库引用已落库后无法进入统一对象归档。模型账本仍需非空请求/响应对象，不能为领域资产放宽其 schema。
+
+参考位置 → 问题 → 采用方式：原`framework_object_backup`的content-addressed ZIP、IfNoneMatch条件写、既有内容/MIME复核和内部成员预检 → 需要保留旧v1并增加合法空对象表示 → 引入维护内部`ObjectBackupItem(size_bytes>=0)`，`ObjectBackupReference`及内部manifest支持v1/v2；全非空输入仍写v1，任一零字节输入写v2，版本必须相等。`FrameworkModelObject`不变；ToolArtifact RustFS resolver返回ObjectBackupItem，inline内容仍不产生外部对象。没有增加恢复调度、模型账本字段、生产路由、依赖或DDL。
+
+TDD首轮 `.codex-logs/h12-empty-objects-red.xml` **2 failed／4.42秒**：通用writer在model DTO校验阶段拒绝size=0，真实RustFS ToolArtifact resolver主动拒绝空内容。修后目标对象/两Session消费者 **71 passed／94.70秒，无skip**；补充旧v1、v2降级、内部成员篡改、严格size类型边界后，完整对象/清单/数据库消费者另行验证。旧全非空对象单元仍明确断言schema v1，避免“默认升级”隐藏wire变化。
+
+真实RustFS用例在已有配置bucket写入本轮唯一`codex-empty-backup/<uuid>/zero.bin`，通过原closure reader、直接writer及独立`framework_object_backup` CLI dump/restore两次；第一次created、第二次existing，空字节SHA/size/MIME逐项一致，冲突已有字节拒绝且不覆盖。两Session四介质真实样本把一个本轮ToolArtifact内容设为空，仍比较完整PG引用/全表、checkpoint、源库不变。没有创建bucket、调用外部供应商或清共享资源。
+
+### §370 最终完整消费者
+
+Agent_Server，沿§368已授权PG/Redis/MySQL/RustFS门及原确切容器ID，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+# exit0
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+# No broken requirements found
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_object_backup.py tests/test_framework_database_manifest.py tests/test_framework_database_manifest_live.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-empty-objects-final --junitxml=.codex-logs/h12-empty-objects-final.xml
+# 164 passed／251.58秒／exit0，无skip/deselect/error/warning
+```
+
+当前源码正式API／独立Worker同样重跑：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-empty-objects-formal --junitxml=.codex-logs/h12-empty-objects-formal.xml
+# 1 passed／637.82秒／exit0，无skip/error/warning
+```
+
+当前formal manifest独立解析：schema2、inventory v2、closure v5，closure/PG reference导出ID相等；87张PG用户表及MySQL配置表摘要相等，源库不变；5次模型请求、4条completed账本、16个最终模型对象，终态重投新增模型/业务效果均0，原审批继续完成。正式目标库、声明Redis键和对象清理沿既有审计路径完成。本轮正式实现未改变消息/审批/运行时权限；模型/业务仍为受控loopback HTTP，其他六正式参数、全前后端、真实外部供应商、安全/压测、ruff/mypy未跑。
+
+映射：v4 H12／§14.3、C/F → §370 → `framework_object_backup` v2维护格式、ToolArtifact resolver、对象/manifest/两Session/正式消费者和运维/质量契约 → 空对象真实红2、目标71绿、最终17模块164绿＋正式1绿、compileall/pip/资源审计 → 零字节领域资产归档前提已验证。API文档原件/派生/历史资产尚未纳入database inventory的全量引用发现；跨存储共同停写、全领域/共享资源闭包、保留期、双独立安装制品E4和P0旧短租约首因仍待。goal active，不能以对象v2或本节关闭H12/全系统；整体余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。

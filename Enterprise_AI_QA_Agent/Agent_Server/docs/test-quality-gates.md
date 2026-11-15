@@ -154,6 +154,11 @@ dump、独立CLI写出四文件及来源等值、v4默认wire不增加新字段�
 manifest来源漂移和CLI不完整/输出冲突在Settings前拒绝。两Session及正式恢复helper改为
 共同采集，不删除任何原messages/结果/调用次数与全表摘要断言；本轮真实结果见§368。
 
+§370对象模块同时验v1旧非空写者、v2空对象、去重、条件恢复/已有内容冲突、版本降级、内部
+成员变化和严格size类型；零字节不得被当作缺失或静默省略。真实RustFS样本先捕获已上传的
+零字节ToolArtifact，通过原独立dump/restore CLI恢复，分别保留created/existing原件。两Session
+四介质样本一个真实artifact内容改为零字节，保留原四URI/完整PG引用事实及源库不变比较。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

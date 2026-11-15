@@ -69,7 +69,8 @@ reference 记录数据库／服务器版本、snapshot ID、归档字节摘要�
 
 `src.cli.framework_object_backup` 是显式运维入口，复用现有 RustFS 客户端。
 `dump --objects` 读取私有 JSON 列表，每项使用现有 `FrameworkModelObject` 的
-`storage_uri`／`sha256`／`size_bytes`（非空对象）契约。它逐个读取并核验原字节，
+`storage_uri`／`sha256`／`size_bytes`契约。v1保留非空对象；§370的维护v2另支持零字节，
+不会放宽模型账本证据的非空要求。它逐个读取并核验原字节，
 将原 URI、MIME 和摘要写入私有 manifest，按内容摘要去重 ZIP 成员；fsync 后发布新文件，
 同名归档不覆盖，失败不发布部分文件。该声明清单不能充当数据库全部外部引用的自动闭包。
 
@@ -91,6 +92,14 @@ RustFS行为由真实服务测试验证。目标 bucket 须预先准备，入口
 包含私有请求响应与原 URI，应与数据库归档按部署权限／保留要求保管；reference只证明字节
 完整性，不认证不可信归档。正常执行和Worker没有接入该维护写者或取得新增维护权限。
 备份期间必须停写并把PG恢复点、对象归档和原制品一并保留，切换前完整核验；
+
+§370：对象归档的reader兼容v1/v2。显式声明或ToolArtifact读取中存在零字节对象时，原writer
+输出v2 reference与内部manifest；全非空输入仍输出v1。两处版本必须一致，v1中不能伪装零字节。
+维护 `ObjectBackupItem` 接受size=0且核SHA/size，原模型 `FrameworkModelObject`仍要求size≥1。
+零字节是已存在的原内容，不能被当作对象不存在；原条件写、既存字节/MIME比较、只读预检
+及失败保留现场规则均不变。使用v2前须提供兼容维护reader；原Worker/模型账本格式不变。
+两Session四介质恢复包含一个真实空ToolArtifact；此能力只是领域资产归档前提，API文档
+原件/派生/历史资产引用尚未纳入数据库inventory，不能声称领域闭包已经完整。
 MySQL／Redis恢复、跨存储原子快照、历史制品安装与完整H12／E4仍是独立出口。
 
 ### 声明 Redis 键的原生归档与绝对过期恢复（§333）

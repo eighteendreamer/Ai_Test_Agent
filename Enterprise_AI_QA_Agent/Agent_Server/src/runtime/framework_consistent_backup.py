@@ -27,7 +27,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.schemas.framework_model_call import (
     FrameworkModelCallRecord, FrameworkModelEvidenceUpload, FrameworkModelObject,
 )
-from src.runtime.framework_object_backup import ObjectBackupReference, backup_framework_objects
+from src.runtime.framework_object_backup import ObjectBackupItem, ObjectBackupReference, backup_framework_objects
 from src.runtime.postgres_runtime_owner import runtime_owner_table
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 
@@ -455,11 +455,11 @@ async def backup_tool_artifact_objects(
     return await backup_framework_objects(storage, references, destination)
 
 
-async def _resolve_tool_artifact_objects(storage, artifacts, *, bucket_name: str) -> tuple[FrameworkModelObject, ...]:
+async def _resolve_tool_artifact_objects(storage, artifacts, *, bucket_name: str) -> tuple[ObjectBackupItem, ...]:
     """Resolve durable paths once, shared by checkpoint and database inventories."""
 
     bucket_prefix = f"rustfs://{bucket_name}/"
-    references: dict[str, FrameworkModelObject] = {}
+    references: dict[str, ObjectBackupItem] = {}
     for artifact in artifacts:
         if artifact.path.startswith("rustfs://"):
             if not artifact.path.startswith(bucket_prefix):
@@ -477,9 +477,7 @@ async def _resolve_tool_artifact_objects(storage, artifacts, *, bucket_name: str
                 if not isinstance(content, (bytes, bytearray, memoryview)):
                     raise TypeError("RustFS returned non-binary ToolArtifact content")
                 content = bytes(content)
-                if not content:
-                    raise BackupClosureError("Empty ToolArtifact objects are unsupported by the archive contract")
-                references[artifact.path] = FrameworkModelObject(
+                references[artifact.path] = ObjectBackupItem(
                     storage_uri=artifact.path,
                     sha256=hashlib.sha256(content).hexdigest(),
                     size_bytes=len(content),

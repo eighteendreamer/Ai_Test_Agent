@@ -67,6 +67,7 @@ async def test_archive_restores_original_uris_and_deduplicated_bytes_without_ove
     b = original(client, 'branch/request.json', b'{"request":1}')
     path = tmp_path / 'private-objects.zip'
     reference = await backup_framework_objects(service, [a, b, a], path)
+    assert reference.schema_version==1
     with zipfile.ZipFile(path) as archive:
         assert set(archive.namelist()) == {'manifest.json', 'objects/' + a.sha256}
     client.values.clear()
@@ -400,6 +401,46 @@ async def test_real_rustfs_tool_artifact_cli_dumps_and_restores_closure(tmp_path
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('variant',['old_reference','old_manifest','changed_member'])
+async def test_empty_archive_rejects_version_downgrade_and_changed_member_before_restore(storage,tmp_path,variant):
+    from src.runtime.framework_object_backup import backup_framework_objects,restore_framework_objects
+
+    service,client=storage
+    client.values['owned-test','empty']=b'','application/octet-stream'
+    item={'storage_uri':'rustfs://owned-test/empty','sha256':hashlib.sha256(b'').hexdigest(),'size_bytes':0}
+    path=tmp_path/'protected-empty.zip'
+    reference=await backup_framework_objects(service,[item],path)
+    if variant=='old_reference':
+        reference=reference.model_copy(update={'schema_version':1})
+    else:
+        with zipfile.ZipFile(path) as archive:
+            members={name:archive.read(name) for name in archive.namelist()}
+        if variant=='old_manifest':
+            manifest=json.loads(members['manifest.json'])
+            manifest['schema_version']=1
+            members['manifest.json']=json.dumps(manifest).encode()
+        else:
+            members['objects/'+item['sha256']]=b'changed'
+        with zipfile.ZipFile(path,'w') as archive:
+            for name,raw in members.items():archive.writestr(name,raw)
+        reference=reference.model_copy(update={'archive_sha256':hashlib.sha256(path.read_bytes()).hexdigest(),
+            'size_bytes':path.stat().st_size})
+    client.values.clear()
+    client.gets.clear()
+    with pytest.raises(ValueError,match='version differs|v1 has no empty|Archived object differs'):
+        await restore_framework_objects(service,path,reference)
+    assert not client.puts and not client.values and not client.gets
+
+
+@pytest.mark.parametrize('size',[-1,False,'0'])
+def test_maintenance_object_size_remains_strict(size):
+    from src.runtime.framework_object_backup import ObjectBackupItem
+
+    with pytest.raises(ValueError):
+        ObjectBackupItem(storage_uri='rustfs://owned-test/object',sha256=hashlib.sha256(b'').hexdigest(),size_bytes=size)
+
+
+@pytest.mark.asyncio
 async def test_operator_cli_skips_object_archive_for_database_only_artifacts(tmp_path, monkeypatch):
     import src.cli.framework_object_backup as cli
 
@@ -525,4 +566,83 @@ async def test_real_rustfs_restores_only_owned_missing_objects_and_keeps_conflic
     finally:
         for value in values:
             await service.delete_object_uri(value.storage_uri)
+        await service.close()
+
+
+@pytest.mark.asyncio
+async def test_empty_object_archive_preserves_zero_bytes_and_existing_conflicts(storage,tmp_path):
+    from src.runtime.framework_object_backup import backup_framework_objects,restore_framework_objects,validate_framework_object_restore_target
+
+    service,client=storage
+    client.values['owned-test','empty']=b'', 'application/octet-stream'
+    empty={'storage_uri':'rustfs://owned-test/empty','sha256':hashlib.sha256(b'').hexdigest(),'size_bytes':0}
+    nonempty=original(client,'nonempty',b'present')
+    path=tmp_path/'empty.zip'
+    reference=await backup_framework_objects(service,[empty,empty,nonempty],path)
+    assert reference.schema_version==2 and reference.object_count==2
+    with zipfile.ZipFile(path) as archive:
+        manifest=json.loads(archive.read('manifest.json'))
+        assert manifest['schema_version']==2 and archive.read('objects/'+empty['sha256'])==b''
+    client.values.clear()
+    await validate_framework_object_restore_target(service,path,reference)
+    assert not client.values
+    assert await restore_framework_objects(service,path,reference)=={'created':2,'existing':0}
+    assert client.values['owned-test','empty']==(b'','application/octet-stream')
+    assert await restore_framework_objects(service,path,reference)=={'created':0,'existing':2}
+    client.values['owned-test','empty']=b'conflict','application/octet-stream'
+    with pytest.raises(ValueError,match='differs'):
+        await restore_framework_objects(service,path,reference)
+    assert client.values['owned-test','empty'][0]==b'conflict'
+    with pytest.raises(ValueError):
+        FrameworkModelObject.model_validate(empty)
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS')!='1',reason='requires the existing authorized RustFS service')
+async def test_live_empty_tool_artifact_archives_and_restores_through_independent_cli(tmp_path):
+    from src.core.config import get_settings
+    from src.runtime.framework_consistent_backup import FrameworkBackupArtifactReference,FrameworkBackupClosure,backup_tool_artifact_objects
+    from src.runtime.framework_object_backup import ObjectBackupReference,validate_framework_object_archive
+
+    settings=get_settings().model_copy(deep=True)
+    settings.storage.rustfs_endpoint=os.getenv('QA_LIVE_RUSTFS_ENDPOINT',settings.storage.rustfs_endpoint)
+    service=ArtifactStorageService(settings)
+    key='codex-empty-backup/'+uuid4().hex+'/zero.bin'
+    uri='rustfs://'+settings.storage.rustfs_bucket+'/'+key
+    closure=FrameworkBackupClosure(binding_fingerprint='b'*64,session_id='empty-session',thread_id='empty-thread',
+        checkpoint_schema='backup_test',latest_checkpoint_id='checkpoint',checkpoint_ids=('checkpoint',),
+        delta_checkpoint_ids=('checkpoint',),application_identities={'session':('empty-session',),
+            'task':('task',),'attempt':('attempt',),'tool_artifact':('empty-artifact',)},
+        tool_artifact_references=(FrameworkBackupArtifactReference(artifact_id='empty-artifact',path=uri,storage_mode='path_only'),))
+    try:
+        await asyncio.to_thread(service._rustfs_client().head_bucket,Bucket=settings.storage.rustfs_bucket)
+        await service.store_uploaded_bytes(content=b'',filename='zero.bin',object_prefix='',object_name=key,
+            content_type='application/octet-stream')
+        assert (await service.read_object_uri(uri))['content']==b''
+        direct=await backup_tool_artifact_objects(service,closure,tmp_path/'direct.zip',bucket_name=settings.storage.rustfs_bucket)
+        assert direct.schema_version==2
+        closure_path=tmp_path/'closure.json'
+        closure_path.write_text(closure.model_dump_json(),encoding='utf-8')
+        archive,reference=tmp_path/'cli.zip',tmp_path/'reference.json'
+        env={key:value for key,value in os.environ.items() if key.upper().split('__')[0]!='STORAGE'}
+        env['STORAGE']=settings.storage.model_dump_json()
+        async def cli(operation,label):
+            args=[sys.executable,'-m','src.cli.framework_object_backup',operation,'--archive',str(archive),'--reference',str(reference)]
+            if operation=='dump-tool-artifacts':args+=['--closure',str(closure_path)]
+            result=await asyncio.to_thread(subprocess.run,args,env=env,capture_output=True,
+                cwd=Path(__file__).resolve().parents[1],timeout=60)
+            (tmp_path/(label+'.stdout')).write_bytes(result.stdout)
+            (tmp_path/(label+'.stderr')).write_bytes(result.stderr)
+            assert result.returncode==0,(result.stdout,result.stderr)
+            return json.loads(result.stdout)
+        assert (await cli('dump-tool-artifacts','dump'))['schema_version']==2
+        ref=ObjectBackupReference.model_validate_json(reference.read_bytes())
+        facts=validate_framework_object_archive(archive,ref)
+        assert facts.schema_version==2 and len(facts.objects)==1 and facts.objects[0].size_bytes==0
+        await service.delete_object_uri(uri)
+        assert await cli('restore','restore')=={'created':1,'existing':0}
+        assert (await service.read_object_uri(uri))['content']==b''
+        assert await cli('restore','restore-existing')=={'created':0,'existing':1}
+    finally:
+        await service.delete_object_uri(uri)
         await service.close()

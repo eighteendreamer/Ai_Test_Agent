@@ -44,6 +44,8 @@ async def test_v2_cli_restores_database_inventory_objects_and_all_checkpoint_sco
 ):
     sample=inventory_harness
     h=sample.h
+    empty_uri=next(uri for uri in sample.object_contents if uri.endswith('/artifact-first.json'))
+    sample.object_contents[empty_uri]=b''
     mysql_source,mysql_target=mysql_pair
     tables=populate(mysql_source)
     source=h.settings.model_copy(deep=True)
@@ -84,6 +86,7 @@ async def test_v2_cli_restores_database_inventory_objects_and_all_checkpoint_sco
             assert ref.command_output.stdout==ref.command_output.stderr==b''
         redis_ref=await backup_redis_keys(redis,keys,tmp_path/'redis.zip')
         obj=await backup_database_inventory_objects(storage,facts,tmp_path/'objects.zip',bucket_name=source.storage.rustfs_bucket)
+        assert obj.schema_version==2  # Maintenance v2 preserves the empty ToolArtifact bytes.
         manifest=FrameworkBackupManifest(schema_version=2,manifest_id='database-'+h.prefix,
             captured_at=datetime.now(timezone.utc),postgres=pg,mysql=mysql,redis=redis_ref,
             closure=closure,closure_file='closure.json',closure_sha256=closure_sha,database_inventory=facts,
