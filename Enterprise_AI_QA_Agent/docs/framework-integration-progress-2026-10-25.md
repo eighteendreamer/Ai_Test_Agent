@@ -19210,3 +19210,27 @@ git diff --check
 证据覆盖 assessment→原 Run/RunItem/result 一次性结算、原始失败/blocked 保留、显式 compatible writer/reader、native/event sink/Session/owner/formal 三类租约、原始 deadline、业务行与 receipt 同事务、SQL rollback/ACK loss/cancel waiter、并发唯一 kernel、terminal ACK 只读、schema 兼容与旧 worker defer、scoped successor 恢复、过期 fencing、图 owner 伪造拒绝、pending facts 漂移拒绝及所有恢复写入的原子回滚。该集合证明受控 durable 契约，不证明真实模型质量、真实外部效果、P0 自然租约首因或 E4 生产演练。
 
 映射：v4 C／A2-3、E3 前置、§10.1、§11、§12.2、§15 → §448 → 三个结算/恢复结算模块真实 PG/Redis/官方框架回归 → 143绿、无 skip/deselect/error、静态检查通过 → **结算与恢复结算当前 HEAD 契约复验通过，真实外部效果、P0 首因和生产发布门仍待** → 待提交。
+
+## 449. A2-2/A2-3、C、E3 前置、v4 §8.3、§10.1、§11、§12.2：结果资产、finalizer 与 projection 当前 HEAD 回归（2026-11-16）
+
+承接§448。运行结果契约、结果资产保留、Session finalizer 和 projection parts 四个集合共 126 项；使用真实 PostgreSQL、Redis DB2、官方框架/受控工具和原始 owner/lease harness，不调用真实供应商、不连接外部目标、不启动 Docker。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_controlled_case_result.py tests/test_controlled_case_result_asset.py tests/test_controlled_case_finalization.py tests/test_controlled_case_projection_parts.py -q -rs --tb=short --basetemp=.codex-logs/a2-result-finalizer-projection-current
+# 126 passed／367.25秒（0:06:07）／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖四种官方传输结果投影、原始 display/runtime slot、结果 reader 漂移拒绝、ACK failure 不返回 completed、不把拒绝当外部证据、旧 worker defer、截断响应不完成、原始 asset 冻结与重哈希拒绝、保留结果重入不重建 verification、应用事务与 receipt/snapshot 同提交、并发 parts writer、projection checkpoint 兼容、formal message/event/observation 漂移不覆盖、双租约提交前复核及 Memory 派生失败不授权 ACK 重放。该步证明唯一投影链当前受控环境稳定，不证明真实模型质量、外部副作用、P0 首因或 E4。
+
+映射：v4 A2-2/A2-3、C、E3 前置、§8.3、§10.1、§11、§12.2 → §449 → 四个结果/资产/finalizer/projection 集合 → 126绿、无 skip/deselect/error、静态检查通过 → **结果资产与唯一 finalizer/projection 当前 HEAD 回归通过，真实供应商、外部效果、P0 与生产发布门仍待** → 待提交。
