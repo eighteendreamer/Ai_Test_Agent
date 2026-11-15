@@ -218,25 +218,32 @@ def test_closure_snapshot_provenance_rejects_incomplete_or_old_version(version,s
 @pytest.mark.asyncio
 async def test_manifest_verifies_api_document_asset_bytes_from_database_inventory(tmp_path):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
-    from src.runtime.framework_database_backup_inventory import FrameworkApiDocumentAssetReference
+    from src.runtime.framework_database_backup_inventory import FrameworkApiDocumentAssetReference, FrameworkGenerationObjectReference
     from src.runtime.framework_object_backup import ObjectBackupItem, backup_framework_objects
 
     _, original = await manifest_files(tmp_path)
     model = original.database_inventory.model_evidence_objects[0].reference
     api_content = b''
     api_uri = 'rustfs://owned/api-docs/empty'
+    generation_content = b'generation-response'
+    generation_uri = 'rustfs://owned/generation/response'
     api = FrameworkApiDocumentAssetReference(asset_id='asset-empty', document_id='second-session', version_id=None,
         kind='original', filename='empty.bin', content_type='application/octet-stream', storage_uri=api_uri,
         sha256=hashlib.sha256(api_content).hexdigest(), size_bytes=0, reason='test')
-    facts = original.database_inventory.model_copy(update={'api_document_references': (api,)})
+    generation = FrameworkGenerationObjectReference(source_kind='task_response', source_id='generation-task',
+        storage_uri=generation_uri, sha256=hashlib.sha256(generation_content).hexdigest(), size_bytes=len(generation_content))
+    facts = original.database_inventory.model_copy(update={'api_document_references': (api,),
+        'generation_object_references': (generation,)})
 
     class Storage:
         async def read_object_uri(self, uri):
-            return {'content': api_content if uri == api_uri else b'second-model', 'content_type': 'application/octet-stream'}
+            content = api_content if uri == api_uri else generation_content if uri == generation_uri else b'second-model'
+            return {'content': content, 'content_type': 'application/octet-stream'}
 
     object_archive = tmp_path / 'api-objects.zip'
     object_reference = await backup_framework_objects(Storage(), [model, ObjectBackupItem(
-        storage_uri=api_uri, sha256=api.sha256, size_bytes=api.size_bytes)], object_archive)
+        storage_uri=api_uri, sha256=api.sha256, size_bytes=api.size_bytes), ObjectBackupItem(
+        storage_uri=generation_uri, sha256=generation.sha256, size_bytes=generation.size_bytes)], object_archive)
     inventory_path = tmp_path / 'api-database-inventory.json'
     inventory_bytes = facts.model_dump_json(indent=2).encode()
     inventory_path.write_bytes(inventory_bytes)
@@ -247,4 +254,4 @@ async def test_manifest_verifies_api_document_asset_bytes_from_database_inventor
         database_inventory_sha256=hashlib.sha256(inventory_bytes).hexdigest())
     output = tmp_path / 'api-manifest.json'
     write_backup_manifest(output, manifest)
-    assert verify_backup_manifest(output).external_object_uris == tuple(sorted((model.storage_uri, api_uri)))
+    assert verify_backup_manifest(output).external_object_uris == tuple(sorted((model.storage_uri, api_uri, generation_uri)))

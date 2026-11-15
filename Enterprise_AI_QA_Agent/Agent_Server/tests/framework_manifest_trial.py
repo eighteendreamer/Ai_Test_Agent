@@ -82,9 +82,13 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         for item in database_inventory.api_document_references:
             object_references.setdefault(item.storage_uri, ObjectBackupItem(
                 storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes).model_dump(mode="json"))
+        for item in database_inventory.generation_object_references:
+            object_references.setdefault(item.storage_uri, ObjectBackupItem(
+                storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes).model_dump(mode="json"))
         expected_uris = {item.reference.storage_uri for item in database_inventory.model_evidence_objects}
         expected_uris.update(item.path for item in database_inventory.tool_artifact_references if item.path.startswith("rustfs://"))
         expected_uris.update(item.storage_uri for item in database_inventory.api_document_references)
+        expected_uris.update(item.storage_uri for item in database_inventory.generation_object_references)
         assert expected_uris == set(object_references), "Formal object inventory must cover the actual closure"
         closure_sha = write_backup_closure(directory / "closure.json", closure)
         mysql_reference = await asyncio.to_thread(backup_mysql_tables, source, tables, directory / "mysql.sql",

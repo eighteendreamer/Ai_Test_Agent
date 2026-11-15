@@ -27,6 +27,7 @@ from src.runtime.framework_object_backup import ObjectBackupItem
 from src.runtime.postgres_runtime_owner import runtime_owner_table
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.api_docs import ApiDocRecord, ApiDocSubmission, ApiDocVersionRecord, ApiDocumentAsset
+from src.schemas.generation_receipts import GenerationObject
 
 
 LOGGER = logging.getLogger(__name__)
@@ -90,6 +91,17 @@ class FrameworkDocumentOperationObjectReference(BaseModel):
     size_bytes: int = Field(ge=0, strict=True)
 
 
+class FrameworkGenerationObjectReference(BaseModel):
+    """Durable case-generation object identity without generation response bodies."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_kind: Literal["group_scope", "task_response", "task_receipt", "retry_response"]
+    source_id: str = Field(min_length=1)
+    storage_uri: str = Field(pattern=r"^rustfs://[^/]+/.+")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(ge=1, strict=True)
+
+
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -111,6 +123,8 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     api_document_references: tuple[FrameworkApiDocumentAssetReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
     document_operation_references: tuple[FrameworkDocumentOperationObjectReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
+    generation_object_references: tuple[FrameworkGenerationObjectReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
@@ -135,6 +149,9 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
         "api_doc_versions": _table_name(db.postgres_api_doc_table + "_versions"),
         "api_doc_assets": _table_name(db.postgres_api_doc_table + "_assets"),
         "api_doc_submissions": _table_name(db.postgres_api_doc_table + "_submissions"),
+        "generation_groups": _table_name(db.postgres_api_doc_table + "_case_gen_groups"),
+        "generation_tasks": _table_name(db.postgres_api_doc_table + "_case_gen_tasks"),
+        "generation_retries": _table_name(db.postgres_api_doc_table + "_case_gen_retries"),
         **{f"document_{operation}_{kind}": _table_name(db.postgres_api_doc_table + f"_{operation}_{kind}")
             for operation in ("parse", "diff", "impact") for kind in ("tasks", "snapshots")},
         **{name: schema + "." + name for name in ("checkpoints", "checkpoint_blobs", "checkpoint_writes")},
@@ -252,6 +269,41 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
                 else:
                     collect_operation(operation, source_kind, row["id"], record)
 
+    generation_objects = {}
+
+    def collect_generation(source_kind, source_id, value):
+        if not isinstance(value, Mapping):
+            return
+        if not isinstance(value.get("storage_uri"), str) or not value["storage_uri"].startswith("rustfs://"):
+            return
+        generation = GenerationObject.model_validate(value)
+        item = FrameworkGenerationObjectReference(source_kind=source_kind, source_id=str(source_id),
+            storage_uri=generation.storage_uri, sha256=generation.sha256, size_bytes=generation.size_bytes)
+        key = (item.source_kind, item.source_id)
+        previous = generation_objects.get(key)
+        if previous is not None and previous != item:
+            raise BackupClosureError("Case generation object identity differs across task records")
+        generation_objects[key] = item
+
+    if presence["generation_groups"]:
+        cur.execute(sql.SQL("SELECT id,record FROM {} ORDER BY id").format(sql.Identifier(tables["generation_groups"])))
+        for row in cur.fetchall():
+            record = row["record"] if isinstance(row["record"], Mapping) else {}
+            collect_generation("group_scope", row["id"], record.get("scope"))
+    if presence["generation_tasks"]:
+        cur.execute(sql.SQL("SELECT id,checkpoint FROM {} ORDER BY id").format(sql.Identifier(tables["generation_tasks"])))
+        for row in cur.fetchall():
+            checkpoint = row["checkpoint"] if isinstance(row["checkpoint"], Mapping) else {}
+            collect_generation("task_response", row["id"], checkpoint.get("response"))
+            receipt = checkpoint.get("receipt")
+            if isinstance(receipt, Mapping):
+                collect_generation("task_receipt", row["id"], receipt.get("response"))
+    if presence["generation_retries"]:
+        cur.execute(sql.SQL("SELECT id,record FROM {} ORDER BY id").format(sql.Identifier(tables["generation_retries"])))
+        for row in cur.fetchall():
+            record = row["record"] if isinstance(row["record"], Mapping) else {}
+            collect_generation("retry_response", row["id"], record.get("response"))
+
     scopes = {}
 
     def scope(row):
@@ -292,6 +344,8 @@ def _read_database_backup_inventory(settings, cur) -> FrameworkDatabaseBackupInv
         "api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id)),
         "document_operation_references": tuple(sorted(operation_objects.values(), key=lambda item: (
             item.operation, item.source_kind, item.source_id, item.storage_uri))),
+        "generation_object_references": tuple(sorted(generation_objects.values(), key=lambda item: (
+            item.source_kind, item.source_id, item.storage_uri))),
     })
     return inventory
 
@@ -302,7 +356,10 @@ def _capture_database_inventory_sync(settings) -> FrameworkDatabaseBackupInvento
         try:
             inventory = _read_database_backup_inventory(settings, cur)
             connection.commit()
-            LOGGER.info("framework_database_backup_inventory_captured", extra={"object_count": len(inventory.model_evidence_objects) + len(inventory.tool_artifact_references)})
+            LOGGER.info("framework_database_backup_inventory_captured", extra={"object_count": (
+                len(inventory.model_evidence_objects) + len(inventory.tool_artifact_references)
+                + len(inventory.api_document_references) + len(inventory.document_operation_references)
+                + len(inventory.generation_object_references))})
             return inventory
         except Exception as exc:
             connection.rollback()
@@ -370,7 +427,7 @@ def write_database_backup_inventory(destination: Path, inventory: FrameworkDatab
 
 async def backup_database_inventory_objects(storage, inventory: FrameworkDatabaseBackupInventory,
     destination: Path, *, bucket_name: str) -> ObjectBackupReference | None:
-    """Consume every declared model/ToolArtifact object via the existing writer."""
+    """Consume every declared database object reference via the existing writer."""
     inventory = FrameworkDatabaseBackupInventory.model_validate(inventory)
     destination = Path(destination)
     if destination.exists():
@@ -385,11 +442,13 @@ async def backup_database_inventory_objects(storage, inventory: FrameworkDatabas
         for item in inventory.api_document_references]
     operation_objects = [ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes)
         for item in inventory.document_operation_references]
-    if any(not item.storage_uri.startswith(prefix) for item in [*models, *api_documents, *operation_objects]):
+    generation_objects = [ObjectBackupItem(storage_uri=item.storage_uri, sha256=item.sha256, size_bytes=item.size_bytes)
+        for item in inventory.generation_object_references]
+    if any(not item.storage_uri.startswith(prefix) for item in [*models, *api_documents, *operation_objects, *generation_objects]):
         LOGGER.error("framework_database_inventory_object_reference_rejected", extra={"error_type": "BucketMismatch"})
         raise BackupClosureError("Database model object is outside the configured backup bucket")
     artifacts = await _resolve_tool_artifact_objects(storage, inventory.tool_artifact_references, bucket_name=bucket_name)
-    references = [*models, *api_documents, *operation_objects, *artifacts]
+    references = [*models, *api_documents, *operation_objects, *generation_objects, *artifacts]
     if not references:
         LOGGER.info("framework_database_inventory_no_external_objects")
         return None

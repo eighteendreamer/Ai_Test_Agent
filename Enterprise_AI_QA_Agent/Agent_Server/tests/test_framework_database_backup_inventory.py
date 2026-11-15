@@ -252,6 +252,53 @@ async def test_database_inventory_captures_document_operation_snapshots_and_fail
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_captures_case_generation_objects(inventory_harness):
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    h = inventory_harness.h
+    prefix = h.settings.database.postgres_api_doc_table + '_generation_' + uuid4().hex[:10]
+    h.settings.database.postgres_api_doc_table = prefix
+    groups, tasks, retries = (f'{prefix}_case_gen_{suffix}' for suffix in ('groups', 'tasks', 'retries'))
+    now = datetime.now(timezone.utc)
+
+    def reference(label):
+        content = label.encode()
+        return {'storage_uri': f'rustfs://{h.settings.storage.rustfs_bucket}/generation/{label}.json',
+            'sha256': hashlib.sha256(content).hexdigest(), 'size_bytes': len(content)}
+
+    group_id, task_id, retry_id = (str(uuid4()) for _ in range(3))
+    scope, response, receipt_response, retry_response = (reference(label)
+        for label in ('scope', 'response', 'receipt-response', 'retry-response'))
+    try:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL('CREATE TABLE {} (id UUID PRIMARY KEY, record JSONB NOT NULL)').format(sql.Identifier(groups)))
+            cur.execute(sql.SQL('CREATE TABLE {} (id UUID PRIMARY KEY, checkpoint JSONB NULL)').format(sql.Identifier(tasks)))
+            cur.execute(sql.SQL('CREATE TABLE {} (id UUID PRIMARY KEY, record JSONB NOT NULL)').format(sql.Identifier(retries)))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s::jsonb)').format(sql.Identifier(groups)),
+                (group_id, json.dumps({'scope': scope, 'created_at': now.isoformat()})))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s::jsonb)').format(sql.Identifier(tasks)),
+                (task_id, json.dumps({'phase': 'result_saved', 'response': response,
+                    'receipt': {'response': receipt_response}})))
+            cur.execute(sql.SQL('INSERT INTO {} VALUES (%s,%s::jsonb)').format(sql.Identifier(retries)),
+                (retry_id, json.dumps({'response': retry_response, 'created_at': now.isoformat()})))
+        facts = await capture_database_backup_inventory(h.settings)
+        refs = {(item.source_kind, item.source_id, item.storage_uri, item.size_bytes)
+            for item in facts.generation_object_references}
+        assert refs == {
+            ('group_scope', group_id, scope['storage_uri'], scope['size_bytes']),
+            ('task_response', task_id, response['storage_uri'], response['size_bytes']),
+            ('task_receipt', task_id, receipt_response['storage_uri'], receipt_response['size_bytes']),
+            ('retry_response', retry_id, retry_response['storage_uri'], retry_response['size_bytes']),
+        }
+        assert all(set(item.model_dump()) == {'source_kind', 'source_id', 'storage_uri', 'sha256', 'size_bytes'}
+            for item in facts.generation_object_references)
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            for table in (retries, tasks, groups):
+                cur.execute(sql.SQL('DROP TABLE IF EXISTS {} CASCADE').format(sql.Identifier(table)))
+
+
+@pytest.mark.asyncio
 async def test_independent_inventory_cli_publishes_private_facts_without_provider_or_restore(inventory_harness, tmp_path):
     from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 
@@ -474,11 +521,13 @@ async def test_database_inventory_object_union_reuses_digest_and_dedup_contracts
 async def test_database_inventory_object_writer_consumes_api_document_assets_including_empty(tmp_path):
     from src.runtime.framework_database_backup_inventory import (
         FrameworkApiDocumentAssetReference, FrameworkDatabaseBackupInventory, FrameworkDocumentOperationObjectReference,
+        FrameworkGenerationObjectReference,
         backup_database_inventory_objects,
     )
 
     content = b''
     uri = 'rustfs://owned/api-docs/empty'
+    generation_uri = 'rustfs://owned/generation/response'
     facts = FrameworkDatabaseBackupInventory(source_database='explicit-test', checkpoint_schema='checkpoints',
         observed_at=datetime.now(timezone.utc), database_snapshot='1:1:', source_tables={}, table_presence={},
         session_ids=(), runtime_bindings=(), artifact_sessions={}, checkpoint_scopes=(), model_evidence_objects=(),
@@ -487,13 +536,15 @@ async def test_database_inventory_object_writer_consumes_api_document_assets_inc
             content_type='application/octet-stream', storage_uri=uri, sha256=hashlib.sha256(content).hexdigest(),
         size_bytes=0, reason='test'),), document_operation_references=(FrameworkDocumentOperationObjectReference(
             operation='parse', source_kind='snapshot', source_id='snapshot', storage_uri='rustfs://owned/parse/result',
-            sha256=hashlib.sha256(b'parse').hexdigest(), size_bytes=5),))
+            sha256=hashlib.sha256(b'parse').hexdigest(), size_bytes=5),), generation_object_references=(
+            FrameworkGenerationObjectReference(source_kind='task_response', source_id='task', storage_uri=generation_uri,
+                sha256=hashlib.sha256(b'generation').hexdigest(), size_bytes=10),))
 
     class Storage:
         async def read_object_uri(self, target):
-            assert target in {uri, 'rustfs://owned/parse/result'}
-            raw = content if target == uri else b'parse'
+            assert target in {uri, 'rustfs://owned/parse/result', generation_uri}
+            raw = content if target == uri else b'parse' if target.endswith('/parse/result') else b'generation'
             return {'content': raw, 'content_type': 'application/octet-stream'}
 
     reference = await backup_database_inventory_objects(Storage(), facts, tmp_path / 'api.zip', bucket_name='owned')
-    assert reference.schema_version == 2 and reference.object_count == 2
+    assert reference.schema_version == 2 and reference.object_count == 3

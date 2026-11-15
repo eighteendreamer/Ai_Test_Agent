@@ -68,7 +68,10 @@ async def execute(args):
         "unbound_scope_count": sum(item.binding_id is None for item in inventory.checkpoint_scopes),
         "checkpoint_count": sum(len(item.checkpoint_parents) for item in inventory.checkpoint_scopes),
         "model_reference_count": len(inventory.model_evidence_objects),
-        "artifact_reference_count": len(inventory.tool_artifact_references)}
+        "artifact_reference_count": len(inventory.tool_artifact_references),
+        "api_document_reference_count": len(inventory.api_document_references),
+        "document_operation_reference_count": len(inventory.document_operation_references),
+        "generation_object_reference_count": len(inventory.generation_object_references)}
     if selected:
         result.update(closure_schema_version=closure.schema_version,
             closure_sha256=write_backup_closure(args.closure_output, closure))

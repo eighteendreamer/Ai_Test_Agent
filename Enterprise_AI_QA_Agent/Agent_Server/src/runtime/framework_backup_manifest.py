@@ -78,6 +78,7 @@ class FrameworkBackupManifest(BaseModel):
             if item.path.startswith("rustfs://"))
         uris.update(item.storage_uri for item in getattr(self.object_reference_inventory, "api_document_references", ()))
         uris.update(item.storage_uri for item in getattr(self.object_reference_inventory, "document_operation_references", ()))
+        uris.update(item.storage_uri for item in getattr(self.object_reference_inventory, "generation_object_references", ()))
         return tuple(sorted(uris))
 
     @property
@@ -234,4 +235,8 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
             actual = by_uri[item.storage_uri]
             if (actual.sha256, actual.size_bytes) != (item.sha256, item.size_bytes):
                 raise BackupManifestError("Object archive document operation bytes differ from inventory reference")
+        for item in getattr(manifest.object_reference_inventory, "generation_object_references", ()):
+            actual = by_uri[item.storage_uri]
+            if (actual.sha256, actual.size_bytes) != (item.sha256, item.size_bytes):
+                raise BackupManifestError("Object archive generation bytes differ from inventory reference")
     return manifest
