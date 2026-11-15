@@ -19019,3 +19019,37 @@ $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
 本步没有新增产品修改或测试断言；保留§413–§414的六组合严格 `messages`／原生终态通过证据和受控延迟证据，不重复同一绿色样本。P0 的下一有效出口仍是自然 `lease_missing`／`lease_owner_changed` 失败现场，或获授权、可保存完整日志的事件循环／Redis 延迟环境；在此条件满足前，依赖 P0 的终态权限继续关闭。
 
 映射：v4 P0／§15、H07 → §441 → 当前 monitor／lease manager 诊断链、主机内存只读快照、任务自有残留进程清理 → 无新增业务测试运行、无自然租约失败、无产品修复 → **P0 仍为真实环境阻塞，未将诊断边界或历史绿色样本伪报为根因结论** → 待环境条件与自然失败证据。
+
+## 442. B／E3 前置、v4 §10.1、§12.1：规划服务与持久规划任务当前 HEAD live 回归（2026-11-16）
+
+承接§440–§441。为补正式用例执行前的规划层证据，运行当前 `CasePlanningService` 与 `CasePlanningTaskService` 的完整 live 测试集合。规划模块使用真实隔离 PostgreSQL/MySQL/RustFS 存储和 `SequenceModel`；规划任务模块额外使用真实 Redis DB2、Postgres outbox/task 表、独立 Worker/loopback model HTTP。测试不调用真实供应商、不启动 Docker、不修改生产路由；所有表、对象和 Redis 身份由测试随机隔离并在 finally 清理。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_CASE_PLANNING_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_planning.py -q -rs --tb=short --basetemp=.codex-logs/e3-planning-module-current
+# 22 passed，1 skipped／8.43秒；唯一 skip 为 tests/test_case_planning.py:468 的真实模型规划门
+
+$env:RUN_LIVE_CASE_PLANNING_TASKS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_planning_tasks.py -q -rs --tb=short --basetemp=.codex-logs/e3-planning-tasks-current
+# 13 passed／65.90秒／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖规划候选查询／跨模式依赖排序、项目隔离、负向条件和 HTTP 计划快照，以及规划任务 202/查回、lost-ack 幂等、并发提交、Outbox 原子性、checkpoint 恢复、模型快照脱敏、真实 Redis outbox/terminal redelivery、MySQL 模型配置与独立 Worker 重启。唯一 skip 是当前配置真实模型调用门，不能计为真实供应商规划质量通过；本步也不证明正式执行、真实模型质量、浏览器／领域 Runner、P0 租约首因或 E4。
+
+映射：v4 B／E3 前置、§10.1、§12.1 → §442 → `test_case_planning.py` 与 `test_case_planning_tasks.py` 真实存储／Redis／独立 Worker 回归 → 22绿/1真实模型skip、13绿、静态检查通过 → **规划与持久任务层当前 HEAD 在受控 live 环境未回退，真实模型规划质量及正式执行链仍待** → 待提交。
