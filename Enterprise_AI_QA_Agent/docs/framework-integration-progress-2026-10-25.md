@@ -18444,3 +18444,22 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 针对 gate 的正／负例为 `2 passed`；`compileall` 通过。实际五介质恢复消费者已在 §415 的当前源码中通过，未因该可选参数重跑服务；本步不证明生产恢复授权、共同停写来源、备份保留或回滚演练。P0、H12 部署环境、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 H12／F 前置、§14.3、§17.2 → §416 → `framework_backup_restore` 可选 gate、restore CLI 参数、旧/新 manifest 恢复测试 → 红1、43 绿、gate 正负2绿 → **部署调用方拥有显式共同停写证据门，默认兼容恢复仍保留；生产验收仍待环境条件** → commit `765dbf734`。
+
+## 417. F／H12 前置、v4 §14.1、§14.3、§17.2：联合 release 与备份的只读部署前置（2026-11-16）
+
+承接§403、§409–§416。已有 `FrameworkWorkerCapabilities.from_release`／`require_installed_release` 能证明安装目录与 content-addressed source archive 一致，`audit_backup_manifest(..., require_quiescence=True)` 能证明 manifest 绑定了 v3 停写 sidecar，但两者没有联合入口；单独通过其中一项不能作为启动前发布门。
+
+参考位置 → 问题 → 采用方式：复用 `require_installed_release(project, store, reference)` 的完整 source inventory／environment probe 和 `audit_backup_manifest` 的唯一 manifest 校验链 → 新增只读 `run_deployment_preflight` 与 `framework_deployment_preflight` CLI，输出 release revision／archive SHA、manifest id／SHA 和 `attested` 状态。它不启动 Worker、不连接 PG/Redis/RustFS、不 restore、不 ACK 队列、不选择保留集；测试用已恢复的独立 release 目录，避免把本轮工作树未提交 source 漂移误判为通过。
+
+### TDD 与验证
+
+首次目标红测为 `ModuleNotFoundError`（联合入口不存在）；实现后，包含旧 manifest 拒绝、v3 正例和 CLI 的目标组 **3 passed／42.17秒**。随后受影响 release／manifest 消费者：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_deployment_preflight.py tests/test_framework_release_archive.py tests/test_framework_release_startup.py tests/test_framework_backup_manifest.py tests/test_framework_backup_manifest_verify_cli.py -q -x -rs --tb=short --basetemp=.codex-logs/f-deployment-preflight-final
+# 99 passed／170.22秒／无 failure、error、skip
+```
+
+`compileall -q src tests`、`pip check`、`git diff --check` 通过。该步只证明联合只读身份门及其兼容消费者；不证明真实部署已双安装依赖、信号排空、灰度窗口、回滚条件、保留期或生产路由可切换。P0 首因、H12 真实共同停写来源、F/E4 部署验收和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 F／H12 前置、§14.1、§14.3、§17.2 → §417 → `framework_deployment_preflight` runtime/CLI、独立 release 目录正例、旧 manifest 负例、99 项受影响回归 → 红1、3绿、99绿 → **release 与有停写证据的恢复点具备同一只读发布门，生产 E4 仍待部署条件** → commit 待本轮提交。
