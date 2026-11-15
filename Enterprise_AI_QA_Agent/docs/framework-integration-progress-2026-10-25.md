@@ -18550,4 +18550,4 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_RE
 
 修正后的受影响集合为 `103 passed，1 skipped`，唯一 skip 为既有授权 RustFS 环境门；`compileall`、`pip check`、`git diff --check` 通过。该修正只收敛审计证据可信度，不改变恢复、清理或 Worker 路由；H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 H12／§14.3 → §421 → task activity presence gate、旧 inventory 负例、真实 PG/Redis task capture、103项受影响回归 → 红1、3局部绿、真实2绿、103绿/1 skip → **缺 task 表时不再伪报活动状态已采集** → commit 待本轮提交。
+映射：v4 H12／§14.3 → §421 → task activity presence gate、旧 inventory 负例、真实 PG/Redis task capture、103项受影响回归 → 红1、3局部绿、真实2绿、103绿/1 skip → **缺 task 表时不再伪报活动状态已采集** → commit `12513815f`。
