@@ -59,10 +59,12 @@ async def execute(args):
                 selected = FrameworkBackupClosure.model_validate_json(args.closure.read_text(encoding="utf-8-sig"))
                 writer = backup_tool_artifact_objects
                 external_objects = any(item.path.startswith("rustfs://") for item in selected.tool_artifact_references)
+                allowed_buckets = tuple(getattr(args, "buckets", None) or (settings.storage.rustfs_bucket,))
             else:
                 selected = FrameworkDatabaseBackupInventory.model_validate_json(args.inventory.read_text(encoding="utf-8-sig"))
                 writer = backup_database_inventory_objects
                 external_objects = bool(backup_external_object_uris(selected))
+                allowed_buckets = tuple(getattr(args, "buckets", None) or (settings.storage.rustfs_bucket,))
             if args.archive.exists():
                 raise FileExistsError("Object backup archive already exists")
             if external_objects:
@@ -74,8 +76,7 @@ async def execute(args):
                     raise ValueError("Archive and reference paths must be different")
                 if not args.reference.parent.is_dir():
                     raise FileNotFoundError("Object backup reference directory does not exist")
-            reference = await writer(storage, selected, args.archive,
-                bucket_name=settings.storage.rustfs_bucket)
+            reference = await writer(storage, selected, args.archive, bucket_names=allowed_buckets)
             if reference is None:
                 return {"archive_created": False, "object_count": 0}
             with args.reference.open("x", encoding="utf-8") as stream:
@@ -102,12 +103,16 @@ def main():
     artifact_dump.add_argument("--archive", type=Path, required=True, help="Private object ZIP archive")
     artifact_dump.add_argument("--reference", type=Path,
         help="Output archive SHA/size reference; required when the closure contains RustFS objects")
+    artifact_dump.add_argument("--bucket", dest="buckets", action="append",
+        help="Explicit allowed RustFS bucket; repeat for multiple buckets (default: configured primary bucket)")
     inventory_dump = commands.add_parser("dump-database-inventory",
         help="Archive all model and ToolArtifact objects in a database reference inventory")
     inventory_dump.add_argument("--inventory", type=Path, required=True, help="Private database inventory JSON")
     inventory_dump.add_argument("--archive", type=Path, required=True, help="Private object ZIP archive")
     inventory_dump.add_argument("--reference", type=Path,
         help="Output archive SHA/size reference; required for any external object")
+    inventory_dump.add_argument("--bucket", dest="buckets", action="append",
+        help="Explicit allowed RustFS bucket; repeat for multiple buckets (default: configured primary bucket)")
     closure_capture = commands.add_parser("capture-tool-artifact-closure",
         help="Capture a read-only backup closure for an existing checkpoint")
     closure_capture.add_argument("--source", type=Path, required=True,

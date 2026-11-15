@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
-from typing import Any, Literal
+from typing import Any, Literal, Sequence
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from psycopg import sql
@@ -454,14 +454,14 @@ async def backup_tool_artifact_objects(
     closure: FrameworkBackupClosure,
     destination: Path,
     *,
-    bucket_name: str,
+    bucket_name: str | None = None,
+    bucket_names: Sequence[str] | None = None,
 ) -> ObjectBackupReference | None:
     """Archive RustFS bytes referenced by a captured closure after its DB transaction ends."""
 
     closure = FrameworkBackupClosure.model_validate(closure)
     assert_backup_closure_complete(closure)
-    if not bucket_name or "/" in bucket_name:
-        raise BackupClosureError("A single configured RustFS bucket is required for ToolArtifact backup")
+    allowed_buckets = _normalize_bucket_names(bucket_name=bucket_name, bucket_names=bucket_names)
     if closure.schema_version < 3 and closure.application_identities.get("tool_artifact"):
         raise BackupClosureError("Backup closure version does not include ToolArtifact paths")
     destination = Path(destination)
@@ -470,26 +470,41 @@ async def backup_tool_artifact_objects(
     if not destination.parent.is_dir():
         raise FileNotFoundError("Object backup parent directory does not exist")
 
-    references = await _resolve_tool_artifact_objects(storage, closure.tool_artifact_references, bucket_name=bucket_name)
+    references = await _resolve_tool_artifact_objects(storage, closure.tool_artifact_references,
+        bucket_names=allowed_buckets)
     if not references:
         LOGGER.info("framework_tool_artifact_backup_no_external_objects")
         return None
     return await backup_framework_objects(storage, references, destination)
 
 
-async def _resolve_tool_artifact_objects(storage, artifacts, *, bucket_name: str) -> tuple[ObjectBackupItem, ...]:
+def _normalize_bucket_names(*, bucket_name: str | None = None,
+    bucket_names: Sequence[str] | None = None) -> tuple[str, ...]:
+    if bucket_name is not None and bucket_names is not None:
+        raise BackupClosureError("Choose bucket_name or bucket_names, not both")
+    values = tuple(bucket_names) if bucket_names is not None else ((bucket_name,) if bucket_name else ())
+    if not values or any(not isinstance(value, str) or not value or "/" in value for value in values):
+        raise BackupClosureError("At least one configured RustFS bucket is required")
+    if len(values) != len(set(values)):
+        raise BackupClosureError("Configured RustFS buckets must be unique")
+    return values
+
+
+async def _resolve_tool_artifact_objects(storage, artifacts, *,
+    bucket_name: str | None = None, bucket_names: Sequence[str] | None = None) -> tuple[ObjectBackupItem, ...]:
     """Resolve durable paths once, shared by checkpoint and database inventories."""
 
-    bucket_prefix = f"rustfs://{bucket_name}/"
+    allowed_buckets = _normalize_bucket_names(bucket_name=bucket_name, bucket_names=bucket_names)
     references: dict[str, ObjectBackupItem] = {}
     for artifact in artifacts:
         if artifact.path.startswith("rustfs://"):
-            if not artifact.path.startswith(bucket_prefix):
+            bucket = artifact.path[len("rustfs://"):].split("/", 1)[0]
+            if bucket not in allowed_buckets:
                 LOGGER.error("framework_tool_artifact_backup_reference_failed", extra={
                     "artifact_id": artifact.artifact_id, "error_type": "BucketMismatch",
                 })
                 raise BackupClosureError(
-                    f"ToolArtifact {artifact.artifact_id} is outside the configured backup bucket"
+                    f"ToolArtifact {artifact.artifact_id} is outside the configured backup bucket set"
                 )
             if artifact.path in references:
                 continue

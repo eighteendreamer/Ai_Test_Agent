@@ -192,6 +192,12 @@ manifest/reasoning plan的数据库引用样本。生成对象writer和manifest�
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short
 ```
 
+
+§377新增显式多 bucket 维护边界：默认主 bucket 的旧调用保持不变；API/operation/generation跨 bucket
+时必须重复`--bucket`，缺少白名单、重复/非法名称或URI越界必须在对象读取前失败。真实`upload-safe`
+RustFS bucket与独立CLI往返已验收；未显式加入时无对象读、无ZIP。该能力不等于运行时权限扩大，
+也不等于所有 bucket 的自动发现。
+
 ### 四介质 manifest 恢复与原审批消费（§359）
 
 `test_framework_backup_restore_live.py` 复用现有 UUID PG/MySQL 空库 fixture、官方

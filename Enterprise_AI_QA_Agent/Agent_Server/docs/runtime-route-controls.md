@@ -362,6 +362,14 @@ inventory增加可省略的`local_file_references`，与原`tool_artifact_refere
 仅含领域对象时，CLI同样必须在读对象/写ZIP之前拒绝缺失、已占用、同名或父目录不存在的
 reference输出。ToolArtifact专用命令仍只选择其原路径范围；没有新增归档格式或运行时权限。
 
+
+### 多 bucket 领域对象归档白名单（§377）
+
+数据库对象维护入口默认仍只允许配置的主 bucket；需要跨 bucket 的 API/operation/generation 对象时，
+运维者必须显式重复传入`--bucket`，writer、ToolArtifact resolver和CLI共用同一允许集合。缺少
+额外 bucket、bucket名重复/非法或URI不在集合时，在任何对象读取和ZIP发布前拒绝。manifest继续从
+完整URI集合恢复，不把 bucket 名写成隐式当前配置；该白名单只属于维护侧，不能扩大运行时存储权限。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

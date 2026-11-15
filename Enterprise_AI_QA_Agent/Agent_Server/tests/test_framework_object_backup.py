@@ -595,6 +595,33 @@ async def test_database_only_domain_object_cli_archives_and_restores_exact_bytes
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_cli_requires_explicit_additional_bucket(tmp_path, monkeypatch):
+    from src.cli import framework_object_backup as cli
+
+    uri, content = 'rustfs://upload-safe/api/document', b'api-document'
+    facts = domain_object_inventory('api', uri, content)
+    inventory = tmp_path / 'inventory.json'
+    inventory.write_text(facts.model_dump_json(), encoding='utf-8')
+    class Storage:
+        async def read_object_uri(self, target):
+            return {'content': content, 'content_type': 'application/json'}
+        async def close(self):
+            pass
+    settings = SimpleNamespace(storage=SimpleNamespace(rustfs_bucket='owned'))
+    monkeypatch.setattr(cli, 'get_settings', lambda: settings)
+    monkeypatch.setattr(cli, 'ArtifactStorageService', lambda _: Storage())
+    single_archive = tmp_path / 'single.zip'
+    with pytest.raises(ValueError, match='configured backup bucket'):
+        await cli.execute(SimpleNamespace(command='dump-database-inventory', inventory=inventory,
+            archive=single_archive, reference=tmp_path / 'single.reference.json'))
+    assert not single_archive.exists()
+    archive, reference = tmp_path / 'multi.zip', tmp_path / 'multi.reference.json'
+    result = await cli.execute(SimpleNamespace(command='dump-database-inventory', inventory=inventory,
+        archive=archive, reference=reference, buckets=['owned', 'upload-safe']))
+    assert result['archive_created'] is True and result['object_count'] == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('kind', ['api', 'operation', 'generation'])
 @pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires the existing authorized RustFS service')
 async def test_real_domain_only_inventory_cli_round_trip(tmp_path, kind):
@@ -633,6 +660,48 @@ async def test_real_domain_only_inventory_cli_round_trip(tmp_path, kind):
         assert json.loads(dumped.stdout)['object_count'] == 1
         await service.delete_object_uri(uri)
         restored = await run('restore')
+        assert restored.returncode == 0, (restored.stdout, restored.stderr)
+        assert json.loads(restored.stdout) == {'created': 1, 'existing': 0}
+        assert (await service.read_object_uri(uri))['content'] == content
+    finally:
+        await service.delete_object_uri(uri)
+        await service.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires the existing authorized RustFS service')
+async def test_real_api_inventory_cli_round_trip_across_explicit_upload_bucket(tmp_path):
+    from src.core.config import get_settings
+
+    settings = get_settings().model_copy(deep=True)
+    settings.storage.rustfs_endpoint = os.getenv('QA_LIVE_RUSTFS_ENDPOINT', settings.storage.rustfs_endpoint)
+    safe_bucket = settings.storage.rustfs_upload_safe_bucket
+    service = ArtifactStorageService(settings)
+    uri = f'rustfs://{safe_bucket}/codex-domain-inventory/{uuid4().hex}/api.json'
+    content = b'{"upload_safe":true}'
+    inventory = tmp_path / 'inventory.json'
+    inventory.write_text(domain_object_inventory('api', uri, content).model_dump_json(), encoding='utf-8')
+    archive, reference = tmp_path / 'objects.zip', tmp_path / 'reference.json'
+    environment = {key: value for key, value in os.environ.items() if key.upper().split('__')[0] != 'STORAGE'}
+    environment['STORAGE'] = settings.storage.model_dump_json()
+    try:
+        await asyncio.to_thread(service._rustfs_client().head_bucket, Bucket=safe_bucket)
+        await service.store_uploaded_bytes(content=content, filename='api.json', object_prefix='',
+            bucket_name=safe_bucket, object_name=uri.split('/', 3)[3], content_type='application/json')
+        command = [sys.executable, '-m', 'src.cli.framework_object_backup', 'dump-database-inventory',
+            '--inventory', str(inventory), '--archive', str(archive), '--reference', str(reference)]
+        missing = await asyncio.to_thread(subprocess.run, command, env=environment,
+            cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=60)
+        assert missing.returncode == 1 and not archive.exists() and not reference.exists()
+        command += ['--bucket', settings.storage.rustfs_bucket, '--bucket', safe_bucket]
+        dumped = await asyncio.to_thread(subprocess.run, command, env=environment,
+            cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=60)
+        assert dumped.returncode == 0, (dumped.stdout, dumped.stderr)
+        assert json.loads(dumped.stdout)['object_count'] == 1
+        await service.delete_object_uri(uri)
+        restored = await asyncio.to_thread(subprocess.run, [sys.executable, '-m', 'src.cli.framework_object_backup',
+            'restore', '--archive', str(archive), '--reference', str(reference)], env=environment,
+            cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=60)
         assert restored.returncode == 0, (restored.stdout, restored.stderr)
         assert json.loads(restored.stdout) == {'created': 1, 'existing': 0}
         assert (await service.read_object_uri(uri))['content'] == content

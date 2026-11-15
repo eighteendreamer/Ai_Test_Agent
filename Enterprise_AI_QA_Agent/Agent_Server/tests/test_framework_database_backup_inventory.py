@@ -707,3 +707,31 @@ async def test_database_inventory_object_writer_consumes_api_document_assets_inc
 
     reference = await backup_database_inventory_objects(Storage(), facts, tmp_path / 'api.zip', bucket_name='owned')
     assert reference.schema_version == 2 and reference.object_count == 3
+
+
+@pytest.mark.asyncio
+async def test_database_inventory_requires_explicit_allowlist_for_multiple_buckets(tmp_path):
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkApiDocumentAssetReference, FrameworkDatabaseBackupInventory,
+        backup_database_inventory_objects,
+    )
+    main_uri, safe_uri = 'rustfs://owned/main/object', 'rustfs://upload-safe/api/document'
+    main_raw, safe_raw = b'main', b'api-document'
+    facts = FrameworkDatabaseBackupInventory(source_database='explicit-test', checkpoint_schema='checkpoints',
+        observed_at=datetime.now(timezone.utc), database_snapshot='1:1:', source_tables={}, table_presence={},
+        session_ids=(), runtime_bindings=(), artifact_sessions={}, checkpoint_scopes=(), model_evidence_objects=(),
+        tool_artifact_references=(), api_document_references=(FrameworkApiDocumentAssetReference(
+            asset_id='api-safe', document_id='document', version_id=None, kind='original', filename='document.json',
+            content_type='application/json', storage_uri=safe_uri, sha256=hashlib.sha256(safe_raw).hexdigest(),
+            size_bytes=len(safe_raw), reason='test'),))
+
+    class Storage:
+        async def read_object_uri(self, uri):
+            return {'content': {main_uri: main_raw, safe_uri: safe_raw}[uri], 'content_type': 'application/json'}
+
+    with pytest.raises(ValueError, match='configured backup bucket'):
+        await backup_database_inventory_objects(Storage(), facts, tmp_path / 'single.zip', bucket_name='owned')
+    assert not (tmp_path / 'single.zip').exists()
+    reference = await backup_database_inventory_objects(Storage(), facts, tmp_path / 'multi.zip',
+        bucket_names=('owned', 'upload-safe'))
+    assert reference.object_count == 1

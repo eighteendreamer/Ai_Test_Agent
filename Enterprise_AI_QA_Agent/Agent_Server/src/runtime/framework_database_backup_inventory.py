@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import stat
 from typing import Literal
+from collections.abc import Sequence
 from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -545,7 +546,8 @@ def write_database_backup_inventory(destination: Path, inventory: FrameworkDatab
 
 
 async def backup_database_inventory_objects(storage, inventory: FrameworkDatabaseBackupInventory,
-    destination: Path, *, bucket_name: str) -> ObjectBackupReference | None:
+    destination: Path, *, bucket_name: str | None = None,
+    bucket_names: Sequence[str] | None = None) -> ObjectBackupReference | None:
     """Consume every declared database object reference via the existing writer."""
     inventory = FrameworkDatabaseBackupInventory.model_validate(inventory)
     destination = Path(destination)
@@ -553,14 +555,14 @@ async def backup_database_inventory_objects(storage, inventory: FrameworkDatabas
         raise FileExistsError("Object backup destination already exists")
     if not destination.parent.is_dir():
         raise FileNotFoundError("Object backup parent directory does not exist")
-    if not bucket_name or '/' in bucket_name:
-        raise BackupClosureError("A single configured RustFS bucket is required for database inventory backup")
-    prefix = f'rustfs://{bucket_name}/'
+    allowed_buckets = closure_reader._normalize_bucket_names(bucket_name=bucket_name, bucket_names=bucket_names)
+    prefixes = tuple(f'rustfs://{value}/' for value in allowed_buckets)
     declared = [item for _, item in backup_object_references(inventory)]
-    if any(not item.storage_uri.startswith(prefix) for item in declared):
+    if any(not item.storage_uri.startswith(prefixes) for item in declared):
         LOGGER.error("framework_database_inventory_object_reference_rejected", extra={"error_type": "BucketMismatch"})
-        raise BackupClosureError("Database model object is outside the configured backup bucket")
-    artifacts = await _resolve_tool_artifact_objects(storage, inventory.tool_artifact_references, bucket_name=bucket_name)
+        raise BackupClosureError("Database object is outside the configured backup bucket set")
+    artifacts = await _resolve_tool_artifact_objects(storage, inventory.tool_artifact_references,
+        bucket_names=allowed_buckets)
     references = [*declared, *artifacts]
     if not references:
         LOGGER.info("framework_database_inventory_no_external_objects")
