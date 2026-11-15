@@ -19270,3 +19270,36 @@ git diff --check
 该修复证明 monitor 正常执行、approval admission、unknown claim、settlement dispatch 和审批恢复均复用统一续租端口；33 项诊断单元仍保留 `lease_missing`/异常分类。它没有复现或关闭 §333/§413/§414 的 P0 三秒自然失租根因，未改变生产 TTL/Redis 配置，也不扩大真实供应商／外部目标／E4 验收范围。
 
 映射：v4 P0／C、E3、§15、§10.1、§11 → §450 → `agent_task_dispatcher.py` monitor 续租端口选择、3项真实红测、33项诊断/资源单元、99项主回归、207项消费者回归 → 红3、修复后3绿／33绿／99绿／207绿、静态检查通过 → **正式 monitor 续租端口旁路已修复并经跨层回归，P0 自然失租首因仍待环境现场** → 待提交。
+
+## 451. D／E3 前置、v4 §10.1、§12.2：代码审查 API/Worker/质量捕获当前 HEAD 回归（2026-11-16）
+
+承接§450。运行代码审查正式 API/独立 Worker、质量捕获/评分、流式 provider prefix 和 recovery follow-up 共 14 项；使用真实隔离 PostgreSQL/MySQL/RustFS、loopback 合成 provider、受控 API/Worker 进程。不调用真实供应商、不连接真实代码仓库或外部目标、不启动 Docker。
+
+首轮沿历史 DB2 环境执行结果为 **12 passed、2 failed／1608.22秒（26:48）**；两项失败均在质量捕获 fixture 的前置 `Redis.dbsize()==0`，当前 DB2 实际有 29 个既有隔离键，未执行清库、未修改共享 Redis，不能计为产品失败。只读探测发现 DB4 为空且没有同库客户端，改用测试专属 Redis DB4 重跑两项：
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/4'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/4'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_code_review_execution_cli.py tests/test_code_review_quality_capture_cli.py tests/test_code_review_stream_cli.py tests/test_code_review_recovery_followup_cli.py -q -rs --tb=short --basetemp=.codex-logs/d-code-review-current
+# 首轮：12 passed／2 DB2 环境前置失败
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_code_review_quality_capture_cli.py::test_real_api_result_reaches_independent_capture_and_score_without_reexecution[0]' 'tests/test_code_review_quality_capture_cli.py::test_real_api_result_reaches_independent_capture_and_score_without_reexecution[1]' -q -rs --tb=short --basetemp=.codex-logs/d-code-review-quality-db4
+# 2 passed／149.72秒（2:29）／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+有效证据覆盖固定项目文件读取、证据/对象保存、SQL gate 强杀后的 recovery、snapshot/final transaction/projected 窗口、质量捕获与独立评分不重执行、provider prefix 持久/回放、interrupt/queued follow-up 和新输入取消恢复。质量捕获仍是 loopback provider/固定数据，不是真实模型质量 benchmark；不证明真实供应商、真实仓库、外部目标、P0 首因或 E4。
+
+映射：v4 D／E3 前置、§10.1、§12.2 → §451 → 四个代码审查 CLI/质量/流式/恢复测试文件 → 12绿＋DB4专属2绿、无有效 skip/deselect/error；DB2 空库前置错误保留 → **代码审查首模式当前 HEAD 在受控独立进程环境复验通过，真实模型质量与生产灰度仍待** → 待提交。
