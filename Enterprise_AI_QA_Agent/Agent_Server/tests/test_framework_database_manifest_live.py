@@ -16,10 +16,10 @@ from redis.asyncio import Redis
 from src.application.artifacts.artifact_storage_service import ArtifactStorageService
 from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
 from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
-from src.runtime.framework_consistent_backup import capture_backup_closure, write_backup_closure
+from src.runtime.framework_consistent_backup import write_backup_closure
 from src.runtime.framework_database_backup_inventory import (
     capture_database_backup_inventory, write_database_backup_inventory, backup_database_inventory_objects,
-    backup_postgres_database_with_inventory,
+    backup_postgres_recovery_point,
 )
 from src.runtime.framework_mysql_backup import backup_mysql_tables
 from src.runtime.framework_redis_backup import backup_redis_keys
@@ -70,12 +70,12 @@ async def test_v2_cli_restores_database_inventory_objects_and_all_checkpoint_sco
         # No test Worker/API/relay exists. Close the only original saver before
         # capturing the stopped fixture's snapshot/archives.
         await h.provider.close()
-        closure=await capture_backup_closure(source,source=producer,checkpoint_config=sample.root)
         pg_before=await asyncio.to_thread(database_rows,source)
         mysql_before=await asyncio.to_thread(mysql_table_hashes,mysql_source,tables)
-        pg,facts=await asyncio.to_thread(backup_postgres_database_with_inventory,source,tmp_path/'postgres.dump',
-            dump_command=postgres_commands[0])
-        assert facts.schema_version==2 and facts.postgres_snapshot_id==pg.snapshot_id
+        pg,facts,closure=await asyncio.to_thread(backup_postgres_recovery_point,source,tmp_path/'postgres.dump',
+            source=producer,checkpoint_config=sample.root,dump_command=postgres_commands[0])
+        assert closure.schema_version==5 and facts.schema_version==2
+        assert closure.postgres_snapshot_id==facts.postgres_snapshot_id==pg.snapshot_id
         inventory_sha=write_database_backup_inventory(tmp_path/'database-inventory.json',facts)
         closure_sha=write_backup_closure(tmp_path/'closure.json',closure)
         mysql=await asyncio.to_thread(backup_mysql_tables,mysql_source,tables,tmp_path/'mysql.sql',

@@ -148,6 +148,12 @@ checkpoint存储身份漂移、目标访问前拒绝及新CLI发布→旧verify�
 多Session和正式v2边界改用同一配对入口；目标库重新capture的v1观察与原v2导出来源分别
 核对schema/snapshot，再比较全部持久引用事实，原PG全表和messages断言不变。
 
+§368在同模块新增“inventory读完、closure读取前”另一连接真实提交样本，三个读取者必须
+保持同一导出点；原在线源下一次独立closure才可见新行。另验closure读取异常先于native
+dump、独立CLI写出四文件及来源等值、v4默认wire不增加新字段、v5缺来源/旧版带来源拒绝、
+manifest来源漂移和CLI不完整/输出冲突在Settings前拒绝。两Session及正式恢复helper改为
+共同采集，不删除任何原messages/结果/调用次数与全表摘要断言；本轮真实结果见§368。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

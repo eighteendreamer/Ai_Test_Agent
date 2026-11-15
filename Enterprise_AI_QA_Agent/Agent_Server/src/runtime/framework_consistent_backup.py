@@ -67,7 +67,8 @@ class FrameworkBackupClosure(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2, 3, 4] = 4
+    schema_version: Literal[1, 2, 3, 4, 5] = 4
+    postgres_snapshot_id: str | None = Field(default=None, min_length=1, exclude_if=lambda value: value is None)
     binding_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     session_id: str = Field(min_length=1)
     thread_id: str = Field(min_length=1)
@@ -92,6 +93,10 @@ class FrameworkBackupClosure(BaseModel):
 
     @model_validator(mode="after")
     def validate_identity(self):
+        if self.schema_version == 5 and self.postgres_snapshot_id is None:
+            raise ValueError("Closure v5 requires its PostgreSQL exported snapshot identity")
+        if self.schema_version < 5 and self.postgres_snapshot_id is not None:
+            raise ValueError("Older closure versions have no exported snapshot provenance contract")
         if self.latest_checkpoint_id not in self.checkpoint_ids:
             raise ValueError("Latest checkpoint is absent from the backup closure")
         if self.session_id not in self.application_identities.get("session", ()):
@@ -207,7 +212,7 @@ def _tool_artifact_references(cur, settings, session_id: str) -> tuple[Framework
     ) for row in cur.fetchall())
 
 
-def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: Mapping[str, Any]) -> FrameworkBackupClosure:
+def _prepare_backup_closure(settings, source: RuntimeCheckpointSource, checkpoint_config: Mapping[str, Any]):
     source = RuntimeCheckpointSource.model_validate(source)
     configurable = dict((checkpoint_config or {}).get("configurable", {}))
     if configurable.get("thread_id") != source.binding.thread_id:
@@ -221,152 +226,162 @@ def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: 
         raise BackupClosureError("A concrete checkpoint is required for a backup point")
 
     schema = _table_name(settings.deep_agents.checkpoint_schema)
-    with postgres_connect(settings) as connection:
-        with connection.cursor() as cur:
-            cur.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
-            try:
-                session_table = _table_name(settings.database.postgres_session_table)
-                cur.execute(sql.SQL("SELECT id FROM {} WHERE id=%s").format(sql.Identifier(session_table)),
-                    (source.binding.session_id,))
-                if cur.fetchone() is None:
-                    raise BackupClosureError("Backup Session identity is missing")
+    return source, schema, physical_namespace, latest_id
 
-                checkpoints = sql.Identifier(schema, "checkpoints")
-                cur.execute(sql.SQL("SELECT checkpoint_id,parent_checkpoint_id,checkpoint FROM {} "
-                    "WHERE thread_id=%s AND checkpoint_ns=%s").format(checkpoints),
-                    (source.binding.thread_id, physical_namespace))
-                rows = {str(row["checkpoint_id"]): row for row in cur.fetchall()}
-                chain: list[str] = []
-                current = latest_id
-                while current:
-                    row = rows.get(current)
-                    if row is None:
-                        raise BackupClosureError("checkpoint ancestor closure is incomplete")
-                    if current in chain:
-                        raise BackupClosureError("checkpoint ancestor chain contains a cycle")
-                    chain.append(current)
-                    current = str(row["parent_checkpoint_id"]) if row["parent_checkpoint_id"] else ""
-                chain = list(reversed(chain))
-                parent = rows[latest_id]["parent_checkpoint_id"]
 
-                ids = list(chain)
-                writes = sql.Identifier(schema, "checkpoint_writes")
-                cur.execute(sql.SQL("SELECT checkpoint_id,task_id,idx,channel,task_path FROM {} "
-                    "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=ANY(%s) "
-                    "ORDER BY checkpoint_id,task_path,task_id,idx").format(writes),
-                    (source.binding.thread_id, physical_namespace, ids))
-                write_keys = tuple(
-                    f"{row['checkpoint_id']}:{row['task_path']}:{row['task_id']}:{row['idx']}:{row['channel']}"
-                    for row in cur.fetchall()
-                )
+def _read_backup_closure(settings, cur, selection) -> FrameworkBackupClosure:
+    source, schema, physical_namespace, latest_id = selection
+    session_table = _table_name(settings.database.postgres_session_table)
+    cur.execute(sql.SQL("SELECT id FROM {} WHERE id=%s").format(sql.Identifier(session_table)),
+        (source.binding.session_id,))
+    if cur.fetchone() is None:
+        raise BackupClosureError("Backup Session identity is missing")
 
-                blob_versions: set[tuple[str, str]] = set()
-                for checkpoint_id in chain:
-                    values = rows[checkpoint_id]["checkpoint"] or {}
-                    for channel, version in (values.get("channel_versions") or {}).items():
-                        blob_versions.add((str(channel), str(version)))
-                blobs = sql.Identifier(schema, "checkpoint_blobs")
-                cur.execute(sql.SQL("SELECT channel,version FROM {} WHERE thread_id=%s AND checkpoint_ns=%s")
-                    .format(blobs), (source.binding.thread_id, physical_namespace))
-                blob_keys = tuple(sorted(
-                    f"{channel}:{version}" for channel, version in (
-                        (str(row["channel"]), str(row["version"])) for row in cur.fetchall()
-                    ) if (channel, version) in blob_versions
-                ))
-                # PostgresSaver.put (3.1.2) keeps primitives inline, and official
-                # DeltaChannel omits non-snapshot values in favor of ancestor
-                # writes. A channel version therefore does not promise a blob.
-                # Inventory the actual rows; byte-complete backup/restore is
-                # verified through pg_dump and the official graph consumer.
+    checkpoints = sql.Identifier(schema, "checkpoints")
+    cur.execute(sql.SQL("SELECT checkpoint_id,parent_checkpoint_id,checkpoint FROM {} "
+        "WHERE thread_id=%s AND checkpoint_ns=%s").format(checkpoints),
+        (source.binding.thread_id, physical_namespace))
+    rows = {str(row["checkpoint_id"]): row for row in cur.fetchall()}
+    chain: list[str] = []
+    current = latest_id
+    while current:
+        row = rows.get(current)
+        if row is None:
+            raise BackupClosureError("checkpoint ancestor closure is incomplete")
+        if current in chain:
+            raise BackupClosureError("checkpoint ancestor chain contains a cycle")
+        chain.append(current)
+        current = str(row["parent_checkpoint_id"]) if row["parent_checkpoint_id"] else ""
+    chain = list(reversed(chain))
+    parent = rows[latest_id]["parent_checkpoint_id"]
 
-                database = settings.database
-                identities: dict[str, tuple[str, ...]] = {
-                    "session": (source.binding.session_id,),
-                    "message": _ids_for_session(cur, database.postgres_message_table, source.binding.session_id),
-                    "event": _ids_for_session(cur, database.postgres_event_table, source.binding.session_id),
-                    "snapshot": _ids_for_session(cur, database.postgres_snapshot_table, source.binding.session_id),
-                    "approval": _ids_for_session(cur, database.postgres_approval_table, source.binding.session_id),
-                }
-                task_table = _table_name(database.postgres_agent_task_table)
-                cur.execute(sql.SQL("SELECT id FROM {} WHERE session_id=%s ORDER BY id").format(sql.Identifier(task_table)),
-                    (source.binding.session_id,))
-                identities["task"] = tuple(str(row["id"]) for row in cur.fetchall())
-                attempt_table = _table_name(database.postgres_agent_attempt_table)
-                cur.execute(sql.SQL("SELECT attempt.id FROM {} attempt JOIN {} task ON task.id=attempt.task_id "
-                    "WHERE task.session_id=%s ORDER BY attempt.id").format(
-                        sql.Identifier(attempt_table), sql.Identifier(task_table)), (source.binding.session_id,))
-                identities["attempt"] = tuple(str(row["id"]) for row in cur.fetchall())
-                optional = {
-                    "tool_job": database.postgres_tool_job_table,
-                    "tool_artifact": database.postgres_tool_artifact_table,
-                }
-                for label, table in optional.items():
-                    identities[label] = _ids_for_session(cur, table, source.binding.session_id) if _table_exists(cur, table) else ()
+    ids = list(chain)
+    writes = sql.Identifier(schema, "checkpoint_writes")
+    cur.execute(sql.SQL("SELECT checkpoint_id,task_id,idx,channel,task_path FROM {} "
+        "WHERE thread_id=%s AND checkpoint_ns=%s AND checkpoint_id=ANY(%s) "
+        "ORDER BY checkpoint_id,task_path,task_id,idx").format(writes),
+        (source.binding.thread_id, physical_namespace, ids))
+    write_keys = tuple(
+        f"{row['checkpoint_id']}:{row['task_path']}:{row['task_id']}:{row['idx']}:{row['channel']}"
+        for row in cur.fetchall()
+    )
 
-                # Session rows include all Turns; retain the model assets of
-                # those bindings in the same read-only snapshot as well.
-                owners = _table_name(runtime_owner_table(settings))
-                cur.execute(sql.SQL("SELECT binding_id FROM {} WHERE session_id=%s ORDER BY binding_id")
-                    .format(sql.Identifier(owners)), (source.binding.session_id,))
-                identities["runtime_binding"] = tuple(str(row["binding_id"]) for row in cur.fetchall())
-                model_objects = tuple(item for binding_id in identities["runtime_binding"]
-                    for item in _model_evidence_objects(cur, settings, binding_id))
-                tool_artifact_references = _tool_artifact_references(cur, settings, source.binding.session_id)
+    blob_versions: set[tuple[str, str]] = set()
+    for checkpoint_id in chain:
+        values = rows[checkpoint_id]["checkpoint"] or {}
+        for channel, version in (values.get("channel_versions") or {}).items():
+            blob_versions.add((str(channel), str(version)))
+    blobs = sql.Identifier(schema, "checkpoint_blobs")
+    cur.execute(sql.SQL("SELECT channel,version FROM {} WHERE thread_id=%s AND checkpoint_ns=%s")
+        .format(blobs), (source.binding.thread_id, physical_namespace))
+    blob_keys = tuple(sorted(
+        f"{channel}:{version}" for channel, version in (
+            (str(row["channel"]), str(row["version"])) for row in cur.fetchall()
+        ) if (channel, version) in blob_versions
+    ))
+    # PostgresSaver.put (3.1.2) keeps primitives inline, and official
+    # DeltaChannel omits non-snapshot values in favor of ancestor
+    # writes. A channel version therefore does not promise a blob.
+    # Inventory the actual rows; byte-complete backup/restore is
+    # verified through pg_dump and the official graph consumer.
 
-                links = f"{task_table}_interrupt"
-                if _table_exists(cur, links):
-                    cur.execute(sql.SQL("SELECT link.approval_id FROM {} link JOIN {} approval "
-                        "ON approval.id=link.approval_id WHERE approval.session_id=%s ORDER BY link.approval_id").format(
-                            sql.Identifier(links), sql.Identifier(database.postgres_approval_table)),
-                        (source.binding.session_id,))
-                    identities["approval_link"] = tuple(str(row["approval_id"]) for row in cur.fetchall())
-                else:
-                    identities["approval_link"] = ()
-                decisions = f"{task_table}_decision"
-                if _table_exists(cur, decisions):
-                    cur.execute(sql.SQL("SELECT decision.decision_id FROM {} decision JOIN {} link "
-                        "ON link.approval_id=decision.approval_id JOIN {} approval ON approval.id=link.approval_id "
-                        "WHERE approval.session_id=%s ORDER BY decision.decision_id").format(
-                            sql.Identifier(decisions), sql.Identifier(links), sql.Identifier(database.postgres_approval_table)),
-                        (source.binding.session_id,))
-                    identities["decision"] = tuple(str(row["decision_id"]) for row in cur.fetchall())
-                else:
-                    identities["decision"] = ()
-                closure = FrameworkBackupClosure(
-                    binding_fingerprint=source.binding.fingerprint,
-                    session_id=source.binding.session_id,
-                    thread_id=source.binding.thread_id,
-                    checkpoint_schema=schema,
-                    latest_checkpoint_id=latest_id,
-                    latest_checkpoint_namespace=physical_namespace,
-                    latest_parent_checkpoint_id=str(parent) if parent else None,
-                    checkpoint_ids=tuple(chain),
-                    delta_checkpoint_ids=tuple(chain),
-                    checkpoint_blob_keys=blob_keys,
-                    checkpoint_write_keys=write_keys,
-                    application_identities=identities,
-                    model_evidence_objects=model_objects,
-                    tool_artifact_references=tool_artifact_references,
-                )
-                assert_backup_closure_complete(closure)
-                LOGGER.info("framework_backup_closure_captured", extra={
-                    "session_id": closure.session_id,
-                    "thread_id": closure.thread_id,
-                    "latest_checkpoint_id": closure.latest_checkpoint_id,
-                    "checkpoint_count": len(closure.checkpoint_ids),
-                    "delta_write_count": len(closure.checkpoint_write_keys),
-                    "application_identity_counts": {
-                        name: len(values) for name, values in closure.application_identities.items()
-                    },
-                    "model_evidence_object_reference_count": len(closure.model_evidence_objects),
-                    "model_evidence_object_count": len({item.reference.storage_uri for item in closure.model_evidence_objects}),
-                    "tool_artifact_reference_count": len(closure.tool_artifact_references),
-                })
-                connection.commit()
-                return closure
-            except Exception:
-                connection.rollback()
-                raise
+    database = settings.database
+    identities: dict[str, tuple[str, ...]] = {
+        "session": (source.binding.session_id,),
+        "message": _ids_for_session(cur, database.postgres_message_table, source.binding.session_id),
+        "event": _ids_for_session(cur, database.postgres_event_table, source.binding.session_id),
+        "snapshot": _ids_for_session(cur, database.postgres_snapshot_table, source.binding.session_id),
+        "approval": _ids_for_session(cur, database.postgres_approval_table, source.binding.session_id),
+    }
+    task_table = _table_name(database.postgres_agent_task_table)
+    cur.execute(sql.SQL("SELECT id FROM {} WHERE session_id=%s ORDER BY id").format(sql.Identifier(task_table)),
+        (source.binding.session_id,))
+    identities["task"] = tuple(str(row["id"]) for row in cur.fetchall())
+    attempt_table = _table_name(database.postgres_agent_attempt_table)
+    cur.execute(sql.SQL("SELECT attempt.id FROM {} attempt JOIN {} task ON task.id=attempt.task_id "
+        "WHERE task.session_id=%s ORDER BY attempt.id").format(
+            sql.Identifier(attempt_table), sql.Identifier(task_table)), (source.binding.session_id,))
+    identities["attempt"] = tuple(str(row["id"]) for row in cur.fetchall())
+    optional = {
+        "tool_job": database.postgres_tool_job_table,
+        "tool_artifact": database.postgres_tool_artifact_table,
+    }
+    for label, table in optional.items():
+        identities[label] = _ids_for_session(cur, table, source.binding.session_id) if _table_exists(cur, table) else ()
+
+    # Session rows include all Turns; retain the model assets of
+    # those bindings in the same read-only snapshot as well.
+    owners = _table_name(runtime_owner_table(settings))
+    cur.execute(sql.SQL("SELECT binding_id FROM {} WHERE session_id=%s ORDER BY binding_id")
+        .format(sql.Identifier(owners)), (source.binding.session_id,))
+    identities["runtime_binding"] = tuple(str(row["binding_id"]) for row in cur.fetchall())
+    model_objects = tuple(item for binding_id in identities["runtime_binding"]
+        for item in _model_evidence_objects(cur, settings, binding_id))
+    tool_artifact_references = _tool_artifact_references(cur, settings, source.binding.session_id)
+
+    links = f"{task_table}_interrupt"
+    if _table_exists(cur, links):
+        cur.execute(sql.SQL("SELECT link.approval_id FROM {} link JOIN {} approval "
+            "ON approval.id=link.approval_id WHERE approval.session_id=%s ORDER BY link.approval_id").format(
+                sql.Identifier(links), sql.Identifier(database.postgres_approval_table)),
+            (source.binding.session_id,))
+        identities["approval_link"] = tuple(str(row["approval_id"]) for row in cur.fetchall())
+    else:
+        identities["approval_link"] = ()
+    decisions = f"{task_table}_decision"
+    if _table_exists(cur, decisions):
+        cur.execute(sql.SQL("SELECT decision.decision_id FROM {} decision JOIN {} link "
+            "ON link.approval_id=decision.approval_id JOIN {} approval ON approval.id=link.approval_id "
+            "WHERE approval.session_id=%s ORDER BY decision.decision_id").format(
+                sql.Identifier(decisions), sql.Identifier(links), sql.Identifier(database.postgres_approval_table)),
+            (source.binding.session_id,))
+        identities["decision"] = tuple(str(row["decision_id"]) for row in cur.fetchall())
+    else:
+        identities["decision"] = ()
+    closure = FrameworkBackupClosure(
+        binding_fingerprint=source.binding.fingerprint,
+        session_id=source.binding.session_id,
+        thread_id=source.binding.thread_id,
+        checkpoint_schema=schema,
+        latest_checkpoint_id=latest_id,
+        latest_checkpoint_namespace=physical_namespace,
+        latest_parent_checkpoint_id=str(parent) if parent else None,
+        checkpoint_ids=tuple(chain),
+        delta_checkpoint_ids=tuple(chain),
+        checkpoint_blob_keys=blob_keys,
+        checkpoint_write_keys=write_keys,
+        application_identities=identities,
+        model_evidence_objects=model_objects,
+        tool_artifact_references=tool_artifact_references,
+    )
+    assert_backup_closure_complete(closure)
+    LOGGER.info("framework_backup_closure_captured", extra={
+        "session_id": closure.session_id,
+        "thread_id": closure.thread_id,
+        "latest_checkpoint_id": closure.latest_checkpoint_id,
+        "checkpoint_count": len(closure.checkpoint_ids),
+        "delta_write_count": len(closure.checkpoint_write_keys),
+        "application_identity_counts": {
+            name: len(values) for name, values in closure.application_identities.items()
+        },
+        "model_evidence_object_reference_count": len(closure.model_evidence_objects),
+        "model_evidence_object_count": len({item.reference.storage_uri for item in closure.model_evidence_objects}),
+        "tool_artifact_reference_count": len(closure.tool_artifact_references),
+    })
+    return closure
+
+
+def _capture_sync(settings, source: RuntimeCheckpointSource, checkpoint_config: Mapping[str, Any]) -> FrameworkBackupClosure:
+    selection = _prepare_backup_closure(settings, source, checkpoint_config)
+    with postgres_connect(settings) as connection, connection.cursor() as cur:
+        cur.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        try:
+            closure = _read_backup_closure(settings, cur, selection)
+            connection.commit()
+            return closure
+        except Exception:
+            connection.rollback()
+            raise
 
 
 async def capture_backup_closure(settings, *, source: RuntimeCheckpointSource, checkpoint_config: Mapping[str, Any]) -> FrameworkBackupClosure:

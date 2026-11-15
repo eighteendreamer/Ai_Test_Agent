@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime import framework_consistent_backup as closure_reader
 from src.runtime.framework_consistent_backup import (
     BackupClosureError, FrameworkBackupArtifactReference, FrameworkBackupObjectReference,
     _model_evidence_objects, _publish_backup_model, _resolve_tool_artifact_objects, _table_name, _tool_artifact_references,
@@ -201,26 +202,46 @@ async def capture_database_backup_inventory(settings) -> FrameworkDatabaseBackup
     return await asyncio.to_thread(_capture_database_inventory_sync, settings)
 
 
-def backup_postgres_database_with_inventory(settings, destination: Path, *, dump_command=("pg_dump",), timeout=120):
-    """Let the existing pg_dump exporter own both database read lifetimes."""
+def _backup_postgres_views(settings, destination, *, dump_command, timeout, selection=None):
     from src.runtime.framework_postgres_backup import backup_postgres_database
 
     inventory = None
+    closure = None
+    phase = "inventory"
 
     def read_snapshot(cur, snapshot_id):
-        nonlocal inventory
+        nonlocal inventory, closure, phase
         facts = _read_database_backup_inventory(settings, cur)
         inventory = FrameworkDatabaseBackupInventory.model_validate(facts.model_copy(update={
             "schema_version": 2, "postgres_snapshot_id": snapshot_id}))
+        if selection is not None:
+            phase = "closure"
+            facts = closure_reader._read_backup_closure(settings, cur, selection)
+            closure = closure_reader.FrameworkBackupClosure.model_validate({**facts.model_dump(),
+                "schema_version": 5, "postgres_snapshot_id": snapshot_id})
+        phase = "dump"
 
     try:
         reference = backup_postgres_database(settings, destination, dump_command=dump_command,
             timeout=timeout, snapshot_reader=read_snapshot)
         LOGGER.info("framework_postgres_inventory_pair_captured", extra={"archive_sha256": reference.archive_sha256})
-        return reference, inventory
+        return reference, inventory, closure
     except Exception as exc:
-        LOGGER.error("framework_postgres_inventory_pair_failed", extra={"error_type": type(exc).__name__})
+        LOGGER.error("framework_postgres_inventory_pair_failed", extra={"error_type": type(exc).__name__, "recovery_phase": phase})
         raise
+
+
+def backup_postgres_database_with_inventory(settings, destination: Path, *, dump_command=("pg_dump",), timeout=120):
+    """Let the existing pg_dump exporter own both database read lifetimes."""
+    reference, inventory, _ = _backup_postgres_views(settings, destination, dump_command=dump_command, timeout=timeout)
+    return reference, inventory
+
+
+def backup_postgres_recovery_point(settings, destination: Path, *, source, checkpoint_config,
+    dump_command=("pg_dump",), timeout=120):
+    """Read the selected closure and database inventory in the native dump exporter."""
+    selection = closure_reader._prepare_backup_closure(settings, source, checkpoint_config)
+    return _backup_postgres_views(settings, destination, dump_command=dump_command, timeout=timeout, selection=selection)
 
 
 def write_database_backup_inventory(destination: Path, inventory: FrameworkDatabaseBackupInventory) -> str:

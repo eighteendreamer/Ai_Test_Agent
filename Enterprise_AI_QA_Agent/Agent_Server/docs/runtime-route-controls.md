@@ -281,6 +281,26 @@ snapshot_id。旧v1观察仍可读，但不能被当作同点证明；新invento
 已产生的本轮证据，不自动删文件或重试。此保证只覆盖PG MVCC数据，sequence等非事务状态、
 DDL/外部writer、MySQL/Redis/RustFS对象仍需部署停写与各自协议；不宣称全系统原子备份。
 
+### selected closure 与 inventory／PG 共同采集（§368）
+
+配对命令再显式提供完整的 `--checkpoint-source`、`--checkpoint-config`、`--closure-output`
+时，沿同一exporter游标依次读取数据库inventory和选定checkpoint closure，最后运行原pg_dump。
+closure写显式v5和`postgres_snapshot_id`，manifest要求该ID等于PG reference；配对inventory
+仍v2并核同一ID。独立closure采集默认继续v4，空新字段不写入旧JSON；旧v1–v4读者没有
+v5能力，操作前先部署兼容维护工具。运行时Worker不读取该维护格式，不增加恢复权限。
+
+四份输出路径必须各异、未占用且父目录存在；缺少任一选择参数或未配对archive，先于
+Settings/连接拒绝。source文件使用既有source-only身份，不含owner_token；checkpoint必须
+明确具体ID，仍执行原完整父链、Session和引用校验。四文件依次发布，不是文件系统事务；
+后项失败保留已产生证据。原三文件命令及standalone capture均保留。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_database_backup_inventory --postgres-database "$sourceDatabase" --output "$privateBackupFolder/database-inventory.json" --postgres-archive "$privateBackupFolder/postgres.dump" --postgres-reference "$privateBackupFolder/postgres-reference.json" --postgres-docker-container bigdata-major --checkpoint-source "$privateSourceFile" --checkpoint-config "$privateCheckpointFile" --closure-output "$privateBackupFolder/closure.json"
+```
+
+此入口只闭合PG MVCC内的三个读取者，不证明全部生产者停写、其他存储共同恢复点、sequence/
+DDL一致性、全领域/共享资源引用、保留期或E4；这些部署验收仍独立保留。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

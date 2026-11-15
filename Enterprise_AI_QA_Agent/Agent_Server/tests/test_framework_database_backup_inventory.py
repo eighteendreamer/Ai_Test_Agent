@@ -269,6 +269,28 @@ async def test_paired_inventory_cli_rejects_invalid_outputs_before_loading_conne
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('variant',['closure_only','source_only','same_path','occupied'])
+async def test_selected_closure_cli_rejects_invalid_contract_before_settings(tmp_path,monkeypatch,variant):
+    from src.cli import framework_database_backup_inventory as cli
+
+    closure=tmp_path/'closure.json'
+    if variant=='occupied':
+        closure.write_bytes(b'original-closure')
+    args=SimpleNamespace(output=tmp_path/'inventory.json',postgres_database='explicit',
+        postgres_archive=None if variant=='closure_only' else tmp_path/'postgres.dump',
+        postgres_reference=None if variant=='closure_only' else tmp_path/'postgres-reference.json',
+        postgres_docker_container=None,checkpoint_source=tmp_path/'source.json',
+        checkpoint_config=None if variant=='source_only' else tmp_path/'config.json',
+        closure_output=None if variant=='source_only' else tmp_path/'inventory.json' if variant=='same_path' else closure)
+    monkeypatch.setattr(cli,'get_settings',lambda:pytest.fail('Invalid selection must precede Settings and connections'))
+    with pytest.raises(FileExistsError if variant=='occupied' else ValueError):
+        await cli.execute(args)
+    assert not args.output.exists() and not (tmp_path/'postgres.dump').exists()
+    if variant=='occupied':
+        assert closure.read_bytes()==b'original-closure'
+
+
+@pytest.mark.asyncio
 @pytest.mark.skipif(os.getenv('RUN_LIVE_RUSTFS_TESTS') != '1', reason='requires existing authorized RustFS')
 async def test_database_inventory_cli_archives_and_restores_two_session_objects(inventory_harness, tmp_path):
     from src.application.artifacts.artifact_storage_service import ArtifactStorageService

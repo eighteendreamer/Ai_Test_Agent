@@ -23,8 +23,8 @@ from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointP
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.sqlalchemy_runtime import mysql_engine, mysql_raw_connection, postgres_engine
 from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
-from src.runtime.framework_consistent_backup import capture_backup_closure, write_backup_closure
-from src.runtime.framework_database_backup_inventory import backup_postgres_database_with_inventory, write_database_backup_inventory
+from src.runtime.framework_consistent_backup import write_backup_closure
+from src.runtime.framework_database_backup_inventory import backup_postgres_recovery_point, write_database_backup_inventory
 from src.runtime.framework_mysql_backup import backup_mysql_tables
 from src.runtime.framework_object_backup import backup_framework_objects
 from src.runtime.framework_redis_backup import backup_redis_keys
@@ -71,10 +71,11 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             await provider.close()
         before = await asyncio.to_thread(database_rows, source)
         mysql_before = await asyncio.to_thread(mysql_table_hashes, source, tables)
-        closure = await capture_backup_closure(source, source=checkpoint_source, checkpoint_config=checkpoint.config)
-        pg_reference, database_inventory = await asyncio.to_thread(backup_postgres_database_with_inventory,
-            source, directory / "postgres.dump", dump_command=commands[0])
-        assert database_inventory.postgres_snapshot_id == pg_reference.snapshot_id
+        pg_reference, database_inventory, closure = await asyncio.to_thread(backup_postgres_recovery_point,
+            source, directory / "postgres.dump", source=checkpoint_source, checkpoint_config=checkpoint.config,
+            dump_command=commands[0])
+        assert closure.schema_version == 5
+        assert closure.postgres_snapshot_id == database_inventory.postgres_snapshot_id == pg_reference.snapshot_id
         inventory_sha = write_database_backup_inventory(directory / "database-inventory.json", database_inventory)
         expected_uris = {item.reference.storage_uri for item in database_inventory.model_evidence_objects}
         expected_uris.update(item.path for item in database_inventory.tool_artifact_references if item.path.startswith("rustfs://"))

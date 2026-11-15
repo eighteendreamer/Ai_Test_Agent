@@ -16939,3 +16939,48 @@ Agent_Server，Agent Python，沿§360四个live门、Redis DB2/RustFS loopback�
 十三份相关文件已提交 `181074f9b`（`【feat】以同一导出快照归档数据库及引用清单`）。提交前精确暂存十三文件、cached diff-check、暂存/工作字节统一LF后逐份相等，十份受测源码/测试SHA与145项＋正式1项原始清单一致；新测试显式force-add，v3与私有日志未暂存，无推送/PR。提交后核对十份HEAD blob与实测内容一致，不重复无变更的存储/9分钟正式回归。原v3 SHA不变。
 
 交付检查补正CLI模块首行帮助：原“never back up”与新显式配对archive行为矛盾，改为“Capture private references with an optional same-snapshot PostgreSQL archive.”。只修改说明字符串，实际运行 `python -m src.cli.framework_database_backup_inventory --help` 返回0并显示配对参数及新描述，`compileall -q src/cli/framework_database_backup_inventory.py`通过；去除模块首字符串后的AST与 `181074f9b` 完全一致，其它九份受测源码/测试hash不变。该说明修正与本条另作证据归档提交，不将145项和正式1项改记为说明修正后的重新运行；实际执行路径未变。本轮工作区最终仅原v3草稿与私有日志，全系统goal继续active，P0未定首因和共同停写/完整闭包/保留期/E4等后续出口保持打开。
+
+
+## 368. C/F、H12／v4 §14.3：selected closure、数据库inventory与PG归档同点读取（2026-11-15）
+
+上一goal turn为实际进展：§367已有 `181074f9b` 实现、145模块项＋正式1项与 `2b160afb1` 帮助/证据闭环。本轮从该HEAD续接；工作树仅原v3草稿及私有日志，原两容器运行状态和ID不变、可用内存约0.66GiB。按用户继续现有环境诊断，不关闭其它应用或启停服务。§367只闭合inventory/dump，selected closure仍单独开事务；即使同点清单能拒绝部分引用漂移，也不能证明closure的所有应用身份观察来自PG原生归档点。
+
+参考位置 → 问题 → 采用方式：原 `framework_consistent_backup._capture_sync`有完整的选定checkpoint父链、实际blob/write、Session应用身份和模型/ToolArtifact读取；§367有唯一PG exporter和inventory回调 → 新开一次closure事务不能取得共同读取点 → 把原参数/namespace准备与原SELECT分开为 `_prepare_backup_closure`／`_read_backup_closure`，standalone仍先校验再开原只读事务，SQL/排序/完整性校验不变。原pair的实现提取唯一 `_backup_postgres_views`；原pair返回两项，新显式 `backup_postgres_recovery_point`返回PG reference/inventory/closure三项。两者调用同一原生exporter，选定closure在inventory后用同一游标读取，没有第二dump/恢复分支或调度层。课程 `Agent轨迹与协议鲁棒性.html` 的协议版本与重复执行约束对应本步保留原身份/终态重投断言，不把新来源格式当作重新执行许可。
+
+兼容性：closure reader新增显式v5及 `postgres_snapshot_id`，v5要求来源、v1–v4拒绝非空来源；默认standalone写者仍v4，空字段不进入旧wire。新共同采集才写v5，inventory仍v2；manifest验证closure来源等于PG reference，既有inventory来源门继续核同一ID。旧维护读者不支持v5，须先部署兼容工具；运行时API/Worker不消费该维护格式，不改变生产运行或恢复权限。原维护manifest版本和统一restore不变。
+
+CLI显式三选择参数 `--checkpoint-source`／`--checkpoint-config`／`--closure-output` 必须完整且存在paired archive选择，四输出各异/未占用/父目录存在，先于Settings/连接拒绝不完整或冲突。仍读source-only身份，不含owner_token；原source/具体checkpoint配置校验复用。四文件顺序发布，非文件系统事务；失败保留已产证据，不删旧文件或自动重试。失败事件沿原logger，使用既有formatter可见的 `recovery_phase` 区分inventory/closure/dump，不记录私有正文或owner凭据。
+
+TDD `.codex-logs/h12-recovery-point-red.xml` **4 failed／30.85秒**：缺共同入口、缺closure游标reader、CLI不认识三个选项、旧closure Literal/extra-forbid拒绝v5来源。首实现 `.codex-logs/h12-recovery-point-green.xml` **1 failed／38 passed／58.75秒**：CLI输出唯一性检查沿用固定三份数量，第四输出被误拒绝；改为实际路径集合长度，不削弱输出冲突约束。修后四目标模块 `.codex-logs/h12-recovery-point-target.xml` **40 passed／76.58秒，无skip**。随后追加旧wire/来源边界三项、CLI不完整/冲突四项及失败日志上下文断言，最终完整组另记，不沿用40项代表最终字节。
+
+真实并发样本在inventory已读完而closure尚未读取时，经另一PG连接提交inline ToolArtifact `between-readers`。同backend/read_only=on的inventory和closure均排除它，原生dump恢复全PG表摘要等于提交前；源库下一次独立v4 closure才包含它，恢复库的独立closure仍只有原项。新CLI从独立Python真实写出四文件，核v5/v2/native reference导出ID与closure文件SHA。closure读取故障保持原异常对象、日志明确phase=closure，在运行任何native dump前退出且无临时/已发布归档。两Session四介质和正式API/独立Worker helper也改用共同采集，保留全PG/MySQL表摘要、原checkpoint tuple、messages/Task/Result和所有效果/重投原断言。
+
+九份源码/测试于最终组前冻结SHA，记录 `.codex-logs/h12-recovery-point-audit/source-hashes.json`；`compileall -q src tests`、Agent Python `pip check`（No broken requirements found）和 `git diff --check`实际通过。两份运维/质量合同同步来源版本、CLI和限界。最终完整/正式结果后续追加；全系统goal继续active，P0短租约原首因、全部生产者/其他存储停写、非MVCC/DDL、领域/共享引用、保留期、双独立安装制品E4及逐模式真实验收仍待，不因本节扩大已验证范围。全项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
+
+
+### §368 最终完整消费者
+
+Agent_Server，Agent Python，沿§360四个live门、显式Redis DB2/RustFS loopback及原确切PG/MySQL容器ID，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_postgres_inventory_backup.py tests/test_framework_database_manifest.py tests/test_framework_database_manifest_live.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-recovery-point-final --junitxml=.codex-logs/h12-recovery-point-final.xml
+# 156 passed／260.39秒／exit0，无skip/deselect/error/warning；与40项目标重叠，不重复累计
+```
+
+独立重读当前XML和四文件CLI：PG reference/inventory/closure分别schema1/2/5，导出ID相等；九份源码/测试SHA保持冻结值。`.codex-logs/h12-recovery-point-audit/extraction-audit.json`还逐AST核对原HEAD `_capture_sync` 的参数准备和try内全部SELECT/闭包构造/完整性校验/日志，分别与新prepare/reader完全相同，仅事务生命周期外移；不靠肉眼认定大段缩进diff无语义变化。当前正式 `mysql_redis_database_restore` 已沿同一冻结源码启动，结果后续追加，不用§367历史绿替代。其它六正式参数、全后端/前端、ruff/mypy、真实外部供应商/目标本轮未跑。
+
+
+### §368 正式恢复、独立实物与资源审计
+
+最终源码沿同一服务环境另开启 `RUN_LIVE_EXECUTION_CLI_TESTS=1`，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-recovery-point-formal --junitxml=.codex-logs/h12-recovery-point-formal.xml
+# 1 passed／647.52秒／exit0，无skip/error/warning
+```
+
+`.codex-logs/h12-recovery-point-audit/final-evidence.json`独立重读两个本轮XML和三套CLI/manifest实物：156模块项＋正式1项均0失败/错误/skip；两manifest均schema2，嵌入inventory v2及closure v5的导出ID均等于PG reference，原verifier核全部归档字节通过。四文件独立CLI的inventory/closure文件SHA与stdout相符、native archive SHA与reference相符。正式链原87张PG用户表/5张MySQL配置摘要全等，源库在目标消费后不变；新API、独立Agent v2/TestRun Worker继续原审批，唯一Result passed，总5次模型HTTP请求、4项completed账本、16个最终对象，POST/GET/DELETE各一次，终态重投新增模型/业务均0。多Session另证两Session/三binding/五scope/六checkpoint、21张PG表/2张MySQL表/四对象，checkpoint tuple/全部持久引用事实一致；不将静态多Session样本扩大为正式多Session审批运行。
+
+九份冻结源码/测试SHA最终不变，正式临时制品四个相关产品模块与当前工作字节统一LF后完全相同，`child-source-match.json`留证；它仍是临时Git源码制品，不是双独立安装/E4。限定只读审计exit0：UUID PG/MySQL目标库0、五张正式源配置表0；两manifest精确合并17个Redis键剩余0，正式16个最终模型对象及多Session四对象逐URI head404。未flush/全局清理/清共享quota或fencing/bucket，原容器无启停；私有JSON/native输出/请求正文/dump/ZIP不提交。等待只轮询同一live句柄；本次耗时超过上一轮，在terminal replay子进程退出后正常收尾，没有因此重启用例。按用户现有环境继续，未关闭其它应用。
+
+映射：v4 C/F、H12／§14.3 → §368 → 原closure参数/SELECT抽取、原pair唯一exporter复用、新显式v5来源及CLI选择、manifest来源门、真实并发/失败流/独立CLI/旧格式及输出边界、两Session/正式消费与两份契约 → 新能力红4、首实现红1/38绿、目标40绿、最终17模块156绿＋正式1绿、原AST/源字节/实物/限定清理审计 → selected closure/inventory/PG MVCC共同读取点已验证可提交。默认旧v4 closure及原三文件配对行为保留，新v5须先提供兼容维护reader；运行时恢复权限不变。全部生产者/其他存储停写、sequence/DDL、领域/共享资源引用及保留期、双独立安装制品E4、原P0三秒租约首因和剩余逐模式质量/性能验收继续待。模型/业务为受控loopback HTTP，官方SDK/框架、真实本地四存储、生产API/独立Worker/维护CLI/API Runner为真实实现，不代表外部供应商/目标验收。其它六正式参数、全后端/前端、ruff/mypy本步未跑；完整goal active，后续优先查部署生产者与资源清单边界，不将本节当H12或全系统关闭。总余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。

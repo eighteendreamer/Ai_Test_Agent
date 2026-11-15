@@ -86,6 +86,8 @@ class FrameworkBackupManifest(BaseModel):
     def validate_recovery_point(self):
         # Match the capture/publish gate for caller-supplied closure JSON too.
         assert_backup_closure_complete(self.closure)
+        if self.closure.schema_version == 5 and self.closure.postgres_snapshot_id != self.postgres.snapshot_id:
+            raise BackupManifestError("Closure exported snapshot differs from PostgreSQL archive")
         self._validate_database_inventory()
         expected_closure_sha256 = hashlib.sha256(
             self.closure.model_dump_json(indent=2).encode("utf-8")

@@ -11,7 +11,10 @@ from src.core.config import get_settings
 from src.core.log_format import configure_logging
 from src.runtime.framework_database_backup_inventory import (
     capture_database_backup_inventory, write_database_backup_inventory, backup_postgres_database_with_inventory,
+    backup_postgres_recovery_point,
 )
+from src.runtime.framework_consistent_backup import write_backup_closure
+from src.schemas.runtime_binding import RuntimeCheckpointSource
 from src.cli.framework_postgres_backup import native_postgres_command
 
 
@@ -24,13 +27,17 @@ async def execute(args):
         raise ValueError("Explicit source database is required for inventory capture")
     archive = getattr(args, "postgres_archive", None)
     reference_path = getattr(args, "postgres_reference", None)
+    selection_paths = tuple(getattr(args, name, None) for name in ("checkpoint_source", "checkpoint_config", "closure_output"))
+    selected = any(path is not None for path in selection_paths)
+    if selected and (archive is None or any(path is None for path in selection_paths)):
+        raise ValueError("Selected closure requires paired archive, checkpoint source/config and closure output")
     if archive is None and getattr(args, "postgres_docker_container", None):
         raise ValueError("PostgreSQL container selection requires paired archive capture")
     if (archive is None) != (reference_path is None):
         raise ValueError("Paired capture requires both PostgreSQL archive and reference paths")
     if archive is not None:
-        paths = (args.output, archive, reference_path)
-        if len({path.resolve() for path in paths}) != 3:
+        paths = (args.output, archive, reference_path) + ((args.closure_output,) if selected else ())
+        if len({path.resolve() for path in paths}) != len(paths):
             raise ValueError("Paired capture paths must be different")
         if any(path.exists() for path in paths):
             raise FileExistsError("Paired capture output already exists")
@@ -41,19 +48,31 @@ async def execute(args):
     if archive is None:
         inventory = await capture_database_backup_inventory(settings)
     else:
-        pg, inventory = await asyncio.to_thread(backup_postgres_database_with_inventory, settings, archive,
-            dump_command=native_postgres_command("pg_dump", getattr(args, "postgres_docker_container", None)))
+        command = native_postgres_command("pg_dump", getattr(args, "postgres_docker_container", None))
+        if selected:
+            source = RuntimeCheckpointSource.model_validate_json(args.checkpoint_source.read_text(encoding="utf-8-sig"))
+            checkpoint_config = json.loads(args.checkpoint_config.read_text(encoding="utf-8-sig"))
+            if not isinstance(checkpoint_config, dict):
+                raise ValueError("Checkpoint config must be a JSON object")
+            pg, inventory, closure = await asyncio.to_thread(backup_postgres_recovery_point, settings, archive,
+                source=source, checkpoint_config=checkpoint_config, dump_command=command)
+        else:
+            pg, inventory = await asyncio.to_thread(backup_postgres_database_with_inventory, settings, archive, dump_command=command)
     digest = write_database_backup_inventory(args.output, inventory)
     if reference_path is not None:
         with reference_path.open("x", encoding="utf-8") as stream:
             stream.write(pg.model_dump_json(indent=2))
-    return {"inventory_schema_version": inventory.schema_version, "inventory_sha256": digest,
+    result = {"inventory_schema_version": inventory.schema_version, "inventory_sha256": digest,
         "session_count": len(inventory.session_ids), "binding_count": len(inventory.runtime_bindings),
         "checkpoint_scope_count": len(inventory.checkpoint_scopes),
         "unbound_scope_count": sum(item.binding_id is None for item in inventory.checkpoint_scopes),
         "checkpoint_count": sum(len(item.checkpoint_parents) for item in inventory.checkpoint_scopes),
         "model_reference_count": len(inventory.model_evidence_objects),
         "artifact_reference_count": len(inventory.tool_artifact_references)}
+    if selected:
+        result.update(closure_schema_version=closure.schema_version,
+            closure_sha256=write_backup_closure(args.closure_output, closure))
+    return result
 
 
 def main():
@@ -63,6 +82,9 @@ def main():
     parser.add_argument("--postgres-archive", type=Path, help="Explicit paired native PG dump in the inventory's exported snapshot")
     parser.add_argument("--postgres-reference", type=Path, help="New integrity reference for the paired PG dump")
     parser.add_argument("--postgres-docker-container", help="Use pg_dump in an already running container; starts no service")
+    parser.add_argument("--checkpoint-source", type=Path, help="Explicit private checkpoint source; requires closure output/config and paired archive")
+    parser.add_argument("--checkpoint-config", type=Path, help="Concrete checkpoint config for the selected closure")
+    parser.add_argument("--closure-output", type=Path, help="New selected closure JSON from the same exported snapshot")
     args = parser.parse_args()
     configure_logging()
     try:

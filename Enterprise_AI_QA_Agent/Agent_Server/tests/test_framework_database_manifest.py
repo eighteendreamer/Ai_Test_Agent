@@ -180,3 +180,36 @@ async def test_manifest_binds_paired_inventory_exported_snapshot_to_native_archi
     payload['postgres']['snapshot_id']='another-exported-snapshot'
     with pytest.raises(ValueError,match='exported snapshot differs'):
         FrameworkBackupManifest.model_validate(payload)
+
+
+@pytest.mark.asyncio
+async def test_manifest_binds_selected_closure_exported_snapshot(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+
+    _,manifest=await manifest_files(tmp_path)
+    payload=manifest.model_dump(mode='json')
+    payload['closure'].update(schema_version=5,postgres_snapshot_id=manifest.postgres.snapshot_id)
+    closure=FrameworkBackupClosure.model_validate(payload['closure'])
+    payload['closure_sha256']=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest()
+    assert FrameworkBackupManifest.model_validate(payload).closure.schema_version==5
+    payload['closure']['postgres_snapshot_id']='another-export'
+    changed=FrameworkBackupClosure.model_validate(payload['closure'])
+    payload['closure_sha256']=hashlib.sha256(changed.model_dump_json(indent=2).encode()).hexdigest()
+    with pytest.raises(ValueError,match='Closure exported snapshot differs'):
+        FrameworkBackupManifest.model_validate(payload)
+
+
+def test_default_closure_wire_keeps_v4_without_snapshot_field():
+    closure=_closure(external=False)
+    assert closure.schema_version==4 and 'postgres_snapshot_id' not in closure.model_dump_json()
+
+
+@pytest.mark.parametrize('version,snapshot,reason',[(5,None,'v5 requires'),(4,'export','Older closure')])
+def test_closure_snapshot_provenance_rejects_incomplete_or_old_version(version,snapshot,reason):
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+
+    value=_closure(external=False).model_dump(mode='json')
+    value.update(schema_version=version,postgres_snapshot_id=snapshot)
+    with pytest.raises(ValueError,match=reason):
+        FrameworkBackupClosure.model_validate(value)
