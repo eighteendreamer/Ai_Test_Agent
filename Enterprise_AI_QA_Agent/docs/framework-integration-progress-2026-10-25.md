@@ -17911,3 +17911,43 @@ TDD 先保留本地附件闭包的真实样本：服务 catalog 记录 `local_pa
 映射：v4 H12／§14.3、C/F → §397 → `test_framework_runner_backup.py` 的恢复后 service consumer 测试 → 13项绿 →
 **Runner archive 恢复结果已被正式内容消费者读取的本地闭环通过**。本节仅包含测试与实施记录，待静态检查后提交；完整
 A2/A3/B/C/D/E/F、P0 原因与 v4 总目标继续 active，整体余量仍粗估4–8周有效开发／验收，外部环境与授权等待另计。
+
+## 398. H12／v4 §14.3、C/F：Runner 本地附件跨主机显式目标映射（2026-11-15）
+
+续接§397提交`8a36ea33`。§397已证明恢复后的 Runner 附件能由 `CompatibilityRunnerService` 按原路径消费，但当前
+`restore_runner_files` 对 present local artifact 只能使用 inventory 冻结的绝对 `local_path`；新主机没有该路径时，归档虽完整仍无法落地。
+本轮只扩展维护恢复入口，不改 Runner 在线执行、权限、租约、调度或 manifest 内部格式。
+
+参考位置 → 问题 → 采用方式：现有 Runner archive 的 `_restore_target`、destination-root preflight、SHA/大小 matcher 与 atomic/no-overwrite
+写入门 → 原路径恢复安全边界已成熟，但不能跨主机重定位 → `restore_runner_files`／`validate_runner_restore_target` 增加可选显式
+`artifact_destinations`，由操作方提供完整 `artifact_id -> target path` 映射；映射仍必须全部落在 caller-owned destination root 内、目标唯一、
+基名与 archive 成员相同，inventory 的原 `local_path` 仍只用于身份／摘要匹配。CLI 用 `--artifact-destinations` 读取 JSON 映射，归档不保存
+绝对目标路径，未提供映射的旧调用保持原行为。该方式借鉴本项目既有 restore preflight 与本地参考项目的“外部路径映射不进入持久事件”边界，
+不复制新的恢复链或调度层。
+
+### TDD 与验证
+
+先加入跨主机真实样本：source-host 的 state/附件归档后删除源文件，旧函数调用以 `artifact_destinations` 参数失败，
+`.codex-logs/h12-runner-cross-host-red.xml` **1 failed／5.89秒**，证明旧 API 无法提供目标映射。最小实现后，库级跨主机恢复、CLI
+JSON 映射和 restore help 三项 **3 passed／4.42秒**；再加入越界映射零写入负例，**1 passed／1.53秒**。完整 Runner 模块当前
+`.codex-logs/h12-runner-cross-host-module.xml` **16 passed／9.09秒／exit0，无skip/error/deselect**。
+
+受影响维护消费者实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_runner_backup.py tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py -q -rs --tb=short --basetemp=.codex-logs/h12-runner-cross-host-consumers --junitxml=.codex-logs/h12-runner-cross-host-consumers.xml
+# 100 passed，16 skipped／30.48秒；skip均为既有PG/Redis/RustFS环境门
+```
+
+真实五介质兼容回归先因未选择已运行的 PostgreSQL 容器而 setup **1 error／13.27秒**，未执行测试；按既有 fixture 契约显式设置
+`FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major` 与 `FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major` 后，在现有 PG/MySQL/Redis/RustFS
+服务上重跑 `tests/test_framework_backup_restore_live.py`，实际 **1 passed／47.08秒／exit0，无skip/error**。未启动或重启容器，未调用外部供应商。
+
+证据边界：本节证明维护库／CLI 可在 caller-owned target root 内按显式映射恢复 Runner local artifact，且越界在任何写入前拒绝；不证明
+部署级生产者共同停写、映射文件来源授权、路径变更后的 Runner 独立进程上线、保留期、全领域共享闭包、真实供应商／领域 Runner、双制品 E4
+或 P0 原三秒租约首因。映射文件仍需由运维流程以与 manifest 同一恢复点的可信来源提供，当前未新增自动编排或生产路由。
+
+映射：v4 H12／§14.3、C/F → §398 → Runner restore 库/CLI 显式目标映射、越界 preflight、100/16维护回归及真实五介质兼容回归 →
+红1、目标3绿、越界1绿、16绿、受影响100/16绿、真实1绿 → **Runner 本地附件具备受控跨主机目标落地能力**。本节待静态检查后提交；
+数据库／对象／Runner 共同停写、保留期、部署制品 E4、P0 首因及完整 A2/A3/B/C/D/E/F 继续 active，整体余量仍粗估4–8周有效开发／验收，
+外部环境与授权等待另计。

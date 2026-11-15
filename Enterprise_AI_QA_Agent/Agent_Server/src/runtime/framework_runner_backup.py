@@ -8,6 +8,7 @@ SQLite journals use their committed database snapshot, including WAL pages.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from contextlib import closing
 import hashlib
 import logging
@@ -295,13 +296,40 @@ def match_runner_archive_artifact_references(manifest: _RunnerBackupManifest, re
             raise ValueError("Runner archive local artifact identity differs from database inventory")
 
 
-def _restore_target(destination_root: Path, item: _RunnerBackupFile, artifact_references=()) -> Path:
+def _validate_artifact_destinations(destination_root: Path, references, destinations) -> dict[str, Path]:
+    if destinations is None:
+        return {}
+    if not isinstance(destinations, Mapping):
+        raise ValueError("Runner artifact destinations must be a mapping")
+    present = {reference.artifact_id: reference for reference in references if reference.status == "present"}
+    if set(destinations) != set(present):
+        raise ValueError("Runner artifact destinations must cover every present artifact")
+    targets: dict[str, Path] = {}
+    seen: set[Path] = set()
+    for artifact_id, raw_target in destinations.items():
+        if not isinstance(artifact_id, str) or not artifact_id or not isinstance(raw_target, (str, Path)):
+            raise ValueError("Runner artifact destination mapping is invalid")
+        target = Path(raw_target).expanduser().resolve()
+        if destination_root not in target.parents:
+            raise ValueError("Runner artifact destination escapes destination root")
+        if target in seen:
+            raise ValueError("Runner artifact destinations must be unique")
+        seen.add(target)
+        targets[artifact_id] = target
+    return targets
+
+
+def _restore_target(
+    destination_root: Path, item: _RunnerBackupFile, artifact_references=(), artifact_destinations=None,
+) -> Path:
     if item.source_kind == "runner_artifact":
         references = {reference.artifact_id: reference for reference in artifact_references}
         reference = references.get(item.artifact_id)
         if reference is None or reference.status != "present" or not reference.local_path:
             raise ValueError("Runner artifact restore requires its frozen local reference")
-        target = Path(reference.local_path).expanduser().resolve()
+        target = (artifact_destinations or {}).get(item.artifact_id)
+        if target is None:
+            target = Path(reference.local_path).expanduser().resolve()
     else:
         target = (destination_root / item.source_kind / item.source_name).resolve()
     if destination_root not in target.parents:
@@ -312,17 +340,19 @@ def _restore_target(destination_root: Path, item: _RunnerBackupFile, artifact_re
 
 
 async def validate_runner_restore_target(
-    path: Path, reference: RunnerBackupReference, destination_root: Path, *, artifact_references=()
+    path: Path, reference: RunnerBackupReference, destination_root: Path, *, artifact_references=(),
+    artifact_destinations=None,
 ) -> None:
     """Check Runner restore targets without creating or replacing files."""
 
     destination_root = Path(destination_root).expanduser().resolve()
     if not destination_root.is_dir():
         raise FileNotFoundError("Runner restore destination root does not exist")
+    destinations = _validate_artifact_destinations(destination_root, artifact_references, artifact_destinations)
     manifest = validate_runner_archive(path, reference)
     with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
         for item in manifest.files:
-            target = _restore_target(destination_root, item, artifact_references)
+            target = _restore_target(destination_root, item, artifact_references, destinations)
             if target.exists():
                 content = await asyncio.to_thread(archive.read, item.member_name)
                 if target.read_bytes() != content:
@@ -331,7 +361,8 @@ async def validate_runner_restore_target(
 
 
 async def restore_runner_files(
-    path: Path, reference: RunnerBackupReference, destination_root: Path, *, artifact_references=()
+    path: Path, reference: RunnerBackupReference, destination_root: Path, *, artifact_references=(),
+    artifact_destinations=None,
 ) -> dict[str, int]:
     """Restore Runner files below a caller-owned root without overwriting."""
 
@@ -342,11 +373,12 @@ async def restore_runner_files(
     result = {"created": 0, "existing": 0}
     try:
         await validate_runner_restore_target(path, reference, destination_root,
-            artifact_references=artifact_references)
+            artifact_references=artifact_references, artifact_destinations=artifact_destinations)
+        destinations = _validate_artifact_destinations(destination_root, artifact_references, artifact_destinations)
         manifest = validate_runner_archive(path, reference)
         with Path(path).open("rb") as stream, zipfile.ZipFile(stream) as archive:
             for item in manifest.files:
-                target = _restore_target(destination_root, item, artifact_references)
+                target = _restore_target(destination_root, item, artifact_references, destinations)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 content = await asyncio.to_thread(archive.read, item.member_name)
                 if target.exists():

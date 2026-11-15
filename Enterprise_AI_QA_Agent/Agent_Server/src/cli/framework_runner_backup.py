@@ -24,6 +24,16 @@ def _artifact_references(path: Path | None):
     return tuple(item for item in inventory.runner_artifact_references if item.status == "present")
 
 
+def _artifact_destinations(path: Path | None):
+    if path is None:
+        return None
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(payload, dict) or any(not isinstance(key, str) or not isinstance(value, str)
+        for key, value in payload.items()):
+        raise ValueError("Runner artifact destinations JSON must map artifact IDs to paths")
+    return payload
+
+
 async def execute(args):
     if args.command == "dump":
         if args.archive.exists() or args.reference.exists():
@@ -49,7 +59,8 @@ async def execute(args):
         args.reference.read_text(encoding="utf-8-sig")
     )
     return await restore_runner_files(args.archive, reference, args.destination_root,
-        artifact_references=_artifact_references(getattr(args, "artifact_inventory", None)))
+        artifact_references=_artifact_references(getattr(args, "artifact_inventory", None)),
+        artifact_destinations=_artifact_destinations(getattr(args, "artifact_destinations", None)))
 
 
 def main():
@@ -71,6 +82,8 @@ def main():
         help="Existing root; files are restored under server_state/ or runner_journal/")
     restore.add_argument("--artifact-inventory", type=Path,
         help="Optional database inventory JSON; restores present Runner artifacts to frozen paths")
+    restore.add_argument("--artifact-destinations", type=Path,
+        help="Optional JSON map of artifact IDs to explicit targets below destination root")
     args = parser.parse_args()
     configure_logging()
     try:

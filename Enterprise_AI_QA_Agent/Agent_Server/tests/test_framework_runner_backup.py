@@ -392,8 +392,108 @@ async def test_restored_runner_artifact_is_readable_through_runner_service(tmp_p
     assert (await service.read_artifact_content(artifact_id))["path"] == source.resolve()
 
 
+@pytest.mark.asyncio
+async def test_runner_backup_restores_artifact_to_explicit_cross_host_destination(tmp_path):
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+    from src.runtime.framework_runner_backup import backup_runner_files, restore_runner_files
+
+    source_root = tmp_path / "source-host"
+    target_root = tmp_path / "target-host"
+    source = source_root / "artifacts" / "runner-evidence.log"
+    target = target_root / "runner-data" / source.name
+    source.parent.mkdir(parents=True)
+    target_root.mkdir()
+    content = b"cross-host runner evidence"
+    source.write_bytes(content)
+    state = source_root / "runner_state.json"
+    state.write_text("{}", encoding="utf-8")
+    artifact = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id="runner-cross-host", uri=str(source),
+        local_path=str(source), status="present", sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content))
+    archive = tmp_path / "runner-cross-host.zip"
+    reference = await backup_runner_files((("server_state", state),), archive,
+        artifact_references=(artifact,))
+    source.unlink()
+    assert await restore_runner_files(archive, reference, target_root,
+        artifact_references=(artifact,), artifact_destinations={artifact.artifact_id: target}) == {
+        "created": 2, "existing": 0,
+    }
+    assert target.read_bytes() == content
+    assert not (source_root / "artifacts" / source.name).exists()
+
+
+@pytest.mark.asyncio
+async def test_runner_backup_cli_restores_artifact_with_explicit_destination_map(tmp_path):
+    from src.cli import framework_runner_backup as cli
+    from src.runtime.framework_database_backup_inventory import (
+        FrameworkDatabaseBackupInventory, FrameworkRunnerArtifactReference,
+    )
+
+    source_root = tmp_path / "source-host"
+    target_root = tmp_path / "target-host"
+    source = source_root / "artifacts" / "runner-evidence.log"
+    target = target_root / "runner-data" / source.name
+    source.parent.mkdir(parents=True)
+    target_root.mkdir()
+    content = b"cross-host runner cli evidence"
+    source.write_bytes(content)
+    state = source_root / "runner_state.json"
+    state.write_text("{}", encoding="utf-8")
+    artifact = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id="runner-cross-host-cli", uri=str(source),
+        local_path=str(source), status="present", sha256=hashlib.sha256(content).hexdigest(),
+        size_bytes=len(content))
+    inventory = FrameworkDatabaseBackupInventory(source_database="qa", checkpoint_schema="checkpoints",
+        observed_at=datetime.now(timezone.utc), database_snapshot="1:1:", source_tables={}, table_presence={},
+        session_ids=(), runtime_bindings=(), artifact_sessions={}, checkpoint_scopes=(),
+        model_evidence_objects=(), tool_artifact_references=(), runner_artifact_references=(artifact,))
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(inventory.model_dump_json(), encoding="utf-8")
+    map_path = tmp_path / "artifact-destinations.json"
+    map_path.write_text(json.dumps({artifact.artifact_id: str(target)}), encoding="utf-8")
+    archive, reference = tmp_path / "runner.zip", tmp_path / "runner.reference.json"
+    await cli.execute(SimpleNamespace(command="dump", state=[state], journal=[], archive=archive,
+        reference=reference, artifact_inventory=inventory_path))
+    source.unlink()
+    assert await cli.execute(SimpleNamespace(command="restore", archive=archive, reference=reference,
+        destination_root=target_root, artifact_inventory=inventory_path,
+        artifact_destinations=map_path)) == {"created": 2, "existing": 0}
+    assert target.read_bytes() == content
+
+
+@pytest.mark.asyncio
+async def test_runner_backup_rejects_cross_host_destination_escape_before_writes(tmp_path):
+    from src.runtime.framework_database_backup_inventory import FrameworkRunnerArtifactReference
+    from src.runtime.framework_runner_backup import backup_runner_files, restore_runner_files
+
+    source = tmp_path / "source" / "runner-evidence.log"
+    source.parent.mkdir()
+    source.write_bytes(b"escape check")
+    state = tmp_path / "source" / "runner_state.json"
+    state.write_text("{}", encoding="utf-8")
+    artifact = FrameworkRunnerArtifactReference(source_kind="server_state", source_path=str(state),
+        runner_id="runner", task_id="task", artifact_id="runner-escape", uri=str(source),
+        local_path=str(source), status="present", sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+        size_bytes=source.stat().st_size)
+    archive = tmp_path / "runner.zip"
+    reference = await backup_runner_files((("server_state", state),), archive,
+        artifact_references=(artifact,))
+    source.unlink()
+    target_root = tmp_path / "target"
+    target_root.mkdir()
+    outside = tmp_path / "outside" / source.name
+    with pytest.raises(ValueError, match="escapes destination root"):
+        await restore_runner_files(archive, reference, target_root,
+            artifact_references=(artifact,), artifact_destinations={artifact.artifact_id: outside})
+    assert not list(target_root.rglob("*"))
+
+
 def test_runner_backup_cli_help_exposes_runner_artifact_inventory():
     observed = subprocess.run([sys.executable, "-m", "src.cli.framework_runner_backup", "dump", "--help"],
         cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
     assert observed.returncode == 0
     assert b"--artifact-inventory" in observed.stdout
+    restore = subprocess.run([sys.executable, "-m", "src.cli.framework_runner_backup", "restore", "--help"],
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
+    assert restore.returncode == 0 and b"--artifact-destinations" in restore.stdout
