@@ -18660,4 +18660,4 @@ git diff --check
 
 该步证明 pending query journal 的身份能随 inventory 进入 retention audit，且 query/result 正文、lease 与命令材料未被导出；不证明目标查询已执行、外部资源已不存在、Runner 在线服务端快照对账、保留期限、自动清理、共同停写或 E4 回滚。H12、P0、A2/A3/B/C/D/E/F 继续 active。
 
-映射：v4 H12／A3 前置、§10.1、§14.3、§17.2 → §424 → cleanup query journal redacted reference、pending query preservation audit、真实 PG/SQLite 1项与80+1/28项回归 → 红1、目标1绿、真实1绿、审计1绿、80绿/1 skip、28绿 → **cleanup receipt 与 pending target-query journal 均具备可检索保留身份，外部对账与部署验收仍待** → 待提交。
+映射：v4 H12／A3 前置、§10.1、§14.3、§17.2 → §424 → cleanup query journal redacted reference、pending query preservation audit、真实 PG/SQLite 1项与80+1/28项回归 → 红1、目标1绿、真实1绿、审计1绿、80绿/1 skip、28绿 → **cleanup receipt 与 pending target-query journal 均具备可检索保留身份，外部对账与部署验收仍待** → commit `028410c4b`（代码与测试）；本映射修正另见后续 docs commit。
