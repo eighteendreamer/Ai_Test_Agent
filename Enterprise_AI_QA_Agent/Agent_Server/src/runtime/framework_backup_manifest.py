@@ -21,6 +21,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.runtime.framework_consistent_backup import FrameworkBackupClosure, assert_backup_closure_complete
+from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 from src.runtime.framework_mysql_backup import MySQLBackupReference
 from src.runtime.framework_object_backup import ObjectBackupReference, validate_framework_object_archive
 from src.runtime.framework_postgres_backup import PostgresBackupReference
@@ -37,7 +38,7 @@ class BackupManifestError(ValueError):
 class FrameworkBackupManifest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     manifest_id: str = Field(min_length=1)
     captured_at: datetime
     postgres: PostgresBackupReference
@@ -51,8 +52,12 @@ class FrameworkBackupManifest(BaseModel):
     redis_file: str = "redis.zip"
     object_archive: ObjectBackupReference | None = None
     object_archive_file: str | None = None
+    # Explicit maintenance opt-in. Missing fields remain absent on v1 wire.
+    database_inventory: FrameworkDatabaseBackupInventory | None = Field(default=None, exclude_if=lambda value: value is None)
+    database_inventory_file: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    database_inventory_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None)
 
-    @field_validator("closure_file", "object_archive_file")
+    @field_validator("closure_file", "object_archive_file", "database_inventory_file")
     @classmethod
     def relative_file(cls, value: str | None) -> str | None:
         if value is None:
@@ -63,9 +68,13 @@ class FrameworkBackupManifest(BaseModel):
         return value
 
     @property
+    def object_reference_inventory(self) -> FrameworkBackupClosure | FrameworkDatabaseBackupInventory:
+        return self.database_inventory if self.schema_version == 2 else self.closure
+
+    @property
     def external_object_uris(self) -> tuple[str, ...]:
-        uris = {item.reference.storage_uri for item in self.closure.model_evidence_objects}
-        uris.update(item.path for item in self.closure.tool_artifact_references
+        uris = {item.reference.storage_uri for item in self.object_reference_inventory.model_evidence_objects}
+        uris.update(item.path for item in self.object_reference_inventory.tool_artifact_references
             if item.path.startswith("rustfs://"))
         return tuple(sorted(uris))
 
@@ -77,6 +86,7 @@ class FrameworkBackupManifest(BaseModel):
     def validate_recovery_point(self):
         # Match the capture/publish gate for caller-supplied closure JSON too.
         assert_backup_closure_complete(self.closure)
+        self._validate_database_inventory()
         expected_closure_sha256 = hashlib.sha256(
             self.closure.model_dump_json(indent=2).encode("utf-8")
         ).hexdigest()
@@ -90,6 +100,46 @@ class FrameworkBackupManifest(BaseModel):
         elif self.object_archive is not None or self.object_archive_file is not None:
             raise BackupManifestError("Manifest has an object archive without external object references")
         return self
+
+    def _validate_database_inventory(self) -> None:
+        fields = (self.database_inventory, self.database_inventory_file, self.database_inventory_sha256)
+        if self.schema_version == 1:
+            if any(value is not None for value in fields):
+                raise BackupManifestError("Manifest v1 cannot include database inventory")
+            return
+        if any(value is None for value in fields):
+            raise BackupManifestError("Manifest v2 requires database inventory, file and SHA-256")
+        facts = self.database_inventory
+        if hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest() != self.database_inventory_sha256:
+            raise BackupManifestError("Database inventory SHA-256 differs from its serialized facts")
+        if facts.source_database != self.postgres.source_database:
+            raise BackupManifestError("Database inventory source database differs from PostgreSQL archive")
+        if facts.checkpoint_schema != self.closure.checkpoint_schema or self.closure.session_id not in facts.session_ids:
+            raise BackupManifestError("Database inventory does not contain the selected checkpoint scope")
+        bindings = [binding for binding in facts.runtime_bindings if binding.fingerprint == self.closure.binding_fingerprint
+            and binding.thread_id == self.closure.thread_id and binding.session_id == self.closure.session_id]
+        scopes = [scope for scope in facts.checkpoint_scopes if scope.thread_id == self.closure.thread_id
+            and scope.checkpoint_namespace == self.closure.latest_checkpoint_namespace]
+        if len(bindings) != 1 or len(scopes) != 1 or scopes[0].binding_id != bindings[0].binding_id:
+            raise BackupManifestError("Database inventory does not contain the selected checkpoint binding")
+        scope = scopes[0]
+        chain, current = set(), self.closure.latest_checkpoint_id
+        while current:
+            if current in chain or current not in scope.checkpoint_parents:
+                raise BackupManifestError("Database inventory selected checkpoint ancestor chain is incomplete")
+            chain.add(current)
+            current = scope.checkpoint_parents[current]
+        if chain != set(self.closure.checkpoint_ids) or scope.checkpoint_parents[self.closure.latest_checkpoint_id] != self.closure.latest_parent_checkpoint_id:
+            raise BackupManifestError("Database inventory selected checkpoint chain differs from closure")
+        if not set(self.closure.checkpoint_blob_keys).issubset({f"{item.channel}:{item.version}" for item in scope.blobs}):
+            raise BackupManifestError("Database inventory omits selected checkpoint blobs")
+        if not set(self.closure.checkpoint_write_keys).issubset({
+            f"{item.checkpoint_id}:{item.task_path}:{item.task_id}:{item.index}:{item.channel}" for item in scope.writes}):
+            raise BackupManifestError("Database inventory omits selected checkpoint pending writes")
+        if any(item not in facts.model_evidence_objects for item in self.closure.model_evidence_objects):
+            raise BackupManifestError("Database inventory omits selected closure model references")
+        if any(item not in facts.tool_artifact_references for item in self.closure.tool_artifact_references):
+            raise BackupManifestError("Database inventory omits selected closure ToolArtifact references")
 
 
 def write_backup_manifest(destination: Path, manifest: FrameworkBackupManifest) -> str:
@@ -140,6 +190,11 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
     if hashlib.sha256(closure_bytes).hexdigest() != manifest.closure_sha256:
         raise ValueError("Closure file SHA-256 differs from manifest")
     FrameworkBackupClosure.model_validate_json(closure_bytes)
+    if manifest.schema_version == 2:
+        inventory_bytes = local_file(manifest.database_inventory_file, "Database inventory").read_bytes()
+        if hashlib.sha256(inventory_bytes).hexdigest() != manifest.database_inventory_sha256:
+            raise BackupManifestError("Database inventory file SHA-256 differs from manifest")
+        FrameworkDatabaseBackupInventory.model_validate_json(inventory_bytes)
 
     archives = (
         (manifest.postgres_file, manifest.postgres.archive_sha256, manifest.postgres.size_bytes, "PostgreSQL archive"),
@@ -160,7 +215,7 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
         by_uri = {item.storage_uri: item for item in inventory.objects}
         if set(by_uri) != set(manifest.external_object_uris):
             raise BackupManifestError("Object archive URI inventory differs from closure")
-        for item in manifest.closure.model_evidence_objects:
+        for item in manifest.object_reference_inventory.model_evidence_objects:
             expected = item.reference
             actual = by_uri[expected.storage_uri]
             if (actual.sha256, actual.size_bytes) != (expected.sha256, expected.size_bytes):

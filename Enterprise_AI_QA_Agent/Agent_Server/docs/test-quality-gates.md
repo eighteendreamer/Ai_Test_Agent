@@ -132,6 +132,15 @@ existing=4；原inventory文件和两binding预算/ledger不变。负例覆盖�
 模型摘要与artifact实物不一致时不发布、外bucket在读取前拒绝。需开启RustFS门，
 未开启的该项skip不能算对象实物验收；这仍不是多Session PG/对象共同恢复或manifest消费。
 
+§366的 `test_framework_database_manifest.py`覆盖显式v2、v1序列化兼容、源库/摘要/selected
+checkpoint存储身份漂移、目标访问前拒绝及新CLI发布→旧verify入口；默认写者不产出v2。
+`test_framework_database_manifest_live.py`在两Session/三binding/五checkpoint scope样本中，
+经同一v2 restore CLI恢复PG/MySQL/声明Redis/四对象，比较所有PG表摘要、原checkpoint tuple
+和完整持久引用事实（只把每次采集生成的库名/时间/snapshot分开核对）。保留分叉/child/writes
+及未绑定事实；不把缺父scope当作获准恢复的执行证明，不调用模型或领域Runner。
+正式 `mysql_redis_database_restore` 边界也显式构造v2，继续保留所有原身份/messages/调用次数
+及终态重投断言；实际结果见§366，不沿用§363历史结果。其它单库/v1真实恢复路径保持必跑。
+
 ```powershell
 # 沿已授权的真实PG/Redis配置；不需要启动服务或native dump工具。
 & 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py -q -rs --tb=short

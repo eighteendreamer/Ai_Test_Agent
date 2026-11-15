@@ -360,6 +360,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                     assert await v2_queue.pending() == []
                                     assert restore_evidence["object_restore"] == {"created": 12, "existing": 0}
                                     assert restore_evidence["object_archive"]["object_count"] == 12
+                                    assert restore_evidence["manifest_schema_version"] == 2
                                 else:
                                     restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
                                         settings, processes, tmp_path, commands=restore_commands))

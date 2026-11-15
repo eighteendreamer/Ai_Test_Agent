@@ -24,6 +24,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.sqlalchemy_runtime import mysql_engine, mysql_raw_connection, postgres_engine
 from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
 from src.runtime.framework_consistent_backup import capture_backup_closure, write_backup_closure
+from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory, write_database_backup_inventory
 from src.runtime.framework_mysql_backup import backup_mysql_tables
 from src.runtime.framework_object_backup import backup_framework_objects
 from src.runtime.framework_postgres_backup import backup_postgres_database
@@ -72,8 +73,10 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         before = await asyncio.to_thread(database_rows, source)
         mysql_before = await asyncio.to_thread(mysql_table_hashes, source, tables)
         closure = await capture_backup_closure(source, source=checkpoint_source, checkpoint_config=checkpoint.config)
-        expected_uris = {item.reference.storage_uri for item in closure.model_evidence_objects}
-        expected_uris.update(item.path for item in closure.tool_artifact_references if item.path.startswith("rustfs://"))
+        database_inventory = await capture_database_backup_inventory(source)
+        inventory_sha = write_database_backup_inventory(directory / "database-inventory.json", database_inventory)
+        expected_uris = {item.reference.storage_uri for item in database_inventory.model_evidence_objects}
+        expected_uris.update(item.path for item in database_inventory.tool_artifact_references if item.path.startswith("rustfs://"))
         assert expected_uris == set(object_references), "Formal object inventory must cover the actual closure"
         closure_sha = write_backup_closure(directory / "closure.json", closure)
         pg_reference = await asyncio.to_thread(backup_postgres_database, source, directory / "postgres.dump",
@@ -86,10 +89,12 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         before_expiry = {key: await probe.pexpiretime(key) for key in redis_keys}
         redis_reference = await backup_redis_keys(probe, redis_keys, directory / "redis.zip")
         object_reference = await backup_framework_objects(objects, object_references.values(), directory / "objects.zip")
-        manifest = FrameworkBackupManifest(manifest_id=uuid4().hex, captured_at=datetime.now(timezone.utc),
+        manifest = FrameworkBackupManifest(schema_version=2, manifest_id=uuid4().hex, captured_at=datetime.now(timezone.utc),
             postgres=pg_reference, mysql=mysql_reference, redis=redis_reference, closure=closure,
             closure_file="closure.json", closure_sha256=closure_sha,
-            object_archive=object_reference, object_archive_file="objects.zip")
+            object_archive=object_reference, object_archive_file="objects.zip",
+            database_inventory=database_inventory, database_inventory_file="database-inventory.json",
+            database_inventory_sha256=inventory_sha)
         manifest_path = directory / "manifest.json"
         write_backup_manifest(manifest_path, manifest)
         assert verify_backup_manifest(manifest_path).model_dump(mode="json") == manifest.model_dump(mode="json")
@@ -136,7 +141,7 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             assert len(content) == reference["size_bytes"] and hashlib.sha256(content).hexdigest() == reference["sha256"]
         assert await asyncio.to_thread(database_rows, source) == before
         assert await asyncio.to_thread(mysql_table_hashes, source, tables) == mysql_before
-        evidence.update(manifest_id=manifest.manifest_id, manifest_file=manifest_path.name,
+        evidence.update(manifest_id=manifest.manifest_id, manifest_file=manifest_path.name, manifest_schema_version=2,
             manifest_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
             manifest_restore_cli=outcome, original_tables=before, restored_tables=after,
             original_producers_stopped=True, closure=closure.model_dump(mode="json"),

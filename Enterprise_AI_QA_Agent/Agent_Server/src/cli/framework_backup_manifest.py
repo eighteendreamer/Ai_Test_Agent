@@ -14,6 +14,7 @@ from src.runtime.framework_backup_manifest import (
     FrameworkBackupManifest, write_backup_manifest,
 )
 from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 from src.runtime.framework_mysql_backup import MySQLBackupReference
 from src.runtime.framework_object_backup import ObjectBackupReference
 from src.runtime.framework_postgres_backup import PostgresBackupReference
@@ -40,6 +41,13 @@ async def execute(args):
         args.redis_reference.read_text(encoding="utf-8-sig")
     )
     object_archive = None
+    inventory_fields = {}
+    inventory_path = getattr(args, "database_inventory", None)
+    if inventory_path is not None:
+        facts = FrameworkDatabaseBackupInventory.model_validate_json(inventory_path.read_text(encoding="utf-8-sig"))
+        inventory_fields = {"schema_version": 2, "database_inventory": facts,
+            "database_inventory_file": getattr(args, "database_inventory_file", "database-inventory.json"),
+            "database_inventory_sha256": hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()}
     if args.object_reference is not None:
         object_archive = ObjectBackupReference.model_validate_json(
             args.object_reference.read_text(encoding="utf-8-sig")
@@ -60,6 +68,7 @@ async def execute(args):
         ).hexdigest(),
         object_archive=object_archive,
         object_archive_file=args.object_archive_file,
+        **inventory_fields,
     )
     digest = write_backup_manifest(args.output, manifest)
     return {"manifest_id": manifest.manifest_id, "manifest_sha256": digest}
@@ -80,6 +89,9 @@ def main():
     parser.add_argument("--redis-file", default="redis.zip")
     parser.add_argument("--object-reference", type=Path)
     parser.add_argument("--object-archive-file")
+    parser.add_argument("--database-inventory", type=Path,
+        help="Explicit database inventory input; opts into manifest v2, requires a compatible maintenance reader")
+    parser.add_argument("--database-inventory-file", default="database-inventory.json")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     configure_logging()

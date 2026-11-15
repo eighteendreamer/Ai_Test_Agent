@@ -1,0 +1,167 @@
+"""Versioned manifest reader binds the database inventory without widening v1."""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+from src.runtime.framework_database_backup_inventory import (
+    FrameworkCheckpointInventory, FrameworkDatabaseBackupInventory, write_database_backup_inventory,
+)
+from src.runtime.framework_consistent_backup import FrameworkBackupObjectReference
+from src.schemas.framework_model_call import FrameworkModelObject
+from tests.test_framework_backup_manifest import _closure, _reference_models
+from tests.test_runtime_binding_persistence import make_binding
+
+
+async def manifest_files(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_object_backup import backup_framework_objects
+
+    binding=make_binding('session','thread')
+    closure=_closure(external=False).model_copy(update={'binding_fingerprint':binding.fingerprint,
+        'latest_checkpoint_namespace':binding.checkpoint_namespace})
+    model=FrameworkModelObject(storage_uri='rustfs://owned/second/request.json',
+        sha256=hashlib.sha256(b'second-model').hexdigest(),size_bytes=len(b'second-model'))
+    facts=FrameworkDatabaseBackupInventory(source_database='qa',checkpoint_schema='backup_test',
+        observed_at=datetime.now(timezone.utc),database_snapshot='1:1:',source_tables={},table_presence={},
+        session_ids=('session','second-session'),runtime_bindings=(binding,),artifact_sessions={},
+        checkpoint_scopes=(FrameworkCheckpointInventory(thread_id='thread',checkpoint_namespace=binding.checkpoint_namespace,
+            binding_id=binding.binding_id,checkpoint_parents={'checkpoint':None},blobs=(),writes=()),),
+        model_evidence_objects=(FrameworkBackupObjectReference(binding_id='second',attempt_id='model-attempt',
+            origin='call_request',reference=model),),tool_artifact_references=())
+    inventory_sha=write_database_backup_inventory(tmp_path/'database-inventory.json',facts)
+    refs=_reference_models()
+    for filename,key in [('postgres.dump','postgres'),('mysql.sql','mysql'),('redis.zip','redis')]:
+        content=key.encode()
+        (tmp_path/filename).write_bytes(content)
+        refs[key]=refs[key].model_copy(update={'archive_sha256':hashlib.sha256(content).hexdigest(),'size_bytes':len(content)})
+
+    class Storage:
+        async def read_object_uri(self,uri):
+            return {'content':b'second-model','content_type':'application/json'}
+
+    obj=await backup_framework_objects(Storage(),[model],tmp_path/'objects.zip')
+    closure_bytes=closure.model_dump_json(indent=2).encode()
+    (tmp_path/'closure.json').write_bytes(closure_bytes)
+    manifest=FrameworkBackupManifest(schema_version=2,manifest_id='database-wide',captured_at=datetime.now(timezone.utc),
+        postgres=refs['postgres'],mysql=refs['mysql'],redis=refs['redis'],closure=closure,
+        closure_file='closure.json',closure_sha256=hashlib.sha256(closure_bytes).hexdigest(),
+        database_inventory=facts,database_inventory_file='database-inventory.json',database_inventory_sha256=inventory_sha,
+        object_archive=obj,object_archive_file='objects.zip')
+    path=tmp_path/'manifest.json'
+    write_backup_manifest(path,manifest)
+    return path,manifest
+
+
+@pytest.mark.asyncio
+async def test_v2_manifest_uses_entire_database_object_inventory_and_verifies_its_file(tmp_path):
+    from src.runtime.framework_backup_manifest import verify_backup_manifest
+
+    path,manifest=await manifest_files(tmp_path)
+    assert manifest.closure.model_evidence_objects==()
+    assert manifest.external_object_uris==('rustfs://owned/second/request.json',)
+    assert verify_backup_manifest(path).model_dump(mode='json')==manifest.model_dump(mode='json')
+    original=(tmp_path/'database-inventory.json').read_bytes()
+    (tmp_path/'database-inventory.json').write_bytes(original+b' ')
+    with pytest.raises(ValueError,match='Database inventory file SHA-256'):
+        verify_backup_manifest(path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('drift,reason',[
+    ('database','source database'),('digest','inventory SHA-256'),('checkpoint','selected checkpoint'),
+    ('v1','v1 cannot include database inventory'),('missing','v2 requires database inventory'),
+])
+async def test_v2_manifest_rejects_incompatible_database_facts(tmp_path,drift,reason):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+
+    _,manifest=await manifest_files(tmp_path)
+    payload=manifest.model_dump(mode='json')
+    if drift=='database':
+        payload['database_inventory']['source_database']='different'
+    elif drift=='checkpoint':
+        payload['database_inventory']['checkpoint_scopes'][0]['checkpoint_parents']={}
+    elif drift=='digest':
+        payload['database_inventory_sha256']='0'*64
+    elif drift=='v1':
+        payload['schema_version']=1
+    else:
+        for name in ['database_inventory','database_inventory_file','database_inventory_sha256']:
+            payload.pop(name)
+    if drift in {'database','checkpoint'}:
+        facts=FrameworkDatabaseBackupInventory.model_validate(payload['database_inventory'])
+        payload['database_inventory_sha256']=hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()
+    with pytest.raises(ValueError,match=reason):
+        FrameworkBackupManifest.model_validate(payload)
+
+
+@pytest.mark.asyncio
+async def test_v2_inventory_drift_is_rejected_before_restore_target_access(tmp_path,monkeypatch):
+    from src.runtime import framework_backup_restore as restore
+
+    path,_=await manifest_files(tmp_path)
+    (tmp_path/'database-inventory.json').write_bytes(b'changed inventory')
+
+    def forbidden(*args,**kwargs):
+        pytest.fail('Invalid database inventory reached target I/O')
+
+    monkeypatch.setattr(restore,'validate_postgres_restore_target',forbidden)
+    with pytest.raises(ValueError,match='Database inventory file SHA-256'):
+        await restore.restore_backup_manifest(object(),path,redis_client=object(),object_storage=object(),
+            mysql_client_options='private.cnf')
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('missing',['blobs','writes'])
+async def test_v2_inventory_must_include_selected_checkpoint_storage_identities(tmp_path,missing):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+    from src.runtime.framework_consistent_backup import FrameworkBackupClosure
+
+    _,manifest=await manifest_files(tmp_path)
+    payload=manifest.model_dump(mode='json')
+    field='checkpoint_blob_keys' if missing=='blobs' else 'checkpoint_write_keys'
+    payload['closure'][field]=['payload:1' if missing=='blobs' else 'checkpoint:path:task:0:payload']
+    closure=FrameworkBackupClosure.model_validate(payload['closure'])
+    payload['closure_sha256']=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest()
+    with pytest.raises(ValueError,match='omits selected checkpoint'):
+        FrameworkBackupManifest.model_validate(payload)
+
+
+@pytest.mark.asyncio
+async def test_manifest_cli_explicit_inventory_option_writes_v2_and_verifier_reads_it(tmp_path):
+    path,manifest=await manifest_files(tmp_path)
+    for key in ['postgres','mysql','redis','object_archive']:
+        (tmp_path/(key+'-reference.json')).write_text(getattr(manifest,key).model_dump_json())
+    output=tmp_path/'cli-manifest.json'
+    args=[sys.executable,'-m','src.cli.framework_backup_manifest','--manifest-id','explicit-v2',
+        '--postgres-reference',str(tmp_path/'postgres-reference.json'),'--mysql-reference',str(tmp_path/'mysql-reference.json'),
+        '--redis-reference',str(tmp_path/'redis-reference.json'),'--object-reference',str(tmp_path/'object_archive-reference.json'),
+        '--object-archive-file','objects.zip','--closure',str(tmp_path/'closure.json'),
+        '--database-inventory',str(tmp_path/'database-inventory.json'),'--output',str(output)]
+    result=subprocess.run(args,cwd=Path(__file__).resolve().parents[1],capture_output=True,timeout=30)
+    (tmp_path/'publish.stdout').write_bytes(result.stdout)
+    (tmp_path/'publish.stderr').write_bytes(result.stderr)
+    assert result.returncode==0,(result.stdout,result.stderr)
+    assert json.loads(output.read_bytes())['schema_version']==2
+    verified=subprocess.run([sys.executable,'-m','src.cli.framework_backup_manifest_verify','--manifest',str(output)],
+        cwd=Path(__file__).resolve().parents[1],capture_output=True,timeout=30)
+    assert verified.returncode==0,(verified.stdout,verified.stderr)
+    assert json.loads(verified.stdout)['verified'] is True
+
+
+def test_v1_wire_does_not_gain_database_inventory_fields():
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+
+    refs=_reference_models()
+    closure=_closure(external=False)
+    old=FrameworkBackupManifest(manifest_id='old',captured_at=datetime.now(timezone.utc),postgres=refs['postgres'],
+        mysql=refs['mysql'],redis=refs['redis'],closure=closure,closure_file='closure.json',
+        closure_sha256=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest())
+    assert old.schema_version==1
+    assert 'database_inventory' not in old.model_dump_json()

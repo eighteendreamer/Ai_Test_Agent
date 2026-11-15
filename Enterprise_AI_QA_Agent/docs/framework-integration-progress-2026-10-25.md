@@ -16840,3 +16840,46 @@ Agent_Server，Agent Python，沿§360四个live存储门、显式Redis DB2/Rust
 ### §365 提交闭环
 
 七份相关文件已提交 `e317d5ac1`（`【feat】按数据库引用清单归档跨会话对象`）。提交前核对精确暂存七文件、完整diff、cached diff-check及暂存/工作树LF字节一致，提交后四份冻结源码/测试与HEAD blob逐份相同；保留最终123项原件，不重复无变更回归。原v3与私有日志未暂存，无推送/PR。最终工作树只保留原v3草稿和私有日志，本条另作证据归档提交；下一出口仍为新inventory与PG/manifest绑定及多Session共同恢复，完整goal继续active。
+
+
+## 366. C/F、H12／v4 §14.1、§14.3：manifest v2 显式绑定数据库清单并沿统一入口恢复（2026-11-15）
+
+§364–365已提交清单和对象消费，前轮属真实进展。本轮从 `00523cc54` 续接，Git仅原v3草稿和私有日志；原两容器ID、启动时间及运行状态不变，无服务启停。根因/缺口是manifest v1只按selected closure校验对象，无法绑定其它Session引用或数据库范围事实；把新对象包直接塞入v1会破坏旧object count/URI合同，因此必须显式版本化并保留旧写者默认语义。
+
+参考位置 → 问题 → 采用方式：原 `FrameworkBackupManifest`、唯一 `verify_backup_manifest`与 `restore_backup_manifest`已复用四介质恢复器；§364 DTO与§365对象ZIP格式均已验证 → 新inventory/对象包仍未参与统一恢复合同 → 同一manifest reader新增schema v2和三个仅v2允许的inventory/相对文件名/SHA字段。v1默认仍1，新字段None在v1序列化排除，不改变旧JSON；v1拒绝携带非空inventory，v2必须完整携带，不用静默fallback。只有维护CLI显式 `--database-inventory`才写v2，默认命令继续v1；旧extra-forbid维护工具不能读v2，部署操作必须先提供新版兼容reader。没有启用生产runtime写者、改变公开API、DDL或依赖。
+
+v2校验数据库清单原文件SHA与嵌入规范JSON摘要，要求PG archive源库、schema、原Session、唯一匹配binding、选定物理namespace、完整父链、实际blob/write身份及selected closure模型/ToolArtifact引用一致。selected source仍必须通过原完整性门；数据库scope中的其它缺父/未绑定记录仅保留原事实，不赋予图执行/重放许可。对象URI/count和所有模型SHA/size改由整个database inventory消费；原v1继续selected closure来源。唯一verifier检查本地文件和真实ZIP/引用，两种版本均走原四介质restore，不添加调度/恢复分支。摘要/交叉身份绑定仍不是PG dump与清单同一个exported snapshot的证明，部署共同停写/编排出口继续保留。
+
+TDD新文件首轮 `.codex-logs/h12-database-manifest-red.xml` **8 failed／1 passed／10.21秒**：旧Literal1与extra-forbid明确拒绝新schema/字段，v1兼容正例通过；这是新维护合同缺失，不冒称8个自然生产故障。实现兼容reader及显式CLI后，六个manifest/CLI/restore模块 **42 passed／24.34秒**。新增真实多Session四介质样本与v2目标合跑 **10 passed／32.20秒**；随后补selected blob/write缺失拒绝，最终完整组另记，不叠加前述重叠项。v1序列化无database_inventory字段、默认CLI仍v1；清单文件漂移在被禁止的PG目标访问前拒绝，源库/摘要/selected checkpoint/v1带新字段/v2缺字段均有负例。
+
+真实多Session样本复用§364的两Session/三binding/五scope（分叉、child、未绑定、pending-only）的官方saver/PG数据和四个本轮RustFS原URI，PG/MySQL UUID空库fixture及Redis显式两键。仅本轮fixture有生产者，无API/Worker/relay；关闭原saver后捕获inventory/selected closure、原生PG/MySQL dump、Redis DUMP及四对象包，构造v2。删除本轮声明键/对象，由**新Python统一restore CLI**实际恢复PG/MySQL/Redis/RustFS；全PG表摘要和两个MySQL表摘要相等、Redis原生字节/期限相等、四原URI字节相等，重新采集目标库的全部持久引用事实相等。只把本次观测库名/时间/PG snapshot列为非持久观察单独核对，不排除任何持久引用字段；原checkpoint tuple经官方source-only reader完全一致，源PG/MySQL不变。缺父/未绑定原行随全库字节保留，但没有尝试运行它们。
+
+该多Session样本模型ledger由原端口写入但无供应商调用，ToolArtifact和未绑定行是fixture直接写入；无正式领域Runner/API/业务Worker。因此再把既有 `mysql_redis_database_restore` 正式边界显式接入v2 inventory，保留所有原messages/Task/Result/调用次数与终态重投断言，并新增schema_version=2证据；不以此多Session静态恢复代替原审批续接。默认维护写者和其它v1/单库测试仍保留。八份相关源码/测试已在完整回归启动时冻结SHA；compileall、Agent pip check（No broken requirements found）实际通过，运维/质量契约已同步版本/证据范围。其它六正式参数、前端、全后端、ruff/mypy与真实外部供应商/目标本轮未跑，后续正式结果另记。
+
+
+### §366 最终完整消费者
+
+Agent_Server，Agent Python，沿§360四个live门、显式Redis DB2/RustFS loopback及原已运行容器确切ID，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py tests/test_framework_database_manifest_live.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py tests/test_framework_postgres_backup.py tests/test_framework_mysql_backup.py tests/test_framework_redis_backup.py tests/test_framework_manifest_trial.py tests/test_artifact_storage_service.py -q -rs --tb=short --basetemp=.codex-logs/h12-database-manifest-final --junitxml=.codex-logs/h12-database-manifest-final.xml
+# 135 passed／210.36秒／exit0，无skip/deselect/error/warning；前述42/10均含于该组，不重复累计
+```
+
+独立读取多Session真实样本 `restore-evidence.json`：schema2、两Session/三binding/五scope/六checkpoint、21张PG用户表、2张MySQL表；原checkpoint tuple/完整持久引用事实相同，源库不变，四对象原URI一致。v1原真实四介质/审批与全部旧消费者仍在135中通过，不能只拿新v2正例代替旧格式兼容。新清单和共同manifest已绑定文件/对象事实，但不是导出同一snapshot的强一致证明；下一出口需让数据库inventory与PG dump共享原 `pg_export_snapshot()` 生命周期，并验证并发提交不混入，部署全生产者/其它存储停写仍独立待做。正式v2 API/独立Worker边界已经启动，沿同一冻结源码，结果下文追加。
+
+
+### §366 正式v2消费、最终审计与限界
+
+最终源码沿同一真实服务配置另开启 `RUN_LIVE_EXECUTION_CLI_TESTS=1`，实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-database-manifest-formal --junitxml=.codex-logs/h12-database-manifest-formal.xml
+# 1 passed／529.86秒／exit0，无skip/error/warning
+```
+
+`.codex-logs/h12-database-manifest-audit/final-evidence.json`独立重读两个XML、正式/多Session manifest及原恢复回执：135模块项与正式1项均0失败/错误/skip；两个manifest均schema2且本地清单/对象文件verify通过。正式样本清单一个Session、一个checkpoint scope，87张PG表/5张MySQL配置摘要全等，源库不变，两个目标在本轮进程/连接退出后移除；实际新API/独立Agent v2和TestRun Worker继续原审批，唯一Result passed，总5次模型HTTP/4项模型账本/16个最终对象，POST/GET/DELETE各一次，终态重投新增模型/业务均0。多Session样本另有两Session/三binding/五scope/六checkpoint/21张PG表/2张MySQL表/四对象；完整持久清单事实、原checkpoint tuple和源库均保持一致，不把静态两Session样本扩大为正式多Session审批消费。
+
+八份冻结源码/测试hash最终相同，子进程所用临时源码制品中三个产品模块与本轮工作字节统一LF后相等，`child-source-match.json`留证；仍不是双独立依赖安装/E4。限定资源只读审计exit0：UUID PG库和MySQL目标0、正式5张源配置表0；从两个manifest精确合并17个Redis声明键，剩余0；正式16个最终模型对象加新多Session四对象均head404。没有flush、全局reap、清共享quota/fencing或bucket；空测试bucket按原fixture约定保留，原容器无启停。私有dump/请求正文/native流/ZIP/JSON不提交。
+
+映射：v4 C/F、H12／§14.1/§14.3 → §366 → manifest版本化兼容读者/显式CLI、原verifier/restore消费、新单位/真实多Session样本、正式v2边界及两份契约 → 新格式红8/旧正1、42绿、10真实目标绿、最终16模块135绿＋正式v2 1绿、源字节/引用实物/限界清理审计 → 新inventory与统一manifest/四介质恢复的引用绑定已验证，可提交。尚未将inventory与PG dump置于同一exported snapshot，hash/源库/selected scope交叉检查不能替代它；部署全生产者停写、其它领域/共享资源、保留期、双制品E4和原P0短租约首因继续待。默认v1发布不变，v2须显式选择并先部署兼容维护reader；没有生产路由开放。其它六个正式边界、全后端/前端、ruff/mypy及真实外部供应商/目标本轮未跑，不能借历史绿关闭。下一独立出口复用PG导出快照生命周期，在并发提交样本中证明全库inventory/dump同点；完整goal active，项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。

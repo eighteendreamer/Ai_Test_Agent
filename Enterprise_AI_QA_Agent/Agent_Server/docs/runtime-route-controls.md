@@ -226,8 +226,8 @@ queued binding、未绑定及仅有writes的scope不会因不属于一个选定c
 该清单不选取owner token或lease权限，只在stdout给摘要/计数，文件采用原闭包同一原子且
 不覆盖的发布器。`database_snapshot`是`pg_current_snapshot()`观测，不能当作已导出的
 `pg_dump --snapshot`令牌；关闭该只读事务后也不能据此声称多介质停写/同点备份。
-这是新维护格式v1，不替换原checkpoint closure v1–v4，目前尚未绑定manifest或统一
-restore入口；对象包消费见§365。原manifest验收不因此扩大为全数据库所有引用的字节恢复。非配置表族、其它
+这是新维护格式v1，不替换原checkpoint closure v1–v4；对象包消费见§365，显式manifest v2
+绑定见§366。原manifest v1验收不因此扩大为全数据库所有引用的字节恢复。非配置表族、其它
 checkpoint schema、领域/共享资源和保留策略仍需后续显式纳入。
 
 §365的对象维护命令可消费新inventory：`framework_object_backup dump-database-inventory`
@@ -242,6 +242,25 @@ checkpoint schema、领域/共享资源和保留策略仍需后续显式纳入�
 
 本对象包可由原restore恢复声明URI；inventory和包尚未与PG快照及共同manifest原子绑定，
 不能用对象往返替代全数据库审批恢复、制品/共享资源或共同停写验收。
+
+### manifest v2 的数据库引用绑定（§366）
+
+当前维护读者可同时读取v1/v2。默认构造和CLI发布继续为v1，新增inventory字段在v1 JSON中
+保持缺省不写；操作方显式传 `--database-inventory`才选择v2，须先部署兼容维护读者。
+旧版extra-forbid维护工具不支持v2，不可混用；运行时Worker/API不读该维护格式，生产选路不变。
+
+```powershell
+# 在原manifest发布参数上显式增加这两个输入；不推断默认全库范围。
+# --database-inventory "$privateBackupFolder/database-inventory.json" --database-inventory-file database-inventory.json
+```
+
+v2嵌入清单并绑定其原文件SHA，要求PG源库、checkpoint schema、原Session/binding、选定
+checkpoint的完整父链/blob/pending writes与closure一致，原closure模型和制品引用不能被清单遗漏。
+外部对象范围改为整个database inventory，仍由唯一verifier核对实际对象包URI集合及所有模型
+SHA/size；清单文件漂移在任何目标访问前拒绝。统一restore沿原四介质端口，不新增恢复分支。
+清单中其它未绑定/缺父scope仍只是保留事实，v2不会因此授权自动重放或宣称全部记录可恢复。
+这些摘要和交叉身份约束不证明PG dump与inventory观察来自同一个已导出snapshot；本轮真实
+样本仅在本轮唯一生产者停止后采集。部署级共同停写/编排和其它领域/共享资源继续待验。
 
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
