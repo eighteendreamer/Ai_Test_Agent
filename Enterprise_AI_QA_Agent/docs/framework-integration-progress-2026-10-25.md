@@ -18807,4 +18807,4 @@ git diff --check
 
 该步证明 Memory retention activity 只有在源表和全部四类派生 journal 同时存在时才可标记完整；源表缺失不会被残留 journal 掩盖。未证明真实 Memory/Redis 外部终态、生产保留期限、共同停写、E4 回滚或 P0 首因。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
-映射：v4 A3／H12 前置、§10.1、§14.3 → §429 → Memory source-aware activity helper、源表缺失红测、84项回归/1 skip、静态检查 → 红1、目标1绿、84绿/1 skip → **Memory retention 完整性绑定源表，外部对账与完整 A3/E4 仍待** → 待提交。
+映射：v4 A3／H12 前置、§10.1、§14.3 → §429 → Memory source-aware activity helper、源表缺失红测、84项回归/1 skip、静态检查 → 红1、目标1绿、84绿/1 skip → **Memory retention 完整性绑定源表，外部对账与完整 A3/E4 仍待** → commit `0d89cb494`（代码与测试）；本映射修正另见后续 docs commit。
