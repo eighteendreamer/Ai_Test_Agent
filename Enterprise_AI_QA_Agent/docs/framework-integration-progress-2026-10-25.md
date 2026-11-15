@@ -17083,3 +17083,8 @@ TDD首轮 `.codex-logs/h12-document-operation-red.xml` **1 failed／20.93秒**�
 正式证据独立解析：manifest schema2、inventory v2、closure v5，PG/inventory导出ID一致；1个API文档资产、1个operation资产进入inventory，最终对象包13个；87张PG表摘要相等，源库不变，5次模型请求、4条completed账本、16个模型对象，终态重投新增模型/业务效果均0，正式目标库/Redis/对象精确清理。当前正式运行未包含真实operation表记录，因而没有把对象包数量从13扩大；operation真实引用由独立PG目标样本和168项消费者证明。
 
 映射：v4 H12／§14.3、C/F → §372 → operation inventory DTO/真实schema读取、对象/manifest并集、operation失败/快照TDD、正式恢复与质量/运维契约 → 真实schema红1、夹具红1、目标2绿、当前168模块绿、正式1绿 → parse/diff/impact持久快照及失败工件的引用发现已验证。仍待真实operation资产纳入正式多介质fixture、未落库临时上传/本地文件/外部Runner副本、全领域共享资源、跨存储共同停写、保留期/E4及P0短租约首因；goal active，整体余量仍粗估4–8周有效开发/验收。
+
+
+### §372 提交闭环
+
+六份相关文件已提交 `ece1dc2bc`（`【feat】纳入文档操作快照与失败工件归档`）。提交前精确暂存六文件、cached diff-check与暂存/工作树统一LF字节相等；原v3草稿及私有`.codex-logs/`未暂存，无推送/PR。保留真实schema红测、夹具红测、正式首次schema失败和最终168/正式1证据；不以失败中间结果替代最终验证。完整goal继续active。
