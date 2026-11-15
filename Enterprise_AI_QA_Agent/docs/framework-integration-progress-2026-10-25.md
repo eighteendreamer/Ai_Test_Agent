@@ -18328,3 +18328,22 @@ binding、Worker claim 或 v2 contract。首轮使用较长 basetemp 路径得�
 
 映射：v4 F／§14.1、§17.2 → §411 → release archive/binding/startup/workers/Worker contract 全集合 → 长路径环境红1、短路径单测1绿、最终511/37绿 →
 **只读制品审计接入后的完整发布基线已复验**；部署级 E4 仍待环境验收。
+
+## 412. F／H12前置、v4 §14.1、§14.3：制品审计区分缺失引用与损坏对象（2026-11-16）
+
+承接§409、§411。补充审计负例：一个文件名正确但摘要错误的 archive，同时被 active reference 引用；另一个 active reference 完全缺失。
+目标是让运维报告区分 `digest_mismatch` 非法对象与 `missing_reference_sha256`，避免把损坏的回滚制品误归为可安全 prune 的 orphan。
+测试仍只读临时 store，不删除损坏文件，不改变审计器或 release schema。
+
+### TDD 与验证
+
+首次测试构造错误（把未引用 corrupt digest 写进断言）得到 **1 failed**；按 active reference 语义修正测试后目标 **1 passed／13.25秒**。
+完整 release archive 模块最终：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_release_archive.py -q -rs --tb=short --basetemp=.codex-logs/f-release-audit-module --junitxml=.codex-logs/f-release-audit-module.xml
+# 46 passed／71.05秒／无skip、failure、error
+```
+
+映射：v4 F／H12前置、§14.1、§14.3 → §412 → release-store 审计缺失引用/摘要损坏负例、原有 archive 校验模块 → 红1、目标1绿、模块46绿 →
+**制品审计能区分 active reference 缺失与损坏 archive**；保留期限决策、自动清理、生产 E4、H12共同停写和完整系统目标继续 active。

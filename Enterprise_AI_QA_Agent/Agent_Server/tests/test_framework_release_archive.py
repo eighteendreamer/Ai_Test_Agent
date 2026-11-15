@@ -436,3 +436,25 @@ def test_release_store_audit_reports_orphans_without_deleting_archives(tmp_path,
     observed = json.loads(result.stdout)
     assert observed["unreferenced_archive_sha256"] == [orphan_digest]
     assert observed["missing_reference_sha256"] == []
+
+
+def test_release_store_audit_distinguishes_missing_reference_and_corrupt_archive(tmp_path, release):
+    from src.runtime.framework_release_archive import audit_release_store
+
+    original_store, reference = release
+    store = tmp_path / "audit-store"
+    store.mkdir()
+    corrupt_digest = "a" * 64
+    (store / f"{corrupt_digest}.zip").write_bytes(b"corrupt-release")
+    corrupt_reference = reference.model_copy(update={"archive_sha256": corrupt_digest, "size_bytes": len(b"corrupt-release")})
+    missing = reference.model_copy(update={"archive_sha256": "b" * 64})
+
+    report = audit_release_store(store, references=[corrupt_reference, missing])
+
+    assert report.archive_sha256 == ()
+    assert report.referenced_archive_sha256 == ()
+    assert report.unreferenced_archive_sha256 == ()
+    assert report.missing_reference_sha256 == ("a" * 64, "b" * 64)
+    assert [(item.name, item.reason) for item in report.invalid_entries] == [
+        (f"{corrupt_digest}.zip", "digest_mismatch")]
+    assert (store / f"{corrupt_digest}.zip").is_file()
