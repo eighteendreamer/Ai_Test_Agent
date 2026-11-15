@@ -76,6 +76,61 @@ async def test_v2_manifest_uses_entire_database_object_inventory_and_verifies_it
 
 
 @pytest.mark.asyncio
+async def test_retention_audit_reports_complete_database_inventory_closure(tmp_path):
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+
+    path, _ = await manifest_files(tmp_path)
+    report = audit_backup_retention(path)
+
+    assert report.scope == "database_inventory"
+    assert report.status == "complete"
+    assert report.unresolved_parent_ids == ()
+    assert report.issues == ()
+
+
+@pytest.mark.asyncio
+async def test_retention_audit_exposes_unrelated_unresolved_delta_parent(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+
+    path, original = await manifest_files(tmp_path)
+    facts = original.database_inventory
+    orphan = FrameworkCheckpointInventory(
+        thread_id="orphan-thread", checkpoint_namespace="historical", binding_id=None,
+        checkpoint_parents={"orphan-checkpoint": "missing-parent"}, blobs=(), writes=(),
+    )
+    updated_facts = facts.model_copy(update={"checkpoint_scopes": (*facts.checkpoint_scopes, orphan)})
+    inventory_path = tmp_path / "retention-inventory.json"
+    inventory_sha = write_database_backup_inventory(inventory_path, updated_facts)
+    payload = original.model_dump(mode="json")
+    payload["database_inventory"] = updated_facts.model_dump(mode="json")
+    payload["database_inventory_file"] = inventory_path.name
+    payload["database_inventory_sha256"] = inventory_sha
+    updated = FrameworkBackupManifest.model_validate(payload)
+    manifest_path = tmp_path / "retention-manifest.json"
+    write_backup_manifest(manifest_path, updated)
+
+    report = audit_backup_retention(manifest_path)
+
+    assert report.status == "incomplete"
+    assert report.unresolved_parent_ids == ("missing-parent",)
+    assert report.issues == ("checkpoint_ancestor_unresolved",)
+
+
+@pytest.mark.asyncio
+async def test_retention_audit_cli_reports_without_mutating_manifest(tmp_path):
+    path, _ = await manifest_files(tmp_path)
+    original = path.read_bytes()
+    result = subprocess.run([
+        sys.executable, "-m", "src.cli.framework_backup_retention_audit", "--manifest", str(path),
+    ], cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
+
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert json.loads(result.stdout)["status"] == "complete"
+    assert path.read_bytes() == original
+
+
+@pytest.mark.asyncio
 async def test_v2_manifest_requires_local_archive_for_present_inventory_files(tmp_path):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest
     from src.runtime.framework_database_backup_inventory import FrameworkLocalFileReference

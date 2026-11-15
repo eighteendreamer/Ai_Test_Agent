@@ -18478,3 +18478,30 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 因此本轮不把长路径首轮计为完整基线绿色，也不把两个短路径定向绿扩大为 511 项全量证明；§411 的短 basetemp 全量 `511 passed/37 skipped` 仍是上一份已记录基线。联合 preflight 本身及其99项受影响回归已在§417验证，F/E4生产双依赖、排空、灰度回滚、H12共同停写来源、P0首因和完整A2/A3/B/C/D/E/F继续 active。
 
 映射：v4 F／H12 前置、§14.1、§14.2、§17.2 → §418 → release binding 长路径失败证据与短路径两个真实样本复验 → 长路径510绿/2路径红、短路径2绿 → **失败根因已归类为 Windows 测试路径限制；联合 preflight 未引入行为回归，完整短路径基线仍沿§411历史证据** → 无生产代码变更，记录随下一提交。
+
+## 419. H12／F 前置、v4 §14.3、§17.2：只读 retention dependency audit 暴露 Delta 父链缺口（2026-11-16）
+
+承接§408、§415–§418。manifest 校验已经证明选定 closure 和 archive 字节完整，但 v2 database inventory 还包含未绑定 scope、分支和历史 checkpoint；如果只看 selected closure，运维可能在清理前遗漏其他存活 checkpoint 的 Delta 父链。本轮新增 `audit_backup_retention()` 和 `framework_backup_retention_audit` CLI，复用 `verify_backup_manifest` 与 `FrameworkCheckpointInventory.unresolved_parent_ids`，只输出 scope 数量、checkpoint 数、观察到的 binding 数、未解析父 ID 和 `complete/incomplete`，不推断保留天数、不选择 prune 集合、不删除或修改任何资产。
+
+### TDD 与验证
+
+先加入 v2 正例和“孤立 scope 缺 `missing-parent`”反例；旧实现因缺少 retention audit 模块 **1 failed（ModuleNotFoundError）**。最小实现后：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py -k 'retention_audit' -q -x -rs --tb=short
+# 3 passed／7.48秒／无 failure、error、skip
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_deployment_preflight.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-retention-audit
+# 83 passed，16 skipped／52.35秒；skip 为既有真实 PG/Redis/RustFS 环境门
+```
+
+真实五介质 manifest consumer 当前环境复验：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest_live.py -q -rs --tb=short --basetemp=.codex-logs/h12-retention-live
+# 1 passed／24.61秒／无 failure、error、skip
+```
+
+`compileall -q src tests`、`pip check`、`git diff --check` 通过。该步证明 inventory 中 Delta 父链缺口可被只读报告发现；不证明任何保留时长、自动清理、生产控制面停写或 E4 回滚，H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 H12／F 前置、§14.3、§17.2 → §419 → retention audit runtime/CLI、v2 inventory 正例/孤立父链负例、83项本地回归与1项真实五介质消费者 → 红1、3绿、83绿/16 skip、真实1绿 → **Delta 保留依赖缺口具备可检索只读报告，清理策略与部署控制面仍待验收** → commit 待本轮提交。
