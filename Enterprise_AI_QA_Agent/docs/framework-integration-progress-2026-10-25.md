@@ -17296,6 +17296,26 @@ Python `pip check`（`No broken requirements found`）和`git diff --check`均ex
 未落库上传／本地ToolArtifact副本、全领域共享资源闭包、真实Runner停止/未知效果查询、双制品E4和P0三秒租约首因；
 完整A2/A3/B/C/D/E/F及v4继续active，项目余量仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计。
 
+## 381. H12／v4 §14.3、C/F：统一恢复 manifest 校验 Runner 副本（2026-11-15）
+
+从§380的`c6da03601`／`e6b74cb1e`继续。§380已能单独归档恢复Runner JSON/SQLite，但既有`FrameworkBackupManifest`
+只校验PG/MySQL/Redis和RustFS object archive，恢复点仍可能漏掉Runner副本；本步只补manifest只读完整性绑定，
+不提前接多介质写入恢复。
+
+TDD先新增真实临时Runner state、ZIP和manifest验证样本，`.codex-logs/h12-runner-manifest-red.xml` **1 failed**：
+旧manifest模型以`extra_forbid`拒绝`runner_archive`／`runner_archive_file`，证明缺少统一入口。实现可选成对字段，
+沿既有相对路径规则检查，并在所有数据库/对象本地档案字节校验后调用Runner归档的完整manifest/成员摘要验证；
+缺字段或只给一侧仍拒绝。目标`.codex-logs/h12-runner-manifest-target.xml` **1 passed／1.18秒**，受影响
+`.codex-logs/h12-runner-manifest-affected.xml` **34 passed／6.71秒／exit0**；旧manifest、对象归档和CLI验证回归
+均通过。`compileall -q src tests`、`pip check`与`git diff --check`在提交前另行执行，未启动服务、修改Runner
+状态／journal、升级依赖或调用外部供应商。
+
+映射：v4 H12／§14.3、C/F → §381 → `FrameworkBackupManifest`的Runner archive字段、相对路径/成对校验、
+`verify_backup_manifest`成员摘要验证及manifest/Runner回归 → 红1、目标1绿、受影响34绿 → **统一恢复 manifest
+已能发现并校验Runner副本归档**。仍未实现manifest驱动的Runner文件实际恢复写入、统一恢复CLI参数、共同停写、
+保留期、全领域共享闭包、未落库上传／本地ToolArtifact副本、真实Runner未知效果查询、双制品E4及P0三秒租约首因；
+完整A2/A3/B/C/D/E/F及v4继续active，项目余量仍粗估 **4–8周有效开发／验收**。
+
 ### §380 提交闭环
 
 归档器、CLI、质量契约和本节记录已提交`c6da03601`（`【feat】增加外部Runner副本归档恢复`）。由于仓库既有忽略规则会匹配新测试路径，回归测试随后以独立提交强制纳入；两次提交均只包含本轮文件，原v3草稿和私有`.codex-logs/`继续排除。

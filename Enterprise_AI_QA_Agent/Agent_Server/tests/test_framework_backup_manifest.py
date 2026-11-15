@@ -245,6 +245,56 @@ def test_verify_backup_manifest_checks_all_declared_archive_files(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_verify_backup_manifest_checks_declared_runner_archive(tmp_path):
+    from src.runtime.framework_backup_manifest import (
+        FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest,
+    )
+    from src.runtime.framework_runner_backup import backup_runner_files
+
+    closure = _closure(external=False)
+    closure_bytes = closure.model_dump_json(indent=2).encode("utf-8")
+    files = {
+        "closure.json": closure_bytes,
+        "postgres.dump": b"postgres-archive",
+        "mysql.sql": b"mysql-archive",
+        "redis.zip": b"redis-archive",
+    }
+    for name, content in files.items():
+        (tmp_path / name).write_bytes(content)
+    state = tmp_path / "runner_state.json"
+    state.write_bytes(b"runner-state")
+    runner_archive = tmp_path / "runner.zip"
+    runner_reference = await backup_runner_files((("server_state", state),), runner_archive)
+    refs = _reference_models()
+    refs["postgres"] = refs["postgres"].model_copy(update={
+        "archive_sha256": hashlib.sha256(files["postgres.dump"]).hexdigest(),
+        "size_bytes": len(files["postgres.dump"]),
+    })
+    refs["mysql"] = refs["mysql"].model_copy(update={
+        "archive_sha256": hashlib.sha256(files["mysql.sql"]).hexdigest(),
+        "size_bytes": len(files["mysql.sql"]),
+    })
+    refs["redis"] = refs["redis"].model_copy(update={
+        "archive_sha256": hashlib.sha256(files["redis.zip"]).hexdigest(),
+        "size_bytes": len(files["redis.zip"]),
+    })
+    manifest = FrameworkBackupManifest(
+        manifest_id="backup-runner-verify", captured_at=datetime.now(timezone.utc),
+        postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
+        closure=closure, closure_file="closure.json",
+        closure_sha256=hashlib.sha256(closure_bytes).hexdigest(),
+        runner_archive=runner_reference, runner_archive_file="runner.zip",
+    )
+    manifest_path = tmp_path / "manifest.json"
+    write_backup_manifest(manifest_path, manifest)
+    assert verify_backup_manifest(manifest_path) == manifest
+
+    runner_archive.write_bytes(runner_archive.read_bytes() + b"changed")
+    with pytest.raises(ValueError, match="Runner archive"):
+        verify_backup_manifest(manifest_path)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("mismatch", ["model_uri", "artifact_uri", "model_bytes", "member_bytes", "none"])
 async def test_verify_manifest_matches_actual_object_inventory_to_closure(tmp_path, mismatch):
     from src.runtime.framework_backup_manifest import (

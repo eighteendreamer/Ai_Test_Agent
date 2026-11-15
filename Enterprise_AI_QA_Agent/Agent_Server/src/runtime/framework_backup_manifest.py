@@ -26,6 +26,7 @@ from src.runtime.framework_consistent_backup import (
 from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
 from src.runtime.framework_mysql_backup import MySQLBackupReference
 from src.runtime.framework_object_backup import ObjectBackupReference, validate_framework_object_archive
+from src.runtime.framework_runner_backup import RunnerBackupReference, validate_runner_archive
 from src.runtime.framework_postgres_backup import PostgresBackupReference
 from src.runtime.framework_redis_backup import RedisBackupReference
 
@@ -54,12 +55,14 @@ class FrameworkBackupManifest(BaseModel):
     redis_file: str = "redis.zip"
     object_archive: ObjectBackupReference | None = None
     object_archive_file: str | None = None
+    runner_archive: RunnerBackupReference | None = None
+    runner_archive_file: str | None = None
     # Explicit maintenance opt-in. Missing fields remain absent on v1 wire.
     database_inventory: FrameworkDatabaseBackupInventory | None = Field(default=None, exclude_if=lambda value: value is None)
     database_inventory_file: str | None = Field(default=None, exclude_if=lambda value: value is None)
     database_inventory_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None)
 
-    @field_validator("closure_file", "object_archive_file", "database_inventory_file")
+    @field_validator("closure_file", "object_archive_file", "runner_archive_file", "database_inventory_file")
     @classmethod
     def relative_file(cls, value: str | None) -> str | None:
         if value is None:
@@ -100,6 +103,8 @@ class FrameworkBackupManifest(BaseModel):
                 raise BackupManifestError("Manifest object count differs from closure object references")
         elif self.object_archive is not None or self.object_archive_file is not None:
             raise BackupManifestError("Manifest has an object archive without external object references")
+        if (self.runner_archive is None) != (self.runner_archive_file is None):
+            raise BackupManifestError("Manifest requires both Runner archive and archive file")
         return self
 
     def _validate_database_inventory(self) -> None:
@@ -207,6 +212,9 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
     if manifest.object_archive is not None:
         archives += ((manifest.object_archive_file, manifest.object_archive.archive_sha256,
             manifest.object_archive.size_bytes, "Object archive"),)
+    if manifest.runner_archive is not None:
+        archives += ((manifest.runner_archive_file, manifest.runner_archive.archive_sha256,
+            manifest.runner_archive.size_bytes, "Runner archive"),)
     for filename, expected_sha256, expected_size, label in archives:
         actual = local_file(filename, label)
         content = actual.read_bytes()
@@ -223,4 +231,9 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
             if (actual.sha256, actual.size_bytes) != (expected.sha256, expected.size_bytes):
                 origin = "closure" if label == "model" else "inventory"
                 raise BackupManifestError(f"Object archive {label} bytes differ from {origin} reference")
+    if manifest.runner_archive is not None:
+        validate_runner_archive(
+            local_file(manifest.runner_archive_file, "Runner archive"),
+            manifest.runner_archive,
+        )
     return manifest

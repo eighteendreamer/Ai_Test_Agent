@@ -772,3 +772,5 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 `framework_runner_backup` 只接受运维者显式提供的 Runner JSON state 和 SQLite journal 文件；捕获前后比较设备、inode、大小、mtime/ctime 并计算 SHA-256，变化或非普通文件拒绝。ZIP 的 manifest 只保存来源类别、文件名、成员名、SHA/大小，不保存绝对路径或 Runner 正文以外的诊断内容；发布使用同目录临时文件和硬链接。恢复先校验归档整体和每个成员，再写入调用者指定根目录下的 `server_state/` 或 `runner_journal/`，同字节目标可重放，冲突目标拒绝且不覆盖。
 
 CLI 使用 `python -m src.cli.framework_runner_backup dump --state ... --journal ... --archive ... --reference ...` 和 `restore --archive ... --reference ... --destination-root ...`。这是维护侧副本能力，不会停止 Runner、扫描默认目录、修改服务端 JSON/SQLite、恢复 RustFS URI 或赋予 Runtime Worker 新权限；跨存储一致性仍要求外部共同停写和数据库/对象 manifest 另行验证。
+
+统一 `FrameworkBackupManifest` 可选绑定 `runner_archive` 与相对 `runner_archive_file`；`verify_backup_manifest` 在首个目标写入前同时验证 Runner 归档 SHA/大小、manifest 成员和每个文件摘要。字段必须成对出现，缺失或漂移拒绝；这只增加维护 manifest 的只读完整性门，不授予恢复写入权限。
