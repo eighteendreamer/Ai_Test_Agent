@@ -1,0 +1,22 @@
+"""The formal restore trial must reject unsafe fixture state before I/O."""
+from types import SimpleNamespace
+
+import pytest
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", ["live_process", "foreign_key"])
+async def test_manifest_trial_rejects_nonquiesced_or_foreign_state_before_io(tmp_path, invalid):
+    from tests.framework_manifest_trial import restored_formal_manifest
+
+    processes = SimpleNamespace(children=[(SimpleNamespace(poll=lambda: None), None, None)]
+        if invalid == "live_process" else [])
+    keys = ["qa:quota:usage"] if invalid == "foreign_key" else ["qa:test:owned:stream"]
+    # Settings/objects deliberately have no I/O interface. Rejection must
+    # happen before settings copy, database reads, archive writes or deletion.
+    with pytest.raises(AssertionError, match="Stop owned producers|owned Redis"):
+        async with restored_formal_manifest(object(), processes, tmp_path, producer_task_id="original",
+            session_id="owned-session", commands=(), mysql_tools=(), tables=[], redis_keys=keys,
+            objects=object(), object_references={}):
+            pytest.fail("Invalid restore trial was admitted")
+    assert list(tmp_path.iterdir()) == []

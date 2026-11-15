@@ -16589,3 +16589,43 @@ $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='e09812135a097e18c1272b9d41b3cd2e836f7aab1
 六份相关文件已提交 `3b4ddf05d`（`【feat】接通四介质 manifest 原生恢复验收`），含新CLI参数、参数测试、显式force-add的live测试、两份契约及本记录。提交前对暂存内容与工作区统一LF后逐字节核验一致，XML解析确认84 tests／0 failures／0 errors／0 skipped；提交后以HEAD blob继续核对实测源码，不为取得“提交后绿”重复相同回归。上一子步 `3ce617094` 已独立提交对象引用修复，两个实现commit不含用户v3草稿/私有归档或日志，不推送/建PR。最终工作区仅剩原v3修改及私有 `.codex-logs/`。
 
 下一出口是让正式API/独立Worker的既有四介质恢复边界实际消费新manifest入口，再处理全范围停写/备份编排、引用发现与保留策略；本节不把pytest内dispatcher、一个ToolArtifact或测试唯一生产者冻结当成这些出口。P0短租约分类失败仍未复现/定根因；完整v4目标继续active。
+
+## 360. C／F、H12／v4 §14.3：正式 API／独立 Worker 消费统一 manifest 恢复（2026-11-15）
+
+上一轮§358–359提交了对象引用实物校验与独立恢复CLI，属于实际进展。当前从 `ebfcfcbc1` 续接，核对Git、AGENTS、v4 §14.3／§15与最新记录；工作树仅原v3草稿和私有日志，v3 SHA256仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。只读确认原 `bigdata-major`／Memgraph 容器ID、运行状态不变，本轮未启停容器或升级依赖。
+
+查证缺口：`test_controlled_case_execution_cli.py[mysql_redis_database_restore]` 仍逐项调用旧PG/MySQL/Redis/Object restore函数；§359通过的pytest内dispatcher不能证明正式RunItem、API和独立业务Worker消费了新manifest。该缺口是正式验收入口尚未接入，不是新发现的生产恢复缺陷。因此保留既有四介质边界的全部正式身份／结果／调用次数断言，将其恢复动作交给同一个 `src.cli.framework_backup_restore`；不重造领域Runner、审批或调度，也不扩展图终态权限。
+
+参考位置 → 问题 → 采用方式：现有 `framework_backup_trial` 的UUID空库、已退出进程检查、源表全摘要及无连接清理，§359的manifest/CLI和官方source-only saver → 缺少正式受控链消费统一包的证据 → 新测试辅助 `tests/framework_manifest_trial.py` 沿相同生命周期读取原producer的 `RuntimeCheckpointSource`（无owner token），只读取得精确checkpoint并捕获closure，以原native writers保存PG、5表MySQL、15个显式Redis键和ledger对象包；新CLI统一恢复后，原API/独立Worker继续原待审批RunItem。它只协调本轮测试资源，不是生产停写协议或新增运行时恢复分支。
+
+TDD：先加“仍有本轮子进程存活／Redis清单含共享quota键时必须在I/O前拒绝”的两项测试，因新辅助模块缺失得到 **2 failed／0.37秒**（`.codex-logs/h12-formal-manifest-guard-red.xml`）；接入后 **2 passed／10.35秒**。该红测证明新辅助能力缺失，不冒称复现了生产故障。生产维护代码没有改动；保留PG单库、Redis单项及已完成结果恢复的其它边界路径。
+
+正式测试先经公开项目→草稿/评审/固定用例→冻结套件→RunItem→TestRun CLI→Agent v2 CLI完成POST/GET，第三DELETE待审批时，四次模型HTTP、三项completed框架模型账本及12个对象已明确保存。停止原API并核所有本轮子进程退出后，closure记录7个祖先checkpoint、24条原模型引用（去重12URI）；同窗口归档PG／MySQL／声明Redis／RustFS，用新Python CLI恢复两个新建空库和原key/URI。CLI实际返回PG/MySQL成功、Redis created=3／absent=12／expired=0、Object created=12／existing=0。
+
+恢复后原87张PG用户表及5张MySQL配置表全摘要相等，完整Redis DUMP/绝对期限和PEL身份/交付次数不变，原12对象按ledger SHA/size重读；Session持久行、任务／谱系、Run/RunItem、原生checkpoint/blobs/writes/messages、模型账本原件继续严格比较。公开读模型的每次读取 `observed_at` 仍按原测试分别校验，不排除任何持久字段。随后新API和独立Agent v2 Worker继续DELETE审批，唯一正式Result passed；独立TestRun Worker ACK原PEL，再重投原Agent Task及Run，新增模型/工具调用均0。最终5次模型请求、4项框架模型账本、16个原模型对象、POST/GET/DELETE各一次，源PG/MySQL在目标消费后全摘要不变。
+
+实际命令与结果（Agent_Server；原已运行容器 `e09812135a097e18c1272b9d41b3cd2e836f7aab11698e5c211b64b0dc36bd6d` 内的PG18.6/MySQL8.0.45 native客户端；Redis DB2，RustFS loopback）：
+
+```powershell
+$env:PYTHONIOENCODING='utf-8'
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='e09812135a097e18c1272b9d41b3cd2e836f7aab11698e5c211b64b0dc36bd6d'
+$env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='e09812135a097e18c1272b9d41b3cd2e836f7aab11698e5c211b64b0dc36bd6d'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=.codex-logs/h12-formal-manifest/pytest-first --junitxml=.codex-logs/h12-formal-manifest-first.xml
+# 1 passed／505.31秒／exit0，无skip/error/warning；完整正式恢复边界，非全参数组
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_manifest_trial.py tests/test_framework_backup_manifest.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py -q -rs --tb=short --junitxml=.codex-logs/h12-formal-manifest-consumers.xml
+# 25 passed／17.54秒／exit0，无skip/error/warning；包含前述两项，不重复累计
+```
+
+六份受测源码/测试在正式组执行期间冻结hash，结束后再核；等待期间仅同步文档，未改源码。`.codex-logs/h12-formal-manifest/result-audit.json` 解析XML及原始formal/manifest证据，确认上述计数、源库不变及空目标实际恢复；native输出／JSON请求／dump／checkpoint原件均留在私有目录，不提交。`compileall -q src tests`、Agent Python `pip check`（`No broken requirements found`）及 `git diff --check`实际通过。未运行ruff/mypy、前端、其它6个正式边界或全量后端，未用历史绿色替代它们。
+
+资源审计：PG `up_formal_restore_* / up_execution_cli_*` 剩余库0，MySQL目标库和本轮5张源配置表均0；原Session event key与归档声明15键剩余0，UUID自有formal bucket内剩余对象0（空bucket按既有fixture约定保留）。证据中两个目标均在所有本轮进程结束、连接归零后精确移除；未清共享quota/fencing、不flush或清共享bucket。本轮限定审计不声称全Redis共享状态未变，容器未启停。
+
+映射：v4 C／F、H12／§14.3 → §360 → 正式CLI四介质边界、manifest测试辅助和两项前置测试、运维/质量契约 → 两项辅助入口红/绿、完整正式恢复1绿、25消费者绿、源码hash与资源审计 → 当前待精确提交。本轮最高证据为真实官方框架/SDK、真实本地PG/MySQL/Redis/RustFS、正式API／独立维护CLI与业务Worker、真实API Runner；模型和业务目标为受控loopback HTTP，不是外部供应商质量。只对该RunItem和声明对象/键证明一致恢复；完整绑定/领域/共享资源闭包、部署级全部生产者停写/备份编排、保留期、双制品E4与P0短租约首因仍待。整体goal保持active，全部余量仍粗估4–8周有效开发与验收，外部环境/授权等待另计。

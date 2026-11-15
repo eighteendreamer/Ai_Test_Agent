@@ -127,6 +127,30 @@ $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
 dispatcher 在 pytest 进程内运行。MySQL 原生输出和归档均只保存在私有测试目录。
 该样本不证明部署级 quiesce、完整共享资源/模型ledger闭包、真实供应商/领域Runner或E4。
 
+### 正式 API／独立 Worker 消费统一 manifest（§360）
+
+`test_controlled_case_execution_cli.py[mysql_redis_database_restore]` 现在由
+`framework_manifest_trial.restored_formal_manifest` 捕获精确 source checkpoint／模型对象闭包，
+归档同一停写窗口的 PG、5张 MySQL 配置表、显式 Redis key 和 ledger 对象，并调用独立
+`src.cli.framework_backup_restore`。测试辅助层先确认全部本轮子进程已退出、Redis清单
+仅在自有范围；`test_framework_manifest_trial.py` 证明这两个前置条件不满足时没有I/O。
+
+正式边界继续要求源/目标全部PG表、MySQL配置、原生messages、Run/RunItem、Task/Attempt、
+完整Redis DUMP/绝对TTL/PEL和12个原模型对象不变，恢复期间模型/业务调用不增加；
+重启新API与独立Worker继续第三审批，最终仍为5次模型请求、POST/GET/DELETE各一次、
+唯一passed结果、16个最终对象及终态重投零新增。其余单库/Redis恢复边界保持原路径。
+
+```powershell
+# 使用上段真实服务配置，另开启正式CLI测试；不启动Docker或外部目标。
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_manifest_trial.py -q -rs --tb=short
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore]' -q -rs --tb=short
+```
+
+此处描述验收契约，当前实际结果以实施记录§360为准。模型和业务目标是loopback HTTP，
+官方SDK、应用API、领域API Runner和独立Worker是真实实现；不代替真实供应商质量、
+全部领域对象/共享资源、生产停写协议或双制品E4。
+
 ### 原生 Redis delivery／PEL 与正式审批恢复
 
 `test_framework_redis_backup.py`使用既有获准Redis的UUID专属键，保存原生stream、

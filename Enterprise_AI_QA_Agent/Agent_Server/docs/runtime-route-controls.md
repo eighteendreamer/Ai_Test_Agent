@@ -190,6 +190,13 @@ ToolArtifact；独立恢复 CLI 和独立 checkpoint 读进程通过后，在 py
 dispatcher 消费原 PEL 审批。尚不是正式 API/独立 Worker、全部模型证据/领域对象、
 全 Redis 资源、生产停写协议或 E4 验收。
 
+§360的正式 `mysql_redis_database_restore` 边界要求改由同一manifest恢复CLI消费原
+PG/MySQL/Redis/模型对象包，随后新API和独立Worker继续原RunItem审批；scope不再仅是
+pytest内dispatcher。辅助上下文复用原UUID空目标和清理约定，在本轮进程全部退出后才
+捕获/备份，退出时先关闭本轮消费者、核源数据库未变，再清理已无连接的自有目标。
+该停写事实仅约束测试进程集合，不能用作生产全部API、后台worker或外部writer的停写证明。
+完整验收结果与限制见实施记录§360，未通过项仍按原发布门关闭。
+
 ## 代码审查只读目录规则（v4 D／§12.2，实施记录 §247–248）
 
 根图与 `code-review-researcher` 共用服务端 `FilesystemPermission`：原 `.env`／`.env.*`、

@@ -335,31 +335,35 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 old_session = await get("/sessions/" + initial_task["runtime_binding"]["session_id"])
                                 old_session_row = stored_session_sha256()
                                 await processes.stop(api)
-                                mysql_restore = None
-                                object_archive_evidence = None
                                 if boundary == "mysql_redis_database_restore":
-                                    from tests.framework_backup_trial import restored_formal_mysql
-                                    from src.runtime.framework_object_backup import backup_framework_objects
+                                    from tests.framework_manifest_trial import restored_formal_manifest
 
                                     old_model = models.get_default_active()
-                                    mysql_restore = await restore_stack.enter_async_context(restored_formal_mysql(
-                                        settings, processes, tmp_path, tools=restore_mysql_tools, tables=[
+                                    streams = [run_queue.stream, v2_queue.stream, settings.orchestration.agent_task_stream,
+                                        *settings.orchestration.redis_task_outbox_streams.split(",")]
+                                    redis_keys = [key for stream in streams for key in (stream, stream + ":dead_letter")]
+                                    redis_keys.append("qa:session:" + initial_task["runtime_binding"]["session_id"] + ":events")
+                                    pending, = await run_queue.pending()
+                                    assert await v2_queue.pending() == []
+                                    restore_evidence = await restore_stack.enter_async_context(restored_formal_manifest(
+                                        settings, processes, tmp_path, producer_task_id=approved_ids[-1],
+                                        session_id=initial_task["runtime_binding"]["session_id"],
+                                        commands=restore_commands, mysql_tools=restore_mysql_tools, tables=[
                                             getattr(settings.database, field) for field in ("llm_model_table", "email_config_table",
-                                                "channel_config_table", "sponsor_config_table", "application_config_table")]))
+                                                "channel_config_table", "sponsor_config_table", "application_config_table")],
+                                        redis_keys=redis_keys, objects=objects, object_references=old_objects))
                                     assert models.get_default_active() == old_model
-                                    object_archive = tmp_path / "private-formal-objects.zip"
-                                    object_reference = await backup_framework_objects(objects, old_objects.values(), object_archive)
-                                    for uri in old_objects:
-                                        await objects.delete_object_uri(uri)
-                                        with pytest.raises(RuntimeError):
-                                            await objects.read_object_uri(uri)
-                                    object_archive_evidence = {"archive": object_reference.model_dump(mode="json"),
-                                        "original_model_objects": list(old_objects.values())}
-                                restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
-                                    settings, processes, tmp_path, commands=restore_commands))
-                                if mysql_restore is not None:
-                                    restore_evidence["mysql_restore"] = mysql_restore
-                                if boundary in {"redis_database_restore", "mysql_redis_database_restore"}:
+                                    restored_pending, = await run_queue.pending()
+                                    assert {key: value for key, value in restored_pending.items() if key != "time_since_delivered"} == {
+                                        key: value for key, value in pending.items() if key != "time_since_delivered"}
+                                    assert restored_pending["time_since_delivered"] >= pending["time_since_delivered"]
+                                    assert await v2_queue.pending() == []
+                                    assert restore_evidence["object_restore"] == {"created": 12, "existing": 0}
+                                    assert restore_evidence["object_archive"]["object_count"] == 12
+                                else:
+                                    restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
+                                        settings, processes, tmp_path, commands=restore_commands))
+                                if boundary == "redis_database_restore":
                                     from src.runtime.framework_redis_backup import backup_redis_keys, restore_redis_keys
 
                                     streams = [run_queue.stream, v2_queue.stream,
@@ -396,19 +400,6 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                                 "expire_at_ms": before_expiry[key]} for key, raw in before_dump.items()})
                                     finally:
                                         await probe.aclose()
-                                if object_archive_evidence is not None:
-                                    from src.runtime.framework_object_backup import restore_framework_objects
-
-                                    object_reference = object_archive_evidence["archive"]
-                                    from src.runtime.framework_object_backup import ObjectBackupReference
-                                    restored_objects = await restore_framework_objects(objects,
-                                        tmp_path / "private-formal-objects.zip", ObjectBackupReference.model_validate(object_reference))
-                                    assert restored_objects == {"created": 12, "existing": 0}
-                                    assert await verify_model_objects(persisted["model_ledger"], expected_count=12) == old_objects
-                                    restore_evidence.update(object_archive=object_reference, object_restore=restored_objects,
-                                        verified_original_model_objects=list(old_objects.values()))
-                                    assert restore_evidence["object_restore"] == {"created": 12, "existing": 0}
-                                    assert restore_evidence["object_archive"]["object_count"] == 12
                                 assert original_rows() == persisted and task_hashes() == old_tasks
                                 assert stored_session_sha256() == old_session_row
                                 api = processes.start("formal-restored-api", *api_args)
