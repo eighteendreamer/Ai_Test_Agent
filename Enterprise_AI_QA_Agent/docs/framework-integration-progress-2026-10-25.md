@@ -18750,3 +18750,32 @@ git diff --check
 本步证明四类 Memory 派生 journal 的身份可进入 retention inventory，unknown/requested 操作可被 audit 识别，且不导出 record/vector/content。未证明真实 embedding provider、Redis vector 目标终态、跨进程 Memory repair、保留期限、生产共同停写、E4 回滚或 P0 三秒租约首因。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
 映射：v4 A3／H12 前置、§10.1、§14.3、§17.2 → §427 → Memory 四类派生 journal redacted inventory、未知操作 retention audit、真实 PG 1项与104项受影响回归/1 skip、静态检查 → 红1、目标1绿、真实1绿、104绿/1 skip → **Memory 未知派生效果具备可检索保留身份，真实外部对账与完整 A3/E4 仍待** → commit `61fcf43db`（代码与测试）；本映射修正另见后续 docs commit。
+
+## 428. H12／A3 前置、v4 §14.3、§17.2：修正 retention audit 对当前缺表事实的误放行（2026-11-16）
+
+承接§427。Memory journal 接入后发现一个审计根因：inventory 的活动布尔字段为兼容旧 JSON 使用 `exclude_if=False`，当前采集到缺表时序列化会省略 `False`；audit 仅检查 `model_fields_set`，因此带有当前 `table_presence` 事实但缺少派生表的 inventory 可能被误判为旧格式并报告 `complete`。这会绕过 §425/§426 的显式 retention gate。
+
+先用当前 inventory `table_presence` 作为事实来源：若存在 resource/memory 表 presence 键，则即使兼容字段被省略，也必须把相应 `*_activity_unavailable` 计入 issues；只有没有这些 presence 键的历史 inventory 才按旧格式兼容读取。该修复不改变旧 inventory 的历史语义，也不放宽活动事实断言。
+
+### TDD 与验证
+
+真实红测：构造 `table_presence` 明确包含 Memory 主表和四类 journal 缺失、`memory_activity_captured=False` 的当前 inventory，旧 audit 返回 **`complete`（错误）**；最小修复后报告 `memory_activity_unavailable` 且状态为 `incomplete`。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py::test_retention_audit_rejects_current_inventory_with_missing_memory_tables -q --tb=short
+# 红1；修复后 1 passed／6.21秒
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_deployment_preflight.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-retention-presence-final
+# 88 passed，1 skipped／102.96秒；唯一 skip 为既有授权 RustFS
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 均通过；pip check 输出 No broken requirements found
+```
+
+该修复证明当前 inventory 的缺表事实不会因兼容字段省略而绕过 retention gate；历史无 presence 字段的 inventory 仍保留兼容读取。未证明真实生产保留期限、共同停写、外部 Memory/Redis 终态、E4 回滚或 P0 首因。H12、A3、P0、A2/B/C/D/E/F 继续 active。
+
+映射：v4 H12／A3 前置、§14.3、§17.2 → §428 → retention presence-aware audit、当前缺表红测、88项回归/1 skip、静态检查 → 红1、修复1绿、88绿/1 skip → **retention gate 不再误放行当前缺失 Memory/资源事实，生产验收仍待** → 待提交。

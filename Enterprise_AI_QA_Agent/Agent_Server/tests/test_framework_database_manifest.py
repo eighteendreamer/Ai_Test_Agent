@@ -310,6 +310,37 @@ async def test_retention_audit_marks_legacy_inventory_without_task_activity_capt
 
 
 @pytest.mark.asyncio
+async def test_retention_audit_rejects_current_inventory_with_missing_memory_tables(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+    from src.runtime.framework_database_backup_inventory import write_database_backup_inventory
+
+    path, original = await manifest_files(tmp_path)
+    facts = original.database_inventory.model_copy(update={
+        "table_presence": {
+            "memory": True,
+            "memory_embedding_operations": False,
+            "memory_vector_replicas": False,
+            "memory_vector_queries": False,
+            "memory_vector_repairs": False,
+        },
+        "memory_activity_captured": False,
+    })
+    inventory_path = tmp_path / "memory-missing-inventory.json"
+    inventory_sha = write_database_backup_inventory(inventory_path, facts)
+    payload = original.model_dump(mode="json")
+    payload.update(database_inventory=facts.model_dump(mode="json"),
+        database_inventory_file=inventory_path.name, database_inventory_sha256=inventory_sha)
+    manifest_path = tmp_path / "memory-missing-manifest.json"
+    write_backup_manifest(manifest_path, FrameworkBackupManifest.model_validate(payload))
+
+    report = audit_backup_retention(manifest_path)
+
+    assert report.status == "incomplete"
+    assert "memory_activity_unavailable" in report.issues
+
+
+@pytest.mark.asyncio
 async def test_v2_manifest_requires_local_archive_for_present_inventory_files(tmp_path):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest
     from src.runtime.framework_database_backup_inventory import FrameworkLocalFileReference

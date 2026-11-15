@@ -147,15 +147,25 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
         # Older inventory files do not contain these fields. Only current
         # captures with explicit absence evidence become incomplete here.
         fields = inventory.model_fields_set
-        if "resource_cleanup_activity_captured" in fields and not resource_cleanup_activity_captured:
+        if (("resource_cleanup_activity_captured" in fields
+             or "resource_cleanup" in inventory.table_presence)
+                and not resource_cleanup_activity_captured):
             issue_values.append("resource_cleanup_activity_unavailable")
-        if "resource_cleanup_query_activity_captured" in fields and not resource_cleanup_query_activity_captured:
+        if (("resource_cleanup_query_activity_captured" in fields
+             or "resource_cleanup_query" in inventory.table_presence)
+                and not resource_cleanup_query_activity_captured):
             issue_values.append("resource_cleanup_query_activity_unavailable")
-        if "resource_allocation_activity_captured" in fields and not resource_allocation_activity_captured:
+        if (("resource_allocation_activity_captured" in fields
+             or "resource_allocation" in inventory.table_presence)
+                and not resource_allocation_activity_captured):
             issue_values.append("resource_allocation_activity_unavailable")
         if "runner_reconciliation_captured" in fields and not runner_reconciliation_captured:
             issue_values.append("runner_reconciliation_unavailable")
-        if "memory_activity_captured" in fields and not memory_activity_captured:
+        if (("memory_activity_captured" in fields
+             or any(label in inventory.table_presence for label in (
+                 "memory", "memory_embedding_operations", "memory_vector_replicas",
+                 "memory_vector_queries", "memory_vector_repairs")))
+                and not memory_activity_captured):
             issue_values.append("memory_activity_unavailable")
         issues = tuple(issue_values)
         scope = "database_inventory"
