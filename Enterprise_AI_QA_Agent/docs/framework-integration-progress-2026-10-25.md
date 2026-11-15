@@ -17416,6 +17416,20 @@ TDD新增碰撞样本，`.codex-logs/h12-local-cli-collision-red.xml` **1 failed
 
 映射：v4 H12／§14.3、C/F → §387 → 四类维护输出路径统一去重、零读取碰撞负例和旧对象CLI回归 → 红1、目标2绿、受影响50绿／7 skip → **跨类型输出碰撞不再造成部分发布**。仍待跨归档共同停写／原子发布、manifest自动编排、未落库上传、全领域共享闭包、真实Runner未知效果查询、双制品E4及P0三秒租约首因；完整A2/A3/B/C/D/E/F和v4继续active。
 
+## 389. P0／v4 §15：隔离 Redis 事件循环阻塞足以复现租约失效（2026-11-15）
+
+承接§337–§340的真实拒绝分类与“原审批样本多次绿、根因未定”。本步不重跑审批强杀，也不施加系统内存压力；使用
+独立随机Redis namespace和本项目真实`RedisResourceLeaseManager`做必要条件实验：领取1秒`agent`租约后，在同一
+asyncio事件循环同步阻塞1.35秒，再读取原生PTTL并调用既有renew。
+
+实测输出：阻塞前`PTTL=995ms`，阻塞后`PTTL=-2`（Redis确认key已过期），`renewed=False`，日志事件为
+`resource_lease_renew_lost`，分类为`lease_missing`。该结果证明事件循环饥饿／调度停顿本身足以造成续租失效，解释了为什么
+`since_resource_renew_seconds`可能超过短TTL；但这是隔离必要条件，不是§333审批失败现场的充分归因。审批失败现场仍需同时
+捕获`lease_renew_reason`、`lease_renew_operation_seconds`、`since_resource_renew_seconds`和系统/进程调度证据，才能关闭P0。
+
+本步未改生产代码、租约TTL、重试策略或审批状态机；没有关闭其它应用、启动服务、调用供应商或写入共享业务数据。P0保持
+“机制已复现、原现场根因未定”，依赖该契约的终态扩展不因本实验开放。
+
 ## 388. H12／v4 §14.3：当前 HEAD 复验未确认 model upload 的闭包保留（2026-11-15）
 
 本轮没有重造“未落库上传”分支：先核对`FrameworkModelEvidence.store`与`PostgresFrameworkModelCalls.prepare_evidence_upload`，确认
