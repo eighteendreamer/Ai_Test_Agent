@@ -16835,3 +16835,8 @@ Agent_Server，Agent Python，沿§360四个live存储门、显式Redis DB2/Rust
 私有 `.codex-logs/h12-database-inventory-objects-audit/final-evidence.json`重读XML、数据库inventory、实际ZIP成员及两个独立restore输出，确认123项全绿、四个唯一对象URI精确等于两Session inventory的model/artifact URI并集；第一次created4/existing0、第二次created0/existing4原件分别保留。当前四份受测源码/测试与冻结hash完全相同。源表族及checkpoint schema的to_regclass均为空，UUID Redis namespace剩余0，原四URI逐一head为404；只读审计exit0，无flush/全局清理或服务启停。没有清bucket；使用已有配置bucket和本轮唯一键，不调用外部供应商、领域/安全/压测目标。
 
 映射：v4 C/F、H12／§14.3 → §365 → 原artifact解析器复用、数据库inventory对象writer、新CLI子命令、两Session真实PG→RustFS/独立restore及去重/摘要/权限边界3项、两份契约 → CLI缺失真实红1、50绿、3边界绿、最终123完整消费者绿、独立原件/精确清理审计 → 数据库清单实际对象消费子步已验证可提交。仍未把数据库inventory/对象包与PG dump共同manifest绑定，未运行正式9分钟API/业务Worker或其它六参数，不能借§363历史结果替代本轮。多Session数据库/审批/对象同点恢复、领域/共享资产、生产停写编排/保留期、双制品E4及原P0短租约首因继续待；新inventory中的缺父/未绑定只保留为事实，不自动授予重放/恢复权。总goal继续active，下一步新增兼容读者将完整清单绑定到备份恢复契约，再做多Session真实恢复。全项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
+
+
+### §365 提交闭环
+
+七份相关文件已提交 `e317d5ac1`（`【feat】按数据库引用清单归档跨会话对象`）。提交前核对精确暂存七文件、完整diff、cached diff-check及暂存/工作树LF字节一致，提交后四份冻结源码/测试与HEAD blob逐份相同；保留最终123项原件，不重复无变更回归。原v3与私有日志未暂存，无推送/PR。最终工作树只保留原v3草稿和私有日志，本条另作证据归档提交；下一出口仍为新inventory与PG/manifest绑定及多Session共同恢复，完整goal继续active。
