@@ -19378,3 +19378,27 @@ git diff --check
 证据覆盖 embedding job unknown/重建服务/独立 producer kill、pre-send retry、attempt fencing、effect phase reconciliation、Redis retry、source drift、Memory invoking/response/applied/unavailable/cancelled durable receipt、row transaction rollback、强杀后不重发 provider、saved response compensation、只读 reconciliation/补偿 CLI、并发单次补偿和原子 row/application receipt。`test_case_embedding_application.py` 的真实 Redis vector projection 仍需 Redis DB0/独立 RediSearch 实例，未以 DB2 结果替代该验收。
 
 映射：v4 A3、§10.1、§11、§15 → §454 → `test_embedding_job_recovery.py` 与 `test_memory_embedding_backfill_receipts.py` → 75绿、无 skip/deselect/error、静态检查通过 → **A3 durable embedding/backfill 回执与恢复当前 HEAD 复验通过，Redis vector/case replica 外部终态仍待 DB0 环境** → 待提交。
+
+## 455. A3、v4 §10.1、§11：case embedding application 原子 proof 当前 HEAD 回归（2026-11-16）
+
+承接§454。运行 `test_case_embedding_application.py` 中不依赖 RedisSearch vector index 的 30 项，使用真实 PostgreSQL、受控 embedding/provider 结果和 lease/row-lock harness；最后 1 项真实 Redis vector projection 明确需要 DB0/RediSearch，因此保留为单独环境门，不用 `-k` 结果冒充 vector 验收。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='0'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_embedding_application.py -k 'not real_redis_projection' -q -rs --tb=short --basetemp=.codex-logs/a3-case-embedding-application-current
+# 30 passed，1 deselected／50.33秒；无 failure、error、skip
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖 case vector application proof、冻结 source/request 对账、expired owner/lease、row lock、vector+proof 同事务、ACK loss 不重放、并发/重复 application、原始 receipt 漂移拒绝、独立进程强杀和 altered postimage 拒绝。真实 Redis vector projection 仍待 DB0/独立 RediSearch 实例，未清理共享 DB0 或修改配置。
+
+映射：v4 A3、§10.1、§11 → §455 → `test_case_embedding_application.py` 非-vector 原子 application 集合 → 30绿/1明确 vector deselect、静态检查通过 → **case embedding application durable proof 当前 HEAD 复验通过，Redis vector 外部终态仍待 DB0 环境** → 待提交。
