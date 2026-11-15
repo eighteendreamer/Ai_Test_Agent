@@ -344,6 +344,22 @@ class FrameworkRunnerArtifactReference(BaseModel):
         return self
 
 
+class FrameworkTaskRetentionReference(BaseModel):
+    """Non-secret task facts needed to keep pending/recovery work retained."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    task_id: str = Field(min_length=1)
+    operation: str = Field(min_length=1)
+    status: str = Field(min_length=1)
+    result_status: str | None = Field(default=None, min_length=1)
+    session_id: str = Field(min_length=1)
+    binding_id: str = Field(min_length=1)
+    parent_task_id: str | None = Field(default=None, min_length=1)
+    reference_id: str | None = Field(default=None, min_length=1)
+    updated_at: datetime
+
+
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -372,6 +388,9 @@ class FrameworkDatabaseBackupInventory(BaseModel):
         default=(), exclude_if=lambda value: not value)
     runner_artifact_references: tuple[FrameworkRunnerArtifactReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
+    task_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
+    task_references: tuple[FrameworkTaskRetentionReference, ...] = Field(
+        default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_snapshot_provenance(self):
@@ -388,6 +407,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     schema = _table_name(settings.deep_agents.checkpoint_schema)
     tables = {
         "session": _table_name(db.postgres_session_table),
+        "agent_task": _table_name(db.postgres_agent_task_table),
         "runtime_binding": _table_name(runtime_owner_table(settings)),
         "model_call": _table_name(db.postgres_agent_task_table + "_model_call"),
         "model_upload": _table_name(db.postgres_agent_task_table + "_model_upload"),
@@ -415,6 +435,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         cur.execute("SELECT to_regclass(%s) IS NOT NULL AS present", (table,))
         presence[label] = cur.fetchone()["present"]
     sessions, bindings = (), []
+    task_references = []
     if presence["session"]:
         cur.execute(sql.SQL("SELECT id FROM {} ORDER BY id").format(sql.Identifier(tables["session"])))
         sessions = tuple(str(row["id"]) for row in cur.fetchall())
@@ -428,6 +449,21 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
                 row["binding_id"], row["session_id"], row["thread_id"]):
                 raise BackupClosureError("Database inventory runtime binding identity differs from its row")
             bindings.append(binding)
+    if presence["agent_task"]:
+        cur.execute(sql.SQL(
+            "SELECT id,operation,status,result_status,session_id,runtime_binding,parent_task_id,reference_id,updated_at "
+            "FROM {} WHERE runtime_binding IS NOT NULL ORDER BY id"
+        ).format(sql.Identifier(tables["agent_task"])))
+        for row in cur.fetchall():
+            raw_binding = row["runtime_binding"]
+            binding = RuntimeBinding.model_validate(raw_binding)
+            binding_id = binding.binding_id
+            task_references.append(FrameworkTaskRetentionReference(
+                task_id=str(row["id"]), operation=str(row["operation"]), status=str(row["status"]),
+                result_status=row["result_status"], session_id=str(row["session_id"]),
+                binding_id=binding_id, parent_task_id=row["parent_task_id"],
+                reference_id=row["reference_id"], updated_at=row["updated_at"],
+            ))
     # Keep ledger references even if their registration is absent. The
     # inventory records facts, never silently drops unresolved sources.
     model_binding_ids = {binding.binding_id for binding in bindings}
@@ -648,7 +684,8 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         observed_at=point["observed_at"], database_snapshot=point["snapshot"], source_tables=tables,
         table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
         artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
-        model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts))
+        model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts),
+        task_activity_captured=True, task_references=tuple(task_references))
     inventory = inventory.model_copy(update={
         "api_document_references": tuple(sorted(api_documents.values(), key=lambda item: item.asset_id)),
         "document_operation_references": tuple(sorted(operation_objects.values(), key=lambda item: (

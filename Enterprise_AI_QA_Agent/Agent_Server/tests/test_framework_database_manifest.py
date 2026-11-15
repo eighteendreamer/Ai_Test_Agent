@@ -36,7 +36,7 @@ async def manifest_files(tmp_path):
         checkpoint_scopes=(FrameworkCheckpointInventory(thread_id='thread',checkpoint_namespace=binding.checkpoint_namespace,
             binding_id=binding.binding_id,checkpoint_parents={'checkpoint':None},blobs=(),writes=()),),
         model_evidence_objects=(FrameworkBackupObjectReference(binding_id='second',attempt_id='model-attempt',
-            origin='call_request',reference=model),),tool_artifact_references=())
+            origin='call_request',reference=model),),tool_artifact_references=(),task_activity_captured=True)
     inventory_sha=write_database_backup_inventory(tmp_path/'database-inventory.json',facts)
     refs=_reference_models()
     for filename,key in [('postgres.dump','postgres'),('mysql.sql','mysql'),('redis.zip','redis')]:
@@ -118,6 +118,37 @@ async def test_retention_audit_exposes_unrelated_unresolved_delta_parent(tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_retention_audit_reports_pending_task_that_requires_preservation(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+    from src.runtime.framework_database_backup_inventory import FrameworkTaskRetentionReference
+
+    path, original = await manifest_files(tmp_path)
+    facts = original.database_inventory.model_copy(update={
+        "task_references": (FrameworkTaskRetentionReference(
+            task_id="pending-task", operation="approval_resume", status="running",
+            result_status=None, session_id="session", binding_id="binding", parent_task_id=None,
+            reference_id="approval", updated_at=datetime.now(timezone.utc),
+        ),),
+    })
+    inventory_path = tmp_path / "pending-inventory.json"
+    inventory_sha = write_database_backup_inventory(inventory_path, facts)
+    payload = original.model_dump(mode="json")
+    payload["database_inventory"] = facts.model_dump(mode="json")
+    payload["database_inventory_file"] = inventory_path.name
+    payload["database_inventory_sha256"] = inventory_sha
+    updated = FrameworkBackupManifest.model_validate(payload)
+    manifest_path = tmp_path / "pending-task-manifest.json"
+    write_backup_manifest(manifest_path, updated)
+
+    report = audit_backup_retention(manifest_path)
+
+    assert report.task_reference_count == 1
+    assert report.preservation_task_ids == ("pending-task",)
+    assert report.task_activity_captured is True
+
+
+@pytest.mark.asyncio
 async def test_retention_audit_cli_reports_without_mutating_manifest(tmp_path):
     path, _ = await manifest_files(tmp_path)
     original = path.read_bytes()
@@ -128,6 +159,19 @@ async def test_retention_audit_cli_reports_without_mutating_manifest(tmp_path):
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert json.loads(result.stdout)["status"] == "complete"
     assert path.read_bytes() == original
+
+
+def test_task_retention_reference_excludes_private_execution_material():
+    from src.runtime.framework_database_backup_inventory import FrameworkTaskRetentionReference
+
+    reference = FrameworkTaskRetentionReference(
+        task_id="task-1", operation="approval_resume", status="waiting_resource",
+        result_status=None, session_id="session", binding_id="binding", parent_task_id=None,
+        reference_id="approval-1", updated_at=datetime.now(timezone.utc),
+    )
+    payload = reference.model_dump_json()
+    assert "input_payload" not in payload and "result_payload" not in payload
+    assert "lease_token" not in payload and "owner_token" not in payload
 
 
 @pytest.mark.asyncio

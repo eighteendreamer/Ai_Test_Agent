@@ -166,6 +166,19 @@ async def test_database_inventory_captures_all_sessions_branches_and_namespaces_
 
 
 @pytest.mark.asyncio
+async def test_database_inventory_captures_framework_task_retention_facts_without_private_payload(inventory_harness):
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    result = await capture_database_backup_inventory(inventory_harness.h.settings)
+
+    assert result.task_activity_captured is True
+    assert any(item.status == "queued" and item.operation == "message" for item in result.task_references)
+    serialized = result.model_dump_json()
+    assert "input_payload" not in serialized and "result_payload" not in serialized
+    assert "lease_token" not in serialized and "owner_token" not in serialized
+
+
+@pytest.mark.asyncio
 async def test_database_inventory_captures_current_and_historical_api_document_assets(inventory_harness):
     from src.schemas.api_docs import ApiDocRecord, ApiDocVersionRecord, ApiDocumentAsset
     from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory

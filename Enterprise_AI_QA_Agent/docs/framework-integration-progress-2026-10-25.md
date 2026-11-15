@@ -18505,3 +18505,29 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 `compileall -q src tests`、`pip check`、`git diff --check` 通过。该步证明 inventory 中 Delta 父链缺口可被只读报告发现；不证明任何保留时长、自动清理、生产控制面停写或 E4 回滚，H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 H12／F 前置、§14.3、§17.2 → §419 → retention audit runtime/CLI、v2 inventory 正例/孤立父链负例、83项本地回归与1项真实五介质消费者 → 红1、3绿、83绿/16 skip、真实1绿 → **Delta 保留依赖缺口具备可检索只读报告，清理策略与部署控制面仍待验收** → commit `cb76c9779`。
+
+## 420. H12／F 前置、v4 §14.2、§14.3、§17.2：inventory 纳入脱敏 task retention facts（2026-11-16）
+
+承接§419。仅有 runtime binding 数量和 checkpoint 父链，仍无法判断待审批、运行中、`recovery_required` 或未知效果任务是否需要保留；直接复制 task `input_payload`、`result_payload` 或 lease/owner 字段又会把私密执行材料带入维护 inventory。本轮沿现有只读 repeatable-read inventory 查询加入 `FrameworkTaskRetentionReference`：只保存 task id、operation、status、result_status、session/binding、父任务、reference id 和更新时间，并在 retention audit 中列出需要保留的 task IDs。旧 inventory 没有该采集标记时报告 `task_activity_unavailable`，不假装已证明活动状态。
+
+### TDD 与验证
+
+先加入脱敏模型反例，旧实现 **1 failed（ImportError: FrameworkTaskRetentionReference）**；最小实现后，新增 live inventory capture 实际读取当前隔离 PG/Redis 的框架 task，断言不含 payload/token：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_framework_task_retention_facts_without_private_payload tests/test_framework_database_backup_inventory.py::test_database_inventory_captures_all_sessions_branches_and_namespaces_read_only -q -rs --tb=short --basetemp=.codex-logs/h12-task-retention-live
+# 2 passed／8.20秒／无 failure、error、skip
+```
+
+受影响完整集合：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest.py tests/test_framework_database_backup_inventory.py tests/test_framework_backup_manifest.py tests/test_framework_deployment_preflight.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-task-retention-module
+# 101 passed，1 skipped／69.42秒；唯一 skip 为既有授权 RustFS 环境门
+```
+
+`compileall -q src tests`、`pip check`、`git diff --check` 通过。当前证据证明 task retention facts 能在真实 inventory 中采集并脱敏，待保留 task 可被审计列出；不证明 task 状态之外的外部未知效果已查询、不执行清理、不提供保留期限或生产控制面权限。H12、P0、F/E4 和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 H12／F 前置、§14.2、§14.3、§17.2 → §420 → inventory task reference 模型/只读采集、retention preservation task 报告、脱敏正反例、真实 PG/Redis 2项与101项受影响回归 → 红1、5项局部绿、2真实绿、101绿/1 skip → **待审批/运行中/恢复任务的保留身份具备可审计材料，外部效果与部署清理仍待验收** → commit 待本轮提交。
