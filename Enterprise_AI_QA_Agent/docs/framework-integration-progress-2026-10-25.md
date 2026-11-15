@@ -18399,3 +18399,31 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 当前真实审批样本仍没有租约失效失败，P0 三秒租约首因未定；受控延迟实验只证明诊断字段能区分调度等待与 Redis 调用等待。下一出口仍是自然失败现场，或获授权且可保存完整日志的 Redis／事件循环延迟环境。H12 部署共同停写／保留期、F/E4 生产灰度回滚和完整 A2/A3/B/C/D/E/F 继续 active。
 
 映射：v4 P0／§15、H07 → §414 → `test_live_resource_leases.py` 两阶段真实 Redis 过期诊断及审批六组合复跑 → 2 绿、6 绿／严格消息比较保留 → **当前环境仍无法复现 P0 原始租约失效；诊断证据已补齐但不关闭 P0** → commit 待本轮诊断提交。
+
+## 415. H12／F 前置、v4 §14.3、§17.2：manifest 共同停写证据契约与只读发布门（2026-11-16）
+
+承接§408–§412。现有 `FrameworkBackupManifest` 能验证五介质 archive、Delta/应用引用和恢复前置，但 `framework_*_backup.py` 的原生归档注释明确把生产者共同停写、消费者排空留给部署运维；旧 v1/v2 wire 没有可核对的证据身份。若继续把“字节可恢复”当作“部署恢复点已冻结”，会掩盖 H12/F 的真实缺口。
+
+参考位置 → 问题 → 采用方式：现有 `FrameworkBackupManifest`/`verify_backup_manifest`、PG/MySQL/Redis 原生归档注释和 §14.3 保留策略边界 → 保留旧 manifest 兼容读者，同时给部署验收提供可机器核对的 sidecar → 新增显式 v3 `FrameworkBackupQuiescenceEvidence`，以 evidence id、观测时间、归档组件范围、`producer_writes=stopped`、`consumer_claims=drained` 和方法标识绑定到 manifest 的相对文件及 SHA-256。该 sidecar 只证明外部观察材料被完整绑定，不停止服务、不代替资源权限、不猜保留期限；v1/v2 继续可验证和恢复，但只读审计标记 `producer_quiescence_unverified`。
+
+`framework_backup_manifest_verify` 增加 `--require-quiescence`；未带 v3 sidecar 时默认仍输出完整性成功与 `unverified` 状态，显式部署门才失败。CLI manifest writer 可从同目录 evidence JSON 生成 v3，并核对组件范围；不自动复制、删除或覆盖 evidence/archive。
+
+### TDD 与验证
+
+先加入 v3 缺证据用例，旧实现 **1 failed**，原因是 `schema_version` 只接受 1/2；随后实现最小模型、sidecar hash/范围校验、只读 audit 和 CLI gate。修复一次既有 v2 错误文案兼容断言后，最终本地模块：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_backup_manifest.py tests/test_framework_backup_manifest_cli.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_backup_restore.py tests/test_framework_database_manifest.py -q -x -rs --tb=short --basetemp=.codex-logs/h12-quiescence-final-module
+# 69 passed／19.30秒／无 failure、error、skip
+```
+
+真实五介质消费者（既有隔离 PostgreSQL/MySQL、Redis DB2、RustFS；不启停服务）实际：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_database_manifest_live.py tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=.codex-logs/h12-quiescence-live
+# 2 passed／67.86秒／无 failure、error、skip
+```
+
+另外执行 `compileall -q src tests`、`pip check`、`git diff --check` 均通过。当前证据证明 v3 sidecar 的完整性／范围门和旧恢复路径兼容；不证明 sidecar 内容本身来自真实生产控制面，不证明部署已共同停写、信号排空、保留清理、灰度回滚或 P0 首因。P0、H12 部署共同停写／保留期、F/E4 生产验收和完整 A2/A3/B/C/D/E/F 继续 active。
+
+映射：v4 H12／F 前置、§14.3、§17.2 → §415 → `framework_backup_manifest` v3 sidecar、verify CLI gate、manifest writer 与 69 项本地回归、2 项真实五介质消费者 → 红1、69 绿、真实2绿 → **共同停写证据具备可绑定的只读契约，部署执行与证据来源仍待环境验收** → commit 待本轮提交。

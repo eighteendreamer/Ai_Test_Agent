@@ -43,10 +43,52 @@ class BackupManifestError(ValueError):
     """The independent archive references cannot form one recovery point."""
 
 
+class FrameworkBackupQuiescenceEvidence(BaseModel):
+    """Operator/deployment observation bound to a v3 backup manifest.
+
+    No upstream cross-store quiescence record exists (checked: the native
+    PostgreSQL, MySQL, Redis and object archive APIs).  This sidecar carries a
+    hash-bound observation; it does not stop producers or claim that
+    an application owner can administer those services.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    evidence_id: str = Field(min_length=1)
+    observed_at: datetime
+    components: tuple[Literal[
+        "postgres", "mysql", "redis", "object_storage", "runner", "local_files",
+    ], ...] = Field(min_length=1)
+    producer_writes: Literal["stopped"] = "stopped"
+    consumer_claims: Literal["drained"] = "drained"
+    method: Literal["operator_attestation", "deployment_probe"]
+
+    @field_validator("components")
+    @classmethod
+    def unique_components(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(value) != len(set(value)):
+            raise ValueError("Quiescence evidence contains duplicate components")
+        return value
+
+
+class FrameworkBackupManifestAudit(BaseModel):
+    """Read-only manifest integrity and deployment-quiescence status."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    manifest_id: str = Field(min_length=1)
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    verified: Literal[True] = True
+    quiescence_status: Literal["unverified", "attested"]
+    issues: tuple[Literal["producer_quiescence_unverified"], ...] = ()
+
+
 class FrameworkBackupManifest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3] = 1
     manifest_id: str = Field(min_length=1)
     captured_at: datetime
     postgres: PostgresBackupReference
@@ -68,8 +110,11 @@ class FrameworkBackupManifest(BaseModel):
     database_inventory: FrameworkDatabaseBackupInventory | None = Field(default=None, exclude_if=lambda value: value is None)
     database_inventory_file: str | None = Field(default=None, exclude_if=lambda value: value is None)
     database_inventory_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None)
+    quiescence_evidence_file: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    quiescence_evidence_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None)
 
-    @field_validator("closure_file", "object_archive_file", "runner_archive_file", "local_file_archive_file", "database_inventory_file")
+    @field_validator("closure_file", "object_archive_file", "runner_archive_file", "local_file_archive_file",
+        "database_inventory_file", "quiescence_evidence_file")
     @classmethod
     def relative_file(cls, value: str | None) -> str | None:
         if value is None:
@@ -81,7 +126,7 @@ class FrameworkBackupManifest(BaseModel):
 
     @property
     def object_reference_inventory(self) -> FrameworkBackupClosure | FrameworkDatabaseBackupInventory:
-        return self.database_inventory if self.schema_version == 2 else self.closure
+        return self.database_inventory if self.database_inventory is not None else self.closure
 
     @property
     def external_object_uris(self) -> tuple[str, ...]:
@@ -114,6 +159,12 @@ class FrameworkBackupManifest(BaseModel):
             raise BackupManifestError("Manifest requires both Runner archive and archive file")
         if (self.local_file_archive is None) != (self.local_file_archive_file is None):
             raise BackupManifestError("Manifest requires both local file archive and archive file")
+        evidence_fields = (self.quiescence_evidence_file, self.quiescence_evidence_sha256)
+        if self.schema_version == 3:
+            if any(value is None for value in evidence_fields):
+                raise BackupManifestError("Manifest v3 requires quiescence evidence file and SHA-256")
+        elif any(value is not None for value in evidence_fields):
+            raise BackupManifestError("Quiescence evidence requires manifest schema version 3")
         return self
 
     def _validate_database_inventory(self) -> None:
@@ -122,8 +173,12 @@ class FrameworkBackupManifest(BaseModel):
             if any(value is not None for value in fields):
                 raise BackupManifestError("Manifest v1 cannot include database inventory")
             return
+        if self.schema_version == 3 and all(value is None for value in fields):
+            return
         if any(value is None for value in fields):
-            raise BackupManifestError("Manifest v2 requires database inventory, file and SHA-256")
+            message = ("Manifest v2 requires database inventory, file and SHA-256"
+                if self.schema_version == 2 else "Manifest requires database inventory, file and SHA-256")
+            raise BackupManifestError(message)
         facts = self.database_inventory
         if hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest() != self.database_inventory_sha256:
             raise BackupManifestError("Database inventory SHA-256 differs from its serialized facts")
@@ -161,6 +216,22 @@ class FrameworkBackupManifest(BaseModel):
             raise BackupManifestError("Database inventory omits selected closure model references")
         if any(item not in facts.tool_artifact_references for item in self.closure.tool_artifact_references):
             raise BackupManifestError("Database inventory omits selected closure ToolArtifact references")
+
+    def required_quiescence_components(self) -> frozenset[str]:
+        components = {"postgres", "mysql", "redis"}
+        if self.object_archive is not None:
+            components.add("object_storage")
+        if self.runner_archive is not None:
+            components.add("runner")
+        if self.local_file_archive is not None:
+            components.add("local_files")
+        return frozenset(components)
+
+    def validate_quiescence_evidence(self, evidence: FrameworkBackupQuiescenceEvidence) -> None:
+        if self.schema_version != 3:
+            raise BackupManifestError("Quiescence evidence requires manifest schema version 3")
+        if set(evidence.components) != self.required_quiescence_components():
+            raise BackupManifestError("Quiescence evidence scope differs from manifest archives")
 
 
 def write_backup_manifest(destination: Path, manifest: FrameworkBackupManifest) -> str:
@@ -211,11 +282,18 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
     if hashlib.sha256(closure_bytes).hexdigest() != manifest.closure_sha256:
         raise ValueError("Closure file SHA-256 differs from manifest")
     FrameworkBackupClosure.model_validate_json(closure_bytes)
-    if manifest.schema_version == 2:
+    if manifest.database_inventory is not None:
         inventory_bytes = local_file(manifest.database_inventory_file, "Database inventory").read_bytes()
         if hashlib.sha256(inventory_bytes).hexdigest() != manifest.database_inventory_sha256:
             raise BackupManifestError("Database inventory file SHA-256 differs from manifest")
         FrameworkDatabaseBackupInventory.model_validate_json(inventory_bytes)
+    if manifest.schema_version == 3:
+        evidence_path = local_file(manifest.quiescence_evidence_file, "Quiescence evidence")
+        evidence_bytes = evidence_path.read_bytes()
+        if hashlib.sha256(evidence_bytes).hexdigest() != manifest.quiescence_evidence_sha256:
+            raise BackupManifestError("Quiescence evidence file SHA-256 differs from manifest")
+        evidence = FrameworkBackupQuiescenceEvidence.model_validate_json(evidence_bytes)
+        manifest.validate_quiescence_evidence(evidence)
 
     archives = (
         (manifest.postgres_file, manifest.postgres.archive_sha256, manifest.postgres.size_bytes, "PostgreSQL archive"),
@@ -266,3 +344,26 @@ def verify_backup_manifest(path: Path) -> FrameworkBackupManifest:
             except ValueError as exc:
                 raise BackupManifestError(str(exc)) from exc
     return manifest
+
+
+def audit_backup_manifest(path: Path, *, require_quiescence: bool = False) -> FrameworkBackupManifestAudit:
+    """Verify a manifest and report whether producer quiescence is attested.
+
+    v1/v2 manifests remain readable and restore-compatible, but they cannot be
+    reported as deployment-ready because their format has no cross-store
+    quiescence evidence. This function never writes, deletes or contacts a
+    service; ``require_quiescence`` is an explicit operator gate.
+    """
+
+    path = Path(path)
+    manifest = verify_backup_manifest(path)
+    status = "attested" if manifest.schema_version == 3 else "unverified"
+    issues = () if status == "attested" else ("producer_quiescence_unverified",)
+    if require_quiescence and status != "attested":
+        raise BackupManifestError("Manifest lacks schema v3 producer quiescence evidence")
+    return FrameworkBackupManifestAudit(
+        manifest_id=manifest.manifest_id,
+        manifest_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        quiescence_status=status,
+        issues=issues,
+    )

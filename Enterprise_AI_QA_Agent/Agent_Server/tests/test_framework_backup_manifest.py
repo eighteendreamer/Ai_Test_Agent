@@ -130,6 +130,100 @@ def test_manifest_binds_all_store_references_and_external_object_count():
     assert manifest.object_archive.object_count == manifest.external_object_count
 
 
+def test_manifest_v3_requires_quiescence_evidence_for_deployment_audit():
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest
+
+    refs = _reference_models()
+    closure = _closure(external=False)
+    with pytest.raises(ValueError, match="quiescence"):
+        FrameworkBackupManifest(
+            schema_version=3, manifest_id="deployment-audit", captured_at=datetime.now(timezone.utc),
+            postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"],
+            closure=closure, closure_file="closure.json",
+            closure_sha256=hashlib.sha256(closure.model_dump_json(indent=2).encode()).hexdigest(),
+        )
+
+
+def _write_minimal_manifest_for_audit(tmp_path, *, schema_version=1, evidence=None):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+
+    refs = _reference_models()
+    closure = _closure(external=False)
+    closure_bytes = closure.model_dump_json(indent=2).encode("utf-8")
+    files = {
+        "closure.json": closure_bytes,
+        "postgres.dump": b"postgres-archive",
+        "mysql.sql": b"mysql-archive",
+        "redis.zip": b"redis-archive",
+    }
+    for name, content in files.items():
+        (tmp_path / name).write_bytes(content)
+    refs["postgres"] = refs["postgres"].model_copy(update={
+        "archive_sha256": hashlib.sha256(files["postgres.dump"]).hexdigest(),
+        "size_bytes": len(files["postgres.dump"]),
+    })
+    refs["mysql"] = refs["mysql"].model_copy(update={
+        "archive_sha256": hashlib.sha256(files["mysql.sql"]).hexdigest(),
+        "size_bytes": len(files["mysql.sql"]),
+    })
+    refs["redis"] = refs["redis"].model_copy(update={
+        "archive_sha256": hashlib.sha256(files["redis.zip"]).hexdigest(),
+        "size_bytes": len(files["redis.zip"]),
+    })
+    fields = {}
+    if evidence is not None:
+        evidence_path = tmp_path / "quiescence.json"
+        evidence_path.write_text(evidence.model_dump_json(indent=2), encoding="utf-8")
+        fields = {"quiescence_evidence_file": evidence_path.name,
+            "quiescence_evidence_sha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest()}
+    manifest = FrameworkBackupManifest(
+        schema_version=schema_version, manifest_id="audit-manifest", captured_at=datetime.now(timezone.utc),
+        postgres=refs["postgres"], mysql=refs["mysql"], redis=refs["redis"], closure=closure,
+        closure_file="closure.json", closure_sha256=hashlib.sha256(closure_bytes).hexdigest(), **fields,
+    )
+    path = tmp_path / "manifest.json"
+    write_backup_manifest(path, manifest)
+    return path
+
+
+def test_manifest_audit_reports_legacy_quiescence_gap_and_explicit_gate(tmp_path):
+    from src.runtime.framework_backup_manifest import BackupManifestError, audit_backup_manifest
+
+    path = _write_minimal_manifest_for_audit(tmp_path)
+    audit = audit_backup_manifest(path)
+    assert audit.quiescence_status == "unverified"
+    assert audit.issues == ("producer_quiescence_unverified",)
+    with pytest.raises(BackupManifestError, match="quiescence"):
+        audit_backup_manifest(path, require_quiescence=True)
+
+
+def test_manifest_v3_verifies_quiescence_sidecar_and_scope(tmp_path):
+    from src.runtime.framework_backup_manifest import (
+        FrameworkBackupQuiescenceEvidence, audit_backup_manifest, verify_backup_manifest,
+    )
+
+    evidence = FrameworkBackupQuiescenceEvidence(
+        evidence_id="probe-1", observed_at=datetime.now(timezone.utc),
+        components=("postgres", "mysql", "redis"), method="deployment_probe",
+    )
+    path = _write_minimal_manifest_for_audit(tmp_path, schema_version=3, evidence=evidence)
+    assert verify_backup_manifest(path).schema_version == 3
+    audit = audit_backup_manifest(path, require_quiescence=True)
+    assert audit.quiescence_status == "attested" and audit.issues == ()
+
+
+def test_manifest_v3_rejects_quiescence_scope_drift(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupQuiescenceEvidence, verify_backup_manifest
+
+    evidence = FrameworkBackupQuiescenceEvidence(
+        evidence_id="probe-2", observed_at=datetime.now(timezone.utc),
+        components=("postgres", "mysql"), method="operator_attestation",
+    )
+    path = _write_minimal_manifest_for_audit(tmp_path, schema_version=3, evidence=evidence)
+    with pytest.raises(ValueError, match="scope differs"):
+        verify_backup_manifest(path)
+
+
 def test_manifest_rejects_missing_object_archive_for_external_closure():
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest
 

@@ -53,7 +53,7 @@ def test_manifest_cli_help_exposes_all_reference_inputs(tmp_path):
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert all(value in result.stdout for value in (
         b"--postgres-reference", b"--mysql-reference", b"--redis-reference", b"--closure", b"--output",
-        b"--runner-reference", b"--local-file-reference",
+        b"--runner-reference", b"--local-file-reference", b"--quiescence-evidence",
     ))
 
 
@@ -83,3 +83,30 @@ async def test_manifest_cli_publishes_bound_reference_json(tmp_path):
 
     with pytest.raises(FileExistsError):
         await cli.execute(args)
+
+
+@pytest.mark.asyncio
+async def test_manifest_cli_publishes_v3_quiescence_evidence(tmp_path):
+    import src.cli.framework_backup_manifest as cli
+    from src.runtime.framework_backup_manifest import FrameworkBackupQuiescenceEvidence
+
+    closure_path = _closure_file(tmp_path)
+    refs = _reference_files(tmp_path)
+    evidence_path = tmp_path / "quiescence.json"
+    evidence_path.write_text(FrameworkBackupQuiescenceEvidence(
+        evidence_id="probe-cli", observed_at=datetime.now(timezone.utc),
+        components=("postgres", "mysql", "redis"), method="operator_attestation",
+    ).model_dump_json(indent=2), encoding="utf-8")
+    output = tmp_path / "manifest-v3.json"
+    args = SimpleNamespace(
+        manifest_id="backup-v3", captured_at="2026-11-15T00:00:00+00:00", closure=closure_path,
+        postgres_reference=refs["postgres"], mysql_reference=refs["mysql"], redis_reference=refs["redis"],
+        object_reference=None, closure_file="closure.json", postgres_file="postgres.dump",
+        mysql_file="mysql.sql", redis_file="redis.zip", object_archive_file=None, output=output,
+        quiescence_evidence=evidence_path,
+    )
+
+    result = await cli.execute(args)
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert result["manifest_id"] == "backup-v3" and payload["schema_version"] == 3
+    assert payload["quiescence_evidence_file"] == evidence_path.name

@@ -11,7 +11,7 @@ import sys
 
 from src.core.log_format import configure_logging
 from src.runtime.framework_backup_manifest import (
-    FrameworkBackupManifest, write_backup_manifest,
+    FrameworkBackupManifest, FrameworkBackupQuiescenceEvidence, write_backup_manifest,
 )
 from src.runtime.framework_consistent_backup import FrameworkBackupClosure
 from src.runtime.framework_database_backup_inventory import FrameworkDatabaseBackupInventory
@@ -52,6 +52,19 @@ async def execute(args):
         inventory_fields = {"schema_version": 2, "database_inventory": facts,
             "database_inventory_file": getattr(args, "database_inventory_file", "database-inventory.json"),
             "database_inventory_sha256": hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()}
+    quiescence_path = getattr(args, "quiescence_evidence", None)
+    quiescence_fields = {}
+    quiescence = None
+    if quiescence_path is not None:
+        quiescence_path = Path(quiescence_path).resolve()
+        output_root = args.output.parent.resolve()
+        if not quiescence_path.is_file() or quiescence_path.parent != output_root:
+            raise ValueError("Quiescence evidence must be an existing file beside the manifest")
+        quiescence = FrameworkBackupQuiescenceEvidence.model_validate_json(
+            quiescence_path.read_text(encoding="utf-8-sig"))
+        quiescence_fields = {"schema_version": 3,
+            "quiescence_evidence_file": quiescence_path.name,
+            "quiescence_evidence_sha256": hashlib.sha256(quiescence_path.read_bytes()).hexdigest()}
     if args.object_reference is not None:
         object_archive = ObjectBackupReference.model_validate_json(
             args.object_reference.read_text(encoding="utf-8-sig")
@@ -86,8 +99,10 @@ async def execute(args):
         runner_archive_file=getattr(args, "runner_archive_file", None),
         local_file_archive=local_file_archive,
         local_file_archive_file=getattr(args, "local_file_archive_file", None),
-        **inventory_fields,
+        **{**inventory_fields, **quiescence_fields},
     )
+    if quiescence is not None:
+        manifest.validate_quiescence_evidence(quiescence)
     digest = write_backup_manifest(args.output, manifest)
     return {"manifest_id": manifest.manifest_id, "manifest_sha256": digest}
 
@@ -116,6 +131,8 @@ def main():
     parser.add_argument("--database-inventory", type=Path,
         help="Explicit database inventory input; opts into manifest v2, requires a compatible maintenance reader")
     parser.add_argument("--database-inventory-file", default="database-inventory.json")
+    parser.add_argument("--quiescence-evidence", type=Path,
+        help="Existing v3 quiescence evidence JSON beside the output manifest")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     configure_logging()

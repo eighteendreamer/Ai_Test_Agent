@@ -54,7 +54,7 @@ def test_verify_cli_help_is_available(tmp_path):
     (tmp_path / "verify-help.stdout").write_bytes(result.stdout)
     (tmp_path / "verify-help.stderr").write_bytes(result.stderr)
     assert result.returncode == 0, (result.stdout, result.stderr)
-    assert b"--manifest" in result.stdout
+    assert b"--manifest" in result.stdout and b"--require-quiescence" in result.stdout
 
 
 def test_verify_cli_reports_success_and_rejects_archive_drift(tmp_path):
@@ -63,7 +63,14 @@ def test_verify_cli_reports_success_and_rejects_archive_drift(tmp_path):
         "--manifest", str(manifest)], cwd=Path(__file__).resolve().parents[1],
         capture_output=True, timeout=30)
     assert result.returncode == 0, (result.stdout, result.stderr)
-    assert json.loads(result.stdout)["verified"] is True
+    payload = json.loads(result.stdout)
+    assert payload["verified"] is True
+    assert payload["quiescence_status"] == "unverified"
+    required = subprocess.run([sys.executable, "-m", "src.cli.framework_backup_manifest_verify",
+        "--manifest", str(manifest), "--require-quiescence"],
+        cwd=Path(__file__).resolve().parents[1], capture_output=True, timeout=30)
+    assert required.returncode == 1
+    assert b"framework_backup_manifest_verify_failed" in required.stderr
 
     (tmp_path / "mysql.sql").write_bytes(b"tampered")
     failed = subprocess.run([sys.executable, "-m", "src.cli.framework_backup_manifest_verify",
