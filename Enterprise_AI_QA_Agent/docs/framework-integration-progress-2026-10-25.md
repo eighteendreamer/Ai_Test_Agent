@@ -18926,4 +18926,4 @@ git diff --check
 
 该步证明 cleanup receipt、derived query journal、allocation intent 的真实 store DDL 与 inventory 读取链兼容；不证明 Docker/browser 外部效果、Runner/供应商未知操作、生产共同停写、保留期限或 E4。A3、H12、P0、A2/B/C/D/E/F 继续 active。
 
-映射：v4 H12／A3、§10.1、§14.3 → §435 → 真实 PostgresResourceCleanupStore/AllocationStore 初始化、receipt/query/allocation inventory capture、84项回归/1 skip、静态检查 → 目标1绿、84绿/1 skip → **cleanup inventory 已由真实 store schema 消费验证，外部效果与部署验收仍待** → 待提交。
+映射：v4 H12／A3、§10.1、§14.3 → §435 → 真实 PostgresResourceCleanupStore/AllocationStore 初始化、receipt/query/allocation inventory capture、84项回归/1 skip、静态检查 → 目标1绿、84绿/1 skip → **cleanup inventory 已由真实 store schema 消费验证，外部效果与部署验收仍待** → commit `7fe3357c8`（测试与记录）；本映射修正另见后续 docs commit。
