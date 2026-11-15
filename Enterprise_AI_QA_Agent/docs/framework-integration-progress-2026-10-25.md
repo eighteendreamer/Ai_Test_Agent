@@ -19100,3 +19100,30 @@ git diff --check
 证据覆盖 rows/split Excel 导入预览与重复提交、导入冲突全量回滚、原件回执丢失查回、并发上传／对象清理、设置快照、v1/v2/v3 评审与 active pointer 幂等、并发 append/review、legacy 状态迁移、计划新草稿保持冻结版本、真实 PG Outbox 失败重放，以及套件只冻结显式 active version/项目隔离/批量查 active version。该步不证明真实模型质量、浏览器／领域 Runner、执行结果、P0 首因或 E4。
 
 映射：v4 E3 前置、§10.1、§12.1–§12.2 → §444 → `test_case_import_service.py`、`test_case_version_reviews.py`、`test_test_suite_version_freeze.py` 真实存储回归 → 29绿、无 skip/deselect/error、静态检查通过 → **用例来源、评审激活和套件版本冻结当前 HEAD 在受控 live 环境复验通过，正式运行与发布验收仍待** → 待提交。
+
+## 445. E3／C 前置、v4 §10.1、§11、§12.1：冻结计划到 Run/RunItem 当前 HEAD live 回归（2026-11-16）
+
+承接§444。运行 `test_case_plan_run_creation.py` 完整 47 项，使用真实隔离 PostgreSQL/MySQL/RustFS、Redis DB2、Postgres Outbox 和计划/Run store；模型规划采用固定 `SequenceModel`，不调用真实供应商，不启动 Docker，不改变生产路由。测试自建随机表、stream、项目和对象并清理所有自有资源。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_case_plan_run_creation.py -q -rs --tb=short --basetemp=.codex-logs/e3-plan-run-creation-current
+# 47 passed／45.61秒／无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）、diff-check 均通过
+```
+
+证据覆盖正式 plan launch 与查回/回放、冻结快照、Run/RunItem 原子创建、修订重基与队列顺序、Redis defer/XAUTOCLAIM、并发 claim、修订锁与取消锁、Outbox/事务失败回滚、跨项目/映射漂移拒绝、lost response 幂等、archive corruption 拒绝、开始前身份重核、执行详情隔离、原始快照恢复及完整 plan identity 继承。该步不证明真实模型规划质量、正式领域效果、浏览器／Runner、副作用终态、P0 首因或 E4。
+
+映射：v4 E3／C 前置、§10.1、§11、§12.1 → §445 → `test_case_plan_run_creation.py` 真实 PG/MySQL/RustFS/Redis/Outbox 回归 → 47绿、无 skip/deselect/error、静态检查通过 → **冻结计划到 Run/RunItem 的当前 HEAD live 契约复验通过，正式执行效果与发布门仍待** → 待提交。
