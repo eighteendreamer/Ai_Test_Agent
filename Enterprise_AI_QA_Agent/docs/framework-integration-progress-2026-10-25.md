@@ -19954,3 +19954,38 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/7'
 `compileall -q src tests`、`pip check`实际exit0，后者No broken requirements found；diff-check通过。本步只变更测试生命周期/证据，范围为2个旧测试、1个新测试、白名单和本节。P0自然失租、历史Docker超时深层原因、真实业务容量/TTFT/Token吞吐、默认JMeter5.6.3、完整E3与E4仍未闭合。
 
 映射：v4 E／A3、§10.1、§11、§12.2 → §477 → public HTTP helper、isolated_runtime原件导出与新反例 → 原真实3红1绿、TDD3红1绿→6绿、完整4绿/正式3绿及身份审计 → **完整缓存引擎四参数当前源码通过，失败fixture不再销毁未结清原件；非全系统完成** → 本节与相关测试/白名单同一commit，实际ID以Git为准。
+
+## 478. E／A3、v4 §10.1、§11、§12.2：缓存JMeter真实多级关联依赖与报告验收（2026-11-16）
+
+承接§477提交 `1bd10179b`。按用户“不是有justb4/jmeter镜像嘛？不能用？”的最新意见，继续使用已验证的缓存5.5，未删镜像、未pull、未改默认配置/依赖。运行既有 `test_performance_jmeter_dependencies_live.py`，只访问本次自有HTTP target和本地隔离PG/MySQL/RustFS/Redis，无模型/Agent/真实供应商调用；共享fixture沿用§477原件导出。
+
+### 首轮环境失败与原投递结清
+
+深 `.codex-logs/p4-jmeter-dependencies-current` 根首轮 **1 failed／54.91秒**，无skip/deselect。真实JMeter已执行missing场景、Runner已标记request invalid，随后测试在把HTML report的 `report/sbadmin2-1.0.7/bower_components/bootstrap/dist/fonts/glyphicons-halflings-regular.eot` 复制到本地证据根时FileNotFoundError。完整路径超过Windows传统文件路径边界；失败发生于 `save_originals → saved.write_bytes`，不是请求/关联断言。原日志/JUnit保留，不算业务验收通过。
+
+此时cleanup Worker尚未初始化（PG snapshot缺cleanup表、Redis无consumer group），DB5保留1条原cleanup delivery、1份cleanup_pending metadata、四类usage各1。§477已保存该实际allocation原件。按§474同一原件核对/独立CLI机制，在一次性隔离PG逐列恢复原allocation，核对项目/session/token/fence/完整container ID与Redis投递相等且实际容器已不存在，再让正式cleanup CLI消费原消息。首次私有前检误期望空cleanup表列表、实际表尚未创建，KeyError发生于任何写入之前；按实际缺表事实修正后执行exit0。没有补造原回执/重发任务/删配额。
+
+独立复核：原snapshot SHA不变，1份completed/attempt1回执通过完整 `validate_cleanup_result_commit`，usage/metadata/PEL/lag为0，原stream消息仍保留。证据 `.codex-logs/p4-owned-dependency-reconciliation/db5/`；原深路径失败原件不改写。该fixture遗留处置不代表H12生产备份恢复。随后只读确认DB12空、`G:/p4jd-20261116`不存在，用短隔离根跑原测试，未更改产品/测试断言或Windows配置。
+
+### 实际命令与完整结果
+
+```powershell
+# Agent_Server；共同环境：RUN_LIVE_POSTGRES_TESTS=1、RUN_LIVE_REDIS_TESTS=1、
+# RUN_LIVE_RUSTFS_TESTS=1、QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000
+$env:RUN_LIVE_JMETER_DEPENDENCIES='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/12'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/12'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_jmeter_dependencies_live.py -q -rs --tb=short --basetemp='G:/p4jd-20261116' --junitxml=.codex-logs/p4-jmeter-dependencies-short-current.xml
+# 1 passed／131.73秒；无failure/error/skip/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_jmeter_dependencies.py tests/test_performance_jmeter_adapter.py tests/test_performance_typed_response.py tests/test_performance_report_builder.py tests/test_performance_evidence_contract.py -q -rs --tb=short --basetemp=.codex-logs/p4-jmeter-dependency-consumers --junitxml=.codex-logs/p4-jmeter-dependency-consumers.xml
+# 46 passed／4.19秒；无failure/error/skip/deselect
+```
+
+五场景实际HTTP计数：missing仅source3/independent3；mixed为source4/bridge2/final2/independent4；valid双VU为source6/bridge6/final6/independent6；tail仅source3/independent3；multiple为source3/extra3/independent3。smoke结果依次false/false/true/false/false；所有实际bridge/final凭据hash匹配对应thread/iteration原source/bridge，独立请求不带关联凭据。正式report-missing/report-valid均引擎exit0且SLA通过，但报告分别fail/pass，证明缺失依赖不会被HTTP退出码或SLA绿色掩盖；完整指标分别6/12个实际样本并入PG，项目身份一致。
+
+独立审计 `G:/p4jd-20261116/test_actual_jmeter_missing_dep0/evidence/independent-audit.json`：7个真实create ID、PG原allocation与7份completed/attempt1回执集合完全相等，result_commit模型/原件哈希验证通过；938个已下载对象/报告原件的SHA256与字节数全部匹配，测试也检查生成的临时凭据不在公开原件中。DB12 usage与metadata空，consumer group PEL=0/lag=0，managed Docker容器0。原消息/组/会话证据留在隔离逻辑库，未flush或无条件删key。短路径仅绕过本机证据落盘环境限制，不证明部署路径策略。
+
+本节无产品/测试源码变更。映射：v4 E／A3、§10.1、§11、§12.2 → §478 → 原JMeter依赖live/5模块消费者/PG finally原件 → 深路径真实1红、原投递1份正式结清、短根1绿/46消费者绿及938原件审计 → **缓存JMeter5.5多级关联/线程隔离/独立工作/报告裁决与清理当前源码已验证** → 本节单独commit，实际ID以Git为准。
+
+完整目标仍active。P0自然三秒失租首因、Docker超时深层原因、响应类型全场景当前live复验、AI TTFT/Token吞吐、真实业务容量/供应商、默认5.6.3独立兼容和E4仍待。下一步继续缓存双引擎响应类型/断言真实链路，不把本节当全部E3或全系统完成；总余量粗估仍4–8周有效开发/验收，外部环境/授权等待另计。
