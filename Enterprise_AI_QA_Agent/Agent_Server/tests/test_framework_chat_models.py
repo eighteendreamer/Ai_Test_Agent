@@ -61,6 +61,18 @@ def _stream_events(transport, response):
         return [{**response, "object": "chat.completion.chunk", "choices": [{"index": 0,
             "delta": delta, "finish_reason": response["choices"][0]["finish_reason"]}]}]
     if transport == "openai_responses":
+        if response["output"][0]["type"] == "function_call":
+            # Pinned ChatOpenAI maps added tool identities plus argument deltas.
+            events = [{"type": "response.created", "response": {**response, "output": [], "status": "in_progress"}}]
+            for index, item in enumerate(response["output"]):
+                events.extend([
+                    {"type": "response.output_item.added", "output_index": index,
+                        "item": {**item, "arguments": "", "status": "in_progress"}},
+                    {"type": "response.function_call_arguments.delta", "output_index": index,
+                        "item_id": item["id"], "delta": item["arguments"]},
+                    {"type": "response.output_item.done", "output_index": index, "item": item},
+                ])
+            return [*events, {"type": "response.completed", "response": response}]
         item = response["output"][0]
         return [
             {"type": "response.created", "response": {**response, "output": [], "status": "in_progress"}},
@@ -69,27 +81,40 @@ def _stream_events(transport, response):
             {"type": "response.content_part.added", "output_index": 0, "content_index": 0,
                 "item_id": item["id"], "part": {"type": "output_text", "text": "", "annotations": []}},
             {"type": "response.output_text.delta", "item_id": item["id"], "output_index": 0,
-                "content_index": 0, "delta": "fixture answer"},
+                "content_index": 0, "delta": item["content"][0]["text"]},
             {"type": "response.output_item.done", "output_index": 0, "item": item},
             {"type": "response.completed", "response": response},
         ]
     if transport == "anthropic_messages":
+        if all(block["type"] == "tool_use" for block in response["content"]):
+            events = [{"type": "message_start", "message": {**response, "content": [], "stop_reason": None,
+                "usage": {"input_tokens": 7, "output_tokens": 0}}}]
+            for index, block in enumerate(response["content"]):
+                events.extend([
+                    {"type": "content_block_start", "index": index, "content_block": {**block, "input": {}}},
+                    {"type": "content_block_delta", "index": index,
+                        "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}},
+                    {"type": "content_block_stop", "index": index},
+                ])
+            return [*events, {"type": "message_delta", "delta": {"stop_reason": response["stop_reason"], "stop_sequence": None},
+                "usage": {"output_tokens": response["usage"]["output_tokens"]}}, {"type": "message_stop"}]
         return [
             {"type": "message_start", "message": {**response, "content": [], "stop_reason": None,
                 "usage": {"input_tokens": 7, "output_tokens": 0}}},
             {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
             {"type": "content_block_delta", "index": 0,
-                "delta": {"type": "text_delta", "text": "fixture answer"}},
+                "delta": {"type": "text_delta", "text": response["content"][0]["text"]}},
             {"type": "content_block_stop", "index": 0},
-            {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None},
-                "usage": {"output_tokens": 3}},
+            {"type": "message_delta", "delta": {"stop_reason": response["stop_reason"], "stop_sequence": None},
+                "usage": {"output_tokens": response["usage"]["output_tokens"]}},
             {"type": "message_stop"},
         ]
     return [response]
 
 
 @contextmanager
-def _provider(transport, *, status=200, first_reply=None, stream_events=None, write_body=None, content_encoding=None):
+def _provider(transport, *, status=200, first_reply=None, stream_events=None, write_body=None, content_encoding=None,
+        response_factory=None):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -97,14 +122,17 @@ def _provider(transport, *, status=200, first_reply=None, stream_events=None, wr
             pass
 
         def do_POST(self):
-            requests.append({"path": self.path,
+            request = {"path": self.path,
                 "body": json.loads(self.rfile.read(int(self.headers["Content-Length"]))),
-                "fixture_header": self.headers.get("x-qa-fixture")})
+                "fixture_header": self.headers.get("x-qa-fixture")}
+            requests.append(request)
             response = (first_reply if first_reply is not None and len(requests) == 1
                 else _reply(transport)) if status == 200 else {
                 "type": "error", "error": {"code": status, "status": "UNAVAILABLE",
                     "type": "api_error", "message": "controlled fixture failure"}}
-            streaming = status == 200 and (requests[-1]["body"].get("stream")
+            if response_factory is not None and status == 200:
+                response = response_factory(request["body"])
+            streaming = status == 200 and (request["body"].get("stream")
                 or ":streamGenerateContent" in self.path)
             if streaming:
                 events = _stream_events(transport, response)

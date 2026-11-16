@@ -1,6 +1,6 @@
 # 模型流式性能观测 v1
 
-对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–483。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测，不代表性能模式压测报告、全部图分支的完整采集、真实供应商容量或发布验收完成。
+对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–484。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测，另验证当前受限认知子代理和双根图的并发隔离；不代表性能模式压测报告、全部图分支的完整采集、真实供应商容量或发布验收完成。
 
 ## 来源与采集链
 
@@ -70,5 +70,7 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 `test_model_stream_performance.py` 验证可重复时钟、原生零值/缺失、工具无文本、多请求、未确认终态/EOF。`test_model_stream_performance_http.py` 使用固定官方 SDK 和自有延迟 HTTP/SSE 服务，验证四传输、LangChain Chat、并发隔离与非流式兼容；Gemini 前导帧按本机 SDK 行为采用合法空 candidates，而非 SDK 无法解析的 SSE 注释。`test_model_stream_performance_persistence.py` 使用真实 PG/Redis/RustFS，验证原件保存与两次恢复不发送、不重计时。
 
 `test_framework_stream_performance.py` 使用真实官方图/SDK、本地HTTP、PG/Redis/RustFS，核对四传输独立父observer、工具专属后续call、缺usage/显式0/缺终态、Gemini思考计数、非流式兼容、原 `data.messages` 与实际 `framework_messages` 完全一致，以及关闭saver后读取原件不发新请求。自动摘要八参数覆盖四传输×流式/非流式，核对两次独立调用/原件、根预算20 Token、UI仅主响应，以及“完整固定身份历史＋原主响应”的全部native消息逐字段相等，不忽略历史AI消息。`test_native_stream_performance_facts.py` 用相同协议样本验证固定SDK读取、截断/缺EOF/多请求/损坏capture的未知结果及安全诊断。callback并发单测只证明两个捕获observer隔离，不替代完整多图/子代理并发验收。
+
+`test_framework_branch_stream_performance.py` 进一步运行真实官方图/SDK和PG/Redis/RustFS：四协议各派发两个当前配置的 `code-review-researcher` 分支，本地HTTP屏障要求两个子请求同时在途，返回不同正文和3／5输出Token，核对四次调用根账本42 Token、两个不同分支身份、原件及UI只包含主正文。主图保留固定输入、两条原AI响应及两条正确配对ToolMessage，原AI字段与response原件逐字段相等；不把子代理正文从原生ToolMessage中删除。另以两套独立session/binding/checkpoint/账本同时执行两个根图，跨四协议组合核对不同正文/计数/原件不串流，读取原件不重发。屏障证明指定两个请求重叠，不是定时sleep推断，也不是多Worker或真实供应商容量测试。当前尚未组合验证子分支摘要、规划工具与子代理全部轨迹及并发故障恢复，不能将这八项作为全部认知图验收完成。
 
 这些证据没有覆盖真实供应商性能、系统级并发 Token 吞吐、TPOT/逐 Token 到达、性能模式负载采集/聚合报告、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。

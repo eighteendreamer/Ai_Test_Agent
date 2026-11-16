@@ -20272,3 +20272,51 @@ git diff --check
 映射：v4 E／§6.2、§11、§12.2 → §483 → 共享model observation scope、原主middleware及summarizer接入、完整native历史测试与合同 → 8真实红／8测试历史假设错误／8绿、当前源码549绿、严格native/messages1绿、compileall/pip check/diff-check → **自动摘要与主调用的统一观测子步已实现并验证；全部认知分支、完整AI性能和全系统仍未完成** → 本节与六个相关文件同一commit，实际ID见Git。原v3及私有日志排除，不推送/建PR。
 
 完整goal继续active，未缩减v4范围。下一独立出口为全部受治理认知分支及实际图并发的观测验证，再推进性能模式AI负载/聚合报告与分位/系统Token吞吐。P0自然失租首因、Docker间歇故障深层原因、正式领域/真实供应商、RedisSearch副本、部署共同停写/保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3与E4仍待，相关权限不扩大。缓存justb4/jmeter:5.5已在前述实际验收可用，本步继续保留，无镜像删除/拉取或新容器。全项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计，不是交付日期承诺。
+
+## 484. E／v4 §6.2、§11、§12.2：四协议受限认知分支与双根图的真实并发观测验证（2026-11-16）
+
+承接§483提交 `eb8852378`。核对Git与最新记录，起点仅原v3和私有日志；审阅当前共享观测、原认知subagents配置、官方固定协议mapper及现有模型预算/图fixture。本步只扩展测试服务及实际并发验证，不改变产品观测、预算、SDK客户端、消息投影或恢复权限。当前配置只有 `code-review-researcher` 一种受限认知子代理，本步验证其两个并行实例及两套独立根图，不声称所有规划/摘要/故障组合均已验收。
+
+### 依据 → 问题 → 采用方式
+
+原 `runtime_adapter._configure_harness`、`configure_model_policy`、`FrameworkModelCallMiddleware` 与§483共享scope → callback单元隔离和单个子代理调用不能证明实际两个图请求的并发隔离 → 使用真实官方DeepAgents/SDK、原PG checkpoint/根账本、真实Redis/RustFS及自有loopback SSE；HTTP响应屏障要求两个请求都已在途才释放，分别返回不同正文/原生计数。没有增加代理调度器、产品循环或mock替换原执行链。本地 `Agent轨迹与协议鲁棒性.html` 和 `性能测试-AI专项篇.html` 的轨迹/状态/协议与Token指标边界用于验收范围，不把HTTP TPS当Token吞吐。
+
+原测试服务 `_stream_events` 只覆盖普通文本及Chat工具流 → 无法产生Responses/Anthropic合法工具流来触发实际子代理 → 对照固定 `langchain_openai/chat_models/base.py` 的output_item.added/function_call_arguments.delta，以及 `langchain_anthropic/chat_models.py` 的content_block_start/input_json_delta读取规则补齐测试帧。服务新增response_factory按当前请求选择合成响应；并发时使用当前handler局部request，避免共享requests[-1]选错请求。测试原生响应ID按不同请求稳定区分，防止官方add_messages将重复模拟ID当同一消息替换。产品代码未变化，未升级SDK。
+
+### 首轮失败和查证修正
+
+- 第一轮 `.codex-logs/p4-branch-stream-first.xml`：**3 failed、1 passed／22.89秒**。Chat通过；其它三协议耗尽原8-call预算。此轮进程handle在上下文续接时已不存在，随后只读JUnit确认实际终态，没有因观测中断重启同一进程。
+- 查测试服务发现Responses/Anthropic文本delta硬编码fixture answer，覆盖了分支合成正文；Gemini system字段写成system_instruction，但固定SDK原生wire为systemInstruction。修正服务帧和字段后重跑，沙箱在收集前拒绝加载新Agent环境Pydantic DLL，**1 collection error／0.74秒**，未执行目标用例；按具体拒绝申请本地测试执行权限，不改Python依赖或绕过产品校验。
+- 允许后的 `.codex-logs/p4-branch-stream-protocol-fixed-approved.xml`：**1 failed、3 passed／39.03秒**。Responses仍因测试服务错误识别system而重复派发。读取保留的合成请求原件，证明该固定SDK把system置于input中的role=system消息，不在instructions；按实际wire修正。没有提高call预算或吞掉超限。
+- `.codex-logs/p4-branch-stream-native-fields.xml`：**4 passed／19.04秒**。上述红均为测试协议服务缺陷，不作为产品并发缺陷或根因修复宣称；真实预算保护始终有效。
+- 追加两个独立根图及不相等原生usage（3／5）以防同值掩盖串流，原Anthropic测试帧同步取原response usage而非固定3；`.codex-logs/p4-branch-root-isolation.xml`：**8 passed／36.61秒**。用户暂停/恢复期间仅轮询原handle到真实exit0，未重启该运行。
+
+各轮JUnit及失败堆栈保留；增加请求导出后，Responses再失败的合成请求原件也保留。首轮预算失败在导出逻辑加入前已由原fixture精确清理其自有PG/对象，未保留完整失败wire原件，不补造或宣称这些原件仍在；成功轮次另导出实际response envelope，供逐字段核对。没有为了制造TDD红而修改产品；本步是新端到端证据，既有共享scope已满足目标观测契约，因此无产品修复。最后再收紧完整消息类型序列、固定输入、ToolMessage对应两分支内容及原关闭协议检查，纳入后续完整回归。
+
+### 验证内容与范围
+
+四协议每个根图发出一个双task工具响应、两个不同认知分支、一个最终主响应，共四个真实HTTP请求，原根账本42 Token（10+10+12+10），各原件只含所属调用的3或5输出计数与对应正文。屏障完整通过且两个子请求均已到达；子代理事件为两started/两completed，branch_id不同且parent=root。父observer count=0，UI只收到ROOT_FINAL；原生state仍保留两个子代理结果ToolMessage，不将隐私展示过滤误用为删审计事实。原两条AI消息与response原件逐字段相等，固定原输入相等，消息顺序human/ai/tool/tool/ai，原生工具配对闭合，性能字段不进入messages。
+
+双根图四协议组合同时运行两套真实隔离session/binding/checkpoint/账本。相同父上下文内，两条HTTP响应必须共同到达屏障，分别返回GRAPH_ONE／GRAPH_TWO与3／5原生output；每图仅1请求、预算10／12 Token，原response与wire不含另一图正文，完整native_input＋原响应逐字段相等。保存后关闭saver再读各原件，HTTP次数和账本均不变化；对象按immutable upload intent精确清理。fixture复用pytest已注册的第二个harness别名，经本机pytest fixture_name注册规则查证，各自原表/Redis前缀独立。它们是在同一测试进程中的真实官方图与本地存储，不是独立Worker、多机容量、真实供应商或领域Runner验收。
+
+### 当前源码实际完整回归
+
+Agent_Server目录、新Agent解释器、既有真实PG/Redis DB2/RustFS；无需新容器或真实外部模型。以下命令是最终加强断言后的测试源码，不沿用此前8绿代表当前集合。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_branch_stream_performance.py tests/test_native_stream_performance_facts.py tests/test_framework_stream_performance.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_framework_model_policy.py tests/test_framework_model_evidence.py tests/test_framework_model_evidence_cancellation.py tests/test_framework_model_uploads.py tests/test_framework_assistant_stream.py tests/test_framework_model_dto.py tests/test_framework_model_result_import.py tests/test_model_http_observation.py tests/test_model_clients.py tests/test_model_completion_http.py tests/test_sdk_stream_observation.py tests/test_sdk_midstream_retry_boundary.py tests/test_model_sdk_fault_http.py tests/test_framework_chat_models.py tests/test_controlled_case_graph.py tests/test_framework_cognitive_limits.py -q -rs --tb=short --basetemp=.codex-logs/p4-branch-stream-final-all --junitxml=.codex-logs/p4-branch-stream-final-all.xml
+# 565 passed／667.83秒；无failure/error/skip/deselect
+```
+
+包含原观测/摘要/非流式/usage边界、官方SDK/HTTP故障、证据取消尾段、预算/配置/缓存/结构化输出、原件恢复与共享图消费方。8项新并发证明与8项认知限额回归均在当前集合内；认知限额测试中有控制模型/内存saver部分，其证据等级保留原测试说明，不全部声称真实供应商或独立进程。549项旧集合不作为新565项结果。当前产品源码与§483相同，未重复该同一绿色审批强杀样本；历史自然失租首因仍未定，也未宣称新P0证据。
+
+`compileall -q src tests`、`pip check`实际exit0，No broken requirements found；提交前diff-check通过。未跑全前端/全后端、真实供应商容量、独立Worker并发、完整规划/子分支摘要/并发故障矩阵、正式性能模式AI负载和E4。只提交测试网关、新并发测试、gitignore白名单、合同与本节五个相关文件；原v3草稿及私有日志排除，无push/PR。
+
+映射：v4 E／§6.2、§11、§12.2 → §484 → 固定SDK协议测试服务、真实并发子分支/双根图测试及合同 → 首轮协议服务红3／字段红1、四协议4绿、扩展8绿、最终当前集合565绿、compileall/pip check/diff-check → **当前受限认知子代理和两独立根图的本地实际并发观测隔离已验证；未补造产品缺陷或声称完整认知/性能阶段完成** → 本节与相关五文件同一commit，实际ID以Git为准。
+
+完整goal保持active。下一独立出口为性能模式消费AI原生流式观测的样本汇总/分位与负载接入；已查当前 `PerfMetrics`/result_parser/report_builder仍仅消费HTTP指标，不能将逐call测量或本地屏障当性能报告完成。规划/子分支摘要/并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商与正式目标、RedisSearch副本、共同停写/保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3和E4仍待。缓存justb4/jmeter:5.5继续保留，本步无镜像操作、付费调用、生产路由或依赖升级。全项目余量仍粗估4–8周有效开发/验收，外部等待另计，不是交付日期承诺。
