@@ -12,7 +12,7 @@ from src.application.models.framework_model_evidence import FrameworkModelEviden
 from src.schemas.model_config import ModelCapabilities
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _tool_reply
-from tests.test_framework_model_policy import governed, execute
+from tests.test_framework_model_policy import governed, execute, force_summary, history
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires actual RustFS with PG/Redis")
@@ -98,6 +98,67 @@ async def test_graph_protocol_keeps_stream_performance_with_original_evidence_on
             finally:
                 for upload in await h.calls.evidence_uploads(h.binding):
                     await objects.delete_object_uri(upload.target.storage_uri)
+                await objects.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
+@pytest.mark.parametrize("streaming", [True, False])
+async def test_graph_summary_and_main_use_distinct_original_observations(harness, monkeypatch, tmp_path, transport, streaming):
+    from langchain_core.messages import AIMessage, HumanMessage, messages_to_dict
+
+    force_summary(monkeypatch)
+    with _provider(transport, write_body=delayed_body) as (url, sends):
+        config = _config(transport, url, capabilities=ModelCapabilities(streaming=streaming))
+        async with governed(harness, config) as h:
+            if endpoint := os.getenv("QA_LIVE_RUSTFS_ENDPOINT"): h.settings.storage.rustfs_endpoint = endpoint
+            objects = ArtifactStorageService(h.settings)
+            h.policy._evidence = evidence = FrameworkModelEvidence(objects=objects, writes=h.calls)
+            deltas = []
+            async def receive(value): deltas.append(value)
+            request = history(replace(h.request, on_model_chunk=receive))
+            native_input = messages_to_dict([
+                HumanMessage(content=request.messages[0]["content"], id="summary-old-user"),
+                AIMessage(content=request.messages[1]["content"], id="summary-old-ai",
+                    response_metadata={"fixture_history_marker": "unchanged"}),
+                HumanMessage(content=request.messages[2]["content"], id="summary-latest-user"),
+            ])
+            try:
+                with observe_provider_call("unrelated-summary-parent", "openai_chat_completions") as parent:
+                    result = await execute(h, replace(request, framework_messages=native_input))
+                before = await h.calls.snapshot(h.binding)
+                assert [call.intent.purpose for call in before.calls] == ["summary", "agent"]
+                assert len(sends) == before.reserved_calls == 2 and before.actual_tokens == 20
+                assert parent.request_attempt_count == 0
+                originals = []
+                for call in before.calls:
+                    selected = next(row for row in call.response_observations if row.observation_id == call.settled_response_id)
+                    saved = await evidence.read_response(h.binding, call.intent, selected.response)
+                    observed = saved.get("observations", {}).get("stream_performance_v1")
+                    if streaming:
+                        assert observed is not None, "Summary and main calls must retain separate native stream observations"
+                        assert observed["request_attempt_count"] == 1 and observed["ttft_ms"] >= 40
+                        assert observed["output_tokens"] == 3 and observed["output_tokens_per_second"] is not None
+                        if call.intent.purpose == "agent": assert observed["text_delta_count"] == len(deltas)
+                    else:
+                        assert observed is None
+                    assert len(call.wire_observations) == 1, "Summary HTTP must retain its own wire evidence"
+                    wire, = call.wire_observations
+                    assert wire.attempt_sequence == 1 and wire.response_complete
+                    assert "stream_performance_v1" not in json.dumps(saved["data"])
+                    if call.intent.purpose == "agent":
+                        assert result.framework_messages == [*native_input, *saved["data"]["messages"]]
+                    originals.append((call, selected, saved))
+                    (tmp_path / (call.intent.purpose + "-response.json")).write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
+                assert result.output_text == "fixture answer"
+                assert "".join(deltas) == (result.output_text if streaming else "")
+                assert "stream_performance_v1" not in json.dumps(result.framework_messages)
+                await h.provider.close()
+                for call, selected, saved in originals:
+                    assert await evidence.read_response(h.binding, call.intent, selected.response) == saved
+                assert len(sends) == 2 and await h.calls.snapshot(h.binding) == before
+            finally:
+                for upload in await h.calls.evidence_uploads(h.binding): await objects.delete_object_uri(upload.target.storage_uri)
                 await objects.close()
 
 

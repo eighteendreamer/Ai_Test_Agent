@@ -11,6 +11,7 @@ from deepagents.backends import StateBackend
 from src.application.deep_agents.result_projection import DeepAgentRuntimeError
 # Keep the existing import path for installed readers and callers.
 from src.application.models.framework_model_middleware import FrameworkModelCallMiddleware
+from src.application.models.framework_model_observation import observe_framework_model
 from deepagents.middleware.summarization import (
     DEEPAGENTS_DEFAULT_SUMMARY_PROMPT, SummarizationMiddleware, compute_summarization_defaults,
 )
@@ -29,11 +30,15 @@ def governed_summarization(*, policy, owner, model, model_key, backend, branch_n
     async def summarize(messages):
         prompt = DEEPAGENTS_DEFAULT_SUMMARY_PROMPT.format(messages=get_buffer_string(messages, format="xml"))
         request_messages = [HumanMessage(content=prompt)]
-        result = await policy.invoke(owner=owner, model=model, model_key=model_key,
-            execution_info=get_runtime().execution_info, branch_name=branch_name, purpose="summary",
-            messages=request_messages, tools=[], options={},
-            send=lambda: model.model_copy(update={"cache": False}).ainvoke(request_messages,
-                config={"metadata": {"lc_source": "summarization", **internal_call_metadata()}}))
+        execution_info = get_runtime().execution_info
+        async with observe_framework_model(model,
+                logical_call_id=f"summary:{owner.task_id}:{execution_info.checkpoint_ns}",
+                transport=policy.model_transport(model_key)) as observed_model:
+            result = await policy.invoke(owner=owner, model=observed_model, model_key=model_key,
+                execution_info=execution_info, branch_name=branch_name, purpose="summary",
+                messages=request_messages, tools=[], options={},
+                send=lambda: observed_model.ainvoke(request_messages,
+                    config={"metadata": {"lc_source": "summarization", **internal_call_metadata()}}))
         summary = result.text.strip()
         if not summary:
             # The upstream custom-summarizer contract accepts empty strings.

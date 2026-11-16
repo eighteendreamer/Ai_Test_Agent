@@ -20217,3 +20217,58 @@ git diff --check
 映射：v4 E／§11、§12.2 → §482 → 原生事实reader、Anthropic官方客户端观测、统一图snapshot与原response sidecar、日志契约及三测试文件 → 真实缺能力红、gzip红、全局日志契约红及根因修复、最终106绿／同产品源码415消费方绿／独立Worker严格native1绿、compileall/pip check/diff-check → **四传输逐调用原生性能事实及不改变消息子步已实现并验证；完整性能与全系统未完成** → 本节和上述相关文件同一commit，实际ID见Git记录。
 
 完整goal继续active。P0自然失租首因、Docker间歇故障深层原因、受治理摘要/全部认知分支观测与完整图并发、性能模式AI负载/聚合报告/分位/系统Token吞吐、真实供应商与正式领域目标、RedisSearch副本门、部署共同停写/保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3和E4仍待；依赖这些出口的权限不扩大。下一可独立验证子步为摘要调用沿统一模型观测入口接入及实际图验证，不复制SDK重绑分支。全项目仍粗估4–8周有效开发与验收，环境/授权等待另计，并非交付日期承诺。
+
+## 483. E／v4 §6.2、§11、§12.2：自动摘要与主调用复用唯一模型观测作用域（2026-11-16）
+
+承接§482提交 `97ee059e9`，Git起点仅原v3与私有日志。本子步先读取原summarizer、model middleware/policy/evidence、官方固定版摘要实现和同类实际图测试。选择摘要观测这一独立出口，不把主调用四传输观测替代摘要/完整认知分支验收；未修改原模型、工具执行或终态权限。
+
+### 查证、真实红测与根因
+
+参考位置 → 问题 → 采用方式：原 `deep_agents/model_call_middleware.py::governed_summarization` 已用custom summarizer API、原Prompt/internal_call_metadata及统一policy预算；原 `FrameworkModelCallMiddleware` 才绑定实际官方客户端/HTTP observer → 摘要直接ainvoke没有经过这段绑定；policy临时observer也不能替代SDK客户端注入与覆盖证据保存的完整scope → 将原客户端重绑/cache/callback/关闭代码抽到 `framework_model_observation.observe_framework_model`，主调用和摘要均在同一scope内进入原policy。SDK重绑仅有这一个实现，不复制OpenAI/Anthropic/Gemini分支，不新增模型循环、重试或调度层。
+
+固定 `deepagents==0.7.13` 摘要middleware用request.override改写模型请求，并记录SummarizationEvent；原生state仍可保留完整历史。固定 `langchain==1.4.6` `_summary_config` 保留lc_source与内部调用marker，原root UI callback据此排除摘要。新scope不改变这些metadata或强制streaming；原disable_streaming继续生效，只有官方实际stream chunk才生成性能sidecar。
+
+新增四传输×流式/非流式实际官方图/SDK、loopback HTTP、PG/Redis/RustFS八参数，首轮 **8 failed／23.78秒**（`.codex-logs/p4-native-summary-red.xml`）：流式四项准确缺摘要独立性能观测，非流式四项准确缺摘要HTTP原件。原预算已结算两call/20 Token，证明缺的是采集边界，不是重造预算治理。
+
+抽取共享scope并接入原summarizer后，八项观测/预算断言均通过，但后续原消息断言 **8 failed／25.37秒**（`p4-native-summary-green.xml`）：测试误将保留的历史AI与本次call响应一起筛出比较。未修改产品来删除历史或放宽messages；按官方原生序列化固定输入消息ID及历史response_metadata标记，改为比较 **全部 `framework_messages == 完整native_input + 原本次主响应messages`**。既覆盖旧历史也覆盖本次响应，随后 **8 passed／24.15秒**（`p4-native-summary-history-fixed.xml`）。原失败全部保留，未以过滤历史消息获取绿。
+
+### 本步实现与已验证范围
+
+新共享async context manager在原policy发送前绑定独立observer/官方callback，保留cache关闭、原客户端参数/proxy，直到原response/wire保存及结算后才关闭HTTP/reset上下文。主middleware仍只处理原ModelRequest/结构化输出和原policy；摘要仍用原Prompt、trimmed messages、purpose=summary、内部调用metadata及空摘要拒绝逻辑。没有改SDK消息、snapshot公式、原response sidecar字段或任何DB/API schema。合同 `model-stream-performance-contract.md` 同步。
+
+八参数实际验证：摘要与主调用各有一个request/wire原件、独立capture和流式观测，父observer count=0，根账本两次真实请求/20 Token；非流式只保存HTTP原件、不造TTFT；UI增量仅一次主正文，摘要正文未混入；原生完整历史（含metadata）与原主响应逐字段相等，无性能字段。关闭saver后两份原件再次读取不发HTTP、不改变账本。对象按原immutable upload intent精确清理。这些是自有loopback协议供应商和真实官方框架/存储证据，不是外部供应商性能或完整多图/子代理并发E3。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_stream_performance.py::test_graph_summary_and_main_use_distinct_original_observations -q -rs --tb=short --basetemp=.codex-logs/p4-native-summary-history-fixed --junitxml=.codex-logs/p4-native-summary-history-fixed.xml
+# 8 passed／24.15秒；无failure/error/skip/deselect
+```
+
+### 当前源码完整集合回归
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_native_stream_performance_facts.py tests/test_framework_stream_performance.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_framework_model_policy.py tests/test_framework_model_evidence.py tests/test_framework_model_evidence_cancellation.py tests/test_framework_model_uploads.py tests/test_framework_assistant_stream.py tests/test_framework_model_dto.py tests/test_framework_model_result_import.py tests/test_model_http_observation.py tests/test_model_clients.py tests/test_model_completion_http.py tests/test_sdk_stream_observation.py tests/test_sdk_midstream_retry_boundary.py tests/test_model_sdk_fault_http.py tests/test_framework_chat_models.py tests/test_controlled_case_graph.py -q -rs --tb=short --basetemp=.codex-logs/p4-summary-observation-final-all --junitxml=.codex-logs/p4-summary-observation-final-all.xml
+# 549 passed／589.20秒；无failure/error/skip/deselect
+```
+
+完整集合覆盖本步八参数、原四协议观测、DTO/原件恢复、真实SDK故障/中途断流/取消/无隐藏重试、模型根预算/指纹/缓存/结构化输出、证据上传取消尾段，以及共享middleware的受控AgentCase图消费者。受控图24项是官方StateGraph直接内核验证，不能替代正式RunItem/Worker/领域Runner的完整E3。原 `FrameworkModelCallMiddleware` 在DeepAgents旧import路径与共享路径的身份仍一致；私有Google客户端builder已移至共享模块，查全仓没有旧路径调用方。未扩大发布或执行权限。
+
+```powershell
+$env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p4-summary-approval-contract --junitxml=.codex-logs/p4-summary-approval-contract.xml *> .codex-logs/p4-summary-approval-contract.log
+# 1 passed／36.36秒；无failure/error/skip/deselect
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 全部exit0；No broken requirements found
+```
+
+本步主调用scope迁移后再次复核严格messages/native审批强杀兼容。真实PG/Redis与独立Worker样本通过；自然失租诊断事件 `resource_lease_renew_lost/agent_task_resource_renew_failed/lease_renew_reason` 均为0。OS前后样本为3255320/3471592KiB可用物理内存，非历史低内存窗口，不能据此关闭P0自然失租首因。日志、JUnit及内存原件保留在本步私有前缀。无全前端/全后端、真实供应商容量、正式性能模式AI聚合负载或E4运行。
+
+映射：v4 E／§6.2、§11、§12.2 → §483 → 共享model observation scope、原主middleware及summarizer接入、完整native历史测试与合同 → 8真实红／8测试历史假设错误／8绿、当前源码549绿、严格native/messages1绿、compileall/pip check/diff-check → **自动摘要与主调用的统一观测子步已实现并验证；全部认知分支、完整AI性能和全系统仍未完成** → 本节与六个相关文件同一commit，实际ID见Git。原v3及私有日志排除，不推送/建PR。
+
+完整goal继续active，未缩减v4范围。下一独立出口为全部受治理认知分支及实际图并发的观测验证，再推进性能模式AI负载/聚合报告与分位/系统Token吞吐。P0自然失租首因、Docker间歇故障深层原因、正式领域/真实供应商、RedisSearch副本、部署共同停写/保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3与E4仍待，相关权限不扩大。缓存justb4/jmeter:5.5已在前述实际验收可用，本步继续保留，无镜像删除/拉取或新容器。全项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计，不是交付日期承诺。
