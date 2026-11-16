@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from pathlib import Path
 import re
 import shutil
@@ -20,6 +21,7 @@ _IMAGE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@:+-]{0,254}$")
 _NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _ENV_KEY_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _VOLUME_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+LOGGER = logging.getLogger(__name__)
 
 
 class DockerUnavailableError(RuntimeError):
@@ -399,8 +401,14 @@ class DockerManagementService:
                 timeout=timeout,
             )
         except subprocess.TimeoutExpired as exc:
+            LOGGER.warning("docker_command_failed", extra={"error_type": "DockerCommandError",
+                "docker_operation": args[0] if args else None, "docker_failure_reason": "timeout",
+                "docker_exit_code": None, "docker_timeout_seconds": timeout})
             raise DockerCommandError(f"Docker command timed out after {timeout}s.") from exc
         if check and proc.returncode != 0:
+            LOGGER.warning("docker_command_failed", extra={"error_type": "DockerCommandError",
+                "docker_operation": args[0] if args else None, "docker_failure_reason": "nonzero_exit",
+                "docker_exit_code": proc.returncode, "docker_timeout_seconds": timeout})
             raise DockerCommandError(self._error_detail(proc), exit_code=proc.returncode)
         return proc
 

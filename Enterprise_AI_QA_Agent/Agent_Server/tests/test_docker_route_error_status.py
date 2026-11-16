@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 
 import httpx
@@ -14,6 +15,7 @@ from src.application.docker_management_service import (
     DockerUnavailableError,
 )
 from src.core.config import Settings
+from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
 
 
 @pytest.mark.asyncio
@@ -92,3 +94,45 @@ async def test_container_absence_query_never_uses_a_mutable_target(monkeypatch, 
     monkeypatch.setattr(docker_management_service.subprocess, "run", unexpected)
     with pytest.raises(ValueError, match="full container ID"):
         await DockerManagementService(Settings()).container_exists(target)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["timeout", "nonzero", "probe_nonzero"])
+async def test_docker_inventory_failure_has_safe_diagnostics(monkeypatch, caplog, failure):
+    # The live JMeter cleanup failed before claim in inventory, but its CLI only
+    # exposed DockerCommandError. Distinguish these causes without logging raw IO.
+    calls = []
+    private = "private-docker-command-output"
+    monkeypatch.setattr(docker_management_service.shutil, "which", lambda _: "docker-test")
+    def run(args, **kwargs):
+        calls.append((args, kwargs))
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(args, kwargs["timeout"], output=private, stderr=private)
+        return subprocess.CompletedProcess(args, 23, private, private)
+    monkeypatch.setattr(docker_management_service.subprocess, "run", run)
+    service = DockerManagementService(Settings())
+    args = ["ps", "-a", "--no-trunc", "--format", "{{json .}}"]
+    if failure == "probe_nonzero":
+        assert (await service._run(args, timeout=30, check=False)).returncode == 23
+    else:
+        with pytest.raises(DockerCommandError) as caught:
+            await service.list_containers()
+        assert caught.value.exit_code == (None if failure == "timeout" else 23)
+    assert len(calls) == 1 and calls[0][0] == ["docker-test", *args]
+    assert calls[0][1]["timeout"] == 30 and calls[0][1]["capture_output"] is True
+    records = [record for record in caplog.records if record.getMessage() == "docker_command_failed"]
+    if failure == "probe_nonzero":
+        assert not records  # A caller's explicit probe retains its existing semantics.
+        return
+    assert len(records) == 1
+    record = records[0]
+    ContextFilter().filter(record)
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
+    diagnostics = json.loads(rendered.split(" diagnostics=", 1)[1])
+    assert diagnostics["docker_operation"] == "ps"
+    assert diagnostics["docker_failure_reason"] == ("timeout" if failure == "timeout" else "nonzero_exit")
+    assert diagnostics["docker_exit_code"] == (None if failure == "timeout" else 23)
+    assert diagnostics["docker_timeout_seconds"] == 30
+    assert diagnostics["error_type"] == "DockerCommandError"
+    assert private not in rendered and private not in caplog.text
+    assert "{{json .}}" not in rendered and not record.exc_info

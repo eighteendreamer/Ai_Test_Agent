@@ -60,6 +60,7 @@ DIAGNOSTIC_FIELDS = (
     "filesystem_boundary",
     "streaming_enabled",
     "archive_sha256", "size_bytes", "object_count", "created_count", "existing_count", "status_code",
+    "docker_operation", "docker_failure_reason", "docker_exit_code", "docker_timeout_seconds",
 )
 
 

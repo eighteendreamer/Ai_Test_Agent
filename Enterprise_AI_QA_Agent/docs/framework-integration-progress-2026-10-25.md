@@ -19858,3 +19858,32 @@ $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
 证据在私有 `.codex-logs/p4-owned-measurement-reconciliation/db8|db9/`。首次导出SQL RowMapping时被default=str序列化为字符串，导致独立JSON复核AttributeError；原导出保留，后续只用AST读取其中完整SQL `original` 字典（无eval），生成 `validated-original-receipts.json` 并重新校验全部result_commit哈希，实际通过。没有再次消费投递或篡改原回执。临时PG按原fixture边界销毁，原失败日志/JUnit不改写；备份原件含lease token，全部私有、不提交。
 
 映射：v4 A3／E、§10.1、§11 → §474 → 既有allocation/cleanup CLI与私有一次性核对脚本 → 14份真实单次completed回执、原件哈希、配额/PEL/lag归零及物理资源审计 → **本轮两个fixture遗留已结清；历史失败、DockerCommandError首因、P0自然失租、业务备份恢复与E4仍保留** → 本节单独commit，实际ID以Git为准。
+
+## 475. A3／E、v4 §10.1、§11：Docker inventory 失败分类诊断的 TDD 修复（2026-11-16）
+
+承接§474提交 `7253ad0f`。审阅§472真实失败 `public-http-cleanup-1.stdout`：只记录 `resource_cleanup_failed error_type=DockerCommandError`，不能判断Docker CLI超时还是非零退出。沿 `run_resource_cleanup_worker → ResourceCleanupWorker.run_once → DockerResourceCleanup.reconcile → DockerManagementService.list_containers/_run` 查证，两条分支在唯一命令边界已知具体原因，但上层CLI按隐私边界只输出类型。根因是底层未记录安全的结构化分类，非cleanup重试/调度能力缺失。
+
+参考位置 → 问题 → 采用方式：本项目 `DockerManagementService._run` 的 TimeoutExpired/returncode 分支和 `ContextFormatter.DIAGNOSTIC_FIELDS` 白名单 → 异常类型相同导致现场无法分类 → 在原分支各增加同一 `docker_command_failed` 事件，记录operation、failure_reason、exit_code、timeout_seconds及error_type，并同步日志白名单。不输出完整args、stdout/stderr、异常堆栈或原始错误文本；不改异常类型/退出码、check=False探针、重试规则或任何恢复权限。
+
+TDD及实际验证（均使用Agent解释器、在Agent_Server执行）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_docker_route_error_status.py::test_docker_inventory_failure_has_safe_diagnostics -q -rs --tb=short --basetemp=.codex-logs/p4-docker-diagnostics-red --junitxml=.codex-logs/p4-docker-diagnostics-red.xml
+# 2 failed、1 passed／0.91秒；超时和非零退出准确失败于分类事件缺失
+
+# 相同定向命令，修复后新隔离根 p4-docker-diagnostics-green：
+# 3 passed／0.77秒；无failure/error/skip/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_docker_route_error_status.py tests/test_resource_cleanup_entrypoint.py tests/test_resource_cleanup_worker.py tests/test_performance_runner.py tests/test_agent_task_monitor.py -q -rs --tb=short --basetemp=.codex-logs/p4-docker-diagnostics-consumers --junitxml=.codex-logs/p4-docker-diagnostics-consumers.xml
+# 123 passed、18 skipped／10.75秒；18项均因未设置PG live门，不能计为通过
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+# 同5模块完整复跑，隔离根/JUnit为 p4-docker-diagnostics-consumers-live：
+# 141 passed／14.52秒；无failure/error/skip/deselect
+```
+
+新测试沿真实inventory函数调用，仅用subprocess替身分别注入超时/exit23，确认一次调用、原异常保留、渲染分类字段完整且不泄露原始输出；check=False非零探针仍原样返回。另以真实Docker CLI仅查询自有关闭loopback端口，实测exit1，日志明确 `docker_operation=ps, docker_failure_reason=nonzero_exit, docker_exit_code=1`；未创建容器/拉取镜像/调用外部服务。私有证据 `.codex-logs/p4-docker-diagnostics-real-cli/{inventory.stderr,result.json}`。该受控CLI负例不证明§472历史偶发错误的首因。
+
+`compileall -q src tests` 与 `pip check` 实际exit0，后者No broken requirements found；diff检查通过。变更仅Docker命令日志、统一渲染白名单、对应测试与本节。P0自然失租、默认JMeter5.6.3、完整E3/F/E4及供应商验收仍待。
+
+映射：v4 A3／E、§10.1、§11 → §475 → `docker_management_service.py`、`log_format.py`、`test_docker_route_error_status.py` → 2红/1绿→3绿、141消费者绿、真实CLI分类负例 → **诊断缺口已修复且验证；历史偶发Docker失败首因未关闭** → 本节与代码/测试同一commit，实际ID以Git为准。
