@@ -19,6 +19,8 @@ from langchain_core.messages import messages_to_dict
 from pydantic import TypeAdapter
 
 from src.application.models.framework_model_call_policy import canonical_model_input
+from src.application.model_clients.http_observation import current_provider_call_observation
+from src.application.models.framework_stream_observation import graph_stream_performance
 from src.schemas.framework_model_call import FrameworkModelObject, FrameworkModelEvidenceUpload, model_evidence_prefix
 
 
@@ -45,8 +47,10 @@ class FrameworkModelEvidence:
         return await self._store(owner, intent, envelope, "request")
 
     async def store_response(self, owner, intent, result, *, response_kind: str) -> FrameworkModelObject:
+        performance = None
         if response_kind == "langchain_messages":
             messages = result.result if hasattr(result, "result") else [result]
+            performance = graph_stream_performance(current_provider_call_observation(), intent, messages)
             data = {"messages": messages_to_dict(messages),
                 "structured_response": getattr(result, "structured_response", None)}
             serializer = {"name": "langchain.messages_to_dict", "version": version("langchain-core")}
@@ -62,6 +66,13 @@ class FrameworkModelEvidence:
             "attempt_id": intent.attempt_id, "logical_call_id": intent.logical_call_id,
             "request_sha256": intent.request_sha256, "serializer": serializer,
             "data": TypeAdapter(Any).dump_python(data, mode="json")}
+        if performance is not None:
+            payload["observations"] = {"authoritative": False, "stream_performance_v1": performance}
+            logger.info("framework_model_stream_performance_observed", extra={"binding_id": owner.binding.binding_id,
+                "model_attempt_id": intent.attempt_id, "transport": intent.transport,
+                "ttft_ms": performance["ttft_ms"], "response_total_ms": performance["response_total_ms"],
+                "output_tokens_per_second": performance["output_tokens_per_second"],
+                "performance_limitation_count": len(performance["limitations"])})
         return await self._store(owner, intent, canonical_model_input(payload), "response")
 
     async def store_wire(self, owner, intent, observation):

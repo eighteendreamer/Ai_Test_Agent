@@ -4,10 +4,12 @@ from __future__ import annotations
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.structured_output import AutoStrategy, ProviderStrategy, ToolStrategy
 from langchain_core.utils.function_calling import convert_to_openai_tool
+from langchain_core.runnables.config import merge_configs
 
 from src.application.model_clients.http_observation import (
-    current_provider_call_observation, create_observed_http_client, observe_provider_call,
+    create_observed_http_client, observe_provider_call,
 )
+from src.application.models.framework_stream_observation import FrameworkStreamObservationCallbacks
 
 
 class FrameworkModelCallMiddleware(AgentMiddleware):
@@ -31,16 +33,13 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                     {"name": spec.name, "description": spec.description, "schema": spec.json_schema}
                     for spec in normalized.schema_specs]}
         execution_info = request.runtime.execution_info
-        active = current_provider_call_observation()
-        context = (None if active is not None else
-            observe_provider_call(f"graph:{self._owner.task_id}:{execution_info.checkpoint_ns}", self._model_key))
-        if context is None:
-            return await self._policy.invoke(owner=self._owner, model=request.model, model_key=self._model_key,
-                execution_info=execution_info, branch_name=self._branch_name,
-                purpose="subagent" if self._branch_name is not None else "agent", messages=messages,
-                tools=[convert_to_openai_tool(tool) for tool in request.tools], options=options,
-                send=lambda: handler(request))
-        with context:
+        # A parent observer can describe a different physical request. Bind one
+        # fresh observer per graph call; the policy still owns send permission.
+        with observe_provider_call(f"graph:{self._owner.task_id}:{execution_info.checkpoint_ns}",
+                self._policy.model_transport(self._model_key)) as observation:
+            callbacks = merge_configs({"callbacks": request.model.callbacks},
+                {"callbacks": [FrameworkStreamObservationCallbacks(observation)]})["callbacks"]
+            request = request.override(model=request.model.model_copy(update={"callbacks": callbacks}))
             http_client = create_observed_http_client()
             try:
                 # ChatOpenAI is the only pinned graph model with an official

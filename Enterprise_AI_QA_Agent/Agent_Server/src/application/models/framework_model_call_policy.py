@@ -100,6 +100,13 @@ class FrameworkModelCallPolicy:
         self._model_config_resolver = model_config_resolver
         self._evidence = evidence
 
+    def model_transport(self, model_key: str) -> str:
+        """Use the same configured protocol for the physical observer and intent."""
+        config = self._model_config_resolver(model_key)
+        if config is None:
+            raise ValueError("Governed model configuration is unavailable")
+        return config.transport
+
     @asynccontextmanager
     async def execution_scope(self, owner, *, before_execution: bool = False):
         """Bound initial/resume/continue by the same admitted wall-clock limit.

@@ -86,3 +86,42 @@ def test_terminated_but_truncated_response_has_no_completed_rate():
         terminal_received=True, completion_status="truncated")
     assert result["output_tokens_per_second"] is None and "response_not_complete" in result["limitations"]
     assert "response_duration_unavailable" in result["limitations"]
+
+
+@pytest.mark.asyncio
+async def test_graph_callbacks_capture_their_own_observer_and_only_native_text():
+    import asyncio
+    from langchain_core.messages import AIMessageChunk
+    from langchain_core.outputs import ChatGenerationChunk
+    from src.application.model_clients.http_observation import ProviderCallObservation, observe_provider_call
+    from src.application.models.framework_stream_observation import FrameworkStreamObservationCallbacks
+    one = ProviderCallObservation("one", "openai_chat_completions")
+    two = ProviderCallObservation("two", "openai_chat_completions")
+    one.stream_performance.request_started(); two.stream_performance.request_started()
+    first, second = FrameworkStreamObservationCallbacks(one), FrameworkStreamObservationCallbacks(two)
+    reasoning = ChatGenerationChunk(message=AIMessageChunk(content=[{"type":"thinking", "thinking":"private"}]))
+    tool = ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=[{
+        "name":"tool", "args":"private argument", "id":"tool-call", "index":0}]))
+    with observe_provider_call("unrelated", "openai_chat_completions") as parent:
+        await asyncio.gather(first.on_llm_new_token("private reasoning", chunk=reasoning),
+            second.on_llm_new_token("private argument", chunk=tool))
+        await asyncio.gather(first.on_llm_new_token("first", chunk=ChatGenerationChunk(message=AIMessageChunk(content="first"))),
+            second.on_llm_new_token("second", chunk=ChatGenerationChunk(message=AIMessageChunk(content="second"))))
+        assert parent.graph_stream_observed is False
+    assert one.graph_stream_observed and two.graph_stream_observed
+    for observation in (one, two):
+        measured = observation.stream_performance.snapshot(transport="openai_chat_completions", usage={},
+            terminal_received=False, completion_status="unknown")
+        assert measured["text_delta_count"] == 1 and measured["ttft_ms"] is not None
+
+
+def test_graph_fake_model_without_physical_request_does_not_get_performance_evidence():
+    from types import SimpleNamespace
+    from langchain_core.messages import AIMessage
+    from src.application.model_clients.http_observation import ProviderCallObservation
+    from src.application.models.framework_stream_observation import graph_stream_performance
+    observed = ProviderCallObservation("fixture", "openai_chat_completions")
+    observed.graph_stream_observed = True
+    result = graph_stream_performance(observed, SimpleNamespace(transport="openai_chat_completions"),
+        [AIMessage(content="fixture", response_metadata={"finish_reason":"stop"})])
+    assert result is None, "A fake model callback without an HTTP attempt is not a measured provider stream"

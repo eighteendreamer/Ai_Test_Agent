@@ -20089,3 +20089,50 @@ $env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
 映射：v4 E／§11、§12.2 → §480 → 共享stream观测、HTTP/DTO入口、native usage存在性窄适配、日志白名单、3测试与合同 → 初始真实红/usage默认0真实红、最终43绿/121绿/157绿、真实原件恢复不重发 → **DTO流式客户端时间/原生输出速率及持久原件恢复子步已实现并验证；AI完整性能阶段仍未完成** → 本节与上述相关代码/测试/合同/白名单同一commit，实际ID以Git为准。
 
 整体goal active。P0原三秒自然失租首因、Docker间歇非零/超时深层原因、完整native图事件时序采集、性能模式AI负载/聚合报告/TTFT分位与系统Token吞吐、真实供应商/目标容量、默认JMeter5.6.3独立兼容、逐模式完整E3与E4仍待。下一步应沿既有图模型事件和原结果/报告消费规则接入同一观测，避免新建外层调用循环或把DTO已接入当全系统完成。总余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
+
+## 481. E／v4 §11、§12.2：原生图Chat逐调用流式观测及原消息不变验证（2026-11-16）
+
+承接§480提交 `5ac7bcd87`，起点Git仅原v3草稿和私有日志。先核v4/最新记录，读取原graph middleware/policy、SDK证据envelope、root text callback和固定SDK源码。上一轮已完成DTO，不能将其回调等同于全部native图事件。选择可独立验收子步：Chat Completions原生图每个模型call的HTTP/文本时间、原生usage和原response证据。其它三个图协议的原生计数/终态、摘要/全认知分支及系统级图并发仍保留，未缩减v4总体范围。
+
+### 依据、红测与采用方式
+
+参考位置 → 问题 → 采用方式：原 `FrameworkModelCallMiddleware` 已连接原模型policy和HTTP observer，但会复用父observer，且新建observer错误地以model_key充当transport；`runtime_adapter.SubagentAuditCallbacks` 已使用官方inline callback和 `chunk.message.text`；§480已证明原生usage存在性、时间/速率口径和无HTTP时不能造指标 → 原图没有逐call性能证据、父请求可能混入统计 → 每个graph call独立绑定observer，传输读取同一policy配置源，原配置指纹/预算/send权仍由invoke验证。用固定LangChain `merge_configs` 合并原callbacks与一个inline只读callback，仅记录所捕获observer的原生文本chunk，不stringify reasoning或工具参数，不新增模型循环/调度。
+
+原始真实PG/Redis/RustFS+官方graph/SDK+loopback HTTP六参数 **5 failed、1 passed／25.43秒**：complete、缺output、显式0、缺终态和tool-only后继call均准确失败于独立观测字段缺失；nonstream兼容通过。没有改messages断言或模拟供应商代替SDK。
+
+实现后同六项 **6 passed／19.87秒**。追加并发callback/原生text过滤单测、原DTO各路径/持久化回归，**50 passed／50.34秒**。再补无物理HTTP的fake graph反例 **1 failed／3.89秒**，证明首实现会为纯本地callback产生unknown性能字典；按§480相同无HTTP规则只对真实请求记录，最终完整集合 **51 passed／47.88秒**。原红测与中间结果分别保留，不以最终绿覆盖。
+
+新 `framework_stream_observation.py` 复用原 `StreamPerformanceObservation.snapshot`，当前只为实际HTTP+原生stream chunk+单一Chat AI响应生成观测。工具call无文本不造TTFT，后继模型独立计时；缺usage/终态不计完成速率；非流式、无HTTP替身、多message或未验图协议不补造该字段。没有修改官方AIMessage、usage标准化、tool调用或原恢复状态。
+
+观测沿既有 `FrameworkModelEvidence.store_response` 写入原SDK应用envelope的可选 `observations={authoritative:false, stream_performance_v1:...}`，不写 `data.messages`、图state、checkpoint或正式native终态。原serializer/data/身份及decoder保持原合同，观测受原对象SHA约束，读取只用原PG选中的response和原evidence reader；无新DB schema、API参数或恢复权限。图日志使用既有安全字段白名单。合同 `docs/model-stream-performance-contract.md` 同步区分DTO与图附带观测及未完出口。
+
+### 实际验证命令与证据范围
+
+Agent_Server内Agent解释器；真实本地PG/Redis DB2/RustFS，供应商为自有合成HTTP/SSE。无外部/付费模型或新服务，不拉取镜像，不关用户应用。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_framework_stream_performance.py -q -rs --tb=short --basetemp=.codex-logs/p4-graph-stream-performance-final --junitxml=.codex-logs/p4-graph-stream-performance-final.xml
+# 51 passed／47.88秒；无failure/error/skip/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_model_policy.py tests/test_framework_model_evidence.py tests/test_framework_model_evidence_cancellation.py tests/test_framework_model_uploads.py tests/test_framework_assistant_stream.py tests/test_framework_model_dto.py tests/test_framework_model_result_import.py -q -rs --tb=short --basetemp=.codex-logs/p4-graph-stream-performance-consumers --junitxml=.codex-logs/p4-graph-stream-performance-consumers.xml
+# 243 passed／358.67秒；无failure/error/skip/deselect
+
+$env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p4-graph-stream-native-contract --junitxml=.codex-logs/p4-graph-stream-native-contract.xml
+# 1 passed／44.41秒；无failure/error/skip/deselect
+```
+
+新graph测试在独立父observer内执行真实图，验证每个graph物理请求为1、父count仍0；独立RustFS原件中五种单call的 `data.messages` 与实际 `result.framework_messages` 的AI原件逐字段相等，native messages中无性能字段。四份流式观测分别为完整、缺output、显式0和缺终态；非流式省略。原生output速率严格匹配原计数/总时长公式。工具专属call与后续正文call有两份独立envelope/intent，前者TTFT=null、text_delta_count=0，后者计数只对应实际root正文。关闭saver后再读原response原件不新增HTTP、不改账本。实际对象按本次immutable upload intent精确删除，不触及共享对象。
+
+并发callback单测在一个无关父ContextVar中同时驱动两个捕获observer，验证reasoning/工具参数不计正文、各自仅一次真实text回调；此为callback隔离单测，不替代完整多图/子代理并发E3。243消费者涵盖四官方协议graph/DTO、root流式/子分支排除、预算/指纹/缓存、response证据取消尾段、对象/账本不确定性与原件恢复；其它图协议在本步只是兼容性回归，不冒称已具备性能观测。审批强杀1绿是因本轮graph observer变更而运行的严格messages/native兼容回归，不证明历史自然三秒失租首因。
+
+最终 `compileall -q src tests`、`pip check`实际exit0，No broken requirements found；diff-check通过，未运行全前端/全后端或真实供应商。提交范围为observer/policy/middleware/response evidence、独立callback/观测helper、两个测试、合同/进度及白名单；原v3和私有日志排除。
+
+映射：v4 E／§11、§12.2 → §481 → 每call graph observer、官方text callback与原应用response附带观测 → 真实5红1绿、无HTTP反例红、最终51绿/243绿/严格native1绿、真实原件完全消息核对 → **原生图Chat逐调用观测及不改变native消息子步已验证；完整AI性能阶段仍未完成** → 本节与相关源码/测试/合同同一commit，实际ID以Git为准。
+
+完整goal active。P0自然失租首因、Docker间歇故障深层原因、其它三个图传输原生观测、摘要/全认知分支、性能模式AI负载/聚合报告/分位与系统Token吞吐、真实供应商/容量、默认JMeter5.6.3独立兼容、逐模式完整E3和E4继续待；不扩大P0依赖的终态权限。下一子步继续其它图协议及其原生计数/终态边界。全项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
