@@ -47,7 +47,7 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
     redis_url = (os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL") or "").strip()
     assert redis_url, "Set QA_ISOLATED_RUNTIME_REDIS_URL to an isolated test Redis database"
     redis = Redis.from_url(redis_url, decode_responses=True)
-    baseline_keys = sorted(str(key) async for key in redis.scan_iter(count=100))
+    baseline_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
     assert not baseline_keys, f"isolated Redis database must start empty: {baseline_keys}"
     write_json(evidence / "redis-before.json", {"dbsize": len(baseline_keys), "keys": baseline_keys})
     body = ({"flag": False, "count": 0, "nullable": None, "nested": ["中文😀", {"literal": "${1+1}"}]}
@@ -197,9 +197,13 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
                         "verdict": record.output["verdict"], "terminal_replay_requests": len(events) - before,
                         "api_restart_readback": True, "model_calls": 0, "injected_plan": False})
                 finally:
-                    worker = processes.start("public-http-cleanup", "-m", "src.cli.run_resource_cleanup_worker",
-                        "--once", "--worker-id", "public-http-cleanup")
-                    assert await processes.wait(worker) == 0
+                    for cleanup_index in range(len(executions)):
+                        worker = processes.start(
+                            f"public-http-cleanup-{cleanup_index}",
+                            "-m", "src.cli.run_resource_cleanup_worker",
+                            "--once", "--worker-id", f"public-http-cleanup-{cleanup_index}",
+                        )
+                        assert await processes.wait(worker) == 0
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
                         cur.execute(f"SELECT * FROM {settings.database.postgres_resource_cleanup_table}")
                         receipts = [dict(row) for row in cur.fetchall()]
@@ -221,11 +225,11 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
             if path.suffix in {".stdout", ".stderr"} or path.name == "postgres-finally.json":
                 shutil.copyfile(path, evidence / path.name)
         try:
-            after_keys = sorted(str(key) async for key in redis.scan_iter(count=100))
+            after_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
             created_keys = sorted(set(after_keys) - set(baseline_keys))
             if created_keys:
                 await redis.delete(*created_keys)
-            final_keys = sorted(str(key) async for key in redis.scan_iter(count=100))
+            final_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
             cleanup = {"created_keys": created_keys, "remaining_keys": final_keys,
                 "baseline_keys": baseline_keys, "restored": final_keys == baseline_keys}
             write_json(evidence / "redis-cleanup.json", cleanup)

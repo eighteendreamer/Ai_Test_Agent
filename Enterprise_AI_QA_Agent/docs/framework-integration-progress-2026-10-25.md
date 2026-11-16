@@ -19754,3 +19754,45 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 证据覆盖真实 Chromium lifecycle、MCP command/navigation/profile、PG/Redis browser lease、close supervision 和 Windows process-scope consumer；修复后全部使用原深路径通过。真实外部网站、跨主机部署、保留期和 E4 仍待。
 
 映射：v4 P4 UI／A3、§10.1、§11、§12.2 → §471 → `python_playwright_cli.py`、`test_python_playwright_lifecycle.py` 与 4 组真实浏览器回归 → 首轮真实3红/8绿，修复后1+13+11+32+8全绿、无 skip/deselect/error → **Windows 深 artifact 路径下的真实浏览器生命周期与租约当前 HEAD 已修复并复验通过，部署级浏览器验收仍待** → 待提交。
+
+## 472. E／P4 performance、A3、v4 §10.1、§11、§12.2：公共 HTTP live 脚手架修复与真实 k6/JMeter 验收（2026-11-16）
+
+承接§471与用户明确回复“允许启动临时 loopback 性能容器”。Docker Desktop 实测29.3.1，缓存 k6 镜像 `sha256:5221b620a4f874faff6e32ba597aa667c058391fe4898b1c6f6377f062c6cdec` 和 `justb4/jmeter:5.5`；后者以 `docker run --rm --pull=never --entrypoint jmeter justb4/jmeter:5.5 --version` 实测5.5。只测试自有 HTTP receiver、隔离 PostgreSQL/MySQL/RustFS、显式空 Redis 逻辑库；无模型/外部目标调用、无镜像拉取、无生产路由变更。
+
+### 真实失败与根因区分
+
+- 首轮完整4参数 **4 failed／6.82秒**，全部在 `sorted(async_generator)` 准备处 TypeError；没有进入容器执行。将3处扫描统一改为先异步 list comprehension 收集再排序，保留原空库与恢复基线断言。
+- 修正后DB2完整组 **4 failed／7.00秒**，均为既有39个key触发空库前置拒绝；未删除/清空DB2。只读DBSIZE确认DB4/5/7当时为空，后续分别使用这些空库。
+- DB4完整组 **4 failed／128.36秒**：k6两项已完成smoke/load/报告与API重启读回，但测试仅启动一次 `--once` cleanup Worker，2次执行只消费1条回执；JMeter两项在镜像探针拒绝，默认 `alpine/jmeter:5.6.3` 不在缓存。
+- 参考位置 → 问题 → 采用方式：`run_resource_cleanup_worker._run(once=True)` 与 `RedisTaskWorker.from_settings/run_once` 是一次有界消费（默认batch_size=1）→ 测试错误假定一次调用排空两个allocation → 按实际executions数量启动独立有界cleanup sweep，仍要求退出码0、回执数等于执行数且全为completed。不修改生产调度、回执或cleanup权限。
+- 仅覆盖 `JMETER_DOCKER_IMAGE` 的两项复跑 **2 failed、2 deselected／42.43秒**，原因是已配置目录key优先；现有 `ImageResolver.resolve_by_key` 命中目录中的5.6.3。改为测试进程同时指定不命中目录的显式key和缓存镜像，走原有配置fallback，不改目录或默认版本。
+- 缓存5.5的JMeter组 **1 passed、1 failed、2 deselected／150.52秒**；JSON通过，text完成所有业务/重启断言后，第二个cleanup CLI在领取delivery前报 `DockerCommandError`。日志仅保留类型，无法区分Docker CLI超时/非零退出；不声称已确定或修复首因。原日志/JUnit保留于 `.codex-logs/p4-public-http-jmeter-cached.*`。
+
+### 当前源码实际验证
+
+共同环境：`RUN_LIVE_PERF_PUBLIC_HTTP=1`、`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`RUN_LIVE_RUSTFS_TESTS=1`、`QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000`。
+
+```powershell
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/5'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/5'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_public_http_live.py -k k6 -q -rs --tb=short --basetemp=.codex-logs/p4-performance-public-http-k6-fixed
+# 2 passed、2 deselected／92.02秒；无 error/skip
+
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/7'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/7'
+$env:ORCHESTRATION__JMETER_DOCKER_IMAGE_KEY='local_cached_jmeter'
+$env:ORCHESTRATION__JMETER_DOCKER_IMAGE='justb4/jmeter:5.5'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_public_http_live.py -k jmeter -q -rs --tb=short --basetemp=.codex-logs/p4-public-http-jmeter-cached --junitxml=.codex-logs/p4-public-http-jmeter-cached.xml
+# 1 passed、1 failed、2 deselected／150.52秒；原失败保留
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_performance_public_http_live.py::test_public_tool_preserves_http_request_and_restart[text-jmeter]' -q -rs --tb=short --basetemp=.codex-logs/p4-public-http-jmeter-text-recheck --junitxml=.codex-logs/p4-public-http-jmeter-text-recheck.xml
+# 1 passed／92.43秒；无 failure/error/skip/deselect；不以此改写上一组失败
+```
+
+有效4参数分别通过，非一次全组绿色。独立读取facts/receiver/cleanup原件：k6 JSON与text各88次请求（3 smoke+85 load）；JMeter JSON为58次（3+55），text定向复验为56次（3+53）。每项2个实际container ID与2份completed回执精确集合相等、原件SHA/字节检查通过、PG指标一致、API重启可读、终态重放新增请求0。每项Redis恢复空基线，Docker只读检查没有本次managed容器残留；原失败的部分回执事实不补写。
+
+受影响消费者命令 `python -m pytest tests/test_performance_request_forwarding.py tests/test_performance_runner.py tests/test_resource_cleanup_entrypoint.py tests/test_image_catalog.py -q -rs --tb=short --basetemp=.codex-logs/p4-public-http-consumers`（同一Agent解释器）实际 **55 passed／7.58秒，无failure/error/skip/deselect**；`compileall -q src tests`、`pip check`（No broken requirements found）与 `git diff --check` 实际exit0。
+
+本节仅修复测试脚手架，不改产品源码/依赖/schema。默认JMeter5.6.3仍待对应缓存镜像；5.5结果只证明该版本兼容性。偶发cleanup inventory错误首因、P0三秒自然失租、真实业务性能容量/AI流式指标、供应商、全模式E3及E4仍未完成。
+
+映射：v4 E／P4 performance、A3、§10.1、§11、§12.2 → §472 → `test_performance_public_http_live.py` → 原始脚手架红测、2个k6绿、JMeter JSON绿与text定向绿，原DockerCommandError保留 → **真实公共HTTP方法/headers/body、smoke/load、持久原件、API重启与cleanup消费当前源码已有四参数证据；非完整性能/E3验收** → 本节与测试修复同一commit，实际ID以Git及交付为准。
