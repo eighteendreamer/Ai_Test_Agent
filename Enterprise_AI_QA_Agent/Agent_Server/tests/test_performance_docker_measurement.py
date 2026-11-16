@@ -1,6 +1,7 @@
 """Actual cached k6 image, managed HTTP target and original summary evidence."""
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
 import json
 import os
@@ -22,6 +23,7 @@ from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
 from src.runtime.docker_resource_manager import DockerResourceManager
+from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
 
@@ -156,6 +158,38 @@ async def test_actual_k6_measurements_thresholds_missing_and_postgres(tmp_path):
                             container_id = record["stdout"].strip()
                             code, existing, stderr = await docker._command(["ps", "--all", "--no-trunc", "--filter", "id=" + container_id, "--format", "{{.ID}}"], timeout=20)
                             assert code == 0 and not existing.strip(), stderr
+                    manager = RedisResourceLeaseManager(settings.database.redis_url)
+                    try:
+                        await manager.connect()
+                        created_ids = {record["stdout"].strip() for record in commands
+                            if record["args"][0] == "create" and record["exit_code"] == 0}
+                        cleanup_worker = processes.start("perf-measurement-cleanup", "-m",
+                            "src.cli.run_resource_cleanup_worker", "--worker-id", "perf-measurement-cleanup")
+                        deadline = asyncio.get_running_loop().time() + 60
+                        receipts = []
+                        while asyncio.get_running_loop().time() < deadline:
+                            assert cleanup_worker.poll() is None, "Cleanup worker exited before committing all receipts"
+                            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                cur.execute("SELECT to_regclass(%s) AS existing",
+                                    (settings.database.postgres_resource_cleanup_table,))
+                                if cur.fetchone()["existing"]:
+                                    cur.execute(f"SELECT * FROM {settings.database.postgres_resource_cleanup_table}")
+                                    receipts = [dict(row) for row in cur.fetchall()]
+                            usage = await manager.usage_snapshot()
+                            if len(receipts) == len(created_ids) and all(
+                                    row["status"] == "completed" for row in receipts) and not usage:
+                                break
+                            await asyncio.sleep(.2)
+                        else:
+                            raise TimeoutError("Performance cleanup did not commit receipts and release quota within 60 seconds")
+                        await processes.stop(cleanup_worker)
+                        write_json(evidence / "cleanup-receipts.json", receipts)
+                        assert {row["record"]["external_resource_id"] for row in receipts} == created_ids
+                        write_json(evidence / "redis-usage-after.json", usage)
+                        assert not usage, "Performance cleanup receipts must release all owned quota before database teardown"
+                        assert not await manager.list_cleanup_pending()
+                    finally:
+                        await manager.close()
     finally:
         for path in tmp_path.iterdir():
             if path.suffix in {".stdout", ".stderr"} or path.name == "docker.json":

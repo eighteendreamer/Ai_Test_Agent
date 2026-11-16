@@ -19796,3 +19796,45 @@ $env:ORCHESTRATION__JMETER_DOCKER_IMAGE='justb4/jmeter:5.5'
 本节仅修复测试脚手架，不改产品源码/依赖/schema。默认JMeter5.6.3仍待对应缓存镜像；5.5结果只证明该版本兼容性。偶发cleanup inventory错误首因、P0三秒自然失租、真实业务性能容量/AI流式指标、供应商、全模式E3及E4仍未完成。
 
 映射：v4 E／P4 performance、A3、§10.1、§11、§12.2 → §472 → `test_performance_public_http_live.py` → 原始脚手架红测、2个k6绿、JMeter JSON绿与text定向绿，原DockerCommandError保留 → **真实公共HTTP方法/headers/body、smoke/load、持久原件、API重启与cleanup消费当前源码已有四参数证据；非完整性能/E3验收** → 本节与测试修复同一commit，实际ID以Git及交付为准。
+
+## 473. E／P4 performance、A3、v4 §10.1、§11、§12.2：真实 k6 六场景指标与清理回执闭环（2026-11-16）
+
+承接§472提交 `018ab7c5d`。在已授权缓存性能容器范围内，运行 `test_performance_docker_measurement.py`：固定本地 k6 image digest（与§472相同，实测 k6 v2.2.0 / commit 00a9a1b7f5）、缓存 http-echo、自有 Docker 网络目标、隔离 PostgreSQL/MySQL/RustFS、独立 API。未调用模型、真实供应商或外部业务目标，未拉取镜像或更改生产路由。
+
+### 发现的验收缺口与 TDD
+
+第一次原测试 **1 passed／50.82秒**，六种summary/report/PG指标均相等，7个容器均实际删除。但独立只读审计发现 Redis DB8 的cleanup stream仍有7条delivery，global/project/docker配额均为7。原测试只检查物理容器消失，没有在隔离数据库销毁前消费回执；因此该绿色只证明指标链，不证明A3清理闭环。
+
+先在原真实测试末尾增加配额归零断言，原空DB9运行 **1 failed／152.42秒**，准确失败于 `Performance cleanup receipts must release all owned quota before database teardown`，四类配额都仍为7，日志/JUnit为 `.codex-logs/p4-k6-cleanup-red.*`。未修改指标/阈值/原生资源身份断言。
+
+参考位置 → 问题 → 采用方式：既有 `test_performance_typed_response_live.py` 与 `test_performance_jmeter_dependencies_live.py` 使用正式连续cleanup Worker并有界等待原PG回执 → measurement fixture缺失消费者 → 在同一fixture的DB销毁前启动 `src.cli.run_resource_cleanup_worker`，等待最多60秒，要求回执数等于实际create数、全部completed、container ID集合精确相等、Redis usage为空且无pending cleanup，然后停止本次Worker。只修测试生命周期，不新增生产调度/恢复分支，不直接删配额，不补造回执。
+
+### 实际命令与最终证据
+
+共同环境为 `RUN_LIVE_DOCKER_PERF_MEASUREMENT=1`、`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`RUN_LIVE_RUSTFS_TESTS=1`、`QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000`；红测与绿测前分别只读确认DB9/DB11为空。
+
+```powershell
+# 原始窄验收，DB8：
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_docker_measurement.py -q -rs --tb=short --basetemp=.codex-logs/p4-k6-measurement-current --junitxml=.codex-logs/p4-k6-measurement-current.xml
+# 1 passed／50.82秒；其后发现cleanup未闭合，不扩大解释
+
+# 新断言红测，DB9：
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_docker_measurement.py -q -rs --tb=short --basetemp=.codex-logs/p4-k6-cleanup-red --junitxml=.codex-logs/p4-k6-cleanup-red.xml
+# 1 failed／152.42秒，配额均为7
+
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/11'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/11'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_docker_measurement.py -q -rs --tb=short --basetemp=.codex-logs/p4-k6-cleanup-green --junitxml=.codex-logs/p4-k6-cleanup-green.xml
+# 1 passed／142.00秒；无failure/error/skip/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_measurement_contract.py tests/test_performance_evidence_contract.py tests/test_performance_report_builder.py -q -rs --tb=short --basetemp=.codex-logs/p4-k6-measurement-consumers
+# 35 passed／16.92秒；无failure/error/skip/deselect
+```
+
+最终样本：default/smoke/open-ramp/closed-ramp分别为36/3/5/27个实际样本并判pass；missing为39个样本、P99为null、SLA未知、verdict=inconclusive；violating为39个样本、引擎failed/退出非0、阈值为false、verdict=fail。六种完整metrics均与各自PG行精确相等，P50/P95/P99/吞吐/错误率均保留实际值。7个原容器与7份completed回执ID集合相等；`redis-usage-after.json={}`、pending cleanup为空，Docker只读审计没有本次managed容器残留。
+
+失败的DB8/DB9各7份Redis待清理记录和配额事实仍保留，未flush、未删除、未伪造结算；它们来自本轮失败/窄验收fixture，原隔离PG数据库已由旧fixture销毁，完整allocation原件与Redis当前状态需在后续对账/测试残留处置中处理，不能用DB11绿色改写这两份失败现场。
+
+最终 `compileall -q src tests` 实际exit0，`pip check`输出No broken requirements found；提交前核对diff与暂存范围，只纳入本测试和本节，原v3草稿/私有日志排除。
+
+本步最高证明真实本地Runner/指标/存储/独立cleanup消费，不证明真实业务容量、AI流式TTFT/Token吞吐、默认JMeter5.6.3、真实供应商、P0首因、全模式E3或E4。映射：v4 E／P4 performance、A3、§10.1、§11、§12.2 → §473 → `test_performance_docker_measurement.py` → 原窄绿、1真实红、最终1绿/35消费者绿及精确资源审计 → **真实k6六场景与本次清理闭环已验证，历史失败残留和完整阶段仍待** → 本节与测试同一commit，实际ID以Git及交付为准。
