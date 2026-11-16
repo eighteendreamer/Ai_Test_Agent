@@ -19693,3 +19693,23 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 证据覆盖真实浏览器关闭、监督协程接管、原始 cleanup receipt、Redis lease 撤销和资源归零。该项不替代跨主机浏览器、生产保留策略、外部目标或 E4 部署验收。
 
 映射：v4 A3／P4 UI、§10.1、§11、§12.2 → §469 → `test_browser_close_supervision.py` → 1绿、无 skip/deselect/error → **真实浏览器 close supervision 当前 HEAD 复验通过，部署级资源清理仍待** → 待提交。
+
+## 470. A3／P4 UI、v4 §10.1、§11、§14.3：Windows 浏览器 process-scope lifecycle 回归（2026-11-16）
+
+承接§469。运行 Windows native Job、真实 Chromium、PostgreSQL/Redis DB2 的 browser process-scope lifecycle 集合，验证原生创建作用域意图、闭合事实、投影失败与取消后的 durable cleanup；使用短隔离根，不连接外部目标。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_browser_process_scope_lifecycle.py -q -rs --tb=short --basetemp='G:/p4bps'
+# 7 passed／9.34秒；无 failure、error、skip、deselect
+```
+
+证据覆盖 native scope intent 先于真实 driver、Windows Job/进程闭合、scope/closure identity 不可重绑、投影失败后原生闭合仍可对账、取消/迟到创建和资源清理回执。该集合不替代跨主机路径映射、生产保留期、在线 Runner 或 E4 部署恢复。
+
+映射：v4 A3／P4 UI、§10.1、§11、§14.3 → §470 → `test_browser_process_scope_lifecycle.py` → 7绿、无 skip/deselect/error → **Windows 浏览器 process-scope lifecycle 当前 HEAD 在真实环境复验通过，部署级清理与回滚仍待** → 待提交。
