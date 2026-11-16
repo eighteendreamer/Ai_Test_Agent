@@ -20743,3 +20743,58 @@ git diff --check
 映射：v4 E／§11、§12.2 → §491 → 原ai_stream_metrics／Parser／Metrics／Builder／Runtime／PerfRunner、真实fixture／新报告测试和全部工件消费方／合同 → 原件丢阶段红13／旧兼容绿1、实际缺报告红1、阶段跨样本身份红1、缓存布尔投影红1，修正后最终213绿／原件与API消费核对／静态检查 → **有限SDK逐级报告子步已验证，全系统goal继续active** → 本节与其余16个相关文件同一commit `【feat】将AI逐级测量接入统一性能报告`，实际ID以Git／交付为准。用户v3草稿、私有日志／审计脚本排除，不push／PR。
 
 下一独立出口继续独立进程Worker与原模型／ToolJob未知／返回前强杀对账，并补AI指标历史索引的SDK／负载身份、制品与能力路由及准确发布验收。AI SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4继续保留。完整范围未缩小，整体仍粗估 **4–8周有效开发／验收**，环境和授权等待另计，不是完成日期承诺。
+
+## 492. E／v4 §11、§12.2、H05／H10：AI原审批Worker独立进程强杀（2026-11-17）
+
+承接§491提交 `d9621d53f4025756e90f82ffabd4656bb7f22d78`。续接再次核对Git、v4和§52–54／§489–491；§54原messages Delta顺序根因已修复与P0自然短租约失效首因未证实仍分开记录。起点暂存区为空，仅用户v3草稿及私有日志；本步不覆盖它们，不重写历史。用户已经授权继续当前低内存环境诊断及本地临时loopback性能容器。本步复用当前运行服务，没有启停／删除／拉取任何镜像；缓存justb4/jmeter保持，默认5.6.3独立兼容仍保留。
+
+### 依据 → 缺口 → 采用方式
+
+- 原 `tests/controlled_case_approval_process_ports.py::approval_worker`／`test_controlled_case_approval_producer_process.py` → 已有真实独立审批Worker、kill gate和writer关闭后的原回执reader，但业务端口固定inspect_source替身，不能据此声称AI Runner跨进程验收 → 给原测试装配增加可选business_port，默认既有行为不变；新轻量CLI测试入口复用其完整Dispatcher／Executor／Runtime／monitor／ACK链，只注入原AI领域端口，不复制调度或恢复分支。
+- 原 `test_ai_stream_load_tool.py::tool_scope` 与 `business_bridge(table_names=...)` → 新进程必须借用已停车审批的原ToolJob／工件表，不能自行新建身份或在退出时删掉父进程原件 → 同样支持显式借用table_names，父fixture持有清理权；新测试检查正常退出及fixture异常后原Job仍在。SDK证据对象也只由父fixture清理；子进程只关闭连接。
+- 本地课程《Agent轨迹与协议鲁棒性》§04.5与原v4 §10证明权限表／H05／H10 → 模型完成、Runner内存结果和正式原子结算是不同事实 → 四协议分别在首个负载响应前、三次负载／真实Runner返回后但ToolJob观察前、正式settlement提交后Redis ACK前强杀。前两者不伪造工具终态／case结果，后者只读原checkpoint v13 settlement；完整PG／原生checkpoint事实hash、原评审版本、Token账与HTTP次数作oracle。首种保留invoking和Token预留，不谎称已分类unknown；只读reader不代表主动失租观察或对账准入。
+
+产品原调度／恢复代码不需要为测试另加if或fallback；变更限于测试端口／用例、既有白名单和合同。原SDK版本／依赖／公开schema／数据库DDL／生产main均不改，不启用生产AI入口或付费供应商。自有loopback回复／规划与模型配置解析受控，图／SDK、PG／Redis／MySQL目录／RustFS及领域Runner实际执行；新子进程由Agent解释器启动，stdout和stderr分别完整保存。不是生产main／CLI部署验收。
+
+### TDD与真实失败
+
+1. `.codex-logs/p4-ai-process-red`：**1 failed／27.89秒**。子进程在旧fixture的顶层test_case_planning导入失败；测试入口补与pytest相同的测试目录导入根。这是测试脚手架问题，未冒称产品缺陷。
+2. `.codex-logs/p4-ai-process-route-red`：**1 failed／27.02秒**。真实独立Worker已交付审批决定，但旧inspect_source业务bridge不能消费AI冻结面，原图明确抛FrameworkApprovalRecoveryRequired并defer，没有伪造成功。为原测试装配注入同一个AI端口后继续，不放松原schema／治理。
+3. `.codex-logs/p4-ai-process-port`：**1 failed／49.88秒**。实际三次SDK负载／两次图调用与正式settlement已完成，新测试却把通用task.result_payload当成正式回执。查证原ControlledCaseSettlements._material后，改为要求通用payload仍None、原checkpoint_version=13及settlement task／物理attempt／result精确对应，不为迎合测试改产品或伪造payload。
+
+四协议／两个窗口的初步集合及后续第三窗口／原件／借用归属断言，最终当前源码结果另在本节下文追加；以上失败原始日志／JUnit和子进程输出全部保留，不沿用§491绿色代表本轮。
+
+4. `.codex-logs/p4-ai-process-four`：四协议×在途／结算后ACK前初步集合 **8 passed／424.99秒**，failure／error／skip均0。随后新增第三窗口、借用归属、原请求／Token预留／消息全字段及工件／审批／决定／outbox原行hash断言；8绿早于这些最终测试源码，不当作最终验收结果。
+
+### 当前源码验证命令
+
+```powershell
+# Agent_Server；只用既有本地隔离服务／自有HTTP，新Agent解释器
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_case_process.py tests/test_ai_stream_load_tool.py tests/test_ai_stream_stage_report_live.py tests/test_ai_stream_case_worker.py tests/test_ai_stream_controlled_case.py 'tests/test_controlled_case_approval_producer_process.py::test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking[before_redis_ack-pending_formal0]' 'tests/test_controlled_case_approval_producer_process.py::test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking[after_claim-pending_formal1]' tests/test_controlled_case_approval_wait_process.py::test_borrowed_process_tables_survive_bridge_return_or_failure -q -x -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-process-final --junitxml=.codex-logs/p4-ai-process-final.xml *> .codex-logs/p4-ai-process-final.log
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+```
+
+compileall_exit=0、pip_check_exit=0，No broken requirements found；diff-check通过。ruff／mypy仍未安装，未安装新依赖，不称lint／类型检查已过。完整当前集合结果及只读证据核对在结束后追加。
+
+### 最终结果、证据范围与剩余出口
+
+`.codex-logs/p4-ai-process-final` 最终 **64 passed／1380.17秒**，JUnit failure／error／skip均0，deselect／pytest warning均0。包含新14项（12个实际强杀样本＋2个借用归属）、原AI ToolJob／审批／回放／输出journal恢复／隐私／默认路由、8个报告API／四工件下载、12个同进程outbox／Redis Worker、四协议正式批准／拒绝与端口／DTO响应器，以及上面命令指定的旧producer两参数／旧借用归属两参数。不把旧producer两项说成完整14项重跑，也不将本轮64与先前8或§491的213相加。部分路由／隐私端口仍为单元替身，规划／配置解析与供应商回复受控；新12项是真实独立解释器＋原正式图／SDK／领域Runner／PG／Redis／RustFS和自有HTTP，不称完整真实供应商E3／E4。
+
+实际只读核对 `.codex-logs/readback_ai_process_492.py`：12份结果恰为四协议×三窗口，producer均非0强杀退出、新reader均exit0；在途为1图＋1负载／10已知Token＋保守原预留，模型completed／invoking各1、无结算响应、ToolJob running／无返回观察、正式结果0、pending1；Runner返回前强杀为1图＋3负载／40 Token、4个模型completed而工具仍无可靠返回／正式结果0／pending1；结算后为2图＋3负载／50 Token、checkpoint v13精确回执与唯一passed结果、原旧版来源、reader确认1／pending0。所有模型unknown_calls仍0，不将invoking或工具未知篡改成已分类unknown。新reader没有供应商配置／Runner、writer关闭且禁止领取／执行；前两种只证明待对账保留，不证明完整装配下的失租观察／主动对账准入。未扩大这项证据的权限。
+
+同脚本另读4份已提交原测量与4份在途原请求，核对实际阶段／版本／请求及导出SHA；所有新子进程stderr无Traceback，正常读进程的诊断退出成立，断开的自有HTTP连接错误单独保留。原事实hash包含原正式run、Session／事件／任务／模型台账和全部原生checkpoint，并补工件、审批、决定、outbox原行；只读前后完全相同。强杀屏障及本机低内存会影响耗时，不用它验收供应商容量或自然短租约首因。
+
+最后对同一final前缀运行§490只读Worker审计，12份场景仍保持旧评审来源／根账／续期／只读重复确认和原件；另复制§491审计为独立492脚本，仅将预期JUnit总数改为实际64，核对8份报告／32个下载件一致，不改旧审计和旧输出。AI专用Job／artifact表清理后剩余0。所有审计exit0，输出保存在本final独立前缀。compileall／pip check的实际exit0和文档追加／围栏／diff检查已完成；不声明全后端、lint／mypy、浏览器／前端、真实main／CLI部署或完整E3／E4通过。
+
+映射：v4 E／§11、§12.2／H05／H10 → §492 → 原审批进程装配的可选测试领域端口／借用归属、新进程入口及14项契约、合同／白名单 → 导入红1／错误业务端口红1／错误回执断言红1，初步8绿，最终64绿／实际原件与清理审计／静态检查 → **AI独立进程强杀与保守只读消费子步已验证，未完成完整主动对账与全系统接入** → 本节与其余6个相关文件同一commit `【test】验证AI负载独立审批进程强杀契约`，实际ID以Git／交付为准。用户v3草稿和私有日志／审计脚本排除，不push／PR；完整goal继续active。
+
+下一独立出口为原失租观察／完整settlement准入端口面对模型invoking或无ToolJob返回观察时的事实分类与拒绝重派，不以本步缺执行端口的只读reader代替；随后推进AI指标历史索引身份、制品／能力路由。AI SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4全部保留。整体仍粗估 **4–8周有效开发／验收**，环境和授权等待另计，不是完成日期承诺。

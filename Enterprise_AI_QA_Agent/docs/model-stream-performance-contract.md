@@ -146,7 +146,7 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 
 生产main未注入此端口，静态工具schema未开放新参数。受控验收实例先将严格短引用schema冻结到原正式准备资产，再由原ControlledCaseRuntime／ControlledCaseExecutor执行；这与修改handler字典后的消息试点分开验证。正式审批继续必须重新领取物理Task owner和原RunItem第二租约，再沿原Session finalizer、Assessment和原子settlement落结果。重复delivery仅读取原settlement，不能重新发负载。
 
-正式样本中的评审断言只核对有限请求完成数，明确不代表TTFT、Token吞吐或持续容量SLA通过。拒绝审批必须零负载调用并将正式结果保留为blocked。生产计划编译／注册、阶段报告消费及独立进程Worker／未知效果恢复仍为后续验收出口。
+正式样本中的评审断言只核对有限请求完成数，明确不代表TTFT、Token吞吐或持续容量SLA通过。拒绝审批必须零负载调用并将正式结果保留为blocked。阶段报告消费见下文；生产计划编译／注册、完整未知效果对账仍为后续验收出口。
 
 ## 阶段指标与共享报告出口
 
@@ -187,3 +187,11 @@ Job诊断导出仅保留明确的非权限metadata：binding／执行来源ID／
 批准样本会暂挂自有HTTP的首个SDK响应，观察原资源租约和原双owner续期均实际成功两次后才释放，证明负载在途时原monitor工作，不调整租约。该人工屏障影响观测TTFT／耗时，仅用于续期契约，不能据此测供应商性能。配置／规划／供应商回复仍受控；真实Redis Worker与SDK都运行在同一测试进程，不冒称独立进程部署、Worker强杀、发送结果未知或返回前强杀恢复。本测试不新增产品调度层、生产注册或发布权限。
 
 这些证据没有覆盖真实供应商性能、完整系统级并发 Token 吞吐、TPOT/逐 Token 到达、正式性能模式AI计划审批／负载生产闭环／冻结SLA、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。
+
+## AI负载独立进程故障验收
+
+`test_ai_stream_case_process.py` 以原PG outbox／Redis投递和正式审批等待为起点，通过新解释器重建原审批Worker／Dispatcher／双owner／图和SDK领域端口。子进程只借用父fixture的UUID隔离表、checkpoint与对象；端口装配不复制调度／恢复规则，清理属于父fixture。测试不加载生产main／CLI，也不开放生产AI schema或writer。
+
+三个故障窗口分别检查：首个SDK负载HTTP已到达但无响应结算；三次SDK负载已完成且原Runner已返回真实测量、ToolRuntime尚未保存返回观察；正式原子结算已提交但Redis ACK未发生。前两者应保留running ToolJob／无返回观察、无正式结果及原pending，不得从模型completed或原件存在推断整个工具可重跑／已完成；首种模型调用仍为invoking，不能把它谎称为已标记unknown。最后一种以原RunItem checkpoint v13 settlement及唯一结果为证明，通用任务result_payload不承担该回执。
+
+新reader不配置供应商或业务Runner，关闭正式writer且禁止领取／执行后，通过原投递链只读确认确切已提交结果，或将未返回操作保留待对账；完整业务／审批／工件／outbox／模型／原生checkpoint事实hash保持不变。原模型调用数／Token、旧评审版本、四条原生消息与应用投影逐字段核对。首种保守计入原Token预留，不能因未获得usage退回预算。新进程重复只读消费不是失租观察、unknown分类或主动对账准入的替代；这些后续出口仍保留。正式结果passed只来自固定有限样本数断言，不能用这些loopback／故障注入时长验收AI容量。

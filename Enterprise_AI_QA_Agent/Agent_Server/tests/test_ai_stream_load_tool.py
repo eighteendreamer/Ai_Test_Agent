@@ -52,10 +52,10 @@ def load_artifact(output):
 
 
 @asynccontextmanager
-async def tool_scope(h, *, runtime_port=False, model_key=None):
+async def tool_scope(h, *, runtime_port=False, model_key=None, table_names=None):
     suffix = uuid4().hex
-    h.settings.database.postgres_tool_job_table = "ai_load_job_" + suffix
-    h.settings.database.postgres_tool_artifact_table = "ai_load_artifact_" + suffix
+    h.settings.database.postgres_tool_job_table, h.settings.database.postgres_tool_artifact_table = table_names or (
+        "ai_load_job_" + suffix, "ai_load_artifact_" + suffix)
     h.job_store = PostgresToolJobStore(h.settings)
     await h.job_store.initialize()
     h.jobs = ToolJobService(h.job_store)
@@ -104,10 +104,12 @@ async def tool_scope(h, *, runtime_port=False, model_key=None):
         for artifact in await h.jobs.list_artifacts(session_id=h.session_id):
             if artifact.path.startswith("rustfs://"):
                 owned.add(artifact.path)
-        for uri in owned:
-            await objects.delete_object_uri(uri)
-        _drop_tables(h.settings, [h.settings.database.postgres_tool_artifact_table,
-            h.settings.database.postgres_tool_job_table])
+        # Named process-test tables and objects belong to the parent fixture.
+        if table_names is None:
+            for uri in owned:
+                await objects.delete_object_uri(uri)
+            _drop_tables(h.settings, [h.settings.database.postgres_tool_artifact_table,
+                h.settings.database.postgres_tool_job_table])
 
 
 async def graph(h, saver, responses):

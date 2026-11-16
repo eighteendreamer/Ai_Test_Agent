@@ -6,7 +6,7 @@ import json
 from types import SimpleNamespace
 
 
-def approval_worker(settings_data, config_data, prefix, raw, gate, mode):
+def approval_worker(settings_data, config_data, prefix, raw, gate, mode, *, business_port=None):
     from redis import Redis as SyncRedis
     from redis.asyncio import Redis
     from src.core.config import Settings
@@ -67,22 +67,26 @@ def approval_worker(settings_data, config_data, prefix, raw, gate, mode):
                             calls=PostgresFrameworkModelCalls(settings), model_config_resolver=models.get_model_config))
                     h = SimpleNamespace(settings=settings, models=models, store=store, session_id=task.session_id,
                         binding=task.runtime_binding, task=task)
-                    bridge = await stack.enter_async_context(business_bridge(h, [], approval_required=True, table_names=(
-                        settings.database.postgres_tool_job_table, settings.database.postgres_tool_artifact_table)))
                     root_task = await tasks.get(task.input['controlled_case_approval_admission']['origin_task_id'])
                     original = caps.require_case_input_format(root_task.input['case_execution_input'])
-                    expected = {step.item.key: step.item.instructions if step.item.kind == 'prepare' else step.content_json
-                        for step in original.context.steps}
-                    async def effect(arguments, context):
-                        await redis.rpush(prefix + ':approval-producer-effects', json.dumps(dict(
-                            arguments=arguments, call_id=context.call_id, job_id=context.tool_job_id)))
-                        if mode != 'finish':
-                            await redis.rpush(gate + ':tool_entered', 'running')
-                            assert await redis.blpop(gate + ':tool_release', timeout=60), 'Approval tool gate timed out'
-                        return {'status': 'completed', 'summary': 'local fixture only, not a real target',
-                            'expectations': expected, 'artifacts': [{'type': 'text', 'label': 'fixture evidence',
-                                'content': 'original local approval evidence'}]}
-                    bridge.runtime._tool_runtime_service._handlers['inspect_source'] = effect
+                    if business_port is None:
+                        bridge = await stack.enter_async_context(business_bridge(h, [], approval_required=True, table_names=(
+                            settings.database.postgres_tool_job_table, settings.database.postgres_tool_artifact_table)))
+                        expected = {step.item.key: step.item.instructions if step.item.kind == 'prepare' else step.content_json
+                            for step in original.context.steps}
+                        async def effect(arguments, context):
+                            await redis.rpush(prefix + ':approval-producer-effects', json.dumps(dict(
+                                arguments=arguments, call_id=context.call_id, job_id=context.tool_job_id)))
+                            if mode != 'finish':
+                                await redis.rpush(gate + ':tool_entered', 'running')
+                                assert await redis.blpop(gate + ':tool_release', timeout=60), 'Approval tool gate timed out'
+                            return {'status': 'completed', 'summary': 'local fixture only, not a real target',
+                                'expectations': expected, 'artifacts': [{'type': 'text', 'label': 'fixture evidence',
+                                    'content': 'original local approval evidence'}]}
+                        bridge.runtime._tool_runtime_service._handlers['inspect_source'] = effect
+                    else:
+                        h.provider, h.policy, h.calls = provider, adapter._model_call_policy, PostgresFrameworkModelCalls(settings)
+                        bridge = await stack.enter_async_context(business_port(h, original, model.key))
                     runtime_service, projection = bridge.runtime, bridge.projection
                 else:
                     assert config_data is None
