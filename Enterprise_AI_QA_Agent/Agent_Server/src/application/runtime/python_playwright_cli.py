@@ -19,6 +19,7 @@ from src.runtime.resource_lease_manager import ResourceUnavailable
 from src.application.runtime.browser_commands import strip_browser_global_options
 
 LOGGER = logging.getLogger(__name__)
+_WINDOWS_SAFE_PATH_LENGTH = 240
 
 
 @dataclass
@@ -416,6 +417,18 @@ class PythonPlaywrightCliRuntime:
             "allocation_generation": session.allocation.generation if session.allocation else None,
         }
 
+    def _session_output_dir(self, cwd: Path, scope_digest: str) -> Path:
+        output_dir = cwd / ".playwright-cli" / scope_digest
+        if (
+            os.name != "nt"
+            or self._artifact_root is None
+            or len(str(output_dir)) < _WINDOWS_SAFE_PATH_LENGTH
+        ):
+            return output_dir
+
+        cwd_digest = hashlib.sha256(str(cwd.resolve()).encode("utf-8")).hexdigest()[:16]
+        return self._artifact_root / ".playwright-cli" / cwd_digest / scope_digest
+
     async def _ensure_session(self, session_name: str, cwd: Path, open_args: list[str], *,
                               recording_id: str | None = None) -> _BrowserSession:
         if session_name in self._closing or session_name in self._close_requests:
@@ -434,7 +447,7 @@ class PythonPlaywrightCliRuntime:
         persistent = "--persistent" in open_args or bool(self._option_value(open_args, "--profile"))
         profile = self._option_value(open_args, "--profile")
         scope_digest = hashlib.sha256(session_name.encode("utf-8")).hexdigest()[:32]
-        output_dir = cwd / ".playwright-cli" / scope_digest
+        output_dir = self._session_output_dir(cwd, scope_digest)
         output_dir.mkdir(parents=True, exist_ok=True)
 
         viewport = {

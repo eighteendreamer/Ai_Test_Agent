@@ -19713,3 +19713,44 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 证据覆盖 native scope intent 先于真实 driver、Windows Job/进程闭合、scope/closure identity 不可重绑、投影失败后原生闭合仍可对账、取消/迟到创建和资源清理回执。该集合不替代跨主机路径映射、生产保留期、在线 Runner 或 E4 部署恢复。
 
 映射：v4 A3／P4 UI、§10.1、§11、§14.3 → §470 → `test_browser_process_scope_lifecycle.py` → 7绿、无 skip/deselect/error → **Windows 浏览器 process-scope lifecycle 当前 HEAD 在真实环境复验通过，部署级清理与回滚仍待** → 待提交。
+
+## 471. P4 UI／A3、v4 §10.1、§11、§12.2：修复 Windows 深 artifact 路径下 Playwright 内部输出目录溢出（2026-11-16）
+
+承接§470。上一节真实 Chromium 生命周期在项目深 `.codex-logs` 根下出现 3 个 `WinError 206/3`；沿调用链确认唯一根因是 `PythonPlaywrightCliRuntime._ensure_session()` 将每次命令的深 `cwd` 直接拼成 `cwd/.playwright-cli/<scope>`，超过 Windows 路径上限。该路径是 Playwright 内部输出目录，和用户 artifact/上传/profile 安全根不同。
+
+TDD 红测：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_python_playwright_lifecycle.py::test_long_artifact_cwd_uses_short_playwright_output_root -q -rs --tb=short --basetemp=.codex-logs/p4-browser-path-red2
+# 1 failed；失败在原 output_dir.mkdir，实际 WinError 3/206 深路径
+```
+
+最小修复在同一 runtime 增加内部 output-dir 投影：短路径保持原 `cwd/.playwright-cli/<scope>`；Windows 路径接近上限且存在 artifact root 时，改用 `artifact_root/.playwright-cli/<cwd_sha256前缀>/<scope>`，保留不同命令 cwd 与 session 的隔离，并继续位于 artifact root 内。没有改变浏览器 session、权限、上传/profile 根或外部 artifact 引用。
+
+实际验证：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_python_playwright_lifecycle.py::test_long_artifact_cwd_uses_short_playwright_output_root -q -rs --tb=short --basetemp=.codex-logs/p4-browser-path-green
+# 1 passed／0.93秒
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_python_playwright_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/p4-python-playwright-lifecycle-fixed
+# 13 passed／4.49秒；无 failure、error、skip、deselect
+
+$env:RUN_LIVE_BROWSER_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_live_browser_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/p4-live-browser-lifecycle-fixed
+# 11 passed／19.07秒；无 failure、error、skip、deselect
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_live_browser_leases.py -q -rs --tb=short --basetemp=.codex-logs/p4-live-browser-leases-fixed
+# 32 passed／71.91秒；无 failure、error、skip、deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_browser_close_supervision.py tests/test_browser_process_scope_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/p4-browser-path-consumers-fixed
+# 8 passed／11.50秒；无 failure、error、skip、deselect
+```
+
+证据覆盖真实 Chromium lifecycle、MCP command/navigation/profile、PG/Redis browser lease、close supervision 和 Windows process-scope consumer；修复后全部使用原深路径通过。真实外部网站、跨主机部署、保留期和 E4 仍待。
+
+映射：v4 P4 UI／A3、§10.1、§11、§12.2 → §471 → `python_playwright_cli.py`、`test_python_playwright_lifecycle.py` 与 4 组真实浏览器回归 → 首轮真实3红/8绿，修复后1+13+11+32+8全绿、无 skip/deselect/error → **Windows 深 artifact 路径下的真实浏览器生命周期与租约当前 HEAD 已修复并复验通过，部署级浏览器验收仍待** → 待提交。

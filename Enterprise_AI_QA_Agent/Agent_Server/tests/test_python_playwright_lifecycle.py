@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -13,7 +16,31 @@ from src.core.request_context import bind_request_context
 
 
 def settings():
-    return SimpleNamespace(orchestration=SimpleNamespace(browser_action_timeout_seconds=5))
+    return SimpleNamespace(orchestration=SimpleNamespace(
+        browser_action_timeout_seconds=5,
+        browser_default_name="chromium",
+        browser_headless=True,
+        browser_window_width=1440,
+        browser_window_height=960,
+    ))
+
+
+def test_long_artifact_cwd_uses_short_playwright_output_root():
+    async def run():
+        root = Path(tempfile.mkdtemp(prefix="qa-browser-root-"))
+        try:
+            runtime = PythonPlaywrightCliRuntime(settings(), artifact_root=root)
+            runtime._start_browser_session = AsyncMock(return_value=None)
+            cwd = root.joinpath(*(f"artifact-level-{index}" for index in range(32)))
+            session = await runtime._ensure_session("long-artifact-session", cwd, [])
+
+            assert len(str(session.output_dir)) < 240
+            assert session.output_dir.is_dir()
+            await runtime.close()
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+
+    asyncio.run(run())
 
 
 class ControlledRuntime(PythonPlaywrightCliRuntime):
