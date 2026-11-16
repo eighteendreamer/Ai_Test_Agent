@@ -19573,3 +19573,19 @@ $env:RUN_LIVE_REDIS_TESTS='1'
 证据覆盖 UI agent 与新 Playwright skill 注入、浏览器工具暴露、managed case 可选结果工具范围、graph/case/memory 三源充分性和单源故障降级、project_id 反问、录制审批知识门、显式探索方向和无服务回退，以及固定用例不得套用自由探索入口/清理规则。真实浏览器、Playwright 进程租约、录制产物、外部目标、供应商质量和 E4 仍待。
 
 映射：v4 P4 UI、§10.1、§12.2、§15 → §463 → `test_ui_mode_skills.py`、`test_ui_resource_assessor.py`、`test_ui_case_knowledge_contract.py`、`test_ui_automation_recording_orchestration.py` → 28绿、无 skip/deselect/error → **UI skill/router 与知识/审批前置契约当前 HEAD 复验通过，真实浏览器与录制链路仍待** → 待提交。
+
+## 464. P4 UI／A3 浏览器资源前置、v4 §10.1、§11、§12.2：命令目标、资源上下文与进程作用域本地回归（2026-11-16）
+
+承接§463。运行浏览器命令目标策略、typed observation 负例、资源 owner 上下文、进程作用域迁移和 fixture 隔离的本地集合；未启动 Chromium、PostgreSQL、Docker 或外部目标。需要真实 Chromium/PG 的条目按现有 `skipif` 保留。
+
+实际验证：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_browser_command_target_policy.py tests/test_browser_evaluation_observation.py tests/test_browser_process_scope_migration.py tests/test_browser_lease_fixture_scope.py tests/test_browser_resource_harness.py -q -rs --tb=short --basetemp=.codex-logs/p4-browser-contract-current
+# 30 passed、7 skipped／7.08秒；无 failure、error、deselect
+# 7 个 skip：真实 Chromium 2 项，真实 PostgreSQL 5 项
+```
+
+证据覆盖 browser-control 命令多种表示的 trusted target 解析、私有目标策略、客户端上下文不得伪造服务端 authority、typed eval observation 与 action evidence 区分、browser capability owner 传递、资源不足等待、终态资源登记拒绝、旧表迁移只增可空字段和 fixture scope/host/stream 隔离。真实 Chromium 导航/求值、PG migration/持久进程作用域、浏览器租约与关闭回执仍待独立环境验收。
+
+映射：v4 P4 UI／A3、§10.1、§11、§12.2 → §464 → 5 个浏览器资源/命令测试文件 → 30绿/7环境skip、无 error/deselect → **浏览器命令安全与资源上下文前置当前 HEAD 复验通过，真实浏览器生命周期和持久存储仍待** → 待提交。
