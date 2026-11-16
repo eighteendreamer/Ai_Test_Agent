@@ -85,7 +85,9 @@ def test_actual_k6_ramp_duration_requests_metrics_and_report(tmp_path, source, s
     evidence.mkdir(parents=True, exist_ok=False)
     commands, names = [], []
     def docker(*args, timeout=30):
-        completed = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
+        # Docker/k6 emit UTF-8; the Windows locale default can otherwise lose
+        # stderr in subprocess's reader thread before evidence is saved.
+        completed = subprocess.run(["docker", *args], capture_output=True, text=True, encoding="utf-8", timeout=timeout)
         commands.append({"args": args, "exit_code": completed.returncode, "stdout": completed.stdout, "stderr": completed.stderr})
         (evidence / "docker.json").write_text(json.dumps(commands, indent=2), encoding="utf-8")
         return completed

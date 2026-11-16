@@ -291,6 +291,7 @@ class PerfMetrics(BaseModel):
     p95_ms: float | None = None
     p99_ms: float | None = None
     error_rate: float | None = None
+    ai_stream: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PerfReport(BaseModel):

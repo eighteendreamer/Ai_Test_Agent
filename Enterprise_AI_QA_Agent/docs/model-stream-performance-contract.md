@@ -1,6 +1,6 @@
 # 模型流式性能观测 v1
 
-对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–484。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测，另验证当前受限认知子代理和双根图的并发隔离；不代表性能模式压测报告、全部图分支的完整采集、真实供应商容量或发布验收完成。
+对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–485。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告，另验证当前受限认知子代理和双根图的并发隔离；不代表性能模式AI负载生产者、全部图分支的完整采集、真实供应商容量或发布验收完成。
 
 ## 来源与采集链
 
@@ -65,6 +65,30 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 
 图日志事件为 `framework_model_stream_performance_observed`，继续使用既有安全白名单和关联身份。自动摘要保持原summarizer API、Prompt、内部调用metadata、purpose=summary及同一根账本；摘要和后续主请求各有自己的HTTP/性能原件。摘要callback不进入原root UI文本增量；非流式摘要仅保存原HTTP证据，不补造TTFT。摘要的独立观测不改变原生完整历史或主响应，也不以模型请求压缩后的历史代替完整native state。全部认知分支及系统级图并发性能验收仍未完成，不把逐call子步作为全图完成。
 
+## 性能报告的可选样本批次
+
+`PerfResultParser` 可读取 `RawMetrics.raw_data.ai_stream_observations_v1`；现有 k6/JMeter默认输出不自动产生这个字段。输入为严格版本化批次：
+
+```json
+{
+  "schema_version": 1,
+  "observation_window_ms": 1000,
+  "samples": [
+    {"sample_id": "original-binding:original-attempt", "outcome": "complete", "performance": {}}
+  ]
+}
+```
+
+示例中的performance占位，实际必须是上述完整 `stream_performance_v1` 字典；无测量时显式null，不可空字典。outcome是生产者根据真实协议完成/异常事实记录的 `complete/failed/incomplete/unknown`，不能由有无正文或速率反推。样本身份用于本批次去重，不授予结果/恢复权限；内容相同的重复身份只计一次，冲突身份或格式/非有限数/布尔计数明确拒绝。错误诊断只记录 `performance_ai_stream_batch_invalid` 与错误类型，并抑制含原输入的验证异常链。此输入还没有冻结AI负载计划/SLA或自动执行生产者。
+
+窗口由负载生产者用明确批次开始/结束观察提供，须为正毫秒值，或null表示未知。不能从单请求总时长相加、平均请求速率或进程绝对时钟重建窗口；小于已测完整请求时长的窗口标记不一致，不计算吞吐。测量字段须保持固定clock/scope/TTFT边界/分母；原生output与总时长计算的速率还须与原观测一致。
+
+仅outcome=complete且单次HTTP、完整终态/EOF/原生计数/速率均有效的样本进入完成测量集合。工具无文本可有有效输出计数，但不进入TTFT分布。非完整/未知、多请求、缺usage/EOF/终态等样本保留在总数与排除统计中，不伪造0；未知限制码归入固定unrecognized_limitation，不将任意原文本输出到报告。各时间阶段和单请求速率分别记录有效样本数及nearest_rank P50/P95/P99，算法复用项目既有并发测试定义 `sorted[ceil(n*p)-1]`，空集合分位为null。失败率为(明确failed＋incomplete)/独立样本数；存在unknown时为null，缺usage不伪装成执行失败。
+
+新增 `PerfMetrics.ai_stream` 可选汇总。包括schema_version/scope、complete/partial/empty测量状态、独立/重复/各outcome/有效完成计数、error_rate、exclusion_reasons、各阶段分布、`request_output_tokens_per_second` 分布、window及limitations。`completed_output_tokens` 只汇总有效完成样本；`completed_output_tokens_per_second` 为该计数÷批次窗口秒数，明确 `token_throughput_scope=completed_measured_requests`。它不包含失败/未知请求的未确认输出，也不是总生成/账单Token或所有模型的完整系统吞吐；partial状态不能隐去。实测0保留，无有效完成样本为null。
+
+原报告Markdown/HTML增加独立AI观测区，HTTP指标语义不变。没有该批次时ai_stream字段从旧序列化中省略；原JSONB指标、report-only恢复和工件链可保存新汇总，无SQL迁移。前端指标原为Record<string,unknown>，ReportsView继续使用同一Markdown渲染入口，未增加API参数。完整probe可输出baseline观测；partial/empty不能判通过，AI SLA尚未冻结时regression保持inconclusive，HTTP本身已有确定失败仍保持fail。批次验证和测量状态不参与图执行/审批/终态权限判定。
+
 ## 验证边界与后续出口
 
 `test_model_stream_performance.py` 验证可重复时钟、原生零值/缺失、工具无文本、多请求、未确认终态/EOF。`test_model_stream_performance_http.py` 使用固定官方 SDK 和自有延迟 HTTP/SSE 服务，验证四传输、LangChain Chat、并发隔离与非流式兼容；Gemini 前导帧按本机 SDK 行为采用合法空 candidates，而非 SDK 无法解析的 SSE 注释。`test_model_stream_performance_persistence.py` 使用真实 PG/Redis/RustFS，验证原件保存与两次恢复不发送、不重计时。
@@ -73,4 +97,6 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 
 `test_framework_branch_stream_performance.py` 进一步运行真实官方图/SDK和PG/Redis/RustFS：四协议各派发两个当前配置的 `code-review-researcher` 分支，本地HTTP屏障要求两个子请求同时在途，返回不同正文和3／5输出Token，核对四次调用根账本42 Token、两个不同分支身份、原件及UI只包含主正文。主图保留固定输入、两条原AI响应及两条正确配对ToolMessage，原AI字段与response原件逐字段相等；不把子代理正文从原生ToolMessage中删除。另以两套独立session/binding/checkpoint/账本同时执行两个根图，跨四协议组合核对不同正文/计数/原件不串流，读取原件不重发。屏障证明指定两个请求重叠，不是定时sleep推断，也不是多Worker或真实供应商容量测试。当前尚未组合验证子分支摘要、规划工具与子代理全部轨迹及并发故障恢复，不能将这八项作为全部认知图验收完成。
 
-这些证据没有覆盖真实供应商性能、系统级并发 Token 吞吐、TPOT/逐 Token 到达、性能模式负载采集/聚合报告、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。
+`test_ai_stream_metrics.py` 验证批次分位/独立窗口、去重冲突、零值/未知/不完整、数值/格式/隐私边界和报告判定。`test_ai_stream_metrics_live.py` 将四真实官方SDK的loopback流式结果，从原RustFS response交给原性能模式分析/报告入口，再保存真实隔离PG指标并以新runtime只重试原报告保存；后续无模型/负载runner，无新增HTTP/文本/预算。此为报告消费集成，不能冒称已具备AI逐级负载Runner或生产计划审批闭环。
+
+这些证据没有覆盖真实供应商性能、完整系统级并发 Token 吞吐、TPOT/逐 Token 到达、性能模式AI负载生产/冻结SLA、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。

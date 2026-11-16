@@ -217,6 +217,12 @@ class PerfReportBuilder:
         if (report.execution_status != "completed" or report.engine_exit_code not in {0, None}
                 or report.evidence_status not in {None, "saved"}):
             return VERDICT_INCONCLUSIVE
+        if report.metrics.ai_stream is not None:
+            # AI observations are a separate measurement family. The current
+            # frozen SLA only specifies HTTP metrics; never reuse HTTP pass as
+            # proof of an AI regression SLA that has not been configured.
+            if report.metrics.ai_stream["status"] != "complete" or report.run_intent != RUN_INTENT_PROBE:
+                return VERDICT_INCONCLUSIVE
         if report.run_intent == RUN_INTENT_PROBE:
             return VERDICT_BASELINE
 
@@ -271,6 +277,11 @@ class PerfReportBuilder:
         lines.append(f"| P99 | {self._measurement(m.p99_ms, ' ms')} |")
         lines.append(f"| 错误率 | {self._measurement(m.error_rate, '%', 2, 100)} |")
         lines.append("")
+        if m.ai_stream is not None:
+            lines.append("## AI 流式观测")
+            lines.append("")
+            lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(m.ai_stream))
+            lines.append("")
 
         if report.error_breakdown.protocol_errors or report.error_breakdown.application_errors:
             lines.append("## 错误分类")
@@ -372,6 +383,11 @@ class PerfReportBuilder:
         for label, val in rows:
             lines.append(f"<tr><td>{label}</td><td>{val}</td></tr>")
         lines.append("</table>")
+        if m.ai_stream is not None:
+            lines.append("<h2>AI 流式观测</h2><table><tr><th>指标</th><th>值</th></tr>")
+            for label, value in self._ai_stream_rows(m.ai_stream):
+                lines.append(f"<tr><td>{escape(label)}</td><td>{escape(str(value))}</td></tr>")
+            lines.append("</table>")
 
         if report.sla_result.missing_metrics:
             lines.append("<h2>测量缺口</h2><p>无有效样本或未采集必要指标：" + ", ".join(report.sla_result.missing_metrics) + "</p>")
@@ -385,6 +401,28 @@ class PerfReportBuilder:
 
         lines.append("</body></html>")
         return "\n".join(lines)
+
+    def _ai_stream_rows(self, summary):
+        rows = [("样本状态", summary["status"]),
+            ("独立样本／完成／失败／未完成／未知",
+                " / ".join(str(summary[name]) for name in (
+                    "sample_count", "complete_count", "failed_count", "incomplete_count", "unknown_count"))),
+            ("有效完成测量／重复样本", f'{summary["measured_complete_count"]} / {summary["duplicate_count"]}'),
+            ("分位算法", summary["percentile_method"]),
+            ("AI 错误率", self._measurement(summary["error_rate"], "%", 2, 100)),
+            ("负载观测窗口", self._measurement(summary["observation_window_ms"], " ms")),
+            ("完成请求输出 Token", self._measurement(summary["completed_output_tokens"], precision=0)),
+            ("完成请求输出 Token 吞吐", self._measurement(summary["completed_output_tokens_per_second"], " token/s")),
+            ("吞吐范围", summary["token_throughput_scope"]),
+            ("AI SLA", "未冻结；不据此判定回归 pass")]
+        for key, title in (("ttft_ms", "TTFT"), ("response_total_ms", "总耗时"), ("headers_ms", "响应头"),
+                ("text_span_ms", "文本阶段"), ("response_tail_ms", "尾段")):
+            rows.append((f"{title} 有效样本", summary[key]["count"]))
+            rows.extend((f"{title} {quantile.upper()}", self._measurement(summary[key][quantile], " ms"))
+                for quantile in ("p50", "p95", "p99"))
+        rows.append(("测量限制", ", ".join(summary["limitations"]) or "无"))
+        rows.append(("排除原因", ", ".join(f"{name}={count}" for name, count in summary["exclusion_reasons"].items()) or "无"))
+        return rows
 
     @staticmethod
     def _extract_status_codes(raw_data: dict[str, Any]) -> dict[str, int]:
