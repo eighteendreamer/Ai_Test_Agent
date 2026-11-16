@@ -62,6 +62,7 @@ DIAGNOSTIC_FIELDS = (
     "archive_sha256", "size_bytes", "object_count", "created_count", "existing_count", "status_code",
     "docker_operation", "docker_failure_reason", "docker_exit_code", "docker_timeout_seconds",
     "ttft_ms", "response_total_ms", "output_tokens_per_second", "performance_limitation_count",
+    "native_stream_logical_call_id", "native_stream_transport", "native_stream_failure_reason",
 )
 
 

@@ -223,7 +223,7 @@ def observe_provider_call(
         _current_call.reset(token)
 
 
-def create_observed_http_client() -> Any | None:
+def create_observed_http_client(*, proxy: str | None = None) -> Any | None:
     observation = _current_call.get()
     if observation is None:
         return None
@@ -236,7 +236,7 @@ def create_observed_http_client() -> Any | None:
             "dependency": dependency,
         })
         return None
-    return client_module.AsyncClient(event_hooks=observation.http_event_hooks())
+    return client_module.AsyncClient(event_hooks=observation.http_event_hooks(), proxy=proxy)
 
 
 def current_provider_request_attempt_count() -> int:

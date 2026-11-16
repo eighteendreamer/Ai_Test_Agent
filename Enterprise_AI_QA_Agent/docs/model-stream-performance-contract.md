@@ -1,6 +1,6 @@
 # 模型流式性能观测 v1
 
-对应 v4 §11、§12.2、E；实现与验证见实施记录 §480–481。当前范围为客户端 DTO 和原生图 Chat Completions 的逐调用观测，不代表性能模式压测报告、其它图传输的完整采集、真实供应商容量或发布验收完成。
+对应 v4 §11、§12.2、E；实现与验证见实施记录 §480–482。当前范围为客户端 DTO 和原生图四传输的逐调用观测，不代表性能模式压测报告、全部图分支的完整采集、真实供应商容量或发布验收完成。
 
 ## 来源与采集链
 
@@ -40,11 +40,15 @@
 
 日志通过既有白名单输出 `model_stream_performance_observed` 的 TTFT、总时长、输出速率、物理请求数和限制数量，不输出正文/密钥/请求参数。详细观测随原 DTO 证据保存，不写入供应商请求。
 
-## 原生图 Chat Completions
+## 原生图四传输
 
 每次 `FrameworkModelCallMiddleware` 按与原intent相同的配置传输绑定独立 `ProviderCallObservation`，不复用可能属于上层DTO或其它请求的observer；原配置指纹与send权限仍由原policy核对。通过官方 `merge_configs` 合并模型原callback与一个inline只读callback，后者只观察当前调用的 `chunk.message.text`，过滤reasoning/工具参数，不把其它root/子图调用混入本次计时。
 
-实际观察到HTTP请求及流式chunk、且原response包含单一Chat AI message时，沿§480原生Chat usage存在性边界和统一snapshot计算值。非流式、无HTTP的替身、其它图传输或多message响应不补造该性能观测。工具专属call仍可保留实际usage/EOF事实，但文本TTFT为null；后续模型call另有独立计时。没有更改模型消息、usage标准化、工具执行、图条件回边或checkpoint。
+实际观察到HTTP请求及流式chunk、且原response包含单一AI message时，通过统一snapshot计算值。Chat沿§480原生usage存在性边界；Responses、Anthropic和Gemini使用原observer已经捕获的完整响应字节，在内存中交给固定版SDK的SSEDecoder／HttpResponse.segments读取，不新增HTTP、不复制SDK生成循环或另写SSE解析器。Anthropic以原_client_params重绑官方异步客户端，保留headers、base URL、重试、timeout及原proxy。非流式、无HTTP替身或多message响应省略性能观测。工具专属call仍可保留实际usage/EOF事实，但文本TTFT为null；后续模型call另有独立计时。没有更改模型消息、usage标准化、工具执行、图条件回边或checkpoint。
+
+Responses仅终态response.completed／incomplete／failed提供最终usage和完成分类；created、文本、EOF或通用[DONE]均不能代替协议终态。Anthropic使用message_delta原生usage，不把message_start的初始output_tokens=0当作最终计数，且stop_reason与message_stop均须观察到。Gemini使用原usageMetadata.candidatesTokenCount和finishReason，不将标准化output_tokens中叠加的thoughtsTokenCount用于本字段；原预算usage保持不变。
+
+这三个图传输另带 `output_usage_source=captured_native_stream` 和 `native_response_sha256`，后者对应原call.wire_observations中的响应字节摘要。只有单物理请求、完整且未截断的capture才读取原生事实；其它情况usage未知，并保留原计时和限制。流式capture在HTTP解压前，因此先复用固定HTTP客户端的Content-Encoding解码，再交SDK读取；摘要仍指向原捕获字节，gzip与损坏gzip均有覆盖。新增限制为 `native_response_truncated`、`native_stream_decode_failed`。解码失败记录安全事件 `model_native_stream_facts_unavailable`，包含调用身份、传输、错误类型和固定原因，不输出原响应正文或异常消息；观测失败不修改原模型结果。
 
 图性能数据不放入 `AIMessage.response_metadata` 或图state。启用原模型response evidence时，作为原SDK应用envelope的可选附带字段保存：
 
@@ -59,12 +63,12 @@
 
 此处示例仅展示位置，完整值与DTO字段表相同。原 `data.messages`、structured_response、serializer和原native终态保持原样；已有decoder只验证原身份和读取data，旧原件没有该字段时不补写。观测随原对象SHA约束，使用 `FrameworkModelEvidence.read_response` 和原PG选择的response读取，不能授权图重执、终态投影、预算结算或改变旧回合权限。正式结果和前端未新增此字段，性能模式聚合报告仍待。
 
-图日志事件为 `framework_model_stream_performance_observed`，继续使用既有安全白名单和关联身份。当前其它三个图传输的原生输出usage/协议终态、受治理摘要/全认知分支及系统级图并发性能验收尚未完成，不把Chat子步作为全图完成。
+图日志事件为 `framework_model_stream_performance_observed`，继续使用既有安全白名单和关联身份。受治理摘要/全认知分支及系统级图并发性能验收尚未完成，不把四传输逐call子步作为全图完成。
 
 ## 验证边界与后续出口
 
 `test_model_stream_performance.py` 验证可重复时钟、原生零值/缺失、工具无文本、多请求、未确认终态/EOF。`test_model_stream_performance_http.py` 使用固定官方 SDK 和自有延迟 HTTP/SSE 服务，验证四传输、LangChain Chat、并发隔离与非流式兼容；Gemini 前导帧按本机 SDK 行为采用合法空 candidates，而非 SDK 无法解析的 SSE 注释。`test_model_stream_performance_persistence.py` 使用真实 PG/Redis/RustFS，验证原件保存与两次恢复不发送、不重计时。
 
-`test_framework_stream_performance.py` 使用真实官方图/SDK、本地HTTP、PG/Redis/RustFS，核对独立父observer、工具专属后续call、缺usage/显式0/缺终态、非流式兼容、原 `data.messages` 与实际 `framework_messages` 完全一致，以及关闭saver后读取原件不发新请求。callback并发单测只证明两个捕获observer隔离，不替代完整多图/子代理并发验收。
+`test_framework_stream_performance.py` 使用真实官方图/SDK、本地HTTP、PG/Redis/RustFS，核对四传输独立父observer、工具专属后续call、缺usage/显式0/缺终态、Gemini思考计数、非流式兼容、原 `data.messages` 与实际 `framework_messages` 完全一致，以及关闭saver后读取原件不发新请求。`test_native_stream_performance_facts.py` 用相同协议样本验证固定SDK读取、截断/缺EOF/多请求/损坏capture的未知结果及安全诊断。callback并发单测只证明两个捕获observer隔离，不替代完整多图/子代理并发验收。
 
 这些证据没有覆盖真实供应商性能、系统级并发 Token 吞吐、TPOT/逐 Token 到达、性能模式负载采集/聚合报告、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。

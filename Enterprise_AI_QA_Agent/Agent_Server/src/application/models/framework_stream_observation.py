@@ -2,6 +2,7 @@
 from langchain_core.callbacks import AsyncCallbackHandler
 
 from src.application.model_clients.completion import model_completion_status
+from src.application.model_clients.native_stream_facts import native_stream_facts
 
 
 class FrameworkStreamObservationCallbacks(AsyncCallbackHandler):
@@ -21,16 +22,24 @@ class FrameworkStreamObservationCallbacks(AsyncCallbackHandler):
 
 
 def graph_stream_performance(observation, intent, messages):
-    """Only the verified Chat DTO/native boundary is enabled in this substep.
+    """Observe the native usage/terminal boundary without normalizing missing counts.
 
     No upstream counterpart (checked: SDK application response envelope,
     DTO stream_performance_v1, pinned BaseChatModel callbacks): observations
     belong beside the response, not inside native message/checkpoint values.
-    Other graph protocols need their own native usage/terminal boundary first.
+    Other protocols use pinned SDK readers on the already captured wire bytes.
     """
     if (observation is None or not observation.request_attempt_count or not observation.graph_stream_observed
-            or intent.transport != "openai_chat_completions" or len(messages) != 1):
+            or len(messages) != 1):
         return None
+    if intent.transport != "openai_chat_completions":
+        facts = native_stream_facts(observation, intent.transport)
+        result = observation.stream_performance.snapshot(transport=intent.transport,
+            usage=facts["usage"], terminal_received=facts["terminal_received"],
+            completion_status=facts["completion_status"])
+        result["limitations"] = list(dict.fromkeys(result["limitations"] + facts["limitations"]))
+        result.update(native_response_sha256=facts["response_sha256"], output_usage_source="captured_native_stream")
+        return result
     message = messages[0]
     metadata = message.response_metadata
     return observation.stream_performance.snapshot(transport=intent.transport,

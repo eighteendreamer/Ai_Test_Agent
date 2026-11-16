@@ -89,7 +89,7 @@ def _stream_events(transport, response):
 
 
 @contextmanager
-def _provider(transport, *, status=200, first_reply=None, stream_events=None, write_body=None):
+def _provider(transport, *, status=200, first_reply=None, stream_events=None, write_body=None, content_encoding=None):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -114,8 +114,14 @@ def _provider(transport, *, status=200, first_reply=None, stream_events=None, wr
                     + "data: " + json.dumps(event) + "\n\n" for event in events).encode()
             else:
                 raw = json.dumps(response).encode()
+            if content_encoding is not None:
+                import gzip
+                assert content_encoding == "gzip"
+                raw = gzip.compress(raw)
             self.send_response(status)
             self.send_header("Content-Type", "text/event-stream" if streaming else "application/json")
+            if content_encoding is not None:
+                self.send_header("Content-Encoding", content_encoding)
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Connection", "close")
             self.end_headers()

@@ -20136,3 +20136,84 @@ $env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'
 映射：v4 E／§11、§12.2 → §481 → 每call graph observer、官方text callback与原应用response附带观测 → 真实5红1绿、无HTTP反例红、最终51绿/243绿/严格native1绿、真实原件完全消息核对 → **原生图Chat逐调用观测及不改变native消息子步已验证；完整AI性能阶段仍未完成** → 本节与相关源码/测试/合同同一commit，实际ID以Git为准。
 
 完整goal active。P0自然失租首因、Docker间歇故障深层原因、其它三个图传输原生观测、摘要/全认知分支、性能模式AI负载/聚合报告/分位与系统Token吞吐、真实供应商/容量、默认JMeter5.6.3独立兼容、逐模式完整E3和E4继续待；不扩大P0依赖的终态权限。下一子步继续其它图协议及其原生计数/终态边界。全项目余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
+
+## 482. E／v4 §11、§12.2：原生图四传输的计数来源、协议终态与压缩响应观测（2026-11-16）
+
+承接§481提交 `aabc4c4af`。续接时审核未提交的graph/native-facts测试草稿；Git另有原v3和私有日志，继续排除。当前子步只补Responses、Anthropic、Gemini图调用的原生性能事实，复用既有逐call observer、统一snapshot和原response evidence。不升级依赖、不扩展终态权限、不新建模型循环或调度层。用户已说明优先复用justb4/jmeter；§477–479已证明缓存5.5可用，本步无镜像删除/拉取或新容器。
+
+### 参考位置 → 问题 → 采用方式
+
+- 本地性能AI课程的TTFT/Token速率口径、§480–481原observer和snapshot、原四协议DTO usage/completion reader → 标准化字段不能证明原生计数存在，Gemini标准化output叠加thoughts，Anthropic尚无graph HTTP capture → 保持同一perf_counter/正文callback；新 `native_stream_facts.py` 仅从已捕获原响应读取原生usage和终态，不改预算usage/模型消息。
+- 本机安装版 `openai/_streaming.py::SSEDecoder`、`anthropic/_streaming.py::SSEDecoder`、`google/genai/_api_client.py::HttpResponse.segments` → 不能复制SDK生成循环或自写另一套SSE → 在内存中将完整capture交给官方reader，不发HTTP；原SHA仍指向实际capture。Responses只信completed/incomplete/failed终态；Anthropic要求stop_reason和message_stop，不沿用message_start初始output=0；Gemini取candidatesTokenCount，不加thoughtsTokenCount。
+- 固定 `langchain-anthropic==1.7.1` `_client_params/_async_client`、已有OpenAI/Gemini客户端重绑 → graph Anthropic未经过当前HTTP observer → 以原_client_params构造原官方AsyncAnthropic，保留base URL/headers/retries/timeout及proxy，关闭原middleware持有的HTTP客户端。仅为原HTTP factory增加可选proxy关键字，既有无参消费保持兼容。
+- 固定HTTP客户端 `Response.iter_bytes`、OpenAI/Anthropic原 `_iter_events` → stream capture在HTTP解压前，直接SSE读取gzip会误判 → 先复用官方HTTP Content-Encoding解码再交SSE reader；Gemini沿其官方HttpResponse路径。没有自写解压/协议fallback。
+
+该能力属于观测边界缺失的补齐。单请求、完整且未截断capture才读取原生事实；其它情况usage未知且显式limitations。格式/解压失败保留 `native_stream_decode_failed` 和安全日志 `model_native_stream_facts_unavailable`，不输出正文/异常消息，不将观测失败变成执行/恢复权限。附带观测新增 `output_usage_source=captured_native_stream`、`native_response_sha256`，绑定原wire response；原 `data.messages`、serializer、checkpoint、原生终态和预算结算不变，无DB/API schema变更。合同 `model-stream-performance-contract.md` 同步。
+
+### TDD与中间失败原件
+
+1. 接手的红测终态 **31 failed、9 passed／49.50秒**：18项缺native-facts模块，13项实际graph缺非Chat观测；官方图/SDK、本地PG/Redis/RustFS和loopback HTTP真实执行。`.codex-logs/p4-graph-native-protocols-red.xml` 保留。
+2. 最小实现首轮 **4 failed、36 passed／38.81秒**：Gemini用到了本机httpx.Response不支持的上下文管理。查实际源码后改为显式close，同40项 **40 passed／38.94秒**。中间green/fixed两份JUnit均保留，不把实现错误算作目标缺陷。
+3. 扩展集合首轮 **1 failed、95 passed／84.44秒**：新增代理测试误读不存在的 `FrameworkModelCallRecord.request_attempt_count`。改为从实际保存response观测读物理count，并核对本地代理收到唯一请求，未削弱断言。完整重跑 **96 passed／73.17秒**，原full/final两份JUnit保留。
+4. 按HTTP捕获位置追加gzip反例：**5 failed、25 passed／6.52秒**（`p4-native-encoding-red.xml`）。Responses/Anthropic合法gzip读不到native usage，损坏gzip没有诊断；Gemini损坏gzip向外抛DecodingError。复用HTTP官方解码、只捕获已查证的格式/解码异常并保留安全诊断后，再加入四协议真实graph gzip验证，最终下列集合全绿。
+
+### 当前源码实际验证
+
+Agent_Server内使用新Agent解释器；真实本地PG/Redis DB2/RustFS，供应商是自有合成HTTP/SSE。期间只读内存采样约0.38GiB，依用户要求继续现有环境，未关闭其它应用或调高租约/超时；后续回归串行执行。测试自有对象仍按本次immutable upload intent精确清理。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_native_stream_performance_facts.py tests/test_framework_stream_performance.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_model_http_observation.py -q -rs --tb=short --basetemp=.codex-logs/p4-native-encoding-final --junitxml=.codex-logs/p4-native-encoding-final.xml
+# 106 passed／85.36秒；无failure/error/skip/deselect
+```
+
+这106项实际覆盖四协议完整/缺output/显式0/缺终态/非流式/gzip，官方图回调与父observer隔离、原wire摘要关联、原应用response读取和关闭saver后再读无新增HTTP/账本变化；每份 `data.messages` 与实际 `framework_messages` 原AI消息逐字段相等。Gemini候选3+thoughts5时，本指标output=3、原预算output=8保持；Anthropic真实HTTP代理只走自有loopback，目标为未监听本地端口，保留headers且只收到一次请求。原生格式损坏/截断/缺EOF/多请求、截断/阻断/失败/未完成终态不生成完成速率；安全logger经真实ContextFormatter核对不输出测试正文。DTO/原件恢复、工具无文本与下一call隔离继续验证。不是外部供应商、压测容量或全部摘要/认知图分支验收。
+
+### 消费方发现的日志契约回归
+
+随后14文件消费集合 **4 failed、411 passed／492.24秒**，无error/skip/deselect（`.codex-logs/p4-native-protocol-consumers.xml`）。四个失败准确落在 `test_graph_event_observer_preserves_explicit_non_streaming_capability` 的四传输：本步将通用transport加入全局日志白名单，使原模型创建事件的diagnostics由只有streaming_enabled扩成多字段。此为本步引入的日志跨层回归，不是环境失败；未弱化旧精确断言。修复为只加入本观测专用的 `native_stream_logical_call_id/native_stream_transport/native_stream_failure_reason`，保持其它事件的既有输出。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_assistant_stream.py tests/test_native_stream_performance_facts.py -q -rs --tb=short --basetemp=.codex-logs/p4-native-diagnostic-contract-fixed --junitxml=.codex-logs/p4-native-diagnostic-contract-fixed.xml
+# 44 passed／28.13秒；无failure/error/skip/deselect
+```
+
+再将新诊断断言收紧为经ContextFormatter输出的完整字典，仅允许错误类型、固定原因与专属调用/传输身份。上述44绿不替代这一新增断言的最终运行；后续完整集合同时重跑新观测及原消费方。协议不完整/损坏的native-facts部分为基于同原生协议样本的单元验证，四传输原消息/原件/gzip/代理则为真实官方图、SDK、loopback和本地存储；两种证据不混用。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_native_stream_performance_facts.py tests/test_framework_stream_performance.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_framework_model_policy.py tests/test_framework_model_evidence.py tests/test_framework_model_evidence_cancellation.py tests/test_framework_model_uploads.py tests/test_framework_assistant_stream.py tests/test_framework_model_dto.py tests/test_framework_model_result_import.py tests/test_model_http_observation.py tests/test_model_clients.py tests/test_model_completion_http.py tests/test_sdk_stream_observation.py tests/test_sdk_midstream_retry_boundary.py tests/test_model_sdk_fault_http.py tests/test_framework_chat_models.py -q -rs --tb=short --basetemp=.codex-logs/p4-native-protocol-final-all --junitxml=.codex-logs/p4-native-protocol-final-all.xml
+# 516 passed、1 failed／616.77秒；无error/skip/deselect
+```
+
+唯一失败是新增诊断单元断言统一要求JSONDecodeError。核对固定 `google/genai/_api_client.py::HttpResponse._load_json_from_response`，官方会将其包装为 `google.genai.errors.UnknownApiResponseError(ValueError)`，异常消息含原正文；产品已正确保留真实错误类型且未记录该消息。修正测试为各协议实际类型，继续精确核对完整诊断字典及正文不泄露，没有修改产品或降低日志约束。此轮JUnit按classname审计，原14文件消费方 **415 tests、0 failures/errors/skips**；它们对应当前完全相同的产品源码，四个原日志契约失败已消失。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_native_stream_performance_facts.py tests/test_framework_stream_performance.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_model_http_observation.py -q -rs --tb=short --basetemp=.codex-logs/p4-native-protocol-final-observation --junitxml=.codex-logs/p4-native-protocol-final-observation.xml
+# 最终测试源码106 passed／93.68秒；无failure/error/skip/deselect
+```
+
+修正纯测试类型预期后未重复整个517项命令；当前产品源码未再改变，最终观测106绿与同源码消费方415绿共同覆盖本步。两组重叠HTTP observer 4项，不能相加声称521个独立用例；原合并运行的1次测试预期失败仍保留，不改写为全绿。
+
+### 审批严格原生契约、静态检查与剩余出口
+
+```powershell
+$env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p4-native-protocol-approval --junitxml=.codex-logs/p4-native-protocol-approval.xml *> .codex-logs/p4-native-protocol-approval.log
+# 1 passed／52.09秒；无failure/error/skip/deselect
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 全部exit0；No broken requirements found
+```
+
+审批样本使用真实官方框架/PG/Redis、独立Worker与固定审批fixture，继续保留严格messages/native比较；不代表真实供应商质量或领域Runner验收。该复跑是本步模型观测变更的跨层兼容验证，不是循环尝试自然失租。OS前后原件分别为1685804/1680464KiB可用物理内存，已经不在前述0.38GiB采样窗口；日志 `resource_lease_renew_lost/agent_task_resource_renew_failed/lease_renew_reason` 均为0。不能据此认定历史失租首因或P0已经完成。
+
+代码、测试、合同及本节共11个相关文件进入同一提交；检查status/diff/暂存范围，原v3和私有日志继续排除。无新DB/API schema、依赖升级、真实供应商付费调用、外部业务目标或生产路由变更。未执行全前端/全后端、真实供应商容量、性能模式完整AI负载聚合或E4；本地回调并发单测也不能代替完整多图/子代理并发。
+
+映射：v4 E／§11、§12.2 → §482 → 原生事实reader、Anthropic官方客户端观测、统一图snapshot与原response sidecar、日志契约及三测试文件 → 真实缺能力红、gzip红、全局日志契约红及根因修复、最终106绿／同产品源码415消费方绿／独立Worker严格native1绿、compileall/pip check/diff-check → **四传输逐调用原生性能事实及不改变消息子步已实现并验证；完整性能与全系统未完成** → 本节和上述相关文件同一commit，实际ID见Git记录。
+
+完整goal继续active。P0自然失租首因、Docker间歇故障深层原因、受治理摘要/全部认知分支观测与完整图并发、性能模式AI负载/聚合报告/分位/系统Token吞吐、真实供应商与正式领域目标、RedisSearch副本门、部署共同停写/保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3和E4仍待；依赖这些出口的权限不扩大。下一可独立验证子步为摘要调用沿统一模型观测入口接入及实际图验证，不复制SDK重绑分支。全项目仍粗估4–8周有效开发与验收，环境/授权等待另计，并非交付日期承诺。

@@ -40,12 +40,11 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
             callbacks = merge_configs({"callbacks": request.model.callbacks},
                 {"callbacks": [FrameworkStreamObservationCallbacks(observation)]})["callbacks"]
             request = request.override(model=request.model.model_copy(update={"callbacks": callbacks}))
-            http_client = create_observed_http_client()
+            proxy = getattr(request.model, "anthropic_proxy", None)
+            http_client = create_observed_http_client(proxy=proxy)
             try:
-                # ChatOpenAI is the only pinned graph model with an official
-                # per-instance async HTTP client field. Other transports keep
-                # their SDK-native construction until their documented client
-                # injection is wired and tested.
+                # Rebind the actual official SDK resource. Changing a model's
+                # client option alone does not replace its cached SDK client.
                 if http_client is not None and hasattr(request.model, "http_async_client"):
                     model = request.model
                     updates = {"http_async_client": http_client}
@@ -74,6 +73,15 @@ class FrameworkModelCallMiddleware(AgentMiddleware):
                     updates.update({"root_async_client": root,
                         "async_client": root.chat.completions})
                     request = request.override(model=model.model_copy(update=updates))
+                elif http_client is not None and hasattr(request.model, "anthropic_api_key"):
+                    from anthropic import AsyncAnthropic
+
+                    model = request.model
+                    # Pinned ChatAnthropic's cached _async_client uses exactly
+                    # _client_params (headers/base URL/retries/timeout). Keep
+                    # those settings and its proxy while teeing the HTTP stream.
+                    request = request.override(model=model.model_copy(update={"_async_client":
+                        AsyncAnthropic(**model._client_params, http_client=http_client)}))
                 elif (
                     http_client is not None
                     and request.model.__class__.__module__.startswith("langchain_google_genai")

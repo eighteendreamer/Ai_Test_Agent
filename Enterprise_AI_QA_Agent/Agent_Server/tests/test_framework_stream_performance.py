@@ -11,7 +11,7 @@ from src.application.model_clients.http_observation import observe_provider_call
 from src.application.models.framework_model_evidence import FrameworkModelEvidence
 from src.schemas.model_config import ModelCapabilities
 from tests.test_agent_task_dispatch import harness
-from tests.test_framework_chat_models import _config, _provider, _tool_reply
+from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _tool_reply
 from tests.test_framework_model_policy import governed, execute
 
 
@@ -27,15 +27,25 @@ def delayed_body(handler, raw):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("variant", ["complete", "missing-output", "zero-output", "missing-terminal", "nonstream"])
-async def test_graph_chat_keeps_stream_performance_with_original_evidence_only(harness, tmp_path, variant):
+@pytest.mark.parametrize("transport", TRANSPORTS)
+@pytest.mark.parametrize("variant", ["complete", "missing-output", "zero-output", "missing-terminal", "nonstream", "gzip"])
+async def test_graph_protocol_keeps_stream_performance_with_original_evidence_only(harness, tmp_path, variant, transport):
     def events(values):
-        if variant == "missing-output": values[0]["usage"].pop("completion_tokens")
-        elif variant == "zero-output": values[0]["usage"]["completion_tokens"] = 0
-        elif variant == "missing-terminal": values[0]["choices"][0]["finish_reason"] = None
+        if variant in {"missing-output", "zero-output"}:
+            if transport == "openai_chat_completions": usage, key = values[0]["usage"], "completion_tokens"
+            elif transport == "openai_responses": usage, key = values[-1]["response"]["usage"], "output_tokens"
+            elif transport == "anthropic_messages": usage, key = values[-2]["usage"], "output_tokens"
+            else: usage, key = values[-1]["usageMetadata"], "candidatesTokenCount"
+            if variant == "missing-output": usage.pop(key)
+            else: usage[key] = 0
+        elif variant == "missing-terminal":
+            if transport == "openai_chat_completions": values[0]["choices"][0]["finish_reason"] = None
+            elif transport in {"openai_responses", "anthropic_messages"}: values = values[:-1]
+            else: values[0]["candidates"][0].pop("finishReason")
         return values
-    with _provider("openai_chat_completions", stream_events=events, write_body=delayed_body) as (url, sends):
-        config = _config("openai_chat_completions", url, capabilities=ModelCapabilities(streaming=variant != "nonstream"))
+    with _provider(transport, stream_events=events, write_body=delayed_body,
+            content_encoding="gzip" if variant == "gzip" else None) as (url, sends):
+        config = _config(transport, url, capabilities=ModelCapabilities(streaming=variant != "nonstream"))
         async with governed(harness, config) as h:
             if endpoint := os.getenv("QA_LIVE_RUSTFS_ENDPOINT"):
                 h.settings.storage.rustfs_endpoint = endpoint
@@ -68,6 +78,12 @@ async def test_graph_chat_keeps_stream_performance_with_original_evidence_only(h
                         assert observed["output_tokens_per_second"] == pytest.approx(output * 1000 / observed["response_total_ms"])
                     if variant == "missing-output": assert observed["output_tokens"] is None
                     if variant == "missing-terminal": assert "protocol_terminal_unconfirmed" in observed["limitations"]
+                    if transport != "openai_chat_completions":
+                        import hashlib
+                        wire, = call.wire_observations
+                        raw = (await objects.read_object_uri(wire.response.storage_uri))["content"]
+                        assert observed["native_response_sha256"] == hashlib.sha256(raw).hexdigest()
+                        assert observed["output_usage_source"] == "captured_native_stream"
                 assert len(sends) == 1 and parent.request_attempt_count == 0
                 assert saved["data"]["messages"] == [message for message in result.framework_messages if message["type"] == "ai"]
                 assert "stream_performance_v1" not in json.dumps(result.framework_messages)
@@ -82,6 +98,63 @@ async def test_graph_chat_keeps_stream_performance_with_original_evidence_only(h
             finally:
                 for upload in await h.calls.evidence_uploads(h.binding):
                     await objects.delete_object_uri(upload.target.storage_uri)
+                await objects.close()
+
+
+@pytest.mark.asyncio
+async def test_anthropic_graph_http_observation_preserves_its_configured_proxy(harness):
+    # The provider port is closed. Only the owned loopback HTTP proxy can reply;
+    # dropping the proxy while rebinding the SDK must fail, never send elsewhere.
+    with _provider("anthropic_messages", write_body=delayed_body) as (proxy_url, sends):
+        async with governed(harness, _config("anthropic_messages", "http://127.0.0.1:1")) as h:
+            if endpoint := os.getenv("QA_LIVE_RUSTFS_ENDPOINT"): h.settings.storage.rustfs_endpoint = endpoint
+            objects = ArtifactStorageService(h.settings)
+            h.policy._evidence = evidence = FrameworkModelEvidence(objects=objects, writes=h.calls)
+            resolve = h.adapter._model_resolver
+            async def proxied(key):
+                model = await resolve(key)
+                return model.model_copy(update={"anthropic_proxy": proxy_url})
+            h.adapter._model_resolver = proxied
+            async def receive(_): pass
+            try:
+                result = await execute(h, replace(h.request, on_model_chunk=receive))
+                assert result.output_text == "fixture answer" and len(sends) == 1
+                assert sends[0]["path"] == "http://127.0.0.1:1/v1/messages"
+                assert sends[0]["fixture_header"] == "framework"
+                call, = (await h.calls.snapshot(h.binding)).calls
+                selected = next(row for row in call.response_observations if row.observation_id == call.settled_response_id)
+                saved = await evidence.read_response(h.binding, call.intent, selected.response)
+                assert saved["observations"]["stream_performance_v1"]["request_attempt_count"] == 1
+                assert call.usage.output_tokens == 3
+            finally:
+                for upload in await h.calls.evidence_uploads(h.binding): await objects.delete_object_uri(upload.target.storage_uri)
+                await objects.close()
+
+
+@pytest.mark.asyncio
+async def test_gemini_graph_native_candidates_do_not_add_thinking_tokens_to_output_rate(harness):
+    def with_thinking(values):
+        values[0]["usageMetadata"].update(thoughtsTokenCount=5, totalTokenCount=15)
+        return values
+    with _provider("google_gemini_generate_content", stream_events=with_thinking, write_body=delayed_body) as (url, sends):
+        async with governed(harness, _config("google_gemini_generate_content", url)) as h:
+            if endpoint := os.getenv("QA_LIVE_RUSTFS_ENDPOINT"): h.settings.storage.rustfs_endpoint = endpoint
+            objects = ArtifactStorageService(h.settings)
+            h.policy._evidence = evidence = FrameworkModelEvidence(objects=objects, writes=h.calls)
+            async def receive(_): pass
+            try:
+                result = await execute(h, replace(h.request, on_model_chunk=receive))
+                call, = (await h.calls.snapshot(h.binding)).calls
+                selected = next(row for row in call.response_observations if row.observation_id == call.settled_response_id)
+                saved = await evidence.read_response(h.binding, call.intent, selected.response)
+                observed = saved.get("observations", {}).get("stream_performance_v1")
+                assert observed is not None, "Native Gemini candidates must have their own measured output provenance"
+                assert observed["output_tokens"] == 3 and observed["output_usage_field"] == "candidatesTokenCount"
+                assert call.usage.output_tokens == 8  # Preserve the official total including thought usage for budgeting.
+                assert observed["output_tokens_per_second"] == pytest.approx(3000 / observed["response_total_ms"])
+                assert len(sends) == 1 and "stream_performance_v1" not in json.dumps(result.framework_messages)
+            finally:
+                for upload in await h.calls.evidence_uploads(h.binding): await objects.delete_object_uri(upload.target.storage_uri)
                 await objects.close()
 
 
