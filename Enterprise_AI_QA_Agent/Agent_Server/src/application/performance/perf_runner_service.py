@@ -66,6 +66,7 @@ class PerfRunnerService:
         """
         from src.application.runtime.case_action_binding import business_arguments
         from src.modes.performance_testing_mode.result_parser import PerfResultParser
+        from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
         from src.runtime.execution_context import current_framework_owner
         from .ai_stream_load import resolve_ai_stream_load_plan
 
@@ -97,16 +98,20 @@ class PerfRunnerService:
             document["case_source"] = case_source
         content = json.dumps(document, ensure_ascii=False, indent=2)
         raw_content = content.encode("utf-8")
+        builder = PerfReportBuilder()
+        parsed = PerfResultParser().parse(result.raw_metrics)
+        report = builder.build_ai_stream_load(parsed, run_id=job.id)
+        output = builder.output(report, project_id=case_source["project_id"] if case_source is not None else None)
         LOGGER.info("performance_ai_stream_tool_returned", extra={"binding_id": owner.binding.binding_id,
             "operation_id": job.id, "request_count": result.raw_metrics.samples, "status": result.status})
-        return {"status": "completed" if result.status == "completed" else "partial", "ok": True,
+        return {**output, "status": "completed" if result.status == "completed" else "partial", "ok": True,
+            "phase": "report_ready",
             "summary": "AI流式负载已完成，测量已返回" if result.status == "completed" else "AI流式负载已停止，请核对原样本",
             "ai_stream_load": metadata, "raw_metrics": asdict(result.raw_metrics),
-            "metrics": PerfResultParser().parse(result.raw_metrics).metrics.model_dump(mode="json"),
             "artifacts": [{"type": "ai_stream_load_json", "label": "AI流式负载原测量",
                 "filename": f"ai-stream-load-{plan.workload_id}.json",
                 "content": content, "sha256": hashlib.sha256(raw_content).hexdigest(),
-                "size_bytes": len(raw_content)}]}
+                "size_bytes": len(raw_content)}] + output["artifacts"]}
 
     async def execute_ai_stream_load(self, plan):
         """Execute finite stages through the original owner-bound DTO lifecycle.

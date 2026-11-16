@@ -1,6 +1,6 @@
 # 模型流式性能观测 v1
 
-对应 v4 §6.2、§11、§12.1–12.2、E；实现与验证见实施记录 §480–490。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告、原领域Runner内有限SDK逐级负载、内部handler对原审批／ToolJob journal及已领取评审版本引用的消费，以及正式双租约审批、原Outbox／Redis Worker消费和原领域结果结算；另验证当前受限认知子代理和双根图的并发隔离。正式受控Worker完整性能链／生产路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
+对应 v4 §6.2、§11、§12.1–12.2、E；实现与验证见实施记录 §480–491。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次与逐级负载的汇总报告、原领域Runner内有限SDK逐级负载、内部handler对原审批／ToolJob journal及已领取评审版本引用的消费，以及正式双租约审批、原Outbox／Redis Worker消费和原领域结果结算；另验证当前受限认知子代理和双根图的并发隔离。正式受控Worker完整性能链／生产路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
 
 ## 来源与采集链
 
@@ -147,6 +147,18 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 生产main未注入此端口，静态工具schema未开放新参数。受控验收实例先将严格短引用schema冻结到原正式准备资产，再由原ControlledCaseRuntime／ControlledCaseExecutor执行；这与修改handler字典后的消息试点分开验证。正式审批继续必须重新领取物理Task owner和原RunItem第二租约，再沿原Session finalizer、Assessment和原子settlement落结果。重复delivery仅读取原settlement，不能重新发负载。
 
 正式样本中的评审断言只核对有限请求完成数，明确不代表TTFT、Token吞吐或持续容量SLA通过。拒绝审批必须零负载调用并将正式结果保留为blocked。生产计划编译／注册、阶段报告消费及独立进程Worker／未知效果恢复仍为后续验收出口。
+
+## 阶段指标与共享报告出口
+
+当原RawMetrics含ai_stream_load_v1时，PerfResultParser另产出可选PerfMetrics.ai_stream_load；旧aggregate-only或HTTP数据不补造阶段字段。该投影保留schema_version=1、workload_id、plan_sha256、status、planned_sample_count、attempted_sample_count、原stages与可选case_source，另给出unattempted_sample_count。每阶段保留并发、计划／尝试数、状态、原窗口和同一汇总器生成的ai_stream统计。尝试数是原样本位置数，不推断均已发生HTTP发送；未启动部分不伪造耗时／usage或成功测量。
+
+投影按原Runner有序samples和各阶段attempted_requests切片，用summarize_ai_stream_batch在该原窗口重算，核对原缓存摘要及总计／递增容量／终止状态；sample_id不能跨阶段重复计数。不一致、未来版本、缺原批次或未知私有字段明确拒绝并安全日志，不忽略原阶段、不在读取时执行负载。case_source仅投影原固定来源字段，不授予执行权。JSONB指标存储／通用报告DTO的原开放字典可保留新可选字段，无DDL；旧数据输出不增加空阶段字段。
+
+PerfReportBuilder.build_ai_stream_load直接消费验证后的SDK测量，报告run_id使用原ToolJob.id；正式TestRun／RunItem和评审版本由case_source另行追溯。该入口不构造PerfPlan／PerfRun，也不伪造k6／JMeter、目标URL或引擎退出码。正常测量沿原probe语义给baseline，停止／缺测为inconclusive；原probe的sla_result表示样本有效性，不表示AI阈值通过，报告明确AI SLA未冻结且不能据此判regression pass。AI指标历史索引的准确SDK引擎／负载身份、冻结SLA和持续容量仍另需实现／验收。
+
+HTTP与SDK报告共用Builder.output，唯一投影产生同样的公开报告字段与performance_report_markdown、performance_report_html、performance_metrics_json。原PerformanceTestingModeRuntime继续负责HTTP报告保存状态与仅保存重试；AI handler在原测量工件后追加这三种报告，沿同一个ToolJob返回观察／交付／终态重放。三种报告按原无filename内联规则存PG，原测量／模型响应保持RustFS，不把metrics_persistence=not_configured冒称PerfMetricsStore已保存。列表仍由原ReportService按最新Job读指标JSON，下载沿原Session工件路由；没有新报告调度／重建恢复分支。Markdown／HTML同时展示计划／尝试／未启动数和逐级TTFT／Token吞吐／分位／错误率及限制，旧HTTP渲染保持。
+
+test_ai_stream_stage_report.py使用§490真实Worker工件的固定版本fixture验证投影／单一报告输出、序列化和故障变体，provenance保存原件SHA／commit／人工用例与Prompt／Skill版本。该fixture包含本地续期屏障耗时，不能用于真实供应商容量基线。test_ai_stream_stage_report_live.py经真实审批／四官方SDK／PG／Redis／RustFS及自有HTTP的正常与503样本，调用原ASGI报告列表／四工件下载、重建reader并以无SDK Runner的终态Job重放；仍是同进程受控供应商，未运行浏览器／部署认证或强杀。原正式Worker测试另核对新报告的固定版本来源及ReportService消费；这些证据不关闭完整E3／E4。
 
 ## 验证边界与后续出口
 

@@ -22,7 +22,7 @@ from src.schemas.model_config import ModelInvocationRequest
 from src.schemas.project import ProjectCreateRequest
 from tests.test_agent_task_dispatch import harness
 from tests.test_ai_stream_load import evidence_scope
-from tests.test_ai_stream_load_tool import KEY, decide, prepare, resume, tool_scope
+from tests.test_ai_stream_load_tool import KEY, decide, prepare, resume, tool_scope, load_artifact
 from tests.test_case_plan_run_creation import planned
 from tests.test_case_planning import active_case, SequenceModel, finish, item
 from tests.test_framework_chat_models import TRANSPORTS, _config, _provider
@@ -176,7 +176,7 @@ async def test_reference_consumes_claimed_version_even_after_a_new_version_is_ac
                 assert formal.newer.id != formal.item.case_version_id
                 assert (await formal.store.get_item(formal.item.id)).result_id is None
                 source = job.output_payload["ai_stream_load"]["case_source"]
-                artifact, = job.output_payload["artifacts"]
+                artifact = load_artifact(job.output_payload)
                 original = await h.policy._evidence._objects.read_object_uri(artifact["path"])
                 (tmp_path / "reviewed-workload-original.json").write_bytes(original["content"])
                 recorded = json.loads(original["content"])

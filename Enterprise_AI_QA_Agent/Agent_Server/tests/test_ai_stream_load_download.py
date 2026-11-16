@@ -24,7 +24,10 @@ async def test_actual_ai_load_artifact_download_rejects_same_size_corruption(har
             await decide(h)
             await resume(h)
             job = await h.jobs.get_job(h.proposal.job.id)
-            artifact, = await h.jobs.list_artifacts(tool_job_id=job.id)
+            artifacts = await h.jobs.list_artifacts(tool_job_id=job.id)
+            assert len(artifacts) == 4 and {a.artifact_type for a in artifacts} == {"ai_stream_load_json",
+                "performance_report_markdown", "performance_report_html", "performance_metrics_json"}
+            artifact = next(a for a in artifacts if a.artifact_type == "ai_stream_load_json")
             objects = h.policy._evidence._objects
             original = await objects.read_object_uri(artifact.path)
             content = original["content"]

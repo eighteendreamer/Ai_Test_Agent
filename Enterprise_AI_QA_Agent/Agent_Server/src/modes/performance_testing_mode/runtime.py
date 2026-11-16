@@ -668,78 +668,18 @@ class PerformanceTestingModeRuntime:
             {"metrics_persistence": persistence})
 
         report = state.report
-        metrics_payload = {
-            "run_id": report.run_id,
-            "project_id": state.project_id,
-            "run_intent": report.run_intent,
-            "verdict": report.verdict,
-            "metrics": report.metrics.model_dump(),
-            "sla_result": report.sla_result.model_dump(),
-            "execution_status": report.execution_status,
-            "engine_exit_code": report.engine_exit_code,
-            "evidence_status": report.evidence_status,
-            "request_validation": report.request_validation,
-            "metrics_persistence": persistence,
-            "engine_threshold_crosscheck": report.engine_threshold_crosscheck.model_dump(),
-            "baseline_comparison": (
-                report.baseline_comparison.model_dump()
-                if report.baseline_comparison
-                else None
-            ),
-        }
-
+        output = self._report_builder.output(report, project_id=state.project_id, metrics_persistence=persistence)
         return {
+            **output,
             "status": "partial" if pending else "completed",
             "ok": not pending,
             "phase": phase,
             "summary": (f"性能报告已生成，verdict={state.report.verdict}；指标入库失败，可重试保存"
                         if pending else f"性能测试完成，verdict={state.report.verdict}"),
-            "metrics_persistence": persistence,
-            "verdict": state.report.verdict,
-            "project_id": state.project_id,
             "run_id": state.run.run_id if state.run else "",
-            "run_intent": state.report.run_intent,
-            "metrics": state.report.metrics.model_dump(),
-            "sla_result": state.report.sla_result.model_dump(),
-            "error_breakdown": state.report.error_breakdown.model_dump(),
-            "engine_threshold_crosscheck": state.report.engine_threshold_crosscheck.model_dump(),
-            "baseline_comparison": (
-                state.report.baseline_comparison.model_dump()
-                if state.report.baseline_comparison
-                else None
-            ),
-            "load_side_observations": state.report.load_side_observations,
-            "execution_status": report.execution_status,
-            "engine_exit_code": report.engine_exit_code,
-            "evidence_status": report.evidence_status,
-            "evidence_warning": report.evidence_warning,
-            "request_validation": report.request_validation,
             "run": state.run.model_dump() if state.run else None,
             "smoke_result": state.smoke_result.model_dump() if state.smoke_result else None,
-            "report_markdown": state.report.report_markdown,
-            "report_html": state.report.report_html,
-            "artifacts": [
-                {
-                    "type": "performance_report_markdown",
-                    "label": "Performance report (Markdown)",
-                    "content": state.report.report_markdown,
-                },
-                {
-                    "type": "performance_report_html",
-                    "label": "Performance report (HTML)",
-                    "content": state.report.report_html,
-                },
-                {
-                    "type": "performance_metrics_json",
-                    "label": "Performance metrics and SLA (JSON)",
-                    "content": json.dumps(
-                        metrics_payload,
-                        ensure_ascii=False,
-                        indent=2,
-                        default=str,
-                    ),
-                },
-            ] + (state.run.evidence.get("artifacts", []) if state.run else []) + (
+            "artifacts": output["artifacts"] + (state.run.evidence.get("artifacts", []) if state.run else []) + (
                 state.smoke_result.evidence.get("artifacts", []) if state.smoke_result else []),
         }
 

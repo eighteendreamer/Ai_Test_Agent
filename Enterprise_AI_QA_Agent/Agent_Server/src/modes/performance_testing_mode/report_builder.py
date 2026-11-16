@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 import logging
+import json
 from html import escape
 from typing import Any
 from src.application.performance.request_validation import request_validation
@@ -70,16 +71,48 @@ class PerfReportBuilder:
             )
 
         report.load_side_observations = self._observe(parsed, plan)
+        return self._finish(report)
+
+    def build_ai_stream_load(self, parsed: ParsedMetrics, *, run_id: str) -> PerfReport:
+        """Report the original SDK measurement without inventing an HTTP engine/SLA."""
+        load = parsed.metrics.ai_stream_load
+        if load is None:
+            raise ValueError("AI stage report requires its original load measurement")
+        report = PerfReport(report_id=f"rpt-{uuid.uuid4().hex[:8]}", run_id=run_id,
+            run_intent=RUN_INTENT_PROBE, metrics=parsed.metrics, execution_status=load["status"],
+            request_validation={"status": "not_requested"})
+        report.sla_result = self._judge_sla(parsed.metrics, SLAConfig(), RUN_INTENT_PROBE)
+        report.engine_threshold_crosscheck = self._crosscheck_thresholds({}, report.sla_result)
+        return self._finish(report)
+
+    def _finish(self, report: PerfReport) -> PerfReport:
         report.verdict = self._decide_verdict(report)
-        logger.info("performance_report_judged", extra={"run_id": run.run_id,
+        logger.info("performance_report_judged", extra={"run_id": report.run_id,
             "verdict": report.verdict, "request_validation_status": report.request_validation.get("status"),
             "failed_checks": report.request_validation.get("failed_checks", []),
             "missing_checks": report.request_validation.get("missing_checks", []),
-            "engine_exit_code": run.exit_code, "evidence_status": report.evidence_status})
+            "engine_exit_code": report.engine_exit_code, "evidence_status": report.evidence_status})
         report.report_markdown = self._render_markdown(report)
         report.report_html = self._render_html(report)
 
         return report
+
+    def output(self, report: PerfReport, *, project_id=None, metrics_persistence=None) -> dict[str, Any]:
+        """One persisted output/artifact projection for HTTP and SDK reports."""
+        persistence = dict(metrics_persistence or {"status": "not_configured", "retryable": False})
+        payload = {"run_id": report.run_id, "project_id": project_id, "run_intent": report.run_intent,
+            "verdict": report.verdict, "metrics": report.metrics.model_dump(), "sla_result": report.sla_result.model_dump(),
+            "execution_status": report.execution_status, "engine_exit_code": report.engine_exit_code,
+            "evidence_status": report.evidence_status, "request_validation": report.request_validation,
+            "metrics_persistence": persistence, "engine_threshold_crosscheck": report.engine_threshold_crosscheck.model_dump(),
+            "baseline_comparison": report.baseline_comparison.model_dump() if report.baseline_comparison else None}
+        return {**payload, "error_breakdown": report.error_breakdown.model_dump(),
+            "load_side_observations": report.load_side_observations, "evidence_warning": report.evidence_warning,
+            "report_markdown": report.report_markdown, "report_html": report.report_html,
+            "artifacts": [{"type": "performance_report_markdown", "label": "Performance report (Markdown)",
+                "content": report.report_markdown}, {"type": "performance_report_html", "label": "Performance report (HTML)",
+                "content": report.report_html}, {"type": "performance_metrics_json", "label": "Performance metrics and SLA (JSON)",
+                "content": json.dumps(payload, ensure_ascii=False, indent=2, default=str)}]}
 
     def _classify_errors(self, parsed: ParsedMetrics, run: PerfRun) -> ErrorBreakdown:
         raw_data = parsed.raw
@@ -246,7 +279,8 @@ class PerfReportBuilder:
         lines.append(f"**运行 ID**: {report.run_id}")
         lines.append(f"**意图**: {report.run_intent}")
         lines.append(f"**结论**: {report.verdict}")
-        lines.append(f"**引擎状态**: {report.execution_status}；退出码: {report.engine_exit_code}")
+        lines.append(f"**负载状态**: {report.execution_status}" if report.metrics.ai_stream_load is not None else
+            f"**引擎状态**: {report.execution_status}；退出码: {report.engine_exit_code}")
         if report.evidence_status:
             lines.append(f"**原件状态**: {report.evidence_status}")
         if report.evidence_warning:
@@ -282,6 +316,16 @@ class PerfReportBuilder:
             lines.append("")
             lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(m.ai_stream))
             lines.append("")
+
+        if m.ai_stream_load is not None:
+            load = m.ai_stream_load
+            lines.extend(["## AI 逐级负载", "", f"- 计划请求: {load['planned_sample_count']}",
+                f"- 已尝试请求: {load['attempted_sample_count']}", f"- 未启动请求: {load['unattempted_sample_count']}", ""])
+            for index, stage in enumerate(load["stages"], 1):
+                lines.extend([f"### 阶段 {index}（并发 {stage['concurrency']}）", "",
+                    f"- 状态: {stage['status']}；计划／已尝试: {stage['planned_requests']} / {stage['attempted_requests']}"])
+                lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(stage["ai_stream"]))
+                lines.append("")
 
         if report.error_breakdown.protocol_errors or report.error_breakdown.application_errors:
             lines.append("## 错误分类")
@@ -354,7 +398,8 @@ class PerfReportBuilder:
             f'<h1>性能测试报告 <span class="{verdict_class}">[{report.verdict.upper()}]</span></h1>'
         )
         lines.append(f"<p>运行 ID: {report.run_id} | 意图: {report.run_intent}</p>")
-        lines.append(f"<p>引擎状态: {escape(report.execution_status)} | 退出码: {report.engine_exit_code}</p>")
+        lines.append(f"<p>负载状态: {escape(report.execution_status)}</p>" if report.metrics.ai_stream_load is not None else
+            f"<p>引擎状态: {escape(report.execution_status)} | 退出码: {report.engine_exit_code}</p>")
         if report.evidence_status:
             lines.append(f"<p>原件状态: {escape(report.evidence_status)}</p>")
         if report.evidence_warning:
@@ -388,6 +433,18 @@ class PerfReportBuilder:
             for label, value in self._ai_stream_rows(m.ai_stream):
                 lines.append(f"<tr><td>{escape(label)}</td><td>{escape(str(value))}</td></tr>")
             lines.append("</table>")
+
+        if m.ai_stream_load is not None:
+            load = m.ai_stream_load
+            lines.append(f"<h2>AI 逐级负载</h2><p>计划请求: {load['planned_sample_count']}；"
+                f"已尝试请求: {load['attempted_sample_count']}；未启动请求: {load['unattempted_sample_count']}</p>")
+            for index, stage in enumerate(load["stages"], 1):
+                lines.append(f"<h3>阶段 {index}（并发 {stage['concurrency']}）</h3>"
+                    f"<p>状态: {escape(stage['status'])}；计划／已尝试: {stage['planned_requests']} / {stage['attempted_requests']}</p>"
+                    "<table><tr><th>指标</th><th>值</th></tr>")
+                for label, value in self._ai_stream_rows(stage["ai_stream"]):
+                    lines.append(f"<tr><td>{escape(label)}</td><td>{escape(str(value))}</td></tr>")
+                lines.append("</table>")
 
         if report.sla_result.missing_metrics:
             lines.append("<h2>测量缺口</h2><p>无有效样本或未采集必要指标：" + ", ".join(report.sla_result.missing_metrics) + "</p>")

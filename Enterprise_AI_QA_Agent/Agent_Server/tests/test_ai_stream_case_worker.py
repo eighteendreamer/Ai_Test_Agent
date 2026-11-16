@@ -15,6 +15,7 @@ from langchain_core.messages import messages_to_dict
 
 from src.application.deep_agents.framework_transcript import deserialize_messages
 from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatcher
+from src.application.report_service import ReportService
 from src.application.runtime.controlled_case_executor import ControlledCaseExecutor
 from src.application.runtime.controlled_case_runtime import ControlledCaseRuntime
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -31,7 +32,7 @@ from tests.test_agent_task_dispatch import harness
 from tests.test_ai_stream_frozen_case import reviewed_domain, formal_harness, reviewed_case, workload
 from tests.test_ai_stream_controlled_case import formal_source, provider_replies, prepare_ai_input, live
 from tests.test_ai_stream_load import evidence_scope
-from tests.test_ai_stream_load_tool import KEY, tool_scope
+from tests.test_ai_stream_load_tool import KEY, tool_scope, load_artifact
 from tests.test_controlled_case_executor import execution
 from tests.test_controlled_case_approval_claim import wire
 from tests.test_controlled_case_approval_dispatch import dispatch_caps, worker
@@ -196,7 +197,13 @@ async def test_actual_outbox_and_worker_keep_one_reviewed_ai_result(formal_harne
                             job = await h.jobs.get_job(job.id)
                             source = job.output_payload["ai_stream_load"]["case_source"]
                             assert source["case_version_id"] == formal.version.id != formal.newer.id
-                            artifact, = job.output_payload["artifacts"]
+                            artifact = load_artifact(job.output_payload)
+                            assert job.output_payload["verdict"] == "baseline"
+                            assert job.output_payload["metrics"]["ai_stream_load"]["case_source"] == source
+                            page = await ReportService(store=s.h.store, tool_job_service=h.jobs).list_reports_page(limit=100)
+                            entry = next(row for row in page.items if row.session.id == s.session.id)
+                            assert entry.report_meta["ready"] and entry.report_meta["tool_job_id"] == job.id
+                            assert entry.report_meta["verdict"] == "baseline"
                             original = await h.policy._evidence._objects.read_object_uri(artifact["path"])
                             (tmp_path / "worker-load-original.json").write_bytes(original["content"])
                         snapshot, = await s.h.store.list_snapshots(s.session.id)

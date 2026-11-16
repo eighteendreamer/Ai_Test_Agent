@@ -37,7 +37,7 @@ from src.schemas.session import CreateSessionRequest, ApprovalDecisionRequest
 from tests.test_agent_task_dispatch import harness
 from tests.test_ai_stream_frozen_case import reviewed_domain, formal_harness, reviewed_case, workload
 from tests.test_ai_stream_load import evidence_scope
-from tests.test_ai_stream_load_tool import KEY, tool_scope
+from tests.test_ai_stream_load_tool import KEY, tool_scope, load_artifact
 from tests.test_controlled_case_executor import execution
 from tests.test_controlled_case_runtime import assembly, prepare
 from tests.test_controlled_case_approval_claim import wire
@@ -288,7 +288,7 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                     if decision == "approved":
                         source = job.output_payload["ai_stream_load"]["case_source"]
                         assert source["case_version_id"] == formal.version.id != formal.newer.id
-                        artifact, = job.output_payload["artifacts"]
+                        artifact = load_artifact(job.output_payload)
                         original = await h.policy._evidence._objects.read_object_uri(artifact["path"])
                         (tmp_path / "formal-load-original.json").write_bytes(original["content"])
                         document = json.loads(original["content"])

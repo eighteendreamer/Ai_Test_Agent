@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.application.performance.engine_adapter import RawMetrics
-from src.application.performance.ai_stream_metrics import summarize_ai_stream_batch
+from src.application.performance.ai_stream_metrics import summarize_ai_stream_batch, summarize_ai_stream_load
 from src.modes.performance_testing_mode.plan_state import PerfMetrics
 
 
@@ -45,6 +45,8 @@ class PerfResultParser:
             error_rate=raw.error_rate,
             ai_stream=(summarize_ai_stream_batch(raw.raw_data["ai_stream_observations_v1"])
                 if "ai_stream_observations_v1" in raw.raw_data else None),
+            ai_stream_load=(summarize_ai_stream_load(raw.raw_data["ai_stream_load_v1"],
+                raw.raw_data.get("ai_stream_observations_v1")) if "ai_stream_load_v1" in raw.raw_data else None),
         )
 
         curve = self._extract_curve(raw)

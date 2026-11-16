@@ -20682,3 +20682,64 @@ git diff --check
 映射：v4 E／§11、§12.1–12.2 → §490 → 新worker验收／原正式准备helper复用／合同及白名单 → 首轮脚手架失败1、实际旧产品链可用，随后目标12绿／最终92绿、原件／完整原事实与清理核对／compileall／pip check／diff → **本领域Redis消费子步已验证；全系统goal继续active** → 本节与其余四个相关文件同一commit `【test】验证AI负载经原Redis审批Worker执行`，实际ID以Git／交付为准。用户v3草稿、私有日志及审计脚本不提交，不push／PR。
 
 下一独立出口继续阶段报告消费，再推进独立进程Worker和原模型／ToolJob未知／返回前强杀对账、制品与能力路由；同进程Redis消费不替代部署兼容。AI SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因及本轮owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4继续保留。完整范围未缩小；全项目仍粗估 **4–8周有效开发／验收**，环境及授权等待另计，不是完成日期承诺。
+
+## 491. E／v4 §11、§12.2：AI逐级测量进入原报告投影与工件消费（2026-11-17）
+
+承接§490提交 `8389337e8`，上轮为实际测试代码／92项验证／提交进展。本轮重新核对Git、v4和最新记录、原Runner→解析／报告→ToolJob工件→ReportService／下载链；起点仍只有用户v3草稿与私有日志。本步不重做已有审批／调度／SDK采集，不打开生产入口、不升级依赖、不发付费请求或外部业务目标，也不启动／清理容器。
+
+### 依据 → 根因 → 采用方式
+
+- 原PerfRunner阶段窗口／样本有序追加及ai_stream_load_v1、既有summarize_ai_stream_batch、PerfResultParser／PerfReportBuilder、本地《性能测试-AI专项篇》TTFT／Token吞吐与阶段耗时 → Runner原件已有各阶段测量，原解析／报告只读总批次，阶段没有进入指标／报告 → 新可选PerfMetrics.ai_stream_load投影，按原阶段attempted_requests顺序切分原samples，用同一个汇总器重算并核对原窗口／缓存摘要；核对版本、计数／递增并发／终止语义／跨阶段唯一样本身份和固定来源。拒绝不一致原件并安全日志，不静默丢弃阶段、不另造统计或SSE解析。
+- 原PerfReportBuilder渲染／结论与PerformanceTestingModeRuntime._handle_report输出、原ToolJob返回观察／工件保存 → AI handler只有测量JSON，没有报告出口；直接套HTTP PerfPlan／PerfRun会伪造k6或JMeter身份，复制原报告出口又会产生两条投影 → Builder新增SDK观测报告入口，run_id取原ToolJob.id；不构造HTTP引擎／目标／SLA。HTTP与AI共用_finish和唯一output投影，原Runtime的保存状态／phase／重试逻辑保持。AI handler返回原测量工件加原三种MD／HTML／指标JSON工件，经原Job生命周期交付；不新增报告调度或恢复分支。
+- 原ReportService按最新Job及performance_metrics_json展示、原Session下载／终态Job重放 → 报告生成不能替代持久消费或重复投递证明 → 四真实SDK／本地HTTP经原审批／Job保存，调用原ASGI报告列表／四工件下载、重新创建reader及无Runner的终态重放；另在原真实Redis Worker正式用例中核对来源和ReportService。报告沿既有内联规则存PG，原测量／模型response仍按既有RustFS链；不声称三种报告工件已上传RustFS，metrics_persistence=not_configured也不冒称写入PerfMetricsStore历史索引。
+
+本步正常完整测量沿原probe语义给baseline，原共享sla_result仍采用probe样本有效性语义，不表示AI阈值通过；报告明确AI SLA未冻结、不能据此判回归pass。停止／失败／缺测为inconclusive，未启动请求保留且不补造阶段；attempted_requests按原样本位置计，不推断全部已发生HTTP发送。正式“固定3样本完成”的case passed与性能SLA结论保持独立。SDK报告run_id是原ToolJob.id，实际正式TestRun／RunItem／版本来源另在case_source中，不混同两种运行身份。
+
+### 真实来源与TDD失败
+
+新增固定fixture `tests/fixtures/ai_stream_stage_report_v1.json` 来自§490最终OpenAI Chat批准样本的worker-load-original.json；保留原三样本测量／阶段／来源，不凭理想计时重造。provenance记录原工件SHA、§490／commit、相对路径、fixture-model、原用例model_key=manual／prompt_version=manual-v1／skill_versions={manual:v1}。源数据为自有loopback和隔离fixture生成的UUID，不包含真实凭据、用户正文或执行租约；版本／来源及失败变体可追溯。派生负例明确只是修改真实样本的契约变体，不称实际供应商失败。
+
+1. `.codex-logs/p4-ai-stage-report-red`：**13 failed、1 passed／0.54秒**。原真实阶段在Parser丢失、SDK报告入口不存在、不一致／未知私有字段被原Parser忽略；旧aggregate-only兼容项通过。未把导入／环境失败算目标红测。
+2. 新跑真实审批／SDK `.codex-logs/p4-ai-stage-live-red`：**1 failed／17.41秒**，实际发完三请求后只有ai_stream_load_json，缺三种原报告工件；框架／PG／Redis／RustFS正常进入，无skip。原response按fixture清理，失败保留JUnit／堆栈，未另导出全部response字节。
+3. 最小投影／共享报告出口后，`.codex-logs/p4-ai-stage-report-first`：**43 passed／4.87秒**；四协议×200／503实际链 `.codex-logs/p4-ai-stage-live-first`：**8 passed／33.80秒**，包含列表／下载和无Runner重放。此时尚早于跨阶段身份补充，不冒称最终源码集合结果。
+4. 审计发现各阶段摘要可独立一致却把同一sample_id跨阶段重复计数。`.codex-logs/p4-ai-stage-identity-red`：**1 failed／0.57秒**，在真实样本中跨阶段复制同一份原样本并按原汇总器修正缓存，Parser仍接受。补全局身份唯一性核对，不修改去重／分位规则；`.codex-logs/p4-ai-stage-report-identity`：**46 passed／8.84秒**。
+
+所有已存在的一工件消费方同步收敛为“四种既定工件，选原测量工件”，不是取消工件断言；默认生产工具schema／路由仍关闭。最终完整消费者验证在下文续记，本节当前为未提交实施，不把局部绿色当全系统完成。
+
+5. 首轮21文件扩大集合 `.codex-logs/p4-ai-stage-report-verified`：**212 passed／623.73秒**，无failure／error／skip／deselect／pytest warning，但早于后续缓存类型补充，不能代表最终源码。
+6. 数据源审计补 `.codex-logs/p4-ai-stage-cache-red`：**1 failed／0.51秒**。真实fixture的阶段缓存sample_count改成True，Python字典比较认为True等于1，原投影把缓存布尔值带到报告。修复不加True／数字特判：缓存只作核对，阶段ai_stream统一输出原样本重算的规范摘要，保持输入原件不变；非法测量日志另补安全operation_id／recovery_reason，不输出输入或Pydantic原文。`.codex-logs/p4-ai-stage-cache-green`：**47 passed／8.06秒**。
+
+随后以独立final前缀重跑同一21文件集合及新增用例；保留此前verified／red，不覆盖失败或沿用212绿，最终结果在下文记录。
+
+### 最终当前源码验证
+
+```powershell
+# Agent_Server；新Agent解释器，既有真实隔离PG／Redis DB2／MySQL／RustFS，自有loopback
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_stage_report.py tests/test_ai_stream_stage_report_live.py tests/test_ai_stream_metrics.py tests/test_ai_stream_metrics_live.py tests/test_ai_stream_load.py tests/test_ai_stream_load_tool.py tests/test_ai_stream_load_download.py tests/test_ai_stream_frozen_case.py tests/test_ai_stream_controlled_case.py tests/test_ai_stream_case_worker.py tests/test_performance_runner.py tests/test_performance_result_parser.py tests/test_performance_report_builder.py tests/test_performance_report_persistence.py tests/test_performance_runtime_artifacts.py tests/test_performance_project_scope.py tests/test_performance_case_execution_system.py tests/test_performance_evidence_contract.py tests/test_performance_request_forwarding.py tests/test_report_service.py tests/test_case_execution_verification.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-stage-report-final --junitxml=.codex-logs/p4-ai-stage-report-final.xml *> .codex-logs/p4-ai-stage-report-final.log
+# 213 passed／570.30秒；failure／error／skip／deselect／pytest warning均0
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall_exit=0、pip_check_exit=0；No broken requirements found；diff-check通过
+```
+
+213项包含本步16项真实原件回放／合成负例及8项实际SDK／报告API、所有改动的AI handler／工件／固定版本／正式Runtime／Redis Worker消费方、既有AI汇总／真实PG报告保存与只保存重试、旧性能Runner／报告与项目范围／证据／HTTP输入、ReportService及正式verifier。前述43／46／47／8／212均有重叠或早于最终规范化，不累计。部分Runner／报告／verifier与服务端口仍按原替身范围；认知／规划／供应商回复受控。不能把213项一概称真实供应商或完整E3。
+
+最终只读 `.codex-logs/readback_stage_report_491.py` 校对final前缀JUnit／8份报告结果及4×8份下载原件：正常各3次SDK请求／两阶段／baseline，503各1次／一阶段／未启动2请求／inconclusive；原JSON指标与Job输出一致、run_id匹配原ToolJob.id、plan SHA匹配原测量、阶段摘要逐项一致，HTTP吞吐／P95／P99仍None。MD／HTML都保留各实际阶段、未冻结AI SLA且不冒出k6／JMeter，报告JSON的metrics_persistence仍not_configured。新建reader与终态Job重放后的额外模型／负载调用由实际断言为0。结果留在同前缀-report-readback.json，不重算新的负载耗时。
+
+同前缀另用§490只读脚本复核12份实际Worker结果／8原测量工件：原正式固定版本、根预算／原生消息全字段、在途续期、回执丢失与writer关闭后的只读确认均保持；新增ReportService条目匹配当前正式Job且来源正确。AI专用Job／artifact表剩余0，原fixture清理未扩大到共享数据。固定fixture的provenance／原件内容另做只读核对，实施记录历史只追加、§491唯一及文档围栏检查通过。ruff／mypy未安装，未安装依赖，不将compileall称为lint／typecheck。
+
+### 状态、剩余出口与commit
+
+本子步已实现并验证：原样本／阶段窗口→安全阶段投影→共享报告构建／唯一输出→原ToolJob／PG内联报告／RustFS测量→报告列表／下载→原件与终态只读消费。旧HTTP报告保存／仅保存恢复仍复用原状态机，不增加执行循环或报告恢复分支。生产schema／AI可选端口仍默认关闭，测试新增四种工件断言不是放松旧完整性要求。未运行全后端／前端浏览器、独立Worker强杀、真实main／CLI部署、实际供应商付费／正式外部目标或完整E3／E4，不能以当前局部绿色关闭它们。
+
+映射：v4 E／§11、§12.2 → §491 → 原ai_stream_metrics／Parser／Metrics／Builder／Runtime／PerfRunner、真实fixture／新报告测试和全部工件消费方／合同 → 原件丢阶段红13／旧兼容绿1、实际缺报告红1、阶段跨样本身份红1、缓存布尔投影红1，修正后最终213绿／原件与API消费核对／静态检查 → **有限SDK逐级报告子步已验证，全系统goal继续active** → 本节与其余16个相关文件同一commit `【feat】将AI逐级测量接入统一性能报告`，实际ID以Git／交付为准。用户v3草稿、私有日志／审计脚本排除，不push／PR。
+
+下一独立出口继续独立进程Worker与原模型／ToolJob未知／返回前强杀对账，并补AI指标历史索引的SDK／负载身份、制品与能力路由及准确发布验收。AI SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4继续保留。完整范围未缩小，整体仍粗估 **4–8周有效开发／验收**，环境和授权等待另计，不是完成日期承诺。

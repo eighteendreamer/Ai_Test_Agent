@@ -45,6 +45,12 @@ pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1", reaso
 KEY = "performance-test-runner"
 
 
+def load_artifact(output):
+    assert [row["type"] for row in output["artifacts"]] == ["ai_stream_load_json",
+        "performance_report_markdown", "performance_report_html", "performance_metrics_json"]
+    return output["artifacts"][0]
+
+
 @asynccontextmanager
 async def tool_scope(h, *, runtime_port=False, model_key=None):
     suffix = uuid4().hex
@@ -178,7 +184,7 @@ async def test_native_approval_executes_frozen_plan_and_terminal_job_replays_wit
             assert saved.output_payload["metrics"]["ai_stream"]["sample_count"] == 3
             assert saved.output_payload["ai_stream_load"]["plan_sha256"] == plan.fingerprint
             assert saved.metadata["tool_output_observation"]["output_hash"] == h.jobs._output_hash(h.returned_outputs[0])
-            artifact, = saved.output_payload["artifacts"]
+            artifact = load_artifact(saved.output_payload)
             assert artifact["path"].startswith("rustfs://") and artifact["type"] == "ai_stream_load_json"
             stored = await h.policy._evidence._objects.read_object_uri(artifact["path"])
             original = json.loads(stored["content"].decode("utf-8"))
