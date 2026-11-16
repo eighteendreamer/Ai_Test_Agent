@@ -6,6 +6,7 @@ smoke validation, concurrency gating, and execution orchestration.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -46,7 +47,7 @@ class PerfRunnerService:
     """Orchestrates performance test execution with backend detection and safety gates."""
 
     def __init__(self, settings: Settings, *, docker_resources=None, artifact_storage_service=None,
-                 model_runtime_service=None):
+                 model_runtime_service=None, tool_job_service=None):
         self._settings = settings
         self._semaphore = asyncio.Semaphore(settings.orchestration.performance_max_concurrent_runs)
         self._container_prefix = settings.orchestration.performance_runner_docker_container_prefix
@@ -54,6 +55,53 @@ class PerfRunnerService:
         self._docker_resources = docker_resources or DockerResourceManager(settings)
         self._objects = artifact_storage_service
         self._models = model_runtime_service
+        self._jobs = tool_job_service
+
+    async def handle_ai_stream_load(self, arguments, context):
+        """Internal handler under the original governed ToolRuntime boundary.
+
+        Approval, atomic claim, returned-output observation, artifact delivery
+        and terminal replay remain owned by the original ToolJob lifecycle.
+        This method is deliberately absent from production handler assembly.
+        """
+        from src.application.runtime.case_action_binding import business_arguments
+        from src.modes.performance_testing_mode.result_parser import PerfResultParser
+        from src.runtime.execution_context import current_framework_owner
+        from .ai_stream_load import AIStreamLoadPlan
+
+        owner = current_framework_owner()
+        if owner is None or self._jobs is None or not context.tool_job_id:
+            raise RuntimeError("AI stream load handler requires its original owner-bound ToolJob")
+        await self._jobs.assert_dispatch_authority(context.tool_job_id)
+        job = await self._jobs.get_job(context.tool_job_id)
+        if (job is None or job.tool_key != "performance-test-runner" or job.call_id != context.call_id
+                or job.session_id != context.session_id or job.turn_id != context.turn_id
+                or arguments != business_arguments(job.input_payload, context.case_action_binding)):
+            raise ValueError("AI stream load differs from the original frozen ToolJob")
+        try:
+            plan = AIStreamLoadPlan.model_validate(arguments.get("ai_stream_load_plan"))
+        except ValueError as exc:
+            LOGGER.warning("performance_ai_stream_plan_rejected", extra={"binding_id": owner.binding.binding_id,
+                "operation_id": job.id, "error_type": type(exc).__name__})
+            # Pydantic errors embed their source input, including private
+            # request JSON. Preserve a safe rejection, not the input traceback.
+            raise ValueError("AI stream load ToolJob plan is invalid") from None
+        result = await self.execute_ai_stream_load(plan)
+        metadata = result.raw_metrics.raw_data["ai_stream_load_v1"]
+        document = {"schema_version": 1, "binding_id": owner.binding.binding_id, "tool_job_id": job.id,
+            "plan_sha256": plan.fingerprint, "raw_metrics": asdict(result.raw_metrics)}
+        content = json.dumps(document, ensure_ascii=False, indent=2)
+        raw_content = content.encode("utf-8")
+        LOGGER.info("performance_ai_stream_tool_returned", extra={"binding_id": owner.binding.binding_id,
+            "operation_id": job.id, "request_count": result.raw_metrics.samples, "status": result.status})
+        return {"status": "completed" if result.status == "completed" else "partial", "ok": True,
+            "summary": "AI流式负载已完成，测量已返回" if result.status == "completed" else "AI流式负载已停止，请核对原样本",
+            "ai_stream_load": metadata, "raw_metrics": asdict(result.raw_metrics),
+            "metrics": PerfResultParser().parse(result.raw_metrics).metrics.model_dump(mode="json"),
+            "artifacts": [{"type": "ai_stream_load_json", "label": "AI流式负载原测量",
+                "filename": f"ai-stream-load-{plan.workload_id}.json",
+                "content": content, "sha256": hashlib.sha256(raw_content).hexdigest(),
+                "size_bytes": len(raw_content)}]}
 
     async def execute_ai_stream_load(self, plan):
         """Execute finite stages through the original owner-bound DTO lifecycle.

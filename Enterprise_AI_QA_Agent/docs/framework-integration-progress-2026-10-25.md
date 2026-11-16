@@ -20449,3 +20449,61 @@ git diff --check
 映射：v4 E／§11、§12.2 → §486 → 冻结有限AI plan／原PerfRunner内部生产者／原批次parser消费／新真实负载与formatter测试／合同 → 初始18红、purpose接线9红后18绿、阶段分位4红后285绿、日志1红后当前完整316绿、原件JSON核对／compileall／pip check／diff-check → **内部有限SDK逐级负载子步已实现并验证；正式性能模式与全系统未完成** → 本节与五个相关文件同一commit，实际ID以Git为准。只暂存本轮六文件，用户v3及私有日志排除，不push／建PR。
 
 完整goal继续active。下一步是正式审批冻结AI计划与原执行journal／结果工件的绑定，再验证原模式消费和进程边界；不能直接把内部入口塞进现有HTTP正式case参数或重执行已完成workload。冻结AI SLA／持续负载与完整系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式E3／E4仍待。既有justb4/jmeter:5.5已验证能力以历史实测为准，本轮没有任何镜像操作。全项目余量仍粗估4–8周有效开发／验收，环境／授权等待另计，不是日期承诺。
+
+## 487. E／v4 §11、§12.2：冻结AI负载接入原审批／ToolJob结果链与完整性下载（2026-11-16）
+
+承接§486提交 `55a6057b3`。核对Git及原ToolGovernance→ToolRuntime→PG原子领取／输出观察／终态投影、FrameworkApprovalProjection／Continuation和下载API；起点仍只有用户v3及私有日志。上一轮有代码／316项验证／commit的实际进展，不重做其生产者。本轮完成内部handler和原审批／工具结果journal的独立子步，正式生产装配、用例版本／RunItem入口及跨进程负载恢复仍不开放。抽样可用内存约1.28GiB，沿现有环境串行运行，未启停服务或镜像操作。
+
+### 依据 → 问题 → 本项目采用方式
+
+- 原 `ToolGovernanceService.execute`、`ToolRuntimeService._dispatch` 和 `PostgresToolJobStore.assert_framework_dispatch` → 冻结SDK生产者尚不能关联原审批输入与持久工具结果 → 原PerfRunner新增内部 `handle_ai_stream_load`，显式注入原ToolJobService；以原owner／PG领取核对工具key、call／session／turn和冻结参数，原CaseActionBinding沿同一business_arguments规则。随后调用§486同一生产者，不新建journal表、调度层、审批布尔或恢复分支。
+- 原 `RuntimeService.resume_framework_approval`、`FrameworkApprovalContinuation.settle` → 原生HITL拒绝不会调用业务handler，不能靠handler结算拒绝 → 测试经过真实原生中断、应用审批投影／决定提交、换owner领取、原RuntimeService恢复和决定送达／应用证明；审批前／拒绝无SDK请求。认知图使用控制模型，真实负载仍走固定官方SDK／自有HTTP和原根预算，证据等级不混淆。
+- 原 `ToolJobService.observe_output/finish_output_processing/recover_observed_output` 与 `record_from_job/project_record_output` → 结果交付故障不能重跑负载，初次返回／重放还要保留下载展示 → 返回原结构的completed／partial、AI metrics、raw_metrics和阶段元数据；PG先观察、再由原ArtifactStorage上传／索引／结算。故障与终态重放均复用原结果投影链。
+- 原 `application/performance/evidence.py` 的SHA256／字节尺寸惯例及 `sessions.get_session_artifact_content` 的409校验 → 新JSON工件只给尺寸，会放过同尺寸损坏 → producer提供真实UTF-8字节SHA256与尺寸，消费方沿原API检查，无新增API门卫或全局存储机制。契约同步至 `model-stream-performance-contract.md`；前端artifact_type原为string，ToolJobPanel沿通用下载显示，无新前端字段。
+
+新增工件 `ai_stream_load_json` 包含schema1、binding_id、tool_job_id、plan SHA与完整raw_metrics；冻结请求仍在原ToolJob输入和审批scope中，工件不复制模型凭据。handler不注册到生产ToolRuntime或修改生产工具schema，默认performance-test-runner仍调用原 `_run_performance_test_runner`，测试明确检查这一事实。completed只表示负载及测量返回，不是AI SLA通过；停止保留partial和已启动样本。
+
+### TDD、失败与查证过程
+
+1. `p4-ai-load-tool-red`：**7 failed／18.99秒**，缺少原ToolJob注入／handler，符合目标红。初始fixture在构造失败前已建表，但清理块过晚；修正为初始化后整个setup均在清理范围。核对专用ai_load_job／artifact UUID前缀后，原7组共14表全部为空，仅清理这14个已确认自建表；私有 `p4-ai-load-tool-cleanup-red.json` 保留精确清单。首轮清单只读SQL曾因LIKE字面%被驱动当占位符拒绝，改为参数化查询后才核实，未在失败查询后盲删。
+2. 首实现 `p4-ai-load-tool-first`：**7 failed／19.33秒**，测试把提交返回的AgentTaskRecord当领取对象读取input；改为原claim返回的owner输入。`p4-ai-load-tool-owner`：**5 failed、2 passed／42.35秒**，四项错误要求重放JSON不带下载展示字段；一项旁路原生图后遗漏应用拒绝settle。按原投影精确核对下载内容，并改走完整 `RuntimeService.resume_framework_approval`，没有改产品拒绝语义或放松消息；`p4-ai-load-tool-runtime`：**7 passed／39.06秒**。
+3. 扩展六种冻结身份／未领取／无owner拒绝及默认生产handler检查。首完整命令误写不存在的test_tool_output_recovery.py，**no tests ran／0.07秒**，不计通过；查实际源改为test_tool_operation_observation.py。`p4-ai-load-tool-verified`：**230 passed、6 skipped／279.57秒**；6项为未开启RUN_LIVE_PLAN_RUN_CREATION，不借此宣称旧真实库消费者通过。阅读其UUID隔离表和自有HTTP fixture，MySQL SELECT 1只读健康通过后，在后续完整命令启用。
+4. 下载测试前三轮均为fixture错误：`p4-ai-load-download-red` **4 failed／37.52秒**（SessionRecord是dataclass，无model_copy）；`...-integrity-red` **4 failed／32.92秒**（复制了旧会话乐观锁revision）；`...-corruption-red` **4 failed／42.46秒**（上传helper漏必需object_prefix）。连续三轮后停止微调原路线，改用原会话HTTP创建入口和原对象写入原语，不改CAS或API契约。
+5. `p4-ai-load-download-http-red`：**4 failed／20.76秒**，终于触达目标缺陷：原件下载200且其它真实session访问404，但自有RustFS工件被同尺寸改变schema后，四协议再次下载均**200而非409**。每项在改写前导出original.json，另存corrupted.json／download-outcome.json与两份SHA，完整真实失败样本保留，模型response原件未改写。根因是新producer未带原API可校验的SHA；最小补齐SHA／尺寸后 `p4-ai-load-tool-complete` **240 passed／285.46秒**，此前6项真实库测试均执行，无skip。
+6. 新JSON验证边界隐私负对照 `p4-ai-load-input-private-red`：**1 failed／10.03秒**，Pydantic错误完整异常链带出私有输入探针。按原AI批次边界惯例，改成固定ValueError、仅记安全类型／job身份，并from None抑制原输入异常链。之后最终产品源码完整集合见下文。
+7. 提交前发现诊断Job导出含execution_owner_token（测试执行CAS字段），对应fixture表均已清理，未提交导出／未打印字段值。新导出断言 `p4-ai-load-job-export-red`：**4 failed／48.31秒**；仅改测试导出为明确非权限metadata白名单。旧16份派生Job快照仅删除该字段，保留其余数据和前后SHA审计 `p4-ai-load-job-diagnostic-redaction.json`；未改模型原件／负载工件字节或测试结果。新断言先算布尔值再报告，避免失败展示整份metadata。
+
+所有前缀均在Agent_Server/.codex-logs下，stdout／stderr／JUnit分轮保留，没有覆盖红测为绿色。早期已按fixture规则精确清理的PG／对象不宣称仍有原件；完整性红测的原／损坏字节，以及最终成功工件／脱敏Job导出另行保留。这里的fixture维护红与新producer／隐私缺陷红分别记录，不将它们都当产品历史根因。
+
+### 最终实际验证与证据范围
+
+下列完整集合在最后一次**产品源码**修改（安全验证异常）后运行。随后只调整诊断导出测试，不修改产品；最终两新增文件再次完整验证，结果不简单累加为独立用例数。
+
+```powershell
+# Agent_Server目录，新Agent解释器；真实PG／Redis DB2／RustFS，旧跨层消费者另用UUID隔离MySQL
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_ai_stream_load_tool.py tests/test_ai_stream_load_download.py tests/test_ai_stream_load.py tests/test_ai_stream_metrics.py tests/test_ai_stream_metrics_live.py tests/test_performance_runner.py tests/test_performance_project_scope.py tests/test_performance_case_execution_system.py tests/test_case_execution_verification.py tests/test_framework_tool_bridge.py tests/test_framework_approval_runtime.py tests/test_framework_approval_continuation.py tests/test_framework_approval_projection.py tests/test_tool_operation_observation.py tests/test_xlsx_artifact_download.py tests/test_performance_evidence_contract.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-load-job-final-current --junitxml=.codex-logs/p4-ai-load-job-final-current.xml *> .codex-logs/p4-ai-load-job-final-current.log
+# 260 passed／318.58秒，failure／error／skip／deselect均0；1条下述第三方弃用warning
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_ai_stream_load_tool.py tests/test_ai_stream_load_download.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-load-job-export-safe --junitxml=.codex-logs/p4-ai-load-job-export-safe.xml *> .codex-logs/p4-ai-load-job-export-safe.log
+# 最后仅诊断导出调整后19 passed／42.75秒，无failure／error／skip／deselect／warning
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 实际exit0；No broken requirements found
+```
+
+完整集合唯一warning来自原test_xlsx_artifact_download导入Starlette TestClient的AnyIO BlockingPortal弃用别名，非线程输出丢失；未忽略warning、升级依赖或改第三方代码。实际检查ruff／mypy未安装的限制沿原记录保留，不以compileall充当lint／类型检查。无前端修改，未重跑前端／浏览器、全后端、独立Worker强杀、真实供应商、完整E3／E4；不得拿本轮绿色关闭P0自然失租首因。
+
+本步19项含四协议原生审批／三请求负载／完整原输入AI和最终AI逐字段比较／正确配对工具历史／送达与应用回执／RustFS工件／精确终态重放，拒绝与漂移零send，六种身份／领取负例，默认路由关闭检查、安全异常单测，以及四协议真实下载／跨已存在session的404／同尺寸损坏409。认知模型为控制模型，SDK负载／PG／Redis／RustFS真实；隐私单测Jobs替身不冒称真实权限验收。工件交付OSError为本地故障注入，恢复由原PG返回观察／partial完成，没有再次SDK调用。下载是原ASGI路由，不含部署认证中间件或完整UI。旧六项Live消费者真实MySQL／PG／RustFS与自有业务HTTP已执行，其Agent决策仍按原受控模型范围，不合并称真实外部模型。
+
+提交前另实际读取两份最终JUnit、四份安全Job导出与四份download-outcome：260／19均failure／error／skip为0；安全导出无execution_owner_token，每份原AI汇总sample_count=3；四个损坏下载均409、原／损坏SHA不同且字节尺寸相等。只读PG清点本步ai_load_job／artifact前缀专用表剩余0；未清理任何其它前缀或共享业务表。此核对不新增负载／模型请求。
+
+映射：v4 E／§11、§12.2 → §487 → 原PerfRunner内部ToolJob handler、原业务审批／输出观察／投影／工件下载消费、两新测试与合同 → 目标红7、fixture／遗漏settle失败逐轮保留、实际完整性4红／安全异常1红／诊断导出4红，最终产品260绿（1第三方warning）及最后测试19绿、compileall／pip check／diff-check → **冻结AI输入经原审批与工具结果journal的内部闭环、下载完整性和只读重放已实现并验证；正式性能模式与全系统未完成** → 本节与五个相关文件同一commit，实际ID见Git；原v3／私有日志排除，不push／建PR。
+
+完整goal继续active。下一步需接入正式计划编译／评审版本与RunItem计划消费，再完成阶段报告和独立进程未知／返回前强杀对账；不能因受控内部handler通过就打开生产schema／装配或冒用HTTP用例参数。AI SLA／持续负载／完整系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容、逐模式E3／E4仍待。全项目仍粗估4–8周有效开发／验收，环境及授权等待另计，不是日期承诺。

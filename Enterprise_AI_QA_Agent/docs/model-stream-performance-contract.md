@@ -1,6 +1,6 @@
 # 模型流式性能观测 v1
 
-对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–486。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告，以及原领域Runner内有限SDK逐级负载入口，另验证当前受限认知子代理和双根图的并发隔离；正式性能计划审批／路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
+对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–487。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告、原领域Runner内有限SDK逐级负载和内部handler对原审批／ToolJob journal的接入，另验证当前受限认知子代理和双根图的并发隔离；正式性能计划入口／路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
 
 ## 来源与采集链
 
@@ -103,7 +103,19 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 
 返回 `raw_metrics.raw_data` 同时包含原 `ai_stream_observations_v1` 和新增内部 `ai_stream_load_v1`。后者记录schema1、冻结plan SHA、workload ID、completed／stopped、planned／attempted样本数及实际进入的阶段；每阶段包含并发数、计划／已尝试请求数、状态、独立窗口和同一汇总器产生的 `ai_stream` 分位／错误率／完成输出吞吐。attempted表示已进入原DTO的样本，可能在HTTP前被预算／配置拒绝，不能当物理请求数；原根账本和wire仍负责真实send证明。批次窗口从取得原run semaphore后至全部波次结算结束，包含阶段间与证据／结算耗时，不包含排队等待semaphore。每阶段也有独立窗口，不累加单请求时长。HTTP TPS／延迟字段继续为null，不能把SDK样本率冒充HTTP引擎指标。
 
-这些内部数据尚未接入正式计划／Run journal／报告阶段明细持久化和进程恢复；既有报告可通过原parser消费本批次的总体AI汇总。需要完成正式授权、冻结计划绑定、执行与结果工件journal后，才能声明正式模式闭环。
+这些内部数据尚未接入正式用例版本／RunItem计划入口／报告阶段明细和进程恢复；既有报告可通过原parser消费本批次的总体AI汇总。内部handler与原ToolJob journal的绑定见下节，不能代替正式模式闭环。
+
+## 内部handler与原审批／工具输出journal
+
+`PerfRunnerService` 显式注入原 `tool_job_service` 后，可将内部 `handle_ai_stream_load(arguments, context)` 注册到**受控实例**。生产ToolRegistry schema和ToolRuntime handler装配没有更改，默认 `performance-test-runner` 仍调用原HTTP模式；新handler不接受模型参数中的“已批准”标志来授予执行权。正常路径由原生HITL、原应用审批投影／决定任务、ToolGovernance和ToolRuntime完成原子领取后进入本handler。
+
+输入为 `{"ai_stream_load_plan": AIStreamLoadPlan的完整JSON}`。计划须在创建审批之前冻结，原ToolJob的input_payload、审批scope和原生工具调用绑定同一内容。handler要求原framework owner和原ToolJob ID，沿原服务核对PG运行权，再核对job的工具key／call／session／turn及冻结参数；正式动作带有原CaseActionBinding时沿同一business_arguments投影比较。格式错误只记录安全的 `performance_ai_stream_plan_rejected` 类型与job身份，返回固定ValueError并抑制携带原输入的验证异常链。随后只调用上一节同一有限生产者，不另造审批布尔、Runner循环、journal表或恢复分支。日志 `performance_ai_stream_tool_returned` 只输出binding、operation_id=job ID、样本数和状态。
+
+返回原ToolRuntime可处理的completed／partial、原AI汇总metrics、完整raw_metrics及ai_stream_load阶段元数据。completed只表示计划负载已运行且测量完整，不是AI SLA通过；stopped返回partial。原ToolRuntime先在PG写入返回观察，再上传工件／索引并结算；观察hash仍约束上传前的原返回值，上传后的URI与下载展示字段沿原唯一投影处理，不要求两者JSON字节相同。上传后失去交付可恢复原观察为partial，不能重发已完成SDK请求；终态job由原record_from_job读取并生成同一下载链接。
+
+新增工件 `ai_stream_load_json`，UTF-8 JSON中包含schema1、binding_id、tool_job_id、plan_sha256和完整raw_metrics。工件元数据沿原性能引擎证据惯例携带SHA256和字节尺寸，由原ArtifactStorage／ToolArtifact表和下载API保存／消费，不改变公共API或前端的开放artifact_type字符串。下载API对存在的其它session拒绝读取本工件；同尺寸内容变化也必须因原SHA不符返回409。plan SHA只引用已审批输入；工件不复制模型凭据或把诊断计时写回原生AI消息。
+
+这只证明在受控注册实例内，已冻结AI输入可经过原审批与工具journal形成可重放结果。正式计划编译／评审版本／RunItem消费、默认生产装配、强杀发生于返回观察之前的对账、持续负载／AI SLA与部署切换仍未完成。不能把内部handler本身当成授权，也不能靠改变workload ID恢复未知请求。
 
 ## 验证边界与后续出口
 
@@ -116,5 +128,11 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 `test_ai_stream_metrics.py` 验证批次分位/独立窗口、去重冲突、零值/未知/不完整、数值/格式/隐私边界和报告判定。`test_ai_stream_metrics_live.py` 将四真实官方SDK的loopback流式结果，从原RustFS response交给原性能模式分析/报告入口，再保存真实隔离PG指标并以新runtime只重试原报告保存；后续无模型/负载runner，无新增HTTP/文本/预算。此为报告消费集成，不能冒称已具备AI逐级负载Runner或生产计划审批闭环。
 
 `test_ai_stream_load.py` 在真实PG／Redis／RustFS及四官方SDK的loopback服务上验证1→2阶段并发、三份原响应测量／根预算、重复workload不重发、配置／runtime漂移、HTTP失败、第二阶段截断／缺usage／预算不足，以及第二阶段两在途请求取消。HTTP屏障证明指定请求真实重叠；取消后核对原attempt状态和无遗留负载任务。另有冻结请求隔离与非法阶段输入测试。它不证明正式项目目标授权、审批计划、跨进程负载恢复或真实供应商容量。
+
+`test_ai_stream_load_tool.py` 将上述真实SDK负载置于实际官方图／HITL和应用审批提交／领取／RuntimeService.resume_framework_approval之后，验证PG冻结输入、原生人／AI／工具／AI历史、决定送达／应用证明、原ToolJob返回观察、RustFS工件与全字段终态重放。认知图模型为控制模型，负载目标为自有loopback；审批和工具存储为真实PG，模型负载仍使用官方SDK／原根预算，不称真实供应商或正式业务项目。另覆盖拒绝／漂移零请求、上下文／冻结身份拒绝，以及工件交付OSError后原journal恢复而无新请求。
+
+Job诊断导出仅保留明确的非权限metadata：binding／执行来源ID／活动与返回观察，不导出execution_owner_token；错误隐私测试以单元Jobs替身和无模型runtime检查完整异常链，不冒称真实供应商或审批权限验收。原响应／工件字节和诊断Job投影分别保存，不以脱敏后的诊断快照替代原对象完整性证明。
+
+`test_ai_stream_load_download.py` 在同一实际负载／审批后通过原ASGI下载路由读取RustFS原件、用会话HTTP入口创建另一个真实会话验证404，并在导出原字节后只改写本fixture自有工件的同尺寸内容，要求409；原件／损坏件／响应状态均保留。模型response原件不改写。它没有运行部署认证中间件或浏览器，不冒称完整UI／跨用户权限验收。
 
 这些证据没有覆盖真实供应商性能、完整系统级并发 Token 吞吐、TPOT/逐 Token 到达、正式性能模式AI计划审批／负载生产闭环／冻结SLA、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。
