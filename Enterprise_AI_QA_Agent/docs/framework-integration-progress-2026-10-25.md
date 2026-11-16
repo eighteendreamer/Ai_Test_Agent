@@ -19522,3 +19522,19 @@ git diff --check
 ```
 
 映射：v4 P4 performance、§10.1、§11、§12.2 → §460 → `plan_state.py`、`test_performance_project_scope.py` 与 8 组性能契约测试 → 首轮2红；修复后56绿、无 skip/deselect/error，静态检查通过 → **性能模式 legacy state/project-scope 契约当前 HEAD 已修复并复验通过；真实 Runner、供应商、浏览器、外部目标、性能基线和 E4 仍待** → 待提交。
+
+## 461. P4 性能测试模式、v4 §10.1、§11、§12.2：请求/关联/引擎/Runner/AgentCase 跨层回归（2026-11-16）
+
+承接§460。为核对 legacy request 序列化修复未污染既有消费方，运行请求转发与正文、关联证据、k6/JMeter 适配、Runner 资源边界、结果解析、失败分析、任务池/协调器、类型响应和 AgentCase 消费的本地跨层集合；未启用 Docker、浏览器、真实供应商或外部目标。
+
+实际验证：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_correlation_contract.py tests/test_performance_failure_analyzer.py tests/test_performance_result_parser.py tests/test_performance_request_body.py tests/test_performance_request_forwarding.py tests/test_performance_typed_response.py tests/test_performance_task_pool.py tests/test_performance_coordinator.py tests/test_performance_ramp_duration.py tests/test_performance_jmeter_dependencies.py tests/test_performance_k6_adapter.py tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py tests/test_performance_case_execution_system.py -q -rs --tb=short --basetemp=.codex-logs/p4-performance-cross-layer-current
+# 97 passed、6 skipped／19.95秒；无 failure、error、deselect
+# 6 个 skip 均为 test_performance_ramp_duration.py 的缓存 k6 镜像与本地 HTTP 目标环境门
+```
+
+证据覆盖请求方法/headers/body 转发、关联提取与依赖跳过、JMeter/k6 脚本和阈值、Runner 资源绑定/拒绝/摘要、结果解析与失败分类、任务依赖重试、协调器顺序以及正式 AgentCase 结果投影。该集合不替代真实 Docker 引擎、浏览器报告、真实供应商、外部目标、性能基线或 E4。
+
+映射：v4 P4 performance、§10.1、§11、§12.2 → §461 → 14 个性能跨层测试文件 → 97绿/6环境skip、无 error/deselect → **现有性能请求至 AgentCase 消费链路当前 HEAD 回归通过，k6/Docker/浏览器/外部目标验收仍待** → 待提交。
