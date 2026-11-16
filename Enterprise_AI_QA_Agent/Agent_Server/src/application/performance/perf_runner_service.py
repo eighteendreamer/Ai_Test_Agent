@@ -16,6 +16,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from src.core.config import Settings
@@ -44,13 +45,120 @@ class ExecutionResult:
 class PerfRunnerService:
     """Orchestrates performance test execution with backend detection and safety gates."""
 
-    def __init__(self, settings: Settings, *, docker_resources=None, artifact_storage_service=None):
+    def __init__(self, settings: Settings, *, docker_resources=None, artifact_storage_service=None,
+                 model_runtime_service=None):
         self._settings = settings
         self._semaphore = asyncio.Semaphore(settings.orchestration.performance_max_concurrent_runs)
         self._container_prefix = settings.orchestration.performance_runner_docker_container_prefix
         self._workdir = settings.orchestration.performance_runner_docker_workdir
         self._docker_resources = docker_resources or DockerResourceManager(settings)
         self._objects = artifact_storage_service
+        self._models = model_runtime_service
+
+    async def execute_ai_stream_load(self, plan):
+        """Execute finite stages through the original owner-bound DTO lifecycle.
+
+        Internal domain entry only: no public engine/tool route grants this
+        permission. A frozen plan describes work, never approval. The existing
+        runner semaphore limits runs; each finite wave uses the original model
+        runtime, accounting and immutable response/wire evidence.
+        """
+        from src.application.model_clients.completion import model_completion_status
+        from src.runtime.execution_context import current_framework_owner
+        from src.schemas.model_config import ModelInvocationRequest
+        from .ai_stream_load import AIStreamLoadPlan, AIStreamLoadResult
+        from .ai_stream_metrics import summarize_ai_stream_batch
+
+        owner = current_framework_owner()
+        if owner is None:
+            raise RuntimeError("AI stream load requires a captured framework owner")
+        if self._models is None:
+            raise RuntimeError("AI stream load requires the original model runtime")
+        # Revalidate and detach before the first await, including nested fields.
+        plan = AIStreamLoadPlan.model_validate_json(plan.model_dump_json())
+        parameters = plan.parameters.model_dump(mode="json")
+        runtime_parameters = json.loads(plan.runtime_parameters_json)
+        samples, stages = [], []
+
+        async def receive(_delta):
+            # Load text must not inherit a parent Agent's UI stream callback.
+            pass
+
+        async def sample(stage_index, sample_index):
+            position = f"ai-stream:{plan.workload_id}:{stage_index}:{sample_index}"
+            identity = f"{owner.binding.binding_id}:{position}"
+            request = ModelInvocationRequest.model_validate_json(plan.request_json)
+            request.trace_context["logical_call_id"] = position
+            try:
+                async with self._models.stream_handler(receive):
+                    response = await self._models.invoke(plan.parameters.key, request,
+                        expected_parameters=parameters, expected_runtime_parameters=runtime_parameters,
+                        transport_options=plan.transport_options)
+                completion = model_completion_status(response.response_summary)
+                # This finite text workload has no tool execution continuation.
+                outcome = ("complete" if completion == "complete" else "failed" if completion in {
+                    "failed", "blocked"} else "unknown" if completion == "unknown" else "incomplete")
+                return {"sample_id": identity, "outcome": outcome,
+                    "performance": response.response_summary.get("stream_performance_v1")}
+            except Exception as exc:
+                LOGGER.warning("performance_ai_stream_sample_unconfirmed", extra={
+                    "binding_id": owner.binding.binding_id, "operation_id": position,
+                    "error_type": type(exc).__name__})
+                # Rejection, transport and settlement failures have different
+                # durable phases. Only the original ledger can reconcile them;
+                # never infer a failed/unsent request or authorize another send.
+                return {"sample_id": identity, "outcome": "unknown", "performance": None}
+
+        async with self._semaphore:
+            started = perf_counter()
+            status = "completed"
+            try:
+                for stage_index, stage in enumerate(plan.stages):
+                    stage_started = perf_counter()
+                    stage_samples = []
+                    for offset in range(0, stage.requests, stage.concurrency):
+                        tasks = [asyncio.create_task(sample(stage_index, index),
+                            name=f"ai-stream-load:{plan.workload_id}:{stage_index}:{index}")
+                            for index in range(offset, min(stage.requests, offset + stage.concurrency))]
+                        try:
+                            wave = await asyncio.gather(*tasks)
+                        finally:
+                            # Cancellation is propagated after all original SDK
+                            # tasks finish their unknown/evidence settlement.
+                            for task in tasks:
+                                if not task.done():
+                                    task.cancel()
+                            await asyncio.gather(*tasks, return_exceptions=True)
+                        samples.extend(wave)
+                        stage_samples.extend(wave)
+                        measured = summarize_ai_stream_batch({"schema_version": 1,
+                            "observation_window_ms": (perf_counter() - stage_started) * 1000,
+                            "samples": stage_samples})
+                        if measured["status"] != "complete":
+                            status = "stopped"
+                            break
+                    stages.append({"concurrency": stage.concurrency, "planned_requests": stage.requests,
+                        "attempted_requests": len(stage_samples), "status": status,
+                        "observation_window_ms": measured["observation_window_ms"], "ai_stream": measured})
+                    LOGGER.info("performance_ai_stream_stage_finished", extra={
+                        "binding_id": owner.binding.binding_id, "request_count": len(stage_samples), "status": status,
+                        "operation_id": f"ai-stream:{plan.workload_id}:{stage_index}"})
+                    if status == "stopped":
+                        break
+            except asyncio.CancelledError:
+                LOGGER.warning("performance_ai_stream_load_cancelled", extra={
+                    "binding_id": owner.binding.binding_id, "request_count": len(samples),
+                    "operation_id": f"ai-stream:{plan.workload_id}"})
+                raise
+            window_ms = (perf_counter() - started) * 1000
+
+        raw = RawMetrics(samples=len(samples), raw_data={
+            "ai_stream_observations_v1": {"schema_version": 1, "observation_window_ms": window_ms, "samples": samples},
+            "ai_stream_load_v1": {"schema_version": 1, "plan_sha256": plan.fingerprint,
+                "workload_id": str(plan.workload_id), "status": status,
+                "planned_sample_count": sum(stage.requests for stage in plan.stages),
+                "attempted_sample_count": len(samples), "stages": stages}})
+        return AIStreamLoadResult(status=status, raw_metrics=raw)
 
     def detect_backend(self, engine_key: str = "k6") -> str:
         configured = self._settings.orchestration.performance_runner_backend

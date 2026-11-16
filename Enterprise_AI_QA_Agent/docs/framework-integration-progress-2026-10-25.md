@@ -20392,3 +20392,60 @@ node ../Agent_Server/.codex-logs/verify-ai-report-renderer.mjs ../Agent_Server/.
 映射：v4 E／§11、§12.2 → §485 → 可选批次汇总、原parser/report/JSONB恢复/三类工件及合同 → 初始13红、边界2红、实际四SDK报告链32绿、跳过6和编码warning如实保留、真实encoding红1后最终160绿/正式消费47绿、前端12绿/typecheck/四实际报告渲染、静态检查 → **已测AI批次的报告消费/分位/完成请求窗口吞吐及原存储恢复子步已实现并验证；AI负载生产者和全系统未完成** → 本节与相关十文件同一commit，ID以Git为准。
 
 完整goal active。下一步沿正式性能计划/领域执行入口接入经过授权与冻结的AI负载生产，保留原模型治理/实际attempt/独立窗口及错误样本；不因已能汇总便绕过计划审批或新增付费调用。AI SLA、逐级负载及系统吞吐、规划/子分支摘要/并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商/正式目标、RedisSearch副本、共同停写/保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3/E4仍待。全项目余量继续粗估4–8周有效开发/验收，环境/授权等待另计，不是交付承诺。
+
+## 486. E／v4 §11、§12.2：原性能Runner内的冻结有限SDK逐级负载与并发取消（2026-11-16）
+
+承接§485提交 `5dd2bb328`。核对AGENTS、v4、原§52–54及最新记录／Git；起点仍仅用户v3草稿与私有日志，没有遗留本子步源码。原messages排序根因以§54已验证修复为准，历史低内存下自然失租首因继续保留，本步没有修改审批／消息／恢复投影。当前可用物理内存抽样约1.08GiB，沿用户“先继续现有环境诊断”授权串行运行，不关闭其它应用；既有PG／Redis／RustFS可用，没有启停Docker、拉取／删除镜像、升级依赖或调用付费模型。
+
+### 依据 → 问题 → 采用方式
+
+- `PerfRunnerService.execute` 的原run semaphore、`generation_pipeline.invoke_frozen` 的JSON分离和冻结比较、`ModelRuntimeService.invoke`／`dto_call_contract` 的owner与逻辑位置、`FrameworkModelCallPolicy._start_intent` 的已启动拒重发 → 报告能读批次，但原Runner尚无SDK负载生产者 → 在同一Runner显式注入原模型runtime，增加内部有限stage方法；所有物理请求继续经过原配置／SDK／超时／零重试、根预算／deadline及原request／response／wire账本，不复制SDK调用、计时、恢复分支或新建调度层。
+- 本地 `性能测试-AI专项篇.html` 的TTFT／Token吞吐／阶段时间、通用逐级负载要求和§485既有分位／错误率定义 → 单批汇总不能说明每级负载变化 → 每级从并发1严格递增，以明确请求数分波执行；每波完成后读取同一汇总器，有失败／未知／测量缺口则停止剩余波和更高阶段。各级和全批分别记录独立perf_counter窗口，不将单请求时长相加，不把SDK样本率写成HTTP TPS。
+- 原 `ModelRuntimeService.stream_handler` 和取消后原policy结算机制 → 并发负载不能继承父Agent的UI增量，也不能在父任务取消后遗留供应商请求 → 每个样本绑定独立空展示消费者；取消传播前取消并等待全部在途任务，保留原unknown attempt和预算。不是另造取消／重试权限。
+
+### 本步代码与契约范围
+
+新增 `application/performance/ai_stream_load.py` 的冻结plan／stage和独立result；plan保存workload UUID、原非密钥模型投影、runtime与request JSON、零重试transport和有限stage tuple。发送前反序列化再次验证；模板不支持tools，负载不派发领域工具。逻辑位置为workload／阶段／样本索引，原DTO再绑定binding；重复同workload依原账本拒重发，不能把旧测量投入新窗口。冻结值是工作描述，不是项目授权或审批证明。
+
+原Runner新方法返回RawMetrics，包含原 `ai_stream_observations_v1` 和内部 `ai_stream_load_v1`。后者明确plan SHA、planned／attempted、completed／stopped、实际进入阶段和各级完整AI分位／错误率／完成输出吞吐。attempted是进入DTO的样本数，可能在HTTP前被拒绝，不能当物理请求数；原根账本／wire才证明实际send。未启动请求不伪造成失败，HTTP指标仍null。异常仅记安全类型和原身份，未知状态不更改根账本；无异常正文／Prompt／密钥输出。
+
+契约 `model-stream-performance-contract.md` 同步入口、样本／窗口、停止／取消与未实现恢复边界；并纠正旧段落“聚合报告仍待”的过期描述，保留其历史实施记录。公共工具schema、模式engine枚举、SQL、前端与生产组装没有变化，正式性能模式未自动启用此入口。尚无正式AI计划审批绑定／Run journal／阶段明细报告持久化／独立进程恢复／冻结AI SLA；不冒用k6/JMeter身份将本入口包装成正式模式完成。
+
+### TDD与真实失败记录
+
+1. `.codex-logs/p4-ai-stream-load-red`：**18 failed／23.30秒**，均为新plan模块／Runner注入入口缺失；实际PG／Redis／RustFS fixture已进入，无环境skip。
+2. 首实现 `.codex-logs/p4-ai-stream-load-first`：**9 failed、9 passed／29.74秒**。错误地传入原账本枚举未支持的purpose=performance；原 `FrameworkModelCallIntent` 只接受agent／subagent／summary，导致请求在发送前拒绝，取消测试也未等到HTTP。查证后删除该参数，沿用已有领域DTO默认agent，不扩展枚举／放松预算；`.codex-logs/p4-ai-stream-load-purpose`：**18 passed／25.35秒**。
+3. 新增第二阶段截断／缺usage／预算不足、四协议两在途请求取消和请求冻结；并要求各级独立分位和吞吐。`.codex-logs/p4-ai-stream-load-stage-red`：**4 failed、22 passed／35.12秒**，失败均为阶段缺少ai_stream字段；其余真实故障和并发取消通过。最小实现为阶段保存原汇总器结果，不另造统计规则。
+4. 16文件集合 `.codex-logs/p4-ai-stream-load-final`：**285 passed／336.61秒**，无failure／error／skip／deselect／线程warning。此轮在后续日志修正之前，不冒称当前最终源码结果。
+5. 提交前审计发现原formatter白名单丢弃logical_call_id，新样本位置只存在于LogRecord、应用日志不可见。新实际formatter负对照 `.codex-logs/p4-ai-stream-load-logging-red`：**1 failed／11.33秒**，输出只剩binding和RuntimeError类型，确实没有位置。改用现有安全operation_id记录workload／stage／sample，没有扩大全局日志白名单；补充隐私断言，不输出原Prompt或配置密钥。最终源码集合验证见下文，未以此前285绿替代。
+
+各轮stdout／stderr与JUnit保留，不覆盖历史失败。首缺功能和purpose错误均未发供应商请求；阶段字段红的真实原件由原fixture按immutable upload intent清理，早期失败未导出完整response副本，明确仅保留JUnit／堆栈，不补造仍有原件。最终成功运行另导出原response和完整负载结果；取消／故障证据以实际断言及原账本读取为准。
+
+### 最终源码实际验证
+
+Agent_Server目录、新Agent解释器，沿既有UUID隔离PG／Redis DB2／RustFS、固定官方SDK与自有loopback HTTP；无新增容器／外部供应商／业务目标。最后只修改日志extra的既有operation_id接线后，完整集合重新执行，不沿用前轮绿色。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_ai_stream_load.py tests/test_ai_stream_metrics.py tests/test_ai_stream_metrics_live.py tests/test_performance_runner.py tests/test_performance_result_parser.py tests/test_performance_report_builder.py tests/test_performance_report_persistence.py tests/test_performance_project_scope.py tests/test_performance_case_execution_system.py tests/test_case_execution_verification.py tests/test_framework_model_dto.py tests/test_framework_model_policy.py tests/test_framework_model_evidence_cancellation.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_native_stream_performance_facts.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-stream-load-verified --junitxml=.codex-logs/p4-ai-stream-load-verified.xml *> .codex-logs/p4-ai-stream-load-verified.log
+# 316 passed／340.13秒；JUnit tests316／errors0／failures0／skipped0，无deselect和线程warning
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 实际exit0；No broken requirements found
+```
+
+316项包含27项本步测试、AI汇总／四实际SDK报告和PG恢复、原性能Runner／结果／报告／项目范围／正式verifier消费，以及原owner DTO／治理根预算／证据取消／流式观测／固定原生流解码。各测试的证据等级保持原范围，正式用例投影／verifier部分仍有替身服务，formatter负对照使用无policy的拒绝分支与单元owner，不能全部称真实领域Runner／供应商。没有运行全后端／前端、审批强杀或新P0自然失租重现、真实k6／JMeter容器负载、独立Worker SDK负载、供应商容量、完整E3／E4；本步未改它们的调用链，不能借历史绿色补齐。实际检查ruff／mypy仍未安装，未安装新工具，compileall不冒充lint或静态类型检查。
+
+最终四协议导出分别有 `load-result.json` 和 `original-responses.json`，位于本轮basetemp各参数目录。提交前另读取四份JSON和JUnit：每份三个原response、阶段并发[1,2]、阶段原生输出Token[3,6]，阶段／批次测量完整，原根账本30 Token。真实HTTP屏障要求第二阶段两个响应都已到达才释放，证明请求重叠；父UI无负载正文、sample测量逐项匹配原response、原账本3次完成、原件读取和重复workload均无新HTTP／账本变化。重复调用显示unknown／stopped而非重新计算成功窗口，原结果不被覆盖。
+
+另外覆盖四协议HTTP503只一次请求且不进入高阶段；模型／runtime漂移零HTTP／零账本预留；第二阶段截断／缺usage各保留三个已启动样本并跳过剩余五个，预算2-call限制只允许两次真实send。四协议并发取消在首级1完成、第二级2请求真实在途时触发，返回前原账本1completed／2unknown、取消代码准确、无负载子任务遗留、原semaphore归还；这些是同一测试进程内真实SDK／本地服务证据，不是进程强杀恢复。输出计数、错误率、缺失和未启动区别均可见，不把这轮时长当真实供应商性能基线。
+
+映射：v4 E／§11、§12.2 → §486 → 冻结有限AI plan／原PerfRunner内部生产者／原批次parser消费／新真实负载与formatter测试／合同 → 初始18红、purpose接线9红后18绿、阶段分位4红后285绿、日志1红后当前完整316绿、原件JSON核对／compileall／pip check／diff-check → **内部有限SDK逐级负载子步已实现并验证；正式性能模式与全系统未完成** → 本节与五个相关文件同一commit，实际ID以Git为准。只暂存本轮六文件，用户v3及私有日志排除，不push／建PR。
+
+完整goal继续active。下一步是正式审批冻结AI计划与原执行journal／结果工件的绑定，再验证原模式消费和进程边界；不能直接把内部入口塞进现有HTTP正式case参数或重执行已完成workload。冻结AI SLA／持续负载与完整系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式E3／E4仍待。既有justb4/jmeter:5.5已验证能力以历史实测为准，本轮没有任何镜像操作。全项目余量仍粗估4–8周有效开发／验收，环境／授权等待另计，不是日期承诺。

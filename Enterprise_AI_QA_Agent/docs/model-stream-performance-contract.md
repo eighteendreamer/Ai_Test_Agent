@@ -1,6 +1,6 @@
 # 模型流式性能观测 v1
 
-对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–485。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告，另验证当前受限认知子代理和双根图的并发隔离；不代表性能模式AI负载生产者、全部图分支的完整采集、真实供应商容量或发布验收完成。
+对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–486。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告，以及原领域Runner内有限SDK逐级负载入口，另验证当前受限认知子代理和双根图的并发隔离；正式性能计划审批／路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
 
 ## 来源与采集链
 
@@ -61,7 +61,7 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 }
 ```
 
-此处示例仅展示位置，完整值与DTO字段表相同。原 `data.messages`、structured_response、serializer和原native终态保持原样；已有decoder只验证原身份和读取data，旧原件没有该字段时不补写。观测随原对象SHA约束，使用 `FrameworkModelEvidence.read_response` 和原PG选择的response读取，不能授权图重执、终态投影、预算结算或改变旧回合权限。正式结果和前端未新增此字段，性能模式聚合报告仍待。
+此处示例仅展示位置，完整值与DTO字段表相同。原 `data.messages`、structured_response、serializer和原native终态保持原样；已有decoder只验证原身份和读取data，旧原件没有该字段时不补写。观测随原对象SHA约束，使用 `FrameworkModelEvidence.read_response` 和原PG选择的response读取，不能授权图重执、终态投影、预算结算或改变旧回合权限。正式结果和前端未新增逐call字段；性能模式的可选批次汇总见下节。
 
 图日志事件为 `framework_model_stream_performance_observed`，继续使用既有安全白名单和关联身份。自动摘要保持原summarizer API、Prompt、内部调用metadata、purpose=summary及同一根账本；摘要和后续主请求各有自己的HTTP/性能原件。摘要callback不进入原root UI文本增量；非流式摘要仅保存原HTTP证据，不补造TTFT。摘要的独立观测不改变原生完整历史或主响应，也不以模型请求压缩后的历史代替完整native state。全部认知分支及系统级图并发性能验收仍未完成，不把逐call子步作为全图完成。
 
@@ -79,7 +79,7 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 }
 ```
 
-示例中的performance占位，实际必须是上述完整 `stream_performance_v1` 字典；无测量时显式null，不可空字典。outcome是生产者根据真实协议完成/异常事实记录的 `complete/failed/incomplete/unknown`，不能由有无正文或速率反推。样本身份用于本批次去重，不授予结果/恢复权限；内容相同的重复身份只计一次，冲突身份或格式/非有限数/布尔计数明确拒绝。错误诊断只记录 `performance_ai_stream_batch_invalid` 与错误类型，并抑制含原输入的验证异常链。此输入还没有冻结AI负载计划/SLA或自动执行生产者。
+示例中的performance占位，实际必须是上述完整 `stream_performance_v1` 字典；无测量时显式null，不可空字典。outcome是生产者根据真实协议完成/异常事实记录的 `complete/failed/incomplete/unknown`，不能由有无正文或速率反推。样本身份用于本批次去重，不授予结果/恢复权限；内容相同的重复身份只计一次，冲突身份或格式/非有限数/布尔计数明确拒绝。错误诊断只记录 `performance_ai_stream_batch_invalid` 与错误类型，并抑制含原输入的验证异常链。该输入本身不授予执行权限，也没有冻结AI SLA。
 
 窗口由负载生产者用明确批次开始/结束观察提供，须为正毫秒值，或null表示未知。不能从单请求总时长相加、平均请求速率或进程绝对时钟重建窗口；小于已测完整请求时长的窗口标记不一致，不计算吞吐。测量字段须保持固定clock/scope/TTFT边界/分母；原生output与总时长计算的速率还须与原观测一致。
 
@@ -88,6 +88,22 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 新增 `PerfMetrics.ai_stream` 可选汇总。包括schema_version/scope、complete/partial/empty测量状态、独立/重复/各outcome/有效完成计数、error_rate、exclusion_reasons、各阶段分布、`request_output_tokens_per_second` 分布、window及limitations。`completed_output_tokens` 只汇总有效完成样本；`completed_output_tokens_per_second` 为该计数÷批次窗口秒数，明确 `token_throughput_scope=completed_measured_requests`。它不包含失败/未知请求的未确认输出，也不是总生成/账单Token或所有模型的完整系统吞吐；partial状态不能隐去。实测0保留，无有效完成样本为null。
 
 原报告Markdown/HTML增加独立AI观测区，HTTP指标语义不变。没有该批次时ai_stream字段从旧序列化中省略；原JSONB指标、report-only恢复和工件链可保存新汇总，无SQL迁移。前端指标原为Record<string,unknown>，ReportsView继续使用同一Markdown渲染入口，未增加API参数。完整probe可输出baseline观测；partial/empty不能判通过，AI SLA尚未冻结时regression保持inconclusive，HTTP本身已有确定失败仍保持fail。批次验证和测量状态不参与图执行/审批/终态权限判定。
+
+## 原领域Runner的有限SDK负载入口
+
+`PerfRunnerService` 可显式注入原 `model_runtime_service`，调用内部 `execute_ai_stream_load(AIStreamLoadPlan)`。公开工具和原性能模式没有自动调用此入口，k6/JMeter枚举和行为不变。结果为独立 `AIStreamLoadResult(status, raw_metrics)`，不冒用k6/JMeter执行身份。该入口复用原Runner的run semaphore；不是新的Worker、Agent调度器或独立恢复循环。
+
+冻结值包含workload UUID、原非密钥 `ModelInvocationParameters`、SDK／适配器／超时投影、零重试transport options、请求模板和有限stage tuple。模板及runtime字典以JSON字符串隔离调用方的嵌套修改，发送前再次反序列化验证。stage并发数／请求数为正整数，请求数不少于并发数；首阶段并发1，后续严格递增。有限波次最多同时启动该阶段声明的并发数；它是指定请求数的并发试验，不是按秒持续或恒定到达率的容量测试，也不证明最大稳定负载。
+
+必须存在原framework owner；每个样本仍经过原ModelRuntimeService的配置／runtime冻结比较、原根预算与截止时间、无隐藏重试、原证据和账本。冻结值不包含审批证明，不能替代项目目标授权和正式计划审批。逻辑位置固定为 `ai-stream:{workload_id}:{stage_index}:{sample_index}`，原DTO规则再将其与binding关联；批次sample_id加binding前缀。重复同workload不会自动重发或把旧测量放进新窗口；原账本拒绝已存在的位置，本次样本显示unknown并停止。恢复须以后续正式journal和原件读取证明为准，不能换UUID伪装恢复。
+
+每个调用绑定自己的空文本消费者，避免继承父Agent的UI输出；原SDK流和计时仍完整执行。只接受无tools的单响应模板，完成分类沿原 `model_completion_status`：complete→complete，failed／blocked→failed，truncated／incomplete／tool_calls→incomplete，未知协议或抛出异常→unknown。异常日志仅记录binding、逻辑位置与错误类型，不输出请求／响应／异常正文；根账本的unknown／invoking／completed事实不被批次分类改写。
+
+任一波次失败、未知或缺少有效测量时，等待该波次所有调用完成结算，停止剩余波次和更高阶段；已启动的样本全部保留，未启动请求不伪造成已执行失败。取消时取消并等待所有在途SDK任务，传播 `CancelledError`，原账本保留各未知attempt及预留预算。取消不返回伪造完整负载结果，也不重新计算旧窗口。进程强杀后的完整负载窗口／阶段恢复尚未实现。
+
+返回 `raw_metrics.raw_data` 同时包含原 `ai_stream_observations_v1` 和新增内部 `ai_stream_load_v1`。后者记录schema1、冻结plan SHA、workload ID、completed／stopped、planned／attempted样本数及实际进入的阶段；每阶段包含并发数、计划／已尝试请求数、状态、独立窗口和同一汇总器产生的 `ai_stream` 分位／错误率／完成输出吞吐。attempted表示已进入原DTO的样本，可能在HTTP前被预算／配置拒绝，不能当物理请求数；原根账本和wire仍负责真实send证明。批次窗口从取得原run semaphore后至全部波次结算结束，包含阶段间与证据／结算耗时，不包含排队等待semaphore。每阶段也有独立窗口，不累加单请求时长。HTTP TPS／延迟字段继续为null，不能把SDK样本率冒充HTTP引擎指标。
+
+这些内部数据尚未接入正式计划／Run journal／报告阶段明细持久化和进程恢复；既有报告可通过原parser消费本批次的总体AI汇总。需要完成正式授权、冻结计划绑定、执行与结果工件journal后，才能声明正式模式闭环。
 
 ## 验证边界与后续出口
 
@@ -99,4 +115,6 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 
 `test_ai_stream_metrics.py` 验证批次分位/独立窗口、去重冲突、零值/未知/不完整、数值/格式/隐私边界和报告判定。`test_ai_stream_metrics_live.py` 将四真实官方SDK的loopback流式结果，从原RustFS response交给原性能模式分析/报告入口，再保存真实隔离PG指标并以新runtime只重试原报告保存；后续无模型/负载runner，无新增HTTP/文本/预算。此为报告消费集成，不能冒称已具备AI逐级负载Runner或生产计划审批闭环。
 
-这些证据没有覆盖真实供应商性能、完整系统级并发 Token 吞吐、TPOT/逐 Token 到达、性能模式AI负载生产/冻结SLA、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。
+`test_ai_stream_load.py` 在真实PG／Redis／RustFS及四官方SDK的loopback服务上验证1→2阶段并发、三份原响应测量／根预算、重复workload不重发、配置／runtime漂移、HTTP失败、第二阶段截断／缺usage／预算不足，以及第二阶段两在途请求取消。HTTP屏障证明指定请求真实重叠；取消后核对原attempt状态和无遗留负载任务。另有冻结请求隔离与非法阶段输入测试。它不证明正式项目目标授权、审批计划、跨进程负载恢复或真实供应商容量。
+
+这些证据没有覆盖真实供应商性能、完整系统级并发 Token 吞吐、TPOT/逐 Token 到达、正式性能模式AI计划审批／负载生产闭环／冻结SLA、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。
