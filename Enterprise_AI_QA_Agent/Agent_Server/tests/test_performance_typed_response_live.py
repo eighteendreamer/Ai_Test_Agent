@@ -29,6 +29,7 @@ from src.runtime.docker_resource_manager import DockerResourceManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
 from test_performance_docker_measurement import write_json
+from performance_live_fixture import wait_cleanup_receipts
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_TYPED_RESPONSE") != "1",
     reason="actual cached engines, owned HTTP and isolated MySQL/PG/RustFS/Redis")]
@@ -159,19 +160,8 @@ async def test_actual_typed_response_and_header_constraints(tmp_path):
                     if cleanup_child is None:
                         cleanup_child = processes.start("typed-cleanup", "-m", "src.cli.run_resource_cleanup_worker", "--worker-id", "perf-typed-cleanup")
                     cleanup_count += 1
-                    deadline = asyncio.get_running_loop().time() + 60
-                    while asyncio.get_running_loop().time() < deadline:
-                        assert cleanup_child.poll() is None, "production cleanup Worker exited before durable receipt"
-                        with postgres_connect(settings) as conn, conn.cursor() as cur:
-                            cur.execute("SELECT to_regclass(%s) AS existing", (settings.database.postgres_resource_cleanup_table,))
-                            if cur.fetchone()["existing"]:
-                                cur.execute(f"SELECT * FROM {settings.database.postgres_resource_cleanup_table}")
-                                receipts = [dict(row) for row in cur.fetchall()]
-                                write_json(evidence / (variant + "-cleanup-receipts.json"), receipts)
-                                if sum(row["status"] == "completed" for row in receipts) == cleanup_count:
-                                    return
-                        await asyncio.sleep(0.2)
-                    raise TimeoutError(f"durable cleanup receipt missing after {variant}")
+                    await wait_cleanup_receipts(settings, cleanup_child, expected_count=cleanup_count,
+                        evidence=evidence / (variant + "-cleanup-receipts.json"))
 
                 async def pg_facts():
                     with postgres_connect(settings) as conn, conn.cursor() as cur:

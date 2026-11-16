@@ -1,7 +1,10 @@
 """A failed live fixture must preserve unsettled cleanup authority and originals."""
 import json
 import os
+from pathlib import Path
 from dataclasses import replace
+from datetime import datetime, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 from psycopg import sql
@@ -12,6 +15,7 @@ from src.application.docker_management_service import DockerCommandError
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
 from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
+from src.schemas.resource_cleanup import DockerResourceAbsenceObservation, DockerResourceQueryObservation
 from test_execution_worker_cli import isolated_runtime
 from test_performance_public_http_live import restore_redis_baseline
 from tests.test_resource_cleanup_worker import expired_lease
@@ -97,12 +101,50 @@ async def test_failed_runtime_exports_original_allocations_and_cleanup_receipts(
                     (allocation_id, "qa", json.dumps(lease.__dict__), "owned-fixture-allocation", lease.external_resource_id))
             await receipts.begin(task_id, lease, worker_id="fixture-cleanup", namespace="qa")
             await receipts.finish(task_id, worker_id="fixture-cleanup", status="failed", error_type="DockerCommandError", lease=lease)
+            query_id = await receipts.begin_target_query(task_id, lease, namespace="qa", observer_worker_id="fixture-observer")
+            observed_at = datetime.now(timezone.utc)
+            result = DockerResourceQueryObservation(status="absent", reason_code="container_absent", observed_at=observed_at,
+                absence_observation=DockerResourceAbsenceObservation(container_id=lease.external_resource_id,
+                    allocation_id=lease.allocation_id, lease_namespace="qa", observer_worker_id="fixture-observer", observed_at=observed_at))
+            await receipts.finish_target_query(task_id, lease, query_id, result, namespace="qa", observer_worker_id="fixture-observer")
             with postgres_connect(settings) as conn, conn.cursor() as cur:
                 for field in ("postgres_resource_allocation_table", "postgres_resource_cleanup_table"):
                     cur.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(getattr(settings.database, field))))
                     expected[field] = json.loads(json.dumps([dict(row) for row in cur.fetchall()], default=str))
+                cur.execute(sql.SQL("SELECT * FROM {} ORDER BY sequence").format(receipts._queries))
+                expected["resource_cleanup_queries"] = json.loads(json.dumps([dict(row) for row in cur.fetchall()], default=str))
             raise DockerCommandError("Docker command timed out after 30s.")
     saved = json.loads((tmp_path / "postgres-finally.json").read_text(encoding="utf-8"))
     for field, rows in expected.items():
         assert field in saved, "Failed fixture must export allocation and receipt originals before dropping its database"
         assert saved[field] == rows
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed", [True, False])
+async def test_cleanup_wait_reports_actual_failure_without_turning_it_green(tmp_path, monkeypatch, failed):
+    import performance_live_fixture as fixture
+    captured = json.loads((Path(__file__).parent / "fixtures/performance_cleanup_failed_original.json").read_text(encoding="utf-8"))
+    rows = captured["receipts"] if failed else captured["receipts"][:3]
+    class Connection:
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def cursor(self): return self
+        def execute(self, *_): pass
+        def fetchone(self): return {"existing": True}
+        def fetchall(self): return rows
+    monkeypatch.setattr(fixture, "postgres_connect", lambda _: Connection())
+    async def unexpected_wait(*_):
+        raise AssertionError("A terminal receipt must not be hidden behind a polling timeout")
+    monkeypatch.setattr(fixture.asyncio, "sleep", unexpected_wait)
+    settings = SimpleNamespace(database=SimpleNamespace(postgres_resource_cleanup_table="owned_cleanup"))
+    child = SimpleNamespace(poll=lambda: None)
+    evidence = tmp_path / "original-receipts.json"
+    if failed:
+        with pytest.raises(AssertionError, match="cleanup receipt failed") as caught:
+            await fixture.wait_cleanup_receipts(settings, child, expected_count=4, evidence=evidence)
+        assert captured["receipts"][-1]["task_id"] in str(caught.value)
+        assert "DockerCommandError" in str(caught.value)
+    else:
+        assert await fixture.wait_cleanup_receipts(settings, child, expected_count=3, evidence=evidence) == rows
+    assert json.loads(evidence.read_text(encoding="utf-8")) == rows

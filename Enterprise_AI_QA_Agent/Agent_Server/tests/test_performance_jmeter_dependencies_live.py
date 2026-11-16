@@ -28,6 +28,7 @@ from src.runtime.docker_resource_manager import DockerResourceManager
 from src.schemas.session import CreateSessionRequest
 from test_execution_worker_cli import free_port, isolated_runtime, wait_api
 from test_performance_docker_measurement import write_json
+from performance_live_fixture import wait_cleanup_receipts
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_JMETER_DEPENDENCIES") != "1",
     reason="actual cached JMeter, owned HTTP and isolated MySQL/PG/RustFS/Redis")]
@@ -157,19 +158,8 @@ async def test_actual_jmeter_missing_dependencies_do_not_send_requests(tmp_path)
                     if cleanup_child is None:
                         cleanup_child = processes.start("dependency-cleanup", "-m", "src.cli.run_resource_cleanup_worker", "--worker-id", "jmeter-dependency-cleanup")
                     cleanup_count += 1
-                    deadline = asyncio.get_running_loop().time() + 60
-                    while asyncio.get_running_loop().time() < deadline:
-                        assert cleanup_child.poll() is None, "production cleanup Worker exited before durable receipt"
-                        with postgres_connect(settings) as conn, conn.cursor() as cur:
-                            cur.execute("SELECT to_regclass(%s) AS existing", (settings.database.postgres_resource_cleanup_table,))
-                            if cur.fetchone()["existing"]:
-                                cur.execute(f"SELECT * FROM {settings.database.postgres_resource_cleanup_table}")
-                                receipts = [dict(row) for row in cur.fetchall()]
-                                write_json(evidence / (variant + "-cleanup-receipts.json"), receipts)
-                                if sum(row["status"] == "completed" for row in receipts) == cleanup_count:
-                                    return
-                        await asyncio.sleep(0.2)
-                    raise TimeoutError(f"durable cleanup receipt missing after {variant}")
+                    await wait_cleanup_receipts(settings, cleanup_child, expected_count=cleanup_count,
+                        evidence=evidence / (variant + "-cleanup-receipts.json"))
 
                 with bind_request_context(project_id=project["id"], session_id=session["id"], trace_id="actual-jmeter-dependencies"):
                     for variant, vus, iterations in (("missing", 1, 3), ("mixed", 1, 4), ("valid", 2, 3), ("tail", 1, 3), ("multiple", 1, 3)):

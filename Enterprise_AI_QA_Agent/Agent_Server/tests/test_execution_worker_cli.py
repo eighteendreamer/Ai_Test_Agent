@@ -34,6 +34,7 @@ from src.core.config import get_settings
 from src.infrastructure.application_config_store import MySQLApplicationConfigStore
 from src.infrastructure.model_config_store import MySQLModelConfigStore
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection, postgres_engine
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
@@ -207,6 +208,11 @@ async def isolated_runtime(
                     if cur.fetchone()["existing"]:
                         cur.execute(f"SELECT * FROM {table}")
                         original_tables[field] = [dict(row) for row in cur.fetchall()]
+                queries = derived_postgres_table(postgres_relation_sql((settings.database.postgres_resource_cleanup_table,)), "query")
+                cur.execute("SELECT to_regclass(%s) AS existing", (queries,))
+                if cur.fetchone()["existing"]:
+                    cur.execute(f"SELECT * FROM {queries} ORDER BY sequence")
+                    original_tables["resource_cleanup_queries"] = [dict(row) for row in cur.fetchall()]
             (tmp_path / "postgres-finally.json").write_text(json.dumps(original_tables,
                 ensure_ascii=False, default=str, indent=2), encoding="utf-8")
         if queue is not None:

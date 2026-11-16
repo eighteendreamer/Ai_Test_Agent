@@ -19989,3 +19989,57 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/12'
 本节无产品/测试源码变更。映射：v4 E／A3、§10.1、§11、§12.2 → §478 → 原JMeter依赖live/5模块消费者/PG finally原件 → 深路径真实1红、原投递1份正式结清、短根1绿/46消费者绿及938原件审计 → **缓存JMeter5.5多级关联/线程隔离/独立工作/报告裁决与清理当前源码已验证** → 本节单独commit，实际ID以Git为准。
 
 完整目标仍active。P0自然三秒失租首因、Docker超时深层原因、响应类型全场景当前live复验、AI TTFT/Token吞吐、真实业务容量/供应商、默认5.6.3独立兼容和E4仍待。下一步继续缓存双引擎响应类型/断言真实链路，不把本节当全部E3或全系统完成；总余量粗估仍4–8周有效开发/验收，外部环境/授权等待另计。
+
+## 479. E／A3、v4 §10.1、§11、§12.2：双引擎响应类型完整验收与失败清理查询证据（2026-11-16）
+
+承接§478提交 `765b24de7`，先复核Git仅原v3和私有日志、v4模式出口及现有调用链。两镜像仍为§478缓存固定digest，没有升级/拉取/删除镜像。只访问自有typed HTTP、真实本地隔离PG/MySQL/RustFS/Redis、原正式Runner/cleanup CLI，无模型/Agent/供应商请求。DB4启动前只读确认空，短隔离根 `G:/p4tr-20261116` 不存在；当前可用内存曾约0.33GiB，串行执行、不关闭用户应用或人为施压。
+
+### 首轮真实失败及查证
+
+原 `test_performance_typed_response_live.py` 首轮 **1 failed／104.77秒**（`.codex-logs/p4-typed-response-current.log/.xml`），完成4个k6场景且HTTP/类型判定均符合预期，随后报 `durable cleanup receipt missing after k6-source-status`。新Docker分类显示该次callback内 `docker ps` **nonzero_exit/exit1**，非§477的30秒timeout。深层daemon原因没有原始错误材料，仍未确定，不能归因内存或认定产品修复。
+
+沿 `ResourceCleanupTaskHandler → PostgresResourceCleanupStore` 查证：原SQL有3条completed/attempt1和1条failed/attempt1（DockerCommandError）。正式恢复没有重复callback；下一投递发起目标查询，记录absent并释放配额，失败回执保持failed，符合既有 `test_resource_cleanup_query_journal` 的合同。DB4最终usage/metadata为空、PEL/lag=0，原消息与failed receipt事实不改写。首次fixture只导出allocation/receipt，未导出query表，因此保留了absence日志但丢失SQL查询原件；不能用该日志补造完整恢复证明。
+
+验收失败根因是原两个live测试各复制同一等待逻辑，只数completed，即使failed已提交也继续等满60秒，将具体失败遮成missing timeout；此外隔离库finally缺query原件。该修复落在测试生命周期，不增加生产恢复分支、不放宽成功标准、不把failed+absence改判为completed。
+
+### TDD、依据与修改
+
+参考位置 → 问题 → 采用方式：原typed/dependencies的同类cleanup wait、本项目 `PostgresResourceCleanupStore._failure_resolution`/query导出标识和真实失败原件 → 两处重复轮询掩盖failed且query落盘缺失 → 抽取 `tests/performance_live_fixture.wait_cleanup_receipts`，两个live消费方共用；每轮先保存完整receipt，发现failed/skipped立即以安全task/status/error_type断言失败；仍要求条数精确相等且全部completed才成功。沿既有finally导出补 `resource_cleanup_queries`，复用原validated PostgreSQL relation生成器和sequence排序。没有延长超时或增加重试。
+
+真实4条PG receipt（不含lease token/凭据）固化为 `tests/fixtures/performance_cleanup_failed_original.json`，含源snapshot SHA及原始result_commit；样本模型/哈希校验通过。先补真实样本失败/全completed反例，以及真实PG已记录failed→absent查询的finally导出测试：**3 failed／10.81秒**，准确失败于helper缺失和query未导出；实现后同3项 **3 passed／7.44秒**。完整fixture集合 **8 passed／8.47秒**，含真实Redis原生字节保留、真实PG original/query逐列相等、失败立即暴露且未转绿。相关五模块消费者 **45 passed／8.61秒**。所有最终命令无skip/error/deselect。
+
+### 当前源码完整live与消费者
+
+环境均为 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`RUN_LIVE_RUSTFS_TESTS=1`、`QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000`，Agent_Server内Agent解释器。DB12原§478成功fixture的5个key先核精确session/7个completed原件、空quota/metadata、PEL/lag=0，再保存原生DUMP/绝对TTL并fsync/readback逐字节验证，才由原baseline helper精确清理自有key；没有flush或触及其它DB。typed成功后到JMeter消费者前也对其5个自有结清key做同样归档/核对，私有原件分别在 `.codex-logs/p4-owned-jmeter-success-redis-archive`、`p4-owned-typed-success-redis-archive`、`p4-owned-jmeter-helper-success-redis-archive`。
+
+```powershell
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/12'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_fixture_evidence.py -q -rs --tb=short --basetemp=.codex-logs/p4-cleanup-failure-fixture-complete --junitxml=.codex-logs/p4-cleanup-failure-fixture-complete.xml
+# 8 passed／8.47秒
+
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/12'
+$env:RUN_LIVE_PERF_TYPED_RESPONSE='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_typed_response_live.py -q -rs --tb=short --basetemp='G:/p4tr-fixed-20261116' --junitxml=.codex-logs/p4-typed-response-fixed-current.xml
+# 1 passed／354.24秒；原104.77秒失败保留
+
+$env:RUN_LIVE_JMETER_DEPENDENCIES='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_jmeter_dependencies_live.py -q -rs --tb=short --basetemp='G:/p4jd-fixed-20261116' --junitxml=.codex-logs/p4-jmeter-dependencies-failure-aware.xml
+# 1 passed／118.69秒
+
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_execution_worker_cli.py -q -rs --tb=short --basetemp=.codex-logs/p4-cleanup-query-formal-consumers --junitxml=.codex-logs/p4-cleanup-query-formal-consumers.xml
+# 3 passed／248.37秒；complete、budget-exhausted、receipt-correction全部通过
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_typed_response.py tests/test_performance_jmeter_dependencies.py tests/test_performance_correlation_contract.py tests/test_performance_request_forwarding.py tests/test_performance_report_builder.py -q -rs --tb=short --basetemp=.codex-logs/p4-typed-response-consumers-current --junitxml=.codex-logs/p4-typed-response-consumers-current.xml
+# 45 passed／8.61秒
+```
+
+typed最终证据：18类型×2引擎共36场景，282次实际HTTP，全部exit0且预期判定一致；string-null/0/false等合法scalar可做header，JSON null/缺失/空串/无效或尾随JSON不借用旧值；object/array/empty-array可仅提取，但不得冒充header scalar；index/filter/quoted-key选取正确。4次正式报告均SLA通过，string-null/object-header分别pass/fail，PG四行判定pass/fail/pass/fail，项目身份一致。
+
+独立审计 `G:/p4tr-fixed-20261116/test_actual_typed_response_and0/evidence/independent-audit.json`：40个实际create ID、40条原allocation、40份completed/attempt1回执的container/allocation集合精确相等，commit模型哈希有效；2780个下载清单条目在live读取RustFS时全部核SHA/大小，其中260个保留本地原件的哈希/大小再次复核通过（其余报告静态资源仅有live核对，未冒称本地复核）。query导出存在且本次正常路径0行。JMeter消费者7份completed/attempt1匹配原allocation。最终只读DB4和DB12 usage/metadata为空，原DB4 PEL/lag=0，managed容器0；DB4 failed receipt不改绿，DB12正式CLI自有终态证据保留，无清库。
+
+`compileall -q src tests`、`pip check`实际exit0，No broken requirements found；diff-check通过。提交范围为测试helper、真实安全样本、2个live消费方、fixture/PG导出、白名单和本节；原v3与私有日志排除。未改产品/依赖/schema/生产路由。
+
+映射：v4 E／A3、§10.1、§11、§12.2 → §479 → 上述测试与原件 → 原live1红、TDD3红→3绿、8fixture绿、完整typed1绿、JMeter1绿、正式CLI3绿、45消费者绿及资源审计 → **双引擎响应类型全场景与报告/清理当前源码已验证，失败清理不再被测试等待隐藏且query原件可保存** → 本节与相关测试/样本同一commit，实际ID以Git为准。
+
+全系统仍active。P0自然三秒失租首因、Docker非零/超时深层原因、AI TTFT/Token吞吐/阶段耗时、实际业务容量/真实供应商质量、默认5.6.3独立兼容、逐模式完整E3与E4仍待。普通HTTP响应耗时不能当作AI流式指标，已查本地课程AI专项定义，后续需沿真实流式采集/报告链按TDD补齐，不能只加字段或以本地合成质量代替真实供应商。整体余量粗估仍4–8周有效开发/验收，外部环境/授权等待另计。
