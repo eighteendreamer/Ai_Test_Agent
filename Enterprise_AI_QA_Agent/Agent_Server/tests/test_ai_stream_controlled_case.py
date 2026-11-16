@@ -185,6 +185,21 @@ def test_responder_distinguishes_original_responses_dto_instructions_from_graph_
     assert graph_calls == [graph] and len(loads) == 1
 
 
+async def prepare_ai_input(s, tmp_path, models):
+    p = assembly(s, tmp_path / "assembly", models)
+    descriptor = p.parts.tool_registry.get(KEY)
+    descriptor.input_schema = {"type": "object", "properties": {
+        "ai_stream_load_ref": AIStreamLoadReference.model_json_schema()}, "required": ["ai_stream_load_ref"]}
+    agent = p.parts.agent_registry.list()[0].model_copy(update={"supported_tools": [KEY], "supported_skills": []})
+    p.parts.agent_registry = SimpleNamespace(resolve_for_message=lambda *args, **kwargs: agent, list=lambda: [agent])
+    p.request.skill_keys = []
+    p.request.context = {"requested_tool_keys": [KEY]}
+    p.runtime._turn_context_assembly = build_assembly(p.parts)
+    asset = await prepare(s, p)
+    assert asset.runtime_preparation.initial_state["model_visible_tool_keys"] == [KEY]
+    return asset
+
+
 live = pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1" or
     os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1", reason="actual isolated PG/MySQL/Redis/RustFS required")
 
@@ -208,18 +223,7 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
             async with formal_source(formal_harness, formal, configuration) as s:
                 prepared = []
                 async def prepare_input(models):
-                    p = assembly(s, tmp_path / "assembly", models)
-                    descriptor = p.parts.tool_registry.get(KEY)
-                    descriptor.input_schema = {"type": "object", "properties": {
-                        "ai_stream_load_ref": AIStreamLoadReference.model_json_schema()},
-                        "required": ["ai_stream_load_ref"]}
-                    agent = p.parts.agent_registry.list()[0].model_copy(update={"supported_tools": [KEY], "supported_skills": []})
-                    p.parts.agent_registry = SimpleNamespace(resolve_for_message=lambda *args, **kwargs: agent, list=lambda: [agent])
-                    p.request.skill_keys = []
-                    p.request.context = {"requested_tool_keys": [KEY]}
-                    p.runtime._turn_context_assembly = build_assembly(p.parts)
-                    prepared.append(await prepare(s, p))
-                    assert prepared[-1].runtime_preparation.initial_state["model_visible_tool_keys"] == [KEY]
+                    prepared.append(await prepare_ai_input(s, tmp_path, models))
                     return prepared[-1]
                 async with execution(s, configuration, prepare_input=prepare_input) as h, evidence_scope(h), tool_scope(h,
                         runtime_port=True, model_key=configuration.key):

@@ -20625,3 +20625,60 @@ git diff --check
 映射：v4 E／§11、§12.1–12.2 → §489 → ToolRuntime可选端口／原PerfRunner、正式链测试／原helper／合同与白名单 → 路由红2、fixture红8／绿2、Chat单链绿1、响应器两轮红1／绿9和实际DTO映射红1，最终167＋85绿、原件／JUnit／清理与静态核对 → **本独立子步已验证，完整goal继续active** → 本节与其余五个相关文件同一commit `【feat】复用正式审批结算执行AI负载`，实际ID以Git／交付为准。用户v3草稿、私有日志与审计脚本排除；不push／PR。
 
 下一独立子步继续原正式Worker装配／Redis投递与阶段报告消费，随后对原模型／ToolJob账本做独立进程未知／返回前强杀对账；不能只凭schema4读取能力开放新AI执行面，生产前需将端口与冻结面纳入已验证发布制品及能力路由。AI SLA／持续负载／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4继续保留，不把本子步完成当整体完成。全项目仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计，不是日期承诺。
+
+## 490. E／v4 §11、§12.1–12.2：AI冻结负载经原Outbox／Redis审批Worker（2026-11-17）
+
+承接§489提交 `0c15ced1c`，上轮为实际代码／252项验证／提交进展。本轮重读当前Git、实施记录、v4及原Worker调用链；起点仍只有用户v3草稿与私有日志。原§52–54的messages排序根因和P0自然失租的未决范围分别保留，不重做兼容层。主机可用内存一次抽样约0.44GiB，沿用户既有“先继续现有环境诊断”串行执行，不关闭其它应用或调整租约；无Docker／镜像启停、依赖升级、付费或外部目标调用。
+
+### 依据 → 证据缺口 → 采用方式
+
+- 原main的ControlledCaseExecutor／Runtime、审批submission／continuation／repark及Dispatcher显式装配；`test_controlled_case_dispatch.py`／`test_controlled_case_approval_dispatch.py` 的真实Redis样本 → §489只在同测试进程直接调用正式端口，尚未将实际AI领域负载交给原队列消费 → 测试实例复用同一正式装配和原可选AI Runner端口，原admission留下outbox，再用真实PostgresTaskOutbox.relay_once送入独立UUID Redis stream，由原RedisTaskWorker和Dispatcher领取双owner、停车／ACK、接受正式审批并继续。不新建装配类、调度器、Worker或业务恢复分支。
+- 原Dispatcher._monitor独立资源续期／owner续期及原RedisTaskWorker的TaskDeferred保留pending语义 → Worker正在执行SDK负载时仍须拥有双方租约，提交回执丢失不能被当成重新执行资格 → 自有HTTP首个负载响应暂挂，原resource renew和renew_framework_execution实际成功各两次后才释放；观察审批物理Task／owner epoch及同一RunItem Attempt。提交后在原runtime.execute返回边界注入ConnectionError，检查原PG已结算、Redis仍pending／无死信；关闭writer并禁止任何执行／领取端口，沿原Worker重领delivery只读确认。
+- 本地《Agent轨迹与协议鲁棒性》轨迹／§04幂等边界，原正式固定版本与唯一结算链 → 回答文字不能证明正确执行或重试安全 → 四协议分别验证批准、拒绝、提交回执丢失；当前新5请求版启用后仍仅消费领取旧3请求版。完整原生人／AI／工具／AI、原结果资产／Session快照、模型账本、ToolJob／正式Run、Session／事件及原checkpoint表均纳入只读确认前后核对。数据库完整原件只在内存hash，不把执行租约／token写入诊断导出。
+
+本步范围目前为测试和合同：把§489原嵌套正式prepare函数原样提取为prepare_ai_input供两类Harness复用，保留原断言；新增worker测试及.gitignore白名单。已查证原产品端口承接目标机制，不能为了得到红测而重写已完成能力。这是既有机制的新增领域集成验收，不冒称新增产品行为缺失已被修复。生产main／schema／writer开关不变，完整发布制品／兼容领取仍另验。
+
+### 首轮失败与核实
+
+`.codex-logs/p4-ai-worker-first`：**1 failed／47.52秒**。实际OpenAI Chat批准样本已经完成outbox relay、原Redis Worker、正式审批、2graph＋3load、资源／双owner续期各2次及正式结算，worker-return.json显示processed=1、task completed、无defer。失败在后续facts helper：SessionRecord是原dataclass，没有model_dump。改从同隔离Session原表读to_jsonb，不给原Session添加伪方法或放松比较；同时纳入原checkpoint原件hash及Session快照与原runtime_result_asset全部framework_messages一致。该失败是测试脚手架错误，不计为产品缺陷红测。
+
+首轮捕获两条controlled_case_execution_owner_rejected日志，同时原Worker实际processed=1且Task已completed；这两条日志的单独首因未在本轮复现分析，不将其混称pytest线程warning或已修复的自然失租，也不借此关闭P0自然失租首因。后续完整集合及最终验证继续在下文记录，当前子步尚未提交。
+
+### 目标集合实际结果
+
+修正Session读取helper后 `.codex-logs/p4-ai-worker-contract` 为 **12 passed／296.28秒**，failure／error／skip／deselect／pytest warning均0。三场景×四协议均经过原真实outbox relay和Redis消费；原admission／正式审批／领域SDK／结算机制已满足契约，本步没有新增产品调度代码。首个失败样本的worker-return和负载测量原件JSON保留；模型response对象仍由原fixture精确清理，不冒称所有失败原response字节另有副本。
+
+只读 `.codex-logs/readback_ai_worker_490.py .codex-logs/p4-ai-worker-contract` 校对12份worker-outcome／worker-return、8份负载工件和JUnit，输出同前缀-readback.json：批准／回执丢失5调用／50 Token／3负载，拒绝2调用／20 Token／0负载；批准在途实际资源与双owner续期均≥2次，观察到的是新审批Task owner和原RunItem Attempt；case_source／plan SHA／阶段[1,2]及输出[3,6]均一致且仍为旧评审版。回执丢失先processed=0但原PGTask completed，后只读重领确认＋两份重复delivery共3次ACK；正常批准／拒绝2次重复ACK。各次确认前后完整原事实hash一致，导出无lease_token／owner_token／execution_owner_token。屏障引入的延迟只证明监控在途执行，不用于容量／SLA结论。
+
+抽取后的原正式链、原消息／冻结引用／下载消费者、relay／Redis Worker／Queue和原调度器相关场景正在进行最终源码集合回归，结果在下文续记，不以目标12绿替代。
+
+### 最终当前源码验证
+
+```powershell
+# Agent_Server，新Agent Python；既有真实隔离PG／Redis DB2／MySQL／RustFS，自有loopback
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_case_worker.py tests/test_ai_stream_controlled_case.py tests/test_ai_stream_frozen_case.py tests/test_ai_stream_load_tool.py tests/test_ai_stream_load_download.py tests/test_postgres_task_outbox_relay.py tests/test_postgres_task_outbox_multistream.py tests/test_redis_task_worker.py tests/test_redis_task_queue.py tests/test_controlled_case_dispatch.py::test_existing_worker_executes_formal_original_once_and_duplicate_ack_needs_no_writer tests/test_controlled_case_approval_dispatch.py::test_actual_dispatcher_parks_b_once_then_acks_duplicate_without_execution tests/test_controlled_case_approval_dispatch.py::test_approval_dispatch_uses_only_explicit_delivery_capabilities_when_executor_has_no_default -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-worker-verified --junitxml=.codex-logs/p4-ai-worker-verified.xml *> .codex-logs/p4-ai-worker-verified.log
+# 92 passed／577.43秒；failure／error／skip／deselect／pytest warning均0
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 实际exit0；No broken requirements found
+```
+
+目标12项已包含于最终92，不累计为104。92项中原Dispatcher两文件仅指定上述6个相关参数场景，不冒称重跑完整两文件或全后端；其原inspect_source工具／配置／对象端口以及relay／queue部分测试保留原单元替身边界。五个AI文件完整执行，包括本步12项、抽取helper后的原正式准备／双租约／结算／消息全字段、固定版本引用／漂移拒绝、消息审批／ToolJob重放及下载完整性。认知／规划／配置解析与供应商回复受控，图／SDK、领域AI Runner、真实PG／Redis／MySQL／RustFS及自有HTTP按本步声明实际使用，不全部统称真实供应商E3。
+
+最后实际运行只读readback脚本对最终前缀重新核对：JUnit tests92／failure0／error0／skip0；12结果／返回、8工件、全部协议／场景及版本／Token／阶段／续期／ACK均与目标集合相同，原件SHA按本次真实字节重新记录，未借旧对象或旧测量代替。专用ai_load_job／ai_load_artifact表剩余0，Redis pending／死信／活动资源和outbox未发布数由每个实际样本在返回前核对为0。原Session／模型／工具／正式结果／事件与checkpoint表的全事实hash在重复确认前后相同。实施记录相对HEAD历史前缀逐行不变，§490唯一；代码围栏／diff检查通过。ruff／mypy仍未安装，未装新工具，不将compileall称为lint／typecheck。
+
+### 状态、剩余出口与commit
+
+本子步补齐并验证原PG outbox→Redis Worker→正式双owner→审批继续→原SDK领域负载／结算→重复只读确认的证据，原产品调度／恢复代码无需重写；提交回执丢失样本仍有可靠原PG结果，因此只允许确认，不能用它代表“模型已发送／结果未知”或返回前强杀。没有开启生产入口／writer、改依赖／公开API／数据库schema或发付费调用。全后端／前端／浏览器、独立Worker进程／强杀、本步真实main／CLI启动态、真实供应商／正式目标、完整E3／E4均未运行，不拿92绿关闭这些出口。
+
+映射：v4 E／§11、§12.1–12.2 → §490 → 新worker验收／原正式准备helper复用／合同及白名单 → 首轮脚手架失败1、实际旧产品链可用，随后目标12绿／最终92绿、原件／完整原事实与清理核对／compileall／pip check／diff → **本领域Redis消费子步已验证；全系统goal继续active** → 本节与其余四个相关文件同一commit `【test】验证AI负载经原Redis审批Worker执行`，实际ID以Git／交付为准。用户v3草稿、私有日志及审计脚本不提交，不push／PR。
+
+下一独立出口继续阶段报告消费，再推进独立进程Worker和原模型／ToolJob未知／返回前强杀对账、制品与能力路由；同进程Redis消费不替代部署兼容。AI SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因及本轮owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4继续保留。完整范围未缩小；全项目仍粗估 **4–8周有效开发／验收**，环境及授权等待另计，不是完成日期承诺。

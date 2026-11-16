@@ -1,6 +1,6 @@
 # 模型流式性能观测 v1
 
-对应 v4 §6.2、§11、§12.1–12.2、E；实现与验证见实施记录 §480–489。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告、原领域Runner内有限SDK逐级负载、内部handler对原审批／ToolJob journal及已领取评审版本引用的消费，以及正式双租约审批和原领域结果结算；另验证当前受限认知子代理和双根图的并发隔离。正式受控Worker完整性能链／生产路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
+对应 v4 §6.2、§11、§12.1–12.2、E；实现与验证见实施记录 §480–490。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告、原领域Runner内有限SDK逐级负载、内部handler对原审批／ToolJob journal及已领取评审版本引用的消费，以及正式双租约审批、原Outbox／Redis Worker消费和原领域结果结算；另验证当前受限认知子代理和双根图的并发隔离。正式受控Worker完整性能链／生产路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
 
 ## 来源与采集链
 
@@ -146,7 +146,7 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 
 生产main未注入此端口，静态工具schema未开放新参数。受控验收实例先将严格短引用schema冻结到原正式准备资产，再由原ControlledCaseRuntime／ControlledCaseExecutor执行；这与修改handler字典后的消息试点分开验证。正式审批继续必须重新领取物理Task owner和原RunItem第二租约，再沿原Session finalizer、Assessment和原子settlement落结果。重复delivery仅读取原settlement，不能重新发负载。
 
-正式样本中的评审断言只核对有限请求完成数，明确不代表TTFT、Token吞吐或持续容量SLA通过。拒绝审批必须零负载调用并将正式结果保留为blocked。生产计划编译／注册、阶段报告消费、Redis Worker及独立进程未知效果恢复仍为后续验收出口。
+正式样本中的评审断言只核对有限请求完成数，明确不代表TTFT、Token吞吐或持续容量SLA通过。拒绝审批必须零负载调用并将正式结果保留为blocked。生产计划编译／注册、阶段报告消费及独立进程Worker／未知效果恢复仍为后续验收出口。
 
 ## 验证边界与后续出口
 
@@ -169,5 +169,9 @@ Job诊断导出仅保留明确的非权限metadata：binding／执行来源ID／
 `test_ai_stream_frozen_case.py` 使用真实PG／MySQL目录、草稿评审启用服务、原计划／套件冻结和RunItem领取，证明四协议中单独获批的5请求计划不能替换评审版3请求；引用可在新版本启用后仍消费已领取旧版，原件case_source与版本／领取快照一致。14种引用／归属／缺源负例通过同一纯解析器验证。规划模型与认知图模型为控制模型，SDK负载与存储真实。本测试把实际领取后构建的上下文交给受控注册的消息审批实例，不是ControlledCaseExecutor双租约Worker，不结算或冒充完成正式RunItem；此边界明确保留。
 
 `test_ai_stream_controlled_case.py` 进一步将实例级严格引用面冻结到原正式输入，四协议各跑批准／拒绝：实际官方图与SDK、真实目录／PG／Redis／MySQL／RustFS，原ControlledCaseRuntime／Executor、双owner、审批停车／提交／新物理owner继续、原Session finalizer／Assessment／原子settlement。批准仅执行领取旧版3请求，即使新5请求版已启用；拒绝零负载且正式blocked。正式断言引用原ToolJob完成样本数，原生人／AI／工具／AI全部字段与应用消息一致，工件来源／阶段计数一致，两次原delivery确认不改变账本、ToolJob或正式结果。另有路由替身单测和实际Responses DTO参数映射的响应器单测，不与真实链证据混称。这里直接调用原Worker端口于同一测试进程，规划、模型配置解析和供应商回复受控；没有Redis独立Worker投递／强杀或真实供应商，阶段报告／冻结AI SLA仍未验收。
+
+`test_ai_stream_case_worker.py` 进一步用原正式admission产生真实PG outbox，再由原relay送入UUID隔离Redis stream，原RedisTaskWorker／Dispatcher完成初次双owner执行、审批停车／ACK、正式审批受理及继续。四协议各覆盖批准、拒绝和正式结算提交后runtime返回边界的ConnectionError；后者保持原pending而非死信／重新执行。关闭所有正式writer开关、禁止Runtime／图／模型／Runner／资源领取后，原Worker仍可重领并只读确认已提交结果，额外初次／审批delivery重复确认也不改变完整PG事实及原checkpoint表hash。批准消费旧版3请求／总5调用50原生Token，拒绝零负载／总2调用20 Token，原Session快照的完整framework_messages与原结果资产一致。
+
+批准样本会暂挂自有HTTP的首个SDK响应，观察原资源租约和原双owner续期均实际成功两次后才释放，证明负载在途时原monitor工作，不调整租约。该人工屏障影响观测TTFT／耗时，仅用于续期契约，不能据此测供应商性能。配置／规划／供应商回复仍受控；真实Redis Worker与SDK都运行在同一测试进程，不冒称独立进程部署、Worker强杀、发送结果未知或返回前强杀恢复。本测试不新增产品调度层、生产注册或发布权限。
 
 这些证据没有覆盖真实供应商性能、完整系统级并发 Token 吞吐、TPOT/逐 Token 到达、正式性能模式AI计划审批／负载生产闭环／冻结SLA、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。
