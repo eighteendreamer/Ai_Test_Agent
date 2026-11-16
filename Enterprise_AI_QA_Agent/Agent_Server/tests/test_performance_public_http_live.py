@@ -39,6 +39,26 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_PERF_P
     reason="actual cached k6/JMeter, owned HTTP, isolated MySQL/PostgreSQL/RustFS and explicit Redis")]
 
 
+async def restore_redis_baseline(redis, baseline_keys, evidence):
+    after_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
+    created_keys = sorted(set(after_keys) - set(baseline_keys))
+    metadata_count = await redis.hlen("qa:lease:metadata")
+    usage = await redis.hgetall("qa:quota:usage")
+    if metadata_count or any(int(value) != 0 for value in usage.values()):
+        write_json(evidence / "redis-cleanup.json", {"created_keys": created_keys,
+            "remaining_keys": after_keys, "baseline_keys": baseline_keys, "restored": False,
+            "lease_metadata_count": metadata_count, "quota_usage": usage,
+            "retained_due_to": "unsettled_cleanup"})
+        raise AssertionError("unsettled cleanup: preserve original Redis keys for reconciliation")
+    if created_keys:
+        await redis.delete(*created_keys)
+    final_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
+    cleanup = {"created_keys": created_keys, "remaining_keys": final_keys,
+        "baseline_keys": baseline_keys, "restored": final_keys == baseline_keys}
+    write_json(evidence / "redis-cleanup.json", cleanup)
+    assert cleanup["restored"], cleanup
+
+
 @pytest.mark.parametrize("engine", ["k6", "jmeter"])
 @pytest.mark.parametrize("kind", ["json", "text"])
 async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, kind):
@@ -225,14 +245,6 @@ async def test_public_tool_preserves_http_request_and_restart(tmp_path, engine, 
             if path.suffix in {".stdout", ".stderr"} or path.name == "postgres-finally.json":
                 shutil.copyfile(path, evidence / path.name)
         try:
-            after_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
-            created_keys = sorted(set(after_keys) - set(baseline_keys))
-            if created_keys:
-                await redis.delete(*created_keys)
-            final_keys = sorted([str(key) async for key in redis.scan_iter(count=100)])
-            cleanup = {"created_keys": created_keys, "remaining_keys": final_keys,
-                "baseline_keys": baseline_keys, "restored": final_keys == baseline_keys}
-            write_json(evidence / "redis-cleanup.json", cleanup)
-            assert cleanup["restored"], cleanup
+            await restore_redis_baseline(redis, baseline_keys, evidence)
         finally:
             await redis.aclose()

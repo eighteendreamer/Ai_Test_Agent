@@ -200,7 +200,8 @@ async def isolated_runtime(
                 original_tables = {}
                 for field in ("postgres_snapshot_table", "postgres_tool_job_table", "postgres_approval_table",
                     "postgres_test_run_table", "postgres_test_run_item_table", "postgres_test_run_attempt_table",
-                    "postgres_test_case_result_table"):
+                    "postgres_test_case_result_table", "postgres_resource_allocation_table",
+                    "postgres_resource_cleanup_table"):
                     table = getattr(settings.database, field)
                     cur.execute("SELECT to_regclass(%s) AS existing", (table,))
                     if cur.fetchone()["existing"]:

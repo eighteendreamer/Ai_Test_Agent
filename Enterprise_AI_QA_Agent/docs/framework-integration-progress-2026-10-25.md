@@ -19906,3 +19906,51 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
 没有修改产品/测试行为，不再以同一绿色样本循环尝试；下一有效P0出口仍是自然失败的原子分类/时间证据，或明确受控的延迟实验和与历史现场的可证关联。整体仍active，依赖完整P0的权限不扩大。全系统剩余粗估仍为4–8周有效开发与验收，外部供应商/目标授权、默认JMeter镜像、部署环境和等待时间另计；不是交付日期承诺。
 
 映射：v4 P0、§15、H07 → §476 → 原审批强杀测试与当前环境诊断 → 1真实绿、失租分类事件0、内存窗口不同 → **原生终态/messages当前样本通过，历史自然失租首因未查明；不把子步作为全系统完成** → 本节单独commit，实际ID以Git为准。
+
+## 477. E／A3、v4 §10.1、§11、§12.2：完整公共HTTP四参数与失败fixture证据保留（2026-11-16）
+
+承接§476提交 `e133b6d38`。先核Git仅原v3和私有日志，复核v4验收边界、实际fixture/调用链及缓存镜像；DB12只读确认空。用户已授权临时loopback性能容器，且本轮进一步说明已有justb4/jmeter应可复用；实际证明可用，因此没有删除缓存镜像或拉取新镜像。k6仍为§472固定digest，JMeter为缓存5.5固定digest `sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7`。默认5.6.3配置仍是独立待验项，不等同于现有镜像不能运行。
+
+### 当前真实失败、分类与证据缺口
+
+完整 `test_performance_public_http_live.py` 四参数首轮 **3 failed、1 passed／437.88秒，无error/skip/deselect**（`.codex-logs/p4-public-http-complete-current.log/.xml`）。k6 JSON已完成smoke/load、PG指标和API重启，失败于首个cleanup CLI exit1；§475新诊断准确记录 `docker_operation=ps, docker_failure_reason=timeout, docker_timeout_seconds=30`。JMeter JSON与k6 text在50秒API lifespan窗口失败；JMeter text通过。此处证实本次inventory超时，不能反推§472原偶发DockerCommandError也必为超时。
+
+同期只读Docker version/context探针分别2.452/0.649秒exit0；可用内存一度约0.37GiB，后续回升；一次OS采样PagesInputPersec=5320、PageReadsPersec=882。仅证明响应差异/分页与内存波动并存，不认定其是Docker/P0的根因。未延长超时、增加重试、重启Docker或关闭用户进程。
+
+沿失败fixture退出链发现：旧public HTTP finally无条件删除本次新增Redis key，会删除未结清的metadata/usage/stream；旧 `isolated_runtime` 销毁临时PG前未导出allocation/cleanup表。因此首轮失败现场中的未结清权威材料已被旧fixture移除，当前物理容器虽不在，也不能补造缺失回执。该历史损失明确保留，不声称首轮资源已通过正式结算。
+
+### TDD与最小修复
+
+参考位置 → 问题 → 采用方式：原public HTTP基线恢复、原 `isolated_runtime` 的postgres-finally导出，以及§473/474已证明资源身份/配额必须保留 → 测试退出删除未结清原件 → 在原基线恢复函数抽取唯一helper，删除前检查lease metadata数量与quota usage；非空则保存安全计数/键名清理状态并断言失败，保留原Redis字节。正常结清仍走原删除/空基线断言。原PG finally导出列表补allocation/cleanup两表。没有更改产品恢复/调度/租约、忽略错误或伪造回执。
+
+新 `test_performance_fixture_evidence.py` 首轮 **3 failed、1 passed／17.05秒**：lease/quota两反例准确证明原helper未拒绝删除；真实隔离PG故障样本准确证明原件导出缺失。修复后增加真实Redis DUMP前后逐字节相等验证，最终 **6 passed／7.17秒，无failure/error/skip/deselect**。仅Redis单元样本使用两个synthetic键，退出只删除其自有键；PG样本实际调用原store产生failed receipt，再抛DockerCommandError，验证临时库销毁前保存全部原始列。不以注入错误代表真实daemon首因。新测试加入既有gitignore白名单。
+
+### 当前源码实际验证
+
+公共环境：`RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`RUN_LIVE_RUSTFS_TESTS=1`、`QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000`。以下均在Agent_Server使用Agent解释器：
+
+```powershell
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/5'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_fixture_evidence.py -q -rs --tb=short --basetemp=.codex-logs/p4-fixture-evidence-green --junitxml=.codex-logs/p4-fixture-evidence-green.xml
+# 6 passed／7.17秒；原红测为 p4-fixture-evidence-red.*
+
+$env:RUN_LIVE_PERF_PUBLIC_HTTP='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/12'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/12'
+$env:ORCHESTRATION__JMETER_DOCKER_IMAGE_KEY='local_cached_jmeter'
+$env:ORCHESTRATION__JMETER_DOCKER_IMAGE='justb4/jmeter:5.5'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_performance_public_http_live.py -q -rs --tb=short --basetemp=.codex-logs/p4-public-http-preserving-current --junitxml=.codex-logs/p4-public-http-preserving-current.xml
+# 4 passed／328.54秒；无failure/error/skip/deselect；原3红1绿不改写
+
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/7'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/7'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_execution_worker_cli.py -q -rs --tb=short --basetemp=.codex-logs/p4-fixture-formal-cli-consumers --junitxml=.codex-logs/p4-fixture-formal-cli-consumers.xml
+# 3 passed／203.70秒；无failure/error/skip/deselect
+```
+
+公共HTTP四项各2个实际container ID与新导出的2条原allocation、2份completed/attempt1回执精确对应，commit模型/哈希检查通过；k6 JSON/JMeter JSON/k6 text/JMeter text实际请求为37/56/87/56，全部匹配method/header/body且status200，保留指标/对象原件/API重启/终态重放零新增断言。各项Redis通过未结清检查后恢复空基线，独立只读DB5/12空，managed容器0。正式CLI消费方覆盖complete、budget-exhausted、receipt-correction，均通过，验证共享finally导出变更不破坏执行/审批/重放。
+
+`compileall -q src tests`、`pip check`实际exit0，后者No broken requirements found；diff-check通过。本步只变更测试生命周期/证据，范围为2个旧测试、1个新测试、白名单和本节。P0自然失租、历史Docker超时深层原因、真实业务容量/TTFT/Token吞吐、默认JMeter5.6.3、完整E3与E4仍未闭合。
+
+映射：v4 E／A3、§10.1、§11、§12.2 → §477 → public HTTP helper、isolated_runtime原件导出与新反例 → 原真实3红1绿、TDD3红1绿→6绿、完整4绿/正式3绿及身份审计 → **完整缓存引擎四参数当前源码通过，失败fixture不再销毁未结清原件；非全系统完成** → 本节与相关测试/白名单同一commit，实际ID以Git为准。
