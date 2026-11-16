@@ -13,6 +13,7 @@ from uuid import uuid4
 from src.application.model_clients import ProviderClient, ProviderClientError, resolve_client
 from src.application.model_clients.completion import model_completion_status, model_response_mode, stream_completion_fields
 from src.application.model_clients.http_observation import (
+    current_provider_call_observation,
     current_provider_request_attempt_count,
     observe_provider_call,
 )
@@ -333,13 +334,28 @@ class ModelRuntimeService:
             attempt_id=trace_context.get("attempt_id", ""),
         ) as observation:
             async def send():
-                if self._uses_langchain(config):
-                    return await self._invoke_with_langchain_adapter(config, api_key, request,
+                uses_langchain = self._uses_langchain(config)
+                if uses_langchain:
+                    result = await self._invoke_with_langchain_adapter(config, api_key, request,
                         transport_options=transport_options, cache=False if owner is not None else None)
-                client = resolve_client(config,
-                    timeout_seconds=transport_options.timeout_seconds if transport_options else self._settings.model.llm_request_timeout_seconds,
-                    **({"max_retries": transport_options.max_retries} if transport_options else {}))
-                return await self._invoke_with_client(client, config, api_key, request)
+                else:
+                    client = resolve_client(config,
+                        timeout_seconds=transport_options.timeout_seconds if transport_options else self._settings.model.llm_request_timeout_seconds,
+                        **({"max_retries": transport_options.max_retries} if transport_options else {}))
+                    result = await self._invoke_with_client(client, config, api_key, request)
+                if _stream_handler_var.get() is not None and observation.request_attempt_count:
+                    measured = observation.stream_performance.snapshot(transport=self._resolved_transport(config),
+                        usage=result.response_summary.get("usage"),
+                        terminal_received=result.response_summary.get("stream_terminal_received"),
+                        completion_status=model_completion_status(result.response_summary),
+                        native_output_required=uses_langchain)
+                    result.response_summary["stream_performance_v1"] = measured
+                    logger.info("model_stream_performance_observed", extra={"model_key": config.key,
+                        "transport": config.transport, "request_count": observation.request_attempt_count,
+                        "ttft_ms": measured["ttft_ms"], "response_total_ms": measured["response_total_ms"],
+                        "output_tokens_per_second": measured["output_tokens_per_second"],
+                        "performance_limitation_count": len(measured["limitations"])})
+                return result
 
             try:
                 if owner is None:
@@ -730,4 +746,7 @@ class ModelRuntimeService:
         handler = _stream_handler_var.get()
         if handler is None or not chunk:
             return
+        observation = current_provider_call_observation()
+        if observation is not None:
+            observation.stream_performance.text_delta(chunk)
         await handler(chunk)

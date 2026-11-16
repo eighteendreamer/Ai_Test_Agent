@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Awaitable, Callable
 
-from langchain_openai import ChatOpenAI
+from src.application.model_adapters.openai_chat_observation import UsageObservedChatOpenAI
 
 from src.application.model_adapters.base import ModelPort
 from src.application.model_adapters.official_chat_model_factory import OfficialChatModelFactory
@@ -36,7 +36,7 @@ class LangChainModelAdapter(ModelPort):
         timeout_seconds: float = 60.0,
         max_retries: int = 2,
         stream_handler: StreamHandler | None = None,
-        model_factory: Callable[..., Any] = ChatOpenAI,
+        model_factory: Callable[..., Any] = UsageObservedChatOpenAI,
         cache: bool | None = None,
     ) -> None:
         self._timeout_seconds = timeout_seconds

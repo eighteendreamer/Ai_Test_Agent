@@ -7,6 +7,8 @@ import logging
 import time
 from typing import Any, Callable, Iterator
 
+from src.application.model_clients.stream_performance import StreamPerformanceObservation
+
 try:
     import httpx2
 except ModuleNotFoundError as exc:
@@ -80,9 +82,11 @@ class ProviderCallObservation:
     _response_headers: dict[str, str] = field(default_factory=dict, repr=False)
     _response_status_code: int | None = None
     _token: Token[ProviderCallObservation | None] | None = field(default=None, repr=False)
+    stream_performance: StreamPerformanceObservation = field(default_factory=StreamPerformanceObservation, repr=False)
 
     async def _request(self, request: Any) -> None:
         self._attempt_sequence += 1
+        self.stream_performance.request_started()
         started = time.perf_counter()
         try:
             body = request.content
@@ -115,6 +119,7 @@ class ProviderCallObservation:
         if details.get("logical_call_id") != self.logical_call_id:
             return
         self._response_status_code = response.status_code
+        self.stream_performance.headers_received()
         self._response_headers = _safe_headers(response.headers)
         if "text/event-stream" in str(response.headers.get("content-type", "")).lower():
             stream_class = (
@@ -185,6 +190,7 @@ class ProviderCallObservation:
 
     def _complete_response(self, complete: bool) -> None:
         self._response_complete = complete
+        self.stream_performance.response_finished(complete)
 
     def http_event_hooks(self) -> dict[str, list[Any]]:
         return {"request": [self._request], "response": [self._response]}

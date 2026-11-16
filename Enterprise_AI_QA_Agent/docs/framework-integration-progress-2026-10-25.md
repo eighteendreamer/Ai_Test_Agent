@@ -20043,3 +20043,49 @@ typed最终证据：18类型×2引擎共36场景，282次实际HTTP，全部exit
 映射：v4 E／A3、§10.1、§11、§12.2 → §479 → 上述测试与原件 → 原live1红、TDD3红→3绿、8fixture绿、完整typed1绿、JMeter1绿、正式CLI3绿、45消费者绿及资源审计 → **双引擎响应类型全场景与报告/清理当前源码已验证，失败清理不再被测试等待隐藏且query原件可保存** → 本节与相关测试/样本同一commit，实际ID以Git为准。
 
 全系统仍active。P0自然三秒失租首因、Docker非零/超时深层原因、AI TTFT/Token吞吐/阶段耗时、实际业务容量/真实供应商质量、默认5.6.3独立兼容、逐模式完整E3与E4仍待。普通HTTP响应耗时不能当作AI流式指标，已查本地课程AI专项定义，后续需沿真实流式采集/报告链按TDD补齐，不能只加字段或以本地合成质量代替真实供应商。整体余量粗估仍4–8周有效开发/验收，外部环境/授权等待另计。
+
+## 480. E／v4 §11、§12.2：DTO真实流式首文本时间、原生输出速率及原件恢复（2026-11-16）
+
+承接§479提交 `0a0d94311`。Git起点只有原v3和私有日志，复核v4完整范围及模型调用链后选取独立子步：四SDK和LangChain Chat DTO共享采集、原结果证据与恢复消费。没有扩展终态权限、升级依赖、请求真实供应商、启动新容器或更改性能模式默认路由。此步不声称已经完成性能模式AI负载Runner/聚合报告、全部native图采集或真实供应商性能验收。
+
+### 查证、依据与范围
+
+参考位置 → 问题 → 采用方式：本地课程 `性能测试-AI专项篇.html` 的TTFT公式/Token吞吐与阶段区分；现有 `ProviderCallObservation._request/_response/_complete_response`、`ModelRuntimeService._emit_stream_chunk`、四SDK原usage与 `dto_model_usage` → 原路径只有HTTP elapsed日志，无首文本边界/完成后速率，普通HTTP TPS不能充当Token指标 → 在原observer中以同一perf_counter记录实际请求、headers、首/末非空文本、响应读取结束，通过原send返回前附加可选 `response_summary.stream_performance_v1`。owner-bound DTO保存原response evidence时已包含该字典，恢复只读原件，不计时/发送/认证/补文本。
+
+本步观察TTFT边界明确为“首非空SDK文本增量”，不是HTTP首字节或精确逐Token时间；阶段为headers、首至末文本span、末文本至响应结束tail、请求至响应结束total。Token速率使用原生output计数/请求至确认EOF秒数，显式分母 `request_to_response_eof`，不是decode专属或系统并发吞吐。不按delta/字符数估计usage；缺失为null，实测0为0；多HTTP请求、缺EOF/终态、截断或无合法usage不声称已完成速率。工具无文本不伪造文本TTFT。异常直接抛出且无DTO返回时，仍走原unknown/故障合同，性能字典不虚构。
+
+### TDD与SDK事实修正
+
+- 初始26项 **26 failed／20.27秒**：16项时间/usage反例因能力缺失失败，10项真实SDK用例中的Gemini两项另因前导SSE注释被固定SDK解析为JSON而失败。查本机 `google/genai/_api_client.py::async_segments/_aiter_response_stream` 后，仅将Gemini前导帧改为合法空candidates；不修改SDK。第二轮真实HTTP10项 **10 failed／18.12秒**，全部准确失败于缺少观测字段。原件/JUnit保留，不把首轮Gemini网关错误当产品红测。
+- 最小实现后26项 **26 passed／17.08秒**。新增并发/非流式/真实PG与RustFS原件恢复，首轮 **32 passed、6 failed／32.21秒**；6项在发送前因测试漏填必需system_prompt失败，修正输入后 **38 passed／30.42秒**。日志隐私断言扩展首轮 **28 passed、10 failed／30.50秒**，因为pytest默认不捕获INFO；显式设该logger捕获级别后38绿，没有提高产品日志级别或弱化断言。上述测试脚手架失败均保留。
+- 继续核固定 `langchain-openai==1.6.2` 本机源码 `ChatOpenAI._create_usage_metadata`，发现缺 `completion_tokens` 被标准化成0。真实HTTP新增missing/zero×native/LangChain反例 **1 failed、3 passed／10.97秒**，准确抓到LangChain把缺失usage当实测0。参考项目已有 `UsagePreservingChatAnthropic` 的官方转换边界做法，新增窄 `UsageObservedChatOpenAI`：原转换仅调用一次，旁路保留原native计数存在性至当前observer，不改chunk/usage预算/消息。修复后同组 **4 passed／9.92秒**。没有另写SSE解析或用文本猜Token。
+
+新增 `stream_performance.py` 负责纯时间/usage观测，HTTP observer负责物理边界，DTO runtime负责文本回调/原send返回前投影；两个适配器分支共享同一规则。日志沿原ContextFormatter白名单只输出TTFT/总时长/速率/限制数及关联身份，不打印文本/密钥/URL。跨层搜索确认原response_summary为开放dict、前端消费为Record<string,unknown>，非流式/旧原件无新字段；合同 [model-stream-performance-contract.md](./model-stream-performance-contract.md) 明确字段、分母、limitations、SDK差异和保留出口。无DB schema/API参数/供应商request变更。
+
+### 最终源码实际验证
+
+均在Agent_Server使用新Agent解释器；PG/Redis真实本地服务，默认Redis DB2，真实RustFS endpoint=127.0.0.1:9000；HTTP/SSE供应商为自有loopback合成服务，官方SDK/原模型Runtime/存储为真实实现，无付费调用。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py -q -rs --tb=short --basetemp=.codex-logs/p4-stream-performance-native-final --junitxml=.codex-logs/p4-stream-performance-native-final.xml
+# 43 passed／33.68秒；无failure/error/skip/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_model_http_observation.py tests/test_model_clients.py tests/test_model_completion_http.py tests/test_sdk_stream_observation.py tests/test_sdk_midstream_retry_boundary.py tests/test_model_sdk_fault_http.py -q -rs --tb=short --basetemp=.codex-logs/p4-stream-performance-native-consumers --junitxml=.codex-logs/p4-stream-performance-native-consumers.xml
+# 121 passed／115.92秒；无failure/error/skip/deselect
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_framework_model_dto.py tests/test_framework_model_result_import.py tests/test_model_stream_terminal_http.py tests/test_agent_task_monitor.py tests/test_framework_chat_models.py -q -rs --tb=short --basetemp=.codex-logs/p4-stream-performance-native-governance --junitxml=.codex-logs/p4-stream-performance-native-governance.xml
+# 157 passed／98.93秒；无failure/error/skip/deselect
+```
+
+43项覆盖固定时钟、原生零值/非法/缺失usage、工具空文本、缺终态/EOF、截断、重试不合并、五路径非流式不新增指标、native/LangChain并发隔离、日志安全，以及5路径真实PG/Redis/RustFS原response保存和两次恢复。5份原件独立读取：native Chat/Responses/Anthropic/Gemini/LangChain TTFT约63.991/64.382/64.182/63.616/64.448ms（本地网关故意延迟60ms，不是供应商性能基线）；headers均约2.7–3.1ms，首文本晚于headers。各自output_tokens=3、物理请求=1、速率严格等于3000/total_ms，原RustFS DTO测量与恢复逐值相等；每次恢复不增加HTTP/文本/预算，原actual_tokens仍10。测试最终精确删除本次独立upload intent所列自有对象并关闭客户端，不删除共享对象。
+
+121消费者覆盖四协议usage/完成分类/真实HTTP、断流/超时/取消/网络、SDK物理重试边界；157消费者覆盖owner-bound预算/恢复原件/非流式兼容/缺终态与tool终态/租约监视、官方graph模型构造及流式。不能把这些loopback请求当真实供应商质量/限流/容量或E4。`compileall -q src tests`、`pip check`实际exit0，No broken requirements found；diff-check通过，未运行全前端/全后端或新增依赖。
+
+映射：v4 E／§11、§12.2 → §480 → 共享stream观测、HTTP/DTO入口、native usage存在性窄适配、日志白名单、3测试与合同 → 初始真实红/usage默认0真实红、最终43绿/121绿/157绿、真实原件恢复不重发 → **DTO流式客户端时间/原生输出速率及持久原件恢复子步已实现并验证；AI完整性能阶段仍未完成** → 本节与上述相关代码/测试/合同/白名单同一commit，实际ID以Git为准。
+
+整体goal active。P0原三秒自然失租首因、Docker间歇非零/超时深层原因、完整native图事件时序采集、性能模式AI负载/聚合报告/TTFT分位与系统Token吞吐、真实供应商/目标容量、默认JMeter5.6.3独立兼容、逐模式完整E3与E4仍待。下一步应沿既有图模型事件和原结果/报告消费规则接入同一观测，避免新建外层调用循环或把DTO已接入当全系统完成。总余量仍粗估4–8周有效开发/验收，外部环境/授权等待另计。
