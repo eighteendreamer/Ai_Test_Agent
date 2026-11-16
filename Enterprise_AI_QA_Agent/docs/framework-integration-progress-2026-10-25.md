@@ -19838,3 +19838,23 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/11'
 最终 `compileall -q src tests` 实际exit0，`pip check`输出No broken requirements found；提交前核对diff与暂存范围，只纳入本测试和本节，原v3草稿/私有日志排除。
 
 本步最高证明真实本地Runner/指标/存储/独立cleanup消费，不证明真实业务容量、AI流式TTFT/Token吞吐、默认JMeter5.6.3、真实供应商、P0首因、全模式E3或E4。映射：v4 E／P4 performance、A3、§10.1、§11、§12.2 → §473 → `test_performance_docker_measurement.py` → 原窄绿、1真实红、最终1绿/35消费者绿及精确资源审计 → **真实k6六场景与本次清理闭环已验证，历史失败残留和完整阶段仍待** → 本节与测试同一commit，实际ID以Git及交付为准。
+
+## 474. A3／E、v4 §10.1、§11：本轮 DB8／DB9 原始性能 allocation 残留对账（2026-11-16）
+
+承接§473提交 `b50ed9f36`。仅处置本轮旧measurement fixture留下的两个隔离Redis逻辑库，不删除/覆盖历史失败，不涉及共享业务数据库。采用既有 `test_execution_worker_cli.isolated_runtime` 创建唯一临时PG库，逐字段恢复本轮已保存的allocation原件，再由正式独立 `src.cli.run_resource_cleanup_worker` 消费原Redis投递；没有直接修改配额、补造回执或新增恢复/调度分支。此操作仅证明自有fixture残留结清，不代表H12业务备份恢复。
+
+操作前逐项核实：DB8/9各7个allocation、7份cleanup_pending metadata、7条原stream delivery，全部lease身份（含token/fence、project/session、完整container ID）精确相等，namespace均为qa；无active lease、无既有consumer group，四类usage均为7。真实Docker逐ID查询确认14个容器均已不存在。保存原allocation文件SHA256和Redis DUMP/TTL/metadata/stream私有前镜像后，使用参数化SQL插入原始7列，并比较JSON与时间戳语义一致。
+
+实际执行（Agent解释器；仅已授权本地服务）：
+
+```powershell
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 .codex-logs/reconcile_owned_measurement.py
+# exit0；DB8、DB9各 restored_allocations=7、completed_receipts=7、quota={}、pending=0
+```
+
+每份SQL回执在临时PG销毁前经 `validate_cleanup_result_commit` 验证，status=completed、attempts=1；allocation/container集合精确匹配原材料，consumer group pending=0、lag=0。随后只读独立复核同样exit0：两个逻辑库的usage与lease metadata均空，7条原stream消息各自仍保留，allocation原文件SHA未变，managed Docker容器为0。未flush任何逻辑库。
+
+证据在私有 `.codex-logs/p4-owned-measurement-reconciliation/db8|db9/`。首次导出SQL RowMapping时被default=str序列化为字符串，导致独立JSON复核AttributeError；原导出保留，后续只用AST读取其中完整SQL `original` 字典（无eval），生成 `validated-original-receipts.json` 并重新校验全部result_commit哈希，实际通过。没有再次消费投递或篡改原回执。临时PG按原fixture边界销毁，原失败日志/JUnit不改写；备份原件含lease token，全部私有、不提交。
+
+映射：v4 A3／E、§10.1、§11 → §474 → 既有allocation/cleanup CLI与私有一次性核对脚本 → 14份真实单次completed回执、原件哈希、配额/PEL/lag归零及物理资源审计 → **本轮两个fixture遗留已结清；历史失败、DockerCommandError首因、P0自然失租、业务备份恢复与E4仍保留** → 本节单独commit，实际ID以Git为准。
