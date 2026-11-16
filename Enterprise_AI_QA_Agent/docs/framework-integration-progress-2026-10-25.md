@@ -19673,3 +19673,23 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 证据覆盖正/负页面身份、ToolJob evidence_refs、run/item 归属、错录制页面、foreign run、缺失 job/path、截断 correction 和等价 output form 拒绝/解析。该 replay 只证明已保存证据消费契约，不替代真实默认供应商质量、真实浏览器重新执行、外部业务目标或 E4。
 
 映射：v4 P4 UI／E3 前置、§10.1、§12.2 → §468 → `test_default_ui_evidence_replay.py` → 11绿、无 skip/deselect/error → **默认 UI persisted evidence 消费当前 HEAD 复验通过，真实供应商与部署级 UI 验收仍待** → 待提交。
+
+## 469. A3／P4 UI、v4 §10.1、§11、§12.2：真实浏览器 close supervision 回归（2026-11-16）
+
+承接§468。运行真实 Chromium、PostgreSQL/Redis DB2 的 close supervision 用例，验证显式关闭先接管 supervisor，再撤销原 lease，避免监督任务因自有撤租而取消；使用短隔离根避免 Windows artifact path 环境门，不连接外部目标。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_browser_close_supervision.py -q -rs --tb=short --basetemp='G:/p4bcs'
+# 1 passed／3.20秒；无 failure、error、skip、deselect
+```
+
+证据覆盖真实浏览器关闭、监督协程接管、原始 cleanup receipt、Redis lease 撤销和资源归零。该项不替代跨主机浏览器、生产保留策略、外部目标或 E4 部署验收。
+
+映射：v4 A3／P4 UI、§10.1、§11、§12.2 → §469 → `test_browser_close_supervision.py` → 1绿、无 skip/deselect/error → **真实浏览器 close supervision 当前 HEAD 复验通过，部署级资源清理仍待** → 待提交。
