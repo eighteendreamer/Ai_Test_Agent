@@ -19627,3 +19627,34 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 证据覆盖取消/关闭期间准入结果所有权、资源 lease/PG allocation/Redis cleanup 的原始归属、process scope 绑定不可变与闭合幂等、跨 authority/SQL postimage 拒绝、in-flight query 历史保留、观察者不得获得清理权、迟到/重复回执和原生 close 命令不绕过 receipt。受控 Playwright stub 不替代真实 Chromium、Windows Job/进程创建、在线 Runner、部署网络或外部目标终态。
 
 映射：v4 A3/H12、§10.1、§11、§14.3 → §466 → 4 个浏览器 admission/store/history/close 测试文件 → 89绿、无 skip/deselect/error → **浏览器准入、进程作用域与历史观察当前 HEAD 在真实 PG/Redis 受控环境复验通过，真实 Chromium/部署级进程终态仍待** → 待提交。
+
+## 467. P4 UI／A3、v4 §10.1、§11、§12.2：真实 Chromium 生命周期与浏览器租约回归（2026-11-16）
+
+承接§466。首次按项目常规深路径运行真实 Chromium 生命周期集合，3 项在 `python-playwright-cli` 启动前因 Windows `WinError 206/3` 失败，错误路径为深层 `.codex-logs/.../test.../.playwright-cli/...`；其余 8 项通过。该红测是当前 artifact 根路径超过 Windows 路径上限的环境事实，不修改断言或吞掉异常。
+
+长路径红测：
+
+```powershell
+$env:RUN_LIVE_BROWSER_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_live_browser_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/p4-live-browser-lifecycle-current
+# 3 failed、8 passed／17.39秒；失败均为 WinError 206/3
+```
+
+将测试隔离根改为短路径后复验同一源码与同一 11 项：
+
+```powershell
+$env:RUN_LIVE_BROWSER_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_live_browser_lifecycle.py -q -rs --tb=short --basetemp='G:/p4bl'
+# 11 passed／19.60秒；无 failure、error、skip、deselect
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_live_browser_leases.py -q -rs --tb=short --basetemp='G:/p4bl2'
+# 32 passed／75.22秒；无 failure、error、skip、deselect
+```
+
+证据覆盖真实 Chromium 多 session 隔离、同 session 并发命令、超时/关闭取消、启动失败回收、MCP command/navigation/artifact/profile 路径、PG/Redis browser lease 续租、容量等待、lease/lifetime 失效、绑定失败回执、远端关闭和仅回收自有浏览器。短路径只解决本机 Windows artifact path 环境门，不能替代部署路径策略；真实外部网站、跨主机浏览器、生产保留期和 E4 仍待。
+
+映射：v4 P4 UI／A3、§10.1、§11、§12.2 → §467 → `test_live_browser_lifecycle.py` 与 `test_live_browser_leases.py` → 长路径3红/8绿；短路径11绿；真实 PG/Redis/Chromium 32绿 → **本地真实浏览器生命周期与租约当前 HEAD 已复验通过，Windows 长路径配置和部署级浏览器验收仍待** → 待提交。
