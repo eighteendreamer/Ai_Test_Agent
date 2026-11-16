@@ -19658,3 +19658,18 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 证据覆盖真实 Chromium 多 session 隔离、同 session 并发命令、超时/关闭取消、启动失败回收、MCP command/navigation/artifact/profile 路径、PG/Redis browser lease 续租、容量等待、lease/lifetime 失效、绑定失败回执、远端关闭和仅回收自有浏览器。短路径只解决本机 Windows artifact path 环境门，不能替代部署路径策略；真实外部网站、跨主机浏览器、生产保留期和 E4 仍待。
 
 映射：v4 P4 UI／A3、§10.1、§11、§12.2 → §467 → `test_live_browser_lifecycle.py` 与 `test_live_browser_leases.py` → 长路径3红/8绿；短路径11绿；真实 PG/Redis/Chromium 32绿 → **本地真实浏览器生命周期与租约当前 HEAD 已复验通过，Windows 长路径配置和部署级浏览器验收仍待** → 待提交。
+
+## 468. P4 UI／E3 前置、v4 §10.1、§12.2：默认 UI persisted evidence replay 回归（2026-11-16）
+
+承接§467。运行已保存的默认 UI 正/负证据 replay，不重新调用供应商、不启动浏览器、不连接外部目标；验证正式结果是否仍引用本次执行页、当前 Run/ToolJob 和实际输出路径。
+
+实际验证：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_default_ui_evidence_replay.py -q -rs --tb=short --basetemp=.codex-logs/p4-ui-evidence-replay-current
+# 11 passed／5.85秒；无 failure、error、skip、deselect
+```
+
+证据覆盖正/负页面身份、ToolJob evidence_refs、run/item 归属、错录制页面、foreign run、缺失 job/path、截断 correction 和等价 output form 拒绝/解析。该 replay 只证明已保存证据消费契约，不替代真实默认供应商质量、真实浏览器重新执行、外部业务目标或 E4。
+
+映射：v4 P4 UI／E3 前置、§10.1、§12.2 → §468 → `test_default_ui_evidence_replay.py` → 11绿、无 skip/deselect/error → **默认 UI persisted evidence 消费当前 HEAD 复验通过，真实供应商与部署级 UI 验收仍待** → 待提交。
