@@ -19538,3 +19538,23 @@ git diff --check
 证据覆盖请求方法/headers/body 转发、关联提取与依赖跳过、JMeter/k6 脚本和阈值、Runner 资源绑定/拒绝/摘要、结果解析与失败分类、任务依赖重试、协调器顺序以及正式 AgentCase 结果投影。该集合不替代真实 Docker 引擎、浏览器报告、真实供应商、外部目标、性能基线或 E4。
 
 映射：v4 P4 performance、§10.1、§11、§12.2 → §461 → 14 个性能跨层测试文件 → 97绿/6环境skip、无 error/deselect → **现有性能请求至 AgentCase 消费链路当前 HEAD 回归通过，k6/Docker/浏览器/外部目标验收仍待** → 待提交。
+
+## 462. P0、v4 §15、H07：当前主机审批强杀/原生终态复跑仍未触发自然续租失效（2026-11-16）
+
+承接§461，回到用户要求的 P0 现场核查。当前主机复跑前可用内存约 4.53 GiB，复跑后约 4.60 GiB，未人为施压、未关闭其它应用、未启动新服务；因此本次环境不等同于历史约 0.56 GiB 窗口。
+
+实际命令与证据：
+
+```powershell
+$env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p0-current-diagnostic-next --junitxml=.codex-logs/p0-current-diagnostic-next.xml *> .codex-logs/p0-current-diagnostic-next.log
+# 1 passed／44.76秒／无 failure、error、skip、deselect
+```
+
+`p0-current-diagnostic-next.log` 只出现四个 Worker fixture 导入耗时 6.64–6.89 秒及既有恢复轨迹；`p0-current-diagnostic-next.xml` 为 1 testcase、0 failure/error/skip。严格拒绝、强杀、恢复、原生终态和 `messages` 等价断言通过，但没有 `resource_lease_renew_lost`、`agent_task_resource_renew_failed`、`lease_renew_reason`、Redis EVAL/等待分类或自然 PTTL 失租事件。
+
+结论：这次真实 PG/Redis DB2、3 秒资源租约、独立 Worker 复跑再次证明当前环境无法复现 §333 原子拒绝现场，不能查明“约 3 秒租约失效”的根因，也不能把绿色终态比较当作 P0 关闭。下一有效出口仍需要保留自然失败本身的分类事件，或经授权的可证明事件循环/Redis 延迟环境；在此之前依赖完整 P0 的终态权限保持关闭。
+
+映射：v4 P0、§15、H07 → §462 → `test_framework_approval_recovery.py` 原审批强杀/恢复样本与 `p0-current-diagnostic-next.*` → 当前 HEAD 1绿、严格 messages/native 通过、自然失租事件0 → **P0 首因仍未查明，证据已追加且未覆盖历史失败** → 待提交。
