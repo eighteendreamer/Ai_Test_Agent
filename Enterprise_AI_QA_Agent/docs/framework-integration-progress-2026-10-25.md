@@ -19558,3 +19558,18 @@ $env:RUN_LIVE_REDIS_TESTS='1'
 结论：这次真实 PG/Redis DB2、3 秒资源租约、独立 Worker 复跑再次证明当前环境无法复现 §333 原子拒绝现场，不能查明“约 3 秒租约失效”的根因，也不能把绿色终态比较当作 P0 关闭。下一有效出口仍需要保留自然失败本身的分类事件，或经授权的可证明事件循环/Redis 延迟环境；在此之前依赖完整 P0 的终态权限保持关闭。
 
 映射：v4 P0、§15、H07 → §462 → `test_framework_approval_recovery.py` 原审批强杀/恢复样本与 `p0-current-diagnostic-next.*` → 当前 HEAD 1绿、严格 messages/native 通过、自然失租事件0 → **P0 首因仍未查明，证据已追加且未覆盖历史失败** → 待提交。
+
+## 463. P4 UI 自动化模式、v4 §10.1、§12.2、§15：skill/router、知识门与录制审批前置回归（2026-11-16）
+
+承接§462。为推进 P4 UI 模式但不越过真实浏览器授权门，运行 UI mode skills/router、三源资源评估、固定用例知识契约和录制审批编排集合；不启动浏览器、不调用真实供应商、不连接外部目标。
+
+实际验证：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_ui_mode_skills.py tests/test_ui_resource_assessor.py tests/test_ui_case_knowledge_contract.py tests/test_ui_automation_recording_orchestration.py -q -rs --tb=short --basetemp=.codex-logs/p4-ui-contract-current
+# 28 passed／6.54秒；无 failure、error、skip、deselect
+```
+
+证据覆盖 UI agent 与新 Playwright skill 注入、浏览器工具暴露、managed case 可选结果工具范围、graph/case/memory 三源充分性和单源故障降级、project_id 反问、录制审批知识门、显式探索方向和无服务回退，以及固定用例不得套用自由探索入口/清理规则。真实浏览器、Playwright 进程租约、录制产物、外部目标、供应商质量和 E4 仍待。
+
+映射：v4 P4 UI、§10.1、§12.2、§15 → §463 → `test_ui_mode_skills.py`、`test_ui_resource_assessor.py`、`test_ui_case_knowledge_contract.py`、`test_ui_automation_recording_orchestration.py` → 28绿、无 skip/deselect/error → **UI skill/router 与知识/审批前置契约当前 HEAD 复验通过，真实浏览器与录制链路仍待** → 待提交。
