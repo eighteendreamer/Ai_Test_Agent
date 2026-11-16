@@ -232,6 +232,7 @@ class ToolRuntimeService:
         tool_job_heartbeat_interval_seconds: float | None = None,
         api_credential_reference_service=None,
         execution_replanning_service=None,
+        ai_stream_load_runner=None,
     ) -> None:
         self._request_timeout_seconds = request_timeout_seconds
         self._settings = settings
@@ -248,6 +249,7 @@ class ToolRuntimeService:
         self._api_credential_references = api_credential_reference_service
         self._recording_scene_knowledge = None
         self._execution_replanning = execution_replanning_service
+        self._ai_stream_load_runner = ai_stream_load_runner
         self._transcript_hygiene_service = transcript_hygiene_service or TranscriptHygieneService()
         self._output_safety_policy = OutputSafetyPolicy()
         self._coordinator_runtime_service = coordinator_runtime_service
@@ -3961,6 +3963,12 @@ class ToolRuntimeService:
         arguments: dict[str, Any],
         context: ToolExecutionContext,
     ) -> dict[str, Any]:
+        if {"ai_stream_load_ref", "ai_stream_load_plan"}.intersection(arguments):
+            if self._ai_stream_load_runner is None:
+                logger.warning("performance_ai_stream_runner_unavailable", extra={"tool_job_id": context.tool_job_id,
+                    "session_id": context.session_id, "turn_id": context.turn_id})
+                raise RuntimeError("AI stream load runner is not configured")
+            return await self._ai_stream_load_runner.handle_ai_stream_load(arguments, context)
         if self._performance_testing_mode_runtime is None:
             return {
                 "status": "error",

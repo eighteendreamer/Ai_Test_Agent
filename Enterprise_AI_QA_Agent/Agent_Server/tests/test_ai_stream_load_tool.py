@@ -46,7 +46,7 @@ KEY = "performance-test-runner"
 
 
 @asynccontextmanager
-async def tool_scope(h):
+async def tool_scope(h, *, runtime_port=False, model_key=None):
     suffix = uuid4().hex
     h.settings.database.postgres_tool_job_table = "ai_load_job_" + suffix
     h.settings.database.postgres_tool_artifact_table = "ai_load_artifact_" + suffix
@@ -67,8 +67,10 @@ async def tool_scope(h):
             h.returned_outputs.append(deepcopy(output))
             return await original_store(output, **kwargs)
         objects.store_output_artifacts = capture
-        h.tools = ToolRuntimeService(tool_job_service=h.jobs, artifact_storage_service=objects)
-        h.tools._handlers[KEY] = h.runner.handle_ai_stream_load
+        ports = {"ai_stream_load_runner": h.runner} if runtime_port else {}
+        h.tools = ToolRuntimeService(tool_job_service=h.jobs, artifact_storage_service=objects, **ports)
+        if not runtime_port:
+            h.tools._handlers[KEY] = h.runner.handle_ai_stream_load
         h.projector = FrameworkApprovalProjection(h.settings, sessions=h.store, jobs=h.jobs)
         h.continuation = FrameworkApprovalContinuation(h.settings, sessions=h.store, jobs=h.jobs)
         async def resolve_model(_key):
@@ -82,7 +84,7 @@ async def tool_scope(h):
             deep_agent_enabled=True, deep_agent_governed_tools_enabled=True)
         h.state = state_for(h)
         h.state.update(mode_key="performance_testing", available_tool_keys=[KEY], model_visible_tool_keys=[KEY],
-            selected_model_key=h.request.model_key)
+            selected_model_key=model_key or h.request.model_key)
         h.records = []
         yield h
     finally:
@@ -297,6 +299,9 @@ async def test_handler_rejects_foreign_or_unclaimed_frozen_job_before_sdk(harnes
 def test_production_handler_still_uses_original_http_mode():
     tools = ToolRuntimeService()
     assert tools._handlers[KEY].__name__ == "_run_performance_test_runner"
+    assert tools._ai_stream_load_runner is None
+    assert not {"ai_stream_load_ref", "ai_stream_load_plan"}.intersection(
+        ToolRegistry().get(KEY).input_schema["properties"])
 
 
 @pytest.mark.asyncio

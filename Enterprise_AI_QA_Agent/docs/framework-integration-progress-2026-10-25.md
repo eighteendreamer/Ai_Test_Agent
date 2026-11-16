@@ -20560,3 +20560,68 @@ compileall／pip check／diff-check及两份文档围栏／§488唯一性实际�
 映射：v4 E／§11、§12.2 → §488 → 原评审／计划／领取context＋AI短引用解析／原handler／来源原件、测试与合同 → fixture外键红8、实际3→5偏离／缺引用红8、初步8绿、原件来源红4／310绿／skip1、修正后当前314绿／skip1、原件与pin核对／静态检查 → **已领取评审版本的内部负载消费子步已实现并验证；正式性能模式与全系统仍未完成** → 本节与七个相关文件同一commit，实际ID以Git为准。
 
 完整goal保持active。下一出口为原ControlledCaseRuntime／Worker的完整冻结引用面、双租约审批与领域结果／阶段报告消费，随后独立进程未知／返回前强杀对账；不扩张旧HTTP adapter或生产路由权限。AI SLA／持续负载／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4继续保留。全项目仍粗估4–8周有效开发／验收，环境及授权等待另计，不是日期承诺。
+
+## 489. E／v4 §11、§12.1–12.2：AI冻结引用经正式双租约审批与原结算链（2026-11-16）
+
+承接§488提交 `0ee8340fb`。续接重新核对Git／v4／§52–54和§488，原messages顺序P0根因与自然短租约失效的未决边界继续分别保留；不重复实现Delta兼容层。起点只有用户v3草稿和私有日志，不覆盖、不混入本步。沿用户“先继续现有环境诊断”，主机可用内存抽样约0.50GiB；串行执行，不关闭其它应用／调整租约。无镜像启停／拉取、付费调用或外部业务目标；已缓存justb4/jmeter的既有授权保持，但本步SDK负载不调用JMeter。
+
+### 依据 → 缺口 → 采用方式
+
+- 原ToolRuntime的compatibility_runner_service显式注入、performance-test-runner唯一handler和§487原PerfRunner内部handler → §488仅在受控消息实例直接替换handler，尚无正式装配端口；AI引用误入旧HTTP模式 → 同一ToolRuntime新增可选ai_stream_load_runner，默认None；两个内部AI输入形状委托同一个原PerfRunner，缺端口明确拒绝并安全日志，其它旧参数沿原HTTP模式。不新建Runner、循环、调度、journal或fallback。
+- 原ControlledCaseRuntime.prepare_input／ControlledCaseExecutor、原停车／审批提交／continuation、Session finalizer／Assessment／settlement → 正式双租约与领域结果链已存在，缺的是AI冻结面消费证据 → 测试实例先冻结严格AIStreamLoadReference schema到原schema4准备资产，再由原正式admission／双owner领取和原审批继续执行；负载仍原SDK／模型根预算／ToolJob链，不通过消息owner假装RunItem owner。生产main未注入端口、静态工具schema未改，无新格式默认生产写入。
+- 本地课程《Agent轨迹与协议鲁棒性》§04权限／隔离／幂等和《Agent测试专项》轨迹方法 → 工具completed不等于正式case passed，重复确认不得再发负载 → 评审旧版3请求后启用新5请求版，批准只消费领取旧版；原Assessment用固定expected_completed_samples与ToolJob实际metrics证据核对并原子结算。拒绝必须零负载并blocked。该断言只证明有限样本完成，不是未冻结的AI SLA／持续容量判定。
+
+本步产品仅ToolRuntime可选领域端口；测试复用§488真实目录fixture和原execution／assembly／approval端口，tool_scope增加显式runtime_port与model_key选项以适配正式实例，不改原默认消息样本。新测试文件加入本项目既有.gitignore白名单，防止父仓库tests/**忽略导致漏提交。合同同步model-stream-performance-contract.md。正常／审批继续仍共用原规则、唯一投影和原结算，不修改公共API／数据库schema／依赖。
+
+### TDD与保留的失败
+
+1. `.codex-logs/p4-ai-formal-port-red`：**2 failed／17.54秒**。目标失败分别为AI引用实际进入HTTP替身（明确pytest.fail）和构造器不接受领域端口。补最小端口后两项通过。该两项为路由单元替身，不冒称真实Runner验收。
+2. `.codex-logs/p4-ai-formal-first`：**8 failed、2 passed／40.94秒**。正式输入已经准备／受理／领取，但复用的消息tool_scope依赖h.request；正式execution提供model runtime／binding而无消息request，触发AttributeError。helper改为显式model_key，不给正式任务伪造消息请求或放松正式校验。`.codex-logs/p4-ai-formal-chain` 的OpenAI Chat正式批准链随后 **1 passed／45.10秒**。
+3. 四协议批准／拒绝集合 `.codex-logs/p4-ai-formal-four-protocols`：**1 failed、9 passed／238.20秒**。唯一失败是OpenAI Responses批准样本被本地响应器计为5个graph而非2graph＋3load；原正式链已结算，计数断言拒绝将其误报完整通过。第一次错误诊断以为system为文本块，改精确文本块归一后 `.codex-logs/p4-ai-formal-corrected` 仍 **1 failed、9 passed／216.50秒**。产品未为迎合此问题修改。
+4. 停止猜测请求形状，读取实际 `openai_responses_client.py::_build_params`：DTO system_prompt映射到instructions，而官方图的system在input；响应器此前漏读instructions。新增用实际客户端构建参数的独立测试 `.codex-logs/p4-ai-responder-mapping-red`：**1 failed／18.68秒**，确实将原DTO误回工具调用。响应器按实际字段读取，再对完整独立system做精确比较；图Prompt虽包含评审负载正文，不能凭子串命中load。补安全formal-load-counts导出放在结果断言前，不输出请求正文或租约token。此前失败原件仍按fixture精确清理，仅保留JUnit／堆栈，不补造完整失败响应副本。
+
+目标完整集合及受影响模块最终验证在下文续记；本节此刻仍为未提交实施，不能将上述局部绿色等同全系统完成。
+
+### 当前源码实际验证
+
+修正响应器实际instructions映射后，`.codex-logs/p4-ai-formal-exact-mapping` 为 **11 passed／241.51秒**，无failure／error／skip／deselect／warning。随后补工件内外case_source／并发阶段／输出Token核对及默认生产schema仍关闭断言，再重新跑下面完整消费者集合，不用此前11绿代替最终新增断言。
+
+```powershell
+# Agent_Server，新Agent解释器；现有真实隔离PG／Redis DB2／MySQL／RustFS，自有loopback
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_controlled_case.py tests/test_ai_stream_frozen_case.py tests/test_ai_stream_load_tool.py tests/test_ai_stream_load_download.py tests/test_ai_stream_load.py tests/test_performance_runner.py tests/test_performance_case_execution_system.py tests/test_performance_request_forwarding.py tests/test_performance_project_scope.py tests/test_performance_result_parser.py tests/test_performance_report_builder.py tests/test_performance_report_persistence.py tests/test_case_execution_verification.py tests/test_tool_runtime_heartbeat.py tests/test_tool_operation_observation.py tests/test_framework_tool_authority.py tests/test_framework_delta_replay_order.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-formal-consumers --junitxml=.codex-logs/p4-ai-formal-consumers.xml *> .codex-logs/p4-ai-formal-consumers.log
+# 167 passed／429.37秒；failure／error／skip／deselect／warning均0
+```
+
+集合覆盖本步11项、已改helper全部原消息／固定版本／下载消费者、原有限负载／取消、旧性能Runner／HTTP输入／项目范围／报告保存及正式verifier、原ToolJob heartbeat／真实HTTP返回观察、framework工具权限和Delta排序。证据等级沿各原测试范围：部分Runner、报告与verifier端口为替身，不把167项全部称真实性能领域Runner。所有实际SDK仅访问自有loopback，未启用真实供应商调用或第三方目标。原正式准备／审批结算内核的额外回归在下文记录。
+
+已只读运行 `.codex-logs/readback_ai_formal_489.py .codex-logs/p4-ai-formal-consumers`，汇总为同前缀-readback.json：JUnit tests167、failure／error／skip为0；八份formal-load-outcome和counts、四份原件逐项一致。每协议批准passed／2graph＋3load／50原生Token，拒绝blocked／2graph＋0load／20 Token；四原件case_source均是旧评审版，与当前新启用版不同，plan SHA匹配原AI工具参数，阶段并发[1,2]／输出Token[3,6]。原生消息保留完整人／AI／工具／AI和正确配对，诊断导出不含owner／RunItem／ToolJob租约token。只读脚本不连接数据库、不再发模型或HTTP请求。
+
+同一最终产品源码、同上环境，继续执行原正式准备／审批结算完整文件；等待原handle至终态，未因集合较慢而重启、跳过或削弱断言：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_controlled_case_runtime.py tests/test_controlled_case_approval_settlement.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-formal-original-kernels --junitxml=.codex-logs/p4-ai-formal-original-kernels.xml *> .codex-logs/p4-ai-formal-original-kernels.log
+# 85 passed／1451.17秒；failure／error／skip／deselect／warning均0
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 实际exit0；No broken requirements found
+```
+
+两组文件无重叠，共252项；此前目标11项已包含于167，不重复累计。85项是原准备冻结／格式门、审批结算原事务／租约失效／sink排空、串行决定／证据判定、取消等待者／ACK丢失／并发重复及原件漂移和历史格式的回归。其inspect_source工具／配置／对象端口保留原受控范围，不能全部称本步真实AI负载Runner或真实供应商。没有通过当前原内核绿色关闭P0自然短租约失效的首因调查。
+
+全src／tests compileall、pip check实际通过；新环境为Python 3.11.18。find_spec确认ruff／mypy仍未安装，未装新工具，不声称lint／静态类型检查通过。只读PG清点ai_load_job／ai_load_artifact专用前缀表剩余0；首次清点脚本把LIKE百分号放在SQL字面量，原SQLAlchemy／psycopg边界报占位符ProgrammingError，终端保留堆栈，改参数化查询后成功；没有改产品数据库代码或删除任何表外数据。两份文档围栏、§489唯一性及实施记录与HEAD历史前缀逐行相同实际检查通过。未运行全后端／前端／浏览器、本步Redis独立Worker投递／强杀、真实供应商付费／正式外部目标、完整E3／E4；这些均不是本轮252项的通过范围。
+
+### 状态、剩余出口与提交映射
+
+本步已实现并验证：实例级原ToolRuntime领域端口＋严格冻结引用面、真实评审版本／领取pin、原正式双租约审批继续、原AI负载／ToolJob／工件、Session finalizer／Assessment／原子RunItem结果和只读重复确认。批准的正式passed仅对应“旧版有限3样本完成”的固定断言；不是性能SLA或全模式验收通过。生产main／工具静态schema仍关闭AI入口，无新依赖、公开API、SQL迁移或生产写入。
+
+映射：v4 E／§11、§12.1–12.2 → §489 → ToolRuntime可选端口／原PerfRunner、正式链测试／原helper／合同与白名单 → 路由红2、fixture红8／绿2、Chat单链绿1、响应器两轮红1／绿9和实际DTO映射红1，最终167＋85绿、原件／JUnit／清理与静态核对 → **本独立子步已验证，完整goal继续active** → 本节与其余五个相关文件同一commit `【feat】复用正式审批结算执行AI负载`，实际ID以Git／交付为准。用户v3草稿、私有日志与审计脚本排除；不push／PR。
+
+下一独立子步继续原正式Worker装配／Redis投递与阶段报告消费，随后对原模型／ToolJob账本做独立进程未知／返回前强杀对账；不能只凭schema4读取能力开放新AI执行面，生产前需将端口与冻结面纳入已验证发布制品及能力路由。AI SLA／持续负载／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4继续保留，不把本子步完成当整体完成。全项目仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计，不是日期承诺。
