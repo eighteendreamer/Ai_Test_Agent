@@ -108,8 +108,9 @@ async def graph(h, saver, responses):
         middleware=[HumanInTheLoopMiddleware(interrupt_on=gates, interrupt_mode="per_call")])
 
 
-async def prepare(h, plan):
-    arguments = {"ai_stream_load_plan": plan.model_dump(mode="json")}
+async def prepare(h, plan=None, *, arguments=None):
+    if arguments is None:
+        arguments = {"ai_stream_load_plan": plan.model_dump(mode="json")}
     h.source = AIMessage(id="ai-load-source", content="", tool_calls=[{
         "name": KEY, "args": arguments, "id": "ai-load-call", "type": "tool_call"}])
     h.input = HumanMessage(id="ai-load-input", content="Run the frozen local SDK workload.")

@@ -1,6 +1,6 @@
 # 模型流式性能观测 v1
 
-对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–487。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告、原领域Runner内有限SDK逐级负载和内部handler对原审批／ToolJob journal的接入，另验证当前受限认知子代理和双根图的并发隔离；正式性能计划入口／路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
+对应 v4 §6.2、§11、§12.2、E；实现与验证见实施记录 §480–488。当前范围为客户端 DTO、原生图四传输及其自动摘要的逐调用观测、可选样本批次的汇总报告、原领域Runner内有限SDK逐级负载、内部handler对原审批／ToolJob journal及已领取评审版本引用的消费，另验证当前受限认知子代理和双根图的并发隔离；正式受控Worker完整性能链／生产路由、全部图分支的完整采集、真实供应商容量和发布验收仍待。
 
 ## 来源与采集链
 
@@ -109,13 +109,36 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 
 `PerfRunnerService` 显式注入原 `tool_job_service` 后，可将内部 `handle_ai_stream_load(arguments, context)` 注册到**受控实例**。生产ToolRegistry schema和ToolRuntime handler装配没有更改，默认 `performance-test-runner` 仍调用原HTTP模式；新handler不接受模型参数中的“已批准”标志来授予执行权。正常路径由原生HITL、原应用审批投影／决定任务、ToolGovernance和ToolRuntime完成原子领取后进入本handler。
 
-输入为 `{"ai_stream_load_plan": AIStreamLoadPlan的完整JSON}`。计划须在创建审批之前冻结，原ToolJob的input_payload、审批scope和原生工具调用绑定同一内容。handler要求原framework owner和原ToolJob ID，沿原服务核对PG运行权，再核对job的工具key／call／session／turn及冻结参数；正式动作带有原CaseActionBinding时沿同一business_arguments投影比较。格式错误只记录安全的 `performance_ai_stream_plan_rejected` 类型与job身份，返回固定ValueError并抑制携带原输入的验证异常链。随后只调用上一节同一有限生产者，不另造审批布尔、Runner循环、journal表或恢复分支。日志 `performance_ai_stream_tool_returned` 只输出binding、operation_id=job ID、样本数和状态。
+没有正式用例上下文的内部输入仍为 `{"ai_stream_load_plan": AIStreamLoadPlan的完整JSON}`。计划须在创建审批之前冻结，原ToolJob的input_payload、审批scope和原生工具调用绑定同一内容。正式动作必须使用下节的固定版本引用，不能把单独获批的参数当作评审版计划。handler要求原framework owner和原ToolJob ID，沿原服务核对PG运行权，再核对job的工具key／call／session／turn及冻结参数；原CaseActionBinding沿同一business_arguments投影比较。格式错误只记录安全的 `performance_ai_stream_plan_rejected` 类型与job身份，返回固定ValueError并抑制携带原输入的验证异常链。随后只调用上一节同一有限生产者，不另造审批布尔、Runner循环、journal表或恢复分支。日志 `performance_ai_stream_tool_returned` 只输出binding、operation_id=job ID、样本数和状态。
 
 返回原ToolRuntime可处理的completed／partial、原AI汇总metrics、完整raw_metrics及ai_stream_load阶段元数据。completed只表示计划负载已运行且测量完整，不是AI SLA通过；stopped返回partial。原ToolRuntime先在PG写入返回观察，再上传工件／索引并结算；观察hash仍约束上传前的原返回值，上传后的URI与下载展示字段沿原唯一投影处理，不要求两者JSON字节相同。上传后失去交付可恢复原观察为partial，不能重发已完成SDK请求；终态job由原record_from_job读取并生成同一下载链接。
 
 新增工件 `ai_stream_load_json`，UTF-8 JSON中包含schema1、binding_id、tool_job_id、plan_sha256和完整raw_metrics。工件元数据沿原性能引擎证据惯例携带SHA256和字节尺寸，由原ArtifactStorage／ToolArtifact表和下载API保存／消费，不改变公共API或前端的开放artifact_type字符串。下载API对存在的其它session拒绝读取本工件；同尺寸内容变化也必须因原SHA不符返回409。plan SHA只引用已审批输入；工件不复制模型凭据或把诊断计时写回原生AI消息。
 
-这只证明在受控注册实例内，已冻结AI输入可经过原审批与工具journal形成可重放结果。正式计划编译／评审版本／RunItem消费、默认生产装配、强杀发生于返回观察之前的对账、持续负载／AI SLA与部署切换仍未完成。不能把内部handler本身当成授权，也不能靠改变workload ID恢复未知请求。
+这证明在受控注册实例内，已冻结AI输入可经过原审批与工具journal形成可重放结果；已领取评审版本的读取见下节。正式受控Worker的双租约／原子结果结算、默认生产装配、强杀发生于返回观察之前的对账、持续负载／AI SLA与部署切换仍未完成。不能把内部handler本身当成授权，也不能靠改变workload ID恢复未知请求。
+
+## 评审版本与已领取RunItem的负载引用
+
+正式JSON用例的完整 `content_json.ai_stream_load_plan` 保存既有AIStreamLoadPlan；沿原草稿→评审→启用→计划快照→冻结套件／RunItem→原子领取和plan_snapshot_identity进入 `AgentCaseExecutionContext`。本步没有新增用例版本schema、表或计划调度器。原 `build_agent_case_context` 验证版本内容及领取快照身份，handler沿原 `fixed_action_context` 读取该服务器上下文，不能重新查询当前启用版本或让模型复制计划来替代。
+
+正式工具调用的业务参数为：
+
+```json
+{
+  "ai_stream_load_ref": {
+    "schema_version": 1,
+    "workload_id": "已评审workload的UUID",
+    "plan_sha256": "已评审plan的64位SHA256"
+  },
+  "_case_action": {"item_key": "所属正式执行项"}
+}
+```
+
+这里的UUID／SHA字符串是说明占位；实际值必须通过严格格式和版本校验，schema_version不接受布尔值。原ToolRuntime创建CaseActionBinding、在业务参数中去除_case_action后，统一 `resolve_ai_stream_load_plan` 检查固定项目／run／RunItem／计划和上下文SHA，再从绑定执行项的完整content_json读取唯一计划，匹配引用workload与plan SHA。只接受phase=case且具有正式版本的项，不能从其它项、准备步骤、缺失上下文或当前配置猜测负载。正式业务参数只能含引用；即使inline计划与当前版本相同、或inline与引用同时出现，也拒绝，避免两份可相互替换的执行输入。
+
+读取后仍走同一个execute_ai_stream_load，不新增发送／恢复分支。原ToolJob保存并审批短引用及执行项绑定；原运行上下文保存完整已评审计划。原件和ai_stream_load元数据另带可选case_source：project_id、run_id、run_item_id、plan_id、item_key、case_id、case_version_id及context_sha256，供追溯原来源。这些ID／SHA不授予领取或结算权，不包含RunItem租约token。后续新用例版本启用不会修改已领取快照；调用方修改返回来源字典也不会修改原上下文。
+
+这是未生产注册的内部参数契约收敛：无正式上下文的旧内部inline输入保持；正式上下文inline输入现在明确拒绝，不能拿另一次批准绕过评审版本。生产工具schema、旧HTTP CaseExecutionAdapter、默认模式路由均未变化。正式完整ControlledCaseRuntime／Worker仍需将引用面冻结到原制品并通过双租约、审批继续、结果／报告／独立进程验收后方可声明全模式接入。
 
 ## 验证边界与后续出口
 
@@ -134,5 +157,7 @@ Responses仅终态response.completed／incomplete／failed提供最终usage和�
 Job诊断导出仅保留明确的非权限metadata：binding／执行来源ID／活动与返回观察，不导出execution_owner_token；错误隐私测试以单元Jobs替身和无模型runtime检查完整异常链，不冒称真实供应商或审批权限验收。原响应／工件字节和诊断Job投影分别保存，不以脱敏后的诊断快照替代原对象完整性证明。
 
 `test_ai_stream_load_download.py` 在同一实际负载／审批后通过原ASGI下载路由读取RustFS原件、用会话HTTP入口创建另一个真实会话验证404，并在导出原字节后只改写本fixture自有工件的同尺寸内容，要求409；原件／损坏件／响应状态均保留。模型response原件不改写。它没有运行部署认证中间件或浏览器，不冒称完整UI／跨用户权限验收。
+
+`test_ai_stream_frozen_case.py` 使用真实PG／MySQL目录、草稿评审启用服务、原计划／套件冻结和RunItem领取，证明四协议中单独获批的5请求计划不能替换评审版3请求；引用可在新版本启用后仍消费已领取旧版，原件case_source与版本／领取快照一致。14种引用／归属／缺源负例通过同一纯解析器验证。规划模型与认知图模型为控制模型，SDK负载与存储真实。本测试把实际领取后构建的上下文交给受控注册的消息审批实例，不是ControlledCaseExecutor双租约Worker，不结算或冒充完成正式RunItem；此边界明确保留。
 
 这些证据没有覆盖真实供应商性能、完整系统级并发 Token 吞吐、TPOT/逐 Token 到达、正式性能模式AI计划审批／负载生产闭环／冻结SLA、框架图的全部 native stream 路径或 E4。完整方案中的这些出口仍保留，不能用本字段或 loopback 时长宣称阶段完成。

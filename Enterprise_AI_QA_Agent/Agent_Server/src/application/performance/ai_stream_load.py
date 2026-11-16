@@ -79,3 +79,51 @@ class AIStreamLoadPlan(BaseModel):
 class AIStreamLoadResult:
     status: Literal["completed", "stopped"]
     raw_metrics: RawMetrics
+
+
+class AIStreamLoadReference(BaseModel):
+    """An item-owned selector, never a replacement workload or execution grant."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: StrictInt
+    workload_id: UUID
+    plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def require_version(self):
+        if self.schema_version != 1:
+            raise ValueError("Unsupported AI stream load reference version")
+        return self
+
+
+def resolve_ai_stream_load_plan(arguments, *, bundle, binding):
+    """Read the owned reviewed JSON via the original fixed-action projection.
+
+    Counterparts: fixed_action_context and case_operation._verification_source;
+    the original claimed plan pin supplies the full version, not current case
+    lookup, free text, tool parameters or a second runner configuration.
+    """
+    from src.application.runtime.case_action_binding import _digest, fixed_action_context
+
+    formal = fixed_action_context(bundle)
+    if formal is None:
+        if bundle.get("case_execution") is not None or binding is not None or "ai_stream_load_ref" in arguments:
+            raise ValueError("AI stream workload reference requires its fixed case action context")
+        return AIStreamLoadPlan.model_validate(arguments.get("ai_stream_load_plan")), None
+    if (binding is None or binding.context_sha256 != _digest(formal.execution_json())
+            or any(getattr(binding, key) != getattr(formal, key) for key in (
+                "project_id", "run_id", "run_item_id", "plan_id"))):
+        raise ValueError("AI stream workload differs from its fixed case action binding")
+    if set(arguments) != {"ai_stream_load_ref"}:
+        raise ValueError("Formal AI stream workload requires its reviewed reference, not inline parameters")
+    reference = AIStreamLoadReference.model_validate(arguments["ai_stream_load_ref"])
+    step = next((step for step in formal.steps if step.item.key == binding.item_key), None)
+    if (step is None or step.phase != "case" or binding.phase != step.phase
+            or step.item.kind == "prepare" or not isinstance(step.content_json, dict)):
+        raise ValueError("AI stream workload reference requires its owned formal case version")
+    plan = AIStreamLoadPlan.model_validate(step.content_json.get("ai_stream_load_plan"))
+    if reference.workload_id != plan.workload_id or reference.plan_sha256 != plan.fingerprint:
+        raise ValueError("AI stream workload reference differs from its reviewed plan")
+    return plan, {"project_id": formal.project_id, "run_id": formal.run_id, "run_item_id": formal.run_item_id,
+        "plan_id": formal.plan_id, "item_key": step.item.key, "case_id": step.item.case_id,
+        "case_version_id": step.item.case_version_id, "context_sha256": binding.context_sha256}

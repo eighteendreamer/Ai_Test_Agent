@@ -20507,3 +20507,56 @@ git diff --check
 映射：v4 E／§11、§12.2 → §487 → 原PerfRunner内部ToolJob handler、原业务审批／输出观察／投影／工件下载消费、两新测试与合同 → 目标红7、fixture／遗漏settle失败逐轮保留、实际完整性4红／安全异常1红／诊断导出4红，最终产品260绿（1第三方warning）及最后测试19绿、compileall／pip check／diff-check → **冻结AI输入经原审批与工具结果journal的内部闭环、下载完整性和只读重放已实现并验证；正式性能模式与全系统未完成** → 本节与五个相关文件同一commit，实际ID见Git；原v3／私有日志排除，不push／建PR。
 
 完整goal继续active。下一步需接入正式计划编译／评审版本与RunItem计划消费，再完成阶段报告和独立进程未知／返回前强杀对账；不能因受控内部handler通过就打开生产schema／装配或冒用HTTP用例参数。AI SLA／持续负载／完整系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容、逐模式E3／E4仍待。全项目仍粗估4–8周有效开发／验收，环境及授权等待另计，不是日期承诺。
+
+## 488. E／v4 §11、§12.2：读取已领取评审版本的AI负载引用（2026-11-16）
+
+承接§487提交 `8199bfb71`；上一轮有实际代码／验证／提交进展。核对Git、v4和原正式CaseVersion→计划快照→套件／RunItem→领取pin→build_agent_case_context→CaseActionBinding链，未按旧页首快照重做已有实现。起点仍仅用户v3草稿和私有日志。发现内部AI handler只验证本次获批ToolJob，而没有把负载与原评审版本关联，先用真实目录／SDK复现，未开放生产路由或改旧HTTP适配器。
+
+### 依据 → 问题 → 采用方式
+
+- 原 `TestCaseService` 的草稿／评审／启用、`CasePlanRunService` 的版本校验和套件／计划冻结、`build_agent_case_context` 的版本内容与原子领取plan_snapshot_identity → 完整评审JSON已经在原执行项里，不能再让模型复制或替换一份配置 → JSON用例content_json.ai_stream_load_plan保存§486同一冻结plan，正式工具输入只给workload ID／plan SHA引用；统一解析器沿原fixed_action_context读取所属case阶段执行项。不新建计划表、调度层、SDK循环或重复恢复逻辑。
+- 原 `CaseActionBinding` 项目／run／RunItem／plan／item及context SHA → 一份单独批准的ToolJob不能证明它遵守评审版本 → 解析器核对固定来源与引用，拒绝正式inline／双输入、其它项／phase、未知格式／缺源；来源只读值不授予当前RunItem租约或结果结算权。
+- 本地版本化评测／固定用例课程和已有正式计划测试 → 当前启用新版本不能改写已经领取的旧快照 → 真实PG／MySQL测试先领取旧版，再创建／评审／启用新版本；有效引用仍仅执行旧版3请求。负载结果与原件附可选case_source版本／RunItem／上下文SHA，沿既有报告开放字典和工件保存消费，无新SQL／公共API字段。
+
+本步产品范围：ai_stream_load.py新增严格schema1引用和统一只读plan解析；原PerfRunner handler改用该解析，仍调用同一个execute_ai_stream_load／原模型治理／原ToolJob返回链。无正式上下文的旧内部inline输入继续支持；正式上下文inline现在明确拒绝，是尚未生产注册的内部参数契约收敛，不改已有HTTP case参数。测试helper只增加显式project_id和可传原引用参数，以复用原fixture，不隐含开启路由。合同同步 `model-stream-performance-contract.md`。
+
+### 首轮失败与根因证据
+
+1. `.codex-logs/p4-ai-case-reference-red`：**8 failed／31.74秒**，测试会话表外键指向默认agent_projects，而项目创建在另一张独立UUID表，目标负载契约尚未触达。修正fixture生命周期：先创建同一隔离项目目录，再由原harness创建会话／Task表；不放松外键、不复制项目到共享表、不改schema。此前测试fixture资源按原精确清理规则退出。
+2. `.codex-logs/p4-ai-case-reference-domain-red`：**8 failed／108.77秒**。四协议真实缺陷样本：评审版3请求、本次另获批inline改为5请求，实际都发送5次且根账本reserved_calls=5，没有被固定版本限制。四份reviewed-workload-drift.json保留评审／获批输入、版本content_hash、实际请求数和拒绝false；原模型response对象由原fixture精确清理，未另导出完整失败response，不宣称这些对象仍在。另四项有效短引用因缺消费支持而拒绝，原安全ValueError→原FrameworkApprovalRecoveryRequired→DeepAgentRuntimeError链保留；测试据已查证最终边界捕获，不修改产品异常包装。
+3. 最小实现后 `.codex-logs/p4-ai-case-reference-first`：**8 passed／111.57秒**，改写获批负载零send；旧版引用3次请求，即使新版已启用。随后新增工件case_source逐项核对和14种只读引用负例，再进行完整消费者回归，不用8绿代替后续最终源码验证。
+
+诊断期间主机可用内存抽样最低约0.36GiB，另一次约1.69GiB；沿用户既有“先继续现有环境诊断”串行运行，未关闭其它应用或调大租约。空白输出期间核对原PID及PG活动：进程存在、未见业务锁等待；始终轮询原handle到终态，没有因观察等待重启。首进程handle在续接时已不可用，但原日志／JUnit明确终态8失败，未将handle丢失误报测试仍运行。无服务／镜像启停、依赖升级、付费调用或外部业务目标。
+
+扩展16文件集合 `.codex-logs/p4-ai-case-reference-final`：**4 failed、310 passed、1 skipped／585.73秒**。四失败精确为原件raw_metrics.ai_stream_load_v1缺少case_source，而返回值／原件顶层已有。根因是handler先asdict深拷贝raw_metrics，再补来源，形成两个不同时间的投影。修正为先在同一原raw中加入来源再一次序列化，不另造回填／fallback。新测试把读取的原件在断言前导出，防止后续失败时fixture清理后只剩堆栈；该轮四失败旧原件仍按原fixture清理，未保留完整JSON，明确不冒称存在。唯一skip为test_agent_case_context的当前真实供应商模型测试，RUN_LIVE_AGENT_CASE_CONTEXT_MODEL未获本轮付费调用授权，不能开启或将skip算通过。其余正式目录／PG／Redis／RustFS与自有HTTP必跑项均实际执行。后续验证保留这一缺口，不通过deselect隐去。
+
+### 最终当前源码验证
+
+```powershell
+# Agent_Server；新Agent解释器，既有真实PG／Redis DB2／MySQL／RustFS，固定官方SDK访问自有loopback
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest tests/test_ai_stream_frozen_case.py tests/test_ai_stream_load_tool.py tests/test_ai_stream_load_download.py tests/test_ai_stream_load.py tests/test_ai_stream_metrics.py tests/test_ai_stream_metrics_live.py tests/test_agent_case_context.py tests/test_case_plan_run_creation.py tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_performance_case_execution_system.py tests/test_framework_model_policy.py tests/test_framework_model_dto.py tests/test_framework_approval_runtime.py tests/test_performance_result_parser.py tests/test_performance_report_builder.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-case-reference-verified --junitxml=.codex-logs/p4-ai-case-reference-verified.xml *> .codex-logs/p4-ai-case-reference-verified.log
+# 314 passed、1 skipped／523.49秒；failure／error／deselect／线程warning为0
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# 实际exit0；No broken requirements found
+```
+
+唯一skip仍为上述实际供应商测试，不借当前314绿宣称它通过或全E3通过。其余集合覆盖本步9项（含1项使用真实领取上下文的14种纯解析负例）、原负载／四协议审批／完整性下载／隐私／取消、AI汇总／原报告恢复、正式上下文／计划创建／套件和领取、旧HTTP适配器／verifier，以及已改测试helper的全部原模型policy／DTO与审批消费者。认知与规划模型是控制模型，旧verifier／部分API服务也有替身；SDK、目录、PG／Redis／MySQL／RustFS及loopback请求真实，不能全部称真实供应商或正式Worker E3。
+
+提交前另实际读取最终JUnit：tests315／failures0／errors0／skipped1；四份最终reviewed-workload-drift均rejected=true且HTTP／账本0。四份reviewed-workload-original与reviewed-case-pin核对：原件顶层／raw内部／case_source完全一致，版本ID是领取旧版且不同于新启用版本，plan SHA匹配短引用，计划／实际3请求、阶段完成输出[3,6]。只读核对脚本摘要留在p4-ai-case-reference-readback.json；不重新发HTTP／模型请求。专用ai_load_job／artifact表剩余0。导出只含来源ID／SHA和计时／原生计数，不复制框架／RunItem执行租约token。
+
+本测试经过真实草稿→评审→启用、原计划快照／套件冻结和RunItem原子领取，再把原build_agent_case_context产物交给**受控注册的消息审批实例**。根消息owner绑定实际项目，工具CaseActionBinding关联真实RunItem；没有伪装ControlledCaseExecutor的第二租约。正式条目仍running、result_id为None，未重置／复用终态条目，也没有把工具completed当正式case passed。正式双租约／审批继续／领域结果结算、持续性能报告和跨进程负载恢复必须后续原链另验。源码检索新引用消费者仅统一解析器／内部handler和本步测试，生产schema／默认handler保持原HTTP入口，未启用新格式生产写入。
+
+compileall／pip check／diff-check及两份文档围栏／§488唯一性实际通过；ruff／mypy当前未安装，不安装依赖，不宣称lint／类型检查通过。未运行前端／浏览器、全后端、审批独立进程强杀、供应商付费／正式目标、完整认知组合或E4。本步没有修改消息排序／原生终态投影，当前审批Runtime消费者通过仍不关闭P0自然失租首因。历史所有失败保留，用户v3草稿及私有日志排除于提交，不push／PR。
+
+映射：v4 E／§11、§12.2 → §488 → 原评审／计划／领取context＋AI短引用解析／原handler／来源原件、测试与合同 → fixture外键红8、实际3→5偏离／缺引用红8、初步8绿、原件来源红4／310绿／skip1、修正后当前314绿／skip1、原件与pin核对／静态检查 → **已领取评审版本的内部负载消费子步已实现并验证；正式性能模式与全系统仍未完成** → 本节与七个相关文件同一commit，实际ID以Git为准。
+
+完整goal保持active。下一出口为原ControlledCaseRuntime／Worker的完整冻结引用面、双租约审批与领域结果／阶段报告消费，随后独立进程未知／返回前强杀对账；不扩张旧HTTP adapter或生产路由权限。AI SLA／持续负载／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4继续保留。全项目仍粗估4–8周有效开发／验收，环境及授权等待另计，不是日期承诺。

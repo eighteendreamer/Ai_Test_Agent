@@ -67,7 +67,7 @@ class PerfRunnerService:
         from src.application.runtime.case_action_binding import business_arguments
         from src.modes.performance_testing_mode.result_parser import PerfResultParser
         from src.runtime.execution_context import current_framework_owner
-        from .ai_stream_load import AIStreamLoadPlan
+        from .ai_stream_load import resolve_ai_stream_load_plan
 
         owner = current_framework_owner()
         if owner is None or self._jobs is None or not context.tool_job_id:
@@ -79,7 +79,8 @@ class PerfRunnerService:
                 or arguments != business_arguments(job.input_payload, context.case_action_binding)):
             raise ValueError("AI stream load differs from the original frozen ToolJob")
         try:
-            plan = AIStreamLoadPlan.model_validate(arguments.get("ai_stream_load_plan"))
+            plan, case_source = resolve_ai_stream_load_plan(arguments,
+                bundle=context.context_bundle, binding=context.case_action_binding)
         except ValueError as exc:
             LOGGER.warning("performance_ai_stream_plan_rejected", extra={"binding_id": owner.binding.binding_id,
                 "operation_id": job.id, "error_type": type(exc).__name__})
@@ -88,8 +89,12 @@ class PerfRunnerService:
             raise ValueError("AI stream load ToolJob plan is invalid") from None
         result = await self.execute_ai_stream_load(plan)
         metadata = result.raw_metrics.raw_data["ai_stream_load_v1"]
+        if case_source is not None:
+            metadata["case_source"] = case_source
         document = {"schema_version": 1, "binding_id": owner.binding.binding_id, "tool_job_id": job.id,
             "plan_sha256": plan.fingerprint, "raw_metrics": asdict(result.raw_metrics)}
+        if case_source is not None:
+            document["case_source"] = case_source
         content = json.dumps(document, ensure_ascii=False, indent=2)
         raw_content = content.encode("utf-8")
         LOGGER.info("performance_ai_stream_tool_returned", extra={"binding_id": owner.binding.binding_id,
