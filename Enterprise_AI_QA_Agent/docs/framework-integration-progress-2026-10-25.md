@@ -19887,3 +19887,22 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'
 `compileall -q src tests` 与 `pip check` 实际exit0，后者No broken requirements found；diff检查通过。变更仅Docker命令日志、统一渲染白名单、对应测试与本节。P0自然失租、默认JMeter5.6.3、完整E3/F/E4及供应商验收仍待。
 
 映射：v4 A3／E、§10.1、§11 → §475 → `docker_management_service.py`、`log_format.py`、`test_docker_route_error_status.py` → 2红/1绿→3绿、141消费者绿、真实CLI分类负例 → **诊断缺口已修复且验证；历史偶发Docker失败首因未关闭** → 本节与代码/测试同一commit，实际ID以Git为准。
+
+## 476. P0、v4 §15／H07：内存波动下原审批强杀样本的当前复核（2026-11-16）
+
+承接§475提交 `17e857094`。用户此前明确要求继续现有环境诊断。本轮只读观察可用内存曾约0.51GiB，重新接近历史短租约失效窗口，因此单次复跑§462同一真实样本；未人为施压、关闭其他应用、增大租约或放宽messages断言。实际pytest启动前内存已回升为1931756KiB（约1.84GiB），结束为1675480KiB（约1.60GiB），不能称为在0.51GiB稳定环境重现历史故障。
+
+```powershell
+$env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p0-low-memory-current --junitxml=.codex-logs/p0-low-memory-current.xml *> .codex-logs/p0-low-memory-current.log
+# 1 passed／41.56秒；JUnit tests=1、failures=0、errors=0、skipped=0，无deselect
+```
+
+真实PG／Redis DB2、独立Worker、3秒resource lease、拒绝审批后的强杀/提交/恢复与严格messages/native比较通过。独立日志计数：`resource_lease_renew_lost=0`、`agent_task_resource_renew_failed=0`、`lease_renew_reason=0`；Worker诊断日志存在。before/after内存原件与完整日志/JUnit均保留在上述私有前缀。此次不是新的失败样本，不能据此断言历史失租来自内存、Redis、事件循环或任一已确定首因。
+
+没有修改产品/测试行为，不再以同一绿色样本循环尝试；下一有效P0出口仍是自然失败的原子分类/时间证据，或明确受控的延迟实验和与历史现场的可证关联。整体仍active，依赖完整P0的权限不扩大。全系统剩余粗估仍为4–8周有效开发与验收，外部供应商/目标授权、默认JMeter镜像、部署环境和等待时间另计；不是交付日期承诺。
+
+映射：v4 P0、§15、H07 → §476 → 原审批强杀测试与当前环境诊断 → 1真实绿、失租分类事件0、内存窗口不同 → **原生终态/messages当前样本通过，历史自然失租首因未查明；不把子步作为全系统完成** → 本节单独commit，实际ID以Git为准。
