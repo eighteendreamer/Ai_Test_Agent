@@ -386,3 +386,11 @@ DTO在原SDK返回并生成 `stream_performance_v1` 时记录，原生图在构�
 范围是客户端模型调用的占用：首次HTTP至原观测作用域退出，包含SDK解析、证据与账本结算，EOF不能提前减去。它不是供应商正在生成的请求数、所有已排队任务或负载Runner数，不参与任何限流、领取、重试、取消或调度决定；是否仍有外部未知效果仍依原账本与Runner证明。结束后为0不代表取消已撤回外部请求。
 
 独立Worker通过既有快照发布有间隔，监控瞬时值可能滞后；退出或强杀后的原进程快照会被存活检查排除于活动gauge，不能据此删除原unknown调用或当成“供应商已停止”。完成Token等counter仍沿§512的已发布累计保留规则。同目录只抓一个逻辑聚合端点的约束保持。持续阶段、窗口、审批、终态重投递和实际强杀的验证范围以§513记录为准，短时机制验收不代替长稳／最大容量或完整E3/E4/F。
+
+## 原生错误任务与普通执行入口（§514）
+
+绑定 owner 与 saver 的两种图驱动共用 `invoke_and_audit_framework_graph`。普通执行前以官方 `aget_state(..., subgraphs=True)` 读取原 checkpoint，根或已物化子图中任一任务的 `error` 明确非 null 时，原样保留 checkpoint 并抛现有 `DeepAgentRuntimeError`，说明 retry requires reconciliation。新输入、checkpoint continue 和事件流调用使用同一规则；单纯 `next` 为空不能越过该边界。未绑定旧入口不由此获得持久恢复资格，只读恢复与原生终态读取仍沿既有证明端口执行。
+
+依据是四协议自动摘要真实 HTTP 截断样本：调用账本已是 unknown，但原图继续可能消去错误任务、零新增 HTTP 后把历史 assistant 投影为当前结果。调用级防重放仅在模型再次执行时生效，不能代替图执行前对既存错误事实的检查。该前置检查不调用模型或工具、不重试、不删除错误，不把原异常内容写入日志；固定事件 `framework_graph_execution_requires_reconciliation` 只关联原 binding/task/attempt 及 `recovery_reason=native_task_error`。
+
+在途取消／断连的 unknown 调用保留原预留，无 usage 和完成响应时不增加已完成 Token；已完成兄弟分支继续保留其原响应、usage 与计数，活动指标归零不证明外部效果撤回。§514 的实际命令与证据边界以实施记录为准，受控 loopback／真实 SDK、PG／Redis／RustFS不能称为真实供应商或全模式部署验收。已被历史继续消去错误的旧 checkpoint 不由此重建错误事实，也不能据本条宣称其结果可信；该历史投影出口继续保留。

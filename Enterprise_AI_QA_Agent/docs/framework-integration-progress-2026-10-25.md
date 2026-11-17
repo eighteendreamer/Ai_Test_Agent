@@ -21930,3 +21930,58 @@ python -m pip check
 映射：v4 E／§12.2–13、C／§11 → §513 → 原HTTP观察生命周期／business_metrics与共享bounded transport、三个现有测试helper和指标／生产消费测试、新持续组合与脱敏原失败回归／合同 → 真实活动红、27绿／kill1绿、两轮旧Harness缺契约失败／补足原投影后真实空窗失败、原件诊断与独立反例、四协议两profile9绿、扩大402绿2skip及补跑2绿、main／CLI／App1绿、原件与资源读回 → **本步活动观测与持续阶梯／窗口／计数联合契约已实现并验证**，原2秒窗口首次失败仍为失败／inconclusive事实，不能据新计划pass改写 → 仅本轮13文件同一commit `【feat】观测模型活动调用并验证持续阶梯`，ID以Git／交付为准。提交前核对status／diff／暂存范围，用户v3／私有日志不提交，无push／PR。
 
 整体goal保持active。仍未完成真实供应商／正式授权目标、长时间稳定性与最大容量、跨主机Prometheus部署、自然短租与其它启动首因、规划／摘要故障组合、RedisSearch副本／一致备份／排空和完整E3/E4/F；没有新付费调用、生产启用或依赖升级。下一独立子步回到C的历史自然失租失败原件与实际调用链定位，保留性能长稳／容量出口待授权环境验收，不继续靠缩短压测冒称整体完成。全项目余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计，不是完成日期承诺。
+
+## 514. v4 C／§8.2、§10–11／H07–H09：摘要传输失败后禁止普通图继续消去错误（2026-11-18）
+
+从§513／`1dd34aefd`续接，重新核对v4、§88–89／§107、§333／§394／§401／§404／§414及§505。messages的Delta task-path顺序根因已在§54修复；§505处理原子结算返回时已关闭owner的心跳误报，不能合称旧三秒自然失租已修复。当前工作区原v3草稿SHA仍为 `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，排除；本轮起点没有未提交生产代码。现有justb4/jmeter:5.5保留，无拉删镜像／启停Docker／外部目标／付费调用。
+
+### 原自然失租诊断与本轮范围
+
+沿原真实失败node、3秒资源租约／20秒原首门点、完整messages及原强杀／对账断言，设置既有QA_FRAMEWORK_WORKER_DIAGNOSTICS=1、PYTHONASYNCIODEBUG=1运行一次，`c-514-original` **1 passed／51.77秒**，没有resource_lease_renew_lost／agent_task_resource_renew_failed。仅观察到0.141／0.344／0.266／0.297秒slow callback；当前可用内存首次约1.69GiB，不能推断历史约0.56GiB为首因。没有延长租约、施压、关闭用户应用或重复同一绿测求因；§333自然失租仍未定因。
+
+转入可独立验证的C故障组合：原并发认知分支fixture仅覆盖成功，补四协议两个子分支同时在途／一个已完成另一个在途的取消及真实HTTP截断；再补自动摘要同样故障和checkpoint继续。依据→做法：原test_framework_branch_stream_performance／governed、官方SDK和原FrameworkModelCallPolicy未知预留→用真实loopback响应屏障而非替换模型方法；原ProviderCallObservation／同一指标→核对活动归零不授予外部停止或恢复权；本地课程Agent轨迹与协议鲁棒性.html第451／838／1185行→除结果外严格核对实际请求、分支身份、账本、原件、重放轨迹。没有引入另一负载器或调度层。
+
+### 真实失败、查证与根因
+
+原取消首项 `c-514-branch-first` 1 passed／11.42秒；完整取消四协议两边界 `c-514-branches` **8 passed／29.71秒**；实际断连首项 `c-514-disconnect-first` 1 passed／12.00秒。随后未改产品的五模块 `c-514-affected` **155 passed／384.07秒**，含新16组合、原并发／流式、根期限及指标生命周期，无skip；这些是生产修复前的证据，不当作修复后回归。
+
+1. 摘要首测 `c-514-summary-first` **1 failed／14.25秒**：完整消息与预算保持，错误是新oracle武断要求拒绝重放后next仍非空；固定官方图此时next可以空而tasks保留错误。依v4§8.2与原collect_native_terminal改成严格核对tasks及原终态读者拒绝；没有以next空当通过或降低消息断言。
+2. `c-514-summary` **1 failed、4 passed／17.84秒**，-x余三协议断连未运行：取消四协议已过；OpenAI Chat摘要HTTP截断后，普通continue居然返回结果而非要求对账。保留断言，换有界原件诊断 `c-514-summary-diagnostic` **1 failed／12.26秒**，得到前后checkpoint、返回值、原账本、实际请求数，私有JSON SHA **298c456f1539f3d42756f2344e2f426cb756571b3a8842ec1d6c409e73448d20**。
+3. 原件：第一次错误快照next=[]、model task.error=OpenAIConnectionError；再次continue后tasks=[]、完整消息仍为human／ai／human，**output_text变为历史old fixture answer**，还生成native_terminal证明。HTTP仍1、唯一summary调用unknown／provider_request_failed／无usage；不能把零重发当作本次业务完成。
+4. 查当前唯一invoke_and_audit_framework_graph、native_interrupts._pending_tool_identity及固定LangGraph1.2.12 `_loop`／StateSnapshot：此前只在执行后校验终态，已有错误节点可以在一次继续中失去原错误事实，调用级prepare/start防重放只有模型再次执行才介入。问题是**执行边界缺少既存原生错误事实的前置核验**，不是messages排序或需要换投影数据源；不升级依赖、不改官方SDK、不复制恢复链。
+5. 边界单元首轮 `c-514-entry-red` 8 failed／6.49秒，但过晚跌入不完整saver替身，不能充作有效目标红；改成一旦进入ainvoke／event stream就明确失败，`c-514-entry-valid-red` **8 failed／6.57秒**，原实现确实越过错误任务进入图。新增前置核验后目标绿另列。
+
+### 修改、契约与当前验证
+
+唯一生产文件 `src/application/runtime/framework_graph_invocation.py`：绑定owner／saver时，执行前调用原官方 `aget_state(config, subgraphs=True)`；遍历根及已物化StateSnapshot子图任务，仅error明确非null才抛现有DeepAgentRuntimeError要求retry requires reconciliation。新输入／None continue、直接ainvoke／原事件流共用；不写checkpoint、不发送模型／工具、不读取异常正文、不新增恢复授权。固定结构化事件framework_graph_execution_requires_reconciliation沿既有formatter白名单记录binding_id／task_id／attempt_id／recovery_reason=native_task_error。未绑定旧入口不因此获得恢复资格，原只读结果恢复仍不invoke。
+
+三份新测试：test_framework_graph_execution_errors.py覆盖根／嵌套、两调用形式、输入／continue的8个入口红绿和脱敏日志；test_framework_branch_cancellation_live.py覆盖四协议、取消／截断、两子分支在途／一个完成的16组合，逐笔unknown及预留、已完成usage／原响应／wire、活动归零、完成Token不补造、重放不发HTTP／不改原账本；test_framework_summary_faults_live.py覆盖四协议取消／截断8组合、原完整消息、原生错误任务／终态拒绝、unknown预留、无主调用及重放；断连重放前后**完整StateSnapshot严格相等**。合同追加model-stream-performance-contract.md，不改schema／公共DTO／配置／版本。
+
+`c-514-fix-green` **32 passed／54.70秒**，无skip；之后补严格断连快照相等断言，受测生产及四源SHA冻结为c-514-final-source-hashes.json。最终13模块 `c-514-expanded` **500 passed／769.88秒**，JUnit failure／error／skip0、无deselect／pytest warning。包括当前入口／摘要新测试、原并行／流式／根期限、另一controlled graph驱动及其审批／工具后边、原模型策略／证据取消收拢、原生终态、完整DeepAgent adapter、普通／审批结果只读重建和event completion。新分支16组合已在同一生产字节的32目标组通过，扩大组不重复累加该文件。全部是真实官方图／SDK及本地PG／Redis；新故障对象保存使用真实RustFS，扩大文件中的局部替身不冒称真实服务或正式main。
+
+实际命令（Agent_Server；python=`E:/MiniConda3/envs/Agent/python.exe`；stdout/stderr及独立JUnit均在私有.codex-logs/c-514-*，每轮独立basetemp不覆盖原失败）：
+
+```powershell
+# live统一启用RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_RUSTFS_TESTS=1；扩大另启MySQL。
+# DATABASE__REDIS_URL=redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000，PYTHONIOENCODING=utf-8。
+python -u -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -s -q -rs --tb=short --basetemp=.codex-logs/p4c514 --junitxml=.codex-logs/c-514-original.xml
+python -u -m pytest tests/test_framework_graph_execution_errors.py -q -rs --tb=short --basetemp=.codex-logs/p4entry514vr --junitxml=.codex-logs/c-514-entry-valid-red.xml
+python -u -m pytest tests/test_framework_graph_execution_errors.py tests/test_framework_summary_faults_live.py tests/test_framework_branch_cancellation_live.py -x -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4fix514g --junitxml=.codex-logs/c-514-fix-green.xml
+python -u -m pytest tests/test_framework_graph_execution_errors.py tests/test_framework_summary_faults_live.py tests/test_framework_branch_stream_performance.py tests/test_framework_stream_performance.py tests/test_framework_execution_deadline.py tests/test_controlled_case_graph.py tests/test_framework_model_policy.py tests/test_framework_model_evidence_cancellation.py tests/test_framework_native_terminal.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_message_result_reconstruction.py tests/test_framework_approval_result_reconstruction.py tests/test_framework_event_completion.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4fix514e --junitxml=.codex-logs/c-514-expanded.xml
+python -m compileall -q src tests
+python -m pip check
+```
+
+本节追加时原main／公开API／CLI／完整App正在串行运行，未以旧main绿色代替；其最终结果、资源读回与提交另追加。compileall／pip check实际exit0；ruff／mypy未安装未跑。全后端／全部前端单元、独立依赖安装及真实供应商／完整E3/E4/F未执行，不能由本组500绿色替代。
+
+剩余：§333自然失租首因仍未定，当前修复只保护仍有错误任务的checkpoint；历史上已被继续消去错误的旧checkpoint，不由此前置检查补造可信结果。下一独立出口复用本次真实三消息／旧答案原件，核实唯一结果投影与原生终态的当前回复边界，先红再改，不把本子步当整系统完成。长稳／最大容量、规划其余故障、其它启动根因、真实供应商／授权目标、RedisSearch副本／一致备份／排空、完整E3/E4/F继续未完成，goal active。全项目余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计，不是日期承诺。
+
+### 最终main、资源与交付核对
+
+`c-514-main` 已取回 **1 passed／320.79秒**，JUnit failure／error／skip0，无deselect／pytest warning。实际命令为 `python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4fix514m --junitxml=.codex-logs/c-514-main.xml`；同前述PG／MySQL／Redis／RustFS标志，另启RUN_LIVE_PLAN_RUN_CREATION／RUN_LIVE_AI_STREAM_PRODUCTION_CLI／RUN_LIVE_EXECUTION_CLI_TESTS=1，QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2。生产装配main／公开API固定版本TestRun／独立CLI审批／原HITL／SDK负载／完整native messages／正式Assessment与结算／terminal ACK／history／真实npm build与Chromium App全部沿原oracle；受控本地模型回复，不是真实供应商。
+
+原main结果：4条完整消息、5根内调用／50账本Token；provider共6（额外规划1），两次metrics检查点active=0、DTO输出12不重计，图实际JSON不造流指标。工作源码隔离归档revision `d59b56aab7a8ce0e193a2c80c23778a1ca2c5056`，SHA `a8b04de4f89f84055429024b5cc099b278e5c072b3add6eb63cd3919fbdf268c`、3,518,829字节；不是用户仓库commit或独立依赖安装。本节进度是在该生产／测试字节快照后追加，四份关键源SHA始终一致。
+
+`c-514-readback.log` exit0：仅本次main的21个对象候选，逐件原只读查询0残留，原result／budget／metrics及四源SHA符合；不冒充对全部新组合对象另做外部逐件扫描。原fixture逐件删除本次组合对象且无异常。`c-514-environment.log` exit0：历史保留2DB／7MySQL表／1SDK流与17失败对象不动，旧成功116对象无残留、默认SDK load／history=false。一次只读审计命令误填重复工作目录在创建进程前被拒绝，修正目录重做；不是pytest／产品失败或服务启动。
+
+映射：v4 C／§8.2／§10–11／H07–H09 → §514 → 原共同graph invocation、3新测试及合同 → 原失租单次未复现、并行覆盖155绿（改前）、真实摘要截断红与原件、有效入口8红、32目标绿、最终500绿及main1绿／资源读回 → **仍有原生错误任务时普通图执行不再消去原错误／误取历史回答，本子步已验证**；历史已损坏checkpoint投影与自然失租及完整系统出口继续未完成 → 仅6个相关文件本轮中文fix提交，实际ID以Git／交付为准。提交前检查status／diff／源与暂存一致、实施记录仅追加／章节唯一／围栏、v3哈希；三份忽略测试仅按精确路径force-add，不强制加入整个tests，私有日志不提交，无push／PR。

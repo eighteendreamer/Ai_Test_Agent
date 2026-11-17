@@ -6,11 +6,37 @@ reconciliation or application finalization. Outcomes are read material only.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from typing import Any
 
 from src.application.deep_agents.native_terminal import NativeTerminalRead
 from src.application.deep_agents.result_projection import DeepAgentRuntimeError
 from src.schemas.framework_approval import NativeToolInterrupt
+
+
+logger = logging.getLogger(__name__)
+
+
+def _require_no_native_task_errors(snapshot, owner):
+    """An ordinary invocation cannot resolve a persisted failed task.
+
+    No upstream counterpart (checked: native_interrupts._pending_tool_identity,
+    pinned LangGraph 1.2.12 StateSnapshot/loop, v4 §8.2/§10): tool-interrupt
+    rejection alone misses failed model/summary nodes before graph execution.
+    Read-only recovery keeps its separate original evidence requirements.
+    """
+    from langgraph.types import StateSnapshot
+
+    pending = [snapshot]
+    while pending:
+        for task in pending.pop().tasks:
+            if task.error is not None:
+                logger.warning("framework_graph_execution_requires_reconciliation", extra={
+                    "binding_id": owner.binding.binding_id, "task_id": owner.task_id,
+                    "attempt_id": owner.attempt_id, "recovery_reason": "native_task_error"})
+                raise DeepAgentRuntimeError("Graph retry requires reconciliation: native task has an unresolved error.")
+            if isinstance(task.state, StateSnapshot):
+                pending.append(task.state)
 
 
 @dataclass(frozen=True)
@@ -31,6 +57,9 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
     replacement scheduler. The default directly invokes the supplied graph.
     Preserve the old boundary exception type for existing installed callers.
     """
+    if checkpointer is not None and execution_owner is not None:
+        snapshot = await agent.aget_state(invoke_config, subgraphs=True)
+        _require_no_native_task_errors(snapshot, execution_owner)
     persistence_options = {"durability": "sync"} if checkpointer is not None else {}
     if invoke_with_events is not None:
         values, events = await invoke_with_events(persistence_options)
