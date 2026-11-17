@@ -21762,3 +21762,19 @@ Python及工作目录沿§508新Agent环境。所有真实数据库组显式设�
 `readback_duration_509.py` 经正确 `PYTHONPATH` 入口 exit0：核对两份原测量RustFS字节size／SHA、PG导出／唯一Parser-Builder-history重算、完整stage_plan／duration／termination、原SLA检查、messages／settlement codec、归档zip逐文件hash与恢复src、App回执；本轮42个对象候选已由原fixture清理，实际剩余0。归档源是两个独立当前源码快照（revision／archive因工作树读取时点不同而不同），不把快照ID当用户仓库提交；生产文件SHA与两项测试前后保持。独立归档worker兼容组在提交前曾拒绝当前未提交源码清单，证据 `duration-509-consumers` 1 failed／2 passed保留；提交后需用确切commit重验该归档领取／ACK出口。
 
 本节映射：v4 E／§12.2–13、C取消／预算 → §509 → version3 stage_plan／持续执行／唯一报告／history／server_sla／正式与main消费者 → 红测（4 failures、wakeup、empty、旧Builder）→最小修复→20／22／28／88／116／191及main各1、readback exit0 → **受控本地有限持续阶段和全正式链已验证；真实供应商、长时间稳定性／系统吞吐、其它模式E3/E4与完整F仍未完成** → 本轮相关代码／测试／合同／记录待提交，v3草稿／私有日志排除，无push／PR。
+
+### §509 确切提交后的兼容验收
+
+原始结果口径校正（保留上方首次记录）：b.stdout实际pytest summary为311.90秒，前述311.93为手工录入误差；原JUnit testsuite time为311.884秒，外部脚本墙钟仍314.703秒。两份快照源／测试SHA相同，两个临时Git／archive身份不同本身不证明源变化；上方“读取时点”解释未单独验证，实际结论限于确切归档各自自洽、验证文件字节相同。
+
+上述16文件已提交 `e46baff2ae70bf0018367f01b43cb90ead9d7d99`，主题 `【feat】接入受治理AI流式持续阶段`。提交后Git仅剩原v3草稿／私有日志，11份生产／main测试文件与两个main原快照采集SHA完全相同，未因提交改变实际验证源码。
+
+保留原producer_release／from_release的完整源清单门，对已提交e46baff2a实际运行 `test_archived_releases_defer_original_sdk_approval_then_ack_same_terminal[openai_chat_completions]`，**1 passed／173.79秒**。原先未提交源码被拒的原因已消除：当前commit实物归档／恢复与原官方图执行身份相符；old reader拒绝新binding、SDK reader无执行端口仍拒领审批，原当前执行完成后归档独立进程ACK及重复ACK保持相同结算，不重发SDK／模型。不是以禁用清单门或替换归档源码取绿。其余三协议以同一确切提交继续验收，结果另补。
+
+`environment_ai_main_protocol_504.py` 提交后再次exit0：默认SDK两个开关false，历史保留2DB／7配置表／1流／17对象不动，旧成功fixture116对象仍无残留；本轮42对象由前述duration readback核对清理，不将两批候选混算。最终compileall／pip check通过；ruff／mypy仍未安装未运行。
+
+其余Responses／Anthropic／Gemini同一e46baff2a归档组 `duration-509-release-other` 最终 **3 passed、3 deselected／386.59秒**；3个deselect是本命令明确未选择的Chat／两项inventory（Chat已由前一独立1项通过；固定旧inventory两项此前实际2 passed，未据此伪称全模块本轮重新运行）。三份独立归档结果均绑定e46baff2a、5次原供应商fixture调用、无能力读者不抢占、原ACK／重复ACK各1、不更改原PG事实或再发SDK。命令为 `pytest tests/test_ai_stream_release_compatibility.py -k 'archived_releases_defer and not openai_chat_completions' -q -rs --tb=short`，真实live环境沿前述变量。四协议归档领取／ACK出口已在确切提交下取得终态，未将源清单门改宽。
+
+只读复制保留最终消费者组四协议1秒持续原测量到私有 `duration-509-sdk-originals/`；各实际尝试6次／并发峰值2／窗口约1.15–1.37秒、有效完成输出18 Token，吞吐为各自原窗口除法。固定本机治理／存储和provider100ms屏障影响这些数值，只证明补位与原测量机制，不作为真实供应商或全系统容量基线。此证据与main1ms流程通过／60秒cap阻塞的用途分开。
+
+整体goal保持active。本步的有限持续阶段已提交且经本地真实框架／存储／main与归档边界验证；长时间稳定性、逐窗口质量门和跨并发运行的完整系统吞吐仍待推进，不能把1秒短测或单Runner聚合当整体完成。真实供应商、正式授权目标、规划／子摘要／并发故障组合、自然短租／冷启动首因、RedisSearch副本／一致备份／排空与完整E3/E4/F继续保留。全项目仍粗估 **4–8周有效开发／验收**，环境、授权和供应商等待另计，不是完成日期承诺。
