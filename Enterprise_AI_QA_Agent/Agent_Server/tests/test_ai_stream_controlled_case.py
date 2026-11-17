@@ -200,6 +200,11 @@ async def prepare_ai_input(s, tmp_path, models):
     return asset
 
 
+def ai_load_caps(base=None):
+    # Only fixtures that explicitly assemble the SDK domain port advertise it.
+    return replace(base if base is not None else result_caps(), ai_stream_load_available=True)
+
+
 live = pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1" or
     os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1", reason="actual isolated PG/MySQL/Redis/RustFS required")
 
@@ -209,7 +214,7 @@ live = pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1" or
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settlement(formal_harness, tmp_path, transport, decision,
-        after_approved=None):
+        after_approved=None, before_approval_claim=None):
     arguments, receipt = {}, {"schema_version": 1, "steps": []}
     response_target = []
     with _provider(transport, response_factory=lambda body: response_target[0](body)) as (url, sends):
@@ -226,11 +231,11 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                 async def prepare_input(models):
                     prepared.append(await prepare_ai_input(s, tmp_path, models))
                     return prepared[-1]
-                async with execution(s, configuration, prepare_input=prepare_input) as h, evidence_scope(h), tool_scope(h,
+                async with execution(s, configuration, prepare_input=prepare_input, claim_capabilities=ai_load_caps()) as h, evidence_scope(h), tool_scope(h,
                         runtime_port=True, model_key=configuration.key):
                     h.tool_registry.get(KEY).input_schema = deepcopy(prepared[0].runtime_preparation.initial_state[
                         "context_bundle"]["framework_tool_descriptors"][0]["input_schema"])
-                    caps = replace(result_caps(), controlled_case_approval_finalization_available=True,
+                    caps = replace(ai_load_caps(), controlled_case_approval_finalization_available=True,
                         controlled_case_approval_assessment_available=True, controlled_case_approval_settlement_available=True)
                     waits = ControlledCaseApprovalWaits(s.h.tasks, projection=h.projector)
                     submissions = ControlledCaseApprovalSubmission(waits)
@@ -258,6 +263,9 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                     task = await submissions.submit(raw, pending.approval_wait_receipt.batch[0].approval_id,
                         ApprovalDecisionRequest(decision=decision), capabilities=caps)
                     approval_wire = wire(p, task.id)
+                    if before_approval_claim is not None:
+                        await before_approval_claim(SimpleNamespace(s=s, h=h, continuations=continuations,
+                            caps=caps, delivery=approval_wire, sends=sends))
                     task = await continuations.claim(approval_wire, worker_id="reviewed-ai-approval", capabilities=caps)
                     assert task.runtime_owner.controlled_case_lease.run_item_execution_attempt_id == s.attempt.id
                     assert task.runtime_owner.owner_epoch > h.task.runtime_owner.owner_epoch
@@ -315,4 +323,6 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                     if after_approved is not None:
                         assert decision == "approved"
                         await after_approved(SimpleNamespace(s=s, h=h, formal=formal, job=job,
-                            measurement=original["content"], plan=frozen, ledger=ledger, sends=sends))
+                            measurement=original["content"], plan=frozen, ledger=ledger, sends=sends,
+                            approval_delivery=approval_wire, approval_continuations=continuations,
+                            settlement_receipt=result.settlement_receipt, capabilities=caps))

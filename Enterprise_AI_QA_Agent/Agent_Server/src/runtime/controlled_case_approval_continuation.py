@@ -447,6 +447,8 @@ class ControlledCaseApprovalContinuations:
                 saved.owner, saved.wait, saved.origin, capabilities)
             _require(command.reference_id in {entry.approval_id for entry in current.receipt.batch},
                 "Formal approval is outside its current parked batch")
+            capabilities.require_case_tool_execution(capabilities.require_case_input_format(
+                saved.origin["input_payload"]["case_execution_input"]))
             cur.execute(f"SELECT id FROM {tasks._tasks} WHERE session_id=%s AND sequence<%s "
                 "AND status IN ('queued','waiting_resource','claimed','running') "
                 "AND NOT (operation='message' AND turn_id<>%s AND status IN ('queued','waiting_resource')) LIMIT 1",

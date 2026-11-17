@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 
 def approval_worker(settings_data, config_data, prefix, raw, gate, mode, *, business_port=None,
-        settlement_recovery=False):
+        settlement_recovery=False, capabilities_factory=None):
     from redis import Redis as SyncRedis
     from redis.asyncio import Redis
     from src.core.config import Settings
@@ -52,7 +52,7 @@ def approval_worker(settings_data, config_data, prefix, raw, gate, mode, *, busi
         provider = None
         async with AsyncExitStack() as stack:
             try:
-                caps = dispatch_caps()
+                caps = capabilities_factory(dispatch_caps()) if capabilities_factory is not None else dispatch_caps()
                 recovery_flags = ("controlled_case_available", "controlled_case_approval_expiry_observation_available",
                     "controlled_case_settlement_admission_available", "controlled_case_settlement_available",
                     "controlled_case_approval_settlement_recovery_available")

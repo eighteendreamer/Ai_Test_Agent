@@ -1463,11 +1463,10 @@ class PostgresAgentTaskStore:
                 if row["status"] == "running":
                     self._update_status(cur, row, "recovery_required", None, "execution_owner_expired")
                     self._interrupt_expired_session(cur, row)
-                    return self._record({
-                        **row,
-                        "status": "recovery_required",
-                        "error_code": "execution_owner_expired",
-                    })
+                    # Return the persisted transition, including its database
+                    # timestamp, as other status-transition branches do.
+                    cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s", (task_id,))
+                    return self._record(cur.fetchone())
                 self._end_attempt(cur, row, "interrupted", "owner_expired_before_execution")
                 if saved_binding is not None:
                     self._event(cur, row, "agent_task.interrupted", {

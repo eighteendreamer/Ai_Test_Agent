@@ -32,9 +32,9 @@ def capabilities():
     return FrameworkWorkerCapabilities("a" * 64, True, controlled_case_available=True)
 
 
-async def claim(s, raw=None):
+async def claim(s, raw=None, *, caps=None):
     return await s.h.tasks.claim_controlled_case(raw or delivery(s), worker_id="case-worker",
-        framework_capabilities=capabilities())
+        framework_capabilities=caps if caps is not None else capabilities())
 
 
 @pytest.mark.parametrize("rejection", ["expired", "equal", "missing", "status", "token"])

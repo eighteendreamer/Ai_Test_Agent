@@ -68,6 +68,7 @@ class FrameworkWorkerCapabilities:
     controlled_case_approval_settlement_available: bool = False
     controlled_case_approval_expiry_observation_available: bool = False
     controlled_case_approval_settlement_recovery_available: bool = False
+    ai_stream_load_available: bool = False
 
     @classmethod
     def from_artifact(cls, *, deepagents_available: bool):
@@ -196,6 +197,29 @@ class FrameworkWorkerCapabilities:
             or version >= 2 and not self.turn_context_assembly_enabled):
             raise TaskDeferred(reason)
         return self._read_compatible(parse_controlled_case_task_input, value, reason)
+
+    def require_case_tool_execution(self, asset) -> None:
+        """Declared SDK surface needs its assembled Runner, not just a reader.
+
+        Counterparts: original controlled-case claim capability and frozen
+        graph tool schemas. Keep this off immutable reads/settlement/expiry;
+        opaque unrelated case JSON does not select an execution capability.
+        """
+        sdk_surface = False
+        for schema in asset.graph_input.tool_schemas:
+            function = schema["function"]  # Original graph codec owns names.
+            parameters = function.get("parameters")
+            properties = parameters.get("properties") if isinstance(parameters, dict) else None
+            if (function["name"] == "performance-test-runner" and isinstance(properties, dict)
+                    and "ai_stream_load_ref" in properties):
+                sdk_surface = True
+                break
+        sdk_source = any(step.phase == "case" and isinstance(step.content_json, dict)
+            and "ai_stream_load_plan" in step.content_json for step in asset.context.steps)
+        if sdk_surface and sdk_source and not self.ai_stream_load_available:
+            LOGGER.info("framework_ai_stream_load_execution_unavailable", extra={"runtime_kind": "langgraph",
+                "automatic_replay": False})
+            raise TaskDeferred("framework_ai_stream_load_unavailable")
 
     def require_case_checkpoint_format(self, attempt):
         from src.schemas.controlled_case_admission import read_admission_checkpoint

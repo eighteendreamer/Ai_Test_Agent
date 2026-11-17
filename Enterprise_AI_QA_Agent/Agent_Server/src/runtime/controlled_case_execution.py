@@ -100,7 +100,10 @@ def prepare_case_claim(cur, tasks, command, capabilities):
     if command.operation != "case_execute" or command.case_execution_reference is None:
         raise ValueError("Controlled case claim requires its reference-only delivery")
     capabilities.require(command.runtime_binding, operation=command.operation)
-    return lock_case_delivery(cur, tasks, command, capabilities)[0]
+    case, row = lock_case_delivery(cur, tasks, command, capabilities)
+    if row["status"] in {"queued", "waiting_resource", "claimed"}:
+        capabilities.require_case_tool_execution(capabilities.require_case_input_format(row["input_payload"]["case_execution_input"]))
+    return case
 
 
 def lock_case_delivery(cur, tasks, command, capabilities):

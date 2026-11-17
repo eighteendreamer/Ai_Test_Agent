@@ -30,7 +30,7 @@ from src.schemas.framework_approval import approval_value_hash
 from src.schemas.session import ApprovalDecisionRequest
 from tests.test_agent_task_dispatch import harness
 from tests.test_ai_stream_frozen_case import reviewed_domain, formal_harness, reviewed_case, workload
-from tests.test_ai_stream_controlled_case import formal_source, provider_replies, prepare_ai_input, live
+from tests.test_ai_stream_controlled_case import formal_source, provider_replies, prepare_ai_input, live, ai_load_caps
 from tests.test_ai_stream_load import evidence_scope
 from tests.test_ai_stream_load_tool import KEY, tool_scope, load_artifact
 from tests.test_controlled_case_executor import execution
@@ -92,7 +92,7 @@ async def test_actual_outbox_and_worker_keep_one_reviewed_ai_result(formal_harne
                         assert h.task.status == "queued" and h.task.attempt_no == 0
                         h.tool_registry.get(KEY).input_schema = deepcopy(s.asset.runtime_preparation.initial_state[
                             "context_bundle"]["framework_tool_descriptors"][0]["input_schema"])
-                        caps = dispatch_caps()
+                        caps = ai_load_caps(dispatch_caps())
                         waits = ControlledCaseApprovalWaits(s.h.tasks, projection=h.projector)
                         submissions = ControlledCaseApprovalSubmission(waits)
                         continuations = ControlledCaseApprovalContinuations(submissions)

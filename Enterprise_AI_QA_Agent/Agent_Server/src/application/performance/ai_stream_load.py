@@ -127,3 +127,12 @@ def resolve_ai_stream_load_plan(arguments, *, bundle, binding):
     return plan, {"project_id": formal.project_id, "run_id": formal.run_id, "run_item_id": formal.run_item_id,
         "plan_id": formal.plan_id, "item_key": step.item.key, "case_id": step.item.case_id,
         "case_version_id": step.item.case_version_id, "context_sha256": binding.context_sha256}
+
+
+def ai_stream_performance_material_schemas():
+    """Source-release inventory only; these schemas grant no execution rights."""
+    from src.schemas.report import ReportHistoryIndexResult
+
+    return {"load_plan": AIStreamLoadPlan.model_json_schema(),
+        "load_reference": AIStreamLoadReference.model_json_schema(),
+        "history_index_result": ReportHistoryIndexResult.model_json_schema()}

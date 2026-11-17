@@ -130,7 +130,8 @@ async def test_killed_sdk_worker_preserves_unknown_or_reads_one_committed_result
                             h, runtime_port=True, model_key=configuration.key), AsyncExitStack() as teardown:
                         h.tool_registry.get(KEY).input_schema = deepcopy(s.asset.runtime_preparation.initial_state[
                             "context_bundle"]["framework_tool_descriptors"][0]["input_schema"])
-                        caps = dispatch_caps()
+                        from tests.test_ai_stream_controlled_case import ai_load_caps
+                        caps = ai_load_caps(dispatch_caps())
                         waits = ControlledCaseApprovalWaits(s.h.tasks, projection=h.projector)
                         submissions = ControlledCaseApprovalSubmission(waits)
                         continuations = ControlledCaseApprovalContinuations(submissions)

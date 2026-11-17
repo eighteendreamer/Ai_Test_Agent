@@ -204,6 +204,11 @@ if controlled_path.is_file():
     from src.schemas import controlled_case_admission
     if hasattr(controlled_case_admission, "controlled_case_material_schemas"):
         formats["controlled_case_materials"] = controlled_case_admission.controlled_case_material_schemas()
+ai_path = root / "Agent_Server/src/application/performance/ai_stream_load.py"
+if ai_path.is_file():
+    from src.application.performance import ai_stream_load
+    if hasattr(ai_stream_load, "ai_stream_performance_material_schemas"):
+        formats["ai_stream_performance_materials"] = ai_stream_load.ai_stream_performance_material_schemas()
 print(json.dumps({"environment": environment, "formats": formats,
     "tools": {tool.key: tool.model_dump(mode="json") for tool in ToolRegistry().list()}}, ensure_ascii=True, sort_keys=True))
 '''

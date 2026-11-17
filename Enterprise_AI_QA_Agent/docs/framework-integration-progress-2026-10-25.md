@@ -20980,3 +20980,85 @@ git diff --check
 映射：v4 E／§12.2 → §495 → 原ReportService显式原件消费／独立ReportHistoryIndexResult及两个新测试模块／合同与白名单 → 新入口单测红18／真实链红1、命令错误0运行、初绿29、取消日志红1、夹具外会话错误4红／18绿、最后109绿／原件与真实PG只读审计／静态检查 → **内部报告消费动作已实现并验证；生产装配与全系统仍未完成** → 本节与其余6个相关文件同一commit `【feat】以原报告来源确认SDK性能索引`，实际ID以Git／交付为准。不push／PR。
 
 完整goal继续active。下一独立出口为SDK生产制品注册／能力路由与对外索引状态消费，先验证兼容读者及显式装配，再考虑经授权的启用，不把当前内部动作或仓库入口当自动可靠投递已完成。没有可靠ToolJob／Assessment时的效果查询与完整图恢复、AI冻结SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0历史自然短租约首因及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3／E4继续保留。全项目仍粗估 **4–8周有效开发／验收**，外部环境和授权等待另计，不是完成日期承诺。
+
+## 496. E／v4 §12.2、F／兼容领取：SDK执行能力与制品格式清单（2026-11-17）
+
+承接§495提交 `1322142078763c7021247c29e485f8a7a38a4838`。当前Git仅用户v3草稿和私有日志未提交，核对v4及§52–54／§494–495后推进。messages Delta回放顺序已证实修复与历史自然短租约失效首因仍未证实继续分开。本步开始前已说明对应阶段、记录位置、变更范围和验证出口，不重述完整方案或以内部动作替代全系统。
+
+### 查证与实现
+
+- 原FrameworkWorkerCapabilities.require／require_case_input_format、prepare_case_claim、审批continuation._claim以及ToolRuntimeService可选ai_stream_load_runner → 通用正式能力可读SDK源且可以取得双owner，但main／containers没有装配SDK领域Runner，格式可读不代表执行可用 → 追加默认关闭的ai_stream_load_available，保留原构造参数位置；同一require_case_tool_execution按冻结图中performance-test-runner的ai_stream_load_ref属性及评审case阶段ai_stream_load_plan正向识别，只在原初始queued／waiting_resource／claimed与审批queued实际领取前检查。缺能力TaskDeferred并安全日志，不新建调度／任务类型或放宽租约。
+- 原lock_case_delivery与require_case_input_format为共享只读规则、原终态ACK／失租观察不产生执行owner → 不能把新的能力判断塞进这些reader → 原格式读取保持，running失租观察／已提交终态确认可关闭SDK与创建能力；完整原Task／RunItem／Attempt／Session／事件／模型台账及原件hash验证没有写入变更。
+- 原source-release PROBE与controlled_case_material_schemas → SDK计划／引用及独立历史回执未列入现有格式清单 → ai_stream_performance_material_schemas导出三个原model的JSON schema；PROBE只在被探测源确有函数时加入ai_stream_performance_materials，旧归档保持原清单，不补造旧字段／升级manifest或绑定。格式清单无私有值、不授予执行权。
+- 原正式／Worker／独立进程fixture显式装配SDK端口 → 同步显式测试能力，普通正式fixture保持默认关闭；给既有execution／claim helper增加可选capabilities透传，独立进程helper增加可选capabilities_factory，AI入口显式传入，其他调用保持原值。正式测试增加纯观察回调复用完整原审批链，不复制领取或恢复分支。
+- 原PostgresAgentTaskStore._claim_sync失租分支与其余状态转换后的事务回读 → 新正例发现首次返回不是数据库真实新行，updated_at滞留 → 先用真实已开始、可控到期的原任务证明首次返回与DB只有updated_at不同，再在同一原事务读取更新后的行返回。保留全字段相等，不忽略时间或其他字段；未改变租约、失租分类或重试规则，也不能解释历史约3秒自然失租首因。
+
+当前main.py／containers.py、正式registry的HTTP schema、生产开关未变；普通controlled_case执行配置不自动开启SDK。测试声明能力不冒称真实生产装配完成；source探针也不冒称已提交新制品的归档／恢复兼容。§495内部索引动作、公开索引状态与自动投递仍维持原未装配边界。
+
+### TDD与保留失败
+
+所有前缀在Agent_Server/.codex-logs，分轮stdout／stderr／JUnit保留，不覆盖红测：
+
+1. `p4-ai-worker-capability-red`：**2 failed／33.17秒**。原真实评审版本冻结输入／PG正式admission后，初始领取缺SDK能力仍成功；原真实图已产生审批等待后，审批领取缺SDK能力也成功，均DID NOT RAISE TaskDeferred。红测是实际取得owner，不是导入失败或虚构配置。
+2. `p4-ai-worker-capability-unit-red`：**5 failed／11.14秒**，缺能力字段／统一规则／格式清单函数，是新API契约红测；`p4-ai-worker-probe-red`：**1 failed／14.02秒**，实际隔离子解释器source PROBE缺SDK格式键。
+3. 初版 `p4-ai-worker-capability-first`：**14 passed／142.30秒**，含原6个单元／探针和四协议初始／审批8条真实链。此时尚未加入后续失租返回精确比较及空schema两负例，不代表最终源码全验收。
+4. 扩大组新增“关闭能力仍可失租观察并精确重读”后出现四协议失败；单独定位 `p4-ai-worker-expiry-diagnostic`：**1 failed／13.77秒**，首次返回与第二次同一原任务不等；沿原_update_status查到返回用旧内存行。再加数据库全字段核对 `p4-ai-worker-expiry-source-red`：**1 failed、1 warning／12.51秒**，差异字段仅updated_at；该warning来自测试按实例访问model_fields，已改按类访问，不改比较字段。最小产品修复为原事务回读，不扩大状态变更。
+5. 原图codec对工具parameters／properties保留opaque JSON；新能力识别器不应误杀未声明SDK的空schema。`p4-ai-worker-opaque-red`：**2 failed／17.65秒**，NoneType AttributeError／TypeError；仅按实际dict属性正向识别后 `p4-ai-worker-opaque-green`：**2 passed／9.06秒**。不将这些构造负例称历史供应商／真实业务缺陷。
+
+扩大组、最后源码目标与跨层／独立进程验证结果在下文追加；先前绿色不代替当前结果。
+
+### 实际验证命令与范围
+
+工作目录Agent_Server；Python为 `E:/MiniConda3/envs/Agent/python.exe`。RUN_LIVE_POSTGRES_TESTS、RUN_LIVE_REDIS_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_PLAN_RUN_CREATION均为1；QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL均redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000，PYTHONIOENCODING=utf-8。沿原UUID隔离fixture复用PG／MySQL／Redis／RustFS与本地合成HTTP，未启停既有Docker或用户应用／新拉镜像／增加付费供应商调用；测试中的租约到期与强杀仍是明确受控窗口，不冒称自然故障根因。私有日志和用户v3草稿不提交。
+
+扩大组在updated_at回读与两项opaque识别修复前启动；其前段四失败发生于修复前。运行期间没有重启或抹掉失败，不把该组当一次最终源码全绿：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_worker_capabilities.py tests/test_controlled_case_execution_lease.py tests/test_controlled_case_approval_claim.py tests/test_controlled_case_executor.py tests/test_controlled_case_execution_configuration.py tests/test_framework_release_archive.py tests/test_ai_stream_controlled_case.py tests/test_ai_stream_case_worker.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-worker-capability-broad --junitxml=.codex-logs/p4-ai-worker-capability-broad.xml *> .codex-logs/p4-ai-worker-capability-broad.log
+```
+
+最后产品源码实际目标集合为 **16 passed／177.64秒**，JUnit failure／error／skip均0、无deselect／pytest warning；含8单元／source探针与四协议初始／审批8真实链，保留首次失租返回与DB及重复读取全字段相等、原数据库hash不变和已提交终态关闭SDK／创建能力后的完整回执确认：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_worker_capabilities.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-worker-capability-current --junitxml=.codex-logs/p4-ai-worker-capability-current.xml *> .codex-logs/p4-ai-worker-capability-current.log
+```
+
+最后产品源码进一步验证四协议×三窗口独立进程、两个OpenAI明确指定恢复窗口（不是整个恢复模块）、共享TaskStore全模块与原失租消费者：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_case_process.py 'tests/test_ai_stream_recovery_process.py::test_original_recovery_observes_expiry_once_and_refuses_unreturned_load[inflight-openai_chat_completions]' 'tests/test_ai_stream_recovery_process.py::test_original_recovery_observes_expiry_once_and_refuses_unreturned_load[after_load_return-openai_chat_completions]' tests/test_agent_task_dispatch.py tests/test_controlled_case_execution_lease.py::test_running_task_lost_owner_becomes_reconciliation_without_reexecution -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-worker-capability-process --junitxml=.codex-logs/p4-ai-worker-capability-process.xml *> .codex-logs/p4-ai-worker-capability-process.log
+```
+
+这些集合重叠，不累加成独立新增通过量。普通正式／审批／受控图／配置及归档模块各自证据边界按其原fixture；归档模块此时读取已提交HEAD=§495，source探针才读取本步当前源码，不用旧HEAD归档证明新能力格式已归档。
+
+扩大组最终实际 **260 passed、4 failed／1447.55秒**，JUnit tests264／failures4／errors0／skipped0；stdout无deselect／pytest warning。模块计数：本步初14、原执行租约31、审批领取103、受控执行30、执行配置17、制品归档46、AI正式链11、AI实际Redis Worker12。四失败全部是初始能力测试后加的重复失租读取全字段比较，均发生于updated_at修复前；没有其他失败。后续最后源码16项已逐个覆盖并通过这四失败与DB原行一致，不删除该264项失败记录，也不称264项在最终源码全绿。普通通道／配置／103项审批领取等正例保持其本轮实际通过范围；最后源码共享失租分支进一步由下述独立集合复验，不反复空跑同一已定位失败。
+
+### 当前源码进程集合、通用Worker诊断与审计
+
+`p4-ai-worker-capability-process` 实际 **33 passed、3 failed／1036.07秒**，JUnit tests36／failures3／errors0／skip0，无deselect／pytest warning。其中AI独立进程模块14（含两个借用表清理边界）、OpenAI明确指定恢复两窗口2、原正式失租消费者1均通过；共享test_agent_task_dispatch共19项中的16项通过、3项失败。失败原文分别为separate_worker_process_executes_persisted_api_input与persisted_resume的15秒join后exitcode仍None、killed_worker_pending_is_reclaimed_without_replaying_started_agent的15秒entered.wait为False。失败后的fixture终止其自建子进程，未关闭用户应用。它们不能被33绿色掩盖，不能将该36项称整组通过，也不以加长等待／租约获取绿色。
+
+先查原fixture／framework_worker_diagnostics.agent_worker_process，确认已有轻入口、冷导入计时与原_run_agent_worker；无业务／Worker实现改动，单独打开既有诊断开关后按原15秒断言复验全共享模块：
+
+```powershell
+$env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_agent_task_dispatch.py -q -s -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-worker-shared-diagnostic --junitxml=.codex-logs/p4-ai-worker-shared-diagnostic.xml *> .codex-logs/p4-ai-worker-shared-diagnostic.log
+```
+
+实际 **19 passed／86.07秒**，JUnit failure／error／skip0、无deselect／pytest warning。四个新进程的entered→fixtures_loaded实际12.297／10.938／11.734／12.703秒，三个正常退出总12.781／11.360／12.219秒；最后一个按原测试在running后被强杀，无exited日志是预定断点。冷导入已占本次大部分15秒窗口，但原失败没有相应阶段日志，不能据此断言其首因已证实、内存已被根治或必定是SDK能力引起；原超时与环境时序出口明确保留。未修改这19项测试及其15秒上限，未增加租约；不同集合有重叠不累加。此时主机只读内存抽样约3.4GiB，相较本步前段0.9GiB不同；未自行关闭程序，不能用这次诊断绿色宣称低内存可靠性通过。
+
+只读审计实际命令（PYTHONPATH=.，不提交脚本／私有日志）：
+
+```powershell
+python .codex-logs/readback_ai_worker_capability_496.py .codex-logs/p4-ai-worker-capability-current 16
+python .codex-logs/readback_ai_process_496.py .codex-logs/p4-ai-worker-capability-process 36
+python .codex-logs/readback_ai_worker_shared_496.py
+python .codex-logs/audit_ai_formal_tables_489.py
+```
+
+四审计均exit0。第一项核对四协议初始拒领／审批拒领／关闭writer后的终态确认各4份、完整旧评审来源／原测量／三负载及50原生Token；第二项明确核对36项中保留的3个共享失败（不是审计把失败变绿色），另逐项核对12常规强杀与2恢复原件／生产者非0强杀退出／新reader0退出、回执／阶段／预算／调用数不变。恢复仍只一次原失租事件、无后继／新尝试／负载；模型invoking不伪装成unknown。第三项核对独立19项当前通过及4个真实冷导入阶段；最后PG只读计数AI专用Job／artifact表剩余0。实际主机Python进程清单为空，没有本步遗留被测进程。旧已清理红测仅保留输出与复现入口，不冒称仍有全部早期原件；最后成功导出原件按各轮前缀保留。
+
+最后产品代码修改后 `python -m compileall -q src tests` 与 `python -m pip check` 实际通过，pip为No broken requirements found；ruff／mypy仍未安装，不声称lint／typecheck。git diff --check、实施记录HEAD前缀只追加、§496唯一、围栏及暂存范围提交前核对。未运行全后端／前端／真实main与CLI部署、实际新制品归档恢复／新旧独立制品领取、全部八项恢复窗口、真实供应商／正式性能目标、完整E3／E4；旧HEAD归档和当前source探针的不同范围保留。
+
+映射：v4 E／§12.2、F／兼容领取 → §496 → 既有Worker追加默认关闭SDK能力／初始与审批原领取复用同一规则／原source-release格式清单／原失租事务真实返回、真实协议／普通正式／独立进程／契约测试 → 实际错误领取红2、新API红5／source探针红1、初14绿、扩大260绿／4旧返回红、精确updated_at红1／opaque红2、当前16绿、当前进程33绿／3原共享等待超时、原断言诊断19绿及原件审计 → **当前能力规则与source格式导出已验证；生产装配及新旧制品E4仍未完成** → 本节与其余16个相关文件同一commit `【fix】区分SDK负载执行能力与只读恢复`，实际ID以Git／交付为准。v3草稿与私有日志不提交，不push／PR。
+
+完整goal继续active。下一出口用本步确切提交归档／恢复并独立导入SDK格式与默认能力，再验证原release binding面对旧制品时延迟领取；随后做显式生产装配与对外索引状态消费，未经授权不启用生产路由。无可靠ToolJob／Assessment时的效果查询和完整图恢复、AI冻结SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0历史自然短租约首因／owner拒绝独立归因、本步通用Worker15秒超时首因与Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3兼容、逐模式完整E3／E4均保留。整体仍粗估 **4–8周有效开发／验收**，环境与授权等待另计，不是日期承诺。

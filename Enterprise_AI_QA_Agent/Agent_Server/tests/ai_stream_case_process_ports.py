@@ -55,9 +55,10 @@ if __name__ == "__main__":
     with framework_worker_diagnostics():
         from src.core.config import Settings
         from tests.controlled_case_approval_process_ports import approval_worker
+        from tests.test_ai_stream_controlled_case import ai_load_caps
 
         approval_worker(Settings().model_dump(mode="json"),
             json.loads(os.environ["QA_AI_WORKER_MODEL"]), os.environ["QA_AI_WORKER_PREFIX"],
             json.loads(os.environ["QA_AI_WORKER_DELIVERY"]), os.environ["QA_AI_WORKER_GATE"],
             os.environ["QA_AI_WORKER_MODE"], business_port=ai_business_port,
-            settlement_recovery=os.environ.get("QA_AI_RECOVERY_PROBE") == "1")
+            settlement_recovery=os.environ.get("QA_AI_RECOVERY_PROBE") == "1", capabilities_factory=ai_load_caps)
