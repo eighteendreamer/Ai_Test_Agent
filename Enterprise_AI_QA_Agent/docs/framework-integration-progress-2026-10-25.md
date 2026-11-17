@@ -21367,3 +21367,30 @@ p4-ai-main-environment-502.log只读实际exit0：两个默认SDK配置仍false�
 映射：v4 E／§12.2、F → §502 → 新真实SDK main／CLI验收、product_browser鉴权参数和当前目录契约同步、合同／白名单 → 三次初始夹具／预算失败、扩大10绿2红、修消费方定位后2绿、原生完整消息与全settlement／制品读回、失败证据保全／资源审计 → **本步OpenAI Chat实际main／CLI批准／拒绝与完整App显式索引通过；Errno28首因、另外三协议完整主入口组合／独立依赖安装／完整E4仍未完成** → 本节及5个相关文件同一commit `【test】验证真实主入口SDK审批与完整报告产品`，实际ID以Git／交付为准。Git提交前检查diff／暂存、历史前缀只追加、§502唯一与围栏；用户v3草稿／私有日志不提交，不push／PR。
 
 整体goal继续active，下一可独立子步处理本轮真实失败暴露的预算拒绝日志字段缺失（已有extra中的budget_kind／model_attempt_id被当前formatter白名单丢弃），先红测再修。完整提示词／工具输出体积与保守预留语义、未知效果与全图恢复、自然失租历史首因／通用Worker首次超时与Docker间歇、AI冻结SLA／持续容量／吞吐、规划／子摘要／并发故障、真实供应商／授权目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3兼容及逐模式完整E3／E4继续保留。现有justb4/jmeter:5.5可用的历史实测仍有效，保留镜像，本轮未拉删或调用它。全项目余量仍粗估 **4–8周有效开发／验收**，授权／环境／供应商等待另计，不能把本步通过当全系统完成。
+
+
+## 503. v4 §6.2／§6.3：预算拒绝的原attempt与原因日志（2026-11-17）
+
+续接§502提交98987f329c1ab2145021d78d08225b4ac9d64be0。真实预算失败原sdk-v2-1.stderr的framework_model_budget_rejected只有binding_id；当前PostgresFrameworkModelCalls.prepare／start已有extra.model_attempt_id及budget_kind=exc.kind，但ContextFormatter只输出DIAGNOSTIC_FIELDS安全白名单，两项未被列入。根因是日志投影遗漏，不是预算算法或缺少另一个调度／恢复分支。先读原调用链／formatter及test_agent_task_monitor的安全标量模式，新用例用真实PG分别在reserve与send时触发tokens拒绝，要求原attempt／原因经原formatter输出、拒绝前后整个账本不变。这个100万profile的后续日志修复不让原10万失败变绿、不修饰Errno28首因。
+
+参考位置→问题→采用方式：原framework_model_budget_rejected两个调用点→身份／拒绝类别已存在但诊断失落→复用原scalar白名单；原formatter隐私／非scalar测试→不允许任意extra入日志→仅新增两个明确安全字段，仍保留原过滤机制；原model_calls_harness及overrun用例→只构造LogRecord不足以证明实际拒绝→真实PG按原freeze／prepare／start／complete触发两个位置，并比较原snapshot无变化。目标红测、最小实现、受影响formatter／真实预算及跨层消费回归取得后追加；不改供应商调用、预算阈值、API或默认生产开关。
+
+
+目标红测p4-budget-log-red实际 **2 failed／14.96秒**（reserve／send）。真实PG拒绝为tokens、原完整snapshot不变，捕获的LogRecord确有原model_attempt_id与budget_kind；失败精准位于原formatter渲染后仅binding_id，与§502真实日志一致。随后仅向原DIAGNOSTIC_FIELDS增加两个字段；目标p4-budget-log-green实际 **2 passed／18.65秒**。没有改logger调用点、Ledger事务、预算阈值、消息或异常处理。
+
+扩大组Agent_Server，E:/MiniConda3/envs/Agent/python.exe；RUN_LIVE_POSTGRES_TESTS／REDIS／MYSQL／RUSTFS、RUN_LIVE_DOCUMENT_IMPACT_TASKS均1，QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT为127.0.0.1:9000，PYTHONIOENCODING=utf-8。真实PG Harness使用自己UUID表／Session，document fixtures自建DB／配置／对象；不清共享数据、不重用§502终态运行，不启停Docker／用户应用。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_framework_model_calls.py tests/test_agent_task_monitor.py tests/test_framework_model_policy.py tests/test_ai_stream_load.py tests/test_document_impact_calls.py::test_token_counts_size_total_budget_runtime_changes_and_expired_time tests/test_document_impact_calls.py::test_total_budget_corrupt_objects_and_legacy_invocation_snapshot -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-budget-log-final --junitxml=.codex-logs/p4-budget-log-final.xml *> .codex-logs/p4-budget-log-final.log
+```
+
+原安全formatter的隐私／非scalar测试随原monitor全模块运行；根预算／四协议官方模型策略、有限SDK负载与同名budget_kind的文档影响consumer分别验证。最终结果／静态检查／资源与commit取得后追加。
+
+
+最终扩大p4-budget-log-final实际 **114 passed／182.17秒**，JUnit失败／错误／skip0、无deselect／pytest warning。分模块真实root calls27、monitor／formatter26、官方四协议策略32、有限SDK负载27、文档影响真实consumer2；目标绿2与扩大重叠，不累计116。原红2／14.96秒、目标绿2／18.65秒和扩大114三个JUnit经独立XML核对，原红精确缺两个字段，原账本未发生变化。monitor的任意extra／owner私密值及非scalar不输出仍通过，四协议真实SDK请求／root预算与文档调用未回归；供应商为本地合成HTTP，非真实供应商／生产目标或SLA。
+
+compileall src tests、pip check及git diff --check实际通过，No broken requirements found；ruff／mypy仍未安装，未运行。没有前端改动，本步未重跑前端或§502完整main／CLI／App，不把前一commit主入口绿色称当前新release的主入口验证。环境只读p4-budget-log-environment.log exit0再次确认默认SDK两个开关false、成功SDK29个候选已清理／SDK流0、旧Errno28失败1个DB／5配置表及旧17对象明确保留；实际main／CLI进程列表空，不关闭其它应用。未执行生产路由、镜像拉删、付费调用或共享数据删除。
+
+映射：v4 §6.2／§6.3 → §503 → 原log_format安全白名单＋真实PG日志回归＋合同 → 真实两路径2红、最小修复2绿、扩大114绿及编译／依赖／原JUnit／资源核对 → **本步原预算拒绝attempt／原因可见性通过；预算输入体积、原自然失租／Errno28首因及其它系统出口继续未完成** → 本节及4个相关文件同一commit `【fix】保留模型预算拒绝的原调用与原因`，实际ID以Git／交付为准。status／diff／暂存范围检查后只提交相关文件，历史前缀只追加，v3用户草稿／私有日志不提交，不push／PR。
+
+完整goal保持active。下一出口在实际main／CLI扩展另外三协议的正式SDK批准／拒绝，沿原供应商线格式／原短引用／完整消息与终态ACK，不另造领域Runner。独立依赖安装、未知效果与全图恢复、自然失租历史首因／原通用Worker首次超时／Docker间歇／Errno28首因、AI冻结SLA／持续容量／吞吐、规划／子摘要／并发故障、真实供应商／授权目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容及逐模式完整E3／E4继续保留。全项目仍粗估 **4–8周有效开发／验收**，外部等待另计，未以局部绿色宣称完成。

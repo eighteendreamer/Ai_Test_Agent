@@ -363,6 +363,40 @@ async def test_actual_overrun_also_blocks_previously_prepared_unsent_call(model_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["reserve", "send"])
+async def test_budget_rejection_log_preserves_original_attempt_and_reason(model_calls_harness, caplog, boundary):
+    from src.core.log_format import ContextFormatter
+    from src.runtime.postgres_framework_model_calls import FrameworkModelBudgetExceeded
+
+    # The real main/CLI failure in progress §502 logged only binding_id,
+    # hiding both the rejected model attempt and the tokens rejection kind.
+    h = model_calls_harness
+    await begin(h)
+    await h.calls.freeze(h.owner, policy(h, max_tokens=500))
+    if boundary == "reserve":
+        rejected = intent(reserved_input_tokens=501)
+    else:
+        sent, rejected = intent(), intent()
+        await h.calls.prepare(h.owner, sent)
+        await h.calls.prepare(h.owner, rejected)
+        await h.calls.start(h.owner, sent.attempt_id)
+        await h.calls.complete(h.owner, sent.attempt_id, usage=usage(450))
+    before = await h.calls.snapshot(h.binding)
+    caplog.clear()
+    with pytest.raises(FrameworkModelBudgetExceeded, match="tokens"):
+        if boundary == "reserve":
+            await h.calls.prepare(h.owner, rejected)
+        else:
+            await h.calls.start(h.owner, rejected.attempt_id)
+    assert await h.calls.snapshot(h.binding) == before
+    record, = [r for r in caplog.records if r.getMessage() == "framework_model_budget_rejected"]
+    assert record.model_attempt_id == rejected.attempt_id and record.budget_kind == "tokens"
+    rendered = ContextFormatter("%(message)s").format(record)
+    assert json.loads(rendered.split(" diagnostics=", 1)[1]) == {
+        "binding_id": h.binding.binding_id, "model_attempt_id": rejected.attempt_id, "budget_kind": "tokens"}
+
+
+@pytest.mark.asyncio
 async def test_deadline_checked_at_reserve_and_send_but_allows_late_settlement(model_calls_harness):
     from src.runtime.postgres_framework_model_calls import FrameworkModelBudgetExceeded
 
