@@ -88,7 +88,7 @@ async def test_explicit_ai_port_keeps_original_handler_and_http_route():
 
 
 @asynccontextmanager
-async def formal_source(h, formal, configuration):
+async def formal_source(h, formal, configuration, *, release_capabilities=None):
     calls = PostgresFrameworkModelCalls(h.settings)
     await calls.initialize()
     try:
@@ -98,7 +98,9 @@ async def formal_source(h, formal, configuration):
                 "run_item_id": formal.item.id}))
         turn = str(uuid5(NAMESPACE_URL, f"case-run:{formal.detail.run.id}:{formal.item.id}:{formal.attempt.id}"))
         snapshot = ModelInvocationParameters.from_configuration(configuration)
-        binding = make_binding(session.id, turn, runtime_kind="langgraph", model_config_fingerprint=snapshot.fingerprint)
+        release_fields = ({"release_reference": release_capabilities.release_reference,
+            "dependency_lock_sha256": release_capabilities.dependency_lock_sha256} if release_capabilities is not None else {})
+        binding = make_binding(session.id, turn, runtime_kind="langgraph", model_config_fingerprint=snapshot.fingerprint, **release_fields)
         graph_request = ControlledCaseGraphRequest(session_id=session.id, turn_id=turn, trace_id="reviewed-ai-case",
             model_key=configuration.key, checkpoint_namespace=binding.checkpoint_namespace,
             system_prompt="Replaced by original formal assembly before admission.", framework_messages=serialize_messages([
@@ -214,7 +216,7 @@ live = pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1" or
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settlement(formal_harness, tmp_path, transport, decision,
-        after_approved=None, before_approval_claim=None):
+        after_approved=None, before_approval_claim=None, release_capabilities=None):
     arguments, receipt = {}, {"schema_version": 1, "steps": []}
     response_target = []
     with _provider(transport, response_factory=lambda body: response_target[0](body)) as (url, sends):
@@ -226,16 +228,23 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
         respond, graph_calls, loads = provider_replies(transport, arguments, receipt)
         response_target.append(respond)
         async with reviewed_case(formal_harness, tmp_path, frozen, activate_newer=True) as formal:
-            async with formal_source(formal_harness, formal, configuration) as s:
+            async with formal_source(formal_harness, formal, configuration, release_capabilities=release_capabilities) as s:
                 prepared = []
+                # This fixture assembles the original single-approval ports,
+                # not the complete configured generation/repark composition.
+                # A verified archive pins identity, never invents extra ports.
+                execution_caps = ai_load_caps()
+                if release_capabilities is not None:
+                    execution_caps = replace(execution_caps, release_reference=release_capabilities.release_reference,
+                        dependency_lock_sha256=release_capabilities.dependency_lock_sha256)
                 async def prepare_input(models):
                     prepared.append(await prepare_ai_input(s, tmp_path, models))
                     return prepared[-1]
-                async with execution(s, configuration, prepare_input=prepare_input, claim_capabilities=ai_load_caps()) as h, evidence_scope(h), tool_scope(h,
+                async with execution(s, configuration, prepare_input=prepare_input, claim_capabilities=execution_caps) as h, evidence_scope(h), tool_scope(h,
                         runtime_port=True, model_key=configuration.key):
                     h.tool_registry.get(KEY).input_schema = deepcopy(prepared[0].runtime_preparation.initial_state[
                         "context_bundle"]["framework_tool_descriptors"][0]["input_schema"])
-                    caps = replace(ai_load_caps(), controlled_case_approval_finalization_available=True,
+                    caps = replace(execution_caps, controlled_case_approval_finalization_available=True,
                         controlled_case_approval_assessment_available=True, controlled_case_approval_settlement_available=True)
                     waits = ControlledCaseApprovalWaits(s.h.tasks, projection=h.projector)
                     submissions = ControlledCaseApprovalSubmission(waits)

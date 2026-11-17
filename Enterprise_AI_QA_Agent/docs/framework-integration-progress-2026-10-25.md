@@ -21062,3 +21062,64 @@ python .codex-logs/audit_ai_formal_tables_489.py
 映射：v4 E／§12.2、F／兼容领取 → §496 → 既有Worker追加默认关闭SDK能力／初始与审批原领取复用同一规则／原source-release格式清单／原失租事务真实返回、真实协议／普通正式／独立进程／契约测试 → 实际错误领取红2、新API红5／source探针红1、初14绿、扩大260绿／4旧返回红、精确updated_at红1／opaque红2、当前16绿、当前进程33绿／3原共享等待超时、原断言诊断19绿及原件审计 → **当前能力规则与source格式导出已验证；生产装配及新旧制品E4仍未完成** → 本节与其余16个相关文件同一commit `【fix】区分SDK负载执行能力与只读恢复`，实际ID以Git／交付为准。v3草稿与私有日志不提交，不push／PR。
 
 完整goal继续active。下一出口用本步确切提交归档／恢复并独立导入SDK格式与默认能力，再验证原release binding面对旧制品时延迟领取；随后做显式生产装配与对外索引状态消费，未经授权不启用生产路由。无可靠ToolJob／Assessment时的效果查询和完整图恢复、AI冻结SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0历史自然短租约首因／owner拒绝独立归因、本步通用Worker15秒超时首因与Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3兼容、逐模式完整E3／E4均保留。整体仍粗估 **4–8周有效开发／验收**，环境与授权等待另计，不是日期承诺。
+
+## 497. F／v4 §14.1、E／§12.2：确切SDK制品归档恢复与独立审批领取／ACK（2026-11-17）
+
+承接§496提交 `f9df42068902a377f0df4ccd9ddbb475036f5655`。上轮为实际代码／真实红测／当前16绿、264项扩大260绿／4修复前失败、当前36项进程33绿／3共享等待超时、原断言诊断19绿与提交，属于progress；本轮重新核对Git、v4和最新记录，仅用户v3草稿及私有日志未提交。§54 messages Delta顺序根因与历史自然短租约首因未证实继续分开，§496通用Worker15秒超时也不因诊断绿色而消失。本步开始前明确F／兼容制品范围、§497记录与实际验证出口，生产保持关闭。
+
+### 依据、采用方式和本步范围
+
+- 原framework_release_archive的_committed_files／archive_release／restore_release／require_installed_release及test_framework_release_workers两实际历史源码消费者 → §496只跑了当前source探针及旧HEAD归档，不能证明新SDK格式在真实不可变制品中可读 → 新test_ai_stream_release_compatibility固定§495的1322142078763c7021247c29e485f8a7a38a4838和§496的f9df42068902a377f0df4ccd9ddbb475036f5655，不随HEAD滑动；两份均实际归档／恢复、逐文件和归档hash校验，新解释器-I／-B导入恢复目录src，实际比对新格式／默认能力及§490原测量fixture历史投影。
+- 原RuntimeBinding.release_reference及claim前require_release／原审批continuation.claim与RedisTaskWorker → 相同runtime／lock不能说明源码相同，也不能先拿owner再失败 → 真实正式source在首次冻结前绑定已验证§496引用和实际lock，重用原PG admission、原双owner审批、原Redis消费和TaskDeferred。旧归档遇新绑定延迟，新归档无SDK端口能力也延迟；比较完整PG hash／原消息identity／pending／retry0和无dead letter，不产生物理Attempt。
+- 原ControlledCaseSettlements.acknowledge_delivery与ControlledCaseResultReader、§496只读能力边界 → 关闭writer不应阻断既有已提交结果 → 工作区显式SDK端口完成原正式链后，恢复目录新进程关闭全部controlled_case创建／执行及SDK能力，仅确认并ACK原pending；重复投递核对同一回执和不变PG／模型调用数，无图／Runner／领域执行替身代替ACK。
+- 本地《评测工程化与CICD》《Agent轨迹与协议鲁棒性》的固定版本／原始轨迹原则 → 区分制品／依赖／证据等级 → 格式与schema只来自实际归档源码，不给旧归档补新字段，不升级依赖，不用独立进程reader冒充归档Runner或完整部署。
+
+变更限新增契约测试及白名单、原正式fixture可选release_capabilities的身份透传、合同和追加记录。生产src无修改，未新增任务／调度／恢复层、公开API或启用生产schema／writer。完整正式图／SDK／RustFS执行发生在from_release实际校验过的当前src；恢复目录子进程只验证领取延迟／原终态ACK，未执行归档Runner／模型。原测量fixture的构造Job在inventory测试明确为单元兼容原件，不当成PG项目身份验收；真正PG身份与结算在四协议正式链单独验证。
+
+### TDD与首次实际运行
+
+本步补§496已有行为的端到端契约，未人为制造功能红测。先写测试再执行，只有实际失败才按根因处理；以下输出独立保留在Agent_Server/.codex-logs：
+
+1. `p4-ai-release-inventory-first`：**1 passed／71.26秒**，实际两提交归档／恢复／摘要、旧清单无新键／新清单准确、相同实际依赖和runtime／lock、恢复目录新解释器投影同一原测量及默认SDK关闭。直接通过，不称产品修复。
+2. `p4-ai-release-approval-first`：**1 failed／154.31秒**。旧归档framework_release_artifact_unavailable、新归档framework_ai_stream_load_unavailable已经按原同一投递延迟，PG不变／pending1／retry0成立；随后工作区正式runtime.require_dispatch_ready拒绝framework_case_approval_generation_port_unavailable。查证fixture原单次审批装配没有generation／repark完整端口，而测试把with_controlled_case_execution的全配置能力直接传入。修复只让fixture继续沿原result_caps／原单次审批端口，并从验证capabilities附加release_reference和dependency_lock_sha256；binding首次冻结即一致，不改原已提交输入／生产规则，不削弱端口检查。该失败属于测试能力装配错误，不将正常拒绝改成静默fallback。
+
+### 最后测试命令
+
+工作目录Agent_Server，Python为E:/MiniConda3/envs/Agent/python.exe。RUN_LIVE_POSTGRES_TESTS、RUN_LIVE_REDIS_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_PLAN_RUN_CREATION均1；QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT为127.0.0.1:9000，PYTHONIOENCODING=utf-8。复用当前PG／MySQL／Redis／RustFS，本地HTTP由原fixture按需创建关闭，未启停既有Docker／应用或拉删镜像、未关闭用户程序／增加租约／付费供应商调用。开始内存只读抽样约1.85GiB，不用主机波动证明稳定性。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_release_compatibility.py tests/test_ai_stream_controlled_case.py tests/test_ai_stream_worker_capabilities.py tests/test_framework_release_archive.py tests/test_controlled_case_execution_configuration.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-release-final --junitxml=.codex-logs/p4-ai-release-final.xml *> .codex-logs/p4-ai-release-final.log
+```
+
+最终结果及工件只读审计在下文追加，不用首个inventory绿色或§496历史绿色代替整组结果。
+
+上述扩大组实际 **95 passed／1182.73秒**，JUnit failures／errors／skipped均0，stdout无deselect／pytest warning。分模块为新制品契约5、原AI正式链11、Worker能力16、原制品归档46、正式执行配置17。四种实际官方SDK协议的新场景均证实：旧制品与新制品无SDK能力分别延迟同一条消息，PG完整事实不改／无新物理Attempt、retry0／pending1／无dead letter；原正式链完成后，两个新归档reader进程分别确认原pending和重复投递，回执一致、PG只读、供应商总5／负载3／原生Token50，原旧评审版本／4条原生消息及RustFS原件对应。独立子进程使用同一个已安装Python／依赖环境，并非独立安装依赖；正式Runner在经制品验证的工作区，不冒称归档子进程运行了业务Runner。
+
+扩大组启动后复核测试长期契约：固定§495／§496库存样本不能随HEAD滑动，但正式生产者也不能在未来提交后仍冒称§496。最后测试辅助逻辑将两者分开：库存仍固定原两SHA，live producer另取实际已提交HEAD的归档；本轮HEAD确为§496，实际选择的字节／绑定均相同。另补生产者HEAD与固定库存各自不变的独立断言。该辅助修改及导出时间JSON模式在扩大组采样后，故95项仍按其原采样源码记录；最后目标补跑命令如下，不把95改称最终96项全量已通过：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_release_compatibility.py::test_exact_sdk_archive_preserves_bytes_formats_defaults_and_original_measurement tests/test_ai_stream_release_compatibility.py::test_live_producer_pins_current_commit_without_replacing_historical_inputs 'tests/test_ai_stream_release_compatibility.py::test_archived_releases_defer_original_sdk_approval_then_ack_same_terminal[openai_chat_completions]' -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-release-current --junitxml=.codex-logs/p4-ai-release-current.xml *> .codex-logs/p4-ai-release-current.log
+```
+
+只读审计脚本初始三次失败分前缀保留：p4-ai-release-final-readback.log为同摘要多副本导致解包ValueError；readback-final.log为遍历整个回归临时目录，将原归档反例故意损坏的同名文件也当成正常副本；readback-scoped.log随后发现回执settled_at的Python字符串（空格／+00:00）与原JSON（T／Z）不同。分别查实际路径、原test_digest_is_checked_against_the_original_reference_before_zip_read／test_corrupt_existing_content_address_is_not_overwritten及其JUnit通过结果、原ControlledCaseSettlementReceipt验证器后，不再用目录全局匹配或任意字典字符串当oracle：SDK专用仓库为权威，其他正常副本全摘要／大小／字节一致；两份故意损坏负例明确要求仍不匹配且内容不被修复；回执由原codec同时校验全部字段／时间和receipt_sha256。测试新导出也统一model_dump(mode=json)，不忽略时间，不改产品回执、历史文件或失败输出。后续类型化审计结果在完成后追加。
+
+### 最后验证、证据与剩余出口
+
+最后目标组实际 **3 passed／201.50秒**，JUnit failure／error／skip0、无deselect／pytest warning，含两固定库存／独立原件投影、实际HEAD与固定历史身份分离断言、一条OpenAI完整真实审批／独立归档消费者／ACK与重复投递；此时HEAD仍是§496，实际生产者与固定SDK库存选中同一归档，未来HEAD另建producer归档的分支未在本次改写HEAD来伪造运行。该3项和95项有重叠，不累计称98个独立用例，未声称最后修改后的整96项集合已跑。
+
+实际类型化只读审计命令（工作目录Agent_Server，PYTHONPATH=.，日志／脚本不提交）：
+
+```powershell
+python .codex-logs/readback_ai_release_497.py .codex-logs/p4-ai-release-final 95 full
+python .codex-logs/readback_ai_release_497.py .codex-logs/p4-ai-release-current 3 target
+```
+
+两项exit0，成功输出分别p4-ai-release-final-readback-typed.log和p4-ai-release-current-readback.log；脚本按full／target明确区分实际模块／协议数／是否包含原故意损坏归档负例，没有沿用或修改失败输出。实际旧归档SHA256为88e0406cf13bae19ced67fb777c04bfa340f98699958bc2f65fe0e5588835439（3501564字节），SDK归档为9ac1d00edc645dbfcbee49f85dd255e3f842bba235b9d5f025b0113dccff49c9（3503069字节）。每份清单源文件／原始锁／实际依赖／格式均核对，恢复目录所有src导入均在其归档内；旧／新清单不被改写，实际同版本依赖不代表同源码。五份本轮成功正式原件（扩大四协议＋目标OpenAI）与旧评审版本、3次负载／5次总调用／50原生Token、4条完整原生消息、原正式settlement全部字段经原codec对应，Hash与消息／回执同一性保持；原报告与原Job无索引动作或重建／重派。SDK仓库、正常同摘要副本与故意损坏负例分别核实，损坏负例不被修复或覆盖。
+
+两组完成后PG只读AI专用Job／artifact计数均0；辅助Redis stream及dead_letter仅清理本fixture创建、带原UUID prefix的临时流，没有扩展共享数据清理。测试过程中只用受控模型回复／真实官方SDK、本地HTTP／PG／MySQL／Redis／RustFS；归档子进程独立但共用同一安装环境，正式图／Runner不在归档子进程中运行，不声称真正生产main／CLI、新旧部署／灰度／回滚、独立依赖安装或一致备份恢复。最后主机进程清单与静态检查在提交前再次核对；无生产开关／依赖／镜像修改。
+
+最后代码修改后实际 `python -m compileall -q src tests`、`python -m pip check`通过，pip为No broken requirements found；ruff／mypy探测False，未安装、不声称lint／typecheck。git diff --check、HEAD历史前缀只追加、§497唯一、文档围栏和暂存范围检查通过后提交。未跑全后端／前端、本步全部SDK强杀／自然失租根因／真实供应商／目标、公共历史索引动作、完整E3／E4；不沿用历史绿色代替本次当前源码。v3草稿及私有原件／归档／审计日志不提交、不push／PR。
+
+映射：v4 F／§14.1、E／§12.2 → §497 → 原正式fixture可选制品身份透传、新两历史源码库存／实际producer选择／独立进程原领取与ACK测试、合同和白名单 → 库存直接绿1、夹具能力声明错误红1、扩大95绿、最后3绿／类型化原件与归档审计／静态检查 → **本步SDK制品实物／独立延迟领取与原终态读取已验收；生产装配与完整E4仍未完成** → 本节与其余4个相关文件同一commit `【test】验证SDK制品恢复与审批领取兼容`，实际ID以Git／交付为准。
+
+完整goal继续active。下一出口在这些制品和能力规则基础上做默认关闭、可审查的显式生产装配与对外索引保存状态消费；先验证当前已提交producer（届时HEAD前移）的独立归档，再接原main／CLI与报告链，不擅自开启路由或付费调用。无可靠ToolJob／Assessment时的效果查询与完整图恢复、AI冻结SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0历史自然短租约首因／owner拒绝日志独立归因、§496通用Worker15秒超时首因及Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3／E4均保留。整体仍粗估 **4–8周有效开发／验收**，环境与授权等待另计，不是日期承诺。
