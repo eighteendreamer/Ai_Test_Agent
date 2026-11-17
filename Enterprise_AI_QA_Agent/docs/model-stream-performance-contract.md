@@ -256,3 +256,9 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 显式动作`POST /api/v1/reports/sessions/{session_id}/jobs/{tool_job_id}/ai-stream-history`复用原API鉴权与§495来源校验，不接收调用者提供的测量、project_id或替代计划。未配置返回404且不读来源；Session／Job不匹配返回404。来源无效返回`failed/retryable=false`；写入未确认返回HTTP200的`failed/retryable=true`，只有仓库明确确认才返回`saved/retryable=false`。响应使用原ReportHistoryIndexResult，是本次派生索引动作的独立回执。原报告、Job、工件、观察及`metrics_persistence=not_configured`保持原值，GET不写库。重复或确认丢失后的重试重新读取同一原件、确认同一幂等行，不执行图、模型或Runner。
 
 配置单元替身、真实SDK原报告经鉴权ASGI动作、实际main／CLI启动和归档Runner执行是不同证据。§498的实际测试与未完成出口见实施记录；前端回执展示、完整部署／备份／排空／E4和真实供应商仍须分别验收，不能据新增配置或路由宣称完成。
+
+## 恢复源码中的真实装配验收边界
+
+§499的test_ai_stream_main_composition_live.py从真实已提交HEAD归档恢复，独立解释器以-I／-B运行ai_stream_main_composition_ports.py；生产src导入必须全部来自恢复目录，原安装验证器仍核对同一制品、依赖和格式。default／load／history／both四配置分别经过原main lifespan、原CLI `_run`环境配置分支与显式制品参数分支，检查共享原模型策略／ToolJobs／对象、能力／schema及历史端口；没有AppContainer、生命周期或队列替身。新受理与submission policy均关闭；history-only还关闭图／checkpoint／正式执行。CLI真实空队列connect／run_once／close，HTTP只验证空列表、关闭动作及不存在原来源的404，不生成或索引新的业务测量。实际测试结果见§499，不将测试定义本身当成通过结果。
+
+该证据使用同一已安装Python与依赖，覆盖确切恢复源码的装配与生命周期；没有执行归档版SDK负载、真实供应商或业务目标，没有独立安装依赖、修改生产开关或完成跨库备份／灰度／排空。§497固定两历史库存与当前生产者制品仍分开，前移HEAD不能替换固定库存或把新源码标成旧版。

@@ -21168,3 +21168,43 @@ python .codex-logs/readback_ai_release_497.py .codex-logs/p4-ai-release-current 
 PG只读审计首稿p4-ai-configuration-tables.log失败于未参数化LIKE中的百分号与psycopg占位解析冲突；没有数据变更。改为既有参数绑定LIKE ANY后独立日志p4-ai-configuration-tables-verified.log实际exit0，匹配AI专用Job／artifact／本步临时索引表均0（表已按fixture清理），总行0。实际get_settings读回两个新开关均False。compileall src tests、pip check通过，No broken requirements found；ruff／mypy实际探测False，未装、不声称lint／typecheck通过。git diff --check及暂存范围提交前再核对，无依赖、镜像或生产配置改动。
 
 映射：v4 E／§12.2、F／§14.2 → §498 → 九个原生产模块、新配置／鉴权live测试、契约及白名单 → 新契约21红／6既有绿、真实原链404红、配置27绿、扩大132绿／1skip及MySQL补绿1、四协议原件／清理审计 → **本步默认关闭装配与显式HTTP索引动作完成；真正配置main／CLI、当前HEAD归档新producer分支、前端回执及完整E4仍待验收** → 14个相关文件同一commit `【feat】显式装配SDK负载与原报告索引动作`，实际ID以Git／交付为准。v3及私有日志不提交、不push／PR。全系统仍未完成，下一步使用实际提交制品验证真实main／CLI两种入口与独立执行／历史配置；整体粗估仍为4–8周有效开发／验收，环境与授权等待另计。
+
+## 499. F／v4 §14.1–14.2：确切SDK制品的真实main／CLI独立配置生命周期（2026-11-17）
+
+基线ec95e1228626ebdfd31fe98f7a203872f9205131（§498），生产源码无未提交改动。沿原test_execution_worker_cli.isolated_runtime与Processes、controlled_case_main_composition_ports及制品archive／restore／安装验证机制，补实际配置消费方的证据；不修改生产代码或预检以接纳草稿，不把§498的E0生命周期替身当成真实生产装配。核对本地课程《Agent轨迹与协议鲁棒性》的轨迹／权限／幂等与《评测工程化与CICD》的固定版本／保留原基线要求，采用原UUID隔离／完整状态与来源断言，不抄课程示例机制。课程只读输出首轮受GBK终端emoji编码限制，设置PYTHONIOENCODING=utf-8后实际读取完成；不是产品失败。
+
+### 实现与首轮实际结果
+
+新ai_stream_main_composition_ports.py为隔离脚本，子进程用-I／-B启动，先将实际恢复目录放入src导入路径；不覆盖AppContainer／模型／Jobs／队列／release验证器。新test_ai_stream_main_composition_live.py从真实Git HEAD建不可变归档，逐文件摘要／大小检查后恢复，子进程的原main／CLI继续实际验证完整源码、依赖和格式。四种profile为default／load／history／both，入口为原main lifespan、CLI的_run环境配置分支及显式release参数分支；这里没有声称argparse顶层main解析本身已独立测试。
+
+每个子步均独立PG数据库与原MySQL配置表，Redis使用原UUID stream后缀，finally只删除该stream／dead_letter。验证同一模型根策略／ToolJobs／RustFS身份、短引用schema、能力与开关精确对应；停止新受理／两个submission policy均保持关闭。history-only还关闭图／checkpoint／治理／正式执行，原HTTP GET仍空只读、POST查询来源而非关闭态；其他关闭动作明确404／not configured。CLI原队列真实connect／run_once／close且为空，原Task／Job表行数0、无业务对象上传，全部src导入必须位于恢复目录。没有模型或Runner负载，不把启动证明当成领域执行证明。
+
+首轮只选history-only的lifespan及load-only的显式制品CLI，实际 **2 passed／119.93秒**，直接绿色验收已提交实现，不虚构红测或新产品修复。输出p4-ai-main-first.log／xml及每个子进程独立stdout／stderr、sdk-main-composition.json均保留私有目录。实际制品引用revision为ec95e1228626ebdfd31fe98f7a203872f9205131，archive SHA256为7fc79799d04ebd3bf548ba5746d003c20484c741783937179030a7673ce28169。后续扩大同一实现的全矩阵及原消费方，在结果取得后追加，不用首轮两项替代。
+
+### 扩大命令
+
+Agent_Server工作目录，E:/MiniConda3/envs/Agent/python.exe；RUN_LIVE_EXECUTION_CLI_TESTS／POSTGRES／MYSQL／REDIS／RUSTFS和RUN_LIVE_PLAN_RUN_CREATION均1（数据库变量完整名沿§498）；QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT为127.0.0.1:9000，PYTHONIOENCODING=utf-8。既有服务复用，无Docker／镜像／应用启停或依赖、生产配置变更。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_main_composition_live.py tests/test_controlled_case_worker_composition.py tests/test_ai_stream_release_compatibility.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-main-final --junitxml=.codex-logs/p4-ai-main-final.xml *> .codex-logs/p4-ai-main-final.log
+```
+
+本组同时补§497未来HEAD前移分支：旧§495与SDK §496固定库存保持，live producer单独使用实际ec95提交，旧制品／无SDK能力延迟领取与原终态ACK仍由原消费者承担。归档Runner业务执行、独立依赖安装、真实供应商、前端保存状态消费、一致备份／排空及完整E4仍是独立剩余出口，完整goal保持active。
+
+### 最终结果、原件审计与剩余出口
+
+扩大组实际 **25 passed／1208.50秒**，JUnit failure／error／skip0，无deselect／pytest warning。新12项完整装配矩阵、原正式装配7项、固定历史库存／当前producer／四协议领取ACK6项均通过；首轮2项与此组重叠，不累加独立覆盖。原7项使用既有current_source_release的独立测试Git快照，不能将其快照身份冒称真实发布commit；新12项与四协议producer则使用真实ec95提交实物，证据清楚分开。
+
+实际只读核对（PYTHONPATH=.，私有脚本不提交）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/readback_ai_main_499.py .codex-logs/p4-ai-main-final
+```
+
+首次执行即exit0，p4-ai-main-readback.log验证JUnit25／零失败跳过、12种唯一配置／入口组合、恢复内790–795个实际src模块、同一原端口／制品身份；新归档大小3504437字节、SHA256为7fc79799d04ebd3bf548ba5746d003c20484c741783937179030a7673ce28169。旧§495（3501564字节／88e0406cf13bae19ced67fb777c04bfa340f98699958bc2f65fe0e5588835439）和固定SDK §496（3503069字节／9ac1d00edc645dbfcbee49f85dd255e3f842bba235b9d5f025b0113dccff49c9）字节不变；所有归档清单文件大小／SHA逐一验证，同摘要副本字节一致。四协议原评审版本／3负载／5总调用／50原生Token／4条完整原生消息对应，原settlement全部字段与时间经ControlledCaseSettlementReceipt codec及receipt hash确认，ACK／重复投递均同一回执；原PG全事实不变／pending0／无dead letter由测试实际断言，没有用导出文本代替真实PG断言。
+
+实际环境读回p4-ai-main-environment-readback.log：AI专用Job／artifact／HTTP索引表0／行0，up_execution_cli_独立数据库剩余0，本步脚本／原composition／归档消费者子进程剩余0，两个生产开关仍False。仅fixture自建数据库／配置表／UUID队列按原finally清理，未清共享业务数据或关闭用户应用。最后compileall src tests、pip check均通过；ruff／mypy沿本轮实际探测未安装，未声称lint／typecheck或全后端／前端通过。git diff --check、§499唯一／原历史前缀与围栏／暂存范围提交前核对。
+
+映射：v4 F／§14.1–14.2、E／§12.2 → §499 → 新真实恢复源码脚本与live矩阵测试、契约和白名单 → 首轮2绿／扩大25绿／三制品与原件codec／隔离清理审计 → **本步确切制品main／CLI装配及当前producer的原领取／ACK已验收；归档Runner负载、前端回执、完整E4仍未完成** → 本节与4个相关文件同一commit `【test】验证SDK制品真实装配与独立配置`，实际ID以Git／交付为准；无push／PR，v3用户草稿和私有证据不提交。下一步接显式索引回执的前端消费及归档Runner业务链，仍按小步TDD独立验收。
+
+整体继续active，不据此开放生产模式。无可靠ToolJob／Assessment的未知效果与全图恢复、自然短租约历史首因、原通用Worker首次超时与Docker间歇原因、AI冻结SLA／持续容量／系统吞吐、规划／子摘要／并发故障组合、真实供应商／正式目标、RedisSearch副本／一致备份与保留／排空、默认JMeter5.6.3独立兼容及逐模式完整E3／E4仍保留。justb4/jmeter:5.5继续保留，本步没有新镜像需求或拉删操作。整体仍粗估 **4–8周有效开发／验收**，环境、授权及供应商等待另计。
