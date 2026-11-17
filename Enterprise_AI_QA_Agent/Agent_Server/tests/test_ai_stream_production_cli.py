@@ -183,7 +183,7 @@ def returned_owner_diagnostics(directory, task_ids, binding_id):
 @pytest.mark.parametrize("transport",TRANSPORTS)
 @pytest.mark.parametrize("decision",["approved","denied"])
 async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport,
-        frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal"):
+        frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal",stage_duration_seconds=None):
     release_store,_,reference=committed_sdk_release
     phases=[]
     with _provider(transport,response_factory=production_replies(transport,decision,phases,sla_receipt_mode=sla_receipt_mode)) as (provider,sends):
@@ -213,7 +213,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
             workload=AIStreamLoadPlan.freeze(model_runtime=runtime,model_key=model.key,
                 request=ModelInvocationRequest(system_prompt="Return the reviewed workload fixture.",
                     messages=[{"role":"user","content":"reviewed input"}]),
-                stages=(AIStreamLoadStage(concurrency=1,requests=1),AIStreamLoadStage(concurrency=2,requests=2)),sla=frozen_sla)
+                stages=(AIStreamLoadStage(concurrency=1,requests=1),
+                    AIStreamLoadStage(concurrency=2,requests=2,duration_seconds=stage_duration_seconds)),sla=frozen_sla)
             processes.env=child_environment(settings)
             port=free_port()
             api_args=("-m","uvicorn","src.main:app","--host","127.0.0.1","--port",str(port))
@@ -318,7 +319,7 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                         job=dict(job)
                         cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",(binding["binding_id"],))
                         ledger=[FrameworkModelCallRecord.model_validate(r["record"]) for r in cur.fetchall()]
-                    assert job["status"]==("completed" if decision=="approved" else "denied")
+                    assert job["status"]==(("partial" if expected_formal_status=="blocked" else "completed") if decision=="approved" else "denied")
                     assert len(ledger)==(5 if decision=="approved" else 2) and all(r.phase=="completed" for r in ledger)
                     if decision=="approved":
                         assert max(r.intent.reserved_input_tokens for r in ledger)>100_000
@@ -326,11 +327,11 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                             assert job["output_payload"]["run_intent"]=="regression"
                             assert job["output_payload"]["metrics"]["ai_stream_load"]["sla"]==workload.sla.model_dump(mode="json")
                             assert job["output_payload"]["sla_result"]["scope"]=="ai_stream_stages"
-                            assert job["output_payload"]["sla_result"]["passed"] is (expected_status=="passed")
+                            assert job["output_payload"]["sla_result"]["passed"] is (True if expected_status=="passed" else None if expected_status=="blocked" else False)
                             verification,=checkpoint.assessment.verification_results
                             server_check,=[check for check in verification.metadata["checks"] if check["method"]=="server_sla"]
                             assert server_check["sla_result"]==job["output_payload"]["sla_result"]
-                            assert server_check["status"]==("passed" if expected_status=="passed" else "failed")
+                            assert server_check["status"]=={"passed":"passed","failed":"failed","blocked":"not_run"}[expected_status]
                     for call in ledger:
                         for ref in [call.request,*[o.response for o in call.response_observations],
                                 *[v for w in call.wire_observations for v in (w.request,w.response)]]:

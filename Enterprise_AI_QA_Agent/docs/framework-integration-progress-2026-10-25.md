@@ -21713,3 +21713,52 @@ main环境额外设置 `RUN_LIVE_AI_STREAM_PRODUCTION_CLI`、`RUN_LIVE_EXECUTION
 本节最终映射：v4 E／§12.1–12.2／§13 → §508 → 原Assessment与需求正文／关联共用AI投影读取、正式与main测试、合同 → 2真实红→2绿、256＋1skip（提取前）、104＋9skip（提取后）、正确标志需求11无skip、最终main各1及原件／资源审计 → **模型漏报或误报不再绕过固定AI SLA，当前受控本地生产链已验证；真实供应商、持续容量／系统吞吐、其它模式完整E3/E4、自然失租／冷启动首因及完整F仍未完成** → 相关文件本轮中文提交，commit以本节Git历史和交付输出为准，无push／PR。用户v3草稿与私有日志排除，不重写§507历史“待提交”文字（该实现已由f5c3684a8提交的事实在本节起点明确）。
 
 整体goal继续active。下一出口推进持续容量／系统吞吐及其冻结SLA质量门，再按依赖补规划／子摘要／并发故障组合、真实供应商／领域E3与部署E4。全项目余量仍粗估 **4–8周有效开发／验收**，外部环境、授权和供应商等待另计，不是日期承诺。
+
+## 509. v4 E／§12.2–13：有限持续阶段与原SDK测量窗口（2026-11-18）
+
+续接已提交 `6d6d2444b4c42b5196a3d2e738ea51215867843a`（§508），上一goal轮有生产修复、真实红绿／主入口／原件审计与提交，为progress。Git初查仍仅用户v3草稿和私有日志，无其它草稿需要覆盖；P0 messages排序与自然短租／冷启动首因继续分开保留。当前不是全系统完成，也不把§508单步当整体完成。
+
+依据位置→问题→采用：原`execute_ai_stream_load`的有限波次／不可变stage与合同§96→指定数量并发无法证明按时持续→在原stage增加可选duration_seconds、requests作为硬上限；原TestRun／Redis Worker的FIRST_COMPLETED与原SDK任务取消排空→整波慢请求会造成空闲位停派→仅显式持续阶段即时补位，固定数量阶段保留原波次；原Parser／Builder／history／server_sla→不能用未使用上限或单请求速率冒充工作缺失／容量→version3带完整stage_plan、原窗口／样本重算和唯一SLA裁决。课程《性能测试-AI专项篇》§4区分单请求和系统总输出吞吐、§8/9分并发阶段与稳定时间→本步记录受治理SDK批次窗口、持续时间／硬上限／退出原因，不采用课程样例阈值或长测时长作为本项目已验收基线。
+
+先补新行为红测 `duration-509-red` **4 failed、11 passed／8.62秒**：旧stage wire兼容通过；持续字段不存在、阶段执行函数不存在、version3读者拒绝为目标红。6个非法duration在该轮因extra字段被拒，不能算已证明数值校验；实现后重验才验证严格正有限语义。最小实现后四模块 `duration-509-green` **66 passed／8.14秒**，原SLA与§490真实测量故障变体均保留。
+
+本步将原有限波次移入同一`execute_ai_stream_stage`，由原Runner调用；没有新队列／领域Runner／恢复分支。持续阶段只在原并发位内启动，按冻结硬上限及时间截止停止新派发，收齐在途后取窗口；未知／不完整测量停止补位，原取消排空／semaphore释放不变。schema3保存完整stage计划与duration／termination_reason，旧无duration stage不序列化新字段，旧version1/2只接受原形状。Parser核对实际阶段／上限／时间／原样本，Builder在持续正常完成时不把未使用上限当缺测；服务端Assessment与inline history核对完整stage_plan，三种原报告工件沿原出口生成。新增stage结束原因进入原结构化日志。
+
+另补history负例：原输入冻结duration1000秒，测量却是自洽的旧有限请求报告；`duration-509-history-red` **1 failed、15 deselected／8.24秒**（DID NOT RAISE）。沿原inline分支核对完整冻结stage_plan后，新旧历史合同均回归，不新增外部读取或静默fallback。
+
+首轮真实SDK／本地PG／Redis／RustFS组 `duration-509-live` **116 passed／115.69秒**，failure／error／skip0：四协议1秒持续阶段实际即时补位、声明并发2、原账本／响应原件与样本数／Token相等；原审批handler两项分别正常到时pass和60秒目标提前耗尽2请求上限inconclusive，均经原Job／工件／history／终态重放，未重新调用SDK。该组也运行原有限负载、SLA、阶段报告、history与Assessment单元消费者。单位样本及已保存§490故障变体不冒称新供应商；1秒本地受控阶段不证明长时间稳定容量或全系统吞吐。后续增加真实持续取消、正式双owner／main入口与发行格式扩大验证，最终结果另补。
+
+映射：v4 E／§12.2／§13、C／取消与预算 → §509 → stage冻结／原Runner任务执行／version3读者／唯一报告与history／server_sla／新旧制品与相关测试 → 目标红→最小实现→实际66／116及后续结果 → 长时间稳定性、真实供应商／系统吞吐、其它模式E3/E4／完整F保留 → 本节相关文件中文commit待提交；用户v3与私有日志排除，无push／PR。
+
+扩大组 `duration-509-expanded` 在新正式duration样本出现 **1 failed、24 passed／80.35秒**，-x使其余发行／能力／消费者未执行，不能称整组通过。实际预期pass却blocked；只补只读诊断原件，单参数 `duration-509-formal-diagnostic` **1 failed／44.24秒**稳定复现。原ToolJob／Assessment显示样本3完整、错误率0，第二阶段窗口560.13ms超过目标1ms却被标记stopped/request_limit_reached，服务端正确阻塞；不是Assessment错误、缺usage或根预算拒绝。
+
+根因落在阶段容量状态机：`asyncio.wait` 可在没有请求完成时先唤醒，实现仅以next_index达到上限判耗尽，即使全部并发位仍在途也停止。当前Python3.11.18的`time.get_clock_info('monotonic')`实测GetTickCount64／0.015625秒；固定安装版标准库 `E:/MiniConda3/envs/Agent/Lib/asyncio/base_events.py:1904` 用time＋clock_resolution提前处理定时回调。确定性“首个wait返回空done、两个请求仍在途”红测 `duration-509-wakeup-red` **1 failed、18 deselected／7.44秒**，目标status同样stopped!=completed。修复为只有出现空闲位且已无可补请求才判cap耗尽，仍由perf_counter截止时间停止新派发，不增sleep补时、不变SLA／租约或放宽正式断言。随后统一阶段／真实SDK／正式双owner重验，结果另补。
+
+随后阶段／四协议SDK／真实取消／正式双owner组 `duration-509-formal-green` **28 passed／115.30秒**，failure／error／skip0；原红正式1ms目标能经原SLA pass，60秒目标提前耗尽上限保持blocked，原模型仅报告有限样本且声明passed，服务端独立判定，原messages／settlement／重复ACK保留。真实持续取消在两个原HTTP在途时取消，账本1completed／2unknown，原outcome=request_cancelled，无继续派发／任务遗留，原semaphore归还；不把取消unknown算成SLA失败或重发。
+
+发行扩大 `duration-509-consumers` **1 failed、2 passed／105.30秒**：两项固定旧归档清单／原测量与codec通过；第三项的producer_release固定当前已提交HEAD，而持续源码尚未提交，`require_installed_release`正确拒绝 Installed release source inventory differs from its archive。保留该真实未验事实，不改from_release／跳过preflight；当前源码main先用原独立快照机制，提交后再以确切提交补四协议归档领取／ACK。旧§496归档格式比较仅显式分离新增duration字段，原其余schema逐字段保持。
+
+又补“首次派发前已到时”明确反例，`duration-509-empty-red` **1 failed、19 deselected／6.82秒**，原实现空样本却completed；统一在原汇总结果非complete时标sample_unconfirmed，不增fallback或派发，目标阶段20项 **20 passed／7.64秒**。同时补旧有限投影缺工作负例，`duration-509-finite-red` **1 failed、20 deselected／9.99秒**：version3未用上限例外曾误影响旧有限Builder保护。将例外限制到version3，保持旧未启动检查，相关duration／SLA／stage report／Assessment／history最终 `duration-509-builder-final` **88 passed／11.55秒**。两项边界均是新行为的明确负例，不冒称线上供应商故障；原失败完整保留。
+
+剔除待提交后确切归档验证后，完整其它消费者 `duration-509-consumers-final` **191 passed／709.39秒**，failure／error／skip0：worker能力／四协议正式SLA／Assessment、history consumer／handler、原有限load／metrics／SLA／stage report、新duration机制／四协议真实SDK／双owner／取消。该组运行中随后只收窄Builder旧有限投影保护，最终Builder影响范围以随后88项为准，不将191冒称在最后一行变动后重跑；后续两项main使用收窄后的最终生产源。额外补version3无SLA仍probe／baseline，最终duration单模块 **22 passed／7.60秒**，无skip／warning。
+
+Python及工作目录沿§508新Agent环境。所有真实数据库组显式设置 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_RUSTFS_TESTS=1`、正式组 `RUN_LIVE_PLAN_RUN_CREATION=1`、`QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000`、`PYTHONIOENCODING=utf-8`，命令：
+
+```powershell
+& E:/MiniConda3/envs/Agent/python.exe -u -m pytest tests/test_ai_stream_duration.py tests/test_ai_stream_duration_live.py tests/test_ai_stream_load.py tests/test_ai_stream_sla.py tests/test_ai_stream_stage_report.py tests/test_ai_stream_history.py tests/test_ai_stream_sla_assessment.py -q -x -rs --tb=short
+& E:/MiniConda3/envs/Agent/python.exe -u -m pytest tests/test_ai_stream_duration.py tests/test_ai_stream_duration_live.py -q -x -rs --tb=short
+& E:/MiniConda3/envs/Agent/python.exe -u -m pytest tests/test_ai_stream_worker_capabilities.py tests/test_ai_stream_sla_formal.py tests/test_ai_stream_sla_assessment.py tests/test_ai_stream_history_consumer.py tests/test_ai_stream_load_tool.py tests/test_ai_stream_load.py tests/test_ai_stream_metrics.py tests/test_ai_stream_sla.py tests/test_ai_stream_stage_report.py tests/test_ai_stream_duration.py tests/test_ai_stream_duration_live.py -q -x -rs --tb=short
+& E:/MiniConda3/envs/Agent/python.exe -u -m pytest tests/test_ai_stream_duration.py tests/test_ai_stream_sla.py tests/test_ai_stream_stage_report.py tests/test_ai_stream_sla_assessment.py tests/test_ai_stream_history.py -q -x -rs --tb=short
+```
+
+各命令真实JUnit／stdout保存在私有 `.codex-logs/duration-509-*`，失败／中间／最终结果分文件保留。服务复用原bigdata-major／Memgraph，SDK与正式测试只启动fixture自有loopback HTTP；无Docker启停／pull／删除镜像，无付费／外部目标请求、依赖升级或生产开关。当前只读可用内存0.65GiB至约2GiB，串行主入口，未关闭用户应用或扩大lease／timeout；不据此定性自然短租首因。compileall和pip check通过，ruff／mypy未安装，不能称lint/typecheck通过；全量后端与长时间供应商负载未执行。
+
+### §509 当前源码 main／CLI／App 与原件审计（2026-11-18）
+
+串行 `run_duration_main_509.py` 对当前源码的 `test_ai_stream_duration_production_cli.py::test_duration_uses_original_main_cli_assessment_and_report_app[0.001-passed/60-blocked]` 各独立进程／basetemp／JUnit，源SHA前后核对、首非零即停。两项各 **1 passed**：0.001秒持续阶段完整生产流程 **341.91秒（脚本墙钟344.687秒）**；60秒持续阶段请求上限耗尽并保留blocked **311.93秒（脚本墙钟314.703秒）**。两项均覆盖公开API、评审／启用／RunItem、Agent v2独立CLI、原审批／PG／MySQL／Redis／RustFS、checkpoint13、完整人-AI-工具-AI messages、原Assessment／server_sla／settlement／重复ACK、报告历史和真实npm build／Chromium App。供应商仍为受控loopback；不称真实供应商或长时容量。
+
+第一项原测量阶段2实际窗口约785.10ms（Windows最小计时分辨率和收尾开销可超过0.001秒目标），termination=`duration_elapsed`，schema3，正式结果pass。第二项实际窗口约694.78ms，termination=`request_limit_reached`，正式结果blocked／inconclusive，未以模型回执或未使用时长上限绕过。两项各5正式root调用／50 Token／4 messages；原服务端检查、模型回执和App page-errors／HTTP错误随原测试核对。
+
+`readback_duration_509.py` 经正确 `PYTHONPATH` 入口 exit0：核对两份原测量RustFS字节size／SHA、PG导出／唯一Parser-Builder-history重算、完整stage_plan／duration／termination、原SLA检查、messages／settlement codec、归档zip逐文件hash与恢复src、App回执；本轮42个对象候选已由原fixture清理，实际剩余0。归档源是两个独立当前源码快照（revision／archive因工作树读取时点不同而不同），不把快照ID当用户仓库提交；生产文件SHA与两项测试前后保持。独立归档worker兼容组在提交前曾拒绝当前未提交源码清单，证据 `duration-509-consumers` 1 failed／2 passed保留；提交后需用确切commit重验该归档领取／ACK出口。
+
+本节映射：v4 E／§12.2–13、C取消／预算 → §509 → version3 stage_plan／持续执行／唯一报告／history／server_sla／正式与main消费者 → 红测（4 failures、wakeup、empty、旧Builder）→最小修复→20／22／28／88／116／191及main各1、readback exit0 → **受控本地有限持续阶段和全正式链已验证；真实供应商、长时间稳定性／系统吞吐、其它模式E3/E4与完整F仍未完成** → 本轮相关代码／测试／合同／记录待提交，v3草稿／私有日志排除，无push／PR。

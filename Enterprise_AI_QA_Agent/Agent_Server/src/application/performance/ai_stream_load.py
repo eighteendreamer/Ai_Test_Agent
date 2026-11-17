@@ -17,6 +17,8 @@ class AIStreamLoadStage(BaseModel):
 
     concurrency: StrictInt = Field(ge=1)
     requests: StrictInt = Field(ge=1)
+    duration_seconds: float | None = Field(default=None, strict=True, gt=0, allow_inf_nan=False,
+        exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_capacity(self):

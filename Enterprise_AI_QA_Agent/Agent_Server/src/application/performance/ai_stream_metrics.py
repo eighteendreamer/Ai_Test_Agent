@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
 
 from .ai_stream_sla import AIStreamSLA
+from .ai_stream_load import AIStreamLoadStage
 
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,9 @@ class _LoadStage(BaseModel):
     status: Literal["completed", "stopped"]
     observation_window_ms: PositiveNumber
     ai_stream: dict
+    duration_seconds: PositiveNumber | None = Field(default=None, exclude_if=lambda value: value is None)
+    termination_reason: Literal["duration_elapsed", "request_limit_reached", "sample_unconfirmed"] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
 
 class _Load(BaseModel):
@@ -92,6 +96,7 @@ class _Load(BaseModel):
     stages: list[_LoadStage] = Field(min_length=1)
     case_source: _CaseSource | None = None
     sla: AIStreamSLA | None = Field(default=None, exclude_if=lambda value: value is None)
+    stage_plan: list[AIStreamLoadStage] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def summarize_ai_stream_load(value, batch_value):
@@ -106,9 +111,17 @@ def summarize_ai_stream_load(value, batch_value):
         load, batch = _Load.model_validate(value), _Batch.model_validate(batch_value)
         operation = f"ai-stream:{load.workload_id}"
         reason = "version"
-        if (batch.schema_version != 1 or load.schema_version not in {1, 2}
-                or (load.schema_version == 2) != (load.sla is not None)):
+        if (batch.schema_version != 1 or load.schema_version not in {1, 2, 3}
+                or load.schema_version == 1 and load.sla is not None
+                or load.schema_version == 2 and load.sla is None
+                or (load.schema_version == 3) != (load.stage_plan is not None)):
             raise ValueError("Unsupported AI stream load measurement version")
+        if load.stage_plan is not None:
+            if (not any(stage.duration_seconds is not None for stage in load.stage_plan)
+                    or len(load.stages) > len(load.stage_plan)
+                    or sum(stage.requests for stage in load.stage_plan) != load.planned_sample_count
+                    or load.status == "completed" and len(load.stages) != len(load.stage_plan)):
+                raise ValueError("Duration stage plan differs from the original load")
         reason = "sample_identity_or_count"
         if (load.attempted_sample_count != len(batch.samples) or load.attempted_sample_count > load.planned_sample_count
                 or len({sample.sample_id for sample in batch.samples}) != len(batch.samples)):
@@ -119,6 +132,13 @@ def summarize_ai_stream_load(value, batch_value):
             if ((index == 0 and stage.concurrency != 1) or stage.concurrency <= previous
                     or stage.planned_requests < stage.concurrency or stage.attempted_requests > stage.planned_requests):
                 raise ValueError("AI stream stage capacity disagrees")
+            if load.stage_plan is not None:
+                plan = load.stage_plan[index]
+                if (stage.concurrency, stage.planned_requests, stage.duration_seconds) != (
+                        plan.concurrency, plan.requests, plan.duration_seconds):
+                    raise ValueError("AI stream measured stage differs from its frozen plan")
+            elif stage.duration_seconds is not None or stage.termination_reason is not None:
+                raise ValueError("AI stream duration requires its versioned frozen stage plan")
             selected = batch.samples[offset:offset + stage.attempted_requests]
             reason = "stage_summary"
             summary = summarize_ai_stream_batch({"schema_version": 1, "observation_window_ms": stage.observation_window_ms,
@@ -130,8 +150,18 @@ def summarize_ai_stream_load(value, batch_value):
             # Only the original sample-derived, typed summary is projected.
             stage.ai_stream = summary
             reason = "stage_completion"
+            if stage.duration_seconds is not None:
+                if (stage.termination_reason is None
+                        or stage.status == "completed" and (stage.termination_reason != "duration_elapsed"
+                            or stage.observation_window_ms < stage.duration_seconds * 1000)
+                        or stage.status == "stopped" and stage.termination_reason == "duration_elapsed"
+                        or stage.termination_reason == "request_limit_reached" and stage.attempted_requests != stage.planned_requests
+                        or stage.termination_reason == "sample_unconfirmed" and summary["status"] == "complete"):
+                    raise ValueError("AI stream duration completion is unconfirmed")
+            elif stage.termination_reason is not None:
+                raise ValueError("Finite AI stream wave cannot claim a duration outcome")
             if stage.status == "completed" and (summary["status"] != "complete"
-                    or stage.attempted_requests != stage.planned_requests):
+                    or stage.duration_seconds is None and stage.attempted_requests != stage.planned_requests):
                 raise ValueError("AI stream completed stage is incomplete")
             if stage.status == "stopped" and index != len(load.stages) - 1:
                 raise ValueError("AI stream load continued after stopping")
@@ -140,7 +170,7 @@ def summarize_ai_stream_load(value, batch_value):
         reason = "load_completion"
         if offset != load.attempted_sample_count or sum(s.planned_requests for s in load.stages) > load.planned_sample_count:
             raise ValueError("AI stream load stages disagree with its total")
-        if load.status == "completed" and (offset != load.planned_sample_count
+        if load.status == "completed" and (load.stage_plan is None and offset != load.planned_sample_count
                 or any(s.status != "completed" for s in load.stages)):
             raise ValueError("AI stream completed load has unattempted work")
         result = load.model_dump(mode="json", exclude_none=True)

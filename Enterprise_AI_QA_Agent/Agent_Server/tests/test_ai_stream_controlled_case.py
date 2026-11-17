@@ -217,12 +217,16 @@ live = pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1" or
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settlement(formal_harness, tmp_path, transport, decision,
         after_approved=None, before_approval_claim=None, release_capabilities=None, frozen_sla=None, expected_report_verdict=None,
-        sla_receipt_mode="literal"):
+        sla_receipt_mode="literal", stage_duration_seconds=None):
     arguments, receipt = {}, {"schema_version": 1, "steps": []}
     response_target = []
     with _provider(transport, response_factory=lambda body: response_target[0](body)) as (url, sends):
         configuration = _config(transport, url)
         frozen = workload(formal_harness, configuration, sla=frozen_sla)
+        if stage_duration_seconds is not None:
+            from src.application.performance.ai_stream_load import AIStreamLoadStage
+            frozen = frozen.model_copy(update={"stages": (frozen.stages[0],
+                AIStreamLoadStage(concurrency=2, requests=2, duration_seconds=stage_duration_seconds))})
         arguments.update(ai_stream_load_ref={"schema_version": 1, "workload_id": str(frozen.workload_id),
             "plan_sha256": frozen.fingerprint}, _case_action={"item_key": "target"})
         # Capture the now-fixed arguments before any real graph call.
@@ -298,7 +302,14 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                     assert result.result_asset and result.conversation_response and result.assessment_asset and result.settlement_receipt
                     saved = await formal.store.get_run(s.item.run_id)
                     item = next(row for row in saved.items if row.id == s.item.id)
-                    status = ("failed" if expected_report_verdict == "fail" else "passed") if decision == "approved" else "blocked"
+                    if stage_duration_seconds is not None:
+                        actual_job = await h.jobs.get_job(job.id)
+                        (tmp_path / "formal-duration-assessment-original.json").write_text(json.dumps({
+                            "status": item.status, "output": {key: actual_job.output_payload.get(key) for key in (
+                                "status", "verdict", "execution_status", "raw_metrics", "metrics", "sla_result")},
+                            "verification_results": [v.model_dump(mode="json") for v in result.assessment_asset.verification_results],
+                            "receipt": result.assessment_asset.completion.actual["receipt"]}, indent=2), encoding="utf-8")
+                    status = {"fail": "failed", "inconclusive": "blocked"}.get(expected_report_verdict, "passed") if decision == "approved" else "blocked"
                     assert item.status == status and item.result_id == result.settlement_receipt.result_id
                     assert len(saved.results) == 1 and saved.results[0].attempt_id == s.attempt.id
                     job = await h.jobs.get_job(job.id)
@@ -308,8 +319,8 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                         verification, = result.assessment_asset.verification_results
                         server_check, = [check for check in verification.metadata["checks"] if check["method"] == "server_sla"]
                         assert server_check["sla_result"] == job.output_payload["sla_result"]
-                        assert server_check["status"] == ("passed" if expected_report_verdict == "pass" else "failed")
-                    assert job.status.value == ("completed" if decision == "approved" else "denied")
+                        assert server_check["status"] == {"pass": "passed", "fail": "failed", "inconclusive": "not_run"}[expected_report_verdict]
+                    assert job.status.value == (("partial" if expected_report_verdict == "inconclusive" else "completed") if decision == "approved" else "denied")
                     assert len(graph_calls) == 2 and len(loads) == (3 if decision == "approved" else 0)
                     ledger = await s.calls.snapshot(s.binding)
                     assert ledger.reserved_calls == len(sends) == (5 if decision == "approved" else 2)

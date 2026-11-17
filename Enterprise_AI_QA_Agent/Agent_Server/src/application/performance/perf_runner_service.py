@@ -143,7 +143,7 @@ class PerfRunnerService:
         from src.runtime.execution_context import current_framework_owner
         from src.schemas.model_config import ModelInvocationRequest
         from .ai_stream_load import AIStreamLoadPlan, AIStreamLoadResult
-        from .ai_stream_metrics import summarize_ai_stream_batch
+        from .ai_stream_stage import execute_ai_stream_stage
 
         owner = current_framework_owner()
         if owner is None:
@@ -190,34 +190,16 @@ class PerfRunnerService:
             status = "completed"
             try:
                 for stage_index, stage in enumerate(plan.stages):
-                    stage_started = perf_counter()
-                    stage_samples = []
-                    for offset in range(0, stage.requests, stage.concurrency):
-                        tasks = [asyncio.create_task(sample(stage_index, index),
-                            name=f"ai-stream-load:{plan.workload_id}:{stage_index}:{index}")
-                            for index in range(offset, min(stage.requests, offset + stage.concurrency))]
-                        try:
-                            wave = await asyncio.gather(*tasks)
-                        finally:
-                            # Cancellation is propagated after all original SDK
-                            # tasks finish their unknown/evidence settlement.
-                            for task in tasks:
-                                if not task.done():
-                                    task.cancel()
-                            await asyncio.gather(*tasks, return_exceptions=True)
-                        samples.extend(wave)
-                        stage_samples.extend(wave)
-                        measured = summarize_ai_stream_batch({"schema_version": 1,
-                            "observation_window_ms": (perf_counter() - stage_started) * 1000,
-                            "samples": stage_samples})
-                        if measured["status"] != "complete":
-                            status = "stopped"
-                            break
-                    stages.append({"concurrency": stage.concurrency, "planned_requests": stage.requests,
-                        "attempted_requests": len(stage_samples), "status": status,
-                        "observation_window_ms": measured["observation_window_ms"], "ai_stream": measured})
+                    async def invoke(index):
+                        return await sample(stage_index, index)
+                    stage_samples, measured = await execute_ai_stream_stage(stage, invoke,
+                        task_prefix=f"ai-stream-load:{plan.workload_id}:{stage_index}")
+                    samples.extend(stage_samples)
+                    stages.append(measured)
+                    status = measured["status"]
                     LOGGER.info("performance_ai_stream_stage_finished", extra={
                         "binding_id": owner.binding.binding_id, "request_count": len(stage_samples), "status": status,
+                        "recovery_reason": measured.get("termination_reason"),
                         "operation_id": f"ai-stream:{plan.workload_id}:{stage_index}"})
                     if status == "stopped":
                         break
@@ -236,6 +218,9 @@ class PerfRunnerService:
                 "attempted_sample_count": len(samples), "stages": stages}})
         if plan.sla is not None:
             raw.raw_data["ai_stream_load_v1"].update(schema_version=2, sla=plan.sla.model_dump(mode="json"))
+        if any(stage.duration_seconds is not None for stage in plan.stages):
+            raw.raw_data["ai_stream_load_v1"].update(schema_version=3,
+                stage_plan=[stage.model_dump(mode="json") for stage in plan.stages])
         return AIStreamLoadResult(status=status, raw_metrics=raw)
 
     def detect_backend(self, engine_key: str = "k6") -> str:

@@ -108,7 +108,7 @@ class PerfReportBuilder:
                     missing.append(key)
                 elif (actual < threshold if direction == "lower" else actual > threshold):
                     violations.append(SLAViolation(metric=key, actual=actual, threshold=threshold))
-        if load["unattempted_sample_count"] or load["status"] != "completed":
+        if load["status"] != "completed" or load["unattempted_sample_count"] and load.get("schema_version") != 3:
             missing.append("ai_stream.unattempted_or_stopped_work")
         result = SLAResult(scope="ai_stream_stages", passed=False if violations else None if missing else True,
             violations=violations, missing_metrics=missing)
@@ -357,6 +357,9 @@ class PerfReportBuilder:
             for index, stage in enumerate(load["stages"], 1):
                 lines.extend([f"### 阶段 {index}（并发 {stage['concurrency']}）", "",
                     f"- 状态: {stage['status']}；计划／已尝试: {stage['planned_requests']} / {stage['attempted_requests']}"])
+                if stage.get("duration_seconds") is not None:
+                    lines.append(f"- 持续时间: {stage['duration_seconds']} 秒；请求上限: {stage['planned_requests']}；"
+                        f"结束原因: {stage['termination_reason']}；未使用的上限不算缺失工作")
                 lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(stage["ai_stream"], load.get("sla")))
                 lines.append("")
 
@@ -476,6 +479,9 @@ class PerfReportBuilder:
                 lines.append(f"<h3>阶段 {index}（并发 {stage['concurrency']}）</h3>"
                     f"<p>状态: {escape(stage['status'])}；计划／已尝试: {stage['planned_requests']} / {stage['attempted_requests']}</p>"
                     "<table><tr><th>指标</th><th>值</th></tr>")
+                if stage.get("duration_seconds") is not None:
+                    lines.append(f"<tr><td>持续时间／请求上限</td><td>{stage['duration_seconds']} 秒 / {stage['planned_requests']}；"
+                        f"{escape(stage['termination_reason'])}；未使用的上限不算缺失工作</td></tr>")
                 for label, value in self._ai_stream_rows(stage["ai_stream"], load.get("sla")):
                     lines.append(f"<tr><td>{escape(label)}</td><td>{escape(str(value))}</td></tr>")
                 lines.append("</table>")

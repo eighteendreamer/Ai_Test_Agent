@@ -335,3 +335,13 @@ SLA schema_version=1要求显式`min_samples_per_stage>=1`及至少一个阈值�
 原本显式声明的业务检查仍逐项评估；服务端 SLA 通过不代替其它业务断言。没有新增 Runner、恢复分支、发行格式、公共 DTO 或默认启用权限。实际红绿、当前源码 main／CLI 与剩余环境出口以实施记录 §508 为准。
 
 需求正文候选保留 `server_sla` 原检查及其三态、原工具 observations；显式需求关联核对固定版本的 SLA 快照，并沿同一测量投影器重算实际 Job，原检查必须完整相等。未执行／缺测检查不能据以确认需求通过。旧 deterministic/model 核验、固定结果哈希与客户端只提交引用的契约保持。
+
+## 有限持续阶段（§509）
+
+`AIStreamLoadStage.duration_seconds` 为可选、严格正有限数；缺省不序列化，旧冻结方案字节形状和指纹保持。设置后 `requests` 是该阶段可启动的请求上限；原 Runner 在声明的并发位内即时补充已完成请求，不等待整波最慢请求。持续时间进入原方案指纹、评审版本与审批引用；它不增加根调用／Token预算或改变 owner、截止、未知请求与取消权限。
+
+持续阶段仅在到时停止新派发并收齐原在途结果后可 completed；提前耗尽请求上限为 stopped/request_limit_reached，不靠等待补足时长假装完成。不可确认样本立即停止补位，保留其它已启动样本，结束为 sample_unconfirmed；显式取消继续传播并排空所有原 SDK 结算，原 unknown 不能重发。观测窗口包括本次全部原 SDK／治理／证据和收尾耗时，完成输出吞吐仍是有效完成 Token 除以该窗口，不是服务端生成速率或所有模型的系统容量。
+
+只要方案含持续阶段，原 `ai_stream_load_v1` 容器的内部测量使用 schema_version=3，保存完整 `stage_plan`；SLA仍可选。阶段另外保存 `duration_seconds` 和 `termination_reason`。Parser核对冻结阶段、数量上限、持续时间／结束原因／状态及原样本重算结果；未持续到时间的阶段不能 completed，缺阶段不能 pass。未启动计数仍是上限减已尝试；已完成持续阶段的未使用上限不算缺失工作，stopped／缺测仍沿原SLA三态处理。Markdown／HTML显式展示持续时间、请求上限和结束原因。
+
+正常执行、正式 server_sla 与 history共用这些原解析／裁决规则；inline history及正式Assessment还核对原完整stage快照，不能将持续方案降为有限请求报告。新格式进入原发行清单和源制品身份，旧无持续阶段的version1/2与固定归档保持原契约；当前读者可读新旧格式，不代表旧制品能执行或理解version3。短时本地受控供应商验证不等于长时间稳定性、真实供应商极限或完整系统吞吐验收，实际通过范围以实施记录§509为准。

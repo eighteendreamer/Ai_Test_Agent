@@ -194,6 +194,7 @@ async def test_exact_sdk_archive_preserves_bytes_formats_defaults_and_original_m
                     "load_plan", "load_reference", "history_index_result")}
                 legacy["load_plan"]["properties"].pop("sla")
                 legacy["load_plan"]["$defs"].pop("AIStreamSLA")
+                legacy["load_plan"]["$defs"]["AIStreamLoadStage"]["properties"].pop("duration_seconds")
                 assert formats["ai_stream_performance_materials"] == legacy
                 assert "sla" in current["load_measurement"]["properties"]
                 assert "scope" in current["sla_result"]["properties"]

@@ -67,6 +67,9 @@ def prepare_ai_stream_history(job, measurement: bytes, *, project_id: str):
             workload_id, fingerprint = str(plan.workload_id), plan.fingerprint
             if (plan.sla.model_dump(mode="json") if plan.sla is not None else None) != load.get("sla"):
                 raise ValueError("History SLA differs from the original inline workload")
+            if load.get("stage_plan") != ([stage.model_dump(mode="json") for stage in plan.stages]
+                    if any(stage.duration_seconds is not None for stage in plan.stages) else None):
+                raise ValueError("History stages differ from the original inline workload")
         if workload_id != load["workload_id"] or fingerprint != load["plan_sha256"]:
             raise ValueError("History measurement differs from the frozen workload")
         source = {"schema_version": 1, "tool_job_id": job.id, "session_id": job.session_id,
