@@ -111,7 +111,7 @@ COMPATIBILITY_RUNNER_OUTPUT_SCHEMA = {
 
 
 class ToolRegistry:
-    def __init__(self) -> None:
+    def __init__(self, *, ai_stream_load_enabled: bool = False) -> None:
         api_task_schema = ApiTestTask.model_json_schema()
         api_task_definitions = api_task_schema.pop("$defs", {})
         self._tools: dict[str, ToolModule] = {
@@ -2176,6 +2176,12 @@ class ToolRegistry:
         }
         self._apply_exposure_metadata()
         self._dynamic_tools: dict[str, ToolModule] = {}
+        if ai_stream_load_enabled:
+            from src.application.performance.ai_stream_load import AIStreamLoadReference
+
+            # Only the reviewed reference is model-visible. The original fixed
+            # case source resolves its full plan inside the governed Runner.
+            self._tools["performance-test-runner"].descriptor.input_schema["properties"]["ai_stream_load_ref"] = AIStreamLoadReference.model_json_schema()
 
     def _apply_exposure_metadata(self) -> None:
         workflow_entries = {

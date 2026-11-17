@@ -21123,3 +21123,48 @@ python .codex-logs/readback_ai_release_497.py .codex-logs/p4-ai-release-current 
 映射：v4 F／§14.1、E／§12.2 → §497 → 原正式fixture可选制品身份透传、新两历史源码库存／实际producer选择／独立进程原领取与ACK测试、合同和白名单 → 库存直接绿1、夹具能力声明错误红1、扩大95绿、最后3绿／类型化原件与归档审计／静态检查 → **本步SDK制品实物／独立延迟领取与原终态读取已验收；生产装配与完整E4仍未完成** → 本节与其余4个相关文件同一commit `【test】验证SDK制品恢复与审批领取兼容`，实际ID以Git／交付为准。
 
 完整goal继续active。下一出口在这些制品和能力规则基础上做默认关闭、可审查的显式生产装配与对外索引保存状态消费；先验证当前已提交producer（届时HEAD前移）的独立归档，再接原main／CLI与报告链，不擅自开启路由或付费调用。无可靠ToolJob／Assessment时的效果查询与完整图恢复、AI冻结SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0历史自然短租约首因／owner拒绝日志独立归因、§496通用Worker15秒超时首因及Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3／E4均保留。整体仍粗估 **4–8周有效开发／验收**，环境与授权等待另计，不是日期承诺。
+
+## 498. E／v4 §12.2、F／§14.2：默认关闭的SDK装配与鉴权报告索引动作（2026-11-17）
+
+续接基线47a39821e8fcd7aa16adbbe6f099918118867009（§497）。核对§52／53／54及最新记录、Git状态与未提交草稿；§54 messages Delta顺序根因修复沿用，历史自然短租约与§496首次15秒超时仍保留未证明的首因，不混为本步已修复。v3用户草稿和私有.codex-logs不覆盖、不纳入提交。本步在原ToolRuntime／PerfRunner、根模型策略／ToolJobs／对象端口、ReportService／PerfMetricsStore与制品预检内补显式装配，非新增调度层、恢复分支或自动索引器。
+
+### 依据、红测与实现
+
+参考位置→问题→采用方式：§495原ReportService.index_ai_stream_history→可靠原件已可索引但外部尚不能显式确认→API复用同一消费者／原来源与项目检查；§496能力规则及原controlled_case_execution配置／CLI→格式可读不等于具备SDK执行端口→单独默认关闭的SDK开关、主生命周期共享原模型／ToolJobs／RustFS，沿原能力规则声明；v4 §14.2→停止新接入不能顺带阻断原执行或派生补偿→执行与历史写入各自独立。未引入其他项目版本行为、新依赖、模型后门或替代投影器。
+
+先写test_ai_stream_configuration.py：`p4-ai-configuration-red`实际 **21 failed、6 passed／19.60秒**，新配置、能力启用、工厂、registry schema、HTTP动作缺失；六个既有前提／关闭／来源阴性通过不证明新行为完成。其中CLI红测含缺少新字段导致无法模拟配置变化，是新契约红测，不冒称历史生产故障。再以原正式SDK审批链补test_ai_stream_configuration_live.py：`p4-ai-configuration-live-red`的OpenAI Chat样本 **1 failed／50.92秒**；真实SDK原负载与结算已完成，鉴权POST在受控丢确认窗口返回404而非200，确认缺少公开显式动作。原失败日志／JUnit保留，不覆写或削弱断言。
+
+实现：
+
+- DeepAgentsConfig增加ai_stream_load_enabled／ai_stream_history_enabled，均false。前者要求原正式执行完整前提；后者要求制品但可在图／checkpoint／治理／执行／新受理全部关闭时保留。
+- FrameworkWorkerCapabilities与CLI在原制品验证／捕获配置后应用同一显式SDK规则；原普通正式开关不自动授予SDK。PerfRunnerService工厂要求实际能力、根策略、Jobs与可用对象端口，关闭时不构造。main在原根策略安装之后向原ToolRuntime注入该Runner，复用共享端口。
+- AppContainer原registry仅在显式SDK开关下增加短ai_stream_load_ref schema，完整计划继续读取已评审冻结用例；默认及普通HTTP描述精确保持。原ReportService工厂按独立历史开关装配原仓库／对象，制品预检不降级。
+- 原reports路由增加POST `/api/v1/reports/sessions/{session_id}/jobs/{tool_job_id}/ai-stream-history`。原API鉴权不变，关闭时404且不读来源，来源Session／Job不匹配404；仓库未确认沿原failed／retryable，明确True才saved。无调用者传入测量／project／替代计划。GET保持只读，原Job／报告／工件及metrics_persistence保持原值。
+
+`p4-ai-configuration-first`配置单元组实际 **27 passed／20.50秒**。该组制品验证、部分模型／仓库以及CLI生命周期／队列明确为E0替身；AppContainer provider真实但未初始化外部服务，不冒称实际main。live组使用原真实官方SDK／图／PG／Redis／RustFS正式审批链，其原件与真实PerfMetricsStore显式注入带原鉴权中间件的小ASGI app；不是完整main／CLI部署或真实供应商。后续扩大与原件审计结果在下文追加。
+
+### 扩大验证命令与边界
+
+工作目录Agent_Server，解释器E:/MiniConda3/envs/Agent/python.exe。RUN_LIVE_POSTGRES_TESTS、RUN_LIVE_REDIS_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_PLAN_RUN_CREATION为1；QA_ISOLATED_RUNTIME_REDIS_URL与DATABASE__REDIS_URL为redis://127.0.0.1:6379/2；QA_LIVE_RUSTFS_ENDPOINT为127.0.0.1:9000；PYTHONIOENCODING=utf-8。只复用既有服务，未启停Docker或用户应用、未拉删镜像、未提高租约或访问外部业务目标。主机可用内存曾只读采样0.52GiB；不据此推定历史失租首因，也不把本次耗时当容量基线。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_configuration.py tests/test_ai_stream_configuration_live.py tests/test_controlled_case_execution_configuration.py tests/test_framework_release_startup.py tests/test_report_service.py tests/test_ai_stream_history_consumer.py tests/test_ai_stream_history_consumer_live.py tests/test_ai_stream_worker_capabilities.py tests/test_api_authentication.py tests/test_lifespan_resource_cleanup.py tests/test_tool_registry_lazy_catalog.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-configuration-final --junitxml=.codex-logs/p4-ai-configuration-final.xml *> .codex-logs/p4-ai-configuration-final.log
+```
+
+当前仅扩展默认关闭装配与显式索引契约，真实配置main／CLI及当前已提交producer的新归档分支须单独验收；前端动作／独立保存回执尚未实现。签名原报告的not_configured不是当前索引状态，不为界面方便改写原件。真实供应商、AI冻结SLA／持续容量／系统吞吐、完整恢复故障组合与F逐模式E4未完成；完整goal继续active。
+
+### 最终结果、原件核对与交付映射
+
+上述扩大组实际 **132 passed、1 skipped／629.82秒**，JUnit共133、failure／error0；唯一skip是原MySQL生命周期池测试缺RUN_LIVE_MYSQL_TESTS=1，未静默当通过。随后设置该opt-in实际补跑：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest 'tests/test_lifespan_resource_cleanup.py::test_lifespan_disposes_only_last_owners_sql_pool[mysql]' -q -rs --tb=short --junitxml=.codex-logs/p4-ai-configuration-mysql.xml *> .codex-logs/p4-ai-configuration-mysql.log
+```
+
+补跑 **1 passed／16.09秒**，无skip；原扩大结果的skip仍保留，组合覆盖133个不同用例，不改称一次133全绿。分模块：配置27、配置live4、原正式配置17、制品startup23、报告11、原显式消费18／live4、Worker能力16、鉴权2、生命周期9（其中MySQL另跑）、registry2。没有deselect或pytest warning；初次27绿与本次27重叠，不累加独立覆盖数。
+
+只读原件核对日志p4-ai-configuration-readback.log：去重pytest current别名后正好四协议，每份401／404／404、丢确认failed／retryable、重建服务后两个并发saved／非retryable、同一原ToolJob索引行1；原报告metrics_persistence仍not_configured、原评审版本不同于新版本、4条原生消息、3次负载／5次总模型HTTP／50原生Token一致。本步确实消费真实官方SDK正式审批结果及PG／RustFS原件；外部HTTP供应商响应仍为loopback受控回复，ASGI动作仍显式注入端口，不冒称完整生产生命周期或正式目标性能基线。
+
+PG只读审计首稿p4-ai-configuration-tables.log失败于未参数化LIKE中的百分号与psycopg占位解析冲突；没有数据变更。改为既有参数绑定LIKE ANY后独立日志p4-ai-configuration-tables-verified.log实际exit0，匹配AI专用Job／artifact／本步临时索引表均0（表已按fixture清理），总行0。实际get_settings读回两个新开关均False。compileall src tests、pip check通过，No broken requirements found；ruff／mypy实际探测False，未装、不声称lint／typecheck通过。git diff --check及暂存范围提交前再核对，无依赖、镜像或生产配置改动。
+
+映射：v4 E／§12.2、F／§14.2 → §498 → 九个原生产模块、新配置／鉴权live测试、契约及白名单 → 新契约21红／6既有绿、真实原链404红、配置27绿、扩大132绿／1skip及MySQL补绿1、四协议原件／清理审计 → **本步默认关闭装配与显式HTTP索引动作完成；真正配置main／CLI、当前HEAD归档新producer分支、前端回执及完整E4仍待验收** → 14个相关文件同一commit `【feat】显式装配SDK负载与原报告索引动作`，实际ID以Git／交付为准。v3及私有日志不提交、不push／PR。全系统仍未完成，下一步使用实际提交制品验证真实main／CLI两种入口与独立执行／历史配置；整体粗估仍为4–8周有效开发／验收，环境与授权等待另计。

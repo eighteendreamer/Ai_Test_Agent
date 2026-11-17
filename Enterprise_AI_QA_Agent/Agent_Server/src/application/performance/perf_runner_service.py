@@ -57,12 +57,30 @@ class PerfRunnerService:
         self._models = model_runtime_service
         self._jobs = tool_job_service
 
+    @classmethod
+    def from_ai_stream_configuration(cls, settings, *, model_runtime_service, tool_job_service,
+            artifact_storage_service, framework_capabilities):
+        """Compose the existing domain port only after the lifespan preflight."""
+        if not settings.deep_agents.ai_stream_load_enabled:
+            return None
+        if (framework_capabilities is None or not framework_capabilities.ai_stream_load_available
+                or framework_capabilities.release_reference is None
+                or artifact_storage_service is None or not artifact_storage_service.enabled
+                or tool_job_service is None or model_runtime_service is None
+                or model_runtime_service._framework_model_call_policy is None):
+            LOGGER.error("performance_ai_stream_composition_rejected", extra={"recovery_reason":"required_sdk_port_unavailable"})
+            raise ValueError("Configured SDK load requires verified capability, model policy, ToolJobs and RustFS")
+        LOGGER.info("performance_ai_stream_runner_configured", extra={
+            "framework_release_revision":framework_capabilities.release_reference.source_revision})
+        return cls(settings, model_runtime_service=model_runtime_service, tool_job_service=tool_job_service,
+            artifact_storage_service=artifact_storage_service)
+
     async def handle_ai_stream_load(self, arguments, context):
         """Internal handler under the original governed ToolRuntime boundary.
 
         Approval, atomic claim, returned-output observation, artifact delivery
         and terminal replay remain owned by the original ToolJob lifecycle.
-        This method is deliberately absent from production handler assembly.
+        Production assembly requires its separate explicit SDK execution profile.
         """
         from src.application.runtime.case_action_binding import business_arguments
         from src.modes.performance_testing_mode.result_parser import PerfResultParser

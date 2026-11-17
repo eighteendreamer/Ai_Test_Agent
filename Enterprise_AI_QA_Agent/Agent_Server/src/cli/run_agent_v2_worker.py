@@ -32,6 +32,7 @@ async def _run(*, once: bool, worker_id: str, release_store: Path | None = None,
             json.loads(release_reference.read_text(encoding="utf-8-sig")), deepagents_available=available)
         capabilities = capabilities.with_controlled_case_execution(enabled=configuration.controlled_case_execution_enabled,
             governed_tools_enabled=configuration.governed_tools_enabled)
+        capabilities = capabilities.with_ai_stream_load(enabled=configuration.ai_stream_load_enabled)
     async with app.router.lifespan_context(app):
         dispatcher = getattr(app.state, "agent_task_dispatcher", None)
         if dispatcher is None:

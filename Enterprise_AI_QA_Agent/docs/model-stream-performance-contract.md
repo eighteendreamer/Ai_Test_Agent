@@ -241,3 +241,18 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 真实正式链在首次冻结binding前写入已验证的当前已提交生产者制品引用与其实际lock摘要，本轮实际HEAD为§496；后续不修改原绑定／输入。固定§495／§496库存样本保持独立，未来HEAD前移时为实际生产者另建不可变制品，避免把新代码误称旧版或覆盖历史样本。四协议的正式图／SDK／RustFS链在当前工作区执行，其src经from_release确认等于生产者归档；领取／ACK子进程从旧版及生产者恢复目录启动，复用原RedisTaskWorker及原审批continuation／settlement reader。旧制品对新绑定因framework_release_artifact_unavailable延迟领取，新制品无SDK执行端口则因framework_ai_stream_load_unavailable延迟；同一消息／retry_count=0／pending1与PG完整事实保持，无新物理Attempt或dead letter。原显式SDK端口完成后，新制品关闭全部创建／执行能力只读ACK同一投递，重复投递回执相同、PG不写、无新图／SDK调用。
 
 这些是实际源码归档／恢复、同解释器依赖环境、独立进程与真实PG／Redis投递证据；归档子进程没有模型或Runner，仅测试延迟领取与终态ACK。它们不代表归档Runner整链执行、独立依赖安装、真实main／CLI部署、真实供应商／目标、跨库一致备份恢复或完整E4。默认生产registry／装配／开关保持原值；原Turn必须携带正确制品引用，不能据本测试给未绑定历史任务推断制品身份。
+
+## 显式SDK执行配置与原报告索引动作
+
+§498在原有默认关闭行为上增加两个独立配置，取代前文“当前containers没有装配端口／没有公开路由”的现状描述；前述历史验收范围不变。
+
+| 配置 | 默认 | 前置条件与职责 |
+| --- | --- | --- |
+| `deep_agents.ai_stream_load_enabled` | `false` | 需要原`controlled_case_execution_enabled`及其已验证制品、checkpoint、工具治理；仅装配原PerfRunnerService领域端口和声明SDK执行能力。停止新Turn受理不自动关闭这个执行端口。 |
+| `deep_agents.ai_stream_history_enabled` | `false` | 需要实际制品预检与可用RustFS；给原ReportService装配原PerfMetricsStore及对象端口。可在图、checkpoint、SDK执行与新受理全部关闭时保留派生索引写入。 |
+
+环境变量沿现有Settings嵌套规则为`DEEP_AGENTS__AI_STREAM_LOAD_ENABLED`和`DEEP_AGENTS__AI_STREAM_HISTORY_ENABLED`。没有默认配置修改、依赖升级、生产路由开启或自动writer。实际main在原模型根策略安装后，向原ToolRuntimeService提供共享模型、ToolJob和对象端口的SDK Runner；原CLI环境配置与显式制品参数沿同一能力规则。启用SDK时原performance-test-runner的模型可见schema仅增加`ai_stream_load_ref`，完整计划仍从已评审冻结版本解析；普通HTTP性能工具schema和默认registry不变。制品preflight仍校验实际完整源码、环境和格式，不以配置布尔值替代可运行制品。
+
+显式动作`POST /api/v1/reports/sessions/{session_id}/jobs/{tool_job_id}/ai-stream-history`复用原API鉴权与§495来源校验，不接收调用者提供的测量、project_id或替代计划。未配置返回404且不读来源；Session／Job不匹配返回404。来源无效返回`failed/retryable=false`；写入未确认返回HTTP200的`failed/retryable=true`，只有仓库明确确认才返回`saved/retryable=false`。响应使用原ReportHistoryIndexResult，是本次派生索引动作的独立回执。原报告、Job、工件、观察及`metrics_persistence=not_configured`保持原值，GET不写库。重复或确认丢失后的重试重新读取同一原件、确认同一幂等行，不执行图、模型或Runner。
+
+配置单元替身、真实SDK原报告经鉴权ASGI动作、实际main／CLI启动和归档Runner执行是不同证据。§498的实际测试与未完成出口见实施记录；前端回执展示、完整部署／备份／排空／E4和真实供应商仍须分别验收，不能据新增配置或路由宣称完成。

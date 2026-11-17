@@ -128,7 +128,8 @@ class AppContainer(containers.DeclarativeContainer):
 
     # ── Registries (stateless, no deps) ──────────────────────────────
     agent_registry = providers.Singleton(AgentRegistry)
-    tool_registry = providers.Singleton(ToolRegistry)
+    tool_registry = providers.Singleton(ToolRegistry,
+        ai_stream_load_enabled=providers.Callable(lambda s: s.deep_agents.ai_stream_load_enabled, settings))
     model_registry = providers.Singleton(ModelRegistry, store=model_config_store)
     skill_registry = providers.Singleton(SkillRegistry)
     mcp_registry = providers.Singleton(MCPRegistry)
@@ -308,9 +309,11 @@ class AppContainer(containers.DeclarativeContainer):
         ),
     )
     report_service = providers.Singleton(
-        ReportService,
+        ReportService.from_configuration,
+        settings=settings,
         store=session_store,
         tool_job_service=tool_job_service,
+        artifact_storage_service=artifact_storage_service,
     )
 
     compatibility_runner_service = providers.Singleton(

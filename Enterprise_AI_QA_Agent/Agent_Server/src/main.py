@@ -452,7 +452,7 @@ async def _initialize_lifespan_resources(
 
     tool_job_service = container.tool_job_service()
 
-    report_service = container.report_service()
+    report_service = container.report_service(framework_capabilities=app.state.framework_worker_capabilities)
     permission_service = container.permission_service()
     compatibility_runner_service = container.compatibility_runner_service()
 
@@ -632,6 +632,11 @@ async def _initialize_lifespan_resources(
         )
     )
     from src.application.test_runs.execution_replanning import ExecutionReplanningService
+    from src.application.performance.perf_runner_service import PerfRunnerService
+    ai_stream_load_runner = PerfRunnerService.from_ai_stream_configuration(settings,
+        model_runtime_service=model_runtime_service, tool_job_service=tool_job_service,
+        artifact_storage_service=artifact_storage_service,
+        framework_capabilities=app.state.framework_worker_capabilities)
     tool_runtime_service = ToolRuntimeService(
         request_timeout_seconds=settings.model.llm_request_timeout_seconds,
         settings=settings,
@@ -652,6 +657,7 @@ async def _initialize_lifespan_resources(
         session_resource_service=session_resource_service,
         runtime_control=runtime_control,
         security_bug_service=security_bug_service,
+        ai_stream_load_runner=ai_stream_load_runner,
     )
     cleanup.push_async_callback(_close_lifespan_resource, "tool_runtime_service", tool_runtime_service.close)
 

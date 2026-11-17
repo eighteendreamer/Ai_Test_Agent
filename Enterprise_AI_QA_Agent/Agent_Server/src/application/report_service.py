@@ -35,6 +35,25 @@ class ReportService:
         self._perf_metrics_store = perf_metrics_store
         self._artifact_storage_service = artifact_storage_service
 
+    @classmethod
+    def from_configuration(cls, settings, *, store, tool_job_service, artifact_storage_service,
+            framework_capabilities=None):
+        """History can remain writable with all graph/SDK execution disabled."""
+        if not settings.deep_agents.ai_stream_history_enabled:
+            return cls(store=store, tool_job_service=tool_job_service)
+        if (framework_capabilities is None or framework_capabilities.release_reference is None
+                or artifact_storage_service is None or not artifact_storage_service.enabled):
+            logger.error("report_ai_history_composition_rejected", extra={"recovery_reason":"required_history_port_unavailable"})
+            raise ValueError("Configured SDK history requires verified release and RustFS")
+        logger.info("report_ai_history_configured", extra={
+            "framework_release_revision":framework_capabilities.release_reference.source_revision})
+        return cls(store=store, tool_job_service=tool_job_service, perf_metrics_store=PerfMetricsStore(settings),
+            artifact_storage_service=artifact_storage_service)
+
+    @property
+    def ai_stream_history_enabled(self) -> bool:
+        return self._perf_metrics_store is not None and self._artifact_storage_service is not None
+
     async def index_ai_stream_history(self, session_id: str, tool_job_id: str) -> ReportHistoryIndexResult:
         """Explicit derived write using a reliable original; never invoked by GET.
 

@@ -103,6 +103,7 @@ class FrameworkWorkerCapabilities:
                 deepagents_available=config.enabled and config.checkpoint_enabled)
             capabilities = capabilities.with_controlled_case_execution(enabled=config.controlled_case_execution_enabled,
                 governed_tools_enabled=config.governed_tools_enabled)
+            capabilities = capabilities.with_ai_stream_load(enabled=config.ai_stream_load_enabled)
         except Exception as exc:
             # Paths and reference validation input can contain private data.
             LOGGER.error("framework_release_preflight_failed", extra={"error_type": type(exc).__name__})
@@ -135,6 +136,17 @@ class FrameworkWorkerCapabilities:
             "framework_release_revision": self.release_reference.source_revision,
             "framework_release_sha256": self.release_reference.archive_sha256})
         return configured
+
+    def with_ai_stream_load(self, *, enabled: bool):
+        """SDK execution is explicit; stopping new admission leaves it separate."""
+        if not enabled:
+            return self
+        if self.release_reference is None or not self.deepagents_available or not self.controlled_case_available:
+            raise ValueError("SDK load execution requires verified release and controlled case execution")
+        LOGGER.info("framework_ai_stream_load_configured", extra={
+            "framework_release_revision": self.release_reference.source_revision,
+            "framework_release_sha256": self.release_reference.archive_sha256})
+        return replace(self, ai_stream_load_available=True)
 
     def require_release(self, binding: RuntimeBinding) -> None:
         if binding.release_reference is not None and binding.release_reference != self.release_reference:

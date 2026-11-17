@@ -530,6 +530,8 @@ class DeepAgentsConfig(BaseModel):
     message_submission_policy: FrameworkMessageSubmissionPolicy | None = None
     controlled_case_submission_policy: FrameworkMessageSubmissionPolicy | None = None
     controlled_case_execution_enabled: bool = False
+    ai_stream_load_enabled: bool = False
+    ai_stream_history_enabled: bool = False
     pilot_mode_keys: list[str] = Field(default_factory=lambda: ["code_review"])
     read_only_filesystem_enabled: bool = False
     read_only_max_file_size_mb: int = 10
@@ -571,6 +573,10 @@ class DeepAgentsConfig(BaseModel):
             not self.enabled or not self.checkpoint_enabled or not self.governed_tools_enabled or self.release_reference is None
         ):
             raise ValueError("Controlled case execution requires enabled checkpoint runtime, tool governance and configured release")
+        if self.ai_stream_load_enabled and not self.controlled_case_execution_enabled:
+            raise ValueError("SDK load execution requires configured controlled case execution")
+        if self.ai_stream_history_enabled and self.release_reference is None:
+            raise ValueError("SDK history requires a configured release")
         return self
 
     @field_validator("checkpoint_schema")
