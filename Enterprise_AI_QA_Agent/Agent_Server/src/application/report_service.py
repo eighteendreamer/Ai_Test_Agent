@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
 
+from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+from src.application.performance.perf_metrics_store import PerfMetricsStore
 from src.application.runtime.tool_job_service import ToolJobService
 from src.domain.models import SessionRecord
 from src.runtime.store import SessionStore
-from src.schemas.report import ReportListEntry, ReportListPage
+from src.schemas.report import ReportHistoryIndexResult, ReportListEntry, ReportListPage
 from src.schemas.session import SessionSummary
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
 
@@ -23,10 +26,60 @@ REPORT_TOOLS = {
 
 class ReportService:
     def __init__(
-        self, *, store: SessionStore, tool_job_service: ToolJobService
+        self, *, store: SessionStore, tool_job_service: ToolJobService,
+        perf_metrics_store: PerfMetricsStore | None = None,
+        artifact_storage_service: ArtifactStorageService | None = None,
     ) -> None:
         self._store = store
         self._tool_job_service = tool_job_service
+        self._perf_metrics_store = perf_metrics_store
+        self._artifact_storage_service = artifact_storage_service
+
+    async def index_ai_stream_history(self, session_id: str, tool_job_id: str) -> ReportHistoryIndexResult:
+        """Explicit derived write using a reliable original; never invoked by GET.
+
+        As in the existing HTTP report-save retry, failure retries persistence
+        only. The original report/Job/observation remains unchanged. Production
+        assembly must explicitly supply the index and object ports.
+        """
+        context = {"session_id": session_id, "tool_job_id": tool_job_id, "automatic_replay": False}
+        session = await self._store.get_session(session_id)
+        job = await self._tool_job_service.get_job(tool_job_id)
+        if (session is None or session.id != session_id or job is None
+                or job.id != tool_job_id or job.session_id != session_id):
+            logger.warning("report_ai_history_source_not_found", extra=context)
+            raise KeyError("Original SDK report not found") from None
+        refs = job.output_payload.get("artifacts")
+        artifacts = [row for row in refs if isinstance(row, dict) and row.get("type") == "ai_stream_load_json"] if isinstance(refs, list) else []
+        if (session.mode_key != "performance_testing" or not session.project_id
+                or job.tool_key != "performance-test-runner"
+                or job.status not in {ToolJobStatus.completed, ToolJobStatus.partial}
+                or not {"ai_stream_load_ref", "ai_stream_load_plan"}.intersection(job.input_payload)
+                or len(artifacts) != 1 or not str(artifacts[0].get("path") or "").startswith("rustfs://")):
+            logger.warning("report_ai_history_source_invalid", extra=context)
+            return ReportHistoryIndexResult(tool_job_id=tool_job_id, status="failed",
+                retryable=False, reason="original_source_invalid")
+        if self._perf_metrics_store is None or self._artifact_storage_service is None:
+            logger.info("report_ai_history_index_not_configured", extra=context)
+            return ReportHistoryIndexResult(tool_job_id=tool_job_id, status="not_configured", retryable=False)
+        try:
+            stored = await self._artifact_storage_service.read_object_uri(artifacts[0]["path"])
+            # The warehouse owns source/hash/projection validation. Do not
+            # rebuild from report text, parse another copy or rerun a load.
+            saved = await self._perf_metrics_store.save_ai_stream_report(tool_job_id,
+                measurement=stored["content"], project_id=session.project_id)
+        except asyncio.CancelledError:
+            logger.warning("report_ai_history_index_cancelled", extra=context)
+            raise
+        except Exception as exc:
+            logger.warning("report_ai_history_index_unconfirmed", extra={**context, "error_type": type(exc).__name__})
+            return ReportHistoryIndexResult(tool_job_id=tool_job_id, status="failed",
+                retryable=True, reason="history_index_unconfirmed")
+        confirmed = saved is True
+        logger.log(logging.INFO if confirmed else logging.WARNING,
+            "report_ai_history_index_confirmed" if confirmed else "report_ai_history_index_unconfirmed", extra=context)
+        return ReportHistoryIndexResult(tool_job_id=tool_job_id, status="saved" if confirmed else "failed",
+            retryable=not confirmed, reason=None if confirmed else "history_index_unconfirmed")
 
     async def list_reports_page(
         self, limit: int = 10, offset: int = 0

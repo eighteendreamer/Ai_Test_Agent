@@ -20932,3 +20932,51 @@ git diff --check
 映射：v4 E／§12.2 → §494 → 原PerfMetricsStore增量来源／项目隔离读写与纯原件投影、真实fixture负例／原正式链四协议与旧迁移消费者、合同／白名单 → 真实链缺入口红1／投影新入口红13、测试datetime红1／38绿、初绿14／增强17、扩大73绿、真实PG回滚误报日志红1、最后18绿／原件与迁移审计／静态检查 → **准确SDK测量历史仓库入口已实现并验证；生产派生写入与全系统仍未完成** → 本节与其余8个相关文件同一commit `【feat】以原SDK工件建立项目隔离性能历史`，实际ID以Git／交付为准。用户v3草稿及私有日志／审计脚本排除，不push／PR，历史失败只追加不删除。
 
 完整goal继续active。下一独立出口为原报告／持久ToolJob消费链触发该派生索引并报告真实保存状态，必须复用可靠原返回，不把索引失败改成重新压测，也不修改已签原结果／工件；然后推进制品／能力路由和发布。AI冻结SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然短租约首因及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3兼容及逐模式完整E3／E4继续保留。全项目仍粗估 **4–8周有效开发／验收**，环境及授权等待另计，不是完成日期承诺。
+
+## 495. E／v4 §12.2：原报告服务显式消费SDK原件并确认派生索引（2026-11-17）
+
+承接§494提交 `56b0231d43afd2797eb06667c413657e95b56f17`。续接核对Git、v4、§52–54和§491–494、当前源码及保留测试输出后提交§494，暂存仅其9个相关文件；用户v3草稿与私有日志仍保留。本步开始前说明对应阶段、范围和验证出口。P0 messages Delta顺序根因与未证实的历史自然短租约失效首因继续分开，不重复实现或将本步索引重试当作恢复全部完成。
+
+### 依据、根因与实现边界
+
+- 原ReportService.list_reports_page／_prepare_test_report的最新Job归属与只读报告投影 → §494只给仓库原字节入口，缺少从持久来源读取并反馈保存结果的应用消费方；GET时写索引会破坏原列表职责 → 在同一ReportService增加显式index_ai_stream_history(session_id, tool_job_id)，GET保持原路径。caller不传project／测量／拼造Job，先读取匹配Session与原Job；明确非法来源不读取对象或写索引。
+- 原ArtifactStorageService.read_object_uri、FrameworkModelEvidence._read_bytes的原件读取与摘要验证分工 → 不从报告文字重建测量，不增加本地文件／任意URL fallback → 消费唯一原RustFS测量引用，字节原样交§494仓库，SHA／大小／SDK来源／Parser／Builder统计与幂等SQL规则仍由唯一原投影负责。
+- 原PerformanceTestingModeRuntime._handle_report的仅保存重试与§494提交丢回执测试 → 索引失败不能变成再次SDK调用，也不能重写已签返回／报告 → 新ReportHistoryIndexResult仅是独立派生动作回执，saved只来自仓库明确True；未确认返回failed／retryable=True，显式来源形态错误failed／retryable=False，未装配not_configured。可能提交的失败只能重读原件确认同一行，取消记录安全日志并继续抛出。源缺失／跨Session安全KeyError，日志不输出原件／异常私有正文。
+- 本地《性能测试-AI专项篇》的样本／测量边界与《Agent轨迹与协议鲁棒性》的轨迹 → 四官方SDK协议的原审批／正式链继续复用§489真实用例，保留三次负载／两次图调用、50原生Token、旧评审版本与完整原生消息比较；不把这些有限loopback样本当AI SLA／容量基线。
+
+产品变更限ReportService可选端口／显式动作和报告schema的独立回执，新增两测试文件及白名单、同步合同。当前containers.py未装配新端口，无新增公开路由、自动writer、任务类型、调度／恢复分支、依赖或生产开关。原Job、返回观察、报告／工件、原metrics_persistence=not_configured不修改；本回执也不充当公共历史查询状态。SDK部分测量的仓库支持仍沿§494；本步新四协议应用消费实测为完整有限负载，不额外冒称真实供应商失败／部分负载消费验收。
+
+### TDD及保留失败
+
+以下独立前缀均在Agent_Server/.codex-logs，stdout／stderr及存在的JUnit按轮保留，不覆盖历史红测：
+
+1. `p4-ai-index-consumer-red`：**no tests ran／17.18秒／exit4**，命令误用openai_compatible参数，项目实际参数为openai_chat_completions；这是命令错误，不计产品红测，随后按原TRANSPORTS纠正。
+2. `p4-ai-index-consumer-unit-red`：**18 failed／1.87秒**，ReportService缺少可选端口／显式入口，属新契约红测，不称18个历史缺陷。
+3. `p4-ai-index-consumer-live-red`：**1 failed／48.90秒**。真实固定版本／正式双owner审批／三次SDK请求／结算均完成，在应用消费构造处TypeError：无perf_metrics_store入口；原负载和正式结果未失败。
+4. 实现后 `p4-ai-index-consumer-unit-first`：**29 passed／3.82秒**（18新单测＋11原报告服务），仍按此时源码范围记录。
+5. 另补取消动作可检索日志断言，`p4-ai-index-consumer-cancel-red`：**1 failed／3.80秒**。取消已传出但无动作日志；最小修改只加安全日志后继续raise，不吞取消。随后 `p4-ai-index-consumer-unit-final`：**18 passed／2.97秒**。
+6. 首轮四协议集合 `p4-ai-index-consumer-first`：**4 failed、18 passed／202.64秒**。四种协议均已越过原件中断／损坏／提交丢回执／并发保存，失败在跨Session负例：execution返回的p.h.session_id就是原Job所属Session，不能用作外会话。查证formal_source／execution命名空间后，改取p.s.h下同项目中另一个真实Session，先断言ID不同、项目相同，再保留原KeyError断言；没有修改生产隔离逻辑或放宽断言。四条失败均保存，不当作四次产品隔离失效。
+
+### 最后源码扩大回归命令
+
+工作目录Agent_Server，Python固定 `E:/MiniConda3/envs/Agent/python.exe`。环境沿原独立fixture：RUN_LIVE_POSTGRES_TESTS、RUN_LIVE_REDIS_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_PLAN_RUN_CREATION均为1；QA_ISOLATED_RUNTIME_REDIS_URL及DATABASE__REDIS_URL为redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT为127.0.0.1:9000，PYTHONIOENCODING=utf-8。复用已有PG／MySQL／Redis／RustFS，SDK合成HTTP由原fixture临时启动并关闭，未启停既有Docker／业务应用，未关闭用户程序或增大原租约。只读docker image inspect确认缓存justb4/jmeter:5.5仍存在；没有删镜像或拉取5.6.3。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_history_consumer.py tests/test_ai_stream_history_consumer_live.py tests/test_ai_stream_history.py tests/test_ai_stream_history_live.py tests/test_report_service.py tests/test_ai_stream_stage_report.py tests/test_ai_stream_stage_report_live.py tests/test_ai_stream_metrics_live.py tests/test_performance_report_persistence.py tests/test_performance_report_builder.py tests/test_performance_project_scope.py tests/test_performance_result_parser.py tests/test_performance_runtime_artifacts.py tests/test_ai_stream_controlled_case.py tests/test_ai_stream_load_download.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-index-consumer-final --junitxml=.codex-logs/p4-ai-index-consumer-final.xml *> .codex-logs/p4-ai-index-consumer-final.log
+```
+
+最终集合结果与只读工件审计在下文追加，不以先前29／18绿色或§494历史绿色代替当前源码。
+
+### 最终结果、证据范围与交付
+
+上述最后源码命令实际 **109 passed／643.85秒**，JUnit failure／error／skip均0，stdout无deselect／pytest warning。分模块为新消费单测18／真实正式链4、原SDK历史投影14／真实历史4、原报告服务11、阶段报告16／实际API及下载8、旧SDK指标4、原HTTP仅保存重试4／Builder2／项目范围6／Parser2／工件1、正式批准拒绝及端口11、实际原件完整性下载4；109是单次集合，和先前29／18及§494的73／18有重叠，不累计成新增通过量。
+
+新四协议应用消费按原正式审批／三请求负载完成后读取真正RustFS原件：对象读取中断不写行；同尺寸损坏只读响应被原SHA拒绝，不修改存储原件；真实PG事务提交后丢返回时动作报未确认，后续新ReportService／PerfMetricsStore及并发重复动作只确认同一SDK行。另一个已存在的同项目Session明确拒绝源Job，原报告列表仍ready并保留metrics_persistence=not_configured。原测量字节、ToolJob所有字段、原模型台账不变，总HTTP5／负载3／原生Token50。中断／损坏／回执丢失为明确本地故障注入，不能称真实供应商失败或独立进程强杀；服务重建是新应用对象，§492–493的独立进程测试本步未重跑。
+
+只读 `.codex-logs/readback_ai_history_consumer_495.py .codex-logs/p4-ai-index-consumer-final 109` 初次exit1／ModuleNotFoundError: src（脚本目录运行缺项目路径），原输出在p4-ai-index-consumer-final-readback.log保留；设置PYTHONPATH=.后再次运行exit0，成功输出为p4-ai-index-consumer-final-readback-final.log。实际核对四份history-index-consumer.json、原formal-load-original.json／formal-load-outcome.json：原件SHA／绑定／Job／项目／负载计划／旧评审版本、三类未确认与两次saved回执、原报告保存状态、阶段／未启动数及调用数均一致；source／回执无请求正文／api_key／owner／lease token。JUnit模块数与109通过对应，PG只读审计ai_index／ai_hist／ai_load_job／ai_load_artifact专用表剩余0。没有扩大清理共享数据或留下本轮被测Worker。
+
+最后产品代码修改后实际运行 `python -m compileall -q src tests`、`python -m pip check`，均通过，pip为No broken requirements found；git diff --check通过。ruff／mypy探测均False，未安装，不冒称lint／typecheck。未运行全后端／前端或built App、独立main／CLI、真实k6／JMeter／供应商、部署认证／公开索引动作、两项旧指标迁移入口及完整E3／E4；本步未改旧DDL／公开报告JSON／UI，不沿用历史绿色充当这些项当前验收。v3草稿、私有日志／审计脚本仍不提交，历史结果不改写。
+
+映射：v4 E／§12.2 → §495 → 原ReportService显式原件消费／独立ReportHistoryIndexResult及两个新测试模块／合同与白名单 → 新入口单测红18／真实链红1、命令错误0运行、初绿29、取消日志红1、夹具外会话错误4红／18绿、最后109绿／原件与真实PG只读审计／静态检查 → **内部报告消费动作已实现并验证；生产装配与全系统仍未完成** → 本节与其余6个相关文件同一commit `【feat】以原报告来源确认SDK性能索引`，实际ID以Git／交付为准。不push／PR。
+
+完整goal继续active。下一独立出口为SDK生产制品注册／能力路由与对外索引状态消费，先验证兼容读者及显式装配，再考虑经授权的启用，不把当前内部动作或仓库入口当自动可靠投递已完成。没有可靠ToolJob／Assessment时的效果查询与完整图恢复、AI冻结SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0历史自然短租约首因及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容、逐模式完整E3／E4继续保留。全项目仍粗估 **4–8周有效开发／验收**，外部环境和授权等待另计，不是完成日期承诺。
