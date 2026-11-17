@@ -21258,3 +21258,54 @@ npm run typecheck
 映射：v4 E／§12.2与F／默认关闭语义 → §500 → 原报告DTO／列表、原前端API／类型、独立回执面板／ReportsView／中英文及单元／真实SDK浏览器／四协议消费测试、合同／白名单 → 真契约8红／前端10红3既有绿、目标后端37／前端21绿、扩大75绿／完整前端603绿／typecheck／生产build／原件与环境审计 → **本步报告中心显式动作与独立回执已验收；完整App/main下索引交互、归档Runner负载与E4仍待验收** → 本节及15个相关文件同一commit `【feat】在报告中心确认原SDK性能历史索引`，实际ID以Git／交付为准。
 
 完整goal继续active，下一步验证已提交制品的归档Runner业务执行，并沿真实生产装配推进剩余验收。无可靠ToolJob／Assessment的未知效果与全图恢复、自然短租约历史首因／通用Worker首次超时／Docker间歇原因、AI冻结SLA／持续容量／吞吐、规划／子摘要／并发故障组合、真实供应商／授权正式目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容和逐模式完整E3／E4仍保留。整体仍粗估 **4–8周有效开发／验收**，授权与环境／供应商等待另计，未因本步全绿宣称全系统完成。
+
+## 501. F／v4 §14.1、E／§12.2：恢复源码中的正式SDK Runner与原件索引（2026-11-17）
+
+续接基线e8dbb3bbc4242980b166207ec0eea6c74dfc51ca（§500）。Git生产源码与提交一致，仅v3用户草稿／私有日志保留。本步继续补§497只读归档消费者、§499恢复源码装配、§500浏览器索引之外的“归档Runner参与业务执行”证据；不把此前正常工作区图／SDK执行标成归档执行，不重造审批、调度或投影链。§54消息Delta顺序根因已修复沿用，历史自然短租约／首次通用Worker超时首因仍未证明。
+
+### 依据与实现
+
+参考位置→问题→采用方式：原committed_sdk_release／archive_release／restore_release→发行源码必须是实物→从真实当前HEAD归档，逐文件摘要／大小验证后恢复；原隔离composition脚本／source检查→归档存在不能证明执行来自归档→独立-I／-B解释器先导入恢复目录src，外部测试夹具随后加载，逐个实际src模块验证路径、文件大小与SHA；原test_ai_stream_controlled_case→正式冻结版本／审批／原ToolJob／严格消息／原结算已经具备→直接调用原链验证四协议批准／拒绝，不复制业务流程；原SDK／ReportService配置工厂→此前手工领域端口不足以证明装配可执行→在原审批继续前配置同一模型策略／Jobs／RustFS的SDK Runner，仍由原ToolRuntime handler调用，批准后关闭图与SDK执行、以独立history配置确认同一原件两次。
+
+新ai_stream_archived_execution_ports.py为独立启动／源模块oracle；ai_stream_archived_execution_case.py是显式选择的外部验收fixture，不进入默认测试收集或发行包；test_ai_stream_archived_execution.py拥有真实提交归档及8个独立子进程用例。父进程实际工作区src作为混源阴性样本必须拒绝，不用假文件或只比较归档hash。子进程严格from_release／from_configuration仍校验完整安装源码、环境、格式；Runner类与handler code文件也须位于恢复目录。原单审批测试装配／planning／供应商回复为既有夹具，正式图、官方SDK、领域Runner、PG／Redis／RustFS真实。没有生产src修改、新开关开启、新依赖、付费供应商调用或独立venv安装；不是完整main／CLI业务链或完整E4。
+
+批准路径仍依原固定用例／新版激活后旧快照、双owner审批、原生完整消息、账本、Assessment与settlement；执行前仅1次图模型调用，无SDK负载。具备SDK端口不授予批准，拒绝应2次图调用、0负载、blocked；批准应2图＋3负载、原生Token50，正式样本断言passed不等于AI SLA冻结。仅批准原件进入原ReportService与PerfMetricsStore，关闭执行后两次确认仍一行、原Job／metrics_persistence／账本不变。
+
+### 初始失败与夹具修复（不冒称产品根因）
+
+1. p4-ai-archived-runner-first实际 **2 failed／42.81秒**。子进程在业务前FileNotFoundError读取恢复目录release/manifest.json。查原restore_release／_write_sources：恢复返回已验证manifest，仅展开源码和environment／formats／tools，manifest不属于恢复文件。测试改经原verify_release从trusted store取得manifest，不向恢复目录补写文件、不改归档或产品验证器。
+2. p4-ai-archived-runner-factory实际 **2 failed／83.44秒**；每个child为fixture setup1 error，在Settings缺7个根配置。归档按契约不含.env，child cwd为隔离临时目录，测试先前只传os.environ不足。查原test_execution_worker_cli.child_environment，改为传递现有Settings的环境表示，不复制.env／凭据进归档，不放宽必需配置。源oracle已经确认导入来自恢复目录，但初始化失败不算业务执行通过。
+
+两次原stdout／stderr、外层与内层JUnit和错误结果保留，不反复重试同一条件、不把夹具失败称产品缺陷红测。当前产品行为此前已实现，本步是既有实物验收，直接绿色也不虚构新产品修复。修复后先运行真实混源阴性以及OpenAI Chat批准／拒绝，最终结果取得后在下文追加。
+
+第三轮p4-ai-archived-runner-configured实际 **1 failed、2 passed／226.94秒**。真实混源阴性通过、拒绝完整业务通过；批准的图／SDK／原结算／两次索引和不变性断言均已执行通过，但最终手写json.dumps导出仓库datetime失败，child为1 failed／111.19秒，不能把断言前缀绿色当完整通过。连续三个夹具接口问题后停止继续添加手写manifest／env／JSON特例，统一使用原verify_release、原child_environment及storage_utils.make_json_safe作为制品／配置／线格式边界；没有default=str、时间忽略或吞异常，也未改生产实现。导出的原settlement仍使用其model_dump(mode=json)且后续原codec复核；仓库派生行的时间按项目既有make_json_safe规则导出，不改数据库／原件时间。新扩大组基于这一统一边界的最终测试代码重新运行，不复用第三轮失败导出或移除断言。
+
+### 最后扩大命令
+
+Agent_Server工作目录，E:/MiniConda3/envs/Agent/python.exe；RUN_LIVE_POSTGRES_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_REDIS_TESTS、RUN_LIVE_RUSTFS_TESTS、RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_ARCHIVED_AI_EXECUTION均1；QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT为127.0.0.1:9000，PYTHONIOENCODING=utf-8。子进程沿child_environment传外部配置，不在归档／提交中保存.env或私有配置。实际服务继续复用，不启停Docker或用户程序、不拉删镜像，不提高原租约或根预算／目标超时。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_archived_execution.py tests/test_ai_stream_configuration.py tests/test_ai_stream_worker_capabilities.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-archived-runner-final --junitxml=.codex-logs/p4-ai-archived-runner-final.xml *> .codex-logs/p4-ai-archived-runner-final.log
+```
+
+最终结果、归档／八个子进程原件与原结算codec审计及清理状态取得后追加。全系统goal继续active；完整main／CLI业务链、独立依赖安装、真实供应商／授权目标、AI冻结SLA／持续容量与吞吐、自然失租首因／并发故障组合、未知效果与完整图恢复、RedisSearch副本、一致备份／保留／排空及逐模式E3／E4仍为独立出口。
+
+### 最终结果、原件／制品审计与交付
+
+扩大组实际 **52 passed／952.52秒**，JUnit failure／error／skip0、无deselect／pytest warning。分模块新归档执行9（1真实混源阴性＋8独立进程批准／拒绝）、配置27、原Worker能力16；8个child各自实际1项通过、无失败／错误／skip，是这8个外层验收的内层证据，不累加称60个独立用例。首轮和第三轮的重叠样本与失败仍原样保留，不用最终结果覆盖历史。最终代码没有生产src改动、没有跳过源码／版本／消息／owner检查，也没有把正式样本count断言当成AI SLA或真实供应商质量证明。
+
+只读原件核对（Agent_Server，PYTHONPATH=.，私有脚本不提交）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/readback_ai_archived_runner_501.py .codex-logs/p4-ai-archived-runner-final
+```
+
+首次exit0，p4-ai-archived-runner-readback.log确认52项JUnit及8份child单独结果，归档revision e8dbb3bbc4242980b166207ec0eea6c74dfc51ca／SHA256 **91ed5310fdcd6c247cfef6fe40a72ce0859374d9f6809a919d32d0476d5b2f7b**／3504727字节，逐清单文件核对归档字节、恢复字节、大小与SHA。8个进程各613–617个实际src模块均在恢复目录并与原manifest相符，实际Runner类／handler code来自恢复目录的断言也已通过；原factory source revision与首次冻结binding.release_reference对应。真正工作区导入阴性被拒绝，未将父进程校验归档或共享解释器依赖当成归档执行。
+
+四协议×批准／拒绝组合唯一且完整，全部原settlement所有字段／时间／receipt_sha经ControlledCaseSettlementReceipt codec与原counts／outcome两份导出对应；完整4条原生消息与旧评审版本保留。批准每份2图＋3SDK负载／Token50，原测量字节SHA、原Job／plan／case_source与唯一history行对应，两个类型化saved回执确认同一Job、非retryable；关闭执行后仍可派生索引，原not_configured／账本保持。拒绝每份2图／0负载／Token20、blocked，无负载原件或索引文件；该零效果同时由原真实链测试断言，不凭缺文件猜测。源oracle、父子JUnit、仓库／账本原件校验和独立进程边界各自证明其范围，不以其中一项代替全部。
+
+环境审计p4-ai-archived-runner-environment.log实际exit0：AI专用Job／artifact／archive index表剩余0，归档执行子进程剩余0；两个生产开关仍False，可用内存只读末次1.84GiB，不拿此采样证明性能基线或历史自然短租约根因。原fixture按自身UUID范围清理，测试原件／失败／归档日志保留在.codex-logs不提交，没有清理共享业务数据。最终compileall src tests与pip check实际通过，No broken requirements found；ruff／mypy探测False，未装、不声称lint／typecheck。本步未重跑全后端／前端，不沿用§500前端绿色充作本步新运行；本步无前端或生产实现修改。
+
+映射：v4 F／§14.1、E／§12.2 → §501 → 新归档启动／源oracle／原正式链验收与外层fixture、合同和白名单 → 初始2夹具红／再次2初始化错误／第三1导出失败2绿，统一原验证／配置／序列化边界后扩大52绿、8独立child与全部原件／归档审计／清理 → **本步恢复源码的SDK Runner正式批准／拒绝及原件索引已验收；完整生产main／CLI业务链、独立依赖安装与完整E4仍未完成** → 本节及5个相关文件同一commit `【test】验证归档SDK执行与原件索引`，实际ID以Git／交付为准。暂存前核对status／diff、历史前缀只追加、§501唯一与围栏；v3用户草稿与私有证据不提交，不push／PR。
+
+全系统goal继续active。下一出口在实际生产main／CLI与完整产品中组合原SDK执行／索引消费，并继续其余v4验收；不因当前局部通过开放模式。未知效果与全图恢复、自然失租历史首因／原首次Worker超时与Docker间歇、AI冻结SLA／持续容量／吞吐、规划／子摘要／并发故障、真实供应商／授权目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容和逐模式完整E3／E4仍保留。整体仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计；无依赖、镜像、生产路由变更。

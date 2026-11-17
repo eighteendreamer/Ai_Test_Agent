@@ -272,3 +272,11 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 未确认的写入／网络失败显示可显式重试，重试仍为同一原件；401／403、404／未配置和不可重试的来源拒绝分别显示可见提示。请求失败不输出原异常正文或凭据，不自动重试。切换Session／新Job或离开面板后，旧响应不能污染当前报告。初次打开、GET、刷新及切换报告均不自动索引；保存成功不代表性能SLA或正式用例通过。
 
 §500测试区分HTTP／DOM替身、原真实官方SDK／PG／RustFS原件消费和实际Chromium运行原ReportsView。浏览器仅使用隔离ReportsView host、原Vite鉴权代理与报告API，不代表完整App/main部署、归档Runner执行或真实供应商；最终命令与实际结果见原实施记录。默认生产历史／SDK执行开关仍关闭，完整逐模式E3／E4出口保留。
+
+## 确切归档源码参与正式SDK执行
+
+§501的独立进程以-I／-B先加载恢复目录中的src，再运行工作区提供的外部正式用例验收夹具。源码oracle逐个核对实际src导入位置及其清单大小／SHA，验证原PerfRunnerService类／handler来自恢复目录；父工作区真实导入作为混源阴性样本必须被拒绝。manifest经原verify_release读取，安装能力仍经原from_release／from_configuration校验；恢复目录不额外补写manifest或.env，外部配置沿原独立CLI的child_environment传递。
+
+原冻结正式审批Harness的SDK端口由原显式配置工厂提供，仍使用同一模型根策略／ToolJobs／RustFS及原ToolRuntime handler。批准分支执行原有限SDK负载，原终态ACK与重复确认不重跑；拒绝分支即使具备SDK端口也不能执行负载。批准后还将SDK／图执行关闭、仅保留历史配置，经原ReportService工厂两次确认同一原件索引。真实结果与中间失败见§501，不据测试定义宣称通过。
+
+该范围补充“归档子进程只读／仅装配”的历史证据：生产src在恢复目录，图、SDK与领域Runner实际执行；规划／供应商回复和单审批装配仍为既有验收夹具，依赖为同一已安装环境。没有声称完整生产main／CLI业务链、独立依赖安装、真实供应商／目标或完整E4；工作区测试夹具不属于发行制品，也不改变原冻结绑定／输出或默认开关。
