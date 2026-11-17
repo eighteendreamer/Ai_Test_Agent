@@ -10,7 +10,7 @@ from src.application.performance.perf_metrics_store import PerfMetricsStore
 from src.application.runtime.tool_job_service import ToolJobService
 from src.domain.models import SessionRecord
 from src.runtime.store import SessionStore
-from src.schemas.report import ReportHistoryIndexResult, ReportListEntry, ReportListPage
+from src.schemas.report import ReportHistoryIndexAction, ReportHistoryIndexResult, ReportListEntry, ReportListPage
 from src.schemas.session import SessionSummary
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
 
@@ -151,6 +151,8 @@ class ReportService:
                     report_meta=report_meta,
                     report_session_id=report_session_id,
                     report_artifacts=report_artifacts,
+                    ai_stream_history_action=self._history_index_action(session, report_meta, session_artifacts,
+                        jobs_by_session_tool.get((session.id, REPORT_TOOLS.get(session.mode_key)))),
                 )
             )
 
@@ -160,6 +162,18 @@ class ReportService:
             offset=normalized_offset,
             has_more=has_more,
         )
+
+    def _history_index_action(self, session, meta, artifacts, job):
+        # This only advertises an existing action. The explicit POST retains
+        # source/hash/project validation and never takes authority from GET.
+        if (not self.ai_stream_history_enabled or session.mode_key != "performance_testing"
+                or not session.project_id or job is None or job.session_id != session.id
+                or meta.get("ready") is not True or meta.get("tool_job_id") != job.id
+                or job.status not in {ToolJobStatus.completed, ToolJobStatus.partial}
+                or not any(a.tool_job_id == job.id and a.session_id == session.id
+                    and a.artifact_type == "ai_stream_load_json" for a in artifacts)):
+            return None
+        return ReportHistoryIndexAction(session_id=session.id, tool_job_id=job.id)
 
     @staticmethod
     def _prepare_test_report(session: SessionRecord, artifacts: list[ToolArtifactRecord], job: ToolJobRecord | None = None):

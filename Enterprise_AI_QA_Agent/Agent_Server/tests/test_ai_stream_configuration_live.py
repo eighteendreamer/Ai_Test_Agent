@@ -54,12 +54,16 @@ async def test_authenticated_original_history_action_retries_only_index_and_neve
                 page=(await client.get("/api/v1/reports?limit=100")).json()
                 entry=next(v for v in page["items"] if v["session"]["id"]==original.session_id)
                 assert entry["report_meta"]["ready"] and entry["report_meta"]["metrics_persistence"]["status"]=="not_configured"
+                assert entry["ai_stream_history_action"] == {"session_id":original.session_id,
+                    "tool_job_id":original.id,"source_kind":"ai_stream_sdk"}
                 assert await store.list_ai_stream_reports(project_id=p.formal.project.id)==[]
                 other_url=url.replace(original.session_id,p.s.h.session_id)
                 assert p.s.h.session_id!=original.session_id
                 assert (await client.post(other_url)).status_code==404
                 app.state.report_service=reader(False)
                 assert (await client.post(url)).status_code==404
+                disabled=(await client.get("/api/v1/reports?limit=100")).json()
+                assert all(row["ai_stream_history_action"] is None for row in disabled["items"])
                 app.state.report_service=reader()
                 save=PerfMetricsStore._save_ai_stream_report_sync
                 with monkeypatch.context() as patch:

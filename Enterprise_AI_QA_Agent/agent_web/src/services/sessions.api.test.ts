@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { connectEvents, getArtifactContent, getSession, getToolJobDetail, resolveApproval } from "./sessions.api";
+import { connectEvents, getArtifactContent, getSession, getToolJobDetail, indexAIStreamHistory, resolveApproval } from "./sessions.api";
 
 describe("session API path parameters", () => {
   afterEach(() => {
@@ -40,5 +40,15 @@ describe("session API path parameters", () => {
     expect(urls).toEqual([
       "/api/v1/sessions/session%3Fpart%23one/events?last_event_id=event%3Fpart%23two",
     ]);
+  });
+
+  it("posts only the original encoded identity to the explicit history action", async () => {
+    const result = { tool_job_id: "job?#", source_kind: "ai_stream_sdk", status: "saved", retryable: false, reason: null };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => result });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await indexAIStreamHistory("session?#", "job?#")).toEqual(result);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/v1/reports/sessions/session%3F%23/jobs/job%3F%23/ai-stream-history", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+    });
   });
 });

@@ -17,6 +17,13 @@ class ReportHistoryIndexResult(BaseModel):
     reason: Literal["original_source_invalid", "history_index_unconfirmed"] | None = None
 
 
+class ReportHistoryIndexAction(BaseModel):
+    """Server-advertised selector; POST still validates the original source."""
+    session_id: str
+    tool_job_id: str
+    source_kind: Literal["ai_stream_sdk"] = "ai_stream_sdk"
+
+
 class ReportListEntry(BaseModel):
     session: SessionSummary
     artifacts: list[ToolArtifactRecord] = Field(default_factory=list)
@@ -25,6 +32,7 @@ class ReportListEntry(BaseModel):
     report_meta: dict[str, Any] = Field(default_factory=dict)
     report_session_id: str | None = None
     report_artifacts: list[ToolArtifactRecord] = Field(default_factory=list)
+    ai_stream_history_action: ReportHistoryIndexAction | None = None
 
 
 class ReportListPage(BaseModel):

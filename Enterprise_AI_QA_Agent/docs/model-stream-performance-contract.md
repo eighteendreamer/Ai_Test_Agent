@@ -262,3 +262,13 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 §499的test_ai_stream_main_composition_live.py从真实已提交HEAD归档恢复，独立解释器以-I／-B运行ai_stream_main_composition_ports.py；生产src导入必须全部来自恢复目录，原安装验证器仍核对同一制品、依赖和格式。default／load／history／both四配置分别经过原main lifespan、原CLI `_run`环境配置分支与显式制品参数分支，检查共享原模型策略／ToolJobs／对象、能力／schema及历史端口；没有AppContainer、生命周期或队列替身。新受理与submission policy均关闭；history-only还关闭图／checkpoint／正式执行。CLI真实空队列connect／run_once／close，HTTP只验证空列表、关闭动作及不存在原来源的404，不生成或索引新的业务测量。实际测试结果见§499，不将测试定义本身当成通过结果。
 
 该证据使用同一已安装Python与依赖，覆盖确切恢复源码的装配与生命周期；没有执行归档版SDK负载、真实供应商或业务目标，没有独立安装依赖、修改生产开关或完成跨库备份／灰度／排空。§497固定两历史库存与当前生产者制品仍分开，前移HEAD不能替换固定库存或把新源码标成旧版。
+
+## 报告中心的显式索引与独立回执
+
+§500为ReportListEntry增加可缺省的`ai_stream_history_action`，默认null。只有历史端口已配置、当前正式项目的性能报告已就绪、最新已完成／部分完成Job与原SDK测量artifact同源时才声明动作；内容为原`session_id`、`tool_job_id`和固定`source_kind=ai_stream_sdk`。它是列表动作提示，POST仍按原来源／项目／摘要严格校验；GET不读取对象、不写指标或执行Runner。历史客户端可忽略此新增字段，旧缓存或旧服务没有该字段时前端不显示动作。不能依据SDK风格摘要或原报告的not_configured自行推断当前服务具备写入能力。
+
+报告中心复用原sessions API／HTTP错误处理和鉴权代理，仅点击“保存到性能历史”发起原POST；不提供调用者project、测量、替代Job或计划。独立面板按Session／Job身份隔离，单次请求未结束时阻止重复点击；只有同一Job／source_kind的`saved`且`retryable=false`回执显示“本次已确认保存”。原报告、metrics_persistence、等级、测试结论和缓存报告内容不被改写；回执不进入报告缓存、不充当跨页面的实时索引状态查询。
+
+未确认的写入／网络失败显示可显式重试，重试仍为同一原件；401／403、404／未配置和不可重试的来源拒绝分别显示可见提示。请求失败不输出原异常正文或凭据，不自动重试。切换Session／新Job或离开面板后，旧响应不能污染当前报告。初次打开、GET、刷新及切换报告均不自动索引；保存成功不代表性能SLA或正式用例通过。
+
+§500测试区分HTTP／DOM替身、原真实官方SDK／PG／RustFS原件消费和实际Chromium运行原ReportsView。浏览器仅使用隔离ReportsView host、原Vite鉴权代理与报告API，不代表完整App/main部署、归档Runner执行或真实供应商；最终命令与实际结果见原实施记录。默认生产历史／SDK执行开关仍关闭，完整逐模式E3／E4出口保留。

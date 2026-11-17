@@ -13,6 +13,7 @@ import type {
   ToolJobDetail,
   ToolArtifactRecord,
   ReportListPage,
+  ReportHistoryIndexResult,
   TaskPoolPage,
   TaskPoolEntriesPage,
   TaskPoolFilters,
@@ -47,6 +48,12 @@ export function listSessionsPage(limit = 10, offset = 0, modeKey?: string): Prom
 export function listReportsPage(limit = 10, offset = 0): Promise<ReportListPage> {
   const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return request(`/api/v1/reports?${params.toString()}`);
+}
+
+export function indexAIStreamHistory(sessionId: string, toolJobId: string): Promise<ReportHistoryIndexResult> {
+  return request(`/api/v1/reports/sessions/${encodeURIComponent(sessionId)}/jobs/${encodeURIComponent(toolJobId)}/ai-stream-history`, {
+    method: "POST",
+  });
 }
 
 export function listTaskPoolPage(limit = 24, offset = 0): Promise<TaskPoolPage> {

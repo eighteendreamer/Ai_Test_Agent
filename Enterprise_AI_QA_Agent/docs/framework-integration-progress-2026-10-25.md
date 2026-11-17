@@ -21208,3 +21208,53 @@ Agent_Server工作目录，E:/MiniConda3/envs/Agent/python.exe；RUN_LIVE_EXECUT
 映射：v4 F／§14.1–14.2、E／§12.2 → §499 → 新真实恢复源码脚本与live矩阵测试、契约和白名单 → 首轮2绿／扩大25绿／三制品与原件codec／隔离清理审计 → **本步确切制品main／CLI装配及当前producer的原领取／ACK已验收；归档Runner负载、前端回执、完整E4仍未完成** → 本节与4个相关文件同一commit `【test】验证SDK制品真实装配与独立配置`，实际ID以Git／交付为准；无push／PR，v3用户草稿和私有证据不提交。下一步接显式索引回执的前端消费及归档Runner业务链，仍按小步TDD独立验收。
 
 整体继续active，不据此开放生产模式。无可靠ToolJob／Assessment的未知效果与全图恢复、自然短租约历史首因、原通用Worker首次超时与Docker间歇原因、AI冻结SLA／持续容量／系统吞吐、规划／子摘要／并发故障组合、真实供应商／正式目标、RedisSearch副本／一致备份与保留／排空、默认JMeter5.6.3独立兼容及逐模式完整E3／E4仍保留。justb4/jmeter:5.5继续保留，本步没有新镜像需求或拉删操作。整体仍粗估 **4–8周有效开发／验收**，环境、授权及供应商等待另计。
+
+## 500. E／v4 §12.2、F／默认关闭：报告中心消费原SDK索引动作与独立回执（2026-11-17）
+
+基线3fcbff5b3（§499），前一轮真实代码／制品与装配验证构成progress。核对Git仅剩v3用户草稿和私有日志，不将它们纳入提交；§54消息Delta顺序根因沿用，历史自然短租约与首次Worker超时首因仍未证明。当前缺口不是索引算法或审批恢复缺失：§498后端显式POST已验证，但列表未给前端能力／原来源selector，报告中心无调用或独立回执，不能通过改写原metrics_persistence补齐产品消费。
+
+### 依据、TDD与实现范围
+
+参考位置→问题→采用方式：原ReportService.list_reports_page批量最新Job与artifact→前端不能凭SDK样式报告猜当前服务写入能力→列表独立可缺省ai_stream_history_action；原sessions.api／http.ts与Vite鉴权proxy→新动作需要精确路径／统一鉴权错误→复用原request POST、仅编码Session／Job，不发调用者project／测量；原文档版本UI／测试的迟到请求与丢确认处理→切换报告不能串回执／重试不能重跑负载→独立身份面板与原显式幂等consumer；原document_plugin_browser→真实组件、代理及本地API可单独验证→隔离host运行实际ReportsView／API／官方SDK原件，不替换响应或索引端口、不声称完整App/main。
+
+先写后端test_report_history_action与前端ReportsView.history／sessions API红测。首轮后端 **8 failed／3.93秒**中一项running阴性夹具把enum直接赋为str，先修测试为ToolJobStatus.running，未改产品迎合；独立contract-red再跑 **8 failed／1.68秒**，均因ReportListEntry缺新动作字段。前端 **10 failed、3 passed／4.69秒**，缺新API方法及页面保存入口；通过的旧路径／SSE及不展示阴性不是新动作完成证明。原输出分前缀保留，未替换红测或放宽断言。最小实现后首轮后端 **37 passed／3.43秒**、前端 **21 passed／4.86秒**；后续扩大结果另记。
+
+实现：
+
+- 原ReportListEntry可选ai_stream_history_action，默认null，仅按已配置历史端口、当前项目性能报告／最新completed或partial Job／同源SDK artifact声明原Session／Job及source_kind。只是现有动作提示，不放宽POST来源、项目和hash验证。GET保持不读对象／不写索引，旧客户端忽略新字段，旧服务／缓存未含字段则不显示动作。
+- 同步前端DTO、原sessions API及中英文文案。ReportsView原布局增加独立ReportHistoryIndexPanel，按Session＋Job key隔离，旧回执不进入报告缓存；只有用户点击才POST，单请求中禁止重复点击。saved且非retryable／原Job和来源类型一致才提示本次确认，原报告／not_configured／等级／结论不改。
+- 未确认／网络错误允许同一原件的显式重试；401／403／404／未配置和不可重试来源失败有安全可见提示，不输出私有异常正文或自动重试。面板卸载／切换身份后丢弃迟到响应。没有新调度、fallback、模型调用或执行权。
+- 扩展四协议真实HTTP测试，校验配置列表selector准确、关闭后全部null；新增实际Chromium消费原真实SDK审批测量，通过原API鉴权中间件与原Vite代理，在真实PG提交后受控abort响应，页面重试确认同一原件；指标行1、原Job／原账本／GET原报告精确不变。图与官方SDK是实际执行，HTTP供应商回复仍loopback受控；仅ReportsView隔离host，不是完整产品启动。
+
+使用browser-automation skill及其tool-index：历史索引称Playwright不可用，实际新Agent环境已安装且缓存Chromium1234，按现有项目Python Playwright机制执行，不bootstrap／安装依赖或全局agent-browser。独立可用性探测用sync start/stop输出一次pending Task／TargetClosedError警告；实际浏览器fixture沿async with与finally关闭，后续结果单独核对，不将该探测输出冒充干净验收。未操作用户浏览器／桌面或发外网业务请求。技能不要求本步额外确认；保持用户授权范围。
+
+### 扩大命令与证据等级
+
+Python工作目录Agent_Server，解释器E:/MiniConda3/envs/Agent/python.exe；RUN_LIVE_POSTGRES_TESTS／MYSQL／REDIS／RUSTFS、RUN_LIVE_PLAN_RUN_CREATION、RUN_LIVE_REPORT_HISTORY_BROWSER均1。QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT为127.0.0.1:9000，PYTHONIOENCODING=utf-8。前端Agent_Web使用现有node22.22.1／npm10.9.4，无依赖修改；复用现有PG／MySQL／Redis／RustFS，只创建fixture自己的UUID表／队列及临时loopback Uvicorn／Vite／Chromium，finally只关闭／清理自有资源，不启停Docker／用户应用、不拉删镜像、不访问真实供应商。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_report_history_browser.py tests/test_report_history_action.py tests/test_ai_stream_configuration_live.py tests/test_ai_stream_configuration.py tests/test_ai_stream_history_consumer.py tests/test_ai_stream_history_consumer_live.py tests/test_report_service.py tests/test_api_authentication.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-history-ui-final --junitxml=.codex-logs/p4-ai-history-ui-final.xml *> .codex-logs/p4-ai-history-ui-final.log
+# agent_web
+npm test -- --maxWorkers=1
+npm run typecheck
+```
+
+先取得的真实浏览器样本已通过：直接未鉴权401、原ReportsView点击前无POST／索引行0，受控丢确认后实际仓库1行、页面未确认，重建ReportService后显式重试saved、同一原Job／原报告／ledger、总模型5次不变、等级需关注不被保存升级；关闭端口后刷新无动作，page_errors空。截图最终为关闭动作后的页面，history-browser.json及aria另保留，不把截图冒称显示saved状态。HTTP／DOM单元使用明确替身；浏览器SDK原报告和数据仓库为真实本地服务，两类不混。最终扩大／构建／原件审计／提交信息在结果取得后追加；完整目标继续active。
+
+### 最终验证、交付与剩余范围
+
+上述Python扩大组实际 **75 passed／414.04秒**，JUnit failures／errors／skipped0、无deselect／pytest warning；分模块浏览器1、动作声明8、真实配置四协议4、配置27、原显式消费者18／live4、报告11、鉴权2。前端完整`npm test -- --maxWorkers=1`实际 **81 files／603 tests passed／308.99秒**，无skip／deselect／失败；目标21与该全量重叠，不累计独立覆盖。`npm run typecheck`通过，随后`npm run build`再次执行vue-tsc并实际Vite生产构建成功（Vite部分19.47秒），不是只检验源码导入。最终Python compileall src tests与pip check通过，No broken requirements found；ruff／mypy实际探测False，未安装、不冒称Python lint／typecheck。
+
+只读原件核对命令（Agent_Server，PYTHONPATH=.，私有脚本不提交）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/readback_ai_history_ui_500.py .codex-logs/p4-ai-history-ui-final
+```
+
+首次exit0，p4-ai-history-ui-readback.log确认75项JUnit与603项前端真实结果；四协议去重pytest current别名后各一份原测量，逐一核对仓库run_id／plan／原Job／case_source及原字节SHA256、failed→saved→saved独立回执类型和retryable，原评审版本不随新版漂移、4条完整原生消息、3负载／5总调用／50原生Token、原settlement全部字段／时间／receipt_sha经原codec验证。浏览器受控丢弃的实际saved回执属同一Job，最终行1／grade需关注／原not_configured／page_errors0及关闭后隐藏均对应；真实PG／完整原Job／账本不变仍由live测试断言，不用导出文件替代数据库验收。
+
+环境只读审计p4-ai-history-ui-environment.log实际exit0：AI专用Job／artifact／HTTP索引／浏览器索引表剩余0，临时__report_probe_ host文件0，两个生产开关仍False。fixture finally按实际创建的Uvicorn／Vite／Chromium句柄关闭，未操作用户应用或既有服务。最后截图已实际查看，确认关闭索引后的原报告正常呈现；不据此宣称所有浏览器／分辨率／完整App/main或归档版执行验收。git diff --check、原历史前缀只追加、§500唯一、围栏与暂存范围提交前核对；v3草稿／私有原件与日志不提交，不push／PR，无依赖／镜像／生产路由变更。
+
+映射：v4 E／§12.2与F／默认关闭语义 → §500 → 原报告DTO／列表、原前端API／类型、独立回执面板／ReportsView／中英文及单元／真实SDK浏览器／四协议消费测试、合同／白名单 → 真契约8红／前端10红3既有绿、目标后端37／前端21绿、扩大75绿／完整前端603绿／typecheck／生产build／原件与环境审计 → **本步报告中心显式动作与独立回执已验收；完整App/main下索引交互、归档Runner负载与E4仍待验收** → 本节及15个相关文件同一commit `【feat】在报告中心确认原SDK性能历史索引`，实际ID以Git／交付为准。
+
+完整goal继续active，下一步验证已提交制品的归档Runner业务执行，并沿真实生产装配推进剩余验收。无可靠ToolJob／Assessment的未知效果与全图恢复、自然短租约历史首因／通用Worker首次超时／Docker间歇原因、AI冻结SLA／持续容量／吞吐、规划／子摘要／并发故障组合、真实供应商／授权正式目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容和逐模式完整E3／E4仍保留。整体仍粗估 **4–8周有效开发／验收**，授权与环境／供应商等待另计，未因本步全绿宣称全系统完成。

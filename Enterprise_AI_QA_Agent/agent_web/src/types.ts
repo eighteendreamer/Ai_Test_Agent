@@ -825,6 +825,20 @@ export interface SessionSummaryPage {
   has_more: boolean;
 }
 
+export interface ReportHistoryIndexAction {
+  session_id: string;
+  tool_job_id: string;
+  source_kind: "ai_stream_sdk";
+}
+
+export interface ReportHistoryIndexResult {
+  tool_job_id: string;
+  source_kind: "ai_stream_sdk";
+  status: "saved" | "failed" | "not_configured";
+  retryable: boolean;
+  reason?: "original_source_invalid" | "history_index_unconfirmed" | null;
+}
+
 export interface ReportListEntry {
   session: SessionSummary;
   artifacts: ToolArtifactRecord[];
@@ -833,6 +847,7 @@ export interface ReportListEntry {
   report_meta: Record<string, unknown>;
   report_session_id?: string | null;
   report_artifacts: ToolArtifactRecord[];
+  ai_stream_history_action?: ReportHistoryIndexAction | null;
 }
 
 export interface ReportListPage {

@@ -14,6 +14,8 @@ import type {
   WorkerDispatchRecord,
 } from "../types";
 import { workerDispatchKey } from "../features/flow/workers";
+import ReportHistoryIndexPanel from "../components/reports/ReportHistoryIndexPanel.vue";
+import type { ReportHistoryIndexAction } from "../types";
 
 interface ReportEntry {
   session: SessionSummary;
@@ -23,6 +25,7 @@ interface ReportEntry {
   reportMeta: Record<string, unknown>;
   reportSessionId: string;
   reportArtifacts: ToolArtifactRecord[];
+  historyIndexAction?: ReportHistoryIndexAction | null;
 }
 
 interface ReportsCachePayload {
@@ -285,6 +288,7 @@ async function fetchReportsPage(offset: number, limit = REPORTS_PAGE_SIZE) {
     reportMeta: item.report_meta,
     reportSessionId: String(item.report_session_id || ""),
     reportArtifacts: item.report_artifacts,
+    historyIndexAction: item.ai_stream_history_action,
   }));
   return {
     entries,
@@ -490,6 +494,11 @@ watch(selectedReport, (entry) => {
         </div>
 
         <div class="detail-content">
+          <ReportHistoryIndexPanel
+            v-if="selectedReport.historyIndexAction"
+            :key="`${selectedReport.historyIndexAction.session_id}:${selectedReport.historyIndexAction.tool_job_id}`"
+            :action="selectedReport.historyIndexAction"
+          />
           <section class="content-section">
             <div class="section-header">
               <h4>{{ t("reports.section_summary") }}</h4>
