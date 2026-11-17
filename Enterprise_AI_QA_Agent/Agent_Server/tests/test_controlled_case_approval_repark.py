@@ -50,6 +50,21 @@ async def repark(p, b, *, caps=None):
 
 
 @pytest.mark.asyncio
+async def test_returned_repark_heartbeat_does_not_attempt_live_owner_renewal(pending_formal, caplog):
+    p = pending_formal
+    _, b, _, _ = await prepared(p)
+    await repark(p, b)
+    before = facts(p), native_originals(p)
+    caplog.clear()
+    caplog.set_level("INFO")
+    assert not await p.s.h.tasks.renew_framework_execution(b, 120)
+    assert (facts(p), native_originals(p)) == before
+    assert not [r for r in caplog.records if r.name == "src.runtime.controlled_case_execution"]
+    record, = [r for r in caplog.records if r.getMessage() == "framework_execution_renewal_closed"]
+    assert record.task_id == b.id and record.attempt_id == b.attempt_id
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_repark_closes_only_original_b_and_preserves_root_and_queued_a(pending_formal, decision):
     p = pending_formal

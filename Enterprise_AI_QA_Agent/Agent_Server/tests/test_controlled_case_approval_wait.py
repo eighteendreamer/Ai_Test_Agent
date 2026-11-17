@@ -53,6 +53,79 @@ async def test_formal_running_worker_is_charged_until_its_actual_return(pending_
 
 
 @pytest.mark.asyncio
+async def test_returned_wait_heartbeat_does_not_attempt_live_owner_renewal(pending_formal, caplog):
+    from tests.test_controlled_case_approval_state import park_state
+
+    p = pending_formal
+    await park_state(p)
+    before = facts(p), native_originals(p)
+    caplog.clear()
+    caplog.set_level("INFO")
+    assert not await p.s.h.tasks.renew_framework_execution(p.h.task, 120)
+    assert (facts(p), native_originals(p)) == before
+    assert not [r for r in caplog.records if r.name == "src.runtime.controlled_case_execution"]
+    record, = [r for r in caplog.records if r.getMessage() == "framework_execution_renewal_closed"]
+    assert record.task_id == p.h.task.id and record.attempt_id == p.h.task.attempt_id
+
+
+@pytest.mark.asyncio
+async def test_closed_heartbeat_classification_cannot_match_another_physical_attempt(pending_formal, caplog):
+    from tests.test_controlled_case_approval_state import park_state
+
+    p = pending_formal
+    await park_state(p)
+    before = facts(p), native_originals(p)
+    for changed in ({"attempt_id": "another-attempt"}, {"worker_id": "another-worker"},
+            {"attempt_no": p.h.task.attempt_no + 1}, {"lease_token": "another-private-lease"}):
+        caplog.clear()
+        caplog.set_level("INFO")
+        assert not await p.s.h.tasks.renew_framework_execution(p.h.task.model_copy(update=changed), 120)
+        assert (facts(p), native_originals(p)) == before
+        assert not [r for r in caplog.records if r.getMessage() == "framework_execution_renewal_closed"]
+        assert any(r.getMessage() == "controlled_case_execution_owner_rejected" for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_observes_wait_committed_while_it_waited_on_session(pending_formal, monkeypatch, caplog):
+    from tests.test_controlled_case_admission import wait_for_session_sql_lock
+
+    p = pending_formal
+    service, tasks = implementation(p), p.s.h.tasks
+    entered, release = Event(), Event()
+    append = tasks._sessions.append_event_in_transaction
+    def pause_return(cur, session_id, event, **kwargs):
+        result = append(cur, session_id, event, **kwargs)
+        if event.type == "test_run.case_approval_waiting":
+            entered.set()
+            assert release.wait(10), "Original atomic wait was not released"
+        return result
+    monkeypatch.setattr(tasks._sessions, "append_event_in_transaction", pause_return)
+    returning = asyncio.create_task(park(p, service=service))
+    paused = asyncio.create_task(asyncio.to_thread(entered.wait, 10))
+    heartbeat = None
+    try:
+        await asyncio.wait({returning, paused}, return_when=asyncio.FIRST_COMPLETED)
+        if returning.done():
+            await returning
+        assert await paused
+        caplog.clear()
+        caplog.set_level("INFO")
+        heartbeat = asyncio.create_task(tasks.renew_framework_execution(p.h.task, 120))
+        await wait_for_session_sql_lock(p.s)
+        assert not heartbeat.done()
+        release.set()
+        await returning
+        assert not await heartbeat
+        before = facts(p), native_originals(p)
+        assert not await tasks.renew_framework_execution(p.h.task, 120)
+        assert (facts(p), native_originals(p)) == before
+        assert not [r for r in caplog.records if r.getMessage() == "controlled_case_execution_owner_rejected"]
+    finally:
+        release.set()
+        await asyncio.gather(returning, paused, *([heartbeat] if heartbeat is not None else []), return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_complete_batch_parks_all_business_owners_and_retains_scoped_receipt(pending_formal):
     p = pending_formal
     native, budget = native_originals(p), await p.s.calls.snapshot(p.s.binding)

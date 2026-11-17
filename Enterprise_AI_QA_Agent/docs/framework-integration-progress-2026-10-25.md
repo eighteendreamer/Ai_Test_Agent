@@ -21487,3 +21487,70 @@ p4-ai-main-protocol-readback.log核对八份原单项JUnit／源SHA、每份真�
 映射：v4 E／§12.2、F → §504 → 四协议共用真实main／CLI／完整App验收、原native wire测试provider与合同 → Chat专用Responses首红、启动批次连续3失败后换独立观测／进程、长路径setup错误、真实拒绝文本夹具红与原HTTP回放、最终同源码8份全绿、扩大86绿／全部原件与清理审计 → **本步四协议批准／拒绝的实际主入口与完整App索引已验收；启动稳定性／owner拒绝首因、独立依赖／恢复故障组合／真实供应商／完整E4未完成** → 本节及3个相关文件同一commit `【test】验证四协议主入口SDK审批矩阵`，实际ID以Git／交付为准。提交前检查Git status／diff与暂存范围，历史前缀只追加、§504唯一／围栏，v3用户草稿与私有证据不提交，不push／PR。
 
 完整goal继续active。下一独立出口定位重复owner拒绝实际发起边界，再推进AI冻结SLA／持续容量与系统吞吐、规划／子摘要／并发故障及各模式所需剩余验收。未知效果与全图恢复、历史自然失租／通用Worker首次超时／Docker间歇／Errno28／本轮启动不稳定首因、真实供应商／授权正式目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容和逐模式完整E3／E4均保留。现有justb4/jmeter:5.5继续保留，不因本步局部通过拉删镜像或开放生产模式。全项目仍粗估 **4–8周有效开发／验收**，外部环境／授权／供应商等待另计，不是完成日期承诺。
+
+
+## 505. v4 §6／§8／§12.1：原子返回后的双owner心跳边界（2026-11-17）
+
+续接§504提交32bec4309992f6913ecbb3b40cc871f80a53bb38，生产实现与提交一致，v3用户草稿及私有日志保留。前轮16个owner拒绝与原自然短租约首因分开；同类≥3必须重审机制，本轮先沿原lock_case_owner／assert_runtime_owner、PostgresAgentTaskStore.renew_framework_execution及Dispatcher的renew／scoped acknowledge调用链查证，不叠加忽略warning或替代恢复分支。
+
+私有owner_stack_505.py只给原logger加外部栈观测handler，不修改产品或夹具权限：原真实PG／Redis的test_controlled_case_dispatch::test_monitor_renews_both_original_owners_before_begin_without_native_interrupts与test_controlled_case_approval_dispatch::test_dispatcher_new_batch_then_final_settlement_is_once_and_writer_off_ack_is_read_only实际 **2 passed／102.49秒**（p4os.xml／log）。观测三次相同original_execution_identity_changed，调用栈均为_renew_framework_execution_sync→assert_runtime_owner→lock_case_owner→日志，分别在正常执行返回及审批再次等待／最终返回链。只记录文件／函数／行号与原task_id／reason，不导出frame locals／输入／租约能力；p4-owner-stack-original.json保留原栈。它证明实际发起方是原heartbeat，不能扩大为已证明历史自然失租或所有拒绝来源。
+
+根因：原Dispatcher已经明确允许原子等待／结算先关闭双running leases，再让Python waiter收到本次scope回执；其heartbeat却先调用live write断言、以False进入完整原回执读取。这把合法返回窗口当作一次写权限拒绝，日志噪音由错误的状态入口产生。修复边界应在原心跳事务持有Session锁时先分类已完成的同一物理attempt；只返回“没有续租”且安全记录，不能授予成功／ACK／恢复权限；Dispatcher仍须原scope reader核对完整原回执。活跃attempt继续原锁顺序及双owner／新DB时钟校验，失租／换attempt／伪造身份继续拒绝，禁止终态owner被续活。
+
+依据位置→问题→采用方式：原_update_status和原等待／repark／settlement事务→业务已返回不能再用running fence→原store heartbeat分类本次已完成物理attempt；原Dispatcher.renew→False不等于成功→保留同一完整原件reader及attempt／epoch／fingerprint核对；原execution_lease／monitor失租阴性→不能压掉真实故障→随扩大验证所有活跃权拒绝与fence负例。当前新增真实PG三条测试分别在原park_state／repark／approval settlement后调用原heartbeat，要求False／所有原库事实不变且不进入live owner拒绝路径，先跑红。预算／API／调度／制品与消息格式不变；最终实现、红绿／跨层回归、真实CLI及commit后追加。
+
+
+三条目标p4or实际 **3 failed／110.96秒**，全部精准失败于原合法返回后仍产生controlled_case_execution_owner_rejected，False与原库不变的前置断言通过。最小实现先在原heartbeat事务持有Session锁，按原task／session／attempt_id／attempt_no／worker／lease_token／完整binding匹配物理行；仅原status=completed返回False并记录安全INFO framework_execution_renewal_closed。无任何续租写入、无成功回执／ACK或新恢复权限；原Dispatcher仍读相同scope receipt。活跃或身份不匹配仍进入原assert_runtime_owner与双lease校验，异常不吞、原新DB clock和写事务不改。
+
+首轮p4og实际 **3 passed／69.81秒**。随后将预锁从_lock_session（会引入missing Session的额外KeyError语义）收敛为原assert同类Session SELECT FOR UPDATE，不新增缺行行为，原live断言仍处理缺失；最终5目标基于这份源码重新跑，不沿用中间绿色。新增真实并发样本在原wait最后audit写入持锁暂停、真实heartbeat被PG阻塞，释放后应见已提交返回且False／原件不改；另一阴性用原等待结果变更caller物理attempt／worker／attempt_no／lease分别要求不能误标为本次正常关闭，仍按原权限链拒绝。没有修改日志阈值、全局过滤或关闭审计。
+
+并发补测首轮p4og2实际 **1 failed／4 passed／77.06秒**，失败于等待暂停点10秒未到达，未据此归因为产品竞态。把原returning任务纳入FIRST_COMPLETED观测、提前退出直接await原异常后，p4orace实际 **1 failed／23.10秒**，原堆栈确定新pause_return测试wrapper未接受原投影传入的turn_lease_token关键字参数（TypeError）；不是生产等待／心跳缺陷。按同文件既有append wrapper透传kwargs修复测试，不改产品参数／等待时间／租约或断言。原失败日志／JUnit保留。
+
+最终目标p4og3实际 **5 passed／56.74秒**（失败／error／skip0、无deselect／pytest warning）：三种原子返回不再进入live owner拒绝且原库／原生事实不变；四种调用者物理身份漂移仍拒绝并且不能误标closed；真实PG阻塞探针证明heartbeat等待原Session行锁后只读到已提交的等待返回。仍保留原Dispatcher完整scope回执验证，False自身不授予任何成功或ACK权限。扩大九模块组p4ob开始执行，最终结果和实际main／CLI另追加，不借初轮绿色推断全系统通过。
+
+本轮进一步核对本地Agent轨迹与协议鲁棒性／Agent测试专项课程中“重复执行幂等、状态误判、并发资源竞争”原文→本项目采用真实Session行锁阻塞、完整数据库digest和终态重复投递验证，不把日志无warning或最后一句文本当成通过。renew_framework_execution全局引用核对：生产消费仅原Dispatcher的受控renew与SessionService的_keep_turn_execution_alive；后者非受控续租条件与False处理保持原样。本步没有函数签名、API、DTO、DDL、budget或默认开关变更，合同在原model-stream-performance-contract末尾追加“原子返回与双owner心跳”，不重写历史记录。
+
+当前环境只读核实原bigdata-major／Memgraph均已运行；本轮不启动／重启服务。现有justb4/jmeter:5.5（088ac52b759a）仍在，沿用户优先复用意见保留，§477–479真实兼容证据不被默认5.6.3待验项否定。当前无需JMeter，因此没有pull／删镜像。继续原环境诊断、不关闭其它应用，可用内存采样约1.05–1.78GiB；该采样不证明历史自然失租或启动慢的首因。验证进程串行组织，不增加原lease／startup门槛。
+
+### 最终源码扩大验证
+
+同一最终源码的九模块扩大组p4ob实际 **345 passed／2848.04秒**，JUnit failure／error／skip0、无deselect／pytest warning。分模块为双lease31、审批claim103、wait37、repark28、settlement50、正式Dispatcher29、审批Dispatcher27、官方checkpoint fencing14、通用monitor26，包含上述5目标，不累计为350个独立覆盖。外部只读provenance保存实际pytest进程命令和四个修改源码／测试SHA；结束后逐字节hash一致。JUnit suite时间2847.839秒与pytest显示时间分别保留，不当性能SLA或系统吞吐。
+
+实际命令（工作目录Agent_Server；RUN_LIVE_POSTGRES_TESTS=1、RUN_LIVE_REDIS_TESTS=1、DATABASE__REDIS_URL=redis://127.0.0.1:6379/2、PYTHONIOENCODING=utf-8）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_controlled_case_execution_lease.py tests/test_controlled_case_approval_claim.py tests/test_controlled_case_approval_wait.py tests/test_controlled_case_approval_repark.py tests/test_controlled_case_approval_settlement.py tests/test_controlled_case_dispatch.py tests/test_controlled_case_approval_dispatch.py tests/test_framework_checkpoint_fencing.py tests/test_agent_task_monitor.py -x -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4ob --junitxml=.codex-logs/p4ob.xml *> .codex-logs/p4ob.log
+```
+
+证据包括真实PostgreSQL／Redis、固定官方框架／SDK与本地受控provider、原owner同事务双租约、真实锁后新时钟与回滚、原native消息漂移拒绝、原scope ACK／receipt防篡改、四协议正式Worker、取消／回执丢失／旧格式门与monitor。普通monitor部分为单元替身，不能把345全称独立进程或真实领域目标。本步尚须原发起栈复核与真实main／CLI，不以扩大组替代这两个出口。
+
+原发起者同场景的最终栈复核p4osg实际 **2 passed／84.71秒**，同一最终源码；原正常执行返回1次、审批repark／最终返回2次，共3个事件全部为framework_execution_renewal_closed，没有controlled_case_execution_owner_rejected。外部owner_stack_after_505只观测两个原logger并保存安全文件／函数／行号与task／attempt，不读locals或owner凭据；原栈三次assert_runtime_owner→lock_case_owner拒绝，最终三次均在_renew_framework_execution_sync分类、未进入这两个live函数。这个对照证明已修本次原子返回窗口的错误入口，不证明历史自然失租首因。两项已在345内，重复运行只用于诊断证据，不累加独立覆盖。
+
+目标最终5项和栈复核实际命令（PG／Redis环境同上；后者PYTHONPATH仅指向私有.codex-logs、OWNER_STACK_OUTPUT=p4-owner-stack-final.json）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_controlled_case_approval_wait.py::test_returned_wait_heartbeat_does_not_attempt_live_owner_renewal tests/test_controlled_case_approval_wait.py::test_closed_heartbeat_classification_cannot_match_another_physical_attempt tests/test_controlled_case_approval_wait.py::test_heartbeat_observes_wait_committed_while_it_waited_on_session tests/test_controlled_case_approval_repark.py::test_returned_repark_heartbeat_does_not_attempt_live_owner_renewal tests/test_controlled_case_approval_settlement.py::test_returned_settlement_heartbeat_does_not_attempt_live_owner_renewal -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4og3 --junitxml=.codex-logs/p4og3.xml *> .codex-logs/p4og3.log
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest -p owner_stack_after_505 tests/test_controlled_case_dispatch.py::test_monitor_renews_both_original_owners_before_begin_without_native_interrupts tests/test_controlled_case_approval_dispatch.py::test_dispatcher_new_batch_then_final_settlement_is_once_and_writer_off_ack_is_read_only -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4osg --junitxml=.codex-logs/p4osg.xml *> .codex-logs/p4osg.log
+```
+
+原三红命令即上述目标中的wait／repark／settlement三个节点（无后补两边界）及同pytest参数，basetemp／JUnit／log为p4or；p4og为最初三绿，均不覆盖原证据。compileall -q src tests实际exit0；pip check实际No broken requirements found；ruff／mypy find_spec均False，未运行／未安装。无前端变更，未跑前端全量或全后端套件，不借历史绿色代表本轮。
+
+### 真实main／CLI与资源读回
+
+原test_controlled_case_execution_cli的complete出口p4ocli实际 **1 passed／726.79秒**，JUnit failure／error／skip0、无deselect／pytest warning。真实独立main Uvicorn／TestRun CLI／4次Agent v2 CLI／2次Agent终态重投递／TestRun重投递，真实隔离PG／MySQL／Redis／RustFS；公开API用例评审→启用→冻结→原正式领取／逐项审批→原领域HTTP Runner→Assessment／checkpoint13／settlement。受控本地模型与自有HTTP分别5次HTTP（含规划）、4正式root调用、3领域效果；最终4任务completed／1正式passed结果，terminal replay新增模型与效果均0。它是API模式已有HTTP用例，不冒称SDK负载、真实供应商或本轮全模式验收。
+
+实际命令（Agent_Server，RUN_LIVE_EXECUTION_CLI_TESTS／PG／MYSQL／REDIS／RUSTFS=1、QA_ISOLATED_RUNTIME_REDIS_URL与DATABASE__REDIS_URL=redis://127.0.0.1:6379/2、QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[complete]' -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4ocli --junitxml=.codex-logs/p4ocli.xml *> .codex-logs/p4ocli.log
+```
+
+本次current_source_release原夹具将当前完整生产源码复制到隔离临时Git仓库，所得source_revision **fad1bd00d3067ee9d9a76db15659202c2975bf7f**、archive SHA **312fabfee504688972aeba1823e6d07e93b36717c2564b641b9710187bd71335**／3,505,062字节；这是当前工作源码快照，不是用户仓库提交或独立依赖安装，不能当§504确切已提交SDK归档矩阵。原lease20秒／heartbeat2秒／startup50秒及最终断言未改变。完整导出postgres-finally.json **3,589,614字节**／SHA **7106a6206331c1696b4b99988ff8a4d3d8edaf6ea64183870be1767b928c5536**；本次没有Errno28，不能因此宣称历史首因已修复。
+
+读回原四次v2 stderr：framework_execution_renewal_closed共4，controlled_case_execution_owner_rejected／framework_runtime_owner_rejected均0；原monitor_completed3，另一次执行先完成并取消monitor，不要求每次回执都重复验证／重复日志。两个原Agent终态重复ACK日志均保留，数据不变由原测试直接核对；不能拿日志代原scope reader。私有readback_owner_505.py经正确PYTHONPATH运行实际exit0，原codec核对完整schema13与原result_id／正式passed、正式账本、终态重复效果和安全事件；实际对象存储只读核对16个本次原模型对象均已不存在。首个私有脚本启动因未设置PYTHONPATH得到ModuleNotFoundError:src，在产品／数据库读取前退出；修正私有导入路径及实际schema模块后另存final.log，不改产品或覆盖首个错误。
+
+原environment_ai_main_protocol_504.py复用只读资源审计p4-owner-environment-505.log实际exit0：当前成功fixture已无新增up_execution_cli库／up_cli配置表；仍仅历史明确保留2DB／7MySQL表／1原SDK流，原预算失败17对象继续保留；§504成功116候选无残留，本次16候选亦无残留。默认SDK两个开关false。原fixture关闭全部自己创建进程，最终Python进程清单无main／CLI／pytest；未清共享数据、未删历史失败资源，不称整个环境零残留。只读导出不是数据库恢复演练。
+
+映射：v4 C／§6／§8、E／§12.1 → §505 → 原PostgresAgentTaskStore heartbeat、3测试文件5新增目标、原性能契约 → 3目标真实红、wrapper诊断1红、最终5绿、九模块345绿、原2场景栈复核绿、原生产main／CLI1绿及原件／资源读回 → **本步原子返回后的错误live权限入口根因已修并验证；历史自然失租、确切新提交SDK归档链与全系统剩余出口继续保留** → 本节及上述六个文件同一commit `【fix】区分原子返回与活跃执行续租`，实际ID以Git／交付为准。提交前检查Git status、diff、暂存、只追加历史前缀与§505唯一；v3用户草稿／私有证据不提交，无push／PR。
+
+整体goal继续active。下一独立出口验证本次确切提交归档中的SDK主入口批准／拒绝与原件，再推进AI冻结SLA／持续容量与系统吞吐、规划／子摘要／并发故障组合。无可靠ToolJob／Assessment的未知效果与全图恢复、自然短租约历史首因／通用Worker首次超时／Docker间歇／Errno28／主入口启动不稳定深因、独立依赖安装、真实供应商／授权正式目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容及各模式完整E3／E4均未闭合。现有justb4/jmeter:5.5继续保留。全项目仍粗估 **4–8周有效开发／验收**，外部环境／授权／供应商等待另计，不是日期承诺；本子步通过不等于完整方案完成。

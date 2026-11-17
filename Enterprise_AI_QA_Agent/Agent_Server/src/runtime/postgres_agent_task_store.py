@@ -1314,6 +1314,25 @@ class PostgresAgentTaskStore:
             raise ValueError("Framework heartbeat requires a captured execution owner")
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, self._settings)
+            if task.runtime_owner.controlled_case_lease is not None:
+                # The original atomic wait/settlement closes execution before
+                # its Python waiter receives the receipt. Serialize with that
+                # transition on Session, then classify this physical attempt
+                # before entering the live-write fence. False grants no ACK:
+                # the Dispatcher still validates its original scoped receipt.
+                cur.execute(f"SELECT id FROM {self._session_table} WHERE id=%s FOR UPDATE", (task.session_id,))
+                cur.fetchone()
+                cur.execute(f"SELECT status FROM {self._tasks} WHERE id=%s AND session_id=%s "
+                    "AND attempt_id=%s AND attempt_no=%s AND worker_id=%s AND lease_token=%s "
+                    "AND runtime_binding=%s::jsonb", (task.id, task.session_id, task.attempt_id,
+                        task.attempt_no, task.worker_id, task.lease_token,
+                        json.dumps(task.runtime_binding.model_dump(mode="json"))))
+                physical = cur.fetchone()
+                if physical is not None and physical["status"] == "completed":
+                    logger.info("framework_execution_renewal_closed", extra={"task_id": task.id,
+                        "attempt_id": task.attempt_id, "binding_id": task.runtime_binding.binding_id,
+                        "task_status": physical["status"], "automatic_replay": False})
+                    return False
             try:
                 case = assert_runtime_owner(cur, self._settings, task.runtime_owner,
                     states=("claimed", "running") if task.runtime_owner.controlled_case_lease is not None else ("running",))

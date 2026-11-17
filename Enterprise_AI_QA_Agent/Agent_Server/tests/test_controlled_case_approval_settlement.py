@@ -44,6 +44,21 @@ async def complete(t, *, load=False):
 
 
 @pytest.mark.asyncio
+async def test_returned_settlement_heartbeat_does_not_attempt_live_owner_renewal(approval_assessment, caplog):
+    t = approval_assessment
+    await freeze(t)
+    await complete(t)
+    before = database_digest(t.p.s)
+    caplog.clear()
+    caplog.set_level("INFO")
+    assert not await t.p.s.h.tasks.renew_framework_execution(t.a, 120)
+    assert database_digest(t.p.s) == before
+    assert not [r for r in caplog.records if r.name == "src.runtime.controlled_case_execution"]
+    record, = [r for r in caplog.records if r.getMessage() == "framework_execution_renewal_closed"]
+    assert record.task_id == t.a.id and record.attempt_id == t.a.attempt_id
+
+
+@pytest.mark.asyncio
 async def test_approval_assessment_settles_original_run_and_real_last_task_once(approval_assessment, monkeypatch):
     t, p = approval_assessment, approval_assessment.p
     asset = await freeze(t)

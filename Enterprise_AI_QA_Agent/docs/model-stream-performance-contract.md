@@ -301,3 +301,11 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 §504在§502同一test_ai_stream_production_cli扩展OpenAI Chat、OpenAI Responses、Anthropic Messages、Gemini GenerateContent的批准／拒绝组合。每项公开API规划、原正式领取／审批、原图／SDK／领域Runner、原生终态读取／完整消息比较、Assessment／settlement、终态原投递及重复投递均沿原main／CLI。每个批准样本均用真实生产build的完整App显式确认同一Job历史索引；拒绝没有负载或索引动作。不用另外协议的绿色替代本协议，不把图Harness或单独配置预检当成真实主入口。
 
 本地provider按各原生HTTP格式解析system／user／ToolMessage，生成原计划短ref与引用原工具输出call_id的回执；四协议分别保留原官方路径及协议结构。provider不访问内部数据库／原生checkpoint，状态与证据由产品链路产生；回复及业务内容仍受控，不能代表真实供应商、容量／冻结SLA、故障恢复组合或完整E4。§502／§503的历史验收及其提交版本仍独立，最终通过／失败以§504命令和原件为准；生产默认开关不变。
+
+## 原子返回与双owner心跳
+
+§505区分原子等待／再次等待／结算已经提交，与仍在执行的续租。`renew_framework_execution`在原Session行锁内读取同一物理task／session／attempt_id／attempt_no／worker／lease_token和完整runtime_binding；仅匹配行已为`completed`时，记录安全标量事件`framework_execution_renewal_closed`并返回`false`，不写租约或任何业务／原生事实。它只表示没有续租，不能证明成功、授予ACK或重新执行权限。
+
+原Dispatcher收到`false`后，仍须用原同scope回执reader读取完整原件，核对原attempt／owner_epoch／binding_fingerprint后才结束monitor；未知、缺失、漂移或其他attempt的回执不能成为正常完成。未匹配的物理身份与活跃执行继续使用原`assert_runtime_owner`、双租约及锁后新数据库时钟；真实失租仍拒绝，不续活终态，不降级权限日志或新增恢复分支。正常执行和审批返回共用这个心跳入口，公共SessionService的非受控续租路径保持原契约。
+
+§504已通过样本中重复owner拒绝的实际发起者经外部栈观测定位为原heartbeat进入live fence；本条不解释历史自然短租约或其他来源的拒绝。红绿、真实锁竞态、失租负例、跨层和独立main／CLI的实际验证以§505追加记录为准，不能从事件名或测试定义推断完成。
