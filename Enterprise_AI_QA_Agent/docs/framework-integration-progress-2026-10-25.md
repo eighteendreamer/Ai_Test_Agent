@@ -22133,3 +22133,45 @@ python -u -m pytest tests/test_regression_planning_worker.py -q -rs --tb=short -
 映射：v4 C／§11、H12 → §518 → checkpoint_provider原close、六项真实池生命周期回归、test-quality-gates合同 → 2有效红／2绿／6边界绿／初回归63绿1skip／最终95绿0skip → **关闭线程取消收拢／首次取消／原锁串行重开已验证；初始化线程取消、活跃图工作排空、§333自然失租首因、一致备份、真实供应商与完整E3/E4/F仍保留** → 本轮4文件中文fix提交，commit以Git／交付为准。下一步先单独复现原初始化to_thread取消的资源时序，不把代码相似性当已证实缺陷。本项目余量仍粗估 **4–8周有效开发／验收**，环境／授权等待另计，非上线日期承诺。
 
 §517草稿追加事实：记录提交后仅将producer的版本选择从当时HEAD^／HEAD改为`git log -2 --format=%H -- Agent_Server/src`，避免文档提交冒充不同源码；此小修只做语法检查，未取得完整安装绿色、仍不提交。原§517当时失败结果保留不改。
+
+## 519. v4 C／§11、H12：初始化与清理复用唯一线程收拢机制（2026-11-18）
+
+### 依据、红测与根因
+
+§518已提交`26b1208a7c0a5a14b8686458d1b250cdf7e67990`，最终95绿0skip。继续沿原provider的初始化调用链核实，不把相同to_thread写法直接当作已证明故障。范围在动手前已说明为pool.open／官方saver.setup取消、清理与再次打开；先补`tests/test_framework_checkpoint_initialization.py`，仍用原UUID专属PG schema、原owner-bound saver和真实官方池，不替换checkpoint存储或领域裁决。
+
+`c-519-init-red` **4 failed／12.21秒**，open／setup各覆盖一次及重复取消，均实际失败于关闭先于原初始化线程完成。真实open样本的close因池尚closed而先返回，原线程释放后却再打开池，provider已经放弃其归属；真实setup样本在schema创建后、官方migration前取消，旧代码先关池，原线程继续时实际抛PoolClosed。finally只释放本测试线程屏障和关本测试池，保留旧行为失败，未改官方迁移或断言。
+
+补初始化已真实执行后的受控错误、清理阶段重复取消、清理错误与原初始取消组合，`c-519-init-boundaries-red` **12 failed／17.94秒**。新增八项中，旧清理await还让第一次cleanup cancellation取代初始化原RuntimeError／首次取消，并提前放弃仍在运行的清理线程。注入的RuntimeError／OSError用于证明错误与取消优先级，不宣称真实PG故障。首四项仍是上述真实池时序红测，未因新增边界删除它们。
+
+采用依据为§518已验close、项目`PostgresFrameworkModelCalls._run_mutation`／`sqlalchemy_engine_lifespan`和固定psycopg-pool3.3.1／官方PostgresSaver3.1.2源码。将原shield／首次取消／错误采集收拢到provider唯一`_settle_pool_operation`；open、setup、close复用，操作结果只在原事件循环中决定状态复位与异常传播。原生命周期锁内先持有pool／saver，原初始化线程结束后才清理；初始化所有失败统一走原`_close_pool`，成功清理复位，失败保留显式close重试句柄。清理的重复取消／失败不能覆盖原初始化失败或首次取消。没有新调度层、恢复路径、DDL权限、存储格式或依赖升级，不把取消说成撤销已经执行的migration。
+
+目标`c-519-init-green` **18 passed／18.70秒**（12初始化＋§518原6关闭）。扩大当前provider行为回归已启动，涵盖fencing／Delta／native terminal／lifespan／完整审批强杀／官方conformance和跨存储旧审批恢复；本段追加时命令仍在运行，未据§518绿替代当前结果。
+
+### 日志消费方差异与另行红测
+
+搜索消费者发现§518的caplog能观察schema／取消次数，但生产`ContextFormatter.DIAGNOSTIC_FIELDS`未允许这两个安全标量，正式日志会丢字段。据此在真实初始化失败样本补实际formatter断言，单node命令`tests/test_framework_checkpoint_initialization.py::test_cleanup_cancellation_keeps_initial_failure_and_owns_retry_handle[False-False-open]`得`c-519-log-red` **1 failed／10.87秒**：正式diagnostics实际仅有error_type，缺schema。保留该差异，不重写§518当时的LogRecord断言结果，也不把caplog字段存在当作生产日志可见。新增断言同时核验关闭成功／失败的schema、取消次数与异常类型，原异常正文不进入日志；后续需补formatter白名单并实际复跑。
+
+命令统一Agent Python、UTF-8、真实PG／Redis DB2：红测／边界红／首次绿为`python -u -m pytest tests/test_framework_checkpoint_initialization.py [首次绿另加tests/test_framework_checkpoint_close.py] -q -rs --tb=short`，首次绿加`-W error::pytest.PytestUnhandledThreadExceptionWarning`；各独立basetemp为p4init519r／br／g，JUnit／双流原件在私有c-519-init-*.xml/log。扩大组启用PG／Redis／MySQL／MySQL备份／RustFS live标志、RustFS环回9000和固定官方source root，未新启服务或外部业务目标。合同test-quality-gates同步追加§519；最终命令、结果、日志修复和提交出口待终态后追加。整体goal继续active，未提交§517安装草稿、原v3草稿与所有私有日志继续保留。
+
+### §519最终验证与保留失败
+
+扩大`c-519-init-final`最终 **109 passed／1 setup error／364.06秒**，JUnit failure0／error1／skip0：唯一error是跨存储恢复fixture找不到宿主机pg_dump／pg_restore，测试未进入恢复流程。没有把它当业务红测、skip或忽略。其余八模块的当前provider行为通过，包括审批六强杀窗口、source-only权限、Delta与当前原生终态；两个官方conformance wrapper通过。官方正控制内部为66通过、三项未实现管理扩展各能力skip；负控制禁掉Delta后58通过，Delta及三扩展各能力skip，并正确被本项目契约拒绝。外层wrapper通过不表示三扩展已实现或运行时获得删除权限。
+
+只读核实原共享bigdata-major容器仍running（原e0981213…身份），内置pg_dump／pg_restore18.6和mysql／mysqldump8.0.45可用，未启动／更换／升级容器。补原`FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`／`FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major`后，`c-519-init-backup` **21 passed／66.10秒**，failure／error／skip0：12项初始化（含新正式formatter断言）、6项关闭、2项文件恢复日志和原跨存储恢复。真实PostgreSQL／MySQL／Redis／RustFS、WAL RunnerJournal、独立manifest CLI与原审批消费完成；模型／领域工具仍为受控fixture，非完整E4共同停写演练。
+
+formatter采用原DIAGNOSTIC_FIELDS仅增加schema与cancellation_count两项安全标量，不输出任意extra、异常正文或凭据。修后真实日志断言已经通过，另`c-519-log-consumers` **5 passed／11.41秒**，原模型预算拒绝两边界／请求上下文／文件恢复消费者兼容。命令为`tests/test_framework_model_calls.py::test_budget_rejection_log_preserves_original_attempt_and_reason tests/test_request_context.py tests/test_framework_file_restore_logging.py -q -rs --tb=short`。日志门没有通过移除字段断言或保留只在caplog中可见的字段变绿。
+
+实际扩大／备份／主入口命令（Agent Python，前述live环境，独立basetemp与JUnit／stdout／stderr）：
+
+```powershell
+python -u -m pytest tests/test_framework_checkpoint_initialization.py tests/test_framework_checkpoint_close.py tests/test_framework_checkpoint_fencing.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_lifespan_resource_cleanup.py tests/test_framework_approval_recovery.py tests/test_framework_saver_conformance.py tests/test_framework_backup_restore_live.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4init519f --junitxml=.codex-logs/c-519-init-final.xml
+python -u -m pytest tests/test_framework_checkpoint_initialization.py tests/test_framework_checkpoint_close.py tests/test_framework_file_restore_logging.py tests/test_framework_backup_restore_live.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4init519b --junitxml=.codex-logs/c-519-init-backup.xml
+python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4init519m --junitxml=.codex-logs/c-519-main.xml
+```
+
+`c-519-main` **1 passed／339.32秒**，failure／error／skip0、无deselect／pytest warning。主入口另显式打开RUN_LIVE_PLAN_RUN_CREATION／RUN_LIVE_AI_STREAM_PRODUCTION_CLI／RUN_LIVE_EXECUTION_CLI_TESTS，QA_ISOLATED_RUNTIME_REDIS_URL仍DB2。当前源码快照归档经真实main／公开API、固定版本TestRun、独立CLI审批／执行／终态重投、正式Assessment／history、npm build与Chromium App；本机SDK回复受控，不是实供应商验收。私有readback先误用`python -m .codex-logs/...` exit1（未进入脚本），改为runpy.run_path后实际exit0：原native messages4条、5个root calls／50tokens、6个provider请求，completed／replayed两计量点稳定，活动流0；21个本次专属对象全部读回不存在，未做历史清理。当前provider／formatter原字节与归档snapshot逐一相等，无本次残留Worker。compileall／pip check／相关diff-check均exit0，ruff／mypy仍未安装未跑。
+
+映射：v4 C／§11、H12 → §519 → checkpoint_provider唯一生命周期收拢、12项真实初始化回归、生产formatter及test-quality-gates → 4红／12红／18目标绿／日志1红／扩大109绿1工具setup error／补备份与日志21绿／消费5绿／main1绿 → **初始化线程与清理线程先收拢，保留原异常／首次取消及可重试句柄，正式日志字段可见；当前受影响链路已验证** → 本轮5文件中文fix提交，ID以Git／交付为准。测试数据仅清理本次UUID资源，原v3字节与§517未验草稿不纳入。自然失租首因、长期容量、真实供应商／正式领域Runner、RedisSearch副本、共同停写与完整E3/E4/F仍待验；整体goal active，余量仍粗估4–8周有效开发／验收，外部等待另计。
+
+本步期间收到原锁依赖下载授权，已按原requirements.lock哈希补齐专用wheelhouse；独立安装尚未运行，后续§520续接§517记录实际验收，不以下载成功代替安装或部署完成。

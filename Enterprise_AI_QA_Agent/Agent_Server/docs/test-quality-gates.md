@@ -837,3 +837,5 @@ Runner归档的SQLite证据必须来自真实`RunnerJournal`，不能用带文�
 `DeepAgentCheckpointProvider.close()` 与初始化共用原锁。关闭已经开始后，异步调用方的单次或重复取消必须等待原同步池关闭线程结束；成功后清空原 pool／saver／初始化标志，再传播首次取消。并发重复关闭不重复调用同一池的 close，关闭期间的新 open 等待关闭完成后建立新池。线程关闭失败必须输出仅含 schema、异常类型和取消次数的 `deep_agent_checkpoint_close_failed`，保留句柄供显式清理重试；有取消时仍传播首次取消，没有取消时传播原关闭异常，不记录异常正文或误报成功。
 
 目标命令（Agent Python，显式 `RUN_LIVE_POSTGRES_TESTS=1`／`RUN_LIVE_REDIS_TESTS=1`）：`python -m pytest tests/test_framework_checkpoint_close.py -q -rs --tb=short`。六项以 UUID 专属 schema、真实 PostgreSQL 池、原 owner-bound saver 与线程屏障验证取消、并发重开、注入关闭失败及显式重试，重开后原 checkpoint tuple 严格相等。关闭错误是受控注入，不称作真实数据库故障。固定 psycopg-pool 3.3.1 的 `close()` 不会立即关闭已借出的连接，等它们归还才关闭；此契约不证明活跃图／数据库工作已停止、部署共同停写、备份一致性或完整 E4。
+
+初始化同样遵循唯一 `_settle_pool_operation` 规则（§519）：原锁内先持有 pool／saver，再启动同步 open；open 或 setup 的线程收拢后，初始化取消／失败才能进入原关闭路径。清理期间的重复取消不得取代原初始化失败或首次取消；清理失败保留原句柄供显式 close 重试。成功的 source-only open 仍不执行 DDL，也不授予运行时管理权限。目标测试增加 `tests/test_framework_checkpoint_initialization.py`，覆盖两个真实初始化阶段、重复取消、真实初始化后注入错误、清理错误／取消叠加和重新写读。日志只输出安全标量，生产 ContextFormatter 同步核验 schema／异常类型／取消次数，不输出原异常正文。该验收不声称取消撤销已执行的 schema 迁移，也不删除已创建 schema。
