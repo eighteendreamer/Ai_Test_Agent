@@ -58,9 +58,9 @@ for line in sys.stdin:
 
 
 class Worker:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, code=WORKER_CODE):
         self.process = subprocess.Popen(
-            [sys.executable, "-u", "-c", WORKER_CODE],
+            [sys.executable, "-u", "-c", code],
             cwd=Path(__file__).resolve().parents[1],
             env={**os.environ, "QA_METRICS_MULTIPROCESS_DIR": str(directory)},
             stdin=subprocess.PIPE,

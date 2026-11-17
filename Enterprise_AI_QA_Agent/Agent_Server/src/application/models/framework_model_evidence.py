@@ -21,6 +21,7 @@ from pydantic import TypeAdapter
 from src.application.models.framework_model_call_policy import canonical_model_input
 from src.application.model_clients.http_observation import current_provider_call_observation
 from src.application.models.framework_stream_observation import graph_stream_performance
+from src.application.observability.model_stream_metrics import record_model_stream_metrics
 from src.schemas.framework_model_call import FrameworkModelObject, FrameworkModelEvidenceUpload, model_evidence_prefix
 
 
@@ -67,6 +68,7 @@ class FrameworkModelEvidence:
             "request_sha256": intent.request_sha256, "serializer": serializer,
             "data": TypeAdapter(Any).dump_python(data, mode="json")}
         if performance is not None:
+            record_model_stream_metrics(current_provider_call_observation(), performance, source="native_graph")
             payload["observations"] = {"authoritative": False, "stream_performance_v1": performance}
             logger.info("framework_model_stream_performance_observed", extra={"binding_id": owner.binding.binding_id,
                 "model_attempt_id": intent.attempt_id, "transport": intent.transport,

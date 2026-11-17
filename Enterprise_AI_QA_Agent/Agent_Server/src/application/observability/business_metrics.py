@@ -68,6 +68,10 @@ TOOL_CALLS_TOTAL = "qa_tool_calls_total"
 TOOL_CALL_SECONDS = "qa_tool_call_seconds"
 WORKER_ACTIVE = "qa_worker_active"
 STREAM_CONSUMER_LAG = "qa_stream_consumer_lag"
+MODEL_STREAM_OBSERVATIONS_TOTAL = "qa_model_stream_observations_total"
+MODEL_STREAM_COMPLETED_OUTPUT_TOKENS_TOTAL = "qa_model_stream_completed_output_tokens_total"
+MODEL_STREAM_TTFT_SECONDS = "qa_model_stream_ttft_seconds"
+MODEL_STREAM_RESPONSE_SECONDS = "qa_model_stream_response_seconds"
 
 REDIS_VECTOR_STORE = "redis"
 POSTGRES_VECTOR_STORE = "postgres_memory"
@@ -190,6 +194,22 @@ embedding_cache_total = _counter(
 )
 embedding_api_seconds = _histogram(
     EMBEDDING_API_SECONDS, "Embedding provider call duration by model.", "model_key"
+)
+
+model_stream_observations_total = _counter(
+    MODEL_STREAM_OBSERVATIONS_TOTAL, "Observed physical model streams by measurement completeness.",
+    "transport", "source", "outcome"
+)
+model_stream_completed_output_tokens_total = _counter(
+    MODEL_STREAM_COMPLETED_OUTPUT_TOKENS_TOTAL,
+    "Native output tokens from complete measured streams; not billing or intra-generation throughput.",
+    "transport", "source"
+)
+model_stream_ttft_seconds = _histogram(
+    MODEL_STREAM_TTFT_SECONDS, "First text latency of complete measured streams, in seconds.", "transport", "source"
+)
+model_stream_response_seconds = _histogram(
+    MODEL_STREAM_RESPONSE_SECONDS, "Request to EOF latency of complete measured streams, in seconds.", "transport", "source"
 )
 
 vector_queries_total = _counter(

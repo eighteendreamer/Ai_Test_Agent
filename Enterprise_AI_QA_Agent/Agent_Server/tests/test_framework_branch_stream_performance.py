@@ -15,6 +15,7 @@ from src.application.models.framework_model_evidence import FrameworkModelEviden
 from tests.test_agent_task_dispatch import harness, harness as second_harness
 from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _reply
 from tests.test_framework_model_policy import execute, governed
+from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, stream_metric
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires actual RustFS with PG/Redis")
@@ -82,6 +83,9 @@ def branch_reply(transport, body):
 async def test_parallel_cognitive_branches_keep_original_streams_budget_and_messages(harness, tmp_path, transport):
     from langchain_core.messages import HumanMessage, messages_from_dict, messages_to_dict
     from src.application.deep_agents.native_terminal import require_closed_native_messages
+    labels = {"source": "native_graph", "transport": transport}
+    tokens = stream_metric(TOKENS, **labels)
+    count = stream_metric(OBSERVATIONS, **labels, outcome="measured")
 
     child_gate = threading.Barrier(2, timeout=15)
     arrivals = []
@@ -110,6 +114,8 @@ async def test_parallel_cognitive_branches_keep_original_streams_budget_and_mess
                 before = await h.calls.snapshot(h.binding)
                 assert len(arrivals) == 2 and not child_gate.broken
                 assert len(sends) == before.reserved_calls == 4 and before.actual_tokens == 42
+                assert stream_metric(TOKENS, **labels) - tokens == 14
+                assert stream_metric(OBSERVATIONS, **labels, outcome="measured") - count == 4
                 assert parent.request_attempt_count == 0 and "".join(deltas) == result.output_text == "ROOT_FINAL"
                 children = [call for call in before.calls if call.intent.purpose == "subagent"]
                 assert len(children) == 2 and len({call.intent.branch_id for call in children}) == 2

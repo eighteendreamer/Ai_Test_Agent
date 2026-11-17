@@ -12,6 +12,7 @@ from tests.test_framework_chat_models import _config
 from tests.test_framework_model_dto import dto_request
 from tests.test_framework_model_policy import governed
 from test_model_stream_performance_http import PATHS, timed_gateway
+from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, stream_metric
 
 
 @pytest.mark.asyncio
@@ -19,6 +20,9 @@ from test_model_stream_performance_http import PATHS, timed_gateway
 @pytest.mark.parametrize("path", PATHS)
 async def test_original_stream_measurement_survives_pg_object_readback_without_resend(harness, tmp_path, path):
     transport = "openai_chat_completions" if path == "langchain_chat" else path
+    labels = {"source": "dto", "transport": transport}
+    tokens = stream_metric(TOKENS, **labels)
+    count = stream_metric(OBSERVATIONS, **labels, outcome="measured")
     with timed_gateway(transport) as (url, sends):
         async with governed(harness, _config(transport, url)) as h:
             h.settings.model.langchain_model_adapter_enabled = path == "langchain_chat"
@@ -50,6 +54,8 @@ async def test_original_stream_measurement_survives_pg_object_readback_without_r
                     assert restored.response_summary["stream_performance_v1"] == measured
                 assert len(sends) == 1 and deltas == prior_deltas and await h.calls.snapshot(h.binding) == before
                 assert before.actual_tokens == 10 and measured["output_tokens"] == 3
+                assert stream_metric(TOKENS, **labels) - tokens == 3
+                assert stream_metric(OBSERVATIONS, **labels, outcome="measured") - count == 1
                 (tmp_path / "original-measurement.json").write_text(json.dumps(measured, indent=2), encoding="utf-8")
                 (tmp_path / "object-response.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
             finally:

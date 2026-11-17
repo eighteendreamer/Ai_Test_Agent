@@ -183,7 +183,7 @@ def returned_owner_diagnostics(directory, task_ids, binding_id):
 @pytest.mark.parametrize("transport",TRANSPORTS)
 @pytest.mark.parametrize("decision",["approved","denied"])
 async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport,
-        frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal",stage_duration_seconds=None):
+        frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal",stage_duration_seconds=None,metrics_probe=None):
     release_store,_,reference=committed_sdk_release
     phases=[]
     with _provider(transport,response_factory=production_replies(transport,decision,phases,sla_receipt_mode=sla_receipt_mode)) as (provider,sends):
@@ -299,6 +299,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                         assert messages_to_dict(deserialize_messages(state["framework_messages"]))==native_messages
                     assert phases.count("sdk_load")== (3 if decision=="approved" else 0)
                     assert phases.count("graph_tool")==phases.count("graph_receipt")==1
+                    if metrics_probe is not None:
+                        await metrics_probe(client, "completed", sends, phases)
                     stable_sends=len(sends)
                     assert len(await run_queue.pending())==1
                     terminal=processes.start("sdk-run-terminal-ack","-m","src.cli.run_redis_worker","--once","--worker-id","sdk-run-terminal-ack")
@@ -372,6 +374,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     else:
                         assert entry["ai_stream_history_action"] is None
                     assert not await queue.pending() and await redis.xlen(stream+":dead_letter")==0
+                    if metrics_probe is not None:
+                        await metrics_probe(client, "replayed", sends, phases)
                     heartbeats=returned_owner_diagnostics(tmp_path,[task["id"],accepted["task"]["id"]],binding["binding_id"])
                     (tmp_path/"sdk-main-result.json").write_text(json.dumps(make_json_safe({"decision":decision,"transport":transport,"binding":binding,
                         "run":detail,"job":job,"ledger":[r.model_dump(mode="json") for r in ledger],"phases":phases,

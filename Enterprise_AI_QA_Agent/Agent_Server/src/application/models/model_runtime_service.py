@@ -25,6 +25,7 @@ from src.application.model_clients.provider_profiles import (
 )
 from src.application.models.oauth_token_service import OAuthTokenService
 from src.application.observability import LangSmithObservabilityAdapter
+from src.application.observability.model_stream_metrics import record_model_stream_metrics
 from src.application.observability.trace_context import TraceContext
 from src.core.config import Settings
 from src.registry.models import ModelRegistry
@@ -350,6 +351,7 @@ class ModelRuntimeService:
                         completion_status=model_completion_status(result.response_summary),
                         native_output_required=uses_langchain)
                     result.response_summary["stream_performance_v1"] = measured
+                    record_model_stream_metrics(observation, measured, source="dto")
                     logger.info("model_stream_performance_observed", extra={"model_key": config.key,
                         "transport": config.transport, "request_count": observation.request_attempt_count,
                         "ttft_ms": measured["ttft_ms"], "response_total_ms": measured["response_total_ms"],

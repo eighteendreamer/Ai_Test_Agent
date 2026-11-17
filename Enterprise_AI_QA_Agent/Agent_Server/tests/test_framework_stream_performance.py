@@ -13,6 +13,7 @@ from src.schemas.model_config import ModelCapabilities
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _tool_reply
 from tests.test_framework_model_policy import governed, execute, force_summary, history
+from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, stream_metric
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_RUSTFS_TESTS") != "1", reason="requires actual RustFS with PG/Redis")
@@ -30,6 +31,10 @@ def delayed_body(handler, raw):
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("variant", ["complete", "missing-output", "zero-output", "missing-terminal", "nonstream", "gzip"])
 async def test_graph_protocol_keeps_stream_performance_with_original_evidence_only(harness, tmp_path, variant, transport):
+    labels = {"source": "native_graph", "transport": transport}
+    outcome = "unconfirmed" if variant in {"missing-output", "missing-terminal"} else "measured"
+    before_tokens = stream_metric(TOKENS, **labels)
+    before_observations = stream_metric(OBSERVATIONS, **labels, outcome=outcome)
     def events(values):
         if variant in {"missing-output", "zero-output"}:
             if transport == "openai_chat_completions": usage, key = values[0]["usage"], "completion_tokens"
@@ -65,6 +70,7 @@ async def test_graph_protocol_keeps_stream_performance_with_original_evidence_on
                 observed = saved.get("observations", {}).get("stream_performance_v1")
                 if variant == "nonstream":
                     assert observed is None and not deltas
+                    assert stream_metric(OBSERVATIONS, **labels, outcome=outcome) == before_observations
                 else:
                     assert observed is not None, "Native graph streaming has no separately persisted first-text performance observation"
                     assert observed["request_attempt_count"] == 1 and observed["ttft_ms"] >= 40
@@ -93,6 +99,9 @@ async def test_graph_protocol_keeps_stream_performance_with_original_evidence_on
                 await h.provider.close()
                 again = await evidence.read_response(h.binding, call.intent, selected.response)
                 assert again == saved and len(sends) == 1 and await h.calls.snapshot(h.binding) == before
+                assert stream_metric(TOKENS, **labels) - before_tokens == (
+                    3 if variant in {"complete", "gzip"} else 0)
+                assert stream_metric(OBSERVATIONS, **labels, outcome=outcome) - before_observations == (0 if variant == "nonstream" else 1)
                 (tmp_path / "original-graph-response.json").write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding="utf-8")
                 (tmp_path / "native-framework-messages.json").write_text(json.dumps(result.framework_messages, ensure_ascii=False, indent=2), encoding="utf-8")
             finally:
@@ -108,6 +117,9 @@ async def test_graph_summary_and_main_use_distinct_original_observations(harness
     from langchain_core.messages import AIMessage, HumanMessage, messages_to_dict
 
     force_summary(monkeypatch)
+    labels = {"source": "native_graph", "transport": transport}
+    before_tokens = stream_metric(TOKENS, **labels)
+    before_observations = stream_metric(OBSERVATIONS, **labels, outcome="measured")
     with _provider(transport, write_body=delayed_body) as (url, sends):
         config = _config(transport, url, capabilities=ModelCapabilities(streaming=streaming))
         async with governed(harness, config) as h:
@@ -157,6 +169,8 @@ async def test_graph_summary_and_main_use_distinct_original_observations(harness
                 for call, selected, saved in originals:
                     assert await evidence.read_response(h.binding, call.intent, selected.response) == saved
                 assert len(sends) == 2 and await h.calls.snapshot(h.binding) == before
+                assert stream_metric(TOKENS, **labels) - before_tokens == (6 if streaming else 0)
+                assert stream_metric(OBSERVATIONS, **labels, outcome="measured") - before_observations == (2 if streaming else 0)
             finally:
                 for upload in await h.calls.evidence_uploads(h.binding): await objects.delete_object_uri(upload.target.storage_uri)
                 await objects.close()

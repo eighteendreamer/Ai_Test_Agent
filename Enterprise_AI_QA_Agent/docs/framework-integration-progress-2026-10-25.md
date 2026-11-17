@@ -21840,3 +21840,43 @@ python -m pip check
 compileall exit0／pip check无冲突，ruff／mypy未安装未运行。原只读environment_ai_main_protocol_504.py本步exit0：历史保留2DB／7MySQL表／1SDK流及17失败对象不变、旧成功116对象无残留、SDK两开关false。最终Docker仅原共享Memgraph／bigdata-major在运行；测试精确UUID容器零残留，未关闭其它应用／服务。本轮无新供应商／付费调用、无生产启用、无依赖或镜像升级。新测试受仓库既有tests/**忽略规则影响，提交时仅明确强制加入本步两个文件，绝不强制加入整个目录／私有日志。
 
 映射：v4 C／§11、E／§12.2 → §511 → k6_engine_adapter.py、test_performance_host_discovery.py、test_performance_host_discovery_live.py → 精确边界7红1绿、67绿、main首轮oracle1红／修正后9绿、K6命令首轮1红／修正后1绿、扩大150绿3skip与最终3绿 → **已验证移除本条构造期DNS依赖；完整App本步未跑，其它历史启动与自然失租首因、系统吞吐／长稳和完整E3/E4/F继续未完成** → 四文件同一commit `【fix】避免性能适配器构造期DNS阻塞启动`，实际ID以Git／交付为准。逐项核对原消费者，无公共API／格式升级或部署迁移。整体goal保持active，下一步继续有限持续／窗口之后的跨运行系统吞吐与剩余故障出口，不能将本条修复当全系统完成；余量仍粗估 **4–8周有效开发／验收**，外部等待另计。
+
+## 512. v4 E／§12.2–13：跨Worker已测流式输出计数（2026-11-18）
+
+续接§511提交acc9a5ce8，初始工作区仅原v3用户草稿与私有日志。上一轮有根因修复／真实回归／提交，为progress。当前每请求观测、单workload持续阶段和窗口均存在，平台business_metrics与/metrics却没有模型流式输出累计量；不能把每请求速率均值当跨运行吞吐。本步扩展原可观测链，不新增负载／调度／恢复服务或升级依赖，完整v4范围继续保留。
+
+依据位置→问题→采用方式：原business_metrics唯一指标声明、metrics.Registry／ProcessSnapshots／metrics路由→现有跨进程累加与退出计数保留可复用→四个固定指标沿原注册表导出，source仅dto/native_graph、transport固定四协议或other，不放任何模型／根／用例／端点／内容身份；原summarize_ai_stream_batch→已验证缺usage／EOF／终态／原生解码限制的完成资格→每次原观测沿该投影取得有效完成输出及秒单位延迟，不复制第二套资格算法；原ProviderCallObservation→原HTTP尝试有局部生命周期→仅该observer发布一次，原件读取／完成DTO恢复／terminal ACK不重计，不能用逻辑ID全局去重另一个真实调用。DTO在原send结果观测处、图在原响应信封构造处接入，不改原生消息、测量格式、账本或执行权。
+
+本地《性能测试-AI专项篇》Token吞吐与系统吞吐区别、通用篇应用监控→对共同窗口计算累计输出增量，不求单请求速率均值；官方Prometheus rate与聚合说明→文档示例先rate后sum，并明确同共享目录只抓一个逻辑聚合端点，不能将各Worker相同聚合值再相加。固定桶直方图仅监控估计，正式nearest-rank／冻结SLA仍沿原报告。它是SDK返回后的已测完成输出观测，不是生成阶段吞吐、计费、权威结算或进程强杀下的持久日志；未发布增量可能丢失。全模式长稳／真实供应商与全部E3/E4/F仍待。
+
+TDD先在原真实SDK测试追加计数oracle，`system-512-sdk-red` **1 failed／16.37秒**：实际Chat请求及原计时／usage均已通过，唯一失败为新增qa_model_stream_observations_total从0到0而期望1，不是mock或fixture setup失败。实现后DTO四协议／LangChain Chat、原计时及native facts／metrics core组 `system-512-sdk-green` **82 passed／29.35秒**，无skip。随后单元边界与原官方图／真实PG／Redis／RustFS组 `system-512-graph` **45 passed／67.70秒**，无skip，覆盖完整／无usage／0／无终态／非流式／gzip、摘要与主调用的独立计数和原件读回不增；均受控loopback回复，不冒称真实供应商。
+
+跨进程首轮 `system-512-process` **4 failed、8 passed／48.17秒**：新私有Worker测试夹具误写Registry.resolve，原ModelRuntimeService实际需要get_runtime_config，四协议均在模型配置读取前退出，无供应商请求；这不是产品计数缺陷或四次根因复现。依据现有test_model_completion_http.Registry和原调用行修正接口后先只验证Chat，`system-512-process-one` **1 passed／17.49秒**，两个真实Python Worker／官方SDK／原metrics路由与共享快照、真实5并发HTTP屏障；完整四协议组、正式main／CLI及扩大消费方仍在验证，结果另补，当前不宣称本步完成。
+
+完整四协议与原多进程registry组 `system-512-process-final` **12 passed／51.18秒**，failure／error／skip0。各协议两个独立Python Worker、原官方SDK与受控loopback同时到达5请求屏障（峰值5），累计15个原生完成输出Token；按共同父进程perf_counter窗口分别观测约1.308／2.168／0.259／0.394秒，按该窗口计算，绝不把各请求速率均值当答案。单Worker退出后的15保留，再由存活Worker真实调用一次变18；重复metrics读取不再增加HTTP／计数。最后保留原快照与原结果为私有证据，不清共享数据；不是跨主机、长稳／真实供应商容量或持久账本证明。
+
+扩大13模块 `system-512-expanded` **259 passed／271.79秒**，failure／error／skip0，无deselect：原DTO／LangChain五路径及非流式、正式PG／Redis／RustFS完成DTO两次恢复不重计、四协议原生图／摘要、并发认知子代理（原4调用／14输出Token，完整原生消息与42原预算Token不变）、根预算／DTO消费方、business/core指标、阶段原报告、原源码归档启动预检。核心样本与consumer断言未削弱；本步不把账本total_tokens当输出，也不把监控直方图用于冻结SLA。compileall与pip check已通过，ruff／mypy仍未安装未跑。随后串行单独运行当前源码快照的原生产main／CLI／App与新增metrics前后oracle；结果取得前仍不记主入口绿色。
+
+正式main首轮 `system-512-main` **1 failed／243.55秒**，已完成原批准／SDK／原生4消息与正式终态校验，在新增第一个metrics oracle处失败：新测试错误只预期根内3次SDK（9输出Token），实际DTO12。保留原JUnit与完整响应（首轮因pytest断言自动展开exposition而日志较长），未进入其后的重复ACK／App，不能记这些出口已跑。读取原PlanningWorkflow第327行确认规划主动使用stream_handler；原main日志／快照有规划DTO1次3Token，原sdk-v2-1快照有SDK3次9Token。另从原sdk-main-model-finally.json五个根call的wire响应头核对：3份text/event-stream、2份application/json；官方factory的streaming_enabled=true表示支持流式，不能把无事件消费者的plain ainvoke当实际流式。原native_graph计数在本main为0是正确观测，四协议实际流式图的正例由上述独立259组证明。
+
+本次未改产品／忽略图消息或将9的断言改成宽松范围。新oracle增加原provider逐项sends／phases输入证明：6次总请求须严格为规划1／SDK3／图工具1／图回执1，stream=true仅规划与SDK四次；平台DTO精确12／4、native_graph精确0，与共同计数边界一致。完整响应在断言前保存，以便未来失败不靠截断输出取证；随后仍须比较原重复ACK／history／App后的全部model指标相同。五个生产文件SHA与首轮／259组完全一致，仅两个测试helper更新；新目录p4sys512m2／独立JUnit继续原完整验收，不重用业务运行、不改原startup50秒／租约／根预算。结果另补。
+
+最终 `system-512-main-final` **1 passed／307.27秒**，JUnit failure／error／skip0，无deselect／pytest warning。当前源码快照经原生产main、公开API草稿／评审／启用／冻结、TestRun、两次Agent v2 CLI与原审批，原checkpoint13完整4消息／5正式root call／50账本Token，服务端正式结果、terminal ACK／重复投递、原RustFS测量／history、真实完整npm build（含vue-tsc／Vite）和Chromium App均保留原断言。两次真实/metrics响应的全部model指标完全相同：DTO4次／12输出Token、native_graph0，原总provider6次（规划额外1不属于root）。同一原源生图流式正例仍见45／259组，不把本main非流式调用补成计时样本。不是供应商／长稳基线或完整E4。
+
+生产者为完整当前工作源码的隔离Git快照 `a1623de9ae1577c3205a0d54e7d7cdd192477302`，归档SHA **0fb8950389d24c1bbb67cdb7fd0c2314cf97b2684f79d4fc3ebc8419aea7f3f8**／3,518,051字节；不是用户仓库新commit或独立依赖安装。私有只读 `system-512-readback.log` 核对原结果5call／50Token／4消息／6供应商fixture请求与两个metrics检查点，最终7文件SHA相同；首轮和最终两组本次对象**42个候选均无残留**。原environment_ai_main_protocol_504.py再次exit0：历史保留2数据库／7MySQL配置表／1SDK流及17失败对象不动，旧成功116对象无残留，默认SDK load／history仍false。Python进程清单无本轮main／CLI／pytest，Docker只余原Memgraph／bigdata-major；本步未启动性能容器或拉删镜像。
+
+实际命令均在Agent_Server，解释器 `E:/MiniConda3/envs/Agent/python.exe`；下列为已执行原节点，完整stdout／stderr／JUnit保存各system-512文件，不覆盖失败。PG／Redis／RustFS图组设置RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_RUSTFS_TESTS=1，DATABASE__REDIS_URL=redis://127.0.0.1:6379/2、QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000；扩大组另启RUN_LIVE_MYSQL_TESTS=1。main组另启RUN_LIVE_AI_STREAM_PRODUCTION_CLI／RUN_LIVE_EXECUTION_CLI_TESTS=1、QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2，PYTHONIOENCODING=utf-8：
+
+```powershell
+python -u -m pytest 'tests/test_model_stream_performance_http.py::test_actual_sdk_observes_text_ttft_and_usage_without_changing_request[False-openai_chat_completions]' -q -rs --tb=short --junitxml=.codex-logs/system-512-sdk-red.xml
+python -u -m pytest tests/test_model_stream_metrics.py tests/test_framework_stream_performance.py -q -rs --tb=short --junitxml=.codex-logs/system-512-graph.xml
+python -u -m pytest tests/test_model_stream_metrics_multiprocess.py tests/test_metrics_multiprocess.py -q -rs --tb=short --basetemp=.codex-logs/p4sys512p3 --junitxml=.codex-logs/system-512-process-final.xml
+python -u -m pytest tests/test_model_stream_metrics.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_framework_stream_performance.py tests/test_framework_branch_stream_performance.py tests/test_framework_model_policy.py tests/test_framework_model_dto.py tests/test_metrics_business.py tests/test_metrics_core.py tests/test_ai_stream_metrics.py tests/test_ai_stream_stage_report.py tests/test_framework_release_startup.py -q -rs --tb=short --basetemp=.codex-logs/p4sys512e --junitxml=.codex-logs/system-512-expanded.xml
+python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4sys512m2 --junitxml=.codex-logs/system-512-main-final.xml
+python -m compileall -q src tests
+python -m pip check
+```
+
+本步PromQL为官方规则下的查询示例，未启动Prometheus服务／部署dashboard或执行该查询；没有据此声称监控部署验收。未运行真实供应商／授权正式目标、长稳压测、跨主机指标／部署／备份／排空，本步完整App为SDK报告链，不代替§511所列另一HTTP报告App节点。没有代码／协议要求新增依赖、字段迁移或生产开关；旧Worker不发新指标的覆盖缺口及同聚合端点防重复采集已写合同。跨层引用检索、status／diff／暂存范围核对后，只加入本步5个生产／10个测试（含4个被tests/**忽略的新增文件）／2个文档，不含原v3用户草稿、私有日志、凭据，无push／PR。
+
+映射：v4 E／§12.2–13、C／§6与§11观测边界 → §512 → 原DTO／图信封／ProviderCallObservation／business_metrics与新唯一record函数、正式main测试oracle及合同 → 真实SDK目标红、82绿／45绿、夹具4红与单协议定位后12绿、扩大259绿、main初oracle1红／原wire查证后最终1绿、原件与资源审计 → **本步跨Worker已测完成输出指标已实现并验证**；全系统吞吐容量／长稳、自然短租与其它冷启动首因、规划／摘要故障组合、真实供应商、RedisSearch副本／一致备份／排空和完整E3/E4/F仍未完成 → 本节及相关17文件同一commit `【feat】接入跨进程模型流式输出指标`，ID以Git／交付为准。整体goal保持active；下一独立出口继续稳定窗口／持续并发与系统采集的容量证据，不能把本步短时计数验证当全系统完成。全项目仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计。

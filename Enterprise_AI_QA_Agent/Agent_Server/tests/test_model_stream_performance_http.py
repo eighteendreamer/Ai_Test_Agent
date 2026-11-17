@@ -16,6 +16,7 @@ from src.application.models.model_runtime_service import ModelRuntimeService
 from src.core.config import get_settings
 from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
 from src.schemas.model_config import ModelConfigRecord, ModelInvocationRequest
+from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, stream_metric
 
 
 PATHS = ["openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content", "langchain_chat"]
@@ -78,6 +79,10 @@ def timed_gateway(transport, *, missing_terminal=False, output_usage="full"):
 async def test_actual_sdk_observes_text_ttft_and_usage_without_changing_request(tmp_path, path, missing_terminal, caplog):
     caplog.set_level(logging.INFO, logger="src.application.models.model_runtime_service")
     transport = "openai_chat_completions" if path == "langchain_chat" else path
+    outcome = "unconfirmed" if missing_terminal else "measured"
+    labels = {"source": "dto", "transport": transport}
+    before_tokens = stream_metric(TOKENS, **labels)
+    before_observations = stream_metric(OBSERVATIONS, **labels, outcome=outcome)
     with timed_gateway(transport, missing_terminal=missing_terminal) as (url, sends):
         settings = get_settings().model_copy(deep=True)
         settings.model.langchain_model_adapter_enabled = path == "langchain_chat"
@@ -109,6 +114,8 @@ async def test_actual_sdk_observes_text_ttft_and_usage_without_changing_request(
         rendered = ContextFormatter(LOG_FORMAT).format(records[0])
         assert '"ttft_ms":' in rendered and '"output_tokens_per_second":' in rendered
         assert result.text not in rendered and config.api_key not in rendered and url not in rendered
+        assert stream_metric(OBSERVATIONS, **labels, outcome=outcome) - before_observations == 1
+        assert stream_metric(TOKENS, **labels) - before_tokens == (0 if missing_terminal else 3)
         (tmp_path / "sdk-result.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
 
 
@@ -138,6 +145,8 @@ async def test_concurrent_dto_streams_keep_independent_clocks_and_request_counts
 @pytest.mark.parametrize("path", PATHS)
 async def test_nonstream_result_does_not_gain_invented_text_timing(path):
     transport = "openai_chat_completions" if path == "langchain_chat" else path
+    before = {outcome: stream_metric(OBSERVATIONS, source="dto", transport=transport, outcome=outcome)
+        for outcome in ("measured", "unconfirmed")}
     with provider(transport, False) as (url, sends, _):
         settings = get_settings().model_copy(deep=True);settings.model.langchain_model_adapter_enabled = path == "langchain_chat"
         config = ModelConfigRecord(key="fixture", name="fixture", provider=("google" if transport.startswith("google") else
@@ -146,6 +155,8 @@ async def test_nonstream_result_does_not_gain_invented_text_timing(path):
         result = await ModelRuntimeService(Registry(config), settings).invoke("fixture", ModelInvocationRequest(
             system_prompt="Return fixture JSON.", messages=[{"role":"user", "content":"fixture"}]))
         assert len(sends) == 1 and "stream_performance_v1" not in result.response_summary
+        assert before == {outcome: stream_metric(OBSERVATIONS, source="dto", transport=transport, outcome=outcome)
+            for outcome in before}
 
 
 @pytest.mark.asyncio

@@ -355,3 +355,26 @@ Parser从原样本和时间位置重算每个阶段的固定不重叠窗口，�
 时间必须覆盖全部原样本，身份唯一且相符、非负有限、有序、不越阶段EOF、原HTTP总时长不能超过其受治理调用跨度。小于该原窗口浮点时间可表示精度的窗口配置明确拒绝，不截断或伪造时间。连续空窗口以精确index／window_count／起止压缩，全部窗口数和空缺仍保留；有样本窗口各自独立，报告体积随实际样本和非空窗口增长。没有静默丢弃尾部窗口或长空区间。
 
 唯一ReportBuilder同时判整阶段与每窗口：复用原TTFT／总耗时分位、错误率、完成输出吞吐阈值，每窗口另用冻结的最少样本；任一确定超标仍优先fail，空窗口／不足样本／未知为inconclusive，不能用整阶段平均或P99掩盖短时退化。Markdown／HTML展示结算完成窗口、实际起止、连续空窗口数和原指标。正式server_sla及history仍重算并核对原完整SLAResult／metrics；执行完成的ToolJob可completed而用例因窗口缺证据blocked，两层含义不同。原无窗口schema1–3读者保持，schema4及新字段进入原发行格式身份；实际验收范围见§510，未据短时loopback验证声明长时稳定性或完整系统吞吐。
+
+## 跨进程的已测完成输出指标（§512）
+
+原 `/metrics` 新增四个指标，全部沿原注册表和 `QA_METRICS_MULTIPROCESS_DIR` 聚合，不新增采样／调度／持久计费链：
+
+| 指标 | 含义与标签 |
+| --- | --- |
+| `qa_model_stream_observations_total` | 实际形成流式观测的数量；`transport`、`source` 和 `outcome=measured/unconfirmed` |
+| `qa_model_stream_completed_output_tokens_total` | 有效完成观测的原生输出Token累计量；`transport`、`source` |
+| `qa_model_stream_ttft_seconds` | 有效完成观测的首文本延迟直方图，单位秒；`transport`、`source` |
+| `qa_model_stream_response_seconds` | 有效完成观测的请求至EOF耗时直方图，单位秒；`transport`、`source` |
+
+`source` 仅 `dto/native_graph`，`transport` 为四种已支持协议，其它值归 `other`。没有模型名、端点、根／用例／用户／消息身份或内容标签。完成资格复用原 `summarize_ai_stream_batch`，缺usage、缺终态、EOF未知、多物理请求、原生解码限制均不得增加完成Token；实测0仍保留measured与0累计值，工具专用／无文本响应不补造TTFT。`unconfirmed` 是观测不完整，不能当全部模型调用错误率；HTTP前失败、未形成观测的异常与非流式调用不补造本指标。
+
+DTO在原SDK返回并生成 `stream_performance_v1` 时记录，原生图在构造原响应信封时记录，主调用、摘要和已接入认知分支使用同一边界。原每次模型调用的ProviderCallObservation只发布一次，其内部可能观察多次HTTP尝试；后者只计一项unconfirmed观测，不冒充物理尝试计数。重复snapshot／原件读取、完成DTO导入或终态ACK不重计；另一个真实调用的observer仍是新的观测，不按逻辑ID全局去重。这些指标在证据上传／权威账本结算之前即可形成，不授予成功、恢复、费用或正式SLA权限，也不改原始消息／字段／指纹。
+
+跨运行吞吐取共同采集窗口中的累计Token增量除以窗口，不能求每请求速率均值或相加各请求耗时。Prometheus查询示例为 `sum by (transport, source) (rate(qa_model_stream_completed_output_tokens_total[5m]))`，遵循[官方先rate后聚合规则](https://prometheus.io/docs/prometheus/latest/querying/functions/#rate)。5分钟仅示例查询窗，不是冻结SLA／长稳验收时长；直方图使用原注册表桶，监控分位是桶估计，不能代替原样本nearest-rank正式报告。
+
+同一共享目录的每个 `/metrics` 返回相同聚合值，必须只抓取该聚合组的一个逻辑端点；将同组多个副本相加会重复计数。跨主机／互不共享目录按独立采集组求rate后聚合，目录与部署生命周期由原机制管理。退出进程已发布计数保留，进程被强杀且尚未发布的增量可能丢失；指标不是事务日志或持久审计，缺失序列不能当零测量或“无未知效果”。原错误日志及数据库／证据仍负责事实核对。
+
+旧Worker不发布这些新指标，新旧版本混跑时可正常合并已有样本，但覆盖范围不完整；必须核对实际Worker版本与流式路径后才可解释为该部署的已测完成输出。未形成观测的调用、未接入路径和未升级Worker不能用0填充，也不能由这组计数反推全部模型调用成功率。
+
+本地多进程SDK、原PG／Redis／RustFS图及生产main／CLI的实际命令和结果见实施记录§512；受控回复的短时并发只验证计数与共同窗口机制，不证明真实供应商最大容量、长时间稳定性、全系统质量门或全部E3/E4/F出口。

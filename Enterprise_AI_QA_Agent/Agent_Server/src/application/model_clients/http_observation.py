@@ -84,6 +84,7 @@ class ProviderCallObservation:
     _token: Token[ProviderCallObservation | None] | None = field(default=None, repr=False)
     stream_performance: StreamPerformanceObservation = field(default_factory=StreamPerformanceObservation, repr=False)
     graph_stream_observed: bool = False
+    stream_metrics_recorded: bool = field(default=False, repr=False)
 
     async def _request(self, request: Any) -> None:
         self._attempt_sequence += 1
