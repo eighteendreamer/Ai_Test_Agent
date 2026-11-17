@@ -21554,3 +21554,46 @@ p4-ai-main-protocol-readback.log核对八份原单项JUnit／源SHA、每份真�
 映射：v4 C／§6／§8、E／§12.1 → §505 → 原PostgresAgentTaskStore heartbeat、3测试文件5新增目标、原性能契约 → 3目标真实红、wrapper诊断1红、最终5绿、九模块345绿、原2场景栈复核绿、原生产main／CLI1绿及原件／资源读回 → **本步原子返回后的错误live权限入口根因已修并验证；历史自然失租、确切新提交SDK归档链与全系统剩余出口继续保留** → 本节及上述六个文件同一commit `【fix】区分原子返回与活跃执行续租`，实际ID以Git／交付为准。提交前检查Git status、diff、暂存、只追加历史前缀与§505唯一；v3用户草稿／私有证据不提交，无push／PR。
 
 整体goal继续active。下一独立出口验证本次确切提交归档中的SDK主入口批准／拒绝与原件，再推进AI冻结SLA／持续容量与系统吞吐、规划／子摘要／并发故障组合。无可靠ToolJob／Assessment的未知效果与全图恢复、自然短租约历史首因／通用Worker首次超时／Docker间歇／Errno28／主入口启动不稳定深因、独立依赖安装、真实供应商／授权正式目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容及各模式完整E3／E4均未闭合。现有justb4/jmeter:5.5继续保留。全项目仍粗估 **4–8周有效开发／验收**，外部环境／授权／供应商等待另计，不是日期承诺；本子步通过不等于完整方案完成。
+
+## 506. v4 E／§12.2、F：已提交心跳修复的SDK主入口证据（2026-11-17）
+
+续接§505提交4ab78a6756a9e59cb1c2d69c06c370d8fa196fe8；Git只余原v3用户草稿与私有证据。当前生产src与确切提交一致，不再次修改owner规则。范围为原test_ai_stream_production_cli增加原CLI日志oracle与安全计数证据，复用原归档预检、固定审批／模型root／SDK／领域Runner／完整原生消息／结算／重复ACK与完整App；先对§504八个真实样本保留原日志重放目标失败，再用本次确切提交原main／CLI的Chat批准／拒绝独立进程验证。其它三协议的§504绿色只属旧提交，本步不冒称已全部重跑；后续仍需各协议确切新版证据。
+
+依据：原ContextFormatter的“事件名 diagnostics=JSON”稳定格式→读取原sdk-v2-0／1 stderr→禁止合法已返回样本进入原live owner拒绝，已观察closed事件须匹配原task／binding／completed／automatic_replay=false。监控可能在下一心跳前被取消，故日志零条不代替或否定原PG／scope提交证明；是否有实际closed事件在本步原件读回单列，不伪造调用。原scope reader／完整消息／terminal ACK断言不改；这是观测验收，不是恢复授权或第二调度链。
+
+第一次私有直接导入重放未纳入pytest的tests路径，得到ModuleNotFoundError:test_agent_case_assessment，在读取原日志前退出，不能当目标红测。改为外部pytest原日志重放，用原admission／approval_admission的真实task_id，不修改历史日志／原结果；目标红与独立真实main结果另追加。默认生产开关、版本、deadline、startup50秒与镜像保持原值，无新供应商／外部目标／付费调用。
+
+原§504八份不可变sdk-v2-0／1 stderr经新增oracle重放p4osr实际 **8 failed／37.11秒**，全部精准AssertionError:controlled_case_execution_owner_rejected；原task_id取自各原checkpoint.admission及approval_admission，binding_id取自原binding。无fixture服务替身、无新业务／供应商调用或历史原件改写；这8项是原日志契约重放，不当8次新main执行，也不把§504原业务成功改写成失败。实际命令：新Agent Python -u -m pytest .codex-logs/test_sdk_owner_log_506.py -vv -rs --tb=short --basetemp=.codex-logs/p4osr --junitxml=.codex-logs/p4osr.xml，stdout／stderr完整保存p4osr.log。
+
+新版独立进程验收使用私有run_sdk_owner_506.py，仅组织原pytest，不修改产品／原provider／预算。每项新解释器、UUID数据库／流／对象、短目录p4osdk/d-c和a-c；先拒绝后批准，任一非零立即停止，前后核对同一test_ai_stream_production_cli.py SHA。实际原节点为test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action[denied-openai_chat_completions]和[approved-openai_chat_completions]，参数-vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning、各自basetemp／JUnit。环境沿§505真实CLI并启用RUN_LIVE_AI_STREAM_PRODUCTION_CLI=1；原startup50秒／root300秒及各CLI timeout均未改，最终结果另追加。
+
+首个新版拒绝样本p4osdk/d-c实际 **1 failed／129.51秒**（外进程135.078秒），失败在原wait_api的50秒lifespan门槛；原模型／目标provider phases及requests均空，postgres-finally与model-finally均空映射，没有到达SDK业务／新日志oracle。原main stderr只到api_authentication_enabled，不能定位具体停在哪一阶段或归因于心跳修复。私有父进程首非零即停，批准未运行；启动前可用内存178,323,456字节、退出后770,310,144字节，只是采样相关事实，不当因果证明。所有失败JUnit／stdout／stderr保留，不覆盖／改绿。
+
+换路线先进行一次有界原main启动观测p4obs506：复用§504原40秒faulthandler包装、现有隔离存储及本次确切4ab78a675归档，最长120秒只观察健康，无模型／领域请求，不改原测试50秒或生产启动。实际第一次health200探针时间 **41.547秒**（含stop最终41.594秒），40秒栈在原K6EngineAdapter.__init__→_detect_local_host_ips→socket.getfqdn，经原ToolRuntimeService／PerfTestingRuntime装配进入；此时原预检与数据库初始化已有日志。这个样本揭示同步DNS进入bootstrap，但没有复现原50秒超时，不证明它是首个失败的首因；观测没有创建供应商model行／api_auth_token，与原业务fixture的完整输入也不完全相同，不能代替其绿色。
+
+当前只读Docker stats：原Memgraph／bigdata-major在运行，CPU采样0.06%／1.59%、各47.43MiB／399.5MiB；不凭瞬时值证明服务无压力或主机内存充足。不关闭其它应用、不改DNS／系统配置／服务／依赖／镜像。观测后一次新的原门槛验证p4osdk2，仍先拒绝后批准、同一验收源码／确切提交归档，首非零即停；不是放大startup门槛，也不把有界观测算产品通过。最终结果另追加，若再失败先保留草稿与实际证据，不持续循环重试。
+
+p4osdk2/d-c新版拒绝实际 **1 passed／291.98秒**（外进程295.281秒），同一验收源码及确切4ab78a675归档。原正式结果blocked、完整4原生消息、2正式模型调用／0SDK，两个原物理task各1条closed heartbeat／0owner拒绝；原terminal ACK及无索引动作断言通过。批准仍在执行，本条不提前算两项绿，也不因本次启动成功将原超时改为修复。原失败／有界观测／新运行各自私有目录独立保留。
+
+### 最终确切提交SDK验收与读回
+
+最终p4osdk2同一验收源码SHA **b96eccfc4f5e2bcd6ad569828a11c2ef70c818fedb64e7ad149f2ca12fe2e89c**，两个独立pytest各1passed，批准 **321.65秒**、拒绝291.98秒；各JUnit failure／error／skip0、无deselect／pytest warning，suite时间合计 **613.599秒**，外部两进程墙钟合计620.656秒，分别记录。批准与拒绝的确切producer均 **4ab78a6756a9e59cb1c2d69c06c370d8fa196fe8**，archive SHA **5bd07dd77e02b92d077a903e129c9c3cd47f60c07868f090cdbd9333f5f57f8f**／3,505,092字节；新测试20行仅在外部工作区，生产src与该归档一致，逐文件原件／恢复字节由原fixture及读回核对。不是独立依赖安装、其它三协议新提交的矩阵或完整E4。
+
+原批准2图＋3SDK／正式Token50，拒绝2图／0SDK／Token20，规划各额外一次不属于root。每份原checkpoint13全字段／时间／hash经原codec核对，同一精确原生终态的完整4消息分别与Runtime资产和SessionSnapshot匹配，不忽略messages／metadata／签名／时间。正式Assessment／settlement、TestRun终态PEL与审批重复投递仍沿原reader；图／SDK／领域效果不增加。批准完整App真实build含vue-tsc与Vite，原Chromium导航、同一Job一次显式POST200／saved、pageerrors0／HTTP>=400为0，原报告需关注／not_configured保持；拒绝无SDK／历史动作。真实PG／MySQL／Redis／RustFS／官方SDK／原Runner与本地受控provider分开，不冒称真实供应商／容量／SLA。
+
+读回过程中首个私有verifier错误要求四个task每个至少一次closed heartbeat，实际批准首次等待前Python监控已取消：closed0、commit1、monitor_completed0、两种owner拒绝0。该条件从一开始即不属于本步合同／生产测试的要求；生产heartbeat与所有业务断言未改。核对原monitor取消路径和两份真实stderr后，私有读回按这组确定原件精确核对批准[0,1]、拒绝[1,1]，0的原task必须有唯一原commit且无monitor_completed，所有正例日志的task／binding／completed／automatic_replay须匹配。实际共**3条closed**，不是先前预计的4条；首个错误读回log保留，不伪造第四次心跳，不改源日志或放宽产品权限。最终私有readback_sdk_owner_506.py p4osdk2实际exit0，另存final.log，完整消息／settlement／归档所有校验仍保留。
+
+只读environment_sdk_owner_506.py实际exit0：本次两个成功fixture **29个**原upload／artifact候选均不存在，当前无新增up_execution_cli库／up_cli配置表／SDK流；历史明确保留2DB／7表／1SDK流及17对象不动，默认SDK两开关false。新启动失败与p4obs506观测的自建资源也已由原fixture清理，不删共享数据；最后进程清单无本轮main／CLI／pytest。compileall -q src tests实际exit0，pip check实际No broken requirements found；ruff／mypy仍未安装未跑，本步无前端源码变更／前端单元全量，App实际build不替代全前端测试。
+
+实际命令：Agent_Server、新Agent Python、RUN_LIVE_AI_STREAM_PRODUCTION_CLI／EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS=1、原Redis逻辑库2／RustFS loopback；逐项完整命令／环境外部provenance见p4osdk2/manifest.json及p4-sdk-owner-after-observation-506.log：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest 'tests/test_ai_stream_production_cli.py::test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action[denied-openai_chat_completions]' -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4osdk2/d-c --junitxml=.codex-logs/p4osdk2/d-c.xml
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest 'tests/test_ai_stream_production_cli.py::test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action[approved-openai_chat_completions]' -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4osdk2/a-c --junitxml=.codex-logs/p4osdk2/a-c.xml
+& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/readback_sdk_owner_506.py .codex-logs/p4osdk2
+& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/environment_sdk_owner_506.py
+```
+
+映射：v4 E／§12.2、F → §506 → 原test_ai_stream_production_cli新增原stderr oracle／安全计数及合同 → 八份真实旧日志精准红、首个新版启动1红／批准未运行、一次40秒栈有界观测、同源码新版两独立main／CLI与完整App绿、完整消息／结算／归档／资源只读核对 → **本步Chat确切4ab78a675生产者批准／拒绝已验证，启动首因及其它新提交协议样本／全系统剩余出口仍待** → 本节／原测试／合同三个文件同一commit `【test】核对已提交SDK主入口的续租返回边界`，实际ID以Git／交付为准。提交前检查status／diff／暂存、历史前缀只追加及§506唯一；用户v3／私有日志不提交，无push／PR。
+
+整体goal保持active。下一可独立子步继续性能模式AI冻结SLA契约与原报告裁决，先查现有SLA／正式Assessment／发行schema再TDD；现有probe不能代表SLA完成。启动同步DNS与历史MySQL／冷启动不稳定深因仍需独立定位，不能把当前两项通过当作修复；自然短租约历史首因、未知效果与完整图恢复、规划／子摘要／并发故障组合、持续容量／系统吞吐、独立依赖安装、真实供应商／授权目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容和各模式完整E3／E4均保留。现有justb4/jmeter:5.5已验证可用且继续保留，本轮无拉删镜像／生产路由变化。全项目余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计，不作为日期承诺。

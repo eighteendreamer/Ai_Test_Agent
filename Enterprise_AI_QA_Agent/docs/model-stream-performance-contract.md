@@ -309,3 +309,5 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 原Dispatcher收到`false`后，仍须用原同scope回执reader读取完整原件，核对原attempt／owner_epoch／binding_fingerprint后才结束monitor；未知、缺失、漂移或其他attempt的回执不能成为正常完成。未匹配的物理身份与活跃执行继续使用原`assert_runtime_owner`、双租约及锁后新数据库时钟；真实失租仍拒绝，不续活终态，不降级权限日志或新增恢复分支。正常执行和审批返回共用这个心跳入口，公共SessionService的非受控续租路径保持原契约。
 
 §504已通过样本中重复owner拒绝的实际发起者经外部栈观测定位为原heartbeat进入live fence；本条不解释历史自然短租约或其他来源的拒绝。红绿、真实锁竞态、失租负例、跨层和独立main／CLI的实际验证以§505追加记录为准，不能从事件名或测试定义推断完成。
+
+§506在原SDK主入口测试读取已退出的两个原Agent CLI stderr：合法返回不得出现两种live owner拒绝事件，观察到的`framework_execution_renewal_closed`必须对应原task／binding、`completed`和`automatic_replay=false`。安全计数作为`returned_owner_heartbeats`写入该测试私有结果，不新增产品API／DTO。监控可能在下次心跳前取消，日志零条不能替代或否定原数据库／scope证明；完整原生消息、账本、settlement及重复ACK的原断言仍是主oracle。历史日志重放的目标失败与确切新提交的实际main／CLI验收分开报告，不因日志计数或旧版绿色推断全系统完成。

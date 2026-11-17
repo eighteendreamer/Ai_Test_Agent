@@ -154,6 +154,24 @@ def production_replies(transport, decision, phases):
     return respond
 
 
+def returned_owner_diagnostics(directory, task_ids, binding_id):
+    """Observe the original child logs; a closed heartbeat grants no ACK."""
+    observations=[]
+    for index,task_id in enumerate(task_ids):
+        lines=(directory/f"sdk-v2-{index}.stderr").read_text(encoding="utf-8").splitlines()
+        for event in ("controlled_case_execution_owner_rejected","framework_runtime_owner_rejected"):
+            assert not any(": "+event+" diagnostics=" in line for line in lines),event
+        closed=[json.loads(line.split(" diagnostics=",1)[1]) for line in lines
+            if ": framework_execution_renewal_closed diagnostics=" in line]
+        for diagnostic in closed:
+            assert diagnostic["task_id"]==task_id and diagnostic["binding_id"]==binding_id
+            assert diagnostic["task_status"]=="completed" and diagnostic["automatic_replay"] is False
+        # Completion can cancel the monitor before its next heartbeat. The
+        # original PG/receipt assertions prove the commit even with zero here.
+        observations.append({"task_id":task_id,"closed_heartbeats":len(closed),"owner_rejections":0})
+    return observations
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport",TRANSPORTS)
 @pytest.mark.parametrize("decision",["approved","denied"])
@@ -327,10 +345,12 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     else:
                         assert entry["ai_stream_history_action"] is None
                     assert not await queue.pending() and await redis.xlen(stream+":dead_letter")==0
+                    heartbeats=returned_owner_diagnostics(tmp_path,[task["id"],accepted["task"]["id"]],binding["binding_id"])
                     (tmp_path/"sdk-main-result.json").write_text(json.dumps(make_json_safe({"decision":decision,"transport":transport,"binding":binding,
                         "run":detail,"job":job,"ledger":[r.model_dump(mode="json") for r in ledger],"phases":phases,
                         "native_messages":native_messages,"native_proof":native.proof.model_dump(mode="json"),
                         "native_checkpoint_timestamp":native.checkpoint_timestamp,
+                        "returned_owner_heartbeats":heartbeats,
                         "settlement_checkpoint":checkpoint.model_dump(mode="json"),
                         "report_entry":entry,"release":reference.model_dump(mode="json"),"provider_requests":len(sends)}),indent=2),encoding="utf-8")
             finally:
