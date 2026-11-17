@@ -21792,3 +21792,17 @@ Python及工作目录沿§508新Agent环境。所有真实数据库组显式设�
 另补长空区间表示：100个实际完成样本分布于1000个窗口，不能创建无限空报告或丢失空缺；红 `window-510-empty-red` **1 failed、11 deselected／10.32秒**（缺window_count）。改为只合并连续空窗口并保留index／window_count／精确边界，所有有样本窗口仍单独判断。原时间分组用标准库Fraction保持边界可表示的精确商，不把累加浮点误差当时序；小于原浮点时钟可表示精度的输入明确拒绝。追加后duration／metrics／SLA／Assessment／history／stage report组 `window-510-unit-final` **124 passed／11.56秒**。随后增加非法时间和缓存漂移、持续与窗口组合、扩大受影响消费者，结果另补。
 
 本步不新增Runner／调度层／恢复分支、依赖、公共API或生产开关。新schema4与可选冻结字段进入原format inventory；无窗口SLA／schema1–3不增加null字段，旧供应商codec／messages／归档源清单门保持。修改仅原performance模块、相关Harness、合同与本节；用户v3和私有日志不提交。剩余长时真实供应商、系统级跨运行Token吞吐、监控／容量验收和完整E3/E4/F仍独立，不把本步当整体完成。
+
+### 最终扩大回归、原main与确切制品
+
+实现已提交 **b4cad4de88832d431a6fc41c3b2e4899e6ebf138**，`【feat】加入AI流式结算窗口质量门`，仅16个相关文件。扩大组 `window-510-expanded` 实际 **148 passed／703.67秒**，JUnit failure／error／skip均0；包含windows／windows_live、worker_capabilities、sla_formal／sla_assessment、history_consumer、load_tool、duration／duration_live、stage_report及performance_report_persistence。采集早于新增持续窗口组合，不能将148项声称包含该项。随后原命令 `pytest tests/test_ai_stream_windows.py tests/test_ai_stream_windows_live.py::test_sustained_stage_keeps_original_window_measurements_after_approval -q -rs --tb=short --junitxml=.codex-logs/window-510-sustained-final.xml` 实际 **18 passed／18.54秒**，无skip：原批准后真实SDK／PG／Redis／RustFS的1秒补位阶段保留完整sample_timings／原窗口／history／重复投递账本，仍是本地受控回复与短时机制验收。
+
+发行模块首轮 `window-510-release` **2 passed、4 skipped／82.94秒**，缺live标志，保留原结果；提交后设置原live标志重跑 `pytest tests/test_ai_stream_release_compatibility.py -q -rs --tb=short`（JUnit `window-510-release-live.xml`），实际 **6 passed／556.42秒**，failure／error／skip0。四协议均使用确切b4cad4de8归档，原无能力读者拒领、当前审批执行、独立归档进程原终态ACK／重复ACK；不降低完整源清单门、不冒称独立依赖安装或全E4。
+
+原生产入口由私有 `run_windows_main_510.py` 顺序组织两个原pytest节点 `tests/test_ai_stream_windows_production_cli.py::test_windows_use_original_main_cli_assessment_and_report_app[1-passed]`／`[3-blocked]`，各 `-vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning`，独立basetemp／JUnit：**1 passed／366.92秒**、**1 passed／331.33秒**，外部墙钟369.719／333.984秒。真实公开API草稿评审／启用／冻结、TestRun、独立Agent v2 CLI、原审批、checkpoint13完整四消息、服务端Assessment／settlement／重复ACK与history、真实npm build和Chromium App均按原断言；两项ToolJob均completed，正式case分别passed／blocked，模型未回传SLA仍按原测量裁决。原正式root各5次／50 Token；60秒窗口按实际约686／727ms阶段观测裁切，最少样本1通过、3证据不足。不是60秒持续运行，不是供应商或整系统容量基线。主入口两项使用工作源码快照归档（source_revision分别126eea89c0be9ec8b1891e4617d81c068c954d15／15e3557796e04579e633945891618a7d6cbc4088），确切已提交兼容组与此分开。主入口与发行组曾意外重叠运行，结果均终态通过；不宣称独占主机／无并发干扰，不据耗时作性能比较。
+
+私有 `readback_windows_510.py` 实际exit0：逐份核对原RustFS字节／SHA、PG原字段、schema4原stage_plan／时序／窗口样本数、history重算、服务端SLA／模型原回执、完整消息／结算codec、归档文件清单与恢复src、App证据；两组本次**42个**对象候选均无残留。只读 `environment_ai_main_protocol_504.py` 再次exit0，旧成功组116候选仍无残留，历史明确保留2数据库／7配置表／1SDK流及17失败对象不动，默认SDK load／history开关false。未删除共享数据或历史失败原件。
+
+提交后再次逐文件核对 `.codex-logs/p4winm510/sources.json` **12份SHA全部一致**。正确工作目录Agent_Server下 `python -m compileall -q src tests` exit0，`python -m pip check` 为No broken requirements found；早先一次误在仓库根目录执行compileall打印Can't list，不能算通过，原错误保留。ruff／mypy未安装未跑；App build不能代替全前端测试。所有完整stdout／stderr／JUnit与原件只在私有`.codex-logs/`保留，不提交敏感日志。
+
+映射：v4 E／§12.2–13 → §510 → 原performance唯一测量／报告链、正式消费与相关测试／合同 → 目标红绿、扩大148绿、补充18绿、确切归档6绿、原main／CLI／App两项绿与原件／资源读回 → **本步结算完成窗口质量门已提交且验证**；长稳供应商、跨运行系统吞吐、完整E3/E4/F仍未完成 → 实现b4cad4de8及本次追加验收记录commit。后续继续§506观察到的K6构造期同步DNS冷启动问题，先从原40秒栈建立精确回归，不能把它未经证明归因于所有历史启动失败／自然失租。整体goal保持active，余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计。
