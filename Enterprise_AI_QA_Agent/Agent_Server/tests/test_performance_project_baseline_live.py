@@ -284,6 +284,7 @@ async def test_existing_perf_table_additive_project_migration(tmp_path):
                     after = dict(cur.fetchone())
                     cur.execute("SELECT column_name,data_type,is_nullable FROM information_schema.columns WHERE table_name=%s", (table,))
                     columns = [dict(row) for row in cur.fetchall()]
+                assert after.pop("source_kind") == "http_engine" and after.pop("source_json") is None
                 assert after.pop("project_id") is None and after == before
                 assert {"column_name": "project_id", "data_type": "uuid", "is_nullable": "YES"} in columns
                 assert await store.get_baseline("http://owned/legacy", project_id=project) is None
@@ -293,6 +294,7 @@ async def test_existing_perf_table_additive_project_migration(tmp_path):
                 with postgres_connect(settings) as conn, conn.cursor() as cur:
                     cur.execute(f"SELECT * FROM {table}")
                     final = dict(cur.fetchone())
+                assert final.pop("source_kind") == "http_engine" and final.pop("source_json") is None
                 assert final.pop("project_id") is None and final == before
                 write_json(evidence / "facts.json", {"legacy_before": before, "legacy_after": final,
                     "columns": columns, "repeated_initialize": True, "adopt_legacy": False,

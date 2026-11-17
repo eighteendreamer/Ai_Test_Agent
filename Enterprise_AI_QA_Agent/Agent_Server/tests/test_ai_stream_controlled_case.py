@@ -208,7 +208,8 @@ live = pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1" or
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("decision", ["approved", "denied"])
-async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settlement(formal_harness, tmp_path, transport, decision):
+async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settlement(formal_harness, tmp_path, transport, decision,
+        after_approved=None):
     arguments, receipt = {}, {"schema_version": 1, "steps": []}
     response_target = []
     with _provider(transport, response_factory=lambda body: response_target[0](body)) as (url, sends):
@@ -311,3 +312,7 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                         "status": item.status, "http_requests": len(sends), "load_requests": len(loads),
                         "actual_tokens": ledger.actual_tokens, "native_messages": messages_to_dict(native),
                         "settlement": result.settlement_receipt.model_dump(mode="json")}, indent=2), encoding="utf-8")
+                    if after_approved is not None:
+                        assert decision == "approved"
+                        await after_approved(SimpleNamespace(s=s, h=h, formal=formal, job=job,
+                            measurement=original["content"], plan=frozen, ledger=ledger, sends=sends))

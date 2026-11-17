@@ -20865,3 +20865,70 @@ compileall_exit=0、pip_check_exit=0；No broken requirements found。实施记�
 映射：v4 E／§10–11、§12.2／H10（含A3 Memory跨层回归）→ §493 → 原测试进程的完整原恢复端口／capabilities、新四协议8样本／正式attempt保护、Memory fixture契约及不可用独立测试、合同／白名单 → 准入端口缺失目标红1／首绿1、扩大54绿1红、Memory针对性1红1绿1error，修正后完整失租／合法正例49绿＋源码未变的新8／原14通过证据及原件／清理／静态检查 → **AI未返回负载在完整原恢复装配下的失租分类与拒绝盲重派子步已验证，全系统仍未完成** → 本节与其余7个相关文件同一commit `【test】验证AI负载失租准入并对齐审批回归样本`，实际ID以Git／交付为准。
 
 完整goal继续active。下一独立出口继续AI指标历史索引的准确SDK／负载身份与既有报告持久消费，再推进制品／能力路由和正式发布验收；不将k6／JMeter身份强套SDK测量。无ToolJob返回／无结果或Assessment资产时的供应商／领域效果查询与完整图内恢复仍未实现／验收，不自动重试。AI SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然短租约首因（本步强杀后按原截止到期不能解释该历史异常）及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3兼容、逐模式完整E3／E4均保留。整体仍粗估 **4–8周有效开发／验收**，环境及授权等待另计，不是完成日期承诺。
+
+## 494. E／v4 §12.2：SDK负载原件进入项目隔离指标历史仓库（2026-11-17）
+
+承接§493提交 `d9bb0edb99b06284a780695113384311ec5d2d49`。上轮为真实代码／49项补跑及独立8／原14证据和提交，属于progress。本轮核对Git、v4／最新记录、原PerfRunner→Parser／Builder→ToolJob观察／工件→PerfMetricsStore／报告／前端消费；起点仅用户v3草稿及私有日志，不覆盖、不纳入提交。主机内存抽样约2.1GiB；沿既有本地测试授权串行，不启停／更换／拉取镜像，不发付费供应商或外部业务目标。§54消息顺序修复与P0自然短租约未决范围继续分开保留。
+
+### 依据 → 缺口 → 采用方式
+
+- 原PerfMetricsStore的项目FK／参数化查询／身份冲突保护和HTTP报告的只保存重试；原ToolJob可靠返回观察先于工件交付／终态 → §491 SDK报告已有原件，但没有准确的SDK历史身份；在Runner返回前写索引或造PerfRun会混淆未知操作与HTTP引擎 → 原仓库新增终态Job＋原测量字节入口，事务读取原Session项目／ToolJob；新纯ai_stream_history投影校对原SHA／大小、绑定／Job、冻结引用、原来源及指标／结论。初次／重复只调用同一投影与SQL，不持有图owner、不运行模型或Runner。
+- 原Parser／Builder唯一统计和报告规则、本地《性能测试-AI专项篇》的观测／Token边界 → 历史读取不能重计时／另算SLA → 复用原解析及SDK报告入口，不扩展HTTP EngineKey／PerfRun。SDK仓库来源为python_sdk／python／ai_stream_sdk，目标URL为空；run_id为原ToolJob.id，plan_id为原负载SHA，正式运行／计划／版本位于case_source。原Job起止时间仅表示Job生命周期，不作为SDK测量；source JSON只含白名单身份／hash，模型配置沿原计划追溯，不猜测SDK provider或版本。
+- 既有旧表增量project迁移及双项目基线测试 → 同一表新SDK来源不能污染旧HTTP历史或让旧writer接管SDK主键 → 只增source_kind默认http_engine和可空source_json，旧行其余字段不改；旧HTTP读写明确来源，新SDK插入冲突不覆盖、全规范值相同才确认。现有迁移消费断言同步显式核对两新默认字段，旧历史内容／归属／拒绝收养断言保留。历史aggregate-only兼容测试曾借PerfRun容器证明指标保存，继续保留其原边界，不把它当作准确SDK身份或迁移依据。
+
+产品变更限于原指标仓库和纯原件投影；正式流程仍由原ToolJob／领域Runner完成，测试仅给原正式验收函数增加可选after_approved观察回调以复用完整已验证链。生产AI schema／writer／公共历史路由未启用，原Job／报告／返回观察不修改，原metrics_persistence仍not_configured；派生写入装配与对外消费为下一独立出口，不把仓库入口当全系统接入。新增列为增量schema，不升级依赖／新建调度或恢复层；旧制品新来源E4兼容另验。
+
+### TDD与实际结果
+
+1. `.codex-logs/p4-ai-history-red`：**1 failed／51.45秒**。真实固定版本／正式双owner审批／三次SDK负载／最终结算与原件均完成，调用历史入口时AttributeError：仓库尚无save_ai_stream_report。明确为新能力缺口，不将已有Runner当失败。
+2. `.codex-logs/p4-ai-history-projection-red`：**13 failed／1.20秒**。既有§490真实测量fixture进入新的投影契约，模块尚不存在；这是新入口红测，不能冒称13个已复现产品行为缺陷。fixture按原json字节重组后的SHA与原provenance相同，没有重造理想耗时／来源。
+3. 最小投影／仓库后，`.codex-logs/p4-ai-history-projection-first`：**1 failed、38 passed／3.26秒**。唯一失败为新隐私测试直接JSON序列化含数据库datetime的内存记录；测试改用default=str，不改产品时间事实或删除字段。原件12种不一致负例均实际拒绝，旧报告／项目消费者同时通过。
+4. `.codex-logs/p4-ai-history-first`：**14 passed／48.54秒**，含13原件投影与首个真实正式SDK→原件→PG历史→新reader／重复保存／原HTTP主键保护链。
+5. 增强四协议提交回执丢失、并发重复、新reader、第二实际项目及同表HTTP基线后，`.codex-logs/p4-ai-history-four`：**17 passed／146.25秒**，failure／error／skip均0。首次SQL实际已提交但回执丢失时返回False并日志，下一reader只确认原行；跨项目／自由文本／原件字节漂移／错误计划及旧HTTP writer接管均被拒绝，原行／Job／根预算不变、额外SDK0。配置解析／规划／供应商回复受控；原图／SDK／正式目录PG／Redis／MySQL／RustFS／领域Runner实际执行，不能统称真实供应商性能或E4。
+
+最终扩大集合包含所有本步测试、受影响正式消费者、原报告／旧aggregate指标保存和旧双项目／旧表迁移两个指定参数入口；实际结果在下文追加，不拿17绿代表最终整个集合。
+
+### 扩大回归与提交前可观测性修正
+
+```powershell
+# Agent_Server；新Agent解释器，原本地隔离服务及loopback，无新增engine／外部目标
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:RUN_LIVE_PERF_PROJECT_BASELINE='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_history.py tests/test_ai_stream_history_live.py tests/test_ai_stream_controlled_case.py tests/test_ai_stream_stage_report.py tests/test_ai_stream_stage_report_live.py tests/test_ai_stream_metrics_live.py tests/test_performance_project_scope.py tests/test_performance_report_persistence.py tests/test_performance_report_builder.py tests/test_performance_runtime_artifacts.py tests/test_performance_result_parser.py tests/test_performance_project_baseline_live.py::test_project_baseline_and_run_owner_isolation tests/test_performance_project_baseline_live.py::test_existing_perf_table_additive_project_migration -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-history-final --junitxml=.codex-logs/p4-ai-history-final.xml *> .codex-logs/p4-ai-history-final.log
+# 实际73 passed／399.43秒，failure／error／skip／deselect／pytest warning均0
+```
+
+73项含原13项投影／4项实际SDK历史、11项正式批准／拒绝与端口消费者、16项原阶段报告、8项报告API／工件下载、4项旧aggregate SDK指标保存／只保存恢复、原项目／报告／Parser／工件消费，以及旧双项目／迁移两个明确指定入口。不冒称完整test_performance_project_baseline_live.py（未跑k6执行模式）、全后端或真实JMeter本轮运行。两个旧入口实际启动独立loopback API／隔离数据库，测量数据来自其既有JMeter历史原件，只验证当前存储／归属／迁移，不把旧引擎结果当本次执行。相对73源仅随后日志边界调整，未改SQL或旧消费者行为。
+
+期间补已知停止测量的明确fixture故障变体，要求partial／inconclusive、未启动数2且不升格baseline；`.codex-logs/p4-ai-history-partial` **14 passed／1.54秒**。该14包含原13，未当作新增14相加。没有生产行为变更或新供应商失败声明。
+
+提交前查到SDK保存成功日志仍在事务上下文内部。新增实际PG回滚注入：初始化后在同一事务yield后抛ConnectionError，确认新表0行、方法False，却已有performance_ai_history_saved。`.codex-logs/p4-ai-history-commit-log-red` **1 failed／51.43秒**，准确因该日志断言失败，正式SDK／原结果均已完成。将成功／身份冲突日志移到async收到事务返回之后，保留原异常的unconfirmed原因；不改SQL／吞错／重试模型。
+
+```powershell
+# 同上环境；最后日志修正后的当前源码
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_history.py tests/test_ai_stream_history_live.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-history-log-final --junitxml=.codex-logs/p4-ai-history-log-final.xml *> .codex-logs/p4-ai-history-log-final.log
+# 实际18 passed／148.79秒：14投影＋四协议原正式SDK／真实PG
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+# compileall_exit=0／pip_check_exit=0，No broken requirements found
+```
+
+当前18项中四协议都实际验证：原终态SDK结果后索引事务回滚不报成功、提交回执丢失False后新reader确认原行、并发重复保存、第二实际项目／无效project／SHA漂移／错误计划拒绝、同表旧HTTP基线与SDK隔离、旧HTTP writer不能接管SDK主键、原行所有数据／Job／模型台账不变、额外SDK调用0。该日志调整只触及新SDK保存方法，旧HTTP／报告／迁移的73项前述结果保留，未不必要地重跑旧大集合；73、18、17、14不累计。阶段不是全模式完成，SDK有限probe的baseline不代表冻结AI SLA。
+
+### 原件审计、剩余出口与commit
+
+实际运行只读readback_ai_history_494.py分别核对73与最终18的JUnit／模块数、每份4个sdk-history.json和原formal-load-original.json：Job／负载SHA／绑定／旧评审版本／实际项目均对应，原SHA及阶段／未启动数／指标相同，SDK来源python_sdk／python、URL空、HTTP吞吐／P95／P99仍None，三次负载／总五次模型50原生Token；source无请求正文／api_key／owner／lease token。脚本按full／target明确区分不同集合，不用变更预期掩盖原失败。
+
+另实际readback_ai_history_migration_494.py核对旧表前后历史内容全等、source_kind为text且NOT NULL／source_json为jsonb且可空、旧NULL项目不可收养、旧HTTP双项目／重建API读取／并发同ID只接纳一项目及三原行都保持http_engine／source_json空。两类审计exit0，输出在各自独立前缀；AI专用Job／artifact表剩余0，没有本轮遗留被测Python进程。静态检查在最后代码变更后实际通过，当前ruff／mypy探测均False，未安装，不冒称lint／typecheck。
+
+映射：v4 E／§12.2 → §494 → 原PerfMetricsStore增量来源／项目隔离读写与纯原件投影、真实fixture负例／原正式链四协议与旧迁移消费者、合同／白名单 → 真实链缺入口红1／投影新入口红13、测试datetime红1／38绿、初绿14／增强17、扩大73绿、真实PG回滚误报日志红1、最后18绿／原件与迁移审计／静态检查 → **准确SDK测量历史仓库入口已实现并验证；生产派生写入与全系统仍未完成** → 本节与其余8个相关文件同一commit `【feat】以原SDK工件建立项目隔离性能历史`，实际ID以Git／交付为准。用户v3草稿及私有日志／审计脚本排除，不push／PR，历史失败只追加不删除。
+
+完整goal继续active。下一独立出口为原报告／持久ToolJob消费链触发该派生索引并报告真实保存状态，必须复用可靠原返回，不把索引失败改成重新压测，也不修改已签原结果／工件；然后推进制品／能力路由和发布。AI冻结SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然短租约首因及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3兼容及逐模式完整E3／E4继续保留。全项目仍粗估 **4–8周有效开发／验收**，环境及授权等待另计，不是完成日期承诺。

@@ -66,6 +66,8 @@ class PerfMetricsStore:
                 # historical ownership stays NULL, never inferred from URL.
                 cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS project_id UUID NULL "
                             f"REFERENCES {self._settings.database.postgres_project_table}(id)")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS source_kind TEXT NOT NULL DEFAULT 'http_engine'")
+                cur.execute(f"ALTER TABLE {self._table} ADD COLUMN IF NOT EXISTS source_json JSONB NULL")
                 cur.execute(f"CREATE INDEX IF NOT EXISTS idx_{self._table}_project_target "
                             f"ON {self._table} (project_id, target_url, completed_at DESC)")
                 cur.execute(
@@ -147,6 +149,7 @@ class PerfMetricsStore:
                         verdict = EXCLUDED.verdict,
                         completed_at = EXCLUDED.completed_at
                     WHERE stored.project_id IS NOT DISTINCT FROM EXCLUDED.project_id
+                      AND stored.source_kind = 'http_engine'
                       AND stored.plan_id = EXCLUDED.plan_id
                       AND stored.engine = EXCLUDED.engine
                       AND stored.backend = EXCLUDED.backend
@@ -194,6 +197,7 @@ class PerfMetricsStore:
                     f"""
                     SELECT metrics_json FROM {self._table}
                     WHERE project_id = %s AND target_url = %s
+                      AND source_kind = 'http_engine'
                       AND status = 'completed'
                       AND verdict IN ('baseline', 'pass')
                       AND metrics_json IS NOT NULL
@@ -237,7 +241,7 @@ class PerfMetricsStore:
                         SELECT run_id, plan_id, project_id, engine, status, run_intent, target_url,
                                verdict, started_at, completed_at
                         FROM {self._table}
-                        WHERE project_id = %s AND target_url = %s
+                        WHERE project_id = %s AND target_url = %s AND source_kind = 'http_engine'
                         ORDER BY created_at DESC
                         LIMIT %s
                         """,
@@ -249,7 +253,7 @@ class PerfMetricsStore:
                         SELECT run_id, plan_id, project_id, engine, status, run_intent, target_url,
                                verdict, started_at, completed_at
                         FROM {self._table}
-                        WHERE project_id = %s
+                        WHERE project_id = %s AND source_kind = 'http_engine'
                         ORDER BY created_at DESC
                         LIMIT %s
                         """,
@@ -257,3 +261,73 @@ class PerfMetricsStore:
                     )
                 rows = cur.fetchall()
         return [dict(row, project_id=str(row["project_id"])) for row in rows]
+
+    async def save_ai_stream_report(self, job_id: str, *, measurement: bytes, project_id: str) -> bool:
+        """Index a persisted reliable return; retrying never invokes a Runner."""
+        try:
+            owner = str(UUID(project_id))
+            if not await self.initialize():
+                return False
+            saved = await asyncio.to_thread(self._save_ai_stream_report_sync, job_id, measurement, owner)
+            logger.log(logging.INFO if saved else logging.WARNING,
+                "performance_ai_history_saved" if saved else "performance_ai_history_conflict",
+                extra={"operation_id": job_id, "project_id": owner, "automatic_replay": False})
+            return saved
+        except Exception as exc:
+            logger.warning("performance_ai_history_save_failed", extra={"operation_id": job_id,
+                "error_type": type(exc).__name__, "recovery_reason": "history_source_or_write_unconfirmed"})
+            return False
+
+    def _save_ai_stream_report_sync(self, job_id, measurement, project_id):
+        from src.runtime.postgres_tool_job_store import _job_from_row
+        from .ai_stream_history import prepare_ai_stream_history
+
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT project_id FROM {self._settings.database.postgres_session_table} "
+                f"WHERE id=(SELECT session_id FROM {self._settings.database.postgres_tool_job_table} WHERE id=%s) FOR SHARE", (job_id,))
+            session = cur.fetchone()
+            if session is None or str(session["project_id"]) != project_id:
+                raise ValueError("SDK history requires the original Session project")
+            cur.execute(f"SELECT * FROM {self._settings.database.postgres_tool_job_table} WHERE id=%s FOR SHARE", (job_id,))
+            row = cur.fetchone()
+            if row is None:
+                raise ValueError("SDK history original ToolJob is missing")
+            record = prepare_ai_stream_history(_job_from_row(row), measurement, project_id=project_id)
+            cur.execute(f"""INSERT INTO {self._table}
+                (run_id,plan_id,project_id,engine,backend,status,run_intent,target_url,
+                 metrics_json,verdict,started_at,completed_at,source_kind,source_json)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,NULL,%s::jsonb,%s,%s,%s,%s,%s::jsonb)
+                ON CONFLICT(run_id) DO NOTHING""",
+                (record["run_id"], record["plan_id"], project_id, record["engine"], record["backend"],
+                    record["status"], record["run_intent"], json.dumps(record["metrics"], allow_nan=False),
+                    record["verdict"], record["started_at"], record["completed_at"], record["source_kind"],
+                    json.dumps(record["source"], allow_nan=False)))
+            cur.execute(f"""SELECT run_id,plan_id,project_id,engine,backend,status,run_intent,target_url,
+                metrics_json AS metrics,verdict,started_at,completed_at,source_kind,source_json AS source
+                FROM {self._table} WHERE run_id=%s""", (job_id,))
+            saved = dict(cur.fetchone())
+            saved["project_id"] = str(saved["project_id"])
+            from src.application.runtime.tool_job_service import ToolJobService
+            return ToolJobService._output_hash(saved) == ToolJobService._output_hash(record)
+
+    async def list_ai_stream_reports(self, *, project_id: str, plan_sha256: str | None = None, limit: int = 20):
+        if not project_id:
+            logger.info("performance_ai_history_unavailable", extra={"recovery_reason": "missing_project"})
+            return []
+        try:
+            owner = str(UUID(project_id))
+            if not await self.initialize():
+                return []
+            return await asyncio.to_thread(self._list_ai_stream_reports_sync, owner, plan_sha256, limit)
+        except Exception as exc:
+            logger.warning("performance_ai_history_lookup_failed", extra={"error_type": type(exc).__name__})
+            return []
+
+    def _list_ai_stream_reports_sync(self, project_id, plan_sha256, limit):
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            cur.execute(f"""SELECT run_id,plan_id,project_id,engine,backend,status,run_intent,target_url,
+                metrics_json AS metrics,verdict,started_at,completed_at,source_kind,source_json AS source
+                FROM {self._table} WHERE project_id=%s AND source_kind='ai_stream_sdk'
+                  AND (%s::text IS NULL OR plan_id=%s) ORDER BY created_at DESC,run_id LIMIT %s""",
+                (project_id, plan_sha256, plan_sha256, limit))
+            return [dict(row, project_id=str(row["project_id"])) for row in cur.fetchall()]
