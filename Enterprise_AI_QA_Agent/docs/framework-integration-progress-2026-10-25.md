@@ -22081,3 +22081,25 @@ python -u -m pytest tests/test_regression_planning_worker.py -q -rs --tb=short -
 私有 `c-516-audit.log` exit0逐项读原result、当前3个Worker stderr与两源SHA：每项terminal_commit_started与task_finished各1、无case_planning_worker_failed。原fixture未删除本次专属planning stream；审计逐条核对其中payload的task_type／task_id／project_id、原group pending=0、dead_letter不存在后，**仅删除本次两个确切测试流各2条已完成历史投递**，不做前缀扫描删除／全局reap／ACK伪排空。`c-516-environment.log` exit0：历史保留2DB／7MySQL表／1SDK流与17失败对象未动、旧成功116对象无残留、默认SDK load/history=false。所有测试finally清理其自有库／表／对象；本节不将这份sdk历史审计冒称对全部新规划对象另做了逐件扫描。compileall -q src tests／pip check最终exit0，Docker仅余原两个共享容器；ruff／mypy未安装未跑，完整前端与全后端未运行不计通过。
 
 映射：v4 C／§11、§13／H07 → §516 → PlanningTaskHandler、4项真实终态／在途续租测试、原质量门契约 → 2终态红／2顺序红、4目标绿、扩大77绿1skip及补跑1绿、生产API／CLI两强杀绿与原件／资源审计 → **规划workflow活跃续租与终态提交生命周期已分开且验证，真失权仍拒绝提交并保留原响应恢复** → 仅本轮4文件中文fix提交，ID以Git／交付为准。提交前检查精确status／diff／暂存、源哈希／文档仅追加／v3保留；新忽略测试仅精确force-add，不提交私有日志，无push／PR。goal保持active，下一独立出口继续审阅C剩余故障或F制品／独立安装前置，不把当前子步当完整方案结束。
+
+## 517. F／v4 §14.1、§17.2 前置：独立依赖安装的真实离线缺口与验收草稿（2026-11-18）
+
+§516四文件已提交 `e14c8dea94ebab1ef0524638269debf22ab88c98`。本节进入独立安装前置，不把此前同一Agent环境的归档／恢复／probe冒称干净依赖安装。查根README／pyproject／requirements.lock／原uv.lock、原framework_release_archive及pip环境迁移测试：项目日常安装契约是**固定源码归档＋根requirements.lock完整哈希锁安装**，根pyproject仅仓库元数据，后端没有完整独立wheel部署布局。继续现有源码制品边界，未擅自改成另一包布局、重写旧uv.lock身份或削弱require_installed_release的完整environment相等。
+
+### 实际缓存、离线失败与解释器引导
+
+当前Agent解释器Python3.11.18，pip26.2.2／setuptools84.2.1／wheel0.48.0，build模块未安装。当前平台118条锁记录中115条适用，3条由原markers排除；安装环境中已装锁包版本无漂移，但另有9个未在根锁内的发行版，因此不能将当前环境复制到新目录冒称独立安装。只读pip cache info显示约703MB HTTP缓存、4个本地wheel；专用私有inventory脚本只读取739份cache body／wheel，按原uv wheel文件名、当前packaging tags、requirements.lock原SHA256逐字节核验，找到25个适用固定wheel，缺90个。原cache无修改；仅将这25个已校验原字节复制到本次`.codex-logs/f517-cache-wheels`，不重新打包已安装site-packages。
+
+`f-517-offline-red.log` 为真实pip预检：`python -m pip download --no-index --find-links .codex-logs/f517-cache-wheels --require-hashes --only-binary=:all: --no-deps --dest .codex-logs/f517-offline-download -r ../requirements.lock`，exit1，首个缺失`alembic==1.20.0`，没有包索引访问／网络重试，也不以单个报错掩盖inventory已知的90项缺口。完整115适用条目／25个原cache路径和SHA／90个缺项存私有f-517-cache-inventory.json，不把完整私有机器路径提交。
+
+准备本轮自有、**未提交／未完成**的 `Agent_Server/tests/test_framework_independent_install.py`：计划两份无system-site-packages的干净venv，均仅从显式wheelhouse、原lock哈希离线安装；producer为实际HEAD^与HEAD生成原源码归档，consumer恢复两个commit、原完整installed-source/environment校验、main／两个CLI导入、原Skill／工具schema与官方图合成原生回复，强制全部第三方发行版来自独立prefix、所有src来自恢复目录。该设计尚不证明数据库／真实供应商／领域Runner／双制品在线领取或完整E4，不替代后续部署验收。
+
+实跑并保留失败：默认门关闭 `f-517-precondition` **1 skipped／0.28秒**，不计绿色。打开门并给已核25wheel目录，`f-517-offline-install` **1 failed／3.28秒**，实际先失败在venv的ensurepip；一次有界原解释器诊断f-517-ensurepip-diagnostic.log证明是WinError206路径过长，解包bundled setuptools79.0.1的深层测试egg时超过Windows路径上限，不是Conda缺DLL或需要共享旧site-packages。将自有venv移到stdlib TemporaryDirectory的短路径、完整stdout/stderr仍保留原证据目录后，`f-517-offline-short` **1 failed／22.41秒**：venv／ensurepip引导已实际exit0，随后原离线pip明确因同一alembic缺包exit1。短路径独立环境由原TemporaryDirectory收尾，旧失败目录仅留私有取证，不关闭用户应用、不改系统长路径配置。该环境失败不冒称产品行为红测或已完成独立安装。
+
+实际新测试命令为 `RUN_OFFLINE_RELEASE_INSTALL=1`、`QA_RELEASE_WHEELHOUSE=<本次25个已核wheel目录>`、Agent Python运行 `-u -m pytest tests/test_framework_independent_install.py -q -rs --tb=short --basetemp=.codex-logs/p4install517short --junitxml=.codex-logs/f-517-offline-short.xml`， stdout/stderr在f-517-offline-short.log和该test目录producer-venv/install双流。AST／三段内嵌Python脚本语法检查通过，**完整测试尚未通过，新文件不纳入提交**。本轮只追加真实预检事实；没有改变requirements.lock、uv.lock、pyproject、现有Agent环境、生产配置或F发布门。
+
+### 待条件、归属与后续出口
+
+已一次请求用户授权下载原锁剩余固定wheel到本次目录，强制SHA256校验、仅隔离环境安装，不升级现有Agent；依据项目AGENTS.md§1.1关于发外网请求先确认的要求。截至本节追加未收到答复，未访问包索引。需要该授权或完整115包当前平台的原锁wheelhouse，才能继续双环境真实安装。不得拿复制现有site-packages、system-site-packages或放宽environment比对代替此出口；下载授权不是发布／生产路由授权。
+
+映射：F／§14.1／§17.2 → §517 → 本轮未提交独立安装测试草稿、私有只读cache核验与离线pip → 缓存25／115、首缺alembic、真实Windows长路径失败／短路径引导成功后仍缺包、默认1skip／实际1fail → **独立依赖安装待环境／授权，草稿未验不提交；本节仅保留可复现缺口** → 本记录单独中文docs提交，ID以Git／交付为准。§516代码修复已独立交付，本轮不是仅做文档；goal保持active，未将F阻碍扩大成整个项目无法继续，也未关闭整体目标。自然失租首因、其余C组合、各模式完整E3、真实供应商质量／长稳容量、RedisSearch副本／一致备份／部署排空及完整E4/F继续保留，余量仍粗估 **4–8周有效开发／验收**，外部等待另计。
