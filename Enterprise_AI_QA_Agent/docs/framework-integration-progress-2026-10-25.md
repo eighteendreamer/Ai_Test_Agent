@@ -21880,3 +21880,53 @@ python -m pip check
 本步PromQL为官方规则下的查询示例，未启动Prometheus服务／部署dashboard或执行该查询；没有据此声称监控部署验收。未运行真实供应商／授权正式目标、长稳压测、跨主机指标／部署／备份／排空，本步完整App为SDK报告链，不代替§511所列另一HTTP报告App节点。没有代码／协议要求新增依赖、字段迁移或生产开关；旧Worker不发新指标的覆盖缺口及同聚合端点防重复采集已写合同。跨层引用检索、status／diff／暂存范围核对后，只加入本步5个生产／10个测试（含4个被tests/**忽略的新增文件）／2个文档，不含原v3用户草稿、私有日志、凭据，无push／PR。
 
 映射：v4 E／§12.2–13、C／§6与§11观测边界 → §512 → 原DTO／图信封／ProviderCallObservation／business_metrics与新唯一record函数、正式main测试oracle及合同 → 真实SDK目标红、82绿／45绿、夹具4红与单协议定位后12绿、扩大259绿、main初oracle1红／原wire查证后最终1绿、原件与资源审计 → **本步跨Worker已测完成输出指标已实现并验证**；全系统吞吐容量／长稳、自然短租与其它冷启动首因、规划／摘要故障组合、真实供应商、RedisSearch副本／一致备份／排空和完整E3/E4/F仍未完成 → 本节及相关17文件同一commit `【feat】接入跨进程模型流式输出指标`，ID以Git／交付为准。整体goal保持active；下一独立出口继续稳定窗口／持续并发与系统采集的容量证据，不能把本步短时计数验证当全系统完成。全项目仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计。
+
+## 513. v4 E／§12.2–13、C／§11：活动调用与持续阶梯的共同观测（2026-11-18）
+
+续接§512提交e02c0d3c4，初查只有原v3草稿／私有日志。上一goal轮有实现／真实验证／提交，为progress。本轮查原ProviderCallObservation、原sum gauge／ProcessSnapshots存活规则、原持续stage／审批／history，确定完成量已接入，但没有已实际发HTTP调用的占用数量，不能在持续并发时交叉核对。范围是原HTTP观测生命周期、business_metrics声明及共享transport标签函数、相关测试与合同／本节，不增加调度／Runner／恢复路径、依赖、数据库／公共API或生产开关。
+
+依据位置→问题→采用方式：原observe_provider_call contextmanager的唯一finally与ContextVar恢复→正常／错误／取消都须有界释放观测→首次_request加活动gauge，finally减，EOF只记时不提前释放；原SSE_CONNECTIONS_ACTIVE与原WORKER_ACTIVE采用sum gauge、原ProcessSnapshots以PID/create_time核对存活→多Worker占用不能被最后一次set覆盖，退出快照不能保留假活动→复用sum及原存活读者，不造另一个聚合器；原§512 bounded transport→活跃与完成指标不能各自漂移→同business_metrics.model_transport_label映射。该值包括SDK／证据／账本收尾，不等同供应商实际并发或取消已撤销效果，不用于限流／所有权判定。
+
+TDD在原真实双Worker SDK测试追加第三个独立scraper和5请求阻塞屏障：`active-513-red` **1 failed／23.32秒**，实际5个HTTP在途而qa_model_calls_active仍0，失败断言0==5；释放屏障后原SDK调用结束，无供应商／共享服务变更。最小实现后 `active-513-green` **27 passed／55.80秒**，failure／error／skip0：四协议实际5并发、正常结束与Worker退出、原多进程registry；局部生命周期测试同时覆盖首次HTTP前不发指标、EOF后仍占用、错误／CancelledError退出、同observer两HTTP只占1、嵌套scope独立减与ContextVar恢复、未知transport有界。未把这些故障注入当自然事故复现。
+
+随后追加真实SDK进程在途强杀、受批准持续1→2→4阶段与独立reader组合。后者保留原framework owner／根预算／ToolJob与HTTP evidence，两个3秒持续阶段、2秒结算窗口、单次原SDK回复200ms；所有输出Token／window sample／PG预算／history和terminal replay均核对同一原样本，不用新负载器替换原Runner。当前执行结果另补，未据6秒局部运行宣称长稳／真实供应商容量或整体E3/E4/F完成。
+
+真实在途SDK进程kill组 `active-513-kill` **1 passed／16.21秒**：第三方独立scraper已实际读到活动1，保留前快照后kill本次唯一Worker，原PID终态、同目录活动gauge归0、完成输出不补造、provider请求仍1；只释放本次受控HTTP线程，不删除原快照或声称外部效果撤回。此项不是治理owner接管或模型重放许可，沿原ProcessSnapshots存活过滤验证。
+
+组合审批首轮 `active-513-sustained` **1 failed／24.33秒**，-x其它三协议未跑：旧短测helper默认v2.0无tool projection material，大结果被固定deepagents FilesystemMiddleware offload成预览，原审批结算无法json.loads预览。查当前RuntimeService原TOOL_PROJECTION_VERSION_KEY及FrameworkToolProjection.from_tool_message（明确允许预览但读取原artifact），新测试在prepare之前选择已有v3原投影，未升级历史binding／生产版本。第二轮 `active-513-sustained-final` **1 failed／24.78秒**：投影已有，但同一旧helper只写waiting record未写waiting tool_message，原require_original拒绝不完整槽位。查原build_runtime_tool_messages等待分支与生产首次投影后，仅补测试decide在v3时的首次waiting slot，同步保存在pending_turn之前，不在恢复时重建，默认旧helper行为保留。
+
+第三轮 `active-513-sustained-complete` **1 failed／24.35秒**：执行和原投影已走通，ToolJob completed，但新测试武断要求pass，实际inconclusive。依项目连续失败升级纪律，停止为争绿继续调夹具／参数，切换一次有界原结果诊断；仍保留pass断言，仅在断言前写原返回／原RustFS测量。`active-513-diagnostic` **1 failed／23.67秒**，原件显示38请求全完成，首阶段2131.439ms、首样本完成时间越过2000ms，0–2000ms窗口0样本，后一窗口1；后两阶段约3260／3395ms、14／23样本，两窗口分别8+6／12+11。唯一缺项为首窗measured_complete_count／measurements／error_rate三项，违反列表空。报告正确拒绝空窗通过；不是活动gauge缺陷或需要降低SLA的产品错误。未把此运行改绿，原失败／测量SHA **a3d2c6fce7ab6c9dc9ed9851b7df289ae333830102e70256926301474ec75a28**保留。
+
+从这份原件抽取纯raw_metrics，匿名化sample/workload身份，无请求正文／凭据，新增fixture ai_stream_cold_window_513.json及独立精确反例：原38完整样本仍必须inconclusive且缺项严格相等。组合Harness改为两份显式不同的冻结输入：cold-gap保留原2秒窗口／3秒阶段并在首回复引入确定2.2秒等待以稳定复现空窗，只接受inconclusive；sustained新计划用4秒窗口／6秒阶段，持续时间扩大并保留两窗口／原样本校验，单独要求pass。不是把旧2秒窗口的失败改成绿色容量结论，原质量门、缺样本判定、完整messages／offload与账本断言均未放宽。完整四协议两profile结果另补；没有进一步修改产品恢复／报告规则。
+
+`active-513-profiles` 最终 **9 passed／152.70秒**，failure／error／skip0，无deselect：1份真实38样本精确离线反例，另8个独立真实PG／Redis／RustFS与官方SDK场景。四协议cold-gap依次38／38／37／34次，严格inconclusive；新sustained依次76／73／69／61次，严格pass。全部ToolJob completed、provider活动峰值4、原schema4／1→2→4并发／持续结束／每窗口样本归属／原history／原根reserved_calls与output/total Token独立核对；原账本每call total10，监控每call output3，重复resume不新增SDK／账本／完成计数，最后活动为0。全部原工具内容约156k–210k字符，官方offload确实发生而原artifact／4条native消息／原投影有效；没有缩小结果绕过offload。
+
+证据边界：该组合Harness的工具请求／最终图响应沿原test_ai_stream_load_tool.Model（FakeMessagesListChatModel），HITL／checkpoint／offload为固定官方框架真实执行，负载为官方SDK到受控HTTP，调用账本和PG／Redis／RustFS为真实；不是实际Agent主模型生成了持续计划或正式TestRun生产链。最后原main／CLI验收单独使用实际HTTP模型适配及全API／Worker／正式结算／App，仍是本地受控模型回复，不能冒称真实供应商。无单元替身冒充SDK请求、无运行计数替代持久预算。
+
+独立scraper使用原1秒快照发布／0.2秒轮询，实际采样峰值分别3／4／4／3与4／4／4／3；HTTP受控provider峰值始终4。采样错过短时峰值属于已声明时效范围，不能把gauge数字当绝对最大并发或按采样值证明供应商没有到4。新计划两持续阶段实际约6.24–6.55秒，外层含原审批恢复／收尾约14.5–14.7秒；这些本机短时数值只证明契约和原样本对应，不作为真实供应商／跨主机最大容量或长稳基线。随后串行扩大公共HTTP／SDK／审批投影等消费方，最终原main／CLI／App与资源核对结果另补。
+
+扩大19模块 `active-513-expanded` **402 passed、2 skipped／500.69秒**，failure／error0，无deselect。覆盖原HTTP精确wire／SDK错误／终态、DTO五路径、原生图与摘要／子代理、预算／恢复、business/core metrics、旧短负载helper、持续／窗口／真实RustFS、原tool projection与强杀等；2个skip为原正式持续Assessment节点的RUN_LIVE_PLAN_RUN_CREATION未启用，不能将skip记绿色。随后单独补启该标志及原PG／MySQL／Redis／RustFS，精确运行原两项正式duration／duplicate ACK；结果另补，不整体重跑500秒或沿用旧提交绿色代替。
+
+原两项正式duration补跑 `active-513-formal` **2 passed／66.53秒**，failure／error／skip0，无deselect，保持原服务端Assessment／双owner／原终态重投递断言，不通过skip避开当前源码。当前生产及关键Harness六个SHA与profiles／扩大组一致，随后开始单独原main／CLI／完整App与活动归零oracle；不是将不同并发业务混跑后当独占性能结果。
+
+最终原生产入口 `active-513-main` **1 passed／311.75秒**，JUnit failure／error／skip0，无deselect／pytest warning：真实main、公开API固定版本／TestRun、独立Agent v2 CLI审批、原checkpoint13完整4消息、5正式root call／50账本Token、正式Assessment／结算／terminal ACK／重复投递、history与真实npm build／Chromium完整App均保留原oracle。两个真实/metrics检查点活动gauge均0，DTO4次观测／12输出Token不变（原额外规划1次与根内SDK3次）；本main两条原生图请求实际JSON，继续不造流式计数。完整main使用工作源码快照，不冒称确切新commit或独立依赖安装：source_revision **167f733bc11c0da0fb3dbee1906b910f4efff146**、归档SHA **309c8976c71616bfa4ac6aea4fac92f595e52489970814236f943f5d3fc84d40**／3,518,334字节。原完整归档安装预检／恢复字节门保持；本步没有新持久格式或Worker执行能力版本。
+
+私有只读 `active-513-readback.log` exit0，原result／两个metrics／六源文件SHA相符，main本次**21个**原上传／工件对象候选均无残留。profiles的资源删除由原fixture完成并无异常，本项21对象审计不冒充对所有profiles对象另做了外部逐件读回。原environment_ai_main_protocol_504.py exit0：历史保留2DB／7配置表／1SDK流及17失败对象不动，旧成功116对象无残留，默认SDK load／history仍false。最终无本轮main／CLI／pytest进程，Docker只余原Memgraph／bigdata-major；未关闭其它应用、不启动容器、不拉删镜像、不改DNS／系统配置。compileall exit0／pip check无冲突；ruff／mypy未安装未跑，真实App build不代替全前端单元测试。
+
+实际命令（工作目录Agent_Server；python均为 `E:/MiniConda3/envs/Agent/python.exe`）及完整stdout／stderr／JUnit在私有`.codex-logs/active-513-*`，失败目录独立不覆盖。profiles／扩大组启用RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS／RUN_LIVE_RUSTFS_TESTS=1、DATABASE__REDIS_URL=redis://127.0.0.1:6379/2、QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000；扩大组另启MySQL。formal补跑另启RUN_LIVE_PLAN_RUN_CREATION=1；main另启RUN_LIVE_AI_STREAM_PRODUCTION_CLI／RUN_LIVE_EXECUTION_CLI_TESTS=1、QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2、PYTHONIOENCODING=utf-8：
+
+```powershell
+python -u -m pytest 'tests/test_model_stream_metrics_multiprocess.py::test_two_sdk_workers_share_completed_tokens_and_preserve_retired_totals[openai_chat_completions]' -q -rs --tb=short --basetemp=.codex-logs/p4act513r --junitxml=.codex-logs/active-513-red.xml
+python -u -m pytest tests/test_model_stream_metrics.py tests/test_model_stream_metrics_multiprocess.py tests/test_metrics_multiprocess.py -q -rs --tb=short --basetemp=.codex-logs/p4act513g --junitxml=.codex-logs/active-513-green.xml
+python -u -m pytest tests/test_model_stream_metrics_multiprocess.py::test_killed_sdk_worker_does_not_leave_an_active_gauge_or_fake_completed_output -q -rs --tb=short --basetemp=.codex-logs/p4act513k --junitxml=.codex-logs/active-513-kill.xml
+python -u -m pytest tests/test_ai_stream_cold_window.py tests/test_ai_stream_sustained_metrics_live.py -x -q -rs --tb=short --basetemp=.codex-logs/p4act513profiles --junitxml=.codex-logs/active-513-profiles.xml
+python -u -m pytest tests/test_model_stream_metrics.py tests/test_model_http_observation.py tests/test_model_stream_performance.py tests/test_model_stream_performance_http.py tests/test_model_stream_performance_persistence.py tests/test_framework_stream_performance.py tests/test_framework_branch_stream_performance.py tests/test_model_sdk_fault_http.py tests/test_model_stream_terminal_http.py tests/test_framework_model_policy.py tests/test_framework_model_dto.py tests/test_metrics_business.py tests/test_metrics_core.py tests/test_ai_stream_load_tool.py tests/test_ai_stream_duration.py tests/test_ai_stream_duration_live.py tests/test_ai_stream_windows.py tests/test_framework_tool_projection.py tests/test_ai_stream_cold_window.py -q -rs --tb=short --basetemp=.codex-logs/p4act513e --junitxml=.codex-logs/active-513-expanded.xml
+python -u -m pytest tests/test_ai_stream_duration_live.py::test_formal_duration_uses_original_assessment_and_duplicate_ack -q -rs --tb=short --basetemp=.codex-logs/p4act513formal --junitxml=.codex-logs/active-513-formal.xml
+python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4act513m --junitxml=.codex-logs/active-513-main.xml
+python -m compileall -q src tests
+python -m pip check
+```
+
+映射：v4 E／§12.2–13、C／§11 → §513 → 原HTTP观察生命周期／business_metrics与共享bounded transport、三个现有测试helper和指标／生产消费测试、新持续组合与脱敏原失败回归／合同 → 真实活动红、27绿／kill1绿、两轮旧Harness缺契约失败／补足原投影后真实空窗失败、原件诊断与独立反例、四协议两profile9绿、扩大402绿2skip及补跑2绿、main／CLI／App1绿、原件与资源读回 → **本步活动观测与持续阶梯／窗口／计数联合契约已实现并验证**，原2秒窗口首次失败仍为失败／inconclusive事实，不能据新计划pass改写 → 仅本轮13文件同一commit `【feat】观测模型活动调用并验证持续阶梯`，ID以Git／交付为准。提交前核对status／diff／暂存范围，用户v3／私有日志不提交，无push／PR。
+
+整体goal保持active。仍未完成真实供应商／正式授权目标、长时间稳定性与最大容量、跨主机Prometheus部署、自然短租与其它启动首因、规划／摘要故障组合、RedisSearch副本／一致备份／排空和完整E3/E4/F；没有新付费调用、生产启用或依赖升级。下一独立子步回到C的历史自然失租失败原件与实际调用链定位，保留性能长稳／容量出口待授权环境验收，不继续靠缩短压测冒称整体完成。全项目余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计，不是完成日期承诺。

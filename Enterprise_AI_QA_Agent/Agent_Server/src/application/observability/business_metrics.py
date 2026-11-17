@@ -72,9 +72,16 @@ MODEL_STREAM_OBSERVATIONS_TOTAL = "qa_model_stream_observations_total"
 MODEL_STREAM_COMPLETED_OUTPUT_TOKENS_TOTAL = "qa_model_stream_completed_output_tokens_total"
 MODEL_STREAM_TTFT_SECONDS = "qa_model_stream_ttft_seconds"
 MODEL_STREAM_RESPONSE_SECONDS = "qa_model_stream_response_seconds"
+MODEL_CALLS_ACTIVE = "qa_model_calls_active"
+
+_MODEL_TRANSPORTS = frozenset({"openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content"})
 
 REDIS_VECTOR_STORE = "redis"
 POSTGRES_VECTOR_STORE = "postgres_memory"
+
+
+def model_transport_label(transport: str) -> str:
+    return transport if transport in _MODEL_TRANSPORTS else "other"
 
 
 def _counter(name: str, help: str, *labels: str) -> Callable[[], Counter]:
@@ -210,6 +217,10 @@ model_stream_ttft_seconds = _histogram(
 )
 model_stream_response_seconds = _histogram(
     MODEL_STREAM_RESPONSE_SECONDS, "Request to EOF latency of complete measured streams, in seconds.", "transport", "source"
+)
+model_calls_active = _gauge(
+    MODEL_CALLS_ACTIVE, "Observed model call scopes after first HTTP request, including SDK/evidence settlement.",
+    "transport", aggregation="sum"
 )
 
 vector_queries_total = _counter(

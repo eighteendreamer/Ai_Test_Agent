@@ -7,7 +7,6 @@ from src.application.performance.ai_stream_metrics import summarize_ai_stream_ba
 
 
 logger = logging.getLogger(__name__)
-_TRANSPORTS = frozenset({"openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content"})
 
 
 def record_model_stream_metrics(observation, performance, *, source: Literal["dto", "native_graph"]):
@@ -22,7 +21,7 @@ def record_model_stream_metrics(observation, performance, *, source: Literal["dt
     summary = summarize_ai_stream_batch({"schema_version": 1, "observation_window_ms": None,
         "samples": [{"sample_id": "observed", "outcome": "complete", "performance": performance}]})
     measured = summary["measured_complete_count"] == 1
-    labels = {"transport": observation.transport if observation.transport in _TRANSPORTS else "other", "source": source}
+    labels = {"transport": business_metrics.model_transport_label(observation.transport), "source": source}
     business_metrics.model_stream_observations_total().labels(**labels,
         outcome="measured" if measured else "unconfirmed").inc()
     if measured:

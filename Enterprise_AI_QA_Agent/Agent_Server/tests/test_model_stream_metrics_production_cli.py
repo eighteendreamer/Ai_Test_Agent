@@ -4,7 +4,7 @@ import json
 import pytest
 
 from src.runtime.framework_release_archive import restore_release
-from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, RESPONSE, stream_metric
+from tests.model_stream_metrics_assertions import ACTIVE, TOKENS, OBSERVATIONS, RESPONSE, stream_metric
 from tests.test_framework_release_binding import current_source_release
 from tests.test_ai_stream_production_cli import pytestmark
 from tests.test_ai_stream_production_cli import (
@@ -27,6 +27,7 @@ async def test_original_main_and_sdk_clis_share_metrics_without_recounting_termi
         response = await client.get(f"http://127.0.0.1:{client.base_url.port}/metrics")
         assert response.status_code == 200
         text = response.text
+        assert stream_metric(ACTIVE, transport="openai_chat_completions", text=text) == 0
         (tmp_path / (phase + "-model-metrics.txt")).write_text(text, encoding="utf-8")
         # §512's first real sample exposed two incorrect test assumptions:
         # planning also streams, while this formal graph uses plain ainvoke

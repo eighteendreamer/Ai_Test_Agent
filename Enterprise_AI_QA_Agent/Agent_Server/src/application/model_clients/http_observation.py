@@ -8,6 +8,7 @@ import time
 from typing import Any, Callable, Iterator
 
 from src.application.model_clients.stream_performance import StreamPerformanceObservation
+from src.application.observability import business_metrics
 
 try:
     import httpx2
@@ -85,8 +86,13 @@ class ProviderCallObservation:
     stream_performance: StreamPerformanceObservation = field(default_factory=StreamPerformanceObservation, repr=False)
     graph_stream_observed: bool = False
     stream_metrics_recorded: bool = field(default=False, repr=False)
+    _active_metric_transport: str | None = field(default=None, repr=False)
 
     async def _request(self, request: Any) -> None:
+        if self._active_metric_transport is None:
+            transport = business_metrics.model_transport_label(self.transport)
+            business_metrics.model_calls_active().labels(transport=transport).inc()
+            self._active_metric_transport = transport
         self._attempt_sequence += 1
         self.stream_performance.request_started()
         started = time.perf_counter()
@@ -221,7 +227,14 @@ def observe_provider_call(
     try:
         yield observation
     finally:
-        _current_call.reset(token)
+        try:
+            if observation._active_metric_transport is not None:
+                business_metrics.model_calls_active().labels(transport=observation._active_metric_transport).dec()
+                observation._active_metric_transport = None
+                logger.info("model_http_observation_closed", extra={"logical_call_id": logical_call_id,
+                    "transport": transport, "request_count": observation.request_attempt_count})
+        finally:
+            _current_call.reset(token)
 
 
 def create_observed_http_client(*, proxy: str | None = None) -> Any | None:

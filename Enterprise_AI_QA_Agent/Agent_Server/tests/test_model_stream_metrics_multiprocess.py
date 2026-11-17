@@ -1,14 +1,15 @@
 """Real SDK calls in two workers share counters, never per-request rate means."""
 from concurrent.futures import ThreadPoolExecutor
 import json
-from threading import Barrier, Lock
-from time import perf_counter
+from threading import Barrier, Event, Lock
+from time import perf_counter, sleep
 
 import pytest
 
-from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, RESPONSE, TTFT, stream_metric
+from tests.model_stream_metrics_assertions import ACTIVE, TOKENS, OBSERVATIONS, RESPONSE, TTFT, stream_metric
 from tests.test_case_planning import finish
 from tests.test_framework_chat_models import TRANSPORTS
+from tests.test_framework_chat_models import _provider
 from tests.test_metrics_multiprocess import Worker
 from tests.test_model_completion_http import provider
 
@@ -58,6 +59,7 @@ for line in sys.stdin:
 @pytest.mark.parametrize("transport", TRANSPORTS)
 def test_two_sdk_workers_share_completed_tokens_and_preserve_retired_totals(tmp_path, transport):
     gate, lock = Barrier(5, timeout=10), Lock()
+    entered, release = Event(), Event()
     active, peak = 0, 0
     gated = True
 
@@ -69,27 +71,44 @@ def test_two_sdk_workers_share_completed_tokens_and_preserve_retired_totals(tmp_
         try:
             if gated:
                 gate.wait()
+                entered.set()
+                assert release.wait(10), "parent did not release the owned in-flight model calls"
             return finish()
         finally:
             with lock:
                 active -= 1
 
-    first, second = Worker(tmp_path, code=MODEL_WORKER), Worker(tmp_path, code=MODEL_WORKER)
+    first, second, scraper = (Worker(tmp_path, code=MODEL_WORKER) for _ in range(3))
     labels = {"transport": transport, "source": "dto"}
     try:
         assert stream_metric(TOKENS, **labels, text=first.request()) == 0
         second.request()
+        scraper.request()
         with provider(transport, False, content_supplier=content) as (url, sends, _):
             began = perf_counter()
             with ThreadPoolExecutor(max_workers=2) as pool:
                 calls = [pool.submit(worker.request, url=url, transport=transport, count=count)
                     for worker, count in ((first, 2), (second, 3))]
-                for call in calls:
-                    call.result()
+                try:
+                    assert entered.wait(10)
+                    deadline = perf_counter() + 5
+                    while True:
+                        text = scraper.request()
+                        live = stream_metric(ACTIVE, transport=transport, text=text)
+                        if live == 5 or perf_counter() >= deadline:
+                            break
+                        sleep(.05)
+                    (tmp_path / "inflight-metrics.txt").write_text(text, encoding="utf-8")
+                    assert live == 5
+                finally:
+                    release.set()
+                    for call in calls:
+                        call.result()
             elapsed = perf_counter() - began
             assert peak == 5 and len(sends) == 5
             for worker in (first, second):
                 text = worker.request()
+                assert stream_metric(ACTIVE, transport=transport, text=text) == 0
                 assert stream_metric(TOKENS, **labels, text=text) == 15
                 assert stream_metric(OBSERVATIONS, **labels, outcome="measured", text=text) == 5
                 for histogram in (TTFT, RESPONSE):
@@ -110,3 +129,53 @@ def test_two_sdk_workers_share_completed_tokens_and_preserve_retired_totals(tmp_
     finally:
         first.close()
         second.close()
+        scraper.close()
+
+
+def test_killed_sdk_worker_does_not_leave_an_active_gauge_or_fake_completed_output(tmp_path):
+    entered, release = Event(), Event()
+
+    def hold(handler, raw):
+        entered.set()
+        assert release.wait(10)
+        try:
+            handler.wfile.write(raw)
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # This exact owned SDK process was killed before response EOF.
+
+    worker, scraper = Worker(tmp_path, code=MODEL_WORKER), Worker(tmp_path, code=MODEL_WORKER)
+    try:
+        worker.request()
+        scraper.request()
+        with _provider("openai_chat_completions", write_body=hold) as (url, sends):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                call = pool.submit(worker.request, url=url, transport="openai_chat_completions", count=1)
+                try:
+                    assert entered.wait(10)
+                    deadline = perf_counter() + 5
+                    while True:
+                        text = scraper.request()
+                        if stream_metric(ACTIVE, transport="openai_chat_completions", text=text) == 1:
+                            break
+                        assert perf_counter() < deadline
+                        sleep(.05)
+                    # The snapshot really contains an active sample before
+                    # SIGKILL/TerminateProcess. The reader must check PID life.
+                    (tmp_path / "before-kill-metrics.txt").write_text(text, encoding="utf-8")
+                    worker.process.kill()
+                    worker.process.wait(timeout=5)
+                    with pytest.raises(AssertionError):
+                        call.result(timeout=5)
+                    text = scraper.request()
+                    assert stream_metric(ACTIVE, transport="openai_chat_completions", text=text) == 0
+                    assert stream_metric(TOKENS, source="dto", transport="openai_chat_completions", text=text) == 0
+                    assert len(sends) == 1
+                    (tmp_path / "after-kill-metrics.txt").write_text(text, encoding="utf-8")
+                finally:
+                    release.set()
+    finally:
+        if worker.process.poll() is None:
+            worker.process.kill()
+            worker.process.wait(timeout=5)
+        worker.close()
+        scraper.close()

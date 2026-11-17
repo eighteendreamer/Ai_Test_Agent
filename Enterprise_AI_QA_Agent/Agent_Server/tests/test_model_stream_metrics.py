@@ -1,12 +1,15 @@
 """Counters use the same completed-output eligibility as formal reports."""
 from copy import deepcopy
+from contextlib import nullcontext
+import asyncio
 
+import httpx
 import pytest
 
-from src.application.model_clients.http_observation import ProviderCallObservation
+from src.application.model_clients.http_observation import ProviderCallObservation, observe_provider_call, current_provider_call_observation
 from src.application.observability.metrics import render, reset_registry
 from src.application.observability.model_stream_metrics import record_model_stream_metrics
-from tests.model_stream_metrics_assertions import TOKENS, OBSERVATIONS, RESPONSE, TTFT, stream_metric
+from tests.model_stream_metrics_assertions import ACTIVE, TOKENS, OBSERVATIONS, RESPONSE, TTFT, stream_metric
 from tests.test_model_stream_performance import sample
 
 
@@ -81,3 +84,50 @@ def test_unknown_transport_is_bounded_without_endpoint_or_identity_labels():
     record_model_stream_metrics(observation, sample(), source="dto")
     assert "private-model-and-endpoint" not in render()
     assert stream_metric(TOKENS, source="dto", transport="other") == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", [None, RuntimeError, asyncio.CancelledError])
+async def test_active_call_starts_at_http_and_closes_after_settlement_scope_even_on_cancel(stop):
+    transport = "openai_chat_completions"
+    request = httpx.Request("POST", "https://fixture.invalid/v1/chat/completions", json={"messages": []})
+    with pytest.raises(stop) if stop is not None else nullcontext():
+        with observe_provider_call("owned-unit-call", transport) as observation:
+            assert stream_metric(ACTIVE, transport=transport) == 0
+            await observation._request(request)
+            assert stream_metric(ACTIVE, transport=transport) == 1
+            observation._complete_response(True)
+            # EOF does not close the SDK/governance/settlement scope.
+            assert stream_metric(ACTIVE, transport=transport) == 1
+            if stop is not None:
+                raise stop("owned-unit-call stopped")
+    assert stream_metric(ACTIVE, transport=transport) == 0
+    assert current_provider_call_observation() is None
+
+
+@pytest.mark.asyncio
+async def test_retries_remain_one_active_call_and_nested_scopes_close_independently():
+    request = httpx.Request("POST", "https://fixture.invalid/v1/messages", json={})
+    transport = "anthropic_messages"
+    with observe_provider_call("outer", transport) as outer:
+        await outer._request(request)
+        await outer._request(request)
+        assert outer.request_attempt_count == 2 and stream_metric(ACTIVE, transport=transport) == 1
+        with observe_provider_call("inner", transport) as inner:
+            await inner._request(request)
+            assert stream_metric(ACTIVE, transport=transport) == 2
+        assert current_provider_call_observation() is outer
+        assert stream_metric(ACTIVE, transport=transport) == 1
+    assert stream_metric(ACTIVE, transport=transport) == 0
+
+
+@pytest.mark.asyncio
+async def test_active_call_unknown_transport_is_bounded_and_no_http_does_not_emit_a_gauge():
+    with observe_provider_call("no-http", "private-endpoint"):
+        assert render() == ""
+    assert render() == ""
+    with observe_provider_call("private-identity", "private-endpoint") as observation:
+        await observation._request(httpx.Request("POST", "https://fixture.invalid/owned"))
+        assert stream_metric(ACTIVE, transport="other") == 1
+    assert stream_metric(ACTIVE, transport="other") == 0
+    assert "private-endpoint" not in render() and "private-identity" not in render()

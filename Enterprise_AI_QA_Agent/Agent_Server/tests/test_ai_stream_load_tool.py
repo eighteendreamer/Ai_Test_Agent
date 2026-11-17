@@ -141,10 +141,21 @@ async def decide(h, decision="approved"):
     state = h.runtime._state_from_graph_data(session, h.state, {})
     state["context_bundle"].update(checkpoint_namespace=h.binding.checkpoint_namespace, deep_agent_harness="deepagents")
     state["pending_approvals"] = [h.proposal.approval.model_dump(mode="python")]
+    previous_records = list(state["tool_results"])
     state["tool_results"].append({"call_id": h.proposal.job.call_id, "job_id": h.proposal.job.id,
         "tool_key": KEY, "tool_name": h.proposal.job.tool_name, "status": "waiting_approval",
         "summary": h.proposal.approval.reason, "input": h.proposal.link.arguments, "output": {},
         "approval_id": h.proposal.approval.id, "trace_id": "ai-load-approval"})
+    from src.application.runtime.tool_messages import build_runtime_tool_messages
+    from src.schemas.framework_tool_projection import TOOL_PROJECTION_VERSION_KEY
+
+    if state["context_bundle"].get(TOOL_PROJECTION_VERSION_KEY) == 3:
+        # Mirror the production first waiting projection. Once opted into v3,
+        # this fixture must freeze a slot alongside every waiting record, before
+        # saving the pending Turn; resume cannot reconstruct that original later.
+        state["tool_messages"] = build_runtime_tool_messages(state["turn_id"], state["tool_results"],
+            binding_id=h.binding.binding_id, previous_records=previous_records,
+            previous_messages=state["tool_messages"], require_original=True)
     pending = h.runtime._build_pending_turn(state, stage="waiting_approval")
     def wait(metadata, status):
         metadata["pending_turn"] = pending
