@@ -6,15 +6,21 @@ and parses k6 summary JSON into unified RawMetrics.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import socket
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
+import psutil
+
 from src.modes.performance_testing_mode.plan_state import PerfPlan, PerfTarget
 from src.modes.performance_testing_mode.workload_modeler import build_default_ramp_stages
 from .engine_adapter import EngineCommand, PerfEngineAdapter, RawMetrics, RunOptions, ScriptArtifact, metric_number
 from .request_validation import correlation_bindings
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 class K6EngineAdapter:
@@ -33,7 +39,7 @@ class K6EngineAdapter:
         self._image = image or self.default_image
         self._rewrite_localhost = rewrite_localhost
         self._docker_host_alias = docker_host_alias
-        self._local_host_ips = local_host_ips if local_host_ips is not None else self._detect_local_host_ips()
+        self._local_host_ips = local_host_ips
 
     def build_script(self, plan: PerfPlan) -> ScriptArtifact:
         if not plan.smoke.expect_status or any(isinstance(s, bool) or not 100 <= s <= 599 for s in plan.smoke.expect_status):
@@ -177,8 +183,11 @@ class K6EngineAdapter:
             return url
         parsed = urlparse(url)
         host = parsed.hostname or ""
-        if host.lower() not in {"localhost", "127.0.0.1", "::1"} and host not in self._local_host_ips:
-            return url
+        if host.lower() not in {"localhost", "127.0.0.1", "::1"}:
+            if self._local_host_ips is None:
+                self._local_host_ips = self._detect_local_host_ips()
+            if host not in self._local_host_ips:
+                return url
 
         netloc = self._docker_host_alias
         if parsed.port:
@@ -335,19 +344,19 @@ class K6EngineAdapter:
     @staticmethod
     def _detect_local_host_ips() -> set[str]:
         ips = {"127.0.0.1", "::1"}
-        hostnames = {"localhost"}
+        # psutil 7.2.2 net_if_addrs reads assigned NIC addresses. Hostname DNS
+        # is neither a local-interface inventory nor safe work for bootstrap
+        # (the captured §506 lifespan stack blocked in socket.getfqdn).
         try:
-            hostnames.add(socket.gethostname())
-            hostnames.add(socket.getfqdn())
-        except OSError:
-            pass
+            interfaces = psutil.net_if_addrs()
+        except OSError as exc:
+            LOGGER.warning("performance_local_interfaces_unavailable", extra={
+                "error_type": type(exc).__name__, "result_count": len(ips)})
+            return ips
 
-        for hostname in hostnames:
-            try:
-                for family, _, _, _, sockaddr in socket.getaddrinfo(hostname, None):
-                    if family in {socket.AF_INET, socket.AF_INET6} and sockaddr:
-                        ips.add(str(sockaddr[0]))
-            except OSError:
-                continue
-
+        for addresses in interfaces.values():
+            for address in addresses:
+                if address.family in {socket.AF_INET, socket.AF_INET6}:
+                    ips.add(address.address)
+        LOGGER.info("performance_local_interfaces_detected", extra={"result_count": len(ips)})
         return ips

@@ -21806,3 +21806,37 @@ Python及工作目录沿§508新Agent环境。所有真实数据库组显式设�
 提交后再次逐文件核对 `.codex-logs/p4winm510/sources.json` **12份SHA全部一致**。正确工作目录Agent_Server下 `python -m compileall -q src tests` exit0，`python -m pip check` 为No broken requirements found；早先一次误在仓库根目录执行compileall打印Can't list，不能算通过，原错误保留。ruff／mypy未安装未跑；App build不能代替全前端测试。所有完整stdout／stderr／JUnit与原件只在私有`.codex-logs/`保留，不提交敏感日志。
 
 映射：v4 E／§12.2–13 → §510 → 原performance唯一测量／报告链、正式消费与相关测试／合同 → 目标红绿、扩大148绿、补充18绿、确切归档6绿、原main／CLI／App两项绿与原件／资源读回 → **本步结算完成窗口质量门已提交且验证**；长稳供应商、跨运行系统吞吐、完整E3/E4/F仍未完成 → 实现b4cad4de8及本次追加验收记录commit。后续继续§506观察到的K6构造期同步DNS冷启动问题，先从原40秒栈建立精确回归，不能把它未经证明归因于所有历史启动失败／自然失租。整体goal保持active，余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计。
+
+## 511. v4 C／§11、E／§12.2：移除未使用性能模式的构造期DNS（2026-11-18）
+
+续接§510实现b4cad4de8／最终验收记录1c7ca7791。原§506保留的p4obs506/observed-api.stderr第44–52行真实40秒栈：socket.getfqdn→K6EngineAdapter._detect_local_host_ips→__init__→PerformanceTestingModeRuntime→ToolRuntimeService→main._initialize_lifespan_resources。原health41.547秒并未越50秒，因此本步只归因已观察到的同步DNS启动依赖，不把全部历史启动失败／MySQL／端口绑定／自然短租失效归为同一个首因。
+
+根因是模块生命周期错位：未运行性能模式也在main装配构造适配器，构造器立即使用DNS反查和正查推测本机接口；rewrite_localhost=false和只parse结果也触发。不是通过catch超时／线程重试／增加启动门槛修补。范围限于原K6适配器、本步目标／独立main测试及本节，无新调度层／依赖／公共DTO／配置字段、无生产开关／DNS系统设置变化。
+
+依据位置→问题→采用方式：当前JMeter适配器构造只保留配置、原K6已有显式local_host_ips→构造不能做未使用的网络工作→保留显式快照并延迟缺省接口发现，字面loopback和禁改写直接走原分支；固定psutil==7.2.2已在pyproject和Agent环境、官方net_if_addrs说明及本机__init__.py／_pswindows.py→需要真实网卡而不是DNS映射→首次非loopback目标编译读取OS网卡AF_INET／AF_INET6，适配器内一次快照；原ContextFormatter的result_count／error_type→失败不能静默吞错或记录主机隐私→记录事件与数量／错误类型，接口读取OSError保留原loopback而不启用DNS兜底。参考项目借鉴目录未找到该类机制，不把其它Agent版本当依据。官方说明：https://psutil.readthedocs.io/stable/#psutil.net_if_addrs；实际固定版源码查证不依赖最新版新增行为。
+
+TDD `host-511-red` 实际 **7 failed、1 passed／1.66秒**，失败均在原构造期getfqdn被已观察边界的精确故障注入捕获；1通过为显式IP快照。不是7次真实主机超时复现。最小修改后 `host-511-green` **67 passed／5.62秒**：目标、原K6、请求体、关联提取、测量／证据合同、runtime artifacts。目标覆盖未使用模式启动、三种loopback、禁改写／仅解析、真实接口投影的替身样本（IPv4／IPv6／MAC排除）、单次发现与显式空快照、OSError可检索且不泄露异常正文；随后按既有formatter核对实际渲染，复用result_count而不新增日志字段协议。独立main故障入口、真实K6和扩大回归结果另补，当前不提前算完成。
+
+原独立main首次 `host-511-main` **1 failed、8 passed／27.34秒**：故障注入后真实health200、startup13.453秒，唯一失败是新测试在原Processes.stop（Windows TerminateProcess）后错误要求Application shutdown complete。查原Processes.stop与项目document_plugin_browser／固定安装Uvicorn Server源码后，测试改为父进程私有文件通知同一真实Server.should_exit，再等待退出码0，保留原startup／shutdown断言，不改产品lifespan或50秒门槛。独立新目录 `host-511-main-final` **9 passed／26.91秒**、无skip，原health14.938秒，正常资源关闭／SQLAlchemy释放／shutdown日志齐全。注入仅阻断getfqdn与psutil.net_if_addrs，正常数据库DNS／生产装配保持；无模型或领域请求，此项是启动出口而非完整业务或容量验收。
+
+真实K6首轮 `host-511-k6` **1 failed／15.11秒**，新测试错误将含k6可执行名的EngineCommand追加到镜像自带k6 entrypoint，Docker255／unknown command k6；未进入请求，不当DNS产品红测。查原PerfRunnerService._run_in_docker的--entrypoint=后仅修测试启动参数，`host-511-k6-final` **1 passed／17.15秒**：先固定缓存k6与http-echo:1.0.0镜像ID，run明确--pull=never，临时目标无published ports，只走私有Docker地址；编译时getfqdn／getaddrinfo禁止，实际OS网卡发现不替换，目标未被错误改写。原Adapter／脚本／EngineCommand／RawMetrics／Parser／ReportBuilder取得39样本、错误率0、P50/P95/P99有值、冻结SLA pass。该2秒数据只验证原协议和解析，不当系统容量或供应商基线，不当原治理Runner／资源租约E3已重跑；容器由测试Harness按本次精确UUID名清理，前后确认无遗留，无拉删镜像或共享服务变更。补全测试子进程timeout时stdout／stderr留存后将另验最终测试源码。
+
+最终18模块 `host-511-expanded` 实际 **150 passed、3 skipped／90.57秒**，failure／error0；涵盖原Runner／请求转发／指标与报告／guard／mode skills／启动预检和清理。三个skip分别为未启用完整App报告标志1项、未启用PG／MySQL标志的连接池2项。随后按真实环境标志运行原两项连接池节点和最终源码K6节点，`host-511-final-live` 实际 **3 passed／17.39秒**，无skip／deselect。两项SQL只读SELECT1与真实pool／原lifespan，业务装配按原测试省略，不冒称两次完整main。完整App报告节点 `test_performance_report_product.py::test_latest_real_performance_attempt_in_built_app` 本步未运行；本步无前端／报告契约改动，保留此限制，不拿§510旧App绿代表本步重新验收。
+
+实际工作目录Agent_Server，Python均为 `E:/MiniConda3/envs/Agent/python.exe`；完整stdout／stderr／JUnit／原Docker命令和summary／报告／main日志保存在私有`.codex-logs/host-511-*`及p4host511各独立目录，不覆盖首轮失败：
+
+```powershell
+python -u -m pytest tests/test_performance_host_discovery.py -q -rs --tb=short --junitxml=.codex-logs/host-511-red.xml
+# 独立main组：RUN_LIVE_EXECUTION_CLI_TESTS/POSTGRES/MYSQL/REDIS/RUSTFS_TESTS=1；QA_ISOLATED_RUNTIME_REDIS_URL与DATABASE__REDIS_URL为redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000
+python -u -m pytest tests/test_performance_host_discovery.py tests/test_performance_host_discovery_live.py -q -rs --tb=short --basetemp=.codex-logs/p4host511b --junitxml=.codex-logs/host-511-main-final.xml
+# 上述main组采集时live模块仅含main一项；K6节点是随后追加并独立验证，不能将9绿记为含K6。
+python -u -m pytest tests/test_performance_host_discovery.py tests/test_performance_k6_adapter.py tests/test_performance_request_body.py tests/test_performance_correlation_contract.py tests/test_performance_measurement_contract.py tests/test_performance_evidence_contract.py tests/test_performance_runtime_artifacts.py tests/test_performance_runner.py tests/test_performance_request_forwarding.py tests/test_performance_result_parser.py tests/test_performance_report_builder.py tests/test_performance_report_product.py tests/test_performance_guard.py tests/test_performance_typed_response.py tests/test_performance_project_scope.py tests/test_performance_mode_skills.py tests/test_framework_release_startup.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/p4host511e --junitxml=.codex-logs/host-511-expanded.xml
+# 最终组：RUN_LIVE_DOCKER_PERF_MEASUREMENT、RUN_LIVE_POSTGRES_TESTS、RUN_LIVE_MYSQL_TESTS=1
+python -u -m pytest tests/test_performance_host_discovery_live.py::test_cached_k6_compiles_private_target_without_dns_and_keeps_original_metrics tests/test_lifespan_resource_cleanup.py::test_lifespan_disposes_only_last_owners_sql_pool -q -rs --tb=short --basetemp=.codex-logs/p4host511f --junitxml=.codex-logs/host-511-final-live.xml
+python -m compileall -q src tests
+python -m pip check
+```
+
+compileall exit0／pip check无冲突，ruff／mypy未安装未运行。原只读environment_ai_main_protocol_504.py本步exit0：历史保留2DB／7MySQL表／1SDK流及17失败对象不变、旧成功116对象无残留、SDK两开关false。最终Docker仅原共享Memgraph／bigdata-major在运行；测试精确UUID容器零残留，未关闭其它应用／服务。本轮无新供应商／付费调用、无生产启用、无依赖或镜像升级。新测试受仓库既有tests/**忽略规则影响，提交时仅明确强制加入本步两个文件，绝不强制加入整个目录／私有日志。
+
+映射：v4 C／§11、E／§12.2 → §511 → k6_engine_adapter.py、test_performance_host_discovery.py、test_performance_host_discovery_live.py → 精确边界7红1绿、67绿、main首轮oracle1红／修正后9绿、K6命令首轮1红／修正后1绿、扩大150绿3skip与最终3绿 → **已验证移除本条构造期DNS依赖；完整App本步未跑，其它历史启动与自然失租首因、系统吞吐／长稳和完整E3/E4/F继续未完成** → 四文件同一commit `【fix】避免性能适配器构造期DNS阻塞启动`，实际ID以Git／交付为准。逐项核对原消费者，无公共API／格式升级或部署迁移。整体goal保持active，下一步继续有限持续／窗口之后的跨运行系统吞吐与剩余故障出口，不能将本条修复当全系统完成；余量仍粗估 **4–8周有效开发／验收**，外部等待另计。
