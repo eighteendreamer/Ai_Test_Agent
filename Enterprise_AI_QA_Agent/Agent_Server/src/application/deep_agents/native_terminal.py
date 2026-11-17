@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from copy import deepcopy
 from typing import Any, Literal
 
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langgraph.channels import UntrackedValue
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -59,13 +59,17 @@ def require_closed_native_messages(messages):
         and all(isinstance(item, BaseMessage) for item in messages),
         "Native terminal has no complete framework message sequence")
     pending = set()
+    current_user_unanswered = False
     for message in messages:
         if isinstance(message, ToolMessage):
             _require(message.tool_call_id in pending, "Native terminal has an orphan or duplicate tool result")
             pending.remove(message.tool_call_id)
             continue
         _require(not pending, "Native terminal has an unfinished tool call batch")
+        if isinstance(message, HumanMessage):
+            current_user_unanswered = True
         if isinstance(message, AIMessage):
+            current_user_unanswered = False
             _require(not message.invalid_tool_calls, "Native terminal has an invalid model tool call")
             calls = message.tool_calls
             identities = [call.get("id") for call in calls]
@@ -75,6 +79,7 @@ def require_closed_native_messages(messages):
             pending.update(identities)
     _require(not pending and any(isinstance(item, AIMessage) for item in messages),
         "Native terminal message protocol is incomplete")
+    _require(not current_user_unanswered, "Native terminal has no assistant response to its current user message")
 
 
 def _native_hash(serde, value):

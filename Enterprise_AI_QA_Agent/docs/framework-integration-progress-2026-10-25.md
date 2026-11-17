@@ -21985,3 +21985,49 @@ python -m pip check
 `c-514-readback.log` exit0：仅本次main的21个对象候选，逐件原只读查询0残留，原result／budget／metrics及四源SHA符合；不冒充对全部新组合对象另做外部逐件扫描。原fixture逐件删除本次组合对象且无异常。`c-514-environment.log` exit0：历史保留2DB／7MySQL表／1SDK流与17失败对象不动，旧成功116对象无残留、默认SDK load／history=false。一次只读审计命令误填重复工作目录在创建进程前被拒绝，修正目录重做；不是pytest／产品失败或服务启动。
 
 映射：v4 C／§8.2／§10–11／H07–H09 → §514 → 原共同graph invocation、3新测试及合同 → 原失租单次未复现、并行覆盖155绿（改前）、真实摘要截断红与原件、有效入口8红、32目标绿、最终500绿及main1绿／资源读回 → **仍有原生错误任务时普通图执行不再消去原错误／误取历史回答，本子步已验证**；历史已损坏checkpoint投影与自然失租及完整系统出口继续未完成 → 仅6个相关文件本轮中文fix提交，实际ID以Git／交付为准。提交前检查status／diff／源与暂存一致、实施记录仅追加／章节唯一／围栏、v3哈希；三份忽略测试仅按精确路径force-add，不强制加入整个tests，私有日志不提交，无push／PR。
+
+## 515. v4 P0／§8.2–9.3、C：历史assistant不能替代当前回复（2026-11-18）
+
+§514六文件已提交 `4aca0fdcb`（`【fix】阻止原生错误任务被普通图继续消去`），post-commit仅余原v3草稿与私有日志。本步不把前置核验说成已修复历史损坏checkpoint：复用§514真实断连后零HTTP重发却返回old fixture answer的原件，继续核唯一投影链及原生终态。动手前已读v4§9.3、result_projection、native_terminal、structured_result与所有投影读者；原正常／只读恢复共用纯投影器，不另建恢复输出分支。
+
+### 依据、真实红测与最小修改
+
+参考位置→问题→采用方式：原controlled_case_projection已明确要求当前最终AI文本、原structured_result禁止空当前结果复用旧文字→DeepAgent纯投影仍可向历史无限回退→统一原_last_assistant_text的当前回复边界；原require_closed_native_messages已验证工具批次闭合并被异步终态／同连接重验复用→只有历史AI也能放行未回答的最新HumanMessage→沿原消息顺序检查当前用户是否已有后续AI，不从展示文本重建原件。没有新依赖、调度、版本、API或数据迁移。
+
+从§514私有replay-diagnostic.json精确提取三条原native messages，生成 `tests/fixtures/summary_resume_false_completion_514.json`：source_section=514、source_sha256=`298c456f1539f3d42756f2344e2f426cb756571b3a8842ec1d6c409e73448d20`，只有固定合成问题／回答／消息身份和原original_history标记，无供应商凭据／正文隐私或运行身份。新test_framework_current_reply.py先验证fixture往返与旧错误输出，再测试普通投影／携native scope材料投影及原生协议拒绝、当前四种空内容不得回退、合法当前字符串／内容块及签名完整保留。`c-515-reply-red` **7 failed、2 passed／7.90秒**：七项均因旧实现未拒绝真实样本／空当前AI而失败，不是收集／环境或脚手架错误。
+
+生产仅两处原规则：`result_projection._last_assistant_text`遇最新Human/user边界立即无当前文本，最近AI空文本也直接结束选择；普通未选结构化结果沿原no assistant message异常，已选且验证合法的FrameworkCognitiveResult继续允许空文本。`native_terminal.require_closed_native_messages`在原工具闭合检查内记录Human后是否已出现AI，缺当前回复时抛原FrameworkMessageStageRecoveryRequired。异步终态读取／同连接原件核验、transcript发布导入／原摘要覆盖、controlled-case消费同一检查；原完整messages／签名／工具配对／metadata不删改，结构化ToolMessage ACK仍合法。不重置历史运行或改写已保存原结果。
+
+初步四模块 `c-515-reply-green` **87 passed／87.58秒**，无skip。此组开始后补入第10个原样本测试：真实官方StateGraph(MessagesState)＋owner-bound PG saver只保留同三条消息，next/tasks/interrupts均空，仍必须拒绝native_terminal证明，且原checkpoint不变；不是Fake模型或真实供应商／领域Runner验收。该新增项不计入87，已纳入随后当前源码扩大组。四源SHA冻结至c-515-source-hashes.json，扩大组期间未变；最终结果另补，不以早期绿代表后来全部测试。
+
+实际命令（Agent_Server、Agent Python、PG／Redis标志与DB2同§514；扩大另启RustFS／MySQL）：
+
+```powershell
+python -u -m pytest tests/test_framework_current_reply.py -q -rs --tb=short --basetemp=.codex-logs/p4reply515r --junitxml=.codex-logs/c-515-reply-red.xml
+python -u -m pytest tests/test_framework_current_reply.py tests/test_framework_result_projection.py tests/test_framework_structured_result.py tests/test_framework_native_terminal.py -x -q -rs --tb=short --basetemp=.codex-logs/p4reply515g --junitxml=.codex-logs/c-515-reply-green.xml
+python -u -m pytest tests/test_framework_current_reply.py tests/test_framework_native_terminal.py tests/test_framework_result_projection.py tests/test_framework_structured_result.py tests/test_framework_delta_replay_order.py tests/test_framework_context_runtime.py tests/test_framework_message_result_reconstruction.py tests/test_framework_approval_result_reconstruction.py tests/test_framework_unsealed_result_reconstruction.py tests/test_framework_event_completion.py tests/test_controlled_case_graph.py tests/test_deep_agent_runtime_adapter.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4reply515e --junitxml=.codex-logs/c-515-expanded.xml
+python -m compileall -q src tests
+python -m pip check
+```
+
+合同已追加model-stream-performance-contract.md§515。compileall／pip check实际exit0，ruff／mypy仍未安装未跑。本节追加时扩大组仍在执行，后续还将补跨Turn transcript／摘要覆盖及controlled投影消费方，并沿原main／CLI／App验证当前输出。未把此红绿子步标作全系统完成；§333自然失租、其它启动根因、规划其余故障、长稳／容量、真实供应商／授权目标、RedisSearch副本／一致备份／排空和完整E3/E4/F继续保留，goal active。
+
+### 最终当前源码回归与入口验收状态
+
+`c-515-expanded` 已取回 **430 passed／973.24秒**，JUnit failure／error／skip0，无deselect／pytest warning。含新增第10项真实StateGraph／PG反例，原合法结构化空文本、Delta顺序、完整上下文、普通／审批／未封口强杀恢复及唯一投影、controlled图驱动和完整DeepAgent adapter均通过；未放宽原完整messages或重新执行只读恢复链。组内多项独立Worker强杀／恢复参数每项数十秒，未缩短或跳过期限；四源SHA全程不变。
+
+全局核对共享检查后补六模块，`c-515-consumers` **140 passed／177.38秒**，failure／error／skip0，无deselect／pytest warning。命令 `python -u -m pytest tests/test_framework_context_transcript.py tests/test_framework_transcript_reader_admission.py tests/test_framework_turn_context.py tests/test_controlled_case_projection_parts.py tests/test_controlled_case_approval_projection.py tests/test_framework_summary_faults_live.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4reply515c --junitxml=.codex-logs/c-515-consumers.xml`，PG／Redis／RustFS／MySQL live标志同扩大组。原transcript发布／导入、具名摘要覆盖／剪裁、controlled-case分项／审批投影及§514四协议取消／断连与错误快照保留兼容。两组有职责与fixture交叠，不相加冒称独立总覆盖。
+
+扩大期间一次只读采样可用物理内存约0.49GiB，紧接落盘采样为1,403,695,104字节（c-515-low-memory.json）；只能说明短时波动，不能确认／排除旧自然失租首因。继续沿用户授权保留现有环境，未关闭其它应用、施压或修改租约。该组绿色也不能将§333历史失败改称已修复。
+
+当前开始独立main／公开API／CLI／App测试 `tests/test_model_stream_metrics_production_cli.py`，新目录p4reply515m和c-515-main.xml；最终结果与资源核对另补，未据旧入口绿色交付。对历史已提交的错误结果资产，本步不自动重置／迁移或重新执行；本规则在原生读者与生成结果投影处拒绝已证明不完整的当前回复，不补造已消失的错误任务。
+
+### main终态、原件读回与提交范围
+
+`c-515-main` 最终 **1 passed／324.83秒**，JUnit failure／error／skip0、无deselect／pytest warning。实际命令仍为 `python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4reply515m --junitxml=.codex-logs/c-515-main.xml`，环境标志／DB2／RustFS及正式Plan／main／CLI门同§514，stdout/stderr私有独立保存。真实main／公开API／版本冻结TestRun／独立CLI／审批／原SDK负载／原终态／Assessment结算／terminal replay／history／npm build与Chromium App使用当前生产源码，仍为受控本地模型回复，不称为真实供应商或全模式E3/E4。
+
+`c-515-readback.log` exit0：4原消息、5根内调用／50账本Token、6provider请求（规划额外1）、两个metrics检查点active0／DTO输出12不重计，四源SHA稳定；本次21个原对象候选逐件只读确认0残留。工作源码归档revision `2064a33a1acdc2007fc7d2cc69983b3d45bb2e0b`、SHA `2b8867b0cd454f3e91d0804730e15724978dd46cd2555d98b8a872c02561ed60`、3,518,927字节，不冒称用户仓库commit或独立依赖安装。`c-515-environment.log` exit0，历史保留2DB／7MySQL表／1SDK流与17失败对象未动，旧成功116对象无残留，默认SDK load／history=false。最终compileall／pip check实际exit0；Docker只余原Memgraph／bigdata-major，未启停服务或关闭其它应用。ruff／mypy未安装未跑，全量前后端测试不由该App验收替代。
+
+映射：v4 P0／§8.2–9.3、C → §515 → 原native_terminal消息协议／唯一result_projection、真实三消息fixture／10项回归及合同 → 7红2绿／87目标绿（新增真实图项前）、最终430绿／补消费140绿／main1绿与对象读回 → **当前用户未获回复的消息不再取得原生终态资格，普通输出不再回退历史assistant；合法结构化空文本及原只读恢复已验证保留** → 本轮6文件中文fix提交，ID以Git／交付为准。精确force-add只含该测试和fixture，原v3草稿SHA保持、私有证据不提交，无push／PR。
+
+本步未重置已完成运行或迁移历史错误资产；§333自然失租仍待真实失败分类／调度证据，不能据本次低内存回归通过认定首因已修复。下一独立出口继续C的规划／摘要／并发故障剩余组合与原持久任务恢复，先审阅已覆盖边界；长期稳定性／最大容量、其它冷启动根因、真实供应商／授权正式目标、RedisSearch副本、跨介质一致备份／部署排空与完整E3/E4/F仍未完成。goal继续active，整个项目余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计，非完成日期承诺。

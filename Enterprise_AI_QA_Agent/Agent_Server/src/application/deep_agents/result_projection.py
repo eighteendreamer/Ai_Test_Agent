@@ -79,7 +79,7 @@ def project_deep_agent_result(
                 raise DeepAgentRuntimeError("Deep Agents returned no valid cognitive structured result.") from exc
         elif values.get("structured_response") is not None:
             raise DeepAgentRuntimeError("Deep Agents returned an unselected structured result.")
-    output_text = "" if interrupts else _last_assistant_text(messages, current_only=structured is not None)
+    output_text = "" if interrupts else _last_assistant_text(messages)
     if not output_text and not interrupts and structured is None:
         raise DeepAgentRuntimeError("Deep Agents execution returned no assistant message.")
     return DeepAgentRuntimeResult(
@@ -134,9 +134,11 @@ def _normalize_todos(value: Any) -> list[dict[str, str]]:
     return normalized
 
 
-def _last_assistant_text(messages: list[dict[str, Any]], *, current_only: bool = False) -> str:
+def _last_assistant_text(messages: list[dict[str, Any]]) -> str:
     for message in reversed(messages):
         role = str(message.get("role") or message.get("type") or "").lower()
+        if role in {"user", "human"}:
+            return ""  # Historical assistants cannot answer a later user input.
         if role not in {"assistant", "ai"}:
             continue
         content = message.get("content")
@@ -150,6 +152,5 @@ def _last_assistant_text(messages: list[dict[str, Any]], *, current_only: bool =
             ).strip()
             if text:
                 return text
-        if current_only:
-            return ""
+        return ""  # The latest assistant's empty result cannot reuse older text.
     return ""

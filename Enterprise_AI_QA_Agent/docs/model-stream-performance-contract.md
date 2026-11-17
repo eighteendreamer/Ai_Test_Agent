@@ -394,3 +394,9 @@ DTO在原SDK返回并生成 `stream_performance_v1` 时记录，原生图在构�
 依据是四协议自动摘要真实 HTTP 截断样本：调用账本已是 unknown，但原图继续可能消去错误任务、零新增 HTTP 后把历史 assistant 投影为当前结果。调用级防重放仅在模型再次执行时生效，不能代替图执行前对既存错误事实的检查。该前置检查不调用模型或工具、不重试、不删除错误，不把原异常内容写入日志；固定事件 `framework_graph_execution_requires_reconciliation` 只关联原 binding/task/attempt 及 `recovery_reason=native_task_error`。
 
 在途取消／断连的 unknown 调用保留原预留，无 usage 和完成响应时不增加已完成 Token；已完成兄弟分支继续保留其原响应、usage 与计数，活动指标归零不证明外部效果撤回。§514 的实际命令与证据边界以实施记录为准，受控 loopback／真实 SDK、PG／Redis／RustFS不能称为真实供应商或全模式部署验收。已被历史继续消去错误的旧 checkpoint 不由此重建错误事实，也不能据本条宣称其结果可信；该历史投影出口继续保留。
+
+## 当前回复与历史文本边界（§515）
+
+原生终态的消息协议检查同时覆盖最新用户输入：出现 HumanMessage 后必须再出现 AIMessage，才可视为已有当前回复。该检查复用于异步原生终态读取和同连接原件核验；不依据 `next` 为空、历史 assistant 文本存在或已生成摘要来补造回复。已闭合的工具调用批次和结构化输出 ToolMessage 保留原规则。
+
+正常与恢复共用的 `project_deep_agent_result` 只选择最新用户输入之后的最近一条 assistant；该 assistant 没有文本时不再回退到旧 assistant。普通非结构化结果沿原“no assistant message”错误拒绝无当前文本的完成；已明确选择且验证合法的结构化结果继续允许空文本。全部原生消息、签名、工具配对和 metadata 原样保留，改变的是输出资格，不重写原件或历史运行。真实来源为§514摘要断连后消去错误的三消息原件，脱敏fixture与红绿／消费方范围见§515；本规则不能据消息单独证明完整应用、领域Runner或模型结算。
