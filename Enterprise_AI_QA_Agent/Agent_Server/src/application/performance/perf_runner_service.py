@@ -193,7 +193,8 @@ class PerfRunnerService:
                     async def invoke(index):
                         return await sample(stage_index, index)
                     stage_samples, measured = await execute_ai_stream_stage(stage, invoke,
-                        task_prefix=f"ai-stream-load:{plan.workload_id}:{stage_index}")
+                        task_prefix=f"ai-stream-load:{plan.workload_id}:{stage_index}",
+                        capture_timings=plan.sla is not None and plan.sla.window_seconds is not None)
                     samples.extend(stage_samples)
                     stages.append(measured)
                     status = measured["status"]
@@ -220,6 +221,9 @@ class PerfRunnerService:
             raw.raw_data["ai_stream_load_v1"].update(schema_version=2, sla=plan.sla.model_dump(mode="json"))
         if any(stage.duration_seconds is not None for stage in plan.stages):
             raw.raw_data["ai_stream_load_v1"].update(schema_version=3,
+                stage_plan=[stage.model_dump(mode="json") for stage in plan.stages])
+        if plan.sla is not None and plan.sla.window_seconds is not None:
+            raw.raw_data["ai_stream_load_v1"].update(schema_version=4,
                 stage_plan=[stage.model_dump(mode="json") for stage in plan.stages])
         return AIStreamLoadResult(status=status, raw_metrics=raw)
 

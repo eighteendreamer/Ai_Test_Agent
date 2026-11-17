@@ -69,7 +69,7 @@ def verify_ai_stream_case_projection(plan, job, *, source):
                 or load.get("sla") != plan.sla.model_dump(mode="json")
                 or load["planned_sample_count"] != sum(stage.requests for stage in plan.stages)
                 or load.get("stage_plan") != ([stage.model_dump(mode="json") for stage in plan.stages]
-                    if any(stage.duration_seconds is not None for stage in plan.stages) else None)
+                    if any(stage.duration_seconds is not None for stage in plan.stages) or plan.sla.window_seconds is not None else None)
                 or stages != planned_stages[:len(stages)] or len(stages) > len(planned_stages)
                 or output.get("run_id") != job.id or output.get("run_intent") != report.run_intent
                 or output.get("verdict") != report.verdict or output.get("execution_status") != report.execution_status

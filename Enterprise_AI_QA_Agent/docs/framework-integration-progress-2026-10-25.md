@@ -21778,3 +21778,17 @@ Python及工作目录沿§508新Agent环境。所有真实数据库组显式设�
 只读复制保留最终消费者组四协议1秒持续原测量到私有 `duration-509-sdk-originals/`；各实际尝试6次／并发峰值2／窗口约1.15–1.37秒、有效完成输出18 Token，吞吐为各自原窗口除法。固定本机治理／存储和provider100ms屏障影响这些数值，只证明补位与原测量机制，不作为真实供应商或全系统容量基线。此证据与main1ms流程通过／60秒cap阻塞的用途分开。
 
 整体goal保持active。本步的有限持续阶段已提交且经本地真实框架／存储／main与归档边界验证；长时间稳定性、逐窗口质量门和跨并发运行的完整系统吞吐仍待推进，不能把1秒短测或单Runner聚合当整体完成。真实供应商、正式授权目标、规划／子摘要／并发故障组合、自然短租／冷启动首因、RedisSearch副本／一致备份／排空与完整E3/E4/F继续保留。全项目仍粗估 **4–8周有效开发／验收**，环境、授权和供应商等待另计，不是完成日期承诺。
+
+## 510. v4 E／§12.2–13：原样本时间位置与结算完成窗口质量门（2026-11-18）
+
+续接§509实现e46baff2a／确切验收记录5c4748464。上一goal轮有实际实现、红绿、main与四协议归档及两个提交，为progress。当前Git初查仅原v3用户草稿／私有日志，无未提交生产实现；不覆盖旧结果。P0 messages排序根因继续以§54及后续证据为准，历史自然短租／冷启动首因仍保留，未在本步重复实现恢复器。阶段为E的性能质量门，整体完整v4范围不缩减。
+
+依据位置→问题→采用方式：原stage只有整阶段ai_stream与独立窗口→无法定位短时退化、阶段P99可掩盖末窗口→在原阶段执行的SDK调用前后保存相对时间；原sample_id／Parser重算／SLAResult三态→窗口不能自行拼供应商文本或另写裁决器→原样本按完成时间分成不重叠窗口，原汇总函数复用，唯一Builder同时判整阶段与窗口；原fixed_action／history／server_sla→新阈值或cached窗口不能篡改冻结依据→window_seconds／min_samples_per_window进入原指纹，schema4保存原stage_plan／sample_timings并重新计算。课程《性能测试-AI专项篇》系统总输出／总窗口与稳定性、《性能测试-通用篇》§稳定性／应用监控→采用可追溯时序证据和显式稳定窗口，不把课程时长／阈值或本机短时数值当上线基线。本地参考未提供同类已实现SDK窗口，代码标注No upstream counterpart及已查来源，不复制其它Agent版本行为。
+
+目标 `window-510-red` **3 failed、7 passed／8.65秒**：窗口SLA字段不存在与schema4测量拒绝为真实新行为红；7负例此时仅因旧schema拒绝，不能算证明每类时间验证。最小模型／原timed SDK／Parser窗口投影／唯一Builder实现后四模块 `window-510-green` **77 passed／7.02秒**。明确合成time/cohort反例：100个完整样本整阶段P99=10ms，最后窗口P99=50ms，冻结20ms时必须fail；这不是声称线上供应商失败。跨窗口长请求保留完整1500ms耗时且只入其原完成窗口，空窗口输出0但样本缺失，不将长请求裁短或重复计数。
+
+真实SDK／原审批／正式首轮 `window-510-live` **1 failed、15 passed／103.28秒**，-x余项未跑：唯一失败是旧Harness将全部inconclusive都期待ToolJob partial；本轮有限执行完整结束，仅每窗口最少样本不足，正式blocked而ToolJob必须completed。按原两层契约精确区分，未改生产状态迎合测试。同步后 `window-510-live2` **113 passed／109.35秒**，failure／error／skip0，覆盖四协议原SDK／PG／Redis／RustFS、原审批handler／测量工件／history／terminal replay及正式双owner服务端漏报窗口检查、SLA与原消费者。均受控loopback回复，不是真实供应商性能。
+
+另补长空区间表示：100个实际完成样本分布于1000个窗口，不能创建无限空报告或丢失空缺；红 `window-510-empty-red` **1 failed、11 deselected／10.32秒**（缺window_count）。改为只合并连续空窗口并保留index／window_count／精确边界，所有有样本窗口仍单独判断。原时间分组用标准库Fraction保持边界可表示的精确商，不把累加浮点误差当时序；小于原浮点时钟可表示精度的输入明确拒绝。追加后duration／metrics／SLA／Assessment／history／stage report组 `window-510-unit-final` **124 passed／11.56秒**。随后增加非法时间和缓存漂移、持续与窗口组合、扩大受影响消费者，结果另补。
+
+本步不新增Runner／调度层／恢复分支、依赖、公共API或生产开关。新schema4与可选冻结字段进入原format inventory；无窗口SLA／schema1–3不增加null字段，旧供应商codec／messages／归档源清单门保持。修改仅原performance模块、相关Harness、合同与本节；用户v3和私有日志不提交。剩余长时真实供应商、系统级跨运行Token吞吐、监控／容量验收和完整E3/E4/F仍独立，不把本步当整体完成。

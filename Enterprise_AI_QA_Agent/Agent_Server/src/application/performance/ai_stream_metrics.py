@@ -70,6 +70,14 @@ class _CaseSource(BaseModel):
     context_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class _SampleTiming(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sample_id: StrictStr = Field(min_length=1)
+    started_ms: MeasuredNumber
+    completed_ms: MeasuredNumber
+
+
 class _LoadStage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -82,6 +90,7 @@ class _LoadStage(BaseModel):
     duration_seconds: PositiveNumber | None = Field(default=None, exclude_if=lambda value: value is None)
     termination_reason: Literal["duration_elapsed", "request_limit_reached", "sample_unconfirmed"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
+    sample_timings: list[_SampleTiming] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class _Load(BaseModel):
@@ -111,13 +120,15 @@ def summarize_ai_stream_load(value, batch_value):
         load, batch = _Load.model_validate(value), _Batch.model_validate(batch_value)
         operation = f"ai-stream:{load.workload_id}"
         reason = "version"
-        if (batch.schema_version != 1 or load.schema_version not in {1, 2, 3}
+        windowed = load.sla is not None and load.sla.window_seconds is not None
+        if (batch.schema_version != 1 or load.schema_version not in {1, 2, 3, 4}
                 or load.schema_version == 1 and load.sla is not None
                 or load.schema_version == 2 and load.sla is None
-                or (load.schema_version == 3) != (load.stage_plan is not None)):
+                or (load.schema_version in {3, 4}) != (load.stage_plan is not None)
+                or (load.schema_version == 4) != windowed):
             raise ValueError("Unsupported AI stream load measurement version")
         if load.stage_plan is not None:
-            if (not any(stage.duration_seconds is not None for stage in load.stage_plan)
+            if (not windowed and not any(stage.duration_seconds is not None for stage in load.stage_plan)
                     or len(load.stages) > len(load.stage_plan)
                     or sum(stage.requests for stage in load.stage_plan) != load.planned_sample_count
                     or load.status == "completed" and len(load.stages) != len(load.stage_plan)):
@@ -126,7 +137,7 @@ def summarize_ai_stream_load(value, batch_value):
         if (load.attempted_sample_count != len(batch.samples) or load.attempted_sample_count > load.planned_sample_count
                 or len({sample.sample_id for sample in batch.samples}) != len(batch.samples)):
             raise ValueError("AI stream load sample counts disagree")
-        offset, previous = 0, 0
+        offset, previous, stage_windows = 0, 0, []
         for index, stage in enumerate(load.stages):
             operation, reason = f"ai-stream:{load.workload_id}:{index}", "stage_capacity"
             if ((index == 0 and stage.concurrency != 1) or stage.concurrency <= previous
@@ -149,6 +160,11 @@ def summarize_ai_stream_load(value, batch_value):
             # Cached numeric values can compare equal across Python types.
             # Only the original sample-derived, typed summary is projected.
             stage.ai_stream = summary
+            if windowed:
+                from .ai_stream_windows import summarize_completion_windows
+                stage_windows.append(summarize_completion_windows(stage, selected, window_seconds=load.sla.window_seconds))
+            elif stage.sample_timings is not None:
+                raise ValueError("AI stream sample timing requires its versioned window policy")
             reason = "stage_completion"
             if stage.duration_seconds is not None:
                 if (stage.termination_reason is None
@@ -174,6 +190,9 @@ def summarize_ai_stream_load(value, batch_value):
                 or any(s.status != "completed" for s in load.stages)):
             raise ValueError("AI stream completed load has unattempted work")
         result = load.model_dump(mode="json", exclude_none=True)
+        if windowed:
+            for index, windows in enumerate(stage_windows):
+                result["stages"][index]["windows"] = windows
         result["unattempted_sample_count"] = load.planned_sample_count - offset
         return result
     except (ValidationError, ValueError) as exc:
@@ -190,7 +209,7 @@ def _distribution(values):
         if ordered else None for name, quantile in (("p50", .5), ("p95", .95), ("p99", .99))}}
 
 
-def summarize_ai_stream_batch(value):
+def summarize_ai_stream_batch(value, *, completion_window=False):
     """Read measurements only; never execute a workload or declare its SLA met.
 
     No upstream counterpart (checked: PerfResultParser/PerfReportBuilder,
@@ -254,14 +273,14 @@ def summarize_ai_stream_batch(value):
     window = batch.observation_window_ms
     if window is None:
         limitations.append("observation_window_unavailable")
-    elif any(sample.response_total_ms > window for sample in measured):
+    elif not completion_window and any(sample.response_total_ms > window for sample in measured):
         limitations.append("observation_window_inconsistent")
     count = len(samples)
     if not count:
         limitations.append("samples_unavailable")
     if exclusions:
         limitations.append("sample_measurements_partial")
-    total_output = sum(sample.output_tokens for sample in measured) if measured else None
+    total_output = sum(sample.output_tokens for sample in measured) if measured or completion_window else None
     # Known failed/incomplete/unknown samples are not successful output. This
     # is explicitly completed measured output, not all generated/billed tokens.
     throughput = (total_output * 1000 / window if total_output is not None and window is not None
@@ -274,7 +293,8 @@ def summarize_ai_stream_batch(value):
         "error_rate": (outcomes["failed"] + outcomes["incomplete"]) / count
             if count and not outcomes["unknown"] else None,
         "observation_window_ms": window, "completed_output_tokens": total_output,
-        "completed_output_tokens_per_second": throughput, "token_throughput_scope": "completed_measured_requests",
+        "completed_output_tokens_per_second": throughput, "token_throughput_scope": (
+            "completed_measured_requests_by_settlement_window" if completion_window else "completed_measured_requests"),
         "limitations": limitations}
     for name in ("headers_ms", "ttft_ms", "text_span_ms", "response_tail_ms", "response_total_ms"):
         summary[name] = _distribution([getattr(sample, name) for sample in measured if getattr(sample, name) is not None])

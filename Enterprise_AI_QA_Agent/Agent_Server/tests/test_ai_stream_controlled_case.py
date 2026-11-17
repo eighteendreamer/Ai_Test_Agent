@@ -320,7 +320,8 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                         server_check, = [check for check in verification.metadata["checks"] if check["method"] == "server_sla"]
                         assert server_check["sla_result"] == job.output_payload["sla_result"]
                         assert server_check["status"] == {"pass": "passed", "fail": "failed", "inconclusive": "not_run"}[expected_report_verdict]
-                    assert job.status.value == (("partial" if expected_report_verdict == "inconclusive" else "completed") if decision == "approved" else "denied")
+                    assert job.status.value == (("partial" if expected_report_verdict == "inconclusive"
+                        and stage_duration_seconds is not None else "completed") if decision == "approved" else "denied")
                     assert len(graph_calls) == 2 and len(loads) == (3 if decision == "approved" else 0)
                     ledger = await s.calls.snapshot(s.binding)
                     assert ledger.reserved_calls == len(sends) == (5 if decision == "approved" else 2)

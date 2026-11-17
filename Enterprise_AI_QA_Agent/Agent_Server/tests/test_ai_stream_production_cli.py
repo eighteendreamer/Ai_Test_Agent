@@ -319,7 +319,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                         job=dict(job)
                         cur.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call WHERE binding_id=%s ORDER BY record->>'created_at'",(binding["binding_id"],))
                         ledger=[FrameworkModelCallRecord.model_validate(r["record"]) for r in cur.fetchall()]
-                    assert job["status"]==(("partial" if expected_formal_status=="blocked" else "completed") if decision=="approved" else "denied")
+                    assert job["status"]==(("partial" if expected_formal_status=="blocked" and stage_duration_seconds is not None
+                        else "completed") if decision=="approved" else "denied")
                     assert len(ledger)==(5 if decision=="approved" else 2) and all(r.phase=="completed" for r in ledger)
                     if decision=="approved":
                         assert max(r.intent.reserved_input_tokens for r in ledger)>100_000

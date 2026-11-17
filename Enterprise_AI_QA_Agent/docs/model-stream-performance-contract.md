@@ -345,3 +345,13 @@ SLA schema_version=1要求显式`min_samples_per_stage>=1`及至少一个阈值�
 只要方案含持续阶段，原 `ai_stream_load_v1` 容器的内部测量使用 schema_version=3，保存完整 `stage_plan`；SLA仍可选。阶段另外保存 `duration_seconds` 和 `termination_reason`。Parser核对冻结阶段、数量上限、持续时间／结束原因／状态及原样本重算结果；未持续到时间的阶段不能 completed，缺阶段不能 pass。未启动计数仍是上限减已尝试；已完成持续阶段的未使用上限不算缺失工作，stopped／缺测仍沿原SLA三态处理。Markdown／HTML显式展示持续时间、请求上限和结束原因。
 
 正常执行、正式 server_sla 与 history共用这些原解析／裁决规则；inline history及正式Assessment还核对原完整stage快照，不能将持续方案降为有限请求报告。新格式进入原发行清单和源制品身份，旧无持续阶段的version1/2与固定归档保持原契约；当前读者可读新旧格式，不代表旧制品能执行或理解version3。短时本地受控供应商验证不等于长时间稳定性、真实供应商极限或完整系统吞吐验收，实际通过范围以实施记录§509为准。
+
+## 冻结结算完成窗口（§510）
+
+`AIStreamSLA.window_seconds` 和 `min_samples_per_window` 可选且必须同时提供。窗口长度须严格正有限数，样本下限须严格正整数；缺省不序列化，旧无窗口SLA形状不变。两者进入原计划／评审／审批指纹，不增加派发权限。开启窗口时原Runner将测量标为schema4，保存完整stage_plan和每个原样本的阶段相对 `started_ms/completed_ms`；时间覆盖原受治理SDK调用与证据结算，不是供应商内部生成时钟。
+
+Parser从原样本和时间位置重算每个阶段的固定不重叠窗口，不接收调用者缓存的windows。窗口从阶段0开始，内部边界上完成的样本归下一窗口，原最后EOF恰在边界时归最后窗口；每个样本计一次。长请求按完整请求耗时进入其结算完成窗口，不能因为请求跨窗口就丢弃TTFT或裁短耗时。窗口吞吐为该窗口内已结算的有效完成输出Token除以窗口宽度，标签 `completed_measured_requests_by_settlement_window`；空窗口输出0，但没有样本不能据此通过，未知／缺usage仍保留。它不表示该窗口内实际生成Token数、TPOT或服务端系统总吞吐。
+
+时间必须覆盖全部原样本，身份唯一且相符、非负有限、有序、不越阶段EOF、原HTTP总时长不能超过其受治理调用跨度。小于该原窗口浮点时间可表示精度的窗口配置明确拒绝，不截断或伪造时间。连续空窗口以精确index／window_count／起止压缩，全部窗口数和空缺仍保留；有样本窗口各自独立，报告体积随实际样本和非空窗口增长。没有静默丢弃尾部窗口或长空区间。
+
+唯一ReportBuilder同时判整阶段与每窗口：复用原TTFT／总耗时分位、错误率、完成输出吞吐阈值，每窗口另用冻结的最少样本；任一确定超标仍优先fail，空窗口／不足样本／未知为inconclusive，不能用整阶段平均或P99掩盖短时退化。Markdown／HTML展示结算完成窗口、实际起止、连续空窗口数和原指标。正式server_sla及history仍重算并核对原完整SLAResult／metrics；执行完成的ToolJob可completed而用例因窗口缺证据blocked，两层含义不同。原无窗口schema1–3读者保持，schema4及新字段进入原发行格式身份；实际验收范围见§510，未据短时loopback验证声明长时稳定性或完整系统吞吐。

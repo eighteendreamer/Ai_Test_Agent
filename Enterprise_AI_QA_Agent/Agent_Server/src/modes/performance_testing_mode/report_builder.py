@@ -91,10 +91,8 @@ class PerfReportBuilder:
     def _judge_ai_stream_sla(self, load) -> SLAResult:
         sla = AIStreamSLA.model_validate(load["sla"])
         missing, violations = [], []
-        for index, stage in enumerate(load["stages"]):
-            summary = stage["ai_stream"]
-            prefix = f"ai_stream.stages.{index}."
-            if summary["measured_complete_count"] < sla.min_samples_per_stage:
+        def judge(summary, prefix, minimum):
+            if summary["measured_complete_count"] < minimum:
                 missing.append(prefix + "measured_complete_count")
             if summary["status"] != "complete":
                 missing.append(prefix + "measurements")
@@ -108,7 +106,14 @@ class PerfReportBuilder:
                     missing.append(key)
                 elif (actual < threshold if direction == "lower" else actual > threshold):
                     violations.append(SLAViolation(metric=key, actual=actual, threshold=threshold))
-        if load["status"] != "completed" or load["unattempted_sample_count"] and load.get("schema_version") != 3:
+        for index, stage in enumerate(load["stages"]):
+            judge(stage["ai_stream"], f"ai_stream.stages.{index}.", sla.min_samples_per_stage)
+            if sla.window_seconds is not None:
+                if "windows" not in stage:
+                    missing.append(f"ai_stream.stages.{index}.windows")
+                for window in stage.get("windows", []):
+                    judge(window["ai_stream"], f"ai_stream.stages.{index}.windows.{window['index']}.", sla.min_samples_per_window)
+        if load["status"] != "completed" or load["unattempted_sample_count"] and load.get("schema_version") not in {3, 4}:
             missing.append("ai_stream.unattempted_or_stopped_work")
         result = SLAResult(scope="ai_stream_stages", passed=False if violations else None if missing else True,
             violations=violations, missing_metrics=missing)
@@ -361,6 +366,10 @@ class PerfReportBuilder:
                     lines.append(f"- 持续时间: {stage['duration_seconds']} 秒；请求上限: {stage['planned_requests']}；"
                         f"结束原因: {stage['termination_reason']}；未使用的上限不算缺失工作")
                 lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(stage["ai_stream"], load.get("sla")))
+                for window in stage.get("windows", []):
+                    lines.extend(["", f"#### 结算完成窗口 {window['index']+1}（{window['start_ms']}–{window['end_ms']} ms；"
+                        f"连续窗口数 {window['window_count']}）"])
+                    lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(window["ai_stream"], load.get("sla")))
                 lines.append("")
 
         if report.error_breakdown.protocol_errors or report.error_breakdown.application_errors:
@@ -486,6 +495,13 @@ class PerfReportBuilder:
                     lines.append(f"<tr><td>{escape(label)}</td><td>{escape(str(value))}</td></tr>")
                 lines.append("</table>")
 
+                for window in stage.get("windows", []):
+                    lines.append(f"<h4>结算完成窗口 {window['index']+1}（{window['start_ms']}–{window['end_ms']} ms；"
+                        f"连续窗口数 {window['window_count']}）</h4><table>")
+                    for label, value in self._ai_stream_rows(window["ai_stream"], load.get("sla")):
+                        lines.append(f"<tr><td>{escape(label)}</td><td>{escape(str(value))}</td></tr>")
+                    lines.append("</table>")
+
         if report.sla_result.missing_metrics:
             lines.append("<h2>测量缺口</h2><p>无有效样本或未采集必要指标：" + ", ".join(report.sla_result.missing_metrics) + "</p>")
 
@@ -515,6 +531,9 @@ class PerfReportBuilder:
         if sla is not None:
             criteria = AIStreamSLA.model_validate(sla)
             rows.append(("每阶段最少有效完成样本", criteria.min_samples_per_stage))
+            if criteria.window_seconds is not None:
+                rows.extend([("结算完成窗口长度（秒）", criteria.window_seconds),
+                    ("每窗口最少有效完成样本", criteria.min_samples_per_window)])
             rows.extend((label, getattr(criteria, name)) for name, _, _, _, label in AI_STREAM_SLA_THRESHOLDS
                 if getattr(criteria, name) is not None)
         for key, title in (("ttft_ms", "TTFT"), ("response_total_ms", "总耗时"), ("headers_ms", "响应头"),
