@@ -280,3 +280,12 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 原冻结正式审批Harness的SDK端口由原显式配置工厂提供，仍使用同一模型根策略／ToolJobs／RustFS及原ToolRuntime handler。批准分支执行原有限SDK负载，原终态ACK与重复确认不重跑；拒绝分支即使具备SDK端口也不能执行负载。批准后还将SDK／图执行关闭、仅保留历史配置，经原ReportService工厂两次确认同一原件索引。真实结果与中间失败见§501，不据测试定义宣称通过。
 
 该范围补充“归档子进程只读／仅装配”的历史证据：生产src在恢复目录，图、SDK与领域Runner实际执行；规划／供应商回复和单审批装配仍为既有验收夹具，依赖为同一已安装环境。没有声称完整生产main／CLI业务链、独立依赖安装、真实供应商／目标或完整E4；工作区测试夹具不属于发行制品，也不改变原冻结绑定／输出或默认开关。
+
+
+## 真实main／CLI与完整报告App的SDK验收边界
+
+§502新增test_ai_stream_production_cli，使用已提交HEAD的真实归档／预检绑定，在独立测试存储及loopback环境启动原main Uvicorn与原TestRun／Agent v2 CLI。公开API创建正式project_id、用例草稿／评审／启用、计划及冻结运行；原待审批、专用审批入口、ToolJob、模型账本、Assessment与settlement保持唯一生产链，不替换AppContainer／Runner／队列／存储。供应商回复为受控本地OpenAI Chat，不能代替另外三协议的主入口验收或真实供应商质量／SLA。
+
+正式attempt的checkpoint13经原codec验证，原producer身份用于原read_native_terminal_original在同一PG连接只读物化精确终态；完整消息须分别等于原Runtime资产与SessionSnapshot的官方序列化，不忽略messages、时间或元数据。原TestRun终态PEL和审批重复投递经实际CLI仅ACK，不重复调用图／SDK或产生第二份正式结果。批准后的显式历史API与真实生产build／App／router／Chromium消费同一原Job动作，回执独立于原报告；拒绝没有负载／索引动作。命令与实际通过／失败范围以§502为准，不以测试定义本身宣称通过。
+
+根策略预留沿现有保守canonical envelope UTF-8字节算法，不能将max_tokens配置直接理解为供应商收费Token。完整图schema及原ToolJob输出超过100,000预留的新样本使用与既有主入口一致的1,000,000测试profile；它只证明该配置下的行为，不代表10万上限可完成或提示词体积已经优化。开关只在隔离测试进程环境中启用，默认生产值保持false。独立依赖安装、四协议主入口全部组合、真实供应商／目标、冻结AI SLA／持续容量及完整E4仍为独立验收项。

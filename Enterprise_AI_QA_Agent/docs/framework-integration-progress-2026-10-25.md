@@ -21309,3 +21309,61 @@ Agent_Server工作目录，E:/MiniConda3/envs/Agent/python.exe；RUN_LIVE_POSTGR
 映射：v4 F／§14.1、E／§12.2 → §501 → 新归档启动／源oracle／原正式链验收与外层fixture、合同和白名单 → 初始2夹具红／再次2初始化错误／第三1导出失败2绿，统一原验证／配置／序列化边界后扩大52绿、8独立child与全部原件／归档审计／清理 → **本步恢复源码的SDK Runner正式批准／拒绝及原件索引已验收；完整生产main／CLI业务链、独立依赖安装与完整E4仍未完成** → 本节及5个相关文件同一commit `【test】验证归档SDK执行与原件索引`，实际ID以Git／交付为准。暂存前核对status／diff、历史前缀只追加、§501唯一与围栏；v3用户草稿与私有证据不提交，不push／PR。
 
 全系统goal继续active。下一出口在实际生产main／CLI与完整产品中组合原SDK执行／索引消费，并继续其余v4验收；不因当前局部通过开放模式。未知效果与全图恢复、自然失租历史首因／原首次Worker超时与Docker间歇、AI冻结SLA／持续容量／吞吐、规划／子摘要／并发故障、真实供应商／授权目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容和逐模式完整E3／E4仍保留。整体仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计；无依赖、镜像、生产路由变更。
+
+## 502. E／v4 §12.2、F：真实main／CLI正式SDK审批与完整报告产品（2026-11-17）
+
+续接8b04122c268327aba64234ae971da9a4a0b8eaa5（§501），检查Git生产实现与提交一致，v3用户草稿和私有.codex-logs不混入。前轮构成真实progress，但归档原正式单审批Harness不等于生产main／CLI；本轮沿既有test_controlled_case_execution_cli与test_document_full_product.product_browser组合实际入口，不覆盖AppContainer／领域Runner／调度／存储，不复制生产恢复分支。
+
+参考位置→问题→采用方式：原正式CLI验收→仅内部装配不足以证明HTTP受理和独立Worker执行→公开用例草稿／评审／启用、计划与运行API→原TestRun Worker原子领取→原case_execute→专用审批API→原Agent v2 CLI→原Assessment／settlement；原§501 SDK frozen plan／短ref与provider机制→原领域负载需要进入同一正式链→已评审用例携完整固定计划，模型从HTTP收到的冻结上下文生成短ref与_case_action，回执引用真实ToolMessage.output_reference；原product_browser→§500隔离ReportsView尚非完整App→真实生产build／router／App经原鉴权proxy消费原main报告动作。product_browser仅新增可选api_auth_token参数，原默认空值及既有调用语义保持，不在前端bundle／制品写入凭据。
+
+新test_ai_stream_production_cli使用真实已提交源码归档／预检作为本轮绑定，配置开关只在fixture独立数据库／MySQL配置表／UUID Redis流／临时loopback main和Worker进程环境启用，生产get_settings不修改。Root供应商为本地受控OpenAI Chat回复，规划和graph原HTTP、官方SDK、原Runner、PG／Redis／MySQL／RustFS、真实完整App均拟分别查证；不是外网供应商、真实目标容量／SLA、独立依赖安装或完整E4。本步批准／拒绝独立验收，初始规划1次不属于正式根账本，正式批准预期2图＋3负载，拒绝2图／0负载。终态原TestRun PEL及case_approval重复投递仍应ACK-only、不重跑图／SDK。索引动作只能确认原测量、原报告／等级不变。
+
+### 已复现失败与查证
+
+1. p4-ai-main-chain-first实际 **1 failed／87.43秒**，API已经启动且固定用例评审启用完成，测试对POST /sessions误期待201，现有路由实际200；按路由与既有API事实修测试，不改产品返回。
+2. p4-ai-main-chain-route实际 **1 failed／198.55秒**。原正式原子领取、审批等待／批准、真实3次SDK负载及ToolJob completed均发生，最后graph收尾被FrameworkModelBudgetExceeded拒绝，RunItem仍running、无正式result。原100,000测试budget是本轮自定值；查原FrameworkModelCallPolicy.invoke_graph按完整canonical envelope UTF-8 bytes＋1024及max_output预留，非供应商token计数。原失败checkpoint.state_asset.root_model_budget证明初调reserved_input_tokens=68,733／output512，原system_prompt47,117 UTF-8 bytes、工具描述约24,534字节；已完成原Job output JSON为44,198字节，后继保留原消息／完整工具输出使同一请求超出100,000，并非无SDK端口、没有真实执行、自然失租或可重跑证据。预算拒绝确实阻止final graph，不吞错／绕过它来判通过。
+
+查既有完整生产test_controlled_case_execution_cli，原配置max_tokens=1,000,000；新样本首次冻结前对齐该既有完整入口policy，仍max_calls8／deadline300，不修改预算算法／生产默认／原失败运行／输出，不缩小工具schema、删除消息或回退模型。增加最终真实agent reservation须>100,000的证据断言，说明该profile与失败上限区别；后续绿色不得冒称100,000已经能完成。原输出重复注入及保守字节预留对容量／预算体验的影响继续保留，不把此配置对齐当作架构优化或实际收费Token预算。
+
+在新样本finally补实际账本／budget／upload候选、供应商请求／phase导出，避免原隔离数据库清理后失去本轮失败诊断；从该fixture自建DB读取并清理其原upload／artifact URI，不清共享业务对象。第二个失败样本已有postgres-finally／stdout／stderr和原checkpoint内账本，原结果不覆写；其失败前尚未走成功分支收集全部模型upload，潜在遗留对象需按该原binding／原测量来源单独核对，不静默称清理完整。新profile运行结果取得后追加。
+
+第三轮p4-ai-main-chain-profile实际 **1 failed／399.99秒**。真实main、原CLI完整批准／SDK／结算／重复ACK、原件摘要检查、两次API索引及完整生产build／App／Chromium“本次已确认保存”均已执行，但最终证据导出遇到SQL RowMapping不能JSON序列化，整项仍失败。查原make_json_safe仅处理dict／模型／时间而非任意Mapping；在SQL读取边界明确job=dict(job)，不扩展生产序列化器、不default=str或忽略时间。原stdout／stderr／finally／浏览器网络与DOM保留，不以已通过的前缀断言宣称完整通过。
+
+补强本轮原生出口：从原正式attempt checkpoint13经ControlledCaseApprovalSettlementCheckpoint codec验证完整资产／审批／结算，按原result producer身份，在同一原PG连接用read_native_terminal_original只读物化精确原SDK checkpoint；校验原hash／serializer／无pending writes及终态，完整messages须分别等于Runtime结果与SessionSnapshot的官方无损线格式。无需旧进程Python对象，不忽略消息字段／时间／元数据、不重跑图；外部JSON仅作为后续原codec读回材料。最终批准／拒绝与原完整CLI／浏览器helper回归取得后追加。
+
+
+旧预算失败原件审计：首次私有read-only命令因独立脚本导入测试模块而缺test_agent_case_assessment（PYTHONPATH边界）在访问对象前失败；改直接使用原ArtifactStorageService及外部Settings，无需导入整个pytest夹具。p4-ai-main-route-owned-object-audit-final.log实际exit0，从原checkpoint7核实binding=7c90a7a1-2492-5dc0-9aa4-deb9ca660499与原Job相符；仅对该binding SHA前缀调用原同类get_paginator(list_objects_v2)，列得16个模型对象，联合原checkpoint／原Job中5个直接URI，共17个唯一现存对象。逐份读取、核对可用的原SHA／大小，并保留原字节及URI→文件／SHA／大小清单于私有p4-ai-main-route-owned-objects，全部17份复制读回一致，缺失0。操作只读，没有全桶扫描或删除；这17个失败样本对象仍明确保留，不将其称为已清理、不把存储留存称全库原模型账本恢复。
+
+实际扩大命令（Agent_Server；Python固定新Agent环境）：RUN_LIVE_AI_STREAM_PRODUCTION_CLI、RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_DOCUMENT_FULL_PRODUCT及RUN_LIVE_POSTGRES_TESTS／MYSQL／REDIS／RUSTFS均1；QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000，PYTHONIOENCODING=utf-8。复用既有服务，未启停Docker或用户应用。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_production_cli.py 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[complete]' tests/test_document_full_product.py tests/test_report_history_action.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-main-chain-final --junitxml=.codex-logs/p4-ai-main-chain-final.xml *> .codex-logs/p4-ai-main-chain-final.log
+```
+
+本轮使用原本地课程Agent轨迹与协议鲁棒性的完整轨迹／调用成本／状态检查，以及评测工程化与CICD的版本／环境／基线留存原则；不将课程阈值当项目发布阈值。结果与独立读回、清理和commit取得后追加。
+
+
+### 扩大组真实失败与消费方校准
+
+p4-ai-main-chain-final实际 **10 passed、2 failed／1246.80秒**，无skip；新增批准／拒绝2项与原列表动作8项通过。两份新样本均严格原checkpoint13／完整4条messages对比通过；批准5次正式模型调用／原生Token50，原完整graph最大reserved_input_tokens=322,420；拒绝2调用／Token20／SDK负载0。正式主入口是真实main／CLI／存储与官方SDK，供应商仍受控OpenAI Chat；首个planning HTTP额外1次不计入正式根账本。完整App批准实际build／Chromium确认保存成功，pageerrors0、意外HTTP错误0，截图实际查看仍“需关注”，不因索引回执升级结论。
+
+原正式CLI complete业务断言及formal-cli-evidence已经写出，但退出时test_execution_worker_cli.isolated_runtime导出postgres-finally.json触发OSError Errno28，文件0字节且finally后续清理未执行，整项失败。现场G盘NTFS剩余66,819,198,976字节，独立新文件8KiB写入读回成功；不能凭错误码虚构磁盘满、内存不足或瞬时故障首因。只读核对唯一遗留数据库up_execution_cli_7ac614f2e0394a16中的唯一run=71c7e3f9-7d16-55fd-91ef-72ec05e6fecb与原evidence对应。首次恢复脚本因SQL UUID对str比较拒绝，未写文件；确认原驱动UUID类型后在证据边界str规范化，再导出到独立postgres-recovered-after-export-failure.json（3,544,144字节／SHA256 15b90183868df023f09eebfd82d794d9310c7fcc1e6e88859bbf58672f8185b9），写入读回一致，原checkpoint13完整codec／settlement对应原result。原0字节文件、失败日志均保留；恢复读回不使失败测试变绿，该fixture库／配置／对象待独立清理或明确保留。
+
+文档完整产品在旧`.projects-page .page-head button`定位“新建项目”超时。原截图／DOM／ARIA可见当前真实ProjectCatalog的`.catalog-head`、项目表格与ProjectFormModal；源码已不使用旧`.editor`／`.project-card`。修测试为当前目录header精确按钮、现有原placeholder、project-form-footer及catalog-project-cell；同时增加真实POST返回的project_key／name断言，不修改产品、绕过浏览器或削弱上传／解析／版本／重启／原件检查。该失败属已有测试随当前产品结构漂移，不能称SDK业务缺陷。其pageerrors0／API仍200，与Errno28分别保留，不合并归因。
+
+已查证后仅重跑上述两个消费方新样本，不循环同一错误条件；basetemp／JUnit／日志p4-ai-main-consumers-final，命令保留原完整CLI complete与test_document_full_product.py两个节点及相同live环境／warning严格检查。移除新SDK验收文件未使用Path import仅清理本轮草稿，不改已运行逻辑。最终结果及证据读回、清理／commit后追加。
+
+
+### 最终结果、证据范围与交付
+
+消费方重跑p4-ai-main-consumers-final实际 **2 passed／670.80秒**，JUnit失败／错误／skip0、无deselect／warning；原正式CLI complete在相同实现／限额下完成，postgres-finally.json本次3,589,472字节导出成功，原fixture正常清理；文档产品按当前目录／模态定位完成真实创建、原件上传、固定版本1／2解析、7天／9天快照、导航及main重启／旧JSON下载，零模型调用。没有修改生产系统源码或增加磁盘／内存／超时，故只说明首个Errno28本次未复现，首因仍未知，不归咎于产品／硬盘满，也不称已经修复该环境问题。两次不同数据的新运行独立保留，不覆盖原失败。
+
+只读复核分别为`.codex-logs/readback_ai_main_502.py .codex-logs/p4-ai-main-chain-final`与消费方codec审计（p4-ai-main-consumer-readback.log），实际exit0。前者明确接受且报告12项中的10通过／2失败，不篡改JUnit，验证确切已提交8b04122c2归档SHA **99ba6af696f891fddcf8a10c87d3c785d0b0541035120906797f07263b45ae21**／3,504,726字节及逐文件恢复字节、两份checkpoint13全字段／时间／receipt_sha、4条完整原生消息／proof、正式账本与原provider HTTP，批准／拒绝5／2次正式调用和50／20Token。批准完整App一次显式POST200确认saved、无pageerrors或HTTP>=400，原报告not_configured与需关注仍保留；实际PG一行／重复ACK不变由原真实测试验证，不拿文件代数据库。后者核对新2项JUnit全绿、实际最终正式checkpoint／result与重复效果0，以及两版真实文档快照／restart和built assets。重叠与重跑结果不累计宣称14个独立全绿用例。
+
+首个原CLI导出失败的完整私有PG备份沿原framework_postgres_backup和已有bigdata-major中pg_dump18.6完成（未启动服务）：1,002,775字节／SHA **d36c20d6639e7724f6c7b3ac4ea6f71768b16c36532a91970b8b7b0261df8c35**，stdout／stderr0；不是恢复演练。保留原fixture数据库up_execution_cli_7ac614f2e0394a16、同suffix五张MySQL配置表及formal-83b6bc2b9d964b4b8480对象，供未明Errno28进一步诊断；没有清理共享业务数据。此前预算失败17个对象也保留，其中原测量经prepare_ai_stream_history只读核对sample3／Job completed、原RunItem仍running／result0，证明不能把领域完成当正式结算。
+
+p4-ai-main-environment-502.log只读实际exit0：两个默认SDK配置仍false，本轮成功SDK夹具29个原upload／工件候选确认已不存在、SDK流键0；除明确保留的失败fixture外没有其它up_execution_cli数据库／up_cli配置表。本轮使用进程句柄finally关闭main／CLI／Vite／Chromium；旧失败样本保留资源在记录中单列，未静默称零残留。compileall src tests及pip check实际通过，No broken requirements found；ruff／mypy未安装，未运行；没有重跑全后端或前端单元全量，不沿用旧绿色代表本轮。真实浏览器两次生产build已包含vue-tsc及Vite，不将其当全前端测试。
+
+映射：v4 E／§12.2、F → §502 → 新真实SDK main／CLI验收、product_browser鉴权参数和当前目录契约同步、合同／白名单 → 三次初始夹具／预算失败、扩大10绿2红、修消费方定位后2绿、原生完整消息与全settlement／制品读回、失败证据保全／资源审计 → **本步OpenAI Chat实际main／CLI批准／拒绝与完整App显式索引通过；Errno28首因、另外三协议完整主入口组合／独立依赖安装／完整E4仍未完成** → 本节及5个相关文件同一commit `【test】验证真实主入口SDK审批与完整报告产品`，实际ID以Git／交付为准。Git提交前检查diff／暂存、历史前缀只追加、§502唯一与围栏；用户v3草稿／私有日志不提交，不push／PR。
+
+整体goal继续active，下一可独立子步处理本轮真实失败暴露的预算拒绝日志字段缺失（已有extra中的budget_kind／model_attempt_id被当前formatter白名单丢弃），先红测再修。完整提示词／工具输出体积与保守预留语义、未知效果与全图恢复、自然失租历史首因／通用Worker首次超时与Docker间歇、AI冻结SLA／持续容量／吞吐、规划／子摘要／并发故障、真实供应商／授权目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3兼容及逐模式完整E3／E4继续保留。现有justb4/jmeter:5.5可用的历史实测仍有效，保留镜像，本轮未拉删或调用它。全项目余量仍粗估 **4–8周有效开发／验收**，授权／环境／供应商等待另计，不能把本步通过当全系统完成。

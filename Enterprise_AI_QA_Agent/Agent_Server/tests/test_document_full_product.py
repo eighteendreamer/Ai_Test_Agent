@@ -34,7 +34,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(
 
 
 @asynccontextmanager
-async def product_browser(tmp_path, api_port, evidence):
+async def product_browser(tmp_path, api_port, evidence, *, api_auth_token=""):
     web_root = Path(__file__).resolve().parents[2] / "agent_web"
     npm, node = shutil.which("npm.cmd") or shutil.which("npm"), shutil.which("node")
     assert npm and node
@@ -47,7 +47,7 @@ async def product_browser(tmp_path, api_port, evidence):
     with (tmp_path / "product-preview.stdout").open("wb") as out, (tmp_path / "product-preview.stderr").open("wb") as err:
         preview = subprocess.Popen([node, str(web_root / "node_modules/vite/bin/vite.js"), "preview",
             "--host", "127.0.0.1", "--port", str(port), "--strictPort"], cwd=web_root,
-            env={**os.environ, "VITE_API_PROXY_TARGET": f"http://127.0.0.1:{api_port}", "API_AUTH_TOKEN": ""},
+            env={**os.environ, "VITE_API_PROXY_TARGET": f"http://127.0.0.1:{api_port}", "API_AUTH_TOKEN": api_auth_token},
             stdin=subprocess.DEVNULL, stdout=out, stderr=err)
         try:
             origin = f"http://127.0.0.1:{port}"
@@ -129,17 +129,19 @@ async def test_built_product_project_upload_parse_versions_navigation_and_restar
                         async with product_browser(tmp_path, api_port, evidence) as (page, errors, network):
                             await expect(page.locator(".left-nav")).to_be_visible()
                             await page.locator('.left-nav a[href="/projects"]').click()
-                            await page.locator(".projects-page .page-head button").filter(has_text="新建项目").click()
-                            await page.get_by_label("项目标识", exact=True).fill("full-product-doc-" + uuid4().hex[:10])
+                            await page.locator(".catalog-head").get_by_role("button", name="新建项目", exact=True).click()
+                            project_key = "full-product-doc-" + uuid4().hex[:10]
+                            await page.get_by_placeholder("orders-api", exact=True).fill(project_key)
                             project_name = "完整产品文档验收"
-                            await page.get_by_label("项目名称", exact=True).fill(project_name)
+                            await page.get_by_placeholder("订单服务", exact=True).fill(project_name)
                             async with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/projects")) as created:
-                                await page.locator(".editor").get_by_role("button", name="保存", exact=True).click()
+                                await page.locator(".project-form-footer").get_by_role("button", name="保存", exact=True).click()
                             response = await created.value
                             assert response.status == 201, await response.text()
                             project = await response.json()
-                            await expect(page.locator(".editor")).not_to_be_visible()
-                            await expect(page.locator(".project-card")).to_contain_text(project_name)
+                            assert project["project_key"] == project_key and project["name"] == project_name
+                            await expect(page.locator(".project-form-footer")).not_to_be_visible()
+                            await expect(page.locator(".catalog-project-cell")).to_contain_text(project_name)
                             await open_documents(page)
                             await page.locator(".tools-page .page-head-actions button").filter(has_text="添加文档源").click()
                             await page.locator('.upload-modal input[type="file"]').set_input_files(original_path)
@@ -208,7 +210,7 @@ async def test_built_product_project_upload_parse_versions_navigation_and_restar
                             # Navigate out of the mounted plugin, then reload the real App after an API restart.
                             await page.locator(".api-doc-preview-modal .tools-modal-head .icon-btn").click()
                             await page.locator('.left-nav a[href="/projects"]').click()
-                            await expect(page.locator(".project-card")).to_contain_text(project_name)
+                            await expect(page.locator(".catalog-project-cell")).to_contain_text(project_name)
                             restart_start = len(network)
                             await processes.stop(api_process)
                             api_process = processes.start("product-api-restarted", *api_args)
