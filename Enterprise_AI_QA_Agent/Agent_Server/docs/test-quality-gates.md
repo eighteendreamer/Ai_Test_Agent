@@ -825,3 +825,9 @@ manifest CLI 可显式绑定 `--runner-reference/--runner-archive-file` 和 `--l
 文件恢复必须在生产 INFO 日志级别验收。`created` 是 Python LogRecord 保留属性，不能把恢复返回的字典直接作为日志 extra；Runner／本地文件恢复统一输出既有安全字段 `created_count`／`existing_count`。目标命令为 `python -m pytest tests/test_framework_file_restore_logging.py tests/test_framework_local_file_backup.py -q -rs --tb=short`，验证首次恢复和同字节重放均返回成功且日志可渲染。
 
 Runner归档的SQLite证据必须来自真实`RunnerJournal`，不能用带文件头的字节串替代数据库。`test_framework_runner_backup.py`覆盖库／独立CLI对WAL已提交记录、未提交事务、排他锁超时、损坏源、恢复后的报告补交与未知执行禁重派；`test_framework_backup_restore_live.py`将真实WAL journal与PG/MySQL/Redis/RustFS绑定同一manifest，由独立CLI先拒绝冲突再恢复，并继续原审批。该集成的模型和领域工具仍为受控实现，跨部署共同停写、真实领域Runner和E4仍须另验。
+
+## 规划任务终态与心跳边界（v4 C／§11、§516）
+
+`PlanningTaskHandler` 的活跃监控只覆盖规划 workflow。获得最终 checkpoint 后，先通知原心跳停止并等待已在途续租完成；续租异常继续阻止终态提交。随后调用原 `PostgresPlanningTaskStore.finish`，由其在同一事务内按数据库时钟复核原 attempt／lease、保存原计划并关闭租约。不在已提交的 completed／failed 记录上继续 heartbeat，不吞掉失租异常、不延长租约、不重置 deadline／回合数、不为终态重发模型。新事件 `case_planning_terminal_commit_started` 与 store 原 `case_planning_task_finished` 区分提交开始和成功回执；终态重投递继续走原只读查回与运行修订 finalizer。
+
+目标命令（`E:/MiniConda3/envs/Agent/python.exe`，显式 `RUN_LIVE_CASE_PLANNING_TASKS=1` 及真实 PG／MySQL／RustFS fixture）：`python -m pytest tests/test_planning_terminal_heartbeat.py -q -rs --tb=short`。测试在原30秒租约／10秒心跳下延迟真实终态提交后的Python返回，验证成功和业务失败均不再被误报；另以原在途续租屏障验证未解决续租先于finish，真实失租后由新owner读取原response checkpoint、不重发模型。该专项模型是明确的SequenceModel替身，真实SDK／Redis独立CLI重启、运行修订与终态重复投递由原规划集成组另验；不证明历史三秒自然失租根因或真实供应商质量。

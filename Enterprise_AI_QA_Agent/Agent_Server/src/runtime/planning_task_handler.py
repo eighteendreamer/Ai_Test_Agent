@@ -54,19 +54,26 @@ class PlanningTaskHandler:
                 attempt_id=claim.attempt_id, worker_id=worker_id, task_type="case_planning"):
                 async def persist(checkpoint, *, message):
                     await self._store.save_checkpoint(claim, checkpoint, message=message)
-                checkpoint = await CasePlanningWorkflow(self._planner).run(claim.seed, claim.checkpoint,
+                return await CasePlanningWorkflow(self._planner).run(claim.seed, claim.checkpoint,
                     deadline_at=claim.task.deadline_at, persist=persist, attempt_id=claim.attempt_id,
                     pin_read_versions=True, remaining_seconds=claim.remaining_seconds)
-                await self._store.finish(claim, checkpoint)
 
         execution, renewal = asyncio.create_task(execute()), asyncio.create_task(heartbeat())
         try:
             done, _ = await asyncio.wait({execution, renewal}, return_when=asyncio.FIRST_COMPLETED)
             if renewal in done:
                 await renewal
-            await execution
+            checkpoint = await execution
             stop.set()
             await renewal
+            # Drain the original live heartbeat before the fenced terminal
+            # transaction clears its lease. An unresolved/failed renewal must
+            # still prevent finish; committed terminals must never be renewed.
+            with bind_request_context(project_id=command.project_id, trace_id=command.task_id,
+                attempt_id=claim.attempt_id, worker_id=worker_id, task_type="case_planning"):
+                logger.info("case_planning_terminal_commit_started", extra={"task_id": command.task_id,
+                    "attempt_id": claim.attempt_id, "status": "finalizing"})
+                await self._store.finish(claim, checkpoint)
             current = await self._store.get(command.project_id, command.task_id)
             if current is None:
                 raise RuntimeError("已完成规划任务不可读取")

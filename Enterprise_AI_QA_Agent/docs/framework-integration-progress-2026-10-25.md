@@ -22031,3 +22031,53 @@ python -m pip check
 映射：v4 P0／§8.2–9.3、C → §515 → 原native_terminal消息协议／唯一result_projection、真实三消息fixture／10项回归及合同 → 7红2绿／87目标绿（新增真实图项前）、最终430绿／补消费140绿／main1绿与对象读回 → **当前用户未获回复的消息不再取得原生终态资格，普通输出不再回退历史assistant；合法结构化空文本及原只读恢复已验证保留** → 本轮6文件中文fix提交，ID以Git／交付为准。精确force-add只含该测试和fixture，原v3草稿SHA保持、私有证据不提交，无push／PR。
 
 本步未重置已完成运行或迁移历史错误资产；§333自然失租仍待真实失败分类／调度证据，不能据本次低内存回归通过认定首因已修复。下一独立出口继续C的规划／摘要／并发故障剩余组合与原持久任务恢复，先审阅已覆盖边界；长期稳定性／最大容量、其它冷启动根因、真实供应商／授权正式目标、RedisSearch副本、跨介质一致备份／部署排空与完整E3/E4/F仍未完成。goal继续active，整个项目余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计，非完成日期承诺。
+
+## 516. v4 C／§11、§13／H07：持久规划终态提交前收拢原活跃续租（2026-11-18）
+
+从§515／`9de6e5b52`续接，当前仅原v3草稿与私有日志，未覆盖既存代码草稿；上一goal轮为真实代码／测试／提交进展。重读v4§6／§11–13、§442规划任务已验边界与最新§514–515。PlanningTaskHandler／CasePlanningWorkflow／PostgresPlanningTaskStore原调用链已有固定输入、调用意图／response checkpoint、回合额度、原deadline及重投递，复用这些机制，不加框架模型账本、调度层或新恢复分支。
+
+### 真实交错复现、根因与TDD
+
+开始修改前已明确本轮范围为C的“终态事务已提交而Python回执未送达，原活跃心跳仍在执行”；不是§333三秒自然失租，也不是§505受控Session原子返回的同一实现。现有服务Docker只余原Memgraph／bigdata-major，首个只读可用内存约1.71GiB；未启动容器、删拉镜像、关闭用户应用、施压、升级依赖、外部目标或付费调用。
+
+参考位置→问题→采用方式：原PlanningTaskHandler的FIRST_COMPLETED／stop＋await renewal、原RedisTaskWorker的合作停止／收拢与PostgresPlanningTaskStore.finish的同事务fence→规划Handler在活跃execution内先finish，使原心跳在完成事务关闭lease后仍可能执行→让workflow返回原最终checkpoint，先停止并收拢原续租，再调用**同一个**fenced finish，不在heartbeat或store堆叠终态fallback、不取消正在to_thread内的续租。原固定数据库时钟／attempt／token／租约校验不变；若收拢时真失权，继续拒绝finish。课程Agent轨迹与协议鲁棒性.html的状态误判／并发／重复执行要求→同时验证原数据库终态与Handler返回，不能只看模型答案或日志无异常。
+
+新增 `tests/test_planning_terminal_heartbeat.py`，沿原tasks_environment真实隔离PG／MySQL／RustFS与原30秒规划租约／10秒心跳（不缩短或放宽）。第一组在真正finish提交后只延迟Python返回10.25秒，原成功与业务失败终态都被下一次真实heartbeat误报ContinuationLeaseLostError：`c-516-terminal-red` **2 failed／31.77秒**；最终plan／task已提交且不变、模型一次，缺陷明确落在本地生命周期而非store fence错误。第二组让原模型响应等待首次在途heartbeat，workflow已得到最终checkpoint后阻塞该续租回执，旧Handler仍调用finish：`c-516-order-red` **2 failed／28.60秒**，有效证明终态提交与未收拢续租竞争；未以测试替身异常或空收集当红测。
+
+最小生产改动仅 `src/runtime/planning_task_handler.py`：execute返回原workflow checkpoint；FIRST_COMPLETED保持原失租优先，await execution后stop.set／await renewal；再在原project/task/attempt关联scope调用store.finish。新增固定INFO事件case_planning_terminal_commit_started、status=finalizing，既有store成功事件负责确认实际提交；失败／取消仍由原Handler日志和异常传播。原终态get／revision finalizer／terminal redelivery顺序保持，不改公共API／DTO／schema／lease／deadline／回合／模型参数或默认路由。
+
+专项 `c-516-terminal-green` **4 passed／49.90秒**，无skip：两类终态延迟回执均正常返回，不对已关闭lease再heartbeat；两种在途续租路径必须先结束才finish，其中真实失租拒绝finish、保留原response checkpoint，新owner继续完成且模型仍仅一次／attempt递增；最后数据库lease_token／worker_id／lease_expires_at都为null，终态重投递原记录不变。该专项模型为SequenceModel，生产workflow／store／数据库真实，不冒称官方SDK或独立进程模型验收。
+
+### 当前源码扩大与待取回项目
+
+两源SHA冻结到c-516-source-hashes.json，组内保持一致。七模块 `c-516-expanded` **77 passed、1 skipped／199.12秒**，failure／error0，无deselect／pytest warning。包含当前4项、原规划任务HTTP／outbox幂等／checkpoint／未知调用额度／terminal redelivery及原独立host与生产CLI两变体、轻量Worker装配／失败清理、运行修订／并发finalizer、阶段规划／效果引用与回执故障；唯一skip是test_regression_planning_worker.py所需RUN_LIVE_REGRESSION_PLANNING未开。已单独补启该标志运行原完整节点，结果另补，不把skip当绿色或整体重复重跑求绿。
+
+实际命令（工作目录Agent_Server，python=`E:/MiniConda3/envs/Agent/python.exe`；完整stdout/stderr／JUnit私有c-516-*，各轮独立basetemp）：
+
+```powershell
+# RUN_LIVE_CASE_PLANNING_TASKS／RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_MYSQL_TESTS／RUN_LIVE_RUSTFS_TESTS／RUN_LIVE_REDIS_TESTS=1
+# DATABASE__REDIS_URL=redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000，PYTHONIOENCODING=utf-8
+python -u -m pytest tests/test_planning_terminal_heartbeat.py -q -rs --tb=short --basetemp=.codex-logs/p4plan516r --junitxml=.codex-logs/c-516-terminal-red.xml
+python -u -m pytest tests/test_planning_terminal_heartbeat.py::test_terminal_commit_waits_for_original_inflight_renewal -q -rs --tb=short --basetemp=.codex-logs/p4plan516order --junitxml=.codex-logs/c-516-order-red.xml
+python -u -m pytest tests/test_planning_terminal_heartbeat.py -q -rs --tb=short --basetemp=.codex-logs/p4plan516g --junitxml=.codex-logs/c-516-terminal-green.xml
+# 扩大另启RUN_LIVE_RUN_REVISION_PLANNING／RUN_LIVE_CASE_PLANNING_TESTS=1、QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2
+python -u -m pytest tests/test_planning_terminal_heartbeat.py tests/test_case_planning_tasks.py tests/test_planning_worker_runtime.py tests/test_run_revision_planning.py tests/test_regression_planning_worker.py tests/test_case_planning_stages.py tests/test_planning_effect_tasks_live.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4plan516e --junitxml=.codex-logs/c-516-expanded.xml
+# 补启RUN_LIVE_REGRESSION_PLANNING=1，原节点无筛选
+python -u -m pytest tests/test_regression_planning_worker.py -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4plan516reg --junitxml=.codex-logs/c-516-regression-worker.xml
+```
+
+契约同步追加原Agent_Server/docs/test-quality-gates.md，明确stop/drain→原fenced finish与失权恢复边界。compileall目标模块／新测试与pip check已实际exit0；完整静态检查／最终源码审计及中文提交待后补，ruff／mypy未安装未跑。本节追加时独立回归规划Worker仍在执行，随后沿原生产API＋规划CLI的运行修订before_apply／after_apply强杀／重启／terminal replay验收；不会用不消费本Handler的普通main短路代替。
+
+本子步不触及独立文档任务等其它Handler，不把相似结构未经复现称为已修复。§333自然失租／其它启动首因、真实供应商规划质量、完整模式Runner与长稳／容量、RedisSearch副本／一致备份／部署排空及完整E3/E4/F继续未完成，goal active；全项目仍粗估 **4–8周有效开发／验收**，外部等待另计。
+
+### 最终独立Worker／生产API与资源核对
+
+原skip节点补跑 `c-516-regression-worker` **1 passed／44.41秒**，failure／error／skip0，独立真实生产规划CLI、官方SDK到loopback模型、真实PG／MySQL／Redis／RustFS，原强杀后未知第二回合、固定失败／版本与终态无新增模型请求均通过。扩大组的1skip保留，不将这份补跑伪写成原77组无skip。
+
+原生产API＋规划CLI `c-516-production` **2 passed／128.59秒**，failure／error／skip0，无deselect／pytest warning。命令 `python -u -m pytest tests/test_run_revision_planning_process_live.py -x -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4plan516p --junitxml=.codex-logs/c-516-production.xml`，显式RUN_LIVE_RUN_REVISION_PROCESS／RUN_LIVE_EXECUTION_CLI_TESTS／RUN_LIVE_PLAN_RUN_CREATION及PG／MySQL／Redis／RustFS=1、DB2／QA_ISOLATED_RUNTIME_REDIS_URL同前。该fixture当前明确不启动容器，旧skip reason中的temporary Redis container不是本次事实。
+
+两个独立UUID库分别在before_apply（原revision表锁）及after_apply（候选已生效、任务revision outcome回执前）观察本次确切SQL门点、强杀原CLI并终止仅该隔离库的已观测阻塞backend，原测试权限及清理保持；再重启main与规划CLI，最终terminal replay。每项原模型HTTP3次、重放新增0；原Suite不变、已领取attempt的原plan snapshot不变、原失败结果不变，运行追加revision恰1／plan snapshots2，新可领取项仅extra，原Run dispatch intent仍1。是真实生产装配/API/SDK/数据库/独立CLI，模型受控、没有领域执行或完整App／真实供应商／E4验收；未用普通main指标链冒充此Handler消费方。
+
+私有 `c-516-audit.log` exit0逐项读原result、当前3个Worker stderr与两源SHA：每项terminal_commit_started与task_finished各1、无case_planning_worker_failed。原fixture未删除本次专属planning stream；审计逐条核对其中payload的task_type／task_id／project_id、原group pending=0、dead_letter不存在后，**仅删除本次两个确切测试流各2条已完成历史投递**，不做前缀扫描删除／全局reap／ACK伪排空。`c-516-environment.log` exit0：历史保留2DB／7MySQL表／1SDK流与17失败对象未动、旧成功116对象无残留、默认SDK load/history=false。所有测试finally清理其自有库／表／对象；本节不将这份sdk历史审计冒称对全部新规划对象另做了逐件扫描。compileall -q src tests／pip check最终exit0，Docker仅余原两个共享容器；ruff／mypy未安装未跑，完整前端与全后端未运行不计通过。
+
+映射：v4 C／§11、§13／H07 → §516 → PlanningTaskHandler、4项真实终态／在途续租测试、原质量门契约 → 2终态红／2顺序红、4目标绿、扩大77绿1skip及补跑1绿、生产API／CLI两强杀绿与原件／资源审计 → **规划workflow活跃续租与终态提交生命周期已分开且验证，真失权仍拒绝提交并保留原响应恢复** → 仅本轮4文件中文fix提交，ID以Git／交付为准。提交前检查精确status／diff／暂存、源哈希／文档仅追加／v3保留；新忽略测试仅精确force-add，不提交私有日志，无push／PR。goal保持active，下一独立出口继续审阅C剩余故障或F制品／独立安装前置，不把当前子步当完整方案结束。
