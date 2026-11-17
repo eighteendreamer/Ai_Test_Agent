@@ -294,3 +294,10 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 ## 原预算拒绝的安全日志字段
 
 §503沿原ContextFormatter安全标量白名单保留`model_attempt_id`与`budget_kind`。原framework_model_budget_rejected仍由PostgresFrameworkModelCalls的准备／发送拒绝路径记录，binding_id连同原模型attempt和calls／tokens／deadline类别可检索；日志不改变预算、拒绝结果或原账本，也不是发送许可或结算证明。其他生产路径已有同名安全字段可由同一formatter呈现，不把任意extra／请求／响应正文或owner凭据扩入白名单。非标量仍显示`<unsupported>`，不格式化对象内容。实际红绿与跨层结果见§503，原§502失败记录保持不变。
+
+
+## 四协议真实主入口矩阵的证据范围
+
+§504在§502同一test_ai_stream_production_cli扩展OpenAI Chat、OpenAI Responses、Anthropic Messages、Gemini GenerateContent的批准／拒绝组合。每项公开API规划、原正式领取／审批、原图／SDK／领域Runner、原生终态读取／完整消息比较、Assessment／settlement、终态原投递及重复投递均沿原main／CLI。每个批准样本均用真实生产build的完整App显式确认同一Job历史索引；拒绝没有负载或索引动作。不用另外协议的绿色替代本协议，不把图Harness或单独配置预检当成真实主入口。
+
+本地provider按各原生HTTP格式解析system／user／ToolMessage，生成原计划短ref与引用原工具输出call_id的回执；四协议分别保留原官方路径及协议结构。provider不访问内部数据库／原生checkpoint，状态与证据由产品链路产生；回复及业务内容仍受控，不能代表真实供应商、容量／冻结SLA、故障恢复组合或完整E4。§502／§503的历史验收及其提交版本仍独立，最终通过／失败以§504命令和原件为准；生产默认开关不变。

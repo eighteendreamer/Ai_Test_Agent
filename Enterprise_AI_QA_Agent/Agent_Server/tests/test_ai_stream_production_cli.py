@@ -39,7 +39,7 @@ from tests.test_ai_stream_main_composition_live import committed_sdk_release
 from tests.test_case_planning import item, finish
 from tests.test_document_full_product import product_browser
 from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, free_port, isolated_runtime, wait_api
-from tests.test_framework_chat_models import _provider, _reply
+from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _reply, _tool_reply
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_AI_STREAM_PRODUCTION_CLI") != "1",
@@ -47,11 +47,73 @@ pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_AI_STREAM_PRODUCTION_CLI") !
 KEY = "performance-test-runner"
 
 
-def production_replies(decision, phases):
+def text_blocks(value):
+    if isinstance(value,str):
+        return [value]
+    if isinstance(value,list):
+        return [text for block in value for text in text_blocks(block)]
+    if isinstance(value,dict) and isinstance(value.get("text"),str):
+        return [value["text"]]
+    return []
+
+
+def native_request_parts(transport,body):
+    """Read the fixture's actual native wire; never look up database values."""
+    if transport=="openai_chat_completions":
+        messages=body["messages"]
+        systems=[text for m in messages if m["role"] in {"system","developer"} for text in text_blocks(m["content"])]
+        users=[text for m in messages if m["role"]=="user" for text in text_blocks(m["content"])]
+        outputs=[m["content"] for m in messages if m["role"]=="tool"]
+    elif transport=="openai_responses":
+        messages=body["input"]
+        systems=text_blocks(body["instructions"]) if "instructions" in body else [
+            text for m in messages if m.get("role") in {"system","developer"} for text in text_blocks(m["content"])]
+        users=[text for m in messages if m.get("role")=="user" for text in text_blocks(m["content"])]
+        outputs=[m["output"] for m in messages if m.get("type")=="function_call_output"]
+    elif transport=="anthropic_messages":
+        systems=text_blocks(body["system"])
+        users=[text for m in body["messages"] if m["role"]=="user" for text in text_blocks(m["content"])]
+        outputs=[block["content"] for m in body["messages"]
+            if isinstance(m["content"],list) for block in m["content"] if block.get("type")=="tool_result"]
+    else:
+        assert transport=="google_gemini_generate_content"
+        systems=text_blocks(body["systemInstruction"]["parts"])
+        users=[text for m in body["contents"] if m["role"]=="user" for text in text_blocks(m["parts"])]
+        outputs=[part["functionResponse"]["response"] for m in body["contents"] for part in m["parts"] if "functionResponse" in part]
+    return systems,users,outputs
+
+
+def native_text_reply(transport,text):
+    response=_reply(transport)
+    if transport=="openai_chat_completions":
+        response["choices"][0]["message"]["content"]=text
+    elif transport=="openai_responses":
+        response["output"][0]["content"][0]["text"]=text
+    elif transport=="anthropic_messages":
+        response["content"][0]["text"]=text
+    else:
+        response["candidates"][0]["content"]["parts"][0]["text"]=text
+    return response
+
+
+def native_tool_reply(transport,arguments):
+    response=_tool_reply(transport)
+    if transport=="openai_chat_completions":
+        response["choices"][0]["message"]["tool_calls"][0]["function"]={"name":KEY,"arguments":json.dumps(arguments)}
+    elif transport=="openai_responses":
+        response["id"]="resp_main_sdk_tool"
+        response["output"][0].update(name=KEY,arguments=json.dumps(arguments))
+    elif transport=="anthropic_messages":
+        response["content"]=[{"type":"tool_use","id":"native-call","name":KEY,"input":arguments}]
+    else:
+        response["candidates"][0]["content"]["parts"][0]["functionCall"].update(name=KEY,args=arguments)
+    return response
+
+
+def production_replies(transport, decision, phases):
     def respond(body):
-        systems=[m.get("content") for m in body["messages"] if m["role"] in {"system","developer"}]
-        response=_reply("openai_chat_completions")
-        message=response["choices"][0]["message"]
+        systems,users,previous=native_request_parts(transport,body)
+        response=_reply(transport)
         if systems == ["Return the reviewed workload fixture."]:
             phase="sdk_load"
         elif "Complete Frozen Case and Preparation Data" in "\n".join(systems):
@@ -62,32 +124,30 @@ def production_replies(decision, phases):
             frozen=json.loads(unescape(match.group(1)))
             step,=frozen["steps"]
             assert step["item"]["key"] == "target"
-            previous=[m for m in body["messages"] if m["role"]=="tool"]
             if not previous:
                 plan=AIStreamLoadPlan.model_validate(step["content_json"]["ai_stream_load_plan"])
                 arguments={"ai_stream_load_ref":{"schema_version":1,"workload_id":str(plan.workload_id),
                     "plan_sha256":plan.fingerprint},"_case_action":{"item_key":"target"}}
-                message.update(content="",tool_calls=[{"id":"main-sdk-target","type":"function",
-                    "function":{"name":KEY,"arguments":json.dumps(arguments)}}])
-                response["choices"][0]["finish_reason"]="tool_calls"
+                response=native_tool_reply(transport,arguments)
                 phase="graph_tool"
             else:
                 assert len(previous)==1
                 checks=[]
                 if decision=="approved":
-                    returned=json.loads(previous[0]["content"])
+                    returned=previous[0] if transport=="google_gemini_generate_content" else json.loads("".join(text_blocks(previous[0])))
                     checks=[{"name":"completed reviewed finite samples","expected_path_tokens":["expected_completed_samples"],
                         "operator":"equals","observations":[{"call_id":returned["output_reference"]["call_id"],
                             "output_path_tokens":["metrics","ai_stream","sample_count"]}]}]
-                message["content"]=json.dumps({"schema_version":1,"steps":[{"item_key":"target",
+                response=native_text_reply(transport,json.dumps({"schema_version":1,"steps":[{"item_key":"target",
                     "status":"passed" if decision=="approved" else "blocked","summary":"Reviewed finite samples; no frozen AI SLA.",
-                    "checks":checks,"outputs":{}}]})
+                    "checks":checks,"outputs":{}}]}))
                 phase="graph_receipt"
         else:
             # Same planner input/output DTO as the original production CLI
             # fixture; never read an internal database identity in the provider.
-            context=json.loads(next(m["content"] for m in body["messages"] if m["role"]=="user"))
-            message["content"]=json.dumps(finish(item(context,"sdk-main-case",key="target")))
+            user,=users
+            context=json.loads(user)
+            response=native_text_reply(transport,json.dumps(finish(item(context,"sdk-main-case",key="target"))))
             phase="planning"
         phases.append(phase)
         return response
@@ -95,11 +155,12 @@ def production_replies(decision, phases):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport",TRANSPORTS)
 @pytest.mark.parametrize("decision",["approved","denied"])
-async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision):
+async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport):
     release_store,_,reference=committed_sdk_release
     phases=[]
-    with _provider("openai_chat_completions",response_factory=production_replies(decision,phases)) as (provider,sends):
+    with _provider(transport,response_factory=production_replies(transport,decision,phases)) as (provider,sends):
         async with isolated_runtime(tmp_path) as (settings,processes,run_queue,objects,owned):
             configure_live_rustfs(settings)
             credential=uuid4().hex
@@ -119,8 +180,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
             settings.orchestration.agent_task_v2_stream=stream
             settings.orchestration.agent_task_v2_consumer_group=stream+":workers"
             models=MySQLModelConfigStore(settings); models.initialize()
-            model=models.upsert(ModelConfigUpdateRequest(model_name="controlled-sdk-main",provider="openai",
-                transport="openai_chat_completions",base_url=provider,api_key=uuid4().hex,is_active=True,
+            model=models.upsert(ModelConfigUpdateRequest(model_name="controlled-sdk-main",provider=_config(transport,provider).provider,
+                transport=transport,base_url=provider,api_key=uuid4().hex,is_active=True,
                 use_provider_defaults=False,capability_overrides=ModelCapabilitiesOverride(streaming=True),max_output_tokens=512))
             runtime=ModelRuntimeService(ModelRegistry(store=models),settings)
             workload=AIStreamLoadPlan.freeze(model_runtime=runtime,model_key=model.key,
@@ -266,7 +327,7 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     else:
                         assert entry["ai_stream_history_action"] is None
                     assert not await queue.pending() and await redis.xlen(stream+":dead_letter")==0
-                    (tmp_path/"sdk-main-result.json").write_text(json.dumps(make_json_safe({"decision":decision,"binding":binding,
+                    (tmp_path/"sdk-main-result.json").write_text(json.dumps(make_json_safe({"decision":decision,"transport":transport,"binding":binding,
                         "run":detail,"job":job,"ledger":[r.model_dump(mode="json") for r in ledger],"phases":phases,
                         "native_messages":native_messages,"native_proof":native.proof.model_dump(mode="json"),
                         "native_checkpoint_timestamp":native.checkpoint_timestamp,

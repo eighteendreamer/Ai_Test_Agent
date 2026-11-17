@@ -21394,3 +21394,96 @@ compileall src tests、pip check及git diff --check实际通过，No broken requ
 映射：v4 §6.2／§6.3 → §503 → 原log_format安全白名单＋真实PG日志回归＋合同 → 真实两路径2红、最小修复2绿、扩大114绿及编译／依赖／原JUnit／资源核对 → **本步原预算拒绝attempt／原因可见性通过；预算输入体积、原自然失租／Errno28首因及其它系统出口继续未完成** → 本节及4个相关文件同一commit `【fix】保留模型预算拒绝的原调用与原因`，实际ID以Git／交付为准。status／diff／暂存范围检查后只提交相关文件，历史前缀只追加，v3用户草稿／私有日志不提交，不push／PR。
 
 完整goal保持active。下一出口在实际main／CLI扩展另外三协议的正式SDK批准／拒绝，沿原供应商线格式／原短引用／完整消息与终态ACK，不另造领域Runner。独立依赖安装、未知效果与全图恢复、自然失租历史首因／原通用Worker首次超时／Docker间歇／Errno28首因、AI冻结SLA／持续容量／吞吐、规划／子摘要／并发故障、真实供应商／授权目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容及逐模式完整E3／E4继续保留。全项目仍粗估 **4–8周有效开发／验收**，外部等待另计，未以局部绿色宣称完成。
+
+
+## 504. E／v4 §12.2、F：四协议真实main／CLI的正式SDK验收矩阵（2026-11-17）
+
+续接§503提交2843a9b8e8c5c030e6a79edf08794f693af4d0be，工作区生产实现与提交相符，只有v3用户草稿和私有证据未提交。§502只验OpenAI Chat，§501归档Harness四协议不能替代完整生产入口。沿同一test_ai_stream_production_cli扩展四协议×批准／拒绝，root规划／graph与SDK负载均选同一真实模型配置；每项仍完整main Uvicorn、公开正式case／plan／run、原TestRun／Agent v2独立CLI、真实PG／MySQL／Redis／RustFS、原审批／Assessment／结算、精确原生终态及完整App索引。不是新生产行为或新Runner，不虚构产品缺陷红测。
+
+依据位置→问题→采用方式：原test_ai_stream_controlled_case.provider_replies／test_framework_chat_models的_reply／_tool_reply／_stream_events→当前主入口夹具硬编码Chat线格式→复用既有本地受控服务与各协议原生回复；原OpenAIResponsesClient／AnthropicClient／GoogleClient及已安装langchain-openai1.6.2／langchain-google-genai4.4.0的消息映射→原HTTP用户／system／工具输出位置有别→只在测试provider解析实际HTTP，将冻结计划短引用和回执的原output_reference.call_id分别按原请求取出，不访问内部数据库身份、不绕过工具协议。精确system标识区分SDK负载与包含整个冻结计划的graph，防止substring误路由。原production_replies当前仅处理Chat，先用Responses真实主入口样本确认其未覆盖边界；该失败归属夹具支持范围，不冒称产品回归。
+
+本轮端口／开关仅在原独立fixture启用；复用现有服务，无供应商付费调用／外部业务目标／镜像拉删／生产开放。原§502的Errno28首因及失败保留资源不覆写，历史自然失租及其它完整v4出口仍保留。最终矩阵、失败过程、原件审计／清理和commit在取得后追加。
+
+
+首轮p4-ai-main-protocol-first实际 **1 failed／91.80秒**：真实Responses规划HTTP使用input／instructions，旧Chat专用production_replies访问body["messages"]触发KeyError并使规划状态planning_failed。原provider请求／main stdout／stderr／最终DB快照均保留，尚无正式run／SDK负载，不能归因于产品映射或原审批链。按原四协议实现拆出native_request_parts、native_text_reply与native_tool_reply三个测试线格式函数，精确读取原system、user及tool输出；原flow／freeze／审批／runner／完整messages／根账本／terminal ACK／索引断言共用，未复制四条业务执行分支。
+
+Responses沿instructions／input或原graph的system消息，Anthropic沿system blocks／user tool_result，Gemini沿systemInstruction／contents.parts／functionResponse.response；原已安装官方LangChain Google把ToolMessage JSON直接放response字典，OpenAI Responses把ToolMessage放function_call_output.output。回复仍复用原_reply／_tool_reply及_stream_events，本地服务不成为产品fallback。保留Gemini原thoughtSignature，Anthropic工具回复按原已有同类夹具仅tool_use，完整官方消息比较仍严格。
+
+最终矩阵命令（Agent_Server、新Agent Python，RUN_LIVE_AI_STREAM_PRODUCTION_CLI与RUN_LIVE_POSTGRES_TESTS／MYSQL／REDIS／RUSTFS均1；QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL=redis://127.0.0.1:6379/2，QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000，PYTHONIOENCODING=utf-8）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_production_cli.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-main-protocol-final --junitxml=.codex-logs/p4-ai-main-protocol-final.xml *> .codex-logs/p4-ai-main-protocol-final.log
+```
+
+当前为8项全部显式收集，逐项串行复用现有服务；每个批准样本均实际构建完整App并运行Chromium，拒绝样本无索引动作。原settings.max_calls8／max_tokens1,000,000／deadline300及原lease保持，不因协议扩大放宽。结果及制品／8份完整原生／原结算／provider路径／清理核对后追加。
+
+
+矩阵中的Anthropic批准过程记录：原sdk-v2-1.stderr行1059 controlled_case_settled、1060 agent_case_execution_committed，行1100随后出现controlled_case_execution_owner_rejected／original_execution_identity_changed，同一task。后续测试已经进入终态TestRun ACK／审批重复投递；原消息／结算检查均已执行，不凭该warning改写为领域失败或自然短租约首因。查原lock_case_owner会拒绝已终态物理owner，dispatcher的monitor跨度覆盖到cleanup；现有日志序列只能证明拒绝发生在提交后，具体发起者尚无独立调用栈证据，作为独立owner诊断保留，不声称已证明竞态根因或已修复。该条产品warning与pytest warning分别统计，不能在最终无pytest warning时隐去它。
+
+
+### 八项批次的启动失败与诊断路线调整
+
+p4-ai-main-protocol-final原日志实际已完成批准Chat／Responses／Anthropic三项passed，三份完整sdk-main-result、provider、PG finally、App网络／DOM均已生成；随后Gemini批准、Chat拒绝、Responses拒绝三项在main lifespan未完成时失败，provider导出均requests=[]、phases=[]，不能说协议请求／SDK执行失败。第三次同一路径失败后，通过原exec句柄Ctrl+C停止整组；exec返回exit1，批次没有最终JUnit或汇总，不能称8项运行结束／全绿。第七项Anthropic拒绝已开始但被中断，无完整finally／provider导出；第八项Gemini拒绝未运行。原独立50秒wait_api从创建Python进程开始，包含模块导入／制品源码预检／lifespan；Google启动auth日志距进程stderr创建32.43秒，停止时尚无制品预检完成；Chat拒绝曾到达DB／配置初始化后也被截断。没有自动重启该批次。
+
+p4-ai-main-protocol-startup-diagnostic.log只读采样PG没有up_execution_cli活动连接，MySQL Threads_connected=5，未见连接数耗尽；已有容器仍运行，主机可用内存一次约0.66GiB，均只是采样而非故障首因。停止后独立进程查询确认本轮pytest／main／CLI均不存在；保留中断产生的up_execution_cli_4fdad28ac718456e及同suffix实际已建application_config／llm_model／sponsor_config三表，未删共享数据，不把无最终计数的中断样本推断成0调用。原§502的失败DB／五表／对象另行保留。
+
+换路线使用外部诊断wrapper和原isolated_runtime／真实main：40秒faulthandler观测原线程，最多120秒只观测何时健康，不改变原50秒测试、预算／租约或应用。实际p4-ai-main-startup-observation在 **47.141秒** 首次health/live200，40秒栈位于原MySQLModelConfigStore.initialize→PyMySQL SSL read；制品预检实际完成，随后原lifespan完成，无模型或目标请求，原fixture正常导出／清理。该47秒观测未超过50，不能宣称它直接复现了原超时或已经证明内存／MySQL慢的首因；只能证明完整bootstrap接近原门槛，先前三个样本停在不同bootstrap位置，原失败仍有效。
+
+按独立进程路线继续5个尚未通过组合，每项新pytest父进程，保留原wait_api50秒、原真实主入口和所有业务断言，首项非零立即停止，不增加等待或原期限。三个已完整通过样本保留原截断批次log及实物，不用新结果覆盖历史。私有run_ai_main_pending_matrix_504.py逐项保留stdout／stderr、单项JUnit、原新数据／制品和前后可用内存采样；这是验收进程组织，不是产品调度层。整体8项若最终均有对应证据，会分别列明3个批次通过＋5个独立用例，不虚构一个8passed的JUnit。当前尚在执行，最终真实结果另追加。
+
+
+独立进程路线首项在fixture setup遭遇Windows WinError206：长的协议目录名叠加sdk-main-committed-release0/restored/Agent_Server/src/SKILLS/...超出当前可用路径长度，实际 **1 error／44.93秒**，无main／供应商执行；私有调度首项returncode1后即停止。原单项JUnit／stdout／stderr／manifest保留在p4-ai-main-protocol-isolated。按项目原短basetemp惯例改新的私有目录p4mp2/a-g、d-c、d-r、d-a、d-g，manifest仍含完整node／协议／决定，旧长路径产物不删，不修改Windows设置／归档展开内容或产品。此为路径组织错误，不将其算作SDK产品红测；短目录独立5项仍为首失败即停止，原50秒和业务契约不变。
+
+
+短目录独立Gemini批准项实际returncode0，外部进程墙钟339.953秒（pytest内计时另读JUnit），同一原源码／50秒启动门槛下已完整通过。私有原件读回核对原checkpoint13／settlement.result_id、5条formal ledger均transport=google_gemini_generate_content、50原生Token／完整4消息、原Gemini thoughtSignature保留；provider实际路径包含原generateContent和streamGenerateContent?alt=sse，无Chat路径。后续四个拒绝项逐一执行，未在本条将其提前计为通过。Gemini提交后亦出现同类owner拒绝warning，仍按上述“提交后已知顺序／发起者待查”单列，不隐去或改成自然失租首因。
+
+
+### 最终线格式修复与统一源码重跑
+
+p4mp2/d-c独立Chat拒绝实际 **1 failed／148.18秒**（外进程154.032秒），原审批决定／拒绝ToolJob已产生，模型收尾时测试native_request_parts对合法纯文本拒绝ToolMessage无条件json.loads，抛JSONDecodeError使本地provider连接中止，正式item保持running／result0。该问题由本轮扩展夹具引入，§502原逻辑仅在批准时读取JSON，没有把拒绝文本当结构化结果；不归因为产品协议故障或SDK隐式重试。原scope finally／provider／模型账本和原失败完整保留，私有调度在非零后即停，另外三拒绝未运行。
+
+最小修复：线格式解析器保留原始ToolMessage内容；仅批准分支按该协议解出原output_reference，拒绝只确认存在唯一原ToolMessage并返回blocked回执，不伪造已执行结果／call_id。不吞JSON异常、不增加格式fallback、不改产品。p4-ai-main-provider-real-wire-replay.log实际exit0：使用已捕获真实HTTP的四个批准样本逐请求重新驱动最终provider，phase序列与原件完全一致；原失败Chat拒绝HTTP三请求回放成为planning／graph_tool／graph_receipt，批准输出参考路径仍来自原HTTP。此为外部夹具样本验证，不代替新的产品链测试。
+
+由于验收源码发生变化，最终改为p4mp3短目录，**全部8项按同一最终源码重跑**，先4拒绝后4批准，每项独立pytest／归档／业务fixture和单项JUnit；原batch3通过与p4mp2 Gemini通过只保留历史，不作为最终源码矩阵的替代。私有run_ai_main_full_matrix_504.py在每个进程前后检查test_ai_stream_production_cli.py SHA与首次test-source.json一致，首项失败即停止，原50秒启动门槛／root限额／完整messages／CLI／App均保持。实际调用为新Agent Python执行该私有脚本，逐项命令为原pytest完整node -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4mp3/<d-c/d-r/d-a/d-g/a-c/a-r/a-a/a-g> --junitxml=对应.xml；每项stdout／stderr／原件／过程内存与exit code独立保存。最终结果再追加，不宣称已全绿。
+
+
+最终p4mp3的四拒绝独立进程均已returncode0；Chat／Responses／Anthropic／Gemini的各单项JUnit为1passed、无失败／错误／skip。阶段readback核对各原checkpoint13／完整4消息、2条正式账本／Token20、blocked／SDK负载0且ai_stream_history_action=null。前后源码SHA一致，原50秒启动门槛保持；此处只记已完成四项，四个批准仍需同一源码重新跑完，不借用之前的批准绿色。
+
+被中断fixture库up_execution_cli_4fdad28ac718456e已只读核对current_database，public表数0；原同suffix三张MySQL配置表仍明确保留。使用原backup_postgres_database及既有容器pg_dump完成完整私有备份989字节／SHA c5a1f49f507d21f612971f7afdec7a4092243866ce4f94c61cb58d51a3d0c628，stdout／stderr0；未恢复或删除。该空PG事实只能说明采样时尚未初始化public表，不凭此替代缺失provider文件或断言整个中断过程从未尝试外部访问；后续资源审计与历史Errno28样本分开。
+
+
+最终源码矩阵进展补记：p4mp3的Chat批准与Responses批准已分别returncode0（外进程495.343秒／454.563秒），包括同一正式Job完整main／CLI、原生消息／结算／重复投递、两次API幂等索引及完整App点击；此前四拒绝已通过，当前6／8，仅最后Anthropic／Gemini批准未完成。本条不将外进程墙钟当pytest测试时长或SDK测量窗口，不将6项当整体完成。Responses完整App截图／DOM仍原“需关注”、独立saved回执可见；最终统一readback另核对所有八份原件及各单项JUnit。
+
+
+### 最终矩阵、扩大回归与原件／资源审计
+
+最终p4mp3同一验收源码SHA **741121227fc51101d2e71554ea4e4488eda1f38cf697a6b73bf68a9a10da0d70** 的8个独立pytest进程均exit0，每份JUnit各 **1 passed**／无failure／error／skip／deselect／pytest warning；八份suite时间合计 **2904.291秒**，外部子进程墙钟合计2928.688秒，两个口径分开，不称单个8passed批次。四拒绝与四批准组合唯一完整，前后SHA逐项一致。原中断批次的3通过／3启动失败、1中断／1未运行、独立路径1error、p4mp2拒绝1failed及所有旧绿色均保留，不与最终8项累加成独立覆盖，不将旧失败改写为通过。
+
+实际新Agent Python命令：`.codex-logs/run_ai_main_full_matrix_504.py`逐项执行上文精确pytest node；完整参数、工作目录、逐项时间／exit／内存、单项stdout／stderr／JUnit与测试SHA见p4mp3/manifest.json、test-source.json及p4-ai-main-full-matrix.log。原RUN_LIVE_AI_STREAM_PRODUCTION_CLI／PG／MYSQL／REDIS／RUSTFS启用、redis逻辑库2和RustFS loopback不变；无主机应用关闭／生产默认修改／镜像动作／外网付费调用。
+
+扩大命令同工作目录：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_framework_chat_models.py tests/test_report_history_action.py tests/test_ai_stream_configuration.py -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4mp-reg --junitxml=.codex-logs/p4mp-reg.xml *> .codex-logs/p4mp-reg.log
+```
+
+实际 **86 passed／56.80秒**，失败／error／skip0、无deselect／pytest warning；四协议官方模型51、报告动作8、原配置27。compileall src tests与pip check实际通过，No broken requirements found；ruff／mypy未安装，未运行。无前端源码变更，本步没有前端单元全量重跑；四份批准各执行真实npm build（含vue-tsc）／Chromium，但不把4次相同构建当4种前端质量覆盖。
+
+只读原件核对命令实际exit0：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/readback_ai_main_protocol_504.py .codex-logs/p4mp3
+& 'E:/MiniConda3/envs/Agent/python.exe' .codex-logs/environment_ai_main_protocol_504.py
+```
+
+p4-ai-main-protocol-readback.log核对八份原单项JUnit／源SHA、每份真实归档revision **2843a9b8e8c5c030e6a79edf08794f693af4d0be**／SHA **dd48aa9407277cdd87605f54eeedefa011a4732a481e778478ccc367d4092f2f**／3,504,740字节，8次归档原字节及每个展开文件大小／SHA对应。逐份ControlledCaseApprovalSettlementCheckpoint验证原13版本全资产／审批／Assessment／结算所有字段／时间／hash，原数据库finally仍对应同一原result；NativeTerminalProof／4条官方消息全部字段分别等于Runtime state与SessionSnapshot，不忽略messages／元数据／时间；实际PG精确checkpoint／pending writes检查由测试原read_native_terminal_original执行，不用导出文件替代。
+
+四协议路径分别为原Chat／Responses／Messages／Gemini generateContent与streamGenerateContent，ledger.transport与本项配置一致；批准2图＋3SDK／原生Token50，拒绝2图／0SDK／Token20，planning额外1次HTTP不属于正式root账本。原正式结果passed仅证明样本count3的冻结断言，原报告仍probe／baseline／需关注，未冻结AI SLA。四份完整App各只有一次显式POST200与saved提示，pageerrors0／HTTP>=400为0；原报告not_configured不变，实际PG唯一history行／终态重复ACK不变在测试内验证。最后Gemini截图实际查看，saved与需关注同时存在。供应商／业务回复受控，真实PG／MySQL／Redis／RustFS／官方SDK／领域Runner／独立main CLI／完整App分别有证据，不宣称真实供应商或完整E4。
+
+环境审计首次因私有脚本错误期待中断fixture三张MySQL表而失败；重新读取information_schema确认**只有application_config／llm_model两张**同suffix表，原前文“三表／sponsor_config”的记录是清单解读错误，特此更正，未删除任何表来取得匹配。最终p4-ai-main-protocol-environment-final.log exit0：成功八样本116个原upload／artifact候选均已不存在；默认SDK两个开关false。历史Errno28 fixture保留1DB／5配置表／对应对象，当前中断fixture保留1个空public库／2配置表及1条原UUID sdk流；合计2DB／7表／1流明确保留，之前预算失败17对象另存，不能称全环境零残留。此前失败／中断资源已经按原来源备份，未删除共享业务数据。实际fixture成功子进程／Vite／Chromium均按句柄关闭，最终进程只读列表再核对。
+
+进一步完整日志审计p4-ai-main-final-owner-warning-audit.json：最终8份初次case_execute各有1条owner拒绝，审批case_approval各有1条，合计16；后8条均在agent_case_execution_committed之后，初次8条仅1份有committed前缀，其余临近原审批等待投影及plan锁事件。因此不能把全部16条泛称“终态cleanup warning”或自然失租首因；完整成功事实不消除诊断。至少三次同类现象，下一独立子步须回到原monitor／双owner状态边界查证调用者及源字段，不再堆条件／吞warning。本轮未更改产品owner规则，发起者／确切竞态和历史自然短租约首因仍未证明。
+
+映射：v4 E／§12.2、F → §504 → 四协议共用真实main／CLI／完整App验收、原native wire测试provider与合同 → Chat专用Responses首红、启动批次连续3失败后换独立观测／进程、长路径setup错误、真实拒绝文本夹具红与原HTTP回放、最终同源码8份全绿、扩大86绿／全部原件与清理审计 → **本步四协议批准／拒绝的实际主入口与完整App索引已验收；启动稳定性／owner拒绝首因、独立依赖／恢复故障组合／真实供应商／完整E4未完成** → 本节及3个相关文件同一commit `【test】验证四协议主入口SDK审批矩阵`，实际ID以Git／交付为准。提交前检查Git status／diff与暂存范围，历史前缀只追加、§504唯一／围栏，v3用户草稿与私有证据不提交，不push／PR。
+
+完整goal继续active。下一独立出口定位重复owner拒绝实际发起边界，再推进AI冻结SLA／持续容量与系统吞吐、规划／子摘要／并发故障及各模式所需剩余验收。未知效果与全图恢复、历史自然失租／通用Worker首次超时／Docker间歇／Errno28／本轮启动不稳定首因、真实供应商／授权正式目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容和逐模式完整E3／E4均保留。现有justb4/jmeter:5.5继续保留，不因本步局部通过拉删镜像或开放生产模式。全项目仍粗估 **4–8周有效开发／验收**，外部环境／授权／供应商等待另计，不是完成日期承诺。
