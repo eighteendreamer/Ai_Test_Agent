@@ -21666,3 +21666,50 @@ p4slm2最终两项同一最终测试源码均exit0：达标原JUnit **1 passed�
 映射：v4 E／§6／§8／§12.2／§13 → §507 → AIStreamSLA、原计划／测量／唯一ReportBuilder／history／发行格式／正式AgentCase与当前main／CLI测试 → 红测→最小实现→15／24／16／81／111＋8skip、四协议8项正式矩阵、current-source main达标／未达标各1、原件／资源审计 → **AI阶段冻结SLA在受控本地生产链和当前源码main／CLI已验证；模型任意passed不代替固定证据，真实供应商／持续容量／全系统吞吐／其它模式E3/E4、启动端口／自然租约首因及完整F仍未完成** → 本节与生产／测试／合同文件同一commit待提交，用户v3草稿／私有日志不提交，无push／PR。
 
 整体goal继续active，下一出口是补正式AgentCase在缺失／错误SLA回执下的服务端自动裁决，再推进持续容量／吞吐、规划／子摘要／并发故障组合及真实供应商／E3/E4。全项目剩余仍粗估 **4–8周有效开发／验收**，外部环境／授权／供应商等待另计，不是日期承诺。
+
+## 508. v4 E／§12.1–12.2：服务端强制消费固定AI SLA原证据（2026-11-17）
+
+续接已提交 `f5c3684a8f1437ec91d888126e884cc218679cbd`（§507）。实际 Git 初查只有原用户 v3 草稿15增2删和私有日志；交接摘要所称“未提交 SLA 草稿”与当前状态不符，以 Git 为准，不覆盖旧结果。重读 §52–54、§507 及当前调用链后确认 P0 原 messages 顺序根因已有 §54 修复；本轮实际阶段为 E 的正式 Assessment，不重新实现旧排序器或将 §52 当作最新进度。整体 v4 目标仍 active。
+
+依据位置 → 问题 → 采用方式：`AgentCaseAssessmentService._assess_loaded_steps`／原 cleanup coverage → 模型选择的 checks 可以漏掉已有冻结 SLA → 在原唯一评估出口自动消费该项全部已归属性能 Job；`resolve_ai_stream_load_plan` → 不能使用当前新版本或模型阈值 → 复用完整固定上下文和原短引用；`prepare_ai_stream_history`／`PerfResultParser`／`PerfReportBuilder` → 原投影不能被模型声称替代 → 重算并核对原测量、阶段安排、完整 SLAResult 与指标，不新增判定算法／Runner／调度器。课程《Agent轨迹与协议鲁棒性》的结果＋轨迹独立核验、《性能测试-AI专项篇》的逐阶段 TTFT／Token 吞吐范围只作工程依据，课程示例阈值不当本项目发布阈值。
+
+先沿原正式 Harness 新增两项真实红测：SLA TTFT 阈值0，模型省略 SLA 检查或用 semantic 声称 passed，服务端应结算 failed。`sla-508-red` **2 failed、8 deselected／81.45秒**，两项均在原正式结果 `passed != failed` 处红；使用真实 PG／MySQL／Redis／RustFS、官方图／SDK和受控 loopback 回复，不是 setup 失败或真实供应商。原完整消息、settlement、重复 ACK 不削弱。
+
+最小实现为 `ai_stream_case_verification.py` 和共用 Assessment 接线：固定 SLA 自动服务端检查；未执行／缺测为 not_run，不足样本沿原三态裁决；原已归属 Job 的计划／来源／阶段／SLA／metrics／verdict 漂移记录 `agent_case_ai_sla_source_rejected` 并拒绝；实际使用 Job 加入原正式证据、工件与 Verification。模型回执保持原件，不重写其 passed 文本；正式摘要补出服务端 SLA 未满足。没有公共 schema／DDL／依赖／默认生产开关变更。
+
+目标 `sla-508-green` **2 passed、8 deselected／74.48秒**，原红两项转绿。独立 `test_ai_stream_sla_assessment.py` **11 passed／7.30秒**：使用已保存 §490 真实测量的明确故障变体，验证普通／逐项／事务内共用出口、完全未引用 Job 仍失败、达标、样本不足、无 Job 阻塞及五类原件投影漂移；存储为 InMemory，不能冒称这11项为实时领域 Runner／真实数据库验收。随后补强正式 Harness 直接核对 server_sla 的完整原 SLAResult，并开始受影响模块及当前源码 main／CLI 验证，最终结果另追加。
+
+映射：v4 E／§12.1–12.2／§13 → §508 → 原 Assessment／AI 测量读取与相应单元、正式、main 测试／合同 → 真实红→最小实现→实际结果按后续补记 → 真实供应商、持续容量、其它模式 E3/E4、自然短租及完整 F 保留 → 本节相关代码／测试／合同同一中文 commit 待提交；原 v3 草稿／私有日志排除，无 push／PR。
+
+第一组扩大回归 `sla-508-regression` **256 passed、1 skipped／1811.27秒**，11个文件完整执行，没有 failure／error／deselect；唯一 skip 为 `RUN_LIVE_AGENT_CASE_ASSESSMENT_MODEL` 真实模型未授权，未调用供应商。该组覆盖原 Assessment、逐项消费、原 Verification、受控／审批 Assessment、history；它在后述消费者共用投影提取前执行，不能代替提取后的源码验证。额外“后成功不能掩盖前失败”样本初次12通过带1条测试赋值类型 warning，改用 ToolJobStatus.partial 后 **12 passed／9.26秒**，原 warning 留存。
+
+跨层搜索发现需求正文消费方原 `CaseExecutionCheck` 仅识别 deterministic/model；新 server_sla 不能直接被视为原模型回执。消费者测试先因测试漏 `attempt_no` setup红（1 failed／11.15秒，不算业务红），补齐固定结果后 **1 failed、12 deselected／10.24秒**，准确在读取原 server_sla 时缺 observations/operator 处红。为服务端检查增加原工具 observations，正文读者验证其冻结阈值／完整原结果／三态，需求关联沿同一 Parser／Builder重算和原固定版本／ToolJob核对，而不是放宽 CaseExecutionCheck 或忽略 SLA。提取共用投影函数供两个消费方使用，没有第二套SLA算法。初步消费者组 **15 passed、9 skipped／10.44秒**，9项因未设置文档真实服务标志跳过；不称真实需求端到端已通过，最终必跑环境组另记录。正式两个模型漏报／误报样本还增加实际PG原Job与需求 `_tools` 读取核对。
+
+提取后的最终相关组 `sla-508-final` **104 passed、9 skipped／318.46秒**：`test_ai_stream_sla_assessment`、`test_ai_stream_sla`、`test_ai_stream_sla_formal`、`test_case_execution_verification`、`test_ai_stream_history`、`test_ai_stream_history_consumer`、`test_requirement_execution`。四协议达标／未达标原正式结算／ACK矩阵及两项模型漏报／误报全部通过；两项还使用实际PG原Job与原固定版本核对需求消费者，不新增关联记录／业务请求。9项skip仍是文档fixture要求 `RUN_LIVE_DOCUMENT_IMPACT_TASKS=1`，错误设置的 `RUN_LIVE_REQUIREMENT_REVIEWS` 不生效；按源码查证后单独以正确标志运行需求模块，结果另补。不重复全组或把旧绿当最终消费者源码通过。
+
+正确设置文档真实服务标志后，`sla-508-requirement-live` **11 passed／97.15秒**，failure／error／skip0；实际文档原件／受控本地模型回复、原正式HTTP执行／PG结果及需求关联／回归／历史保持原链。它证明既有 deterministic/model 消费未回归；新增 server_sla 的真实PG消费由前述两项正式样本直接验证，不冒称已新增一份完整需求关联产品场景。
+
+上述命令均在 Agent_Server，Python 为 `E:/MiniConda3/envs/Agent/python.exe`，数据库组设置 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_PLAN_RUN_CREATION=1`、`RUN_LIVE_RUSTFS_TESTS=1`、`PYTHONIOENCODING=utf-8`。第一组额外指定自有 `QA_CONSUMER_RECEIPT_DIR`／`QA_CONSUMPTION_PHASE_DIR`；需求live组额外设置 `RUN_LIVE_DOCUMENT_IMPACT_TASKS=1`、自有 `QA_REQUIREMENT_EVIDENCE_DIR`。实际选择命令如下（日志及JUnit分别追加到私有 `.codex-logs/sla-508-*.log/xml`，未覆盖历史失败）：
+
+```powershell
+& E:/MiniConda3/envs/Agent/python.exe -m pytest tests/test_ai_stream_sla_formal.py -k original_sla_failure -q -rs --tb=short
+& E:/MiniConda3/envs/Agent/python.exe -m pytest tests/test_ai_stream_sla_assessment.py tests/test_ai_stream_sla.py tests/test_ai_stream_sla_formal.py tests/test_agent_case_assessment.py tests/test_case_step_assessment.py tests/test_case_execution_verification.py tests/test_controlled_case_assessment.py tests/test_controlled_case_approval_assessment.py tests/test_case_consumption_phase.py tests/test_ai_stream_history.py tests/test_ai_stream_history_consumer.py -q -x -rs --tb=short
+& E:/MiniConda3/envs/Agent/python.exe -u -m pytest tests/test_ai_stream_sla_assessment.py tests/test_ai_stream_sla.py tests/test_ai_stream_sla_formal.py tests/test_case_execution_verification.py tests/test_ai_stream_history.py tests/test_ai_stream_history_consumer.py tests/test_requirement_execution.py -q -x -rs --tb=short
+& E:/MiniConda3/envs/Agent/python.exe -u -m pytest tests/test_requirement_execution.py -q -x -rs --tb=short
+```
+
+运行期间复用已有 bigdata-major／Memgraph／PG／MySQL／Redis／RustFS，不启停共享服务、不关闭用户应用、不增大租约或原startup门槛。只读内存抽样约0.50–1.56GiB，不据此断定自然短租首因；沿用户授权继续当前环境诊断。缓存 `justb4/jmeter:5.5` 已由§477–479验证可用，本轮未删／pull镜像。`compileall -q src tests`、`pip check` 实际通过；ruff／mypy未安装，未运行。全量后端测试与真实供应商未运行。
+
+### §508 当前源码 main／CLI／App 与最终审计（2026-11-18）
+
+串行 `p4slam508/p`、`p4slam508/f` 分别执行原 `test_ai_stream_sla_production_cli.py::test_frozen_ai_sla_uses_original_main_cli_assessment_and_report_app[passed/failed] -vv -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning`，各自独立 `--basetemp`／JUnit，首非零即停，无自动重跑。实际两项各 **1 passed**：达标且模型漏报SLA **318.09秒**（外部墙钟320.672秒）；未达标而模型semantic声称passed **337.24秒**（墙钟340秒）。failure／error／skip0。使用§507原current_source_release复制当前src到独立临时Git、归档／恢复／确切preflight，不是用户仓库已经提交或独立依赖安装；原生产源／测试文件前后SHA一致。实际两个隔离快照的revision／archive不同，原src一致，不将快照Git ID当相同源码的必要条件。
+
+main环境额外设置 `RUN_LIVE_AI_STREAM_PRODUCTION_CLI`、`RUN_LIVE_EXECUTION_CLI_TESTS`、`RUN_LIVE_DOCUMENT_FULL_PRODUCT` 和 PG／MYSQL／REDIS／RUSTFS 为1，QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL=`redis://127.0.0.1:6379/2`，QA_LIVE_RUSTFS_ENDPOINT=`127.0.0.1:9000`。实际公开API、TestRun／Agent v2独立CLI、原正式版本／审批、原SDK和PG／MySQL／Redis／RustFS、checkpoint13／完整原生人-AI-工具-AI消息、Assessment／settlement／重复ACK及真实生产 `npm run build`／Chromium App／报告历史保存均完成。各5正式root调用、50 Token、4消息；供应商回复为受控loopback，规划1请求另记，不把6次HTTP都计入正式根账本。
+
+原回执保持不变：达标模型只给1个有限样本检查，服务端另添server_sla并通过；未达标模型semantic verdict仍passed，服务端server_sla失败，正式结果failed。正式Verification保存完整原SLAResult，与原Job相等；没有要求模型改写原失败或重做负载。两个main样本都有原terminal／重复ACK和报告App成功回执；App page-error／HTTP错误均0。原件读取审计 `readback_sla_508.py` 首次仅因启动时未设PYTHONPATH而ModuleNotFoundError（未进入审计），补正确入口后exit0，不修改任何业务源或原件。
+
+最终只读审计核对两份原测量RustFS字节size／SHA、解码值与PG导出、唯一Parser／Builder／history重算、原服务端检查／原模型回执、完整messages／NativeTerminalProof／settlement codec、归档zip逐文件size／SHA和恢复src、App回执及本轮 **42** 个对象候选均已由原fixture清理、实际剩余0。`environment_ai_main_protocol_504.py` 再次exit0：默认SDK load/history仍false，历史保留2DB／7 MySQL表／1 SDK流／17对象不动，旧成功fixture116对象候选仍无残留；不称环境零残留。最终compileall／pip check／diff --check通过，ruff／mypy未安装未运行。
+
+本节最终映射：v4 E／§12.1–12.2／§13 → §508 → 原Assessment与需求正文／关联共用AI投影读取、正式与main测试、合同 → 2真实红→2绿、256＋1skip（提取前）、104＋9skip（提取后）、正确标志需求11无skip、最终main各1及原件／资源审计 → **模型漏报或误报不再绕过固定AI SLA，当前受控本地生产链已验证；真实供应商、持续容量／系统吞吐、其它模式完整E3/E4、自然失租／冷启动首因及完整F仍未完成** → 相关文件本轮中文提交，commit以本节Git历史和交付输出为准，无push／PR。用户v3草稿与私有日志排除，不重写§507历史“待提交”文字（该实现已由f5c3684a8提交的事实在本节起点明确）。
+
+整体goal继续active。下一出口推进持续容量／系统吞吐及其冻结SLA质量门，再按依赖补规划／子摘要／并发故障组合、真实供应商／领域E3与部署E4。全项目余量仍粗估 **4–8周有效开发／验收**，外部环境、授权和供应商等待另计，不是日期承诺。

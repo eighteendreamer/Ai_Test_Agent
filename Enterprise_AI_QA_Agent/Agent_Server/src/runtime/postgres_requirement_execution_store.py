@@ -6,6 +6,8 @@ from uuid import uuid4
 
 from src.application.documents.impact_sources import impact_record_hash
 from src.application.documents.requirement_execution_checks import body_checks, fixed_result
+from src.application.performance.ai_stream_load import AIStreamLoadPlan
+from src.application.performance.ai_stream_case_verification import verify_ai_stream_case_projection
 from src.application.test_cases.version_content import version_content_hash
 from src.application.test_runs.agent_case_assessment import literal_value
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -148,7 +150,9 @@ class PostgresRequirementExecutionStore:
             raise ValueError("执行结果与原运行、条目或attempt不同")
         return result, run, item, body_checks(result, item.plan_item_key, project_id)
 
-    def _tools(self, cur, project_id, result, verification_id, check):
+    def _tools(self, cur, project_id, result, verification_id, check, *, fixed):
+        if check.get("method") == "server_sla" and check.get("reason") == "measurement_missing":
+            raise ValueError("缺少原测量的SLA检查不能形成需求执行证据")
         verification = next(value for value in result.actual["verification_results"] if value["id"] == verification_id)
         refs = [ref for ref in result.evidence_refs if ref.evidence_type == "tool_job"]
         ids = {}
@@ -173,6 +177,19 @@ class PostgresRequirementExecutionStore:
                 raise ValueError("实际工具证据不属于原执行身份")
             if job.status.value not in {"completed", "partial", "failed", "denied", "cancelled"}:
                 raise ValueError("实际工具证据没有终态")
+            if check.get("method") == "server_sla":
+                binding = job.metadata.get("case_action_binding", {})
+                source = {"project_id": project_id, "run_id": result.run_id, "run_item_id": result.run_item_id,
+                    "plan_id": binding.get("plan_id"), "item_key": binding.get("item_key"),
+                    "case_id": result.case_id, "case_version_id": result.case_version_id,
+                    "context_sha256": binding.get("context_sha256")}
+                plan = AIStreamLoadPlan.model_validate(fixed.business_content().get("ai_stream_load_plan"))
+                original = verify_ai_stream_case_projection(plan, job, source=source)
+                if job.tool_key != "performance-test-runner" or requirement_hash(original) != requirement_hash(check):
+                    raise ValueError("原服务端SLA核验与固定用例及实际测量不同")
+                sources.append({"job_id": job.id, "call_id": job.call_id, "status": job.status.value,
+                    "output_sha256": requirement_hash(job.output_payload)})
+                return sources
             usable = usable and job.status.value in {"completed", "partial"}
             observed.append(literal_value(job.output_payload, ref["output_path_tokens"]))
             sources.append({"job_id": job.id, "call_id": job.call_id, "status": job.status.value,
@@ -227,9 +244,10 @@ class PostgresRequirementExecutionStore:
                 fixed = TestCaseVersionRecord.model_validate(case_row["record"])
                 if (str(case_row["project_id"]) != project_id or fixed.id != result.case_version_id or fixed.case_id != result.case_id or
                     version_content_hash(fixed) != fixed.content_hash or impact_record_hash(fixed) != link.version_record_sha256 or
-                    requirement_hash(literal_value(fixed.business_content(), check["expected_path_tokens"])) != requirement_hash(check["expected"])):
+                    requirement_hash(literal_value(fixed.business_content(), check["expected_path_tokens"])) != requirement_hash(
+                        check["sla"] if check.get("method") == "server_sla" else check["expected"])):
                     raise ValueError("执行正文预期与固定完整用例或hash不同")
-                sources = self._tools(cur, project_id, result, ref.verification_id, check)
+                sources = self._tools(cur, project_id, result, ref.verification_id, check, fixed=fixed)
                 saved_checks.append(RequirementExecutionCheck(**ref.model_dump(), run_id=run.id, run_item_id=item.id,
                     attempt_id=result.attempt_id, attempt_no=result.attempt_no, case_id=result.case_id, case_version_id=result.case_version_id,
                     content_hash=fixed.content_hash, version_record_sha256=link.version_record_sha256,

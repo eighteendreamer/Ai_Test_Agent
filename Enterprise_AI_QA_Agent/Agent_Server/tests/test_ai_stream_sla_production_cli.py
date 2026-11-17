@@ -19,4 +19,5 @@ async def test_frozen_ai_sla_uses_original_main_cli_assessment_and_report_app(tm
     # isolated snapshot. It is not a published repository commit or new venv.
     await run_main(tmp_path, (store, source, reference), "approved", "openai_chat_completions",
         frozen_sla={"schema_version": 1, "min_samples_per_stage": 1, "max_error_rate": 0,
-            "max_ttft_p95_ms": 60_000 if expected == "passed" else 0}, expected_formal_status=expected)
+            "max_ttft_p95_ms": 60_000 if expected == "passed" else 0}, expected_formal_status=expected,
+        sla_receipt_mode="omitted" if expected == "passed" else "semantic_pass")

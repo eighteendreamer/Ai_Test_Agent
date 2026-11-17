@@ -4,6 +4,7 @@ from src.runtime.postgres_requirement_store import requirement_hash
 from src.schemas.run_management import RunItemCompletion, TestCaseResultRecord
 from src.schemas.session import VerificationResult
 from src.schemas.case_execution import CaseExecutionCheck
+from src.application.performance.ai_stream_case_verification import validate_ai_stream_case_check
 
 
 def fixed_result(value):
@@ -38,6 +39,10 @@ def body_checks(result, item_key, project_id):
             ref.source_type != "tool_job" or ref.source_id not in tool_ids for ref in verification.evidence)):
             raise ValueError("正文核验没有匹配的实际工具证据")
         for index, check in enumerate(checks):
+            if check.get("method") == "server_sla":
+                validate_ai_stream_case_check(check)
+                values[(verification.id, index)] = check
+                continue
             original = CaseExecutionCheck.model_validate({key: check[key]
                 for key in CaseExecutionCheck.model_fields if key in check})
             if (check.get("method") == "model") != (original.operator == "semantic"):

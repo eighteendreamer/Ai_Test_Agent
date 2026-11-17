@@ -325,3 +325,13 @@ SLA schema_version=1要求显式`min_samples_per_stage>=1`及至少一个阈值�
 历史投影沿同一原测量重新调用Parser／Builder，除原Job／对象字节／固定来源／指标外，必须核对原`run_intent`与完整`SLAResult`，不能把调用者改写的pass或意图存成历史。登记的发行格式包含带SLA的load_plan、load_measurement和sla_result；旧制品、独立依赖／真实供应商／持续容量／完整部署的证据仍分开，实际通过范围见§507。正式用例必须引用其固定验收期望和原`SLAResult.passed`，由原deterministic Assessment裁决；模型的passed文本不代替证据比较。
 
 §507的正式 main／CLI／App 证据仍使用受控本地provider和实际PG／MySQL／Redis／RustFS；它证明冻结SLA在原生产装配、审批、SDK阶段、Assessment、结算、重复ACK、历史动作和浏览器显示中的投影一致，不证明真实供应商、持续容量、TTFT SLA上线阈值或完整E4。默认SDK开关继续关闭，SLA缺省保持旧probe／baseline语义；任意模型文本未附固定期望时不应被当作SLA证据，后续需继续补更广的正式用例／质量门覆盖。
+
+## 正式用例的服务端 SLA 裁决（§508）
+
+固定正式用例的 `ai_stream_load_plan.sla` 本身就是验收条件。原 Assessment 的普通、逐项与事务内入口共用 `_assess_loaded_steps`，为该项所有已归属的性能 ToolJob 自动追加 `method=server_sla` 检查，不由模型决定是否引用。模型省略 SLA 检查或用 semantic 声称通过，都不能覆盖原测量失败；旧无 SLA 用例维持原回执语义。
+
+服务端沿原固定动作解析器核对引用／完整上下文，沿原 Parser／ReportBuilder 重算原 `raw_metrics`，并核对计划指纹、冻结阈值、阶段安排、固定来源、完整 metrics／SLAResult／意图和 verdict。没有可用测量或原判定 inconclusive 时不能通过；原投影漂移显式拒绝并记录原因，不向模型请求重做业务。自动使用的 Job 同样进入原 Verification、正式结果证据和工件清单。
+
+原本显式声明的业务检查仍逐项评估；服务端 SLA 通过不代替其它业务断言。没有新增 Runner、恢复分支、发行格式、公共 DTO 或默认启用权限。实际红绿、当前源码 main／CLI 与剩余环境出口以实施记录 §508 为准。
+
+需求正文候选保留 `server_sla` 原检查及其三态、原工具 observations；显式需求关联核对固定版本的 SLA 快照，并沿同一测量投影器重算实际 Job，原检查必须完整相等。未执行／缺测检查不能据以确认需求通过。旧 deterministic/model 核验、固定结果哈希与客户端只提交引用的契约保持。

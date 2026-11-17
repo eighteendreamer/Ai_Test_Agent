@@ -110,7 +110,7 @@ def native_tool_reply(transport,arguments):
     return response
 
 
-def production_replies(transport, decision, phases):
+def production_replies(transport, decision, phases, *, sla_receipt_mode="literal"):
     def respond(body):
         systems,users,previous=native_request_parts(transport,body)
         response=_reply(transport)
@@ -138,10 +138,12 @@ def production_replies(transport, decision, phases):
                     checks=[{"name":"completed reviewed finite samples","expected_path_tokens":["expected_completed_samples"],
                         "operator":"equals","observations":[{"call_id":returned["output_reference"]["call_id"],
                             "output_path_tokens":["metrics","ai_stream","sample_count"]}]}]
-                    if "expected_ai_sla_passed" in step["content_json"]:
+                    if "expected_ai_sla_passed" in step["content_json"] and sla_receipt_mode != "omitted":
                         checks.append({"name":"reviewed AI SLA","expected_path_tokens":["expected_ai_sla_passed"],
                             "operator":"equals","observations":[{"call_id":returned["output_reference"]["call_id"],
                                 "output_path_tokens":["sla_result","passed"]}]})
+                        if sla_receipt_mode == "semantic_pass":
+                            checks[-1].update(operator="semantic",verdict="passed",reason="Controlled incorrect model claim.")
                 response=native_text_reply(transport,json.dumps({"schema_version":1,"steps":[{"item_key":"target",
                     "status":"passed" if decision=="approved" else "blocked",
                     "summary":"Reviewed finite sample evidence.",
@@ -181,10 +183,10 @@ def returned_owner_diagnostics(directory, task_ids, binding_id):
 @pytest.mark.parametrize("transport",TRANSPORTS)
 @pytest.mark.parametrize("decision",["approved","denied"])
 async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport,
-        frozen_sla=None,expected_formal_status=None):
+        frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal"):
     release_store,_,reference=committed_sdk_release
     phases=[]
-    with _provider(transport,response_factory=production_replies(transport,decision,phases)) as (provider,sends):
+    with _provider(transport,response_factory=production_replies(transport,decision,phases,sla_receipt_mode=sla_receipt_mode)) as (provider,sends):
         async with isolated_runtime(tmp_path) as (settings,processes,run_queue,objects,owned):
             configure_live_rustfs(settings)
             credential=uuid4().hex
@@ -325,6 +327,10 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                             assert job["output_payload"]["metrics"]["ai_stream_load"]["sla"]==workload.sla.model_dump(mode="json")
                             assert job["output_payload"]["sla_result"]["scope"]=="ai_stream_stages"
                             assert job["output_payload"]["sla_result"]["passed"] is (expected_status=="passed")
+                            verification,=checkpoint.assessment.verification_results
+                            server_check,=[check for check in verification.metadata["checks"] if check["method"]=="server_sla"]
+                            assert server_check["sla_result"]==job["output_payload"]["sla_result"]
+                            assert server_check["status"]==("passed" if expected_status=="passed" else "failed")
                     for call in ledger:
                         for ref in [call.request,*[o.response for o in call.response_observations],
                                 *[v for w in call.wire_observations for v in (w.request,w.response)]]:

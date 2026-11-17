@@ -216,7 +216,8 @@ live = pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1" or
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settlement(formal_harness, tmp_path, transport, decision,
-        after_approved=None, before_approval_claim=None, release_capabilities=None, frozen_sla=None, expected_report_verdict=None):
+        after_approved=None, before_approval_claim=None, release_capabilities=None, frozen_sla=None, expected_report_verdict=None,
+        sla_receipt_mode="literal"):
     arguments, receipt = {}, {"schema_version": 1, "steps": []}
     response_target = []
     with _provider(transport, response_factory=lambda body: response_target[0](body)) as (url, sends):
@@ -266,10 +267,12 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                     checks = [{"name": "completed finite samples", "expected_path_tokens": ["expected_completed_samples"],
                         "operator": "equals", "observations": [{"call_id": job.call_id,
                             "output_path_tokens": ["metrics", "ai_stream", "sample_count"]}]}] if decision == "approved" else []
-                    if frozen_sla is not None and decision == "approved":
+                    if frozen_sla is not None and decision == "approved" and sla_receipt_mode != "omitted":
                         checks.append({"name": "reviewed AI SLA", "expected_path_tokens": ["expected_ai_sla_passed"],
                             "operator": "equals", "observations": [{"call_id": job.call_id,
                                 "output_path_tokens": ["sla_result", "passed"]}]})
+                        if sla_receipt_mode == "semantic_pass":
+                            checks[-1].update(operator="semantic", verdict="passed", reason="Controlled incorrect model claim.")
                     receipt["steps"] = [{"item_key": "target", "status": "passed" if decision == "approved" else "blocked",
                         "summary": "Finite reviewed sample count; AI SLA remains unfrozen." if frozen_sla is None
                             else "Reviewed finite samples and frozen AI SLA evidence.", "checks": checks, "outputs": {}}]
@@ -302,6 +305,10 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                     if frozen_sla is not None and decision == "approved":
                         assert job.output_payload["verdict"] == expected_report_verdict
                         assert job.output_payload["metrics"]["ai_stream_load"]["sla"] == frozen.sla.model_dump(mode="json")
+                        verification, = result.assessment_asset.verification_results
+                        server_check, = [check for check in verification.metadata["checks"] if check["method"] == "server_sla"]
+                        assert server_check["sla_result"] == job.output_payload["sla_result"]
+                        assert server_check["status"] == ("passed" if expected_report_verdict == "pass" else "failed")
                     assert job.status.value == ("completed" if decision == "approved" else "denied")
                     assert len(graph_calls) == 2 and len(loads) == (3 if decision == "approved" else 0)
                     ledger = await s.calls.snapshot(s.binding)
