@@ -76,9 +76,12 @@ def test_opaque_non_sdk_schema_cannot_be_misclassified_or_break_an_existing_clai
 
 def test_release_material_inventory_uses_the_original_sdk_and_receipt_schemas():
     from src.application.performance.ai_stream_load import AIStreamLoadPlan, AIStreamLoadReference, ai_stream_performance_material_schemas
+    from src.application.performance.ai_stream_metrics import _Load
+    from src.modes.performance_testing_mode.plan_state import SLAResult
     from src.schemas.report import ReportHistoryIndexResult
     assert ai_stream_performance_material_schemas() == {"load_plan": AIStreamLoadPlan.model_json_schema(),
-        "load_reference": AIStreamLoadReference.model_json_schema(), "history_index_result": ReportHistoryIndexResult.model_json_schema()}
+        "load_reference": AIStreamLoadReference.model_json_schema(), "history_index_result": ReportHistoryIndexResult.model_json_schema(),
+        "load_measurement": _Load.model_json_schema(), "sla_result": SLAResult.model_json_schema()}
 
 
 def test_current_source_probe_exports_sdk_formats_without_enabling_execution():

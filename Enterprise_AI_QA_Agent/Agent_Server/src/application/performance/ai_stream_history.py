@@ -46,6 +46,8 @@ def prepare_ai_stream_history(job, measurement: bytes, *, project_id: str):
         load = parsed.metrics.ai_stream_load
         if (load["plan_sha256"] != document["plan_sha256"] or output["run_id"] != job.id
                 or output["verdict"] != report.verdict or output["execution_status"] != load["status"]
+                or output.get("run_intent") != report.run_intent
+                or ToolJobService._output_hash(output["sla_result"]) != ToolJobService._output_hash(report.sla_result.model_dump())
                 or observation.status != ("completed" if load["status"] == "completed" else "partial")
                 or output.get("project_id") not in {None, project_id}
                 or ToolJobService._output_hash(output["metrics"]) != ToolJobService._output_hash(parsed.metrics.model_dump())):
@@ -63,6 +65,8 @@ def prepare_ai_stream_history(job, measurement: bytes, *, project_id: str):
         else:
             plan = AIStreamLoadPlan.model_validate(arguments["ai_stream_load_plan"])
             workload_id, fingerprint = str(plan.workload_id), plan.fingerprint
+            if (plan.sla.model_dump(mode="json") if plan.sla is not None else None) != load.get("sla"):
+                raise ValueError("History SLA differs from the original inline workload")
         if workload_id != load["workload_id"] or fingerprint != load["plan_sha256"]:
             raise ValueError("History measurement differs from the frozen workload")
         source = {"schema_version": 1, "tool_job_id": job.id, "session_id": job.session_id,

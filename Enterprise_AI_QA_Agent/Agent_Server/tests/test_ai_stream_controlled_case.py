@@ -216,18 +216,19 @@ live = pytest.mark.skipif(os.getenv("RUN_LIVE_PLAN_RUN_CREATION") != "1" or
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settlement(formal_harness, tmp_path, transport, decision,
-        after_approved=None, before_approval_claim=None, release_capabilities=None):
+        after_approved=None, before_approval_claim=None, release_capabilities=None, frozen_sla=None, expected_report_verdict=None):
     arguments, receipt = {}, {"schema_version": 1, "steps": []}
     response_target = []
     with _provider(transport, response_factory=lambda body: response_target[0](body)) as (url, sends):
         configuration = _config(transport, url)
-        frozen = workload(formal_harness, configuration)
+        frozen = workload(formal_harness, configuration, sla=frozen_sla)
         arguments.update(ai_stream_load_ref={"schema_version": 1, "workload_id": str(frozen.workload_id),
             "plan_sha256": frozen.fingerprint}, _case_action={"item_key": "target"})
         # Capture the now-fixed arguments before any real graph call.
         respond, graph_calls, loads = provider_replies(transport, arguments, receipt)
         response_target.append(respond)
-        async with reviewed_case(formal_harness, tmp_path, frozen, activate_newer=True) as formal:
+        async with reviewed_case(formal_harness, tmp_path, frozen, activate_newer=True,
+                expected_sla_passed=True if frozen_sla is not None else None) as formal:
             async with formal_source(formal_harness, formal, configuration, release_capabilities=release_capabilities) as s:
                 prepared = []
                 # This fixture assembles the original single-approval ports,
@@ -265,8 +266,13 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                     checks = [{"name": "completed finite samples", "expected_path_tokens": ["expected_completed_samples"],
                         "operator": "equals", "observations": [{"call_id": job.call_id,
                             "output_path_tokens": ["metrics", "ai_stream", "sample_count"]}]}] if decision == "approved" else []
+                    if frozen_sla is not None and decision == "approved":
+                        checks.append({"name": "reviewed AI SLA", "expected_path_tokens": ["expected_ai_sla_passed"],
+                            "operator": "equals", "observations": [{"call_id": job.call_id,
+                                "output_path_tokens": ["sla_result", "passed"]}]})
                     receipt["steps"] = [{"item_key": "target", "status": "passed" if decision == "approved" else "blocked",
-                        "summary": "Finite reviewed sample count; AI SLA remains unfrozen.", "checks": checks, "outputs": {}}]
+                        "summary": "Finite reviewed sample count; AI SLA remains unfrozen." if frozen_sla is None
+                            else "Reviewed finite samples and frozen AI SLA evidence.", "checks": checks, "outputs": {}}]
                     p = SimpleNamespace(s=s, h=h)
                     raw = wire(p, h.task.id)
                     task = await submissions.submit(raw, pending.approval_wait_receipt.batch[0].approval_id,
@@ -289,10 +295,13 @@ async def test_reviewed_load_uses_dual_owner_approval_and_original_case_settleme
                     assert result.result_asset and result.conversation_response and result.assessment_asset and result.settlement_receipt
                     saved = await formal.store.get_run(s.item.run_id)
                     item = next(row for row in saved.items if row.id == s.item.id)
-                    status = "passed" if decision == "approved" else "blocked"
+                    status = ("failed" if expected_report_verdict == "fail" else "passed") if decision == "approved" else "blocked"
                     assert item.status == status and item.result_id == result.settlement_receipt.result_id
                     assert len(saved.results) == 1 and saved.results[0].attempt_id == s.attempt.id
                     job = await h.jobs.get_job(job.id)
+                    if frozen_sla is not None and decision == "approved":
+                        assert job.output_payload["verdict"] == expected_report_verdict
+                        assert job.output_payload["metrics"]["ai_stream_load"]["sla"] == frozen.sla.model_dump(mode="json")
                     assert job.status.value == ("completed" if decision == "approved" else "denied")
                     assert len(graph_calls) == 2 and len(loads) == (3 if decision == "approved" else 0)
                     ledger = await s.calls.snapshot(s.binding)

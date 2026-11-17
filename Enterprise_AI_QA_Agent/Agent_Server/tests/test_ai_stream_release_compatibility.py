@@ -187,7 +187,16 @@ async def test_exact_sdk_archive_preserves_bytes_formats_defaults_and_original_m
                 assert "ai_stream_performance_materials" not in formats
                 assert "ai_stream_load_available" not in manifest.environment["worker_capabilities"]
             else:
-                assert formats["ai_stream_performance_materials"] == ai_stream_performance_material_schemas()
+                current = ai_stream_performance_material_schemas()
+                # The fixed §496 artifact predates exactly this SLA extension;
+                # compare every old field, not today's enlarged schema to itself.
+                legacy = {key: deepcopy(current[key]) for key in (
+                    "load_plan", "load_reference", "history_index_result")}
+                legacy["load_plan"]["properties"].pop("sla")
+                legacy["load_plan"]["$defs"].pop("AIStreamSLA")
+                assert formats["ai_stream_performance_materials"] == legacy
+                assert "sla" in current["load_measurement"]["properties"]
+                assert "scope" in current["sla_result"]["properties"]
                 assert manifest.environment["worker_capabilities"]["ai_stream_load_available"] is False
             assert not any(".env" in entry or "/data/" in entry or "__pycache__" in entry for entry in archive.namelist())
         for path, descriptor in manifest.files.items():

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from src.schemas.model_config import ModelInvocationParameters, ModelInvocationRequest, ModelTransportOptions
 from .engine_adapter import RawMetrics
+from .ai_stream_sla import AIStreamSLA
 
 
 class AIStreamLoadStage(BaseModel):
@@ -39,6 +40,7 @@ class AIStreamLoadPlan(BaseModel):
     request_json: str
     transport_options: ModelTransportOptions
     stages: tuple[AIStreamLoadStage, ...] = Field(min_length=1)
+    sla: AIStreamSLA | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_workload(self):
@@ -59,7 +61,7 @@ class AIStreamLoadPlan(BaseModel):
         return self
 
     @classmethod
-    def freeze(cls, *, model_runtime, model_key, request, stages):
+    def freeze(cls, *, model_runtime, model_key, request, stages, sla=None):
         configuration = model_runtime.get_model_config(model_key)
         if configuration is None:
             raise ValueError("AI stream load requires an available model configuration")
@@ -67,7 +69,7 @@ class AIStreamLoadPlan(BaseModel):
         return cls(parameters=ModelInvocationParameters.from_configuration(configuration),
             runtime_parameters_json=json.dumps(model_runtime.get_invocation_runtime_parameters(
                 model_key, transport_options=options), sort_keys=True, allow_nan=False),
-            request_json=request.model_dump_json(), transport_options=options, stages=stages)
+            request_json=request.model_dump_json(), transport_options=options, stages=stages, sla=sla)
 
     @property
     def fingerprint(self):
@@ -132,7 +134,11 @@ def resolve_ai_stream_load_plan(arguments, *, bundle, binding):
 def ai_stream_performance_material_schemas():
     """Source-release inventory only; these schemas grant no execution rights."""
     from src.schemas.report import ReportHistoryIndexResult
+    from src.modes.performance_testing_mode.plan_state import SLAResult
+    from .ai_stream_metrics import _Load
 
     return {"load_plan": AIStreamLoadPlan.model_json_schema(),
         "load_reference": AIStreamLoadReference.model_json_schema(),
-        "history_index_result": ReportHistoryIndexResult.model_json_schema()}
+        "history_index_result": ReportHistoryIndexResult.model_json_schema(),
+        "load_measurement": _Load.model_json_schema(),
+        "sla_result": SLAResult.model_json_schema()}

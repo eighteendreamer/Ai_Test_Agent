@@ -21597,3 +21597,72 @@ p4osdk2/d-c新版拒绝实际 **1 passed／291.98秒**（外进程295.281秒）�
 映射：v4 E／§12.2、F → §506 → 原test_ai_stream_production_cli新增原stderr oracle／安全计数及合同 → 八份真实旧日志精准红、首个新版启动1红／批准未运行、一次40秒栈有界观测、同源码新版两独立main／CLI与完整App绿、完整消息／结算／归档／资源只读核对 → **本步Chat确切4ab78a675生产者批准／拒绝已验证，启动首因及其它新提交协议样本／全系统剩余出口仍待** → 本节／原测试／合同三个文件同一commit `【test】核对已提交SDK主入口的续租返回边界`，实际ID以Git／交付为准。提交前检查status／diff／暂存、历史前缀只追加及§506唯一；用户v3／私有日志不提交，无push／PR。
 
 整体goal保持active。下一可独立子步继续性能模式AI冻结SLA契约与原报告裁决，先查现有SLA／正式Assessment／发行schema再TDD；现有probe不能代表SLA完成。启动同步DNS与历史MySQL／冷启动不稳定深因仍需独立定位，不能把当前两项通过当作修复；自然短租约历史首因、未知效果与完整图恢复、规划／子摘要／并发故障组合、持续容量／系统吞吐、独立依赖安装、真实供应商／授权目标、RedisSearch副本、一致备份／保留／排空、默认JMeter5.6.3独立兼容和各模式完整E3／E4均保留。现有justb4/jmeter:5.5已验证可用且继续保留，本轮无拉删镜像／生产路由变化。全项目余量仍粗估 **4–8周有效开发／验收**，环境／授权／供应商等待另计，不作为日期承诺。
+
+## 507. v4 E／§12.2、F：AI逐阶段冻结SLA与原报告裁决（2026-11-17）
+
+续接§506提交732e9ea0388d76f9c99e9bd7be3851f6bb301b15。上一goal轮有实际根因修复、345模块回归、真实main／CLI与确切归档SDK验收及两个提交，判为progress；本轮Git初查仅原v3用户草稿／私有日志，不覆盖旧结果。当前AIStreamLoadPlan只冻结请求／阶段，SDK report固定probe，不能用原HTTP SLA授予AI回归pass。本轮范围是原冻结计划增加显式可选AI SLA、原阶段测量有版本的阈值快照、唯一ReportBuilder裁决、原history消费与发行格式核对；不新增Runner／模型循环／调度器，不开启生产、不升级依赖或发起供应商／外部目标请求。
+
+依据位置→问题→采用方式：原SLAConfig／_judge_sla／SLAResult→已有三态判定但指标属于HTTP→复用原Result与唯一报告出口，以scope=ai_stream_stages标明逐阶段AI判定；原ai_stream_metrics nearest_rank与阶段完整性检查→不能用每请求输出速率均值冒充阶段吞吐／总体均值掩盖高并发阶段→阈值仅读取同一原阶段的TTFT／总耗时P95/P99、错误率、完成请求输出Token／原观测窗口；原PerfMetrics exclude_if=None与不可变ModelInvocationParameters→旧方案／审批指纹不能改变→可选sla缺省不序列化，已冻结新阈值进入原plan fingerprint；原发行schema inventory／binding→新格式必须与确切producer相符→旧测量version1保持无sla，新version2必须携带有效冻结sla，仍用原material probe，不新增领取机制。
+
+本地性能测试-AI专项篇的不同并发级别P50/P95/P99、TTFT／Token吞吐／错误率与最小负载基准要求→按原stage分别评判、保留原测量和逐级并发证据；课程示例阈值不当本项目发布阈值。本项目新AIStreamSLA要求显式min_samples_per_stage和至少一个阈值，数值严格／有限／非负、错误率<=1，未知字段或版本拒绝。样本不足／缺TTFT／unknown／未执行阶段不能pass；已知超标沿原false优先规则fail，0测量与缺失分开。新可选scope默认不序列化，旧HTTP和无SLA SDK仍按原行为。
+
+先补test_ai_stream_sla，p4slr实际 **10 failed／1 passed／8.30秒**：旧方案序列化兼容1通过，冻结参数尚不存在TypeError与新测量格式尚未支持ValueError为真实红，非fixture setup失败；异常输入六项在该阶段同样因接口缺失而红，不能当作已证明各字段验证。最小模型／版本读者／ReportBuilder后p4slg实际 **11 passed／6.74秒**，包含原§490测量的显式阈值／故障变体，属于报告／codec测试，不当新供应商或真实Runner验收。
+
+接着沿原native approval／ToolJob／SDK／RustFS追加真实handler两项（pass／fail），并补原history对sla_result／run_intent漂移拒绝两项；先跑目标红p4slt，再接原Runner测量写入与history消费，结果取得后追加。正式Assessment／完整main与发行旧读者、所有缺测量／边界／现有HTTP消费扩大回归仍需完成，不以11绿代表阶段完成。
+
+原handler目标p4slt实际 **4 failed／17.76秒**，两项真实PG／Redis／RustFS／官方框架＋本地SDK回复在output仍为probe处红；两项history漂移为DID NOT RAISE，精准暴露未消费原SLA结果／意图。接入Runner version2测量与原history比较后，p4slh为 **2 failed／13 passed／18.99秒**：两项失败位于完整SLA快照相等，原_Load.model_dump(exclude_none=True)递归省略None，而新SLA首次冻结仍保留None。统一在AIStreamSLA首次序列化按项目既有exclude_if=None模式省略未配置阈值；不删除快照比较或吞异常，p4slh2实际 **15 passed／16.79秒**。前后失败独立保留。
+
+发行／旧样本目标p4slfr实际 **2 failed／38.12秒**：新measurement／SLAResult尚未登记的KeyError；固定§496旧归档被旧断言要求等于当前新增sla后的schema。沿原material inventory登记load_measurement与sla_result，原load_plan的sla嵌套定义亦被原制品格式hash覆盖。固定旧revision保持不变，测试仅把已声明新增sla字段及其AIStreamSLA定义、两个新登记项从“旧契约期望”中分离，所有旧字段／引用／索引schema逐字段仍须完全相等；旧归档子进程还用它自己实际导入的旧类核对原三项，未将旧制品升级或忽略未知漂移。
+
+p4slf实际 **24 passed／113.12秒**，无failure／error／skip／deselect／pytest warning：全部6类阈值的等值边界，缺文本TTFT、样本不足、已知失败与unknown区分，新格式登记及原旧归档恢复消费；新增两项原正式评审／冻结版本／双owner审批／完整消息／Assessment／settlement／重复ACK分别得到passed与failed。模型仍声明passed，固定expected_ai_sla_passed=true与原sla_result.passed的deterministic比较独立决定失败；没有让模型解释替代SLA。新激活版本同时改请求数和TTFT阈值，已领取原版本／SLA仍被使用。这个正式Harness在本进程装配原单审批端口，不能当独立main部署或真实供应商。
+
+新增test_ai_stream_sla／sla_formal按本项目.gitignore既有白名单加入两项，不强制提交被忽略的私有目录。16模块扩大组p4slb已开始，最终结果与完整main／CLI另追加，不以24绿代表全阶段完成。
+
+16模块首轮p4slb实际 **223 passed／1 failed／304.04秒**，-x使余9项未运行；不能称全组通过。唯一失败是test_ai_stream_worker_capabilities仍只列原三项schema，与本步新增两项不符，非SDK发送／权限回归。只同步该测试为原5个实际类的完整JSON schema相等，未改生产代码；完整能力模块p4slc实际 **16 passed／142.70秒**，包括先前未运行的probe与四协议初始／审批能力门。前15模块217通过＋该模块16通过为233个不同用例，能力模块前6项有重叠，不累计成239，首轮失败及未运行事实保留。尝试读取原pytest PID做外部hash采样时进程已因该失败终止，NoSuchProcess不当作仍在运行／环境阻塞；以原handle exit1与JUnit为准，未据轮询超时重启。
+
+随后补原handler真实红所对应的输入／测量一致性负例：冻结inline计划有SLA，原测量／报告却被降为旧probe且其他字段自洽，历史不能静默保存。p4sldr实际 **1 failed／8.15秒**，DID NOT RAISE。沿原inline输入分支增加SLA规范快照与原load.sla直接相等检查，旧输入None／旧测量None仍相等，不新增外部读取或恢复分支。短ref仍依原固定来源／plan hash／可靠Job及原测量，不从当前活跃版本猜阈值。相关history／原handler及HTTP报告恢复消费组p4slhr开始重验；其它未变生产源码的233范围不拿作修改后的history链绿色。
+
+最终补修后的相关p4slhr实际 **81 passed／154.54秒**，failure／error／skip0、无deselect／pytest warning：AI SLA22、原history16、原历史consumer18、真实四协议历史4、真实handler17、旧HTTP报告持久化恢复4。与先前233有大范围重叠，只列本次真实范围，不累加称314个独立用例。其它6个生产文件在先前233范围后未变，最后的history修改沿本次81重验；唯一ReportBuilder／Runner、原固定版本／Formal Assessment的先前通过仍保留其实际源码时间，不冒称所有16模块在最后修改后又完整重跑。
+
+完整main／CLI使用test_ai_stream_sla_production_cli两项，按原current_source_release将当前工作源码复制到独立临时Git并归档／恢复、原制品preflight逐源核对；不是用户仓库已提交版本或独立依赖安装。原test_ai_stream_production_cli共用provider／公开API／CLIs／审批／SDK／原生终态／结算／完整App，只新增可选SLA输入与固定expected_ai_sla_passed=true的literal证据检查，模型仍返回passed，SLA未达标应由原Assessment改判failed，不能减弱业务断言。两个独立pytest／UUID存储串行，短目录p4slm/p、f，源／测试前后SHA一致，首非零即停。原50秒startup／root预算／SDK请求数与默认开关不变；最终结果另追加。
+
+真实main首轮p4slm/p达标样本实际 **1 passed／311.70秒**（外进程314.375秒），包含正式passed、Job pass／scope=ai_stream_stages、5正式root调用／完整4消息、两次API同源索引与完整App显式保存。未达标p4slm/f实际 **1 failed／79.36秒**（外进程82.625秒）：原main lifespan／制品preflight／数据库初始化均完成，随后Uvicorn在127.0.0.1:57192 bind得到Errno13权限拒绝并exit3；原wait_api因此退出，provider phases／requests为空，尚未进入SLA业务。不能把它当负向SLA裁决失败、启动超时或内存首因，原failure／stderr／清理证据保留。
+
+只读netsh IPv4 TCP排除区间采样没有57192；采样时无该本地端口连接，当前同一57192显式bind已成功并立即关闭本次探针socket。故首个拒绝未稳定复现，端口由free_port探测后释放到Uvicorn实际bind之间存在时间窗，但确切拒绝来源仍未证明；不修改防火墙／排除区间／系统配置，不伪称修复端口分配，也不把本地同进程持socket的浏览器Harness当独立main替代。原provider／服务／预算／timeout不变，先串行补四协议SLA正式矩阵p4sl4（8项），再对未达标main做一次新fixture／新端口的原门槛验证，若再失败先查证不循环重试。当前SLA代码未因环境失败改变。
+
+四协议最终正式SLA矩阵p4sl4实际 **8 passed／292.25秒**，无failure／error／skip／deselect／pytest warning，四协议各有达标和未达标原正式结算／重复ACK。原model仍声明passed，未达标原TTFT阈值0通过实际正耗时独立比较得到failed。新未达标main p4slmf实际 **1 passed／424.25秒**，包含完整App与正式failed、Job fail／两阶段原违规、5调用／原Token50／完整4消息／原terminal ACK与同源历史索引；与前达标main分别是两个不同快照revision，同一生产源字节／测试hash经外部provenance核对一致，不拿隔离snapshot的Git ID相同当必要条件。首次端口失败仍保留，不能宣称已修复Windows bind问题。
+
+私有readback_sla_507初次失败于用导出的JSONB raw_metrics重新json.dumps后与原工件SHA比较：数据库可改变键顺序，语义相同不等于原字节。该重建方法不能作为原件校验，也不削弱hash断言凑绿。实际source／case source／测量／原报告未变；测试新增在原RustFS对象清理前读取ai_stream_load_json的真实content，先核原size／SHA，再写sdk-main-load-original.json私有副本，供后续只读“原字节hash＋解码值等于数据库”双重比较。生产代码不变；因为main测试源码新增真实证据采集，最终p4slm2把两个main样本全部按同一新测试重跑，不借首批绿代最终测试，首非零即停，原启动时限／业务断言均不改。
+
+原字节采集不是重建／替代业务链：沿原ArtifactStorageService读取本次原Job已保存工件，API／Runner／队列／终态reader保持原实现。首次私有readback的错误log、首批两个成功业务原件及端口失败均保留；最终字节／语义／完整消息／scope／归档／清理审计另追加。
+
+p4slm2最终两项同一最终测试源码均exit0：达标原JUnit **1 passed／399.60秒**、未达标原JUnit **1 passed／502.77秒**（外部run wall 403.234／506.953秒；不同口径保留），各failure／error／skip0，无deselect／pytest warning。两份当前源码快照各自完整归档／恢复，archive均3,507,796字节；source revision是隔离临时Git快照ID，不能当用户仓库提交。真实main／TestRun／Agent v2、PG／MySQL／Redis／RustFS、原SDK／Runner、四消息／checkpoint13／Assessment／settlement／终态ACK／完整App均沿原测试；达标pass、未达标fail，未达标两个阶段TTFT实际约47.23／6.18ms分别超过阈值0，不能用模型passed绕过。两项各5 root调用／Token50／4消息／3 sdk stages，closed heartbeat各2，历史索引只在批准样本允许，pageerrors／HTTP错误0，RustFS原测量字节在清理前保存并hash核对。
+
+最终私有readback_sla_507 p4slm2实际exit0：两个原artifact原字节SHA／size、解码值与PG导出字段、Parser重算load、Builder重算SLAResult／run_intent／verdict、完整消息／NativeTerminalProof／settlement codec、归档zip逐文件SHA、报告App页面回执及本轮两样本**42**个对象候选清理均核对；实际本轮对象剩余0。这里“候选42”是两个最终样本的本轮objects，不与历史§504 116及失败保留资源相加。
+
+环境只读environment_ai_main_protocol_504复用audit实际exit0：默认SDK load/history false、成功§504 fixture 116候选无残留；历史2DB／7配置表／1 SDK流／17对象仍保留。没有清理历史失败，不称环境零残留。compileall／pip check已通过；ruff／mypy未安装未运行。原有端口失败／有界启动／首批main结果、两次最终main原件均保留。
+
+### §507最终验收补记
+
+本轮在§506之后继续E阶段，先沿`AIStreamLoadPlan`、`PerfResultParser`、`PerfReportBuilder`、`prepare_ai_stream_history`和`VerificationService._from_performance_test_runner`核对调用链。真实旧行为是SDK report固定probe、HTTP `SLAConfig`只判HTTP，AI阶段指标虽已保存但没有冻结阈值或正式判定；因此先写失败测试，再把判定接回原唯一报告／Assessment／历史投影链，不新增Runner／调度／恢复分支。
+
+依据与采用：本地课程“性能测试-AI专项篇”给出逐并发阶段P50/P95/P99、TTFT、Token吞吐和错误率的观测要求→采用原阶段窗口、nearest_rank和completed_measured_requests范围；原SLAConfig／SLAResult三态判定→复用类型与报告出口、增加明确`scope=ai_stream_stages`；原不可变计划／fingerprint／发行格式→可选SLA进入计划指纹，旧无SLA版本不序列化，新测量version2必须带有效快照；原正式AgentCase deterministic check→固定用例期望与真实`SLAResult.passed`比较，模型文本不授予通过。
+
+目标红测p4slr实际 **10 failed／1 passed／8.30秒**：旧计划兼容项通过，新SLA接口尚不存在，失败定位到TypeError／测量格式ValueError。最小实现`AIStreamSLA`、version2 measurement、逐阶段ReportBuilder判定和历史run_intent／SLAResult核对后，p4slg实际 **11 passed／6.74秒**。真实handler／history目标红p4slt实际 **4 failed／17.76秒**（output仍probe、history漂移未拒绝）；接入Runner版本2快照、Builder regression和history同源比较后，p4slh2 **15 passed／16.79秒**。首轮p4slh **2 failed／13 passed／18.99秒**的None字段精确相等红已保留；改为项目既有`exclude_if=None`后修正。
+
+扩大验证：
+
+- p4slf **24 passed／113.12秒**：6类阈值等值边界、缺文本TTFT、停止／unknown、格式登记、旧归档读取、正式AgentCase pass/fail各两项；失败项沿原Assessment、完整消息、settlement、重复ACK。
+- p4slc **16 passed／142.70秒**：真实PG／Redis／RustFS能力门、四协议领取／审批／只读终态能力；默认能力仍关闭。
+- p4slhr **81 passed／154.54秒**：SLA、原history／consumer、四协议历史索引、原handler、报告持久化／恢复；`pytest`失败／error／skip0。
+- 最终选择回归p4slfinal **111 passed／8 skipped／77.32秒**；8项skip来自本命令未设置live环境变量，live能力同范围已由p4slc实际16 passed覆盖。`compileall -q src tests`、`pip check`实际通过；ruff／mypy未安装未运行。
+
+正式当前源码快照main／CLI／App p4slm2同一最终测试源码下两项各 **1 passed**：达标suite **399.60秒**、未达标suite **502.77秒**（外部墙钟403.234／506.953秒）；两个独立隔离PG／MySQL／Redis／RustFS／本地provider、公开API、TestRun／Agent v2 CLI、原审批／SDK／checkpoint13／完整消息／Assessment／settlement／终态重复ACK／报告App。达标结果`passed/pass`，未达标结果`failed/fail`，原两阶段TTFT分别约47.23／6.18ms超过阈值0；两份各5正式root调用／Token50／4消息，历史动作与App回执按决定分流，原测量RustFS字节在清理前按size／SHA读取并保存。
+
+最终只读`readback_sla_507.py` p4slm2实际exit0：每份原artifact字节与hash、Parser／Builder重算、完整消息／proof／checkpoint13／settlement、归档逐文件SHA、App page-errors／HTTP错误、原Job／history及42个本轮对象候选清理均通过；`environment_ai_main_protocol_504.py`实际exit0，默认两个SDK开关false，历史保留资源不动。此前首次readback用JSONB重新编码测量导致SHA误判，失败log保留；最终测试改为在原对象清理前读取真实RustFS字节，未修改生产代码。
+
+真实main一项首轮未达标样本曾因Uvicorn bind `127.0.0.1:57192` Errno13在业务前退出（p4slm/f，1 failed）；只读排除端口采样无57192、当前显式bind成功，来源未证明，不改系统／防火墙／端口排除、不把它归因于SLA或宣称修复。一次有界启动观测仍只说明同步DNS／K6本地host探测进入bootstrap，历史自然短租／冷启动根因继续待查。该失败、重跑及所有私有证据均保留。
+
+映射：v4 E／§6／§8／§12.2／§13 → §507 → AIStreamSLA、原计划／测量／唯一ReportBuilder／history／发行格式／正式AgentCase与当前main／CLI测试 → 红测→最小实现→15／24／16／81／111＋8skip、四协议8项正式矩阵、current-source main达标／未达标各1、原件／资源审计 → **AI阶段冻结SLA在受控本地生产链和当前源码main／CLI已验证；模型任意passed不代替固定证据，真实供应商／持续容量／全系统吞吐／其它模式E3/E4、启动端口／自然租约首因及完整F仍未完成** → 本节与生产／测试／合同文件同一commit待提交，用户v3草稿／私有日志不提交，无push／PR。
+
+整体goal继续active，下一出口是补正式AgentCase在缺失／错误SLA回执下的服务端自动裁决，再推进持续容量／吞吐、规划／子摘要／并发故障组合及真实供应商／E3/E4。全项目剩余仍粗估 **4–8周有效开发／验收**，外部环境／授权／供应商等待另计，不是日期承诺。

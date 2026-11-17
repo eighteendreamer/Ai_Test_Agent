@@ -11,6 +11,7 @@ import json
 from html import escape
 from typing import Any
 from src.application.performance.request_validation import request_validation
+from src.application.performance.ai_stream_sla import AIStreamSLA, AI_STREAM_SLA_THRESHOLDS
 
 from src.modes.performance_testing_mode.contracts import (
     RUN_INTENT_PROBE,
@@ -79,11 +80,42 @@ class PerfReportBuilder:
         if load is None:
             raise ValueError("AI stage report requires its original load measurement")
         report = PerfReport(report_id=f"rpt-{uuid.uuid4().hex[:8]}", run_id=run_id,
-            run_intent=RUN_INTENT_PROBE, metrics=parsed.metrics, execution_status=load["status"],
+            run_intent=RUN_INTENT_REGRESSION if load.get("sla") is not None else RUN_INTENT_PROBE,
+            metrics=parsed.metrics, execution_status=load["status"],
             request_validation={"status": "not_requested"})
-        report.sla_result = self._judge_sla(parsed.metrics, SLAConfig(), RUN_INTENT_PROBE)
+        report.sla_result = (self._judge_ai_stream_sla(load) if load.get("sla") is not None
+            else self._judge_sla(parsed.metrics, SLAConfig(), RUN_INTENT_PROBE))
         report.engine_threshold_crosscheck = self._crosscheck_thresholds({}, report.sla_result)
         return self._finish(report)
+
+    def _judge_ai_stream_sla(self, load) -> SLAResult:
+        sla = AIStreamSLA.model_validate(load["sla"])
+        missing, violations = [], []
+        for index, stage in enumerate(load["stages"]):
+            summary = stage["ai_stream"]
+            prefix = f"ai_stream.stages.{index}."
+            if summary["measured_complete_count"] < sla.min_samples_per_stage:
+                missing.append(prefix + "measured_complete_count")
+            if summary["status"] != "complete":
+                missing.append(prefix + "measurements")
+            for name, metric, quantile, direction, _ in AI_STREAM_SLA_THRESHOLDS:
+                threshold = getattr(sla, name)
+                if threshold is None:
+                    continue
+                actual = summary[metric][quantile] if quantile is not None else summary[metric]
+                key = prefix + metric + ("." + quantile if quantile is not None else "")
+                if actual is None:
+                    missing.append(key)
+                elif (actual < threshold if direction == "lower" else actual > threshold):
+                    violations.append(SLAViolation(metric=key, actual=actual, threshold=threshold))
+        if load["unattempted_sample_count"] or load["status"] != "completed":
+            missing.append("ai_stream.unattempted_or_stopped_work")
+        result = SLAResult(scope="ai_stream_stages", passed=False if violations else None if missing else True,
+            violations=violations, missing_metrics=missing)
+        logger.info("performance_ai_stream_sla_judged", extra={"operation_id": load["workload_id"],
+            "event_count": len(load["stages"]), "recovery_reason": "criteria_violated" if violations
+                else "measurements_missing" if missing else "criteria_satisfied"})
+        return result
 
     def _finish(self, report: PerfReport) -> PerfReport:
         report.verdict = self._decide_verdict(report)
@@ -251,10 +283,10 @@ class PerfReportBuilder:
                 or report.evidence_status not in {None, "saved"}):
             return VERDICT_INCONCLUSIVE
         if report.metrics.ai_stream is not None:
-            # AI observations are a separate measurement family. The current
-            # frozen SLA only specifies HTTP metrics; never reuse HTTP pass as
-            # proof of an AI regression SLA that has not been configured.
-            if report.metrics.ai_stream["status"] != "complete" or report.run_intent != RUN_INTENT_PROBE:
+            # HTTP SLA cannot grant an AI regression pass. The SDK builder
+            # separately judges the frozen criteria against original stages.
+            if (report.metrics.ai_stream["status"] != "complete" or report.run_intent != RUN_INTENT_PROBE
+                    and report.sla_result.scope != "ai_stream_stages"):
                 return VERDICT_INCONCLUSIVE
         if report.run_intent == RUN_INTENT_PROBE:
             return VERDICT_BASELINE
@@ -314,7 +346,8 @@ class PerfReportBuilder:
         if m.ai_stream is not None:
             lines.append("## AI 流式观测")
             lines.append("")
-            lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(m.ai_stream))
+            lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(m.ai_stream,
+                m.ai_stream_load.get("sla") if m.ai_stream_load is not None else None))
             lines.append("")
 
         if m.ai_stream_load is not None:
@@ -324,7 +357,7 @@ class PerfReportBuilder:
             for index, stage in enumerate(load["stages"], 1):
                 lines.extend([f"### 阶段 {index}（并发 {stage['concurrency']}）", "",
                     f"- 状态: {stage['status']}；计划／已尝试: {stage['planned_requests']} / {stage['attempted_requests']}"])
-                lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(stage["ai_stream"]))
+                lines.extend(f"- {label}: {value}" for label, value in self._ai_stream_rows(stage["ai_stream"], load.get("sla")))
                 lines.append("")
 
         if report.error_breakdown.protocol_errors or report.error_breakdown.application_errors:
@@ -345,7 +378,7 @@ class PerfReportBuilder:
             lines.append("## SLA 违规")
             lines.append("")
             for v in report.sla_result.violations:
-                comparator = "<" if v.metric == "throughput_tps" else ">"
+                comparator = "<" if v.metric == "throughput_tps" or v.metric.endswith(".completed_output_tokens_per_second") else ">"
                 lines.append(f"- **{v.metric}**: 实际 {v.actual:.2f} {comparator} 阈值 {v.threshold:.2f}")
             lines.append("")
 
@@ -430,7 +463,8 @@ class PerfReportBuilder:
         lines.append("</table>")
         if m.ai_stream is not None:
             lines.append("<h2>AI 流式观测</h2><table><tr><th>指标</th><th>值</th></tr>")
-            for label, value in self._ai_stream_rows(m.ai_stream):
+            for label, value in self._ai_stream_rows(m.ai_stream,
+                    m.ai_stream_load.get("sla") if m.ai_stream_load is not None else None):
                 lines.append(f"<tr><td>{escape(label)}</td><td>{escape(str(value))}</td></tr>")
             lines.append("</table>")
 
@@ -442,7 +476,7 @@ class PerfReportBuilder:
                 lines.append(f"<h3>阶段 {index}（并发 {stage['concurrency']}）</h3>"
                     f"<p>状态: {escape(stage['status'])}；计划／已尝试: {stage['planned_requests']} / {stage['attempted_requests']}</p>"
                     "<table><tr><th>指标</th><th>值</th></tr>")
-                for label, value in self._ai_stream_rows(stage["ai_stream"]):
+                for label, value in self._ai_stream_rows(stage["ai_stream"], load.get("sla")):
                     lines.append(f"<tr><td>{escape(label)}</td><td>{escape(str(value))}</td></tr>")
                 lines.append("</table>")
 
@@ -459,7 +493,7 @@ class PerfReportBuilder:
         lines.append("</body></html>")
         return "\n".join(lines)
 
-    def _ai_stream_rows(self, summary):
+    def _ai_stream_rows(self, summary, sla=None):
         rows = [("样本状态", summary["status"]),
             ("独立样本／完成／失败／未完成／未知",
                 " / ".join(str(summary[name]) for name in (
@@ -471,7 +505,12 @@ class PerfReportBuilder:
             ("完成请求输出 Token", self._measurement(summary["completed_output_tokens"], precision=0)),
             ("完成请求输出 Token 吞吐", self._measurement(summary["completed_output_tokens_per_second"], " token/s")),
             ("吞吐范围", summary["token_throughput_scope"]),
-            ("AI SLA", "未冻结；不据此判定回归 pass")]
+            ("AI SLA", "已冻结；逐阶段判定" if sla is not None else "未冻结；不据此判定回归 pass")]
+        if sla is not None:
+            criteria = AIStreamSLA.model_validate(sla)
+            rows.append(("每阶段最少有效完成样本", criteria.min_samples_per_stage))
+            rows.extend((label, getattr(criteria, name)) for name, _, _, _, label in AI_STREAM_SLA_THRESHOLDS
+                if getattr(criteria, name) is not None)
         for key, title in (("ttft_ms", "TTFT"), ("response_total_ms", "总耗时"), ("headers_ms", "响应头"),
                 ("text_span_ms", "文本阶段"), ("response_tail_ms", "尾段")):
             rows.append((f"{title} 有效样本", summary[key]["count"]))

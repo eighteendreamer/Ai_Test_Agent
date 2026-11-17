@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
 
+from .ai_stream_sla import AIStreamSLA
+
 
 logger = logging.getLogger(__name__)
 MeasuredNumber = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
@@ -89,6 +91,7 @@ class _Load(BaseModel):
     attempted_sample_count: StrictInt = Field(ge=0)
     stages: list[_LoadStage] = Field(min_length=1)
     case_source: _CaseSource | None = None
+    sla: AIStreamSLA | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def summarize_ai_stream_load(value, batch_value):
@@ -103,7 +106,8 @@ def summarize_ai_stream_load(value, batch_value):
         load, batch = _Load.model_validate(value), _Batch.model_validate(batch_value)
         operation = f"ai-stream:{load.workload_id}"
         reason = "version"
-        if load.schema_version != 1 or batch.schema_version != 1:
+        if (batch.schema_version != 1 or load.schema_version not in {1, 2}
+                or (load.schema_version == 2) != (load.sla is not None)):
             raise ValueError("Unsupported AI stream load measurement version")
         reason = "sample_identity_or_count"
         if (load.attempted_sample_count != len(batch.samples) or load.attempted_sample_count > load.planned_sample_count

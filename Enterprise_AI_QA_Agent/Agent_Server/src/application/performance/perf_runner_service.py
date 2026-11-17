@@ -234,6 +234,8 @@ class PerfRunnerService:
                 "workload_id": str(plan.workload_id), "status": status,
                 "planned_sample_count": sum(stage.requests for stage in plan.stages),
                 "attempted_sample_count": len(samples), "stages": stages}})
+        if plan.sla is not None:
+            raw.raw_data["ai_stream_load_v1"].update(schema_version=2, sla=plan.sla.model_dump(mode="json"))
         return AIStreamLoadResult(status=status, raw_metrics=raw)
 
     def detect_backend(self, engine_key: str = "k6") -> str:

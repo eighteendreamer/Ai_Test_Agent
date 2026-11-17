@@ -138,8 +138,13 @@ def production_replies(transport, decision, phases):
                     checks=[{"name":"completed reviewed finite samples","expected_path_tokens":["expected_completed_samples"],
                         "operator":"equals","observations":[{"call_id":returned["output_reference"]["call_id"],
                             "output_path_tokens":["metrics","ai_stream","sample_count"]}]}]
+                    if "expected_ai_sla_passed" in step["content_json"]:
+                        checks.append({"name":"reviewed AI SLA","expected_path_tokens":["expected_ai_sla_passed"],
+                            "operator":"equals","observations":[{"call_id":returned["output_reference"]["call_id"],
+                                "output_path_tokens":["sla_result","passed"]}]})
                 response=native_text_reply(transport,json.dumps({"schema_version":1,"steps":[{"item_key":"target",
-                    "status":"passed" if decision=="approved" else "blocked","summary":"Reviewed finite samples; no frozen AI SLA.",
+                    "status":"passed" if decision=="approved" else "blocked",
+                    "summary":"Reviewed finite sample evidence.",
                     "checks":checks,"outputs":{}}]}))
                 phase="graph_receipt"
         else:
@@ -175,7 +180,8 @@ def returned_owner_diagnostics(directory, task_ids, binding_id):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport",TRANSPORTS)
 @pytest.mark.parametrize("decision",["approved","denied"])
-async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport):
+async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport,
+        frozen_sla=None,expected_formal_status=None):
     release_store,_,reference=committed_sdk_release
     phases=[]
     with _provider(transport,response_factory=production_replies(transport,decision,phases)) as (provider,sends):
@@ -205,7 +211,7 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
             workload=AIStreamLoadPlan.freeze(model_runtime=runtime,model_key=model.key,
                 request=ModelInvocationRequest(system_prompt="Return the reviewed workload fixture.",
                     messages=[{"role":"user","content":"reviewed input"}]),
-                stages=(AIStreamLoadStage(concurrency=1,requests=1),AIStreamLoadStage(concurrency=2,requests=2)))
+                stages=(AIStreamLoadStage(concurrency=1,requests=1),AIStreamLoadStage(concurrency=2,requests=2)),sla=frozen_sla)
             processes.env=child_environment(settings)
             port=free_port()
             api_args=("-m","uvicorn","src.main:app","--host","127.0.0.1","--port",str(port))
@@ -228,6 +234,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     assert response.status_code==200,response.text
                     content={"objective":"Run only this reviewed SDK workload","ai_stream_load_plan":workload.model_dump(mode="json"),
                         "expected_completed_samples":3}
+                    if frozen_sla is not None:
+                        content["expected_ai_sla_passed"]=True
                     case=await post(f"/projects/{project['id']}/test-cases",{"case_key":"sdk-main-case","title":content["objective"],
                         "mode_key":"performance_testing","case_type":"json","content_json":content,
                         "source_refs":[{"source_type":"manual","source_id":"sdk-main-reviewed"}],"model_key":"manual",
@@ -267,7 +275,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                             assert accepted["task"]["operation"]=="case_approval"
                         else:
                             assert detail["run"]["status"]=="completed",detail
-                    assert detail["items"][0]["status"]==("passed" if decision=="approved" else "blocked"),detail
+                    expected_status=expected_formal_status or ("passed" if decision=="approved" else "blocked")
+                    assert detail["items"][0]["status"]==expected_status,detail
                     assert len(detail["results"])==1
                     attempt,=detail["attempts"]
                     assert attempt["checkpoint_version"]==13
@@ -311,6 +320,11 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     assert len(ledger)==(5 if decision=="approved" else 2) and all(r.phase=="completed" for r in ledger)
                     if decision=="approved":
                         assert max(r.intent.reserved_input_tokens for r in ledger)>100_000
+                        if frozen_sla is not None:
+                            assert job["output_payload"]["run_intent"]=="regression"
+                            assert job["output_payload"]["metrics"]["ai_stream_load"]["sla"]==workload.sla.model_dump(mode="json")
+                            assert job["output_payload"]["sla_result"]["scope"]=="ai_stream_stages"
+                            assert job["output_payload"]["sla_result"]["passed"] is (expected_status=="passed")
                     for call in ledger:
                         for ref in [call.request,*[o.response for o in call.response_observations],
                                 *[v for w in call.wire_observations for v in (w.request,w.response)]]:
@@ -318,7 +332,12 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                             raw=(await objects.read_object_uri(ref.storage_uri))["content"]
                             assert len(raw)==ref.size_bytes and hashlib.sha256(raw).hexdigest()==ref.sha256
                     for row in job["output_payload"].get("artifacts",[]):
-                        if str(row.get("path","")).startswith("rustfs://"): owned.append(row["path"])
+                        if str(row.get("path","")).startswith("rustfs://"):
+                            owned.append(row["path"])
+                            if row["type"]=="ai_stream_load_json":
+                                measurement=(await objects.read_object_uri(row["path"]))["content"]
+                                assert len(measurement)==row["size_bytes"] and hashlib.sha256(measurement).hexdigest()==row["sha256"]
+                                (tmp_path/"sdk-main-load-original.json").write_bytes(measurement)
                     reports=await get("/reports?limit=100")
                     entry=next(r for r in reports["items"] if r["session"]["id"]==binding["session_id"])
                     if decision=="approved":

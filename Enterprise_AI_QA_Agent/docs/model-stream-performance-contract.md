@@ -311,3 +311,17 @@ test_ai_stream_release_compatibility.py固定§495（1322142078763c7021247c29e48
 §504已通过样本中重复owner拒绝的实际发起者经外部栈观测定位为原heartbeat进入live fence；本条不解释历史自然短租约或其他来源的拒绝。红绿、真实锁竞态、失租负例、跨层和独立main／CLI的实际验证以§505追加记录为准，不能从事件名或测试定义推断完成。
 
 §506在原SDK主入口测试读取已退出的两个原Agent CLI stderr：合法返回不得出现两种live owner拒绝事件，观察到的`framework_execution_renewal_closed`必须对应原task／binding、`completed`和`automatic_replay=false`。安全计数作为`returned_owner_heartbeats`写入该测试私有结果，不新增产品API／DTO。监控可能在下次心跳前取消，日志零条不能替代或否定原数据库／scope证明；完整原生消息、账本、settlement及重复ACK的原断言仍是主oracle。历史日志重放的目标失败与确切新提交的实际main／CLI验收分开报告，不因日志计数或旧版绿色推断全系统完成。
+
+## 冻结的AI逐阶段SLA
+
+§507扩展前述“当前SDK只有probe／尚无AI SLA”的能力边界。`AIStreamLoadPlan.sla`为可选、不可变的`AIStreamSLA`；未设置时不序列化，旧方案指纹、version1测量与probe行为保持。SLA进入原计划指纹、固定用例版本与短引用，不接受批准后的替代阈值，也不从当前活跃新版本重新取值。SLA只描述验收条件，不能授予SDK调用、审批或恢复权限。
+
+SLA schema_version=1要求显式`min_samples_per_stage>=1`及至少一个阈值。可选上限为`max_ttft_p95_ms`、`max_ttft_p99_ms`、`max_response_total_p95_ms`、`max_response_total_p99_ms`、`max_error_rate`；下限为`min_completed_output_tokens_per_second`。时间单位ms、错误率为0–1比例、吞吐为token/s。数值严格、有限且非负；上限等值与下限等值均达标，0和缺失区分，未知字段／版本拒绝。未配置阈值从首次冻结开始省略，不靠后续投影增删字段来凑相等。
+
+原Runner仅在方案携带SLA时将既有`ai_stream_load_v1`容器中的内部测量`schema_version`写为2，并保存完整规范SLA；version1不能带SLA，version2必须带有效SLA。原Parser继续从原样本／原阶段窗口重算统计和核对缓存，不新算一套测量。唯一ReportBuilder对每个阶段分别比较，输出`run_intent=regression`、`SLAResult.scope=ai_stream_stages`及具体阶段指标路径；不会用总体均值掩盖某个高并发阶段。Token吞吐始终为该阶段有效完成输出Token除以原完整观测窗口，保留`completed_measured_requests`范围标签，不当作服务端生成能力、收费Token或每请求速率均值。
+
+有效完成测量数量不足、所需TTFT缺失、unknown／部分测量、停止或未执行阶段均保留缺口，不能pass；可确定的阈值违反优先返回fail，否则缺口为inconclusive。没有SLA仍probe／baseline，HTTP SLA不能变成AI回归证明。原JSON、Markdown、HTML共用同一判定／指标映射，显示被冻结的实际阈值和最少样本；scope缺省不序列化，不改变旧HTTP结果字节形状。
+
+历史投影沿同一原测量重新调用Parser／Builder，除原Job／对象字节／固定来源／指标外，必须核对原`run_intent`与完整`SLAResult`，不能把调用者改写的pass或意图存成历史。登记的发行格式包含带SLA的load_plan、load_measurement和sla_result；旧制品、独立依赖／真实供应商／持续容量／完整部署的证据仍分开，实际通过范围见§507。正式用例必须引用其固定验收期望和原`SLAResult.passed`，由原deterministic Assessment裁决；模型的passed文本不代替证据比较。
+
+§507的正式 main／CLI／App 证据仍使用受控本地provider和实际PG／MySQL／Redis／RustFS；它证明冻结SLA在原生产装配、审批、SDK阶段、Assessment、结算、重复ACK、历史动作和浏览器显示中的投影一致，不证明真实供应商、持续容量、TTFT SLA上线阈值或完整E4。默认SDK开关继续关闭，SLA缺省保持旧probe／baseline语义；任意模型文本未附固定期望时不应被当作SLA证据，后续需继续补更广的正式用例／质量门覆盖。

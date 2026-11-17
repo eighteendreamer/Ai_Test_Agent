@@ -229,6 +229,45 @@ async def test_native_approval_executes_frozen_plan_and_terminal_job_replays_wit
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("expected", ["pass", "fail"])
+async def test_original_sdk_handler_preserves_reviewed_sla_in_measurement_report_and_history(harness, tmp_path, expected):
+    from src.application.performance.ai_stream_load import AIStreamLoadPlan
+    from src.application.performance.ai_stream_history import prepare_ai_stream_history
+
+    with _provider("openai_chat_completions") as (url, sends):
+        async with governed(harness, _config("openai_chat_completions", url)) as h, evidence_scope(h), tool_scope(h):
+            plan = AIStreamLoadPlan.model_validate({**freeze(h).model_dump(mode="json"), "sla": {
+                "schema_version": 1, "min_samples_per_stage": 1, "max_error_rate": 0,
+                "max_ttft_p95_ms": 60_000 if expected == "pass" else 0}})
+            arguments = await prepare(h, plan)
+            assert sends == []
+            await decide(h)
+            await resume(h)
+            job = await h.jobs.get_job(h.proposal.job.id)
+            output = job.output_payload
+            assert job.status == ToolJobStatus.completed and job.input_payload == arguments
+            assert output["run_intent"] == "regression" and output["verdict"] == expected
+            assert output["sla_result"]["scope"] == "ai_stream_stages"
+            assert output["sla_result"]["passed"] is (expected == "pass")
+            assert output["metrics"]["ai_stream_load"]["sla"] == plan.sla.model_dump(mode="json")
+            artifact = load_artifact(output)
+            measurement = (await h.policy._evidence._objects.read_object_uri(artifact["path"]))["content"]
+            original = json.loads(measurement)
+            load = original["raw_metrics"]["raw_data"]["ai_stream_load_v1"]
+            assert load["schema_version"] == 2 and load["sla"] == plan.sla.model_dump(mode="json")
+            assert load["plan_sha256"] == plan.fingerprint
+            before = await h.calls.snapshot(h.binding)
+            # Pure projection after the actual original Job/store/SDK return;
+            # API project authorization and DB history writes have separate tests.
+            row = prepare_ai_stream_history(job, measurement, project_id=str(uuid4()))
+            assert row["verdict"] == expected and row["run_intent"] == "regression"
+            assert row["metrics"] == output["metrics"]
+            assert await h.calls.snapshot(h.binding) == before and len(sends) == 3
+            (tmp_path / "sla-original-measurement.json").write_bytes(measurement)
+            (tmp_path / "sla-original-output.json").write_text(json.dumps(output, indent=2), encoding="utf-8")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("decision", ["denied", "approved"])
 async def test_denial_or_configuration_drift_preserves_approved_input_without_a_send(harness, decision):
     with _provider("openai_chat_completions") as (url, sends):

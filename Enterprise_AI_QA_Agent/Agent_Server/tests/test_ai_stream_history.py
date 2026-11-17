@@ -80,6 +80,15 @@ def test_known_stopped_measurement_stays_partial_and_inconclusive_in_history():
     assert row["metrics"]["ai_stream"]["failed_count"] == 1
 
 
+@pytest.mark.parametrize("field,value", [("sla_result", {"passed": False, "violations": [], "missing_metrics": []}),
+    ("run_intent", "regression")])
+def test_history_recomputes_sla_and_intent_from_original_measurement(field, value):
+    job, raw, owner = original_job()
+    job.output_payload[field] = value
+    with pytest.raises(ValueError, match="AI stream history source is invalid"):
+        project(job, raw, owner)
+
+
 @pytest.mark.parametrize("damage", ["running", "foreign_project", "bytes", "missing_observation", "run_id",
     "binding", "reference", "metrics", "verdict", "missing_artifact", "duplicate_artifact", "missing_clock"])
 def test_damaged_original_cannot_create_history_or_leak_its_private_payload(damage, caplog):

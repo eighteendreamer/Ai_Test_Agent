@@ -55,20 +55,22 @@ async def fixed_domain(h):
     yield h.reviewed_domain
 
 
-def workload(h, configuration):
+def workload(h, configuration, *, sla=None):
     models = ModelRuntimeService(SimpleNamespace(get_runtime_config=lambda key: configuration), h.settings)
     return AIStreamLoadPlan.freeze(model_runtime=models, model_key=configuration.key,
         request=ModelInvocationRequest(system_prompt="Return the reviewed workload fixture.",
             messages=[{"role": "user", "content": "reviewed input"}]),
-        stages=(AIStreamLoadStage(concurrency=1, requests=1), AIStreamLoadStage(concurrency=2, requests=2)))
+        stages=(AIStreamLoadStage(concurrency=1, requests=1), AIStreamLoadStage(concurrency=2, requests=2)), sla=sla)
 
 
 @asynccontextmanager
-async def reviewed_case(h, tmp_path, plan, *, activate_newer=False):
+async def reviewed_case(h, tmp_path, plan, *, activate_newer=False, expected_sla_passed=None):
     async with fixed_domain(h) as (env, store, suites, creator, _, _, _table):
         project = await env.projects.create(ProjectCreateRequest(project_key="ai-stream-reviewed", name="AI stream reviewed"))
         content = {"objective": "Execute only the reviewed SDK workload",
             "ai_stream_load_plan": plan.model_dump(mode="json"), "expected_completed_samples": 3}
+        if expected_sla_passed is not None:
+            content["expected_ai_sla_passed"] = expected_sla_passed
         bundle = await active_case(env, project, "ai-stream-case", content, mode="performance_testing")
         await env.service.save_policy(project.id, CasePlanningPolicy(action_binding_protocol="case-action-binding-v1"))
         env.service._models = SequenceModel(lambda context: finish(item(context, "ai-stream-case", key="target")))
@@ -96,6 +98,8 @@ async def reviewed_case(h, tmp_path, plan, *, activate_newer=False):
         if activate_newer:
             revised = deepcopy(content)
             revised["ai_stream_load_plan"]["stages"][1]["requests"] = 4
+            if plan.sla is not None:
+                revised["ai_stream_load_plan"]["sla"]["max_ttft_p95_ms"] = 0 if plan.sla.max_ttft_p95_ms else 60_000
             newer = await env.cases.create_version(bundle.case.id, VersionRequest(content_json=revised,
                 execution_notes="A newer version cannot replace the claimed snapshot.",
                 source_refs=[{"source_type": "manual", "source_id": "new-reviewed-ai-plan"}],

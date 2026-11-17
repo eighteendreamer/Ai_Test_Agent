@@ -6,7 +6,7 @@ plan, run, report, and top-level orchestration state.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
@@ -261,6 +261,7 @@ class SLAViolation(BaseModel):
 
 
 class SLAResult(BaseModel):
+    scope: Literal["ai_stream_stages"] | None = Field(default=None, exclude_if=lambda value: value is None)
     passed: bool | None = True
     violations: list[SLAViolation] = Field(default_factory=list)
     missing_metrics: list[str] = Field(default_factory=list)
