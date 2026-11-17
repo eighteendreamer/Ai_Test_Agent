@@ -22103,3 +22103,33 @@ python -u -m pytest tests/test_regression_planning_worker.py -q -rs --tb=short -
 已一次请求用户授权下载原锁剩余固定wheel到本次目录，强制SHA256校验、仅隔离环境安装，不升级现有Agent；依据项目AGENTS.md§1.1关于发外网请求先确认的要求。截至本节追加未收到答复，未访问包索引。需要该授权或完整115包当前平台的原锁wheelhouse，才能继续双环境真实安装。不得拿复制现有site-packages、system-site-packages或放宽environment比对代替此出口；下载授权不是发布／生产路由授权。
 
 映射：F／§14.1／§17.2 → §517 → 本轮未提交独立安装测试草稿、私有只读cache核验与离线pip → 缓存25／115、首缺alembic、真实Windows长路径失败／短路径引导成功后仍缺包、默认1skip／实际1fail → **独立依赖安装待环境／授权，草稿未验不提交；本节仅保留可复现缺口** → 本记录单独中文docs提交，ID以Git／交付为准。§516代码修复已独立交付，本轮不是仅做文档；goal保持active，未将F阻碍扩大成整个项目无法继续，也未关闭整体目标。自然失租首因、其余C组合、各模式完整E3、真实供应商质量／长稳容量、RedisSearch副本／一致备份／部署排空及完整E4/F继续保留，余量仍粗估 **4–8周有效开发／验收**，外部等待另计。
+
+## 518. v4 C／§11、H12：Checkpoint 池关闭的取消收拢与串行重开（2026-11-18）
+
+### 续接、根因与采用依据
+
+从§517／`b3e6a4591`续接，未提交独立安装测试仍受原锁wheel缺口限制，未混入本步；未收到额外下载授权，未访问包索引。原v3草稿SHA256仍为`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`。本地`justb4/jmeter:5.5`已验证可用，未因缺少另一个镜像而删除或更换。实际Docker仍仅原共享容器，未启停；没有模型付费调用或外部测试目标。
+
+先重审H12，确认固定官方saver conformance已在§315／§336实现并实跑，不重复实现、不以旧绿色冒称当前复验。沿`main._initialize_lifespan_resources`注册的原清理回调、`runtime_adapter`的checkpointer context和provider审阅关闭调用链。`DeepAgentCheckpointProvider.close`原先直接await `to_thread(pool.close)`：取消只终止异步等待，不终止同步线程；后续句柄复位未执行，真实池关闭后provider仍保存旧pool／saver／initialized。原close也没有与open共用锁。这是生命周期缺少操作收拢，不是checkpoint／messages／Delta存储语义差异。
+
+依据→采用：本项目`PostgresFrameworkModelCalls._run_mutation`／`sqlalchemy_engine_lifespan`的shield与收拢机制→provider只拥有并收拢本次关闭线程、保留首次取消；固定`psycopg_pool/pool.py:427`的3.3.1原close→保留官方关闭／超时语义，不声称已经停止仍借出连接上的工作。close与open共用原`_lock`，没有新调度层、恢复分支、租约放宽、图调用或终态投影修改。
+
+### TDD与当前验证
+
+新增`tests/test_framework_checkpoint_close.py`，以原checkpoint_harness的UUID专属PG schema、原owner-bound saver写入并读回checkpoint；对真实pool.close加有界线程屏障，单次／重复取消后等待原线程完成、验证清空句柄、保留第一次CancelledError消息，重新open后原tuple严格相等。首轮`c-518-close-red` **2 setup errors／10.60秒**：漏导入依赖fixture `harness`，仅是测试装配错误，不计产品红测；补齐原fixture后`c-518-close-valid-red` **2 failed／11.24秒**，实际都失败于已closed pool仍留在provider，真实失败原件保留，不改断言。
+
+最小关闭修复后同两项`c-518-close-green` **2 passed／11.21秒**。补正常／取消关闭时并发重复close与open、受控close失败／取消叠加错误与显式清理重试，共`c-518-close-boundaries` **6 passed／13.76秒**。成功关闭后先复位句柄，再传播原首次取消；重复close不重复关闭同一池。错误只记录schema、异常类型、取消次数，不记录注入正文；正常错误仍抛原异常，有取消时保留原首次取消；清理失败保留句柄供显式重试，不误记成功。
+
+命令均在Agent_Server以`E:/MiniConda3/envs/Agent/python.exe -u -m pytest`执行，显式`RUN_LIVE_POSTGRES_TESTS=1`／`RUN_LIVE_REDIS_TESTS=1`、Redis DB2、UTF-8。有效红测／首次绿／边界组分别使用`tests/test_framework_checkpoint_close.py -q -rs --tb=short`及独立basetemp／JUnit，stdout与stderr完整保留在私有`.codex-logs/c-518-close-*.log/xml`。五模块回归命令为`tests/test_framework_checkpoint_close.py tests/test_framework_checkpoint_fencing.py tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short`，`c-518-close-regression` **63 passed／1 skipped／44.42秒**，skip明确为未打开RUN_LIVE_MYSQL_TESTS的原MySQL清理项，不计必跑验收完成。
+
+已补schema日志上下文，并显式打开`RUN_LIVE_MYSQL_TESTS=1`，沿五模块加跑完整`tests/test_framework_approval_recovery.py`，加`-W error::pytest.PytestUnhandledThreadExceptionWarning`、独立p4close518f／c-518-close-final证据；本段追加时仍在原独立Worker强杀组执行，未据旧结果宣称当前通过、未重启或放宽期限。compileall／pip check／相关diff-check实际exit0；ruff与mypy在Agent解释器中均不存在，未安装、未跑。原合同`docs/test-quality-gates.md`追加§518，明确池关闭不等于活跃图停止或一致备份。
+
+最终映射／提交与剩余出口待本次命令终态后追加。§517自有未验草稿、原v3和所有私有日志继续排除提交；本步不代表H12全部能力、历史三秒自然失租根因或完整C/E3/E4/F，整体goal保持active。
+
+### §518终态与提交出口
+
+`c-518-close-final`最终 **95 passed／340.51秒**，JUnit failure／error／skip均0，无deselect、无pytest warning。显式MySQL清理原skip已实际通过；审批组包含全部六个decision／强杀／reconciliation窗口，原生checkpoint／消息／审批回执、重复投递和其它分支保留。采用真实PG／Redis、官方LangGraph／saver及独立Worker；模型／领域效果仍是已有受控fixture，不是实供应商或生产目标。这次没有重跑完整main/API/CLI/App、官方conformance全组或完整模式E3/E4，不沿用§515／§336旧绿代表本次重跑。原测试进程正常exit0、无本次遗留Worker；Docker保持原共享容器未启停。
+
+映射：v4 C／§11、H12 → §518 → checkpoint_provider原close、六项真实池生命周期回归、test-quality-gates合同 → 2有效红／2绿／6边界绿／初回归63绿1skip／最终95绿0skip → **关闭线程取消收拢／首次取消／原锁串行重开已验证；初始化线程取消、活跃图工作排空、§333自然失租首因、一致备份、真实供应商与完整E3/E4/F仍保留** → 本轮4文件中文fix提交，commit以Git／交付为准。下一步先单独复现原初始化to_thread取消的资源时序，不把代码相似性当已证实缺陷。本项目余量仍粗估 **4–8周有效开发／验收**，环境／授权等待另计，非上线日期承诺。
+
+§517草稿追加事实：记录提交后仅将producer的版本选择从当时HEAD^／HEAD改为`git log -2 --format=%H -- Agent_Server/src`，避免文档提交冒充不同源码；此小修只做语法检查，未取得完整安装绿色、仍不提交。原§517当时失败结果保留不改。

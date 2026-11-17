@@ -130,9 +130,39 @@ class DeepAgentCheckpointProvider:
                 owner=execution_owner, serde=self._saver.serde, event_prefix=prefix)
 
     async def close(self) -> None:
-        if self._pool is not None:
-            await asyncio.to_thread(self._pool.close)
+        async with self._lock:
+            if self._pool is None:
+                return
+            # As with model-ledger mutations, cancelling the waiter cannot stop
+            # its synchronous thread. Keep open/close serialized until it settles.
+            pending = asyncio.create_task(asyncio.to_thread(self._pool.close),
+                name="deep-agent-checkpoint-close")
+            context = {"schema": self._settings.deep_agents.checkpoint_schema}
+            cancelled = None
+            cancellation_count = 0
+            while not pending.done():
+                try:
+                    await asyncio.shield(pending)
+                except asyncio.CancelledError as exc:
+                    cancellation_count += 1
+                    if cancelled is None:
+                        cancelled = exc
+                        logger.warning("deep_agent_checkpoint_close_cancellation_pending", extra=context)
+                except Exception:
+                    break
+            try:
+                pending.result()
+            except Exception as exc:
+                # Retain the handle for an explicit cleanup retry; never report
+                # successful disposal when the underlying close failed.
+                logger.error("deep_agent_checkpoint_close_failed", extra={
+                    **context, "error_type": type(exc).__name__, "cancellation_count": cancellation_count})
+                if cancelled is not None:
+                    raise cancelled from exc
+                raise
             self._pool = None
             self._saver = None
             self._initialized = False
-            logger.info("deep_agent_checkpoint_closed")
+            logger.info("deep_agent_checkpoint_closed", extra={**context, "cancellation_count": cancellation_count})
+            if cancelled is not None:
+                raise cancelled

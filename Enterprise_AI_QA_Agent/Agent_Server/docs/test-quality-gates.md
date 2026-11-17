@@ -831,3 +831,9 @@ Runner归档的SQLite证据必须来自真实`RunnerJournal`，不能用带文�
 `PlanningTaskHandler` 的活跃监控只覆盖规划 workflow。获得最终 checkpoint 后，先通知原心跳停止并等待已在途续租完成；续租异常继续阻止终态提交。随后调用原 `PostgresPlanningTaskStore.finish`，由其在同一事务内按数据库时钟复核原 attempt／lease、保存原计划并关闭租约。不在已提交的 completed／failed 记录上继续 heartbeat，不吞掉失租异常、不延长租约、不重置 deadline／回合数、不为终态重发模型。新事件 `case_planning_terminal_commit_started` 与 store 原 `case_planning_task_finished` 区分提交开始和成功回执；终态重投递继续走原只读查回与运行修订 finalizer。
 
 目标命令（`E:/MiniConda3/envs/Agent/python.exe`，显式 `RUN_LIVE_CASE_PLANNING_TASKS=1` 及真实 PG／MySQL／RustFS fixture）：`python -m pytest tests/test_planning_terminal_heartbeat.py -q -rs --tb=short`。测试在原30秒租约／10秒心跳下延迟真实终态提交后的Python返回，验证成功和业务失败均不再被误报；另以原在途续租屏障验证未解决续租先于finish，真实失租后由新owner读取原response checkpoint、不重发模型。该专项模型是明确的SequenceModel替身，真实SDK／Redis独立CLI重启、运行修订与终态重复投递由原规划集成组另验；不证明历史三秒自然失租根因或真实供应商质量。
+
+## Checkpoint 池关闭与取消（v4 C／§11、H12／§518）
+
+`DeepAgentCheckpointProvider.close()` 与初始化共用原锁。关闭已经开始后，异步调用方的单次或重复取消必须等待原同步池关闭线程结束；成功后清空原 pool／saver／初始化标志，再传播首次取消。并发重复关闭不重复调用同一池的 close，关闭期间的新 open 等待关闭完成后建立新池。线程关闭失败必须输出仅含 schema、异常类型和取消次数的 `deep_agent_checkpoint_close_failed`，保留句柄供显式清理重试；有取消时仍传播首次取消，没有取消时传播原关闭异常，不记录异常正文或误报成功。
+
+目标命令（Agent Python，显式 `RUN_LIVE_POSTGRES_TESTS=1`／`RUN_LIVE_REDIS_TESTS=1`）：`python -m pytest tests/test_framework_checkpoint_close.py -q -rs --tb=short`。六项以 UUID 专属 schema、真实 PostgreSQL 池、原 owner-bound saver 与线程屏障验证取消、并发重开、注入关闭失败及显式重试，重开后原 checkpoint tuple 严格相等。关闭错误是受控注入，不称作真实数据库故障。固定 psycopg-pool 3.3.1 的 `close()` 不会立即关闭已借出的连接，等它们归还才关闭；此契约不证明活跃图／数据库工作已停止、部署共同停写、备份一致性或完整 E4。
