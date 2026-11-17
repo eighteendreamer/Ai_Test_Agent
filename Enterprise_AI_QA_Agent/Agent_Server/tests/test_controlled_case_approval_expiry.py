@@ -301,11 +301,17 @@ async def test_concurrent_observation_and_expired_reads_keep_one_loss_boundary(a
 @pytest_asyncio.fixture
 async def approval_memory(approval_assessment_ready, request, monkeypatch):
     import src.runtime.framework_turn_memory_projection as memory_parts
+    from tests.test_memory_embedding_runtime import _EmbeddingService
 
     t, options = approval_assessment_ready, getattr(request, "param", {})
     p = t.p
     t.outcome = await t.runtime.execute(t.a, executor=t.worker, resource_id="approval-memory", fencing_token=3)
     async with observation_services(p) as (store, memories, _):
+        # Row-verification positives require completed embedding evidence.
+        # This existing deterministic provider is an explicit fixture port,
+        # not a real embedding supplier or permission for a paid call.
+        embeddings = _EmbeddingService()
+        memories._embedding_runtime_service = None if options.get("missing_embedding") else embeddings
         p.s.h.sessions._memory_runtime_service = memories
         p.s.h.sessions._observation_runtime_service = ObservationRuntimeService()
         record, recorded = memory_parts.record_memory_row_projection, []
@@ -327,10 +333,14 @@ async def approval_memory(approval_assessment_ready, request, monkeypatch):
         assert len(plan["requests"]) > 1
         if options.get("fail_after"):
             assert len(recorded) == options["fail_after"]
-            assert execution is None if options["fail_after"] == 1 else execution["state"] == "running"
+            assert execution["schema_version"] == 2 and execution["state"] == "running"
+            assert len(execution["row_receipts"]) == options["fail_after"] - 1
+            assert len(execution["embedding_receipts"]) == options["fail_after"]
+            assert {item["status"] for item in execution["embedding_receipts"]} == {"completed"}
         else:
             assert execution["state"] == "completed"
-        yield SimpleNamespace(t=t, p=p, store=store, memories=memories, assessment=asset, plan=plan, execution=execution)
+        yield SimpleNamespace(t=t, p=p, store=store, memories=memories, assessment=asset, plan=plan,
+            execution=execution, embeddings=embeddings)
 
 
 def memory_digest(m):
@@ -361,11 +371,38 @@ async def test_expired_approval_memory_reads_real_rows_without_owner_or_any_writ
     ids = [item["request_id"] for item in m.plan["requests"]]
     assert result.scope == "derived_turn_memory_reconciliation_only" and result.status == "completed"
     assert result.reason_code == "all_rows_verified" and result.request_ids == ids
+    observations = checkpoint(m.p).checkpoint_payload["projection_receipts"]["observation_projection_asset"]["write_requests"]
+    def text(request):
+        return "\n".join(part for part in (request["summary"], request["content"]) if part)
+    expected_calls = ([list(map(text, observations))] if observations else []) + [
+        [text(item["request"])] for item in m.plan["requests"]]
+    assert approval_value_hash(m.embeddings.calls) == approval_value_hash(expected_calls)
+    assert {item["status"] for item in m.execution["embedding_receipts"]} == {"completed"}
     assert result.missing_request_ids == result.unknown_request_ids == result.drifted_request_ids == []
     assert await read(t, memory=True) == result and await read(t) == m.assessment
+    assert approval_value_hash(m.embeddings.calls) == approval_value_hash(expected_calls)
     assert memory_digest(m) == before and len(m.p.requests) == 2 and len(m.p.effects) == 1
     assert t.a.lease_token not in result.model_dump_json() and t.a.runtime_owner.controlled_case_lease.lease_token not in result.model_dump_json()
     assert any(record.message == "controlled_case_expired_memory_read" and record.automatic_replay is False for record in caplog.records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approval_memory", [{"missing_embedding": True}], indirect=True)
+async def test_expired_approval_missing_embedding_keeps_unavailability_without_retry(approval_memory, monkeypatch):
+    m = approval_memory
+    before = memory_digest(m)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Unavailable embedding cannot be repaired by an expired original reader")
+    monkeypatch.setattr(m.memories, "execute_turn_memory_plan", forbidden)
+    monkeypatch.setattr(m.store, "write", forbidden)
+    result = await read(m.t, memory=True)
+    ids = [item["request_id"] for item in m.plan["requests"]]
+    assert result.status == "completed" and result.reason_code == "embedding_configuration_unavailable"
+    assert result.request_ids == result.unavailable_embedding_request_ids == ids
+    assert result.missing_request_ids == result.unknown_request_ids == result.drifted_request_ids == []
+    assert {item["status"] for item in m.execution["embedding_receipts"]} == {"unavailable"}
+    assert await read(m.t, memory=True) == result and memory_digest(m) == before
+    assert m.embeddings.calls == [] and len(m.p.requests) == 2 and len(m.p.effects) == 1
 
 
 @pytest.mark.asyncio

@@ -59,4 +59,5 @@ if __name__ == "__main__":
         approval_worker(Settings().model_dump(mode="json"),
             json.loads(os.environ["QA_AI_WORKER_MODEL"]), os.environ["QA_AI_WORKER_PREFIX"],
             json.loads(os.environ["QA_AI_WORKER_DELIVERY"]), os.environ["QA_AI_WORKER_GATE"],
-            os.environ["QA_AI_WORKER_MODE"], business_port=ai_business_port)
+            os.environ["QA_AI_WORKER_MODE"], business_port=ai_business_port,
+            settlement_recovery=os.environ.get("QA_AI_RECOVERY_PROBE") == "1")

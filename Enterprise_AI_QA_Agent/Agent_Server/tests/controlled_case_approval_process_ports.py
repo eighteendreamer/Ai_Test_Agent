@@ -6,7 +6,8 @@ import json
 from types import SimpleNamespace
 
 
-def approval_worker(settings_data, config_data, prefix, raw, gate, mode, *, business_port=None):
+def approval_worker(settings_data, config_data, prefix, raw, gate, mode, *, business_port=None,
+        settlement_recovery=False):
     from redis import Redis as SyncRedis
     from redis.asyncio import Redis
     from src.core.config import Settings
@@ -52,6 +53,12 @@ def approval_worker(settings_data, config_data, prefix, raw, gate, mode, *, busi
         async with AsyncExitStack() as stack:
             try:
                 caps = dispatch_caps()
+                recovery_flags = ("controlled_case_available", "controlled_case_approval_expiry_observation_available",
+                    "controlled_case_settlement_admission_available", "controlled_case_settlement_available",
+                    "controlled_case_approval_settlement_recovery_available")
+                if settlement_recovery:
+                    assert producing, "Recovery probe requires the complete original execution composition"
+                    caps = replace(caps, **{name: True for name in recovery_flags})
                 def forbidden(*args, **kwargs):
                     with SyncRedis.from_url(settings.database.redis_url, socket_timeout=65) as sync:
                         sync.incr(prefix + ':approval-producer-forbidden')
@@ -113,6 +120,19 @@ def approval_worker(settings_data, config_data, prefix, raw, gate, mode, *, busi
                     executor=executor, approval_wait_service=waits, approval_repark_service=reparks)
                 dispatcher._controlled_case_runtime = runtime
                 dispatcher.set_framework_capabilities(caps)
+                if settlement_recovery:
+                    from functools import partial
+                    from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+                    from src.runtime.controlled_case_settlement_recovery import ControlledCaseSettlementRecovery
+
+                    # Same stateless, per-delivery reader factory as main.py;
+                    # only this test instance grants these writer capabilities.
+                    dispatcher._controlled_case_settlements = ControlledCaseSettlementRecovery(tasks,
+                        controlled_case_reader_factory=partial(ControlledCaseResultReader, tasks,
+                            approval_continuations=continuation))
+                    resources.acquire = runtime.require_dispatch_ready = runtime.execute = forbidden
+                    tasks.claim = tasks.claim_controlled_case = runtime.claim_approval_delivery = forbidden
+                    ControlledCaseGraphAdapter.execute = ControlledCaseGraphAdapter.execute_frozen = forbidden
                 queue = RedisTaskQueue(settings.database.redis_url,
                     stream=settings.orchestration.agent_task_v2_stream, group='scoped-settlement', client=redis)
                 await queue.connect()
@@ -176,6 +196,8 @@ def approval_worker(settings_data, config_data, prefix, raw, gate, mode, *, busi
                     block_ms=0, reclaim_idle_ms=300, task_timeout_seconds=90).run_once()
                 assert mode not in windows, 'Original approval producer missed its hard-kill window'
                 result = {'processed': processed}
+                if settlement_recovery:
+                    result['recovery_ports'] = {name: getattr(caps, name) for name in recovery_flags}
                 if processed:
                     result['receipt'] = (await runtime.acknowledge_delivery(raw, capabilities=caps)).model_dump(mode='json')
                 await redis.rpush(gate, json.dumps(result))

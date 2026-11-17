@@ -40,10 +40,10 @@ from tests.test_controlled_case_approval_claim import wire
 from tests.test_controlled_case_approval_dispatch import dispatch_caps, worker
 from tests.test_execution_worker_cli import Processes, child_environment
 from tests.test_framework_chat_models import TRANSPORTS, _config, _provider
+from tests.test_controlled_case_pending_approvals import native_originals
 
 
-async def process_facts(s, h, task_id):
-    original = await facts(s, h, task_id)
+def related_originals_sha256(s, h):
     tables = (h.settings.database.postgres_tool_artifact_table, h.settings.database.postgres_approval_table,
         h.settings.database.postgres_task_outbox_table, s.h.tasks._tasks + "_decision")
     material = {}
@@ -52,7 +52,17 @@ async def process_facts(s, h, task_id):
         for table in tables:
             cur.execute(f"SELECT to_jsonb(t) AS row FROM {table} t ORDER BY to_jsonb(t)::text")
             material[table] = [row["row"] for row in cur.fetchall()]
-    return approval_value_hash({"original": original, "material": material})
+    return approval_value_hash(material)
+
+
+async def formal_attempt_original(s):
+    detail = await s.d.runs.get_execution_detail(s.item.run_id, s.item.id, s.attempt.id)
+    return next(row for row in detail.attempts if row.id == s.attempt.id).model_dump(mode="json")
+
+
+async def process_facts(s, h, task_id):
+    return approval_value_hash({"original": await facts(s, h, task_id), "material": related_originals_sha256(s, h),
+        "formal_attempt": await formal_attempt_original(s)})
 
 
 @live
@@ -88,7 +98,7 @@ async def test_borrowed_ai_tables_survive_return_or_fixture_failure(harness, fai
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("window", ["inflight", "after_load_return", "before_redis_ack"])
 async def test_killed_sdk_worker_preserves_unknown_or_reads_one_committed_result(
-        formal_harness, tmp_path, transport, window):
+        formal_harness, tmp_path, transport, window, recovery_probe=False):
     entered, release = Event(), Event()
     arguments, receipt, target, loads = {}, {"schema_version": 1, "steps": []}, [], []
     disconnected = []
@@ -160,13 +170,14 @@ async def test_killed_sdk_worker_preserves_unknown_or_reads_one_committed_result
                         teardown.callback(release.set)
                         gate = s.h.prefix + ":ai-process"
 
-                        def start(mode):
+                        def start(mode, *, recovery=False):
                             processes.env = child_environment(settings)
                             processes.env.update(QA_AI_WORKER_MODEL=json.dumps(configuration.model_dump(mode="json"))
                                 if mode != "read" else "null", QA_AI_WORKER_PREFIX=s.h.prefix,
                                 QA_AI_WORKER_DELIVERY=json.dumps(raw), QA_AI_WORKER_GATE=gate + ":" + mode,
                                 QA_AI_WORKER_MODE=mode, QA_FRAMEWORK_WORKER_DIAGNOSTICS="1",
-                                QA_AI_KILL_AFTER_LOAD_RETURN="1" if window == "after_load_return" else "0")
+                                QA_AI_KILL_AFTER_LOAD_RETURN="1" if window == "after_load_return" and not recovery else "0",
+                                QA_AI_RECOVERY_PROBE="1" if recovery else "0")
                             return processes.start("ai-" + mode + "-" + str(len(processes.children)),
                                 "-m", "tests.ai_stream_case_process_ports")
 
@@ -256,6 +267,78 @@ async def test_killed_sdk_worker_preserves_unknown_or_reads_one_committed_result
                         assert (await s.h.redis.xpending(queue.stream, queue.group))["pending"] == int(not committed)
                         assert await s.h.redis.xlen(queue.stream + ":dead_letter") == 0
                         assert await s.h.resources.list_active() == []
+                        if recovery_probe:
+                            assert not committed
+                            # Observe the original DB clock deadlines. Never
+                            # fabricate expiry or increase a lease to pass.
+                            async with asyncio.timeout(settings.orchestration.turn_execution_lease_seconds + 30):
+                                while True:
+                                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                        cur.execute(f"SELECT NOT ((s.metadata->>'turn_lease_expires_at')::timestamptz > clock_timestamp() "
+                                            "AND r.expires_at > clock_timestamp() AND i.lease_expires_at > clock_timestamp()) AS expired "
+                                            f"FROM {settings.database.postgres_session_table} s, {s.h.tasks._tasks}_runtime r, "
+                                            f"{s.d.runs._item_table} i WHERE s.id=%s AND r.binding_id=%s AND i.id=%s",
+                                            (s.session.id, s.binding.binding_id, s.item.id))
+                                        expired = cur.fetchone()["expired"]
+                                    if expired is True:
+                                        break
+                                    await asyncio.sleep(.25)
+                            protected = ((await s.d.runs.get_run(s.item.run_id)).model_dump(mode="json"),
+                                (await h.jobs.get_job(job.id)).model_dump(mode="json"),
+                                (await s.calls.snapshot(s.binding)).model_dump(mode="json"), native_originals(p), root,
+                                related_originals_sha256(s, h), await formal_attempt_original(s))
+                            assert protected[-1]["checkpoint_version"] == 7
+                            observer = start("finish", recovery=True)
+                            assert await processes.wait(observer, timeout=120) == 0, "Recovery Worker failed; see stdout/stderr"
+                            observed_result = await s.h.redis.blpop(gate + ":finish", timeout=1)
+                            assert observed_result is not None and json.loads(observed_result[1])["processed"] == 0
+                            assert json.loads(observed_result[1])["recovery_ports"] == {name: True for name in (
+                                "controlled_case_available", "controlled_case_approval_expiry_observation_available",
+                                "controlled_case_settlement_admission_available", "controlled_case_settlement_available",
+                                "controlled_case_approval_settlement_recovery_available")}
+                            observer_log = (tmp_path / f"ai-finish-{len(processes.children) - 1}.stderr").read_text(encoding="utf-8")
+                            assert "controlled_case_approval_observe_expired_observed" in observer_log
+                            assert "controlled_case_settlement_admission_rejected" in observer_log
+                            observed = await s.h.tasks.get(accepted.task.id)
+                            assert observed.status == "recovery_required" and observed.error_code == "execution_owner_expired"
+                            assert (observed.attempt_id, observed.attempt_no, observed.worker_id) == (
+                                current.attempt_id, current.attempt_no, current.worker_id)
+                            assert observed.result_payload is None and observed.result_status is None
+                            assert protected == ((await s.d.runs.get_run(s.item.run_id)).model_dump(mode="json"),
+                                (await h.jobs.get_job(job.id)).model_dump(mode="json"),
+                                (await s.calls.snapshot(s.binding)).model_dump(mode="json"), native_originals(p),
+                                await s.h.tasks.get(h.task.id), related_originals_sha256(s, h), await formal_attempt_original(s))
+                            events = [event for event in await s.h.store.list_events(s.session.id)
+                                if event.type == "agent_task.recovery_required" and event.payload.get("task_id") == accepted.task.id]
+                            assert len(events) == 1 and events[0].payload["execution_returned"] is False
+                            classified = await process_facts(s, h, accepted.task.id)
+                            repeated = start("finish", recovery=True)
+                            assert await processes.wait(repeated, timeout=120) == 0
+                            repeated_result = await s.h.redis.blpop(gate + ":finish", timeout=1)
+                            assert repeated_result is not None and json.loads(repeated_result[1])["processed"] == 0
+                            assert json.loads(repeated_result[1])["recovery_ports"] == json.loads(observed_result[1])["recovery_ports"]
+                            repeated_log = (tmp_path / f"ai-finish-{len(processes.children) - 1}.stderr").read_text(encoding="utf-8")
+                            assert "controlled_case_settlement_admission_rejected" in repeated_log
+                            assert "controlled_case_approval_observe_expired_observed" not in repeated_log
+                            assert await process_facts(s, h, accepted.task.id) == classified
+                            assert len(sends) == expected_calls
+                            assert (await s.h.redis.xpending(queue.stream, queue.group))["pending"] == 1
+                            assert await s.h.redis.xlen(queue.stream + ":dead_letter") == 0
+                            assert await s.h.redis.get(s.h.prefix + ":approval-producer-forbidden") is None
+                            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                                cur.execute(f"SELECT count(*) AS n FROM {s.h.tasks._tasks} WHERE operation='case_settle'")
+                                assert cur.fetchone()["n"] == 0
+                                cur.execute(f"SELECT count(*) AS n FROM {s.h.tasks._attempts} WHERE task_id=%s", (accepted.task.id,))
+                                assert cur.fetchone()["n"] == 1
+                            (tmp_path / "recovery-outcome.json").write_text(json.dumps({"transport": transport,
+                                "window": window, "task_status": observed.status, "error_code": observed.error_code,
+                                "physical_attempt_no": observed.attempt_no, "expiry_events": len(events),
+                                "recovery_workers": 2, "processed": 0, "calls": expected_calls,
+                                "observer_exit": observer.returncode, "repeated_exit": repeated.returncode,
+                                "recovery_ports": json.loads(observed_result[1])["recovery_ports"],
+                                "load_requests": expected_loads, "phases": [call.phase for call in ledger.calls],
+                                "actual_tokens": ledger.actual_tokens, "charged_tokens": ledger.charged_tokens,
+                                "unknown_calls": ledger.unknown_calls, "classified_facts_sha256": classified}, indent=2), encoding="utf-8")
                         with postgres_connect(settings) as conn, conn.cursor() as cur:
                             cur.execute(f"SELECT count(*) AS n FROM {settings.database.postgres_task_outbox_table} WHERE published_at IS NULL")
                             assert cur.fetchone()["n"] == 0

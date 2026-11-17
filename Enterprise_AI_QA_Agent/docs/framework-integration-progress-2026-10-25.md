@@ -20798,3 +20798,70 @@ compileall_exit=0、pip_check_exit=0，No broken requirements found；diff-check
 映射：v4 E／§11、§12.2／H05／H10 → §492 → 原审批进程装配的可选测试领域端口／借用归属、新进程入口及14项契约、合同／白名单 → 导入红1／错误业务端口红1／错误回执断言红1，初步8绿，最终64绿／实际原件与清理审计／静态检查 → **AI独立进程强杀与保守只读消费子步已验证，未完成完整主动对账与全系统接入** → 本节与其余6个相关文件同一commit `【test】验证AI负载独立审批进程强杀契约`，实际ID以Git／交付为准。用户v3草稿和私有日志／审计脚本排除，不push／PR；完整goal继续active。
 
 下一独立出口为原失租观察／完整settlement准入端口面对模型invoking或无ToolJob返回观察时的事实分类与拒绝重派，不以本步缺执行端口的只读reader代替；随后推进AI指标历史索引身份、制品／能力路由。AI SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然失租首因及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3独立兼容和逐模式完整E3／E4全部保留。整体仍粗估 **4–8周有效开发／验收**，环境和授权等待另计，不是完成日期承诺。
+
+## 493. E／v4 §10–11、§12.2／H10：AI失租观察与完整原结算准入（2026-11-17）
+
+承接§492提交 `24f98b6bb9421c33a4dad5510395c2738800a4fe`。上轮为实际代码／64项回归／原件审计和提交，属于progress。本轮重新核对Git、v4 §10证明权限／§11及最新实施记录，起点暂存区为空，仅用户v3草稿与私有日志。本地已有服务继续使用，没有镜像启停／删除／拉取；主机可用内存起点约2.38GiB，沿既有授权串行诊断，不关闭其它应用或调整执行租约。§54 messages顺序修复与自然短租约失效未决边界不混淆、不重做。
+
+### 依据 → 缺口 → 采用方式
+
+- 原main.py的ControlledCaseSettlementRecovery／partial(ControlledCaseResultReader, ..., approval_continuations=...)、原Dispatcher._handle_controlled_case／Continuations.observe_expired → §492的无执行端口reader只证明保守留存，不能代表完整失租观察／准入 → 同一原审批进程测试装配增加显式settlement_recovery选项，复用主程序同一个按delivery capabilities创建的reader factory和恢复服务。完整原执行／审批／模型／Runner端口先装配，仅在该测试实例启用原现有能力，禁止不应发生的执行／资源领取并通过Redis哨兵可见；不复制观察／准入事务，不改产品调度或生产开关。
+- 原tests/test_controlled_case_approval_expiry.py／approval_recovery.py的首次分类／只读重投递和合法Assessment正例、本地课程《Agent轨迹与协议鲁棒性》§04.5 → 模型invoking或已完成不等于工具已有返回，更不等于正式Assessment可结算 → 复用§492实际生产者的两个非终态强杀窗口，新八项覆盖四协议。按DB时钟等原Session／物理owner／正式item的真实截止，无SQL伪造失租；新进程分类同一attempt，完整事实保持，第二新进程重复只能再次拒绝。保留原v7等待checkpoint全部字段，不把“无result checkpoint”称未来格式不兼容。另跑完整原Assessment可结算的正例，避免以无条件拒绝取绿。
+- 原process_facts／native_originals完整原件读取 → 只有最终run概览不足以证明正式attempt checkpoint不变 → 原相关工件／审批／决定／outbox hash抽为同一只读helper，加入原正式attempt全字段；正常ACK前后和失租观察保护集合共用这些原件，不挑字段／删除messages。私有导出只保留hash、计数和布尔能力，无owner／lease token。
+
+本步改动限于原测试装配／共享验收函数、新恢复用例及合同／白名单／本节。实际SDK／原图／领域Runner、PG／Redis／MySQL目录／RustFS和自有HTTP仍沿旧链，规划／配置解析／供应商回复受控。没有新恢复循环／产品fallback／数据库DDL／依赖升级／生产AI注册／付费或外部业务目标；并非真实main／CLI启动或E4验收。
+
+### TDD与当前事实
+
+1. `.codex-logs/p4-ai-recovery-red`：**1 failed／164.05秒**。真实首个SDK负载已发出、生产者已强杀、原只读reader已核对无变化，等原租约自然失效后，新进程仍因测试装配缺settlement端口而defer，task保持running，目标recovery_required断言失败。不是导入／环境失败，也不据此宣称产品观察器缺失。父fixture仍清理自有数据，完整日志／JUnit／子进程输出保留。
+2. 按main.py既有装配补测试端口及能力后，`.codex-logs/p4-ai-recovery-first`：**1 passed／168.36秒**。实际原observe_expired标同一task为recovery_required／execution_owner_expired；原结算准入两次可见拒绝，模型／负载不增加。该初步结果早于后续相关行／正式attempt全字段保护增强，不代表最终源码。
+
+首个实际拒绝日志error_type为ValueError；查证read_result_checkpoint的映射只读结果版本2–6／9–13，而本样本仍是合法等待v7，尚无Runtime结果／Assessment。原入口应拒绝该结算源，不通过伪造结果／版本或将模型completed升格成工具返回来规避。第一进程记录失租，第二进程不再观察、不改原事实；该物理任务分类不把模型invoking自动转unknown，也不代表已查询真实供应商效果。最终当前集合结果在下文追加，不沿用历史绿色。
+
+### 当前源码实际验证命令
+
+```powershell
+# Agent_Server；只用既有隔离PG／Redis DB2／MySQL目录／RustFS与自有HTTP
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:PYTHONIOENCODING='utf-8'
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_ai_stream_recovery_process.py tests/test_ai_stream_case_process.py tests/test_controlled_case_approval_expiry.py tests/test_controlled_case_approval_recovery.py::test_lost_approval_settles_original_assessment_once_with_full_lineage_and_reference_acks 'tests/test_controlled_case_approval_producer_process.py::test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking[before_redis_ack-pending_formal1]' tests/test_controlled_case_approval_wait_process.py::test_borrowed_process_tables_survive_bridge_return_or_failure -q -x -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-recovery-final --junitxml=.codex-logs/p4-ai-recovery-final.xml *> .codex-logs/p4-ai-recovery-final.log
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q src tests
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+git diff --check
+```
+
+compileall_exit=0、pip_check_exit=0；No broken requirements found。实施记录相对HEAD仅追加、§493唯一、两份文档围栏和diff检查通过。ruff／mypy仍未安装，未安装依赖，不冒称lint／typecheck。当前矩阵仍在实际执行，最终结果／只读审计及commit范围在下文追加。
+
+### 扩大回归真实失败与fixture契约修正
+
+`.codex-logs/p4-ai-recovery-final` 已实际结束为 **54 passed、1 failed／2624.92秒**，因原命令-x在Memory正例处停止；没有failure以外的error／skip，新8项恢复和原14项进程／借用归属测试全部通过，原失租模块前32项通过。本前缀名字含final不表示结果全绿，不覆盖原输出；其后Memory参数、合法Assessment正例、旧producer及旧借用归属尚未执行，继续补跑，不能算通过。续接时原工具会话handle已不存在；只读核对终态日志／JUnit及进程列表确认结束，没有因观察超时自行重启。
+
+失败为 `test_expired_approval_memory_reads_real_rows_without_owner_or_any_writer`：实际reason_code=embedding_configuration_unavailable，断言要求all_rows_verified。查证 `observation_services` 原fixture构造MemoryRuntimeService(store)未配embedding runtime，当前持久嵌入流程确实记录unavailable；同类正式Memory测试已明确区分缺配置与全行验证。本失败不是外部环境缺凭据，也不为取绿发起付费请求或删除不可用记录。原all_rows_verified正例断言保持，approval_memory显式注入项目已有test_memory_embedding_runtime._EmbeddingService确定性测试端口，核对实际PG嵌入回执completed及每行一次调用；另加独立缺配置场景，要求unavailable原事实／零调用／只读不修复。该embedding供应商端口是替身，不冒称真实embedding SDK／供应商集成；原PG行／正式审批链／回执读取不替换。
+
+实际只读 `readback_ai_recovery_493.py` 对失败前缀审计：精确要求tests55／failures1且唯一失败为上述Memory用例，错误和skip0；核对新8个恢复样本、旧12个强杀样本、4个已提交原测量、原调用／Token／版本、两次新进程输出及完整拒绝／一次分类日志。审计明确标run_status=failed_memory_regression_preserved，不把审计exit0说成pytest全绿。新AI恢复／原强杀／借用归属测试源码此后未再修改，Memory fixture修正仅用于其独立验收；剩余验证使用新前缀，最终结果继续追加。
+
+`.codex-logs/p4-ai-recovery-memory-first` 针对失败正例与两个行写入失败参数：**1 failed、1 passed、1 error／219.53秒**。原all_rows_verified断言实际已成立，但新增embedding总调用数断言错误漏算正式Observation的独立批次（实际5批，Turn请求4）；另首行故障fixture期待execution=None，而当前schema2在嵌入发送前就保存running execution，嵌入结果先于Memory行提交。这些是已查证的测试预期错误，不改产品或放松输出断言。修正为冻结Observation.write_requests整批＋每个Turn原request的精确文本批次hash全部一致，重复只读仍不得多调用；首行回滚后必须schema2／running、零row_receipts／一份completed embedding receipt，后续故障保留准确已提交前缀。新增独立缺配置用例同时检查unavailable、零embedding调用、原行完整性和不修复，不把缺配置正例改成all_rows_verified。
+
+随后完整重跑原失租模块（含新缺配置用例）和原-x尚未执行的合法Assessment／旧producer／借用归属。新命令不使用-x，逐项保留后续结果；没有沿用先前整体绿色，也不把前缀名字final当作结果：
+
+```powershell
+# Agent_Server，沿上文同一新解释器／本地隔离PG与Redis环境
+& 'E:/MiniConda3/envs/Agent/python.exe' -u -m pytest tests/test_controlled_case_approval_expiry.py tests/test_controlled_case_approval_recovery.py::test_lost_approval_settles_original_assessment_once_with_full_lineage_and_reference_acks 'tests/test_controlled_case_approval_producer_process.py::test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking[before_redis_ack-pending_formal1]' tests/test_controlled_case_approval_wait_process.py::test_borrowed_process_tables_survive_bridge_return_or_failure -q -rs --tb=short -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4-ai-recovery-regression-final --junitxml=.codex-logs/p4-ai-recovery-regression-final.xml *> .codex-logs/p4-ai-recovery-regression-final.log
+```
+
+### 最终验证、状态与commit
+
+补跑 `.codex-logs/p4-ai-recovery-regression-final` 实际 **49 passed／1941.11秒**，failure／error／skip／deselect／pytest warning均0；其中原失租模块45项（包括新缺配置场景）、合法原Assessment结算1项、旧producer单工具before_redis_ack参数1项、旧借用归属2项。新增Memory正例精确批次／完成嵌入回执、缺配置unavailable／零调用、五种行漂移、两个写入回滚前缀、必需Observation／只读reader／并发及真实控制停止意图均随完整模块实际执行。没有跳过原大集合-x之后的项，也没有以修改reason_code预期取代正例配置。`-x`停止前已通过且此后源码未修改的新恢复8项、原进程／借用14项仍是本轮实际证据；它们与49不混称一次整组全绿，32项旧失租重叠及初步测试不重复累计。
+
+只读 `readback_ai_recovery_regression_493.py` 精确核对新JUnit tests49／failure0／error0／skip0及上述模块／关键用例数量，显式核对旧55项唯一失败仍保留，并引用独立8份恢复／12份强杀审计，而不改写旧结果。新8份恢复证明：原DB截止自然失效后，原task／attempt只分类一次，error_code=execution_owner_expired、execution_returned=False；两次具有完整既有执行／结算端口及现有writer资格的新进程都可见拒绝准入，原正式attempt／合法v7 checkpoint、已领取旧版、ToolJob／工件／审批决定、模型预算与原生checkpoint事实不变，0新case_settle／0新物理attempt／0额外SDK或负载调用，PEL保留1且无死信。模型invoking或原completed仍按原台账保持，不把物理任务失租当作已查询模型／外部效果。原Assessment正例同时实际合法结算一次并按原回执确认，避免无条件拒绝。
+
+两个只读审计均exit0；AI专用Job／artifact表剩余0，实际新进程均已退出，没有遗留被测Worker。Memory夹具供应商为既有确定性替身，PG行／嵌入与行回执／审批／正式结算仍真实；这些不证明真实embedding供应商、真实main／CLI或全系统E3／E4。compileall／pip check在最后代码修改后重跑，实际exit0，No broken requirements found；无依赖安装／升级。最终追加前缀、围栏／diff和暂存范围在提交前再次核对；用户v3草稿、私有日志／审计脚本不提交，既有历史失败不删除，不push／PR。
+
+映射：v4 E／§10–11、§12.2／H10（含A3 Memory跨层回归）→ §493 → 原测试进程的完整原恢复端口／capabilities、新四协议8样本／正式attempt保护、Memory fixture契约及不可用独立测试、合同／白名单 → 准入端口缺失目标红1／首绿1、扩大54绿1红、Memory针对性1红1绿1error，修正后完整失租／合法正例49绿＋源码未变的新8／原14通过证据及原件／清理／静态检查 → **AI未返回负载在完整原恢复装配下的失租分类与拒绝盲重派子步已验证，全系统仍未完成** → 本节与其余7个相关文件同一commit `【test】验证AI负载失租准入并对齐审批回归样本`，实际ID以Git／交付为准。
+
+完整goal继续active。下一独立出口继续AI指标历史索引的准确SDK／负载身份与既有报告持久消费，再推进制品／能力路由和正式发布验收；不将k6／JMeter身份强套SDK测量。无ToolJob返回／无结果或Assessment资产时的供应商／领域效果查询与完整图内恢复仍未实现／验收，不自动重试。AI SLA／持续容量／系统吞吐、规划／子分支摘要／并发故障组合、P0自然短租约首因（本步强杀后按原截止到期不能解释该历史异常）及owner拒绝日志独立归因、Docker间歇原因、真实供应商／正式目标、RedisSearch副本、共同停写／保留策略、默认JMeter5.6.3兼容、逐模式完整E3／E4均保留。整体仍粗估 **4–8周有效开发／验收**，环境及授权等待另计，不是完成日期承诺。
