@@ -11,6 +11,7 @@ from typing import Any
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,15 @@ class PostgresCompactionRecordStore:
         self._event_table_name = settings.database.postgres_event_table
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "compaction_records",
+            (PostgresSchemaRelation(self._table_name,
+                ("compaction_key", "session_id", "last_event_id", "last_compacted_event_sequence",
+                    "compression_version", "status", "memory_ids", "last_error", "claimed_by",
+                    "claimed_until", "created_at", "updated_at", "completed_at"),
+                conflict_keys=(("compaction_key",),)),),
+            self._initialize_sync,
+        )
 
     @property
     def lease_seconds(self) -> int:

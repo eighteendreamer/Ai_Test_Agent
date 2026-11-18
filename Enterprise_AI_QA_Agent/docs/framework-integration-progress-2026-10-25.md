@@ -23023,3 +23023,37 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §541制品九组件已越过＋§542 browser allocation真实DDL失败 → 原store唯一初始化／十组件配置、新真实LOGIN／Redis十项、原scope／清理／迁移／Chromium与Windows生命周期、env／质量门／本记录 → **main1红、10目标红／10绿、211消费方绿，最终全量0skip** → **browser分配表结构维护／运行与原generation／scope消费已验；新制品全main／Worker、其它store与完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持浏览器分配结构的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步仍由实际新提交归档、选择十组件跑原main／Worker，查下个实际失败再继续同一生命周期架构。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口仍保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。
+
+## 543. v4 F／§14.3：压缩账本、水位与原热游标修复的预初始化运行（2026-11-18）
+
+### 真实制品首失败、依据与范围
+
+从§542实际提交`96639d9277401d759b65ee3f60f5de7b2a8d2150`归档，私有f543_main_probe仅显式选择十个已支持组件；原完整SDK main／维护checkpoint和UUID本地服务保持。沿原EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS环境门、RustFS127.0.0.1:9000、隔离Redis DB2及bigdata-major客户端，实际命令`python -u -m pytest .codex-logs/f543_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f543-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f543-main.xml`，双流同名log，实际 **1 failed／113.50秒**。制品archive SHA `614c92c09b07eab00fbf27ceabc921c62790969fa1015c88fe7174f8fa905a9d`。
+
+运行main越过十组件，下一处PostgresCompactionRecordStore._initialize_sync CREATE agent_compaction_records被public schema权限拒绝；原stderr和role-main-outcome保留，不称全main成功。先读原账本全方法、CompactionWorker领取／renew／write／complete／cache repair、RedisHotMemoryStore游标与原live ownership测试。参考位置→问题→采用：§533–542共享生命周期→运行仍承担压缩表DDL／水位增列→原唯一initialize声明十三列与原compaction_key conflict键，维护保留原DDL；原已完成PG记录修Redis游标→结构ready不能重压缩或清空未知热事件→真实受限LOGIN＋原SessionStore持久事件、原账本状态和真实Redis，直接运行原Worker，Memory替身被调用即失败。不新增压缩调度或恢复分支。
+
+### TDD与最小实现
+
+新增`tests/test_compaction_schema_lifecycle.py`，原UUID库／随机真实LOGIN与专属账本表，运行只授该表SELECT／INSERT／UPDATE和原FlowEvents SELECT，无schema CREATE／DELETE。正例通过原SessionStore.append_event保存两条真实message FlowEvents，同时写原RedisHotMemoryStore；原账本begin／complete／fail形成completed／running／failed，水位由原complete从真实event_sequence取得，不直接SQL伪造完成记录。使用原UUID Session的专属qa:session键，开始无该前缀键、收尾仅清本次键与专属表／授权。
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_compaction_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f543-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f543-red.xml`，双流同名log，实际 **6 failed／37.20秒**：5项真实DDL权限拒绝、1项Literal未接受compaction_records，无装配错误／skip／deselect。
+
+最小接入在配置Literal新增compaction_records、原initialize调用同一helper声明十三列与compaction_key immediate conflict键；原DDL／watermark增列及其它15方法AST均与HEAD相等，原_initialize_sync AST SHA `b2d328d1cc1a7b479626a0fb4194a8b7cad9fe5c9451788c19aba34cabd15d9a`。默认[]仍原维护初始化，env／质量门同步十一组件，实际嵌套Settings读取通过；不改原领取／续租／水位／cache repair规则，不迁移原完成或失败历史。
+
+相同目标命令新f543-target目录，实际 **6 passed／35.11秒**，failure／error／skip0，无deselect。重复初始化前后账本和真实FlowEvents的OID／结构／全行摘要、原热事件与backlog一致；原completed水位／memory_ids和running／failed状态不变，外来owner不能重领／续租／结算活动记录。运行原CompactionWorker只修completed PG事实的热游标、不调用Memory、不改原PG记录；之后原failed可由新owner重领、旧owner迟到fail拒绝，原running可由原owner结算，completed不能重领、新运行记录可正常完成，后续初始化仍不改行。缺表／水位列／主键和延迟conflict键四负例只读拒绝不修复；最小列／键核验不等于完整类型／默认值／索引或历史数据／权限审计。
+
+### 消费方、RedisSearch配置错误与真实补验
+
+本机只读`COMMAND INFO FT.CREATE`实际返回模块能力；因此整个原live ownership模块纳入回归，没有将末四项静默排除。扩大14文件，PG／MYSQL／REDIS门显式开启，DB2／bigdata-major保持，实际命令`python -u -m pytest tests/test_compaction_schema_lifecycle.py tests/test_browser_allocation_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_compaction_record_store.py tests/test_compaction_worker.py tests/test_compaction_task_dispatch.py tests/test_live_compaction_ownership.py tests/test_redis_hot_memory_store.py tests/test_live_hot_memory_store.py tests/test_session_hot_memory_integration.py tests/test_context_compaction.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f543-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f543-consumers.xml`，双流同名log，实际 **117 passed／4 errors／191.08秒**，failure／skip0，原进程exit1。
+
+四项setup错误均来自原RedisVectorStore.create_index的`Redis vector indexes require logical database 0; configured db is 2`；这是本轮沿用了热缓存DB2的执行配置错误，不是缺RedisSearch，也不是新账本初始化缺陷。查证原create_index DB0契约及原vector_harness，索引／文档／active pointer均是`qa:ownership:<uuid>`，只清理本fixture索引DD和active键，不改变服务配置或其它命名空间。生产／测试源码和全部断言保持，首轮四错误原件保留。
+
+仅补验原四节点，PG／Redis门保持，`DATABASE__REDIS_URL=redis://127.0.0.1:6379/0`。实际命令`python -u -m pytest tests/test_live_compaction_ownership.py::test_late_old_replica_cannot_replace_new_compaction_vector tests/test_live_compaction_ownership.py::test_stale_rebuild_snapshot_does_not_replace_new_replica_or_activate tests/test_live_compaction_ownership.py::test_current_rebuild_restores_versioned_replica_and_rejects_unversioned_overwrite tests/test_live_compaction_ownership.py::test_memory_row_revision_is_monotonic_and_embedding_backfill_advances_it -q -rs --tb=short --basetemp=.codex-logs/f543-vectors-db0 -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f543-vectors-db0.xml`，双流同名log，实际 **4 passed／27.74秒**，failure／error／skip0，原进程exit0。两组均无deselect／pytest warning。
+
+按JUnit完整(classname,name)集合，原121节点全部已有实际绿色，原live ownership共33项也已分别29绿与4绿；不伪称首轮121绿或将重复节点累加。原PG／Redis领取／takeover／迟到结算、取消收尾／内存写fence、真实RedisSearch版本化副本／rebuild与revision均有当前实证；部分Memory／模型／embedding和错误注入仍是原受控替身，不等于真实供应商或独立正式Worker／领域Runner。DB0四项绿色只覆盖该UUID索引功能，不声称跨主机、副本长稳容量或所有RedisSearch出口已收敛。
+
+两生产文件与新测试compileall、当前环境pip check通过；ruff／mypy仍实际不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f543-readback.py')"`exit0，核对五组JUnit、首轮四错误及DB0补验集合、原cache repair／全部四向量必跑节点、真实制品首失败、原15方法与DDL不变、当前源码摘要。两临时角色前缀剩余0，DB0的qa:ownership索引和键均0，无测试Python残留；原两Docker持续running，收尾内存约942MiB。根锁c7b7b958…与原v3稿8a43e941…保持，历史仅追加。
+
+映射：v4 F／§14.3 → §542十组件制品已越过＋§543 compaction真实DDL失败 → 原store唯一初始化／十一组件配置、新真实LOGIN／PG事件／Redis六项、原compaction／hot/context／全部ownership及四RedisSearch补验、env／质量门／本记录 → **main1红、6红／6绿；首消费者117绿＋4setup error、DB0原四项4绿，原121节点均有绿且无skip／deselect** → **压缩账本结构维护／运行及原水位／cache repair消费已验；新制品全main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff和精确暂存后提交`【feat】支持压缩账本的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
+
+下一步由真实新提交归档、选择十一组件运行原main／Worker，按下个实际失败推进同一机制，不授宽DDL或替代原业务Service。完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口均保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部环境等待另计。

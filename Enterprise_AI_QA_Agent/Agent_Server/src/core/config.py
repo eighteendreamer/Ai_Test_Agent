@@ -31,6 +31,7 @@ class DatabaseConfig(BaseModel):
         "resource_quotas", "projects", "business_environments", "sessions",
         "api_credential_references", "task_outbox", "agent_tasks", "framework_model_calls",
         "resource_allocations", "browser_allocations",
+        "compaction_records",
     ]] = Field(default_factory=list)
     postgres_schema_check_timeout_ms: int = Field(default=30_000, gt=0)
 
