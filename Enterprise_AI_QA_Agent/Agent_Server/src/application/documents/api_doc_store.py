@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.api_docs import ApiDocRecord, ApiDocumentAsset, ApiDocVersionRecord, ApiDocSubmission, ApiDocHistory
 
 logger = logging.getLogger(__name__)
@@ -294,7 +295,20 @@ class PostgresApiDocStore:
         return [self._table + "_submissions", self._table + "_assets", self._table + "_versions"]
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "api_documents",
+            (
+                PostgresSchemaRelation(self._table, ("id", "project_id", "updated_at", "record"),
+                    conflict_keys=(("id",),)),
+                PostgresSchemaRelation(self._table + "_versions", ("id", "document_id", "version", "record"),
+                    unique_keys=(("id",), ("document_id", "version"))),
+                PostgresSchemaRelation(self._table + "_assets", ("id", "document_id", "record"),
+                    conflict_keys=(("id",),)),
+                PostgresSchemaRelation(self._table + "_submissions", ("document_id", "request_id", "record"),
+                    unique_keys=(("document_id", "request_id"),)),
+            ),
+            self._initialize_sync,
+        )
 
     async def list(
         self,

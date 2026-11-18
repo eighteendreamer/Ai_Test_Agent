@@ -23159,3 +23159,35 @@ archive SHA `d34b36816b21c41e0c8371b5df5e7b065d9de5f0f364a9ce213b4ecba4460464`�
 映射：v4 F／§14.3 → §545十三组件制品已越过＋§546 session resource真实DDL失败 → 原PG store唯一初始化／十四组件配置、新真实LOGIN八项、原资源清理与两个实际browser节点、env／质量门／本记录 → **main1红、8目标红／8绿、233消费方绿，最终0skip** → **Session资源登记结构维护／运行与原journal／generation消费已验；新制品全main／Worker、其它store及完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持会话资源登记的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步仍由实际新提交归档、选择十四组件跑原完整main／Worker，查明下一实际失败后复用既有架构推进。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口仍保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。
+
+## 547. v4 F／§14.3：API文档目录及不可变历史四表的预初始化运行（2026-11-18）
+
+### 实际首失败、范围与参考
+
+§546已提交`c472077c6f221571186fc05ce4ac8d1de4e6e044`，本轮f547_main_probe从该HEAD归档实际制品，十四组件运行原完整SDK main。沿原维护main／checkpoint准备和UUID库／随机LOGIN，EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000／Redis DB2及bigdata-major保持。命令`python -u -m pytest .codex-logs/f547_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f547-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f547-main.xml`，双流同名log，实际 **1 failed／106.19秒**。
+
+archive SHA `3f5a28fc7b15801b90288d4666dafa79c70abb5a1d065abfaa636a9597402d39`，十四组件已越过，下一处PostgresApiDocStore._initialize_sync的agent_api_docs CREATE被public schema权限拒绝，原stderr／role-main-outcome保留。读取原store四表DDL与全部方法、ApiDocsService上传／version／replay链、原版本／原件／目录／依赖HTTP测试。参考位置→问题→采用：§533–546共享生命周期→运行文档目录仍执行DDL→原唯一initialize声明四关系和原必要键；原版本／asset／submission不可变规则→不能仅接线或重新生成历史→真实LOGIN通过原create／commit_version形成两版历史、原asset元数据和原回执，再比较全行／请求重放和新版本提交。不增加文档恢复分支／复制写入规则或权限fallback。
+
+### TDD与最小实现
+
+新增`tests/test_api_doc_schema_lifecycle.py`，原UUID数据库／随机真实LOGIN，专属四表和最小UUID project引用表；项目表仅支撑原外键，不将该桩称作正式ProjectService。运行只授四文档表SELECT／INSERT／UPDATE，无schema CREATE／DELETE，收尾仅专属五关系。专项asset URI／摘要为受控元数据，不上传对象或发请求；真实原件由后续原消费链证明。
+
+目标环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，命令`python -u -m pytest tests/test_api_doc_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f547-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f547-red.xml`，双流同名log，实际 **15 failed／53.60秒**：14项DDL权限拒绝、1项Literal未接受，无装配错误／skip／deselect。
+
+生产仅Literal扩展api_documents，原PG initialize调用共享helper声明目录四列与id conflict键、versions四列与id／(document_id,version)唯一键、assets三列与id conflict键、submissions三列与(document_id,request_id)唯一键；原DDL／其余28个PG方法AST逐项与HEAD一致，原_initialize_sync AST SHA `cd57bbf0d0e0cc2759d6c63b1ee1d65d9eac05f7e670a69da73c8164e9d2088c`。内存／JSON store及Protocol整类AST一致，默认[]原DDL保留，env／质量门同步十五组件，实际Settings环境读取通过。
+
+目标同命令新f547-target目录，实际 **15 passed／53.24秒**，failure／error／skip0，无deselect。反复初始化后五表OID／结构／全行保持，原两版读取／asset身份／项目过滤可用；原create和commit重复请求返回原结果、不改旧行，换request hash／过期catalog revision拒绝，新第三版可提交且原v1与原submission保持、跨文档版本读取None。四文档表各缺表／record列／主键，以及版本序号唯一键缺失均只读拒绝不修复。最小列／键核验不等于完整外键／默认值／类型／历史codec或权限审计。
+
+两个同时存在的Python进程经只读核对属于另一项目uvicorn服务，未结束／改动它们；本轮后续进程清理按本Agent环境／fixture归属核对，不以“全部Python为零”为验收条件。
+
+### 原文档消费、真实介质与提交
+
+扩大14文件，显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_UPGRADE_STORAGE_TESTS=1 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。实际命令`python -u -m pytest tests/test_api_doc_schema_lifecycle.py tests/test_project_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_api_doc_versions.py tests/test_api_doc_original_assets.py tests/test_api_doc_catalog_atomicity.py tests/test_api_doc_project_binding.py tests/test_api_docs_origin_security.py tests/test_api_document_dependency_http.py tests/test_api_doc_resolution.py tests/test_api_docs_bom.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f547-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f547-consumers.xml`，双流同名log，实际 **157 passed／188.50秒（3分8秒）**，failure／error／skip0，无deselect／pytest warning，原进程exit0。
+
+原版本链三版／回退／相同内容去重和请求重放、原OpenAPI及Markdown字节／派生对象、项目绑定／archived拒绝、目录原子替换／提交ACK丢失、来源安全和真实loopback依赖HTTP消费者均实际包含。原True参数使用其本地PG／MySQL／RustFS，内存／JSON和受控异常项也明确保留；原HTTP是ASGI或loopback，不是外部业务目标。文档store专项只处理元数据，不替代这些原对象读取，也不把维护账号的原live消费绿色冒称新受限配置下完整main／Worker或全API模式通过。
+
+两生产文件及新测试compileall、Agent pip check通过；ruff／mypy仍实际不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f547-readback.py')"`exit0，核对四组JUnit、14DDL／1配置红测、五个必跑新／live版本原件节点、制品首失败、原28方法／DDL与其它store类不变、当前源码摘要。两临时角色前缀剩余0，本Agent环境无测试Python残留，另一项目两进程仍保留；原两共享Docker持续running，内存末次约505MiB。原锁c7b7b958…及原v3稿8a43e941…保持，历史仅追加。
+
+映射：v4 F／§14.3 → §546十四组件制品已越过＋§547 api_docs真实DDL失败 → 原PG四关系单一初始化／十五组件配置、新真实LOGIN十五项、原文档版本／原件／项目／依赖HTTP消费、env／质量门／本记录 → **main1红、15目标红／15绿、157消费方绿，最终0skip** → **API文档目录和三类历史结构维护／运行及原消费者已验；新制品全main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持文档目录历史的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步由实际新提交归档、选择十五组件跑原完整main／Worker，按下一真实失败继续同一架构。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口均保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部环境等待另计。
