@@ -929,3 +929,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 原owner绑定检查提取成同一规则：维护初始化保留旧绑定缺owner时的原回填；运行组件在结构核验的同一只读事务内检查，缺owner或binding不一致必须拒绝，不重绑／改epoch／修历史。`tests/test_agent_task_schema_lifecycle.py`以真实随机LOGIN验证完整初始化前后十二张相关业务表摘要及四sequence不变、原领取保留、新提交幂等与owner捕获，六关系缺列／表／唯一键、任务serial、两部分索引缺失／过窄／不可立即仲裁、owner缺失／漂移均拒绝不修复。改名、带空格点号、换键顺序及等价IN谓词索引应通过；维护回填原路径需继续回归。
 
 目标命令沿原PG／Redis门和DB2／已有容器：`python -u -m pytest tests/test_agent_task_schema_lifecycle.py -q -rs --tb=short`。扩大回归包括旧六组件、原AgentTask独立进程与outbox、runtime binding persistence、官方checkpoint／native approval／continuation／result reconstruction及message stages消费者。新专项的直接v2 submit／claim不执行模型、领域Runner或完整结算，不得将它或规划器核验单独称为全main／Worker／P0全契约通过。
+
+§540接入`framework_model_calls`组件，原唯一initialize声明budget／call／upload三表的原列、预算与上传的ON CONFLICT键及物理attempt唯一键；维护仍执行原DDL闭包，运行只读核验。不得为历史缺预算绑定补造policy、重置预留／消耗、把unknown或invoking改回ready，或把上传意图当作发送许可。结构就绪不表示全部历史codec、外键、权限或对象资产已经验收。
+
+`tests/test_model_call_schema_lifecycle.py`用真实受限LOGIN与UUID库验证四种原调用状态、冻结预算、未知消耗和未绑定request上传意图在重复初始化后保持原值，原已发调用不能再次获取发送许可，未绑定上传仍须对账；新attempt继续使用原预算与单次发送规则。三表各缺表／payload列／主键，以及两种可延迟ON CONFLICT键均只读拒绝不修复。目标命令沿原PG／Redis环境运行`python -u -m pytest tests/test_model_call_schema_lifecycle.py -q -rs --tb=short`。扩大回归覆盖原模型预算、admission／reader、position／transfer、DTO／官方模型loopback传输、证据取消、原结果导入、审批与消息投影；legacy审批预算live参数另需`RUN_LIVE_PLAN_RUN_CREATION=1`及原本地MySQL／RustFS环境。账本中的发送许可和上传意图不等于真实供应商请求或真实对象上传，全main／Worker仍需新制品独立验证。

@@ -22917,3 +22917,37 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §538制品六组件已越过＋§539 AgentTask真实CREATE权限拒绝 → 原store六关系／partial conflict／serial声明、同一只读verify回调和原owner检查规则、23项真实LOGIN、32文件旧消费者、配置／env／quality gate／本记录 → **完整main1红、22红、语义5红／17deselect、首目标22绿、延迟约束1红／22deselect、最终23绿／473消费方绿，目标和最终全量均0skip** → **AgentTask结构／原绑定校验及维护回填分离已验；新制品全main／Worker、其余store和完整E4/F仍未完成** → 本轮提交`【feat】分离任务初始化并校验原生唯一性与绑定`，实际ID以Git／交付为准。
 
 下一步从实际提交新制品选择七组件继续原main／Worker，查证下一处真实阻塞后沿同一机制推进；不宽授DDL、不跳过业务Service或拷贝恢复分支。保持完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口；整体goal active，粗估仍 **4–8周有效开发／验收**，外部环境等待另计。
+
+## 540. v4 F／§14.3：模型预算、物理调用和上传账本的预初始化运行（2026-11-18）
+
+### 新制品真实失败与采用依据
+
+续接§539提交`75c2cc9924fe0303a2f337cfffbc28ff4d90fa05`；先取回原句柄80349终态，未重启同一探针。私有f540_main_probe从该HEAD归档，沿原完整SDK main／history双能力、维护main和checkpoint准备、UUID库与随机真实LOGIN，显式选择七个已支持组件。环境为`RUN_LIVE_EXECUTION_CLI_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，实际命令`python -u -m pytest .codex-logs/f540_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f540-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f540-main.xml`，双流f540-main.log，实际 **1 failed／85.22秒**。
+
+制品archive SHA `6dfd0f1aa838478e24c57a25fd818068b0f6d020ee102ad85fd148e091b4438d`，七组件真实preinitialized日志均存在；维护步骤通过，运行main下一处在PostgresFrameworkModelCalls.initialize的CREATE TABLE agent_turn_tasks_model_budget收到public schema权限拒绝。该失败是新基线实证，不以§539专项绿色推定全main通过；原探针／stderr／role-main-outcome.json保留。
+
+先读原main调用链、模型账本initialize／freeze_submission／prepare_initial／start／settle／snapshot／upload、原预算和独立进程／原结果导入测试，以及本地课程《评测工程化与CICD》《Agent轨迹与协议鲁棒性》的版本追踪和恢复轨迹要求。参考位置→问题→采用：§533–539共享schema生命周期及原账本唯一初始化→运行账号仍承担三表DDL→在同一initialize声明三关系，维护保留原DDL闭包，运行复用只读列／键核验；原模型账本预算／phase／upload不变量→跳过DDL不能证明原发送边界→真实受限LOGIN用原API形成四种状态和上传意图，比较初始化前后物理摘要与原消费结果。不新增调度／重试／恢复分支或权限fallback。
+
+### TDD、装配错误与最小实现
+
+新增`tests/test_model_call_schema_lifecycle.py`，复用原真实UUID数据库／随机LOGIN，原维护账号创建三张账本表；只授其SELECT／INSERT／UPDATE及原task／attempt／owner／session／event历史读取，原owner／session锁权限沿旧fixture，不授schema CREATE或账本DELETE。只清理本次三表／专属授权及原fixture角色；不改其它用户应用或原共享容器。上传目标只保存原intent地址和摘要，专项不做对象PUT或供应商调用。
+
+目标环境为`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，实际命令`python -u -m pytest tests/test_model_call_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f540-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f540-red.xml`，双流f540-red.log，实际 **14 failed／55.28秒**。其中12项命中原DDL权限，1项配置不识别新组件；正例先在新测试上传摘要不匹配处失败，属于测试装配错误，不能计作目标红测。
+
+首次接入同一helper后，f540-target实际 **13 passed／1 failed／46.99秒**，剩余仍为该上传样本摘要错误，原身份校验保持。修正测试request_sha256与原upload_target实际fixture字节一致后，临时恢复原HEAD两个生产文件的原实现，再跑相同完整14项到新f540-corrected-red目录，实际 **14 failed／50.73秒**：13项真实DDL权限拒绝、1项literal_error，无装配错误／skip／deselect。正例已越过原账本准备并在运行initialize失败。随后重新应用同一最小实现，无削弱断言或生产校验；上述全部原始JUnit／log保留。
+
+生产改动仅在配置Literal新增`framework_model_calls`，原initialize通过共享helper声明budget三列与binding_id conflict键、call三列与(binding_id,attempt_id)唯一键、upload四列与(binding_id,upload_id) conflict键；没有改共享helper或原账本方法。原setup闭包AST SHA `791becdda84ec3865088d62aede7c694cd51892f73afbee28718653a52a5fa9d`与HEAD相等，45个initialize以外业务方法AST逐项相等。默认[]仍调用原DDL，不迁移／补造历史policy或授新发送权；env／质量门同步八组件，真实Settings嵌套环境读回八项通过。
+
+最终相同目标命令使用新f540-target-final目录，实际 **14 passed／44.78秒**，零failure／error／skip／deselect。维护先通过原API形成completed／unknown／invoking／ready四记录、原冻结预算、未绑定request上传意图；重复初始化后原表OID／结构、三表与五张历史关系全行摘要不变，原预留4／charge670不重置，原三个已发状态均不再次获发送许可，ready未绑定上传仍要求对账。随后运行账号可冻结同一policy、新增第五attempt，原start只授权一次、complete后charge740；第六attempt仍因原max_calls拒绝，unknown与upload原记录保持。三表各缺表／policy或record列／主键、预算和upload的deferred conflict键均只读拒绝不修复；缺历史预算仍由原读取／准备拒绝，不猜新预算。该最小列／键核验不等于完整类型／外键／额外约束／历史codec或全权限审计。
+
+### 跨层回归、收尾和剩余出口
+
+扩大28文件，显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_PLAN_RUN_CREATION=1 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`。实际命令`python -u -m pytest tests/test_model_call_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_agent_task_schema_lifecycle.py tests/test_framework_model_calls.py tests/test_framework_model_uploads.py tests/test_framework_model_admission.py tests/test_framework_model_reader_admission.py tests/test_framework_model_budget_projection.py tests/test_framework_model_positions.py tests/test_framework_model_reservation_transfer.py tests/test_framework_model_result_import.py tests/test_framework_model_evidence.py tests/test_framework_model_evidence_cancellation.py tests/test_framework_model_dto.py tests/test_framework_model_policy.py tests/test_framework_chat_models.py tests/test_framework_execution_deadline.py tests/test_ai_stream_worker_capabilities.py tests/test_framework_approval_runtime.py tests/test_framework_approval_result_reconstruction.py tests/test_framework_message_stages.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_lifespan_resource_cleanup.py tests/test_approval_model_budget.py -q -rs --tb=short --basetemp=.codex-logs/f540-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f540-consumers.xml`，双流同名log，实际 **799 passed／1362.46秒（22分42秒）**，failure／error／skip均0，无deselect／pytest warning，原进程exit0。
+
+原独立进程共享预算竞争、transfer提交后进程退出／原预留不重复消耗、原reader拒领未知格式、原位置／DTO／证据上传取消与结果导入、官方模型SDK四协议loopback传输、原审批结果重建／消息投影均实际包含。受控SDK能力16项与legacy审批预算6项均无skip，后者False／True各三项均实际运行。真实PG／Redis、官方SDK／框架和部分独立进程有实证；模型响应来自原loopback fixture，多数对象证据仍是受控内存后端，legacy True使用其原本地MySQL／RustFS和受控业务Agent。不得把发送许可、loopback请求、上传意图或单元替身计为真实供应商／正式领域Runner／全系统验收；原消息和终态断言未改。
+
+两生产文件与新测试compileall、当前Agent环境pip check实际通过；ruff／mypy实际不可导入，未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f540-readback.py')"`实际exit0，核对六组JUnit、修正后13项DDL与1项配置红测、必跑独立进程／预算／transfer和legacy True节点、新制品身份与首失败、原setup及45方法不变、当前源码摘要；f540-readback.json保留。两临时角色前缀剩余0，无测试Python残留，原两个共享Docker持续running。内存最低观察约354MiB、收尾约801MiB，串行执行、无关闭其它应用或修改原测试超时／租约。
+
+根锁SHA c7b7b958…与原v3稿SHA8a43e941…保持，实施历史仅追加。status／diff／精确暂存六相关文件，新测试因原忽略规则仅按精确路径强制加入，不含原v3／私有证据，不push／PR。映射：v4 F／§14.3 → §539制品七组件已越过＋§540模型账本真实权限失败 → 原store三关系声明、八组件配置、新真实LOGIN14项、28文件原消费者、env／质量门／本记录 → **main1红；初始13目标红＋1装配错、首次13绿＋1装配错；修正后14目标红／14绿；799消费者绿，最终全量0skip** → **三表维护／运行分离及原预算／发送边界消费已验；新提交全main／Worker、其余store、完整schema与E4/F仍未完成** → 本轮提交`【feat】支持模型账本的预初始化运行`，实际ID以Git／交付为准。
+
+下一步继续实际新提交归档、选择八组件运行原main／Worker，按下个真实失败推进同一架构，绝不授宽DDL或绕过原Service。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口均保留；goal仍active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。

@@ -18,6 +18,7 @@ from datetime import datetime
 
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_identifiers import postgres_relation_parts
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.runtime.postgres_runtime_owner import (
     assert_runtime_owner, configure_runtime_owner_transaction, lock_owner_row, runtime_owner_table,
 )
@@ -130,7 +131,18 @@ class PostgresFrameworkModelCalls:
                     FOREIGN KEY(binding_id, attempt_id) REFERENCES {self.calls_table}(binding_id, attempt_id)
                         ON DELETE CASCADE
                 )""")
-        await asyncio.to_thread(setup)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "framework_model_calls",
+            (
+                PostgresSchemaRelation(self.budgets_table, ("binding_id", "policy", "created_at"),
+                    conflict_keys=(("binding_id",),)),
+                PostgresSchemaRelation(self.calls_table, ("binding_id", "attempt_id", "record"),
+                    unique_keys=(("binding_id", "attempt_id"),)),
+                PostgresSchemaRelation(self.uploads_table, ("binding_id", "attempt_id", "upload_id", "record"),
+                    conflict_keys=(("binding_id", "upload_id"),)),
+            ),
+            setup,
+        )
 
     async def prepare_evidence_upload(self, owner, intent, *, upload_id, stage, target):
         # No upstream counterpart (checked: model response observations,
