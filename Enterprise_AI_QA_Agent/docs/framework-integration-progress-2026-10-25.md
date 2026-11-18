@@ -22263,3 +22263,43 @@ python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --
 映射：v4 F／§14.1、§17.2前置 → §521 → 独立fresh生命周期组合测试、显式安装产物的六项短生命周期测试、原质量门 → 原完整fresh1绿但214告警／修后两次用户中断不计绿／实际独立安装产物复核＋六项当前在线6绿0skip0warning → **同一主机下两独立依赖环境与两实际源码的真实main／两种空队列CLI入口、原组件装配和每项服务资源收尾已验证** → 本轮4文件中文test提交，ID以Git／交付为准。根锁／生产src／verifier／Runtime／审批／调度器均无变更；无push／PR。
 
 证据范围明确区分：依赖真实新装及完整环境核验来自§520与本次p4life521resume已完成安装阶段，最终6项在线测试没有再次安装；修告警后的“从fresh创建一直到删除venv”的单一pytest尚无完整终态，两次暂停记录不补造JUnit。外部两份当前测试prefix按输入契约保留，之前被拒绝清理的另一中断目录也仍保留；当前结果不冒称这些目录已移除，清理限制不扩大为整个开发阻塞。ruff／mypy未安装未跑。本步没有模型／领域Runner调用或待审批任务，不代表在线双制品claim／旧审批接续、跨主机系统依赖、其它开关组合或完整E4/F。下一独立子步沿已有生产main／CLI和制品选择推进有任务的原绑定消费，先补可证明契约的失败测试，不新增执行分支。自然失租首因、各模式E3、实供应商／正式领域Runner、长稳容量、RedisSearch副本、跨介质共同停写与部署排空仍保留；goal active，全项目仍粗估4–8周有效开发／验收，外部等待另计。
+
+## 522. v4 F／§14.1–14.2：独立制品原main／CLI待审批绑定续接（2026-11-18）
+
+### 基线、查证与TDD
+
+从§521提交`3bf3b79ee`续接。检查Git仅原v3稿和私有日志，v3 SHA256仍为8a43e941…；Docker仍只有原Memgraph／bigdata-major持续运行，约635MiB可用内存，按用户授权在当前环境串行诊断，不停止其它应用、不启停服务、不下载新依赖。§52–54的消息／Delta顺序修复与§518–521最新事实均保留，不凭方案历史描述重做。
+
+阅读`test_execution_worker_cli.Processes/isolated_runtime`、`test_ai_stream_production_cli`、`test_framework_installed_lifecycle`、原release workers及`run_agent_v2_worker`／dispatcher的claim前制品核验：旧完整审批测试固定sys.executable与工作区cwd，不能把它的绿色当作独立环境的审批验收。这是测试装配缺少环境选择能力，不是新生产审批分支。参考位置→问题→采用：§521显式Settings／-I／原制品verifier→避免Agent或私有.env混入→新入口逐child重新核验；原完整main审批测试→避免复制业务断言和新造恢复路径→仅提供测试runtime factory及worker前的只读验收hook；原release workers→另一个实物制品不能消费旧绑定→本步用实际安装的不同源码、同锁能力验证原CLI延迟。
+
+先补`test_execution_cli_processes.py`真实stdlib venv／独立源码probe。`f-522-process-red` **1 failed／1 passed，64.05秒**，目标失败为Processes不接受python参数的TypeError，缺省原行为已通过。最小扩展测试Processes可选python/source_root，isolated_runtime可选processes_factory；不改生产进程／执行器。再补`test_framework_installed_approval.py`，保留原完整业务链，`f-522-entry-red` **1 failed／2 passed，15.45秒**：两个进程启动测试转绿，新完整链在原run_main不接受runtime_factory处TypeError失败；尚未分配数据库或调用模型。这两个红测是测试装配能力缺口，不冒称生产业务失败。
+
+随后只给原测试入口增加缺省为原isolated_runtime的runtime_factory与缺省空的before_worker。独立子进程以原main／uvicorn或原CLI的`-m`模块通过stdlib runpy进入，先严格核验实际制品、不同venv prefix、全部发行版和src归属；保留七个child的逐入口证据。不替换AppContainer、FrameworkWorkerCapabilities、真实Runtime／Runner和原native比较器。当前目标仅两制品中的旧producer审批与新consumer延迟正例、单一ChatCompletions批准分支，其余组合仍另验。
+
+### 当前在线验收
+
+复用§521明确保留、真实按原锁安装的两份prefix与p4life521resume安装证据，不重新下载或复制site-packages。旧制品实际revision为26b1208a7…，新为250a2b2cd…；恢复目录只读，由原verifier逐进程检查。新UUID PG库、MySQL配置表、Redis DB2专属stream／原RustFS环回9000；正常收尾仍走原fixture。原API完成项目／用例评审启用、冻结运行和待审批；旧绑定审批进入队列后，新CLI必须延迟，全部PG表行（含native checkpoint／writes）、Redis原条目和provider计数不得改变。然后原制品在关闭新Turn、撤除新提交policy时接续同一审批；原messages／五次账本／正式结算／ACK／重复投递／历史入库／真实npm build与Chromium App断言全部保留。
+
+实际命令（Agent_Server，Agent Python）显式RUN_INSTALLED_RELEASE_APPROVAL／RUN_LIVE_EXECUTION_CLI_TESTS及PG／MySQL／Redis／RustFS live门，QA_RELEASE_INSTALL_EVIDENCE与PRODUCER／CONSUMER_PYTHON同§521输入，QA_ISOLATED_RUNTIME_REDIS_URL与DATABASE__REDIS_URL均环回DB2，执行`python -u -m pytest tests/test_framework_installed_approval.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p522approval --junitxml=.codex-logs/f-522-approval.xml`，同名log双流。本段追加时原进程仍运行，没有以部分child或旧绿色认定完成；最终结果、消费方回归与commit待终态后追加。整体goal仍active，完整E4/F与所有其它剩余出口不缩小。
+
+### 首次在线失败与测试装配修正
+
+首轮`f-522-approval` **1 failed／82.81秒**，原wait_api的50秒界限内未完成lifespan；child未退出且无异常，stderr已到Waiting for application startup，原件证明手工完整verifier及导入用了启动的大部分时间。核查原main.lifespan:1110与原v2 CLI：生产路径本身已经严格执行同一个require_installed_release；本步wrapper额外在main前再执行一次完整核验，造成重复工作挤占原就绪期。这不是目标服务启动异常的根因证明，也不能靠增加超时或跳过原preflight获得绿色。
+
+仅移除wrapper重复的核验调用，保留原main／CLI全部真实preflight及原50秒就绪／180、300秒Worker期限。wrapper仍用-I／-B检查实际prefix、全部distribution和src归属，将启动证据明确标为imports_checked（不是伪造verified）；每个child最终还必须从原生产日志确认framework_release_preflight_verified及确切revision／archive SHA。新增启动阶段耗时事实便于区分导入与业务耗时，未改生产代码或日志设施。
+
+同一全部门和断言以新p522approvalf／f-522-approval-final证据目录复跑，不覆盖首轮失败。原API已在原50秒界限内就绪，wrapper导入／归属阶段记录25.36秒，已通过HTTP创建评审用例／冻结运行；完整测试本段追加时仍在执行，尚不能报绿。没有调大原期限、忽略messages或替换真实链路。
+
+### 新制品延迟后的真实日志缺陷与根因修复
+
+`f-522-approval-final`最终 **1 failed／206.71秒**：旧26b1208a7制品已创建真实待审批，新250a2b2cd制品的原v2 CLI正常exit0并延迟，延迟前后的全部PG表行、Redis原消息、provider请求数一致、pending1／dead-letter0断言均已执行通过；失败发生在要求stderr含`framework_release_artifact_unavailable`的日志断言。原stderr实际有`agent_case_execution_deferred`和`redis_task_deferred`，但仅渲染task_id／error_type=TaskDeferred／automatic_replay=false。未完成旧审批接续及后续正式结果／App；不把此前局部成功或正常exit0宣称完整通过。
+
+从dispatcher:993–997追到统一`ContextFormatter`，原extra已经携带`defer_reason=str(exc)`，DIAGNOSTIC_FIELDS却没有该字段；同样影响原API初始准入／审批、审批源拒绝及两种结算恢复的同名字段。机器原因码被统一formatter遗漏，不能通过在每个调用点拼字符串或增加fallback修补。`rg defer_reason src --glob '*.py'`逐个核对现有消费方，均沿原延期／对账机器原因或None，没有开放任意LogRecord extra。
+
+新增`test_framework_defer_logging.py`使用真实失败的两个确切公开制品身份，经原dispatcher／原FrameworkWorkerCapabilities生成同一个TaskDeferred与原日志记录；任务／运行时端口为显式单元替身，不称DB或独立进程正例。首次 **4 failed／12.30秒**：原record.defer_reason确实存在，但生产格式化输出缺键；另三项覆盖字符串、None及复合值的既有安全规则。仅将defer_reason加入原统一诊断白名单，仍只输出标量、复合值统一unsupported、任意private_payload不渲染，不改审批／claim／格式版本。
+
+实际扩大命令：`python -u -m pytest tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py tests/test_metrics_core.py tests/test_observability_contracts.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f-522-defer-green.xml`，`f-522-defer-green` **43 passed／25.03秒**，failure／error／skip0，无deselect／warning。原日志与指标／关联／文件恢复消费方通过；不是把失败的独立制品pytest改标绿。
+
+本节先独立提交已验证的日志根因修复：仅`src/core/log_format.py`、新日志回归测试及本实施记录。前述Process／完整链入口、新独立审批测试和质量门仍为未提交验收草稿，明确归属下一§523；原v3／私有证据不提交。两个已有源码归档是不可变实物，不能把新源码修复写入原250a2b2cd恢复制品；下一步从本修复真实commit在已授权独立producer环境归档新源码，再由原consumer依赖环境消费。仍使用原锁与两个已实际安装prefix，不安装新包、不升级依赖、不弱化reason断言。
+
+映射：v4 F／§14.1–14.2及§17.1可观测性 → §522 → 真实独立链两次在线失败、统一formatter字段与四项回归 → 进程选择红1／2绿、两次在线失败均保留、日志红4／扩大43绿 → **日志原因码缺失已修复并验证；独立制品完整旧审批续接仍未通过，移§523继续** → 本节3文件中文fix提交，实际ID以Git／交付为准。整体goal保持active，真实供应商／各模式E3／自然失租首因／长稳容量／RedisSearch副本／共同停写和部署排空／完整E4/F仍待；全项目粗估仍4–8周有效开发／验收，外部等待另计。
