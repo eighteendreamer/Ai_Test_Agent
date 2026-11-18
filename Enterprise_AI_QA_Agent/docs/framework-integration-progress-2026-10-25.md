@@ -23513,3 +23513,37 @@ archive SHA `2c021b7c8084357bde26eb91d400be88ebd104352a45e6e74d8f70d1de94924b`�
 映射：v4 F／§14.3 → §556二十三组件已越过＋§557共享解析任务真实DDL失败 → 原共享初始化／schema声明、二十四组件配置、真实LOGIN十四项、原parser／继承消费／生产API及CLI、env／质量门／本记录 → **main1红；12目标红／2原回滚绿，修复后14绿；126消费者绿／3生产绿，最终0skip** → **解析任务最小结构维护／运行及上述本地原生产解析消费已验；其它领域受限接入、完整新制品main／Worker、全部schema权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持文档解析任务的预初始化运行`，实际ID以Git／交付为准，不含原v3稿／私有证据，不push／PR。
 
 下一步从真实新提交归档到新f558目录，二十四组件继续原SDK完整main／Worker，按下一实际失败推进。全系统完整A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、ANN维护窗口／容量及MCP投影差异均保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
+
+## 558. v4 F／§14.3：复用共享生命周期开放固定文档比较的预初始化配置（2026-11-19）
+
+### 新制品首失败与真实TDD基线
+
+§557实际提交为`ccecc3b9a1263db715fcc1df576085f3a7f695ef`，只含六相关文件，status余原v3稿／私有证据。随后从该HEAD归档到新f558目录，二十四组件原SDK完整main沿原UUID库／随机DML LOGIN、维护准备和EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、Redis DB2／RustFS127.0.0.1:9000／bigdata-major运行。命令`python -u -m pytest .codex-logs/f558_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f558-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f558-main.xml`，双流同名log，实际 **1 failed／74.22秒**。archive SHA `4869fe1eab6ca9fe3de5fe13734793b1c8ab255071179a2166ee12015a42c4c2`；包括document_parse的二十四组件实际越过，下一处共享create闭包创建agent_api_docs_diff_tasks被public schema权限拒绝。原stderr／JUnit／outcome和私有f558-main-readback保留，完整main仍未通过。
+
+先读差异store全类、DifferenceSeed／Snapshot及Service、原engine／process／tasks／storage／生产模块和继承消费者。参考位置→问题→采用：§557原共享TaskStore／OperationStore的_schema_relations＋原difference._extra_input_columns→通用核验已有，但document_diff未开放Literal导致公开配置无法选择→只开放配置，复用原二十五列（含old_snapshot_id／new_snapshot_id）／task两键和snapshot七列／两键，不新增初始化、调度或恢复分支。原Service使用platform.python_version冻结Python身份，比较结果本身没有该字段。
+
+新增`tests/test_document_difference_schema_lifecycle.py`，复用parse_login及原document_version／commit_version，原解析API保存两份不同原件版本的真实Markdown解析结果metadata，原deterministic compare_snapshots产生差异；原PG UUID库／真实受限LOGIN、十关系，运行无schema CREATE／task DELETE，新增比较两表仅SELECT／INSERT／UPDATE，URI仅metadata，未上传对象。两固定解析快照／原文档历史和新比较账本同源核对，不把最小project表或metadata称正式对象端到端。
+
+PG／Redis门、DB2／bigdata-major下，命令`python -u -m pytest tests/test_document_difference_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f558-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f558-red.xml`，双流同名log，首次 **1 failed／11 errors／40.44秒**。1项为目标Literal拒绝，11项为本轮fixture错误读取DocumentDifferenceResult.python_version，不计为产品缺陷；已保留原失败，按原Service改用platform.python_version。生产未改，再以新f558-red-fixture-fixed目录／log／JUnit执行同命令，实际 **1 failed／11 passed／42.15秒**、error／skip0；唯一失败仍Literal，十一项PG契约基线已通过，证明应复用§557而非重造比较逻辑。
+
+生产只在DatabaseConfig Literal加入document_diff，env／quality gate同步二十五组件。新f558-target目录同目标命令，实际 **12 passed／41.10秒**、failure／error／skip0。原四状态、完整seed／两固定输入ID／已存snapshot／失败metadata及十关系OID／结构／全行在初始化前后保持；同名worker新attempt／token恢复保持原deadline／snapshot，旧claim heartbeat／save／finish拒绝，终态不可重领、较早提交迟到finish不能覆盖较新提交的latest。新key提交与同请求重放保持；旧／新侧同id改metadata均拒绝不写，任务＋Outbox和snapshot＋terminal两处真实约束失败原子回滚。缺两表／两输入列／snapshot record／请求唯一键只读拒绝不修复。最小结构声明不代表全部类型／默认值／外键／codec或全权限审计。
+
+### 原比较、任务池和下游消费者
+
+十一文件显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_DOCUMENT_DIFFERENCES=1 RUN_LIVE_DOCUMENT_DIFFERENCE_TASKS=1 RUN_LIVE_DOCUMENT_IMPACT_TASKS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_TASK_POOL=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`；本轮三个独立证据目录f558-difference-files／storage／tasks分别显式传QA_DOCUMENT_DIFFERENCE_EVIDENCE_DIR／QA_DOCUMENT_DIFFERENCE_STORAGE_EVIDENCE_DIR／QA_DOCUMENT_DIFFERENCE_TASK_EVIDENCE_DIR，实际文件和JSON已生成。
+
+命令`python -u -m pytest tests/test_document_difference_schema_lifecycle.py tests/test_document_differences.py tests/test_document_difference_storage.py tests/test_document_difference_tasks.py tests/test_task_pool_document_differences.py tests/test_document_impact_tasks.py tests/test_generation_tasks.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f558-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f558-consumers.xml`，双流同名log，实际 **109 passed／451.72秒（7分31秒）**，failure／error／skip0、无deselect／pytest warning、exit0。原md／docx／pdf独立解析与比较process、原件／RustFS结果hash、精确输入重放、并发提交／外键、结果检查点恢复不重算、原CPU失败工件、Redis真实心跳／终态重投、任务池分页／项目投影以及impact／generation继承消费实际包含。真实PG／MySQL／RustFS／Redis和子进程与metadata专项／原受控HTTP来源分开，不称真实供应商或正式领域Runner已验。
+
+### 原生产API与两个领域CLI、收尾与映射
+
+原test_document_difference_production不清两个固定流；RedisTaskQueue.connect沿原id0建组，若复用前一参数留下的旧投递，独立一次性Worker可能先消费其它已删数据库的task。未修改测试或队列规则，私有f558-production-run顺序调用原三个完整node，每参数分别显式DB3／4／5；四个固定parse／difference及dead-letter键启动前均不存在，原键type／DUMP SHA先只读保存。每节点结束后先核组名为本fixture的UUID worker前缀／pending0、保存stream长度／组／DUMP摘要，再只清本轮从无到有创建的固定流；没有清理既存键，也没有新容器。
+
+环境`RUN_LIVE_DOCUMENT_DIFFERENCE_PRODUCTION=1 RUN_LIVE_EXECUTION_CLI_TESTS=1`及PG／MYSQL／REDIS／RUSTFS门、`STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major QA_DOCUMENT_DIFFERENCE_PRODUCTION_EVIDENCE_DIR=<Agent_Server绝对路径>/.codex-logs/f558-production-evidence`；每参数同时设置QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为对应本地DB。实际命令模板`python -u -m pytest tests/test_document_difference_production.py::test_production_comparison_fixed_sources_restart_replay_and_failure[<md|docx|pdf>] -q -rs --tb=short --basetemp=.codex-logs/f558-production-<参数> -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f558-production-<参数>.xml`，各自双流log。结果md **1 passed／106.93秒**、docx **1 passed／102.46秒**、pdf **1 passed／104.10秒**，failure／error／skip0、无deselect／pytest warning、exit0；三个原参数全部实际运行，没有-k过滤。
+
+原完整生产API、独立解析／比较CLI、两固定原件及RustFS读回／比较重建、API重启、单Outbox和同request task、精确历史投影／分页／项目隔离、真实CPU限制失败和工件hash、终态重投不重算、停派发后历史可读／新提交503均实际通过，三summary模型调用0。每DB本轮parse stream长度2、difference长度3，pending0，清理后四固定键不存在、原键摘要全部相等、无新增其它键。原UUID PG库／MySQL表／自有对象由原fixture清理，无本Agent测试Python残留、两共享Docker持续running、其它项目服务未动，收尾可用内存约1789MiB。上述生产模块仍默认维护账号启动，不冒称二十五组件受限main／部署Worker或真实供应商／正式领域Runner验收。
+
+Config及新测试compileall、Agent pip check通过；ruff／mypy仍不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f558-readback.py')"`exit0，核对八组JUnit、11初始装配错／1目标红、修正后11基线绿／1目标红、12目标绿、109消费方绿和三个生产原node及必跑节点。原共享operation和parse／difference／impact／generation五文件AST与HEAD均相等；二十五组件环境读回通过，两临时角色前缀0，原锁c7b7b958…和v3稿8a43e941…保持；私有脚本一次shell引号SyntaxError已改stdin无副作用，不计产品失败。
+
+映射：v4 F／§14.3 → §557二十四组件已越过＋§558比较真实DDL失败 → 只开放document_diff／二十五组件配置，新增十二项真实LOGIN、原engine／storage／任务池／下游及生产API／CLI、env／质量门／本记录 → **main1红；首次11装配错／1目标红，修正11绿／1红，修复12绿；109消费绿／3生产绿，最终0skip** → **固定比较的最小结构配置及上述真实本地消费已验；影响／生成等受限schema、完整新制品main／Worker、全部权限／E4/F未完成** → 五相关文件status／diff及精确暂存后提交`【feat】开放固定文档比较的预初始化运行`，实际ID以Git／交付为准，不含原v3稿／私有证据，不push／PR。
+
+下一步从真实新提交归档到全新f559目录，二十五组件继续原SDK完整main／Worker，按下一真实失败推进。全系统A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、ANN维护窗口／容量及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
