@@ -22,7 +22,11 @@ from redis.asyncio import Redis
 from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.sqlalchemy_runtime import mysql_engine, mysql_raw_connection, postgres_engine
-from src.runtime.framework_backup_manifest import FrameworkBackupManifest, verify_backup_manifest, write_backup_manifest
+from src.runtime.framework_backup_manifest import (
+    FrameworkBackupManifest, FrameworkBackupQuiescenceEvidence, audit_backup_manifest,
+    verify_backup_manifest, write_backup_manifest,
+)
+from src.runtime.framework_backup_retention_audit import audit_backup_retention
 from src.runtime.framework_consistent_backup import write_backup_closure, backup_object_references, backup_external_object_uris
 from src.runtime.framework_database_backup_inventory import (
     backup_postgres_recovery_point, write_database_backup_inventory, backup_database_inventory_objects,
@@ -38,7 +42,8 @@ from tests.test_framework_postgres_backup import database_rows
 
 @asynccontextmanager
 async def restored_formal_manifest(settings, processes, directory: Path, *, producer_task_id,
-    session_id, commands, mysql_tools, tables, redis_keys, objects, object_references, object_buckets=None):
+    session_id, commands, mysql_tools, tables, redis_keys, objects, object_references, object_buckets=None,
+    require_quiescence=False, before_restore=None):
     assert all(child.poll() is not None for child, *_ in processes.children), "Stop owned producers before manifest backup"
     assert redis_keys and len(redis_keys) == len(set(redis_keys)) and all(
         key.startswith("qa:test:") or key == f"qa:session:{session_id}:events" for key in redis_keys
@@ -57,6 +62,19 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
     probe = Redis.from_url(source.database.redis_url, decode_responses=False)
     try:
         with postgres_connect(source) as conn, conn.cursor() as cur:
+            if require_quiescence:
+                stopped = [{"pid": child.pid, "returncode": child.poll(), "role": Path(out.name).stem}
+                    for child, out, _ in processes.children]
+                assert stopped and all(item["returncode"] is not None for item in stopped)
+                cur.execute(f"SELECT count(*) AS active FROM {source.database.postgres_agent_task_table} "
+                    "WHERE status IN ('claimed','running')")
+                assert cur.fetchone()["active"] == 0, "Test source still has a physical task owner"
+                observation = {"scope": "this UUID test only; parked approvals and pending deliveries retained",
+                    "observed_at": datetime.now(timezone.utc).isoformat(), "stopped_children": stopped,
+                    "active_execution_count": 0}
+                raw = json.dumps(observation, sort_keys=True, indent=2).encode()
+                (directory / "quiescence-observation.json").write_bytes(raw)
+                observation_sha = hashlib.sha256(raw).hexdigest()
             cur.execute(f"SELECT runtime_binding AS binding,owner_epoch,task_id,attempt_id,worker_id "
                 f"FROM {source.database.postgres_agent_task_table}_runtime WHERE task_id=%s", (producer_task_id,))
             row = cur.fetchone()
@@ -110,9 +128,25 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             object_archive=object_reference, object_archive_file="objects.zip",
             database_inventory=database_inventory, database_inventory_file="database-inventory.json",
             database_inventory_sha256=inventory_sha, **local_fields)
+        if require_quiescence:
+            quiescence = FrameworkBackupQuiescenceEvidence(evidence_id=observation_sha,
+                observed_at=datetime.fromisoformat(observation["observed_at"]),
+                components=tuple(sorted(manifest.required_quiescence_components())), method="deployment_probe")
+            sidecar = directory / "quiescence.json"
+            sidecar.write_text(quiescence.model_dump_json(indent=2), encoding="utf-8")
+            manifest = FrameworkBackupManifest.model_validate({**manifest.model_dump(mode="json"),
+                "schema_version": 3, "quiescence_evidence_file": sidecar.name,
+                "quiescence_evidence_sha256": hashlib.sha256(sidecar.read_bytes()).hexdigest()})
         manifest_path = directory / "manifest.json"
         write_backup_manifest(manifest_path, manifest)
         assert verify_backup_manifest(manifest_path).model_dump(mode="json") == manifest.model_dump(mode="json")
+        if require_quiescence:
+            audit = audit_backup_manifest(manifest_path, require_quiescence=True)
+            retention = audit_backup_retention(manifest_path)
+            evidence.update(quiescence=audit.model_dump(mode="json"),
+                quiescence_observation_sha256=observation_sha, retention=retention.model_dump(mode="json"))
+        if before_restore is not None:
+            await before_restore(manifest_path, target)
 
         with postgres_engine(source).connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             assert conn.exec_driver_sql("SELECT 1 FROM pg_database WHERE datname=%s", (pg_name,)).first() is None
@@ -140,6 +174,8 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             "--postgres-database", pg_name, "--mysql-database", mysql_name,
             "--mysql-client-options", mysql_tools[2], "--redis-database",
             str(probe.connection_pool.connection_kwargs.get("db", 0))]
+        if require_quiescence:
+            args.append("--require-quiescence")
         if local_reference is not None:
             args += ["--local-file-destination-root", str(local_root)]
         for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
@@ -168,7 +204,7 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             assert len(content) == reference["size_bytes"] and hashlib.sha256(content).hexdigest() == reference["sha256"]
         assert await asyncio.to_thread(database_rows, source) == before
         assert await asyncio.to_thread(mysql_table_hashes, source, tables) == mysql_before
-        evidence.update(manifest_id=manifest.manifest_id, manifest_file=manifest_path.name, manifest_schema_version=2,
+        evidence.update(manifest_id=manifest.manifest_id, manifest_file=manifest_path.name, manifest_schema_version=manifest.schema_version,
             manifest_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
             manifest_restore_cli=outcome, original_tables=before, restored_tables=after,
             original_producers_stopped=True, closure=closure.model_dump(mode="json"),

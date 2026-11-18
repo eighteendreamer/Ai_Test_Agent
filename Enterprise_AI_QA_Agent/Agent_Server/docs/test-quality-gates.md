@@ -873,3 +873,7 @@ producer 归档 Git 最近两个实际修改 `Agent_Server/src` 的提交；文�
 该测试复用原 PostgreSQL 一致快照／完整 inventory／Delta closure、MySQL 五张配置表、精确列举的测试 Redis stream／pending／session events、原模型证据对象归档和独立 `framework_backup_restore` CLI；PG／MySQL恢复到空 UUID 目标库，Redis／对象仅针对本测试原身份删除后恢复。恢复后逐表／摘要、Redis DUMP／绝对过期时间与原对象字节保持，再在恢复源码与恢复数据库启动原 API，接受原 HTTP 决定并复用原 CLI 结算、消息比较／重复投递与 App 验收。目标消费后源 PG／MySQL保持不变，目标零连接后由原 fixture 收尾。
 
 代码 ZIP 与四介质 manifest 在本测试证据中按原 binding 的 release_reference 对应；未给生产 manifest 新增源码归档字段，也不声称已有分布式原子备份。只停止本测试拥有的生产者，不代表共同部署停写、保留期、外部 Runner 状态或跨主机恢复；这些仍是完整 E4／F 的单独出口。维护 CLI 的制品验证由原 restore／verify-installed命令证明，不把只导入 main 的维护进程当作已跑 main lifespan preflight。
+
+§527在同一测试增加 `legacy`／`quiescence` 两种门，形成两决定×两种门四项。原 schema2 路径缺省不变；schema3 路径从本测试实际已退出子进程的 PID／退出码和本次数据库 `claimed`／`running` 任务计数生成停写观测，保留待审批和逻辑 pending 投递。观测文件 SHA 作为既有 `FrameworkBackupQuiescenceEvidence.evidence_id`，sidecar 按原 manifest schema3 记录 SHA；这只证明该 UUID 测试的生产者停止，不推定共同部署已经排空。
+
+schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独立 CLI：严格 manifest 校验和不要求完整保留依赖的 deployment preflight 可通过；原 retention audit 必须如实报告实际缺失覆盖。当前默认 main 未创建资源清理／清理查询及四张按需 Memory 证据表，审计为 `incomplete`；因此带 `--require-retention-complete` 的 deployment 与 restore CLI 必须拒绝，且前后目标库仍不存在、源 PG／MySQL／Redis／对象保持不变。之后仅以 `--require-quiescence` 运行原恢复及审批全链，不能把该绿色称作严格 retention 门通过，也不能手工把 inventory 捕获标志改为 true。缺失证据表的显式维护初始化、部署保留期和未知效果清点继续作为未完成出口。

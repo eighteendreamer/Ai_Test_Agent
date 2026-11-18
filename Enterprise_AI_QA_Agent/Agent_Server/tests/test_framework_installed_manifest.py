@@ -2,15 +2,19 @@
 from contextlib import AsyncExitStack, asynccontextmanager
 import hashlib
 import json
+import os
 import shutil
 
 import pytest
+from redis.asyncio import Redis
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection
 from src.runtime.framework_consistent_backup import backup_external_object_uris, backup_object_references
 from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 from src.schemas.framework_release import FrameworkReleaseReference
 from tests.framework_manifest_trial import restored_formal_manifest
+from tests.framework_backup_trial import mysql_table_hashes
 from tests.test_ai_stream_production_cli import (
     test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action as run_main,
 )
@@ -20,13 +24,14 @@ from tests.test_framework_installed_approval import (
 )
 from tests.test_framework_installed_lifecycle import installed_releases
 from tests.test_framework_mysql_backup import mysql_tools
-from tests.test_framework_postgres_backup import postgres_commands
+from tests.test_framework_postgres_backup import database_rows, postgres_commands
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("recovery_gate", ["legacy", "quiescence"])
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_independent_manifest_restore_continues_original_pending_approval(
-        tmp_path, installed_releases, postgres_commands, mysql_tools, decision):
+        tmp_path, installed_releases, postgres_commands, mysql_tools, decision, recovery_gate):
     evidence, material, pythons, prefixes = installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
     reference, source = references[1], sources[1]
@@ -105,11 +110,84 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
             "channel_config_table", "sponsor_config_table", "application_config_table")]
         pending = await ports["queue"].pending()
         assert len(pending) == 1
+
+        async def strict_gate_probe(manifest_path, target):
+            originals = database_rows(settings)
+            mysql_originals = mysql_table_hashes(settings, tables)
+
+            def empty_targets():
+                with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                    cursor.execute("SELECT 1 FROM pg_database WHERE datname=%s",
+                        (target.database.postgres_database,))
+                    assert cursor.fetchone() is None
+                with mysql_raw_connection(settings) as connection, connection.cursor() as cursor:
+                    cursor.execute("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=%s",
+                        (target.database.mysql_database,))
+                    assert cursor.fetchone() is None
+
+            async def command(label, module, *args, expected=0):
+                child = processes.start(label, "-m", module, *args)
+                assert await processes.wait(child, timeout=120) == expected
+                stdout = (tmp_path / (label + ".stdout")).read_text(encoding="utf-8")
+                stderr = (tmp_path / (label + ".stderr")).read_text(encoding="utf-8")
+                return stdout, stderr
+
+            empty_targets()
+            async with Redis.from_url(settings.database.redis_url) as redis:
+                dumped = {key: await redis.dump(key) for key in keys}
+                verified, _ = await command("strict-manifest-verify", "src.cli.framework_backup_manifest_verify",
+                    "--manifest", str(manifest_path), "--require-quiescence")
+                assert json.loads(verified)["quiescence_status"] == "attested"
+                audited, _ = await command("strict-retention-audit", "src.cli.framework_backup_retention_audit",
+                    "--manifest", str(manifest_path))
+                retention = json.loads(audited)
+                assert retention["status"] == "incomplete"
+                assert set(retention["issues"]) == {"resource_cleanup_activity_unavailable",
+                    "resource_cleanup_query_activity_unavailable", "memory_activity_unavailable"}
+                assert original_task["id"] in retention["preservation_task_ids"]
+                assert waiting["approval_id"] in retention["preservation_approval_ids"]
+                deployment_args = ("--project", str(recovered_source), "--release-store", str(store),
+                    "--release-reference", str(reference_path), "--backup-manifest", str(manifest_path))
+                accepted, _ = await command("strict-deployment-preflight", "src.cli.framework_deployment_preflight",
+                    *deployment_args)
+                assert json.loads(accepted)["quiescence_status"] == "attested"
+                rejected, error = await command("incomplete-retention-deployment", "src.cli.framework_deployment_preflight",
+                    *deployment_args, "--require-retention-complete", expected=1)
+                assert not rejected.strip()
+                assert "framework_deployment_preflight_failed error_type=ValueError" in error
+                processes.env = child_environment(target)
+                restore_args = ["--manifest", str(manifest_path),
+                    "--postgres-database", target.database.postgres_database,
+                    "--mysql-database", target.database.mysql_database, "--mysql-client-options", mysql_tools[2],
+                    "--redis-database", str(redis.connection_pool.connection_kwargs.get("db", 0)),
+                    "--require-quiescence", "--require-retention-complete"]
+                for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
+                    ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
+                    if os.getenv(variable):
+                        restore_args += [option, os.environ[variable]]
+                rejected, error = await command("incomplete-retention-restore", "src.cli.framework_backup_restore",
+                    *restore_args, expected=1)
+                assert not rejected.strip()
+                assert "framework_backup_restore_failed error_type=ValueError" in error
+                assert "recovery_phase" not in error, "Retention rejection reached target restore preflight"
+                empty_targets()
+                assert {key: await redis.dump(key) for key in keys} == dumped
+            assert database_rows(settings) == originals and mysql_table_hashes(settings, tables) == mysql_originals
+            for uri, item in object_references.items():
+                content = (await ports["objects"].read_object_uri(uri))["content"]
+                assert (len(content), hashlib.sha256(content).hexdigest()) == (item["size_bytes"], item["sha256"])
+            (tmp_path / "strict-gate-result.json").write_text(json.dumps({
+                "scope": "test-owned stopped producers; retention stays incomplete",
+                "retention": retention, "strict_deployment_rejected": True, "strict_restore_rejected": True,
+                "targets_absent_after_rejection": True, "source_stores_unchanged": True}, indent=2), encoding="utf-8")
+
         restored = await ports["stack"].enter_async_context(restored_formal_manifest(
             settings, processes, tmp_path, producer_task_id=original_task["id"],
             session_id=binding["session_id"], commands=postgres_commands, mysql_tools=mysql_tools,
             tables=tables, redis_keys=keys, objects=ports["objects"], object_references=object_references,
-            object_buckets=(settings.storage.rustfs_bucket, settings.storage.rustfs_upload_safe_bucket)))
+            object_buckets=(settings.storage.rustfs_bucket, settings.storage.rustfs_upload_safe_bucket),
+            require_quiescence=recovery_gate == "quiescence",
+            before_restore=strict_gate_probe if recovery_gate == "quiescence" else None))
         returned = await ports["queue"].pending()
         assert len(returned) == 1
         for field in ("message_id", "consumer", "times_delivered"):
@@ -135,9 +213,13 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
     assert restored["original_tables"] == restored["restored_tables"]
     assert restored["mysql_restore"]["original_tables"] == restored["mysql_restore"]["restored_tables"]
     assert restored["object_restore"]["created"] > 0
+    assert restored["manifest_schema_version"] == (3 if recovery_gate == "quiescence" else 2)
+    if recovery_gate == "quiescence":
+        assert restored["quiescence"]["quiescence_status"] == "attested"
+        assert restored["retention"]["status"] == "incomplete"
     proofs = {path.name: json.loads(path.read_text(encoding="utf-8"))
         for path in tmp_path.glob("*.release.json")}
-    assert len(proofs) == 10
+    assert len(proofs) == (15 if recovery_gate == "quiescence" else 10)
     before_recovery = {name + ".release.json" for name in (
         "sdk-main-api", "sdk-run-admission", "sdk-v2-0", "restore-source")}
     for name, proof in proofs.items():
@@ -146,7 +228,8 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
         assert proof["dependency_count"] == len(material["observations"][1]["dependencies"])
         assert proof["anthropic_config_empty"]
     (tmp_path / "installed-manifest-result.json").write_text(json.dumps({
-        "decision": decision, "reference": reference, "installation_evidence": str(evidence),
+        "decision": decision, "recovery_gate": recovery_gate,
+        "reference": reference, "installation_evidence": str(evidence),
         "processes": proofs, "manifest_id": restored["manifest_id"],
         "retained_release_sha256": hashlib.sha256(
             (tmp_path / "backup" / (reference["archive_sha256"] + ".zip")).read_bytes()).hexdigest(),

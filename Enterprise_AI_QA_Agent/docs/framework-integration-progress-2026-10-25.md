@@ -22473,3 +22473,45 @@ CIM无本轮相关Python残留，Docker原两个共享容器仍持续running；f
 映射：v4 F／§14.3、§17.2前置 → §526 → 新独立制品＋四介质manifest真实恢复批准／拒绝测试、原quality gate与本记录 → **真实2绿0skip／契约消费18绿0skip** → **同主机原锁独立环境的源码实物与完整PG／MySQL配置／精确Redis／模型对象恢复后，原正式审批和终态链已验证；完整E4/F未完成** → 本轮3相关文件同一commit `【test】验证独立制品四介质恢复与原审批续接`，实际ID以Git／交付为准。暂存前status／diff／精确路径核对，不包含原v3／私有证据，不push／PR。
 
 下一出口推进原schema3 quiescence／retention发布门在同一真实独立恢复链的实际证据，而非以schema2成功宣称共同停写已完成；范围先限定本测试拥有的生产者／资源，部署范围仍需真实部署观测。其余协议的备份恢复、各模式完整E3、实供应商／领域Runner、自然三秒失租首因、长稳／最大容量、RedisSearch副本、跨介质保留期／未知效果清点／旧Worker排空／跨主机部署及完整E4/F继续保留。整体goal active，余量仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计。
+
+## 527. v4 F／§14.3：实际停写观测、schema3恢复与未完整保留依赖的严格拒绝（2026-11-18）
+
+### 基线与查证差异
+
+从§526真实提交`7eb73e237bbb40562b48bf477601aa7e8b561cf7`继续，前一goal轮有真实代码／测试提交与2绿／18绿，属于进展。当前Git仍仅原v3稿和私有证据；CIM无上一轮相关Python；原Memgraph／bigdata-major持续running，可用内存约1619MiB。根锁及生产路由未动，本步不下载包、不启停共享服务、不发起付费／外部目标调用。
+
+阅读v4§14.3、最新实施记录、原schema3 FrameworkBackupQuiescenceEvidence／manifest verify、retention audit、deployment preflight和restore CLI／原manifest trial／独立恢复验收。只读对§526两份实际manifest运行原audit_backup_retention，均得到status=incomplete，issues为resource_cleanup_activity_unavailable／resource_cleanup_query_activity_unavailable／memory_activity_unavailable；task与approval均已捕获且各保留1个身份，resource_allocation已捕获，Runner未声明路径没有被伪造已捕获。schema2真实恢复绿色不等于严格发布门绿色，此差异本节保留。
+
+追查原main与表初始化：资源清理两张表由独立cleanup Worker的PostgresResourceCleanupStore.initialize创建；main不启动该Worker。原PostgresVectorMemoryStore.initialize仅初始化Memory基础表；emb_ops／vec_replicas及vec_queries／vec_repairs分别由原业务首次写调用中的共享initialize_memory_evidence按需创建。缺失是当前运行尚未产生这些证据表，不能将“表不存在”改成“已捕获为空”或手工改inventory布尔值消除门。显式维护初始化是后续实际缺口，不能在本测试默默运行维护副作用迎合审计。
+
+### TDD及本步范围
+
+原helper没有schema3／严格恢复观察入口。先新增`test_strict_manifest_trial_rejects_live_producer_before_observing_or_writing`，实际`f-527-trial-red` **1 failed／2 passed，11.90秒**：新用例在require_quiescence参数TypeError失败，原两项活跃进程／外来Redis键拒绝仍绿；这是测试装配边界红测，不冒称产品停写缺陷。
+
+最小扩展原`restored_formal_manifest`两个缺省关闭的测试参数require_quiescence／before_restore；原schema2默认路径保持。strict路径在已有“全部本测试child退出”断言后读取真实pid／returncode／日志角色，再核对本次PG无claimed／running任务，写quiescence-observation。其摘要沿原evidence_id绑定，原sidecar和manifest schema3分别由原Pydantic／验证器核验，组件由实际manifest归档范围取得；不新增生产停写器、调度器或证据schema。parked审批和原逻辑pending仍保留，“consumer claims drained”只覆盖已停的物理执行／消费者，绝不冒称审批结清。
+
+独立manifest验收扩展为approved／denied×legacy／quiescence四项。schema3创建目标／删除原测试Redis与对象前，原独立CLI实际跑manifest verify（require-quiescence）、retention audit、deployment preflight。未要求完整retention的preflight应通过；带require-retention-complete的原deployment／restore应明确失败，前后PG／MySQL目标库仍不存在、源PG／MySQL行摘要及Redis原DUMP／模型对象字节不变。随后使用仅require-quiescence的原恢复CLI继续源码与四介质恢复和原审批全链，不将该绿色当作完整retention通过。
+
+### 当前完整实跑
+
+实际命令（Agent_Server，Agent Python）沿§526授权环境：原PG／MySQL／MYSQL_BACKUP／Redis／RustFS live门和RUN_INSTALLED_RELEASE_APPROVAL／RUN_LIVE_EXECUTION_CLI_TESTS，显式§521安装证据／两独立Python、Redis DB2／RustFS环回9000、已有bigdata-major原生客户端；运行`python -u -m pytest tests/test_framework_installed_manifest.py -vv -x -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p527manifest --junitxml=.codex-logs/f-527-manifest.xml`，同名双流log。本段追加时原进程仍运行，四项最终结果／失败和消费方回归后追加；原期限未延长，goal active、全系统范围保持。
+
+### 四项实际恢复与严格拒绝结果
+
+`f-527-manifest`最终 **4 passed／1461.64秒**，JUnit failure／error／skip0，无deselect／pytest warning，原进程exit0，两种warning-as-error保持。两个legacy项重新证明原schema2默认路径的批准／拒绝完整链，两个quiescence项分别完整执行schema3观测／校验、真实strict retention拒绝及仅require-quiescence的原四介质恢复／原审批批准或拒绝／终态收尾。没有把negative命令exit1当作restore成功，也没有将严格retention门改为可通过。
+
+四项实际源制品为Git提交`7eb73e237bbb40562b48bf477601aa7e8b561cf7`、archive SHA `1e0d3145ec7f0895c758743472695c32df5f3a10aca434915086f8496acd0b21`。两个schema3观测各记录5个本测试原进程PID／角色／真实非None退出码、PG claimed／running计数0；quiescence-observation字节SHA严格等于原sidecar evidence_id、sidecar字节SHA严格等于manifest字段，method=deployment_probe、scope明确仅本UUID测试，未声称跨部署排空。manifest verify严格门及不要求完整retention的原deployment preflight均通过。
+
+两个schema3原retention CLI均报告incomplete，三个真实issues与先前只读样本相同，原待审批task_id及approval_id仍在preservation集合。随后原独立deployment／restore CLI带require-retention-complete均真实exit1、ValueError，stdout为空；restore未到recovery_phase，PG／MySQL目标库仍不存在，源PG／MySQL摘要、Redis原DUMP和模型对象完整字节均保持不变。严格拒绝后，原helper才建立空UUID目标、删除并恢复本测试Redis／对象，并以require-quiescence执行原schema3恢复；批准和拒绝都能继续原冻结绑定。
+
+四项各87张PG表／5张MySQL配置表原摘要等于恢复摘要，消费后源库仍不变、目标推进且确认零连接后移除。批准2项均正式passed、请求6／账本5，拒绝2项均blocked、请求3／账本2；native messages均4且原两个应用投影完整严格比较通过。终态ACK／duplicate无新增调用／结果，两个批准均通过原历史重复索引与真实App回执。私有`f-527-manifest-readback.json`复核完整4项JUnit、50个业务／维护child（legacy各10、quiescence各15）及117发行版归属、两组真实观测和拒绝前后状态、两张App截图。只有两份预期incomplete-retention-deployment.stderr含原ERROR日志，其余无ERROR／Traceback／RuntimeWarning／DeprecationWarning；不将预期拒绝日志虚报为零error输出。
+
+### 消费方、静态检查与提交
+
+实际命令`python -u -m pytest tests/test_framework_manifest_trial.py tests/test_framework_backup_manifest.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_deployment_preflight.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f-527-consumers.xml`，同名双流log，最终 **52 passed／179.11秒**，failure／error／skip0，无deselect／pytest warning，原进程exit0。包括新增红测转绿、原helper缺省拒绝、schema3组件／sidecar漂移负例、原verify／restore／deployment CLI的门与参数消费。该组是明确的单元替身及只读CLI／源码preflight契约，不替代前述真实四服务／独立进程链。
+
+三份受影响测试文件compileall、当前Agent pip check及相关diff-check实际通过；ruff／mypy仍实际不可导入、未安装／未运行。原requirements SHA c7b7b958…和原v3草稿SHA8a43e941…保持，原实施记录仅追加；CIM无本轮相关Python残留，Docker仍原两个共享容器持续running。原fixture仅清理本次UUID资源，显式输入venv及历史被拒清理目录仍保留，未通过另一工具绕过。无生产模块／依赖／公开schema修改、不启生产路由、不新增付费调用或外部目标。
+
+映射：v4 F／§14.3、§17.2前置 → §526审计真实差异＋§527 → 原manifest trial缺省关闭的schema3／观测入口、新活跃进程红测、独立恢复四项、质量门与本记录 → **边界红1／原2绿、最终真实4绿／消费方52绿，全部0skip** → **本测试范围schema3停写观测与恢复已验，strict retention对真实缺口在目标写入前拒绝已验；strict retention通过和完整E4/F仍未完成** → 本轮5相关文件同一commit `【test】验证停写恢复与保留依赖缺口的严格拒绝`，实际ID以Git／交付为准。暂存前status／diff／历史前缀及精确路径核对，不含原v3／私有证据，不push／PR。
+
+下一步按原模块边界建立显式维护初始化入口，复用cleanup与Memory证据表的原定义／并发初始化规则，把“新运行未建按需表”的事实转成可审计空表，再重新捕获真实snapshot，验证strict retention门的正例；不得修改旧inventory、临时造业务调用或重置原审批。仍保留实际部署保留期／共同停写／未知效果清点／旧Worker排空、其余协议备份恢复、各模式完整E3、实供应商／领域Runner、自然失租首因、长稳容量／RedisSearch副本／跨主机及完整E4/F。整体goal active，余量仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计。
