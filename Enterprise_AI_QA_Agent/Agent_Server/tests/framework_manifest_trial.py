@@ -43,7 +43,7 @@ from tests.test_framework_postgres_backup import database_rows
 @asynccontextmanager
 async def restored_formal_manifest(settings, processes, directory: Path, *, producer_task_id,
     session_id, commands, mysql_tools, tables, redis_keys, objects, object_references, object_buckets=None,
-    require_quiescence=False, before_restore=None):
+    require_quiescence=False, require_retention_complete=False, before_restore=None):
     assert all(child.poll() is not None for child, *_ in processes.children), "Stop owned producers before manifest backup"
     assert redis_keys and len(redis_keys) == len(set(redis_keys)) and all(
         key.startswith("qa:test:") or key == f"qa:session:{session_id}:events" for key in redis_keys
@@ -176,6 +176,8 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             str(probe.connection_pool.connection_kwargs.get("db", 0))]
         if require_quiescence:
             args.append("--require-quiescence")
+        if require_retention_complete:
+            args.append("--require-retention-complete")
         if local_reference is not None:
             args += ["--local-file-destination-root", str(local_root)]
         for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
@@ -205,6 +207,7 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         assert await asyncio.to_thread(database_rows, source) == before
         assert await asyncio.to_thread(mysql_table_hashes, source, tables) == mysql_before
         evidence.update(manifest_id=manifest.manifest_id, manifest_file=manifest_path.name, manifest_schema_version=manifest.schema_version,
+            require_retention_complete=require_retention_complete,
             manifest_sha256=hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
             manifest_restore_cli=outcome, original_tables=before, restored_tables=after,
             original_producers_stopped=True, closure=closure.model_dump(mode="json"),

@@ -22543,3 +22543,45 @@ CIM无本轮相关Python残留，Docker原两个共享容器仍持续running；f
 映射：v4 F／§14.3 → §527真实缺表事实＋§528 → 原journal初始化提取、Memory显式维护方法、新CLI及6项真实PG测试、quality gate → **6红／6绿／249消费方绿，全部0skip** → **显式维护初始化已验证；独立制品维护后新snapshot的strict retention正例仍待，完整E4/F未完成** → 本轮6相关文件同一commit `【feat】显式初始化备份证据表并保留原记录`，实际ID以Git／交付为准。
 
 下一步从本次已提交源码制品运行该维护CLI，保留§527四项原负例，重新捕获新的snapshot／inventory，在原待审批恢复链通过require-quiescence与require-retention-complete双门，并继续原native messages／正式结果／账本／ACK及App断言。部署保留期限、共同停写、未知效果清点／旧Worker排空、其余模式与完整E4/F等出口仍保留；整体goal active，余量仍粗估4–8周有效开发／验收，外部等待另计。
+
+## 529. v4 F／§14.3：独立制品显式维护后的新快照与严格保留门恢复（2026-11-18）
+
+### 续接与本步契约
+
+从§528实际提交`71f08ae59b5e232cebdffc862698f7464accbe2a`继续。新增的维护能力先提交，再由原独立producer从该Git HEAD归档，不能拿工作区源码替代制品中的CLI。已授权下载并真实安装的原锁producer／consumer两个venv仍存在；本轮只复用，不下载／重装或升级依赖。原两个共享Docker容器持续运行，串行使用原生客户端和本测试UUID资源；不启动生产路由、不新增外部业务／付费供应商调用。
+
+参考位置→问题→采用：原`restored_formal_manifest`→已有四介质一致恢复与源库不变、UUID目标收尾，但尚未透传strict retention开关→仅增加缺省False的测试参数并传给原restore CLI；原`test_framework_installed_manifest`的legacy／quiescence批准拒绝四项→当前制品必须同时保留原缺表负例并新增真实正例→增加独立retention模式为六项，不修改旧snapshot／inventory、不更改生产审计或恢复器。
+
+### TDD及装配
+
+先新增`test_retention_manifest_trial_rejects_live_producer_before_observing_or_writing`。命令`python -u -m pytest tests/test_framework_manifest_trial.py -q -rs --tb=short --junitxml=.codex-logs/f529-red.xml`，双流`f529-red.log`，实际 **1 failed／3 passed／11.05秒／exit1**、零skip；目标失败是原helper不接受require_retention_complete参数的TypeError。这是测试装配边界红测，不冒称生产审计缺陷。
+
+最小扩展helper的缺省关闭参数，在原恢复CLI argv透传`--require-retention-complete`，证据中记录实际请求的门。原schema2／schema3缺省和原恢复算法不变。新retention模式在原waiting回调停止本测试API／Worker后，用独立consumer运行已提交制品中的默认预览及显式维护CLI；断言原全部表摘要不变、仅增加六张空表，然后才重新捕获原一致snapshot／inventory与manifest。
+
+strict gate callback复用原独立verify／audit／deployment命令，正例要求audit complete、issues为空、原待审批task_id及approval_id仍在preservation集合，deployment带require-retention-complete通过。所有检查在目标库创建／Redis和对象删除之前完成，须保持源PG／MySQL／Redis／对象不变；随后原restore CLI同时要求quiescence与retention complete，继续原HTTP决定、原正式CLI、native messages／账本／结果／ACK／replay及批准分支App断言。原quiescence两项仍明确要求三个真实缺表issues及严格deployment／restore exit1，原legacy两项也保留。
+
+### 当前消费方验证
+
+命令`python -u -m pytest tests/test_framework_manifest_trial.py tests/test_framework_backup_manifest.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_deployment_preflight.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f529-consumers.xml`，双流`f529-consumers.log`，实际 **53 passed／177.63秒／exit0**，零failure／error／skip，无deselect／pytest warning。包含新增红测转绿及原helper／schema3／CLI／deployment契约；是明确单元替身和只读源码CLI范围，不替代后续独立安装与四服务真实链路。
+
+### 独立六项真实矩阵与证据
+
+从§521保留的`independent-install-result.json`解析两个原锁venv并设置QA_RELEASE_INSTALL_EVIDENCE／QA_RELEASE_PRODUCER_PYTHON／QA_RELEASE_CONSUMER_PYTHON；显式RUN_INSTALLED_RELEASE_APPROVAL、RUN_LIVE_EXECUTION_CLI_TESTS、RUN_LIVE_POSTGRES_TESTS、RUN_LIVE_MYSQL_TESTS、RUN_LIVE_MYSQL_BACKUP_TESTS、RUN_LIVE_REDIS_TESTS、RUN_LIVE_RUSTFS_TESTS均为1。原生PG／MySQL容器均为已有bigdata-major，RustFS为127.0.0.1:9000，隔离runtime与数据库Redis显式为DB2。实际命令`python -u -m pytest tests/test_framework_installed_manifest.py -vv -x -rs --tb=short --basetemp=.codex-logs/f529-manifest -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f529-manifest.xml`，双流`f529-manifest.log`，最终 **6 passed／2484.54秒（41分24秒）／exit0**，零failure／error／skip，无deselect／pytest warning。
+
+实际均为已提交制品`71f08ae59b5e232cebdffc862698f7464accbe2a`、archive SHA `964150c998ad02b41c9c94e13d8f894d73a34b9e637f16342d4b9b9f6d46e04d`；原producer独立归档，consumer从保留ZIP恢复新源码目录并用原verify-installed核实字节，所有业务／维护child均使用consumer独立prefix。六项共80个child，逐项117发行版归属、源码归属、原release_reference及owned空ANTHROPIC_CONFIG_DIR均核对通过。不是将工作区测试替身装入发行制品；本轮只有test helper／验收与记录变更，不改生产恢复器。
+
+legacy／quiescence各两项均完整恢复87张PG表／5张MySQL配置表；新retention批准／拒绝两项均先证明默认预览零写入、原全部表摘要不变及仅新增六张空表，再从新的同一PG snapshot捕获完整inventory／Delta closure和原四介质manifest，完整恢复93张PG表／5张MySQL配置表。原snapshot_id和inventory的postgres_snapshot_id一致；原Redis精确keys／pending／过期时间、原模型请求响应对象完整字节按原helper核对，消费后源PG／MySQL保持不变、目标实际推进，零连接后才移除本UUID目标。
+
+四个schema3观测均绑定实际已退出的本测试进程、PG claimed／running计数0及观测字节SHA；observation SHA等于sidecar evidence_id、sidecar SHA等于manifest字段。两项quiescence审计仍为incomplete，原三个缺表issues完整保留，严格deployment／restore exit1且目标写入前拒绝；两项retention审计为complete、issues为空，cleanup／query／Memory activity已捕获，原待审批task及approval仍在preservation集合，带require-retention-complete的独立deployment实际exit0。检查前后PG／MySQL／Redis／对象均不变、目标库仍不存在，随后原restore CLI带两个严格参数实际成功；未修改旧inventory或放松审计器。
+
+三个批准项正式passed、请求6／账本5；三个拒绝项正式blocked、请求3／账本2；各项原生messages均4且原native proof／两份应用投影严格比较完整保留。原HTTP决定、正式结果入库、终态ACK和重复投递无新增调用／结果的断言均通过。三个批准均通过原API幂等历史索引及真实App保存回执，三份`product/last-page.png`实际存在。供应商是原固定官方SDK＋本地受控HTTP，领域运行链沿原main／CLI；不能冒称真实供应商品质、外部正式Runner或其它协议恢复已经通过。
+
+私有只读复核`python .codex-logs/f529-readback.py`实际exit0，输出`f529-readback.json`；核对完整6项JUnit、80个child、六项表摘要／源库不变／目标收尾、两类严格门、原生消息／账本／请求计数、四份观测SHA和三张App截图。只有两份预期`incomplete-retention-deployment.stderr`有ERROR，其余本组六项stderr无ERROR／Traceback／RuntimeWarning／DeprecationWarning；不将预期拒绝虚报成零error日志。
+
+### 静态检查、剩余出口与提交
+
+三个受影响测试文件compileall、当前Agent `pip check`实际通过；ruff／mypy仍未安装／未运行。全局搜索helper与新参数的消费方，keyword-only缺省False保持原调用兼容；quality gates追加新模式契约。CIM筛选本轮f529-manifest无Python残留，Docker仍原两个容器持续running；原根锁和原v3草稿SHA均保持，未暂存私有日志／输入venv或历史被拒清理目录。进度历史只追加，相关diff／暂存范围检查后仅提交本轮相关文件，不push／PR。
+
+映射：v4 F／§14.3、§17.2前置 → §528已提交维护能力＋§529 → 原helper strict flag透传、新retention模式与6项独立实跑、边界红测、quality gate及本记录 → **边界1红／原3绿、消费方53绿、真实矩阵6绿，全部0skip** → **同主机原锁独立制品、测试范围停写、新快照严格保留门与原批准／拒绝续接已验；完整E4/F未完成** → 本轮5相关文件同一commit `【test】验证维护后新快照的严格保留恢复`，实际ID以Git／交付为准。
+
+下一步继续按v4推进其余原生协议的严格备份恢复消费，不复制恢复链或用当前Chat Completions绿色代替其它协议；部署保留时长／共同停写、未声明Runner范围／未知效果清点、旧Worker排空、真实供应商与正式领域Runner、其余模式完整E3、自然失租首因、长稳／最大容量／RedisSearch副本、跨主机及完整E4/F仍保留。整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计，不承诺日历完成日期。

@@ -881,3 +881,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §528新增显式维护入口 `python -m src.cli.initialize_framework_evidence --postgres-database <现有维护库> --scope all`。`--scope` 必选 `memory`／`resource-cleanup`／`all`，缺省只在 PostgreSQL 只读事务中检查所选证据表是否存在；加 `--execute` 才复用原 store 的定义初始化。Memory 四表在一个事务中创建，沿用原 `initialize_memory_evidence` 短事务锁；源 Memory 表必须已存在，维护入口不会调用普通 `initialize()` 修改源表／索引。cleanup 两表复用 `PostgresResourceCleanupStore.initialize`，不启动 Worker／reaper，也不连接 Redis／模型／Runner。两组各自拥有事务，失败日志记录实际阶段与异常类型，不宣称跨组原子迁移。
 
 真实 PostgreSQL 契约测试为 `RUN_LIVE_POSTGRES_TESTS=1 python -m pytest tests/test_framework_evidence_initialization.py -q -rs --tb=short`。检查默认预览不建表、显式初始化后为空、重复执行表 OID／原行不变、只处理选定范围、保留真实 unknown embedding 回填与 cleanup 回执、Memory 并发首次初始化共用原锁，以及缺少源表时失败且不创建业务表。每项使用本测试 UUID 表并按归属收尾。此维护动作只补齐可审计的表结构，不产生业务证据、不选择保留期限；之后必须重新捕获一致快照与 inventory，再验 strict retention 门，不能改写原缺表快照。
+
+§529在同一独立制品 manifest 验收增加 `retention` 模式，形成两决定×三种门六项。该模式在本测试原 main／Worker 全部退出后，先从当前已提交源码的独立安装环境执行原维护 CLI 的默认预览，再显式初始化；须证明原全部表摘要保持，只增加六张空证据表。随后重新捕获真实 PostgreSQL snapshot／inventory 和原四介质 manifest，原独立 retention audit 须为 `complete` 且保留原待审批 task／approval 身份；原 deployment preflight 带 `--require-retention-complete` 须通过，目标库仍未创建、源 PG／MySQL／Redis／对象不变，然后才由原 restore CLI 带 `--require-quiescence --require-retention-complete` 实际恢复并继续完整审批链。
+
+原 `legacy`／`quiescence` 四项继续执行；后者的缺表 inventory 仍须为 `incomplete` 并在目标写入前拒绝严格恢复，不能用新模式覆盖旧失败快照或削弱负例。新 `complete` 仅指该测试 manifest 已捕获的保留依赖，维护不补写历史业务效果；部署保留时长、未声明 Runner 范围、共同停写／未知效果清点、旧 Worker 排空、真实供应商及完整 E4／F 仍须独立验收。

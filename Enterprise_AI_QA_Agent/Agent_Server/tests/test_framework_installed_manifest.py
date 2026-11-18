@@ -28,7 +28,7 @@ from tests.test_framework_postgres_backup import database_rows, postgres_command
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("recovery_gate", ["legacy", "quiescence"])
+@pytest.mark.parametrize("recovery_gate", ["legacy", "quiescence", "retention"])
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_independent_manifest_restore_continues_original_pending_approval(
         tmp_path, installed_releases, postgres_commands, mysql_tools, decision, recovery_gate):
@@ -38,6 +38,8 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
     recovered_source = tmp_path / "recovered-source"
     observed = []
     ports = {}
+    requires_quiescence = recovery_gate != "legacy"
+    requires_retention = recovery_gate == "retention"
 
     def process_factory(directory, settings):
         return ReleaseProcesses(directory, settings, python=pythons[1],
@@ -63,6 +65,36 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
             original_task, = cursor.fetchall()
         binding = original_task["runtime_binding"]
         assert binding["release_reference"] == reference
+
+        async def command(label, module, *args, expected=0):
+            child = processes.start(label, "-m", module, *args)
+            assert await processes.wait(child, timeout=120) == expected
+            stdout = (tmp_path / (label + ".stdout")).read_text(encoding="utf-8")
+            stderr = (tmp_path / (label + ".stderr")).read_text(encoding="utf-8")
+            return stdout, stderr
+
+        if requires_retention:
+            originals = database_rows(settings)
+            maintenance_args = ("--postgres-database", settings.database.postgres_database, "--scope", "all")
+            preview, _ = await command("evidence-preview", "src.cli.initialize_framework_evidence", *maintenance_args)
+            preview = json.loads(preview)
+            assert preview["execute"] is False and preview["status"] == "inspected"
+            assert len(preview["before"]) == 6 and not any(preview["before"].values())
+            assert preview["before"] == preview["after"]
+            assert database_rows(settings) == originals
+            initialized, _ = await command("evidence-initialize", "src.cli.initialize_framework_evidence",
+                *maintenance_args, "--execute")
+            initialized = json.loads(initialized)
+            assert initialized["execute"] is True and initialized["status"] == "initialized"
+            assert initialized["before"] == preview["before"] and all(initialized["after"].values())
+            after = database_rows(settings)
+            assert {name: after[name] for name in originals} == originals
+            added = set(after) - set(originals)
+            assert len(added) == 6 and all(after[name][0] == 0 for name in added)
+            (tmp_path / "maintenance-result.json").write_text(json.dumps({
+                "preview": preview, "initialization": initialized, "new_empty_tables": sorted(added),
+                "original_tables_unchanged": True, "original_tables": originals}, indent=2), encoding="utf-8")
+
         inventory = await capture_database_backup_inventory(settings)
         object_references = {item.storage_uri: item.model_dump(mode="json")
             for _, item in backup_object_references(inventory)}
@@ -125,13 +157,6 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
                         (target.database.mysql_database,))
                     assert cursor.fetchone() is None
 
-            async def command(label, module, *args, expected=0):
-                child = processes.start(label, "-m", module, *args)
-                assert await processes.wait(child, timeout=120) == expected
-                stdout = (tmp_path / (label + ".stdout")).read_text(encoding="utf-8")
-                stderr = (tmp_path / (label + ".stderr")).read_text(encoding="utf-8")
-                return stdout, stderr
-
             empty_targets()
             async with Redis.from_url(settings.database.redis_url) as redis:
                 dumped = {key: await redis.dump(key) for key in keys}
@@ -141,35 +166,44 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
                 audited, _ = await command("strict-retention-audit", "src.cli.framework_backup_retention_audit",
                     "--manifest", str(manifest_path))
                 retention = json.loads(audited)
-                assert retention["status"] == "incomplete"
-                assert set(retention["issues"]) == {"resource_cleanup_activity_unavailable",
-                    "resource_cleanup_query_activity_unavailable", "memory_activity_unavailable"}
+                assert retention["status"] == ("complete" if requires_retention else "incomplete")
+                assert set(retention["issues"]) == (set() if requires_retention else {
+                    "resource_cleanup_activity_unavailable",
+                    "resource_cleanup_query_activity_unavailable", "memory_activity_unavailable"})
                 assert original_task["id"] in retention["preservation_task_ids"]
                 assert waiting["approval_id"] in retention["preservation_approval_ids"]
                 deployment_args = ("--project", str(recovered_source), "--release-store", str(store),
                     "--release-reference", str(reference_path), "--backup-manifest", str(manifest_path))
+                if requires_retention:
+                    deployment_args += ("--require-retention-complete",)
                 accepted, _ = await command("strict-deployment-preflight", "src.cli.framework_deployment_preflight",
                     *deployment_args)
                 assert json.loads(accepted)["quiescence_status"] == "attested"
-                rejected, error = await command("incomplete-retention-deployment", "src.cli.framework_deployment_preflight",
-                    *deployment_args, "--require-retention-complete", expected=1)
-                assert not rejected.strip()
-                assert "framework_deployment_preflight_failed error_type=ValueError" in error
-                processes.env = child_environment(target)
-                restore_args = ["--manifest", str(manifest_path),
-                    "--postgres-database", target.database.postgres_database,
-                    "--mysql-database", target.database.mysql_database, "--mysql-client-options", mysql_tools[2],
-                    "--redis-database", str(redis.connection_pool.connection_kwargs.get("db", 0)),
-                    "--require-quiescence", "--require-retention-complete"]
-                for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
-                    ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
-                    if os.getenv(variable):
-                        restore_args += [option, os.environ[variable]]
-                rejected, error = await command("incomplete-retention-restore", "src.cli.framework_backup_restore",
-                    *restore_args, expected=1)
-                assert not rejected.strip()
-                assert "framework_backup_restore_failed error_type=ValueError" in error
-                assert "recovery_phase" not in error, "Retention rejection reached target restore preflight"
+                if requires_retention:
+                    assert json.loads(accepted)["backup_manifest_id"] == retention["manifest_id"]
+                    assert retention["resource_cleanup_activity_captured"]
+                    assert retention["resource_cleanup_query_activity_captured"]
+                    assert retention["memory_activity_captured"]
+                else:
+                    rejected, error = await command("incomplete-retention-deployment", "src.cli.framework_deployment_preflight",
+                        *deployment_args, "--require-retention-complete", expected=1)
+                    assert not rejected.strip()
+                    assert "framework_deployment_preflight_failed error_type=ValueError" in error
+                    processes.env = child_environment(target)
+                    restore_args = ["--manifest", str(manifest_path),
+                        "--postgres-database", target.database.postgres_database,
+                        "--mysql-database", target.database.mysql_database, "--mysql-client-options", mysql_tools[2],
+                        "--redis-database", str(redis.connection_pool.connection_kwargs.get("db", 0)),
+                        "--require-quiescence", "--require-retention-complete"]
+                    for variable, option in (("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "--postgres-docker-container"),
+                        ("FRAMEWORK_BACKUP_MYSQL_CONTAINER", "--mysql-docker-container")):
+                        if os.getenv(variable):
+                            restore_args += [option, os.environ[variable]]
+                    rejected, error = await command("incomplete-retention-restore", "src.cli.framework_backup_restore",
+                        *restore_args, expected=1)
+                    assert not rejected.strip()
+                    assert "framework_backup_restore_failed error_type=ValueError" in error
+                    assert "recovery_phase" not in error, "Retention rejection reached target restore preflight"
                 empty_targets()
                 assert {key: await redis.dump(key) for key in keys} == dumped
             assert database_rows(settings) == originals and mysql_table_hashes(settings, tables) == mysql_originals
@@ -177,17 +211,20 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
                 content = (await ports["objects"].read_object_uri(uri))["content"]
                 assert (len(content), hashlib.sha256(content).hexdigest()) == (item["size_bytes"], item["sha256"])
             (tmp_path / "strict-gate-result.json").write_text(json.dumps({
-                "scope": "test-owned stopped producers; retention stays incomplete",
-                "retention": retention, "strict_deployment_rejected": True, "strict_restore_rejected": True,
-                "targets_absent_after_rejection": True, "source_stores_unchanged": True}, indent=2), encoding="utf-8")
+                "scope": "test-owned stopped producers; captured retention dependencies only",
+                "retention": retention, "strict_deployment_accepted": requires_retention,
+                "strict_deployment_rejected": not requires_retention, "strict_restore_rejected": not requires_retention,
+                "targets_absent_before_restore": True, "source_stores_unchanged": True,
+                **({"targets_absent_after_rejection": True} if not requires_retention else {})},
+                indent=2), encoding="utf-8")
 
         restored = await ports["stack"].enter_async_context(restored_formal_manifest(
             settings, processes, tmp_path, producer_task_id=original_task["id"],
             session_id=binding["session_id"], commands=postgres_commands, mysql_tools=mysql_tools,
             tables=tables, redis_keys=keys, objects=ports["objects"], object_references=object_references,
             object_buckets=(settings.storage.rustfs_bucket, settings.storage.rustfs_upload_safe_bucket),
-            require_quiescence=recovery_gate == "quiescence",
-            before_restore=strict_gate_probe if recovery_gate == "quiescence" else None))
+            require_quiescence=requires_quiescence, require_retention_complete=requires_retention,
+            before_restore=strict_gate_probe if requires_quiescence else None))
         returned = await ports["queue"].pending()
         assert len(returned) == 1
         for field in ("message_id", "consumer", "times_delivered"):
@@ -213,15 +250,16 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
     assert restored["original_tables"] == restored["restored_tables"]
     assert restored["mysql_restore"]["original_tables"] == restored["mysql_restore"]["restored_tables"]
     assert restored["object_restore"]["created"] > 0
-    assert restored["manifest_schema_version"] == (3 if recovery_gate == "quiescence" else 2)
-    if recovery_gate == "quiescence":
+    assert restored["require_retention_complete"] is requires_retention
+    assert restored["manifest_schema_version"] == (3 if requires_quiescence else 2)
+    if requires_quiescence:
         assert restored["quiescence"]["quiescence_status"] == "attested"
-        assert restored["retention"]["status"] == "incomplete"
+        assert restored["retention"]["status"] == ("complete" if requires_retention else "incomplete")
     proofs = {path.name: json.loads(path.read_text(encoding="utf-8"))
         for path in tmp_path.glob("*.release.json")}
-    assert len(proofs) == (15 if recovery_gate == "quiescence" else 10)
+    assert len(proofs) == (15 if requires_quiescence else 10)
     before_recovery = {name + ".release.json" for name in (
-        "sdk-main-api", "sdk-run-admission", "sdk-v2-0", "restore-source")}
+        "sdk-main-api", "sdk-run-admission", "sdk-v2-0", "restore-source", "evidence-preview", "evidence-initialize")}
     for name, proof in proofs.items():
         assert proof["prefix"] == str(prefixes[1]) and proof["release_reference"] == reference
         assert proof["source_root"] == str(source if name in before_recovery else recovered_source)
