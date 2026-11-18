@@ -1023,3 +1023,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 `tests/test_requirement_schema_lifecycle.py`复用原解析比较／影响metadata及调用检查点、真实受限LOGIN和二十三关系，保持显式评审／版本／稳定point身份、历史覆盖／执行确认修订和完整物理事实，同request重放／不同参数拒绝、项目隔离／新版本提交、评审拒绝时目录＋版本＋评审原子回滚，缺五表／record／主键／七业务键只读拒绝。专项无case链接／执行check，不能计为业务设计覆盖／执行通过；原来源与响应为metadata fixture，无模型发送或对象上传，正式场景另由原消费者验证。
 
 沿PG／Redis门运行`python -u -m pytest tests/test_requirement_schema_lifecycle.py -q -rs --tb=short`，扩大原requirement reviews／coverage／execution与generation／business applicability、共享schema／日志／权限／lifespan；原生产场景保持真实原件、固定影响、显式需求版本、覆盖／运行／工具结果引用和历史投影断言。本地受控HTTP与真实供应商／正式领域Runner、默认维护模式与全组件受限main／Worker分开，所有未执行或环境限制须记录，不以schema已接入替代完整验收。
+
+§561以`business_applicability`接入原PostgresBusinessApplicabilityStore唯一initialize，原十一列／id及(project_id,request_id)、(snapshot_id,requirement_version_id,revision)键沿共享生命周期核验，原DDL／表名派生／保存和读取规则不变。`tests/test_business_applicability_schema_lifecycle.py`复用原配置解码、环境登记／PG捕获／需求和评审入口，以真实受限LOGIN和二十六关系保持两固定环境的unknown决定、撤回／修订、完整哈希和原请求，运行可并发幂等追加、归档后重放原记录且拒绝新请求；缺表／record／两固定身份列／主键／两业务键须只读拒绝。
+
+专项配置来源为受控metadata，未写MySQL、发目标HTTP或生成ToolJob观察；只确认unknown范围，不伪造生效／用例失效／部署结论。有实际7／9观察和ToolJob的原适用性消费者、规划／领取／执行准入与动作消费另行回归。沿PG／Redis门运行`python -u -m pytest tests/test_business_applicability_schema_lifecycle.py -q -rs --tb=short`，扩大原领域和共享schema／日志／权限／lifespan；原生产适用性API／独立CLI及固定目标观察、归档／停派发恢复须保持，真实供应商／正式自主Runner与全部受限main／Worker出口继续保留。

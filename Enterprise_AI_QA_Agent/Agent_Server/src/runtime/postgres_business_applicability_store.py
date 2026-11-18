@@ -9,6 +9,7 @@ from src.application.documents.impact_sources import impact_record_hash
 from src.application.projects.business_tool_observation import inspect_tool_observation
 from src.application.test_cases.version_content import version_content_hash
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.runtime.postgres_business_environment_store import environment_digest, fixed_environment_snapshot
 from src.runtime.postgres_requirement_store import fixed_requirement_version
 from src.runtime.postgres_requirement_coverage_store import fixed_coverage
@@ -97,7 +98,12 @@ class PostgresBusinessApplicabilityStore:
                     created_at TIMESTAMPTZ NOT NULL, record JSONB NOT NULL,
                     FOREIGN KEY(environment_id,project_id) REFERENCES {env._environments}(id,project_id),
                     UNIQUE(project_id,request_id), UNIQUE(snapshot_id,requirement_version_id,revision))""")
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(initialize_postgres_component, self._settings, "business_applicability", (
+            PostgresSchemaRelation(self.table,
+                ("id", "project_id", "environment_id", "snapshot_id", "document_id", "requirement_id",
+                    "requirement_version_id", "request_id", "revision", "created_at", "record"),
+                unique_keys=(("id",), ("project_id", "request_id"), ("snapshot_id", "requirement_version_id", "revision"))),
+        ), create)
 
     @staticmethod
     def _review(row):
