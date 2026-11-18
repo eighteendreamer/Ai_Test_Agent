@@ -919,3 +919,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §537接入`api_credential_references`组件。原store在唯一initialize位置声明credentials／dispatch inputs／worker results三表的六列与原id ON CONFLICT键，复用共享核验；原DDL、加密codec、所有者／项目／派发关系和不可变内容检查保持。结构ready不等于密钥ready：缺密钥／错误密钥仍由原实际读回拒绝，不迁移或覆盖旧密文。`tests/test_api_credential_schema_lifecycle.py`用真实PG随机LOGIN，私有三表只授SELECT／INSERT；维护先形成原密文、父子关系、冻结输入和结果，再验证只读初始化、重复写原密文不变、错误密钥／跨owner拒绝、三表各缺表／摘要列／主键不修复。随机测试密钥只在内存，证据只留摘要／布尔，不输出私有样本。
 
 目标命令沿原PG／Redis门和DB2／容器：`python -u -m pytest tests/test_api_credential_schema_lifecycle.py -q -rs --tb=short`。跨层还须启用原`RUN_LIVE_API_WORKER_AUTH_STORAGE=1 RUN_LIVE_API_WORKER_RESULT_RECOVERY=1`，使用新证据目录运行原auth refresh／result recovery模块，保留真实loopback HTTP、ToolJob／私有输入／原结果读回与公共输出脱敏断言；controlled launcher不等同独立Agent Worker，结构核验不等同密钥轮换、完整权限审计或全main验收。
+
+§538接入`task_outbox`组件，原PostgresTaskOutbox.initialize在同一helper声明十一列、id唯一键、event_key ON CONFLICT键及原id serial；原DDL／领取／重试／relay算法保持。`tests/test_outbox_schema_lifecycle.py`以真实LOGIN、UUID PG表／sequence和专属Redis stream，先通过原relay形成真实已发布行，再保留原活动领取与待发布行；只读初始化须保留原行／状态／结构／序列和Redis字节，随后原relay只能发布可领取项，终态不得再发，错误relay不得确认、失败backoff不能立即重领。缺表／领取列／两唯一键／serial默认值／归属／权限均拒绝且不修复。
+
+目标命令沿原PG／Redis门和DB2／已有容器：`python -u -m pytest tests/test_outbox_schema_lifecycle.py -q -rs --tb=short`。扩大回归包含原outbox enqueue／relay／multistream、真实live outbox、Redis queue、原Run事务及AgentTask HTTP原子提交／独立进程消费测试，不能用队列替身代替真实relay，不能把测试stream发布等同正式领域任务已执行。fixture的原活动领取和backoff固定为本测试300秒以验证保留，不代表性能／失租验收或修改生产租约配置。

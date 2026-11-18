@@ -23,6 +23,10 @@ from src.application.observability.business_metrics import (
 )
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import (
+    PostgresSchemaRelation,
+    initialize_postgres_component,
+)
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 
 LOGGER = logging.getLogger(__name__)
@@ -48,7 +52,14 @@ class PostgresTaskOutbox:
         self._reported_streams: set[str] = set()
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "task_outbox",
+            (PostgresSchemaRelation(self._table(),
+                ("id", "event_key", "stream", "payload", "attempts", "last_error", "published_at",
+                    "claimed_by", "claimed_until", "created_at", "updated_at"),
+                unique_keys=(("id",),), conflict_keys=(("event_key",),), serial_columns=("id",)),),
+            self._initialize_sync,
+        )
 
     async def enqueue(self, *, event_key: str, stream: str, payload: dict[str, Any]) -> bool:
         return await asyncio.to_thread(self._enqueue_sync, event_key, stream, payload)

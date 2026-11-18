@@ -22845,3 +22845,35 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §536制品四组件已越过＋§537私有派发表真实CREATE权限失败 → 原私有store三关系声明、新14项真实受限LOGIN、原auth／原结果消费、配置／env／quality gate／本记录 → **完整main1红、目标14红／14绿、消费者208绿，目标及最终全部0skip** → **API私有三表结构维护／运行与原加密引用链消费已验；本提交新制品全main／Worker、其它store、密钥轮换／完整权限和完整E4/F未完成** → status／diff／历史只追加及精确暂存六文件后提交`【feat】支持加密凭据引用表的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步从真实提交制品显式选择五组件继续原main，查证下个实际阻塞再按同一规则推进，不授宽DDL或跳过业务Service。保持全系统A/B/C/D/E/F、完整schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等原出口；整体goal active，粗估仍 **4–8周有效开发／验收**，外部等待另计。
+
+## 538. v4 F／§14.3：durable outbox结构与活动领取／真实Redis发布的预初始化消费（2026-11-18）
+
+### 新制品失败、依据与范围
+
+从§537实际提交`7192bfd5e44da02fab4ca5636e00e51a9d1afbc7`继续，前步14项真实专项与208项消费者已有实际绿色并提交，属于进展。新私有f538_main_probe保留全部旧原件，只在原完整main运行账号选择五个已支持组件；沿原EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS环境、loopback DB2和已有容器客户端。命令`python -u -m pytest .codex-logs/f538_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f538-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f538-main.xml`，双流f538-main.log，实际 **1 failed／98.13秒**。
+
+实际制品revision7192bfd5e…、archive SHA `a694af7819c0e86f61d5a9951de9a92e4f3817ce756fca92a439b7335bce1e01`；运行main越过五组件，stderr有原lifespan_api_credentials_initialized，下一处在PostgresTaskOutbox._initialize_sync的CREATE TABLE agent_task_outbox收到真实public schema权限拒绝。维护main／checkpoint准备通过；完整main仍失败，不用私有引用绿色代替全启动。
+
+先读原outbox初始化／ensure／claim／mark／relay、Redis queue、原Run同连接事务、AgentTask HTTP／独立进程与live outbox测试。参考位置→问题→采用：§533–537共享生命周期和§536 serial核验→持久outbox不能依赖运行账号DDL，也不能“跳过就绪”漏掉序列→原initialize声明十一列、id唯一键、event_key ON CONFLICT键及id serial；原relay／原RedisTaskQueue→只接线不能证明原投递能力→专属真实stream验证，保留源PG为事实权威与原ACK／backoff规则。不改原DDL、原claim／relay、调度或恢复算法，不加权限if／异常fallback。
+
+### TDD与实现
+
+新增`tests/test_outbox_schema_lifecycle.py`，使用原UUID库／随机真实LOGIN，另建本次专属outbox表和其owned sequence；真实Redis publisher只连接本次证明不存在的UUID stream，无消费组、不启Worker。维护账号通过原ensure＋原relay实际形成已发布行，再形成活动领取行和待发布行；不是直接SQL伪造published状态。运行账号仅该表SELECT／INSERT／UPDATE及sequence USAGE，不能DDL／DELETE。fixture自有活动领取／backoff为300秒，验证初始化保留而非性能／自然失租，不改部署配置或其它测试租约。收尾只撤专属授权、删除本测试stream；原角色fixture核OID／零连接后移除。
+
+初始环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`；命令`python -u -m pytest tests/test_outbox_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f538-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f538-red.xml`，双流f538-red.log，实际 **10 failed／40.53秒**，9项真实DDL权限失败，配置尚不识别task_outbox，零skip／deselect。
+
+最小改动只扩展组件Literal，并在原PostgresTaskOutbox.initialize调用同一helper／原DDL回调，复用现有关系／serial契约，无共享helper／消息／claim算法变化。原DDL函数规范化后逐字节相等；env／quality gate同步六组件，真实Settings环境读回通过。不把最小列／键／serial核验冒称完整类型／默认值／索引／外键／权限审计，未声明store仍走原初始化。
+
+同目标命令使用新f538-target路径，实际 **10 passed／39.53秒**，零skip／deselect。重复初始化保留原OID／结构／三行全字段摘要、原claim及sequence的OID／ACL／last_value／is_called／归属，原Redis记录不变。原ensure重复键保留旧payload；随后runtime原relay只发布ready，不重发published或抢活动claim，再次relay零发布；新运行账号可新增并真实发布新行。错误relay确认被拒且不改行；原失败backoff阻止立即重领，原已发布及其它owner活动领取记录不变。缺表／claimed_until列／id或event_key键／serial默认值／归属／权限七负例均只读拒绝且前后不修复。
+
+### 原消费者、集成与收尾
+
+受影响20文件，显式原PG／MYSQL／REDIS门，Redis DB2／bigdata-major配置；另开原`QA_FRAMEWORK_WORKER_DIAGNOSTICS=1`记录独立进程冷启动和fixture阶段，不修改原进程超时或断言。实际命令`python -u -m pytest tests/test_outbox_schema_lifecycle.py tests/test_api_credential_schema_lifecycle.py tests/test_session_schema_lifecycle.py tests/test_business_environment_schema_lifecycle.py tests/test_project_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_postgres_task_outbox.py tests/test_postgres_task_outbox_relay.py tests/test_postgres_task_outbox_multistream.py tests/test_live_task_outbox.py tests/test_test_run_outbox_transaction.py tests/test_redis_task_queue.py tests/test_agent_task_dispatch.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f538-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f538-consumers.xml`，双流同名log，实际 **219 passed／321.34秒**，零failure／error／skip，无deselect或pytest warning。
+
+原live outbox真实发布、Run/outbox同连接事务、AgentTask HTTP原子提交／回滚、API input／resume／approval三个独立进程消费和强杀后pending接续均实际包括并通过；保留原账本／结果先提交再ACK、重复投递／开始后不盲重执等断言。原Worker是实际独立进程，业务Runtime仍为原本地替身；新outbox专项本身只发布测试stream，不执行正式RunItem／领域Runner，不将队列发布当作全系统业务验收或真实供应商通过。原模块的Redis失败／metrics负例有预期日志，不宣称测试过程中零error日志。
+
+两生产文件和新测试compileall、pip check实际通过；ruff／mypy仍未安装／未运行。原DDL／六组件环境读取／引用和质量门核对；根锁与原v3稿SHA保持。私有`python -c "import runpy;runpy.run_path('.codex-logs/f538-readback.py')"`exit0，四组JUnit、六项必跑原消费者名称、真实制品首失败和规范化源码摘要保存；两临时角色前缀剩余0，本测试outbox-schema Redis keys剩余0，无测试Python残留，原两共享容器持续running。收尾内存约1050MiB，串行、不关闭其它应用、不升级依赖／开启生产或付费调用。进度历史只追加，status／diff／精确暂存六文件，不含原v3／私有证据，不push／PR。
+
+映射：v4 F／§14.3 → §537制品五组件已越过＋§538原outbox真实CREATE权限失败 → 原outbox六组件配置／唯一初始化声明、新10项真实PG／Redis、原事务／HTTP／独立进程消费回归、env／quality gate／本记录 → **完整main1红、10红／10绿、消费者219绿，目标及最终全部0skip** → **durable outbox结构与既有relay／领取／backoff的受限运行已验；新提交全main／Worker和其它store、完整schema／权限及完整E4/F仍未完成** → 本轮提交`【feat】支持持久任务发件箱的预初始化运行`，实际ID以Git／交付为准。
+
+下一步由实际提交归档、选择六组件继续原main／Worker，按下一处真实阻塞推进同一机制，不宽授DDL或绕过原Service。全系统A/B/C/D/E/F、MySQL／对象及完整schema权限、实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等原出口仍保留；整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部环境等待另计。
