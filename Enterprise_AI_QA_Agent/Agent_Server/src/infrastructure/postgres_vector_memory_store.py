@@ -61,6 +61,20 @@ class PostgresVectorMemoryStore:
     async def initialize(self) -> None:
         await asyncio.to_thread(self._initialize_sync)
 
+    async def initialize_evidence(self) -> None:
+        """Explicit maintenance only; do not alter Memory or execute effects."""
+        await asyncio.to_thread(self._initialize_evidence_sync)
+
+    def _initialize_evidence_sync(self) -> None:
+        with self._connect() as conn, conn.cursor() as cur:
+            # Require the existing source even when all journals already exist.
+            cur.execute("SELECT %s::regclass AS relation", (self._embedding_operations.memory,))
+            cur.fetchone()
+            self._embedding_operations.initialize(cur)
+            self._vector_replica_operations.initialize(cur)
+            self._vector_replica_queries.journal.initialize(cur)
+            self._vector_replica_repairs.journal.initialize(cur)
+
     async def refresh_connection_status(self) -> str:
         try:
             await asyncio.to_thread(self._healthcheck_sync)

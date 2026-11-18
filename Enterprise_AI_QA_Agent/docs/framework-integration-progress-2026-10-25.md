@@ -22515,3 +22515,31 @@ CIM无本轮相关Python残留，Docker原两个共享容器仍持续running；f
 映射：v4 F／§14.3、§17.2前置 → §526审计真实差异＋§527 → 原manifest trial缺省关闭的schema3／观测入口、新活跃进程红测、独立恢复四项、质量门与本记录 → **边界红1／原2绿、最终真实4绿／消费方52绿，全部0skip** → **本测试范围schema3停写观测与恢复已验，strict retention对真实缺口在目标写入前拒绝已验；strict retention通过和完整E4/F仍未完成** → 本轮5相关文件同一commit `【test】验证停写恢复与保留依赖缺口的严格拒绝`，实际ID以Git／交付为准。暂存前status／diff／历史前缀及精确路径核对，不含原v3／私有证据，不push／PR。
 
 下一步按原模块边界建立显式维护初始化入口，复用cleanup与Memory证据表的原定义／并发初始化规则，把“新运行未建按需表”的事实转成可审计空表，再重新捕获真实snapshot，验证strict retention门的正例；不得修改旧inventory、临时造业务调用或重置原审批。仍保留实际部署保留期／共同停写／未知效果清点／旧Worker排空、其余协议备份恢复、各模式完整E3、实供应商／领域Runner、自然失租首因、长稳容量／RedisSearch副本／跨主机及完整E4/F。整体goal active，余量仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计。
+
+## 528. v4 F／§14.3：显式维护初始化空证据表，保留原记录与首次写入锁（2026-11-18）
+
+### 基线、根因与采用方式
+
+从§527提交`7a5e910b5352227a187e8ba9d71151c9504b1e97`续接；重读v4§14.3、§527及实际调用链。原v3草稿SHA仍为`8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`，不覆盖／暂存；原根锁SHA仍为`c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`。原Memgraph／bigdata-major均持续running，本步不启停服务、不下载／升级依赖、不调用外部业务或付费供应商。明确内存字段读回约1188MiB，测试串行；一次混合PowerShell表格隐藏字段导致的内存误读已在对话纠正，不能将其当作真实内存耗尽证据。
+
+§527的真实缺口是维护能力尚无明确入口：main只建Memory基础表，cleanup两表由独立Worker初始化，四张Memory证据表由首次业务写入按需创建。不能以启动reaper、虚构业务调用或改写inventory标志来补齐审计。此次是沿原模块边界补齐显式维护能力，不改变审计宽严、生产装配或历史证据语义。
+
+参考位置→问题→采用：`postgres_memory_evidence.initialize_memory_evidence`和原embedding／replica operations的`initialize(cur)`→已有短事务advisory锁与唯一DDL→新Memory维护方法在原store单个事务中复用；`postgres_memory_vector_replica_journal.begin`→query／repair定义嵌在首次写入→仅提取`initialize(cur)`，原begin调用它，维护也调用它；`PostgresResourceCleanupStore.initialize`→cleanup／query表定义已有→CLI直接复用，绝不构造Worker／reaper；原`apply_memory_embedding_receipt`／inventory CLI→显式execute、显式目标库和安全错误输出→新CLI采用相同操作模式，读取使用原PostgreSQL只读事务规则。无需引入新依赖、SDK或调度层。
+
+### TDD与实现
+
+新增`tests/test_framework_evidence_initialization.py`，仅真实PostgreSQL、每项UUID专属表。首次命令`RUN_LIVE_POSTGRES_TESTS=1 python -u -m pytest tests/test_framework_evidence_initialization.py -q -rs --tb=short --basetemp=.codex-logs/f528-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f528-red.xml`，双流保存`f528-red.log`，实际 **6 failed／11.04秒／exit1**，零skip。五项在尚不存在的`src.cli.initialize_framework_evidence`处失败，一项在尚不存在的`PostgresVectorMemoryStore.initialize_evidence`处AttributeError；是明确新维护契约缺失的红测，不冒称原框架／数据库损坏。
+
+新增CLI`python -m src.cli.initialize_framework_evidence --postgres-database <现有维护库> --scope memory|resource-cleanup|all [--execute]`。范围必选；默认只读检查所选六类证据表的presence。只有execute才初始化；输出执行范围和前后presence，不输出源行／连接／异常正文。Memory方法先要求原源表存在，在单事务中复用原四个初始化器；普通`initialize()`及main缺省均不增加证据表DDL。cleanup组仍由原store拥有事务，两组不是一个原子迁移；结构化日志按实际phase记录started／initialized／failed及error_type，错误继续传播并exit1，不吞错或伪造成功。
+
+同命令改green路径后的目标组实际 **6 passed／23.49秒／exit0**，`f528-green.log/xml`保留。验证默认不建表、显式建立六张空表、范围隔离、重复执行表OID和原行不变；真实unknown embedding回填与cleanup回执保留；Memory两个并发首次初始化共用原短锁；源Memory缺失时显式ProgrammingError、stdout为空且不建业务表／cleanup表。Provider是原本地单元替身，仅用于先形成真实PG unknown回执；本步没有真实embedding供应商或Redis效果，不能扩大证据范围。
+
+### 扩大回归、契约与提交
+
+实际命令（Agent解释器）：`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/0 python -u -m pytest tests/test_framework_evidence_initialization.py tests/test_postgres_vector_memory_schema.py tests/test_memory_embedding_backfill_receipts.py tests/test_memory_vector_replica.py tests/test_memory_vector_replica_reconciliation.py tests/test_resource_cleanup_entrypoint.py tests/test_framework_database_manifest.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f528-consumers.xml`，双流`f528-consumers.log`，实际 **249 passed／273.62秒／exit0**，零failure／error／skip，无deselect／pytest warning。包含真实PG回填事务与独立进程、真实Redis DB0专属副本／查询／修复与只读缺表回归，以及cleanup入口单元替身和manifest retention契约；不把这些替身或原生服务回归称为独立发行制品的严格恢复已通过。
+
+三生产文件及新测试compileall、Agent `pip check`实际通过；ruff／mypy实际不可导入，未安装／未运行。全局核对新方法和CLI引用点，新增具体store内部能力不修改公共API／DTO／schema；quality gates追加维护契约。私有日志保留，不暂存。进度历史仅追加，相关diff与精确暂存检查后提交，不含原v3稿／无关文件，不push／PR。
+
+映射：v4 F／§14.3 → §527真实缺表事实＋§528 → 原journal初始化提取、Memory显式维护方法、新CLI及6项真实PG测试、quality gate → **6红／6绿／249消费方绿，全部0skip** → **显式维护初始化已验证；独立制品维护后新snapshot的strict retention正例仍待，完整E4/F未完成** → 本轮6相关文件同一commit `【feat】显式初始化备份证据表并保留原记录`，实际ID以Git／交付为准。
+
+下一步从本次已提交源码制品运行该维护CLI，保留§527四项原负例，重新捕获新的snapshot／inventory，在原待审批恢复链通过require-quiescence与require-retention-complete双门，并继续原native messages／正式结果／账本／ACK及App断言。部署保留期限、共同停写、未知效果清点／旧Worker排空、其余模式与完整E4/F等出口仍保留；整体goal active，余量仍粗估4–8周有效开发／验收，外部等待另计。

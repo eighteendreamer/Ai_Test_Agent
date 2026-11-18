@@ -28,10 +28,13 @@ class PostgresMemoryVectorReplicaJournal:
             raise ValueError("Memory replica journal belongs to a different operation")
         return record
 
-    def begin(self, cur, operation_id, entry_id, candidate):
+    def initialize(self, cur):
         initialize_memory_evidence(cur, memory=self.memory, table=self.table,
             resource=self.resource, definition=f"""
             {self.id_column} TEXT PRIMARY KEY, replica_operation_id TEXT NOT NULL, record JSONB NOT NULL""")
+
+    def begin(self, cur, operation_id, entry_id, candidate):
+        self.initialize(cur)
         cur.execute(f"INSERT INTO {self.table} ({self.id_column},replica_operation_id,record) VALUES (%s,%s,%s::jsonb) "
             "ON CONFLICT DO NOTHING", (entry_id, operation_id, candidate.model_dump_json()))
         created = cur.rowcount == 1
