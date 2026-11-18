@@ -22175,3 +22175,39 @@ python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --
 映射：v4 C／§11、H12 → §519 → checkpoint_provider唯一生命周期收拢、12项真实初始化回归、生产formatter及test-quality-gates → 4红／12红／18目标绿／日志1红／扩大109绿1工具setup error／补备份与日志21绿／消费5绿／main1绿 → **初始化线程与清理线程先收拢，保留原异常／首次取消及可重试句柄，正式日志字段可见；当前受影响链路已验证** → 本轮5文件中文fix提交，ID以Git／交付为准。测试数据仅清理本次UUID资源，原v3字节与§517未验草稿不纳入。自然失租首因、长期容量、真实供应商／正式领域Runner、RedisSearch副本、共同停写与完整E3/E4/F仍待验；整体goal active，余量仍粗估4–8周有效开发／验收，外部等待另计。
 
 本步期间收到原锁依赖下载授权，已按原requirements.lock哈希补齐专用wheelhouse；独立安装尚未运行，后续§520续接§517记录实际验收，不以下载成功代替安装或部署完成。
+
+## 520. v4 F／§14.1、§17.2：授权补齐原锁wheel与双独立安装验收（2026-11-18）
+
+### 授权、归属与原锁核验
+
+§519已提交`250a2b2cdd7b8103d524cf0f8cf6be6b32d6ed28`。本节续接§517未提交草稿，用户已明确回复“允许下载原锁固定依赖”；不再次请求已给授权，不把镜像授权冒充Python包授权。先用本地pip帮助核实参数，仅执行`pip --disable-pip-version-check --no-cache-dir download --require-hashes --only-binary=:all: --no-deps --retries 0 --resume-retries 0 --timeout 30 --dest .codex-logs/f517-cache-wheels -r ../requirements.lock`，实际exit0，双流在f-517-authorized-download.log。没有改Agent环境、项目依赖或生产开关，没有自动安装其它版本。
+
+原本25份cache原字节保留；追加90个当前平台wheel，共115份／98,552,266字节。私有只读audit按requirements.lock原SHA256、uv.lock原wheel文件名／版本、packaging当前平台tags再次逐份验证：115／115、缺0、重复0、额外0、原25份SHA未变。独立f-520-wheel-inventory.json/log保留完整清单，不覆盖§517旧cache缺90的历史inventory。requirements.lock原字节SHA仍`c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`；原118条中三条marker在Windows不适用，没有删除锁条目。
+
+### 首次完整安装与真实配置失败
+
+运行本节前已简要说明F位置、范围与验证出口，仅接纳原自有`test_framework_independent_install.py`草稿，不改原release verifier／完整environment比对。Git选择当前两个实际src提交为`26b1208a7`与`250a2b2cd`，没有拿§517纯记录提交当另一源码。现有C/E/G盘空间读检足够，不删除用户文件或重用当前site-packages。
+
+首次`f-520-independent` **1 failed／433.81秒**，不是缺wheel：两份干净短路径venv的ensurepip、115固定依赖离线安装与pip check均真实exit0；producer归档两份实际源码，consumer恢复第一份，原完整installed release／capability核验已过，观察dependency_count=117（115原锁包及新venv的pip24.0／setuptools79.0.1）。实际失败在恢复源码`src.main`导入时调用原get_settings：空环境没有database／storage／security／model／orchestration／docker／mail／frontend八组必填配置，ValidationError原件完整保留。首个制品是§518原源码；第二份尚未执行inspect，不把本次两次pip成功称为整体独立安装验收完成。
+
+这是测试部署配置遗漏，未据此改生产Settings默认值、放宽安装验证或复制私有.env。依据`tests/test_framework_postgres_backup.py`的JSON环境传参契约、`test_framework_release_startup.py`的隔离必填样本和原Settings／DockerConfig／MailConfig定义→仅向本测试隔离子进程显式提供八组非私密JSON配置；get_settings、main与两个CLI仍使用原实现，不用lambda／替身替代配置读取。Redis为环回未使用端口、本地制品目录在本测试empty目录、Docker值为未使用占位、邮件根为本次unused-mail；没有启动服务或发出实际邮件／供应商请求。此前主机环境只继承SYSTEMROOT／WINDIR／PATH／TEMP／TMP，仍不继承用户凭据。
+
+原命令（Agent_Server／Agent Python）：`RUN_OFFLINE_RELEASE_INSTALL=1`、`QA_RELEASE_WHEELHOUSE=<本次115个已核wheel的绝对目录>`、UTF-8，执行`python -u -m pytest tests/test_framework_independent_install.py -q -rs --tb=short --basetemp=.codex-logs/p4install520 --junitxml=.codex-logs/f-520-independent.xml`。配置修正后新basetemp为p4install520g，日志／JUnit为f-520-independent-configured.log/xml；本段追加时第二次双干净环境验收仍在运行，未重用第一次venv、未延长原300秒子进程期限，未据旧pip check／同Agent导入冒称通过。test-quality-gates新增F前置门，明确FakeMessagesList图、仅导入、不含服务启动／在线双制品／完整E4。最终结果、产物核对、剩余出口和提交待实际终态后追加；goal继续active。
+
+### 草稿报告格式的另行失败与修正
+
+后续审阅发现另一个草稿错误：`dataclasses.asdict(caps)`包含真实Pydantic FrameworkReleaseReference，不能直接json.dumps。取第一次已生成的真实制品reference、构造原capabilities的独立同Agent报告诊断，f-520-capability-json-red确实抛TypeError；该诊断不是独立安装验收。参考`tests/ai_stream_main_composition_ports.py:56`→仅在报告边界显式`caps.release_reference.model_dump(mode='json')`，其余34项capabilities保留，父进程仍逐字段比较原reference，不用default=str或删掉身份检查。诊断green实际可JSON往返且reference严格相等。
+
+已启动第二次pytest加载的是修正前的报告字符串，未终止／注入当前进程来造绿；其最终`f-520-independent-configured` **1 failed／423.06秒**，真实两次安装／pip check成功，第一份恢复源码的Settings读取、main／两CLI导入、官方FakeMessagesList原生图回复及全部src／第三方发行版归属断言均已执行，最终仅在报告json.dumps失败。未把首份成功当作两制品完成，第二份仍未inspect。两个真实失败及日志保留，不改生产verifier或Settings。
+
+修报告后的第三次完整双干净环境命令用独立p4install520f／f-520-independent-final.xml/log，保持原锁、两次安装、300秒单子进程期限及全部断言；本段追加时consumer仍在安装。另以原Agent运行`tests/test_framework_release_binding.py::test_installation_rejects_source_drift_before_importing_it tests/test_framework_release_binding.py::test_installation_rechecks_the_active_environment_and_definitions -q -rs --tb=short`，`f-520-verifier-negative` **6 passed／42.09秒**，分别拒绝源码修改／缺失／额外文件，以及对原probe结果的environment／formats／tools三组漂移注入，无skip／deselect；这是原verifier的同Agent负控制，不是实际安装另一版本依赖，不替代当前双独立环境正例。测试语法与相关diff-check已实际通过，未安装额外lint／typecheck工具。
+
+### §520最终正例、产物核对与交付出口
+
+`f-520-independent-final`最终 **1 passed／428.30秒**，JUnit failure／error／skip0，无deselect或pytest warning；原测试进程正常exit0，完整producer／consumer的ensurepip、安装、pip check、归档／恢复／inspect两流逐步保留。实际命令为前述Agent Python及opt-in／显式wheelhouse，`python -u -m pytest tests/test_framework_independent_install.py -q -rs --tb=short --basetemp=.codex-logs/p4install520f --junitxml=.codex-logs/f-520-independent-final.xml`。本次同时包含显式配置和JSON修正，不以任何此前失败的阶段结果替代完整正例。
+
+私有`f-520-readback.log`只读核对实际independent-install-result.json：两份source revision严格为`26b1208a7c0a5a14b8686458d1b250cdf7e67990`／`250a2b2cdd7b8103d524cf0f8cf6be6b32d6ed28`，两个归档SHA不同；两份恢复消费的完整依赖各117（115适用原锁包＋pip24.0／setuptools79.0.1），两端pip check均“无损坏依赖”，原requirements SHA保持c7b7b958…；每份release_reference与capabilities逐字段相等，合成native reply均为原fixture文本。原正例已经逐个断言第三方发行版在独立prefix、所有src在各自恢复目录；两个pyvenv.cfg均false，唯一qa-install专属临时父目录已不存在，确认两份venv由正常收尾移除。已核wheelhouse保留在本次目录供复验，原pip cache／Agent环境未改，末次Agent pip check／测试compileall／相关diff-check实际exit0。
+
+映射：v4 F／§14.1、§17.2前置 → §517历史缺口＋§520 → 新独立安装测试、test-quality-gates合同 → 原25／115离线不足与Windows路径历史失败保留；授权后115wheel逐字节核验；两次真实草稿失败433.81秒／423.06秒；最终双新环境1绿0skip及同Agent负控制6绿 → **同一Windows／Python基础运行时的独立第三方依赖安装、两份源码制品恢复／严格核验／main与CLI导入／官方合成图已验证** → 本轮仅3文件中文test提交，ID以Git／交付为准。没有修改requirements.lock、uv.lock、pyproject、生产Settings或verifier；原v3草稿与全部私有证据不纳入提交，无push／PR。
+
+仍待：独立环境内真实main生命周期／在线双制品claim与旧审批接续、跨部署配置与原生系统依赖、真实供应商／正式领域Runner、各模式完整E3、长稳与最大容量、RedisSearch副本、跨介质共同停写／保留期与部署排空和完整E4/F；本节不替代§519在原Agent依赖环境中通过的真实main／App链路。§333三秒自然失租首因也没有被本次包安装或池生命周期修复证明。下一步沿已有独立制品与原main／CLI装配推进在线生命周期验收，不重造调度器或审批。整体goal保持active；全项目余量仍粗估 **4–8周有效开发／验收**，外部环境／授权等待另计，非完成日期承诺。

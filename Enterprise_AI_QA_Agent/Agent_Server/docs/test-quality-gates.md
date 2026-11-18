@@ -839,3 +839,11 @@ Runner归档的SQLite证据必须来自真实`RunnerJournal`，不能用带文�
 目标命令（Agent Python，显式 `RUN_LIVE_POSTGRES_TESTS=1`／`RUN_LIVE_REDIS_TESTS=1`）：`python -m pytest tests/test_framework_checkpoint_close.py -q -rs --tb=short`。六项以 UUID 专属 schema、真实 PostgreSQL 池、原 owner-bound saver 与线程屏障验证取消、并发重开、注入关闭失败及显式重试，重开后原 checkpoint tuple 严格相等。关闭错误是受控注入，不称作真实数据库故障。固定 psycopg-pool 3.3.1 的 `close()` 不会立即关闭已借出的连接，等它们归还才关闭；此契约不证明活跃图／数据库工作已停止、部署共同停写、备份一致性或完整 E4。
 
 初始化同样遵循唯一 `_settle_pool_operation` 规则（§519）：原锁内先持有 pool／saver，再启动同步 open；open 或 setup 的线程收拢后，初始化取消／失败才能进入原关闭路径。清理期间的重复取消不得取代原初始化失败或首次取消；清理失败保留原句柄供显式 close 重试。成功的 source-only open 仍不执行 DDL，也不授予运行时管理权限。目标测试增加 `tests/test_framework_checkpoint_initialization.py`，覆盖两个真实初始化阶段、重复取消、真实初始化后注入错误、清理错误／取消叠加和重新写读。日志只输出安全标量，生产 ContextFormatter 同步核验 schema／异常类型／取消次数，不输出原异常正文。该验收不声称取消撤销已执行的 schema 迁移，也不删除已创建 schema。
+
+## 独立依赖安装与源码制品（v4 F／§14.1、§17.2，§517／§520）
+
+`tests/test_framework_independent_install.py` 的显式门为 `RUN_OFFLINE_RELEASE_INSTALL=1` 与 `QA_RELEASE_WHEELHOUSE=<完整且已按原锁核验的wheel目录>`。目标命令：`E:/MiniConda3/envs/Agent/python.exe -u -m pytest tests/test_framework_independent_install.py -q -rs --tb=short`。测试始终离线，创建两份短路径、`include-system-site-packages=false` 的临时 venv，各自用原 `requirements.lock`、`--no-index --only-binary=:all: --require-hashes` 安装并 pip check；不复制现有 Agent 的 site-packages。短路径用于避开 Windows ensurepip 解包深层 bundled setuptools egg 的 MAX_PATH，完整子进程双流仍在原测试目录保存。
+
+producer 归档 Git 最近两个实际修改 `Agent_Server/src` 的提交；文档提交不充当另一源码版本。consumer 在独立新进程恢复两制品，逐份运行原完整 `require_installed_release`／Worker capability 校验、main 与两个 CLI 导入，以及官方 Deep Agents 图的合成原生回复；要求全部第三方发行版来自独立 prefix，全部已导入 src 来自恢复目录。原锁字节、两份不同源码身份和完整依赖环境相等均须通过。缺 wheel、哈希错误、环境漂移或导入失败均实际失败，不放宽为“只检查部分锁包”。
+
+该门证明同一 Windows／Python 基础运行时下的两次独立依赖安装和源码制品消费；临时 venv 验收后收尾，已核验 wheelhouse 可保留复验。图使用 FakeMessagesListChatModel，不启动服务、不调用供应商或领域 Runner；main／CLI 导入不等于生命周期启动，不能替代跨主机安装、在线双制品 claim／审批恢复、备份共同停写、部署排空或完整 E4。
