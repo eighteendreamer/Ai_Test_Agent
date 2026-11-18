@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ from src.application.mcp.errors import (
     MCPServerNotFoundError,
 )
 from src.core.config import Settings
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.schemas.integration import IntegrationRecord
 from src.schemas.mcp_management import (
@@ -23,6 +25,8 @@ from src.schemas.mcp_management import (
     MCPServerTransport,
     MCPServerUpdateRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class MCPServerStore:
@@ -358,7 +362,15 @@ class PostgresMCPServerStore:
         self._settings = settings
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "mcp_servers",
+            (PostgresSchemaRelation(
+                self._settings.database.postgres_mcp_server_table,
+                ("id", "name", "enabled", "purpose", "config", "supported_protocols",
+                    "confirmed_at", "metadata", "created_at", "updated_at"),
+                conflict_keys=(("id",),),
+            ),), self._initialize_sync,
+        )
 
     async def list_servers(self) -> list[MCPServerRecord]:
         return await asyncio.to_thread(self._list_servers_sync)
@@ -471,9 +483,18 @@ class PostgresMCPServerStore:
             for item in await self.list_servers()
             if isinstance(item.metadata, dict)
         }
-        for integration in integrations:
-            if integration.kind != "mcp" or integration.id in existing_legacy_ids:
-                continue
+        pending = [item for item in integrations
+            if item.kind == "mcp" and item.id not in existing_legacy_ids]
+        if "mcp_servers" in self._settings.database.postgres_preinitialized_components:
+            context = {"schema_component": "mcp_servers", "schema_mode": "preinitialized",
+                "result_count": len(pending)}
+            if pending:
+                logger.error("mcp_legacy_integrations_require_maintenance",
+                    extra={**context, "schema_reason": "legacy_integrations_missing"})
+                raise ValueError("MCP legacy integrations must be preinitialized by maintenance")
+            logger.info("mcp_legacy_integrations_verified", extra=context)
+            return 0
+        for integration in pending:
             transport = "stdio" if integration.transport == "stdio" else "streamable_http"
             await self.create_server(
                 MCPServerCreateRequest(
@@ -517,6 +538,8 @@ class PostgresMCPServerStore:
                 _record_id=str(uuid5(NAMESPACE_URL, f"enterprise-qa:mcp-legacy:{integration.id}")),
             )
             count += 1
+        logger.info("mcp_legacy_integrations_migrated",
+            extra={"schema_component": "mcp_servers", "schema_mode": "automatic", "result_count": count})
         return count
 
     def _initialize_sync(self) -> None:

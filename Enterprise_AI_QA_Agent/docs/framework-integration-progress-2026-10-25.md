@@ -23191,3 +23191,37 @@ archive SHA `3f5a28fc7b15801b90288d4666dafa79c70abb5a1d065abfaa636a9597402d39`�
 映射：v4 F／§14.3 → §546十四组件制品已越过＋§547 api_docs真实DDL失败 → 原PG四关系单一初始化／十五组件配置、新真实LOGIN十五项、原文档版本／原件／项目／依赖HTTP消费、env／质量门／本记录 → **main1红、15目标红／15绿、157消费方绿，最终0skip** → **API文档目录和三类历史结构维护／运行及原消费者已验；新制品全main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持文档目录历史的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步由实际新提交归档、选择十五组件跑原完整main／Worker，按下一真实失败继续同一架构。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口均保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部环境等待另计。
+
+## 548. v4 F／§14.3：MCP配置结构核验与旧集成迁移的维护／运行分离（2026-11-18）
+
+### 原制品失败、查证与范围
+
+从§547提交`d1a47ca6fb542a6342db62ada89aed96a25127f9`续接；status仅原v3稿与私有证据，未覆盖草稿。f548_main_probe从该HEAD归档，十五组件运行原SDK完整main，原维护main／checkpoint准备及UUID库／随机LOGIN保持。沿EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000／Redis DB2／bigdata-major，实际命令`python -u -m pytest .codex-logs/f548_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f548-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f548-main.xml`，双流同名log，实际 **1 failed／103.24秒**。
+
+archive SHA `5ff790a9d24e5021f65f26e6e906a34c85060ccdec02e2dcdf8631461ab466ee`，十五组件已越过，下一处PostgresMCPServerStore._initialize_sync的agent_mcp_servers CREATE被public schema权限拒绝。原stderr／role-main-outcome保留；完整main仍未通过。读取原store全部方法、原main在initialize后调用的migrate_legacy_integrations、IntegrationRecord／MCP DTO及原维护／并发／HTTP管理测试。该启动不止DDL，还会写入缺失旧集成，不能仅给表结构接线后称维护／运行分离完成。
+
+参考位置→问题→采用：§533–547共享生命周期与原MCP维护迁移→结构DDL和旧集成迁移仍混在运行启动→唯一initialize声明十列和id immediate conflict键，保留原DDL；原main后续迁移调用与metadata.legacy_integration_id身份→预初始化运行不能悄悄新增旧配置或覆盖用户编辑→同一方法复用原筛选与UUID5映射，先找全部pending，运行有pending在任何create前报maintenance错误、否则只验证返回0；维护仍按原字段映射执行。诊断使用既有schema_component／schema_mode／schema_reason／result_count字段，不新增恢复／调度层或权限fallback。
+
+### TDD、原投影差异与最终目标
+
+新增`tests/test_mcp_schema_lifecycle.py`，原UUID数据库／随机真实LOGIN，专属MCP表由原维护初始化；运行仅SELECT／INSERT／UPDATE，无schema CREATE／DELETE。fixture只移除自己的表和原角色授权。配置仅disabled stdio命令或loopback元数据，不执行命令或连接外部MCP。
+
+目标环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。实际命令`python -u -m pytest tests/test_mcp_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f548-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f548-red.xml`，双流同名log，实际 **9 failed／38.20秒**：7项DDL权限拒绝，1项缺失迁移未抛ValueError而实际插入，1项Literal配置拒绝，无装配错误／skip／deselect。真实迁移契约失败与DDL红分开记录。
+
+生产仅配置Literal增加mcp_servers、原initialize接共享helper十列／id conflict键、原迁移方法统一pending选择与运行只验证边界，env／quality gate同步十六组件。原_initialize_sync AST SHA `238c6812b7cf8a9ef48602be4ab0ffefb92583376604d0c75995501da13873d8`及其它12方法AST与HEAD一致，原JSON store和模块辅助函数AST一致；原迁移循环中的create映射和count递增AST逐项保持。默认[]继续原维护路径，不修改原main／Host／管理写入算法。实际Settings环境读取十六组件通过。
+
+首目标f548-target实际 **8 passed／1 failed／38.19秒**：新增正例将mutation返回值与读取投影直接比较，原codec将带时区UTC转换为无时区UTC。使用既有序列化规则后，第二目标f548-target-final实际 **8 passed／1 failed／36.89秒**，新增初始化前校验进一步证明原update返回description为None，而原读取从purpose派生description。两项均为原接口返回／持久投影差异，不是预初始化改写；原失败保留，不删除字段规避。原mutation返回／读回的一致性差异尚未修复，列为后续契约审查事项；本轮不改无关update方法。
+
+最终正例在运行initialize之前通过原维护store读回完整投影，显式核对operator-edited／purpose／metadata，之后逐字段比较该完整投影（含全部时间字段），同时仍比较全表OID／结构／全行摘要。第三目标新f548-target-persisted目录实际 **9 passed／37.43秒**，failure／error／skip0，无deselect。重复初始化和迁移验证保持原用户编辑及原disabled配置，运行新增／更新继续原管理规则；missing来源明确拒绝且全行不变，维护补迁移后运行验证0；缺表／config／purpose／supported_protocols／id主键及deferred conflict键只读拒绝不修复。最小列／键核验不等于完整类型／默认值／旧格式或权限审计。
+
+### 原消费者、证据回读与提交
+
+扩大七文件，显式PG／MYSQL／REDIS门，DB2／bigdata-major保持。实际命令`python -u -m pytest tests/test_mcp_schema_lifecycle.py tests/test_mcp_management_route_status.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_registry_marketplace_event_loop.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f548-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f548-consumers.xml`，双流同名log，实际 **75 passed／130.88秒**，failure／error／skip0，无deselect／pytest warning、exit0。
+
+原PG旧列到config／purpose／metadata迁移、旧集成幂等与并发单条、capabilities读回、HTTP管理CRUD／404／503／错误脱敏、registry event loop和权限／清理消费者均实际包含；PG真实，JSON／内存、ASGI和受控故障仍按原测试使用替身。专项只保存元数据，不将原管理HTTP或本地数据库绿色称为真实MCP连接／领域Runner、完整受限main／Worker通过。
+
+两生产文件和新测试compileall、当前Agent环境pip check通过；ruff／mypy实际不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f548-readback.py')"`exit0，核对六组JUnit、7DDL／1迁移／1配置红测、两个原投影比较失败、六个必跑新／原维护节点、原制品首失败、DDL／12方法／JSON与辅助函数及迁移映射保持、当前源码摘要。两临时角色前缀剩余0，本Agent环境无测试Python残留；其它项目服务未动，原两Docker持续running，末次内存约592MiB。根锁c7b7b958…及原v3稿8a43e941…保持，历史仅追加。
+
+映射：v4 F／§14.3 → §547十五组件已越过＋§548 MCP真实DDL／运行迁移失败 → 原PG唯一初始化和原迁移同一边界／十六组件配置、新真实LOGIN九项、原MCP维护与管理消费者、env／质量门／本记录 → **main1红；9目标红；两次8绿／1原投影比较失败，最终9绿；75消费方绿，最终0skip** → **MCP最小结构维护／运行与旧集成迁移边界已验；新制品全main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】分离MCP配置维护与预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
+
+下一步从真实新提交归档、选择十六组件跑原完整main／Worker，继续依实际失败推进同一架构。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。
