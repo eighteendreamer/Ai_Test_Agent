@@ -14,6 +14,7 @@ from dataclasses import asdict
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 
 
 class PostgresResourceAllocationStore:
@@ -23,7 +24,14 @@ class PostgresResourceAllocationStore:
         self._container_index = sql.Identifier(settings.database.postgres_resource_allocation_table + "_container_idx")
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "resource_allocations",
+            (PostgresSchemaRelation(self._table.as_string(),
+                ("allocation_id", "lease_namespace", "lease_record", "container_name",
+                    "container_id", "created_at", "bound_at"),
+                conflict_keys=(("allocation_id",),)),),
+            self._initialize_sync,
+        )
 
     def _initialize_sync(self) -> None:
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:

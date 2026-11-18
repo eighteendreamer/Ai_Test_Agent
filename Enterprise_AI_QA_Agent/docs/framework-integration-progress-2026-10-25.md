@@ -22951,3 +22951,39 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 根锁SHA c7b7b958…与原v3稿SHA8a43e941…保持，实施历史仅追加。status／diff／精确暂存六相关文件，新测试因原忽略规则仅按精确路径强制加入，不含原v3／私有证据，不push／PR。映射：v4 F／§14.3 → §539制品七组件已越过＋§540模型账本真实权限失败 → 原store三关系声明、八组件配置、新真实LOGIN14项、28文件原消费者、env／质量门／本记录 → **main1红；初始13目标红＋1装配错、首次13绿＋1装配错；修正后14目标红／14绿；799消费者绿，最终全量0skip** → **三表维护／运行分离及原预算／发送边界消费已验；新提交全main／Worker、其余store、完整schema与E4/F仍未完成** → 本轮提交`【feat】支持模型账本的预初始化运行`，实际ID以Git／交付为准。
 
 下一步继续实际新提交归档、选择八组件运行原main／Worker，按下个真实失败推进同一架构，绝不授宽DDL或绕过原Service。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口均保留；goal仍active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。
+
+## 541. v4 F／§14.3：资源分配意图与原租约／清理查询的预初始化消费（2026-11-18）
+
+### 基线、真实首失败和范围
+
+§540已实际提交`afed327bd77190850894f23ad7d2e8f855244d24`，14项目标和799项消费者通过，不是空转。本轮从该HEAD归档原完整main，私有f541_main_probe仅将显式组件选为八项；原维护main／checkpoint准备、UUID空库、随机LOGIN、loopback服务与两原容器保持，不启动新容器。沿§540完整main环境，实际命令`python -u -m pytest .codex-logs/f541_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f541-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f541-main.xml`，双流f541-main.log，实际 **1 failed／89.04秒**。制品archive SHA `bdc5a16c474ca0932496ee22cd4dd59a4f0f3310733b85e190eb7b942eadab8a`。
+
+运行main的八组件日志及lifespan_framework_model_ledger_initialized实际存在，下一处在PostgresResourceAllocationStore._initialize_sync创建agent_resource_allocations时被拒绝public schema CREATE。未跳过该调用，未给运行账号授DDL；完整main尚未通过。原stderr／role-main-outcome及归档身份保留。
+
+先读原资源意图store全部方法、ResourceLease／RedisResourceLeaseManager、DockerResourceCleanup的get_many身份核对／query_target、原cleanup query journal和原live意图不可重分配测试。参考位置→问题→采用：§533–540共享生命周期→意图表仍在运行初始化DDL→原initialize接入同一helper、只声明原七列与allocation_id immediate conflict键，维护保留原DDL；原sql.Identifier与postgres_identifiers→带点号／空格／大小写的单一名称不能被当成schema路径→使用原Identifier.as_string的完整引用名称做共享核验；原prepare／bind／query_target→只接线不能证明资源身份不变→真实受限LOGIN＋Redis租约，原API对照未绑定／已绑定记录与受控存在性查询。此步仅资源意图表，browser allocation／cleanup账本的降权另验，不扩张为新资源调度或清理算法。
+
+### TDD与实现
+
+新增`tests/test_resource_allocation_schema_lifecycle.py`，用原UUID库／真实随机LOGIN，单独维护创建UUID意图表，只授该表SELECT／INSERT／UPDATE，无schema CREATE／DELETE。正例使用新的`qa:test:allocation-schema:<uuid>` Redis namespace，证明开始无同前缀键，原manager配置／acquire／prepare_allocation／bind形成两份300秒活动租约及原未绑定／已绑定PG意图；300秒只用于本专项静态保留验证，不改部署或其它测试租约。清理只删除本次namespace键及专属表／授权，由原fixture验证角色OID／零连接后移除。
+
+初始环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，命令`python -u -m pytest tests/test_resource_allocation_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f541-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f541-red.xml`，双流同名log，实际 **6 failed／36.89秒**：5项目标DDL权限拒绝、1项组件Literal不接受。根据原标识符语义补带点号／空格／大小写的实际表名正例，同命令新f541-red-final目录实际 **7 failed／35.67秒**，6项DDL拒绝／1项配置，零装配错误／skip／deselect。两份红测均保留。
+
+最小实现只扩展`resource_allocations`组件及原initialize的共享声明，无helper／正常执行／恢复变更；原_initialize_sync AST SHA `a8ab7054ab06345f1e768a5960c57fe57b66859436db7f2b67bc97474e69052c`与HEAD相等，除initialize外10方法AST逐项相等。env／质量门同步九组件，实际Settings环境读回通过。默认[]仍执行原DDL，运行核验不补行、不变更原身份。最小列／键核验不代表完整类型／索引／额外约束、外键或全权限审计。
+
+目标同命令新f541-target目录实际 **7 passed／38.99秒**，failure／error／skip0，无deselect。普通及特殊名称均反复初始化，原OID／结构／全行摘要、Redis原lease metadata和usage相等；原get_many／get_for_session保持namespace／session边界，原重复prepare／bind不改bound_at，改名／换owner／换container_id被原规则拒绝。原DockerResourceCleanup.query_target通过新运行store读取原PG意图，在受控container_exists=False时返回原allocation absence观察；伪造worker得到unknown且不调用查询端口，前后原记录不变。新运行账号可新增第三份意图并绑定，后续初始化不重写；缺表／lease_record列／主键及延迟conflict键均只读拒绝不修复。此处Docker ID为测试标识，存在性是受控替身，未实际创建／删除或证明不存在任何真实容器。
+
+### 跨层消费、遗漏开关的补验和交付
+
+扩大至十个完整模块及原live lease文件的一个明确节点。沿原PG／Redis门、DB2与bigdata-major，并显式`RUN_LIVE_DOCKER_TESTS=1`仅让原`test_durable_allocation_cannot_be_reassigned`节点运行；已读该节点和manager fixture，其仅操作真实PG／Redis和测试标识，无Docker命令，不执行该文件其它实际容器用例。
+
+实际命令`python -u -m pytest tests/test_resource_allocation_schema_lifecycle.py tests/test_model_call_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_resource_cleanup_query_journal.py tests/test_resource_cleanup_worker.py tests/test_resource_cleanup_entrypoint.py tests/test_docker_route_error_status.py tests/test_lifespan_resource_cleanup.py tests/test_live_resource_leases.py::test_durable_allocation_cannot_be_reassigned -q -rs --tb=short --basetemp=.codex-logs/f541-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f541-consumers.xml`，双流同名log，实际 **203 passed／1 skipped／290.05秒**，failure／error0。skip是原lifespan MySQL参数，因为本轮漏开RUN_LIVE_MYSQL_TESTS，不是环境服务不可用，不用203绿掩盖。
+
+开启`RUN_LIVE_MYSQL_TESTS=1`，保留PG／Redis门和DB2，原生命周期整个模块补跑`python -u -m pytest tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f541-lifespan-complete -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f541-lifespan-complete.xml`，双流同名log，实际 **9 passed／18.98秒**，failure／error／skip0，包含原被跳过的MySQL连接池参数。两次都无deselect／pytest warning、原进程exit0；首轮skip原件保留。源码期间未变，按JUnit完整(classname,name)集合核对原204个节点全部已有实际绿色，不伪称单次204绿，也不将重复的八节点加成212项独立覆盖。
+
+原资源cleanup query journal的故障／查询／未确认结果、原Worker／entrypoint和受控Docker错误HTTP映射均实际消费，含原独立进程证据；新意图的真实PG／Redis、checkpoint受限LOGIN和模型账本回归均通过。Docker存在性／删除端口为原受控替身，不启动实际容器；不以本组绿色声称真实Docker cleanup、browser process清理、正式Runner、供应商、全main／Worker或完整E4/F通过。原独立进程原时限／租约未调整。
+
+两生产文件和新测试compileall、当前环境pip check通过；ruff／mypy仍实际不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f541-readback.py')"`exit0，核对六组JUnit、首轮skip与补验集合、两种名称正例／原意图和三种cleanup query必跑节点、原制品首失败与当前源码摘要；f541-readback.json保留。两临时角色前缀剩余0、本测试Redis keys0，无测试Python残留，原两共享Docker持续running、收尾内存约1061MiB。原根锁c7b7b958…及v3稿8a43e941…保持；历史仅追加。
+
+映射：v4 F／§14.3 → §540制品八组件已越过＋§541资源意图表真实DDL失败 → 原store单一初始化／九组件配置、新真实LOGIN与Redis七项、原cleanup与明确live意图节点、env／质量门／本记录 → **main1红；6红／补名称后7红／7绿；消费者203绿＋1skip，原生命周期9绿补齐该skip，原204节点均有绿色** → **资源意图表结构维护／运行及原身份消费已验；新制品全main／Worker、browser与其它store、全权限／完整E4/F未完成** → 六相关文件检查status／diff并精确暂存后提交`【feat】支持资源分配意图的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
+
+下一步仍从真实提交制品选择九组件继续原main／Worker，按下个实际失败推进，不以当前子步替代全系统完成。保留完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口；goal active，整体剩余仍粗估 **4–8周有效开发／验收**，外部环境等待另计。
