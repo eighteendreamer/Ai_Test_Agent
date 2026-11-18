@@ -40,6 +40,15 @@ def initialize_runtime_owners(cur, settings) -> None:
         expires_at TIMESTAMPTZ, execution_state TEXT NOT NULL DEFAULT 'idle',
         UNIQUE(session_id, turn_id)
     )""")
+    _check_runtime_bindings(cur, settings, create_missing=True)
+
+
+def verify_runtime_bindings(cur, settings) -> None:
+    """Check the original binding migration invariant without adopting rows."""
+    _check_runtime_bindings(cur, settings, create_missing=False)
+
+
+def _check_runtime_bindings(cur, settings, *, create_missing: bool) -> None:
     cur.execute(f"""SELECT DISTINCT task.runtime_binding, owner.runtime_binding AS owner_binding
         FROM {settings.database.postgres_agent_task_table} task
         LEFT JOIN {runtime_owner_table(settings)} owner ON owner.binding_id=task.runtime_binding->>'binding_id'
@@ -48,8 +57,13 @@ def initialize_runtime_owners(cur, settings) -> None:
     for row in pending:
         binding = RuntimeBinding.model_validate(row["runtime_binding"])
         if row["owner_binding"] is None:
+            if not create_missing:
+                logger.warning("framework_runtime_owner_preinitialized_unavailable", extra={
+                    "binding_id": binding.binding_id, "schema_reason": "runtime_owner_missing"})
+                raise ValueError("Runtime owners must be preinitialized by maintenance")
             register_runtime_binding(cur, settings, binding)
         elif RuntimeBinding.model_validate(row["owner_binding"]) != binding:
+            logger.warning("framework_runtime_owner_binding_disagrees", extra={"binding_id": binding.binding_id})
             raise ValueError("Persisted task and runtime owner binding disagree during initialization")
     if pending:
         logger.info("framework_runtime_bindings_checked", extra={"binding_count": len(pending)})

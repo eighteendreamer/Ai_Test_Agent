@@ -18,6 +18,11 @@ from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import (
+    PostgresConflictTarget,
+    PostgresSchemaRelation,
+    initialize_postgres_component,
+)
 from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
 from src.runtime.framework_submission_preparation import PreparedFrameworkSubmission
@@ -32,6 +37,7 @@ from src.schemas.runtime_binding import RuntimeBinding, RuntimeExecutionOwner
 from src.runtime.postgres_runtime_owner import (
     assert_runtime_owner, initialize_runtime_owners, lock_owner_row,
     register_runtime_binding, runtime_owner_table, configure_runtime_owner_transaction,
+    verify_runtime_bindings,
 )
 from src.runtime.framework_approval_journal import initialize_framework_approvals
 from src.schemas.framework_model_call import FrameworkModelBudget
@@ -63,7 +69,51 @@ class PostgresAgentTaskStore:
         self._session_table = settings.database.postgres_session_table
 
     async def initialize(self):
-        await asyncio.to_thread(self._initialize_sync)
+        from src.runtime.framework_approval_journal import framework_approval_tables
+        from src.runtime.framework_message_stages import message_stage_table
+
+        links, receipts = framework_approval_tables(self._settings)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "agent_tasks",
+            (
+                PostgresSchemaRelation(self._tasks,
+                    ("id", "sequence", "session_id", "operation", "turn_id", "project_id",
+                        "request_id", "trace_id", "run_id", "run_item_id", "priority",
+                        "idempotency_key", "input_hash", "input_payload", "user_message_id",
+                        "reference_id", "status", "attempt_id", "attempt_no", "worker_id",
+                        "lease_token", "resource_id", "fencing_token", "waiting_reason",
+                        "result_status", "error_code", "runtime_binding", "interrupt_requested",
+                        "created_at", "updated_at", "parent_task_id", "root_trace_id", "result_payload"),
+                    unique_keys=(("id",), ("session_id", "idempotency_key")), serial_columns=("sequence",),
+                    conflict_targets=(
+                        PostgresConflictTarget(("session_id", "turn_id"),
+                            "runtime_binding IS NOT NULL AND operation='message'"),
+                        PostgresConflictTarget(("session_id", "reference_id"),
+                            "runtime_binding IS NOT NULL AND operation='approval_resume'"),
+                    )),
+                PostgresSchemaRelation(self._attempts,
+                    ("id", "task_id", "attempt_no", "worker_id", "lease_token", "status",
+                        "error_code", "started_at", "finished_at"),
+                    unique_keys=(("id",), ("task_id", "attempt_no"))),
+                PostgresSchemaRelation(runtime_owner_table(self._settings),
+                    ("binding_id", "session_id", "turn_id", "thread_id", "runtime_binding", "owner_epoch",
+                        "owner_token", "task_id", "attempt_id", "worker_id", "expires_at", "execution_state"),
+                    conflict_keys=(("binding_id",), ("thread_id",), ("session_id", "turn_id"))),
+                PostgresSchemaRelation(f"public.{links}",
+                    ("approval_id", "binding_id", "checkpoint_ns", "checkpoint_id", "graph_task_id",
+                        "resume_index", "source_message_id", "tool_call_id", "link"),
+                    conflict_keys=(("approval_id",), ("binding_id", "checkpoint_ns", "source_message_id", "tool_call_id"),
+                        ("binding_id", "checkpoint_ns", "checkpoint_id", "graph_task_id", "resume_index"))),
+                PostgresSchemaRelation(f"public.{receipts}",
+                    ("decision_id", "approval_id", "decision", "decision_hash", "state", "created_at",
+                        "delivered_at", "applied_at", "proof", "last_error"),
+                    unique_keys=(("decision_id",), ("approval_id",))),
+                PostgresSchemaRelation(message_stage_table(self._settings), ("task_id", "binding_id", "record"),
+                    unique_keys=(("task_id",), ("binding_id",))),
+            ),
+            self._initialize_sync,
+            verify=lambda cur: verify_runtime_bindings(cur, self._settings),
+        )
 
     async def submit(self, command: AgentTaskCommand, payload: SendMessageRequest,
                      message: ChatMessage, *, idempotency_key: str) -> AgentTaskRecord:

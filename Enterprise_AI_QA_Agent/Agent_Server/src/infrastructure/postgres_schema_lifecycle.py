@@ -4,8 +4,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 import logging
+from typing import Any
 
 from psycopg import sql
+from sqlalchemy.exc import ProgrammingError
 
 from src.core.config import Settings
 from src.infrastructure.postgres_identifiers import postgres_relation_parts, postgres_relation_sql
@@ -15,12 +17,20 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class PostgresConflictTarget:
+    columns: tuple[str, ...]
+    # Trusted store-owned SQL, never an environment value or API input.
+    predicate: str
+
+
+@dataclass(frozen=True)
 class PostgresSchemaRelation:
     table: str
     columns: tuple[str, ...]
     unique_keys: tuple[tuple[str, ...], ...] = ()
     conflict_keys: tuple[tuple[str, ...], ...] = ()
     serial_columns: tuple[str, ...] = ()
+    conflict_targets: tuple[PostgresConflictTarget, ...] = ()
 
 
 def initialize_postgres_component(
@@ -28,6 +38,8 @@ def initialize_postgres_component(
     component: str,
     relations: tuple[PostgresSchemaRelation, ...],
     initialize: Callable[[], None],
+    *,
+    verify: Callable[[Any], None] | None = None,
 ) -> None:
     # No upstream counterpart (checked: checkpoint_provider._verify_schema,
     # runtime schema inventory, ResourceQuotaStore.initialize): stores retain
@@ -38,7 +50,7 @@ def initialize_postgres_component(
     logger.info("postgres_component_initialization_started", extra=context)
     try:
         if preinitialized:
-            _verify_relations(settings, relations)
+            _verify_relations(settings, relations, verify)
         else:
             initialize()
     except Exception as exc:
@@ -54,7 +66,8 @@ def _unavailable(table: str, reason: str) -> None:
     raise ValueError(f"PostgreSQL relation {table} must be preinitialized by maintenance ({reason})")
 
 
-def _verify_relations(settings: Settings, relations: tuple[PostgresSchemaRelation, ...]) -> None:
+def _verify_relations(settings: Settings, relations: tuple[PostgresSchemaRelation, ...],
+    verify: Callable[[Any], None] | None = None) -> None:
     with postgres_connect(settings) as conn, conn.cursor() as cur:
         cur.execute("SET TRANSACTION READ ONLY")
         timeout = str(settings.database.postgres_schema_check_timeout_ms)
@@ -78,6 +91,8 @@ def _verify_relations(settings: Settings, relations: tuple[PostgresSchemaRelatio
                 sql.SQL(table)))
             for column in relation.serial_columns:
                 _verify_serial_column(cur, table, column)
+            for target in relation.conflict_targets:
+                _verify_conflict_target(cur, table, relation.columns, target)
             if not relation.unique_keys and not relation.conflict_keys:
                 continue
             # pg_index distinguishes key attributes from INCLUDE attributes.
@@ -99,6 +114,38 @@ def _verify_relations(settings: Settings, relations: tuple[PostgresSchemaRelatio
             conflict_keys = {frozenset(row["columns"]) for row in indexes if row["indimmediate"]}
             if any(frozenset(key) not in conflict_keys for key in relation.conflict_keys):
                 _unavailable(table, "conflict_key_missing")
+        if verify is not None:
+            verify(cur)
+
+
+def _verify_conflict_target(cur, table: str, columns: tuple[str, ...], target: PostgresConflictTarget) -> None:
+    # PostgreSQL EXPLAIN without ANALYZE plans but never executes the INSERT.
+    # Ask its own partial-index inference instead of parsing catalog SQL or
+    # comparing index names. Explicit NULL values avoid all declared defaults.
+    statement = sql.SQL("EXPLAIN (ANALYZE FALSE, FORMAT JSON) INSERT INTO {} ({}) VALUES ({}) "
+        "ON CONFLICT ({}) WHERE {} DO NOTHING").format(
+            sql.SQL(table), sql.SQL(",").join(sql.Identifier(name) for name in columns),
+            sql.SQL(",").join(sql.SQL("NULL") for _ in columns),
+            sql.SQL(",").join(sql.Identifier(name) for name in target.columns), sql.SQL(target.predicate))
+    try:
+        cur.execute(statement)
+    except ProgrammingError as exc:
+        if getattr(exc.orig, "sqlstate", None) != "42P10":
+            raise
+        _unavailable(table, "conflict_predicate_unavailable")
+    plan = cur.fetchone()["QUERY PLAN"][0]["Plan"]
+    arbiters = plan.get("Conflict Arbiter Indexes")
+    if not arbiters:
+        _unavailable(table, "conflict_predicate_unavailable")
+    # Planning alone may name a deferred constraint which execution cannot
+    # use. Inspect the selected arbiters, with PostgreSQL's own name quoting.
+    cur.execute("SELECT count(*) AS count,bool_and(i.indimmediate) AS immediate "
+        "FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid "
+        "WHERE i.indrelid=to_regclass(%s) AND "
+        "(c.relname=ANY(%s) OR quote_ident(c.relname)=ANY(%s))", (table, arbiters, arbiters))
+    inferred = cur.fetchone()
+    if inferred["count"] != len(arbiters) or not inferred["immediate"]:
+        _unavailable(table, "conflict_predicate_not_immediate")
 
 
 def _verify_serial_column(cur, table: str, column: str) -> None:

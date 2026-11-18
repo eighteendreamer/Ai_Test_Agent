@@ -923,3 +923,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §538接入`task_outbox`组件，原PostgresTaskOutbox.initialize在同一helper声明十一列、id唯一键、event_key ON CONFLICT键及原id serial；原DDL／领取／重试／relay算法保持。`tests/test_outbox_schema_lifecycle.py`以真实LOGIN、UUID PG表／sequence和专属Redis stream，先通过原relay形成真实已发布行，再保留原活动领取与待发布行；只读初始化须保留原行／状态／结构／序列和Redis字节，随后原relay只能发布可领取项，终态不得再发，错误relay不得确认、失败backoff不能立即重领。缺表／领取列／两唯一键／serial默认值／归属／权限均拒绝且不修复。
 
 目标命令沿原PG／Redis门和DB2／已有容器：`python -u -m pytest tests/test_outbox_schema_lifecycle.py -q -rs --tb=short`。扩大回归包含原outbox enqueue／relay／multistream、真实live outbox、Redis queue、原Run事务及AgentTask HTTP原子提交／独立进程消费测试，不能用队列替身代替真实relay，不能把测试stream发布等同正式领域任务已执行。fixture的原活动领取和backoff固定为本测试300秒以验证保留，不代表性能／失租验收或修改生产租约配置。
+
+§539接入`agent_tasks`组件，原store声明task／attempt／owner／native interrupt／decision receipt／message stage六关系；共享核验的store-owned conflict target在只读事务中以`EXPLAIN (ANALYZE FALSE, FORMAT JSON) INSERT ... ON CONFLICT ... WHERE ... DO NOTHING`委托PostgreSQL原生索引推断，并检查实际arbiter的immediate属性。不得执行该INSERT、消耗sequence、按索引名或手写谓词归一化猜测等价；表达式只允许源码声明，不接受配置／API SQL。该核验适用于有INSERT能力的任务写store，不扩大source-only checkpoint reader权限，不代替完整schema／额外约束等价审计。
+
+原owner绑定检查提取成同一规则：维护初始化保留旧绑定缺owner时的原回填；运行组件在结构核验的同一只读事务内检查，缺owner或binding不一致必须拒绝，不重绑／改epoch／修历史。`tests/test_agent_task_schema_lifecycle.py`以真实随机LOGIN验证完整初始化前后十二张相关业务表摘要及四sequence不变、原领取保留、新提交幂等与owner捕获，六关系缺列／表／唯一键、任务serial、两部分索引缺失／过窄／不可立即仲裁、owner缺失／漂移均拒绝不修复。改名、带空格点号、换键顺序及等价IN谓词索引应通过；维护回填原路径需继续回归。
+
+目标命令沿原PG／Redis门和DB2／已有容器：`python -u -m pytest tests/test_agent_task_schema_lifecycle.py -q -rs --tb=short`。扩大回归包括旧六组件、原AgentTask独立进程与outbox、runtime binding persistence、官方checkpoint／native approval／continuation／result reconstruction及message stages消费者。新专项的直接v2 submit／claim不执行模型、领域Runner或完整结算，不得将它或规划器核验单独称为全main／Worker／P0全契约通过。

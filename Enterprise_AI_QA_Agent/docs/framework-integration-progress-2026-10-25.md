@@ -22877,3 +22877,43 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §537制品五组件已越过＋§538原outbox真实CREATE权限失败 → 原outbox六组件配置／唯一初始化声明、新10项真实PG／Redis、原事务／HTTP／独立进程消费回归、env／quality gate／本记录 → **完整main1红、10红／10绿、消费者219绿，目标及最终全部0skip** → **durable outbox结构与既有relay／领取／backoff的受限运行已验；新提交全main／Worker和其它store、完整schema／权限及完整E4/F仍未完成** → 本轮提交`【feat】支持持久任务发件箱的预初始化运行`，实际ID以Git／交付为准。
 
 下一步由实际提交归档、选择六组件继续原main／Worker，按下一处真实阻塞推进同一机制，不宽授DDL或绕过原Service。全系统A/B/C/D/E/F、MySQL／对象及完整schema权限、实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等原出口仍保留；整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部环境等待另计。
+
+## 539. v4 F／§14.3：AgentTask、owner和审批阶段结构的预初始化运行（2026-11-18）
+
+### 实际起点与架构缺口
+
+上一goal轮§537–538有实际代码、14／10项真实专项、208／219项消费者与两次提交，属于进展。本轮从§538提交`a0524fbee9f94f20cee2a3b5a60c167bb9e025ab`继续，status仅原v3稿和私有证据、无遗留Python，原两共享容器持续running；不启停服务、不升级依赖、不启生产路由／付费调用／外部目标。初始内存约633MiB，继续现有环境串行诊断，不关闭其它应用。
+
+新私有f539_main_probe选择六个已支持组件，从该提交归档真实制品；原main／维护checkpoint／随机LOGIN和UUID本地服务保持。环境沿§538的EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000、隔离Redis DB2及bigdata-major客户端。实际命令`python -u -m pytest .codex-logs/f539_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f539-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f539-main.xml`，双流f539-main.log，实际 **1 failed／99.19秒**。原运行main越过六组件，在PostgresAgentTaskStore._initialize_sync的CREATE TABLE agent_turn_tasks真实权限拒绝；revisiona0524fbee…、archive SHA `35b68819c7e5edbb3a4f82c028f08872eff2b91cb1bc4f057a0f262f34cb5ca8`，原制品与stderr保留，不能称全main通过。
+
+读原AgentTask初始化／submit／claim、runtime owner初始化／注册、native interrupt／decision journal、message stages及同类测试。此处不止DDL：原initialize_runtime_owners还会为旧v2 task回填owner；任务表两个部分唯一索引维护native message／approval单一身份。若仅跳过原初始化，运行模式会漏掉这些事实。因此继续同一共享生命周期，运行只读核验，维护保留回填，不增加审批恢复分支／调度／异常fallback。
+
+参考位置→问题→采用：§533–538共享schema生命周期→需要六关系及数据不变量一起读验→原initialize声明task／attempt／owner／interrupt／decision／message-stage，唯一核验事务增加store-owned verify回调；原initialize_runtime_owners→维护回填与一致性检查耦合→提取同一_check_runtime_bindings规则，create_missing仅维护true，运行false缺失就拒绝、不造owner；PostgreSQL18 EXPLAIN／INSERT索引推断及pg_index→手工解析谓词或按索引名会误拒等价索引→用原生EXPLAIN不执行INSERT推断，再检查真实arbiter immediate属性。predicate只来自源码常量，不接受配置／API SQL。
+
+先以只读事务在当前原任务表执行显式NULL列的EXPLAIN探针，实际返回一个Conflict Arbiter Index，sequence的last_value／is_called前后相等；不执行INSERT／ANALYZE、不新增业务行。该最小规划能力由本机实际PostgreSQL验证，不凭最新版文档升级依赖。后续所有目标测试在UUID专属库／真实LOGIN重复证明不改记录和序列。
+
+### TDD与实现
+
+新增`tests/test_agent_task_schema_lifecycle.py`，复用§531真实随机LOGIN与原UUID数据库／已有task绑定、owner与attempt，授予本次十二张相关业务表的原写入所需DML及四序列USAGE；不授DDL／DELETE，不使用SET ROLE。只清理本测试授权，原fixture核角色OID和零连接后移除。初始环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，命令`python -u -m pytest tests/test_agent_task_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f539-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f539-red.xml`，双流f539-red.log，实际 **22 failed／70.50秒**，21项原DDL权限失败，配置尚不接受agent_tasks；零skip。
+
+先接入同一helper的六关系／完整原读写列、普通唯一键／ON CONFLICT键和task sequence，再定点`-k "native_task_partial or runtime_owner_consistency"`，f539-semantic-red实际 **5 failed／17 deselected／25.52秒**：缺两种部分索引、过窄谓词和owner缺失／漂移都未拒绝。此红测证明“表存在即ready”的不足，不把定点deselect当作完整验收，也不以忽略这些契约取得绿色。
+
+共享关系增加PostgresConflictTarget：在原只读短事务中执行`EXPLAIN (ANALYZE FALSE, FORMAT JSON) INSERT`，显式NULL覆盖声明列以避免默认值求值，原生ON CONFLICT推断负责键顺序／谓词等价。仅42P10无arbiter转成可检索schema不可用原因，其余数据库异常原样传播，不吞权限／SQL错误。AgentTask写store具备INSERT能力；此规划核验不适用于只读source-only reader，不扩大其权限。verify回调在同一只读事务中执行原绑定检查；缺owner明确preinitialized错误，不回填／改epoch；不一致保留原disagree错误。维护默认[]仍原DDL和原回填，RuntimeBinding校验及注册比较共用原规则。
+
+第一轮完整目标f539-target实际 **22 passed／62.71秒**，零skip。再补真实延迟唯一约束边界：去掉原message部分索引，添加DEFERRABLE(session_id,turn_id)，f539-deferred-red定点实际 **1 failed／22 deselected／16.96秒**，EXPLAIN能给出arbiter但执行不能使用该延迟约束，原检查误接受。最小补充查询规划器实际选中索引的pg_index.indimmediate，使用PostgreSQL quote_ident匹配原始／引用索引名，不手写标识符解析。合法等价正例也改为带空格和点号索引名、调换键顺序及IN单值／AND换序，防止名称误拒。
+
+最终同目标命令使用f539-target-final新路径，实际 **23 passed／61.08秒**，零skip／deselect。重复初始化前后十二表OID／结构／原行摘要和四sequence值相等；原已claim记录不变，新Session/v2原提交幂等和owner epoch／attempt捕获可用，再次初始化不重置新claim。六类列／leaf表、六类唯一键、task序列、两部分索引缺失／过窄／延迟、owner缺失／漂移均只读拒绝且不修复；维护账号显式走原initialize仍可回填原缺owner，之后运行读验保持该维护结果不变。不将该owner维护称为message-stage或其它历史材料已修复。
+
+原AgentTask._initialize_sync函数规范化后逐字节相等，原六关系DDL与正常submit／claim／begin／结算／native协议未重写；owner只提取既有一致性循环并分离是否允许原回填。配置Literal／env／quality gate同步七组件，嵌套Settings实际读取通过。四生产文件和新测试compileall、pip check实际通过；ruff／mypy实际不可导入、未安装／未运行。原消息／原生终态断言不改；最小列／键／serial与可推断唯一性不代表完整类型／额外约束／外键／历史codec或全权限审计。
+
+### 扩大回归、证据与交付
+
+显式PG／MYSQL／REDIS门、Redis loopback DB2、FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major，沿用QA_FRAMEWORK_WORKER_DIAGNOSTICS=1。实际32文件命令：`python -u -m pytest tests/test_agent_task_schema_lifecycle.py tests/test_outbox_schema_lifecycle.py tests/test_api_credential_schema_lifecycle.py tests/test_session_schema_lifecycle.py tests/test_business_environment_schema_lifecycle.py tests/test_project_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_postgres_task_outbox.py tests/test_postgres_task_outbox_relay.py tests/test_postgres_task_outbox_multistream.py tests/test_live_task_outbox.py tests/test_test_run_outbox_transaction.py tests/test_redis_task_queue.py tests/test_agent_task_dispatch.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_lifespan_resource_cleanup.py tests/test_runtime_binding_contract.py tests/test_runtime_binding_persistence.py tests/test_framework_checkpoint_fencing.py tests/test_framework_checkpoint_initialization.py tests/test_framework_approval_receipts.py tests/test_framework_approval_continuation.py tests/test_framework_approval_runtime.py tests/test_framework_approval_result_reconstruction.py tests/test_framework_approval_submission.py tests/test_framework_approval_http.py tests/test_framework_message_stages.py -q -rs --tb=short --basetemp=.codex-logs/f539-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f539-consumers.xml`，双流f539-consumers.log，实际 **473 passed／674.72秒（11分14秒）**，零failure／error／skip，无deselect或pytest warning。
+
+原维护模式的旧v2缺owner回填、绑定原持久化／claim、outbox与Run原子事务、HTTP提交／resume／approval独立进程和强杀pending、官方checkpoint同连接fence／Delta及native interrupt／decision／continuation／原结果重建、原message-stage消费者均在当前源码下实际通过。保留全部原消息／工具／原生材料／应用结果断言，未忽略messages、skip必跑项或以另一条恢复链取代。官方框架和真实PG／Redis及部分独立进程是真实，模型／业务Runtime／部分故障仍为原本地替身；本组不证明真实供应商、正式领域Runner、全部模式或新配置下全main／Worker、完整E4/F已经通过。
+
+私有`python -c "import runpy;runpy.run_path('.codex-logs/f539-readback.py')"`实际exit0，七组JUnit、必跑原维护／绑定／checkpoint／独立进程节点、新等价索引正例、实际制品首失败及当前规范化源码摘要保存f539-readback.json。两临时角色前缀剩余0，无测试Python残留，原两共享Docker持续running；收尾内存约1017MiB。原根锁SHA c7b7b958…、原v3稿SHA8a43e941…保持；历史只追加，status／diff／精确暂存八文件，不含原v3／私有证据，不push／PR。
+
+映射：v4 F／§14.3 → §538制品六组件已越过＋§539 AgentTask真实CREATE权限拒绝 → 原store六关系／partial conflict／serial声明、同一只读verify回调和原owner检查规则、23项真实LOGIN、32文件旧消费者、配置／env／quality gate／本记录 → **完整main1红、22红、语义5红／17deselect、首目标22绿、延迟约束1红／22deselect、最终23绿／473消费方绿，目标和最终全量均0skip** → **AgentTask结构／原绑定校验及维护回填分离已验；新制品全main／Worker、其余store和完整E4/F仍未完成** → 本轮提交`【feat】分离任务初始化并校验原生唯一性与绑定`，实际ID以Git／交付为准。
+
+下一步从实际提交新制品选择七组件继续原main／Worker，查证下一处真实阻塞后沿同一机制推进；不宽授DDL、不跳过业务Service或拷贝恢复分支。保持完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口；整体goal active，粗估仍 **4–8周有效开发／验收**，外部环境等待另计。
