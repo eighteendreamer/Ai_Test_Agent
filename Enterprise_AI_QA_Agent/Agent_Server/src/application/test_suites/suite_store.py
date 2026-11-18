@@ -6,6 +6,7 @@ from typing import Protocol
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.suite_management import TestSuiteBundle, TestSuiteItemRecord, TestSuiteRecord
 
 
@@ -102,7 +103,13 @@ class PostgresTestSuiteStore:
         return self._settings.database.postgres_test_suite_item_table
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(initialize_postgres_component, self._settings, "test_suites", (
+            PostgresSchemaRelation(self._suite_table, ("id", "project_id", "status", "updated_at", "record"),
+                unique_keys=(("id",),)),
+            PostgresSchemaRelation(self._item_table,
+                ("id", "suite_id", "case_id", "case_version_id", "position", "record"),
+                unique_keys=(("id",), ("suite_id", "case_id", "case_version_id"), ("suite_id", "position"))),
+        ), self._initialize_sync)
 
     async def create(
         self,

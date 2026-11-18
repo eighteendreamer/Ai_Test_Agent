@@ -23722,3 +23722,43 @@ Config／store／新测试compileall、Agent pip check通过；原groups闭包AS
 映射：v4 F／§14.3 → §561二十八组件已越过＋§562生成组真实DDL失败 → 原groups／task／retries三个步骤／三关系声明、二十九组件配置、新真实LOGIN十七项、原普通／增量／API／覆盖／任务池消费及五生产节点／真实formats、env／质量门／本记录 → **main1红；17目标红／17绿；113消费绿／5生产绿，最终0skip** → **生成三表最小结构与上述原真实本地消费已验；§561旧无协议失败、完整新制品main／Worker、其它schema／MySQL／对象权限、built-App／真实供应商／正式Runner／E4/F未完成** → 六相关文件status／diff及精确提交`【feat】支持生成组与重试谱系的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
 
 下一步从真实新提交归档到全新f563目录，二十九组件继续原SDK完整main／Worker，按下一实际失败推进。全系统A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、§561旧协议待审批动作、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、ANN维护窗口／容量及MCP投影差异均保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
+
+## 563. v4 F／§14.3：固定测试套件目录和显式版本条目的预初始化运行（2026-11-19）
+
+### 二十九组件制品首失败与原入口核验
+
+§562实际提交`422335d26246175d2ec851e2ed9b0646710a505e`，§561旧无协议待审批动作新增HTTP1及HEAD同失败完整保留。新f563目录从该HEAD归档，原SDK完整main先原维护初始化，再沿随机DML LOGIN／无checkpoint DELETE启动；EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、Redis DB2／RustFS127.0.0.1:9000／bigdata-major。命令`python -u -m pytest .codex-logs/f563_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f563-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f563-main.xml`，双流同名log，实际 **1 failed／73.33秒**；原二十九组件越过，PostgresTestSuiteStore._initialize_sync创建agent_test_suites被public schema权限拒绝。原role-main-outcome／stderr／JUnit保留，archive SHA `157efc74b95ed7aaac4f1e3ef2dedc9ee2a7edfa19af231a685203993b4d6d62`，未重复执行该失败。
+
+先读原suite store／service／DTO、原正式case启用与版本冻结、计划创建suite＋run＋items＋Outbox同事务、run依赖／修订／regression及原生产CLI调用链。参考位置→问题→采用：本项目PostgresTestCaseStore.initialize和共享postgres_schema_lifecycle→原套件运行初始化仍要求维护权限→只将PostgresTestSuiteStore唯一initialize接原共享只读核验；原_initialize_sync及create／insert_in_cursor／读取／replace、内存实现和Protocol不变。目录五列／id，条目六列／id、(suite_id,case_id,case_version_id)、(suite_id,position)，显式test_suites Literal使总组件三十；env／quality gate同步，不新增调度／恢复路径、不升级依赖。最小结构不表示所有列类型／默认值／外键／codec和部署权限已验。
+
+本地`项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html`关于轨迹、幂等和系统级重复执行→单看终态不足以证明运行安全→保留原实际审批／HTTP效果计数和终态重投断言，不以结果passed替代副作用／调用次数；本轮只复用原测试机制和原初始化架构，不移植其它项目版本行为。
+
+### TDD与真实受限LOGIN
+
+新增`tests/test_suite_schema_lifecycle.py`，复用原case_login／captured_draft／真实随机库和受限LOGIN；两个原case v1经原store提交评审再启用，创建active／archived套件，随后启用其中case v2。草稿payload来自§551同一已存真实失败样本十二steps，最小project仅作为外键；没有模型请求、对象上传或目标HTTP，store原始写入不冒称Service已验证启用版本，正式冻结校验由原消费者另验。
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，命令`python -u -m pytest tests/test_suite_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f563-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f563-red.xml`，双流同名log，实际 **13 failed／44.21秒**：12项原DDL权限拒绝、1项配置Literal拒绝，无fixture装配错误／skip／deselect。最小修复后新f563-target路径同命令，实际 **13 passed／41.40秒**，failure／error／skip0，无deselect／warning、exit0。
+
+目标验证五关系OID／结构／全行保持、原两套件仍指向原v1且反向条目顺序不变，v2不回填历史；原get／分页／项目filter／count、新套件写入和归档可用。重复position使目录＋全部条目同事务回滚；缺两表／record／project_id／case_version_id、主键及两业务唯一键，只读拒绝、不创建或修复。原_initialize_sync／其它方法与原内存store／Protocol AST保持；私有f563-ast-readback保存main／红绿JUnit及方法核验。compileall和Agent环境pip check通过。配置读回首次直接DatabaseConfig验证遗漏必填redis_url，属于探针装配错误；改从原get_settings环境读取，三十组件实际通过。ruff／mypy未安装／运行，不擅自安装。
+
+### 原计划／运行跨层消费者
+
+十三文件显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_PLAN_RUN_CREATION=1 RUN_LIVE_RUN_DEPENDENCIES=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。私有f563-consumers-run保存文件清单、命令和完整双流。
+
+实际命令`python -u -m pytest tests/test_suite_schema_lifecycle.py tests/test_test_suite_version_freeze.py tests/test_case_plan_run_creation.py tests/test_run_item_dependencies.py tests/test_test_run_lifecycle.py tests/test_test_run_regression.py tests/test_test_run_outbox_transaction.py tests/test_test_run_postgres_claim.py tests/test_test_run_listing_order.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f563-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f563-consumers.xml`，实际 **164 passed／177.92秒**，failure／error／skip0，无deselect／pytest warning、exit0。中途commentary曾估算167项，准确终态以JUnit的164为准。
+
+原正式启用版本／跨项目拒绝／批量读取、计划launch／固定版本不被新启用替换、suite＋run＋items＋Outbox回滚／提交回执丢失、运行修订历史／独立进程强杀／真实锁并发、Redis defer／XAUTOCLAIM、原依赖领取／结果阻塞／终态不重领、生命周期／回归／分页及共享schema／权限／lifespan均实际包含。内存替身、真实数据库／对象和独立进程分开；该组未包含§561旧协议失败，不以本组绿色关闭它。主机可用内存曾约0.57GiB，未关闭用户应用、改变原租约／超时或放宽断言。
+
+原生产CLI三个参数正在另行验证；本节此处不提前计通过。三十组件完整新制品main／部署Worker、其它schema／MySQL／对象权限及完整E4/F仍未完成，goal active。
+
+### 原生产API／独立CLI三个场景与精确提交出口
+
+在消费者终态后串行执行原`tests/test_execution_worker_cli.py`全模块，完整保留complete／budget-exhausted／receipt-correction三个原参数。环境`RUN_LIVE_EXECUTION_CLI_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major QA_APPROVAL_MODEL_BUDGET_CLI_DIR=<Agent_Server绝对路径>/.codex-logs/f563-production-evidence`；沿原UUID数据库／MySQL配置表／Redis队列／对象fixture，不新启容器、不删除既存文档流。
+
+命令`python -u -m pytest tests/test_execution_worker_cli.py -q -rs --tb=short --basetemp=.codex-logs/f563-production -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f563-production.xml`，双流同名log，实际 **3 passed／233.46秒**，failure／error／skip0，无deselect／pytest warning、exit0。原完整API lifespan创建正式项目／启用case／冻结计划及套件／run，独立原CLI领取，审批前无目标效果，API重启后审批和确认create保留，终态原结果读取和重投不重执。三个场景原根预算8／3／8，重启默认18／13／18不替换；正式status为passed／error／passed，预算error是原期望语义。原本地模型HTTP总数5／4／6，业务POST／GET／DELETE各1，业务剩余记录0；终态重投新增模型／目标HTTP均0。回执纠正原timeout60／max_retries0和请求响应对象读回通过。不调用真实供应商或外部业务目标，不冒称正式领域Runner质量验收。
+
+私有f563-production-fixed-readback保留DB2八个既有文档领域固定键type／DUMP SHA前后相等，不删原流。原UUID资源由原fixture清理。实际`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f563-readback.py')"`exit0，核五组JUnit、七必跑事务／冻结／回执节点及原before_commit／after_commit两个独立进程强杀节点、三生产原JSON和固定流；原31个方法AST保持，只有PG initialize变化，三十组件环境读回通过，两临时角色前缀均0，原锁c7b7b958…／v3稿8a43e941…保持。§561未解决红色被显式读取并保留；该readback成功不表示旧协议缺口修复。全局配置引用核对、compileall／pip check通过，ruff／mypy未安装／运行，原稿和私有证据不暂存。
+
+映射：v4 F／§14.3 → §562二十九组件已越过＋§563套件真实DDL失败 → 原PG唯一initialize／两关系声明、三十组件配置、新真实LOGIN十三项、原计划／运行／冻结／领取消费者与三生产CLI参数、env／质量门／本记录 → **main1红；13目标红／13绿；164消费者绿／3生产绿，最终0skip** → **套件最小结构与上述原本地链路已验；§561旧协议失败、三十组件完整新制品main／Worker、其它schema／MySQL／对象权限、built-App／真实供应商／正式Runner／E4/F未完成** → 六相关文件status／diff及精确暂存后提交`【feat】支持冻结测试套件的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
+
+下一步从真实新提交归档到全新f564目录，三十组件继续原SDK完整main／Worker，按下一实际失败推进。完整A/B/C/D/E/F及前节列明的未完成出口继续保留，goal active；整体粗估仍 **4–8周有效开发／验收**，外部环境和授权等待另计。

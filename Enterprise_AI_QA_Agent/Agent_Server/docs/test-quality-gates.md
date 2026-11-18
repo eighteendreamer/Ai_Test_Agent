@@ -1033,3 +1033,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 `tests/test_generation_schema_lifecycle.py`复用原普通Markdown解析、document_segments／fixed_generation_snapshot工厂、原group／invocation／response／commit_module／submit_retry及case版本构建，真实受限LOGIN核对十三关系。保留四状态、固定scope／module／response／草稿receipt／父子retry、ABA owner和deadline，已存响应恢复和saved_response重试实际提交草稿但不发送模型；group＋task＋Outbox及draft＋terminal约束拒绝均原子回滚，缺三表／必需列／主键／业务键只读拒绝不修复。authoring／scope／响应URI为明确metadata fixture，草稿来自已存真实失败样本构建，不冒称模型质量或对象上传。
 
 沿PG／Redis门运行`python -u -m pytest tests/test_generation_schema_lifecycle.py -q -rs --tb=short`，扩大原普通分段／流式固定请求、增量生成／任务／覆盖确认与task pool、共享schema／日志／权限／lifespan。原普通生产生成两个streaming参数和增量三格式生产节点须显式本地门／固定流隔离，真实API／CLI／对象／loopback供应商与metadata专项分开；真实供应商／正式Runner／完整受限main／Worker和§561旧无动作协议失败继续保留。
+
+§563以`test_suites`接入原PostgresTestSuiteStore唯一initialize，目录五列／id、条目六列／id及(suite_id,case_id,case_version_id)、(suite_id,position)键沿共享生命周期核验，原_initialize_sync及create／insert_in_cursor／读取／replace不变。`tests/test_suite_schema_lifecycle.py`复用真实受限LOGIN／原case store及真实失败样本payload，先启用固定用例版本、创建套件后再启用新版本，验证初始化保持五关系物理事实、旧套件仍引用旧版本／原顺序、归档／分页／项目过滤及新套件写入；重复position使目录和全部条目同事务回滚，缺两表／必需列／主键／两业务键只读拒绝不修复。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_suite_schema_lifecycle.py -q -rs --tb=short`，扩大原套件版本冻结、计划创建套件／run同事务、run修订／回归／领取以及共享schema／日志／权限／lifespan；独立原CLI生产运行另以显式本地门验证，不以store原始写入代表Service已核正式启用版本。最小project fixture仅为外键，本地受控模型／业务HTTP与真实供应商／正式Runner、默认维护启动与全组件受限main／Worker分开；§561旧协议红色出口继续保留。
