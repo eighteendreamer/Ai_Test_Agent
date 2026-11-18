@@ -14,6 +14,7 @@ import re
 from uuid import uuid4
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.runtime.store import ContinuationLeaseLostError
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,14 @@ class PostgresDocumentTaskStore(ABC):
     def tables(self):
         return [self._tasks]
 
+    def _schema_relations(self):
+        return (PostgresSchemaRelation(self._tasks,
+            ("id", "project_id", "document_id", "version_id", "creation_key", "request_hash", "seed",
+                "status", "phase", "message", "attempt_no", "attempt_id", "worker_id", "lease_token",
+                "lease_expires_at", "deadline_at", "checkpoint", "snapshot_id", "error_code", "failure_artifact",
+                "created_at", "updated_at", "completed_at", *self._extra_input_columns),
+            unique_keys=(("id",), ("project_id", "document_id", "creation_key"))),)
+
     async def initialize(self):
         phases = ",".join(f"'{phase}'" for phase in ("queued", self._working_phase, *self._additional_phases, "result_saved", "finished"))
         def create():
@@ -82,7 +91,8 @@ class PostgresDocumentTaskStore(ABC):
                     UNIQUE(project_id,document_id,creation_key))""")
                 cur.execute(f"CREATE INDEX IF NOT EXISTS idx_{self._tasks}_document ON {self._tasks}(project_id,document_id,created_at DESC)")
                 self._initialize_results(cur)
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(initialize_postgres_component, self._settings,
+            "document_" + self._table_suffix, self._schema_relations(), create)
 
     @staticmethod
     def request_hash(payload):
@@ -249,6 +259,11 @@ class PostgresDocumentOperationStore(PostgresDocumentTaskStore):
     @property
     def tables(self):
         return [self._snapshots, self._tasks]
+
+    def _schema_relations(self):
+        return (*super()._schema_relations(), PostgresSchemaRelation(self._snapshots,
+            ("id", "task_id", "project_id", "document_id", "version_id", "record", "created_at"),
+            unique_keys=(("id",), ("task_id",))))
 
     def _claim_values(self, row):
         return {"snapshot": self._snapshot_type.model_validate(row["checkpoint"]) if row["checkpoint"] else None}

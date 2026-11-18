@@ -1001,3 +1001,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §556接入`planning_tasks`组件，原PostgresPlanningTaskStore唯一initialize声明二十一列及id／(project_id,creation_key)业务唯一键，默认维护DDL不变；运行核验不得改seed／checkpoint／attempts或重置deadline、重新领取终态。`tests/test_planning_task_schema_lifecycle.py`用原seed准备方法和原受控计划样本，经真实受限LOGIN核对queued／running响应／completed／failed四状态与四表OID／结构／全行；原ABA attempt迟到heartbeat／checkpoint／finish拒绝，恢复保留原deadline／响应／seed，终态不可重领。任务插入遭Outbox约束拒绝、计划插入遭task终态约束拒绝均须原事务回滚，且新运行提交与同请求重放继续原规则。
 
 沿PG／Redis门与DB2运行`python -u -m pytest tests/test_planning_task_schema_lifecycle.py -q -rs --tb=short`；扩大原planning tasks／stages／effect task receipts、regression／run revision和独立CLI kill、Outbox及共享核验／日志／权限／lifespan。显式对应本地live门，独立进程沿`QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2`使用现有服务，不因旧skip说明中提及容器便新启容器。专项project仅支撑外键／status行锁，响应取原受控样本，不冒称真实模型或正式领域Runner；原独立进程／loopback HTTP／MySQL／PG／RustFS证据与受控替身分开，完整main／Worker和全schema权限出口保留。
+
+§557在既有PostgresDocumentTaskStore增加task关系声明、PostgresDocumentOperationStore补原snapshot关系，并复用唯一initialize闭包及共享生命周期；仅开放`document_parse`组件。解析task二十三列及id／(project_id,document_id,creation_key)唯一键，snapshot七列及id／task_id唯一键；各领域校验／阶段／恢复不复制。其它继承方未选择新组件时仍原自动维护，比较／影响／增量生成的受限配置尚待各自接入，不能据共享接线宣称已验。
+
+`tests/test_document_parse_schema_lifecycle.py`用原Markdown解析器生成结果、真实受限LOGIN和UUID专属八关系，比较原件／版本／Outbox／task／snapshot物理事实，覆盖四状态与原失败元数据、已保存结果／deadline／ABA owner、旧任务迟到不能替换较新提交的快照，两处原子回滚、缺两表／列／主键／scope键只读拒绝。专项URI仅为受控metadata，未上传对象；project表只支撑外键／status锁，完整对象读取和原子结果不能据此冒称真实对象端到端。
+
+沿PG／Redis门与DB2执行`python -u -m pytest tests/test_document_parse_schema_lifecycle.py -q -rs --tb=short`；扩大原parser／process／config／parse tasks／catalog以及difference／impact／generation继承消费方、共享核验／权限／日志／lifespan。原实际文件证据测试显式给本轮独立`QA_DOCUMENT_PARSER_EVIDENCE_DIR`，原production解析模块另显式`RUN_LIVE_DOCUMENT_PARSE_PRODUCTION=1`和QA_ISOLATED_RUNTIME_REDIS_URL、本地PG／MYSQL／RustFS门，覆盖docx／md／pdf、独立CLI／API重启及终态重放。原真实本地介质与metadata专项／受控模型分开，完整受限main／Worker和全schema权限出口保留。
