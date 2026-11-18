@@ -23353,3 +23353,35 @@ archive SHA `1589ca08e00d31f1673f91de637c49c62826017d0cb8c7727d00bde01355b3cc`�
 映射：v4 F／§14.3 → §551十九组件已越过＋§552原件目录真实DDL失败 → 原PG唯一initialize／二十组件配置、新真实LOGIN十二项、原Excel／对象／进程／版本消费者、env／质量门／本记录 → **main1红、12目标红／12绿、101消费方绿，最终0skip** → **导入最小结构维护／运行与上述原子草稿消费已验；新制品完整main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持用例导入目录的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步由真实新提交归档到新编号目录，选择二十组件继续原完整main／Worker，按下个真实失败推进。全系统完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、§551两项真实模型、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空与原MCP mutation／读取差异出口均保留；goal active，整体粗估 **4–8周有效开发／验收**，外部等待另计。
+
+## 553. v4 F／§14.3：正式用例向量源与原启用版本读取的预初始化运行（2026-11-19）
+
+### 新制品首失败与边界
+
+上一轮§548–552五个实际代码提交和验证属于进展；本轮从§552提交`5f0f387908f1e03217a03a26417077611b2b32a8`续接，status仅原v3稿与私有证据、无本Agent测试Python，两共享Docker仍running。新f553_main_probe／目录先检查不存在，原HEAD归档、二十组件运行原SDK完整main；沿原维护main／checkpoint准备及UUID库／随机DML LOGIN，EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000／Redis DB2／bigdata-major保持。
+
+命令`python -u -m pytest .codex-logs/f553_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f553-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f553-main.xml`，双流同名log，实际 **1 failed／71.13秒**。archive SHA `198f1a483e3f5d75926c7a3d93df547babb2ade122ef8398a756b6a417fe8b10`，二十组件已越过，下一处PostgresTestCaseEmbeddingStore._initialize_sync创建agent_test_case_embeddings被public schema权限拒绝。原JUnit／stderr／outcome保留。
+
+读取原store全方法、原ANN独立事务／首次创建锁、application proof、原CaseService／retention和4096管线。参考位置→问题→采用：§533–552共享生命周期→运行仍建向量源→唯一initialize声明十七列及(case_version_id,embedding_version) immediate conflict键，维护DDL保留；原检索JOIN原case／version并限制active＋content_hash→表结构通过不能代替源读取保持→真实受限LOGIN保存完整4096维／2维、两项目及v1启用／v2草稿，再比较索引物理身份和原过滤。原写入首次ANN仍会执行DDL，**本节只证明初始化和已有向量读取，受限运行写入待下一子步查证，不能称该边界已完成**。
+
+### TDD与最小实现
+
+新增`tests/test_case_vector_schema_lifecycle.py`，复用原UUID库／随机LOGIN和retention十二步原版本／hash；四表为原fixture专属project引用／正式目录／版本／向量，项目引用表不代替正式ProjectService。原维护upsert准备4096维binary_quantize索引、2维vector索引及完整向量，运行仅本fixture DML、无schema CREATE／DELETE；专项向量受控、不调用供应商／Redis。
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_case_vector_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f553-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f553-red.xml`，双流同名log，实际 **8 failed／31.93秒**：7项DDL权限拒绝、1项Literal拒绝，无装配错误／skip／deselect。
+
+生产仅case_vectors Literal与原唯一initialize共享声明，env／quality gate同步二十一组件；原_initialize_sync AST SHA `0b64b38ea2da71aa4009761e90f0eb745a2317b14614dbab54f93d2ffe4220e9`和其余27方法AST与HEAD相等，原Write／Hit／VectorRecord类AST相等。默认[]原DDL保持，不改原索引／查询／应用证明。实际Settings环境读取二十一组件通过。
+
+同目标命令新f553-target目录，实际 **8 passed／27.13秒**，failure／error／skip0、无deselect。反复初始化保持四表及原索引OID／relfilenode／结构／全行，导出完整4096数值，项目检索只得本项目active v1且v2草稿不进候选；沿原review启用v2后2维可导出、旧v1不再检索／导出，向量源未被初始化修改。缺表／embedding／content_hash／embedding_dimension／复合键／deferred键均只读拒绝不修复；最小列／键不是完整向量类型／约束／历史codec或权限审计。
+
+### 原应用证明／索引并发与4096真实介质管线
+
+扩大八文件，显式PG／MYSQL／REDIS门、DB0与原UUID前缀、bigdata-major。命令`python -u -m pytest tests/test_case_vector_schema_lifecycle.py tests/test_test_case_embedding_pipeline.py tests/test_case_embedding_application.py tests/test_case_embedding_index_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f553-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f553-consumers.xml`，双流同名log，实际 **85 passed／199.57秒**，failure／error／skip0、无deselect／pytest warning、exit0。
+
+原application proof独立进程强杀response_saved／sql_before_proof／committed三窗口、不同store首次ANN的commit／rollback并发锁及原索引不污染重试节点实际包含。另显式`RUN_LIVE_TEST_CASE_EMBEDDING_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/0`，命令`python -u -m pytest tests/test_live_test_case_embedding_pipeline.py -q -rs --tb=short --basetemp=.codex-logs/f553-pipeline-db0 -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f553-pipeline-db0.xml`，双流同名log，实际 **1 passed／5.44秒**，failure／error／skip0、无deselect／pytest warning、exit0。PG 4096维binary_quantize／原查询及RedisSearch重建激活真实，query embedding为原AsyncMock、向量为受控输入；不是实际供应商。原管线仍维护账号，不能冒称新受限LOGIN可写ANN或完整main／Worker通过。
+
+两生产文件及新测试compileall、Agent pip check通过；ruff／mypy仍未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f553-readback.py')"`exit0，核对五组JUnit、7DDL／1配置红测、原强杀及索引并发必跑节点、原制品首失败、27方法／DDL／DTO保持、配置及源码摘要。两临时角色前缀剩余0、本Agent环境无测试Python残留，末次可用内存约1817MiB；原v3稿／私有证据不暂存。
+
+映射：v4 F／§14.3 → §552二十组件已越过＋§553用例向量真实DDL失败 → 原PG唯一initialize／二十一组件配置、新真实LOGIN八项、原应用证明／ANN／4096消费、env／质量门／本记录 → **main1红、8目标红／8绿、85消费方绿／1真实管线绿，最终0skip** → **已有向量初始化与读取已验；首次ANN受限写入、最新制品全main／Worker、其它store／完整schema权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持用例向量源的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
+
+下一步优先以真实受限LOGIN复现原ANN首次写入DDL，再复用原独立事务／锁与共享维护边界修复，随后回到新提交完整main。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、§551两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。

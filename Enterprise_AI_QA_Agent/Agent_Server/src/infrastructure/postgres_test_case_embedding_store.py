@@ -14,6 +14,7 @@ from typing import Any
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.case_management import TestCaseRecord, TestCaseVersionRecord
 from src.infrastructure.postgres_case_embedding_application import PostgresCaseEmbeddingApplication
 from src.runtime.postgres_embedding_job_store import PostgresEmbeddingJobStore
@@ -88,7 +89,15 @@ class PostgresTestCaseEmbeddingStore:
         self._application = PostgresCaseEmbeddingApplication(settings)
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "case_vectors",
+            (PostgresSchemaRelation(self._table,
+                ("case_version_id", "embedding_version", "case_id", "project_id", "content", "content_hash",
+                    "embedding_model_key", "embedding_provider", "embedding_model_id", "embedding_dimension",
+                    "distance_metric", "normalized", "environment", "mode_key", "embedding", "created_at", "updated_at"),
+                conflict_keys=(("case_version_id", "embedding_version"),),
+            ),), self._initialize_sync,
+        )
 
     async def reconcile_application(self, task_id):
         def read():
