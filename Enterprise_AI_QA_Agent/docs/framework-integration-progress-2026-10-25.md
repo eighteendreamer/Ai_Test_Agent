@@ -23451,3 +23451,35 @@ archive SHA `2c021b7c8084357bde26eb91d400be88ebd104352a45e6e74d8f70d1de94924b`�
 映射：v4 F／§14.3 → §554二十一组件已越过＋§555计划目录真实DDL失败 → 原PG唯一initialize／二十二组件配置、新真实LOGIN八项、原任务／运行／独立进程消费者、env／质量门／本记录 → **main1红、8目标红／8绿、120消费方绿／1真实模型skip** → **不可变计划最小结构维护／运行及上述本地消费已验；真实模型节点、新制品完整main／Worker、其它store／全schema权限／E4/F仍未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持冻结用例计划的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
 
 下一步从真实新提交归档到新f556目录，二十二组件继续原完整main／Worker，按下一真实失败推进。全系统A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、索引维护窗口／容量及MCP投影差异均保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
+
+## 556. v4 F／§14.3：规划任务账本、原检查点与两处原子事务的预初始化运行（2026-11-19）
+
+### 续接事实与范围
+
+上一轮§553–555三个代码提交及新制品首失败属于实际进展，本轮核对HEAD为`a0cb8f4a1515b37a70cef5003a91a076cbd65d7c`，status仅原v3稿／私有证据，无本Agent测试Python，两共享Docker持续running。原f556_main_probe已终态，不重跑；从该HEAD归档，二十二组件原SDK完整main沿原维护main／checkpoint准备、UUID库／随机DML LOGIN运行。环境为EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000／Redis DB2／bigdata-major。
+
+实际命令`python -u -m pytest .codex-logs/f556_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f556-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f556-main.xml`，双流同名log，实际 **1 failed／69.45秒**。archive SHA `904e67c10512fd816ac62480195b33bb96e992632d58275d7fc9da8fff9197e1`，二十二组件已越过，下一处PostgresPlanningTaskStore._initialize创建agent_case_planning_tasks被public schema权限拒绝；原JUnit／stderr／role-main-outcome和f556-main-readback保留，完整main未通过。
+
+先读原store全方法、PlanningTaskSeed／Checkpoint／claim DTO、CasePlanningTaskService／Handler及原任务／阶段／回归／运行修订消费者。参考位置→问题→采用：§533–555共享schema生命周期→运行仍创建任务账本→原唯一initialize声明二十一列和id／(project_id,creation_key)业务唯一键，原维护DDL保留；原同连接任务＋Outbox、plan＋terminal及原_lock_owned→只核表不能证明响应／attempt不被重置→真实受限LOGIN经原API形成四状态和响应检查点、保留deadline／ABA owner，制造两处真实约束失败验证原事务回滚。未增加调度／恢复分支，未修改原领取、checkpoint验证或finalize_run_revision。
+
+### TDD与最小实现
+
+新增`tests/test_planning_task_schema_lifecycle.py`，复用原UUID恢复库／随机真实LOGIN和§555专属计划／project引用表，再创建专属task／Outbox；project加原行锁所需status，仅本fixture SELECT／UPDATE(status)，Outbox授原sequence USAGE、四表所需DML，无schema CREATE／DELETE。project表只为外键／status锁，非正式ProjectService。seed由原prepare_task和原SubmissionModel配置准备，响应／计划来自原受控规划样本；没有新模型调用或Redis发布，不冒称真实供应商。
+
+沿`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，命令`python -u -m pytest tests/test_planning_task_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f556-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f556-red.xml`，双流同名log，实际 **11 failed／2 passed／42.82秒**：10项DDL权限拒绝、1项Literal拒绝；原两处原子回滚在修复前已通过，不能称13项全红。无装配错误／skip／deselect。
+
+生产仅Literal增加planning_tasks、原initialize接共享二十一列／两业务键，env／quality gate同步二十三组件。原_initialize AST SHA `401c7f3214a767420e63a8525f5ca28f40126af16658a19436320f1266d36712`及其它20方法AST与HEAD逐项相等，默认[]原DDL保持；原finish中的plan id conflict由case_plans组件核验，本任务表本身没有ON CONFLICT，不额外强加immediate语义。实际Settings环境读取二十三组件通过。
+
+同目标命令新f556-target目录，实际 **13 passed／39.63秒**，failure／error／skip0、无deselect。原queued／running响应／completed／failed及四表OID／结构／全行保持；原seed、response_text、pending_decision、evidence、rounds与attempt历史不被初始化改动。主动过期本fixture旧claim后同名worker获得新attempt／token，deadline及原checkpoint保持；旧claim heartbeat／save_checkpoint／finish均拒绝，新claim可提交原plan＋terminal，终态不可重领，同request重放不建新task，新key沿原事务入队。Outbox约束拒绝任务插入与task终态约束拒绝plan写入两处均完整回滚，前者不冒称serial序列号可回滚。缺表／seed／checkpoint／attempts／lease_token／deadline_at／plan_id／id键／scope键只读拒绝不修复。最小列／键核验不代表全部类型／默认值／外键／codec或全权限审计。
+
+### 跨层阶段、回归与独立CLI恢复
+
+扩大十三文件，显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_CASE_PLANNING_TASKS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_PLAN_RUN_CREATION=1 RUN_LIVE_REGRESSION_PLANNING=1 RUN_LIVE_RUN_REVISION_PLANNING=1 RUN_LIVE_RUN_DEPENDENCIES=1 RUN_LIVE_RUN_REVISION_PROCESS=1 RUN_LIVE_EXECUTION_CLI_TESTS=1 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_planning_task_schema_lifecycle.py tests/test_case_planning_tasks.py tests/test_case_planning_stages.py tests/test_planning_effect_tasks_live.py tests/test_regression_planning_tasks.py tests/test_run_revision_planning.py tests/test_run_revision_coordination_research.py tests/test_run_revision_planning_process_live.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_postgres_task_outbox.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f556-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f556-consumers.xml`，双流同名log，实际 **126 passed／389.79秒（6分29秒）**，failure／error／skip0、无deselect／pytest warning、exit0。
+
+原checkpoint真实原件／旧attempt fencing、阶段固定输入／回合预算、分任务独立回执ACK丢失、回归固定失败来源、运行修订终态重投before_apply／after_apply及独立生产CLI强杀before_apply／after_apply均实际包含。独立进程沿显式现有Redis使用本地服务，无新容器；旧skip说明提到临时Redis容器不当作实际行为。PG／MySQL／RustFS／Redis和独立API／CLI进程真实，模型只用原loopback HTTP或受控SequenceModel，领域Runner仍部分受控；不是全部新受限配置下部署Worker、真实供应商或全系统E4/F验收。
+
+两生产文件及新测试compileall、Agent pip check通过，ruff／mypy仍未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f556-readback.py')"`exit0，回读四组JUnit、10DDL／1配置红与2基线绿、九个必跑新／原事务／两个终态窗口／两个CLI强杀节点、原制品首失败、原20方法／DDL保持和配置／源码摘要。两临时角色前缀剩余0、本Agent环境无测试Python残留；其它项目服务未动、两共享Docker持续running，末次可用内存约1407MiB。原v3／私有证据不暂存，历史仅追加。
+
+映射：v4 F／§14.3 → §555二十二组件已越过＋§556任务账本真实DDL失败 → 原PG单一初始化／二十三组件配置、新真实LOGIN十三项、原阶段／回归／运行修订／独立CLI消费、env／质量门／本记录 → **main1红；11目标红／2原回滚绿，修复后13绿；126消费者绿，最终0skip** → **规划任务最小结构维护／运行及上述事务消费已验；新制品全main／Worker、其它store／全schema权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持规划任务账本的预初始化运行`，实际ID以Git／交付为准，不含v3稿／私有证据、不push／PR。
+
+下一步从真实新提交归档到新f557目录，二十三组件继续原SDK完整main／Worker；若失败落在文档操作，共享PostgresDocumentTaskStore／OperationStore是已有统一入口，按事实复用，不能复制各领域恢复分支。全系统A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、索引维护窗口／容量及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。

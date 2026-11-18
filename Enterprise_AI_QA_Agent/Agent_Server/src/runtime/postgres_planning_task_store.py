@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from src.application.test_cases.planning_sources import json_text
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.run_revision_planning import RunRevisionPlanningOutcome
@@ -43,7 +44,14 @@ class PostgresPlanningTaskStore:
                 raise ValueError("Invalid planning task table identifier")
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "planning_tasks",
+            (PostgresSchemaRelation(self._table,
+                ("id", "project_id", "creation_key", "request_hash", "seed", "checkpoint", "status", "phase",
+                    "message", "attempt_no", "attempts", "attempt_id", "lease_token", "worker_id",
+                    "lease_expires_at", "plan_id", "created_at", "updated_at", "started_at", "deadline_at", "completed_at"),
+                unique_keys=(("id",), ("project_id", "creation_key"))),), self._initialize,
+        )
 
     def _initialize(self) -> None:
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
