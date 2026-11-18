@@ -1,0 +1,92 @@
+"""Separate existing store initialization from read-only runtime readiness."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+import logging
+
+from psycopg import sql
+
+from src.core.config import Settings
+from src.infrastructure.postgres_identifiers import postgres_relation_parts, postgres_relation_sql
+from src.infrastructure.postgres_runtime import postgres_connect
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class PostgresSchemaRelation:
+    table: str
+    columns: tuple[str, ...]
+    unique_keys: tuple[tuple[str, ...], ...] = ()
+
+
+def initialize_postgres_component(
+    settings: Settings,
+    component: str,
+    relations: tuple[PostgresSchemaRelation, ...],
+    initialize: Callable[[], None],
+) -> None:
+    # No upstream counterpart (checked: checkpoint_provider._verify_schema,
+    # runtime schema inventory, ResourceQuotaStore.initialize): stores retain
+    # their original DDL; explicitly preinitialized components verify instead.
+    preinitialized = component in settings.database.postgres_preinitialized_components
+    context = {"schema_component": component,
+        "schema_mode": "preinitialized" if preinitialized else "automatic"}
+    logger.info("postgres_component_initialization_started", extra=context)
+    try:
+        if preinitialized:
+            _verify_relations(settings, relations)
+        else:
+            initialize()
+    except Exception as exc:
+        logger.error("postgres_component_initialization_failed",
+            extra={**context, "error_type": type(exc).__name__})
+        raise
+    logger.info("postgres_component_initialized", extra=context)
+
+
+def _unavailable(table: str, reason: str) -> None:
+    logger.warning("postgres_preinitialized_relation_unavailable",
+        extra={"schema_relation": table, "schema_reason": reason})
+    raise ValueError(f"PostgreSQL relation {table} must be preinitialized by maintenance ({reason})")
+
+
+def _verify_relations(settings: Settings, relations: tuple[PostgresSchemaRelation, ...]) -> None:
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        cur.execute("SET TRANSACTION READ ONLY")
+        timeout = str(settings.database.postgres_schema_check_timeout_ms)
+        cur.execute("SELECT set_config('statement_timeout',%s,true),set_config('lock_timeout',%s,true)",
+            (timeout, timeout))
+        for relation in relations:
+            table = postgres_relation_sql(postgres_relation_parts(relation.table))
+            cur.execute("SELECT to_regclass(%s)::oid AS oid", (table,))
+            oid = cur.fetchone()["oid"]
+            if oid is None:
+                _unavailable(table, "relation_missing")
+            cur.execute("SELECT attname FROM pg_catalog.pg_attribute "
+                "WHERE attrelid=%s AND attnum>0 AND NOT attisdropped", (oid,))
+            columns = {row["attname"] for row in cur.fetchall()}
+            if not set(relation.columns) <= columns:
+                _unavailable(table, "columns_missing")
+            # Acquire the normal read lock, retain it until the read-only
+            # transaction ends, and check the login's actual column access.
+            cur.execute(sql.SQL("SELECT {} FROM {} LIMIT 0").format(
+                sql.SQL(",").join(sql.Identifier(name) for name in relation.columns),
+                sql.SQL(table)))
+            if not relation.unique_keys:
+                continue
+            # pg_index distinguishes key attributes from INCLUDE attributes.
+            # Match INSERT ON CONFLICT inference, not index name or key order.
+            # PostgreSQL 18: catalog-pg-index and sql-insert.
+            cur.execute("SELECT array_agg(a.attname ORDER BY k.position) AS columns "
+                "FROM pg_catalog.pg_index i "
+                "CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(attribute_number,position) "
+                "JOIN pg_catalog.pg_attribute a "
+                "ON a.attrelid=i.indrelid AND a.attnum=k.attribute_number "
+                "WHERE i.indrelid=%s AND i.indisunique AND i.indisvalid AND i.indisready "
+                "AND i.indimmediate AND i.indpred IS NULL AND i.indexprs IS NULL "
+                "AND k.position<=i.indnkeyatts GROUP BY i.indexrelid", (oid,))
+            keys = {frozenset(row["columns"]) for row in cur.fetchall()}
+            if any(frozenset(key) not in keys for key in relation.unique_keys):
+                _unavailable(table, "unique_key_missing")

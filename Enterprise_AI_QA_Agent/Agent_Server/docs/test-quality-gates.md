@@ -897,3 +897,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 `tests/test_framework_runtime_database_privileges.py` 使用原 UUID 空库 fixture 和新建的随机临时 PostgreSQL 登录角色，只授予 checkpoint 的 SELECT／INSERT／UPDATE、迁移表 SELECT 和两个原 owner 锁表的 SELECT／UPDATE；先核实无 superuser／建库／建角色、数据库或 schema CREATE、checkpoint DELETE／TRUNCATE，再验证原 fenced 写入、官方并行 Delta 图、重开池后的只读历史与零节点重执，以及 SQL 层 DELETE WHERE false 实际拒绝。角色清理核对原 OID、零连接，仅撤销本测试库授权并移除本测试角色，不 DROP OWNED／终止外来连接。缺表／迁移落后／缺数据表、核验取消和维护 CLI 幂等均有对应真实测试。
 
 该组仅证明 checkpoint provider 层的真实账号与能力边界；全 main／Worker 的业务表初始化、HITL 全部账本授权、对象存储凭据和维护账号隔离、部署角色发放／滚动切换仍需另验。不得用这组图／数据库测试代替正式 RunItem／领域 Runner 或完整 E4／F。
+
+§533的业务初始化采用显式组件范围 `DATABASE__POSTGRES_PREINITIALIZED_COMPONENTS`，缺省 `[]` 保留原初始化；当前仅支持 `["resource_quotas"]`，未知组件由配置校验拒绝。维护继续使用原 `ResourceQuotaStore.initialize()` 定义；运行账号选择该组件后，在原初始化调用位置执行只读结构核验。不能跳过 `ResourceQuotaService.initialize()`，因为它还读取原记录并应用 Redis 配额。此配置不代表其它 store 已支持无 DDL 启动，不能用于宣称完整 main／Worker 降权通过。
+
+`tests/test_postgres_schema_lifecycle.py` 使用§531的真实随机 LOGIN 和 UUID 专属数据库／配额表，验证普通及带引号名称、原表OID／结构／行不变、真实Redis配额装载及更新、缺表／列／唯一键拒绝、部分和可延迟唯一键不适用于原 ON CONFLICT、键顺序不同且含 INCLUDE 的等价唯一索引可用，以及真实表锁超时。核验只检查声明的列和唯一键，不代替完整类型／默认值／权限审计；不修结构、不吞异常、不回退DDL。`DATABASE__POSTGRES_SCHEMA_CHECK_TIMEOUT_MS` 缺省30000且必须大于零，仅控制新只读核验的statement／lock timeout。执行命令：`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major python -u -m pytest tests/test_postgres_schema_lifecycle.py -q -rs --tb=short`。

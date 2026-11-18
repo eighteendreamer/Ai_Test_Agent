@@ -22673,3 +22673,35 @@ wire实证：两个Responses样本全部请求路径为`/v1/responses`；两个A
 验证以脚本读取Git HEAD与当前文件，在内存确认只有上述两个字段的值被清空、其它文本逐行一致，当前两字段存在且为空；不打印普通diff中被删除的旧值。不增加机械测试，不运行无关业务测试；此步不涉及代码执行行为。提交前核对status、精确路径、脱敏差异及进度历史前缀，仅提交模板与本记录，中文commit，不push／PR。
 
 映射：v4 F／§14.3私有资产和凭据引用分离 → §532 → 配置示例两字段清空与只读布尔核查 → 当前模板脱敏已验证、最新探针ZIP不含模板 → 实际账号轮换及历史曝光范围仍待明确，不擅自影响共享服务 → 独立提交`【fix】移除数据库示例中的有效凭据`，实际ID以Git／交付为准。下一步继续§533的真实main权限失败与既有配额契约红测；整体goal active，全系统尚未完成，余量仍粗估4–8周有效开发／验收，环境等待另计。
+
+## 533. v4 F／§14.3：完整main首个权限失败与配额组件的预初始化运行契约（2026-11-18）
+
+### 实际起点与根因
+
+§531已提交实现仍为checkpoint层基线；§532实际提交`f5bd8c2a07dbe649efaedfe6dd7660755619874d`仅脱敏模板。§532第一次按行审查误用仓库相对前缀，脚本断言失败后PowerShell继续完成提交；随后使用`git rev-parse --show-prefix`定位实际文件，针对提交父版本重新核验，确认仅两个字段清空、其它逐行相等、历史只追加。该工具审查失误已纠正，不把失败脚本当作验证通过；后续依赖命令均先检查exit再提交。
+
+完整main真实探针保留在私有`f532_main_probe.py`：沿原`committed_sdk_release`从§531 HEAD归档真实源码，原`isolated_runtime`创建UUID库和队列，维护账号启动完整main的SDK／history双能力配置，新Turn关闭、无供应商／Runner调用，再用原维护CLI准备checkpoint。创建随机`up_main_runtime_`真实LOGIN，仅本测试库public DML／sequence权限与checkpoint数据SELECT／INSERT／UPDATE、迁移SELECT，不授schema CREATE。切换同一原main后失败，不能用checkpoint层绿色替代完整main验证。
+
+首次`f532-main.log/xml`为1个collection error／2.22秒，私有目录未包含原测试sibling导入路径，业务未执行；补充原tests路径后真实运行`RUN_LIVE_EXECUTION_CLI_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 python -u -m pytest .codex-logs/f532_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f532-main-real --junitxml=.codex-logs/f532-main-real.xml`，实际 **1 failed／82.95秒**。维护启动通过，运行启动在`main:291 → ResourceQuotaService.initialize → ResourceQuotaStore._initialize_sync`执行CREATE TABLE时收到真实InsufficientPrivilege（schema public）。归档revision0469b93ea…、SHAa18bc4df…；原stdout／stderr和role-main-outcome.json保留，不覆盖。正常与v1／v2 Worker共用此lifespan；不能跳过整个Service.initialize，因为它还读取原配额并应用到Redis。
+
+### 依据、TDD与实现
+
+这是维护与运行生命周期耦合的架构缺口，采用共享组件策略，不给每个store添加权限异常fallback。参考位置→问题→采用：原checkpoint_provider只读核验→维护／运行职责分离→新`postgres_schema_lifecycle`共用生命周期；原runtime schema inventory的pg_attribute／pg_index和run_store已有catalog查询→不能解析DDL字符串判ready→只读读取真实结构；原postgres_identifiers→带点号／引号名称→沿原规范化与安全标识符；PostgreSQL18官方`catalog-pg-index`与`sql-insert`→ON CONFLICT唯一键推断必须识别有效／ready／immediate、非部分／表达式索引及INCLUDE属性→按真正键集合比较，接受不同顺序，不按索引名称误拒。无新依赖／升级／调度层。
+
+已有草稿`tests/test_postgres_schema_lifecycle.py`先审阅再续写，初始`f532-red.log/xml`实际 **10 failed／35.55秒**；初稿曾期望全局postgres_auto_setup，实施前收紧为明确组件范围，避免暗示全库store已支持。最终契约红测`f532-component-contract-red.log/xml`实际 **3 failed／7 deselected／22.13秒**：普通／引号名称仍真实CREATE权限失败，配置字段尚不存在。此deselect只用于定点红测，不算完整目标通过。新实现后必须跑全部10项。
+
+新增`DatabaseConfig.postgres_preinitialized_components`，缺省[]，当前Literal只支持resource_quotas；未知组件配置拒绝。`postgres_schema_check_timeout_ms`缺省30000且大于零；新helper在原initialize位置选择原DDL回调或只读核验，原DDL仍只有store原定义。配额声明五列及(scope,scope_id,resource_type)唯一键；只读事务设置statement／lock timeout，确认表／列、实际SELECT权限及可用唯一键，失败结构化日志带component／mode／reason／error_type，原异常传播，不修复、不吞错／回退DDL。原Service.initialize及Redis应用完整保留，main／Worker仍共用原调用链。
+
+核验为声明的最小读取／唯一键契约，不声称完成类型／默认值／全库授权审计。默认空列表仍执行原初始化；未接入store仍可能需要DDL。env示例／quality gate同步，仅增加组件能力，不修改公开API、数据库schema或实际部署凭据。另以真实Settings环境读取确认两项嵌套环境变量解析正确，不只检查DatabaseConfig直接构造。
+
+### 当前实际验证与交付边界
+
+Agent解释器实际命令：`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major python -u -m pytest tests/test_postgres_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f533-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f533-target.xml`，双流f533-target.log，实际 **10 passed／37.47秒**，零skip。真实随机LOGIN、真实PostgreSQL／Redis；普通及引号表名保持原OID／结构／行，原服务装载并更新真实配额；缺表／列／唯一键、部分和可延迟唯一键拒绝且前后不修复；等价键顺序＋INCLUDE索引原upsert成功；真实表锁有界超时。复用§531角色及UUID库，不用SET ROLE／单元异常替身；清理只撤销专属表授权，原角色fixture核OID和零连接后删除本角色。
+
+消费方命令为`python -u -m pytest tests/test_postgres_schema_lifecycle.py tests/test_framework_runtime_database_privileges.py tests/test_resource_quota_api.py tests/test_resource_lease_manager.py tests/test_live_task_admission.py tests/test_lifespan_resource_cleanup.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_live_postgres_config.py -q -rs --tb=short`，同两项strict warning，显式RUN_LIVE_POSTGRES_TESTS／REDIS／BROWSER与前述DB2／容器配置。首轮f533-consumers实际 **137 passed／1 skipped／101.46秒**，跳过原MySQL连接池项，不能称全绿。随后补RUN_LIVE_MYSQL_TESTS=1，使用新basetemp和`f533-consumers-complete.log/xml`重跑全组，实际 **138 passed／104.55秒**，零failure／error／skip，无deselect。覆盖真实配额／checkpoint账号、原资源admission与配额API、原资源租约及PG／MySQL池生命周期和配置消费者；API／部分故障门仍为原单元替身，不扩大证据范围。
+
+四份源码／测试compileall及pip check实际通过；ruff／mypy实际不可导入、未安装／未运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f533-readback.py')"`exit0，七组JUnit统计与规范化源码摘要保存f533-readback.json，临时checkpoint角色剩余0；无测试Python残留，原两共享Docker持续running，内存最低约488MiB后回升到1402MiB，串行、不关闭用户应用。根锁SHA仍c7b7b958…、原v3稿SHA仍8a43e941…；全局引用核对、diff-check和精确暂存后仅提交7个本步文件，新测试以精确路径强制加入，不含v3／私有证据，不push／PR。
+
+映射：v4 F／§14.3 → §531 checkpoint边界＋§533真实main权限失败 → 共享schema生命周期、配额接入、两项配置／env、10项目标、quality gate及本记录 → **完整main真实1红、初始10红、组件3红／7deselect、目标10绿、消费方首轮137绿／1skip后最终138绿** → **配额组件维护／受限运行契约已验；当前新制品完整main／Worker及其它store仍未验通过，完整E4/F未完成** → 本轮7文件提交`【feat】分离配额结构维护与受限运行装载`，实际ID以Git／交付为准。
+
+下一步从本次实际提交制品重跑原main探针，明确启用resource_quotas预初始化，查证下一处真实权限阻塞再接入同一机制，禁止盲目授DDL或跳过业务初始化。全系统A/B/C/D/E/F出口、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、部署共同停写／保留期限／未知效果及旧Worker排空继续保留。整体goal active，当前仍粗估 **4–8周有效开发／验收**，外部等待另计。

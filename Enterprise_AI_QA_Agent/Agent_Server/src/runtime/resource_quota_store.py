@@ -5,6 +5,10 @@ from datetime import datetime, timezone
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import (
+    PostgresSchemaRelation,
+    initialize_postgres_component,
+)
 from src.schemas.resource_quota import ResourceQuotaRecord, ResourceQuotaScope, ResourceQuotaType
 
 
@@ -14,7 +18,13 @@ class ResourceQuotaStore:
         self._table = settings.database.postgres_resource_quota_table
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "resource_quotas",
+            (PostgresSchemaRelation(self._table,
+                ("scope", "scope_id", "resource_type", "quota_limit", "updated_at"),
+                (("scope", "scope_id", "resource_type"),)),),
+            self._initialize_sync,
+        )
 
     async def list_project(self, project_id: str) -> list[ResourceQuotaRecord]:
         return await self.list_scope("project", project_id)

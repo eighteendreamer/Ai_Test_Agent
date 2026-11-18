@@ -4,6 +4,7 @@ import platform
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -26,6 +27,8 @@ class DatabaseConfig(BaseModel):
     postgres_database: str = "QA-Agent"
     postgres_connect_timeout_seconds: float = 5.0
     postgres_pool_size: int = 12
+    postgres_preinitialized_components: list[Literal["resource_quotas"]] = Field(default_factory=list)
+    postgres_schema_check_timeout_ms: int = Field(default=30_000, gt=0)
 
     postgres_memory_table: str = "agent_memories"
     postgres_session_table: str = "agent_sessions"
