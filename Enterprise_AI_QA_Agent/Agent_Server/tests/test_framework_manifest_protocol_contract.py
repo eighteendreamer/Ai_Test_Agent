@@ -1,0 +1,35 @@
+"""The manifest trial forwards the selected protocol to the original main."""
+from __future__ import annotations
+
+import pytest
+
+from tests import test_framework_installed_manifest as trial
+from tests.test_framework_chat_models import TRANSPORTS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", [None, *TRANSPORTS], ids=["default", *TRANSPORTS])
+async def test_manifest_trial_forwards_protocol_without_replacing_original_main(tmp_path, monkeypatch, transport):
+    reference = {"archive_sha256": "a" * 64, "size_bytes": 1, "source_revision": "b" * 40}
+    installed = (tmp_path, {}, [], [])
+
+    async def releases(directory, evidence):
+        assert directory == tmp_path and evidence is installed
+        return tmp_path / "store", [reference, reference], [tmp_path / "old", tmp_path / "new"]
+
+    class MainReached(Exception):
+        pass
+
+    async def main(directory, release, decision, selected, *, runtime_factory, approval_wait_probe):
+        assert directory == tmp_path and decision == "approved"
+        assert release[1] == tmp_path / "new"
+        assert selected == (transport or "openai_chat_completions")
+        assert callable(runtime_factory) and callable(approval_wait_probe)
+        raise MainReached
+
+    monkeypatch.setattr(trial, "build_installed_release_pair", releases)
+    monkeypatch.setattr(trial, "run_main", main)
+    kwargs = {} if transport is None else {"transport": transport}
+    with pytest.raises(MainReached):
+        await trial.test_independent_manifest_restore_continues_original_pending_approval(
+            tmp_path, installed, (), (), "approved", "retention", **kwargs)

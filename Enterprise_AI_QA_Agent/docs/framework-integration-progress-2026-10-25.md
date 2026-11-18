@@ -22585,3 +22585,43 @@ legacy／quiescence各两项均完整恢复87张PG表／5张MySQL配置表；新
 映射：v4 F／§14.3、§17.2前置 → §528已提交维护能力＋§529 → 原helper strict flag透传、新retention模式与6项独立实跑、边界红测、quality gate及本记录 → **边界1红／原3绿、消费方53绿、真实矩阵6绿，全部0skip** → **同主机原锁独立制品、测试范围停写、新快照严格保留门与原批准／拒绝续接已验；完整E4/F未完成** → 本轮5相关文件同一commit `【test】验证维护后新快照的严格保留恢复`，实际ID以Git／交付为准。
 
 下一步继续按v4推进其余原生协议的严格备份恢复消费，不复制恢复链或用当前Chat Completions绿色代替其它协议；部署保留时长／共同停写、未声明Runner范围／未知效果清点、旧Worker排空、真实供应商与正式领域Runner、其余模式完整E3、自然失租首因、长稳／最大容量／RedisSearch副本、跨主机及完整E4/F仍保留。整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部环境与授权等待另计，不承诺日历完成日期。
+
+## 530. v4 F／§14.3：其余原生协议的独立制品严格备份恢复消费（2026-11-18）
+
+### 基线与范围
+
+上一goal轮有生产维护能力、真实TDD／恢复矩阵和两次提交，属于已验证进展。本轮从§529实际提交`7056592df7fa7fcb21b4376066ec7b9a5621221f`续接，Git仅原v3草稿和私有证据；原Memgraph／bigdata-major持续running，可用内存起始约1560MiB、消费方回归时约1811MiB，继续串行。根锁／SDK／生产路由／现有服务均不改，本轮不下载或重装，不新增付费／外部业务调用。
+
+阅读v4§14.3、§529和原manifest验收、原current installed approval四协议矩阵、原TRANSPORTS／run_main供应商原生fixture及其HTTP路径断言。参考位置→问题→采用：§529完整manifest恢复链→已验证Chat Completions，但协议在入口硬编码→仅增加缺省仍为原值的transport参数，交给原run_main，不复制恢复分支；§525／原current approval→需要实际wire证明协议而非配置标签→新协议验收读取原provider保存的全部请求路径并对照协议；原TRANSPORTS→固定版本原有四协议枚举→新组仅补其它三种协议的批准／拒绝，原六项Chat门组合保留。
+
+### TDD与变更
+
+新增`tests/test_framework_manifest_protocol_contract.py`，只以替身验证入口契约：最小release引用／builder替身不访问服务，原run_main替身核对默认或显式协议、原runtime_factory和approval_wait_probe，并用明确sentinel结束。命令`python -u -m pytest tests/test_framework_manifest_protocol_contract.py -q -rs --tb=short --junitxml=.codex-logs/f530-red.xml`，双流`f530-red.log`，实际 **4 failed／1 passed／13.87秒／exit1**、零skip。默认调用通过，四个显式协议均因原函数不接受transport参数的TypeError失败；这是测试装配缺口，不能称为生产模型协议或数据恢复缺陷。
+
+原manifest验收函数仅增加缺省`openai_chat_completions`参数，透传原run_main，并在私有结果中保存transport；不改schema、恢复器、业务状态或默认六项选择。新增`tests/test_framework_installed_manifest_protocols.py`：Responses／Anthropic／Gemini×批准／拒绝六项，直接调用原完整manifest函数的retention模式，保留维护、新snapshot、发布／恢复双严格门、原生messages／proof／两应用投影、账本／正式结果／ACK／replay及批准App全部断言。最后核对原main和manifest结果的transport一致，并读取真实受控HTTP路径；没有绕过正式链或替换业务执行器。
+
+### 消费方验证
+
+实际命令`python -u -m pytest tests/test_framework_manifest_protocol_contract.py tests/test_framework_manifest_trial.py tests/test_framework_backup_manifest.py tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_deployment_preflight.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f530-consumers.xml`，双流`f530-consumers.log`，实际 **58 passed／171.23秒／exit0**，零failure／error／skip，无deselect／pytest warning。五项入口替身红测转绿，其余为原helper、manifest和CLI消费者；不以这组替身结果宣称真实协议恢复通过。全局搜索结果JSON和验收函数引用点，当前消费者均已同步；三个受影响测试文件compileall实际通过，quality gate追加协议范围和wire验证契约。
+
+### 六项独立制品真实恢复
+
+复用§521真实独立安装证据和原producer／consumer两个venv；显式安装／执行／PG／MySQL备份／Redis／RustFS环境门与§529相同，原生PG／MySQL客户端均来自已有bigdata-major，RustFS127.0.0.1:9000，隔离Redis为DB2。实际命令`python -u -m pytest tests/test_framework_installed_manifest_protocols.py -vv -x -rs --tb=short --basetemp=.codex-logs/f530-protocols -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f530-protocols.xml`，双流`f530-protocols.log`，最终 **6 passed／2436.43秒（40分36秒）／exit0**，零failure／error／skip，无deselect／pytest warning。§529的Chat六项没有在此组重跑，不以其历史绿色代表本轮全协议当前源码实跑；本轮默认兼容由入口契约验证，新增三协议分别由本组六项当前实跑证明。
+
+六项独立producer实际归档源码提交`7056592df7fa7fcb21b4376066ec7b9a5621221f`、archive SHA `27ca4098e54c0385b73985166e2abcf8d1949c06e3e2d6c15d0db9a2d8a39b08`；consumer从保留ZIP恢复新源码目录，并由原verify-installed验证。新增的是工作区验收协议选择，不是未提交生产实现；业务main／CLI均来自已归档src。六项共90个业务／维护child，各自117发行版、原release_reference、源码／独立prefix归属和owned空ANTHROPIC_CONFIG_DIR均通过原断言；没有借用Agent site-packages或继承用户SDK配置。
+
+每项均在原waiting_approval、HTTP决定前停止本测试API／Worker，用独立制品执行默认预览／显式维护；原87张PG表摘要不变、仅新增六张空证据表，再重新捕获同一PG snapshot的完整inventory／Delta closure及原MySQL／Redis／对象manifest。原snapshot_id与inventory一致，schema3 sidecar和真实退出进程观测按SHA绑定。原retention审计均complete、issues为空，待审批task及approval仍在preservation集合；带strict retention的原独立deployment实际通过，源PG／MySQL／Redis／对象保持不变且目标尚不存在，原restore CLI再以两个严格参数实际恢复。
+
+六项各93张PG表／5张MySQL配置表恢复前后摘要一致；原精确Redis keys／pending／过期时间和模型证据对象字节按原helper核对。恢复后的原API／CLI接续原绑定，禁止新Turn的配置仍可消费旧审批；消费后源PG／MySQL不变、目标实际推进，零连接后移除本UUID目标。各原生messages均4，原native proof与两份应用投影严格比较保留；批准项各passed、请求6／账本5，拒绝项各blocked、请求3／账本2；终态ACK及重复投递无新增调用／结果。三个批准通过原历史幂等API与真实App保存回执，三份`product/last-page.png`实际存在。
+
+wire实证：两个Responses样本全部请求路径为`/v1/responses`；两个Anthropic为`/v1/messages`；两个Gemini均实际出现`/v1beta/models/controlled-sdk-main:generateContent`及`:streamGenerateContent`。主流程transport、manifest结果和新协议证据一致；不是标签检查或Chat结果替代。固定官方SDK的请求响应来自原本地受控HTTP，不代表真实供应商品质、外部正式Runner或其它模式全链已经通过。
+
+私有只读复核`python .codex-logs/f530-readback.py`实际exit0，输出`f530-readback.json`；核对完整6项JUnit、90个child、每项93／5表、同snapshot、六份观测SHA／strict gate、原始待审批保留身份、终态／消息／账本／请求数、源库不变和目标收尾、三张App截图及全部stderr。六项stderr无ERROR／Traceback／RuntimeWarning／DeprecationWarning，未将拒绝业务结果当成基础设施错误。CIM筛选本轮f530-protocols无Python残留，Docker仍原两个容器持续running。
+
+### 交付与剩余出口
+
+三个受影响测试文件compileall、Agent `pip check`实际通过；ruff／mypy实际仍不可导入，未安装／未运行。质量门追加新协议范围及实际wire断言；进度历史只追加。原根锁／v3草稿继续保留，原v3及私有证据不暂存。Git status／diff／精确暂存核对后仅提交本轮相关文件，不push／PR，不改依赖／生产路由／公开API。
+
+映射：v4 F／§14.3、§17.2前置 → §529原Chat恢复＋§530 → 原manifest验收协议透传、5项入口契约、其余三协议六项独立恢复、新quality gate与本记录 → **4红／默认1绿、消费方58绿、真实三协议6绿，全部0skip** → **当前三种协议的同主机独立制品、新snapshot、strict retention与批准／拒绝恢复已验证；完整E4/F未完成** → 本轮5相关文件同一commit `【test】验证三协议严格恢复与原审批续接`，实际ID以Git／交付为准。
+
+下一步核对v4§14.3维护权限与运行权限分离的当前实现并按证据补齐可验证缺口，继续完整A/B/C/D/E/F范围；不得将四协议当前局部证据称为生产发布完成。部署保留时长／共同停写、未知效果清点／旧Worker排空、未声明Runner范围、真实供应商与正式领域Runner、其它模式完整E3、自然失租首因、长稳／最大容量／RedisSearch副本、跨主机及完整E4/F仍待。整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部环境／授权等待另计。

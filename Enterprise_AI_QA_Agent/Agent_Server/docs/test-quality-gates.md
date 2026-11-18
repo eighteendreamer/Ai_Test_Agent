@@ -885,3 +885,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §529在同一独立制品 manifest 验收增加 `retention` 模式，形成两决定×三种门六项。该模式在本测试原 main／Worker 全部退出后，先从当前已提交源码的独立安装环境执行原维护 CLI 的默认预览，再显式初始化；须证明原全部表摘要保持，只增加六张空证据表。随后重新捕获真实 PostgreSQL snapshot／inventory 和原四介质 manifest，原独立 retention audit 须为 `complete` 且保留原待审批 task／approval 身份；原 deployment preflight 带 `--require-retention-complete` 须通过，目标库仍未创建、源 PG／MySQL／Redis／对象不变，然后才由原 restore CLI 带 `--require-quiescence --require-retention-complete` 实际恢复并继续完整审批链。
 
 原 `legacy`／`quiescence` 四项继续执行；后者的缺表 inventory 仍须为 `incomplete` 并在目标写入前拒绝严格恢复，不能用新模式覆盖旧失败快照或削弱负例。新 `complete` 仅指该测试 manifest 已捕获的保留依赖，维护不补写历史业务效果；部署保留时长、未声明 Runner 范围、共同停写／未知效果清点、旧 Worker 排空、真实供应商及完整 E4／F 仍须独立验收。
+
+§530的 `tests/test_framework_installed_manifest_protocols.py` 沿用独立安装与原生备份的显式环境门，命令为 `python -u -m pytest tests/test_framework_installed_manifest_protocols.py -vv -x -rs --tb=short`。它在 Responses／Anthropic／Gemini × 批准／拒绝六项中直接调用原 manifest 验收函数，固定 `retention` 模式，保留原维护预览／执行、真实新快照、双严格门恢复、原生消息比较、正式结果／账本／ACK／replay和批准分支App检查。原函数默认协议仍为 Chat Completions，原六项不改变选择；入口契约测试单独验证默认与四个显式协议的透传，仅计测试装配替身范围。
+
+新增协议每项还须读取受控HTTP服务保存的真实请求路径：Responses为`/v1/responses`，Anthropic为`/v1/messages`，Gemini为`/v1beta/models/...:generateContent`或`:streamGenerateContent`；实际路径与原main的transport及独立manifest结果必须一致。只改配置标签或复用另一协议的绿色不算通过。各项仍是固定官方SDK／本地受控供应商与同主机真实服务，跨主机部署、真实供应商品质和其它模式／Runner另验。

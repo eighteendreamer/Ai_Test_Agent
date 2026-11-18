@@ -31,7 +31,8 @@ from tests.test_framework_postgres_backup import database_rows, postgres_command
 @pytest.mark.parametrize("recovery_gate", ["legacy", "quiescence", "retention"])
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_independent_manifest_restore_continues_original_pending_approval(
-        tmp_path, installed_releases, postgres_commands, mysql_tools, decision, recovery_gate):
+        tmp_path, installed_releases, postgres_commands, mysql_tools, decision, recovery_gate,
+        transport="openai_chat_completions"):
     evidence, material, pythons, prefixes = installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
     reference, source = references[1], sources[1]
@@ -241,7 +242,7 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
         observed.append(restored)
 
     await run_main(tmp_path, (store, source, FrameworkReleaseReference.model_validate(reference)),
-        decision, "openai_chat_completions", runtime_factory=runtime, approval_wait_probe=restore_waiting)
+        decision, transport, runtime_factory=runtime, approval_wait_probe=restore_waiting)
     restored, = observed
     assert restored["source_unchanged_after_target_consumption"]
     assert restored["mysql_restore"]["source_unchanged_after_target_consumption"]
@@ -266,7 +267,7 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
         assert proof["dependency_count"] == len(material["observations"][1]["dependencies"])
         assert proof["anthropic_config_empty"]
     (tmp_path / "installed-manifest-result.json").write_text(json.dumps({
-        "decision": decision, "recovery_gate": recovery_gate,
+        "decision": decision, "recovery_gate": recovery_gate, "transport": transport,
         "reference": reference, "installation_evidence": str(evidence),
         "processes": proofs, "manifest_id": restored["manifest_id"],
         "retained_release_sha256": hashlib.sha256(
