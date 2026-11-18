@@ -10,6 +10,7 @@ from typing import Any
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 
 
 TERMINAL_STATUSES = frozenset({"index_activated", "index_validated", "empty"})
@@ -45,7 +46,15 @@ class PostgresVectorRebuildJobStore:
         self._table = settings.database.postgres_vector_rebuild_job_table
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "vector_rebuild_jobs",
+            (PostgresSchemaRelation(self._table,
+                ("task_id", "entity", "embedding_version", "activate", "status", "dimension",
+                    "source_count", "replicated", "active_index", "attempts", "worker_id",
+                    "lease_expires_at", "last_error_type", "created_at", "updated_at", "completed_at"),
+                conflict_keys=(("task_id",),)),),
+            self._initialize_sync,
+        )
 
     async def enqueue(
         self,

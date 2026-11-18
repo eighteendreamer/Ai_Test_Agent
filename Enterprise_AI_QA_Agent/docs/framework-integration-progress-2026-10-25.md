@@ -23057,3 +23057,37 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §542十组件制品已越过＋§543 compaction真实DDL失败 → 原store唯一初始化／十一组件配置、新真实LOGIN／PG事件／Redis六项、原compaction／hot/context／全部ownership及四RedisSearch补验、env／质量门／本记录 → **main1红、6红／6绿；首消费者117绿＋4setup error、DB0原四项4绿，原121节点均有绿且无skip／deselect** → **压缩账本结构维护／运行及原水位／cache repair消费已验；新制品全main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff和精确暂存后提交`【feat】支持压缩账本的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
 
 下一步由真实新提交归档、选择十一组件运行原main／Worker，按下个实际失败推进同一机制，不授宽DDL或替代原业务Service。完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口均保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部环境等待另计。
+
+## 544. v4 F／§14.3：向量重建账本与原Outbox事务的预初始化运行（2026-11-18）
+
+### 基线、实际首失败与范围
+
+上一goal轮§542–543有两次实际代码／回归提交，属于进展。本轮从§543提交`10a3c661fc1ca026e19c4652f37ccfbeee9af0ce`继续，先核对status仅原v3稿及私有证据、无遗留测试Python。原f544_main_probe已终态未重启，从该HEAD归档实际制品、显式选择十一组件运行原完整SDK main，原维护main／checkpoint准备与UUID本地服务不变。
+
+环境沿EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000、隔离Redis DB2及bigdata-major客户端。实际命令`python -u -m pytest .codex-logs/f544_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f544-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f544-main.xml`，双流同名log，实际 **1 failed／132.41秒**；archive SHA `4e8b528ba6b396ebbc14e90fc5bb9f429e1ee75c7b69792faef027e228250486`。十一组件已越过，下一处PostgresVectorRebuildJobStore._initialize_sync创建agent_vector_rebuild_jobs被public schema权限拒绝。原stderr／role-main-outcome保留，不以账本专项绿色代替全main／Worker。
+
+先读原rebuild store全部方法、VectorRebuildTaskHandler、MemoryVectorRebuildService、原job＋Outbox事务／relay／live RedisSearch管线。参考位置→问题→采用：§533–543共享schema生命周期→运行仍承担rebuild表DDL→原唯一initialize声明十六列与task_id immediate conflict键，维护保留原DDL；原enqueue同连接事务和handler终态返回→接线不能证明重建状态或投递关系保持→真实受限LOGIN以原API形成七状态、核对原行／活动claim／terminal不调用rebuild，实际制造Outbox先有job缺失的分歧，要求原事务回滚。无新调度、重试或恢复分支，不修改原任务状态算法。
+
+### TDD与最小实现
+
+新增`tests/test_vector_rebuild_schema_lifecycle.py`，复用原UUID库／随机真实LOGIN，原维护账号创建专属rebuild表与Outbox；运行仅两表SELECT／INSERT／UPDATE和原Outbox serial USAGE，无schema CREATE／DELETE。只清理本fixture专属表及原角色授权，不触碰其它表。专项不发布Redis消息或构建索引，terminal NoRebuild为拒绝调用替身，active_index为受控字段，不冒称实际向量激活。
+
+环境为`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_vector_rebuild_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f544-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f544-red.xml`，双流同名log，实际 **7 failed／32.96秒**，6项在目标DDL权限拒绝、1项组件Literal尚不接受，无装配错误／skip／deselect。七状态已通过原enqueue／begin／progress／complete／fail形成，未直接SQL伪造原终态。
+
+生产最小扩展配置Literal的`vector_rebuild_jobs`与原initialize的共享声明，十六列和task_id conflict键；原_initialize_sync AST SHA `4d5054b85fb5c8471f0788672cd7399c0975a364323ebc3bf88141ced4e5f496`和其余14方法AST逐项与HEAD相等。默认[]仍原DDL，无业务事务／handler／重建服务修改，env／quality gate同步十二组件，实际Settings环境读回通过。
+
+目标同命令新f544-target目录实际 **7 passed／32.72秒**，failure／error／skip0，无deselect。反复初始化后两表OID／结构／全行摘要与queued／claimed／index_building／index_failed／index_validated／index_activated／empty七状态不变；原attempts／lease／active_index保留，终态handler不调用rebuild、不可重领，活动领取对外来owner的claim／progress／fail拒绝。原failed由retry重领后attempts=2、旧owner迟到fail拒绝，新运行enqueue仍与Outbox同事务／重复幂等。预存原Outbox且job缺失时原enqueue明确diverged、job插入回滚，原Outbox行不变；缺表／attempts列／主键及延迟conflict键只读拒绝不修复。该最小列／键契约不等于完整类型／默认值／额外索引／历史codec或全权限审计。
+
+### 消费方与原真实RedisSearch管线
+
+扩大13文件，PG／MYSQL／REDIS门显式开启，原DB2／bigdata-major保持。实际命令`python -u -m pytest tests/test_vector_rebuild_schema_lifecycle.py tests/test_compaction_schema_lifecycle.py tests/test_outbox_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_vector_rebuild_job_store.py tests/test_vector_rebuild_task_dispatch.py tests/test_memory_vector_rebuild.py tests/test_postgres_task_outbox.py tests/test_postgres_task_outbox_relay.py tests/test_postgres_task_outbox_multistream.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f544-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f544-consumers.xml`，双流同名log，实际 **74 passed／170.38秒**，failure／error／skip0，无deselect／pytest warning，原进程exit0。
+
+按§543已查证DB0约束，原live管线单独显式`RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/0`。实际命令`python -u -m pytest tests/test_live_vector_rebuild_task_pipeline.py -q -rs --tb=short --basetemp=.codex-logs/f544-pipeline-db0 -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f544-pipeline-db0.xml`，双流同名log，实际 **1 passed／1.77秒**，failure／error／skip0，无deselect／pytest warning、exit0。保留原真实job＋Outbox原子enqueue／relay／Redis Worker消费、RedisSearch索引复制／验证／activate、job最终index_activated与active version断言，未替换真实服务。
+
+原管线Memory导出是受控的两条记录，Worker在本pytest进程内运行；真实PG／RedisSearch和原服务逻辑不是独立部署Worker、真实Memory供应商／embedding或领域Runner证据。新受限LOGIN专项不构建索引，原live管线仍用其维护账号；两者合并证明本次初始化与原消费者，无以维护账号管线绿色伪称新配置完整main／Worker通过。
+
+两生产文件及新测试compileall、Agent环境pip check通过；ruff／mypy实际不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f544-readback.py')"`exit0，核对五组JUnit、6项DDL／1项配置红测、原事务／回滚／handler／live管线必跑节点、实际制品首失败和当前源码摘要。两临时角色前缀剩余0，无测试Python残留；原两共享Docker持续running，收尾内存约1655MiB。原锁c7b7b958…与v3稿8a43e941…保持，历史仅追加。
+
+映射：v4 F／§14.3 → §543十一组件制品已越过＋§544 rebuild真实DDL失败 → 原store唯一初始化／十二组件配置、新真实LOGIN七项、十三文件与原RedisSearch管线、env／质量门／本记录 → **main1红、7目标红／7绿、74消费方绿／1真实管线绿，最终均0skip** → **向量重建表结构维护／运行和原job／Outbox／handler消费已验；新制品全main／Worker、其它store及完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持向量重建账本的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步从真实新提交归档、选择十二组件继续原main／Worker，依下一处实际失败推进同一机制。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口仍保留；goal active，整体剩余粗估 **4–8周有效开发／验收**，外部环境等待另计。
