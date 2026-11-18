@@ -29,6 +29,7 @@ class DatabaseConfig(BaseModel):
     postgres_pool_size: int = 12
     postgres_preinitialized_components: list[Literal[
         "resource_quotas", "projects", "business_environments", "sessions",
+        "api_credential_references",
     ]] = Field(default_factory=list)
     postgres_schema_check_timeout_ms: int = Field(default=30_000, gt=0)
 

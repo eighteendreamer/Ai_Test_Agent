@@ -9,6 +9,10 @@ from uuid import NAMESPACE_URL, uuid5
 
 from src.infrastructure.channel_config_store import ChannelCredentialCodec
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import (
+    PostgresSchemaRelation,
+    initialize_postgres_component,
+)
 
 
 class ApiCredentialReferenceError(ValueError):
@@ -37,7 +41,13 @@ class PostgresApiCredentialStore:
         return [self._dispatches, self._credentials, self._results]
 
     async def initialize(self):
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "api_credential_references",
+            tuple(PostgresSchemaRelation(table,
+                ("id", "owner_session_id", "project_id", "ciphertext", "content_sha256", "created_at"),
+                conflict_keys=(("id",),)) for table in self.tables),
+            self._initialize_sync,
+        )
 
     def _initialize_sync(self):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:

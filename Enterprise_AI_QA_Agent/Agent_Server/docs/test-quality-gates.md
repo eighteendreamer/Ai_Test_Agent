@@ -915,3 +915,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 `tests/test_session_schema_lifecycle.py`复用真实PG LOGIN与UUID五表／两序列，以§134实际七行同钟消息样本验证已知与未知顺序、原event／snapshot／approval读回及物理摘要在重复初始化后不变，真实后续写入／审批幂等仍可用；缺表／列／顺序唯一键、常量默认值／序列失去归属／无nextval权限均拒绝且不修复，UPDATE-only序列权限正例可写。命令沿原PG／Redis门和DB2／容器：`python -u -m pytest tests/test_session_schema_lifecycle.py -q -rs --tb=short`。这只核验原serial机制的最小运行契约，不替代全部DDL／外键／权限审计，也不开放checkpoint删除或执行历史未知效果。扩大回归须覆盖原消息顺序、session event delivery、store value contract、官方checkpoint／审批／投影消费者，并如实列明memory参数上原本仅PG适用项的skip。
 
 原`test_session_event_delivery`的独立进程发布入口使用轻量`session_event_process_ports`模块，避免Windows spawn在原15秒接收预算内先导入整份pytest／RuntimeService／模型测试图。`test_session_event_worker_entrypoint.py`以冷启动Python检查入口不加载父测试与重型服务，不能通过增加时限／重试取得绿色；实际PG事件写入、SessionEventSink、双真实HTTP客户端和全部原断言仍由原测试验证。首次真实超时与定点冷导入诊断必须保留，不把后一项通过倒推为首轮失败唯一原因已证实。
+
+§537接入`api_credential_references`组件。原store在唯一initialize位置声明credentials／dispatch inputs／worker results三表的六列与原id ON CONFLICT键，复用共享核验；原DDL、加密codec、所有者／项目／派发关系和不可变内容检查保持。结构ready不等于密钥ready：缺密钥／错误密钥仍由原实际读回拒绝，不迁移或覆盖旧密文。`tests/test_api_credential_schema_lifecycle.py`用真实PG随机LOGIN，私有三表只授SELECT／INSERT；维护先形成原密文、父子关系、冻结输入和结果，再验证只读初始化、重复写原密文不变、错误密钥／跨owner拒绝、三表各缺表／摘要列／主键不修复。随机测试密钥只在内存，证据只留摘要／布尔，不输出私有样本。
+
+目标命令沿原PG／Redis门和DB2／容器：`python -u -m pytest tests/test_api_credential_schema_lifecycle.py -q -rs --tb=short`。跨层还须启用原`RUN_LIVE_API_WORKER_AUTH_STORAGE=1 RUN_LIVE_API_WORKER_RESULT_RECOVERY=1`，使用新证据目录运行原auth refresh／result recovery模块，保留真实loopback HTTP、ToolJob／私有输入／原结果读回与公共输出脱敏断言；controlled launcher不等同独立Agent Worker，结构核验不等同密钥轮换、完整权限审计或全main验收。

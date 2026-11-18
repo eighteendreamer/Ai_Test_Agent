@@ -22811,3 +22811,37 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §535制品前三组件已越过＋§536真实会话CREATE失败 → 同一生命周期的会话五关系／serial声明、17项真实账号测试、轻量SSE测试入口及冷导入契约、env／quality gate／本记录 → **完整main1红、16红、序列4红／12deselect、首次目标2红／14绿、最终17绿；首轮消费者552绿／1红／2skip，冷导入1红／诊断1绿／新2绿，最终554绿／2skip且PG必跑项均过** → **会话预初始化与原序列／历史契约已验；首轮SSE超时唯一首因未完全观测，新提交全main／Worker及其余权限出口仍待，完整E4/F未完成** → 本轮提交`【feat】分离会话结构维护并核验历史序列契约`，实际ID以Git／交付为准。
 
 下一步从实际提交的新制品显式选择四组件继续原main，查证后续真实阻塞，再推进同一架构；不授宽DDL或绕过Service。保持全系统A/B/C/D/E/F、完整schema／外键和MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口。整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部等待另计。
+
+## 537. v4 F／§14.3：加密凭据引用与冻结输入／原结果三表的预初始化运行（2026-11-18）
+
+### 真实续接与根因
+
+上一goal轮有代码、17项真实专项、完整554通过／2个memory专属skip的回归与提交，属于进展。本轮从§536实际提交`766d71733f0c0c5af4cddcd93fb3b23d6317997c`继续；status仅原v3稿和私有证据，无遗留Python，原两容器持续running，不启停服务、不升级依赖、不启生产路由或付费／外部目标。先读§536、v4§14.3、原API私有store／reference service、codec、main装配及原auth／result recovery同类实现。内存初始约1130MiB、最低观测457MiB，串行并保留真实失败，不关闭用户其它应用。
+
+新私有`f537_main_probe.py`从该提交归档真实新制品，沿原探针显式选择四个已支持组件；原模型SDK／history能力配置、新Turn关闭、维护main及checkpoint准备、随机真实LOGIN、UUID隔离服务均保持。环境沿§536的EXECUTION_CLI／POSTGRES／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000、隔离Redis DB2及已有bigdata-major客户端；实际命令`python -u -m pytest .codex-logs/f537_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f537-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f537-main.xml`，双流f537-main.log，实际 **1 failed／92.31秒**。
+
+维护main／checkpoint准备实际通过，受限运行main越过四组件，下一处在`ApiCredentialReferenceService.initialize → PostgresApiCredentialStore._initialize_sync → CREATE TABLE agent_sessions_api_dispatch_inputs`收到真实schema public权限拒绝。实际source revision766d71733…、archive SHA `074a9fb71c2c6b0f7af28e9cd61731372f57e88a9e163b306e8c247b62803966`；原stderr／role-main-outcome.json保留，不把冷启动等待当终止或重复启动，不把此前会话局部绿色称全main已通过。
+
+此处仍为已识别的维护／运行生命周期耦合，继续同一共享机制。参考位置→问题→采用：§533–536的initialize_postgres_component→不应再加权限异常if／fallback→原私有store唯一initialize声明三关系；原PostgresApiCredentialStore._put／_get和ChannelCredentialCodec→密文内容／owner／project与实际密钥使用不能因schema模式改变→所有业务／加密／scope逻辑保持；原API reference service和auth refresh／result recovery测试→仅结构ready不能证明恢复可用→使用原父子派发关系与受控真实loopback消费者验证，不复制新恢复链。
+
+### TDD与实现
+
+新增`tests/test_api_credential_schema_lifecycle.py`，复用§536真实随机LOGIN／UUID库、会话五表和原project，另由原store准备三张先证实不存在的派发输入／凭据／原结果表。本专项Fernet密钥和私有样本随机在内存生成，输出仅结构、摘要和布尔，不打印key或私有值。维护账号先通过原service写真实密文、父子worker_dispatches关系、冻结输入与原结果；运行账号对私有三表只授SELECT／INSERT，不授UPDATE／DELETE／DDL。owner／project等来自原服务实际保存；新专项的job参数是只带原身份的对象，不冒称新建了真实ToolJob。
+
+初始环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，命令`python -u -m pytest tests/test_api_credential_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f537-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f537-red.xml`，双流f537-red.log，实际 **14 failed／59.35秒**，13项在原真实DDL权限边界失败，配置尚不接受新组件，零skip／deselect。
+
+最小实现仅在DatabaseConfig Literal增加api_credential_references，在原store.initialize沿同一helper为三张原派生表声明六个原读写列和id ON CONFLICT键。原DDL函数经换行规范化后逐字节相等；原表名派生、codec、_put/_get、Service、幂等密文与所有者／项目／派发scope不改，不新增调度／恢复分支／密钥fallback。默认[]仍执行原维护DDL；新配置经真实Settings环境读回五组件。env／quality gate同步，明确结构ready不等于密钥ready，完整类型／默认值／外键／权限审计仍是未完成出口。
+
+同目标命令换新f537-target路径后，实际 **14 passed／55.71秒**，零skip／deselect。三表OID／结构／原密文摘要在重复初始化和原身份重写后均不变；原credential／dispatch／worker result链读回并保留0／false／null；内容冲突、跨owner／父scope拒绝，不覆盖原密文。三表各缺表／摘要列／主键九负例都只读拒绝、不修复；缺key或不同key允许原结构核验，但真正读回仍分别key_unavailable／decryption_failed，无旧密文重写。这不是密钥轮换或凭据可用性探测器。
+
+### 受影响原消费方与收尾
+
+扩大到17文件，沿上述真实PG／Redis并显式MYSQL／RUSTFS门和RustFS127.0.0.1:9000／隔离DB2；启用`RUN_LIVE_API_WORKER_AUTH_STORAGE=1 RUN_LIVE_API_WORKER_RESULT_RECOVERY=1`，两个新专用证据目录分别为`.codex-logs/f537-api-auth`、`f537-api-result`，运行前证明不存在、不覆盖旧记录。实际命令`python -u -m pytest tests/test_api_credential_schema_lifecycle.py tests/test_session_schema_lifecycle.py tests/test_business_environment_schema_lifecycle.py tests/test_project_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_api_worker_auth_refresh_live.py tests/test_api_worker_result_recovery_live.py tests/test_api_worker_result_reader.py tests/test_api_report_credentials_http.py tests/test_api_mode_session_isolation.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f537-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f537-consumers.xml`，双流f537-consumers.log，实际 **208 passed／246.14秒**，零failure／error／skip，无deselect或pytest warning。
+
+四项必须原live测试确实包含并通过：auth存储core／public两项、parent campaign私有状态／原Job恢复、缺transcript的PG原结果重建。其原真实PG／MySQL／Redis／RustFS、loopback auth HTTP、ToolJob与脱敏断言保持；direct／controlled launcher和部分故障仍为受控替身，不当作独立Agent Worker、真实供应商、真实外部业务目标或完整API模式通过。之前§536的554通过／2skip不是本轮重复结果，不以历史绿色表示当前源码已重跑那34文件。
+
+两生产文件和新测试compileall、pip check实际通过；ruff／mypy实际不可导入、未安装／未运行。原DDL／五组件环境读取／新契约所有引用核对，quality gate同步；根锁与原v3稿SHA保持。私有`python -c "import runpy;runpy.run_path('.codex-logs/f537-readback.py')"`exit0，四组JUnit／四项必跑live名称、实际制品身份／真实首失败和当前规范化源码摘要保存f537-readback.json；两临时角色前缀剩余0，无Python残留，原两Docker持续running，可用内存收尾约841MiB。
+
+映射：v4 F／§14.3 → §536制品四组件已越过＋§537私有派发表真实CREATE权限失败 → 原私有store三关系声明、新14项真实受限LOGIN、原auth／原结果消费、配置／env／quality gate／本记录 → **完整main1红、目标14红／14绿、消费者208绿，目标及最终全部0skip** → **API私有三表结构维护／运行与原加密引用链消费已验；本提交新制品全main／Worker、其它store、密钥轮换／完整权限和完整E4/F未完成** → status／diff／历史只追加及精确暂存六文件后提交`【feat】支持加密凭据引用表的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步从真实提交制品显式选择五组件继续原main，查证下个实际阻塞再按同一规则推进，不授宽DDL或跳过业务Service。保持全系统A/B/C/D/E/F、完整schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等原出口；整体goal active，粗估仍 **4–8周有效开发／验收**，外部等待另计。
