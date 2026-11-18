@@ -847,3 +847,9 @@ Runner归档的SQLite证据必须来自真实`RunnerJournal`，不能用带文�
 producer 归档 Git 最近两个实际修改 `Agent_Server/src` 的提交；文档提交不充当另一源码版本。consumer 在独立新进程恢复两制品，逐份运行原完整 `require_installed_release`／Worker capability 校验、main 与两个 CLI 导入，以及官方 Deep Agents 图的合成原生回复；要求全部第三方发行版来自独立 prefix，全部已导入 src 来自恢复目录。原锁字节、两份不同源码身份和完整依赖环境相等均须通过。缺 wheel、哈希错误、环境漂移或导入失败均实际失败，不放宽为“只检查部分锁包”。
 
 该门证明同一 Windows／Python 基础运行时下的两次独立依赖安装和源码制品消费；临时 venv 验收后收尾，已核验 wheelhouse 可保留复验。图使用 FakeMessagesListChatModel，不启动服务、不调用供应商或领域 Runner；main／CLI 导入不等于生命周期启动，不能替代跨主机安装、在线双制品 claim／审批恢复、备份共同停写、部署排空或完整 E4。
+
+`tests/test_framework_independent_lifecycle.py`（§521）进一步在同两份原锁独立环境中运行各自恢复源码的原 `main` 生命周期和原 `run_agent_v2_worker._run`，分别走配置制品和显式CLI制品两种入口，共六次启动／关闭。除原安装门外，还要求 `RUN_LIVE_EXECUTION_CLI_TESTS=1` 与显式 `QA_ISOLATED_RUNTIME_REDIS_URL`，使用已有授权 PG／MySQL／Redis／RustFS 服务；测试只新建本次 UUID 库、配置表和 stream。命令为 `python -u -m pytest tests/test_framework_independent_lifecycle.py -q -rs --tb=short`。
+
+在线子进程以 `-I` 和显式 Settings JSON 运行，不借用原 site-packages 或私有 `.env`；sys.prefix 与全部第三方发行版必须归属本次独立环境，全部 src 必须在原恢复制品。复用 `ai_stream_main_composition_ports.py` 的原组件装配、HTTP历史读者与真实空队列 CLI oracle，不替换 AppContainer／verifier／生产执行器。当前独立环境组合仅验 SDK 与 history 同时启用；新 Turn 开关仍关闭、提交 policy 缺省、原 Task／ToolJob／队列／dead-letter 均为空且无业务上传。该门证明原组件的真实生命周期与资源收尾；没有待审批任务或模型／Runner 调用，不能据此称在线双制品兼容领取、审批接续、全开关矩阵或完整 E4 通过。
+
+已具备独立安装产物时，可显式执行六项 `tests/test_framework_installed_lifecycle.py`，与 fresh 安装门分开计证。要求 `RUN_INSTALLED_RELEASE_LIFECYCLE=1`、`RUN_LIVE_EXECUTION_CLI_TESTS=1`、`QA_RELEASE_INSTALL_EVIDENCE=<原独立安装证据目录>` 和分别指定两份 `QA_RELEASE_PRODUCER_PYTHON`／`QA_RELEASE_CONSUMER_PYTHON`。输入缺失、原锁漂移、环境不存在或实际完整制品核验失败均失败，不回退当前 Agent。每项独立新建服务测试资源并复用相同在线 oracle、实际 prefix／distribution／src 归属检查与零业务任务断言，便于单项重验；这一步不重新安装依赖，也不删除提供者持有的环境。不得把此前中断的 fresh pytest、安装阶段日志或部分在线项拼成一次完整 fresh 绿色；两次安装与后续六项在线结果必须分别报告。

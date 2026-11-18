@@ -22211,3 +22211,55 @@ python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --
 映射：v4 F／§14.1、§17.2前置 → §517历史缺口＋§520 → 新独立安装测试、test-quality-gates合同 → 原25／115离线不足与Windows路径历史失败保留；授权后115wheel逐字节核验；两次真实草稿失败433.81秒／423.06秒；最终双新环境1绿0skip及同Agent负控制6绿 → **同一Windows／Python基础运行时的独立第三方依赖安装、两份源码制品恢复／严格核验／main与CLI导入／官方合成图已验证** → 本轮仅3文件中文test提交，ID以Git／交付为准。没有修改requirements.lock、uv.lock、pyproject、生产Settings或verifier；原v3草稿与全部私有证据不纳入提交，无push／PR。
 
 仍待：独立环境内真实main生命周期／在线双制品claim与旧审批接续、跨部署配置与原生系统依赖、真实供应商／正式领域Runner、各模式完整E3、长稳与最大容量、RedisSearch副本、跨介质共同停写／保留期与部署排空和完整E4/F；本节不替代§519在原Agent依赖环境中通过的真实main／App链路。§333三秒自然失租首因也没有被本次包安装或池生命周期修复证明。下一步沿已有独立制品与原main／CLI装配推进在线生命周期验收，不重造调度器或审批。整体goal保持active；全项目余量仍粗估 **4–8周有效开发／验收**，外部环境／授权等待另计，非完成日期承诺。
+
+## 521. v4 F／§14.1、§17.2 前置：双独立依赖环境的真实main／空队列CLI生命周期（2026-11-18）
+
+### 续接与本步范围
+
+从§520／`d421ac095`续接，上一goal轮有三个真实代码／测试提交，不是无进展。工作树仅原v3与私有日志；原v3 SHA仍8a43e941…，未覆盖用户稿。核实Docker仅Memgraph／bigdata-major原共享服务持续running，内存约1.85GiB可用，不关闭用户应用。没有新包下载、服务启停、外部目标或付费调用，沿前次已授权的本地隔离测试条件推进。
+
+审阅`test_framework_independent_install.py`、`test_ai_stream_main_composition_live.py`／`ai_stream_main_composition_ports.py`、`test_execution_worker_cli.isolated_runtime`／`child_environment`／`Processes`及正式run_agent_v2_worker._run：现有真实main／CLI装配仍复用Agent依赖；§520只有main与CLI导入，不等于在线生命周期。采用已有独立安装和原组件装配oracle，避免新造运行时／队列／调度器。新文件`test_framework_independent_lifecycle.py`先完整执行§520双干净环境安装／恢复／严格核验，再保留两份venv用于两个实际源码制品各自lifespan、cli_configuration、cli_release三种入口。
+
+本地`项目借鉴/llm-testing-course/评测工程化与CICD.html`的版本与证据追溯→独立保存本轮环境／原提交／阶段双流，不用当前结果覆盖旧失败；Agent轨迹与协议鲁棒性课程仍作为后续有任务链路的依据，本步空队列不冒称轨迹／审批恢复通过。没有新生产行为或已复现业务缺陷，因此新增的是环境验收而不是人为制造红测后再改已有正确实现；发生真实失败时依证据修复，不能放宽原环境核验。
+
+### 当前正在执行的验收
+
+测试以stdlib TemporaryDirectory短路径创建原锁producer／consumer环境，运行原§520安装；不是复制site-packages。然后用原isolated_runtime创建本次UUID PG库、MySQL配置表、Redis DB2专属stream，原RustFS端点环回9000。子进程只继承系统基础变量及本次显式Settings JSON，不继承私有.env／PYTHONPATH／现有site-packages；`-I -B`启动，每次sys.prefix必须等于本次venv，全部distribution必须位于其prefix。使用原外部ports脚本执行恢复源码main，所有src仍由原制品核验和路径oracle约束，不替换AppContainer、source verifier或业务执行器。
+
+两个制品都启用所需SDK/history消费能力，但new_turns保持false、两种提交policy均None。每个模式断言原dispatcher／Runner／ReportService共享原模型、作业和对象端口，HTTP列表为空／缺失历史返回原404，CLI真实读空队列并关闭；PG Task与ToolJob均0、Redis队列／dead-letter长度0、无业务对象上传。本步不调用模型／Runner，不证明旧审批接续、在线双制品兼容领取、灰度／共同停写或完整E4。
+
+实际命令（Agent_Server，Agent Python）开启RUN_OFFLINE_RELEASE_INSTALL／RUN_LIVE_EXECUTION_CLI_TESTS及PG／MySQL／Redis／RustFS live门，QA_RELEASE_WHEELHOUSE显式原115wheel目录、QA_ISOLATED_RUNTIME_REDIS_URL与DATABASE__REDIS_URL均环回DB2，执行`python -u -m pytest tests/test_framework_independent_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/p4life521 --junitxml=.codex-logs/f-521-lifecycle.xml`。本段追加时原进程仍在producer安装，未据旧pip check／§520结果称当前通过，未重启或扩大期限。原300秒安装／180秒单在线入口期限不变，语法检查实际exit0；最终失败／绿色、合同与提交待原进程终态后追加。goal active，整体范围未缩小。
+
+### 首次实跑结果与测试告警修正
+
+`f-521-lifecycle`最终 **1 passed／580.76秒**、failure／error／skip0，但有**214条PydanticDeprecatedSince211告警**，均由本次新测试从Settings实例读取model_fields引起，不能称为零告警。固定pydantic2.13源码`main.py:275–284`明确这是class property，实例访问将在V3移除；只将测试改为`type(settings).model_fields`，不忽略／过滤告警或改变生产Settings。按前置声明保持同一完整链路，开启`-W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning`，新独立p4life521f／f-521-lifecycle-final日志与JUnit实际从头复跑。本段追加时原进程仍在producer安装，不拿修正前绿色冒称当前通过，也没有延长原期限。
+
+第一次产物已只读核对（f-521-first-readback）：两个实际源码revision仍26b1208a7／250a2b2cd，归档SHA不同；六次在线检查的发行版均117，生产src模块数794或798、均归属各自恢复目录；新Turn保持false，每次子进程正常收尾、无ERROR日志，两份venv及本次qa-lifecycle父目录已经正常移除。原fixture结束时还实际验证无连接再删除本次PG库、删除本次MySQL配置表和空专属队列；没做历史清理。这些是修告警前的实际结果，仅用于保留事实，最终当前源码结果待复跑终态。原test-quality-gates已追加独立生命周期门及证据范围，保留有任务／旧审批／在线兼容领取／完整E4为剩余出口。
+
+### 用户暂停／恢复后的真实终态核实
+
+用户在最后两个CLI入口附近暂停、随后恢复goal。先续取原session6007，执行端返回Unknown process id；当前CIM亦无p4life521f或qa-lifecycle相关Python进程，才认定原运行已停止，没有因一次观察超时另起测试。原f-521-lifecycle-final.log为0字节、未生成JUnit；六个子入口双流及independent-lifecycle-result.json均已写出，后者位于原isolated_runtime完成之后，但实际qa-lifecycle临时venv父目录仍存在。私有f-521-resume-readback实际在“prefix应不存在”断言失败。因此这是用户中断后的不完整终态，不能报告修告警后1passed、零warning或临时环境已清理。
+
+只针对产物明确记录的两个producer／consumer前缀计算唯一父目录，检查位于本机Temp且名为qa-lifecycle-*、前缀数量／名称正确、根不是reparse point后尝试本次临时目录清理；自动审批在执行前以“blocked by policy”拒绝该递归删除，未给更具体原因。已向用户说明，未换Python／另一个shell规避限制，遗留目录保留不删，不涉及生产服务或业务数据。新一次验收使用新TemporaryDirectory，绝不复用该中断venv；原失败与中断产物不覆盖。
+
+新命令保持原全部live门／原锁／环境／180秒在线与300秒安装期限、两项warning-as-error，独立`--basetemp=.codex-logs/p4life521resume --junitxml=.codex-logs/f-521-lifecycle-resume.xml`，stdout/stderr在同名log。本段追加时新运行已实际启动，尚无最终结果；该完整重跑是原进程确实不存在且收尾未完成后的新验收，非观察超时重启。原生产源码、根锁和用户v3稿未修改，整体goal保持active。
+
+### 第二次中断后分离安装与在线验收出口
+
+用户再次暂停／恢复goal。先续取session40667，返回Unknown process id，CIM亦无相关进程；f-521-lifecycle-resume仍无JUnit／最终log，只有两份真实安装、producer／consumer pip check、双制品恢复／严格inspect和第一份源码三个在线入口产物，不能称完整测试通过。此失败是测试进程被用户暂停中断，不是产品生命周期异常；没有累计重试后认定业务缺陷或放宽原断言。
+
+为停止重复长安装，保留原fresh组合测试，同时新增`test_framework_installed_lifecycle.py`作为显式“既有独立安装产物→在线验收”的第二步骤；不是把不完整pytest标绿，也不是复制现有Agent环境。输入必须显式给`QA_RELEASE_INSTALL_EVIDENCE`、`QA_RELEASE_PRODUCER_PYTHON`与`QA_RELEASE_CONSUMER_PYTHON`，没有默认猜测或fallback。选本次p4life521resume已真实安装且pip check成功的两份环境；不使用之前被自动审批禁止删除的另一目录。fixture再次核对根lock SHA、两个不同制品身份、两份pyvenv禁system-site-packages及两端check原件；每个在线入口仍由原完整require_installed_release重新比较实际全部依赖／工具／格式、原prefix与每个distribution归属、src路径，绝不只相信旧日志。
+
+六个source／mode组合各成为独立pytest项，每项新建本次UUID库／配置表／stream，依旧复用原PROBE与组件oracle、真实main／CLI、同一180秒上限和全部零业务任务／对象断言，不以替身运行。已有安装前置与在线生命周期的证据分开，不把此后续测试称作当次重新安装。显式门为RUN_INSTALLED_RELEASE_LIFECYCLE与RUN_LIVE_EXECUTION_CLI_TESTS，仍用PG／MySQL／Redis／RustFS授权环境；命令`python -u -m pytest tests/test_framework_installed_lifecycle.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p4life521bounded --junitxml=.codex-logs/f-521-lifecycle-bounded.xml`，同名双流log。本段追加时六项正在原进程执行，未据第一项或旧完整带告警正例宣称全部通过。
+
+这些外部显式环境由提供者持有，短测试只清理自己新建的服务资源，不尝试删除外部venv，也不绕过已拒绝的目录清理。原fresh测试仍保留创建／正常清理venv的出口；最终交付分别说明本次使用现成独立安装、之前完整创建清理正例、两次用户中断及遗留条件，不能把它们合并成一次虚构的fresh零告警运行。
+
+### §521当前源码最终在线结果与提交出口
+
+`f-521-lifecycle-bounded`实际 **6 passed／280.57秒**，JUnit tests6／failure0／error0／skip0，无deselect、无pytest warning，原session9416正常exit0。两项warning-as-error保持开启，没有屏蔽告警。六项各用新的UUID PG库／MySQL配置表／Redis stream，走原main的真实组件创建与收尾；两制品各覆盖lifespan／cli_configuration／cli_release全部三个入口，每项均在原fixture中完成零连接核验和本次服务资源清理。用户的中断没有被解释为产品关闭故障，也没有把中断运行当作通过。
+
+私有f-521-bounded-readback实际exit0：六个独立结果的(source_revision,mode)组合恰为全部6个；源码revision严格为26b1208a7c0a5a14b8686458d1b250cdf7e67990／250a2b2cdd7b8103d524cf0f8cf6be6b32d6ed28，两个独立prefix、每次117个发行版与794／798个src模块，全量实际制品核验／路径归属／原共享端口／关闭结果成立；new_turns为false、原锁SHA保持c7b7b958…。六份子stderr均无ERROR。未声称默认鉴权关闭与原缺失history的预期WARNING是故障；pytest自身无warning。末次当前Agent pip check、两个新测试compileall、相关diff-check均exit0，CIM无本次Python残留。原v3稿SHA仍8a43e941…，没有改依赖／生产配置或启停容器。
+
+映射：v4 F／§14.1、§17.2前置 → §521 → 独立fresh生命周期组合测试、显式安装产物的六项短生命周期测试、原质量门 → 原完整fresh1绿但214告警／修后两次用户中断不计绿／实际独立安装产物复核＋六项当前在线6绿0skip0warning → **同一主机下两独立依赖环境与两实际源码的真实main／两种空队列CLI入口、原组件装配和每项服务资源收尾已验证** → 本轮4文件中文test提交，ID以Git／交付为准。根锁／生产src／verifier／Runtime／审批／调度器均无变更；无push／PR。
+
+证据范围明确区分：依赖真实新装及完整环境核验来自§520与本次p4life521resume已完成安装阶段，最终6项在线测试没有再次安装；修告警后的“从fresh创建一直到删除venv”的单一pytest尚无完整终态，两次暂停记录不补造JUnit。外部两份当前测试prefix按输入契约保留，之前被拒绝清理的另一中断目录也仍保留；当前结果不冒称这些目录已移除，清理限制不扩大为整个开发阻塞。ruff／mypy未安装未跑。本步没有模型／领域Runner调用或待审批任务，不代表在线双制品claim／旧审批接续、跨主机系统依赖、其它开关组合或完整E4/F。下一独立子步沿已有生产main／CLI和制品选择推进有任务的原绑定消费，先补可证明契约的失败测试，不新增执行分支。自然失租首因、各模式E3、实供应商／正式领域Runner、长稳容量、RedisSearch副本、跨介质共同停写与部署排空仍保留；goal active，全项目仍粗估4–8周有效开发／验收，外部等待另计。
