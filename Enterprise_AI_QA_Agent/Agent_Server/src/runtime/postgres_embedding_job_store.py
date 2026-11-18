@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.case_embedding_operation import (
     CASE_EMBEDDING_SOURCE_FIELDS, CaseEmbeddingOperation, CaseEmbeddingRequest, case_embedding_operation_id,
 )
@@ -70,7 +71,18 @@ class PostgresEmbeddingJobStore:
         self._table = settings.database.postgres_embedding_job_table
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "embedding_jobs",
+            (PostgresSchemaRelation(self._table,
+                ("task_id", "source_type", "source_id", "source_version", "project_id", "case_id",
+                    "case_version_id", "content_hash", "status", "embedding_version", "embedding_dimension",
+                    "redis_key", "attempts", "worker_id", "lease_expires_at", "last_error_type", "created_at",
+                    "updated_at", "completed_at", "recovery_phase", "execution_protocol_version",
+                    "provider_operation", "vector_application", "vector_replica", "completion_intent",
+                    "completion_receipt", "execution_kind", "settlement_admission", "settlement_receipt"),
+                conflict_keys=(("task_id",),)),),
+            self._initialize_sync,
+        )
 
     async def enqueue(
         self,

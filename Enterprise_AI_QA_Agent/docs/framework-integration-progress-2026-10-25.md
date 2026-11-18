@@ -23091,3 +23091,39 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §543十一组件制品已越过＋§544 rebuild真实DDL失败 → 原store唯一初始化／十二组件配置、新真实LOGIN七项、十三文件与原RedisSearch管线、env／质量门／本记录 → **main1红、7目标红／7绿、74消费方绿／1真实管线绿，最终均0skip** → **向量重建表结构维护／运行和原job／Outbox／handler消费已验；新制品全main／Worker、其它store及完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持向量重建账本的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步从真实新提交归档、选择十二组件继续原main／Worker，依下一处实际失败推进同一机制。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口仍保留；goal active，整体剩余粗估 **4–8周有效开发／验收**，外部环境等待另计。
+
+## 545. v4 F／§14.3：Embedding原效果证据与settlement账本的预初始化运行（2026-11-18）
+
+### 实际制品首失败、调用链与边界
+
+从§544实际提交`71341aa50966b5a38cdb959c2169904491f29248`继续；status仅原v3稿与私有证据。原f545_main_probe以该HEAD归档，十二组件运行原完整SDK main；原维护main／checkpoint准备、UUID空库及随机LOGIN保持。环境沿EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、127.0.0.1:9000／Redis DB2／bigdata-major。实际命令`python -u -m pytest .codex-logs/f545_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f545-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f545-main.xml`，双流同名log，实际 **1 failed／81.05秒**。
+
+制品archive SHA `8f45ee97dc8a2d639ea3fb54776813a6cb964392245a7de1ed5faeae688442c6`；十二组件实际越过，下一处PostgresEmbeddingJobStore._initialize_sync CREATE agent_embedding_jobs被public schema权限拒绝。原stderr／role-main-outcome保留，完整main仍未通过；不扩大运行账号DDL或绕过原初始化调用。
+
+先读原embedding store全部方法、effect phase／provider／application／replica／completion／settlement codec、原CaseEmbeddingSettlements、EmbeddingTaskHandler、case／vector source与原测试。参考位置→问题→采用：§533–544共享schema生命周期→运行仍在初始化时创建或增补十个证据列→原唯一initialize声明二十九列及task_id immediate conflict键，维护保留原DDL；原unknown与settlement-only规则→仅表存在不能证明不重发或原谱系不变→真实受限LOGIN复用原loopback SDK／case原样本，形成completed／unknown／原settlement后继，比较五表物理摘要与原请求数，再沿原handler读回和结算。无新增恢复／调度分支，不改变原provider或settlement权限。
+
+### TDD、装配遗漏与最终专项
+
+新增`tests/test_embedding_schema_lifecycle.py`，在原UUID数据库创建专属case／version／vector／job／Outbox五关系；case来源沿原test_embedding_job_recovery样本，实际主键为本fixture UUID，原jobs.enqueue同连接生成job和Outbox。运行LOGIN仅五表SELECT／INSERT／UPDATE与Outbox sequence USAGE，原无schema CREATE／DELETE边界保持；收尾只移除专属五表及原fixture角色，不跨库授权。实际embedding供应商响应由本机loopback端点提供，随机配置只在fixture，不新增付费或外部业务请求。
+
+目标环境为`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。实际命令`python -u -m pytest tests/test_embedding_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f545-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f545-red.xml`，双流同名log，实际 **18 failed／68.35秒**，17项均在运行initialize真实DDL权限拒绝、1项组件Literal拒绝，无skip／deselect／装配错误。三种原效果样本已通过原SDK／应用／admission形成并越过其前置断言。
+
+生产仅配置Literal增加embedding_jobs、原initialize复用helper声明二十九列与task_id键，env／质量门同步十三组件；原_initialize_sync AST SHA `14ef8ceca872ec994bda3c48917965af73f22031b5bcb11e1974452b1c0a38a7`及其它33个方法AST逐项与HEAD相等。默认[]原DDL／证据增列路径保留，不回填provider／application／completion证明、不改effect或settlement算法，真实Settings环境读取十三组件通过。
+
+首目标f545-target实际 **15 passed／3 failed／60.67秒**：三种效果正例已越过运行初始化和原证据读回，在复用handler时因新增测试runtime_h遗漏vectors属性而AttributeError；这是本轮测试装配错误，不计为产品缺陷。补入由运行账号构造的原PostgresTestCaseEmbeddingStore，生产和全部断言不变，原失败结果保留。目标同命令新f545-target-final目录实际 **18 passed／55.33秒**，failure／error／skip0，无deselect。
+
+最终专项证明反复初始化不改五关系OID／结构／全行，原provider／application／completion／settlement admission及原请求数保持；completed／unknown／待settlement原job重投不新增loopback请求、不重新执行embedding，settlement-only后继沿原规则完成且原job不改。发送前原claim／retry仍按attempt控制，旧attempt迟到fail拒绝，新enqueue幂等；原Outbox已有但job缺失时enqueue明确diverged并回滚插入。缺表／主键／延迟conflict键及十个证据列各缺失只读拒绝不修复。该结构最小核验不是全部历史codec、外键／默认值／额外约束或完整权限审计，也不将非null证明简单当成真实效果。
+
+### 跨层效果恢复、4096维管线与收尾
+
+扩大18文件，显式PG／MYSQL／REDIS门，含RedisSearch使用本地DB0及原UUID前缀，bigdata-major保持。实际命令`python -u -m pytest tests/test_embedding_schema_lifecycle.py tests/test_vector_rebuild_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_test_case_embedding_pipeline.py tests/test_embedding_job_recovery.py tests/test_case_embedding_receipts.py tests/test_case_embedding_application.py tests/test_case_embedding_reconciliation.py tests/test_case_embedding_compensation.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_case_embedding_completion.py tests/test_case_embedding_settlement_recovery.py tests/test_case_embedding_index_lifecycle.py tests/test_embedding_sdk_attempts.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f545-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f545-consumers.xml`，双流同名log，实际 **387 passed／919.04秒（15分19秒）**，failure／error／skip0，无deselect／pytest warning。续接时原句柄99253已不存在，随后只读日志／JUnit确认已终态且无Python，不因句柄丢失重启原回归。
+
+原unknown不重发、provider SDK物理请求、应用／副本／completion证明、只读对账和补偿、settlement admitted／claimed／committed三个独立Worker强杀窗口均在JUnit中实际包含并通过。真实PostgreSQL／RedisSearch和部分独立进程是真实；SDK只访问原loopback服务、部分错误／embedding／Memory仍受控，不代表真实供应商或正式领域Runner／完整E4/F。
+
+另开`RUN_LIVE_TEST_CASE_EMBEDDING_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/0`，原命令`python -u -m pytest tests/test_live_test_case_embedding_pipeline.py -q -rs --tb=short --basetemp=.codex-logs/f545-pipeline-db0 -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f545-pipeline-db0.xml`，双流同名log，实际 **1 passed／9.72秒**，failure／error／skip0，无deselect／pytest warning、exit0。真实PG 4096维binary_quantize索引、原向量查询／RedisSearch重建激活与检索断言保持；该原测试query embedding是AsyncMock、输入向量是受控数据，不冒称真实embedding供应商。
+
+两生产文件与新测试compileall、Agent环境pip check实际通过；ruff／mypy实际不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f545-readback.py')"`exit0，核对六组JUnit、17项DDL／1项配置红测、首轮装配错误保留、原no-resend／settlement／强杀必跑节点、4096管线、实际制品首失败与当前源码摘要。临时角色两前缀剩余0，无测试Python残留，原两共享Docker持续running；收尾内存约1280MiB。根锁c7b7b958…及原v3稿8a43e941…保持、历史仅追加。
+
+映射：v4 F／§14.3 → §544十二组件制品已越过＋§545 embedding真实DDL拒绝 → 原store单一初始化／十三组件配置、新真实LOGIN十八项、原完整效果／结算／SDK消费与4096真实介质管线、env／质量门／本记录 → **main1红；18目标红；首目标15绿／3装配错，修正后18绿；387消费方绿／1管线绿，最终0skip** → **Embedding结构维护／运行及原效果／结算证据消费已验；新制品全main／Worker、其它store及完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持嵌入任务账本的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步从实际新提交归档、选择十三组件继续原完整main／Worker，查证下一处失败后推进现有机制。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口仍保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。
