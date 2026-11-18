@@ -13,6 +13,7 @@ from src.infrastructure.postgres_test_case_embedding_store import (
     PostgresTestCaseEmbeddingStore,
 )
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.core.config import DatabaseConfig
 from tests.test_case_embedding_application import case_vector_job
 from tests.test_embedding_job_recovery import embedding_job
 
@@ -52,7 +53,8 @@ class _Connection:
 
 def _store(monkeypatch) -> tuple[PostgresTestCaseEmbeddingStore, list[list[str]]]:
     settings = SimpleNamespace(
-        database=SimpleNamespace(
+        database=DatabaseConfig(
+            redis_url="redis://127.0.0.1:1/0",
             postgres_test_case_embedding_table="test_case_embeddings",
             postgres_test_case_table="test_cases",
             postgres_test_case_version_table="test_case_versions",

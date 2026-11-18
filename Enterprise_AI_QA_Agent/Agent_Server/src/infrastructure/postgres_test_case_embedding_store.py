@@ -389,9 +389,12 @@ class PostgresTestCaseEmbeddingStore:
         with self._ann_index_lock:
             if key in self._prepared_ann_indexes:
                 return
-            try:
+            def prepare():
                 with postgres_connect(self._settings) as conn, conn.cursor() as cur:
                     self._ensure_ann_index(cur, version, dimension)
+            try:
+                initialize_postgres_component(self._settings, "case_vectors", (), prepare,
+                    verify=lambda cur: self._verify_ann_index(cur, version, dimension))
             except Exception:
                 LOGGER.exception(
                     "test_case_ann_index_prepare_failed",
@@ -403,6 +406,37 @@ class PostgresTestCaseEmbeddingStore:
                 "test_case_ann_index_prepared",
                 extra={"embedding_version": version, "embedding_dimension": dimension},
             )
+
+    def _verify_ann_index(self, cur, version: str, dimension: int) -> None:
+        # Same native-plan verification as postgres_schema_lifecycle's conflict
+        # inference: EXPLAIN without ANALYZE never executes the source query.
+        # Use the original candidate order expression; accept equivalent indexes
+        # regardless of their name or SQL text formatting.
+        cur.execute("SELECT x.relname FROM pg_index i JOIN pg_class x ON x.oid=i.indexrelid "
+            "JOIN pg_am a ON a.oid=x.relam WHERE i.indrelid=to_regclass(%s) "
+            "AND i.indisvalid AND i.indisready AND a.amname='hnsw'", (self._table,))
+        indexes = {row["relname"] for row in cur.fetchall()}
+        if indexes:
+            cur.execute("SET LOCAL enable_seqscan=off")
+            cur.execute("SET LOCAL enable_sort=off")
+            cur.execute("SET LOCAL enable_bitmapscan=off")
+            cur.execute("SET LOCAL enable_indexscan=on")
+            cur.execute("SET LOCAL plan_cache_mode=force_custom_plan")
+            probe = self._serialize_vector([1.0] + [0.0] * (dimension - 1))
+            cur.execute(f"EXPLAIN (ANALYZE FALSE, FORMAT JSON) SELECT e.embedding FROM {self._table} e "
+                "WHERE e.embedding_version=%s AND e.embedding_dimension=%s "
+                f"ORDER BY {self._candidate_order_expression(dimension)} LIMIT 1",
+                (version, dimension, probe))
+            plans = [cur.fetchone()["QUERY PLAN"][0]["Plan"]]
+            while plans:
+                node = plans.pop()
+                if node.get("Index Name") in indexes:
+                    return
+                plans.extend(node.get("Plans", []))
+        LOGGER.warning("test_case_ann_preinitialized_unavailable", extra={
+            "schema_component": "case_vectors", "schema_mode": "preinitialized",
+            "schema_relation": self._table, "schema_reason": "ann_index_unavailable"})
+        raise ValueError("Case vector ANN index must be preinitialized by maintenance")
 
     def _search_sync(
         self,

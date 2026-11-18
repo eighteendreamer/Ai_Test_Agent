@@ -987,3 +987,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §553接入`case_vectors`组件，原PostgresTestCaseEmbeddingStore唯一initialize声明十七列与(case_version_id,embedding_version) immediate conflict键，维护DDL不变。`tests/test_case_vector_schema_lifecycle.py`以真实受限LOGIN和正式retention样本，通过原维护upsert准备4096维／2维向量及原生索引；运行重复初始化应保持四表和全部索引OID／relfilenode／结构／全行、完整向量导出、项目隔离及只消费已启用版本。v2草稿向量不得进入检索，沿原评审启用v2后旧v1不再导出；缺表／embedding／content_hash／embedding_dimension／复合键和deferred键均只读拒绝不修复。
 
 目标沿PG／Redis门与DB2执行`python -u -m pytest tests/test_case_vector_schema_lifecycle.py -q -rs --tb=short`；扩大原embedding pipeline／application proof／ANN lifecycle、共享核验／权限／日志／lifespan，真实RedisSearch使用DB0与原UUID前缀；原4096维管线单独显式`RUN_LIVE_TEST_CASE_EMBEDDING_TESTS=1`。本步仅验证初始化和已有向量读取，原写入首次ANN DDL尚是运行／维护边界的待办，必须继续以真实受限LOGIN写入查证；不能将维护账号原upsert或受控query embedding当作新受限写入、真实供应商或完整main／Worker已验。
+
+§554在原`_prepare_ann_index_sync`入口继续复用`case_vectors`配置及共享生命周期。默认维护仍在原独立事务中执行原`_ensure_ann_index`／advisory lock；预初始化运行在只读事务中用原candidate排序表达式执行`EXPLAIN (ANALYZE FALSE,FORMAT JSON)`，只接受计划实际采用本关系valid／ready HNSW索引。核验不执行查询、不按索引名／SQL文本判相等，三种vector／halfvec／binary策略、空索引和等价改名索引均需可用；缺失／不匹配索引在任何UPSERT之前报maintenance错误，失败不写缓存、维护修复后可重试。沿用原每store版本／维度成功缓存，不能据此声称会检测成功缓存后由维护侧并发删除／重建索引；部署仍需冻结维护窗口。
+
+`tests/test_case_vector_index_readiness.py`以真实受限LOGIN核对三种策略写入／原始数值、六类错误索引不写行或污染缓存、修复后重试、原完整应用证明与向量同事务提交及重放不重发loopback SDK。原effect fixture与checkpoint角色fixture使用不同库，专项仅为新随机角色补授前者四张UUID表DML、CONNECT及USAGE，并显式核对无CREATE／DELETE、dispose专属池后撤销，不扩大其它账号权限。原`test_case_embedding_index_lifecycle.py`记录SQL的替身改用DatabaseConfig，原默认维护SQL／并发／失败重试断言不变。
+
+沿PG／Redis门与DB2运行`python -u -m pytest tests/test_case_vector_index_readiness.py tests/test_case_embedding_index_lifecycle.py -q -rs --tb=short`；扩大原source lifecycle／application／compensation／replica／completion／settlement等效果链，含RedisSearch用DB0及原UUID前缀，原4096维管线另跑。该核验只验证原排序查询可使用已维护HNSW，不能代替索引性能／容量／统计质量或全部物理定义审计；真实供应商、跨主机、完整main／独立部署Worker出口仍保留。

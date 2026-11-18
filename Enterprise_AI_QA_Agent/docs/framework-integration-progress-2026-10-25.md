@@ -23385,3 +23385,39 @@ archive SHA `1589ca08e00d31f1673f91de637c49c62826017d0cb8c7727d00bde01355b3cc`�
 映射：v4 F／§14.3 → §552二十组件已越过＋§553用例向量真实DDL失败 → 原PG唯一initialize／二十一组件配置、新真实LOGIN八项、原应用证明／ANN／4096消费、env／质量门／本记录 → **main1红、8目标红／8绿、85消费方绿／1真实管线绿，最终0skip** → **已有向量初始化与读取已验；首次ANN受限写入、最新制品全main／Worker、其它store／完整schema权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持用例向量源的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
 
 下一步优先以真实受限LOGIN复现原ANN首次写入DDL，再复用原独立事务／锁与共享维护边界修复，随后回到新提交完整main。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、§551两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
+
+## 554. v4 F／§14.3：原ANN首次准备的维护／运行分离与受限应用证明（2026-11-19）
+
+### 真实写入红测与采用机制
+
+从§553提交`f1f2e633c8021e6f40dc839937605a9a06ff9510`继续，先读原_prepare_ann_index_sync／_ensure_ann_index、application proof和索引生命周期测试。真实根因并非缺少GRANT：原首次准备即使索引已存在也执行CREATE INDEX IF NOT EXISTS，需要表owner；运行账号DML不足。原同一入口同时承担维护和运行职责，须分离该职责，不能加表owner权限或跳过索引要求。
+
+新增`tests/test_case_vector_index_readiness.py`，复用§553随机LOGIN／原retention与真实PG向量源，原维护写入分别建立2维vector、3000维halfvec、4096维binary索引；另外drop／替换本fixture索引形成missing／btree／expression／operator／dimension／version六类不兼容。目标环境沿PG／Redis门、DB2／bigdata-major。命令`python -u -m pytest tests/test_case_vector_index_readiness.py -q -rs --tb=short --basetemp=.codex-logs/f554-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f554-red.xml`，双流同名log，实际 **9 failed／32.85秒**，全部must be owner of table目标失败，无skip／deselect／装配错。
+
+为防核验误拒绝，再加空索引首写和等价改名索引两项；仍在生产改动前运行明确节点`tests/test_case_vector_index_readiness.py::test_runtime_ann_empty_or_renamed_maintained_index_accepts_first_insert`，同红测参数、新f554-red-extra目录／xml／log，实际 **2 failed／14.93秒**，同样表owner错误，无skip／deselect。三种原索引catalog事实保存于首红测各tmp_path的ann-catalog.json，原定义和时序不靠记忆推定。
+
+参考位置→问题→采用：原_prepare入口／独立事务／per-store lock/cache→正常和恢复都需要统一准备边界→原入口调用共享initialize_postgres_component的同一case_vectors配置，默认维护仍在原独立事务调用原_ensure与advisory lock，运行只读verify；共享postgres_schema_lifecycle._verify_conflict_target已有原生EXPLAIN推断→索引改名、空表或等价SQL不能被字符串比较误杀→使用原_candidate_order_expression与原版本／维度条件，EXPLAIN (ANALYZE FALSE,FORMAT JSON)确认计划实际采用本关系valid／ready HNSW，接受等价改名。只在本只读事务临时调整规划开关（enable_seqscan／enable_sort／enable_bitmapscan为off，enable_indexscan为on，plan_cache_mode为force_custom_plan），不运行源查询、不写数据，不按名称／SQL文本猜测索引语义。
+
+生产只改原准备入口并增加store-owned只读核验；原_ensure_ann_index AST SHA `84d91b78425167d03865167a1e337e3e26be2cc2f3c4bb6b6a8fa45b9ac82bde`及其它27方法（含initialize／UPSERT／application／原candidate表达式）与HEAD相等。缺失／不匹配在任何行写入前记录schema_reason=ann_index_unavailable并报maintenance ValueError，无fallback，失败不加prepared cache；原成功缓存仍按每store版本／维度使用，不假称可检测成功缓存后由维护侧并发删除／替换索引。索引容量／性能／完整物理定义审计与维护窗口冻结仍为其它出口。
+
+### 目标绿色、装配失败及真实受限证明
+
+原`tests/test_case_embedding_index_lifecycle.py`记录SQL的数据库替身缺共享配置字段，改用已有DatabaseConfig，原默认维护SQL序列／一次性／失败重试断言保持。命令`python -u -m pytest tests/test_case_vector_index_readiness.py tests/test_case_embedding_index_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f554-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f554-target.xml`，双流同名log，实际 **16 passed／36.91秒**，failure／error／skip0、无deselect。
+
+追加真实“受限LOGIN＋原向量与应用证明”跨层节点后，同命令新f554-target-final实际 **16 passed／1 failed／42.92秒**：原effect fixture使用基础测试库，restricted_checkpoint_login使用独立恢复库，测试断言误认为同库，尚未进入产品路径。这是本轮新增测试装配失败，保留原结果。修正仅为本次随机角色补授原effect fixture四张UUID表的SELECT／INSERT／UPDATE、该库CONNECT及public USAGE，明确核对无schema CREATE／向量DELETE；测试后dispose该角色专属连接池并撤销这些精确授权，不修改其它账号／PUBLIC或其它表。
+
+修正后同命令新f554-target-restricted目录，实际 **17 passed／42.48秒**，failure／error／skip0、无deselect。三种策略原索引、空索引首写、改名等价索引可用且物理身份保持；六类错误索引全行不变、不污染cache，维护按原方法修复后同store重试可写。受限LOGIN实际完成原SDK loopback已持久响应的向量＋application proof同事务提交，proof.row_sha256与真实行一致、绑定原operation；再次upsert返回0且行／job／原供应商请求数1均不变。原provider只访问loopback，不能称真实供应商；原角色和effect fixture的两库区别明确，不以配置替换原SQL。
+
+### 完整效果链回归与证据收尾
+
+扩大十五文件，显式PG／MYSQL／REDIS门，RedisSearch沿DB0及原UUID前缀、bigdata-major。命令`python -u -m pytest tests/test_case_vector_index_readiness.py tests/test_case_vector_schema_lifecycle.py tests/test_case_embedding_index_lifecycle.py tests/test_test_case_embedding_pipeline.py tests/test_case_embedding_application.py tests/test_case_embedding_reconciliation.py tests/test_case_embedding_compensation.py tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_case_embedding_completion.py tests/test_case_embedding_settlement_recovery.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f554-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f554-consumers.xml`，双流同名log，实际 **292 passed／770.05秒（12分50秒）**，failure／error／skip0、无deselect／pytest warning、exit0。
+
+十三个原独立强杀节点实际包含：应用证明3窗口、补偿2、completion2、确认提交1、副本写入前后2、settlement admitted／claimed／committed3。原unknown不重发、source／行证明／旧owner拒绝、只读对账、completion和settlement-only消费均通过；测试中主进程／独立子进程变化已核对存活才继续等待，低内存约476MiB时不放宽租约／超时或断言、不关闭其它应用。原供应商仍loopback／受控响应，PG／RedisSearch与独立进程真实；不是实际供应商／正式领域Runner或独立部署Worker验收。
+
+另开原4096管线门和DB0，命令`python -u -m pytest tests/test_live_test_case_embedding_pipeline.py -q -rs --tb=short --basetemp=.codex-logs/f554-pipeline-db0 -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f554-pipeline-db0.xml`，双流同名log，实际 **1 passed／6.36秒**，failure／error／skip0、无deselect／pytest warning、exit0。原PG binary_quantize／RedisSearch激活和检索保持；query embedding仍原AsyncMock，此管线维护账号与新增受限证明节点分开，不冒称全链已受限。
+
+本机PostgreSQL 18官方sql-explain和runtime-config-query原文、URL与SHA已保存私有`f554-upstream/references.json`，核对非执行JSON计划及五个实际配置项，无依赖升级。生产文件及两测试compileall、Agent pip check通过，ruff／mypy实际不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f554-readback.py')"`exit0，核对七组JUnit、9＋2目标红、首16绿／一次16绿1装配错／修正17绿、292消费者与1管线、十四个必跑新／原索引节点及十三强杀节点、27原方法／原_ensure不变及源码摘要。两临时角色前缀剩余0，本Agent环境无测试Python残留；其它项目服务未动、两共享Docker持续running，收尾可用内存约906MiB。原锁c7b7b958…及v3稿8a43e941…实际重验保持，历史仅追加。
+
+映射：v4 F／§14.3 → §553明确保留ANN首次写入＋§554真实表owner失败 → 同一_prepare入口复用case_vectors／共享生命周期、原维护DDL／锁不变、只读原生计划核验、新真实LOGIN写入／证明、原效果链／4096消费与env／质量门／本记录 → **9红＋2红，16目标绿／追加节点1装配错后17绿，292消费方绿／1管线绿，最终0skip** → **上述受限ANN准备与原应用证明事务已验；每store缓存后的维护并发变更、索引容量／性能／部署准备、完整新制品main／Worker及全schema权限／E4/F仍未完成** → 六相关文件status／diff与精确暂存后提交`【fix】分离用例向量索引维护与运行核验`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步从实际新提交归档到全新f555目录，二十一组件继续原SDK完整main／Worker，按下一实际失败推进。全系统完整A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
