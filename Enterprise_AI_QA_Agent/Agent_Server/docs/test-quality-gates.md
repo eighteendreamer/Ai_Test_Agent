@@ -1011,3 +1011,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §558开放`document_diff`配置，直接复用§557共享初始化及`_extra_input_columns`，task核验二十五列（含old_snapshot_id／new_snapshot_id）、原id／项目文档请求键，snapshot沿原七列／两唯一键；没有第二条比较初始化或恢复链路。`tests/test_document_difference_schema_lifecycle.py`先以原解析API保存两份真实解析结果metadata、原版本提交形成不同原件，再经真实受限LOGIN核对四状态／完整固定输入／deadline／ABA owner、失败metadata、迟到结果排序和两处事务回滚；旧／新侧同id被改metadata均拒绝，缺两表／两输入列／snapshot record／请求唯一键只读拒绝。比较使用原deterministic engine；URI仅metadata，真实对象与独立进程另以原消费者验收。
 
 运行PG／Redis门下`python -u -m pytest tests/test_document_difference_schema_lifecycle.py -q -rs --tb=short`，扩大原difference engine／storage／tasks、task pool和impact／generation消费者、共享schema／日志／权限／lifespan。原production比较模块显式`RUN_LIVE_DOCUMENT_DIFFERENCE_PRODUCTION=1`及本地介质门，各参数使用固定parse／difference stream均不存在的显式Redis命名空间；其旧fixture不清这些stream，不能在已有旧投递的共享流上据绿色推断。保留原API重启／独立解析与比较CLI／CPU失败工件／终态重放断言，不以metadata专项代表真实对象或全部受限main／Worker验收。
+
+§559开放`document_impact`，在原PostgresDocumentImpactStore覆写_schema_relations补input_checkpoint及manifest／calls／response checks／reasoning plans四关系，原共享initialize与六表DDL、领域方法保持。task二十五列、snapshot七列及原主键／业务键，calls还核(task_id,call_key)，response checks核(call_id,validator_version)，不能仅核继承两表便报告影响schema已就绪。
+
+`tests/test_document_impact_schema_lifecycle.py`以两原件／原解析比较API、原批次与推理计划构建器形成输入，真实受限LOGIN比较十八关系物理事实和原输入／调用／核验／计划metadata；覆盖四状态、ABA owner和原deadline、调用意图／已存响应／未知不重发、manifest＋phase原子回滚、输入列与四附属关系缺表／record／主键／调用业务键只读拒绝。空case引用表仅支撑原FOR SHARE查询，授SELECT／UPDATE(id)锁权限，无正式用例语义；无对象上传或模型传输，固定预算仅fixture账本metadata，不称真实计费或推理结果。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_document_impact_schema_lifecycle.py -q -rs --tb=short`，扩大原impact tasks／batches／calls／response checks／reasoning、generation／task pool与共享schema／日志／权限／lifespan。原production影响模块另开启`RUN_LIVE_DOCUMENT_IMPACT_PRODUCTION=1`及本地介质门，五原参数全部保留，包括原LangChain adapter和独立进程强杀／unknown不重发；每参数用固定parse／difference／impact及dead-letter键均不存在的显式Redis命名空间，收尾只清本轮拥有的流。真实本地PG／MySQL／RustFS／Redis、独立CLI与loopback受控供应商分开，不冒称真实供应商／正式Runner或完整受限main／Worker已验。

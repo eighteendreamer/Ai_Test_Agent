@@ -23547,3 +23547,43 @@ Config及新测试compileall、Agent pip check通过；ruff／mypy仍不可导�
 映射：v4 F／§14.3 → §557二十四组件已越过＋§558比较真实DDL失败 → 只开放document_diff／二十五组件配置，新增十二项真实LOGIN、原engine／storage／任务池／下游及生产API／CLI、env／质量门／本记录 → **main1红；首次11装配错／1目标红，修正11绿／1红，修复12绿；109消费绿／3生产绿，最终0skip** → **固定比较的最小结构配置及上述真实本地消费已验；影响／生成等受限schema、完整新制品main／Worker、全部权限／E4/F未完成** → 五相关文件status／diff及精确暂存后提交`【feat】开放固定文档比较的预初始化运行`，实际ID以Git／交付为准，不含原v3稿／私有证据，不push／PR。
 
 下一步从真实新提交归档到全新f559目录，二十五组件继续原SDK完整main／Worker，按下一真实失败推进。全系统A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、ANN维护窗口／容量及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
+
+## 559. v4 F／§14.3：影响任务输入检查点与四附属账本的预初始化核验（2026-11-19）
+
+### 从新制品失败到原架构缺口
+
+§558实际提交`7a774f8a7390eddee4040c2b9466361fe10b2696`，只含五相关文件，余原v3稿／私有证据。随后从该HEAD归档到新f559目录，二十五组件原SDK完整main沿原UUID库／随机DML LOGIN和维护准备运行。环境EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、Redis DB2／RustFS127.0.0.1:9000／bigdata-major；命令`python -u -m pytest .codex-logs/f559_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f559-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f559-main.xml`，双流同名log，实际 **1 failed／73.53秒**。archive SHA `bd86c9934ca897da124c51f5df018d61513c381c8170153a6286514e7181a90b`，二十五组件已越过，下一处共享create闭包创建agent_api_docs_impact_tasks被public schema权限拒绝；原stderr／JUnit／outcome保留，完整main仍未通过。
+
+先读原ImpactStore全方法、三账本类、原TaskStore／OperationStore、ImpactTaskService／Batches／ReasoningPlans及原task／calls／responses／workflow／生产模块。参考位置→问题→采用：§557共享继承只声明task基本列＋extra input和snapshot→影响另有input_checkpoint及manifest／calls／response checks／reasoning plans四关系，仅开放Literal会漏验→在ImpactStore的_schema_relations组合声明，用既有dataclasses.replace追加task输入检查点，四关系沿原DDL的列／键；继续原唯一initialize／维护create和领域方法，不再增初始化或恢复分支。task二十五列、snapshot七列、manifest两列／task_id键、calls四列／id和(task_id,call_key)键、response checks三列／(call_id,validator_version)键、reasoning plans两列／task_id键。
+
+本轮补读本地课程`项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html`的权限／幂等／超时轨迹、`评测工程化与CICD.html`的版本化／可追溯章节：不只比较结果→原owner／调用意图／响应／unknown和终态分别断言，真实失败原日志与修正后新目录分开，不覆盖失败；没有将课程示例或其它框架版本当项目事实。
+
+### TDD与最小实现
+
+新增`tests/test_document_impact_schema_lifecycle.py`，复用§557–558原版本提交／解析／比较API，保存两份不同原件及原快照；原批次和推理计划构建器形成完整无case的固定来源。真实UUID PG库／受限LOGIN、十八关系物理事实；两最小空case引用表只支撑原empty-ANY／FOR SHARE查询，非正式用例服务。URI均fixture metadata，原调用prepare／start／save_response与response check、plan的固定hash／预算只是持久化边界证明，不发送模型请求、不冒称对象上传、供应商用量或推理质量。
+
+沿PG／Redis门、DB2／bigdata-major，命令`python -u -m pytest tests/test_document_impact_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f559-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f559-red.xml`，双流同名log，首次 **17 failed／1 passed／66.02秒**。其中14项缺结构未拒绝和1项Literal为目标缺陷；另两项为本fixture只授SELECT不足以执行原FOR SHARE，不能归为产品恢复错误。保留首轮证据后，仅对本fixture两最小引用表加UPDATE(id)锁权限、不改生产查询；生产仍未修改，同命令新f559-red-fixture-fixed目录实际 **15 failed／3 passed／60.73秒**、error／skip0：十四结构缺口和一Literal，原owner恢复／manifest事务及既有difference输入列核验已绿。
+
+生产仅ImpactStore新_schema_relations及document_impact Literal，env／quality gate同步二十六组件；原15方法及共享operation／calls／responses／plans四文件AST逐项保持。目标同命令新f559-target目录实际 **18 passed／63.30秒**，failure／error／skip0，无deselect／warning。四任务状态／完整seed、input／manifest／plan／call response／response checks与十八关系OID／结构／全行保持；旧同名owner过期后新attempt／token保留deadline和analyzing阶段。旧owner heartbeat／input／manifest／plan／response check／call start／finish均拒绝不写；已存响应start不授发送权，旧invoking由新owner标unknown且start不授发送权，ready沿原规则可获一次意图，专项实际发送0。终态不可重领、重放同task、新key提交保持。manifest插入后phase更新被真实约束拒绝须整体回滚；缺input_checkpoint、difference输入列、四附属关系的表／record／主键及calls业务键均只读拒绝不修复。最小结构不代表全部类型／默认值／外键／codec或全权限审计。
+
+### 原批次、调用、响应、推理、工作流与下游回归
+
+十四文件显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_DOCUMENT_IMPACT_TASKS=1 RUN_LIVE_DOCUMENT_DIFFERENCE_TASKS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_TASK_POOL=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major QA_IMPACT_TASK_EVIDENCE_DIR=<Agent_Server绝对路径>/.codex-logs/f559-impact-files`。命令`python -u -m pytest tests/test_document_impact_schema_lifecycle.py tests/test_document_impact_tasks.py tests/test_document_impact_batches.py tests/test_document_impact_calls.py tests/test_document_impact_responses.py tests/test_document_impact_reasoning_plan.py tests/test_document_impact_workflow.py tests/test_document_impact_grouped_workflow.py tests/test_task_pool_document_impacts.py tests/test_generation_tasks.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f559-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f559-consumers.xml`，双流同名log，实际 **192 passed／992.89秒（16分32秒）**，failure／error／skip0，无deselect／pytest warning、exit0。
+
+原md／docx／pdf及native／adapter六组合、完整源／清单／引用、调用准备／意图／响应回执丢失、并发单意图、显式未知重试与预算、真实失败对象、固定响应核验／推理计划重放、v3／v5／分组工作流及真实心跳续租／失租取消、完整成员覆盖与partial保留、结果检查点恢复不重发、影响任务池分页／项目投影及增量生成草稿原子事务均实际包含。本轮按tmp目录／子进程事实确认持续推进，没有因低内存（约0.5–1.4GiB）重启测试或放宽租约／超时／断言；未关闭其它应用。原PG／MySQL／RustFS／Redis及解析比较process真实，供应商仍原loopback／受控回复；不是实际供应商、正式领域Runner或新受限配置完整main／Worker验收。
+
+### 五个原生产API／CLI参数与收尾
+
+先实际`python -m pytest tests/test_document_impact_production.py --collect-only -q`，原五节点收集成功／9.33秒，无运行结果冒充；完整参数为md-False-False／docx-False-False／pdf-False-False／docx-True-False／md-False-True。私有f559-production-run按这五个原node顺序运行，分别显式Redis DB3／4／5／6／7；启动前六个固定parse／difference／impact及dead-letter键均不存在，原键type／DUMP SHA保存、无TTL，原测试断言／场景不改。收尾先核本fixture UUID组／pending0并保存流事实，再只清本轮从无到有创建的流，不删既存键／清库；无新容器。
+
+环境`RUN_LIVE_DOCUMENT_IMPACT_PRODUCTION=1 RUN_LIVE_EXECUTION_CLI_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major QA_IMPACT_PRODUCTION_EVIDENCE_DIR=<Agent_Server绝对路径>/.codex-logs/f559-production-evidence`，每参数QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为对应本地DB。实际模板`python -u -m pytest tests/test_document_impact_production.py::test_production_fixed_analysis_history_and_process_recovery[<完整参数>] -q -rs --tb=short --basetemp=.codex-logs/f559-production-<完整参数> -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f559-production-<完整参数>.xml`，各自双流log，五原参数全部实际运行，无-k或deselect。
+
+实际md native **1 passed／112.80秒**、docx native **1 passed／112.30秒**、pdf native **1 passed／104.56秒**、docx adapter **1 passed／110.73秒**、md interrupt **1 passed／118.20秒**，每组failure／error／skip0、无pytest warning、exit0。原生产API、独立解析／比较／影响CLI与Outbox relay、原固定v7／coordinator-v2／配置／用例版本、完整对象hash读回、API重启／项目鉴权／非法请求／同request task、候选／计划／清单／调用／响应核验和最终快照、终态重投无新增发送／停派发后历史可读均通过；每组原loopback HTTP调用2次，不是实际供应商质量验收。原interrupt实际终止首个独立Worker并由fixture主动过期旧租约，再独立进程接管，attempt2／原unknown不自动重发；不将该场景写成自然失租根因已收敛。
+
+每DB本轮三个流长度分别2／1／2，pending0，清理后六固定键不存在，原键type／DUMP SHA全部相等。DB6新增原main配额初始化的`qa:quota:limits` hash，已记录且保留，其它四DB无新增其它键；原UUID PG库／MySQL表／自有对象由原fixture清理，本Agent测试Python残留0，两共享Docker持续running、其它项目服务未动，收尾可用内存约1710MiB。上述生产模块仍默认维护账号启动，不冒称二十六组件DML-only完整main／部署Worker或正式领域Runner已验。
+
+Config／ImpactStore／新测试及私有证据脚本compileall、Agent pip check通过；ruff／mypy仍未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f559-readback.py')"`exit0，核对十组JUnit、两fixture权限误差与十五真实目标红、18目标绿／192消费绿／5生产绿、七个必跑新／原unknown／回执丢失节点、原制品首失败及源摘要；原15方法与共享operation／三附属账本四文件AST保持，二十六组件环境读回通过，两临时角色前缀0。原锁c7b7b958…和v3稿8a43e941…实核保持，原稿／私有证据不暂存，历史仅追加。
+
+映射：v4 F／§14.3 → §558二十五组件已越过＋§559影响真实DDL失败／结构漏验 → 原共享入口组合六关系、二十六组件配置、新真实LOGIN十八项、原调用／响应／推理／两工作流／下游及生产API／独立CLI、env／质量门／本记录 → **main1红；首17红含2fixture权限误差／1绿，修正15目标红／3基线绿，修复18绿；192消费绿／5生产绿，最终0skip** → **影响六表最小结构及上述原真实本地链路已验；其它schema／MySQL／对象权限、完整新制品main／Worker、自然失租／E4/F仍未完成** → 六相关文件status／diff及精确暂存后提交`【feat】支持影响分析账本的预初始化运行`，实际ID以Git／交付为准，不含原v3稿／私有证据，不push／PR。
+
+下一步从真实新提交归档到全新f560目录，二十六组件继续原SDK完整main／Worker，按下一真实失败推进。全系统完整A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、ANN维护窗口／容量及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。

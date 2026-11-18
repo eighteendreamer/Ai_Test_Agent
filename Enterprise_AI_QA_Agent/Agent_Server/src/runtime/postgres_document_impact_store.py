@@ -6,6 +6,7 @@ separate; a saved manifest is not a model response or a completed analysis.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import hashlib
 import json
 import logging
@@ -14,6 +15,7 @@ import re
 from src.application.documents.impact_sources import impact_record_hash
 from src.runtime.postgres_document_operation_store import PostgresDocumentOperationStore
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation
 from src.schemas.case_management import TestCaseVersionRecord
 from src.schemas.document_impact import (
     DocumentImpactClaim, DocumentImpactCommand, DocumentImpactSourceSeed,
@@ -61,6 +63,16 @@ class PostgresDocumentImpactStore(PostgresDocumentOperationStore):
     @property
     def tables(self):
         return [self._snapshots, self.responses.table, self.calls.table, self._manifests, self.reasoning_plans.table, self._tasks]
+
+    def _schema_relations(self):
+        task, snapshot = super()._schema_relations()
+        return (replace(task, columns=(*task.columns, "input_checkpoint")), snapshot,
+            PostgresSchemaRelation(self._manifests, ("task_id", "record"), unique_keys=(("task_id",),)),
+            PostgresSchemaRelation(self.calls.table, ("id", "task_id", "call_key", "record"),
+                unique_keys=(("id",), ("task_id", "call_key"))),
+            PostgresSchemaRelation(self.responses.table, ("call_id", "validator_version", "record"),
+                unique_keys=(("call_id", "validator_version"),)),
+            PostgresSchemaRelation(self.reasoning_plans.table, ("task_id", "record"), unique_keys=(("task_id",),)))
 
     def _initialize_results(self, cur):
         super()._initialize_results(cur)
