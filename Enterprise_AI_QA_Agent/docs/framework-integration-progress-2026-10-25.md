@@ -22987,3 +22987,39 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §540制品八组件已越过＋§541资源意图表真实DDL失败 → 原store单一初始化／九组件配置、新真实LOGIN与Redis七项、原cleanup与明确live意图节点、env／质量门／本记录 → **main1红；6红／补名称后7红／7绿；消费者203绿＋1skip，原生命周期9绿补齐该skip，原204节点均有绿色** → **资源意图表结构维护／运行及原身份消费已验；新制品全main／Worker、browser与其它store、全权限／完整E4/F未完成** → 六相关文件检查status／diff并精确暂存后提交`【feat】支持资源分配意图的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
 
 下一步仍从真实提交制品选择九组件继续原main／Worker，按下个实际失败推进，不以当前子步替代全系统完成。保留完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口；goal active，整体剩余仍粗估 **4–8周有效开发／验收**，外部环境等待另计。
+
+## 542. v4 F／§14.3：浏览器分配generation与原生scope的预初始化运行（2026-11-18）
+
+### 实际制品失败、边界与依据
+
+上一goal轮§540–541已完成实际代码／回归及两个提交，属于进展。本轮从§541提交`623e1d48f29c93d47921b2de3d5e8310828bf210`继续，先核对Git仅原v3稿／私有证据。原句柄71235已终态，未重复启动：f542_main_probe按实际该HEAD归档，九组件运行原SDK main；原维护main／checkpoint准备与UUID服务保持。环境沿§541完整main的EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、127.0.0.1:9000／Redis DB2及bigdata-major，实际命令`python -u -m pytest .codex-logs/f542_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f542-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f542-main.xml`，双流同名log，实际 **1 failed／98.97秒**。
+
+制品archive SHA `da402ed163d7d2f22f8cb2148c587dd3141637216e0862d2b4f485b27a00a9ad`，九组件preinitialized日志已存在，下一处PostgresBrowserAllocationStore._initialize_sync的agent_browser_allocations CREATE被public schema权限拒绝，原stderr／role-main-outcome保留。不能将上一轮资源意图绿色当作完整main成功；本步只处理browser allocation，不给其它组件授DDL或跳过原Service。
+
+先读原浏览器store全部方法、BrowserAllocationProcessScope模型／哈希、原Redis租约、browser cleanup query、scope store／migration／closed projection和Windows scope lifecycle。参考位置→问题→采用：§536 serial与§541共享生命周期→运行不能ALTER generation／scope，也不能用nextval探测→原initialize声明九列、allocation_id conflict键和generation serial，复用原owned sequence／canonical nextval／USAGE或UPDATE只读核验；原sql.Identifier→特殊名称不能误解析→用原Identifier.as_string；原scope状态机→无scope旧行不能补造、closed不能重开→新真实LOGIN测试以原API构造legacy null／open／closed，保持原数据并消费原拒绝规则。不复制scope／恢复算法、不新增权限fallback。
+
+### TDD与最小实现
+
+新增`tests/test_browser_allocation_schema_lifecycle.py`，原UUID库／随机真实LOGIN，专属普通或带点号空格大小写表名，由原维护initialize创建；运行只授该表SELECT／INSERT／UPDATE及owned generation序列USAGE，无schema CREATE／表DELETE。独立`qa:test:browser-schema:<uuid>` namespace起始无键，原RedisManager形成三份300秒活动领取与原PG意图；该时长仅静态保留验证，不改既有测试或部署租约。scope描述是受控数据，用当前进程身份只作字段值，不创建／关闭任何原生Job，不信号用户进程。
+
+目标环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。实际命令`python -u -m pytest tests/test_browser_allocation_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f542-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f542-red.xml`，双流同名log，实际 **10 failed／50.90秒**：9项在真实运行initialize的DDL权限拒绝，1项组件配置不接受，无skip／装配错误。维护构造三类原scope已经越过，负例尚无只读拒绝能力。
+
+生产仅配置Literal新增`browser_allocations`，原唯一initialize接入共享helper声明九列、allocation_id immediate conflict键和generation serial，env／质量门同步十组件。原_initialize_sync AST SHA `6e845a93c297f5fb7e26d6cc5292baa5c9e14127fa8bc35d3ce89d324067cf13`与HEAD相等，除initialize外19个方法AST逐项相等；默认[]原DDL／增列路径保留，实际Settings环境读取十组件通过。
+
+目标同命令新f542-target目录，实际 **10 passed／47.51秒**，failure／error／skip0，无deselect。两种名称均重复初始化，原表OID／结构／全行摘要、sequence OID／last_value／is_called、Redis lease metadata／usage不变；legacy scope仍null，open／closed原值保留，closed重开／改变generation／闭后新process绑定、不同session／worker重分配均由原规则拒绝。原正常prepare INSERT ON CONFLICT可能消耗generation，即使最终幂等或身份冲突回滚也不能倒退序列；专项分别比较“原行不变”和“readiness不消耗sequence”，未为测试修改原算法。新运行账号可新增generation并bind受控进程字段，后续初始化不重写。
+
+缺表／process_scope列／主键／延迟conflict键，generation常量默认值／序列无归属／无权限七负例均只读拒绝且前后不修复；owned-by-none负例收尾只移除本fixture原序列。最小列／键／serial不是完整类型／默认值／额外约束／权限／历史codec审计，不据此宣称旧scope已具备真实原生关闭证明。
+
+### 原消费者、真实原生生命周期与提交
+
+扩大15文件，显式PG／MYSQL／REDIS门及`RUN_LIVE_BROWSER_TESTS=1`，Redis loopback DB2／bigdata-major，串行执行，不启停Docker、不下载浏览器。事前用已安装Playwright查询缓存路径确认Chromium文件存在；该独立sync路径查询exit0但停止时有pending Connection init／TargetClosedError诊断，不能把它视为浏览器启动通过，也没有压制该原输出或修改依赖；后述原实际生命周期测试另有完整结果。
+
+实际命令`python -u -m pytest tests/test_browser_allocation_schema_lifecycle.py tests/test_resource_allocation_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_browser_process_scope_store.py tests/test_browser_process_scope_migration.py tests/test_browser_cleanup_query.py tests/test_browser_closed_scope_projection.py tests/test_browser_close_receipt.py tests/test_browser_lease_fixture_scope.py tests/test_resource_cleanup_result_commit.py tests/test_browser_process_scope_lifecycle.py tests/test_windows_browser_process_scope.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f542-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f542-consumers.xml`，双流同名log，实际 **211 passed／264.98秒（4分24秒）**，failure／error／skip0，无deselect／pytest warning，原进程exit0。
+
+其中原browser lifecycle七项、Windows Process Scope九项、scope Alembic迁移五项均真实运行，无以开关skip替代。实际包含原Chromium／driver创建前持久scope、真实native close后业务投影失败、取消和ACK丢失、scope写入before／after独立进程强杀；Job-at-creation与uncontained-control对照仍保持，原关闭scope／原进程集证明、late orphan／instance query与closed projection消费均沿原机制。真实进程只属于原UUID测试fixture，不信号用户其它进程；模型／供应商无调用，部分故障及scope字段仍是原受控输入。该组证明这些原入口在当前源码下通过，不代表十组件新制品全main／Worker、全部browser录制／领域UI Runner、跨主机或完整E4/F通过。
+
+两生产文件与新测试compileall、当前Agent pip check通过；ruff／mypy实际不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f542-readback.py')"`实际exit0，核对四组JUnit、9项DDL／1项配置红测、两种表名正例／原生强杀／真实树对照必跑节点、原制品首失败、19方法与DDL不变和当前源码摘要；f542-readback.json保留。两临时角色前缀剩余0，本测试browser-schema Redis keys0，无测试Python残留；原两共享Docker持续running，收尾内存约843MiB。原锁SHA c7b7b958…及v3稿8a43e941…保持，实施记录仅追加。
+
+映射：v4 F／§14.3 → §541制品九组件已越过＋§542 browser allocation真实DDL失败 → 原store唯一初始化／十组件配置、新真实LOGIN／Redis十项、原scope／清理／迁移／Chromium与Windows生命周期、env／质量门／本记录 → **main1红、10目标红／10绿、211消费方绿，最终全量0skip** → **browser分配表结构维护／运行与原generation／scope消费已验；新制品全main／Worker、其它store与完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持浏览器分配结构的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步仍由实际新提交归档、选择十组件跑原main／Worker，查下个实际失败再继续同一生命周期架构。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口仍保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。

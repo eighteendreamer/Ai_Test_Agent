@@ -10,6 +10,7 @@ from dataclasses import asdict
 from psycopg import sql
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.browser_process_scope import (BrowserAllocationProcessScope,BrowserNativeScope,
     BrowserNativeScopeClosure,browser_scope_allocation_hash)
@@ -23,7 +24,14 @@ class PostgresBrowserAllocationStore:
         self._table = sql.Identifier(settings.database.postgres_browser_allocation_table)
 
     async def initialize(self):
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "browser_allocations",
+            (PostgresSchemaRelation(self._table.as_string(),
+                ("allocation_id", "generation", "lease_namespace", "host_id", "session_name",
+                    "lease_record", "processes", "created_at", "process_scope"),
+                conflict_keys=(("allocation_id",),), serial_columns=("generation",)),),
+            self._initialize_sync,
+        )
 
     def _initialize_sync(self):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:

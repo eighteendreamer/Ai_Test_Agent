@@ -30,7 +30,7 @@ class DatabaseConfig(BaseModel):
     postgres_preinitialized_components: list[Literal[
         "resource_quotas", "projects", "business_environments", "sessions",
         "api_credential_references", "task_outbox", "agent_tasks", "framework_model_calls",
-        "resource_allocations",
+        "resource_allocations", "browser_allocations",
     ]] = Field(default_factory=list)
     postgres_schema_check_timeout_ms: int = Field(default=30_000, gt=0)
 
