@@ -22625,3 +22625,41 @@ wire实证：两个Responses样本全部请求路径为`/v1/responses`；两个A
 映射：v4 F／§14.3、§17.2前置 → §529原Chat恢复＋§530 → 原manifest验收协议透传、5项入口契约、其余三协议六项独立恢复、新quality gate与本记录 → **4红／默认1绿、消费方58绿、真实三协议6绿，全部0skip** → **当前三种协议的同主机独立制品、新snapshot、strict retention与批准／拒绝恢复已验证；完整E4/F未完成** → 本轮5相关文件同一commit `【test】验证三协议严格恢复与原审批续接`，实际ID以Git／交付为准。
 
 下一步核对v4§14.3维护权限与运行权限分离的当前实现并按证据补齐可验证缺口，继续完整A/B/C/D/E/F范围；不得将四协议当前局部证据称为生产发布完成。部署保留时长／共同停写、未知效果清点／旧Worker排空、未声明Runner范围、真实供应商与正式领域Runner、其它模式完整E3、自然失租首因、长稳／最大容量／RedisSearch副本、跨主机及完整E4/F仍待。整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部环境／授权等待另计。
+
+## 531. v4 F／§14.3：checkpoint 显式维护与预初始化运行的真实数据库权限分离（2026-11-18）
+
+### 续接、已有能力与真实缺口
+
+从§530实际提交`14ce6e83cb807d07b63d91cba09c72acf89f5e7b`继续，上一轮三协议六项真实恢复和提交属于进展。当前Git仍仅原v3稿／私有证据，无遗留相关测试进程；原两个共享容器持续running，不启停服务、不升级依赖、不新增付费／外部目标。先读v4§14.3、最新记录、checkpoint provider／fenced reader／threaded saver／owner SQL、原初始化／取消／关闭／Delta／审批测试及配置消费方，不从方法名称推断数据库权限。
+
+原BoundPostgresReader／FencedPostgresSaver已拒绝setup和delete_thread，source-only首次open也不执行DDL，原测试已有覆盖，故不重复实现。实际问题在provider首次owner open与部署setup耦合：即使schema已由维护账号准备，仍执行CREATE SCHEMA。先以原UUID空库fixture创建随机临时LOGIN角色，真实认证而非SET ROLE；仅授予checkpoint数据SELECT／INSERT／UPDATE、迁移表SELECT和两个原owner锁表SELECT／UPDATE。先核实无superuser／建库／建角色、database／schema CREATE、checkpoint DELETE／TRUNCATE，再走原provider。
+
+首轮`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major python -u -m pytest tests/test_framework_runtime_database_privileges.py -vv -x -rs --tb=short --junitxml=.codex-logs/f531-first.xml`，双流`f531-first.log`，实际 **1 failed／18.12秒／exit1**，零skip。已预初始化的schema仍在provider.setup中CREATE SCHEMA IF NOT EXISTS处得到真实`psycopg.errors.InsufficientPrivilege: permission denied for database up_h12_source_...`。这不是缺表、虚构角色或本地异常替身；PostgreSQL会先要求数据库CREATE权限，IF NOT EXISTS并不使该调用成为可用的运行账号路径。
+
+参考位置→问题→采用：固定官方PostgresSaver3.1.2的setup／MIGRATIONS（安装源码实际读取，10项迁移，最后v9）→部署初始化由调用者显式负责，SDK没有本项目所需只读ready模式→维护继续复用原setup，运行只读核验四表和迁移水位；原provider锁及_settle_pool_operation→线程取消不能丢弃池／DDL／查询→新核验复用同一生命周期；原configure_runtime_owner_transaction→短事务锁／语句超时已有策略→只读核验直接复用；原维护CLI显式库／execute与安全日志→新CLI沿同一操作边界，不另造调度／凭据fallback。
+
+### TDD与实现
+
+先补预初始化配置、缺schema／水位落后／缺数据表不修复、维护CLI显式执行和序列化契约。`f531-contract-red.log/xml`同目标文件、`-q -rs --tb=short`及两个strict warning开关，实际 **6 failed／27.43秒／exit1**：受限账号仍实际CREATE失败，三个未就绪情况没有被拒绝，新CLI不存在，新字段不存在；零skip。角色测试先以model_copy声明预期配置，原实现仍忽略它，未用配置校验失败冒充权限根因。
+
+新增`DeepAgentsConfig.checkpoint_auto_setup`及`.env.example`，默认true保留原行为；false在原open唯一初始化位置只读核验，不调用setup。原DDL仅提取为_setup_schema，仍完整委托固定SDK，未复制定义或加权限异常fallback。只读核验确认四张固定表存在、迁移水位至少到当前固定版最后一项；缺失／落后用安全reason日志和明确ValueError拒绝，池清理沿原路径。更高水位不因数字较大被误拒；这不是完整DDL漂移或业务权限审计。source-only Reader原语义保持，正常执行／恢复共用原provider。
+
+新增`python -m src.cli.initialize_framework_checkpoints --postgres-database <现有库> [--execute]`：默认使用核验模式，未就绪exit1且不建schema／修迁移；execute才用该进程维护凭据调用原setup，重复执行保留原表OID／行。只用既有DATABASE和checkpoint_schema配置，无生产路由／公共数据格式／新依赖变化；异常输出类型和可检索阶段，不输出连接／凭据／异常正文。运行进程用单独账号并配置false；旧制品不识别此配置，不能靠给旧代码传false就宣称完成降权切换。
+
+首次实现后`f531-green`实际 **1 failed／5 passed／64.73秒**：受限open与原fenced写入已通过，余下失败是测试把SQLAlchemy直接SQL边界的真实DELETE拒绝当作裸psycopg异常捕获。按项目同类.orig断言修正为ProgrammingError且严格确认orig为InsufficientPrivilege，未删除／弱化SQL层负例。随后补官方并行Delta图、重开池的只读历史与节点零重执，以及核验取消后等待线程／池收尾，均复用原机制。
+
+最终目标命令同上、`-q -rs --tb=short --basetemp=.codex-logs/f531-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f531-target.xml`，双流`f531-target.log`，实际 **8 passed／59.53秒／exit0**，零failure／error／skip。原真实登录角色完成checkpoint／pending writes、官方StateGraph并行Delta写入和重开后读取；Python能力拒绝setup／delete，SQL DELETE WHERE false实际权限拒绝且无数据删除。三个未就绪样本前后关系OID／迁移记录不变；核验取消不抛弃线程，不授出writer；CLI默认零DDL、execute／repeat幂等。角色只撤销本UUID库授权、核原OID和零连接后移除，不DROP OWNED／终止外来连接。
+
+### 跨层回归、收尾与证据范围
+
+同环境实际命令`python -u -m pytest tests/test_framework_runtime_database_privileges.py tests/test_framework_checkpoint_fencing.py tests/test_framework_checkpoint_initialization.py tests/test_framework_checkpoint_close.py tests/test_framework_delta_replay_order.py tests/test_framework_approval_continuation.py tests/test_framework_approval_result_reconstruction.py tests/test_controlled_case_graph_input.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f531-consumers.xml`，双流`f531-consumers.log`，实际 **245 passed／204.55秒／exit0**，零failure／error／skip，无deselect／pytest warning。包括原默认setup取消／关闭／重开、同连接owner fence、Delta顺序、审批继续／原结果重建与受控图输入、配置消费者；未改消息或结果断言。
+
+验证使用Agent3.11.18解释器、真实PG／Redis、官方Saver3.1.2／LangGraph1.2.12及原本地模型替身／故障门；新Delta图无需供应商，维护CLI是该解释器的独立子进程。它没有证明独立安装制品、全main／Worker受限账号启动、完整HITL账本授权、对象存储凭据隔离或正式领域Runner；不能用本组替代E4部署验收。固定psycopg3.3.5／pool3.3.1实际读回，根锁不改。
+
+三生产文件及新测试compileall、Agent pip check实际通过；ruff／mypy实际不可导入，未安装／未运行。只读收尾脚本首轮LIKE字面百分号触发driver占位错误，查询未成功，未改产品；改为参数化left前缀查询后exit0、临时角色剩余0。本轮CLI／pytest Python残留0，原Docker仍两容器持续running。`python -c "import runpy; runpy.run_path('.codex-logs/f531-readback.py')"`实际exit0，`f531-readback.json`复核五组JUnit、角色剩余0、当前规范化源码摘要与固定版本。预期缺schema／权限／取消负例有相应安全日志，不将它们虚报为全程零error日志。
+
+全局核对新配置／CLI／provider引用，quality gates和env示例同步；原根锁SHA仍c7b7b958…、原v3 SHA仍8a43e941…，历史只追加。Git status／diff／暂存范围核对，仅本轮相关文件提交，不含v3草稿／私有证据，不push／PR。
+
+映射：v4 F／§14.3 → §531真实受限账号CREATE失败 → 原provider预初始化模式、配置／env、新维护CLI、8项目标与245消费方、质量门／本记录 → **首轮真实1红、契约6红、异常包装1红／5绿、最终8绿／245绿，全部0skip** → **checkpoint层维护与运行权限的独立真实账号路径已验；全系统权限与完整E4/F仍未完成** → 本轮7相关文件同一commit `【feat】分离检查点维护初始化与受限运行核验`，实际ID以Git／交付为准。
+
+下一步继续真实核对main／Worker业务初始化的维护职责和受限账号消费，先复现下一处实际权限阻塞，不盲目跳过建表或追加宽权限。完整A/B/C/D/E/F范围不缩减；部署保留时长／共同停写／未知效果与旧Worker排空、其它模式完整E3、正式Runner／真实供应商、自然失租首因、长稳容量／RedisSearch副本、跨主机和完整E4/F仍待。整体goal active，剩余粗估仍 **4–8周有效开发／验收**，外部环境／授权等待另计。

@@ -542,6 +542,7 @@ class DeepAgentsConfig(BaseModel):
     governed_tools_enabled: bool = False
     structured_output_enabled: bool = False
     checkpoint_enabled: bool = False
+    checkpoint_auto_setup: bool = True
     checkpoint_schema: str = "deepagents_checkpoint"
     checkpoint_pool_size: int = Field(default=4, ge=1, le=32)
     checkpoint_lock_timeout_ms: int = Field(default=5000, ge=1)

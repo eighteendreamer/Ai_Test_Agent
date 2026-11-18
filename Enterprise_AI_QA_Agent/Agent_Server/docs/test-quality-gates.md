@@ -889,3 +889,11 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §530的 `tests/test_framework_installed_manifest_protocols.py` 沿用独立安装与原生备份的显式环境门，命令为 `python -u -m pytest tests/test_framework_installed_manifest_protocols.py -vv -x -rs --tb=short`。它在 Responses／Anthropic／Gemini × 批准／拒绝六项中直接调用原 manifest 验收函数，固定 `retention` 模式，保留原维护预览／执行、真实新快照、双严格门恢复、原生消息比较、正式结果／账本／ACK／replay和批准分支App检查。原函数默认协议仍为 Chat Completions，原六项不改变选择；入口契约测试单独验证默认与四个显式协议的透传，仅计测试装配替身范围。
 
 新增协议每项还须读取受控HTTP服务保存的真实请求路径：Responses为`/v1/responses`，Anthropic为`/v1/messages`，Gemini为`/v1beta/models/...:generateContent`或`:streamGenerateContent`；实际路径与原main的transport及独立manifest结果必须一致。只改配置标签或复用另一协议的绿色不算通过。各项仍是固定官方SDK／本地受控供应商与同主机真实服务，跨主机部署、真实供应商品质和其它模式／Runner另验。
+
+§531的 checkpoint 维护／运行配置为 `DEEP_AGENTS__CHECKPOINT_AUTO_SETUP`，默认 `true` 保持既有开发初始化行为。受限运行账号先由维护账号在相同业务数据库和 `DEEP_AGENTS__CHECKPOINT_SCHEMA` 执行 `python -m src.cli.initialize_framework_checkpoints --postgres-database <现有库> --execute`，再在运行进程配置 `false`。维护 CLI 缺省只核验：四张固定版 checkpoint 表和迁移水位就绪才返回 verified；缺表／落后明确 exit1，不创建 schema，不修复迁移。只有显式 execute 才运行原 pinned Saver.setup；维护凭据来自该进程既有 DATABASE 配置，不增加凭据 fallback。
+
+预初始化运行在原 provider.open 的唯一初始化位置执行只读核验，沿用原池锁、取消收尾和短事务超时；普通执行与恢复不增加另一条分支。核验要求固定版四表存在且迁移水位至少到该固定版最后一项，不拒绝单纯更高的水位，也不把水位检查当作完整 schema／权限审计。source-only Reader 仍保持原无 DDL／无 owner 权限语义，既有 setup／delete_thread 禁止保留。新配置需相应源码支持，不能把它交给不识别此配置的旧制品后宣称受限账号切换已经兼容。
+
+`tests/test_framework_runtime_database_privileges.py` 使用原 UUID 空库 fixture 和新建的随机临时 PostgreSQL 登录角色，只授予 checkpoint 的 SELECT／INSERT／UPDATE、迁移表 SELECT 和两个原 owner 锁表的 SELECT／UPDATE；先核实无 superuser／建库／建角色、数据库或 schema CREATE、checkpoint DELETE／TRUNCATE，再验证原 fenced 写入、官方并行 Delta 图、重开池后的只读历史与零节点重执，以及 SQL 层 DELETE WHERE false 实际拒绝。角色清理核对原 OID、零连接，仅撤销本测试库授权并移除本测试角色，不 DROP OWNED／终止外来连接。缺表／迁移落后／缺数据表、核验取消和维护 CLI 幂等均有对应真实测试。
+
+该组仅证明 checkpoint provider 层的真实账号与能力边界；全 main／Worker 的业务表初始化、HITL 全部账本授权、对象存储凭据和维护账号隔离、部署角色发放／滚动切换仍需另验。不得用这组图／数据库测试代替正式 RunItem／领域 Runner 或完整 E4／F。

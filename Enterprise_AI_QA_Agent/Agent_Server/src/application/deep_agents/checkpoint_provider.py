@@ -93,19 +93,15 @@ class DeepAgentCheckpointProvider:
                     self._pool, self._saver = pool, saver
                     (await self._settle_pool_operation("open", pool.open)).raise_failure()
                 if source is None and not self._initialized:
-                    from psycopg import sql
-
-                    def setup():
-                        with self._pool.connection() as connection:
-                            connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(
-                                sql.Identifier(self._settings.deep_agents.checkpoint_schema)))
-                        self._saver.setup()
-
-                    (await self._settle_pool_operation("setup", setup)).raise_failure()
+                    auto_setup = self._settings.deep_agents.checkpoint_auto_setup
+                    operation, callback = (("setup", self._setup_schema) if auto_setup
+                        else ("verify_schema", self._verify_schema))
+                    (await self._settle_pool_operation(operation, callback)).raise_failure()
                     self._initialized = True
                     logger.info(
                         "deep_agent_checkpoint_ready",
                         extra={"schema": self._settings.deep_agents.checkpoint_schema,
+                            "status": "initialized" if auto_setup else "verified",
                             "delta_replay_order": "task_path_task_id_idx",
                             "delta_history_reader": "official_base_ancestor_walk"},
                     )
@@ -141,6 +137,42 @@ class DeepAgentCheckpointProvider:
                 and sink.runtime_owner == execution_owner else None)
             yield FencedPostgresSaver(self._pool, settings=self._settings,
                 owner=execution_owner, serde=self._saver.serde, event_prefix=prefix)
+
+    def _setup_schema(self):
+        from psycopg import sql
+
+        with self._pool.connection() as connection:
+            connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(
+                sql.Identifier(self._settings.deep_agents.checkpoint_schema)))
+        self._saver.setup()
+
+    def _verify_schema(self):
+        # No upstream counterpart (checked: PostgresSaver 3.1.2 setup/MIGRATIONS,
+        # BoundPostgresReader, v4 section 14.3): runtime accounts verify the
+        # deployed schema without inheriting maintenance DDL or migrations.
+        from psycopg import sql
+        from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
+
+        schema = self._settings.deep_agents.checkpoint_schema
+        # Pinned MIGRATIONS 0..3 own these relations; later entries evolve them.
+        tables = ("checkpoint_migrations", "checkpoints", "checkpoint_blobs", "checkpoint_writes")
+        with self._pool.connection() as connection, connection.transaction(), connection.cursor() as cur:
+            cur.execute("SET TRANSACTION READ ONLY")
+            configure_runtime_owner_transaction(cur, self._settings)
+            present = []
+            for table in tables:
+                cur.execute("SELECT to_regclass(%s) AS relation", (f"{schema}.{table}",))
+                present.append(cur.fetchone()["relation"] is not None)
+            version = None
+            if all(present):
+                cur.execute(sql.SQL("SELECT max(v) AS version FROM {}").format(
+                    sql.Identifier(schema, "checkpoint_migrations")))
+                version = cur.fetchone()["version"]
+            if not all(present) or version is None or version < len(self._saver.MIGRATIONS) - 1:
+                reason = "checkpoint_relations_missing" if not all(present) else "checkpoint_migrations_incomplete"
+                logger.warning("deep_agent_checkpoint_preinitialized_unavailable", extra={
+                    "schema": schema, "recovery_reason": reason, "status": "unavailable"})
+                raise ValueError("Checkpoint schema must be preinitialized by maintenance")
 
     async def close(self) -> None:
         async with self._lock:
