@@ -39,6 +39,8 @@ sys.path.insert(0, str(source / 'Agent_Server'))
 reference = json.loads(reference)
 importlib.import_module('src.main')
 def observe(phase):
+    from src.core.config import get_settings
+    config = get_settings().deep_agents
     distributions = list(importlib.metadata.distributions())
     for distribution in distributions:
         assert pathlib.Path(distribution.locate_file('')).resolve().is_relative_to(prefix), distribution.metadata['Name']
@@ -48,6 +50,9 @@ def observe(phase):
     output.write_text(json.dumps({'phase': phase, 'source_revision': reference['source_revision'],
         'prefix': str(prefix), 'source_root': str(source), 'dependency_count': len(distributions),
         'src_module_count': len(paths), 'module': module,
+        'new_turns_enabled': config.new_turns_enabled,
+        'message_policy_configured': config.message_submission_policy is not None,
+        'case_policy_configured': config.controlled_case_submission_policy is not None,
         'elapsed_seconds': time.monotonic() - started,
         'release_reference': reference}, indent=2), encoding='utf-8')
 observe('imports_checked')
@@ -91,8 +96,7 @@ def database_originals(settings):
         return result
 
 
-@pytest.mark.asyncio
-async def test_new_independent_release_defers_old_approval_and_bound_release_finishes(tmp_path, installed_releases):
+async def build_installed_release_pair(tmp_path, installed_releases):
     evidence, material, pythons, prefixes = installed_releases
     # §522 found a real formatter omission in both immutable historical
     # releases. Build this committed fix in the independently installed
@@ -124,6 +128,13 @@ print(json.dumps({'reference': reference.model_dump(mode='json'),
     assert built["reference"]["archive_sha256"] != old["archive_sha256"]
     references = [old, built["reference"]]
     sources = [evidence / "installed-0", newer_source]
+    return store, references, sources
+
+
+@pytest.mark.asyncio
+async def test_new_independent_release_defers_old_approval_and_bound_release_finishes(tmp_path, installed_releases):
+    evidence, material, pythons, prefixes = installed_releases
+    store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
     observations = []
     selected = []
 

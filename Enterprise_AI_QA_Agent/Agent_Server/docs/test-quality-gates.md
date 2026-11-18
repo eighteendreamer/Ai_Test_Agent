@@ -859,3 +859,7 @@ producer 归档 Git 最近两个实际修改 `Agent_Server/src` 的提交；文�
 该门复用原 `test_ai_stream_production_cli` 全部业务断言：旧制品真实 main／API 创建冻结运行和待审批图，新制品真实 v2 CLI 对旧审批在 claim 前延迟，同一投递由原兼容制品接续，最终比较原生 messages、账本、正式结算、终态 ACK／重复投递、历史入库和真实 App 回执。延迟前后逐表比较本次专属 PG 库的业务及原生 checkpoint／writes 原件，同时比较模型请求数、Redis 原消息及 pending／dead-letter。接续 Worker 关闭新 Turn 并撤除新提交 policy，原已冻结绑定仍须成功消费。SDK 供应商为受控 loopback HTTP；服务和进程真实，尚不证明实供应商、其它模式／协议、跨主机部署、共同停写／排空或完整 E4。
 
 审批／结算延期的 `defer_reason` 必须沿统一 `ContextFormatter` 渲染，不能只存在于进程内 LogRecord extra。`tests/test_framework_defer_logging.py` 使用真实独立制品失败身份经过原 dispatcher／capabilities，并检查原因码、None、非标量脱敏及任意私有 extra 仍不可见；原机器原因码不因生产日志格式化而丢失。测试命令为 `python -m pytest tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py tests/test_metrics_core.py tests/test_observability_contracts.py -q -rs --tb=short`；该专项是单元／日志消费验证，独立进程真实性由前述完整门单独验收。
+
+`tests/test_framework_installed_current_approval.py`（§524）进一步以独立 producer 归档当前真实提交，独立 consumer 运行该制品自身的正式批准／拒绝链。显式门及安装输入与前述有任务门相同，命令为 `python -u -m pytest tests/test_framework_installed_current_approval.py -q -rs --tb=short`。原 main 测试仅增加缺省空的待审批观察回调；在原 waiting_approval 已证实、HTTP决定尚未提交时，停止本测试旧 API，在原端口启动同一制品的原 API，配置关闭新 Turn 并撤除两种新提交 policy，保留原执行／历史能力。重启前后的原 Run detail 和全部 PG 表行必须相等，随后由重启后的 HTTP 接受原批准／拒绝决定、真实 CLI 消费同一冻结绑定。
+
+当前制品的两个 API、五个原 CLI 每项均检查真实 prefix、完整发行版／src 归属、原生产 preflight 的 revision／archive SHA，以及实际配置中的新 Turn／两种 policy 布尔事实；不把父进程意图当作子进程配置证据。原 native messages、账本、正式结果、ACK／重复投递及批准分支的历史／App断言均保留。重启仅涉及本测试进程和 UUID 服务资源，既有外部环境不重新安装；它证明同主机当前制品的该回滚窗口，不替代跨主机滚动升级、未知效果清点／旧 Worker 排空或完整 E4。

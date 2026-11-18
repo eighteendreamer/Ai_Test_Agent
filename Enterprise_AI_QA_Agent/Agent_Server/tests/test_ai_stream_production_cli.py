@@ -184,7 +184,7 @@ def returned_owner_diagnostics(directory, task_ids, binding_id):
 @pytest.mark.parametrize("decision",["approved","denied"])
 async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport,
         frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal",stage_duration_seconds=None,metrics_probe=None,
-        runtime_factory=isolated_runtime,before_worker=None):
+        runtime_factory=isolated_runtime,before_worker=None,approval_wait_probe=None):
     release_store,_,reference=committed_sdk_release
     phases=[]
     with _provider(transport,response_factory=production_replies(transport,decision,phases,sla_receipt_mode=sla_receipt_mode)) as (provider,sends):
@@ -277,6 +277,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                             waiting,=detail["items"]
                             assert waiting["status"]=="waiting_approval",detail
                             assert phases==["planning","graph_tool"] and len(sends)==2
+                            if approval_wait_probe is not None:
+                                await approval_wait_probe(client,settings,processes,waiting)
                             accepted=await post(f"/run-items/{item_id}/approval",{"approval_id":waiting["approval_id"],"decision":decision},202)
                             assert accepted["task"]["operation"]=="case_approval"
                         else:
