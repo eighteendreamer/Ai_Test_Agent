@@ -19,6 +19,7 @@ class PostgresSchemaRelation:
     table: str
     columns: tuple[str, ...]
     unique_keys: tuple[tuple[str, ...], ...] = ()
+    conflict_keys: tuple[tuple[str, ...], ...] = ()
 
 
 def initialize_postgres_component(
@@ -74,19 +75,24 @@ def _verify_relations(settings: Settings, relations: tuple[PostgresSchemaRelatio
             cur.execute(sql.SQL("SELECT {} FROM {} LIMIT 0").format(
                 sql.SQL(",").join(sql.Identifier(name) for name in relation.columns),
                 sql.SQL(table)))
-            if not relation.unique_keys:
+            if not relation.unique_keys and not relation.conflict_keys:
                 continue
             # pg_index distinguishes key attributes from INCLUDE attributes.
-            # Match INSERT ON CONFLICT inference, not index name or key order.
+            # Business uniqueness can be deferred; INSERT ON CONFLICT requires
+            # immediate indexes. Neither contract depends on name or key order.
             # PostgreSQL 18: catalog-pg-index and sql-insert.
-            cur.execute("SELECT array_agg(a.attname ORDER BY k.position) AS columns "
+            cur.execute("SELECT array_agg(a.attname ORDER BY k.position) AS columns,i.indimmediate "
                 "FROM pg_catalog.pg_index i "
                 "CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(attribute_number,position) "
                 "JOIN pg_catalog.pg_attribute a "
                 "ON a.attrelid=i.indrelid AND a.attnum=k.attribute_number "
                 "WHERE i.indrelid=%s AND i.indisunique AND i.indisvalid AND i.indisready "
-                "AND i.indimmediate AND i.indpred IS NULL AND i.indexprs IS NULL "
-                "AND k.position<=i.indnkeyatts GROUP BY i.indexrelid", (oid,))
-            keys = {frozenset(row["columns"]) for row in cur.fetchall()}
+                "AND i.indpred IS NULL AND i.indexprs IS NULL "
+                "AND k.position<=i.indnkeyatts GROUP BY i.indexrelid,i.indimmediate", (oid,))
+            indexes = cur.fetchall()
+            keys = {frozenset(row["columns"]) for row in indexes}
             if any(frozenset(key) not in keys for key in relation.unique_keys):
                 _unavailable(table, "unique_key_missing")
+            conflict_keys = {frozenset(row["columns"]) for row in indexes if row["indimmediate"]}
+            if any(frozenset(key) not in conflict_keys for key in relation.conflict_keys):
+                _unavailable(table, "conflict_key_missing")

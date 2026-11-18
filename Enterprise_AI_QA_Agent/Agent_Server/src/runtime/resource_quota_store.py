@@ -22,7 +22,7 @@ class ResourceQuotaStore:
             initialize_postgres_component, self._settings, "resource_quotas",
             (PostgresSchemaRelation(self._table,
                 ("scope", "scope_id", "resource_type", "quota_limit", "updated_at"),
-                (("scope", "scope_id", "resource_type"),)),),
+                conflict_keys=(("scope", "scope_id", "resource_type"),)),),
             self._initialize_sync,
         )
 

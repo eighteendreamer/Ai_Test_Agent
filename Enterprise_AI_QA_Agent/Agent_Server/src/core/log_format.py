@@ -34,6 +34,7 @@ DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 DIAGNOSTIC_FIELDS = (
     "task_id", "monitor_operation", "operation_seconds", "monitor_seconds", "error_type",
     "schema", "cancellation_count",
+    "schema_component", "schema_mode", "schema_relation", "schema_reason",
     "resource_type", "fencing_token", "lease_renew_reason", "defer_reason",
     "lease_renew_operation_seconds",
     "application", "fallback", "request_count",

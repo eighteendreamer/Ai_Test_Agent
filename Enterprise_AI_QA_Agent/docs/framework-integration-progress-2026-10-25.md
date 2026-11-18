@@ -22705,3 +22705,35 @@ Agent解释器实际命令：`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 D
 映射：v4 F／§14.3 → §531 checkpoint边界＋§533真实main权限失败 → 共享schema生命周期、配额接入、两项配置／env、10项目标、quality gate及本记录 → **完整main真实1红、初始10红、组件3红／7deselect、目标10绿、消费方首轮137绿／1skip后最终138绿** → **配额组件维护／受限运行契约已验；当前新制品完整main／Worker及其它store仍未验通过，完整E4/F未完成** → 本轮7文件提交`【feat】分离配额结构维护与受限运行装载`，实际ID以Git／交付为准。
 
 下一步从本次实际提交制品重跑原main探针，明确启用resource_quotas预初始化，查证下一处真实权限阻塞再接入同一机制，禁止盲目授DDL或跳过业务初始化。全系统A/B/C/D/E/F出口、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、部署共同停写／保留期限／未知效果及旧Worker排空继续保留。整体goal active，当前仍粗估 **4–8周有效开发／验收**，外部等待另计。
+
+## 534. v4 F／§14.3：项目表复用预初始化生命周期与真实数据库冲突诊断（2026-11-18）
+
+### 新制品真实失败与本步范围
+
+从§533实际提交`b7b525ab664dbecee8dccead67875e712ee229db`归档新制品，原f532探针不覆盖；新私有`f534_main_probe.py`仅在受限运行账号设置`postgres_preinitialized_components=["resource_quotas"]`，其它原main／维护／UUID服务／角色断言不变。同§533完整真实环境，命令`python -u -m pytest .codex-logs/f534_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f534-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f534-main.xml`，双流f534-main.log，实际 **1 failed／78.20秒**。新revision正确、archive SHA `ac087838f67ac0980556b5b727065e37c2fbada81e298b96d13716b6790a2e05`；运行main已完成配额初始化，下一处实际在`ProjectService.initialize → PostgresProjectStore._initialize_sync`的CREATE TABLE agent_projects收到public schema权限拒绝。完整main仍失败，不能把原配额绿色扩成全启动完成。
+
+读原ProjectStore／Service／HTTP路由、ProjectRecord及同类初始化，项目Service只有原store初始化，不另造运行分支。此类维护／运行耦合继续复用§533共享机制；本步只声明projects组件，原DDL／维护默认路径仍唯一。共享核验要区分两种真实契约：项目普通INSERT的业务唯一性允许可延迟约束，配额ON CONFLICT仍必须immediate，不能把后者要求推广成所有业务表的门。
+
+### TDD、实际发现与修复
+
+新增`tests/test_project_schema_lifecycle.py`，复用§531随机真实LOGIN／UUID库，在专属项目表以维护账号建原结构／原记录，运行账号仅SELECT／INSERT／UPDATE；每项收尾只撤该专属表权限。初始8项契约红测`f534-red.log/xml`，实际 **8 failed／35.68秒**，7项实际CREATE权限失败，配置项仍只接受resource_quotas。新增组件后不跳过原ProjectService，而在原PostgresProjectStore.initialize使用同一helper，声明11个原读写列及id／project_key／graph_scope_key三个唯一键。新列表支持resource_quotas和projects，缺省[]不变；同一Settings嵌套环境配置实际读回通过。
+
+共享`PostgresSchemaRelation`增加明确conflict_keys，原unique_keys表示业务唯一性；catalog仍要求有效／ready且无部分谓词／表达式，只在conflict_keys要求immediate，忽略INCLUDE、按键集合比较。原配额改为显式conflict_keys，原10项严格负例保留，未放宽ON CONFLICT要求。项目原默认DDL和索引不重写，预初始化仅核验最小契约，不承诺完整schema／类型／索引性能审计。
+
+真实新main stderr还有可观测性缺口：helper写入了schema_component／schema_mode等extra，但原ContextFormatter白名单未渲染，实际行只有postgres_component_initialized。新增`tests/test_postgres_schema_logging.py`直接使用原helper日志记录与原生产formatter，`f534-logging-red.log/xml`实际 **3 failed／1.08秒**；随后只在原诊断白名单增加component／mode／relation／reason四个标量字段，不渲染任意extra／非标量，不另造日志设施。
+
+第一次目标组`f534-target.log/xml`实际 **1 failed／20 passed／44.44秒**，真实项目初始化已过，失败暴露原数据库错误翻译：图作用域UniqueViolation被错误报成DuplicateProjectKeyError。根因是原静态方法读取包装异常而非driver诊断，并在str(SQLAlchemy异常)内匹配project_key；完整INSERT语句本就含该列。原`ApiDocStore._delete_sync`与import_store已有IntegrityError.orig处理，采用相同数据库边界，不猜异常全文。先补真实REVOKE INSERT样本，`f534-permission-red.log/xml`实际 **1 failed／8 deselected／11.52秒**，证明权限拒绝也被原逻辑误报成重复键，非假造异常。
+
+create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViolation才按diag.constraint_name翻译既有业务错误；ProgrammingError／权限错误原样传播，未吞错。新增真实store＋原HTTP router断言两类冲突409的detail仍分别正确、失败不落新行。正常读写／更新／归档、缺表／列／三个唯一键不修复、可延迟唯一性与默认维护幂等均保留。没有改API字段／状态码定义、没有新路由／调度／凭据fallback。
+
+### 当前验证、证据与剩余
+
+最终目标命令：显式RUN_LIVE_POSTGRES_TESTS=1、RUN_LIVE_REDIS_TESTS=1、DATABASE__REDIS_URL为loopback DB2、FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major，`python -u -m pytest tests/test_project_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py -q -rs --tb=short --basetemp=.codex-logs/f534-target-fixed -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f534-target-fixed.xml`，双流同名log，实际 **23 passed／46.86秒**，0skip／deselect。项目10项、配额原10项、日志3项全部当前源码通过。HTTP是ASGI进程内消费原路由，数据库和登录真实，不冒称真实监听API／独立Worker已过。
+
+消费方沿§533完整11文件集合，增加两新文件及`test_project_management_api.py test_project_overview.py test_session_project_binding.py test_api_doc_project_binding.py test_framework_project_context.py test_framework_defer_logging.py test_framework_file_restore_logging.py test_metrics_core.py test_observability_contracts.py`，共22文件；显式POSTGRES／MYSQL／REDIS／BROWSER门，原DB2／容器，`python -u -m pytest <上述22文件> -q -rs --tb=short --basetemp=.codex-logs/f534-consumers`及同两个strict warning／JUnit开关，双流f534-consumers.log/xml，实际 **241 passed／105.67秒**，零failure／error／skip、无deselect。保留原配额真实装载、checkpoint角色、admission、SQL池生命周期及配置；项目API／部分上下文和日志故障门仍为原替身范围，不能当作完整领域执行通过。
+
+五生产文件和两新测试compileall、pip check实际通过；ruff／mypy仍不可导入、未安装／未运行。全局核对组件配置、关系声明、conflict_keys和日志字段引用，env／quality gate同步。私有`python -c "import runpy;runpy.run_path('.codex-logs/f534-readback.py')"`exit0，七组JUnit／真实main制品身份／失败首因／源码摘要读回保存，两个临时角色前缀剩余均0；无Python残留，原Docker两共享容器持续running。根锁／原v3稿SHA保持，不暂存v3或私有证据。
+
+映射：v4 F／§14.3 → §533原配额制品＋§534新main项目表真实拒绝 → 项目接入共享生命周期、唯一性／conflict键区分、结构化错误翻译、日志白名单、10项项目／3项日志及原消费方、env／quality gate／本记录 → **完整main1红、契约8红、日志3红、首次目标1红／20绿、权限1红／8deselect、最终23绿／241绿，最终0skip** → **项目表受限登录与原CRUD／HTTP消费已验；本步提交后的全main／Worker和其余store仍待，完整E4/F未完成** → 10个相关文件检查status／diff／精确暂存后提交`【feat】支持项目预初始化并纠正数据库冲突诊断`，实际ID以Git／交付为准，不push／PR。
+
+下一步由实际提交归档，明确选择resource_quotas＋projects再次走原main；按新的真实阻塞继续声明同一机制，不通过授DDL、跳过Service或复制恢复链取得绿色。保持完整A/B/C/D/E/F及§533列举的部署／实供应商／正式Runner／其它模式／长稳容量等出口。整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部等待另计，不承诺日历完成日。

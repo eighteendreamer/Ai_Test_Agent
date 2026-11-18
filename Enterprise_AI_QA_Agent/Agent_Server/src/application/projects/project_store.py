@@ -4,8 +4,15 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Protocol
 
+from psycopg.errors import UniqueViolation
+from sqlalchemy.exc import IntegrityError
+
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import (
+    PostgresSchemaRelation,
+    initialize_postgres_component,
+)
 from src.schemas.project import ProjectRecord, ProjectStatus
 
 
@@ -136,7 +143,14 @@ class PostgresProjectStore:
         return self._settings.database.postgres_project_table
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "projects",
+            (PostgresSchemaRelation(self._table,
+                ("id", "project_key", "name", "description", "base_url", "graph_scope_key",
+                    "status", "created_by", "created_at", "updated_at", "archived_at"),
+                unique_keys=(("id",), ("project_key",), ("graph_scope_key",))),),
+            self._initialize_sync,
+        )
 
     async def create(self, project: ProjectRecord) -> ProjectRecord:
         return await asyncio.to_thread(self._create_sync, project)
@@ -209,7 +223,7 @@ class PostgresProjectStore:
                         self._parameters(project),
                     )
                     row = cur.fetchone()
-        except Exception as exc:
+        except IntegrityError as exc:
             self._translate_integrity_error(exc, project)
             raise
         return self._from_row(row)
@@ -303,7 +317,7 @@ class PostgresProjectStore:
                         ),
                     )
                     row = cur.fetchone()
-        except Exception as exc:
+        except IntegrityError as exc:
             self._translate_integrity_error(exc, project)
             raise
         if not row:
@@ -336,14 +350,17 @@ class PostgresProjectStore:
         return ProjectRecord.model_validate(values)
 
     @staticmethod
-    def _translate_integrity_error(exc: Exception, project: ProjectRecord) -> None:
-        constraint = str(getattr(getattr(exc, "diag", None), "constraint_name", "") or "")
-        message = str(exc).lower()
-        if "project_key" in constraint or "project_key" in message:
+    def _translate_integrity_error(exc: IntegrityError, project: ProjectRecord) -> None:
+        # Follow ApiDocStore's SQLAlchemy boundary: only the original driver's
+        # diagnostic identifies a constraint; wrapped SQL contains every column.
+        if not isinstance(exc.orig, UniqueViolation):
+            return
+        constraint = exc.orig.diag.constraint_name or ""
+        if "project_key" in constraint:
             raise DuplicateProjectKeyError(
                 f"project_key already exists: {project.project_key}"
             ) from exc
-        if "graph_scope_key" in constraint or "graph_scope_key" in message:
+        if "graph_scope_key" in constraint:
             raise DuplicateGraphScopeError(
                 f"graph_scope_key already exists: {project.graph_scope_key}"
             ) from exc

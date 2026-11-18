@@ -27,7 +27,7 @@ class DatabaseConfig(BaseModel):
     postgres_database: str = "QA-Agent"
     postgres_connect_timeout_seconds: float = 5.0
     postgres_pool_size: int = 12
-    postgres_preinitialized_components: list[Literal["resource_quotas"]] = Field(default_factory=list)
+    postgres_preinitialized_components: list[Literal["resource_quotas", "projects"]] = Field(default_factory=list)
     postgres_schema_check_timeout_ms: int = Field(default=30_000, gt=0)
 
     postgres_memory_table: str = "agent_memories"
