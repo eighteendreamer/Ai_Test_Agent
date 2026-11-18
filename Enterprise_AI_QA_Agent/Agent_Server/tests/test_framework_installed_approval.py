@@ -40,7 +40,11 @@ reference = json.loads(reference)
 importlib.import_module('src.main')
 def observe(phase):
     from src.core.config import get_settings
+    import os
     config = get_settings().deep_agents
+    sdk_config = pathlib.Path(os.environ['ANTHROPIC_CONFIG_DIR']).resolve()
+    assert sdk_config.is_dir() and not any(sdk_config.iterdir())
+    assert sdk_config.parent == output.parent.resolve()
     distributions = list(importlib.metadata.distributions())
     for distribution in distributions:
         assert pathlib.Path(distribution.locate_file('')).resolve().is_relative_to(prefix), distribution.metadata['Name']
@@ -53,6 +57,7 @@ def observe(phase):
         'new_turns_enabled': config.new_turns_enabled,
         'message_policy_configured': config.message_submission_policy is not None,
         'case_policy_configured': config.controlled_case_submission_policy is not None,
+        'anthropic_config_dir': str(sdk_config), 'anthropic_config_empty': True,
         'elapsed_seconds': time.monotonic() - started,
         'release_reference': reference}, indent=2), encoding='utf-8')
 observe('imports_checked')
@@ -69,6 +74,8 @@ class ReleaseProcesses(Processes):
         super().__init__(directory, settings, python=python, source_root=source / "Agent_Server")
         self.source, self.store, self.reference = source, store, reference
         self.setting_fields = set(type(settings).model_fields)
+        self.sdk_config = directory / "anthropic-config"
+        self.sdk_config.mkdir(exist_ok=True)
 
     def start(self, name, *args):
         assert args[:1] == ("-m",), args
@@ -77,6 +84,10 @@ class ReleaseProcesses(Processes):
         self.env = {key: value for key, value in self.env.items()
             if key.lower() in self.setting_fields | {"systemroot", "windir", "path", "temp", "tmp"}}
         self.env["PYTHONIOENCODING"] = "utf-8"
+        # Locked anthropic credentials._config_dir checks this before its
+        # Path.home fallback, even with an explicit API key. Use an owned empty
+        # directory; never inherit the user's profile or credentials directory.
+        self.env["ANTHROPIC_CONFIG_DIR"] = str(self.sdk_config.resolve())
         return super().start(name, "-I", "-B", "-c", ENTRY, str(self.source),
             str(Path(self.python).parent.parent), str(self.store), json.dumps(self.reference),
             str(self.directory / (name + ".release.json")), *args[1:])

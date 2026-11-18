@@ -22385,3 +22385,51 @@ CIM无本轮相关Python残留，Docker原两个共享容器仍持续running；f
 映射：v4 F／§14.1–14.2、§17.2前置 → §524 → 共享独立制品builder与配置证据、原完整测试的缺省待审批回调、新current批准／拒绝API回滚验收、质量门与本记录 → **边界红1／当前制品完整2绿／原消费者4绿，全部0skip** → **同主机当前制品自身的新绑定、待审批时同端口API配置回滚及原CLI接续／终态／App已验证；其余协议／模式、跨主机与完整E4/F未完成** → 本轮5相关文件同一commit `【test】验证当前独立制品的待审批API回滚`，实际ID以Git／交付为准。提交前检查status／diff／精确暂存，原v3草稿和私有证据不提交，不push／PR。
 
 下一出口是当前独立制品在其余已支持SDK协议下的同一正式链与回滚窗口，仍复用唯一main／CLI／native投影；此后保留各模式完整E3、实供应商／领域Runner、自然三秒失租首因、长稳／最大容量、RedisSearch副本、跨介质共同停写／恢复点／保留期／未知效果清点及旧Worker排空／跨部署回滚／完整E4。此前修告警后fresh至venv删除组合的中断事实仍未补齐，不以本步已有环境验收替代。goal保持active，全项目粗估仍 **4–8周有效开发／验收**，外部环境与授权等待另计。
+
+## 525. v4 F／§14.1–14.2：独立当前制品的四原生协议审批／API回滚矩阵（2026-11-18）
+
+### 基线、范围与查证
+
+上一轮为实际进展：§524 `4eb06c664779dbec0419eb0c5a9ee37ee6237cfe`已提交，当前制品2绿／原消费者4绿及边界红1均有真实原件。复核Git仍仅原v3稿和私有证据，CIM无上一轮测试Python；Docker仅Memgraph／bigdata-major原共享服务持续running，可用内存约1477MiB。原v3与根锁未改，不启动／停止共享服务，不新增下载／付费调用／外部目标。
+
+阅读最新记录、v4 §13.4／§14.1–14.2、`test_framework_installed_current_approval`、原完整main／CLI、原四协议`TRANSPORTS`／`_config`／`_provider`／原生请求与工具回复、官方工厂及SDK原协议端点专项。采用方式：既有四协议表→矩阵直接引用原TRANSPORTS，避免自造另一份支持范围；原run_main→只把原硬编码Chat Completions变为实际transport参数，保持全部业务／native／账本断言；原官方SDK端点专项→读取本次受控服务捕获的原HTTP路径，三个/v1端点精确比较，Gemini比较原v1beta model generate／streamGenerate端点；SDK／工厂／Runtime和所有源制品核验均保持原实现。
+
+本步扩展的是已实现行为的独立安装环境验收，未宣称发现产品缺陷，也不以人为修改正确实现制造红测。先将完整验收参数化为四协议×approved／denied八项，再实际执行；若有真实失败，保留该协议／决定的完整样本并按根因修复，不跳过messages或替换供应商协议。新增结果transport及捕获的native_http_paths，回滚观察也保存transport；不能把配置标签或旧Chat Completions绿色当作当前协议证明。
+
+### 当前正在执行的完整矩阵
+
+实际命令（Agent_Server，Agent Python）启用RUN_INSTALLED_RELEASE_APPROVAL／RUN_LIVE_EXECUTION_CLI_TESTS及PG／MySQL／Redis／RustFS live门，§521原安装证据与两份Python显式输入，Redis环回DB2／RustFS环回9000，运行`python -u -m pytest tests/test_framework_installed_current_approval.py -vv -x -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p525matrix --junitxml=.codex-logs/f-525-matrix.xml`，同名双流log。八项串行，各自新UUID服务资源、原HEAD归档恢复、真实consumer依赖与原main／CLI、待审批API同端口重启、原HTTP决定、原生消息与正式结算／重复投递；四项批准还保留真实build／Chromium App回执。
+
+本段追加时原session仍运行，未以已收集八项或部分child当作通过。`-x`只在真实失败时停止，若停止则后续项明确未运行，不能声称矩阵通过；完整JUnit／失败或绿色、静态检查与交付待原终态后追加。没有延长原50秒API就绪或180／300秒Worker期限、不重置冻结预算／deadline、不以另一协议降级。原私有环境按输入契约保留；goal active，全系统完整范围不缩小。
+
+### 首轮真实失败、隔离环境根因与最小修正
+
+`f-525-matrix`最终 **1 failed／2 passed，770.59秒**，原进程exit1。前两项approved Chat Completions／Responses完整通过，捕获路径分别为/v1/chat/completions、/v1/responses；approved Anthropic在正式规划得到planning_failed，未进入运行／审批。其后approved Gemini及四项denied共5项因-x未执行，不能称8项矩阵通过，亦不称skip。失败provider原件phases／requests均空，API日志case_planning_failed的error_type为RuntimeError，首HTTP请求之前就失败；不是messages比较失败。
+
+先用Agent现有环境原DTO流式链、真实loopback Anthropic HTTP作最小诊断，含json_object optional及temperature=None，两次均正常发1请求；只是缩小环境差异，不冒称复现失败。独立诊断首版缺测试目录sys.path导致辅助测试模块导入错误，未触发产品调用；补齐该脚本路径后使用失败项原独立consumer Python、原恢复制品和相同去用户目录的Settings环境，**returncode1／实际请求0**可复现原RuntimeError。安全堆栈保留在私有f-525-clean-anthropic.stdout／stderr，没有打印凭据／Prompt。
+
+确切调用链为原DTO invoke→AnthropicMessagesClient._make_client→固定anthropic AsyncAnthropic.__init__:707→_warn_env_shadow:102→credentials._has_auto_discoverable_credentials:242→_read_active_config_pointer→_config_dir:83→Path.home／expanduser。固定安装源码`anthropic/lib/credentials/_constants.py:68–85`明确ANTHROPIC_CONFIG_DIR优先，其次Windows APPDATA，再Path.home；`anthropic/_client.py`即使有显式api_key也先探测auto-discovery。原ReleaseProcesses只保留系统基础变量和Settings，移除了HOME／USERPROFILE／APPDATA，使官方预检查无法解析home。这是本次测试环境装配遗漏，不是生产审批、框架或供应商重试缺陷。
+
+参考固定官方源码→解决目录解析又隔离真实用户凭据→仅在测试ReleaseProcesses为每个测试目录创建owned空anthropic-config，设置官方ANTHROPIC_CONFIG_DIR；仍不继承用户profile或真实凭据目录、不改site-packages／生产SDK客户端、不关闭官方认证／preflight、不升级依赖。每个业务child原ENTRY在导入后及正常返回后检查目录在本测试根内且为空，并保存实际配置目录与empty事实。统一修正应用于原旧绑定测试和当前矩阵，无重复fallback／新调度层。
+
+目标真实失败项再次执行原全部live门／安装输入／两种warning-as-error，命令`python -u -m pytest 'tests/test_framework_installed_current_approval.py::test_current_installed_release_accepts_original_approval_after_api_rollback[approved-anthropic_messages]' -vv -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p525anthropic --junitxml=.codex-logs/f-525-anthropic.xml`。本段追加时目标原进程仍运行，最终结果后追加；前两绿色不移植到修改后的最终完整矩阵，也未更改原失败文件。
+
+### 真实失败项转绿与完整扩大验收
+
+`f-525-anthropic`最终 **1 passed／377.33秒**，failure／error／skip0，无deselect／pytest warning，原进程exit0。Anthropic已实际发请求并正式planned，完整待审批、同端口API回滚、原HTTP批准、SDK负载、严格原生messages／账本／结算、ACK／重复投递、原历史与Chromium App回执全部执行通过；实际路径精确/v1/messages。每个child确认ANTHROPIC_CONFIG_DIR属于本测试且为空，未借用用户目录，前端build实际12.63秒。不能把它单项绿色当作完整矩阵绿色。
+
+随后保持原全部live门／安装输入／两种warning-as-error和原期限，运行`python -u -m pytest tests/test_framework_installed_current_approval.py tests/test_framework_installed_approval.py tests/test_execution_cli_processes.py -vv -x -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p525final --junitxml=.codex-logs/f-525-final.xml`，同名双流log。目标11项：四协议×两决定8项完整当前制品回滚、受本次环境修正影响的原旧绑定链1项、原Process显式／缺省2项。八项从头重新执行，不累计首轮两项绿色；本段追加时该原进程仍运行，完整终态另追加。
+
+### 完整矩阵与受影响消费方最终结果
+
+`f-525-final`最终 **11 passed／3123.77秒**，JUnit failure／error／skip0，无deselect／pytest warning；原进程正常exit0，-x没有提前退出。两种warning-as-error均保持。当前四协议×approved／denied全部8项、原旧绑定claim前延迟／兼容制品续接1项、Process显式／缺省2项均是本步最后源码实跑，不累计首轮2绿或目标单项1绿。首轮真实失败与5项未运行事实保持原样，未被最终绿色覆盖。
+
+只读`f-525-final-readback.json`复核11项JUnit、八组完整PG before／after、63个业务child原件（矩阵56＋旧绑定7）、全部发行版／prefix／src及生产preflight、专属SDK目录仍属于各测试根且为空、五张实际App截图。八项矩阵各87张表完整行相等；四批准均正式passed／ToolJob completed、请求6／账本5，四拒绝均正式blocked／ToolJob denied、请求3／账本2，native messages均4且原严格两个投影比较通过。Chat／Responses／Anthropic实际原生路径分别精确/v1/chat/completions、/v1/responses、/v1/messages；Gemini实际捕获/v1beta/models/controlled-sdk-main:generateContent及:streamGenerateContent。没有协议降级或借用另一协议HTTP响应。
+
+八项实际producer都从Git提交`4eb06c664779dbec0419eb0c5a9ee37ee6237cfe`归档，archive SHA均`af688503547fca5993eea211cee5123c53072a002922c9d28b8a124b63b22452`；所有63个业务child均117发行版且只在本次显式venv，依赖仍为原锁版本。旧绑定回归的新制品仍明确framework_release_artifact_unavailable、87表不变／pending1／请求数不变，随后旧兼容制品完成原正式批准及App回执。完整组所有子stderr无ERROR级日志／Traceback／RuntimeWarning／DeprecationWarning。
+
+本步两个测试文件compileall、相关diff-check和当前Agent pip check实际通过；ruff／mypy均实际不可导入，未安装／未运行。原requirements SHA保持c7b7b958…，原v3用户草稿SHA保持8a43e941…；CIM无本轮相关Python残留，原两个共享Docker容器持续running，未启停。各UUID服务资源由原fixture正常清理，显式输入venv和历史被拒清理目录均保留，不冒称已删除。真实数据库／Redis／RustFS／独立进程／官方SDK与实际PerfRunnerService已执行；供应商仅受控loopback，原锁独立安装来自§520–521，本步没有再次安装依赖，不替代真实供应商或跨主机验收。
+
+映射：v4 F／§14.1–14.2、§17.2前置 → §525 → 原独立current测试四协议参数化／实际HTTP证据、共享ReleaseProcesses官方SDK专属空目录与逐child证明、质量门与原记录 → **首轮红1／绿2、5未运行；独立最小真实红；Anthropic完整1绿；最终11绿0skip** → **同主机原锁独立环境的当前制品四协议正式批准／拒绝、待审批API回滚、原生结果和旧绑定兼容消费已验证；完整E4/F未完成** → 本轮4相关文件同一commit `【test】验证独立制品四协议审批回滚并隔离SDK配置`，实际ID以Git／交付为准。提交前精确status／diff／暂存与历史前缀检查；不含原v3和私有证据，不push／PR。
+
+下一独立出口沿既有`framework_backup_trial.py`／`framework_manifest_trial.py`／真实备份恢复CLI，把本次独立制品与原待审批链纳入备份／恢复点的同一验收，不新建调度器。仍保留各模式完整E3、真实供应商／领域Runner、自然三秒失租首因、长稳／最大容量、RedisSearch副本、跨介质共同停写／保留期／未知效果清点及旧Worker排空／跨部署回滚和完整E4/F。此前修告警后fresh创建至删除venv的组合中断亦未补造成功。整体goal active，全项目粗估仍 **4–8周有效开发／验收**，外部环境与授权等待另计。

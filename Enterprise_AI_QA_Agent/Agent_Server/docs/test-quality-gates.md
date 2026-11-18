@@ -863,3 +863,7 @@ producer 归档 Git 最近两个实际修改 `Agent_Server/src` 的提交；文�
 `tests/test_framework_installed_current_approval.py`（§524）进一步以独立 producer 归档当前真实提交，独立 consumer 运行该制品自身的正式批准／拒绝链。显式门及安装输入与前述有任务门相同，命令为 `python -u -m pytest tests/test_framework_installed_current_approval.py -q -rs --tb=short`。原 main 测试仅增加缺省空的待审批观察回调；在原 waiting_approval 已证实、HTTP决定尚未提交时，停止本测试旧 API，在原端口启动同一制品的原 API，配置关闭新 Turn 并撤除两种新提交 policy，保留原执行／历史能力。重启前后的原 Run detail 和全部 PG 表行必须相等，随后由重启后的 HTTP 接受原批准／拒绝决定、真实 CLI 消费同一冻结绑定。
 
 当前制品的两个 API、五个原 CLI 每项均检查真实 prefix、完整发行版／src 归属、原生产 preflight 的 revision／archive SHA，以及实际配置中的新 Turn／两种 policy 布尔事实；不把父进程意图当作子进程配置证据。原 native messages、账本、正式结果、ACK／重复投递及批准分支的历史／App断言均保留。重启仅涉及本测试进程和 UUID 服务资源，既有外部环境不重新安装；它证明同主机当前制品的该回滚窗口，不替代跨主机滚动升级、未知效果清点／旧 Worker 排空或完整 E4。
+
+§525将同一独立制品门扩展为原 `test_framework_chat_models.TRANSPORTS` 四协议×批准／拒绝八项，显式门与命令不变。协议值实际透传原完整main／CLI，逐项读取受控服务捕获的原HTTP请求：Chat Completions、Responses、Anthropic分别要求原`/v1/chat/completions`、`/v1/responses`、`/v1/messages`；Gemini要求原`/v1beta/models/...:generateContent`或`:streamGenerateContent`。结果分别保存transport与实际路径，不能把配置标签或另一协议的绿色当作当前协议通过。八项串行使用各自UUID隔离资源、原固定SDK／原锁；供应商仍为本地受控HTTP，真实供应商质量与其它模式／部署矩阵另验。
+
+独立测试启动器为固定版 Anthropic SDK 显式设置 `ANTHROPIC_CONFIG_DIR` 到本测试工作目录内的空目录，并在每个业务 child 运行前后核对目录归属及为空，保存实际目录事实。其官方凭据预检查即使传入 API key 仍会解析本地配置目录；移除 HOME／USERPROFILE／APPDATA 后不能任由它回退 `Path.home()`。不继承用户真实配置目录或 profile，不伪造凭据／关闭官方认证，也不修改 SDK 或生产客户端。其它运行环境仍按各自部署配置提供系统目录，此测试约束不等于更改生产认证策略。

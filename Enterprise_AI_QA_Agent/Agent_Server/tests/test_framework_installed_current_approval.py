@@ -13,12 +13,14 @@ from tests.test_framework_installed_approval import (
     ReleaseProcesses, build_installed_release_pair, database_originals, pytestmark,
 )
 from tests.test_framework_installed_lifecycle import installed_releases
+from tests.test_framework_chat_models import TRANSPORTS
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_current_installed_release_accepts_original_approval_after_api_rollback(
-        tmp_path, installed_releases, decision):
+        tmp_path, installed_releases, decision, transport):
     evidence, material, pythons, prefixes = installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
     reference, source = references[1], sources[1]
@@ -58,11 +60,11 @@ async def test_current_installed_release_accepts_original_approval_after_api_rol
         restored_rows = database_originals(settings)
         (tmp_path / "api-rollback-after.json").write_text(json.dumps(restored_rows, indent=2), encoding="utf-8")
         assert restored_rows == original_rows, "API rollback changed the parked original graph or business rows"
-        observed.append({"decision": decision, "unchanged_tables": len(original_rows),
+        observed.append({"decision": decision, "transport": transport, "unchanged_tables": len(original_rows),
             "waiting_approval_id": waiting["approval_id"], "same_http_port": client.base_url.port})
 
     await run_main(tmp_path, (store, source, FrameworkReleaseReference.model_validate(reference)),
-        decision, "openai_chat_completions", runtime_factory=runtime, approval_wait_probe=waiting_probe)
+        decision, transport, runtime_factory=runtime, approval_wait_probe=waiting_probe)
     assert len(observed) == 1
     proofs = {path.name: json.loads(path.read_text(encoding="utf-8"))
         for path in tmp_path.glob("*.release.json")}
@@ -83,11 +85,22 @@ async def test_current_installed_release_accepts_original_approval_after_api_rol
         assert "framework_release_preflight_verified" in stderr
         assert reference["source_revision"] in stderr and reference["archive_sha256"] in stderr
     result = json.loads((tmp_path / "sdk-main-result.json").read_text(encoding="utf-8"))
+    assert result["transport"] == transport
     assert result["binding"]["release_reference"] == reference
     assert result["job"]["status"] == ("completed" if decision == "approved" else "denied")
     assert result["provider_requests"] == (6 if decision == "approved" else 3)
+    provider = json.loads((tmp_path / "sdk-main-provider.json").read_text(encoding="utf-8"))
+    assert len(provider["requests"]) == result["provider_requests"]
+    paths = {request["path"].partition("?")[0] for request in provider["requests"]}
+    if transport == "google_gemini_generate_content":
+        assert paths and all(path.startswith("/v1beta/models/") and path.rsplit(":", 1)[-1] in {
+            "generateContent", "streamGenerateContent"} for path in paths)
+    else:
+        assert paths == {{"openai_chat_completions": "/v1/chat/completions",
+            "openai_responses": "/v1/responses", "anthropic_messages": "/v1/messages"}[transport]}
     (tmp_path / "installed-current-approval-result.json").write_text(json.dumps({
-        "installation_evidence": str(evidence), "reference": reference, "decision": decision,
+        "installation_evidence": str(evidence), "reference": reference, "decision": decision, "transport": transport,
+        "native_http_paths": sorted(paths),
         "processes": proofs, "rollback": observed,
         "scope": "independent current release main/CLI and same-port API rollback; controlled loopback SDK"},
         indent=2), encoding="utf-8")
