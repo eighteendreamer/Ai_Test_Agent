@@ -965,3 +965,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §548接入`mcp_servers`组件，原PostgresMCPServerStore唯一initialize声明十列和id immediate conflict键，维护继续原旧列转换／DDL；显式预初始化运行只读核验。原main随后调用的`migrate_legacy_integrations`复用同一来源筛选与确定性UUID映射，运行若仍有未迁移MCP来源必须在任何插入前报告maintenance错误；已迁移来源返回0且不覆盖用户后续编辑。默认维护迁移、并发幂等及原管理写入规则保持。
 
 `tests/test_mcp_schema_lifecycle.py`用真实受限LOGIN和UUID数据库比较原OID／结构／全行以及原持久化完整投影；该codec原有UTC无时区归一化及purpose派生description与mutation返回值的差异必须在初始化前读回识别，不能删字段规避。覆盖缺少迁移不写入、维护补迁移后运行核验、管理新增／更新，以及缺表／config／purpose／supported_protocols／id键／deferred conflict键只读拒绝。沿PG／Redis门与DB2执行`python -u -m pytest tests/test_mcp_schema_lifecycle.py -q -rs --tb=short`，扩大原`test_mcp_management_route_status.py`、共享核验／权限／日志／registry／lifespan回归。专项只保存disabled命令或loopback配置元数据，不启动命令或连接外部MCP；不代表真实MCP供应商、完整main／Worker、完整类型／旧格式或权限审计通过。
+
+§549接入`memory`组件，原PostgresVectorMemoryStore唯一initialize声明十六列和id immediate conflict键。原自动维护仍执行extension／vector列归一化和索引维护；预初始化运行在共享只读事务中另核对embedding确为无固定维度的vector，不能转换列、重写表或删除原索引。该检查仅落实原unbounded VECTOR契约，证据journal仍走原独立维护／首次使用规则，本步未声明全证据表预初始化。
+
+`tests/test_memory_schema_lifecycle.py`以真实受限LOGIN写入4096维、3维和无embedding记录，创建pgvector原生部分HNSW表达式索引，比较表／索引OID、relfilenode、结构与全行，并核对原检索／导出、运行新增维度及无新embedding时保留旧向量的写入规则；缺表／三列／id键／deferred键／固定维度／错误类型均必须拒绝且不修复。沿PG／Redis门、DB2执行`python -u -m pytest tests/test_memory_schema_lifecycle.py tests/test_postgres_vector_memory_schema.py -q -rs --tb=short`；原维护单测改用真实DatabaseConfig替代缺少共享配置字段的数据库替身，原DDL归一化断言保持。
+
+跨层回归需覆盖原backfill unknown不重发、向量副本与对账／repair、page及turn Memory投影／强杀恢复、显式证据维护CLI与observation投影；含RedisSearch时使用DB0和原UUID key前缀，显式PG／MYSQL／REDIS门。供应商／embedding故障仍使用原受控响应，4096维专项输入是受控向量，不代表真实embedding供应商；`test_live_memory_vector_retrieval.py`会调用真实模型，须另有明确授权，不能随PG门扩大调用。本步不代表完整main／独立部署Worker、全部证据表权限或全系统验收通过。

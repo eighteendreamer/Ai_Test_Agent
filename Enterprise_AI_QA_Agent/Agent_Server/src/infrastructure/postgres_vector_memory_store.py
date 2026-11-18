@@ -20,6 +20,7 @@ from src.application.observability.business_metrics import (
 )
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.postgres_memory_embedding_operations import PostgresMemoryEmbeddingOperations
 from src.infrastructure.postgres_memory_vector_replica_operations import PostgresMemoryVectorReplicaOperations
 from src.infrastructure.postgres_memory_vector_replica_queries import PostgresMemoryVectorReplicaQueries
@@ -59,7 +60,30 @@ class PostgresVectorMemoryStore:
         return self._backend
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "memory",
+            (PostgresSchemaRelation(
+                self._settings.database.postgres_memory_table,
+                ("id", "scope", "kind", "content", "summary", "tags", "session_id", "turn_id",
+                    "trace_id", "source", "stale", "mode_key", "metadata", "embedding", "created_at", "updated_at"),
+                conflict_keys=(("id",),),
+            ),), self._initialize_sync, verify=self._verify_runtime_schema,
+        )
+
+    def _verify_runtime_schema(self, cur) -> None:
+        # Match the original maintenance normalization to unbounded VECTOR.
+        # PostgreSQL pg_attribute and pgvector 0.8.6 CheckExpectedDim use -1
+        # for the unrestricted typmod; never normalize or drop indexes here.
+        table = self._settings.database.postgres_memory_table
+        cur.execute("SELECT atttypid='vector'::regtype AS vector_type,atttypmod "
+            "FROM pg_catalog.pg_attribute WHERE attrelid=to_regclass(%s) "
+            "AND attname='embedding' AND NOT attisdropped", (table,))
+        column = cur.fetchone()
+        if not column["vector_type"] or column["atttypmod"] != -1:
+            LOGGER.warning("memory_preinitialized_vector_unavailable", extra={
+                "schema_component": "memory", "schema_mode": "preinitialized",
+                "schema_relation": table, "schema_reason": "unbounded_vector_required"})
+            raise ValueError("Memory embedding must be preinitialized by maintenance as unbounded vector")
 
     async def initialize_evidence(self) -> None:
         """Explicit maintenance only; do not alter Memory or execute effects."""

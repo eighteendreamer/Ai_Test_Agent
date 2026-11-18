@@ -23225,3 +23225,37 @@ archive SHA `5ff790a9d24e5021f65f26e6e906a34c85060ccdec02e2dcdf8631461ab466ee`�
 映射：v4 F／§14.3 → §547十五组件已越过＋§548 MCP真实DDL／运行迁移失败 → 原PG唯一初始化和原迁移同一边界／十六组件配置、新真实LOGIN九项、原MCP维护与管理消费者、env／质量门／本记录 → **main1红；9目标红；两次8绿／1原投影比较失败，最终9绿；75消费方绿，最终0skip** → **MCP最小结构维护／运行与旧集成迁移边界已验；新制品全main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】分离MCP配置维护与预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
 
 下一步从真实新提交归档、选择十六组件跑原完整main／Worker，继续依实际失败推进同一架构。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。
+
+## 549. v4 F／§14.3：Memory向量源结构与无固定维度契约的预初始化运行（2026-11-18起）
+
+### 实际制品失败、原调用链与参考
+
+§548已提交`b5dcc4979c986eed119414123a28f6a7c6d2014b`，f549_main_probe从该HEAD归档，显式选择十六组件运行原SDK完整main；维护main／checkpoint准备、UUID库与随机DML LOGIN保持。沿EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、127.0.0.1:9000／Redis DB2／bigdata-major，实际命令`python -u -m pytest .codex-logs/f549_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f549-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f549-main.xml`，双流同名log，实际 **1 failed／96.82秒**。
+
+archive SHA `eeed97bbf8fda2f9960a21566acdb02c2c6981db801098736cf9edfc4f1e8ac1`；十六组件以及mcp_legacy_integrations_verified已越过，下一处PostgresVectorMemoryStore._initialize_sync创建agent_memories被public schema权限拒绝。原stderr／role-main-outcome保留。读取原MemoryRuntimeService、store全部方法、向量检索／COALESCE写入、原Memory证据维护与补嵌入／副本／页面／turn消费者；原初始化还会规范embedding类型为无固定维度VECTOR并删除同名旧embedding索引，不能把这些操作交给运行账号。
+
+参考位置→问题→采用：§533–548共享生命周期与原Memory DDL→运行仍承担表／类型／索引维护→唯一initialize声明十六列和id immediate conflict键，原DDL只在默认维护路径执行；原unbounded VECTOR归一化与混合维度检索→仅列存在会放行固定维度或错误类型→store-owned verify在同一只读事务核对embedding的vector类型和atttypmod=-1，拒绝时给出原诊断字段，不转换表。原AgentTask verify callback提供现成扩展边界，不新增helper分支或恢复层。
+
+本机实际查询pg_extension为pgvector **0.8.6**。固定版本官方`pgvector/pgvector/v0.8.6/src/vector.c`的CheckExpectedDim与README的“Can I store vectors with different dimensions in the same column?”用于查证typmod和部分表达式索引；原文缓存及URL／SHA256在私有`f549-upstream/references.json`，没有换版本或安装依赖。测试索引使用真实原生HNSW、embedding::vector(3)及vector_dims=3谓词，名称故意与原维护删除目标相同，以证明运行不会删原索引。
+
+### TDD与目标验证
+
+新增`tests/test_memory_schema_lifecycle.py`，原UUID数据库／随机真实LOGIN，专属Memory表由原维护初始化；运行仅SELECT／INSERT／UPDATE，无schema CREATE／DELETE，fixture只清理本表及原角色授权。正例通过原write形成4096维、3维和无embedding／stale记录，再创建上述真实部分索引；输入向量是受控数据，不调用供应商或构建RedisSearch。物理比较包含表和所有索引的OID／relfilenode、结构及全行摘要，不仅比较业务返回。
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_memory_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f549-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f549-red.xml`，双流同名log，实际 **10 failed／54.17秒**：9项DDL权限拒绝、1项Literal配置拒绝，无装配错误／skip／deselect。真实混合维度和HNSW样本已越过其准备断言。
+
+生产扩展memory组件，原initialize接共享核验及store-owned vector类型检查；env／quality gate同步十七组件。原`tests/test_postgres_vector_memory_schema.py`的数据库替身缺少新共享配置字段，改用既有真实DatabaseConfig构造，连接仍是原SQL记录替身、原ALTER断言不变；没有增加getattr／缺字段fallback。MemoryRuntimeService／效果账本／投影算法未改，默认[]保留原维护归一化和索引逻辑。
+
+目标加上原维护单测，命令`python -u -m pytest tests/test_memory_schema_lifecycle.py tests/test_postgres_vector_memory_schema.py -q -rs --tb=short --basetemp=.codex-logs/f549-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f549-target.xml`，双流同名log，实际 **11 passed／49.49秒**，failure／error／skip0，无deselect。重复运行初始化不改变表／索引物理身份和全行，原4096维检索及两版本向量导出保持；运行以无新embedding更新旧id仍COALESCE保留原向量，updated_at推进，新2维可写且再初始化不改。缺表／embedding／metadata／mode_key列／id键／deferred键／vector(3)／text类型均只读拒绝不修复。该核验落实原无固定维度契约，不等于完整类型／默认值／全部证据表、历史codec或权限审计。
+
+### 跨层Memory恢复、维护与提交
+
+扩大十六文件，PG／MYSQL／REDIS门显式开启，RedisSearch使用原本地DB0和各fixture UUID key前缀，bigdata-major保持。命令`python -u -m pytest tests/test_memory_schema_lifecycle.py tests/test_postgres_vector_memory_schema.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_memory_embedding_runtime.py tests/test_memory_embedding_backfill_receipts.py tests/test_memory_vector_replica.py tests/test_memory_vector_replica_reconciliation.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py tests/test_page_memory_projection.py tests/test_page_memory_reconciliation.py tests/test_framework_evidence_initialization.py tests/test_framework_observation_projection.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f549-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f549-consumers.xml`，双流同名log，实际 **337 passed／688.75秒（11分28秒）**，failure／error／skip0，无deselect／pytest warning，原进程exit0。观察句柄／无换行日志未出最终汇总时未重新启动测试，原结果完整保留。
+
+原backfill强杀invoking／response／applied、补偿before_commit／after_commit和page五个强杀窗口均在JUnit中实际包含并通过，共十个必跑强杀节点。原unknown不重发、冻结source／响应／原子行回执、副本对账与repair、turn和observation原投影、原证据CLI preview／维护／并发first-use锁也实际运行。PG／RedisSearch和这些独立进程真实；provider／部分embedding响应仍是原受控替身，不是新付费或真实供应商调用。`test_live_memory_vector_retrieval.py`因会真实调用模型，本轮未执行；没有把未授权项换为skip后算通过，也不以337绿代替该出口。
+
+两生产文件及两测试compileall、当前Agent pip check通过；ruff／mypy仍不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f549-readback.py')"`exit0，回读四组JUnit、9DDL／1配置红测、十八个必跑原／新／强杀节点、十六组件原制品首失败、实际Settings十七组件和当前源码摘要。原_initialize_sync AST SHA `467cfab8f97117230526ff3fcc8c58e87077afe2792712376d58b73f63e4b474`及其余60方法AST与HEAD相等，模块辅助函数相等；新类型核验未复制原DDL。两临时角色前缀剩余0，本Agent环境无测试Python残留；其它项目进程未动，两共享Docker持续running，末次可用内存约1360MiB。原锁c7b7b958…与v3稿8a43e941…保持，历史仅追加。
+
+映射：v4 F／§14.3 → §548十六组件已越过＋§549 Memory真实DDL失败 → 原PG唯一initialize／store-owned无固定维度核验／十七组件配置、新真实LOGIN十项与原维护单测、Memory恢复与投影消费者、env／质量门／本记录 → **main1红、10目标红／11目标绿、337消费方绿，最终0skip** → **Memory源结构维护／运行及原无固定维度／索引保留契约已验；新制品完整main／Worker、其它store、完整schema／证据表／权限／E4/F未完成** → 七相关文件status／diff与精确暂存后提交`【feat】支持向量记忆源的预初始化运行`，实际ID以Git／交付为准，不含v3稿／私有证据、不push／PR。
+
+下一步由真实新提交归档、选择十七组件跑原完整main／Worker，按下一实际失败推进同一机制。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空以及§548原MCP mutation／读取投影差异仍保留；goal active，整体粗估剩余 **4–8周有效开发／验收**，外部等待另计。

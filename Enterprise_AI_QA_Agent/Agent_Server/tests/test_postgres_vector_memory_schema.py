@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 
+from src.core.config import DatabaseConfig
 from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
 
 
@@ -22,6 +23,7 @@ def test_initialize_normalizes_existing_vector_column(monkeypatch):
         def __exit__(self, *args): pass
 
     monkeypatch.setattr("src.infrastructure.postgres_vector_memory_store.postgres_connect", lambda settings: Context())
-    settings = type("S", (), {"database": type("D", (), {"postgres_memory_table": "memories"})()})()
+    settings = type("S", (), {"database": DatabaseConfig(
+        redis_url="redis://127.0.0.1:1/0", postgres_memory_table="memories")})()
     asyncio.run(PostgresVectorMemoryStore(settings).initialize())
     assert any("ALTER COLUMN embedding TYPE VECTOR" in statement for statement in statements)
