@@ -23587,3 +23587,51 @@ Config／ImpactStore／新测试及私有证据脚本compileall、Agent pip chec
 映射：v4 F／§14.3 → §558二十五组件已越过＋§559影响真实DDL失败／结构漏验 → 原共享入口组合六关系、二十六组件配置、新真实LOGIN十八项、原调用／响应／推理／两工作流／下游及生产API／独立CLI、env／质量门／本记录 → **main1红；首17红含2fixture权限误差／1绿，修正15目标红／3基线绿，修复18绿；192消费绿／5生产绿，最终0skip** → **影响六表最小结构及上述原真实本地链路已验；其它schema／MySQL／对象权限、完整新制品main／Worker、自然失租／E4/F仍未完成** → 六相关文件status／diff及精确暂存后提交`【feat】支持影响分析账本的预初始化运行`，实际ID以Git／交付为准，不含原v3稿／私有证据，不push／PR。
 
 下一步从真实新提交归档到全新f560目录，二十六组件继续原SDK完整main／Worker，按下一真实失败推进。全系统完整A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、ANN维护窗口／容量及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
+
+## 560. v4 F／§14.3：需求版本、显式评审与覆盖／执行确认的预初始化运行（2026-11-19）
+
+### 实际制品首失败与查证
+
+§559实际提交`03cbb0bd1ddfb5d1f1c7b084b91b2c452f39aa15`，只含六相关文件，余原v3稿／私有证据。随后从该HEAD归档到新f560目录，二十六组件原SDK完整main沿原UUID库／随机DML LOGIN和维护准备，EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、DB2／RustFS127.0.0.1:9000／bigdata-major运行。命令`python -u -m pytest .codex-logs/f560_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f560-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f560-main.xml`，双流同名log，实际 **1 failed／71.80秒**。archive SHA `6c7da51c356fb27e00218dd95a46bd7ea0d57e31aa2dd140eb1caf1623d9ea5d`；二十六组件含document_impact实际越过，下一处PostgresRequirementStore.initialize.create创建agent_api_docs_requirements被public schema权限拒绝。原stderr／JUnit／role-main-outcome和f560-main-readback保留，完整main仍未通过。
+
+先读原RequirementStore／CoverageStore／ExecutionStore初始化与保存／hash／请求重放／版本读取、共享coverage basis、DTO和原review／coverage／execution／generation／适用性消费者。参考位置→问题→采用：三个既有initialize和§533–559共享schema helper→运行仍逐项DDL→`requirements`统一组件沿原三个入口分别声明自己拥有的关系，保持目录→覆盖→执行顺序、原三个create闭包和模块边界；完整initialize必须越过五表核验，两个确认store单独初始化也只读，不新增调度／恢复分支或修改评审语义。
+
+目录四列／id，版本四列／id及(requirement_id,version)，评审九列／id及(project_id,request_id)、(snapshot_id,rule_id,review_number)，覆盖九列和执行十列均核id及(project_id,request_id)、(requirement_version_id,revision)。不额外强加原代码没有使用的ON CONFLICT immediate语义；最小列／键声明不代表全部类型／默认值／外键／历史codec或全权限审计。
+
+### TDD与最小修改
+
+新增`tests/test_requirement_schema_lifecycle.py`，复用原两版本／解析／比较／影响API及真实调用意图／响应核验metadata，原快照与显式来源指针同源，真实UUID PG库／受限LOGIN和二十三关系；原存储API产生两需求版本／稳定point身份、defer历史、两覆盖修订／两执行修订。来源／响应和结果为schema metadata fixture、无模型发送或对象上传；无case links／execution checks，明确不能计作业务已覆盖／已执行，原真实场景另行扩大。
+
+PG／Redis门、DB2／bigdata-major下，命令`python -u -m pytest tests/test_requirement_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f560-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f560-red.xml`，双流同名log，实际 **25 failed／89.48秒**：24项原DDL被schema权限拒绝、1项Literal拒绝，error／skip0，无fixture装配错／deselect。该fixture不使用tmp_path，故没有basetemp目录不等于测试未启动；以原终态JUnit／log为准，未重跑覆盖。
+
+生产仅三个initialize的共享核验调用及requirements Literal，env／quality gate同步二十七组件；原三个create闭包及其它12／10／12个方法AST均与HEAD相等。默认[]维护不变，runtime只读核验。新f560-target目录同目标命令，实际 **25 passed／97.90秒**，failure／error／skip0，无deselect／warning。反复初始化／两个确认store直接初始化保持二十三关系OID／结构／全行、完整旧版本／来源／评审／覆盖／执行hash；旧请求重放原记录、不同参数拒绝不写，之后可追加新版本、稳定point id和确认修订，跨项目读取拒绝。评审插入遭真实约束拒绝时需求目录＋版本＋评审整体回滚；五表缺表／record／主键及七业务键只读拒绝不修复。
+
+Config／三store／新测试compileall、Agent pip check已实际通过；原create AST SHA依次为`ba1759aedf3580dd8a5dabebc040735f123c2c5b25148ea183c290a43ef29db4`、`9f5fffc783c6a7cbafe01db4fca37ed4bd2a5551a43b67ce0f285ea078e93d01`、`59812f562c0412ba011f652c512210dbaa5c9626a993ed82d1928c885997dd2f`，私有f560-ast-readback保留。后续消费者与生产验收须另记实际终态后才计通过，本节此处不提前声明。
+
+### 真实评审、确认与下游消费者
+
+十一文件显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_DOCUMENT_IMPACT_TASKS=1 RUN_LIVE_DOCUMENT_DIFFERENCE_TASKS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`；本轮独立`QA_REQUIREMENT_EVIDENCE_DIR=<Agent_Server绝对路径>/.codex-logs/f560-requirement-files QA_GENERATION_TASK_EVIDENCE_DIR=<Agent_Server绝对路径>/.codex-logs/f560-generation-files`，原文件／结果／确认JSON实际生成。命令`python -u -m pytest tests/test_requirement_schema_lifecycle.py tests/test_requirement_reviews.py tests/test_requirement_coverage.py tests/test_requirement_execution.py tests/test_business_applicability.py tests/test_incremental_generation_sources.py tests/test_generation_tasks.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f560-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f560-consumers.xml`，双流同名log，实际 **121 passed／719.55秒（11分59秒）**，failure／error／skip0，无deselect／pytest warning、exit0。
+
+原md／docx／pdf完整来源、需求评审／版本／历史matrix／稳定point、提交回执丢失并发恢复、覆盖确认对实际生成草稿／评审／原任务收据的绑定、执行确认对实际HTTP／ToolJob保存核验和失败后新回归运行的绑定、不继承新版本／新覆盖的旧成功、原适用性目标／部分范围／撤回／篡改拒绝及原增量生成／草稿原子事务均实际包含。所有本地原服务与metadata专项分开；业务HTTP和模型HTTP仍原loopback／受控回复，不冒称真实供应商、自主Agent模型执行、完整业务评审／部署生效或全组件受限main／Worker。低内存期间沿原进程／目录确认继续等待，未重启运行、放宽租约／超时／断言或关闭其它应用。
+
+### 五个原生产需求／覆盖／执行出口
+
+实际`python -m pytest tests/test_requirement_reviews_production.py tests/test_requirement_coverage_production.py tests/test_requirement_execution_production.py --collect-only -q`，五原节点收集成功／11.72秒。分别为需求评审一项、覆盖确认md／docx／pdf三项、执行确认一项；原wrapper调用原production impact场景，未替换原API／Worker／解析器／生成器。私有f560-production-run分别使用DB3／4／5／6／7和独立f560-production-evidence/<scenario>证据根，避免原共享场景的同名md-native-finish覆盖其它结果。启动前八个固定parse／difference／impact／generation及dead-letter键均不存在，原键type／DUMP SHA保存且无TTL；收尾先核UUID组／pending0并留存流事实，仅清本轮从无到有的流，不删除既存键／清库。
+
+环境`RUN_LIVE_DOCUMENT_IMPACT_PRODUCTION=1 RUN_LIVE_EXECUTION_CLI_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，每节点QA_ISOLATED_RUNTIME_REDIS_URL／DATABASE__REDIS_URL为对应本地DB，QA_IMPACT_PRODUCTION_EVIDENCE_DIR为各自独立scenario绝对路径。实际命令模板`python -u -m pytest <下述完整node> -q -rs --tb=short --basetemp=.codex-logs/f560-production-<scenario> -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f560-production-<scenario>.xml`，各自双流log；五节点均实际执行，无-k／deselect：
+
+- reviews：`tests/test_requirement_reviews_production.py::test_production_requirement_review_and_disabled_dispatch_recovery`，**1 passed／106.86秒**。
+- coverage-md／docx／pdf：`tests/test_requirement_coverage_production.py::test_production_reviewed_full_drafts_coverage_and_original_history[md|docx|pdf]`三个独立原参数，分别 **1 passed／152.24秒、1 passed／236.35秒、1 passed／148.24秒**。
+- execution：`tests/test_requirement_execution_production.py::test_production_api_association_failed_regression_and_restart`，**1 passed／107.98秒**。
+
+每组failure／error／skip0、无pytest warning、exit0。原真实生产API、独立解析／比较／影响／生成CLI和Outbox relay、固定影响与显式评审／版本、完整草稿与实际评审状态／原任务收据、docx原保存响应重试来源、覆盖修订／原始matrix／项目隔离／并发重放、API重启／停派发／归档历史及新请求拒绝均通过。执行场景保存原失败结果、创建新回归运行，引用实际HTTP／ToolJob的正文核验；六次本地业务HTTP、所选检查由failed到passed、旧结果和旧确认保持，未重置运行条目。
+
+五组总模型HTTP为2／4／6／4／2，均为原loopback供应商；覆盖操作本身新增模型调用0，执行确认和重启恢复新增模型调用0。需求评审matrix保留design_covered／not_assessed／deployment unknown；执行场景的passed仅指所选真实检查，部署仍unknown。原场景明确full_business_review／formal_coverage_page／autonomous_agent_model_execution为false，不冒称真实模型质量、完整业务验收、built-App浏览器或正式自主AgentCase全链完成；本后端初始化子步未运行三个built-App浏览器模块，该整体出口继续保留。
+
+每DBparse／difference／impact流长度2／1／2，三个覆盖场景generation流长度4／12／4，pending0；收尾八固定键不存在，原键type／DUMP SHA全部相等，无新增其它键。原UUID PG库／MySQL表／自有对象由原fixture清理；本Agent测试Python0、两共享Docker持续running、其它项目服务未动，收尾可用内存约1010MiB。上述生产模块仍默认维护账号启动，不计二十七组件DML-only完整main／部署Worker或MySQL／对象权限已经通过。
+
+私有`python -c "import runpy;runpy.run_path('.codex-logs/f560-readback.py')"`exit0，核对九组JUnit、24DDL／1配置红、25目标绿／121消费绿／5生产绿及七个必跑新／原回执丢失／失败新回归节点、原制品首失败、真实覆盖重试／执行结果与重启证据；原三个create及其它12／10／12方法AST保持，二十七组件环境读回通过，两临时角色前缀0。原锁c7b7b958…和v3稿8a43e941…保持，ruff／mypy仍未安装／运行，无依赖升级，原稿／私有证据不暂存，历史仅追加。
+
+映射：v4 F／§14.3 → §559二十六组件已越过＋§560需求真实DDL失败 → 原三个初始化入口／五关系声明、二十七组件配置、新真实LOGIN二十五项、原评审／覆盖／执行／适用性／增量生成消费及五生产出口、env／质量门／本记录 → **main1红；25目标红／25绿；121消费绿／5生产绿，最终0skip** → **需求五表最小结构及上述真实本地消费已验；完整新制品main／Worker、其它schema／MySQL／对象权限、built-App／真实供应商／正式Runner／E4/F仍未完成** → 八相关文件status／diff与精确暂存后提交`【feat】支持需求版本与确认账本的预初始化运行`，实际ID以Git／交付为准，不含原v3稿／私有证据，不push／PR。
+
+下一步从真实新提交归档到全新f561目录，二十七组件继续原SDK完整main／Worker，按下一实际失败推进。全系统A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、ANN维护窗口／容量及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。

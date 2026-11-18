@@ -11,6 +11,7 @@ from src.application.performance.ai_stream_case_verification import verify_ai_st
 from src.application.test_cases.version_content import version_content_hash
 from src.application.test_runs.agent_case_assessment import literal_value
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.runtime.postgres_requirement_store import fixed_requirement_version, requirement_hash
 from src.runtime.requirement_coverage_basis import load_requirement_coverage
 from src.runtime.postgres_tool_job_store import _job_from_row
@@ -67,7 +68,12 @@ class PostgresRequirementExecutionStore:
                     coverage_id TEXT NOT NULL, request_id TEXT NOT NULL,
                     revision INTEGER NOT NULL CHECK(revision>0), created_at TIMESTAMPTZ NOT NULL,
                     record JSONB NOT NULL, UNIQUE(project_id,request_id), UNIQUE(requirement_version_id,revision))""")
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(initialize_postgres_component, self._settings, "requirements", (
+            PostgresSchemaRelation(self.table,
+                ("id", "project_id", "document_id", "requirement_id", "requirement_version_id",
+                    "coverage_id", "request_id", "revision", "created_at", "record"),
+                unique_keys=(("id",), ("project_id", "request_id"), ("requirement_version_id", "revision"))),
+        ), create)
 
     @staticmethod
     def _review(row):

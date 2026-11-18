@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from src.application.documents.impact_sources import impact_record_hash
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.case_management import TestCaseVersionRecord
 from src.schemas.requirements import (
     RequirementBundle, RequirementCaseLink, RequirementPage, RequirementPoint,
@@ -78,7 +79,16 @@ class PostgresRequirementStore:
                     request_id TEXT NOT NULL, review_number INTEGER NOT NULL CHECK(review_number>0),
                     created_at TIMESTAMPTZ NOT NULL, record JSONB NOT NULL,
                     UNIQUE(project_id,request_id), UNIQUE(snapshot_id,rule_id,review_number))""")
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(initialize_postgres_component, self._settings, "requirements", (
+            PostgresSchemaRelation(self._requirements, ("id", "project_id", "document_id", "record"),
+                unique_keys=(("id",),)),
+            PostgresSchemaRelation(self._versions, ("id", "requirement_id", "version", "record"),
+                unique_keys=(("id",), ("requirement_id", "version"))),
+            PostgresSchemaRelation(self._reviews,
+                ("id", "project_id", "document_id", "snapshot_id", "rule_id", "request_id",
+                    "review_number", "created_at", "record"),
+                unique_keys=(("id",), ("project_id", "request_id"), ("snapshot_id", "rule_id", "review_number"))),
+        ), create)
         await self.coverage.initialize()
         await self.execution.initialize()
 

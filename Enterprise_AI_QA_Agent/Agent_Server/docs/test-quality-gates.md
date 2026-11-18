@@ -1017,3 +1017,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 `tests/test_document_impact_schema_lifecycle.py`以两原件／原解析比较API、原批次与推理计划构建器形成输入，真实受限LOGIN比较十八关系物理事实和原输入／调用／核验／计划metadata；覆盖四状态、ABA owner和原deadline、调用意图／已存响应／未知不重发、manifest＋phase原子回滚、输入列与四附属关系缺表／record／主键／调用业务键只读拒绝。空case引用表仅支撑原FOR SHARE查询，授SELECT／UPDATE(id)锁权限，无正式用例语义；无对象上传或模型传输，固定预算仅fixture账本metadata，不称真实计费或推理结果。
 
 沿PG／Redis门运行`python -u -m pytest tests/test_document_impact_schema_lifecycle.py -q -rs --tb=short`，扩大原impact tasks／batches／calls／response checks／reasoning、generation／task pool与共享schema／日志／权限／lifespan。原production影响模块另开启`RUN_LIVE_DOCUMENT_IMPACT_PRODUCTION=1`及本地介质门，五原参数全部保留，包括原LangChain adapter和独立进程强杀／unknown不重发；每参数用固定parse／difference／impact及dead-letter键均不存在的显式Redis命名空间，收尾只清本轮拥有的流。真实本地PG／MySQL／RustFS／Redis、独立CLI与loopback受控供应商分开，不冒称真实供应商／正式Runner或完整受限main／Worker已验。
+
+§560以`requirements`组件沿原RequirementStore／CoverageStore／ExecutionStore三个initialize分别声明原关系，原调用顺序和三个create闭包保持；完整RequirementStore.initialize须逐一核验五表，两个确认store直接初始化也只读核验。目录四列／id，版本四列／id及(requirement_id,version)，评审九列／id及(project_id,request_id)、(snapshot_id,rule_id,review_number)，覆盖九列和执行十列均核id及(project_id,request_id)、(requirement_version_id,revision)。
+
+`tests/test_requirement_schema_lifecycle.py`复用原解析比较／影响metadata及调用检查点、真实受限LOGIN和二十三关系，保持显式评审／版本／稳定point身份、历史覆盖／执行确认修订和完整物理事实，同request重放／不同参数拒绝、项目隔离／新版本提交、评审拒绝时目录＋版本＋评审原子回滚，缺五表／record／主键／七业务键只读拒绝。专项无case链接／执行check，不能计为业务设计覆盖／执行通过；原来源与响应为metadata fixture，无模型发送或对象上传，正式场景另由原消费者验证。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_requirement_schema_lifecycle.py -q -rs --tb=short`，扩大原requirement reviews／coverage／execution与generation／business applicability、共享schema／日志／权限／lifespan；原生产场景保持真实原件、固定影响、显式需求版本、覆盖／运行／工具结果引用和历史投影断言。本地受控HTTP与真实供应商／正式领域Runner、默认维护模式与全组件受限main／Worker分开，所有未执行或环境限制须记录，不以schema已接入替代完整验收。

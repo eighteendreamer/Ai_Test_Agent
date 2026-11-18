@@ -9,6 +9,7 @@ from uuid import uuid4
 from src.application.documents.impact_sources import impact_record_hash
 from src.application.test_cases.version_content import version_content_hash
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.runtime.postgres_requirement_store import fixed_requirement_version, requirement_hash
 from src.schemas.case_management import TestCaseRecord, TestCaseVersionRecord
 from src.schemas.requirements import (
@@ -62,7 +63,12 @@ class PostgresRequirementCoverageStore:
                     request_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
                     created_at TIMESTAMPTZ NOT NULL, record JSONB NOT NULL,
                     UNIQUE(project_id,request_id), UNIQUE(requirement_version_id,revision))""")
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(initialize_postgres_component, self._settings, "requirements", (
+            PostgresSchemaRelation(self.table,
+                ("id", "project_id", "document_id", "requirement_id", "requirement_version_id",
+                    "request_id", "revision", "created_at", "record"),
+                unique_keys=(("id",), ("project_id", "request_id"), ("requirement_version_id", "revision"))),
+        ), create)
 
     @staticmethod
     def _review(row):
