@@ -9,6 +9,7 @@ from typing import Protocol
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.schemas.session_resource import (
     SessionResourceCleanupPolicy,
@@ -94,7 +95,14 @@ class PostgresSessionResourceStore:
         self._settings = settings
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "session_resources",
+            (PostgresSchemaRelation(self._settings.database.postgres_session_resource_table,
+                ("id", "session_id", "kind", "resource_key", "status", "cleanup_policy",
+                    "created_at", "updated_at", "released_at", "metadata"),
+                unique_keys=(("id",),), conflict_keys=(("session_id", "kind", "resource_key"),)),),
+            self._initialize_sync,
+        )
 
     async def save(self, resource: SessionResourceRecord) -> SessionResourceRecord:
         return await asyncio.to_thread(self._save_sync, resource)

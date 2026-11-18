@@ -23127,3 +23127,35 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §544十二组件制品已越过＋§545 embedding真实DDL拒绝 → 原store单一初始化／十三组件配置、新真实LOGIN十八项、原完整效果／结算／SDK消费与4096真实介质管线、env／质量门／本记录 → **main1红；18目标红；首目标15绿／3装配错，修正后18绿；387消费方绿／1管线绿，最终0skip** → **Embedding结构维护／运行及原效果／结算证据消费已验；新制品全main／Worker、其它store及完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持嵌入任务账本的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步从实际新提交归档、选择十三组件继续原完整main／Worker，查证下一处失败后推进现有机制。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口仍保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。
+
+## 546. v4 F／§14.3：Session资源登记与原cleanup journal的预初始化运行（2026-11-18）
+
+### 真实制品首失败与依据
+
+从§545实际提交`9228fbc7eb8599077ad67c6dc0ff7999ebb6014d`归档，f546_main_probe显式选择十三组件，原完整SDK main／维护checkpoint／UUID服务保持；不启停共享容器、不升级依赖／生产路由。沿EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000、Redis DB2和bigdata-major，实际命令`python -u -m pytest .codex-logs/f546_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f546-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f546-main.xml`，双流同名log，实际 **1 failed／93.71秒**。
+
+archive SHA `d34b36816b21c41e0c8371b5df5e7b065d9de5f0f364a9ce213b4ecba4460464`，十三组件均实际越过，下一处PostgresSessionResourceStore._initialize_sync创建agent_session_resources被public schema权限拒绝。维护main仍通过，运行main没有绕过原Service，不宣称完整main成功。
+
+先读原SessionResourceStore内存／PG全部实现、SessionResourceService.register／mark／cleanup／reconcile及原browser generation／cleanup worker测试。参考位置→问题→采用：§533–545共享生命周期→资源登记表仍要求运行DDL→原PG initialize声明十列、id业务唯一键与原(session_id,kind,resource_key) ON CONFLICT键，维护保留原DDL；原cleanup journal／generation防旧登记规则→仅接线不能证明未知清理不重试或新allocation不被覆盖→真实LOGIN通过原Service形成unknown／completed记录、原PG状态及旧generation，初始化前后比较物理摘要并消费原拒绝。无需新资源清理器／恢复分支／权限fallback。
+
+### TDD与原规则消费
+
+新增`tests/test_session_resource_schema_lifecycle.py`，原UUID库／随机真实LOGIN、维护创建独立资源表，运行只授SELECT／INSERT／UPDATE，无schema CREATE／DELETE；清理仅专属表及原fixture角色授权。原受控browser cleanup回调返回未知ACK错误，由原Service写error／unknown journal，再用原mark_status保留active unknown样本，沿原no-replay测试的真实前态。completed profile经原_cleanup_one形成，missing／manual经原API形成；没有真实外部资源／容器操作。
+
+目标环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，命令`python -u -m pytest tests/test_session_resource_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f546-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f546-red.xml`，双流同名log，实际 **8 failed／36.85秒**，7项目标DDL权限拒绝／1项Literal拒绝，无skip／deselect。读原mark_released签名后将新测试后续写入参数对齐原reason参数，并直接比较原created_at值；红测目标之前的样本／断言保持，未将该尚未达到的调用错误计作产品失败。
+
+生产仅Literal新增session_resources、原PG initialize复用共享helper十列与两种键；env／质量门同步十四组件。原_initialize_sync AST SHA `a0ddef5b09044414cc0c363f02bbf77de5805abc7a90d0600472393ce452e791`和除initialize外八方法AST与HEAD相等，内存store及Protocol整类AST也相等。默认[]原DDL保持，不改Service／cleanup／generation算法；实际Settings环境读回十四项通过。
+
+同目标命令新f546-target目录实际 **8 passed／34.62秒**，failure／error／skip0，无deselect。重复初始化后原OID／结构／全行摘要与Service读回相等，unknown回调不再调用、原completed可对账／manual不自动清理；运行可新增登记／更新释放／缺id返回None。旧generation9／10无法重开released generation10，新11复用原resource id／created_at并替换allocation，迟到旧登记不覆盖；初始化前后该新结果保持。缺表／metadata列／id键／scope键及deferred scope键均只读拒绝不修复。最小列／键验证不代表完整类型／默认值／索引／外键／历史codec或权限审计。
+
+### 跨层消费、真实browser节点和收尾
+
+十二个完整模块及原live browser两个明确节点，PG／MYSQL／REDIS和`RUN_LIVE_BROWSER_TESTS=1`显式开启、DB2／bigdata-major保持。实际命令`python -u -m pytest tests/test_session_resource_schema_lifecycle.py tests/test_browser_allocation_schema_lifecycle.py tests/test_resource_allocation_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_resource_cleanup_worker.py tests/test_browser_cleanup_query.py tests/test_browser_close_receipt.py tests/test_browser_closed_scope_projection.py tests/test_resource_cleanup_result_commit.py tests/test_lifespan_resource_cleanup.py tests/test_live_browser_leases.py::test_cleanup_receipt_updates_only_matching_session_allocation tests/test_live_browser_leases.py::test_old_session_cleanup_does_not_close_replacement_browser -q -rs --tb=short --basetemp=.codex-logs/f546-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f546-consumers.xml`，双流同名log，实际 **233 passed／219.22秒（3分39秒）**，failure／error／skip0，无deselect／pytest warning，原进程exit0。
+
+原cleanup journal／unknown不重试、browser query／instance未知窗口／close receipt／closed scope projection、真实Chromium匹配allocation回执与迟到旧清理不关闭replacement均实际包含；原host/process查询和部分独立进程保持，专项及部分故障是受控回调。真实资源只属于原UUID fixture，不控制用户其它应用。该组不等于全部browser／Docker清理、完整main／独立部署Worker或领域Runner通过。
+
+两生产文件与新测试compileall、当前Agent pip check通过；ruff／mypy不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f546-readback.py')"`exit0，核对四组JUnit、7项DDL／1项配置红测、六个必跑节点、原制品首失败、PG八方法／DDL及内存store／Protocol不变和当前源码摘要。两临时角色前缀剩余0，无测试Python残留，原两Docker持续running、收尾内存约415MiB。根锁c7b7b958…及原v3稿8a43e941…保持，历史仅追加。
+
+映射：v4 F／§14.3 → §545十三组件制品已越过＋§546 session resource真实DDL失败 → 原PG store唯一初始化／十四组件配置、新真实LOGIN八项、原资源清理与两个实际browser节点、env／质量门／本记录 → **main1红、8目标红／8绿、233消费方绿，最终0skip** → **Session资源登记结构维护／运行与原journal／generation消费已验；新制品全main／Worker、其它store及完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持会话资源登记的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步仍由实际新提交归档、选择十四组件跑原完整main／Worker，查明下一实际失败后复用既有架构推进。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口仍保留；goal active，粗估剩余 **4–8周有效开发／验收**，外部等待另计。
