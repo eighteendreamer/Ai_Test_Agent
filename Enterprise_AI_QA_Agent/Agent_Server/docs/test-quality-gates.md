@@ -867,3 +867,9 @@ producer 归档 Git 最近两个实际修改 `Agent_Server/src` 的提交；文�
 §525将同一独立制品门扩展为原 `test_framework_chat_models.TRANSPORTS` 四协议×批准／拒绝八项，显式门与命令不变。协议值实际透传原完整main／CLI，逐项读取受控服务捕获的原HTTP请求：Chat Completions、Responses、Anthropic分别要求原`/v1/chat/completions`、`/v1/responses`、`/v1/messages`；Gemini要求原`/v1beta/models/...:generateContent`或`:streamGenerateContent`。结果分别保存transport与实际路径，不能把配置标签或另一协议的绿色当作当前协议通过。八项串行使用各自UUID隔离资源、原固定SDK／原锁；供应商仍为本地受控HTTP，真实供应商质量与其它模式／部署矩阵另验。
 
 独立测试启动器为固定版 Anthropic SDK 显式设置 `ANTHROPIC_CONFIG_DIR` 到本测试工作目录内的空目录，并在每个业务 child 运行前后核对目录归属及为空，保存实际目录事实。其官方凭据预检查即使传入 API key 仍会解析本地配置目录；移除 HOME／USERPROFILE／APPDATA 后不能任由它回退 `Path.home()`。不继承用户真实配置目录或 profile，不伪造凭据／关闭官方认证，也不修改 SDK 或生产客户端。其它运行环境仍按各自部署配置提供系统目录，此测试约束不等于更改生产认证策略。
+
+`tests/test_framework_installed_manifest.py`（§526）的显式门／安装输入沿用独立审批门，另需已安装的原生 PostgreSQL／MySQL 客户端；可用 `FRAMEWORK_BACKUP_POSTGRES_CONTAINER`／`FRAMEWORK_BACKUP_MYSQL_CONTAINER` 指定已有运行容器，不启动服务。命令为 `python -u -m pytest tests/test_framework_installed_manifest.py -vv -x -rs --tb=short`。批准／拒绝两项以原 Chat Completions 受控 SDK 链，在 waiting_approval 时停止本测试全部 API／Worker，按原绑定核对源码制品；从保留的原 ZIP 恢复源码到新目录并执行原 `verify-installed` CLI，随后调用已有 `restored_formal_manifest`。
+
+该测试复用原 PostgreSQL 一致快照／完整 inventory／Delta closure、MySQL 五张配置表、精确列举的测试 Redis stream／pending／session events、原模型证据对象归档和独立 `framework_backup_restore` CLI；PG／MySQL恢复到空 UUID 目标库，Redis／对象仅针对本测试原身份删除后恢复。恢复后逐表／摘要、Redis DUMP／绝对过期时间与原对象字节保持，再在恢复源码与恢复数据库启动原 API，接受原 HTTP 决定并复用原 CLI 结算、消息比较／重复投递与 App 验收。目标消费后源 PG／MySQL保持不变，目标零连接后由原 fixture 收尾。
+
+代码 ZIP 与四介质 manifest 在本测试证据中按原 binding 的 release_reference 对应；未给生产 manifest 新增源码归档字段，也不声称已有分布式原子备份。只停止本测试拥有的生产者，不代表共同部署停写、保留期、外部 Runner 状态或跨主机恢复；这些仍是完整 E4／F 的单独出口。维护 CLI 的制品验证由原 restore／verify-installed命令证明，不把只导入 main 的维护进程当作已跑 main lifespan preflight。
