@@ -1027,3 +1027,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §561以`business_applicability`接入原PostgresBusinessApplicabilityStore唯一initialize，原十一列／id及(project_id,request_id)、(snapshot_id,requirement_version_id,revision)键沿共享生命周期核验，原DDL／表名派生／保存和读取规则不变。`tests/test_business_applicability_schema_lifecycle.py`复用原配置解码、环境登记／PG捕获／需求和评审入口，以真实受限LOGIN和二十六关系保持两固定环境的unknown决定、撤回／修订、完整哈希和原请求，运行可并发幂等追加、归档后重放原记录且拒绝新请求；缺表／record／两固定身份列／主键／两业务键须只读拒绝。
 
 专项配置来源为受控metadata，未写MySQL、发目标HTTP或生成ToolJob观察；只确认unknown范围，不伪造生效／用例失效／部署结论。有实际7／9观察和ToolJob的原适用性消费者、规划／领取／执行准入与动作消费另行回归。沿PG／Redis门运行`python -u -m pytest tests/test_business_applicability_schema_lifecycle.py -q -rs --tb=short`，扩大原领域和共享schema／日志／权限／lifespan；原生产适用性API／独立CLI及固定目标观察、归档／停派发恢复须保持，真实供应商／正式自主Runner与全部受限main／Worker出口继续保留。
+
+§562以`document_case_gen`沿原GenerationTaskStore的groups→共享task→retries顺序分别核验：group六列／id及项目文档请求键，共享task二十五列（含group_id／module_id）和原两键，retry七列／id、task_id和项目文档请求键。原groups／retries闭包及共享task DDL、生成／恢复／重试算法保持，不把三表初始化接线称完整生成验收。
+
+`tests/test_generation_schema_lifecycle.py`复用原普通Markdown解析、document_segments／fixed_generation_snapshot工厂、原group／invocation／response／commit_module／submit_retry及case版本构建，真实受限LOGIN核对十三关系。保留四状态、固定scope／module／response／草稿receipt／父子retry、ABA owner和deadline，已存响应恢复和saved_response重试实际提交草稿但不发送模型；group＋task＋Outbox及draft＋terminal约束拒绝均原子回滚，缺三表／必需列／主键／业务键只读拒绝不修复。authoring／scope／响应URI为明确metadata fixture，草稿来自已存真实失败样本构建，不冒称模型质量或对象上传。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_generation_schema_lifecycle.py -q -rs --tb=short`，扩大原普通分段／流式固定请求、增量生成／任务／覆盖确认与task pool、共享schema／日志／权限／lifespan。原普通生产生成两个streaming参数和增量三格式生产节点须显式本地门／固定流隔离，真实API／CLI／对象／loopback供应商与metadata专项分开；真实供应商／正式Runner／完整受限main／Worker和§561旧无动作协议失败继续保留。

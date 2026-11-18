@@ -8,6 +8,7 @@ from uuid import uuid4
 from src.application.documents.impact_sources import impact_record_hash
 from src.application.test_cases.generation_retry import generation_retry_strategy
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.runtime.postgres_document_operation_store import PostgresDocumentTaskStore
 from src.runtime.postgres_requirement_store import PostgresRequirementStore, fixed_requirement_version
 from src.schemas.case_generation import IncrementalGenerationModule, fixed_generation_snapshot, generation_hash
@@ -55,7 +56,11 @@ class PostgresGenerationTaskStore(PostgresDocumentTaskStore):
                     id UUID PRIMARY KEY, project_id UUID NOT NULL REFERENCES {self._projects}(id),
                     document_id UUID NOT NULL REFERENCES {self._docs}(id), creation_key TEXT NOT NULL,
                     request_hash TEXT NOT NULL, record JSONB NOT NULL, UNIQUE(project_id,document_id,creation_key))""")
-        await asyncio.to_thread(groups)
+        await asyncio.to_thread(initialize_postgres_component, self._settings, "document_case_gen", (
+            PostgresSchemaRelation(self._groups,
+                ("id", "project_id", "document_id", "creation_key", "request_hash", "record"),
+                unique_keys=(("id",), ("project_id", "document_id", "creation_key"))),
+        ), groups)
         await super().initialize()
         def retries():
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
@@ -66,7 +71,11 @@ class PostgresGenerationTaskStore(PostgresDocumentTaskStore):
                     document_id UUID NOT NULL REFERENCES {self._docs}(id), creation_key TEXT NOT NULL,
                     record JSONB NOT NULL, UNIQUE(project_id,document_id,creation_key))""")
                 cur.execute(f"CREATE INDEX IF NOT EXISTS idx_{self._retries}_parent ON {self._retries}(parent_task_id,id)")
-        await asyncio.to_thread(retries)
+        await asyncio.to_thread(initialize_postgres_component, self._settings, "document_case_gen", (
+            PostgresSchemaRelation(self._retries,
+                ("id", "task_id", "parent_task_id", "project_id", "document_id", "creation_key", "record"),
+                unique_keys=(("id",), ("task_id",), ("project_id", "document_id", "creation_key"))),
+        ), retries)
 
     def _input_schema(self):
         return f"group_id UUID NOT NULL REFERENCES {self._groups}(id), module_id UUID NOT NULL,"
