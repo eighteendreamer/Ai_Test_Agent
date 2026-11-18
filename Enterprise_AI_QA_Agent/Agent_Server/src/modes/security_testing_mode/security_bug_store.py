@@ -8,6 +8,7 @@ from typing import Protocol
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.storage_utils import make_json_safe
 from src.modes.security_testing_mode.campaign_state import SecurityBugRecord
 from src.modes.security_testing_mode.contracts import SEVERITY_ORDER
@@ -87,7 +88,15 @@ class PostgresSecurityBugStore:
         self._settings = settings
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "security_bugs",
+            (PostgresSchemaRelation(
+                self._table,
+                ("bug_id", "fingerprint", "target_fingerprint", "affected_target", "status",
+                    "verification_level", "severity", "first_seen_at", "last_seen_at", "occurrence_count", "record"),
+                unique_keys=(("bug_id",),), conflict_keys=(("fingerprint",),),
+            ),), self._initialize_sync,
+        )
 
     async def upsert_observation(
         self,

@@ -23259,3 +23259,33 @@ archive SHA `eeed97bbf8fda2f9960a21566acdb02c2c6981db801098736cf9edfc4f1e8ac1`�
 映射：v4 F／§14.3 → §548十六组件已越过＋§549 Memory真实DDL失败 → 原PG唯一initialize／store-owned无固定维度核验／十七组件配置、新真实LOGIN十项与原维护单测、Memory恢复与投影消费者、env／质量门／本记录 → **main1红、10目标红／11目标绿、337消费方绿，最终0skip** → **Memory源结构维护／运行及原无固定维度／索引保留契约已验；新制品完整main／Worker、其它store、完整schema／证据表／权限／E4/F未完成** → 七相关文件status／diff与精确暂存后提交`【feat】支持向量记忆源的预初始化运行`，实际ID以Git／交付为准，不含v3稿／私有证据、不push／PR。
 
 下一步由真实新提交归档、选择十七组件跑原完整main／Worker，按下一实际失败推进同一机制。全系统A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空以及§548原MCP mutation／读取投影差异仍保留；goal active，整体粗估剩余 **4–8周有效开发／验收**，外部等待另计。
+
+## 550. v4 F／§14.3：Security Bug登记及原历史去重的预初始化运行（2026-11-19）
+
+### 实际首失败、参考与范围
+
+从§549实际提交`8702485e0fd43f7cd6ea02904e2e9f2ff227cbb4`归档，f550_main_probe选择十七组件跑原完整SDK main，原维护main／checkpoint准备、UUID库／随机DML LOGIN保持。EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门显式开启、RustFS127.0.0.1:9000／Redis DB2／bigdata-major。命令`python -u -m pytest .codex-logs/f550_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f550-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f550-main.xml`，双流同名log，实际 **1 failed／83.81秒**。
+
+archive SHA `48ed1ebf2a7f0f609f342531b25d8342e29f173d779563b18155bc128100f9c7`；Memory和此前十六组件已越过，下一处PostgresSecurityBugStore._initialize_sync创建agent_security_bugs被public schema权限拒绝，原stderr／role-main-outcome保留。读取原store全部方法、merge函数、SecurityBugService人工状态／复测和原复现包API／持续测试样本。参考位置→问题→采用：§533–549共享生命周期→运行仍创建漏洞登记表→原唯一initialize声明十一列、bug_id业务唯一键、fingerprint immediate conflict键；原事务按指纹去重／SELECT FOR UPDATE合并→不能以初始化通过代替原历史规则保持→真实受限LOGIN以原解析响应／验证记录形成漏洞、固定版本和人工note，比较完整历史与并发同一来源的原次数规则。无新增漏洞合并／恢复分支，不执行扫描。
+
+### TDD与最小接入
+
+新增`tests/test_security_bug_schema_lifecycle.py`，原UUID库／随机真实LOGIN、原维护创建专属表；运行仅SELECT／INSERT／UPDATE，无schema CREATE／DELETE，fixture只清理本表及原角色。复用`test_security_bug_reproduction_package_api._verified_header_campaign`的原响应和验证证据，经原SecurityBugService生成漏洞并人工fixed，不向样本地址发请求。
+
+目标环境为`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_security_bug_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f550-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f550-red.xml`，双流同名log，实际 **9 failed／45.36秒**：8项DDL权限拒绝、1项Literal配置拒绝，无skip／deselect／装配错误；另有Starlette testclient引用anyio.abc.BlockingPortal的 **1条DeprecationWarning**，原样保留、不过滤或升级依赖。
+
+生产仅Literal增加security_bugs、原PG initialize接共享十一列／两种键，env／quality gate同步十八组件；原_initialize_sync AST SHA `25442950ae0b144840b1dc834fc21799be7e024672033d99de040705452e26ec`及其余14方法AST与HEAD相等，内存store／Protocol及模块辅助函数（含原merge）AST相等。默认[]原DDL继续，不改Service／retest／Runner或API规则；实际Settings环境读回十八组件通过。
+
+同目标命令新f550-target目录，实际 **9 passed／41.29秒**，failure／error／skip0，无deselect；原Starlette／AnyIO **1警告**仍在。重复初始化后OID／结构／全行及完整JSON历史保持；按target／fixed过滤一致，没有新复测证据不能手工closed；重用原candidate不增次数，fixed复现仍由原merge变为retest_failed并保留fixed_version。两个运行service并发同步同一新campaign，原identity／first_seen／旧证据和retest前缀不变，原次数仅增1；缺id返回None、save缺id明确KeyError。缺表／record／occurrence_count／verification_level／bug_id键／fingerprint键及deferred fingerprint键只读拒绝不修复。最小列／键核验不等于完整类型／默认值／历史记录或权限审计。
+
+### 原消费链、验证范围与提交
+
+扩大七文件，PG／MYSQL／REDIS门显式开启，DB2／bigdata-major保持。命令`python -u -m pytest tests/test_security_bug_schema_lifecycle.py tests/test_security_bug_reproduction_package_api.py tests/test_security_continuous_pentest_upgrade.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f550-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f550-consumers.xml`，双流同名log，实际 **83 passed／131.85秒**，failure／error／skip0，无deselect，原Starlette／AnyIO **1警告**，进程exit0。
+
+原复现包JSON／Markdown下载、脱敏、同源跨campaign去重、evidence-backed closure／fixed复现回退、结构化impact和原规划／报告消费者实际运行。原API的两个真实复测只连接其fixture自建loopback HTTP；其它扫描执行器／模型／响应主要为原受控替身，未启动扫描容器、未访问外部业务目标，不能冒称正式安全Runner或完整受限main／Worker端到端通过。
+
+两生产文件和新测试compileall、Agent pip check通过；ruff／mypy仍不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f550-readback.py')"`exit0，回读四组JUnit、8DDL／1配置红测、五个必跑新／原API／历史节点、十七组件原制品首失败、14方法／DDL／内存／Protocol与merge不变、配置及源码摘要。两临时角色前缀剩余0、本Agent环境无测试Python残留；其它项目服务未动，原两共享Docker保持，末次可用内存约1011MiB。根锁和原v3稿不在暂存范围，旧历史只追加。
+
+映射：v4 F／§14.3 → §549十七组件已越过＋§550 Security Bug真实DDL失败 → 原PG单一初始化／十八组件配置、新真实LOGIN九项、原Bug历史／复现包／loopback复测消费者、env／质量门／本记录 → **main1红、9目标红／9绿、83消费方绿，最终0skip且1既有警告** → **Security Bug最小结构维护／运行和原去重历史消费已验；新制品全main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持安全缺陷登记的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
+
+下一步仍从真实新提交归档、选择十八组件运行原完整main／Worker，依下一实际失败推进同一机制。完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空以及原MCP mutation／读取投影差异保留；goal active，整体粗估剩余 **4–8周有效开发／验收**，外部等待另计。
