@@ -30,6 +30,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.schemas.session import ChatMessage, ExecutionEvent, MessageRole, RuntimeMode, SessionMode, SessionSnapshot, SessionStatus
 from tests.live_postgres_config import LivePostgresTestConfig
 from tests.test_live_postgres_concurrency import _drop_tables
+from tests.session_event_process_ports import publish_session_events as _worker_publish_events
 
 
 @pytest_asyncio.fixture(params=["memory", "postgres"])
@@ -625,17 +626,6 @@ async def test_event_sequence_cannot_jump_an_uncommitted_writer(stores):
     await asyncio.wait_for(pending, 3)
     assert [item.payload["number"] for item in await reader.read_event_page(
         session_id, limit=10, after_event_id=f"{session_id}-e0")] == [1, 2]
-
-
-def _worker_publish_events(settings, session_id):
-    async def run():
-        store = PostgresSessionStore(settings)
-        async def execute(*, event_queue):
-            for number in range(3):
-                event_queue.put_nowait(event(session_id, number))
-                await asyncio.sleep(.01)
-        await SessionEventSink(store, session_id, capacity=10, fence={}).run(execute)
-    asyncio.run(run())
 
 
 @pytest.mark.asyncio

@@ -22767,3 +22767,47 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §534制品两组件已越过＋§535原环境表真实权限失败 → 组件配置、原环境store两关系声明、新7项真实双库／PG受限账号测试、env／quality gate／本记录 → **完整main1红、7红、目标30绿／消费方267绿，最终全部0skip** → **环境两表的PG预初始化与原冻结／幂等消费已验；新提交完整main／Worker、其它store、MySQL权限与完整E4/F仍未验通过** → 本轮6个相关文件status／diff／精确暂存核对后提交`【feat】支持环境登记与冻结快照的预初始化运行`，实际ID以Git／交付为准；不含原v3／私有证据，不push／PR。
 
 下一步从新提交的制品显式选择三个组件，再走原完整main／Worker，查证下一处实际阻塞后按同一机制继续；不盲加宽权限或跳过原业务初始化。保留全系统A/B/C/D/E/F、维护／运行MySQL与对象凭据边界、完整schema／外键核验、正式Runner／实供应商、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果及旧Worker排空等出口。整体goal active；粗估仍 **4–8周有效开发／验收**，外部等待另计，不承诺日历完成日期。
+
+## 536. v4 F／§14.3：会话五表与原消息／事件序列的受限运行核验（2026-11-18）
+
+### 实际续接、失败与架构
+
+上一goal轮有实际生产修改、TDD／真实服务回归与四次提交，属于进展。本轮status仅原v3稿／私有证据，从§535提交`6e260913d4791921e8b9c2e08c24a14f2d161ade`继续，原两容器持续running、无原测试Python进程。先读最新记录、v4§14.3、原session初始化／消息顺序／event／snapshot／approval调用链与同类测试，不重复实现checkpoint、前三个组件或审批恢复机制。内存约1751MiB，后续最低读到527MiB，保持串行、不关闭用户应用、不启停共享服务／升级依赖／开启生产路由／调用付费供应商或外部目标。
+
+新私有`f536_main_probe.py`保留前轮全部原件，只选择resource_quotas／projects／business_environments三组件；沿§535完整真实PG／MySQL／Redis DB2／RustFS环境。实际命令`python -u -m pytest .codex-logs/f536_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f536-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f536-main.xml`，双流f536-main.log，实际 **1 failed／64.42秒**。实际制品revision6e260913d…、archive SHA `ec92347b7d11cbb55e32eee5dae40f5e00f52c555b825a28ffc33c57448ec599`；原完整main已越过三组件，真实运行LOGIN仍在`PostgresSessionStore._initialize_sync → CREATE TABLE agent_sessions`权限拒绝。维护main／checkpoint准备通过；这不是新制品完整main已通过的证据。
+
+该失败继续属于已识别的维护／运行耦合架构，复用§533同一声明式生命周期，不添加权限if／异常fallback／独立恢复分支。参考位置→问题→采用：原SessionStore五表与session_message_order→仅跳DDL会漏掉消息序列／事件序列运行事实→在原initialize位置声明五表列、ON CONFLICT键、消息／事件顺序和快照版本唯一键；原消息order显式sequence OWNED BY和默认值→不能靠试调用nextval证明可写，否则消耗不可回滚序列→共享关系声明增加serial_columns，原PostgreSQL catalog读取归属／默认值并检查USAGE或UPDATE能力。原DDL函数规范化后逐字节核对相等，保留唯一维护定义、历史未知顺序标记与迁移规则。
+
+### TDD与最小实现
+
+新增`tests/test_session_schema_lifecycle.py`，复用原真实随机LOGIN／UUID空库和专属project，另建五张先证实不存在的UUID会话表，维护账号使用原store保存§134实际七行同钟消息样本、event／snapshot／pending approval。运行账号仅五表SELECT／INSERT／UPDATE、两sequence USAGE，无DDL／DELETE／序列SELECT；收尾精确撤销本次表／序列权限，原fixture核角色OID／零连接后移除。已知顺序与未知legacy两个正例分别保留，不给旧消息猜测回填。
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，初始命令`python -u -m pytest tests/test_session_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f536-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f536-red.xml`，双流f536-red.log，实际 **16 failed／51.42秒**，15项真实CREATE权限失败，配置尚不接受sessions。先接入同一helper和五关系后，定点`-k serial_contract`的f536-serial-red实际 **4 failed／12 deselected／20.52秒**：常量默认值、失去sequence归属、无运行权限都未被拒绝，证明列／唯一键不等于序列可用，不把deselect当完整验收。
+
+新增共享serial核验先pg_get_serial_sequence，再pg_get_expr对照原canonical nextval默认值，最后检查USAGE或UPDATE，全部在原只读短事务中，不nextval／修复／授权。官方依据为PostgreSQL18 `functions-info`的pg_get_serial_sequence与has_sequence_privilege；与原session_message_order的真实默认值读回核对。一次只读探针误将SQL format的%L写入driver占位字符串而报ProgrammingError，未改数据；改为quote_literal拼接标准catalog输出后核对通过，生产实现使用后者。失败带原安全reason日志，默认[]仍执行原维护路径；配置Literal／env／quality gate同步为四组件，不暗示其余store支持。
+
+首次目标f536-target实际 **2 failed／14 passed／69.29秒**：两正例测试把带时区输入直接与原store规范化的无时区UTC输出比较。读原storage_utils／既有value contract后，fixture先保存切换前原store实际event／snapshot／approval读回，再与运行账号严格相等比较；原物理行摘要／全部字段／sequence state断言继续保留，不改日期语义或放松messages。补UPDATE-only序列正例，避免误拒官方允许的nextval能力。
+
+最终同目标命令换新路径f536-target-fixed，实际 **17 passed／58.21秒**，零skip／deselect。重复初始化前后五表OID／结构／全部原行摘要及两sequence的OID／ACL／last_value／is_called／归属不变；原已知消息顺序与未知标记、审批／快照不变，后续真实message／event追加、重复event和同决定审批幂等保留。缺五类列／快照表、三种顺序唯一键、两种默认值／归属／权限均只读拒绝、不修复。新测试不运行图／模型／领域Runner，不能冒称全HITL任务或原生终态比较已在受限账号下完整通过。
+
+### 消费方真实失败、诊断与原链保留
+
+首次33文件全量消费者f536-consumers实际 **552 passed／1 failed／2 skipped／1 warning，408.48秒**。原`test_real_http_clients_receive_events_from_separate_worker_process[postgres]`真实HTTP ReadTimeout（原15秒接收预算）；两skip是memory参数上的PG事务顺序／独立进程专属项，另有starlette/testclient引用anyio.abc.BlockingPortal的原DeprecationWarning，不屏蔽。保留原失败日志／JUnit，不倒推为全部通过。
+
+先不改时限，以原节点`-vv -s`加PYTHONPROFILEIMPORTTIME=1定点诊断，f536-sse-diagnostic实际 **1 passed／24.47秒**；冷启动子进程导入整份test_session_event_delivery累计 **10.387363秒**，留下原15秒内启动余量不足的实证，但不能声称首轮失败唯一原因已确证。原framework_worker_diagnostics已有轻量spawn模块，借鉴此入口边界，不能用扩大timeout／反复重试掩盖。
+
+新增冷导入边界测试`test_session_event_worker_entrypoint.py`：冷Python只导入原target所属模块，要求不加载pytest、父测试、SessionService／RuntimeService；f536-worker-entry-red实际 **1 failed／25.11秒**，证明真实重型导入边界。随后把原三事件发布target移到轻量`tests/session_event_process_ports.py`，生产PostgresSessionStore／SessionEventSink仅在函数内按需导入；仍原三事件身份／payload、相同sleep／queue容量、真实数据库及双HTTP客户端，原15秒时限／全部原断言不变。原test文件只改target导入和移走原函数，没有替换事件链或启动另一调度层。
+
+边界＋原PG SSE节点带相同importtime诊断的f536-sse-light实际 **2 passed／15.15秒**，helper模块累计导入约2.8–3.5毫秒；这是入口模块导入时间，不是整个Worker启动／事件投递耗时。原／新profile事实另存f536-import-profile.json。此修复可验证地移除了测试入口重型依赖，仍保留首轮超时首因未完整观测的事实。
+
+### 最终全量、收尾与范围
+
+最终环境显式POSTGRES／MYSQL／REDIS／BROWSER／BUSINESS_ENVIRONMENTS／RUSTFS门为1，RustFS127.0.0.1:9000、隔离Redis DB2和已有bigdata-major客户端；不启停服务。实际命令：`python -u -m pytest tests/test_session_schema_lifecycle.py tests/test_business_environment_schema_lifecycle.py tests/test_business_environment.py tests/test_project_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_framework_checkpoint_initialization.py tests/test_framework_approval_continuation.py tests/test_framework_application_projection.py tests/test_resource_quota_api.py tests/test_resource_lease_manager.py tests/test_live_task_admission.py tests/test_lifespan_resource_cleanup.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_live_postgres_config.py tests/test_project_management_api.py tests/test_project_overview.py tests/test_session_project_binding.py tests/test_api_doc_project_binding.py tests/test_framework_project_context.py tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py tests/test_metrics_core.py tests/test_observability_contracts.py tests/test_session_message_order.py tests/test_session_event_delivery.py tests/test_session_store_value_contract.py tests/test_session_store_limits.py tests/test_session_execution_ownership.py tests/test_session_event_worker_entrypoint.py -q -rs --tb=short --basetemp=.codex-logs/f536-consumers-complete -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f536-consumers-complete.xml`，双流同名log，实际 **554 passed／2 skipped／1 warning，409.18秒**，零failure／error、无deselect。
+
+两skip仍仅上述memory参数，两个PG对应项实际通过，未跳过必跑PG项；原anyio依赖警告仍如实保留、不当作无warning。覆盖真实账号／PG／MySQL／Redis／RustFS／文档解析、官方checkpoint初始化与原审批／应用投影、本地受控模型与故障门、消息顺序迁移／未知legacy与真实独立进程双SSE。部分上下文／API／故障仍是单元替身；未运行真实供应商／外部业务目标／正式领域Runner／受限账号全main或Worker，不能扩大绿色范围。
+
+三生产文件及四相关测试文件compileall、pip check实际通过；ruff／mypy仍未安装／未运行。嵌套Settings四组件解析、所有serial／初始化配置引用和原DDL未变核对通过；根锁SHA c7b7b958…与原v3稿SHA8a43e941…不变。私有`python -c "import runpy;runpy.run_path('.codex-logs/f536-readback.py')"`exit0，10组JUnit、两次整组结果／准确skip、真实制品失败身份及源码摘要保存；两临时角色前缀剩余均0，无测试Python残留，原两容器持续running。检查status／diff和历史只追加，精确暂存10个相关文件（新测试／helper精确强制加入），不含原v3／私有证据，不push／PR。
+
+映射：v4 F／§14.3 → §535制品前三组件已越过＋§536真实会话CREATE失败 → 同一生命周期的会话五关系／serial声明、17项真实账号测试、轻量SSE测试入口及冷导入契约、env／quality gate／本记录 → **完整main1红、16红、序列4红／12deselect、首次目标2红／14绿、最终17绿；首轮消费者552绿／1红／2skip，冷导入1红／诊断1绿／新2绿，最终554绿／2skip且PG必跑项均过** → **会话预初始化与原序列／历史契约已验；首轮SSE超时唯一首因未完全观测，新提交全main／Worker及其余权限出口仍待，完整E4/F未完成** → 本轮提交`【feat】分离会话结构维护并核验历史序列契约`，实际ID以Git／交付为准。
+
+下一步从实际提交的新制品显式选择四组件继续原main，查证后续真实阻塞，再推进同一架构；不授宽DDL或绕过Service。保持全系统A/B/C/D/E/F、完整schema／外键和MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空等出口。整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部等待另计。

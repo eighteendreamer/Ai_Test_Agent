@@ -16,6 +16,10 @@ from src.core.config import Settings
 from src.core.request_context import get_request_context
 from src.domain.models import SessionImportBundle, SessionRecord
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import (
+    PostgresSchemaRelation,
+    initialize_postgres_component,
+)
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.runtime.session_message_order import initialize_message_order, message_order_backup, migrate_message_order
 from src.runtime.store import (
@@ -61,7 +65,33 @@ class PostgresSessionStore:
         self._compaction_task_stream = stream
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        database = self._settings.database
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "sessions",
+            (
+                PostgresSchemaRelation(database.postgres_session_table,
+                    ("id", "title", "status", "session_mode", "runtime_mode", "mode_key", "project_id",
+                        "created_at", "updated_at", "preferred_model", "selected_agent", "metadata",
+                        "event_count", "snapshot_count", "state_revision"),
+                    conflict_keys=(("id",),)),
+                PostgresSchemaRelation(database.postgres_message_table,
+                    ("id", "session_id", "role", "content", "created_at", "metadata", "message_sequence"),
+                    unique_keys=(("session_id", "message_sequence"),), conflict_keys=(("id",),),
+                    serial_columns=("message_sequence",)),
+                PostgresSchemaRelation(database.postgres_event_table,
+                    ("id", "event_sequence", "session_id", "type", "timestamp", "payload"),
+                    unique_keys=(("session_id", "event_sequence"),), conflict_keys=(("id",),),
+                    serial_columns=("event_sequence",)),
+                PostgresSchemaRelation(database.postgres_snapshot_table,
+                    ("id", "session_id", "version", "stage", "created_at", "graph_state"),
+                    unique_keys=(("session_id", "version"),), conflict_keys=(("id",),)),
+                PostgresSchemaRelation(database.postgres_approval_table,
+                    ("id", "session_id", "tool_key", "tool_name", "reason", "status", "created_at",
+                        "resolved_at", "decision_note", "metadata"),
+                    conflict_keys=(("id",),)),
+            ),
+            self._initialize_sync,
+        )
 
     async def save_session(
         self,

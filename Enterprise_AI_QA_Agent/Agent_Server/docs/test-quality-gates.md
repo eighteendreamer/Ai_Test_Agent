@@ -909,3 +909,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §535支持同一列表中的`business_environments`，只改变原环境store初始化调用处，登记／快照两表声明各自原读写列及业务唯一键，原DDL闭包和Service配置初始化保持。`tests/test_business_environment_schema_lifecycle.py`使用真实PG运行LOGIN、UUID项目／登记／快照表与单独UUID MySQL配置表，先由维护账号保存原登记、配置和冻结快照，再验证只读初始化不改原结构／记录；当前配置变化、归档后仍返回原捕获，新的捕获另存新身份；缺快照表／两表record列／两表请求唯一键明确拒绝且不修复。目标地址仅保存为非敏感元数据，不发起目标请求，deployment_status仍为unknown。
 
 该门显式要求`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1`及原loopback DB2／已有容器配置，运行`python -u -m pytest tests/test_business_environment_schema_lifecycle.py -q -rs --tb=short`。MySQL配置表仍由原维护凭据初始化，本步仅验证PG运行权限分离，不得称双数据库均已降权。核验最小列／唯一键不替代外键、完整schema／权限审计；完整main／Worker、其余store和独立制品新配置消费仍须按真实结果验收。扩大回归还需显式开启原`RUN_LIVE_BUSINESS_ENVIRONMENTS=1`运行`tests/test_business_environment.py`，不能保留live项skip后报告该消费方已通过。
+
+§536接入`sessions`组件，原PostgresSessionStore.initialize声明五张表的原读写列、ON CONFLICT键、消息／事件顺序及快照版本唯一键；原DDL和消息顺序迁移默认路径保持。共享关系声明的serial_columns通过pg_get_serial_sequence、原canonical nextval默认值及USAGE或UPDATE能力只读核验，禁止调用nextval探测；不能消耗序列或给未知旧消息回填猜测顺序。
+
+`tests/test_session_schema_lifecycle.py`复用真实PG LOGIN与UUID五表／两序列，以§134实际七行同钟消息样本验证已知与未知顺序、原event／snapshot／approval读回及物理摘要在重复初始化后不变，真实后续写入／审批幂等仍可用；缺表／列／顺序唯一键、常量默认值／序列失去归属／无nextval权限均拒绝且不修复，UPDATE-only序列权限正例可写。命令沿原PG／Redis门和DB2／容器：`python -u -m pytest tests/test_session_schema_lifecycle.py -q -rs --tb=short`。这只核验原serial机制的最小运行契约，不替代全部DDL／外键／权限审计，也不开放checkpoint删除或执行历史未知效果。扩大回归须覆盖原消息顺序、session event delivery、store value contract、官方checkpoint／审批／投影消费者，并如实列明memory参数上原本仅PG适用项的skip。
+
+原`test_session_event_delivery`的独立进程发布入口使用轻量`session_event_process_ports`模块，避免Windows spawn在原15秒接收预算内先导入整份pytest／RuntimeService／模型测试图。`test_session_event_worker_entrypoint.py`以冷启动Python检查入口不加载父测试与重型服务，不能通过增加时限／重试取得绿色；实际PG事件写入、SessionEventSink、双真实HTTP客户端和全部原断言仍由原测试验证。首次真实超时与定点冷导入诊断必须保留，不把后一项通过倒推为首轮失败唯一原因已证实。

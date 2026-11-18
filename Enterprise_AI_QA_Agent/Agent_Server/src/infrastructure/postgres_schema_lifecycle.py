@@ -20,6 +20,7 @@ class PostgresSchemaRelation:
     columns: tuple[str, ...]
     unique_keys: tuple[tuple[str, ...], ...] = ()
     conflict_keys: tuple[tuple[str, ...], ...] = ()
+    serial_columns: tuple[str, ...] = ()
 
 
 def initialize_postgres_component(
@@ -75,6 +76,8 @@ def _verify_relations(settings: Settings, relations: tuple[PostgresSchemaRelatio
             cur.execute(sql.SQL("SELECT {} FROM {} LIMIT 0").format(
                 sql.SQL(",").join(sql.Identifier(name) for name in relation.columns),
                 sql.SQL(table)))
+            for column in relation.serial_columns:
+                _verify_serial_column(cur, table, column)
             if not relation.unique_keys and not relation.conflict_keys:
                 continue
             # pg_index distinguishes key attributes from INCLUDE attributes.
@@ -96,3 +99,25 @@ def _verify_relations(settings: Settings, relations: tuple[PostgresSchemaRelatio
             conflict_keys = {frozenset(row["columns"]) for row in indexes if row["indimmediate"]}
             if any(frozenset(key) not in conflict_keys for key in relation.conflict_keys):
                 _unavailable(table, "conflict_key_missing")
+
+
+def _verify_serial_column(cur, table: str, column: str) -> None:
+    # session_message_order owns its sequence explicitly. Resolve the actual
+    # dependency and canonical default using PostgreSQL's catalog; never call
+    # nextval during readiness because sequence advances cannot be rolled back.
+    cur.execute("SELECT pg_catalog.pg_get_serial_sequence(%s,%s) AS sequence", (table, column))
+    sequence = cur.fetchone()["sequence"]
+    if sequence is None:
+        _unavailable(table, "serial_sequence_missing")
+    cur.execute("SELECT pg_catalog.pg_get_expr(d.adbin,d.adrelid) AS expression,"
+        "'nextval('||quote_literal(%s::regclass::text)||'::regclass)' AS expected "
+        "FROM pg_catalog.pg_attrdef d JOIN pg_catalog.pg_attribute a "
+        "ON a.attrelid=d.adrelid AND a.attnum=d.adnum "
+        "WHERE d.adrelid=to_regclass(%s) AND a.attname=%s", (sequence, table, column))
+    default = cur.fetchone()
+    if default is None or default["expression"] != default["expected"]:
+        _unavailable(table, "serial_default_unavailable")
+    cur.execute("SELECT has_sequence_privilege(current_user,%s,'USAGE') "
+        "OR has_sequence_privilege(current_user,%s,'UPDATE') AS usable", (sequence, sequence))
+    if not cur.fetchone()["usable"]:
+        _unavailable(table, "serial_privilege_unavailable")

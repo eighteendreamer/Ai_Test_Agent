@@ -28,7 +28,7 @@ class DatabaseConfig(BaseModel):
     postgres_connect_timeout_seconds: float = 5.0
     postgres_pool_size: int = 12
     postgres_preinitialized_components: list[Literal[
-        "resource_quotas", "projects", "business_environments",
+        "resource_quotas", "projects", "business_environments", "sessions",
     ]] = Field(default_factory=list)
     postgres_schema_check_timeout_ms: int = Field(default=30_000, gt=0)
 
