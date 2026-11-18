@@ -22303,3 +22303,43 @@ python -u -m pytest tests/test_model_stream_metrics_production_cli.py -vv -rs --
 本节先独立提交已验证的日志根因修复：仅`src/core/log_format.py`、新日志回归测试及本实施记录。前述Process／完整链入口、新独立审批测试和质量门仍为未提交验收草稿，明确归属下一§523；原v3／私有证据不提交。两个已有源码归档是不可变实物，不能把新源码修复写入原250a2b2cd恢复制品；下一步从本修复真实commit在已授权独立producer环境归档新源码，再由原consumer依赖环境消费。仍使用原锁与两个已实际安装prefix，不安装新包、不升级依赖、不弱化reason断言。
 
 映射：v4 F／§14.1–14.2及§17.1可观测性 → §522 → 真实独立链两次在线失败、统一formatter字段与四项回归 → 进程选择红1／2绿、两次在线失败均保留、日志红4／扩大43绿 → **日志原因码缺失已修复并验证；独立制品完整旧审批续接仍未通过，移§523继续** → 本节3文件中文fix提交，实际ID以Git／交付为准。整体goal保持active，真实供应商／各模式E3／自然失租首因／长稳容量／RedisSearch副本／共同停写和部署排空／完整E4/F仍待；全项目粗估仍4–8周有效开发／验收，外部等待另计。
+
+## 523. v4 F／§14.1–14.2：新日志制品延迟与原独立制品审批接续（2026-11-18）
+
+### 续接、制品与范围
+
+§522已独立提交`8142ce21567d5620451421566b56d5ee42f68e7a`（【fix】保留审批延期的结构化原因码），提交范围核对仅生产formatter、新四项日志测试与原实施记录；43绿、两种warning-as-error、compileall／diff-check通过，无push／PR。先前Process与业务链测试草稿完整保留，原v3 SHA仍8a43e941…，未混入日志提交。
+
+继续已明确的F／§14.1–14.2单步：完成独立制品的真实原审批链，不重做生产调度或审批。历史26b1208a7／250a2b2cd两个归档和恢复目录保持字节不变；已授权的独立producer现在从真实HEAD=8142ce215的Git blobs归档新源码，并恢复到本步新目录。复制的旧ZIP仅用于本步新store保存旧引用，原store不动。builder仍是原archive_release／restore_release；新制品完整依赖字典必须与原consumer实际安装证据相等，consumer不装包、不借Agent site-packages。源归档不是新一轮依赖安装，不伪造新安装报告。
+
+`test_framework_installed_approval.py`继续原main／CLI业务链，未放宽失败的reason断言。新consumer消费当前修复制品，旧producer继续真实旧绑定；七个业务child逐个prefix／distribution／src归属、原preflight revision／archive SHA和返回阶段。数据库before／after原件改为各自在断言之前落盘，以保留以后真实差异，而非只在测试成功后保存。Settings、50秒API就绪与180／300秒原Worker期限保持。跨层质量门同步说明独立安装与源码恢复的区别，以及统一日志原因码契约。
+
+### 正在执行的当前源码验收
+
+实际命令同§522全部live门和显式安装输入，Agent Python运行`python -u -m pytest tests/test_execution_cli_processes.py tests/test_framework_installed_approval.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p523approval --junitxml=.codex-logs/f-523-approval.xml`，同名双流log。本段追加时原进程仍在运行，最终结果及原缺省环境／metrics_probe消费方回归待终态后追加。不把§522失败改标绿、不改写原记录或已有制品，不把本子步当作F／全系统完成。
+
+### 独立制品完整正例
+
+`f-523-approval`实际 **3 passed／396.93秒**，JUnit failure／error／skip0，无deselect／pytest warning，原进程正常exit0。两项Process测试与一项完整独立审批链均通过；不是把§522首轮失败或不完整后继计作绿色。新制品reference为revision `8142ce21567d5620451421566b56d5ee42f68e7a`／archive SHA `194d0f38efe21e44e0ccad94338f1a29ccbba40713605c018c3e47493adea536`；旧reference仍26b1208a7…／d4b214a5…，未改写。
+
+真实新consumer的原CLI输出`agent_case_execution_deferred`，diagnostics明确`defer_reason=framework_release_artifact_unavailable`；原RedisTaskWorker记redis_task_deferred、pending1，无ACK／dead-letter。延迟前后的87张PG表（含checkpoint／pending writes／账本／任务／attempt）全部行逐字典相等，1,746,410字节before／after原件分别保留；Redis原条目相等，provider请求仍2（planning＋graph_tool）。旧制品随后在新Turn关闭、两个新提交policy=None的Worker配置下接续原审批，原日志含langgraph／deepagents两条framework_submission_unconfigured；API仍是原初始创建用API，本步没有重启API测试全部署入口回滚。
+
+最终原件显示provider请求6、原账本5且全部completed、native messages4且两个应用投影与原消息完整相等、正式运行条目passed、唯一ToolJob completed。原ACK／terminal duplicate没有增加模型请求或结果，原报告索引重复执行只保留一条性能历史。真实npm build在14.88秒完成、Chromium App点击“保存到性能历史”并显示原回执，原前端断言无pageerror／失败网络请求。七个业务child均117发行版、实际两不同prefix、全部src归属及生产preflight确切revision／archive SHA通过；API证据阶段为imports_checked，其余六项returned，不把强制停止的API声称正常退出。
+
+原UUID隔离fixture正常清理自己PG库／MySQL表／对象及stream；两个显式外部venv与旧证据继续按输入契约保留。未关闭共享服务／其它应用，未安装新依赖或外部付费调用。供应商是受控loopback HTTP、SDK与实际PerfRunnerService消费为真实实现，这与实供应商及跨主机环境验收分别计证。
+
+### 正在执行的缺省调用方回归
+
+为验证Process／runtime hook缺省行为及原metrics_probe消费，保持原Agent环境与当前工作区源码，开启RUN_LIVE_AI_STREAM_PRODUCTION_CLI及原live门，执行`python -u -m pytest tests/test_model_stream_metrics_production_cli.py tests/test_controlled_case_worker_composition.py 'tests/test_ai_stream_production_cli.py::test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action[denied-openai_chat_completions]' -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --basetemp=.codex-logs/p523consumers --junitxml=.codex-logs/f-523-consumers.xml`。本段追加时原进程仍运行，目标9项分别是原批准／metrics终态重投递、七项原装配入口、原拒绝分支；这组不是独立安装验收，最终通过数／失败另追加。
+
+### 缺省消费方最终结果、证据核对与提交
+
+`f-523-consumers`最终 **9 passed／942.04秒**，JUnit failure／error／skip0，无deselect／pytest warning，原进程正常exit0；两种warning-as-error始终保留。原缺省Process／isolated_runtime、原metrics_probe批准链、main／CLI无写者／捕获显式policy／关闭新接入仍保留执行三组装配及拒绝分支全部通过。没有通过忽略消息／吞异常／跳过必跑项获取绿色。
+
+只读核对`f-523-consumers-readback.json`：38项model metrics观察在completed／replayed逐项相等；默认Agent两条正式链分别approved→passed、denied→blocked，原生messages均4，账本分别5／2；所有本组子stderr无ERROR级日志／Traceback／RuntimeWarning／DeprecationWarning。独立组另核对3项JUnit、七个进程证据、87表before／after相等、原正式passed／ToolJob completed、6请求／5账本／4消息及一张真实App截图，完整原件不提交。服务资源由原fixture正常收尾，CIM无本轮相关Python残留；Docker仍原两个共享容器持续running，未启停。
+
+本轮四个测试文件compileall、相关diff-check实际exit0；当前Agent的`python -m pip check`输出No broken requirements found。通过原HEAD记录字节前缀比较证明实施记录仅追加，§522／§523均唯一；原requirements SHA仍c7b7b958…，原v3用户稿SHA仍8a43e941…。ruff与mypy实际均不可导入，未安装／未运行，不以语法检查代称lint／类型检查。
+
+映射：v4 F／§14.1–14.2、§17.2前置 → §522红测及根因修复＋§523 → Process可选Python／源码与factory、原完整测试的两个缺省hook、新独立完整审批验收、质量门与本记录 → **当前独立3绿0skip、缺省消费方9绿0skip，§522日志43绿另计** → **同主机双独立依赖环境中，新制品claim前延迟原审批、原兼容制品关闭新接入后接续与正式终态／App已验证；完整E4/F仍未完成** → 本轮6相关文件同一commit `【test】验证独立制品旧审批接续与原入口回归`，实际ID以Git／交付为准。不改生产审批／调度、根锁或依赖，不纳入原v3／全部私有日志，不push／PR。
+
+剩余出口保持：当前修复制品自身新绑定的完整批准／拒绝及其它协议／开关组合、跨主机系统依赖与真正部署过程、真实供应商与各模式正式领域Runner／完整E3、自然三秒失租首因、长稳／最大容量、RedisSearch副本、共同停写／一致恢复点／保留期／旧Worker排空和完整E4/F。本步仅对接续Worker停止新Turn，未验API重启后的全部署入口回滚；此前修告警后fresh安装至删除venv的组合无完整终态、外部prefix及被拒清理的历史目录仍保留，均不补造成功。下一独立子步沿原main／CLI验收当前修复制品自身的新绑定，不新增调度层。全系统目标保持active，粗估仍 **4–8周有效开发／验收**，外部环境与授权等待另计。

@@ -183,11 +183,12 @@ def returned_owner_diagnostics(directory, task_ids, binding_id):
 @pytest.mark.parametrize("transport",TRANSPORTS)
 @pytest.mark.parametrize("decision",["approved","denied"])
 async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport,
-        frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal",stage_duration_seconds=None,metrics_probe=None):
+        frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal",stage_duration_seconds=None,metrics_probe=None,
+        runtime_factory=isolated_runtime,before_worker=None):
     release_store,_,reference=committed_sdk_release
     phases=[]
     with _provider(transport,response_factory=production_replies(transport,decision,phases,sla_receipt_mode=sla_receipt_mode)) as (provider,sends):
-        async with isolated_runtime(tmp_path) as (settings,processes,run_queue,objects,owned):
+        async with runtime_factory(tmp_path) as (settings,processes,run_queue,objects,owned):
             configure_live_rustfs(settings)
             credential=uuid4().hex
             settings.api_auth_token=SecretStr(credential)
@@ -266,6 +267,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     assert phases==["planning"]
                     for step in range(2):
                         assert await PostgresTaskOutbox(settings).relay_once(queue,limit=10)==1
+                        if before_worker is not None:
+                            await before_worker(step,settings,processes,queue,sends,phases)
                         worker=processes.start(f"sdk-v2-{step}","-m","src.cli.run_agent_v2_worker","--once","--worker-id",f"sdk-v2-{step}",
                             "--release-store",str(release_store),"--release-reference",str(reference_path))
                         assert await processes.wait(worker,timeout=300)==0

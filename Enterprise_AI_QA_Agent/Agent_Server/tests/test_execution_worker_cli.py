@@ -74,14 +74,17 @@ def child_environment(settings):
 
 
 class Processes:
-    def __init__(self, directory, settings):
+    def __init__(self, directory, settings, *, python=None, source_root=None):
         self.directory, self.env, self.children = directory, child_environment(settings), []
+        self.python = python or sys.executable
+        self.source_root = Path(source_root).resolve() if source_root is not None else SERVER_ROOT
 
     def start(self, name, *args):
         out = (self.directory / (name + ".stdout")).open("wb")
         err = (self.directory / (name + ".stderr")).open("wb")
-        child = subprocess.Popen([sys.executable, "-X", "utf8", *args], cwd=SERVER_ROOT,
-            env=self.env, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+        environment = {**self.env, "PYTHONPATH": str(self.source_root)}
+        child = subprocess.Popen([str(self.python), "-X", "utf8", *args], cwd=self.source_root,
+            env=environment, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
         self.children.append((child, out, err))
         return child
 
@@ -111,6 +114,7 @@ async def isolated_runtime(
     *,
     redis_url: str | None = None,
     seed_workspace_config: bool = True,
+    processes_factory=Processes,
 ):
     # Require an explicit test service before allocating databases or processes.
     redis_url = (redis_url or os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL") or "").strip()
@@ -154,7 +158,7 @@ async def isolated_runtime(
     (tmp_path / "data").mkdir()
     created_database, isolated_configs = False, False
     queue = None
-    processes = Processes(tmp_path, settings)
+    processes = processes_factory(tmp_path, settings)
     objects = ArtifactStorageService(settings)
     owned_objects = []
     try:
