@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from src.application.test_cases.case_store import InMemoryTestCaseStore, PostgresTestCaseStore
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.case_import import CaseImportBatchRecord, CaseImportSourceRecord
 from src.schemas.case_management import TestCaseRecord, TestCaseVersionRecord
 
@@ -96,7 +97,18 @@ class PostgresCaseImportStore:
                 raise ValueError("Invalid case import table identifier")
 
     async def initialize(self):
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "case_imports",
+            (
+                PostgresSchemaRelation(self._source_table,
+                    ("id", "project_id", "file_hash", "created_at", "record"),
+                    unique_keys=(("id",), ("id", "project_id")),
+                    conflict_keys=(("project_id", "file_hash"),)),
+                PostgresSchemaRelation(self._batch_table,
+                    ("id", "project_id", "source_id", "preview_hash", "status", "created_at", "record"),
+                    unique_keys=(("id",),), conflict_keys=(("source_id", "preview_hash"),)),
+            ), self._initialize_sync,
+        )
 
     def _initialize_sync(self):
         with postgres_connect(self._settings) as connection:
