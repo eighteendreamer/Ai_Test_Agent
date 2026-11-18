@@ -23289,3 +23289,35 @@ archive SHA `48ed1ebf2a7f0f609f342531b25d8342e29f173d779563b18155bc128100f9c7`�
 映射：v4 F／§14.3 → §549十七组件已越过＋§550 Security Bug真实DDL失败 → 原PG单一初始化／十八组件配置、新真实LOGIN九项、原Bug历史／复现包／loopback复测消费者、env／质量门／本记录 → **main1红、9目标红／9绿、83消费方绿，最终0skip且1既有警告** → **Security Bug最小结构维护／运行和原去重历史消费已验；新制品全main／Worker、其它store、完整schema／权限／E4/F未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持安全缺陷登记的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
 
 下一步仍从真实新提交归档、选择十八组件运行原完整main／Worker，依下一实际失败推进同一机制。完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空以及原MCP mutation／读取投影差异保留；goal active，整体粗估剩余 **4–8周有效开发／验收**，外部等待另计。
+
+## 551. v4 F／§14.3：正式用例目录与不可变版本的预初始化运行（2026-11-19）
+
+### 实际首失败、证据覆盖事故与范围
+
+从§550实际提交`c7f8c56a60a8afcc03505e5e7b2e856fee59c8c6`归档，f551_main_probe选择十八组件运行原完整SDK main。原维护main／checkpoint准备、UUID库／随机DML LOGIN、EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000／Redis DB2／bigdata-major保持。命令`python -u -m pytest .codex-logs/f551_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f551-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f551-main.xml`首次实际 **1 failed／75.73秒**。archive SHA `a2c505122f888c0bc384a497f0cb4b5603a79e3fbe14d9485a7c93b3827b7895`；十八组件已越过，下一处PostgresTestCaseStore._initialize_sync创建agent_test_cases被public schema权限拒绝。
+
+**证据事故如实保留**：消费者回归后误发同一main命令并复用原basetemp／log／JUnit；尝试停止时重复探针已自然终态、无相应进程，实际 **1 failed／73.56秒**，仍归档同一旧提交／同一archive并在同一DDL失败。该操作覆盖了首次本地文件副本；首次75.73秒与失败输出仅在本轮工具输出存留，不再声称能从原JUnit重读首次时长。现存重复制品完整另存`f551-main-repeat/`和同名log／xml，后续readback明确验证重复组并标注局限，未将其当新源码的完整main验收。新专项／消费者红绿证据未受覆盖，不再重复原main。
+
+先读原case store全方法、review_transition／CaseService、原retention失败样本和版本评审／套件／run消费者。参考位置→问题→采用：§533–550共享生命周期→运行仍维护两表→唯一initialize声明目录十列／版本六列及原id、(project_id,case_key)、(case_id,version)业务唯一键；原明确版本评审／启用／hash→仅表存在不能证明当前有效版本与历史保持→真实受限LOGIN复用原12步retention样本、原CaseService._build_version和原store评审操作，比较完整投影与三表物理事实。不复制版本／评审迁移，不增加调度或fallback。
+
+### TDD与最小接入
+
+新增`tests/test_case_schema_lifecycle.py`，原UUID数据库／随机LOGIN、专属目录／版本及最小UUID project引用表；该project表只支撑原外键，不冒称正式ProjectService。运行仅目录与版本SELECT／INSERT／UPDATE、无schema CREATE／DELETE，fixture只清理自己的三表及原角色。原retention内容来自`docs/upgrade_2026-10-03/p4-impact-input-final/md/input.json`，模型／Prompt／Skill／source refs与原内容hash由既有构造保留，不调用模型／目标。
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_case_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f551-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f551-red.xml`，双流同名log，实际 **10 failed／44.22秒**：9项DDL权限拒绝、1项Literal拒绝，无装配错误／skip／deselect。
+
+生产只扩展test_cases Literal与原initialize共享声明，env／quality gate同步十九组件；原_initialize_sync AST SHA `77079f7cd422c98e4c5a665d69038e67636c7e709c858778bfdcab91a0bc859d`及其它42方法AST与HEAD相等，原内存store／Protocol／DuplicateCaseKeyError整类AST相等。默认[]原DDL保持，不改Service、review、导入或执行规则；Settings环境读取十九组件通过。
+
+目标同命令新f551-target目录，实际 **10 passed／44.15秒**，failure／error／skip0、无deselect。原v1启用且v2草稿不改，重复初始化保持三表OID／结构／全行、原版本内容与评审事件；未评审v2不能启用且全行不变，明确评审／启用v2后重放原v1请求不回退指针或重复事件。原v1内容不改、同项目重复case_key事务回滚、跨项目同key可新增／按project查询隔离、v3追加不自动启用；两表各缺表／record／id及业务序号键均只读拒绝不修复。最小结构核验不代表全部类型／外键／历史codec或完整权限审计。
+
+### 跨层版本、冻结／领取与验证边界
+
+扩大十二文件，显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_CASE_VERSION_REVIEWS=1 RUN_LIVE_PLAN_RUN_CREATION=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_CASE_IMPORT_TESTS=1 RUN_LIVE_CASE_JSON_TESTS=1 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_case_schema_lifecycle.py tests/test_case_version_reviews.py tests/test_case_json_templates.py tests/test_case_planning.py tests/test_case_import_service.py tests/test_case_plan_run_creation.py tests/test_test_suite_version_freeze.py tests/test_test_run_postgres_claim.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f551-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f551-consumers.xml`，双流同名log，实际 **161 passed／2 skipped／188.69秒**，failure／error0，无deselect／pytest warning，进程exit0。
+
+两skip明确保留：`test_actual_document_model_skill_template_generation_is_frozen_in_postgres`（原RUN_LIVE_CASE_GENERATION_TESTS）、`test_actual_model_selects_dependencies_preserves_negative_and_uses_existing_data`（原RUN_LIVE_CASE_PLANNING_MODEL_TESTS），均需真实模型调用，本轮未授权新增供应商调用，不启用其门，不把两项计通过。其余原True参数版本评审、原启用Embedding job／Outbox同事务失败回滚与重放、新草稿不改已冻结plan／run、同request不回滚指针、suite显式active version、Redis defer／XAUTOCLAIM继续领取和run store SQL消费均在JUnit实际运行。PG／MySQL／RustFS／Redis真实，部分内存／JSON、模型／领域执行器仍原受控替身；不是完整正式Runner或受限新配置下全main／Worker验收。
+
+两生产文件及新测试compileall、Agent pip check通过；ruff／mypy仍未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f551-readback.py')"`exit0，回读四组（含明确标识的重复main）JUnit、9DDL／1配置红测、七个必跑新／原True／冻结／Redis节点、两项模型skip、42方法／DDL／其它类不变、配置和源码摘要。两临时角色前缀剩余0，本Agent环境无测试Python残留；原v3稿和私有证据均不在提交范围，历史只追加。
+
+映射：v4 F／§14.3 → §550十八组件已越过＋§551实际目录DDL失败（首次本地文件被误重跑覆盖，重复证据明确标识）→ 原PG唯一初始化／十九组件配置、新真实LOGIN十项、原版本／导入／冻结／领取消费者、env／质量门／本记录 → **首次main1红；重复main1红；10目标红／10绿；161消费方绿／2真实模型skip** → **正式用例最小结构维护／运行及上述本地消费者已验；两个模型出口、最新提交全main／Worker、其它store／完整schema权限／E4/F仍未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持正式用例版本的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步从实际新提交归档到新编号目录，选择十九组件继续原完整main／Worker，按下一实际失败推进。完整A/B/C/D/E/F、全schema／MySQL／对象权限、真实供应商／正式Runner、其它模式E3、自然失租首因、长稳容量／全部RedisSearch副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空和原MCP返回／读取投影差异均保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。

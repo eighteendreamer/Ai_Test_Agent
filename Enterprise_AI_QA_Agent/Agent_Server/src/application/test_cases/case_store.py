@@ -6,6 +6,7 @@ from typing import Protocol
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.application.test_cases.version_reviews import add_draft_review, ensure_reviews, review_transition
 from src.schemas.case_management import (
     TestCaseLifecycleStatus,
@@ -309,7 +310,18 @@ class PostgresTestCaseStore:
         return self._settings.database.postgres_test_case_version_table
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "test_cases",
+            (
+                PostgresSchemaRelation(self._case_table,
+                    ("id", "project_id", "case_key", "lifecycle_status", "mode_key", "priority",
+                        "active_version_id", "latest_version", "updated_at", "record"),
+                    unique_keys=(("id",), ("project_id", "case_key"))),
+                PostgresSchemaRelation(self._version_table,
+                    ("id", "case_id", "version", "content_hash", "created_at", "record"),
+                    unique_keys=(("id",), ("case_id", "version"))),
+            ), self._initialize_sync,
+        )
 
     async def create(
         self,
