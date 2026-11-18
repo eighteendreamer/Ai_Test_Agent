@@ -11,6 +11,10 @@ from uuid import NAMESPACE_URL, uuid5
 from psycopg.types.json import Jsonb
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import (
+    PostgresSchemaRelation,
+    initialize_postgres_component,
+)
 from src.schemas.business_environment import (
     BusinessEnvironmentRecord, BusinessEnvironmentSnapshot, BusinessTargetConfigurationRecord,
     BusinessEnvironmentPage, BusinessEnvironmentSnapshotPage,
@@ -87,7 +91,19 @@ class PostgresBusinessEnvironmentStore:
                     FOREIGN KEY(environment_id,project_id) REFERENCES {self._environments}(id,project_id))""")
                 index = "idx_env_capture_" + hashlib.sha256(self._snapshots.encode()).hexdigest()[:16]
                 cur.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {self._snapshots}(project_id,environment_id,captured_at,id)")
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "business_environments",
+            (
+                PostgresSchemaRelation(self._environments,
+                    ("id", "project_id", "environment_key", "request_id", "created_at", "record"),
+                    unique_keys=(("id",), ("project_id", "environment_key"),
+                        ("project_id", "request_id"), ("id", "project_id"))),
+                PostgresSchemaRelation(self._snapshots,
+                    ("id", "project_id", "environment_id", "request_id", "captured_at", "record"),
+                    unique_keys=(("id",), ("project_id", "request_id"))),
+            ),
+            create,
+        )
 
     @staticmethod
     def _environment(row):

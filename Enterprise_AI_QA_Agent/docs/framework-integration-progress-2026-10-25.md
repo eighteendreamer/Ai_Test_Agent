@@ -22737,3 +22737,33 @@ create／update只捕获SQLAlchemy IntegrityError，原driver必须是UniqueViol
 映射：v4 F／§14.3 → §533原配额制品＋§534新main项目表真实拒绝 → 项目接入共享生命周期、唯一性／conflict键区分、结构化错误翻译、日志白名单、10项项目／3项日志及原消费方、env／quality gate／本记录 → **完整main1红、契约8红、日志3红、首次目标1红／20绿、权限1红／8deselect、最终23绿／241绿，最终0skip** → **项目表受限登录与原CRUD／HTTP消费已验；本步提交后的全main／Worker和其余store仍待，完整E4/F未完成** → 10个相关文件检查status／diff／精确暂存后提交`【feat】支持项目预初始化并纠正数据库冲突诊断`，实际ID以Git／交付为准，不push／PR。
 
 下一步由实际提交归档，明确选择resource_quotas＋projects再次走原main；按新的真实阻塞继续声明同一机制，不通过授DDL、跳过Service或复制恢复链取得绿色。保持完整A/B/C/D/E/F及§533列举的部署／实供应商／正式Runner／其它模式／长稳容量等出口。整体goal active，剩余仍粗估 **4–8周有效开发／验收**，外部等待另计，不承诺日历完成日。
+
+## 535. v4 F／§14.3：环境登记与冻结快照接入同一受限运行生命周期（2026-11-18）
+
+### 真实制品推进与范围
+
+从§534实际提交`487573e102dfaeadbe734daaf3ec07b63d4dbd95`归档，archive SHA `a04d67d82aa09ea75ea076fad5d23feb9e53ac4ec3a46dd6ebf9853ec3b468bb`。保留前三轮探针与失败原件；新私有`f535_main_probe.py`只把运行配置列表设为resource_quotas＋projects，仍原完整main／官方SDK与history双能力、新Turn关闭、无模型／Runner调用，维护和随机运行LOGIN真实切换。沿§534全部真实环境，`python -u -m pytest .codex-logs/f535_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f535-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f535-main.xml`，双流f535-main.log，实际 **1 failed／66.11秒**。stderr实际渲染两组件preinitialized诊断并均已初始化，下一处在`BusinessEnvironmentService.initialize → PostgresBusinessEnvironmentStore.initialize`的CREATE TABLE agent_projects_environments发生真实schema public权限拒绝。完整main仍未通过，不能以两个已验组件代替整机验收。
+
+连续同类耦合已在§533识别为架构缺口；本步继续同一共享生命周期和声明式关系契约，不添加权限异常fallback／另一套初始化／调度。先读原BusinessEnvironmentStore、Service、容器装配、schema及原业务环境完整测试。原Service还需初始化MySQL配置，不能直接跳过；PG登记／快照原DDL闭包保持唯一，正常与Worker仍沿原main调用链。范围仅PG的business_environments组件，不声称MySQL运行账号已降权。
+
+### TDD与实现
+
+新增`tests/test_business_environment_schema_lifecycle.py`，复用原真实角色和UUID项目表，独立创建两张PG环境表及一张先证实不存在的UUID MySQL配置表。维护账号先用原Service形成登记／非敏感配置／原冻结快照，再授运行LOGIN三张PG业务表DML所需权限；配置仅保存loopback地址为元数据，绝不请求该地址。原记录与环境／项目身份、SHA校验均走原实现，不造直接SQL伪业务行或替换Service。
+
+初始命令`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major python -u -m pytest tests/test_business_environment_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f535-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f535-red.xml`，双流f535-red.log，实际 **7 failed／24.32秒**：六项实际DDL权限失败，显式配置尚不接受business_environments；零skip。
+
+最小实现只扩展组件Literal，并在原store.initialize的to_thread处使用原helper，声明登记／快照各六列及原业务唯一键。原create闭包、表／索引DDL、注册／冻结／查询／归档算法不改，不添加特殊恢复路径；默认[]仍执行原DDL。env示例与quality gate同步。关系核验仍是最小列／唯一键，不检查完整外键／类型／默认值，不把该局部ready当全schema审计。
+
+目标命令在上述环境运行`python -u -m pytest tests/test_business_environment_schema_lifecycle.py tests/test_project_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py -q -rs --tb=short --basetemp=.codex-logs/f535-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f535-target.xml`，双流f535-target.log，实际 **30 passed／61.28秒**，零skip／deselect。新组件7项：原两库记录／PG结构和OID在重复初始化前后相等，原冻结快照与注册幂等；当前配置改到revision2后原capture仍返回原身份，新capture另存新版本，归档后旧capture仍可读且deployment_status保持unknown；缺快照表、两表record列、两表请求唯一键均明确拒绝且前后不修复。已有23项保持原断言，未放宽messages或业务判断。
+
+### 完整消费方回归与交付
+
+环境沿上述真实PG／MySQL／Redis，另显式`RUN_LIVE_BROWSER_TESTS=1 RUN_LIVE_BUSINESS_ENVIRONMENTS=1 RUN_LIVE_RUSTFS_TESTS=1 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2`；已有容器只供原生PG客户端，不启停共享服务。实际完整命令：`python -u -m pytest tests/test_business_environment_schema_lifecycle.py tests/test_business_environment.py tests/test_project_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_resource_quota_api.py tests/test_resource_lease_manager.py tests/test_live_task_admission.py tests/test_lifespan_resource_cleanup.py tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_live_postgres_config.py tests/test_project_management_api.py tests/test_project_overview.py tests/test_session_project_binding.py tests/test_api_doc_project_binding.py tests/test_framework_project_context.py tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py tests/test_metrics_core.py tests/test_observability_contracts.py -q -rs --tb=short --basetemp=.codex-logs/f535-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f535-consumers.xml`，双流f535-consumers.log，实际 **267 passed／130.06秒**，零failure／error／skip、无deselect。
+
+此组覆盖当前新PG角色／真实MySQL冻结配置、原环境模块全部live项（原md／docx／pdf文件、配置变化／归档、丢回包／并发捕获／损坏拒绝、63字节原表边界），并保留§534全部消费者。原文档服务使用真实本地PG／MySQL／RustFS及解析，模型／部分故障为原受控替身；不称真实供应商、外部部署目标、正式领域Runner、独立环境或完整main已通过。
+
+两生产文件和新测试compileall、pip check实际通过，ruff／mypy仍不可导入、未安装／未运行。三组件列表经真实Settings嵌套环境读回，引用核对和契约文档同步。私有`python -c "import runpy;runpy.run_path('.codex-logs/f535-readback.py')"`exit0，四组JUnit、实际main制品身份与失败、当前规范化源码摘要保存；up_ckpt_runtime_／up_main_runtime_角色剩余均0，本测试environment_schema_ MySQL表剩余0，无测试Python残留，原两Docker容器持续running。可用内存读回约1996MiB，继续串行；根锁和v3原草稿SHA不变。
+
+映射：v4 F／§14.3 → §534制品两组件已越过＋§535原环境表真实权限失败 → 组件配置、原环境store两关系声明、新7项真实双库／PG受限账号测试、env／quality gate／本记录 → **完整main1红、7红、目标30绿／消费方267绿，最终全部0skip** → **环境两表的PG预初始化与原冻结／幂等消费已验；新提交完整main／Worker、其它store、MySQL权限与完整E4/F仍未验通过** → 本轮6个相关文件status／diff／精确暂存核对后提交`【feat】支持环境登记与冻结快照的预初始化运行`，实际ID以Git／交付为准；不含原v3／私有证据，不push／PR。
+
+下一步从新提交的制品显式选择三个组件，再走原完整main／Worker，查证下一处实际阻塞后按同一机制继续；不盲加宽权限或跳过原业务初始化。保留全系统A/B/C/D/E/F、维护／运行MySQL与对象凭据边界、完整schema／外键核验、正式Runner／实供应商、其它模式E3、自然失租首因、长稳容量／RedisSearch副本、跨主机、共同停写／保留期限／未知效果及旧Worker排空等出口。整体goal active；粗估仍 **4–8周有效开发／验收**，外部等待另计，不承诺日历完成日期。
