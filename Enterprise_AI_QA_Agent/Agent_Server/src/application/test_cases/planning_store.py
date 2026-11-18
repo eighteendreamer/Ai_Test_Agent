@@ -6,6 +6,7 @@ from typing import Protocol
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.case_planning import CasePlanRecord
 
 
@@ -43,7 +44,11 @@ class PostgresCasePlanStore:
                 raise ValueError("Invalid case plan table identifier")
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "case_plans",
+            (PostgresSchemaRelation(self._table, ("id", "project_id", "created_at", "record"),
+                conflict_keys=(("id",),)),), self._initialize,
+        )
 
     def _initialize(self) -> None:
         with postgres_connect(self._settings) as connection:

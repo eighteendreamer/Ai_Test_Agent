@@ -23421,3 +23421,33 @@ archive SHA `1589ca08e00d31f1673f91de637c49c62826017d0cb8c7727d00bde01355b3cc`�
 映射：v4 F／§14.3 → §553明确保留ANN首次写入＋§554真实表owner失败 → 同一_prepare入口复用case_vectors／共享生命周期、原维护DDL／锁不变、只读原生计划核验、新真实LOGIN写入／证明、原效果链／4096消费与env／质量门／本记录 → **9红＋2红，16目标绿／追加节点1装配错后17绿，292消费方绿／1管线绿，最终0skip** → **上述受限ANN准备与原应用证明事务已验；每store缓存后的维护并发变更、索引容量／性能／部署准备、完整新制品main／Worker及全schema权限／E4/F仍未完成** → 六相关文件status／diff与精确暂存后提交`【fix】分离用例向量索引维护与运行核验`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步从实际新提交归档到全新f555目录，二十一组件继续原SDK完整main／Worker，按下一实际失败推进。全系统完整A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空及MCP投影差异仍保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。
+
+## 555. v4 F／§14.3：不可变用例计划目录与原任务／运行消费的预初始化运行（2026-11-19）
+
+### 新制品首失败与查证
+
+从§554提交`9d9959e07d48ca2c06e46fee135d1d5745c42857`归档，新f555目录／log／JUnit启动前确认不存在，二十一组件运行原SDK完整main。原维护main／checkpoint准备及UUID库／随机DML LOGIN保持，沿EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、RustFS127.0.0.1:9000／Redis DB2／bigdata-major。命令`python -u -m pytest .codex-logs/f555_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f555-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f555-main.xml`，双流同名log，实际 **1 failed／74.72秒**。
+
+archive SHA `2c021b7c8084357bde26eb91d400be88ebd104352a45e6e74d8f70d1de94924b`；二十一组件实际越过，下一处PostgresCasePlanStore._initialize创建agent_case_plans被public schema权限拒绝。原JUnit／stderr／outcome保留，完整main仍未通过。先读原planning store全方法、CasePlanningService、CasePlanRecord及原planned／任务／运行创建消费者。参考位置→问题→采用：§533–554共享生命周期→运行仍建计划目录→原唯一initialize声明四列及id immediate conflict键，维护保留原DDL；原save的ON CONFLICT DO NOTHING／项目域读取→初始化不能改写冻结决策或将相同id移入其它项目→真实受限LOGIN比较完整计划、物理两表和重放，不修改原save／get或规划调度规则。
+
+### TDD与最小实现
+
+新增`tests/test_case_plan_schema_lifecycle.py`，原UUID库／随机LOGIN及专属计划表和最小UUID project引用表；该project表仅支撑外键，不冒称正式ProjectService。完整plan由原planned fixture调用原规划服务和受控SequenceModel／内存正式来源产生，保留决策、evidence、rounds、config、Prompt与固定版本；仅持久化目标使用真实受限LOGIN，不将受控来源称真实供应商。运行只授本计划表SELECT／INSERT／UPDATE、无schema CREATE／DELETE，收尾仅本两表及原角色。
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_case_plan_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f555-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f555-red.xml`，双流同名log，实际 **8 failed／27.37秒**：7项DDL权限拒绝、1项Literal拒绝，无装配错误／skip／deselect。
+
+生产仅case_plans Literal与原唯一initialize共享声明，env／quality gate同步二十二组件；原_initialize AST SHA `df990d4347c1f9a8ec828817dad332c4c70e17315b5c66be702f4dfa27ce9665`和其它5方法AST与HEAD相等，原内存store／Protocol整类AST相等。默认[]原DDL保留，未修改规划、任务、save/get或run创建规则；Settings环境读回二十二组件通过。
+
+同目标命令新f555-target目录，实际 **8 passed／28.91秒**，failure／error／skip0、无deselect。反复初始化保持两表OID／结构／全行及完整冻结plan；其它项目和缺id读取None；同id不同summary／rounds／warnings输入仍返回原完整plan、全行不变，同id转项目明确拒绝且不写入，新id可保存、旧id保持，随后初始化不改。缺表／record／project_id／created_at／id键／deferred键均只读拒绝不修复。最小列／键契约不代表全部类型／默认值／外键／历史codec或权限审计。
+
+### 原计划任务、独立Worker与冻结运行消费者
+
+扩大八文件，显式`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_CASE_PLANNING_TASKS=1 RUN_LIVE_PLAN_RUN_CREATION=1 RUN_LIVE_CASE_PLANNING_MODEL_TESTS=0 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`。命令`python -u -m pytest tests/test_case_plan_schema_lifecycle.py tests/test_case_planning.py tests/test_case_planning_tasks.py tests/test_case_plan_run_creation.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f555-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f555-consumers.xml`，双流同名log，实际 **120 passed／1 skipped／224.78秒（3分44秒）**，failure／error0、无deselect／pytest warning、exit0。
+
+唯一skip为`test_actual_model_selects_dependencies_preserves_negative_and_uses_existing_data`，需当前真实供应商，本轮未获新增付费调用授权、原门关闭，不计通过。其它原True／live提交回执丢失重放、原plan＋task终态同事务、Redis Outbox／终态重投、独立Worker从原MySQL模型配置／loopback HTTP／持久原件恢复的False／True两参数、冻结计划新run／回归和Redis defer／XAUTOCLAIM实际包含。PG／MySQL／RustFS／Redis和独立进程真实，模型响应与部分执行器仍受控；不据此称新受限配置完整main／部署Worker或真实供应商／正式领域Runner已验。
+
+两生产文件及新测试compileall、Agent pip check通过；ruff／mypy仍不可导入、未安装／运行。私有`python -c "import runpy;runpy.run_path('.codex-logs/f555-readback.py')"`exit0，核对四组JUnit、7DDL／1配置红、七个必跑新／原事务／两个独立Worker／Redis节点、实际1模型skip、二十一组件原制品首失败、原5方法／DDL／其它store类保持及配置／源码摘要。两临时角色前缀剩余0，本Agent环境无测试Python残留，末次可用内存约1273MiB；原v3／私有证据不在提交范围，历史仅追加。
+
+映射：v4 F／§14.3 → §554二十一组件已越过＋§555计划目录真实DDL失败 → 原PG唯一initialize／二十二组件配置、新真实LOGIN八项、原任务／运行／独立进程消费者、env／质量门／本记录 → **main1红、8目标红／8绿、120消费方绿／1真实模型skip** → **不可变计划最小结构维护／运行及上述本地消费已验；真实模型节点、新制品完整main／Worker、其它store／全schema权限／E4/F仍未完成** → 六相关文件status／diff与精确暂存后提交`【feat】支持冻结用例计划的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
+
+下一步从真实新提交归档到新f556目录，二十二组件继续原完整main／Worker，按下一真实失败推进。全系统A/B/C/D/E/F、MySQL／对象权限、真实供应商／正式Runner、两模型出口、其它模式E3、自然失租首因、长稳容量／全部副本、跨主机、共同停写／保留期限／未知效果／旧Worker排空、索引维护窗口／容量及MCP投影差异均保留；goal active，整体粗估仍 **4–8周有效开发／验收**，外部等待另计。

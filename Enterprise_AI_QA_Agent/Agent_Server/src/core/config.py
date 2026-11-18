@@ -34,7 +34,7 @@ class DatabaseConfig(BaseModel):
         "compaction_records", "vector_rebuild_jobs",
         "embedding_jobs", "session_resources",
         "api_documents", "mcp_servers", "memory", "security_bugs", "test_cases", "case_imports",
-        "case_vectors",
+        "case_vectors", "case_plans",
     ]] = Field(default_factory=list)
     postgres_schema_check_timeout_ms: int = Field(default=30_000, gt=0)
 
