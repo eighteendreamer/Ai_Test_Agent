@@ -9,6 +9,7 @@ from src.application.runtime.case_action_binding import (
 )
 from src.application.runtime.case_operation import RECEIPT_KEY, VERIFICATION_KEY, operation_identity
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.postgres_identifiers import derived_tool_table, postgres_index_name
 
 
@@ -27,7 +28,11 @@ class PostgresCaseOperations:
                     created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
                 cur.execute(f"""CREATE INDEX IF NOT EXISTS {postgres_index_name(self.table, 'run')} ON {self.table}
                     ((record->'scope'->>'project_id'),(record->'scope'->>'run_id'),(record->'scope'->>'plan_id'))""")
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "case_operations",
+            (PostgresSchemaRelation(self.table, ("operation_id", "origin_job_id", "record", "created_at"),
+                unique_keys=(("operation_id",), ("origin_job_id",))),), create,
+        )
 
     def read(self, cur, operation_id):
         cur.execute(f"SELECT record FROM {self.table} WHERE operation_id=%s", (operation_id,))

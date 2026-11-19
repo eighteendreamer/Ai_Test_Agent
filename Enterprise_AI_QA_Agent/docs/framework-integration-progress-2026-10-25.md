@@ -23842,3 +23842,47 @@ run十一列／id，item十四列／id及(run_id,position)、(run_id,case_id,cas
 映射：v4 F／§14.3 → §564三十一组件已越过＋§565真实ToolJob DDL失败 → 原唯一initialize／两表即时键、三十二组件配置、新真实LOGIN十四项、原输出／框架执行权／活动／强杀和三生产CLI参数、env／质量门／本记录 → **main1红；14目标红；首绿13通过1fixture错，修正14绿；119消费绿／3生产绿，最终0skip** → **ToolJob两表最小结构和上述原本地消费已验；§561旧协议红色、完整新制品DML main／部署Worker、其它schema／MySQL／对象权限／E4/F及全部外部出口未完成** → 六相关文件status／diff和精确暂存后提交`【feat】支持工具任务与制品的预初始化运行`，实际ID以Git／交付为准，不含v3稿／私有证据，不push／PR。
 
 下一步从真实新提交归档到全新f566目录，三十二组件继续原SDK完整main／Worker，按下一实际失败推进；完整A/B/C/D/E/F、两真实模型出口、其它模式E3／built-App、真实供应商／正式Runner、自然失租首因、§561旧协议、长稳容量／全部副本／跨主机、共同停写／保留期／未知效果／旧Worker排空、ANN维护窗口／容量、MCP投影差异及全部权限仍保留，goal active。整体粗估仍 **4–8周有效开发／验收**，外部环境与授权等待另计。
+
+## 566. v4 F／§14.3：原逻辑操作索引与真实历史Job回执的预初始化运行（2026-11-19，未提交草稿）
+
+§565实际提交`a65ddd0405b258300512b5729a07d51c28210b24`。新f566目录从该HEAD归档，三十二组件沿原SDK完整main／维护准备／随机DML LOGIN启动，原EXECUTION_CLI／PG／MySQL／Redis／RustFS门、DB2／本地RustFS／bigdata-major。命令`python -u -m pytest .codex-logs/f566_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f566-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f566-main.xml`，双流同名log，实际 **1 failed／70.95秒**；archive SHA `b5f3cd1e9ffc74631d6d17fec34ccf38203486d5acd7420dc9b0f3d37bf0437b`，ToolJob已越过，PostgresCaseOperations.initialize.create创建原case_ops表被public schema权限拒绝，stderr／role-main-outcome／JUnit完整保留。
+
+先读原operations／case_action_admission／case_operation身份和原回执、effect／consumption消费、原逻辑操作真实HTTP／未知不重发／查证和生产场景。参考位置→问题→采用：本项目共享postgres_schema_lifecycle与原PostgresCaseOperations唯一initialize→运行初始化仍要求DDL→同一入口声明原四列／operation_id和origin_job_id唯一键；原create闭包／索引、其它七方法AST保持，closure SHA `796e3c5d0df69872ffef5b389a726d905585e9944a835e48cfe70f54d40cd270`。显式case_operations成为三十三组件，env／quality gate同步，不改操作身份／复用／查证／动作准入、效果或消费账本，不新增恢复分支。
+
+新`tests/test_case_operation_schema_lifecycle.py`复用真实受限LOGIN／tool store三关系，真实样本取原`docs/upgrade_2026-10-03/p4-preparation-scope-provenance-diagnostic/replay-provenance-input/verification.json`的original_job，沿当前原算法校验完整绑定／操作身份及回执SHA／原dispatched来源后保存，不猜补历史协议。目标保持原Job／索引／回执和物理事实，runtime沿原register／read／find／validate_job核来源，重复操作／原来源拒绝不替换、原调用方同事务第二注册拒绝全部回滚；缺表／record／origin_job_id／主键／来源唯一键只读拒绝。样本旧URL仅作历史输入保存，不调用handler／模型／目标HTTP，不称本轮真实业务发送或自然恢复。
+
+PG／Redis门、DB2／bigdata-major，命令`python -u -m pytest tests/test_case_operation_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f566-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f566-red.xml`，双流同名log，实际 **9 failed／25.22秒**，8原DDL权限拒绝＋1Literal拒绝，error／skip0，无fixture错误／deselect；逐JUnit核目标后最小修改。新f566-target路径同命令，实际 **9 passed／24.71秒**，failure／error／skip0，无deselect／warning、exit0。compileall／Agent pip check通过，原七方法／create闭包AST保持，最小结构不代表全部类型／默认值／外键／权限已验。
+
+九文件扩大消费者正在新f566-consumers路径运行：新专项、原case_operations／case_operation_verification／case_effect_evidence／case_consumption_phase、共享schema／日志／权限／lifespan；显式原PG／MySQL／Redis／RustFS／计划run门。**中途已出现多个原operation／effect消费者真实失败，整组尚未终态，不计为通过**。后续必须保留并沿首失败定位，必要时用本节精确HEAD归档查归属；不得忽略／xfail／减少断言获取绿色。本步仍未提交，原生产节点尚未启动。§561旧无协议红色和完整三十三组件受限main／部署Worker／其它schema／全部E4/F继续保留，goal active。
+
+### 首轮消费者终态与执行配置错误
+
+首轮实际 **63 passed／37 failed／225.12秒**，error／skip0。逐JUnit核对37失败全部KeyError：QA_STATEFUL_RESEARCH_EVIDENCE_DIR十四项、QA_EFFECT_EVIDENCE_DIR九项、QA_CONSUMPTION_PHASE_DIR十四项，没有其它失败类型；首失败为原save_research读取必填目录，不是操作索引／原回执断言失败。原三处代码test_case_stateful_recovery_research.py:64、test_case_effect_evidence.py:134、test_case_consumption_phase.py:124负责必填证据导出，runner漏配是本轮执行错误。私有f566-consumer-configuration-readback.json保存所有37节点和消息分类；原JUnit／双流log不覆盖，不以63绿宣称整组通过，也不把该配置错误宣称已证实产品回归。
+
+只修私有runner，补三个全新绝对证据根`f566-consumers-configured-evidence/{stateful,effect,consumption}`，原九文件／全部参数／断言／生产源码保持，新f566-consumers-configured目录重验完整100项，原失败保留。根因已由全部37堆栈直接证明为必填环境缺失，此处无需重复归档基线来判断KeyError。修正后整组尚未终态，不提前计通过；本步仍未提交，未启动生产验收。
+
+### 配置纠正后的完整业务消费终态
+
+实际环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_PLAN_RUN_CREATION=1 RUN_LIVE_RUN_DEPENDENCIES=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`；原三个必填目录`QA_STATEFUL_RESEARCH_EVIDENCE_DIR=<Agent_Server绝对路径>/.codex-logs/f566-consumers-configured-evidence/stateful QA_EFFECT_EVIDENCE_DIR=.../effect QA_CONSUMPTION_PHASE_DIR=.../consumption`。runner还显式CLI门，但本组没有生产CLI模块。
+
+命令`python -u -m pytest tests/test_case_operation_schema_lifecycle.py tests/test_case_operations.py tests/test_case_operation_verification.py tests/test_case_effect_evidence.py tests/test_case_consumption_phase.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f566-consumers-configured -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f566-consumers-configured.xml`，双流同名log，实际 **100 passed／304.99秒**，failure／error／skip0，无deselect／pytest warning、exit0。
+
+原真实HTTP／PG／MySQL／RustFS和原图／受控Agent完整覆盖改变provider call ID仍复用首次创建、unknown不重发、四call争用只领取一次、同输入新操作与输入冲突区分、原输出观察／回执丢失、请求来源复用／显式刷新／Unicode身份／篡改拒绝、固定计划查证、效果证据四故障／预算／原返回与完整JSON、显式消费阶段关闭／并发／事务回滚／待普通动作／归档／未知尾部及共享schema／权限／lifespan。stateful/original-agent-changed-call实际证据POST／GET／DELETE各1且actual_business_orders为空；replay-provenance保持origin_raw_unchanged／alias_HTTP_is_completed_request。受控Agent和旧样本元数据不称自主真实供应商／领域Runner质量通过，旧full_P0_P5_complete等原研究字段不被当作当前总体进度；§561红色继续保留。
+
+之后才启动原`tests/test_case_operations_production.py`单节点，使用DB3原八固定文档领域流不存在的命名空间，原六键无TTL／type和DUMP SHA基线保存；新f566-production及独立证据根，尚未终态，不提前计生产验收通过。本步仍未提交，完整三十三组件受限main／部署Worker和effect／consumption等后续schema出口未关闭。
+
+### 原生产logical-operation节点和最终提交边界
+
+原`tests/test_case_operations_production.py`单节点沿完整生产API／独立解析比较影响CLI、显式评审／固定环境规划及独立执行CLI、真实PG／MySQL／Redis／RustFS和本地受控模型／业务目标。环境`RUN_LIVE_DOCUMENT_IMPACT_PRODUCTION=1 RUN_LIVE_EXECUTION_CLI_TESTS=1 RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/3 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/3 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major QA_IMPACT_PRODUCTION_EVIDENCE_DIR=<Agent_Server绝对路径>/.codex-logs/f566-production-evidence`。
+
+命令`python -u -m pytest tests/test_case_operations_production.py -q -rs --tb=short --basetemp=.codex-logs/f566-production -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f566-production.xml`，双流同名log，实际 **1 passed／201.77秒**，failure／error／skip0，无deselect／pytest warning、exit0。原派发Job与原不可变索引／input／回执SHA保持，新call复用原输出，别名started_at为空、action_sent=false，HTTP observation来源为completed_request；新provider call新增业务HTTP0，重启历史／停派发／当前配置移除后及终态重投新增HTTP0。原模型HTTP总数7（含分析／规划／Agent），不等于新增业务请求；这是受控模型链路，原autonomous_external_model_verified=false仍保留，生产场景stateful_cleanup_verified=false不被扩大解释，实际stateful cleanup仅由上组原独立消费者证明。
+
+DB3三个本轮领域流UUID组pending0后保存流事实，只清原本不存在且本轮拥有的流；原六键type／DUMP SHA相等，原UUID数据库／MySQL配置表／对象由原fixture清理，两共享Docker持续running，不启停其它服务／用户应用。实际`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f566-readback.py')"`exit0，核六组JUnit、首轮37个目录KeyError分类、七必跑原身份／unknown／响应恢复／效果回滚节点和消费阶段，stateful真实HTTP／原输出复用JSON及生产API／CLI JSON；原七方法／create闭包AST保持、三十三组件环境读回通过，两临时角色前缀0，锁c7b7b958…／v3稿8a43e941…保持。compileall／pip check、配置引用核对通过，ruff／mypy未安装／运行。§561旧无协议新增HTTP1继续保留，脚本成功不代表该缺口修复。
+
+映射：v4 F／§14.3 → §565三十二组件已越过＋§566原逻辑操作DDL失败 → 原唯一initialize／四列两键、三十三组件配置、新真实LOGIN九项、原operation／verification／effect／consumption消费者与原logical-operation生产节点、env／质量门／本记录 → **main1红；9目标红／9绿；首消费63绿／37目录配置错误，补齐后100绿／1生产绿，最终0skip** → **原逻辑操作索引最小结构及上述本地原消费已验；§561红色、完整新制品受限main／部署Worker、effect／consumption等后续schema／MySQL／对象权限、真实供应商／正式Runner／built-App／完整E4/F未完成** → 起始草稿经上述验证后，仅六相关文件status／diff及精确暂存提交`【feat】支持逻辑操作索引的预初始化运行`，实际ID以Git／交付为准，不含原v3稿／私有证据，不push／PR。
+
+下一步从新提交归档到全新f567目录，三十三组件继续原完整main／Worker，按下一实际失败推进。原完整A/B/C/D/E/F及前节列明出口保持，goal active；整体粗估仍 **4–8周有效开发／验收**，外部环境／授权等待另计。
+
+提交前收尾补充：原生产fixture另留下三个新增键，首次domain-flow收尾并不表示整个DB没有新增状态。分别为本轮UUID case_planning流（长度2，两个组pending0）、原结果Session events缓存（有TTL）和全局qa:fencing:agent计数器；私有f566-production-additional-keys.json保留事实。首次私有清理核验只预期一个规划Task，在删除前断言失败，两个键未被删除；随后对照environment-planning.json与environment-admission.json，流中两Task ID分别完全对应本轮两个completed任务，会话缓存ID也出现在本轮原证据，baseline均不存在。
+
+仅在上述归属证明后，`f566-owned-redis-cleanup-corrected.py`删除这两个本轮自有UUID键，读回六个原键type／DUMP SHA不变；全局monotonic fencing计数器保留，不重置。f566-production-additional-cleanup-corrected.json记录两Task／Session归属、删除前摘要与清理后唯一新增全局键；第一份私有探针与失败证据保留。此项不改生产源码／原测试，也不把保留全局counter说成DB完全回到空状态，相关私有脚本／证据不提交。

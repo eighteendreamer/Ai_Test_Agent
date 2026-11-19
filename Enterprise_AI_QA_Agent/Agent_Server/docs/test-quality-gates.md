@@ -1045,3 +1045,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §565以`tool_jobs`接原PostgresToolJobStore唯一initialize，ToolJob二十列、artifact十三列和各自原ON CONFLICT(id)即时唯一键沿共享只读核验；原DDL／执行权／状态转换／输出观察／效果捕获／制品写入保持。`tests/test_tool_job_schema_lifecycle.py`真实受限LOGIN保持十二原状态、完整输入输出／观察hash／执行token和inline制品物理事实，原saved output继续partial结算、幂等create不替换原Job／终态不可重领，旧token心跳／finish拒绝；缺两表／关键列／主键及延迟主键只读拒绝，原调用方事务两Job写入遭真实CHECK拒绝整体回滚。专项仅存储metadata，无工具handler／HTTP／模型调用或效果意图，不能代替真实动作准入／领域Runner。
 
 沿PG／Redis门运行`python -u -m pytest tests/test_tool_job_schema_lifecycle.py -q -rs --tb=short`，扩大原HTTP输出观察恢复／制品交付失败、心跳、框架ToolJob authority／活动账本及独立Worker强杀、共享schema／权限／lifespan和原生产API／CLI。动作准入／operation／effect／consumption等其它初始化及§561旧协议待审批红色仍独立保留，不将两表接入声称完整受限main／部署Worker通过。
+
+§566以`case_operations`接原PostgresCaseOperations唯一initialize，原四列／operation_id及origin_job_id唯一键沿共享只读核验；原create闭包和索引、操作身份／原Job校验／复用／查证回执规则保持。`tests/test_case_operation_schema_lifecycle.py`使用已存真实replay-provenance-input原Job／绑定／输入／输出／原派发回执，先按当前原算法核身份和回执hash再入真实受限LOGIN库。初始化保持三关系物理事实及原索引／原Job／回执，运行可注册原身份并核原来源，重复操作／来源拒绝不替换，调用方同事务注册遭来源唯一约束拒绝整体回滚；缺表／record／origin_job_id／主键／来源唯一键只读拒绝。样本旧目标URL只作为历史输入存储，不调用handler／模型／目标HTTP；不新增或猜测历史协议。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_case_operation_schema_lifecycle.py -q -rs --tb=short`，扩大原operation实际HTTP／未知不重发／新call复用、查证、效果证据、消费阶段和共享schema／权限／lifespan；原生产logical-operation API／独立CLI节点另验。effect／consumption等其它schema及§561旧无协议待审批失败、完整受限main／部署Worker／真实供应商／正式Runner仍保留。
