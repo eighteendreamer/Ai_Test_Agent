@@ -24444,3 +24444,23 @@ f587-log-target实际 **6 passed／27.83秒，0skip／failure／error／warning*
 `python .codex-logs/f588-readback.py`exit0核三份JUnit（保留首12skip）、最终三测试SHA、原完整HTTP／对象原件、原v3／根锁不变；原管理只读列表核qa_f586_用户／策略与qa-f586-桶前缀均0，私有f588-readback.json保留，不做全局清理。compileall／pip check／diff check通过；ruff／mypy仍缺失未运行。没有生产src／配置／依赖／路由变更，新增专项精确force add；原v3草稿与私有原件均不暂存。
 
 映射：v4 F／§14.3 → §588 → 原完整exercise、同一四桶STS fixture、新真实执行专项／质量门／本记录 → 新完整链1绿0skip；七消费者93绿12skip→专用门补跑25绿0skip → 当前源码legacy原完整业务、四桶阶段路径和上述对象／审批／重放已验；受控v2与独立制品下对象权限、multipart／隔离分支、非空独立制品一致恢复／跨主机、旧Worker排空／自然失租首因、真实供应商及全部其它E4/F继续未完成 → 五相关文件精确提交`【test】验证受限对象凭据下完整审批执行链`，实际ID以Git／后续追加为准，不push／PR。整体goal active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步复用已有ReleaseProcesses与原SDK业务链推进独立制品v2对象权限，不把此子步当全系统完成。
+
+## 589. v4 F／§14.1、§14.3：独立制品v2主进程与受限模型／性能工件（2026-11-19，未提交）
+
+§588实际提交`5e06dedfc`。先读test_framework_independent_install／installed_approval／installed_current_approval、原test_ai_stream_production_cli的六进程与每份模型／wire引用及报告读取、model_evidence_prefix和原artifact路径。参考位置→问题→采用：已有run_independent_installs＋ReleaseProcesses→不能把Agent环境的源码验证当独立制品→复用原两套全新离线固定锁安装、独立构建当前精确HEAD归档、-I/-B子进程及所有src／distribution来源检查；原run_main→不能只验空队列或构造器→原真实主进程、TestRun／v2 CLI、批准／拒绝、原生messages／checkpoint、SDK逐级性能Runner／历史界面及两类终态重放断言全部保留；§586同一scoped fixture→模型与工件路径不同于legacy回执→只新增可选object_patterns，默认owned不变，session仅另授framework-models及UUID Session／Turn下performance-test-runner路径。
+
+新test_rustfs_installed_sdk.py用fixture内存传递受限token，逐份原PG ledger引用读取实际对象的bytes／SHA，原Runner工件亦逐份复核，六进程均须来自独立consumer前缀和本节精确源码；前缀外PUT403、证据不含临时凭据、原IAM撤权／桶清理保持。只在自有隔离DB内按原测试允许v2新准入，不改变部署配置或生产路由；PG／MySQL仍fixture维护账号。真实供应商、所有transport、全介质一致恢复、跨主机、multipart与旧Worker排空继续独立出口，不因本节批准／拒绝为绿而完成整体。
+
+环境只读核115个固定wheel、临时盘约115GiB可用、可用内存约1GiB；用户已授权原锁下载／独立安装，现只用缓存且--no-index／--require-hashes，无下载／升级。原五live门／DB2／本地RustFS／bigdata-major，另RUN_OFFLINE_RELEASE_INSTALL=1、QA_RELEASE_WHEELHOUSE指向f517-cache-wheels，`python -u -m pytest tests/test_rustfs_installed_sdk.py -q -rs --tb=short --basetemp=.codex-logs/f589-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f589-target.xml`已开始，两个decision均必跑、不deselect，不提前计绿。复用已存在产品行为的验收，不人为回退既有实现制造红灯；遇真实失败保留样本后再修。goal active。
+
+两套离线安装分别完成，原pip check均为No broken requirements found、stderr空；各117份distribution（含环境原pip／setuptools），两个独立源制品恢复／导入与原FakeMessagesListChatModel图核验通过，不把该无真实业务的准备步骤当正式验收。批准样本随后终态通过：精确`5e06dedfcf65115aceb83dbb640030ff9b5cd9b6`源制品／独立consumer，六进程来源证明，772–799个src模块全部来自恢复目录；正式passed、Job completed、五ledger、六次本地供应商HTTP，21份唯一模型／wire／Runner对象大小及SHA均匹配，原native messages／checkpoint、性能历史界面与两类终态重放断言全部保留。原IAM撤权／桶清理及证据无临时凭据通过。当前拒绝样本仍在运行，不提前计完整二项绿色。
+
+f589-target最终 **2 passed／1310.47秒（21分50秒），0skip／failure／error／deselect／warning**，包括两套全新离线安装、源制品恢复／导入、批准与拒绝的全部真实进程／业务／清理。拒绝样本正式blocked、Job denied、两个ledger、三次本地供应商HTTP，八份唯一模型／wire对象SHA及大小一致，原性能负载未执行，原拒绝原生messages／终态重投保持；六进程来源仍全部为独立consumer／精确5e06dedfc。两个STS均父用户／策略删除并原凭据再读403，自有桶删除；临时两套Python前缀在module fixture终止后删除，实际读回另核。
+
+新f589-consumers从最终冻结两测试文件验证默认单桶／原独立CLI、§588四桶完整legacy、artifact／object backup与原进程Python／源码选择，原五live门／DB2／本地RustFS／bigdata-major，五文件实际运行中，不提前计绿。完整stdout／stderr、独立basetemp／JUnit及f589-source-sha256.json保留。当前Agent环境pip check通过；compileall／diff check通过，ruff／mypy仍缺失未运行。没有生产src或依赖／路由变更；本节只声明openai_chat_completions＋原SDK性能Runner，不把独立前缀运行扩称跨主机或非空一致恢复。
+
+五文件完整命令`python -u -m pytest tests/test_rustfs_scoped_runtime.py tests/test_rustfs_execution_cli.py tests/test_artifact_storage_service.py tests/test_framework_object_backup.py tests/test_execution_cli_processes.py -q -rs --tb=short --basetemp=.codex-logs/f589-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f589-consumers.xml`实际 **68 passed／222.22秒，0skip／failure／error／deselect／warning**。原默认单桶、三独立object CLI、四桶完整审批／Runner／纠正／重放、对象备份与条件恢复、原artifact及Python／源码选择全部保持；未重新运行未修改的其它transport或全manifest恢复，不用历史结果冒充本源码。
+
+`python .codex-logs/f589-readback.py`exit0核2／68两份JUnit、冻结两测试SHA、批准21／拒绝8份唯一对象、十二进程实际117 distribution来源及src来源、精确5e06dedfc制品、原v3／根锁；producer／consumer两个独立前缀均已不存在，原管理只读列表qa_f586_用户／策略与qa-f586-桶前缀残留均0。私有f589-readback.json及全部stdout／stderr／JUnit／源制品／锁／安装元数据保留，不提交或删除历史原件。compileall／pip check／diff check实际通过；ruff／mypy未安装未运行。
+
+映射：v4 F／§14.1、§14.3 → §589 → 原STS fixture可选路径、新独立SDK专项／质量门／本记录 → 两套原锁独立安装与当前精确制品，批准／拒绝目标2绿0skip；默认及跨层消费者68绿0skip → 本地openai_chat_completions官方SDK、原性能Runner、真实四介质中的运行访问及原生终态／审批／重放、独立源码与依赖来源已验；PG／MySQL仍维护账号、对象仅专项一桶路径，不是全介质同时最小权限，亦未做本节非空四介质一致恢复／跨主机、multipart／隔离上传、旧Worker更新排空／自然失租首因、真实供应商及全部其它E4/F → 四相关文件精确提交`【test】验证独立制品的受限对象SDK执行`，实际ID以Git／交付为准，不含原v3草稿或私有原件，不push／PR。整体goal保持active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步按依赖继续非空恢复及对象剩余出口，不以本子步或本轮提交当整体完成。

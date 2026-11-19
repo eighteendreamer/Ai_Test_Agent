@@ -50,14 +50,14 @@ def iam_request(settings,method,path,payload=None,*,expected=(200,204)):
 
 
 @asynccontextmanager
-async def scoped_storage(tmp_path, *, runtime_uploads=False):
+async def scoped_storage(tmp_path, *, runtime_uploads=False, object_patterns=()):
     settings=get_settings().model_copy(deep=True)
     settings.storage.rustfs_endpoint=os.getenv("QA_LIVE_RUSTFS_ENDPOINT",settings.storage.rustfs_endpoint)
     bucket="qa-f586-"+uuid4().hex
     settings.storage.rustfs_bucket=bucket
     root=ArtifactStorageService(settings)
     admin=root._rustfs_client()
-    bucket_patterns={bucket:["owned/*"]}
+    bucket_patterns={bucket:["owned/*",*object_patterns]}
     if runtime_uploads:
         bucket_patterns[bucket].append("case-receipts/*")
         for field,stage in (("rustfs_upload_temp_bucket","temp"),("rustfs_upload_safe_bucket","safe"),

@@ -1125,3 +1125,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §588 `tests/test_rustfs_execution_cli.py`将§586同一受限STS fixture扩至四个自有预建桶，沿原API文档上传的temp→safe路径和case-receipts路径授对象权限，不授建桶／管理权限。复用`test_execution_worker_cli.py`同一完整业务exercise，不替换AppContainer、原Runner或审批链；保留三审批、API重启、原回执纠正、确切模型调用次数、POST／GET／DELETE和终态重放全部断言。要求原文档与两回执对象SHA匹配、temp／quarantine桶空、四桶外前缀写403，证据文件不含临时凭据，fixture撤权并只清四个新建桶。
 
 本入口须同时显式`RUN_LIVE_RUSTFS_TESTS=1`与`RUN_LIVE_EXECUTION_CLI_TESTS=1`，使用既有本地服务及独立Redis DB／UUID流；扩大原`test_execution_worker_cli.py`三模式、原`test_rustfs_scoped_runtime.py`与artifact／upload security消费者。PG／MySQL仍fixture维护账号，模型仅loopback合成响应，属于当前源码与依赖的原legacy AgentCase业务链；不替代受控v2、精确独立制品／跨主机、multipart／隔离上传分支或全介质同时最小权限。结果须按原命令／源码哈希／JUnit如实追加实施记录，不能沿用§586历史绿色。
+
+§589 `tests/test_rustfs_installed_sdk.py`复用原`run_independent_installs`、`ReleaseProcesses`与原SDK主进程完整exercise。须显式`RUN_OFFLINE_RELEASE_INSTALL=1`及上述两门，`QA_RELEASE_WHEELHOUSE`指向原锁SHA已验的完整wheel缓存；两套全新环境使用`--no-index --require-hashes`，不继承Agent site-packages。当前精确HEAD经独立producer归档，main／两个原Worker的六次进程执行全部核consumer前缀、distribution和归档src来源；批准／拒绝均必跑，不能以空队列替代。
+
+原scoped fixture的可选`object_patterns`仅增加本专项已知framework-models和UUID Session／Turn下performance-test-runner对象路径，默认owned规则保持。所有原ledger请求／响应／wire资产与Runner对象必须沿原服务读取、大小／SHA一致，原native messages／checkpoint／批准或拒绝／终态重放／性能历史断言继续执行；额外核foreign写403和证据无STS凭据。只在自有隔离运行内按原测试开准入，生产路由无变更；不把此专项扩大成真实供应商／其它transport、跨介质非空恢复、跨主机、multipart或全存储同时最小权限。
