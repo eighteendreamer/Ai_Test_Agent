@@ -92,16 +92,23 @@ def _safe_name(name: str) -> bool:
                 *(f"LPT{i}" for i in range(1, 10))} for part in path.parts))
 
 
-def _source_name(name: str) -> bool:
+def _source_path(name: str) -> bool:
     if not _safe_name(name):
         return False
     path = PurePosixPath(name)
     if any(part.startswith(".") or part == "__pycache__" for part in path.parts):
         return False
+    return name != "Agent_Server/src/data" and not name.startswith("Agent_Server/src/data/")
+
+
+def _source_name(name: str) -> bool:
+    if not _source_path(name):
+        return False
+    path = PurePosixPath(name)
     if name in METADATA | OPTIONAL_METADATA:
         return True
     root = "Agent_Server/src/"
-    if not name.startswith(root) or name.startswith(root + "data/"):
+    if not name.startswith(root):
         return False
     return (path.suffix == ".py" or name.startswith(root + "SKILLS/") and path.suffix in {".md", ".yaml", ".yml"}
         or name.startswith(root + "templates/") and path.suffix == ".html"
@@ -401,12 +408,19 @@ def require_installed_release(project: Path, store: Path, reference) -> Framewor
     project = Path(project).resolve()
     source_names = set(files) - GENERATED
     installed = {name for name in METADATA | OPTIONAL_METADATA if (project / name).is_file()}
-    for path in (project / "Agent_Server/src").rglob("*"):
-        name = path.relative_to(project).as_posix()
-        if _source_name(name) and path.is_file():
-            if path.is_symlink() or not path.resolve().is_relative_to(project):
-                raise ValueError("Installed release contains an external source path")
-            installed.add(name)
+    for directory, directories, filenames in os.walk(project / "Agent_Server/src"):
+        current = Path(directory)
+        # Match the existing source selection before descending into mutable
+        # state. os.walk is already used by the project's code-review scanner.
+        directories[:] = [name for name in directories
+            if _source_path((current / name).relative_to(project).as_posix())]
+        for filename in filenames:
+            path = current / filename
+            name = path.relative_to(project).as_posix()
+            if _source_name(name) and path.is_file():
+                if path.is_symlink() or not path.resolve().is_relative_to(project):
+                    raise ValueError("Installed release contains an external source path")
+                installed.add(name)
     if installed != source_names:
         raise ValueError("Installed release source inventory differs from its archive")
     for name in sorted(source_names):

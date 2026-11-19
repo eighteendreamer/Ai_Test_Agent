@@ -401,6 +401,35 @@ def test_cli_verifies_an_installed_release_offline_without_settings_or_service_s
     assert b"Traceback" not in changed.stderr
 
 
+@pytest.mark.parametrize("relative", [".codex-logs", "data", "core/__pycache__", "SKILLS/example/.private"])
+def test_installed_verification_does_not_enter_excluded_runtime_directories(tmp_path, release, monkeypatch, relative):
+    from src.runtime import framework_release_archive as module
+
+    store, reference = release
+    destination = tmp_path / "source"
+    expected = module.restore_release(store, reference, destination)
+    excluded = destination / "Agent_Server/src" / relative
+    excluded.mkdir(parents=True, exist_ok=True)
+    original = excluded / "private.py"
+    original.write_bytes(b"private runtime evidence must not be scanned\n")
+    digest = hashlib.sha256(original.read_bytes()).hexdigest()
+    scandir = os.scandir
+
+    def inspect(path):
+        if Path(path).resolve() == excluded.resolve():
+            pytest.fail("Installed verifier entered excluded mutable/private runtime directory")
+        return scandir(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "scandir", inspect)
+        assert module.require_installed_release(destination, store, reference) == expected
+    assert hashlib.sha256(original.read_bytes()).hexdigest() == digest
+    extra = destination / "Agent_Server/src/core/extra.py"
+    extra.write_bytes(b"# extra public source is still drift\n")
+    with pytest.raises(ValueError, match="source inventory differs"):
+        module.require_installed_release(destination, store, reference)
+
+
 def test_release_store_audit_reports_orphans_without_deleting_archives(tmp_path, release):
     from src.runtime.framework_release_archive import audit_release_store
 
