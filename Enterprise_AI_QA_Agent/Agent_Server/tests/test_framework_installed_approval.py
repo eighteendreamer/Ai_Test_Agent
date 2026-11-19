@@ -143,7 +143,9 @@ print(json.dumps({'reference': reference.model_dump(mode='json'),
 
 
 @pytest.mark.asyncio
-async def test_new_independent_release_defers_old_approval_and_bound_release_finishes(tmp_path, installed_releases):
+async def test_new_independent_release_defers_old_approval_and_bound_release_finishes(
+        tmp_path,installed_releases,*,runtime_factory=isolated_runtime,before_worker_probe=None,
+        submission_deadline_seconds=300):
     evidence, material, pythons, prefixes = installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
     observations = []
@@ -157,7 +159,7 @@ async def test_new_independent_release_defers_old_approval_and_bound_release_fin
 
     @asynccontextmanager
     async def runtime(directory):
-        async with isolated_runtime(directory, processes_factory=process_factory) as ports:
+        async with runtime_factory(directory, processes_factory=process_factory) as ports:
             yield ports
 
     async def before_worker(step, settings, processes, queue, sends, phases):
@@ -200,9 +202,12 @@ async def test_new_independent_release_defers_old_approval_and_bound_release_fin
         observations.append({"step": "old_approval_deferred", "unchanged_table_count": len(before),
             "provider_requests": requests, "pending": 1,
             "reason": "framework_release_artifact_unavailable"})
+        if before_worker_probe is not None:
+            await before_worker_probe(settings,processes,queue,sends,phases,references)
 
     await run_main(tmp_path, (store, sources[0], FrameworkReleaseReference.model_validate(references[0])),
-        "approved", "openai_chat_completions", runtime_factory=runtime, before_worker=before_worker)
+        "approved", "openai_chat_completions", runtime_factory=runtime, before_worker=before_worker,
+        submission_deadline_seconds=submission_deadline_seconds)
     assert len(selected) == len(observations) == 1
     proofs = {path.name: json.loads(path.read_text(encoding="utf-8"))
         for path in tmp_path.glob("*.release.json")}

@@ -1,0 +1,178 @@
+"""Finish the original bound workload before stopping its owned old processes."""
+from contextlib import AsyncExitStack,asynccontextmanager
+from datetime import datetime
+import json
+import os
+
+import httpx
+import pytest
+from redis.asyncio import Redis
+
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.redis_task_queue import RedisTaskQueue
+from src.runtime.framework_approval_journal import FrameworkApprovalJournal,framework_approval_tables
+from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+from src.schemas.framework_approval import FrameworkInterruptLink,approval_value_hash
+from src.schemas.runtime_binding import RuntimeBinding
+from tests.test_execution_worker_cli import isolated_runtime,wait_api
+from tests.test_framework_installed_approval import (
+    ReleaseProcesses,database_originals,
+    test_new_independent_release_defers_old_approval_and_bound_release_finishes as run_original_handoff,
+)
+from tests.test_rustfs_installed_sdk import scoped_installed_releases
+
+
+pytestmark=pytest.mark.skipif(any(os.getenv(name)!="1" for name in (
+    "RUN_OFFLINE_RELEASE_INSTALL","RUN_LIVE_EXECUTION_CLI_TESTS")),
+    reason="requires fixed offline wheels, independent releases and authorized local production processes")
+
+
+@pytest.mark.asyncio
+async def test_bound_old_workload_finishes_before_owned_process_retirement_and_current_standby(tmp_path,scoped_installed_releases):
+    ports={}
+    checkpoints={}
+    async with AsyncExitStack() as stack:
+        @asynccontextmanager
+        async def runtime(directory,**options):
+            resources=await stack.enter_async_context(isolated_runtime(directory,**options))
+            ports["settings"],ports["processes"]=resources[:2]
+            yield resources
+
+        async def pending_probe(settings,processes,queue,sends,phases,references):
+            before=database_originals(settings)
+            facts=await capture_database_backup_inventory(settings)
+            assert facts.schema_version==3 and facts.model_call_activity_captured
+            bindings={value.binding_id:value for value in facts.runtime_bindings}
+            assert len(bindings)==1
+            assert all(value.release_reference.model_dump(mode="json")==references[0] for value in bindings.values())
+            queued=[value for value in facts.task_references if value.status=="queued"]
+            assert len(queued)==1 and queued[0].operation=="case_approval"
+            assert queued[0].binding_id in bindings
+            assert len(facts.approval_references)==1
+            assert facts.approval_references[0].journal_state=="queued"
+            assert facts.approval_references[0].binding_id in bindings
+            assert len(facts.model_call_references)==1 and facts.model_call_references[0].phase=="completed"
+            assert before==database_originals(settings)
+            assert len(sends)==2 and phases==["planning","graph_tool"]
+            checkpoints["pending"]=facts.model_dump(mode="json")
+            (tmp_path/"retirement-pending-inventory.json").write_text(facts.model_dump_json(indent=2),encoding="utf-8")
+
+        # Reuse every original mismatch/no-mutation/native/Runner/replay and
+        # seven-process source assertion before adding the standby phase.
+        await run_original_handoff(tmp_path,scoped_installed_releases,runtime_factory=runtime,
+            before_worker_probe=pending_probe,submission_deadline_seconds=900)
+        settings,processes=ports["settings"],ports["processes"]
+        assert checkpoints and all(child.poll() is not None for child,*_ in processes.children)
+        detail=json.loads((tmp_path/"sdk-main-result.json").read_bytes())
+        original=json.loads((tmp_path/"installed-approval-result.json").read_bytes())
+        assert detail["run"]["run"]["status"]=="completed" and detail["run"]["items"][0]["status"]=="passed"
+        assert detail["provider_requests"]==6 and len(detail["native_messages"])==4
+        facts=await capture_database_backup_inventory(settings)
+        (tmp_path/"retirement-completed-inventory.json").write_text(facts.model_dump_json(indent=2),encoding="utf-8")
+        originals=database_originals(settings)
+        (tmp_path/"retirement-completed-database.json").write_text(json.dumps(originals,indent=2),encoding="utf-8")
+        assert len(facts.model_call_references)==5 and all(value.phase=="completed" for value in facts.model_call_references)
+        assert all(value.status=="completed" for value in facts.task_references)
+        approval,=facts.approval_references
+        assert approval.status=="approved" and approval.journal_state=="delivered"
+        binding=RuntimeBinding.model_validate(detail["binding"])
+        journal=FrameworkApprovalJournal(settings)
+        with postgres_connect(settings) as connection,connection.cursor() as cursor:
+            receipt=journal.get_receipt_in_transaction(cursor,approval.approval_id)
+            assert receipt is not None
+            (tmp_path/"retirement-applied-receipt.json").write_text(receipt.model_dump_json(indent=2),encoding="utf-8")
+            assert receipt.state=="delivered" and receipt.delivered_at is not None and receipt.applied_at is not None
+            assert receipt.applied_at>=receipt.delivered_at
+            link_row,=originals["public."+framework_approval_tables(settings)[0]]
+            link=FrameworkInterruptLink.model_validate(link_row["link"])
+            assert link.approval_id==approval.approval_id and link.binding_id==binding.binding_id
+            assert journal.require_native_decision_in_transaction(cursor,binding,link,receipt)
+            message,native_proof=journal.require_tool_result_in_transaction(cursor,binding,link)
+            assert message.tool_call_id==link.tool_call_id and message.status=="success"
+            assert receipt.proof["application"]=={**native_proof,"decision_hash":receipt.decision_hash,
+                "tool_job_id":detail["job"]["id"],"tool_job_status":"completed",
+                "tool_output_hash":approval_value_hash(detail["job"]["output_payload"]),"outcome":"tool_result"}
+        assert database_originals(settings)==originals
+        assert any(value.result_status=="waiting_approval" for value in facts.task_references)
+        # Historical waiting markers are retained originals; this particular
+        # Run's final proof and applied successor establish its completion.
+        created=datetime.fromisoformat(detail["binding"]["created_at"].replace("Z","+00:00"))
+        final=json.loads((tmp_path/"sdk-main-model-finally.json").read_bytes())
+        rows,=[value for key,value in final.items() if key.endswith("_model_budget")]
+        policy,=[value["policy"] for value in rows]
+        assert (datetime.fromisoformat(policy["deadline_at"].replace("Z","+00:00"))-created).total_seconds()==900
+        api,=[child for child,out,_ in processes.children if out.name.endswith("sdk-main-api.stdout")]
+        port=api.args[api.args.index("--port")+1]
+        references=original["references"]
+        current_source=tmp_path/"newer-source"
+        current=settings.model_copy(deep=True)
+        current.deep_agents.new_turns_enabled=False
+        current.deep_agents.message_submission_policy=None
+        current.deep_agents.controlled_case_submission_policy=None
+        reference_path=tmp_path/"standby-reference.json"
+        reference_path.write_text(json.dumps(references[1]),encoding="utf-8")
+        current.deep_agents.release_reference=reference_path
+        _,material,pythons,prefixes=scoped_installed_releases
+        standby=ReleaseProcesses(tmp_path,current,python=pythons[1],source=current_source,
+            store=tmp_path/"releases",reference=references[1])
+        before=database_originals(settings)
+        (tmp_path/"retirement-standby-database-before.json").write_text(json.dumps(before,indent=2),encoding="utf-8")
+        redis=Redis.from_url(settings.database.redis_url)
+        stream=settings.orchestration.agent_task_v2_stream
+        group=settings.orchestration.agent_task_v2_consumer_group
+        assert stream==settings.orchestration.agent_task_stream+":sdk-main-v2"
+        queue=RedisTaskQueue(settings.database.redis_url,stream=stream,group=group)
+        try:
+            # The original main harness already checked zero pending work and
+            # deleted its owned stream. Establish an explicit empty standby
+            # group through the real queue before measuring its unchanged state.
+            assert await redis.exists(stream)==0
+            await queue.connect()
+            entries=await redis.xrange(stream)
+            assert entries==[] and await redis.xpending(stream,group)=={
+                "pending":0,"min":None,"max":None,"consumers":[]}
+            child=standby.start("retired-current-api","-m","uvicorn","src.main:app",
+                "--host","127.0.0.1","--port",port)
+            token=settings.api_auth_token.get_secret_value()
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}/api/v1",
+                headers={"Authorization":"Bearer "+token},timeout=60) as client:
+                await wait_api(client,child)
+                response=await client.get("/runs/"+detail["run"]["run"]["id"])
+                assert response.status_code==200 and response.json()==detail["run"]
+            empty=standby.start("retired-current-worker","-m","src.cli.run_agent_v2_worker",
+                "--once","--worker-id","retired-current-standby","--release-store",str(tmp_path/"releases"),
+                "--release-reference",str(reference_path))
+            assert await standby.wait(empty,timeout=180)==0
+            assert await redis.xrange(stream)==entries and (await redis.xpending(stream,group))["pending"]==0
+        finally:
+            await standby.close()
+            await queue.close()
+            await redis.delete(stream,stream+":dead_letter")
+            await redis.aclose()
+        assert all(child.poll() is not None for child,*_ in standby.children)
+        after=database_originals(settings)
+        (tmp_path/"retirement-standby-database-after.json").write_text(json.dumps(after,indent=2),encoding="utf-8")
+        assert after==before
+        proofs={}
+        for label in ("retired-current-api","retired-current-worker"):
+            proof=json.loads((tmp_path/(label+".release.json")).read_bytes())
+            assert proof["release_reference"]==references[1] and proof["prefix"]==str(prefixes[1])
+            assert proof["source_root"]==str(current_source)
+            assert proof["dependency_count"]==len(material["observations"][1]["dependencies"])
+            assert proof["src_module_count"]>100
+            assert proof["phase"]==("imports_checked" if label.endswith("-api") else "returned")
+            assert not proof["new_turns_enabled"] and not proof["case_policy_configured"]
+            assert not proof["message_policy_configured"]
+            stderr=(tmp_path/(label+".stderr")).read_text(encoding="utf-8")
+            assert "framework_release_preflight_verified" in stderr
+            assert references[1]["source_revision"] in stderr and references[1]["archive_sha256"] in stderr
+            proofs[label]=proof
+        (tmp_path/"owned-worker-retirement-result.json").write_text(json.dumps({
+            "references":references,"old_owned_processes":[{"pid":child.pid,"returncode":child.poll()}
+                for child,*_ in processes.children],
+            "pending_approval_before_original_completion":True,"model_attempts_completed":5,
+            "historical_wait_markers_retained":True,"current_standby":proofs,
+            "all_original_pg_rows_preserved_after_standby":True,"standby_initial_pending_deliveries":0,
+            "original_helper_owned_stream_cleanup_verified":True,
+            "production_routing_changed":False,"scope":"owned local old workload and processes only",
+            "production_wide_retirement_proven":False},indent=2),encoding="utf-8")

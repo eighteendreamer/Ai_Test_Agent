@@ -24566,3 +24566,31 @@ f591-target实际 **2 failed／1639.34秒（27分19秒），0skip／error**。�
 `python .codex-logs/f594-readback.py`exit0核七组红绿JUnit、最终八生产／测试SHA、独立inventory CLI真实v3清单的两binding／同same-attempt-id／ready和安全字段集合、原v3草稿／根锁不变。初次私有读回误用未截断pytest目录名，断言观测数0，按实际第一层目录名修正后通过，不改测试或原件。compileall／pip check／diff check实际通过，ruff／mypy缺失未运行。所有私有原件保持，不暂存；新维护格式3/4需要已更新读者，旧1/2文件继续可读，无runtime wire或DB迁移。
 
 映射：v4 C／§6.3、F／§14.2–14.3 → §594 → 原清单投影／模型安全DTO／清单版本、manifest snapshot消费者／retention与CLI、四既有测试文件／质量门／本记录 → 有效4红、版本1红、CLI1红→目标7绿；八消费者121绿2旧包装器红→最终123绿0skip → 同快照模型阶段清点与未知调用保留已验；没有停止旧Worker、没有确认远端模型请求可取消／重发、没有把report complete当排空证明。精确独立新制品／跨主机、全存储最小权限、未知工具效果／实际旧Worker更新排空、自然失租首因、真实供应商与全部其余v4出口继续未完成 → 十相关文件精确提交`【feat】清点模型调用阶段以保留未结请求`，实际ID以Git／后续追加为准，不push／PR。整体goal active、完整范围不缩减，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步沿原保留清单查证待退制品及实际进程／绑定关系。
+
+## 595. v4 F／§14.2：原旧绑定完成后自有进程退出与新制品待命（2026-11-19，未提交）
+
+§594实际提交`712fd4cc4`。继续读原test_framework_installed_approval的全链、ReleaseProcesses、独立安装fixture、原main finally／owned对象边界和controlled结算实现。参考位置→问题→采用：原new release defers old approval测试→七进程已验证版本不符不领，但没有原绑定清点与退出后的新制品待命→只增加可选runtime_factory／before_worker_probe／首次准入预算三个测试参数，默认原300秒和七进程精确断言保持；新test_framework_worker_retirement.py复用原完整链与§594同快照清点，在新制品已拒领／旧审批queued时核原binding归属、审批journal及原模型phase，原PG全行前后不变；原正式完成及native messages／Runner／终态重放先全跑，再等旧自有进程确实退出，启动当前制品同端口API与空队列Worker。
+
+本次新参数只用于长演练首次冻结900秒（原正式CLI已有数值），实际budget从binding.created_at到deadline恰900秒且不在恢复中改变；没有模型或数据库产品语义修改，不人为回退旧实现制造红灯。原默认helper行为继续保留。目标全过程用两套全新原锁离线安装，旧制品为原两次不同src修订中的前一份，当前制品重新按精确HEAD归档；源码／distribution来自独立前缀，不以Agent依赖冒充。原model与性能目标全部loopback，不新增付费调用。
+
+新清点不凭历史result_status=waiting_approval断言未完成：原case_execute Task的旧等待标记按不可变原件保留，是否结清由原正式Run／Result、已应用审批续接和完整native oracle证明；不重写旧Task、审批或checkpoint来制造零存量。原绑定workload完成后，必须所有模型phase completed、全部Task status completed、审批approved／journal applied、Worker真实Popen已返回；新制品关闭新准入／两policy为空、同端口读取原终态并用原v2 CLI空队列待命，前后全部PG原件和Redis stream／PEL不变，所有自有进程最终关闭。这里只声明本fixture的workload／进程，不发放生产全局退役许可，不据空队列删除旧制品或证明未来迟到投递已解决。
+
+原五live门／DB2／本地RustFS／bigdata-major，另RUN_OFFLINE_RELEASE_INSTALL=1、QA_RELEASE_WHEELHOUSE原f517-cache-wheels，`python -u -m pytest tests/test_framework_worker_retirement.py -q -rs --tb=short --basetemp=.codex-logs/f595-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f595-target.xml`已开始，不提前计绿。约1.6GiB可用内存、原两个容器不启停；仅测试自有旧／新API与Worker生命周期，无生产路由／依赖／共享数据操作。整体goal active，未知效果、未来旧投递路由／跨主机和其余完整v4出口仍保留。
+
+首f595-target实际 **1 failed／736.36秒（12分16秒），0skip／error**，在新增`journal_state=="applied"`断言失败；该点之前原七进程全链已完成、正式passed／六次loopback HTTP／四条native messages、五模型completed、所有Task completed已通过，新待命阶段未执行。修改前核原FrameworkDecisionReceipt／initialize_framework_approvals的SQL CHECK与record_application_in_transaction：journal只有queued／sending／delivered；应用事实是单独applied_at与proof.application，原FrameworkApprovalProgress展示phase=applied不等于数据库state。根因是本节新增验收误读两个不同字段，并非产品需要新增状态。首失败未保存最终receipt，fixture已清自有DB，不能反推未保存的实际字段值或冒称后续通过。
+
+最小修正测试只接受原delivered，并沿原FrameworkApprovalJournal读取真实receipt／interrupt／native pending writes，必须applied_at非空、决策确已消费、原生ToolMessage身份与完整application证据（含Job输出hash）一致；没有放宽到允许任意状态或只验终态。最终inventory与全部PG原件改在断言前保存，真实失败也可追溯；不改生产状态机／inventory wire。参考位置→问题→采用：原test_controlled_case_approval_application的delivery/application分离断言→新增测试把展示阶段混为state→原收据+原生写入独立验证，不再臆造journal值。先运行原approval application／receipts／progress消费者，再新目录完整重跑本节目标，结果另记。
+
+复核尚未执行的待命段，原test_ai_stream_production_cli finally会在完整重放后删除自有`:sdk-main-v2` stream，而不是由外层runtime控制其生命周期；本节草稿直接XPENDING会读不存在的group。按原helper明确行为，在待命段先断言该唯一stream不存在，再用原RedisTaskQueue.connect建立显式空组并冻结待命基线，不伪称原stream跨阶段一直存在。最后只清该fixture唯一stream，PG前后全部原件保存；补待命两进程原preflight／src来源／返回阶段断言。此处为执行前草稿查证，未运行到该处的首失败不冒称已复现NOGROUP。重新冻结最终测试SHA后才完整复验。
+
+原五live门／DB2／本地RustFS／bigdata-major，新`python -u -m pytest tests/test_controlled_case_approval_application.py tests/test_framework_approval_receipts.py tests/test_framework_approval_progress.py -q -rs --tb=short --basetemp=.codex-logs/f595-receipt-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f595-receipt-consumers.xml`实际 **108 passed／349.92秒（5分49秒），0skip／failure／error／warning**。包括原native receipt写入、投影故障未应用、应用一次与原展示phase区分，未把delivered自动视为applied。compileall／pip check／diff check通过；ruff／mypy仍缺失未运行。
+
+新f595-final-source-sha256.json冻结两测试最终SHA，原命令改用全新basetemp／log／JUnit f595-complete启动完整双制品验收；两套原锁115 wheel离线安装同样必跑，未拿首失败中已通过的业务段当新源码通过，待最终结果另记。
+
+最终完整同命令f595-complete实际 **1 passed／761.14秒（12分41秒），0skip／failure／error／deselect／warning**。两套全新离线原锁安装、各117份distribution来源及原七进程全链全部通过；正式passed／六次loopback HTTP／四条native messages／五模型completed。最终原receipt实际state=delivered、delivered_at与applied_at非空，原决策已消费、native ToolMessage及完整application（含原ToolJob output hash）一致，未改审批状态机或忽略messages。原六个Popen均已返回：五个CLI均exit0；原API由原helper在工作完成后stop，Windows returncode=1，不能称其自然exit0。
+
+之后新制品同端口API读取原完整终态、关闭新准入／两policy为空，原v2空队列Worker exit0；待命API／Worker分别772／799个src模块来自精确当前源码和独立consumer前缀，各117份distribution。待命前后 **88张表／139行** 的完整原件相同，Redis显式空组stream／PEL不变；该fixture自有stream在检查后清理，两新进程均已关闭（API仍为显式stop）。没有删除旧制品、runtime binding、checkpoint、历史等待标记或既有完成条目来达成空存量。
+
+`python .codex-logs/f595-readback.py`exit0核三份JUnit（保留首1红）、两测试最终SHA、queued→delivered的原清单／应用收据、原六个已返回Popen／原七份来源、新待命两份来源及全PG原件、原v3草稿／根锁不变；私有f595-readback.json保存。另`python -u -m pytest tests/test_execution_cli_processes.py -q -rs --tb=short --basetemp=.codex-logs/f595-process-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f595-process-consumers.xml`实际 **2 passed／10.02秒，0skip／failure／error／warning**，核默认和选择Python／源码的真实子进程。compileall／pip check／diff check通过，ruff／mypy仍缺失未运行。所有私有原件不暂存，新增ignored测试精确force add，原v3草稿保持。
+
+映射：v4 F／§14.2 → §595 → 原双制品helper三可选测试接缝、新旧workload清点／原生应用核验／实际进程退出／当前制品待命专项、质量门与本记录 → 首测试契约1红→原收据／应用／展示消费者108绿0skip→完整目标1绿0skip→真实子进程2绿0skip → 本fixture旧工作完成及自有进程退出后当前制品待命已验；不构成生产全局退役或未来迟到旧投递已有消费者的证明。未知远端效果、自然失租首因、跨主机／全存储同时最小权限、真实供应商及其余完整v4出口继续未完成 → 四相关文件精确提交`【test】验证旧绑定完成后的进程退出与新制品待命`，实际ID以Git／后续追加为准，不push／PR。整体goal active，完整范围保持；下一步复用该链检查迟到旧投递及原兼容消费者，不另造调度。总体仍粗估 **4–8周有效开发与验收**，外部等待另计。
