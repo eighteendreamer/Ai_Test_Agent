@@ -1103,3 +1103,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 `RUN_LIVE_MYSQL_TESTS=1 python -u -m pytest tests/test_mysql_channel_schema_lifecycle.py -q -rs --tb=short`用真实UUID数据库／仅渠道单表DML账号，验证双domain／原密文全行保持、原CRUD和重复身份拒绝、缺表／列／两种完整键／自增只读拒绝、维护补原列后恢复及空目录保持。新配置项须验证原nested环境读取；扩大原channel_config／credential_rotation／gateway_policy、共享MySQL生命周期与工作台／lifespan消费者。外部渠道注册／收发仍为现有受控测试，不发真实消息；此最小结构验收不等于完整类型／外键／索引性能、email／sponsor历史迁移或新精确制品三入口均已通过。
 
 §581原`tests/test_preinitialized_full_runtime.py`扩大为三MySQL预初始化组件，并在原维护后通过原channel store创建feishu／lark两条禁用加密配置。原精确HEAD源码归档／真实独立main／两Worker入口必须返回同一三组件、原渠道ID与disabled公共状态；每入口仍核39个PG组件／原checkpoint及五张MySQL表物理身份、DDL和全行SHA不变，密文与原渠道记录逐字段保持。fixture生成Fernet key只在原子进程环境传递、不写入公共探针；不启动真实外部渠道、不调用供应商或Runner。源制品版本与本测试源码分开记录，不能把当前依赖／空队列入口扩称独立依赖安装／非空恢复／跨主机验收。
+
+§582赞助商配置选择`sponsor_configs`复用同一MySQL只读生命周期，原十列、id／name完整唯一键及id自增必须已准备；空表按原维护seed规则要求defaults_missing，非空全禁用保持合法，不重启用／补默认记录。原维护创建／默认seed和并发幂等逻辑保持，运行只需本组件表SELECT，不用DML权限换绿。
+
+`RUN_LIVE_MYSQL_TESTS=1 python -u -m pytest tests/test_mysql_sponsor_schema_lifecycle.py -q -rs --tb=short`通过真实单表SELECT账号验证原定制记录／disabled记录和原GET /sponsors、重复初始化完整DDL／全行不变、缺结构只读拒绝、空目录拒绝及原维护seed后恢复。扩大原test_sponsor_config.py必须显式RUN_LIVE_UPGRADE_CONFIG_TESTS=1执行真实并发初始化；同时验证其它MySQL生命周期／工作台／lifespan消费。此专项不请求赞助商网站、不验外部资源，也不代表新四组件完整制品入口或email旧结构迁移完成。

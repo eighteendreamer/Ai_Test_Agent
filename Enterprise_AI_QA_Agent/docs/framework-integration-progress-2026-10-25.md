@@ -24330,3 +24330,17 @@ f581-independent终态实际 **1 passed／629.08秒，0skip／failure／error／
 `python .codex-logs/f581-readback.py`exit0核三组JUnit（1／12／1项）、原受限runtime JSON、12种profile/mode、六独立生命周期、两份不同源码／相同依赖清单／临时环境消失、最终两个测试／探针SHA、原根锁SHA，保存私有f581-readback.json。compileall／pip check／diff check实际通过；ruff／mypy仍缺失未运行。没有改生产src或当前依赖，没有生产路由／外部目标／真实模型／渠道／Runner调用，未启停共享服务。
 
 映射：v4 F／§14.3 → §581 → 原完整受限制品专项、共享main／Worker探针、质量门与本记录 → 当前依赖受限三入口1绿、完整profile12绿、两全新离线依赖／双制品六入口1绿，最终0skip → 渠道预初始化的上述空队列精确制品入口已验；email／sponsor历史结构、对象权限、非空独立制品／跨主机、旧Worker排空／自然失租首因、真实供应商／正式领域Runner和其它全部E4/F继续保留 → 四相关文件精确提交`【test】验证渠道预初始化制品与独立入口`，实际ID以Git／后续追加为准，不含原v3／私有证据，不push／PR。goal active，总体粗估 **4–8周有效开发与验收**，外部等待另计；继续原剩余MySQL维护边界。
+
+## 582. v4 F／§14.3：赞助商配置单表SELECT预初始化（2026-11-19，未提交）
+
+§581实际提交`71d0863f5`。读取原MySQLSponsorConfigStore全实现／原默认seed并发测试、GET /sponsors、main／AppContainer及共享MySQL生命周期，核所有实际消费为只读list_enabled。参考位置→问题→采用：原model／channel预初始化→原sponsor运行入口会在缺表创建、空表seed，且不核列／键／自增→显式sponsor_configs复用共享只读schema；原_seed_default_sponsors仅在空目录插入→运行空表明确defaults_missing，原维护默认项与并发算法保持，非空全disabled不重启用。无新依赖／调度／恢复规则，不请求赞助商网站。
+
+新test_mysql_sponsor_schema_lifecycle.py沿原UUID数据库fixture，但撤销model表权限、只授original_sponsors表SELECT、global USAGE；真实原维护store创建默认项，fixture定制logo／sort并加disabled记录。测试逐次核完整DDL／全行SHA、原public读取与真实FastAPI ASGI GET /sponsors，不以SQL替身代替；缺表／列／两完整键／prefix／自增、空目录和维护seed恢复均只作用自有表。配置Literal及原nested环境另核，不用给运行账号DML或DDL权限换绿。
+
+`python -u -m pytest tests/test_mysql_sponsor_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f582-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f582-red.xml`，原五live门／DB2／本地RustFS／bigdata-major，实际 **9 failed／25.53秒，0skip／error**：合法路径缺只读初始化事件，缺表CREATE被1142拒绝，缺列／键／prefix／自增未拒绝，空目录INSERT／UPDATE被1142拒绝，新组件Literal未接受。原失败原件保留，不把SQL权限错误当可用的维护分类。
+
+生产原store导入共享helper，原initialize声明十列／id和name完整键／id自增；原闭包移入_initialize_schema保持，verify只读SELECT确认非空、缺默认目录走原mysql_schema_unavailable。DatabaseConfig／env同步第四组件。新f582-target同命令／门／独立basetemp、双流log与JUnit实际 **9 passed／20.67秒，0skip／failure／error／warning**。compileall实际通过；当前已开始九文件消费者组，显式UPGRADE_CONFIG_TESTS=1使原真实并发seed和工作台HTTP必跑，不提前记绿；完整新四组件制品入口／email历史迁移／对象权限／非空独立部署／跨主机及全部其它E4/F保持未完成，整体goal active和4–8周有效开发／验收估算保持。
+
+最终命令`python -u -m pytest tests/test_mysql_sponsor_schema_lifecycle.py tests/test_sponsor_config.py tests/test_mysql_channel_schema_lifecycle.py tests/test_mysql_model_schema_lifecycle.py tests/test_mysql_application_schema_lifecycle.py tests/test_workspace_settings.py tests/test_postgres_schema_logging.py tests/test_lifespan_resource_cleanup.py tests/test_sqlalchemy_cursor_result.py -q -rs --tb=short --basetemp=.codex-logs/f582-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f582-consumers.xml`，原五live门／UPGRADE_CONFIG_TESTS=1、DB2／本地RustFS／bigdata-major，实际 **76 passed／77.87秒，0skip／failure／error／deselect／warning**。原两个并发维护连接空表seed唯一默认项、定制logo保持，以及工作台原HTTP／Prompt重启、其它三MySQL组件和原共享消费全跑；无外部供应商或网站请求。
+
+只读回三份红绿JUnit、三源码／测试SHA和38份自有数据库／账号清理记录均通过，f582-readback.json保留。compileall／pip check／diff check通过，ruff／mypy未安装未运行；新测试精确force add，原v3和私有证据不提交。映射：v4 F／§14.3 → §582 → 原sponsor store／DatabaseConfig／env、新真实SELECT专项／原跨层消费者／质量门／本记录 → 9红→9绿、最终76绿0skip → 赞助商最小结构与单表SELECT本地消费已验，四组件新精确制品三入口、email历史结构／对象权限／非空独立部署与跨主机／旧Worker排空／真实供应商／正式Runner及全部剩余E4/F未完成 → 六相关文件精确提交`【feat】分离赞助商配置维护与只读运行`，实际ID以Git／后续追加为准，不push／PR。goal active，总体粗估4–8周有效开发与验收，外部等待另计；下一步从新HEAD验四组件完整受限main／两Worker，不以单store验收代替全系统完成。

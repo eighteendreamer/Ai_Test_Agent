@@ -4,6 +4,9 @@ from datetime import datetime
 from typing import Any
 
 from src.core.config import Settings
+from src.infrastructure.mysql_schema_lifecycle import (
+    MySQLSchemaRelation, initialize_mysql_component, mysql_identifier, mysql_schema_unavailable,
+)
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection
 from src.schemas.sponsor import SponsorPublic, SponsorRecord
 
@@ -25,6 +28,20 @@ class MySQLSponsorConfigStore:
         self._settings = settings
 
     def initialize(self) -> None:
+        initialize_mysql_component(self._settings, "sponsor_configs", (MySQLSchemaRelation(
+            self._settings.database.sponsor_config_table,
+            ("id", "name", "logo_file", "website_url", "sponsor_type", "sort_order",
+                "enabled", "description", "created_at", "updated_at"),
+            unique_keys=(("id",), ("name",)), auto_increment_columns=("id",)),),
+            self._initialize_schema, verify=self._verify_preinitialized)
+
+    def _verify_preinitialized(self, cur) -> None:
+        table = self._settings.database.sponsor_config_table
+        cur.execute(f"SELECT 1 FROM {mysql_identifier(table)} LIMIT 1")
+        if cur.fetchone() is None:
+            mysql_schema_unavailable(table, "defaults_missing")
+
+    def _initialize_schema(self) -> None:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 if not self._table_exists(cur):
