@@ -1,0 +1,168 @@
+"""Exact restored main and both Worker entries run with PostgreSQL DML rights."""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+from uuid import uuid4
+
+from psycopg import sql
+import pytest
+from redis.asyncio import Redis
+
+from src.core.config import DeepAgentsConfig
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.sqlalchemy_runtime import postgres_engine
+from tests.test_ai_stream_main_composition_live import committed_sdk_release
+from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, isolated_runtime
+
+
+pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
+    reason="requires original isolated PG/MySQL/RustFS and explicit Redis; no provider calls")
+COMPONENTS = ["resource_quotas", "projects", "business_environments", "sessions", "api_credential_references",
+    "task_outbox", "agent_tasks", "framework_model_calls", "resource_allocations", "browser_allocations",
+    "compaction_records", "vector_rebuild_jobs", "embedding_jobs", "session_resources", "api_documents",
+    "mcp_servers", "memory", "security_bugs", "test_cases", "case_imports", "case_vectors", "case_plans",
+    "planning_tasks", "document_parse", "document_diff", "document_impact", "requirements",
+    "business_applicability", "document_case_gen", "test_suites", "test_runs", "tool_jobs", "case_operations",
+    "case_effect_evidence", "case_consumption", "smoke_catalog", "recordings", "recording_replay", "recording_scenes"]
+PORTS = Path(__file__).with_name("ai_stream_main_composition_ports.py")
+
+
+def database_facts(settings, checkpoint_schema):
+    """Fingerprint all original rows, columns and physical objects without DDL."""
+    facts = {}
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        cur.execute("SELECT n.nspname,c.relname,c.oid,c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "WHERE n.nspname=ANY(%s) ORDER BY n.nspname,c.relname", (["public", checkpoint_schema],))
+        relations = list(cur.fetchall())
+        for row in relations:
+            oid = row["oid"]
+            cur.execute("SELECT attname,atttypid,atttypmod,attnotnull,attidentity,attgenerated FROM pg_attribute "
+                "WHERE attrelid=%s AND attnum>0 AND NOT attisdropped ORDER BY attnum", (oid,))
+            columns = list(cur.fetchall())
+            digest = None
+            if row["relkind"] == "r":
+                cur.execute(sql.SQL("SELECT row_to_json(t)::text AS value FROM {} t ORDER BY 1").format(
+                    sql.Identifier(row["nspname"], row["relname"])))
+                digest = hashlib.sha256(json.dumps([value["value"] for value in cur.fetchall()]).encode()).hexdigest()
+            facts[row["nspname"] + "." + row["relname"]] = {**dict(row), "columns": columns, "rows_sha256": digest}
+    return facts
+
+
+@pytest.mark.asyncio
+async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries(tmp_path, committed_sdk_release):
+    release_store, source, reference = committed_sdk_release
+    async with isolated_runtime(tmp_path) as (settings, processes, _, _, owned):
+        configure_live_rustfs(settings)
+        assert re.fullmatch(r"up_execution_cli_[0-9a-f]{16}", settings.database.postgres_database)
+        reference_path = tmp_path / "configured-release.json"
+        reference_path.write_text(reference.model_dump_json(), encoding="utf-8")
+        settings.deep_agents = DeepAgentsConfig(**{**settings.deep_agents.model_dump(),
+            "enabled": True, "checkpoint_enabled": True, "governed_tools_enabled": True,
+            "checkpoint_schema": "role_checkpoint_" + uuid4().hex[:16],
+            "controlled_case_execution_enabled": True, "new_turns_enabled": False,
+            "message_submission_policy": None, "controlled_case_submission_policy": None,
+            "release_store": release_store, "release_reference": reference_path,
+            "ai_stream_load_enabled": True, "ai_stream_history_enabled": True})
+        stream = settings.orchestration.agent_task_stream + ":prepared-v2"
+        settings.orchestration.agent_task_v2_stream = stream
+        settings.orchestration.agent_task_v2_consumer_group = stream + ":workers"
+        processes.env = child_environment(settings)
+        maintenance = processes.start("prepared-maintenance-main", "-I", "-B", str(PORTS), str(source), "lifespan", "both")
+        assert await processes.wait(maintenance, timeout=180) == 0, "Inspect original maintenance stdout/stderr"
+        initialize = processes.start("prepared-maintenance-checkpoints", "-I", "-B", "-c",
+            "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));runpy.run_module("
+            "'src.cli.initialize_framework_checkpoints',run_name='__main__')",
+            str(source / "Agent_Server"), "--postgres-database", settings.database.postgres_database, "--execute")
+        assert await processes.wait(initialize, timeout=60) == 0
+        runtime = settings.model_copy(deep=True)
+        runtime.database.postgres_user = role = "up_main_runtime_" + uuid4().hex[:16]
+        runtime.database.postgres_password = secrets.token_hex(24)
+        runtime.deep_agents.checkpoint_auto_setup = False
+        runtime.database.postgres_preinitialized_components = list(COMPONENTS)
+        schema = settings.deep_agents.checkpoint_schema
+        redis = Redis.from_url(settings.database.redis_url)
+        created, role_oid, outcomes = False, None, []
+        before = database_facts(settings, schema)
+        try:
+            assert not await redis.exists(stream, stream + ":dead_letter")
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,))
+                assert cur.fetchone() is None
+                cur.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT").format(
+                    sql.Identifier(role), sql.Literal(runtime.database.postgres_password)))
+                cur.execute("SELECT oid FROM pg_roles WHERE rolname=%s", (role,))
+                role_oid = cur.fetchone()["oid"]
+                cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                    sql.Identifier(settings.database.postgres_database), sql.Identifier(role)))
+                cur.execute(sql.SQL("GRANT USAGE ON SCHEMA public,{} TO {}").format(sql.Identifier(schema), sql.Identifier(role)))
+                cur.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {}").format(sql.Identifier(role)))
+                cur.execute(sql.SQL("GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO {}").format(sql.Identifier(role)))
+                cur.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(sql.Identifier(schema, "checkpoint_migrations"), sql.Identifier(role)))
+                for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+                    cur.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE ON {} TO {}").format(sql.Identifier(schema, table), sql.Identifier(role)))
+            created = True
+            with postgres_connect(runtime) as conn, conn.cursor() as cur:
+                cur.execute("SELECT rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname=current_user")
+                assert not any(cur.fetchone().values())
+                cur.execute("SELECT has_schema_privilege(current_user,'public','CREATE') AS public_create,"
+                    "has_schema_privilege(current_user,%s,'CREATE') AS checkpoint_create,"
+                    "has_database_privilege(current_user,current_database(),'CREATE') AS database_create,"
+                    "has_table_privilege(current_user,%s,'DELETE') AS checkpoint_delete,"
+                    "has_table_privilege(current_user,%s,'TRUNCATE') AS checkpoint_truncate",
+                    (schema, schema + ".checkpoints", schema + ".checkpoints"))
+                assert not any(cur.fetchone().values())
+            processes.env = child_environment(runtime)
+            for mode in ("lifespan", "cli_configuration", "cli_release"):
+                name = "prepared-runtime-" + mode
+                child = processes.start(name, "-I", "-B", str(PORTS), str(source), mode, "both")
+                returncode = await processes.wait(child, timeout=180)
+                assert returncode == 0, "Inspect original restricted child stdout/stderr"
+                lines = (tmp_path / (name + ".stdout")).read_text(encoding="utf-8").splitlines()
+                probes = [json.loads(line) for line in lines if line.startswith('{"probe": "sdk_restored_main"')]
+                assert len(probes) == 1
+                result = probes[0]
+                assert result["release_reference"] == reference.model_dump(mode="json")
+                assert result["mode"] == mode and result["profile"] == "both"
+                assert result["all_src_imports_inside_restored_release"] and result["shared_original_ports"]
+                assert result["sdk_execution_available"] and result["history_enabled"] and not result["new_admission_enabled"]
+                if mode != "lifespan":
+                    assert result["real_empty_queue_once"]
+                assert await redis.xlen(stream) == 0 and await redis.xlen(stream + ":dead_letter") == 0
+                assert database_facts(settings, schema) == before
+                assert owned == []
+                outcomes.append({"mode": mode, "returncode": returncode, "original_probe": result,
+                    "original_database_objects_and_rows_unchanged": True})
+                (tmp_path / "preinitialized-full-runtime.json").write_text(json.dumps({
+                    "release": reference.model_dump(mode="json"), "components": COMPONENTS, "outcomes": outcomes,
+                    "scope": "exact source archive/current dependencies; real main and empty-queue Worker; no model/Runner"}, indent=2), encoding="utf-8")
+        finally:
+            await processes.close()
+            postgres_engine(runtime).dispose()
+            if created:
+                deadline = asyncio.get_running_loop().time() + 5
+                while True:
+                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        cur.execute("SELECT count(*) AS count FROM pg_stat_activity WHERE usename=%s", (role,))
+                        active = cur.fetchone()["count"]
+                    if not active or asyncio.get_running_loop().time() >= deadline:
+                        break
+                    await asyncio.sleep(.05)
+                assert active == 0
+                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                    cur.execute("SELECT oid FROM pg_roles WHERE rolname=%s", (role,))
+                    assert cur.fetchone()["oid"] == role_oid
+                    cur.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA public,{} FROM {}").format(sql.Identifier(schema), sql.Identifier(role)))
+                    cur.execute(sql.SQL("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {}").format(sql.Identifier(role)))
+                    cur.execute(sql.SQL("REVOKE ALL ON SCHEMA public,{} FROM {}").format(sql.Identifier(schema), sql.Identifier(role)))
+                    cur.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(sql.Identifier(settings.database.postgres_database), sql.Identifier(role)))
+                    cur.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+                    cur.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,))
+                    assert cur.fetchone() is None
+            await redis.delete(stream, stream + ":dead_letter")
+            await redis.aclose()

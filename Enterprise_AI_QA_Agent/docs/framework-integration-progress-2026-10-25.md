@@ -24118,3 +24118,25 @@ runner从本轮独立API结构化创建与access记录核两Session，再核cach
 场景产品定位器实际提交`0c9c00eda6fbbf9fd6a7848e56d072a08a2a45db`。场景接入映射：v4 F／§14.3 → §572原scene DDL权限拒绝 → 原唯一initialize、三十九组件／env／质量门与新真实LOGIN专项 → **main1红；装配首1失败16error→有效17红→17绿；首跨层4红68绿→新76绿；实际场景产品1绿，最终0skip** → 原场景最小契约、历史精确恢复及上述本地场景产品已验；完整精确新制品受限main／部署Worker、其它权限／MySQL／对象、§561旧无协议红色、真实供应商／正式Runner及全部E4/F未完成 → 六相关文件精确提交`【feat】支持场景头与不可变版本的预初始化运行`，实际ID以Git／交付为准，不含私有证据／v3，不push／PR。
 
 下一步全新f573从新提交归档，以三十九组件继续原完整main，依据实际终态推进；goal active，总体仍粗估 **4–8周有效开发／验收**，外部等待另计，完整范围不缩小。
+
+## 573. v4 F／§14.3：完整精确制品main与v2 Worker运行权限验收（2026-11-19，未提交）
+
+§572实际提交`beb9302141d8da73db0a00d164fb5d576fff1d33`。从该精确HEAD归档archive SHA `b313b6a12178d2c0912e3a02f302cb21a6e0395a1ee7668ecd968ac320bd2ba2`，沿此前原SDK完整main／维护准备／随机DML LOGIN、CLI／PG／MySQL／Redis／RustFS门、DB2／本地RustFS／bigdata-major。命令`python -u -m pytest .codex-logs/f573_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f573-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f573-main.xml`，双流同名log，实际首次 **1 passed／96.21秒**，failure／error／skip0，无deselect／warning、exit0。
+
+原完整main以三十九组件预初始化、checkpoint_auto_setup=false、随机DML LOGIN且checkpoint无DELETE／schema无CREATE完成lifespan启动／原reports只读API／关闭；实际原ports JSON为profile=both、SDK执行和history已配置、new_admission_enabled=false、all_src_imports_inside_restored_release=true、src_module_count795、shared_original_ports=true。原role-main-outcome及完整stdout／stderr／归档引用保留。该结果是精确源码归档＋当前Agent依赖环境的真实本地main装配／生命周期，不替代安装制品／跨主机部署／非空任务／真实供应商或正式Runner验收。
+
+下一子步将原私有逐组件失败探针中已验证的完整权限链固化为正式回归，参考位置→问题→采用：test_ai_stream_main_composition_live的精确归档／原ports三入口＋test_framework_runtime_database_privileges的真实受限LOGIN／五秒断开观察→单一main通过不能证明两Worker入口及结构／数据保持→原维护main与checkpoint CLI准备一次，原同一制品／账号顺序执行lifespan、cli_configuration、cli_release，核原输出／空队列／无业务Job／39组件结构和全行摘要保持，角色／自有流精确清理。只增验收测试／质量门，不改现有生产调度、路由或租约，不使用provider替身。
+
+正式新增`tests/test_preinitialized_full_runtime.py`按上述原机制实现，原source归档／维护main／checkpoint CLI／ports与两Worker调用保持。显式列出39组件，不从配置自动“全部开启”掩盖未实现新组件；每入口逐表核public／本轮checkpoint全部表／索引／sequence物理对象OID、原列事实及每表完整行SHA，运行账号明确无superuser／建库／建角色／database和两schema CREATE／checkpoint DELETE／TRUNCATE。public业务表DML含DELETE供原业务功能所需，不能称全库最小逐表授权；checkpoint仍窄权限。角色OID／断开归属与UUID流精确清理，没有重置共享流／counter或强杀其它backend。
+
+命令`python -u -m pytest tests/test_preinitialized_full_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f573-runtime -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f573-runtime.xml`，显式原CLI／PG／MySQL／Redis／RustFS门、DB2／本地RustFS／bigdata-major，完整双流同名log；实际 **1 passed／113.23秒**，failure／error／skip0，无deselect／warning、exit0。精确生产源码仍为beb930214，新增验收测试尚未提交，原归档引用与测试源码范围分开；preinitialized-full-runtime.json中三个mode均returncode0／original_database_objects_and_rows_unchanged=true，三十九组件、所有src来自原归档、原SDK／history端口、新接入关闭、Worker空队列once和无业务制品均经原断言验证。
+
+随后新f573-consumers五文件原共享回归：framework_runtime_database_privileges／lifespan_resource_cleanup／execution_cli_database_cleanup／postgres_schema_lifecycle／postgres_schema_logging，显式原CLI／PG／MySQL／Redis／RustFS门与DB2／本地RustFS／bigdata-major，独立basetemp／log／JUnit，未提前计通过。compileall通过，代码／依赖无生产变更；当前真实供应商／正式Runner、非空任务／安装制品／跨主机及其它E4/F出口仍保留。
+
+### §573终态核验与提交
+
+上述五文件完整命令为`python -u -m pytest tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py tests/test_execution_cli_database_cleanup.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py -q -rs --tb=short --basetemp=.codex-logs/f573-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f573-consumers.xml`，实际 **31 passed／80.14秒**，failure／error／skip0，无deselect／warning、exit0。逐份核原main／runtime／consumers JUnit与原runtime JSON，三个mode顺序／returncode0／全行及物理结构保持／39组件均一致，原测试自有角色前缀残留0；角色与Redis／PG资源清理由原fixture完成，原流无业务任务或工件。此处仅PostgreSQL运行账号降权；MySQL仍原维护账号，下一步必须另用真实MySQL受限账号查证，不能将本节扩称全存储最小权限。
+
+`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f573-final-readback.py')"`首次私有读回将LIKE中的百分号直接放SQL触发psycopg占位语法错误，改为项目既有参数化后exit0，未改生产代码／原测试或原结果。`python -m compileall -q tests/test_preinitialized_full_runtime.py`、`python -m pip check`、`git diff --check`通过；ruff／mypy未安装，未运行。锁SHA `c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`、v3稿SHA `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`保持。
+
+映射：v4 F／§14.3 → §573 → 正式完整权限测试＋质量门 → main1绿／runtime1绿／消费者31绿，0skip → MySQL／对象权限、非空Worker／安装制品／跨主机、§561旧无动作协议P0、真实供应商／正式Runner与全部剩余E4/F继续保留 → 精确暂存三相关文件，提交`【test】验证完整受限制品与Worker运行权限`，实际ID以Git／后续追加为准。新测试因仓库既有忽略规则按精确路径强制加入；原v3与私有证据不入库，不push／PR。goal active，总体仍粗估 **4–8周有效开发／验收**，外部等待另计。

@@ -1075,3 +1075,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §572以`recording_scenes`接原PostgresRecordingSceneStore唯一initialize，原头7列／版本8列、两主键／版本与请求唯一键、头创建即时键沿共享只读核验，原DDL／保存／父版本行锁／完整hash读者保持。`tests/test_recording_scene_schema_lifecycle.py`从真实历史HTTP JSON正文读取V1与V2，原hash／父版本先核再经原store保存，核完整payload／物理事实保持、原幂等与冲突、版本并发／谱系、原hash拒绝时头与版本一起回滚、归档过滤与旧版可读；缺两表／代表列／五键及延迟冲突键只读拒绝。不请求历史URL／截图、不重算或修改原历史证明。
 
 沿原PG／Redis门运行`python -u -m pytest tests/test_recording_scene_schema_lifecycle.py -q -rs --tb=short`，扩大原场景／知识／查询／草稿投影与共享schema／权限／lifespan；完整原本地产品另验实际录制、编辑／丢响应恢复、并发／归档与正式草稿，区分历史样本、替身和本轮真实链路。完整精确受限制品／部署Worker、其它存储权限和全部外部出口继续保留。
+
+§573完整权限分离回归：`tests/test_preinitialized_full_runtime.py`从精确已提交源码归档／核验／恢复，原维护main与checkpoint CLI准备后，以本轮随机DML LOGIN、显式三十九组件与checkpoint_auto_setup=false顺序运行原lifespan／v2 Worker配置入口／显式制品入口。每入口核完整public／checkpoint物理对象OID与列结构／全行摘要不变、原ports均从归档导入、SDK／history可配置而新接入关闭、原空队列和无业务制品；运行账号无schema／database CREATE、checkpoint DELETE／TRUNCATE及superuser／建库／建角色权限。自有角色与UUID流核归属清理，不给运行端维护所有权。
+
+命令`python -u -m pytest tests/test_preinitialized_full_runtime.py -q -rs --tb=short`须显式原EXECUTION_CLI／PG／MySQL／Redis／RustFS门、QA_ISOLATED_RUNTIME_REDIS_URL及本地RustFS配置。保留每个原子进程stdout／stderr和preinitialized-full-runtime.json。这是精确源码归档与当前Python依赖的本地装配／空队列Worker验收；不能替代wheel或镜像部署、跨主机／非空任务恢复、最小MySQL／对象权限、真实供应商／领域Runner和全部E4/F出口。
