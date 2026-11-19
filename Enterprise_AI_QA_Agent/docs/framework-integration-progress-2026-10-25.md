@@ -24542,3 +24542,27 @@ f591-target实际 **2 failed／1639.34秒（27分19秒），0skip／error**。�
 `python .codex-logs/f593-readback.py`exit0核JUnit23绿、精确归档身份、两个原binding创建到persisted policy.deadline恰300秒、完整4条native messages、最终源码／helper SHA、原v3／根锁不变，私有f593-readback.json保留。§591原21绿2红和§592四红→四绿／134绿不删除；本轮把原两个readiness失败节点实测关闭，只能说此主机／此轮／此制品已通过，不能从一次通过推定所有冷启动SLA或其它transport。语法／pip check／diff check沿最终源码实际通过，ruff／mypy仍缺失未运行。
 
 映射：v4 F／§14.1 → §593 → 原main精确归档与原默认节点／消费方、该实际复验记录 → 23绿0skip → 原两默认节点readiness与后续完整业务当前已验；其它transport、生产冷启动性能门、跨主机、全存储同时最小权限、旧Worker排空／自然失租首因、真实供应商和完整其它E4/F继续未完成 → 只追加本实施记录精确提交`【test】记录精确制品默认入口完整复验`，实际ID以Git／交付为准，不push／PR，不含原v3与私有证据。整体goal active，完整范围不缩减，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；后续继续存量排空和跨环境出口，不在本复验结束整体目标。
+
+## 594. v4 C／§6.3、F／§14.2–14.3：清点原模型调用阶段并纳入保留审计（2026-11-19，未提交）
+
+上一goal turn有实际进展，§591／592／593提交`79c9b9656`／`09a051168`／`7a520d0e1`，独立恢复、排除目录TDD和默认入口复验真实通过；整体未完成。本轮HEAD7a520d0e1，Git只有原v3草稿和私有原件，暂存区空。先读原v4§14.2旧绑定排空约束、database inventory全链、retention audit、部署preflight、原模型ledger DTO／start／mark_unknown和同类task／resource保留事实。现有清单的model部分只保留对象URI／SHA，没有原调用phase和owner_task身份，不能区分ready与实际sending／unknown；不能以没有新对象或Task终态推定全部未知模型效果已结清。
+
+参考位置→问题→采用：原FrameworkTaskRetentionReference及同一READ ONLY REPEATABLE READ事务→需要可复核发送／未知事实而非另一调度层→沿原模型表只投影binding／attempt／owner_task／phase与原三个时刻，复用原对象reader对完整record身份／schema核验，在同一快照读出，不输出Prompt／wire／Token／observer capability／owner lease；原retention preservation_*→排空前必须保留原未结调用→报告ready／invoking／unknown复合(binding_id,attempt_id)原件，不只按attempt去重，completed不列待保留。报告complete仍是清单覆盖完整，绝不等于Worker已停止或未知效果已消失。
+
+### TDD红灯与版本边界
+
+先补真实PG三phase与retention CLI一项，f594-red实际 **4 failed／11.53秒，0skip／error**；ready／invoking缺字段，unknown首装配的code含连字符不符合现有`[a-z][a-z0-9_]{0,95}`原契约，尚未到目标；retention缺原DTO。读取原mark_unknown和同类code后仅将装配改下划线，新f594-valid-red实际 **4 failed／11.25秒，0skip／error**，三个phase全准确缺model_call_activity_captured、retention缺DTO；原真实ledger已产生阶段，未调用真实供应商。另旧字节／显式新捕获contract f594-version-red **1 failed／7.69秒**，旧读者只接受1/2而无新model阶段契约；保留失败，不用旧字节静默追加新字段。
+
+新增清单v3（普通只读观察）／v4（同原导出snapshot），必须显式model_call_activity_captured及references；旧v1/2读回和序列化保持且禁止塞入新字段，不能向旧版本无痕升级。v2／v4导出snapshot均与原PG archive比较，v1／v3不伪称导出身份；新writer写3／4，部署须先更新清单／manifest／restore读者，旧维护工具会明确拒绝新版本。无runtime Task／checkpoint／审批wire变化，无DB迁移，无生产路由开启。新retention报告v2携带模型阶段，历史清单仍返回原report v1字节；新捕获明确未观察模型表时报告incomplete／model_call_activity_unavailable，历史None不冒称已观察。
+
+原目标f594-target七项（PG三个phase、retention／CLI、旧新版本、v2/v4 snapshot匹配）实际 **7 passed／12.59秒，0skip／failure／error**。随后给原独立inventory CLI补新计数断言，f594-cli-red实际 **1 failed／11.39秒**准确缺摘要key；最小同步原CLI只输出是否观察／计数，不输出调用清单正文。补原结构化日志framework_model_call_inventory_observed，沿原result_count／schema_relation／schema_reason字段，不扩大formatter白名单。新增缺模型表的显式incomplete／旧report字节不变断言，完整消费者另验。
+
+原五live门／DB2／本地RustFS／bigdata-major，另RUN_LIVE_MYSQL_BACKUP_TESTS=1、FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major，八文件f594-consumers已开始：database inventory／manifest、原native PG paired archive／真实四介质database manifest、deployment preflight／restore／CLI和pending approval恢复；新schema consumer断言同步为3／4，原snapshot／字节／全行／隐私断言保持。不提前计绿；原独立制品仍为上一版本，新的跨制品reader／writer兼容、完整旧Worker排空和所有其它E4/F继续待验。整体goal active，工期粗估仍4–8周有效开发与验收，外部等待另计。
+
+首八文件f594-consumers实际 **2 failed／121 passed／210.14秒，0skip／error**。两失败均原test_framework_postgres_inventory_backup的包装器未接受既有runner_state_paths／runner_journal_paths／runner_local_roots关键字：一个reject还没抛目标RuntimeError，一个commit_between_readers未执行跨reader写入。Git HEAD原_backup_postgres_views已经传这三个参数，非本轮新增生产签名；只同步两包装器，reject明确核三空tuple参数，另一原样传原reader；目标失败不发布dump、同连接snapshot／只读／跨写隔离全部原断言保持。没有在生产加忽略参数fallback。
+
+最终完整命令`python -u -m pytest tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_database_manifest_live.py tests/test_framework_deployment_preflight.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=.codex-logs/f594-consumers-final -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f594-consumers-final.xml`，原全部门／服务，实际 **123 passed／210.08秒（3分30秒），0skip／failure／error／deselect／warning**。三phase真实ledger、同attempt跨binding不合并、保留审计／独立CLI／不泄漏、旧wire与新缺捕获incomplete、v2/v4 snapshot漂移、PG原生paired归档／跨读者写入隔离／失败保源、真实四介质全行／字节恢复及原审批全部跑完。不是用DTO替身替代数据库与恢复；原manifest模拟包仍按其原本替身范围报告。
+
+`python .codex-logs/f594-readback.py`exit0核七组红绿JUnit、最终八生产／测试SHA、独立inventory CLI真实v3清单的两binding／同same-attempt-id／ready和安全字段集合、原v3草稿／根锁不变。初次私有读回误用未截断pytest目录名，断言观测数0，按实际第一层目录名修正后通过，不改测试或原件。compileall／pip check／diff check实际通过，ruff／mypy缺失未运行。所有私有原件保持，不暂存；新维护格式3/4需要已更新读者，旧1/2文件继续可读，无runtime wire或DB迁移。
+
+映射：v4 C／§6.3、F／§14.2–14.3 → §594 → 原清单投影／模型安全DTO／清单版本、manifest snapshot消费者／retention与CLI、四既有测试文件／质量门／本记录 → 有效4红、版本1红、CLI1红→目标7绿；八消费者121绿2旧包装器红→最终123绿0skip → 同快照模型阶段清点与未知调用保留已验；没有停止旧Worker、没有确认远端模型请求可取消／重发、没有把report complete当排空证明。精确独立新制品／跨主机、全存储最小权限、未知工具效果／实际旧Worker更新排空、自然失租首因、真实供应商与全部其余v4出口继续未完成 → 十相关文件精确提交`【feat】清点模型调用阶段以保留未结请求`，实际ID以Git／后续追加为准，不push／PR。整体goal active、完整范围不缩减，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步沿原保留清单查证待退制品及实际进程／绑定关系。

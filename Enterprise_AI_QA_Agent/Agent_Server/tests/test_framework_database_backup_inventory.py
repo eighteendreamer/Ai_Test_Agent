@@ -180,6 +180,36 @@ async def test_database_inventory_captures_framework_task_retention_facts_withou
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["ready", "invoking", "unknown"])
+async def test_database_inventory_keeps_model_phase_and_composite_identity_read_only(inventory_harness, phase,caplog):
+    import logging
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    caplog.set_level(logging.INFO,logger="src.runtime.framework_database_backup_inventory")
+    sample=inventory_harness
+    h=sample.h
+    if phase!="ready":
+        call,granted=await h.calls.start(h.owner.runtime_owner,"same-attempt-id")
+        assert granted and call.phase=="invoking"
+    if phase=="unknown":
+        await h.calls.mark_unknown(h.owner.runtime_owner,"same-attempt-id",code="owned_observation_unconfirmed")
+    bindings=(h.binding,sample.second)
+    before={binding.binding_id:(await h.calls.snapshot(binding)).model_dump(mode="json") for binding in bindings}
+    inventory=await capture_database_backup_inventory(h.settings)
+    assert inventory.model_call_activity_captured
+    references={(value.binding_id,value.attempt_id):value for value in inventory.model_call_references}
+    assert set(references)=={(binding.binding_id,"same-attempt-id") for binding in bindings}
+    original=references[h.binding.binding_id,"same-attempt-id"]
+    assert original.phase==phase and original.owner_task_id==h.owner.id
+    assert references[sample.second.binding_id,"same-attempt-id"].phase=="ready"
+    assert before=={binding.binding_id:(await h.calls.snapshot(binding)).model_dump(mode="json") for binding in bindings}
+    serialized=json.dumps([value.model_dump(mode="json") for value in references.values()])
+    assert all(name not in serialized for name in ("request_sha256","observer_token","usage","response_observations","request_payload"))
+    observed=[record for record in caplog.records if record.message=="framework_model_call_inventory_observed"]
+    assert len(observed)==1 and observed[0].result_count==2 and observed[0].schema_reason=="captured"
+
+
+@pytest.mark.asyncio
 async def test_database_inventory_captures_resource_and_runner_retention_facts(inventory_harness, tmp_path):
     from src.application.compatibility.runner_journal import RunnerJournal
     from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
@@ -619,6 +649,8 @@ async def test_independent_inventory_cli_publishes_private_facts_without_provide
     assert counts['session_count'] == 2 and counts['binding_count'] == 3
     assert counts['checkpoint_scope_count'] == 5 and counts['unbound_scope_count'] == 2
     assert counts['inventory_sha256'] == hashlib.sha256(output.read_bytes()).hexdigest()
+    assert counts["inventory_schema_version"]==3
+    assert counts["model_call_activity_captured"] and counts["model_call_reference_count"]==2
     facts = FrameworkDatabaseBackupInventory.model_validate_json(output.read_bytes())
     assert len(facts.model_evidence_objects) == 2 and len(facts.tool_artifact_references) == 2
     assert b'rustfs://' not in result.stdout + result.stderr

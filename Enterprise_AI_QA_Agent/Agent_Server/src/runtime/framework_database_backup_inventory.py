@@ -486,6 +486,20 @@ class FrameworkTaskRetentionReference(BaseModel):
     updated_at: datetime
 
 
+class FrameworkModelCallRetentionReference(BaseModel):
+    """Original model attempt state without requests, tokens or response bodies."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    binding_id: str = Field(min_length=1)
+    attempt_id: str = Field(min_length=1)
+    owner_task_id: str = Field(min_length=1)
+    phase: Literal["ready", "invoking", "completed", "unknown"]
+    created_at: datetime
+    started_at: datetime | None = None
+    settled_at: datetime | None = None
+
+
 class FrameworkApprovalRetentionReference(BaseModel):
     """Non-secret approval/journal facts needed to retain pending decisions."""
 
@@ -576,7 +590,7 @@ class FrameworkMemoryRetentionReference(BaseModel):
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3, 4] = 1
     source_database: str
     checkpoint_schema: str
     observed_at: datetime
@@ -604,6 +618,9 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     task_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
     task_references: tuple[FrameworkTaskRetentionReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
+    model_call_activity_captured: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    model_call_references: tuple[FrameworkModelCallRetentionReference, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     approval_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
     approval_references: tuple[FrameworkApprovalRetentionReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
@@ -625,10 +642,21 @@ class FrameworkDatabaseBackupInventory(BaseModel):
 
     @model_validator(mode="after")
     def validate_snapshot_provenance(self):
-        if self.schema_version == 2 and self.postgres_snapshot_id is None:
-            raise ValueError("Inventory v2 requires its PostgreSQL exported snapshot identity")
-        if self.schema_version == 1 and self.postgres_snapshot_id is not None:
-            raise ValueError("Inventory v1 has no exported snapshot provenance contract")
+        model_fields = self.model_call_activity_captured, self.model_call_references
+        if self.schema_version >= 3:
+            if any(value is None for value in model_fields):
+                raise ValueError("Inventory requires explicit model-call activity capture and references")
+            identities=[(value.binding_id,value.attempt_id) for value in self.model_call_references]
+            if len(identities)!=len(set(identities)):
+                raise ValueError("Inventory contains duplicate model-call identities")
+            if not self.model_call_activity_captured and self.model_call_references:
+                raise ValueError("Uncaptured model-call activity cannot contain references")
+        elif any(value is not None for value in model_fields):
+            raise ValueError("Older inventory versions have no model-call activity contract")
+        if self.schema_version in {2,4} and self.postgres_snapshot_id is None:
+            raise ValueError("Inventory requires its PostgreSQL exported snapshot identity")
+        if self.schema_version in {1,3} and self.postgres_snapshot_id is not None:
+            raise ValueError("Inventory observation has no exported snapshot provenance contract")
         return self
 
 
@@ -814,6 +842,18 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
             model_binding_ids.update(str(row["binding_id"]) for row in cur.fetchall())
     model_objects = tuple(item for binding_id in sorted(model_binding_ids)
         for item in _model_evidence_objects(cur, settings, binding_id))
+    model_calls=[]
+    if presence["model_call"]:
+        cur.execute(sql.SQL("SELECT binding_id,attempt_id,record->>'binding_id' AS record_binding_id,"
+            "record->'intent'->>'attempt_id' AS record_attempt_id,record->>'owner_task_id' AS owner_task_id,"
+            "record->>'phase' AS phase,record->>'created_at' AS created_at,"
+            "record->>'started_at' AS started_at,record->>'settled_at' AS settled_at "
+            "FROM {} ORDER BY binding_id,attempt_id").format(sql.Identifier(tables["model_call"])))
+        for row in cur.fetchall():
+            if (row["binding_id"],row["attempt_id"])!=(row["record_binding_id"],row["record_attempt_id"]):
+                raise BackupClosureError("Model retention reference differs from its original ledger identity")
+            model_calls.append(FrameworkModelCallRetentionReference(**{
+                field:row[field] for field in FrameworkModelCallRetentionReference.model_fields}))
     artifacts, artifact_sessions = [], {}
     local_files = {}
 
@@ -1020,12 +1060,13 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
             or namespace.startswith(binding.checkpoint_namespace + "|"))
         inventory_scopes.append(FrameworkCheckpointInventory(thread_id=thread,
             checkpoint_namespace=namespace, binding_id=binding.binding_id if associated else None, **values))
-    inventory = FrameworkDatabaseBackupInventory(source_database=point["database"], checkpoint_schema=schema,
+    inventory = FrameworkDatabaseBackupInventory(schema_version=3,source_database=point["database"], checkpoint_schema=schema,
         observed_at=point["observed_at"], database_snapshot=point["snapshot"], source_tables=tables,
         table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
         artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
         model_evidence_objects=model_objects, tool_artifact_references=tuple(artifacts),
         task_activity_captured=_task_activity_captured(presence), task_references=tuple(task_references),
+        model_call_activity_captured=presence["model_call"],model_call_references=tuple(model_calls),
         approval_activity_captured=_approval_activity_captured(presence),
         approval_references=tuple(approval_references),
         resource_cleanup_activity_captured=_resource_activity_captured(presence, "resource_cleanup"),
@@ -1051,6 +1092,9 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         "runner_artifact_references": capture_runner_artifact_references(
             state_paths=runner_state_paths, journal_paths=runner_journal_paths, local_roots=runner_local_roots),
     })
+    LOGGER.info("framework_model_call_inventory_observed",extra={
+        "result_count":len(model_calls),"schema_relation":tables["model_call"],
+        "schema_reason":"captured" if presence["model_call"] else "table_unavailable"})
     return inventory
 
 
@@ -1101,7 +1145,7 @@ def _backup_postgres_views(settings, destination, *, dump_command, timeout, sele
         facts = _read_database_backup_inventory(settings, cur, runner_state_paths=runner_state_paths,
             runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
         inventory = FrameworkDatabaseBackupInventory.model_validate(facts.model_copy(update={
-            "schema_version": 2, "postgres_snapshot_id": snapshot_id}))
+            "schema_version": 4, "postgres_snapshot_id": snapshot_id}))
         if selection is not None:
             phase = "closure"
             facts = closure_reader._read_backup_closure(settings, cur, selection)

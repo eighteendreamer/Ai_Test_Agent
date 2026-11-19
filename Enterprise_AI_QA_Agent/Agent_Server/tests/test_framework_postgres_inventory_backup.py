@@ -50,7 +50,8 @@ async def test_inventory_and_dump_use_same_exported_snapshot_despite_mid_capture
         source,tmp_path/'paired.dump',dump_command=postgres_commands[0])
     assert committed and len({item['pid'] for item in observed})==1
     assert all(item['read_only']=='on' for item in observed)
-    assert facts.schema_version==2 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert facts.schema_version==4 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert facts.model_call_activity_captured and len(facts.model_call_references)==2
     assert {item.artifact_id for item in facts.tool_artifact_references}=={'artifact-first','artifact-second'}
     target=source.model_copy(deep=True)
     target.database.postgres_database=backup_databases.target_name
@@ -87,7 +88,8 @@ async def test_paired_dump_cli_publishes_matching_snapshot_metadata(
     assert result.returncode==0,(result.stdout,result.stderr)
     facts=FrameworkDatabaseBackupInventory.model_validate_json(output.read_bytes())
     pg=PostgresBackupReference.model_validate_json(reference.read_bytes())
-    assert facts.schema_version==2 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert facts.schema_version==4 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert facts.model_call_activity_captured and len(facts.model_call_references)==2
     assert pg.archive_sha256==hashlib.sha256(archive.read_bytes()).hexdigest()
     assert json.loads(result.stdout)['inventory_sha256']==hashlib.sha256(output.read_bytes()).hexdigest()
     assert b'rustfs://' not in result.stdout+result.stderr
@@ -101,7 +103,8 @@ async def test_failed_snapshot_inventory_reader_never_runs_or_publishes_dump(
     from src.runtime import framework_postgres_backup as postgres
 
     failure=RuntimeError('controlled-read-failure')
-    def reject(*args):
+    def reject(*args,**options):
+        assert options=={"runner_state_paths":(),"runner_journal_paths":(),"runner_local_roots":()}
         raise failure
     monkeypatch.setattr(inventory,'_read_database_backup_inventory',reject)
     monkeypatch.setattr(postgres,'_run',lambda *args,**kwargs:pytest.fail('Failed reader must precede pg_dump'))
@@ -133,8 +136,8 @@ async def test_closure_inventory_and_dump_share_snapshot_across_mid_reader_commi
         cur.execute("SELECT pg_backend_pid() AS pid,current_setting('transaction_read_only') AS read_only")
         observations.append(dict(cur.fetchone()))
 
-    def commit_between_readers(settings,cur):
-        facts=read_inventory(settings,cur)
+    def commit_between_readers(settings,cur,**options):
+        facts=read_inventory(settings,cur,**options)
         observe(cur)
         with postgres_connect(settings) as conn,conn.cursor() as writer:
             writer.execute(sql.SQL("INSERT INTO {} VALUES ('between-readers',%s,'inline://new','inline_text','new')")
@@ -151,7 +154,8 @@ async def test_closure_inventory_and_dump_share_snapshot_across_mid_reader_commi
         source=source,checkpoint_config=sample.root,dump_command=postgres_commands[0])
     assert len(observations)==2 and len({row['pid'] for row in observations})==1
     assert all(row['read_only']=='on' for row in observations)
-    assert closure.schema_version==5 and facts.schema_version==2
+    assert closure.schema_version==5 and facts.schema_version==4
+    assert facts.model_call_activity_captured and len(facts.model_call_references)==2
     assert closure.postgres_snapshot_id==facts.postgres_snapshot_id==pg.snapshot_id
     assert closure.application_identities['tool_artifact']==('artifact-first',)
     assert {row.artifact_id for row in facts.tool_artifact_references}=={'artifact-first','artifact-second'}

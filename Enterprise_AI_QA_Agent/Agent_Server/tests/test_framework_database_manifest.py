@@ -90,6 +90,81 @@ async def test_retention_audit_reports_complete_database_inventory_closure(tmp_p
 
 
 @pytest.mark.asyncio
+async def test_retention_audit_preserves_each_unfinished_model_attempt_without_dropping_same_ids(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+    from src.runtime.framework_database_backup_inventory import FrameworkModelCallRetentionReference
+
+    _,original=await manifest_files(tmp_path)
+    now=datetime.now(timezone.utc)
+    calls=tuple(FrameworkModelCallRetentionReference(binding_id=binding,attempt_id="same-attempt",
+        owner_task_id="original-task",phase=phase,created_at=now,started_at=None,settled_at=None)
+        for binding,phase in (("ready-binding","ready"),("sending-binding","invoking"),
+            ("unknown-binding","unknown"),("finished-binding","completed")))
+    facts=original.database_inventory.model_copy(update={"schema_version":3,
+        "model_call_activity_captured":True,"model_call_references":calls})
+    inventory_path=tmp_path/"model-retention-inventory.json"
+    inventory_sha=write_database_backup_inventory(inventory_path,facts)
+    manifest=FrameworkBackupManifest.model_validate({**original.model_dump(mode="json"),
+        "database_inventory":facts.model_dump(mode="json"),"database_inventory_file":inventory_path.name,
+        "database_inventory_sha256":inventory_sha})
+    path=tmp_path/"model-retention-manifest.json"
+    write_backup_manifest(path,manifest)
+    before=path.read_bytes()
+    report=audit_backup_retention(path)
+    assert report.status=="complete" and report.model_call_activity_captured
+    assert report.model_call_reference_count==4
+    assert {(value.binding_id,value.attempt_id,value.phase) for value in report.preservation_model_calls}=={
+        ("ready-binding","same-attempt","ready"),("sending-binding","same-attempt","invoking"),
+        ("unknown-binding","same-attempt","unknown")}
+    assert path.read_bytes()==before
+    result=subprocess.run([sys.executable,"-m","src.cli.framework_backup_retention_audit",
+        "--manifest",str(path)],capture_output=True,cwd=Path(__file__).resolve().parents[1],timeout=60)
+    assert result.returncode==0,(result.stdout,result.stderr)
+    assert json.loads(result.stdout)==report.model_dump(mode="json")
+
+
+@pytest.mark.asyncio
+async def test_model_call_inventory_reader_keeps_legacy_bytes_and_requires_explicit_new_capture(tmp_path):
+    from pydantic import ValidationError
+    _,original=await manifest_files(tmp_path)
+    legacy=original.database_inventory.model_dump(mode="json")
+    assert "model_call_activity_captured" not in legacy and "model_call_references" not in legacy
+    assert FrameworkDatabaseBackupInventory.model_validate(legacy).model_dump(mode="json")==legacy
+    for version in (3,4):
+        with pytest.raises(ValidationError,match="model-call activity"):
+            FrameworkDatabaseBackupInventory.model_validate({**legacy,"schema_version":version})
+    current={**legacy,"schema_version":3,"model_call_activity_captured":False,"model_call_references":[]}
+    assert FrameworkDatabaseBackupInventory.model_validate(current).model_dump(mode="json")==current
+    with pytest.raises(ValidationError,match="Older inventory"):
+        FrameworkDatabaseBackupInventory.model_validate({**current,"schema_version":1})
+
+
+@pytest.mark.asyncio
+async def test_uncaptured_model_table_is_incomplete_in_current_audit_but_legacy_wire_is_unchanged(tmp_path):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest,write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+
+    path,original=await manifest_files(tmp_path)
+    legacy=audit_backup_retention(path).model_dump(mode="json")
+    assert legacy["schema_version"]==1 and "model_call_activity_captured" not in legacy
+    facts=original.database_inventory.model_copy(update={"schema_version":3,
+        "model_call_activity_captured":False,"model_call_references":()})
+    output=tmp_path/"uncaptured-model-inventory.json"
+    digest=write_database_backup_inventory(output,facts)
+    manifest=FrameworkBackupManifest.model_validate({**original.model_dump(mode="json"),
+        "database_inventory":facts.model_dump(mode="json"),"database_inventory_file":output.name,
+        "database_inventory_sha256":digest})
+    current=tmp_path/"uncaptured-model-manifest.json"
+    write_backup_manifest(current,manifest)
+    report=audit_backup_retention(current)
+    assert report.schema_version==2 and report.status=="incomplete"
+    assert report.model_call_activity_captured is False and report.model_call_reference_count==0
+    assert report.preservation_model_calls==() and report.issues==("model_call_activity_unavailable",)
+    assert audit_backup_retention(path).model_dump(mode="json")==legacy
+
+
+@pytest.mark.asyncio
 async def test_retention_audit_exposes_unrelated_unresolved_delta_parent(tmp_path):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
     from src.runtime.framework_backup_retention_audit import audit_backup_retention
@@ -655,15 +730,18 @@ def test_v1_wire_does_not_gain_database_inventory_fields():
 
 
 @pytest.mark.asyncio
-async def test_manifest_binds_paired_inventory_exported_snapshot_to_native_archive(tmp_path):
+@pytest.mark.parametrize("version",[2,4])
+async def test_manifest_binds_paired_inventory_exported_snapshot_to_native_archive(tmp_path,version):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest
 
     _,manifest=await manifest_files(tmp_path)
     payload=manifest.model_dump(mode='json')
-    payload['database_inventory'].update(schema_version=2,postgres_snapshot_id=manifest.postgres.snapshot_id)
+    payload['database_inventory'].update(schema_version=version,postgres_snapshot_id=manifest.postgres.snapshot_id)
+    if version==4:
+        payload['database_inventory'].update(model_call_activity_captured=True,model_call_references=[])
     facts=FrameworkDatabaseBackupInventory.model_validate(payload['database_inventory'])
     payload['database_inventory_sha256']=hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()
-    assert FrameworkBackupManifest.model_validate(payload).database_inventory.schema_version==2
+    assert FrameworkBackupManifest.model_validate(payload).database_inventory.schema_version==version
     payload['postgres']['snapshot_id']='another-exported-snapshot'
     with pytest.raises(ValueError,match='exported snapshot differs'):
         FrameworkBackupManifest.model_validate(payload)

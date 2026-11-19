@@ -110,7 +110,8 @@ async def test_v2_cli_restores_database_inventory_objects_and_all_checkpoint_sco
         mysql_before=await asyncio.to_thread(mysql_table_hashes,mysql_source,tables)
         pg,facts,closure=await asyncio.to_thread(backup_postgres_recovery_point,source,tmp_path/'postgres.dump',
             source=producer,checkpoint_config=sample.root,dump_command=postgres_commands[0])
-        assert closure.schema_version==5 and facts.schema_version==2
+        assert closure.schema_version==5 and facts.schema_version==4
+        assert facts.model_call_activity_captured and len(facts.model_call_references)==2
         assert closure.postgres_snapshot_id==facts.postgres_snapshot_id==pg.snapshot_id
         inventory_sha=write_database_backup_inventory(tmp_path/'database-inventory.json',facts)
         closure_sha=write_backup_closure(tmp_path/'closure.json',closure)
@@ -189,7 +190,7 @@ async def test_v2_cli_restores_database_inventory_objects_and_all_checkpoint_sco
         restored_facts=await capture_database_backup_inventory(target)
         # The actual database name/observation snapshot changes by design; all
         # persisted reference facts and configured source tables must match.
-        assert restored_facts.schema_version==1 and facts.schema_version==2
+        assert restored_facts.schema_version==3 and facts.schema_version==4
         assert restored_facts.postgres_snapshot_id is None and facts.postgres_snapshot_id==pg.snapshot_id
         dynamic={'source_database','observed_at','database_snapshot','schema_version','postgres_snapshot_id'}
         assert restored_facts.model_dump(mode='json',exclude=dynamic)==facts.model_dump(mode='json',exclude=dynamic)

@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.runtime.framework_backup_manifest import verify_backup_manifest
+from src.runtime.framework_database_backup_inventory import FrameworkModelCallRetentionReference
 
 
 class FrameworkBackupRetentionAudit(BaseModel):
@@ -15,7 +16,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1,2] = 1
     manifest_id: str = Field(min_length=1)
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     scope: Literal["selected_closure", "database_inventory"]
@@ -26,6 +27,10 @@ class FrameworkBackupRetentionAudit(BaseModel):
     task_activity_captured: bool = False
     task_reference_count: int = Field(ge=0, strict=True)
     preservation_task_ids: tuple[str, ...] = ()
+    model_call_activity_captured: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    model_call_reference_count: int | None = Field(default=None, ge=0, strict=True, exclude_if=lambda value: value is None)
+    preservation_model_calls: tuple[FrameworkModelCallRetentionReference, ...] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     approval_activity_captured: bool = False
     approval_reference_count: int = Field(ge=0, strict=True)
     preservation_approval_ids: tuple[str, ...] = ()
@@ -54,6 +59,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
         "resource_allocation_activity_unavailable",
         "runner_reconciliation_unavailable",
         "memory_activity_unavailable",
+        "model_call_activity_unavailable",
     ], ...] = ()
 
 
@@ -169,7 +175,16 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
             issue_values.append("memory_activity_unavailable")
         issues = tuple(issue_values)
         scope = "database_inventory"
-    return FrameworkBackupRetentionAudit(
+    model_fields={}
+    if inventory is not None and inventory.schema_version>=3:
+        calls=inventory.model_call_references
+        model_fields={"schema_version":2,"model_call_activity_captured":inventory.model_call_activity_captured,
+            "model_call_reference_count":len(calls),
+            "preservation_model_calls":tuple(sorted((value for value in calls if value.phase!="completed"),
+                key=lambda value:(value.binding_id,value.attempt_id)))}
+        if not inventory.model_call_activity_captured:
+            issues=(*issues,"model_call_activity_unavailable")
+    return FrameworkBackupRetentionAudit(**model_fields,
         manifest_id=manifest.manifest_id,
         manifest_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
         scope=scope,
