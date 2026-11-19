@@ -36,7 +36,7 @@ class DatabaseConfig(BaseModel):
         "api_documents", "mcp_servers", "memory", "security_bugs", "test_cases", "case_imports",
         "case_vectors", "case_plans", "planning_tasks", "document_parse", "document_diff", "document_impact",
         "requirements", "business_applicability", "document_case_gen", "test_suites", "test_runs", "tool_jobs",
-        "case_operations", "case_effect_evidence",
+        "case_operations", "case_effect_evidence", "case_consumption",
     ]] = Field(default_factory=list)
     postgres_schema_check_timeout_ms: int = Field(default=30_000, gt=0)
 

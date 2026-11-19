@@ -23974,3 +23974,7 @@ PG／Redis门、DB2／bigdata-major，命令`python -u -m pytest tests/test_case
 runner核两个completed规划Task／Session及原组pending0后，只删除四个本轮自有UUID Redis键；原六非counter键DUMP摘要保持、全局fencing只正常单调推进且未被清理重置、固定八领域流前后不存在。`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f568-readback.py')"`exit0，同时核main／schema红绿／94消费者、生产首红与新两绿、两清理红测／1专项绿／26回归绿全部JUnit，以及生产原JSON／物理HTTP／原图关闭证明／清理归档；原六方法／action_role／create闭包AST保持、三十五组件可配置，两个测试角色前缀残留0。compileall／pip check／diff检查通过；ruff／mypy未安装／运行；根锁c7b7b958…与原v3草稿8a43e941…保持，§561旧无协议新增HTTP1仍未解决。
 
 本节两个逻辑范围分别提交：先将原H12断开屏障共享至CLI的四个测试文件与本记录提交`【test】等待自有测试库连接退出后再清理`，实际ID以Git为准；该提交时消费schema五文件及其新专项仍为经验证未提交草稿，生产验证明确来自两范围合并工作区，不冒称该单提交已含schema实现。随后再提交消费schema与契约／专项，私有证据／原v3草稿均不暂存，不push／PR。
+
+清理生命周期实际提交`99826dd88ae54862321403aa5e3fa3bfe1b19486`，四测试文件＋本记录。消费关闭接入映射：v4 F／§14.3 → §568原case_end DDL权限失败 → PostgresCaseConsumption唯一initialize／原四列两键、DatabaseConfig三十五组件、env／质量门、新真实LOGIN专项 → **main1红；11目标红→11绿；94消费绿；首生产1红／1绿→新生产2绿；清理1红→1绿和26消费绿，最终组0skip** → 最小元数据结构、原历史关闭证明保持及上述原本地完整链路已验；完整精确新制品受限main／部署Worker／其它schema／MySQL／对象权限、§561旧无协议红色、真实供应商／正式Runner／全部E4/F仍未完成 → 六相关文件精确提交`【feat】支持消费关闭记录的预初始化运行`，实际ID以Git／交付为准。没有表结构迁移、历史记录重写或生产路由开启。
+
+下一步从该新提交归档，以全新f569完整SDK main实际核三十五组件后的下一失败；只依据新stderr推进，不把预期当事实。goal active，完整P0／A/B/C/D/E/F范围不缩小；总体粗估仍 **4–8周有效开发／验收**，外部环境与授权等待另计。

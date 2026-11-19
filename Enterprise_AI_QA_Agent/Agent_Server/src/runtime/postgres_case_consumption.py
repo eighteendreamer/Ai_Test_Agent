@@ -8,6 +8,7 @@ from src.application.runtime.case_action_binding import CONSUMPTION_PROTOCOL, Ca
 from src.application.runtime.case_effect_relations import compile_relations, definition_selection
 from src.application.test_runs.agent_case_assessment import AgentCaseAssessmentService, SETTLED_EVIDENCE_STATUSES
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.postgres_identifiers import derived_tool_table
 from src.runtime.postgres_tool_job_store import _job_from_row
 from src.schemas.scene_receipt import consumption_closure_type
@@ -37,7 +38,11 @@ class PostgresCaseConsumption:
                     run_item_id UUID PRIMARY KEY REFERENCES {self._admission._runs._item_table}(id),
                     closure_job_id TEXT UNIQUE NOT NULL REFERENCES {self._admission._table}(id),
                     record JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "case_consumption",
+            (PostgresSchemaRelation(self.table, ("run_item_id", "closure_job_id", "record", "created_at"),
+                unique_keys=(("run_item_id",), ("closure_job_id",))),), create,
+        )
 
     @staticmethod
     def action_finished(job):

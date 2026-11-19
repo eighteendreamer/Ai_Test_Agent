@@ -1053,3 +1053,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §567以`case_effect_evidence`接原PostgresCaseEffectEvidence唯一initialize，原三列／origin_job_id唯一键沿共享只读核验；原建表闭包、capture_returned_evidence／capture同事务入口、原哈希／观察／来源与读取规则保持。`tests/test_case_effect_schema_lifecycle.py`沿真实受限LOGIN、原Job／operation／effect四关系，复用原captured_job fixture（真实Job返回及既有测试的显式effect声明，先确认除声明外所有原字段保持），验证完整证据hash／对象／原Job／派发回执及物理事实保留、运行捕获／重复来源拒绝、调用方事务回滚；缺表／三列／主键只读拒绝。此专项不请求旧URL／handler／模型，不改历史协议或把fixture声明冒称真实业务新发送。
 
 沿PG／Redis门运行`python -u -m pytest tests/test_case_effect_schema_lifecycle.py -q -rs --tb=short`，扩大原effect v1／v2、完整来源／cleanup覆盖／消费阶段与共享schema／权限／lifespan，显式开启原live门和全部必填证据目录，原生产cleanup-coverage节点另验。原消费关闭表等后续schema、§561旧无协议红色、完整受限main／部署Worker／正式Runner／真实供应商出口继续保留，不以结构核验替代业务验收。
+
+§568以`case_consumption`接原PostgresCaseConsumption唯一initialize，原四列／run_item_id及closure_job_id唯一键沿共享只读核验；原create闭包、read／prepare／candidate／save和action_finished规则保持。`tests/test_case_consumption_schema_lifecycle.py`读取真实p0-startup-order-consumption-phase/passed关闭记录和八原Job，沿真实Job store／原admission reader和受限LOGIN验证完整关闭hash／三普通Job引用及四关系物理事实保持、原save／重复拒绝／无新记录不写／调用方回滚，缺表／四列／两键只读拒绝。只有run_item外键父表是最小metadata fixture，不执行run claim或重新计算候选，不把该专项当实际消费关闭／正式运行验收。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_case_consumption_schema_lifecycle.py -q -rs --tb=short`，扩大原内部／外部消费者、原图／API／审批／unknown／事务回滚、效果关系与共享schema／权限／lifespan，显式全部live门和独立必填证据根；必要完整生产应用消费另验，未运行的分支和§561旧无协议红色／完整受限main／部署Worker及全部外部出口仍保留。
