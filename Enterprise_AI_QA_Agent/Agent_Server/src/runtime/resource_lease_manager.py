@@ -427,7 +427,11 @@ class RedisResourceLeaseManager:
 
     async def list_active(self, *, project_id: str | None = None) -> list[dict[str, Any]]:
         active: list[dict[str, Any]] = []
-        async for key in self._client.scan_iter(match=self._key("lease:*"), count=100):
+        # Original recovery metadata retains live and cleanup-pending owners,
+        # including old reapers' removed expiry-index members. The lease key
+        # and TTL remain the source of live payloads; reads never repair state.
+        keys = await self._client.hgetall(self._key("lease:metadata"))
+        for key in keys:
             key_text = key.decode() if isinstance(key, bytes) else str(key)
             if key_text in {self._key("lease:registry"), self._key("lease:metadata")}:
                 continue
@@ -441,6 +445,7 @@ class RedisResourceLeaseManager:
             payload["ttl_ms"] = await self._client.pttl(key)
             active.append(payload)
         active.sort(key=lambda item: (str(item.get("resource_type")), str(item.get("resource_id"))))
+        LOGGER.debug("resource_active_leases_observed", extra={"result_count": len(active)})
         return active
 
     async def usage_snapshot(self) -> dict[str, int]:
