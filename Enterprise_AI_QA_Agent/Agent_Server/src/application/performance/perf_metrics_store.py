@@ -14,6 +14,7 @@ from uuid import UUID
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation,initialize_postgres_component
 from src.modes.performance_testing_mode.plan_state import PerfMetrics, PerfRun
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,12 @@ class PerfMetricsStore:
         if self._initialized:
             return True
         try:
-            await asyncio.to_thread(self._initialize_sync)
+            await asyncio.to_thread(initialize_postgres_component,self._settings,"performance_metrics",(
+                PostgresSchemaRelation(self._table,(
+                    "run_id","plan_id","project_id","engine","backend","status","run_intent","target_url",
+                    "metrics_json","verdict","started_at","completed_at","created_at","source_kind","source_json"),
+                    conflict_keys=(("run_id",),)),
+            ),self._initialize_sync)
             self._initialized = True
             return True
         except Exception as e:

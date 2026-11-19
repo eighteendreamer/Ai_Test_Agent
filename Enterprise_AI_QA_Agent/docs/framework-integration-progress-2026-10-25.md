@@ -24688,3 +24688,31 @@ f597-native-final实际 **2 passed／13.56秒，0skip／failure／error**，原�
 沿已有安全诊断QA_FRAMEWORK_WORKER_DIAGNOSTICS=1、原五live门／DB2／既有服务，`python -u -m pytest tests/test_framework_task_control.py::test_http_interrupt_revokes_owner_before_worker_poll_and_blocks_late_writes tests/test_runtime_binding_persistence.py::test_claimed_framework_task_captures_monotonic_owner_identity tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit] -q -rs --tb=short --basetemp=.codex-logs/f599-baseline -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f599-baseline.xml`实际 **4 passed／54.61秒，0skip／failure／error／deselect／warning**。两个中断started参数、零秒换owner单项和原denied/after_applied/reconcile_after_commit真实spawn强杀／replacement均按原参数执行，保留3秒资源租约、原20/45秒门与等待、native收据／无重复效果／旧owner拒绝等全部断言，无生产修改。
 
 该复验在当前Agent环境／官方框架／真实PG和Redis／独立spawn下未复现上述前两类历史失败，只证明这四项当前运行通过，不宣称自然失租首因已修复；模型／工具仍原测试替身，不是实际供应商或正式领域Runner。第三类固定b664/d3旧归档异常本节未重新运行，不能把当前源码新诊断当成旧制品已有能力。没有循环重跑同方法、放宽租约、关闭用户应用、修补生产或人为注入一个不同的故障冒充根因。完整goal继续active，下一步沿明确可实施出口推进全存储同时最小权限与跨环境／未知效果，历史首因保留待真实现场证据。
+
+## 600. v4 F／§14.3：非空独立SDK链同时使用PG／MySQL与受限S3身份（2026-11-20，未提交）
+
+§599实际提交`7548e3769`，上一轮§598已有精确维护制品全链代码／验收进展，不是仅文档。Git仅原v3草稿与私有原件未提交。先读原test_preinitialized_full_runtime的39组件／三empty entry／精确角色grant与撤权、mysql物理TABLE_ID与PG OID原件，原test_rustfs_installed_sdk完整六业务进程／21对象、scoped_storage的原policy及run_main完整装配调用链。原两数据库受限入口与S3非空链分别成立，但组合非空运行尚无证据，不能相加冒称全存储同时最小权限。
+
+参考位置→问题→采用：原preinitialized完整test已经包授权及退出清理→无需复制角色SQL或新权限框架→仅增加可选runtime_factory／runtime_exercise测试接缝，原全部三空入口／OID／全行／grant断言先通过，在同一权限上下文未退出时执行回调；原scoped_storage与ReleaseProcesses→避免Agent环境或root对象凭据代跑→两套全新固定锁安装后，在精确HEAD7548e3769恢复制品和独立consumer中跑原run_sdk_main批准／native messages／SDK性能Runner／历史及两终态重放，原预算首次冻结900秒。
+
+新test_restricted_installed_sdk.py在原同一隔离PG库／五自有MySQL表内预初始化后使用原DML角色与表级授权，checkpoint无DELETE／TRUNCATE或DDL；S3仅原framework-models／本UUID session-turn性能工件路径。原root维护身份仅用于前置初始化、只读验权／物理身份观察及最终撤权；业务API和六CLI全部使用runtime身份。PG结构OID／列／checkpoint migration保留，MySQL物理TABLE_ID／结构／非model原行保留，model表允许原正式模型配置写入；逐份模型／wire／Runner对象bytes及SHA和前缀外写403必验。原fixture／角色／S3撤权和清理沿原链，不输出凭据／配置正文。
+
+本节是明确独立子步：Redis仍原fixture身份，后续Redis ACL与跨主机／其它模式仍保留，不把PG/MySQL/S3组合成功扩大为全存储权限或生产全局切换。现有产品机制扩大真实验收不人为回退制造红灯；实际失败先保存样本查因，不把缺权限直接改成root／新增广泛grant。范围限两个测试（一个新文件）、质量门和本记录；无生产src／依赖／路由改动。整体goal active、完整v4范围及4–8周有效开发／验收粗估保持。
+
+f600-source-sha256.json冻结两测试，compileall通过；原五live门／DB2／本地RustFS／bigdata-major，RUN_OFFLINE_RELEASE_INSTALL=1和原wheelhouse，新`python -u -m pytest tests/test_restricted_installed_sdk.py -q -rs --tb=short --basetemp=.codex-logs/f600-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f600-target.xml`实际 **1 failed／782.90秒（13分02秒），0skip／error**。两套原锁安装／pip check、原三受限空入口、SDK完整审批与native结果／终态重投先通过，在原history action断言未返回saved处失败，未生成sdk-main-result，不把未执行的组合最终结构核验／全部对象SHA计绿。
+
+实际API日志performance_metrics_initialize_failed／ProgrammingError及report_ai_history_index_unconfirmed。沿ReportService.index_ai_stream_history→PerfMetricsStore.save_ai_stream_report→initialize／_initialize_sync查证：性能历史store是现有延迟初始化者，仍无条件CREATE TABLE／ALTER TABLE／CREATE INDEX，没有接原预初始化生命周期；空入口不触发该写者，所以原39组件空队列绿色不足以证明非空历史可写。运行DML角色不能执行该维护DDL，此处按原bool契约返回False／可重试未确认，未伪称索引成功。根因是遗漏一个store的维护／运行职责边界，不新增广泛grant／所有权或吞ProgrammingError。
+
+开始最小根因修复前先读共享initialize_postgres_component、PostgresToolJobStore及原schema生命周期真实LOGIN测试和原性能历史写者／HTTP基线消费。新增test_performance_metrics_schema_lifecycle.py复用已有受限checkpoint login与自有PG库，原维护initializer先建自有性能表，运行只有SELECT／INSERT／UPDATE；准备原HTTP历史／baseline、结构OID与索引／全行对照、缺表／项目与source列／缺immediate conflict key／deferrable反例、等价唯一键和显式配置解析。先运行f600-metrics-red，不提前修改生产源码；测试不伪造真实供应商或把非空组合失败改为绿色。原组合测试草稿保留，后续需确切修复制品再复验。
+
+首f600-metrics-red实际 **9 failed／28.85秒，0skip／error**，八项真实LOGIN均到目标initialize无只读生命周期，配置例先缺必需redis_url未到目标。只补本地不连接URL，新f600-metrics-valid-red实际 **9 failed／27.27秒，0skip／error**，配置准确拒绝尚未知performance_metrics literal；八项分别正常／等价键无法ready或缺共享明确结构错误日志，不将这些反例说成目标业务效果已执行。
+
+最小产品修改只在PerfMetricsStore.initialize原同一to_thread位置调用initialize_postgres_component，声明原15列及run_id即时conflict key，原_initialize_sync维护SQL、所有写者／读者／bool结果／history未确认出口保持；配置Literal增加performance_metrics，env说明先维护。新f600-metrics-target实际 **9 passed／28.25秒，0skip／failure／error**，证明DML角色正常历史与baseline／运行新增记录、原结构／历史保持、缺准备明确false且不修补／等价合法键不误拒。
+
+原五live门／DB2／本地RustFS／bigdata-major另RUN_LIVE_PLAN_RUN_CREATION=1，十一文件f600-metrics-consumers正运行原HTTP scope／SDK source／报告consumer与四协议实际history及metrics、共享schema／日志／lifespan；必需门显式补齐，不沿用历史绿色，不提前计完整组通过。将先提交已验证的性能存储根因修复与专项（不混入组合验收草稿），随后以该确切commit重新归档，在原profile增加维护初始化和第40组件，重新完整非空组合；首782.90秒失败持续保留，整体目标不收缩。
+
+十一文件完整消费者已终态，实际 **91 passed／289.48秒（4分49秒），0skip／failure／error／deselect／warning**。实际命令为`python -u -m pytest tests/test_performance_metrics_schema_lifecycle.py tests/test_performance_project_scope.py tests/test_ai_stream_history.py tests/test_ai_stream_history_consumer.py tests/test_report_history_action.py tests/test_ai_stream_history_live.py tests/test_ai_stream_history_consumer_live.py tests/test_ai_stream_metrics_live.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f600-metrics-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f600-metrics-consumers.xml`，沿本节全部门及既有服务。四协议history／metrics本地HTTP及真实PG写入、原项目隔离／重复索引／回执丢失、共享readiness／日志／lifespan均执行；本节专项是真实受限LOGIN，原其它消费者依各自原替身／本地服务范围，不称真实供应商。
+
+私有f600-metrics-readback.json核首完整组合1红、首次专项9红、有效专项9红、目标9绿、消费者91绿五份JUnit及两产品文件／新专项的冻结SHA；保留原失败／日志／全行原件，并明确combined_runtime_retest_pending=true。compileall／pip check／diff check通过，ruff／mypy未安装、未运行，不安装额外工具依赖。原v3草稿SHA保持，原锁未变。此时组合测试接缝与新组合测试仍是未提交且未通过草稿，不计本次修复提交的独立制品验收。
+
+映射：v4 F／§14.3运行与维护权限分离 → §600 → PerfMetricsStore原initialize接共享生命周期／显式配置／env、真实LOGIN新专项／质量门／本记录 → 原非空组合1红定位延迟DDL，专项有效9红→9绿、十一消费者91绿0skip → 性能历史受限运行根因修复已验证；确切修复制品的完整PG40／MySQL／S3非空SDK组合仍待全程复验，Redis ACL、跨主机、真实供应商、自然失租首因与其它完整v4出口继续保留 → 仅六相关文件提交`【feat】支持性能历史存储的预初始化运行`，实际ID以Git与后续追加为准，不含组合草稿／原v3／私有原件，不push／PR。整体goal active，下一步马上扩大原维护profile并用本提交重新构建两套独立制品复验；总体仍粗估 **4–8周有效开发与验收**，外部等待另计。
