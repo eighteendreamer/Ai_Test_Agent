@@ -24780,3 +24780,21 @@ f602-source-sha256.json已冻结最终专项与§601两个helper／专项源码�
 私有`python .codex-logs/f602-readback.py`最终exit0核f602整项1绿及同一共用源码f601消费者34绿、三最终源码SHA、两套安装／版本、六精确来源／正式原结果、typed PG原件、逐行15＋1配置／原冻结策略、21对象和撤权清理、锁／v3草稿SHA保持。首执行私有脚本未加server root到sys.path而ModuleNotFoundError；只给私有读回入口显式绝对父目录，未改测试／产品源，最终通过。compileall／pip check／diff check通过，ruff／mypy缺失未运行。§600四次完整失败与所有小步红灯原件保持，未覆盖或改记通过。
 
 映射：v4 F／§14.3 → §602（接续§600失败、§601逐行契约）→ 原同一权限helper和完整SDK链的独立组合专项、质量门／本记录 → 两套全新原锁环境＋精确18123559c非空整项1绿0skip，已验证helper及消费方34绿与源码一致 → PG／MySQL受限DML、受限S3临时身份在同一非空独立SDK执行中通过，审批／完整native终态／Runner／历史／原件和撤权均验；只代表本loopback transport／批准路径，非全存储最小权限、跨主机或生产全局切换。仅三相关文件提交`【test】验证受限数据库与对象身份的独立SDK执行`，实际ID以Git／交付为准，不含v3草稿或私有原件、不push／PR。整体goal active，下一步继续Redis ACL实际命令与键空间契约、跨环境与其余完整v4出口，不把本子步当系统完成；整体粗估仍 **4–8周有效开发与验收**，外部等待另计。
+
+## 603. v4 F／§14.3：Redis原运行命令与键空间的受限身份验证（2026-11-20，未提交）
+
+§602实际提交60b2565f3，前轮为实际进展；当前Git只有原v3草稿／私有原件，暂存空。先读v4§14.3、§602范围、原RedisTaskQueue与Lua、RedisResourceLeaseManager与Lua、HotMemory／Export store、main与原isolated_runtime、固定redis-py ACL源码及本机只读INFO。实际服务Redis8.8.0、redis-py8.1.0，不升级依赖或启动服务。原授权支持同一loopback服务上创建／清理自有临时身份，禁止修改default或其它用户；不将DB2当ACL隔离，也不称共享qa租约前缀是租户隔离。
+
+参考位置→问题→采用：原各store/Lua的具体命令→不能用+@all冒称运行／维护分离→新测试helper只创建UUID用户名、单独随机密码与显式命令／键模式，原Redis URL认证入口直接消费，调用原WHOAMI证明身份；固定redis-py8.1.0 acl_setuser/getuser/deluser/dryrun→避免猜API／执行危险负例→管理命令仅admin DRYRUN核拒，原default ACL前后相等、自有用户删除后新连接必须认证失败。无产品src／依赖／生产账户变化。新测试先只具备必要连接命令，原四类业务操作应因缺白名单报真实NOPERM，再按已读原调用链补应用命令；这是新部署profile TDD，不人为回退产品代码或将配置缺失说成产品缺陷。
+
+测试键全部UUID专属：独立stream／resource prefix、原session／turn／export固定键模式，finally只扫描和删除这些已核前缀；管理客户端只用于自有账号配置与清理／只读事实。原队列发布／归属触碰／transfer／reclaim／quarantine／retention、资源Lua/fence、热记忆原子compaction及turn、压缩导出各一项，另越界GET／PUT／Lua、管理读取及KEYS拒绝。密码不落日志／策略原件，撤权证据只记布尔；下一步先这五项真实Redis，再决定接入独立全链。其它完整v4出口和4–8周有效开发／验收粗估保持，goal active。
+
+首f603-red实际 **5 failed／0.92秒，0skip／error**，均尚未到目标业务：新helper误假设ACL DRYRUN拒绝会抛ResponseError。读固定8.1.0返回标注bytes|str并用额外自有UUID账号只运行DRYRUN查证，实际四项均返回“User … has no permissions …”字符串，自有probe账号finally删除；无危险命令执行。仅改为精确比较原拒绝字符串，不加同时容纳多版本的fallback；原五账号亦均已删除／新认证拒绝。该首红只计装配失败，不冒称四业务缺权限已复现。
+
+修正装配后f603-valid-red实际 **4 failed／1 passed／1.29秒，0skip／error**，原四业务分别真实NOPERM于xgroup|create、hset、redis-py实际发出的incrby、hsetnx；越界／管理负例通过。查原Lua／store与固定redis-py实际命令后一次加入显式37项应用命令（含Lua内部命令及stream子命令），连接五项另列；无+@all、+@write等宽类别、无SCAN／KEYS或管理权限。保留真实首红，不能将所有权限只因公开方法名incr而误配为只允许INCR。
+
+新f603-target实际 **5 passed／1.06秒，0skip／failure／error**。冻结两文件SHA后，原五门／DB2／既有服务，完整命令`python -u -m pytest tests/test_redis_scoped_runtime.py tests/test_redis_task_queue.py tests/test_redis_task_retry.py tests/test_redis_task_worker.py tests/test_resource_lease_manager.py tests/test_redis_hot_memory_store.py tests/test_live_hot_memory_store.py tests/test_settings_data_export.py tests/test_live_redis_task_delivery.py -q -rs --tb=short --basetemp=.codex-logs/f603-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f603-consumers.xml`实际 **91 passed／8.53秒，0skip／failure／error／deselect，1 warning**。warning为现有Starlette TestClient引用anyio.abc.BlockingPortal的DeprecationWarning，未过滤／升级依赖；没有将其误记零warning。原消费者按其真实Redis／PG和单元替身范围，不能全部说成受限身份或独立进程。
+
+私有f603-readback.json核四份红绿JUnit／最终两源码SHA、五份实际策略42条命令／四管理DRYRUN拒绝及五用户删除／新认证撤销／原账号ACL相等、锁与原v3草稿SHA保持；compileall／pip check／diff check实际通过，ruff／mypy缺失未运行。新测试finally仅清UUID键，无flush、其它用户修改或共享资源prefix清理。旧自然失租首因未在本节复现，不宣称此ACLprofile修复失租。
+
+映射：v4 F／§14.3 → §603 → 原ACL测试helper与五个真实原store/Lua测试／质量门／本记录 → 装配5红（DRYRUN实际字符串）→有效4红1绿→目标5绿→九消费者91绿／1既有warning → 原stream／lease／hot memory／export的明确命令和UUID键ACL可运行且越界／管理拒绝、撤权已验；仍非main／独立制品或全部存储同时受限、SCAN管理观察和共享qa租约部署范围未验。仅四相关文件提交`【test】验证Redis运行白名单与临时身份撤权`，实际ID以Git／后续追加为准，不含原v3／私有证据、不push／PR。整体goal active，下一步复用原完整受限SDK链逐层接入这个显式账号；其它v4出口与4–8周有效开发／验收粗估保持。
