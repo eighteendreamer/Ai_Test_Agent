@@ -9,6 +9,7 @@ import re
 from uuid import uuid4
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.recording import RecordingReplayClaim, RecordingReplayCommand, RecordingReplayRecord
@@ -28,7 +29,15 @@ class PostgresRecordingReplayStore:
         self.lease_seconds = 30.0
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "recording_replay",
+            (PostgresSchemaRelation(self._table, (
+                "id", "recording_id", "project_id", "request_id", "request_hash", "status", "created_at",
+                "finished_at", "report", "error", "checkpoint", "attempt_no", "attempt_id", "worker_id",
+                "lease_token", "lease_expires_at", "started_at", "updated_at",
+            ), unique_keys=(("id",),), conflict_keys=(("recording_id", "request_id"),)),),
+            self._initialize,
+        )
 
     def _initialize(self) -> None:
         with postgres_connect(self._settings) as connection, connection.cursor() as cursor:

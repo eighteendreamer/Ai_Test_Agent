@@ -1067,3 +1067,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §570以`recordings`接原PostgresRecordingStore唯一initialize，原会话16列／id即时键与事件7列／id唯一键、(recording_id,seq)即时键沿共享只读核验，原CREATE／ALTER和其它业务方法保持。`tests/test_recording_schema_lifecycle.py`原样导入真实八事件和completed快照，核物理事实／原payload／终态拒写不变；另建fixture验证并发批幂等、完成后不重开、原作用域内unbound启动恢复、discard保留流水及原业务delete仅影响指定fixture。过期是对三条自有新记录的显式故障注入，不称自然失租首因已验；不请求历史URL／截图，不执行浏览器录制。
 
 沿原PG／Redis门运行`python -u -m pytest tests/test_recording_schema_lifecycle.py -q -rs --tb=short`，扩大原store实时PG／边界并发／API、finish／capture／shutdown／状态与共享schema／权限消费者时显式开启各原live门并保留独立证据目录；实际CDP、本地服务、内存替身和真实供应商分别报告。结构核验不替代录制→正式评审／启用／冻结运行或完整制品／部署验收。
+
+§571以`recording_replay`接原PostgresRecordingReplayStore唯一initialize，原18列／id唯一键和(recording_id,request_id)即时键沿共享只读核验，原DDL／ALTER、请求身份／Outbox同事务及claim／checkpoint／finish原方法保持。`tests/test_recording_replay_schema_lifecycle.py`复用原八事件父表与原Service生成请求hash／Outbox意图；报告为明确标记的存储fixture、不执行历史URL或浏览器。核原三状态／完整报告／派发意图及sequence保持、重复请求与内容冲突、原30秒claim和错owner拒写／终态不重领、Outbox写权限故障下同事务回滚；缺表／原升级列／键和延迟冲突键只读拒绝。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_recording_replay_schema_lifecycle.py -q -rs --tb=short`，扩大原replay service／真实PG与Redis Worker／未知动作边界／本地产品、Outbox／录制／共享schema／权限消费者时显式各原live门，先核固定Redis流为空并保留归属与清理证据。原短租约故障注入不得放宽，真实浏览器／存储fixture／Executor替身分别报告，完整受限制品／部署及其它schema出口继续保留。

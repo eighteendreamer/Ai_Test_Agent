@@ -24074,3 +24074,7 @@ Worker组已终态。命令`python -u -m pytest tests/test_recording_replay_work
 runner从本轮独立API结构化创建与access记录核两Session，再核cache各事件session_id、完整DUMP归档后清理两本轮缓存；原Redis键集合／非counter摘要保持、counter不重置、固定replay流仍不存在。`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f571-readback.py')"`exit0，核main／18红绿／81跨层／2Worker／完整产品首红与新1绿全部JUnit、九文件／六必跑消费节点／14缺结构参数，原Worker0pending／snapshot attempt_no2／unknown checkpoint及stop_without_replay、实际产品原报告与构建UI证据、原20业务方法／DDL／ALTER AST、18列与三十八组件、测试角色残留0。根锁c7b7b958…／原v3草稿8a43e941…保持，§561旧无协议新增HTTP1仍未解决；compileall／pip check／diff通过，ruff／mypy未安装／运行。
 
 提交归属：先将单行旧定位器同步和本记录提交`【test】同步录制场景入口的实际按钮角色`，实际ID以Git为准；此刻回放schema五文件／新专项仍为已验证未提交草稿，上述全产品与Worker验证来自二者合并工作区，不冒称该单提交已含schema能力。随后另将原initialize／配置／env／质量门／新专项和本记录提交；原v3／私有证据不暂存，不push／PR。
+
+定位器同步实际提交`dd49b18c421b5b5bd28209a8fcba5e9541cb38ce`，仅单行原测试与本记录。回放接入映射：v4 F／§14.3 → §571原replay DDL权限拒绝 → 原唯一initialize、三十八组件／env／质量门与新真实LOGIN专项 → **main1红；18目标红→18绿；81消费绿；2原Worker绿；完整产品首1红→1绿，最终组0skip** → 原回放最小结构及上述请求／fencing／真实本地产品已验；完整精确新制品受限main／部署Worker、scene等其它schema、MySQL／对象权限、§561旧无协议红色、真实供应商／正式Runner与全部E4/F未完成 → 六相关文件精确提交`【feat】支持持久录制回放的预初始化运行`，实际ID以Git／交付为准。不新增数据库迁移／生产路由，不重写历史记录。
+
+下一步全新f572从新提交归档，以三十八组件继续原完整main，依据实际stderr推进；goal active，总体仍粗估 **4–8周有效开发／验收**，外部等待另计，完整范围保持。
