@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
@@ -159,6 +160,103 @@ async def remove_owned_mysql_login(settings, runtime, role):
         assert cur.fetchone() is None
 
 
+@asynccontextmanager
+async def preinitialized_runtime_identity(settings, processes):
+    """Reuse the original PG/MySQL runtime rights after maintenance or restore."""
+    assert re.fullmatch(r"up_(?:execution_cli|formal_restore)_[0-9a-f]{16}", settings.database.postgres_database)
+    original_env = processes.env
+    runtime = settings.model_copy(deep=True)
+    runtime.database.postgres_user = role = "up_main_runtime_" + uuid4().hex[:16]
+    runtime.database.postgres_password = secrets.token_hex(24)
+    runtime.database.mysql_user = mysql_role = "up_main_mysql_" + uuid4().hex[:16]
+    runtime.database.mysql_password = secrets.token_hex(24)
+    runtime.database.mysql_preinitialized_components = [
+        "model_configs", "application_configs", "channel_configs", "sponsor_configs", "email_configs"]
+    runtime.deep_agents.checkpoint_auto_setup = False
+    runtime.database.postgres_preinitialized_components = list(COMPONENTS)
+    schema = settings.deep_agents.checkpoint_schema
+    created, mysql_created, role_oid = False, False, None
+    try:
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,))
+            assert cur.fetchone() is None
+            cur.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT").format(
+                sql.Identifier(role), sql.Literal(runtime.database.postgres_password)))
+            cur.execute("SELECT oid FROM pg_roles WHERE rolname=%s", (role,))
+            role_oid = cur.fetchone()["oid"]
+            cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
+                sql.Identifier(settings.database.postgres_database), sql.Identifier(role)))
+            cur.execute(sql.SQL("GRANT USAGE ON SCHEMA public,{} TO {}").format(sql.Identifier(schema), sql.Identifier(role)))
+            cur.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {}").format(sql.Identifier(role)))
+            cur.execute(sql.SQL("GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO {}").format(sql.Identifier(role)))
+            cur.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(sql.Identifier(schema, "checkpoint_migrations"), sql.Identifier(role)))
+            for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+                cur.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE ON {} TO {}").format(sql.Identifier(schema, table), sql.Identifier(role)))
+        created = True
+        with mysql_raw_connection(settings) as conn, conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM mysql.user WHERE User=%s", (mysql_role,))
+            assert cur.fetchone() is None
+            try:
+                cur.execute("CREATE USER %s@'%%' IDENTIFIED BY %s", (mysql_role, runtime.database.mysql_password))
+            except Exception as exc:
+                raise RuntimeError(f"Cannot create owned MySQL runtime login ({type(exc).__name__})") from None
+            mysql_created = True
+            for field in MYSQL_FIELDS:
+                table = getattr(settings.database, field)
+                rights = "SELECT" if field in {"sponsor_config_table","email_config_table"} else "SELECT,INSERT,UPDATE,DELETE"
+                cur.execute(f"GRANT {rights} ON {mysql_identifier(settings.database.mysql_database)}."
+                    f"{mysql_identifier(table)} TO %s@'%%'", (mysql_role,))
+        with mysql_raw_connection(runtime) as conn, conn.cursor() as cur:
+            cur.execute("SHOW GRANTS")
+            grants = [next(iter(row.values())) for row in cur.fetchall()]
+            assert len(grants) == 6
+            assert sum(row.startswith("GRANT USAGE ON *.* TO ") for row in grants) == 1
+            assert sum(row.startswith("GRANT SELECT, INSERT, UPDATE, DELETE ON ") for row in grants) == 3
+            assert sum(row.startswith("GRANT SELECT ON ") for row in grants) == 2
+        with postgres_connect(runtime) as conn, conn.cursor() as cur:
+            cur.execute("SELECT rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname=current_user")
+            assert not any(cur.fetchone().values())
+            cur.execute("SELECT has_schema_privilege(current_user,'public','CREATE') AS public_create,"
+                "has_schema_privilege(current_user,%s,'CREATE') AS checkpoint_create,"
+                "has_database_privilege(current_user,current_database(),'CREATE') AS database_create,"
+                "has_table_privilege(current_user,%s,'DELETE') AS checkpoint_delete,"
+                "has_table_privilege(current_user,%s,'TRUNCATE') AS checkpoint_truncate",
+                (schema, schema + ".checkpoints", schema + ".checkpoints"))
+            assert not any(cur.fetchone().values())
+        processes.env = child_environment(runtime)
+        yield runtime
+    finally:
+        try:
+            await processes.close()
+            postgres_engine(runtime).dispose()
+            try:
+                if mysql_created:
+                    await remove_owned_mysql_login(settings, runtime, mysql_role)
+            finally:
+                if created:
+                    deadline = asyncio.get_running_loop().time() + 5
+                    while True:
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute("SELECT count(*) AS count FROM pg_stat_activity WHERE usename=%s", (role,))
+                            active = cur.fetchone()["count"]
+                        if not active or asyncio.get_running_loop().time() >= deadline:
+                            break
+                        await asyncio.sleep(.05)
+                    assert active == 0
+                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        cur.execute("SELECT oid FROM pg_roles WHERE rolname=%s", (role,))
+                        assert cur.fetchone()["oid"] == role_oid
+                        cur.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA public,{} FROM {}").format(sql.Identifier(schema), sql.Identifier(role)))
+                        cur.execute(sql.SQL("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {}").format(sql.Identifier(role)))
+                        cur.execute(sql.SQL("REVOKE ALL ON SCHEMA public,{} FROM {}").format(sql.Identifier(schema), sql.Identifier(role)))
+                        cur.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(sql.Identifier(settings.database.postgres_database), sql.Identifier(role)))
+                        cur.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+                        cur.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,))
+                        assert cur.fetchone() is None
+        finally:
+            processes.env = original_env
+
+
 @pytest.mark.asyncio
 async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries(
         tmp_path, committed_sdk_release, *, runtime_factory=isolated_runtime, runtime_exercise=None):
@@ -214,132 +312,51 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
             description="原禁用邮箱",extra_config={"region":"owned-fixture"}))
             for provider in ("agentmail","openmail")]
         assert all(not record.enabled and not record.is_default for record in original_emails)
-        runtime = settings.model_copy(deep=True)
-        runtime.database.postgres_user = role = "up_main_runtime_" + uuid4().hex[:16]
-        runtime.database.postgres_password = secrets.token_hex(24)
-        runtime.database.mysql_user = mysql_role = "up_main_mysql_" + uuid4().hex[:16]
-        runtime.database.mysql_password = secrets.token_hex(24)
-        runtime.database.mysql_preinitialized_components = [
-            "model_configs", "application_configs", "channel_configs", "sponsor_configs", "email_configs"]
-        runtime.deep_agents.checkpoint_auto_setup = False
-        runtime.database.postgres_preinitialized_components = list(COMPONENTS)
-        schema = settings.deep_agents.checkpoint_schema
         redis = Redis.from_url(settings.database.redis_url)
-        created, mysql_created, role_oid, outcomes = False, False, None, []
-        before = database_facts(settings, schema)
+        before = database_facts(settings, settings.deep_agents.checkpoint_schema)
         mysql_before = mysql_database_facts(settings)
+        outcomes = []
         try:
             assert not await redis.exists(stream, stream + ":dead_letter")
-            with postgres_connect(settings) as conn, conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,))
-                assert cur.fetchone() is None
-                cur.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {} NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT").format(
-                    sql.Identifier(role), sql.Literal(runtime.database.postgres_password)))
-                cur.execute("SELECT oid FROM pg_roles WHERE rolname=%s", (role,))
-                role_oid = cur.fetchone()["oid"]
-                cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
-                    sql.Identifier(settings.database.postgres_database), sql.Identifier(role)))
-                cur.execute(sql.SQL("GRANT USAGE ON SCHEMA public,{} TO {}").format(sql.Identifier(schema), sql.Identifier(role)))
-                cur.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {}").format(sql.Identifier(role)))
-                cur.execute(sql.SQL("GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO {}").format(sql.Identifier(role)))
-                cur.execute(sql.SQL("GRANT SELECT ON {} TO {}").format(sql.Identifier(schema, "checkpoint_migrations"), sql.Identifier(role)))
-                for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
-                    cur.execute(sql.SQL("GRANT SELECT,INSERT,UPDATE ON {} TO {}").format(sql.Identifier(schema, table), sql.Identifier(role)))
-            created = True
-            with mysql_raw_connection(settings) as conn, conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM mysql.user WHERE User=%s", (mysql_role,))
-                assert cur.fetchone() is None
-                try:
-                    cur.execute("CREATE USER %s@'%%' IDENTIFIED BY %s", (mysql_role, runtime.database.mysql_password))
-                except Exception as exc:
-                    raise RuntimeError(f"Cannot create owned MySQL runtime login ({type(exc).__name__})") from None
-                mysql_created = True
-                for field in MYSQL_FIELDS:
-                    table = getattr(settings.database, field)
-                    rights = "SELECT" if field in {"sponsor_config_table","email_config_table"} else "SELECT,INSERT,UPDATE,DELETE"
-                    cur.execute(f"GRANT {rights} ON {mysql_identifier(settings.database.mysql_database)}."
-                        f"{mysql_identifier(table)} TO %s@'%%'", (mysql_role,))
-            with mysql_raw_connection(runtime) as conn, conn.cursor() as cur:
-                cur.execute("SHOW GRANTS")
-                grants = [next(iter(row.values())) for row in cur.fetchall()]
-                assert len(grants) == 6
-                assert sum(row.startswith("GRANT USAGE ON *.* TO ") for row in grants) == 1
-                assert sum(row.startswith("GRANT SELECT, INSERT, UPDATE, DELETE ON ") for row in grants) == 3
-                assert sum(row.startswith("GRANT SELECT ON ") for row in grants) == 2
-            with postgres_connect(runtime) as conn, conn.cursor() as cur:
-                cur.execute("SELECT rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname=current_user")
-                assert not any(cur.fetchone().values())
-                cur.execute("SELECT has_schema_privilege(current_user,'public','CREATE') AS public_create,"
-                    "has_schema_privilege(current_user,%s,'CREATE') AS checkpoint_create,"
-                    "has_database_privilege(current_user,current_database(),'CREATE') AS database_create,"
-                    "has_table_privilege(current_user,%s,'DELETE') AS checkpoint_delete,"
-                    "has_table_privilege(current_user,%s,'TRUNCATE') AS checkpoint_truncate",
-                    (schema, schema + ".checkpoints", schema + ".checkpoints"))
-                assert not any(cur.fetchone().values())
-            processes.env = child_environment(runtime)
-            for mode in ("lifespan", "cli_configuration", "cli_release"):
-                name = "prepared-runtime-" + mode
-                child = processes.start(name, "-I", "-B", str(PORTS), str(source), mode, "both")
-                returncode = await processes.wait(child, timeout=180)
-                assert returncode == 0, "Inspect original restricted child stdout/stderr"
-                lines = (tmp_path / (name + ".stdout")).read_text(encoding="utf-8").splitlines()
-                probes = [json.loads(line) for line in lines if line.startswith('{"probe": "sdk_restored_main"')]
-                assert len(probes) == 1
-                result = probes[0]
-                assert result["release_reference"] == reference.model_dump(mode="json")
-                assert result["mode"] == mode and result["profile"] == "both"
-                assert result["all_src_imports_inside_restored_release"] and result["shared_original_ports"]
-                assert result["mysql_preinitialized_components"] == runtime.database.mysql_preinitialized_components
-                assert result["channel_config_ids"] == [record.id for record in originals]
-                assert result["channel_public_statuses"] == ["disabled","disabled"]
-                assert result["sdk_execution_available"] and result["history_enabled"] and not result["new_admission_enabled"]
-                if mode != "lifespan":
-                    assert result["real_empty_queue_once"]
-                assert await redis.xlen(stream) == 0 and await redis.xlen(stream + ":dead_letter") == 0
-                assert database_facts(settings, schema) == before
-                assert mysql_database_facts(settings) == mysql_before
-                assert channels.list_all() == originals
-                assert emails.list_all() == original_emails
-                assert owned == []
-                outcomes.append({"mode": mode, "returncode": returncode, "original_probe": result,
-                    "original_database_objects_and_rows_unchanged": True,
-                    "original_mysql_objects_and_rows_unchanged": True})
-                (tmp_path / "preinitialized-full-runtime.json").write_text(json.dumps({
-                    "release": reference.model_dump(mode="json"), "components": COMPONENTS, "outcomes": outcomes,
-                    "mysql_components": runtime.database.mysql_preinitialized_components,
-                    "mysql_table_count": len(MYSQL_FIELDS), "mysql_runtime_global_usage_only": True,
-                    "mysql_sponsor_select_only": True, "custom_sponsor_and_disabled_row_preserved": True,
-                    "mysql_email_select_only": True, "disabled_email_records_preserved": len(original_emails),
-                    "disabled_encrypted_channels_preserved": len(originals),
-                    "scope": "exact source archive/current dependencies; PG DML/MySQL table-specific rights; real main and empty-queue Worker; no model/Runner"}, indent=2), encoding="utf-8")
-            if runtime_exercise is not None:
-                await runtime_exercise(settings, runtime, processes, queue, objects, owned)
+            async with preinitialized_runtime_identity(settings, processes) as runtime:
+                processes.env = child_environment(runtime)
+                for mode in ("lifespan", "cli_configuration", "cli_release"):
+                    name = "prepared-runtime-" + mode
+                    child = processes.start(name, "-I", "-B", str(PORTS), str(source), mode, "both")
+                    returncode = await processes.wait(child, timeout=180)
+                    assert returncode == 0, "Inspect original restricted child stdout/stderr"
+                    lines = (tmp_path / (name + ".stdout")).read_text(encoding="utf-8").splitlines()
+                    probes = [json.loads(line) for line in lines if line.startswith('{"probe": "sdk_restored_main"')]
+                    assert len(probes) == 1
+                    result = probes[0]
+                    assert result["release_reference"] == reference.model_dump(mode="json")
+                    assert result["mode"] == mode and result["profile"] == "both"
+                    assert result["all_src_imports_inside_restored_release"] and result["shared_original_ports"]
+                    assert result["mysql_preinitialized_components"] == runtime.database.mysql_preinitialized_components
+                    assert result["channel_config_ids"] == [record.id for record in originals]
+                    assert result["channel_public_statuses"] == ["disabled","disabled"]
+                    assert result["sdk_execution_available"] and result["history_enabled"] and not result["new_admission_enabled"]
+                    if mode != "lifespan":
+                        assert result["real_empty_queue_once"]
+                    assert await redis.xlen(stream) == 0 and await redis.xlen(stream + ":dead_letter") == 0
+                    assert database_facts(settings, settings.deep_agents.checkpoint_schema) == before
+                    assert mysql_database_facts(settings) == mysql_before
+                    assert channels.list_all() == originals
+                    assert emails.list_all() == original_emails
+                    assert owned == []
+                    outcomes.append({"mode": mode, "returncode": returncode, "original_probe": result,
+                        "original_database_objects_and_rows_unchanged": True,
+                        "original_mysql_objects_and_rows_unchanged": True})
+                    (tmp_path / "preinitialized-full-runtime.json").write_text(json.dumps({
+                        "release": reference.model_dump(mode="json"), "components": COMPONENTS, "outcomes": outcomes,
+                        "mysql_components": runtime.database.mysql_preinitialized_components,
+                        "mysql_table_count": len(MYSQL_FIELDS), "mysql_runtime_global_usage_only": True,
+                        "mysql_sponsor_select_only": True, "custom_sponsor_and_disabled_row_preserved": True,
+                        "mysql_email_select_only": True, "disabled_email_records_preserved": len(original_emails),
+                        "disabled_encrypted_channels_preserved": len(originals),
+                        "scope": "exact source archive/current dependencies; PG DML/MySQL table-specific rights; real main and empty-queue Worker; no model/Runner"}, indent=2), encoding="utf-8")
+                if runtime_exercise is not None:
+                    await runtime_exercise(settings, runtime, processes, queue, objects, owned)
         finally:
-            await processes.close()
-            postgres_engine(runtime).dispose()
-            try:
-                if mysql_created:
-                    await remove_owned_mysql_login(settings, runtime, mysql_role)
-            finally:
-                if created:
-                    deadline = asyncio.get_running_loop().time() + 5
-                    while True:
-                        with postgres_connect(settings) as conn, conn.cursor() as cur:
-                            cur.execute("SELECT count(*) AS count FROM pg_stat_activity WHERE usename=%s", (role,))
-                            active = cur.fetchone()["count"]
-                        if not active or asyncio.get_running_loop().time() >= deadline:
-                            break
-                        await asyncio.sleep(.05)
-                    assert active == 0
-                    with postgres_connect(settings) as conn, conn.cursor() as cur:
-                        cur.execute("SELECT oid FROM pg_roles WHERE rolname=%s", (role,))
-                        assert cur.fetchone()["oid"] == role_oid
-                        cur.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA public,{} FROM {}").format(sql.Identifier(schema), sql.Identifier(role)))
-                        cur.execute(sql.SQL("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {}").format(sql.Identifier(role)))
-                        cur.execute(sql.SQL("REVOKE ALL ON SCHEMA public,{} FROM {}").format(sql.Identifier(schema), sql.Identifier(role)))
-                        cur.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(sql.Identifier(settings.database.postgres_database), sql.Identifier(role)))
-                        cur.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
-                        cur.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,))
-                        assert cur.fetchone() is None
             await redis.delete(stream, stream + ":dead_letter")
             await redis.aclose()

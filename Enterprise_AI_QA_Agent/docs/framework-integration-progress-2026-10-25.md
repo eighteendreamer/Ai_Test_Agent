@@ -24878,3 +24878,15 @@ completed／replayed两阶段原主API资源查询均实际200并得到对应自
 私有`python .codex-logs/f606-readback.py`exit0核最终完整1绿／分段14绿、同根因源码110消费者绿及13原真实Redis节点绿四份JUnit、四最终源码SHA、两套安装／六精确来源、实际原PG／MySQL／15＋1配置／21对象／两个资源API和原metrics原件、双ACL与对象身份撤权和旧观测14错原件保留、锁与v3草稿SHA保持。compileall／pip check／diff check实际通过，ruff／mypy缺失未运行；没有执行旧SLOWLOG RESET用例。所有本轮句柄已终态，提交前另查自有进程，不推定其它用户进程归本任务。
 
 映射：v4 F／§14.3、A3 → §606（根因759a663eb见§605）→ 原all-stores helper增加资源查询观察、共享逻辑probe／真实ACL分段测试、质量门／本记录 → 分段14绿→精确修复制品两套全新原锁环境完整1绿0skip，原110＋13消费者源码一致 → 当前同一四存储受限批准链的真实主API资源占用／pending只读观察及指定逻辑引用收尾已验；没有外部资源真实性或未索引裸key完整性承诺，不是租户／跨主机／所有模式／真实供应商或生产全局退役证明。仅五相关文件提交`【test】验证独立运行中的资源占用原件查询`，实际ID以Git／交付为准，不含原v3／私有原件，不push／PR。整体goal active，其余v4恢复／部署／未知效果／自然失租首因等出口继续未完成；整体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
+
+## 607. v4 F／§14.3：恢复后复用原数据库运行身份生命周期（2026-11-20，待本节提交）
+
+§606实际提交04dc23ea1。续接核Git仅原v3稿及私有证据未提交，原锁与v3 SHA保持；现有bigdata-major／Memgraph均已运行9天，未启停服务。§591／598严格四介质恢复与§602–606受限四存储非空运行分别通过，但不能相加当作“恢复后受限身份继续旧审批”的组合验收。本节先准备该组合所需的单一身份生命周期，不修改产品、维护权限或原备份恢复协议。
+
+依据位置→问题→采用方式：原tests/test_preinitialized_full_runtime.py的PG40组件／checkpoint三表DML和MySQL五表逐表授权／无连接撤权→身份生命周期原先只能嵌在三empty入口测试内，恢复harness不能直接复用→原段原样提取为preinitialized_runtime_identity上下文，原默认入口调用同一段。权限集合、原件观察与三个入口断言不变；退出先关闭自有进程、dispose运行pool、确认零连接，再删自有UUID账号，最后恢复原process环境。仅接受原UUID源库或原manifest UUID恢复目标，不扩大数据库访问。没有复制授权分支、新调度或fallback。尚未将备份CLI改成运行账号，也未声称已完成恢复组合。
+
+TDD：原默认入口f607-before实际1 passed／115.91秒；新增test_preinitialized_runtime_scope先取约定上下文，f607-scope-red实际1 failed／24.05秒，AttributeError准确证明缺少复用入口。提取后同一真实PG／MySQL测试嵌套第二组独立账号，验证身份不同、原40／5 readiness、checkpoint DELETE实拒绝、异常退出账号删除且原PG物理对象／列／全行与MySQL完整原件不变。原empty API／两个Worker及原checkpoint fencing／Delta消费者全部保留。
+
+一次f607-scope-green命令引用不存在的test_mysql_application_policy_originals.py，实际0tests、exit1，日志保留；没有计绿色。更正为实际五文件后，原五live门／Redis DB2／loopback RustFS／bigdata-major串行运行：`python -u -m pytest tests/test_preinitialized_runtime_scope.py tests/test_preinitialized_full_runtime.py tests/test_preinitialized_runtime_observations.py tests/test_mysql_runtime_originals.py tests/test_framework_runtime_database_privileges.py -q -rs --tb=short --basetemp=.codex-logs/f607-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f607-consumers.xml`实际 **15 passed／276.18秒（4分36秒），0skip／failure／error／deselect／warning**。完整stdout／stderr、红绿JUnit／命令均保存在私有目录，不覆盖历史。当前约1.77GiB可用内存，未关闭用户应用。
+
+映射：v4 F／§14.3→§607→原身份上下文提取／新增真实生命周期测试→1基线绿→1契约红→15当前消费者绿→本节仅证明可复用身份与原默认消费者，下一节仍需原严格manifest恢复后真实API／Worker及四存储受限旧审批的完整组合。编译、pip check、diff check以提交前实际结果为准；ruff／mypy未安装不擅自安装。仅上述两测试及本记录提交`【refactor】复用恢复运行的数据库身份生命周期`，实际ID见Git／后续记录，不含v3／私有证据，不push／PR。整体goal保持active，未完成出口及4–8周有效开发与验收粗估保留，外部环境等待另计。
