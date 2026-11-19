@@ -10,6 +10,9 @@ from src.application.model_clients.provider_profiles import (
     resolve_model_capabilities,
 )
 from src.core.config import Settings
+from src.infrastructure.mysql_schema_lifecycle import (
+    MySQLSchemaRelation, initialize_mysql_component, mysql_identifier, mysql_schema_unavailable,
+)
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection
 from src.schemas.model_config import (
     ModelCapabilitiesOverride,
@@ -27,10 +30,47 @@ class ModelApplicationConfigMissing(KeyError):
 
 
 class MySQLModelConfigStore:
+    # One ordered migration definition serves both maintenance and read-only
+    # readiness; runtime must not normalize old user configuration in place.
+    _DATA_MIGRATIONS = (
+        ("`applications` = JSON_ARRAY('task_execution')",
+            "`applications` IS NULL OR JSON_LENGTH(`applications`) = 0"),
+        ("`applications` = JSON_ARRAY(JSON_UNQUOTE(JSON_EXTRACT(`applications`, '$[0]')))",
+            "JSON_LENGTH(`applications`) > 1"),
+        ("`active_application` = 'task_execution'",
+            "`is_active`=1 AND `active_application` IS NULL "
+            "AND JSON_CONTAINS(`applications`, JSON_QUOTE('task_execution'))"),
+        ("`transport` = CASE "
+            "WHEN LOWER(TRIM(`provider`)) IN ('anthropic') THEN 'anthropic_messages' "
+            "WHEN LOWER(TRIM(`provider`)) IN ('google', 'gemini') THEN 'google_gemini_generate_content' "
+            "ELSE 'openai_chat_completions' END",
+            "`transport` IS NULL OR TRIM(`transport`) = ''"),
+    )
+
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
     def initialize(self) -> None:
+        initialize_mysql_component(self._settings, "model_configs", (MySQLSchemaRelation(
+            self._settings.database.llm_model_table,
+            ("id", "model_name", "api_key", "base_url", "provider", "transport", "capability_overrides",
+                "request_profile", "context_window", "max_output_tokens", "is_active", "created_at", "updated_at",
+                "applications", "active_application", "auth_type", "oauth_provider", "oauth_client_id",
+                "oauth_client_secret", "oauth_token_endpoint", "oauth_scope", "oauth_refresh_token"),
+            unique_keys=(("id",), ("model_name",)), auto_increment_columns=("id",)),),
+            self._initialize_schema, verify=self._verify_preinitialized)
+
+    def _verify_preinitialized(self, cur) -> None:
+        table = self._settings.database.llm_model_table
+        cur.execute(f"SELECT 1 FROM {mysql_identifier(table)} LIMIT 1")
+        if cur.fetchone() is None:
+            mysql_schema_unavailable(table, "defaults_missing")
+        predicates = " OR ".join(f"({predicate})" for _, predicate in self._DATA_MIGRATIONS)
+        cur.execute(f"SELECT 1 FROM {mysql_identifier(table)} WHERE {predicates} LIMIT 1")
+        if cur.fetchone() is not None:
+            mysql_schema_unavailable(table, "data_migration_required")
+
+    def _initialize_schema(self) -> None:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -106,43 +146,8 @@ class MySQLModelConfigStore:
                         ADD COLUMN `active_application` VARCHAR(64) NULL AFTER `applications`
                         """
                     )
-                cur.execute(
-                    f"""
-                    UPDATE `{self._settings.database.llm_model_table}`
-                    SET `applications` = JSON_ARRAY('task_execution')
-                    WHERE `applications` IS NULL OR JSON_LENGTH(`applications`) = 0
-                    """
-                )
-                cur.execute(
-                    f"""
-                    UPDATE `{self._settings.database.llm_model_table}`
-                    SET `applications` = JSON_ARRAY(
-                        JSON_UNQUOTE(JSON_EXTRACT(`applications`, '$[0]'))
-                    )
-                    WHERE JSON_LENGTH(`applications`) > 1
-                    """
-                )
-                cur.execute(
-                    f"""
-                    UPDATE `{self._settings.database.llm_model_table}`
-                    SET `active_application` = 'task_execution'
-                    WHERE `is_active`=1
-                      AND `active_application` IS NULL
-                      AND JSON_CONTAINS(`applications`, JSON_QUOTE('task_execution'))
-                    """
-                )
-                cur.execute(
-                    f"""
-                    UPDATE `{self._settings.database.llm_model_table}`
-                    SET `transport` =
-                        CASE
-                            WHEN LOWER(TRIM(`provider`)) IN ('anthropic') THEN 'anthropic_messages'
-                            WHEN LOWER(TRIM(`provider`)) IN ('google', 'gemini') THEN 'google_gemini_generate_content'
-                            ELSE 'openai_chat_completions'
-                        END
-                    WHERE `transport` IS NULL OR TRIM(`transport`) = ''
-                    """
-                )
+                for assignment, predicate in self._DATA_MIGRATIONS:
+                    cur.execute(f"UPDATE `{self._settings.database.llm_model_table}` SET {assignment} WHERE {predicate}")
                 cur.execute(
                     f"SHOW COLUMNS FROM `{self._settings.database.llm_model_table}` LIKE 'auth_type'"
                 )

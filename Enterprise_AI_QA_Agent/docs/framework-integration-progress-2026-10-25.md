@@ -24140,3 +24140,23 @@ runner从本轮独立API结构化创建与access记录核两Session，再核cach
 `python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f573-final-readback.py')"`首次私有读回将LIKE中的百分号直接放SQL触发psycopg占位语法错误，改为项目既有参数化后exit0，未改生产代码／原测试或原结果。`python -m compileall -q tests/test_preinitialized_full_runtime.py`、`python -m pip check`、`git diff --check`通过；ruff／mypy未安装，未运行。锁SHA `c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`、v3稿SHA `8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4`保持。
 
 映射：v4 F／§14.3 → §573 → 正式完整权限测试＋质量门 → main1绿／runtime1绿／消费者31绿，0skip → MySQL／对象权限、非空Worker／安装制品／跨主机、§561旧无动作协议P0、真实供应商／正式Runner与全部剩余E4/F继续保留 → 精确暂存三相关文件，提交`【test】验证完整受限制品与Worker运行权限`，实际ID以Git／后续追加为准。新测试因仓库既有忽略规则按精确路径强制加入；原v3与私有证据不入库，不push／PR。goal active，总体仍粗估 **4–8周有效开发／验收**，外部等待另计。
+
+## 574. v4 F／§14.3：MySQL模型配置维护与受限运行分离（2026-11-19，未提交）
+
+§573实际提交`76b49ac8e`，正式新测试已精确加入，不再是被忽略草稿。只读查Docker，原Memgraph／bigdata-major仍运行，不启停；实际MySQL为`8.0.45-0ubuntu0.24.04.1`，原lock_wait_timeout31536000秒，实际服务器接受START TRANSACTION READ ONLY。读取原main／模型全部initialize和业务读写、channel原information_schema唯一索引维护、PG共享schema生命周期、原模型profile／backup与Worker清理测试。官方MySQL文档工具返回channel不支持search的HTTP500，未将其当已读信源；具体实现依据已有SQL调用和本机实际服务器，不升级依赖／请求外部目标或供应商。
+
+范围与依据→做法：`postgres_schema_lifecycle`的store拥有维护闭包／只读核验→MySQL启动仍需维护权限→同一原initialize显式选择model_configs，原DDL／默认项保留维护端；`MySQLModelConfigStore.initialize`四项旧数据UPDATE→运行不能绕过历史回填而报告ready→四个assignment／predicate集中定义供原维护顺序与运行SELECT共享，存在待迁移或空默认目录只读拒绝；原channel information_schema索引查询→不能把前缀唯一键当完整model_name身份→按唯一索引全部列与SUB_PART核原完整键。新增共享helper只负责MySQL生命周期，不加调度／恢复／权限fallback。本地课程《评测工程化与CICD》版本追踪及《Agent轨迹与协议鲁棒性》状态证据→每轮新日志／JUnit、真实受限LOGIN及全行保持，不覆盖首红。
+
+新增`tests/test_mysql_model_schema_lifecycle.py`，以原维护入口准备新UUID库／22列模型表和固定profile，随机真实账号仅原单表SELECT／INSERT／UPDATE／DELETE、global仅USAGE。运行配置在首红中用model_copy声明新字段，避免缺字段提前遮蔽原CREATE失败。`python -u -m pytest tests/test_mysql_model_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f574-target-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f574-target-red.xml`，RUN_LIVE_MYSQL_TESTS=1，双流同名log，实际 **13 failed／34.75秒，0skip／0error**；12项均实际原CREATE TABLE IF NOT EXISTS收到1142 CREATE command denied，1配置项不存在。所有fixture专有账号／库清理记录保留。根因是维护DDL与数据迁移无显式运行边界，不能通过加授CREATE／ALTER或catch后忽略解决。
+
+有效红后接入`mysql_schema_lifecycle`／原模型initialize及两项配置，env／质量门同步。原22列、id／model_name完整唯一键、id自增及真实列访问核验，START TRANSACTION READ ONLY由服务器限制写入；metadata锁等待显式限时，finally rollback并恢复pool session原值。原业务读取／编辑／激活／删除等不改；四项维护UPDATE仅抽为共享条件，顺序和原赋值保持，原其余DDL／默认种子保持。
+
+新f574-target同上述目标命令／新basetemp、log、JUnit，实际 **13 passed／29.12秒，0skip／failure／error**。再加入实际READ ONLY事务尝试UPDATE必须1792、完整行保持、真实LOCK TABLES写锁必须1205且一秒边界／连接ID与pool原timeout恢复，以及原nested env配置验证；新f574-target-complete实际 **15 passed／29.01秒，0skip／failure／error**。这两组均为当前工作区源码及实际MySQL；真实供应商／业务Runner未调用。私有runner创建命令曾因PowerShell内嵌引号SyntaxError未执行测试，随后用独立已保存runner运行，不算测试红绿。其余MySQL表、完整受限main／Worker、对象权限及全部未完成E4/F保留，§561旧无协议红样本未修复。
+
+### §574当前源码跨层终态、清理与提交
+
+显式原PG／MySQL／Redis／CLI／RustFS及RUN_LIVE_RUNTIME_SCHEMA_INVENTORY=1、DB2／本地RustFS／bigdata-major，命令`python -u -m pytest tests/test_mysql_model_schema_lifecycle.py tests/test_model_request_profile.py tests/test_model_settings_routes.py tests/test_embedding_model_routing.py tests/test_planning_worker_runtime.py tests/test_sqlalchemy_cursor_result.py tests/test_lifespan_resource_cleanup.py tests/test_runtime_schema_inventory_production.py -q -rs --tb=short --basetemp=.codex-logs/f574-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f574-consumers.xml`，双流同名log，实际 **100 passed／112.58秒、0skip／failure／error／deselect**。有 **1 warning**：已安装Starlette TestClient引用AnyIO BlockingPortal弃用别名，原输出保留、不忽略／升级依赖。包括当前工作区完整原生产API新库初始化／独立进程关闭重启、schema与原数据保持；该API仍维护账号，不冒称受限完整main通过。模型SDK HTTP为本地受控响应器，embedding／清理等有单元替身；不是供应商或正式领域Runner验收。
+
+`f574-source-readback.py`逐AST确认原23个业务方法不变、原初始化非UPDATE SQL文字和默认项不变，根锁／原v3哈希保持；四UPDATE已按原条件／赋值／顺序抽取。`f574-final-readback.py`核三轮目标与消费者的12／12／14／14份专有库与账号清理终态，当前本测试用户／库前缀残留均0；两脚本exit0。compileall、pip check、diff check通过；ruff／mypy模块实际均不存在，未运行，不安装新依赖。首次env草稿误用了flat MYSQL前缀，提交前按原Settings嵌套契约修正为DATABASE__MYSQL并由真实Settings读取测试通过，未修改用户.env。
+
+映射：v4 F／§14.3 → §574 → 原模型store／共享MySQL生命周期／DatabaseConfig／env／质量门／真实受限专项 → 13红→13绿→15绿、当前源码跨层100绿（1既有依赖warning） → 其它四MySQL配置／新精确制品受限main与Worker、对象权限／非空任务／安装部署／外部E4和§561旧协议红样本继续保留 → 七相关文件精确提交`【feat】分离模型配置维护与MySQL受限运行`，实际ID以Git／后续追加为准。原v3和私有证据不暂存，不push／PR；下一步从新HEAD实际归档，依据受限完整main首失败继续，不在单一组件完成处关闭goal。

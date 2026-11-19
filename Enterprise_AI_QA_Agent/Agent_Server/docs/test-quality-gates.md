@@ -1079,3 +1079,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §573完整权限分离回归：`tests/test_preinitialized_full_runtime.py`从精确已提交源码归档／核验／恢复，原维护main与checkpoint CLI准备后，以本轮随机DML LOGIN、显式三十九组件与checkpoint_auto_setup=false顺序运行原lifespan／v2 Worker配置入口／显式制品入口。每入口核完整public／checkpoint物理对象OID与列结构／全行摘要不变、原ports均从归档导入、SDK／history可配置而新接入关闭、原空队列和无业务制品；运行账号无schema／database CREATE、checkpoint DELETE／TRUNCATE及superuser／建库／建角色权限。自有角色与UUID流核归属清理，不给运行端维护所有权。
 
 命令`python -u -m pytest tests/test_preinitialized_full_runtime.py -q -rs --tb=short`须显式原EXECUTION_CLI／PG／MySQL／Redis／RustFS门、QA_ISOLATED_RUNTIME_REDIS_URL及本地RustFS配置。保留每个原子进程stdout／stderr和preinitialized-full-runtime.json。这是精确源码归档与当前Python依赖的本地装配／空队列Worker验收；不能替代wheel或镜像部署、跨主机／非空任务恢复、最小MySQL／对象权限、真实供应商／领域Runner和全部E4/F出口。
+
+§574 MySQL模型配置采用`DATABASE__MYSQL_PREINITIALIZED_COMPONENTS=["model_configs"]`显式选择，缺省`[]`保留原维护初始化。运行时核原22列、id／完整model_name唯一键和id自增；拒绝前缀唯一键替代完整业务唯一键。原四项回填条件由维护UPDATE与只读待迁移检查共享；空目录默认项或旧行待迁移时要求维护，运行不写入。`DATABASE__MYSQL_SCHEMA_CHECK_TIMEOUT_SECONDS`缺省30且大于零，仅限制核验metadata锁等待，结束／失败后恢复连接池原session值；不代表任意SQL执行超时或完整类型／权限审计。
+
+`RUN_LIVE_MYSQL_TESTS=1 python -u -m pytest tests/test_mysql_model_schema_lifecycle.py -q -rs --tb=short`用真实UUID数据库与仅单表DML账号，核完整DDL／全行摘要保持、原请求profile／有效模型读取编辑、缺结构／旧数据只读拒绝、原维护修复后可读、真实READ ONLY拒写与真实表锁边界。只证明本模型组件；email／channel／sponsor／application配置、受限完整main／所有Worker、对象权限与部署继续独立验收。跨层同时运行原模型请求profile、路由／embedding、规划Worker清理、SQL游标与lifespan；完整原API启动重启另用原runtime schema inventory门验证当前源码。
