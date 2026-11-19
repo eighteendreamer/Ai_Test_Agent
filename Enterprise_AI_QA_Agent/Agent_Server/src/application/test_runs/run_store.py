@@ -22,6 +22,7 @@ from src.application.test_runs.plan_snapshot_identity import (claim_plan_snapsho
 from src.application.test_runs.plan_revision import build_run_plan_revision
 from src.application.test_runs.plan_revision_lock import lock_plan_projection
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.postgres_identifiers import (
     derived_postgres_table,
     postgres_index_name,
@@ -1573,10 +1574,36 @@ class PostgresTestRunStore:
         return derived_postgres_table(self._run_table, "planrev")
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "test_runs",
+            (
+                PostgresSchemaRelation(self._run_table,
+                    ("id", "project_id", "suite_id", "status", "mode_key", "session_id",
+                        "parent_run_id", "created_at", "updated_at", "record", "plan_snapshots"),
+                    unique_keys=(("id",),)),
+                PostgresSchemaRelation(self._item_table,
+                    ("id", "run_id", "case_id", "case_version_id", "position", "status", "attempt_no",
+                        "lease_owner", "lease_token", "lease_expires_at", "result_id",
+                        "regression_source_result_id", "updated_at", "record"),
+                    unique_keys=(("id",), ("run_id", "position"), ("run_id", "case_id", "case_version_id"))),
+                PostgresSchemaRelation(self._attempt_table,
+                    ("id", "run_id", "run_item_id", "attempt_no", "lease_token", "status", "record"),
+                    unique_keys=(("id",), ("run_item_id", "attempt_no"), ("lease_token",))),
+                PostgresSchemaRelation(self._result_table,
+                    ("id", "run_id", "run_item_id", "case_id", "case_version_id", "attempt_id",
+                        "status", "payload_hash", "regression_source_result_id", "created_at", "record"),
+                    unique_keys=(("id",), ("run_item_id",))),
+            ), self._initialize_sync,
+        )
 
     async def initialize_plan_revision_storage(self) -> None:
-        await asyncio.to_thread(self._initialize_plan_revision_storage_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "test_runs",
+            (PostgresSchemaRelation(self._plan_revision_table,
+                ("run_id", "revision", "idempotency_key", "request_sha256", "created_at", "record"),
+                unique_keys=(("run_id", "revision"), ("run_id", "idempotency_key"))),),
+            self._initialize_plan_revision_storage_sync,
+        )
 
     def _initialize_plan_revision_storage_sync(self) -> None:
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
