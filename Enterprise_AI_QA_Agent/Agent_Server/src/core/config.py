@@ -115,6 +115,7 @@ class StorageConfig(BaseModel):
     rustfs_endpoint: str = "127.0.0.1:9000"
     rustfs_access_key: str = ""
     rustfs_secret_key: str = ""
+    rustfs_session_token: str = Field(default="", repr=False)
     rustfs_bucket: str = "qa-agent"
     rustfs_secure: bool = False
     rustfs_upload_temp_bucket: str = "upload-temp"

@@ -1115,3 +1115,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 `tests/test_mysql_email_schema_lifecycle.py`用真实单表DML／SELECT账号核准备后原件不变／CRUD、缺结构／前缀键／待数据迁移只读拒绝、旧布局及混合config_json拒绝、原维护后恢复／保留backup和合法空目录。扩大`test_config_store_migrations.py`须开RUN_LIVE_UPGRADE_CONFIG_TESTS=1，执行原迁移失败保源／交换后中断／双连接命名锁；原mail服务／模板／webhook／错误分类均按其受控供应商替身运行，不实际发邮件／OAuth／供应商请求。完整五组件制品入口及其它E4/F仍单独验收。
 
 §585原完整受限制品三入口使用五MySQL预初始化组件，email／sponsor仅SELECT，model／application／channel三表DML、global USAGE。原维护后通过原store创建两条禁用Agent邮箱，精确制品main／两个空队列Worker须保留其完整记录和原禁用／默认状态，继续核五表物理／DDL／全行、39PG组件和所有已存配置。禁用邮箱不会触发真实Tencent健康检查；不运行供应商／邮件操作。子进程探针与生产代码本节不改，不借历史独立安装组代表新制品验收。
+
+§586 `STORAGE__RUSTFS_SESSION_TOKEN`为可选短期STS凭据，原S3客户端将原token传给固定boto3 Session.client的aws_session_token，空值保持长期凭据路径；不自动申请／续期／切换账号，不能把token到期当对象缺失。配置repr不包含token，凭据只沿既有部署环境传递，不入证据JSON。
+
+`RUN_LIVE_RUSTFS_TESTS=1 python -u -m pytest tests/test_rustfs_scoped_runtime.py -q -rs --tb=short`在已有RustFS 1.0.0-rc.3／1aae680固定服务中创建自有UUID桶／测试IAM用户与策略，父策略只限该桶，900秒STS session policy进一步限owned前缀。要求原SDK与原服务都允许指定对象、前缀外读／写／删和桶策略读取403，ListBuckets按固定官方过滤语义只返回自有桶；不得把该200误判为全局访问。原文件上传／复制移动／备份／IfNoneMatch恢复和独立CLI验证原件，删除自有父用户／策略后原STS再读403，桶清空删除，凭据不落盘。测试不改现有IAM／策略／桶，不冒称全系统对象最小权限：完整main／各上传桶、multipart／生命周期／跨主机与未知副作用仍独立验收。

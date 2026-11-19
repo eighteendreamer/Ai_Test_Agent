@@ -24384,3 +24384,29 @@ f584-target-final终态 **19 passed／41.32秒，0skip／failure／error／warni
 实际终态 **1 passed／115.50秒，0skip／failure／error／warning**。归档src`ba35e0c60ccd905c7349db00d3ecbe811481bcfb`／SHA`f00399f22b5a2ff3521d9a3507f03df9135b5e94dd120fb845de847e5fc7733b`，main／cli_configuration／cli_release全returncode0、原39PG组件／checkpoint与全部行保持；五MySQL组件实际消费、email／sponsor仅SELECT、另三表DML／global USAGE，五表原物理身份／DDL／全行SHA不变。两条disabled邮箱全记录／原默认状态、两禁用加密渠道与原定制／disabled赞助商均保持，原SDK／history可用、新准入关闭，原Worker空队列／无业务工件。
 
 `python .codex-logs/f585-readback.py`exit0核原JUnit／JSON、三mode、五组件／两表SELECT与全行事实／冻结测试SHA、两个自有fixture账号前缀残留0，私有f585-readback.json保留。compileall／pip check／diff check通过，ruff／mypy仍未安装未运行。映射：v4 F／§14.3 → §585 → 原完整受限测试／质量门／本记录 → 新精确制品三入口1绿0skip → 五MySQL组件和上述本地空队列精确制品运行已验；对象最小权限／非空独立制品与跨主机／旧Worker排空／自然失租首因、真实供应商／正式领域Runner和全部其它E4/F继续保留 → 三相关文件精确提交`【test】验证五组件受限制品与邮箱只读权限`，实际ID以Git／后续追加为准，不push／PR，不含原v3及私有证据。goal active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步查证对象存储维护／运行权限与原固定备份／恢复消费，不把数据库权限子步代替全系统完成。
+
+## 586. v4 F／§14.3：固定RustFS受限短期凭据与原对象／恢复入口（2026-11-19，未提交）
+
+§585实际提交`28b9c95eb`。先读ArtifactStorageService全链／ensure_bucket／条件恢复、原object backup／consistent／CLI和现有生命周期测试；只读docker exec确认已有服务真实RustFS **1.0.0-rc.3，git 1aae6803739a5bac67e0d702ac46d43f09fb06dd**。无mc／aws管理CLI，web工具未返回内容，Github latest API403限额；未把最新版行为当事实或升级服务。随后从官方codeload按精确commit读取源码，9,517,573 bytes，私有选取352份相关源文件，不加入项目依赖。参考位置→问题→采用：固定rustfs/admin/handlers/sts.rs＋session_policy.rs与e2e sts_query_compat_test.rs→已有900秒短期inline policy／官方SDK支持，但本项目S3 client只传access/secret→沿原StorageConfig新增可选session token，传原boto3 Session.client，不新建IAM运行层；实际已安装boto3/session.py签名有aws_session_token。固定user_lifecycle／policies及官方e2e创建测试用户→最小权限必须实际用户／策略、不能用SDK替身→仅测试fixture通过原SigV4管理自有用户／策略／UUID桶，原凭据不入原件。
+
+### 首观测错误与实际权限语义
+
+首f586-red实际 **2 failed／2.90秒，0skip／error**；配置字段缺失是有效红，但live在测试假设“ListBuckets一定403”处提前失败，尚未到原service。新f586-scope-red **1 failed／1.47秒**分别记录原SDK前缀外Get／Put确实403、ListBuckets200；一度把200描述为根派生会话全局访问，后续查证已纠正，不能当实际安全漏洞。换自有非root IAM用户时，首f586-user-red **2 failed／1.35秒**（测试管理请求未带S3 payload SHA，add-user400，另配置字段缺）；读取已安装botocore S3SigV4Auth实际实现后改用其现有X-Amz-Content-SHA256签名，不自写签名。新f586-credential-red **2 failed／1.83秒**，非root同样ListBuckets200。
+
+查固定官方e2e_test/src/list_buckets_iam_filter_test.rs明确200＋IAM可见桶过滤契约，STS session也有原例；测试由状态码臆测改为真实返回必须严格只有自有桶，保留四个明确负例（外前缀读／写／删、桶policy读取403）。这属于测试语义修正，没有降低权限要求或以500／任意列表为通过；早期失败全部保留。每轮自有桶已清理，短期根派生会话不存凭据、自动到期，不修改已有账号。自有IAM路径另删除父用户／策略并验证撤权。
+
+### 有效目标红与最小接线
+
+新f586-token-red命令`python -u -m pytest tests/test_rustfs_scoped_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f586-token-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f586-token-red.xml`，原五live门／DB2／本地RustFS／bigdata-major，实际 **2 failed／3.10秒，0skip／error**。live先完成原SDK指定read、四项403、ListBuckets仅自有桶，随后同临时凭据原service GetObject准确InternalError／invalid token1（原重试3保留），证实客户端漏session token；配置项另AttributeError。无凭据写log／JSON，原URI／策略／expiration与双流保留。
+
+生产仅StorageConfig可选rustfs_session_token（default空、repr=False）、原create_client传aws_session_token或None、env示例同步；原长期账号测试SimpleNamespace补空字段。新f586-target两文件实际 **9 passed／3.12秒，0skip／failure／error**。补撤权read回：f586-revocation **1 failed／1 passed／2.14秒**，唯一停在已删策略InfoCannedPolicy返回500而非预期404；不把500当成功，改原官方ListCannedPolicies确认专属策略不在列表、原UserInfo404，随后原STS读取403。新f586-scoped-final两文件 **9 passed／2.42秒，0skip／failure／error**。每轮只清本自有UUID桶和IAM事实，不关闭共享服务。
+
+再加真实文件upload_file／copy／move与原条件restore幂等、外前缀原件保持，八文件f586-consumers实际 **114 passed／70.90秒，0skip／failure／error／warning**，包括原object／consistent backup、restore／CLI契约、运行配置和lifespan；原物理对象本地RustFS，其余单元替身明确沿原测试。当前另加独立原CLI用同一受限token从环境dump／restore／重复恢复，私有references只含URI／SHA／size，env token不落盘，f586-cli正在运行，不提前计通过。全系统对象最小权限、完整main／上传桶／multipart、非空独立恢复／跨主机、旧Worker排空和其它全部E4/F继续保留，goal active与4–8周有效开发／验收估算保持。
+
+独立CLI f586-cli终态 **3 passed／9.12秒，0skip／failure／error**，包括完整原service与新CLI节点、nested配置／repr。原CLI三个独立子进程dump／restore／repeat-restore，实际同受限临时token由STORAGE环境进入，原URI／SHA／bytes恢复、重复不覆盖；双流原件不含凭据，父用户与策略清理及原STS再读403均通过。
+
+最终九文件命令`python -u -m pytest tests/test_rustfs_scoped_runtime.py tests/test_artifact_storage_service.py tests/test_framework_object_backup.py tests/test_framework_consistent_backup.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_execution_runtime_config.py tests/test_lifespan_resource_cleanup.py tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=.codex-logs/f586-consumers-final -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f586-consumers-final.xml`，原五live门／MYSQL_BACKUP_TESTS=1、FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major、DB2／本地RustFS／原PG容器，实际 **116 passed／108.52秒，0skip／failure／error／deselect／warning**。包括真实原四介质manifest恢复CLI及原pending approval消费、原S3对象／closure／restore、当前三个受限专项；未用SDK假凭据替代受限服务，原其它单元替身仍按其真实范围，不将maintenance账号四介质验收扩大成全介质同时最小权限。
+
+十一份红绿JUnit、两真实scoped策略与四个403／仅自有桶、原service文件／复制移动／条件恢复及独立CLI结果、两fixture撤权／清理、四最终源码／测试SHA和原v3／根锁实际readback通过，f586-readback.json保留。再用原管理只读列表核本轮qa_f586_用户／策略及qa-f586-桶前缀均0，f586-cleanup-readback.json只声明该前缀，不全局清理；早期根派生短期会话没有持久凭据，900秒自动到期，不据用户／桶清理声称已手动删除所有历史临时凭据。compileall／pip check／diff check通过，ruff／mypy缺失未运行。
+
+映射：v4 F／§14.3 → §586 → 原StorageConfig／S3客户端／env、受限真实专项／原artifact测试装配／质量门／本记录 → 原SDK权限语义查证与首观测错误保留、有效token2红→目标9绿、撤权查询1红1绿→9绿、八消费者114绿、独立CLI3绿、最终九文件116绿0skip → 固定本地RustFS桶／前缀短期权限及上述原service／CLI恢复已验；完整main／多上传桶／multipart／全副本、非空独立制品／跨主机、旧Worker排空／自然失租首因、真实供应商／正式Runner和全部其它E4/F仍未完成 → 七相关文件精确提交`【feat】支持对象存储受限临时凭据`，实际ID以Git／后续追加为准，不含原v3／私有证据／第三方源码，不push／PR。goal active，总体粗估 **4–8周有效开发与验收**，外部等待另计；下一步继续发送／恢复事实与全存储权限的真实剩余出口，不在本子步结束整体目标。

@@ -462,6 +462,7 @@ class ArtifactStorageService:
                 endpoint_url=endpoint,
                 aws_access_key_id=self._settings.storage.rustfs_access_key,
                 aws_secret_access_key=self._settings.storage.rustfs_secret_key,
+                aws_session_token=self._settings.storage.rustfs_session_token or None,
                 region_name="us-east-1",
                 config=Config(
                     signature_version="s3v4",
