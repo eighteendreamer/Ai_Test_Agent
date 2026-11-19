@@ -24178,3 +24178,19 @@ runner从本轮独立API结构化创建与access记录核两Session，再核cach
 私有source-readback exit0，原五个业务方法AST与原维护initialize函数体逐字AST保持，原main1红／专项8红8绿与归档引用核一致，锁／v3稿SHA保持；compileall、pip check、diff check通过，ruff／mypy未安装／运行。final-readback exit0核七／七／二十一份专有MySQL库与账号清理、本轮model与main MySQL账号前缀以及PG角色前缀残留0；未清共享Redis／counter、未关闭其它进程或服务。
 
 映射：v4 F／§14.3 → §575 → 应用配置原initialize／组件Literal／env／质量门／真实单表DML专项 → 精确main1红、8红→8绿、原跨层76绿，0skip → 新制品PG＋MySQL完整main／Worker及五表全行保持、其它表历史迁移／对象权限／非空部署与全部外部出口、§561旧无协议红样本仍待 → 六相关文件精确提交`【feat】支持应用配置表的预初始化运行`，实际ID以Git／后续追加为准。原v3／私有证据不暂存，不push／PR；goal active，总体仍粗估4–8周有效开发／验收，外部等待另计。
+
+## 576. v4 F／§14.3：PG与MySQL同时受限的完整制品及Worker验收（2026-11-19，未提交）
+
+§575实际提交`0e3068872`。私有f576-main从该精确HEAD归档，原§575双账号／五表DML完整main只将已提交application_configs选择补入，仍39个PG组件、checkpoint无DELETE／TRUNCATE／schema或database CREATE、无superuser／建库／建角色。`python -u -m pytest .codex-logs/f576_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f576-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f576-main.xml`，显式原五live门、DB2／本地RustFS／bigdata-major，双流同名log，实际 **1 passed／76.34秒，0failure／error／skip／warning**。§575首main1142失败保留；这个结果证明当前精确制品完整main能够在两数据库受限账号下完成原启动／reports只读API／关闭，不代替两Worker或逐行保持。
+
+随后只扩大正式`tests/test_preinitialized_full_runtime.py`，参考§573原三入口＋§575真实五表DML→单main绿色不能证明Worker和其它MySQL初始化不改数据→同一维护准备／精确制品／两个运行账号按lifespan、cli_configuration、cli_release逐入口验证，PG原物理／全行断言保持，加五表InnoDB物理TABLE_ID／SPACE、SHOW CREATE TABLE和全行SHA；MySQL字段已在§575私有只读SHOW COLUMNS查证。只增验收／质量门，不改生产逻辑／依赖／路由，不强行改造已越过的email／channel／sponsor原初始化。正式f576-runtime正在运行，未提前计通过。
+
+### §576正式三入口与终态证据
+
+命令`python -u -m pytest tests/test_preinitialized_full_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f576-runtime -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f576-runtime.xml`，原五live门、DB2／本地RustFS／bigdata-major、完整双流同名log，实际 **1 passed／134.89秒，0failure／error／skip／deselect／warning**。精确生产源码`0e30688728ea5fad42e121fe876cbd5ffaf98478`、archive SHA `f2761e09ff86b17f85c84688fb6e6759330872e6dd4e7477f061b8c1d2c68ec3`。新增测试草稿不冒称已在该旧archive内；真正被三入口导入的所有src均来自该原归档。
+
+原preinitialized-full-runtime.json逐mode returncode0、original_database_objects_and_rows_unchanged=true、original_mysql_objects_and_rows_unchanged=true；39个PG组件、两MySQL组件、五表最小DML、global USAGE，SDK／history原装配可用而new admission关闭、两Worker原空队列once与无业务工件均原断言通过。原public业务DML仍含DELETE，不能称全库逐表极小权限；checkpoint保持窄权限。email／channel／sponsor此处是现成结构／原默认数据，旧config_json／缺列／空默认项等迁移不能由这一绿色推定安全。RustFS仍既有本地账号，**对象最小权限未验**。
+
+私有`f576-final-readback.py`exit0核main／runtime JUnit、三入口原JSON、原无ToolJob／正式运行条目结果的最终库快照、当前生产src与精确HEAD无diff、两运行账号前缀残留0、根锁及v3稿SHA保持；原自有UUID流和PG库沿已验证fixture清理，未启停任何服务／重置共享键／关闭其它应用。compileall、pip check、diff check通过；ruff／mypy仍未安装／运行。本步只变测试／质量门，不重复§575同一生产字节的76项消费回归或将其叠加冒充新测试数量。
+
+映射：v4 F／§14.3 → §576 → 正式双数据库受限三入口测试＋质量门 → main1绿／runtime1绿、真实物理及全行保持／账号清理 → 对象权限、其它MySQL历史迁移／非空任务／独立安装制品与跨主机／全部E4、真实供应商／正式Runner、自然失租首因及§561旧无动作协议审批安全缺口继续保留 → 三相关文件精确提交`【test】验证双数据库受限制品与Worker入口`，实际ID以Git／后续追加为准，不含原v3和私有证据，不push／PR。goal active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步优先回到§561既有红样本，核清旧任务安全恢复的统一契约，不以本权限子步代替全系统完成。
