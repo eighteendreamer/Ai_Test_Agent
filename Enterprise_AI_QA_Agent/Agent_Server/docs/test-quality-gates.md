@@ -1101,3 +1101,5 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §580 MySQL渠道配置显式选择`DATABASE__MYSQL_PREINITIALIZED_COMPONENTS=["channel_configs"]`，原MySQLChannelConfigStore.initialize复用共享只读生命周期，核原十一列、id完整唯一键／自增及完整(provider,domain)唯一键。反序等价完整键可用，同名非唯一／前缀键不能作为身份依据；原维护DDL／补列／索引入口保持。空渠道目录合法，不在运行时生成配置、旋转凭据或修补旧列。
 
 `RUN_LIVE_MYSQL_TESTS=1 python -u -m pytest tests/test_mysql_channel_schema_lifecycle.py -q -rs --tb=short`用真实UUID数据库／仅渠道单表DML账号，验证双domain／原密文全行保持、原CRUD和重复身份拒绝、缺表／列／两种完整键／自增只读拒绝、维护补原列后恢复及空目录保持。新配置项须验证原nested环境读取；扩大原channel_config／credential_rotation／gateway_policy、共享MySQL生命周期与工作台／lifespan消费者。外部渠道注册／收发仍为现有受控测试，不发真实消息；此最小结构验收不等于完整类型／外键／索引性能、email／sponsor历史迁移或新精确制品三入口均已通过。
+
+§581原`tests/test_preinitialized_full_runtime.py`扩大为三MySQL预初始化组件，并在原维护后通过原channel store创建feishu／lark两条禁用加密配置。原精确HEAD源码归档／真实独立main／两Worker入口必须返回同一三组件、原渠道ID与disabled公共状态；每入口仍核39个PG组件／原checkpoint及五张MySQL表物理身份、DDL和全行SHA不变，密文与原渠道记录逐字段保持。fixture生成Fernet key只在原子进程环境传递、不写入公共探针；不启动真实外部渠道、不调用供应商或Runner。源制品版本与本测试源码分开记录，不能把当前依赖／空队列入口扩称独立依赖安装／非空恢复／跨主机验收。

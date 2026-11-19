@@ -24310,3 +24310,23 @@ f580-consumers-corrected实际 **80 passed／1 skipped／88.56秒，0failure／e
 读回五份红绿JUnit、最终三源码／测试SHA、30份自有数据库／账号清理记录、原v3／根锁SHA均通过，私有f580-final-readback.json保留。compileall／pip check／diff check实际通过；ruff／mypy缺失未运行。仅三个生产／配置文件共十一行接线、一个新真实测试、质量门与本记录；新测试被tests/**忽略，提交时精确force add，不含原v3或私有证据。
 
 映射：v4 F／§14.3 → §580 → 原channel store／DatabaseConfig／env、新真实十项及跨层消费者／质量门／本记录 → 8红→8绿、扩大1测试语义红9绿、首消费者80绿1skip→最终81绿0skip → 渠道最小结构／原密文及上述本地消费已验；新精确制品三入口尚待、email／sponsor历史迁移／对象权限／非空独立制品与跨主机／旧Worker排空／真实供应商与正式Runner及全部其它E4/F继续保留 → 六相关文件精确提交`【feat】支持渠道配置的只读预初始化运行`，实际ID以Git／后续追加为准，不push／PR。整体goal仍active，总体粗估4–8周有效开发与验收，外部等待另计；下一步由新HEAD归档验证完整main与两Worker入口。
+
+## 581. v4 F／§14.3：三MySQL预初始化组件与禁用加密渠道的完整制品入口（2026-11-19，未提交）
+
+§580实际提交`5d00b26ca43a090b184e7ad90ac433e1238ef528`。开始前读原test_preinitialized_full_runtime／ai_stream_main_composition_ports／committed_sdk_release／Processes及原清理；保持§576完整PG／MySQL受限三入口算法。参考位置→问题→采用：原完整权限测试五表物理／全行保持→§580渠道只读入口尚未在精确制品运行→显式三组件，原维护后通过原channel store写两条禁用feishu／lark加密记录，各入口后核原密文／完整记录保持；原inspect_ports共享装配探针→需要证明子进程实际消费配置和可解密读取→只返回组件、渠道ID与disabled状态，不输出密钥／密文／凭据。Fernet key运行时生成、沿原child_environment传递，禁用配置不连接外部渠道。
+
+原五live门／DB2／本地RustFS／bigdata-major下，`python -u -m pytest tests/test_preinitialized_full_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f581-runtime -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f581-runtime.xml`已开始，精确归档source_revision实际为`5d00b26ca43a090b184e7ad90ac433e1238ef528`，不是工作区任意src；原维护main与checkpoint初始化已生成独立stdout／stderr，当前不提前宣称三入口通过。没有新生产行为修改，测试新增断言验§580代码；不把真实供应商／领域Runner／对象最小权限／非空部署与跨主机或email／sponsor旧结构出口代为完成。
+
+f581-runtime终态实际 **1 passed／109.86秒，0skip／failure／error／warning**。归档SHA`655d41febf5515eb98bbf18322fb475a3453eda43e4b1333595d78d10a1ff258`，逐份readback原preinitialized-full-runtime.json三mode returncode0／39 PG组件、三MySQL组件、五表global USAGE＋DML、两条禁用加密渠道保持；原SDK执行／history装配可用，新准入仍关闭，两个Worker真实空队列once、无业务工件，原物理身份／DDL／全行SHA全部不变。
+
+共享探针还有test_ai_stream_main_composition_live.py的四profile×三mode和test_framework_independent_lifecycle.py两独立环境消费，已读全部实现。前者f581-profiles完整12项正在运行；后者所需原f517-cache-wheels实际115个wheel全部重新SHA核在根锁允许集合中，原安装stdout也证明同缓存，未下载／升级任何包。下一轮按原RUN_OFFLINE_RELEASE_INSTALL／QA_RELEASE_WHEELHOUSE门进行真实离线独立安装与生命周期，不沿用旧绿色代表当前探针。完整目标与外部剩余出口保持。
+
+共享profile命令`python -u -m pytest tests/test_ai_stream_main_composition_live.py -q -rs --tb=short --basetemp=.codex-logs/f581-profiles -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f581-profiles.xml`，原五live门／DB2／本地RustFS／bigdata-major，实际 **12 passed／273.23秒，0skip／failure／error／warning**。四profile default／load／history／both×lifespan／两CLI完整独立进程，未替换生产AppContainer／原制品verifier／SDK装配，不运行模型或Runner。当前两测试／探针SHA已冻结未改。
+
+然后按顺序启动`python -u -m pytest tests/test_framework_independent_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f581-independent -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f581-independent.xml`，同本地live门，加RUN_OFFLINE_RELEASE_INSTALL=1／QA_RELEASE_WHEELHOUSE指原115份已核wheel目录。实际两环境必须--no-index／--only-binary／--require-hashes安装原根锁、禁止system-site-packages，随后恢复两份不同实际源码提交和各自三入口；当前未终态，不提前计通过，不将原Agent依赖环境替换或升级。
+
+f581-independent终态实际 **1 passed／629.08秒，0skip／failure／error／warning**。两套全新隔离环境离线安装原锁，分别pip check通过，117项发行版清单完全一致且全部位于独立prefix；恢复`054e03554e4495f3deaaf38d20f5acd859f54d1f`和`5d00b26ca43a090b184e7ad90ac433e1238ef528`两不同真实src提交，全部src导入归属对应制品，原完整require_installed_release／capabilities与官方图合成回复通过。随后每制品lifespan／cli_configuration／cli_release六真实子进程全返回，原空队列／SDK／history／新入口关闭事实保持，服务关闭后两套自有临时环境实际已删除。该组沿原isolated_runtime维护账号，并非两套独立安装同时降权；受限权限证明来自本节f581-runtime当前依赖组三入口，不混淆范围。
+
+`python .codex-logs/f581-readback.py`exit0核三组JUnit（1／12／1项）、原受限runtime JSON、12种profile/mode、六独立生命周期、两份不同源码／相同依赖清单／临时环境消失、最终两个测试／探针SHA、原根锁SHA，保存私有f581-readback.json。compileall／pip check／diff check实际通过；ruff／mypy仍缺失未运行。没有改生产src或当前依赖，没有生产路由／外部目标／真实模型／渠道／Runner调用，未启停共享服务。
+
+映射：v4 F／§14.3 → §581 → 原完整受限制品专项、共享main／Worker探针、质量门与本记录 → 当前依赖受限三入口1绿、完整profile12绿、两全新离线依赖／双制品六入口1绿，最终0skip → 渠道预初始化的上述空队列精确制品入口已验；email／sponsor历史结构、对象权限、非空独立制品／跨主机、旧Worker排空／自然失租首因、真实供应商／正式领域Runner和其它全部E4/F继续保留 → 四相关文件精确提交`【test】验证渠道预初始化制品与独立入口`，实际ID以Git／后续追加为准，不含原v3／私有证据，不push／PR。goal active，总体粗估 **4–8周有效开发与验收**，外部等待另计；继续原剩余MySQL维护边界。

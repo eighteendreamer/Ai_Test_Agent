@@ -10,16 +10,19 @@ import re
 import secrets
 from uuid import uuid4
 
+from cryptography.fernet import Fernet
 from psycopg import sql
 import pytest
 from redis.asyncio import Redis
 
 from src.core.config import DeepAgentsConfig
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.channel_config_store import MySQLChannelConfigStore
 from src.infrastructure.mysql_schema_lifecycle import mysql_identifier
 from src.infrastructure.sqlalchemy_runtime import mysql_engine, mysql_raw_connection, postgres_engine
 from tests.test_ai_stream_main_composition_live import committed_sdk_release
 from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, isolated_runtime
+from src.schemas.channel_config import ChannelConfigCreateRequest
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
@@ -114,6 +117,7 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
         stream = settings.orchestration.agent_task_stream + ":prepared-v2"
         settings.orchestration.agent_task_v2_stream = stream
         settings.orchestration.agent_task_v2_consumer_group = stream + ":workers"
+        settings.database.channel_credential_encryption_key = Fernet.generate_key().decode("ascii")
         processes.env = child_environment(settings)
         maintenance = processes.start("prepared-maintenance-main", "-I", "-B", str(PORTS), str(source), "lifespan", "both")
         assert await processes.wait(maintenance, timeout=180) == 0, "Inspect original maintenance stdout/stderr"
@@ -122,12 +126,17 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
             "'src.cli.initialize_framework_checkpoints',run_name='__main__')",
             str(source / "Agent_Server"), "--postgres-database", settings.database.postgres_database, "--execute")
         assert await processes.wait(initialize, timeout=60) == 0
+        channels = MySQLChannelConfigStore(settings)
+        originals = [channels.create(ChannelConfigCreateRequest(config_name="preserved-"+domain,
+            provider="feishu",domain=domain,enabled=False,public_config={"app_id":"owned-disabled-fixture"},
+            credentials={"app_secret":"owned-fixture-value"})) for domain in ("feishu","lark")]
+        assert all(record.credential_ciphertext and not record.enabled for record in originals)
         runtime = settings.model_copy(deep=True)
         runtime.database.postgres_user = role = "up_main_runtime_" + uuid4().hex[:16]
         runtime.database.postgres_password = secrets.token_hex(24)
         runtime.database.mysql_user = mysql_role = "up_main_mysql_" + uuid4().hex[:16]
         runtime.database.mysql_password = secrets.token_hex(24)
-        runtime.database.mysql_preinitialized_components = ["model_configs", "application_configs"]
+        runtime.database.mysql_preinitialized_components = ["model_configs", "application_configs", "channel_configs"]
         runtime.deep_agents.checkpoint_auto_setup = False
         runtime.database.postgres_preinitialized_components = list(COMPONENTS)
         schema = settings.deep_agents.checkpoint_schema
@@ -194,12 +203,16 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                 assert result["release_reference"] == reference.model_dump(mode="json")
                 assert result["mode"] == mode and result["profile"] == "both"
                 assert result["all_src_imports_inside_restored_release"] and result["shared_original_ports"]
+                assert result["mysql_preinitialized_components"] == runtime.database.mysql_preinitialized_components
+                assert result["channel_config_ids"] == [record.id for record in originals]
+                assert result["channel_public_statuses"] == ["disabled","disabled"]
                 assert result["sdk_execution_available"] and result["history_enabled"] and not result["new_admission_enabled"]
                 if mode != "lifespan":
                     assert result["real_empty_queue_once"]
                 assert await redis.xlen(stream) == 0 and await redis.xlen(stream + ":dead_letter") == 0
                 assert database_facts(settings, schema) == before
                 assert mysql_database_facts(settings) == mysql_before
+                assert channels.list_all() == originals
                 assert owned == []
                 outcomes.append({"mode": mode, "returncode": returncode, "original_probe": result,
                     "original_database_objects_and_rows_unchanged": True,
@@ -208,6 +221,7 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                     "release": reference.model_dump(mode="json"), "components": COMPONENTS, "outcomes": outcomes,
                     "mysql_components": runtime.database.mysql_preinitialized_components,
                     "mysql_table_count": len(MYSQL_FIELDS), "mysql_runtime_global_usage_only": True,
+                    "disabled_encrypted_channels_preserved": len(originals),
                     "scope": "exact source archive/current dependencies; PG/MySQL DML; real main and empty-queue Worker; no model/Runner"}, indent=2), encoding="utf-8")
         finally:
             await processes.close()

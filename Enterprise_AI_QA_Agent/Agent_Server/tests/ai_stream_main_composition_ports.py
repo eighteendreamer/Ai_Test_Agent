@@ -53,9 +53,14 @@ def inspect_ports(app, *, source, load, history):
     modules = [Path(module.__file__).resolve() for name, module in sys.modules.items()
         if (name == "src" or name.startswith("src.")) and getattr(module, "__file__", None)]
     assert modules and all(path.is_relative_to(source) for path in modules)
+    channels = app.state.channel_config_store.list_all()
+    public_channels = [app.state.channel_config_store.to_public(record) for record in channels]
     return {"release_reference": caps.release_reference.model_dump(mode="json"),
         "sdk_execution_available": load, "history_enabled": history,
         "new_admission_enabled": False, "all_src_imports_inside_restored_release": True,
+        "mysql_preinitialized_components": list(settings.database.mysql_preinitialized_components),
+        "channel_config_ids": [record.id for record in channels],
+        "channel_public_statuses": [record.status for record in public_channels],
         "src_module_count": len(modules), "shared_original_ports": True}
 
 
