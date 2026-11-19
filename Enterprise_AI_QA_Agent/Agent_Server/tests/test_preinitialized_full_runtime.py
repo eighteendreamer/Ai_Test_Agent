@@ -35,7 +35,8 @@ COMPONENTS = ["resource_quotas", "projects", "business_environments", "sessions"
     "mcp_servers", "memory", "security_bugs", "test_cases", "case_imports", "case_vectors", "case_plans",
     "planning_tasks", "document_parse", "document_diff", "document_impact", "requirements",
     "business_applicability", "document_case_gen", "test_suites", "test_runs", "tool_jobs", "case_operations",
-    "case_effect_evidence", "case_consumption", "smoke_catalog", "recordings", "recording_replay", "recording_scenes"]
+    "case_effect_evidence", "case_consumption", "smoke_catalog", "recordings", "recording_replay", "recording_scenes",
+    "performance_metrics"]
 PORTS = Path(__file__).with_name("ai_stream_main_composition_ports.py")
 MYSQL_FIELDS = ("llm_model_table", "email_config_table", "channel_config_table", "sponsor_config_table", "application_config_table")
 
@@ -51,7 +52,7 @@ def database_facts(settings, checkpoint_schema):
             oid = row["oid"]
             cur.execute("SELECT attname,atttypid,atttypmod,attnotnull,attidentity,attgenerated FROM pg_attribute "
                 "WHERE attrelid=%s AND attnum>0 AND NOT attisdropped ORDER BY attnum", (oid,))
-            columns = list(cur.fetchall())
+            columns = [dict(column) for column in cur.fetchall()]
             digest = None
             if row["relkind"] == "r":
                 cur.execute(sql.SQL("SELECT row_to_json(t)::text AS value FROM {} t ORDER BY 1").format(
@@ -67,19 +68,45 @@ def mysql_database_facts(settings):
         for field in MYSQL_FIELDS:
             table = getattr(settings.database, field)
             assert re.fullmatch(r"up_cli_[a-z_]+_[0-9a-f]{16}", table)
-            # The configured server's information_schema.INNODB_TABLES exposes
-            # physical TABLE_ID/SPACE; SHOW CREATE alone could hide a recreation.
-            cur.execute("SELECT TABLE_ID,SPACE FROM information_schema.INNODB_TABLES WHERE NAME=%s",
-                (settings.database.mysql_database + "/" + table,))
-            identity = cur.fetchone()
-            assert identity is not None
-            cur.execute(f"SHOW CREATE TABLE {mysql_identifier(table)}")
-            structure = dict(cur.fetchone())
-            cur.execute(f"SELECT * FROM {mysql_identifier(table)}")
-            rows = sorted(json.dumps(dict(row), default=str, sort_keys=True) for row in cur.fetchall())
-            facts[table] = {"identity": dict(identity), "structure": structure,
-                "rows_sha256": hashlib.sha256(json.dumps(rows).encode()).hexdigest()}
+            facts[table] = mysql_relation_facts(cur, settings, table)
     return facts
+
+
+def mysql_relation_facts(cur, settings, table):
+    # Physical TABLE_ID/SPACE must survive; SHOW CREATE alone could hide a recreation.
+    cur.execute("SELECT TABLE_ID,SPACE FROM information_schema.INNODB_TABLES WHERE NAME=%s",
+        (settings.database.mysql_database + "/" + table,))
+    identity = cur.fetchone()
+    assert identity is not None
+    cur.execute("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s",
+        (settings.database.mysql_database, table))
+    counter = cur.fetchone()["AUTO_INCREMENT"]
+    cur.execute(f"SHOW CREATE TABLE {mysql_identifier(table)}")
+    structure = dict(cur.fetchone())
+    cur.execute(f"SELECT * FROM {mysql_identifier(table)}")
+    rows = sorted(json.dumps(dict(row), default=str, sort_keys=True) for row in cur.fetchall())
+    return {"identity": dict(identity), "structure": structure, "auto_increment": counter,
+        "rows_sha256": hashlib.sha256(json.dumps(rows).encode()).hexdigest()}
+
+
+def assert_mysql_runtime_originals(before, after, model_table):
+    assert set(after) == set(before)
+    for name, item in before.items():
+        assert after[name]["identity"] == item["identity"]
+        if name == model_table:
+            # The original SDK fixture performs exactly one model upsert.
+            # Retain every SHOW CREATE byte except that observed sequence step;
+            # the id AUTO_INCREMENT attribute, indexes and table options stay exact.
+            previous, current = item["auto_increment"], after[name]["auto_increment"]
+            assert current == previous + 1
+            original = item["structure"]["Create Table"]
+            marker = f") ENGINE=InnoDB AUTO_INCREMENT={previous} "
+            assert original.count(marker) == 1
+            expected = {**item["structure"], "Create Table": original.replace(
+                marker, f") ENGINE=InnoDB AUTO_INCREMENT={current} ", 1)}
+            assert after[name]["structure"] == expected
+        else:
+            assert after[name] == item
 
 
 async def remove_owned_mysql_login(settings, runtime, role):
@@ -102,9 +129,10 @@ async def remove_owned_mysql_login(settings, runtime, role):
 
 
 @pytest.mark.asyncio
-async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries(tmp_path, committed_sdk_release):
+async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries(
+        tmp_path, committed_sdk_release, *, runtime_factory=isolated_runtime, runtime_exercise=None):
     release_store, source, reference = committed_sdk_release
-    async with isolated_runtime(tmp_path) as (settings, processes, _, _, owned):
+    async with runtime_factory(tmp_path) as (settings, processes, queue, objects, owned):
         configure_live_rustfs(settings)
         assert re.fullmatch(r"up_execution_cli_[0-9a-f]{16}", settings.database.postgres_database)
         reference_path = tmp_path / "configured-release.json"
@@ -128,6 +156,16 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
             "'src.cli.initialize_framework_checkpoints',run_name='__main__')",
             str(source / "Agent_Server"), "--postgres-database", settings.database.postgres_database, "--execute")
         assert await processes.wait(initialize, timeout=60) == 0
+        metrics = processes.start("prepared-maintenance-metrics", "-I", "-B", "-c",
+            "import asyncio,sys;sys.path.insert(0,sys.argv[1]);"
+            "from src.core.config import get_settings;"
+            "from src.application.performance.perf_metrics_store import PerfMetricsStore;"
+            "assert asyncio.run(PerfMetricsStore(get_settings()).initialize());"
+            "print('prepared_performance_metrics')",
+            str(source / "Agent_Server"))
+        assert await processes.wait(metrics, timeout=60) == 0, "Inspect original metrics maintenance stdout/stderr"
+        assert (tmp_path / "prepared-maintenance-metrics.stdout").read_text(
+            encoding="utf-8").splitlines() == ["prepared_performance_metrics"]
         channels = MySQLChannelConfigStore(settings)
         originals = [channels.create(ChannelConfigCreateRequest(config_name="preserved-"+domain,
             provider="feishu",domain=domain,enabled=False,public_config={"app_id":"owned-disabled-fixture"},
@@ -243,6 +281,8 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                     "mysql_email_select_only": True, "disabled_email_records_preserved": len(original_emails),
                     "disabled_encrypted_channels_preserved": len(originals),
                     "scope": "exact source archive/current dependencies; PG DML/MySQL table-specific rights; real main and empty-queue Worker; no model/Runner"}, indent=2), encoding="utf-8")
+            if runtime_exercise is not None:
+                await runtime_exercise(settings, runtime, processes, queue, objects, owned)
         finally:
             await processes.close()
             postgres_engine(runtime).dispose()

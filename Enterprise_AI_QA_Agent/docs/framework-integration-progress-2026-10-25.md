@@ -24716,3 +24716,35 @@ f600-source-sha256.json冻结两测试，compileall通过；原五live门／DB2�
 私有f600-metrics-readback.json核首完整组合1红、首次专项9红、有效专项9红、目标9绿、消费者91绿五份JUnit及两产品文件／新专项的冻结SHA；保留原失败／日志／全行原件，并明确combined_runtime_retest_pending=true。compileall／pip check／diff check通过，ruff／mypy未安装、未运行，不安装额外工具依赖。原v3草稿SHA保持，原锁未变。此时组合测试接缝与新组合测试仍是未提交且未通过草稿，不计本次修复提交的独立制品验收。
 
 映射：v4 F／§14.3运行与维护权限分离 → §600 → PerfMetricsStore原initialize接共享生命周期／显式配置／env、真实LOGIN新专项／质量门／本记录 → 原非空组合1红定位延迟DDL，专项有效9红→9绿、十一消费者91绿0skip → 性能历史受限运行根因修复已验证；确切修复制品的完整PG40／MySQL／S3非空SDK组合仍待全程复验，Redis ACL、跨主机、真实供应商、自然失租首因与其它完整v4出口继续保留 → 仅六相关文件提交`【feat】支持性能历史存储的预初始化运行`，实际ID以Git与后续追加为准，不含组合草稿／原v3／私有原件，不push／PR。整体goal active，下一步马上扩大原维护profile并用本提交重新构建两套独立制品复验；总体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+性能存储根因修复实际提交`d8de1d35c`。继续本节独立组合子步，原COMPONENTS扩大40，在原checkpoint维护之后／所有运行grant之前，以原Processes的`-I -B -c`从精确归档源码运行原PerfMetricsStore.initialize；assert原bool成功及单行维护确认，stdout／stderr完整保留。无生产main变化，无角色grant扩大。原callback草稿与独立组合测试继续原完整断言，新增来源phase与原scoped SDK一致。当前两个服务容器持续运行、约1.77GiB可用内存，无启停；模型／性能目标仅loopback。下一次f600-complete须两套全新原锁独立环境、精确d8de1d35c修复制品及全程非空业务，不提前计绿，不用首失败的部分通过抵扣。
+
+新f600-complete实际 **1 failed／836.36秒（13分56秒），0skip／error**。两套全新安装／pip check、40组件维护、三个默认入口、原全部SDK批准／四native messages／六本地HTTP／五completed ledger、原历史两次saved／单行索引及真实浏览器消费、两终态重放已完整执行，sdk-main-result.json已保存；随后新增MySQL结构比较失败，SHOW CREATE的模型表选项AUTO_INCREMENT从5到6。该点之后完整对象SHA／来源／组合最终证据未执行，不计整项绿；S3账号／桶撤权清理完成。首39组件失败不被覆盖。
+
+查原MySQLModelConfigStore.upsert的INSERT ON DUPLICATE KEY UPDATE与原test_mysql_channel_schema_lifecycle关于DML推进自增计数的既有证据：新组合观察把SHOW CREATE携带的可变自增计数当作恒定结构，原empty入口完整相等仍正确，非空原链确有一次新增controlled-sdk-main配置。不是产品发生DDL，也不能忽略整个SHOW CREATE。开始修正前把原五表观察提取为共用mysql_relation_facts、显式读取原AUTO_INCREMENT计数，保留raw SHOW CREATE／TABLE_ID／SPACE／全行SHA；仍用原严格比较复现小型真实受限LOGIN的一次upsert，再验证真实列／索引／auto_increment属性损坏仍被拒。完整观察移到断言前保存，防止再次失败丢失原件；首失败没有完整组合before/after文件，不能补造或宣称未保存的所有字段已经相等。
+
+真实小型f600-mysql-observation-red实际 **1 failed／3 passed／18.75秒，0skip／error**：一次原upsert准确复现SHOW CREATE的计数6→7，物理TABLE_ID／SPACE未变；三个真实列／索引／自增属性损坏均被原严格比较拒绝。最小修正仅在本非空fixture的model表要求真实计数恰推进1，将raw SHOW CREATE最后InnoDB表选项中的原计数准确替换为观察新计数，完整其它DDL必须逐字相等；所有其它表的完整事实（含计数／全行SHA）相等。没有移除列／索引／属性／物理身份断言，也不把该特定一次upsert规则作为通用比较器。原三empty入口仍完整facts相等。产品源码／权限配置不再修改。
+
+新f600-mysql-observation-target实际 **4 passed／16.34秒，0skip／failure／error**；小型真实before/after完整DDL仅计数6→7不同、物理身份相同，原大链sdk-main-result的六HTTP／四messages／五completed／passed与最终组合断言未执行边界由私有f600-mysql-failure-readback.json只读核验。冻结最终三个测试SHA至f600-final-source-sha256.json，compileall通过。
+
+原五live门／DB2／本地RustFS／bigdata-major，`python -u -m pytest tests/test_preinitialized_full_runtime.py tests/test_framework_runtime_database_privileges.py tests/test_rustfs_scoped_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f600-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f600-consumers.xml`实际 **12 passed／167.40秒（2分47秒），0skip／failure／error／deselect／warning**。原默认40组件三empty入口、原fenced checkpoint写入／pool重开Delta／取消与未准备反例／维护CLI、真实STS范围及独立对象CLI均通过，原完整事实不变与资源清理断言保持。pip check再次通过。随后全新f600-final重新完整独立组合，两套本次原锁全新安装及精确d8de1d35c制品必跑，不把上次已运行业务段拼成这次绿色。
+
+f600-final实际 **1 failed／828.33秒（13分48秒），0skip／error**。本次两套独立安装、三默认入口和完整SDK业务再跑完，六来源／sdk-main-result已保存；PG结构／迁移比较已过，随后新增组合观察json.dumps遇RowMapping，尚未到MySQL精确计数／结构比较、全部额外对象SHA及最终组合结果。源头是database_facts将PG列观察保留为SQLAlchemy RowMapping，原empty相等比较不需JSON，新增证据消费第一次触发；不能用default=str把列事实降成字符串。
+
+按同一整链方法连续三次失败的升级约束，暂停整链重跑，改走真实数据库观察层分段验证：先读原_postgres_schema在投影边界逐行dict的同类实现，新增test_preinitialized_runtime_observations用原受限checkpoint fixture／真实PG核完整观察JSON往返、布尔／OID类型及原件不变；先复现序列化红灯，再在唯一投影源转换映射，不在每个写文件点加fallback。原MySQL专项与默认消费者需随这一投影修改重验，之后才考虑新的完整部署验收。三个整链失败目录及前一源码12绿均保留，不能拿12绿代表下一修改后的源码。
+
+真实PG分段f600-pg-observation-red实际 **1 failed／12.94秒，0skip／error**，准确在完整json.dumps遇到同一RowMapping，未造理想化替身。最小修改只在database_facts原columns投影处逐列dict，所有原字段和类型保留；不修改产品／数据库或任何JSON写入点的错误处理。随后原PG观察＋MySQL观察／漂移反例先跑小步，再重验默认消费方。
+
+新路线五文件`python -u -m pytest tests/test_preinitialized_runtime_observations.py tests/test_mysql_runtime_originals.py tests/test_preinitialized_full_runtime.py tests/test_framework_runtime_database_privileges.py tests/test_rustfs_scoped_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f600-observation-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f600-observation-consumers.xml`，原五门／DB2／本地RustFS／bigdata-major，实际 **17 passed／171.41秒（2分51秒），0skip／failure／error／deselect／warning**。这17项为当前最终投影源码的实际结果，完整JSON往返及布尔／OID保持、MySQL一次计数和三个真实漂移反例、三个默认40组件入口与原checkpoint／STS消费者均通过；上个12绿仍按其当时源码保留。
+
+分段全部通过后，冻结四测试为f600-verified-source-sha256.json，再以全新f600-verified执行一次最终独立部署验收，仍须两套本次原锁全新安装、精确d8de1d35c源码／六业务进程、全业务和所有最终证据，不以分段17绿或前三次业务完成代替整链绿色。当前约1.68GiB可用内存，原服务不启停；无产品源码／权限或租约变化。
+
+该新路线后的独立部署f600-verified实际 **1 failed／824.58秒（13分44秒），0skip／error**。本次两套全新安装／pip check、维护40组件、三默认入口、六精确来源及完整SDK批准／四native messages／六本地HTTP／五completed ledger／正式passed、历史saved／浏览器和两终态重放再运行。完整PG typed观察已成功JSON落盘，PG关系／列结构及checkpoint migrations未变；模型表真实计数5→6和完整其它DDL比较通过，email／channel／sponsor三表完整事实相等；最后application_config仅rows_sha256变化，身份／完整DDL与计数不变，不能计全部非模型原件保持。combined-runtime-observations.json已保存；未执行额外全对象SHA／最终组合结果／后续tail断言，owned S3账号／桶已清理。
+
+停止继续整链重跑，按既定升级规则回到证据与调用链：原test_ai_stream_production_cli在项目创建后明确PUT /projects/{project_id}/case-plans/policy，原路由→CasePlanningService.save_policy→MySQLApplicationConfigStore.save以project_id为scope保存test_case.planning_policy。这是当前业务已存在的正式配置写入，新增组合验收把所有非模型表当作全行恒定，属于错误验收假设；仍只有整表行摘要，不能从源码反推实际变更必定只是一条合法新增。必须补按(scope_key,config_key)的安全完整行指纹，逐项证明已有行不变及唯一预期项目策略／payload／revision，不允许简单忽略application_config、放宽为任意配置写入或重置原件。当前组合专项继续未提交且未通过草稿；本轮不再发起完整部署演练，不向用户重复询问已明确的技术细节。
+
+本节可独立提交的是已验证的数据库观察子步：原40组件维护profile和可选测试接缝、唯一PG typed投影、MySQL一次upsert精确计数／完整DDL比较、两个真实数据库专项；五文件消费方17绿对应当前冻结源码。原性能存储根因修复已在d8de1d35c独立提交且有9／91绿。新的独立组合文件test_restricted_installed_sdk.py不进入此次提交，失败原件／原v3草稿保持。compileall四测试／pip check／diff check已通过，ruff／mypy缺失未运行。
+
+映射：v4 F／§14.3 → §600数据库观察子步 → test_preinitialized_full_runtime／test_mysql_runtime_originals／test_preinitialized_runtime_observations、质量门／本记录 → 真实MySQL1红3绿→4绿，真实PG序列化1红→最终五文件17绿0skip；整链四次真实失败分别保留（性能历史维护边界、模型可变计数、PG RowMapping、项目策略原业务新增未建正确观察契约） → 只提交已验证观察范围`【test】校准运行数据库观察以保留类型与结构证据`，不含组合草稿／原v3／私有原件、不push／PR，实际ID以Git／后续追加为准。PG／MySQL／S3非空独立组合仍未通过，下一步先验证已有应用配置原行与明确项目策略新增，再推进独立部署；Redis ACL、跨主机、生产自动兼容路由／全局退役、自然失租首因、真实供应商及完整其它v4出口继续未完成。整体goal保持active，不把本观察子步作为全系统完成；总体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
+
+提交前私有f600-observations-readback.json已实际生成并通过：核当前四测试与原性能根因修复三文件SHA、最终17绿／四整链红／MySQL和PG小步红的七份JUnit、最终typed PG结构／迁移、实际模型计数与完整DDL、email／channel／sponsor三表完整事实、application_config仅行摘要漂移、六来源／完整原业务结果与S3撤权清理；明确combined_independent_workload_passed=false及额外对象检查未执行。原锁／v3草稿SHA保持，pip check／diff check再次通过。只暂存三个已验证测试文件、质量门和本记录，共五文件，组合ignored草稿与私有原件不暂存。
