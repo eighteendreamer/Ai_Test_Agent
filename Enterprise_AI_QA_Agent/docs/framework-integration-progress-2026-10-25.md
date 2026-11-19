@@ -24078,3 +24078,37 @@ runner从本轮独立API结构化创建与access记录核两Session，再核cach
 定位器同步实际提交`dd49b18c421b5b5bd28209a8fcba5e9541cb38ce`，仅单行原测试与本记录。回放接入映射：v4 F／§14.3 → §571原replay DDL权限拒绝 → 原唯一initialize、三十八组件／env／质量门与新真实LOGIN专项 → **main1红；18目标红→18绿；81消费绿；2原Worker绿；完整产品首1红→1绿，最终组0skip** → 原回放最小结构及上述请求／fencing／真实本地产品已验；完整精确新制品受限main／部署Worker、scene等其它schema、MySQL／对象权限、§561旧无协议红色、真实供应商／正式Runner与全部E4/F未完成 → 六相关文件精确提交`【feat】支持持久录制回放的预初始化运行`，实际ID以Git／交付为准。不新增数据库迁移／生产路由，不重写历史记录。
 
 下一步全新f572从新提交归档，以三十八组件继续原完整main，依据实际stderr推进；goal active，总体仍粗估 **4–8周有效开发／验收**，外部等待另计，完整范围保持。
+
+## 572. v4 F／§14.3：原场景头与不可变版本的预初始化运行（2026-11-19，未提交草稿）
+
+§571回放实际提交`63fd7937927974307ca82373be2729d5f459d994`。新f572从该精确HEAD归档，archive SHA `bba0df127061262d13a7a30259e5f40e395c86e06fd7f3d4e846e0a219b97d6a`，沿原完整SDK main／维护准备／随机DML LOGIN、原CLI／PG／MySQL／Redis／RustFS门、DB2／本地RustFS／bigdata-major。命令`python -u -m pytest .codex-logs/f572_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f572-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f572-main.xml`，双流同名log，实际 **1 failed／65.97秒**，0skip。三十八组件越过，原scene初始化创建ui_recording_scene被public schema权限拒绝，原完整stderr／role-main-outcome／JUnit保留。
+
+已读scene store全部方法／DDL、Service请求hash／谱系与原录制转正式草稿机制、scene schema／contract／产品及知识与规划消费。参考位置→问题→采用：共享postgres_schema_lifecycle→场景运行初始化仍需维护DDL→只接原唯一initialize，声明两表15列、原主键／版本与请求唯一键及头创建即时键，原DDL／_bundle全内容hash／父版本行锁／追加写算法保持。不另造迁移或恢复层。历史真实`p5-recording-scene-product-first/scene-create-http.json`（201／V1、SHA853cdc4a7b026b482afb4c3aed66cc14a5159daf66553439c649ca4c24908c82）和version2.json（SHA4e5b0e72817f08342b52299278e2f68dc47b3be901c4e1197587e761c445498c）作为专项原件，先核原hash／父版本关系再沿原store保存，不重算／补写历史协议、不请求其中URL／截图。
+
+新`tests/test_recording_scene_schema_lifecycle.py`首组f572-red实际 **1 failed／16 errors／37.97秒**，0skip：历史scene-create-http.json的payload字段是HTTP JSON字符串，新fixture误用model_validate按对象读，16项在装配阶段错误；唯一Literal失败为目标缺项，但整组不能作有效TDD红基线。保留原完整log／JUnit，只将该读取改为同文件V2已用的model_validate_json，不改历史原件／断言，也尚未改生产代码。新f572-red-corrected同目标命令（原PG／Redis门、DB2／bigdata-major，独立basetemp／log／JUnit、原两warning-as-error），实际 **17 failed／43.53秒**，0error／0skip，逐JUnit核16原DDL权限拒绝＋1Literal拒绝，无fixture错误／deselect。
+
+确认有效红基线后只将initialize接共享只读核验，两表15列／五原唯一键与头创建即时键；原DDL与其它业务方法保持，配置三十九组件、env／质量门同步。新f572-target尚在运行，不提前计绿。专项通过原Service._version／update和原store验证新版本，不重算历史哈希，异常hash出现在原同事务内最后_bundle时要求头／版本整体回滚；历史原V1／V2及原请求／长输入／动作谱系保持。
+
+新f572-target同命令／独立basetemp、log与JUnit，实际 **17 passed／40.99秒**，failure／error／skip0，无deselect／warning、exit0。私有AST读回确认原initialize以外17方法／DDL及scene_hash保持、两表15列逐原DDL匹配，compileall／pip check通过，ruff／mypy未安装／运行。最小结构不是列类型／外键／默认值与部署权限完整验收。
+
+九文件原消费者组正于独立f572-consumers运行：新专项、recording_scene_contract／draft_projection、scene_knowledge_contract／scene_query_contract、共享schema／日志／权限／lifespan。显式PG／MySQL／Redis门、DB2／bigdata-major，不提前计通过。原完整场景产品的ProjectsView入口与§571已实际捕获的同一ARIA／现行NButton一致，但同样遗留role=link；复用该真实红样本与`dd49b18c4`已验证契约，将此同源消费定位器一处同步为button，exact名称、后续全部编辑／丢响应／并发／201／409／历史版本／正式草稿／归档／原事件不变断言保持，不再重复运行已证实的30秒旧定位器失败。该测试同步的完整链路仍须本轮实际产品验，不能借§571绿色宣称通过。
+
+### 跨层首红与旧V12冻结Prompt消费契约根因
+
+九文件首组f572-consumers实际 **4 failed／68 passed／105.25秒**，0skip。四失败均为test_scene_query_contract.test_actual_v12_seed_checkpoint_and_prompts_are_unchanged的basis-ack／read-ack／basis-ack-refs／read-ack-refs，原seed／checkpoint序列化均保持，失败在重新build_stage_prompts后与旧seed.stage_prompts比较。原日志／JUnit保留、不删历史Prompt／样本或吞断言。
+
+查原builder／workflow版本检查及真实消费：规划workflow从seed.stage_prompts取Prompt，兼容legacy无logic修订后缀的版本；从不拿今天builder重建替代旧seed。原test_scene_planning_contract.test_old_scene_unaware_seeds_and_prompts_remain_exact已经于90ad291b2d提交按此契约同步，四V12测试遗漏。私有f572-v12-prompt-diff保存精确差异：后来的target／dependency选择、未执行不能声称已执行及无target缺口说明等新逻辑指导与版本修订；当前planning_stages.py与HEAD字节保持，非本轮schema修改所致。根因是消费测试错误地把当前新任务Prompt当旧任务恢复oracle，而不是持久Prompt丢失。
+
+依据既有上述兼容测试及test_frozen_legacy_prompt_seed_can_resume_without_rebuilding_current_prompt，四V12测试继续精确比较完整原seed／checkpoint、stage_prompts、system_prompt和协议；新增对四份真实原件运行原CasePlanningWorkflow(None)，当前builder置为显式禁止、无planner／模型，要求恢复后完整checkpoint与原件逐字段相等、原seed仍逐字段相等。新增真实恢复断言，不将当前builder当历史正文，不改生产Prompt／workflow，不弱化消息或内容比较。首组四红保留，修正后完整九文件＋原历史冻结恢复一节点／旧scene unaware三参数共76项全新f572-consumers-corrected重验。
+
+环境原PG／MySQL／Redis门、DB2／bigdata-major；命令`python -u -m pytest tests/test_recording_scene_schema_lifecycle.py tests/test_recording_scene_contract.py tests/test_recording_scene_draft_projection.py tests/test_scene_knowledge_contract.py tests/test_scene_query_contract.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py tests/test_case_planning_stages.py::test_frozen_legacy_prompt_seed_can_resume_without_rebuilding_current_prompt tests/test_scene_planning_contract.py::test_old_scene_unaware_seeds_and_prompts_remain_exact -q -rs --tb=short --basetemp=.codex-logs/f572-consumers-corrected -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f572-consumers-corrected.xml`，双流同名log，实际 **76 passed／101.36秒**，failure／error／skip0，无deselect／warning、exit0。
+
+### 原实际场景产品终态与证据
+
+原完整产品命令`python -u -m pytest tests/test_recording_scene_product.py -q -rs --tb=short --basetemp=.codex-logs/f572-product -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f572-product.xml`，显式CLI／RECORDING_SCENE／PG／MySQL／Redis／RustFS门，DB3／本地RustFS／bigdata-major及原Memgraph不启停，RECORDING_SCENE_EVIDENCE为全新f572-product-evidence绝对目录。实际 **1 passed／70.15秒**，failure／error／skip0，无deselect／pytest warning、exit0；原npm run build含vue-tsc、Vite阶段11.65秒、完整build／preview双流保留。
+
+真实Chromium新HTML录制完整长输入与两次点击、原PG不可变事件与Memgraph固化、场景请求幂等／冲突／跨项目404、V1／V2编辑与原hash／别名定位、正式草稿原链路／同请求幂等、V3排除动作／并发201＋409、构建UI丢响应后恢复提交／页面编辑与历史版本／正式草稿、API独立进程重启、项目归档409与旧场景可读全部通过；最终两scene heads／六versions，原PG事件行全部保持。正式草稿lifecycle_status=draft、active_version_id=None，未声称已评审启用／冻结运行；无AI或外部目标调用。
+
+原Redis基线核固定replay流不存在；runner从本轮独立API access／结构化创建记录及每条cache事件核四Session归属，先完整DUMP归档再删除四本轮UUID缓存；原其它键集合／noncounter摘要与fencing保持。`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f572-readback.py')"`最终exit0，核main／无效首红装配／有效17红绿／首4消费红与新76绿／实际产品1绿全部JUnit、四V12真实恢复节点／十二缺结构参数、两头六版与UI丢响应／正式草稿、原事件全行一致、两表15列／原17方法与scene_hash、三十九组件及角色前缀残留0。私有readback曾两次把草稿状态误读case.status／version.status产生KeyError；查看实际DTO字段后按case.lifecycle_status与active_version_id核对，原业务结果和原文件均未改，不把探针失败当业务失败或跳过。compileall／pip check／diff通过，ruff／mypy未安装／运行；根锁c7b7b958…／v3稿8a43e941…保持，§561旧无协议新增HTTP1仍未解决。
+
+三个逻辑范围分别提交：历史Prompt恢复消费测试＋本记录、同源场景产品按钮定位器＋本记录、场景schema／配置／env／质量门／新专项＋本记录。上述整体验证来自三范围合并工作区，各测试提交不冒称已包含schema实现。私有证据与原v3不暂存，不push／PR；goal active，完整受限制品与部署／其它存储权限／真实供应商／正式Runner／全部E4/F继续保留。

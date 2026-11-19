@@ -1,5 +1,6 @@
 """Recorded scene navigation and frozen historical planning contracts."""
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from src.schemas.case_planning import PlanningQuery
 from src.schemas.case_planning_scenes import ScenePlanningQuery, scene_decision_types
 from src.schemas.case_planning_task import PlanningTaskSeed, PlanningTaskCheckpoint
-from src.application.test_cases.planning_stages import build_stage_prompts
+from src.application.test_cases.planning_workflow import CasePlanningWorkflow
 from src.application.test_cases.planning_evidence_references import evidence_reference_catalog, bind_evidence_references
 from src.schemas.case_planning import PlanningEvidence
 from src.schemas.case_planning_scenes import SceneReferencedEvidenceDecision, SceneEvidencePlanningDecision
@@ -37,16 +38,28 @@ def test_scene_query_wire_is_available_in_each_supported_stage(item_operations,r
 
 
 @pytest.mark.parametrize("folder", ["basis-ack","read-ack","basis-ack-refs","read-ack-refs"])
-def test_actual_v12_seed_checkpoint_and_prompts_are_unchanged(folder):
+@pytest.mark.asyncio
+async def test_actual_v12_seed_checkpoint_and_prompts_are_unchanged(folder, monkeypatch):
     raw = json.loads((ROOT/"p5-scene-planning-reference-complete"/folder/"scene-planning-recovered-pg.json").read_bytes())
     seed = PlanningTaskSeed.model_validate(raw["seed"])
     assert seed.model_dump(mode="json") == raw["seed"]
-    assert PlanningTaskCheckpoint.model_validate(raw["checkpoint"]).model_dump(mode="json") == raw["checkpoint"]
+    checkpoint = PlanningTaskCheckpoint.model_validate(raw["checkpoint"])
+    assert checkpoint.model_dump(mode="json") == raw["checkpoint"]
     p = seed.plan.config_snapshot.policy
-    prompts = build_stage_prompts(p.planning_stage_protocol,p.effect_expected_source_protocol,p.operation_prefetch_protocol,
-        p.source_identity_protocol,p.linked_source_protocol,p.evidence_reference_protocol)
-    assert prompts.model_dump(mode="json") == raw["seed"]["stage_prompts"]
+    assert seed.stage_prompts.model_dump(mode="json") == raw["seed"]["stage_prompts"]
+    assert seed.system_prompt == seed.stage_prompts.logic
+    assert p.planning_stage_protocol == seed.stage_prompts.protocol
     assert "scene_query_protocol" not in seed.model_dump(mode="json")["plan"]["config_snapshot"]["policy"]
+    # Like test_old_scene_unaware_seeds_and_prompts_remain_exact: recovery
+    # consumes the frozen seed, never today's prompt builder. Exercise the
+    # original workflow with no planner/model and compare the full checkpoint.
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Historical scene recovery must not rebuild its prompt")
+    monkeypatch.setattr("src.application.test_cases.planning_stages.build_stage_prompts", forbidden)
+    resumed = await CasePlanningWorkflow(None).run(seed, checkpoint,
+        deadline_at=datetime.now(timezone.utc) + timedelta(minutes=1))
+    assert resumed.model_dump(mode="json") == raw["checkpoint"]
+    assert seed.model_dump(mode="json") == raw["seed"]
 
 
 def test_reference_query_keeps_the_recorded_scene_identity_until_query_consumption():
