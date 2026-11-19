@@ -1071,3 +1071,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §571以`recording_replay`接原PostgresRecordingReplayStore唯一initialize，原18列／id唯一键和(recording_id,request_id)即时键沿共享只读核验，原DDL／ALTER、请求身份／Outbox同事务及claim／checkpoint／finish原方法保持。`tests/test_recording_replay_schema_lifecycle.py`复用原八事件父表与原Service生成请求hash／Outbox意图；报告为明确标记的存储fixture、不执行历史URL或浏览器。核原三状态／完整报告／派发意图及sequence保持、重复请求与内容冲突、原30秒claim和错owner拒写／终态不重领、Outbox写权限故障下同事务回滚；缺表／原升级列／键和延迟冲突键只读拒绝。
 
 沿PG／Redis门运行`python -u -m pytest tests/test_recording_replay_schema_lifecycle.py -q -rs --tb=short`，扩大原replay service／真实PG与Redis Worker／未知动作边界／本地产品、Outbox／录制／共享schema／权限消费者时显式各原live门，先核固定Redis流为空并保留归属与清理证据。原短租约故障注入不得放宽，真实浏览器／存储fixture／Executor替身分别报告，完整受限制品／部署及其它schema出口继续保留。
+
+§572以`recording_scenes`接原PostgresRecordingSceneStore唯一initialize，原头7列／版本8列、两主键／版本与请求唯一键、头创建即时键沿共享只读核验，原DDL／保存／父版本行锁／完整hash读者保持。`tests/test_recording_scene_schema_lifecycle.py`从真实历史HTTP JSON正文读取V1与V2，原hash／父版本先核再经原store保存，核完整payload／物理事实保持、原幂等与冲突、版本并发／谱系、原hash拒绝时头与版本一起回滚、归档过滤与旧版可读；缺两表／代表列／五键及延迟冲突键只读拒绝。不请求历史URL／截图、不重算或修改原历史证明。
+
+沿原PG／Redis门运行`python -u -m pytest tests/test_recording_scene_schema_lifecycle.py -q -rs --tb=short`，扩大原场景／知识／查询／草稿投影与共享schema／权限／lifespan；完整原本地产品另验实际录制、编辑／丢响应恢复、并发／归档与正式草稿，区分历史样本、替身和本轮真实链路。完整精确受限制品／部署Worker、其它存储权限和全部外部出口继续保留。

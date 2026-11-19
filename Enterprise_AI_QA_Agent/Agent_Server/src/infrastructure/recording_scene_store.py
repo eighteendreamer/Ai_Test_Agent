@@ -7,6 +7,7 @@ import json
 import logging
 
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.schemas.recording_scene import SceneBundle, SceneVersion
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,17 @@ class PostgresRecordingSceneStore:
         self._versions = settings.database.postgres_recording_scene_version_table
 
     async def initialize(self):
-        await asyncio.to_thread(self._initialize)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "recording_scenes",
+            (
+                PostgresSchemaRelation(self._heads, (
+                    "id", "project_id", "request_id", "request_hash", "current_version_id", "created_at", "updated_at",
+                ), unique_keys=(("id",),), conflict_keys=(("project_id", "request_id"),)),
+                PostgresSchemaRelation(self._versions, (
+                    "id", "scene_id", "project_id", "version", "request_id", "request_hash", "created_at", "payload",
+                ), unique_keys=(("id",), ("scene_id", "version"), ("scene_id", "request_id"))),
+            ), self._initialize,
+        )
 
     def _initialize(self):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
