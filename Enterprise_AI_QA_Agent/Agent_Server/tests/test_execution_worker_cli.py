@@ -42,6 +42,7 @@ from src.schemas.channel_config import ChannelAdvancedSettings
 from src.schemas.model_config import ModelCapabilitiesOverride, ModelTransportOptions
 from src.schemas.case_planning import CasePlanningPolicy
 from src.schemas.settings import GeneralSettingsPayload, ModelConfigUpdateRequest
+from tests.postgres_test_cleanup import wait_for_owned_database_disconnect
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
     reason="requires isolated PostgreSQL database, MySQL, RustFS and explicitly configured Redis")
@@ -245,6 +246,7 @@ async def isolated_runtime(
                 # Only this fixture's freshly created database is removable.
                 owner = conn.exec_driver_sql("SELECT pg_get_userbyid(datdba)=current_user FROM pg_database WHERE datname=%s", (database,)).scalar()
                 assert owner is True
+                wait_for_owned_database_disconnect(conn, database)
                 assert conn.exec_driver_sql("SELECT count(*) FROM pg_stat_activity WHERE datname=%s", (database,)).scalar() == 0
                 conn.exec_driver_sql(f'DROP DATABASE "{database}"')
                 assert conn.exec_driver_sql("SELECT 1 FROM pg_database WHERE datname=%s", (database,)).first() is None

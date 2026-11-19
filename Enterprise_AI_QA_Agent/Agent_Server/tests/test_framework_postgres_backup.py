@@ -14,7 +14,6 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -33,6 +32,7 @@ from src.runtime.postgres_tool_job_store import PostgresToolJobStore
 from src.schemas.runtime_binding import RuntimeCheckpointSource
 from src.schemas.session import ApprovalDecisionRequest
 from tests.live_postgres_config import LivePostgresTestConfig
+from tests.postgres_test_cleanup import wait_for_owned_database_disconnect
 from tests.test_agent_task_dispatch import harness, build_services
 from tests.test_framework_checkpoint_fencing import checkpoint_harness, config
 from tests.test_framework_approval_projection import projection_harness
@@ -86,15 +86,7 @@ def backup_databases(monkeypatch, postgres_commands):
             selected.database.postgres_database = name
             postgres_engine(selected).dispose()
             with postgres_engine(base).connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-                deadline = time.monotonic() + 5
-                while True:
-                    active = conn.exec_driver_sql("SELECT pid FROM pg_stat_activity WHERE datname=%s", (name,)).all()
-                    if not active or time.monotonic() >= deadline:
-                        break
-                    # Closing the client pool sends disconnect first; observe
-                    # these same owned server backends finish without killing.
-                    time.sleep(.05)
-                assert not active, f"Owned H12 database still has live connections: {name}"
+                wait_for_owned_database_disconnect(conn, name)
                 conn.exec_driver_sql(f'DROP DATABASE "{name}"')
                 assert conn.exec_driver_sql("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).first() is None
 
