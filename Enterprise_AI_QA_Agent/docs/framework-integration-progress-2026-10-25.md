@@ -23804,3 +23804,41 @@ run十一列／id，item十四列／id及(run_id,position)、(run_id,case_id,cas
 映射：v4 F／§14.3 → §563三十组件已越过＋§564运行真实DDL失败 → 原四表／修订两个初始化入口、三十一组件配置、新真实LOGIN二十六项、原计划／运行／时长／回归消费者与三生产CLI参数、env／质量门／本记录 → **main1红；26目标红／26绿；189消费者绿／3生产绿，最终0skip** → **运行五表最小结构及上述原本地消费已验；§561旧协议失败、完整新制品DML main／部署Worker、其它schema／MySQL／对象权限、真实供应商／正式Runner／built-App／E4/F未完成** → 六相关文件status／diff和精确暂存后提交`【feat】支持运行与结果账本的预初始化运行`，实际ID以Git／交付为准，不含原v3稿／私有证据，不push／PR。
 
 下一步从新提交归档到全新f565目录，以三十一组件继续原完整main，按下一实际失败推进；完整A/B/C/D/E/F和前节列明未完成出口保留，goal active。整体粗估仍 **4–8周有效开发／验收**，外部环境／授权等待另计。
+
+## 565. v4 F／§14.3：ToolJob与原工具制品两表的预初始化运行（2026-11-19）
+
+### 三十一组件制品首失败与原调用链
+
+§564实际提交`209f09ab0e7d752d307a70a0208636a2ef8a9f00`，仅六相关文件，§561旧协议研究失败保留。新f565目录沿原SDK完整main维护准备／checkpoint准备和随机DML LOGIN启动，EXECUTION_CLI／PG／MYSQL／REDIS／RUSTFS门、DB2／本地RustFS／bigdata-major不变。命令`python -u -m pytest .codex-logs/f565_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f565-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f565-main.xml`，双流同名log，实际 **1 failed／77.93秒**，原三十一组件越过，PostgresToolJobStore._initialize_sync创建ToolJob表被public schema权限拒绝。archive SHA `f038dfd7dcf40034d6487363da93e1c0ad5bfb4db8949c918e0a491915a03d17`，role-main-outcome／stderr／JUnit保留，未重复运行换绿。
+
+先读原ToolJobStore全部状态／执行token／输出观察／结算／inline制品／stale接口、ToolJobService／ToolRuntime、framework_tool_authority／activity、case action初始化链／effect capture及原schema helper和同类组件。参考位置→问题→采用：本项目共享postgres_schema_lifecycle和既有ON CONFLICT读写→原Job／artifact运行初始化仍DDL且必须即时冲突键→唯一initialize声明Job二十列、artifact十三列及原ON CONFLICT(id)即时键；复用conflict_keys，不新增校验器／调度／fallback。原DDL、46其它类成员和三个模块codec函数AST保持；动作／operation／effect／consumption等初始化不混进本步，Literal tool_jobs使总组件三十二，env／quality gate同步。最小结构不等于列类型／默认值／全部权限和完整main已验。
+
+### 真实受限LOGIN红测、首次绿测失败与fixture纠正
+
+新增`tests/test_tool_job_schema_lifecycle.py`复用restricted_checkpoint_login随机恢复库／真实LOGIN，维护沿原DDL准备两表后只给SELECT／INSERT／UPDATE，不给DELETE／schema CREATE。原ToolJobService.build_job生成明确存储metadata fixture，保存十二原状态、完整0／False／None输入／输出和原输出观察hash、执行token、inline JSON制品；初始化保持两关系OID／结构／全行及原读取，原saved output继续partial结算、create-if-absent不替换Job、终态不可重领；旧token心跳／finish拒绝、原调用方同事务第二Job真实CHECK拒绝回滚全部写入。两表缺失／关键列／主键及延迟主键只读拒绝不修复。专项无工具handler／模型／目标HTTP或效果意图，不能当实际动作准入／效果账本／领域Runner证明。
+
+环境PG／Redis门、DB2／bigdata-major；私有f565-tests-run还显式原本地MySQL／RustFS／计划run／CLI门，但目标文件不新增这些调用。命令`python -u -m pytest tests/test_tool_job_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f565-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f565-red.xml`，双流同名log，实际 **14 failed／38.35秒**，13DDL权限拒绝＋1Literal拒绝，error／skip0，无fixture装配错／deselect；逐JUnit核对命中目标缺陷后才修改唯一initialize及Literal。
+
+新f565-target路径首绿测实际 **13 passed／1 failed／34.75秒**，0skip。第110行完整ToolArtifact DTO比较失败；原_artifact_from_row→ensure_utc_datetime明确将aware UTC转换为naive UTC，新fixture却用datetime.now(timezone.utc)。原codec及生产原有ToolJobService.build_job使用naive UTC保持，单独原codec探针确认唯一差异为created_at；该探针遍历实例model_fields产生一条Pydantic弃用警告，不计为pytest全绿或生产问题。fixture改用原datetime.utcnow约定，保留完整DTO和物理事实断言，不忽略时间字段、不改生产codec／原读写规则。修正后新f565-target-corrected路径运行中，结果须另追加，不覆盖首失败。compileall／pip check通过，原46类成员及三个codec AST已核保持；本步仍未提交草稿。
+
+修正后目标实际 **14 passed／39.14秒**，failure／error／skip0，无deselect／pytest warning、exit0；完整DTO、两表物理事实／十二状态、原保存输出partial结算／token／制品、即时冲突键及调用方回滚全部通过。三十二组件环境读回通过、测试文件compileall再次通过，ruff／mypy仍未安装／运行。随后在新f565-consumers路径执行十文件原消费者，显式原PG／MySQL／Redis／RustFS、CASE_PLANNING／PLAN_RUN_CREATION／RUN_DEPENDENCIES门，保留输出交付后失败／审批恢复及框架ToolJob执行权／活动账本／独立Worker强杀；串行运行期间可用内存曾约0.56GiB，未改原超时／租约／断言或关闭其它应用。本段不提前计消费者通过。
+
+### 原输出恢复／框架执行权和活动账本消费者
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_PLAN_RUN_CREATION=1 RUN_LIVE_RUN_DEPENDENCIES=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，runner还显式CLI门但本组不含生产CLI文件。实际命令`python -u -m pytest tests/test_tool_job_schema_lifecycle.py tests/test_tool_operation_observation.py tests/test_tool_runtime_heartbeat.py tests/test_artifact_storage_service.py tests/test_framework_tool_authority.py tests/test_framework_tool_activity.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f565-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f565-consumers.xml`，双流同名log，实际 **119 passed／232.71秒**，failure／error／skip0，无deselect／pytest warning、exit0。
+
+原实际HTTP准备返回／制品交付中断／输出commit回执丢失／原检查点恢复不重复POST、改变输出或终态拒绝覆盖、原心跳监督清理、撤销owner拒绝claim／heartbeat／observe／finish／save／artifact／dispatch、迟到响应只追加非权威证据、不同epoch／Attempt不能结算旧执行、原活动账本／子等待／unknown尾部／调用方回滚及独立Worker强杀均包含。原p2-operation-output-recovery.json实际保存POST／GET／DELETE各1、repeated_post=false／delivery interrupted；正式结果failed是原目标count1与固定count0矛盾的期望，不把保存响应当业务passed。纯存储fixture、内存替身、官方框架／真实PG／Redis／RustFS／独立进程和受控loopback HTTP分开，不称真实供应商或正式领域Runner已验；§561旧协议红色继续保留。
+
+119绿后开始新f565-production目录的原API／CLI三参数验证，本段不提前计通过。三十二组件完整DML main／部署Worker、原动作／operation／effect／consumption其它schema和全部E4/F仍未完成。
+
+### 原生产API／独立CLI三参数及提交出口
+
+原`tests/test_execution_worker_cli.py`全模块complete／budget-exhausted／receipt-correction三个参数，环境沿上组本地真实PG／MySQL／Redis DB2／RustFS并显式`RUN_LIVE_EXECUTION_CLI_TESTS=1 QA_APPROVAL_MODEL_BUDGET_CLI_DIR=<Agent_Server绝对路径>/.codex-logs/f565-production-evidence`；命令`python -u -m pytest tests/test_execution_worker_cli.py -q -rs --tb=short --basetemp=.codex-logs/f565-production -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f565-production.xml`，双流同名log，实际 **3 passed／259.55秒**，failure／error／skip0，无deselect／pytest warning、exit0。原fixture／断言未改，不新增容器／外部目标／付费供应商调用。
+
+原完整API正式case启用／计划和套件冻结／run、独立CLI领取／审批等待、API重启与create确认后再次重启、原预算和回执纠正、结果入库及终态重投均通过。原预算8／3／8不被重启默认18／13／18覆盖；正式status为passed／error／passed，原loopback模型HTTP总数5／4／6，业务POST／GET／DELETE各1、业务剩余记录0，终态重投新增模型／目标HTTP均0；回执纠正timeout60／max_retries0和请求响应对象读回通过。默认维护账号的完整生产消费不代表三十二组件受限main／部署Worker或真实供应商／正式领域Runner已验。
+
+实际`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f565-readback.py')"`exit0，核六组JUnit保留main红／14目标红／首绿13通过1fixture错／修正14绿／119消费绿／3生产绿、十必跑权限／输出恢复／强杀／回滚节点、真实HTTP恢复JSON及三生产JSON。DB2八原固定文档键type／DUMP SHA前后相等，原UUID资源由原fixture清理，两临时角色前缀0；原46类成员和三个codec函数AST保持、三十二组件环境读回通过，锁c7b7b958…／v3稿8a43e941…保持。compileall／pip check和配置全局引用核对通过，ruff／mypy未安装／运行；私有证据／原稿不暂存。§561旧协议新增HTTP1依然未解决，读回脚本明确保留该事实，不以本组全绿覆盖。
+
+映射：v4 F／§14.3 → §564三十一组件已越过＋§565真实ToolJob DDL失败 → 原唯一initialize／两表即时键、三十二组件配置、新真实LOGIN十四项、原输出／框架执行权／活动／强杀和三生产CLI参数、env／质量门／本记录 → **main1红；14目标红；首绿13通过1fixture错，修正14绿；119消费绿／3生产绿，最终0skip** → **ToolJob两表最小结构和上述原本地消费已验；§561旧协议红色、完整新制品DML main／部署Worker、其它schema／MySQL／对象权限／E4/F及全部外部出口未完成** → 六相关文件status／diff和精确暂存后提交`【feat】支持工具任务与制品的预初始化运行`，实际ID以Git／交付为准，不含v3稿／私有证据，不push／PR。
+
+下一步从真实新提交归档到全新f566目录，三十二组件继续原SDK完整main／Worker，按下一实际失败推进；完整A/B/C/D/E/F、两真实模型出口、其它模式E3／built-App、真实供应商／正式Runner、自然失租首因、§561旧协议、长稳容量／全部副本／跨主机、共同停写／保留期／未知效果／旧Worker排空、ANN维护窗口／容量、MCP投影差异及全部权限仍保留，goal active。整体粗估仍 **4–8周有效开发／验收**，外部环境与授权等待另计。

@@ -9,6 +9,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.postgres_identifiers import postgres_index_name, postgres_relation_parts
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
@@ -30,7 +31,20 @@ class PostgresToolJobStore:
         self.effect_evidence = PostgresCaseEffectEvidence(settings)
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "tool_jobs",
+            (
+                PostgresSchemaRelation(self._settings.database.postgres_tool_job_table,
+                    ("id", "session_id", "turn_id", "trace_id", "call_id", "tool_key", "tool_name",
+                        "status", "attempt", "summary", "error_message", "artifact_count", "input_payload",
+                        "output_payload", "metadata", "created_at", "updated_at", "heartbeat_at",
+                        "started_at", "completed_at"), conflict_keys=(("id",),)),
+                PostgresSchemaRelation(self._settings.database.postgres_tool_artifact_table,
+                    ("id", "tool_job_id", "session_id", "turn_id", "trace_id", "tool_key", "artifact_type",
+                        "label", "path", "storage_mode", "content_text", "metadata", "created_at"),
+                    conflict_keys=(("id",),)),
+            ), self._initialize_sync,
+        )
 
     async def save_job(self, job: ToolJobRecord) -> ToolJobRecord:
         return await asyncio.to_thread(self._save_job_sync, job)
