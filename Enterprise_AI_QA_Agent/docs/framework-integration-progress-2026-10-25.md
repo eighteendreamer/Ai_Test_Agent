@@ -24594,3 +24594,27 @@ f591-target实际 **2 failed／1639.34秒（27分19秒），0skip／error**。�
 `python .codex-logs/f595-readback.py`exit0核三份JUnit（保留首1红）、两测试最终SHA、queued→delivered的原清单／应用收据、原六个已返回Popen／原七份来源、新待命两份来源及全PG原件、原v3草稿／根锁不变；私有f595-readback.json保存。另`python -u -m pytest tests/test_execution_cli_processes.py -q -rs --tb=short --basetemp=.codex-logs/f595-process-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f595-process-consumers.xml`实际 **2 passed／10.02秒，0skip／failure／error／warning**，核默认和选择Python／源码的真实子进程。compileall／pip check／diff check通过，ruff／mypy仍缺失未运行。所有私有原件不暂存，新增ignored测试精确force add，原v3草稿保持。
 
 映射：v4 F／§14.2 → §595 → 原双制品helper三可选测试接缝、新旧workload清点／原生应用核验／实际进程退出／当前制品待命专项、质量门与本记录 → 首测试契约1红→原收据／应用／展示消费者108绿0skip→完整目标1绿0skip→真实子进程2绿0skip → 本fixture旧工作完成及自有进程退出后当前制品待命已验；不构成生产全局退役或未来迟到旧投递已有消费者的证明。未知远端效果、自然失租首因、跨主机／全存储同时最小权限、真实供应商及其余完整v4出口继续未完成 → 四相关文件精确提交`【test】验证旧绑定完成后的进程退出与新制品待命`，实际ID以Git／后续追加为准，不push／PR。整体goal active，完整范围保持；下一步复用该链检查迟到旧投递及原兼容消费者，不另造调度。总体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 596. v4 F／§14.2：退出后迟到原投递的拒领与兼容终态ACK（2026-11-19，未提交）
+
+§595实际提交`95df5845f`。修改前读原AgentTaskDispatcher._handle_controlled_case、FrameworkWorkerCapabilities.require_runtime_artifact、原RedisTaskWorker／RedisTaskQueue的defer／reclaim／ACK及§595完整测试。参考位置→问题→采用：原runtime artifact检查先于terminal ACK→空队列待命不能证明以后迟到投递可由当前版本消费→从原PG outbox读取原case_approval同一reference-only payload，保持绑定、正式运行、收据不变；原RedisTaskDeferred保留PEL机制→不能靠重投改变身份或直接父进程ACK→新制品真实CLI拒领后，原兼容制品真实CLI按原fixture idle接领并终态ACK，无新调度或执行分支。
+
+只在§595完整旧／新制品链全部通过后追加这段，仍两套全新原锁离线环境；待命stream已清理的事实显式验证，再创建本fixture唯一新组发布原payload。目标要求原stream项保留、单条PEL在新版本defer后仍属原consumer且times_delivered=1、无dead letter；原兼容CLI终态ACK后PEL清0。三份全PG原件before／deferred／acknowledged必须相同，含原Task／Attempt／native writes／审批receipt／模型ledger；核新增两CLI的原制品／独立prefix及关闭新准入配置。原HTTP模型服务已在前段关闭，新增阶段只读原结算，不新增供应商请求或伪造返回；不能扩称远端调用已取消或自动生产兼容路由已验。
+
+本节扩大既有明确契约的真实验收，不人为回退已实现产品逻辑制造红灯；真实失败必须保留原件后查因。暂无生产src／配置／依赖变化。先冻结本节SHA，再运行全新完整目标；原§595的108消费者与1完整绿只属于其当时源码，不替代本节运行。整体goal active，完整范围／工期4–8周粗估保持，未据旧Task等待标记或清空队列宣布整体排空。
+
+原五live门／DB2／本地RustFS／bigdata-major，RUN_OFFLINE_RELEASE_INSTALL=1与QA_RELEASE_WHEELHOUSE=f517-cache-wheels，新`python -u -m pytest tests/test_framework_worker_retirement.py -q -rs --tb=short --basetemp=.codex-logs/f596-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f596-target.xml`实际 **1 passed／818.51秒（13分38秒），0skip／failure／error／deselect／warning**。包含两套本次全新离线安装／来源／原完整业务／待命及清理，不用旧§595结果代替。原正式passed、四native messages／六次loopback HTTP／五completed ledger、delivered且有完整应用证明全部重新通过；原API显式stop与其余CLI exit0区分保持。
+
+迟到阶段两新增真实CLI均exit0，总共十一份来源证明；当前精确HEAD`95df5845f`制品拒领同一原payload，单条PEL consumer=retired-late-current、times_delivered=1，实际idle观测2425ms，已满足原fixture既有1000ms，未修改时间／lease或由父进程接领。原兼容制品随后真实CLI reclaim并终态ACK，原stream项保留、PEL清0、无dead letter。三份before／deferred／acknowledged **88张表／139行** 原件完全相同，含checkpoint／receipt／Task／Attempt／model ledger。原服务已关闭后的此阶段仅证明终态读取与确认，不代表远端未知调用可取消、重发或自动路由；旧制品／绑定及所有历史记录仍保留。
+
+f596-source-sha256.json已冻结两测试SHA，初步读回一致；五文件f596-consumers正在顺序运行原queue／worker单元、真实Redis/PG delivery故障、审批settlement终态只读ACK和SDK执行／读取能力。全部结果待终态另记，未把进行中的点数计作通过统计。compileall／pip check／diff check通过；ruff／mypy缺失未运行。
+
+2026-11-20 00:00原五文件完整命令`python -u -m pytest tests/test_redis_task_queue.py tests/test_redis_task_worker.py tests/test_live_redis_task_delivery.py tests/test_controlled_case_approval_settlement.py tests/test_ai_stream_worker_capabilities.py -q -rs --tb=short --basetemp=.codex-logs/f596-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f596-consumers.xml`实际 **125 passed／8 skipped／1199.00秒（19分58秒），0failure／error／warning**。八skip全是最后能力文件原live标记缺RUN_LIVE_PLAN_RUN_CREATION；原五live门齐全但不替代该专用门，是本轮执行漏设，非服务不可用或代码通过，不改skip条件。
+
+查原test_ai_stream_worker_capabilities导入的test_ai_stream_controlled_case.live，确认只缺该显式门。补RUN_LIVE_PLAN_RUN_CREATION=1，原五live门／DB2／本地RustFS／bigdata-major不变，新`python -u -m pytest tests/test_ai_stream_worker_capabilities.py -q -rs --tb=short --basetemp=.codex-logs/f596-capability-final -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f596-capability-final.xml`已开始，整个文件运行、不deselect八项，不重跑其它已通过四文件隐藏首skip。私有读回脚本同样必须显式保留133总项／8skip和补跑统计；结果另记。
+
+2026-11-20补跑f596-capability-final最终 **16 passed／136.01秒（2分16秒），0skip／failure／error／deselect／warning**，含此前八项live全部执行。四种原transport分别核无SDK执行能力时首次claim／审批claim拒绝且不变、已声明能力正常首次领取／实际失租观察、正式批准完成后关闭全部writer／SDK执行能力仍可按原件终态ACK；前后全PG不变与准确本地provider次数均保留。这里是Agent环境中的官方框架／SDK与真实四介质，不是独立Python进程；独立两环境／十一进程及真实原main／CLI由本节f596-target单独证明，真实供应商依然未调用。
+
+`python .codex-logs/f596-readback.py`exit0核目标1绿0skip、首五文件125绿8skip与补跑16绿0skip三份JUnit、两测试冻结SHA、十一份来源证明、迟到原payload／单条首次PEL／三份88表139行原件相同、原正式passed／六次本地HTTP／四native messages／完整applied receipt，以及原v3草稿／根锁不变；f596-readback.json保存，不覆盖首skip。compileall／pip check／diff check通过；ruff／mypy缺失未运行。生产src／配置／依赖均未变，私有原件不暂存。
+
+映射：v4 F／§14.2 → §596 → 原同一真实worker retirement测试扩展迟到原outbox投递／新制品defer／原兼容制品终态ACK、质量门与本记录 → 新完整1绿0skip；五消费者125绿8skip→专用门全文件补跑16绿0skip → 本fixture退出后迟到原投递保留／兼容确认已验，未新增执行Attempt或model ledger、未删除stream原项／任何历史业务原件。自动生产兼容路由、全局旧Worker移除、未知远端效果／自然失租首因、跨主机／全存储同时最小权限、真实供应商与其余完整v4出口继续未完成 → 三相关文件精确提交`【test】验证旧进程退出后迟到审批投递的兼容确认`，实际ID以Git／交付为准，不push／PR。整体goal保持active，未把此子步计作全系统完成；下一步继续核审批delivery与application的清点表达及其保留消费，不据已完成Task或单个case的证明推定全库排空。总体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。

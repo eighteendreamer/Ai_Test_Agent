@@ -1153,3 +1153,7 @@ retention读取新清单返回report v2，列出所有ready／invoking／unknown
 只有原自有旧API／Worker的真实Popen已退出，才在同一端口启动当前制品关闭新准入／两policy为空的待命API和原v2空队列Worker。要求新API读取原完整终态、全部原PG行和Redis stream／PEL不变、各进程源码／依赖来源和关闭状态明确；首次冻结900秒，原helper默认300不变，恢复不续期。该测试不删除旧制品／历史记录，不证明生产全局退役、未知远端效果已结清、所有模式／跨主机或未来迟到旧投递已有兼容消费者；这些必须继续独立验收。
 
 原main helper在完整重放断言后会清理自己的`:sdk-main-v2` stream；待命阶段须先验证该自有清理已发生，再由原RedisTaskQueue.connect建立显式空组并冻结该阶段stream／PEL基线，不能对已删除的group调用XPENDING或冒称其跨阶段一直存在。待命基线核验结束后只清本fixture该唯一stream，全部PG原件前后落盘比较；不触及共享队列。
+
+§596接续同一演练，在上述原进程退出及新制品待命全部通过后，从原PG outbox读取完全相同的终态case_approval投递，发布到该fixture显式新建的自有组。当前制品必须按原release不符defer，单条stream原件／PEL及全部PG原件保持；等待Redis实际idle达到原fixture既有值后，仅由原兼容制品的真实v2 CLI reclaim并ACK。必须保留原stream项、PEL归零、无dead letter，全部PG（含checkpoint／receipt／Attempt／ledger）逐行保持；两新增CLI来源与关闭新准入配置核验。模型HTTP服务已随原完整helper关闭，此后只验证原终态阅读／ACK，不授予再次发送能力，不证明真实远端效果取消或自动兼容路由。不得删除旧制品或以空队列证明其未来不再需要。
+
+扩大消费方`test_ai_stream_worker_capabilities.py`时，除原五live门外，必须显式`RUN_LIVE_PLAN_RUN_CREATION=1`；该文件从原controlled_case导入的live标记依赖此门。缺门而skip的八项不能计绿，须保留首记录后，在新证据目录补跑整个能力消费文件；不重跑已通过的其它四文件来掩盖省略。

@@ -1,4 +1,5 @@
 """Finish the original bound workload before stopping its owned old processes."""
+import asyncio
 from contextlib import AsyncExitStack,asynccontextmanager
 from datetime import datetime
 import json
@@ -14,7 +15,7 @@ from src.runtime.framework_approval_journal import FrameworkApprovalJournal,fram
 from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
 from src.schemas.framework_approval import FrameworkInterruptLink,approval_value_hash
 from src.schemas.runtime_binding import RuntimeBinding
-from tests.test_execution_worker_cli import isolated_runtime,wait_api
+from tests.test_execution_worker_cli import child_environment,isolated_runtime,wait_api
 from tests.test_framework_installed_approval import (
     ReleaseProcesses,database_originals,
     test_new_independent_release_defers_old_approval_and_bound_release_finishes as run_original_handoff,
@@ -176,3 +177,83 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             "original_helper_owned_stream_cleanup_verified":True,
             "production_routing_changed":False,"scope":"owned local old workload and processes only",
             "production_wide_retirement_proven":False},indent=2),encoding="utf-8")
+
+        # A zero-work standby does not prove that a delayed old outbox delivery
+        # can be consumed by this newer artifact. Publish the exact original,
+        # then retain the compatible artifact for its read-only terminal ACK.
+        approval_task,=[value for value in facts.task_references if value.operation=="case_approval"]
+        with postgres_connect(settings) as connection,connection.cursor() as cursor:
+            cursor.execute(f"SELECT payload FROM {settings.database.postgres_task_outbox_table} "
+                "WHERE stream=%s AND payload->>'task_id'=%s ORDER BY id LIMIT 1",(stream,approval_task.task_id))
+            delivery=cursor.fetchone()["payload"]
+        assert delivery["runtime_binding"]==detail["binding"] and delivery["task_id"]==approval_task.task_id
+        (tmp_path/"retirement-late-original-delivery.json").write_text(json.dumps(delivery,indent=2),encoding="utf-8")
+        original_settings=settings.model_copy(deep=True)
+        original_settings.deep_agents.new_turns_enabled=False
+        original_settings.deep_agents.message_submission_policy=None
+        original_settings.deep_agents.controlled_case_submission_policy=None
+        processes.env=child_environment(original_settings)
+        before=database_originals(settings)
+        (tmp_path/"retirement-late-database-before.json").write_text(json.dumps(before,indent=2),encoding="utf-8")
+        redis=Redis.from_url(settings.database.redis_url)
+        queue=RedisTaskQueue(settings.database.redis_url,stream=stream,group=group)
+        try:
+            assert await redis.exists(stream)==0
+            await queue.connect()
+            message_id=await queue.enqueue(delivery)
+            entries=await redis.xrange(stream)
+            assert len(entries)==1
+            incompatible=standby.start("retired-late-current","-m","src.cli.run_agent_v2_worker",
+                "--once","--worker-id","retired-late-current","--release-store",str(tmp_path/"releases"),
+                "--release-reference",str(reference_path))
+            assert await standby.wait(incompatible,timeout=180)==0
+            deferred=database_originals(settings)
+            (tmp_path/"retirement-late-database-deferred.json").write_text(json.dumps(deferred,indent=2),encoding="utf-8")
+            assert deferred==before and await redis.xrange(stream)==entries
+            pending,=await queue.pending()
+            assert pending["message_id"]==message_id and pending["consumer"]=="retired-late-current"
+            assert pending["times_delivered"]==1 and await redis.xlen(stream+":dead_letter")==0
+            (tmp_path/"retirement-late-pending.json").write_text(json.dumps(pending,indent=2),encoding="utf-8")
+            stderr=(tmp_path/"retired-late-current.stderr").read_text(encoding="utf-8")
+            assert "framework_release_artifact_unavailable" in stderr and "redis_task_deferred" in stderr
+            # Observe the existing fixture's actual Redis idle requirement;
+            # never shorten it, edit a lease, or reclaim in the parent process.
+            until=asyncio.get_running_loop().time()+5
+            while pending["time_since_delivered"]<settings.orchestration.redis_task_reclaim_idle_ms:
+                assert asyncio.get_running_loop().time()<until
+                await asyncio.sleep(.05)
+                pending,=await queue.pending()
+            compatible=processes.start("retired-late-compatible","-m","src.cli.run_agent_v2_worker",
+                "--once","--worker-id","retired-late-compatible","--release-store",str(tmp_path/"releases"),
+                "--release-reference",str(settings.deep_agents.release_reference))
+            assert await processes.wait(compatible,timeout=180)==0
+            acknowledged=database_originals(settings)
+            (tmp_path/"retirement-late-database-acknowledged.json").write_text(json.dumps(acknowledged,indent=2),encoding="utf-8")
+            assert acknowledged==before and not await queue.pending()
+            assert await redis.xrange(stream)==entries and await redis.xlen(stream+":dead_letter")==0
+            stderr=(tmp_path/"retired-late-compatible.stderr").read_text(encoding="utf-8")
+            assert "agent_case_delivery_acknowledged" in stderr and '"automatic_replay":false' in stderr
+        finally:
+            await standby.close()
+            await processes.close()
+            await queue.close()
+            await redis.delete(stream,stream+":dead_letter")
+            await redis.aclose()
+        assert all(child.poll() is not None for child,*_ in (*processes.children,*standby.children))
+        late_proofs={}
+        for label,number in (("retired-late-current",1),("retired-late-compatible",0)):
+            proof=json.loads((tmp_path/(label+".release.json")).read_bytes())
+            source=current_source if number else processes.source
+            assert proof["release_reference"]==references[number] and proof["prefix"]==str(prefixes[number])
+            assert proof["source_root"]==str(source) and proof["phase"]=="returned"
+            assert proof["dependency_count"]==len(material["observations"][number]["dependencies"])
+            assert proof["src_module_count"]>100
+            assert not any(proof[key] for key in ("new_turns_enabled","case_policy_configured","message_policy_configured"))
+            late_proofs[label]=proof
+        (tmp_path/"owned-worker-late-delivery-result.json").write_text(json.dumps({
+            "references":references,"delivery_message_id":message_id,"task_id":approval_task.task_id,
+            "current_artifact_deferred":True,"compatible_artifact_terminal_acknowledged":True,
+            "original_stream_entry_retained":True,"all_original_pg_rows_unchanged":True,
+            "no_new_execution_attempt_or_model_call":True,"pending_after_ack":0,"processes":late_proofs,
+            "automatic_compatibility_routing_proven":False,"production_wide_retirement_proven":False},
+            indent=2),encoding="utf-8")
