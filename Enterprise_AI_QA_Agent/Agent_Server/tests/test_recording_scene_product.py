@@ -146,7 +146,7 @@ async def actual_recording_scene_management(tmp_path, scene_probe=None, *, addit
                 async with product_browser(tmp_path,port,evidence) as (page,errors,network):
                     await expect(page.locator(".left-nav")).to_be_visible()
                     await page.goto(page.url.split("/home")[0]+f"/projects/{project_id}")
-                    await page.get_by_role("link",name="录制场景",exact=True).click()
+                    await page.get_by_role("button",name="录制场景",exact=True).click()
                     await expect(page.get_by_role("heading",name="录制场景 · 场景项目")).to_be_visible()
                     committed=[]
                     async def lose_response(route):

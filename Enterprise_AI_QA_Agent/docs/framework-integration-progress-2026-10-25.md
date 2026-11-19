@@ -24112,3 +24112,5 @@ runner从本轮独立API结构化创建与access记录核两Session，再核cach
 原Redis基线核固定replay流不存在；runner从本轮独立API access／结构化创建记录及每条cache事件核四Session归属，先完整DUMP归档再删除四本轮UUID缓存；原其它键集合／noncounter摘要与fencing保持。`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f572-readback.py')"`最终exit0，核main／无效首红装配／有效17红绿／首4消费红与新76绿／实际产品1绿全部JUnit、四V12真实恢复节点／十二缺结构参数、两头六版与UI丢响应／正式草稿、原事件全行一致、两表15列／原17方法与scene_hash、三十九组件及角色前缀残留0。私有readback曾两次把草稿状态误读case.status／version.status产生KeyError；查看实际DTO字段后按case.lifecycle_status与active_version_id核对，原业务结果和原文件均未改，不把探针失败当业务失败或跳过。compileall／pip check／diff通过，ruff／mypy未安装／运行；根锁c7b7b958…／v3稿8a43e941…保持，§561旧无协议新增HTTP1仍未解决。
 
 三个逻辑范围分别提交：历史Prompt恢复消费测试＋本记录、同源场景产品按钮定位器＋本记录、场景schema／配置／env／质量门／新专项＋本记录。上述整体验证来自三范围合并工作区，各测试提交不冒称已包含schema实现。私有证据与原v3不暂存，不push／PR；goal active，完整受限制品与部署／其它存储权限／真实供应商／正式Runner／全部E4/F继续保留。
+
+历史Prompt恢复消费测试实际提交`ac2b5a176009de4ba1551759ca02099f66cd56e5`，仅原四参数测试与本记录。随后场景产品同源按钮定位器单行＋本记录提交`【test】同步场景产品验收的按钮入口`，实际ID以Git／交付为准；原§571真实ARIA红样本、此处原完整产品1绿及未完成范围均保持。
