@@ -24764,3 +24764,19 @@ f601-config-target实际 **8 passed／24.73秒，0skip／failure／error**，一
 私有f601-readback.json核四份红绿JUnit、两个最终源码SHA、实际HTTP新策略与冻结输入精确相等／revision1、原四配置行完整安全指纹不变、准确一个新(scope,key)、原物理身份／DDL不变、自有MySQL账号与DB清理、锁／v3草稿SHA保持。首私有读回错误地在整个JSON搜索payload_json，匹配到保留SHOW CREATE中的列名而失败；按scoped_rows字段核正文不持久化后通过，f601-readback-initial-failure.json保留此错误原因，不改产品或测试断言。compileall两测试／pip check／diff check通过，ruff／mypy缺失未运行。
 
 映射：v4 F／§14.3 → §601 → 唯一MySQL配置行安全投影／显式准确新增比较、真实受限DML及原HTTP专项／质量门／本记录 → 2有效红6绿→8目标绿→9含HTTP绿→七消费者34绿0skip → 逐行配置契约已验证，尚未改写旧f600失败或证明独立SDK组合新增只有此一项；下一步将该契约接入原组合草稿，以原Run冻结策略核作用域／revision／payload，保持其它完整断言，再进行新的精确制品验收。仅四相关文件提交`【test】核验运行策略新增与原配置保留`，实际ID以Git／后续追加为准，不含组合草稿／原v3／私有原件、不push／PR。整体goal active，Redis ACL／跨主机／真实供应商／自然失租首因／其余完整v4出口保持，粗估仍 **4–8周有效开发与验收**，外部等待另计。
+
+## 602. v4 F／§14.3：逐行策略契约接入原独立SDK受限组合（2026-11-20，未提交）
+
+§601实际提交18123559c960ddb68182574b45e7b7c81bede7bd，已有真实DML／原HTTP和七消费者34绿；上一续接为实际进展，未把其当整体。继续审阅本轮自有组合ignored草稿与原scoped SDK对象／来源检查，保留所有原断言和此前失败目录。只读回§600最后sdk-main-result确认Run冻结config_snapshot确与明确原PUT的CasePlanningPolicy(scope=实际project_id,revision1,action-binding-v1及原defaults)相等；该核对没有回填旧MySQL原行数据，不能补称旧组合已验。
+
+本步仅把§601已验证的新契约接入同一exercise：先保存PG／MySQL完整安全观察及明确期望策略，再核原Run冻结策略、原PG结构／checkpoint迁移、模型一次计数与完整DDL、三只读／未写配置表全行以及应用配置原行保留＋唯一准确新增。期望payload来自原请求literal经当前固定CasePlanningPolicy serializer，未从实际新配置行倒抄；源project_id锚定原正式Run，另与冻结scope比对。最终私有结果用existing_non_model_mysql_rows_preserved／application_policy_delta_checked及明确期望描述，旧未成功写出的草稿字段不作为公共协议，不写实际配置正文。原完整批准／messages／性能Runner／历史、六独立来源、所有对象SHA、前缀外403和凭据不入原件／撤权清理继续原样。无生产src／依赖／权限／预算修改，无新分支执行链；先冻结该最终测试，再以精确18123559c制品和两套本次原锁安装执行f602-target，不提前计绿。
+
+f602-source-sha256.json已冻结最终专项与§601两个helper／专项源码，compileall通过，原两个服务不启停、约2.06GiB可用内存；原五live门／DB2／RustFS／bigdata-major及RUN_OFFLINE_RELEASE_INSTALL=1、QA_RELEASE_WHEELHOUSE原f517缓存，完整f602-target已启动。只读核已保存独立环境与Agent的Pydantic均2.13.5，不把不同版本行为当序列化依据。另纠正§601正文计数：f601-readback.json的prior_config_row_count实际为**5**，上一段误写“四”；真实测试逐行比较全部原行且读回JSON一直正确，未漏验第五行，保留原文字并在此明确差异。
+
+完整命令`python -u -m pytest tests/test_restricted_installed_sdk.py -q -rs --tb=short --basetemp=.codex-logs/f602-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f602-target.xml`实际 **1 passed／824.21秒（13分44秒），0skip／failure／error／deselect／warning**。两套本次原锁环境安装／pip check成功、stderr空；精确18123559c独立consumer运行全部原正式批准、四native messages、六loopback HTTP、五completed ledger、原性能SDK Runner、历史两次saved／唯一行／浏览器消费和两终态重放。三个40组件受限空入口原件保持，非空PG所有物理关系／列与checkpoint迁移不变，MySQL五表物理身份／完整DDL保持（模型仅准确一次计数5→6），email／channel／sponsor全行不变。
+
+本次应用配置原**15**行的(scope,key,revision,payload SHA,updated_at,完整行SHA)全部精确保持，唯一新增为原正式Run对应项目的test_case.planning_policy、revision1和明确输入经原serializer的精确payload SHA；原Run冻结config_snapshot相等，无额外scope／key。六业务进程来源都来自精确归档／独立prefix／117 distributions，原API imports_checked与五CLI returned明确。全部**21**个模型请求／响应／wire与Runner对象逐字节长度／SHA校验通过、均在允许路径，前缀外PUT真实403；凭据扫描、S3父账号／policy与桶删除、派生session撤销和自有DB／运行角色撤权清理均执行。Redis仍原fixture身份，当前不计Redis ACL；真实供应商、跨主机及其它模式未验。
+
+私有`python .codex-logs/f602-readback.py`最终exit0核f602整项1绿及同一共用源码f601消费者34绿、三最终源码SHA、两套安装／版本、六精确来源／正式原结果、typed PG原件、逐行15＋1配置／原冻结策略、21对象和撤权清理、锁／v3草稿SHA保持。首执行私有脚本未加server root到sys.path而ModuleNotFoundError；只给私有读回入口显式绝对父目录，未改测试／产品源，最终通过。compileall／pip check／diff check通过，ruff／mypy缺失未运行。§600四次完整失败与所有小步红灯原件保持，未覆盖或改记通过。
+
+映射：v4 F／§14.3 → §602（接续§600失败、§601逐行契约）→ 原同一权限helper和完整SDK链的独立组合专项、质量门／本记录 → 两套全新原锁环境＋精确18123559c非空整项1绿0skip，已验证helper及消费方34绿与源码一致 → PG／MySQL受限DML、受限S3临时身份在同一非空独立SDK执行中通过，审批／完整native终态／Runner／历史／原件和撤权均验；只代表本loopback transport／批准路径，非全存储最小权限、跨主机或生产全局切换。仅三相关文件提交`【test】验证受限数据库与对象身份的独立SDK执行`，实际ID以Git／交付为准，不含v3草稿或私有原件、不push／PR。整体goal active，下一步继续Redis ACL实际命令与键空间契约、跨环境与其余完整v4出口，不把本子步当系统完成；整体粗估仍 **4–8周有效开发与验收**，外部等待另计。
