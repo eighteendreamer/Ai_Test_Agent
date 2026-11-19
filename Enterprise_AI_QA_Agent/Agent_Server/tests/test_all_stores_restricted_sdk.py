@@ -21,6 +21,7 @@ from tests.test_restricted_installed_sdk import (
 )
 from tests.test_rustfs_installed_sdk import scoped_installed_releases
 from tests.test_metrics_core import parse_samples
+from tests.resource_occupancy_acceptance import observe_owned_resource_api
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
@@ -96,6 +97,13 @@ async def test_original_prepared_main_and_both_worker_entries_use_runtime_acl(tm
     reason="requires two original hash-locked independent installs and scoped object storage")
 async def test_independent_original_sdk_combines_all_four_restricted_stores(tmp_path, scoped_installed_releases):
     observed = {}
+    runtime = {}
+
+    @asynccontextmanager
+    async def context(directory, *, processes_factory=Processes):
+        async with restricted_redis_runtime(directory, processes_factory=processes_factory) as values:
+            runtime["settings"] = values[0]
+            yield values
 
     async def metrics(client, phase, sends, phases):
         deadline = asyncio.get_running_loop().time() + 45
@@ -114,9 +122,13 @@ async def test_independent_original_sdk_combines_all_four_restricted_stores(tmp_
         assert {"qa_redis_slowlog_entries", "qa_redis_slowlog_max_duration_microseconds", "qa_stream_length"} <= names
         assert len(sends) == len(phases) == 6
         (tmp_path / (phase + "-original-api-metrics.txt")).write_text(text, encoding="utf-8")
+        projects = await client.get("/projects")
+        assert projects.status_code == 200, projects.text
+        project, = projects.json()["items"]
+        await observe_owned_resource_api(client, runtime["settings"], project["id"], tmp_path, phase)
         observed[phase] = {"original_api_memory_stream_slowlog_metrics_present": True, "collector_errors": 0}
 
-    await run_installed_sdk(tmp_path, scoped_installed_releases, runtime_context=restricted_redis_runtime,
+    await run_installed_sdk(tmp_path, scoped_installed_releases, runtime_context=context,
         metrics_probe=metrics)
     result = json.loads((tmp_path / "combined-restricted-sdk-result.json").read_bytes())
     redis = json.loads((tmp_path / "redis-full-runtime-result.json").read_bytes())
@@ -135,6 +147,7 @@ async def test_independent_original_sdk_combines_all_four_restricted_stores(tmp_
         "redis_runtime_identity_verified": True, "redis_owned_identity_revoked": True,
         "separate_read_only_observer_verified": True, "observer_owned_identity_revoked": True,
         "original_api_metrics": observed, "collector_permission_failures": 0,
+        "original_resource_api_active_pending_and_finalized": True,
         "shared_deployment_resource_namespace": True, "tenant_isolation_proven": False,
         "real_supplier_or_cross_host_acceptance_proven": False, "credentials_persisted": False}, indent=2),
         encoding="utf-8")

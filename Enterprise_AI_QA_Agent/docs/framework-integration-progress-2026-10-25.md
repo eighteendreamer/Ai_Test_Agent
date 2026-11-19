@@ -24862,3 +24862,19 @@ metadata方案首f605-complete-target（四文件）实际 **18 passed／2.61秒
 私有f605-readback.json实际通过，核五份红绿JUnit／两最终源码SHA、原HTTP active→pending／读取bytes不变、旧registry漏项当前metadata与原quota数组两份事实、十个ACL身份撤权／新认证拒绝／原账号权限保持、42命令仍无SCAN／KEYS、锁与原v3草稿SHA不变。compileall／pip check／diff check通过，ruff／mypy缺失未运行；新精确制品／主API入口仍待下一步，不以进程内ASGI或原恢复consumer通过代替部署验收。
 
 映射：v4 F／§14.3、A3 → §605 → 原lease manager唯一活动查询候选源／安全日志、真实ACL／历史metadata／HTTP专项、质量门／本记录 → 原SCAN权限2红→到期索引17绿但历史漏项1红→原恢复metadata唯一读者18绿→扩展当前七文件110绿＋原真实Redis租约13绿0skip → 受限资源查询根因修复与旧owner观察已验，不增加运行权限或改写资源状态。仅四文件提交`【fix】沿原租约元数据查询活动资源`，实际ID以Git／后续追加为准，不含v3或私有原件、不push／PR。整体goal active，下一步在精确修复制品的同一四存储SDK链通过真实主API验证资源active／pending读取和原件保持，其他完整v4出口及4–8周有效开发／验收粗估保持。
+
+## 606. v4 F／§14.3、A3：独立四存储运行中的原资源占用API（2026-11-20，未提交）
+
+§605根因修复实际提交759a663eb5cd8d956977c3eadc4a429ecf5d71cc。先读原all-stores metrics_probe时机／run_main正式完成与重放位置、原项目列表API、原lease retire／cleanup协议与自有stream权限。复用同一原完整链的两个metrics_probe，不新增生产路由／调度：在completed／replayed取得原实际项目ID，用同一受限runtime URL和原lease manager创建一个UUID agent逻辑租约，原主API查询active→cleanup_pending→原owned stream消费／complete_cleanup→final；基线计数加减／project过滤／TTL／public敏感字段排除及指定owner原GET／metadata／项目quota／自有queue字节摘要在读取前后不变必验。原read-only observer／metrics和SDK全部断言继续。
+
+该新增是明确逻辑引用fixture，不创建／关闭任何真实浏览器或容器，也不冒称外部清理成功；只对该自有租约沿原retire／完整identity receipt完成配额清理并ACK，最后删唯一自有probe stream。共享qa元数据只由原writer精确更新自己字段，不scan／清共享prefix、不影响其它owner。runtime仍42命令且SCAN显式拒绝，parent fixture仅用其合法运行账号产生probe，接受读取由精确归档main独立进程完成。新增helper先做同一真实ACL／原ASGI分段验收，然后两套全新原锁环境／精确759a663eb完整链，不能用§604旧制品绿色替代。
+
+新增helper提供可选namespace以便在UUID测试资源下先验证，部署默认仍原qa，不新增产品namespace配置。f606-probe（新ACL资源专项／原occupancy／原ACL五项）实际 **14 passed／2.76秒，0skip／failure／error／warning**：同一完整探针active→pending→owned consume／complete／ACK→final和quota／自有stream清理已验，原project过滤／敏感字段／bytes与历史metadata反例仍通过。冻结四源码SHA至f606-source-sha256.json，compileall通过，原全部live门／DB2／loopback服务及RUN_OFFLINE_RELEASE_INSTALL=1、原wheelhouse，独立f606-target已启动。两套本次原锁安装、精确759a663eb主API／六业务进程及原审批／messages／Runner／历史／对象、观测和新两次资源API探针全部必跑，不提前计绿。
+
+完整命令`python -u -m pytest tests/test_all_stores_restricted_sdk.py::test_independent_original_sdk_combines_all_four_restricted_stores -q -rs --tb=short --basetemp=.codex-logs/f606-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f606-target.xml`，原全部门／DB2／既有服务／原wheelhouse，实际 **1 passed／830.52秒（13分50秒），0skip／failure／error／deselect／warning**。两套本次全新原锁安装／pip check通过、stderr空，六业务进程来自精确759a663eb归档／独立prefix／117 distributions；原批准、四native messages、六loopback HTTP、五completed ledger、正式passed、真实SDK性能Runner／历史保存与浏览器消费、终态重投全部执行。原PG物理结构／checkpoint迁移、MySQL物理身份／完整DDL与准确一次model计数、15原配置＋准确策略新增、21对象长度／SHA／范围外403、S3与双Redis账号撤权／原admin ACL保持均通过。
+
+completed／replayed两阶段原主API资源查询均实际200并得到对应自有引用active→pending→final：项目过滤／TTL／public字段保留、lease token／内部key不输出，原owned GET／metadata／项目quota与自有投递／PEL在读取前后摘要相同；只由原精确writer将该逻辑引用交接／完成清理、ACK后final无该资源且quota回到基线。该路径未创建／停止真实外部资源，不产生额外模型调用或重写业务结果，新增stream独立并清理。原API两阶段metrics继续有memory／slowlog／stream且collector错误0，原API日志无resource_occupancy_unavailable或metrics_collect_failed；runtime42／observer11命令不变，SCAN仍明确拒绝。
+
+私有`python .codex-logs/f606-readback.py`exit0核最终完整1绿／分段14绿、同根因源码110消费者绿及13原真实Redis节点绿四份JUnit、四最终源码SHA、两套安装／六精确来源、实际原PG／MySQL／15＋1配置／21对象／两个资源API和原metrics原件、双ACL与对象身份撤权和旧观测14错原件保留、锁与v3草稿SHA保持。compileall／pip check／diff check实际通过，ruff／mypy缺失未运行；没有执行旧SLOWLOG RESET用例。所有本轮句柄已终态，提交前另查自有进程，不推定其它用户进程归本任务。
+
+映射：v4 F／§14.3、A3 → §606（根因759a663eb见§605）→ 原all-stores helper增加资源查询观察、共享逻辑probe／真实ACL分段测试、质量门／本记录 → 分段14绿→精确修复制品两套全新原锁环境完整1绿0skip，原110＋13消费者源码一致 → 当前同一四存储受限批准链的真实主API资源占用／pending只读观察及指定逻辑引用收尾已验；没有外部资源真实性或未索引裸key完整性承诺，不是租户／跨主机／所有模式／真实供应商或生产全局退役证明。仅五相关文件提交`【test】验证独立运行中的资源占用原件查询`，实际ID以Git／交付为准，不含原v3／私有原件，不push／PR。整体goal active，其余v4恢复／部署／未知效果／自然失租首因等出口继续未完成；整体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。

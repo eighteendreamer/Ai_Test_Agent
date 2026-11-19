@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from types import SimpleNamespace
 
 from fastapi import FastAPI
 import httpx
@@ -12,6 +13,7 @@ from redis.exceptions import NoPermissionError
 from src.api.routes.resource_occupancy import router
 from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 from tests.test_redis_scoped_runtime import ports
+from tests.resource_occupancy_acceptance import observe_owned_resource_api
 
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_REDIS_TESTS") != "1",
@@ -154,5 +156,27 @@ async def test_metadata_read_failure_is_http_unavailable_not_empty_or_admin_retr
                 assert response.status_code == 503 and "active_count" not in response.json()
             assert await p.admin.get(prefix + ":lease:browser:original") == original
             assert await original_keys(p.admin, prefix) == before
+        finally:
+            await manager.close()
+
+
+async def test_deployment_resource_probe_keeps_original_route_and_cleans_only_owned_lease(tmp_path):
+    async with ports(tmp_path) as (p, prefix, *_):
+        manager = RedisResourceLeaseManager(p.url, key_prefix=prefix, cleanup_stream=prefix + ":cleanup")
+        try:
+            await manager.connect()
+            settings = SimpleNamespace(database=SimpleNamespace(redis_url=p.url),
+                orchestration=SimpleNamespace(agent_task_stream=prefix + ":agents"))
+            app = FastAPI()
+            app.state.resource_lease_manager = manager
+            app.include_router(router, prefix="/api/v1")
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://owned/api/v1/") as client:
+                await observe_owned_resource_api(client, settings, "owned-project", tmp_path, "probe", namespace=prefix)
+            evidence = json.loads((tmp_path / "probe-original-resource-api.json").read_bytes())
+            assert evidence["runtime_scan_denied"] and evidence["owned_original_reads_unchanged"]
+            assert evidence["owned_cleanup_delivered_and_finalized"]
+            assert not await manager.list_active() and not await manager.list_cleanup_pending()
+            assert await manager.usage_snapshot() == {}
+            assert not [key async for key in p.admin.scan_iter(match=prefix + ":agents:*")]
         finally:
             await manager.close()
