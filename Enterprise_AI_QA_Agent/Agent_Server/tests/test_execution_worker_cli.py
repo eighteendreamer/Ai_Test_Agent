@@ -446,12 +446,18 @@ def controlled_case_content(business):
 @pytest.mark.parametrize("model_limit,mixed_report", [(8, False), (3, False), (8, True)],
     ids=["complete", "budget-exhausted", "receipt-correction"])
 async def test_production_api_and_execution_cli_preserve_approval_then_complete_and_ignore_terminal_replay(tmp_path, model_limit, mixed_report, monkeypatch):
+    await exercise_production_execution_cli(tmp_path, model_limit, mixed_report, monkeypatch)
+
+
+async def exercise_production_execution_cli(tmp_path, model_limit, mixed_report, monkeypatch, *,
+    runtime_factory=isolated_runtime):
+    """One original business/approval chain, shared by runtime identity checks."""
     if os.getenv("QA_APPROVAL_MODEL_BUDGET_CLI_DIR"):
         target = Path(os.environ["QA_APPROVAL_MODEL_BUDGET_CLI_DIR"]) / (str(model_limit) + ("-receipt" if mixed_report else ""))
         target.mkdir(parents=True, exist_ok=False)
         monkeypatch.setenv("QA_TEST_GATE_OUTPUT_DIR", str(target))
     async with controlled_http(tmp_path, mixed_report=mixed_report) as (business, calls, effects, orders, actual_id, errors):
-        async with isolated_runtime(tmp_path) as (settings, processes, queue, objects, owned):
+        async with runtime_factory(tmp_path) as (settings, processes, queue, objects, owned):
             settings.orchestration.runtime_max_iterations = model_limit
             models = MySQLModelConfigStore(settings)
             models.initialize()

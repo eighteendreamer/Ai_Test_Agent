@@ -1121,3 +1121,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 `RUN_LIVE_RUSTFS_TESTS=1 python -u -m pytest tests/test_rustfs_scoped_runtime.py -q -rs --tb=short`在已有RustFS 1.0.0-rc.3／1aae680固定服务中创建自有UUID桶／测试IAM用户与策略，父策略只限该桶，900秒STS session policy进一步限owned前缀。要求原SDK与原服务都允许指定对象、前缀外读／写／删和桶策略读取403，ListBuckets按固定官方过滤语义只返回自有桶；不得把该200误判为全局访问。原文件上传／复制移动／备份／IfNoneMatch恢复和独立CLI验证原件，删除自有父用户／策略后原STS再读403，桶清空删除，凭据不落盘。测试不改现有IAM／策略／桶，不冒称全系统对象最小权限：完整main／各上传桶、multipart／生命周期／跨主机与未知副作用仍独立验收。
 
 §587同一领取事务的公共prepared日志必须使用实际返回Job的原收据SHA／决定，逻辑操作别名不可打印派生前环境决定。ContextFormatter只输出既有标量筛选规则中的tool_job_id／decision／receipt_sha256，不输出整份收据、原payload或租约凭证。`test_case_operations.py::test_actual_alias_admission_log_uses_saved_receipt`用三种真实PG别名核日志和已存回执逐字段相同及原formatter可见，扩大原operation／消费关闭、旧环境／现代动作和日志隐私消费者；日志prepared不是事务已commit证明，不能因此扩大任何恢复权限。
+
+§588 `tests/test_rustfs_execution_cli.py`将§586同一受限STS fixture扩至四个自有预建桶，沿原API文档上传的temp→safe路径和case-receipts路径授对象权限，不授建桶／管理权限。复用`test_execution_worker_cli.py`同一完整业务exercise，不替换AppContainer、原Runner或审批链；保留三审批、API重启、原回执纠正、确切模型调用次数、POST／GET／DELETE和终态重放全部断言。要求原文档与两回执对象SHA匹配、temp／quarantine桶空、四桶外前缀写403，证据文件不含临时凭据，fixture撤权并只清四个新建桶。
+
+本入口须同时显式`RUN_LIVE_RUSTFS_TESTS=1`与`RUN_LIVE_EXECUTION_CLI_TESTS=1`，使用既有本地服务及独立Redis DB／UUID流；扩大原`test_execution_worker_cli.py`三模式、原`test_rustfs_scoped_runtime.py`与artifact／upload security消费者。PG／MySQL仍fixture维护账号，模型仅loopback合成响应，属于当前源码与依赖的原legacy AgentCase业务链；不替代受控v2、精确独立制品／跨主机、multipart／隔离上传分支或全介质同时最小权限。结果须按原命令／源码哈希／JUnit如实追加实施记录，不能沿用§586历史绿色。

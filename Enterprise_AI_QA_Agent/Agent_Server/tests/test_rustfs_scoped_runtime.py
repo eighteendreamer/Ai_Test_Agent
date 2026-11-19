@@ -50,14 +50,22 @@ def iam_request(settings,method,path,payload=None,*,expected=(200,204)):
 
 
 @asynccontextmanager
-async def scoped_storage(tmp_path):
+async def scoped_storage(tmp_path, *, runtime_uploads=False):
     settings=get_settings().model_copy(deep=True)
     settings.storage.rustfs_endpoint=os.getenv("QA_LIVE_RUSTFS_ENDPOINT",settings.storage.rustfs_endpoint)
     bucket="qa-f586-"+uuid4().hex
     settings.storage.rustfs_bucket=bucket
     root=ArtifactStorageService(settings)
     admin=root._rustfs_client()
-    admin.create_bucket(Bucket=bucket)
+    bucket_patterns={bucket:["owned/*"]}
+    if runtime_uploads:
+        bucket_patterns[bucket].append("case-receipts/*")
+        for field,stage in (("rustfs_upload_temp_bucket","temp"),("rustfs_upload_safe_bucket","safe"),
+            ("rustfs_upload_quarantine_bucket","quarantine")):
+            name="qa-f586-"+uuid4().hex
+            setattr(settings.storage,field,name)
+            bucket_patterns[name]=["api-docs/*/"+stage+"/*"]
+    created_buckets=[]
     sts=None
     raw=None
     service=None
@@ -66,16 +74,22 @@ async def scoped_storage(tmp_path):
     policy_name="qa_f586_"+uuid4().hex
     user_created=policy_created=attached=False
     try:
+        for name in bucket_patterns:
+            admin.create_bucket(Bucket=name)
+            created_buckets.append(name)
         admin.put_object(Bucket=bucket,Key="owned/original.json",Body=b'{"original":true}',ContentType="application/json")
         admin.put_object(Bucket=bucket,Key="foreign/retained.json",Body=b'{"foreign":true}',ContentType="application/json")
         policy={"Version":"2012-10-17","Statement":[
-            {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::"+bucket]},
+            {"Effect":"Allow","Action":["s3:ListBucket"],
+                "Resource":["arn:aws:s3:::"+name for name in bucket_patterns]},
             {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],
-                "Resource":["arn:aws:s3:::"+bucket+"/owned/*"]}]}
+                "Resource":["arn:aws:s3:::"+name+"/"+pattern for name,patterns in bucket_patterns.items()
+                    for pattern in patterns]}]}
         parent_policy={"Version":"2012-10-17","Statement":[
-            {"Effect":"Allow","Action":["s3:ListBucket"],"Resource":["arn:aws:s3:::"+bucket]},
+            {"Effect":"Allow","Action":["s3:ListBucket"],
+                "Resource":["arn:aws:s3:::"+name for name in bucket_patterns]},
             {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],
-                "Resource":["arn:aws:s3:::"+bucket+"/*"]}]}
+                "Resource":["arn:aws:s3:::"+name+"/*" for name in bucket_patterns]}]}
         iam_request(settings,"PUT","add-user?accessKey="+user,{"secretKey":user_secret,"status":"enabled"})
         user_created=True
         iam_request(settings,"PUT","add-canned-policy?name="+policy_name,parent_policy)
@@ -122,7 +136,7 @@ async def scoped_storage(tmp_path):
         # Fixed RustFS list_buckets_iam_filter_test.rs proves 200 with filtered
         # IAM-visible buckets; the security contract is no foreign bucket name.
         visible=[entry["Name"] for entry in raw.list_buckets().get("Buckets",[])]
-        assert visible==[bucket],"Scoped session listed a bucket outside the declared identity"
+        assert sorted(visible)==sorted(bucket_patterns),"Scoped session listed a bucket outside the declared identity"
         runtime=settings.model_copy(deep=True)
         runtime.storage=runtime.storage.model_copy(update={
             "rustfs_access_key":credentials["AccessKeyId"],"rustfs_secret_key":credentials["SecretAccessKey"],
@@ -131,6 +145,7 @@ async def scoped_storage(tmp_path):
         # Persist policy/result evidence only. Never serialize STS credentials.
         (tmp_path/"scoped-policy.json").write_text(json.dumps({
             "policy":policy,"expiration":credentials["Expiration"].isoformat(),
+            "owned_buckets":list(bucket_patterns),
             "raw_sdk_allowed_read":True,"raw_sdk_foreign_get_put_delete_and_policy_read_denied":True,
             "bucket_listing_filtered_to_owned_bucket":True,
             "server_reference":"rustfs 1.0.0-rc.3 / 1aae6803739a5bac67e0d702ac46d43f09fb06dd",
@@ -158,14 +173,17 @@ async def scoped_storage(tmp_path):
             if raw is not None:
                 raw.close()
             # Only this test's newly created UUID bucket, never a shared bucket.
-            assert bucket.startswith("qa-f586-") and len(bucket)==40
-            objects=admin.list_objects_v2(Bucket=bucket).get("Contents",[])
-            for value in objects:
-                admin.delete_object(Bucket=bucket,Key=value["Key"])
-            admin.delete_bucket(Bucket=bucket)
+            for name in reversed(created_buckets):
+                assert name.startswith("qa-f586-") and len(name)==40
+                paginator=admin.get_paginator("list_objects_v2")
+                for page in paginator.paginate(Bucket=name):
+                    for value in page.get("Contents",[]):
+                        admin.delete_object(Bucket=name,Key=value["Key"])
+                admin.delete_bucket(Bucket=name)
             await root.close()
         (tmp_path/"scoped-bucket-cleanup.json").write_text(json.dumps({
-            "owned_bucket_removed":True,"temporary_session_expires_automatically":True,
+            "owned_bucket_removed":True,"owned_bucket_count":len(created_buckets),
+            "temporary_session_expires_automatically":True,
             "owned_IAM_user_and_policy_removed":True,"derived_session_revoked_after_parent_removal":True,
             "temporary_credentials_persisted":False}),encoding="utf-8")
 
