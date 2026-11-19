@@ -649,8 +649,9 @@ async def test_independent_inventory_cli_publishes_private_facts_without_provide
     assert counts['session_count'] == 2 and counts['binding_count'] == 3
     assert counts['checkpoint_scope_count'] == 5 and counts['unbound_scope_count'] == 2
     assert counts['inventory_sha256'] == hashlib.sha256(output.read_bytes()).hexdigest()
-    assert counts["inventory_schema_version"]==3
+    assert counts["inventory_schema_version"]==5
     assert counts["model_call_activity_captured"] and counts["model_call_reference_count"]==2
+    assert "approval_application_captured" in counts
     facts = FrameworkDatabaseBackupInventory.model_validate_json(output.read_bytes())
     assert len(facts.model_evidence_objects) == 2 and len(facts.tool_artifact_references) == 2
     assert b'rustfs://' not in result.stdout + result.stderr
@@ -1068,3 +1069,16 @@ async def test_database_inventory_requires_explicit_allowlist_for_multiple_bucke
     reference = await backup_database_inventory_objects(Storage(), facts, tmp_path / 'multi.zip',
         bucket_names=('owned', 'upload-safe'))
     assert reference.object_count == 1
+
+
+@pytest.mark.asyncio
+async def test_application_capture_does_not_claim_missing_approval_table(inventory_harness):
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    settings = inventory_harness.h.settings.model_copy(deep=True)
+    settings.database.postgres_approval_table = "missing_approval_" + uuid4().hex[:12]
+    facts = await capture_database_backup_inventory(settings)
+    assert facts.schema_version == 5
+    assert not facts.approval_activity_captured and facts.approval_application_captured is False
+    assert facts.approval_references == ()
+    assert facts.table_presence["approval"] is False

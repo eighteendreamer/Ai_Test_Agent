@@ -16,7 +16,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1,2] = 1
+    schema_version: Literal[1,2,3] = 1
     manifest_id: str = Field(min_length=1)
     manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     scope: Literal["selected_closure", "database_inventory"]
@@ -32,6 +32,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
     preservation_model_calls: tuple[FrameworkModelCallRetentionReference, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     approval_activity_captured: bool = False
+    approval_application_captured: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     approval_reference_count: int = Field(ge=0, strict=True)
     preservation_approval_ids: tuple[str, ...] = ()
     resource_cleanup_activity_captured: bool = False
@@ -54,6 +55,7 @@ class FrameworkBackupRetentionAudit(BaseModel):
         "checkpoint_ancestor_unresolved", "full_inventory_unavailable",
         "task_activity_unavailable",
         "approval_activity_unavailable",
+        "approval_application_unavailable",
         "resource_cleanup_activity_unavailable",
         "resource_cleanup_query_activity_unavailable",
         "resource_allocation_activity_unavailable",
@@ -184,6 +186,14 @@ def audit_backup_retention(path: Path) -> FrameworkBackupRetentionAudit:
                 key=lambda value:(value.binding_id,value.attempt_id)))}
         if not inventory.model_call_activity_captured:
             issues=(*issues,"model_call_activity_unavailable")
+    if inventory is not None and inventory.schema_version>=5:
+        model_fields.update(schema_version=3,approval_application_captured=inventory.approval_application_captured)
+        preservation_approvals=tuple(sorted({value.approval_id for value in inventory.approval_references
+            if value.status=="pending" or value.journal_state in {"queued","sending"}
+            or (value.status in {"approved","denied"} and (not value.journal_application_captured
+                or (value.binding_id is not None and value.journal_applied_at is None)))}))
+        if not inventory.approval_application_captured:
+            issues=(*issues,"approval_application_unavailable")
     return FrameworkBackupRetentionAudit(**model_fields,
         manifest_id=manifest.manifest_id,
         manifest_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),

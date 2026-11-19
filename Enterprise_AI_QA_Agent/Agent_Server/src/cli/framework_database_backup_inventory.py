@@ -78,6 +78,7 @@ async def execute(args):
         "model_reference_count": len(inventory.model_evidence_objects),
         "model_call_activity_captured":inventory.model_call_activity_captured,
         "model_call_reference_count":len(inventory.model_call_references),
+        "approval_application_captured":inventory.approval_application_captured,
         "artifact_reference_count": len(inventory.tool_artifact_references),
         "api_document_reference_count": len(inventory.api_document_references),
         "document_operation_reference_count": len(inventory.document_operation_references),

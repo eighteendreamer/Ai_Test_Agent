@@ -42,7 +42,8 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
         async def pending_probe(settings,processes,queue,sends,phases,references):
             before=database_originals(settings)
             facts=await capture_database_backup_inventory(settings)
-            assert facts.schema_version==3 and facts.model_call_activity_captured
+            assert facts.schema_version==5 and facts.model_call_activity_captured
+            assert facts.approval_application_captured
             bindings={value.binding_id:value for value in facts.runtime_bindings}
             assert len(bindings)==1
             assert all(value.release_reference.model_dump(mode="json")==references[0] for value in bindings.values())
@@ -51,6 +52,8 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             assert queued[0].binding_id in bindings
             assert len(facts.approval_references)==1
             assert facts.approval_references[0].journal_state=="queued"
+            assert facts.approval_references[0].journal_application_captured
+            assert facts.approval_references[0].journal_applied_at is None
             assert facts.approval_references[0].binding_id in bindings
             assert len(facts.model_call_references)==1 and facts.model_call_references[0].phase=="completed"
             assert before==database_originals(settings)
@@ -84,6 +87,8 @@ async def test_bound_old_workload_finishes_before_owned_process_retirement_and_c
             (tmp_path/"retirement-applied-receipt.json").write_text(receipt.model_dump_json(indent=2),encoding="utf-8")
             assert receipt.state=="delivered" and receipt.delivered_at is not None and receipt.applied_at is not None
             assert receipt.applied_at>=receipt.delivered_at
+            assert facts.approval_application_captured and approval.journal_application_captured
+            assert approval.journal_applied_at==receipt.applied_at
             link_row,=originals["public."+framework_approval_tables(settings)[0]]
             link=FrameworkInterruptLink.model_validate(link_row["link"])
             assert link.approval_id==approval.approval_id and link.binding_id==binding.binding_id

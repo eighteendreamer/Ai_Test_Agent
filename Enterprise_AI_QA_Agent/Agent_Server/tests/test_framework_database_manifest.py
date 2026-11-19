@@ -320,6 +320,73 @@ async def test_retention_audit_reports_pending_approval_that_requires_preservati
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("captured,applied,binding", [
+    (True, False, "binding"), (True, True, "binding"), (False, False, "binding"), (False, False, None)])
+async def test_retention_keeps_delivered_approval_until_application_was_observed(tmp_path, captured, applied, binding):
+    from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
+    from src.runtime.framework_backup_retention_audit import audit_backup_retention
+    from src.runtime.framework_database_backup_inventory import FrameworkApprovalRetentionReference
+
+    _, original = await manifest_files(tmp_path)
+    now = datetime.now(timezone.utc)
+    approval = FrameworkApprovalRetentionReference(approval_id="original-approval", session_id="session",
+        binding_id=binding, status="approved", journal_state="delivered", created_at=now,
+        journal_application_captured=captured, journal_applied_at=now if applied else None)
+    facts = FrameworkDatabaseBackupInventory.model_validate({
+        **original.database_inventory.model_dump(mode="json"), "schema_version":5,
+        "model_call_activity_captured":False, "model_call_references":[],
+        "approval_application_captured":captured, "approval_references":[approval.model_dump(mode="json")]})
+    output = tmp_path / "application-inventory.json"
+    digest = write_database_backup_inventory(output, facts)
+    manifest = FrameworkBackupManifest.model_validate({**original.model_dump(mode="json"),
+        "database_inventory":facts.model_dump(mode="json"), "database_inventory_file":output.name,
+        "database_inventory_sha256":digest})
+    path = tmp_path / "application-manifest.json"
+    write_backup_manifest(path, manifest)
+    before = path.read_bytes(), output.read_bytes()
+    report = audit_backup_retention(path)
+    assert report.schema_version == 3 and report.approval_application_captured is captured
+    assert report.preservation_approval_ids == (() if applied else ("original-approval",))
+    assert ("approval_application_unavailable" in report.issues) is (not captured)
+    assert (path.read_bytes(), output.read_bytes()) == before
+    result = subprocess.run([sys.executable, "-m", "src.cli.framework_backup_retention_audit",
+        "--manifest", str(path)], capture_output=True, cwd=Path(__file__).resolve().parents[1], timeout=60)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert json.loads(result.stdout) == report.model_dump(mode="json")
+
+
+@pytest.mark.asyncio
+async def test_application_inventory_versions_keep_old_wire_and_require_explicit_observation(tmp_path):
+    from pydantic import ValidationError
+    from src.runtime.framework_database_backup_inventory import FrameworkApprovalRetentionReference
+
+    _, original = await manifest_files(tmp_path)
+    legacy = original.database_inventory.model_dump(mode="json")
+    legacy["approval_references"] = [FrameworkApprovalRetentionReference(approval_id="old-approval",
+        session_id="session", binding_id="binding", status="approved", journal_state="delivered",
+        created_at=datetime.now(timezone.utc)).model_dump(mode="json")]
+    for version in (1,2,3,4):
+        payload = {**legacy, "schema_version":version}
+        if version >= 3:
+            payload.update(model_call_activity_captured=False, model_call_references=[])
+        if version in (2,4):
+            payload["postgres_snapshot_id"] = "original-exported-snapshot"
+        assert FrameworkDatabaseBackupInventory.model_validate(payload).model_dump(mode="json") == payload
+        with pytest.raises(ValidationError, match="Older inventory"):
+            FrameworkDatabaseBackupInventory.model_validate({**payload, "approval_application_captured":False})
+    current = {**legacy, "schema_version":5, "model_call_activity_captured":False,
+        "model_call_references":[], "approval_application_captured":True}
+    with pytest.raises(ValidationError, match="approval.*application"):
+        FrameworkDatabaseBackupInventory.model_validate(current)
+    current["approval_references"][0]["journal_application_captured"] = True
+    assert FrameworkDatabaseBackupInventory.model_validate(current).model_dump(mode="json") == current
+    with pytest.raises(ValidationError, match="exported snapshot"):
+        FrameworkDatabaseBackupInventory.model_validate({**current, "schema_version":6})
+    with pytest.raises(ValidationError, match="no exported snapshot"):
+        FrameworkDatabaseBackupInventory.model_validate({**current, "postgres_snapshot_id":"not-exported"})
+
+
+@pytest.mark.asyncio
 async def test_retention_audit_preserves_uncertain_resource_and_runner_effects(tmp_path):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest, write_backup_manifest
     from src.runtime.framework_backup_retention_audit import audit_backup_retention
@@ -730,15 +797,17 @@ def test_v1_wire_does_not_gain_database_inventory_fields():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("version",[2,4])
+@pytest.mark.parametrize("version",[2,4,6])
 async def test_manifest_binds_paired_inventory_exported_snapshot_to_native_archive(tmp_path,version):
     from src.runtime.framework_backup_manifest import FrameworkBackupManifest
 
     _,manifest=await manifest_files(tmp_path)
     payload=manifest.model_dump(mode='json')
     payload['database_inventory'].update(schema_version=version,postgres_snapshot_id=manifest.postgres.snapshot_id)
-    if version==4:
+    if version>=4:
         payload['database_inventory'].update(model_call_activity_captured=True,model_call_references=[])
+    if version==6:
+        payload['database_inventory'].update(approval_application_captured=True)
     facts=FrameworkDatabaseBackupInventory.model_validate(payload['database_inventory'])
     payload['database_inventory_sha256']=hashlib.sha256(facts.model_dump_json(indent=2).encode()).hexdigest()
     assert FrameworkBackupManifest.model_validate(payload).database_inventory.schema_version==version

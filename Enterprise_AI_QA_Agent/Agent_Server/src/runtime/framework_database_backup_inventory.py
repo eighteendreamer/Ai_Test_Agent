@@ -510,6 +510,8 @@ class FrameworkApprovalRetentionReference(BaseModel):
     binding_id: str | None = Field(default=None, min_length=1)
     status: str = Field(min_length=1)
     journal_state: str | None = Field(default=None, min_length=1)
+    journal_application_captured: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    journal_applied_at: datetime | None = Field(default=None, exclude_if=lambda value: value is None)
     created_at: datetime
     resolved_at: datetime | None = None
 
@@ -590,7 +592,7 @@ class FrameworkMemoryRetentionReference(BaseModel):
 class FrameworkDatabaseBackupInventory(BaseModel):
     """Private reference facts for one configured table family, not all tenants."""
     model_config = ConfigDict(extra="forbid", frozen=True)
-    schema_version: Literal[1, 2, 3, 4] = 1
+    schema_version: Literal[1, 2, 3, 4, 5, 6] = 1
     source_database: str
     checkpoint_schema: str
     observed_at: datetime
@@ -622,6 +624,7 @@ class FrameworkDatabaseBackupInventory(BaseModel):
     model_call_references: tuple[FrameworkModelCallRetentionReference, ...] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     approval_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
+    approval_application_captured: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     approval_references: tuple[FrameworkApprovalRetentionReference, ...] = Field(
         default=(), exclude_if=lambda value: not value)
     resource_cleanup_activity_captured: bool = Field(default=False, exclude_if=lambda value: not value)
@@ -653,9 +656,24 @@ class FrameworkDatabaseBackupInventory(BaseModel):
                 raise ValueError("Uncaptured model-call activity cannot contain references")
         elif any(value is not None for value in model_fields):
             raise ValueError("Older inventory versions have no model-call activity contract")
-        if self.schema_version in {2,4} and self.postgres_snapshot_id is None:
+        if self.schema_version >= 5:
+            if self.approval_application_captured is None or any(
+                value.journal_application_captured is None for value in self.approval_references):
+                raise ValueError("Inventory requires explicit approval application observation")
+            if any(value.journal_application_captured != self.approval_application_captured
+                for value in self.approval_references):
+                raise ValueError("Inventory approval application coverage differs from its references")
+            if any(value.journal_applied_at is not None and (
+                not value.journal_application_captured or value.journal_state != "delivered")
+                for value in self.approval_references):
+                raise ValueError("Inventory approval application timestamp lacks captured delivery")
+        elif self.approval_application_captured is not None or any(
+            value.journal_application_captured is not None or value.journal_applied_at is not None
+            for value in self.approval_references):
+            raise ValueError("Older inventory versions have no approval application contract")
+        if self.schema_version in {2,4,6} and self.postgres_snapshot_id is None:
             raise ValueError("Inventory requires its PostgreSQL exported snapshot identity")
-        if self.schema_version in {1,3} and self.postgres_snapshot_id is not None:
+        if self.schema_version in {1,3,5} and self.postgres_snapshot_id is not None:
             raise ValueError("Inventory observation has no exported snapshot provenance contract")
         return self
 
@@ -748,7 +766,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         if presence["approval_interrupt"] and presence["approval_decision"]:
             cur.execute(sql.SQL(
                 "SELECT approval.id,approval.session_id,link.binding_id,approval.status,decision.state "
-                "AS journal_state,approval.created_at,approval.resolved_at "
+                "AS journal_state,decision.applied_at AS journal_applied_at,approval.created_at,approval.resolved_at "
                 "FROM {} approval "
                 "LEFT JOIN {} link ON link.approval_id=approval.id "
                 "LEFT JOIN {} decision ON decision.approval_id=approval.id "
@@ -757,12 +775,15 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
                 sql.Identifier(tables["approval_decision"])))
         else:
             cur.execute(sql.SQL(
-                "SELECT id,session_id,NULL::text AS binding_id,status,NULL::text AS journal_state,created_at,resolved_at "
+                "SELECT id,session_id,NULL::text AS binding_id,status,NULL::text AS journal_state,"
+                "NULL::timestamptz AS journal_applied_at,created_at,resolved_at "
                 "FROM {} ORDER BY id"
             ).format(sql.Identifier(tables["approval"])))
         approval_references.extend(FrameworkApprovalRetentionReference(
             approval_id=str(row["id"]), session_id=str(row["session_id"]), binding_id=row["binding_id"],
             status=str(row["status"]), journal_state=row["journal_state"], created_at=row["created_at"],
+            journal_application_captured=presence["approval_interrupt"] and presence["approval_decision"],
+            journal_applied_at=row["journal_applied_at"],
             resolved_at=row["resolved_at"],
         ) for row in cur.fetchall())
     if presence["resource_cleanup"]:
@@ -1060,7 +1081,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
             or namespace.startswith(binding.checkpoint_namespace + "|"))
         inventory_scopes.append(FrameworkCheckpointInventory(thread_id=thread,
             checkpoint_namespace=namespace, binding_id=binding.binding_id if associated else None, **values))
-    inventory = FrameworkDatabaseBackupInventory(schema_version=3,source_database=point["database"], checkpoint_schema=schema,
+    inventory = FrameworkDatabaseBackupInventory(schema_version=5,source_database=point["database"], checkpoint_schema=schema,
         observed_at=point["observed_at"], database_snapshot=point["snapshot"], source_tables=tables,
         table_presence=presence, session_ids=sessions, runtime_bindings=tuple(bindings),
         artifact_sessions=artifact_sessions, checkpoint_scopes=tuple(inventory_scopes),
@@ -1068,6 +1089,7 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
         task_activity_captured=_task_activity_captured(presence), task_references=tuple(task_references),
         model_call_activity_captured=presence["model_call"],model_call_references=tuple(model_calls),
         approval_activity_captured=_approval_activity_captured(presence),
+        approval_application_captured=all(presence[key] for key in ("approval","approval_interrupt","approval_decision")),
         approval_references=tuple(approval_references),
         resource_cleanup_activity_captured=_resource_activity_captured(presence, "resource_cleanup"),
         resource_cleanup_references=tuple(resource_cleanup_references),
@@ -1095,6 +1117,9 @@ def _read_database_backup_inventory(settings, cur, *, runner_state_paths: Sequen
     LOGGER.info("framework_model_call_inventory_observed",extra={
         "result_count":len(model_calls),"schema_relation":tables["model_call"],
         "schema_reason":"captured" if presence["model_call"] else "table_unavailable"})
+    LOGGER.info("framework_approval_application_inventory_observed",extra={
+        "result_count":len(approval_references),"schema_relation":tables["approval_decision"],
+        "schema_reason":"captured" if inventory.approval_application_captured else "table_unavailable"})
     return inventory
 
 
@@ -1145,7 +1170,7 @@ def _backup_postgres_views(settings, destination, *, dump_command, timeout, sele
         facts = _read_database_backup_inventory(settings, cur, runner_state_paths=runner_state_paths,
             runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
         inventory = FrameworkDatabaseBackupInventory.model_validate(facts.model_copy(update={
-            "schema_version": 4, "postgres_snapshot_id": snapshot_id}))
+            "schema_version": 6, "postgres_snapshot_id": snapshot_id}))
         if selection is not None:
             phase = "closure"
             facts = closure_reader._read_backup_closure(settings, cur, selection)

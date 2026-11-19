@@ -176,3 +176,68 @@ async def test_applied_evidence_cannot_change_its_original_result(continuation_h
     with pytest.raises(FrameworkApprovalRecoveryRequired, match="identity changed"):
         await service(h).settle(h.owner.runtime_owner, task.reference_id, task.input["decision_id"])
     assert receipt(h) == settled.receipt and h.effects == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["approved", "denied"])
+async def test_database_inventory_distinguishes_delivered_from_applied_originals(continuation_harness, tmp_path, decision):
+    from psycopg import sql
+    from src.runtime.framework_database_backup_inventory import capture_database_backup_inventory
+
+    h = continuation_harness
+    def originals():
+        # This fixture shares a database with other test table families. Its
+        # originals are the exact owned tables/derived journals and native
+        # schema, not every unrelated application's rows in that database.
+        roots = [*h.tables, h.settings.database.postgres_tool_job_table,
+            h.settings.database.postgres_tool_artifact_table]
+        with postgres_connect(h.settings) as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT schemaname,tablename FROM pg_tables "
+                "WHERE schemaname NOT IN ('pg_catalog','information_schema') ORDER BY schemaname,tablename")
+            selected = [row for row in cursor.fetchall()
+                if row["schemaname"] == h.settings.deep_agents.checkpoint_schema
+                or (row["schemaname"] == "public" and any(
+                    row["tablename"] == root or row["tablename"].startswith(root + "_") for root in roots))]
+            values = {}
+            for row in selected:
+                cursor.execute(sql.SQL("SELECT to_jsonb(t) AS row FROM {} t ORDER BY to_jsonb(t)::text").format(
+                    sql.Identifier(row["schemaname"], row["tablename"])))
+                values[row["schemaname"] + "." + row["tablename"]] = [item["row"] for item in cursor.fetchall()]
+            assert len(values) >= 10
+            return values
+
+    task = await claim_decision(h, decision=decision)
+    plan = await service(h).prepare(h.owner.runtime_owner, task.reference_id, task.input["decision_id"])
+    await run_plan(h, plan)
+    delivered = receipt(h)
+    assert delivered.state == "delivered" and delivered.applied_at is None
+    assert "application" not in delivered.proof
+    (tmp_path / "delivered-unapplied-receipt.json").write_text(delivered.model_dump_json(indent=2), encoding="utf-8")
+    before = originals()
+    facts = await capture_database_backup_inventory(h.settings)
+    (tmp_path / "delivered-unapplied-inventory.json").write_text(facts.model_dump_json(indent=2), encoding="utf-8")
+    assert originals() == before
+    observed, = [value for value in facts.approval_references if value.approval_id == task.reference_id]
+    assert observed.status == decision and observed.journal_state == "delivered"
+    assert observed.journal_application_captured is True
+    assert observed.journal_applied_at is None
+
+    applied = await service(h).settle(h.owner.runtime_owner, task.reference_id, task.input["decision_id"])
+    assert applied.receipt.state == "delivered" and applied.receipt.applied_at is not None
+    before = originals()
+    completed = await capture_database_backup_inventory(h.settings)
+    (tmp_path / "applied-inventory.json").write_text(completed.model_dump_json(indent=2), encoding="utf-8")
+    assert originals() == before
+    final, = [value for value in completed.approval_references if value.approval_id == task.reference_id]
+    assert final.journal_state == "delivered" and final.journal_application_captured
+    assert final.journal_applied_at == applied.receipt.applied_at
+    assert observed.journal_applied_at is None
+    missing = h.settings.model_copy(deep=True)
+    missing.database.postgres_agent_task_table += "_absent_journal"
+    unavailable = await capture_database_backup_inventory(missing)
+    assert unavailable.approval_activity_captured and unavailable.approval_application_captured is False
+    unavailable_approval, = [value for value in unavailable.approval_references if value.approval_id == task.reference_id]
+    assert unavailable_approval.status == decision
+    assert unavailable_approval.journal_application_captured is False
+    assert unavailable_approval.journal_state is unavailable_approval.journal_applied_at is None
+    assert originals() == before

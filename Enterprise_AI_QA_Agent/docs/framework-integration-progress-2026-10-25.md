@@ -24618,3 +24618,35 @@ f596-source-sha256.json已冻结两测试SHA，初步读回一致；五文件f59
 `python .codex-logs/f596-readback.py`exit0核目标1绿0skip、首五文件125绿8skip与补跑16绿0skip三份JUnit、两测试冻结SHA、十一份来源证明、迟到原payload／单条首次PEL／三份88表139行原件相同、原正式passed／六次本地HTTP／四native messages／完整applied receipt，以及原v3草稿／根锁不变；f596-readback.json保存，不覆盖首skip。compileall／pip check／diff check通过；ruff／mypy缺失未运行。生产src／配置／依赖均未变，私有原件不暂存。
 
 映射：v4 F／§14.2 → §596 → 原同一真实worker retirement测试扩展迟到原outbox投递／新制品defer／原兼容制品终态ACK、质量门与本记录 → 新完整1绿0skip；五消费者125绿8skip→专用门全文件补跑16绿0skip → 本fixture退出后迟到原投递保留／兼容确认已验，未新增执行Attempt或model ledger、未删除stream原项／任何历史业务原件。自动生产兼容路由、全局旧Worker移除、未知远端效果／自然失租首因、跨主机／全存储同时最小权限、真实供应商与其余完整v4出口继续未完成 → 三相关文件精确提交`【test】验证旧进程退出后迟到审批投递的兼容确认`，实际ID以Git／交付为准，不push／PR。整体goal保持active，未把此子步计作全系统完成；下一步继续核审批delivery与application的清点表达及其保留消费，不据已完成Task或单个case的证明推定全库排空。总体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
+
+## 597. v4 C／§6.3、F／§14.2–14.3：审批投递与应用的清点和保留表达（2026-11-20，未提交）
+
+§596实际提交`4e5fa7e2d`，Git回到仅原v3草稿／私有原件未提交，暂存区空。先读原receipt SQL／record_application、FrameworkApprovalRetentionReference／同快照SELECT、retention audit保留规则及原framework_approval_results完整native用例。现有清点只带journal_state；已投递未应用与已应用都为delivered，retention审批列表只保留pending或queued／sending，不能凭delivered推定业务已应用。这里首先核真实样本，尚未把这一观察宣称为已完成修复或全库排空门。
+
+参考位置→问题→采用：原test_native_result_applies_decision_and_settles_rejection_once／FrameworkApprovalJournal→必须区分真正native消费和应用事务，不能手写理想state→沿原批准／拒绝两个真实PG／官方图样本，run_plan后state=delivered且applied_at为空，保存原receipt／清单，再要求清点明确采集该应用事实；随后用原settle应用、再次只读清点，必须等于原applied_at且前份快照保持未应用。前后全部自有PG行沿原database_originals比较，不添加第二审批或native投影链。原供应商使用测试Model，非真实供应商；官方图／PG均真实。
+
+先补原test_framework_approval_results.py两个参数测试，计划目标失败后再审定维护清单版本／旧字节／导出snapshot／retention消费和缺表语义；不会在旧版本文件中无痕增加字段，生产状态机／数据库表无需新增applied状态。目标本节清点／保留观察，不授权取消／重发模型、停止Worker或删除历史原件。完整v4总体继续active，外部出口及4–8周有效开发／验收粗估保持。
+
+f597-native-red批准／拒绝实际 **2 failed／305.28秒（5分05秒），0skip／error**，两者均原官方图已真实产生state=delivered／applied_at为空／proof无application并保存原receipt和inventory，准确失败于清单DTO缺journal_application_captured。新f597-contract-red实际 **4 failed／10.88秒，0skip／error**，三保留样本因DTO拒绝新应用字段，旧版本反例因字段尚不存在而extra_forbidden、不符合期望语义错误；四项均保留，不称所有红灯都到达审计行为。没有产品执行错误或模型真实发送。
+
+最小沿原同一READ ONLY REPEATABLE READ的approval／interrupt／decision LEFT JOIN增加decision.applied_at，DTO只带capture标志与时刻。清单新普通v5／paired v6，必须显式全局／逐审批采集事实；旧1–4字节保留并禁止塞新字段，2／4／6必须匹配PG exported snapshot。新retention报告v3仅针对5／6：原pending／queued／sending及bound approved／denied尚无应用观察者都保留；缺覆盖明确incomplete／approval_application_unavailable，原report1／2内容不改，不把历史报告冒称已观察。维护reader须先更新才启新writer；无runtime协议／DB迁移／生产路由变化。
+
+f597-contract-target实际 **4 passed／12.42秒，0skip／failure／error**，含独立retention CLI与旧1–4 roundtrip／禁止新字段、5／6 provenance。原批准／拒绝f597-native-target正在重新运行；补原同snapshot漂移第6版、真实缺审批表的False、inventory CLI安全摘要及全局旧reader／新writer引用同步。首次native测试读取原自有PG作只读对照，未把delivered当applied，最终完整组结果另记。
+
+扩大缺关联反例f597-missing-link-red实际 **1 failed／3 passed／23.21秒，0skip／error**，准确应用覆盖False且binding_id为None时已决定审批被漏列；可能正是link表缺失所以没有binding，不能据此排除。最小将新report3规则改为应用未观察的approved／denied均保留；观察覆盖为真时才按绑定审批及applied_at区分，旧report不改变。新f597-contract-final连同2／4／6 snapshot负例实际 **8 passed／31.45秒，0skip／failure／error**。
+
+首f597-native-target实际 **2 failed／323.81秒（5分23秒），0skip／error**：已通过新应用采集断言，随后原settle的assert_runtime_owner准确报ContinuationLeaseLostError。查新增测试使用的database_originals会遍历共享测试库所有应用表，前后无关全库扫描耗时跨过原fixture短租约；原真实隔离DB演练适用的全库函数不能直接搬到共享fixture。该失败是新增测试观测范围错误，原owner拒绝行为正确。最小改为同一SQL／排序规则只读本fixture创建的原表、其派生journal以及原native schema（原Job／Artifact亦精确包含），逐行对照全部自有原件，不延长租约／改owner检查／吞错。新f597-native-final重新运行同一批准／拒绝完整应用链；结果另记，不拿contract绿色替代真实样本。
+
+f597-native-final实际 **2 passed／13.56秒，0skip／failure／error**，原批准／拒绝的delivered未应用→原settle应用时刻、前后自有原件／两快照均已验，无租约／owner修改。之后加同一测试的缺journal表settings副本捕获：保留真实审批行、application覆盖False且state／applied_at为空，不删表；此新增断言随完整组运行，尚不沿用该2绿计它通过。
+
+十源码／测试SHA在f597-source-sha256.json冻结，原五live门／DB2／本地RustFS／bigdata-major，另RUN_LIVE_MYSQL_BACKUP_TESTS=1、FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major，九文件f597-consumers启动原approval results全模块、database inventory／manifest／PG paired dump、四介质manifest、deployment／restore／CLI／真实pending approval恢复。不deselect／skip目标，全部结果待终态；compileall十文件／pip check通过，ruff／mypy缺失未运行。
+
+九文件完整命令`python -u -m pytest tests/test_framework_approval_results.py tests/test_framework_database_backup_inventory.py tests/test_framework_database_manifest.py tests/test_framework_postgres_inventory_backup.py tests/test_framework_database_manifest_live.py tests/test_framework_deployment_preflight.py tests/test_framework_backup_restore.py tests/test_framework_backup_restore_cli.py tests/test_framework_backup_restore_live.py -q -rs --tb=short --basetemp=.codex-logs/f597-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f597-consumers.xml`实际 **145 passed／250.33秒（4分10秒），0skip／failure／error／deselect／warning**。新批准／拒绝真实样本与缺journal捕获、原完整结果模块、保留审计／独立CLI／旧1–4字节与新5/6显式契约、缺审批表、2/4/6 snapshot漂移、原PG配对与真实四介质恢复全部通过；没有只读摘要替代原native恢复。
+
+独立制品演练补新v5字段：待审批必须应用捕获True且applied_at空，完成后清单应用时刻必须等于原真实receipt；生产代码／九文件与冻结SHA一致，只有该独立测试新增断言后另存f597-final-source-sha256.json，原SHA不覆盖。原五live门另RUN_OFFLINE_RELEASE_INSTALL=1、QA_RELEASE_WHEELHOUSE原115固定wheel，新f597-independent正运行原两套独立安装／十一进程／完整审批／待命／迟到投递。此步的业务子进程仍使用其各自已提交制品，当前HEAD为`4e5fa7e2d`；新增维护清点运行在本次父进程源码，不能称尚未提交的5/6维护代码已在独立prefix安装验过，该出口保留到提交后。
+
+最终`python -u -m pytest tests/test_framework_worker_retirement.py -q -rs --tb=short --basetemp=.codex-logs/f597-independent -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f597-independent.xml`实际 **1 passed／827.16秒（13分47秒），0skip／failure／error／deselect／warning**。两套本次全新原锁安装各pip check成功，原十一份来源证明／原完整审批、正式passed／四native messages／六次本地HTTP、旧自有进程退出／当前制品待命／迟到投递兼容确认全部重验；新v5待审批明确captured且无applied_at，完成时清单journal_applied_at精确等于原真实receipt。当前维护观察作用于已提交旧／新业务制品存量成功，不把父进程观察扩称新维护代码已独立安装。
+
+`python .codex-logs/f597-readback.py`exit0核九份红绿JUnit（保留原2红、契约4红、缺关联1红、观测过慢2红）、最终十文件SHA、真实批准／拒绝两阶段清单、独立原业务待审批／完成与receipt时刻、十一份进程来源／迟到三份PG原件相同、原v3草稿／根锁不变；f597-readback.json保存。compileall十文件／pip check／diff check通过；ruff／mypy缺失未运行，不新增工具依赖。维护reader升级顺序与历史report覆盖限制已同步质量门，所有私有原件不暂存。
+
+映射：v4 C／§6.3、F／§14.2–14.3 → §597 → 同快照原approval应用字段／维护inventory5/6显式契约、manifest snapshot消费／retention report3及CLI、六相关测试／质量门／本记录 → 真实2红→契约4红／缺关联1红→契约8绿；观测过慢2红→真实2绿；九消费者145绿0skip；完整独立存量演练1绿0skip → 已投递未应用与应用事实可区分，缺覆盖／缺关联不漏保留；非应用proof校验或Worker可退役证明，无runtime协议／DB迁移。精确新维护制品独立安装、跨主机／全存储同时最小权限、自动兼容路由／生产全局退役、自然失租首因／未知远端效果、真实供应商与完整其它v4出口仍未完成 → 十二相关文件精确提交`【fix】区分审批投递与应用以保留未结原件`，实际ID以Git／后续追加为准，不push／PR，不含原v3或私有证据。整体goal保持active，下一步复用既有精确制品维护CLI验证新5/6 reader／writer在独立环境的真实非空捕获／保留消费；不把此子步当全系统完成。总体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。

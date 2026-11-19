@@ -50,7 +50,7 @@ async def test_inventory_and_dump_use_same_exported_snapshot_despite_mid_capture
         source,tmp_path/'paired.dump',dump_command=postgres_commands[0])
     assert committed and len({item['pid'] for item in observed})==1
     assert all(item['read_only']=='on' for item in observed)
-    assert facts.schema_version==4 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert facts.schema_version==6 and facts.postgres_snapshot_id==pg.snapshot_id
     assert facts.model_call_activity_captured and len(facts.model_call_references)==2
     assert {item.artifact_id for item in facts.tool_artifact_references}=={'artifact-first','artifact-second'}
     target=source.model_copy(deep=True)
@@ -88,7 +88,7 @@ async def test_paired_dump_cli_publishes_matching_snapshot_metadata(
     assert result.returncode==0,(result.stdout,result.stderr)
     facts=FrameworkDatabaseBackupInventory.model_validate_json(output.read_bytes())
     pg=PostgresBackupReference.model_validate_json(reference.read_bytes())
-    assert facts.schema_version==4 and facts.postgres_snapshot_id==pg.snapshot_id
+    assert facts.schema_version==6 and facts.postgres_snapshot_id==pg.snapshot_id
     assert facts.model_call_activity_captured and len(facts.model_call_references)==2
     assert pg.archive_sha256==hashlib.sha256(archive.read_bytes()).hexdigest()
     assert json.loads(result.stdout)['inventory_sha256']==hashlib.sha256(output.read_bytes()).hexdigest()
@@ -154,7 +154,7 @@ async def test_closure_inventory_and_dump_share_snapshot_across_mid_reader_commi
         source=source,checkpoint_config=sample.root,dump_command=postgres_commands[0])
     assert len(observations)==2 and len({row['pid'] for row in observations})==1
     assert all(row['read_only']=='on' for row in observations)
-    assert closure.schema_version==5 and facts.schema_version==4
+    assert closure.schema_version==5 and facts.schema_version==6
     assert facts.model_call_activity_captured and len(facts.model_call_references)==2
     assert closure.postgres_snapshot_id==facts.postgres_snapshot_id==pg.snapshot_id
     assert closure.application_identities['tool_artifact']==('artifact-first',)
