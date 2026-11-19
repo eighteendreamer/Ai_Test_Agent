@@ -84,13 +84,25 @@ def mysql_relation_facts(cur, settings, table):
     cur.execute(f"SHOW CREATE TABLE {mysql_identifier(table)}")
     structure = dict(cur.fetchone())
     cur.execute(f"SELECT * FROM {mysql_identifier(table)}")
-    rows = sorted(json.dumps(dict(row), default=str, sort_keys=True) for row in cur.fetchall())
-    return {"identity": dict(identity), "structure": structure, "auto_increment": counter,
+    records = [dict(row) for row in cur.fetchall()]
+    rows = sorted(json.dumps(row, default=str, sort_keys=True) for row in records)
+    facts = {"identity": dict(identity), "structure": structure, "auto_increment": counter,
         "rows_sha256": hashlib.sha256(json.dumps(rows).encode()).hexdigest()}
+    if table == settings.database.application_config_table:
+        facts["scoped_rows"] = [{
+            "scope_key": row["scope_key"], "config_key": row["config_key"], "revision": row["revision"],
+            "payload_sha256": hashlib.sha256(row["payload_json"].encode()).hexdigest(),
+            "updated_at": str(row["updated_at"]),
+            "row_sha256": hashlib.sha256(json.dumps(row, default=str, sort_keys=True).encode()).hexdigest(),
+        } for row in sorted(records, key=lambda row: (row["scope_key"], row["config_key"]))]
+    return facts
 
 
-def assert_mysql_runtime_originals(before, after, model_table):
+def assert_mysql_runtime_originals(before, after, model_table, *, application_table=None, application_insert=None):
     assert set(after) == set(before)
+    assert (application_table is None) == (application_insert is None)
+    if application_table is not None:
+        assert application_table in before
     for name, item in before.items():
         assert after[name]["identity"] == item["identity"]
         if name == model_table:
@@ -105,6 +117,25 @@ def assert_mysql_runtime_originals(before, after, model_table):
             expected = {**item["structure"], "Create Table": original.replace(
                 marker, f") ENGINE=InnoDB AUTO_INCREMENT={current} ", 1)}
             assert after[name]["structure"] == expected
+        elif name == application_table:
+            assert after[name]["structure"] == item["structure"]
+            assert after[name]["auto_increment"] == item["auto_increment"]
+            original_rows = {(row["scope_key"], row["config_key"]): row for row in item["scoped_rows"]}
+            current_rows = {(row["scope_key"], row["config_key"]): row for row in after[name]["scoped_rows"]}
+            assert len(original_rows) == len(item["scoped_rows"])
+            assert len(current_rows) == len(after[name]["scoped_rows"])
+            identity = (application_insert["scope_key"], application_insert["config_key"])
+            assert identity not in original_rows
+            assert set(current_rows) == set(original_rows) | {identity}
+            assert all(current_rows[key] == row for key, row in original_rows.items())
+            inserted = current_rows[identity]
+            payload = json.dumps(application_insert["payload"], ensure_ascii=False, allow_nan=False).encode()
+            assert {key: value for key, value in inserted.items() if key not in {"updated_at", "row_sha256"}} == {
+                "scope_key": identity[0], "config_key": identity[1], "revision": application_insert["revision"],
+                "payload_sha256": hashlib.sha256(payload).hexdigest()}
+            assert inserted["updated_at"] and inserted["updated_at"] != "None"
+            assert len(inserted["row_sha256"]) == 64
+            assert after[name]["rows_sha256"] != item["rows_sha256"]
         else:
             assert after[name] == item
 

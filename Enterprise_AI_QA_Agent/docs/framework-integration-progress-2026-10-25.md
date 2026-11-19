@@ -24748,3 +24748,19 @@ f600-final实际 **1 failed／828.33秒（13分48秒），0skip／error**。本�
 映射：v4 F／§14.3 → §600数据库观察子步 → test_preinitialized_full_runtime／test_mysql_runtime_originals／test_preinitialized_runtime_observations、质量门／本记录 → 真实MySQL1红3绿→4绿，真实PG序列化1红→最终五文件17绿0skip；整链四次真实失败分别保留（性能历史维护边界、模型可变计数、PG RowMapping、项目策略原业务新增未建正确观察契约） → 只提交已验证观察范围`【test】校准运行数据库观察以保留类型与结构证据`，不含组合草稿／原v3／私有原件、不push／PR，实际ID以Git／后续追加为准。PG／MySQL／S3非空独立组合仍未通过，下一步先验证已有应用配置原行与明确项目策略新增，再推进独立部署；Redis ACL、跨主机、生产自动兼容路由／全局退役、自然失租首因、真实供应商及完整其它v4出口继续未完成。整体goal保持active，不把本观察子步作为全系统完成；总体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
 
 提交前私有f600-observations-readback.json已实际生成并通过：核当前四测试与原性能根因修复三文件SHA、最终17绿／四整链红／MySQL和PG小步红的七份JUnit、最终typed PG结构／迁移、实际模型计数与完整DDL、email／channel／sponsor三表完整事实、application_config仅行摘要漂移、六来源／完整原业务结果与S3撤权清理；明确combined_independent_workload_passed=false及额外对象检查未执行。原锁／v3草稿SHA保持，pip check／diff check再次通过。只暂存三个已验证测试文件、质量门和本记录，共五文件，组合ignored草稿与私有原件不暂存。
+
+## 601. v4 F／§14.3：按配置原身份验证运行新增策略与已有行保留（2026-11-20，未提交）
+
+§600数据库观察实际提交ee18b540e，性能根因修复为d8de1d35c，上一轮为实际进展；新组合四次失败及其未执行出口保持。续接核Git只有原v3草稿与私有原件，组合专项仍ignored草稿，暂存空；两个既有容器持续运行，约2.20GiB可用内存，无启停。先读v4§14.3、§600最终失败原件、原CasePlanningService.save_policy／CasePlanningPolicy serializer／MySQLApplicationConfigStore.save、真实application_login及当前观察唯一投影。根因假设有原实际PUT输入／调用链依据，但旧失败只保留整表hash，仍不能反推其实际差异只有新增。
+
+参考位置→问题→采用：原application_config主键／原save的scope、payload编码与revision→整表相等无法表达正式项目策略新增→沿mysql_relation_facts只对该配置表追加逐行安全指纹(scope_key,config_key,revision,payload_sha256,updated_at,row_sha256)，完整行hash覆盖原所有字段，不写配置正文／凭据；原受限application_login→不复制角色或修改生产SQL→使用原DML账号实际新增，再验证缺新增／原行改删／错误scope／额外key／错误payload／revision拒绝。比较器只增加显式配置表／准确新增描述两个可选测试参数，默认原严格行为保留。先保留旧整表比较运行红灯，再实现有据新增，后续原HTTP路由消费和默认观察全部回归；范围限测试观察／专项、质量门与本记录，无生产源码／依赖／权限扩大，组合草稿待这些分段通过后才接入。
+
+f601-config-red实际 **2 failed／6 passed／23.32秒，0skip／error**。真实原save新增策略后旧严格比较准确拒绝；明确期待新增但未写入时旧比较反而不报错，两个均为目标契约红灯。六个其它真实异常修改已被旧比较拒绝。最小新增比较只在显式指定application表及准确插入描述时要求：物理身份／完整DDL／计数不变，原(scope,key)每行完整安全指纹相等，新增身份恰好一个且原来不存在，payload编码SHA／revision与冻结描述相等，原时间及完整行SHA可观察；其它表仍原规则，不允许未知额外行或略过整表。
+
+f601-config-target实际 **8 passed／24.73秒，0skip／failure／error**，一次真实新增及七个反例全部执行。随后追加原HTTP路由消费：复用原live environment的真实PG项目／计划store与原application_login，构造原CasePlanningService使用受限配置store，从原PUT入口提交同一literal，核精确序列化响应与新scope一行、另一实际项目仍读global、已有完整行指纹保持且无model请求。这里HTTP为ASGI进程内请求，模型仅原未调用SequenceModel，PG为原fixture维护身份；不能称其独立进程、真实SDK或全存储同时受限。新消费门RUN_LIVE_CASE_PLANNING_TESTS显式启用后运行，不跳过。
+
+原五live门／DB2／本地RustFS／bigdata-major另RUN_LIVE_CASE_PLANNING_TESTS=1，新f601-config-http实际 **9 passed／23.33秒，0skip／failure／error**。随后完整命令`python -u -m pytest tests/test_mysql_application_runtime_originals.py tests/test_mysql_application_schema_lifecycle.py tests/test_mysql_runtime_originals.py tests/test_preinitialized_runtime_observations.py tests/test_preinitialized_full_runtime.py tests/test_framework_runtime_database_privileges.py tests/test_rustfs_scoped_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f601-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f601-consumers.xml`实际 **34 passed／202.24秒（3分22秒），0skip／failure／error／deselect／warning**。原配置revision CAS／初始化／缺结构反例、模型计数及结构漂移、PG typed往返、原默认40组件三入口、checkpoint受限角色／Delta／取消、STS与独立对象CLI均执行，没有用本地9绿替代其余消费方。
+
+私有f601-readback.json核四份红绿JUnit、两个最终源码SHA、实际HTTP新策略与冻结输入精确相等／revision1、原四配置行完整安全指纹不变、准确一个新(scope,key)、原物理身份／DDL不变、自有MySQL账号与DB清理、锁／v3草稿SHA保持。首私有读回错误地在整个JSON搜索payload_json，匹配到保留SHOW CREATE中的列名而失败；按scoped_rows字段核正文不持久化后通过，f601-readback-initial-failure.json保留此错误原因，不改产品或测试断言。compileall两测试／pip check／diff check通过，ruff／mypy缺失未运行。
+
+映射：v4 F／§14.3 → §601 → 唯一MySQL配置行安全投影／显式准确新增比较、真实受限DML及原HTTP专项／质量门／本记录 → 2有效红6绿→8目标绿→9含HTTP绿→七消费者34绿0skip → 逐行配置契约已验证，尚未改写旧f600失败或证明独立SDK组合新增只有此一项；下一步将该契约接入原组合草稿，以原Run冻结策略核作用域／revision／payload，保持其它完整断言，再进行新的精确制品验收。仅四相关文件提交`【test】核验运行策略新增与原配置保留`，实际ID以Git／后续追加为准，不含组合草稿／原v3／私有原件、不push／PR。整体goal active，Redis ACL／跨主机／真实供应商／自然失租首因／其余完整v4出口保持，粗估仍 **4–8周有效开发与验收**，外部等待另计。
