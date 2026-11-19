@@ -1113,3 +1113,5 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §584邮箱配置选择`email_configs`，共享MySQL只读核原十八列、id／config_name完整唯一键和自增；含旧config_json时明确要求维护迁移。原名称补齐、禁用非Agent供应商、owner精确global与单一活跃邮箱规则集中供维护／运行检查共享；运行只报告data_migration_required，不更新原启用／默认状态，不获取迁移锁／创建stage／交换表或补备份。owner按字节比较避免大小写不敏感排序规则掩盖原标准化；无enabled邮箱时保留原disabled-default语义，空目录合法。
 
 `tests/test_mysql_email_schema_lifecycle.py`用真实单表DML／SELECT账号核准备后原件不变／CRUD、缺结构／前缀键／待数据迁移只读拒绝、旧布局及混合config_json拒绝、原维护后恢复／保留backup和合法空目录。扩大`test_config_store_migrations.py`须开RUN_LIVE_UPGRADE_CONFIG_TESTS=1，执行原迁移失败保源／交换后中断／双连接命名锁；原mail服务／模板／webhook／错误分类均按其受控供应商替身运行，不实际发邮件／OAuth／供应商请求。完整五组件制品入口及其它E4/F仍单独验收。
+
+§585原完整受限制品三入口使用五MySQL预初始化组件，email／sponsor仅SELECT，model／application／channel三表DML、global USAGE。原维护后通过原store创建两条禁用Agent邮箱，精确制品main／两个空队列Worker须保留其完整记录和原禁用／默认状态，继续核五表物理／DDL／全行、39PG组件和所有已存配置。禁用邮箱不会触发真实Tencent健康检查；不运行供应商／邮件操作。子进程探针与生产代码本节不改，不借历史独立安装组代表新制品验收。

@@ -18,11 +18,13 @@ from redis.asyncio import Redis
 from src.core.config import DeepAgentsConfig
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.channel_config_store import MySQLChannelConfigStore
+from src.infrastructure.email_config_store import MySQLEmailConfigStore
 from src.infrastructure.mysql_schema_lifecycle import mysql_identifier
 from src.infrastructure.sqlalchemy_runtime import mysql_engine, mysql_raw_connection, postgres_engine
 from tests.test_ai_stream_main_composition_live import committed_sdk_release
 from tests.test_execution_worker_cli import child_environment, configure_live_rustfs, isolated_runtime
 from src.schemas.channel_config import ChannelConfigCreateRequest
+from src.schemas.email_config import EmailConfigCreateRequest
 
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
@@ -137,13 +139,19 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
             cur.execute(f"INSERT INTO {sponsor_table} (name,logo_file,website_url,enabled) "
                 "VALUES ('owned-disabled','disabled.svg','http://127.0.0.1:1',0)")
             conn.commit()
+        emails=MySQLEmailConfigStore(settings)
+        original_emails=[emails.create(EmailConfigCreateRequest(config_name="preserved-"+provider,
+            provider=provider,enabled=False,sender_email=provider+"@example.invalid",
+            description="原禁用邮箱",extra_config={"region":"owned-fixture"}))
+            for provider in ("agentmail","openmail")]
+        assert all(not record.enabled and not record.is_default for record in original_emails)
         runtime = settings.model_copy(deep=True)
         runtime.database.postgres_user = role = "up_main_runtime_" + uuid4().hex[:16]
         runtime.database.postgres_password = secrets.token_hex(24)
         runtime.database.mysql_user = mysql_role = "up_main_mysql_" + uuid4().hex[:16]
         runtime.database.mysql_password = secrets.token_hex(24)
         runtime.database.mysql_preinitialized_components = [
-            "model_configs", "application_configs", "channel_configs", "sponsor_configs"]
+            "model_configs", "application_configs", "channel_configs", "sponsor_configs", "email_configs"]
         runtime.deep_agents.checkpoint_auto_setup = False
         runtime.database.postgres_preinitialized_components = list(COMPONENTS)
         schema = settings.deep_agents.checkpoint_schema
@@ -179,7 +187,7 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                 mysql_created = True
                 for field in MYSQL_FIELDS:
                     table = getattr(settings.database, field)
-                    rights = "SELECT" if field == "sponsor_config_table" else "SELECT,INSERT,UPDATE,DELETE"
+                    rights = "SELECT" if field in {"sponsor_config_table","email_config_table"} else "SELECT,INSERT,UPDATE,DELETE"
                     cur.execute(f"GRANT {rights} ON {mysql_identifier(settings.database.mysql_database)}."
                         f"{mysql_identifier(table)} TO %s@'%%'", (mysql_role,))
             with mysql_raw_connection(runtime) as conn, conn.cursor() as cur:
@@ -187,8 +195,8 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                 grants = [next(iter(row.values())) for row in cur.fetchall()]
                 assert len(grants) == 6
                 assert sum(row.startswith("GRANT USAGE ON *.* TO ") for row in grants) == 1
-                assert sum(row.startswith("GRANT SELECT, INSERT, UPDATE, DELETE ON ") for row in grants) == 4
-                assert sum(row.startswith("GRANT SELECT ON ") for row in grants) == 1
+                assert sum(row.startswith("GRANT SELECT, INSERT, UPDATE, DELETE ON ") for row in grants) == 3
+                assert sum(row.startswith("GRANT SELECT ON ") for row in grants) == 2
             with postgres_connect(runtime) as conn, conn.cursor() as cur:
                 cur.execute("SELECT rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname=current_user")
                 assert not any(cur.fetchone().values())
@@ -222,6 +230,7 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                 assert database_facts(settings, schema) == before
                 assert mysql_database_facts(settings) == mysql_before
                 assert channels.list_all() == originals
+                assert emails.list_all() == original_emails
                 assert owned == []
                 outcomes.append({"mode": mode, "returncode": returncode, "original_probe": result,
                     "original_database_objects_and_rows_unchanged": True,
@@ -231,6 +240,7 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                     "mysql_components": runtime.database.mysql_preinitialized_components,
                     "mysql_table_count": len(MYSQL_FIELDS), "mysql_runtime_global_usage_only": True,
                     "mysql_sponsor_select_only": True, "custom_sponsor_and_disabled_row_preserved": True,
+                    "mysql_email_select_only": True, "disabled_email_records_preserved": len(original_emails),
                     "disabled_encrypted_channels_preserved": len(originals),
                     "scope": "exact source archive/current dependencies; PG DML/MySQL table-specific rights; real main and empty-queue Worker; no model/Runner"}, indent=2), encoding="utf-8")
         finally:

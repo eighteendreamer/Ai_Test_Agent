@@ -24374,3 +24374,13 @@ f584-target-final终态 **19 passed／41.32秒，0skip／failure／error／warni
 五份红绿JUnit、四份最终源码／测试SHA、56份自有UUID数据库／账号清理回执、原v3／根锁SHA实际读回通过，f584-readback.json保留。compileall／pip check／diff check通过；ruff／mypy未安装未运行。生产只涉及原邮箱store／DatabaseConfig与env配置，增加真实专项并同步两旧测试装配，质量门和本记录；新专项精确force add，原v3与私有证据不暂存。
 
 映射：v4 F／§14.3 → §584 → 原email维护／只读共享规则、配置／env、新真实专项与旧mail模式装配／质量门／本记录 → 首17红1绿、大小写1红18绿→19绿；消费者2旧装配红202绿→最终204绿0skip → 上述本地邮箱结构／数据维护边界已验；完整五组件新制品、对象最小权限、非空独立制品／跨主机、旧Worker排空／自然失租首因、真实供应商／正式Runner及全部其它E4/F继续未完成 → 七相关文件精确提交`【feat】分离邮箱配置迁移与只读运行核验`，实际ID以Git／后续追加为准，不push／PR。goal active，总体粗估4–8周有效开发与验收，外部等待另计；下一步新精确HEAD完整五组件三入口，以SELECT-only邮箱证明运行不改活跃配置，不把单组件回归当全系统完成。
+
+## 585. v4 F／§14.3：五MySQL组件与邮箱／赞助商SELECT完整入口（2026-11-19，未提交）
+
+§584实际提交`ba35e0c60`。开始前读原完整受限测试、main邮箱初始化和TencentAuthMonitor实际选择enabled＋tencent_agently记录才状态查询的规则。本节只扩大原完整测试，不改共享探针或生产src。参考位置→问题→采用：§584原邮箱readiness SELECT-only已验但未覆盖完整进程→精确新HEAD归档，显式五组件，email／sponsor两表只授SELECT、其余三表原DML／global USAGE；原物理及全行核验→启动不得归一化原邮箱→维护后原store写两条disabled Agent邮箱、无外部凭据，每mode后精确完整记录保持。原定制赞助商／disabled行、两禁用加密渠道、39PG组件／checkpoint和SDK／history原装配全部原断言保留，新业务入口关闭。
+
+原五live门／DB2／本地RustFS／bigdata-major，`python -u -m pytest tests/test_preinitialized_full_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f585-runtime -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f585-runtime.xml`已开始，原独立stdout／stderr保留，当前不提前计绿。只运行禁用配置、空队列和原生命周期，不调用真实模型／邮箱／外部Runner。完整对象最小权限、非空独立制品／跨主机／旧Worker排空及全部其它E4/F保持未完成。
+
+实际终态 **1 passed／115.50秒，0skip／failure／error／warning**。归档src`ba35e0c60ccd905c7349db00d3ecbe811481bcfb`／SHA`f00399f22b5a2ff3521d9a3507f03df9135b5e94dd120fb845de847e5fc7733b`，main／cli_configuration／cli_release全returncode0、原39PG组件／checkpoint与全部行保持；五MySQL组件实际消费、email／sponsor仅SELECT、另三表DML／global USAGE，五表原物理身份／DDL／全行SHA不变。两条disabled邮箱全记录／原默认状态、两禁用加密渠道与原定制／disabled赞助商均保持，原SDK／history可用、新准入关闭，原Worker空队列／无业务工件。
+
+`python .codex-logs/f585-readback.py`exit0核原JUnit／JSON、三mode、五组件／两表SELECT与全行事实／冻结测试SHA、两个自有fixture账号前缀残留0，私有f585-readback.json保留。compileall／pip check／diff check通过，ruff／mypy仍未安装未运行。映射：v4 F／§14.3 → §585 → 原完整受限测试／质量门／本记录 → 新精确制品三入口1绿0skip → 五MySQL组件和上述本地空队列精确制品运行已验；对象最小权限／非空独立制品与跨主机／旧Worker排空／自然失租首因、真实供应商／正式领域Runner和全部其它E4/F继续保留 → 三相关文件精确提交`【test】验证五组件受限制品与邮箱只读权限`，实际ID以Git／后续追加为准，不push／PR，不含原v3及私有证据。goal active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步查证对象存储维护／运行权限与原固定备份／恢复消费，不把数据库权限子步代替全系统完成。
