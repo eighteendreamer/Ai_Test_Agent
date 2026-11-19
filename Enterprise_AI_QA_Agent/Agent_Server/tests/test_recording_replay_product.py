@@ -216,7 +216,7 @@ async def test_actual_recording_replay_failure_report_survives_restart_and_rende
                     async with product_browser(tmp_path, api_port, evidence) as (page, errors, network):
                         await expect(page.locator(".left-nav")).to_be_visible()
                         await page.goto(page.url.split("/home")[0] + f"/projects/{project_id}")
-                        await page.get_by_role("link", name="录制场景", exact=True).click()
+                        await page.get_by_role("button", name="录制场景", exact=True).click()
                         await expect(page.get_by_role("heading", name="录制场景 · 回放失败定位项目")).to_be_visible()
                         await expect(page.locator(".replay-report")).to_contain_text("回放诊断 · completed")
                         await expect(page.locator(".replay-report")).to_contain_text("failed")

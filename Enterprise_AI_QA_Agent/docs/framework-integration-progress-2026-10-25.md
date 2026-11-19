@@ -24034,3 +24034,43 @@ PG／Redis门、DB2／bigdata-major，命令`python -u -m pytest tests/test_smok
 映射：v4 F／§14.3 → §570原录制DDL权限失败 → 原唯一initialize／三十七组件／env／质量门／真实受限LOGIN与历史样本专项 → **main1红；19目标红→19绿；155消费者绿，0skip／1原依赖warning** → 原录制两表最小契约及上述存储／API／实际本地CDP已验；完整精确新制品受限main／部署Worker、replay／scene等其它schema、MySQL／对象权限、§561红色、真实供应商／正式Runner及全部E4/F未完成 → 六相关文件精确暂存提交`【feat】支持录制会话与事件的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
 
 下一步全新f571从该提交归档，三十七组件继续原完整main，查明下一实际阻点。goal active，总体仍粗估 **4–8周有效开发／验收**，外部等待另计，未将本子步当整体完成。
+
+## 571. v4 F／§14.3：原持久录制回放与Outbox的预初始化运行（2026-11-19，未提交草稿）
+
+§570实际提交`3ba403c74d96c42642f7fc96cf543ba4ffb86d47`。新f571从该精确HEAD归档，archive SHA `d7aa0099a042f1d652e49da06fe4d15e34bb0566d848749348f0484892082f1f`，原完整SDK main／维护准备／随机DML LOGIN及CLI／PG／MySQL／Redis／RustFS门，DB2／本地RustFS／bigdata-major。命令`python -u -m pytest .codex-logs/f571_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f571-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f571-main.xml`，双流同名log，实际 **1 failed／63.83秒**，0skip。三十七组件越过，main录制replay初始化→PostgresRecordingReplayStore._initialize创建ui_recording_replay被public schema权限拒绝，原完整stderr／role-main-outcome／JUnit保留。
+
+已读原replay store全部方法／DDL与ALTER、Service请求hash／dispatch／执行、原Outbox事务／Recorder父表及实际PG／Redis Worker与完整产品测试。参考位置→问题→采用：共享postgres_schema_lifecycle／原Outbox和录制initialize→回放初始化仍要求维护DDL→只接原唯一initialize，声明原18列／id唯一键及(recording_id,request_id)即时冲突键；原claim／heartbeat／checkpoint／finish、请求身份／Outbox同事务与恢复原算法保持。专项复用原录制真实八事件父表、原Service生成请求hash／Outbox意图，不自行重算协议；新report仅为明确标识的存储fixture，不能称真实回放执行。先红后绿、跨层消费者及必要原产品出口另验，不新增调度层、恢复分支或付费／外部目标调用。
+
+新`tests/test_recording_replay_schema_lifecycle.py`经原Service生成三个不同请求／hash与Outbox意图，再原store保存running／completed／failed和明确标识的新存储fixture报告；复用原录制真实八事件父表，非浏览器回放或历史报告。专项核父表／事件／replay／outbox全部OID／结构／全行及原sequence状态，重复请求、不同内容冲突、原30秒claim／heartbeat／checkpoint／finish与错owner／终态拒绝、撤销本轮role对本轮Outbox INSERT产生真实42501并确认原事务整体回滚，缺表／旧ALTER列／原键与延迟冲突键只读拒绝。
+
+命令`python -u -m pytest tests/test_recording_replay_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f571-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f571-red.xml`，原PG／Redis门、DB2／bigdata-major，双流同名log，实际 **18 failed／46.85秒**，0error／0skip；逐JUnit核17原DDL权限＋1Literal拒绝，无fixture错误／deselect。最小initialize／三十八组件与env／质量门同步后，新f571-target同命令独立路径实际 **18 passed／44.14秒**，failure／error／skip0，无deselect／warning、exit0。compileall／pip check通过，原租约／超时未改。
+
+九文件跨层组已在独立f571-consumers运行：新replay专项、录制专项、原replay_service、postgres_task_outbox、outbox_schema_lifecycle、共享schema／日志／权限／lifespan。显式PG／MySQL／Redis门、DB2／bigdata-major，未提前计通过。随后原实际PG／Redis Worker两节点另组执行，原0.05秒故障租约与Executor替身不改；为避免失败后fixture删库丢失状态，私有pytest观察插件仅在原fixture清理前只读保存本轮随机库录制／回放／Outbox行，不替换业务查询／claim／handler或原断言。固定replay流先确认为空再运行，读回原payload归属、完整DUMP及pending后才清理自有流，全局counter和其它键保持。
+
+跨层命令`python -u -m pytest tests/test_recording_replay_schema_lifecycle.py tests/test_recording_schema_lifecycle.py tests/test_recording_replay_service.py tests/test_postgres_task_outbox.py tests/test_outbox_schema_lifecycle.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f571-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f571-consumers.xml`，双流同名log，实际 **81 passed／198.55秒**，failure／error／skip0，无deselect／warning、exit0；含原实际PG／Redis Outbox relay。执行中可用内存最低观察约0.58GiB，按用户要求继续现有环境串行验证，不关闭其它应用或调整租约。
+
+随后原`tests/test_recording_replay_worker_product.py`全模块两节点在新f571-worker运行，原测试SHA b7459d09fb216e6095b384ab67411ccf75ab14b886e7fe4b7945d8a645849a66、源文件不改。显式原CLI／RECORDING_REPLAY_WORKER／PG／MySQL／Redis／RustFS门、DB3／本地RustFS／bigdata-major，原QA_REPLAY_WORKER_SHARED_REDIS_URL指DB3；固定qa:tasks:recording_replay及dead_letter开跑前均不存在，原其它键DUMP／counter基线已保存。命令保留-p f571_replay_capture只读观察插件与原两warning-as-error、全新basetemp／log／JUnit；观察与业务路径分开，不提前计通过。
+
+Worker组已终态。命令`python -u -m pytest tests/test_recording_replay_worker_product.py -p f571_replay_capture -q -rs --tb=short --basetemp=.codex-logs/f571-worker -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f571-worker.xml`，双流同名log，实际 **2 passed／19.81秒**，failure／error／skip0，无deselect／warning、exit0。原真实PG／Redis Outbox→Worker领取／超时接管／终态重投、动作checkpoint后CancelledError／新attempt stop_without_replay均通过；原in-process Worker、Executor替身、0.05秒故障租约及0.12秒等待原样保留，不称独立进程强杀／真实浏览器未知效果或自然失租首因验收。
+
+观察插件在两个原fixture清理前保存各随机库recording／replay／Outbox完整行；原测试文件SHA保持。runner核两个replay_id与固定流全部payload归属，保留完整Redis DUMP SHA／group／pending后删除仅此本轮新流，最终原键集合与非counter DUMP摘要保持、全局fencing未重置。所有业务断言来自原测试，私有观察不参与调度或修改状态。
+
+随后单独启动原`tests/test_recording_replay_product.py`完整一节点，原CLI／RECORDING_REPLAY_PRODUCT／PG／MySQL／Redis／RustFS门、DB3／本地RustFS／原Memgraph与bigdata-major不启停，独立f571-product及f571-product-evidence目录。源码已核：新loopback业务目标、实际Chromium录制／漂移诊断、原API重启、npm run build后原路由UI，未调用供应商；固定replay流开跑前不存在、原Redis基线已存。原产品断言／超时不改，尚未终态不计通过。
+
+### 完整产品首红：真实页面入口角色与旧定位器不一致
+
+原完整产品实际 **1 failed／152.41秒**，0skip。实际录制完成／漂移报告入PG／重复请求无新增效果／跨项目404／API重启读回均已执行，npm run build（含vue-tsc）exit0，Vite阶段18.64秒；但test_recording_replay_product.py:219仍以role=link精确查“录制场景”，30秒超时。实际last-page-aria明确`button 录制场景`、page-errors=[]；现有ProjectsView.vue:1336是NButton调用router.push，git blame为d32d00f05d／2026-10-25已提交实现。根因是旧测试定位器未同步现行可访问角色，并非回放报告丢失、业务执行超时或运行权限缺陷；原failure／完整log／ARIA／build双流／截图保持，未称整条通过。
+
+仅将该消费测试一处link改为button，保持exact名称、后续heading／报告／201／失败步骤／副作用0／完整网络及前端错误断言和原30秒时限，不跳过UI或改为直达路由。红色来自上述原真实产品链路，修改后全新f571-product-corrected目录重验原完整一节点，不覆盖历史。该定位器同步与schema接入两个逻辑范围分别记录／提交。
+
+原fixture已清随机PG库／本轮图谱与对象；Redis多出两个本轮Session缓存。首次仅HTTP access日志核归属时，有一个只在原session_creation_projection_loaded结构化日志出现，清理脚本在任何DELETE前拒绝、空归档目录保持；补查本轮两API的stderr结构化创建记录及每个cache事件session_id后，归属已证明，先完整DUMP归档再删除两自有UUID缓存。原其它键摘要／全局counter保持，f571-product-redis-readback明确pytest_returncode=1。未因清理成功改变首产品红色结果，未删除未知归属数据。
+
+### 完整产品修正后终态与验证归属
+
+新路径命令`python -u -m pytest tests/test_recording_replay_product.py -q -rs --tb=short --basetemp=.codex-logs/f571-product-corrected -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f571-product-corrected.xml`，沿原CLI／RECORDING_REPLAY_PRODUCT／PG／MySQL／Redis／RustFS门、DB3／本地RustFS、QA_REPLAY_SHARED_REDIS_URL指DB3、RECORDING_REPLAY_PRODUCT_EVIDENCE为全新绝对目录，双流同名log，实际 **1 passed／76.80秒**，failure／error／skip0，无deselect／pytest warning、exit0。npm run build内含vue-tsc，Vite阶段10.46秒、exit0，完整build／preview双流保留。
+
+原真实loopback业务目标／Chromium录制完整事件／Memgraph固化、漂移后录制target缺失的失败步骤与副作用0、请求幂等零额外目标请求、跨项目404、原PG报告／API独立进程重启读回、真实构建UI经现行按钮进入／展示失败步骤、UI再次201创建第二报告与副作用0全部通过。API记录层status=completed代表诊断执行结束，报告业务步骤failed保持，不误称目标测试通过。前端page-errors=[]、原API网络错误检查通过；没有模型调用或真实外部目标，未启生产路由。
+
+runner从本轮独立API结构化创建与access记录核两Session，再核cache各事件session_id、完整DUMP归档后清理两本轮缓存；原Redis键集合／非counter摘要保持、counter不重置、固定replay流仍不存在。`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f571-readback.py')"`exit0，核main／18红绿／81跨层／2Worker／完整产品首红与新1绿全部JUnit、九文件／六必跑消费节点／14缺结构参数，原Worker0pending／snapshot attempt_no2／unknown checkpoint及stop_without_replay、实际产品原报告与构建UI证据、原20业务方法／DDL／ALTER AST、18列与三十八组件、测试角色残留0。根锁c7b7b958…／原v3草稿8a43e941…保持，§561旧无协议新增HTTP1仍未解决；compileall／pip check／diff通过，ruff／mypy未安装／运行。
+
+提交归属：先将单行旧定位器同步和本记录提交`【test】同步录制场景入口的实际按钮角色`，实际ID以Git为准；此刻回放schema五文件／新专项仍为已验证未提交草稿，上述全产品与Worker验证来自二者合并工作区，不冒称该单提交已含schema能力。随后另将原initialize／配置／env／质量门／新专项和本记录提交；原v3／私有证据不暂存，不push／PR。
