@@ -24482,3 +24482,37 @@ f589-target最终 **2 passed／1310.47秒（21分50秒），0skip／failure／er
 `python .codex-logs/f590-readback.py`exit0核三份JUnit（保留真实首红）、相同原内容SHA与403/1→204/0因果对照、最终两测试源码SHA、原v3／根锁；原管理只读列表qa_f586_用户／策略及qa-f586-桶前缀残留均0，私有f590-readback.json保留。compileall／pip check／diff check实际通过；ruff／mypy缺失未运行。不修改任何既有IAM／生产凭据／依赖／路由，不扩大运行到桶管理／全局取消；新测试精确force add，原v3与私有证据不暂存。
 
 映射：v4 F／§14.3 → §590 → 同一受限fixture对象动作／自有multipart兜底清理、新真实专项／运行权限质量门／本记录 → 原1红2绿→目标6绿→最终71绿0skip → 原file大对象两Part与原SDK中断取消／失败保源、外前缀隔离已验；运行身份仍需部署方按相同对象路径配置父／session策略，未验自然断网／进程强杀、多主机生命周期、隔离上传、非空独立制品一致恢复、旧Worker更新排空／自然失租首因、真实供应商及其它完整E4/F → 四相关文件精确提交`【fix】补齐受限上传验收的取消权限`，实际ID以Git／交付为准，不push／PR。整体goal仍active，完整v4范围不缩减，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步继续非空独立制品一致恢复与其余存量出口。
+
+## 591. v4 F／§14.1、§14.3：受限对象身份下独立制品的非空manifest恢复（2026-11-19，未提交）
+
+上一goal turn为实际进展：§588／589／590分别提交`5e06dedfc`／`10365c052`／`033df3fdd`，真实链路／独立环境／multipart红绿及消费者证据已保留；不作为全系统完成。本轮续接HEAD033df3fdd，Git只有原v3草稿和私有原件，暂存区空，两个原服务持续Up8days未启停，约361MiB可用内存，按用户原授权现有环境顺序诊断。
+
+修改前完整阅读原test_framework_installed_manifest、framework_manifest_trial、fixed source／独立ReleaseProcesses、MySQL／PG工具fixture及inventory object writer。参考位置→问题→采用：原strict retention完整停写／清单／目标恢复／原审批链→独立源码运行绿色尚不等于数据恢复→原manifest Harness仅增加storage_config测试资源注入，生产restore代码和原所有断言不变；§589独立安装fixture与§588／590四桶IAM fixture→不能用Agent依赖或维护S3凭据代替最小对象身份→同一两套全新原锁离线安装、精确当前HEAD producer归档、consumer主进程及恢复后src来源，四桶预建且session仅原model／性能工件／上传阶段路径；原回归只删除其声明对象／UUID数据库／精确Redis键→本节沿原独立target生命周期，源PG／MySQL保持，未触及共享桶或全库Redis。
+
+新test_rustfs_installed_manifest.py批准／拒绝两项均调用原retention场景，必需schema3 quiescence、完整retention、独立恢复源码、PG／MySQL全行摘要、Redis DUMP／绝对过期／PEL、非空对象包及原URI／bytes、十五份进程来源，恢复后原native messages／正式结果／原SDK性能Runner与终态重投继续必跑；增加恢复后每份ledger对象SHA／大小及foreign写403、证据无STS凭据。原300秒预算／所有租约和超时保持，不为绿灯预先放宽；如实际超时或失租，保存样本再查证。此为当前源码／本地受控SDK的恢复验收，不新增产品恢复分支／调度器／模型调用策略，不开启生产路由。
+
+原五live门／DB2／本地RustFS／bigdata-major，另RUN_OFFLINE_RELEASE_INSTALL=1、RUN_LIVE_MYSQL_BACKUP_TESTS=1、FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major，QA_RELEASE_WHEELHOUSE指向原f517-cache-wheels，`python -u -m pytest tests/test_rustfs_installed_manifest.py -q -rs --tb=short --basetemp=.codex-logs/f591-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f591-target.xml`已开始，不提前计绿。原两套固定锁安装不联网、无依赖升级；PG／MySQL仍fixture维护账号，对象才是受限身份，不能扩称全存储同时最小权限／跨主机。整体goal active，完整v4范围、其余未验出口与4–8周有效开发／验收粗估保持。
+
+### 首轮两类失败及契约保持
+
+f591-target实际 **2 failed／1639.34秒（27分19秒），0skip／error**。批准样本原run_manifest已经全部完成，原installed-manifest-result.json十五进程、strict完整retention、PG／MySQL源库保持、四对象恢复、正式passed／六次模型HTTP均已落原件；新增外层在原isolated_runtime退出后才读ledger对象，原fixture已按owned列表删除对象，准确NoSuchKey。不是恢复丢对象或权限错误，而是本节新增验证位置错误。拒绝样本则在原审批continuation报ValueError／approval_owner_receipt_unknown、正式run仍running且无结果，物理请求仍仅planning／graph_tool二次。原model-finally预算deadline_at=2026-11-19T12:29:08.103998Z，北京时间20:29:08；原Worker尝试claim日志20:29:10，说明原300秒总体截止已经跨过，不能当对象权限失败或自动放行。
+
+先读require_case_deadline／continuation._run与原四参数真实deadline回归：截止以同库clock_timestamp和原policy判定，报ValueError且事务回滚，不能延长原预算或把等待恢复归零。原v4§6.3要求区分总体截止和活动时间，本例为原总体截止合法拒绝，不据此改变产品预算语义。新的正向恢复样本使用既有test_controlled_case_execution_cli采用的首次冻结900秒窗口，原main helper默认300保持，仅增加初始参数，原binding／budget／backup中的截止必须逐字段一致且从绑定创建恰900秒；这不是重试同一失败运行、修改持久预算或宣称原300秒样本绿色。旧失败原件和expired必须拒绝出口保留，另真实运行test_frozen_root_deadline_cannot_be_extended_by_queue_or_final_writes四参数验证claim／begin、before／last_write继续拒绝且整事务回滚。
+
+测试结构改为与§588／589相同runtime_factory资源边界，把新对象逐字节核验放在原isolated_runtime清理前，清理后反向确认所有原ledger URI404；不延缓或跳过原清理。原manifest全部断言和原messages保持，transport contract同步新增参数默认300，f591-contract-target实际 **5 passed／27.11秒，0skip／failure／error**。修改仅测试；运行中的四个原deadline节点终态另记，再开始全新目录完整批准／拒绝恢复，不沿用首轮准备或结果。
+
+原deadline四参数f591-deadline实际 **4 passed／111.16秒，0skip／failure／error**：claim／begin的before／last_write均越过原policy截止、实际ValueError并整事务保持原facts／模型与效果计数。随后从全新两套离线安装／证据目录运行f591-final，初始submission_deadline_seconds=900，原main默认仍300；两套原锁安装／pip check及源制品准备已通过，不复用首轮独立环境。
+
+当前f591-final批准样本已完整通过：精确033df3fdd制品、独立consumer十五进程、schema3 strict quiescence和retention complete；PG／MySQL全行SHA、Redis3原键／12原absent／0expired及绝对过期／PEL、原四模型对象恢复；正式passed、六次模型HTTP，原native messages、性能Runner／历史界面和终态重投保持。新增边界在清理前实际逐字节核20份唯一ledger对象，原binding创建到持久deadline恰900秒，恢复不延长；清理后这些URI均404，四桶／IAM撤权清理通过。此二十份为ledger请求／响应／wire，不将另已由原Runner验证的性能工件计入该数。当前拒绝样本仍在运行，不提前计完整二项绿。
+
+新f591-final完整命令与首轮同两节点文件、独立basetemp=.codex-logs/f591-final及JUnit，对象首次配置900秒、原全部门／固定wheelhouse／服务不变，最终 **2 passed／2111.55秒（35分11秒），0skip／failure／error／deselect／warning**，包括两套全新原锁离线安装和最终前缀清理。拒绝样本也经四对象／三Redis键恢复、完整retention和十五进程来源，正式blocked／Job denied、三次模型HTTP、八份唯一ledger对象逐字节核验；清理前读取和清理后404均通过，未执行性能负载。两个目标PG／MySQL在无连接后删除，源库消费后摘要保持；原namespace和未知副作用不被测试重置。
+
+新f591-consumers使用当前四文件冻结源码，显式RUN_LIVE_AI_STREAM_PRODUCTION_CLI=1、RUN_LIVE_MYSQL_BACKUP_TESTS=1／MySQL容器及原五门／DB2／本地服务。原main openai_chat_completions批准／拒绝两个明确节点仍用默认300秒，同时完整protocol contract、四存储原pending approval CLI、scoped／multipart与lifespan消费者必跑。其它transport本节未重验，不能把参数转发替身五绿说成其它真实协议链已通过；双流／命令／JUnit保留，当前消费者未终态不计绿。compileall／diff check通过；ruff／mypy仍未安装未运行。
+
+消费者完整命令`python -u -m pytest tests/test_ai_stream_production_cli.py::test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action[approved-openai_chat_completions] tests/test_ai_stream_production_cli.py::test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action[denied-openai_chat_completions] tests/test_framework_manifest_protocol_contract.py tests/test_framework_backup_restore_live.py tests/test_rustfs_scoped_runtime.py tests/test_rustfs_multipart_runtime.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f591-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f591-consumers.xml`实际 **2 failed／21 passed／266.84秒，0skip／error**。两项均准确在原wait_api的50秒readiness处失败，未进入业务，原provider requests均0；原stderr在正常schema初始化中，无生产异常堆栈。不能称默认300秒链通过，也不能归为根预算失败。
+
+追加私有f591-profile-verifier.py对原require_installed_release实际全链计时，保留原遍历／读取／probe行为、只计数，不修改生产src：本次total19.355秒、rglob生成与消费累计10.326秒、_probe7.101秒，26,692条目中5,078个是原_source_name排除的隐藏／__pycache__／data路径。该次预检日志在两个失败启动里也分别占26／25秒；当前src确有.codex-logs／data。事实证明有不必要遍历成本，不能据此把全部50秒启动失败归因该一项，更不能声称已修。后续需以实际排除目录反例及原默认节点复验，不能延长readiness窗口或跳过预检获取绿色。
+
+`python .codex-logs/f591-readback.py`exit0核五份JUnit（真实首2红、contract5绿、deadline4绿、正向2绿、消费者21绿2红）、冻结四测试SHA、十五进程／4对象恢复与20／8份终态ledger、原900秒冻结和源库／目标清理、原v3／根锁；两个独立环境producer／consumer均删除，qa_f586_用户／策略和qa-f586-桶前缀残留0。原默认readiness失败2项及零模型调用、实际verifier profile明确写入同一readback，不当完成。compileall／pip check／diff check通过，ruff／mypy缺失未运行；无生产src／依赖／生产路由变更，未修改任何旧预算。
+
+映射：v4 F／§14.1、§14.3 → §591 → 原main／manifest Harness资源与初始参数、protocol contract、新受限非空恢复专项／质量门／本记录 → 首2红原因保留→contract5绿与原deadline4绿→全新900秒正向2绿0skip；消费者21绿2个readiness失败 → 本地独立精确033df3fdd制品、受限S3身份、非空strict四存储恢复及原审批批准／拒绝／原生终态／重放已验；默认主进程readiness尚失败、其它transport本节未重验，跨主机／全存储同时最小权限、旧Worker排空／自然失租首因、真实供应商与全部其它E4/F继续未完成 → 六相关文件精确提交`【test】验证受限对象身份的独立制品一致恢复`，实际ID以Git／后续追加为准，不push／PR。该提交保存已验证范围及真实剩余失败，不代表本轮全部消费门通过；下一步立即定位源码遍历边界及默认入口readiness。整体goal active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计。

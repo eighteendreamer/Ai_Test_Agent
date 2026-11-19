@@ -1133,3 +1133,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §590 原`store_uploaded_file`复用固定boto3／s3transfer的multipart与失败取消。部署的父IAM策略及STS session policy除了目标对象Get／Put／Delete外，还需在相同允许对象路径授`s3:AbortMultipartUpload`，否则原SDK清理403会留下未完成上传；不能因原上传异常已向调用方报告就当取消成功。由维护身份预建桶，运行不因该权限获得建桶／桶管理权；本专项运行策略未授ListBucketMultipartUploads，残留只由fixture管理端核验。实际生产IAM需要由部署方按同样路径配置，本测试不会修改既存身份。
 
 `RUN_LIVE_RUSTFS_TESTS=1 python -u -m pytest tests/test_rustfs_multipart_runtime.py -q -rs --tb=short`须实际上传8MiB以上文件，记录Create／两个Part／Complete及ETag和原bytes／SHA；故障在原SDK第二Part参数构建前注入，只对故障边界受控，Create及Abort均真实服务。要求原SDK Abort204、未完成上传0、完整对象不存在、失败本地文件SHA保持；外前缀Abort403且其原上传不变。fixture仅兜底取消本轮自有UUID桶残留并记录数，不能将兜底取消计作SDK成功。扩大原scoped／四桶完整CLI、artifact／object backup及进程消费；非自然网络断连、非进程强杀或跨主机生命周期证明。
+
+§591 `tests/test_rustfs_installed_manifest.py`复用原strict retention独立制品恢复链，原Harness提供同一runtime_factory资源注入，默认原transport／装配不变。须显式RUN_OFFLINE_RELEASE_INSTALL／RUN_LIVE_EXECUTION_CLI_TESTS／RUN_LIVE_RUSTFS_TESTS／RUN_LIVE_MYSQL_BACKUP_TESTS，使用原固定wheelhouse及已运行容器内PG／MySQL工具；不启动服务或连接真实供应商。初始预算配置见下，原租约／物理超时和native messages断言保持。
+
+批准／拒绝均经真实待审批停写点，恢复精确归档src、PG／MySQL非空数据、Redis声明键和原对象包，strict quiescence／完整retention、十五进程独立consumer来源、全行SHA、Redis DUMP／绝对过期／PEL、原URI与对象字节、源PG／MySQL消费后保持、目标无连接清理、原审批及终态重放为必需出口。S3只使用自有四桶路径受限STS；恢复后额外核所有ledger对象大小／SHA、foreign写403与证据无临时凭据。保留实际失败／skip／超时，不以历史manifest或§589绿色替代本次结果；PG／MySQL仍维护账号，不代表全存储最小权限、全局停写或跨主机恢复。
+
+§591首验后Harness改用同一runtime_factory资源边界，ledger对象核验在原fixture删除owned对象前完成，退出后再核全部原URI404。原main／manifest helper增加首次准入的submission_deadline_seconds参数，默认仍300；本专项正向恢复用现有正式CLI的900秒初始窗口，并核原binding创建到持久policy截止恰900秒，恢复不修改或归零截止。首300秒拒绝样本跨截止失败继续保留，原claim／begin在before／last_write跨原deadline的四参数整事务拒绝回归必跑；不能把新初始配置的正例当原截止样本已修复。租约／物理超时和所有原native messages断言保持。

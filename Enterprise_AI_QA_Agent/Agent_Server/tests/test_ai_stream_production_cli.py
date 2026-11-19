@@ -184,7 +184,7 @@ def returned_owner_diagnostics(directory, task_ids, binding_id):
 @pytest.mark.parametrize("decision",["approved","denied"])
 async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(tmp_path,committed_sdk_release,decision,transport,
         frozen_sla=None,expected_formal_status=None,sla_receipt_mode="literal",stage_duration_seconds=None,metrics_probe=None,
-        runtime_factory=isolated_runtime,before_worker=None,approval_wait_probe=None):
+        runtime_factory=isolated_runtime,before_worker=None,approval_wait_probe=None,submission_deadline_seconds=300):
     release_store,_,reference=committed_sdk_release
     phases=[]
     with _provider(transport,response_factory=production_replies(transport,decision,phases,sla_receipt_mode=sla_receipt_mode)) as (provider,sends):
@@ -202,7 +202,8 @@ async def test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action(
                     # Match the existing full production CLI fixture. Root
                     # policy reserves UTF-8 bytes, not the provider token count;
                     # the complete schemas plus original report exceed 100k.
-                    checkpoint_namespace="main-sdk-cli:v2",max_calls=8,max_tokens=1_000_000,deadline_seconds=300)})
+                    checkpoint_namespace="main-sdk-cli:v2",max_calls=8,max_tokens=1_000_000,
+                    deadline_seconds=submission_deadline_seconds)})
             stream=settings.orchestration.agent_task_stream+":sdk-main-v2"
             settings.orchestration.agent_task_v2_stream=stream
             settings.orchestration.agent_task_v2_consumer_group=stream+":workers"

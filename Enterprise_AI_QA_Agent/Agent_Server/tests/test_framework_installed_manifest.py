@@ -32,7 +32,7 @@ from tests.test_framework_postgres_backup import database_rows, postgres_command
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_independent_manifest_restore_continues_original_pending_approval(
         tmp_path, installed_releases, postgres_commands, mysql_tools, decision, recovery_gate,
-        transport="openai_chat_completions"):
+        transport="openai_chat_completions",runtime_factory=isolated_runtime,submission_deadline_seconds=300):
     evidence, material, pythons, prefixes = installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
     reference, source = references[1], sources[1]
@@ -48,7 +48,7 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
 
     @asynccontextmanager
     async def runtime(directory):
-        async with isolated_runtime(directory, processes_factory=process_factory) as current:
+        async with runtime_factory(directory, processes_factory=process_factory) as current:
             settings, processes, queue, objects, owned = current
             async with AsyncExitStack() as stack:
                 ports.update(stack=stack, queue=queue, objects=objects, owned=owned)
@@ -242,7 +242,8 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
         observed.append(restored)
 
     await run_main(tmp_path, (store, source, FrameworkReleaseReference.model_validate(reference)),
-        decision, transport, runtime_factory=runtime, approval_wait_probe=restore_waiting)
+        decision, transport, runtime_factory=runtime, approval_wait_probe=restore_waiting,
+        submission_deadline_seconds=submission_deadline_seconds)
     restored, = observed
     assert restored["source_unchanged_after_target_consumption"]
     assert restored["mysql_restore"]["source_unchanged_after_target_consumption"]

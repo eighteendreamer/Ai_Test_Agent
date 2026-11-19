@@ -20,10 +20,12 @@ async def test_manifest_trial_forwards_protocol_without_replacing_original_main(
     class MainReached(Exception):
         pass
 
-    async def main(directory, release, decision, selected, *, runtime_factory, approval_wait_probe):
+    async def main(directory, release, decision, selected, *, runtime_factory, approval_wait_probe,
+        submission_deadline_seconds):
         assert directory == tmp_path and decision == "approved"
         assert release[1] == tmp_path / "new"
         assert selected == (transport or "openai_chat_completions")
+        assert submission_deadline_seconds==300
         assert callable(runtime_factory) and callable(approval_wait_probe)
         raise MainReached
 
