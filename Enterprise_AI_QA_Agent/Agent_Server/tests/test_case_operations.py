@@ -3,6 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from copy import deepcopy
 import json
+import logging
 import os
 from dataclasses import replace
 
@@ -14,6 +15,7 @@ from test_legacy_case_environment_claim import claim_after_lock_expiry
 from src.application.runtime.case_action_binding import ARGUMENT, action_input_schema, _digest
 from src.application.runtime.case_operation import RECEIPT_KEY
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.core.log_format import ContextFormatter
 from src.schemas.case_planning import CasePlanningPolicy
 from src.schemas.tool_runtime import ModelToolCall
 from src.registry.tools import ToolRegistry
@@ -429,3 +431,39 @@ async def test_actual_operation_registration_lock_expiry_rolls_back_claim(tmp_pa
             assert cur.fetchone()['count']==0
         assert isinstance(outcome,research.CaseActionClaimUnavailable)
         assert saved==job and business[0][1]==before
+
+
+@pytest.mark.asyncio
+@LIVE
+@pytest.mark.parametrize('decision',['replayed','input_conflict','outcome_unknown'])
+async def test_actual_alias_admission_log_uses_saved_receipt(tmp_path,regression_business_http,caplog,decision):
+    business=regression_business_http
+    async with operation_runtime(tmp_path,business) as (values,runtime,tool,execution,arguments):
+        jobs=values[0][1]
+        original=ModelToolCall(id='log-original',name=tool.key,arguments=deepcopy(arguments))
+        if decision=='outcome_unknown':
+            job=await jobs.create_job(tool=tool,call_id=original.id,session_id=execution.session_id,
+                turn_id=execution.turn_id,trace_id=execution.trace_id,input_payload=original.arguments,
+                metadata=execution.bind_call(original).job_metadata())
+            await jobs.claim_execution(job.id,context_bundle=execution.context_bundle)
+        else:
+            await runtime.execute(tool,original,execution)
+        if decision=='input_conflict':
+            arguments['task']['request_body']['count']=1
+        with caplog.at_level(logging.INFO,logger='src.runtime.postgres_case_action_admission'):
+            result=await runtime.execute(tool,ModelToolCall(id='log-alias',name=tool.key,
+                arguments=deepcopy(arguments)),execution)
+        alias=await jobs.get_job(result.job_id)
+        receipt=alias.metadata['case_action_admission']
+        records=[r for r in caplog.records if r.message=='case_action_admission_prepared'
+            and r.tool_job_id==alias.id]
+        assert len(records)==1
+        observed=records[0]
+        await save_operation(tmp_path,'alias-log-'+decision,values,business,
+            actual_admission_receipt=receipt,actual_prepared_log={
+                'decision':observed.decision,'receipt_sha256':observed.receipt_sha256})
+        assert observed.decision==receipt['decision']=='operation_'+decision
+        assert observed.receipt_sha256==receipt['sha256']
+        rendered=json.loads(ContextFormatter('%(message)s').format(observed).split(' diagnostics=',1)[1])
+        assert rendered['decision']==receipt['decision'] and rendered['receipt_sha256']==receipt['sha256']
+        assert rendered['tool_job_id']==alias.id

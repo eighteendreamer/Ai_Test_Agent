@@ -330,6 +330,10 @@ class PostgresCaseActionAdmission:
             # Registration, CAS, closure and activity writes may themselves
             # wait. Reject before commit and roll back this entire transaction.
             self._recheck_live_authority(cur, item, owner)
+            if saved is not None:
+                receipt = saved.metadata[receipt_key]
+                if modern:
+                    decision = receipt["decision"]
             logger.info("case_action_admission_prepared", extra={"tool_job_id":job.id, "project_id":run.project_id,
                 "run_item_id":item.id, "item_key":binding.item_key if binding is not None else None,
                 "item_phase":binding.phase if binding is not None else None,

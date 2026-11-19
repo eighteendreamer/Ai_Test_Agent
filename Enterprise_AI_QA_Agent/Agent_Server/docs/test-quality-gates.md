@@ -1119,3 +1119,5 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §586 `STORAGE__RUSTFS_SESSION_TOKEN`为可选短期STS凭据，原S3客户端将原token传给固定boto3 Session.client的aws_session_token，空值保持长期凭据路径；不自动申请／续期／切换账号，不能把token到期当对象缺失。配置repr不包含token，凭据只沿既有部署环境传递，不入证据JSON。
 
 `RUN_LIVE_RUSTFS_TESTS=1 python -u -m pytest tests/test_rustfs_scoped_runtime.py -q -rs --tb=short`在已有RustFS 1.0.0-rc.3／1aae680固定服务中创建自有UUID桶／测试IAM用户与策略，父策略只限该桶，900秒STS session policy进一步限owned前缀。要求原SDK与原服务都允许指定对象、前缀外读／写／删和桶策略读取403，ListBuckets按固定官方过滤语义只返回自有桶；不得把该200误判为全局访问。原文件上传／复制移动／备份／IfNoneMatch恢复和独立CLI验证原件，删除自有父用户／策略后原STS再读403，桶清空删除，凭据不落盘。测试不改现有IAM／策略／桶，不冒称全系统对象最小权限：完整main／各上传桶、multipart／生命周期／跨主机与未知副作用仍独立验收。
+
+§587同一领取事务的公共prepared日志必须使用实际返回Job的原收据SHA／决定，逻辑操作别名不可打印派生前环境决定。ContextFormatter只输出既有标量筛选规则中的tool_job_id／decision／receipt_sha256，不输出整份收据、原payload或租约凭证。`test_case_operations.py::test_actual_alias_admission_log_uses_saved_receipt`用三种真实PG别名核日志和已存回执逐字段相同及原formatter可见，扩大原operation／消费关闭、旧环境／现代动作和日志隐私消费者；日志prepared不是事务已commit证明，不能因此扩大任何恢复权限。

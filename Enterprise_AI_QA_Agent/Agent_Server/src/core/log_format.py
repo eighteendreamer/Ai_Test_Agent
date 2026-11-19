@@ -38,7 +38,7 @@ DIAGNOSTIC_FIELDS = (
     "resource_type", "fencing_token", "lease_renew_reason", "defer_reason",
     "lease_renew_operation_seconds",
     "application", "fallback", "request_count",
-    "operation_id",
+    "operation_id", "tool_job_id", "decision", "receipt_sha256",
     "execution_attempt", "previous_status",
     "reply_type", "result_count", "missing_distance_count", "null_distance_count", "reply_warning_count",
     "successor_task_id", "successor_status",

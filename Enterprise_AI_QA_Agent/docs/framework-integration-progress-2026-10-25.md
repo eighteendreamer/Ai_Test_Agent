@@ -24410,3 +24410,19 @@ f584-target-final终态 **19 passed／41.32秒，0skip／failure／error／warni
 十一份红绿JUnit、两真实scoped策略与四个403／仅自有桶、原service文件／复制移动／条件恢复及独立CLI结果、两fixture撤权／清理、四最终源码／测试SHA和原v3／根锁实际readback通过，f586-readback.json保留。再用原管理只读列表核本轮qa_f586_用户／策略及qa-f586-桶前缀均0，f586-cleanup-readback.json只声明该前缀，不全局清理；早期根派生短期会话没有持久凭据，900秒自动到期，不据用户／桶清理声称已手动删除所有历史临时凭据。compileall／pip check／diff check通过，ruff／mypy缺失未运行。
 
 映射：v4 F／§14.3 → §586 → 原StorageConfig／S3客户端／env、受限真实专项／原artifact测试装配／质量门／本记录 → 原SDK权限语义查证与首观测错误保留、有效token2红→目标9绿、撤权查询1红1绿→9绿、八消费者114绿、独立CLI3绿、最终九文件116绿0skip → 固定本地RustFS桶／前缀短期权限及上述原service／CLI恢复已验；完整main／多上传桶／multipart／全副本、非空独立制品／跨主机、旧Worker排空／自然失租首因、真实供应商／正式Runner和全部其它E4/F仍未完成 → 七相关文件精确提交`【feat】支持对象存储受限临时凭据`，实际ID以Git／后续追加为准，不含原v3／私有证据／第三方源码，不push／PR。goal active，总体粗估 **4–8周有效开发与验收**，外部等待另计；下一步继续发送／恢复事实与全存储权限的真实剩余出口，不在本子步结束整体目标。
+
+## 587. v4 P0／§8.1、F／§14.1：动作别名的公共日志与实际收据一致（2026-11-19，未提交）
+
+§586实际提交`0db649158`。复核§579公共出口重构时发现日志仍读取别名派生前局部receipt／decision，而_operation_alias保存的是operation_*新决定和新SHA；原执行／PG事实正确，但排障日志不一致，属于本轮引入的可观测性缺陷，不能留到整体交付。修改前读原_claim／_operation_alias／ContextFormatter／原真实operation和日志隐私专项、全局decision extra引用。参考位置→问题→采用：原Job RETURNING对象→别名收据已由唯一原写入生成，不能再推断→公共日志只读本事务返回的saved.metadata原receipt；既有ContextFormatter标量白名单→原收据字段未渲染→精确增加tool_job_id／decision／receipt_sha256，保留非标量unsupported／任意私有extra不输出，未加日志恢复裁决或第二收据。
+
+新增test_case_operations.py::test_actual_alias_admission_log_uses_saved_receipt三参数replayed／input_conflict／outcome_unknown，原PG正式case／ToolJob／本地HTTP，捕获实际日志并与原已存Job收据／实际formatter逐字段比较，保存原收据与仅决定／SHA，不写凭证。新f587-log-red同原PLAN_RUN_CREATION／五live门／DB2／本地RustFS／bigdata-major及全新stateful证据目录，实际 **3 failed／23.71秒，0skip／error**；全部准确no_fixed_environment≠operation_*，原HTTP／Job链先正常完成，不是模型或DB装配错误。
+
+最小修改原公共出口在saved存在时直接取其metadata[receipt_key]，现代协议决定取原收据、旧环境收据不补造decision；无DB／结果／协议写入变化。下一新f587-render-red实际 **3 failed／40.33秒，0skip／error**，日志原字段与Job已一致后，实际formatter未生成diagnostics，准确IndexError。只补原白名单三标量后，新f587-log-target三参数＋原schema logging正在运行，不提前计绿；后续需原操作／消费／旧环境／现代动作及日志消费者回归。全部剩余目标保持active，总体4–8周有效开发／验收估算保持，外部等待另计。
+
+f587-log-target实际 **6 passed／27.83秒，0skip／failure／error／warning**。随后原十一文件f587-consumers按PLAN_RUN_CREATION／EXECUTION_REPLANNING、领域五门及原五live门／DB2／本地RustFS／bigdata-major，QA_REQUIREMENT_EVIDENCE_DIR／ENVIRONMENT_EVIDENCE_DIR／STATEFUL_RESEARCH_EVIDENCE_DIR／CONSUMPTION_PHASE_DIR／EFFECT_EVIDENCE_DIR／EXECUTION_REPLANNING_DIR各全新f587对应目录运行中，不提前计整体组绿。运行时主机FreePhysicalMemory一度约0.3GiB，按用户先前明确指令继续现有环境顺序诊断，没有关闭其它应用／延长租约／降低断言；实际终态另记。三份最终源码／测试SHA冻结，compileall／pip check／diff check已通过，ruff／mypy仍缺失未运行。
+
+最终完整命令`python -u -m pytest tests/test_case_operations.py tests/test_case_operation_verification.py tests/test_case_consumption_phase.py tests/test_case_effect_evidence.py tests/test_execution_replanning.py tests/test_legacy_case_environment_claim.py tests/test_case_action_admission.py tests/test_case_claim_controlled_runtime.py tests/test_postgres_schema_logging.py tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py -q -rs --tb=short --basetemp=.codex-logs/f587-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f587-consumers.xml`，上述所有原live门／新证据目录，实际 **110 passed／863.40秒（14分23秒），0skip／failure／error／deselect／warning**。期间可用内存最低观测约0.18GiB，但该次原完整组仍全部终态通过，不拿历史更快结果替代；没有缩短测试／放宽锁等待／延长租约。
+
+`python .codex-logs/f587-readback.py`exit0核四组原红绿JUnit、十二组真实别名日志／原回执对照（初红不同、之后逐字段相同）、最终三文件SHA和原v3／根锁；原replanning三fixture十八张自有表to_regclass均不存在，只声明该范围，f587-readback.json保留。compileall／pip check／diff check通过；ruff／mypy未安装未运行。无依赖／路由／DTO／收据写入协议或业务执行权变化，不新增真实供应商请求。
+
+映射：v4 P0／§8.1、F／§14.1 → §587 → 原领取公共日志／原formatter／三真实别名测试／质量门／本记录 → 3语义红＋3渲染红→6目标绿→最终110绿0skip → 原Job与诊断receipt决定／SHA一致已验；完整main对象权限／多上传桶／multipart、非空独立制品与跨主机、旧Worker排空／自然失租首因、真实供应商／正式领域Runner及全部其它E4/F继续未完成 → 五相关文件精确提交`【fix】使动作领取日志与持久收据一致`，实际ID以Git／交付为准，不含原v3或私有证据，不push／PR。整体goal仍active，全部总体范围保持；当前仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
