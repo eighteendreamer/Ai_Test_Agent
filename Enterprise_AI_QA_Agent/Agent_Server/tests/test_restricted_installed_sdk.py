@@ -32,7 +32,7 @@ pytestmark=pytest.mark.skipif(any(os.getenv(name)!="1" for name in (
 
 @pytest.mark.asyncio
 async def test_independent_original_sdk_workload_combines_restricted_pg_mysql_and_scoped_objects(
-        tmp_path,scoped_installed_releases):
+        tmp_path,scoped_installed_releases,*,runtime_context=isolated_runtime,metrics_probe=None):
     evidence,material,pythons,prefixes=scoped_installed_releases
     store,references,sources=await build_installed_release_pair(tmp_path,scoped_installed_releases)
     reference,source=references[1],sources[1]
@@ -47,7 +47,7 @@ async def test_independent_original_sdk_workload_combines_restricted_pg_mysql_an
         async def runtime_factory(directory):
             def processes_factory(path,settings):
                 return Processes(path,settings,python=pythons[1],source_root=source/"Agent_Server")
-            async with isolated_runtime(directory,processes_factory=processes_factory) as ports:
+            async with runtime_context(directory,processes_factory=processes_factory) as ports:
                 settings=ports[0]
                 settings.storage=storage.model_copy(update={"artifact_root_dir":settings.storage.artifact_root_dir})
                 yield ports
@@ -75,7 +75,7 @@ async def test_independent_original_sdk_workload_combines_restricted_pg_mysql_an
 
             await run_sdk_main(tmp_path,(store,source,FrameworkReleaseReference.model_validate(reference)),
                 "approved","openai_chat_completions",runtime_factory=business_runtime,
-                submission_deadline_seconds=900)
+                submission_deadline_seconds=900,metrics_probe=metrics_probe)
             assert all(child.poll() is not None for child,*_ in processes.children)
             outcome=json.loads((tmp_path/"sdk-main-result.json").read_bytes())
             expected_policy=CasePlanningPolicy(action_binding_protocol="case-action-binding-v1").model_dump(mode="json")
@@ -142,7 +142,7 @@ async def test_independent_original_sdk_workload_combines_restricted_pg_mysql_an
             "pg_without_ddl_checkpoint_delete_or_truncate":True,"mysql_global_usage_table_specific_rights":True,
             "scoped_s3_paths":True,"verified_original_objects":verified,"foreign_put_denied":True,
             "application_policy_delta_checked":True,
-            "controlled_loopback_provider":True,"redis_identity":"original fixture; ACL restriction not proven",
+            "controlled_loopback_provider":True,"redis_identity":"not asserted here; inspect explicit runtime context evidence",
             "cross_host_or_all_mode_acceptance_proven":False,"credentials_persisted":False},indent=2),encoding="utf-8")
         for path in tmp_path.rglob("*"):
             if path.is_file():
