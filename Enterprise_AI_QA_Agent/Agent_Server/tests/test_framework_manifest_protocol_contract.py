@@ -8,8 +8,9 @@ from tests.test_framework_chat_models import TRANSPORTS
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("runtime_scope", [False, True], ids=["maintenance-default", "restored-runtime"])
 @pytest.mark.parametrize("transport", [None, *TRANSPORTS], ids=["default", *TRANSPORTS])
-async def test_manifest_trial_forwards_protocol_without_replacing_original_main(tmp_path, monkeypatch, transport):
+async def test_manifest_trial_forwards_protocol_without_replacing_original_main(tmp_path, monkeypatch, transport, runtime_scope):
     reference = {"archive_sha256": "a" * 64, "size_bytes": 1, "source_revision": "b" * 40}
     installed = (tmp_path, {}, [], [])
 
@@ -32,6 +33,8 @@ async def test_manifest_trial_forwards_protocol_without_replacing_original_main(
     monkeypatch.setattr(trial, "build_installed_release_pair", releases)
     monkeypatch.setattr(trial, "run_main", main)
     kwargs = {} if transport is None else {"transport": transport}
+    if runtime_scope:
+        kwargs["restored_runtime_factory"] = object()
     with pytest.raises(MainReached):
         await trial.test_independent_manifest_restore_continues_original_pending_approval(
             tmp_path, installed, (), (), "approved", "retention", **kwargs)

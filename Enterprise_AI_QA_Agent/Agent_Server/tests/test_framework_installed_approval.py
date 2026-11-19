@@ -41,7 +41,9 @@ importlib.import_module('src.main')
 def observe(phase):
     from src.core.config import get_settings
     import os
-    config = get_settings().deep_agents
+    settings = get_settings()
+    config = settings.deep_agents
+    from urllib.parse import urlsplit
     sdk_config = pathlib.Path(os.environ['ANTHROPIC_CONFIG_DIR']).resolve()
     assert sdk_config.is_dir() and not any(sdk_config.iterdir())
     assert sdk_config.parent == output.parent.resolve()
@@ -55,6 +57,13 @@ def observe(phase):
         'prefix': str(prefix), 'source_root': str(source), 'dependency_count': len(distributions),
         'src_module_count': len(paths), 'module': module,
         'new_turns_enabled': config.new_turns_enabled,
+        'runtime_identity': {'postgres_user': settings.database.postgres_user,
+            'mysql_user': settings.database.mysql_user,
+            'redis_user': urlsplit(settings.database.redis_url).username,
+            'redis_observer_user': urlsplit(settings.database.redis_metrics_url or settings.database.redis_url).username,
+            'postgres_preinitialized_components': settings.database.postgres_preinitialized_components,
+            'mysql_preinitialized_components': settings.database.mysql_preinitialized_components,
+            'checkpoint_auto_setup': config.checkpoint_auto_setup},
         'message_policy_configured': config.message_submission_policy is not None,
         'case_policy_configured': config.controlled_case_submission_policy is not None,
         'anthropic_config_dir': str(sdk_config), 'anthropic_config_empty': True,

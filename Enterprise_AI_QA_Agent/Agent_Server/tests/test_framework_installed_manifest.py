@@ -33,7 +33,7 @@ from tests.test_framework_postgres_backup import database_rows, postgres_command
 async def test_independent_manifest_restore_continues_original_pending_approval(
         tmp_path, installed_releases, postgres_commands, mysql_tools, decision, recovery_gate,
         transport="openai_chat_completions",runtime_factory=isolated_runtime,submission_deadline_seconds=300,
-        capture_recovery_point=None,after_main_probe=None,extra_process_names=()):
+        capture_recovery_point=None,after_main_probe=None,extra_process_names=(),restored_runtime_factory=None):
     evidence, material, pythons, prefixes = installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
     reference, source = references[1], sources[1]
@@ -237,7 +237,10 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
         settings.deep_agents.new_turns_enabled = False
         settings.deep_agents.message_submission_policy = None
         settings.deep_agents.controlled_case_submission_policy = None
-        processes.env = child_environment(settings)
+        runtime_settings = settings
+        if restored_runtime_factory is not None:
+            runtime_settings = await ports["stack"].enter_async_context(restored_runtime_factory(settings, processes))
+        processes.env = child_environment(runtime_settings)
         api = processes.start("sdk-main-api-restored", "-m", "uvicorn", "src.main:app",
             "--host", "127.0.0.1", "--port", str(client.base_url.port))
         await wait_api(client, api)

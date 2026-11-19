@@ -29,7 +29,8 @@ pytestmark=pytest.mark.skipif(any(os.getenv(name)!="1" for name in (
 @pytest.mark.asyncio
 @pytest.mark.parametrize("decision",["approved","denied"])
 async def test_independent_retained_manifest_restores_pending_approval_with_scoped_objects(
-    tmp_path,scoped_installed_releases,postgres_commands,mysql_tools,decision):
+    tmp_path,scoped_installed_releases,postgres_commands,mysql_tools,decision,*,
+    restored_runtime_factory=None,extra_process_names=()):
     uuid_pattern="????????-????-????-????-????????????"
     patterns=("framework-models/*",f"{uuid_pattern}/{uuid_pattern}/performance-test-runner/*")
     async with scoped_storage(tmp_path,runtime_uploads=True,object_patterns=patterns) as (service,admin,bucket):
@@ -65,7 +66,8 @@ async def test_independent_retained_manifest_restores_pending_approval_with_scop
                 assert verified
 
         await run_manifest(tmp_path,scoped_installed_releases,postgres_commands,mysql_tools,
-            decision,"retention",runtime_factory=runtime,submission_deadline_seconds=900)
+            decision,"retention",runtime_factory=runtime,submission_deadline_seconds=900,
+            restored_runtime_factory=restored_runtime_factory,extra_process_names=extra_process_names)
         installed=json.loads((tmp_path/"installed-manifest-result.json").read_bytes())
         restored=json.loads((tmp_path/"manifest-restore-evidence.json").read_bytes())
         strict=json.loads((tmp_path/"strict-gate-result.json").read_bytes())
@@ -77,7 +79,7 @@ async def test_independent_retained_manifest_restores_pending_approval_with_scop
         assert restored["mysql_restore"]["original_tables"]==restored["mysql_restore"]["restored_tables"]
         assert restored["source_unchanged_after_target_consumption"]
         assert restored["mysql_restore"]["source_unchanged_after_target_consumption"]
-        assert len(installed["processes"])==15
+        assert len(installed["processes"])==15+len(extra_process_names)
         assert outcome["provider_requests"]==(6 if decision=="approved" else 3)
         assert outcome["run"]["items"][0]["status"]==("passed" if decision=="approved" else "blocked")
         for uri in verified:
