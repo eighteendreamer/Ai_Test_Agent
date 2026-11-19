@@ -24288,3 +24288,25 @@ compileall／pip check／diff check通过；ruff／mypy实际缺失，未运行�
 `python .codex-logs/f579-readback.py`exit0逐核九组原红绿JUnit、日志红绿、旧路径真实HTTP[2,2]→[2,3]到修复后[2,2]→[2,2]、pending全行保持、三别名全行保持、登记1→0、四份最终源码／测试SHA和领域组日志调整前SHA差异、原v3与根锁；记录到私有f579-readback.json，不提交敏感原件。compileall／pip check／diff check实际通过；原ruff／mypy未安装，未运行，不以compileall冒充lint／typecheck。
 
 映射：v4 P0／§8.1、§12.2及F／§14.1 → §579 → 原PostgresCaseActionAdmission、三个真实测试消费方、质量门和本记录 → 有效原1红／扩展5红／登记1红；目标6绿、受控2绿；领域57绿（日志字段调整前）、最终日志2红→2绿、操作70绿、共享181绿1skip → 当前领取等待后过期的发送／别名／登记缺口已验证修复；自然失租首因、对象权限、其它MySQL历史迁移／非空独立制品与跨主机、旧Worker更新排空、真实供应商／正式Runner和全部其它E4/F继续保留 → 六相关文件精确提交`【fix】在动作领取等待后复核实时执行权限`，实际ID以Git／后续追加为准，不push／PR。原v3草稿与全部.codex-logs不暂存。整体goal仍active，总体粗估 **4–8周有效开发与验收**，外部条件等待另计；下一步继续F／§14.3 MySQL渠道配置预初始化边界，不把本子步当整体完成。
+
+## 580. v4 F／§14.3：渠道配置复用MySQL只读预初始化（2026-11-19，未提交）
+
+§579实际提交`054e03554`。继续§574–576保留的其它MySQL历史结构出口，开始前读原MySQLChannelConfigStore全链／维护补列及索引、SettingsService读取／CRUD／配对消费、main／AppContainer、共享mysql_schema_lifecycle、原model／application专项和channel配置／凭据轮换测试。参考位置→问题→采用：§574–575共享MySQLSchemaRelation／initialize_mysql_component→渠道原initialize仍在运行时补列／索引→原入口显式channel_configs选择复用同一只读核验，原维护代码仅移入_initialize_schema，缺省维护行为保持。原channel表DDL→原逻辑身份与加密字段必须保持→声明十一列、id唯一／自增及(provider,domain)完整唯一键，原helper允许反序等价完整键且拒绝前缀键，不新写渠道调度或凭据迁移。
+
+新tests/test_mysql_channel_schema_lifecycle.py复用原model_login的真实UUID数据库及清理，但撤销model表权限、只授本轮original_channels表SELECT／INSERT／UPDATE／DELETE、global USAGE；原维护账号只初始化fixture／清理。原渠道store实际创建feishu与lark两个domain、真实Fernet密文，比较原全行SHA／SHOW CREATE TABLE和读取／CRUD；只用fixture凭据，无真实渠道收发或注册。旧结构损坏仅作用本fixture自有表，运行不得修复；原model_copy只让首红到达存储入口，另单独严格验证DatabaseConfig／nested环境配置。
+
+`python -u -m pytest tests/test_mysql_channel_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f580-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f580-red.xml`，原五live门／DB2／本地RustFS／bigdata-major，实际 **8 failed／17.86秒，0skip／error**：合法结构未产生要求的只读初始化事件，缺表／列／索引仍CREATE／ALTER被真实1142拒绝，同名prefix唯一键和缺自增未抛错，反序等价完整键仍被原named-index维护规则尝试ALTER，配置Literal拒绝新组件。原stdout／stderr与JUnit保留，不以权限错误当成功拒绝迁移。
+
+最小实现仅原channel store导入共享helper／包原维护闭包、DatabaseConfig增加channel_configs及.env.example同步；原CRUD／密文读写／配对和维护SQL不变。新`f580-target`同文件／门／独立basetemp、log、JUnit实际 **8 passed／16.46秒，0skip／error／failure／warning**。随后扩大id完整唯一键缺失、空目录合法、原重复身份拒绝与nested环境读取，当前新f580-target-complete运行，不提前记绿。后续需原消费者／完整新制品入口验收；email／sponsor历史迁移、对象权限、非空独立部署／跨主机／真实供应商／正式Runner及全部其它E4/F保持未完成，整体goal active与4–8周有效开发／验收估算保持。
+
+扩大组f580-target-complete实际 **1 failed／9 passed／24.97秒，0skip／error**，唯一失败在新测试对重复INSERT被唯一键拒绝后仍要求SHOW CREATE TABLE字节不变；原行SHA未变，但InnoDB下一AUTO_INCREMENT值推进。该断言混淆“只读初始化不变”和“已尝试业务写入的序列效果”。只将新增重复业务写入断言改为原全行SHA不变，保留所有初始化前后完整DDL／全行不变断言，生产逻辑未再修改；原两种domain／密文、缺id唯一键和空目录等九项已完成但不据此代替最终源码全组。
+
+首消费者启动f580-consumers因命令中test_workspace_settings_config_store.py（另有test_sqlalchemy_cursor_semantics.py）不是实际路径，pytest明确no tests ran／exit1；不算回归通过或代码缺陷红。重新rg核test_workspace_settings.py／test_sqlalchemy_cursor_result.py后，以新f580-consumers-corrected执行十文件整组，不覆盖原命令日志。compileall／pip check实际通过，ruff／mypy仍未安装；当前不提前计消费者绿。
+
+f580-consumers-corrected实际 **80 passed／1 skipped／88.56秒，0failure／error**，新渠道十项与其它已运行消费者通过。唯一skip为test_workspace_settings.py::test_real_mysql_preferences_http_restart_and_prompt_share_one_source所需RUN_LIVE_UPGRADE_CONFIG_TESTS未开，属于本轮漏配，不能计必跑项完成。已读原门／真实loopback工作台HTTP与MySQL自有表代码，沿既有授权显式开该门、新f580-consumers-final重验完整十文件，不仅复跑单skip。首组30份自有UUID数据库／账号cleanup.json均为database_removed／runtime_login_removed=true；不代表其它历史资源全局清理。
+
+最终十文件命令`python -u -m pytest tests/test_mysql_channel_schema_lifecycle.py tests/test_mysql_model_schema_lifecycle.py tests/test_mysql_application_schema_lifecycle.py tests/test_channel_config.py tests/test_channel_credential_rotation.py tests/test_channel_gateway_policy.py tests/test_workspace_settings.py tests/test_postgres_schema_logging.py tests/test_lifespan_resource_cleanup.py tests/test_sqlalchemy_cursor_result.py -q -rs --tb=short --basetemp=.codex-logs/f580-consumers-final -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f580-consumers-final.xml`，原五live门／UPGRADE_CONFIG_TESTS=1、DB2／本地RustFS／bigdata-major，实际 **81 passed／82.45秒，0skip／failure／error／deselect／warning**。其中新渠道十项最终源码全跑；原真实工作台HTTP／重启／Prompt、三类MySQL生命周期、渠道凭据／策略、共享格式化／SQL游标／lifespan通过，未调用真实渠道或模型供应商。
+
+读回五份红绿JUnit、最终三源码／测试SHA、30份自有数据库／账号清理记录、原v3／根锁SHA均通过，私有f580-final-readback.json保留。compileall／pip check／diff check实际通过；ruff／mypy缺失未运行。仅三个生产／配置文件共十一行接线、一个新真实测试、质量门与本记录；新测试被tests/**忽略，提交时精确force add，不含原v3或私有证据。
+
+映射：v4 F／§14.3 → §580 → 原channel store／DatabaseConfig／env、新真实十项及跨层消费者／质量门／本记录 → 8红→8绿、扩大1测试语义红9绿、首消费者80绿1skip→最终81绿0skip → 渠道最小结构／原密文及上述本地消费已验；新精确制品三入口尚待、email／sponsor历史迁移／对象权限／非空独立制品与跨主机／旧Worker排空／真实供应商与正式Runner及全部其它E4/F继续保留 → 六相关文件精确提交`【feat】支持渠道配置的只读预初始化运行`，实际ID以Git／后续追加为准，不push／PR。整体goal仍active，总体粗估4–8周有效开发与验收，外部等待另计；下一步由新HEAD归档验证完整main与两Worker入口。

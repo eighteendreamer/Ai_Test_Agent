@@ -1097,3 +1097,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §579动作领取的初始租约核验不能覆盖后续Job／原逻辑操作行锁和登记写锁等待。普通发送、环境／消费拒绝、逻辑操作三种别名必须在同一事务公共写入出口复核原RunItem和framework owner；登记／CAS／消费关闭／活动记录写入后、提交前再次按数据库clock_timestamp核验，失败整笔回滚，不留新索引或关闭记录。只读的已开始／已知终态／可靠返回恢复保持原规则。新领取收据的checked_at使用等待后的实际核验时刻与原SHA，不修改历史收据或延长租约。
 
 `tests/test_legacy_case_environment_claim.py`用独立PG连接锁原Job、pg_blocking_pids确认实际阻塞、数据库时钟确认过期，覆盖普通允许和明确invalid两分支，要求原pending Job逐字段保持、HTTP零新增；`tests/test_case_operations.py`用相同真实等待覆盖replayed／input_conflict／outcome_unknown三种别名，并用自有操作表SHARE锁阻塞真实登记INSERT，要求Job／索引一并回滚。`tests/test_case_claim_controlled_runtime.py`另验证RunItem仍活跃、仅framework owner在原操作锁等待期间到期时不能写别名；原官方图合法领取正例继续必跑。此专项不代替自然失租首因、外部Runner停止或真实供应商验收。
+
+§580 MySQL渠道配置显式选择`DATABASE__MYSQL_PREINITIALIZED_COMPONENTS=["channel_configs"]`，原MySQLChannelConfigStore.initialize复用共享只读生命周期，核原十一列、id完整唯一键／自增及完整(provider,domain)唯一键。反序等价完整键可用，同名非唯一／前缀键不能作为身份依据；原维护DDL／补列／索引入口保持。空渠道目录合法，不在运行时生成配置、旋转凭据或修补旧列。
+
+`RUN_LIVE_MYSQL_TESTS=1 python -u -m pytest tests/test_mysql_channel_schema_lifecycle.py -q -rs --tb=short`用真实UUID数据库／仅渠道单表DML账号，验证双domain／原密文全行保持、原CRUD和重复身份拒绝、缺表／列／两种完整键／自增只读拒绝、维护补原列后恢复及空目录保持。新配置项须验证原nested环境读取；扩大原channel_config／credential_rotation／gateway_policy、共享MySQL生命周期与工作台／lifespan消费者。外部渠道注册／收发仍为现有受控测试，不发真实消息；此最小结构验收不等于完整类型／外键／索引性能、email／sponsor历史迁移或新精确制品三入口均已通过。

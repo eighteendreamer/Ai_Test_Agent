@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.core.config import Settings
 from src.domain.channel_strategies import channel_strategy_factory
+from src.infrastructure.mysql_schema_lifecycle import MySQLSchemaRelation, initialize_mysql_component
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection
 from src.schemas.channel_config import (
     ChannelConfigCreateRequest,
@@ -71,6 +72,14 @@ class MySQLChannelConfigStore:
         self._codec = ChannelCredentialCodec(settings.database.channel_credential_encryption_key)
 
     def initialize(self) -> None:
+        initialize_mysql_component(self._settings, "channel_configs", (MySQLSchemaRelation(
+            self._settings.database.channel_config_table,
+            ("id", "config_name", "provider", "domain", "enabled", "public_config_json",
+                "credential_ciphertext", "credential_version", "description", "created_at", "updated_at"),
+            unique_keys=(("id",), ("provider", "domain")), auto_increment_columns=("id",)),),
+            self._initialize_schema)
+
+    def _initialize_schema(self) -> None:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 if not self._table_exists(cur):
