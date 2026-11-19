@@ -131,12 +131,19 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
             provider="feishu",domain=domain,enabled=False,public_config={"app_id":"owned-disabled-fixture"},
             credentials={"app_secret":"owned-fixture-value"})) for domain in ("feishu","lark")]
         assert all(record.credential_ciphertext and not record.enabled for record in originals)
+        with mysql_raw_connection(settings) as conn,conn.cursor() as cur:
+            sponsor_table=mysql_identifier(settings.database.sponsor_config_table)
+            cur.execute(f"UPDATE {sponsor_table} SET logo_file='preserved-logo.svg',sort_order=7")
+            cur.execute(f"INSERT INTO {sponsor_table} (name,logo_file,website_url,enabled) "
+                "VALUES ('owned-disabled','disabled.svg','http://127.0.0.1:1',0)")
+            conn.commit()
         runtime = settings.model_copy(deep=True)
         runtime.database.postgres_user = role = "up_main_runtime_" + uuid4().hex[:16]
         runtime.database.postgres_password = secrets.token_hex(24)
         runtime.database.mysql_user = mysql_role = "up_main_mysql_" + uuid4().hex[:16]
         runtime.database.mysql_password = secrets.token_hex(24)
-        runtime.database.mysql_preinitialized_components = ["model_configs", "application_configs", "channel_configs"]
+        runtime.database.mysql_preinitialized_components = [
+            "model_configs", "application_configs", "channel_configs", "sponsor_configs"]
         runtime.deep_agents.checkpoint_auto_setup = False
         runtime.database.postgres_preinitialized_components = list(COMPONENTS)
         schema = settings.deep_agents.checkpoint_schema
@@ -172,14 +179,16 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                 mysql_created = True
                 for field in MYSQL_FIELDS:
                     table = getattr(settings.database, field)
-                    cur.execute(f"GRANT SELECT,INSERT,UPDATE,DELETE ON {mysql_identifier(settings.database.mysql_database)}."
+                    rights = "SELECT" if field == "sponsor_config_table" else "SELECT,INSERT,UPDATE,DELETE"
+                    cur.execute(f"GRANT {rights} ON {mysql_identifier(settings.database.mysql_database)}."
                         f"{mysql_identifier(table)} TO %s@'%%'", (mysql_role,))
             with mysql_raw_connection(runtime) as conn, conn.cursor() as cur:
                 cur.execute("SHOW GRANTS")
                 grants = [next(iter(row.values())) for row in cur.fetchall()]
                 assert len(grants) == 6
                 assert sum(row.startswith("GRANT USAGE ON *.* TO ") for row in grants) == 1
-                assert sum(row.startswith("GRANT SELECT, INSERT, UPDATE, DELETE ON ") for row in grants) == 5
+                assert sum(row.startswith("GRANT SELECT, INSERT, UPDATE, DELETE ON ") for row in grants) == 4
+                assert sum(row.startswith("GRANT SELECT ON ") for row in grants) == 1
             with postgres_connect(runtime) as conn, conn.cursor() as cur:
                 cur.execute("SELECT rolsuper,rolcreatedb,rolcreaterole FROM pg_roles WHERE rolname=current_user")
                 assert not any(cur.fetchone().values())
@@ -221,8 +230,9 @@ async def test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries
                     "release": reference.model_dump(mode="json"), "components": COMPONENTS, "outcomes": outcomes,
                     "mysql_components": runtime.database.mysql_preinitialized_components,
                     "mysql_table_count": len(MYSQL_FIELDS), "mysql_runtime_global_usage_only": True,
+                    "mysql_sponsor_select_only": True, "custom_sponsor_and_disabled_row_preserved": True,
                     "disabled_encrypted_channels_preserved": len(originals),
-                    "scope": "exact source archive/current dependencies; PG/MySQL DML; real main and empty-queue Worker; no model/Runner"}, indent=2), encoding="utf-8")
+                    "scope": "exact source archive/current dependencies; PG DML/MySQL table-specific rights; real main and empty-queue Worker; no model/Runner"}, indent=2), encoding="utf-8")
         finally:
             await processes.close()
             postgres_engine(runtime).dispose()

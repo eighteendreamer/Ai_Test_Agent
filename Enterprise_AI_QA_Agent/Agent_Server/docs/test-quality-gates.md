@@ -1107,3 +1107,5 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §582赞助商配置选择`sponsor_configs`复用同一MySQL只读生命周期，原十列、id／name完整唯一键及id自增必须已准备；空表按原维护seed规则要求defaults_missing，非空全禁用保持合法，不重启用／补默认记录。原维护创建／默认seed和并发幂等逻辑保持，运行只需本组件表SELECT，不用DML权限换绿。
 
 `RUN_LIVE_MYSQL_TESTS=1 python -u -m pytest tests/test_mysql_sponsor_schema_lifecycle.py -q -rs --tb=short`通过真实单表SELECT账号验证原定制记录／disabled记录和原GET /sponsors、重复初始化完整DDL／全行不变、缺结构只读拒绝、空目录拒绝及原维护seed后恢复。扩大原test_sponsor_config.py必须显式RUN_LIVE_UPGRADE_CONFIG_TESTS=1执行真实并发初始化；同时验证其它MySQL生命周期／工作台／lifespan消费。此专项不请求赞助商网站、不验外部资源，也不代表新四组件完整制品入口或email旧结构迁移完成。
+
+§583完整受限制品专项使用四个MySQL预初始化组件，并将sponsor表权限收窄为仅SELECT，其余四配置表保留原DML。原维护后写定制logo／排序与一条disabled赞助商记录，三入口继续核全部PG／MySQL物理对象／DDL／全行不变，保留两禁用加密渠道与原精确制品校验。该组当前依赖／空队列范围保持；不重新运行未改共享探针的profile／独立依赖消费者，不把§581历史结果冒充本源码新验。

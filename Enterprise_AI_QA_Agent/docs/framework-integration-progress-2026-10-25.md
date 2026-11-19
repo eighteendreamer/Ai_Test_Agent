@@ -24344,3 +24344,15 @@ f581-independent终态实际 **1 passed／629.08秒，0skip／failure／error／
 最终命令`python -u -m pytest tests/test_mysql_sponsor_schema_lifecycle.py tests/test_sponsor_config.py tests/test_mysql_channel_schema_lifecycle.py tests/test_mysql_model_schema_lifecycle.py tests/test_mysql_application_schema_lifecycle.py tests/test_workspace_settings.py tests/test_postgres_schema_logging.py tests/test_lifespan_resource_cleanup.py tests/test_sqlalchemy_cursor_result.py -q -rs --tb=short --basetemp=.codex-logs/f582-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f582-consumers.xml`，原五live门／UPGRADE_CONFIG_TESTS=1、DB2／本地RustFS／bigdata-major，实际 **76 passed／77.87秒，0skip／failure／error／deselect／warning**。原两个并发维护连接空表seed唯一默认项、定制logo保持，以及工作台原HTTP／Prompt重启、其它三MySQL组件和原共享消费全跑；无外部供应商或网站请求。
 
 只读回三份红绿JUnit、三源码／测试SHA和38份自有数据库／账号清理记录均通过，f582-readback.json保留。compileall／pip check／diff check通过，ruff／mypy未安装未运行；新测试精确force add，原v3和私有证据不提交。映射：v4 F／§14.3 → §582 → 原sponsor store／DatabaseConfig／env、新真实SELECT专项／原跨层消费者／质量门／本记录 → 9红→9绿、最终76绿0skip → 赞助商最小结构与单表SELECT本地消费已验，四组件新精确制品三入口、email历史结构／对象权限／非空独立部署与跨主机／旧Worker排空／真实供应商／正式Runner及全部剩余E4/F未完成 → 六相关文件精确提交`【feat】分离赞助商配置维护与只读运行`，实际ID以Git／后续追加为准，不push／PR。goal active，总体粗估4–8周有效开发与验收，外部等待另计；下一步从新HEAD验四组件完整受限main／两Worker，不以单store验收代替全系统完成。
+
+## 583. v4 F／§14.3：赞助商SELECT与四组件完整制品三入口（2026-11-19，未提交）
+
+§582实际提交`64e58135e`。开始前重新读完整受限测试及原权限／物理摘要／JSON／清理路径，本节只扩大该测试，不修改共享子进程探针或生产src。参考位置→问题→采用：原五MySQL表DML与三组件完整制品测试→§582单store SELECT尚不证明完整进程可运行→新精确HEAD归档、显式四组件，sponsor表仅SELECT、其余四表原DML、global USAGE；原全库物理身份／全行SHA→定制和禁用项不能被默认seed改写→原维护后定制logo／sort并写disabled行，每入口继续完整事实保持。两禁用加密渠道、原SDK／history／新准入关闭和39PG组件均原断言保留。
+
+原五live门／DB2／本地RustFS／bigdata-major，`python -u -m pytest tests/test_preinitialized_full_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f583-runtime -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f583-runtime.xml`已开始，测试SHA冻结；每个独立子进程原stdout／stderr保留，不提前计三入口通过。§581未改共享探针profile／独立安装的历史结果仍只代表原源码，不重复执行，也不借它替代本轮验证；email旧结构、对象权限、非空部署／跨主机／旧Worker排空和全部其它E4/F出口继续保留。
+
+终态实际 **1 passed／127.26秒，0skip／failure／error／warning**。原精确src提交`64e58135ebcae5ab16f777e04f0fea72d3fbbc78`、归档SHA`6d23cb0e89c3b5175d34e37b097564c0325a6d986f9e9060300d1c844070b8c7`，main／cli_configuration／cli_release均returncode0、原39PG组件／checkpoint、四MySQL组件、sponsor SELECT-only＋其余四表DML／global USAGE；五MySQL表物理身份／DDL／全行及全部PG对象／行保持，定制／disabled赞助商与两禁用加密渠道保持，SDK／history原装配可用、新准入关闭、原空队列／无业务工件。
+
+`python .codex-logs/f583-readback.py`最终exit0核上述原JUnit／JSON、冻结测试SHA、三mode及两个fixture角色前缀实际残留0；原v3和根锁SHA保持。初私有只读清理查询错误把LIKE的%写入SQL字面量，被驱动按placeholder拒绝；改参数化，随后脚本独立运行缺src路径ModuleNotFoundError，明确加入当前Agent_Server路径后读回通过。两次均诊断脚本错误，未运行修改／删除语句，不算生产回归失败或掩盖为skip。compileall／pip check／diff check通过，ruff／mypy缺失未运行。
+
+映射：v4 F／§14.3 → §583 → 原完整受限制品测试、质量门／本记录 → 当前新精确制品三入口1绿0skip、物理／全行／账号读回 → 赞助商SELECT与四组件在上述空队列制品运行已验；email旧结构、对象最小权限、非空独立部署与跨主机／旧Worker排空、自然失租首因、真实供应商／正式Runner和全部其它E4/F继续未完成 → 三相关文件精确提交`【test】验证四组件受限制品与赞助商只读权限`，实际ID以Git／后续追加为准，不含原v3／私有证据，不push／PR。goal active，总体粗估 **4–8周有效开发与验收**，外部等待另计；下一独立子步为原email维护／只读运行契约。
