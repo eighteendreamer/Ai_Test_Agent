@@ -8,6 +8,7 @@ import re
 from typing import Any, Protocol
 
 from src.core.config import Settings
+from src.infrastructure.mysql_schema_lifecycle import MySQLSchemaRelation, initialize_mysql_component
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,11 @@ class MySQLApplicationConfigStore:
             raise ValueError("Invalid application configuration table identifier.")
 
     def initialize(self) -> None:
+        initialize_mysql_component(self._settings, "application_configs", (MySQLSchemaRelation(
+            self._table, ("scope_key", "config_key", "payload_json", "revision", "updated_at"),
+            unique_keys=(("scope_key", "config_key"),)),), self._initialize_schema)
+
+    def _initialize_schema(self) -> None:
         with mysql_raw_connection(self._settings) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(f"""

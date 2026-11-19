@@ -24160,3 +24160,21 @@ runner从本轮独立API结构化创建与access记录核两Session，再核cach
 `f574-source-readback.py`逐AST确认原23个业务方法不变、原初始化非UPDATE SQL文字和默认项不变，根锁／原v3哈希保持；四UPDATE已按原条件／赋值／顺序抽取。`f574-final-readback.py`核三轮目标与消费者的12／12／14／14份专有库与账号清理终态，当前本测试用户／库前缀残留均0；两脚本exit0。compileall、pip check、diff check通过；ruff／mypy模块实际均不存在，未运行，不安装新依赖。首次env草稿误用了flat MYSQL前缀，提交前按原Settings嵌套契约修正为DATABASE__MYSQL并由真实Settings读取测试通过，未修改用户.env。
 
 映射：v4 F／§14.3 → §574 → 原模型store／共享MySQL生命周期／DatabaseConfig／env／质量门／真实受限专项 → 13红→13绿→15绿、当前源码跨层100绿（1既有依赖warning） → 其它四MySQL配置／新精确制品受限main与Worker、对象权限／非空任务／安装部署／外部E4和§561旧协议红样本继续保留 → 七相关文件精确提交`【feat】分离模型配置维护与MySQL受限运行`，实际ID以Git／后续追加为准。原v3和私有证据不暂存，不push／PR；下一步从新HEAD实际归档，依据受限完整main首失败继续，不在单一组件完成处关闭goal。
+
+## 575. v4 F／§14.3：MySQL应用配置原版本契约的预初始化运行（2026-11-19，未提交）
+
+§574实际提交`3fa1cab02290971850a33466a411d0c5dd28e4a7`。新精确归档SHA `c6df976fa73aa2ed243f6c66b092d05f1ddc76812973d95b7ffa46301db90e9c`，复用§573完整main／维护checkpoint／39组件／PG窄权限，在原本轮五UUID配置表仅授予MySQL SELECT／INSERT／UPDATE／DELETE，global仅USAGE、无CREATE／ALTER／管理权，原维护账号留fixture清理。`python -u -m pytest .codex-logs/f575_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f575-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f575-main.xml`，原CLI／PG／MySQL／Redis／RustFS门、DB2／本地RustFS／bigdata-major，双流同名log，实际 **1 failed／89.62秒，0skip／error**。原模型配置已越过，下一处MySQLApplicationConfigStore.initialize对本轮application表CREATE被1142拒绝；原stdout／stderr／reference／role-main-outcome保留。邮件／渠道／赞助商在现成结构下已越过，不据猜测重复改造，不代表其历史迁移权限已验。
+
+先读原ApplicationConfigStore全部方法、WorkspaceSettingsService初始化／legacy文件／共享Prompt读取、原工作台真实HTTP及环境配置捕获／conditional revision消费者。参考位置→问题→采用：§574共享MySQL生命周期与原唯一initialize→应用配置仍无条件DDL→原入口声明五列和(scope_key,config_key)完整唯一键，原DDL闭包和所有业务方法保持；原Workspace服务只在缺记录时迁移→schema ready不能覆盖用户已存设置→用真实单表DML账号读取原revision2、坏旧文件与双scope，全行摘要／条件版本更新与并发唯一胜者证明原规则。仅表结构分离，不把Workspace业务首次默认写入改成新迁移层、不新增恢复或调度。
+
+新增`tests/test_mysql_application_schema_lifecycle.py`复用原model_login的UUID库／账号清理，撤销其模型表权限后仅授应用表DML，SHOW GRANTS仍global USAGE＋单表四项。首命令`python -u -m pytest tests/test_mysql_application_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f575-target-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f575-target-red.xml`，实际 **8 failed／21.36秒，0skip／error**；7项原CREATE真实1142，1项Literal不接受新组件。有效红后仅原initialize接共享helper、扩Literal／env／质量门，不修改保存／codec／Workspace逻辑。
+
+新f575-target同目标命令／独立basetemp、log、JUnit，实际 **8 passed／18.02秒，0skip／failure／error／warning**。原工作台持久revision2不重读坏legacy文件，双scope全行保持、stale与only_if_missing不改原件，条件更新revision正确、实际双线程CAS唯一胜者；完整键反序可用、缺四结构只读拒绝，原非法payload读取仍报错。接着扩大原工作台真实HTTP／环境配置与共享消费，不提前计通过；未宣称其它MySQL表历史迁移或全main／Worker权限已验。
+
+### §575跨层终态与提交
+
+原CLI／PG／MySQL／Redis／RustFS门及RUN_LIVE_UPGRADE_CONFIG_TESTS／BUSINESS_ENVIRONMENTS／RUNTIME_SCHEMA_INVENTORY=1、DB2／本地RustFS／bigdata-major、全新QA_ENVIRONMENT_EVIDENCE_DIR绝对目录。命令`python -u -m pytest tests/test_mysql_application_schema_lifecycle.py tests/test_mysql_model_schema_lifecycle.py tests/test_workspace_settings.py tests/test_business_environment_schema_lifecycle.py tests/test_business_environment.py tests/test_sqlalchemy_cursor_result.py tests/test_lifespan_resource_cleanup.py tests/test_runtime_schema_inventory_production.py -q -rs --tb=short --basetemp=.codex-logs/f575-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f575-consumers.xml`，双流同名log，实际 **76 passed／107.99秒，0failure／error／skip／deselect／warning**。覆盖原工作台真实HTTP／持久重启与共享Prompt、实际配置捕获／丢提交响应／并发版本及PG只读核验、原完整生产API新库启动／独立进程重启／schema与原行保持；完整API此处仍维护账号，受限制品还需新HEAD验收。没有供应商／业务外部目标调用。
+
+私有source-readback exit0，原五个业务方法AST与原维护initialize函数体逐字AST保持，原main1红／专项8红8绿与归档引用核一致，锁／v3稿SHA保持；compileall、pip check、diff check通过，ruff／mypy未安装／运行。final-readback exit0核七／七／二十一份专有MySQL库与账号清理、本轮model与main MySQL账号前缀以及PG角色前缀残留0；未清共享Redis／counter、未关闭其它进程或服务。
+
+映射：v4 F／§14.3 → §575 → 应用配置原initialize／组件Literal／env／质量门／真实单表DML专项 → 精确main1红、8红→8绿、原跨层76绿，0skip → 新制品PG＋MySQL完整main／Worker及五表全行保持、其它表历史迁移／对象权限／非空部署与全部外部出口、§561旧无协议红样本仍待 → 六相关文件精确提交`【feat】支持应用配置表的预初始化运行`，实际ID以Git／后续追加为准。原v3／私有证据不暂存，不push／PR；goal active，总体仍粗估4–8周有效开发／验收，外部等待另计。

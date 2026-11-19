@@ -1083,3 +1083,5 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §574 MySQL模型配置采用`DATABASE__MYSQL_PREINITIALIZED_COMPONENTS=["model_configs"]`显式选择，缺省`[]`保留原维护初始化。运行时核原22列、id／完整model_name唯一键和id自增；拒绝前缀唯一键替代完整业务唯一键。原四项回填条件由维护UPDATE与只读待迁移检查共享；空目录默认项或旧行待迁移时要求维护，运行不写入。`DATABASE__MYSQL_SCHEMA_CHECK_TIMEOUT_SECONDS`缺省30且大于零，仅限制核验metadata锁等待，结束／失败后恢复连接池原session值；不代表任意SQL执行超时或完整类型／权限审计。
 
 `RUN_LIVE_MYSQL_TESTS=1 python -u -m pytest tests/test_mysql_model_schema_lifecycle.py -q -rs --tb=short`用真实UUID数据库与仅单表DML账号，核完整DDL／全行摘要保持、原请求profile／有效模型读取编辑、缺结构／旧数据只读拒绝、原维护修复后可读、真实READ ONLY拒写与真实表锁边界。只证明本模型组件；email／channel／sponsor／application配置、受限完整main／所有Worker、对象权限与部署继续独立验收。跨层同时运行原模型请求profile、路由／embedding、规划Worker清理、SQL游标与lifespan；完整原API启动重启另用原runtime schema inventory门验证当前源码。
+
+§575应用配置新增`application_configs`选择，复用同一MySQL生命周期核原五列／完整(scope_key,config_key)唯一键，原DDL仅在维护默认模式执行。`tests/test_mysql_application_schema_lifecycle.py`真实单表DML账号验证工作台已存设置／双scope／revision保持、条件版本更新与并发唯一胜者、only_if_missing幂等、缺结构／前缀身份拒绝及反序等价完整键、非法payload仍由原读取器明确报错。该组件仅表结构：WorkspaceSettingsService首次迁移／默认配置业务规则保持，不宣称全部MySQL初始化均只读或其它表历史升级已验。原工作台、环境／适用性与共享MySQL／完整API消费者须显式开启live门执行。
