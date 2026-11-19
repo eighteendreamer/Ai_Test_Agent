@@ -1129,3 +1129,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §589 `tests/test_rustfs_installed_sdk.py`复用原`run_independent_installs`、`ReleaseProcesses`与原SDK主进程完整exercise。须显式`RUN_OFFLINE_RELEASE_INSTALL=1`及上述两门，`QA_RELEASE_WHEELHOUSE`指向原锁SHA已验的完整wheel缓存；两套全新环境使用`--no-index --require-hashes`，不继承Agent site-packages。当前精确HEAD经独立producer归档，main／两个原Worker的六次进程执行全部核consumer前缀、distribution和归档src来源；批准／拒绝均必跑，不能以空队列替代。
 
 原scoped fixture的可选`object_patterns`仅增加本专项已知framework-models和UUID Session／Turn下performance-test-runner对象路径，默认owned规则保持。所有原ledger请求／响应／wire资产与Runner对象必须沿原服务读取、大小／SHA一致，原native messages／checkpoint／批准或拒绝／终态重放／性能历史断言继续执行；额外核foreign写403和证据无STS凭据。只在自有隔离运行内按原测试开准入，生产路由无变更；不把此专项扩大成真实供应商／其它transport、跨介质非空恢复、跨主机、multipart或全存储同时最小权限。
+
+§590 原`store_uploaded_file`复用固定boto3／s3transfer的multipart与失败取消。部署的父IAM策略及STS session policy除了目标对象Get／Put／Delete外，还需在相同允许对象路径授`s3:AbortMultipartUpload`，否则原SDK清理403会留下未完成上传；不能因原上传异常已向调用方报告就当取消成功。由维护身份预建桶，运行不因该权限获得建桶／桶管理权；本专项运行策略未授ListBucketMultipartUploads，残留只由fixture管理端核验。实际生产IAM需要由部署方按同样路径配置，本测试不会修改既存身份。
+
+`RUN_LIVE_RUSTFS_TESTS=1 python -u -m pytest tests/test_rustfs_multipart_runtime.py -q -rs --tb=short`须实际上传8MiB以上文件，记录Create／两个Part／Complete及ETag和原bytes／SHA；故障在原SDK第二Part参数构建前注入，只对故障边界受控，Create及Abort均真实服务。要求原SDK Abort204、未完成上传0、完整对象不存在、失败本地文件SHA保持；外前缀Abort403且其原上传不变。fixture仅兜底取消本轮自有UUID桶残留并记录数，不能将兜底取消计作SDK成功。扩大原scoped／四桶完整CLI、artifact／object backup及进程消费；非自然网络断连、非进程强杀或跨主机生命周期证明。

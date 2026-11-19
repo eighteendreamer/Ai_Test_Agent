@@ -79,16 +79,17 @@ async def scoped_storage(tmp_path, *, runtime_uploads=False, object_patterns=())
             created_buckets.append(name)
         admin.put_object(Bucket=bucket,Key="owned/original.json",Body=b'{"original":true}',ContentType="application/json")
         admin.put_object(Bucket=bucket,Key="foreign/retained.json",Body=b'{"foreign":true}',ContentType="application/json")
+        object_actions=["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload"]
         policy={"Version":"2012-10-17","Statement":[
             {"Effect":"Allow","Action":["s3:ListBucket"],
                 "Resource":["arn:aws:s3:::"+name for name in bucket_patterns]},
-            {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],
+            {"Effect":"Allow","Action":object_actions,
                 "Resource":["arn:aws:s3:::"+name+"/"+pattern for name,patterns in bucket_patterns.items()
                     for pattern in patterns]}]}
         parent_policy={"Version":"2012-10-17","Statement":[
             {"Effect":"Allow","Action":["s3:ListBucket"],
                 "Resource":["arn:aws:s3:::"+name for name in bucket_patterns]},
-            {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],
+            {"Effect":"Allow","Action":object_actions,
                 "Resource":["arn:aws:s3:::"+name+"/*" for name in bucket_patterns]}]}
         iam_request(settings,"PUT","add-user?accessKey="+user,{"secretKey":user_secret,"status":"enabled"})
         user_created=True
@@ -173,8 +174,13 @@ async def scoped_storage(tmp_path, *, runtime_uploads=False, object_patterns=())
             if raw is not None:
                 raw.close()
             # Only this test's newly created UUID bucket, never a shared bucket.
+            multipart_cleanup_count=0
             for name in reversed(created_buckets):
                 assert name.startswith("qa-f586-") and len(name)==40
+                for page in admin.get_paginator("list_multipart_uploads").paginate(Bucket=name):
+                    for upload in page.get("Uploads",[]):
+                        admin.abort_multipart_upload(Bucket=name,Key=upload["Key"],UploadId=upload["UploadId"])
+                        multipart_cleanup_count+=1
                 paginator=admin.get_paginator("list_objects_v2")
                 for page in paginator.paginate(Bucket=name):
                     for value in page.get("Contents",[]):
@@ -183,6 +189,7 @@ async def scoped_storage(tmp_path, *, runtime_uploads=False, object_patterns=())
             await root.close()
         (tmp_path/"scoped-bucket-cleanup.json").write_text(json.dumps({
             "owned_bucket_removed":True,"owned_bucket_count":len(created_buckets),
+            "owned_multipart_uploads_removed_by_fixture":multipart_cleanup_count,
             "temporary_session_expires_automatically":True,
             "owned_IAM_user_and_policy_removed":True,"derived_session_revoked_after_parent_removal":True,
             "temporary_credentials_persisted":False}),encoding="utf-8")

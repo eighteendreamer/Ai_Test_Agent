@@ -24464,3 +24464,21 @@ f589-target最终 **2 passed／1310.47秒（21分50秒），0skip／failure／er
 `python .codex-logs/f589-readback.py`exit0核2／68两份JUnit、冻结两测试SHA、批准21／拒绝8份唯一对象、十二进程实际117 distribution来源及src来源、精确5e06dedfc制品、原v3／根锁；producer／consumer两个独立前缀均已不存在，原管理只读列表qa_f586_用户／策略与qa-f586-桶前缀残留均0。私有f589-readback.json及全部stdout／stderr／JUnit／源制品／锁／安装元数据保留，不提交或删除历史原件。compileall／pip check／diff check实际通过；ruff／mypy未安装未运行。
 
 映射：v4 F／§14.1、§14.3 → §589 → 原STS fixture可选路径、新独立SDK专项／质量门／本记录 → 两套原锁独立安装与当前精确制品，批准／拒绝目标2绿0skip；默认及跨层消费者68绿0skip → 本地openai_chat_completions官方SDK、原性能Runner、真实四介质中的运行访问及原生终态／审批／重放、独立源码与依赖来源已验；PG／MySQL仍维护账号、对象仅专项一桶路径，不是全介质同时最小权限，亦未做本节非空四介质一致恢复／跨主机、multipart／隔离上传、旧Worker更新排空／自然失租首因、真实供应商及全部其它E4/F → 四相关文件精确提交`【test】验证独立制品的受限对象SDK执行`，实际ID以Git／交付为准，不含原v3草稿或私有原件，不push／PR。整体goal保持active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步按依赖继续非空恢复及对象剩余出口，不以本子步或本轮提交当整体完成。
+
+## 590. v4 F／§14.3：真实multipart中断与受限取消权限（2026-11-19，未提交）
+
+§589实际提交`10365c052`。修改前读原ArtifactStorageService.store_uploaded_file／_store_artifact_dict及固定boto3 TransferConfig、s3transfer CreateMultipartUploadTask／TransferCoordinator、botocore事件发出位置与本机S3分页模型。参考位置→问题→采用：原SDK默认阈值／分片均8MiB，CreateMultipartUploadTask注册原abort失败清理→旧小文件绿色未证明multipart／失败取消权限→同一真实服务／原file上传，8,388,624字节固定内容，捕获原SDK真实操作及状态；在原第二UploadPart参数构建前注入RuntimeError（botocore官方事件），不替换客户端、网络、S3服务或生产恢复链。原scoped fixture为测试失败兜底仅取消其新建UUID桶中的实际未完成上传，再分页清对象并删桶，保留取消数，不让红样本污染共享服务。一次inspect.getsource误用于property得到TypeError，改按已安装源码行阅读；不是测试失败或上游机制失效。
+
+首`python -u -m pytest tests/test_rustfs_multipart_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f590-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f590-red.xml`，原五live门／DB2／本地RustFS／bigdata-major，实际 **1 failed／2 passed／15.55秒，0skip／error**。成功样本实际Create200／两个UploadPart200／Complete200，ETag尾-2、原bytes／SHA一致、按原规则删除本地文件；外前缀取消403且原上传保留。中断样本Create200、原SDK Abort403，实际unfinished_uploads=1，原本地文件保持，准确断言[403]≠[204]；fixture管理端只取消本次自有残留1并删自有桶／IAM。红样本JSON和原完整错误堆栈保留，未因原RuntimeError符合预期就忽略取消失败。
+
+根因是本项目受限验收身份仅GetObject／PutObject／DeleteObject，未授原SDK失败清理必需的s3:AbortMultipartUpload；固定s3transfer会记录DEBUG后捕获失败清理异常，所以外层仅看到原注入异常。生产客户端已有正确清理，不另加catch／重试／fallback。仅将fixture对象动作集中于同一object_actions并补该动作，父策略与session policy沿同一列表，资源仍各自原桶／前缀，外前缀不得取消；同步运行权限契约，不改任何既存IAM身份或生产凭据。此修正是受限配置／验收策略，不宣称实际部署账号已自动获权。
+
+新f590-target两个文件、原全部门／服务、全新目录运行三个multipart及原三个scoped专项，当前不提前计绿。测试额外要求取消204／残留0、失败不留完整对象且原本地文件SHA保持，fixture兜底取消不得代替SDK清理通过。整体goal active，非空独立制品一致恢复／跨主机、隔离上传、旧Worker排空／自然失租首因、真实供应商和其它E4/F仍保留。
+
+目标完整命令`python -u -m pytest tests/test_rustfs_multipart_runtime.py tests/test_rustfs_scoped_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f590-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f590-target.xml`实际 **6 passed／26.58秒，0skip／failure／error／warning**。同SHA中断样本Create200／Abort204、unfinished0、fixture取消数0；失败本地文件不丢、原完整对象404；负例外前缀取消仍403，原SDK真实两Part成功／ETag／字节SHA保持。
+
+六文件完整命令`python -u -m pytest tests/test_rustfs_multipart_runtime.py tests/test_rustfs_scoped_runtime.py tests/test_rustfs_execution_cli.py tests/test_artifact_storage_service.py tests/test_framework_object_backup.py tests/test_execution_cli_processes.py -q -rs --tb=short --basetemp=.codex-logs/f590-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f590-consumers.xml`，原五live门／DB2／本地RustFS／bigdata-major，最终 **71 passed／250.52秒，0skip／failure／error／deselect／warning**。当前策略下原默认／三个独立object CLI、四桶完整审批／Runner／纠正／终态重投、artifact／object backup与Python／源码选择全部通过。没有生产src改变；§589耗时独立v2二项未重新运行，明确保持上一版fixture策略的原证据，不把其历史绿色当本节新策略重验。
+
+`python .codex-logs/f590-readback.py`exit0核三份JUnit（保留真实首红）、相同原内容SHA与403/1→204/0因果对照、最终两测试源码SHA、原v3／根锁；原管理只读列表qa_f586_用户／策略及qa-f586-桶前缀残留均0，私有f590-readback.json保留。compileall／pip check／diff check实际通过；ruff／mypy缺失未运行。不修改任何既有IAM／生产凭据／依赖／路由，不扩大运行到桶管理／全局取消；新测试精确force add，原v3与私有证据不暂存。
+
+映射：v4 F／§14.3 → §590 → 同一受限fixture对象动作／自有multipart兜底清理、新真实专项／运行权限质量门／本记录 → 原1红2绿→目标6绿→最终71绿0skip → 原file大对象两Part与原SDK中断取消／失败保源、外前缀隔离已验；运行身份仍需部署方按相同对象路径配置父／session策略，未验自然断网／进程强杀、多主机生命周期、隔离上传、非空独立制品一致恢复、旧Worker更新排空／自然失租首因、真实供应商及其它完整E4/F → 四相关文件精确提交`【fix】补齐受限上传验收的取消权限`，实际ID以Git／交付为准，不push／PR。整体goal仍active，完整v4范围不缩减，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；下一步继续非空独立制品一致恢复与其余存量出口。
