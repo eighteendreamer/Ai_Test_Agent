@@ -182,7 +182,7 @@ async def _collect_redis(settings: Settings) -> None:
     config = settings.orchestration
     streams = list(config.task_stream_names)
     client = Redis.from_url(
-        settings.database.redis_url,
+        settings.database.redis_metrics_url or settings.database.redis_url,
         decode_responses=True,
         socket_timeout=config.redis_task_socket_timeout_seconds,
         socket_connect_timeout=config.redis_task_socket_timeout_seconds,

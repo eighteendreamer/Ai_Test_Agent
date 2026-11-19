@@ -24798,3 +24798,31 @@ f602-source-sha256.json已冻结最终专项与§601两个helper／专项源码�
 私有f603-readback.json核四份红绿JUnit／最终两源码SHA、五份实际策略42条命令／四管理DRYRUN拒绝及五用户删除／新认证撤销／原账号ACL相等、锁与原v3草稿SHA保持；compileall／pip check／diff check实际通过，ruff／mypy缺失未运行。新测试finally仅清UUID键，无flush、其它用户修改或共享资源prefix清理。旧自然失租首因未在本节复现，不宣称此ACLprofile修复失租。
 
 映射：v4 F／§14.3 → §603 → 原ACL测试helper与五个真实原store/Lua测试／质量门／本记录 → 装配5红（DRYRUN实际字符串）→有效4红1绿→目标5绿→九消费者91绿／1既有warning → 原stream／lease／hot memory／export的明确命令和UUID键ACL可运行且越界／管理拒绝、撤权已验；仍非main／独立制品或全部存储同时受限、SCAN管理观察和共享qa租约部署范围未验。仅四相关文件提交`【test】验证Redis运行白名单与临时身份撤权`，实际ID以Git／后续追加为准，不含原v3／私有证据、不push／PR。整体goal active，下一步复用原完整受限SDK链逐层接入这个显式账号；其它v4出口与4–8周有效开发／验收粗估保持。
+
+## 604. v4 F／§14.3：同一原独立SDK链接入Redis显式运行身份（2026-11-20，未提交）
+
+§603实际提交73161c3651d36f6ead816c4c58914c0912290441。继续读原isolated_runtime的queue构造／finally、原prepared入口／原完整SDK的run_queue使用和原Processes.env装配，不能只给父进程Redis换URL就冒称独立业务使用受限身份。借鉴原runtime_factory接缝→避免复制grant／SDK业务→仅给已验证test_restricted_installed_sdk增加可选runtime_context，默认原isolated_runtime不变；新test_all_stores_restricted_sdk复用全部原链，先原fixture维护阶段准备，再在yield给任何入口之前创建自有ACL、替换settings URL和业务RedisTaskQueue，原全部子进程从该settings构造原env。queue真实WHOAMI、前后越界GET／PUT拒绝、原账号ACL不变／新认证撤权和密码扫描必验，运行客户端关闭后恢复原fixture维护URL做原精确清理。
+
+键范围为本运行唯一stream prefix，加产品当前共享qa:lease／fencing／quota两hash／cleanup inventory与原cleanup stream、session／turn命名空间，不开放任意key／管理命令。因为main原样使用共享resource namespace和未知新session身份，此处是同一部署的运行／维护权限分离，明确不是租户或跨主机隔离；不为测试新增生产namespace调度层，不清共享资源原件。命令仍§603原42项、无SCAN／KEYS／类别权限。先跑当前依赖精确制品的三个空入口预检（真实PG／MySQL受限），若权限失败先保存真实样本定位，不盲扩grant；再两套全新原锁独立SDK组合。无生产src／依赖／路由改变，整体范围保持。
+
+原五门／DB2／既有服务，`python -u -m pytest tests/test_all_stores_restricted_sdk.py::test_original_prepared_main_and_both_worker_entries_use_runtime_acl -q -rs --tb=short --basetemp=.codex-logs/f604-preflight -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f604-preflight.xml`实际 **1 passed／111.94秒（1分51秒），0skip／failure／error／warning**。原三个prepared入口全通过，真实受限业务queue WHOAMI、42命令policy、前缀外GET／PUT拒绝和ACL撤销／default ACL保持已写证据；过程约0.79GiB可用内存仍继续既有环境，不启动额外服务。预检未用独立新依赖，不能计完整非空四存储验收。
+
+查原完整helper私有结果的redis_identity固定写“original fixture”只适用于默认，以可选runtime_context复用时已不准确；改为明确此helper不核、查外层context证据，不伪造一个通用true。新all-stores结果必须同时读取原PG／MySQL／S3全部最终通过与外层Redis运行身份／撤权，不用元数据替代实际命令。冻结新专项及两个改动helper文件后全新f604-target运行原独立非空链，不沿用历史§6021绿或本空入口结果替代。
+
+f604-target原完整业务测试实际 **1 passed／822.46秒（13分42秒），0skip／failure／error**，同一PG／MySQL／S3原件断言及Redis运行身份／撤权执行；但新查API原stderr实际有**14次metrics_collect_failed／NoPermissionError**。测试原先未覆盖该后台错误，绝不把这一个绿色当观测层或全接入通过。沿原metrics_collector.collect_once→_collect_redis查证：它无独立配置、直接用业务redis_url同时INFO memory／SLOWLOG LEN/GET，而显式运行白名单不允许这些全局只读观测。需分离运行与观测职责，不关闭collector／吞错误或直接给业务账号SLOWLOG以造绿；本首业务通过与真实观测失败均保留。
+
+开始根因子步前读原collector全部消费及metrics_business、原DatabaseConfig／nested env与Processes.child_environment惯例。新增可选redis_metrics_url，collector显式配置时只用观察身份，不可失败后回退admin／runtime；缺省保留原redis_url行为。原same-server采集规则、每源错误可见／其它指标继续、默认周期均不改。新真实红灯先以object.__setattr__声明尚未实现字段，从运行NOPERM样本调用原collect_once；observer只允许INFO、SLOWLOG读子命令及原stream只读三命令，共6应用＋5连接，禁止SET与管理。另配置测试验证默认None、nested env、repr不泄漏与原JSON环境传递。尚未修改产品源，不把独立业务通过当新修复通过，后续需确切修复制品重建。
+
+f604-observer-red实际 **2 failed／11.10秒，0skip／error**：原collector忽略显式observer，用运行账号INFO／SLOWLOG导致原内存指标缺失；原config尚无redis_metrics_url而AttributeError。另新专项只改outbox却未覆盖task_stream_names原三默认stream，出现额外越界错误，不把这些装配错误当产品根因；只把原三stream装配为同一UUID前缀，再以全新f604-observer-valid-red核精确两红，之后才修改生产源。
+
+有效f604-observer-valid-red实际 **2 failed／8.23秒，0skip／error**，仅剩原INFO／SLOWLOG两次权限失败和配置字段缺失，stream指标已由原运行读权限正常采集。最小产品修复只两处：DatabaseConfig新增可选redis_metrics_url(None默认、repr=False)；同一原_collect_redis构造client时选择显式观察URL或原运行URL。配置存在时发生认证／权限失败仍按原逐源可见错误，不尝试第二连接，不放宽原业务账号，不关闭collector。env说明同一Redis服务、所需只读命令及凭据环境来源；不新增依赖／后台采集层／调度层或新生产账户。
+
+f604-observer-target实际 **2 passed／7.18秒，0skip／failure／error**。另补真实观察账号缺INFO／SLOWLOG时，即使原runtime URL为admin也必须两项明确NoPermissionError、memory指标不出现、stream长度仍可采集，证明没有静默回退；原缺省行为沿既有消费者测试。冻结两产品／helper／专项共四SHA，完整命令`python -u -m pytest tests/test_redis_metrics_identity.py tests/test_redis_scoped_runtime.py tests/test_metrics_business.py tests/test_metrics_core.py tests/test_metrics_multiprocess.py tests/test_observability_contracts.py tests/test_lifespan_resource_cleanup.py tests/test_redis_task_queue.py tests/test_redis_task_worker.py -q -rs --tb=short --basetemp=.codex-logs/f604-observer-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f604-observer-consumers.xml`，原五live门／DB2／既有服务，实际 **116 passed／22.67秒，0skip／failure／error／deselect／warning**。
+
+须明确该消费者中原test_collector_exports_redis_slowlog_depth_and_worst_duration执行了已有CONFIG修改（finally恢复原阈值）和SLOWLOG RESET以制造样本；后者会清服务慢日志，不可因原fixture已存在就称完全无共享状态操作。没有业务DB／stream清空，但旧慢日志内容不能恢复；后续不再运行该全局重置用例，新观察专项仅只读SLOWLOG且不导出正文。这个执行边界事实在此保留，不能由最终116绿隐去。
+
+先仅提交已验证collector职责分离根因修复、可选测试ACL helper、真实观察专项／env／质量门／本记录，不混入all-stores未提交草稿或原SDK helper新接缝。首f604业务1绿及14次观测权限失败保持；新修复尚未进入独立制品，需要下一步新commit再全程重建验收，不能用旧制品结果反证新字段已部署。
+
+私有f604-observer-readback.json核四份红绿JUnit、四最终源码SHA、真实runtime／observer分权及原指标、八ACL用户清理／原账号权限保持、首独立业务14次NoPermissionError原件、锁与原v3草稿SHA保持，明确新修复制品独立验收仍pending及旧消费方慢日志RESET副作用。compileall／pip check／diff check实际通过，ruff／mypy缺失未运行；未安装工具或升级依赖。向用户明确披露慢日志重置，后续不再执行该旧用例。
+
+映射：v4 F／§14.3 → §604观测根因子步 → 原collector可选URL／DatabaseConfig／env、测试ACL可选命令集及真实observer专项／质量门／本记录 → 原业务1绿同时原collector14次权限失败→有效2红→目标2绿→九消费者116绿0skip，包含默认及显式失败不回退 → 同一原采集器支持独立只读身份已验，未完成新独立制品部署门。仅七相关文件提交`【fix】分离Redis运行与指标观测身份`，实际ID以Git／后续追加为准；不含all-stores草稿／原SDK新接缝／v3或私有原件，不push／PR。完整goal active，下一步精确新制品＋独立observer／runtime双账号，业务和观测同验；租户／跨主机／真实供应商／未知效果及自然失租首因等其它v4出口仍保留，整体粗估仍4–8周有效开发与验收。

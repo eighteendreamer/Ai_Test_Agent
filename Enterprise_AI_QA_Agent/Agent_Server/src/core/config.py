@@ -93,6 +93,7 @@ class DatabaseConfig(BaseModel):
     memgraph_password: str = ""
 
     redis_url: str
+    redis_metrics_url: str | None = Field(default=None, repr=False)
 
     llm_model_table: str = "llm_model_config"
     email_config_table: str = "system_email_config"

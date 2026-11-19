@@ -24,10 +24,11 @@ RUNTIME_COMMANDS = (
     "eval", "time", "xgroup|create", "xreadgroup", "xadd", "xack", "xclaim", "xautoclaim",
     "xpending", "xrange", "xlen", "xinfo|groups", "xtrim",
 )
+METRICS_COMMANDS = ("info", "slowlog|len", "slowlog|get", "xlen", "xpending", "xinfo|groups")
 
 
 @asynccontextmanager
-async def scoped_redis_runtime(directory, *, key_patterns):
+async def scoped_redis_runtime(directory, *, key_patterns, application_commands=RUNTIME_COMMANDS):
     base_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     if not base_url:
         pytest.fail("Set the existing isolated test Redis URL; no service is started", pytrace=False)
@@ -44,7 +45,7 @@ async def scoped_redis_runtime(directory, *, key_patterns):
     try:
         assert await admin.acl_getuser(user) is None
         assert await admin.acl_setuser(user, enabled=True, reset=True, passwords=["+" + password],
-            commands=["+" + value for value in (*CONNECTION_COMMANDS, *RUNTIME_COMMANDS)], keys=list(key_patterns))
+            commands=["+" + value for value in (*CONNECTION_COMMANDS, *application_commands)], keys=list(key_patterns))
         created = True
         assert await client.acl_whoami() == user and await client.ping()
         configured = await admin.acl_getuser(user)
@@ -60,7 +61,7 @@ async def scoped_redis_runtime(directory, *, key_patterns):
             assert result == f"User {user} has no permissions to run the '{command}' command"
             denied_admin.append(" ".join(args[:2]))
         (directory / "redis-runtime-policy.json").write_text(json.dumps({
-            "username": user, "commands": list((*CONNECTION_COMMANDS, *RUNTIME_COMMANDS)),
+            "username": user, "commands": list((*CONNECTION_COMMANDS, *application_commands)),
             "key_patterns": list(key_patterns), "denied_admin_dryruns": denied_admin,
             "explicit_command_allowlist": True, "root_account_unchanged": True,
             "credentials_persisted": False}, indent=2), encoding="utf-8")
