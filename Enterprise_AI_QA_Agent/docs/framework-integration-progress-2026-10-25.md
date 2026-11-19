@@ -23978,3 +23978,31 @@ runner核两个completed规划Task／Session及原组pending0后，只删除四�
 清理生命周期实际提交`99826dd88ae54862321403aa5e3fa3bfe1b19486`，四测试文件＋本记录。消费关闭接入映射：v4 F／§14.3 → §568原case_end DDL权限失败 → PostgresCaseConsumption唯一initialize／原四列两键、DatabaseConfig三十五组件、env／质量门、新真实LOGIN专项 → **main1红；11目标红→11绿；94消费绿；首生产1红／1绿→新生产2绿；清理1红→1绿和26消费绿，最终组0skip** → 最小元数据结构、原历史关闭证明保持及上述原本地完整链路已验；完整精确新制品受限main／部署Worker／其它schema／MySQL／对象权限、§561旧无协议红色、真实供应商／正式Runner／全部E4/F仍未完成 → 六相关文件精确提交`【feat】支持消费关闭记录的预初始化运行`，实际ID以Git／交付为准。没有表结构迁移、历史记录重写或生产路由开启。
 
 下一步从该新提交归档，以全新f569完整SDK main实际核三十五组件后的下一失败；只依据新stderr推进，不把预期当事实。goal active，完整P0／A/B/C/D/E/F范围不缩小；总体粗估仍 **4–8周有效开发／验收**，外部环境与授权等待另计。
+
+## 569. v4 F／§14.3：原冒烟目录与历史的预初始化运行（2026-11-19，未提交草稿）
+
+§568消费schema实际提交`34fc6b4da2025e693b9929d2939ca8bc95e308d7`。新f569从精确HEAD归档，archive SHA `71dd8dc7422ecc992bcc78ffdd33ffca6df6afd332f2e22d2b06b96c86100480`，沿原SDK完整main、维护准备、原随机DML LOGIN和PG／MySQL／Redis／RustFS／CLI门、DB2／本地RustFS／bigdata-major。命令`python -u -m pytest .codex-logs/f569_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f569-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f569-main.xml`，双流同名log，实际 **1 failed／103.78秒**，0skip。三十五组件越过后，main:623→LegacySmokeHistoryService.initialize→SmokeCatalogStore.initialize→_initialize_sync创建agent_smoke_plan_catalog被public schema权限拒绝；原完整stderr／role-main-outcome／JUnit保留，不重复运行此失败。
+
+已读原catalog全部方法／五表DDL／原plan_store与runtime、历史绑定／导入及现有真实PG版本冲突测试。参考位置→问题→采用：本项目共享postgres_schema_lifecycle与原TestSuiteStore.initialize→原冒烟目录运行初始化仍要求维护DDL→只接入原唯一initialize，五表列／业务唯一键和原ON CONFLICT即时键按原SQL声明；原_initialize_sync及版本／审批冻结／并发／历史分页／项目绑定算法保持。新增真实受限LOGIN专项，配对配置／env／质量门，先红后绿，再原跨层消费及必要完整main验收。不新增调度／恢复分支，不请求fixture中的旧URL或升级依赖。
+
+新增`tests/test_smoke_catalog_schema_lifecycle.py`沿原restricted_checkpoint_login／H12随机库，以最小双project UUID父表支持原外键；用原确定性_build_plan生成一条health case但不执行，原writer保存v1／v2、审批冻结、passed／failed／blocked三历史及候选／绑定。URI为fixture://标识，未上传对象／HTTP／模型调用。运行账号无CREATE及plan DELETE；只有原业务unbind需binding表DELETE，checkpoint DELETE仍禁止。专项核五目录＋父表OID／结构／全行、完整metadata与同时间分页、版本并发冲突、版本INSERT碰撞后的catalog回滚、候选原计数、显式绑定归属／解绑；缺五表／代表列／五主键／版本唯一键／三延迟冲突键只读拒绝。课程原文`项目借鉴/llm-testing-course/评测工程化与CICD.html`的版本化、可追溯原则→保留冻结输入与红绿基线→本轮各组独立路径，不覆盖原失败；未引入课程外新机制。
+
+PG／Redis门、DB2／bigdata-major，命令`python -u -m pytest tests/test_smoke_catalog_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f569-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f569-red.xml`，完整双流同名log，实际 **23 failed／60.94秒**，0error／0skip；逐JUnit确认22原DDL权限拒绝＋1Literal拒绝，无fixture错误或deselect。确认后只将原initialize接共享核验，按原DDL声明五表66列／五主键、版本业务唯一键及三原ON CONFLICT即时键；Literal三十六组件、env／质量门同步。新f569-target目标组正在运行，尚未计通过。本步仍未提交，原§561红色／其它schema与完整E4/F出口保持。
+
+新f569-target同命令／独立basetemp、log与JUnit，实际 **23 passed／53.97秒**，failure／error／skip0，无deselect／warning、exit0。私有f569-ast-readback逐原DDL比对五表66列清单，除initialize外原22方法AST完全保持，原DDL不变；compileall／Agent pip check／diff检查通过，ruff／mypy未安装／运行。最小核验不表示全部列类型／外键／默认值或部署权限已验。
+
+已启动原13文件跨层回归，独立f569-consumers路径：新专项、test_live_smoke_plan_versions、legacy_smoke_history／legacy_smoke_import_preflight／legacy_smoke_import_postgres_live、smoke_init_retry／smoke_project_isolation／smoke_plan_execution_boundary／smoke_mode_skills、共享schema／日志／权限／lifespan。沿原PG／Redis门、DB2／bigdata-major，完整命令由私有f569-consumers-run与log／JUnit保留，未提前计通过。原live版本测试的对象存储是内存替身，历史导入与新专项是实际PG，证据范围分开；未执行目标HTTP或真实供应商／领域Runner。
+
+首组跨层实际 **75 passed／1 skipped／118.89秒**，无失败；skip明确来自test_lifespan_resource_cleanup.py:183的RUN_LIVE_MYSQL_TESTS未开启，属于本轮runner漏配，不能计完整组通过。原log／JUnit保留、不修改skip条件；补齐原MySQL门后全组以全新f569-consumers-corrected路径复验，不覆盖本组历史，不借原75绿声称全部必跑项已执行。
+
+### 原版本／历史导入与跨层消费者终态
+
+补齐原MySQL门后，环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，命令`python -u -m pytest tests/test_smoke_catalog_schema_lifecycle.py tests/test_live_smoke_plan_versions.py tests/test_legacy_smoke_history.py tests/test_legacy_smoke_import_preflight.py tests/test_legacy_smoke_import_postgres_live.py tests/test_smoke_init_retry.py tests/test_smoke_project_isolation.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_mode_skills.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f569-consumers-corrected -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f569-consumers-corrected.xml`，完整双流同名log，实际 **76 passed／137.37秒**，failure／error／skip0，无deselect／warning、exit0。
+
+包含原实际PG版本／审批唯一制品与并发冲突、旧计划及inline替换拒绝、实际PG显式不可变导入／重新建读者幂等及篡改拒绝、历史API绑定／分页／项目隔离、原重试／执行准入／Skills和共享schema／权限／PG及MySQL生命周期。原对象存储内存替身、边界执行替身、实际PG与SQL连接池验证分开；不称真实目标效果／供应商或正式Runner已验。质量门增加扩大组必须同时开启原MySQL门的说明，保留首组skip。
+
+`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f569-readback.py')"`exit0，核精确main原失败／23红绿／首组75绿1skip／新76绿全部JUnit、13文件与七必跑节点及19缺结构参数，原22方法／DDL与五表66列AST、三十六组件配置、测试角色前缀残留0；根锁c7b7b958…与原v3稿8a43e941…保持，§561旧无协议新增HTTP1继续明确未修。compileall／pip check／diff检查通过，ruff／mypy未安装／运行；私有证据不提交。
+
+映射：v4 F／§14.3 → §569原冒烟目录DDL权限拒绝 → SmokeCatalogStore唯一initialize、三十六组件配置、env／质量门与新真实LOGIN专项 → **main1红；23目标红→23绿；首跨层75绿1skip→76绿0skip** → 原目录最小结构及上述原消费者已验，完整新制品受限main／部署Worker／其它schema／MySQL及对象权限、§561红色、真实供应商／正式Runner及完整E4/F仍未完成 → 六相关文件status／diff和精确暂存提交`【feat】支持冒烟目录与历史的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
+
+下一步全新f570从该提交归档，以三十六组件继续原完整main，依据下一实际失败推进。goal active，整体仍粗估 **4–8周有效开发／验收**，外部条件等待另计，不将本子步计为全系统完成。

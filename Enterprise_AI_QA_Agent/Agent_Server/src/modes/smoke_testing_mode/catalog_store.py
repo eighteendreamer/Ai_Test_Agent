@@ -7,6 +7,7 @@ from typing import Any
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.storage_utils import make_json_safe
 from src.modes.smoke_testing_mode.contracts import (
     RegressionCandidateCase,
@@ -31,7 +32,33 @@ class SmokeCatalogStore:
         self.binding_table = "agent_smoke_project_scope_bindings"
 
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "smoke_catalog",
+            (
+                PostgresSchemaRelation(self.plan_table, (
+                    "plan_id", "project_scope", "target_url", "title", "status", "current_version",
+                    "approved_version", "selected_case_count", "total_case_count", "last_run_status",
+                    "last_run_at", "plan_uri", "approved_plan_uri", "run_result_uri", "report_uri",
+                    "created_by_session_id", "metadata", "created_at", "updated_at",
+                ), conflict_keys=(("plan_id",),)),
+                PostgresSchemaRelation(self.version_table, (
+                    "id", "plan_id", "version", "revision_reason", "user_revision", "plan_uri",
+                    "plan_md_uri", "case_count", "selected_case_count", "risk_summary", "created_at",
+                ), unique_keys=(("id",), ("plan_id", "version"))),
+                PostgresSchemaRelation(self.run_table, (
+                    "run_id", "plan_id", "plan_version", "project_scope", "status", "verdict",
+                    "total_cases", "passed_cases", "failed_cases", "blocked_cases", "started_at",
+                    "completed_at", "run_result_uri", "report_uri", "evidence_manifest_uri", "metadata",
+                ), conflict_keys=(("run_id",),)),
+                PostgresSchemaRelation(self.regression_table, (
+                    "case_id", "source_plan_id", "source_run_id", "project_scope", "case_type", "title",
+                    "case_uri", "stability_score", "status", "run_count", "pass_count", "fail_count",
+                    "flaky_count", "blocked_count", "last_status", "last_passed_at", "updated_at",
+                ), conflict_keys=(("case_id",),)),
+                PostgresSchemaRelation(self.binding_table, ("project_scope", "project_id", "created_at"),
+                    unique_keys=(("project_scope",),)),
+            ), self._initialize_sync,
+        )
 
     async def save_plan(self, plan: SmokeExecutionPlan) -> None:
         await asyncio.to_thread(self._save_plan_sync, plan)

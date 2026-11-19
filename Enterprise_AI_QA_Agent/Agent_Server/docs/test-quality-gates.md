@@ -1057,3 +1057,9 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §568以`case_consumption`接原PostgresCaseConsumption唯一initialize，原四列／run_item_id及closure_job_id唯一键沿共享只读核验；原create闭包、read／prepare／candidate／save和action_finished规则保持。`tests/test_case_consumption_schema_lifecycle.py`读取真实p0-startup-order-consumption-phase/passed关闭记录和八原Job，沿真实Job store／原admission reader和受限LOGIN验证完整关闭hash／三普通Job引用及四关系物理事实保持、原save／重复拒绝／无新记录不写／调用方回滚，缺表／四列／两键只读拒绝。只有run_item外键父表是最小metadata fixture，不执行run claim或重新计算候选，不把该专项当实际消费关闭／正式运行验收。
 
 沿PG／Redis门运行`python -u -m pytest tests/test_case_consumption_schema_lifecycle.py -q -rs --tb=short`，扩大原内部／外部消费者、原图／API／审批／unknown／事务回滚、效果关系与共享schema／权限／lifespan，显式全部live门和独立必填证据根；必要完整生产应用消费另验，未运行的分支和§561旧无协议红色／完整受限main／部署Worker及全部外部出口仍保留。
+
+§569以`smoke_catalog`接原SmokeCatalogStore唯一initialize，五表原列／主键、版本业务唯一键及原ON CONFLICT即时键沿共享只读核验，原DDL和其它业务方法保持。`tests/test_smoke_catalog_schema_lifecycle.py`复用原确定性规划器和原store在真实随机PG库准备两版／审批记录、三种历史状态及回归候选／绑定，核物理事实与完整metadata保持、同时间分页、版本并发冲突／插入碰撞事务回滚、原候选计数和项目归属／解绑；缺五表、代表列／主键／版本业务键、延迟冲突键只读拒绝。最小project仅为外键父表；URI明确为未上传的fixture标识，未执行case或目标HTTP，不冒称真实Runner／RustFS验收。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_smoke_catalog_schema_lifecycle.py -q -rs --tb=short`，扩大原实时版本／审批制品与并发、历史API／显式不可变导入、计划执行准入／项目隔离／模式Skills、共享schema／权限／lifespan消费者；保留原内存替身／真实PG证据区别，完整精确制品受限main及其它schema／部署Worker继续逐项验收，不以历史目录核验替代正式用例运行全链路。
+
+上述扩大组包含真实MySQL连接池生命周期参数，须显式开启`RUN_LIVE_MYSQL_TESTS=1`；不因冒烟目录本身只用PG而遗漏该必跑消费者。缺门导致skip时保留原结果，以新证据目录补齐复验。
