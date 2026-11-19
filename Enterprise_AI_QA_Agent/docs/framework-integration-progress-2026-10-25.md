@@ -24006,3 +24006,31 @@ PG／Redis门、DB2／bigdata-major，命令`python -u -m pytest tests/test_smok
 映射：v4 F／§14.3 → §569原冒烟目录DDL权限拒绝 → SmokeCatalogStore唯一initialize、三十六组件配置、env／质量门与新真实LOGIN专项 → **main1红；23目标红→23绿；首跨层75绿1skip→76绿0skip** → 原目录最小结构及上述原消费者已验，完整新制品受限main／部署Worker／其它schema／MySQL及对象权限、§561红色、真实供应商／正式Runner及完整E4/F仍未完成 → 六相关文件status／diff和精确暂存提交`【feat】支持冒烟目录与历史的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据、不push／PR。
 
 下一步全新f570从该提交归档，以三十六组件继续原完整main，依据下一实际失败推进。goal active，整体仍粗估 **4–8周有效开发／验收**，外部条件等待另计，不将本子步计为全系统完成。
+
+## 570. v4 F／§14.3：原录制会话与不可变事件的预初始化运行（2026-11-19，未提交草稿）
+
+§569实际提交`4bf7eb126880a4e28e8587338d4480b1502acc6e`。新f570从该精确HEAD归档，archive SHA `4cb7ee12fded044b4a70f2ed03fea2d30321f501a4897a8fe67f01464fb3cb17`，沿原SDK完整main／维护准备／随机DML LOGIN、CLI／PG／MySQL／Redis／RustFS门，DB2／本地RustFS／bigdata-major。命令`python -u -m pytest .codex-logs/f570_main_probe.py -q -rs --tb=short --basetemp=.codex-logs/f570-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f570-main.xml`，完整双流同名log，实际 **1 failed／74.64秒**，0skip。三十六组件越过，main:1012→PostgresRecordingStore.initialize→_initialize_sync创建ui_recording被public schema权限拒绝；原role-main-outcome／完整stderr／JUnit保留，不将失败重跑换绿。
+
+先读原recording_store全部方法／schema、录制状态机／不可变事件／终态保护、原store实时PG与边界／finish协议测试；找到历史真实`p0-recording-draft-route-http-verified/pg-session.json`（completed／cdp-attach／step_count8、SHA35156e2142e56a5e200a20f84adaf609e9b0fe73390f42463b0d1a3956748e28）及pg-events.json（八事件、SHA1d2d5100e23abd65de1dba8e5ed9136678d3c4950601b2a65abd3fc03559060d）。参考位置→问题→采用：共享postgres_schema_lifecycle与原SessionStore初始化→原录制域仍需要维护DDL／ALTER→只接原唯一initialize声明两表原列／唯一键／即时冲突键，原建表／ALTER及其它业务方法保持。历史样本只用于保存／读回，不请求旧URL／截图、不重置原终态，也不把本轮存储专项冒称实际新浏览器采集；先红后绿，再原消费者，配置／质量门同步。
+
+新`tests/test_recording_schema_lifecycle.py`原样绑定插入历史终态与完整原payload，另建自有fixture验证并发批幂等、终态不重开、原namespace／host／allocation作用域恢复、discard与定点业务delete，缺两表／原代表列（含旧ALTER负责的launch_expires_at）／两主键／事件业务键及两延迟冲突键只读拒绝。新19项命令`python -u -m pytest tests/test_recording_schema_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f570-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f570-red.xml`，PG／Redis门、DB2／bigdata-major、双流同名log，实际 **19 failed／50.25秒**，0error／0skip；逐JUnit核18原DDL权限拒绝＋1Literal拒绝，非fixture装配失败，无deselect。
+
+确认红测后只接原initialize至共享核验，两表23列、原冲突键／主键声明，配置三十七组件、env／质量门同步。代码审阅同时将新测试中的await生成式改为显式await列表后all核对，保留相同三记录／全部状态断言，避免异步生成器误传all；原业务源码不涉及该测试写法。新f570-target尚在运行，未提前计通过。过期仅对三条自有新fixture显式注入，不修改历史终态或原租约／超时，不称自然失租首因。
+
+原CDP边界／finish测试源码已核：只打开本轮新临时HTML和loopback调试端口，无外部目标。缓存检查确认Chromium文件存在，但独立sync Playwright探针退出出现pending Task／TargetClosedError诊断（exit0），保留工具双流事实，不把缓存存在当CDP验证通过；后续原实际CDP场景另验，不忽略该诊断或擅自下载／升级。
+
+新f570-target同目标命令／独立log／JUnit及basetemp，实际 **19 passed／45.71秒**，failure／error／skip0，无deselect／warning、exit0。原建表／ALTER与initialize以外全部业务方法AST核对保持，两表23列逐原DDL一致；compileall／pip check／diff检查通过，ruff／mypy未安装／运行。结构／权限最小契约不表示全部类型／默认值／部署权限已验。
+
+已启动独立f570-consumers十五文件：新专项、recording_store／schema／boundary_protocol／finish_protocol／capture_policy／routes、recorder_session_service／shutdown_order、recording_approval_service／case_draft_route、共享schema／日志／权限／lifespan。显式原PG／MySQL／Redis／RustFS／CASE_PLANNING／RECORDING_PG／CDP_RECORDING全部门，DB2／本地RustFS／bigdata-major；boundary PG／boundary CDP／finish CDP／capture均独立f570-consumer-evidence绝对目录。原三种终态实际PG并发与两个实际Chromium临时本地HTML场景必跑，原存储／浏览器／图谱／草稿路由中的替身范围各按原测试保留，不提前计通过。未新增供应商调用、浏览器下载或外部目标测试。
+
+### 录制原消费者、实际PG／本地CDP终态与读回
+
+环境`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_MYSQL_TESTS=1 RUN_LIVE_REDIS_TESTS=1 RUN_LIVE_RUSTFS_TESTS=1 RUN_LIVE_CASE_PLANNING_TESTS=1 RUN_LIVE_RECORDING_PG=1 RUN_LIVE_CDP_RECORDING=1 DATABASE__REDIS_URL=redis://127.0.0.1:6379/2 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 QA_LIVE_RUSTFS_ENDPOINT=127.0.0.1:9000 STORAGE__RUSTFS_ENDPOINT=127.0.0.1:9000 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=bigdata-major`，四原RECORDING_*_EVIDENCE目录如前节。命令`python -u -m pytest tests/test_recording_schema_lifecycle.py tests/test_recording_store.py tests/test_recording_schema.py tests/test_recording_boundary_protocol.py tests/test_recording_finish_protocol.py tests/test_recording_capture_policy.py tests/test_recording_routes.py tests/test_recorder_session_service.py tests/test_recorder_shutdown_order.py tests/test_recording_approval_service.py tests/test_recording_case_draft_route.py tests/test_postgres_schema_lifecycle.py tests/test_postgres_schema_logging.py tests/test_framework_runtime_database_privileges.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f570-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f570-consumers.xml`，双流同名log，实际 **155 passed／128.06秒，0skip，1 warning**，failure／error0，无deselect、exit0。warning为固定安装版starlette/testclient.py:53使用anyio.abc.BlockingPortal别名的DeprecationWarning，完整保留，未屏蔽或升级依赖。
+
+原实时PG计数／批幂等、三种终态行锁真实阻塞观察、八并发写入、终态重投与新增事件409／缺会话404、前后完整记录／事件保持均通过。原两个实际Chromium CDP测试只打开各自新HTML：暂停／继续保留两次真实输入，立即finish保留最后输入，原receipt pending／frames_unconfirmed均0。它们是本轮实际本地CDP证据，与前述仅缓存探针的pending Task／TargetClosedError退出诊断分开，不宣称已确定该独立探针首因。采集策略实际MySQL／PG固定快照／脚本跨会话隔离、关闭／失败／审批／草稿HTTP路由和共享权限／lifespan通过；其中浏览器／图谱／草稿路由替身范围保持，不能替代全套录制→正式版本／正式Runner或真实供应商验收。本组启动前可用内存约1.18GiB，不关闭用户应用／放宽原时限。
+
+实际`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f570-readback.py')"`exit0，核main／19红绿／155跨层JUnit、十五文件／十二必跑节点及十四缺结构参数、三PG锁与终态JSON、两CDP事件／回执、live采集配置读回，原25方法／DDL／ALTER AST保持、两表23列一致、三十七组件可配置、测试角色前缀残留0；根锁c7b7b958…／v3草稿8a43e941…保持，§561旧无协议新增HTTP1仍未修。compileall／pip check／diff通过，ruff／mypy未安装／运行；私有证据不提交。
+
+映射：v4 F／§14.3 → §570原录制DDL权限失败 → 原唯一initialize／三十七组件／env／质量门／真实受限LOGIN与历史样本专项 → **main1红；19目标红→19绿；155消费者绿，0skip／1原依赖warning** → 原录制两表最小契约及上述存储／API／实际本地CDP已验；完整精确新制品受限main／部署Worker、replay／scene等其它schema、MySQL／对象权限、§561红色、真实供应商／正式Runner及全部E4/F未完成 → 六相关文件精确暂存提交`【feat】支持录制会话与事件的预初始化运行`，实际ID以Git／交付为准，不含原v3／私有证据，不push／PR。
+
+下一步全新f571从该提交归档，三十七组件继续原完整main，查明下一实际阻点。goal active，总体仍粗估 **4–8周有效开发／验收**，外部等待另计，未将本子步当整体完成。

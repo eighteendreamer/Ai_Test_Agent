@@ -1063,3 +1063,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 沿PG／Redis门运行`python -u -m pytest tests/test_smoke_catalog_schema_lifecycle.py -q -rs --tb=short`，扩大原实时版本／审批制品与并发、历史API／显式不可变导入、计划执行准入／项目隔离／模式Skills、共享schema／权限／lifespan消费者；保留原内存替身／真实PG证据区别，完整精确制品受限main及其它schema／部署Worker继续逐项验收，不以历史目录核验替代正式用例运行全链路。
 
 上述扩大组包含真实MySQL连接池生命周期参数，须显式开启`RUN_LIVE_MYSQL_TESTS=1`；不因冒烟目录本身只用PG而遗漏该必跑消费者。缺门导致skip时保留原结果，以新证据目录补齐复验。
+
+§570以`recordings`接原PostgresRecordingStore唯一initialize，原会话16列／id即时键与事件7列／id唯一键、(recording_id,seq)即时键沿共享只读核验，原CREATE／ALTER和其它业务方法保持。`tests/test_recording_schema_lifecycle.py`原样导入真实八事件和completed快照，核物理事实／原payload／终态拒写不变；另建fixture验证并发批幂等、完成后不重开、原作用域内unbound启动恢复、discard保留流水及原业务delete仅影响指定fixture。过期是对三条自有新记录的显式故障注入，不称自然失租首因已验；不请求历史URL／截图，不执行浏览器录制。
+
+沿原PG／Redis门运行`python -u -m pytest tests/test_recording_schema_lifecycle.py -q -rs --tb=short`，扩大原store实时PG／边界并发／API、finish／capture／shutdown／状态与共享schema／权限消费者时显式开启各原live门并保留独立证据目录；实际CDP、本地服务、内存替身和真实供应商分别报告。结构核验不替代录制→正式评审／启用／冻结运行或完整制品／部署验收。

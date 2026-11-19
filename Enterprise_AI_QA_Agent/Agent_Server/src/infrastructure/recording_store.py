@@ -19,6 +19,7 @@ from uuid import uuid4
 
 from src.core.config import Settings
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.schemas.recording import (
     RecordingEventAck,
@@ -47,7 +48,19 @@ class PostgresRecordingStore:
     # async facade（对齐 PostgresSessionStore / PostgresToolJobStore 惯例）
     # ------------------------------------------------------------------
     async def initialize(self) -> None:
-        await asyncio.to_thread(self._initialize_sync)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "recordings",
+            (
+                PostgresSchemaRelation(self._session_table, (
+                    "id", "project_id", "name", "entry_url", "driver_kind", "status", "session_id",
+                    "approval_id", "step_count", "created_at", "updated_at", "started_at", "ended_at",
+                    "launch_expires_at", "finalize_metrics", "metadata",
+                ), conflict_keys=(("id",),)),
+                PostgresSchemaRelation(self._event_table, (
+                    "id", "recording_id", "seq", "type", "timestamp", "payload", "screenshot_ref",
+                ), unique_keys=(("id",),), conflict_keys=(("recording_id", "seq"),)),
+            ), self._initialize_sync,
+        )
 
     async def create_session(self, session: RecordingSession) -> RecordingSession:
         return await asyncio.to_thread(self._create_session_sync, session)
