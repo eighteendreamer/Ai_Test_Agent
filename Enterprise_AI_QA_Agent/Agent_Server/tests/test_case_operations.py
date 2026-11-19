@@ -4,11 +4,13 @@ from contextlib import asynccontextmanager
 from copy import deepcopy
 import json
 import os
+from dataclasses import replace
 
 import pytest
 
 import test_case_stateful_recovery_research as research
 from test_agent_case_execution import regression_business_http
+from test_legacy_case_environment_claim import claim_after_lock_expiry
 from src.application.runtime.case_action_binding import ARGUMENT, action_input_schema, _digest
 from src.application.runtime.case_operation import RECEIPT_KEY
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -358,3 +360,72 @@ async def test_actual_opaque_Unicode_operation_key_recovers_without_normalizatio
         assert alias.output[RECEIPT_KEY]['scope']['operation_key']==arguments[ARGUMENT]['operation_key']
         assert (await jobs.get_job(alias.job_id)).input_payload==origin.input_payload
         await save_operation(tmp_path,'opaque-Unicode-key',values,business,opaque_key_value_preserved=True)
+
+
+@pytest.mark.asyncio
+@LIVE
+@pytest.mark.parametrize('decision',['replayed','input_conflict','outcome_unknown'])
+async def test_actual_operation_origin_lock_expiry_cannot_write_alias(tmp_path,regression_business_http,decision):
+    business=regression_business_http
+    async with operation_runtime(tmp_path,business) as (values,runtime,tool,execution,arguments):
+        jobs=values[0][1]
+        request=ModelToolCall(id='lock-origin',name=tool.key,arguments=deepcopy(arguments))
+        origin=await jobs.create_job(tool=tool,call_id=request.id,session_id=execution.session_id,
+            turn_id=execution.turn_id,trace_id=execution.trace_id,input_payload=request.arguments,
+            metadata=execution.bind_call(request).job_metadata())
+        if decision=='outcome_unknown':
+            origin=await jobs.claim_execution(origin.id,context_bundle=execution.context_bundle)
+        else:
+            result=await runtime.execute(tool,request,replace(execution,tool_job_id=origin.id))
+            origin=await jobs.get_job(result.job_id)
+        if decision=='input_conflict':
+            arguments['task']['request_body']['count']=1
+        alias_request=ModelToolCall(id='lock-alias',name=tool.key,arguments=deepcopy(arguments))
+        alias=await jobs.create_job(tool=tool,call_id=alias_request.id,session_id=execution.session_id,
+            turn_id=execution.turn_id,trace_id=execution.trace_id,input_payload=alias_request.arguments,
+            metadata=execution.bind_call(alias_request).job_metadata())
+        runs=jobs._case_action_admission._runs
+        entry=await runs.get_item(execution.context_bundle['run_item_id'])
+        before=deepcopy(business[0][1])
+        table=jobs._store._settings.database.postgres_tool_job_table
+        outcome,expiry=await claim_after_lock_expiry(settings=jobs._store._settings,runs=runs,entry=entry,
+            lock_sql=f"SELECT id FROM {table} WHERE id=%s FOR UPDATE",lock_parameters=(origin.id,),
+            waiting_query=f"%{table}%FOR UPDATE%",
+            execute=lambda:runtime.execute(tool,alias_request,replace(execution,tool_job_id=alias.id)),
+            unchanged=lambda:business[0][1]==before)
+        saved=await jobs.get_job(alias.id)
+        await save_operation(tmp_path,'origin-lock-expiry-'+decision,values,business,
+            original_alias=alias.model_dump(mode='json'),actual_alias=saved.model_dump(mode='json'),
+            actual_PG_wait=True,lease_expiry=expiry.isoformat(),outcome_type=type(outcome).__name__)
+        assert isinstance(outcome,research.CaseActionClaimUnavailable)
+        assert saved==alias and await jobs.get_job(origin.id)==origin and business[0][1]==before
+
+
+@pytest.mark.asyncio
+@LIVE
+async def test_actual_operation_registration_lock_expiry_rolls_back_claim(tmp_path,regression_business_http):
+    business=regression_business_http
+    async with operation_runtime(tmp_path,business) as (values,runtime,tool,execution,arguments):
+        jobs=values[0][1]
+        request=ModelToolCall(id='registration-lock',name=tool.key,arguments=deepcopy(arguments))
+        job=await jobs.create_job(tool=tool,call_id=request.id,session_id=execution.session_id,
+            turn_id=execution.turn_id,trace_id=execution.trace_id,input_payload=request.arguments,
+            metadata=execution.bind_call(request).job_metadata())
+        admission=jobs._case_action_admission
+        entry=await admission._runs.get_item(execution.context_bundle['run_item_id'])
+        before=deepcopy(business[0][1])
+        table=admission.operations.table
+        outcome,expiry=await claim_after_lock_expiry(settings=jobs._store._settings,runs=admission._runs,entry=entry,
+            lock_sql=f"LOCK TABLE {table} IN SHARE MODE",lock_parameters=(),
+            waiting_query=f"%INSERT INTO {table}%",
+            execute=lambda:runtime.execute(tool,request,replace(execution,tool_job_id=job.id)),
+            unchanged=lambda:business[0][1]==before)
+        saved=await jobs.get_job(job.id)
+        await save_operation(tmp_path,'registration-lock-expiry',values,business,
+            original_job=job.model_dump(mode='json'),actual_job=saved.model_dump(mode='json'),
+            actual_PG_wait=True,lease_expiry=expiry.isoformat(),outcome_type=type(outcome).__name__)
+        with postgres_connect(jobs._store._settings) as conn,conn.cursor() as cur:
+            cur.execute(f'SELECT count(*) AS count FROM {table}')
+            assert cur.fetchone()['count']==0
+        assert isinstance(outcome,research.CaseActionClaimUnavailable)
+        assert saved==job and business[0][1]==before

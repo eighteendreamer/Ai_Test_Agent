@@ -116,6 +116,31 @@ class PostgresCaseActionAdmission:
             job.metadata["attempt_id"], job.session_id, job.turn_id, environment_digest(context.execution_json())):
             raise ValueError("动作确认与原Agent检查点身份或完整上下文不同")
 
+    def _recheck_live_authority(self, cur, item, owner):
+        """Re-read the database clock after every potentially blocking read/write.
+
+        The initial RunItem check protects the normal fast path.  PostgreSQL
+        row/unique-key waits can outlive that lease, so the final mutation must
+        use the same locked item and a fresh clock.  A framework owner is
+        rechecked through its existing owner fence as well; this keeps legacy
+        and controlled execution on one admission boundary.
+        """
+        if owner is not None:
+            from src.runtime.postgres_runtime_owner import assert_runtime_owner
+
+            assert_runtime_owner(cur, self._settings, owner)
+        cur.execute("SELECT clock_timestamp() AS now")
+        now = cur.fetchone()["now"]
+        try:
+            self._runs._validate_lease(item, item.lease_token, now, {"running"})
+        except ValueError:
+            logger.warning("case_action_live_lease_rejected", extra={"run_id": item.run_id,
+                "run_item_id": item.id, "authority_observed_at": now.isoformat(),
+                "case_lease_expires_at": item.lease_expires_at.isoformat() if item.lease_expires_at else None,
+                "case_item_status": item.status, "automatic_replay": False})
+            raise
+        return now
+
     def _claim(self, job_id, bundle):
         context = fixed_case_context(bundle)
         if context is None or not case_claim_required(bundle):
@@ -200,23 +225,9 @@ class PostgresCaseActionAdmission:
             # After-phase is not proof of cleanup. Preserve it until effect ownership is implemented.
             decision = ("after_not_restricted" if binding is not None and binding.phase == "after" else
                 "explicit_invalid" if restricted else "no_explicit_invalid" if reviews is not None else "no_fixed_environment")
-            receipt_key = RECEIPT_KEY if modern else ENVIRONMENT_RECEIPT_KEY
-            if modern:
-                receipt = {"version":ADMISSION_PROTOCOL, "decision":decision, "tool_job_id":job.id,
-                    "binding":binding.model_dump(mode="json"), "lease_attempt_id":attempt.id,
-                    "checked_at":now.isoformat(), "reviews":[r.model_dump(mode="json") for r in reviews or []],
-                    "restricted_review_ids":[r.id for r in restricted],
-                    "after_phase_is_cleanup_evidence":False}
-                receipt["sha256"] = environment_digest(receipt)
-            else:
-                # No upstream counterpart (checked: original RunItem environment
-                # receipt, Agent checkpoint, action admission): retain the old
-                # protocols and root scope. An unbound call has no proven after
-                # phase, so it cannot receive that exemption by inference.
-                receipt = environment_restriction_receipt(run, item, restricted, now,
-                    "action_claim", current_reviews=reviews)
             identity = operation_identity(job,binding) if context.operation_protocol == OPERATION_PROTOCOL else None
             operation = None
+            alias = None
             verification = None
             verification_origin = None
             if identity is not None:
@@ -254,20 +265,38 @@ class PostgresCaseActionAdmission:
                     self._check_prior_receipt(origin,bind_case_action(bundle=bundle,
                         arguments=origin.input_payload,session_id=origin.session_id,turn_id=origin.turn_id))
                     if original != identity:
-                        return self._operation_alias(cur,job,receipt,identity,origin,"input_conflict")
-                    if origin.status.value in {"running","resume_requested"} and origin.metadata.get("tool_output_observation"):
+                        alias = (origin, "input_conflict")
+                    elif origin.status.value in {"running","resume_requested"} and origin.metadata.get("tool_output_observation"):
                         return CaseOperationRecoveryRequired(origin.id)
-                    if origin.status.value not in {"completed","partial","failed","denied","cancelled"}:
-                        return self._operation_alias(cur,job,receipt,identity,origin,"outcome_unknown")
-                    return self._operation_alias(cur,job,receipt,identity,origin,"replayed")
-            consumption, consumption_error = (None, None) if decision == "explicit_invalid" else self.consumption.prepare(
+                    else:
+                        alias = (origin, "replayed" if origin.status.value in {
+                            "completed","partial","failed","denied","cancelled"} else "outcome_unknown")
+            consumption, consumption_error = (None, None) if alias is not None or decision == "explicit_invalid" else self.consumption.prepare(
                 cur, context=context, job=job, binding=binding, detail=detail, now=now)
+            now = self._recheck_live_authority(cur, item, owner)
+            receipt_key = RECEIPT_KEY if modern else ENVIRONMENT_RECEIPT_KEY
+            if modern:
+                receipt = {"version":ADMISSION_PROTOCOL, "decision":decision, "tool_job_id":job.id,
+                    "binding":binding.model_dump(mode="json"), "lease_attempt_id":attempt.id,
+                    "checked_at":now.isoformat(), "reviews":[r.model_dump(mode="json") for r in reviews or []],
+                    "restricted_review_ids":[r.id for r in restricted],
+                    "after_phase_is_cleanup_evidence":False}
+                receipt["sha256"] = environment_digest(receipt)
+            else:
+                # No upstream counterpart (checked: original RunItem environment
+                # receipt, Agent checkpoint, action admission): retain the old
+                # protocols and root scope. An unbound call has no proven after
+                # phase, so it cannot receive that exemption by inference.
+                receipt = environment_restriction_receipt(run, item, restricted, now,
+                    "action_claim", current_reviews=reviews)
             if consumption_error or consumption is not None:
                 receipt = {**receipt, "decision":consumption_error or decision,
                     "consumption":consumption['proof'] if consumption else {"error":consumption_error, "run_item_completed":False}}
                 receipt["sha256"] = environment_digest({k:v for k,v in receipt.items() if k != "sha256"})
                 decision = receipt['decision']
-            if decision == "explicit_invalid" or consumption_error:
+            if alias is not None:
+                saved = self._operation_alias(cur, job, receipt, identity, *alias)
+            elif decision == "explicit_invalid" or consumption_error:
                 output = {"status":"denied", "error":consumption_error or "case_action_explicit_invalid", receipt_key:receipt,
                     "summary":("消费阶段证据未满足；本次动作未发送："+consumption_error if consumption_error else
                         "固定目标已明确确认此精确用例版本失效；本次待执行动作未发送"), "action_sent":False}
@@ -298,6 +327,9 @@ class PostgresCaseActionAdmission:
                     if saved is None:
                         raise ValueError("消费结束与原清理领取未同时确认")
                     self.consumption.save(cur, consumption)
+            # Registration, CAS, closure and activity writes may themselves
+            # wait. Reject before commit and roll back this entire transaction.
+            self._recheck_live_authority(cur, item, owner)
             logger.info("case_action_admission_prepared", extra={"tool_job_id":job.id, "project_id":run.project_id,
                 "run_item_id":item.id, "item_key":binding.item_key if binding is not None else None,
                 "item_phase":binding.phase if binding is not None else None,

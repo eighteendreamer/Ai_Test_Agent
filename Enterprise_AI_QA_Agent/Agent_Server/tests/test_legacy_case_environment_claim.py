@@ -3,6 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import replace
+import json
 from types import SimpleNamespace
 from threading import Event
 from uuid import uuid4
@@ -14,6 +15,7 @@ from src.application.runtime.tool_runtime_service import ToolExecutionContext, T
 from src.application.test_runs.plan_run_service import CasePlanRunService
 from src.application.test_runs.agent_case_assessment import AgentCaseAssessmentService
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.core.log_format import ContextFormatter
 from src.registry.tools import ToolRegistry
 from src.runtime.postgres_business_environment_store import environment_digest
 from src.runtime.postgres_business_planning import PostgresBusinessPlanning
@@ -233,3 +235,73 @@ def test_claim_selection_preserves_unmanaged_and_no_environment_contract():
     assert not case_claim_required({"case_execution":{"business_environment":{}}})
     assert case_claim_required({"case_execution_managed":True,"case_execution":{"business_environment":{}}})
     assert case_claim_required({"case_execution":{"action_admission_protocol":"case-action-admission-v1"}})
+
+
+async def claim_after_lock_expiry(*, settings, runs, entry, lock_sql, lock_parameters, waiting_query,
+        execute, unchanged, expire=None):
+    with postgres_connect(settings) as conn,conn.cursor() as cur:
+        cur.execute("SELECT clock_timestamp()+INTERVAL '3 seconds' AS deadline")
+        expiry=cur.fetchone()["deadline"]
+        if expire is None:
+            runs._write_item(cur,entry.model_copy(update={"lease_expires_at":expiry}))
+        else:
+            expire(cur,expiry)
+    # The real claim must actually wait on this owned row until the DB clock
+    # proves expiry. Neither the claim implementation nor its clock is mocked.
+    with postgres_connect(settings) as blocking,blocking.cursor() as lock:
+        lock.execute(lock_sql,lock_parameters)
+        lock.execute("SELECT pg_backend_pid() AS pid")
+        blocking_pid=lock.fetchone()["pid"]
+        claiming=asyncio.create_task(execute())
+        try:
+            blocked=False
+            for _ in range(100):
+                with postgres_connect(settings) as probe,probe.cursor() as cur:
+                    cur.execute("SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' "
+                        "AND query LIKE %s AND %s=ANY(pg_blocking_pids(pid))) AS blocked",
+                        (waiting_query,blocking_pid))
+                    blocked=cur.fetchone()["blocked"]
+                if blocked:
+                    break
+                assert not claiming.done(),"Claim did not wait for the original Job"
+                await asyncio.sleep(.02)
+            assert blocked and not claiming.done() and unchanged()
+            for _ in range(150):
+                with postgres_connect(settings) as probe,probe.cursor() as cur:
+                    cur.execute("SELECT clock_timestamp()>=%s AS expired",(expiry,))
+                    expired=cur.fetchone()["expired"]
+                if expired:
+                    break
+                await asyncio.sleep(.025)
+            assert expired and not claiming.done()
+        finally:
+            blocking.rollback()
+            outcome=await asyncio.gather(claiming,return_exceptions=True)
+    return outcome[0],expiry
+
+
+@pytest.mark.asyncio
+@LIVE
+@pytest.mark.parametrize("invalid",[False,True])
+async def test_legacy_claim_waiting_for_original_job_lock_rechecks_live_item_lease(tmp_path,retention_http,invalid,caplog):
+    async with legacy_actions(tmp_path,retention_http) as p:
+        if invalid:
+            await review(p)
+        before=calls(p)
+        table=p.f.env.settings.database.postgres_tool_job_table
+        outcome,expiry=await claim_after_lock_expiry(settings=p.f.env.settings,runs=p.f.runs,entry=p.entry,
+            lock_sql=f"SELECT id FROM {table} WHERE id=%s FOR UPDATE",lock_parameters=(p.job.id,),
+            waiting_query=f"%{table}%FOR UPDATE%",execute=lambda:p.runtime.execute(p.tool,p.request,p.execution),
+            unchanged=lambda:calls(p)==before)
+        saved=await p.f.jobs.get_job(p.job.id)
+        save_decision_evidence(p.f,"legacy-job-lock-expiry-"+str(invalid),invalid=invalid,
+            actual_job=saved.model_dump(mode="json"),original_job=p.job.model_dump(mode="json"),
+            actual_HTTP_before=before,actual_HTTP_after=calls(p),actual_PG_wait=True,
+            lease_expiry=expiry.isoformat(),outcome_type=type(outcome).__name__)
+        assert isinstance(outcome,CaseActionClaimUnavailable)
+        assert saved==p.job and calls(p)==before
+        rejected=[r for r in caplog.records if r.message=="case_action_live_lease_rejected"]
+        assert len(rejected)==1
+        diagnostics=json.loads(ContextFormatter("%(message)s").format(rejected[0]).split(" diagnostics=",1)[1])
+        assert diagnostics["case_lease_expires_at"]==expiry.isoformat()
+        assert diagnostics["case_item_status"]=="running" and diagnostics["automatic_replay"] is False

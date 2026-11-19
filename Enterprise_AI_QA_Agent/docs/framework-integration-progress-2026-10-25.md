@@ -24246,3 +24246,45 @@ f578-target-final实际 **1 failed／9 passed／136.43秒，0error／skip**；�
 最终领域54绿、共享178绿1skip、操作66绿，来自同一冻结六生产文件／五测试文件共11份哈希；不与早期目标组重复相加冒充更多不同验收项。`python .codex-logs/f578-final-readback.py`exit0核十二份原红绿JUnit、真实生产服务审批before／after原件、HTTP均[2,2]／新增0、Job denied且started_at=None／旧plan保持／未补协议、缺服务pending未确认、原receipt SHA及原v3／根锁。`f578-cleanup-readback.py`exit0核本轮replanning三fixture记录的18张自有表均不存在；这是精确记录范围，不声称没有其它历史残留或全局零资源。原PG／MySQL／RustFS及自有进程沿原fixture finally清理，未执行共享Redis清空／counter重置／其它应用关闭；只读后查未新启停服务。
 
 compileall／pip check／diff check通过；ruff／mypy实际缺失，未运行。新两测试被原忽略规则隐藏，提交前按精确路径force add，原research属于前轮磁盘草稿，本轮审阅、保留真实首红后纳入；原v3和所有.codex-logs私有证据不提交。映射：v4 P0／§12.2、F／§14.1 → §561／§577真实旧动作红、§578统一领取与两运行时原件 → 六生产文件、五测试文件和质量门／本记录 → **54绿＋178绿1skip＋66绿，原失败全部保留** → 当前本地旧固定环境审批新增HTTP缺口已修复并验证，真实供应商skip、全部旧Worker更新／排空、独立部署制品非空恢复／跨主机、对象权限、其它MySQL历史迁移／自然失租首因及其它全部E4/F出口仍待 → 十三相关文件精确提交`【fix】统一固定环境旧动作的原子领取核验`，实际ID以Git／后续追加为准，不push／PR。goal active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；不能把这个P0子步称全系统完成。
+
+## 579. v4 P0／§8.1、§12.2、F／§14.1：动作领取等待后的实时权限与原事务回滚（2026-11-19，未提交）
+
+§578实际提交`1cd3e39a0`。续接时核Git仅本节未完成红测、原v3草稿和私有证据；重读原规则、v4、§52／53及§577–578，原历史不重写。实际仍只有Memgraph／bigdata-major运行，未启停服务；用户要求现有内存环境继续诊断，顺序回归，不关闭其它应用。参考位置→问题→采用：原PostgresCaseActionAdmission及RunStore._validate_lease→初次RunItem检查先于Job与原操作锁、锁等待可跨租约到期→保留原锁序和身份规则，所有写入决策汇到同一事务出口；原controlled_case_execution.require_case_deadline／assert_runtime_owner的等待后数据库时钟→初始权限不代表最终写入仍有效→公共写入前与全部写入后、提交前复核原RunItem／原framework owner。课程《Agent轨迹与协议鲁棒性》L4系统级失败／《Agent测试专项》幂等与状态比较→使用真实PG阻塞和原HTTP／原Job逐字段证据，不以抛异常单独证明没有副作用。
+
+### 有效初红、测试观测错误及扩展红
+
+原新增节点`tests/test_legacy_case_environment_claim.py::test_legacy_claim_waiting_for_original_job_lock_rechecks_live_item_lease`通过真实原Job FOR UPDATE锁等待、数据库clock_timestamp确认三秒租约已到期才释放。`python -u -m pytest <该节点> -q -rs --tb=short --basetemp=.codex-logs/f579-red -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f579-red.xml`，原五live门与领域五门／PLAN_RUN_CREATION、DB2／本地RustFS／bigdata-major，实际 **1 failed／30.90秒，0skip／error**；最后断言收到ToolExecutionRecord而非CaseActionClaimUnavailable，真实执行越过已到期RunItem。
+
+扩大旧路径允许／invalid和现代replayed／input_conflict／outcome_unknown三别名，首`f579-expanded-red`实际 **5 failed／55.24秒**，五处均停在测试观测blocked=False：测试错误用原参数值匹配pg_stat_activity.query，实际参数化SQL不含该值。此组保留，不算有效缺陷红；改为持锁连接pg_backend_pid＋pg_blocking_pids验证精确阻塞来源，不模拟生产锁或时钟。重新两节点`f579-lock-red`（旧路径2参数＋现代别名3参数）实际 **5 failed／56.03秒，0skip／error**，全部先证明真实阻塞与过期，再准确到最后未抛异常断言；旧允许Job completed并新增HTTP，旧invalid仍写denied，三别名分别completed／denied／denied。原件按新目录保留，不覆盖首红。
+
+再加`test_actual_operation_registration_lock_expiry_rolls_back_claim`，独立连接仅对本fixture自有case_ops表持SHARE锁，读取可继续、真实登记INSERT等待；使用同一PID阻塞与数据库过期证明。新`f579-registration-red`实际 **1 failed／14.79秒，0skip／error**，到最后索引计数1≠0，Job completed、ToolExecutionRecord、原登记未回滚，证明仅修Job读锁后时钟仍不覆盖写等待。
+
+### 根因修改及目标验证
+
+生产只改原PostgresCaseActionAdmission：逻辑操作分支先确定alias，保留可靠返回的只读恢复出口；发送／拒绝／别名写入共用等待后核验和收据生成，checked_at来自该实际数据库时钟并沿原SHA。新增同一类私有_recheck_live_authority复用原_validate_lease与assert_runtime_owner，结构化记录失活RunItem／时刻／截止／状态，不记录租约凭证。登记、Job CAS、消费关闭、活动记录后再次同连接核验，任何等待期间失租使原事务整体回滚；消费关闭与原CAS顺序、所有协议／冻结计划／checkpoint和已开始原结果恢复保持。没有新执行器／调度层／恢复分支／租约延长／fallback。
+
+新`f579-target`三节点（旧2、别名3、登记1），同原门与全新files／env／operations证据目录，完整`-q -rs --tb=short`、两warning-as-error与各独立basetemp／JUnit，实际 **6 passed／64.65秒，0skip／error／failure**。原件证明旧pending／HTTP零新增，三别名queued逐字段不变，登记Job queued且原索引0；不能把无新HTTP等同原业务测试通过。
+
+受控新增`test_controlled_operation_alias_rechecks_owner_after_original_job_wait`使用原正式PG plan／task／controlled_case_admission、原捕获owner与领域claim，原工具handler为拒绝进入的受控观察；只缩短本fixture owner.expires_at，RunItem仍活跃，真实原操作Job锁等待跨过owner到期后原Job／alias／RunItem保持、无模型HTTP或handler。既有官方受控图正例仍完整跑本地SDK响应／原双租约领取。新`f579-controlled`整文件实际 **2 passed／17.82秒，0skip／failure／error**，不能称真实供应商或正式领域Runner。
+
+当前冻结生产与三个测试文件，七文件领域最终组`f579-domain-final`已开始，不提前计绿；之后必须验证operation／verification／consumption／effect／replanning及framework bridge／authority／projection／Assessment／controlled消费者，记录当前源码证据和所有skip，再提交。全部完整目标与4–8周有效开发／验收粗估保持，外部等待另计。
+
+### 领域终态与生产日志消费方的真实红绿
+
+七文件完整命令`python -u -m pytest tests/test_business_environment_action_research.py tests/test_legacy_case_environment_claim.py tests/test_case_claim_controlled_runtime.py tests/test_business_environment_admission.py tests/test_case_action_binding.py tests/test_case_action_admission.py tests/test_business_environment_restrictions.py -q -rs --tb=short --basetemp=.codex-logs/f579-domain-final -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f579-domain-final.xml`，原五live门及领域五门／PLAN_RUN_CREATION=1、DB2／本地RustFS／bigdata-major、全新f579-domain-final-files／env，实际 **57 passed／673.25秒，0skip／failure／error／deselect／warning**。包括原§561审批红样本、旧合法／未知／已返回／完整case／现代动作等原断言；不与目标六绿重复累计覆盖。
+
+该组期间只读复核ContextFormatter发现新拒绝日志用了未在formatter允许清单的lease_expires_at／item_status。等完整57组终态后，才给原真实过期两参数测试补渲染日志断言；新`f579-logging-red`实际 **2 failed／57.31秒，0skip／error**，两项先完成Job不变／HTTP不新增断言，再准确KeyError缺case_lease_expires_at。生产只把这两个extra字段名改为既有case_lease_expires_at／case_item_status，不扩大formatter或暴露凭证。全新`f579-logging-green`同节点／同门／新files与env，实际 **2 passed／38.80秒，0skip／failure／error**；实际formatter保留截止、running状态与automatic_replay=False。
+
+如实区分源码：f579-source-sha256.json绑定领域57项时四文件；上述唯一后续生产变更是两个日志字段名，测试增加日志断言，f579-current-source-sha256.json绑定当前四文件。不能称先前57项来自当前完全相同字节；行为主体保持，最终新日志红绿已验证，接下来的operation／共享消费者从最终字节运行。一次私有读回误把根requirements.lock当Agent_Server文件而FileNotFoundError，改为../requirements.lock核原SHA通过；不算测试失败，也未改变锁文件。
+
+操作组完整命令`python -u -m pytest tests/test_case_operations.py tests/test_case_operation_verification.py tests/test_case_consumption_phase.py tests/test_case_effect_evidence.py tests/test_execution_replanning.py -q -rs --tb=short --basetemp=.codex-logs/f579-operations-final -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f579-operations-final.xml`，原五live门／PLAN_RUN_CREATION／EXECUTION_REPLANNING=1、DB2／本地RustFS／bigdata-major，QA_STATEFUL_RESEARCH_EVIDENCE_DIR／CONSUMPTION_PHASE_DIR／EFFECT_EVIDENCE_DIR／EXECUTION_REPLANNING_DIR分别全新f579-operations-final-stateful／consumption／effect／replanning绝对目录。实际 **70 passed／176.84秒，0skip／failure／error／deselect／warning**，来自最终日志字段对齐后的冻结源码。原逻辑操作／查证／消费关闭／实际效果证据／重新规划、unknown／已知返回／并发回滚／本轮真实PG锁等待全部保持；原失败结果不重置。
+
+本轮replanning三fixture的allocation原件只记录18张自有表，逐表只读to_regclass核均不存在，私有f579-cleanup-readback.json保留精确范围；不声称其它历史资源或全局无残留。compileall／pip check再次实际通过；ruff／mypy未安装仍未运行。原v3和根requirements.lock SHA保持。
+
+### 共享终态、证据读回与提交范围
+
+最终共享六文件完整命令`python -u -m pytest tests/test_framework_tool_bridge.py tests/test_framework_tool_authority.py tests/test_framework_tool_projection.py tests/test_agent_case_assessment.py tests/test_controlled_case_runtime.py tests/test_postgres_schema_logging.py -q -rs --tb=short --basetemp=.codex-logs/f579-shared-final -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f579-shared-final.xml`，原五live门／PLAN_RUN_CREATION=1、DB2／本地RustFS／bigdata-major，显式RUN_LIVE_AGENT_CASE_ASSESSMENT_MODEL=0，实际 **181 passed／1 skipped／245.53秒，0failure／error／deselect／warning**。唯一skip仍为test_actual_model_returns_receipt_using_full_case_and_persisted_real_http_evidence，未授权新增付费请求，未运行且不算通过。通过范围包括原固定官方框架／本地SDK、真实PG／Redis／本地HTTP、独立进程投影强杀恢复及原owner fencing；不扩大成真实供应商或正式领域Runner验收。
+
+`python .codex-logs/f579-readback.py`exit0逐核九组原红绿JUnit、日志红绿、旧路径真实HTTP[2,2]→[2,3]到修复后[2,2]→[2,2]、pending全行保持、三别名全行保持、登记1→0、四份最终源码／测试SHA和领域组日志调整前SHA差异、原v3与根锁；记录到私有f579-readback.json，不提交敏感原件。compileall／pip check／diff check实际通过；原ruff／mypy未安装，未运行，不以compileall冒充lint／typecheck。
+
+映射：v4 P0／§8.1、§12.2及F／§14.1 → §579 → 原PostgresCaseActionAdmission、三个真实测试消费方、质量门和本记录 → 有效原1红／扩展5红／登记1红；目标6绿、受控2绿；领域57绿（日志字段调整前）、最终日志2红→2绿、操作70绿、共享181绿1skip → 当前领取等待后过期的发送／别名／登记缺口已验证修复；自然失租首因、对象权限、其它MySQL历史迁移／非空独立制品与跨主机、旧Worker更新排空、真实供应商／正式Runner和全部其它E4/F继续保留 → 六相关文件精确提交`【fix】在动作领取等待后复核实时执行权限`，实际ID以Git／后续追加为准，不push／PR。原v3草稿与全部.codex-logs不暂存。整体goal仍active，总体粗估 **4–8周有效开发与验收**，外部条件等待另计；下一步继续F／§14.3 MySQL渠道配置预初始化边界，不把本子步当整体完成。
