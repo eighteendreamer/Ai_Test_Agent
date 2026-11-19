@@ -20,7 +20,7 @@ class DatabaseConfig(BaseModel):
     mysql_database: str = "QA_Agent"
     mysql_charset: str = "utf8mb4"
     mysql_preinitialized_components: list[Literal[
-        "model_configs", "application_configs", "channel_configs", "sponsor_configs",
+        "model_configs", "application_configs", "channel_configs", "sponsor_configs", "email_configs",
     ]] = Field(default_factory=list)
     mysql_schema_check_timeout_seconds: int = Field(default=30, gt=0)
 

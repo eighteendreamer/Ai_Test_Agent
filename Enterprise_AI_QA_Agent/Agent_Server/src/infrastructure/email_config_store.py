@@ -7,6 +7,9 @@ import logging
 from pathlib import Path
 
 from src.core.config import Settings
+from src.infrastructure.mysql_schema_lifecycle import (
+    MySQLSchemaRelation, initialize_mysql_component, mysql_identifier, mysql_schema_unavailable,
+)
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection
 from src.schemas.email_config import (
     EmailConfigCreateRequest,
@@ -41,10 +44,55 @@ logger = logging.getLogger(__name__)
 
 
 class MySQLEmailConfigStore:
+    # Share the original normalization rules between maintenance and read-only
+    # readiness so runtime never silently changes the active mailbox.
+    _DATA_MIGRATIONS = (
+        ("config_name=CONCAT(provider, '-', id)", "config_name IS NULL OR config_name=''"),
+        ("enabled=0, is_default=0",
+            f"provider NOT IN ({AGENT_MAIL_PROVIDER_SQL}) AND (enabled<>0 OR is_default<>0)"),
+        ("owner_agent_key='global'",
+            f"provider IN ({AGENT_MAIL_PROVIDER_SQL}) AND (owner_agent_key IS NULL OR "
+            "CAST(owner_agent_key AS BINARY)<>CAST('global' AS BINARY))"),
+    )
+    _ACTIVE_ASSIGNMENT = "enabled=CASE WHEN id=%s THEN 1 ELSE 0 END, is_default=CASE WHEN id=%s THEN 1 ELSE 0 END"
+    _ACTIVE_PREDICATE = (f"provider IN ({AGENT_MAIL_PROVIDER_SQL}) AND "
+        "(enabled<>CASE WHEN id=%s THEN 1 ELSE 0 END OR is_default<>CASE WHEN id=%s THEN 1 ELSE 0 END)")
+
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
 
     def initialize(self) -> None:
+        initialize_mysql_component(self._settings, "email_configs", (MySQLSchemaRelation(
+            self._settings.database.email_config_table,
+            ("id", "config_name", "provider", "owner_agent_key", "api_key", "secret_key",
+                "sender_email", "test_email", "test_mode", "enabled", "is_default", "description",
+                "smtp_host", "smtp_port", "smtp_username", "extra_config_json", "created_at", "updated_at"),
+            unique_keys=(("id",), ("config_name",)), auto_increment_columns=("id",)),),
+            self._initialize_schema, verify=self._verify_preinitialized)
+
+    def _verify_preinitialized(self, cur) -> None:
+        table = self._settings.database.email_config_table
+        if "config_json" in self._list_columns(cur):
+            mysql_schema_unavailable(table, "legacy_layout_requires_migration")
+        predicates = " OR ".join(f"({predicate})" for _, predicate in self._DATA_MIGRATIONS)
+        cur.execute(f"SELECT 1 FROM {mysql_identifier(table)} WHERE {predicates} LIMIT 1")
+        if cur.fetchone() is not None:
+            mysql_schema_unavailable(table, "data_migration_required")
+        active = self._read_active(cur)
+        if active:
+            active_id = int(active["id"])
+            cur.execute(f"SELECT 1 FROM {mysql_identifier(table)} WHERE {self._ACTIVE_PREDICATE} LIMIT 1",
+                (active_id, active_id))
+            if cur.fetchone() is not None:
+                mysql_schema_unavailable(table, "data_migration_required")
+
+    def _read_active(self, cur):
+        cur.execute(f"SELECT id FROM {mysql_identifier(self._settings.database.email_config_table)} "
+            f"WHERE provider IN ({AGENT_MAIL_PROVIDER_SQL}) AND enabled=1 "
+            "ORDER BY is_default DESC, id ASC LIMIT 1")
+        return cur.fetchone()
+
+    def _initialize_schema(self) -> None:
         with self._connect() as conn:
             with conn.cursor() as cur:
                 if not self._table_exists(cur):
@@ -331,50 +379,14 @@ class MySQLEmailConfigStore:
         for name, statement in required_columns.items():
             if name not in columns:
                 cur.execute(statement.format(table=self._settings.database.email_config_table))
-        cur.execute(
-            f"""
-            UPDATE `{self._settings.database.email_config_table}`
-            SET config_name = CASE
-                WHEN config_name IS NULL OR config_name = '' THEN CONCAT(provider, '-', id)
-                ELSE config_name
-            END
-            """
-        )
-        cur.execute(
-            f"""
-            UPDATE `{self._settings.database.email_config_table}`
-            SET enabled=0, is_default=0
-            WHERE provider NOT IN ({AGENT_MAIL_PROVIDER_SQL})
-            """
-        )
-        cur.execute(
-            f"""
-            UPDATE `{self._settings.database.email_config_table}`
-            SET owner_agent_key='global'
-            WHERE provider IN ({AGENT_MAIL_PROVIDER_SQL})
-            """
-        )
-        cur.execute(
-            f"""
-            SELECT id
-            FROM `{self._settings.database.email_config_table}`
-            WHERE provider IN ({AGENT_MAIL_PROVIDER_SQL}) AND enabled=1
-            ORDER BY is_default DESC, id ASC
-            LIMIT 1
-            """
-        )
-        active = cur.fetchone()
+        table = mysql_identifier(self._settings.database.email_config_table)
+        for assignment, predicate in self._DATA_MIGRATIONS:
+            cur.execute(f"UPDATE {table} SET {assignment} WHERE {predicate}")
+        active = self._read_active(cur)
         if active:
             active_id = int(active["id"])
-            cur.execute(
-                f"""
-                UPDATE `{self._settings.database.email_config_table}`
-                SET enabled=CASE WHEN id=%s THEN 1 ELSE 0 END,
-                    is_default=CASE WHEN id=%s THEN 1 ELSE 0 END
-                WHERE provider IN ({AGENT_MAIL_PROVIDER_SQL})
-                """,
-                (active_id, active_id),
-            )
+            cur.execute(f"UPDATE {table} SET {self._ACTIVE_ASSIGNMENT} WHERE {self._ACTIVE_PREDICATE}",
+                (active_id, active_id, active_id, active_id))
 
     def _initialize_legacy_table(self, conn, cur) -> None:
         lock_name = self._migration_lock_name()

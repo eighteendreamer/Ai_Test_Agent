@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from src.application.orchestration.input_orchestrator_service import InputOrchestratorService
 from src.application.permissions.permission_service import PermissionService
+from src.application.runtime.tool_runtime_service import ToolExecutionContext
 from src.application.skills.skill_runtime_service import SkillRuntimeService
 from src.domain.models import SessionRecord
 from src.graph.nodes.tool_executor import _resolve_tool_call, _run_skill_loader
@@ -47,6 +48,12 @@ def _state() -> dict:
         "requested_skill_keys": [],
         "skill_prompt_blocks": [],
     }
+
+
+def _execution(state) -> ToolExecutionContext:
+    return ToolExecutionContext(session_id="mail-mode-fixture",turn_id=state.get("turn_id","turn_1"),
+        trace_id=state.get("trace_id","trace_1"),user_message="",normalized_input="",
+        context_bundle=state["context_bundle"])
 
 
 def test_agent_mail_is_declared_by_skill_instead_of_every_agent():
@@ -99,7 +106,7 @@ def test_mail_send_rejects_missing_recipient_before_cli_or_approval():
             permission_service=PermissionService(),
             tool_runtime_service=None,
             tool_job_service=None,
-            tool_context=None,
+            tool_context=_execution(state),
         )
     )
     assert result["tool_result"]["status"] == "failed"
@@ -145,7 +152,7 @@ def test_unknown_skill_call_points_to_unified_skill_tool():
             permission_service=None,
             tool_runtime_service=None,
             tool_job_service=None,
-            tool_context=None,
+            tool_context=_execution(state),
         )
     )
     output = result["tool_result"]["output"]
