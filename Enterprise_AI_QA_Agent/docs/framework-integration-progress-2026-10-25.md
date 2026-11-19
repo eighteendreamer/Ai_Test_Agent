@@ -24530,3 +24530,15 @@ f591-target实际 **2 failed／1639.34秒（27分19秒），0skip／error**。�
 等消费者终态后，私有`python .codex-logs/f592-inventory-profile.py`对同一当前树先旧rglob后新剪枝实测：完整选出的1130份公开源码集合完全一致，清单SHAba8ee334db34888369745305133a6d2be58ea14bd8088bcd82176d5e9cc8af01；旧26692条目／9.141秒，新21614条目／4.012秒，79个目录被原边界剪枝。时间只是该轮观察，不作发布性能阈值，也不能从5秒收益推断所有50秒启动失败已解决。原独立探针／字节校验未移除，readiness未延长。
 
 `python .codex-logs/f592-readback.py`exit0核三份JUnit（4红→4绿→134绿）、最终源／测试SHA、同树清单与原v3／根锁不变，私有f592-readback.json保留。compileall／pip check／diff check实际通过，ruff／mypy仍缺失未运行。无依赖／格式／DTO／路由／预算改动，不删除任何原私有目录／数据。映射：v4 F／§14.1 → §592 → 原source选择／installed核验、四真实目录反例／质量门／本记录 → 上述红绿／实际清单 → 排除边界和完整公开清单保持已验，原main readiness仍需新精确提交制品实际验，全部其它E4/F与整体范围保持 → 四相关文件精确提交`【perf】在制品核验前剪枝已排除目录`，实际ID以Git／后续追加为准，不push／PR。goal active，总体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 593. v4 F／§14.1：精确新制品的原默认入口readiness复验（2026-11-19，未提交）
+
+§592实际提交`09a051168`。本节不先改产品或测试上限；从新精确HEAD归档，复验§591首次两个readiness红样本及同一21消费者，原main首次模型总体窗口默认300秒、wait_api readiness50秒、物理Worker／租约／模型计数全部保持。新制品装配和公开源码／锁／environment核验全部真实，不替换AppContainer或提前造schema。
+
+原五live门／DB2／本地RustFS／bigdata-major，另RUN_LIVE_AI_STREAM_PRODUCTION_CLI=1、RUN_LIVE_MYSQL_BACKUP_TESTS=1、FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major，完整命令与§591消费者同节点／文件，仅全新basetemp=.codex-logs/f593-main与JUnit，当前已开始，不提前计绿。目标是查证新遍历的实际作用，若仍失败则保留并继续换首因证据路线，不对同一失败无差别循环重试。整体goal active、全部v4范围及4–8周有效开发／验收粗估保持。
+
+完整命令`python -u -m pytest tests/test_ai_stream_production_cli.py::test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action[approved-openai_chat_completions] tests/test_ai_stream_production_cli.py::test_reviewed_sdk_load_uses_real_main_cli_and_original_history_action[denied-openai_chat_completions] tests/test_framework_manifest_protocol_contract.py tests/test_framework_backup_restore_live.py tests/test_rustfs_scoped_runtime.py tests/test_rustfs_multipart_runtime.py tests/test_lifespan_resource_cleanup.py -q -rs --tb=short --basetemp=.codex-logs/f593-main -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f593-main.xml`实际 **23 passed／587.07秒（9分47秒），0skip／failure／error／deselect／warning**。新精确09a051168e37ca470599457f42cda72489c001cb归档，原两个节点都在原readiness窗口内进入业务；批准正式passed／Job completed／六次模型HTTP，拒绝正式blocked／Job denied／三次HTTP，原native messages四条全量比较、Runner／历史界面／终态重投全部原断言保持。其余21项原四介质pending approval CLI、protocol转发、scoped／multipart及lifespan保持。
+
+`python .codex-logs/f593-readback.py`exit0核JUnit23绿、精确归档身份、两个原binding创建到persisted policy.deadline恰300秒、完整4条native messages、最终源码／helper SHA、原v3／根锁不变，私有f593-readback.json保留。§591原21绿2红和§592四红→四绿／134绿不删除；本轮把原两个readiness失败节点实测关闭，只能说此主机／此轮／此制品已通过，不能从一次通过推定所有冷启动SLA或其它transport。语法／pip check／diff check沿最终源码实际通过，ruff／mypy仍缺失未运行。
+
+映射：v4 F／§14.1 → §593 → 原main精确归档与原默认节点／消费方、该实际复验记录 → 23绿0skip → 原两默认节点readiness与后续完整业务当前已验；其它transport、生产冷启动性能门、跨主机、全存储同时最小权限、旧Worker排空／自然失租首因、真实供应商和完整其它E4/F继续未完成 → 只追加本实施记录精确提交`【test】记录精确制品默认入口完整复验`，实际ID以Git／交付为准，不push／PR，不含原v3与私有证据。整体goal active，完整范围不缩减，总体仍粗估 **4–8周有效开发与验收**，外部等待另计；后续继续存量排空和跨环境出口，不在本复验结束整体目标。
