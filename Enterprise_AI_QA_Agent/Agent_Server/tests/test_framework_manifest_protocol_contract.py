@@ -38,3 +38,25 @@ async def test_manifest_trial_forwards_protocol_without_replacing_original_main(
     with pytest.raises(MainReached):
         await trial.test_independent_manifest_restore_continues_original_pending_approval(
             tmp_path, installed, (), (), "approved", "retention", **kwargs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", [None, "approved", "denied"], ids=["default", "approved", "denied"])
+async def test_all_stores_restore_forwards_decision_to_original_scoped_manifest(tmp_path, monkeypatch, decision):
+    from tests import test_all_stores_restricted_manifest as restricted
+
+    class OriginalReached(Exception):
+        pass
+
+    async def original(directory, installed, postgres, mysql, selected, *, restored_runtime_factory):
+        assert directory == tmp_path and installed == "installed"
+        assert postgres == "postgres" and mysql == "mysql"
+        assert selected == (decision or "approved")
+        assert callable(restored_runtime_factory)
+        raise OriginalReached
+
+    monkeypatch.setattr(restricted, "run_scoped_manifest", original)
+    kwargs = {} if decision is None else {"decision": decision}
+    with pytest.raises(OriginalReached):
+        await restricted.test_retained_original_approval_resumes_under_all_four_restricted_store_identities(
+            tmp_path, "installed", "postgres", "mysql", **kwargs)

@@ -41,7 +41,7 @@ def read_database_identities(runtime):
 
 @pytest.mark.asyncio
 async def test_retained_original_approval_resumes_under_all_four_restricted_store_identities(
-        tmp_path, scoped_installed_releases, postgres_commands, mysql_tools):
+        tmp_path, scoped_installed_releases, postgres_commands, mysql_tools, decision="approved"):
     observed = {}
     passwords = []
 
@@ -88,7 +88,7 @@ async def test_retained_original_approval_resumes_under_all_four_restricted_stor
                     await processes.close()
 
     await run_scoped_manifest(tmp_path, scoped_installed_releases, postgres_commands, mysql_tools,
-        "approved", restored_runtime_factory=restored_runtime)
+        decision, restored_runtime_factory=restored_runtime)
     installed = json.loads((tmp_path / "installed-manifest-result.json").read_bytes())
     restored = json.loads((tmp_path / "manifest-restore-evidence.json").read_bytes())
     outcome = json.loads((tmp_path / "sdk-main-result.json").read_bytes())
@@ -108,7 +108,12 @@ async def test_retained_original_approval_resumes_under_all_four_restricted_stor
             assert identity["postgres_user"] == observed["maintenance_postgres_user"]
             assert identity["mysql_user"] == observed["maintenance_mysql_user"]
     assert set(identities) == {name + ".release.json" for name in runtime_names}
-    assert outcome["provider_requests"] == 6 and outcome["run"]["items"][0]["status"] == "passed"
+    assert outcome["provider_requests"] == (6 if decision == "approved" else 3)
+    assert outcome["run"]["items"][0]["status"] == ("passed" if decision == "approved" else "blocked")
+    if decision == "denied":
+        assert outcome["phases"] == ["planning", "graph_tool", "graph_receipt"]
+        assert outcome["job"]["status"] == "denied"
+        assert outcome["report_entry"]["ai_stream_history_action"] is None
     assert restored["owned_target_removed_after_no_connections"]
     assert restored["mysql_restore_target_removed_after_no_connections"]
     for directory in ("restored-redis-runtime", "restored-redis-observer"):
@@ -118,10 +123,12 @@ async def test_retained_original_approval_resumes_under_all_four_restricted_stor
     assert not [line for line in (tmp_path / "sdk-main-api-restored.stderr").read_text(encoding="utf-8").splitlines()
         if "metrics_collect_failed" in line]
     (tmp_path / "all-stores-restricted-manifest-result.json").write_text(json.dumps({
-        "reference": installed["reference"], "manifest_id": installed["manifest_id"],
+        "decision": decision, "reference": installed["reference"], "manifest_id": installed["manifest_id"],
         "restored_runtime_processes": identities, "restored_database_identities": observed,
         "original_strict_retention_and_four_store_restore_preserved": True,
         "original_native_messages_and_sdk_runner_verified": True,
+        "sdk_load_executed": decision == "approved",
+        "denied_sdk_load_not_executed": decision == "denied",
         "runtime_scan_and_observer_write_denied": True,
         "owned_identities_revoked_before_target_cleanup": True,
         "maintenance_and_runtime_permissions_separated": True,
@@ -132,3 +139,10 @@ async def test_retained_original_approval_resumes_under_all_four_restricted_stor
         if path.is_file():
             raw = path.read_bytes()
             assert not any(password.encode() in raw for password in passwords), path.name
+
+
+@pytest.mark.asyncio
+async def test_retained_original_denial_resumes_under_all_four_restricted_store_identities(
+        tmp_path, scoped_installed_releases, postgres_commands, mysql_tools):
+    await test_retained_original_approval_resumes_under_all_four_restricted_store_identities(
+        tmp_path, scoped_installed_releases, postgres_commands, mysql_tools, decision="denied")

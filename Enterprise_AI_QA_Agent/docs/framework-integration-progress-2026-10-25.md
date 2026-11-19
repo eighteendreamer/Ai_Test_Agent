@@ -24916,3 +24916,19 @@ TDD：新参数契约f608-protocol-red实际5 failed／5 passed／13.05秒，五
 私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f608-readback.py')"`实际exit0，f608-readback.json核12份历史／当前JUnit（所有红灯与首skip保留）、七最终源码SHA、两套环境／15来源／四运行身份、93PG／5MySQL／3Redis实际恢复／4对象、20最终ledger对象证据、两Redis账号与S3四桶／派生会话撤权、原源／目标数据库和PG／MySQL自有账号当前均不存在、锁与原v3稿SHA保持。原默认与组合全部执行句柄已终态，最终提交前另核自有进程。
 
 映射：v4 F／§14.3→§608→原manifest恢复后可选scope／原scoped S3消费者／ENTRY安全身份观察、all-stores组合与真实身份SQL分段、质量门及本记录→五可选协议红→分段27绿／4安全绿→首完整1红（MySQL别名）→真实探针1红→32绿→两套全新原锁完整1绿＋默认15绿0skip→恢复后四存储受限的同一原批准链已验；恢复前producer仍维护fixture、未验受限拒绝／所有协议／跨主机／真实供应商或embedding／生产全局排空与自然失租首因等出口继续保留。仅八相关文件提交`【test】验证受限四存储下的旧审批一致恢复`，实际ID以Git／后续为准，不含v3／私有原件，不push／PR。整体goal active，完整P0／A／B／C／D／E／F范围不缩减，后续优先同一恢复契约的拒绝分支与既有模式出口，不能因本组合通过宣布系统完成；总体仍粗估 **4–8周有效开发和验收**，环境／授权等待另计。
+
+## 609. v4 F／§14.3：同一受限恢复链的批准与拒绝决定（2026-11-20，未提交）
+
+§608已提交a3826dc42a2d160306990a4bf3e48933e10775aa，暂存为空、原v3与私有证据保留。批准恢复已验不能替代拒绝。先读原SDK rejected路径／scoped manifest原decision参数，新增转发测试f609-decision-red实际 **2 failed／11 passed／12.06秒**，显式approved／denied因组合入口缺参数失败，默认及原协议十一绿。最小改只让该测试harness沿原decision参数化[approved,denied]并默认approved；同一维护恢复／受限身份scope与全部原件断言不变。结果按原契约6或3请求、passed或blocked；denied额外要求原phases准确planning／graph_tool／graph_receipt、job denied且history action为空，不能以blocked当作Runner执行通过。补显式sdk_load_executed／denied_sdk_load_not_executed证据。
+
+f609-consumers五文件（原协议转发＋真实PG／MySQL身份＋恢复安全前置＋Redis运行／独立observer）实际 **26 passed／14.27秒，0skip／failure／error／warning**。两源码SHA冻结f609-source-sha256.json。全新f609-decisions在同一模块两套本次原锁独立prefix下串行重新跑approved和denied，五live门／DB2／原loopback／bigdata-major／固定wheelhouse与MySQL备份门保持；命令`python -u -m pytest tests/test_all_stores_restricted_manifest.py -q -rs --tb=short --basetemp=.codex-logs/f609-decisions -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f609-decisions.xml`已启动，最终两节点结果待终态。不以§608批准旧绿代表本次参数化后的批准通过。
+
+首f609-decisions实际 **1 collection error／10.51秒，0业务测试执行**：pytest禁止被参数化参数同时有默认值，不是恢复链错误。未启动依赖安装或数据库。保留原可调用入口默认approved，去掉其parametrize，再新增denial测试入口仅调用同一函数decision=denied；不复制scope／恢复逻辑或断言。最终f609-consumers-final同五文件实际 **26 passed／17.92秒，0skip／failure／error／warning**。新两源码SHA为f609-final-source-sha256.json，初版保留。全新f609-complete同完整命令串行执行批准与拒绝两个节点，待最终终态；不沿用§608批准绿色代表本轮改动。
+
+全新f609-complete实际 **2 passed／1294.13秒（21分34秒），0skip／failure／error／deselect／warning**。两套本次原锁全新环境安装／pip check／stderr空，精确a3826dc42a2d160306990a4bf3e48933e10775aa归档，批准和拒绝每项都各自15份进程来源／4个恢复后受限身份、strict retention／部署门／93PG＋5MySQL原生恢复／4对象created／existing0与PEL原件，源库保持、目标无连接清理。批准原六loopback HTTP、5 completed ledger、4 native messages／正式passed、SDK真实负载／历史保存浏览器消费／终态重放再次通过，20最终ledger对象长度／SHA；拒绝原三HTTP／2 completed ledger、4 native messages逐项比原生终态、正式blocked／job denied、阶段准确无sdk_load、无性能历史入口与无sdk-main-load-original资产，8最终ledger对象核bytes／SHA，终态重投不新增调用通过。
+
+两节点均双Redis42运行／11只读observer、PG40／MySQL5 preinitialized无checkpoint setup，SCAN／observer写入显拒；4个S3桶／IAM／派生会话与双Redis账号精确撤销，原admin ACL保持、范围外S3写403，原API无metrics_collect_failed。该拒绝没有执行SDK负载，按正确阻断验收；不将3请求说成压测目标已测。source原producer仍维护fixture，不宣称恢复前也同时最小权限；无真实供应商／embedding／跨主机／其它协议模式／生产全局退役证明。
+
+私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f609-readback.py')"`实际exit0，核5份本轮JUnit（2契约红／收集error保留）、两最终源码SHA与双节点完整证据，四个受限运行进程／原93＋5／原生消息／28最终ledger对象、双份源／目标库及PG／MySQL账号当前均不存在、双Redis／S3撤权、锁与v3草稿SHA保持。compileall、pip check、diff check通过；ruff／mypy仍未安装不运行；无SLOWLOG RESET、无启停服务。所有执行句柄已终态，提交前核自有进程。
+
+映射：v4 F／§14.3→§609→原组合harness决定参数／原拒绝入口与转发契约、质量门／本记录→2契约红→26绿→收集error→默认入口复用修正26绿→全新双环境批准＋拒绝2绿0skip→仅当前openai_chat_completions严格恢复决定两分支完整通过；跨主机／全部协议／所有模式／真实供应商与embedding／自然失租根因／生产全局排空等继续未完成。仅四相关文件提交`【test】验证受限恢复后的审批拒绝契约`，实际ID见Git／交付，不含原v3／私有原件，不push／PR。整体goal继续active，本轮不把F子出口作为完整系统完成；当前整体粗估仍 **4–8周有效开发与验收**，外部环境授权等待另计。
