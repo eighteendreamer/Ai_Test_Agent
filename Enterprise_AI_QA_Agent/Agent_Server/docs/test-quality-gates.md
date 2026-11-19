@@ -1049,3 +1049,7 @@ schema3 路径在创建目标数据库／删除 Redis／对象之前执行原独
 §566以`case_operations`接原PostgresCaseOperations唯一initialize，原四列／operation_id及origin_job_id唯一键沿共享只读核验；原create闭包和索引、操作身份／原Job校验／复用／查证回执规则保持。`tests/test_case_operation_schema_lifecycle.py`使用已存真实replay-provenance-input原Job／绑定／输入／输出／原派发回执，先按当前原算法核身份和回执hash再入真实受限LOGIN库。初始化保持三关系物理事实及原索引／原Job／回执，运行可注册原身份并核原来源，重复操作／来源拒绝不替换，调用方同事务注册遭来源唯一约束拒绝整体回滚；缺表／record／origin_job_id／主键／来源唯一键只读拒绝。样本旧目标URL只作为历史输入存储，不调用handler／模型／目标HTTP；不新增或猜测历史协议。
 
 沿PG／Redis门运行`python -u -m pytest tests/test_case_operation_schema_lifecycle.py -q -rs --tb=short`，扩大原operation实际HTTP／未知不重发／新call复用、查证、效果证据、消费阶段和共享schema／权限／lifespan；原生产logical-operation API／独立CLI节点另验。effect／consumption等其它schema及§561旧无协议待审批失败、完整受限main／部署Worker／真实供应商／正式Runner仍保留。
+
+§567以`case_effect_evidence`接原PostgresCaseEffectEvidence唯一initialize，原三列／origin_job_id唯一键沿共享只读核验；原建表闭包、capture_returned_evidence／capture同事务入口、原哈希／观察／来源与读取规则保持。`tests/test_case_effect_schema_lifecycle.py`沿真实受限LOGIN、原Job／operation／effect四关系，复用原captured_job fixture（真实Job返回及既有测试的显式effect声明，先确认除声明外所有原字段保持），验证完整证据hash／对象／原Job／派发回执及物理事实保留、运行捕获／重复来源拒绝、调用方事务回滚；缺表／三列／主键只读拒绝。此专项不请求旧URL／handler／模型，不改历史协议或把fixture声明冒称真实业务新发送。
+
+沿PG／Redis门运行`python -u -m pytest tests/test_case_effect_schema_lifecycle.py -q -rs --tb=short`，扩大原effect v1／v2、完整来源／cleanup覆盖／消费阶段与共享schema／权限／lifespan，显式开启原live门和全部必填证据目录，原生产cleanup-coverage节点另验。原消费关闭表等后续schema、§561旧无协议红色、完整受限main／部署Worker／正式Runner／真实供应商出口继续保留，不以结构核验替代业务验收。

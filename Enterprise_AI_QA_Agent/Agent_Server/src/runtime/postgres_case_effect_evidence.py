@@ -5,6 +5,7 @@ import json
 from src.application.runtime.case_action_binding import _digest, CaseActionBinding, validate_action_admission_receipt
 from src.application.runtime.case_effect_evidence import capture_returned_evidence, INTENT_KEY
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation, initialize_postgres_component
 from src.infrastructure.postgres_identifiers import derived_tool_table
 from src.runtime.postgres_case_operations import PostgresCaseOperations
 
@@ -22,7 +23,11 @@ class PostgresCaseEffectEvidence:
                     origin_job_id TEXT PRIMARY KEY REFERENCES {self._settings.database.postgres_tool_job_table}(id),
                     record JSONB NOT NULL,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
-        await asyncio.to_thread(create)
+        await asyncio.to_thread(
+            initialize_postgres_component, self._settings, "case_effect_evidence",
+            (PostgresSchemaRelation(self.table, ("origin_job_id", "record", "created_at"),
+                unique_keys=(("origin_job_id",),)),), create,
+        )
 
     def capture(self, cur, job, output, observation):
         record = capture_returned_evidence(job, output, observation)
