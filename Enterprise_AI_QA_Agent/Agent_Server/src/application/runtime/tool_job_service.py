@@ -15,7 +15,7 @@ from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.agent import ToolDescriptor
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobDetail, ToolJobRecord, ToolJobStatus, ToolOutputObservation, ToolNonExecutionEvidence
 from src.infrastructure.storage_utils import make_json_safe
-from src.application.runtime.case_action_binding import action_admission_enabled, CaseActionClaimUnavailable
+from src.application.runtime.case_action_binding import case_claim_required, CaseActionClaimUnavailable
 from src.application.runtime.case_operation import (
     CaseOperationRecoveryRequired,
     VERIFICATION_KEY,
@@ -355,7 +355,7 @@ class ToolJobService:
 
     async def claim_execution(self, job_id: str, *, context_bundle=None) -> ToolJobRecord | None:
         """Use the Store's atomic queued/waiting-to-running transition."""
-        if action_admission_enabled(context_bundle or {}):
+        if case_claim_required(context_bundle or {}):
             if self._case_action_admission is None:
                 raise CaseActionClaimUnavailable("固定动作确认策略尚未配置PG领取服务，不能发送")
             claimed = await self._case_action_admission.claim(job_id, context_bundle)

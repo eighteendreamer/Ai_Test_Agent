@@ -56,7 +56,7 @@ from src.application.resources.session_resource_service import SessionResourceSe
 from src.application.runtime.tool_job_service import ToolJobService
 from src.application.compatibility.runner_service import CompatibilityModeExecutionAuthorityLost, CompatibilityRunnerStateError
 from src.application.runtime.case_action_binding import (
-    CaseActionBinding, bind_case_action, business_arguments, action_admission_enabled, CaseActionClaimUnavailable,
+    CaseActionBinding, bind_case_action, business_arguments, case_claim_required, CaseActionClaimUnavailable,
 )
 from src.application.context.transcript_hygiene_service import TranscriptHygieneService
 from src.application.testing.ui_exploration_service import UIExplorationService
@@ -545,7 +545,7 @@ class ToolRuntimeService:
         job_heartbeat_stop: asyncio.Event | None = None
         job_heartbeat_task: asyncio.Task | None = None
         handler = self._handlers.get(tool.key)
-        action_admission = action_admission_enabled(context.context_bundle)
+        action_admission = case_claim_required(context.context_bundle)
         if action_admission and self._tool_job_service is None:
             raise CaseActionClaimUnavailable("固定动作确认缺少原ToolJob服务，不能发送")
         if handler is None and is_mcp_tool_key(tool.key):

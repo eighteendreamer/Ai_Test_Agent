@@ -35,7 +35,7 @@ def restriction_reviews(plan, item, reviews):
     return restricted
 
 
-def blocked_environment_records(run, item, reviews, now, phase, *, attempt=None, current_reviews=None):
+def environment_restriction_receipt(run, item, reviews, now, phase, *, current_reviews=None):
     fixed = run.plan_snapshot.plan.environment
     receipt = {"version": "business-environment-restriction-v1", "phase": phase,
         "checked_at": now.isoformat(), "project_id": run.project_id,
@@ -45,6 +45,12 @@ def blocked_environment_records(run, item, reviews, now, phase, *, attempt=None,
         "case_version_id": item.case_version_id, "reviews": [review.model_dump(mode="json") for review in reviews],
         "current_reviews": [review.model_dump(mode="json") for review in (current_reviews if current_reviews is not None else reviews)]}
     receipt["sha256"] = environment_digest(receipt)
+    return receipt
+
+
+def blocked_environment_records(run, item, reviews, now, phase, *, attempt=None, current_reviews=None):
+    receipt = environment_restriction_receipt(run, item, reviews, now, phase, current_reviews=current_reviews)
+    fixed = run.plan_snapshot.plan.environment
     completion = RunItemCompletion(status="blocked", summary="固定目标已明确确认此用例版本失效；未执行业务操作",
         actual={"environment_restriction": receipt, "business_execution_started": False}, payload_hash="0"*64,
         evidence_refs=[{"evidence_type": "environment_applicability_review", "evidence_id": review.id,

@@ -218,7 +218,7 @@ async def test_actual_agent_graph_result_and_expired_checkpoint_keep_original_ad
         plan,creator = await prepared(f)
         detail = await creator.create(f.project.id,plan.id,CasePlanRunRequest(creation_key="admission-graph",mode_key="api_testing"))
         agent = AdmissionAgent()
-        async with agent_runtime(f,agent) as (runs,adapter,reader,clock):
+        async with agent_runtime(f,agent,action_admission=True) as (runs,adapter,reader,clock):
             claims = await f.runs.claim_items(run_id=detail.run.id,worker_id="graph-start",limit=2,lease_seconds=60,now=clock[0])
             entry,attempt = next(row for row in claims if row[0].plan_item_key == "independent")
             await runs.start_item(entry.id,RunItemLeaseRequest(lease_token=attempt.lease_token))

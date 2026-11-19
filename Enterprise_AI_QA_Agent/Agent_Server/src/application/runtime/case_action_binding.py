@@ -28,6 +28,13 @@ def action_admission_enabled(bundle: dict[str, Any]) -> bool:
     return isinstance(raw, dict) and raw.get("action_admission_protocol") == ADMISSION_PROTOCOL
 
 
+def case_claim_required(bundle: dict[str, Any]) -> bool:
+    raw = bundle.get("case_execution")
+    return action_admission_enabled(bundle) or (
+        bool(bundle.get("case_execution_managed")) and isinstance(raw, dict)
+        and raw.get("business_environment") is not None)
+
+
 class CaseActionSelection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     item_key: str = Field(min_length=1, max_length=80)
@@ -84,6 +91,13 @@ def validate_action_admission_receipt(job, binding, *, required=False):
 def fixed_action_context(bundle: dict[str, Any]) -> AgentCaseExecutionContext | None:
     raw = bundle.get("case_execution")
     if not isinstance(raw, dict) or raw.get("action_binding_protocol") is None:
+        return None
+    return fixed_case_context(bundle)
+
+
+def fixed_case_context(bundle: dict[str, Any]) -> AgentCaseExecutionContext | None:
+    raw = bundle.get("case_execution")
+    if not isinstance(raw, dict):
         return None
     if not bundle.get("case_execution_managed"):
         raise ValueError("执行项关联缺少服务器管理的固定运行身份")

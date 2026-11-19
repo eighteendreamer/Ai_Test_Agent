@@ -1,5 +1,6 @@
 """Frozen ownership must survive config edits and actual tools/approval recovery."""
 from copy import deepcopy
+from contextlib import AsyncExitStack
 from dataclasses import replace
 import json
 from html import unescape
@@ -83,8 +84,9 @@ def test_saved_actual_wire_stays_fixed_when_handler_edits_nested_arguments():
 @LIVE
 @pytest.mark.parametrize("extension",["md","docx","pdf"])
 async def test_actual_three_owned_phases_fixed_policy_and_unmodified_business_parameters(tmp_path,retention_http,extension):
-    async with decisions_environment(tmp_path,retention_http,extension) as f:
+    async with decisions_environment(tmp_path,retention_http,extension) as f, AsyncExitStack() as resources:
         plan,detail=await owned_plan(f)
+        _,adapter,_,_ = await resources.enter_async_context(agent_runtime(f,ControlledAgent(),action_admission=True))
         entry,attempt=(await f.runs.claim_items(run_id=detail.run.id,worker_id="ownership",limit=1,
             lease_seconds=120,now=detail.run.created_at))[0]
         await f.runs.start_item(entry.id,attempt.lease_token,detail.run.created_at)
@@ -105,9 +107,7 @@ async def test_actual_three_owned_phases_fixed_policy_and_unmodified_business_pa
         unsupported=await f.env.client.put(f"/projects/{f.project.id}/case-plans/policy",
             json={"action_binding_protocol":"unknown-protocol"})
         assert unsupported.status_code==422
-        tc=ToolExecutionContext(session_id="ownership-session",turn_id="ownership-turn",trace_id="ownership-trace",
-            user_message="关联真实动作",normalized_input="关联真实动作",context_bundle={**context.runtime_context(),
-                "case_execution_managed":True,"attempt_id":attempt.id})
+        tc=await started_tool_context(f,adapter,current.run,entry,attempt,context,"ownership-trace")
         runtime=ToolRuntimeService(tool_job_service=f.jobs)
         handler=runtime._handlers["api-test-runner"]
         received=[]
@@ -150,7 +150,19 @@ async def test_actual_three_owned_phases_fixed_policy_and_unmodified_business_pa
             actual_HTTP_before=before,actual_HTTP_after=[len(calls) for calls in f.actual_target_calls],
             current_policy=(await f.env.service.get_policy(f.project.id)).model_dump(mode="json"),
             new_owned_action_HTTP=3,invalid_selection_HTTP=0,actual_stateful_cleanup_verified=False,
-            applicability_action_gate_implemented=False)
+            applicability_action_gate_implemented=True)
+
+
+async def started_tool_context(f,adapter,run,entry,attempt,context,trace_id):
+    # Use the original adapter to persist the same identity needed by the
+    # production claim; fabricated Session/Turn IDs cannot prove ownership.
+    loaded,checkpoint,attempt=await adapter._load(run=run,item=entry,attempt_id=attempt.id,
+        version=await f.env.cases.get_version(entry.case_version_id))
+    assert loaded.execution_json()==context.execution_json()
+    await adapter._save(entry,attempt,checkpoint.model_copy(update={"phase":"running"}))
+    return ToolExecutionContext(session_id=checkpoint.session_id,turn_id=checkpoint.turn_id,trace_id=trace_id,
+        user_message="读取所属执行项",normalized_input="读取所属执行项",
+        context_bundle={**context.runtime_context(),"case_execution_managed":True,"attempt_id":checkpoint.execution_attempt_id})
 
 
 class OwnedRuleAgent(ControlledAgent):
@@ -179,7 +191,7 @@ async def test_actual_original_graph_approval_recovers_bound_call_and_full_tool_
     async with decisions_environment(tmp_path,retention_http) as f:
         plan,detail=await owned_plan(f,False)
         agent=OwnedRuleAgent()
-        async with agent_runtime(f,agent) as (runs,adapter,reader,clock):
+        async with agent_runtime(f,agent,action_admission=True) as (runs,adapter,reader,clock):
             entry,attempt=(await f.runs.claim_items(run_id=detail.run.id,worker_id="ownership-graph",limit=1,
                 lease_seconds=120,now=clock[0]))[0]
             await runs.start_item(entry.id,RunItemLeaseRequest(lease_token=attempt.lease_token))
@@ -212,7 +224,7 @@ async def test_actual_original_graph_approval_recovers_bound_call_and_full_tool_
                 approval=approval.model_dump(mode="json"),actual_result=outcome.completion.model_dump(mode="json"),
                 model_requests=[r.model_dump(mode="json") for r in agent.requests],controlled_model=True,
                 new_owned_action_HTTP=1,autonomous_external_model_verified=False,
-                applicability_action_gate_implemented=False)
+                applicability_action_gate_implemented=True)
 
 
 @pytest.mark.asyncio
@@ -222,17 +234,17 @@ async def test_actual_deep_governance_approval_and_terminal_replay_keep_owned_jo
     from src.application.runtime.tool_governance_service import GovernedToolCallContext, ToolGovernanceService
     from src.application.model_adapters.tool_adapter import LangChainToolAdapter
     from src.schemas.session import SessionMode, RuntimeMode, MessageKind
-    async with decisions_environment(tmp_path,retention_http) as f:
+    async with decisions_environment(tmp_path,retention_http) as f, AsyncExitStack() as resources:
         plan,detail=await owned_plan(f,False)
+        _,adapter,_,_ = await resources.enter_async_context(agent_runtime(f,ControlledAgent(),action_admission=True))
         entry,attempt=(await f.runs.claim_items(run_id=detail.run.id,worker_id="owned-governance",limit=1,
             lease_seconds=120,now=detail.run.created_at))[0]
         await f.runs.start_item(entry.id,attempt.lease_token,detail.run.created_at)
         current=await f.runs.get_run(detail.run.id)
         entry=next(i for i in current.items if i.id==entry.id)
         context=build_agent_case_context(current,entry,await f.env.cases.get_version(entry.case_version_id))
-        bundle={**context.runtime_context(),"case_execution_managed":True,"attempt_id":attempt.id}
-        execution=ToolExecutionContext(session_id="owned-deep",turn_id="owned-deep-turn",trace_id="owned-deep-trace",
-            user_message="读取所属执行项",normalized_input="读取所属执行项",context_bundle=bundle)
+        execution=await started_tool_context(f,adapter,current.run,entry,attempt,context,"owned-deep-trace")
+        bundle=execution.context_bundle
         registry=ToolRegistry(); runtime=ToolRuntimeService(tool_job_service=f.jobs)
         governance=ToolGovernanceService(tool_registry=registry,permission_service=PermissionService(),
             tool_runtime_service=runtime,tool_job_service=f.jobs)

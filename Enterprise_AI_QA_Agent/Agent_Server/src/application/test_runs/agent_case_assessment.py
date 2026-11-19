@@ -188,6 +188,8 @@ class AgentCaseAssessmentService:
                     if context.action_binding_protocol is not None else {})
                 | ({"case_action_admission": deepcopy(job.metadata["case_action_admission"])}
                     if context.action_admission_protocol is not None and "case_action_admission" in job.metadata else {})
+                | ({"case_environment_check": deepcopy(job.metadata["case_environment_check"])}
+                    if "case_environment_check" in job.metadata else {})
                 | ({"case_operation":deepcopy(job.metadata["case_operation"])}
                     if context.operation_protocol is not None and "case_operation" in job.metadata else {})
                  | ({"case_operation_verification":deepcopy(job.metadata["case_operation_verification"])}
