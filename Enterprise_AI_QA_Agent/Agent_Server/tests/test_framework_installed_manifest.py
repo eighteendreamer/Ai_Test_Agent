@@ -32,7 +32,8 @@ from tests.test_framework_postgres_backup import database_rows, postgres_command
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_independent_manifest_restore_continues_original_pending_approval(
         tmp_path, installed_releases, postgres_commands, mysql_tools, decision, recovery_gate,
-        transport="openai_chat_completions",runtime_factory=isolated_runtime,submission_deadline_seconds=300):
+        transport="openai_chat_completions",runtime_factory=isolated_runtime,submission_deadline_seconds=300,
+        capture_recovery_point=None,after_main_probe=None,extra_process_names=()):
     evidence, material, pythons, prefixes = installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, installed_releases)
     reference, source = references[1], sources[1]
@@ -53,6 +54,8 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
             async with AsyncExitStack() as stack:
                 ports.update(stack=stack, queue=queue, objects=objects, owned=owned)
                 yield current
+                if after_main_probe is not None:
+                    await after_main_probe(settings,processes)
 
     async def restore_waiting(client, settings, processes, waiting):
         response = await client.get("/runs/" + waiting["run_id"])
@@ -225,7 +228,8 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
             tables=tables, redis_keys=keys, objects=ports["objects"], object_references=object_references,
             object_buckets=(settings.storage.rustfs_bucket, settings.storage.rustfs_upload_safe_bucket),
             require_quiescence=requires_quiescence, require_retention_complete=requires_retention,
-            before_restore=strict_gate_probe if requires_quiescence else None))
+            before_restore=strict_gate_probe if requires_quiescence else None,
+            capture_recovery_point=capture_recovery_point))
         returned = await ports["queue"].pending()
         assert len(returned) == 1
         for field in ("message_id", "consumer", "times_delivered"):
@@ -259,7 +263,8 @@ async def test_independent_manifest_restore_continues_original_pending_approval(
         assert restored["retention"]["status"] == ("complete" if requires_retention else "incomplete")
     proofs = {path.name: json.loads(path.read_text(encoding="utf-8"))
         for path in tmp_path.glob("*.release.json")}
-    assert len(proofs) == (15 if requires_quiescence else 10)
+    assert len(proofs) == (15 if requires_quiescence else 10)+len(extra_process_names)
+    assert {name+".release.json" for name in extra_process_names} <= proofs.keys()
     before_recovery = {name + ".release.json" for name in (
         "sdk-main-api", "sdk-run-admission", "sdk-v2-0", "restore-source", "evidence-preview", "evidence-initialize")}
     for name, proof in proofs.items():

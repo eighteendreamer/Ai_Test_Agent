@@ -43,13 +43,21 @@ from tests.test_framework_postgres_backup import database_rows
 @asynccontextmanager
 async def restored_formal_manifest(settings, processes, directory: Path, *, producer_task_id,
     session_id, commands, mysql_tools, tables, redis_keys, objects, object_references, object_buckets=None,
-    require_quiescence=False, require_retention_complete=False, before_restore=None):
+    require_quiescence=False, require_retention_complete=False, before_restore=None,
+    capture_recovery_point=None):
     assert all(child.poll() is not None for child, *_ in processes.children), "Stop owned producers before manifest backup"
     assert redis_keys and len(redis_keys) == len(set(redis_keys)) and all(
         key.startswith("qa:test:") or key == f"qa:session:{session_id}:events" for key in redis_keys
     ), "Manifest trial requires exact owned Redis keys"
     source = settings.model_copy(deep=True)
     source_env = processes.env
+    def retain_capture(path, model, writer):
+        if capture_recovery_point is None:
+            return writer(path, model)
+        raw = path.read_bytes()
+        assert raw == model.model_dump_json(indent=2).encode("utf-8"), "Independent CLI reference bytes changed"
+        return hashlib.sha256(raw).hexdigest()
+
     target = source.model_copy(deep=True)
     pg_name = "up_formal_restore_" + uuid4().hex[:16]
     mysql_name = "up_h12_mysql_" + uuid4().hex[:16]
@@ -91,9 +99,16 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
             await provider.close()
         before = await asyncio.to_thread(database_rows, source)
         mysql_before = await asyncio.to_thread(mysql_table_hashes, source, tables)
-        pg_reference, database_inventory, closure = await asyncio.to_thread(backup_postgres_recovery_point,
-            source, directory / "postgres.dump", source=checkpoint_source, checkpoint_config=checkpoint.config,
-            dump_command=commands[0])
+        if capture_recovery_point is None:
+            pg_reference, database_inventory, closure = await asyncio.to_thread(backup_postgres_recovery_point,
+                source, directory / "postgres.dump", source=checkpoint_source, checkpoint_config=checkpoint.config,
+                dump_command=commands[0])
+            assert pg_reference.command_output.stdout == pg_reference.command_output.stderr == b""
+        else:
+            # The independent CLI writes its own original reference files and
+            # retains stdout/stderr in the caller's process harness.
+            pg_reference, database_inventory, closure = await capture_recovery_point(
+                source, processes, directory, checkpoint_source, checkpoint.config)
         assert closure.schema_version == 5
         assert closure.postgres_snapshot_id == database_inventory.postgres_snapshot_id == pg_reference.snapshot_id
         local_files = tuple(item for item in database_inventory.local_file_references if item.status == "present")
@@ -102,18 +117,17 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
         # operator restore API itself never deletes/rebases source files.
         assert not local_files or all(directory.resolve() in Path(item.path).resolve().parents
             and local_root in Path(item.path).resolve().parents for item in local_files), "Formal local files must be test-owned"
-        inventory_sha = write_database_backup_inventory(directory / "database-inventory.json", database_inventory)
+        inventory_sha = retain_capture(directory / "database-inventory.json", database_inventory, write_database_backup_inventory)
         object_references = dict(object_references)
         for _, item in backup_object_references(database_inventory):
             declared = item.model_dump(mode="json")
             previous = object_references.setdefault(item.storage_uri, declared)
             assert previous == declared, "Formal declared object bytes differ from the original reference"
         assert set(backup_external_object_uris(database_inventory)) == set(object_references), "Formal object inventory must cover the actual closure"
-        closure_sha = write_backup_closure(directory / "closure.json", closure)
+        closure_sha = retain_capture(directory / "closure.json", closure, write_backup_closure)
         mysql_reference = await asyncio.to_thread(backup_mysql_tables, source, tables, directory / "mysql.sql",
             client_options=mysql_tools[2], dump_command=mysql_tools[0])
-        for reference in (pg_reference, mysql_reference):
-            assert reference.command_output.stdout == reference.command_output.stderr == b""
+        assert mysql_reference.command_output.stdout == mysql_reference.command_output.stderr == b""
         before_dump = {key: await probe.dump(key) for key in redis_keys}
         before_expiry = {key: await probe.pexpiretime(key) for key in redis_keys}
         redis_reference = await backup_redis_keys(probe, redis_keys, directory / "redis.zip")

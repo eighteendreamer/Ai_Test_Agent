@@ -24650,3 +24650,33 @@ f597-native-final实际 **2 passed／13.56秒，0skip／failure／error**，原�
 `python .codex-logs/f597-readback.py`exit0核九份红绿JUnit（保留原2红、契约4红、缺关联1红、观测过慢2红）、最终十文件SHA、真实批准／拒绝两阶段清单、独立原业务待审批／完成与receipt时刻、十一份进程来源／迟到三份PG原件相同、原v3草稿／根锁不变；f597-readback.json保存。compileall十文件／pip check／diff check通过；ruff／mypy缺失未运行，不新增工具依赖。维护reader升级顺序与历史report覆盖限制已同步质量门，所有私有原件不暂存。
 
 映射：v4 C／§6.3、F／§14.2–14.3 → §597 → 同快照原approval应用字段／维护inventory5/6显式契约、manifest snapshot消费／retention report3及CLI、六相关测试／质量门／本记录 → 真实2红→契约4红／缺关联1红→契约8绿；观测过慢2红→真实2绿；九消费者145绿0skip；完整独立存量演练1绿0skip → 已投递未应用与应用事实可区分，缺覆盖／缺关联不漏保留；非应用proof校验或Worker可退役证明，无runtime协议／DB迁移。精确新维护制品独立安装、跨主机／全存储同时最小权限、自动兼容路由／生产全局退役、自然失租首因／未知远端效果、真实供应商与完整其它v4出口仍未完成 → 十二相关文件精确提交`【fix】区分审批投递与应用以保留未结原件`，实际ID以Git／后续追加为准，不push／PR，不含原v3或私有证据。整体goal保持active，下一步复用既有精确制品维护CLI验证新5/6 reader／writer在独立环境的真实非空捕获／保留消费；不把此子步当全系统完成。总体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
+
+## 598. v4 F／§14.2–14.3：精确独立维护制品的非空清点、保留与原审批恢复（2026-11-20，未提交）
+
+§597实际提交`85324d293`。本轮续接核Git仅原v3草稿／私有原件未提交，暂存空；原Memgraph／bigdata-major持续运行，约2.65GiB可用内存，无启停。先读原installed_manifest完整链／framework_manifest_trial同snapshot捕获与四介质恢复、ReleaseProcesses、scoped_installed_releases原离线fixture及CLI真实参数。上一轮是父进程新源码清点已提交业务制品，仍缺新维护writer／reader在独立prefix的真实非空验证，本节不复述或重做已完成产品实现。
+
+参考位置→问题→采用：原test_independent_manifest_restore_continues_original_pending_approval→不能用空库或独立import替代真实待审批恢复→复用原retention完整批准链，首次冻结原长演练900秒，旧默认300不变，保留native messages／formal结果／准确模型次数／四介质原件／严格门／清理；原framework_manifest_trial父进程backup_postgres_recovery_point→需确证维护代码确在新制品prefix运行→仅增加可选capture_recovery_point测试接缝，默认仍原函数，新增专项从恢复源码路径以原ReleaseProcesses实际CLI写v6 paired dump／closure及reference；普通v5捕获在待审批和完成后各执行一次，同一应用前后PG原件不变。
+
+新test_framework_installed_application_inventory.py复用两套原锁115 wheel全新离线环境，在精确HEAD85324d293维护制品的独立consumer运行三新增CLI。原strict-retention-audit／deployment／restore同样继续独立consumer，报告必须3且pending审批保留；原十五份来源证明精确增至十八，新增三份均来自恢复目录／独立prefix／原已提交release reference，完成后的journal_applied_at必须等于PG原receipt时刻且有原application proof。原helper只增加三个可选参数用于捕获／after-main观察／额外进程名称，默认原断言不变，无生产src／协议／DB／依赖变动。
+
+本节扩大已实现行为的真实部署验收，不人为回退产品制造红灯；若实际失败保存真实样本后查因。模型与性能目标仅loopback，不新增付费请求；PG/MySQL为fixture维护身份，不把本节扩大成全存储最小权限、跨主机或生产全局退役。先编译／冻结测试SHA，再完整目标，之后受影响原helper消费；总体goal active，完整范围与4–8周有效开发／验收粗估保持。
+
+执行前读原_publish_backup_model确认CLI已以exclusive方式发布inventory／closure；注入捕获时原harness不得再写同名原件，新增retain_capture只核原CLI字节与同一模型原canonical序列化相等后计算SHA复用，默认仍调用原writer。不添加覆盖／FileExistsError fallback。PG原生stdout／stderr仍由原CLI完整保留并核没有diagnostic事件，archive SHA／snapshot与后续真实恢复均必须通过。f598-source-sha256.json冻结三测试文件，compileall通过。
+
+原五live门／DB2／本地RustFS／bigdata-major，另RUN_OFFLINE_RELEASE_INSTALL=1、QA_RELEASE_WHEELHOUSE原f517-cache-wheels、RUN_LIVE_MYSQL_BACKUP_TESTS=1及FRAMEWORK_BACKUP_MYSQL_CONTAINER=bigdata-major，`python -u -m pytest tests/test_framework_installed_application_inventory.py -q -rs --tb=short --basetemp=.codex-logs/f598-target -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f598-target.xml`已启动。两套本次原锁离线环境pip check均成功、安装stderr均空，正在原制品恢复／导入与真实业务链，不提前计整项绿。
+
+首f598-target实际 **1 failed／605.48秒（10分05秒），0skip／error**，普通v5独立观察通过；配对CLI实际exit0并已写v6 inventory／原PG reference／closure，但新增测试误要求普通入口专属framework_database_backup_inventory_captured日志。读取原普通_capture_database_inventory_sync／paired _backup_postgres_views和_publish_backup_model后确认配对路径应有framework_postgres_inventory_pair_captured及framework_backup_closure_published，两路共用inventory_published，非产品缺日志或捕获失败。未运行到后续restore／应用观察，不计该范围通过。
+
+只修新增测试按入口核原正确日志，两路仍必须共同published，配对另须pair_captured与closure_published；不删日志断言或改产品制造相同事件。原失败样本只读回验exit0产物：真实v5／v6投影（除观察／snapshot身份）相同、PG archive SHA／两个引用snapshot一致、inventory／closure原CLI字节与原canonical序列化一致；私有f598-failed-sample-readback.json保留，明确restore/completion未运行。重新冻结最终三测试SHA后全新证据目录完整复验，不覆盖首1红或沿用其中部分通过代替新运行。
+
+同原全部门／服务／原锁参数，新f598-complete完整同命令实际 **1 passed／912.63秒（15分12秒），0skip／failure／error／deselect／warning**。两套本次独立原锁环境安装／pip check通过，精确`85324d293ea96ed6f6ff23ee1c2cb15193fdd8d9`维护制品consumer实际运行普通v5／配对v6／完成后v5，十八份进程来源均核原release／独立prefix／恢复源码。严格retention report3明确application捕获与pending审批保留、部署门通过，原四介质真实恢复／完整审批正式passed／四native messages／六次loopback HTTP／五completed ledger通过；独立完成观察应用时刻精确等于PG原receipt，原application proof存在。
+
+新CLI原产物与parent引用投影完整相等（只排除观察／snapshot身份），paired snapshot／archive SHA一致，不再重复发布原文件。四对象created／existing0，source各数据库原件和对象bytes保持、目标PG／MySQL均无连接后清理。当前源码仅测试接缝，无产品／依赖／runtime协议变化。不能扩称全局排空、所有transport／跨主机或同时最小权限验收。
+
+原五live门与native MySQL backup门／容器不变，`python -u -m pytest tests/test_framework_manifest_trial.py tests/test_framework_manifest_protocol_contract.py tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[mysql_redis_database_restore] -q -rs --tb=short --basetemp=.codex-logs/f598-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f598-consumers.xml`正运行，原前置／协议九项已到后续实际默认manifest四介质链，未提前计组绿。pip check通过；最终统计／读回／提交待完整终态。
+
+上述原默认消费者最终 **10 passed／479.07秒（7分59秒），0skip／failure／error／deselect／warning**；含原安全前置／五种协议转发与实际default capture四介质manifest恢复，历史本地工件原路径／bytes、十三对象恢复、原后续审批／正式结果／模型次数／终态重放及原资源清理全部通过。该组是Agent环境源码与实际独立业务子进程的原默认捕获，不把它和本节独立维护制品18进程范围混称。原900秒预算／20秒执行租约未改，实际运行耗时保留。
+
+`python .codex-logs/f598-readback.py`exit0核首1红／最终完整1绿与默认消费者10绿三份JUnit、最终三测试SHA、普通5／paired6／完成5、原PG archive SHA／同snapshot closure、report3 pending保留与严格门、十八份精确85324d293来源／独立consumer／恢复目录、原正式passed／四native messages／六次本地HTTP／四对象恢复及原source保持／target清理，原v3草稿与根锁不变；f598-readback.json保留。compileall三测试／pip check／diff check通过，ruff／mypy缺失未运行。私有原件和原v3不暂存，新增ignored测试精确force add。
+
+映射：v4 F／§14.2–14.3 → §598 → 原manifest harness可选独立capture／after-main观察、独立维护专项／原默认消费验证／质量门／本记录 → 首新增日志契约1红（CLI产物已保存）→精确独立维护全链1绿0skip→原默认消费者10绿0skip→最终原件读回 → 新维护5/6 reader／writer与report3在真实非空独立prefix捕获／严格消费／旧审批恢复已验。无生产src／依赖／runtime协议／DB迁移变化；尚不代表真实供应商、所有transport、跨主机、全存储同时最小权限、自动兼容路由／生产全局退役、自然失租首因和完整其它v4出口通过 → 五相关文件精确提交`【test】验证独立维护制品的非空清点与审批恢复`，实际ID以Git／交付为准，不push／PR。整体goal保持active，不把本节完成当全系统完成；下一步按完整v4剩余契约继续处理真实失租／未知效果与跨环境出口。总体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
