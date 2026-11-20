@@ -54,11 +54,17 @@ def original_rows(settings):
         return result
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("case_index", [0, 1])
-async def test_real_api_result_reaches_independent_capture_and_score_without_reexecution(
-    tmp_path, current_source_release, monkeypatch, case_index,
+async def execute_frozen_review_case(
+    tmp_path, current_source_release, *, case_index, model_payload, capture_kind,
+    provider_scope, before_worker=None, validate_capture=None,
+    review_content="Read the frozen file and review only its two catalogued sampling contracts.",
 ):
+    """Use the original isolated API/Worker and read-only capture path.
+
+    The caller supplies a model configuration and separately checks provider
+    facts. A capture label is an operator declaration, not authentication or
+    independent adjudication. This helper does not select a shared model.
+    """
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "explicitly assign an empty test Redis database; no container is started"
     redis = Redis.from_url(redis_url)
@@ -73,6 +79,143 @@ async def test_real_api_result_reaches_independent_capture_and_score_without_ree
     source.parent.mkdir(parents=True)
     source.write_bytes(read_sources(case, ROOT)[SOURCE].encode('utf-8'))
     source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
+    evidence = {'scope': provider_scope, 'capture_kind': capture_kind,
+        'case_id': case['case_id'], 'release_ready': False}
+    try:
+        async with isolated_runtime(tmp_path, redis_url=redis_url) as (settings, processes, _, objects, owned_objects):
+            configure_live_rustfs(settings)
+            bucket = 'quality-cli-' + uuid4().hex[:20]
+            settings.storage.rustfs_bucket = bucket
+            object_client = objects._rustfs_client()
+            with pytest.raises(object_client.exceptions.ClientError) as missing:
+                object_client.head_bucket(Bucket=bucket)
+            assert missing.value.response['ResponseMetadata']['HTTPStatusCode'] == 404
+            object_client.create_bucket(Bucket=bucket)
+            queue = None
+            try:
+                release_store, reference = current_source_release
+                reference_path = tmp_path / 'release.json'
+                reference_path.write_text(reference.model_dump_json(), encoding='utf-8')
+                for key in ('enabled', 'checkpoint_enabled', 'new_turns_enabled', 'read_only_filesystem_enabled',
+                    'governed_tools_enabled', 'structured_output_enabled'):
+                    setattr(settings.deep_agents, key, True)
+                settings.deep_agents.pilot_mode_keys = ['code_review']
+                settings.deep_agents.release_store = release_store
+                settings.deep_agents.release_reference = reference_path
+                settings.deep_agents.message_submission_policy = FrameworkMessageSubmissionPolicy(
+                    checkpoint_namespace='quality-cli:v2', max_calls=4, max_tokens=1_000_000, deadline_seconds=300)
+                settings.orchestration.agent_task_v2_stream = 'qa:test:' + uuid4().hex + ':quality:v2'
+                settings.orchestration.agent_task_v2_consumer_group = 'quality-' + uuid4().hex[:16]
+                models = MySQLModelConfigStore(settings)
+                models.initialize()
+                model = models.upsert(model_payload)
+                marker = {'dataset_sha256': digest(dataset), 'case_id': case['case_id'],
+                    'files': {key: item['sha256'] for key, item in case['files'].items()},
+                    'environment_sha256': digest({'release': reference.model_dump(mode='json'),
+                        'provider': provider_scope, 'storage': 'real configured RustFS'})}
+                processes.env = child_environment(settings)
+                port = free_port()
+                api = processes.start('quality-api', '-m', 'uvicorn', 'src.main:app', '--host', '127.0.0.1', '--port', str(port))
+                queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
+                    group=settings.orchestration.agent_task_v2_consumer_group, socket_timeout_seconds=1)
+                await queue.connect()
+                async with httpx.AsyncClient(base_url=f'http://127.0.0.1:{port}/api/v1', timeout=60) as client:
+                    await wait_api(client, api)
+
+                    async def post(path, body, expected):
+                        response = await client.post(path, json=body)
+                        assert response.status_code == expected, (response.status_code, response.text)
+                        return response.json()
+
+                    project = await post('/projects', {'project_key': 'quality-' + uuid4().hex,
+                        'name': 'Frozen historical quality fixture'}, 201)
+                    session = await post('/sessions', {'title': 'Frozen review', 'mode_key': 'code_review',
+                        'project_id': project['id'], 'preferred_model': model.key, 'selected_agent': 'code-review-agent'}, 200)
+                    accepted = await post(f"/sessions/{session['id']}/messages", {
+                        'content': review_content,
+                        'mode_key': 'code_review', 'agent_key': 'code-review-agent', 'model_key': model.key,
+                        'context': {'project_source': {'source_type': 'local', 'root_path': str(source.parents[3])},
+                            'review_quality': marker}}, 202)
+                    task = accepted['task']
+                    if before_worker is not None:
+                        before_worker()
+                    await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
+                    worker = processes.start('quality-worker', '-m', 'src.cli.run_agent_v2_worker', '--once',
+                        '--worker-id', 'quality-worker', '--release-store', str(release_store),
+                        '--release-reference', str(reference_path))
+                    assert await processes.wait(worker, timeout=300) == 0
+                    completed = await client.get('/sessions/' + session['id'])
+                    assert completed.status_code == 200 and completed.json()['status'] == 'completed'
+                    snapshots = await client.get(f"/sessions/{session['id']}/snapshots?include_graph_state=true&limit=1")
+                    assert snapshots.status_code == 200
+                    graph_state = snapshots.json()[0]['graph_state']
+                await processes.stop(api)
+                before = original_rows(settings)
+                captures = []
+                for index in range(2):
+                    output = tmp_path / ('capture-' + str(index))
+                    child = processes.start('quality-capture-' + str(index), '-m', 'scripts.capture_code_review_quality',
+                        '--dataset', str(DATASET), '--case-id', case['case_id'], '--task-id', task['id'],
+                        '--session-id', session['id'], '--capture-kind', capture_kind, '--output-root', str(output))
+                    assert await processes.wait(child, timeout=90) == 0
+                    capture_path, = output.glob('*/captures.json')
+                    capture, = json.loads(capture_path.read_text(encoding='utf-8'))
+                    captures.append(capture)
+                    report = json.loads((capture_path.parent / 'report.json').read_text())
+                    assert report['status'] == 'exported' and report['release_ready'] is False
+                    assert report['run_id'] == capture_path.parent.name
+                    assert report['capture_tool_sha256'] == hashlib.sha256((ROOT / 'scripts/capture_code_review_quality.py').read_bytes()).hexdigest()
+                    assert capture['result'] == graph_state['model_response_summary']['structured_result']
+                    assert capture['origin']['project_id'] == project['id']
+                    if validate_capture is not None:
+                        validate_capture(capture)
+                    if index == 0:
+                        source.unlink()  # Exact fixture-owned source; export must use persisted facts.
+                assert captures[0] == captures[1] and original_rows(settings) == before
+                score_output = tmp_path / 'scored'
+                score = processes.start('quality-scorer', '-m', 'scripts.code_review_quality_gate', '--dataset', str(DATASET),
+                    '--captures', str(capture_path), '--output-root', str(score_output))
+                assert await processes.wait(score, timeout=90) == 2
+                report_path, = score_output.glob('*/report.json')
+                scored = json.loads(report_path.read_text())
+                assert scored['status'] == 'partial' and scored['release_ready'] is False
+                selected, = [item for item in scored['cases'] if item['case_id'] == case['case_id']]
+                assert selected['status'] == 'pending_adjudication' and selected['origin'] == captures[0]['origin']
+                assert original_rows(settings) == before
+                evidence.update(capture_sha256=digest(captures[0]), source_sha256=source_sha,
+                    original_rows_sha256=digest(before), model_requests=captures[0]['measurements']['model_calls'], measurements=captures[0]['measurements'],
+                    origin=captures[0]['origin'], score_status=scored['status'])
+            finally:
+                await processes.close()
+                if queue is not None:
+                    await queue.close()
+                # This unique bucket was proven absent then created by this fixture.
+                keys = [item['Key'] for page in object_client.get_paginator('list_objects_v2').paginate(Bucket=bucket)
+                    for item in page.get('Contents', [])]
+                evidence['owned_objects_removed'] = len(keys)
+                for key in keys:
+                    await objects.delete_object_uri('rustfs://' + bucket + '/' + key)
+                assert object_client.list_objects_v2(Bucket=bucket).get('KeyCount', 0) == 0
+                object_client.delete_bucket(Bucket=bucket)
+    finally:
+        # The assigned DB was empty and had no other clients before allocation.
+        # Never FLUSHDB or touch the application's configured DB0.
+        keys = [key async for key in redis.scan_iter()]
+        assert all(key.startswith(b'qa:') for key in keys), 'unattributed key in assigned test DB; preserve it'
+        evidence['owned_redis_keys_removed'] = [key.decode() for key in sorted(keys)]
+        if keys:
+            await redis.delete(*keys)
+        assert await redis.dbsize() == 0
+        await redis.aclose()
+        (tmp_path / 'quality-cli-evidence.json').write_text(json.dumps(evidence, indent=2), encoding='utf-8')
+    return captures[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case_index", [0, 1])
+async def test_real_api_result_reaches_independent_capture_and_score_without_reexecution(
+    tmp_path, current_source_release, monkeypatch, case_index,
+):
     broken = case_index == 0
     guidance = {"schema_version": 1, "scope": "cognitive_guidance_only",
         "summary": "The prefix decoder rejects split UTF-8; sampling also reads the whole file first."
@@ -97,135 +240,20 @@ async def test_real_api_result_reaches_independent_capture_and_score_without_ree
         return response
 
     monkeypatch.setattr(providers, '_reply', reply)
-    evidence = {'scope': 'real API + independent Worker/capture/scorer + real PG/MySQL/Redis/RustFS; controlled local provider',
-        'case_id': case['case_id'], 'release_ready': False}
-    try:
-        with providers._provider('openai_chat_completions') as (url, requests):
-            async with isolated_runtime(tmp_path, redis_url=redis_url) as (settings, processes, _, objects, owned_objects):
-                configure_live_rustfs(settings)
-                bucket = 'quality-cli-' + uuid4().hex[:20]
-                settings.storage.rustfs_bucket = bucket
-                object_client = objects._rustfs_client()
-                with pytest.raises(object_client.exceptions.ClientError) as missing:
-                    object_client.head_bucket(Bucket=bucket)
-                assert missing.value.response['ResponseMetadata']['HTTPStatusCode'] == 404
-                object_client.create_bucket(Bucket=bucket)
-                queue = None
-                try:
-                    release_store, reference = current_source_release
-                    reference_path = tmp_path / 'release.json'
-                    reference_path.write_text(reference.model_dump_json(), encoding='utf-8')
-                    for key in ('enabled', 'checkpoint_enabled', 'new_turns_enabled', 'read_only_filesystem_enabled',
-                        'governed_tools_enabled', 'structured_output_enabled'):
-                        setattr(settings.deep_agents, key, True)
-                    settings.deep_agents.pilot_mode_keys = ['code_review']
-                    settings.deep_agents.release_store = release_store
-                    settings.deep_agents.release_reference = reference_path
-                    settings.deep_agents.message_submission_policy = FrameworkMessageSubmissionPolicy(
-                        checkpoint_namespace='quality-cli:v2', max_calls=4, max_tokens=1_000_000, deadline_seconds=300)
-                    settings.orchestration.agent_task_v2_stream = 'qa:test:' + uuid4().hex + ':quality:v2'
-                    settings.orchestration.agent_task_v2_consumer_group = 'quality-' + uuid4().hex[:16]
-                    models = MySQLModelConfigStore(settings)
-                    models.initialize()
-                    model = models.upsert(ModelConfigUpdateRequest(model_name='quality-local-cli', provider='openai',
-                        transport='openai_chat_completions', base_url=url, api_key=uuid4().hex, is_active=True,
-                        use_provider_defaults=False, capability_overrides=ModelCapabilitiesOverride(streaming=False),
-                        max_output_tokens=2048))
-                    marker = {'dataset_sha256': digest(dataset), 'case_id': case['case_id'],
-                        'files': {key: item['sha256'] for key, item in case['files'].items()},
-                        'environment_sha256': digest({'release': reference.model_dump(mode='json'),
-                            'provider': 'controlled loopback HTTP', 'storage': 'real configured RustFS'})}
-                    processes.env = child_environment(settings)
-                    port = free_port()
-                    api = processes.start('quality-api', '-m', 'uvicorn', 'src.main:app', '--host', '127.0.0.1', '--port', str(port))
-                    queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
-                        group=settings.orchestration.agent_task_v2_consumer_group, socket_timeout_seconds=1)
-                    await queue.connect()
-                    async with httpx.AsyncClient(base_url=f'http://127.0.0.1:{port}/api/v1', timeout=60) as client:
-                        await wait_api(client, api)
+    with providers._provider('openai_chat_completions') as (url, requests):
+        def before_worker():
+            assert not requests
 
-                        async def post(path, body, expected):
-                            response = await client.post(path, json=body)
-                            assert response.status_code == expected, (response.status_code, response.text)
-                            return response.json()
+        def validate_capture(capture):
+            assert capture['result'] == guidance and len(requests) == 2
+            assert capture['measurements']['model_calls'] == 2
+            assert capture['measurements']['input_tokens'] == 14 and capture['measurements']['output_tokens'] == 6
 
-                        project = await post('/projects', {'project_key': 'quality-' + uuid4().hex,
-                            'name': 'Frozen historical quality fixture'}, 201)
-                        session = await post('/sessions', {'title': 'Frozen review', 'mode_key': 'code_review',
-                            'project_id': project['id'], 'preferred_model': model.key, 'selected_agent': 'code-review-agent'}, 200)
-                        accepted = await post(f"/sessions/{session['id']}/messages", {
-                            'content': 'Read the frozen file and review only its two catalogued sampling contracts.',
-                            'mode_key': 'code_review', 'agent_key': 'code-review-agent', 'model_key': model.key,
-                            'context': {'project_source': {'source_type': 'local', 'root_path': str(source.parents[3])},
-                                'review_quality': marker}}, 202)
-                        task = accepted['task']
-                        assert not requests
-                        await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
-                        worker = processes.start('quality-worker', '-m', 'src.cli.run_agent_v2_worker', '--once',
-                            '--worker-id', 'quality-worker', '--release-store', str(release_store),
-                            '--release-reference', str(reference_path))
-                        assert await processes.wait(worker, timeout=300) == 0
-                        completed = await client.get('/sessions/' + session['id'])
-                        assert completed.status_code == 200 and completed.json()['status'] == 'completed'
-                        snapshots = await client.get(f"/sessions/{session['id']}/snapshots?include_graph_state=true&limit=1")
-                        assert snapshots.status_code == 200
-                        graph_state = snapshots.json()[0]['graph_state']
-                        assert graph_state['model_response_summary']['structured_result'] == guidance
-                    await processes.stop(api)
-                    before = original_rows(settings)
-                    captures = []
-                    for index in range(2):
-                        output = tmp_path / ('capture-' + str(index))
-                        child = processes.start('quality-capture-' + str(index), '-m', 'scripts.capture_code_review_quality',
-                            '--dataset', str(DATASET), '--case-id', case['case_id'], '--task-id', task['id'],
-                            '--session-id', session['id'], '--capture-kind', 'local_synthetic', '--output-root', str(output))
-                        assert await processes.wait(child, timeout=90) == 0
-                        capture_path, = output.glob('*/captures.json')
-                        capture, = json.loads(capture_path.read_text(encoding='utf-8'))
-                        captures.append(capture)
-                        report = json.loads((capture_path.parent / 'report.json').read_text())
-                        assert report['status'] == 'exported' and report['release_ready'] is False
-                        assert report['run_id'] == capture_path.parent.name
-                        assert report['capture_tool_sha256'] == hashlib.sha256((ROOT / 'scripts/capture_code_review_quality.py').read_bytes()).hexdigest()
-                        assert capture['result'] == guidance and capture['origin']['project_id'] == project['id']
-                        assert capture['measurements']['model_calls'] == 2
-                        assert capture['measurements']['input_tokens'] == 14 and capture['measurements']['output_tokens'] == 6
-                        if index == 0:
-                            source.unlink()  # Exact fixture-owned source; export must use persisted facts.
-                    assert captures[0] == captures[1] and original_rows(settings) == before and len(requests) == 2
-                    score_output = tmp_path / 'scored'
-                    score = processes.start('quality-scorer', '-m', 'scripts.code_review_quality_gate', '--dataset', str(DATASET),
-                        '--captures', str(capture_path), '--output-root', str(score_output))
-                    assert await processes.wait(score, timeout=90) == 2
-                    report_path, = score_output.glob('*/report.json')
-                    scored = json.loads(report_path.read_text())
-                    assert scored['status'] == 'partial' and scored['release_ready'] is False
-                    selected, = [item for item in scored['cases'] if item['case_id'] == case['case_id']]
-                    assert selected['status'] == 'pending_adjudication' and selected['origin'] == captures[0]['origin']
-                    assert original_rows(settings) == before and len(requests) == 2
-                    evidence.update(capture_sha256=digest(captures[0]), source_sha256=source_sha,
-                        original_rows_sha256=digest(before), model_requests=2, measurements=captures[0]['measurements'],
-                        origin=captures[0]['origin'], score_status=scored['status'])
-                finally:
-                    await processes.close()
-                    if queue is not None:
-                        await queue.close()
-                    # This unique bucket was proven absent then created by this fixture.
-                    keys = [item['Key'] for page in object_client.get_paginator('list_objects_v2').paginate(Bucket=bucket)
-                        for item in page.get('Contents', [])]
-                    evidence['owned_objects_removed'] = len(keys)
-                    for key in keys:
-                        await objects.delete_object_uri('rustfs://' + bucket + '/' + key)
-                    assert object_client.list_objects_v2(Bucket=bucket).get('KeyCount', 0) == 0
-                    object_client.delete_bucket(Bucket=bucket)
-    finally:
-        # The assigned DB was empty and had no other clients before allocation.
-        # Never FLUSHDB or touch the application's configured DB0.
-        keys = [key async for key in redis.scan_iter()]
-        assert all(key.startswith(b'qa:') for key in keys), 'unattributed key in assigned test DB; preserve it'
-        evidence['owned_redis_keys_removed'] = [key.decode() for key in sorted(keys)]
-        if keys:
-            await redis.delete(*keys)
-        assert await redis.dbsize() == 0
-        await redis.aclose()
-        (tmp_path / 'quality-cli-evidence.json').write_text(json.dumps(evidence, indent=2), encoding='utf-8')
+        await execute_frozen_review_case(tmp_path, current_source_release, case_index=case_index,
+            model_payload=ModelConfigUpdateRequest(model_name='quality-local-cli', provider='openai',
+                transport='openai_chat_completions', base_url=url, api_key=uuid4().hex, is_active=True,
+                use_provider_defaults=False, capability_overrides=ModelCapabilitiesOverride(streaming=False),
+                max_output_tokens=2048), capture_kind='local_synthetic',
+            provider_scope='real API + independent Worker/capture/scorer + real PG/MySQL/Redis/RustFS; controlled local provider',
+            before_worker=before_worker, validate_capture=validate_capture)
+        assert len(requests) == 2

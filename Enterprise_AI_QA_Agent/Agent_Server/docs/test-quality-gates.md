@@ -468,6 +468,15 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
 Worker／capture／评分进程，模型与业务目标仍为本机受控服务），不等同真实供应商质量、
 独立部署制品、备份恢复或生产灰度。完整 E3/E4 和其它模式仍需单独验收。
 
+§614 将同一执行段提取为 `execute_frozen_review_case`：显式接收模型写入 DTO、
+捕获标签、供应商范围声明和审查输入；原合成测试仍逐次核对两次请求、预设答案、
+14／6 Token 与未启动 Worker 前零请求。公共段保留原正式 API／独立 Worker、
+snapshot 与捕获结果相等、删除自有源码后重复导出相等、原数据库全行不变，以及
+独立评分 `partial/pending_adjudication`、`release_ready=false`。模型仅写入本次
+UUID 隔离配置表，不选择或修改共享模型；`external_capture` 和范围声明不认证来源。
+该接缝本身不会读取或调用配置供应商，也不提供费用上限。实际供应商执行仍需确认
+端点和费用，并单独准备绑定捕获 SHA 的独立裁决，不能用此处合成绿色替代。
+
 既有 `tests/test_code_review_execution_cli.py` 的 `complete` 与 `asset_gap` 边界分别验证
 正常终态和结果资产缺窗后的独立 recovery-finalizer；既有
 `tests/test_code_review_stream_cli.py` 的 `complete` 边界验证原生 provider 前缀持久化、

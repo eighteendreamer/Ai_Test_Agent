@@ -25020,3 +25020,25 @@ TDD：f613-contract-red实际 **1 failed／9 passed／14.20秒**，原queued rec
 私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f613-readback.py')"`实际exit0核4份红绿JUnit／三最终源码SHA、精确制品8业务来源、4模型调用／16对象、old recovery从未领取与admission stage／snapshot／ledger相等、新Turn当前input一次／旧tool不泄入及唯一完成事件、三Task完整行摘要，原PG／MySQL账号当前不存在、双Redis撤权／新认证拒绝／原admin ACL保持、S3桶／IAM／派生会话撤销，API metrics_collect_failed为0、锁与原v3稿SHA保持。compileall／pip check／diff check通过；本次实际find_spec确认ruff／mypy仍未安装，未运行。低内存约0.4GiB继续原参数、未自行关闭其它应用或启停服务，未执行SLOWLOG RESET；所有自有执行句柄已终态，提交前另核自有进程。
 
 映射：v4 D／H05、H07–H10、F／§14.3→§613→原recovery-followup可选资源接缝／新独立受限queued旧恢复被新Turn替代与scope contract、质量门／本记录→1契约红＋9绿→154消费者绿→新双环境完整1绿0skip＋原默认11绿0skip→当前四存储受限下原queued recovery与新Turn隔离链已验，无产品状态机／权限／依赖变更。代码审查真实供应商问题质量／全部协议／跨主机、其它模式领域出口、embedding／自然失租首因／生产全局排空与完整其余v4仍未完成。仅五相关文件提交`【test】验证受限旧恢复不能覆盖新回合`，实际ID见Git／后续交付，不含原v3稿／私有原件，不push／PR。整体goal active，不把本窗口作为全系统完成；整体剩余仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
+
+
+## 614. v4 D／§13.4：质量执行链与合成答案分离（2026-11-20，未提交）
+
+§613实际提交d556202801de77288cbf4c2e298038dc075c4652，续接Git只有原v3草稿／私有证据，暂存空。收回上一只读模型配置查询，当前激活grok-4.7、api_key存在，未输出凭据／endpoint、未调用真实供应商。原capture从正式提交证明／结果资产／模型账本／对象SHA只读导出；原score依赖独立裁决且不认证external_capture标签。现有完整quality CLI测试把受控provider答案与执行段内联，尚不能直接复用同一链进行配置供应商验收。本节只提供共用执行接缝，不增加调度、费用治理或生产模式开放。
+
+依据位置→问题→采用方式：原test_code_review_quality_capture_cli的正式project／Session／message、原CLI Worker、两次独立capture与评分→预设模型答案与执行段绑定→提取同一execute_frozen_review_case，调用者显式给ModelConfigUpdateRequest／capture_kind／provider_scope／review_content与供应商检查回调。原两case继续逐次核预设答案／两次请求／14输入6输出Token、Worker前零请求；公共段增加捕获与原snapshot structured_result逐项相等并保持删除自有源码后重复导出相等、全数据库原件不变、独立裁决pending／release_ready=false和自有对象／Redis收尾。仅UUID测试配置表upsert，不改共享模型，标签与operator范围声明不能证明真实供应商。
+
+本地课程评测工程化与CICD的版本化／规则评分不能证明语义质量、Agent轨迹与协议鲁棒性的结果／轨迹／权限共同验证→沿用原冻结历史源码集及capture／score契约，不新造Judge或直接按模型自评给通过。两个case只覆盖既有UTF8采样边界／bounded IO历史回归，after不宣称整文件无缺陷；真实供应商与独立裁决仍待后续授权与实际结果。
+
+TDD：f614-contract-red实际1 failed／11.85秒，AttributeError准确证明缺少复用执行入口；提取后同一契约f614-contract-green实际1 passed／10.36秒，替身仅证明调用者配置能到原runtime边界、不会替换API／Worker／capture执行，不能计真实依赖通过。
+
+环境核实：现有Redis共16逻辑库均有数据，DB4当前4键、没有其它client，不沿用历史空库描述、不删其键。用本机已缓存redis镜像精确sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848，本轮UUID容器绑定127.0.0.1动态端口，96MiB／0.5CPU、maxmemory48mb／noeviction、只读rootfs／16MiB tmpfs、关闭AOF与save，无新拉镜像或依赖升级。首次私有启动器f614-api在服务ready前收到redis.exceptions.ConnectionError，原仅捕OSError导致测试尚未运行；已按原isolated_runtime的既有RedisConnectionError就绪等待方式修正，未改业务断言。首容器已按精确ID／owner标签停止并确认移除，原失败与容器证据保留。新f614-api-ready执行原两case完整链＋接缝契约，最终结果待终态；既有Memgraph／bigdata-major未启停，未执行SLOWLOG RESET或供应商请求。
+
+
+完整f614-api-ready原命令`python -u -m pytest tests/test_code_review_quality_capture_cli.py tests/test_code_review_quality_execution_contract.py -q -rs --tb=short --basetemp=.codex-logs/f614-api-ready -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f614-api-ready.xml`，原五live门、临时专用Redis DB0与既有PG／MySQL／RustFS，实际 **3 passed／237.40秒，0skip／failure／error／deselect／warning**。两个正式业务case各2次loopback SDK请求、14输入／6输出Token、独立capture两次完全相等、原snapshot structured_result相等、原数据库全行快照不变；各8对象／4自有Redis键准确清理，源bytes为原冻结两个SHA。评分仍partial／pending_adjudication、release_ready=false。API／Worker／capture／score stderr未见Traceback／ERROR／metrics_collect_failed。此处current-source归档＋Agent既有Python进程，不是两套新安装制品或真实供应商品质。
+
+私有容器启动器在pytest三绿之后`docker stop --rm`立即inspect，自动删除尚未结束，因owned_container_removed断言返回exit1；该收尾失败未伪报启动器全绿、未为此重跑模型／测试。后续只读确认精确容器ID已不存在；首次私有回读又将Docker实际小写`error: no such object`与大写文本比较而失败，无业务写入。更正为成功的`docker ps --all --no-trunc --filter id=<精确ID>`结构查询，exit0且结果空，证据f614-api-cleanup-observed.json；本轮两个UUID容器均不存在，既有两服务仍运行，原失败文件保留。
+
+跨层命令`python -u -m pytest tests/test_code_review_quality_gate.py tests/test_code_review_quality_capture.py tests/test_code_review_quality_execution_contract.py tests/test_code_review_file_boundaries.py -q -rs --tb=short --basetemp=.codex-logs/f614-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f614-consumers.xml`沿原PG／Redis DB2／loopback RustFS门，实际 **116 passed／55.18秒，0skip／failure／error／deselect／warning**。包含真实历史失败样本重现、原PG只读导出／绑定负例和受控对象／模型、离线独立裁决契约及原文件权限边界；不把替身或local_synthetic标签算真实模型验收。compileall、pip check与diff check通过；ruff／mypy实际未安装，未运行。一次只读hash命令误指Agent_Server/requirements.lock文件不存在，随后核实际根requirements.lock为c7b7b958…c243、原v3稿8a43e941…1ad4保持。
+
+映射：v4 D／§13.4→§614→原质量执行helper／原两case保持供应商精确断言、新scope契约、质量门／本记录→缺入口1红→1契约绿→真实本地完整3绿0skip＋消费者116绿0skip→共用质量执行接缝已验；实际配置供应商执行入口／端点与费用授权／独立裁决、其它模式领域、全部协议／跨主机／embedding／自然失租首因／生产全局排空等v4出口仍未完成。只提交上述四相关文件`【refactor】复用代码审查质量执行与只读捕获链`，实际ID以Git／交付为准，原v3稿及私有证据不提交、不push／PR。整体goal保持active，后续继续配置供应商入口的本地验证后提交具体授权事项；整体剩余仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
