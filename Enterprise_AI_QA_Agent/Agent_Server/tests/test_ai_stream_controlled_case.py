@@ -93,7 +93,7 @@ async def formal_source(h, formal, configuration, *, release_capabilities=None):
     await calls.initialize()
     try:
         session = await h.sessions.create_internal_session(CreateSessionRequest(
-            title="Reviewed AI finite load", project_id=formal.project.id, mode_key="performance_testing",
+            title="Reviewed formal case", project_id=formal.project.id, mode_key=formal.detail.run.mode_key,
             metadata={"source": "test_run_agent_execution", "run_id": formal.detail.run.id,
                 "run_item_id": formal.item.id}))
         turn = str(uuid5(NAMESPACE_URL, f"case-run:{formal.detail.run.id}:{formal.item.id}:{formal.attempt.id}"))

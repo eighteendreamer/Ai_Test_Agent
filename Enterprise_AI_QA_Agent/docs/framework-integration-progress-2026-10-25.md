@@ -25717,3 +25717,27 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f637-readback.py
 compileall（本次runtime与边界测试）、pip check、diff check通过；ruff／mypy未安装未运行。86节点包含本轮最终源码的真实PG／受限RustFS／独立API/Worker、原失败保留、正式新回归运行及历史读者；新准入反例本身是同进程真实HTTP，没有用模型／官方图调用，不能扩大为受控LangGraph已完成逐模式接入、供应商／浏览器质量、强杀或部署E4。§637旧51浏览器绿色未当成本轮重跑，不追加第三方付费调用。
 
 映射：v4 E§12.2／§13.3 → §638 → 原唯一 `_execute_case` 准入／日志、真实loopback反例、质量门／本记录 → 2批各1红1绿→2绿／86跨层绿／独立读回exit0 → 已选不合资格项保留blocked且不发请求已验；完整v4剩余出口继续保留 → 随本节提交 `【fix】阻止不合资格冒烟用例发起请求`，最终ID见Git／交付。不纳入v3稿／私有证据，不push／PR。goal仍active；整体仍粗估 **4–8周有效开发与验收**，真实端点和外部环境等待另计。
+
+## 639. v4 E／§12.1–§12.2、§8.3／§13.3：正式 Smoke 固定用例的原生图审批与原结算矩阵（2026-11-21）
+
+§638已提交 `360b70230`。本节不是重复§633–638的 legacy Worker 证明：那些样本明确关闭了受控图。本次新 `tests/test_smoke_controlled_case.py` 实际连接正式评审／启用版本、CasePlan／套件冻结、原子领取的 RunItem、原上下文装配、官方 SDK／LangGraph 条件回边、原逐项审批、原 Smoke Runner、原 Assessment／Verification 与结算。生产路由、能力开关、依赖和数据库 schema 不变。
+
+参考位置→问题→采用方式：`test_ai_stream_controlled_case.py::formal_source` 和原 `execution/assembly/prepare/wire/result_caps`→复用已有双所有权、冻结输入与审批结算，避免复制调度／恢复→共用 source 的 Session mode 改从真实正式 Run 读取；新测试使用真实 Smoke AgentRegistry／ToolRegistry／ToolRuntimeService handler，不改工具 schema、不替换 handler、不伪造 legacy trusted_case_run_item_id。Smoke catalog 五表用 UUID 名，自有短期 STS 桶仅授权 smoke-plans／framework-models 前缀；模型证据仍由原 FrameworkModelEvidence／账本写入。
+
+测试装配失败如实保留：f639-smoke-first **1 failed／10.72秒**，原模式实际提供 runner／report-writer／knowledge-rag 三工具，初始测试误只期望 runner；f639-smoke-chat **1 failed／23.90秒**，测试把数组路径索引写成 JSON 数字，而原 CaseToolEvidenceReference 明确要求字符串 `"0"`。修正装配后 f639-smoke-chat-fixed **1 passed／25.04秒**。首批四协议矩阵 f639-smoke-native-matrix **8 passed／4 failed／171.52秒**：批准200／500的八节点通过，四拒绝节点被合成模型服务器错误地解析为业务结果JSON，实际官方拒绝是原生文本（Gemini按协议包装）；未修改生产审批／消息处理，只按真实拒绝文本生成 blocked、无check的模型回执，f639-smoke-denied-fixed **1 passed／23.22秒**。这些是测试装配错误，不伪称产品TDD根因。
+
+最终矩阵要求四协议各批准200／批准500／拒绝三个窗口：审批前目标0请求，批准后真实HTTP1次、拒绝0次，固定版本和原Attempt不变；原生四消息 human／ai／tool／ai 全量序列化比较，工具配对；两模型调用／20实际Token、八模型对象长度／SHA逐个读回；批准窗口读回四结果资产；重复两次ACK不增加模型／目标调用、ToolJob或正式结果。模型receipt的call_id只从实际协议tool-result的output_reference读取，不从测试私有job反喂。HTTP500时合成模型刻意声称passed，原Assessment按现有failed ToolJob语义判blocked／deterministic not_run，实际check保留expected200／actual500；未把该分类说成failed，也未当成通过。
+
+```powershell
+# Agent_Server，原runner明确五live门、Redis DB2和本机RustFS；额外正式Plan门显式设置
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f639-smoke-consumers tests/test_smoke_controlled_case.py tests/test_ai_stream_controlled_case.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_mode_skills.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py tests/test_smoke_case_execution_system.py tests/test_smoke_execution_worker_cli.py tests/test_live_smoke_run_assets.py
+# 42 passed／413.06秒，无skip/failure/error/warning/deselect；包括本批完整12个Smoke矩阵和8个原AI负载矩阵
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f639-readback.py
+# exit0：42节点JUnit、12个四messages原件／8次HTTP／24次模型请求、
+# 32份Smoke结果资产摘要、各自IAM／STS撤权清理、原锁及v3摘要核验
+```
+
+compileall（两个测试）、pip check、diff check实际通过；本节验证范围是当前Agent环境、正式框架与真实本地PG／MySQL／Redis／受限RustFS、受控检索端口和合成本地模型／HTTP目标；没有真实供应商质量调用。受控Smoke仍缺冻结版本与任意catalog方案漂移负例、独立Worker／中途强杀／跨主机和E4验收；本节不据正向接线宣称完整模式迁移。§616–617的真实质量失败继续保留，剩余付费额度未使用。v3草稿和私有日志不归属本节；ruff／mypy经find_spec核实未安装，不擅自安装。
+
+映射：v4 E§12.1–§12.2／§8.3／§13.3 → §639 → 正式Smoke受控图矩阵、原共用source按Run模式建Session、质量门 → 装配错误2批红及8绿4红保留→1批准绿／1拒绝绿→最终42跨层绿／独立读回exit0 → 本地正向／阴性消息与结算矩阵已验证，冻结计划漂移及逐模式部署出口继续待验 → 随本节提交 `【test】验证冒烟受控图审批与正式结算`，最终ID见Git／交付。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
