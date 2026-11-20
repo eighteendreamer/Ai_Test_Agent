@@ -25836,3 +25836,34 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f641-readback.py
 compileall（本次CLI测试）、pip check、diff check通过；ruff／mypy经find_spec仍未安装，未运行。证据为当前Agent环境、真实本机独立API／CLI、PG／MySQL／Redis／受限RustFS、官方框架和SDK、合成本地模型／HTTP；不等于双独立安装、真实供应商质量、跨主机、全部故障窗口或E4。多准备项完整图、受控Smoke新回归Run、独立四协议、未知效果与后续恢复窗口仍待；既有§616–617真实质量失败继续保留。只修改测试接缝／质量门／本记录，v3草稿与私有原件不归属；无依赖升级、付费调用、Docker启动、生产默认开关或共享SLOWLOG操作。
 
 映射：v4 A2-3/C/E§10.1／§12.1–§12.2／§13.3 → §642 → 原独立Smoke CLI可选SQL强杀窗口、原件／原producer身份保持与真实case_settle后继／三投递重放、质量门 → 首个真实强杀1绿／最终47跨层绿／独立读回exit0 → Chat批准200的Assessment后正式结算前强杀恢复已验证；其他故障／协议／多项／新回归Run／双安装／跨主机和部署出口继续待验 → 随本节提交 `【test】验证冒烟审批强杀后只结算原结果`，最终ID见Git／交付。goal保持active，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 643. v4 E、§1.3.6／§12.1–§12.2／§13.3：受控Smoke保留原HTTP500并创建新回归Run执行200（2026-11-21）
+
+§642已提交 `fb85daeed42f1174e2544d19d7194aa91023efb9`。续接核实：RunService.create_regression明确不改原Run/Result；AgentRegressionService从原失败Attempt的冻结计划切出新计划并走原CasePlanRun事务。原§634–638的新回归Worker证据为legacy，§641–642受控CLI只覆盖单代运行，不能混合声称受控失败回流已验。本节仅补该真实出口，生产路由／依赖／回归服务与Runner不改。
+
+参考位置→问题→采用方式：原RunService／AgentRegressionService、§634 legacy新回归入口、§641–642独立受控CLI全链与§637相同native plan重跑资产身份、本地《评测工程化与CICD》的版本化／输入输出全部归档→同一生产API和自有资源内先真实HTTP500，保留正式blocked、领域failed／ToolJob failed及原500；调用正式 `/runs/{id}/regression` 创建新agent Run，再由新Run/v2 CLI独立审批执行原固定版本，目标后续返回200。不是清空原Item、替换URI或复用已完成Task。
+
+`test_smoke_controlled_worker_cli.py` 将原执行／审批／结算／只读原生／对象读回／重投正文机械抽为同一个execute_run，两代都完整调用；原三正常及SQL强杀窗口保留。每代请求按真实进入前基线计数，额外断言累计账本2／4、当前binding恰好两条completed及8对象；累计规划仍1次，图调用两代各2次、总HTTP模型请求5次。模型回执仍只读实际协议tool-result，不从私有Job反喂身份。`health_target` 沿原loopback故障→成功样本机制新增可选following_status，默认原状态不变；两个世代的进程／stdout/stderr和结果JSON分别命名，Session事件键逐一登记并清理，不覆盖原失败证据。
+
+首轮 f643-smoke-regression-first **1 passed／298.23秒**：两代Run／Item／Attempt／Task／Result／Binding／Session／Turn身份均新，版本ID不变，新CasePlan且execution_strategy=agent，regression_source_result_id指向原blocked结果；native Smoke plan_id/version相同，领域run_id与四结果URI不同。两代各完成真实审批和终态重投、四messages全量比较、8模型＋4Smoke对象原字节读回。第二代passed后，原Run全量GET严格相等，原15业务表各原行全字段SHA仍在，新行只追加；按原thread重读四张native表SHA集合完全相同，原12对象逐URI重读字节不变，新旧12URI不相交。原失败／成功JSON各自保存，退出前真实PG同时保留两代Run/Result/Attempt。现有生产实现直接通过，本节不伪造产品红灯或宣称生产根因修复。
+
+提交前复核发现相对基线计数需要再显式冻结入口约束，避免第一代的既有“规划1／目标0”被泛化：补 `sends_before == 1 + 2*generation`，HTTP前缀第一代严格空、第二代严格只有原500。没有修改执行／消息／对象断言，也未改变生产源码。进行中的64节点批次已经加载此前测试函数，因此其CLI绿色明确是补断言前的历史；其他59消费者未受调整影响，不无意义重跑整批。随后以最终源码另跑CLI五节点，包含两代完整回归和强杀窗口。首个样本独立只读检查真实Redis DB2，两个Session事件键均0残留。
+
+```powershell
+# Agent_Server；原私有runner保留完整命令、stdout/stderr、JUnit，五live门／DB2／本机RustFS
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f643-smoke-regression-first tests/test_smoke_controlled_worker_cli.py::test_smoke_failure_creates_and_executes_a_new_controlled_regression_run
+# 1 passed／298.23秒，无skip/failure/error/warning/deselect
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f643-smoke-regression-consumers tests/test_smoke_controlled_worker_cli.py tests/test_smoke_execution_worker_cli.py tests/test_smoke_frozen_plan.py tests/test_smoke_plan_execution_boundary.py tests/test_case_execution_adapter.py tests/test_smoke_controlled_case.py
+# 64 passed／1286.57秒；包括默认四协议同进程图矩阵和Smoke消费者。
+# 五个CLI节点使用基线断言补充前的函数；其它59项未受新断言影响。
+# 上批结束后，最终入口约束／五CLI场景再实跑：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f643-smoke-baseline-final tests/test_smoke_controlled_worker_cli.py
+# 5 passed／956.33秒，无skip/failure/error/warning/deselect。
+# 最终源码中原三场景、Assessment后强杀、新建正式Agent回归五窗口全部实际通过。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f643-readback.py
+# exit0：保存的红绿/两代Result、Attempt、checkpoint、原生四表摘要、业务行/object bytes、
+# 两个Session事件键清理以及原锁/v3摘要
+```
+
+证据范围为当前Agent解释器、真实本机独立生产API／CLI及PG／MySQL／Redis／受限RustFS、官方框架与SDK、合成本地模型／HTTP。新两代回归为Chat独立进程；同进程四协议矩阵不能扩大成独立四协议回归或真实供应商质量。多准备项完整图、版本override重规划、未知效果／更多强杀／双安装／跨主机和E4仍待；§616–617质量失败保留，不用剩余付费额度。原v3稿及私有证据不归属，不升级依赖、不启动Docker、不改生产默认开关。goal保持active，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。

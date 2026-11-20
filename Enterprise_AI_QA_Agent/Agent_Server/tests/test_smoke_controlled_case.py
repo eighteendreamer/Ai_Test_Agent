@@ -69,14 +69,15 @@ pytestmark = [
 
 
 @contextmanager
-def health_target(status):
+def health_target(status, *, following_status=None):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            requests.append({"path": self.path, "status": status})
-            body = b'{"status":"ok"}' if status == 200 else b'{"status":"unavailable"}'
-            self.send_response(status)
+            response_status = following_status if requests and following_status is not None else status
+            requests.append({"path": self.path, "status": response_status})
+            body = b'{"status":"ok"}' if response_status == 200 else b'{"status":"unavailable"}'
+            self.send_response(response_status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
