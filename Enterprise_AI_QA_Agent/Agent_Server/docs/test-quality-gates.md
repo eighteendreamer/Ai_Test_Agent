@@ -477,6 +477,35 @@ UUID 隔离配置表，不选择或修改共享模型；`external_capture` 和�
 该接缝本身不会读取或调用配置供应商，也不提供费用上限。实际供应商执行仍需确认
 端点和费用，并单独准备绑定捕获 SHA 的独立裁决，不能用此处合成绿色替代。
 
+§615 的 `tests/test_configured_code_review_quality_cli.py` 提供显式配置入口。只读取得
+指定 MySQL 模型，核对操作员冻结的 `model_config_fingerprint`，保留传输、能力、
+Profile 和上下文长度，将每次输出明确限制为 `min(原值, 2048)` 后写入 UUID 配置表。
+原共享模型不修改；源指纹与执行指纹分别保存在不含凭据的
+`configured-review-declaration.json`。OAuth 刷新和 DTO 无法表示的配置须另行验收，
+不会静默替换；不兼容的 reasoning 预算在执行前明确失败，错误不带凭据记录输入。
+
+该入口沿用每 case 最多 4 次调用、1000000 根 Token 预留和 300 秒，两个固定 case
+最多 8 次调用。Token 预留采用现有字节估计，**不提供金额硬上限**；需在实际执行前
+确认配置端点、固定源码传输和费用，必要时核实单价／账户额度。固定审查输入不包含
+问题目录答案；实际质量仍需绑定捕获 SHA 的独立裁决。默认关闭的节点不能因合成绿色
+而打开，不因 `external_capture` 标签认定真实供应商已认证。
+
+```powershell
+# 仅在端点与费用已明确授权、Redis URL 已确认专用空库后设置。
+$env:RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS='1'
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:QA_REVIEW_MODEL_KEY='<获准的现有模型key>'
+$env:QA_REVIEW_MODEL_CONFIG_SHA256='<获准源配置的model_config_fingerprint>'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='<显式分配的专用空Redis库URL>'
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pytest `
+  tests/test_configured_code_review_quality_cli.py -q -rs --tb=short
+```
+
+`tests/test_configured_review_quality_loopback_cli.py` 仅以合成配置和本地 HTTP 验证该
+caller／原质量链及实际 wire。它故意使用 `external_capture`，仍必须得到
+`capture_authentication=not_performed`、`pending_adjudication` 和
+`release_ready=false`，不能作为真实端点或问题发现质量验收。
+
 既有 `tests/test_code_review_execution_cli.py` 的 `complete` 与 `asset_gap` 边界分别验证
 正常终态和结果资产缺窗后的独立 recovery-finalizer；既有
 `tests/test_code_review_stream_cli.py` 的 `complete` 边界验证原生 provider 前缀持久化、
