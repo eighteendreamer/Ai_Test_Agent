@@ -25741,3 +25741,39 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f639-readback.py
 compileall（两个测试）、pip check、diff check实际通过；本节验证范围是当前Agent环境、正式框架与真实本地PG／MySQL／Redis／受限RustFS、受控检索端口和合成本地模型／HTTP目标；没有真实供应商质量调用。受控Smoke仍缺冻结版本与任意catalog方案漂移负例、独立Worker／中途强杀／跨主机和E4验收；本节不据正向接线宣称完整模式迁移。§616–617的真实质量失败继续保留，剩余付费额度未使用。v3草稿和私有日志不归属本节；ruff／mypy经find_spec核实未安装，不擅自安装。
 
 映射：v4 E§12.1–§12.2／§8.3／§13.3 → §639 → 正式Smoke受控图矩阵、原共用source按Run模式建Session、质量门 → 装配错误2批红及8绿4红保留→1批准绿／1拒绝绿→最终42跨层绿／独立读回exit0 → 本地正向／阴性消息与结算矩阵已验证，冻结计划漂移及逐模式部署出口继续待验 → 随本节提交 `【test】验证冒烟受控图审批与正式结算`，最终ID见Git／交付。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 640. v4 E／§12.1–§12.2、§1.3.4／§13.3：Smoke 审批不能替换已领取用例的冻结计划（2026-11-21）
+
+§639已提交 `d41788fd8bd95b7a2ac341269063d1338d8d7f44`。其完整正向／HTTP失败／拒绝矩阵没有证明任意catalog方案与正式用例一致。本节先补真实负例，未把仅有ToolJob审批当作正式用例执行依据。
+
+真实TDD：`tests/test_smoke_frozen_plan.py` 复用正式评审／启用／领取的固定JSON及原 `bind_case_action`，在真实隔离PG catalog／受限RustFS中保存另一份待审批native plan，经原 `SmokeTestingModeRuntime.handle` 实际执行。f640-smoke-plan-drift-red **3 failed／14.68秒**：同ID/version更换URL后实际GET `/replacement`；改plan_id后实际GET `/health`；selected_indices=[99]静默改变冻结勾选范围、返回无目标证据的普通failed而没有固定来源拒绝。各原输入、结果、请求和清理证据保留。再沿§639原正式双所有权／官方图／真实工具审批／原结算执行同ID目标漂移，f640-smoke-native-drift-red **1 failed／24.37秒**，审批后实际GET `/replacement`，准确失败于目标应零请求的断言。没有用替身响应替换Runner。
+
+根因：catalog的同版本保护只能保证自身版本内容；工具审批只授权模型给出的参数。原执行入口校验两者一致，却没有与已领取正式用例的固定版本关联，故两个各自有效的身份仍可组合执行错误内容。参考位置→采用方式：原 `fixed_action_context/bind_case_action`、`case_operation._verification_source` 和 `resolve_ai_stream_load_plan` 的固定源读取，以及本地课程《Agent轨迹与协议鲁棒性》《Agent测试专项》的结果＋轨迹／幂等测试要求→在Smoke原唯一执行入口、既有勾选规则之后及冻结／凭据／目标请求之前，复核原binding／context摘要／归属item，按原唯一expected-source规则读取计划并比较已加载有效内容。新 `fixed_plan.py` 只承担该领域来源比较；不新增Runner、调度层、查询最新用例、恢复分支或fallback。
+
+正式受控Smoke固定用例JSON在 `content_json.smoke_plan` 保存完整native `SmokeExecutionPlan`；已领取CasePlan的准备项按既有规则从 `instructions.smoke_plan` 读取，project_scope为正式project_id。原审批仍使用已有plan_id／plan_version，内联方案权限不扩大。ID、version、目标、步骤、断言、选择、来源及其余输入严格比较，只排除原存储写入的status／updated_at／rustfs_uris三个生命周期字段。拒绝返回原工具failed形状、明确 `fixed_smoke_plan_mismatch`，追加结构化日志与现有 `input_validation` 未执行事实；不记录正文／凭据。原交互式或legacy服务端执行没有正式case_execution，不引入固定源要求。Registry的现有ID／勾选字段说明同步要求，不增加公开参数或持久schema。
+
+修复后 f640-smoke-plan-drift-green **4 passed／30.07秒**（三领域负例和原Chat审批图负例），各目标均零请求。继续补原绑定缺失／摘要漂移和合法窗口，f640-smoke-current-version-compat **6 passed／20.77秒**：真实新建／评审／启用更新用例后，已领取旧版本仍走原 `/health`；catalog先经原save_approved_plan写入状态、updated_at和URI，再用相同selected_indices=[1]执行，正确允许；固定context／原版本保持。后续全量回归同时覆盖四协议各原12正反窗口和4个真实审批后的catalog漂移窗口；漂移known-failed工具结果可完成原blocked结算，两次ACK不重跑，四native messages仍全量比较。
+
+初版全量 f640-smoke-frozen-full **108 passed／428.57秒**、无skip/failure/error/warning/deselect；未将其当最终完成。提交前读原 `case_operation._verification_source` 和owned_plan三阶段实现，发现草稿把阶段收紧为case并排除prepare，不符合原固定源规则。新测试真实创建seed→target→after-read的CasePlan／冻结／领取context，分别用原before／after的绑定执行其固定instructions计划；f640-smoke-owned-phases-red **2 failed／12.59秒**，合法项被误拒、HTTP实际0而应1。移除该阶段白名单，直接复用原 `_verification_source`，没有降低绑定／内容断言；f640-smoke-owned-phases-green **8 passed／26.06秒**。此两合法分支是原领域Runner边界证明，不伪称已覆盖多阶段完整图结算；最终源码重新跑全量，保留108绿与本次误拒红样本。
+
+```powershell
+# Agent_Server，原runner明确五live门、Redis DB2、本机RustFS；额外正式Plan门显式设置
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f640-smoke-plan-drift-red tests/test_smoke_frozen_plan.py
+# 上述初始三真实红
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f640-smoke-native-drift-red 'tests/test_smoke_controlled_case.py::test_fixed_smoke_catalog_drift_cannot_execute_after_native_approval[openai_chat_completions]'
+# 真实审批后仍执行替换目标的红
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f640-smoke-frozen-full tests/test_smoke_controlled_case.py tests/test_smoke_frozen_plan.py tests/test_live_smoke_run_assets.py tests/test_smoke_execution_worker_cli.py tests/test_live_smoke_plan_versions.py tests/test_smoke_plan_execution_boundary.py tests/test_case_execution_adapter.py tests/test_smoke_case_execution_system.py tests/test_smoke_project_isolation.py tests/test_smoke_mode_skills.py tests/test_performance_case_execution_system.py tests/test_smoke_catalog_schema_lifecycle.py tests/test_legacy_smoke_history.py tests/test_legacy_smoke_import_preflight.py tests/test_legacy_smoke_import_postgres_live.py tests/test_artifact_storage_service.py
+# 初版108 passed／428.57秒；后续合法prepare修正后以新证据目录重跑相同16文件：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f640-smoke-frozen-final tests/test_smoke_controlled_case.py tests/test_smoke_frozen_plan.py tests/test_live_smoke_run_assets.py tests/test_smoke_execution_worker_cli.py tests/test_live_smoke_plan_versions.py tests/test_smoke_plan_execution_boundary.py tests/test_case_execution_adapter.py tests/test_smoke_case_execution_system.py tests/test_smoke_project_isolation.py tests/test_smoke_mode_skills.py tests/test_performance_case_execution_system.py tests/test_smoke_catalog_schema_lifecycle.py tests/test_legacy_smoke_history.py tests/test_legacy_smoke_import_preflight.py tests/test_legacy_smoke_import_postgres_live.py tests/test_artifact_storage_service.py
+# 最终110 passed／435.70秒，无skip/failure/error/warning/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f640-readback.py
+# exit0：真实3+1漂移红／2合法误拒红、各批红绿JUnit、最终110节点、
+# 原12+4漂移native矩阵、5领域拒绝、原版本与before/after合法窗口、24组受限桶撤权清理及锁/v3摘要
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f639-readback.py
+# exit0：独立重读§639证据；不是把其历史42绿冒充最终源码
+```
+
+compileall（Smoke模块／Registry／两测试）、pip check、diff check通过；ruff／mypy仍未安装未运行。本节仍是实际本机存储、官方SDK／LangGraph与合成本地模型／HTTP目标；固定源负例使用真实Runner，四协议组合另外经过原正式审批与结算，不混作真实供应商质量或受控Smoke独立Worker强杀证明。原legacy独立Worker在消费方批中另外运行。v3稿／私有证据不提交，不升级依赖、不启动Docker、不使用共享SLOWLOG RESET测试、不发起付费调用。
+
+映射：v4 E§12.1–§12.2／§1.3.4／§13.3 → §640 → 原唯一执行入口固定计划来源校验／现有未执行事实与日志／Registry契约、真实漂移及合法before/after／旧版本回归、原四协议审批结算矩阵 → 3+1目标漂移红→4绿／6绿／初版108绿→2合法项误拒红→原唯一取值规则修正8绿→最终110跨层绿／独立读回exit0 → 固定源漂移阻断和合法项已验证；多准备项完整图、受控Smoke独立进程／强杀／跨主机、真实质量与E4继续待验 → 随本节提交 `【fix】绑定冒烟执行与已领取固定计划`，最终ID见Git／交付。goal保持active，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。

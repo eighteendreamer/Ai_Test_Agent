@@ -32,6 +32,7 @@ from src.modes.smoke_testing_mode.contracts import (
     utc_now,
 )
 from src.modes.smoke_testing_mode.plan_store import SmokePlanStore
+from src.modes.smoke_testing_mode.fixed_plan import validate_fixed_smoke_plan
 from src.modes.smoke_testing_mode.project_resolver import SmokeProjectResolver
 from src.modes.smoke_testing_mode.result_analyzer import SmokeResultAnalyzer
 from src.modes.smoke_testing_mode.source_resolver import SmokeSourceResolver
@@ -331,6 +332,19 @@ class SmokeTestingModeRuntime:
             selected_indices = set(self._int_list(arguments.get("selected_indices")))
             for idx, case in enumerate(plan.cases, start=1):
                 case.selected = idx in selected_indices
+        try:
+            validate_fixed_smoke_plan(
+                plan, bundle=context_bundle, binding=getattr(context, "case_action_binding", None),
+            )
+        except ValueError as exc:
+            logger.warning("smoke_fixed_plan_rejected", extra={
+                "plan_id": plan.plan_id, "plan_version": plan.version,
+                "run_item_id": context_bundle.get("run_item_id"), "error_type": type(exc).__name__,
+            })
+            record_non_execution = getattr(context, "record_non_execution", None)
+            if callable(record_non_execution):
+                record_non_execution(stage="input_validation", reason="fixed_smoke_plan_mismatch")
+            return reject("fixed_smoke_plan_mismatch", "冒烟方案与已领取用例的固定版本不一致，未执行目标请求。", warnings)
         try:
             plan, approval_warnings = await self._plan_store.save_approved_plan(
                 plan,

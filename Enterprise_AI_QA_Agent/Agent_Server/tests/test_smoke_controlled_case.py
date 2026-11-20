@@ -98,7 +98,7 @@ def health_target(status):
 
 
 @asynccontextmanager
-async def smoke_case(h, plan):
+async def smoke_case(h, plan, *, with_preparations=False):
     env, store, _suites, creator, *_ = h.reviewed_domain
     project = await env.projects.create(ProjectCreateRequest(project_key="controlled-smoke", name="Controlled Smoke"))
     plan.project_scope = project.id
@@ -106,7 +106,17 @@ async def smoke_case(h, plan):
         "smoke_plan": plan.model_dump(mode="json"), "expected_status": 200}
     bundle = await active_case(env, project, "controlled-smoke", content, mode="smoke_testing")
     await env.service.save_policy(project.id, CasePlanningPolicy(action_binding_protocol="case-action-binding-v1"))
-    env.service._models = SequenceModel(lambda context: finish(item(context, "controlled-smoke", key="target")))
+    def decision(context):
+        target = item(context, "controlled-smoke", key="target")
+        if not with_preparations:
+            return finish(target)
+        target["depends_on"] = ["seed"]
+        def preparation(key, dependencies):
+            return {"key": key, "kind": "prepare", "reason": "Use the owned fixed health plan",
+                "evidence_ids": target["evidence_ids"], "depends_on": dependencies,
+                "instructions": deepcopy(content)}
+        return finish(preparation("seed", []), target, preparation("after-read", ["target"]))
+    env.service._models = SequenceModel(decision)
     fixed = await env.service.create(project.id, CasePlanningRequest(
         objective=content["objective"], candidate_case_ids=[bundle.case.id]))
     assert fixed.status == "planned"
@@ -123,7 +133,9 @@ async def smoke_case(h, plan):
     detail = await store.get_execution_detail(detail.run.id, selected.id, attempt.id)
     selected = next(row for row in detail.items if row.id == selected.id)
     context = build_agent_case_context(detail, selected, bundle.version)
-    assert context.steps[0].content_json == content and selected.status == "running"
+    assert next(step for step in context.steps if step.item.key == "target").content_json == content
+    assert selected.status == "running"
+    assert [step.phase for step in context.steps] == (["before", "case", "after"] if with_preparations else ["case"])
     assert next(row for row in detail.attempts if row.id == attempt.id).plan_snapshot_identity is not None
     yield SimpleNamespace(project=project, version=bundle.version, fixed=fixed, detail=detail,
         item=selected, attempt=attempt, context=context, store=store, env=env)
@@ -177,7 +189,7 @@ async def smoke_ports(h, objects, projects):
             h.settings.database.postgres_tool_job_table])
 
 
-def graph_replies(transport, arguments, decision):
+def graph_replies(transport, arguments, decision, *, rejected=False):
     tool = _tool_reply(transport)
     if transport == "openai_chat_completions":
         tool["choices"][0]["message"]["tool_calls"][0]["function"] = {
@@ -220,12 +232,12 @@ def graph_replies(transport, arguments, decision):
         receipt = {"schema_version": 1, "steps": [{"item_key": "target",
             # Even a model's incorrect pass claim on HTTP500 must be judged by
             # the existing evidence evaluator, never by this synthetic answer.
-            "status": "passed" if decision == "approved" else "blocked",
+            "status": "passed" if decision == "approved" and not rejected else "blocked",
             "summary": "Reviewed HTTP health evidence", "checks": [{
                 "name": "health HTTP status", "expected_path_tokens": ["expected_status"], "operator": "equals",
                 "observations": [{"call_id": output["output_reference"]["call_id"],
                     "output_path_tokens": ["run_result", "case_results", "0", "evidence", "0", "status_code"]}],
-            }] if decision == "approved" else [], "outputs": {}}]}
+            }] if decision == "approved" and not rejected else [], "outputs": {}}]}
         final = _reply(transport)
         text = json.dumps(receipt)
         if transport == "openai_chat_completions":
@@ -243,7 +255,7 @@ def graph_replies(transport, arguments, decision):
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("decision,http_status", [("approved", 200), ("approved", 500), ("denied", 200)])
 async def test_fixed_smoke_case_uses_native_approval_runner_and_settlement(
-        formal_harness, tmp_path, transport, decision, http_status):
+        formal_harness, tmp_path, transport, decision, http_status, *, catalog_drift=False):
     h0 = formal_harness
     with health_target(http_status) as (target, requests):
         assertion = SmokeAssertion(kind="status_code", target=target, expected=200)
@@ -256,7 +268,7 @@ async def test_fixed_smoke_case_uses_native_approval_runner_and_settlement(
             async with smoke_case(h0, plan) as formal:
                 arguments = {"action": "execute_approved_plan", "plan_id": plan.plan_id, "plan_version": plan.version,
                     "_case_action": {"item_key": "target"}}
-                respond, calls, references = graph_replies(transport, arguments, decision)
+                respond, calls, references = graph_replies(transport, arguments, decision, rejected=catalog_drift)
                 with _provider(transport, response_factory=respond) as (url, sends):
                     configuration = _config(transport, url)
                     async with formal_source(h0, formal, configuration) as s:
@@ -267,7 +279,11 @@ async def test_fixed_smoke_case_uses_native_approval_runner_and_settlement(
                         execution_caps = result_caps()
                         async with execution(s, configuration, prepare_input=prepare_input,
                                 claim_capabilities=execution_caps) as h, smoke_ports(h, objects, formal.env.projects):
-                            saved_plan, warnings = await h.tools._smoke_testing_mode_runtime._plan_store.save_plan_version(plan)
+                            catalog_plan = plan.model_copy(deep=True)
+                            if catalog_drift:
+                                catalog_plan.target_url = target.replace("/health", "/replacement")
+                                catalog_plan.cases[0].steps[0].api.url = catalog_plan.target_url
+                            saved_plan, warnings = await h.tools._smoke_testing_mode_runtime._plan_store.save_plan_version(catalog_plan)
                             assert warnings == [] and saved_plan.plan_id == plan.plan_id
                             caps = replace(execution_caps, controlled_case_approval_finalization_available=True,
                                 controlled_case_approval_assessment_available=True, controlled_case_approval_settlement_available=True)
@@ -300,24 +316,29 @@ async def test_fixed_smoke_case_uses_native_approval_runner_and_settlement(
                             selected = next(row for row in saved.items if row.id == s.item.id)
                             # Original Assessment treats failed ToolJobs as
                             # settled but unusable evidence (check=not_run).
-                            expected = "passed" if decision == "approved" and http_status == 200 else "blocked"
+                            expected = "passed" if decision == "approved" and http_status == 200 and not catalog_drift else "blocked"
                             (tmp_path / "smoke-assessment.json").write_text(json.dumps({
-                                "expected": expected, "actual": selected.status,
+                                "expected": expected, "actual": selected.status, "actual_http": requests,
                                 "assessment": result.assessment_asset.model_dump(mode="json")}, indent=2), encoding="utf-8")
+                            target_count = int(decision == "approved" and not catalog_drift)
+                            assert requests == ([{"path": "/health", "status": http_status}] if target_count else [])
                             assert selected.status == expected and selected.result_id == result.settlement_receipt.result_id
                             assert len(saved.results) == 1 and saved.results[0].attempt_id == s.attempt.id
                             job = await h.jobs.get_job(job.id)
-                            assert job.status.value == (("completed" if http_status == 200 else "failed")
+                            assert job.status.value == (("completed" if http_status == 200 and not catalog_drift else "failed")
                                 if decision == "approved" else "denied")
                             assert references == ([{"call_id": job.call_id, "output_path_tokens": []}]
                                 if decision == "approved" else [])
-                            if decision == "approved":
+                            if catalog_drift:
+                                assert job.output_payload["error"] == "fixed_smoke_plan_mismatch"
+                                verification, = result.assessment_asset.verification_results
+                                assert verification.metadata["checks"] == []
+                            elif decision == "approved":
                                 verification, = result.assessment_asset.verification_results
                                 check, = verification.metadata["checks"]
                                 assert check["actual"] == http_status and check["expected"] == 200
                                 assert check["method"] == "deterministic"
                                 assert check["status"] == ("passed" if http_status == 200 else "not_run")
-                            assert requests == ([{"path": "/health", "status": http_status}] if decision == "approved" else [])
                             assert len(calls) == len(sends) == 2
                             ledger = await s.calls.snapshot(s.binding)
                             assert ledger.reserved_calls == 2 and ledger.actual_tokens == 20
@@ -334,7 +355,7 @@ async def test_fixed_smoke_case_uses_native_approval_runner_and_settlement(
                             assert messages_to_dict(deserialize_messages(result.state["framework_messages"])) == messages_to_dict(native)
                             assert native[2].tool_call_id == native[1].tool_calls[0]["id"]
                             assets = {}
-                            if decision == "approved":
+                            if decision == "approved" and not catalog_drift:
                                 output = job.output_payload
                                 assert output["storage_warnings"] == []
                                 assert output["plan_id"] == plan.plan_id and output["plan_version"] == plan.version
@@ -350,10 +371,17 @@ async def test_fixed_smoke_case_uses_native_approval_runner_and_settlement(
                                     controlled_case_reader=reader) == result.settlement_receipt
                             assert before == (await s.calls.snapshot(s.binding), await h.jobs.get_job(job.id),
                                 await formal.store.get_run(s.item.run_id))
-                            assert len(sends) == 2 and len(requests) == (1 if decision == "approved" else 0)
+                            assert len(sends) == 2 and len(requests) == target_count
                             (tmp_path / "smoke-controlled-outcome.json").write_text(json.dumps({
-                                "transport": transport, "decision": decision, "http": requests, "case_version_id": s.version.id,
+                                "transport": transport, "decision": decision, "catalog_drift": catalog_drift,
+                                "http": requests, "case_version_id": s.version.id,
                                 "run_item_id": s.item.id, "status": selected.status, "model_requests": len(sends),
                                 "native_messages": messages_to_dict(native), "assets": assets, "owned_bucket": bucket,
                                 "settlement": result.settlement_receipt.model_dump(mode="json"),
                             }, indent=2), encoding="utf-8")
+
+
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_fixed_smoke_catalog_drift_cannot_execute_after_native_approval(formal_harness, tmp_path, transport):
+    await test_fixed_smoke_case_uses_native_approval_runner_and_settlement(
+        formal_harness, tmp_path, transport, "approved", 200, catalog_drift=True)
