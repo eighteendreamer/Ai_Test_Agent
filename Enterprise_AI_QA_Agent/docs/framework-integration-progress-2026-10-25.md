@@ -25125,3 +25125,47 @@ f617-consumers实际命令`python -u -m pytest tests/test_configured_review_resp
 映射：v4 D／§13.4、§17.3→§617→真实after完整原caller／12对象与checkpoint／ledger保留、新脱敏实际失败fixture与官方框架离线回归、质量门／本记录→真实after1红（加§616 before1红，共6实际请求、0正式capture）；offline2绿／原跨层135绿0skip→当前API-key配置端点组合不能完成选定structured输出、所报输出计数不能以request cap代替；客户端正确拒绝和真实usage保留已验证，无生产逻辑改动。仅四相关文件提交`【test】回放真实配置端点的结构化响应失败`，实际ID以Git／交付为准，不含原wire／供应商运行日志／v3稿，不push／PR。
 
 该具体D质量出口的后续条件：端点／模型组合实际遵守选定强制工具及输出计数契约，或另外明确授权并验证兼容的配置；不能继续盲试／抬预算／自动从Markdown提取／把错误算通过。未授权其它模型／embedding或额外收费目标，本轮剩余2次额度不使用。完整系统仍未完成，goal保持active，非此条件所阻的其它v4实现／本地验收可继续；其它模式领域／全部协议／跨主机／embedding／自然失租首因／生产全局排空等完整范围未缩小。整体剩余仍粗估 **4–8周有效开发与验收**，该端点修正、外部环境／授权等待另计，不能据当前局部绿色承诺全系统完成日期。
+
+
+## 618. v4 E／§12.1、F／§14.1–14.3：独立四存储受限身份下的正式case_execute（2026-11-20，执行中）
+
+§617实际提交78454da24，上一goal turn四项提交／真实端点原件与拒绝回放为实质进展，不是无进展或全系统完成。续接核Git仅原v3稿／私有证据、暂存空，Memgraph／bigdata-major仍9天运行，内存约0.59GiB，未关用户应用或启停已有服务；grok-4.7／api.layso.ai当前组合两case不能完成，6次已用调用后停止收费，不因新goal turn重置授权。该D质量出口阻塞保留；其它本地验收可继续，整体goal保持active。
+
+本节实际缺口：原test_controlled_case_execution_cli已有完整正式固定case／三次审批／原子RunItem领取／结果／原对象／终态重放与多恢复边界，§440等旧默认维护身份结果不能加上§611–613受限代码审查就宣称正式case_execute也四介质受限。选择原complete边界独立组合，后续恢复边界继续待验；不重建领域Runner或复制恢复分支，也不开放生产路由。
+
+依据位置→问题→采用方式：原formal完整函数＋§610–613的runtime_factory／对象桶／流／明确维护观察接缝→formal helper内联维护runtime、随机桶流和XINFO STREAM观察，不能复用已有四介质身份→只加runtime_factory／object_bucket／worker_stream／stream_observer_url四可选参数，默认原值保持。原运行与最终重放全部断言保留；仅assert_drained的XINFO STREAM读取可显式用维护观察URL，业务Redis仍原42命令／独立11命令observer，不扩权。新test_restricted_controlled_case_cli复用原run_prepared_entries／唯一PG40与MySQL5身份生命周期、原四桶STS(runtime_uploads=true，framework-models原prefix)与双Redis账号、原ReleaseProcesses／两套原锁独立安装。维护准备与业务身份分开，前者不算业务受限证明。
+
+TDD：新test_controlled_case_runtime_scope_contract在原runtime入口处抛RuntimeReached，f618-scope-red实际 **1 failed／22.03秒**，TypeError unexpected keyword runtime_factory准确证明缺接缝。最小四可选参数后同一契约＋原review scope／数据库原件／MySQL原件／Redis真实ACL分段f618-scope-green实际 **21 passed／48.13秒，0skip／failure／error／warning**。该组分段和替身只证明原路径接缝，非正式业务通过。compileall通过，未修改src／依赖／权限集合。
+
+完整f618-independent-formal原`python -u -m pytest tests/test_restricted_controlled_case_cli.py -q -rs --tb=short --basetemp=.codex-logs/f618-independent-formal -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f618-independent-formal.xml`已启动，原五live门／共享DB2仅UUID流／既有PG／MySQL／RustFS，RUN_OFFLINE_RELEASE_INSTALL=1与原f517-cache-wheels。两套本次原锁独立prefix、精确78454da24源码制品，预初始化三empty入口后执行原完整正式链：上传源文档→草稿评审／固定版本启用→规划／冻结run→原TestRun Worker产生case_execute→三个真实审批／POST GET DELETE→评估／正式结果／延迟ACK→两v2原投递和原run投递终态重放。原完整断言＋源safe bytes／16模型对象／10业务ENTRY来源、PG结构／checkpoint迁移／MySQL完整原件观察、四桶／双Redis账号收尾均必验；最终结果待终态，不提前计绿。模型与订单目标均原loopback服务，真实供应商质量／跨主机／其它领域模式和正式case其它故障窗口继续未验。
+
+
+首完整f618-independent-formal实际 **1 failed／606.85秒，0skip／error／warning**。两套本次全新原锁安装／pip check均通过、安装stderr空、两个独立consumer旧制品导入与原生图小样通过117 distributions，精确78454da24当前制品在producer归档stderr空；随后原scoped_storage四桶前置权限校验foreign_delete抛botocore.exceptions.ConnectionClosedError（RemoteDisconnected），没有收到合法HTTP响应，故不能当403或权限通过。正式API／RunItem链尚未开始，没有case正式结果，不能将安装绿色算业务绿色。四个自有桶／用户／策略与派生session已由原finally清理／撤权，scoped-bucket-cleanup.json完整；原两服务未重启，bigdata-major RestartCount=0／StartedAt仍11月10日。
+
+先诊断再推进：只读docker logs目标时间窗为空，容器无supervisorctl，随后按实际ps／/proc/34698/fd/1查到原RustFS日志/opt/software/RsutFS/logs/rustfs.log。原PID34698仍在，读取tail250时对可能凭据字段整行用SHA代替保存私有redacted日志，不输出密钥。12:15:33原窗口有GetObject／PutObject AccessDenied，未见本次DeleteObject日志或panic，不能从缺日志推定客户端未发或服务器根因；服务实例未重启。没有改服务器、依赖、连接池／socket或SDK重试策略，也没有把断连当拒绝。
+
+缩小到原test_original_storage_uses_real_restricted_temporary_credentials_for_objects_and_restore，f618-sts-focus实际 **1 passed／4.61秒，0skip／failure／error／warning**：当前同实例原SDK新UUID身份下原四个拒绝全部实际403，指定读／写／复制移动／备份恢复和撤权均过。该小样证明当前服务与原scope可用，不证明首次断连根因已修复，不替代完整formal组合。本节保留连接断开为未解释的首次基础设施失败；在完成这个专项查证后仅再开一个新的完整运行验证业务，仍原max_attempts=0／完整权限断言、不循环盲重试或关闭用户应用。若再次同故障，将转更细协议取证而非继续重复大组。
+
+
+补齐诊断范围差异：上述原专项默认单桶；再以与formal完全相同的runtime_uploads=true＋framework-models/*四桶原scope，在全新f618-sts-four-buckets仅执行原前置身份／四403／仅自有桶列表，实际脚本exit0／5.69秒，四拒绝均AccessDenied／403，四桶／IAM／派生session撤权清理原件完整。此为同scope的真实小范围验证，不加失败重试、换参数或修改服务，不算正式case通过。原完整失败的ConnectionClosed首因仍未证明，不因小样绿色抹去；新的完整f618-independent-formal-second只运行一次同最终源码，当前仍在两套原锁全新安装。第一producer／consumer两个prefix及完整结果归档保留，第二次不会复用已结束prefix。
+
+
+完整第二次f618-independent-formal-second实际 **1 passed／1200.71秒（20分00秒），0skip／failure／error／deselect／warning**。原五live门／DB2／原wheelhouse，原同一完整命令仅新basetemp／JUnit／log。两套本次原锁全新安装／pip check／117 distributions、安装stderr空；精确78454da2425d4c810d3033d2680a37e6ff18ceed制品archive c03dcfd7…639ad，原维护三empty入口与正式10业务ENTRY均验证来源，业务PG40／MySQL5预初始化、checkpoint_auto_setup=false、Redis42＋observer11和四桶STS。原运行账号无DDL／checkpoint DELETE／管理权，未扩权限／改产品／升级依赖。独立运行结束句柄与Windows精确PID退出码0双核，无观察超时重启。
+
+完整正式链实测：正式项目／源文档上传safe bytes相等、草稿submit-review→activate固定版本→原规划冻结run→TestRun Worker产生attempt0 case_execute→原v2初始与三审批4Task各attempt1 completed→原loopback真实POST／GET／DELETE各一次、订单最终不存在→非空Verification／正式passed结果入库→原Run PEL延迟终态ACK→原initial／末approval两v2投递与原run投递分别重放。总5模型请求（planning＋3 agent_operation＋receipt）、4条completed框架账本、3completed api-test-runner Job，原run／Task hash与模型／效果数量重投后不变。16模型request／response／wire对象长度／SHA精确读回、四桶中safe仅1原源对象、temp／quarantine为空；PG全物理结构与checkpoint_migrations全行不变、MySQL完整身份／DDL保持及唯一model upsert的自增一步、其余配置原件保持。10业务ENTRY均独立consumer prefix／精确源码／117 distributions和原受限user集合，原审批／原件／终态assert全部执行。
+
+原四桶／IAM／派生session与两Redis账号撤权、新认证拒绝／原admin ACL保持通过；所有业务API日志metrics_collect_failed另在readback核，不因业务绿推定。首完整ConnectionClosed失败未解释、更未声称修复；一次相同scope小样确认当前实际403后才运行本第二组，保留两组安装／失败／绿色证据，不继续重复全组。旧默认helper完整消费者f618-default-complete已开始原complete节点＋scope契约，待终态；此新独立组合通过不代替默认新源码消费者。其它formal恢复窗口、供应商品质／跨主机／其它模式、自然失租首因及全部剩余v4出口保留未完成。
+
+
+默认f618-default-complete沿原五live门／DB2／既有服务执行`python -u -m pytest tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[complete] tests/test_controlled_case_runtime_scope_contract.py -q -rs --tb=short --basetemp=.codex-logs/f618-default-complete -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f618-default-complete.xml`，原Agent环境／current-source归档，实际结果以本组最终JUnit为准，不与独立双安装混称。随后同四可选参数相关的受控图／runtime／dispatch／finalization与原MySQL／Redis原件消费者f618-consumers启动，尚待终态。独立组原PG与MySQL运行账号另以当前共享管理只读查精确username均count0，f618-runtime-login-readback.json保存；10业务stderr无Traceback／ERROR／metrics_collect_failed。独立组postgres-finally确认Run completed、RunItem／Attempt／Result passed、三Job completed／三approval approved及allocation0。其它恢复矩阵与真实供应商质量继续保留，不重复旧绿冒充本步通过。
+
+
+默认f618-default-complete最终实际 **2 passed／628.50秒（10分28秒），0skip／failure／error／deselect／warning**，原complete完整十进程链与scope契约均执行。默认仍原isolated_runtime／随机桶与stream／原观察URL、Agent当前环境和current-source归档，不混称独立双安装。原全部固定用例／审批／Run结果／16对象／终态重放断言保持；AST逐项比较原文件全部assert表达式完全相同，未删除／弱化或以替身换掉完整业务。
+
+扩大f618-consumers命令`python -u -m pytest tests/test_controlled_case_runtime_scope_contract.py tests/test_controlled_case_graph.py tests/test_controlled_case_runtime.py tests/test_controlled_case_dispatch.py tests/test_controlled_case_finalization.py tests/test_mysql_runtime_originals.py tests/test_redis_scoped_runtime.py -q -rs --tb=short --basetemp=.codex-logs/f618-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f618-consumers.xml`，原五live门／DB2／既有服务，实际 **130 passed／440.97秒（7分20秒），0skip／failure／error／deselect／warning**。覆盖原四传输SDK／loopback受控图条件回边与审批、未知请求不重发／取消／预算、固定准备runtime、双租约／dispatcher、唯一finalizer／事务失败／漂移及MySQL自增／Redis ACL原件；不将其所有替身说成独立业务，正式业务证明使用上面两组完整CLI。低内存最低约0.46GiB沿原参数完成，未关闭用户应用、调整租约／等待或重启正在运行的测试。
+
+私有`python -X utf8 .codex-logs/f618-readback.py`最终实际exit0核七份JUnit：缺接缝1红→21绿、首完整STS断连1红／原scope小样1绿、第二双环境完整1绿、原默认完整2绿及130消费者绿。另核相同四桶小样exit0、三测试最终SHA、精确制品／117 distributions／10ENTRY及运行identity、16原对象bytes／SHA、PG结构／migration原件、MySQL真实一次upsert增量和其它全原件、Run／Item／Attempt／Result正式passed／三Job与approval、重投无新增调用效果、独立prefix已由原fixture移除、运行PG／MySQL账号当前不存在、双Redis撤权与四桶IAM／派生session撤销、10业务stderr无Traceback／ERROR／metrics_collect_failed、原锁与v3草稿SHA保持。第一次私有读回脚本从.codex-logs启动缺root/tests导入路径而ModuleNotFoundError，补私有sys.path后读回成功，不改产品导入或业务测试。首STS ConnectionClosed根因明确保持unproven，不把第二绿当修复证明。
+
+compileall、Agent pip check、diff check实际通过；ruff／mypy本次find_spec仍不存在，未运行；未执行共享SLOWLOG RESET／真实供应商／额外目标或服务重启。所有自有执行句柄终态、暂存前另核Git／自有进程。映射：v4 E／§12.1、F／§14.1–14.3→§618→原formal四可选资源接缝、新scope契约／独立四存储完整normal链、质量门／本记录→1契约红→21分段绿；首完整基础设施1红保留→同scope查证→新双安装完整1绿0skip＋原默认2绿0skip＋130消费者绿0skip→该正常正式case_execute链在独立同时受限四存储身份下已验，无src／权限／依赖变化。仅五相关文件提交`【test】验证独立受限身份的正式用例执行链`，实际ID以Git／交付为准，不含原v3稿／私有原件、不push／PR。
+
+完整formal的settlement_rollback／stop_before_admission／各backup恢复组合在此身份下、其它模式领域／真实供应商质量／全部协议配置与跨主机／embedding／自然失租首因／生产全局排空及原完整v4出口仍未完成，不能把本normal完整链称E阶段或全系统完成。下一步复用同一原formal settlement故障边界和维护门做受限恢复组合，先补契约／真实失败后改最小接缝，不复制恢复链。整体goal保持active；整体剩余仍粗估 **4–8周有效开发与验收**，端点协议修正、外部环境／授权等待另计。

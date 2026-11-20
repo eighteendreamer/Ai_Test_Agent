@@ -597,6 +597,20 @@ Dispatcher／独立进程，以及原9个交付窗口和新增真实PG短锁预�
 为753 passed／1 failed／1 skipped，失败故障来源保持断言后修正并纳入上述70项；
 未重新完整跑17文件，不称其最终全绿。MySQL生命周期参数仍未验收。
 
+§618 的 `tests/test_restricted_controlled_case_cli.py` 复用原
+`test_controlled_case_execution_cli.py` 的完整 `complete` 边界，正式 API／TestRun
+Worker／Agent v2 Worker 走同一固定版本、三审批、真实 loopback HTTP 效果、正式结果
+与终态重放链。helper 仅接收可选 runtime、对象桶、任务流和显式 stream 观察 URL，
+默认行为保持。组合使用两套原锁独立安装、精确源码、原 PG40／MySQL5 预初始化身份、
+Redis42＋observer11 和四桶 STS；业务身份不取得 DDL／管理权限，XINFO STREAM 的测试
+观察用明确的维护连接。
+
+该专项要求原 source safe 对象和 16 个模型对象逐字节核对、全部业务进程来源／运行
+身份、原 PG 结构／checkpoint migration 和 MySQL 预期一次模型写入之外的原件保持。
+接缝分段测试不是该完整组合的通过证明；真实命令、红绿、独立安装及撤权证据逐项追加
+原实施记录。此处模型及订单目标均为 loopback；真实供应商品质、其余恢复边界、
+跨主机和全部其它模式另验，不据此授权发布。
+
 ## 原有质量门与历史命令
 
 在 `Agent_Server` 目录使用现有环境运行，不自动安装或升级依赖：

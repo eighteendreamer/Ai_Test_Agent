@@ -59,6 +59,7 @@ pytestmark = pytest.mark.skipif(
 @pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission", "database_restore", "completed_database_restore", "redis_database_restore", "mysql_redis_database_restore"])
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     tmp_path, current_source_release, boundary, request,
+    *, runtime_factory=isolated_runtime, object_bucket=None, worker_stream=None, stream_observer_url=None,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "isolated Redis must be supplied by the test environment"
@@ -67,16 +68,14 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     restore_mysql_tools = request.getfixturevalue("mysql_tools") if boundary == "mysql_redis_database_restore" else None
 
     async with controlled_http(tmp_path, planning_model=True) as (business, model_calls, effects, orders, actual_id, model_errors):
-        async with isolated_runtime(tmp_path, redis_url=redis_url) as (
+        async with runtime_factory(tmp_path, redis_url=redis_url) as (
             settings, processes, run_queue, objects, owned_objects,
         ):
             release_store, release_reference = current_source_release
             reference_path = tmp_path / "verified-release-reference.json"
             reference_path.write_text(release_reference.model_dump_json(), encoding="utf-8")
 
-            settings.orchestration.agent_task_v2_stream = (
-                "qa:test:" + uuid4().hex + ":formal:v2"
-            )
+            settings.orchestration.agent_task_v2_stream = worker_stream or "qa:test:" + uuid4().hex + ":formal:v2"
             settings.orchestration.agent_task_v2_consumer_group = "formal-case-" + uuid4().hex[:16]
             settings.orchestration.redis_task_block_ms = 100
             settings.orchestration.redis_task_reclaim_idle_ms = 1000
@@ -84,7 +83,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
             settings.orchestration.turn_execution_heartbeat_seconds = 2
             settings.orchestration.resource_default_lease_seconds = 20
             configure_live_rustfs(settings)
-            settings.storage.rustfs_bucket = "formal-" + uuid4().hex[:20]
+            settings.storage.rustfs_bucket = object_bucket or "formal-" + uuid4().hex[:20]
             settings.deep_agents.enabled = True
             settings.deep_agents.checkpoint_enabled = True
             settings.deep_agents.governed_tools_enabled = True
@@ -148,7 +147,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
 
                     async def assert_drained(queue):
                         assert not await queue.pending()
-                        probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
+                        probe = Redis.from_url(stream_observer_url or settings.database.redis_url, decode_responses=True)
                         try:
                             groups = await probe.xinfo_groups(queue.stream)
                             group, = [row for row in groups if row["name"] == queue.group]
