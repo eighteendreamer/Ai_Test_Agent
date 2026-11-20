@@ -1,0 +1,69 @@
+"""Frozen compatibility criteria require a domain verdict, beyond echoed inputs."""
+import logging
+
+from src.application.runtime.case_action_binding import _digest
+from src.application.runtime.case_operation import _verification_source
+from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan
+
+
+logger = logging.getLogger(__name__)
+
+
+def frozen_compatibility_plan(step):
+    source = _verification_source(step)
+    if "compatibility_plan" not in source:
+        return None
+    try:
+        return CompatibilityPlan.model_validate(source["compatibility_plan"])
+    except (TypeError, ValueError):
+        raise ValueError("Frozen compatibility matrix is invalid") from None
+
+
+def verify_compatibility_case_job(context, step, plan, job):
+    """Use the existing server-SLA/coverage assessment pattern.
+
+    The current native compatibility tool queues work; its report endpoint
+    explicitly has adjudication_status=not_assessed. Neither a completed
+    ToolJob nor a model-selected equality check supplies a matrix verdict.
+    Keep this requirement unassessed until the original asynchronous Runner
+    evidence and domain adjudicator are connected. Do not invent a positive
+    proof format or treat a reported pass boolean as that adjudicator.
+    """
+    expected = plan.model_dump(mode="json")
+    check = {
+        "name": "固定兼容矩阵领域裁决", "method": "server_compatibility",
+        "expected_path_tokens": ["compatibility_plan"], "expected": expected,
+        "plan_sha256": _digest(expected), "actual": None, "status": "not_run",
+        "reason": "runner_matrix_not_assessed", "observations": [],
+    }
+    if job is not None:
+        check.update(tool_job_id=job.id,
+            observations=[{"call_id": job.call_id, "output_path_tokens": []}])
+    logger.info("agent_case_compatibility_not_assessed", extra={
+        "run_item_id": context.run_item_id, "tool_job_id": job.id if job is not None else None,
+        "reason_code": check["reason"], "status": check["status"],
+    })
+    return check
+
+
+def validate_compatibility_case_check(check):
+    """Read the original pending domain criterion without granting a verdict."""
+    try:
+        expected = CompatibilityPlan.model_validate(check["expected"]).model_dump(mode="json")
+        observations = check["observations"]
+        if (check.get("method") != "server_compatibility"
+                or check.get("expected_path_tokens") != ["compatibility_plan"]
+                or _digest(check["expected"]) != _digest(expected)
+                or check.get("plan_sha256") != _digest(expected)
+                or check.get("actual") is not None or check.get("status") != "not_run"
+                or check.get("reason") != "runner_matrix_not_assessed"
+                or not isinstance(observations, list)
+                or (check.get("tool_job_id") is None and observations != [])
+                or (check.get("tool_job_id") is not None and (
+                    not isinstance(check["tool_job_id"], str) or not check["tool_job_id"]
+                    or len(observations) != 1 or set(observations[0]) != {"call_id", "output_path_tokens"}
+                    or not isinstance(observations[0]["call_id"], str) or not observations[0]["call_id"]
+                    or observations[0]["output_path_tokens"] != []))):
+            raise ValueError("Invalid pending matrix criterion")
+    except (TypeError, ValueError, KeyError):
+        raise ValueError("Stored compatibility matrix check differs from its original criterion") from None

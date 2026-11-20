@@ -18,6 +18,8 @@ Runner 报告不能替换或补造派发所属的 plan_version、product、produ
 
 正式治理工具上下文同时具有原 case_action_binding、tool_job_id、tool_key、call_id 时，唯一兼容 runtime 在入队前为每个 task 保存 `metadata.case_action_origin`：上述三项工具身份与原绑定完整 JSON。派发输出、ToolJob输出及JSON任务使用同一来源，覆盖项目／Run／Item／attempt／Session／Turn／固定项phase和上下文／原调用摘要；同名模型参数和公开 context_bundle 不产生此引用。该字段与五项原生输入共用报告保护、同派发重放校验；Runner不能覆盖或给旧任务补造。缺治理身份的直接／交互／历史路径保持缺省，正式绑定但缺工具身份记录 `compatibility_case_dispatch_origin_unavailable`，不猜测或回填Job。引用只用于之后与原Job对照，不是执行权、不可伪造签名、最终Runner报告或正式裁决；真实异步消费仍待实现。
 
+正式固定项声明 compatibility_plan 时，Assessment 的三个既有入口共用领域检查 `method="server_compatibility"`。当前原工具只入队、报告仍为 not_assessed，所以检查明确保留 `status="not_run"`、`actual=null`、`reason="runner_matrix_not_assessed"`，保存原矩阵与SHA及实际工具观察引用；模型省略checks、仅比较回显计划或提交passed布尔均不能代替领域裁决。模型静态比较的真实结果仍保留；有检查而未全执行时，原聚合器的Verification为partial，正式声称passed的条目为blocked。结果读者验证原检查，需求执行写入拒绝把未裁决矩阵当执行证据。当前没有正向矩阵裁决器／异步结果消费，不能凭此检查宣称兼容模式通过；该待验要求不是新的队列、审批或自动重试机制。
+
 心跳过期、Runner 记录缺失和服务启动恢复发现未完成的 `assigned` 任务时，直接进入 `recovery_required`，原因是 `assignment_outcome_unknown`。任务已派发就可能到达外部执行器，缺少模式调用开始标记不证明未执行。服务器不再因预算尚有余额自动重新入队，也不把中断改成工具成功或失败。
 
 自动待核查保留原 Runner、assignment、任务定义、结果、工件、错误、模式调用执行元数据、已有 `retry_history` 和次数，不归档、不清空、不生成新 assignment。记录 `recovery_source=restart/heartbeat` 与核查时间；缺失 Runner 归入 heartbeat 回收路径。原领取只用于证据关联，不是继续写入或执行许可：权威报告、上传、模式调用开始/完成均拒绝，上传的外部存储 await 后也重新核查。符合原领取引用的迟到报告只可追加独立的非权威观察，仍返回拒绝，规则见下文。其他排队任务仍可领取，重复读取/服务重建不反复改写待核查记录。报告与前端明确提示核查原 Runner 日志、目标状态及副作用，只有显式包含 `recovery_required` 的人工 requeue 才沿原入口归档并重排队；默认仅重跑失败任务不会包含它。该入口不自动查询目标，不证明已经对账或停止外部执行。

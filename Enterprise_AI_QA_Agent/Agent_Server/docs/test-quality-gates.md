@@ -1394,3 +1394,5 @@ retention读取新清单返回report v2，列出所有ready／invoking／unknown
 §649 同一身份专项增加正式 ASGI report 的 native／缺省旧来源 × fenced／legacy 四窗口：Runner report 不得覆盖或补造五项原生派发来源，普通观察仍保存；服务重建、原 dispatch 重放、完整请求回执的重复报告和不同报告拒绝必须保持。旧来源覆盖即使回执匹配也只能 drifted，True/1、7.0/7及非有限值不能误判一致。服务提交／journal 共用来源与观察的合并规则，生产日志格式器须输出安全原因／数量且不输出来源正文。四协议原生审批、原模式结果恢复、持久化和日志消费者同批回归；ASGI报告是受控协议证据，不是在线Runner／正式异步用例裁决。
 
 §650 原12个兼容性原生审批窗口加入同名伪造参数；四个合法入队窗口必须在JSON任务、原ToolJob的dispatch_plan／runner_queue输出中保存同一case_action_origin，准确指向原ToolJob／call／tool及完整CaseActionBinding，并实际重建服务读回。批准漂移／拒绝仍零入队、四messages全量比较和重复ACK原件保持。身份专项还须拒绝重放时省略原origin；报告四窗口不得替换或为旧任务注入origin，公开dispatch的参数／context_bundle不得伪造正式来源。缺origin不补造历史，引用不授予执行或正式通过权；本门没有验证最终异步结果、矩阵断言覆盖及差异裁决。
+
+§651 原兼容四协议矩阵扩为16窗口，新增echo：真实queued任务/result空时，模型比较固定compatibility_plan.product.entrypoint与原工具回显plan.product.entrypoint，确定性检查应保持passed，不能据此把正式条目判passed。三个Assessment入口按既有服务端SLA机制加计原固定矩阵领域要求；当前原工具／报告无最终裁决，领域检查not_run/actual=null、Verification精确partial、正式条目blocked，零模型检查亦不能省掉该要求。新增14项E0专项覆盖case/before/after×三个入口、completed＋passed布尔、无引用／无工具、坏固定标准及结果读者／需求写入拒绝。原12窗口从零检查变成一条明确未验领域检查；不删除历史零检查结果。原messages、模型账本、两次ACK及撤权清理继续必验。新增方法不可被伪造为passed；此门不含正向矩阵裁决器或异步等待恢复，真实供应商语义评估保持单独未验收。

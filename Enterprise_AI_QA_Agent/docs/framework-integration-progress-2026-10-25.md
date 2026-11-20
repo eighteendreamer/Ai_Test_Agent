@@ -26101,3 +26101,41 @@ git diff --check
 正式case阶段来源已验；before/after原固定校验消费者仍通过，但未声称其独立原生Job来源矩阵通过。旧记录不回填；引用不是认证签名、执行／重试许可或最终断言。依旧是同进程官方SDK/图＋本机真实四存储、合成模型／本地JSON队列与ASGI报告，未在线Runner／独立Worker强杀／双安装／跨主机／真实供应商。正式异步报告消费与最终矩阵裁决仍缺；还须复现通用Assessment能否以“固定计划字段等于工具回显字段”的弱check把排队任务判passed，再依既有AI SLA服务端核验机制补领域证据契约，不把静态字段相等当目标执行。
 
 映射：v4 E／§12.2／H11→§650→原runtime来源投影／来源字段保护、12原生窗口增强／32身份专项及活文档／质量门→原生红1／协议红5/26→目标32绿→最终16文件429绿／独立原件与撤权／编译依赖diff→原正式Job到派发的来源关联已验，异步消费／领域裁决与全v4出口保持未完成→本节相关文件提交 `【feat】关联兼容派发与原正式工具身份`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部等待另计。
+
+## 651. v4 E／§12.1–§12.2、H11：静态计划回显不能证明兼容矩阵通过（2026-11-21）
+
+§650实际提交 `2800cce67`。在原生图中继续查证正式裁决：原通用Assessment允许从固定JSON选预期、与工具已保存输出比较；兼容工具会原样回显计划，但只入队。`f651-echo-adjudication-red` Chat新增echo窗口 **1 failed／25.10秒**：模型合法比较固定compatibility_plan.product.entrypoint与原ToolJob的plan.product.entrypoint，实际正式RunItem／Result被保存为passed，而唯一Runner task仍queued、result为空，父Job partial。独立 `.codex-logs/f651-red-readback.json` 核baseline `2800cce67`、原Run/Job/task和一条确定性passed检查，实际值／预期均为同一loopback入口；没有Runner或目标请求。这是领域验收要求缺失，不是比较算子错误，不能删掉这条真实通过的静态检查来掩盖问题。
+
+参考→采用：`ai_stream_case_verification.py` 的服务端固定标准检查、`AgentCaseAssessmentService._assess_loaded_steps` 的三个入口共用算法、`requirement_execution_checks`／需求写入对原服务端检查的验证→新增兼容领域检查模块，固定case从content_json、准备／清理从原`_verification_source`的instructions取compatibility_plan。原模型检查和结果继续保留；增加method=server_compatibility的固定矩阵要求、原矩阵JSON／SHA和实际Job引用。当前原兼容runtime／report没有最终矩阵裁决，因此该要求明确not_run／actual=null／runner_matrix_not_assessed；模型零checks、回显相等、Job completed或passed布尔都不能创建领域裁决。无Job也保留未验要求，不补造观察引用；坏固定标准明确报错，不退回通用通过。没有实现正向裁决器或假造“最终报告格式”。
+
+新原检查读者验证固定矩阵、摘要、状态／原因及观察形状，不能把它改成passed；需求写入沿原`_tools`入口拒绝未裁决矩阵。新拒写分支的证明是E0端口测试，未据此声称已实际用该新方法完成PG需求写入；原需求全链消费者另用真实环境回归。前端和公开DTO沿原通用metadata／checks契约，全局引用已核对，不增加外部参数或持久schema。
+
+实施中保留的失败／修正：首目标 `f651-domain-assessment-target` **11 failed／1 passed／27.98秒**，其中11项是新单元fixture选错PreparationPlanItem类型和漏case_execution_managed，不能计产品缺陷红灯；按原schema修正后 `f651-domain-unit-fixed` **11 passed／5.40秒**。随后扩展三项边界，诊断 `f651-criterion-status-diagnostic` **1 failed／13 passed／6.63秒**，揭示新计入的未执行领域检查按既有聚合规则应为partial，而非原“零检查”not_run。首扩展 `f651-domain-assessment-final` **13 failed／498 passed／10 skipped／345.48秒**，13项均为此聚合状态的旧断言；9项需求本地验证因专用live门未开而skip，另1项供应商未授权。同步精确partial断言，继续强制领域check not_run／actual为空、静态check passed保留、正式blocked／计数准确，不改聚合器、不弱化messages或执行证据。`f651-domain-unit-current` **14 passed／5.71秒**，然后开启本地专用门对最终源码完整重验。
+
+```powershell
+# Agent_Server；原获准服务／run_f574，真实命令、双流log及JUnit保留。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:RUN_LIVE_DOCUMENT_IMPACT_TASKS='1'
+# 真实供应商AgentCase语义评估不在本次历史源码8调用授权范围内，且费用上限未齐；明确保留未验收。
+$env:RUN_LIVE_AGENT_CASE_ASSESSMENT_MODEL='0'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f651-domain-assessment-verified `
+  tests/test_compatibility_case_assessment.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_frozen_plan.py tests/test_compatibility_controlled_case.py tests/test_compatibility_mode_skills.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_smoke_frozen_plan.py `
+  tests/test_postgres_schema_logging.py tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py `
+  tests/test_agent_case_assessment.py tests/test_ai_stream_sla_assessment.py tests/test_requirement_execution.py
+# 520 passed／1 skipped／421.78秒；无failure/error/deselect，1条既有Starlette deprecation warning。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/compatibility/case_verification.py src/application/test_runs/agent_case_assessment.py src/application/documents/requirement_execution_checks.py src/runtime/postgres_requirement_execution_store.py tests/test_compatibility_case_assessment.py tests/test_compatibility_controlled_case.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／依赖／diff通过；ruff/mypy未安装未运行。
+```
+
+最终唯一skip为 `test_actual_model_returns_receipt_using_full_case_and_persisted_real_http_evidence`；不是环境服务不可用的证明，而是本轮明确未授权该供应商语义评估路径，不能声称完整发布验收通过。其余本地门已执行，需求文件共11节点（9专用live＋2其它），9个此前skip节点本次全部实际运行。独立读回最初将文件总数误假设为9，按JUnit查明11后纠正统计；未改测试结果。`.codex-logs/f651-readback.json` 核521节点／0失败错误／唯一skip、14新单元、32身份专项、16原生唯一组合及六源码SHA。4份原echo实际结果保留静态passed、领域not_run、Verification partial和正式blocked；16窗口四messages全量比较、两模型请求／原账本与对象、原两次ACK仍按原同一链验证。24份独立scoped清理原件均撤权／删桶、凭据未落盘，multipart兜底0。
+
+新兼容行为证据为同进程官方SDK/LangGraph与本机真实PG/MySQL/Redis/受限RustFS、合成模型及JSON队列；14单元中三入口×case/before/after属于E0。跨层需求基线包含真实存储／文档过程，不把它拼成兼容性独立Worker／真实Runner／供应商或E4。源码未赋予正向领域通过能力：异步等待／结果消费、原Job与任务全矩阵结果核验、独立断言覆盖／差异裁决、未知效果查询和在线Runner仍待实现／验收；自然短租约首因仍未确定。旧已提交历史不重写，原v3草稿／私有证据不纳入提交，生产路由和依赖不变。
+
+映射：v4 E／§12.1–§12.2／H11→§651→兼容领域要求模块／三个Assessment入口／结果读者与需求拒写、14新单元／16原生窗口及活文档质量门→真实已落库误判红1→原生修正／fixture与聚合断言失败如实保留→最终20文件520通过/1供应商未验、原件撤权／编译依赖diff→静态回显不能冒充领域执行已验；正向最终矩阵及其余完整v4出口保持未完成→本节相关文件提交 `【fix】阻止兼容矩阵仅凭计划回显通过`，ID见Git／交付，不push/PR。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部授权与环境等待另计。

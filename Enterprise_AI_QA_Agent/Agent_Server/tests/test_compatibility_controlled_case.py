@@ -135,10 +135,15 @@ def dispatch_replies(transport, arguments, scenario):
             output = json.loads(output) if isinstance(output, str) else output
             # This is the real governed tool response, not a test-private Job.
             assert output["output_reference"]["call_id"]
-        # Deliberately provide no assertion: completed graph/dispatch cannot
-        # make this otherwise unsupported pass claim into a formal result.
+        checks = []
+        if scenario == "echo":
+            checks = [{"name": "Echoed plan input is equal; Runner has not executed",
+                "operator": "equals", "expected_path_tokens": ["compatibility_plan", "product", "entrypoint"],
+                "observations": [{"call_id": output["output_reference"]["call_id"],
+                    "output_path_tokens": ["plan", "product", "entrypoint"]}]}]
+        # Neither zero assertions nor an echoed input proves target execution.
         text = json.dumps({"schema_version": 1, "steps": [{"item_key": "target", "status": "passed",
-            "summary": "Model claims the matrix passed without final assertions.", "checks": [], "outputs": {}}]})
+            "summary": "Model claims the matrix passed without final Runner assertions.", "checks": checks, "outputs": {}}]})
         final = _reply(transport)
         if transport == "openai_chat_completions":
             final["choices"][0]["message"]["content"] = text
@@ -153,7 +158,7 @@ def dispatch_replies(transport, arguments, scenario):
 
 
 @pytest.mark.parametrize("transport", TRANSPORTS)
-@pytest.mark.parametrize("scenario", ["queued", "drift", "denied"])
+@pytest.mark.parametrize("scenario", ["queued", "drift", "denied", "echo"])
 async def test_native_approval_preserves_fixed_dispatch_and_requires_real_assertions(
         formal_harness, tmp_path, transport, scenario):
     h0, plan = formal_harness, matrix_plan()
@@ -207,17 +212,32 @@ async def test_native_approval_preserves_fixed_dispatch_and_requires_real_assert
                         assert result.result_asset and result.conversation_response and result.assessment_asset and result.settlement_receipt
                         saved = await formal.store.get_run(s.item.run_id)
                         selected = next(row for row in saved.items if row.id == s.item.id)
+                        if scenario == "echo":
+                            (tmp_path / "compatibility-echo-observed.json").write_text(json.dumps({
+                                "run": saved.model_dump(mode="json"),
+                                "job": (await h.jobs.get_job(job.id)).model_dump(mode="json"),
+                                "tasks": [t.model_dump(mode="json") for t in await queue.list_tasks()],
+                            }, indent=2), encoding="utf-8")
                         assert selected.status == "blocked" and selected.result_id == result.settlement_receipt.result_id
                         assert len(saved.results) == 1 and saved.results[0].attempt_id == s.attempt.id
                         verification, = result.assessment_asset.verification_results
-                        assert verification.status.value == "not_run" and verification.assertion_count == 0
-                        assert verification.metadata["checks"] == [] and verification.metadata["reported_status"] == "passed"
+                        # The existing aggregator reports partial when a
+                        # required, counted server criterion is not_run.
+                        assert verification.status.value == "partial"
+                        assert verification.metadata["reported_status"] == "passed"
+                        assert verification.assertion_count == (2 if scenario == "echo" else 1)
+                        server_check, = [row for row in verification.metadata["checks"] if row["method"] == "server_compatibility"]
+                        assert server_check["status"] == "not_run" and server_check["reason"] == "runner_matrix_not_assessed"
+                        assert server_check["actual"] is None and server_check["expected"] == plan.model_dump(mode="json")
+                        assert verification.passed_count == int(scenario == "echo") and verification.failed_count == 0
+                        if scenario == "echo":
+                            assert verification.metadata["checks"][0]["status"] == "passed"
                         job = await h.jobs.get_job(job.id)
-                        assert job.status.value == {"queued": "partial", "drift": "failed", "denied": "denied"}[scenario]
+                        assert job.status.value == {"queued": "partial", "echo": "partial", "drift": "failed", "denied": "denied"}[scenario]
                         if scenario == "drift":
                             assert job.output_payload["error"] == "fixed_compatibility_plan_mismatch"
                         tasks = await queue.list_tasks()
-                        assert len(tasks) == int(scenario == "queued")
+                        assert len(tasks) == int(scenario in {"queued", "echo"})
                         if tasks:
                             queued, = tasks
                             assert queued.status == "queued" and queued.result == {}

@@ -157,6 +157,8 @@ class PostgresRequirementExecutionStore:
         return result, run, item, body_checks(result, item.plan_item_key, project_id)
 
     def _tools(self, cur, project_id, result, verification_id, check, *, fixed):
+        if check.get("method") == "server_compatibility":
+            raise ValueError("固定兼容矩阵尚无已核验Runner裁决，不能形成需求执行证据")
         if check.get("method") == "server_sla" and check.get("reason") == "measurement_missing":
             raise ValueError("缺少原测量的SLA检查不能形成需求执行证据")
         verification = next(value for value in result.actual["verification_results"] if value["id"] == verification_id)
