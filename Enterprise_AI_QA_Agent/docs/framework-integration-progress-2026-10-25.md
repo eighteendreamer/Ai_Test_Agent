@@ -25394,3 +25394,21 @@ f625-manifest-consumers实际 **76 passed／138.20秒，0skip／failure／error�
 最终四Python与f625-source-sha256.json严格相等，formal整份AST与HEAD一致、140条assert完整；compileall／pip check／diff check通过，原锁与v3草稿SHA保持。ruff／mypy未安装未运行。暂停期间的共享服务重启只如实记录，默认与独立结果分属其实际环境；不把本次本地合成模型及业务HTTP当真实供应商、跨主机、任意领域对象或全局停写／strict retention／E4全出口证明。源生产者仍用维护夹具，源受限与恢复的组合继续待验；§616–617真实配置质量失败／停止付费、其它自然失租／冷启动现场、全部模式与生产排空均未完成。
 
 映射：v4 F§14.3／H12→§625→同一受限正式恢复wrapper扩最后manifest窗口、fixture及原件／维护CLI归属oracle、scope／质量门／本记录→缺覆盖1红＋10绿→76消费者绿，原默认manifest完整1绿／读回exit0；当前服务epoch新双原锁四窗口4绿0skip／独立读回exit0→PG／MySQL／Redis／对象／历史本地文件一致恢复后的受限正式审批已验，前三窗口在最终源码重新回归，未改产品或复制恢复分支。仅四相关文件提交`【test】验证一致恢复后的受限正式审批与历史附件`，实际ID见Git／后续，不含v3或私有证据、不push／PR。goal保持active；下一步继续源受限与维护恢复的组合及完整v4剩余出口，整体剩余仍粗估 **4–8周有效开发与验收**，真实端点契约修正／外部环境等待另计，不将本节当全系统完成。
+
+## 626. v4 F§14.3／H12：正式恢复显式复用维护身份且不改源运行配置（2026-11-20，执行中）
+
+§625实际提交1f628a821a29c05a952a18214f89de8cfe14d696，上一goal轮有实际TDD／消费者与默认／独立四窗口完整验收／commit进展。当前仅原v3稿与私有证据，暂存空，原服务运行约44分钟、未由本Agent启停。读v4§14.3权限分离、原正式／restricted源wrapper、framework_backup_trial／manifest、preinitialized_runtime_identity／restricted_redis_runtime及相关scope／真实PG权限测试；源受限正式代码已有显式maintenance_settings用于SQL门，但三个恢复调用仍直接消费业务Settings，需要先把维护权限接入同一恢复规则。
+
+参考位置→问题→采用方式：原backup_trial克隆Settings与preinitialized_runtime_identity替换PG／MySQL运行身份→源运行配置不应被备份维护覆盖、受限身份不能获得建库或Redis DUMP／RESTORE→在原备份测试工具增加restore_maintenance_settings，只从显式maintenance参数选PG／MySQL user/password和Redis运行／观测URL六身份字段；其它库／表／流／checkpoint／冻结策略／对象路径均沿当前选定配置，两输入不改。不自动取凭据／fallback，不扩运行ACL。正式待审批与完成态两位置共用；manifest恢复后重建只读模型store绑定目标Settings，避免克隆后仍从源读观察值。原执行与恢复分支／所有140断言保留，无生产代码／路由／依赖改动。
+
+新contract以原配置的摘要比较验证全部非身份材料与双输入不变（日志不输出配置正文）；live专项沿既有受限checkpoint登录、真实fenced writer／PG与原pg_dump／pg_restore，把原checkpoint／pending writes保存后经维护选择恢复到自有新库，核原受限登录身份／无superuser／createdb／createrole、原生材料与源不变、目标清理。f626-maintenance-identity-red实际 **2 failed／10.71秒，0skip／error／warning**，两项均准确AttributeError缺restore_maintenance_settings。最小实现后f626-maintenance-identity-green启动上述目标及原scope／manifest trial／PG observations／完整受限PG权限模块，结果待终态；此非源受限正式API／Worker全链，不能提前称下一组合已验。
+
+最终f626-maintenance-identity-green实际 **27 passed／51.61秒，0skip／failure／error／warning**。真实原受限登录仍无superuser／createdb／createrole、原checkpoint／metadata／pending writes严格相等、源配置摘要未变，原备份工具完整PG恢复／源保持／自有目标清理均通过；同原受限权限的Delta写／重启读取与取消等消费者保持。四最终Python摘要冻结f626-source-sha256.json，原formal全部140条assert AST逐条相等、compileall通过。f626-default-restore-matrix现按四个原精确node运行database_restore／completed_database_restore／redis_database_restore／mysql_redis_database_restore，原五live门加MySQL backup／同既有服务和默认None维护参数、current-source归档；原预算／50秒readiness／20秒lease／2秒heartbeat与等待不变。最终默认四窗口及独立证据读回待终态，不能用27分段绿替代正式消费回归。
+
+完整f626-default-restore-matrix终态实际 **4 passed／1324.36秒（22分04秒），0skip／failure／error／deselect／warning**。原命令为`python -u -m pytest`加原formal的四个精确node（database_restore／completed_database_restore／redis_database_restore／mysql_redis_database_restore），完整参数见f626-default-restore-matrix-command.json，无-k或deselect。本轮current-source制品、Agent现有环境／真实独立API和Worker／原本地存储与合成HTTP，不能写成新双venv独立安装。每窗口原140断言完整运行，87原表PG恢复严格相等，第三审批续跑或完成态只消费原结果；5请求／4账本／3HTTP效果、16对象及两v2＋run终态重投零新增。manifest的源／目标五MySQL表、13原对象和原路径附件HTTP200均通过，新models读取已绑定当前目标配置，源冻结摘要保持。
+
+`python -X utf8 .codex-logs/f626-readback.py`实际 **exit0**：四节点JUnit、四份87表原始／恢复／源不变／目标清理证据、64模型对象bytes／SHA、completed对象归档原URI／bytes／Task／Result身份，Redis两窗口native归档／absolute expiry及原PEL，manifest全部归档／closure与五阶段回执、五MySQL表与本地文件下载均相符；四源／目标PG库当前不存在。另读真实受限专项的restore-maintenance-identity-evidence及原database-restore-evidence实际exit0，17原表恢复相等、原受限源身份与配置摘要不变、native checkpoint／pending writes相等、目标删除、零模型／工具调用。17表为该真实权限fixture范围，不能混称完整正式87表。
+
+最终四Python摘要保持，原formal所有140条assert AST逐条相等；compileall／pip check／diff check通过，ruff／mypy未安装未运行，原锁和v3稿SHA保持。未在本步重跑§625新双venv受限目标四矩阵，未把该旧绿色写成当前helper通过；源／目标同时受限的正式API／Worker组合仍是下一独立出口。原备份／恢复器与生产src均未重写，既有默认None维护选择的完整四窗口本次已实际复验，非仅接缝声明绿色。
+
+映射：v4 F§14.3／H12→§626→原backup_trial显式维护身份克隆、formal两处统一消费及目标model观察重绑、contract／真实受限PG测试、质量门／本记录→2有效红→27目标与跨层绿0skip，四原默认完整4绿0skip／独立读回exit0→维护选择不修改源配置／不给源角色扩权、真实PG原件恢复与原正式四窗口已验；源／目标同时受限完整正式组合未验。仅六相关文件提交`【test】分离正式恢复的维护身份与源运行配置`，实际ID见Git／后续，不含v3或私有证据、不push／PR。goal保持active，下一步把这一接缝接入原prepared源受限生命周期与原受限恢复wrapper，继续完整v4剩余出口；整体剩余仍粗估 **4–8周有效开发与验收**，真实端点／外部环境等待另计。

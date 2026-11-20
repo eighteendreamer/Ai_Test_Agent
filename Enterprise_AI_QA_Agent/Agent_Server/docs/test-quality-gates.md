@@ -677,6 +677,13 @@ v2 流和死信始终清理。`test_controlled_case_startup_cleanup_cli.py` 使�
 第六个维护入口，恢复后的六个业务入口才属受限消费者；源生产者仍为维护夹具。
 不得把 schema2 的本轮进程停写证明扩称部署全局停写或 strict retention／E4 已完成。
 
+§626 原正式 helper 在源进程停写后，经 `restore_maintenance_settings` 选取显式
+`maintenance_settings` 的 PG／MySQL 与 Redis 身份，保留当前库、表、队列、checkpoint、
+冻结策略及其它材料；两个输入均不得改变。待审批与完成态恢复使用同一规则，manifest
+恢复后的模型配置读取须绑定目标库。真实受限 PG 专项验证原登录仍无建库／管理权限、
+checkpoint 与 pending writes 恢复相等、源保持和目标清理。它只证明维护选择接缝及原
+恢复器，源／目标均受限的完整正式进程组合仍须单独验收。
+
 ## 原有质量门与历史命令
 
 在 `Agent_Server` 目录使用现有环境运行，不自动安装或升级依赖：

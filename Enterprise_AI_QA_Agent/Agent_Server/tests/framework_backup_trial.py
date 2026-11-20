@@ -21,6 +21,20 @@ from tests.test_execution_worker_cli import child_environment
 from tests.test_framework_postgres_backup import database_rows
 
 
+def restore_maintenance_settings(settings, maintenance):
+    """Keep selected runtime material, using only the explicit maintenance identity.
+
+    The original restore contexts already clone Settings; the prepared runtime
+    scope substitutes these same database identities in the opposite direction.
+    Neither input is changed, and no credentials are fetched or inferred here.
+    """
+    selected = settings.model_copy(deep=True)
+    for field in ("postgres_user", "postgres_password", "mysql_user", "mysql_password",
+        "redis_url", "redis_metrics_url"):
+        setattr(selected.database, field, getattr(maintenance.database, field))
+    return selected
+
+
 @asynccontextmanager
 async def restored_formal_database(settings, processes, directory: Path, *, commands):
     """Switch only this Harness to a restored DB; preserve every original ID."""

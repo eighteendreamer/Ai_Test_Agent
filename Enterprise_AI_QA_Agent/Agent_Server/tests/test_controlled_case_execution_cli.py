@@ -44,6 +44,7 @@ from tests.test_execution_worker_cli import (
 from tests.test_framework_release_binding import current_source_release
 from tests.test_framework_postgres_backup import postgres_commands
 from tests.test_framework_mysql_backup import mysql_tools
+from tests.framework_backup_trial import restore_maintenance_settings
 from tests.test_code_review_execution_cli import (
     kill_review_at_gate, review_sql_gate, wait_review_expiry, wait_review_gate,
 )
@@ -372,6 +373,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                 old_session = await get("/sessions/" + initial_task["runtime_binding"]["session_id"])
                                 old_session_row = stored_session_sha256()
                                 await processes.stop(api)
+                                settings = restore_maintenance_settings(settings, maintenance)
                                 if boundary == "mysql_redis_database_restore":
                                     from tests.framework_manifest_trial import restored_formal_manifest
 
@@ -390,6 +392,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                                 "channel_config_table", "sponsor_config_table", "application_config_table")],
                                         redis_keys=redis_keys, objects=objects, object_references=old_objects,
                                         object_buckets=(settings.storage.rustfs_bucket, settings.storage.rustfs_upload_safe_bucket)))
+                                    models = MySQLModelConfigStore(settings)
                                     assert models.get_default_active() == old_model
                                     restored_pending, = await run_queue.pending()
                                     assert {key: value for key, value in restored_pending.items() if key != "time_since_delivered"} == {
@@ -667,6 +670,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         session_sha256 = stored_session_sha256()
                         originals = original_rows()
                         await processes.stop(api)
+                        settings = restore_maintenance_settings(settings, maintenance)
                         object_archive = tmp_path / "private-formal-objects.zip"
                         object_reference = await backup_framework_objects(objects, verified_objects.values(), object_archive)
                         restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
