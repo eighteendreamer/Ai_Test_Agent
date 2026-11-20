@@ -3,9 +3,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.application.compatibility.dispatch_result import read_dispatch_result
 from src.modes.compatibility_testing_mode.approval_policy import CompatibilityApprovalPolicy
 from src.modes.compatibility_testing_mode.case_generator import CompatibilityCaseGenerator
-from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan, CompatibilityRun
+from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan, CompatibilityRun, compatibility_selection_ids
 from src.modes.compatibility_testing_mode.environment_matrix import CompatibilityEnvironmentMatrixBuilder
 from src.modes.compatibility_testing_mode.fixed_plan import validate_fixed_compatibility_plan
 from src.modes.compatibility_testing_mode.product_intake import CompatibilityProductIntake
@@ -27,6 +28,7 @@ class CompatibilityTestingModeRuntime:
         session_store=None,
         memory_runtime_service=None,
         runner_service=None,
+        tool_job_service=None,
         mode_call_bridge_enabled: bool = False,
     ) -> None:
         self._settings = settings
@@ -34,6 +36,7 @@ class CompatibilityTestingModeRuntime:
         self._session_store = session_store
         self._memory_runtime_service = memory_runtime_service
         self._runner_service = runner_service
+        self._tool_job_service = tool_job_service
         self._mode_call_bridge_enabled = mode_call_bridge_enabled
         self._intake = CompatibilityProductIntake()
         self._probe = CompatibilityProductProbe()
@@ -67,6 +70,23 @@ class CompatibilityTestingModeRuntime:
             return self._capabilities()
         if action == "execute_approved_plan":
             return await self._execute_approved_plan(arguments, context)
+        if action == "get_dispatch_result":
+            try:
+                result = await read_dispatch_result(arguments=arguments, context=context,
+                    jobs=self._tool_job_service, queue=self._runner_service)
+            except (ValueError, TypeError, KeyError) as exc:
+                logger.warning("compatibility_dispatch_source_rejected", extra={
+                    "tool_job_id": getattr(context, "tool_job_id", None), "error_type": type(exc).__name__,
+                    "reason_code": "compatibility_dispatch_source_mismatch",
+                })
+                return {"status": "failed", "ok": False, "phase": "failed", "action": action,
+                    "error": "compatibility_dispatch_source_mismatch",
+                    "summary": "派发结果与原正式工具及固定执行身份不一致，未返回Runner结果。"}
+            logger.info("compatibility_dispatch_result_read", extra={
+                "dispatch_id": result["dispatch_id"], "tool_job_id": result["origin_tool_job_id"],
+                "task_count": len(result["runner_results"]), "status": result["phase"],
+            })
+            return result
         return {
             "status": "failed",
             "ok": False,
@@ -385,13 +405,7 @@ class CompatibilityTestingModeRuntime:
         }
 
     def _string_list(self, value: Any) -> list[str]:
-        if value is None:
-            return []
-        if isinstance(value, list):
-            return [str(item).strip() for item in value if str(item).strip()]
-        if isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
-        return [str(value).strip()] if str(value).strip() else []
+        return compatibility_selection_ids(value)
 
     def _selected_risks(self, plan: CompatibilityPlan, selected_case_ids: list[str] | None) -> list[Any]:
         if not selected_case_ids:

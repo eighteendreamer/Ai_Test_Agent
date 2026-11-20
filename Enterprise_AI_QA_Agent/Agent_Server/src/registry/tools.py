@@ -107,6 +107,13 @@ COMPATIBILITY_RUNNER_OUTPUT_SCHEMA = {
     "report_markdown": "string",
     "next_steps": "array",
     "missing_components": "array",
+    "scope": "string",
+    "execution_authority": "boolean",
+    "adjudication_status": "string",
+    "runner_terminal": "boolean",
+    "origin_tool_job_id": "string",
+    "dispatch_id": "string",
+    "runner_results": "array",
 }
 
 
@@ -1806,9 +1813,11 @@ class ToolRegistry:
                         "properties": {
                             "action": {
                                 "type": "string",
-                                "enum": ["draft_plan", "get_capabilities", "execute_approved_plan"],
-                                "description": "兼容性模式动作：生成计划、查看能力或执行已确认计划。",
+                                "enum": ["draft_plan", "get_capabilities", "execute_approved_plan", "get_dispatch_result"],
+                                "description": "兼容性模式动作：生成计划、查看能力、执行已确认计划或只读原正式派发的Runner观察。",
                             },
+                            "origin_tool_job_id": {"type": "string", "description": "get_dispatch_result使用的原正式派发ToolJob ID；须属于当前固定执行身份。"},
+                            "dispatch_id": {"type": "string", "description": "get_dispatch_result查询的原派发ID；不领取、不续租、不重派，不代表领域通过。"},
                             "objective": {"type": "string", "description": "兼容性测试目标。"},
                             "product": {"type": "object", "description": "结构化产品接入信息。"},
                             "product_name": {"type": "string", "description": "产品名称。"},

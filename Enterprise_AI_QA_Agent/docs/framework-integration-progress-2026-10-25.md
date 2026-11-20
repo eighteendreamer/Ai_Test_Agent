@@ -26139,3 +26139,44 @@ git diff --check
 新兼容行为证据为同进程官方SDK/LangGraph与本机真实PG/MySQL/Redis/受限RustFS、合成模型及JSON队列；14单元中三入口×case/before/after属于E0。跨层需求基线包含真实存储／文档过程，不把它拼成兼容性独立Worker／真实Runner／供应商或E4。源码未赋予正向领域通过能力：异步等待／结果消费、原Job与任务全矩阵结果核验、独立断言覆盖／差异裁决、未知效果查询和在线Runner仍待实现／验收；自然短租约首因仍未确定。旧已提交历史不重写，原v3草稿／私有证据不纳入提交，生产路由和依赖不变。
 
 映射：v4 E／§12.1–§12.2／H11→§651→兼容领域要求模块／三个Assessment入口／结果读者与需求拒写、14新单元／16原生窗口及活文档质量门→真实已落库误判红1→原生修正／fixture与聚合断言失败如实保留→最终20文件520通过/1供应商未验、原件撤权／编译依赖diff→静态回显不能冒充领域执行已验；正向最终矩阵及其余完整v4出口保持未完成→本节相关文件提交 `【fix】阻止兼容矩阵仅凭计划回显通过`，ID见Git／交付，不push/PR。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部授权与环境等待另计。
+
+## 652. v4 E／§12.2、H11：原正式派发的异步 Runner 观察只读消费（2026-11-21）
+
+§651实际提交 `4212e9c8d`。继续读原模式桥结果查询、read_task_snapshot、原ToolJob／CaseActionBinding及ToolRegistry。原HTTP report通过list_tasks会执行心跳回收，不适合作为图侧只读证据入口；原工具也没有按正式Job归属读取整个派发的动作。尚不能将Runner completed或result.passed当矩阵裁决，本步只先把原异步观察送回原治理工具边界。
+
+依据→采用：原mode-result只读查询／read_task_snapshot的无回收规则、原ToolExecutionContext身份和固定来源validator→新增 `get_dispatch_result`，沿原工具与审批策略，参数为origin_tool_job_id／dispatch_id。原ToolRuntime及HTTP runtime装配注入同一ToolJobService；公开context_bundle不能构造服务端binding。读者核原Job的工具／dispatch动作／partial或completed、Session／Turn／attempt、完整CaseActionBinding（只有本次调用摘要不同）、原固定计划与有效选择、原Job的完整Runner task集合；每项身份／定义／受保护来源须与原任务快照严格一致。原RunnerService锁内read_dispatch_snapshot深拷贝整个派发，无心跳回收／领取／续租／保存。漂移返回source_mismatch且无正文，缺必要服务显式报错，不fallback列表或重派。
+
+结果scope固定compatibility_dispatch_observation_only、execution_authority=false、adjudication_status=not_assessed，包含原runner_results与runner_terminal；即使全部completed/failed/cancelled，仍仅partial／aggregating，交付状态不授予领域通过。读handler按原机制保存本次查询自己的正常ToolJob，原派发Job／任务／Runner／JSON保持。Registry输入／输出及活文档同步；没有新增HTTP路由、schema、队列、自动轮询或等待调度。
+
+TDD私有原件：`f652-dispatch-read-red` **15 failed／6.12秒**只因新构造参数缺失，尚未证明目标行为。先接原可选ToolJobService，再运行 `f652-dispatch-action-red` **15 failed／6.10秒**：原派发／ASGI报告已实际成功，查询因unsupported_action失败；不把构造错误当最终产品红灯。实现读者后 `f652-dispatch-read-target` **15 passed／5.75秒**。增加原治理handler持久观察、公共HTTP伪造负例及真实PG原Job读取，`f652-handler-native-target` **19 passed／27.69秒**。进一步复验旧合法选择编码，`f652-selection-read-red` **1 failed／19 passed／6.10秒**：初派发可接受逗号字符串，读者直接传原字符串给固定校验却误拒。将原runtime解析提到contracts的compatibility_selection_ids，派发与读取共用；没有增加第二fallback或放宽选择集合。
+
+```powershell
+# Agent_Server；原获准服务／run_f574，真实命令／双流log／JUnit保留。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:RUN_LIVE_DOCUMENT_IMPACT_TASKS='1'
+$env:RUN_LIVE_AGENT_CASE_ASSESSMENT_MODEL='0'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f652-dispatch-read-final `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_dispatch_identity.py tests/test_compatibility_frozen_plan.py `
+  tests/test_compatibility_controlled_case.py tests/test_compatibility_mode_skills.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_smoke_frozen_plan.py `
+  tests/test_postgres_schema_logging.py tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py `
+  tests/test_agent_case_assessment.py tests/test_ai_stream_sla_assessment.py tests/test_requirement_execution.py `
+  tests/test_tool_registry_lazy_catalog.py
+# 542 passed／1 skipped／427.13秒；无failure/error/deselect，1条既有Starlette deprecation warning。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/compatibility/dispatch_result.py src/application/compatibility/runner_service.py src/modes/compatibility_testing_mode/contracts.py src/modes/compatibility_testing_mode/runtime.py src/application/runtime/tool_runtime_service.py src/api/routes/compatibility.py src/registry/tools.py tests/test_compatibility_dispatch_result.py tests/test_compatibility_controlled_case.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／依赖／diff通过；ruff/mypy未安装未运行。
+```
+
+新20项使用真实隔离JSON、原native dispatcher／runtime／ASGI register-poll-report，固定上下文与Job为E0内存服务。四状态含实际过期Runner但assigned未被读路径回收；读取／重复读取前后原JSONbytes、全部task及原Job不变，返回嵌套修改不污染原件。11类来源／定义漂移及bundle attempt拒绝无正文；合法字符串／重复反序语义保持；原治理handler创建本次读Job后原派发仍不变，公开HTTP伪造返回400。不得称此为真实领域Runner效果或生产网络事故。
+
+原四协议16窗口在queued／echo共8窗口中，用原真实PG ToolJob和原生产ToolRuntime所装配的同一runtime，追加同上下文只读消费并逐项保持原Job／JSON；位置在原生业务完成之后，不是模型在官方图中提出第二次工具调用，也不是异步等待／恢复证明。原四messages全量比较、模型账本／8对象、两次ACK继续必验。独立 `.codex-logs/f652-readback.json` 核543节点／0失败错误／唯一供应商skip、20新读取／16唯一原生组合、11需求消费者及九源码SHA。24份scoped清理原件全部撤权／删桶、凭据未落盘、multipart兜底0。
+
+唯一skip仍为 `test_actual_model_returns_receipt_using_full_case_and_persisted_real_http_evidence`，未获该路径付费授权且费用上限未齐；不据此认定当前完整验收绿色。新增读取不校验工件实际bytes、不证明报告实际目标效果，不提供正向领域断言或完整矩阵覆盖／差异裁决。当前图内第二工具查询／原审批、独立Worker与异步等待强杀、正式回归新身份、在线Runner及E3/E4仍待；自然短租约首因也未确定。用户v3草稿／私有证据保持，生产路由／依赖不改，不push/PR。
+
+映射：v4 E／§12.2／H11→§652→原正式Job结果读者／Runner原子只读快照／工具与HTTP装配／共享选择解析／Registry、20新专项及16原生窗口增强／活文档质量门→构造红15及行为红15分开保留、目标15／19绿、合法字符串红1/19→最终22文件542通过/1供应商未验、原件撤权／编译依赖diff→原正式工具身份下异步Runner观察可只读消费已验；模型图内第二调用／等待及最终矩阵裁决和全v4出口未完成→本节相关文件提交 `【feat】读取原正式兼容派发的Runner观察`，ID见Git／交付，不push/PR。goal继续active；整体仍估 **4–8周有效开发与验收**，外部授权／环境等待另计。

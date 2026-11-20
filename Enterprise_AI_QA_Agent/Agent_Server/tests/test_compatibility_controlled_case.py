@@ -19,7 +19,8 @@ from src.application.runtime.controlled_case_executor import ControlledCaseExecu
 from src.application.runtime.controlled_case_runtime import ControlledCaseRuntime
 from src.application.runtime.runtime_service import RuntimeService
 from src.application.runtime.tool_job_service import ToolJobService
-from src.application.runtime.tool_runtime_service import ToolRuntimeService
+from src.application.runtime.tool_runtime_service import ToolRuntimeService, ToolExecutionContext
+from src.application.runtime.case_action_binding import CaseActionBinding
 from src.registry.agents import AgentRegistry
 from src.registry.tools import ToolRegistry
 from src.runtime.control import RuntimeControlRegistry
@@ -259,6 +260,19 @@ async def test_native_approval_preserves_fixed_dispatch_and_requires_real_assert
                                 binding["item_key"], binding["phase"]) == (
                                 formal.context.project_id, s.item.run_id, s.item.id, s.attempt.id,
                                 s.session.id, s.binding.turn_id, "target", "case")
+                            prior = queue._state_path.read_bytes(), await h.jobs.get_job(job.id)
+                            observed = await h.tools._compatibility_testing_mode_runtime.handle({
+                                "action": "get_dispatch_result", "origin_tool_job_id": job.id,
+                                "dispatch_id": queued.dispatch_id,
+                            }, ToolExecutionContext(session_id=s.session.id, turn_id=s.binding.turn_id,
+                                trace_id="native-read", user_message="Read original dispatch", normalized_input="read",
+                                context_bundle={**formal.context.runtime_context(), "case_execution_managed": True,
+                                    "attempt_id": s.attempt.id},
+                                case_action_binding=CaseActionBinding.model_validate(binding)))
+                            assert observed["ok"] is True and observed["runner_terminal"] is False
+                            assert observed["adjudication_status"] == "not_assessed"
+                            assert observed["runner_results"][0]["task_id"] == queued.task_id
+                            assert (queue._state_path.read_bytes(), await h.jobs.get_job(job.id)) == prior
                         else:
                             assert not queue._state_path.exists()
                         ledger = await s.calls.snapshot(s.binding)

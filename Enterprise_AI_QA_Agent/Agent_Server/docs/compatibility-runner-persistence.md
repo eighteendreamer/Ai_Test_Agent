@@ -20,6 +20,10 @@ Runner 报告不能替换或补造派发所属的 plan_version、product、produ
 
 正式固定项声明 compatibility_plan 时，Assessment 的三个既有入口共用领域检查 `method="server_compatibility"`。当前原工具只入队、报告仍为 not_assessed，所以检查明确保留 `status="not_run"`、`actual=null`、`reason="runner_matrix_not_assessed"`，保存原矩阵与SHA及实际工具观察引用；模型省略checks、仅比较回显计划或提交passed布尔均不能代替领域裁决。模型静态比较的真实结果仍保留；有检查而未全执行时，原聚合器的Verification为partial，正式声称passed的条目为blocked。结果读者验证原检查，需求执行写入拒绝把未裁决矩阵当执行证据。当前没有正向矩阵裁决器／异步结果消费，不能凭此检查宣称兼容模式通过；该待验要求不是新的队列、审批或自动重试机制。
 
+原兼容工具新增 `get_dispatch_result`，输入为原 `origin_tool_job_id` 和 `dispatch_id`，沿原治理工具及审批策略执行。仅原固定执行上下文可读：ToolJob须是同Session／Turn／attempt／固定项的兼容派发，原CaseActionBinding除本次调用摘要外一致，原计划／有效选择仍匹配冻结源；JSON任务集合与原Job的runner_queue全量一致，每项原身份、定义和受保护来源严格相等。正式工具装配注入原ToolJobService，HTTP计划入口不能用公开context_bundle构造绑定。无归属／漂移返回明确source_mismatch；缺必要服务显式报错。
+
+读取在原RunnerService锁内用 `read_dispatch_snapshot` 深拷贝同一派发，不沿普通list/report的心跳回收路径；不领取、续租、重派、改原Job／Runner状态或JSON。治理调用仍生成本次查询自身的正常ToolJob观察。返回 `scope="compatibility_dispatch_observation_only"`、`execution_authority=false`、`adjudication_status="not_assessed"`、原任务快照和 `runner_terminal`；Runner状态全部终结也只表示交付终结，工具仍partial。结果／工件索引是原Runner观察，未读取工件字节、验明实际目标效果或授予领域通过；轮询／等待调度、当前图内第二次工具调用及最终矩阵裁决仍单独验收。原选择解析由派发／读取共用，合法逗号字符串和重复／反序选择保持。
+
 心跳过期、Runner 记录缺失和服务启动恢复发现未完成的 `assigned` 任务时，直接进入 `recovery_required`，原因是 `assignment_outcome_unknown`。任务已派发就可能到达外部执行器，缺少模式调用开始标记不证明未执行。服务器不再因预算尚有余额自动重新入队，也不把中断改成工具成功或失败。
 
 自动待核查保留原 Runner、assignment、任务定义、结果、工件、错误、模式调用执行元数据、已有 `retry_history` 和次数，不归档、不清空、不生成新 assignment。记录 `recovery_source=restart/heartbeat` 与核查时间；缺失 Runner 归入 heartbeat 回收路径。原领取只用于证据关联，不是继续写入或执行许可：权威报告、上传、模式调用开始/完成均拒绝，上传的外部存储 await 后也重新核查。符合原领取引用的迟到报告只可追加独立的非权威观察，仍返回拒绝，规则见下文。其他排队任务仍可领取，重复读取/服务重建不反复改写待核查记录。报告与前端明确提示核查原 Runner 日志、目标状态及副作用，只有显式包含 `recovery_required` 的人工 requeue 才沿原入口归档并重排队；默认仅重跑失败任务不会包含它。该入口不自动查询目标，不证明已经对账或停止外部执行。

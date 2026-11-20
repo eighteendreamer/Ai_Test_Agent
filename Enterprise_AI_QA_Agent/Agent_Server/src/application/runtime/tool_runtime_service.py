@@ -294,6 +294,7 @@ class ToolRuntimeService:
             session_store=session_store,
             memory_runtime_service=memory_runtime_service,
             runner_service=compatibility_runner_service,
+            tool_job_service=tool_job_service,
             mode_call_bridge_enabled=True,
         )
         self._smoke_testing_mode_runtime = None

@@ -46,6 +46,17 @@ def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex[:12]}"
 
 
+def compatibility_selection_ids(value: Any) -> list[str]:
+    """The existing dispatcher input normalization, shared with original-result reads."""
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    if isinstance(value, str):
+        return [item.strip() for item in value.split(",") if item.strip()]
+    return [str(value).strip()] if str(value).strip() else []
+
+
 class AuthProfile(BaseModel):
     strategy: str = "unspecified"
     username_ref: str | None = None

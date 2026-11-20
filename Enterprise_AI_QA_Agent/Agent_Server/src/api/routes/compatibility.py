@@ -79,6 +79,7 @@ def _runtime_for_request(request: Request) -> CompatibilityTestingModeRuntime:
     return CompatibilityTestingModeRuntime(
         settings=getattr(request.app.state, "settings", None),
         runner_service=request.app.state.compatibility_runner_service,
+        tool_job_service=getattr(request.app.state, "tool_job_service", None),
         mode_call_bridge_enabled=(
             getattr(request.app.state, "tool_runtime_service", None) is not None
             and getattr(request.app.state, "tool_registry", None) is not None

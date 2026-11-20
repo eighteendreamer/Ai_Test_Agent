@@ -770,6 +770,15 @@ class CompatibilityRunnerService:
             logger.info("compatibility_task_snapshot_read", extra={"task_id": task_id, "task_status": task.status})
             return task.model_copy(deep=True)
 
+    async def read_dispatch_snapshot(self, dispatch_id: str) -> list[CompatibilityQueuedTask]:
+        """Atomic detached observation, with the same no-reaping rule as task snapshots."""
+        async with self._lock:
+            tasks = [task for task in self._tasks.values() if task.dispatch_id == dispatch_id]
+            logger.info("compatibility_dispatch_snapshot_read", extra={
+                "dispatch_id": dispatch_id, "task_count": len(tasks),
+            })
+            return deepcopy(sorted(tasks, key=lambda task: (task.created_at, task.task_id)))
+
     async def get_assigned_task_for_runner(self, runner_id: str, task_id: str) -> CompatibilityQueuedTask:
         async with self._lock:
             self._hold_stale_assigned_tasks_locked()
