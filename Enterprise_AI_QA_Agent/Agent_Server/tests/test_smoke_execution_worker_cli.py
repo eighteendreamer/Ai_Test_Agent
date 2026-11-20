@@ -26,6 +26,17 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def _rustfs_uris(value):
+    if isinstance(value, dict):
+        for child in value.values():
+            yield from _rustfs_uris(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _rustfs_uris(child)
+    elif isinstance(value, str) and value.startswith("rustfs://"):
+        yield value
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("regression", [False, True], ids=["pass", "failure-regression"])
 async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path, regression):
@@ -56,7 +67,7 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
         settings,
         processes,
         _run_queue,
-        _objects,
+        objects,
         _owned_objects,
     ):
         settings.api_auth_token = SecretStr(uuid4().hex)
@@ -179,6 +190,13 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
                 if not regression:
                     assert original_result["status"] == "passed", detail
                     assert original_result["verification_ids"]
+                    uris = sorted(set(_rustfs_uris(original_result["actual"])))
+                    assert any("/approved-plan." in uri for uri in uris), uris
+                    assert any("/run-result.json" in uri for uri in uris), uris
+                    assert any("evidence" in uri and "manifest" in uri for uri in uris), uris
+                    for uri in uris:
+                        stored = await objects.read_object_uri(uri)
+                        assert stored["content"], uri
                     assert requests == ["/health"]
                     return
 

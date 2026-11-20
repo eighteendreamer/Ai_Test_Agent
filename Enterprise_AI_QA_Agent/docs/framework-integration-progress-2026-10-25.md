@@ -25611,3 +25611,28 @@ git diff --check
 ```
 
 最终证据：首次结果保留为失败／error 分类及 500 证据；新 regression Run 创建成功，`run_kind=regression`，第二个 Worker 退出码 0，第二次目标请求返回 200，回归结果 `passed`，且 `regression_source_result_id` 指向原失败结果。该步证明本地 E2 smoke 失败回流闭环，不等于真实供应商、RustFS 归档恢复、跨进程强杀恢复或 E4。变更为 `Agent_Server/src/application/test_runs/case_execution.py`、`Agent_Server/tests/test_case_execution_adapter.py`、`Agent_Server/tests/test_smoke_execution_worker_cli.py`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E/F、§12.1–§12.2、§13.3 → §634 → 失败证据保留、正式 regression Run、outbox/独立 Worker 再执行 → 1红＋根因诊断→26绿、1 live regression 绿、43跨层绿 → smoke 失败回流已接通；RustFS、强杀恢复、真实目标与 E3/E4 仍待 → commit `206f9cd34`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 635. v4 E／F、§9.2、§13.2：Smoke RustFS 方案／结果／evidence manifest 实际读回（2026-11-21）
+
+承接§634。继续核验真实 Worker smoke 的资产出口，使用同一隔离 PostgreSQL／Redis／RustFS 运行，读取正式结果 `actual` 中的 `rustfs://` URI，并通过隔离 `ArtifactStorageService.read_object_uri` 逐个读回非空对象。首次断言误把逻辑文件名 `evidence/evidence-manifest.json` 当作 URI 必须保留的斜杠路径；实际 `ArtifactStorageService` 的安全文件名投影将其保存为包含 `evidence` 与 `manifest` 的对象名，保留了对象身份与内容，未修改生产存储规则。
+
+实际验证：
+
+```powershell
+# Agent_Server
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+E:\MiniConda3\envs\Agent\python.exe -m pytest 'tests/test_smoke_execution_worker_cli.py::test_smoke_case_runs_through_production_api_outbox_and_worker[pass]' -q -rs --tb=short --basetemp=.codex-logs/f643-smoke-artifacts-fixed
+# 1 passed／27.15 秒／无 skip、failure、error、warning
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_execution_worker_cli.py tests/test_case_execution_adapter.py tests/test_smoke_case_execution_system.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_mode_skills.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/f644-smoke-artifact-consumers
+# 43 passed／58.28 秒／无 skip、failure、error、warning、deselect
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src tests
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 通过；pip check: No broken requirements found；diff-check 通过
+```
+
+证据：正式通过结果中至少包含 approved plan、run-result、evidence manifest 的 RustFS URI；每个 URI 均由真实隔离 ArtifactStorageService 读回非空字节。该步证明本地 E2→RustFS 资产写入／读回，不等于备份恢复、跨进程强杀、真实对象存储供应商、浏览器或 E4。变更仅为 `Agent_Server/tests/test_smoke_execution_worker_cli.py`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E/F、§9.2、§13.2 → §635 → smoke 资产 URI／对象读回与跨层回归 → 首次路径断言红→1绿、43跨层绿、静态检查通过 → RustFS 资产出口已取得本地 E2 证据；备份恢复／强杀恢复／真实供应商与 E3/E4 仍待 → commit `5efc655bd`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
