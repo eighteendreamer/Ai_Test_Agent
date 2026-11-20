@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
+import json
 import os
 from threading import Thread
 from uuid import uuid4
@@ -18,12 +21,25 @@ from tests.test_execution_worker_cli import (
     isolated_runtime,
     wait_api,
 )
+from tests.test_rustfs_scoped_runtime import scoped_storage
 
 
 pytestmark = pytest.mark.skipif(
-    os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
-    reason="requires isolated PostgreSQL/Redis and owned API/Worker processes",
+    any(os.getenv(name) != "1" for name in ("RUN_LIVE_EXECUTION_CLI_TESTS", "RUN_LIVE_RUSTFS_TESTS")),
+    reason="requires isolated PostgreSQL/Redis, owned API/Worker processes and restricted RustFS",
 )
+
+@asynccontextmanager
+async def _smoke_runtime(tmp_path, redis_url):
+    async with scoped_storage(
+        tmp_path, runtime_uploads=True, object_patterns=("smoke-plans/*",),
+    ) as (scoped_objects, _admin, _bucket):
+        async with isolated_runtime(tmp_path, redis_url=redis_url) as resources:
+            settings = resources[0]
+            settings.storage = scoped_objects._settings.storage.model_copy(
+                update={"artifact_root_dir": settings.storage.artifact_root_dir},
+            )
+            yield resources
 
 
 def _rustfs_uris(value):
@@ -63,7 +79,7 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "isolated Redis must be supplied by the test environment"
 
-    async with isolated_runtime(tmp_path, redis_url=redis_url) as (
+    async with _smoke_runtime(tmp_path, redis_url) as (
         settings,
         processes,
         _run_queue,
@@ -110,6 +126,32 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
                     response = await client.get(path)
                     assert response.status_code == 200, (path, response.status_code, response.text)
                     return response.json()
+
+                async def asset_bytes(result):
+                    actual = result["actual"]
+                    run_result = actual["run_result"]
+                    uris = set(_rustfs_uris(actual))
+                    assert actual["approved_plan_uri"] in uris
+                    assert all(
+                        key in run_result["rustfs_uris"]
+                        for key in ("run_result_uri", "report_uri", "evidence_manifest_uri", "regression_candidates_uri")
+                    )
+                    retained = {}
+                    for uri in sorted(uris):
+                        assert uri.startswith("rustfs://" + settings.storage.rustfs_bucket + "/")
+                        raw = (await objects.read_object_uri(uri))["content"]
+                        assert raw, uri
+                        retained[uri] = raw
+                    result_json = json.loads(retained[actual["run_result_uri"]])
+                    assert result_json["run_id"] == run_result["run_id"]
+                    assert result_json["case_results"] == run_result["case_results"]
+                    manifest = json.loads(retained[run_result["rustfs_uris"]["evidence_manifest_uri"]])
+                    assert manifest == {
+                        "plan_id": run_result["plan_id"], "run_id": run_result["run_id"],
+                        "case_results": run_result["case_results"],
+                    }
+                    assert retained[actual["report_uri"]] == actual["report_markdown"].encode("utf-8")
+                    return retained
 
                 project = await post(
                     "/projects",
@@ -187,16 +229,14 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
                 detail = await get(f"/runs/{run_id}")
                 assert detail["run"]["status"] == "completed", detail
                 original_result = detail["results"][0]
+                original_assets = await asset_bytes(original_result)
+                (tmp_path / "original-smoke-asset-hashes.json").write_text(json.dumps({
+                    uri: {"size_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+                    for uri, raw in original_assets.items()
+                }, indent=2), encoding="utf-8")
                 if not regression:
                     assert original_result["status"] == "passed", detail
                     assert original_result["verification_ids"]
-                    uris = sorted(set(_rustfs_uris(original_result["actual"])))
-                    assert any("/approved-plan." in uri for uri in uris), uris
-                    assert any("/run-result.json" in uri for uri in uris), uris
-                    assert any("evidence" in uri and "manifest" in uri for uri in uris), uris
-                    for uri in uris:
-                        stored = await objects.read_object_uri(uri)
-                        assert stored["content"], uri
                     assert requests == ["/health"]
                     await processes.stop(api)
                     api = processes.start(
@@ -212,15 +252,14 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
                     await wait_api(client, api)
                     restarted = await get(f"/runs/{run_id}")
                     assert restarted["run"]["status"] == "completed"
-                    assert restarted["results"][0]["status"] == "passed"
-                    restarted_uris = sorted(set(_rustfs_uris(restarted["results"][0]["actual"])))
-                    assert set(restarted_uris) == set(uris)
-                    for uri in restarted_uris:
-                        stored = await objects.read_object_uri(uri)
-                        assert stored["content"], uri
+                    assert restarted["results"][0] == original_result
+                    assert await asset_bytes(restarted["results"][0]) == original_assets
+                    assert requests == ["/health"]
                     return
 
-                assert original_result["status"] in {"failed", "error", "blocked"}, detail
+                assert original_result["status"] == "error", detail
+                assert original_result["actual"]["run_result"]["status"] == "failed"
+                assert original_result["actual"]["run_result"]["case_results"][0]["evidence"][0]["status_code"] == 500
                 regression_run = await post(
                     f"/runs/{run_id}/regression",
                     {"result_ids": [original_result["id"]]},
@@ -228,6 +267,10 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
                 )
                 assert regression_run["run"]["run_kind"] == "regression"
                 regression_run_id = regression_run["run"]["id"]
+                assert regression_run_id != run_id
+                assert regression_run["run"]["parent_run_id"] == run_id
+                assert regression_run["items"][0]["case_version_id"] == version_id
+                assert regression_run["items"][0]["id"] != created["items"][0]["id"]
                 assert await PostgresTaskOutbox(settings).relay_once(worker_queue, limit=1) == 1
                 regression_worker = processes.start(
                     "smoke-regression-worker",
@@ -249,6 +292,12 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
                     "requests": requests,
                 }
                 assert retried["results"][0]["regression_source_result_id"] == original_result["id"]
+                assert retried["results"][0]["id"] != original_result["id"]
+                regression_assets = await asset_bytes(retried["results"][0])
+                assert set(regression_assets).isdisjoint(original_assets)
+                retained_parent = await get(f"/runs/{run_id}")
+                assert retained_parent["results"][0] == original_result
+                assert await asset_bytes(retained_parent["results"][0]) == original_assets
                 assert requests == ["/health", "/health"]
         finally:
             await worker_queue.close()

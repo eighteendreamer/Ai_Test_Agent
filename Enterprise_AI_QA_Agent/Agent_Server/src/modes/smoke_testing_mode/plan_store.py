@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 from uuid import uuid4
 
@@ -15,6 +16,8 @@ from src.modes.smoke_testing_mode.contracts import (
     SmokeExecutionPlan,
     SmokeRunResult,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SmokePlanStore:
@@ -116,16 +119,27 @@ class SmokePlanStore:
             "run_id": result.run_id,
             "case_results": [item.model_dump(mode="json") for item in result.case_results],
         }
+        # Like plan versions and approvals, result uploads need independent
+        # object identities: later runs of the same plan must retain old bytes.
+        artifact_id = f"{_safe_segment(result.run_id)}.{uuid4().hex}"
         try:
-            result.rustfs_uris["run_result_uri"] = await self._store_json(plan, "run-result.json", result.model_dump(mode="json"))
-            result.rustfs_uris["report_uri"] = await self._store_text(plan, "run-report.md", report_markdown, "text/markdown")
-            result.rustfs_uris["evidence_manifest_uri"] = await self._store_json(plan, "evidence/evidence-manifest.json", evidence_manifest)
+            result.rustfs_uris["run_result_uri"] = await self._store_json(plan, f"run-result.{artifact_id}.json", result.model_dump(mode="json"))
+            result.rustfs_uris["report_uri"] = await self._store_text(plan, f"run-report.{artifact_id}.md", report_markdown, "text/markdown")
+            result.rustfs_uris["evidence_manifest_uri"] = await self._store_json(plan, f"evidence-manifest.{artifact_id}.json", evidence_manifest)
             result.rustfs_uris["regression_candidates_uri"] = await self._store_json(
                 plan,
-                "regression-candidates.json",
+                f"regression-candidates.{artifact_id}.json",
                 [item.model_dump(mode="json") for item in regression_candidates],
             )
+            logger.info("smoke_run_assets_saved", extra={
+                "plan_id": plan.plan_id, "plan_version": plan.version, "run_id": result.run_id,
+                "asset_count": 4,
+            })
         except Exception as exc:
+            logger.warning("smoke_run_assets_save_failed", extra={
+                "plan_id": plan.plan_id, "plan_version": plan.version, "run_id": result.run_id,
+                "error_type": type(exc).__name__,
+            })
             warnings.append(f"RustFS 保存执行结果失败：{exc}")
         if self._catalog_store is not None:
             try:

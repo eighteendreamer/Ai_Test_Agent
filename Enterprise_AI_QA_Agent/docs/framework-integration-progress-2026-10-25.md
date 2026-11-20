@@ -25661,3 +25661,36 @@ git diff --check
 ```
 
 证据：原 API 进程停止后，新 API 进程启动成功；同一 run 仍为 `completed/passed`；读回的 RustFS URI 集合与重建前完全相等，并逐 URI 重新读取非空内容。该步是本地服务重建与资产连续性的 E2 证据，不等于备份恢复、跨主机、强杀中途恢复、真实对象存储供应商或 E4。变更仅为 `Agent_Server/tests/test_smoke_execution_worker_cli.py`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E/F、§9.2、§11、§13.2 → §636 → API 重建、Run 读回、RustFS 资产再读回 → 1绿、43跨层绿、静态检查通过 → 服务重建连续性已验证；备份恢复／中途强杀／真实目标与 E3/E4 仍待 → commit `d3cc3dfe5`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 637. v4 E／§12.2、§1.3.6／§9.2：修复同一审批方案重跑覆盖原失败对象（2026-11-21）
+
+续接前一轮有真实浏览器复验证据：`RUN_LIVE_BROWSER_TESTS=1 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/2 python -m pytest tests/test_live_browser_lifecycle.py tests/test_live_browser_leases.py tests/test_browser_close_supervision.py tests/test_browser_process_scope_lifecycle.py -q -rs --tb=short --basetemp=.codex-logs/f647-browser-current` 实际 **51 passed／147.10 秒**、无 skip／failure，运行时 HEAD 为 96a2bbdd2。此为该批浏览器资源消费者的事实，不能当作本节最终 store 源码或完整模式验收。本节 Git 起点 HEAD 仍 96a2bbdd2，只有原 v3 草稿及私有 `.codex-logs/`，无其他待归属源码。
+
+先读方案 §1.3.6、§9.2、§12.2，原 `SmokePlanStore.save_plan_version/save_approved_plan/save_run_result`、真实 `ArtifactStorageService`、原正式 Worker/回归 Harness 和课程《评测工程化与CICD》中版本化、输入输出全部存档要求。发现 §635–636 的“URI相同且非空”证明力度不足：`save_run_result` 每个新 run 都在同一 plan prefix 写 `run-result.json`、`run-report.md`、`evidence/evidence-manifest.json`、`regression-candidates.json`，即使旧 PG 行不变，也可能把旧失败指向的对象替换成新成功。这是结果资产身份缺失，不能通过只验非空或另给正式 Run 换 plan_id 掩盖。
+
+真实 TDD：新 `tests/test_live_smoke_run_assets.py` 复用 `scoped_storage` 的 UUID 桶／900秒 STS 及 `isolated_runtime`，初始化真实项目与 smoke catalog，用固定同一审批 plan/version 经原 `SmokeTestingModeRuntime.handle` 执行 loopback HTTP 500，再重建 runtime 从 PG 重读执行 HTTP 200。原目录全行已冻结，四资产保存原 URI、字节、长度／SHA。f637-smoke-assets-red 实际 **1 failed／11.62秒**，准确失败于原 `run_result_uri` 字节被替换：SHA 从 `27bc6fdf36fb08dfa48811baf14ba6fdba19e7281e68d3240bd9cb18d7760346` 变为 `99a2195a1ae1f271435acd4946786f685feb0e93dc6925101f7a43f8a24ad7a6`；不修改原 oracle／断言。红灯的原件、XML、对象清理和撤权证据均保留。
+
+参考位置 → 问题 → 采用方式：同一 store 已有 plan/version、approval 用随机资产后缀避免旧对象被替换 → 结果四对象仍固定名 → 对四份结果统一使用已生成 run_id＋独立资产后缀；JSON字段、catalog、旧URI读者和正常执行链不改，不新增存储器／fallback／调度／恢复分支。补 `smoke_run_assets_saved/save_failed` 结构化日志，只含 plan/version/run 身份、数量或异常类型，不含正文／凭据。读者全局搜索仅原 Worker 测试硬编码 `/run-result.json`，改为沿正式 `rustfs_uris` 核 JSON run_id／case_results、manifest 全文和报告字节，而非降低成更宽松文件名匹配；历史 URI 不重写，无 schema／依赖升级。
+
+原 `test_smoke_execution_worker_cli.py` 同步加强：§633–636 样本此前使用共享桶且 `_owned_objects` 未登记，不能称独立 RustFS 隔离／清理通过；本节改为复用 `scoped_storage(runtime_uploads=True, object_patterns=("smoke-plans/*",))` 及原 PG/MySQL/Redis fixture，正式 API／Worker 的对象只写本次自有四桶，退出后撤销 IAM/派生会话并清理桶。新回归必须保留原 Result **全字段**、原 HTTP500、原四资产字节，新 Run/Item/Result 身份不同且版本相同；重启分支也比较原 Result 全字段和资产全字节。旧宽断言 `failed/error/blocked` 收紧为已复现的正式 `error` 与领域 `failed/HTTP500`。未擅自删除此前共享桶中潜在残留，也未把这些旧结果重写为现在已通过。
+
+实际命令（Agent_Server，五live门／DB2／loopback RustFS由原私有 runner设置；完整参数和JUnit逐批保存）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f637-smoke-assets-red tests/test_live_smoke_run_assets.py
+# 1 failed／11.62秒（真实旧失败对象被覆盖）
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f637-smoke-assets-green tests/test_live_smoke_run_assets.py
+# 1 passed／8.09秒
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f637-smoke-assets-consumers tests/test_live_smoke_run_assets.py tests/test_smoke_execution_worker_cli.py tests/test_live_smoke_plan_versions.py tests/test_smoke_plan_execution_boundary.py tests/test_case_execution_adapter.py tests/test_smoke_case_execution_system.py tests/test_smoke_project_isolation.py tests/test_smoke_mode_skills.py tests/test_performance_case_execution_system.py
+# 45 passed／73.34秒，无skip/error/failure/warning/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f637-smoke-legacy-storage-consumers tests/test_smoke_catalog_schema_lifecycle.py tests/test_legacy_smoke_history.py tests/test_legacy_smoke_import_preflight.py tests/test_legacy_smoke_import_postgres_live.py tests/test_artifact_storage_service.py
+# 40 passed／51.70秒，无skip/error/failure/warning/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f637-readback.py
+# exit0：逐批JUnit、两次运行身份／原失败字节SHA、3组撤权清理及原锁/v3摘要相符
+```
+
+独立读回首次把 pytest 的 `current` 别名目录计入两次，按实际具体节点目录核验后 exit0，没有重跑产品或修改原结果。compileall（smoke模块及两测试）、pip check、diff check实际通过；ruff／mypy未安装未运行。原锁 `c7b7b958…3c243`、v3稿 `8a43e941…ad4` 保持。新样本是当前 Agent 环境、真实本机 PG／MySQL/Redis、受限 RustFS／原正式 API 与独立 Worker、合成本地 HTTP；没有真实供应商／官方图模型调用，不证明 smoke 已完成受控 LangGraph 迁移、跨主机／强杀恢复／全模式E3／E4。其余 v4 出口和 §616–617 真实质量失败继续保留。
+
+历史提交映射纠正（此前记录曾写入 amend 前的瞬时ID，不删除历史）：§629→f5ca25bc8，§630→35e9d1851，§631→0fa064d17，§632→eb561ba0c，§633→9b158e270，§634→8eb1662c7，§635→da2fbdd10，§636→96a2bbdd2；以上均由本轮 `git log` 核实。
+
+映射：v4 E§12.2／§1.3.6／§9.2 → §637 → 原 SmokePlanStore 四结果资产身份、新真实重跑回归、正式 Worker原件核验／受限对象生命周期、质量门 → 1真实红→1绿／45跨层绿／40历史存储绿／独立读回exit0 → 同一审批方案重跑原失败资产保留已验证；受控图逐模式／强杀／真实供应商和部署出口仍待 → 随本节提交 `【fix】避免冒烟重跑覆盖历史结果资产`，实际 commit 见该提交和交付，不把自身 amend 前ID当最终ID。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
