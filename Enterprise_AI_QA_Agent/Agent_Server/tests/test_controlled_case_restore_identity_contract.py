@@ -1,8 +1,11 @@
 """Restore uses explicit maintenance credentials without rebinding source inputs."""
 import hashlib
 
+import pytest
+
 from src.core.config import get_settings
 from tests import framework_backup_trial as backup
+from tests import test_restricted_controlled_case_restore_cli as restored
 
 
 IDENTITY_FIELDS = ("postgres_user", "postgres_password", "mysql_user", "mysql_password",
@@ -33,3 +36,20 @@ def test_restore_maintenance_identity_preserves_all_selected_runtime_material_an
     assert digest(runtime) == runtime_before and digest(maintenance) == maintenance_before
     same = backup.restore_maintenance_settings(runtime, runtime)
     assert same is not runtime and digest(same) == runtime_before
+
+
+@pytest.mark.asyncio
+async def test_restricted_source_selection_reuses_original_restore_release_and_oracle(tmp_path, monkeypatch):
+    installed = (tmp_path, {}, [], [])
+
+    class OriginalReached(Exception):
+        pass
+
+    async def original(directory, releases):
+        assert directory == tmp_path and releases is installed
+        raise OriginalReached
+
+    monkeypatch.setattr(restored, "build_installed_release_pair", original)
+    with pytest.raises(OriginalReached):
+        await restored.test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers(
+            tmp_path, installed, (), None, "database_restore", source_identity="restricted")

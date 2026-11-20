@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 import zipfile
 
 import pytest
@@ -14,14 +15,16 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.framework_backup_manifest import verify_backup_manifest
 from src.schemas.framework_release import FrameworkReleaseReference
 from tests import test_controlled_case_execution_cli as formal
+from tests.test_all_stores_restricted_sdk import restricted_redis_runtime
 from tests.redis_runtime_acl import METRICS_COMMANDS, scoped_redis_runtime
 from tests.test_all_stores_restricted_manifest import read_database_identities
-from tests.test_execution_worker_cli import isolated_runtime
+from tests.test_execution_worker_cli import Processes, isolated_runtime
 from tests.test_framework_installed_approval import ReleaseProcesses, build_installed_release_pair
 from tests.test_framework_mysql_backup import mysql_tools
 from tests.test_framework_postgres_backup import database_rows, postgres_commands
 from tests.test_preinitialized_full_runtime import (
-    COMPONENTS, database_facts, mysql_database_facts, preinitialized_runtime_identity,
+    COMPONENTS, assert_mysql_runtime_originals, database_facts, mysql_database_facts, preinitialized_runtime_identity,
+    test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries as run_prepared_entries,
 )
 from tests.test_rustfs_installed_sdk import scoped_installed_releases
 from tests.test_rustfs_scoped_runtime import scoped_storage
@@ -38,11 +41,14 @@ pytestmark = pytest.mark.skipif(any(os.getenv(name) != "1" for name in (
 ])
 async def test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers(
     tmp_path, scoped_installed_releases, postgres_commands, request, boundary,
+    *, source_identity="maintenance",
 ):
+    assert source_identity in {"maintenance", "restricted"}
     installation, material, pythons, prefixes = scoped_installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, scoped_installed_releases)
     reference, source = references[1], sources[1]
     observed, secrets = {}, []
+    source_context = isolated_runtime
     async with scoped_storage(tmp_path, runtime_uploads=True,
         object_patterns=("framework-models/*",)) as (service, admin, bucket):
 
@@ -51,7 +57,7 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
             def processes_factory(path, settings):
                 return ReleaseProcesses(path, settings, python=pythons[1], source=source,
                     store=store, reference=reference)
-            async with isolated_runtime(directory, redis_url=redis_url, processes_factory=processes_factory) as values:
+            async with source_context(directory, redis_url=redis_url, processes_factory=processes_factory) as values:
                 settings = values[0]
                 settings.storage = service._settings.storage.model_copy(update={
                     "artifact_root_dir": settings.storage.artifact_root_dir})
@@ -186,14 +192,24 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                             "postgres_preinitialized_components": COMPONENTS,
                             "mysql_preinitialized_components": ["model_configs", "application_configs", "channel_configs",
                                 "sponsor_configs", "email_configs"], "checkpoint_auto_setup": False}
+                    elif name == "formal-manifest-restore" and source_identity == "restricted":
+                        assert identity["postgres_user"] == observed["source_maintenance_postgres_user"]
+                        assert identity["mysql_user"] == observed["source_maintenance_mysql_user"]
                     else:
                         assert identity["postgres_user"] == observed["source_postgres_user"]
                         assert identity["mysql_user"] == observed["source_mysql_user"]
+                        if source_identity == "restricted":
+                            assert identity["postgres_preinitialized_components"] == COMPONENTS
+                            assert len(identity["mysql_preinitialized_components"]) == 5
+                            assert identity["checkpoint_auto_setup"] is False
+                            assert identity["redis_user"] == observed["source_redis_user"]
+                            assert identity["redis_observer_user"] == observed["source_redis_observer_user"]
                 (tmp_path / "restricted-restored-formal-result.json").write_text(json.dumps({
                     "boundary": boundary,
                     "reference": reference, "installation_evidence": str(installation), "processes": proofs,
                     "database_identities": observed, "restored_consumer_count": len(restored_names),
-                    "source_uses_maintenance_fixture": True,
+                    "source_identity": source_identity,
+                    "source_uses_maintenance_fixture": source_identity == "maintenance",
                     **({"pg_and_model_objects_restored_mysql_redis_retained": True}
                         if boundary == "completed_database_restore" else
                         {"pg_redis_restored_mysql_objects_retained": True} if boundary == "redis_database_restore"
@@ -264,10 +280,73 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                             "final_target_tables": database_rows(maintenance),
                             "final_runs": final_runs, "final_items": final_items}, indent=2), encoding="utf-8")
 
-        await formal.test_formal_case_runs_through_production_api_and_agent_v2_cli(
-            tmp_path, (store, FrameworkReleaseReference.model_validate(reference)), boundary, request,
-            runtime_factory=runtime_factory, object_bucket=bucket, restored_runtime_factory=restored_runtime,
-            stream_observer_url=os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"])
+        async def execute_formal(maintenance=None, worker_stream=None):
+            await formal.test_formal_case_runs_through_production_api_and_agent_v2_cli(
+                tmp_path, (store, FrameworkReleaseReference.model_validate(reference)), boundary, request,
+                runtime_factory=runtime_factory, object_bucket=bucket, restored_runtime_factory=restored_runtime,
+                maintenance_settings=maintenance, worker_stream=worker_stream,
+                stream_observer_url=os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"])
+
+        if source_identity == "restricted":
+            @asynccontextmanager
+            async def prepared_source(directory):
+                def processes_factory(path, settings):
+                    return Processes(path, settings, python=pythons[1], source_root=source / "Agent_Server")
+                async with restricted_redis_runtime(directory, processes_factory=processes_factory) as resources:
+                    settings = resources[0]
+                    settings.storage = service._settings.storage.model_copy(update={
+                        "artifact_root_dir": settings.storage.artifact_root_dir})
+                    yield resources
+
+            async def exercise(maintenance, runtime, original_processes, queue, objects, owned):
+                nonlocal source_context
+                before = database_facts(maintenance, runtime.deep_agents.checkpoint_schema)
+                mysql_before = mysql_database_facts(maintenance)
+                selected = maintenance.model_copy(deep=True)
+                selected.database.redis_url = os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"]
+                selected.database.redis_metrics_url = selected.database.redis_url
+                observed.update(source_maintenance_postgres_user=selected.database.postgres_user,
+                    source_maintenance_mysql_user=selected.database.mysql_user,
+                    source_model_table=maintenance.database.llm_model_table,
+                    source_redis_user=urlsplit(runtime.database.redis_url).username,
+                    source_redis_observer_user=urlsplit(runtime.database.redis_metrics_url).username)
+                pg, mysql = read_database_identities(runtime)
+                assert pg["name"] == runtime.database.postgres_user != selected.database.postgres_user
+                assert mysql["name"] == runtime.database.mysql_user + "@%"
+                assert runtime.database.mysql_user != selected.database.mysql_user
+                assert observed["source_redis_user"] != observed["source_redis_observer_user"]
+                secrets.extend((runtime.database.postgres_password, runtime.database.mysql_password))
+                processes = ReleaseProcesses(tmp_path, runtime, python=pythons[1], source=source,
+                    store=store, reference=reference)
+
+                @asynccontextmanager
+                async def selected_source(directory, *, redis_url, processes_factory):
+                    assert directory == tmp_path and redis_url == os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"]
+                    try:
+                        yield runtime, processes, queue, objects, owned
+                    finally:
+                        await processes.close()
+
+                source_context = selected_source
+                try:
+                    await execute_formal(selected, maintenance.orchestration.agent_task_stream + ":formal:v2")
+                finally:
+                    after = database_facts(maintenance, runtime.deep_agents.checkpoint_schema)
+                    mysql_after = mysql_database_facts(maintenance)
+                    (tmp_path / "restricted-formal-source-databases.json").write_text(json.dumps({
+                        "postgres_before": before, "postgres_after": after,
+                        "mysql_before": mysql_before, "mysql_after": mysql_after}, indent=2), encoding="utf-8")
+                structure = lambda facts: {name: {key: value for key, value in item.items() if key != "rows_sha256"}
+                    for name, item in facts.items()}
+                assert structure(before) == structure(after)
+                migrations = runtime.deep_agents.checkpoint_schema + ".checkpoint_migrations"
+                assert before[migrations] == after[migrations]
+                assert_mysql_runtime_originals(mysql_before, mysql_after, maintenance.database.llm_model_table)
+
+            await run_prepared_entries(tmp_path, (store, source, FrameworkReleaseReference.model_validate(reference)),
+                runtime_factory=prepared_source, runtime_exercise=exercise)
+        else:
+            await execute_formal()
     for directory in (tmp_path / "restored-redis-runtime", tmp_path / "restored-redis-observer"):
         cleanup = json.loads((directory / "redis-runtime-cleanup.json").read_bytes())
         assert cleanup["owned_acl_user_removed"] and cleanup["fresh_authentication_revoked"]

@@ -684,6 +684,14 @@ v2 流和死信始终清理。`test_controlled_case_startup_cleanup_cli.py` 使�
 checkpoint 与 pending writes 恢复相等、源保持和目标清理。它只证明维护选择接缝及原
 恢复器，源／目标均受限的完整正式进程组合仍须单独验收。
 
+§627 `test_source_and_target_restricted_formal_restore_cli.py` 复用同一恢复 wrapper 的
+显式 `source_identity="restricted"`，先运行原三项预初始化消费，再在源 PG40／MySQL5、
+Redis42＋observer11 与四桶 STS 身份下完成待审批前的正式链。维护配置仅用于停写后的
+备份恢复，目标使用另一组受限身份继续原审批；禁止给源角色新增管理命令或绕过原
+API／Worker。必须保留原 140 条正式断言及 wrapper 原件 oracle，核源物理结构／MySQL
+原件、两组实际账号不同、11 个正式入口和两组数据库／四个 Redis 身份全部撤销。
+本节点只验 `database_restore`，源受限的其余三个恢复窗口仍须分别实跑。
+
 ## 原有质量门与历史命令
 
 在 `Agent_Server` 目录使用现有环境运行，不自动安装或升级依赖：
