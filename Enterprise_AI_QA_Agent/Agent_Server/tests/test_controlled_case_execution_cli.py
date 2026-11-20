@@ -60,6 +60,7 @@ pytestmark = pytest.mark.skipif(
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     tmp_path, current_source_release, boundary, request,
     *, runtime_factory=isolated_runtime, object_bucket=None, worker_stream=None, stream_observer_url=None,
+    maintenance_settings=None,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "isolated Redis must be supplied by the test environment"
@@ -71,6 +72,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
         async with runtime_factory(tmp_path, redis_url=redis_url) as (
             settings, processes, run_queue, objects, owned_objects,
         ):
+            maintenance = maintenance_settings if maintenance_settings is not None else settings
             release_store, release_reference = current_source_release
             reference_path = tmp_path / "verified-release-reference.json"
             reference_path.write_text(release_reference.model_dump_json(), encoding="utf-8")
@@ -461,12 +463,12 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                             approved_ids.append(approved["task"]["id"])
                             if boundary in {"settlement_rollback", "stop_before_admission"} and len(approved_ids) == 3:
                                 assert await PostgresTaskOutbox(settings).relay_once(v2_queue, limit=10) == 1
-                                async with review_sql_gate(settings, settings.database.postgres_event_table,
+                                async with review_sql_gate(maintenance, settings.database.postgres_event_table,
                                     "INSERT", "NEW.type='test_run.case_settled'") as blocker:
                                     worker = processes.start("formal-final-approval-killed", "-m", "src.cli.run_agent_v2_worker",
                                         "--once", "--worker-id", "formal-final-approval-killed",
                                         "--release-store", str(release_store), "--release-reference", str(reference_path))
-                                    observed = await wait_review_gate(settings, worker, blocker, timeout_seconds=300)
+                                    observed = await wait_review_gate(maintenance, worker, blocker, timeout_seconds=300)
                                     retained = original_rows()
                                     assessment = retained["checkpoint"]["assessment"]
                                     assert assessment["task_id"] == approved["task"]["id"]
@@ -475,7 +477,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                     assert len(retained["model_ledger"]) == 4 and all(row["phase"] == "completed" for row in retained["model_ledger"])
                                     assert len(model_calls) == 5 and [method for method, _ in effects] == ["POST", "GET", "DELETE"]
                                     assert (await get("/runs/" + run_id))["results"] == []
-                                    await kill_review_at_gate(settings, processes, worker, observed, blocker)
+                                    await kill_review_at_gate(maintenance, processes, worker, observed, blocker)
                                 lost_task_id = approved["task"]["id"]
                                 assert original_rows() == retained
                                 (tmp_path / "formal-before-settlement-loss.json").write_text(json.dumps({
@@ -485,18 +487,18 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                     "tool_effects": effects}, ensure_ascii=False, indent=2), encoding="utf-8")
                                 await wait_review_expiry(settings, initial_task["runtime_binding"]["session_id"])
                                 if boundary == "stop_before_admission":
-                                    async with review_sql_gate(settings, settings.database.postgres_event_table,
+                                    async with review_sql_gate(maintenance, settings.database.postgres_event_table,
                                         "INSERT", "NEW.type='test_run.case_settlement_admitted'") as blocker:
                                         recovery = processes.start("formal-admission-killed", "-m", "src.cli.run_agent_v2_worker",
                                             "--once", "--worker-id", "formal-admission-killed",
                                             "--release-store", str(release_store), "--release-reference", str(reference_path))
-                                        observed = await wait_review_gate(settings, recovery, blocker)
+                                        observed = await wait_review_gate(maintenance, recovery, blocker)
                                         with postgres_connect(settings) as conn, conn.cursor() as cur:
                                             cur.execute(f"SELECT status,attempt_no,error_code FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (lost_task_id,))
                                             assert dict(cur.fetchone()) == dict(status="recovery_required", attempt_no=1, error_code="execution_owner_expired")
                                         lost_identity = task_hashes(original_only=True)
                                         assert original_rows() == retained
-                                        await kill_review_at_gate(settings, processes, recovery, observed, blocker)
+                                        await kill_review_at_gate(maintenance, processes, recovery, observed, blocker)
                                     current_session_id = initial_task["runtime_binding"]["session_id"]
                                     stopped = await post("/sessions/" + current_session_id + "/interrupt",
                                         {"reason": "Stop before formal settlement admission.", "source": "user"}, 200)

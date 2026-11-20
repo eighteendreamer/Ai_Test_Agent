@@ -49,6 +49,43 @@ async def test_saved_runtime_events_are_projected_with_one_original_read(project
 
 
 @pytest.mark.asyncio
+async def test_one_event_collection_writes_its_retained_checkpoint_once(projected_case, monkeypatch, caplog):
+    # §619's actual final approval returned 18 events. Per-event checkpoint
+    # rewrites held the dual-owner rows while renewal repeatedly hit the lock
+    # timeout, until the original RunItem lease expired before settlement.
+    p = projected_case
+    import json
+    import logging
+    from src.core.log_format import ContextFormatter
+
+    caplog.set_level(logging.INFO, logger="src.runtime.postgres_session_store")
+    events = list(p.result.result_asset.runtime_result.events)
+    assert len(events) > 1
+    before = checkpoint(p)
+    store_type = type(p.s.d.runs)
+    original = store_type._write_attempt
+    writes = []
+
+    def observed(self, cur, attempt):
+        writes.append(attempt)
+        return original(self, cur, attempt)
+
+    monkeypatch.setattr(store_type, "_write_attempt", observed)
+    await p.s.h.store.append_projected_events(p.s.session.id, events, framework_projection=write(p))
+    assert len(writes) == 1
+    after = checkpoint(p)
+    assert after.checkpoint_at == before.checkpoint_at
+    assert after.checkpoint_payload["admission"] == before.checkpoint_payload["admission"]
+    assert after.checkpoint_payload["runtime_result_asset"] == before.checkpoint_payload["runtime_result_asset"]
+    assert set(after.checkpoint_payload["projection_receipts"]["event_projection_commits"]["event_hashes"]) == {
+        event.id for event in events}
+    assert len(p.requests) == 2 and len(p.effects) == 1
+    saved, = [record for record in caplog.records if record.getMessage() == "framework_event_batch_projection_saved"]
+    diagnostics = json.loads(ContextFormatter("%(message)s").format(saved).split(" diagnostics=", 1)[1])
+    assert diagnostics["event_count"] == len(events) and diagnostics["receipt_write_count"] == len(writes) == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("changed", ["payload", "session", "timestamp", "correlation"])
 async def test_changed_last_event_rolls_back_every_receipt(projected_case, changed, caplog):
     p = projected_case
@@ -76,16 +113,15 @@ async def test_batch_rows_and_receipts_keep_one_real_commit(projected_case, monk
 
     p = projected_case
     events = list(p.result.result_asset.runtime_result.events)
-    record, save = commits.record_event_projection, p.s.h.store._append_projected_events_sync
+    record, save = commits.save_event_projection_commits, p.s.h.store._append_projected_events_sync
     entered, release, finished = Event(), Event(), Event()
     def record_part(*args, **kwargs):
         result = record(*args, **kwargs)
-        if args[3].id == events[-1].id:
-            if failure == "rollback":
-                raise ConnectionError("injected event collection rollback")
-            if failure == "cancel_waiter":
-                entered.set()
-                assert release.wait(30), "event collection not released"
+        if failure == "rollback":
+            raise ConnectionError("injected event collection rollback")
+        if failure == "cancel_waiter":
+            entered.set()
+            assert release.wait(30), "event collection not released"
         return result
     def save_part(*args, **kwargs):
         try:
@@ -97,7 +133,7 @@ async def test_batch_rows_and_receipts_keep_one_real_commit(projected_case, monk
             finished.set()
     before = database_digest(p.s)
     with monkeypatch.context() as patch:
-        patch.setattr(commits, "record_event_projection", record_part)
+        patch.setattr(commits, "save_event_projection_commits", record_part)
         patch.setattr(p.s.h.store, "_append_projected_events_sync", save_part)
         operation = asyncio.create_task(p.s.h.store.append_projected_events(
             p.s.session.id, events, framework_projection=write(p)))
@@ -131,7 +167,7 @@ async def test_last_receipt_cannot_cross_any_original_lease(projected_case, monk
 
     p = projected_case
     events = list(p.result.result_asset.runtime_result.events)
-    record = commits.record_event_projection
+    record = commits.build_event_projection_commits
     def cross_deadline(cur, settings, projection, event, *args, **kwargs):
         value = record(cur, settings, projection, event, *args, **kwargs)
         if event.id == events[-1].id:
@@ -139,7 +175,7 @@ async def test_last_receipt_cannot_cross_any_original_lease(projected_case, monk
         return value
     before = database_digest(p.s)
     with monkeypatch.context() as patch:
-        patch.setattr(commits, "record_event_projection", cross_deadline)
+        patch.setattr(commits, "build_event_projection_commits", cross_deadline)
         with pytest.raises(ContinuationLeaseLostError):
             await p.s.h.store.append_projected_events(p.s.session.id, events, framework_projection=write(p))
     assert database_digest(p.s) == before

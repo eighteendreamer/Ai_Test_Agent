@@ -4,10 +4,12 @@ from contextlib import asynccontextmanager
 import pytest
 
 from tests import test_controlled_case_execution_cli as formal
+from tests import test_restricted_controlled_case_cli as restricted
 
 
 @pytest.mark.asyncio
-async def test_formal_case_accepts_owned_runtime_without_replacing_api_or_workers(tmp_path):
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback"])
+async def test_formal_case_accepts_owned_runtime_without_replacing_api_or_workers(tmp_path, boundary):
     class RuntimeReached(Exception):
         pass
 
@@ -19,6 +21,12 @@ async def test_formal_case_accepts_owned_runtime_without_replacing_api_or_worker
 
     with pytest.raises(RuntimeReached):
         await formal.test_formal_case_runs_through_production_api_and_agent_v2_cli(
-            tmp_path, (), "complete", None, runtime_factory=runtime,
+            tmp_path, (), boundary, None, runtime_factory=runtime, maintenance_settings=object(),
             object_bucket="owned-formal-bucket", worker_stream="qa:test:owned:formal:v2",
             stream_observer_url="redis://127.0.0.1:1/0")
+
+
+def test_restricted_formal_case_includes_original_atomic_settlement_loss():
+    function = restricted.test_independent_formal_case_preserves_reviewed_versions_approvals_and_results_under_restricted_stores
+    marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
+    assert any("settlement_rollback" in mark.args[1] for mark in marks)

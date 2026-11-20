@@ -291,10 +291,11 @@ def prepare_event_projection(cur, settings, write, event):
     from src.runtime.framework_projection_source import lock_projection_source
 
     stage, task = lock_projection_source(cur, settings, write)
-    return _prepare_event_projection(cur, settings, write, event, stage, task)
+    receipt = _event_commits(stage, write.owner.binding, write.runtime_result_asset_sha256)
+    return _prepare_event_projection(cur, settings, write, event, stage, task, receipt=receipt)
 
 
-def _prepare_event_projection(cur, settings, write, event, stage, task):
+def _prepare_event_projection(cur, settings, write, event, stage, task, *, receipt):
     """Same event checks against a source held on this transaction's cursor.
 
     The batch writer alone retains the source between its own row writes.
@@ -326,7 +327,6 @@ def _prepare_event_projection(cur, settings, write, event, stage, task):
             _require(event.payload.get("observation_ids") == [item.id for item in observations.observations]
                 and event.payload.get("observation_count") == len(observations.observations),
                 "Observation event differs from its original projection")
-    receipt = _event_commits(stage, binding, asset.asset_sha256)
     row = _event_row(cur, settings, event.id)
     if receipt is not None and event.id in receipt.event_hashes:
         _require(row is not None and _event_row_hash(row) == receipt.event_hashes[event.id],
@@ -343,11 +343,22 @@ def _prepare_event_projection(cur, settings, write, event, stage, task):
 
 def record_event_projection(cur, settings, write, event, stage, *, inserted):
     """The event row and its full stored-row receipt commit in one transaction."""
+    previous = _event_commits(stage, write.owner.binding, write.runtime_result_asset_sha256)
+    receipt = build_event_projection_commits(cur, settings, write, event, stage, inserted=inserted, previous=previous)
+    return save_event_projection_commits(cur, settings, write, stage, receipt)
+
+
+def build_event_projection_commits(cur, settings, write, event, stage, *, inserted, previous):
+    """Check each actual row and extend only this transaction's receipt.
+
+    The single-event and collection writers share these checks. This value
+    carries no authority beyond their locked cursor and cannot bypass the
+    original source read or the final write-time owner fence.
+    """
     from src.schemas.framework_projection_commit import FrameworkEventProjectionCommits
 
     row = _event_row(cur, settings, event.id)
     _require_event_intent(row, event)
-    previous = _event_commits(stage, write.owner.binding, write.runtime_result_asset_sha256)
     hashes = dict(previous.event_hashes) if previous is not None else {}
     _require(inserted or event.id in hashes or any(item["id"] == event.id
         for item in stage.source_manifest["runtime_result_asset"]["runtime_result"]["events"]),
@@ -355,8 +366,15 @@ def record_event_projection(cur, settings, write, event, stage, *, inserted):
     digest = _event_row_hash(row)
     _require(event.id not in hashes or hashes[event.id] == digest, "Original event projection changed during write")
     hashes[event.id] = digest
-    receipt = FrameworkEventProjectionCommits(binding_fingerprint=write.owner.binding.fingerprint,
+    return FrameworkEventProjectionCommits(binding_fingerprint=write.owner.binding.fingerprint,
         runtime_result_asset_sha256=write.runtime_result_asset_sha256, event_hashes=hashes)
+
+
+def save_event_projection_commits(cur, settings, write, stage, receipt):
+    """Persist the complete receipt once with its actual event rows."""
+    _require(receipt.binding_fingerprint == write.owner.binding.fingerprint
+        and receipt.runtime_result_asset_sha256 == write.runtime_result_asset_sha256,
+        "Event collection receipt differs from its locked source")
     manifest = dict(stage.source_manifest or {})
     manifest[EVENT_COMMITS_KEY] = receipt.model_dump(mode="json")
     from src.runtime.framework_projection_source import save_projection_manifest

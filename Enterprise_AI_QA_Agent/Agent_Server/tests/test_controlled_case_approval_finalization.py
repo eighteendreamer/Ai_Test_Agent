@@ -447,9 +447,10 @@ async def test_derived_memory_failure_or_missing_rows_do_not_authorize_applicati
     async with observation_services(p) as (_, memories, _):
         p.s.h.sessions._memory_runtime_service = memories
         p.s.h.sessions._observation_runtime_service = ObservationRuntimeService()
-        record = memory_parts.record_memory_row_projection
+        record, recorded = memory_parts.record_memory_row_projection, []
         def fail(*args, **kwargs):
             record(*args, **kwargs)
+            recorded.append(True)
             raise RuntimeError("isolated approval derived Memory row rollback")
         with monkeypatch.context() as patch:
             if failure:
@@ -458,9 +459,36 @@ async def test_derived_memory_failure_or_missing_rows_do_not_authorize_applicati
         saved = checkpoint(p)
         execution = saved.checkpoint_payload["projection_receipts"]["post_commit_memory_execution"]
         if failure:
-            assert execution is None
+            from src.schemas.framework_projection_commit import (
+                FrameworkTurnMemoryExecution, FrameworkTurnMemoryPlan,
+                turn_memory_embedding_input_sha256, turn_memory_embedding_operation_id,
+            )
+
+            parts = saved.checkpoint_payload["projection_receipts"]
+            plan = FrameworkTurnMemoryPlan.model_validate(parts["post_commit_memory_plan"])
+            receipt = FrameworkTurnMemoryExecution.model_validate(execution)
+            assert recorded == [True] and saved.checkpoint_version == 11
+            assert receipt.schema_version == 2 and receipt.state == "running" and receipt.row_receipts == []
+            assert receipt.plan_asset_sha256 == plan.asset_sha256 and all(
+                getattr(receipt, name) == getattr(plan, name) for name in (
+                    "effect_id", "session_id", "turn_id", "binding_fingerprint",
+                    "runtime_result_asset_sha256", "source_snapshot_id"))
+            embedding, = receipt.embedding_receipts
+            first = plan.requests[0]
+            assert (embedding.request_id, embedding.ordinal, embedding.operation_id, embedding.request_sha256) == (
+                first.request_id, first.ordinal, turn_memory_embedding_operation_id(plan.effect_id, first.request_id),
+                turn_memory_embedding_input_sha256(first.request))
+            assert embedding.status == "unavailable" and embedding.error_type == "EmbeddingRuntimeUnavailable"
+            assert (embedding.owner_epoch, embedding.attempt_id) == (t.a.runtime_owner.owner_epoch, t.a.attempt_id)
+            assert embedding.completed_at is not None
+            with postgres_connect(p.h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"SELECT count(*) AS n FROM {p.h.settings.database.postgres_memory_table} WHERE id=ANY(%s)",
+                    ([item.request_id for item in plan.requests],))
+                assert cur.fetchone()["n"] == 0
+            assert parts["application_projection_commit"]["task_id"] == t.a.id
             events = [e for e in await p.s.h.store.list_events(p.s.session.id) if e.type == "session.post_commit_effect_failed"]
             assert len(events) == 1 and events[0].payload["status"] == "unknown"
+            assert events[0].payload["effect_kind"] == "turn_memory" and events[0].payload["effect_id"] == plan.effect_id
         else:
             ids = [r["memory_id"] for r in execution["row_receipts"]]
             assert ids

@@ -566,6 +566,14 @@ lease fence必须保留。新增真实PG回归见`test_controlled_case_approval_
 `test_locked_history_reads_root_once_but_validates_every_predecessor`；读取次数只证明
 消除了事务内重复工作，不能代替正式API／CLI、回滚／停止、完整漂移反例或性能验收。
 
+§619 的真实 formal 失败另定位到事件集合在同一事务内逐条重写整个 retained checkpoint，
+18 条事件持有 owner 行锁使原 RunItem 续租连续锁忙。批投影保持逐事件原意／原件／hash
+核验，在锁定 cursor 内累积 receipt，整个集合只写一次 checkpoint；事务末尾仍执行
+原 continuation／turn／runtime owner fence。`test_framework_event_batch_projection.py`
+同时验证一次原件读取、一次 checkpoint 写入、漂移／回滚／ACK 丢失／取消／并发／
+最后三种 lease 失效。计数回归通过后还须重跑原 `settlement_rollback` 全链；不延长
+租约或等待、不以批内计数代替完整自然失租样本或全部历史故障验收。
+
 ## 正式 case_execute 接线专项（实施记录 §205）
 
 当前固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，不通过 uv 同步或安装依赖。
@@ -610,6 +618,14 @@ Redis42＋observer11 和四桶 STS；业务身份不取得 DDL／管理权限，
 接缝分段测试不是该完整组合的通过证明；真实命令、红绿、独立安装及撤权证据逐项追加
 原实施记录。此处模型及订单目标均为 loopback；真实供应商品质、其余恢复边界、
 跨主机和全部其它模式另验，不据此授权发布。
+
+§619 同一受限组合新增原 `settlement_rollback` 边界：最后一次审批已保存 Assessment
+与模型／工具事实，在正式结算事件事务阻塞点强杀。自有 SQL 门／精确 backend 终止
+显式使用维护身份，业务与原 `case_settle` 后继保持原受限账号，运行权限不扩大。
+必须核原 checkpoint／snapshot／native 表／四条模型账本和已判 Assessment 保持，
+恢复只补正式结算，终态重复投递不新增模型／HTTP 效果；原 helper 的全部断言保留。
+该专项与 `complete` 共用原测试及身份生命周期，默认 maintenance 参数保持原账号。
+其余停止／备份恢复边界、全部模式和真实供应商品质仍独立验收。
 
 ## 原有质量门与历史命令
 

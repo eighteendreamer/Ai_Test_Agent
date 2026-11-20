@@ -25,8 +25,9 @@ pytestmark = pytest.mark.skipif(any(os.getenv(name) != "1" for name in (
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback"])
 async def test_independent_formal_case_preserves_reviewed_versions_approvals_and_results_under_restricted_stores(
-    tmp_path, scoped_installed_releases,
+    tmp_path, scoped_installed_releases, boundary,
 ):
     installation, material, pythons, prefixes = scoped_installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, scoped_installed_releases)
@@ -60,8 +61,8 @@ async def test_independent_formal_case_preserves_reviewed_versions_approvals_and
 
             try:
                 await formal.test_formal_case_runs_through_production_api_and_agent_v2_cli(
-                    tmp_path, (store, FrameworkReleaseReference.model_validate(reference)), "complete", None,
-                    runtime_factory=business_runtime, object_bucket=bucket,
+                    tmp_path, (store, FrameworkReleaseReference.model_validate(reference)), boundary, None,
+                    runtime_factory=business_runtime, object_bucket=bucket, maintenance_settings=maintenance,
                     worker_stream=maintenance.orchestration.agent_task_stream + ":formal:v2",
                     stream_observer_url=os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"])
             finally:
@@ -71,10 +72,22 @@ async def test_independent_formal_case_preserves_reviewed_versions_approvals_and
                     "postgres_before": before, "postgres_after": after,
                     "mysql_before": mysql_before, "mysql_after": mysql_after}, indent=2), encoding="utf-8")
             evidence = json.loads((tmp_path / "formal-cli-evidence.json").read_bytes())
-            assert evidence["boundary"] == "complete" and len(evidence["model_calls"]) == 5
+            assert evidence["boundary"] == boundary and len(evidence["model_calls"]) == 5
             assert len(evidence["model_ledger"]) == 4
-            assert [task["operation"] for task in evidence["agent_tasks"]] == ["case_execute", *(["case_approval"] * 3)]
-            assert all(task["status"] == "completed" and task["attempt_no"] == 1 for task in evidence["agent_tasks"])
+            lost_id = evidence["lost_task_id"]
+            assert [task["operation"] for task in evidence["agent_tasks"]] == [
+                "case_execute", *(["case_approval"] * 3), *(["case_settle"] if lost_id else [])]
+            assert all(task["status"] == ("recovery_required" if task["id"] == lost_id else "completed")
+                and task["attempt_no"] == 1 for task in evidence["agent_tasks"])
+            if boundary == "settlement_rollback":
+                before_loss = json.loads((tmp_path / "formal-before-settlement-loss.json").read_bytes())
+                assert lost_id == before_loss["lost_task_id"] and evidence["lost_producer_identity_sha256"]
+                assert before_loss["assessment"]["completion"]["status"] == "passed"
+                assert before_loss["assessment"]["verification_results"]
+                assert evidence["model_ledger"] == before_loss["model_ledger"]
+                assert before_loss["native"]["checkpoints"] and before_loss["snapshots"]
+            else:
+                assert lost_id is None
             assert evidence["terminal_replay_additional_model_calls"] == evidence["terminal_replay_additional_effects"] == 0
             assert [row[0] for row in evidence["tool_effects"]] == ["POST", "GET", "DELETE"]
             assert len(evidence["tool_job_ids"]) == 3 and evidence["result_id"]
@@ -109,6 +122,8 @@ async def test_independent_formal_case_preserves_reviewed_versions_approvals_and
             expected = {"formal-case-api", "formal-case-run-worker", "formal-run-deferred-terminal",
                 "formal-case-terminal-replay-0", "formal-case-terminal-replay-1", "formal-run-terminal-replay",
                 *["formal-case-v2-" + str(index) for index in range(4)]}
+            if boundary == "settlement_rollback":
+                expected |= {"formal-final-approval-killed", "formal-loss-redelivery", "formal-case-terminal-replay-2"}
             assert set(proofs) == {name + ".release.json" for name in expected}
             for proof in proofs.values():
                 assert proof["release_reference"] == reference and proof["prefix"] == str(prefixes[1])
@@ -121,7 +136,7 @@ async def test_independent_formal_case_preserves_reviewed_versions_approvals_and
                 assert identity["postgres_preinitialized_components"] == COMPONENTS
                 assert identity["checkpoint_auto_setup"] is False
             (tmp_path / "restricted-formal-case-result.json").write_text(json.dumps({
-                "reference": reference, "processes": proofs, "installation_evidence": str(installation),
+                "boundary": boundary, "reference": reference, "processes": proofs, "installation_evidence": str(installation),
                 "verified_model_objects": verified, "reviewed_version_original_chain": True,
                 "three_actual_http_effects_and_three_approvals": True,
                 "terminal_replay_additional_calls_or_effects": 0,
