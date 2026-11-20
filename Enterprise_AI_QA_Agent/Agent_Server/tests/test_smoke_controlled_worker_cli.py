@@ -31,6 +31,9 @@ from src.schemas.model_config import ModelCapabilitiesOverride
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.settings import ModelConfigUpdateRequest
 from tests.test_case_planning import finish, item
+from tests.test_code_review_execution_cli import (
+    kill_review_at_gate, review_sql_gate, wait_review_expiry, wait_review_gate,
+)
 from tests.test_execution_worker_cli import child_environment, free_port, wait_api
 from tests.test_framework_chat_models import _provider, _reply
 from tests.test_framework_release_binding import current_source_release
@@ -50,7 +53,8 @@ TRANSPORT = "openai_chat_completions"
 
 @pytest.mark.parametrize("decision,http_status", [("approved", 200), ("approved", 500), ("denied", 200)])
 async def test_production_smoke_uses_formal_outbox_native_approval_and_worker_cli(
-        tmp_path, current_source_release, decision, http_status):
+        tmp_path, current_source_release, decision, http_status, *, boundary="complete"):
+    assert boundary in {"complete", "settlement_rollback"}
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "an explicit test Redis is required"
     arguments, planning_requests, graph_requests, graph_references = {}, [], [], []
@@ -118,10 +122,12 @@ async def test_production_smoke_uses_formal_outbox_native_approval_and_worker_cl
                         response = await client.get(path)
                         assert response.status_code == 200, (response.status_code, response.text)
                         return response.json()
-                    async def worker(name, *, formal=True):
+                    def start_worker(name, *, formal=True):
                         module = "src.cli.run_agent_v2_worker" if formal else "src.cli.run_redis_worker"
                         extra = ("--release-store", str(release_store), "--release-reference", str(reference_path)) if formal else ()
-                        process = processes.start(name, "-m", module, "--once", "--worker-id", name, *extra)
+                        return processes.start(name, "-m", module, "--once", "--worker-id", name, *extra)
+                    async def worker(name, *, formal=True):
+                        process = start_worker(name, formal=formal)
                         assert await processes.wait(process, timeout=240) == 0
                         return process.pid
                     async def drained(selected):
@@ -193,7 +199,82 @@ async def test_production_smoke_uses_formal_outbox_native_approval_and_worker_cl
                         "approval_id": waiting["approval_id"], "decision": decision}, 202)
                     assert accepted["task"]["operation"] == "case_approval"
                     assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
-                    approval_pid = await worker("controlled-smoke-v2-approval")
+                    lost_task_id, lost_identity, retained = None, None, None
+                    recovery_pids = []
+                    def terminal_material():
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                            cur.execute(f"SELECT record FROM {settings.database.postgres_test_run_attempt_table} WHERE run_item_id=%s",
+                                (selected["id"],))
+                            record, = [row["record"] for row in cur.fetchall()]
+                            value = {"checkpoint": record["checkpoint_payload"]}
+                            for table in (settings.database.postgres_snapshot_table, settings.database.postgres_tool_job_table,
+                                    settings.database.postgres_tool_artifact_table,
+                                    settings.database.postgres_agent_task_table + "_model_call"):
+                                cur.execute(f"SELECT to_jsonb(t) AS row FROM {table} t ORDER BY to_jsonb(t)::text")
+                                value[table] = [row["row"] for row in cur.fetchall()]
+                            for table in ("checkpoint_migrations", "checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+                                name = settings.deep_agents.checkpoint_schema + "." + table
+                                cur.execute(f"SELECT to_jsonb(t) AS row FROM {name} t ORDER BY to_jsonb(t)::text")
+                                value[name] = [row["row"] for row in cur.fetchall()]
+                            return value
+                    def original_producer_identity():
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            material = []
+                            for table, column, identity in (
+                                (settings.database.postgres_agent_task_table, "id", lost_task_id),
+                                (settings.database.postgres_agent_attempt_table, "task_id", lost_task_id),
+                                (settings.database.postgres_agent_task_table + "_runtime", "binding_id", binding.binding_id),
+                            ):
+                                cur.execute(f"SELECT to_jsonb(t) AS row FROM {table} t WHERE {column}=%s ORDER BY to_jsonb(t)::text",
+                                    (identity,))
+                                rows = [row["row"] for row in cur.fetchall()]
+                                assert len(rows) == 1
+                                material.extend(rows)
+                            return hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
+                    if boundary == "settlement_rollback":
+                        assert decision == "approved"
+                        async with review_sql_gate(settings, settings.database.postgres_event_table,
+                                "INSERT", "NEW.type='test_run.case_settled'") as blocker:
+                            child = start_worker("controlled-smoke-approval-killed")
+                            approval_pid = child.pid
+                            observed = await wait_review_gate(settings, child, blocker, timeout_seconds=240)
+                            retained = terminal_material()
+                            assert retained["checkpoint"]["schema_version"] == 12
+                            assert retained["checkpoint"]["assessment"]["completion"]["status"] == (
+                                "passed" if http_status == 200 else "blocked")
+                            assert (await get("/runs/" + run_id))["results"] == []
+                            assert len(graph_requests) == 2 and len(sends) == 3
+                            assert effects == [{"path": "/health", "status": http_status}]
+                            (tmp_path / "smoke-settlement-before-loss.json").write_text(json.dumps({
+                                "boundary": boundary, "worker_pid": child.pid, "blocked_backend": dict(observed),
+                                "originals": retained, "http": effects, "model_requests": len(sends),
+                            }, indent=2), encoding="utf-8")
+                            await kill_review_at_gate(settings, processes, child, observed, blocker)
+                        lost_task_id = accepted["task"]["id"]
+                        assert terminal_material() == retained
+                        await wait_review_expiry(settings, binding.session_id)
+                        recovery_pids.append(await worker("controlled-smoke-recovery-admission"))
+                        with postgres_connect(settings) as conn, conn.cursor() as cur:
+                            cur.execute(f"SELECT id,status,attempt_no,parent_task_id FROM {settings.database.postgres_agent_task_table} "
+                                "WHERE operation='case_settle' AND run_item_id=%s", (selected["id"],))
+                            successor, = [dict(row) for row in cur.fetchall()]
+                            assert successor["status"] == "queued" and successor["attempt_no"] == 0
+                            assert successor["parent_task_id"] == lost_task_id
+                            cur.execute(f"SELECT status,attempt_no,error_code FROM {settings.database.postgres_agent_task_table} WHERE id=%s",
+                                (lost_task_id,))
+                            assert dict(cur.fetchone()) == {"status": "recovery_required", "attempt_no": 1,
+                                "error_code": "execution_owner_expired"}
+                        lost_identity = original_producer_identity()
+                        assert terminal_material() == retained
+                        assert len(sends) == 3 and effects == [{"path": "/health", "status": http_status}]
+                        assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
+                        recovery_pids.append(await worker("controlled-smoke-recovery-settlement"))
+                        assert terminal_material() == retained and original_producer_identity() == lost_identity
+                        assert len(sends) == 3 and len(graph_requests) == 2
+                        assert effects == [{"path": "/health", "status": http_status}]
+                    else:
+                        approval_pid = await worker("controlled-smoke-v2-approval")
                     completed = await get("/runs/" + run_id)
                     assert completed["run"]["status"] == "completed", completed
                     result, = completed["results"]
@@ -202,7 +283,8 @@ async def test_production_smoke_uses_formal_outbox_native_approval_and_worker_cl
                     assert result["case_version_id"] == version_id and result["run_item_id"] == selected["id"]
                     assert effects == ([{"path": "/health", "status": http_status}] if decision == "approved" else [])
                     assert errors == [] and len(graph_requests) == 2 and len(sends) == 3
-                    assert len({api.pid, run_pid, initial_pid, approval_pid, os.getpid()}) == 5
+                    assert len({api.pid, run_pid, initial_pid, approval_pid, os.getpid(), *recovery_pids}) == (
+                        7 if lost_task_id else 5)
                     await drained(queue)
                     assert len(await run_queue.pending()) == 1
                     await asyncio.sleep(1.1)
@@ -238,16 +320,24 @@ async def test_production_smoke_uses_formal_outbox_native_approval_and_worker_cl
                         return material, attempt, tasks, job
 
                     material, attempt, tasks, job = originals()
-                    assert [task["operation"] for task in tasks] == ["case_execute", "case_approval"]
-                    assert all(task["status"] == "completed" and task["attempt_no"] == 1 for task in tasks)
+                    assert [task["operation"] for task in tasks] == ["case_execute", "case_approval", *(["case_settle"] if lost_task_id else [])]
+                    assert all(task["status"] == ("recovery_required" if task["id"] == lost_task_id else "completed")
+                        and task["attempt_no"] == 1 for task in tasks)
                     assert job["tool_key"] == "smoke-suite-runner"
                     assert job["status"] == (("completed" if http_status == 200 else "failed") if decision == "approved" else "denied")
                     assert job["input_payload"] == arguments
-                    assert attempt["checkpoint_version"] == 13
+                    assert attempt["checkpoint_version"] == (12 if lost_task_id else 13)
                     checkpoint = attempt["checkpoint_payload"]
                     asset = checkpoint["runtime_result_asset"]
                     assert checkpoint["assessment"]["completion"]["status"] == result["status"]
-                    assert checkpoint["settlement"]["result_id"] == result["id"]
+                    if lost_task_id:
+                        receipt = tasks[-1]["result_payload"]["case_recovery_settlement_receipt"]
+                        assert receipt["scope"] == "controlled_case_recovery_settlement_only"
+                        assert receipt["origin_task_id"] == lost_task_id and receipt["result_id"] == result["id"]
+                        assert receipt["assessment_sha256"] == checkpoint["assessment"]["asset_sha256"]
+                        assert original_producer_identity() == lost_identity and terminal_material() == retained
+                    else:
+                        assert checkpoint["settlement"]["result_id"] == result["id"]
                     assert asset["runtime_result"]["state"]["context_bundle"]["case_execution"]["steps"][0]["content_json"] == fixed_content
                     provider = DeepAgentCheckpointProvider(settings)
                     def forbidden(*_args, **_kwargs):
@@ -255,7 +345,8 @@ async def test_production_smoke_uses_formal_outbox_native_approval_and_worker_cl
                     adapter = ControlledCaseGraphAdapter(model_resolver=forbidden,
                         checkpointer_factory=provider.open, model_call_policy=None)
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
-                        source = original_checkpoint_source(cur, settings, binding, tasks[-1], asset["owner_epoch"])
+                        producer, = [task for task in tasks if task["id"] == asset["task_id"]]
+                        source = original_checkpoint_source(cur, settings, binding, producer, asset["owner_epoch"])
                     try:
                         original_input = parse_controlled_graph_input(initial["input_payload"]["case_execution_input"]["graph_input"])
                         async with adapter.open_native_reader(original_input, source=source) as (graph, reader):
@@ -310,15 +401,19 @@ async def test_production_smoke_uses_formal_outbox_native_approval_and_worker_cl
                     assert await get("/runs/" + run_id) == completed
                     assert len(graph_requests) == 2 and len(sends) == 3
                     assert effects == ([{"path": "/health", "status": http_status}] if decision == "approved" else [])
+                    if lost_task_id:
+                        assert original_producer_identity() == lost_identity and terminal_material() == retained
                     for uri, raw in {**verified_objects, **smoke_objects}.items():
                         assert (await objects.read_object_uri(uri))["content"] == raw
                     (tmp_path / "controlled-smoke-cli.json").write_text(json.dumps({
                         "scope": "production API + original independent Run/Agent-v2 CLI; synthetic loopback model/health",
-                        "decision": decision, "http_status": http_status, "status": result["status"],
+                        "decision": decision, "http_status": http_status, "status": result["status"], "boundary": boundary,
                         "run_id": run_id, "run_item_id": selected["id"], "case_version_id": version_id,
                         "result_id": result["id"], "http": effects, "model_requests": len(sends),
                         "planning_requests": len(planning_requests), "graph_requests": len(graph_requests),
-                        "pids": [os.getpid(), api.pid, run_pid, initial_pid, approval_pid],
+                        "pids": [os.getpid(), api.pid, run_pid, initial_pid, approval_pid, *recovery_pids],
+                        "lost_task_id": lost_task_id, "lost_original_identity_sha256": lost_identity,
+                        "checkpoint_version": attempt["checkpoint_version"],
                         "native_messages": messages, "native_proof": native.proof.model_dump(mode="json"),
                         "original_rows_sha256": before, "replay_additional_calls": 0,
                         "model_objects": {uri: hashlib.sha256(raw).hexdigest() for uri, raw in verified_objects.items()},
@@ -334,3 +429,8 @@ async def test_production_smoke_uses_formal_outbox_native_approval_and_worker_cl
                     await cleanup.delete(*keys)
                 finally:
                     await cleanup.aclose()
+
+
+async def test_killed_smoke_approval_only_settles_original_assessment(tmp_path, current_source_release):
+    await test_production_smoke_uses_formal_outbox_native_approval_and_worker_cli(
+        tmp_path, current_source_release, "approved", 200, boundary="settlement_rollback")

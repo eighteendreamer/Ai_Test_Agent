@@ -25807,3 +25807,32 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f641-readback.py
 证据级别：当前Agent解释器的独立生产服务／CLI进程，真实本地PG／MySQL／Redis／受限RustFS，官方框架与SDK，合成本地规划／模型／HTTP。当前独立CLI仅Chat传输，不能以§640同进程四协议绿色冒充独立四协议矩阵；制品来自当前源码隔离快照，非双环境安装／真实供应商质量或部署E4。强杀、跨主机、多准备项完整图、新回归Run的受控Worker出口仍待。未新增付费调用、不升级依赖、不启动容器、不执行共享SLOWLOG RESET；原v3稿及私有证据不归属本节。
 
 映射：v4 E/F§12.1–§12.2／§13.2–§13.3 → §641 → 生产API／outbox／原独立Run和v2 CLI／原Smoke Runner／原消息与正式结算、受限对象读回／重投原件验证、质量门 → 首个1绿／最终46跨层绿／独立读回exit0 → Chat三窗口跨进程执行／审批／ACK原件保持已验；独立四协议、强杀／跨主机、正式新回归Run及部署E4继续待验 → 随本节提交 `【test】验证冒烟受控执行的独立生产链路`，最终ID见Git／交付。goal保持active，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 642. v4 A2-3／C／E、§10.1／§12.1–§12.2／§13.3：Smoke 审批Worker结算前强杀后只结算原Assessment（2026-11-21）
+
+§641已提交 `299bbe8d1afabbeeb8563b98b5617b83a72c0160`。本节在其同一真实生产API／outbox／Run和v2 CLI函数增加可选settlement_rollback窗口；默认三个场景原断言保持。参考位置→采用方式：`test_controlled_case_execution_cli.py` 已有正式API模式的Assessment后／原子结算事务前故障注入，`test_code_review_execution_cli.py` 已有review_sql_gate／wait_review_gate／kill_review_at_gate／wait_review_expiry→直接复用同一SQL门、真实进程强杀、精确阻塞backend清理和租约过期观察；只换已验证的Smoke固定用例及Runner，不复制生产恢复／准入分支，不新增能力、调度层或生产路由。
+
+门位于本次独立PG库 `test_run.case_settled` INSERT前，触发器返回NEW原行不改值。原审批Worker已完成官方图、模型和真实Smoke HTTP、写入应用资产／快照／Assessment，但正式Result未提交；parent先读checkpoint12、完整结果资产、Assessment、快照、ToolJob／artifact、两模型账本及原生四表作为不可变oracle，再实际kill进程，检查非零退出并只清其仍被指定blocker阻塞的backend。真实断点保留3模型请求（规划1＋图2）／目标1请求／Run结果空，未用事后伪造Task或Assessment替代。
+
+租约过期后另一个原v2 CLI重领实际Redis投递，原审批Task／Attempt保持recovery_required、attempt1、execution_owner_expired；原服务生成parent指向该producer的case_settle queued／attempt0。后续另一个v2 CLI消费原outbox，只以controlled_case_recovery_settlement_only完成正式Result，不能调用模型／Runner／图；最终仍保留原checkpoint12而非重写成正常路径13。原producer Task／AgentAttempt／runtime owner全行摘要，从恢复准入后直到结算／重投严格保持；原oracle（含原生四表）在kill后、准入后、结算后、终态重投后每次严格相同。三个原投递分别再次用新CLI重投，15张业务表及原模型／Smoke对象字节保持，模型／目标请求不增，PEL和dead-letter排空。只读原生reader仍全量比较四messages与原结果asset state／snapshot，不以忽略messages通过。
+
+首个真实强杀 f642-smoke-kill-first **1 passed／250.55秒**，5个基础角色加独立恢复准入／结算为7个不同PID。现有生产端口直接支持该场景，没有产品缺陷红灯；新增可失败的故障注入契约首次真实通过，不包装成生产修复。当前窗口明确为Chat、批准200、Assessment提交后正式结算前；不扩大到未知HTTP效果、资产前强杀、拒绝强杀或四协议故障矩阵。
+
+```powershell
+# Agent_Server；沿原runner保留完整命令、stdout/stderr、JUnit及独立自有资源
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f642-smoke-kill-first tests/test_smoke_controlled_worker_cli.py::test_killed_smoke_approval_only_settles_original_assessment
+# 1 passed／250.55秒，无skip/failure/error/warning/deselect
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f642-smoke-kill-consumers tests/test_smoke_controlled_worker_cli.py tests/test_smoke_execution_worker_cli.py tests/test_smoke_frozen_plan.py tests/test_smoke_plan_execution_boundary.py tests/test_case_execution_adapter.py
+# 47 passed／759.69秒，无skip/failure/error/warning/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f642-readback.py
+# exit0：两批JUnit、三个正常＋一个强杀CLI、checkpoint12前后全量相等、
+# 原四messages／32模型对象／12Smoke对象／CLI目标3请求／规划和图12请求、
+# 原producer身份保持／恢复额外调用0、受限身份与桶撤权清理、锁/v3摘要保持
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f641-readback.py
+# exit0：重读上一节原件，未将历史46绿冒充最终源码
+```
+
+compileall（本次CLI测试）、pip check、diff check通过；ruff／mypy经find_spec仍未安装，未运行。证据为当前Agent环境、真实本机独立API／CLI、PG／MySQL／Redis／受限RustFS、官方框架和SDK、合成本地模型／HTTP；不等于双独立安装、真实供应商质量、跨主机、全部故障窗口或E4。多准备项完整图、受控Smoke新回归Run、独立四协议、未知效果与后续恢复窗口仍待；既有§616–617真实质量失败继续保留。只修改测试接缝／质量门／本记录，v3草稿与私有原件不归属；无依赖升级、付费调用、Docker启动、生产默认开关或共享SLOWLOG操作。
+
+映射：v4 A2-3/C/E§10.1／§12.1–§12.2／§13.3 → §642 → 原独立Smoke CLI可选SQL强杀窗口、原件／原producer身份保持与真实case_settle后继／三投递重放、质量门 → 首个真实强杀1绿／最终47跨层绿／独立读回exit0 → Chat批准200的Assessment后正式结算前强杀恢复已验证；其他故障／协议／多项／新回归Run／双安装／跨主机和部署出口继续待验 → 随本节提交 `【test】验证冒烟审批强杀后只结算原结果`，最终ID见Git／交付。goal保持active，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
