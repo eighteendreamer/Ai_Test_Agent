@@ -8,7 +8,7 @@ from tests import test_restricted_controlled_case_cli as restricted
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback"])
+@pytest.mark.parametrize("boundary", ["complete", "settlement_rollback", "stop_before_admission"])
 async def test_formal_case_accepts_owned_runtime_without_replacing_api_or_workers(tmp_path, boundary):
     class RuntimeReached(Exception):
         pass
@@ -30,3 +30,9 @@ def test_restricted_formal_case_includes_original_atomic_settlement_loss():
     function = restricted.test_independent_formal_case_preserves_reviewed_versions_approvals_and_results_under_restricted_stores
     marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
     assert any("settlement_rollback" in mark.args[1] for mark in marks)
+
+
+def test_restricted_formal_case_includes_stop_before_settlement_admission():
+    function = restricted.test_independent_formal_case_preserves_reviewed_versions_approvals_and_results_under_restricted_stores
+    marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
+    assert any("stop_before_admission" in mark.args[1] for mark in marks)

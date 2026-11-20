@@ -25238,3 +25238,35 @@ f620-independent-settlement命令`python -u -m pytest tests/test_restricted_cont
 `python -X utf8 .codex-logs/f620-readback.py`实际exit0：读回本节JUnit及§619红绿证据（原1红／274绿明确保留）、八最终源码SHA／精确制品、13 ENTRY／117依赖／运行身份／phase、三非空Verification／原Assessment、snapshot全部字段（仅按原serialize_datetime核同UTC表示）、四账本全值、16对象bytes／SHA、lost身份SHA与零恢复调用。PG物理结构／migration、MySQL预期一次upsert及其它原件保持，所有临时PG／MySQL角色当前不存在、双Redis撤权／新认证拒绝／原admin ACL保持、四桶／IAM／派生session撤销均通过。最后approval日志真实18事件／1写再次读回相符；原锁与v3草稿摘要保持。无新产品改动，未重跑ruff／mypy（未安装）、完整全部模式／跨主机／真实供应商或embedding／生产全局排空。
 
 映射：v4 P0／A2、E／§12.1、F／§14.1–14.3→§620→§619确切修复制品＋原受限正式helper→本次新双安装完整1绿0skip＋独立证据读回exit0→本场景在同时受限四存储、独立安装／进程中通过，人工SQL强杀仍不覆盖全部自然失租现场／其它停止和备份恢复。仅提交本实施记录`【test】记录批投影修复制品的受限恢复验收`，实际ID见Git／后续；不含v3／私有证据、不push／PR。整体goal active，下一步继续受限stop_before_admission原未完成语义；全系统仍粗估 **4–8周有效开发与验收**，外部等待另计，不将本节单节点视为总体完成。
+
+## 621. v4 C／停止语义、E／§12.1、F／§14.3：受限正式链在结算准入前停止（2026-11-20，执行中）
+
+§620实际提交902750b1de0fc1cdea8a0ef018f54e059ed377b4，上一goal turn有代码／真实TDD／默认完整／独立部署恢复与两个commit进展，整体未完成。开始前核status仅原v3／私有证据，所有前节自有句柄均终态。读原formal helper的stop_before_admission分支：先在正式结算SQL门强杀，再在case_settlement_admitted事务门第二次强杀，原API interrupt两次后原未完成RunItem／lost Task／native／snapshot／Assessment保持，两次原投递重放无新模型／工具／case_settle，agent／run各保留一个PEL、零dead letter。这是不同于settlement_rollback的未完成停止语义，不能沿用正式passed结果断言。
+
+参考位置→问题→采用方式：原formal-stop-evidence与§619明确维护接缝、原restricted wrapper的共同四存储生命周期→缺少同时受限停止组合覆盖→仅扩原wrapper矩阵stop_before_admission，按原helper已有stop证据分支核interrupted／is_resumable=false、Run／Item running且无result、scope／owner_revoked=false／automatic_resume=false、两队列pending1／dead_letter0／读到流尾、原Assessment／native／snapshot／ledger全值和16模型对象。正常与settlement的原断言保留在各自分支；共同PG结构／MySQL原件／safe文件／权限撤销复用，stop预期九业务ENTRY（API／TestRun／三个v2／两强杀／两重放）。不复制执行或恢复分支，不改产品、权限、租约或预算。
+
+TDD f621-stop-red实际 **1 failed／4 passed／13.95秒**，缺stop_before_admission矩阵声明，原维护接缝三分支及settlement声明均绿，准确证明未覆盖；最小矩阵／已有oracle适配后，首消费者命令因未核文件名tests/test_preinitialized_mysql_observations.py不存在而0 tests／exit1（准备失败，不算契约红），查实际文件后以全新f621-stop-consumers-r2执行原scope／review scope／preinitialized scope／物理observations／MySQL originals，结果待终态。下一步必须实际跑新双原锁安装的stop节点和原默认停止节点，再核原件／九ENTRY／所有撤权；矩阵声明绿色不代表停止已验收。
+
+f621-stop-consumers-r2终态实际 **21 passed／141.08秒，0skip／failure／error／warning**。原formal helper全部AST与HEAD相等、原140 assert完整保留，两新测试SHA冻结f621-source-sha256.json，compileall通过；质量门已补停止边界契约。f621-default-stop已启动原stop_before_admission精确节点，五live门／DB2／既有服务、默认maintenance=None／原租约／heartbeat／预算／两SQL门等待不变，当前源码current-source归档；最终结果待终态，随后再跑独立受限组合，不把声明／分段21绿视作完整停止验收。
+
+原默认f621-default-stop实际 **1 passed／513.37秒（8分33秒），0skip／failure／error／warning**。真实经历结算SQL门强杀／回滚、自然expiry和准入SQL门第二次强杀，API两次停止保持原会话摘要，两个Worker重复原投递均无后继／模型／工具新增、原run仍running／item running／results空，agent与run各pending1且dead_letter0／已读到流尾。原checkpoint／native四表／snapshot／Assessment／ledger／lost Task原身份完整断言保持。`python -X utf8 .codex-logs/f621-stop-readback.py f621-default-stop test_formal_case_runs_through_0`exit0再核四组原件全值、九进程、5模型／4completed账本／三HTTP效果／16对象bytes SHA、Session interrupted不可继续／RunItem result_id=None／两PEL与lost、Task、Session摘要，未生成formal-cli-evidence完成证据。它只证明默认当前源码的停止窗口。
+
+新f621-independent-stop已用原五live门／RUN_OFFLINE_RELEASE_INSTALL=1／原wheelhouse启动精确stop节点，两套本次原锁全新安装、产品精确902750b1d制品，原四存储受限身份／900秒四桶STS和所有维护接缝／租约／预算不变。原fixture已支持该产品行为，本轮只改验收wrapper与矩阵，最终源码冻结后不在执行期间修改。独立业务及权限撤销结果待终态，不把默认绿替代此组合。
+
+首独立f621-independent-stop终态实际 **1 failed／1120.33秒（18分40秒），0skip**。两套安装／预初始化、原结算与准入双SQL门强杀、API停止／两重投均已执行，但在保存formal-stop-evidence之前的原队列观测`probe.xinfo_stream(queue.stream)`收到真实NoPermissionError：运行ACL42不含xinfo|stream。没有stop完整证据／wrapper成功结果，不称验收通过；原所有清理finally仍执行，双Redis原撤权／新认证拒绝／admin ACL保持和四桶cleanup原件存在。
+
+沿原formal assert_drained、code_review_execution_cli与stream_cli查证，它们已有stream_observer_url显式维护观测接缝，restricted wrapper也已传入原QA_ISOLATED_RUNTIME_REDIS_URL；停止分支唯独直接用settings.database.redis_url，漏接同一既有参数。另核redis_runtime_acl.py，METRICS_COMMANDS11同样无xinfo|stream，不能假称现有metrics账号已支持该观测，也不为取绿扩大运行或metrics ACL。最小修改仅此一处Redis.from_url改为与原正常观察完全相同的stream_observer_url or runtime URL；None默认仍原连接，业务queue.pending和所有执行端口仍运行账号。真实完整失败本身为有效TDD回归红，不新增镜像源码的假测试；新分段f621-stop-observer-consumers随后运行，最终helper含此一行测试接缝修改，原140 assert表达式不变，原默认绿在补此观测参数前，明确区分。
+
+补观测接缝后f621-stop-observer-consumers实际 **21 passed／148.11秒，0skip／failure／error／warning**。原140 assert AST仍相同、原restricted正常／settlement每条断言都保留（AST多重集核对）、三最终测试SHA冻结f621-source-v2-sha256.json；compileall／diff check通过。新f621-independent-stop-r2以全新basetemp、两套本次全新原锁安装重新执行完整停止节点，产品仍精确902750b1d，五live门／DB2／原wheelhouse／受限四存储／四桶900秒STS及所有原等待与预算不变。原18分40秒失败及其cleanup保留，不重复覆盖，也不把分段21绿当独立停止已通过；最终结果待终态。
+
+最终f621-independent-stop-r2实际 **1 passed／1134.21秒（18分54秒），0skip／failure／error／warning**。两套本次原锁全新安装／pip check、精确902750b1de0fc1cdea8a0ef018f54e059ed377b4产品、PG40／MySQL5／Redis42＋observer11／四桶900秒STS保持，三预初始化入口与九正式业务ENTRY同一独立consumer身份。原结算与准入双SQL门精确强杀／回滚、原API两次interrupt／原投递两次重放全部执行；最后流尾观测沿原显式stream_observer_url完成，未给业务或metrics账号新增权限。原停止断言全通过、Session interrupted不可继续，Run／Item仍running／无result，case_settle查询空，原件／lost／Session／全部Task摘要保持，5模型请求／4completed账本／三HTTP效果、16对象bytes／SHA、safe原文件和PG结构／MySQL原件及全撤权断言通过。
+
+为覆盖wrapper新分支对已有行为的消费影响，不沿用§618／620旧源码结果：f621-original-boundary-regression已在另一组两套全新原锁安装中串行执行精确[complete]与[settlement_rollback]两个node，无-k／deselect；同一最终三测试SHA／原参数、产品仍精确902750b1d，结果待终态。stop独立readback也已启动，只核真实八领域表导出和原helper现场SQL／任务摘要，未把不存在的AgentTask导出伪造为读回。读取首次失败原finally时曾对不存在AgentTask键产生KeyError，查实际八表后纠正私有准备，不删除原件、不削弱原业务断言；本节完整源码不在运行期间改变。
+
+`python -X utf8 .codex-logs/f621-independent-readback.py`实际exit0，先复用私有stop读回全部原件／lost／Session与Task摘要、两PEL／零dead letter、5请求／三效果／16对象，再核精确902750b1de0fc1cdea8a0ef018f54e059ed377b4制品、archive SHA256=06f475212b7ffb144f03c7d1ceac0eef01129ed022d5f031f55ae092946d6a58、3542593字节、九业务ENTRY／117依赖／同一受限身份、三个预初始化入口、原PG结构／MySQL预期一次upsert之外原件保持；所有自有PG／MySQL角色当前count0，双Redis撤权／新认证拒绝／admin ACL保持，四桶／IAM／派生session撤销均通过。独立新prefix已清理，三测试SHA与运行冻结一致；零case_settle由原helper在资源销毁前真实SQL断言，不把私有finally没有导出的表描述成额外读回证据。两个原边界最终回归仍待终态后合并交付，整体未完成。
+
+最终f621-original-boundary-regression实际 **2 passed／1837.21秒（30分37秒），0skip／failure／error／deselect／warning**。两套本次另行原锁新安装／pip check通过、stderr空；同一最终wrapper的complete与settlement_rollback各自独立UUID资源，分别10／13业务ENTRY、原三预初始化入口，精确902750b1d／06f475212…制品。两节点都原5模型请求／4completed框架账本／3Job／3审批／三HTTP效果、16对象、正式Run completed／Item Attempt Result passed、终态重投零新增；settlement还实际SQL强杀／准入后继／原件全值及lost身份保持。新停止分支未削弱或替换旧正常／恢复契约，本次实际重新验证而非沿用历史绿色。
+
+`python -X utf8 .codex-logs/f621-originals-readback.py`实际exit0读两个JUnit节点、23业务ENTRY／117依赖、32对象bytes／SHA、正式终态／无allocation、原settlement Assessment逐字段结果／四ledger／lost身份、PG结构／MySQL原件／一次upsert、两套环境prefix已销毁、每节点PG／MySQL角色当前不存在／双Redis和四桶全部撤权；三最终测试摘要保持。compileall、pip check、diff check通过；ruff／mypy未安装未运行。默认停止绿色为同一helper补observer参数前，None默认等同原行为，最终源码实际在完整受限三分支已验；没有声称补接后默认节点再次运行。所有本轮长执行句柄均终态，提交前仅核本轮五文件和暂存范围，原v3与私有证据保留。
+
+映射：v4 C停止／E§12.1／F§14.3→§621→原helper一处observer参数补接、受限stop矩阵／oracle、scope契约／质量门／本记录→缺覆盖1红＋4绿→21绿；默认stop1绿／读回exit0→首受限真实ACL1红→原观测接缝根因一行修复／21绿→全新受限stop1绿0skip＋原两边界2绿0skip／独立读回exit0→同时受限四存储的准入前停止不自动结算／重放已验，原完成／强杀恢复也在最终wrapper通过。只提交本轮五相关文件`【test】验证受限正式链准入前停止并复用观测身份`，实际ID见Git／后续，不含v3／私有原件、不push／PR。完整goal保持active；受限备份恢复矩阵需要先接原备份fixture／维护身份再推进，全部模式／真实供应商与embedding／跨主机／其它自然失租首因／生产排空仍未完成。总体剩余粗估 **4–8周有效开发与验收**，外部等待另计。

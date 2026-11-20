@@ -627,6 +627,15 @@ Redis42＋observer11 和四桶 STS；业务身份不取得 DDL／管理权限，
 该专项与 `complete` 共用原测试及身份生命周期，默认 maintenance 参数保持原账号。
 其余停止／备份恢复边界、全部模式和真实供应商品质仍独立验收。
 
+§621 将同一受限矩阵扩至原 `stop_before_admission`：在正式结算与后继准入的两个
+SQL 门分别强杀，原 API 停止后只保持未完成事实。必须消费 `formal-stop-evidence`，
+核对 Session interrupted／不可继续、Run／Item running／无 result、原件与 lost 身份
+保持、零 `case_settle`，以及两次重复投递后 agent／run 各一条 PEL、零 dead letter。
+它继续使用同一固定用例／三审批／三 HTTP 效果、16 对象、九个独立业务入口和原权限
+生命周期。此处停止不表示正式测试已完成；完整命令、结果及环境限制见 §621。
+队列流尾观测与原正常路径共用显式 `stream_observer_url` 维护观测接缝；运行 ACL42
+及 metrics observer11 都不含 `XINFO STREAM`，不得为完成测试给业务身份扩大权限。
+
 ## 原有质量门与历史命令
 
 在 `Agent_Server` 目录使用现有环境运行，不自动安装或升级依赖：

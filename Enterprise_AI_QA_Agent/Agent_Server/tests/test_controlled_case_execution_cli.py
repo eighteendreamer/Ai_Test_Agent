@@ -537,7 +537,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                     assert [method for method, _ in effects] == ["POST", "GET", "DELETE"]
                                     verified = await verify_model_objects(retained["model_ledger"])
                                     queue_state = {}
-                                    probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
+                                    probe = Redis.from_url(stream_observer_url or settings.database.redis_url, decode_responses=True)
                                     try:
                                         for name, queue in (("agent", v2_queue), ("run", run_queue)):
                                             assert len(await queue.pending()) == 1
