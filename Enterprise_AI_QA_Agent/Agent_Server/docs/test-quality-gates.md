@@ -636,6 +636,23 @@ SQL 门分别强杀，原 API 停止后只保持未完成事实。必须消费 `
 队列流尾观测与原正常路径共用显式 `stream_observer_url` 维护观测接缝；运行 ACL42
 及 metrics observer11 都不含 `XINFO STREAM`，不得为完成测试给业务身份扩大权限。
 
+§622 的 `test_restricted_controlled_case_restore_cli.py` 复用原 `database_restore` 正式链，
+源生产者按既有维护夹具运行，停止全部生产者后完整备份／恢复 PG；恢复后的 API、第三
+审批 Worker 和终态 ACK／重投改由原 PG40／MySQL5、Redis42＋observer11 与四桶 STS 身份
+执行。原 `restored_runtime_factory` 接缝沿 manifest 同类实现，在原恢复事务之后、API
+重启之前选取身份，撤销运行账号后才删除自有目标库。必须保持原 140 条正式断言、全表
+恢复摘要、原 native／Session／Task／12 个既存模型对象，再完成剩余 DELETE、16 个模型
+对象和唯一正式结果。源生产者受限、MySQL／Redis／对象自身恢复及完整其它窗口另验；
+本节点不能代表全介质恢复或源生产者受限组合已经通过。
+恢复身份的 key 范围必须包含实际冻结的 v2 流及死信 key；formal 默认 v2 namespace
+与 TestRun 前缀不同，不能只从其中一条流推导所有权限。命令仍固定 ACL42／observer11。
+原件采集器先读真实 DDL／行以打开空表，再在会话 `information_schema_stats_expiry=0`
+下取当前自增计数并恢复原会话值；仍比较计数、完整 DDL、物理 ID 与行 SHA。不得把首次
+空表的 NULL 统计映射成 1 或忽略字段，冷表回归见 `test_mysql_runtime_originals.py`。
+模型对象验收在源 runtime 的 `yield` 返回后、原 `isolated_runtime` 退出前执行；该原夹具
+退出时会删除自有模型对象。完整业务／目标库／受限账号已结束不等于源对象仍在退出后
+可读，不得延后到清理之后验证，也不得为验证禁止原清理。
+
 ## 原有质量门与历史命令
 
 在 `Agent_Server` 目录使用现有环境运行，不自动安装或升级依赖：

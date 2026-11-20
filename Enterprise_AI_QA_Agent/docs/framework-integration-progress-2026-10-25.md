@@ -25270,3 +25270,45 @@ f621-stop-consumers-r2终态实际 **21 passed／141.08秒，0skip／failure／e
 `python -X utf8 .codex-logs/f621-originals-readback.py`实际exit0读两个JUnit节点、23业务ENTRY／117依赖、32对象bytes／SHA、正式终态／无allocation、原settlement Assessment逐字段结果／四ledger／lost身份、PG结构／MySQL原件／一次upsert、两套环境prefix已销毁、每节点PG／MySQL角色当前不存在／双Redis和四桶全部撤权；三最终测试摘要保持。compileall、pip check、diff check通过；ruff／mypy未安装未运行。默认停止绿色为同一helper补observer参数前，None默认等同原行为，最终源码实际在完整受限三分支已验；没有声称补接后默认节点再次运行。所有本轮长执行句柄均终态，提交前仅核本轮五文件和暂存范围，原v3与私有证据保留。
 
 映射：v4 C停止／E§12.1／F§14.3→§621→原helper一处observer参数补接、受限stop矩阵／oracle、scope契约／质量门／本记录→缺覆盖1红＋4绿→21绿；默认stop1绿／读回exit0→首受限真实ACL1红→原观测接缝根因一行修复／21绿→全新受限stop1绿0skip＋原两边界2绿0skip／独立读回exit0→同时受限四存储的准入前停止不自动结算／重放已验，原完成／强杀恢复也在最终wrapper通过。只提交本轮五相关文件`【test】验证受限正式链准入前停止并复用观测身份`，实际ID见Git／后续，不含v3／私有原件、不push／PR。完整goal保持active；受限备份恢复矩阵需要先接原备份fixture／维护身份再推进，全部模式／真实供应商与embedding／跨主机／其它自然失租首因／生产排空仍未完成。总体剩余粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 622. v4 F／§14.3、H12、E／§12.1：正式PG恢复后的受限独立审批消费者（2026-11-20，执行中）
+
+§621实际提交f38db91431aad9eb83e136ef596259b317f5aeed，上一goal turn有产品根因修复、真实TDD／默认与独立完整链／commit进展，非无进展。续接核Git仅原v3稿和私有证据，暂存空；bigdata-major／Memgraph仍9天连续running，可用内存约1GiB，不启停服务／升级依赖／付费或真实外部目标。读v4§14.3／H12、§621、原formal四恢复窗口、framework_backup_trial原PG全库恢复、all_stores_restricted_manifest和preinitialized_runtime_identity成熟受限生命周期。
+
+依据位置→问题→采用方式：原test_framework_installed_manifest的restored_runtime_factory→完整维护恢复后API／Worker尚需独立受限运行身份→给原formal helper同名可选接缝，默认None保持原settings；在原恢复之后、重启API之前进入同一AsyncExitStack，更新后续原读写／进程Settings；两处既有PG恢复入口复用同一函数，不复制备份恢复或执行分支。test_all_stores_restricted_manifest／preinitialized_runtime_identity／scoped_redis_runtime→已有PG40／MySQL5、Redis42＋observer11及撤权顺序→新test_restricted_controlled_case_restore_cli组合相同机制，运行账号撤销先于目标库删除。源生产者本节仍原维护fixture，四桶900秒STS沿原scope；目标只恢复PG，MySQL／Redis／S3原件保留，不冒称源受限或全介质恢复。
+
+TDD f622-restore-scope-red实际 **2 failed／5 passed／27.26秒**，database_restore与completed_database_restore均unexpected restored_runtime_factory，原scope五项绿，准确证明接缝缺失。最小可选接缝后f622-restore-scope-green实际 **30 passed／22.27秒，0skip／failure／error／warning**，包括原formal、manifest协议／scope和review原scope消费者。这些是接缝分段，不代替真实恢复或completed窗口验收。原formal140 assert AST全部保持，新三测试SHA冻结f622-source-sha256.json、compileall通过。
+
+本次出口：原database_restore在两审批效果POST／GET、第三DELETE待审批时停止所有原进程，原pg_dump／pg_restore全表摘要严格相等，源库后续不变；恢复后维护仅准备既有lazy performance_metrics，再创建受限身份，实际重启API／第三审批／正式结算／原ACK及重投，原native／Session／Task／12既存对象保持、最终5请求／4框架账本／16对象／三HTTP效果，正式passed且零重投新增；新六受限业务ENTRY和五原维护ENTRY／精确独立制品及全撤权必须通过。原默认f622-default-pg-restore已启动原精确节点／五live门／DB2／既有container客户端／原租约和预算不变，结果待终态；随后新双原锁安装的受限恢复组合必跑，不能用默认绿替代。没有产品代码或持久契约变更。
+
+原默认f622-default-pg-restore实际 **1 passed／628.09秒（10分28秒），0skip／failure／error／warning**。同一最终formal helper、None默认接缝、current-source制品，原140断言完整通过；PG原表摘要与恢复表相等、源生产者全停、原native／Session／Task／12对象保留，第三审批与正式passed／16对象／ACK和两v2及run重投零新模型／效果，源库不变和自有目标清理均实际执行。该绿色仍只证明默认维护身份路径。
+
+新f622-independent-pg-restore已启动精确新节点，RUN_OFFLINE_RELEASE_INSTALL=1／原f517-cache-wheels／五live门／DB2／既有bigdata-major原生客户端与RustFS。两套本次原锁全新安装、精确f38db9143产品，三最终测试SHA不在运行期间变更；源五维护业务入口、恢复后六受限入口，原900秒STS／20秒租约／2秒heartbeat／root预算与各等待保持。结果及独立全撤权／原件读回待终态，不将默认1绿或接缝30绿作为此部署组合的通过证明。
+
+首次独立f622-independent-pg-restore实际 **1 failed／798.41秒（13分18秒）**。原PG全库已恢复、受限API／第三审批ENTRY已产生；最终暴露finally的mysql_after==before失败，只有空Channel表的AUTO_INCREMENT从None到1，物理TABLE_ID／SPACE、DDL与空行SHA相等。继续核原Worker stdout明确更早`agent_v2_worker_failed error_type=NoPermissionError`，API另有三条metrics_collect_failed。模型实际只有4请求／3账本，不能冒称恢复后第三审批成功；原业务未完成而finally断言掩盖了首异常。修订新测试finally只保留观测／原始证据，所有同样严格的完成／原件断言移至原helper成功返回之后，以保持原异常可见，不吞错或删除断言。
+
+查真实Redis policy：原TestRun前缀qa:test:<16位>:*与formal默认v2的qa:test:<另一32位>:formal:v2不同，新组合错误地仅从run前缀导出scope。沿原RedisTaskQueue与已验ACL42／observer11，现只把实际冻结的v2流和它的dead_letter两个自有精确key加入运行及observer key范围，保留原命令白名单、拒绝SCAN与observer写、所有其它租约／会话范围；不增加全局wildcard或管理命令。此真实失败为作用域回归红，不能把原完整恢复1红解释成环境波动而重跑不改。
+
+MySQL实际8.0.45-0ubuntu0.24.04.1／session information_schema_stats_expiry=86400。查[官方8.0 TABLES](https://dev.mysql.com/doc/refman/8.0/en/information-schema-tables-table.html)与[8.0变量说明](https://dev.mysql.com/doc/refman/8.0/en/server-system-variables.html#sysvar_information_schema_stats_expiry)：AUTO_INCREMENT属于动态缓存统计，session=0可绕过缓存、不会更新统计缓存。真实空Channel回归f622-mysql-cold-red实际 **1 failed／16.97秒**，同一mysql_relation_facts连续读即None→1，其余全部相等。先仅设session=0／finally恢复的f622-cold-observations-green仍 **1 failed／25 passed／1 skipped／70.93秒**，同一差异；明确证伪“只改stats cache足够”。skip为test_mysql_application_runtime_originals完整HTTP额外门未开，不算通过，后续单独启门。首读在SHOW CREATE／真实SELECT开表之前读取计数，移至原DDL与行读取之后再读取engine计数，仍比较所有物理事实／字段、不映射None为1、不忽略计数、不ANALYZE或改全局变量；新f622-cold-ordered-green验证真实冷空表及既有插入／漂移反例与PG／Redis消费者，结果待终态。
+
+最终按真实表读取顺序采集后f622-cold-ordered-green实际 **18 passed／36.56秒，0skip／failure／error／warning**，冷空表首次与第二次全字段严格相等、计数均1且session原值保持；原model插入／列／索引／自增属性漂移反例、PG原件与Redis真实ACL消费者通过。先前skip的原application HTTP消费者单独开启RUN_LIVE_CASE_PLANNING_TESTS=1，与原受限identity scope／formal／manifest／review消费方一起执行f622-observation-consumers-live，实际 **40 passed／172.73秒，0skip／failure／error／warning**；没有把原skip或25绿冒充最终全绿。
+
+五最终Python源码SHA冻结f622-source-v2-sha256.json，compileall通过、原formal140 assert AST仍相同。新f622-independent-pg-restore-r2以新basetemp、两套本次全新原锁安装／精确f38db9143产品重跑完整PG恢复后受限消费者，原900秒STS／20秒租约／2秒heartbeat／预算／各等待不变，原首次失败和全部诊断原件保留。最终业务与撤权仍待终态；本节没有升级依赖、放宽业务ACL命令或忽略任何MySQL字段。
+
+第二完整f622-independent-pg-restore-r2实际 **1 failed／1110.63秒（18分30秒）**。Redis修正后已实际完成第三审批／DELETE／5模型请求／4账本／正式结果／全部11业务入口／终态重投，formal-cli-evidence.json存在，零新增调用；但新finally保存`final_items`的原PG UUID result_id时原json.dumps抛TypeError Object of type UUID is not JSON serializable，restricted-restored-formal-databases文件未生成，故仍整体失败。四桶及双Rediscleanup已生成，不称完整验收通过。
+
+最初考虑项目make_json_safe，实际读源码发现只处理datetime／Enum／Pydantic／容器、并无UUID；没有执行该错误修复后的完整重跑。进一步依据run_store.result_id=str、RunItemRecord.result_id:str和runtime原project_id::text投影，将此只读观测SQL明确为result_id::text AS result_id，JSON保持完整ID，未改生产序列化器或忽略字段。取本轮真实失败result UUID，经PG SELECT %s::uuid::text后json dumps／loads往返实际exit0，逐值等于formal原evidence ID；五最终源码冻结f622-source-final-sha256.json。新f622-independent-pg-restore-r3仅在明确根因修正及该目标验证后以全新双安装／独立资源启动，旧两份完整失败保留，原参数不变；不把r2已完成业务部分视作整体绿色。
+
+第三完整f622-independent-pg-restore-r3实际 **1 failed／1044.91秒（17分24秒）**，原formal完整业务／11入口／终态重投、UUID证据写入均已完成，后置live模型对象读回NoSuchKey。查原isolated_runtime finally会删除owned_objects；新测试将资产验收放在原runtime退出后，清理已按原约定执行，故自身读取了已销毁的原件。这是验收生命周期接错，不是模型资产自行消失或RustFS权限失效。按项目三次失败换路线，停止继续原样完整重跑，先改从真实生命周期和已存失败样本分层查验。
+
+参考test_rustfs_installed_manifest.runtime同类：yield返回后、isolated_runtime外层async with退出前读取原模型bytes。将本新测试全部后置验收（未删任何断言）移到同一资源边界；PG恢复／消费者已结束并撤权、目标库已清理，但源fixture的模型对象尚在。私有f622-lifecycle-probe.py实际exit0，原真实PG/MySQL/Redis/scoped S3＋r3保存的真实首模型请求bytes／SHA，读回在yield后／原cleanup前成功，原fixture退出后同URI确认不存在，零模型／业务调用。f622-offline-oracle.py实际exit0，从最终runtime_factory提取全部验收AST、在r3实际formal／PG恢复／物理事实／11ENTRY原件及16保存对象上执行，所有断言通过；传输明确用saved-byte替身、safe读回为本地文件，不冒称当前S3或CLI验收，不写回原r3证据，仅另存offline_verifier_only标记的私有结果。
+
+完成上述根本路线调整和两个专项后，新f622-independent-pg-restore-lifecycle才启动完整链，两套本次原锁新安装／精确f38db9143产品／原服务权限租约预算时间不变，五最终源码冻结f622-source-lifecycle-sha256.json。旧三个失败及原绿色分段分别保留；最终完整结果待终态，若再失败须依据新证据处理，不能用离线逻辑或生命周期探针代替完整通过。
+
+生命周期修正后完整f622-independent-pg-restore-lifecycle实际 **1 passed／1032.03秒（17分12秒），0skip／failure／error／deselect／warning**。两套本次原锁全新安装／pip check通过、安装stderr空，产品精确f38db91431aad9eb83e136ef596259b317f5aeed，archive SHA256=4087fb1b056d6dceea83b6638402dc07abd834af7d0c37a7b1d04cd206671b10、3542594字节。五个源维护业务ENTRY停止后原PG dump／restore87表全摘要严格相等，源库随后不变；六个恢复消费者ENTRY实际PG40／MySQL5、Redis42＋observer11、同四桶900秒STS和独立consumer／117 distributions，checkpoint_auto_setup=false。原140 assert全部通过，原native四表／Session／Task／12既存模型对象保持，原待审批DELETE继续、正式Run completed／Item Attempt Result passed／唯一result，5整体模型请求／4completed框架账本／三HTTP效果、原ACK及两v2＋run终态重投零新增。新的显式流key scope无metrics_collect_failed（源／恢复API均0），不曾扩大命令权限。
+
+`python -X utf8 .codex-logs/f622-readback.py`实际exit0：读本节最终JUnit／精确制品／11ENTRY／117依赖与源5维护、恢复6受限身份，87表原始／恢复摘要、目标final表摘要与恢复最终相等，正式final result ID逐值相等；16对象保存bytes／SHA相符，源safe文件在live阶段逐字节相等、temp／quarantine为空，物理PG结构／migration与MySQL全部原件／计数均保持。源库与目标库当前不存在，受限PG／MySQL账号当前count0，双Redis撤权／新认证拒绝／原admin ACL保持，四桶／IAM／派生session撤销，两个独立prefix均已删除。原锁及v3稿SHA保持、五源码与冻结摘要相等，compileall／pip check／diff check通过，ruff／mypy未安装未运行。
+
+最终JUnit逐一读回保留scope2红＋5绿→30绿、默认PG1绿、冷空表1红→仅expiry方案1红＋25绿＋1skip→18最终绿／40额外门最终绿、三个完整独立失败→换路线真实生命周期／实际原件离线断言→本次完整独立1绿；不将替身／旧红或skip隐藏成一次全绿。completed_database_restore接缝声明已由红绿验证但其完整受限业务本节未运行；MySQL／Redis／对象自身恢复、源生产者受限、完整其它正式窗口／模式、真实供应商与embedding／跨主机／其它自然失租现场和生产全局排空继续未完成。
+
+映射：v4 F§14.3／H12、E§12.1→§622→formal原restored_runtime_factory接缝、新独立受限PG恢复消费者、冷空表原件采集根因及新回归、scope契约／质量门／本记录→真实红绿／默认完整1绿／分段30＋18＋40绿／真实独立三失败保留、换根本路线后最终1绿及读回exit0→完整PG恢复后的受限审批消费者在本地独立安装／进程已验；源维护fixture与 retained其它介质范围明确，未将该子步当全系统完成。仅七相关文件提交`【test】接通正式PG恢复后的受限独立消费者`，实际ID见Git／后续，不含原v3／私有原件，不push／PR。goal保持active，下一步沿原completed／Redis／MySQL等恢复矩阵继续，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。

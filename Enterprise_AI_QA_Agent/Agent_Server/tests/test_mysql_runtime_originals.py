@@ -6,10 +6,28 @@ import json
 import pytest
 
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection
+from src.infrastructure.channel_config_store import MySQLChannelConfigStore
 from tests.test_mysql_model_schema_lifecycle import live, model_login
 from tests.test_preinitialized_full_runtime import assert_mysql_runtime_originals, mysql_relation_facts
 
 pytestmark = live
+
+
+def test_first_empty_table_observation_reads_live_counter_and_restores_session_setting(model_login, tmp_path):
+    p = model_login
+    p.admin.database.channel_config_table = "original_empty_channels"
+    MySQLChannelConfigStore(p.admin).initialize()
+    with mysql_raw_connection(p.admin) as conn, conn.cursor() as cur:
+        cur.execute("SELECT @@session.information_schema_stats_expiry AS value")
+        original = cur.fetchone()["value"]
+        first = mysql_relation_facts(cur, p.admin, p.admin.database.channel_config_table)
+        second = mysql_relation_facts(cur, p.admin, p.admin.database.channel_config_table)
+        cur.execute("SELECT @@session.information_schema_stats_expiry AS value")
+        assert cur.fetchone()["value"] == original
+    (tmp_path / "empty-channel-original-observations.json").write_text(
+        json.dumps({"first": first, "second": second}, indent=2), encoding="utf-8")
+    assert first == second
+    assert first["auto_increment"] == 1
 
 
 def observe(settings):

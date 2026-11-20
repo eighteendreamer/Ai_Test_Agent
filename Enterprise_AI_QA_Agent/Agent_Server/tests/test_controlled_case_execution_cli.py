@@ -60,7 +60,7 @@ pytestmark = pytest.mark.skipif(
 async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
     tmp_path, current_source_release, boundary, request,
     *, runtime_factory=isolated_runtime, object_bucket=None, worker_stream=None, stream_observer_url=None,
-    maintenance_settings=None,
+    maintenance_settings=None, restored_runtime_factory=None,
 ):
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "isolated Redis must be supplied by the test environment"
@@ -128,6 +128,14 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
             await v2_queue.connect()
             restore_stack = AsyncExitStack()
             restore_evidence = None
+
+            async def enter_restored_runtime(selected):
+                if restored_runtime_factory is None:
+                    return selected
+                runtime = await restore_stack.enter_async_context(restored_runtime_factory(selected, processes))
+                processes.env = child_environment(runtime)
+                return runtime
+
             try:
                 async with httpx.AsyncClient(
                     base_url=f"http://127.0.0.1:{api_port}/api/v1", timeout=60,
@@ -431,6 +439,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                                                 "expire_at_ms": before_expiry[key]} for key, raw in before_dump.items()})
                                     finally:
                                         await probe.aclose()
+                                settings = await enter_restored_runtime(settings)
                                 assert original_rows() == persisted and task_hashes() == old_tasks
                                 assert stored_session_sha256() == old_session_row
                                 api = processes.start("formal-restored-api", *api_args)
@@ -660,6 +669,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         object_reference = await backup_framework_objects(objects, verified_objects.values(), object_archive)
                         restore_evidence = await restore_stack.enter_async_context(restored_formal_database(
                             settings, processes, tmp_path, commands=restore_commands))
+                        settings = await enter_restored_runtime(settings)
                         assert await verify_model_objects(ledger) == verified_objects
                         for uri in verified_objects:
                             await objects.delete_object_uri(uri)

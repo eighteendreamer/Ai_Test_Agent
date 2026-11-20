@@ -79,14 +79,25 @@ def mysql_relation_facts(cur, settings, table):
         (settings.database.mysql_database + "/" + table,))
     identity = cur.fetchone()
     assert identity is not None
-    cur.execute("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s",
-        (settings.database.mysql_database, table))
-    counter = cur.fetchone()["AUTO_INCREMENT"]
     cur.execute(f"SHOW CREATE TABLE {mysql_identifier(table)}")
     structure = dict(cur.fetchone())
     cur.execute(f"SELECT * FROM {mysql_identifier(table)}")
     records = [dict(row) for row in cur.fetchall()]
     rows = sorted(json.dumps(row, default=str, sort_keys=True) for row in records)
+    # MySQL 8.0 caches TABLES.AUTO_INCREMENT independently of the real next
+    # value. Open the real table above before reading its engine counter; a
+    # newly created empty table otherwise reports NULL even with expiry=0.
+    # Then restore this pooled session setting.
+    # Official reference: 8.0 information_schema_stats_expiry (default 86400).
+    cur.execute("SELECT @@session.information_schema_stats_expiry AS value")
+    original_expiry = cur.fetchone()["value"]
+    try:
+        cur.execute("SET SESSION information_schema_stats_expiry=0")
+        cur.execute("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s",
+            (settings.database.mysql_database, table))
+        counter = cur.fetchone()["AUTO_INCREMENT"]
+    finally:
+        cur.execute("SET SESSION information_schema_stats_expiry=%s", (original_expiry,))
     facts = {"identity": dict(identity), "structure": structure, "auto_increment": counter,
         "rows_sha256": hashlib.sha256(json.dumps(rows).encode()).hexdigest()}
     if table == settings.database.application_config_table:

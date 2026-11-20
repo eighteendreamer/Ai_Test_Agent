@@ -1,5 +1,6 @@
 """Restricted formal-case acceptance must reuse the original complete chain."""
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import pytest
 
@@ -36,3 +37,23 @@ def test_restricted_formal_case_includes_stop_before_settlement_admission():
     function = restricted.test_independent_formal_case_preserves_reviewed_versions_approvals_and_results_under_restricted_stores
     marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
     assert any("stop_before_admission" in mark.args[1] for mark in marks)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["database_restore", "completed_database_restore"])
+async def test_formal_restore_accepts_runtime_scope_after_original_backup(tmp_path, boundary):
+    class RuntimeReached(Exception):
+        pass
+
+    @asynccontextmanager
+    async def runtime(directory, *, redis_url):
+        assert directory == tmp_path and redis_url
+        raise RuntimeReached
+        yield
+
+    requested = []
+    request = SimpleNamespace(getfixturevalue=lambda name: requested.append(name) or ("dump", "restore"))
+    with pytest.raises(RuntimeReached):
+        await formal.test_formal_case_runs_through_production_api_and_agent_v2_cli(
+            tmp_path, (), boundary, request, runtime_factory=runtime, restored_runtime_factory=object())
+    assert requested == ["postgres_commands"]
