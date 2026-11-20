@@ -39,6 +39,8 @@ NEW_GUIDANCE = {**GUIDANCE, "summary": "The new review independently confirms th
 @pytest.mark.asyncio
 async def test_interrupting_input_cancels_admitted_recovery_without_overwriting_new_turn(
     tmp_path, current_source_release, monkeypatch,
+    *, runtime_factory=isolated_runtime, maintenance_settings=None, object_bucket=None, worker_stream=None,
+    stream_observer_url=None,
 ):
     source = tmp_path / "project" / "src" / "addition.py"
     source.parent.mkdir(parents=True)
@@ -71,7 +73,8 @@ async def test_interrupting_input_cancels_admitted_recovery_without_overwriting_
 
     monkeypatch.setattr(providers, "_reply", reply)
     with providers._provider("openai_chat_completions") as (url, requests):
-        async with isolated_runtime(tmp_path) as (settings, processes, _run_queue, objects, owned_objects):
+        async with runtime_factory(tmp_path) as (settings, processes, _run_queue, objects, owned_objects):
+            maintenance = maintenance_settings if maintenance_settings is not None else settings
             release_store, reference = current_source_release
             reference_path = tmp_path / "recovery-followup-release.json"
             reference_path.write_text(reference.model_dump_json(), encoding="utf-8")
@@ -88,10 +91,10 @@ async def test_interrupting_input_cancels_admitted_recovery_without_overwriting_
             settings.orchestration.turn_execution_lease_seconds = 20
             settings.orchestration.turn_execution_heartbeat_seconds = 2
             settings.orchestration.resource_default_lease_seconds = 20
-            settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":recovery-followup:v2"
+            settings.orchestration.agent_task_v2_stream = worker_stream or "qa:test:" + uuid4().hex + ":recovery-followup:v2"
             settings.orchestration.agent_task_v2_consumer_group = "recovery-followup-" + uuid4().hex[:16]
             configure_live_rustfs(settings)
-            settings.storage.rustfs_bucket = "recovery-followup-" + uuid4().hex[:16]
+            settings.storage.rustfs_bucket = object_bucket or "recovery-followup-" + uuid4().hex[:16]
             models = MySQLModelConfigStore(settings)
             models.initialize()
             model = models.upsert(ModelConfigUpdateRequest(model_name="recovery-followup-local", provider="openai",
@@ -145,7 +148,7 @@ async def test_interrupting_input_cancels_admitted_recovery_without_overwriting_
                     accepted = await post(f"/sessions/{session['id']}/messages", body, 202)
                     original = accepted["task"]
                     assert await PostgresTaskOutbox(settings).relay_once(queue, limit=10) == 1
-                    async with review_sql_gate(settings, settings.database.postgres_event_table,
+                    async with review_sql_gate(maintenance, settings.database.postgres_event_table,
                         "INSERT", "NEW.type='snapshot.saved'") as blocker:
                         child = processes.start("recovery-followup-killed", "-m", "src.cli.run_agent_v2_worker", "--once",
                             "--worker-id", "recovery-followup-killed", "--release-store", str(release_store), "--release-reference", str(reference_path))
@@ -158,7 +161,7 @@ async def test_interrupting_input_cancels_admitted_recovery_without_overwriting_
                         assert len(requests) == 2
                         old_ledger = ledger(original["runtime_binding"]["binding_id"])
                         assert len(old_ledger) == 2 and all(row["phase"] == "completed" for row in old_ledger)
-                        await kill_review_at_gate(settings, processes, child, observed, blocker)
+                        await kill_review_at_gate(maintenance, processes, child, observed, blocker)
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
                         cur.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE id=%s", (old_asset.runtime_result.snapshot.id,))
                         old_snapshot = make_json_safe(dict(cur.fetchone()))
@@ -237,7 +240,7 @@ async def test_interrupting_input_cancels_admitted_recovery_without_overwriting_
                     with postgres_connect(settings) as conn, conn.cursor() as cur:
                         cur.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE id=%s", (old_asset.runtime_result.snapshot.id,))
                         assert make_json_safe(dict(cur.fetchone())) == old_snapshot
-                    probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
+                    probe = Redis.from_url(stream_observer_url or settings.database.redis_url, decode_responses=True)
                     try:
                         group, = [row for row in await probe.xinfo_groups(queue.stream) if row["name"] == queue.group]
                         info = await probe.xinfo_stream(queue.stream)

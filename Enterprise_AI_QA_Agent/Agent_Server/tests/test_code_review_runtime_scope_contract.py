@@ -6,6 +6,7 @@ import pytest
 from tests import test_code_review_execution_cli as review
 from tests import test_restricted_code_review_cli as restricted
 from tests import test_code_review_stream_cli as streaming
+from tests import test_code_review_recovery_followup_cli as recovery_followup
 
 
 def boundary_parameters(function):
@@ -54,4 +55,22 @@ async def test_stream_review_accepts_owned_runtime_without_replacing_provider_or
         await streaming.test_code_review_provider_prefix_is_persisted_and_replayed_before_completion(
             tmp_path, (), monkeypatch, "complete", runtime_factory=runtime,
             object_bucket="owned-stream-bucket", worker_stream="qa:test:owned:stream:v2",
+            stream_observer_url="redis://127.0.0.1:1/0")
+
+
+@pytest.mark.asyncio
+async def test_recovery_followup_accepts_owned_runtime_without_replacing_original_recovery(tmp_path, monkeypatch):
+    class RuntimeReached(Exception):
+        pass
+
+    @asynccontextmanager
+    async def runtime(directory):
+        assert directory == tmp_path
+        raise RuntimeReached
+        yield
+
+    with pytest.raises(RuntimeReached):
+        await recovery_followup.test_interrupting_input_cancels_admitted_recovery_without_overwriting_new_turn(
+            tmp_path, (), monkeypatch, runtime_factory=runtime, maintenance_settings=object(),
+            object_bucket="owned-followup-bucket", worker_stream="qa:test:owned:followup:v2",
             stream_observer_url="redis://127.0.0.1:1/0")

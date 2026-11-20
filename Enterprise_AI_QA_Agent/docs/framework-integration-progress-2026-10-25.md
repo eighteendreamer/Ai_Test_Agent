@@ -24998,3 +24998,25 @@ complete实际前缀在provider suffix未释放／图未完成时经真实SDK→
 私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f612-readback.py')"`实际exit0，核4份红绿JUnit／三最终源码SHA、精确制品／16份独立来源／42对象原件、流式prefix／delta／cancel invoking原件与follow-up当前input一次、四组PG／MySQL账号当前不存在、双Redis撤权／新认证拒绝／原admin ACL保持、四S3桶／IAM／派生会话撤销，所有API metrics_collect_failed均0；锁与原v3稿SHA保持。compileall／pip check／diff check通过；ruff／mypy仍缺失未运行。低内存最低约0.4GiB仍原参数／同服务，未自行关闭应用、未启停服务或SLOWLOG RESET；所有执行句柄已终态，提交前核自有进程。
 
 映射：v4 D／H08–H10、F／§14.3→§612→原stream可选资源接缝、新独立受限四control与scope contract、质量门／本记录→缺接缝1红＋8绿→153分段绿→两套本次原锁独立完整四场景4绿0skip＋原默认13绿0skip→当前受限四存储下原代码审查SSE／取消／并发后续输入完整通过；另一个recovery_followup“已排队旧finalizer遇新Turn”组合、跨主机／全部协议、真实供应商质量／embedding／SLA、自然失租首因／生产全局排空及全部其余v4出口仍未完成。仅五相关文件提交`【test】验证受限代码审查流式取消与后续输入`，实际ID以Git／交付为准，不含原v3／私有原件，不push／PR。完整goal active，后续沿原recovery follow-up与其它模式契约继续，不把本四control当全系统完成；整体仍粗估 **4–8周有效开发与验收**，环境／授权等待另计。
+
+## 613. v4 D／H05、H07–H10、F／§14.3：受限恢复队列中的旧finalizer与新Turn（2026-11-20，未提交）
+
+§612实际提交751dcd5cb7c6fc715108d18ac3f16ae35d79ff66，上一goal turn两项提交与真实验收属于进展。续接核Git只有原v3草稿／私有证据，暂存空；原Memgraph／bigdata-major持续运行未启停，约1.76GiB可用内存。读原code_review_recovery_followup_cli完整强杀→recovery admission→排队旧finalizer→interrupting新输入→取消旧投递→新Turn→三条原投递重放，以及既有review／stream受限资源组合。该窗口与§612进行中SSE取消不同，不能用旧四control绿色替代。
+
+依据位置→问题→采用方式：原recovery_followup强杀门／stage／snapshot／Task／model ledger完整不变断言、§610–612原维护准备与身份helper→原queued recovery默认仍维护身份，缺同时受限独立制品验证→原helper只加runtime_factory／maintenance_settings／object_bucket／worker_stream／stream_observer_url可选参数，默认保持原值；DDL和精确backend终止只用原维护账号，runtime ACL不扩权。新test_restricted_code_review_recovery_followup_cli调用同一原完整函数和唯一身份／scope；新增只对证据核旧stage／snapshot／ledger与admission原件逐项相同、旧recovery cancelled且attempt_no0／无attempt_id、新旧两组completed模型调用／16对象、三条原投递重放原件不变及8份业务ENTRY来源。不复制恢复分支或改产品状态机。
+
+TDD：f613-contract-red实际 **1 failed／9 passed／14.20秒**，原queued recovery helper无runtime_factory，原review矩阵与scope九绿。最小可选资源接缝后六文件f613-consumers实际 **154 passed／38.66秒，0skip／failure／error／warning**；compileall通过，三最终测试SHA冻结f613-source-sha256.json。该组契约和既有安全／真实身份消费者，不当作非空恢复通过。
+
+全新f613-followup原`python -u -m pytest tests/test_restricted_code_review_recovery_followup_cli.py -q -rs --tb=short --basetemp=.codex-logs/f613-followup -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f613-followup.xml`已启动，原五live门／Redis DB2／loopback RustFS／bigdata-major／原f517-cache-wheels、RUN_OFFLINE_RELEASE_INSTALL=1；两套本次原锁安装与精确751dcd5制品全部必跑。原预算300秒／资源20秒／heartbeat2秒／等待门不改，未启动生产路由／付费调用／外部目标。只是固定本地项目／loopback模型的原框架与数据库进程验收，实际供应商质量／跨主机等完整出口保留。最终结果待终态。
+
+完整f613-followup实际 **1 passed／1051.91秒（17分31秒），0skip／failure／error／deselect／warning**。两套本次原锁全新环境安装／pip check通过、安装stderr空，精确751dcd5cb7c6fc715108d18ac3f16ae35d79ff66制品；原维护准备三empty入口和实际业务8份ENTRY均独立consumer Python／精确源码／117 distributions。业务身份仍PG40／MySQL5 preinitialized无checkpoint setup、Redis42＋observer11和S3 framework-models scope；PG物理结构不变、MySQL一次模型upsert计数和其它表完整原件保持。
+
+真实流程完成旧回合在snapshot事件前SQL强杀、原20秒租约到期、原admission生成queued／attempt0 finalizer，保存admitted-recovery-before-followup原件。interrupt_if_busy新输入实际将旧finalizer取消为cancelled／attempt_no0／attempt_id None／interrupt_requested true，旧owner interrupted；其投递由原CLI消费但不领取／不调用模型，新Turn才执行后两次调用。旧stage phase仍runtime_submitted、admission link finalizing不变、旧snapshot／两条completed ledger与admission原件逐项完全相等；新graph当前user一次且无old-read工具，唯一turn.completed属于新Turn。旧origin、取消的recovery与新Task三完整行摘要、旧新模型账本、events和latest session经三条原outbox投递各重放后不变。
+
+最终仅旧2＋新2共4次HTTP SDK调用、4条completed ledger／16个对象bytes与SHA，8业务进程：API／killed／admission／cancelled-delivery／new-turn／三replay。自有S3桶／IAM／派生会话、双Redis账号撤销／新认证拒绝／admin ACL保持通过。默认旧helper另用f613-default执行原live节点＋十scope contract，尚待终态；不将本独立组合绿色用于默认源码消费者通过声明。本验收仍固定本地项目与合成provider，不是供应商质量／跨主机或自然失租首因证明。
+
+原默认f613-default（test_code_review_recovery_followup_cli原live节点＋10项review scope契约）实际 **11 passed／476.60秒（7分56秒），0skip／failure／error／deselect／warning**。默认runtime_factory／桶／stream／维护观察均保持原值，Agent现有环境与current source snapshot的原强杀／queued recovery／新Turn／三重放实际通过，不混称独立双安装。完整命令／stdout＋stderr／JUnit保存在f613-default-command.json／.log／.xml。
+
+私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f613-readback.py')"`实际exit0核4份红绿JUnit／三最终源码SHA、精确制品8业务来源、4模型调用／16对象、old recovery从未领取与admission stage／snapshot／ledger相等、新Turn当前input一次／旧tool不泄入及唯一完成事件、三Task完整行摘要，原PG／MySQL账号当前不存在、双Redis撤权／新认证拒绝／原admin ACL保持、S3桶／IAM／派生会话撤销，API metrics_collect_failed为0、锁与原v3稿SHA保持。compileall／pip check／diff check通过；本次实际find_spec确认ruff／mypy仍未安装，未运行。低内存约0.4GiB继续原参数、未自行关闭其它应用或启停服务，未执行SLOWLOG RESET；所有自有执行句柄已终态，提交前另核自有进程。
+
+映射：v4 D／H05、H07–H10、F／§14.3→§613→原recovery-followup可选资源接缝／新独立受限queued旧恢复被新Turn替代与scope contract、质量门／本记录→1契约红＋9绿→154消费者绿→新双环境完整1绿0skip＋原默认11绿0skip→当前四存储受限下原queued recovery与新Turn隔离链已验，无产品状态机／权限／依赖变更。代码审查真实供应商问题质量／全部协议／跨主机、其它模式领域出口、embedding／自然失租首因／生产全局排空与完整其余v4仍未完成。仅五相关文件提交`【test】验证受限旧恢复不能覆盖新回合`，实际ID见Git／后续交付，不含原v3稿／私有原件，不push／PR。整体goal active，不把本窗口作为全系统完成；整体剩余仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
