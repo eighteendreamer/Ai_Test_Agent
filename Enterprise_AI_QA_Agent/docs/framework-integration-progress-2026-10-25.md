@@ -25551,3 +25551,28 @@ git diff --check
 ```
 
 证据：正式 API 创建 run、原子 claim、`/run-items/{id}/execute` 均实际成功；本地目标收到一次 `GET /health`，RunItem 结果为 `passed`，存在 verification id，Smoke run verdict 为 `ready`。本步使用 InMemory TestRun catalog／ToolJob store 和 loopback HTTP，未启动独立 PostgreSQL／Redis/RustFS 进程，不等于生产 Worker、正式持久化恢复、真实供应商、真实浏览器或 E3/E4。新测试文件因项目全局 `.gitignore` 的 `tests/**` 规则需精确 `git add -f`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E§12.1–§12.2、§13.3 → §632 → 正式 TestRun/RunItem smoke 闭环 → 首轮 1绿9警告→别名修复后 40绿零警告 → 本地正式执行链已接通；独立存储／Worker／恢复／失败回归与部署级出口仍待 → commit `b0ee37aeb`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 633. v4 E／F、§12.1–§12.2、§13.2：Smoke 真实 API／outbox／独立 Worker 隔离验收（2026-11-21）
+
+承接§632。将同一 smoke 固定用例提升到真实本地进程边界：生产 FastAPI、隔离 PostgreSQL、隔离 Redis、事务 outbox、独立 `src.cli.run_redis_worker --once` 和 loopback HTTP 目标；不启动 Docker，不调用模型或第三方服务。测试首先把 relay 队列误设为 agent v2 流，实际得到 `0` 条 relay，未把该失败算绿；读取 `src/main.py` 确认生产 `task_queue` 使用 `settings.orchestration.redis_task_stream`，修正测试队列后重跑。
+
+实际验证：
+
+```powershell
+# Agent_Server
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_execution_worker_cli.py -q -rs --tb=short --basetemp=.codex-logs/f634-smoke-worker-stream-fixed
+# 1 passed／26.96 秒／无 skip、failure、error、warning
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_execution_worker_cli.py tests/test_smoke_case_execution_system.py tests/test_case_execution_adapter.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_mode_skills.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/f635-smoke-worker-consumers
+# 41 passed／28.98 秒／无 skip、failure、error、warning、deselect
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src tests
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 通过；pip check: No broken requirements found；diff-check 通过
+```
+
+证据：真实生产 API 创建 project/session/case/suite/run，RunService 写入 outbox；正确 stream relay 领取 1 条；独立 worker 进程退出码 0；读回 run 为 `completed`、结果为 `passed`、verification id 非空；loopback 目标实际收到一次 `GET /health`。这证明 smoke 的本地 E2 进程／持久化链路，仍不等于 RustFS 资产归档、跨进程强杀恢复、失败回归运行、真实供应商／浏览器或 E4 灰度回滚。新增测试文件受全局 `tests/**` ignore 影响，提交需 `git add -f`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E/F、§12.1–§12.2、§13.2 → §633 → 生产 API／outbox／独立 Worker smoke 闭环 → 队列误配红（0 relay）→修正后 1绿、41绿、静态检查通过 → 本地 E2 入口已验证；资产恢复／失败回归／真实目标与 E3/E4 仍待 → commit `d8ed7862a`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
