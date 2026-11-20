@@ -25908,3 +25908,32 @@ git diff --check
 范围说明：Python 服务测试使用本地 Runner JSON state 与正式 ASGI 路由，未连接在线兼容 Runner、真实浏览器/移动设备或正式 AgentCase Worker；前端测试使用 jsdom。没有启动 Docker/服务、调用供应商或外部业务目标。只证明报告不再虚报 Runner completed 为 case passed，并维持旧 `pass_rate` 数值类型；兼容性计划服务端冻结与批准主体、case/environment 到正式 RunItem/Assessment/Verification 的关联和差异裁决、在线 Runner 及各类真实环境仍待验收。
 
 映射：v4 E／§12.2、§13.2–§13.3 → §644 → `CompatibilityExecutionReport`、`CompatibilityRunnerService.build_report()`、兼容性面板/类型及跨层测试 → TDD 红灯后服务 329 passed、前端 604 passed、类型检查/构建/语法/依赖/diff 检查通过 → 仅 Runner 执行完成与 case 裁决分离已实现；计划冻结/批准回执、正式 AgentCase 裁决、真实环境与 E3/E4 仍待 → 报告语义实现及记录提交 `f441d6e7e`，旧 `pass_rate` 数值契约修正提交 `5939283df`，提交映射补录见 `6292c2c83` 及本记录后续。goal 保持 active；全项目时间仍按已核实的粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 645. v4 P0／§8.3、§15、H02/H03/H11：原生 messages 顺序根因的当前 HEAD 复验（2026-11-21）
+
+续接 §644。重新对照 v4 §2.2、§15、实施记录 §53–54、§379、§389、§401、§462、§599 与当前源码。文档快照差异：v4 §2.2 仍写“messages 原生终态比较失败，根因未查明”，这是 2026-10-27 当时状态；后续 §54 已复现并修复同一根因，§379/§462/§599 又分别复核了当前测试观察窗口与短租约问题。目标契约仍是完整严格比较，不应据此修改 v4 的验收要求；本节补的是当前状态和证据，不覆盖历史失败。
+
+原失败及修复依据：§54 的真实独立 Worker 原件为拒绝 A 后完成 sibling B；返回与原生状态 `messages.count` 均为5，但第2、3条的 content、id、status、tool_call_id 发生反序。固定版 LangGraph `pregel/_algo.py::apply_writes` 按 `task_path` 合并并行写，而固定版 `langgraph-checkpoint-postgres` Delta 历史按散列 `task_id` 排序；消息 reducer 保留顺序，所以这是真实状态差异，不能忽略 messages 或把两序列判为等价。`449746190` 引入共用 `PathOrderedPostgresSaver`，按已有 `task_path / task_id / numeric idx` 顺序交由官方 Delta reducer 物化；严格消息、身份、工具配对和元数据比较保留。代码提交的设计、红绿与固定版本证据见 §54。
+
+当前 HEAD 实际复验，未修改生产源码、比较器、超时、租约或断言：
+
+```powershell
+# Agent_Server；run_f574 保存实际命令、完整输出及JUnit。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py p0-current-head-denied `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]'
+# 1 passed／34.31秒；JUnit 1 testcase，0 failure／error／skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py p0-current-head-delta `
+  tests/test_framework_delta_replay_order.py
+# 7 passed／7.82秒；0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py p0-current-head-six-windows `
+  tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling
+# approved／denied × none／reconcile_before_commit／reconcile_after_commit：6 passed／182.65秒
+```
+
+本轮通过 `run_f574.py` 使用既有本机 `bigdata-major` PostgreSQL 与 Redis DB2、UUID fixture、原独立 spawn Worker；该 runner 设置 PG／Redis live 门及原隔离配置。批准恢复图使用项目测试模型与受控工具替身，不是真实供应商或领域 Runner。单项及六参数都保留原完整 messages/native terminal 断言；Delta 回归覆盖固定查询形状、任务路径与散列 ID 反序、祖先历史和 branch seed。开始复验时系统可用内存约3.97 GiB；未人为施压、启停容器或关闭其它应用。本组六窗口 runner 没有开启 `QA_FRAMEWORK_WORKER_DIAGNOSTICS`，因此不从它推断续租事件计数。
+
+P0 状态分开结论：**原生 messages 顺序比较失败的根因已由 §54 修复，并由当前 HEAD 单窗口、Delta 专项及审批恢复六窗口复验通过；该契约可继续作为后续工作的已验证前置。整体 P0/H07 尚未关闭**。§389 的独立 Redis 实验只证明同一事件循环阻塞1.35秒足以让1秒租约丢失；§401、§462、§599 的原审批现场在不同当前环境复验未捕获 `resource_lease_renew_lost`／`agent_task_resource_renew_failed`，其中 §599 同时记录旧 denied 强杀窗口当前通过。历史自然失租首因仍未确定，不能将它与已修复的 messages 顺序问题混成一个根因，也不能把一次构造阻塞实验说成原现场充分归因。
+
+映射：v4 P0／§8.3／§15、H02/H03/H11 → §53–54 历史根因与实现，§379/389/401/462/599 分离后续观察问题，§645 当前 HEAD 复验 → `path_ordered_postgres_saver.py`、`native_terminal.py`、原审批恢复与 Delta 回放测试 → 当前单一原失败参数1绿、Delta7绿、六窗口6绿，严格消息比较未放宽 → messages/Delta顺序根因已验证收敛；自然3秒资源租约首因仍待真实失败分类与调度证据，后续终态权限不能据此扩大 → 本节代码无新改动；进度记录待提交。goal 继续 active，全系统 A1/A2/A3/B/C/D/E/F 不因本 P0 子项完成而视为结束。
