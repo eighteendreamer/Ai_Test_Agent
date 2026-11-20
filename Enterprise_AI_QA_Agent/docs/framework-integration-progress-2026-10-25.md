@@ -25096,3 +25096,32 @@ f616-failure-retention-green目标实际 **1 passed／112.05秒，0skip／failur
 扩大f616-consumers原六文件命令与§615一致，仅使用新的basetemp／JUnit／log路径，实际 **175 passed／86.22秒，0skip／failure／error／deselect／warning**。包括历史真实失败样本、PG捕获／绑定负例、SDK／loopback各协议Profile、文件边界及配置指纹／capped reasoning反例。compileall、pip check／diff check通过；ruff／mypy仍缺失未运行。私有`python -X utf8 .codex-logs/f616-readback.py`exit0核五份JUnit：真实首红1、保留目标红1→绿1、完整成功4绿、消费者175绿；四组共32对象副本逐字节SHA、原PG行SHA／checkpoint／两账本、原实际3请求／None终态根因范围与原bytes缺失边界、三UUID容器当前不存在、锁／v3原稿保持。所有本轮执行句柄终态。
 
 映射：v4 D／§13.4、§17.3→§616→原质量helper新增只读原件副本、新失败形态完整CLI测试、质量门／本记录→真实before1红且after未运行；本地缺副本1红→1绿，成功链4绿／跨层175绿，0skip→确定的测试证据保留缺口已修复并验证；真实端点缺结构化结果的更深原因未证，未产出质量分数／捕获。只提交四相关文件`【test】保留质量失败前的原生与模型证据`，实际ID见Git／后续，不含私有供应商日志／对象／v3稿、不push／PR。下一步在用户总8次授权中，仅执行仍未运行的after case，最多4次（加原3次总计最多7），使用新保留链查证响应而不重发before、不抬预算。其它全部v4出口保持未完成，goal active；整体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
+
+
+## 617. v4 D／§13.4：剩余after实测与原wire归属诊断（2026-11-20，执行中）
+
+§616实际提交6296130dee0906a66c1aa7ec3702bda110a30dee。按用户已批准的固定两源码／端点／总8次调用范围，完成证据保留的本地红绿和原成功／175消费者后，仅运行首次-x尚未运行的sample-boundary-after，不重发before。新f617-after-configured精确节点`tests/test_configured_code_review_quality_cli.py::test_selected_configuration_produces_committed_review_capture[1]`，没有-k／deselect，原相同中性输入／配置源指纹／输出2048／每例4calls与300秒；先核原日志3次物理HTTP，再确认3＋4<=8。禁止因新进程把总授权额度归零；本例最多4次、之后剩余额度按实际原wire核算，未授权更多运行。
+
+原新专用Redis容器保留到明确stop／stopped inspect／rm精确ID，既有服务不启停；当前源码归档和Agent环境，不当作两套独立新安装。新增只读runtime副本将保存本case全PG／checkpoint／账本／对象原bytes，仍不授予应用完成或供应商认证。最终结果待终态，未提前判断与before同因，也未按文本fallback、增加隐式重试或改根预算。
+
+
+after真实命令`python -u -m pytest tests/test_configured_code_review_quality_cli.py::test_selected_configuration_produces_committed_review_capture[1] -x -q -rs --tb=short --basetemp=.codex-logs/f617-after-configured -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f617-after-configured.xml`实际 **1 failed／207.87秒，0skip／error／deselect／warning**。Session HTTP200但interrupted、Task failed，0capture；真实三次请求／响应／completed账本后同一原projector因structured_response=None拒绝。本次加首轮3共 **6次真实HTTP请求**，未继续使用剩余2次授权、未重发before或抬输出限制。两完整场景都未完成，不提供质量分数或D模式发布结论。
+
+本次确定根因范围有原wire／native／ledger交叉证据：三份request原bytes实际stream=true、tool_choice=required、FrameworkCognitiveResult完整schema、max_completion_tokens=2048（无max_tokens），对应SHA与原wire observation／ledger相同。前两次原生tool_calls各为read_file；最后响应无tool_calls／invalid_tool_calls，finish_reason=length，content为中文说明＋Markdown JSON（含不允许的findings字段及file URI引用）和重复<|tool_call_begin|>标记，未调用结构化结果工具。故固定ToolStrategy没有structured_response、原统一投影拒绝正确；不能用非空文本／Markdown抽取当结构化完成，也不能把其中未查证的问题断言当质量事实。当前配置端点／模型组合未满足选定契约；逐帧核已捕获2050个SSE JSON帧，没有delta.tool_calls，拼接6350字符与原生content完全相等且含75次文本工具标记，未见SDK丢弃结构化tool call的证据，不能为此改投影器或恢复规则。
+
+末次原native报告input13952／output5051／total19003，output_token_details.reasoning=3003。请求数值2048并不等于本端点报告的全部输出计数上限；5051-3003=2048是观测到的算术关系，不据此推定端点计费规则、官方供应商身份或其它配置语义。原model_usage与ledger保留报告值、不clamp至2048；本case三次合计provider-reported输入40024／输出5869／总45893。原首次before usage仍缺原件，因此不能虚报两次合计Token或金额。wire末帧还带cost_in_usd_ticks，但无验证过的换算／计价契约，不换算美元。该wire observation的response_complete=false／response_body_truncated=false原值保存；捕获407178字节并含length／usage帧，不宣称已证明HTTP全流消费。
+
+保留本次12对象逐字节长度／SHA、全PG／11条checkpoint／3账本与Task／Session原行；只读副本前后全行相等，随后12原对象／4自有Redis键、UUID库／MySQL表和本次容器精确清理，容器stop→stopped inspect→rm通过，启动器exit1是业务红色。末响应原生对象SHA cd04ca57…1800、对应wire-response 498725d7…1822、wire-request d9a42660…689d三者通过原ledger链接，而不是按文件排序猜测归属。原件均留私有目录、不提交原HTTP header／request ID／runtime身份。
+
+新增实际失败脱敏fixture configured_review_missing_structured_v1.json：仅提取末次原生消息、去native run ID，省略HTTP headers／存储URI／binding与attempt身份；内容／工具列表／finish_reason／usage不改，附原对象SHA／原request契约／response_complete限制和model_claims_adjudicated=false。原fixture SHA b7cdeab0…4794，约11KB；模型内问题论断仅是待查证生成内容，不当采纳建议。新增test_configured_review_response_replay使用官方框架＋真实捕获native消息离线回放，f617-offline-replay实际 **2 passed／11.73秒，0skip**：缺结构化结果仍拒绝且仅一次本地模型调用，不额外retry；usage完整5051／reasoning3003与原请求2048差异保留。生产代码原已正确拒绝，本新增是实际失败的安全行为回归，不声称把真实端点红灯修成绿色。当前代码没有新增parser／fallback、升级依赖或改变tool_choice映射。
+
+原结构化正负例／native恢复、Profile实际SDK wire与评分／配置消费者f617-consumers正在执行，最终结果待终态。该组绿色只能证明本地代码契约，不覆盖两份真实配置验收红灯。本配置组合继续关闭，后续需要端点满足强制tool／输出计数契约或另获授权的兼容配置，不能靠此项目盲目加预算／重试修复上游行为。
+
+
+f617-consumers实际命令`python -u -m pytest tests/test_configured_review_response_replay.py tests/test_framework_structured_result.py tests/test_model_request_profile.py tests/test_code_review_quality_gate.py tests/test_configured_review_quality_contract.py -q -rs --tb=short --basetemp=.codex-logs/f617-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f617-consumers.xml`，原五live门／Redis DB2／既有本地服务，实际 **135 passed／114.99秒，0skip／failure／error／deselect／warning**。含原正式结构化正例／非法结果不重试／native资产缺窗与恢复、各Profile官方SDK真实loopback wire、冻结质量评分与选定配置反例；这些本地绿与两真实配置红分开。compileall、pip check／diff check通过，ruff／mypy仍缺失未运行，没有新增依赖。
+
+私有`python -X utf8 .codex-logs/f617-readback.py`实际exit0：核三份JUnit真实after1红、offline2绿、消费者135绿；12对象与全PG行SHA、原三completed账本／请求参数／单次attempt无重试、原末次response和wire链接、2050帧无native tool call且6350字符与SDK原文相等、fixture只去native run ID／省略身份与headers的投影完全相等、usage原值未clamp、两次合计6真实请求且0capture／停止付费、真实before缺原文边界、本次容器当前不存在、根锁和原v3稿SHA不变。原response_complete=false限制保留，未将fixture或readback提升为supplier／应用／恢复权。所有本轮自有执行句柄已终态。
+
+映射：v4 D／§13.4、§17.3→§617→真实after完整原caller／12对象与checkpoint／ledger保留、新脱敏实际失败fixture与官方框架离线回归、质量门／本记录→真实after1红（加§616 before1红，共6实际请求、0正式capture）；offline2绿／原跨层135绿0skip→当前API-key配置端点组合不能完成选定structured输出、所报输出计数不能以request cap代替；客户端正确拒绝和真实usage保留已验证，无生产逻辑改动。仅四相关文件提交`【test】回放真实配置端点的结构化响应失败`，实际ID以Git／交付为准，不含原wire／供应商运行日志／v3稿，不push／PR。
+
+该具体D质量出口的后续条件：端点／模型组合实际遵守选定强制工具及输出计数契约，或另外明确授权并验证兼容的配置；不能继续盲试／抬预算／自动从Markdown提取／把错误算通过。未授权其它模型／embedding或额外收费目标，本轮剩余2次额度不使用。完整系统仍未完成，goal保持active，非此条件所阻的其它v4实现／本地验收可继续；其它模式领域／全部协议／跨主机／embedding／自然失租首因／生产全局排空等完整范围未缩小。整体剩余仍粗估 **4–8周有效开发与验收**，该端点修正、外部环境／授权等待另计，不能据当前局部绿色承诺全系统完成日期。

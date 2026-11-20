@@ -519,6 +519,21 @@ caller／原质量链及实际 wire。它故意使用 `external_capture`，仍�
 失败形态，要求错误仍被拒绝、真实 wire 的 `tool_choice=required` 保留、证据存续后
 自有资源准确清理。该本地响应不是第一次供应商实测原始响应，不以类比代替根因。
 
+§617 单独执行剩余 after case 仍失败，当前配置端点未满足选定的结构化结果契约，
+不能进入质量评分或发布。三次实际请求都包含 `required`、cognitive tool schema 和
+`max_completion_tokens=2048`；末次原生响应无 tool call、`finish_reason=length`，
+含文本／Markdown JSON 和重复工具标记，投影器正确拒绝。末次供应商报告输出 5051
+Token（其中 reasoning 3003），原账本保留报告值，不把请求限制解释成端点费用硬限，
+不按 2048 截断消耗。该次 wire observation 的 `response_complete=false` 原值保留，
+不宣称已证明 HTTP 全流消费；原生响应和已捕获片段的来源分别校验。
+
+`tests/fixtures/configured_review_missing_structured_v1.json` 是这次失败原生消息的
+脱敏回归：只移除运行身份，保留内容、终止原因、usage、请求契约和原对象 SHA；
+不采纳其中模型问题断言。`test_configured_review_response_replay.py` 用官方框架离线
+重放，要求缺结构化结果仍被拒绝、无额外模型重试、报告 usage 不被请求上限改写。
+它不是供应商修复或质量通过。两次实测共 6 次请求后已停止付费执行；before 首次响应
+未保留的限制继续保留，不能将 after 原件反推为 before 响应。
+
 既有 `tests/test_code_review_execution_cli.py` 的 `complete` 与 `asset_gap` 边界分别验证
 正常终态和结果资产缺窗后的独立 recovery-finalizer；既有
 `tests/test_code_review_stream_cli.py` 的 `complete` 边界验证原生 provider 前缀持久化、

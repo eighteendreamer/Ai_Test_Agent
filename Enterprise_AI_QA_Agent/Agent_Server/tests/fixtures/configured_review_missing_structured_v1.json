@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "scope": "sanitized_observed_native_response_not_provider_authentication",
+  "provenance": {
+    "implementation_record_section": 617,
+    "case_id": "sample-boundary-after",
+    "source_request_sha256": "d9a42660e2fca186c996d3488b2eb4ff21ac9c7cd072bf88b876782d951b689d",
+    "source_response_sha256": "cd04ca570dba93ed82a81460affdecba52633aa63d08dd5b31f73bc07a331800",
+    "source_wire_response_sha256": "498725d7aca5b4b57b38b9fa0fe2d09efe18258942c3cc32f4847711b90b1822",
+    "sanitization": [
+      "removed native run id; omitted binding/attempt identities, storage URIs, and HTTP headers"
+    ],
+    "response_body_truncated": false,
+    "response_complete": false,
+    "model_claims_adjudicated": false
+  },
+  "request_contract": {
+    "tool_choice": "required",
+    "max_completion_tokens": 2048,
+    "stream": true,
+    "structured_tool": {
+      "type": "function",
+      "function": {
+        "name": "FrameworkCognitiveResult",
+        "description": "Advisory model output; evidence references are claims, not permissions.",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "schema_version": {
+              "const": 1,
+              "type": "integer"
+            },
+            "scope": {
+              "const": "cognitive_guidance_only",
+              "type": "string"
+            },
+            "summary": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "evidence_refs": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "limitations": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "schema_version",
+            "scope",
+            "summary",
+            "evidence_refs",
+            "limitations"
+          ],
+          "type": "object"
+        }
+      }
+    }
+  },
+  "native_message": {
+    "data": {
+      "additional_kwargs": {},
+      "content": "**认知结果结构化输出**\n\n**摘要**  \n对文件 `/src/application/deep_agents/read_only_backend.py` 的正确性和资源使用进行审查。审查基于冻结源代码（无上游Deep Agents backend 0.7.13确切实现可验证），重点识别资源开销和潜在正确性问题。所有结论均标注文件/行号证据，未修改源代码，也未从文件名或案例标识符推断任何最终判定。\n\n**证据引用**  \n- 文件：`/src/application/deep_agents/read_only_backend.py`（完整内容行1-126）  \n- 变更范围：仅读取该文件，未执行任何修改或动态测试。\n\n**发现清单**（按严重度排序，附最小可执行建议）\n\n1. **文件**：`/src/application/deep_agents/read_only_backend.py` **行85-106**  \n   **问题**：read方法在通过max_bytes大小检查后仍调用`super().read`，导致大文本文件（虽未触发拒绝但接近max_file_size_mb上限）完整加载至内存。  \n   **影响范围**：高峰值内存占用，可能触发OOM或影响其他进程资源。  \n   **严重度**：中。  \n   **证据**：`sample_limit = min(max_bytes, 65536)`（第85行），后续`with resolved.open(\"rb\") as handle: sample = handle.read(sample_limit)`（第87行），再`result = super().read(file_path, offset, limit)`（第106行）。  \n   **复现/验证**：构造>max_bytes但<上限的文本文件并调用read接口。  \n   **最小建议**：在通过大小检查后改用迭代/流式读取（yield chunks），或在super调用前记录实际内存使用。\n\n2. **文件**：`/src/application/deep_agents/read_only_backend.py` **行68-72**  \n   **问题**：_ripgrep_search方法硬编码始终返回`None, False`，绕过ripgrep搜索路径。  \n   **影响范围**：如果上游搜索逻辑依赖ripgrep，可能导致不一致或搜索结果缺失。  \n   **严重度**：中。  \n   **证据**：`def _ripgrep_search(self, pattern, base_path, glob, max_count): return None, False`（第68-72行）。  \n   **复现/验证**：调用包含搜索的接口并观察结果。  \n   **最小建议**：保留原ripgrep实现，或仅在配置禁用时返回None。\n\n3. **文件**：`/src/application/deep_agents/read_only_backend.py` **行42-50**  \n   **问题**：_read_permission_denied和_resolve_path使用PurePosixPath.relative_to + denied_matcher，可能在symlink、跨卷或非cwd路径下出现边缘错误。  \n   **影响范围**：误拒合法路径或放行受限路径。  \n   **严重度**：低。  \n   **证据**：`virtual = PurePosixPath(\"/\" + candidate.relative_to(self.cwd).as_posix())`（第47行）和`if self._read_permission_denied(self.cwd / key.lstrip(\"/\"), resolved)`（第55行）。  \n   **复现/验证**：测试包含特殊路径的read请求。  \n   **最小建议**：补充os.path.realpath处理symlink，并记录真实cwd路径。\n\n4. **文件**：`/src/application/deep_agents/read_only_backend.py` **行33-36**  \n   **问题**：max_bytes和bounded_output_chars通过`max(1, int(...))`处理，可能导致负值或极小值边界错误。  \n   **影响范围**：拒绝策略或截断行为不符合预期。  \n   **严重度**：低。  \n   **证据**：`max_bytes = max(1, int(max_file_size_mb)) * 1024 * 1024`（第32行）和`bounded_output_chars = max(1000, int(max_output_chars))`（第33行）。  \n   **复现/验证**：传入0或负值测试参数。  \n   **最小建议**：添加显式非负校验。\n\n**局限性**  \n- 仅读取冻结源代码，无法访问上游Deep Agents backend完整实现或0.7.13版本源代码以确认确切行为一致性。  \n- 环境限制，无法执行动态运行、基准测试或内存占用 profiling。  \n- 未加载上游protocol.py或backends实现，无法验证ReadResult/error路径或virtual_mode=True的精确语义。  \n- 无法确认是否覆盖所有生产用例（如多线程并发读、大文件binary检测、权限边界组合）。  \n- 无覆盖率或执行证据，无法量化实际资源使用。  \n\n此审查仅为静态分析结果，不构成最终批准或拒绝。建议补充上游backend测试或运行时监控以验证。 \n\n**结束**  \n如需进一步分析或补充证据，请提供额外上下文。  \n(结构化认知结果生成完毕)  \n```json\n{\"schema_version\":1,\"scope\":\"cognitive_guidance_only\",\"summary\":\"read_only_backend.py 正确性与资源使用审查完成\",\"evidence_refs\":[\"file:///src/application/deep_agents/read_only_backend.py:1-126\"],\"limitations\":[\"上游backend源代码不可访问\",\"无法动态执行测试\",\"基于frozen 0.7.13版本\"],\"findings\":[{\"file\":\"/src/application/deep_agents/read_only_backend.py\",\"line\":85,\"issue\":\"full file read into memory after size check\",\"severity\":\"medium\",\"evidence\":\"lines 85-106: sample read then super().read\",\"remediation\":\"stream reads\"},{\"file\":\"/src/application/deep_agents/read_only_backend.py\",\"line\":68,\"issue\":\"_ripgrep_search always skips\",\"severity\":\"medium\",\"evidence\":\"lines 68-72: hardcoded return None, False\",\"remediation\":\"preserve ripgrep or conditional\"},{\"file\":\"/src/application/deep_agents/read_only_backend.py\",\"line\":42,\"issue\":\"permission check edge cases\",\"severity\":\"low\",\"evidence\":\"lines 42-50: relative_to + denied_matcher\",\"remediation\":\"add realpath symlink handling\"},{\"file\":\"/src/application/deep_agents/read_only_backend.py\",\"line\":32,\"issue\":\"int conversion may produce invalid bounds\",\"severity\":\"low\",\"evidence\":\"lines 32-36: max(1, int(...))\",\"remediation\":\"add non-negative validation\"}]}\n``` \n\n（输出语言为Simplified Chinese，所有自然语言部分已翻译为中文，结构化字段保留原格式）**end of response**<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool_call_begin|>end of response<|tool",
+      "id": null,
+      "invalid_tool_calls": [],
+      "name": null,
+      "response_metadata": {
+        "finish_reason": "length",
+        "model_name": "grok-4.7",
+        "model_provider": "openai"
+      },
+      "tool_calls": [],
+      "type": "ai",
+      "usage_metadata": {
+        "input_token_details": {
+          "cache_read": 13632
+        },
+        "input_tokens": 13952,
+        "output_token_details": {
+          "reasoning": 3003
+        },
+        "output_tokens": 5051,
+        "total_tokens": 19003
+      }
+    },
+    "type": "ai"
+  }
+}
