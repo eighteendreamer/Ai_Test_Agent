@@ -24932,3 +24932,29 @@ f609-consumers五文件（原协议转发＋真实PG／MySQL身份＋恢复安�
 私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f609-readback.py')"`实际exit0，核5份本轮JUnit（2契约红／收集error保留）、两最终源码SHA与双节点完整证据，四个受限运行进程／原93＋5／原生消息／28最终ledger对象、双份源／目标库及PG／MySQL账号当前均不存在、双Redis／S3撤权、锁与v3草稿SHA保持。compileall、pip check、diff check通过；ruff／mypy仍未安装不运行；无SLOWLOG RESET、无启停服务。所有执行句柄已终态，提交前核自有进程。
 
 映射：v4 F／§14.3→§609→原组合harness决定参数／原拒绝入口与转发契约、质量门／本记录→2契约红→26绿→收集error→默认入口复用修正26绿→全新双环境批准＋拒绝2绿0skip→仅当前openai_chat_completions严格恢复决定两分支完整通过；跨主机／全部协议／所有模式／真实供应商与embedding／自然失租根因／生产全局排空等继续未完成。仅四相关文件提交`【test】验证受限恢复后的审批拒绝契约`，实际ID见Git／交付，不含原v3／私有原件，不push／PR。整体goal继续active，本轮不把F子出口作为完整系统完成；当前整体粗估仍 **4–8周有效开发与验收**，外部环境授权等待另计。
+
+## 610. v4 D／§12.2、F／§14.3：原代码审查在四存储受限身份下执行与资产前恢复（2026-11-20，未提交）
+
+§609实际提交cb90b018f49cc0f1d8734da6f6d8ffe6139a94b6。续接核Git只有原v3稿／私有原件，暂存空；当前已有服务持续运行、未启停。§599历史自然失租三类事实仍缺足够现场证据，未盲改heartbeat／延长租约／重复旧绿色冒称首因修复。读v4§12.2首代码审查模式、原code_review_execution_cli完整固定文件／隐藏文件隔离／原生消息／强杀恢复／终态重放、§607唯一运行身份和现有独立SDK／对象／Redis fixture，确认此前代码审查生产链尚无同时受限四存储的独立进程验收。
+
+参考位置→问题→采用方式：原test_restricted_installed_sdk和test_preinitialized_full_runtime的维护40组件＋唯一PG／MySQL身份、原ReleaseProcesses独立来源／原scoped_storage和restricted_redis_runtime→复用代码审查已有执行／恢复而非重造Runner／调度→原review helper仅增加可选runtime_factory／maintenance_settings／object_bucket／worker_stream／stream_observer_url，默认完全保持；SQL强杀门／精确阻塞backend终止仍维护身份，业务API／Worker全为运行身份。最终测试XINFO STREAM观察用原显式维护URL，运行ACL不扩大（原42／observer11）。文件源／隐藏私有文件、GUIDANCE、两模型调用、原生终态与资产前恢复、终态不可重领及原件断言不削弱。模型fixture有且仅一次upsert，沿原精确MySQL计数＋完整DDL比较，其它表原件保持。
+
+新test_code_review_runtime_scope_contract先红：f610-contract-red实际 **1 failed／13.59秒**，原helper无runtime_factory参数。最小可选接缝后，原文件边界／resolved边界／Skills、真实数据库身份与Redis权限六文件f610-contract-consumers实际 **145 passed／26.34秒，0skip／failure／error／warning**。该组为契约替身和既有安全／真实身份分段，不作为代码审查质量E3或完整部署验收。
+
+三当前测试SHA冻结f610-source-sha256.json，compileall通过。全新f610-review已执行`python -u -m pytest tests/test_restricted_code_review_cli.py -q -rs --tb=short --basetemp=.codex-logs/f610-review -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f610-review.xml`，原五live门／DB2／loopback RustFS／原bigdata-major，RUN_OFFLINE_RELEASE_INSTALL=1及原f517-cache-wheels；两套本次原锁安装、精确当前cb90b018f制品、原complete／asset_gap两边界和全部恢复断言必跑。维护准备三empty入口仍Agent现有环境，业务来源必须独立consumer；不能称全流程皆独立维护或真实供应商质量。最终结果待终态。
+
+首f610-review实际 **2 failed／539.18秒（8分59秒），0skip／error**，complete／asset_gap均在prepared-maintenance-main的精确制品preflight被拒，未执行代码审查业务。新增runtime_factory只替换存储，漏传既有独立consumer进程工厂，实际维护脚本使用Agent Python；同类test_restricted_installed_sdk原实现明确Processes(python=pythons[1],source_root=source/Agent_Server)。最小修正按该原实现传递原processes_factory至restricted_redis_runtime，不改生产preflight／依赖／权限。两个节点失败的stderr／安装原件／撤权保留，不称业务失败已修复或把失败归因低内存。
+
+f610-final-consumers同六文件实际 **145 passed／26.32秒，0skip／failure／error／warning**。新目录f610-complete再次完整两节点与两套本次原锁环境，同原命令只改basetemp／JUnit；当前在独立安装，业务结果待终态。原f610-source-sha256保留，新最终SHA另写，不以分段绿色替代完整制品验证。
+
+装配修正后全新f610-complete实际 **2 passed／932.73秒（15分32秒），0skip／failure／error／deselect／warning**。两套本次原锁全新环境／pip check和独立制品验证通过，精确cb90b018f49cc0f1d8734da6f6d8ffe6139a94b6业务制品，维护准备也使用独立consumer Python。每节点原三empty入口／40PG＋5MySQL readiness已过，随后complete三业务进程、asset_gap五业务进程均核独立prefix／精确source／117 distributions／运行身份与checkpoint setup关闭。PG物理结构不变、MySQL精确一次模型upsert计数与完整其它原件比较通过；S3 scoped仅framework-models，Redis42／observer11不扩大。
+
+原固定加法文件与隐藏私有文件bytes不变；实际read_file成功／隐藏路径permission denied、原两次HTTP SDK模型调用及两completed ledger、8个唯一模型对象bytes／SHA、GUIDANCE、唯一turn.completed与终态重投零新增调用完整通过。asset_gap真实强杀在原native终态后资产前，保存6条原生消息oracle；恢复admission确实读原结果一次、finalizer确实finalization_resuming一次，三恢复／重放进程的official_chat_model_created和root_stream_bound均0。原源资产／ledger／snapshot／事件及recovery_required原Task不变，PEL无pending／deadletter、group游标追上原stream最终项。每节点一S3桶／IAM／派生会话、双Redis账号删除／新认证拒绝／原admin ACL保持。只是合成模型／固定本地项目的框架集成，不是实际供应商质量E3或全部恢复窗口。
+
+为验证可选接缝默认兼容性，f610-default当前另跑原test_code_review_execution_cli[complete]／[asset_gap]及新contract，原Agent环境／原固定source snapshot与真实服务；尚待终态，不用上述独立组合绿色替代默认消费者结果。
+
+原默认消费者f610-default（原code_review_execution_cli[complete]／[asset_gap]及新scope contract）实际 **3 passed／287.68秒（4分47秒），0skip／failure／error／deselect／warning**。该组使用Agent现有环境／原current source snapshot与真实PG／Redis等，不能混称新独立双安装验收。完整命令及stdout／stderr／JUnit保存在私有f610-default-command.json／.log／.xml；原完整scope默认行为无变化。
+
+私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f610-readback.py')"`实际exit0，核六份红绿JUnit、三最终源码SHA、精确制品／双独立来源、complete三／asset_gap五业务进程实际受限身份、2＋2 completed模型账本／16对象、6原生消息与恢复模型入口0、MySQL原件／PG结构保持、双份PG／MySQL账号当前不存在、双Redis撤权／新认证拒绝／admin ACL不变及两S3桶／IAM／派生会话撤权，锁与原v3稿SHA保持。compileall／pip check／diff check通过，ruff／mypy缺失未运行；所有自有运行句柄已终态，无SLOWLOG RESET、未启停服务，提交前另查自有进程。
+
+映射：v4 D／§12.2、F／§14.3→§610→原代码审查harness可选资源边界、新独立受限complete／asset_gap测试及契约、质量门／本记录→缺接缝1红→145绿→首完整2红（漏独立进程工厂）→装配按原同类修正145绿→新双安装完整2绿0skip＋原默认3绿0skip→固定本地项目在同时受限四存储中的真实API／独立CLI和资产前强杀恢复已验，无产品代码／权限／依赖变更。其它恢复窗口／流式取消与follow-up在此组合下、跨主机／真实供应商问题质量／embedding／自然失租现场／生产全局排空和完整其它v4出口继续未完成。仅五相关文件提交`【test】验证代码审查受限运行与资产前恢复`，实际ID以Git／交付为准；不含v3／私有原件，不push／PR。整体goal active，后续按原代码审查恢复矩阵继续剩余窗口，不能视本子步为全系统完成；总体仍粗估 **4–8周有效开发与验收**，环境授权等待另计。

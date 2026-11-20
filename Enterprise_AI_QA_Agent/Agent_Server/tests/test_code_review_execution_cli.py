@@ -124,6 +124,8 @@ async def wait_review_expiry(settings, session_id):
 @pytest.mark.parametrize("boundary", ["complete", "asset_gap", "after_asset", "after_snapshot", "final_transaction", "projected", "snapshot_second_loss"])
 async def test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli(
     tmp_path, current_source_release, monkeypatch, boundary,
+    *, runtime_factory=isolated_runtime, maintenance_settings=None, object_bucket=None, worker_stream=None,
+    stream_observer_url=None,
 ):
     project_root = tmp_path / "fixed-project"
     source = project_root / "src" / "addition.py"
@@ -159,7 +161,8 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
 
     monkeypatch.setattr(providers, "_reply", reply)
     with providers._provider("openai_chat_completions") as (url, requests):
-        async with isolated_runtime(tmp_path) as (settings, processes, _run_queue, objects, owned_objects):
+        async with runtime_factory(tmp_path) as (settings, processes, _run_queue, objects, owned_objects):
+            maintenance = maintenance_settings if maintenance_settings is not None else settings
             release_store, reference = current_source_release
             reference_path = tmp_path / "code-review-release.json"
             reference_path.write_text(reference.model_dump_json(), encoding="utf-8")
@@ -178,9 +181,9 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
             settings.orchestration.turn_execution_heartbeat_seconds = 2
             settings.orchestration.resource_default_lease_seconds = 20
             settings.orchestration.agent_task_v2_consumer_group = "code-review-" + uuid4().hex[:16]
-            settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":review:v2"
+            settings.orchestration.agent_task_v2_stream = worker_stream or "qa:test:" + uuid4().hex + ":review:v2"
             configure_live_rustfs(settings)
-            settings.storage.rustfs_bucket = "review-" + uuid4().hex[:20]
+            settings.storage.rustfs_bucket = object_bucket or "review-" + uuid4().hex[:20]
             models = MySQLModelConfigStore(settings)
             models.initialize()
             model = models.upsert(ModelConfigUpdateRequest(model_name="code-review-local-cli", provider="openai",
@@ -242,7 +245,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         condition = {"asset_gap": "NOT (OLD.record->'source_manifest' ? 'runtime_result_asset') AND NEW.record->'source_manifest' ? 'runtime_result_asset'",
                             "after_asset": "TRUE", "projected": "NEW.operation='message' AND NEW.status='completed'",
                             "after_snapshot": "NEW.type='snapshot.saved'", "final_transaction": "NEW.type='turn.completed'"}[gate_boundary]
-                        async with review_sql_gate(settings, table, trigger_event, condition) as blocker_pid:
+                        async with review_sql_gate(maintenance, table, trigger_event, condition) as blocker_pid:
                             child = processes.start("code-review-killed", "-m", "src.cli.run_agent_v2_worker", "--once",
                                 "--worker-id", "code-review-killed", "--release-store", str(release_store),
                                 "--release-reference", str(reference_path))
@@ -274,7 +277,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                                 original_ledger = [row["record"] for row in query.fetchall()]
                             assert len(requests) == 2 and len(original_ledger) == 2
                             assert all(row["phase"] == "completed" for row in original_ledger)
-                            await kill_review_at_gate(settings, processes, child, observed, blocker_pid)
+                            await kill_review_at_gate(maintenance, processes, child, observed, blocker_pid)
                         (tmp_path / "asset-gap-before-recovery.json").write_text(json.dumps({
                             "stage": original_stage, "model_ledger": original_ledger,
                             "source_identity": source_identity.model_dump(mode="json"),
@@ -303,7 +306,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                             assert terminal_origin["status"] == "recovery_required" and terminal_origin["attempt_no"] == 1
                         await PostgresTaskOutbox(settings).relay_once(queue, limit=10)
                         if boundary == "snapshot_second_loss":
-                            async with review_sql_gate(settings, settings.database.postgres_event_table,
+                            async with review_sql_gate(maintenance, settings.database.postgres_event_table,
                                 "INSERT", "NEW.type='snapshot.saved'") as second_blocker:
                                 lost = processes.start("code-review-recovery-lost", "-m", "src.cli.run_agent_v2_worker", "--once",
                                     "--worker-id", "code-review-recovery-lost", "--release-store", str(release_store),
@@ -321,7 +324,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                                     late_owner = RuntimeExecutionOwner(binding=binding, owner_epoch=second_stage["owner_epoch"],
                                         owner_token=lost_row["lease_token"], task_id=lost_row["id"], attempt_id=lost_row["attempt_id"],
                                         worker_id=lost_row["worker_id"])
-                                await kill_review_at_gate(settings, processes, lost, second_observed, second_blocker)
+                                await kill_review_at_gate(maintenance, processes, lost, second_observed, second_blocker)
                             (tmp_path / "second-loss-before-recovery.json").write_text(json.dumps({"stage": second_stage,
                                 "task_id": lost_row["id"], "attempt_id": lost_row["attempt_id"],
                                 "blocked_backend": dict(second_observed), "worker_pid": lost.pid}, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -452,7 +455,7 @@ async def test_code_review_reads_fixed_project_and_preserves_evidence_through_pr
                         settled = (tmp_path / "code-review-recovery-finalizer.stderr").read_text(encoding="utf-8")
                         assert "framework_message_projected_settled" in settled
                     assert not await queue.pending()
-                    probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
+                    probe = Redis.from_url(stream_observer_url or settings.database.redis_url, decode_responses=True)
                     try:
                         group, = [row for row in await probe.xinfo_groups(queue.stream) if row["name"] == queue.group]
                         stream = await probe.xinfo_stream(queue.stream)
