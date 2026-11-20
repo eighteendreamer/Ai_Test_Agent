@@ -25222,3 +25222,19 @@ f619-log-red实际 **1 failed／24.69秒**，真实writer已一次写入而原fo
 最终f619-log-green实际 **72 passed／131.78秒，0skip／failure／error／warning**，完整两事件模块及原monitor／日志安全反例通过，实际PG writer的格式化日志包含event_count及receipt_write_count=1且与原_write_attempt观测一致。八个最终Python SHA冻结f619-final-v3-source-sha256.json并读回保持，compileall通过、原formal140断言AST不变，原锁及v3稿SHA保持。没有重跑已经验证且未改产品的全部275消费者来掩盖原1红；该红已由原HEAD对照确定为旧Memory测试契约遗漏，新两分支及同类／消费者65绿包含严格新断言。未运行ruff／mypy（未安装）、真实embedding／供应商、其它受限恢复／全部模式和E4。
 
 映射：v4 P0／§9.4、A2唯一投影、E／§12.1、H05–H07、F／§14.1–14.3→§619→原正式helper维护接缝／受限settlement矩阵、事件批单次checkpoint持久化与共用校验、日志白名单、旧Memory审批契约同步及质量门→接缝3红→23绿／旧精确制品独立强杀1绿；默认真实失租1红＋3绿→8次重复写有效红→46绿；跨层1红＋274绿→HEAD同红／最终65绿；原默认完整4绿／日志红→最终72绿→本样本根因及默认完整恢复已验，精确新制品受限组合仍需再验。只暂存本轮十个相关文件，提交`【fix】收敛事件批回执写入以避免阻塞正式续租`，实际ID见Git／后续；原v3和私有原件不提交、不push／PR。goal保持active，总体仍粗估 **4–8周有效开发与验收**，真实供应商、跨主机、其它模式、自然失租其它现场与生产排空等未完成，外部等待另计。
+
+## 620. v4 P0／A2、E／§12.1、F／§14.1–14.3：精确批投影修复制品的受限结算恢复复验（2026-11-20，执行中）
+
+§619实际提交c9434ea9c33f32f0b5ace98ed8907bc9797c6930，只有原v3草稿和私有证据遗留，暂存空，上一goal轮已完成有效代码／测试／真实失败收敛／提交。该产品修复在默认原样本及真实PG消费者已验，但§619首次独立绿色仍是旧976ae制品；本节不重复实现，也不虚构新红灯，沿原受限helper对精确新commit作部署消费者复验。
+
+范围与出口：原test_restricted_controlled_case_cli[settlement_rollback]，两套本次原锁全新独立安装、原40 PG／5 MySQL预初始化、Redis42＋observer11、四桶900秒STS；原三empty入口与13业务ENTRY、native／messages／Assessment／checkpoint保持、原SQL强杀回滚／只结算后继／终态重放／16模型对象及全撤权断言必跑。原20秒租约／2秒heartbeat／预算与等待不改；本地模型和订单HTTP为loopback，不冒称真实供应商品质／跨主机。没有源码变更、服务启停、付费请求或新权限。
+
+f620-independent-settlement命令`python -u -m pytest tests/test_restricted_controlled_case_cli.py::test_independent_formal_case_preserves_reviewed_versions_approvals_and_results_under_restricted_stores[settlement_rollback] -q -rs --tb=short --basetemp=.codex-logs/f620-independent-settlement -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f620-independent-settlement.xml`已启动。原五live门／DB2／loopback RustFS／bigdata-major及RUN_OFFLINE_RELEASE_INSTALL=1／原f517-cache-wheels，精确c9434ea制品，当前最终结果待终态；不沿用旧独立绿色。本节完成后仅追加真实部署证据，下一步仍原受限正式停止／备份恢复等剩余组合。
+
+完整终态实际 **1 passed／1387.53秒（23分07秒），0skip／failure／error／deselect／warning**。两套本次原锁全新安装／pip check均通过、安装stderr空，精确c9434ea9c33f32f0b5ace98ed8907bc9797c6930制品，archive SHA256=3a80ce6aaaa8df02fe86d985192bd7bde2df8e73fd5909e6769a23c5944b09eb、3542595字节。原三预初始化empty入口和13业务ENTRY均独立consumer prefix／117 distributions／原受限PG40、MySQL5、Redis42＋observer11，checkpoint_auto_setup=false。原四桶STS前置四拒绝、无DDL／管理权限、原900秒scope全部保持；没有复用旧安装或延长租约／等待。
+
+最后第三审批的真实日志明确event_count=18、inserted_count=0、receipt_write_count=1，无framework_event_batch_projection_unsettled；实际到结算SQL gate精确强杀并回滚，原模型／native／snapshot／Assessment已保存，RunItem尚无正式result。自然expiry后原投递只准入queued／attempt0 case_settle，后继沿原链正式passed，lost approval仍recovery_required／attempt1，原lost Task／Attempt／runtime SHA保持；所有原140断言实际通过，原checkpoint／snapshot／native四表／ledger在强杀前后、恢复后与重投后均保持，结果逐字段等于原Assessment。5整体模型请求／4completed框架账本／3Job／3审批／POST GET DELETE各1、准入及case_settle零模型调用、三v2和run终态重复投递零新增均通过。
+
+`python -X utf8 .codex-logs/f620-readback.py`实际exit0：读回本节JUnit及§619红绿证据（原1红／274绿明确保留）、八最终源码SHA／精确制品、13 ENTRY／117依赖／运行身份／phase、三非空Verification／原Assessment、snapshot全部字段（仅按原serialize_datetime核同UTC表示）、四账本全值、16对象bytes／SHA、lost身份SHA与零恢复调用。PG物理结构／migration、MySQL预期一次upsert及其它原件保持，所有临时PG／MySQL角色当前不存在、双Redis撤权／新认证拒绝／原admin ACL保持、四桶／IAM／派生session撤销均通过。最后approval日志真实18事件／1写再次读回相符；原锁与v3草稿摘要保持。无新产品改动，未重跑ruff／mypy（未安装）、完整全部模式／跨主机／真实供应商或embedding／生产全局排空。
+
+映射：v4 P0／A2、E／§12.1、F／§14.1–14.3→§620→§619确切修复制品＋原受限正式helper→本次新双安装完整1绿0skip＋独立证据读回exit0→本场景在同时受限四存储、独立安装／进程中通过，人工SQL强杀仍不覆盖全部自然失租现场／其它停止和备份恢复。仅提交本实施记录`【test】记录批投影修复制品的受限恢复验收`，实际ID见Git／后续；不含v3／私有证据、不push／PR。整体goal active，下一步继续受限stop_before_admission原未完成语义；全系统仍粗估 **4–8周有效开发与验收**，外部等待另计，不将本节单节点视为总体完成。
