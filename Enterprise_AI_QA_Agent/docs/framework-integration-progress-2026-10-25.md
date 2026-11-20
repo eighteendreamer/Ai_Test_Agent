@@ -25907,4 +25907,4 @@ git diff --check
 
 范围说明：Python 服务测试使用本地 Runner JSON state 与正式 ASGI 路由，未连接在线兼容 Runner、真实浏览器/移动设备或正式 AgentCase Worker；前端测试使用 jsdom。没有启动 Docker/服务、调用供应商或外部业务目标。只证明报告不再虚报 Runner completed 为 case passed，并维持旧 `pass_rate` 数值类型；兼容性计划服务端冻结与批准主体、case/environment 到正式 RunItem/Assessment/Verification 的关联和差异裁决、在线 Runner 及各类真实环境仍待验收。
 
-映射：v4 E／§12.2、§13.2–§13.3 → §644 → `CompatibilityExecutionReport`、`CompatibilityRunnerService.build_report()`、兼容性面板/类型及跨层测试 → TDD 红灯后服务 329 passed、前端 604 passed、类型检查/构建/语法/依赖/diff 检查通过 → 仅 Runner 执行完成与 case 裁决分离已实现；计划冻结/批准回执、正式 AgentCase 裁决、真实环境与 E3/E4 仍待 → 代码与本节记录已随 `f441d6e7e` 提交。goal 保持 active；全项目时间仍按已核实的粗估 **4–8周有效开发与验收**，外部等待另计。
+映射：v4 E／§12.2、§13.2–§13.3 → §644 → `CompatibilityExecutionReport`、`CompatibilityRunnerService.build_report()`、兼容性面板/类型及跨层测试 → TDD 红灯后服务 329 passed、前端 604 passed、类型检查/构建/语法/依赖/diff 检查通过 → 仅 Runner 执行完成与 case 裁决分离已实现；计划冻结/批准回执、正式 AgentCase 裁决、真实环境与 E3/E4 仍待 → 报告语义实现及记录提交 `f441d6e7e`，旧 `pass_rate` 数值契约修正提交 `5939283df`，提交映射补录见 `6292c2c83` 及本记录后续。goal 保持 active；全项目时间仍按已核实的粗估 **4–8周有效开发与验收**，外部等待另计。
