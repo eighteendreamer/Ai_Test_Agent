@@ -38,6 +38,7 @@ FOLLOWUP_ANSWER = "后续审查 src/example.py:1：VALUE 仍为 7。"
 @pytest.mark.parametrize("control", ["complete", "interrupt", "queued_followup", "interrupting_followup"])
 async def test_code_review_provider_prefix_is_persisted_and_replayed_before_completion(
     tmp_path, current_source_release, monkeypatch, control,
+    *, runtime_factory=isolated_runtime, object_bucket=None, worker_stream=None, stream_observer_url=None,
 ):
     source = tmp_path / "project" / "src" / "example.py"
     source.parent.mkdir(parents=True)
@@ -100,7 +101,7 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
     monkeypatch.setattr(providers, "_reply", reply)
     with providers._provider("openai_chat_completions", stream_events=frames, write_body=write_body) as (url, requests):
         try:
-            async with isolated_runtime(tmp_path) as (settings, processes, _run_queue, objects, owned_objects):
+            async with runtime_factory(tmp_path) as (settings, processes, _run_queue, objects, owned_objects):
                 release_store, reference = current_source_release
                 reference_path = tmp_path / "stream-release.json"
                 reference_path.write_text(reference.model_dump_json(), encoding="utf-8")
@@ -113,11 +114,11 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                 settings.deep_agents.release_reference = reference_path
                 settings.deep_agents.message_submission_policy = FrameworkMessageSubmissionPolicy(
                     checkpoint_namespace="review-stream:v2", max_calls=4, max_tokens=1_000_000, deadline_seconds=300)
-                settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":stream:v2"
+                settings.orchestration.agent_task_v2_stream = worker_stream or "qa:test:" + uuid4().hex + ":stream:v2"
                 settings.orchestration.agent_task_v2_consumer_group = "review-stream-" + uuid4().hex[:16]
                 settings.orchestration.session_sse_poll_seconds = .05
                 configure_live_rustfs(settings)
-                settings.storage.rustfs_bucket = "stream-" + uuid4().hex[:20]
+                settings.storage.rustfs_bucket = object_bucket or "stream-" + uuid4().hex[:20]
                 models = MySQLModelConfigStore(settings)
                 models.initialize()
                 model = models.upsert(ModelConfigUpdateRequest(model_name="review-stream-local", provider="openai",
@@ -217,7 +218,7 @@ async def test_code_review_provider_prefix_is_persisted_and_replayed_before_comp
                                 assert [row["record"] for row in cur.fetchall()] == future_ledger
                                 cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (future["id"],))
                                 assert dict(cur.fetchone()) == future_row
-                            probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
+                            probe = Redis.from_url(stream_observer_url or settings.database.redis_url, decode_responses=True)
                             try:
                                 group, = [row for row in await probe.xinfo_groups(queue.stream) if row["name"] == queue.group]
                                 stream = await probe.xinfo_stream(queue.stream)

@@ -5,6 +5,7 @@ import pytest
 
 from tests import test_code_review_execution_cli as review
 from tests import test_restricted_code_review_cli as restricted
+from tests import test_code_review_stream_cli as streaming
 
 
 def boundary_parameters(function):
@@ -36,3 +37,21 @@ async def test_review_harness_accepts_owned_runtime_without_replacing_execution(
         await review.test_code_review_reads_fixed_project_and_preserves_evidence_through_production_cli(
             tmp_path, (), monkeypatch, "complete", runtime_factory=runtime,
             maintenance_settings=object(), object_bucket="owned-review-bucket")
+
+
+@pytest.mark.asyncio
+async def test_stream_review_accepts_owned_runtime_without_replacing_provider_or_worker(tmp_path, monkeypatch):
+    class RuntimeReached(Exception):
+        pass
+
+    @asynccontextmanager
+    async def runtime(directory):
+        assert directory == tmp_path
+        raise RuntimeReached
+        yield
+
+    with pytest.raises(RuntimeReached):
+        await streaming.test_code_review_provider_prefix_is_persisted_and_replayed_before_completion(
+            tmp_path, (), monkeypatch, "complete", runtime_factory=runtime,
+            object_bucket="owned-stream-bucket", worker_stream="qa:test:owned:stream:v2",
+            stream_observer_url="redis://127.0.0.1:1/0")

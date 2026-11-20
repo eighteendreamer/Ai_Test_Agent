@@ -24976,3 +24976,25 @@ TDD：test_code_review_runtime_scope_contract直接读取两个已定义pytest�
 私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f611-readback.py')"`实际exit0核3份红绿JUnit／两最终源码SHA、七节点35进程／14条模型ledger／56对象证据、恢复6消息与谱系／旧owner、七组PG／MySQL账号当前不存在、双Redis账号撤销／新认证拒绝／原admin ACL保持和七S3桶／IAM／派生会话撤销，所有API metrics_collect_failed均0，锁与原v3稿SHA保持。compileall、pip check、diff check通过；ruff／mypy缺失未运行。本节未改原默认review实现，原默认完整窗口不重复跑作新证据；当前所有七窗口确实调用同一原实现，现有分段152绿。所有自有执行句柄已终态，提交前另查自有进程。
 
 映射：v4 D／H05–H07、F／§14.3→§611→原受限review矩阵扩展／scope覆盖测试、质量门／本记录→五窗口覆盖红5＋3绿→152消费者绿→两套本次原锁全七窗口7绿0skip→同时受限四存储下的原代码审查七个恢复窗口已验；流式断连／取消／follow-up在此组合、跨主机、真实供应商问题质量／embedding、自然失租首因、生产全局排空及完整其它v4出口仍未完成。仅四相关文件提交`【test】补齐受限代码审查七窗口恢复矩阵`，实际ID见Git／后续，不含原v3／私有证据，不push／PR。整体goal保持active，下一步继续原流式／取消／后续输入同一受限身份验收，未将本矩阵作为全系统完成；整体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
+
+## 612. v4 D／H08–H10、F／§14.3：受限身份下的原流式、取消与后续输入（2026-11-20，未提交）
+
+§611已提交2af27a34384c84d2ccd2542ed0b0938d522f442e，原v3草稿／私有证据保留、暂存空。继续读原code_review_stream_cli四场景完整SSE协议、真实provider socket EOF取消、completed／invoking账本、queued／interrupting follow-up新Turn／原Task和ledger保持与两次重放，及原独立review／维护准备／scoped权限。原code_review_recovery_followup_cli的“已排队旧finalizer被新Turn取代”是另一个未验组合，不拿本四场景代替。
+
+依据位置→问题→采用方式：§610–611原受限review runtime装配、原stream测试四control→此前该非空流式／取消链仍无四存储受限独立制品证明→原stream helper仅加runtime_factory／object_bucket／worker_stream／stream_observer_url可选参数，默认原值保持。新test_restricted_code_review_stream_cli复用同一原完整函数、唯一PG／MySQL上下文、Redis42＋observer11与S3 framework-models短期scope；业务进程独立consumer，测试XINFO STREAM仅显式维护观察URL，原所有SSE／取消／超时／调用次数断言保持，无生产调度／权限扩张。首次维护profile关闭新准入，新fixture在本次自有UUID环境明确开启供测试实际message准入，非生产路由。
+
+TDD：f612-contract-red实际 **1 failed／8 passed／17.40秒**，原stream helper缺runtime_factory，旧review矩阵／接缝八绿。最小可选接缝后六文件f612-consumers实际 **153 passed／32.69秒，0skip／failure／error／warning**，compileall通过；三测试SHA冻结f612-source-sha256.json。分段绿不冒充四场景完整验收。
+
+全新f612-stream已开始原`python -u -m pytest tests/test_restricted_code_review_stream_cli.py -q -rs --tb=short --basetemp=.codex-logs/f612-stream -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f612-stream.xml`，五live门／Redis DB2／loopback RustFS／bigdata-major／原wheelhouse，RUN_OFFLINE_RELEASE_INSTALL=1。两套本次原锁安装、精确2af27a343制品，complete／interrupt／queued_followup／interrupting_followup四场景各自UUID资源串行执行。取消必须保留invoking物理调用、真实连接EOF、未释放suffix、重投无调用；follow-up原current user一次、新绑定／Turn、旧行／账本不变。仅合成provider固定本地项目，非真实供应商质量／SLA。最终结果待终态。
+
+完整f612-stream实际 **4 passed／1588.62秒（26分28秒），0skip／failure／error／deselect／warning**。两套本次原锁独立环境安装／pip check均通过、安装stderr空，精确2af27a34384c84d2ccd2542ed0b0938d522f442e制品；四场景各自UUID资源／账号串行完成。独立业务ENTRY进程2／3／5／6共16份，均核consumer prefix／精确source／117 distributions、PG40／MySQL5预初始化、Redis42运行／11观察且checkpoint setup关闭。所有PG物理结构／MySQL精确一次模型计数与其它表完整原件比较通过，未扩大权限。
+
+complete实际前缀在provider suffix未释放／图未完成时经真实SDK→原持久Session SSE到客户端，账本当时completed／invoking，重连Last-Event-ID准确只补后续delta；interrupt和interrupting_followup都实际关闭provider socket并观察EOF、suffix未释放，保留原completed／invoking账本，原session／owner interrupted且不可resume、无旧turn.completed／后缀assistant，原重复投递无新增模型调用。queued_followup／interrupting_followup均在旧调用进行时202受理新Task，后续由原队列／CLI执行不同binding／Turn，当前user在实际请求和native snapshot一次、旧Task完整行及ledger不变，新两completed调用／两次重放均通过。
+
+四场景分别重读8／5／16／13共42个唯一对象的原bytes／SHA，精确自有对象收尾、四S3桶／IAM／派生会话和双Redis账号撤销／新认证拒绝／原admin ACL保持。取消保留未决调用不表示远端效果可重发，loopback EOF不代表真实供应商可确认取消。未宣称provider_prefix延迟观测是性能SLA。原stream默认四场景加scope契约f612-default当前正在执行，尚待终态，不以本独立四绿替代默认消费者。
+
+原默认f612-default实际 **13 passed／725.89秒（12分05秒），0skip／failure／error／deselect／warning**，原stream完整四control＋9项review scope契约均执行。默认参数仍原isolated_runtime／随机桶和stream，Agent现有环境／current source snapshot／真实PG／Redis等，不能混称新独立双环境。所有原SSE／socket EOF／follow-up原件／重放断言不变，完整命令和双流保存f612-default-command.json／.log／.xml。
+
+私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f612-readback.py')"`实际exit0，核4份红绿JUnit／三最终源码SHA、精确制品／16份独立来源／42对象原件、流式prefix／delta／cancel invoking原件与follow-up当前input一次、四组PG／MySQL账号当前不存在、双Redis撤权／新认证拒绝／原admin ACL保持、四S3桶／IAM／派生会话撤销，所有API metrics_collect_failed均0；锁与原v3稿SHA保持。compileall／pip check／diff check通过；ruff／mypy仍缺失未运行。低内存最低约0.4GiB仍原参数／同服务，未自行关闭应用、未启停服务或SLOWLOG RESET；所有执行句柄已终态，提交前核自有进程。
+
+映射：v4 D／H08–H10、F／§14.3→§612→原stream可选资源接缝、新独立受限四control与scope contract、质量门／本记录→缺接缝1红＋8绿→153分段绿→两套本次原锁独立完整四场景4绿0skip＋原默认13绿0skip→当前受限四存储下原代码审查SSE／取消／并发后续输入完整通过；另一个recovery_followup“已排队旧finalizer遇新Turn”组合、跨主机／全部协议、真实供应商质量／embedding／SLA、自然失租首因／生产全局排空及全部其余v4出口仍未完成。仅五相关文件提交`【test】验证受限代码审查流式取消与后续输入`，实际ID以Git／交付为准，不含原v3／私有原件，不push／PR。完整goal active，后续沿原recovery follow-up与其它模式契约继续，不把本四control当全系统完成；整体仍粗估 **4–8周有效开发与验收**，环境／授权等待另计。
