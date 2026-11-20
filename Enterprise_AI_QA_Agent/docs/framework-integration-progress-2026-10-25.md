@@ -25636,3 +25636,28 @@ git diff --check
 ```
 
 证据：正式通过结果中至少包含 approved plan、run-result、evidence manifest 的 RustFS URI；每个 URI 均由真实隔离 ArtifactStorageService 读回非空字节。该步证明本地 E2→RustFS 资产写入／读回，不等于备份恢复、跨进程强杀、真实对象存储供应商、浏览器或 E4。变更仅为 `Agent_Server/tests/test_smoke_execution_worker_cli.py`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E/F、§9.2、§13.2 → §635 → smoke 资产 URI／对象读回与跨层回归 → 首次路径断言红→1绿、43跨层绿、静态检查通过 → RustFS 资产出口已取得本地 E2 证据；备份恢复／强杀恢复／真实供应商与 E3/E4 仍待 → commit `5efc655bd`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 636. v4 E／F、§9.2、§11、§13.2：Smoke API 重建后的运行与资产读回（2026-11-21）
+
+承接§635。把通过窗口继续推进到服务重建边界：完成真实 API／outbox／独立 Worker 后，停止原 API 进程、用相同隔离 PostgreSQL／Redis／RustFS 配置启动新 API 进程，再读回同一 Run 和同一组 RustFS 对象。
+
+实际验证：
+
+```powershell
+# Agent_Server
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+E:\MiniConda3\envs\Agent\python.exe -m pytest 'tests/test_smoke_execution_worker_cli.py::test_smoke_case_runs_through_production_api_outbox_and_worker[pass]' -q -rs --tb=short --basetemp=.codex-logs/f645-smoke-restart
+# 1 passed／35.13 秒／无 skip、failure、error、warning
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_execution_worker_cli.py tests/test_case_execution_adapter.py tests/test_smoke_case_execution_system.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_mode_skills.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/f646-smoke-restart-consumers
+# 43 passed／68.38 秒／无 skip、failure、error、warning、deselect
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src tests
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 通过；pip check: No broken requirements found；diff-check 通过
+```
+
+证据：原 API 进程停止后，新 API 进程启动成功；同一 run 仍为 `completed/passed`；读回的 RustFS URI 集合与重建前完全相等，并逐 URI 重新读取非空内容。该步是本地服务重建与资产连续性的 E2 证据，不等于备份恢复、跨主机、强杀中途恢复、真实对象存储供应商或 E4。变更仅为 `Agent_Server/tests/test_smoke_execution_worker_cli.py`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E/F、§9.2、§11、§13.2 → §636 → API 重建、Run 读回、RustFS 资产再读回 → 1绿、43跨层绿、静态检查通过 → 服务重建连续性已验证；备份恢复／中途强杀／真实目标与 E3/E4 仍待 → commit `d3cc3dfe5`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。

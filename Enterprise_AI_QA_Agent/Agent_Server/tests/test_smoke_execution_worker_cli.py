@@ -198,6 +198,26 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
                         stored = await objects.read_object_uri(uri)
                         assert stored["content"], uri
                     assert requests == ["/health"]
+                    await processes.stop(api)
+                    api = processes.start(
+                        "smoke-production-api-restarted",
+                        "-m",
+                        "uvicorn",
+                        "src.main:app",
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        str(api_port),
+                    )
+                    await wait_api(client, api)
+                    restarted = await get(f"/runs/{run_id}")
+                    assert restarted["run"]["status"] == "completed"
+                    assert restarted["results"][0]["status"] == "passed"
+                    restarted_uris = sorted(set(_rustfs_uris(restarted["results"][0]["actual"])))
+                    assert set(restarted_uris) == set(uris)
+                    for uri in restarted_uris:
+                        stored = await objects.read_object_uri(uri)
+                        assert stored["content"], uri
                     return
 
                 assert original_result["status"] in {"failed", "error", "blocked"}, detail
