@@ -25434,3 +25434,21 @@ f627-source-scope-consumers实际 **38 passed／102.41秒，0skip／failure／er
 最终四Python与f627-source-sha256.json相等，原formal整份AST与HEAD一致／140 assert，wrapper旧72条assert AST均保留，compileall／pip check／diff check通过，原锁和v3稿SHA保持；ruff／mypy未安装未运行。真实全链本步只有源受限database_restore一个窗口，源受限completed／Redis／一致manifest仍待后续完整验证，不能用本次maintenance四窗口替代；真实供应商质量／embedding、跨主机、生产停写／strict retention全出口、其它模式及排空仍未完成。首次覆盖红、38分段绿、源受限完整1绿、默认源完整18绿分别保留，未修改产品、预算、权限或复制恢复分支。
 
 映射：v4 F§14.3／H12→§627→原restore wrapper显式源身份接缝、复用prepared／restricted源生命周期及原全部oracle、新源／目标完整driver、contract／质量门／本记录→源选择1红＋13绿→38消费者绿；新双原锁源受限PG完整1绿0skip／独立读回exit0；另一新双原锁默认源四窗口及最终contract18绿0skip／独立读回exit0→源与目标各用不同受限四存储身份的正式PG审批续跑已验，默认四窗口兼容通过。仅五相关文件提交`【test】接通源与目标均受限的正式PG恢复链`，实际ID见Git／后续，不含v3／私有证据、不push／PR。goal保持active，下一步扩源受限其余恢复窗口并按实际依赖推进完整v4，整体仍粗估 **4–8周有效开发与验收**，真实端点／外部条件等待另计。
+
+## 628. v4 F§14.3／H12：源与目标均受限的正式四恢复窗口矩阵（2026-11-21，执行中）
+
+§627实际提交b8a6963e7b35adc65440ec74b0d95e08a6d36c3d，上一goal轮有源码／真实TDD／源受限完整PG组合和默认源四窗口回归／commit进展；本节Git仍仅原v3稿与私有证据，暂存空，原自有句柄已终态。先读原driver／contract／wrapper、§627质量门与原manifest消费，继续扩源受限completed／Redis／一致manifest，未重新实现执行或恢复。
+
+参考位置→问题→采用方式：原同一源受限PG driver与restore wrapper四窗口矩阵→源受限只实际覆盖PG待审批→参数化同一driver完整四窗口，复用所有source_identity=restricted的prepared／维护恢复／目标受限生命周期与全部原件oracle；按原窗口核completed源七／目标四业务ENTRY、其它源五／目标六、manifest单列一个维护CLI。新contract从原wrapper的boundary参数逐项比较driver覆盖集合，f628-source-matrix-red实际 **1 failed／14 passed／12.67秒，0skip／error／warning**，准确原driver无参数矩阵；最小改动只增加该矩阵、MySQL工具fixture消费、按边界的原入口计数与证据字段，其余旧身份／撤权断言保持，生产／formal／wrapper源码不变。随后目标与消费者及新双原锁完整四窗口必跑，不能用§627单窗口或默认源四窗口绿色代替。
+
+f628-source-matrix-consumers实际 **39 passed／103.38秒，0skip／failure／error／warning**，包含新覆盖、原scope／prepared受限登录异常退出、manifest protocol／MySQL冷表与真实Redis ACL完整消费者。formal与原restore wrapper整份AST均与HEAD相同；compileall通过，四最终Python摘要冻结f628-source-sha256.json。新f628-source-target-matrix启动完整driver四窗口，两套本次原锁新安装／原wheelhouse、五live门＋MySQL backup门／DB2／既有bigdata-major原客户端与RustFS，精确b8a6963e7b35adc65440ec74b0d95e08a6d36c3d产品；原900秒STS、20秒lease／2秒heartbeat、900秒预算及readiness不变。四窗口每项原三empty及原全部正式／恢复链必跑，最终结果与独立读回待终态，旧§627单窗口不替代本次矩阵。
+
+完整f628-source-target-matrix终态实际 **4 passed／1985.19秒（33分05秒），0skip／failure／error／deselect／warning**。原命令`python -u -m pytest tests/test_source_and_target_restricted_formal_restore_cli.py -q -rs --tb=short --basetemp=.codex-logs/f628-source-target-matrix -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f628-source-target-matrix.xml`；两套本次新原锁安装／pip check通过、安装stderr空，精确b8a6963e7产品archive SHA256=c9410b27500f542aa573e981c2fab97324b01f57585bc5191688d921be8d8e02、3542592字节，所有正式ENTRY独立consumer／117依赖。四窗口各先原三empty，源受限5／7／5／5业务入口、目标受限6／4／6／6，manifest另1维护恢复CLI，共44受限正式业务＋1维护ENTRY；维护CLI不计为源受限。
+
+四窗口PG原始与恢复均88表严格相等（prepared已含metrics），原source物理结构／migration不变、MySQL精确单次model upsert和其它原件保持；源与目标PG／MySQL和Redis运行／observer身份各不同。completed原正式结果／ACK后恢复16原对象，四目标受限入口零模型请求、目标全表摘要不变；Redis原15键恢复created3／absent12／expired0，原native bytes／absolute expiry／PEL身份保持；manifest原schema2／closure5、五MySQL表／13原对象／历史附件同路径HTTP200恢复后，目标继续原DELETE审批。四样本原140断言与wrapper全部oracle通过，每项5模型请求／4completed账本／三HTTP效果、16最终模型对象、唯一passed结果和原Task／Session保持，终态重投零新增。
+
+`python -X utf8 .codex-logs/f628-readback.py`实际 **exit0**：四JUnit／精确制品、四组source_identity=restricted、每组三prepared outcomes、45正式／维护ENTRY实际用户名与依赖、64模型对象bytes／SHA；四组源原PG／MySQL物理原件、准确model_table的单次upsert、恢复目标原件和Result ID相符；completed对象ZIP原URI／Task／结果保持、Redis两窗口native归档及绝对过期／PEL原oracle、manifest全部归档／closure／五阶段回执／原附件bytes逐项复核。manifest CLI实际使用源maintenance PG／MySQL身份，源五业务仍受限；四源／目标PG库、双PG／MySQL账号、四Redis身份当前撤销／新认证拒绝／原admin ACL保持，各自四桶／IAM／派生session撤销，双安装prefix删除。非completed的target_unchanged_on_terminal_replay=false仍为审批续跑允许写结果的范围标记，非验收失败。
+
+最终四Python冻结摘要保持，formal与restore wrapper整份AST和HEAD相同，compileall／pip check／diff check通过，原锁与v3稿SHA保持；ruff／mypy未安装未运行。本步未重跑未修改的默认maintenance源四窗口，不把§627旧18绿报成本次结果。只声明本机真实存储／独立安装与进程／官方框架和原API Runner、本地合成模型及业务HTTP的原四窗口，不扩大为真实供应商质量／跨主机／部署全局停写／strict retention或所有模式已验；其余完整v4出口及§616–617真实配置质量失败、冷启动／自然失租现场与生产排空继续保留。
+
+映射：v4 F§14.3／H12→§628→同一源／目标受限driver扩四窗口、逐项覆盖contract、quality gate／本记录→缺矩阵1红＋14绿→39消费者绿，新双原锁完整四窗口4绿0skip／独立读回exit0→源和目标均受限的PG待审批／完成态／Redis／一致manifest四恢复组合已验，原正式和恢复实现未改。仅四相关文件提交`【test】补齐源与目标受限的正式恢复矩阵`，实际ID见Git／后续，不含v3或私有证据、不push／PR。goal保持active；后续转向尚缺的模式和部署恢复／排空出口，整体仍粗估 **4–8周有效开发与验收**，真实端点契约／外部环境等待另计，不将恢复矩阵完成当全系统完成。

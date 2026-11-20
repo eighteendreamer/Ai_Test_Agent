@@ -53,3 +53,16 @@ async def test_restricted_source_selection_reuses_original_restore_release_and_o
     with pytest.raises(OriginalReached):
         await restored.test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers(
             tmp_path, installed, (), None, "database_restore", source_identity="restricted")
+
+
+def test_restricted_source_restore_covers_every_original_restore_boundary():
+    from tests import test_source_and_target_restricted_formal_restore_cli as both
+
+    def boundaries(function):
+        marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
+        return {value for mark in marks for value in mark.args[1]}
+
+    expected = boundaries(
+        restored.test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers)
+    actual = boundaries(both.test_original_pending_pg_restore_runs_source_and_target_with_restricted_store_identities)
+    assert expected == actual
