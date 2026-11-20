@@ -1246,25 +1246,7 @@ async def _exercise_runner_service(root: Path):
     queued = await service.enqueue_dispatch_plan(dispatch_plan)
     assert len(queued) == 1
     task_id = queued[0].task_id
-    replayed = await service.enqueue_dispatch_plan(
-        CompatibilityDispatchPlan(
-            dispatch_id=dispatch_plan.dispatch_id,
-            plan_id=dispatch_plan.plan_id,
-            tasks=[
-                CompatibilityRunnerTask(
-                    environment_id="env_chrome",
-                    case_ids=["case_login"],
-                    runner_selector=RunnerSelector(
-                        provider="local_browser",
-                        capabilities=["local_browser", "playwright", "chrome"],
-                        os="Windows",
-                        browser="chrome",
-                    ),
-                    mode_calls=[],
-                )
-            ],
-        )
-    )
+    replayed = await service.enqueue_dispatch_plan(dispatch_plan.model_copy(deep=True))
     assert [task.task_id for task in replayed] == [task_id]
     assert len(await service.list_tasks(dispatch_id=dispatch_plan.dispatch_id)) == 1
 

@@ -26006,3 +26006,34 @@ git diff --check
 范围是同进程官方框架/SDK＋真实本机PG/MySQL/Redis/受限RustFS、本地合成模型和JSON Runner队列；没有在线Runner领取/浏览器/真实目标请求、独立Worker强杀/双安装/跨主机/真实供应商。异步报告→原ToolJob/正式RunItem的身份关联、冻结矩阵完整结果与独立断言/差异裁决、未知效果对账、交互持久批准及E3/E4仍待，不能把本节正式blocked当作最终领域测试执行通过。无生产src/依赖/路由变更，v3草稿与私有证据不纳入提交。
 
 映射：v4 E／§12.1–§12.2、§13.3 → §647 → 新四协议正式受控审批矩阵／原source helper返回值／质量门 → Chat1绿→完整12窗口绿→当前消费66绿／独立原件和撤权核验／语法依赖diff通过 → 固定入队边界实际穿过原生审批与正式无断言blocked结算、ACK幂等已验；最终异步矩阵裁决/在线Runner及其它完整v4出口继续未完成 → 随本节提交 `【test】验证兼容性固定矩阵的原生审批边界`，最终ID以Git/交付为准，不push/PR。goal继续active，整体仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 648. v4 E／C、§1.3／§12.1–§12.2：原兼容队列的派发身份与只读重放（2026-11-21）
+
+§647 实际提交 `0fe838c28`。继续正式异步结果消费前，读原 `enqueue_dispatch_plan`、dispatcher、报告回执及已知模式结果恢复：旧实现只要 dispatch_id 已存在便返回原任务，完全不比较新输入；跨 dispatch 的 task_id 冲突直接复用，批内重复还可形成部分派发。原生命周期测试以新随机 task_id、删空 mode_calls 的不同定义当合法重放，掩盖了边界缺口。入参及返回对象还共享内存引用，调用者可改变已提交任务而磁盘不变。这是原队列缺少身份定义核对与对象边界，不需新队列或恢复调度层。
+
+依据→采用：本服务 identified poll／报告回执的同身份同内容、`runner_mode_definition` 的唯一 JSON 定义与 SHA、原保存失败回滚→在原服务锁内先校验整批，再沿原唯一 `_save_state` 写入。重复 task_id、跨派发碰撞、同 dispatch 不同任务集合／plan ID/version／environment／case IDs／selector／mode calls 及所提供过滤后 metadata 均拒绝；原 dispatcher 的 product／product_access_manifest／environment／cases 即使省略亦比较。输入侧通过 native model JSON serializer 后用原规范化 SHA，保留 True/1、7.0/7 的 JSON 类型差别。真实 plan_version 后写，防 task metadata 覆盖。初次与重复返回和入参深拷贝；合法重放仅返回原状态不保存、不重置结果或领取，允许 Runner 后加 executor 等观察不在原输入中重现。日志分别记录 conflict／reused／queued，冲突正文固定、不输出 metadata。
+
+TDD 原件均保留在私有 `.codex-logs`：`f648-dispatch-identity-red` 初始17项 **14 failed／3 passed／5.23秒**，准确复现未拒不同定义／跨派发／重复ID和别名污染。首次实现 `f648-dispatch-identity-green` **5 failed／43 passed／6.09秒**，失败来自输入 Pydantic selector/mode call 对象与已保存字典直接比较、误拒合法重放；修为同一 JSON 投影，未放宽断言。增加类型漂移的 `f648-dispatch-identity-target` **50 passed／4.99秒**；随后补省略product和task metadata伪造version两项，以最终21项重新完整运行。
+
+```powershell
+# Agent_Server；原run_f574保存真实命令／双流log／JUnit，五live门和既有本机服务。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f648-dispatch-identity-final `
+  tests/test_compatibility_dispatch_identity.py tests/test_compatibility_frozen_plan.py `
+  tests/test_compatibility_controlled_case.py tests/test_compatibility_mode_skills.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_smoke_frozen_plan.py
+# 409 passed／272.66秒；无failure/error/skip/deselect，1条既有Starlette deprecation warning。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/compatibility/runner_service.py tests/test_compatibility_dispatch_identity.py tests/test_compatibility_runner_service.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／diff通过；No broken requirements found；ruff/mypy未安装，未运行。
+```
+
+独立 `.codex-logs/f648-readback.json` 核JUnit409节点、21身份专项和12四协议审批窗口，0failure/error/skip，并记录当前三源码SHA。排除current别名后20份scoped-bucket-cleanup原件全部撤权／删桶、未持久凭据、multipart兜底0。专项使用实际临时JSON与重建服务；completed分支实际register/poll/report，recovery_required实际服务重建得到。扩展组有同进程官方SDK/图及真实本机PG/MySQL/Redis/受限RustFS，模型合成、Runner为JSON/SQLite或ASGI受控效果，不是在线Runner或真实供应商。
+
+本步没有不可变的任意历史metadata档案：比较以任务保留的定义及上述来源项为准，Runner report可写metadata与正式固定来源仍需进一步查证；无异步报告→原ToolJob／正式RunItem消费、完整冻结矩阵覆盖／独立断言／差异裁决、未知效果自动对账或跨进程JSON writer保证。未改schema／依赖／生产路由，原v3草稿／私有证据不提交。原messages P0排序在§645当前复验通过，历史自然短租约失效首因仍未确定，不能扩称P0所有问题已关闭。
+
+映射：v4 E／C、§1.3／§12.1–§12.2→§648→原RunnerService身份预检与拷贝边界、21新测试／修正旧重放样本／持久化文档／质量门→真实红14/3、误拒5/43及根因修正、目标50绿、最终13文件409绿／原件清理／语法依赖diff通过→已验单实例派发身份边界，正式异步结果及其它完整v4出口仍待→本节相关文件提交 `【fix】校验兼容性派发身份与原定义`，ID见Git／交付，无push/PR。整体goal保持active，仍估 **4–8周有效开发与验收**，外部环境等待另计。

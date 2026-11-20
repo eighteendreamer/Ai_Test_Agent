@@ -10,6 +10,10 @@
 
 该实现仍是单服务实例的 JSON 存储：没有新增跨进程锁、数据库事务或掉电持久化保证。内存保留一份已提交 JSON 值用于撤销失败保存，历史保留/大目录容量和多个进程共享同一路径仍需单独治理。
 
+派发入队在原服务锁内先核对整批身份，再插入或保存。批内 task_id 重复、跨 dispatch 复用已有 task_id，以及同 dispatch 改变任务集合、plan_id/version、environment_id、case_ids、Runner selector、mode_calls 或所提供的业务 metadata，均抛出固定 ValueError，留下 `compatibility_dispatch_identity_conflict` 和 reason_code；冲突不写文件或插入批次前缀。原 dispatcher 的 product、product_access_manifest、environment、cases 即使在重放中省略也必须一致。JSON 规范化比较保留布尔、整数和浮点的区别，plan_version 取派发本身，不接受 task metadata 覆盖。
+
+相同原定义可在 queued、completed、recovery_required 状态下只读返回原任务，不重置结果、领取或时间，不保存 JSON；输入和初次／重放返回值均为深拷贝。Runner 新增的 executor 等观察 metadata 不要求重放重新提供。这里比较的是现有任务中保留的定义与上述 metadata，并未新增不可变的任意历史 metadata 档案；报告可写 metadata 与正式冻结来源的边界仍需另外验收。同身份重放不是外部副作用对账、重试或正式用例通过证明，原单实例 JSON 限制保持。
+
 心跳过期、Runner 记录缺失和服务启动恢复发现未完成的 `assigned` 任务时，直接进入 `recovery_required`，原因是 `assignment_outcome_unknown`。任务已派发就可能到达外部执行器，缺少模式调用开始标记不证明未执行。服务器不再因预算尚有余额自动重新入队，也不把中断改成工具成功或失败。
 
 自动待核查保留原 Runner、assignment、任务定义、结果、工件、错误、模式调用执行元数据、已有 `retry_history` 和次数，不归档、不清空、不生成新 assignment。记录 `recovery_source=restart/heartbeat` 与核查时间；缺失 Runner 归入 heartbeat 回收路径。原领取只用于证据关联，不是继续写入或执行许可：权威报告、上传、模式调用开始/完成均拒绝，上传的外部存储 await 后也重新核查。符合原领取引用的迟到报告只可追加独立的非权威观察，仍返回拒绝，规则见下文。其他排队任务仍可领取，重复读取/服务重建不反复改写待核查记录。报告与前端明确提示核查原 Runner 日志、目标状态及副作用，只有显式包含 `recovery_required` 的人工 requeue 才沿原入口归档并重排队；默认仅重跑失败任务不会包含它。该入口不自动查询目标，不证明已经对账或停止外部执行。

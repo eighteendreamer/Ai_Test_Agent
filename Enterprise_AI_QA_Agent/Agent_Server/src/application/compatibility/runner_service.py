@@ -235,18 +235,53 @@ class CompatibilityRunnerService:
             return sorted(matches, key=lambda item: (len(item.active_task_ids), item.runner_id))
 
     async def enqueue_dispatch_plan(self, dispatch_plan: CompatibilityDispatchPlan) -> list[CompatibilityQueuedTask]:
+        dispatch_plan = dispatch_plan.model_copy(deep=True)
         now = _utc_now()
         queued: list[CompatibilityQueuedTask] = []
         async with self._lock:
+            def conflict(reason, task_id=None):
+                logger.warning("compatibility_dispatch_identity_conflict", extra={
+                    "dispatch_id": dispatch_plan.dispatch_id, "task_id": task_id, "reason_code": reason,
+                })
+                raise ValueError("Compatibility dispatch identity conflicts with its original definition.")
+
+            # As with identified polls and report receipts, a repeated identity
+            # can reuse only its original definition. Preflight the WHOLE batch
+            # before inserting any task, including cross-dispatch collisions.
+            incoming = {task.task_id: task for task in dispatch_plan.tasks}
+            if len(incoming) != len(dispatch_plan.tasks):
+                conflict("duplicate_task_id")
             existing_dispatch_tasks = [
                 task for task in self._tasks.values() if task.dispatch_id == dispatch_plan.dispatch_id
             ]
             if existing_dispatch_tasks:
-                return sorted(existing_dispatch_tasks, key=lambda item: (item.created_at, item.task_id))
+                if set(incoming) != {task.task_id for task in existing_dispatch_tasks}:
+                    conflict("task_set_changed")
+                for original in existing_dispatch_tasks:
+                    task = incoming[original.task_id]
+                    metadata = {**runner_report_metadata(task.metadata), "plan_version": dispatch_plan.plan_version}
+                    definition = task.model_dump(mode="json", include={"case_ids", "runner_selector", "mode_calls"})
+                    # Native dispatcher inputs must also match when omitted
+                    # by a replay. Additional report metadata (e.g. executor)
+                    # is mutable observation, not a new dispatch definition.
+                    metadata_keys = set(metadata) | (set(original.metadata) & {
+                        "product", "product_access_manifest", "environment", "cases",
+                    })
+                    original_metadata = {key: original.metadata[key] for key in metadata_keys if key in original.metadata}
+                    if (original.plan_id != dispatch_plan.plan_id or original.environment_id != task.environment_id
+                            or runner_mode_definition_sha256(runner_mode_definition(original))
+                                != runner_mode_definition_sha256(definition)
+                            or runner_mode_definition_sha256(original_metadata)
+                                != runner_mode_definition_sha256(metadata)):
+                        conflict("task_definition_changed", task.task_id)
+                logger.info("compatibility_dispatch_reused", extra={
+                    "dispatch_id": dispatch_plan.dispatch_id, "task_count": len(existing_dispatch_tasks),
+                })
+                return deepcopy(sorted(existing_dispatch_tasks, key=lambda item: (item.created_at, item.task_id)))
             for task in dispatch_plan.tasks:
                 if task.task_id in self._tasks:
-                    queued.append(self._tasks[task.task_id])
-                    continue
+                    conflict("task_owned_by_another_dispatch", task.task_id)
+            for task in dispatch_plan.tasks:
                 queued_task = CompatibilityQueuedTask(
                     task_id=task.task_id,
                     dispatch_id=dispatch_plan.dispatch_id,
@@ -259,8 +294,8 @@ class CompatibilityRunnerService:
                     created_at=now,
                     updated_at=now,
                     metadata={
-                        "plan_version": dispatch_plan.plan_version,
                         **runner_report_metadata(task.metadata),
+                        "plan_version": dispatch_plan.plan_version,
                         "automatic_retry_count": 0,
                         "automatic_retry_limit": None,
                         "recovery_reason": None,
@@ -275,7 +310,10 @@ class CompatibilityRunnerService:
                 queued.append(queued_task)
             if queued:
                 self._save_state()
-        return queued
+                logger.info("compatibility_dispatch_queued", extra={
+                    "dispatch_id": dispatch_plan.dispatch_id, "task_count": len(queued),
+                })
+        return deepcopy(queued)
 
     async def poll_tasks(self, runner_id: str, limit: int = 1, *, request_id: str | None = None,
                          sequence: int | None = None, epoch: str | None = None) -> CompatibilityRunnerPollResponse:
