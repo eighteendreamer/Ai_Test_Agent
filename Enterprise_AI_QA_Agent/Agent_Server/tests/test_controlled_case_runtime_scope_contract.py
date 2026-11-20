@@ -41,7 +41,7 @@ def test_restricted_formal_case_includes_stop_before_settlement_admission():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["database_restore", "completed_database_restore"])
+@pytest.mark.parametrize("boundary", ["database_restore", "completed_database_restore", "redis_database_restore"])
 async def test_formal_restore_accepts_runtime_scope_after_original_backup(tmp_path, boundary):
     class RuntimeReached(Exception):
         pass
@@ -64,3 +64,9 @@ def test_restricted_formal_pg_restore_includes_original_completed_result_boundar
     function = restored.test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers
     marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
     assert any("completed_database_restore" in mark.args[1] for mark in marks)
+
+
+def test_restricted_formal_restore_includes_original_redis_delivery_and_expiry_boundary():
+    function = restored.test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers
+    marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
+    assert any("redis_database_restore" in mark.args[1] for mark in marks)

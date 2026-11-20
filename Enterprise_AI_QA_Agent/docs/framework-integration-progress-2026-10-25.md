@@ -25336,3 +25336,37 @@ f623-independent-restore-matrix现启动完整wrapper的database_restore与compl
 最终compileall、pip check、diff check均通过，两个冻结测试摘要保持，formal helper完整AST与HEAD相同且原140断言保留；原锁和v3草稿SHA保持。ruff／mypy未安装未运行。实际服务曾低至约0.39GiB可用内存，本次仍按原参数终态通过，不能据此宣布所有自然失租现场已修复。没有运行其它正式恢复矩阵／源受限恢复、真实供应商或embedding／跨主机／所有模式及生产全局排空；§616–617真实配置两case失败与停止付费事实保持，不拿本地合成模型绿覆盖。
 
 映射：v4 A1／F§14.3／H12→§623→原受限PG恢复wrapper新增completed矩阵／完整目标摘要和原件oracle、scope契约、质量门／本记录→缺覆盖1红＋7绿→最终32消费者绿；默认completed1绿／独立读回exit0；本次双原锁安装两窗口2绿0skip／完整独立读回exit0→待审批和完成态PG恢复消费者均在最终源码受限身份／独立安装及进程通过，completed原16模型对象真实恢复与终态不执行已验。只提交本轮四相关文件`【test】验证完成态恢复后的受限终态消费者`，实际ID见Git／后续，不含原v3草稿或私有证据、不push／PR。goal保持active，后续继续原Redis／MySQL等恢复窗口与源受限组合，其它完整v4出口不缩小；整体剩余仍粗估 **4–8周有效开发与验收**，端点／真实外部环境等待另计，非本节子步完成即全系统完成。
+
+## 624. v4 F§14.3／H12：正式PG与Redis原键恢复后的受限审批消费者（2026-11-20，执行中）
+
+§623实际提交5e2259c6f0a28f11eccc43ced11d67c1bb5d3957，上一goal轮有真实TDD／默认与双独立完整验收／commit进展；当前仍原v3稿与私有证据，暂存空，所有前节自有句柄终态。按原v4§14.3／H12继续既有redis_database_restore窗口，未重新设计恢复器。读原formal待审批restore分支、framework_redis_backup的CAPTURE／RESTORE_ONE、真实redis backup测试、scope契约和wrapper／质量门；另读本地Agent轨迹04.5幂等恢复与评测工程化版本化原文。一次只读质量门路径误用项目根而不存在，核实际Agent_Server/docs路径后读到原文，无源码影响。
+
+参考位置→问题→采用方式：原formal redis_database_restore与原framework_redis_backup→缺独立受限正式消费者组合→同一wrapper仅扩矩阵、保留pending／completed原断言，Redis新增归档大小／SHA、manifest完整key／absolute expiry／原dump SHA及native bytes、created／absent／expired与原Run PEL身份；原helper仍真实比较delete后缺失、RESTORE后DUMP／PEXPIRETIME、group／PEL／time_since_delivered，恢复完成才进入受限身份。原PG40／MySQL5、Redis42＋observer11、四桶900秒STS和源5维护／恢复6受限入口复用；不授runtime任何备份管理命令，不复制执行／恢复分支，MySQL／模型对象保留原地址。
+
+TDD f624-redis-restore-red实际 **1 failed／8 passed／35.78秒，0skip／error／warning**，准确缺redis_database_restore矩阵声明；补最小矩阵／archive oracle与范围字段后，将运行原scope／protocol、MySQL原件／PG观察／Redis ACL及完整原生Redis备份消费者，再跑默认精确Redis窗口、同一最终源码新双原锁安装三窗口。当前仅红灯／修改，后续完整结果不得提前计通过；原formal helper／生产代码／权限／租约／预算均不改。
+
+f624-redis-restore-consumers实际 **42 passed／67.02秒，0skip／failure／error／warning**，六完整模块包含新增scope、原protocol／MySQL冷表物理原件／PG观察／Redis ACL、原生备份stream group／PEL／二进制／绝对expiry及已过期不复活／占用拒绝等。两个最终测试摘要冻结f624-source-sha256.json，compileall／diff check通过、原formal完整AST与HEAD相同／140 assert保留。新f624-default-redis-restore启动原redis_database_restore精确节点，同五live门／DB2／既有服务、None默认恢复接缝、current-source归档、原租约／心跳／预算与等待不变。默认与后续三窗口独立组合结果均待终态；独立三窗口读回脚本已准备但尚未执行，不提前宣称绿色。
+
+审阅后发现新oracle局部`reference`会遮蔽闭包制品引用，未将该草稿运行于独立完整链；将变量命名为redis_reference，另冻结f624-source-final-sha256.json。最终f624-redis-restore-consumers-final实际 **42 passed／113.61秒，0skip／failure／error／warning**，原正式helper未改时的回归。
+
+首次默认f624-default-redis-restore实际 **1 failed／159.89秒，0skip**，原API在50秒readiness等候内未完成lifespan，stderr仅Started／Waiting／auth warning，HTTP模型／工具均0、原业务表导出空，未进入Redis恢复。finally又读取未赋值initial_task，抛`UnboundLocalError`掩盖首`AssertionError: production API did not finish lifespan; see preserved stderr`。可用内存约0.65GiB，但此证据不能断言启动超时首因；不调整readiness门／租约／预算、不直接重跑不查证。
+
+针对已确定的清理根因，复用原独立运行夹具与真实API／Redis／PG，test_controlled_case_startup_cleanup_cli只在readiness边界注入同一首异常，断言原异常对象、v2键／库与进程清理、零模型。f624-startup-cleanup-red实际 **1 failed／92.66秒，0skip**，同一UnboundLocalError遮蔽，准确证实。最小修复在原helper显式登记可选自有Session事件键，任务身份取得前仍清理已知v2和dead letter，身份取得后仍执行原会话事件不存在断言；其余原140断言不更改。该修复是夹具清理失败可见性，非API启动超时根因修复；目标绿及跨层回归待终态。
+
+最终目标／启动消费者f624-startup-cleanup-green实际 **44 passed／250.15秒，0skip／failure／error／warning**：真实自有API进程／PG库／Redis v2键清理和原异常对象身份、零模型均通过，包含原scope、断开后删自有数据库、release启动与lifespan清理消费者。原formal的140条assert AST逐条精确相等；compileall通过。原§504启动诊断已有faulthandler采样做法，现以首次失败精确归档ce94f2f4…bf003、原正式fixture与原wait_api，启动子进程栈和async等待链只读采样；只观察readiness，不执行恢复／模型／HTTP业务。首次诊断脚本以非pytest方式导入遗漏tests路径而ModuleNotFoundError，未分配服务资源，已按pytest既有可见路径修正，第二次诊断结果待终态。正式测试仍须使用原命令与原50秒门，无额外注入。
+
+栈采样诊断f624-formal-startup-probe实际exit1、29.985秒API子进程提前退出；stderr在18秒采样打印framework_release_archive._safe_name附近时出现Windows fatal exception: access violation。采样显示当时在预检，不能把观察器退出归因首次默认readiness失败；不继续同一faulthandler路线。换§591 verifier分阶段计时方式，f624-formal-startup-timing使用同首败精确归档、原真实main与同50秒wait_api，只在外部诊断进程计时原函数。实际exit0／31.968秒health200：完整制品核验11.671秒（其中原archive校验0.250秒、_probe4.766秒），原lifespan资源初始化3.969秒；退出清理，零模型／业务。首默认超时未稳定复现，原因仍保留未知，不声称修改了生产启动或门限。f624-default-redis-restore-r2现用原命令／原五live门与服务／原50秒readiness重跑正式节点，四最终Python摘要冻结f624-source-cleanup-sha256.json，默认完整与后续独立三窗口仍待终态。
+
+原默认f624-default-redis-restore-r2实际 **1 passed／839.03秒（13分59秒），0skip／failure／error／warning**，原readiness50秒及其它参数不变。`python -X utf8 .codex-logs/f624-default-readback.py`实际exit0：87张PG原表完整恢复严格相等、全部生产者已停、Redis显式15键真实DUMP／RESTORE为created3／absent12／expired0，原absolute expiry／Run PEL身份通过原helper严格比较，归档长度／SHA／全部native bytes读回相符；12既存模型对象保持、最终16对象SHA相等，正式passed、5模型请求／4账本／3HTTP效果和两v2＋run重投零新增。源库不变与自有目标清理通过，四最终Python摘要保持。这一轮通过不删除首次readiness失败或诊断access violation，不宣称所有冷启动首因已修。
+
+新f624-independent-restore-matrix启动同一最终源码完整三个窗口database_restore／completed_database_restore／redis_database_restore，两套本次原锁新独立安装、原f517-cache-wheels／五live门／DB2／bigdata-major原客户端与现有RustFS；产品精确5e2259c6f0a28f11eccc43ced11d67c1bb5d3957。四源码运行期间冻结，原20秒租约／2秒heartbeat／各窗口900秒STS与预算／等待保持。不能沿用§623双窗口历史绿替代最终wrapper回归；三个窗口完整结果与新独立读回待终态。
+
+完整f624-independent-restore-matrix终态实际 **3 passed／3148.03秒（52分28秒），0skip／failure／error／deselect／warning**。命令`python -u -m pytest tests/test_restricted_controlled_case_restore_cli.py -q -rs --tb=short --basetemp=.codex-logs/f624-independent-restore-matrix -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f624-independent-restore-matrix.xml`；本次双新环境pip check通过、安装stderr空，精确5e2259c6f产品archive SHA256=e7df9568ad4886012095acc1a6133edf5f15c01b910382fc6c8ffe7b961c4fde、3542593字节。三个窗口各自87表原始／恢复全摘要相等，原140断言全执行；源维护／恢复受限入口分别5／6、7／4、5／6，共33 ENTRY，实际consumer／117依赖和原PG40／MySQL5、Redis42＋observer11／四桶900秒STS保持。
+
+新Redis窗口真实归档15原键、删除确认缺失再RESTORE，created3／absent12／expired0，原DUMP bytes、absolute expiry、Run PEL原message／consumer／times_delivered严格保持，第三DELETE继续、正式Run completed／Item Result passed；最终5整体模型请求／4completed框架账本／3HTTP效果、16模型对象与safe原文、终态重投零新增。原pending与completed也在同一最终wrapper完整通过，completed恢复16模型对象且四受限入口零模型请求、初始化lazy metrics后的目标88表全摘要不变；没有以旧两窗口绿替代。
+
+`python -X utf8 .codex-logs/f624-readback.py`实际 **exit0**：读三JUnit、精确制品／33入口运行身份、48对象保存bytes／SHA、completed对象ZIP原URI／SHA、Redis ZIP全部键／native bytes／absolute expiry／原PEL身份；三个原PG恢复摘要、源不变与目标最终证据相符、MySQL物理原件／PG结构与migration保持、原正式结果ID及零重投新增相符。三组自有源／目标库与PG／MySQL临时账号当前不存在，双Redis撤权／新认证拒绝／原admin ACL保持，三组各四桶／IAM／派生session撤销，双独立prefix已删除。pending／Redis窗口读回的target_unchanged_on_terminal_replay=false是未要求全表不变的范围标记，因其审批续跑应新增结果，不是失败。
+
+最终四Python与f624-source-cleanup-sha256.json严格相等，原formal的全部140条assert AST逐条保持；compileall／pip check／diff check通过，原锁与v3草稿SHA保持。ruff／mypy未安装未运行。首次默认readiness1红、清理专项1红→44绿、栈采样access violation／无资源分配导入失败、计时诊断及默认最终1绿、最终三窗口3绿分别保留，不包装成一次全绿；清理异常遮蔽已根因修复，首轮50秒启动超时未稳定复现，不能宣称所有冷启动／自然失租现场已修。未运行MySQL一致manifest正式受限组合／源受限恢复、真实供应商与embedding／跨主机／其它模式和生产排空。
+
+映射：v4 F§14.3／H12→§624→同一受限恢复wrapper新增Redis矩阵和归档／PEL oracle、scope与质量门；原formal可选自有事件键清理及真实资源失败回归→覆盖1红＋8绿→42绿／命名修正最终42绿；默认启动1红→清理目标1红→44绿，计时诊断exit0／原默认完整1绿与读回exit0；本次双原锁三窗口3绿0skip／完整读回exit0→PG＋Redis原键恢复后受限正式审批消费者已验，pending／completed在最终源码同时回归。仅六相关文件提交`【test】验证Redis恢复后的受限审批并保留启动异常`，实际ID见Git／后续，不含原v3稿或私有证据、不push／PR。goal保持active，下一步继续原mysql_redis_database_restore的一致manifest正式消费者及其它完整v4出口；整体剩余仍粗估 **4–8周有效开发与验收**，端点契约／真实外部环境等待另计，未将本节当全系统完成。

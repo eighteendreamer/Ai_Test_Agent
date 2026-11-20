@@ -128,6 +128,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
             await v2_queue.connect()
             restore_stack = AsyncExitStack()
             restore_evidence = None
+            session_events = None
 
             async def enter_restored_runtime(selected):
                 if restored_runtime_factory is None:
@@ -253,6 +254,7 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         initial_tasks = [dict(row) for row in cur.fetchall()]
                     assert len(initial_tasks) == 1, initial_tasks
                     initial_task, = initial_tasks
+                    session_events = "qa:session:" + initial_task["runtime_binding"]["session_id"] + ":events"
                     assert initial_task["operation"] == "case_execute" and initial_task["status"] == "queued"
                     assert initial_task["attempt_no"] == 0 and initial_task["runtime_binding"]["runtime_kind"] == "langgraph"
                     assert len(model_calls) == 1 and effects == [], (model_calls, effects)
@@ -761,13 +763,15 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                     await v2_queue.close()
                     cleanup = Redis.from_url(settings.database.redis_url)
                     try:
-                        session_events = "qa:session:" + initial_task["runtime_binding"]["session_id"] + ":events"
-                        await cleanup.delete(
+                        owned_keys = [
                             settings.orchestration.agent_task_v2_stream,
                             settings.orchestration.agent_task_v2_stream + ":dead_letter",
-                            session_events,
-                        )
-                        assert not await cleanup.exists(session_events)
+                        ]
+                        if session_events is not None:
+                            owned_keys.append(session_events)
+                        await cleanup.delete(*owned_keys)
+                        if session_events is not None:
+                            assert not await cleanup.exists(session_events)
                     finally:
                         await cleanup.aclose()
                 finally:

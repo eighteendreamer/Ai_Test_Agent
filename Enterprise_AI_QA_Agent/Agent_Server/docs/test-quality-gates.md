@@ -660,6 +660,16 @@ HTTP 效果与 TestRun ACK 均完成后，完整恢复 PG，并在本轮专属�
 相等，原 Result ID／Task／Session 摘要保持。源七入口仍为维护夹具，MySQL／Redis
 保留原处；此窗口与待审批恢复分别验收，不据此宣称源受限或全介质迁移已完成。
 
+§624 同一 wrapper 扩至原 `redis_database_restore`：第三项待审批时先停全部生产者，
+完整恢复 PG，再仅删除本轮显式 Redis 原键并使用原 DUMP／RESTORE 归档恢复。原 helper
+严格比较原生值、绝对过期时间及原 Run PEL 的 message／consumer／delivery 身份，恢复后
+才进入原受限运行身份。wrapper 另外读回归档长度／SHA、manifest 全键与原记录及每份
+native bytes，不向 runtime ACL 增加 DUMP／RESTORE／PEXPIRETIME／管理能力。源五维护
+入口、恢复六受限入口，MySQL 与模型对象仍保留；不能据此宣称全介质迁移或源受限。
+原启动超时必须保留首异常；只有取得本轮 Session ID 才将其事件键加入清理集合，已知
+v2 流和死信始终清理。`test_controlled_case_startup_cleanup_cli.py` 使用真实资源和 API
+启动进程，仅注入原 readiness 失败验证异常可见与所有自有资源回收。
+
 ## 原有质量门与历史命令
 
 在 `Agent_Server` 目录使用现有环境运行，不自动安装或升级依赖：

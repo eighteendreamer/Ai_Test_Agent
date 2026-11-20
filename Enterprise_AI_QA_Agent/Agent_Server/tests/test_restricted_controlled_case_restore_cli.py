@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
+import zipfile
 
 import pytest
 from redis.exceptions import NoPermissionError
@@ -29,7 +30,7 @@ pytestmark = pytest.mark.skipif(any(os.getenv(name) != "1" for name in (
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["database_restore", "completed_database_restore"])
+@pytest.mark.parametrize("boundary", ["database_restore", "completed_database_restore", "redis_database_restore"])
 async def test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers(
     tmp_path, scoped_installed_releases, postgres_commands, request, boundary,
 ):
@@ -89,6 +90,26 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                 else:
                     assert restored["model_calls_at_restore"] == 4 and restored["existing_tool_effects"] == 2
                     assert len(restored["verified_original_model_objects"]) == 12
+                    if boundary == "redis_database_restore":
+                        archive = tmp_path / "private-formal-redis.zip"
+                        redis_reference = restored["redis_archive"]
+                        assert archive.stat().st_size == redis_reference["size_bytes"]
+                        assert hashlib.sha256(archive.read_bytes()).hexdigest() == redis_reference["archive_sha256"]
+                        with zipfile.ZipFile(archive) as saved:
+                            manifest = json.loads(saved.read("manifest.json"))
+                            assert manifest["schema_version"] == redis_reference["schema_version"] == 1
+                            assert len(manifest["keys"]) == redis_reference["key_count"]
+                            assert {row["key"]: {"sha256": row["sha256"], "expire_at_ms": row["expire_at_ms"]}
+                                for row in manifest["keys"]} == restored["original_redis_keys"]
+                            existing = [row for row in manifest["keys"] if row["sha256"] is not None]
+                            assert restored["redis_restore"] == {"created": len(existing), "expired": 0,
+                                "absent": len(manifest["keys"]) - len(existing)}
+                            for row in existing:
+                                content = saved.read("values/" + row["sha256"])
+                                assert len(content) == row["size_bytes"]
+                                assert hashlib.sha256(content).hexdigest() == row["sha256"]
+                        delivery = restored["original_run_delivery"]
+                        assert delivery["message_id"] and delivery["consumer"] and delivery["times_delivered"] >= 1
                 assert len(evidence["verified_model_objects"]) == 16
                 for item in evidence["verified_model_objects"]:
                     assert item["storage_uri"].startswith("rustfs://" + bucket + "/framework-models/")
@@ -138,7 +159,9 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                     "database_identities": observed, "restored_consumer_count": len(restored_names),
                     "source_uses_maintenance_fixture": True,
                     **({"pg_and_model_objects_restored_mysql_redis_retained": True}
-                        if boundary == "completed_database_restore" else {"pg_restored_mysql_redis_objects_retained": True}),
+                        if boundary == "completed_database_restore" else
+                        {"pg_redis_restored_mysql_objects_retained": True} if boundary == "redis_database_restore"
+                        else {"pg_restored_mysql_redis_objects_retained": True}),
                     **({"original_terminal_result_and_objects_restored_without_execution": True}
                         if boundary == "completed_database_restore" else {"original_pending_approval_completed": True}),
                     "original_140_assertions_preserved": True,
