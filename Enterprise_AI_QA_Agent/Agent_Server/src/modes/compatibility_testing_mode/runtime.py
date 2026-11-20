@@ -319,6 +319,24 @@ class CompatibilityTestingModeRuntime:
                     "或先注册满足所选环境能力要求的 Runner/Provider。",
                 ],
             }
+        # Reuse the governed ToolExecutionContext's original job and binding,
+        # as job_metadata() does. Tool arguments and Runner observations do
+        # not create this source reference or grant execution authority.
+        binding = getattr(context, "case_action_binding", None)
+        origin = {key: getattr(context, key, "") for key in ("tool_job_id", "tool_key", "call_id")}
+        if binding is not None and all(origin.values()):
+            origin["case_action_binding"] = binding.model_dump(mode="json")
+            for task in dispatch_plan.tasks:
+                task.metadata["case_action_origin"] = origin
+            logger.info("compatibility_case_dispatch_origin_bound", extra={
+                "dispatch_id": dispatch_plan.dispatch_id, "tool_job_id": origin["tool_job_id"],
+                "run_item_id": binding.run_item_id, "task_count": len(dispatch_plan.tasks),
+            })
+        elif binding is not None:
+            logger.info("compatibility_case_dispatch_origin_unavailable", extra={
+                "dispatch_id": dispatch_plan.dispatch_id, "run_item_id": binding.run_item_id,
+                "reason_code": "governed_tool_identity_missing",
+            })
         run = self._result_aggregator.build_dispatch_run(
             plan=plan,
             dispatch_plan=dispatch_plan,

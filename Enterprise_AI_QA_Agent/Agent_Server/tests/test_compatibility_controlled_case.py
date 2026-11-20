@@ -166,6 +166,7 @@ async def test_native_approval_preserves_fixed_dispatch_and_requires_real_assert
                 changed.product.entrypoint = "http://127.0.0.1:1/replacement"
             arguments = {"action": "execute_approved_plan", "plan": changed.model_dump(mode="json"),
                 "selected_case_ids": ["launch"], "selected_environment_ids": ["chrome"],
+                "case_action_origin": {"tool_job_id": "model-injected-job", "call_id": "model-injected-call"},
                 "_case_action": {"item_key": "target"}}
             respond, calls = dispatch_replies(transport, arguments, scenario)
             with _provider(transport, response_factory=respond) as (url, sends):
@@ -222,6 +223,22 @@ async def test_native_approval_preserves_fixed_dispatch_and_requires_real_assert
                             assert queued.status == "queued" and queued.result == {}
                             assert queued.case_ids == ["launch"] and queued.environment_id == "chrome"
                             assert queued.metadata["product"] == plan.product.model_dump(mode="json")
+                            assert queued.metadata["case_action_origin"] == {
+                                "tool_job_id": job.id, "tool_key": KEY, "call_id": job.call_id,
+                                "case_action_binding": job.metadata["case_action_binding"],
+                            }
+                            for projected in (job.output_payload["dispatch_plan"]["tasks"][0],
+                                    job.output_payload["runner_queue"]["tasks"][0]):
+                                assert projected["metadata"]["case_action_origin"] == queued.metadata["case_action_origin"]
+                            reloaded = CompatibilityRunnerService(settings=_Settings(tmp_path / "runner"))
+                            assert (await reloaded.read_task_snapshot(queued.task_id)).metadata["case_action_origin"] == (
+                                queued.metadata["case_action_origin"])
+                            binding = queued.metadata["case_action_origin"]["case_action_binding"]
+                            assert (binding["project_id"], binding["run_id"], binding["run_item_id"],
+                                binding["attempt_id"], binding["session_id"], binding["turn_id"],
+                                binding["item_key"], binding["phase"]) == (
+                                formal.context.project_id, s.item.run_id, s.item.id, s.attempt.id,
+                                s.session.id, s.binding.turn_id, "target", "case")
                         else:
                             assert not queue._state_path.exists()
                         ledger = await s.calls.snapshot(s.binding)

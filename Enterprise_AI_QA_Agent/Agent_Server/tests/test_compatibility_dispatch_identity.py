@@ -28,7 +28,8 @@ def dispatch():
             runner_selector=RunnerSelector(provider="local_browser"),
             mode_calls=[CompatibilityModeCall(tool_key="smoke-suite-runner", reason="reviewed baseline",
                 arguments={"target_url": "http://127.0.0.1:1/reviewed", "sample": 1})],
-            metadata={"product": {"entrypoint": "http://127.0.0.1:1/reviewed"}, "source": {"version": 7}})
+            metadata={"product": {"entrypoint": "http://127.0.0.1:1/reviewed"}, "source": {"version": 7},
+                "case_action_origin": {"tool_job_id": "original-unit-job"}})
             for key in ("first", "second")])
 
 
@@ -38,7 +39,7 @@ def snapshot(service):
 
 @pytest.mark.parametrize("change", [
     "plan-id", "plan-version", "environment", "cases", "selector", "mode-calls",
-    "product", "metadata", "omitted-product", "argument-type", "metadata-type",
+    "product", "metadata", "omitted-product", "omitted-origin", "argument-type", "metadata-type",
     "task-id", "missing-task", "extra-task",
 ])
 def test_dispatch_identity_cannot_reuse_a_different_definition_after_reload(tmp_path, change):
@@ -66,6 +67,8 @@ def test_dispatch_identity_cannot_reuse_a_different_definition_after_reload(tmp_
             changed.tasks[0].metadata["source"]["version"] += 1
         elif change == "omitted-product":
             changed.tasks[0].metadata.pop("product")
+        elif change == "omitted-origin":
+            changed.tasks[0].metadata.pop("case_action_origin")
         elif change == "argument-type":
             changed.tasks[0].mode_calls[0].arguments["sample"] = True
         elif change == "metadata-type":
@@ -177,6 +180,7 @@ def test_report_cannot_replace_or_inject_dispatch_sources_and_still_reconciles(t
     service = CompatibilityRunnerService(settings=settings)
     original = CompatibilityRunnerDispatcher().build_dispatch_plan(plan=matrix_plan(),
         selected_case_ids=["launch"], selected_environment_ids=["chrome"])
+    original.tasks[0].metadata["case_action_origin"] = {"tool_job_id": "original-unit-job"}
     if not native_metadata:
         # Existing legacy task records need no new schema or invented source.
         original.tasks[0].metadata.clear()
@@ -201,6 +205,7 @@ def test_report_cannot_replace_or_inject_dispatch_sources_and_still_reconciles(t
                 "product_access_manifest": {"manifest_id": "unreviewed-manifest"},
                 "environment": {"environment_id": "unreviewed-environment"},
                 "cases": [{"case_id": "unreviewed-case"}], "plan_version": 999,
+                "case_action_origin": {"tool_job_id": "report-injected-job"},
                 "executor": "controlled-executor", "observed_detail": {"count": 3},
             },
         }
@@ -208,7 +213,7 @@ def test_report_cannot_replace_or_inject_dispatch_sources_and_still_reconciles(t
         response = http.post(path, json=report)
         assert response.status_code == 200, response.text
         stored = response.json()
-        frozen_keys = {"product", "product_access_manifest", "environment", "cases", "plan_version"}
+        frozen_keys = {"product", "product_access_manifest", "environment", "cases", "plan_version", "case_action_origin"}
         assert {k: v for k, v in stored["metadata"].items() if k in frozen_keys} == {
             k: v for k, v in task["metadata"].items() if k in frozen_keys
         }
@@ -218,7 +223,7 @@ def test_report_cannot_replace_or_inject_dispatch_sources_and_still_reconciles(t
         rendered = ContextFormatter("%(message)s").format(record)
         diagnostics = json.loads(rendered.split(" diagnostics=", 1)[1])
         assert diagnostics["reason_code"] == "dispatch_metadata_owned"
-        assert diagnostics["ignored_key_count"] == 5
+        assert diagnostics["ignored_key_count"] == 6
         assert "replacement" not in rendered and "unreviewed" not in rendered
         # Fenced report receipts remain tied to the FULL submitted payload,
         # including ignored attempts to replace a source, rather than rewriting it.
@@ -229,6 +234,7 @@ def test_report_cannot_replace_or_inject_dispatch_sources_and_still_reconciles(t
         assert classification.reason_code == ("report_verified" if fenced else "journal_report_identity_drift")
         if fenced:
             assert http.post(path, json=report).json() == stored
+            assert snapshot(service) == before
             different = deepcopy(report)
             different["metadata"]["plan_version"] = 998
             rejected = http.post(path, json=different)
@@ -256,6 +262,26 @@ def test_journal_must_not_verify_legacy_report_that_replaced_the_frozen_source()
     assert classification.status == "drifted"
     assert classification.execution_authority is False
     assert (entry, observed) == before
+
+
+def test_interactive_dispatch_cannot_invent_formal_origin_from_public_payload(tmp_path):
+    service = CompatibilityRunnerService(settings=settings_for(tmp_path))
+    app = FastAPI()
+    app.state.compatibility_runner_service = service
+    app.include_router(router, prefix="/api/v1")
+    injected = {"tool_job_id": "public-injected-job", "call_id": "public-injected-call",
+        "case_action_binding": {"run_item_id": "public-injected-item"}}
+    with TestClient(app) as http:
+        response = http.post("/api/v1/compatibility/plans/dispatch", json={
+            "plan": matrix_plan().model_dump(mode="json"), "selected_case_ids": ["launch"],
+            "selected_environment_ids": ["chrome"], "case_action_origin": injected,
+            "context_bundle": {"case_action_origin": injected, **injected},
+        })
+        assert response.status_code == 200, response.text
+        assert response.json()["phase"] == "dispatching"
+        [task] = asyncio.run(service.list_tasks())
+        assert "case_action_origin" not in task.metadata
+        assert "case_action_origin" not in response.json()["runner_queue"]["tasks"][0]["metadata"]
 
 
 @pytest.mark.parametrize("field,original,replacement", [

@@ -1392,3 +1392,5 @@ retention读取新清单返回report v2，列出所有ready／invoking／unknown
 §648 `test_compatibility_dispatch_identity.py` 使用原临时 JSON 与服务重建，验证派发的同身份不同定义、跨派发 task_id 碰撞、批内重复全部在整批写入前拒绝，内存及文件原字节不变。合法原定义在 queued／completed／recovery_required 均只读复用，重放顺序不重排执行；原报告新增的 executor 观察不能误拒合法重放。输入及两类返回值的嵌套修改不得污染内存，task metadata 不得覆盖 plan_version，规范化须区分 True/1 与 7.0/7；原 dispatcher 四项来源 metadata 被省略亦不可通过。原生命周期测试须使用同 task ID／完整 mode_calls 重放，不把不同定义称为幂等。此门证明原队列身份契约，不证明任意历史 metadata 不可改、报告来自正式 RunItem、真实 Runner 效果或最终断言；正式异步消费仍需独立验收。
 
 §649 同一身份专项增加正式 ASGI report 的 native／缺省旧来源 × fenced／legacy 四窗口：Runner report 不得覆盖或补造五项原生派发来源，普通观察仍保存；服务重建、原 dispatch 重放、完整请求回执的重复报告和不同报告拒绝必须保持。旧来源覆盖即使回执匹配也只能 drifted，True/1、7.0/7及非有限值不能误判一致。服务提交／journal 共用来源与观察的合并规则，生产日志格式器须输出安全原因／数量且不输出来源正文。四协议原生审批、原模式结果恢复、持久化和日志消费者同批回归；ASGI报告是受控协议证据，不是在线Runner／正式异步用例裁决。
+
+§650 原12个兼容性原生审批窗口加入同名伪造参数；四个合法入队窗口必须在JSON任务、原ToolJob的dispatch_plan／runner_queue输出中保存同一case_action_origin，准确指向原ToolJob／call／tool及完整CaseActionBinding，并实际重建服务读回。批准漂移／拒绝仍零入队、四messages全量比较和重复ACK原件保持。身份专项还须拒绝重放时省略原origin；报告四窗口不得替换或为旧任务注入origin，公开dispatch的参数／context_bundle不得伪造正式来源。缺origin不补造历史，引用不授予执行或正式通过权；本门没有验证最终异步结果、矩阵断言覆盖及差异裁决。

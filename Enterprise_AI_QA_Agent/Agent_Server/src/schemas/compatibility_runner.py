@@ -172,7 +172,7 @@ def runner_report_metadata(value: dict[str, Any]) -> dict[str, Any]:
 # CompatibilityRunnerDispatcher supplies these inputs. A Runner observes their
 # execution; its report cannot replace or invent the original matrix source.
 RUNNER_DISPATCH_METADATA_KEYS = frozenset({
-    "plan_version", "product", "product_access_manifest", "environment", "cases",
+    "plan_version", "product", "product_access_manifest", "environment", "cases", "case_action_origin",
 })
 
 

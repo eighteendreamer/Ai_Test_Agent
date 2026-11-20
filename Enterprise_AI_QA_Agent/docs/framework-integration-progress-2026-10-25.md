@@ -26069,3 +26069,35 @@ git diff --check
 边界仍是单服务JSON／真实ASGI与SQLite协议、同进程官方SDK/图和本机四存储；合成模型／受控报告不等于真实Runner效果、正式异步结果消费或领域通过。自定义metadata不是完整历史档案，缺少正式ToolJob→派发来源关联、矩阵完整覆盖／独立断言／差异裁决、未知效果与在线Runner／E3/E4均保留。未调用付费供应商；用户已允许指定端点与8次调用，但v4§17.3的金额上限及计价／账户硬限额尚缺，已一次异步询问，本地工作继续。未启生产路由／升级依赖／新增容器。
 
 映射：v4 E／C、§12.2／H11→§649→共享metadata归属投影、服务提交／journal／日志、9新测试及活文档／质量门→红5/21→绿67→额外红7/22→最终16文件427绿、独立原件／撤权／编译依赖diff→五项原生来源保持及严格对账已验；正式异步身份／结果与全v4出口仍待→本节相关文件提交 `【fix】保护兼容性报告的冻结矩阵来源`，ID见Git／交付，无push/PR。goal保持active，整体仍估 **4–8周有效开发与验收**，外部等待另计。
+
+## 650. v4 E／§12.2、H11：原正式 ToolJob 与兼容派发来源关联（2026-11-21）
+
+§649实际提交 `db26257d7`。读原ToolRuntime两次context装配、`ToolExecutionContext.job_metadata`、固定来源validator及原dispatcher：原Job已持有完整CaseActionBinding，但异步任务只持有矩阵ID，无Job／正式条目来源。原`waiting_children`属于Coordinator子任务契约，不能直接用作外部Runner等待；本步先保存既有工具身份，没有新增调度或恢复引擎。
+
+TDD在原同一受控图测试加入模型伪造的case_action_origin参数，要求实际队列来源指向真实Job。`f650-case-origin-native-red` Chat批准窗口 **1 failed／24.16秒**，准确失败于JSON任务缺case_action_origin，原审批／模型／ToolJob已实跑；不是导入或fixture失败。身份专项增加省略origin重放及report伪造来源，`f650-case-origin-report-red` **5 failed／26 passed／6.51秒**，实际发生四报告覆盖／注入与一次同dispatch省略来源未拒。
+
+依据→采用：原ToolExecutionContext.job_metadata的服务端工具／用例绑定来源→唯一CompatibilityTestingModeRuntime在固定矩阵校验后、原入队前，把上下文tool_job_id／tool_key／call_id及原case_action_binding保存为各task的metadata.case_action_origin。原dispatch_plan与queued task输出同源，报告与重放复用§649唯一来源字段集合，不复制合并规则。模型同名参数／公开context_bundle不参与生成；正式绑定缺治理工具身份时保留缺省并记录unavailable原因，不为直接测试、交互或历史任务猜造Job。目标 `f650-case-origin-target` **32 passed／26.13秒**，随后补原Job双投影／服务重建和公开dispatch伪造负例，再运行最终完整源码。
+
+```powershell
+# Agent_Server；原获准服务与run_f574，原完整命令／双流log／JUnit保留。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f650-case-origin-final `
+  tests/test_compatibility_dispatch_identity.py tests/test_compatibility_frozen_plan.py `
+  tests/test_compatibility_controlled_case.py tests/test_compatibility_mode_skills.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_smoke_frozen_plan.py `
+  tests/test_postgres_schema_logging.py tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py
+# 429 passed／264.85秒；0failure/error/skip/deselect，1条既有Starlette deprecation warning。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/modes/compatibility_testing_mode/runtime.py src/schemas/compatibility_runner.py tests/test_compatibility_controlled_case.py tests/test_compatibility_dispatch_identity.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／依赖／diff通过；ruff/mypy未安装未运行。
+```
+
+独立 `.codex-logs/f650-readback.json` 核JUnit429节点／32身份专项／12原生窗口；四协议合法窗口逐个核原Job的两输出与真实JSON任务来源相等，准确关联原项目／Run／RunItem／attempt／Session／Turn／固定项key/phase和两摘要；实际模型参数为model-injected-job，不能成为来源。四消息全量比较、两次ACK不改原件／调用数沿原矩阵继续必验。20份独立清理原件均撤权／删桶、凭据未落盘，multipart兜底0；当前四源码SHA保留。
+
+正式case阶段来源已验；before/after原固定校验消费者仍通过，但未声称其独立原生Job来源矩阵通过。旧记录不回填；引用不是认证签名、执行／重试许可或最终断言。依旧是同进程官方SDK/图＋本机真实四存储、合成模型／本地JSON队列与ASGI报告，未在线Runner／独立Worker强杀／双安装／跨主机／真实供应商。正式异步报告消费与最终矩阵裁决仍缺；还须复现通用Assessment能否以“固定计划字段等于工具回显字段”的弱check把排队任务判passed，再依既有AI SLA服务端核验机制补领域证据契约，不把静态字段相等当目标执行。
+
+映射：v4 E／§12.2／H11→§650→原runtime来源投影／来源字段保护、12原生窗口增强／32身份专项及活文档／质量门→原生红1／协议红5/26→目标32绿→最终16文件429绿／独立原件与撤权／编译依赖diff→原正式Job到派发的来源关联已验，异步消费／领域裁决与全v4出口保持未完成→本节相关文件提交 `【feat】关联兼容派发与原正式工具身份`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部等待另计。
