@@ -25452,3 +25452,31 @@ f628-source-matrix-consumers实际 **39 passed／103.38秒，0skip／failure／e
 最终四Python冻结摘要保持，formal与restore wrapper整份AST和HEAD相同，compileall／pip check／diff check通过，原锁与v3稿SHA保持；ruff／mypy未安装未运行。本步未重跑未修改的默认maintenance源四窗口，不把§627旧18绿报成本次结果。只声明本机真实存储／独立安装与进程／官方框架和原API Runner、本地合成模型及业务HTTP的原四窗口，不扩大为真实供应商质量／跨主机／部署全局停写／strict retention或所有模式已验；其余完整v4出口及§616–617真实配置质量失败、冷启动／自然失租现场与生产排空继续保留。
 
 映射：v4 F§14.3／H12→§628→同一源／目标受限driver扩四窗口、逐项覆盖contract、quality gate／本记录→缺矩阵1红＋14绿→39消费者绿，新双原锁完整四窗口4绿0skip／独立读回exit0→源和目标均受限的PG待审批／完成态／Redis／一致manifest四恢复组合已验，原正式和恢复实现未改。仅四相关文件提交`【test】补齐源与目标受限的正式恢复矩阵`，实际ID见Git／后续，不含v3或私有证据、不push／PR。goal保持active；后续转向尚缺的模式和部署恢复／排空出口，整体仍粗估 **4–8周有效开发与验收**，真实端点契约／外部环境等待另计，不将恢复矩阵完成当全系统完成。
+
+## 629. v4 E／§12.2、§13.3：冒烟执行中已选阻塞用例的结果可见性（2026-11-21）
+
+承接§628。转向尚缺的逐模式实际出口，先核对 v4 §12.2 冒烟要求、§457 的计划／版本前置事实、当前 `SmokeTestingModeRuntime` 和 `CaseExecutionAdapter` 调用链。发现执行集合在 `_execute_plan` 中同时要求 `case.selected` 与 `case.execution_eligible`，导致冻结后用户明确选中的“需要审批／不可执行”用例被过滤，既有 `_execute_case` 的结构化 blocked 分支无法运行，结果中的 `blocked_cases` 与 `case_results` 丢失；这会把计划中的阻塞事实从正式运行证据中抹掉。
+
+参考位置→问题→采用方式：`src/modes/smoke_testing_mode/runtime.py::_execute_case` 已有统一的 `requires_approval`／缺步骤 blocked 结果和结果分析链，方案 v4 §12.2、§13.3 要求失败／阻塞项保留并以证据裁决；本步沿用该唯一执行与投影链路，只移除执行前对 `execution_eligible` 的过滤，不新增 fallback、调度层或恢复分支。
+
+TDD 实际结果：
+
+```powershell
+# Agent_Server
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_plan_execution_boundary.py::test_selected_approval_blocked_case_is_preserved_in_run_result -q -rs --tb=short
+# 修复前：1 failed，selected_case_count 实际为 0（目标缺陷红灯）
+
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_plan_execution_boundary.py::test_selected_approval_blocked_case_is_preserved_in_run_result tests/test_smoke_plan_execution_boundary.py -q -rs --tb=short
+# 5 passed／4.95 秒／无 skip、failure、error
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_mode_skills.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/f629-smoke-regression
+# 13 passed／7.26 秒／无 skip、failure、error、deselect
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src tests
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 通过；pip check: No broken requirements found；diff-check 通过
+```
+
+本步只证明当前冒烟运行器在本地替身／固定版本运行时中保留已选阻塞项，未宣称真实领域 Runner、真实供应商、完整失败回归运行或 E3/E4 通过；`ruff`／`mypy` 未安装，未运行。变更文件为 `Agent_Server/src/modes/smoke_testing_mode/runtime.py` 与 `Agent_Server/tests/test_smoke_plan_execution_boundary.py`，原 v3 草稿和 `.codex-logs/` 不归属本步。映射：v4 E§12.2、§13.3 → §629 → 冒烟执行边界与跨层 smoke 回归 → 1红→5绿、13绿、静态检查通过 → 已选阻塞用例正式结果可见；真实 Runner／失败回归运行、其它模式与部署级出口仍待 → commit `a0c270c67`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。

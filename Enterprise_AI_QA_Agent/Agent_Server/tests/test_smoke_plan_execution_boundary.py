@@ -11,6 +11,8 @@ from src.application.runtime.tool_runtime_service import (
 )
 from src.core.config import Settings
 from src.modes.smoke_testing_mode.contracts import SmokeCaseResult
+from src.modes.smoke_testing_mode.contracts import SmokeCase
+from src.modes.smoke_testing_mode.runtime import SmokeTestingModeRuntime
 from src.registry.tools import ToolRegistry
 from src.schemas.tool_runtime import ModelToolCall
 
@@ -203,3 +205,45 @@ async def test_trusted_case_run_keeps_versioned_inline_plan_path(smoke_runtime):
     assert result.status == "completed", result.output
     assert result.output["plan_id"] == plan["plan_id"]
     assert executed_urls == ["http://127.0.0.1:8801"]
+
+
+@pytest.mark.asyncio
+async def test_selected_approval_blocked_case_is_preserved_in_run_result(smoke_runtime, monkeypatch):
+    runtime, saved_plans, _executed_urls = smoke_runtime
+    draft = await _run(
+        runtime,
+        {"action": "draft_plan", "target_url": "http://127.0.0.1:8801"},
+        _context(),
+    )
+    plan_id = draft.output["plan_id"]
+    saved_plans[plan_id].cases = [
+        SmokeCase(
+            title="写操作需要审批",
+            case_type="api",
+            selected=True,
+            execution_eligible=False,
+            requires_approval=True,
+        )
+    ]
+    smoke = runtime._smoke_testing_mode_runtime
+    monkeypatch.setattr(
+        smoke,
+        "_execute_case",
+        SmokeTestingModeRuntime._execute_case.__get__(smoke, SmokeTestingModeRuntime),
+    )
+
+    result = await _run(
+        runtime,
+        {
+            "action": "execute_approved_plan",
+            "plan_id": plan_id,
+            "plan_version": draft.output["plan_version"],
+        },
+        _context(approved=True),
+    )
+
+    assert result.status == "failed"
+    run_result = result.output["run_result"]
+    assert run_result["selected_case_count"] == 1
+    assert run_result["blocked_cases"] == 1
+    assert run_result["case_results"][0]["status"] == "blocked"

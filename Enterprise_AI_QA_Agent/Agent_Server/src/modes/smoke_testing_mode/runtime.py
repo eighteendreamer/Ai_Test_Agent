@@ -357,7 +357,11 @@ class SmokeTestingModeRuntime:
             target_url=plan.target_url,
             status="partial",
         )
-        selected_cases = [case for case in plan.cases if case.selected and case.execution_eligible]
+        # Keep selected cases in the result even when the frozen plan marks one
+        # as requiring approval or otherwise ineligible.  _execute_case emits a
+        # structured blocked result for those cases; filtering them here made a
+        # selected blocked item disappear and could make the run look ready.
+        selected_cases = [case for case in plan.cases if case.selected]
         credentials = await self._lookup_execution_credentials(context, plan)
         for case in selected_cases:
             case_result = await self._execute_case(case, plan, credentials=credentials)
