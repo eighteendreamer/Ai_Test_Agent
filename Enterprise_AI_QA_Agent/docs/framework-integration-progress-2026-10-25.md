@@ -25694,3 +25694,26 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f637-readback.py
 历史提交映射纠正（此前记录曾写入 amend 前的瞬时ID，不删除历史）：§629→f5ca25bc8，§630→35e9d1851，§631→0fa064d17，§632→eb561ba0c，§633→9b158e270，§634→8eb1662c7，§635→da2fbdd10，§636→96a2bbdd2；以上均由本轮 `git log` 核实。
 
 映射：v4 E§12.2／§1.3.6／§9.2 → §637 → 原 SmokePlanStore 四结果资产身份、新真实重跑回归、正式 Worker原件核验／受限对象生命周期、质量门 → 1真实红→1绿／45跨层绿／40历史存储绿／独立读回exit0 → 同一审批方案重跑原失败资产保留已验证；受控图逐模式／强杀／真实供应商和部署出口仍待 → 随本节提交 `【fix】避免冒烟重跑覆盖历史结果资产`，实际 commit 见该提交和交付，不把自身 amend 前ID当最终ID。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 638. v4 E／§12.2、§13.3：已选但不合资格的 Smoke 项保留阻塞结果且零请求（2026-11-21）
+
+§637已提交 `72834bfde90fbf30d70b93acec8fcd04dd2c9dd5`。继续核当前 Smoke 执行准入，查明§629移除 `selected && execution_eligible` 的过滤后，只在 `_execute_case` 拦 `requires_approval`，漏了 `execution_eligible=false、requires_approval=false` 的已选项；其有步骤时实际可发HTTP且判为通过。前步没有覆盖这个组合，本节补真实反例及修复，不把§629原绿色当完整准入证明。
+
+参考位置→问题→采用方式：原 `_execute_case` 已有审批阻塞返回，原 analyzer 会保留 blocked 并以 partial 判混合结果→不可执行标记漏在同一执行边界之外→在既有阻塞分支统一判 `requires_approval or not execution_eligible`，保留原审批原因／分类，明确不可执行摘要及无请求；不添加第二Runner、恢复分支或模糊fallback。开始日志统计所有选中项；新增阻塞日志只写plan/version/case身份及两个布尔标记。契约、schema、生产开关及依赖保持。
+
+将原 loopback API/UI 验收参数化为 eligible／selected-ineligible，保留原正常分支的两类实际证据与两请求，并对新分支要求一请求、两选中项、API passed／UI blocked、整体partial。f638-smoke-eligibility-red实际 **1 failed／1 passed／6.08秒**，错误为旧源码仍 completed/ready；再前移同一HTTP次数oracle，f638-smoke-eligibility-http-red实际 **1 failed／1 passed／6.08秒**，准确 `['/','/'] != ['/']`。未靠改变目标或削弱断言取得绿色。
+
+```powershell
+# Agent_Server，原run_f574保存完整pytest参数、log/XML，并显式开启本机测试门和DB2
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f638-smoke-eligibility-green tests/test_smoke_plan_execution_boundary.py::test_smoke_runtime_executes_loopback_api_and_ui_cases_with_evidence
+# 2 passed／5.87秒
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f638-smoke-full-consumers tests/test_live_smoke_run_assets.py tests/test_smoke_execution_worker_cli.py tests/test_live_smoke_plan_versions.py tests/test_smoke_plan_execution_boundary.py tests/test_case_execution_adapter.py tests/test_smoke_case_execution_system.py tests/test_smoke_project_isolation.py tests/test_smoke_mode_skills.py tests/test_performance_case_execution_system.py tests/test_smoke_catalog_schema_lifecycle.py tests/test_legacy_smoke_history.py tests/test_legacy_smoke_import_preflight.py tests/test_legacy_smoke_import_postgres_live.py tests/test_artifact_storage_service.py
+# 86 passed／119.74秒，无skip/failure/error/warning/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f638-readback.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f637-readback.py
+# 均exit0：逐批JUnit红绿、受限桶/身份撤销、原资产SHA及锁/v3摘要保持
+```
+
+compileall（本次runtime与边界测试）、pip check、diff check通过；ruff／mypy未安装未运行。86节点包含本轮最终源码的真实PG／受限RustFS／独立API/Worker、原失败保留、正式新回归运行及历史读者；新准入反例本身是同进程真实HTTP，没有用模型／官方图调用，不能扩大为受控LangGraph已完成逐模式接入、供应商／浏览器质量、强杀或部署E4。§637旧51浏览器绿色未当成本轮重跑，不追加第三方付费调用。
+
+映射：v4 E§12.2／§13.3 → §638 → 原唯一 `_execute_case` 准入／日志、真实loopback反例、质量门／本记录 → 2批各1红1绿→2绿／86跨层绿／独立读回exit0 → 已选不合资格项保留blocked且不发请求已验；完整v4剩余出口继续保留 → 随本节提交 `【fix】阻止不合资格冒烟用例发起请求`，最终ID见Git／交付。不纳入v3稿／私有证据，不push／PR。goal仍active；整体仍粗估 **4–8周有效开发与验收**，真实端点和外部环境等待另计。

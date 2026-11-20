@@ -346,7 +346,7 @@ class SmokeTestingModeRuntime:
                 "session_id": str(getattr(context, "session_id", "") or ""),
                 "plan_id": plan.plan_id,
                 "plan_version": plan.version,
-                "selected_case_count": sum(case.selected and case.execution_eligible for case in plan.cases),
+                "selected_case_count": sum(case.selected for case in plan.cases),
                 "trusted_case_run": trusted_case_run,
             },
         )
@@ -600,15 +600,22 @@ class SmokeTestingModeRuntime:
 
     async def _execute_case(self, case: SmokeCase, plan: SmokeExecutionPlan, *, credentials: dict[str, str] | None = None) -> SmokeCaseResult:
         started = time.perf_counter()
-        if case.requires_approval:
+        if case.requires_approval or not case.execution_eligible:
+            logger.warning("smoke_case_execution_blocked", extra={
+                "plan_id": plan.plan_id, "plan_version": plan.version, "case_id": case.case_id,
+                "requires_approval": case.requires_approval, "execution_eligible": case.execution_eligible,
+            })
             return SmokeCaseResult(
                 case_id=case.case_id,
                 title=case.title,
                 case_type=case.case_type,
                 status="blocked",
-                summary="该用例包含写操作风险，需要用户明确允许后才能执行。",
+                summary=(
+                    "该用例包含写操作风险，需要用户明确允许后才能执行。"
+                    if case.requires_approval else "固定方案将该用例标记为不可执行，未发起目标请求。"
+                ),
                 assertion_count=len(case.assertions),
-                failure_category="needs_human",
+                failure_category="needs_human" if case.requires_approval else "test_data_missing",
             )
         if not case.steps:
             return SmokeCaseResult(case_id=case.case_id, title=case.title, case_type=case.case_type, status="blocked", summary="用例缺少执行步骤。", failure_category="test_data_missing")

@@ -253,7 +253,8 @@ async def test_selected_approval_blocked_case_is_preserved_in_run_result(smoke_r
 
 
 @pytest.mark.asyncio
-async def test_smoke_runtime_executes_loopback_api_and_ui_cases_with_evidence(tmp_path):
+@pytest.mark.parametrize("ui_execution_eligible", [True, False], ids=["eligible", "selected-ineligible"])
+async def test_smoke_runtime_executes_loopback_api_and_ui_cases_with_evidence(tmp_path, ui_execution_eligible):
     requests: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -316,7 +317,8 @@ async def test_smoke_runtime_executes_loopback_api_and_ui_cases_with_evidence(tm
                     "title": "页面可达",
                     "case_type": "ui",
                     "selected": True,
-                    "execution_eligible": True,
+                    "execution_eligible": ui_execution_eligible,
+                    "requires_approval": False,
                     "steps": [
                         {
                             "step_type": "ui",
@@ -339,17 +341,24 @@ async def test_smoke_runtime_executes_loopback_api_and_ui_cases_with_evidence(tm
             context,
         )
 
-        assert result["status"] == "completed", result
         run_result = result["run_result"]
-        assert run_result["verdict"] == "ready"
-        assert run_result["passed_cases"] == 2
+        assert requests == (["/", "/"] if ui_execution_eligible else ["/"])
+        assert result["status"] == ("completed" if ui_execution_eligible else "partial"), result
+        assert run_result["verdict"] == ("ready" if ui_execution_eligible else "partial")
+        assert run_result["selected_case_count"] == 2
+        assert run_result["passed_cases"] == (2 if ui_execution_eligible else 1)
+        assert run_result["blocked_cases"] == (0 if ui_execution_eligible else 1)
+        by_id = {case["case_id"]: case for case in run_result["case_results"]}
+        assert by_id["api-case"]["status"] == "passed"
+        assert by_id["ui-case"]["status"] == ("passed" if ui_execution_eligible else "blocked")
         evidence_labels = {
             evidence["label"]
             for case in run_result["case_results"]
             for evidence in case["evidence"]
         }
-        assert {"http_response", "page_reachability"} <= evidence_labels
-        assert requests == ["/", "/"]
+        assert evidence_labels == (
+            {"http_response", "page_reachability"} if ui_execution_eligible else {"http_response"}
+        )
     finally:
         server.shutdown()
         server.server_close()
