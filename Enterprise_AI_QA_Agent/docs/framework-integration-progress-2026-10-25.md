@@ -25312,3 +25312,27 @@ MySQL实际8.0.45-0ubuntu0.24.04.1／session information_schema_stats_expiry=864
 最终JUnit逐一读回保留scope2红＋5绿→30绿、默认PG1绿、冷空表1红→仅expiry方案1红＋25绿＋1skip→18最终绿／40额外门最终绿、三个完整独立失败→换路线真实生命周期／实际原件离线断言→本次完整独立1绿；不将替身／旧红或skip隐藏成一次全绿。completed_database_restore接缝声明已由红绿验证但其完整受限业务本节未运行；MySQL／Redis／对象自身恢复、源生产者受限、完整其它正式窗口／模式、真实供应商与embedding／跨主机／其它自然失租现场和生产全局排空继续未完成。
 
 映射：v4 F§14.3／H12、E§12.1→§622→formal原restored_runtime_factory接缝、新独立受限PG恢复消费者、冷空表原件采集根因及新回归、scope契约／质量门／本记录→真实红绿／默认完整1绿／分段30＋18＋40绿／真实独立三失败保留、换根本路线后最终1绿及读回exit0→完整PG恢复后的受限审批消费者在本地独立安装／进程已验；源维护fixture与 retained其它介质范围明确，未将该子步当全系统完成。仅七相关文件提交`【test】接通正式PG恢复后的受限独立消费者`，实际ID见Git／后续，不含原v3／私有原件，不push／PR。goal保持active，下一步沿原completed／Redis／MySQL等恢复矩阵继续，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 623. v4 A1／F§14.3、H12：完成后PG与原模型对象恢复的受限终态消费者（2026-11-20，执行中）
+
+§622实际提交92c930371ba63d0923bc4fe8f5449bc45099da32，上一goal turn有代码／真实失败收敛／分段与完整验收／commit进展。当前Git仅原v3稿和私有证据、暂存空，原bigdata-major／Memgraph仍9天running，可用内存约1.36GiB；不启停服务／升级依赖／新增付费或外部目标。读v4§14.3／A1、§622、原formal completed_database_restore／object_backup及现有独立恢复wrapper、原AGENTS约束，并复核本地Agent轨迹04.5与评测工程化的状态／幂等／版本化要求。
+
+依据位置→问题→采用方式：原formal completed_database_restore已有正式passed与TestRun ACK之后的PG全库恢复／16原模型对象归档、删除且确认缺失、条件恢复／重复恢复和原身份终态重投→独立受限wrapper此前只验待审批窗口→参数化同一原wrapper，保留pending分支全部原断言；completed分支额外核5模型／3效果均在恢复前、16对象按原URI真实恢复、Result ID／Task／Session身份保持。原preinitialized_runtime_identity／Redis42＋observer11／四桶900秒STS／生命周期接缝复用；源七维护业务ENTRY、恢复后四受限ENTRY，后者零模型请求且PG全表摘要在进入原受限scope前后相等。lazy performance_metrics仍由维护初始化后建立受限基线，不把源87表与初始化后88表无区别地宣称完全相同。
+
+本轮变更限test_restricted_controlled_case_restore_cli参数／oracle、test_controlled_case_runtime_scope_contract与质量门／本记录，不改formal helper、生产代码或格式。TDD f623-terminal-restore-red实际 **1 failed／7 passed／17.42秒**，准确缺completed_database_restore覆盖声明。最小矩阵与分支原件／入口断言扩展后f623-terminal-restore-consumers已启动，原scope／manifest协议／MySQL原件冷表／PG物理观察／真实Redis ACL分段，结果待终态。随后原默认completed节点与新双原锁安装完整两窗口均必跑；不能以新增矩阵绿代替实际对象恢复和终态不可重领。
+
+f623-terminal-restore-consumers实际 **32 passed／67.87秒，0skip／failure／error／warning**。两个最终测试SHA冻结f623-source-sha256.json，compileall通过；原formal helper完整AST与HEAD一致、140 assert未改变。f623-default-completed-restore启动原精确completed节点／五live门／DB2／现有服务及原客户端，current-source归档、None默认runtime接缝；原20秒租约／2秒heartbeat／预算与各等待不变。该默认结果与后续独立双窗口部署结果均待终态，不以当前分段绿色替代。
+
+原默认f623-default-completed-restore终态实际 **1 passed／870.64秒（14分30秒），0skip／failure／error／warning**。原140断言完整运行，87表原始／恢复摘要严格相等、源生产者全停；完成后16模型对象归档、删除／确认缺失、按原URI恢复及重复恢复校验全部通过，原Result／Task／Session保持，API与两v2及run终态重投零新增模型／HTTP效果。独立读回本次formal原件和对象ZIP实际exit0：5整体模型请求／4completed框架账本／POST GET DELETE各1、归档长度／SHA及manifest的16原URI／全部bytes／SHA、原Result与Task摘要及零新增调用相符。当前可用内存约0.67GiB，既有bigdata-major／Memgraph仍连续运行，未启停或关闭其它应用。
+
+f623-independent-restore-matrix现启动完整wrapper的database_restore与completed_database_restore两窗口，RUN_OFFLINE_RELEASE_INSTALL=1／原f517-cache-wheels／五live门／DB2／既有bigdata-major客户端与loopback RustFS；本次新建两套原锁独立安装，产品精确92c930371ba63d0923bc4fe8f5449bc45099da32，两个冻结测试源码保持。两窗口各自四桶900秒STS、20秒租约／2秒heartbeat／预算与等待不变，不沿用§622旧pending结果；默认绿不代替受限身份组合。完整结果与独立原件／权限撤销读回待终态。
+
+本次两个新环境均安装完成、pip check通过，安装stderr空；精确产品归档SHA256=23f3f1687cc8d4c7b9235e4aa2f25a6fa665daa8b2b7be888c5fe1caecfd43de、3542593字节，117 distributions。第一database_restore窗口已显示通过并写完整result／database原件，阶段读回exit0核源5／恢复6入口、87表原始与恢复摘要严格相等、5模型请求／16对象保存bytes／SHA、正式终态重投零新增、源库不变与目标库清理。第二completed窗口仍在运行，整组JUnit与独立环境销毁／完整读回待最终终态；不将首窗口绿色提前称为双窗口通过。一次只读安装观察将pytest current别名与真实目录重复匹配而ValueError，过滤别名后读回成功，完整验收进程未重启／源码未改。
+
+完整f623-independent-restore-matrix终态实际 **2 passed／2247.10秒（37分27秒），0skip／failure／error／deselect／warning**，原命令`python -u -m pytest tests/test_restricted_controlled_case_restore_cli.py -q -rs --tb=short --basetemp=.codex-logs/f623-independent-restore-matrix -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f623-independent-restore-matrix.xml`。同一最终源码串行跑两窗口，各自沿原140断言全链；pending源5维护／恢复6受限、completed源7维护／恢复4受限共22 ENTRY，117 distributions与独立consumer来源均通过。completed原正式结果／TestRun ACK后87表PG完整恢复、16模型对象删除确认缺失再恢复／重复恢复，四受限入口均无framework_model_request_started，初始化lazy performance_metrics后的88表目标全摘要在终态重投前后严格相等，原Result ID／Task／Session保持。两窗口各5整体模型请求／4completed账本／POST GET DELETE各1、16对象与safe原文、终态重投零新增模型／HTTP效果；没有为低内存延长租约、STS或等待。
+
+`python -X utf8 .codex-logs/f623-readback.py`实际 **exit0**：核本次两节点JUnit、精确92c930371产品与归档SHA、22入口实际维护／受限用户名和PG40／MySQL5／Redis42＋observer11、全部32对象保存bytes／SHA、completed ZIP长度／SHA／manifest完整原URI与内容。核两组87表原始／恢复摘要、源库不变、目标最终与原restore evidence相等，completed初始化后目标全表严格不变；MySQL全部物理原件保持、PG结构／migration保持、正式Run completed／Item passed与原Result逐值相等、四completed恢复入口零模型调用。两组自有源／目标库当前不存在、临时PG／MySQL账号count0、双Redis撤权／新认证拒绝／原admin ACL保持、各四桶／IAM／派生session撤销；两独立prefix均已删除。读回输出`target_unchanged_on_terminal_replay=false`仅为pending窗口未要求全表不变的范围标记（其审批续跑本就写入结果），不是该窗口验收失败。
+
+最终compileall、pip check、diff check均通过，两个冻结测试摘要保持，formal helper完整AST与HEAD相同且原140断言保留；原锁和v3草稿SHA保持。ruff／mypy未安装未运行。实际服务曾低至约0.39GiB可用内存，本次仍按原参数终态通过，不能据此宣布所有自然失租现场已修复。没有运行其它正式恢复矩阵／源受限恢复、真实供应商或embedding／跨主机／所有模式及生产全局排空；§616–617真实配置两case失败与停止付费事实保持，不拿本地合成模型绿覆盖。
+
+映射：v4 A1／F§14.3／H12→§623→原受限PG恢复wrapper新增completed矩阵／完整目标摘要和原件oracle、scope契约、质量门／本记录→缺覆盖1红＋7绿→最终32消费者绿；默认completed1绿／独立读回exit0；本次双原锁安装两窗口2绿0skip／完整独立读回exit0→待审批和完成态PG恢复消费者均在最终源码受限身份／独立安装及进程通过，completed原16模型对象真实恢复与终态不执行已验。只提交本轮四相关文件`【test】验证完成态恢复后的受限终态消费者`，实际ID见Git／后续，不含原v3草稿或私有证据、不push／PR。goal保持active，后续继续原Redis／MySQL等恢复窗口与源受限组合，其它完整v4出口不缩小；整体剩余仍粗估 **4–8周有效开发与验收**，端点／真实外部环境等待另计，非本节子步完成即全系统完成。

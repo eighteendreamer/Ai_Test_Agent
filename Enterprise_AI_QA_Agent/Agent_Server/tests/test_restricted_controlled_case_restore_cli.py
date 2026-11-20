@@ -1,4 +1,4 @@
-"""Original formal pending approval on a fully restored, restricted consumer."""
+"""Original formal approvals and terminal results on restricted restored stores."""
 from contextlib import asynccontextmanager
 import hashlib
 import json
@@ -29,8 +29,9 @@ pytestmark = pytest.mark.skipif(any(os.getenv(name) != "1" for name in (
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["database_restore", "completed_database_restore"])
 async def test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers(
-    tmp_path, scoped_installed_releases, postgres_commands, request,
+    tmp_path, scoped_installed_releases, postgres_commands, request, boundary,
 ):
     installation, material, pythons, prefixes = scoped_installed_releases
     store, references, sources = await build_installed_release_pair(tmp_path, scoped_installed_releases)
@@ -71,13 +72,23 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                 assert restored["owned_target_removed_after_no_connections"]
                 assert restored["source_database"] == observed["source_database"] != restored["restored_database"]
                 assert restored["restored_database"] == observed["restored_postgres"]["database"]
-                assert evidence["boundary"] == "database_restore" and evidence["lost_task_id"] is None
+                assert evidence["boundary"] == boundary and evidence["lost_task_id"] is None
                 assert len(evidence["model_calls"]) == 5 and len(evidence["model_ledger"]) == 4
                 assert all(row["phase"] == "completed" for row in evidence["model_ledger"])
                 assert [row[0] for row in evidence["tool_effects"]] == ["POST", "GET", "DELETE"]
                 assert evidence["terminal_replay_additional_model_calls"] == evidence["terminal_replay_additional_effects"] == 0
-                assert restored["model_calls_at_restore"] == 4 and restored["existing_tool_effects"] == 2
-                assert len(restored["verified_original_model_objects"]) == 12
+                if boundary == "completed_database_restore":
+                    assert restored["model_calls_at_restore"] == 5 and restored["existing_tool_effects"] == 3
+                    assert restored["object_restore"] == {"created": 16, "existing": 0}
+                    assert restored["object_archive"]["object_count"] == 16
+                    assert restored["original_model_objects"] == evidence["verified_model_objects"]
+                    assert restored["result_id"] == evidence["result_id"] == item["result_id"]
+                    assert restored["original_tasks_sha256"] == evidence["terminal_tasks_sha256"]
+                    assert restored["original_session_sha256"]
+                    assert databases["initial_target_tables"] == databases["final_target_tables"]
+                else:
+                    assert restored["model_calls_at_restore"] == 4 and restored["existing_tool_effects"] == 2
+                    assert len(restored["verified_original_model_objects"]) == 12
                 assert len(evidence["verified_model_objects"]) == 16
                 for item in evidence["verified_model_objects"]:
                     assert item["storage_uri"].startswith("rustfs://" + bucket + "/framework-models/")
@@ -94,8 +105,15 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                         service._settings.storage.rustfs_upload_quarantine_bucket):
                     assert admin.list_objects_v2(Bucket=name).get("KeyCount", 0) == 0
                 source_names = {"formal-case-api", "formal-case-run-worker", *["formal-case-v2-" + str(i) for i in range(3)]}
-                restored_names = {"formal-restored-api", "formal-case-v2-3", "formal-run-deferred-terminal",
-                    "formal-case-terminal-replay-0", "formal-case-terminal-replay-1", "formal-run-terminal-replay"}
+                restored_names = {"formal-case-terminal-replay-0", "formal-case-terminal-replay-1", "formal-run-terminal-replay"}
+                if boundary == "completed_database_restore":
+                    source_names |= {"formal-case-v2-3", "formal-run-deferred-terminal"}
+                    restored_names.add("formal-restored-completed-api")
+                    for name in restored_names:
+                        log = (tmp_path / (name + ".stderr")).read_text(encoding="utf-8")
+                        assert "framework_model_request_started" not in log
+                else:
+                    restored_names |= {"formal-restored-api", "formal-case-v2-3", "formal-run-deferred-terminal"}
                 proofs = {path.stem.removesuffix(".release"): json.loads(path.read_bytes())
                     for path in tmp_path.glob("*.release.json")}
                 assert set(proofs) == source_names | restored_names
@@ -115,10 +133,15 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                         assert identity["postgres_user"] == observed["source_postgres_user"]
                         assert identity["mysql_user"] == observed["source_mysql_user"]
                 (tmp_path / "restricted-restored-formal-result.json").write_text(json.dumps({
+                    "boundary": boundary,
                     "reference": reference, "installation_evidence": str(installation), "processes": proofs,
                     "database_identities": observed, "restored_consumer_count": len(restored_names),
-                    "source_uses_maintenance_fixture": True, "pg_restored_mysql_redis_objects_retained": True,
-                    "original_pending_approval_completed": True, "original_140_assertions_preserved": True,
+                    "source_uses_maintenance_fixture": True,
+                    **({"pg_and_model_objects_restored_mysql_redis_retained": True}
+                        if boundary == "completed_database_restore" else {"pg_restored_mysql_redis_objects_retained": True}),
+                    **({"original_terminal_result_and_objects_restored_without_execution": True}
+                        if boundary == "completed_database_restore" else {"original_pending_approval_completed": True}),
+                    "original_140_assertions_preserved": True,
                     "runtime_scan_and_observer_write_denied": True, "credentials_persisted": False,
                     "real_supplier_or_cross_host_proven": False}, indent=2), encoding="utf-8")
 
@@ -129,6 +152,7 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
             assert await PerfMetricsStore(maintenance).initialize()
             before = database_facts(maintenance, maintenance.deep_agents.checkpoint_schema)
             mysql_before = mysql_database_facts(maintenance)
+            initial_target_tables = database_rows(maintenance)
             prefix = maintenance.orchestration.redis_task_stream.rsplit(":", 1)[0]
             # Formal's default v2 stream is a distinct owned namespace. Bind
             # the actual frozen queue too, rather than deriving all scopes
@@ -175,11 +199,12 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                         (tmp_path / "restricted-restored-formal-databases.json").write_text(json.dumps({
                             "postgres_before": before, "postgres_after": after,
                             "mysql_before": mysql_before, "mysql_after": mysql_after,
+                            "initial_target_tables": initial_target_tables,
                             "final_target_tables": database_rows(maintenance),
                             "final_runs": final_runs, "final_items": final_items}, indent=2), encoding="utf-8")
 
         await formal.test_formal_case_runs_through_production_api_and_agent_v2_cli(
-            tmp_path, (store, FrameworkReleaseReference.model_validate(reference)), "database_restore", request,
+            tmp_path, (store, FrameworkReleaseReference.model_validate(reference)), boundary, request,
             runtime_factory=runtime_factory, object_bucket=bucket, restored_runtime_factory=restored_runtime,
             stream_observer_url=os.environ["QA_ISOLATED_RUNTIME_REDIS_URL"])
     for directory in (tmp_path / "restored-redis-runtime", tmp_path / "restored-redis-observer"):

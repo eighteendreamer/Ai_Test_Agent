@@ -6,6 +6,7 @@ import pytest
 
 from tests import test_controlled_case_execution_cli as formal
 from tests import test_restricted_controlled_case_cli as restricted
+from tests import test_restricted_controlled_case_restore_cli as restored
 
 
 @pytest.mark.asyncio
@@ -57,3 +58,9 @@ async def test_formal_restore_accepts_runtime_scope_after_original_backup(tmp_pa
         await formal.test_formal_case_runs_through_production_api_and_agent_v2_cli(
             tmp_path, (), boundary, request, runtime_factory=runtime, restored_runtime_factory=object())
     assert requested == ["postgres_commands"]
+
+
+def test_restricted_formal_pg_restore_includes_original_completed_result_boundary():
+    function = restored.test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers
+    marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
+    assert any("completed_database_restore" in mark.args[1] for mark in marks)
