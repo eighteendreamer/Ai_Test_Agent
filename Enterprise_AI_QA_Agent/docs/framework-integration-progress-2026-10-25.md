@@ -25876,7 +25876,7 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f643-readback.py
 
 TDD 先在该既有 Runner 服务场景加入正式报告契约断言。首轮 `test_runner_queue_artifact_report_and_requeue` **1 failed**：旧 DTO 没有 `adjudication_status`，在读取裁决状态时抛 `AttributeError`；这是目标报告契约缺失的红灯。前端测试新增“Runner 完成与正式裁决分开显示”断言，旧组件 **1 failed／3 passed**，UI 只展示原 `status` 和百分比，没有裁决状态。实现后一次中间运行的 Markdown 百分比格式断言预期 `100%`、实际序列化为 `100.0%`，仅修正测试格式预期，没有修改产品语义或放宽 oracle。
 
-采用方式：在唯一报告 DTO 中明确 `adjudication_status=not_assessed`、`pass_rate=null`，另提供 `completion_rate`；服务摘要、Markdown、环境统计和兼容性面板均使用 Runner 完成/失败措辞，不把 completed 解释成 case 通过。保留 Runner 原任务状态、失败和 recovery 统计、模式调用明细及原报告取数接口；不新增 Runner、case 判定算法、RunItem 或数据库结构。服务响应契约同步 TypeScript 类型和 UI 测试；仓库全局检索确认 `pass_rate` 的兼容性报告消费者仅是该服务及上述前端和测试。依赖与生产路由配置不变。
+采用方式：在唯一报告 DTO 中明确 `adjudication_status=not_assessed`，另提供 `completion_rate`。为保持既有 API 数值类型，未裁决时 `pass_rate` 保留数值 `0` 作为非权威哨值；消费者须以 `adjudication_status` 识别未裁决，不能将该哨值解释成正式 case 失败率。服务摘要、Markdown、环境统计和兼容性面板均使用 Runner 完成/失败措辞，不把 completed 解释成 case 通过。保留 Runner 原任务状态、失败和 recovery 统计、模式调用明细及原报告取数接口；不新增 Runner、case 判定算法、RunItem 或数据库结构。服务响应契约同步 TypeScript 类型和 UI 测试；仓库全局检索确认 `pass_rate` 的兼容性报告消费者仅是该服务及上述前端和测试。依赖与生产路由配置不变。
 
 本节同时核实了计划批准/冻结缺口：草稿 API 返回调用方持有的 plan；`/plans/dispatch` 将调用方提交的完整 plan 直接交给 `_execute_approved_plan()`，当前实现只对 `plan.risks` 要求 `confirm_risks=true`。UI 的确认按钮是请求发起端的显式交互，但 Runner 服务持久 state 只含 Runner/task/artifact，没有已批准 plan/version、批准主体及冻结 case/environment 选择的记录；服务也没有可复用的批准版本存储或回执。因此当前不能证明派发内容就是用户审核过的冻结矩阵。该项映射 v4 E／§12.2 的矩阵冻结与环境调度出口，仍是待实现架构工作；本次报告语义修复未引入 server-side allowlist、未伪称 hash 或客户端对象提供了持久批准证明，也未改写外部批准契约。
 
@@ -25905,6 +25905,6 @@ git diff --check
 # compileall 通过；No broken requirements found；diff check 通过
 ```
 
-范围说明：Python 服务测试使用本地 Runner JSON state 与正式 ASGI 路由，未连接在线兼容 Runner、真实浏览器/移动设备或正式 AgentCase Worker；前端测试使用 jsdom。没有启动 Docker/服务、调用供应商或外部业务目标。只证明报告不再虚报 Runner completed 为 case passed；兼容性计划服务端冻结与批准主体、case/environment 到正式 RunItem/Assessment/Verification 的关联和差异裁决、在线 Runner 及各类真实环境仍待验收。
+范围说明：Python 服务测试使用本地 Runner JSON state 与正式 ASGI 路由，未连接在线兼容 Runner、真实浏览器/移动设备或正式 AgentCase Worker；前端测试使用 jsdom。没有启动 Docker/服务、调用供应商或外部业务目标。只证明报告不再虚报 Runner completed 为 case passed，并维持旧 `pass_rate` 数值类型；兼容性计划服务端冻结与批准主体、case/environment 到正式 RunItem/Assessment/Verification 的关联和差异裁决、在线 Runner 及各类真实环境仍待验收。
 
 映射：v4 E／§12.2、§13.2–§13.3 → §644 → `CompatibilityExecutionReport`、`CompatibilityRunnerService.build_report()`、兼容性面板/类型及跨层测试 → TDD 红灯后服务 329 passed、前端 604 passed、类型检查/构建/语法/依赖/diff 检查通过 → 仅 Runner 执行完成与 case 裁决分离已实现；计划冻结/批准回执、正式 AgentCase 裁决、真实环境与 E3/E4 仍待 → 代码与本节记录已随 `f441d6e7e` 提交。goal 保持 active；全项目时间仍按已核实的粗估 **4–8周有效开发与验收**，外部等待另计。

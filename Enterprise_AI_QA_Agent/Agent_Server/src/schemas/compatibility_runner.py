@@ -522,7 +522,7 @@ class CompatibilityExecutionReport(BaseModel):
     cancelled_tasks: int = 0
     pending_tasks: int = 0
     completion_rate: float = 0
-    pass_rate: float | None = None
+    pass_rate: float = 0
     artifact_count: int = 0
     environments: list[CompatibilityEnvironmentReport] = Field(default_factory=list)
     failures: list[CompatibilityFailureReport] = Field(default_factory=list)

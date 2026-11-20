@@ -1215,7 +1215,7 @@ class CompatibilityRunnerService:
             cancelled_tasks=cancelled,
             pending_tasks=pending,
             completion_rate=completion_rate,
-            pass_rate=None,
+            pass_rate=0,
             artifact_count=len(artifacts),
             environments=environment_reports,
             failures=failures,

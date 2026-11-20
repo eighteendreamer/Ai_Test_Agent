@@ -282,7 +282,7 @@ export interface CompatibilityExecutionReport {
   pending_tasks: number;
   adjudication_status: "not_assessed";
   completion_rate: number;
-  pass_rate: number | null;
+  pass_rate: number;
   artifact_count: number;
   environments: CompatibilityEnvironmentReport[];
   failures: CompatibilityFailureReport[];

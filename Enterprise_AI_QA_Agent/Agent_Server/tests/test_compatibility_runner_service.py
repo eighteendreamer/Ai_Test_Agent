@@ -1436,7 +1436,8 @@ async def _exercise_runner_service(root: Path):
     report = await service.build_report(dispatch_id=dispatch_plan.dispatch_id)
     assert report.status == "completed"
     assert report.adjudication_status == "not_assessed"
-    assert report.pass_rate is None
+    assert report.pass_rate == 0
+    assert isinstance(report.pass_rate, float)
     assert report.completion_rate == 100
     assert "通过率" not in report.summary
     assert "- 裁决状态：尚未进行正式用例裁决" in report.markdown
@@ -2023,7 +2024,7 @@ async def _exercise_cancelled_runner_report(root: Path):
     assert report.cancelled_tasks == 1
     assert report.completed_tasks == 0
     assert report.adjudication_status == "not_assessed"
-    assert report.pass_rate is None
+    assert report.pass_rate == 0
     assert report.completion_rate == 0
     assert report.environments[0].status == "cancelled"
     assert report.environments[0].cancelled == 1
