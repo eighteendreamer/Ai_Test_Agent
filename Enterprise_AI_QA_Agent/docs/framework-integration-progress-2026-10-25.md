@@ -25576,3 +25576,38 @@ git diff --check
 ```
 
 证据：真实生产 API 创建 project/session/case/suite/run，RunService 写入 outbox；正确 stream relay 领取 1 条；独立 worker 进程退出码 0；读回 run 为 `completed`、结果为 `passed`、verification id 非空；loopback 目标实际收到一次 `GET /health`。这证明 smoke 的本地 E2 进程／持久化链路，仍不等于 RustFS 资产归档、跨进程强杀恢复、失败回归运行、真实供应商／浏览器或 E4 灰度回滚。新增测试文件受全局 `tests/**` ignore 影响，提交需 `git add -f`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E/F、§12.1–§12.2、§13.2 → §633 → 生产 API／outbox／独立 Worker smoke 闭环 → 队列误配红（0 relay）→修正后 1绿、41绿、静态检查通过 → 本地 E2 入口已验证；资产恢复／失败回归／真实目标与 E3/E4 仍待 → commit `d8ed7862a`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 634. v4 E／F、§12.1–§12.2、§13.3：Smoke 失败结果创建新回归运行并重新执行（2026-11-21）
+
+承接§633。把真实 Worker 测试参数化为正常通过和 `failure-regression` 两个窗口：首次 loopback 请求返回 HTTP 500，原运行保留失败证据；随后调用正式 `/runs/{run_id}/regression`，再次 relay 同一生产 Redis stream，由第二个独立 Worker 执行，目标第二次返回 200。
+
+首轮失败证据：原 smoke Runner 的 `run_result` 已正确保存 `status=failed`、HTTP 500 和 `environment_unavailable`，但正式 `TestCaseResultRecord.status` 投影为 `error`；回归入口允许 `failed/error/blocked`，因此保留该真实分类。第二次执行未到目标，读回 `error_message=plan_version_conflict`，定位到 `CaseExecutionAdapter._build_smoke_arguments` 为所有 Run 复用了 `test-run-{case_id}-v{version}` 的 inline plan identity，catalog 将新回归冻结判为同版本冲突。
+
+参考位置→问题→采用方式：同一适配器已有固定 case/version 与 RunItem identity，`SmokePlanStore` 已按 `plan_id/version` 做不可变冻结；本步把已有正式 `run.id:item.id` 绑定传入 smoke 参数构建，只改变 inline plan 的运行身份，不复制存储或回归调度逻辑。原 Run 重试保持同一 Run/Item identity，正式 regression Run 获得新的 plan identity。
+
+TDD 与实际验证：
+
+```powershell
+# Agent_Server
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_case_execution_adapter.py::test_smoke_adapter_scopes_inline_plan_identity_to_the_formal_run -q -rs --tb=short
+# 修复前：1 failed，两个 Run 的 plan_id 均为 test-run-case-1-v1
+
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_case_execution_adapter.py -q -rs --tb=short
+# 26 passed／4.52 秒／无 skip、failure、error、warning
+
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+E:\MiniConda3\envs\Agent\python.exe -m pytest 'tests/test_smoke_execution_worker_cli.py::test_smoke_case_runs_through_production_api_outbox_and_worker[failure-regression]' -q -rs --tb=short --basetemp=.codex-logs/f640-smoke-regression-fixed
+# 1 passed／35.29 秒／无 skip、failure、error、warning
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_execution_worker_cli.py tests/test_case_execution_adapter.py tests/test_smoke_case_execution_system.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_mode_skills.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/f641-smoke-regression-consumers
+# 43 passed／60.01 秒／无 skip、failure、error、warning、deselect
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src tests
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 通过；pip check: No broken requirements found；diff-check 通过
+```
+
+最终证据：首次结果保留为失败／error 分类及 500 证据；新 regression Run 创建成功，`run_kind=regression`，第二个 Worker 退出码 0，第二次目标请求返回 200，回归结果 `passed`，且 `regression_source_result_id` 指向原失败结果。该步证明本地 E2 smoke 失败回流闭环，不等于真实供应商、RustFS 归档恢复、跨进程强杀恢复或 E4。变更为 `Agent_Server/src/application/test_runs/case_execution.py`、`Agent_Server/tests/test_case_execution_adapter.py`、`Agent_Server/tests/test_smoke_execution_worker_cli.py`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E/F、§12.1–§12.2、§13.3 → §634 → 失败证据保留、正式 regression Run、outbox/独立 Worker 再执行 → 1红＋根因诊断→26绿、1 live regression 绿、43跨层绿 → smoke 失败回流已接通；RustFS、强杀恢复、真实目标与 E3/E4 仍待 → commit `206f9cd34`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。

@@ -151,6 +151,7 @@ class CaseExecutionAdapter:
             case=case,
             version=version,
             raw_arguments=raw_arguments if isinstance(raw_arguments, dict) else {},
+            execution_identity=f"{run.id}:{item.id}",
         )
         for key in list(arguments):
             if is_reserved_tool_argument(key):
@@ -211,6 +212,7 @@ class CaseExecutionAdapter:
         case: TestCaseRecord,
         version: TestCaseVersionRecord,
         raw_arguments: dict[str, Any],
+        execution_identity: str = "",
     ) -> dict[str, Any]:
         """按模式把通用版本信封转换成现有 Runner 的公开参数。"""
         arguments = deepcopy(raw_arguments)
@@ -218,7 +220,12 @@ class CaseExecutionAdapter:
         if case.mode_key == "api_testing":
             return self._build_api_arguments(case, version, arguments)
         if case.mode_key == "smoke_testing":
-            return self._build_smoke_arguments(case, version, arguments)
+            return self._build_smoke_arguments(
+                case,
+                version,
+                arguments,
+                execution_identity=execution_identity,
+            )
         if case.mode_key == "compatibility_testing":
             arguments.setdefault("action", "execute_approved_plan")
             return arguments
@@ -292,6 +299,8 @@ class CaseExecutionAdapter:
         case: TestCaseRecord,
         version: TestCaseVersionRecord,
         arguments: dict[str, Any],
+        *,
+        execution_identity: str = "",
     ) -> dict[str, Any]:
         """把可无损表达的 HTTP/页面步骤编译为单用例 SmokeExecutionPlan。"""
         arguments.setdefault("action", "execute_approved_plan")
@@ -379,6 +388,8 @@ class CaseExecutionAdapter:
             item["step_type"] == "ui" for item in smoke_steps
         ) else "api"
         plan_id = f"test-run-{case.id}-v{version.version}"
+        if execution_identity:
+            plan_id = f"{plan_id}-{execution_identity}"
         arguments["plan"] = {
             "plan_id": plan_id,
             "version": version.version,

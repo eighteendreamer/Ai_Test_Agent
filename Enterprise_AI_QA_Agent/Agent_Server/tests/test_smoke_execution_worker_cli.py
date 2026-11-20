@@ -27,14 +27,15 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.mark.asyncio
-async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path):
+@pytest.mark.parametrize("regression", [False, True], ids=["pass", "failure-regression"])
+async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path, regression):
     requests: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             requests.append(self.path)
             body = b'{"status":"ok"}'
-            self.send_response(200)
+            self.send_response(500 if regression and len(requests) == 1 else 200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -174,9 +175,43 @@ async def test_smoke_case_runs_through_production_api_outbox_and_worker(tmp_path
 
                 detail = await get(f"/runs/{run_id}")
                 assert detail["run"]["status"] == "completed", detail
-                assert detail["results"][0]["status"] == "passed", detail
-                assert detail["results"][0]["verification_ids"]
-                assert requests == ["/health"]
+                original_result = detail["results"][0]
+                if not regression:
+                    assert original_result["status"] == "passed", detail
+                    assert original_result["verification_ids"]
+                    assert requests == ["/health"]
+                    return
+
+                assert original_result["status"] in {"failed", "error", "blocked"}, detail
+                regression_run = await post(
+                    f"/runs/{run_id}/regression",
+                    {"result_ids": [original_result["id"]]},
+                    201,
+                )
+                assert regression_run["run"]["run_kind"] == "regression"
+                regression_run_id = regression_run["run"]["id"]
+                assert await PostgresTaskOutbox(settings).relay_once(worker_queue, limit=1) == 1
+                regression_worker = processes.start(
+                    "smoke-regression-worker",
+                    "-m",
+                    "src.cli.run_redis_worker",
+                    "--once",
+                    "--worker-id",
+                    "smoke-regression-worker",
+                )
+                assert await processes.wait(regression_worker, timeout=180) == 0
+                retried = await get(f"/runs/{regression_run_id}")
+                assert retried["run"]["status"] == "completed", retried
+                assert retried["run"]["run_kind"] == "regression"
+                assert retried["results"][0]["status"] == "passed", {
+                    "result": {
+                        key: retried["results"][0].get(key)
+                        for key in ("status", "summary", "error_message", "actual", "verification_ids", "tool_job_id")
+                    },
+                    "requests": requests,
+                }
+                assert retried["results"][0]["regression_source_result_id"] == original_result["id"]
+                assert requests == ["/health", "/health"]
         finally:
             await worker_queue.close()
             target.shutdown()

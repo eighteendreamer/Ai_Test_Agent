@@ -233,6 +233,29 @@ def test_smoke_adapter_preserves_a_reviewed_page_step_as_ui():
     assert "api" not in smoke_step or smoke_step["api"] is None
 
 
+def test_smoke_adapter_scopes_inline_plan_identity_to_the_formal_run():
+    case, version, run, item = _fixture("smoke_testing")
+    version = version.model_copy(update={"test_data": {}})
+    adapter = CaseExecutionAdapter(
+        tool_resolver=lambda owner_mode_key: ToolDescriptor(
+            key="smoke-suite-runner",
+            name="Smoke Suite Runner",
+            description="test",
+            category="execution",
+            owner_mode_key=owner_mode_key,
+        )
+    )
+    first = adapter.build_invocation(case=case, version=version, run=run, item=item)
+    second = adapter.build_invocation(
+        case=case,
+        version=version,
+        run=run.model_copy(update={"id": "run-2"}),
+        item=item.model_copy(update={"run_id": "run-2"}),
+    )
+
+    assert first.call.arguments["plan"]["plan_id"] != second.call.arguments["plan"]["plan_id"]
+
+
 def test_performance_adapter_derives_target_but_preserves_reviewed_load_and_safety():
     case, version, run, item = _fixture("performance_testing")
     version = version.model_copy(
