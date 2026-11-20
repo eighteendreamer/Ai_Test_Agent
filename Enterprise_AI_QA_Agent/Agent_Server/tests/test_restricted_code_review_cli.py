@@ -25,7 +25,8 @@ pytestmark = pytest.mark.skipif(any(os.getenv(name) != "1" for name in (
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["complete", "asset_gap"])
+@pytest.mark.parametrize("boundary", ["complete", "asset_gap", "after_asset", "after_snapshot",
+    "final_transaction", "projected", "snapshot_second_loss"])
 async def test_independent_review_preserves_fixed_source_and_native_recovery_under_restricted_stores(
         tmp_path, scoped_installed_releases, monkeypatch, boundary):
     installation, material, pythons, prefixes = scoped_installed_releases
@@ -66,9 +67,21 @@ async def test_independent_review_preserves_fixed_source_and_native_recovery_und
             assert len(evidence["model_ledger"]) == 2
             assert evidence["terminal_replay_additional_calls"] == 0
             assert evidence["structured_guidance"] == review.GUIDANCE
-            if boundary == "asset_gap":
+            if boundary != "complete":
                 assert evidence["native_oracle"] is not None
                 assert evidence["projected_stage"]["phase"] == "projected"
+                assert len(evidence["native_oracle"]["messages"]) == 6
+                links = evidence["projected_stage"]["recoveries"]
+                assert len(links) == (2 if boundary == "snapshot_second_loss" else 1)
+                assert links[-1]["resume_phase"] == ("settling" if boundary == "projected" else "finalizing")
+                for markers in evidence["recovery_markers"].values():
+                    assert markers["official_chat_model_created"] == markers["deep_agent_root_stream_bound"] == 0
+            if boundary in {"after_snapshot", "final_transaction", "snapshot_second_loss"}:
+                assert evidence["partial_rows"] is not None
+                assert evidence["projected_stage"]["source_manifest"]["snapshot_projection_commit"]
+            if boundary == "snapshot_second_loss":
+                assert evidence["late_owner_write_rejected"] and evidence["lost_task_id"]
+                assert evidence["terminal_lost_sha256"] and evidence["terminal_origin_sha256"]
             after = database_facts(maintenance, runtime.deep_agents.checkpoint_schema)
             def structure(facts):
                 return {name: {key: value for key, value in item.items() if key != "rows_sha256"}
@@ -88,6 +101,8 @@ async def test_independent_review_preserves_fixed_source_and_native_recovery_und
             expected = {"code-review-api", "code-review-terminal-replay"} | ({"code-review-worker"}
                 if boundary == "complete" else {"code-review-killed", "code-review-recovery-admission",
                     "code-review-recovery-finalizer"})
+            if boundary == "snapshot_second_loss":
+                expected |= {"code-review-recovery-lost", "code-review-recovery-admission-second"}
             assert set(proofs) == {name + ".release.json" for name in expected}
             for proof in proofs.values():
                 assert proof["release_reference"] == reference and proof["prefix"] == str(prefixes[1])

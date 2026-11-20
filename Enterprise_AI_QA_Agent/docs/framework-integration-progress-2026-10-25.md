@@ -24958,3 +24958,21 @@ f610-final-consumers同六文件实际 **145 passed／26.32秒，0skip／failure
 私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f610-readback.py')"`实际exit0，核六份红绿JUnit、三最终源码SHA、精确制品／双独立来源、complete三／asset_gap五业务进程实际受限身份、2＋2 completed模型账本／16对象、6原生消息与恢复模型入口0、MySQL原件／PG结构保持、双份PG／MySQL账号当前不存在、双Redis撤权／新认证拒绝／admin ACL不变及两S3桶／IAM／派生会话撤权，锁与原v3稿SHA保持。compileall／pip check／diff check通过，ruff／mypy缺失未运行；所有自有运行句柄已终态，无SLOWLOG RESET、未启停服务，提交前另查自有进程。
 
 映射：v4 D／§12.2、F／§14.3→§610→原代码审查harness可选资源边界、新独立受限complete／asset_gap测试及契约、质量门／本记录→缺接缝1红→145绿→首完整2红（漏独立进程工厂）→装配按原同类修正145绿→新双安装完整2绿0skip＋原默认3绿0skip→固定本地项目在同时受限四存储中的真实API／独立CLI和资产前强杀恢复已验，无产品代码／权限／依赖变更。其它恢复窗口／流式取消与follow-up在此组合下、跨主机／真实供应商问题质量／embedding／自然失租现场／生产全局排空和完整其它v4出口继续未完成。仅五相关文件提交`【test】验证代码审查受限运行与资产前恢复`，实际ID以Git／交付为准；不含v3／私有原件，不push／PR。整体goal active，后续按原代码审查恢复矩阵继续剩余窗口，不能视本子步为全系统完成；总体仍粗估 **4–8周有效开发与验收**，环境授权等待另计。
+
+## 611. v4 D／H05–H07、F／§14.3：受限四存储的原代码审查完整恢复窗口（2026-11-20，未提交）
+
+§610实际提交9dff49f2a96002d110d6176e36c27e3e6f39c3fd，上一goal turn有代码／测试／提交实际进展。续接核Git只有原v3稿和私有证据，暂存空；Memgraph／bigdata-major原服务持续运行未启停，当前约0.78GiB可用内存，继续串行且不关闭用户应用。读原review七窗口的SQL门／原生oracle／snapshot和event部分投影／projected settlement及第二次强杀谱系、原restricted helper和质量门。此前同时受限只验complete／asset_gap，不能代表剩余五窗口。
+
+参考位置→问题→采用方式：test_code_review_execution_cli原after_asset／after_snapshot／final_transaction／projected／snapshot_second_loss→已有同一正式恢复链缺独立受限四存储覆盖→仅扩展test_restricted_code_review_cli同一原函数的参数矩阵，并在原完整断言之上核六native messages、恢复link数量／resume_phase、所有恢复进程模型入口0、snapshot部分原件存在和第二次失租late owner拒绝／原Task摘要。新增实际来源只对第二次失租精确增加两原进程，不复制恢复逻辑、不改产品／权限／租约或超时。维护SQL门仍原维护账号，所有业务进程仍原独立consumer与同一受限身份。
+
+TDD：test_code_review_runtime_scope_contract直接读取两个已定义pytest矩阵，f611-matrix-red实际 **5 failed／3 passed／12.28秒**，准确缺after_asset／after_snapshot／final_transaction／projected／snapshot_second_loss五项，原complete／asset_gap和原接缝三绿。最小矩阵扩展后原六文件消费者f611-consumers实际 **152 passed／28.28秒，0skip／failure／error／warning**。该契约绿色只证明覆盖声明和安全消费者，不冒充五个实际窗口通过。
+
+两最终测试SHA冻结f611-source-sha256.json，compileall通过；全新f611-matrix完整`python -u -m pytest tests/test_restricted_code_review_cli.py -q -rs --tb=short --basetemp=.codex-logs/f611-matrix -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f611-matrix.xml`已启动，原五live门／DB2／loopback RustFS／bigdata-major、RUN_OFFLINE_RELEASE_INSTALL=1及原f517-cache-wheels。七窗口同一模块两套本次原锁环境串行执行，精确9dff49f2a制品；每节点独立UUID库／账号／S3桶。原两窗口也在本次源码重验，不沿用§610历史绿色代替。最终结果待终态；其它stream／follow-up／真实供应商／跨主机等不在本次窗口范围，完整goal保持active。
+
+全新f611-matrix完整实际 **7 passed／2782.96秒（46分22秒），0skip／failure／error／deselect／warning**。两套本次原锁全新环境安装／pip check／stderr空，精确9dff49f2a96002d110d6176e36c27e3e6f39c3fd制品，七窗口分别独立UUID资源／账号且串行完成；原complete／asset_gap两项也在本次最终源码实际重跑。共35份业务ENTRY来源：complete3、五单次恢复各5、snapshot_second_loss7，均核独立consumer prefix／精确源码／117 distributions与受限PG40／MySQL5、Redis42＋11及checkpoint_auto_setup=false。每窗口2条completed模型账本／8个唯一模型对象bytes与SHA，全部7项终态重投零新增调用、唯一turn.completed、固定源文件和隐藏文件不变。
+
+六恢复窗口完整六native messages及proof与原生终态逐项相等；after_asset复用原结果资产，after_snapshot／final_transaction／snapshot_second_loss保留原snapshot_projection_commit与snapshot／部分事件逐行原件，projected仅settling、没有再次finalizing。第二次强杀实际保存second-loss-before-recovery原件，两link前驱Task／Attempt连续、原origin／lost Task摘要与原model ledger保持，late owner调用原resume_finalizing实拒绝，恢复与重放所有original model／root stream入口0。所有账号／桶和流观察仍原权限，未改产品、租约／预算、依赖或超时；该人工SQL边界强杀不等于自然失租首因修复。
+
+私有`python -X utf8 -c "import runpy;runpy.run_path('.codex-logs/f611-readback.py')"`实际exit0核3份红绿JUnit／两最终源码SHA、七节点35进程／14条模型ledger／56对象证据、恢复6消息与谱系／旧owner、七组PG／MySQL账号当前不存在、双Redis账号撤销／新认证拒绝／原admin ACL保持和七S3桶／IAM／派生会话撤销，所有API metrics_collect_failed均0，锁与原v3稿SHA保持。compileall、pip check、diff check通过；ruff／mypy缺失未运行。本节未改原默认review实现，原默认完整窗口不重复跑作新证据；当前所有七窗口确实调用同一原实现，现有分段152绿。所有自有执行句柄已终态，提交前另查自有进程。
+
+映射：v4 D／H05–H07、F／§14.3→§611→原受限review矩阵扩展／scope覆盖测试、质量门／本记录→五窗口覆盖红5＋3绿→152消费者绿→两套本次原锁全七窗口7绿0skip→同时受限四存储下的原代码审查七个恢复窗口已验；流式断连／取消／follow-up在此组合、跨主机、真实供应商问题质量／embedding、自然失租首因、生产全局排空及完整其它v4出口仍未完成。仅四相关文件提交`【test】补齐受限代码审查七窗口恢复矩阵`，实际ID见Git／后续，不含原v3／私有证据，不push／PR。整体goal保持active，下一步继续原流式／取消／后续输入同一受限身份验收，未将本矩阵作为全系统完成；整体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
