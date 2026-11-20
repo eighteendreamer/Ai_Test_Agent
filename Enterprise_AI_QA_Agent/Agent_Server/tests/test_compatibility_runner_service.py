@@ -1435,7 +1435,15 @@ async def _exercise_runner_service(root: Path):
 
     report = await service.build_report(dispatch_id=dispatch_plan.dispatch_id)
     assert report.status == "completed"
-    assert report.pass_rate == 100
+    assert report.adjudication_status == "not_assessed"
+    assert report.pass_rate is None
+    assert report.completion_rate == 100
+    assert "通过率" not in report.summary
+    assert "- 裁决状态：尚未进行正式用例裁决" in report.markdown
+    assert "- Runner任务完成率：100.0%" in report.markdown
+    assert "- 通过率：" not in report.markdown
+    assert "通过 1" not in report.markdown
+    assert "Runner完成 1" in report.markdown
     assert "Chrome compatibility baseline passed." not in report.markdown
     assert "## 模式调用结果" in report.markdown
     assert "smoke-suite-runner=completed" in report.markdown
@@ -2014,7 +2022,9 @@ async def _exercise_cancelled_runner_report(root: Path):
     assert report.status == "cancelled"
     assert report.cancelled_tasks == 1
     assert report.completed_tasks == 0
-    assert report.pass_rate == 0
+    assert report.adjudication_status == "not_assessed"
+    assert report.pass_rate is None
+    assert report.completion_rate == 0
     assert report.environments[0].status == "cancelled"
     assert report.environments[0].cancelled == 1
     assert report.recoverable_tasks[0].task_id == task_id

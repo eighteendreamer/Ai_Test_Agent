@@ -1156,7 +1156,7 @@ class CompatibilityRunnerService:
         cancelled = sum(1 for task in tasks if task.status == "cancelled")
         pending = sum(1 for task in tasks if task.status not in {"completed", "failed", "cancelled"})
         total = len(tasks)
-        pass_rate = round((completed / total) * 100, 2) if total else 0
+        completion_rate = round((completed / total) * 100, 2) if total else 0
         environment_reports = self._environment_reports(tasks)
         failures = [
             CompatibilityFailureReport(
@@ -1200,7 +1200,7 @@ class CompatibilityRunnerService:
             failed=failed,
             cancelled=cancelled,
             pending=pending,
-            pass_rate=pass_rate,
+            completion_rate=completion_rate,
         )
         report = CompatibilityExecutionReport(
             report_id=new_id("compat_report"),
@@ -1214,7 +1214,8 @@ class CompatibilityRunnerService:
             failed_tasks=failed,
             cancelled_tasks=cancelled,
             pending_tasks=pending,
-            pass_rate=pass_rate,
+            completion_rate=completion_rate,
+            pass_rate=None,
             artifact_count=len(artifacts),
             environments=environment_reports,
             failures=failures,
@@ -1606,26 +1607,28 @@ class CompatibilityRunnerService:
         failed: int,
         cancelled: int,
         pending: int,
-        pass_rate: float,
+        completion_rate: float,
     ) -> str:
         if total == 0:
             return "暂无兼容性测试执行任务。"
         return (
-            f"兼容性执行报告：共 {total} 个环境任务，通过 {completed}，失败 {failed}，"
-            f"取消 {cancelled}，待完成 {pending}，通过率 {pass_rate}%。"
+            f"兼容性 Runner 执行报告：共 {total} 个环境任务，完成 {completed}，失败 {failed}，"
+            f"取消 {cancelled}，待完成 {pending}，Runner 任务完成率 {completion_rate}%。"
+            "正式用例裁决尚未完成。"
         )
 
     def _report_markdown(self, report: CompatibilityExecutionReport, tasks: list[CompatibilityQueuedTask]) -> str:
         lines = [
             "# 兼容性测试执行报告",
             "",
-            f"- 状态：{report.status}",
+            f"- Runner任务状态：{report.status}",
+            "- 裁决状态：尚未进行正式用例裁决",
             f"- 总任务：{report.total_tasks}",
-            f"- 通过：{report.completed_tasks}",
+            f"- Runner任务完成：{report.completed_tasks}",
             f"- 失败：{report.failed_tasks}",
             f"- 取消：{report.cancelled_tasks}",
             f"- 待完成：{report.pending_tasks}",
-            f"- 通过率：{report.pass_rate}%",
+            f"- Runner任务完成率：{report.completion_rate}%",
             f"- 证据数：{report.artifact_count}",
             "",
             "## 环境结果",
@@ -1634,19 +1637,19 @@ class CompatibilityRunnerService:
             for environment in report.environments:
                 lines.append(
                     f"- {environment.environment_id}：{environment.status}，"
-                    f"通过 {environment.completed} / 失败 {environment.failed} / "
+                    f"Runner完成 {environment.completed} / Runner失败 {environment.failed} / "
                     f"取消 {environment.cancelled} / 待完成 {environment.pending}，"
                     f"证据 {environment.artifact_count}"
                 )
         else:
             lines.append("- 暂无环境执行结果。")
-        lines.extend(["", "## 失败摘要"])
+        lines.extend(["", "## Runner失败摘要"])
         if report.failures:
             for failure in report.failures:
                 artifacts = "，证据：" + ", ".join(failure.artifact_ids[:5]) if failure.artifact_ids else ""
                 lines.append(f"- {failure.environment_id} / {failure.task_id}：{failure.summary}{artifacts}")
         else:
-            lines.append("- 暂无失败任务。")
+            lines.append("- 暂无Runner失败任务。")
         lines.extend(["", "## 可重跑任务"])
         if report.recoverable_tasks:
             for task in report.recoverable_tasks[:20]:

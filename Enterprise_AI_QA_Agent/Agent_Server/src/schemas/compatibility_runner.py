@@ -514,13 +514,15 @@ class CompatibilityExecutionReport(BaseModel):
     runner_id: str | None = None
     generated_at: str
     status: str
+    adjudication_status: Literal["not_assessed"] = "not_assessed"
     summary: str
     total_tasks: int = 0
     completed_tasks: int = 0
     failed_tasks: int = 0
     cancelled_tasks: int = 0
     pending_tasks: int = 0
-    pass_rate: float = 0
+    completion_rate: float = 0
+    pass_rate: float | None = None
     artifact_count: int = 0
     environments: list[CompatibilityEnvironmentReport] = Field(default_factory=list)
     failures: list[CompatibilityFailureReport] = Field(default_factory=list)

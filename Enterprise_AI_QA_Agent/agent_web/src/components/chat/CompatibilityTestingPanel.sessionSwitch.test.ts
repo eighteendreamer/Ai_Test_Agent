@@ -89,7 +89,8 @@ it("drafts once for a new confirmation in the active session", async () => {
 
 it("shows an unknown assignment without automatic redispatch and includes it in manual retry", async () => {
   api.getCompatibilityReport.mockResolvedValue({
-    total_tasks: 1, status: "recovery_required", pass_rate: 0,
+    total_tasks: 1, status: "recovery_required", adjudication_status: "not_assessed",
+    completion_rate: 0, pass_rate: null,
     summary: "An interrupted task needs review.", environments: [], failures: [], artifacts: [], markdown: "",
     recoverable_tasks: [{ task_id: "paused-task", status: "recovery_required" }],
   });
@@ -109,6 +110,31 @@ it("shows an unknown assignment without automatic redispatch and includes it in 
       task_ids: ["paused-task"], statuses: ["failed", "cancelled", "assigned", "recovery_required"],
       reason: "manual_retry_recoverable_from_compatibility_report",
     });
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+it("shows runner completion separately from formal case adjudication", async () => {
+  api.getCompatibilityReport.mockResolvedValue({
+    total_tasks: 1, status: "completed", adjudication_status: "not_assessed",
+    completion_rate: 100, pass_rate: null,
+    summary: "Runner tasks finished; formal case adjudication is pending.",
+    environments: [{
+      environment_id: "env-chrome", total: 1, completed: 1, failed: 0,
+      cancelled: 0, pending: 0, artifact_count: 0, status: "completed",
+    }],
+    failures: [], artifacts: [], markdown: "", recoverable_tasks: [],
+  });
+  const wrapper = mount(CompatibilityTestingPanel);
+  try {
+    await flushPromises();
+    expect(wrapper.text()).toContain("尚未进行正式用例裁决");
+    expect(wrapper.text()).toContain("Runner任务状态 completed");
+    expect(wrapper.text()).toContain("Runner任务完成率 100%");
+    expect(wrapper.text()).toContain("Runner完成 1");
+    expect(wrapper.text()).not.toContain("通过 1");
+    expect(wrapper.text()).not.toContain("null%");
   } finally {
     wrapper.unmount();
   }

@@ -1174,7 +1174,7 @@ onUnmounted(() => {
           <dd>{{ taskSummary.assigned }}</dd>
         </div>
         <div>
-          <dt>通过</dt>
+          <dt>Runner完成</dt>
           <dd>{{ taskSummary.completed }}</dd>
         </div>
         <div>
@@ -1201,7 +1201,9 @@ onUnmounted(() => {
           >
             重跑可恢复任务
           </button>
-          <span class="registry-tag light">{{ executionReport.status }} · {{ executionReport.pass_rate }}%</span>
+          <span class="registry-tag light">
+            Runner任务状态 {{ executionReport.status }} · 尚未进行正式用例裁决 · Runner任务完成率 {{ executionReport.completion_rate }}%
+          </span>
         </span>
       </div>
       <p class="compatibility-risk">{{ executionReport.summary }}</p>
@@ -1223,9 +1225,9 @@ onUnmounted(() => {
         >
           <span :class="['runtime-status-square-dot', `is-${reportEnvironmentTone(environment.status)}`]"></span>
           <span>
-            <strong>{{ environment.environment_id }} · {{ environment.status }}</strong>
+            <strong>{{ environment.environment_id }} · Runner状态 {{ environment.status }}</strong>
             <small>
-              通过 {{ environment.completed }} / 失败 {{ environment.failed }} / 取消 {{ environment.cancelled }} /
+              Runner完成 {{ environment.completed }} / Runner失败 {{ environment.failed }} / 取消 {{ environment.cancelled }} /
               待完成 {{ environment.pending }} ·
               证据 {{ environment.artifact_count }}
             </small>

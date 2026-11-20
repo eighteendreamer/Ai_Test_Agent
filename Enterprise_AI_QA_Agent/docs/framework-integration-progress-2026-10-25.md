@@ -25867,3 +25867,44 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f643-readback.py
 ```
 
 证据范围为当前Agent解释器、真实本机独立生产API／CLI及PG／MySQL／Redis／受限RustFS、官方框架与SDK、合成本地模型／HTTP。新两代回归为Chat独立进程；同进程四协议矩阵不能扩大成独立四协议回归或真实供应商质量。多准备项完整图、版本override重规划、未知效果／更多强杀／双安装／跨主机和E4仍待；§616–617质量失败保留，不用剩余付费额度。原v3稿及私有证据不归属，不升级依赖、不启动Docker、不改生产默认开关。goal保持active，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 644. v4 E／§12.2、§13.2–§13.3：兼容性 Runner 完成与正式用例裁决分离（2026-11-21）
+
+基线 `646957e87cafaaed7924d5cc6c4cc9c80d6eddab`（§643）。§643证明受控 Smoke 可保留原失败并创建新正式 Run；兼容性 Runner 是另一领域路径，本节只修正它的报告语义，不声称兼容模式已接入正式 AgentCase/RunItem 裁决。
+
+审阅 `CompatibilityRunnerService.build_report()`、唯一 `CompatibilityExecutionReport` DTO、`CompatibilityTestingModeRuntime._execute_approved_plan()`、正式 `AgentCaseAssessmentService` 和前端报告消费。根因是报告把 Runner task `completed` 数除以 task 总数直接命名为 `pass_rate`，但 Runner task 表示环境任务结束，不是其中固定 case 的断言已通过。已有服务测试场景中，同一 completed task 含 `smoke-suite-runner=completed` 与 `ui-automation-runner=partial`，报告仍给 100% pass rate；服务没有将这些 case/environment 结果关联到正式 RunItem、Assessment 或 Verification 的裁决投影。
+
+TDD 先在该既有 Runner 服务场景加入正式报告契约断言。首轮 `test_runner_queue_artifact_report_and_requeue` **1 failed**：旧 DTO 没有 `adjudication_status`，在读取裁决状态时抛 `AttributeError`；这是目标报告契约缺失的红灯。前端测试新增“Runner 完成与正式裁决分开显示”断言，旧组件 **1 failed／3 passed**，UI 只展示原 `status` 和百分比，没有裁决状态。实现后一次中间运行的 Markdown 百分比格式断言预期 `100%`、实际序列化为 `100.0%`，仅修正测试格式预期，没有修改产品语义或放宽 oracle。
+
+采用方式：在唯一报告 DTO 中明确 `adjudication_status=not_assessed`、`pass_rate=null`，另提供 `completion_rate`；服务摘要、Markdown、环境统计和兼容性面板均使用 Runner 完成/失败措辞，不把 completed 解释成 case 通过。保留 Runner 原任务状态、失败和 recovery 统计、模式调用明细及原报告取数接口；不新增 Runner、case 判定算法、RunItem 或数据库结构。服务响应契约同步 TypeScript 类型和 UI 测试；仓库全局检索确认 `pass_rate` 的兼容性报告消费者仅是该服务及上述前端和测试。依赖与生产路由配置不变。
+
+本节同时核实了计划批准/冻结缺口：草稿 API 返回调用方持有的 plan；`/plans/dispatch` 将调用方提交的完整 plan 直接交给 `_execute_approved_plan()`，当前实现只对 `plan.risks` 要求 `confirm_risks=true`。UI 的确认按钮是请求发起端的显式交互，但 Runner 服务持久 state 只含 Runner/task/artifact，没有已批准 plan/version、批准主体及冻结 case/environment 选择的记录；服务也没有可复用的批准版本存储或回执。因此当前不能证明派发内容就是用户审核过的冻结矩阵。该项映射 v4 E／§12.2 的矩阵冻结与环境调度出口，仍是待实现架构工作；本次报告语义修复未引入 server-side allowlist、未伪称 hash 或客户端对象提供了持久批准证明，也未改写外部批准契约。
+
+未提交草稿审阅：`docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md` 的未提交改动只涉及开头现状摘要和新增历史 §24。该节描述的 A2-2 原生终态材料审计，已在原实施记录 §54–55 及后续实施章节展开；当前目标以 v4 为准。草稿保留在工作区供用户继续编辑，不纳入本节；未跟踪 `.codex-logs/` 同样不纳入。
+
+实际验证：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_compatibility_runner_service.py::test_runner_queue_artifact_report_and_requeue tests/test_compatibility_runner_service.py::test_cancelled_runner_task_does_not_complete_report -q -rs --tb=short
+# 初始目标红灯已保留于本轮执行记录；最终目标场景通过。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest tests/test_compatibility_mode_skills.py tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py tests/test_agent_task_monitor.py tests/test_request_context.py -q -rs --tb=short
+# 329 passed，1 条既有 Starlette deprecation warning，0 skip/deselect/failure/error
+
+cd ..\agent_web
+npm run test
+# 81 files／604 passed
+npm run typecheck
+# 通过
+npm run build
+# typecheck 通过，Vite production build 通过
+
+cd ..\Agent_Server
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/compatibility/runner_service.py src/schemas/compatibility_runner.py tests/test_compatibility_runner_service.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 通过；No broken requirements found；diff check 通过
+```
+
+范围说明：Python 服务测试使用本地 Runner JSON state 与正式 ASGI 路由，未连接在线兼容 Runner、真实浏览器/移动设备或正式 AgentCase Worker；前端测试使用 jsdom。没有启动 Docker/服务、调用供应商或外部业务目标。只证明报告不再虚报 Runner completed 为 case passed；兼容性计划服务端冻结与批准主体、case/environment 到正式 RunItem/Assessment/Verification 的关联和差异裁决、在线 Runner 及各类真实环境仍待验收。
+
+映射：v4 E／§12.2、§13.2–§13.3 → §644 → `CompatibilityExecutionReport`、`CompatibilityRunnerService.build_report()`、兼容性面板/类型及跨层测试 → TDD 红灯后服务 329 passed、前端 604 passed、类型检查/构建/语法/依赖/diff 检查通过 → 仅 Runner 执行完成与 case 裁决分离已实现；计划冻结/批准回执、正式 AgentCase 裁决、真实环境与 E3/E4 仍待 → **本节相关文件待提交，完成暂存审阅后记录 commit**。goal 保持 active；全项目时间仍按已核实的粗估 **4–8周有效开发与验收**，外部环境等待另计。
