@@ -25508,3 +25508,21 @@ git diff --check
 ```
 
 本步变更为 `Agent_Server/src/application/test_runs/case_execution.py` 与 `Agent_Server/tests/test_case_execution_adapter.py`；v3 草稿和 `.codex-logs/` 不归属本步。未宣称真实 Chromium、真实供应商、完整 smoke Runner／失败回归运行或 E3/E4 通过；`ruff`／`mypy` 未安装，未运行。映射：v4 E§12.2、§13.3 → §630 → 固定页面步骤适配与 smoke／性能跨层回归 → 1红→26绿、38绿、静态检查通过 → 页面步骤可进入既有 UI smoke 投影；真实浏览器／完整正式 Runner 与失败回归出口仍待 → commit `7aae25682`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 631. v4 E／§12.2、§13.3：SmokeTestingModeRuntime 的 loopback API/UI 执行证据（2026-11-21）
+
+承接§630。为避免把适配器单测扩大解释为领域 Runner 通过，新增一条独立 loopback 验收：使用同一生产 `SmokeTestingModeRuntime.handle`、固定批准方案和本地 HTTP 服务，实际执行一个 API health 用例与一个 UI page reachability 用例。测试未启动 Docker、未调用模型或第三方目标；RustFS／PostgreSQL catalog 未配置时只保留既有 storage warning，不替换执行链路。
+
+实际验证：
+
+```powershell
+# Agent_Server
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_plan_execution_boundary.py::test_smoke_runtime_executes_loopback_api_and_ui_cases_with_evidence -q -rs --tb=short
+# 1 passed／6.45 秒
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_plan_execution_boundary.py tests/test_smoke_mode_skills.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/f632-smoke-loopback
+# 14 passed／7.23 秒／无 skip、failure、error、deselect
+```
+
+证据：本地服务实际收到两次 `GET /`；结果 `verdict=ready`、两个 case 均 passed，并同时包含 `http_response` 与 `page_reachability` evidence。该步达到本地 loopback Runner 的 E1 证据，不等于真实供应商、真实 Chromium、RustFS/PG 持久化、正式 AgentCase Worker、失败回归运行或 E3/E4。变更仅为 `Agent_Server/tests/test_smoke_plan_execution_boundary.py`；原 v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E§12.2、§13.3 → §631 → 生产 smoke runtime loopback API/UI 执行与证据 → 1绿、14绿 → 本地 Runner 证据已补齐；正式持久化／Worker／失败回归及部署级出口仍待 → commit `6f46a57e9`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。

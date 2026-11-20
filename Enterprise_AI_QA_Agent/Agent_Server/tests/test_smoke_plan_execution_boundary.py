@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from types import SimpleNamespace
 
 import pytest
 
@@ -247,3 +250,108 @@ async def test_selected_approval_blocked_case_is_preserved_in_run_result(smoke_r
     assert run_result["selected_case_count"] == 1
     assert run_result["blocked_cases"] == 1
     assert run_result["case_results"][0]["status"] == "blocked"
+
+
+@pytest.mark.asyncio
+async def test_smoke_runtime_executes_loopback_api_and_ui_cases_with_evidence(tmp_path):
+    requests: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            body = b"<html><body><h1>Smoke target</h1></body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    target_url = f"http://127.0.0.1:{server.server_port}/"
+    try:
+        runtime = SmokeTestingModeRuntime()
+        context = SimpleNamespace(
+            session_id="smoke-live-session",
+            trace_id="smoke-live-trace",
+            trusted_case_run_item_id="smoke-live-item",
+            context_bundle={"run_item_id": "smoke-live-item"},
+            server_approval_granted=False,
+        )
+        plan = {
+            "plan_id": "smoke-live-plan",
+            "version": 1,
+            "title": "Loopback smoke runner",
+            "objective": "验证本地 HTTP 目标",
+            "project_scope": "loopback",
+            "target_url": target_url,
+            "status": "approved_for_execution",
+            "cases": [
+                {
+                    "case_id": "api-case",
+                    "title": "API health",
+                    "case_type": "api",
+                    "selected": True,
+                    "execution_eligible": True,
+                    "steps": [
+                        {
+                            "step_type": "api",
+                            "title": "GET health",
+                            "api": {
+                                "method": "GET",
+                                "url": target_url,
+                                "expected_status": 200,
+                            },
+                            "assertions": [],
+                        }
+                    ],
+                    "assertions": [],
+                },
+                {
+                    "case_id": "ui-case",
+                    "title": "页面可达",
+                    "case_type": "ui",
+                    "selected": True,
+                    "execution_eligible": True,
+                    "steps": [
+                        {
+                            "step_type": "ui",
+                            "title": "打开首页",
+                            "ui": {"page_url": target_url, "action": "open"},
+                            "assertions": [],
+                        }
+                    ],
+                    "assertions": [],
+                },
+            ],
+        }
+
+        result = await runtime.handle(
+            {
+                "action": "execute_approved_plan",
+                "plan": plan,
+                "selected_case_ids": ["api-case", "ui-case"],
+            },
+            context,
+        )
+
+        assert result["status"] == "completed", result
+        run_result = result["run_result"]
+        assert run_result["verdict"] == "ready"
+        assert run_result["passed_cases"] == 2
+        evidence_labels = {
+            evidence["label"]
+            for case in run_result["case_results"]
+            for evidence in case["evidence"]
+        }
+        assert {"http_response", "page_reachability"} <= evidence_labels
+        assert requests == ["/", "/"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
