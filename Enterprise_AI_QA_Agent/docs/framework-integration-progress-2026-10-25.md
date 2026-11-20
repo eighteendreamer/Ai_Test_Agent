@@ -25526,3 +25526,28 @@ E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_plan_execution_bo
 ```
 
 证据：本地服务实际收到两次 `GET /`；结果 `verdict=ready`、两个 case 均 passed，并同时包含 `http_response` 与 `page_reachability` evidence。该步达到本地 loopback Runner 的 E1 证据，不等于真实供应商、真实 Chromium、RustFS/PG 持久化、正式 AgentCase Worker、失败回归运行或 E3/E4。变更仅为 `Agent_Server/tests/test_smoke_plan_execution_boundary.py`；原 v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E§12.2、§13.3 → §631 → 生产 smoke runtime loopback API/UI 执行与证据 → 1绿、14绿 → 本地 Runner 证据已补齐；正式持久化／Worker／失败回归及部署级出口仍待 → commit `6f46a57e9`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 632. v4 E／§12.1–§12.2、§13.3：Smoke 正式 TestRun/RunItem 到 loopback Runner 的跨层闭环（2026-11-21）
+
+承接§631。为推进“固定版本套件 → RunItem 原子领取 → 结果与证据入库”的正式链路，新增 `test_smoke_case_execution_system.py`：使用现有 `TestRunService`、`TestRunExecutionService`、`CaseExecutionAdapter` 和 `SmokeTestingModeRuntime`，通过 run-management API 创建 suite run、claim RunItem、执行唯一 smoke runner，并以本地 HTTP health endpoint 作为受控目标。
+
+参考位置→问题→采用方式：性能模式已有 `test_performance_case_execution_system.py` 的正式 route／claim／execute Harness；本步复用同一 RunService／ExecutionService／VerificationService 投影，只替换为 smoke 固定步骤和既有 `SmokeTestingModeRuntime`，不复制调度、结果或验证逻辑。首轮测试实际产生 9 个 `PytestCollectionWarning`，根因是测试模块导入 `Test*` 类名触发 pytest 收集；改用下划线别名后复跑，保留质量门为零 warning。
+
+实际验证：
+
+```powershell
+# Agent_Server
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_case_execution_system.py -q -rs --tb=short
+# 首轮：1 passed、9 warnings（收集警告）；别名修复后：1 passed、无 warning
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_smoke_case_execution_system.py tests/test_case_execution_adapter.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_mode_skills.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/f633-smoke-formal-system
+# 40 passed／8.62 秒／无 warning、skip、failure、error、deselect
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src tests
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 通过；pip check: No broken requirements found；diff-check 通过
+```
+
+证据：正式 API 创建 run、原子 claim、`/run-items/{id}/execute` 均实际成功；本地目标收到一次 `GET /health`，RunItem 结果为 `passed`，存在 verification id，Smoke run verdict 为 `ready`。本步使用 InMemory TestRun catalog／ToolJob store 和 loopback HTTP，未启动独立 PostgreSQL／Redis/RustFS 进程，不等于生产 Worker、正式持久化恢复、真实供应商、真实浏览器或 E3/E4。新测试文件因项目全局 `.gitignore` 的 `tests/**` 规则需精确 `git add -f`；v3 草稿和 `.codex-logs/` 不归属本步。`ruff`／`mypy` 未安装，未运行。映射：v4 E§12.1–§12.2、§13.3 → §632 → 正式 TestRun/RunItem smoke 闭环 → 首轮 1绿9警告→别名修复后 40绿零警告 → 本地正式执行链已接通；独立存储／Worker／恢复／失败回归与部署级出口仍待 → commit `b0ee37aeb`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
