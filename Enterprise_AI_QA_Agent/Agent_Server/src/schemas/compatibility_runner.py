@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from hashlib import sha256
 import json
 from typing import Any, Literal
@@ -166,6 +167,20 @@ def runner_report_metadata(value: dict[str, Any]) -> dict[str, Any]:
         "report_receipt_sha256", "runner_execution_id",
     }
     return {key: item for key, item in value.items() if key not in server_controlled_keys}
+
+
+# CompatibilityRunnerDispatcher supplies these inputs. A Runner observes their
+# execution; its report cannot replace or invent the original matrix source.
+RUNNER_DISPATCH_METADATA_KEYS = frozenset({
+    "plan_version", "product", "product_access_manifest", "environment", "cases",
+})
+
+
+def runner_task_report_metadata(original: dict[str, Any], reported: dict[str, Any]) -> dict[str, Any]:
+    """Shared submit/read projection: dispatch inputs and Runner observations have distinct owners."""
+    observations = {key: item for key, item in runner_report_metadata(reported).items()
+                    if key not in RUNNER_DISPATCH_METADATA_KEYS}
+    return deepcopy({**original, **observations})
 
 
 class CompatibilityRunnerReportObservation(BaseModel):

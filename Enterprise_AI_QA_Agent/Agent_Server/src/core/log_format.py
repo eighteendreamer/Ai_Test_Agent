@@ -45,6 +45,7 @@ DIAGNOSTIC_FIELDS = (
     "resource_lease_seconds", "since_resource_renew_seconds", "last_interrupt_poll_seconds",
     "resource_renew_wait_seconds", "resource_renew_interval_seconds",
     "runner_id", "assignment_id", "recovery_source", "recovery_reason",
+    "dispatch_id", "task_count", "reason_code", "ignored_key_count",
     "automatic_retry_count", "automatic_retry_limit",
     "artifact_id", "task_status", "execution_id",
     "delivery_message_id", "delivery_stream", "heartbeat_operation", "heartbeat_failure_reason",

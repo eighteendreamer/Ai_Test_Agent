@@ -41,6 +41,8 @@ from src.schemas.compatibility_runner import (
     runner_report_metadata,
     runner_report_receipt,
     runner_report_result,
+    runner_task_report_metadata,
+    RUNNER_DISPATCH_METADATA_KEYS,
     runner_mode_definition,
     runner_mode_definition_sha256,
     runner_mode_evidence_content,
@@ -264,9 +266,7 @@ class CompatibilityRunnerService:
                     # Native dispatcher inputs must also match when omitted
                     # by a replay. Additional report metadata (e.g. executor)
                     # is mutable observation, not a new dispatch definition.
-                    metadata_keys = set(metadata) | (set(original.metadata) & {
-                        "product", "product_access_manifest", "environment", "cases",
-                    })
+                    metadata_keys = set(metadata) | (set(original.metadata) & RUNNER_DISPATCH_METADATA_KEYS)
                     original_metadata = {key: original.metadata[key] for key in metadata_keys if key in original.metadata}
                     if (original.plan_id != dispatch_plan.plan_id or original.environment_id != task.environment_id
                             or runner_mode_definition_sha256(runner_mode_definition(original))
@@ -486,8 +486,14 @@ class CompatibilityRunnerService:
                 reserved_artifact_ids.add(artifact.artifact_id)
             merged_artifacts = [*task.artifacts, *artifacts]
             result = runner_report_result(payload, merged_artifacts)
+            ignored_source_keys = RUNNER_DISPATCH_METADATA_KEYS.intersection(payload.metadata)
+            if ignored_source_keys:
+                logger.warning("compatibility_report_dispatch_metadata_ignored", extra={
+                    "task_id": task_id, "runner_id": runner_id,
+                    "ignored_key_count": len(ignored_source_keys), "reason_code": "dispatch_metadata_owned",
+                })
             updated_metadata = {
-                **task.metadata, **runner_report_metadata(payload.metadata),
+                **runner_task_report_metadata(task.metadata, payload.metadata),
                 "report_receipt_sha256": receipt,
             }
             if payload.runner_execution_id is not None:

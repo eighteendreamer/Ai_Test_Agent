@@ -24,6 +24,8 @@ from src.schemas.compatibility_runner import (
     runner_report_metadata,
     runner_report_receipt,
     runner_report_result,
+    runner_task_report_metadata,
+    runner_mode_definition_sha256,
 )
 
 
@@ -107,12 +109,17 @@ def reconcile_runner_journal_entry(
     if isinstance(server_receipt, str) and server_receipt in encodings:
         receipt = server_receipt
         values["report_receipt_sha256"] = receipt
-    expected_metadata = runner_report_metadata({**local.metadata, **runner_report_metadata(payload.metadata)})
+    expected_metadata = runner_report_metadata(runner_task_report_metadata(local.metadata, payload.metadata))
+    try:
+        metadata_matches = (runner_mode_definition_sha256(runner_report_metadata(observed.metadata))
+                            == runner_mode_definition_sha256(expected_metadata))
+    except (TypeError, ValueError):
+        return classified("drifted", "server_report_drift")
     if (receipt != server_receipt or observed.status != status
             or observed.metadata.get("runner_execution_id") != payload.runner_execution_id
             or observed.result != runner_report_result(payload, observed.artifacts)
             or observed.error != payload.error
-            or runner_report_metadata(observed.metadata) != expected_metadata):
+            or not metadata_matches):
         return classified("drifted", "server_report_drift")
     for artifact in observed.artifacts:
         if (artifact.task_id, artifact.dispatch_id, artifact.plan_id, artifact.environment_id, artifact.runner_id) != (

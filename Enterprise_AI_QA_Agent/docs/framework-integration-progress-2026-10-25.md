@@ -26037,3 +26037,35 @@ git diff --check
 本步没有不可变的任意历史metadata档案：比较以任务保留的定义及上述来源项为准，Runner report可写metadata与正式固定来源仍需进一步查证；无异步报告→原ToolJob／正式RunItem消费、完整冻结矩阵覆盖／独立断言／差异裁决、未知效果自动对账或跨进程JSON writer保证。未改schema／依赖／生产路由，原v3草稿／私有证据不提交。原messages P0排序在§645当前复验通过，历史自然短租约失效首因仍未确定，不能扩称P0所有问题已关闭。
 
 映射：v4 E／C、§1.3／§12.1–§12.2→§648→原RunnerService身份预检与拷贝边界、21新测试／修正旧重放样本／持久化文档／质量门→真实红14/3、误拒5/43及根因修正、目标50绿、最终13文件409绿／原件清理／语法依赖diff通过→已验单实例派发身份边界，正式异步结果及其它完整v4出口仍待→本节相关文件提交 `【fix】校验兼容性派发身份与原定义`，ID见Git／交付，无push/PR。整体goal保持active，仍估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 649. v4 E／C、§12.2／H11：Runner 报告观察不能改写原生冻结来源（2026-11-21）
+
+§648实际提交 `7987c5216`。本轮继续读原 `report_task`／`runner_report_metadata`／`reconcile_runner_journal_entry`：报告过滤了领取／预算等服务器字段，却未区分dispatcher的输入与Runner的观察；报告可覆盖product／access manifest／environment／cases／plan_version，而journal也以同一覆盖规则确认它。问题属于字段归属，不通过新增审批、恢复分支或调度器解决。
+
+真实红测 `f649-report-source-red` **5 failed／21 passed／6.01秒**：用原native dispatcher生成矩阵、真实JSON、正式ASGI register/poll/report，在native／缺省旧来源×fenced／legacy四窗口均实际持久化伪造来源；另以该旧投影规则及完整匹配回执复现journal误判completed。原JSON与双流log保留，非模型／真实目标调用。参考本服务server-owned metadata、原dispatcher字段、journal共享报告投影及本地课程§04.5的重试前查询原则→新增唯一 `runner_task_report_metadata`，原五项来源保持原值或原缺省，普通executor等观察沿原规则保存；服务提交和journal均消费该投影。原报告回执仍含完整提交字段，忽略来源覆盖不改写请求／回执。首目标组 `f649-report-source-green` **67 passed／7.44秒**。
+
+继续用真实格式器核日志、用相同journal比较JSON类型，`f649-report-json-log-red` **7 failed／22 passed／6.22秒**：四报告窗口的reason_code被生产格式器丢弃；三个来源类型漂移True/1、7.0/7被Python字典相等误判completed。改用§648同一规范化SHA比较，非有限值明确drifted；只向原日志标量白名单补dispatch_id／task_count／reason_code／ignored_key_count，保留私有正文排除。新增9项行为验证，身份专项合计30项，没有放宽来源断言或吞掉错误。
+
+```powershell
+# Agent_Server；原run_f574及既有获准服务，原完整命令／log／JUnit均保留。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f649-report-source-final `
+  tests/test_compatibility_dispatch_identity.py tests/test_compatibility_frozen_plan.py `
+  tests/test_compatibility_controlled_case.py tests/test_compatibility_mode_skills.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_smoke_frozen_plan.py `
+  tests/test_postgres_schema_logging.py tests/test_framework_defer_logging.py tests/test_framework_file_restore_logging.py
+# 427 passed／265.35秒；0failure/error/skip/deselect，1条既有Starlette deprecation warning。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/schemas/compatibility_runner.py src/application/compatibility/runner_service.py src/application/compatibility/runner_journal.py src/core/log_format.py tests/test_compatibility_dispatch_identity.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／依赖／diff通过；ruff/mypy本机确认未安装，未运行。
+```
+
+独立 `.codex-logs/f649-readback.json` 核427节点、30身份／12四协议窗口、0失败错误跳过及当前五源码SHA；20份独立清理原件全部撤权／删桶、未持久凭据，multipart兜底0。四报告窗口由原路由写入后实际重建服务并重放原dispatch，native来源保持、旧来源不补造；fenced相同完整报告复用原终态，不同报告409且只可追加独立非权威观察，不能改正式任务。没有迁移或重写已被旧服务覆盖的历史来源；新journal只能将已知漂移分类，不能凭回执自动修复历史。
+
+边界仍是单服务JSON／真实ASGI与SQLite协议、同进程官方SDK/图和本机四存储；合成模型／受控报告不等于真实Runner效果、正式异步结果消费或领域通过。自定义metadata不是完整历史档案，缺少正式ToolJob→派发来源关联、矩阵完整覆盖／独立断言／差异裁决、未知效果与在线Runner／E3/E4均保留。未调用付费供应商；用户已允许指定端点与8次调用，但v4§17.3的金额上限及计价／账户硬限额尚缺，已一次异步询问，本地工作继续。未启生产路由／升级依赖／新增容器。
+
+映射：v4 E／C、§12.2／H11→§649→共享metadata归属投影、服务提交／journal／日志、9新测试及活文档／质量门→红5/21→绿67→额外红7/22→最终16文件427绿、独立原件／撤权／编译依赖diff→五项原生来源保持及严格对账已验；正式异步身份／结果与全v4出口仍待→本节相关文件提交 `【fix】保护兼容性报告的冻结矩阵来源`，ID见Git／交付，无push/PR。goal保持active，整体仍估 **4–8周有效开发与验收**，外部等待另计。

@@ -1,16 +1,24 @@
 """The existing queue's idempotency key binds one original dispatch definition."""
 import asyncio
 from copy import deepcopy
+import json
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
+from src.api.routes.compatibility import router
+from src.application.compatibility.runner_journal import reconcile_runner_journal_entry
 from src.application.compatibility.runner_service import CompatibilityRunnerService
+from src.core.log_format import ContextFormatter
 from src.modes.compatibility_testing_mode.contracts import (
     CompatibilityDispatchPlan, CompatibilityModeCall, CompatibilityRunnerTask, RunnerSelector,
 )
+from src.modes.compatibility_testing_mode.runner_dispatcher import CompatibilityRunnerDispatcher
 from src.schemas.compatibility_runner import (
     CompatibilityRunnerRegistrationRequest, CompatibilityRunnerTaskReportRequest,
 )
+from tests.test_compatibility_frozen_plan import matrix_plan
 from tests.test_compatibility_runner_persistence import settings_for
 
 
@@ -159,3 +167,111 @@ def test_dispatch_plan_version_cannot_be_replaced_by_task_metadata(tmp_path):
         assert await service.enqueue_dispatch_plan(original) == queued
         assert snapshot(service) == before
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("fenced", [False, True])
+@pytest.mark.parametrize("native_metadata", [False, True])
+def test_report_cannot_replace_or_inject_dispatch_sources_and_still_reconciles(tmp_path, caplog, fenced, native_metadata):
+    """Real native dispatch, JSON, ASGI report/replay and shared journal reader."""
+    settings = settings_for(tmp_path)
+    service = CompatibilityRunnerService(settings=settings)
+    original = CompatibilityRunnerDispatcher().build_dispatch_plan(plan=matrix_plan(),
+        selected_case_ids=["launch"], selected_environment_ids=["chrome"])
+    if not native_metadata:
+        # Existing legacy task records need no new schema or invented source.
+        original.tasks[0].metadata.clear()
+    asyncio.run(service.enqueue_dispatch_plan(original))
+    app = FastAPI()
+    app.state.compatibility_runner_service = service
+    app.include_router(router, prefix="/api/v1")
+    with TestClient(app) as http:
+        registered = http.post("/api/v1/compatibility/runners/register", json={
+            "runner_id": "original-runner", "capabilities": ["local_browser", "chrome"],
+            "metadata": {"assignment_fencing_version": 1} if fenced else {},
+        })
+        assert registered.status_code == 200, registered.text
+        polled = http.post("/api/v1/compatibility/runners/original-runner/tasks/poll")
+        assert polled.status_code == 200, polled.text
+        [task] = polled.json()["tasks"]
+        report = {
+            "status": "completed", "assignment_id": task["metadata"]["assignment_id"] if fenced else None,
+            "result": {"summary": "Controlled report; no actual target execution"},
+            "metadata": {
+                "product": {"entrypoint": "http://127.0.0.1:1/replacement"},
+                "product_access_manifest": {"manifest_id": "unreviewed-manifest"},
+                "environment": {"environment_id": "unreviewed-environment"},
+                "cases": [{"case_id": "unreviewed-case"}], "plan_version": 999,
+                "executor": "controlled-executor", "observed_detail": {"count": 3},
+            },
+        }
+        path = f'/api/v1/compatibility/runners/original-runner/tasks/{task["task_id"]}/report'
+        response = http.post(path, json=report)
+        assert response.status_code == 200, response.text
+        stored = response.json()
+        frozen_keys = {"product", "product_access_manifest", "environment", "cases", "plan_version"}
+        assert {k: v for k, v in stored["metadata"].items() if k in frozen_keys} == {
+            k: v for k, v in task["metadata"].items() if k in frozen_keys
+        }
+        assert stored["metadata"]["executor"] == "controlled-executor"
+        assert stored["metadata"]["observed_detail"] == {"count": 3}
+        [record] = [r for r in caplog.records if r.message == "compatibility_report_dispatch_metadata_ignored"]
+        rendered = ContextFormatter("%(message)s").format(record)
+        diagnostics = json.loads(rendered.split(" diagnostics=", 1)[1])
+        assert diagnostics["reason_code"] == "dispatch_metadata_owned"
+        assert diagnostics["ignored_key_count"] == 5
+        assert "replacement" not in rendered and "unreviewed" not in rendered
+        # Fenced report receipts remain tied to the FULL submitted payload,
+        # including ignored attempts to replace a source, rather than rewriting it.
+        before = snapshot(service)
+        entry = {"assignment": task["metadata"]["assignment_id"], "phase": "report_ready",
+            "task": task, "payload": report}
+        classification = reconcile_runner_journal_entry(runner_id="original-runner", entry=entry, server_task=stored)
+        assert classification.reason_code == ("report_verified" if fenced else "journal_report_identity_drift")
+        if fenced:
+            assert http.post(path, json=report).json() == stored
+            different = deepcopy(report)
+            different["metadata"]["plan_version"] = 998
+            rejected = http.post(path, json=different)
+            assert rejected.status_code == 409, rejected.text
+            # The conflicting report may append a non-authoritative observation;
+            # it cannot replace task/Runner state or the authoritative receipt.
+            assert service._tasks == before[0]
+        committed = snapshot(service)
+        reloaded = CompatibilityRunnerService(settings=settings)
+        assert snapshot(reloaded) == committed
+        assert asyncio.run(reloaded.enqueue_dispatch_plan(original))[0].model_dump(mode="json") == stored
+        assert snapshot(reloaded) == committed
+
+
+def test_journal_must_not_verify_legacy_report_that_replaced_the_frozen_source():
+    """Old report projection with a matching receipt is still source drift."""
+    from tests.test_compatibility_runner_reconciliation import local_entry, server_task
+    entry = local_entry()
+    entry["task"]["metadata"]["product"] = {"entrypoint": "http://127.0.0.1:1/reviewed"}
+    entry["payload"]["metadata"] = {"product": {"entrypoint": "http://127.0.0.1:1/replacement"}}
+    observed = server_task(entry)
+    observed["metadata"]["product"] = deepcopy(entry["payload"]["metadata"]["product"])
+    before = deepcopy((entry, observed))
+    classification = reconcile_runner_journal_entry(runner_id="runner-1", entry=entry, server_task=observed)
+    assert classification.status == "drifted"
+    assert classification.execution_authority is False
+    assert (entry, observed) == before
+
+
+@pytest.mark.parametrize("field,original,replacement", [
+    ("plan_version", 7, 7.0),
+    ("product", {"reviewed": 1}, {"reviewed": True}),
+    ("cases", [{"value": 1}], [{"value": 1.0}]),
+    ("plan_version", 7, float("nan")),
+])
+def test_journal_preserves_json_type_in_dispatch_source_comparison(field, original, replacement):
+    from tests.test_compatibility_runner_reconciliation import local_entry, server_task
+    entry = local_entry()
+    entry["task"]["metadata"][field] = original
+    observed = server_task(entry)
+    observed["metadata"][field] = replacement
+    before = deepcopy((entry, observed))
+    classification = reconcile_runner_journal_entry(runner_id="runner-1", entry=entry, server_task=observed)
+    assert classification.status == "drifted"
+    assert classification.execution_authority is False
+    assert (entry, observed) == before
