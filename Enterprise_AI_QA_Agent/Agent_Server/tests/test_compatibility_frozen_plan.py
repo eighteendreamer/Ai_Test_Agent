@@ -92,7 +92,7 @@ async def compatibility_case(h, plan, *, with_preparations=False, selected_subse
     assert selected.status == "running" and selected.case_version_id == bundle.version.id
     assert next(row for row in detail.attempts if row.id == attempt.id).plan_snapshot_identity is not None
     yield SimpleNamespace(env=env, project=project, store=store, detail=detail, item=selected,
-        version=bundle.version, context=context, attempt=attempt)
+        version=bundle.version, context=context, attempt=attempt, fixed=fixed)
 
 
 def execution_context(h, formal, arguments, *, item_key="target"):

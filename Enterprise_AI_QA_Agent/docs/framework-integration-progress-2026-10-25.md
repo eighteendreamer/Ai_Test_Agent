@@ -25970,3 +25970,39 @@ git diff --check
 新专项在真实PG／MySQL正式版本与领取上下文＋本地Runner JSON目录执行，正例实际重建服务读取原task的product／environment／cases和plan version，原固定版本/上下文/RunItem不变。队列没有真正在线Runner领取或目标执行；未使用官方图／真实供应商，不能将这里的direct ToolExecutionContext测试当受控图审批及正式Assessment通过。§644交互计划持久批准主体/版本回执、异步报告到正式RunItem/Assessment/Verification、差异裁决、未知效果以及在线环境仍待；本步只把已有正式冻结来源接入现有入队边界。
 
 映射：v4 E／§12.1–§12.2、§13.3 → §646 → 原兼容性唯一runtime、固定来源validator／Registry、17项真实正式源与JSON队列专项及质量门 → 真实错误目标入队红1→目标12绿→最终11文件376绿、语法/依赖/diff检查通过 → 正式兼容矩阵及有效子集不能被独立工具审批替换已验；交互持久批准／正式异步裁决／完整图与独立Worker／真实Runner及E3/E4仍待 → 随本节代码与测试提交 `【fix】绑定兼容性入队与已领取固定矩阵`，最终ID见Git／交付，不含原v3草稿与私有证据，无push/PR。完整goal继续active；整体仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 647. v4 E／§12.1–§12.2、§13.3：四协议原生审批后的兼容性固定入队与无断言结算（2026-11-21）
+
+§646生产修复实际提交 `9fb9d8eed`。本轮读原Smoke受控图／AI stream正式source／原唯一ControlledCaseRuntime与Assessment、兼容RunnerClient和报告查询。原兼容工具仅支持draft/capabilities/execute_approved_plan，正常执行输出为dispatching；HTTP `/compatibility/report` 当前没有进入正式AgentCase消费。Runner dry-run也可报告completed，不能据此声称最终矩阵完成；§644的报告分离和§646的固定入队也不能拼成完整模式迁移。
+
+参考位置→问题→采用方式：`test_smoke_controlled_case.py` 的原正式source／assembly／governed ToolJob、审批继续与settlement，`test_ai_stream_controlled_case.py::formal_source` 已从真实Run读取mode → direct边界测试未证明原生审批后实际handler仍携带原固定源 → 新 `test_compatibility_controlled_case.py` 使用真实Compatibility AgentRegistry／ToolRegistry和原ToolRuntimeService.compatibility handler，向既有端口注入自有JSON RunnerService；保留原官方图/SDK、双owner/根预算、原Assessment/settlement及原ACK reader。不替换生产handler，不创建调度或fake RunItem，不修改产品审批/裁决实现。共用 `compatibility_case` helper只增加返回原fixed CasePlan供原source读取，既有业务行为不变。
+
+四协议各三窗口：queued（批准合法矩阵）、drift（批准与已领取版本不同的目标）、denied。首个Chat合法批准 `f647-compatibility-graph-first` **1 passed／26.67秒**，既有机制实际支持该行为，没有人为构造产品红灯；随后 `f647-compatibility-native-matrix`完整 **12 passed／222.94秒（3分42秒）**，0failure/error/skip/deselect，1条既有Starlette deprecation warning。每个窗口审批前模型请求1／队列0／原Item waiting_approval；批准或拒绝后原正式Result唯一且attempt不变，原native完整human/ai/tool/ai四消息与应用投影严格相等、首用户消息与冻结原输入相等、tool_call_id配对保持。
+
+合法批准只生成1条queued任务、result为空，case/environment/product与冻结源一致，父ToolJob按原语义为partial；漂移ToolJob failed且错误fixed_compatibility_plan_mismatch，拒绝Job denied，两者队列文件均不存在。合成模型在三窗口都故意声称passed但不给checks，原Assessment实际not_run/assertion_count0，正式RunItem blocked。**本条只证明“无断言不能通过”，没有据此声称任意漏选/伪造check已有完整兼容性自动裁决**；真实领域断言仍需最终异步Runner结果和正式来源关联。
+
+每窗口根模型ledger两条completed、2实际SDK调用／20实际token，8份模型请求/响应/wire对象逐URI长度/SHA读回；不是实际付费供应商。两次重复ACK后原ledger、ToolJob、Run完整值和队列task全字段相等；合法窗口JSON队列文件原bytes也相等，模型请求数保持2，拒绝/漂移不创建文件。12个UUID桶均由原scoped_storage实际撤销IAM user/policy与派生session并删除，multipart兜底数0，凭据不持久化。
+
+```powershell
+# Agent_Server；原run_f574保存完整命令／stdout+stderr／JUnit，原live门、Redis DB2、本机PG/MySQL/RustFS。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f647-compatibility-graph-first `
+  'tests/test_compatibility_controlled_case.py::test_native_approval_preserves_fixed_dispatch_and_requires_real_assertions[queued-openai_chat_completions]'
+# 1 passed／26.67秒
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f647-compatibility-native-matrix `
+  tests/test_compatibility_controlled_case.py
+# 12 passed／222.94秒，1既有warning，无skip/failure/error/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f647-compatibility-source-consumers `
+  tests/test_compatibility_frozen_plan.py tests/test_case_execution_verification.py tests/test_case_execution_adapter.py
+# 66 passed／21.91秒，1既有warning，无skip/failure/error/deselect
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_compatibility_controlled_case.py tests/test_compatibility_frozen_plan.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／diff通过，No broken requirements found；ruff/mypy未安装未运行。
+```
+
+独立只读复核 `.codex-logs/f647-readback.json` 实际验证JUnit12节点/0failure/error/skip、三个scenario各4传输、12个唯一组合、正式blocked／各Job状态、queued数量和完整四消息；排除pytest的current别名，未将原件重复计数。随后逐目录读取12份 `scoped-bucket-cleanup.json`，全部撤权/删桶标记true、credentials_persisted=false、multipart fixture清理0。实际测试源及原件均在本次当前Agent解释器下，不用§643旧Smoke或§646直接边界绿色代表新官方图结果。
+
+范围是同进程官方框架/SDK＋真实本机PG/MySQL/Redis/受限RustFS、本地合成模型和JSON Runner队列；没有在线Runner领取/浏览器/真实目标请求、独立Worker强杀/双安装/跨主机/真实供应商。异步报告→原ToolJob/正式RunItem的身份关联、冻结矩阵完整结果与独立断言/差异裁决、未知效果对账、交互持久批准及E3/E4仍待，不能把本节正式blocked当作最终领域测试执行通过。无生产src/依赖/路由变更，v3草稿与私有证据不纳入提交。
+
+映射：v4 E／§12.1–§12.2、§13.3 → §647 → 新四协议正式受控审批矩阵／原source helper返回值／质量门 → Chat1绿→完整12窗口绿→当前消费66绿／独立原件和撤权核验／语法依赖diff通过 → 固定入队边界实际穿过原生审批与正式无断言blocked结算、ACK幂等已验；最终异步矩阵裁决/在线Runner及其它完整v4出口继续未完成 → 随本节提交 `【test】验证兼容性固定矩阵的原生审批边界`，最终ID以Git/交付为准，不push/PR。goal继续active，整体仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
