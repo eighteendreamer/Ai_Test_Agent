@@ -506,6 +506,19 @@ caller／原质量链及实际 wire。它故意使用 `external_capture`，仍�
 `capture_authentication=not_performed`、`pending_adjudication` 和
 `release_ready=false`，不能作为真实端点或问题发现质量验收。
 
+§616 首次已授权配置实测在 before case 得到 `interrupted`：日志证实三次真实请求／
+响应／账本结算、原生图终态读取后 `structured_response=None` 被原统一投影器拒绝，
+不是完成的质量捕获。after 因首失败停止而未运行。原清理未保留模型对象原文，故不能
+从该次日志推出供应商具体响应、usage 或缺少结构化结果的进一步原因。
+
+原质量 helper 现在在停止自有进程后、清理自有资源前保存
+`quality-runtime-evidence/`：原隔离 PostgreSQL 全表／checkpoint／账本行，以及本次
+唯一 bucket 的每个模型对象原 bytes、URI、长度和 SHA256；复制前后数据库全行必须
+相等。这些副本仅为 `read_only_test_observation`，不授予完成、恢复或重发权限。
+本地 `test_code_review_quality_failure_cli.py` 复现 plain stop 导致缺结构化结果的已证
+失败形态，要求错误仍被拒绝、真实 wire 的 `tool_choice=required` 保留、证据存续后
+自有资源准确清理。该本地响应不是第一次供应商实测原始响应，不以类比代替根因。
+
 既有 `tests/test_code_review_execution_cli.py` 的 `complete` 与 `asset_gap` 边界分别验证
 正常终态和结果资产缺窗后的独立 recovery-finalizer；既有
 `tests/test_code_review_stream_cli.py` 的 `complete` 边界验证原生 provider 前缀持久化、

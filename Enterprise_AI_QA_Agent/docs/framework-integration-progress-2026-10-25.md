@@ -25066,3 +25066,33 @@ f615-selection-final实际 **7 passed／12.39秒，0skip**（六配置反例＋�
 私有`python -X utf8 .codex-logs/f615-readback.py`实际exit0，核七份JUnit各红／绿／skip、三最终源码SHA、完整两capture／8对象／4键证据、原快照结果与capped指纹、独立评分仍pending、原容器当前不存在、真实供应商零执行声明、根锁与原v3稿SHA不变。compileall、pip check／diff check实际通过；ruff／mypy仍缺失未运行。所有本轮执行句柄已终态，未执行SLOWLOG RESET或新增付费调用。
 
 映射：v4 D／§13.4、§17.3→§615→配置供应商显式caller／六配置契约反例／真实loopback完整caller、质量门／本记录→缺入口5红→5绿→不兼容预算1红＋5绿→7最终契约绿→完整本地2绿0skip＋175消费者绿0skip；实际配置节点2skip明确待验→冻结入口与本地协议准备已验，真实api.layso.ai端点／费用与源码传输仍须授权，随后才可执行两固定case并安排独立裁决。不将当前合成发现答案当真供应商品质；其它模式／全部协议／跨主机／embedding／自然失租首因／生产排空等v4全范围仍未完成。仅五相关文件提交`【test】固定配置模型的质量验收入口`，实际ID见Git／交付，不含原v3稿／私有证据、不push／PR。整体goal保持active；整体剩余仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。
+
+
+## 616. v4 D／§13.4、§17.3：已授权配置端点的两份历史源码实测（2026-11-20，执行中）
+
+§615实际提交c803875278029c004a2a10bab410b028a05cc4e4，Git仍只原v3稿／私有证据、暂存空。用户对已具体说明的grok-4.7／第三方api.layso.ai／两份固定历史源码／最多8次调用、每次2048输出、每例300秒及无金额硬限事项回复“允许”。本节据此执行该有限范围，不推定其它模型／数据集／端点或额外重试授权；用户未给币种金额或单价／账户额度，不虚构费用数值或声称金额硬限制。此前依赖下载／本地容器授权不代替这次真实端点授权。
+
+新f616-configured私有启动器只对本次原固定两case开启RUN_CONFIGURED_CODE_REVIEW_QUALITY_TESTS=1、QA_REVIEW_MODEL_KEY=grok-4.7与原指纹ea63f80f…bc5b6，仍原五live门／现有PG／MySQL／RustFS、本次独有缓存镜像Redis容器。原执行caller／release归档／Root预算／API／Worker／capture／score均不修改，不替换或预设model答案；实际源配置只读核指纹，限制输出后应为30b69854…d3ba34。pytest仅添加-x，首个失败停止后续执行，未运行case须明确保留，不能为绿色吞错／复用运行／抬预算或盲目重跑。两case最多4＋4次物理模型调用，原SDK零隐式retry协议不改；本次额度不得因重新建测试运行而重置。最终结果待终态，不能提前计真实质量通过。
+
+
+首完整f616-configured原命令`python -u -m pytest tests/test_configured_code_review_quality_cli.py -x -q -rs --tb=short --basetemp=.codex-logs/f616-configured -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f616-configured.xml`实际 **1 failed／252.34秒，0skip／error／warning**，before失败即停止、after未运行（不是通过或skip）。原Session HTTP200但status=interrupted，原Worker成功退出不被当业务完成。日志准确3次framework_model_request_started／model_http_request_attempt_started／response_received／wire_candidate／call_settled，HTTP均200且原native_terminal_read1；deadline_exhausted0、response_settlement_failed0。后续统一project_deep_agent_result验证values.structured_response为None，原FrameworkCognitiveResult.model_validate拒绝并触发session_interrupted_after_owned_execution_error；未删断言／fallback、未调预算。实测仅3次请求，剩余最多5次授权总量；无自动重试或新付费执行。
+
+更深根因尚不能断言：原清理先删了该UUID桶的12个model request／response／wire对象且原isolated_runtime只存九类业务表（本次全空），没有checkpoint／ledger全行副本。故原供应商实际响应全文与usage已无法从本次收尾原件重建；日志不足以判断tool_choice是否被端点忽略、模型不合规、structured tool未调用或其它具体原因。不推定低内存或模型质量失败，不将已结算日志解释成已知真实Token数／金额。私有f616-initial-failure-facts.json明确source_response_bytes_retained=false／usage_available_after_cleanup=false；原12对象／4Redis键、UUID库表／本次容器均沿原生命周期清理，原服务不变，失败证据保留。端点配置model_id仍非供应商认证。
+
+固定官方源码查证：安装langchain1.4.6 agents/factory.py:1475的ToolStrategy强制tool_choice=any，ChatOpenAI原wire映射required；本项目runtime_adapter._structured_output_options原ToolStrategy(FrameworkCognitiveResult,handle_errors=False)，唯一result_projection在选择结构化契约时必须拒绝None，正常与恢复共用，不能按非空文本降级。因此本节不改产品选择／投影／恢复；先修测试诊断原件丢失这个确定缺口。原original_rows READ ONLY全表观察＋isolated_runtime postgres-finally参考→新增retain_quality_runtime_observation，仅在原quality helper关闭本次API／Worker后、删自有对象前读取全PG表包括checkpoint／model ledger和唯一桶各对象bytes；保存私有目录manifest的URI／长度／SHA／全行SHA，复制前后PG全行相等。只读副本非完成／恢复权，原资源仍精确清理。
+
+TDD新test_code_review_quality_failure_cli用loopback读同一before真实源码，再返回plain stop，无structured tool，复现已证None／interrupted形态而不冒称原供应商响应。实际wire两请求tool_choice均required、原失败仍拒绝、捕获0；新要求清理前证据存续。f616-failure-retention-red实际 **1 failed／139.18秒，0skip**，准确FileNotFoundError:quality-runtime-evidence/manifest.json；原8对象已清理但无副本，证明目标缺口。最小只读保留后f616-failure-retention-green进行中，最终结果待终态；不新增真实供应商请求。
+
+
+f616-failure-retention-green目标实际 **1 passed／112.05秒，0skip／failure／error／warning**：原interrupted断言保持，真实loopback两请求均tool_choice=required且含FrameworkCognitiveResult schema；response原件分别read_file/tool_calls与无tool_calls/stop，仍被原唯一projection拒绝。保留8对象原bytes／SHA、8条checkpoint与2条completed模型账本、全PG行摘要，原8对象／4自有Redis键随后准确清理，0capture。此处仅证明本地失败形态与证据链，不把这个受控plain响应说成首次api.layso.ai原响应。
+
+目标pytest一绿后私有启动器的自动删除后`docker ps --filter id=<精确ID>`一次返回exit1，CalledProcessError未包含该次stderr，启动器仍按exit1失败保留；没有重跑业务。后续同一只读查询exit0结果空，f616-failure-retention-cleanup-observed.json确认该精确容器当前不存在。为避免自动删除中的查询竞态，后续临时容器不加--rm，按原owner标签／精确ID校验后显式stop→inspect State.Running=false→docker rm精确ID，未碰其它容器。首f616-configured实际失败容器已正常移除、启动器exit1是业务红色；两者不混称。
+
+当前f616-success-consumers以同一最终helper实际执行原quality两历史case＋configured loopback caller＋scope契约，仍本次专用空Redis／原PG／MySQL／RustFS；最终结果待终态，不能引用§614–615旧绿替代。完成原成功／失败消费者后再执行尚未运行的after真实配置case，仅在剩余最多5次授权内、不重发before；下一真实调用的核心目的为留存首轮缺少的协议事实，不预设同因或自动修复。
+
+
+完整成功消费者f616-success-consumers实际 **4 passed／469.40秒，0skip／failure／error／deselect／warning，启动器exit0**。原命令`python -u -m pytest tests/test_code_review_quality_capture_cli.py tests/test_configured_review_quality_loopback_cli.py tests/test_code_review_quality_execution_contract.py -q -rs --tb=short --basetemp=.codex-logs/f616-success-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f616-success-consumers.xml`，原五门／新专用Redis与既有PG／MySQL／RustFS；原before／after各两调用／两相等capture、configured流式两调用／capped指纹与required工具schema、原PG全行不变均保持。三个业务各8对象原bytes／SHA及checkpoint／两账本行副本完整，删除原件数量相等；私有容器按精确owner／ID显式stop→stopped inspect→rm通过。没有因证据保留补模型调用或改正式结果。
+
+扩大f616-consumers原六文件命令与§615一致，仅使用新的basetemp／JUnit／log路径，实际 **175 passed／86.22秒，0skip／failure／error／deselect／warning**。包括历史真实失败样本、PG捕获／绑定负例、SDK／loopback各协议Profile、文件边界及配置指纹／capped reasoning反例。compileall、pip check／diff check通过；ruff／mypy仍缺失未运行。私有`python -X utf8 .codex-logs/f616-readback.py`exit0核五份JUnit：真实首红1、保留目标红1→绿1、完整成功4绿、消费者175绿；四组共32对象副本逐字节SHA、原PG行SHA／checkpoint／两账本、原实际3请求／None终态根因范围与原bytes缺失边界、三UUID容器当前不存在、锁／v3原稿保持。所有本轮执行句柄终态。
+
+映射：v4 D／§13.4、§17.3→§616→原质量helper新增只读原件副本、新失败形态完整CLI测试、质量门／本记录→真实before1红且after未运行；本地缺副本1红→1绿，成功链4绿／跨层175绿，0skip→确定的测试证据保留缺口已修复并验证；真实端点缺结构化结果的更深原因未证，未产出质量分数／捕获。只提交四相关文件`【test】保留质量失败前的原生与模型证据`，实际ID见Git／后续，不含私有供应商日志／对象／v3稿、不push／PR。下一步在用户总8次授权中，仅执行仍未运行的after case，最多4次（加原3次总计最多7），使用新保留链查证响应而不重发before、不抬预算。其它全部v4出口保持未完成，goal active；整体仍粗估 **4–8周有效开发与验收**，外部环境／授权等待另计。

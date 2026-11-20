@@ -54,6 +54,37 @@ def original_rows(settings):
         return result
 
 
+async def retain_quality_runtime_observation(directory, settings, objects, *, bucket, keys):
+    """Copy owned test facts before cleanup; never a completion/recovery proof.
+
+    Reference: original_rows and isolated_runtime's postgres-finally observation.
+    Keep all original checkpoint/ledger rows and object bytes so a rejected
+    result can be diagnosed without repeating a configured provider request.
+    """
+    folder = directory / "quality-runtime-evidence"
+    folder.mkdir()
+    rows = original_rows(settings)
+    row_bytes = json.dumps(rows, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":")).encode("utf-8")
+    (folder / "postgres-rows.json").write_bytes(row_bytes)
+    files = []
+    for index, key in enumerate(sorted(keys)):
+        uri = "rustfs://" + bucket + "/" + key
+        saved = await objects.read_object_uri(uri)
+        raw = saved["content"]
+        name = f"object-{index:04d}.bin"
+        (folder / name).write_bytes(raw)
+        files.append({"source_uri": uri, "path": name, "size_bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest()})
+    # Copying evidence must not alter any of the fixture database's facts.
+    assert original_rows(settings) == rows
+    manifest = {"scope": "read_only_test_observation", "authoritative": False,
+        "postgres_rows_sha256": hashlib.sha256(row_bytes).hexdigest(),
+        "objects": files, "release_ready": False}
+    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest
+
+
 async def execute_frozen_review_case(
     tmp_path, current_source_release, *, case_index, model_payload, capture_kind,
     provider_scope, before_worker=None, validate_capture=None,
@@ -192,6 +223,10 @@ async def execute_frozen_review_case(
                 # This unique bucket was proven absent then created by this fixture.
                 keys = [item['Key'] for page in object_client.get_paginator('list_objects_v2').paginate(Bucket=bucket)
                     for item in page.get('Contents', [])]
+                retained = await retain_quality_runtime_observation(tmp_path, settings, objects,
+                    bucket=bucket, keys=keys)
+                evidence['retained_object_count'] = len(retained['objects'])
+                evidence['retained_postgres_rows_sha256'] = retained['postgres_rows_sha256']
                 evidence['owned_objects_removed'] = len(keys)
                 for key in keys:
                     await objects.delete_object_uri('rustfs://' + bucket + '/' + key)
