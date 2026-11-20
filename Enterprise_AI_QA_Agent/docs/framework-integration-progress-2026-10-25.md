@@ -25777,3 +25777,33 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f639-readback.py
 compileall（Smoke模块／Registry／两测试）、pip check、diff check通过；ruff／mypy仍未安装未运行。本节仍是实际本机存储、官方SDK／LangGraph与合成本地模型／HTTP目标；固定源负例使用真实Runner，四协议组合另外经过原正式审批与结算，不混作真实供应商质量或受控Smoke独立Worker强杀证明。原legacy独立Worker在消费方批中另外运行。v3稿／私有证据不提交，不升级依赖、不启动Docker、不使用共享SLOWLOG RESET测试、不发起付费调用。
 
 映射：v4 E§12.1–§12.2／§1.3.4／§13.3 → §640 → 原唯一执行入口固定计划来源校验／现有未执行事实与日志／Registry契约、真实漂移及合法before/after／旧版本回归、原四协议审批结算矩阵 → 3+1目标漂移红→4绿／6绿／初版108绿→2合法项误拒红→原唯一取值规则修正8绿→最终110跨层绿／独立读回exit0 → 固定源漂移阻断和合法项已验证；多准备项完整图、受控Smoke独立进程／强杀／跨主机、真实质量与E4继续待验 → 随本节提交 `【fix】绑定冒烟执行与已领取固定计划`，最终ID见Git／交付。goal保持active，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 641. v4 E／F、§12.1–§12.2、§13.2–§13.3：Smoke 正式生产API与独立受控Worker执行／审批／重投（2026-11-21）
+
+§640已提交 `91dcaf7230b0fd2e6c585af30b897ff07c2c1c15`。此前§639–640的正式图测试在同一Python测试进程组装端口；§633–638的独立Worker又明确为legacy。不能混合两者宣称受控Smoke已跨进程。本节新增 `tests/test_smoke_controlled_worker_cli.py`，使用生产API和原两个CLI完成该边界，未改生产实现或默认模式路由。
+
+参考位置→问题→采用方式：`test_controlled_case_execution_cli.py` 的真实API／CasePlan／初始Run Worker／独立v2审批Worker／可信源制品验证、`test_smoke_execution_worker_cli.py::_smoke_runtime` 的独立PG数据库及受限STS四桶、`test_smoke_controlled_case.py::graph_replies` 的仅从真实tool-result读取引用→复用这些既有机制和原始handler，组装Smoke单固定目标的独立验收。原 `_smoke_runtime` 只新增可选object_patterns，默认仍仅smoke-plans；本样本显式再授权framework-models前缀，不给共享桶或外部目标扩权。现有local课程Agent轨迹／协议鲁棒性的结果与轨迹并验规则继续适用。
+
+每个窗口通过真实生产路由创建项目／草稿JSON用例、提交评审、启用、保存原动作绑定策略、模型规划冻结CasePlan／套件、创建正式agent Run；原transaction outbox进入独立Run CLI，仅生成queued、attempt0的case_execute任务且目标0请求；新的v2 CLI实读当前可信源制品、真实根预算与冻结输入、原SDK／LangGraph，停于原waiting_approval且仍目标0；API `/run-items/{id}/approval` 创建原case_approval，另一个独立v2 CLI调用真实Smoke Runner并经原Assessment／Verification及原子结算。没有替换handler、重写schema、旁路trusted_case_run_item_id或在测试中直接claim原任务。
+
+首个批准200窗口 f641-smoke-cli-first **1 passed／193.86秒**。该行为已由现有正式端口支持，未人为制造产品红灯；TDD入口是新增可失败的真实跨进程契约，首次实际跑通，不能包装成修复。独立读回确认原测试／API／Run Worker／初始v2／审批v2为5个不同PID，1规划＋2图模型请求，1真实GET；8份模型请求／响应／wire对象长度和SHA核验，4份Smoke结果对象完整字节读回。只读原生schema reader拒绝模型／策略端口，实际materialize当前原checkpoint终态，与原结果资产state及snapshot中的四条human／ai／tool／ai完整序列化一致、输入原件一致、工具配对一致。
+
+终态将原初始wait及最终approval投递分别重入两个新v2 CLI，比较Session／消息／快照／事件／审批／ToolJob／artifacts／Run／Item／Attempt／Result／AgentTask／AgentAttempt／owner／模型账本15张表的完整行摘要严格不变，API原Run完全一致；模型／目标请求不增，原模型和Smoke对象逐URI重新读回字节不变；Run CLI的原延迟投递也真实排空。这里的15表摘要不包含原生checkpoint四表；原生终态已另行只读比较，不扩大声称全部数据库表不变。
+
+```powershell
+# Agent_Server；原私有runner保存完整命令、stdout/stderr与JUnit，明确五live门／DB2／本机RustFS
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f641-smoke-cli-first 'tests/test_smoke_controlled_worker_cli.py::test_production_smoke_uses_formal_outbox_native_approval_and_worker_cli[approved-200]'
+# 1 passed／193.86秒，无skip/failure/error/warning/deselect
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f641-smoke-cli-consumers tests/test_smoke_controlled_worker_cli.py tests/test_smoke_execution_worker_cli.py tests/test_smoke_frozen_plan.py tests/test_smoke_plan_execution_boundary.py tests/test_case_execution_adapter.py
+# 46 passed／579.94秒，无skip/failure/error/warning/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f641-readback.py
+# exit0：逐批JUnit、三个独立CLI窗口、退出前原PG结果／checkpoint13／完整messages、
+# 24模型对象／8Smoke对象／2目标请求／9规划和图请求、受限IAM/STS与四桶清理、锁/v3摘要保持
+```
+
+三个独立CLI窗口分别为approved200→passed／approved500→blocked／denied→blocked，目标1／1／0次；拒绝原job denied且started_at为空。上批同进程原断言保持，原legacy Worker默认两窗口与固定计划消费者也本批重跑。compileall（两个测试）、pip check、diff check通过；ruff／mypy经find_spec仍未安装未运行。
+
+证据级别：当前Agent解释器的独立生产服务／CLI进程，真实本地PG／MySQL／Redis／受限RustFS，官方框架与SDK，合成本地规划／模型／HTTP。当前独立CLI仅Chat传输，不能以§640同进程四协议绿色冒充独立四协议矩阵；制品来自当前源码隔离快照，非双环境安装／真实供应商质量或部署E4。强杀、跨主机、多准备项完整图、新回归Run的受控Worker出口仍待。未新增付费调用、不升级依赖、不启动容器、不执行共享SLOWLOG RESET；原v3稿及私有证据不归属本节。
+
+映射：v4 E/F§12.1–§12.2／§13.2–§13.3 → §641 → 生产API／outbox／原独立Run和v2 CLI／原Smoke Runner／原消息与正式结算、受限对象读回／重投原件验证、质量门 → 首个1绿／最终46跨层绿／独立读回exit0 → Chat三窗口跨进程执行／审批／ACK原件保持已验；独立四协议、强杀／跨主机、正式新回归Run及部署E4继续待验 → 随本节提交 `【test】验证冒烟受控执行的独立生产链路`，最终ID见Git／交付。goal保持active，整体仍粗估 **4–8周有效开发与验收**，外部等待另计。

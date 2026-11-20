@@ -30,9 +30,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 @asynccontextmanager
-async def _smoke_runtime(tmp_path, redis_url):
+async def _smoke_runtime(tmp_path, redis_url, *, object_patterns=()):
     async with scoped_storage(
-        tmp_path, runtime_uploads=True, object_patterns=("smoke-plans/*",),
+        tmp_path, runtime_uploads=True, object_patterns=("smoke-plans/*", *object_patterns),
     ) as (scoped_objects, _admin, _bucket):
         async with isolated_runtime(tmp_path, redis_url=redis_url) as resources:
             settings = resources[0]
