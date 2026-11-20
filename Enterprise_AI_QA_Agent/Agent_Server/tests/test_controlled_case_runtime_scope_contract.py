@@ -41,7 +41,9 @@ def test_restricted_formal_case_includes_stop_before_settlement_admission():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["database_restore", "completed_database_restore", "redis_database_restore"])
+@pytest.mark.parametrize("boundary", [
+    "database_restore", "completed_database_restore", "redis_database_restore", "mysql_redis_database_restore",
+])
 async def test_formal_restore_accepts_runtime_scope_after_original_backup(tmp_path, boundary):
     class RuntimeReached(Exception):
         pass
@@ -57,7 +59,8 @@ async def test_formal_restore_accepts_runtime_scope_after_original_backup(tmp_pa
     with pytest.raises(RuntimeReached):
         await formal.test_formal_case_runs_through_production_api_and_agent_v2_cli(
             tmp_path, (), boundary, request, runtime_factory=runtime, restored_runtime_factory=object())
-    assert requested == ["postgres_commands"]
+    assert requested == (["postgres_commands", "mysql_tools"] if boundary == "mysql_redis_database_restore"
+        else ["postgres_commands"])
 
 
 def test_restricted_formal_pg_restore_includes_original_completed_result_boundary():
@@ -70,3 +73,9 @@ def test_restricted_formal_restore_includes_original_redis_delivery_and_expiry_b
     function = restored.test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers
     marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
     assert any("redis_database_restore" in mark.args[1] for mark in marks)
+
+
+def test_restricted_formal_restore_includes_original_mysql_manifest_and_local_artifact_boundary():
+    function = restored.test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers
+    marks = [mark for mark in function.pytestmark if mark.name == "parametrize" and mark.args[0] == "boundary"]
+    assert any("mysql_redis_database_restore" in mark.args[1] for mark in marks)

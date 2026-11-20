@@ -670,6 +670,13 @@ native bytes，不向 runtime ACL 增加 DUMP／RESTORE／PEXPIRETIME／管理�
 v2 流和死信始终清理。`test_controlled_case_startup_cleanup_cli.py` 使用真实资源和 API
 启动进程，仅注入原 readiness 失败验证异常可见与所有自有资源回收。
 
+§625 同一恢复 wrapper 扩至原 `mysql_redis_database_restore`，复用原一致 manifest 的
+维护恢复 CLI，再进入原 PG40／MySQL5、Redis42＋observer11 和四桶 STS 运行身份。
+必须验证 manifest 与 closure／全部归档摘要、源与目标五张 MySQL 表、原 Redis PEL、
+13 个原对象和原路径历史附件下载，再继续原第三审批与终态幂等。维护恢复 CLI 单列为
+第六个维护入口，恢复后的六个业务入口才属受限消费者；源生产者仍为维护夹具。
+不得把 schema2 的本轮进程停写证明扩称部署全局停写或 strict retention／E4 已完成。
+
 ## 原有质量门与历史命令
 
 在 `Agent_Server` 目录使用现有环境运行，不自动安装或升级依赖：

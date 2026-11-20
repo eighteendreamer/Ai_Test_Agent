@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 import hashlib
 import json
 import os
+from pathlib import Path
 import zipfile
 
 import pytest
@@ -10,12 +11,14 @@ from redis.exceptions import NoPermissionError
 
 from src.application.performance.perf_metrics_store import PerfMetricsStore
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime.framework_backup_manifest import verify_backup_manifest
 from src.schemas.framework_release import FrameworkReleaseReference
 from tests import test_controlled_case_execution_cli as formal
 from tests.redis_runtime_acl import METRICS_COMMANDS, scoped_redis_runtime
 from tests.test_all_stores_restricted_manifest import read_database_identities
 from tests.test_execution_worker_cli import isolated_runtime
 from tests.test_framework_installed_approval import ReleaseProcesses, build_installed_release_pair
+from tests.test_framework_mysql_backup import mysql_tools
 from tests.test_framework_postgres_backup import database_rows, postgres_commands
 from tests.test_preinitialized_full_runtime import (
     COMPONENTS, database_facts, mysql_database_facts, preinitialized_runtime_identity,
@@ -30,7 +33,9 @@ pytestmark = pytest.mark.skipif(any(os.getenv(name) != "1" for name in (
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("boundary", ["database_restore", "completed_database_restore", "redis_database_restore"])
+@pytest.mark.parametrize("boundary", [
+    "database_restore", "completed_database_restore", "redis_database_restore", "mysql_redis_database_restore",
+])
 async def test_independent_formal_pg_restore_continues_pending_approval_with_restricted_consumers(
     tmp_path, scoped_installed_releases, postgres_commands, request, boundary,
 ):
@@ -51,12 +56,15 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                 settings.storage = service._settings.storage.model_copy(update={
                     "artifact_root_dir": settings.storage.artifact_root_dir})
                 observed["source_database"] = settings.database.postgres_database
+                observed["source_mysql_database"] = settings.database.mysql_database
                 observed["source_postgres_user"] = settings.database.postgres_user
                 observed["source_mysql_user"] = settings.database.mysql_user
                 yield values
                 # Validate while the original fixture still owns its model objects.
                 evidence = json.loads((tmp_path / "formal-cli-evidence.json").read_bytes())
-                restored = json.loads((tmp_path / "database-restore-evidence.json").read_bytes())
+                restore_file = ("manifest-restore-evidence.json" if boundary == "mysql_redis_database_restore"
+                    else "database-restore-evidence.json")
+                restored = json.loads((tmp_path / restore_file).read_bytes())
                 databases = json.loads((tmp_path / "restricted-restored-formal-databases.json").read_bytes())
                 structure = lambda facts: {name: {key: value for key, value in item.items()
                     if key != "rows_sha256"} for name, item in facts.items()}
@@ -90,26 +98,52 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                 else:
                     assert restored["model_calls_at_restore"] == 4 and restored["existing_tool_effects"] == 2
                     assert len(restored["verified_original_model_objects"]) == 12
-                    if boundary == "redis_database_restore":
-                        archive = tmp_path / "private-formal-redis.zip"
-                        redis_reference = restored["redis_archive"]
+                    if boundary == "mysql_redis_database_restore":
+                        manifest_path = tmp_path / restored["manifest_file"]
+                        manifest = verify_backup_manifest(manifest_path)
+                        assert manifest.schema_version == restored["manifest_schema_version"] == 2
+                        assert manifest.manifest_id == restored["manifest_id"]
+                        assert hashlib.sha256(manifest_path.read_bytes()).hexdigest() == restored["manifest_sha256"]
+                        assert manifest.closure.model_dump(mode="json") == restored["closure"]
+                        assert restored["manifest_restore_cli"]["manifest_id"] == manifest.manifest_id
+                        assert restored["mysql_restore"]["original_tables"] == restored["mysql_restore"]["restored_tables"]
+                        assert restored["mysql_restore"]["source_unchanged_after_target_consumption"]
+                        assert restored["mysql_restore_target_removed_after_no_connections"]
+                        assert observed["source_mysql_database"] != observed["restored_mysql"]["database"]
+                        assert restored["object_restore"] == {"created": 13, "existing": 0}
+                        assert manifest.object_archive.model_dump(mode="json") == restored["object_archive"]
+                        assert manifest.object_archive.object_count == 13
+                        assert restored["local_file_restore"] == {"created": 1, "existing": 0}
+                        assert manifest.local_file_archive.model_dump(mode="json") == restored["local_file_archive"]
+                        local, = restored["local_files"]
+                        content = Path(local["path"]).read_bytes()
+                        assert len(content) == local["size_bytes"] and hashlib.sha256(content).hexdigest() == local["sha256"]
+                        assert restored["local_artifact_download"] == {"status_code": 200, "original_path_equal": True,
+                            "sha256": local["sha256"], "size_bytes": local["size_bytes"]}
+                    if boundary in {"redis_database_restore", "mysql_redis_database_restore"}:
+                        archive = (tmp_path / manifest.redis_file if boundary == "mysql_redis_database_restore"
+                            else tmp_path / "private-formal-redis.zip")
+                        redis_reference = (manifest.redis.model_dump(mode="json") if boundary == "mysql_redis_database_restore"
+                            else restored["redis_archive"])
                         assert archive.stat().st_size == redis_reference["size_bytes"]
                         assert hashlib.sha256(archive.read_bytes()).hexdigest() == redis_reference["archive_sha256"]
                         with zipfile.ZipFile(archive) as saved:
-                            manifest = json.loads(saved.read("manifest.json"))
-                            assert manifest["schema_version"] == redis_reference["schema_version"] == 1
-                            assert len(manifest["keys"]) == redis_reference["key_count"]
-                            assert {row["key"]: {"sha256": row["sha256"], "expire_at_ms": row["expire_at_ms"]}
-                                for row in manifest["keys"]} == restored["original_redis_keys"]
-                            existing = [row for row in manifest["keys"] if row["sha256"] is not None]
+                            redis_manifest = json.loads(saved.read("manifest.json"))
+                            assert redis_manifest["schema_version"] == redis_reference["schema_version"] == 1
+                            assert len(redis_manifest["keys"]) == redis_reference["key_count"]
+                            if boundary == "redis_database_restore":
+                                assert {row["key"]: {"sha256": row["sha256"], "expire_at_ms": row["expire_at_ms"]}
+                                    for row in redis_manifest["keys"]} == restored["original_redis_keys"]
+                            existing = [row for row in redis_manifest["keys"] if row["sha256"] is not None]
                             assert restored["redis_restore"] == {"created": len(existing), "expired": 0,
-                                "absent": len(manifest["keys"]) - len(existing)}
+                                "absent": len(redis_manifest["keys"]) - len(existing)}
                             for row in existing:
                                 content = saved.read("values/" + row["sha256"])
                                 assert len(content) == row["size_bytes"]
                                 assert hashlib.sha256(content).hexdigest() == row["sha256"]
-                        delivery = restored["original_run_delivery"]
-                        assert delivery["message_id"] and delivery["consumer"] and delivery["times_delivered"] >= 1
+                        if boundary == "redis_database_restore":
+                            delivery = restored["original_run_delivery"]
+                            assert delivery["message_id"] and delivery["consumer"] and delivery["times_delivered"] >= 1
                 assert len(evidence["verified_model_objects"]) == 16
                 for item in evidence["verified_model_objects"]:
                     assert item["storage_uri"].startswith("rustfs://" + bucket + "/framework-models/")
@@ -126,6 +160,8 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                         service._settings.storage.rustfs_upload_quarantine_bucket):
                     assert admin.list_objects_v2(Bucket=name).get("KeyCount", 0) == 0
                 source_names = {"formal-case-api", "formal-case-run-worker", *["formal-case-v2-" + str(i) for i in range(3)]}
+                if boundary == "mysql_redis_database_restore":
+                    source_names.add("formal-manifest-restore")
                 restored_names = {"formal-case-terminal-replay-0", "formal-case-terminal-replay-1", "formal-run-terminal-replay"}
                 if boundary == "completed_database_restore":
                     source_names |= {"formal-case-v2-3", "formal-run-deferred-terminal"}
@@ -161,6 +197,8 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
                     **({"pg_and_model_objects_restored_mysql_redis_retained": True}
                         if boundary == "completed_database_restore" else
                         {"pg_redis_restored_mysql_objects_retained": True} if boundary == "redis_database_restore"
+                        else {"one_manifest_pg_mysql_redis_objects_and_local_file_restored": True}
+                        if boundary == "mysql_redis_database_restore"
                         else {"pg_restored_mysql_redis_objects_retained": True}),
                     **({"original_terminal_result_and_objects_restored_without_execution": True}
                         if boundary == "completed_database_restore" else {"original_pending_approval_completed": True}),
