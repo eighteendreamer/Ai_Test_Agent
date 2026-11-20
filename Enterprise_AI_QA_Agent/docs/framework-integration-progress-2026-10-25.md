@@ -25937,3 +25937,36 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py p0-current-h
 P0 状态分开结论：**原生 messages 顺序比较失败的根因已由 §54 修复，并由当前 HEAD 单窗口、Delta 专项及审批恢复六窗口复验通过；该契约可继续作为后续工作的已验证前置。整体 P0/H07 尚未关闭**。§389 的独立 Redis 实验只证明同一事件循环阻塞1.35秒足以让1秒租约丢失；§401、§462、§599 的原审批现场在不同当前环境复验未捕获 `resource_lease_renew_lost`／`agent_task_resource_renew_failed`，其中 §599 同时记录旧 denied 强杀窗口当前通过。历史自然失租首因仍未确定，不能将它与已修复的 messages 顺序问题混成一个根因，也不能把一次构造阻塞实验说成原现场充分归因。
 
 映射：v4 P0／§8.3／§15、H02/H03/H11 → §53–54 历史根因与实现，§379/389/401/462/599 分离后续观察问题，§645 当前 HEAD 复验 → `path_ordered_postgres_saver.py`、`native_terminal.py`、原审批恢复与 Delta 回放测试 → 当前单一原失败参数1绿、Delta7绿、六窗口6绿，严格消息比较未放宽 → messages/Delta顺序根因已验证收敛；自然3秒资源租约首因仍待真实失败分类与调度证据，后续终态权限不能据此扩大 → 本节代码无新改动；进度记录待提交。goal 继续 active，全系统 A1/A2/A3/B/C/D/E/F 不因本 P0 子项完成而视为结束。
+
+## 646. v4 E／§12.1–§12.2、§13.3：兼容性入队复核已领取用例的冻结矩阵与子集（2026-11-21）
+
+§645记录提交 `7ffc80666`。继续 §644 的矩阵冻结缺口，先读原兼容性 runtime→dispatcher→RunnerService.enqueue、原正式 CaseActionBinding／AgentCaseContext、Smoke §640 固定来源及 AI stream 同类读取。没有找到兼容性正式用例矩阵来源校验；现有 `CompatibilityPlan.model_validate()` 只能证明调用参数本身可解析，`confirm_risks` 也不证明它等于已领取版本。两个各自合法的“工具批准参数”和“固定用例版本”可以不一致。
+
+真实红测 `f646-compatibility-target-red`：通过原正式项目创建／JSON用例评审启用、CasePlanning冻结／套件、RunItem原子领取／start和`build_agent_case_context`，固定来源为 `compatibility_plan`，调用参数把原目标 `/reviewed` 改成 `/replacement`，服务端 context 带原绑定且 `server_approval_granted=true`。旧 runtime 实际持久化一个不同目标的 Runner JSON task，新测试准确在 `tasks == []` 失败，**1 failed／8.25秒**。没有运行目标请求／模型、替换队列或靠导入错误制造红灯；失败任务及完整原参数／返回值保存于该节点独立证据目录。
+
+参考位置 → 问题 → 采用方式：`smoke_testing_mode/fixed_plan.py` 的 `fixed_action_context`／摘要与owned item、`case_operation._verification_source` 的case／before／after统一来源 → 兼容性仅核模型参数互相有效，未核正式固定来源 → 新 `compatibility_testing_mode/fixed_plan.py` 只承担入队前的领域来源比较，正式case从`content_json.compatibility_plan`、准备项从`instructions.compatibility_plan`读取；同层原生选择字段 `selected_case_ids`／`selected_environment_ids` 负责冻结子集。完整native plan按当前唯一model serializer比较，含ID／version／产品／入口／环境能力／步骤断言／风险等全部字段，不删除status／时间来放宽。原dispatcher按计划顺序过滤ID，校验也比较有效ID序列：省略表示全选，参数反序／字符串及重复选择不改变原实际矩阵，合法语义继续允许。
+
+校验在原参数选择/未知ID验证之后、风险确认／dispatch生成和enqueue之前执行；缺绑定、摘要或项目／Run／Item／CasePlan归属漂移、owned phase不同、计划与选择不同均返回`fixed_compatibility_plan_mismatch`，沿原context记录 `input_validation` 非执行事实，安全日志仅含plan ID/version、run_item_id和异常类型，不输出输入正文。交互式／legacy无正式case context保持原路径，不增批准布尔开关、调度、Runner或恢复分支；没有改变公开字段或持久schema。Registry原plan/alias及两个选择字段说明同步正式来源契约。
+
+首批 `f646-compatibility-frozen-green` **12 passed／18.05秒**：九类漂移零队列写，启用新版本后仍消费旧claimed版本，before/after合法准备项入队；一条既有Starlette/anyio deprecation warning未屏蔽。随后增加“省略选择不得把固定子集扩大成全选”负例，以及无固定子集时原全选／反序／逗号字符串／重复ID四合法分支，扩大至最终17项。最终源码连同跨层消费者一次完整实跑：
+
+```powershell
+# Agent_Server；原run_f574保存双流log／JUnit和完整命令，原live门/DB2/本机服务。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f646-compatibility-frozen-final `
+  tests/test_compatibility_frozen_plan.py tests/test_compatibility_mode_skills.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_smoke_frozen_plan.py
+# 376 passed／53.20秒；0 failure/error/skip/deselect，1条既有Starlette deprecation warning
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/modes/compatibility_testing_mode src/registry/tools.py tests/test_compatibility_frozen_plan.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／diff通过，No broken requirements found；ruff/mypy未安装，未运行
+```
+
+新专项在真实PG／MySQL正式版本与领取上下文＋本地Runner JSON目录执行，正例实际重建服务读取原task的product／environment／cases和plan version，原固定版本/上下文/RunItem不变。队列没有真正在线Runner领取或目标执行；未使用官方图／真实供应商，不能将这里的direct ToolExecutionContext测试当受控图审批及正式Assessment通过。§644交互计划持久批准主体/版本回执、异步报告到正式RunItem/Assessment/Verification、差异裁决、未知效果以及在线环境仍待；本步只把已有正式冻结来源接入现有入队边界。
+
+映射：v4 E／§12.1–§12.2、§13.3 → §646 → 原兼容性唯一runtime、固定来源validator／Registry、17项真实正式源与JSON队列专项及质量门 → 真实错误目标入队红1→目标12绿→最终11文件376绿、语法/依赖/diff检查通过 → 正式兼容矩阵及有效子集不能被独立工具审批替换已验；交互持久批准／正式异步裁决／完整图与独立Worker／真实Runner及E3/E4仍待 → 随本节代码与测试提交 `【fix】绑定兼容性入队与已领取固定矩阵`，最终ID见Git／交付，不含原v3草稿与私有证据，无push/PR。完整goal继续active；整体仍粗估 **4–8周有效开发与验收**，外部环境等待另计。

@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from src.modes.compatibility_testing_mode.approval_policy import CompatibilityApprovalPolicy
 from src.modes.compatibility_testing_mode.case_generator import CompatibilityCaseGenerator
 from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan, CompatibilityRun
 from src.modes.compatibility_testing_mode.environment_matrix import CompatibilityEnvironmentMatrixBuilder
+from src.modes.compatibility_testing_mode.fixed_plan import validate_fixed_compatibility_plan
 from src.modes.compatibility_testing_mode.product_intake import CompatibilityProductIntake
 from src.modes.compatibility_testing_mode.product_probe import CompatibilityProductProbe
 from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
 from src.modes.compatibility_testing_mode.report_builder import CompatibilityReportBuilder
 from src.modes.compatibility_testing_mode.runner_dispatcher import CompatibilityRunnerDispatcher
+
+
+logger = logging.getLogger(__name__)
 
 
 class CompatibilityTestingModeRuntime:
@@ -257,6 +262,25 @@ class CompatibilityTestingModeRuntime:
                 "plan": plan.model_dump(),
                 "error": "unknown_selected_environments",
                 "unknown_environment_ids": unknown_environment_ids,
+            }
+        bundle = getattr(context, "context_bundle", None) or {}
+        try:
+            validate_fixed_compatibility_plan(plan,
+                selected_case_ids=selected_case_ids if selected_cases_provided else None,
+                selected_environment_ids=selected_environment_ids if selected_environments_provided else None,
+                bundle=bundle, binding=getattr(context, "case_action_binding", None))
+        except ValueError as exc:
+            logger.warning("compatibility_fixed_plan_rejected", extra={
+                "plan_id": plan.plan_id, "plan_version": plan.version,
+                "run_item_id": bundle.get("run_item_id"), "error_type": type(exc).__name__,
+            })
+            record_non_execution = getattr(context, "record_non_execution", None)
+            if callable(record_non_execution):
+                record_non_execution(stage="input_validation", reason="fixed_compatibility_plan_mismatch")
+            return {
+                "status": "failed", "ok": False, "phase": "failed", "action": "execute_approved_plan",
+                "summary": "兼容性矩阵或选择与已领取用例的固定版本不一致，未生成队列任务。",
+                "error": "fixed_compatibility_plan_mismatch",
             }
         selected_risks = self._selected_risks(plan, selected_case_ids if selected_cases_provided else None)
         if selected_risks and not bool(arguments.get("confirm_risks")):
