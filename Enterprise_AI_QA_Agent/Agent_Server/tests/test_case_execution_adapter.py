@@ -198,6 +198,41 @@ def test_adapter_translates_generic_http_step_for_non_api_required_modes(
         assert invocation.call.arguments["target_url"] == "https://example.test/orders/42"
 
 
+def test_smoke_adapter_preserves_a_reviewed_page_step_as_ui():
+    case, version, run, item = _fixture("smoke_testing")
+    version = version.model_copy(
+        update={
+            "steps": [
+                _CaseStep(
+                    order=1,
+                    action="打开订单页面",
+                    kind="ui",
+                    data={"page_url": "https://example.test/orders/42"},
+                )
+            ],
+            "test_data": {},
+        }
+    )
+    adapter = CaseExecutionAdapter(
+        tool_resolver=lambda owner_mode_key: ToolDescriptor(
+            key="smoke-suite-runner",
+            name="Smoke Suite Runner",
+            description="test",
+            category="execution",
+            owner_mode_key=owner_mode_key,
+        )
+    )
+
+    invocation = adapter.build_invocation(case=case, version=version, run=run, item=item)
+    smoke_case = invocation.call.arguments["plan"]["cases"][0]
+    smoke_step = smoke_case["steps"][0]
+
+    assert smoke_case["case_type"] == "ui"
+    assert smoke_step["step_type"] == "ui"
+    assert smoke_step["ui"]["page_url"] == "https://example.test/orders/42"
+    assert "api" not in smoke_step or smoke_step["api"] is None
+
+
 def test_performance_adapter_derives_target_but_preserves_reviewed_load_and_safety():
     case, version, run, item = _fixture("performance_testing")
     version = version.model_copy(

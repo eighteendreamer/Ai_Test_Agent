@@ -25480,3 +25480,31 @@ git diff --check
 ```
 
 本步只证明当前冒烟运行器在本地替身／固定版本运行时中保留已选阻塞项，未宣称真实领域 Runner、真实供应商、完整失败回归运行或 E3/E4 通过；`ruff`／`mypy` 未安装，未运行。变更文件为 `Agent_Server/src/modes/smoke_testing_mode/runtime.py` 与 `Agent_Server/tests/test_smoke_plan_execution_boundary.py`，原 v3 草稿和 `.codex-logs/` 不归属本步。映射：v4 E§12.2、§13.3 → §629 → 冒烟执行边界与跨层 smoke 回归 → 1红→5绿、13绿、静态检查通过 → 已选阻塞用例正式结果可见；真实 Runner／失败回归运行、其它模式与部署级出口仍待 → commit `a0c270c67`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。
+
+## 630. v4 E／§12.2、§13.3：冒烟固定页面步骤的模式适配（2026-11-21）
+
+承接§629。继续推进冒烟模式的正式用例适配，核对 `CaseExecutionAdapter._build_smoke_arguments` 与 `SmokeTestingModeRuntime` 的 API/UI 双入口。发现固定版本中仅含 `page_url` 的页面步骤被无条件编译为 `SmokeStep.step_type=api`，并将整条用例标记为 `case_type=api`；这破坏了 v4 §12.2 页面链路与方案中“可无损表达 HTTP/页面步骤”的适配契约。
+
+参考位置→问题→采用方式：`src/modes/smoke_testing_mode/contracts.py` 已有 `SmokeUiStep`／`SmokeStep.step_type="ui"`，`runtime.py::_execute_step` 已有页面可达性证据分支；本步沿用这些既有领域 Runner 入口，根据固定步骤的 `page_url`／API endpoint 选择唯一投影，保留页面动作字段，不新增调度层或第二执行器。
+
+TDD 与验证：
+
+```powershell
+# Agent_Server
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_case_execution_adapter.py::test_smoke_adapter_preserves_a_reviewed_page_step_as_ui -q -rs --tb=short
+# 修复前：1 failed，case_type 实际为 api（目标缺陷红灯）
+
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_case_execution_adapter.py tests/test_performance_case_execution_system.py -q -rs --tb=short
+# 26 passed／6.19 秒／无 skip、failure、error
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_case_execution_adapter.py tests/test_smoke_mode_skills.py tests/test_smoke_plan_execution_boundary.py tests/test_smoke_project_isolation.py tests/test_live_smoke_plan_versions.py -q -rs --tb=short --basetemp=.codex-logs/f631-smoke-ui-adapter
+# 38 passed／7.02 秒／无 skip、failure、error、deselect
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src tests
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 通过；pip check: No broken requirements found；diff-check 通过
+```
+
+本步变更为 `Agent_Server/src/application/test_runs/case_execution.py` 与 `Agent_Server/tests/test_case_execution_adapter.py`；v3 草稿和 `.codex-logs/` 不归属本步。未宣称真实 Chromium、真实供应商、完整 smoke Runner／失败回归运行或 E3/E4 通过；`ruff`／`mypy` 未安装，未运行。映射：v4 E§12.2、§13.3 → §630 → 固定页面步骤适配与 smoke／性能跨层回归 → 1红→26绿、38绿、静态检查通过 → 页面步骤可进入既有 UI smoke 投影；真实浏览器／完整正式 Runner 与失败回归出口仍待 → commit `7aae25682`。goal 保持 active，整体剩余仍粗估 **4–8周有效开发与验收**，外部环境等待另计。

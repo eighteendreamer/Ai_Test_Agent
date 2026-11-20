@@ -326,33 +326,58 @@ class CaseExecutionAdapter:
         target_url = ""
         for step in version.steps:
             data = step.data
-            url = str(
+            page_url = str(data.get("page_url") or "").strip()
+            endpoint = str(
                 data.get("endpoint")
                 or data.get("url")
-                or data.get("page_url")
+                or data.get("full_url")
                 or ""
             ).strip()
+            is_ui_step = bool(page_url) and not endpoint and not data.get("method")
+            url = page_url if is_ui_step else endpoint
             if not url:
                 raise CaseExecutionBlockedError(f"Smoke test step requires a URL: {version.id}")
             target_url = target_url or url
-            method = str(data.get("method") or "GET").strip().upper()
-            smoke_steps.append(
-                {
-                    "step_id": f"{case.id}-step-{step.order}",
-                    "title": step.action,
-                    "step_type": "api",
-                    "api": {
-                        "method": method,
-                        "url": url,
-                        "headers": deepcopy(data.get("headers") or {}),
-                        "query": deepcopy(data.get("query") or {}),
-                        "body": deepcopy(data.get("body")),
-                        "expected_status": expected_status,
-                        "expected_fields": expected_fields,
-                    },
-                    "assertions": deepcopy(smoke_assertions),
-                }
-            )
+            if is_ui_step:
+                smoke_steps.append(
+                    {
+                        "step_id": f"{case.id}-step-{step.order}",
+                        "title": step.action,
+                        "step_type": "ui",
+                        "ui": {
+                            "page_url": url,
+                            "action": str(data.get("action") or "open"),
+                            "locator": str(data.get("locator") or ""),
+                            "input": str(data.get("input") or ""),
+                            "expected_visible_text": str(
+                                data.get("expected_visible_text") or step.expected or ""
+                            ),
+                        },
+                        "assertions": deepcopy(smoke_assertions),
+                    }
+                )
+            else:
+                method = str(data.get("method") or "GET").strip().upper()
+                smoke_steps.append(
+                    {
+                        "step_id": f"{case.id}-step-{step.order}",
+                        "title": step.action,
+                        "step_type": "api",
+                        "api": {
+                            "method": method,
+                            "url": url,
+                            "headers": deepcopy(data.get("headers") or {}),
+                            "query": deepcopy(data.get("query") or {}),
+                            "body": deepcopy(data.get("body")),
+                            "expected_status": expected_status,
+                            "expected_fields": expected_fields,
+                        },
+                        "assertions": deepcopy(smoke_assertions),
+                    }
+                )
+        smoke_case_type = "ui" if smoke_steps and all(
+            item["step_type"] == "ui" for item in smoke_steps
+        ) else "api"
         plan_id = f"test-run-{case.id}-v{version.version}"
         arguments["plan"] = {
             "plan_id": plan_id,
@@ -366,7 +391,7 @@ class CaseExecutionAdapter:
                 {
                     "case_id": case.id,
                     "title": case.title,
-                    "case_type": "api",
+                    "case_type": smoke_case_type,
                     "description": case.title,
                     "steps": smoke_steps,
                     "assertions": smoke_assertions,
