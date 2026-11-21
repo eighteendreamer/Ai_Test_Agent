@@ -22,7 +22,7 @@ def agent_worker_process(settings, prefix, entered=None):
         _run_agent_worker(settings, prefix, entered)
 
 
-def framework_worker_process(settings, prefix, binding, pause_at, recovery_mode=None):
+def framework_worker_process(settings, prefix, binding, pause_at, recovery_mode=None, tool_key="inspect_value"):
     """Spawn through a light module, then import the real v2 Worker fixtures."""
     with framework_worker_diagnostics() as started:
         # spawn unpickles/imports the target module before invoking the target.
@@ -33,7 +33,7 @@ def framework_worker_process(settings, prefix, binding, pause_at, recovery_mode=
             logger.info("framework_test_worker_fixtures_loaded", extra={
                 "worker_id": str(os.getpid()), "operation_seconds": monotonic() - started,
             })
-        _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode)
+        _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, tool_key=tool_key)
 
 
 def controlled_case_wait_worker_process(settings, config, prefix, raw, gate, mode):

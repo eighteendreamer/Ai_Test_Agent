@@ -80,6 +80,8 @@ async def prepare_compatibility_input(s, tmp_path, models):
     assert state["selected_agent_key"] == "compatibility-testing-agent"
     assert KEY in state["model_visible_tool_keys"] and KEY in state["approval_required_tool_keys"]
     assert state["mode_key"] == s.session.mode_key == "compatibility_testing"
+    assert asset.schema_version == 5
+    assert asset.verification_preparation.schema_version == asset.verification_preparation.rules_version == 2
     return asset
 
 

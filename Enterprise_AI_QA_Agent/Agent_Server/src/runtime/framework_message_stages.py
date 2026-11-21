@@ -198,6 +198,15 @@ def validate_message_stage(record):
                 raise FrameworkMessageStageRecoveryRequired("Approval graph input changed its original structured output contract")
             if original.graph_input_asset.feature_flags.get("summary_coverage_version") != initial.feature_flags.get("summary_coverage_version"):
                 raise FrameworkMessageStageRecoveryRequired("Approval graph input changed its original native summary coverage contract")
+            verification_versions = (initial.feature_flags.get("verification_projection_version"),
+                original.graph_input_asset.feature_flags.get("verification_projection_version"))
+            if 2 in verification_versions:
+                from src.schemas.framework_verification_projection import VERIFICATION_PREPARATION_KEY
+
+                if (verification_versions != (2, 2)
+                    or original.graph_input_asset.runtime_preparation.initial_state["context_bundle"][VERIFICATION_PREPARATION_KEY]
+                    != initial.runtime_preparation.initial_state["context_bundle"][VERIFICATION_PREPARATION_KEY]):
+                    raise FrameworkMessageStageRecoveryRequired("Approval graph input changed its original Verification preparation")
             if original.graph_input_asset.harness_settings != initial.harness_settings:
                 raise FrameworkMessageStageRecoveryRequired("Approval graph input changed its original Harness settings")
     if "graph_input_asset" in manifest:

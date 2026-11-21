@@ -238,9 +238,10 @@ class ControlledCaseRuntime:
             with graph_event_scope(None):
                 state = await self._runtime._turn_context_assembly.prepare(state)
             from src.application.testing.verification_service import VerificationService
-            from src.schemas.framework_verification_projection import FrameworkVerificationPreparation, VERIFICATION_PREPARATION_KEY
+            from src.schemas.framework_verification_projection import parse_verification_preparation, VERIFICATION_PREPARATION_KEY
 
-            verification = VerificationService.prepare_projection(identity, trace_id=state["trace_id"])
+            verification = VerificationService.prepare_projection(identity, trace_id=state["trace_id"],
+                mode_key=state["mode_key"])
             state["context_bundle"][VERIFICATION_PREPARATION_KEY] = verification
             if (state["selected_model_provider"], state["selected_model_transport"]) != (
                     binding.model_provider, binding.model_transport):
@@ -257,7 +258,7 @@ class ControlledCaseRuntime:
                 runtime_preparation=FrameworkRuntimePreparation(identity=identity, initial_state=state),
                 result_preparation=ControlledCaseResultPreparation(schema_version=1,
                     timestamp_source="native_checkpoint.ts", output_contract="current_final_ai_text"),
-                verification_preparation=FrameworkVerificationPreparation.model_validate(verification))
+                verification_preparation=parse_verification_preparation(verification))
         except (Exception, asyncio.CancelledError) as exc:
             logger.warning("controlled_case_runtime_preparation_failed", extra={**scope,
                 "recovery_reason": phase, "error_type": type(exc).__name__})

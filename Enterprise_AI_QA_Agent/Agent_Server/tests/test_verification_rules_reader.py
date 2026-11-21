@@ -91,15 +91,18 @@ def test_old_message_capability_defers_v2_before_reading_its_graph():
     assert original.required_message_stage_version == 31
 
 
-def test_unimplemented_rules_do_not_silently_use_the_historical_verdict():
+def test_v2_rules_do_not_promote_runner_claims_without_native_matrix_material():
     raw = graph()
     context = raw["runtime_preparation"]["initial_state"]["context_bundle"]
-    with pytest.raises(ValueError, match="Verification rules are not enabled for projection"):
-        VerificationService().build_results(session_id="session-1", turn_id="turn-1",
-            trace_id="trace-1", context_bundle=context, tool_results=[{
-                "call_id": "original", "tool_key": "compatibility-test-runner",
-                "output": {"runner_summary": {"total": 1, "completed": 1}},
-            }])
+    result, = VerificationService().build_results(session_id="session-1", turn_id="turn-1",
+        trace_id="trace-1", context_bundle=context, tool_results=[{
+            "call_id": "original", "tool_key": "compatibility-test-runner",
+            "output": {"runner_summary": {"total": 1, "completed": 1}},
+        }])
+    assert result.status.value == "not_run" and result.assertion_count == 0
+    assert result.metadata["rules_version"] == 2
+    assert result.metadata["adjudication_status"] == "not_assessed"
+    assert result.metadata["execution_authority"] is False
 
 
 @pytest.mark.asyncio

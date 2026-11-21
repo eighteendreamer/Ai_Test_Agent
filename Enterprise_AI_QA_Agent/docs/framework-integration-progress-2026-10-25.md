@@ -26940,3 +26940,96 @@ git diff --check
 映射：v4 A2／§9.2、B／§16、F／§14.1→§668→独立v2 preparation/parser、图flag/stage31、正式v5/命令联合类型/原准入重建、Worker格式能力与三测试文件→12红/4既有绿→94目标绿→3边界红/1原重建红→完整426绿/1陈旧future负例红→103完整边界绿＋7JUnit/源码独立读回、编译依赖diff→新格式先读与旧能力领取前延迟已验；当前写入仍v1，v2原来源判定及新运行/审批恢复仍待实现验证→仅本节13个相关文件提交`【feat】增加矩阵验证规则兼容读者`，实际ID见Git/后续交付，不push/PR。
 
 另有本轮自行准备、尚未运行的§669草稿`test_compatibility_verification_projection.py`与`formal_browser_verification_records.json`，只含§667两个已验收browser正式图的原native工具记录及通过原context builder重建、摘要与原Job绑定相同的冻结上下文。未混入本节提交，不作为绿色证据；后续先跑其红测再实现。原v3草稿与私有日志继续保留。全项目仍粗估**4–8周有效开发与验收**，外部供应商/环境等待另计；整体goal保持active。
+
+
+## 669. v4 E／§12.2、A2／§9.2：公共Verification消费原兼容矩阵及规则冻结（2026-11-21）
+
+§668实际提交`f93e88274`。审阅其reader-first完成范围后继续真实样本草稿，不修改历史rules1。`formal_browser_verification_records.json`来自§667四协议验收中的Chat Completions正常/故障两个图：保留原native ToolMessage投影中的派发/query记录；冻结正式上下文通过原`build_agent_case_context`重建，其`execution_json()`SHA与原Job `case_action_binding.context_sha256`逐份精确相同，不凭空填写生成模型/时间。两个样本完成非空凭据字段检查，只含自有loopback与逻辑身份；真实PG/租约原件仍留私有日志。
+
+依据→问题→采用：§668已支持独立v2 preparation/parser，但builder明确拒绝实际v2判定→公共Verification不能消费已裁决browser query→在原VerificationService仅对原rules2调用同一矩阵投影，旧rules1分支不变。原正式`case_verification._query_source`→不复制一套恢复/来源规则→提取纯`query_source_material`，正式reader仍先核原Job输出观察/绑定，公共投影以既有受治理/native reader认证的完整ToolExecutionRecord为来源，再复核原派发、冻结context/选择/plan、任务case_action_origin、精确query scope/false及原matrix完整重建。它只比较材料，不获取新环境、不新造Job/回执、不授予执行/恢复权限。
+
+新Verification保留每工具事实：派发仍not_run、零断言；合法query与原matrix同status/计数/完整metadata，保留origin与query证据引用、原record摘要、固定身份和原完成时间。dispatch自报passed/100%不能升格；API环境未证明仍未裁决。真实样本`f669-original-verification-red` **18 failed、2 passed／7.11秒**，2项旧v1历史保持绿色；最小实现后`f669-original-verification-target` **120 passed／11.34秒**，来源漂移负例包括缺原派发、外来身份、plan/selection/context/任务origin、scope/authority/action、matrix计数/check/plan/selection及call身份，不能靠替换真实链路或删除断言取绿。
+
+显式写入选择与审批冻结先补契约：`f669-rule-selection-red` **4 failed、1 passed／6.70秒**，暴露factory缺显式规则选择、审批图可改换v2规则/保留时间/能力快照。factory现按服务器原mode_key只为新compatibility_testing选择v2，默认/其它模式继续v1；正常Deep Agents及正式ControlledCase同用该factory，续接保留原preparation不重新选择。原message-stage校验对含v2的审批链比较完整原preparation，拒绝降级/重新分配/能力替换；仅未知旧v1不新增历史约束。`f669-rule-selection-target`从项目根误跑，**1 collection error／0.50秒**因无src import路径；命令/日志在项目根`.codex-logs`保留，不计产品红灯。改回Agent_Server正确cwd，`f669-rule-selection-target-server` **121 passed／11.87秒**。
+
+首两个实际browser正式窗口`f669-v2-native-first-windows` **2 passed／132.80秒**：原official图/双审批、真实PG/Redis/RustFS/Chromium，正常与故障v2公共Verification为passed/failed，正式Assessment/报告一致，原messages/预算/工件与重复ACK保留。共享Harness增加原result_asset内公共Verification和完整matrix一致断言，并把原preparation/公共结果写入私有原件。四协议browser/API/query全36窗口与公共影响面扩大批正在运行；正式批首窗口出现失败、完整堆栈尚待原批输出，不因中间2绿宣称扩大验收通过。最终失败证据、结果、读回/范围检查及提交随后追加。
+
+中间影响面已结束：`f669-final-projection-consumers` **334 passed／271.35秒**（1既有Starlette warning），`f669-final-runtime-consumers` **144 passed／453.53秒**，两批均0failure/error/skip/deselect。前者涵盖真实browser/API读者、query/正式Assessment、矩阵报告、工具/结果投影；后者涵盖ControlledCase完整准备/作用域、预装配、原message结果只读重建、结果资产与唯一finalizer。生产源码在两批命令前已固定，之后没有因扩大验收失败修改生产代码。
+
+补v2原审批恢复前先防止沿用历史绿色：`f669-native-v2-recovery-red` **3 failed／20.53秒**，新测试在图前检查原preparation为2，证明原fixture仍选择1，尚未进入强杀。原`prepared_approval_runtime`新增显式测试配置，在**原执行前factory**选择实际rules2 codec，不替换结果/native reader/恢复。随后`f669-final-native-v2-recovery` **2 failed、4 passed／56.33秒**：v2原结果只读重建与3项原v1窗口通过；两个独立Worker窗口的效应计数为None，源于子进程仅注册inspect_value，新父夹具显式选择合成api-tester。保持效应必须恰好1、完整Verification与恢复断言，不改生产分支；给原轻量spawn入口/原Worker夹具传递显式测试tool_key，并沿父fixture同类注册受控合成工具；api-tester只返回合成checks，不触发真实API目标。新测试最终再要求资产有两份非空passed Verification，不能用空列表代表v2恢复通过。原5个v1强杀窗口也一并回归，扩大结果随后记录。
+
+恢复扩大批`f669-native-v2-recovery-configured` **11 passed／394.07秒、0failure/error/skip/deselect**：3项新v2（原结果只读重建、资产后强杀、应用提交后强杀）＋8项原v1（原冻结准备、approved/denied只读重建、五个原独立强杀窗口）。两个v2强杀窗口保留两份非空passed Verification、原效应恰好1、完整原资产/消息/事件/账本/原owner和再次Redis投递断言。这里使用官方图/真实PG/Redis/独立进程，但模型及api-tester领域输出为原合成fixture，**不是兼容矩阵独立Runner/Worker端到端故障验收**；后者继续保留完整v4出口。轻量spawn诊断入口签名消费方已全局核对，原诊断单元/冷进程专项另跑，结果随后记录。
+
+原spawn入口专项`f669-final-worker-diagnostics` **19 passed／41.73秒**，保留冷进程导入、诊断不改变原deadline/异常等断言。共享compatibility准备入口的原四协议queued/echo/drift/denied16窗口`f669-final-native-dispatch` **16 passed／459.11秒**（1既有Starlette warning），验证新compatibility输入实际写v5/rules2而原审批、队列、错误/拒绝和正式blocked语义不变。两批均0failure/error/skip/deselect；没有用query验收代替派发/拒绝消费方。完整36图仍在收尾，首次失败继续保留。
+
+```powershell
+# Agent_Server；所有批次复用原固定版本、隔离原存储、自有loopback；不新增第三方调用。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f669-final-projection-consumers `
+  tests/test_compatibility_verification_projection.py tests/test_verification_rules_reader.py `
+  tests/test_case_execution_verification.py tests/test_compatibility_matrix_report.py `
+  tests/test_compatibility_matrix_adjudication.py tests/test_compatibility_dispatch_result.py `
+  tests/test_compatibility_case_assessment.py tests/test_compatibility_browser_observations.py `
+  tests/test_compatibility_api_observations.py tests/test_framework_graph_input_asset.py `
+  tests/test_framework_tool_projection.py tests/test_framework_result_projection.py
+# 334 passed／271.35秒，0skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f669-final-runtime-consumers `
+  tests/test_controlled_case_runtime.py tests/test_controlled_case_runtime_scope_contract.py `
+  tests/test_framework_prepared_orchestration.py tests/test_framework_message_result_reconstruction.py `
+  tests/test_controlled_case_result_asset.py tests/test_controlled_case_finalization.py
+# 144 passed／453.53秒，0skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f669-native-v2-recovery-configured `
+  tests/test_framework_matrix_verification_recovery.py `
+  tests/test_framework_approval_graph_input.py::test_approval_input_is_frozen_before_adapter_and_cannot_be_replaced `
+  tests/test_framework_approval_graph_input.py::test_approval_result_before_finalization_is_read_only_reproducible `
+  tests/test_framework_approval_graph_input.py::test_original_approval_worker_hard_kill_recovers_only_original_projections
+# 11 passed／394.07秒，显式3个新v2＋8个原v1，0skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f669-final-worker-diagnostics `
+  tests/test_framework_worker_diagnostics.py
+# 19 passed／41.73秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f669-final-native-dispatch `
+  tests/test_compatibility_controlled_case.py
+# 16 passed／459.11秒，0skip/deselect。
+# 完整图的原命令（最终结果与失败根因随后追加）：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f669-final-native-verification `
+  tests/test_compatibility_browser_controlled_case.py tests/test_compatibility_api_controlled_case.py `
+  tests/test_compatibility_query_controlled_case.py
+```
+
+完整图最终为 **1 failed、35 passed／2151.43秒、0error/skip/deselect**，1既有Starlette warning。唯一失败`test_reviewed_native_browser_query_reaches_real_page_and_formal_verdict[False-openai_chat_completions]`在首个`runtime.execute → approval_wait.park → _worker_fact(agent_task.claimed)`，原`FrameworkWorkerActivity`拒绝`Worker activity observations are out of order`；尚未执行browser、query或矩阵Verification。其余7个browser、12个API、16个query全部实际通过。不得将该批写成36全绿，也不把低内存当充分根因。
+
+查证§220–242及当前读写链：当前原`PostgresAgentTaskStore._event`对bound Worker用原PG`clock_timestamp()`，读者按原event_sequence，不是本轮改了排序；§221已有同task原件倒退，§222/242已有共享WSL/PG实时时钟倒退原采样，但历史事实不能直接证明本次同因。本次JUnit只保留原拒绝和截断input，原夹具清理后没有完整写入侧原件；不凭该缺口宣称系统时钟根因已证实，不排序/钳制/换时钟/删校验。历史probe脚本在当前两处日志目录均未找到，因此没有冒称原脚本重跑；复用当前代码已核实的只读SQL，另建60秒、4连接、`SET TRANSACTION READ ONLY`的本轮专用观察，不执行任何时钟/服务修改。`f669-db-clock-observation.py` **exit0／60.064518秒，17,248样本、4backend、全局/同backend倒退0**；只证明这次窗口未观察到，不关闭首因。
+
+按原参数仅一次有界诊断复验`f669-original-worker-order-diagnostic` **1 passed／95.36秒、0skip/deselect**，1既有warning。私有plugin包装原`read_worker_activity`只记录原task/attempt身份、event_sequence/时间/原boundary、perf边界与原返回/异常，不更改输入、返回、租约或校验；164次原读取全部accepted，无倒序再现。完整browser/matrix/公共Verification/正式结果/原清理通过。首次失败保留且首因仍未关闭；这是诊断复验，不能替换原36图1failed。后续若再现须在失败时保留原formatter全部标量及DB写入返回/同事务原行，避免再次只有pytest截断input；不在本节另造计时或补偿层。
+
+```powershell
+# Agent_Server；本轮专用只读观察，原参数诊断复验，不设置系统/容器时钟。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f669-db-clock-observation.py
+# exit0；17,248次SELECT、4backend、60.064518秒，本窗口倒退0。
+$env:PYTHONPATH=(Get-Location).Path + ';' + (Join-Path (Get-Location) '.codex-logs')
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f669-original-worker-order-diagnostic `
+  'tests/test_compatibility_browser_controlled_case.py::test_reviewed_native_browser_query_reaches_real_page_and_formal_verdict[False-openai_chat_completions]' `
+  -p f669_activity_diagnostics
+# 1 passed／95.36秒；164原活动读取accepted，未重现，不关闭原失败。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f669-readback.py
+# exit0：13份JUnit、35个完整批原件＋1个诊断图、6生产源码SHA/mtime、两个原fixture来源SHA及context绑定SHA；
+# 明确验证原完整批仍为35passed/1failed，没有覆盖为36全绿。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/application/compatibility/case_verification.py src/application/compatibility/verification_projection.py `
+  src/application/testing/verification_service.py src/application/runtime/runtime_service.py `
+  src/application/runtime/controlled_case_runtime.py src/runtime/framework_message_stages.py `
+  tests/test_compatibility_verification_projection.py tests/test_verification_rules_reader.py `
+  tests/test_compatibility_controlled_case.py tests/test_compatibility_query_controlled_case.py `
+  tests/framework_worker_diagnostics.py tests/test_framework_task_control.py `
+  tests/test_framework_approval_graph_input.py tests/test_framework_matrix_verification_recovery.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# 均通过。无前端契约变更，不重复前端全套/build；ruff/mypy仍未安装，未运行。
+```
+
+独立读回36份**分别完成**的原正式图（35＋诊断1），均保留rules2、6条native messages／12模型对象／3调用账本；共216messages／432模型对象，完整8browser有48工件，原scope/cleanup断言保持。公共query结果与原matrix的完整结构/计数相同，8browser公共与正式passed/failed相同；API200公共not_run/正式blocked、503/forged公共not_run/正式failed，分别是矩阵环境事实与API断言事实，不混其scope。query_denied/drift保留原错误/拒绝、不升格。原完整36窗口（含失败首窗）的IAM/桶清理回执及额外诊断清理均检查；6生产源码mtime早于全部最终命令，私有readback登记SHA。
+
+映射：v4 E／§12.2、A2／§9.2→§669→共用原query来源校验/矩阵规则、rules2公共Verification、新compatibility正常/正式准备写入与原审批冻结、真实样本/原图/原Worker夹具消费→18红/2旧历史绿、4规则红、3v2夹具红/2子进程配置红→120/121目标绿、334公共/144Runtime/11恢复/19诊断/16派发绿、完整图35绿/1活动时间乱序失败→原参数诊断1绿、原件/源码/编译依赖diff读回→本节v2消费和版本规则已验证，**完整图单批验收仍保留1failed、Worker时间乱序首因未关闭**；不据此开启生产路由或关闭完整E/F→仅本节17个相关文件提交`【feat】按原矩阵生成版本化验证结果`，实际ID见Git/后续交付，不push/PR。
+
+下一步继续正式失败创建新回归运行、报告/当前Session正式结果一致性、完整环境矩阵、兼容领域独立Runner/Worker未知效果和故障、P0自然短租约首因及上述Worker时序原始写入侧证据，以及其它A/B/C/D/E/F出口。新规则格式读者≠独立领域故障或真实供应商质量验收。原v3及私有日志保留；整体goal继续active，仍粗估**4–8周有效开发与验收**，外部供应商/环境/人工发布等待另计。

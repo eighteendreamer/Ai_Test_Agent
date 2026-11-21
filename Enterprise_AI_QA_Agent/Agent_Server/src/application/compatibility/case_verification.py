@@ -48,12 +48,28 @@ def _query_source(plan, job, origin_job, selection):
     if origin_job is None or origin_job.id == job.id:
         raise ValueError("Original compatibility matrix dispatch is unavailable")
     binding, origin_binding = _original_binding(job), _original_binding(origin_job)
+    return query_source_material(plan, query_input=job.input_payload, origin_input=origin_job.input_payload,
+        output=_original_output(job), origin_output=_original_output(origin_job),
+        binding=binding, origin_binding=origin_binding, query_job_id=job.id,
+        origin_job_id=origin_job.id, origin_call_id=origin_job.call_id, selection=selection)
+
+
+def query_source_material(plan, *, query_input, origin_input, output, origin_output, binding,
+    origin_binding, query_job_id, origin_job_id, origin_call_id, selection):
+    """Shared alignment after the caller authenticates original Jobs or records.
+
+    The formal reader checks original Job observations above; normal governed
+    records and the native result reader authenticate the other caller's records.
+    This pure comparison is not a receipt or permission to execute/recover.
+    """
+    if (any(not isinstance(value, str) or not value for value in (query_job_id, origin_job_id, origin_call_id))
+        or query_job_id == origin_job_id):
+        raise ValueError("Original compatibility matrix dispatch is unavailable")
     if any(getattr(binding, key) != getattr(origin_binding, key)
         for key in CaseActionBinding.model_fields if key != "wire_arguments_sha256"):
         raise ValueError("Original compatibility matrix query belongs to another dispatch scope")
-    native = business_arguments(job.input_payload, binding)
-    origin_input = business_arguments(origin_job.input_payload, origin_binding)
-    output, origin_output = _original_output(job), _original_output(origin_job)
+    native = business_arguments(query_input, binding)
+    origin_input = business_arguments(origin_input, origin_binding)
     original_plan = CompatibilityPlan.model_validate(origin_input.get("plan") or origin_input.get("approved_plan"))
     original_selection = matrix_selection(plan,
         selected_case_ids=compatibility_selection_ids(origin_input["selected_case_ids"])
@@ -64,8 +80,8 @@ def _query_source(plan, job, origin_job, selection):
     if (native.get("action") != "get_dispatch_result"
         or origin_input.get("action") not in {"execute_approved_plan", "execute", "run"}
         or original_plan != plan or original_selection != selection
-        or native.get("origin_tool_job_id") != origin_job.id
-        or output.get("origin_tool_job_id") != origin_job.id
+        or native.get("origin_tool_job_id") != origin_job_id
+        or output.get("origin_tool_job_id") != origin_job_id
         or not isinstance(native.get("dispatch_id"), str) or not native["dispatch_id"]
         or native["dispatch_id"] != output.get("dispatch_id") or native["dispatch_id"] != dispatch["dispatch_id"]
         or dispatch["plan_id"] != plan.plan_id or dispatch["plan_version"] != plan.version
@@ -74,8 +90,8 @@ def _query_source(plan, job, origin_job, selection):
         or output.get("execution_authority") is not False):
         raise ValueError("Original compatibility matrix query source differs")
     tasks = [CompatibilityQueuedTask.model_validate(row) for row in origin_output["runner_queue"]["tasks"]]
-    expected_origin = {"tool_job_id": origin_job.id, "tool_key": origin_job.tool_key,
-        "call_id": origin_job.call_id, "case_action_binding": origin_binding.model_dump(mode="json")}
+    expected_origin = {"tool_job_id": origin_job_id, "tool_key": "compatibility-test-runner",
+        "call_id": origin_call_id, "case_action_binding": origin_binding.model_dump(mode="json")}
     if not tasks or any(task.dispatch_id != dispatch["dispatch_id"] or task.plan_id != plan.plan_id
         or _digest(task.metadata.get("case_action_origin")) != _digest(expected_origin) for task in tasks):
         raise ValueError("Original compatibility matrix task source differs")

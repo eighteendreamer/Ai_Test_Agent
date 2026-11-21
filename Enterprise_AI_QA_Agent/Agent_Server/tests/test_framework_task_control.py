@@ -39,7 +39,7 @@ async def wait_gate(redis, key, timeout, *, process=None):
         raise
 
 
-def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode):
+def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *, tool_key="inspect_value"):
     from redis.asyncio import Redis
     from redis import Redis as SyncRedis
     from time import monotonic
@@ -66,6 +66,13 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode):
         h.registry.register_dynamic(ToolDescriptor(key="inspect_value", name="Inspect value", category="execution",
             description="Inspect a test value", permission_level="ask", input_schema={"type": "object",
                 "properties": {"value": {"type": "string"}}, "required": ["value"]}), "inspect_value")
+        if tool_key != "inspect_value":
+            from src.registry.tools import ToolModule
+
+            # Same explicitly selected synthetic tool as the parent fixture.
+            # No real API Runner/target is invoked by this process harness.
+            h.registry._tools[tool_key] = ToolModule(
+                h.registry.get("inspect_value").model_copy(update={"key": tool_key}), tool_key)
         build_runtime(h)
         sessions._runtime_service = h.runtime
         dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True))
@@ -91,7 +98,8 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode):
             await redis.incr(f"{prefix}:framework-effects")
             if pause_at == "after_effect":
                 await pause()
-            return {"status": "completed", "summary": "cross-process tool evidence", "value": arguments["value"]}
+            return {"status": "completed", "summary": "cross-process tool evidence", "value": arguments["value"],
+                **({"checks": [{"passed": True}]} if tool_key == "api-tester" else {})}
 
         async def settle_with_pause(*args, **kwargs):
             if pause_at == "after_native":
@@ -205,7 +213,7 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode):
         h.runtime._framework_approval_continuation.settle = settle_with_pause
         h.runtime.reconcile_framework_task = reconcile_with_pause
         tasks._event = event_with_pause
-        h.runtime._tool_runtime_service._handlers["inspect_value"] = counted_tool
+        h.runtime._tool_runtime_service._handlers[tool_key] = counted_tool
         queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
             group="control-v2", client=redis)
         await queue.connect()

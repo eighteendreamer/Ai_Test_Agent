@@ -10,7 +10,7 @@ from src.modes.compatibility_testing_mode.result_aggregator import Compatibility
 from src.schemas.session import VerificationEvidence, VerificationResult, VerificationStatus
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_verification_projection import (
-    FrameworkVerificationPreparation, VERIFICATION_PREPARATION_KEY, VerificationProjectionIdentity,
+    VERIFICATION_PREPARATION_KEY, VerificationProjectionIdentity,
     parse_verification_preparation,
 )
 
@@ -31,14 +31,18 @@ def _evidence_id(projection, ordinal=0):
 
 class VerificationService:
     @staticmethod
-    def prepare_projection(identity, *, trace_id):
+    def prepare_projection(identity, *, trace_id, rules_version=None, mode_key=None):
         registry = get_profile_registry()
         capabilities = {profile.profile_key: registry.verification_capabilities(profile.profile_key)
             for profile in registry.list_all()}
-        values = dict(schema_version=1, scope="verification_projection_preparation_only", rules_version=1,
+        version = {"compatibility_testing": 2}.get(mode_key, 1) if rules_version is None else rules_version
+        values = dict(schema_version=version, scope="verification_projection_preparation_only", rules_version=version,
             binding=identity.binding.model_dump(mode="json"), trace_id=trace_id,
             reserved_at=identity.model_dump(mode="json")["snapshot_created_at"], security_capabilities=capabilities)
-        return FrameworkVerificationPreparation(**values, sha256=approval_value_hash(values)).model_dump(mode="json")
+        result = parse_verification_preparation({**values, "sha256": approval_value_hash(values)})
+        logger.info("verification_rules_prepared", extra={"binding_id": identity.binding.binding_id,
+            "schema_version": result.schema_version, "rules_version": result.rules_version, "mode_key": mode_key})
+        return result.model_dump(mode="json")
 
     def build_results(
         self,
@@ -54,8 +58,6 @@ class VerificationService:
         preparation = (parse_verification_preparation(raw).require_context(context_bundle,
             session_id=session_id, turn_id=turn_id, trace_id=trace_id)
             if VERIFICATION_PREPARATION_KEY in context_bundle else None)
-        if preparation is not None and preparation.rules_version != 1:
-            raise ValueError("Verification rules are not enabled for projection")
         for item in tool_results:
             projection = (VerificationProjectionIdentity.for_record(preparation, item, context_bundle)
                 if preparation is not None else None)
@@ -80,7 +82,8 @@ class VerificationService:
                 results.append(self._from_ui_automation_runner(session_id, turn_id, trace_id, item, output, projection=projection))
                 continue
             if tool_key == "compatibility-test-runner":
-                results.append(self._from_compatibility_test_runner(session_id, turn_id, trace_id, item, output, projection=projection))
+                results.append(self._from_compatibility_test_runner(session_id, turn_id, trace_id, item, output,
+                    projection=projection, context_bundle=context_bundle, tool_results=tool_results))
                 continue
             if tool_key == "performance-test-runner":
                 results.append(
@@ -633,8 +636,36 @@ class VerificationService:
         tool_result: dict[str, Any],
         output: dict[str, Any],
         projection=None,
+        context_bundle=None,
+        tool_results=(),
     ) -> VerificationResult:
         """Project the same domain fact as reports and formal cases; keep delivery as evidence."""
+        if projection is not None and projection.preparation.rules_version == 2:
+            from src.application.compatibility.verification_projection import project_matrix_record
+
+            domain, source = project_matrix_record(tool_result, records=tool_results,
+                context=context_bundle, session_id=session_id, turn_id=turn_id, trace_id=trace_id)
+            logger.info("compatibility_verification_projected", extra={
+                "tool_job_id": tool_result.get("job_id"), "status": domain["status"],
+                "reason_code": domain["reason"], "rules_version": 2,
+                "assertion_count": domain["assertion_count"]})
+            verdict = {"passed": "通过", "failed": "失败", "not_run": "尚未裁决"}[domain["status"]]
+            evidence = [VerificationEvidence(source_type="tool_job",
+                source_id=str(tool_result.get("job_id") or tool_result.get("call_id")),
+                label="compatibility_native_matrix" if source else "compatibility_runner_summary",
+                detail=str(output.get("phase") or ""), metadata={"rules_version": 2})]
+            if source:
+                evidence.append(VerificationEvidence(source_type="tool_job",
+                    source_id=source["origin_tool_job_id"], label="compatibility_dispatch_origin",
+                    metadata={"dispatch_id": source["dispatch_id"]}))
+            return VerificationResult(id=_result_id(projection), session_id=session_id, turn_id=turn_id,
+                trace_id=trace_id, verifier="compatibility-test-runner", status=domain["status"],
+                summary=f"兼容矩阵{verdict}；断言通过 {domain['passed_count']}/{domain['assertion_count']}。",
+                assertion_count=domain["assertion_count"], passed_count=domain["passed_count"],
+                failed_count=domain["failed_count"], evidence=evidence,
+                metadata={"tool_key": "compatibility-test-runner", "phase": output.get("phase"),
+                    "adjudication_status": domain["adjudication_status"], "reason_code": domain["reason"],
+                    "rules_version": 2, "execution_authority": False, **source}, created_at=_created_at(projection))
         summary = output.get("runner_summary") if isinstance(output.get("runner_summary"), dict) else {}
         domain = CompatibilityResultAggregator.unassessed_matrix()
         logger.info("compatibility_verification_unassessed", extra={

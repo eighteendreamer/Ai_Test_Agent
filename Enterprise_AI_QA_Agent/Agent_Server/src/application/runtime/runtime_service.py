@@ -532,7 +532,8 @@ class RuntimeService:
 
                 # Overwrite external context on first admission. Approval
                 # continuations retain only the original persisted selection.
-                original_verification = VerificationService.prepare_projection(projection_identity, trace_id=state["trace_id"])
+                original_verification = VerificationService.prepare_projection(projection_identity, trace_id=state["trace_id"],
+                    mode_key=state["mode_key"])
                 state["context_bundle"][VERIFICATION_PREPARATION_KEY] = original_verification
                 # Only the original acknowledged prefix can promise a complete
                 # event boundary. A later approval sink cannot upgrade it.
@@ -581,7 +582,7 @@ class RuntimeService:
                         if adapter_request.summary_coverage_version is not None else {}),
                     **({"tool_projection_version": state["context_bundle"][TOOL_PROJECTION_VERSION_KEY]}
                         if TOOL_PROJECTION_VERSION_KEY in state["context_bundle"] else {}),
-                    **({"verification_projection_version": 1}
+                    **({"verification_projection_version": state["context_bundle"][VERIFICATION_PREPARATION_KEY]["schema_version"]}
                         if VERIFICATION_PREPARATION_KEY in state["context_bundle"] else {}),
                     **({"result_projection_version": state["context_bundle"][RESULT_PROJECTION_VERSION_KEY]}
                         if RESULT_PROJECTION_VERSION_KEY in state["context_bundle"] else {}),

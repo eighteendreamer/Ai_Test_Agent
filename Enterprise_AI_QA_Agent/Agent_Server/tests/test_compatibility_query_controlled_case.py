@@ -278,11 +278,23 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                         final = await runtime.execute(next_task, executor=worker, resource_id="compat-query-read",
                             fencing_token=3, capabilities=caps)
                         assert final.result_asset and final.assessment_asset and final.settlement_receipt
+                        public_dispatch, public_query = final.result_asset.verification_results
+                        assert public_dispatch.status.value == "not_run" and public_dispatch.assertion_count == 0
+                        assert all(row.metadata["rules_version"] == 2 for row in (public_dispatch, public_query))
+                        expected_public = ("passed" if browser_expected_passed else "failed") if (
+                            browser_expected_passed is not None) else "not_run"
+                        assert public_query.status.value == expected_public
                         assert (queue._state_path.read_bytes(), queue._tasks) == before_query
                         assert (await s.h.tasks.get(dispatched.id), await h.jobs.get_job(origin.id)) == parked_original
                         read_job = await h.jobs.get_job(read_job.id)
                         assert read_job.status.value == {"pending": "partial", "reported": "partial",
                             "query_denied": "denied", "drift": "failed"}[scenario]
+                        if read_job.status.value in {"partial", "completed"}:
+                            matrix = read_job.output_payload["matrix_adjudication"]
+                            assert public_query.metadata["matrix_adjudication"] == matrix
+                            assert (public_query.assertion_count, public_query.passed_count, public_query.failed_count) == (
+                                matrix["assertion_count"], matrix["passed_count"], matrix["failed_count"])
+                            assert public_query.metadata["origin_tool_job_id"] == origin.id
                         saved = await formal.store.get_run(s.item.run_id)
                         [result] = saved.results
                         failed_api = api_response_status is not None and api_response_status != 200
@@ -364,6 +376,8 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                             "model_assets": [upload.target.model_dump(mode="json") for upload in uploads],
                             "runner_tasks": [task.model_dump(mode="json") for task in queue._tasks.values()],
                             "parked": parked.model_dump(mode="json"), "settlement": final.settlement_receipt.model_dump(mode="json"),
+                            "verification_preparation": prepared[0].verification_preparation.model_dump(mode="json"),
+                            "public_verifications": [row.model_dump(mode="json") for row in final.result_asset.verification_results],
                             "native_api_jobs": [job.model_dump(mode="json") for job in native_jobs if job.tool_key == "api-test-runner"],
                             "native_browser_jobs": [job.model_dump(mode="json") for job in native_jobs if job.tool_key == "browser-control"],
                             "browser_evidence": browser_evidence, "browser_expected_passed": browser_expected_passed,

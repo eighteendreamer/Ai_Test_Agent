@@ -34,6 +34,19 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
     h = fresh_runtime_harness
     selected = getattr(request, "param", "inspect_value")
     tool_key = selected.get("tool_key", "inspect_value") if isinstance(selected, dict) else selected
+    h.worker_tool_key = tool_key
+    if isinstance(selected, dict) and "verification_rules_version" in selected:
+        from src.application.testing.verification_service import VerificationService
+
+        prepare = VerificationService.prepare_projection
+
+        def selected_rules(identity, *, trace_id, mode_key=None, rules_version=None):
+            return prepare(identity, trace_id=trace_id, mode_key=mode_key,
+                rules_version=selected["verification_rules_version"])
+
+        # Freeze the requested real codec at the original pre-graph factory.
+        # No completed material, verifier, native result or recovery is replaced.
+        monkeypatch.setattr(VerificationService, "prepare_projection", staticmethod(selected_rules))
     legacy_projection = isinstance(selected, dict) and any(selected.get(key)
         for key in ("legacy_verification", "legacy_result", "legacy_terminal"))
     if isinstance(selected, dict) and (legacy_projection or selected.get("legacy_harness")):
@@ -1034,7 +1047,7 @@ async def test_original_approval_worker_hard_kill_recovers_only_original_project
 
     async def worker(pause_at, recovery_mode=None):
         process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-            args=(h.settings, h.prefix, h.binding, pause_at, recovery_mode))
+            args=(h.settings, h.prefix, h.binding, pause_at, recovery_mode, h.worker_tool_key))
         processes.append(process)
         process.start()
         if pause_at == "none":
