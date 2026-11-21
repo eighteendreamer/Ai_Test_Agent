@@ -2858,3 +2858,28 @@ Worker 共同访问**同一台主机、本地文件系统、同一 data_dir**的
 启用前须先排空并停止访问该目录的旧模式进程，再以一致模式启动全部参与者；两种模式不可
 混用。网络共享文件系统、不同主机、多副本部署和旧进程在线滚动切换不由这个本地锁支持，
 仍需单独设计和验收。未修改实际配置，未授权任何生产默认切换。
+
+## 显式交付原 running review 的已知结果（实施记录 §687）
+
+普通 Runner `--once`／常驻循环继续保留 review；`--reconcile-only` 仍仅核对原任务快照，
+不修改本地阶段、不上传、不报告。维护者确定要继续交付某个原 assignment 时，可显式运行：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m src.application.compatibility.runner_client `
+  --base-url <原服务地址> --runner-id <原Runner身份> --state-file <原SQLite文件> `
+  --recover-mode-assignment <原assignment_id>
+```
+
+此入口必须使用既有持久journal，且指定entry恰为`review / execution_running`。
+缺entry、其它review原因或其它阶段在网络调用前拒绝。它不清空review、不重派任务，
+不从最新executor配置获得执行权限。操作只重新注册/心跳原Runner，沿现有唯一原execution
+查询与严格原材料校验读取结果；只有当前assignment/任务定义/原结果绑定均一致且返回
+available时，才先持久化原报告投影，再复用普通路径的幂等上传、原报告fence与ACK。
+未知/冲突继续保留review原因，格式错误或服务错误显式失败，不以fallback执行补齐结果。
+
+本次命令只处理指定assignment，不poll、不执行mode calls、不处理其它entry。
+查证后assignment改变仍由原上传/报告fence拒绝。若在已保存executed／uploading_idempotent／
+report_ready后中断，沿既有`--once`恢复规则处理其保存阶段；这些阶段不重新进入本显式review
+入口。报告/Runner完成不代表领域通过；原Verification/正式用例裁决保持独立。
+此命令不会给原`recovery_required`或已换assignment的服务器任务授予交付权限，也不是未知
+外部副作用的人工豁免或自动重试开关。

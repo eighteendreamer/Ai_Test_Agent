@@ -12,16 +12,17 @@ from tests.test_compatibility_runner_controlled_case import read_journal
 
 
 async def preserve_running_runner_review(*, processes, settings, origin, journal, catalog,
-        tmp_path, target_requests, pids):
+        tmp_path, target_requests, pids, deliver_review=False):
     evidence = {}
     async with response_gate(origin, "mode_result", tmp_path / "running-runner-http.json") as (
             base_url, response_entered, response_release, rows):
-        def start(name, *, reconcile=False):
+        def start(name, *, reconcile=False, assignment=None):
+            action = ("--recover-mode-assignment", assignment) if assignment is not None else (
+                ("--reconcile-only",) if reconcile else ("--once",))
             process = processes.start(name, "-m", "src.application.compatibility.runner_client",
                 "--base-url", base_url, "--runner-id", "compatibility-cli",
                 "--capabilities", "local_browser,chrome", "--max-parallel", "1",
-                "--executor", "server-mode-calls", "--state-file", str(journal),
-                "--reconcile-only" if reconcile else "--once")
+                "--executor", "server-mode-calls", "--state-file", str(journal), *action)
             pids.append(process.pid)
             return process
         killed = None
@@ -126,6 +127,30 @@ async def preserve_running_runner_review(*, processes, settings, origin, journal
                 final_journal=review, reconciliation=reconciliation, final_target_requests=list(target_requests),
                 request_counts={"execute": 1, "recovery_query": 1, "upload": 0, "report": 0},
                 journal_remains_review=True)
+            if deliver_review:
+                at = len(rows)
+                delivering = start("running-runner-explicit-delivery", assignment=entry["assignment"])
+                assert await processes.wait(delivering, timeout=90) == 0
+                assert native_api_originals(settings) == completed and target_requests == ["/reviewed"]
+                acknowledged = read_journal(journal)
+                assert acknowledged["entries"] == acknowledged["pending_poll"] == []
+                final_task, = json.loads(catalog.read_text())["tasks"]
+                assert final_task["status"] == "completed" and final_task["metadata"]["report_receipt_sha256"]
+                assert final_task["metadata"]["assignment_id"] == entry["assignment"]
+                assert final_task["metadata"]["mode_calls_execution_reference"] == (
+                    current_task["metadata"]["mode_calls_execution_reference"])
+                explicit = rows[at:]
+                assert not any(row["path"].endswith(("/mode-calls/execute", "/tasks/poll")) for row in explicit)
+                assert not any("/tasks?" in row["path"] for row in explicit)
+                assert sum(row["method"] == "GET" and row["path"].endswith("/mode-calls/execution")
+                    for row in explicit) == 1
+                assert sum(row["method"] == "POST" and row["path"].endswith("/artifacts/upload")
+                    for row in explicit) == 1
+                assert sum(row["method"] == "POST" and row["path"].endswith("/report") for row in explicit) == 1
+                assert all(row["status"] == 200 for row in explicit)
+                evidence["explicit_delivery"] = {"pid": delivering.pid, "assignment_id": entry["assignment"],
+                    "requests": explicit, "final_task": final_task, "acknowledged_journal": acknowledged,
+                    "additional_native_executions": 0, "original_native_unchanged": True}
             return evidence
         finally:
             response_release.set()

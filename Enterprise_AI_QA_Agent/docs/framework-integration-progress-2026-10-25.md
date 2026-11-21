@@ -27565,3 +27565,52 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f686_readback.py
 ```
 
 映射：v4 C／§10.1–10.2、E／§12.2→§686及§683–685→原生产helper显式未结算接缝、新running SQL故障helper/单验收与ignore→缺边界1红/首个真实1绿/最终六完整绿/340原消费者绿/原件读回→未知running native请求不盲重派、原完成后不自动清review已验；显式对账后交付/持续Worker竞争/server与Worker强杀/浏览器剩余矩阵/独立四协议/跨主机与P0/H07及完整E/F仍开放。仅本节5相关文件提交`【test】保留执行未知Runner的原待核查状态`，实际ID见Git/交付；用户v3稿及全部私有原件不暂存，无push/PR。整体goal保持active，整体仍粗估4–8周有效开发与验收，环境及外部等待另计。
+
+
+## 687. v4 C／§10.1–10.2、E／§12.2：显式选择原 running review 后复用唯一交付链（2026-11-22，实施中）
+
+§686实际提交`22ae4f71c`。查证原`runner_client._recover_mode_execution`/`run_once`、`RunnerJournal.mark_mode_execution`及原reconcile专项：普通重启已正确把unknown/execution_running保留review，原证据后来available也不会自动交付；但只有只读reconcile，没有指定原assignment继续交付的维护入口。本步实现这一原结果交付出口，不把review改成可执行/可重派，也不改变普通重启默认。P0/messages历史及共享时钟等其它出口继续保留。
+
+依据位置→问题→采用：原唯一mode query校验/原`_mode_call_report`及普通上传/报告循环→显式处理不能复制恢复或另起调度→新增CLI互斥参数`--recover-mode-assignment`和客户端`recover_mode_assignment`，只接纳既有持久journal中原`review / execution_running`的指定assignment，其他阶段/理由/缺entry在网络请求前显式拒绝。随后原register/heartbeat、原严格mode query比较；unknown/conflict保留review原因，合法available仍先写同一executed原payload，再进入从原run_once提取的唯一`_deliver_entries`，只传指定条目，不poll、不执行mode、不触碰其它entry。注册/心跳不等同获取新assignment；原上传/报告再次fence，查询后漂移仍不能报告。没有新journal schema、原结果编码、服务端API或生产默认路由/Worker变化；新INFO事件仅记task/runner/assignment与automatic_replay=false，不渲染私有结果。
+
+TDD `f687-explicit-review-red` **15 failed／7.87秒、0skip/deselect**：原client无方法/CLI不识别新参数，真实现有ASGI/JSON/SQLite模式结果保留，不包装成历史生产异常。最小实现后`f687-explicit-review-target` **15 passed／7.69秒**；补查询后assignment改换/异常及旧恢复阶段覆盖`f687-expanded-review-target` **18 passed／7.27秒**；最终`f687-review-delivery-complete-unit` **21 passed／8.47秒**，均0failure/error/skip/deselect。覆盖精确只处理原entry/其它queued entry不动、dry-run现时配置不能使原请求重执、无proof review拒绝、unknown无交付、assignment前后漂移拒绝、SQLite executed提交失败保留review、查询异常/私有格式不泄漏及报告ACK丢失沿原report_ready重交完全相同报告且不再查询/上传。各批1条既有Starlette warning；领域执行为原受控runtime替身，不是E3。
+
+生产扩展红测`f687-original-review-delivery-red` **1 failed／27.38秒、0skip/deselect**：原正式helper不接受review_delivery边界，未进入图。在§686原running helper增加显式deliver_review接缝；先完整执行原强杀→unknown review→原server完成→普通重启及reconcile-only仍不交付，再用新冷CLI指定同一原assignment。原正式helper默认不变，原execution_running仍以无正式结果返回；新边界在确认Run原件未改之后继续原第三审批查询/正式裁决。首次`f687-production-review-first` **1 passed／356.17秒、0failure/error/skip/deselect**：原15不同PID、目标GET503一次、显式命令只有register/heartbeat/原execution GET/upload/report，无poll/execute或无关任务查询；原native Job及artifacts完整行不变、原assignment/reference保持、journal最终ACK空。正式failed、完整六messages与原native/state/snapshot一致、12模型对象/1Runner日志、三终态投递不增执行及15表摘要保持。不是重跑整个Turn或重置原任务。
+
+七个最终源码SHA/mtime已冻结，`f687-final-production-boundaries`正在执行新显式窗口＋§686原running窗口＋§685三已提交强杀窗＋两正常窗，共7身份；不能以首窗绿替代这些影响面。原命令文档同步新参数、唯一恢复/交付链、当前未知/漂移/无proof限制及已保存阶段沿原--once恢复的边界。当前仍为Chat、本机API单cell、server-owned父loopback授权、官方框架/合成本地模型与真实隔离四存储/生产main/独立CLI；持续Worker竞争、server/Worker强杀、外部写副作用/设备/跨主机、浏览器剩余矩阵及P0/H07/完整E/F未验。原v3和私有原件不暂存；最终结果/独立读回和提交随后追加。
+
+影响面补记：原八个完整Runner文件加本节21项的`f687-final-runner-consumers` **361 passed／92.72秒、0failure/error/skip/deselect**，一条既有Starlette warning。旧service/persistence/reconciliation/late reports/mode执行权和恢复/dispatch身份/shared_local边界均使用本次源码，不能把这些逻辑层/受控runtime事实称为七个生产窗口已经通过。编译五个新改Python文件及独立读回脚本、`pip check`、`git diff --check`均通过；ruff/mypy未安装未运行。续接只读核实§681的已授权临时速率对照已捕获真实异常、finally还原原tick/freq及原服务，§682再核tsc/active；本节没有重复改动共享时钟。七窗口运行中继续冻结原七源码，不重启既有批次、不放宽租约或断言。
+
+```powershell
+# Agent_Server；原隔离存储和生产main/独立CLI，自有loopback模型/HTTP目标。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f687-final-production-boundaries `
+  tests/test_compatibility_review_delivery_cli.py tests/test_compatibility_running_runner_cli.py `
+  tests/test_compatibility_runner_recovery_cli.py tests/test_compatibility_controlled_worker_cli.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f687-final-runner-consumers `
+  tests/test_compatibility_mode_review_delivery.py tests/test_compatibility_runner_service.py `
+  tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py `
+  tests/test_compatibility_runner_late_reports.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_shared_catalog.py
+```
+
+最终补记（保留上述运行中时点）：完整`f687-final-production-boundaries` **7 passed／1847.88秒（30分47秒）、0failure/error/skip/deselect**，一条既有Starlette warning。新显式窗口完整经过原running SQL闸门、实际Runner强杀、冷启动unknown review、原server完成、普通重启和只读reconcile仍不交付，再由第五个Runner进程显式选择原assignment交付。全窗15个不同PID，原native Job与artifacts完整行不变；显式HTTP恰为register/heartbeat/execution GET/heartbeat/upload/report/heartbeat，0poll/0execute/无其它任务处理；返回原available证据、assignment/reference原值、保存原report receipt，最终SQLite entries/pending_poll为空。目标GET503仍一次，原失败断言两条，Runner交付completed、正式结果failed各保留其职责。
+
+同批原pending-review窗口仍是9PID、正式Run running/results空、第三个审批queued/attempt0、2图请求＋1规划/8模型对象和0upload/report；原server后来完成也不使普通冷启动自动交付。三个旧已提交故障窗各12PID，原execute/query/upload/report分别为1/1/1/1、1/0/2/1、1/0/1/2；原native Job/artifacts不变、重复上传/报告原payload及返回值一致。两正常窗各11PID，HTTP200仍正式blocked，503仍failed。六个已结算窗口均完整核原native六messages与result state/snapshot相等、工具配对、3图请求＋1规划、12模型对象和1Runner日志对象、三终态投递无新增调用及15表摘要/原Run/原目录/对象字节不变；没有削弱旧窗口或忽略messages。
+
+`f687_readback.py` **exit0**，独立解析本节8份JUnit（含15缺方法红与1缺接缝红）、361消费方唯一身份、7份最终生产原件、原running/available/selected请求和旧故障计数、SQLite待核查/最终ACK、模型/日志引用与消息配对。七组自有四桶、IAM用户/policy及派生session均按原fixture清理；七个冻结源码SHA/mtime全部保持。七窗stderr无ERROR/Traceback，但保留检索embedding未配置、六个结算窗Memory派生embedding不可用、owner refresh行锁竞争及隔离loopback API未启鉴权警告；本步不关闭这些环境/稳定性/embedding出口。读回JSON为私有证据，不随源码提交。编译、pip check和diff检查通过，ruff/mypy未安装未运行，无前端变更未跑前端全套。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f687_readback.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
+  src/application/compatibility/runner_client.py tests/compatibility_running_runner_cli.py `
+  tests/test_compatibility_controlled_worker_cli.py tests/test_compatibility_mode_review_delivery.py `
+  tests/test_compatibility_review_delivery_cli.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+映射：v4 C／§10.1–10.2、E／§12.2→§686/687→原CLI选定assignment入口/唯一query与交付链、21专项/原生产helper显式接缝/独立CLI验收、运行文档/ignore→15行为红与1接缝红→21目标绿/首个真实窗绿→最终7完整生产绿/361消费方绿/独立原件读回→原running review的显式已知结果交付出口已验；未知/无证明/身份漂移不获得执行权限。仅本节8个相关文件提交`【feat】显式交付已核对的Runner原结果`，实际ID见Git/交付；原v3草稿和全部私有原件不暂存，无push/PR。
+
+本节证明官方框架与生产main/独立Run/v2 Worker/Runner、真实隔离PG/Redis/MySQL/受限RustFS、合成本地Chat模型与HTTP单cell；父授权仍为服务端自有loopback夹具。持续第三Worker在原native running时并发查询/结算、server/Worker强杀、浏览器剩余7身份、独立四协议、真实供应商/设备/跨主机及E4仍待实现或环境验收；原P0/H07/共享时钟及其它完整A/B/C/D/E/F出口不因本步关闭。下一步沿原正式Worker查询/结算链验证上述running竞争组合，不新增调度或复制恢复。完整goal继续active，全项目仍粗估**4–8周有效开发与验收**，环境/供应商/发布等待另计。

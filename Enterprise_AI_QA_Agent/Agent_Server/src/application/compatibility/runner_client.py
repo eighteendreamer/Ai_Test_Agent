@@ -413,6 +413,32 @@ class CompatibilityRunnerClient:
         if not pending:
             print("no tasks")
             return 0
+        return self._deliver_entries(pending)
+
+    def recover_mode_assignment(self, assignment: str) -> int:
+        """Explicitly recheck one formerly running mode call, never execute it.
+
+        Review stays the default. Only an operator-selected original assignment
+        may re-enter the same verified mode-result projection used after a
+        lost response; the delivery loop receives only its saved executed row.
+        """
+        entries = [entry for entry in self.journal.entries() if entry["assignment"] == assignment]
+        if (not self.journal.durable or len(entries) != 1
+                or entries[0]["phase"] != "review" or entries[0]["reason"] != "execution_running"):
+            raise CompatibilityModeExecutionRecoveryError(
+                "Mode review recovery requires one original running review assignment.")
+        LOGGER.info("compatibility_mode_review_recovery_requested", extra={
+            "task_id": entries[0]["task"]["task_id"], "runner_id": self.runner_id,
+            "assignment_id": assignment, "automatic_replay": False})
+        self.register()
+        self.heartbeat()
+        self._recover_mode_execution(entries[0])
+        current, = [entry for entry in self.journal.entries() if entry["assignment"] == assignment]
+        if current["phase"] != "executed":
+            return 0
+        return self._deliver_entries([current])
+
+    def _deliver_entries(self, pending: list[dict[str, Any]]) -> int:
         processed = 0
         for entry in pending:
             task = entry["task"]
@@ -684,6 +710,8 @@ def main() -> None:
     run_mode.add_argument("--once", action="store_true", help="Register and process one polling cycle.")
     run_mode.add_argument("--reconcile-only", action="store_true",
                           help="Read an existing journal against task snapshots; never register, ACK or execute.")
+    run_mode.add_argument("--recover-mode-assignment", metavar="ASSIGNMENT",
+                          help="Explicitly recheck one original running review and deliver its verified saved result; never execute or poll.")
     parser.add_argument("--state-file", help="Local SQLite recovery journal; use a stable private local path.")
     parser.add_argument(
         "--executor",
@@ -698,8 +726,8 @@ def main() -> None:
     args = parser.parse_args()
     identity = json.dumps([args.base_url.rstrip("/"), args.runner_id], ensure_ascii=False).encode("utf-8")
     state_file = args.state_file or Path(".compatibility-runner") / (hashlib.sha256(identity).hexdigest()[:20] + ".sqlite3")
-    if args.reconcile_only and not Path(state_file).is_file():
-        parser.error("--reconcile-only requires an existing Runner journal; preserve the original --state-file.")
+    if (args.reconcile_only or args.recover_mode_assignment is not None) and not Path(state_file).is_file():
+        parser.error("Review operations require an existing Runner journal; preserve the original --state-file.")
 
     client = CompatibilityRunnerClient(
         base_url=args.base_url,
@@ -714,7 +742,9 @@ def main() -> None:
         state_file=state_file,
     )
     try:
-        if args.reconcile_only:
+        if args.recover_mode_assignment is not None:
+            client.recover_mode_assignment(args.recover_mode_assignment)
+        elif args.reconcile_only:
             for result in client.reconcile_journal():
                 print(result.model_dump_json())
         elif args.once:
