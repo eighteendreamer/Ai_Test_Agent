@@ -13,6 +13,7 @@ from src.infrastructure.postgres_schema_lifecycle import PostgresSchemaRelation,
 from src.infrastructure.postgres_identifiers import postgres_index_name, postgres_relation_parts
 from src.infrastructure.storage_utils import ensure_utc_datetime, make_json_safe
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
+from src.schemas.framework_tool_activity import ToolActivityEvent
 from src.runtime.execution_context import current_framework_owner
 from src.runtime.framework_tool_authority import lock_tool_authority, execution_reference, EXECUTION_KEY
 from src.runtime.framework_tool_activity import ACTIVITY_KEY, record_tool_activity
@@ -294,9 +295,27 @@ class PostgresToolJobStore:
                     output_observed=output_observed)
                 recorded = True
             except ValueError as exc:
+                events = saved.get("events") if isinstance(saved, dict) else None
                 logger.warning("framework_tool_activity_record_rejected", extra={
                     "tool_job_id": current["id"], "binding_id": current["metadata"]["framework_binding_id"],
-                    "error_type": type(exc).__name__})
+                    "previous_status": previous["status"] if previous else None, "status": current["status"],
+                    "activity_event_count": len(events) if isinstance(events, list) else 0,
+                    "activity_observed_at": observed_at.isoformat(), "activity_output_observed": output_observed,
+                    "error_type": type(exc).__name__, "automatic_replay": False})
+                for index, raw in enumerate(events if isinstance(events, list) else (), 1):
+                    try:
+                        point = ToolActivityEvent.model_validate(raw)
+                    except ValueError:
+                        point = None
+                    # Only typed lifecycle fields reach logs. Unknown input
+                    # stays unrendered; the original journal is left intact.
+                    logger.warning("framework_tool_activity_original_boundary", extra={
+                        "tool_job_id": current["id"], "binding_id": current["metadata"]["framework_binding_id"],
+                        "activity_boundary_index": index,
+                        "activity_status": point.status.value if point else "<unsupported>",
+                        "activity_observed_at": point.observed_at.isoformat() if point else None,
+                        "activity_output_observed": point.output_observed if point else None,
+                        "automatic_replay": False})
         if journal is not None and current["metadata"].get(ACTIVITY_KEY) != journal:
             cur.execute(f"UPDATE {self._settings.database.postgres_tool_job_table} "
                 "SET metadata=jsonb_set(metadata,'{framework_tool_activity}',%s::jsonb) WHERE id=%s",

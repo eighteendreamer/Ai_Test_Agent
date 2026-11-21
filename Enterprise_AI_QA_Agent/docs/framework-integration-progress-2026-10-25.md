@@ -27338,3 +27338,31 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f679_readback.py
 ```
 
 映射：v4 §6.3、F／§14.1→§679及§674–677依赖→原policy、loader、preparer、消息准备事务和日志formatter/契约文档、6个测试文件→真实入口/写方红、27目标绿、300绿1环境红及原断言短根1绿→新旧策略、真实消息图和正式初次受理已验；正式矩阵仍引用§677、历史自然失租/超时/Worker和Tool活动首因与完整F/E3/E4等出口继续保留→仅本节13个相关文件提交`【feat】显式配置冻结模型图输入预算规则`，实际ID见Git/交付。下一步沿§677新Tool活动失败补原日志证据，不排序/钳制/跳过校验；其红测、原v3草稿和私有日志不暂存。完整v4继续active，粗估仍**4–8周有效开发与验收**，外部等待另计。
+
+
+## 680. v4 C／§6.3、§13.3：保留 Tool 活动记录拒绝的原时间边界（2026-11-21，实施中）
+
+§679实际提交`6789df790`。§677真实Gemini窗口先报`framework_tool_activity_record_rejected`，随后审批再停靠只读核验拒绝Job状态不一致；原失败没有完整活动原件，单次带原写读包装的复验未重现。不能将后继的状态不一致当成第一处错误，更不能从低内存、历史时钟倒退或一次复验推定本次首因。本节只补第一处拒绝时可安全渲染的原件证据，首因仍未关闭。
+
+依据位置→问题→采用：原`framework_worker_activity.read_worker_activity`及§669原boundary逐行日志→pytest只显示事件名无法定位原顺序/时间→在原`PostgresToolJobStore._record_activity`既有ValueError分支复用同一日志设施，记录原前后Job状态、当前原PG观察时刻、output_observed、原event数及每条原boundary；用既有`ToolActivityEvent`逐条验证，仅输出有限状态、带时区时间与布尔，不输出输入/输出正文、metadata、认证或源异常内容。新formatter只增加`activity_output_observed`白名单标量，其余复用已有字段。格式未知boundary只标unsupported，不输出未验证原文本。
+
+保留既有语义：合法Job状态SQL仍提交，拒绝的诊断journal保留原件，不伪造修复、不新增事件、不排序/钳制时间；原只读核验继续拒绝不一致。没有新门卫、调度器、恢复权或模型/工具执行。新3项测试的 `f680-original-tool-diagnostics-red` **3 failed／9.41秒、0skip/deselect**，明确因原拒绝日志缺前后状态和边界记录；其中两个走真实隔离PG，受控制造逆时间/状态差异，复现原记录拒绝→后继读拒绝的相同错误形态，不冒称再现§677自然首因；第三项是明确本地cursor替身的未识别格式/隐私负例。
+
+最小实现 `f680-target` **2 passed、1 failed／8.33秒**，新字段及原状态/journal不变断言已通过，唯一差异是原JSON `Z`与typed UTC `+00:00`同一时刻表示；测试按同一带时区时间规范比较，不改生产日志或持久journal。`f680-green` **3 passed／6.88秒、0skip/deselect**。完整Tool活动/Worker/根账本/正式审批/治理工具影响面正在运行，最终验证和提交随后追加；原v3草稿和私有日志不暂存。
+
+最终 `f680-final-consumers` 八个完整文件 **183 passed／427.19秒、0failure/error/skip/deselect**，覆盖新原件日志、已有Tool活动/Worker活动与根账本、原正式首次审批/再次审批代际、工具权威与输出观察。原独立Worker强杀专项仍保留运行中Tool journal和开放活动尾段；它使用原合成Worker体，不代替真实兼容领域Runner/Worker故障闭环。两项新PG测试核实实际合法claim完成、原损坏journal未改写、后继读者仍拒绝，并验证日志可区分原时间逆序与原Job状态差异；未知格式不渲染私有正文。没有再重复§677自然失败身份以求绿色，也没有将受控负例等同自然首因。
+
+四份JUnit、183个唯一测试身份/独立强杀与3项新测试身份、两生产源码SHA/mtime已独立核对并保存私有`f680-readback.json`。最终源码编译、pip check与diff检查通过；ruff/mypy仍未安装，无前端改动不跑前端全套。根`.gitignore`仅增加这一个测试文件的放行，不强制提交其它被忽略文件。自然Worker/Tool活动与浏览器失租/超时首因继续待查；Windows长临时路径限制继续保留；无真实第三方调用、新路由、依赖变化、DDL或迁移。
+
+```powershell
+# Agent_Server；已有隔离真实PG/Redis，合成Worker/模型体和原官方框架测试各依自身夹具。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f680-final-consumers `
+  tests/test_framework_tool_activity_diagnostics.py tests/test_framework_tool_activity.py `
+  tests/test_framework_worker_activity.py tests/test_framework_model_calls.py `
+  tests/test_controlled_case_approval_wait.py tests/test_controlled_case_approval_generation.py `
+  tests/test_framework_tool_authority.py tests/test_tool_operation_observation.py
+# 183 passed，0skip/deselect。
+```
+
+映射：v4 C／§6.3、§13.3→§680及§677原失败→原Tool活动写者/原日志formatter、单个专项测试/ignore放行→3红、UTC表示夹具1红、3目标绿、183完整绿和原件核对→首个拒绝点的可诊断性已验，§677自然活动首因及独立兼容Runner/Worker、Session消费、真实设备/跨主机和完整E/F出口继续保留→仅本节5文件提交`【fix】保留工具活动拒绝的原时间边界`，实际ID见Git/交付，无push/PR。整体goal保持active，当前仍粗估**4–8周有效开发与验收**，外部等待另计。
