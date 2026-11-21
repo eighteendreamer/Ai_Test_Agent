@@ -1,13 +1,14 @@
 """The original native graph requests and approves a second read-only tool call."""
 from copy import deepcopy
 from dataclasses import replace
+from datetime import datetime, timezone
 import hashlib
 import json
 from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from httpx import AsyncClient, ASGITransport
 from langchain_core.messages import messages_to_dict
 
 from src.api.routes.compatibility import router
@@ -33,7 +34,7 @@ from tests.test_compatibility_runner_service import _Settings
 from tests.test_controlled_case_approval_generation import generation_caps
 
 
-def query_replies(transport, arguments, scenario, *, api_response_status=None):
+def query_replies(transport, arguments, scenario, *, api_response_status=None, browser_expected_passed=None):
     calls, query = [], {}
 
     def respond(body):
@@ -63,7 +64,8 @@ def query_replies(transport, arguments, scenario, *, api_response_status=None):
             else:
                 assert output["output"]["scope"] == "compatibility_dispatch_observation_only"
                 assert output["output"]["runner_terminal"] is (scenario == "reported")
-                assert output["output"]["adjudication_status"] == "not_assessed"
+                assert output["output"]["adjudication_status"] == (
+                    "assessed" if browser_expected_passed is not None else "not_assessed")
         checks = []
         if api_response_status is not None:
             [observed] = output["output"]["api_observations"]
@@ -78,13 +80,20 @@ def query_replies(transport, arguments, scenario, *, api_response_status=None):
                 "expected_path_tokens": ["compatibility_plan", "cases", "0", "api_task", "assertions", "0", "expected"],
                 "observations": [{"call_id": output["output_reference"]["call_id"],
                     "output_path_tokens": ["api_observations", "0", "checks", "0", "actual"]}]}]
+        if browser_expected_passed is not None:
+            [observed] = output["output"]["browser_observations"]
+            assert observed["status"] == ("passed" if browser_expected_passed else "failed")
+            assert observed["assertion_count"] == 3
+            assert observed["passed_count"] == (3 if browser_expected_passed else 2)
+            assert observed["failed_count"] == (0 if browser_expected_passed else 1)
+            assert observed["environment_verified"] is True and observed["execution_authority"] is False
         return compatibility_text_reply(transport, json.dumps({"schema_version": 1, "steps": [
             {"item_key": "target", "status": "passed", "summary": "Model claims pass after reading Runner observations.",
                 "checks": checks, "outputs": {}}]}))
     return respond, calls, query
 
 
-async def deliver_original_task(h, queue, task, *, execute_api=False, forged_checks=False):
+async def deliver_original_task(h, queue, task, *, execute_api=False, execute_browser=False, forged_checks=False):
     """One original register/poll/report path; optional native execution before report."""
     app = FastAPI()
     app.state.compatibility_runner_service = queue
@@ -102,23 +111,24 @@ async def deliver_original_task(h, queue, task, *, execute_api=False, forged_che
             return output
         h.tools._handlers["api-test-runner"] = lying_checks
     try:
-        with TestClient(app) as client:
-            r = client.post("/api/v1/compatibility/runners/register", json={
-                "runner_id": "controlled-runner", "capabilities": ["local_browser", "chrome"],
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.post("/api/v1/compatibility/runners/register", json={
+                "runner_id": "controlled-runner", "capabilities": ["local_browser", "chrome",
+                    *(["chromium"] if execute_browser else [])],
                 "metadata": {"assignment_fencing_version": 1}})
             assert r.status_code == 200
-            poll = client.post("/api/v1/compatibility/runners/controlled-runner/tasks/poll")
+            poll = await client.post("/api/v1/compatibility/runners/controlled-runner/tasks/poll")
             assert poll.status_code == 200
             [claimed] = poll.json()["tasks"]
             bridge = None
-            if execute_api:
-                r = client.post(
+            if execute_api or execute_browser:
+                r = await client.post(
                     f'/api/v1/compatibility/runners/controlled-runner/tasks/{task.task_id}/mode-calls/execute',
                     params={"assignment_id": claimed["metadata"]["assignment_id"]})
                 assert r.status_code == 200, r.text
                 bridge = r.json()
                 assert len(bridge["mode_call_results"]) == 1
-            r = client.post(f'/api/v1/compatibility/runners/controlled-runner/tasks/{task.task_id}/report',
+            r = await client.post(f'/api/v1/compatibility/runners/controlled-runner/tasks/{task.task_id}/report',
                 json={"status": "completed", "assignment_id": claimed["metadata"]["assignment_id"],
                     "result": {"passed": True, "summary": "Controlled report without environment adjudication"}})
             assert r.status_code == 200
@@ -135,16 +145,18 @@ async def test_native_second_query_reuses_original_dispatch_and_approval_generat
 
 
 async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_response_status=None,
-        target_requests=None, forged_checks=False):
+        target_requests=None, forged_checks=False, browser_harness=None, browser_expected_passed=None):
     plan = plan or matrix_plan()
     queue = CompatibilityRunnerService(settings=_Settings(tmp_path / "runner"))
-    async with scoped_storage(tmp_path, object_patterns=("framework-models/*",)) as (objects, _admin, _bucket):
+    patterns = ("framework-models/*", *(("*/*/browser-control/*",) if browser_harness is not None else ()))
+    async with scoped_storage(tmp_path, object_patterns=patterns) as (objects, _admin, _bucket):
         h0.settings.storage = objects._settings.storage.model_copy(deep=True)
         async with compatibility_case(h0, plan) as formal:
             arguments = {"action": "execute_approved_plan", "plan": plan.model_dump(mode="json"),
                 "selected_case_ids": ["launch"], "selected_environment_ids": ["chrome"],
                 "_case_action": {"item_key": "target"}}
-            respond, calls, query = query_replies(transport, arguments, scenario, api_response_status=api_response_status)
+            respond, calls, query = query_replies(transport, arguments, scenario, api_response_status=api_response_status,
+                browser_expected_passed=browser_expected_passed)
             with _provider(transport, response_factory=respond) as (url, sends):
                 configuration = _config(transport, url)
                 async with formal_source(h0, formal, configuration) as s:
@@ -156,6 +168,10 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                         controlled_case_approval_assessment_available=True, controlled_case_approval_settlement_available=True)
                     async with execution(s, configuration, prepare_input=prepare_input, claim_capabilities=caps) as h, \
                             compatibility_ports(h, objects, formal.env.projects, queue):
+                        if browser_harness is not None:
+                            mcp = browser_harness.service()
+                            mcp._playwright_cli._artifact_root = mcp._artifact_root
+                            h.tools._mcp_runtime_service = mcp
                         waits = ControlledCaseApprovalWaits(s.h.tasks, projection=h.projector)
                         submissions = ControlledCaseApprovalSubmission(waits)
                         continuations = ControlledCaseApprovalContinuations(submissions)
@@ -195,15 +211,17 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                         if target_requests is not None:
                             assert target_requests == []
                         parked_original = await s.h.tasks.get(dispatched.id), await h.jobs.get_job(origin.id)
-                        native_jobs, bridge = [], None
+                        native_jobs, bridge, browser_evidence = [], None, None
                         if scenario == "reported":
                             bridge = await deliver_original_task(h, queue, task,
-                                execute_api=api_response_status is not None, forged_checks=forged_checks)
+                                execute_api=api_response_status is not None, forged_checks=forged_checks,
+                                execute_browser=browser_harness is not None)
                             if bridge is not None:
                                 native_jobs = [await h.jobs.get_job(row["job_id"]) for row in bridge["mode_call_results"]]
                                 assert target_requests == ["/reviewed"]
                                 [native_job] = native_jobs
-                                assert native_job.output_payload["task_result"]["response_status"] == api_response_status
+                                if api_response_status is not None:
+                                    assert native_job.output_payload["task_result"]["response_status"] == api_response_status
                                 assert native_job.input_payload == task.mode_calls[0]["arguments"]
                                 assert native_job.metadata["compatibility_mode_execution"]["task_id"] == task.task_id
                                 # Read through a fresh PG store/service, never a retained return object.
@@ -211,6 +229,46 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                                 from src.runtime.postgres_tool_job_store import PostgresToolJobStore
                                 fresh_jobs = ToolJobService(PostgresToolJobStore(h.settings))
                                 assert await fresh_jobs.get_job(native_job.id) == native_job
+                                if browser_harness is not None:
+                                    from tests.test_live_browser_leases import cleanup_original
+                                    raw = native_job.output_payload["task_result"]
+                                    assert raw["status"] == ("passed" if browser_expected_passed else "failed")
+                                    allocation_id = raw["browser_environment"]["allocation"]["allocation_id"]
+                                    [allocation] = (await browser_harness.allocations.get_many([allocation_id],
+                                        namespace=browser_harness.prefix)).values()
+                                    assert allocation["process_scope"]["state"] == "closed"
+                                    assert allocation["process_scope"]["closure"]["active_processes"] == 0
+                                    for field in ("project_id", "run_id", "run_item_id", "attempt_id"):
+                                        assert allocation["lease_record"][field] == native_job.metadata[field]
+                                    assert native_job.session_id == origin.session_id
+                                    assert native_job.turn_id == task.dispatch_id != origin.turn_id
+                                    cleanup = cleanup_original(browser_harness,
+                                        "task_cleanup_" + allocation["lease_record"]["lease_token"])
+                                    assert cleanup["status"] == "completed"
+                                    artifact_materials = []
+                                    artifacts = await fresh_jobs.list_artifacts(tool_job_id=native_job.id)
+                                    assert len(artifacts) == native_job.artifact_count == 6
+                                    for artifact in artifacts:
+                                        assert artifact.path.startswith("rustfs://")
+                                        content = (await objects.read_object_uri(artifact.path))["content"]
+                                        assert content
+                                        if artifact.artifact_type == "screenshot":
+                                            assert content.startswith(b"\x89PNG\r\n\x1a\n")
+                                        elif artifact.artifact_type == "html":
+                                            expected_counter = "1" if browser_expected_passed else "0"
+                                            assert f'id="count">{expected_counter}</span>' in content.decode("utf-8")
+                                        artifact_materials.append({"id": artifact.id, "uri": artifact.path,
+                                            "type": artifact.artifact_type, "size_bytes": len(content),
+                                            "sha256": hashlib.sha256(content).hexdigest()})
+                                    browser_evidence = {"allocation_id": allocation_id,
+                                        "lease_record": allocation["lease_record"],
+                                        "allocation_scope": allocation["process_scope"],
+                                        "cleanup_original": cleanup, "artifacts": artifact_materials}
+                                    (tmp_path / "native-browser-before-query.json").write_text(json.dumps({
+                                        "job": native_job.model_dump(mode="json"), "bridge": bridge,
+                                        "browser_evidence": browser_evidence,
+                                    }, indent=2), encoding="utf-8")
+                                    fresh_jobs._output_observation(native_job)
                         before_query = queue._state_path.read_bytes(), deepcopy(queue._tasks)
                         next_task = await submissions.submit(wire(p, h.task.id), parked.batch[0].approval_id,
                             ApprovalDecisionRequest(decision="denied" if scenario == "query_denied" else "approved"),
@@ -228,17 +286,25 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                         saved = await formal.store.get_run(s.item.run_id)
                         [result] = saved.results
                         failed_api = api_response_status is not None and api_response_status != 200
-                        assert result.status == ("failed" if failed_api else "blocked") and result.attempt_id == s.attempt.id
+                        failed = failed_api or browser_expected_passed is False
+                        expected_status = "failed" if failed else "passed" if browser_expected_passed is True else "blocked"
+                        assert result.status == expected_status and result.attempt_id == s.attempt.id
+                        if browser_harness is not None:
+                            assert not await formal.store.claim_items(run_id=s.item.run_id,
+                                worker_id="ui-terminal-must-not-reclaim", limit=1, lease_seconds=30,
+                                now=datetime.now(timezone.utc))
                         [verification] = final.assessment_asset.verification_results
-                        assert verification.status.value == ("failed" if failed_api else "partial")
+                        assert verification.status.value == ("failed" if failed else
+                            "passed" if browser_expected_passed is True else "partial")
                         # One verified query refresh represents its original
                         # dispatch criterion; denied/drift queries remain separate.
                         domain_count = 1 if scenario in {"pending", "reported"} else 2
                         assert verification.assertion_count == domain_count + (1 if api_response_status is not None else 0)
-                        assert verification.passed_count == (1 if api_response_status == 200 else 0)
-                        assert verification.failed_count == (1 if failed_api else 0)
+                        assert verification.passed_count == (1 if api_response_status == 200 or browser_expected_passed is True else 0)
+                        assert verification.failed_count == (1 if failed else 0)
                         domain_checks = [check for check in verification.metadata["checks"] if check["method"] == "server_compatibility"]
-                        assert len(domain_checks) == domain_count and all(check["status"] == "not_run" for check in domain_checks)
+                        expected_domain = ("passed" if browser_expected_passed else "failed") if browser_expected_passed is not None else "not_run"
+                        assert len(domain_checks) == domain_count and all(check["status"] == expected_domain for check in domain_checks)
                         if domain_count == 1:
                             assert domain_checks[0]["tool_job_id"] == read_job.id
                             assert {row.job_id for row in final.assessment_asset.tool_records} == {origin.id, read_job.id}
@@ -251,6 +317,16 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                             assert observed["tool_job_id"] == native_jobs[0].id != origin.id
                             assert observed["execution_id"] == native_jobs[0].metadata["compatibility_mode_execution"]["execution_id"]
                             assert observed["artifact_id"] == queue._tasks[task.task_id].metadata["mode_calls_execution_result_artifact_id"]
+                        if browser_harness is not None:
+                            [observed] = read_job.output_payload["browser_observations"]
+                            assert observed["tool_job_id"] == native_jobs[0].id != origin.id
+                            assert observed["execution_id"] == native_jobs[0].metadata["compatibility_mode_execution"]["execution_id"]
+                            assert observed["artifact_id"] == queue._tasks[task.task_id].metadata["mode_calls_execution_result_artifact_id"]
+                            assert observed["checks"][0]["actual"] == (1 if browser_expected_passed else 0)
+                            assert observed["checks"][1]["actual"] == "  reviewed  "
+                            assert observed["checks"][2]["actual"] == {"flag": False, "zero": 0, "empty": None}
+                            assert read_job.output_payload["matrix_adjudication"]["actual"] == domain_checks[0]["actual"]["actual"]
+                            assert not await browser_harness.manager.usage_snapshot()
                         ledger = await s.calls.snapshot(s.binding)
                         assert len(calls) == len(sends) == ledger.reserved_calls == 3 and ledger.actual_tokens == 30
                         assert all(call.phase == "completed" for call in ledger.calls)
@@ -288,7 +364,9 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                             "model_assets": [upload.target.model_dump(mode="json") for upload in uploads],
                             "runner_tasks": [task.model_dump(mode="json") for task in queue._tasks.values()],
                             "parked": parked.model_dump(mode="json"), "settlement": final.settlement_receipt.model_dump(mode="json"),
-                            "native_api_jobs": [job.model_dump(mode="json") for job in native_jobs],
+                            "native_api_jobs": [job.model_dump(mode="json") for job in native_jobs if job.tool_key == "api-test-runner"],
+                            "native_browser_jobs": [job.model_dump(mode="json") for job in native_jobs if job.tool_key == "browser-control"],
+                            "browser_evidence": browser_evidence, "browser_expected_passed": browser_expected_passed,
                             "native_api_bridge": bridge, "api_response_status": api_response_status,
                             "target_requests": target_requests, "forged_checks": forged_checks,
                         }, indent=2), encoding="utf-8")

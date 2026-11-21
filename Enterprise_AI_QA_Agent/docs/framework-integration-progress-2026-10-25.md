@@ -26802,3 +26802,45 @@ git diff --check
 映射：v4 E／§12.2、A3／§11→§665→原ToolJob返回与CAS结算、独立交付receipt、唯一原件校验／三个消费方、真实失败样本与专项、旧API恢复fixture服务器scope→正式图原件1红／原hash1红、真实样本双store2红→63绿／101绿、影响面357绿/21导出失败/20skip→62补跑覆盖全部41身份＋7业务读者绿、编译依赖diff／独立读回→原返回与交付证明在本节范围内已验；完整v4未完成→仅相关公共修复文件、样本／专项与本记录提交 `【fix】分离原工具返回与工件交付证明`，实际ID见Git/后续交付，不push/PR。
 
 正式UI测试／query夹具保留下一子步草稿，不混原v3／私有日志，不把2个中间UI窗口当完整模式完成。后续继续四协议正常/故障正式UI、终态不可重领、全链消费、独立进程／恢复／Runner及所有其它v4出口。goal保持active；全项目仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+
+## 666. v4 E／§12.1–§12.2、§13.3：固定浏览器正式图与原双审批的实际裁决（2026-11-21）
+
+§665 实际提交 `715d4a4c7`。继续它已经复现／修复的工具工件交付根因，审阅归属后保留原未提交 `test_compatibility_browser_controlled_case.py` 与原 query Harness 改动。本节不再改生产调度、模式manifest或业务context字段；目标是让原正式评审版本／claimed RunItem 经过官方图的原派发→Runner模式桥→原查询→Assessment／结算，产生可核实的UI页面与领域结果。§665的初始失败、2个中间窗口及新校验后的扩大窗口分开记录。
+
+依据位置→问题→采用：原 `run_native_query` 已有两次逐项审批、三次供应商请求、PG原Job／框架终态材料／结算／三投递重复ACK→API夹具未承载真实浏览器→扩展同一Harness参数接入原leased MCP，沿原 `mode-calls/execute` 路由执行固定任务。原 browser_observations 的AsyncClient/ASGITransport→TestClient跨线程不能共享已连Redis／Playwright→原Runner register/poll/execute/report全部在同一event loop，经原ASGI路由，无直接handler旁路。精确声明原固定环境的chromium能力，按fixture scope开放受限桶内browser-control工件路径；服务器loopback授权沿§664既有Session编排，不从模型计划URL授予范围。
+
+页面来自本次自有loopback，真实fill保留空格、click、wait0、scroll0和三条typed断言，故障样本只让真实按钮不更新counter。固定正式版本将selected_case_ids=["launch"]／selected_environment_ids=["chrome"]冻结；证明该选定一cell，不宣称2×2全矩阵或Firefox／设备。正常及故障均让合成供应商最后声明passed、Runner report自称passed，正式服务端矩阵重新求值决定passed／failed；模型声明无法覆盖真实DOM反例。
+
+每窗口核原输入冻结／审批前零页面请求、两代原审批、PG原dispatch/query及独立browser Job，child继承project/run/item/attempt/session但Turn保持dispatch_id；从新PG service核native Job及其§665双证明。6份工件从原受限RustFS逐件读取、保存长度／SHA，PNG头和HTML实际counter均核；环境／page／allocation同源，原scope.closed、active_processes0、cleanup completed和Redis无占用。正式终态不可重新claim；query只读保持原派发和Runner队列，三次投递重复ACK不增加模型、工具、页面请求或正式结果。完整native messages和初始冻结消息、两条原工具配对、三次预算账本与12模型对象均保留原断言。
+
+扩大验收：`f666-final-formal-browser` **8 passed／584.81秒**，四协议×正常／真实DOM故障，0failure/error/skip/deselect；最终断言包含上段的PNG／HTML实物、原资源身份与终态不可重领，没有拿§665中间2绿替代。共享Harness从TestClient改为同loop ASGI后，再完整运行原 query／API 两文件：`f666-final-shared-native` **28 passed／1743.74秒**，0failure/error/skip/deselect；四协议×pending／reported／query_denied／drift共16项，以及四协议×HTTP200／HTTP503／forged-checks共12项。两组各1条既有Starlette warning。最终源码没有新增生产变更或后续弱化断言。
+
+```powershell
+# Agent_Server；既有本机四存储、受限UUID RustFS桶、自有loopback、headless Chromium。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f666-final-formal-browser `
+  tests/test_compatibility_browser_controlled_case.py
+# 8 passed／584.81秒，0skip/deselect；命令、stdout/stderr、JUnit和逐窗口原件均保留。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f666-final-shared-native `
+  tests/test_compatibility_query_controlled_case.py tests/test_compatibility_api_controlled_case.py
+# 28 passed／1743.74秒，0skip/deselect；完整回归全部原有四协议窗口。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f666-readback.py
+# exit0：两份最终JUnit、8个UI图原件、28个共享图原件、两测试源码SHA/mtime。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  tests/test_compatibility_query_controlled_case.py tests/test_compatibility_browser_controlled_case.py
+git diff --check
+# 均通过；本节仅测试/Harness/ignore/本记录，无前端变更，未重复前端全套/build；
+# ruff/mypy仍未安装，未运行。
+```
+
+独立读回36个窗口均为完整6条native messages／12模型对象／3次原账本模型调用，累计216条messages和432份模型对象；8个UI窗口另有48份真实浏览器工件。原件记录两代审批、原派发／query／独立PG native Job、模式桥工件、固定选择、矩阵page/environment要求、正式结果和原settlement；全部36份原IAM/桶清理回执读回确认。8份UI完整messages还经官方序列化／反序列化逐字段相等读回；两测试源码mtime早于两组最终命令，私有readback登记SHA。初始§665三个失败正式窗口的原IAM/桶清理回执也已逐份确认，没有为了清理删除共享业务数据。
+
+结果范围分开：正式UI正常4窗口保存passed，故障4窗口保存failed，即使模型与Runner都自报passed；typed actual中的0／false／null／原空格未丢。共享16个无原生领域裁决的查询窗口仍blocked；HTTP200四窗口虽API断言passed，环境未验证所以仍blocked；503及伪造passed八窗口的独立API断言与正式结果均failed。没有把Runner投递完成或模型文字升格为矩阵通过，也没有从URI重写差异放宽原返回校验。
+
+本节使用**真实官方SDK/LangGraph＋本地合成供应商、真实PG/MySQL/Redis/受限RustFS、真实leased Chromium和同进程ASGI Runner桥**。没有新增外部付费调用、生产路由、依赖或服务启停；真实供应商质量、独立Runner/Worker进程与故障不是本节证据。选定一cell的正式UI图通过不代替其它engine／品牌／设备／跨主机、录制／回放全功能或完整E模式验收。
+
+映射：v4 E／§12.1–§12.2、§13.3→§666→原query/API共享Harness同loop端口、固定browser正式专项／ignore与本记录；生产root修复复用§665→初始Runner能力夹具红／真实交付hash红见§665，最小修复及中间2绿→最终8正式UI＋28共享图全绿、原件/源码读回/编译diff→正式选定browser cell的原双审批图与服务端裁决已验，整体v4未完成→本节4个相关文件提交 `【test】验证四协议正式浏览器裁决链`，实际ID见Git/交付，不push/PR。原v3与私有证据不暂存。
+
+后续继续report／公共Verification正向投影与正式结果一致性、正式失败新回归、完整环境矩阵、独立Runner/Worker未知效果／故障、自然短租约首因及其它全部v4出口；goal保持active。全项目仍粗估 **4–8周有效开发与验收**，真实供应商／环境等待另计，不将本节完成当作整体完成。
