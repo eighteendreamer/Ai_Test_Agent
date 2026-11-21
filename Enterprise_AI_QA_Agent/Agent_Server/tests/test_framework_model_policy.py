@@ -4,19 +4,26 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import asyncio
+import hashlib
 import json
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from langchain_core.messages import HumanMessage, ToolMessage, messages_to_dict
+from langchain_core.tools import tool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
 from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter, DeepAgentRuntimeError, DeepAgentRuntimeRequest
+from src.application.models.framework_model_call_policy import canonical_model_input
 from src.application.models.model_runtime_service import ModelRuntimeService
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.execution_context import framework_owner_scope
-from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+from src.runtime.postgres_framework_model_calls import FrameworkModelBudgetExceeded, FrameworkModelRecoveryRequired, PostgresFrameworkModelCalls
 from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.framework_model_call import FrameworkModelBudget
+from src.schemas.model_config import ModelInvocationParameters
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _tool_reply
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
@@ -38,10 +45,13 @@ async def governed(h, config, *, begin_execution=True, binding_overrides=None, p
     if begin_execution:
         await h.tasks.begin(h.owner, resource_id="model-policy-test", fencing_token=1)
         await h.tasks.renew_framework_execution(h.owner, 120)
+    budget_version = limits.get("budget_version", 1)
     await h.calls.freeze(h.owner.runtime_owner, FrameworkModelBudget(
+        schema_version=budget_version,
         max_calls=limits.get("max_calls", 8), max_tokens=limits.get("max_tokens", 500_000),
         deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
-        model_config_fingerprints={config.key: fingerprint}))
+        model_config_fingerprints={config.key: fingerprint},
+        model_configurations={config.key: ModelInvocationParameters.from_configuration(config)} if budget_version > 1 else None))
 
     class Registry:
         current = config
@@ -112,6 +122,64 @@ async def test_budget_rejection_happens_before_sdk_http(harness):
             with pytest.raises(DeepAgentRuntimeError, match="budget"):
                 await execute(h)
             assert requests == [] and (await h.calls.snapshot(h.binding)).reserved_calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
+@pytest.mark.parametrize("budget_version", [2, 3])
+async def test_frozen_graph_input_budget_keeps_full_audit_but_charges_only_new_wire_rule(
+        harness, transport, budget_version):
+    @tool
+    def inspect_source(path: str) -> str:
+        """Read a synthetic source file."""
+        return "synthetic file"
+
+    source_artifact = {"application_only": "not-visible-on-model-wire:" + "x" * 24_000}
+    with _provider(transport, first_reply=_tool_reply(transport)) as (url, requests):
+        async with governed(harness, _config(transport, url), max_tokens=15_000,
+                budget_version=budget_version) as h:
+            model = await h.models.resolve_langchain_chat_model(h.request.model_key)
+            bound = model.bind_tools([inspect_source])
+            tools = [convert_to_openai_tool(inspect_source)]
+            inputs = lambda messages: {"messages": messages_to_dict(messages), "tools": tools, "options": {},
+                "configuration_fingerprint": h.binding.model_config_fingerprint}
+
+            async def send(messages, position):
+                execution = SimpleNamespace(task_id=position, thread_id=h.binding.thread_id, checkpoint_ns="")
+                return await h.policy.invoke(owner=h.owner.runtime_owner, model=model, model_key=h.request.model_key,
+                    execution_info=execution, branch_name=None, purpose="agent", messages=messages, tools=tools,
+                    options={}, send=lambda: bound.ainvoke(messages))
+
+            user = HumanMessage(content="Inspect the synthetic source.")
+            initial = await send([user], "invoke-original")
+            [call] = initial.tool_calls
+            original_tool = ToolMessage(content="Model-visible result", tool_call_id=call["id"],
+                name=call["name"], artifact=source_artifact)
+            messages = [user, initial, original_tool]
+            archived = canonical_model_input(inputs(messages))
+            visible = canonical_model_input(inputs([user, initial, original_tool.model_copy(update={"artifact": None})]))
+            assert len(visible) + 1024 + 512 + 10 < 15_000 < len(archived) + 1024 + 512 + 10
+            if budget_version == 2:
+                with pytest.raises(FrameworkModelBudgetExceeded, match="tokens"):
+                    await send(messages, "invoke-with-archive")
+                assert len(requests) == (await h.calls.snapshot(h.binding)).reserved_calls == 1
+                return
+            await send(messages, "invoke-with-archive")
+            settled = await h.calls.snapshot(h.binding)
+            [first, second] = settled.calls
+            assert first.phase == second.phase == "completed" and settled.actual_tokens == 20
+            assert second.intent.request_sha256 == hashlib.sha256(archived).hexdigest()
+            assert second.intent.reserved_input_tokens == len(visible) + 1024
+            assert second.intent.reserved_output_tokens == 512
+            assert original_tool.artifact == source_artifact and canonical_model_input(inputs(messages)) == archived
+            assert len(requests) == 2 and "Model-visible result" in json.dumps(requests[-1]["body"])
+            assert "not-visible-on-model-wire:" not in json.dumps(requests[-1]["body"])
+            with pytest.raises(FrameworkModelRecoveryRequired, match="position_already_started"):
+                await send(messages, "invoke-with-archive")
+            huge_text = original_tool.model_copy(update={"content": "x" * 24_000})
+            with pytest.raises(FrameworkModelBudgetExceeded, match="tokens"):
+                await send([user, initial, huge_text], "invoke-with-huge-visible-input")
+            assert len(requests) == 2 and await h.calls.snapshot(h.binding) == settled
 
 
 @pytest.mark.asyncio

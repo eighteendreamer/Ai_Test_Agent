@@ -27204,3 +27204,23 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f674-final-b
 ```
 
 映射：v4 §6.3、F／§14.1→§674→`FrameworkModelBudget`纯版本读者及PG领取前消费者专项→2原红／112最终绿→v3格式与旧Worker延迟已验，预留规则执行、正式准入、四协议和§673终态仍待实现/验证→只提交读者、读者测试及本记录（含§673失败实录）；§673三个正式矩阵草稿文件、不相关v3草稿和私有原件不暂存。提交`【feat】预备图输入预算规则兼容读者`，实际ID见Git/交付，不push/PR。完整v4仍active；粗估**4–8周有效开发与验收**，外部等待另计。
+
+
+## 675. v4 §6.3、F／§14.1：按冻结预算版本分开图请求估算与完整归档（2026-11-21）
+
+§674实际提交`91dd772de`。沿§673的原608,432字节请求及锁定四SDK证据，保留`framework_model_call_policy.invoke`原`messages_to_dict`审计envelope、SHA、持久对象与实际发送路径。消费方`PostgresFrameworkModelCalls._initial_position`把预留量纳入全intent严格比较，因此不能原地换旧规则。新计算仅将已证明不会由SDK发送的顶层`ToolMessage.artifact`在**估算副本**中置null，保留正文、签名、其余消息元数据、工具、options及原固定framing估计。现有原PG预留事务按原冻结`graph_input_reservation_version`选择；选择发生在原位置比较和预算核验之前，不增加DAO读取或调度。v1/v2仍计完整审计envelope；DTO与显式重试沿各自原路径。只增加已选择预留量与归档估算量的结构化日志字段，保留同一max calls/tokens/deadline/作用域、未知调用计费及重入限制。未启用新正式准入或默认Worker上限，未放开生产路由。
+
+TDD `f675-budget-policy-red` **1 failed、1 passed、38 deselected／21.59秒**：旧v2依法拒绝；冻结v3也以原归档尺寸被误拒。`f675-budget-policy-target` **9 passed、31 deselected／21.91秒**：旧/新规则×四锁定SDK，在真实PG根账本及自有合成模型HTTP下，v2仍发一次即拒，v3按可见估算正常完成第二请求，完整原审计SHA保存、消息工件留原对象，实际HTTP无工件，原正文仍在。相同位置重入不发送、正文真实超额也在发送前拒绝，已结算账本保持原样；第九项是既有全局预算前置拒绝。
+
+```powershell
+# Agent_Server；真实PG/Redis，锁定SDK与本地合成HTTP。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f675-final-budget-consumers `
+  tests/test_framework_model_policy.py tests/test_framework_model_calls.py `
+  tests/test_framework_model_budget_projection.py tests/test_framework_model_evidence_cancellation.py `
+  tests/test_framework_model_reader_admission.py
+# 202 passed／294.05秒，0failure/error/skip/deselect。
+```
+
+三份JUnit独立复核两个版本专项身份、四协议各自覆盖及3个源码SHA/mtime。新增结构化日志后的最终源码编译、pip check与Git diff校验都通过。无前端改动，不跑前端全套；ruff/mypy仍未安装。专项通过受控`freeze`验证真实PG账本与官方SDK，未经过正式RunItem v3准入/审批整图；不将它代替§673终态或真实第三方验收。
+
+映射：v4 §6.3、F／§14.1→§675→原归档与仅估算视图分离、原预留事务按冻结版本、四协议PG专项→v3真实误拒红/v2原拒绝绿→9目标绿／202最终影响面绿、原件和编译依赖diff→显式预算内新估算已验，旧制品/默认写路仍旧、生效正式准入及多cell整图待下一步→仅本节4个相关文件提交`【fix】按冻结规则估算模型图输入`，实际ID见Git/交付。§673三正式测试草稿、不相关v3草稿和私有日志均不暂存；无push/PR。完整v4继续active，粗估仍**4–8周有效开发与验收**，外部等待另计。

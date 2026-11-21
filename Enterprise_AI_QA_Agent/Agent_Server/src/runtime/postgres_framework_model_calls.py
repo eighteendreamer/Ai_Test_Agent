@@ -555,7 +555,8 @@ class PostgresFrameworkModelCalls:
         return await self._prepare(owner, intent, request=request, initial=False)
 
     async def prepare_initial(self, owner: RuntimeExecutionOwner, intent: FrameworkModelCallIntent, *,
-                              request: FrameworkModelObject | None = None) -> FrameworkModelCallRecord:
+                              request: FrameworkModelObject | None = None,
+                              model_visible_input_tokens: int | None = None) -> FrameworkModelCallRecord:
         """Admit a logical position once, returning its original attempt on reentry.
 
         No upstream counterpart (checked: LangGraph task replay, _check_retry,
@@ -565,22 +566,29 @@ class PostgresFrameworkModelCalls:
         if intent.position_version != 1 or intent.retry_of_attempt_id is not None:
             raise ValueError("Initial model admission requires an explicit versioned call position")
         try:
-            return await self._prepare(owner, intent, request=request, initial=True)
+            return await self._prepare(owner, intent, request=request, initial=True,
+                model_visible_input_tokens=model_visible_input_tokens)
         except FrameworkModelRecoveryRequired as exc:
             logger.warning("framework_model_position_rejected", extra={"binding_id": owner.binding.binding_id,
                 "model_attempt_id": exc.attempt_id, "reason": exc.reason, "phase": exc.phase})
             raise
 
-    async def _prepare(self, owner, intent, *, request, initial):
-        intent = FrameworkModelCallIntent.model_validate(intent.model_dump())
+    async def _prepare(self, owner, intent, *, request, initial, model_visible_input_tokens=None):
+        draft = FrameworkModelCallIntent.model_validate(intent.model_dump())
         if request is not None:
             request = FrameworkModelObject.model_validate(request.model_dump())
-            if request.sha256 != intent.request_sha256:
+            if request.sha256 != draft.request_sha256:
                 raise ValueError("Model request asset does not match the intent digest")
         def reserve():
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
                 self._owned(cur, owner, before_execution=True)
                 snapshot = self._snapshot(cur, owner.binding)
+                # Select the estimate by the original root policy inside the
+                # reservation transaction, before comparing logical positions.
+                intent = draft
+                if model_visible_input_tokens is not None and snapshot.policy.graph_input_reservation_version == 2:
+                    intent = FrameworkModelCallIntent.model_validate({
+                        **draft.model_dump(), "reserved_input_tokens": model_visible_input_tokens})
                 if initial:
                     original = self._initial_position(snapshot.calls, intent)
                     if original is not None:
@@ -611,15 +619,16 @@ class PostgresFrameworkModelCalls:
                     phase="ready", created_at=self._now(cur))
                 return self._write(cur, record, insert=True)
         try:
-            saved = await self._run_mutation(owner, "reserve", reserve, attempt_id=intent.attempt_id)
+            saved = await self._run_mutation(owner, "reserve", reserve, attempt_id=draft.attempt_id)
         except FrameworkModelBudgetExceeded as exc:
             logger.warning("framework_model_budget_rejected", extra={"binding_id": owner.binding.binding_id,
-                "model_attempt_id": intent.attempt_id, "budget_kind": exc.kind})
+                "model_attempt_id": draft.attempt_id, "budget_kind": exc.kind})
             raise
         logger.info("framework_model_call_prepared", extra={"binding_id": saved.binding_id,
             "model_attempt_id": saved.intent.attempt_id, "logical_call_id": saved.intent.logical_call_id,
             "branch_id": saved.intent.branch_id, "purpose": saved.intent.purpose,
-            "reserved_tokens": saved.intent.reserved_tokens})
+            "reserved_tokens": saved.intent.reserved_tokens, "reserved_input_tokens": saved.intent.reserved_input_tokens,
+            "archived_input_estimate": draft.reserved_input_tokens})
         return saved
 
     @staticmethod

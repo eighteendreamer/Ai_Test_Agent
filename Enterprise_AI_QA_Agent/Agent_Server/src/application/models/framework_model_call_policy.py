@@ -35,6 +35,20 @@ def canonical_model_input(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
+def _graph_model_input(messages, tools, options, fingerprint):
+    material = {"messages": messages_to_dict(messages), "tools": tools, "options": options,
+        "configuration_fingerprint": fingerprint}
+    archive = canonical_model_input(material)
+    # Locked LangChain ToolMessage and all four SDK converters keep artifact
+    # out of model input. Retain its null slot and all other fields in the
+    # estimate; only the separately archived original binds evidence/replay.
+    visible = [({**row, "data": {**row["data"], "artifact": None}}
+        if row["type"] == "tool" and row["data"].get("artifact") is not None else row)
+        for row in material["messages"]]
+    size = len(canonical_model_input({**material, "messages": visible})) if visible != material["messages"] else len(archive)
+    return archive, size + 1024
+
+
 def model_config_fingerprint(config: ModelConfigRecord) -> str:
     return hashlib.sha256(canonical_model_input(model_invocation_parameters(config))).hexdigest()
 
@@ -174,8 +188,7 @@ class FrameworkModelCallPolicy:
         if (execution_info is None or not execution_info.task_id
             or execution_info.thread_id != owner.binding.thread_id):
             raise ValueError("Governed model request requires its persisted graph task identity")
-        envelope = canonical_model_input({"messages": messages_to_dict(messages), "tools": tools,
-            "options": options, "configuration_fingerprint": fingerprint})
+        envelope, model_visible_input_tokens = _graph_model_input(messages, tools, options, fingerprint)
         request_sha256 = hashlib.sha256(envelope).hexdigest()
         branch_id = "root"
         if branch_name is not None:
@@ -192,11 +205,11 @@ class FrameworkModelCallPolicy:
             branch_id=branch_id, parent_branch_id="root" if branch_name is not None else None,
             purpose=purpose, model_key=model_key, model_config_fingerprint=fingerprint,
             transport=config.transport, request_sha256=request_sha256,
-            # An explicit estimate, not a provider tokenizer or a hard cost cap.
-            # UTF-8 bytes include native blocks/tool schemas plus framing allowance.
+            # Keep the legacy estimate available; the ledger chooses the
+            # frozen root's estimator before comparing or reserving intent.
             reserved_input_tokens=len(envelope) + 1024, reserved_output_tokens=output_tokens)
         return await self._invoke_intent(owner=owner, intent=intent, send=send, usage_reader=model_usage,
-            envelope=envelope, response_kind="langchain_messages")
+            envelope=envelope, response_kind="langchain_messages", model_visible_input_tokens=model_visible_input_tokens)
 
     async def invoke_dto(self, *, owner, config: ModelConfigRecord, request: ModelInvocationRequest,
                          options: dict, send: Callable[[], Awaitable[Any]], purpose: str = "agent",
@@ -322,11 +335,12 @@ class FrameworkModelCallPolicy:
             raise cancelled
         return pending.result()
 
-    async def _start_intent(self, *, owner, intent, envelope):
+    async def _start_intent(self, *, owner, intent, envelope, model_visible_input_tokens=None):
         # Reserve and send permission use the database clock. A stale local
         # timer must not turn their root-deadline verdict into a model failure.
         try:
-            saved = await self._calls.prepare_initial(owner, intent)
+            saved = await self._calls.prepare_initial(owner, intent,
+                model_visible_input_tokens=model_visible_input_tokens)
             intent = saved.intent
             if (saved.owner_epoch != owner.owner_epoch or saved.owner_task_id != owner.task_id
                 or saved.owner_attempt_id != owner.attempt_id):
@@ -351,8 +365,10 @@ class FrameworkModelCallPolicy:
             "branch_id": intent.branch_id, "purpose": intent.purpose, "transport": intent.transport})
         return intent
 
-    async def _invoke_intent(self, *, owner, intent, send, usage_reader, envelope, response_kind):
-        intent = await self._start_intent(owner=owner, intent=intent, envelope=envelope)
+    async def _invoke_intent(self, *, owner, intent, send, usage_reader, envelope, response_kind,
+            model_visible_input_tokens=None):
+        intent = await self._start_intent(owner=owner, intent=intent, envelope=envelope,
+            model_visible_input_tokens=model_visible_input_tokens)
         observation = None
         try:
             active_observation = current_provider_call_observation()
