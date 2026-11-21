@@ -1,0 +1,203 @@
+"""The original native graph requests and approves a second read-only tool call."""
+from copy import deepcopy
+from dataclasses import replace
+import hashlib
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from langchain_core.messages import messages_to_dict
+
+from src.api.routes.compatibility import router
+from src.application.compatibility.runner_service import CompatibilityRunnerService
+from src.application.deep_agents.framework_transcript import deserialize_messages
+from src.application.runtime.controlled_case_executor import ControlledCaseExecutor
+from src.application.runtime.controlled_case_runtime import ControlledCaseRuntime
+from src.runtime.controlled_case_approval_continuation import ControlledCaseApprovalContinuations
+from src.runtime.controlled_case_approval_repark import ControlledCaseApprovalReparks
+from src.runtime.controlled_case_approval_submission import ControlledCaseApprovalSubmission
+from src.runtime.controlled_case_approval_wait import ControlledCaseApprovalWaits
+from src.runtime.controlled_case_assessment import ControlledCaseAssessments
+from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
+from src.runtime.controlled_case_settlement import ControlledCaseSettlements
+from src.schemas.session import ApprovalDecisionRequest
+from tests.test_compatibility_controlled_case import (
+    KEY, pytestmark, harness, reviewed_domain, formal_harness, formal_source,
+    compatibility_case, matrix_plan, scoped_storage, compatibility_ports, prepare_compatibility_input,
+    execution, wire, TRANSPORTS, _config, _provider,
+    compatibility_tool_reply, compatibility_tool_outputs, compatibility_text_reply,
+)
+from tests.test_compatibility_runner_service import _Settings
+from tests.test_controlled_case_approval_generation import generation_caps
+
+
+def query_replies(transport, arguments, scenario):
+    calls, query = [], {}
+
+    def respond(body):
+        calls.append(deepcopy(body))
+        if len(calls) == 1:
+            return compatibility_tool_reply(transport, arguments)
+        outputs = compatibility_tool_outputs(transport, body)
+        output = outputs[-1]
+        denied_query = len(calls) == 3 and scenario == "query_denied"
+        if isinstance(output, str) and not denied_query:
+            output = json.loads(output)
+        if len(calls) == 2:
+            assert output["output"]["phase"] == "dispatching"
+            query.update(action="get_dispatch_result", origin_tool_job_id=output["job_id"],
+                dispatch_id=output["output"]["dispatch_plan"]["dispatch_id"],
+                _case_action={"item_key": "target"})
+            if scenario == "drift":
+                query["dispatch_id"] = "not-the-original-dispatch"
+            return compatibility_tool_reply(transport, query, call_id="native-query")
+        assert len(calls) == 3 and len(outputs) == 2
+        if scenario == "query_denied":
+            assert "Human denied execution." in (output if isinstance(output, str) else json.dumps(output))
+        else:
+            assert output["output_reference"]["call_id"] == output["call_id"]
+            if scenario == "drift":
+                assert output["output"]["error"] == "compatibility_dispatch_source_mismatch"
+            else:
+                assert output["output"]["scope"] == "compatibility_dispatch_observation_only"
+                assert output["output"]["runner_terminal"] is (scenario == "reported")
+                assert output["output"]["adjudication_status"] == "not_assessed"
+        return compatibility_text_reply(transport, json.dumps({"schema_version": 1, "steps": [
+            {"item_key": "target", "status": "passed", "summary": "Model claims pass after reading Runner observations.",
+                "checks": [], "outputs": {}}]}))
+    return respond, calls, query
+
+
+@pytest.mark.parametrize("transport", TRANSPORTS)
+@pytest.mark.parametrize("scenario", ["pending", "reported", "query_denied", "drift"])
+async def test_native_second_query_reuses_original_dispatch_and_approval_generation(
+        formal_harness, tmp_path, transport, scenario):
+    h0, plan = formal_harness, matrix_plan()
+    queue = CompatibilityRunnerService(settings=_Settings(tmp_path / "runner"))
+    async with scoped_storage(tmp_path, object_patterns=("framework-models/*",)) as (objects, _admin, _bucket):
+        h0.settings.storage = objects._settings.storage.model_copy(deep=True)
+        async with compatibility_case(h0, plan) as formal:
+            arguments = {"action": "execute_approved_plan", "plan": plan.model_dump(mode="json"),
+                "selected_case_ids": ["launch"], "selected_environment_ids": ["chrome"],
+                "_case_action": {"item_key": "target"}}
+            respond, calls, query = query_replies(transport, arguments, scenario)
+            with _provider(transport, response_factory=respond) as (url, sends):
+                configuration = _config(transport, url)
+                async with formal_source(h0, formal, configuration) as s:
+                    prepared = []
+                    async def prepare_input(models):
+                        prepared.append(await prepare_compatibility_input(s, tmp_path, models))
+                        return prepared[-1]
+                    caps = replace(generation_caps(), controlled_case_approval_finalization_available=True,
+                        controlled_case_approval_assessment_available=True, controlled_case_approval_settlement_available=True)
+                    async with execution(s, configuration, prepare_input=prepare_input, claim_capabilities=caps) as h, \
+                            compatibility_ports(h, objects, formal.env.projects, queue):
+                        waits = ControlledCaseApprovalWaits(s.h.tasks, projection=h.projector)
+                        submissions = ControlledCaseApprovalSubmission(waits)
+                        continuations = ControlledCaseApprovalContinuations(submissions)
+                        reparks = ControlledCaseApprovalReparks(continuations)
+                        settlements = ControlledCaseSettlements(s.h.tasks)
+                        runtime = ControlledCaseRuntime(runtime_service=h.runtime, session_service=s.h.sessions,
+                            assessment_service=ControlledCaseAssessments(s.h.tasks), settlement_service=settlements,
+                            approval_wait_service=waits, approval_repark_service=reparks)
+                        worker = ControlledCaseExecutor(task_store=s.h.tasks, graph_adapter=h.adapter,
+                            approval_continuations=continuations, framework_capabilities=caps)
+                        first = await runtime.execute(h.task, executor=worker, resource_id="compat-query-initial",
+                            fencing_token=1, capabilities=caps)
+                        assert first.approval_wait_receipt and len(sends) == 1
+                        assert not queue._state_path.exists()
+                        p = SimpleNamespace(s=s, h=h)
+                        dispatched = await submissions.submit(wire(p, h.task.id),
+                            first.approval_wait_receipt.batch[0].approval_id, ApprovalDecisionRequest(decision="approved"),
+                            capabilities=caps)
+                        delivery = wire(p, dispatched.id)
+                        dispatched = await continuations.claim(delivery, worker_id="compat-query-dispatch", capabilities=caps)
+                        second = await runtime.execute(dispatched, executor=worker, resource_id="compat-query-dispatch",
+                            fencing_token=2, capabilities=caps)
+                        parked = second.approval_repark_receipt
+                        assert parked and parked.schema_version == 2 and len(sends) == 2
+                        assert second.result_asset is second.assessment_asset is second.settlement_receipt is None
+                        jobs = await h.jobs.list_jobs(session_id=s.session.id)
+                        origin, = [job for job in jobs if job.id == query["origin_tool_job_id"]]
+                        read_job, = [job for job in jobs if job.id != origin.id]
+                        assert read_job.call_id != origin.call_id
+                        assert origin.status.value == "partial" and read_job.status.value == "waiting_approval"
+                        assert read_job.input_payload == query and query["origin_tool_job_id"] == origin.id
+                        [task] = await queue.read_dispatch_snapshot(origin.output_payload["dispatch_plan"]["dispatch_id"])
+                        assert task.status == "queued" and task.result == {}
+                        assert (await formal.store.get_run(s.item.run_id)).results == []
+                        parked_original = await s.h.tasks.get(dispatched.id), await h.jobs.get_job(origin.id)
+                        if scenario == "reported":
+                            app = FastAPI()
+                            app.state.compatibility_runner_service = queue
+                            app.include_router(router, prefix="/api/v1")
+                            with TestClient(app) as client:
+                                r = client.post("/api/v1/compatibility/runners/register", json={
+                                    "runner_id": "controlled-runner", "capabilities": ["local_browser", "chrome"],
+                                    "metadata": {"assignment_fencing_version": 1}})
+                                assert r.status_code == 200
+                                poll = client.post("/api/v1/compatibility/runners/controlled-runner/tasks/poll")
+                                assert poll.status_code == 200
+                                [claimed] = poll.json()["tasks"]
+                                r = client.post(f'/api/v1/compatibility/runners/controlled-runner/tasks/{task.task_id}/report',
+                                    json={"status": "completed", "assignment_id": claimed["metadata"]["assignment_id"],
+                                        "result": {"passed": True, "summary": "Controlled report without domain assertions"}})
+                                assert r.status_code == 200
+                        before_query = queue._state_path.read_bytes(), deepcopy(queue._tasks)
+                        next_task = await submissions.submit(wire(p, h.task.id), parked.batch[0].approval_id,
+                            ApprovalDecisionRequest(decision="denied" if scenario == "query_denied" else "approved"),
+                            capabilities=caps)
+                        final_delivery = wire(p, next_task.id)
+                        next_task = await continuations.claim(final_delivery, worker_id="compat-query-read", capabilities=caps)
+                        final = await runtime.execute(next_task, executor=worker, resource_id="compat-query-read",
+                            fencing_token=3, capabilities=caps)
+                        assert final.result_asset and final.assessment_asset and final.settlement_receipt
+                        assert (queue._state_path.read_bytes(), queue._tasks) == before_query
+                        assert (await s.h.tasks.get(dispatched.id), await h.jobs.get_job(origin.id)) == parked_original
+                        read_job = await h.jobs.get_job(read_job.id)
+                        assert read_job.status.value == {"pending": "partial", "reported": "partial",
+                            "query_denied": "denied", "drift": "failed"}[scenario]
+                        saved = await formal.store.get_run(s.item.run_id)
+                        [result] = saved.results
+                        assert result.status == "blocked" and result.attempt_id == s.attempt.id
+                        [verification] = final.assessment_asset.verification_results
+                        assert verification.status.value == "partial" and verification.assertion_count == 2
+                        assert all(check["status"] == "not_run" for check in verification.metadata["checks"])
+                        ledger = await s.calls.snapshot(s.binding)
+                        assert len(calls) == len(sends) == ledger.reserved_calls == 3 and ledger.actual_tokens == 30
+                        assert all(call.phase == "completed" for call in ledger.calls)
+                        uploads = await s.calls.evidence_uploads(s.binding)
+                        assert len(uploads) == 12
+                        for upload in uploads:
+                            raw = (await objects.read_object_uri(upload.target.storage_uri))["content"]
+                            assert len(raw) == upload.target.size_bytes and hashlib.sha256(raw).hexdigest() == upload.target.sha256
+                        native = final.graph_outcome.native_terminal.values["messages"]
+                        assert [message.type for message in native] == ["human", "ai", "tool", "ai", "tool", "ai"]
+                        assert messages_to_dict(native[:1]) == prepared[0].graph_input.framework_messages
+                        assert messages_to_dict(deserialize_messages(final.state["framework_messages"])) == messages_to_dict(native)
+                        for index in (1, 3):
+                            assert native[index + 1].tool_call_id == native[index].tool_calls[0]["id"]
+                        before = await s.calls.snapshot(s.binding), saved, await h.jobs.list_jobs(session_id=s.session.id), \
+                            queue._state_path.read_bytes(), [await s.h.tasks.get(key) for key in (
+                                h.task.id, dispatched.id, next_task.id)]
+                        reader = ControlledCaseResultReader(s.h.tasks, approval_continuations=continuations, capabilities=caps)
+                        for _ in range(2):
+                            assert await waits.acknowledge_delivery(wire(p, h.task.id), capabilities=caps) == first.approval_wait_receipt
+                            assert await reparks.acknowledge_delivery(delivery, capabilities=caps) == parked
+                            assert await settlements.acknowledge_delivery(final_delivery, capabilities=caps,
+                                controlled_case_reader=reader) == final.settlement_receipt
+                        assert (await s.calls.snapshot(s.binding), await formal.store.get_run(s.item.run_id),
+                            await h.jobs.list_jobs(session_id=s.session.id), queue._state_path.read_bytes(),
+                            [await s.h.tasks.get(key) for key in (h.task.id, dispatched.id, next_task.id)]) == before
+                        assert len(sends) == 3
+                        (tmp_path / "compatibility-query-outcome.json").write_text(json.dumps({
+                            "transport": transport, "scenario": scenario, "native_messages": messages_to_dict(native),
+                            "run": saved.model_dump(mode="json"), "origin_job": origin.model_dump(mode="json"),
+                            "query_job": read_job.model_dump(mode="json"), "query": query,
+                            "model_budget": ledger.model_dump(mode="json"),
+                            "model_assets": [upload.target.model_dump(mode="json") for upload in uploads],
+                            "runner_tasks": [task.model_dump(mode="json") for task in queue._tasks.values()],
+                            "parked": parked.model_dump(mode="json"), "settlement": final.settlement_receipt.model_dump(mode="json"),
+                        }, indent=2), encoding="utf-8")

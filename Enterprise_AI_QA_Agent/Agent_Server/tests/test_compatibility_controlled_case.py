@@ -99,37 +99,59 @@ async def compatibility_ports(h, objects, projects, queue):
             h.settings.database.postgres_tool_job_table])
 
 
-def dispatch_replies(transport, arguments, scenario):
+def compatibility_tool_reply(transport, arguments, *, call_id="native-call"):
     first = _tool_reply(transport)
     if transport == "openai_chat_completions":
+        first["choices"][0]["message"]["tool_calls"][0]["id"] = call_id
         first["choices"][0]["message"]["tool_calls"][0]["function"] = {
             "name": KEY, "arguments": json.dumps(arguments)}
     elif transport == "openai_responses":
-        first["id"] = "resp_compatibility_tool"
-        first["output"][0].update(name=KEY, arguments=json.dumps(arguments))
+        first["id"] = "resp_compatibility_" + call_id
+        first["output"][0].update(id="fc_" + call_id, call_id=call_id, name=KEY, arguments=json.dumps(arguments))
     elif transport == "anthropic_messages":
-        first["content"] = [{"type": "tool_use", "id": "native-call", "name": KEY, "input": arguments}]
+        first["content"] = [{"type": "tool_use", "id": call_id, "name": KEY, "input": arguments}]
     else:
-        first["candidates"][0]["content"]["parts"][0]["functionCall"].update(name=KEY, args=arguments)
+        first["candidates"][0]["content"]["parts"][0]["functionCall"].update(id=call_id, name=KEY, args=arguments)
+    return first
+
+
+def compatibility_tool_outputs(transport, body):
+    if transport == "openai_chat_completions":
+        outputs = [entry["content"] for entry in body["messages"] if entry.get("role") == "tool"]
+    elif transport == "openai_responses":
+        outputs = [entry["output"] for entry in body["input"] if entry.get("type") == "function_call_output"]
+    elif transport == "anthropic_messages":
+        outputs = [block["content"] for entry in body["messages"] if entry.get("role") == "user"
+            for block in entry["content"] if isinstance(block, dict) and block.get("type") == "tool_result"]
+    else:
+        outputs = [part["functionResponse"]["response"] for entry in body["contents"]
+            for part in entry.get("parts", []) if "functionResponse" in part]
+    return ["".join(block["text"] for block in output if block.get("type") == "text")
+        if isinstance(output, list) else output for output in outputs]
+
+
+def compatibility_text_reply(transport, text):
+    final = _reply(transport)
+    if transport == "openai_chat_completions":
+        final["choices"][0]["message"]["content"] = text
+    elif transport == "openai_responses":
+        final["output"][0]["content"][0]["text"] = text
+    elif transport == "anthropic_messages":
+        final["content"][0]["text"] = text
+    else:
+        final["candidates"][0]["content"]["parts"][0]["text"] = text
+    return final
+
+
+def dispatch_replies(transport, arguments, scenario):
+    first = compatibility_tool_reply(transport, arguments)
     calls = []
 
     def respond(body):
         calls.append(deepcopy(body))
         if len(calls) == 1:
             return deepcopy(first)
-        if transport == "openai_chat_completions":
-            outputs = [entry["content"] for entry in body["messages"] if entry.get("role") == "tool"]
-        elif transport == "openai_responses":
-            outputs = [entry["output"] for entry in body["input"] if entry.get("type") == "function_call_output"]
-        elif transport == "anthropic_messages":
-            outputs = [block["content"] for entry in body["messages"] if entry.get("role") == "user"
-                for block in entry["content"] if isinstance(block, dict) and block.get("type") == "tool_result"]
-        else:
-            outputs = [part["functionResponse"]["response"] for entry in body["contents"]
-                for part in entry.get("parts", []) if "functionResponse" in part]
-        output, = outputs
-        if isinstance(output, list):
-            output = "".join(block["text"] for block in output if block.get("type") == "text")
+        output, = compatibility_tool_outputs(transport, body)
         if scenario == "denied":
             assert "Human denied execution." in (output if isinstance(output, str) else json.dumps(output))
         else:
@@ -145,16 +167,7 @@ def dispatch_replies(transport, arguments, scenario):
         # Neither zero assertions nor an echoed input proves target execution.
         text = json.dumps({"schema_version": 1, "steps": [{"item_key": "target", "status": "passed",
             "summary": "Model claims the matrix passed without final Runner assertions.", "checks": checks, "outputs": {}}]})
-        final = _reply(transport)
-        if transport == "openai_chat_completions":
-            final["choices"][0]["message"]["content"] = text
-        elif transport == "openai_responses":
-            final["output"][0]["content"][0]["text"] = text
-        elif transport == "anthropic_messages":
-            final["content"][0]["text"] = text
-        else:
-            final["candidates"][0]["content"]["parts"][0]["text"] = text
-        return final
+        return compatibility_text_reply(transport, text)
     return respond, calls
 
 

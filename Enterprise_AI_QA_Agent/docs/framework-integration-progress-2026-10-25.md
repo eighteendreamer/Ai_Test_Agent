@@ -26180,3 +26180,43 @@ git diff --check
 唯一skip仍为 `test_actual_model_returns_receipt_using_full_case_and_persisted_real_http_evidence`，未获该路径付费授权且费用上限未齐；不据此认定当前完整验收绿色。新增读取不校验工件实际bytes、不证明报告实际目标效果，不提供正向领域断言或完整矩阵覆盖／差异裁决。当前图内第二工具查询／原审批、独立Worker与异步等待强杀、正式回归新身份、在线Runner及E3/E4仍待；自然短租约首因也未确定。用户v3草稿／私有证据保持，生产路由／依赖不改，不push/PR。
 
 映射：v4 E／§12.2／H11→§652→原正式Job结果读者／Runner原子只读快照／工具与HTTP装配／共享选择解析／Registry、20新专项及16原生窗口增强／活文档质量门→构造红15及行为红15分开保留、目标15／19绿、合法字符串红1/19→最终22文件542通过/1供应商未验、原件撤权／编译依赖diff→原正式工具身份下异步Runner观察可只读消费已验；模型图内第二调用／等待及最终矩阵裁决和全v4出口未完成→本节相关文件提交 `【feat】读取原正式兼容派发的Runner观察`，ID见Git／交付，不push/PR。goal继续active；整体仍估 **4–8周有效开发与验收**，外部授权／环境等待另计。
+
+## 653. v4 E／§7、§12.1–§12.2：四协议图内第二次兼容查询与原审批代次（2026-11-21）
+
+§652实际提交 `1a7396ce9`。当前Git只有原v3草稿与私有证据，已提交代码可复用。读原ControlledCaseRuntime／generation/repark／successor、官方SDK合成服务及原兼容审批fixture；第二次模型工具调用会产生新审批批次，已有代次机制可直接承接，不增加轮询／等待调度或恢复分支。本步为已有接线的真实集成验证，不虚构产品缺陷红灯。
+
+参考→采用：原 `test_compatibility_controlled_case.py` 的正式source／治理工具／存储／Assessment／结算、`test_controlled_case_approval_generation.py` 的既有能力／停车／新批次提交→新增 `test_compatibility_query_controlled_case.py`。第二次真实SDK请求读取第一工具传输中的job_id与dispatch_id，再发同工具get_dispatch_result；原generation/repark保存新批次，第二项审批后由原治理handler读取。四协议各pending／reported／query_denied／drift，共16窗口。reported沿原ASGI register/poll/report提交completed＋passed=true的受控观察，不运行目标；拒绝查询不执行handler，漂移查询明确source_mismatch。原协议reply／tool-output提取／text-reply提为测试共享helper，旧单审批窗口同步回归，不改生产src或开关。
+
+首Chat `f653-native-query-first` **1 failed／16.08秒**：已实际生成第二次审批停车，却因测试把供应商native-call当平台Job.call_id而找不到Job；按原实际工具传输改用job_id／output_reference，分别验证两种身份，不放宽原生call配对。`f653-native-query-chat` **1 passed／47.06秒**。随后增加三条原投递各两次ACK、Task完整对象及模型资产原件验证，首完整 `f653-native-query-final` **4 failed／167 passed／918.11秒**；四失败均为新fixture的查询拒绝窗口。诊断 `f653-query-denial-diagnostic` **1 failed／23.88秒**：官方拒绝文本以User rejected…开头，fixture错按JSON解析，Google另将正文放在output对象中；导致合成本地HTTP服务断连接，不是产品审批失败。按原单审批拒绝fixture的明确场景规则处理原拒绝正文，仍断言Human denied execution.／Job denied／无查询副作用，不catch忽略JSON协议错误。
+
+```powershell
+# Agent_Server；原run_f574保存完整真实命令／stdout+stderr／JUnit，既有获准服务。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f653-native-query-final `
+  tests/test_compatibility_query_controlled_case.py tests/test_compatibility_controlled_case.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_frozen_plan.py `
+  tests/test_compatibility_case_assessment.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_mode_skills.py tests/test_case_execution_adapter.py `
+  tests/test_case_execution_verification.py tests/test_tool_registry_lazy_catalog.py
+# 167 passed／4 fixture failed／918.11秒，无skip/deselect；不称整批绿色。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f653-native-query-corrected `
+  tests/test_compatibility_query_controlled_case.py tests/test_compatibility_dispatch_result.py `
+  tests/test_compatibility_frozen_plan.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_dispatch_identity.py tests/test_compatibility_mode_skills.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_tool_registry_lazy_catalog.py
+# 修正后的新16窗口及边界消费者155 passed／695.66秒，0failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_compatibility_controlled_case.py tests/test_compatibility_query_controlled_case.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／依赖／diff通过；两批均1条既有Starlette deprecation warning；ruff/mypy未安装未运行。
+```
+
+修正只影响新query fixture，旧16窗口的共享helper自首批启动后没有再修改，首批实际全部通过；`.codex-logs/f653-first-readback.json` 验171节点、准确四失败名、旧16通过、helper修改时间先于命令文件且记录当前SHA、32份实际撤权清理。修正批使用不同临时目录／UUID资源，与首批旧窗口部分并行，实测可用内存约2.10GiB，没有重启服务或关闭用户应用。未重复未变的旧矩阵制造额外绿色，也未把首批改写成全绿。
+
+独立 `.codex-logs/f653-readback.json` 核修正批155节点／0失败错误跳过、16唯一组合、helper SHA与首批读回相同、16份清理均撤权／删桶、凭据未落盘／multipart兜底0。每窗口三个实际SDK调用／根账本3 completed／30实际token、12对象在撤权前逐URI长度/SHA验证（合计192）；终态六native messages与原投影全量相等、两个调用与结果配对、冻结首用户消息一致。初始wait／dispatch generation repark／最终settlement三条投递各ACK两次，原三Task、Run、两Job、根ledger、队列JSON bytes均保持。模型即使最后声明passed，原两个服务端领域要求not_run，正式结果blocked；reported只有原任务completed，不能冒充断言通过。选定范围是原冻结launch×chrome子集，不扩称全计划所有环境实际执行。
+
+证据为同进程官方LangGraph/SDK＋真实本机PG/MySQL/Redis/受限RustFS、合成模型和JSON队列／ASGI报告。该图内第二工具调用及新审批代次已验，仍没有真实Runner进程／客户端journal／目标执行、独立Worker强杀、异步等待恢复、最终矩阵断言与差异裁决或E3/E4；真实供应商本步未调用。没有改变生产capability、依赖、schema或路由；原v3草稿／私有证据不提交。
+
+继续查证发现公共VerificationService仍按runner_summary的completed=total判passed，与领域报告not_assessed及正式check分裂，属于第三处同类“任务完成冒充断言”的架构问题，下一子步统一领域裁决投影，不再追加局部完成率if。`.codex-logs/f654-native-summary-reproduction.json` 从本批真实reported原JSON只读重建服务，实际summarize/build_report得到completed1／not_assessed，而公共Verification为passed／1断言，源bytes保持；不是历史文档推断。原始简短诊断和一次standalone fixture导入路径失败亦保留，后者不计产品红灯。
+
+映射：v4 E／§7／§12.1–§12.2→§653→新16窗口官方图查询／审批代次专项、原协议测试helper与质量门→fixture身份失败1→Chat1绿→首批167通过/4拒绝fixture失败→修正批155全绿、旧同helper16实绿／原件撤权／语法依赖diff→图内第二查询及新批次审批／三投递ACK已验；公共Verification裁决分裂／异步等待与全v4出口未完成→本节相关文件提交 `【test】验证兼容查询的原生审批回边`，ID见Git／交付，无push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部授权／环境等待另计。
