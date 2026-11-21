@@ -26279,3 +26279,52 @@ npm.cmd run typecheck
 新跨投影三窗口为真实JSON／ASGI、E0固定上下文与内存Job；legacy链用确定性handler与真实ToolRuntime/InMemoryJob，不是实际外部Runner。原生8窗口为同进程官方框架／SDK＋真实本机四存储、合成模型／受控报告，目标执行与正向矩阵裁决、客户端journal／独立Worker等待强杀、差异裁决、真实供应商和E3/E4仍待。自然短租约首因仍未确定；无新付费调用、无服务启停／生产开关，原v3草稿与私有证据保持。
 
 映射：v4 E／§1.3／§12.1–§12.2→§654→原ResultAggregator唯一领域投影／报告查询与正式check／公共Verification、三真实报告回归及legacy断言／活文档质量门→真实红3/20→目标60及日志23绿→扩展497绿/1旧错误期望→同步后三消费者72绿、当前原生8／恢复消费者实绿／前端12＋类型／原件撤权与编译依赖diff→完成数不再跨消费方冒充断言已验；正向矩阵裁决／等待恢复及其余全v4出口未完成→本节相关文件提交 `【fix】统一兼容性领域裁决投影`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部授权／环境等待另计。
+
+## 655. v4 E／§12.2：兼容矩阵固定 API 输入复用原生 Runner（2026-11-21）
+
+§654实际提交 `54fa81969`。当前未提交仍只有原v3草稿／私有证据。查证原CompatibilityCase只有文字要求，ModeInvocationPlanner为每环境生成smoke draft／UI探索／API objective，不能据此独立执行完整标准。原ApiTestTask混合静态请求和runtime checkpoint；直接接收该模型会允许completed_request重放跳过真实请求。此步先补正向证据所需的固定输入，**不把API请求通过当环境矩阵通过**。
+
+参考→采用：原campaign_state.ApiTestTask、runtime._execute_dispatched_task及executor._restore_completed_request→提取ApiTaskDefinition静态字段，原ApiTestTask继承，新增CompatibilityApiTask仅接受静态自足read；复用原AssertionSpec、原执行器和现有模式桥，不复制HTTP／断言引擎。课程《接口测试-通用篇》§3.3、§4.1–4.3的可执行请求／完整预期→case.assertions按序精确映射原生description，steps尚无执行器时明确拒绝，不能只验200。原CredentialSession省略缺省字段的serializer→api_task缺省省略，旧冻结plan／摘要保持；前端类型同步。
+
+新增测试先跑 `f655-fixed-api-red` **30 failed／7.36秒**：新输入被旧模型静默丢弃，runtime字段／漏映射要求未被拒绝，派发仍是三草稿探索调用。最小实现后 `f655-fixed-api-target` **30 passed／6.79秒**。支持GET／HEAD／OPTIONS绝对URL及显式原生断言；拒绝运行态、checkpoint、未知字段、依赖／credential引用／输入绑定／刷新／锁／写操作，因为原单任务端口不提供对应Campaign语义，不新增隐式协调。每固定API case×选定环境生成一条原execute_task；混合plan的旧用例单独保持原三调用，不重复探索固定API case。固定输入不是设备／浏览器执行证明。
+
+扩展首次 `f655-fixed-api-regression` 因误写不存在的test_api_worker_result_source.py，**0项运行**；查明原文件为test_api_worker_result_reader.py后运行 `f655-fixed-api-regression-corrected`，**376 passed／1 failed／6 errors／1 skipped／88.20秒**。六error为新测试漏导入harness fixture；唯一failure为既有研究测试缺QA_STATEFUL_RESEARCH_EVIDENCE_DIR，skip为Cookie私有存储专门live门。补fixture／环境后 `f655-fixed-api-consumers` **48 passed／1 failed／23.81秒**，新6个真实评审冻结／URL、query、header、assertion、timeout漂移窗口全部通过；唯一失败是已开启Cookie测试缺另一专用证据目录QA_API_COOKIE_STORAGE_DIR。完整查阅该文件所有环境依赖，设置唯一目录后单项 `f655-cookie-storage` **1 passed／7.21秒**。这些运行未改变生产源码，未弱化断言或改写旧结果；首扩展批不称全绿，补齐后各失败／跳过项均已实际通过。
+
+```powershell
+# Agent_Server；run_f574保留完整argv／stdout+stderr／JUnit，既有获准服务。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f655-fixed-api-regression-corrected `
+  tests/test_compatibility_api_execution.py tests/test_compatibility_frozen_plan.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_runner_reconciliation.py `
+  tests/test_api_dispatched_task_contract.py tests/test_api_task_executor_recovery.py `
+  tests/test_api_dependency_admission.py tests/test_api_worker_result_reader.py `
+  tests/test_api_credential_schema_lifecycle.py tests/test_api_cookie_session_http.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py
+# 实际376通过／1证据目录失败／6 fixture错误／1 live skip；不虚报全绿。
+$env:RUN_LIVE_API_COOKIE_STORAGE='1'
+$env:QA_STATEFUL_RESEARCH_EVIDENCE_DIR=(Join-Path (Get-Location) '.codex-logs/f655-api-operation-evidence')
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f655-fixed-api-consumers `
+  tests/test_compatibility_api_execution.py tests/test_api_dispatched_task_contract.py tests/test_api_cookie_session_http.py
+# 48通过／1 Cookie证据目录失败。
+$env:QA_API_COOKIE_STORAGE_DIR=(Join-Path (Get-Location) '.codex-logs/f655-cookie-storage-evidence')
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f655-cookie-storage `
+  tests/test_api_cookie_session_http.py::test_cookie_attributes_private_storage_worker_read_and_replay
+# 1通过，原目录写入与实际私有存储结果均验。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/modes/api_testing_mode/campaign_state.py src/modes/compatibility_testing_mode/contracts.py src/modes/compatibility_testing_mode/mode_invoker.py tests/test_compatibility_api_execution.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# 均通过；扩展组／consumers各1条既有Starlette warning；ruff/mypy未安装未运行。
+# agent_web：
+npm.cmd run typecheck
+# vue-tsc通过；仅类型新增，未跑前端全套／构建。
+```
+
+独立 `.codex-logs/f655-readback.json` 用git读取修改前HEAD源码并单独建模，核原ApiTestTask完整JSON Schema相等、含completed_request的旧运行态往返完全相等、旧CompatibilityPlan往返完全相等，记录各批真实节点／失败及三个生产源码SHA／mtime。两份新loopback证据逐文件SHA读回：200／503各恰一真实请求、两断言、network来源、原ToolJob与原执行引用工件相等；available查询与重复POST均零新增请求且原状态bytes不变。新6窗口用真实评审／启用／领取版本、JSON队列重建／PG原RunItem，不把fixture单元替身称PG ToolJob。API模式桥使用InMemoryToolJobStore、真实JSON／ASGI／原HTTP执行器，未启动独立Runner或浏览器。原领域私有credential与Cookie消费者另用真实PG及受限对象存储；没有付费模型或服务启停。
+
+收尾为新6个live窗口补齐与原测试相同的显式环境门，当前完整新文件 `f655-fixed-api-final` **36 passed／13.32秒**，0error/skip/deselect；未重复未变的原回归组。父仓库忽略tests，按原白名单机制在.gitignore仅增加本新文件。类型检查／编译／pip check／diff检查均实际通过。
+
+剩余出口：独立领域重新求值及可信Job来源、矩阵全覆盖、环境实际来源／差异裁决、终态只读消费、图内最终验收与异步等待／独立Worker强杀仍需实现和验收。当前报告／query／正式用例仍not_assessed；API成功不能授权browser／OS兼容passed。新字段上线前需匹配兼容读者，未更改生产开关或混合旧制品；全部v4／自然短租约首因／真实供应商／E3/E4仍未完成。第三方源码调用已获允许但费用上限未齐，本步未调用；原v3草稿／私有证据保留。
+
+映射：v4 E／§12.2→§655→原API静态定义复用／可选固定api_task／原ModeInvocationPlanner及前端类型／新36专项与活文档质量门→真实目标红30→目标30绿；扩展376通过与fixture／证据环境失败如上保留→相关48通过＋Cookie1绿、历史契约独立相等／类型及编译依赖diff→固定只读API输入至原生Runner证据已验，矩阵裁决及全v4出口未完成→本节相关文件提交 `【feat】接入兼容矩阵固定API用例`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部等待另计。

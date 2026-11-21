@@ -83,6 +83,36 @@ export interface CompatibilityEnvironmentSpec {
   metadata?: Record<string, unknown>;
 }
 
+export interface CompatibilityApiAssertion {
+  kind: "status_code" | "status_code_range" | "json_field_present" | "json_field_equals"
+    | "json_field_in" | "header_present" | "body_contains" | "response_time_ms";
+  expected?: unknown;
+  path?: string;
+  description: string;
+}
+
+export interface CompatibilityApiTask {
+  task_id: string;
+  name?: string;
+  method: string;
+  path: string;
+  full_url: string;
+  capability?: string;
+  execution_mode?: "read";
+  depends_on?: [];
+  auth_ref?: "";
+  request_headers?: Record<string, string>;
+  request_query?: Record<string, unknown>;
+  request_body?: Record<string, unknown> | null;
+  input_bindings?: [];
+  auth_refresh_task_id?: "";
+  allow_401_replay?: false;
+  path_parameter_sources?: Record<string, never>;
+  assertions: CompatibilityApiAssertion[];
+  resource_locks?: [];
+  timeout_seconds?: number | null;
+}
+
 export interface CompatibilityCase {
   case_id: string;
   name: string;
@@ -91,6 +121,7 @@ export interface CompatibilityCase {
   requires_manual_approval: boolean;
   assertions?: string[];
   notes?: string[];
+  api_task?: CompatibilityApiTask | null;
 }
 
 export interface CompatibilityRiskItem {

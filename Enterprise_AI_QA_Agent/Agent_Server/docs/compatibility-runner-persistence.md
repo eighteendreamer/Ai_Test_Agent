@@ -169,3 +169,13 @@ CLI 遇到模式桥 404/409 仍将原 SQLite entry 保留为 conflict，不报�
 unknown/conflict、旧服务查询 404/409 保留 review；网络／503／非法成功 DTO 保留原 executing 并显式报错，不 fallback 普通任务列表或执行 POST。正常模式响应的 JSON／传输损坏、身份/顺序/数量/聚合矛盾也保留原标记，不包装成新的 failed 报告。`--reconcile-only` 仍只做原报告对账，不执行这种交付恢复。桥聚合与查询验证共用规则，`waiting_resource`、`waiting_children` 与其他非完成结果计为 partial，不能误报 completed；内置报告仍沿既有规则把 partial 映射为 failed。
 
 验证位于 `tests/test_compatibility_mode_execution_recovery.py`：正式 CLI、真实隔离 JSON/SQLite、ASGI 路由和受控文件效果，覆盖丢应答、异常前缀、类型／身份／绑定漂移、旧版本、换轮、查询失败、SQLite 提交失败、JSON 保存失败、重复报告和只读性质。不是生产网络故障、真实进程强杀、真实供应商／独立 Worker 或领域 Runner E3 验收。未新增观察自动升格、远端停止协议或 UI；前端现有泛型 metadata/工件与非 2xx 处理保持适用。结果查询仍可能返回私有业务正文，须保护 API、状态文件与本地日志。SHA-256 只证明一致性，不替代认证；单服务 JSON 的并发／掉电限制仍保留。
+
+## 固定 API 用例输入
+
+`CompatibilityCase.api_task` 是可选的原生 API 静态定义，复用 `ApiTaskDefinition` 的请求／断言字段；原 `ApiTestTask` 继承该定义并持有运行态，原 API JSON Schema 与序列化保持。省略／null 的 api_task 在序列化时省略，旧计划与派发摘要不增加字段。新字段必须由支持该契约的服务消费；本地实现不授权混合旧制品上线或改变生产路由。
+
+当前固定输入仅支持绝对 HTTP URL 的 GET／HEAD／OPTIONS 自足 read 请求。不得携带响应、status、attempts、checkpoint、worker 或其他未声明字段；不接受依赖、credential auth_ref、输入绑定、认证刷新、锁或写操作，因原单任务端口不提供对应 Campaign 协调。后续这些需求仍须复用原领域机制接入。`assertions` 不能为空，case 的每条文字要求须按顺序精确对应原生 AssertionSpec.description；存在未执行 steps 时拒绝，不能静默忽略文字标准或依赖默认 2xx。
+
+每个选定环境／固定 API case 生成一条原 `api-test-runner(worker_action=execute_task)` 调用，保留 case ID 和环境定义；不为它额外生成草稿／UI 探索。混合计划中原文字用例仍走原调用，仅将固定 API case 追加到原模式桥。同一 reviewed plan 来源检查覆盖 API URL／query／header／assertion／timeout，入队前不允许替换。
+
+`test_compatibility_api_execution.py` 已验证真实 loopback 200／503、原 ASGI 模式桥／ToolRuntime／API executor、原 Job 和带引用结果工件、available 只读查询及重复 POST 零新增请求。API network 观察与断言只证明原请求；桥由服务端执行，不证明 Runner 的浏览器、设备或 OS，也不生成矩阵裁决。报告／正式用例仍保持 not_assessed；矩阵覆盖、环境实际来源、独立重新求值与差异裁决继续单独验收。

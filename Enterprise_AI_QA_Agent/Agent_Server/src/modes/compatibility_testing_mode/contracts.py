@@ -2,9 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+
+from src.modes.api_testing_mode.campaign_state import ApiTaskDefinition
 
 
 ProductType = Literal[
@@ -161,6 +164,28 @@ class CompatibilityStep(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class CompatibilityApiTask(ApiTaskDefinition):
+    """The native API executor's self-contained read input, without runtime state."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="after")
+    def standalone_read(self):
+        # Counterpart: ApiTestingModeRuntime._execute_dispatched_task executes one
+        # task directly, without the campaign dependency/credential/lock coordinator.
+        # Those contracts cannot be silently accepted by this input.
+        if (self.method.upper() not in {"GET", "HEAD", "OPTIONS"} or self.execution_mode != "read"
+                or self.depends_on or self.auth_ref or self.input_bindings or self.auth_refresh_task_id
+                or self.allow_401_replay or self.path_parameter_sources or self.resource_locks):
+            raise ValueError("Compatibility API input requires a self-contained read request")
+        target = urlsplit(self.full_url)
+        if target.scheme not in {"http", "https"} or not target.hostname:
+            raise ValueError("Compatibility API input requires an absolute HTTP URL")
+        if not self.assertions:
+            raise ValueError("Compatibility API input requires explicit native assertions")
+        return self
+
+
 class CompatibilityCase(BaseModel):
     case_id: str = Field(default_factory=lambda: new_id("case"))
     name: str
@@ -171,6 +196,22 @@ class CompatibilityCase(BaseModel):
     risk_level: CaseRiskLevel = "low"
     requires_manual_approval: bool = False
     notes: list[str] = Field(default_factory=list)
+    api_task: CompatibilityApiTask | None = None
+
+    @model_validator(mode="after")
+    def complete_api_contract(self):
+        if self.api_task is not None and (
+                self.steps or not self.assertions or any(not text.strip() for text in self.assertions)
+                or self.assertions != [assertion.description for assertion in self.api_task.assertions]):
+            raise ValueError("Compatibility API assertions must map every textual requirement in order; steps require their own executor")
+        return self
+
+    @model_serializer(mode="wrap")
+    def preserve_legacy_case(self, handler):
+        data = handler(self)
+        if data.get("api_task") is None:
+            data.pop("api_task", None)
+        return data
 
 
 class CompatibilityRiskItem(BaseModel):

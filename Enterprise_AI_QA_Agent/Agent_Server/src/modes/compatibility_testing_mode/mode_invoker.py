@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import logging
+
 from src.modes.compatibility_testing_mode.contracts import (
     CompatibilityCase,
     CompatibilityModeCall,
     EnvironmentSpec,
     ProductProfile,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class CompatibilityModeInvocationPlanner:
@@ -15,6 +19,32 @@ class CompatibilityModeInvocationPlanner:
         product: ProductProfile,
         environment: EnvironmentSpec,
         cases: list[CompatibilityCase],
+    ) -> list[CompatibilityModeCall]:
+        legacy_cases = [case for case in cases if case.api_task is None]
+        calls = self._legacy_calls(product=product, environment=environment, cases=legacy_cases) if legacy_cases else []
+        for case in cases:
+            if case.api_task is not None:
+                calls.append(CompatibilityModeCall(
+                    tool_key="api-test-runner",
+                    reason="执行固定兼容用例的原生只读 API 请求与显式断言。",
+                    arguments={
+                        "worker_action": "execute_task",
+                        "task": case.api_task.model_dump(mode="json"),
+                        "compatibility_environment": environment.model_dump(),
+                        "compatibility_case_ids": [case.case_id],
+                    },
+                ))
+        fixed_api_count = len(cases) - len(legacy_cases)
+        if fixed_api_count:
+            logger.info("compatibility_fixed_api_calls_planned", extra={
+                "environment_id": environment.environment_id,
+                "fixed_api_case_count": fixed_api_count,
+                "legacy_case_count": len(legacy_cases),
+            })
+        return calls
+
+    def _legacy_calls(
+        self, *, product: ProductProfile, environment: EnvironmentSpec, cases: list[CompatibilityCase],
     ) -> list[CompatibilityModeCall]:
         calls = [
             CompatibilityModeCall(

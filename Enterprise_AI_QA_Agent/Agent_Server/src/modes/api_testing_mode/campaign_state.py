@@ -179,8 +179,8 @@ class InputBinding(BaseModel):
     literal_value: Any = None
 
 
-class ApiTestTask(BaseModel):
-    """One executable API test task inside a campaign."""
+class ApiTaskDefinition(BaseModel):
+    """Request and assertions shared by frozen inputs and runtime tasks."""
 
     task_id: str
     name: str = ""
@@ -206,6 +206,10 @@ class ApiTestTask(BaseModel):
     resource_locks: list[str] = Field(default_factory=list)
     # Optional per-task override. If absent, the campaign request timeout applies.
     timeout_seconds: float | None = Field(default=None, gt=0)
+
+
+class ApiTestTask(ApiTaskDefinition):
+    """One executable API test task inside a campaign."""
 
     # Runtime-managed fields
     status: str = "pending"
@@ -381,6 +385,7 @@ __all__ = [
     "CredentialSession",
     "AssertionSpec",
     "InputBinding",
+    "ApiTaskDefinition",
     "ApiTestTask",
     "ExecutionPolicy",
     "ApiTestCampaign",
