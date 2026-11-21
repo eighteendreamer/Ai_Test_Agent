@@ -27740,3 +27740,50 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f689-final-r
   tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_dispatch_identity.py `
   tests/test_compatibility_shared_catalog.py tests/test_compatibility_query_controlled_case.py
 ```
+
+
+## 690. v4 A2-3／H06、F／§14.1：审批仅结算的历史格式与当前 v30 分开验证（2026-11-22，实施中）
+
+续接 §689 已提交 `c015bac69`；开始时仅原 v3 草稿及私有 `.codex-logs/` 未提交，没有覆盖已有草稿。先核 §52–54／§645 与当前源码：原生 messages 反序根因仍为固定 LangGraph task_path 与 PostgreSQL Delta task_id 回放顺序不一致，§54 共用 saver 修复已存在，完整消息比较不删减；本步不重新实现或关闭 P0/H07。用户已授权的临时速率对照在 §681 执行并完整还原，§682/§687 有还原复核；本步不重复调整共享时钟。
+
+先运行现有独立审批 Worker 在 projected 后的四强杀身份，`f690-h03-settlement.xml` 实际 **4 passed／176.93秒、0failure/error/skip/deselect**。这些身份验证 A2-3／H06 的仅结算，不独立证明 H03 的 B 执行中提交 A。随后五个完整消费者 `f690-h03-consumers` 实际 **2 failed、166 passed／652.95秒、0error/skip/deselect**；真实失败均为 `test_approval_settlement_format_checked_before_real_claim` 的 `prepared_approval_runtime2-25-26` 与 `prepared_approval_runtime3-28-29`，预期精确 26／29，实际 30。矩阵恢复文件未失败，先前依据进度点所作判断已纠正，保留原完整日志及 JUnit，不以历史绿色代替。
+
+根因依据→采用：Git `62772358b` 的 `framework_application_projection.record_application_commit` 已把含 Memory plan／execution 的写入下限改为 stage30，并把 plan 默认写为 v2；当时只更新该文件主结算测试的最低版本，旧格式四例仍仅对 <26 使用历史夹具，26／29 用了当前 producer。`framework_message_stages` 仍能严格读取旧 v1 plan，`build_turn_memory_plan(schema_version=1)` 与现有历史 v1 测试提供对应规则。因此这是隔离历史格式夹具缺失，不是需要将生产写入降回 26／29；stage30 也不以已生成执行回执为前提。先前认为只由 embedding execution 升版的判断在查到更早原子提交写者后修正。
+
+变更限于原两个测试文件及本记录：扩展 `legacy_application_commit_stage`，按旧 application-before-derived-Memory 范围重建独立数据库内的历史材料；<25 无 intent，<26 无 plan，26／29 保留 schema1 plan 及原请求、重新核摘要，不把当前 v2 回执塞入旧格式；原 native、runtime result、图输入、ToolJob 与实际应用行不重建。四历史测试仍精确断言 stage23／24／26／29、旧 reader 领取前 TaskDeferred 和 attempt0；新增有／无旧 harness 的两项当前 stage30／plan2，reader29 同样在领取前拒绝。六项随后交由当前 Worker，仅结算并重复投递，核原终态、原 manifest／result reference、snapshot、预算、模型请求和工具效果不变；forbid_execution 继续拒绝图／finalizer／Verification／编排重执。共享夹具仅用于显式隔离历史测试，生产 codec、能力路由、调度和租约无修改。
+
+新增／扩展六身份先跑 `f690-format-contract-red` 实际 **2 failed、4 passed／33.61秒**：未扩展的旧 helper 会删除 v26／29 必需 plan，被真实 stage validator 拒绝；修复后 `f690-format-contract-target` **6 passed／35.80秒**。完整审批结算模块加共享 projected settlement 格式消费者 `f690-settlement-format-consumers` **56 passed／384.23秒**，全部 0error/skip/deselect。五文件最终源码消费者 `f690-h03-consumers-final` 仍在运行，未提前写最终绿色。模型为受控官方图测试模型、工具为合成 inspect_value；真实隔离 PG／Redis及四独立进程强杀为 E2，不能升格真实供应商或领域 Runner／多主机／E4。
+
+本步参考本地课程 `Agent轨迹与协议鲁棒性.html` 的状态迁移／重复执行轨迹断言，以及 `评测工程化与CICD.html` 的版本化、原失败基线保留；采用到精确格式矩阵、领取前拒绝与仅结算原件核对，不照搬课程阈值。最终消费者、独立读回、编译和提交随后追加。v4 全范围不缩减，P0 共享时钟自然失租、剩余浏览器 7 身份、独立四协议／真实供应商／设备／跨主机与完整部署排空等出口继续开放，整体目标 active。
+
+
+最终补记：五文件 `f690-h03-consumers-final` **170 passed／668.23秒、0failure/error/skip/deselect**。独立私有 `f690_readback.py` 实际 exit0：核六份红绿 JUnit、唯一 testcase 身份；原 168 身份完整保留，新增恰两项 reader29／stage30，原两失败均已通过；四独立强杀身份和56结算消费者均包含在最终170身份内，不重复累计成更多覆盖。11个冻结源码 SHA／mtime 在该批结束时完整保持。
+
+批次结束后仅将 helper 旧“pre-intent”说明改为历史 application-only，并加 `62772358b` 来源注释；按逆替换逐字节 SHA 核实该文件只改说明，其余10源码 SHA 保持。随后最终源码 `f690-final-comment-contract` **10 passed／38.95秒、0failure/error/skip/deselect**，包含六审批格式、三共享普通消息格式和原历史 v1 plan 不重写/仅结算节点；独立最终 JUnit／两修改源码 SHA 保存 `f690-final-readback.json`。最终 compileall、pip check、git diff --check 通过；ruff／mypy未安装未运行，无前端变更未跑前端，全后端测试未运行。旧 Worker 拒绝的六格式测试使用当前真实 dispatcher 加冻结的能力上限，是旧读者准入契约反例，不冒称实际旧制品进程；四强杀身份才是实际独立 Worker／PG／Redis窗口，工具／模型仍合成。
+
+本步另核当前已安装 LangGraph1.2.12、PostgreSQL saver3.1.2、Deep Agents0.7.13；当前 threaded saver与fenced get_tuple／list／Delta读者都共用 PathOrderedPostgresSaver，完整顺序修复没有被本节绕开。P0/H07 的共享基础设施时钟异常与自然失租首因仍未关闭；不以本次恢复消费绿色推出时钟已修。
+
+```powershell
+# 工作目录 Agent_Server；run_f574 启用现有隔离 PG/Redis 等必跑标志，完整 stdout/stderr/JUnit 分次保留。
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_framework_approval_settlement.py::test_independent_workers_only_settle_after_projected_approval_kill `
+  -q -rs --tb=short --junitxml=.codex-logs/f690-h03-settlement.xml
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f690-h03-consumers-final `
+  tests/test_framework_approval_settlement.py tests/test_framework_matrix_verification_recovery.py `
+  tests/test_framework_partial_projection_recovery.py tests/test_framework_projected_settlement.py `
+  tests/test_framework_message_recovery.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f690_readback.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f690-final-comment-contract `
+  tests/test_framework_approval_settlement.py::test_approval_settlement_format_checked_before_real_claim `
+  tests/test_framework_projected_settlement.py::test_projected_settlement_format_is_rejected_before_real_claim `
+  tests/test_framework_application_projection.py::test_historical_v1_memory_plan_reads_without_rewriting_original_projection
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_application_projection.py tests/test_framework_approval_settlement.py .codex-logs/f690_readback.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+映射：v4 A2-3／§10.1–10.2／H06、F／§14.1 → §690 → 仅原历史 application 夹具与六审批格式拒绝／真实仅结算重复消费断言 → 原独立强杀4绿／基线166绿2红 → 历史夹具扩展2红4绿 → 6目标绿／56消费者绿／170最终绿／独立读回／最终说明后10绿 → 历史23／24／26／29和当前30的精确格式兼容性及窄结算权限已验。仅三相关文件提交 `【test】区分审批结算历史与当前格式`，实际ID见Git/交付；原v3稿SHA仍为8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，私有原件／脚本不暂存，无push／PR。
+
+剩余出口不变：当前旧能力上限反例不能替代双旧制品／全部模式兼容；本步四强杀不新增H03全部并发时序证明，已有各节限定结果保留。持续守护Worker竞争、其余C故障窗口、浏览器7身份、独立四协议／真实供应商／设备／跨主机、E4部署灰度回滚排空与其它完整A1/A2/A3/B/C/D/E/F按已有记录逐项继续。下一步先按已有验收身份选择可独立推进的生产/Runner边界，遇共享时钟相关自然失租不循环求绿。整体goal active，剩余仍粗估 **4–8周有效开发与验收**，稳定环境／真实供应商和发布等待另计；该估算不是已获得这些环境的承诺。

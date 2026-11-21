@@ -384,18 +384,30 @@ async def test_interrupt_after_expiry_without_active_task_cannot_rewrite_complet
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime,reader,version", [
     *[({"legacy_harness": True}, reader, version) for reader, version in ((22, 23), (23, 24), (25, 26))],
-    ({}, 28, 29)], indirect=["prepared_approval_runtime"])
-async def test_approval_settlement_format_checked_before_real_claim(projected_approval, reader, version):
+    ({}, 28, 29), ({"legacy_harness": True}, 29, 30), ({}, 29, 30)],
+    indirect=["prepared_approval_runtime"])
+async def test_approval_settlement_format_checked_before_real_claim(projected_approval, monkeypatch, reader, version):
     from tests.test_framework_approval_graph_input import replace_stage
     from tests.test_framework_application_projection import legacy_application_commit_stage
 
     h = projected_approval
-    if version < 26:
-        original = h.stages.get(h.initial_task_id, h.session_id)
+    original = h.stages.get(h.initial_task_id, h.session_id)
+    if version < 30:
         replace_stage(h, legacy_application_commit_stage(original, version).model_dump(mode="json"))
-    _, successor = await settlement_successor(h)
+    historical = h.stages.get(h.initial_task_id, h.session_id)
+    if version >= 26:
+        plan = historical.source_manifest["post_commit_memory_plan"]
+        assert plan["schema_version"] == (1 if version < 30 else 2)
+        assert plan["requests"] == original.source_manifest["post_commit_memory_plan"]["requests"]
+    assert historical.source_manifest["runtime_result_asset"] == original.source_manifest["runtime_result_asset"]
+    snapshot = await h.store.get_latest_snapshot(h.session_id)
+    budget = await h.calls.snapshot(h.binding)
+    effects, requests = list(h.effects), list(h.adapter_requests)
+    terminal, successor = await settlement_successor(h)
     saved = h.stages.get(h.initial_task_id, h.session_id)
     assert saved.schema_version == version
+    assert saved.source_manifest == historical.source_manifest
+    assert saved.result_reference == original.result_reference
     assert "approval_settlements" not in saved.model_copy(update={"schema_version": 22, "approval_settlements": []}).model_dump(mode="json")
     with pytest.raises((FrameworkMessageStageRecoveryRequired, ValidationError)):
         validate_message_stage(saved.model_copy(update={"schema_version": 22}).model_dump(mode="json"))
@@ -403,6 +415,18 @@ async def test_approval_settlement_format_checked_before_real_claim(projected_ap
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
         await h.dispatcher.handle_v2(QueuedTask("incompatible", outbox(h, successor.id)["payload"]), worker_id="old-worker")
     assert await h.tasks.get(successor.id) == successor and attempts(h, successor.id) == []
+    h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
+    forbid_execution(h, monkeypatch)
+    await run_delivery(h, successor.id)
+    completed = await h.tasks.get(successor.id)
+    assert completed.status == completed.result_status == "completed"
+    await run_delivery(h, successor.id)
+    assert await h.tasks.get(successor.id) == completed
+    assert await h.tasks.get(h.result_task.id) == terminal
+    assert h.stages.get(h.initial_task_id, h.session_id).source_manifest == saved.source_manifest
+    assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+    assert await h.calls.snapshot(h.binding) == budget
+    assert h.effects == effects and h.adapter_requests == requests
 
 
 @pytest.mark.asyncio

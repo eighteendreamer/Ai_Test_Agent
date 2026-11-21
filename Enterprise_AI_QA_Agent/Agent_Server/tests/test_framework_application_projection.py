@@ -363,13 +363,22 @@ async def committed_before_stage_ack(h, monkeypatch):
 
 
 def legacy_application_commit_stage(saved, schema_version):
-    """Recreate a pre-intent format only in isolated historical fixtures."""
+    """Recreate application-only historical formats in isolated fixtures."""
     from src.runtime.framework_message_stages import validate_message_stage
 
-    removed = {"post_commit_memory_plan", "application_projection_commit"}
+    removed = {"post_commit_memory_execution", "application_projection_commit"}
+    if schema_version < 26:
+        removed.add("post_commit_memory_plan")
     if schema_version < 25:
         removed.add("post_commit_memory_intent")
     manifest = {key: value for key, value in saved.source_manifest.items() if key not in removed}
+    if schema_version >= 26 and schema_version < 30:
+        # Before 62772358b, the same frozen request policy used plan v1.
+        plan = dict(manifest["post_commit_memory_plan"])
+        plan["schema_version"] = 1
+        plan["asset_sha256"] = approval_value_hash(
+            {key: value for key, value in plan.items() if key != "asset_sha256"})
+        manifest["post_commit_memory_plan"] = plan
     proof = {**saved.source_manifest["application_projection_commit"], "source_sha256": approval_value_hash(manifest)}
     manifest["application_projection_commit"] = proof
     return validate_message_stage(saved.model_copy(update={"schema_version": schema_version,
