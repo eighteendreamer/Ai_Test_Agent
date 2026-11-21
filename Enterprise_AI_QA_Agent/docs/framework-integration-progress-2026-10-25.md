@@ -27461,3 +27461,30 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f683_readback.py
 ```
 
 映射：v4 C／§6.2、E／§12.2→§683及§681独立Runner出口→原服务唯一锁/重载、新侧车锁、显式原配置/文档、11测试/ignore→原多进程真实红/恢复专项红/锁3红→7目标绿/363绿17skip保留/最终382完整绿与独立原件→本机共享目录根因已修且经独立进程验证，正式main/Worker/Runner整链、原browser剩余7身份、跨主机及P0/H07/其它E/F仍未验。仅本节7相关文件提交`【fix】同步独立进程的兼容队列目录`，实际ID见Git/交付；原v3及私有证据不暂存，无push/PR。整体goal继续active，粗估仍4–8周有效开发与验收，环境等待另计。
+
+
+## 684. v4 E／§12.1–§12.2、§13.3：正式兼容 API 经生产 main 与独立 Worker/Runner（2026-11-21，实施中）
+
+§683实际提交`137983dcd`。共享目录进程专项不代表正式图，本节新增`test_compatibility_controlled_worker_cli.py`实际经过原`src.main`、Run CLI、两个原生审批代次、三个独立v2 Worker与原Runner CLI/SQLite。依据：`test_smoke_controlled_worker_cli`的生产CasePlan/正式outbox/唯一结算/终态重投及native reader；`test_compatibility_query_controlled_case`的原三次合成模型请求/双审批查询；`test_recording_agent_production`的server-owned父Session授权夹具→沿既有机制组合，不替换handler/领取/模型策略/图或正式裁决。对象与数据库仍由原隔离fixture创建/清理，loopback目标为一个固定GET；没有付费调用、依赖变化或生产配置修改。
+
+首窗口`f684-production-original` **1 failed／56.22秒**：新夹具试图经公共POST /sessions写environment/resource_scope，被原400正确拒绝，尚未进入图；不是产品缺陷。改用先正常HTTP创建父Session，再沿原PostgresSessionStore显式预置该测试自有loopback的服务端授权，读回确认并保存trusted-parent原件；不是公共授权入口，也不声称项目创建即授予目标权限。随后`f684-server-scope-original` **1 failed／132.23秒**：真实两次审批、原兼容派发及native API HTTP200已经工作，CLI在上传日志时HTTP400并将原journal保留uploading_idempotent。源调用路径的对象前缀是compatibility/reviewed-matrix/*，本次原STS policy未授权该前缀，只含模型和原smoke fixture前缀；HTTP400响应正文未被原CLI保存，不能冒称捕获了服务端AccessDenied正文。只为本次自有UUID桶补该精确plan前缀，不扩大共享桶/全存储权限。新`f684-scoped-runner-original` **1 passed／311.69秒**，正式HTTP200结果为blocked，原11个PID、12模型对象、完整6messages和三终态重投/15表摘要、目标一次均通过。
+
+补充实际Runner日志对象读回/public下载/字节和SHA保持后，完整两窗口`f684-final-production-windows` **1 passed、1 failed／423.01秒、0skip/deselect**。HTTP200窗口连同新对象检查与原ACK全通过；503窗口在新测试把Runner交付状态预期为failed时停止。原件显示native record/Job为completed、内部task_result.status=failed、HTTP503、ok=false、两断言false，而Runner正常完成交付。其行为符合§644职责划分，不能改生产桥或将交付失败当领域失败。沿原runner_mode_response/_mode_call_report/真实PG与原Runner state查证，修正测试的交付预期为两窗completed，并加强内部ok/status/503与两条失败断言、PG原输出相等；正式结果仍必须200→blocked、503→failed，不放宽最终裁决断言。两个历史原件先离线核实这些新断言实际值，之后对最终测试源码重跑完整两窗`f684-original-delivery-contract`，仍在运行，尚不能报告最终通过。
+
+当前明确范围：生产API创建/评审/启用/CasePlan冻结/正式Run/outbox、真实MySQL配置源、原独立Worker与Runner、官方框架及本地合成模型、真实隔离PG/Redis与受限RustFS；父Session授权为服务端测试预置。API响应不能证明Chrome环境，矩阵必须保持not_assessed/not_run；不冒称browser通过、四协议独立矩阵、Runner强杀后native效果对账、跨设备/跨主机或完整E/F。HTTP200最终窗子进程无ERROR/Traceback，但有原embedding未配置/Memory派生警告、两次case_execution_renew的owner_row_lock_busy约5秒、隔离loopback API未启鉴权提示；这些未导致本窗失败，仍不证明embedding或租约稳定性通过。原15表摘要没有覆盖checkpoint四表，native终态另行只读严格比较，不扩大声称全部PG行在ACK后均未变化。最终结果/独立读回/范围检查与提交随后追加，原v3和私有原件不暂存。
+
+最终补记（保留上述失败和实施中时点）：固定最终测试源码的`f684-original-delivery-contract` **2 passed／697.31秒、0failure/error/skip/deselect**，一个既有Starlette warning。200/503各一次真实GET；正式结果分别blocked/failed，唯一Result绑定原评审版本与固定plan；Runner均completed，API内部原status/ok/HTTP/两断言完整保留。每窗11个不同PID（测试/生产API/Run初次及延迟CLI/三个v2生产Worker/Runner/三个终态重放Worker），原审批身份两代不同，最终原native六消息与result state/snapshot严格相同，输入原件相同、tool call配对不丢。每窗1规划＋3图请求，三个框架账本均completed，12份模型对象字节/长度/SHA与原URI一致；独立Runner SQLite ACK后entries/pending_poll为空。Runner日志唯一RustFS对象由受限凭据实读、公共原下载端口字节一致，内容的mode_call_results与原报告完全相同；正式query与终态重放后原对象字节不变。原15业务表完整摘要、Run GET、原Runner JSON、请求数和目标效果在三份终态投递后保持。
+
+`f684_readback.py`exit0独立核对五份JUnit（两早期夹具红、首次绿、交付误断言1红1绿和最终双绿）、4个最终源码SHA/mtime、两完整原件/11PID/6messages/两代工具配对、24模型对象与2日志对象引用、只读SQLite空journal、原限定plan对象policy和两组四桶清理/用户与policy删除/派生session撤销。最终两窗都没有ERROR或Traceback；各保留1次`controlled_case_approval_wait_ack_unsettled`原CancelledError、2次`agent_task_owner_refresh_contended`、两条检索embedding不可用和三条Memory embedding派生结果等原警告。原ACK随后在终态重放严格核对通过，不能据此认定原警告对应的所有时序/环境风险已关闭。真实配置只有合成Chat模型，无embedding验收。
+
+原生产consumer制品来自`current_source_release`对本次当前产品字节的隔离测试Git快照：source_revision=`43d6bfb343296cda75c8857564b6adda5d299d0a`，archive SHA=`022681f1849bee18b17017c5398d272c4770fda73d6480f54628e2ca22fb8615`、3,588,754字节；不是主仓库已发布commit或双新环境安装。产品源码与§683完整382消费者运行一致，新增测试不改其原方法签名；当前源码编译、pip check、diff通过，ruff/mypy未安装未运行；无前端公共契约变化不跑前端全套。没有追加真实供应商调用、容器启动、共享计时写入或依赖升级。
+
+```powershell
+# Agent_Server；真实隔离四存储、生产main/原CLI、合成本地模型/HTTP；父目标授权为明确服务端测试前置。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f684-original-delivery-contract `
+  tests/test_compatibility_controlled_worker_cli.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f684_readback.py
+```
+
+映射：v4 E／§12.1–12.2、§13.3→§684及§683共享目录依赖→单个正式生产测试/ignore放行→公共metadata误用红、限定对象policy缺项红、原窗口绿、交付误断言1红1绿→最终2完整绿/原件核对→**选定API单cell经生产API＋独立Run/v2/Runner的两审批及原正式blocked/failed已验**；不能证明浏览器双engine、独立四协议、强杀后真实效果对账、完整公开目标授权流程或E4，P0/H07及自然时钟/活动问题仍开放。仅本节3文件提交`【test】验证兼容用例的独立生产执行链`，实际ID见Git/交付，无push/PR；原v3与私有原件不暂存。整体goal保持active，整体仍粗估4–8周有效开发与验收，稳定环境/外部等待另计。

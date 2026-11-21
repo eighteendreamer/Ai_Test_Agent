@@ -1,0 +1,354 @@
+"""Formal compatibility APIs, cold Workers and Runner CLI share original facts.
+
+Real isolated stores, official graph/SDK and native API Runner; local model and
+HTTP target are synthetic. API observations do not prove a browser environment.
+"""
+from copy import deepcopy
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+from langchain_core.messages import messages_to_dict
+import pytest
+from redis.asyncio import Redis
+
+from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+from src.application.deep_agents.native_terminal import collect_native_terminal
+from src.application.runtime.controlled_case_adapter import ControlledCaseGraphAdapter
+from src.core.config import FrameworkMessageSubmissionPolicy
+from src.infrastructure.model_config_store import MySQLModelConfigStore
+from src.infrastructure.postgres_runtime import postgres_connect
+from src.infrastructure.redis_task_queue import RedisTaskQueue
+from src.modes.compatibility_testing_mode.contracts import CompatibilityCase
+from src.runtime.framework_event_completion import original_checkpoint_source
+from src.runtime.postgres_task_outbox import PostgresTaskOutbox
+from src.runtime.postgres_session_store import PostgresSessionStore
+from src.schemas.controlled_case_graph_input import parse_controlled_graph_input
+from src.schemas.framework_model_call import FrameworkModelCallRecord
+from src.schemas.model_config import ModelCapabilitiesOverride
+from src.schemas.runtime_binding import RuntimeBinding
+from src.schemas.settings import ModelConfigUpdateRequest
+from tests.test_case_planning import finish, item
+from tests.test_compatibility_api_execution import api_case, target
+from tests.test_compatibility_frozen_plan import matrix_plan
+from tests.test_compatibility_query_controlled_case import query_replies
+from tests.test_compatibility_runner_controlled_case import read_journal
+from tests.test_execution_worker_cli import child_environment, free_port, wait_api
+from tests.test_framework_chat_models import _provider, _reply
+from tests.test_framework_release_binding import current_source_release
+from tests.test_smoke_execution_worker_cli import _smoke_runtime
+
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(any(os.getenv(key) != "1" for key in (
+    "RUN_LIVE_EXECUTION_CLI_TESTS", "RUN_LIVE_RUSTFS_TESTS")),
+    reason="requires owned production API/Workers/Runner CLI, isolated stores and scoped RustFS")]
+TRANSPORT = "openai_chat_completions"
+
+
+@pytest.mark.parametrize("response_status", [200, 503])
+async def test_production_compatibility_uses_original_workers_runner_and_read_only_query(
+        tmp_path, current_source_release, target, response_status):
+    target_url, target_requests, target_status = target
+    target_status[0] = response_status
+    redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
+    assert redis_url, "an explicit owned Redis is required"
+    arguments, planning_requests, errors = {}, [], []
+    respond_graph = []
+
+    def respond(body):
+        try:
+            if not planning_requests:
+                context = json.loads(next(row["content"] for row in body["messages"] if row["role"] == "user"))
+                reply = _reply(TRANSPORT)
+                reply["choices"][0]["message"]["content"] = json.dumps(finish(
+                    item(context, "controlled-compatibility-api", key="target")))
+                planning_requests.append(deepcopy(body))
+                return reply
+            return respond_graph[0](body)
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+            raise
+
+    with _provider(TRANSPORT, response_factory=respond) as (model_url, sends):
+        async with _smoke_runtime(tmp_path, redis_url, object_patterns=(
+                "framework-models/*", "compatibility/reviewed-matrix/*")) as (
+                settings, processes, run_queue, objects, _owned):
+            release_store, release = current_source_release
+            reference = tmp_path / "verified-release-reference.json"
+            reference.write_text(release.model_dump_json(), encoding="utf-8")
+            settings.orchestration.compatibility_runner_catalog_mode = "shared_local"
+            settings.orchestration.agent_task_v2_stream = "qa:test:" + uuid4().hex + ":compat:v2"
+            settings.orchestration.agent_task_v2_consumer_group = "compat-" + uuid4().hex[:12]
+            settings.orchestration.turn_execution_lease_seconds = 20
+            settings.orchestration.turn_execution_heartbeat_seconds = 2
+            settings.orchestration.resource_default_lease_seconds = 20
+            settings.deep_agents.enabled = settings.deep_agents.checkpoint_enabled = True
+            settings.deep_agents.governed_tools_enabled = settings.deep_agents.controlled_case_execution_enabled = True
+            settings.deep_agents.new_turns_enabled = True
+            settings.deep_agents.pilot_mode_keys = ["compatibility_testing"]
+            settings.deep_agents.controlled_case_submission_policy = FrameworkMessageSubmissionPolicy(
+                checkpoint_namespace="controlled-compat-cli:v2", max_calls=8, max_tokens=500_000,
+                deadline_seconds=900, graph_input_reservation_version=2)
+            settings.deep_agents.release_store, settings.deep_agents.release_reference = release_store, reference
+            processes.env = child_environment(settings)
+            models = MySQLModelConfigStore(settings)
+            models.initialize()
+            model = models.upsert(ModelConfigUpdateRequest(model_name="controlled-compat-cli", provider="openai",
+                transport=TRANSPORT, base_url=model_url, api_key=uuid4().hex, is_active=True,
+                use_provider_defaults=False, capability_overrides=ModelCapabilitiesOverride(streaming=False),
+                max_output_tokens=2048))
+            port = free_port()
+            api = processes.start("compatibility-api", "-m", "uvicorn", "src.main:app",
+                "--host", "127.0.0.1", "--port", str(port))
+            queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
+                group=settings.orchestration.agent_task_v2_consumer_group, socket_timeout_seconds=1)
+            await queue.connect()
+            session_events = None
+            pids = [os.getpid(), api.pid]
+            async def worker(name, *, formal=True):
+                extra = ("--release-store", str(release_store), "--release-reference", str(reference)) if formal else ()
+                process = processes.start(name, "-m",
+                    "src.cli.run_agent_v2_worker" if formal else "src.cli.run_redis_worker",
+                    "--once", "--worker-id", name, *extra)
+                assert await processes.wait(process, timeout=240) == 0
+                pids.append(process.pid)
+            async def drained(selected):
+                assert not await selected.pending()
+                probe = Redis.from_url(settings.database.redis_url, decode_responses=True)
+                try:
+                    group, = [row for row in await probe.xinfo_groups(selected.stream) if row["name"] == selected.group]
+                    assert group["last-delivered-id"] == (await probe.xinfo_stream(selected.stream))["last-generated-id"]
+                    assert await probe.xlen(selected.stream + ":dead_letter") == 0
+                finally:
+                    await probe.aclose()
+            try:
+                async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}/api/v1", timeout=60) as client:
+                    await wait_api(client, api)
+                    async def post(path, body, status=200):
+                        response = await client.post(path, json=body)
+                        assert response.status_code == status, (path, response.status_code, response.text, errors)
+                        return response.json()
+                    async def get(path):
+                        response = await client.get(path)
+                        assert response.status_code == 200, (path, response.status_code, response.text)
+                        return response.json()
+                    project = await post("/projects", {"project_key": "compat-cli-" + uuid4().hex[:12],
+                        "name": "Controlled compatibility CLI", "base_url": target_url}, 201)
+                    parent = await post("/sessions", {"project_id": project["id"], "mode_key": "compatibility_testing",
+                        "preferred_model": model.key})
+                    # Same server-owned precondition as recording_agent_production:
+                    # public Session clients cannot grant private-target scope.
+                    sessions = PostgresSessionStore(settings)
+                    trusted_parent = await sessions.get_session(parent["id"])
+                    trusted_parent.metadata.update(environment="testing", resource_scope={
+                        "project_id": project["id"], "project_url": target_url})
+                    await sessions.save_session(trusted_parent)
+                    assert (await sessions.get_session(parent["id"])).metadata == trusted_parent.metadata
+                    (tmp_path / "trusted-parent.json").write_text(json.dumps({
+                        "session_id": parent["id"], "project_id": project["id"],
+                        "authority_source": "server-owned loopback fixture; not public authorization",
+                        "metadata": trusted_parent.metadata}, indent=2), encoding="utf-8")
+                    plan = matrix_plan()
+                    plan.product.entrypoint = target_url
+                    plan.environments = plan.environments[:1]
+                    plan.cases = [CompatibilityCase.model_validate(api_case(target_url))]
+                    fixed_content = {"objective": "Run only the reviewed API matrix; do not invent environment proof",
+                        "compatibility_plan": plan.model_dump(mode="json")}
+                    arguments.update(action="execute_approved_plan", plan=plan.model_dump(mode="json"),
+                        _case_action={"item_key": "target"})
+                    reply, graph_requests, query = query_replies(TRANSPORT, arguments, "reported",
+                        api_response_status=response_status)
+                    respond_graph[:] = [reply]
+                    case = await post(f"/projects/{project['id']}/test-cases", {"case_key": "controlled-compatibility-api",
+                        "title": "Reviewed API matrix", "mode_key": "compatibility_testing", "case_type": "json",
+                        "content_json": fixed_content, "execution_notes": "Keep exact native API input and assertions.",
+                        "source_refs": [{"source_type": "manual", "source_id": "controlled-compatibility-cli"}],
+                        "model_key": "manual", "prompt_version": "manual-v1", "skill_versions": {"manual": "v1"}}, 201)
+                    case_id, version_id = case["case"]["id"], case["version"]["id"]
+                    await post(f"/test-cases/{case_id}/submit-review", {})
+                    await post(f"/test-cases/{case_id}/activate", {})
+                    policy = await client.put(f"/projects/{project['id']}/case-plans/policy",
+                        json={"action_binding_protocol": "case-action-binding-v1"})
+                    assert policy.status_code == 200, policy.text
+                    planned = await post(f"/projects/{project['id']}/case-plans", {
+                        "objective": fixed_content["objective"], "model_key": model.key, "candidate_case_ids": [case_id]}, 201)
+                    detail = await post(f"/projects/{project['id']}/case-plans/{planned['id']}/runs", {
+                        "creation_key": "controlled-compat-cli", "mode_key": "compatibility_testing",
+                        "session_id": parent["id"]}, 201)
+                    run_id, selected = detail["run"]["id"], detail["items"][0]
+                    assert selected["case_version_id"] == version_id and len(planning_requests) == 1
+                    assert await PostgresTaskOutbox(settings).relay_once(run_queue, limit=1) == 1
+                    await worker("compat-run-initial", formal=False)
+                    with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                        cursor.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE run_item_id=%s",
+                            (selected["id"],))
+                        initial, = [dict(row) for row in cursor.fetchall()]
+                    binding = RuntimeBinding.model_validate(initial["runtime_binding"])
+                    assert binding.release_reference == release and initial["status"] == "queued" and initial["attempt_no"] == 0
+                    session_events = "qa:session:" + binding.session_id + ":events"
+                    assert target_requests == [] and graph_requests == []
+                    for generation in (0, 1):
+                        assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
+                        await worker("compat-v2-" + str(generation))
+                        waiting = await get("/runs/" + run_id)
+                        selected, = waiting["items"]
+                        assert selected["status"] == "waiting_approval" and waiting["results"] == []
+                        assert len(graph_requests) == generation + 1 and target_requests == []
+                        if generation == 0:
+                            first_approval = selected["approval_id"]
+                        else:
+                            assert selected["approval_id"] != first_approval
+                        await post(f"/run-items/{selected['id']}/approval", {
+                            "approval_id": selected["approval_id"], "decision": "approved"}, 202)
+                        await drained(queue)
+                    tasks = await get("/compatibility/tasks")
+                    assert len(tasks) == 1 and tasks[0]["status"] == "queued"
+                    catalog = Path(settings.data_dir) / "compatibility/runner_state.json"
+                    assert json.loads(catalog.read_text())["tasks"] == tasks
+                    journal = tmp_path / "runner-state.sqlite3"
+                    runner = processes.start("compat-runner", "-m", "src.application.compatibility.runner_client",
+                        "--base-url", f"http://127.0.0.1:{port}", "--runner-id", "compatibility-cli",
+                        "--capabilities", "local_browser,chrome", "--max-parallel", "1",
+                        "--executor", "server-mode-calls", "--state-file", str(journal), "--once")
+                    assert await processes.wait(runner, timeout=180) == 0
+                    pids.append(runner.pid)
+                    assert target_requests == ["/reviewed"]
+                    assert read_journal(journal)["entries"] == [] and read_journal(journal)["pending_poll"] == []
+                    runner_tasks = await get("/compatibility/tasks")
+                    assert len(runner_tasks) == 1
+                    # The native request completed in both windows; delivery
+                    # status must not replace its independently tested verdict.
+                    assert runner_tasks[0]["status"] == "completed"
+                    delivered, = runner_tasks[0]["result"]["mode_call_results"]
+                    assert delivered["status"] == "completed"
+                    assert delivered["output"]["ok"] is (response_status == 200)
+                    actual_api = delivered["output"]["task_result"]
+                    assert actual_api["status"] == ("completed" if response_status == 200 else "failed")
+                    assert actual_api["response_status"] == response_status
+                    assert [row["passed"] for row in actual_api["check_results"]] == [response_status == 200] * 2
+                    runner_objects = {}
+                    artifact, = runner_tasks[0]["artifacts"]
+                    assert artifact["type"] == "runner_log" and artifact["uri"].startswith(
+                        f"rustfs://{settings.storage.rustfs_bucket}/compatibility/{plan.plan_id}/")
+                    original_log = (await objects.read_object_uri(artifact["uri"]))["content"]
+                    public_log = await client.get("/compatibility/artifacts/" + artifact["artifact_id"] + "/content")
+                    assert public_log.status_code == 200 and public_log.content == original_log
+                    assert len(original_log) == artifact["metadata"]["size_bytes"]
+                    recorded_log = json.loads(original_log)
+                    assert recorded_log["result"]["mode_call_results"] == runner_tasks[0]["result"]["mode_call_results"]
+                    runner_objects[artifact["uri"]] = original_log
+                    before_query = catalog.read_bytes()
+                    assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
+                    await worker("compat-v2-query")
+                    completed = await get("/runs/" + run_id)
+                    result, = completed["results"]
+                    assert completed["run"]["status"] == "completed"
+                    assert result["status"] == ("blocked" if response_status == 200 else "failed")
+                    assert result["case_version_id"] == version_id and result["verification_ids"]
+                    assert catalog.read_bytes() == before_query and target_requests == ["/reviewed"]
+                    assert len(graph_requests) == 3 and len(sends) == 4 and errors == []
+                    await drained(queue)
+                    await worker("compat-run-deferred", formal=False)
+                    await drained(run_queue)
+
+                    def originals():
+                        tables = [settings.database.postgres_session_table, settings.database.postgres_message_table,
+                            settings.database.postgres_snapshot_table, settings.database.postgres_event_table,
+                            settings.database.postgres_approval_table, settings.database.postgres_tool_job_table,
+                            settings.database.postgres_tool_artifact_table, settings.database.postgres_test_run_table,
+                            settings.database.postgres_test_run_item_table, settings.database.postgres_test_run_attempt_table,
+                            settings.database.postgres_test_case_result_table, settings.database.postgres_agent_task_table,
+                            settings.database.postgres_agent_attempt_table, settings.database.postgres_agent_task_table + "_runtime",
+                            settings.database.postgres_agent_task_table + "_model_call"]
+                        with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                            cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                            material = {}
+                            for table in tables:
+                                cursor.execute(f"SELECT to_jsonb(t) AS row FROM {table} t ORDER BY to_jsonb(t)::text")
+                                material[table] = [row["row"] for row in cursor.fetchall()]
+                            return material
+                    material = originals()
+                    tasks = sorted(material[settings.database.postgres_agent_task_table], key=lambda row: row["sequence"])
+                    assert [task["operation"] for task in tasks] == ["case_execute", "case_approval", "case_approval"]
+                    assert all(task["status"] == "completed" and task["attempt_no"] == 1 for task in tasks)
+                    attempt, = material[settings.database.postgres_test_run_attempt_table]
+                    checkpoint = attempt["record"]["checkpoint_payload"]
+                    asset = checkpoint["runtime_result_asset"]
+                    jobs = material[settings.database.postgres_tool_job_table]
+                    native_job, = [job for job in jobs if job["tool_key"] == "api-test-runner"]
+                    assert native_job["status"] == "completed"
+                    assert native_job["output_payload"]["task_result"] == actual_api
+                    query_job, = [job for job in jobs if job["input_payload"].get("action") == "get_dispatch_result"]
+                    matrix = query_job["output_payload"]["matrix_adjudication"]
+                    assert matrix["adjudication_status"] == "not_assessed"
+                    assert asset["verification_results"][1]["metadata"]["matrix_adjudication"] == matrix
+                    assert checkpoint["assessment"]["completion"]["status"] == result["status"]
+                    source_task, = [task for task in tasks if task["id"] == asset["task_id"]]
+                    with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                        source = original_checkpoint_source(cursor, settings, binding, source_task, asset["owner_epoch"])
+                    provider = DeepAgentCheckpointProvider(settings)
+                    def forbidden(*args, **kwargs):
+                        pytest.fail("Native terminal read reached an executable model or policy")
+                    adapter = ControlledCaseGraphAdapter(model_resolver=forbidden, checkpointer_factory=provider.open,
+                        model_call_policy=None)
+                    try:
+                        original_input = parse_controlled_graph_input(initial["input_payload"]["case_execution_input"]["graph_input"])
+                        async with adapter.open_native_reader(original_input, source=source) as (graph, reader):
+                            native = await collect_native_terminal(graph, reader, {"configurable": {"thread_id": binding.thread_id}})
+                        messages = messages_to_dict(native.values["messages"])
+                        assert [row["type"] for row in messages] == ["human", "ai", "tool", "ai", "tool", "ai"]
+                        assert messages == asset["runtime_result"]["state"]["framework_messages"]
+                        assert messages == asset["runtime_result"]["snapshot"]["graph_state"]["framework_messages"]
+                        assert messages[:1] == original_input.framework_messages
+                    finally:
+                        await provider.close()
+                    retained = {}
+                    ledger = material[settings.database.postgres_agent_task_table + "_model_call"]
+                    assert len(ledger) == 3
+                    for row in ledger:
+                        call = FrameworkModelCallRecord.model_validate(row["record"])
+                        assert call.phase == "completed"
+                        wire, = call.wire_observations
+                        for ref in [call.request, *[value.response for value in call.response_observations],
+                                wire.request, wire.response]:
+                            raw = (await objects.read_object_uri(ref.storage_uri))["content"]
+                            assert len(raw) == ref.size_bytes and hashlib.sha256(raw).hexdigest() == ref.sha256
+                            retained[ref.storage_uri] = raw
+                    assert len(retained) == 12
+                    before = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
+                    for index, task in enumerate(tasks):
+                        with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                            cursor.execute(f"SELECT payload FROM {settings.database.postgres_task_outbox_table} "
+                                "WHERE stream=%s AND payload->>'task_id'=%s", (queue.stream, task["id"]))
+                            delivery, = [row["payload"] for row in cursor.fetchall()]
+                        await queue.enqueue(delivery)
+                        await worker("compat-terminal-replay-" + str(index))
+                        await drained(queue)
+                    assert hashlib.sha256(json.dumps(originals(), sort_keys=True).encode()).hexdigest() == before
+                    assert await get("/runs/" + run_id) == completed and catalog.read_bytes() == before_query
+                    assert len(graph_requests) == 3 and target_requests == ["/reviewed"]
+                    assert len(set(pids)) == len(pids)
+                    for uri, raw in {**retained, **runner_objects}.items():
+                        assert (await objects.read_object_uri(uri))["content"] == raw
+                    (tmp_path / "compatibility-production-cli.json").write_text(json.dumps({
+                        "scope": "production main + Run/v2/Runner CLI; synthetic loopback model/API",
+                        "response_status": response_status, "result": result, "matrix": matrix,
+                        "pids": pids, "requests": target_requests, "native_messages": messages,
+                        "native_proof": native.proof.model_dump(mode="json"),
+                        "original_rows_sha256": before, "replay_additional_calls": 0,
+                        "runner_tasks": runner_tasks, "query": query, "model_requests": len(sends),
+                        "model_objects": {uri: hashlib.sha256(raw).hexdigest() for uri, raw in retained.items()},
+                        "runner_objects": {uri: hashlib.sha256(raw).hexdigest() for uri, raw in runner_objects.items()},
+                    }, indent=2), encoding="utf-8")
+            finally:
+                await processes.close()
+                await queue.close()
+                redis = Redis.from_url(settings.database.redis_url)
+                try:
+                    await redis.delete(queue.stream, queue.stream + ":dead_letter", *([session_events] if session_events else []))
+                finally:
+                    await redis.aclose()
