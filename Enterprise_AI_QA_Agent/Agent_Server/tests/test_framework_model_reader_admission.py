@@ -17,9 +17,9 @@ from src.infrastructure.redis_task_queue import QueuedTask, RedisTaskQueue
 from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
 from src.runtime.redis_task_worker import RedisTaskWorker
 from src.runtime.task_deferred import TaskDeferred
-from src.schemas.framework_model_call import FrameworkModelCallRecord, FrameworkModelObject, model_evidence_prefix
+from src.schemas.framework_model_call import FrameworkModelBudget, FrameworkModelCallRecord, FrameworkModelObject, model_evidence_prefix
 from tests.test_agent_task_dispatch import harness
-from tests.test_framework_model_admission import admission, snapshot_budget, submit
+from tests.test_framework_model_admission import admission, model_configuration, snapshot_budget, submit
 from tests.test_framework_model_calls import intent
 
 
@@ -66,6 +66,55 @@ def dispatcher(h, capabilities=None):
 async def deliver(h, selected):
     await selected.handle_v2(QueuedTask("format-admission", h.command.model_dump(mode="json")),
         worker_id="format-reader")
+
+
+def graph_input_budget_wire():
+    from src.schemas.model_config import ModelInvocationParameters
+
+    snapshot = ModelInvocationParameters.from_configuration(model_configuration())
+    return {"schema_version": 3, "max_calls": 8, "max_tokens": 500_000,
+        "deadline_at": "2030-01-01T00:00:00Z", "model_config_fingerprints": {"primary": snapshot.fingerprint},
+        "model_configurations": {"primary": snapshot.model_dump(mode="json")}}
+
+
+def test_new_graph_input_budget_is_readable_without_changing_legacy_reservations():
+    raw = graph_input_budget_wire()
+    budget = FrameworkModelBudget.model_validate(raw)
+    assert budget.model_dump(mode="json") == raw and budget.graph_input_reservation_version == 2
+    historical_raw = {**raw, "schema_version": 2}
+    historical = FrameworkModelBudget.model_validate(historical_raw)
+    assert historical.model_dump(mode="json") == historical_raw and historical.graph_input_reservation_version == 1
+    assert budget.root_configuration(raw["model_config_fingerprints"]["primary"]) == historical.root_configuration(
+        raw["model_config_fingerprints"]["primary"])
+    old = FrameworkWorkerCapabilities("a" * 64, True)
+    with pytest.raises(TaskDeferred, match="framework_model_budget_format_unavailable"):
+        old.require_model_ledger_format("budget", raw)
+    replace(old, model_budget_max_version=3).require_model_ledger_format("budget", raw)
+    for field in ("model_configurations", "model_config_fingerprints"):
+        changed = {**raw, field: {}}
+        with pytest.raises(ValidationError):
+            FrameworkModelBudget.model_validate(changed)
+
+
+@pytest.mark.asyncio
+async def test_legacy_worker_defers_exact_new_graph_budget_before_claim_and_leaves_originals_unchanged(admission):
+    h = admission
+    snapshot_budget(h)
+    wire = {**h.budget.model_dump(mode="json"), "schema_version": 3}
+    budget = FrameworkModelBudget.model_validate(wire)
+    task = await submit(h, budget=budget)
+    original = await h.calls.snapshot(h.binding)
+    assert original.policy == budget and original.calls == []
+    before = database_state(h)
+    selected = dispatcher(h, FrameworkWorkerCapabilities("a" * 64, True))
+    for _ in range(2):
+        with pytest.raises(TaskDeferred, match="framework_model_budget_format_unavailable"):
+            await deliver(h, selected)
+        assert database_state(h) == before
+        assert h.executions == h.runtime.calls == []
+    assert (await h.tasks.get(task.id)).attempt_no == 0
+    assert await h.calls.snapshot(h.binding) == original
+    assert (await submit(h, budget=budget)).id == task.id
 
 
 @pytest.mark.asyncio

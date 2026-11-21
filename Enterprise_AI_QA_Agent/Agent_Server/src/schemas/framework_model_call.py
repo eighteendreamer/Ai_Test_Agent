@@ -17,7 +17,7 @@ class _ModelCallValue(BaseModel):
 
 
 class FrameworkModelBudget(_ModelCallValue):
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3] = 1
     max_calls: StrictInt = Field(ge=1, le=100_000)
     max_tokens: StrictInt = Field(ge=1, le=1_000_000_000_000)
     deadline_at: datetime
@@ -31,7 +31,7 @@ class FrameworkModelBudget(_ModelCallValue):
             if self.model_configurations is not None:
                 raise ValueError("Model budget v1 has no configuration snapshot contract")
         elif self.model_configurations is None or self.model_configurations.keys() != self.model_config_fingerprints.keys():
-            raise ValueError("Model budget v2 requires every model configuration snapshot")
+            raise ValueError(f"Model budget v{self.schema_version} requires every model configuration snapshot")
         else:
             for key, snapshot in self.model_configurations.items():
                 if snapshot.key != key or snapshot.fingerprint != self.model_config_fingerprints[key]:
@@ -56,7 +56,7 @@ class FrameworkModelBudget(_ModelCallValue):
         """Read the binding's root identity, not a current default or role guess.
 
         V1 has no configuration originals and keeps its existing orchestration
-        contract. This derived value does not add a field to either wire format.
+        contract. This derived value does not add a field to any wire format.
         """
         if self.schema_version == 1:
             return None
@@ -65,6 +65,14 @@ class FrameworkModelBudget(_ModelCallValue):
         if len(roots) != 1:
             raise ValueError("Model budget does not identify exactly one frozen root model")
         return roots[0]
+
+    @property
+    def graph_input_reservation_version(self) -> Literal[1, 2]:
+        """V3 identifies the provider-visible graph estimate; DTO rules stay unchanged.
+
+        The codec reads this value before any writer or Worker advertises support.
+        """
+        return 2 if self.schema_version == 3 else 1
 
 
 class FrameworkModelCallIntent(_ModelCallValue):

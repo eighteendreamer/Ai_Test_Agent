@@ -27174,3 +27174,33 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f672-formal-readback.py
 正式消费复验使用官方框架/SDK、本地合成模型HTTP、真实PG/Redis/RustFS、原leased Chromium；两个正常/DOM故障窗口的终态及原消息身份配对、公共Verification矩阵、正式Assessment和原查询矩阵精确一致。其它协议的6项由本专项过滤，未在此批运行；这些正式窗口未注入资源失租，不以其替代受控失租测试或独立Worker强杀验收。
 
 映射：v4 E／§12.2、§11→§672→原漂移fixture和共享`native_mode_result`读者→原二次异常红、原查询排斥红、保留两次测试夹具纠正→目标1绿、九文件213绿、正式代表两窗口＋原件读回→原等待态可读、零原生断言、漂移仍拒绝；自然失租首因及正式多cell／其它完整v4出口待验→仅本节3文件提交`【fix】保留兼容矩阵的原生资源等待`，实际ID见Git/交付，不push/PR。整体goal保持active。
+
+
+## 673. v4 E／§12.1–§12.2、§13.3：正式冻结跨引擎矩阵及双审批消费（2026-11-21，未提交）
+
+§672实际提交`d0721e71c`。本节扩展§666的原正式`run_native_query`与`compatibility_case`用例夹具，使用§671的两个真实环境和两个冻结用例。依据位置→问题→采用：原固定计划读者缺省选择即全选，Harness此前对模型调用写死launch/chrome、派发与验收只解构一个Runner task→显式从原正式RunItem的target读取冻结选择，按原HTTP注册/poll/execute/report遍历完整派发及每任务原mode call顺序，保留原输入、原身份、结果工件、审批与结算断言；不复制图、读者、Runner、审批或结算路径。正式正常／Firefox DOM差异用例断言四个cell的原生环境、PV规则2、报告、原native ToolMessage以及最终Assessment结果一致；位置/计数/身份/清理按每Job核实。
+
+TDD首轮`f673-formal-matrix-red` **1 failed／26.34秒**：真实批准后原正式冻结准入报`compatibility_fixed_plan_rejected`，原工具返回phase=failed，本地合成模型按期望拒收该错误返回，SDK表面归为连接异常。根因是Harness发出旧单cell选择，不是外部网络或生产缺陷。按冻结选择和原任务结果泛化后`f673-formal-matrix-first` **1 failed／113.45秒**：两个原Runner工件证实已完成原Chromium151.0.7922.34与Firefox153.0 × 两固定用例各一次，均passed，原工件SHA保留；尚未进入正式查询终态，因为Firefox向拥有的同一loopback额外请求`/favicon.ico`。测试页增加内嵌图标资源，继续严格断言恰好四次`/reviewed`，不删检查或吞异常。
+
+`f673-formal-matrix-second` **1 failed／69.66秒、0skip**：四次页面导航、4个原PG Job、24份RustFS工件和清理原件已读回，第二审批后的第三次原模型调用在`reserve`、发送前，被原500,000根预算拒绝`Framework model budget exhausted: tokens`。保持原预算阈值现场诊断`f673-formal-budget-diagnostic` **1 failed／56.22秒、0skip**，原错误同位置。完整审计envelope 608,432 UTF-8字节，原预留input 609,456、output 512，已计费20、已发送2次本地合成请求；两条`ToolMessage.artifact`分别215,652／241,553字节，合计457,205。源头是`framework_model_call_policy.invoke`当时把用于checkpoint/恢复/应用重建的`messages_to_dict`全量审计材料也作为供应商输入估算。不能删掉原消息工件、签名、应用验证证据或把旧请求SHA换成纯wire摘要来规避预算。
+
+查证安装版`langchain_core/messages/tool.py`的`ToolMessage.artifact`及原锁四SDK转换代码：Chat Completions `_convert_message_to_dict`，Responses `_construct_responses_api_input`，Anthropic `_merge_messages`，Gemini `_convert_tool_message_to_parts`均不把该artifact发送。实际`f673-sdk-artifact-wire`完整`tests/test_framework_chat_models.py` **51 passed／34.57秒、0skip/deselect**，其中8窗口确认native签名/ToolMessage归档完整、四协议真实本地wire不含应用artifact。私有`f673_activity_diagnostics`保留16个原PG写边界、128次原读accepted、0rejected；不是§669乱序首因的关闭证据。
+
+剩余出口：**先兼容冻结模型估算规则与旧Worker准入**。`PostgresFrameworkModelCalls._initial_position`严格比较持久intent，包括`reserved_input_tokens`，不可原地更改旧规则或拆掉比较。在新预算规则显式冻结后，用验证过的provider可见输入估算，保留完整审计envelope、原SHA、原调用/输出/截止与预算限额，再跑本节正式多cell正负及四协议回归。正式多cell尚未到达终态，现有三测试文件和本节仍属未提交草稿；原现象、JUnit、两轮正式Runner/浏览器原件与预算数量留私有`f673-*`，不提交。编译/diff检查已通过。整体goal继续active。
+
+
+## 674. v4 §6.3、F／§14.1：模型图输入预留规则的预算兼容读者（2026-11-21）
+
+§673为仍未通过的草稿；本节仅解除其不可变预算规则的读者前置。依据：原`FrameworkModelBudget` v1/v2严格配置材料、`FrameworkWorkerCapabilities.require_model_ledger_format`按已装载制品上限拒绝未知格式、已有§668先部署读者再启写入→在同一预算codec读取v3，派生`graph_input_reservation_version=2`，不新增字段到旧线材料，不改变历史v1/v2的值或现行写入。v3继续要求完整且匹配的冻结模型配置，仍使用同一原查验。当前正式准入／生产写方仍写v2，Worker默认可执行版本仍为2；此步不对v3登记任何执行权，不改变估算函数、token阈值或历史intent。
+
+TDD `f674-budget-reader-red` **2 failed、37 deselected／37.81秒**：纯codec读者和原PG待领一致性测试都精确因版本3不存在失败。最小实现后完整三文件`f674-final-budget-readers` **112 passed／57.45秒、0failure/error/skip/deselect**。原隔离PG `submit_v2`明确注入v3样本，重复投递后原表行哈希、task attempt_no=0、账本零调用及重复submit稳定身份保持；默认旧Worker仅延迟，不领取。显式max3只调用纯格式读者。两份JUnit独立复核测试身份、统计与2源码SHA/mtime。编译、pip check和diff check通过；ruff/mypy仍缺失，未运行。
+
+```powershell
+# Agent_Server；本机已有PG/Redis，不触发模型调用。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f674-final-budget-readers `
+  tests/test_framework_model_reader_admission.py tests/test_framework_model_admission.py `
+  tests/test_framework_model_budget_projection.py
+# 112 passed，0skip/deselect。
+```
+
+映射：v4 §6.3、F／§14.1→§674→`FrameworkModelBudget`纯版本读者及PG领取前消费者专项→2原红／112最终绿→v3格式与旧Worker延迟已验，预留规则执行、正式准入、四协议和§673终态仍待实现/验证→只提交读者、读者测试及本记录（含§673失败实录）；§673三个正式矩阵草稿文件、不相关v3草稿和私有原件不暂存。提交`【feat】预备图输入预算规则兼容读者`，实际ID见Git/交付，不push/PR。完整v4仍active；粗估**4–8周有效开发与验收**，外部等待另计。
