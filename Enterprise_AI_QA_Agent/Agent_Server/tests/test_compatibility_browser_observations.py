@@ -115,7 +115,8 @@ async def test_formal_query_reevaluates_real_browser_values_and_same_native_envi
         assert row["tool_job_id"] == native.id and row["task_id"] == task["task_id"]
         assert row["artifact_id"] == queue._tasks[task["task_id"]].metadata["mode_calls_execution_result_artifact_id"]
         assert row["execution_id"] == native.metadata["compatibility_mode_execution"]["execution_id"]
-        assert observed["adjudication_status"] == "not_assessed"
+        assert observed["adjudication_status"] == "assessed"
+        assert observed["matrix_adjudication"]["status"] == ("failed" if broken else "passed")
         assert await runtime.handle(arguments, context) == observed
         observed["browser_observations"][0]["checks"].clear()
         assert len((await runtime.handle(arguments, context))["browser_observations"][0]["checks"]) == 3

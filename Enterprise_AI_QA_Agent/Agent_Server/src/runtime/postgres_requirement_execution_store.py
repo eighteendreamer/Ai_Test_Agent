@@ -157,7 +157,9 @@ class PostgresRequirementExecutionStore:
         return result, run, item, body_checks(result, item.plan_item_key, project_id)
 
     def _tools(self, cur, project_id, result, verification_id, check, *, fixed):
-        if check.get("method") == "server_compatibility":
+        if (check.get("method") == "server_compatibility"
+            and (check.get("status") not in {"passed", "failed"}
+                 or check.get("reason") not in {"native_browser_matrix_adjudicated", "native_matrix_assertion_failed"})):
             raise ValueError("固定兼容矩阵尚无已核验Runner裁决，不能形成需求执行证据")
         if check.get("method") == "server_sla" and check.get("reason") == "measurement_missing":
             raise ValueError("缺少原测量的SLA检查不能形成需求执行证据")
@@ -195,6 +197,19 @@ class PostgresRequirementExecutionStore:
                 original = verify_ai_stream_case_projection(plan, job, source=source)
                 if job.tool_key != "performance-test-runner" or requirement_hash(original) != requirement_hash(check):
                     raise ValueError("原服务端SLA核验与固定用例及实际测量不同")
+                sources.append({"job_id": job.id, "call_id": job.call_id, "status": job.status.value,
+                    "output_sha256": requirement_hash(job.output_payload)})
+                return sources
+            if check.get("method") == "server_compatibility":
+                observed_matrix = literal_value(job.output_payload, ref["output_path_tokens"])
+                if (job.tool_key != "compatibility-test-runner"
+                    or job.status.value not in {"completed", "partial"}
+                    or requirement_hash(observed_matrix) != requirement_hash(check["actual"])
+                    or observed_matrix.get("adjudication_status") != "assessed"
+                    or observed_matrix.get("status") != check["status"]
+                    or job.output_payload.get("scope") != "compatibility_dispatch_observation_only"
+                    or job.output_payload.get("execution_authority") is not False):
+                    raise ValueError("原兼容矩阵裁决与实际查询工具输出不同")
                 sources.append({"job_id": job.id, "call_id": job.call_id, "status": job.status.value,
                     "output_sha256": requirement_hash(job.output_payload)})
                 return sources

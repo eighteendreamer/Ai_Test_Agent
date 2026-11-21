@@ -240,6 +240,7 @@ export interface CompatibilityTestRunnerOutput {
   runner_summary?: CompatibilityRunnerTaskSummary | null;
   api_observations?: CompatibilityApiObservation[];
   browser_observations?: CompatibilityBrowserObservation[];
+  matrix_adjudication?: CompatibilityMatrixAdjudication;
   risks?: CompatibilityRiskItem[];
   report_markdown?: string;
   next_steps?: string[];
@@ -257,6 +258,18 @@ export interface CompatibilityBrowserObservation extends Omit<CompatibilityApiOb
     status: "passed" | "failed" | "not_run";
   }[];
   browser_environment?: Record<string, unknown>;
+}
+
+export interface CompatibilityMatrixAdjudication {
+  adjudication_status: "assessed" | "not_assessed";
+  status: "passed" | "failed" | "not_run";
+  actual?: unknown;
+  assertion_count: number;
+  passed_count: number;
+  failed_count: number;
+  pass_rate: number;
+  reason: string;
+  cells?: Record<string, unknown>[];
 }
 
 export interface CompatibilityRunnerRecord {

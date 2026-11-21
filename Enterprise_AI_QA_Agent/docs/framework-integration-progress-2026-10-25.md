@@ -26618,3 +26618,20 @@ git diff --check
 ```
 
 映射：v4 E／§12.2→§661→原目标策略／命令解析、嵌套browser/API/native兼容目标提取、原安全门／质量门／本记录→13红→40绿、真实安全门2绿、策略相关回归172绿6skip→固定目标不再绕过原私网／metadata阻断且授权loopback保持可用；完整矩阵、正式UI图和全v4仍未完成→本节相关文件提交 `【fix】沿原安全策略核对固定任务目标`，实际ID见Git／交付，不push/PR。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+
+## 662. v4 E／§12.2：固定浏览器 cell 的正向矩阵裁决与正式 check 消费（2026-11-21）
+
+§661 已完成安全策略修复但尚未提交。继续核对 v4 §12.2、现有 `not_assessed` 聚合器、dispatch query、Verification／AgentCaseAssessment 和 requirement evidence reader。现状缺口是：browser observations 已独立求值，却仍全部停留在 `not_assessed`，原 dispatch Job 和查询 Job也没有唯一裁决所有权。采用单一 `CompatibilityResultAggregator.adjudicate_matrix`：按原 queued task 的 task_id／environment_id／case_id 形成 cell 集合，必须每 cell 恰有一条 API 或 browser 独立观察；status 必须是 passed／failed，且 environment_verified 必须为 true；缺失、重复、not_run、unverifiable 或 API `environment_verified=false` 保持 not_assessed。Runner 的 passed、计数和报告状态不参与裁决。通过时保存 plan_sha256、cell 列表、断言总计、pass_rate、reason；失败 cell 可形成 assessed/failed，完整矩阵未闭合不伪造失败或通过。
+
+TDD 红测：`f662-matrix-adjudication-red` **6 failed／10.06秒**，缺少 `adjudicate_matrix`；样本覆盖 browser 全 cell 通过、failed、not_run、environment unverifiable、Runner 伪造 passed 和 API 未核验环境。实现后纯矩阵与历史未裁决消费者 `f662-matrix-adjudication-green2` **20 passed／13.62秒、24 deselected、1 warning**。
+
+`read_dispatch_result` 现在在 API/browser 独立读者完成后生成 `matrix_adjudication`，顶层 `adjudication_status`／summary 随它变化；成功 browser cell 返回 assessed/passed，失败 cell assessed/failed，API-only 仍 not_assessed。前端 CompatibilityTestRunnerOutput、Registry output schema 同步。原 dispatch report／CompatibilityExecutionReport 仍保留历史 not_assessed 语义，因为它没有冻结 plan + native observations 的只读 query 输入；不把 query 子结果未经核验写回 Runner report。
+
+正式 case check 只消费带 `matrix_adjudication` 的绑定查询 Job：验证原计划 hash、scope、execution_authority=false、assessed 状态、cell 非空、实际 query call_id 与 output_path_tokens；AgentCaseAssessment 在同一 item 存在原 dispatch 与查询 Job 时只选最新 assessed 查询 Job，避免把原始派发和查询重复计入。旧原始 dispatch／缺查询／pending 路径仍返回 `runner_matrix_not_assessed`。`validate_compatibility_case_check` 接受新的 assessed/failed 结构，同时保留历史 pending 严格校验。
+
+Requirement execution 的 `_tools` 现在仅接受 `native_browser_matrix_adjudicated`／`native_matrix_assertion_failed` 的 assessed check，并从同一兼容查询 Job 的 `matrix_adjudication` 输出、原 Job 终态和正式身份重新核对；旧 not_assessed 仍明确拒绝形成需求证据。未新增调度、重试、执行许可或恢复分支。
+
+实际回归：`f662-browser-adjudication-target2` **56 passed／111.01秒／0skip**（browser/API readers，成功 browser 顶层 assessed、失败 assessed/failed、缺材料 not_assessed）；`f662-assessment-matrix-target` **17 passed／7.91秒、4 deselected**；兼容性全链 `f662-compatibility-regression` **510 passed／141.32秒、6 deselected、0skip**，1既有Starlette warning。目标 browser／PG／Redis 与原清理、API四协议和旧未裁决投影保持。
+
+边界：本步证明固定 browser cell 可以产生只读 query 级 domain adjudication，并可进入正式 case check；仍未证明完整环境矩阵（未执行／缺 Provider 的 cells）、独立 UI AgentCase 图、完整 Runner report/公共 Verification 投影、跨进程 Worker 故障、设备／品牌真实性、自然短租约首因或全部 v4。当前 query 的 browser success 仍需真实评审／claimed RunItem 正式图窗口及全选定矩阵覆盖后才能形成项目级完成结论。

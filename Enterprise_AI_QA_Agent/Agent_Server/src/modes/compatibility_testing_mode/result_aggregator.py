@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import hashlib
+import json
 from typing import Any
 
 from src.modes.api_testing_mode.campaign_state import ApiTestTask
@@ -15,7 +17,66 @@ from src.modes.compatibility_testing_mode.contracts import (
 )
 
 
+def key_to_cell(key):
+    task_id, environment_id, case_id = key
+    return {"task_id": task_id, "environment_id": environment_id, "case_id": case_id}
+
+
 class CompatibilityResultAggregator:
+    @staticmethod
+    def adjudicate_matrix(*, plan, tasks, api_observations=None, browser_observations=None):
+        """Adjudicate only cells backed by independently evaluated native observations.
+
+        Runner delivery flags are deliberately ignored. A cell is assessable
+        only when its native assertions are terminal and its execution
+        environment is explicitly verified. Missing, duplicate, malformed or
+        unverifiable cells keep the matrix unassessed.
+        """
+        api_rows = api_observations or []
+        browser_rows = browser_observations or []
+        cells = []
+        expected = []
+        for task in tasks or []:
+            task_id = task.task_id if hasattr(task, "task_id") else task.get("task_id")
+            environment_id = task.environment_id if hasattr(task, "environment_id") else task.get("environment_id")
+            case_ids = task.case_ids if hasattr(task, "case_ids") else task.get("case_ids", [])
+            for case_id in case_ids:
+                expected.append((task_id, environment_id, case_id))
+        by_key = {}
+        for row in [*api_rows, *browser_rows]:
+            key = (row.get("task_id"), row.get("environment_id"), row.get("case_id"))
+            by_key.setdefault(key, []).append(row)
+        if not expected:
+            return {**CompatibilityResultAggregator.unassessed_matrix(),
+                "cells": [], "reason": "matrix_cells_missing"}
+        for key in expected:
+            rows = by_key.get(key, [])
+            if len(rows) != 1:
+                return {**CompatibilityResultAggregator.unassessed_matrix(),
+                    "cells": cells, "reason": "matrix_cell_observation_missing_or_duplicated"}
+            row = rows[0]
+            cells.append({**key_to_cell(key), "status": row.get("status"),
+                "assertion_count": row.get("assertion_count", 0),
+                "passed_count": row.get("passed_count", 0),
+                "failed_count": row.get("failed_count", 0),
+                "environment_status": row.get("environment_status"),
+                "environment_verified": row.get("environment_verified") is True})
+            if row.get("status") not in {"passed", "failed"} or row.get("environment_verified") is not True:
+                return {**CompatibilityResultAggregator.unassessed_matrix(),
+                    "cells": cells, "reason": "matrix_cell_not_independently_assessed"}
+        assertion_count = sum(int(cell["assertion_count"]) for cell in cells)
+        passed_count = sum(int(cell["passed_count"]) for cell in cells)
+        failed_count = sum(int(cell["failed_count"]) for cell in cells)
+        failed = any(cell["status"] == "failed" for cell in cells)
+        plan_sha256 = hashlib.sha256(json.dumps(plan.model_dump(mode="json"), sort_keys=True,
+            separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+        return {"adjudication_status": "assessed", "status": "failed" if failed else "passed",
+            "actual": [deepcopy(cell) for cell in cells], "assertion_count": assertion_count,
+            "passed_count": passed_count, "failed_count": failed_count,
+            "pass_rate": round(passed_count / assertion_count * 100, 2) if assertion_count else 0,
+            "reason": "native_browser_matrix_adjudicated" if not failed else "native_matrix_assertion_failed",
+            "cells": cells, "plan_sha256": plan_sha256}
+
     @staticmethod
     def evaluate_api_response(definition, response: ApiTestTask) -> dict[str, Any]:
         """Reevaluate original assertions; reported status/check booleans are not criteria."""
@@ -41,7 +102,6 @@ class CompatibilityResultAggregator:
         return {"adjudication_status": "not_assessed", "status": "not_run", "actual": None,
             "assertion_count": 0, "passed_count": 0, "failed_count": 0, "pass_rate": 0,
             "reason": "runner_matrix_not_assessed"}
-
     def build_dispatch_run(
         self,
         *,

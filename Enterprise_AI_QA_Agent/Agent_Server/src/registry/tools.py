@@ -117,6 +117,7 @@ COMPATIBILITY_RUNNER_OUTPUT_SCHEMA = {
     "runner_results": "array",
     "api_observations": "array",
     "browser_observations": "array",
+    "matrix_adjudication": "object",
 }
 
 

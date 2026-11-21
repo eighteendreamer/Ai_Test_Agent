@@ -76,9 +76,10 @@ async def read_dispatch_result(*, arguments, context, jobs, queue):
             raise ValueError("Original dispatch task definition differs")
         ordered.append(task.model_dump(mode="json"))
     terminal = all(row.status in {"completed", "failed", "cancelled"} for row in tasks)
-    domain = CompatibilityResultAggregator.unassessed_matrix()
     api_observations = await observe_api_requests(plan=plan, tasks=tasks, bound_results=bound_results, jobs=jobs)
     browser_observations = await observe_browser_tasks(plan=plan, tasks=tasks, bound_results=bound_results, jobs=jobs)
+    domain = CompatibilityResultAggregator.adjudicate_matrix(plan=plan, tasks=tasks,
+        api_observations=api_observations, browser_observations=browser_observations)
     return {
         "status": "partial", "ok": True, "action": "get_dispatch_result",
         "phase": "aggregating" if terminal else "running",
@@ -88,5 +89,11 @@ async def read_dispatch_result(*, arguments, context, jobs, queue):
         "runner_results": ordered,
         "api_observations": api_observations,
         "browser_observations": browser_observations,
-        "summary": "原Runner交付已终结，矩阵仍待独立断言与差异裁决。" if terminal else "原Runner交付尚未终结，未取得领域裁决。",
+        "matrix_adjudication": domain,
+        "summary": (
+            "原Runner交付已终结，矩阵独立断言与环境要求已裁决。"
+            if terminal and domain["adjudication_status"] == "assessed"
+            else "原Runner交付已终结，矩阵仍待独立断言与差异裁决。"
+            if terminal else "原Runner交付尚未终结，未取得领域裁决."
+        ),
     }

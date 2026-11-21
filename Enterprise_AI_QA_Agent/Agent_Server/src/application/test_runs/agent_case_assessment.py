@@ -544,6 +544,11 @@ class AgentCaseAssessmentService:
             if matrix is not None:
                 owned_jobs = [job for job in jobs.values() if job.tool_key == "compatibility-test-runner"
                     and job.metadata.get("case_action_binding", {}).get("item_key") == key]
+                adjudicated_jobs = [job for job in owned_jobs
+                    if isinstance(job.output_payload.get("matrix_adjudication"), dict)
+                    and job.output_payload.get("matrix_adjudication", {}).get("adjudication_status") == "assessed"]
+                if adjudicated_jobs:
+                    owned_jobs = adjudicated_jobs[-1:]
                 for job in owned_jobs or [None]:
                     server_check = verify_compatibility_case_job(context, step, matrix, job)
                     evaluated.append(server_check)
