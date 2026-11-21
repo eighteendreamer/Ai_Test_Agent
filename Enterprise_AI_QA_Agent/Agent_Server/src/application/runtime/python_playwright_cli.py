@@ -5,11 +5,12 @@ import hashlib
 import json
 import logging
 import os
+import platform
 import re
 import shutil
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
@@ -17,6 +18,7 @@ from urllib.parse import quote, urljoin, urlparse
 from src.core.config import Settings
 from src.runtime.resource_lease_manager import ResourceUnavailable
 from src.application.runtime.browser_commands import strip_browser_global_options
+from src.schemas.browser_environment import BrowserEnvironmentObservation
 
 LOGGER = logging.getLogger(__name__)
 _WINDOWS_SAFE_PATH_LENGTH = 240
@@ -71,6 +73,8 @@ class _BrowserSession:
     page: Any
     output_dir: Path
     persistent: bool = False
+    native_browser_type: Any = field(default=None, repr=False)
+    launch_channel: str | None = None
     profile_dir: Path | None = None
     driver_start: asyncio.Task | None = None
     admission: asyncio.Task | None = None
@@ -212,6 +216,11 @@ class PythonPlaywrightCliRuntime:
                     return self._success(command, "0.1.7-python\n")
                 if verb == "list":
                     return self._success(command, self._list_sessions(raw, session_name))
+                if verb == "environment":
+                    observed = await self._observe_environment(session_name)
+                    response = self._success(command, json.dumps(observed, ensure_ascii=False) + "\n")
+                    response["browser_environment"] = observed
+                    return response
                 session = await self._ensure_session(session_name, cwd, rest if verb == "open" else [])
                 if verb == "eval":
                     value = await self._evaluate(session, rest)
@@ -417,6 +426,40 @@ class PythonPlaywrightCliRuntime:
             "allocation_generation": session.allocation.generation if session.allocation else None,
         }
 
+    async def _observe_environment(self, session_name: str) -> dict[str, Any]:
+        # Counterparts: native session_info ownership and HttpResponseObservation.
+        # Playwright 1.62 BrowserType.name / Browser.version / Page.viewport_size
+        # are SDK properties; page JavaScript and requested browser labels are
+        # not substitutes. BrowserContext.browser is explicitly nullable.
+        session = self._sessions.get(session_name)
+        if session is None:
+            raise ValueError("environment requires an existing browser session")
+        await self._require_starting(session)
+        if session.context is None or session.page is None or session.page.is_closed():
+            raise ValueError("environment requires a live browser context and page")
+        browser = session.context.browser
+        if browser is not None and not browser.is_connected():
+            raise ValueError("environment requires a connected browser")
+        allocation = None
+        if session.allocation is not None:
+            from src.runtime.browser_resource_cleanup import HOST_ENV, NAMESPACE_ENV
+            allocation = {
+                "allocation_id": session.allocation.allocation_id, "generation": session.allocation.generation,
+                "lease_namespace": session.allocation.environment[NAMESPACE_ENV],
+                "host_id": session.allocation.environment[HOST_ENV],
+            }
+        observed = BrowserEnvironmentObservation(
+            observed_at=datetime.now(timezone.utc), session_name=session_name,
+            browser_type=session.native_browser_type.name, browser_version=browser.version if browser is not None else None,
+            launch_channel=session.launch_channel, os_system=platform.system(), os_release=platform.release(),
+            viewport=session.page.viewport_size, allocation=allocation,
+        )
+        LOGGER.info("browser_environment_observed", extra={
+            "resource_id": f"browser:{session_name}", "status": "observed", "reason_code": "native_sdk_environment",
+            "operation_id": session.allocation.allocation_id if session.allocation is not None else None,
+        })
+        return observed.model_dump(mode="json")
+
     def _session_output_dir(self, cwd: Path, scope_digest: str) -> Path:
         output_dir = cwd / ".playwright-cli" / scope_digest
         if (
@@ -504,6 +547,8 @@ class PythonPlaywrightCliRuntime:
         session.playwright = await session.driver_start
         await self._require_starting(session)
         browser_type = getattr(session.playwright, browser_type_name, session.playwright.chromium)
+        session.native_browser_type = browser_type
+        session.launch_channel = launch_options.get("channel")
         if session.persistent:
             if profile:
                 profile_root = self._scoped_file_path(
@@ -2296,6 +2341,7 @@ class PythonPlaywrightCliRuntime:
         return (
             "python-playwright-cli commands:\n"
             "  open [url], goto <url>, close, delete-data, list, close-all\n"
+            "  environment (native SDK facts of the existing session; never starts a browser)\n"
             "  snapshot [ref] [--filename=file] [--depth=N], screenshot [ref] [--filename=file]\n"
             "  semantic-snapshot [--filename=file] [--include-hidden], explore <url> [--max-pages=N]\n"
             "  click <ref>, dblclick <ref>, fill <ref> <text> [--submit], type <text>, press <key>\n"

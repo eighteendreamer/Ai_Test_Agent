@@ -635,7 +635,7 @@ class ToolRegistry:
                                 "description": "Use navigate/open first to establish the page for the persistent command session. Choose inspect/snapshot, screenshot, evaluate_js, run_actions, or command as needed. If a command session already exists for this run attempt, evaluate_js/eval reuses that page; otherwise it requires a target URL and opens an independent page.",
                             },
                             "target_url": {"type": "string", "description": "The target page URL."},
-                            "command": {"type": "string", "description": "For action=command, provide a single playwright-cli verb such as open/click/eval. Put operands in args; for eval use command=eval and pass the complete JavaScript expression as args[0], without shell quotes."},
+                            "command": {"type": "string", "description": "For action=command, provide a single playwright-cli verb such as open/click/eval. Put operands in args; for eval use command=eval and pass the complete JavaScript expression as args[0], without shell quotes. environment reads native SDK environment facts of the existing command session and never opens a browser."},
                             "args": {
                                 "type": "array",
                                 "description": "For action=command, pass an argument vector: include the verb when command is omitted, or pass operands when command is a single verb. For eval, args[0] must be the complete JavaScript expression; do not wrap it in shell quotes.",
@@ -663,7 +663,7 @@ class ToolRegistry:
                         "required": ["action"],
                     },
                     supports_streaming=True,
-                    output_schema={"artifacts": "array", "steps": "array", "stdout": "string",
+                    output_schema={"artifacts": "array", "steps": "array", "stdout": "string", "browser_environment": "Native SDK environment observation from command=environment only; not page JavaScript, execution permission, or a compatibility verdict.",
                         "stderr": "string", "result": "Only command=eval/evaluate_js. The typed evaluation value, including null; return an object directly to reference its fields. Other command verbs expose textual output under stdout and do not provide result."},
                     tags=["ui", "browser", "automation"],
                 ),

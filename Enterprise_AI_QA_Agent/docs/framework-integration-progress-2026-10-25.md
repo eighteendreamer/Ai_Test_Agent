@@ -26408,3 +26408,44 @@ git diff --check
 证据范围为同进程官方LangGraph／官方四SDK＋合成供应商、真实PG／MySQL／Redis／受限RustFS、原ASGI模式桥与真实loopback API。固定API在正式图中的读取／确定性比较及原审批代次已验；不是独立Runner／跨主机、客户端journal、异步等待强杀、浏览器／设备／OS环境证明或完整矩阵差异裁决。后续优先接实际环境来源和矩阵领域终态，不以新增更多未裁决保护代替正向出口；全v4其余阶段、自然短租约首因、供应商质量与E3/E4仍未完成。
 
 映射：v4 E／§12.1–§12.2→§657→新增12四协议真实PG API窗口／原唯一query审批结算helper与16旧窗／活文档质量门→fixture路径失败1→修正单窗1绿→当前源码171全绿、336原件／30清理与原Job hash／messages／ACK／编译diff→固定API正式消费已验；环境矩阵及全v4仍待→本节相关文件提交 `【test】验证兼容API的正式图消费`，ID见Git／交付，不push/PR。goal继续active；整体仍估 **4–8周有效开发与验收**，外部等待另计。
+
+## 658. v4 E／§12.2：原生浏览器环境事实采集端口（2026-11-21）
+
+§657实际提交 `31ad5155d`。继续实际环境来源，先读原PythonPlaywrightCliRuntime／MCPRuntimeService／BrowserResourceManager、进程scope及原工具投影；UI探索明确只产结构知识、不产生断言。原运行时已有browser/channel启动与租约，但输出的runtime_backend是当前配置字符串，页面navigator／userAgent也不能证明实际执行环境。本步补原生SDK事实供后续固定UI／矩阵消费，不重写浏览器Runner。
+
+依据→采用：原session_info及HTTP原生观察契约→新增BrowserEnvironmentObservation，保持观察与执行权分离；已安装官方Playwright 1.62.0的BrowserType.name／Browser.version／Page.viewport_size→采集原对象属性，BrowserContext.browser官方允许为空时保留version=null。实际根requirements.lock也固定playwright==1.62.0，未升级依赖。SDK属性源码另存私有`f658-sdk-source.json`。课程《Agent轨迹与协议鲁棒性》观察解释／参数与轨迹评测→测试页面伪造／配置漂移、原会话身份、真实资源及正常／恢复唯一投影，不能只看最终字符串。
+
+原CLI新增environment命令，经原browser-control action=command及MCP／ToolRuntime返回browser_environment；必须已有同作用域会话，缺会话／关闭后／另一attempt均不启动浏览器。沿原锁和租约校验，可能续原租约，保留原allocation ID／generation／namespace／逻辑host_id。字段为原SDK类型／版本／viewport、启动时channel参数和执行主机OS；channel不是产品签名。scope为native_browser_environment_observation_only、execution_authority为严格JSON false；不是页面JS、当前配置或输入同名字段回显。旧命令不新增字段，result继续属于eval值；CLI help／Registry及活文档同步，前端泛型output无需新增字段读者。
+
+TDD `f658-native-environment-red` **5 failed／1.64秒**：原命令派发会调用_ensure_session，缺少native字段及MCP／Registry投影；目标 `f658-native-environment-target` **20 passed／5.00秒**。新增DTO草稿的bool字段仍接受True，`f658-environment-authority-red` **1 failed／2 passed／1.39秒**，按原非权威观察惯例收敛为Literal[False]并拒绝True／0／1；未新增执行授权逻辑。一次从项目根误定位私有runner脚本，测试未启动，纠正cwd后运行，不计产品红灯或绿色。
+
+首真实 `f658-native-environment-live` **2 failed／8 passed／28.59秒**：普通及persistent浏览器环境字段均通过，失败在fixture把持久payload与附下载链接的模型投影直接相等比较。查原project_record_output／record_from_job唯一链，改为环境字段精确相等、持久output hash精确核对、原Job重建后的完整ToolExecutionRecord精确相等，保留全部字段和工件，不过滤链接取绿。`f658-native-environment-corrected` **10 passed／26.19秒**。
+
+```powershell
+# Agent_Server；已获准本机PG／Redis及自有headless浏览器，无外网目标或模型调用。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f658-native-environment-regression `
+  tests/test_browser_environment_observation.py tests/test_browser_environment_live.py `
+  tests/test_python_playwright_lifecycle.py tests/test_live_browser_lifecycle.py tests/test_live_browser_leases.py `
+  tests/test_browser_closed_scope_projection.py tests/test_driver_scope_error_observation.py `
+  tests/test_playwright_driver_scope.py tests/test_browser_query_history.py tests/test_browser_command_target_policy.py `
+  tests/test_browser_close_commands.py tests/test_browser_process_scope_lifecycle.py `
+  tests/test_framework_message_result_reconstruction.py tests/test_framework_approval_result_reconstruction.py `
+  tests/test_tool_registry_lazy_catalog.py
+# 196 passed／187.14秒，0failure/error/skip/deselect，无warning。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f658-native-environment-originals `
+  tests/test_browser_environment_observation.py tests/test_browser_environment_live.py
+# 补实际清理原件保存／原scope关闭断言后10 passed／26.12秒；生产四源码未变。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/schemas/browser_environment.py src/application/runtime/python_playwright_cli.py src/application/context/mcp_runtime_service.py src/registry/tools.py tests/test_browser_environment_observation.py tests/test_browser_environment_live.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# 编译、依赖、diff通过；ruff/mypy未安装未运行；未改前端，未跑前端全套／构建。
+```
+
+真实普通与persistent Chromium分别经原PG／Redis BrowserResourceManager启动；将页面userAgent／platform改成伪造值、会话启动后配置改成firefox，native字段仍为实际chromium／非空SDK版本及原主机OS；动态viewport1111×777准确。原allocation全行保持，另attempt及关闭后probe均不新增会话／容量。经真实MCP和生产ToolRuntime、InMemoryToolJobStore保存output及其hash，唯一原Job重建完整相等；不是PG ToolJob或正式Agent图消费者。关闭走原lease／Windows native scope／清理回执，不关闭其它应用。
+
+完整196组后，只给新live fixture补原PG清理行与allocation scope原件保存及closed／active_processes=0断言，再跑两新文件10项；没有用旧196代表新加断言。独立`.codex-logs/f658-readback.json`核所有红／绿原报告、两唯一normal/persistent原件SHA、原open→closed scope身份及allocation_sha256保持、closure.active_processes=0、实际cleanup_original.status=completed；记录四生产源码SHA／mtime均早于196命令，当前live测试早于原件组命令。原资源回归中有刻意未知效果样本，不能将整批绿色说成任意历史资源已清理。
+
+剩余：固定兼容UI输入、同一页面执行证据与原allocation／native事实的可信关联、完整环境匹配及矩阵差异／领域终态裁决、正式图和独立Runner／Worker故障验收。当前环境观察不授予passed或执行权，不能同API成功随意拼接为浏览器通过。尚未运行其它浏览器引擎／channel／跨主机，未调用真实供应商；自然短租约首因、全v4及E3/E4仍未完成。原v3草稿／私有证据保留，未改生产路由／依赖／既有服务。
+
+映射：v4 E／§12.2→§658→原Python浏览器environment／纯观察DTO／原MCP投影／Registry与help、新8单元＋2真实窗口／活文档质量门→红5→目标20、authority草稿红1/2→真实首批8绿/2投影fixture错→修正10绿→受影响196绿、原件加强后10绿／native scope和清理／编译依赖diff→原生环境材料采集已验；固定UI与矩阵裁决及完整v4仍待→本节相关文件提交 `【feat】采集原生浏览器环境事实`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部等待另计。

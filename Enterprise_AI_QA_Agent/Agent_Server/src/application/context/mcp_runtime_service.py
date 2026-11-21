@@ -493,6 +493,8 @@ class MCPRuntimeService:
             }
             if "result" in result:
                 output["result"] = result["result"]
+            if "browser_environment" in result:
+                output["browser_environment"] = result["browser_environment"]
             return output
         finally:
             if command_completed and args[0] in {"close", "delete-data", "close-all", "kill-all"}:

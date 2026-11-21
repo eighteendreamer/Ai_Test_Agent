@@ -189,3 +189,13 @@ unknown/conflict、旧服务查询 404/409 保留 review；网络／503／非法
 每行 scope 为 `compatibility_api_request_assertions_only`，带 task／case／environment 及可用的 execution／artifact／Job ID、实际断言结果和计数；`execution_authority=false`、`environment_verified=false`。passed／failed 仅表示这些 API 请求断言，顶层仍 `adjudication_status=not_assessed`；报告／公共 Verification／正式矩阵检查保持未裁决。现有摘要不能用子级 passed 替代矩阵终态。没有新增自动等待、重试、领取或运行许可；真实环境来源及完整差异裁决仍需接入。
 
 `test_compatibility_api_controlled_case.py` 已将固定 API 接到原四协议正式图：原模式桥使用真实 PG ToolJob，第三次实际官方 SDK 请求消费原查询输出，并引用其独立求值的 HTTP 状态与冻结期望作确定性比较。200 的该比较通过，矩阵要求仍未执行，正式结果 blocked；503（含原生结果伪造通过声明）比较失败，正式结果 failed。每窗口选定 launch×chrome 子集，实际目标请求恰一次，原生六 messages、三个模型调用、12 份模型对象和三条投递各重复 ACK 保持。此为同进程官方框架／合成供应商＋真实 PG／MySQL／Redis／受限 RustFS／loopback API，仍未验收独立 Runner、浏览器／设备环境、异步等待强杀或完整矩阵差异裁决。
+
+## 浏览器原生环境事实
+
+本项目 Python 浏览器运行时新增 `browser-control` 的原 command 端口：`{"action":"command","command":"environment"}`。它只读取**同一原作用域中已存在的会话**，没有会话时明确失败，不启动、导航、点击或执行页面 JavaScript。调用沿原会话锁及租约校验，可能续原租约；它不领取新 allocation，不提供新执行许可。原 CLI help 和 Registry 声明同步；外部第三方 playwright-cli 不因此获得该命令。
+
+返回 `browser_environment`，scope=`native_browser_environment_observation_only`、acquisition=`native_sdk`、execution_authority=false。字段为 SDK BrowserType.name、Browser.version、Page.viewport_size、服务端 platform.system/release，以及原 allocation 的 ID／generation／namespace／逻辑 host_id。`launch_channel` 记录成功启动时的 SDK channel 参数，不作为浏览器产品签名证明。SDK BrowserContext.browser 可为空，此时版本保持 null；viewport 也可为空，不能补造值。观测不是页面 navigator／userAgent、当前配置字符串或调用参数的回显。
+
+环境字段和原 stdout 经既有 MCP／ToolRuntime 输出及原 returned-output checkpoint 保存；无该字段的旧命令输出保持。`result` 仍专用于原 eval 值；下载链接继续由唯一 project_record_output 生成，读取原 Job 时复用同一投影。普通和 persistent Chromium 的真实 PG／Redis 租约测试核对页面／配置伪造不改变原生事实、原 allocation 保持、关闭后的原 native process scope 和清理回执。
+
+当前仅补齐环境事实采集端口，尚未与固定兼容 UI 用例、页面执行证据、完整环境匹配及矩阵差异裁决汇合；字段存在不能使 API、截图或模型声明获得矩阵通过权。新增命令需匹配部署的 Python 运行时读者；本地实现不授权升级旧制品或开启生产路由。
