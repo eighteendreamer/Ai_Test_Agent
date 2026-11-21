@@ -27097,3 +27097,42 @@ git diff --check
 映射：v4 E／§12.1、§17.2.3→§670→原query Harness既有formal_context端口、原delivery夹具事件键修复、四协议真实失败新回归专项/ignore/本记录→首轮1红（真实多任务outbox夹具误领）→原owner不变/最小夹具修复→首窗1绿、149原服务/消费者绿、四协议4项/8图全绿、独立原件/编译依赖diff→固定版本兼容失败新回归闭环已验；其它完整模式/E3/E4及未关闭首因继续保留→仅本节5个相关文件提交`【test】验证兼容失败新回归闭环`，实际ID见Git/后续交付，不push/PR。
 
 下一步继续完整环境矩阵与实际差异、Session展示/报告正式结果一致性、兼容领域独立Runner/Worker的未知效果/恢复/故障和所有v4公共/模式/发布出口。当前仅验证选定launch×chrome一cell的父子闭环，不称多engine/设备/跨主机矩阵或全系统完成。用户原v3和私有日志不暂存；goal保持active。全项目仍粗估**4–8周有效开发与验收**，外部供应商/环境/人工发布等待另计。
+
+
+## 671. v4 E／§12.2：真实 Chromium／Firefox 两环境两用例矩阵（2026-11-21）
+
+§670实际提交`83f73847c`。续接核对Git仅有原v3草稿与私有日志；没有覆盖历史实现或未关闭失败。本节先补完整多cell领域验收，正式图多cell／独立Runner/Worker仍是后续出口。原自然短租约失效与§669 Worker时间乱序首因继续保留，不能以本节绿色关闭。
+
+依据位置→问题→采用：原`CompatibilityRunnerDispatcher.build_dispatch_plan`每环境一任务、每任务保留全部用例，`browser_observations`按原call index与完整arguments复核，每cell经唯一`adjudicate_matrix`／报告器→过去真实验收仍主要为单cell→新增专项经原HTTP注册/poll/execute/report，使用原leased native workflow，之后新建PG Job/工件读者与磁盘Runner读者，验证Chromium/Firefox×launch/navigation四cell。原`browser_source`／`original_pg_jobs`／`native_task`复用；没有新增调度、恢复分支或修改生产判定。课程`Agent轨迹与协议鲁棒性.html`的工具序列/重复执行检查与`评测工程化与CICD.html`的环境/版本可追溯要求→检查4个不同native Job、准确call index与冻结定义、重复只读及终态不重领，不把Runner自报成功当原生事实。
+
+用户已明确允许从Playwright官方CDN下载当前已安装SDK固定Firefox。本机SDK1.62.0的原`browsers.json`指定Firefox153.0/revision1538；先执行原`playwright install firefox --dry-run`，再核已安装`lib/coreBundle.js:33319`的GC条件、install/uninstall分立调用链。正式命令只以子进程环境`PLAYWRIGHT_SKIP_BROWSER_GC=1`运行`python -m playwright install firefox --no-progress`；exit0，安装`firefox-1538`，缓存前后9个原目录全部保留，新增1个Firefox目录。安装原stdout/stderr、manifest及SHA、前后目录在私有`f671-firefox-install.log/.json`。不升级SDK/依赖，不执行uninstall/force/with-deps，不测试外部业务目标。既有PG5432/Redis6379/RustFS9000端口核实可用，启动前可用内存约0.832GiB，不关闭其它应用或调整原2秒资源租约。
+
+新专项`test_compatibility_browser_matrix.py`首次真实执行`f671-cross-engine-first` **3 passed／121.22秒、0failure/error/skip/deselect**，1条既有Starlette warning。场景分别为全矩阵12/12通过、仅Firefox页面按钮故障导致10/12及2项原断言失败、Firefox只报completed/passed/9000但未执行而两个cell继续not_run、全矩阵not_assessed。版本要求在派发前从固定SDK原manifest冻结，原生环境分别精确证实Chromium版本与1111×777、Firefox153.0与900×600。所有实际case的空格/0/false/null、完整定义及call index保留；4/4/2个native Job分别6份原工件，共10Job/60工件，PG新读者能完整读取，查询不改变原Job/Runner状态/请求数；每个scope.closed、active_processes0、cleanup completed及资源占用归零，终态再次poll无任务。这里只验证已有生产行为，没有观察到目标产品红灯，故不制造红测或无依据修改生产代码。
+
+原影响面六个完整文件回归正在运行；独立原件重算、最终结果、范围检查及提交随后追加。compileall、pip check、git diff --check已实际通过；ruff/mypy仍未安装，未运行；无前端生产改动，不以单元替身或本领域HTTP/PG验收声称官方四协议图、Session视觉、跨主机或设备矩阵已完成。原v3和私有日志不暂存；完整v4 goal继续active。
+
+最终补记：`f671-final-matrix-consumers` **1 failed、144 passed／138.16秒、0error/skip/deselect**。唯一失败`test_browser_scope_or_definition_drift_rejects_the_whole_read[observation-allocation]`在启动阶段出现`resource_lease_renew_lost`、`browser_owned_startup_failed`；尚未注入漂移或执行目标负例读取。原Runner state及观察工件保存mode call failed、`output={"error":"'task_result'"}`：同一测试的变换直接读`output["task_result"]`，将没有原生页面结果的启动失败覆盖成二次KeyError。影响面原失败不改称全绿。下一独立子步应先用受控资源等待复现夹具丢失原证据，再保留原失败载荷；这与未查明的自然失租首因分开。
+
+同一node仅一次原参数只读诊断`f671-lease-startup-diagnostic` **1 passed／12.05秒、0error/skip/deselect**，24次原续租全部成功，最大续租调用0.026625秒，原Windows contained spawn 0.016秒，事件循环采样最大间隔0.312秒，另线程64次Redis TIME未倒退、相邻Redis与本机单调差的最大绝对偏移0.079879秒，采样最低可用内存约0.826GiB。诊断未改变返回、TTL、超时或进程；当前没有复现自然失租，原失败批没有本次结构化时钟/TTL字段，不能确定内存、同步spawn、Redis或定时调度为首因。新采样、旧失败和JUnit都分别保留。
+
+```powershell
+# Agent_Server；既有真实PG/Redis、自有loopback浏览器，无新增模型调用。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f671-cross-engine-first `
+  tests/test_compatibility_browser_matrix.py
+# 3 passed，0skip。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f671-final-matrix-consumers `
+  tests/test_compatibility_browser_observations.py tests/test_compatibility_browser_environment.py `
+  tests/test_compatibility_browser_execution.py tests/test_compatibility_matrix_adjudication.py `
+  tests/test_compatibility_matrix_report.py tests/test_native_browser_task.py
+# 144 passed、1 failed，0skip；保留原2秒租约启动失败。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f671-lease-startup-diagnostic `
+  -o 'pythonpath=.codex-logs .' -p f671_lease_diagnostics `
+  'tests/test_compatibility_browser_observations.py::test_browser_scope_or_definition_drift_rejects_the_whole_read[observation-allocation]'
+# 1 passed，0skip；当前真实启动与原漂移拒绝通过，不关闭前次失败首因。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f671-readback.py
+# exit0：原计划/任务逐份重算矩阵和报告，10个native Job、60工件、清理原件及关键JUnit/失败工件、源码SHA。
+```
+
+映射：v4 E／§12.2→§671→唯一原HTTP/dispatch/lease/native Job/PG reader/cell投影与报告专项→3真实矩阵绿／144消费者绿＋1原启动红／一次结构化诊断绿及原件重算→本地双引擎两用例领域事实已验，历史失租／正式四协议多cell／Session及独立Runner/Worker和真实设备/跨主机仍待验→仅本节测试、ignore放行和记录提交`【test】验证真实跨引擎兼容矩阵`，实际ID见Git/交付，不push/PR。完整v4未完成，粗估仍为**4–8周有效开发与验收**，外部等待另计。
