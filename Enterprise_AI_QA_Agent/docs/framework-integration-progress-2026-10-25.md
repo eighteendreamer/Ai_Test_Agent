@@ -27787,3 +27787,34 @@ git diff --check
 映射：v4 A2-3／§10.1–10.2／H06、F／§14.1 → §690 → 仅原历史 application 夹具与六审批格式拒绝／真实仅结算重复消费断言 → 原独立强杀4绿／基线166绿2红 → 历史夹具扩展2红4绿 → 6目标绿／56消费者绿／170最终绿／独立读回／最终说明后10绿 → 历史23／24／26／29和当前30的精确格式兼容性及窄结算权限已验。仅三相关文件提交 `【test】区分审批结算历史与当前格式`，实际ID见Git/交付；原v3稿SHA仍为8a43e94160767a0de20740f2cb30782f06322cbc3467076dfcb120d4efdf1ad4，私有原件／脚本不暂存，无push／PR。
 
 剩余出口不变：当前旧能力上限反例不能替代双旧制品／全部模式兼容；本步四强杀不新增H03全部并发时序证明，已有各节限定结果保留。持续守护Worker竞争、其余C故障窗口、浏览器7身份、独立四协议／真实供应商／设备／跨主机、E4部署灰度回滚排空与其它完整A1/A2/A3/B/C/D/E/F按已有记录逐项继续。下一步先按已有验收身份选择可独立推进的生产/Runner边界，遇共享时钟相关自然失租不循环求绿。整体goal active，剩余仍粗估 **4–8周有效开发与验收**，稳定环境／真实供应商和发布等待另计；该估算不是已获得这些环境的承诺。
+
+
+## 691. v4 A2-3／C／E、§10.1–10.2／§12.2／H06：兼容查询 Worker 在正式结算提交前强杀（2026-11-22，实施中）
+
+§690 已提交 `ccac337cd`，不把格式兼容子步当整体完成。本步审阅生产兼容 main／Run/v2/Runner CLI Harness、原 `case_settle` 恢复与 Smoke 的 §642 强杀窗口。原兼容两正常、Runner/API强杀十窗未覆盖独立 v2 查询 Worker 已保存 Assessment、正式结果事务仍未提交的边界，不能用 Runner 交付 completed 代替正式结果已保存。
+
+参考位置→解决问题→本项目采用：`test_smoke_controlled_worker_cli` 的原 Assessment 后 `test_run.case_settled` SQL 闸门、`test_code_review_execution_cli` 的精确PID／自有库／blocker校验与退出核验、原 `wait_review_expiry` 和两次真实 CLI→验证业务结算事务回滚后的窄后继权限→在原兼容 Harness 新增独立 worker_boundary，重用这些原闸门与 CLI，只让既有回收准入产生 `case_settle`，不复制生产恢复分支／新造调度层。父loopback目标授权仍为明确服务端夹具，模型和API目标合成，数据库／对象／生产main与独立进程真实。
+
+变更范围：原生产兼容 CLI 测试仅抽出相同参数的 start_worker，并新增显式 settlement_rollback 路径；新增单窗测试及 test-only 只读原件／原producer身份读者，根ignore只放行这两个测试文件，另追加本记录。正常两HTTP结果和十旧故障窗口默认参数保持；没有生产路径、期限、租约、时间、依赖或schema迁移改动。期望出口：真实失败503及原Runner报告已存在，第三图请求／完整原生终态与Assessment已保存，正式Run仍running／零result；强杀精确 Worker／阻塞后端后原件保持，失租原任务保留 recovery_required，新后继只结算原failed Assessment；四任务终态重复投递／所有原件与模型对象保持。
+
+TDD `f691-worker-settlement-red` **1 failed／26.76秒、0error/skip/deselect**，一条既有Starlette warning，确定因原 Harness 不支持 worker_boundary，没有进入新生产窗口。接入后 `f691-original-worker-settlement` 正运行原单窗，尚未宣称绿色。原模型、native、checkpoint与ToolJob不替换，SQL trigger返回NEW原行；回收／后继及正式裁决全由原生产CLI和既有事务完成，不手工回填result／任务状态。当前6个实际源码SHA／mtime保存私有基线，后续最终影响面及独立读回／提交另补。
+
+
+首窗终态补记：`f691-original-worker-settlement` **1 passed／416.46秒、0failure/error/skip/deselect**，一条既有Starlette warning。独立读回原件：14个不同PID，原Worker在真实正式结算事务闸门被杀，精确阻塞后端退出；原checkpoint schema12／failed Assessment保持，原任务回收为 recovery_required，新case_settle由原CLI完成同failed正式结果，四任务终态重投不加调用。完整六条native消息与state／snapshot相等，12模型对象／1Runner日志字节及SHA沿原主Harness核验，目标只GET一次，模型三图＋一规划；原producer身份、ToolJob、snapshot、模型账本和四类checkpoint行未被恢复重写。独立stderr检索无ERROR/Traceback，受限四桶／IAM清理文件存在，最终读回仍将核字段。
+
+开始最终影响面：`f691-final-production-settlement` 运行新Worker强杀＋原HTTP200／503两正常窗，共三身份；`f691-final-settlement-consumers` 运行五个完整原结算／独立强杀／审批／兼容查询与显式交付消费者，各自使用UUID自有资源，20个实际相关源码SHA／mtime冻结。此前原API／Runner八个故障窗口本节尚未重跑，不沿用§689绿色当本节新执行结果；本步未修改其故障分支，新可选Worker参数默认关闭，原Worker启动参数抽取保持一致。最终结果、读回和提交随后追加；不将首窗绿色当完整三窗及全部v4完成。
+
+
+最终生产批次终态：`f691-final-production-settlement` **3 passed／1113.79秒、0failure/error/skip/deselect**，一条既有Starlette warning。新强杀窗14不同PID，原HTTP200／503各11不同PID；200因缺独立环境裁决仍正式blocked，503正式failed，新窗只结算原failed Assessment，不将Runner completed或模型自报passed改作领域通过。原完整六messages/native/state/snapshot、三图＋一规划、12模型对象／1日志对象以及终态重投不变断言都实际通过。
+
+`f691_readback.py --production-only` 实际exit0，核红1／首窗1／最终3的JUnit唯一身份与零skip，核4组原件（首窗＋最终3）、两份被杀Worker前的完整原件与最终保留相等、原producer／case_settle谱系／6消息与工具配对、SQLite空ACK、各自四桶/IAM/派生session收回、stderr无ERROR/Traceback、20冻结源码SHA/mtime保持。独立读回不向外发请求或获得恢复权，私有原件不提交。五完整消费者仍运行，尚不宣称其最终通过。
+
+
+消费者真实终态：`f691-final-settlement-consumers` **109 passed、16 skipped／1361.04秒、0failure/error/deselect**，一条既有Starlette warning。16skip全部为完整 `test_compatibility_query_controlled_case.py`：本次消费者命令漏设其原 `RUN_LIVE_PLAN_RUN_CREATION=1` 必跑门，wrapper只启用PG/MySQL/Redis/RustFS/CLI标志；这是本轮运行命令缺项，不冒称环境缺能力或125全绿。原JUnit和skip原因为历史保留，未改测试门、断言或替换真实链。随后显式启用该标志运行 `f691-enabled-query-consumers` 全部原16查询身份；尚待该批终态及与原skip身份逐项对应读回，其余109原passed不重复计入或用skip代替。
+
+
+补跑与最终读回：启用原 `RUN_LIVE_PLAN_RUN_CREATION=1` 后，`f691-enabled-query-consumers` **16 passed／825.91秒、0failure/error/skip/deselect**，一条既有Starlette warning；16个身份与前批 `f691-final-settlement-consumers` 的16个skip集合逐项相等。`f691_readback.py` 实际 exit0：保留前批 **109 passed、16 skipped** 的真实运行事实，同时核补跑 **16 passed**；最终不把两批机械相加为一次125全绿，报告为同一16身份的先skip后在正确环境通过。§691最终覆盖为首窗强杀1绿、三生产窗3绿、原结算／审批／Recovery消费者109绿+16补跑绿；原TDD红1及错误命令skip均保留，未删除历史失败。
+
+`f691-readback.json` 核五份JUnit唯一身份、16 skip→16 pass对应、20源码SHA／mtime、四生产原件、原producer与case_settle谱系、模型／native材料、Runner SQLite空ACK、四桶/IAM/session清理及stderr无ERROR/Traceback。compileall、pip check、git diff --check通过；ruff／mypy未安装未运行。§691变更只涉及兼容测试Harness、两个测试读者、`.gitignore`放行和实施记录；无生产源码／schema／依赖／时钟／TTL修改。
+
+映射：v4 A2-3／C／E、H06、§10.1–10.2／§12.2 → §691 → 兼容查询 Worker 在正式结算事务前强杀 → 1红（缺worker_boundary）→首窗1绿→3生产绿／109原消费者绿＋16正确环境补跑绿／独立读回 → 原Assessment仅结算、原终态和副作用不重跑已验。仅四相关源码与记录提交 `【test】验证兼容Worker结算强杀恢复`；实际ID见Git／交付，未提交私有`.codex-logs/`、v3稿、外部请求或生产开关。完整H03并发审批、剩余C故障组合、浏览器7身份、独立四协议／真实供应商／设备／跨主机、E4部署与其它A1/A2/A3/B/C/D/E/F仍开放，整体goal保持active。

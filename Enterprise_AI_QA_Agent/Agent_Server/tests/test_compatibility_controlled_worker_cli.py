@@ -52,10 +52,12 @@ TRANSPORT = "openai_chat_completions"
 
 @pytest.mark.parametrize("response_status", [200, 503])
 async def test_production_compatibility_uses_original_workers_runner_and_read_only_query(
-        tmp_path, current_source_release, target, response_status, *, runner_boundary=None):
+        tmp_path, current_source_release, target, response_status, *, runner_boundary=None, worker_boundary=None):
     assert runner_boundary in {None, "mode_result", "artifact_upload", "report",
         "execution_running", "review_delivery", "running_query",
         "server_mode_result", "server_execution_running"}
+    assert worker_boundary in {None, "settlement_rollback"}
+    assert worker_boundary is None or (runner_boundary is None and response_status == 503)
     query_during_running = runner_boundary == "running_query"
     target_url, target_requests, target_status = target
     target_status[0] = response_status
@@ -114,11 +116,14 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
             await queue.connect()
             session_events = None
             pids = [os.getpid(), api.pid]
-            async def worker(name, *, formal=True):
+            def start_worker(name, *, formal=True):
                 extra = ("--release-store", str(release_store), "--release-reference", str(reference)) if formal else ()
-                process = processes.start(name, "-m",
+                return processes.start(name, "-m",
                     "src.cli.run_agent_v2_worker" if formal else "src.cli.run_redis_worker",
                     "--once", "--worker-id", name, *extra)
+
+            async def worker(name, *, formal=True):
+                process = start_worker(name, formal=formal)
                 assert await processes.wait(process, timeout=240) == 0
                 pids.append(process.pid)
             async def drained(selected):
@@ -372,9 +377,24 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                     assert recorded_log["result"]["mode_call_results"] == runner_tasks[0]["result"]["mode_call_results"]
                     runner_objects[artifact["uri"]] = original_log
                     before_query = catalog.read_bytes()
+                    worker_recovery = None
                     if not query_during_running:
                         assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
-                        await worker("compat-v2-query")
+                        if worker_boundary == "settlement_rollback":
+                            from tests.compatibility_worker_settlement_cli import kill_query_before_settlement
+
+                            def observations():
+                                return {"model_requests": len(sends), "graph_requests": len(graph_requests),
+                                    "target_requests": list(target_requests),
+                                    "catalog_sha256": hashlib.sha256(catalog.read_bytes()).hexdigest(),
+                                    "runner_journal": read_journal(journal)}
+
+                            worker_recovery = await kill_query_before_settlement(
+                                settings=settings, processes=processes, binding=binding, run_item_id=selected["id"],
+                                run_id=run_id, start_worker=start_worker, worker=worker, queue=queue, get=get,
+                                observations=observations, tmp_path=tmp_path, pids=pids)
+                        else:
+                            await worker("compat-v2-query")
                     completed = await get("/runs/" + run_id)
                     result, = completed["results"]
                     assert completed["run"]["status"] == "completed"
@@ -404,8 +424,11 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                             return material
                     material = originals()
                     tasks = sorted(material[settings.database.postgres_agent_task_table], key=lambda row: row["sequence"])
-                    assert [task["operation"] for task in tasks] == ["case_execute", "case_approval", "case_approval"]
-                    assert all(task["status"] == "completed" and task["attempt_no"] == 1 for task in tasks)
+                    assert [task["operation"] for task in tasks] == [
+                        "case_execute", "case_approval", "case_approval", *(["case_settle"] if worker_recovery else [])]
+                    lost_task_id = worker_recovery["origin_task_id"] if worker_recovery else None
+                    assert all(task["status"] == ("recovery_required" if task["id"] == lost_task_id else "completed")
+                        and task["attempt_no"] == 1 for task in tasks)
                     attempt, = material[settings.database.postgres_test_run_attempt_table]
                     checkpoint = attempt["record"]["checkpoint_payload"]
                     asset = checkpoint["runtime_result_asset"]
@@ -421,6 +444,15 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                     assert matrix["adjudication_status"] == "not_assessed"
                     assert asset["verification_results"][1]["metadata"]["matrix_adjudication"] == matrix
                     assert checkpoint["assessment"]["completion"]["status"] == result["status"]
+                    if worker_recovery:
+                        from tests.compatibility_worker_settlement_cli import terminal_material, producer_identity
+
+                        receipt = tasks[-1]["result_payload"]["case_recovery_settlement_receipt"]
+                        assert receipt["scope"] == "controlled_case_recovery_settlement_only"
+                        assert receipt["origin_task_id"] == lost_task_id and receipt["result_id"] == result["id"]
+                        assert receipt["assessment_sha256"] == checkpoint["assessment"]["asset_sha256"]
+                        assert terminal_material(settings, selected["id"]) == worker_recovery["originals"]
+                        assert producer_identity(settings, binding, lost_task_id) == worker_recovery["producer_identity"]
                     source_task, = [task for task in tasks if task["id"] == asset["task_id"]]
                     with postgres_connect(settings) as connection, connection.cursor() as cursor:
                         source = original_checkpoint_source(cursor, settings, binding, source_task, asset["owner_epoch"])
@@ -478,6 +510,7 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                         "model_objects": {uri: hashlib.sha256(raw).hexdigest() for uri, raw in retained.items()},
                         "runner_objects": {uri: hashlib.sha256(raw).hexdigest() for uri, raw in runner_objects.items()},
                         "runner_recovery": recovery,
+                        "worker_recovery": worker_recovery,
                     }, indent=2), encoding="utf-8")
             finally:
                 await processes.close()
