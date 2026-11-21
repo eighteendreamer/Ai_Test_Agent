@@ -26635,3 +26635,12 @@ Requirement execution 的 `_tools` 现在仅接受 `native_browser_matrix_adjudi
 实际回归：`f662-browser-adjudication-target2` **56 passed／111.01秒／0skip**（browser/API readers，成功 browser 顶层 assessed、失败 assessed/failed、缺材料 not_assessed）；`f662-assessment-matrix-target` **17 passed／7.91秒、4 deselected**；兼容性全链 `f662-compatibility-regression` **510 passed／141.32秒、6 deselected、0skip**，1既有Starlette warning。目标 browser／PG／Redis 与原清理、API四协议和旧未裁决投影保持。
 
 边界：本步证明固定 browser cell 可以产生只读 query 级 domain adjudication，并可进入正式 case check；仍未证明完整环境矩阵（未执行／缺 Provider 的 cells）、独立 UI AgentCase 图、完整 Runner report/公共 Verification 投影、跨进程 Worker 故障、设备／品牌真实性、自然短租约首因或全部 v4。当前 query 的 browser success 仍需真实评审／claimed RunItem 正式图窗口及全选定矩阵覆盖后才能形成项目级完成结论。
+
+
+## 663. v4 E／§12.2、§13.3：正式评审／claimed RunItem 的 browser 计划冻结入口（2026-11-21）
+
+§662 已提交 `4ca7cdd7a`。本次只验证正式评审版本／claimed RunItem 的 browser 输入漂移门，不执行浏览器 UI 图。运行 `$env:RUN_LIVE_PLAN_RUN_CREATION='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_BROWSER_TESTS='1'; E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f663-formal-browser-freeze tests/test_compatibility_browser_execution.py::test_reviewed_browser_inputs_remain_frozen_before_enqueue`，实际 **6 passed／14.45秒、0skip、1既有Starlette warning**。
+
+覆盖同一 claimed RunItem 的原 URL、动作 selector、断言 expected、环境 browser 与 viewport 漂移；每个漂移均 `fixed_compatibility_plan_mismatch`、零 Runner 入队，原评审版本、running 条目和计划快照保持。该门使用真实 PG／RustFS／Redis 评审 fixture，但不表示模式桥已启动浏览器、不表示真实页面效果或正式矩阵裁决；正式 UI 图需要下一步独立接线与真实执行证据。
+
+映射：v4 E／§12.2、§13.3→§663→原 `validate_fixed_compatibility_plan`、claimed RunItem fixture、固定 browser contract／质量门→6漂移6绿→正式 browser 输入冻结门已验；正式图、环境事实、矩阵领域裁决和独立 Worker 仍待→本节提交 `【test】验证正式浏览器计划冻结`，不push/PR。goal保持active。
