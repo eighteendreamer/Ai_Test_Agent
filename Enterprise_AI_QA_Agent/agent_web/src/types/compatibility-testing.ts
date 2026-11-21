@@ -261,6 +261,10 @@ export interface CompatibilityBrowserObservation extends Omit<CompatibilityApiOb
 }
 
 export interface CompatibilityMatrixAdjudication {
+  protocol?: "compatibility-matrix-adjudication-v1";
+  plan_sha256?: string;
+  selected_case_ids?: string[];
+  selected_environment_ids?: string[];
   adjudication_status: "assessed" | "not_assessed";
   status: "passed" | "failed" | "not_run";
   actual?: unknown;
@@ -269,7 +273,14 @@ export interface CompatibilityMatrixAdjudication {
   failed_count: number;
   pass_rate: number;
   reason: string;
-  cells?: Record<string, unknown>[];
+  cells?: {
+    task_id: string | null;
+    environment_id: string;
+    case_id: string;
+    status: "passed" | "failed" | "not_run";
+    environment_verified: boolean;
+    components: Partial<Record<"api" | "browser", Record<string, unknown>>>;
+  }[];
 }
 
 export interface CompatibilityRunnerRecord {

@@ -15,7 +15,11 @@ from src.application.runtime.case_action_binding import bind_case_action, valida
 from src.application.prompting.untrusted_content import wrap_untrusted_content
 from src.application.testing.verification_service import VerificationService
 from src.application.performance.ai_stream_case_verification import frozen_ai_sla, verify_ai_stream_case_job
-from src.application.compatibility.case_verification import frozen_compatibility_plan, verify_compatibility_case_job
+from src.application.compatibility.case_verification import (
+    frozen_compatibility_plan, verify_compatibility_case_job, compatibility_case_sources,
+)
+from src.application.compatibility.matrix_adjudication import matrix_selection
+from src.application.runtime.case_operation import _verification_source
 from src.application.test_runs.agent_case_contract import receipt_prompt_version, case_result_contract
 from src.application.test_runs.scene_expected_value import scene_expected_value
 from src.schemas.scene_receipt import case_receipt_type
@@ -544,19 +548,21 @@ class AgentCaseAssessmentService:
             if matrix is not None:
                 owned_jobs = [job for job in jobs.values() if job.tool_key == "compatibility-test-runner"
                     and job.metadata.get("case_action_binding", {}).get("item_key") == key]
-                adjudicated_jobs = [job for job in owned_jobs
-                    if isinstance(job.output_payload.get("matrix_adjudication"), dict)
-                    and job.output_payload.get("matrix_adjudication", {}).get("adjudication_status") == "assessed"]
-                if adjudicated_jobs:
-                    owned_jobs = adjudicated_jobs[-1:]
-                for job in owned_jobs or [None]:
-                    server_check = verify_compatibility_case_job(context, step, matrix, job)
+                source = _verification_source(step)
+                selection = matrix_selection(matrix, selected_case_ids=source.get("selected_case_ids"),
+                    selected_environment_ids=source.get("selected_environment_ids"))
+                sources = compatibility_case_sources(matrix, owned_jobs, selection=selection)
+                for job, origin_job in sources or [(None, None)]:
+                    server_check = verify_compatibility_case_job(context, step, matrix, job, origin_job=origin_job)
                     evaluated.append(server_check)
+                    if origin_job is not None:
+                        used[origin_job.id] = origin_job
                     if job is not None:
                         used[job.id] = job
                         evidence.append(VerificationEvidence(source_type="tool_job", source_id=job.id,
                             label=server_check["name"], metadata={"call_id": job.call_id, "plan_item_key": key,
-                                "output_path_tokens": [], "plan_sha256": server_check["plan_sha256"]}))
+                                "output_path_tokens": server_check["observations"][0]["output_path_tokens"],
+                                "plan_sha256": server_check["plan_sha256"]}))
             item_coverage = coverage["cleanups"].get(key) if coverage else None
             if item_coverage is not None:
                 evaluated.append({"name": "固定原对象清理覆盖", "method": "server_coverage",

@@ -79,7 +79,9 @@ async def read_dispatch_result(*, arguments, context, jobs, queue):
     api_observations = await observe_api_requests(plan=plan, tasks=tasks, bound_results=bound_results, jobs=jobs)
     browser_observations = await observe_browser_tasks(plan=plan, tasks=tasks, bound_results=bound_results, jobs=jobs)
     domain = CompatibilityResultAggregator.adjudicate_matrix(plan=plan, tasks=tasks,
-        api_observations=api_observations, browser_observations=browser_observations)
+        api_observations=api_observations, browser_observations=browser_observations,
+        selected_case_ids=compatibility_selection_ids(native["selected_case_ids"]) if native.get("selected_case_ids") is not None else None,
+        selected_environment_ids=compatibility_selection_ids(native["selected_environment_ids"]) if native.get("selected_environment_ids") is not None else None)
     return {
         "status": "partial", "ok": True, "action": "get_dispatch_result",
         "phase": "aggregating" if terminal else "running",

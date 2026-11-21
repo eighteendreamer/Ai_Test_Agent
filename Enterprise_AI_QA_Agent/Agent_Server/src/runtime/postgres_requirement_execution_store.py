@@ -8,6 +8,11 @@ from src.application.documents.impact_sources import impact_record_hash
 from src.application.documents.requirement_execution_checks import body_checks, fixed_result
 from src.application.performance.ai_stream_load import AIStreamLoadPlan
 from src.application.performance.ai_stream_case_verification import verify_ai_stream_case_projection
+from src.application.compatibility.case_verification import (
+    validate_compatibility_case_check, verify_compatibility_case_projection,
+)
+from src.application.compatibility.matrix_adjudication import matrix_selection
+from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan
 from src.application.test_cases.version_content import version_content_hash
 from src.application.test_runs.agent_case_assessment import literal_value
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -201,15 +206,24 @@ class PostgresRequirementExecutionStore:
                     "output_sha256": requirement_hash(job.output_payload)})
                 return sources
             if check.get("method") == "server_compatibility":
-                observed_matrix = literal_value(job.output_payload, ref["output_path_tokens"])
-                if (job.tool_key != "compatibility-test-runner"
-                    or job.status.value not in {"completed", "partial"}
-                    or requirement_hash(observed_matrix) != requirement_hash(check["actual"])
-                    or observed_matrix.get("adjudication_status") != "assessed"
-                    or observed_matrix.get("status") != check["status"]
-                    or job.output_payload.get("scope") != "compatibility_dispatch_observation_only"
-                    or job.output_payload.get("execution_authority") is not False):
+                validate_compatibility_case_check(check)
+                source = fixed.business_content()
+                plan = CompatibilityPlan.model_validate(source.get("compatibility_plan"))
+                selection = matrix_selection(plan, selected_case_ids=source.get("selected_case_ids"),
+                    selected_environment_ids=source.get("selected_environment_ids"))
+                origin_id = check["origin_tool_job_id"]
+                if origin_id not in ids.values():
+                    raise ValueError("原兼容矩阵裁决缺少同一结果的派发证据")
+                cur.execute(f"SELECT * FROM {self._jobs} WHERE id=%s FOR SHARE", (origin_id,))
+                origin_row = cur.fetchone()
+                if origin_row is None:
+                    raise KeyError("原兼容矩阵派发工具不存在")
+                origin = _job_from_row(origin_row)
+                original = verify_compatibility_case_projection(plan, job, origin_job=origin, selection=selection)
+                if requirement_hash(original) != requirement_hash(check):
                     raise ValueError("原兼容矩阵裁决与实际查询工具输出不同")
+                sources.append({"job_id": origin.id, "call_id": origin.call_id, "status": origin.status.value,
+                    "output_sha256": requirement_hash(origin.output_payload)})
                 sources.append({"job_id": job.id, "call_id": job.call_id, "status": job.status.value,
                     "output_sha256": requirement_hash(job.output_payload)})
                 return sources

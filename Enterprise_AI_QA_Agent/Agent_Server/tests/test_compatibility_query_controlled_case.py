@@ -231,11 +231,17 @@ async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_
                         assert result.status == ("failed" if failed_api else "blocked") and result.attempt_id == s.attempt.id
                         [verification] = final.assessment_asset.verification_results
                         assert verification.status.value == ("failed" if failed_api else "partial")
-                        assert verification.assertion_count == (3 if api_response_status is not None else 2)
+                        # One verified query refresh represents its original
+                        # dispatch criterion; denied/drift queries remain separate.
+                        domain_count = 1 if scenario in {"pending", "reported"} else 2
+                        assert verification.assertion_count == domain_count + (1 if api_response_status is not None else 0)
                         assert verification.passed_count == (1 if api_response_status == 200 else 0)
                         assert verification.failed_count == (1 if failed_api else 0)
                         domain_checks = [check for check in verification.metadata["checks"] if check["method"] == "server_compatibility"]
-                        assert len(domain_checks) == 2 and all(check["status"] == "not_run" for check in domain_checks)
+                        assert len(domain_checks) == domain_count and all(check["status"] == "not_run" for check in domain_checks)
+                        if domain_count == 1:
+                            assert domain_checks[0]["tool_job_id"] == read_job.id
+                            assert {row.job_id for row in final.assessment_asset.tool_records} == {origin.id, read_job.id}
                         if api_response_status is not None:
                             [check] = [check for check in verification.metadata["checks"] if check["method"] == "deterministic"]
                             assert check["expected"] == 200 and check["actual"] == api_response_status

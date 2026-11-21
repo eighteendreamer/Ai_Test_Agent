@@ -26644,3 +26644,91 @@ Requirement execution 的 `_tools` 现在仅接受 `native_browser_matrix_adjudi
 覆盖同一 claimed RunItem 的原 URL、动作 selector、断言 expected、环境 browser 与 viewport 漂移；每个漂移均 `fixed_compatibility_plan_mismatch`、零 Runner 入队，原评审版本、running 条目和计划快照保持。该门使用真实 PG／RustFS／Redis 评审 fixture，但不表示模式桥已启动浏览器、不表示真实页面效果或正式矩阵裁决；正式 UI 图需要下一步独立接线与真实执行证据。
 
 映射：v4 E／§12.2、§13.3→§663→原 `validate_fixed_compatibility_plan`、claimed RunItem fixture、固定 browser contract／质量门→6漂移6绿→正式 browser 输入冻结门已验；正式图、环境事实、矩阵领域裁决和独立 Worker 仍待→本节提交 `【test】验证正式浏览器计划冻结`，不push/PR。goal保持active。
+
+
+## 664. v4 E／§12.2、§13.3：按冻结选择重建完整矩阵及原查询消费来源（2026-11-21）
+
+§663 实际提交 `9eec1c566`。本轮先核 v4、§52–54／§645 及当前 Git；原 v3 草稿与私有日志保留，未升级依赖、启动生产路由或新增付费调用。§645 已把严格 messages 顺序根因与自然短租约失效分开：前者 §54 已修且当前基线复验，后者仍未充分归因，不能写成整体 P0 完成。本步是 E 的矩阵裁决与正式消费契约修复，不代替全系统验收。
+
+**纠正 §662 的完成范围，不改其历史结果。** 审阅发现其 6 个初始用例只覆盖返回 task 定义的 cells，漏掉计划里未派发／缺 Provider 的已选环境、被漏 case 和同 cell 的第二种 typed 任务；只信行计数与 passed 声明，正式 check 的 assessed 分支未完整核预期路径、顶层 hash、call_id 和 cell 内容。Assessment 又按原始 blob 的 assessed 标志选最后一个 Job，会掩盖另一份未裁决派发；需求读者仅比较同一 blob。§662 的历史 510 绿没有证明这些出口，本轮不沿用它代表当前完整契约通过。
+
+依据→问题→采用：原 `fixed_plan._selected_ids`／冻结评审版本→Runner 可跳过不可用环境，但跳过不能删掉要求→矩阵按完整计划与明确冻结 selection 的笛卡尔积生成；原 browser 独立读者与 `evaluate_browser_task_checks`／`evaluate_browser_environment`→摘要不能自称通过→同一 `matrix_adjudication` 投影重算每个 typed component 的断言和环境，只接受完整原生材料。原 `CaseActionBinding`／`ToolOutputObservation`／dispatch_result 的来源规则、SLA 的共享正式投影→正式查询与需求证据必须同源→复用原绑定、原返回 checkpoint、原派发 task／dispatch 身份，Assessment 与需求读者调用同一投影；未增加调度器、恢复分支或执行许可。课程《Agent轨迹与协议鲁棒性》《评测工程化与CICD》的完整轨迹／固定标准／历史失败保留要求用于新反例与原件读回。
+
+新内部 `compatibility-matrix-adjudication-v1` 保存原 plan SHA、明确 selection、完整 cells 与各 typed components。每个已选 cell 必须具备其全部 API／browser 要求；缺 case、不可用已选环境、未验证环境或缺 API 仍 not_assessed；API 原读者明确没有环境证明，不从浏览器成功推导 API 环境通过。browser 的严格 int 计数、完整 checks、typed actual、显式原生采集标记／allocation 和环境求值均重新核对，重复／额外／错归属观察明确拒绝；缺口不被当作已裁决失败或通过。合法冻结子集仍可裁决；旧 pending 格式继续按原规则读取，旧缺 protocol 的 assessed blob 不静默升级成新事实。
+
+正式 check 关联实际 query input/output、原 dispatch input/output、相同根绑定与固定 selection，再用原派发 tasks 重建矩阵。按已核验 query→dispatch 关系，仅查询刷新替代它自己的同一条领域要求；所有根派发仍逐项覆盖，不按任意 passed blob 删除其它派发。原派发和查询两份 Job 均保留在结果证据中。需求读者从正式版本重取 plan／selection，并在原 PG share lock 下读取相同结果引用的原 dispatch 与 query，复用唯一投影后逐摘要比较，不只比较 query 自报矩阵。前端类型同步原格式、selection 和完整 cells；Registry 原 output schema 已声明 matrix object，未改变公开调用签名。
+
+TDD 与中间失败（完整 stdout／stderr、JUnit 和命令在 `.codex-logs`，不提交私有原件）：
+
+- `f664-matrix-contract-red` **12 failed、7 passed／10.66秒**：冻结覆盖、混合 typed 要求、计数／checks 与正式 check 漂移的真实契约反例。初版统一矩阵后 `f664-matrix-contract-target` **4 failed、15 passed／14.77秒**，剩正式 check 漂移。
+- 用原 ToolRuntime 写入的 query／dispatch Job 替换 §662 的 SimpleNamespace 正例（仅页面 rows 在该组明确为单元替身），`f664-query-source-red` **14 failed、15 passed／14.58秒**：10 个 query 来源／checkpoint／身份反例及4个 stored check 漂移均误接纳。
+- `f664-query-source-target` **33 failed、33 passed／15.52秒** 是夹具错误：原 helper 先写终态，新增 observe_output 因原存储终态规则正确拒绝；`target2` **39 failed、33 passed／10.90秒** 是 prepare-only 夹具仍构造 queued ToolExecutionRecord，非产品缺陷。改为明确 prepare-only、原 running→observe→partial 后 `f664-source-fixture-and-assessment-red` **6 failed、66 passed／12.21秒**：三入口未传原 dispatch；另三例错误复制了旧 output checkpoint。后者改为新 Job 不复制旧回执，前者同步原来源选择。
+- 新缺 actual／采集标记／环境伪造反例得到 `f664-matrix-consumer-target` **2 failed、80 passed／16.56秒**：缺 actual 抛 KeyError、缺 acquisition 被 DTO 默认值补全。改为显式核原件并保留有上下文的 ValueError；`f664-native-matrix-target` **117 passed／125.75秒、0skip**。含真实同 loop ASGI／leased Chromium／PG allocation／Redis、原 page 与 cleanup；原生 ToolJob 仅专项 PG 窗口使用真实 PG，其余为原 InMemory store，不冒充正式图。
+- `f664-pg-consumer-and-native-red` **2 failed／35.07秒**：PG 窗口比较时漏了原 ToolRuntime 的 artifacts／metrics／trace 包装；官方图夹具在 §661 安全门下没有 server scope。按原 Session→InputOrchestratorService 配置固定已授权 loopback fixture scope（不从模型 URL 授权），不改生产安全策略；包装比较完整保留。随后 `f664-pg-consumer-and-native-target` **1 passed、1 failed／78.81秒**：真实 PG browser→query→Assessment→需求 `_tools` share-lock读者通过；官方图剩旧测试重复计算同一派发和query两条要求的计数断言，现改为一条原要求＋两份完整 Job 证据，独立派发仍另计。后续最终回归记录如下。
+
+本轮最初未提交的直接 browser 图草稿亦已归属审阅：原 `native_terminal=None` 窗口实际只有等待审批、零页面请求／零业务 Job，不能证明资源 scope 是生产根因。早先“资源 scope 缺失”的生产归因撤回。原 `ControlledCaseSubmission` 已从父 Session 继承 scope 并调用原 orchestrator，`ControlledCaseRuntime.prepare_input` 的请求本来要求先经该服务器路径。仅回退本轮自己添加的 context.resource_scope／manifest browser-control／诊断等5个生产文件至原 HEAD；6份草稿、完整 diff、SHA 和归属保存在 `f664-direct-graph-draft-review`，未丢弃用户文件。原 `f664-formal-browser-red*／debug*／target*` 的 fixture imports／装配／新增字段hash不一致／等待审批结果全部保留；`f663-resource-scope-contract` 的105绿发生在已撤回草稿时，不代表最终源码。一次 yield 前失败可能遗留未能精确归属的空 PG 工具表，未批量删除共享表。
+
+补齐 §661 可复现性：其固定目标专项引用的 `native_browser_navigation_input.json` 当时被 ignore，未进入原提交。本轮已审阅为真实本地固定任务、无凭据内容，精确放行并入库，避免 clean checkout 缺样本。原 v3 草稿与 `.codex-logs` 仍不提交。
+
+最终验证（完整参数列表亦保存在对应 `-command.json`，未用中间绿色代表最终源码）：
+
+```powershell
+# Agent_Server；本机既有四存储、自有 loopback 与 headless Chromium，串行执行。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f664-final-consumer-regression `
+  tests/test_compatibility_matrix_adjudication.py tests/test_compatibility_browser_observations.py `
+  tests/test_compatibility_browser_environment.py tests/test_compatibility_api_observations.py `
+  tests/test_compatibility_api_execution.py tests/test_compatibility_dispatch_result.py `
+  tests/test_compatibility_case_assessment.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py `
+  tests/test_compatibility_runner_late_reports.py tests/test_compatibility_runner_service.py `
+  tests/test_compatibility_browser_execution.py tests/test_agent_case_assessment.py `
+  tests/test_fixed_task_target_policy.py tests/test_requirement_execution.py
+# 624 passed、10 skipped／190.19秒，0failure/error/deselect，1条既有Starlette warning。
+# 9 skip 是未开启专用文档影响环境门，下一条单独补跑；
+# 1 skip 是真实默认模型调用门，本轮未执行，不把它计为通过。
+
+# $targets 为四协议pending、OpenAI chat的query_denied和drift，
+# 及四协议http200：query_controlled_case／api_controlled_case 共10个精确node id。
+# 实际十项完整node id见 f664-final-native-query-contract-command.json。
+$protocols=@('openai_chat_completions','openai_responses','anthropic_messages','google_gemini_generate_content')
+$targets=@($protocols | ForEach-Object {
+  "tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[pending-$_]"
+})
+$targets+='tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[query_denied-openai_chat_completions]'
+$targets+='tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[drift-openai_chat_completions]'
+$targets+=@($protocols | ForEach-Object {
+  "tests/test_compatibility_api_controlled_case.py::test_native_fixed_api_query_consumes_real_pg_evidence_and_frozen_assertions[http200-$_]"
+})
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f664-final-native-query-contract @targets
+# 10 passed／826.35秒，0failure/error/skip/deselect，1条既有Starlette warning。
+
+$env:RUN_LIVE_DOCUMENT_IMPACT_TASKS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f664-final-requirement-live `
+  tests/test_requirement_execution.py
+# 11 passed／122.01秒，0failure/error/skip/deselect。包含上述9个skip及2个重复静态用例。
+# 此组使用隔离测试模型表和本地合成供应商，未访问外部默认模型。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f664-readback.py
+# exit0：28份历史/本轮JUnit、6份真实浏览器原件、10份官方图原件及6生产源码SHA/mtime。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/compatibility `
+  src/application/test_runs/agent_case_assessment.py src/runtime/postgres_requirement_execution_store.py `
+  tests/test_compatibility_matrix_adjudication.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_browser_observations.py `
+  tests/test_compatibility_controlled_case.py tests/test_compatibility_query_controlled_case.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# 均通过；ruff/mypy未安装，未运行。
+# agent_web；完整输出 f664-frontend-typecheck.log：
+npm.cmd run typecheck
+# vue-tsc通过；未跑前端全套/build。
+git diff --check
+# 通过。
+```
+
+独立读回确认：6份真实浏览器原件的原 allocation.scope.closed、active_processes=0、cleanup completed；两个新增覆盖窗口分别为完整已选矩阵2cells/not_assessed和明确冻结子集1cell/assessed。PG 窗口保存真实 native Job、原工件、持久 query Job、passed check／Assessment 与 PG share-lock 需求读者的原 dispatch＋query 双来源；它仍使用冻结上下文 fixture，没有冒称已评审／claimed UI正式图。10个官方SDK／LangGraph窗口使用合成供应商、真实PG／MySQL／Redis／受限RustFS，累计60条完整native messages／120份模型工件，三次模型请求与预算、原审批代次、三投递重复ACK及10份原IAM／桶撤回回执均核对。四API窗口的子Job仍在原dispatch Turn、从新PG store读回；请求200／断言通过不会伪造环境证明，正式条目继续blocked。所有6生产源码mtime早于最终回归命令，SHA与运行后快照一致；未关闭用户应用或调整租约／超时迎合本机低内存与其它高负载进程。
+
+映射：v4 E／§12.2、§13.3→§664→唯一矩阵投影、冻结selection、query/dispatch原来源、三个Assessment入口与需求消费者、前端类型、真实样本/专项与本记录→覆盖/伪造材料12红、查询来源10红及stored漂移4红、缺actual/采集标记2红→最终624绿/10skip＋10官方图绿＋11需求本地服务绿/补齐9skip、独立读回/编译依赖前端类型diff→完整冻结矩阵与原查询消费来源在本节范围内已验，真实模型1skip仍保留→相关文件提交 `【fix】按冻结矩阵核验原查询裁决`，实际ID见Git/交付，不push/PR。原v3和私有日志不暂存。
+
+真实正式 UI AgentCase 图、完整 Runner report／公共 Verification 正向投影、独立 Runner／Worker 故障、其它浏览器／设备／品牌、自然短租约根因、供应商质量与全部其它 v4 出口仍保留，不能把本节或 query 通过当全系统完成。goal保持active，下一步沿原派发→模式桥→查询→审批恢复接入正式UI图；整体仍粗估 **4–8周有效开发与验收**，外部环境／供应商等待另计。

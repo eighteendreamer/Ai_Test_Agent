@@ -1,0 +1,96 @@
+{
+  "source": ".codex-logs\\f660-final-regression\\test_original_pg_browser_jobs_0\\pg-browser-observations.json",
+  "arguments": {
+    "task": {
+      "name": "",
+      "actions": [
+        {
+          "y": null,
+          "type": "fill",
+          "label": "",
+          "value": "  reviewed  ",
+          "seconds": null,
+          "selector": "#note"
+        },
+        {
+          "y": null,
+          "type": "click",
+          "label": "",
+          "value": "",
+          "seconds": null,
+          "selector": "#run"
+        },
+        {
+          "y": null,
+          "type": "wait",
+          "label": "",
+          "value": "",
+          "seconds": 0.0,
+          "selector": ""
+        },
+        {
+          "y": 0,
+          "type": "scroll",
+          "label": "",
+          "value": "",
+          "seconds": null,
+          "selector": ""
+        }
+      ],
+      "task_id": "launch",
+      "assertions": [
+        {
+          "expected": 1,
+          "operator": "equals",
+          "javascript": "Number(document.querySelector('#count').textContent)",
+          "description": "Counter is one"
+        },
+        {
+          "expected": "  reviewed  ",
+          "operator": "equals",
+          "javascript": "document.querySelector('#note').value",
+          "description": "Input matches frozen value"
+        },
+        {
+          "expected": {
+            "flag": false,
+            "zero": 0,
+            "empty": null
+          },
+          "operator": "equals",
+          "javascript": "({flag:false,zero:0,empty:null})",
+          "description": "Typed values preserved"
+        }
+      ],
+      "target_url": "http://127.0.0.1:52021/"
+    },
+    "action": "execute_task",
+    "launch": {
+      "browser": "chromium",
+      "viewport": {
+        "width": 1111,
+        "height": 777
+      }
+    },
+    "compatibility_case_ids": [
+      "launch"
+    ],
+    "compatibility_environment": {
+      "os": null,
+      "name": "chrome",
+      "device": null,
+      "browser": "chromium",
+      "metadata": {},
+      "priority": "P1",
+      "provider": "local_browser",
+      "viewport": "1111x777",
+      "os_version": null,
+      "availability": "available",
+      "product_types": [],
+      "environment_id": "chrome",
+      "browser_version": null,
+      "automation_driver": null,
+      "unavailable_reason": null
+    }
+  }
+}

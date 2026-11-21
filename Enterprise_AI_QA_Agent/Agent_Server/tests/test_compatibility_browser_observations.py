@@ -17,6 +17,7 @@ from tests.test_compatibility_browser_execution import browser_plan
 from tests.test_compatibility_dispatch_result import original
 from tests.test_compatibility_runner_persistence import settings_for
 from src.schemas.browser_task import BrowserTaskDefinition
+from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan
 from src.application.runtime.tool_job_service import ToolJobService
 from src.runtime.postgres_tool_job_store import PostgresToolJobStore
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -27,7 +28,8 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_BROWSE
 
 
 @asynccontextmanager
-async def browser_source(h, tmp_path, url, *, transform=None, environment_requirements=None):
+async def browser_source(h, tmp_path, url, *, transform=None, environment_requirements=None,
+        plan_transform=None, fixed_selection=None):
     plan = browser_plan(url)
     plan.environments = plan.environments[:1]
     plan.cases = plan.cases[:1]
@@ -37,7 +39,9 @@ async def browser_source(h, tmp_path, url, *, transform=None, environment_requir
     task["task_id"] = "launch"
     plan.cases[0].browser_task = BrowserTaskDefinition.model_validate(task)
     plan.cases[0].assertions = [row["description"] for row in task["assertions"]]
-    values = await original(tmp_path, plan=plan)
+    if plan_transform is not None:
+        plan_transform(plan)
+    values = await original(tmp_path, plan=plan, fixed_selection=fixed_selection)
     runtime, queue, jobs, *_ = values
     mcp = h.service()
     mcp._playwright_cli._artifact_root = mcp._artifact_root
@@ -246,6 +250,46 @@ async def test_registry_declares_independently_read_browser_observations():
     assert "browser_observations" in ToolRegistry().get("compatibility-test-runner").output_schema
 
 
+@pytest.mark.parametrize("subset", [False, True])
+async def test_real_completed_browser_cell_cannot_remove_selected_unavailable_environment(
+        harness, tmp_path, page_target, subset):
+    url, requests, _ = page_target
+    def extend(plan):
+        plan.environments.append(plan.environments[0].model_copy(update={
+            "environment_id": "fixed-unavailable", "availability": "missing_runner"}))
+    selection = {"selected_environment_ids": ["chrome"]} if subset else None
+    async with browser_source(harness, tmp_path, url, plan_transform=extend,
+            fixed_selection=selection) as (values, http):
+        runtime, queue, jobs, origin, _tc, context, arguments = values
+        task, bridge = await execute_browser(http)
+        observed = await runtime.handle(arguments, context)
+        matrix = observed["matrix_adjudication"]
+        assert observed["adjudication_status"] == ("assessed" if subset else "not_assessed")
+        assert matrix["status"] == ("passed" if subset else "not_run")
+        assert [row["environment_id"] for row in matrix["cells"]] == (
+            ["chrome"] if subset else ["chrome", "fixed-unavailable"])
+        assert matrix["cells"][0]["status"] == "passed"
+        assert matrix["cells"][0]["components"]["browser"]["assertion_count"] == 3
+        if not subset:
+            assert matrix["cells"][1]["status"] == "not_run"
+            assert matrix["cells"][1]["task_id"] is None and matrix["cells"][1]["components"] == {}
+        before = queue._state_path.read_bytes(), len(requests)
+        assert await runtime.handle(arguments, context) == observed
+        assert (queue._state_path.read_bytes(), len(requests)) == before
+        native = await jobs.get_job(bridge["mode_call_results"][0]["job_id"])
+        allocation_id = native.output_payload["task_result"]["browser_environment"]["allocation"]["allocation_id"]
+        [allocation] = (await harness.allocations.get_many([allocation_id], namespace=harness.prefix)).values()
+        assert allocation["process_scope"]["state"] == "closed"
+        assert allocation["process_scope"]["closure"]["active_processes"] == 0
+        cleanup = cleanup_original(harness, "task_cleanup_" + allocation["lease_record"]["lease_token"])
+        assert cleanup["status"] == "completed" and requests.count("/") == 1
+        (tmp_path / "fixed-matrix-coverage.json").write_text(json.dumps({
+            "subset": subset, "observed": observed, "origin": origin.model_dump(mode="json"),
+            "native": native.model_dump(mode="json"), "bridge": bridge, "task": task,
+            "allocation_scope": allocation["process_scope"], "cleanup_original": cleanup,
+        }, indent=2), encoding="utf-8")
+
+
 @asynccontextmanager
 async def original_pg_jobs(h, jobs):
     settings = h.settings.model_copy(deep=True)
@@ -295,8 +339,53 @@ async def test_original_pg_browser_jobs_and_artifacts_survive_reader_recreation(
             assert allocation["process_scope"]["closure"]["active_processes"] == 0
             cleanup = cleanup_original(harness, "task_cleanup_" + allocation["lease_record"]["lease_token"])
             assert cleanup["status"] == "completed"
+            from src.application.compatibility.case_verification import verify_compatibility_case_job
+            from src.application.test_runs.agent_case_assessment import AgentCaseAssessmentService
+            from src.runtime.postgres_requirement_execution_store import PostgresRequirementExecutionStore
+            from src.schemas.case_execution import AgentCaseExecutionContext
+            from src.schemas.tool_runtime import ModelToolCall, ToolExecutionRecord
+            from src.schemas.run_management import TestCaseResultRecord
+            from datetime import datetime, timezone
+            from copy import deepcopy
+            from types import SimpleNamespace
+            tools = ToolRuntimeService(settings=settings, tool_job_service=fresh,
+                compatibility_runner_service=runtime._runner_service)
+            query_context = deepcopy(context)
+            query_context.tool_job_id = ""
+            query_record = await tools.execute(ToolRegistry().get("compatibility-test-runner"),
+                ModelToolCall(id="pg-matrix-query", name="compatibility-test-runner", arguments=arguments),
+                query_context)
+            query_job = await fresh.get_job(query_record.job_id)
+            assert query_job.output_payload == {**observed, "artifacts": [], "metrics": {}, "trace_id": context.trace_id}
+            fixed = AgentCaseExecutionContext.model_validate(context.context_bundle["case_execution"])
+            check = verify_compatibility_case_job(fixed, fixed.steps[0],
+                CompatibilityPlan.model_validate(fixed.steps[0].content_json["compatibility_plan"]),
+                query_job, origin_job=await fresh.get_job(origin.id))
+            assert check["status"] == "passed" and check["actual"]["assertion_count"] == 3
+            origin_record = ToolExecutionRecord(call_id=origin.call_id, job_id=origin.id,
+                tool_key=origin.tool_key, tool_name=origin.tool_name, status=origin.status.value,
+                trace_id=origin.trace_id, summary=origin.summary)
+            outcome = await AgentCaseAssessmentService(fresh).assess(context=fixed,
+                receipt={"schema_version": 1, "steps": [{"item_key": "target", "status": "passed",
+                    "summary": "Original PG browser matrix", "checks": []}]},
+                tool_records=[origin_record, query_record], session_id=context.session_id, turn_id=context.turn_id,
+                attempt_id="attempt", model_key="fixture", lease_token="lease")
+            assert outcome.completion.status == "passed"
+            result = TestCaseResultRecord(id="result", run_id=fixed.run_id, run_item_id=fixed.run_item_id,
+                attempt_id="attempt", attempt_no=1, case_id="case", case_version_id="version",
+                created_at=datetime.now(timezone.utc), payload_hash="a" * 64,
+                **outcome.completion.model_dump(exclude={"lease_token"}))
+            requirement_reader = object.__new__(PostgresRequirementExecutionStore)
+            requirement_reader._jobs = settings.database.postgres_tool_job_table
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                sources = requirement_reader._tools(cur, fixed.project_id, result,
+                    outcome.verification_results[0].id, check,
+                    fixed=SimpleNamespace(business_content=lambda: fixed.steps[0].content_json))
+            assert [source["job_id"] for source in sources] == [origin.id, query_job.id]
             (tmp_path / "pg-browser-observations.json").write_text(json.dumps({
                 "job": job.model_dump(mode="json"), "observed": observed, "bridge": bridge,
                 "artifact_count": job.artifact_count, "requests": requests,
                 "allocation_scope": allocation["process_scope"], "cleanup_original": cleanup,
+                "query_job": query_job.model_dump(mode="json"), "check": check,
+                "assessment": outcome.completion.model_dump(mode="json"), "requirement_tool_sources": sources,
             }, indent=2), encoding="utf-8")

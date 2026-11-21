@@ -23,8 +23,8 @@ from tests.test_compatibility_case_assessment import source
 from tests.test_compatibility_runner_persistence import settings_for
 
 
-async def original(tmp_path, selection_form=None, plan=None):
-    context, jobs, job, *_ = await source(plan=plan)
+async def original(tmp_path, selection_form=None, plan=None, fixed_selection=None):
+    context, jobs, job, *_ = await source(plan=plan, prepare_only=True, fixed_selection=fixed_selection)
     queue = CompatibilityRunnerService(settings=settings_for(tmp_path))
     runtime = CompatibilityTestingModeRuntime(runner_service=queue, tool_job_service=jobs)
     bundle = {**context.runtime_context(), "case_execution_managed": True, "attempt_id": "attempt"}
@@ -39,9 +39,12 @@ async def original(tmp_path, selection_form=None, plan=None):
         normalized_input="fixed matrix", context_bundle=bundle, tool_job_id=job.id, tool_key=job.tool_key,
         call_id=job.call_id, server_approval_granted=True,
         case_action_binding=bind_case_action(bundle=bundle, arguments=job.input_payload, session_id="session", turn_id="turn"))
+    await jobs.mark_running(job)
     dispatch = await runtime.handle(job.input_payload, tc)
     assert dispatch["phase"] == "dispatching"
+    await jobs.observe_output(job.id, status="partial", output_payload=dispatch)
     await jobs.mark_partial(job.id, summary=dispatch["summary"], output_payload=dispatch)
+    job = await jobs.get_job(job.id)
     arguments = {"action": "get_dispatch_result", "origin_tool_job_id": job.id,
         "dispatch_id": dispatch["dispatch_plan"]["dispatch_id"], "_case_action": {"item_key": "target"}}
     read_context = deepcopy(tc)

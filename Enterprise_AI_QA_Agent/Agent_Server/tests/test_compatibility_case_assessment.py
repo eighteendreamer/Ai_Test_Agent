@@ -19,9 +19,9 @@ from src.schemas.tool_runtime import ToolExecutionRecord
 from tests.test_compatibility_frozen_plan import matrix_plan
 
 
-async def source(phase="case", terminal=False, plan=None):
+async def source(phase="case", terminal=False, plan=None, prepare_only=False, fixed_selection=None):
     plan = plan or matrix_plan()
-    fixed = {"compatibility_plan": plan.model_dump(mode="json")}
+    fixed = {"compatibility_plan": plan.model_dump(mode="json"), **(fixed_selection or {})}
     item = (FormalCasePlanItem if phase == "case" else PreparationPlanItem)(
         key="target", kind="target" if phase == "case" else "prepare",
         reason="Original frozen matrix", evidence_ids=["case:source"],
@@ -30,7 +30,7 @@ async def source(phase="case", terminal=False, plan=None):
         target_key="target", objective="Require actual matrix adjudication", action_binding_protocol="case-action-binding-v1",
         steps=[CaseExecutionStep(item=item, phase=phase, content_json=fixed if phase == "case" else None)])
     arguments = {"action": "execute_approved_plan", "plan": plan.model_dump(mode="json"),
-        "_case_action": {"item_key": "target"}}
+        "_case_action": {"item_key": "target"}, **(fixed_selection or {})}
     binding = bind_case_action(bundle={**context.runtime_context(), "attempt_id": "attempt", "case_execution_managed": True},
         arguments=arguments, session_id="session", turn_id="turn")
     jobs = ToolJobService(InMemoryToolJobStore())
@@ -38,6 +38,8 @@ async def source(phase="case", terminal=False, plan=None):
     job = await jobs.create_job(ToolRegistry().get("compatibility-test-runner"), "call", "session", "turn", "trace",
         arguments, metadata={**{k: getattr(context, k) for k in ("project_id", "run_id", "run_item_id")},
             "attempt_id": "attempt", "case_action_binding": binding.model_dump(mode="json")})
+    if prepare_only:
+        return context, jobs, job, None, None
     job = await (jobs.mark_completed if terminal else jobs.mark_partial)(job.id,
         summary="Echoed input; no Runner matrix adjudicator",
         output_payload={"plan": plan.model_dump(mode="json"), "phase": "completed" if terminal else "dispatching",

@@ -15,6 +15,7 @@ from src.application.compatibility.runner_service import CompatibilityRunnerServ
 from src.application.deep_agents.framework_transcript import deserialize_messages
 from src.application.models.framework_model_evidence import FrameworkModelEvidence
 from src.application.permissions.permission_service import PermissionService
+from src.application.orchestration.input_orchestrator_service import InputOrchestratorService
 from src.application.runtime.controlled_case_executor import ControlledCaseExecutor
 from src.application.runtime.controlled_case_runtime import ControlledCaseRuntime
 from src.application.runtime.runtime_service import RuntimeService
@@ -23,6 +24,7 @@ from src.application.runtime.tool_runtime_service import ToolRuntimeService, Too
 from src.application.runtime.case_action_binding import CaseActionBinding
 from src.registry.agents import AgentRegistry
 from src.registry.tools import ToolRegistry
+from src.registry.modes import ModeRegistry
 from src.runtime.control import RuntimeControlRegistry
 from src.runtime.controlled_case_approval_continuation import ControlledCaseApprovalContinuations
 from src.runtime.controlled_case_approval_submission import ControlledCaseApprovalSubmission
@@ -33,7 +35,7 @@ from src.runtime.controlled_case_settlement import ControlledCaseSettlements
 from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
 from src.runtime.framework_approval_projection import FrameworkApprovalProjection
 from src.runtime.postgres_tool_job_store import PostgresToolJobStore
-from src.schemas.session import ApprovalDecisionRequest
+from src.schemas.session import ApprovalDecisionRequest, SendMessageRequest
 from tests.test_agent_task_dispatch import harness
 from tests.test_ai_stream_controlled_case import formal_source
 from tests.test_ai_stream_frozen_case import reviewed_domain, formal_harness
@@ -59,11 +61,19 @@ pytestmark = [
 
 
 async def prepare_compatibility_input(s, tmp_path, models):
+    # This fixture owns only loopback targets. Use the same server Session
+    # orchestration as ControlledCaseSubmission; never derive authority from a plan.
+    server_session = await s.h.store.get_session(s.session.id)
+    server_session.metadata["resource_scope"] = {"project_url": "http://127.0.0.1:1"}
+    server_session.metadata["environment"] = "testing"
+    await s.h.store.save_session(server_session)
     p = assembly(s, tmp_path / "assembly", models)
     p.parts.agent_registry = AgentRegistry()
     p.request.agent_key = "compatibility-testing-agent"
     p.request.skill_keys = []
-    p.request.context = {"requested_tool_keys": [KEY]}
+    p.request.context = InputOrchestratorService(ModeRegistry()).orchestrate(server_session,
+        SendMessageRequest(content=p.request.user_message, context={"requested_tool_keys": [KEY]})).context
+    assert p.request.context["trusted_resource_scope"] == server_session.metadata["resource_scope"]
     p.runtime._turn_context_assembly = build_assembly(p.parts)
     asset = await prepare(s, p)
     state = asset.runtime_preparation.initial_state
