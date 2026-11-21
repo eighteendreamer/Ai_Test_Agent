@@ -26328,3 +26328,50 @@ npm.cmd run typecheck
 剩余出口：独立领域重新求值及可信Job来源、矩阵全覆盖、环境实际来源／差异裁决、终态只读消费、图内最终验收与异步等待／独立Worker强杀仍需实现和验收。当前报告／query／正式用例仍not_assessed；API成功不能授权browser／OS兼容passed。新字段上线前需匹配兼容读者，未更改生产开关或混合旧制品；全部v4／自然短租约首因／真实供应商／E3/E4仍未完成。第三方源码调用已获允许但费用上限未齐，本步未调用；原v3草稿／私有证据保留。
 
 映射：v4 E／§12.2→§655→原API静态定义复用／可选固定api_task／原ModeInvocationPlanner及前端类型／新36专项与活文档质量门→真实目标红30→目标30绿；扩展376通过与fixture／证据环境失败如上保留→相关48通过＋Cookie1绿、历史契约独立相等／类型及编译依赖diff→固定只读API输入至原生Runner证据已验，矩阵裁决及全v4出口未完成→本节相关文件提交 `【feat】接入兼容矩阵固定API用例`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部等待另计。
+
+## 656. v4 E／§1.3、§12.2：原生 Job 支持的兼容 API 断言独立求值（2026-11-21）
+
+§655实际提交 `e598c9ddd`。本步继续正向证据，先读原ApiWorkerResultReader、API断言引擎／HTTP观察、ToolJob returned-output checkpoint，以及模式桥原子finish与工件读者。当前get_dispatch_result只有任务观察，未读取原finish工件和其native Job，不能从冻结标准重新求值。不会把native API返回的passed／任务completed当环境兼容裁决，也不复制恢复查询分支。
+
+依据→采用：原RunnerService模式finish绑定与query_mode_call_execution校验→提取唯一`_bound_mode_evidence`，活跃交付恢复查询和新增同锁dispatch证据快照共用；快照允许终态只读，原恢复查询仍要求assigned／原Runner／有效租约。原ApiWorkerResultReader及ToolJobService._output_observation→新增领域api_observations读者只跟明确绑定工件的job_id，核原Session／Turn／call／tool、完整输入、execution引用／call_index、持久output／returned-output checkpoint；不扫迟到工件、不按同名正文猜Job。原ApiTaskExecutor._evaluate_assertions→原CompatibilityResultAggregator.evaluate_api_response用冻结定义构建任务，仅复制已查证响应字段独立求值，不复制HTTP或比较引擎。Registry、前端类型和活文档同步新增api_observations，旧文字用例为空数组。
+
+TDD `f656-api-observations-red` **17 failed／15.27秒**：新读取字段不存在，native Job漂移与绑定工件损坏未被该派发读者核验。实现后 `f656-api-observations-target` 四文件 **138 passed／20.69秒**。随后将新读者按原模块边界拆成逐case读取／原Job校验／HTTP来源核验，补JSON服务重建和network origin／返回静态定义两类漂移；完整新专项共19项。200／503均实际请求原loopback；第三窗口先执行真实503，再在受控handler包装层仅篡改自称status／check_results，原request、body与network观察保留，重新求值仍0通过／2失败。这是明确故障注入，不是替换HTTP或用手写passed制造绿色。
+
+API观察逐行scope=`compatibility_api_request_assertions_only`、execution_authority=false、environment_verified=false；带原case／environment／task与可用Job／execution／artifact引用，200每case精确2通过／0失败，503含伪造检查仍0／2。缺绑定／Job／network证据是not_run／零断言；原身份、定义、输出、来源漂移明确source_mismatch，工件损坏保留原StateError，不吞异常。原Runner即使报告completed／passed=true／assertion_count=2000也不授权矩阵通过。所有顶层报告／公共Verification／正式矩阵检查继续not_assessed；浏览器／OS实际来源仍未取得。
+
+```powershell
+# Agent_Server；已获准本机服务与自有loopback，run_f574保存真实argv／双流／JUnit。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$selectedNative=@(
+ 'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[reported-openai_chat_completions]',
+ 'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[reported-openai_responses]',
+ 'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[reported-anthropic_messages]',
+ 'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[reported-google_gemini_generate_content]'
+)
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f656-api-observations-regression `
+  tests/test_compatibility_api_observations.py tests/test_compatibility_api_execution.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_frozen_plan.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_api_task_executor_recovery.py tests/test_api_worker_result_reader.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py `
+  tests/test_tool_registry_lazy_catalog.py @selectedNative
+# 530 passed／228.59秒，0failure/error/skip/deselect；1条既有Starlette warning。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/compatibility/api_observations.py src/application/compatibility/dispatch_result.py src/application/compatibility/runner_service.py src/modes/compatibility_testing_mode/result_aggregator.py src/registry/tools.py tests/test_compatibility_api_observations.py tests/test_compatibility_case_assessment.py tests/test_compatibility_dispatch_result.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# 均通过；ruff/mypy未安装未运行。
+# agent_web，完整输出另存f656-frontend-types.log：
+npm.cmd run typecheck
+# vue-tsc通过；未跑前端全套或构建。
+```
+
+独立 `.codex-logs/f656-readback.json` 核17红／138目标绿／530扩展绿，三实际API原件SHA／每case断言数、四个唯一reported协议原件：各六native messages、三实际SDK请求／30fixture token、12模型对象（共48）在fixture撤权前已逐URI长度／SHA验证；原代次及三投递各两次ACK验证均保留。四份scoped cleanup全部撤权／删桶、凭据未落盘、multipart兜底0。生产五文件及新专项的mtime均早于扩展命令，记录当前SHA，证明结果对应当前实现。独立读回初稿误将query参数当output而KeyError，按原保存结构改读query_job.output_payload后通过，不计产品失败、不改原证据。
+
+新API19专项为固定上下文／InMemoryToolJobStore、真实ASGI／隔离JSON／真实loopback HTTP及原生产ToolRuntime与API executor；终态JSON服务重建、重复查询／返回值修改均保持原Job／文件bytes且零新增请求。四原生窗口为同进程官方图／SDK＋真实PG／MySQL／Redis／受限RustFS，仍是原文字矩阵／受控Runner报告，不是固定API用例已进入正式全链。原恢复／journal／迟到观察／冻结来源与跨层消费者同批通过。
+
+剩余：固定API的真实PG原Job／正式图消费、完整选定矩阵覆盖与环境来源／差异裁决、正式领域终态、独立Runner及异步等待／Worker强杀、真实供应商／E3/E4；自然短租约首因仍未确定。API服务侧HTTP事实不证明Runner的browser／OS／device；新观察不得被摘要或下游误当matrix passed。没有新调度／重试／恢复许可、付费调用、服务启停或生产开关；v3草稿／私有证据保持，未升级依赖。
+
+映射：v4 E／§1.3／§12.2→§656→原聚合器独立API求值／明确finish绑定与native Job读者／共享工件校验／19专项、两fixture可选plan参数及Registry／前端类型／活文档质量门→红17→目标138→扩展530全绿、当前四协议messages／ACK／原件撤权与编译依赖类型diff→原Job支持的API断言观察已验；环境矩阵及全v4出口未完成→本节相关文件提交 `【feat】独立核验兼容任务API断言`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部授权／环境等待另计。

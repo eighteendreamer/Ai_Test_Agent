@@ -23,8 +23,8 @@ from tests.test_compatibility_case_assessment import source
 from tests.test_compatibility_runner_persistence import settings_for
 
 
-async def original(tmp_path, selection_form=None):
-    context, jobs, job, *_ = await source()
+async def original(tmp_path, selection_form=None, plan=None):
+    context, jobs, job, *_ = await source(plan=plan)
     queue = CompatibilityRunnerService(settings=settings_for(tmp_path))
     runtime = CompatibilityTestingModeRuntime(runner_service=queue, tool_job_service=jobs)
     bundle = {**context.runtime_context(), "case_execution_managed": True, "attempt_id": "attempt"}

@@ -49,6 +49,7 @@ from src.schemas.compatibility_runner import (
     runner_mode_evidence_content,
     runner_mode_observation_artifact_id,
     validate_runner_mode_evidence,
+    validate_runner_mode_response,
     RUNNER_MODE_OBSERVATION_ID_PREFIX,
 )
 from src.schemas.tool_runtime import ModelToolCall, is_reserved_tool_argument
@@ -780,6 +781,21 @@ class CompatibilityRunnerService:
             })
             return deepcopy(sorted(tasks, key=lambda task: (task.created_at, task.task_id)))
 
+    async def read_dispatch_evidence_snapshot(self, dispatch_id: str):
+        """Atomic evidence read, including terminal tasks, with no delivery authority."""
+        async with self._lock:
+            tasks = sorted((task for task in self._tasks.values() if task.dispatch_id == dispatch_id),
+                key=lambda task: (task.created_at, task.task_id))
+            evidence = {}
+            for task in tasks:
+                if task.metadata.get("mode_calls_execution_result_artifact_id") is not None:
+                    observation, original = self._bound_mode_evidence(task)
+                    evidence[task.task_id] = (observation, original)
+            logger.info("compatibility_dispatch_evidence_snapshot_read", extra={
+                "dispatch_id": dispatch_id, "task_count": len(tasks), "bound_result_count": len(evidence),
+            })
+            return deepcopy((tasks, evidence))
+
     async def get_assigned_task_for_runner(self, runner_id: str, task_id: str) -> CompatibilityQueuedTask:
         async with self._lock:
             self._hold_stale_assigned_tasks_locked()
@@ -994,6 +1010,37 @@ class CompatibilityRunnerService:
                 "artifact_id": artifact.artifact_id, "error_type": type(exc).__name__})
             raise CompatibilityRunnerStateError("Mode execution observation is invalid.") from None
 
+    def _bound_mode_evidence(self, task: CompatibilityQueuedTask):
+        """One finish-binding verifier for live delivery and read-only evidence."""
+        try:
+            reference = self._mode_execution_reference(task)
+            status = task.metadata.get("mode_calls_execution_status")
+            if (status not in {"completed", "failed", "partial"}
+                or reference.runner_id != task.assigned_runner_id
+                or reference.assignment_id != task.metadata.get("assignment_id")
+                or any(getattr(task, field) != getattr(reference, field)
+                    for field in ("task_id", "dispatch_id", "plan_id", "environment_id"))
+                or task.metadata.get("mode_calls_execution_runner_id") != reference.runner_id
+                or task.metadata.get("mode_calls_execution_id") != reference.execution_id
+                or runner_mode_definition_sha256(runner_mode_definition(task)) != reference.definition_sha256):
+                raise ValueError("Mode finish differs from its frozen execution.")
+            artifact = self._artifacts[task.metadata["mode_calls_execution_result_artifact_id"]]
+            observation = self._checked_mode_observation(artifact)
+            evidence = CompatibilityModeExecutionEvidence.model_validate_json(artifact.metadata["__content_text"])
+            count = task.metadata.get("mode_calls_execution_result_count")
+            if (evidence.reference != reference or status != evidence.response.get("status")
+                or task.metadata.get("mode_calls_execution_completed_at") != observation.observed_at
+                or type(count) is not int or count != len(evidence.response["mode_call_results"])):
+                raise ValueError("Mode finish differs from its bound result.")
+            validate_runner_mode_response(evidence.response, task_id=task.task_id, runner_id=reference.runner_id,
+                mode_calls=evidence.mode_calls, error_type=evidence.error_type)
+            return observation, evidence
+        except (KeyError, ValueError, TypeError) as exc:
+            logger.error("compatibility_mode_execution_query_invalid", extra={"task_id": task.task_id,
+                "runner_id": task.assigned_runner_id, "assignment_id": task.metadata.get("assignment_id"),
+                "error_type": type(exc).__name__})
+            raise CompatibilityRunnerStateError("Mode execution query evidence is invalid.") from None
+
     async def query_mode_call_execution(
         self, runner_id: str, task_id: str, *, assignment_id: str,
     ) -> CompatibilityModeExecutionQuery:
@@ -1033,29 +1080,8 @@ class CompatibilityRunnerService:
             artifact_id = task.metadata.get("mode_calls_execution_result_artifact_id")
             if artifact_id is None:
                 return classified("unknown", "execution_result_unbound")
-            try:
-                reference = self._mode_execution_reference(task)
-                if (status not in {"completed", "failed", "partial"}
-                    or reference.runner_id != runner_id or reference.assignment_id != assignment_id
-                    or any(getattr(task, field) != getattr(reference, field)
-                        for field in ("task_id", "dispatch_id", "plan_id", "environment_id"))
-                    or task.metadata.get("mode_calls_execution_runner_id") != runner_id
-                    or task.metadata.get("mode_calls_execution_id") != reference.execution_id
-                    or runner_mode_definition_sha256(runner_mode_definition(task)) != reference.definition_sha256):
-                    raise ValueError("Mode finish differs from its frozen execution.")
-                artifact = self._artifacts[artifact_id]
-                observation = self._checked_mode_observation(artifact)
-                evidence = CompatibilityModeExecutionEvidence.model_validate_json(artifact.metadata["__content_text"])
-                count = task.metadata.get("mode_calls_execution_result_count")
-                if (evidence.reference != reference or status != evidence.response.get("status")
-                    or task.metadata.get("mode_calls_execution_completed_at") != observation.observed_at
-                    or type(count) is not int or count != len(evidence.response["mode_call_results"])):
-                    raise ValueError("Mode finish differs from its bound result.")
-                return classified("available", "result_available", observation=observation, evidence=evidence)
-            except (KeyError, ValueError, TypeError) as exc:
-                logger.error("compatibility_mode_execution_query_invalid", extra={"task_id": task_id,
-                    "runner_id": runner_id, "assignment_id": assignment_id, "error_type": type(exc).__name__})
-                raise CompatibilityRunnerStateError("Mode execution query evidence is invalid.") from None
+            observation, evidence = self._bound_mode_evidence(task)
+            return classified("available", "result_available", observation=observation, evidence=evidence)
 
     async def requeue_tasks(self, payload: CompatibilityTaskRequeueRequest) -> CompatibilityTaskRequeueResponse:
         now = _utc_now()

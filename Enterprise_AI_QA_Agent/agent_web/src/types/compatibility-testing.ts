@@ -175,6 +175,24 @@ export interface CompatibilityPlan {
   notes?: string[];
 }
 
+export interface CompatibilityApiObservation {
+  scope: "compatibility_api_request_assertions_only";
+  execution_authority: false;
+  environment_verified: false;
+  task_id: string;
+  environment_id: string;
+  case_id: string;
+  status: "not_run" | "passed" | "failed";
+  assertion_count: number;
+  passed_count: number;
+  failed_count: number;
+  checks: Record<string, unknown>[];
+  reason: string;
+  execution_id?: string;
+  artifact_id?: string;
+  tool_job_id?: string;
+}
+
 export interface CompatibilityTestRunnerOutput {
   status: string;
   ok: boolean;
@@ -190,6 +208,7 @@ export interface CompatibilityTestRunnerOutput {
     backend: string;
   };
   runner_summary?: CompatibilityRunnerTaskSummary | null;
+  api_observations?: CompatibilityApiObservation[];
   risks?: CompatibilityRiskItem[];
   report_markdown?: string;
   next_steps?: string[];

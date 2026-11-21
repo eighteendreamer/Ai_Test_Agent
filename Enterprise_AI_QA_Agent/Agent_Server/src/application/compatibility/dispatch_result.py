@@ -1,5 +1,6 @@
 """Read only the original governed dispatch, without promoting Runner claims."""
 from src.application.runtime.case_action_binding import CaseActionBinding, _digest, business_arguments, fixed_action_context
+from src.application.compatibility.api_observations import observe_api_requests
 from src.modes.compatibility_testing_mode.fixed_plan import validate_fixed_compatibility_plan
 from src.schemas.compatibility_runner import CompatibilityQueuedTask, RUNNER_DISPATCH_METADATA_KEYS, runner_mode_definition
 from src.schemas.tool_job import ToolJobStatus
@@ -61,7 +62,7 @@ async def read_dispatch_result(*, arguments, context, jobs, queue):
         raise ValueError("Original task set is empty or duplicated")
     expected_origin = {"tool_job_id": job.id, "tool_key": job.tool_key, "call_id": job.call_id,
         "case_action_binding": binding.model_dump(mode="json")}
-    tasks = await queue.read_dispatch_snapshot(dispatch_id)
+    tasks, bound_results = await queue.read_dispatch_evidence_snapshot(dispatch_id)
     by_id = {row.task_id: row for row in tasks}
     if set(by_id) != {row.task_id for row in originals}:
         raise ValueError("Original dispatch task set differs")
@@ -75,6 +76,7 @@ async def read_dispatch_result(*, arguments, context, jobs, queue):
         ordered.append(task.model_dump(mode="json"))
     terminal = all(row.status in {"completed", "failed", "cancelled"} for row in tasks)
     domain = CompatibilityResultAggregator.unassessed_matrix()
+    api_observations = await observe_api_requests(plan=plan, tasks=tasks, bound_results=bound_results, jobs=jobs)
     return {
         "status": "partial", "ok": True, "action": "get_dispatch_result",
         "phase": "aggregating" if terminal else "running",
@@ -82,5 +84,6 @@ async def read_dispatch_result(*, arguments, context, jobs, queue):
         "adjudication_status": domain["adjudication_status"], "runner_terminal": terminal,
         "origin_tool_job_id": job.id, "dispatch_id": dispatch_id,
         "runner_results": ordered,
+        "api_observations": api_observations,
         "summary": "原Runner交付已终结，矩阵仍待独立断言与差异裁决。" if terminal else "原Runner交付尚未终结，未取得领域裁决。",
     }

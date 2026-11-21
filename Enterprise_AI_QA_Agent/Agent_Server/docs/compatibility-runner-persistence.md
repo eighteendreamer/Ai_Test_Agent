@@ -179,3 +179,11 @@ unknown/conflict、旧服务查询 404/409 保留 review；网络／503／非法
 每个选定环境／固定 API case 生成一条原 `api-test-runner(worker_action=execute_task)` 调用，保留 case ID 和环境定义；不为它额外生成草稿／UI 探索。混合计划中原文字用例仍走原调用，仅将固定 API case 追加到原模式桥。同一 reviewed plan 来源检查覆盖 API URL／query／header／assertion／timeout，入队前不允许替换。
 
 `test_compatibility_api_execution.py` 已验证真实 loopback 200／503、原 ASGI 模式桥／ToolRuntime／API executor、原 Job 和带引用结果工件、available 只读查询及重复 POST 零新增请求。API network 观察与断言只证明原请求；桥由服务端执行，不证明 Runner 的浏览器、设备或 OS，也不生成矩阵裁决。报告／正式用例仍保持 not_assessed；矩阵覆盖、环境实际来源、独立重新求值与差异裁决继续单独验收。
+
+## 原派发查询中的独立 API 断言
+
+正式 `get_dispatch_result` 另返回 `api_observations`（旧文字用例为空数组）。从原 dispatch 的同锁快照读取任务与**明确绑定**的模式结果；与活跃交付恢复查询共用 `_bound_mode_evidence` 校验定义、引用、工件内容、SHA、完成状态／时间／数量及响应聚合。终态允许只读证据，不放宽原 `mode-calls/execution` 的 assigned／Runner／租约条件。未绑定或失权观察不扫描、不升格；内容损坏仍沿原状态错误可见。
+
+每个固定 API cell 按原 call_index 找到唯一 execute_task，并读取该工件引用的 native ToolJob。核对原 Session／Turn／call／tool、完整输入、执行引用／位置、持久输出与 returned-output checkpoint；工件同名 JSON 或 Runner 的 passed／计数均不能替代。用冻结 ApiTaskDefinition 核对返回任务，要求原请求 network 来源和响应状态一致，再调用原聚合器复用 API executor 断言引擎独立求值，忽略原结果中的 status／check_results 自称。缺原工件绑定、Job、响应或网络来源返回明确 not_run／零计数；身份、定义、来源或内容漂移显式失败。
+
+每行 scope 为 `compatibility_api_request_assertions_only`，带 task／case／environment 及可用的 execution／artifact／Job ID、实际断言结果和计数；`execution_authority=false`、`environment_verified=false`。passed／failed 仅表示这些 API 请求断言，顶层仍 `adjudication_status=not_assessed`；报告／公共 Verification／正式矩阵检查保持未裁决。现有摘要不能用子级 passed 替代矩阵终态。没有新增自动等待、重试、领取或运行许可；真实环境来源及完整差异裁决仍需接入。

@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
+from src.modes.api_testing_mode.campaign_state import ApiTestTask
+from src.modes.api_testing_mode.credential_manager import CredentialManager
+from src.modes.api_testing_mode.executor import ApiTaskExecutor
 from src.modes.compatibility_testing_mode.contracts import (
     CaseRunResult,
     CompatibilityDispatchPlan,
@@ -12,6 +16,18 @@ from src.modes.compatibility_testing_mode.contracts import (
 
 
 class CompatibilityResultAggregator:
+    @staticmethod
+    def evaluate_api_response(definition, response: ApiTestTask) -> dict[str, Any]:
+        """Reevaluate original assertions; reported status/check booleans are not criteria."""
+        task = ApiTestTask.model_validate(definition.model_dump(mode="json"))
+        for field in ("response_status", "response_headers", "response_body", "duration_ms"):
+            setattr(task, field, deepcopy(getattr(response, field)))
+        checks = ApiTaskExecutor(credential_manager=CredentialManager())._evaluate_assertions(task)
+        passed = sum(check["passed"] is True for check in checks)
+        return {"status": "passed" if passed == len(checks) else "failed",
+            "assertion_count": len(checks), "passed_count": passed, "failed_count": len(checks) - passed,
+            "checks": checks, "reason": "native_api_assertions_evaluated"}
+
     @staticmethod
     def unassessed_matrix() -> dict[str, Any]:
         """One domain projection for the current dispatch-only result format.

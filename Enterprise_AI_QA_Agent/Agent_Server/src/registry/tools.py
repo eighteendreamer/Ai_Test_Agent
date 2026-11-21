@@ -114,6 +114,7 @@ COMPATIBILITY_RUNNER_OUTPUT_SCHEMA = {
     "origin_tool_job_id": "string",
     "dispatch_id": "string",
     "runner_results": "array",
+    "api_observations": "array",
 }
 
 

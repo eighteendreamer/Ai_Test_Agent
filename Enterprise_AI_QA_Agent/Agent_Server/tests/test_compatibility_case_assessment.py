@@ -19,8 +19,8 @@ from src.schemas.tool_runtime import ToolExecutionRecord
 from tests.test_compatibility_frozen_plan import matrix_plan
 
 
-async def source(phase="case", terminal=False):
-    plan = matrix_plan()
+async def source(phase="case", terminal=False, plan=None):
+    plan = plan or matrix_plan()
     fixed = {"compatibility_plan": plan.model_dump(mode="json")}
     item = (FormalCasePlanItem if phase == "case" else PreparationPlanItem)(
         key="target", kind="target" if phase == "case" else "prepare",
