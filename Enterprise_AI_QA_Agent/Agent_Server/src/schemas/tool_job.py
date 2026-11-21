@@ -68,6 +68,26 @@ class ToolArtifactRecord(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class ToolOutputDelivery(BaseModel):
+    """Derived output delivery; the original handler-return observation stays intact."""
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    version: Literal["tool-output-delivery-v1"]
+    scope: Literal["tool_output_delivery_only"]
+    execution_authority: Literal[False]
+    tool_job_id: str
+    session_id: str
+    turn_id: str
+    call_id: str
+    tool_key: str
+    status: Literal["completed", "partial", "failed"]
+    artifact_count: int = Field(ge=0)
+    source_observation_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    source_output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class ToolJobRecord(BaseModel):
     id: str
     session_id: str

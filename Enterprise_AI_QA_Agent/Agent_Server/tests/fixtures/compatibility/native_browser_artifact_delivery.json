@@ -1,0 +1,657 @@
+{
+  "source": ".codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\native-browser-before-query.json",
+  "job": {
+    "id": "d6afa649-23e9-4e46-84e2-ae2c1cdd0d9a",
+    "session_id": "fe9bcdc1-4ac5-4d3a-a925-992487376426",
+    "turn_id": "dispatch_a2fdb12d8769",
+    "trace_id": "compat_task_66b5df29c72e",
+    "call_id": "compat_task_66b5df29c72e-mode_execution_d11f9aedd61f-mode-call-1",
+    "tool_key": "browser-control",
+    "tool_name": "Browser Control",
+    "status": "completed",
+    "attempt": 1,
+    "input_payload": {
+      "task": {
+        "name": "",
+        "actions": [
+          {
+            "y": null,
+            "type": "fill",
+            "label": "",
+            "value": "  reviewed  ",
+            "seconds": null,
+            "selector": "#note"
+          },
+          {
+            "y": null,
+            "type": "click",
+            "label": "",
+            "value": "",
+            "seconds": null,
+            "selector": "#run"
+          },
+          {
+            "y": null,
+            "type": "wait",
+            "label": "",
+            "value": "",
+            "seconds": 0.0,
+            "selector": ""
+          },
+          {
+            "y": 0,
+            "type": "scroll",
+            "label": "",
+            "value": "",
+            "seconds": null,
+            "selector": ""
+          }
+        ],
+        "task_id": "launch",
+        "assertions": [
+          {
+            "expected": 1,
+            "operator": "equals",
+            "javascript": "Number(document.querySelector('#count').textContent)",
+            "description": "Counter is one"
+          },
+          {
+            "expected": "  reviewed  ",
+            "operator": "equals",
+            "javascript": "document.querySelector('#note').value",
+            "description": "Input matches frozen value"
+          },
+          {
+            "expected": {
+              "flag": false,
+              "zero": 0,
+              "empty": null
+            },
+            "operator": "equals",
+            "javascript": "({flag:false,zero:0,empty:null})",
+            "description": "Typed values preserved"
+          }
+        ],
+        "target_url": "http://127.0.0.1:51636/reviewed"
+      },
+      "action": "execute_task",
+      "launch": {
+        "browser": "chromium",
+        "viewport": {
+          "width": 1111,
+          "height": 777
+        }
+      },
+      "compatibility_case_ids": [
+        "launch"
+      ],
+      "compatibility_environment": {
+        "os": null,
+        "name": "chrome",
+        "device": null,
+        "browser": "chromium",
+        "metadata": {},
+        "priority": "P1",
+        "provider": "local_browser",
+        "viewport": "1111x777",
+        "os_version": null,
+        "availability": "available",
+        "product_types": [],
+        "environment_id": "chrome",
+        "browser_version": null,
+        "automation_driver": null,
+        "unavailable_reason": null
+      }
+    },
+    "output_payload": {
+      "ok": true,
+      "steps": [
+        {
+          "index": 1,
+          "value": "  reviewed  ",
+          "action": "fill",
+          "status": "success",
+          "target": "#note"
+        },
+        {
+          "index": 2,
+          "action": "click",
+          "status": "success",
+          "target": "#run"
+        },
+        {
+          "index": 3,
+          "action": "wait",
+          "status": "success",
+          "seconds": 0.0
+        },
+        {
+          "index": 4,
+          "action": "scroll",
+          "status": "success",
+          "delta_y": "0"
+        }
+      ],
+      "title": "Fixed browser",
+      "status": "completed",
+      "metrics": {},
+      "summary": "Executed playwright-cli browser automation for http://127.0.0.1:51636/reviewed.",
+      "trace_id": "compat_task_66b5df29c72e",
+      "artifacts": [
+        {
+          "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/initial.png",
+          "path": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/initial.png",
+          "type": "screenshot",
+          "bucket": "qa-f586-41879e8dfc674facb0e767d64c8c623c",
+          "object_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/initial.png",
+          "content_type": "image/png",
+          "storage_backend": "rustfs",
+          "original_local_path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\initial.png"
+        },
+        {
+          "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/final.png",
+          "path": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/final.png",
+          "type": "screenshot",
+          "bucket": "qa-f586-41879e8dfc674facb0e767d64c8c623c",
+          "object_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/final.png",
+          "content_type": "image/png",
+          "storage_backend": "rustfs",
+          "original_local_path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\final.png"
+        },
+        {
+          "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/final_snapshot.yml",
+          "path": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/final_snapshot.yml",
+          "type": "snapshot",
+          "bucket": "qa-f586-41879e8dfc674facb0e767d64c8c623c",
+          "object_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/final_snapshot.yml",
+          "content_type": "application/octet-stream",
+          "storage_backend": "rustfs",
+          "original_local_path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\final_snapshot.yml"
+        },
+        {
+          "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/page.html",
+          "path": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/page.html",
+          "type": "html",
+          "bucket": "qa-f586-41879e8dfc674facb0e767d64c8c623c",
+          "object_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/page.html",
+          "content_type": "text/html",
+          "storage_backend": "rustfs",
+          "original_local_path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\page.html"
+        },
+        {
+          "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/automation_summary.json",
+          "path": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/automation_summary.json",
+          "type": "summary",
+          "bucket": "qa-f586-41879e8dfc674facb0e767d64c8c623c",
+          "object_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/automation_summary.json",
+          "content_type": "application/json",
+          "storage_backend": "rustfs",
+          "original_local_path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\automation_summary.json"
+        },
+        {
+          "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/playwright_cli_transcript.json",
+          "path": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/playwright_cli_transcript.json",
+          "type": "transcript",
+          "bucket": "qa-f586-41879e8dfc674facb0e767d64c8c623c",
+          "object_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/playwright_cli_transcript.json",
+          "content_type": "application/json",
+          "storage_backend": "rustfs",
+          "original_local_path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\playwright_cli_transcript.json"
+        }
+      ],
+      "objective": "Execute compatibility task compat_task_66b5df29c72e.",
+      "target_url": "http://127.0.0.1:51636/reviewed",
+      "current_url": "http://127.0.0.1:51636/reviewed",
+      "task_result": {
+        "checks": [
+          {
+            "name": "Counter is one",
+            "actual": 1,
+            "passed": true,
+            "expected": 1,
+            "operator": "equals"
+          },
+          {
+            "name": "Input matches frozen value",
+            "actual": "  reviewed  ",
+            "passed": true,
+            "expected": "  reviewed  ",
+            "operator": "equals"
+          },
+          {
+            "name": "Typed values preserved",
+            "actual": {
+              "flag": false,
+              "zero": 0,
+              "empty": null
+            },
+            "passed": true,
+            "expected": {
+              "flag": false,
+              "zero": 0,
+              "empty": null
+            },
+            "operator": "equals"
+          }
+        ],
+        "status": "passed",
+        "page_url": "http://127.0.0.1:51636/reviewed",
+        "definition": {
+          "name": "",
+          "actions": [
+            {
+              "y": null,
+              "type": "fill",
+              "label": "",
+              "value": "  reviewed  ",
+              "seconds": null,
+              "selector": "#note"
+            },
+            {
+              "y": null,
+              "type": "click",
+              "label": "",
+              "value": "",
+              "seconds": null,
+              "selector": "#run"
+            },
+            {
+              "y": null,
+              "type": "wait",
+              "label": "",
+              "value": "",
+              "seconds": 0.0,
+              "selector": ""
+            },
+            {
+              "y": 0,
+              "type": "scroll",
+              "label": "",
+              "value": "",
+              "seconds": null,
+              "selector": ""
+            }
+          ],
+          "task_id": "launch",
+          "assertions": [
+            {
+              "expected": 1,
+              "operator": "equals",
+              "javascript": "Number(document.querySelector('#count').textContent)",
+              "description": "Counter is one"
+            },
+            {
+              "expected": "  reviewed  ",
+              "operator": "equals",
+              "javascript": "document.querySelector('#note').value",
+              "description": "Input matches frozen value"
+            },
+            {
+              "expected": {
+                "flag": false,
+                "zero": 0,
+                "empty": null
+              },
+              "operator": "equals",
+              "javascript": "({flag:false,zero:0,empty:null})",
+              "description": "Typed values preserved"
+            }
+          ],
+          "target_url": "http://127.0.0.1:51636/reviewed"
+        },
+        "failed_count": 0,
+        "observations": [
+          {
+            "index": 0,
+            "actual": 1,
+            "page_url": "http://127.0.0.1:51636/reviewed",
+            "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+            "allocation_id": "2370b90c035f42eea4d6ae627fdc1343"
+          },
+          {
+            "index": 1,
+            "actual": "  reviewed  ",
+            "page_url": "http://127.0.0.1:51636/reviewed",
+            "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+            "allocation_id": "2370b90c035f42eea4d6ae627fdc1343"
+          },
+          {
+            "index": 2,
+            "actual": {
+              "flag": false,
+              "zero": 0,
+              "empty": null
+            },
+            "page_url": "http://127.0.0.1:51636/reviewed",
+            "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+            "allocation_id": "2370b90c035f42eea4d6ae627fdc1343"
+          }
+        ],
+        "passed_count": 3,
+        "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+        "assertion_count": 3,
+        "browser_environment": {
+          "scope": "native_browser_environment_observation_only",
+          "viewport": {
+            "width": 1111,
+            "height": 777
+          },
+          "os_system": "Windows",
+          "allocation": {
+            "host_id": "live-browser-4a021eb3b211",
+            "generation": 1,
+            "allocation_id": "2370b90c035f42eea4d6ae627fdc1343",
+            "lease_namespace": "qa:test:browser:26fc2b46cac04f22ad02b4f5f9517a9b"
+          },
+          "os_release": "10",
+          "acquisition": "native_sdk",
+          "observed_at": "2026-11-21T05:34:06.088144Z",
+          "browser_type": "chromium",
+          "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+          "launch_channel": null,
+          "browser_version": "151.0.7922.34",
+          "execution_authority": false,
+          "implementation_version": "browser-environment-observation-v1"
+        }
+      },
+      "worker_kind": "native_browser_task_execution",
+      "runtime_backend": "playwright-cli:chromium"
+    },
+    "summary": "Executed playwright-cli browser automation for http://127.0.0.1:51636/reviewed.",
+    "error_message": null,
+    "artifact_count": 6,
+    "created_at": "2026-11-21T05:34:03.781146",
+    "updated_at": "2026-11-21T05:34:07.085903",
+    "heartbeat_at": "2026-11-21T05:34:03.788065",
+    "started_at": "2026-11-21T05:34:03.788065",
+    "completed_at": "2026-11-21T05:34:07.085903",
+    "metadata": {
+      "run_id": "02b58fbe-600a-5576-b0a2-0d2ea8ee4bbb",
+      "attempt_id": "9c044414-71d2-42f2-a821-31d3ae814e28",
+      "project_id": "d32767e2-7fd8-4ef1-9e54-6f01f0de50cc",
+      "run_item_id": "c2cbbea5-fc0a-582a-ab74-39dbaf5177fa",
+      "selected_agent_key": "compatibility-testing-agent",
+      "selected_model_key": "",
+      "tool_output_observation": {
+        "status": "completed",
+        "observed_at": "2026-11-21T05:34:06.488798",
+        "output_hash": "caa8e6c88edd60723d69d02a681d2be6b8657a6594ac4c56292875bf1e6af2be",
+        "schema_version": 1
+      },
+      "compatibility_mode_scope": "original-case-root-v1",
+      "compatibility_mode_execution": {
+        "plan_id": "reviewed-matrix",
+        "task_id": "compat_task_66b5df29c72e",
+        "runner_id": "controlled-runner",
+        "dispatch_id": "dispatch_a2fdb12d8769",
+        "execution_id": "mode_execution_d11f9aedd61f",
+        "assignment_id": "assignment_64315f85acf1",
+        "environment_id": "chrome",
+        "definition_sha256": "0be2d2766458f4132e39030eede214d0c73893cde585fda6db43705835298b8c"
+      },
+      "compatibility_mode_call_index": 0
+    }
+  },
+  "returned_output": {
+    "ok": true,
+    "steps": [
+      {
+        "index": 1,
+        "value": "  reviewed  ",
+        "action": "fill",
+        "status": "success",
+        "target": "#note"
+      },
+      {
+        "index": 2,
+        "action": "click",
+        "status": "success",
+        "target": "#run"
+      },
+      {
+        "index": 3,
+        "action": "wait",
+        "status": "success",
+        "seconds": 0.0
+      },
+      {
+        "index": 4,
+        "action": "scroll",
+        "status": "success",
+        "delta_y": "0"
+      }
+    ],
+    "title": "Fixed browser",
+    "status": "completed",
+    "metrics": {},
+    "summary": "Executed playwright-cli browser automation for http://127.0.0.1:51636/reviewed.",
+    "trace_id": "compat_task_66b5df29c72e",
+    "artifacts": [
+      {
+        "type": "screenshot",
+        "path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\initial.png"
+      },
+      {
+        "type": "screenshot",
+        "path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\final.png"
+      },
+      {
+        "type": "snapshot",
+        "path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\final_snapshot.yml"
+      },
+      {
+        "type": "html",
+        "path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\page.html"
+      },
+      {
+        "type": "summary",
+        "path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\automation_summary.json"
+      },
+      {
+        "type": "transcript",
+        "path": "G:\\Code_Warehouse\\Ai_Test_Agent\\Enterprise_AI_QA_Agent\\Agent_Server\\.codex-logs\\f665-native-checkpoint-red\\test_reviewed_native_browser_q0\\0\\browser-automation\\80bfeb498cf443f5b8359d2fdd63c26f\\playwright_cli_transcript.json"
+      }
+    ],
+    "objective": "Execute compatibility task compat_task_66b5df29c72e.",
+    "target_url": "http://127.0.0.1:51636/reviewed",
+    "current_url": "http://127.0.0.1:51636/reviewed",
+    "task_result": {
+      "checks": [
+        {
+          "name": "Counter is one",
+          "actual": 1,
+          "passed": true,
+          "expected": 1,
+          "operator": "equals"
+        },
+        {
+          "name": "Input matches frozen value",
+          "actual": "  reviewed  ",
+          "passed": true,
+          "expected": "  reviewed  ",
+          "operator": "equals"
+        },
+        {
+          "name": "Typed values preserved",
+          "actual": {
+            "flag": false,
+            "zero": 0,
+            "empty": null
+          },
+          "passed": true,
+          "expected": {
+            "flag": false,
+            "zero": 0,
+            "empty": null
+          },
+          "operator": "equals"
+        }
+      ],
+      "status": "passed",
+      "page_url": "http://127.0.0.1:51636/reviewed",
+      "definition": {
+        "name": "",
+        "actions": [
+          {
+            "y": null,
+            "type": "fill",
+            "label": "",
+            "value": "  reviewed  ",
+            "seconds": null,
+            "selector": "#note"
+          },
+          {
+            "y": null,
+            "type": "click",
+            "label": "",
+            "value": "",
+            "seconds": null,
+            "selector": "#run"
+          },
+          {
+            "y": null,
+            "type": "wait",
+            "label": "",
+            "value": "",
+            "seconds": 0.0,
+            "selector": ""
+          },
+          {
+            "y": 0,
+            "type": "scroll",
+            "label": "",
+            "value": "",
+            "seconds": null,
+            "selector": ""
+          }
+        ],
+        "task_id": "launch",
+        "assertions": [
+          {
+            "expected": 1,
+            "operator": "equals",
+            "javascript": "Number(document.querySelector('#count').textContent)",
+            "description": "Counter is one"
+          },
+          {
+            "expected": "  reviewed  ",
+            "operator": "equals",
+            "javascript": "document.querySelector('#note').value",
+            "description": "Input matches frozen value"
+          },
+          {
+            "expected": {
+              "flag": false,
+              "zero": 0,
+              "empty": null
+            },
+            "operator": "equals",
+            "javascript": "({flag:false,zero:0,empty:null})",
+            "description": "Typed values preserved"
+          }
+        ],
+        "target_url": "http://127.0.0.1:51636/reviewed"
+      },
+      "failed_count": 0,
+      "observations": [
+        {
+          "index": 0,
+          "actual": 1,
+          "page_url": "http://127.0.0.1:51636/reviewed",
+          "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+          "allocation_id": "2370b90c035f42eea4d6ae627fdc1343"
+        },
+        {
+          "index": 1,
+          "actual": "  reviewed  ",
+          "page_url": "http://127.0.0.1:51636/reviewed",
+          "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+          "allocation_id": "2370b90c035f42eea4d6ae627fdc1343"
+        },
+        {
+          "index": 2,
+          "actual": {
+            "flag": false,
+            "zero": 0,
+            "empty": null
+          },
+          "page_url": "http://127.0.0.1:51636/reviewed",
+          "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+          "allocation_id": "2370b90c035f42eea4d6ae627fdc1343"
+        }
+      ],
+      "passed_count": 3,
+      "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+      "assertion_count": 3,
+      "browser_environment": {
+        "scope": "native_browser_environment_observation_only",
+        "viewport": {
+          "width": 1111,
+          "height": 777
+        },
+        "os_system": "Windows",
+        "allocation": {
+          "host_id": "live-browser-4a021eb3b211",
+          "generation": 1,
+          "allocation_id": "2370b90c035f42eea4d6ae627fdc1343",
+          "lease_namespace": "qa:test:browser:26fc2b46cac04f22ad02b4f5f9517a9b"
+        },
+        "os_release": "10",
+        "acquisition": "native_sdk",
+        "observed_at": "2026-11-21T05:34:06.088144Z",
+        "browser_type": "chromium",
+        "session_name": "fe9bcdc1-4ac5-4d3a-a925-992487376426-dispatch_a-a37412c3fd2928403d4a0cbe6841c140",
+        "launch_channel": null,
+        "browser_version": "151.0.7922.34",
+        "execution_authority": false,
+        "implementation_version": "browser-environment-observation-v1"
+      }
+    },
+    "worker_kind": "native_browser_task_execution",
+    "runtime_backend": "playwright-cli:chromium"
+  },
+  "artifact_materials": [
+    {
+      "id": "c954b2e8-0bbc-445a-9a26-cae95f4f58c6",
+      "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/initial.png",
+      "type": "screenshot",
+      "size_bytes": 4908,
+      "sha256": "489175c18ded37f6fb3e30720217cbee53e91fd5768f2fcdd5057902078a51e8"
+    },
+    {
+      "id": "d4aa3b4f-a8e6-4560-9f66-8dcfd170ef39",
+      "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/final.png",
+      "type": "screenshot",
+      "size_bytes": 5318,
+      "sha256": "9b5c8433fcc1e430fd6119a23256d1d5e537b266e360c5ccec1532e41375c6e7"
+    },
+    {
+      "id": "e30c53d8-77ba-4490-8223-1c702a658930",
+      "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/final_snapshot.yml",
+      "type": "snapshot",
+      "size_bytes": 109,
+      "sha256": "a7bea7e457d1217c8cb3917fd44e431449cac28204bd2b7dd4447d62356306bb"
+    },
+    {
+      "id": "d7466e48-8a16-40fe-b083-8b33c544d92f",
+      "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/page.html",
+      "type": "html",
+      "size_bytes": 228,
+      "sha256": "e0afdd119fcd50ffae13ecf1129160aa7cc8dbc3b348907abf5176012e5f8487"
+    },
+    {
+      "id": "28969124-88a5-4d7a-ac57-7cd06ab5995b",
+      "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/automation_summary.json",
+      "type": "summary",
+      "size_bytes": 753,
+      "sha256": "d788210994e88bbb2a470eb3b5f4eba23e913ffa5dbb9eb700feb20db4b59aff"
+    },
+    {
+      "id": "67acfcb2-37bc-4d9e-9fab-1d86f96f7c0b",
+      "uri": "rustfs://qa-f586-41879e8dfc674facb0e767d64c8c623c/fe9bcdc1-4ac5-4d3a-a925-992487376426/dispatch_a2fdb12d8769/browser-control/playwright_cli_transcript.json",
+      "type": "transcript",
+      "size_bytes": 10044,
+      "sha256": "907a0ffda48f6e55020031239f2818d8c72f2771c00c07bbd2e9f4100235da95"
+    }
+  ]
+}

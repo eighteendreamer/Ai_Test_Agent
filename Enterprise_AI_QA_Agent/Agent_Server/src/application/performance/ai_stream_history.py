@@ -9,7 +9,7 @@ import logging
 from uuid import UUID
 
 from src.application.runtime.tool_job_service import ToolJobService
-from src.schemas.tool_job import ToolJobStatus, ToolOutputObservation
+from src.schemas.tool_job import ToolJobStatus
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from .ai_stream_load import AIStreamLoadPlan, AIStreamLoadReference
@@ -26,7 +26,7 @@ def prepare_ai_stream_history(job, measurement: bytes, *, project_id: str):
                 or job.started_at is None or job.completed_at is None):
             raise ValueError("History requires its original terminal ToolJob")
         output = job.output_payload
-        observation = ToolOutputObservation.model_validate(job.metadata.get("tool_output_observation"))
+        observation = ToolJobService._output_observation(job)
         if observation.non_execution is not None:
             raise ValueError("A non-executed tool is not a load measurement")
         artifacts = [value for value in output["artifacts"] if value.get("type") == "ai_stream_load_json"]

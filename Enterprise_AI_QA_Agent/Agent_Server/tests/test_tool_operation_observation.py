@@ -19,7 +19,9 @@ from src.schemas.tool_job import ToolJobStatus
 from src.application.test_runs.agent_case_execution import AgentCaseApprovalWait
 from src.registry.tools import ToolRegistry
 from src.schemas.run_management import RunItemLeaseRequest
+from src.schemas.session import CreateSessionRequest
 from src.schemas.tool_runtime import ModelToolCall
+from test_case_plan_run_creation import replace_owned_run
 
 
 class FailedDelivery:
@@ -67,6 +69,14 @@ async def test_response_checkpoint_precedes_artifacts_and_approval_recovery_does
     business_http, orders, created = regression_business_http
     async with adapter_environment(tmp_path, business_http, live) as values:
         env, _, reader, sessions, runs, agent, adapter, args, clock, services = values
+        # The existing safety policy now sees fixed task.full_url. Give this
+        # owned loopback fixture a server parent Session, as production does.
+        parent = await sessions.create_internal_session(CreateSessionRequest(
+            title="Owned output-recovery target", project_id=env[0].project_id, mode_key="api_testing",
+            metadata={"environment": "testing", "resource_scope": {"project_url": business_http[0]}}))
+        owned_run = await runs.get_record(env[0].run_id)
+        owned_run.session_id = parent.id
+        replace_owned_run(services["environment"], env[7], owned_run, live)
         gate = PausedDelivery()
         tools = services["tool_runtime"]
         tools._artifact_storage_service = gate

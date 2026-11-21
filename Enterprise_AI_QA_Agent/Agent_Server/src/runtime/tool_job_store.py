@@ -7,6 +7,7 @@ from typing import Protocol
 
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
 from src.schemas.runtime_binding import RuntimeExecutionOwner
+from src.runtime.tool_output_delivery import delivery_metadata
 
 
 class ToolJobStore(Protocol):
@@ -142,7 +143,10 @@ class InMemoryToolJobStore:
                 or job.output_payload != expected_output or job.metadata.get("tool_output_observation") != expected_observation
                 or (owner_token is not None and job.metadata.get("execution_owner_token") != owner_token)):
                 return None
+            metadata = delivery_metadata(job, expected_output=expected_output, expected_observation=expected_observation,
+                output_payload=output_payload, status=status, artifact_count=artifact_count)
             job.status, job.output_payload, job.summary, job.error_message = status, output_payload, summary, error_message
+            job.metadata.update(metadata)
             job.artifact_count = artifact_count
             job.completed_at = job.updated_at = datetime.utcnow()
             return job.model_copy(deep=True)

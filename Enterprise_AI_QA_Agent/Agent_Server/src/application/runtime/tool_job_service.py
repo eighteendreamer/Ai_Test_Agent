@@ -15,6 +15,7 @@ from src.runtime.store import ContinuationLeaseLostError
 from src.schemas.agent import ToolDescriptor
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobDetail, ToolJobRecord, ToolJobStatus, ToolOutputObservation, ToolNonExecutionEvidence
 from src.infrastructure.storage_utils import make_json_safe
+from src.runtime.tool_output_delivery import tool_output_hash, validate_tool_output_observation
 from src.application.runtime.case_action_binding import case_claim_required, CaseActionClaimUnavailable
 from src.application.runtime.case_operation import (
     CaseOperationRecoveryRequired,
@@ -179,15 +180,11 @@ class ToolJobService:
 
     @staticmethod
     def _output_hash(output: dict) -> str:
-        raw = json.dumps(make_json_safe(output), ensure_ascii=False, sort_keys=True,
-            allow_nan=False, separators=(",", ":"))
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        return tool_output_hash(output)
 
-    def _output_observation(self, job: ToolJobRecord) -> ToolOutputObservation:
-        observation = ToolOutputObservation.model_validate(job.metadata.get(OUTPUT_OBSERVATION_KEY))
-        if observation.output_hash != self._output_hash(job.output_payload):
-            raise ValueError(f"ToolJob {job.id} output no longer matches its returned-output checkpoint")
-        return observation
+    @staticmethod
+    def _output_observation(job: ToolJobRecord) -> ToolOutputObservation:
+        return validate_tool_output_observation(job)
 
     async def observe_output(self, job_id: str, *, status: str, output_payload: dict,
                              non_execution: ToolNonExecutionEvidence | None = None) -> ToolJobRecord:
@@ -277,6 +274,13 @@ class ToolJobService:
                 raise RuntimeError(f"ToolJob {job.id} changed while its observed output was being settled")
             logger.warning("tool_output_settlement_existing_terminal_preserved", extra={
                 "tool_job_id": job.id, "status": saved.status.value})
+        delivery = saved.metadata.get("tool_output_delivery")
+        if delivery is not None:
+            logger.info("tool_output_delivery_settled", extra={"tool_job_id": saved.id,
+                "tool_key": saved.tool_key, "run_item_id": saved.metadata.get("run_item_id"),
+                "status": saved.status.value, "artifact_count": saved.artifact_count,
+                "source_output_sha256": delivery["source_output_sha256"],
+                "output_sha256": delivery["output_sha256"], "delivery_sha256": delivery["sha256"]})
         return saved
 
     async def mark_waiting_approval(

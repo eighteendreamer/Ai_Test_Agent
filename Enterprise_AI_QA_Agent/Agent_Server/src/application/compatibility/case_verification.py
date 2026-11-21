@@ -8,7 +8,7 @@ from src.application.compatibility.matrix_adjudication import matrix_selection, 
 from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan, compatibility_selection_ids
 from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
 from src.schemas.compatibility_runner import CompatibilityQueuedTask
-from src.schemas.tool_job import ToolJobStatus, ToolOutputObservation
+from src.schemas.tool_job import ToolJobStatus
 
 
 logger = logging.getLogger(__name__)
@@ -36,10 +36,9 @@ def _original_binding(job):
 
 
 def _original_output(job):
-    observation = ToolOutputObservation.model_validate(job.metadata.get("tool_output_observation"))
+    observation = ToolJobService._output_observation(job)
     if (job.status not in {ToolJobStatus.completed, ToolJobStatus.partial}
-        or observation.status != job.status.value or observation.non_execution is not None
-        or observation.output_hash != ToolJobService._output_hash(job.output_payload)):
+        or observation.status != job.status.value or observation.non_execution is not None):
         raise ValueError("Original compatibility matrix output checkpoint differs")
     return job.output_payload
 

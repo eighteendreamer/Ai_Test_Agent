@@ -16,6 +16,7 @@ from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatu
 from src.runtime.execution_context import current_framework_owner
 from src.runtime.framework_tool_authority import lock_tool_authority, execution_reference, EXECUTION_KEY
 from src.runtime.framework_tool_activity import ACTIVITY_KEY, record_tool_activity
+from src.runtime.tool_output_delivery import delivery_metadata
 from src.runtime.store import ContinuationLeaseLostError
 
 
@@ -168,16 +169,19 @@ class PostgresToolJobStore:
                                status, summary, error_message, artifact_count, owner_token=None):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             previous = lock_tool_authority(cur, self._settings, job_id)
+            metadata = (delivery_metadata(_job_from_row(previous), expected_output=expected_output,
+                expected_observation=expected_observation, output_payload=output_payload,
+                status=status, artifact_count=artifact_count) if previous is not None else {})
             cur.execute(f"""
                 UPDATE {self._settings.database.postgres_tool_job_table}
                 SET output_payload=%s::jsonb, status=%s, summary=%s, error_message=%s,
-                    artifact_count=%s, completed_at=now(), updated_at=now()
+                    artifact_count=%s, metadata=metadata || %s::jsonb, completed_at=now(), updated_at=now()
                 WHERE id=%s AND status IN ('running','resume_requested')
                   AND (%s::text IS NULL OR metadata->>'execution_owner_token'=%s)
                   AND output_payload=%s::jsonb AND metadata->'tool_output_observation'=%s::jsonb
                 RETURNING *
             """, (json.dumps(make_json_safe(output_payload), ensure_ascii=False), status.value,
-                  summary, error_message, artifact_count, job_id, owner_token, owner_token,
+                  summary, error_message, artifact_count, json.dumps(metadata, ensure_ascii=False), job_id, owner_token, owner_token,
                   json.dumps(make_json_safe(expected_output), ensure_ascii=False),
                   json.dumps(expected_observation, ensure_ascii=False)))
             row = cur.fetchone()

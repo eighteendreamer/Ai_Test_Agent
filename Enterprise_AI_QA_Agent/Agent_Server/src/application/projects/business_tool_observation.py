@@ -4,7 +4,7 @@ from src.application.test_runs.agent_case_assessment import literal_value
 from src.modes.api_testing_mode.http_observation import HTTP_OBSERVATION_KEY, HttpResponseObservation, target_in_scope
 from src.runtime.postgres_business_environment_store import environment_digest
 from src.schemas.business_tool_observation import BusinessToolObservation
-from src.schemas.tool_job import ToolOutputObservation
+from src.runtime.tool_output_delivery import validate_tool_output_observation
 
 
 def inspect_tool_observation(snapshot, job, request):
@@ -35,9 +35,7 @@ def inspect_tool_observation(snapshot, job, request):
             limitations.append("observation_precedes_fixed_target_or_has_no_timezone")
             status = "unknown"
         try:
-            checkpoint = ToolOutputObservation.model_validate(job.metadata.get("tool_output_observation"))
-            if checkpoint.output_hash != environment_digest(job.output_payload):
-                raise ValueError("Returned output changed after checkpoint")
+            validate_tool_output_observation(job)
             if not isinstance(task, dict) or task.get("response_status") != observation.hops[-1].status_code:
                 raise ValueError("Response status and origin evidence differ")
         except ValueError:

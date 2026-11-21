@@ -26732,3 +26732,73 @@ git diff --check
 映射：v4 E／§12.2、§13.3→§664→唯一矩阵投影、冻结selection、query/dispatch原来源、三个Assessment入口与需求消费者、前端类型、真实样本/专项与本记录→覆盖/伪造材料12红、查询来源10红及stored漂移4红、缺actual/采集标记2红→最终624绿/10skip＋10官方图绿＋11需求本地服务绿/补齐9skip、独立读回/编译依赖前端类型diff→完整冻结矩阵与原查询消费来源在本节范围内已验，真实模型1skip仍保留→相关文件提交 `【fix】按冻结矩阵核验原查询裁决`，实际ID见Git/交付，不push/PR。原v3和私有日志不暂存。
 
 真实正式 UI AgentCase 图、完整 Runner report／公共 Verification 正向投影、独立 Runner／Worker 故障、其它浏览器／设备／品牌、自然短租约根因、供应商质量与全部其它 v4 出口仍保留，不能把本节或 query 通过当全系统完成。goal保持active，下一步沿原派发→模式桥→查询→审批恢复接入正式UI图；整体仍粗估 **4–8周有效开发与验收**，外部环境／供应商等待另计。
+
+
+## 665. v4 E／§12.2、A3／§11：原工具返回观察与工件交付的独立证明（2026-11-21）
+
+§664 实际提交 `b521f4e53`。继续正式 UI 图前，已读原 query 图／API 端口、browser_task、MCP 工作流、原 RustFS 工件重写和 PG ToolJob 结算。起点只原 v3 草稿／私有日志；不启动其它服务、不增加外部模型调用、依赖或生产路由。P0 的 messages 顺序仍沿 §54／§645 已验证契约，历史自然短租约首因继续保留。
+
+真实红测：新增正式 browser 图草稿复用原评审／claimed RunItem、双审批、模式桥和查询，`f665-formal-browser-red` **1 failed／25.74秒**，原 API 夹具只注册 chrome 能力，固定 UI 要求 chromium，Runner 正确不领取，零页面请求；这是夹具接线缺口。按原 browser 专项接入 leased MCP、精确能力和同 loop AsyncClient/ASGITransport 后，`f665-formal-browser-target` **1 failed／104.90秒**，浏览器已执行、原六工件已上传；查询返回 source_mismatch，合成供应商 responder 又以缺 scope 抛 KeyError，SDK外层表现为ConnectionError。不能把该连接异常误归为供应商故障。
+
+在原查询前只读保存原 PG native Job、绑定 bridge、工件及清理材料，并直接调用原 `_output_observation`，`f665-native-checkpoint-red` **1 failed／28.84秒**，准确得到 `output no longer matches its returned-output checkpoint`。样本证明：原 `observe_output` 在工件上传前记录 handler 返回 hash，随后 `ArtifactStorageService.store_output_artifacts` 把6个本地 path 改为 RustFS URI及存储属性；原 `settle_job_output` 保存了改写后 output，却不保留这个派生交付与原返回的关系。原 browser独立读者按完整 hash 拒绝，行为正确。既有 no-artifact PG／ASGI 通过窗口没有覆盖此差异，不能以旧绿否认真实失败。
+
+真实样本 `tests/fixtures/compatibility/native_browser_artifact_delivery.json` 来自上述 PG 原件，保留原 Job、六工件引用与 bytes SHA；按每项 original_local_path 还原上传前 artifacts 后，**重新计算 hash 与原 tool_output_observation.output_hash 精确相同**，不是人造理想输入。已审阅为本地测试目标／逻辑身份，无凭据；私有 allocation lease／浏览器证据仍只在日志，不入库。`f665-captured-delivery-red` **2 failed／7.81秒**，同一原件分别在 InMemory和真实PG重现。
+
+根因修复是两种事实作用域缺失，不能改原返回hash掩盖：原 `_settle_observed_output`／PG与内存CAS→交付必须与原返回绑定→新增内部 `tool-output-delivery-v1`，在**原状态与expected output/observation CAS结算事务内**一起保存派生receipt，绑定Job／Session／Turn／call／tool／status／artifact_count、原observation SHA、原output SHA与交付output SHA；scope=tool_output_delivery_only、execution_authority=false。没有第二层调度或恢复许可，不改原返回观察时间、hash、non_execution或对象证据回执。回收已返回结果时的 output_delivery interrupted 投影同样走原结算证明，重复终态不新写、不重发。新receipt只有实际输出变化才产生，不为旧记录补造。
+
+原 ToolJobService._output_observation 委托同一只读校验：无receipt的旧输出仍须完整原hash；有receipt同时复核原观察、派生摘要、精确身份／终态／工件数量及显式false，不忽略messages、payload或工件。兼容正式来源、business_tool_observation与AI历史读者同步复用，原native_mode_result本来使用共用服务自动接入。效应采集仍在原返回时点，case-effect-evidence和consumption的原观察摘要不变；新receipt不声称业务断言通过。新字段只在既有JSON metadata中，无DDL／公开函数签名变化；前端 metadata 已为 Record<string,unknown>，没有增设用户流程。旧转换输出缺receipt时继续明确拒绝作为已证实事实，不静默升级历史。
+
+TDD 中间验证：`f665-delivery-core-target` **63 passed／9.15秒**；新增19类output／原观察／receipt摘要／协议／scope／false／身份／状态／计数／缺原件漂移，再加真实PG丢提交回复、服务重建、重复恢复和取消原终态不可改。`f665-delivery-boundaries-target` **1 failed、90 passed、6 skipped／12.79秒**；唯一失败为旧API审批回归首次调用尚未到工具返回，原快照在 `f665-legacy-snapshot-evidence` **1 failed／8.06秒** 证明 seed因§661原安全门 `untrusted_private_target`、job_id=null而拒绝（前一只读诊断 `f665-legacy-safety-evidence`亦1failed／8.06秒）。仅为该回归的自有loopback创建server父Session、沿原继承/编排赋予scope，不改生产策略。`f665-delivery-recovery-target` **101 passed／60.64秒、0skip**，含原审批恢复POST只一次与后续GET/DELETE。初始正式UI正常／故障两窗口 `f665-formal-browser-checkpoint-target` **2 passed／134.86秒**，证明本修复可继续正式UI验收；扩大窗口与新增PNG/HTML/终态不可重领断言属于下一子步，不能用该中间2绿代替。
+
+最终公共影响面 `f665-output-impact-regression` **21 failed、357 passed、20 skipped／617.95秒**，完整398项无deselect；JUnit逐失败检查均是导出时缺 `QA_EFFECT_EVIDENCE_DIR`，不是产品断言失败。按既有专项要求配置本次专用证据目录和真实服务环境门，`f665-final-effect-consumers` **62 passed／118.44秒、0skip**；独立集合比较确认原21failed＋20skip的**全部41个相同testcase身份**均在这62项中通过，没有删测或只挑正例。保存22份原effect/coverage目录和19份relation目录；其它357项来自同一最终生产源码实际通过，不能把首次失败批次改称398全绿。
+
+```powershell
+# Agent_Server；原本机四存储／自有loopback，完整命令与JUnit均按名字保存，不覆盖旧结果。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:RUN_LIVE_BROWSER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f665-delivery-recovery-target `
+  tests/test_tool_output_delivery.py tests/test_tool_operation_observation.py `
+  tests/test_ai_stream_history.py tests/test_compatibility_matrix_adjudication.py
+# 101 passed／60.64秒；0failure/error/skip/deselect，1既有Starlette warning。
+
+$files=@('tests/test_tool_output_delivery.py','tests/test_tool_operation_observation.py',
+  'tests/test_tool_job_schema_lifecycle.py','tests/test_framework_tool_authority.py',
+  'tests/test_framework_tool_activity.py','tests/test_framework_tool_messages.py',
+  'tests/test_framework_tool_projection.py','tests/test_case_effect_evidence.py',
+  'tests/test_case_effect_relations.py','tests/test_case_cleanup_coverage.py',
+  'tests/test_ai_stream_history.py','tests/test_ai_stream_sla_assessment.py',
+  'tests/test_compatibility_browser_observations.py','tests/test_compatibility_matrix_adjudication.py',
+  'tests/test_compatibility_dispatch_result.py','tests/test_compatibility_case_assessment.py',
+  'tests/test_tool_registry_lazy_catalog.py')
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f665-output-impact-regression @files
+# 21 failed、357 passed、20 skipped／617.95秒；21个缺导出目录，20个缺专项环境门，均随后补跑。
+
+$env:RUN_LIVE_CASE_EFFECT_RELATIONS='1'
+$env:RUN_LIVE_CASE_PLANNING_TASKS='1'
+$env:QA_EFFECT_EVIDENCE_DIR=Join-Path (Get-Location) '.codex-logs/f665-effect-evidence'
+$env:QA_EFFECT_RELATIONS_DIR=Join-Path (Get-Location) '.codex-logs/f665-effect-relations'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f665-final-effect-consumers `
+  tests/test_case_effect_evidence.py tests/test_case_effect_relations.py tests/test_case_cleanup_coverage.py
+# 62 passed／118.44秒，0failure/error/skip/deselect。
+$env:RUN_LIVE_DOCUMENT_IMPACT_TASKS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f665-final-business-reader `
+  tests/test_business_applicability.py
+# 7 passed／63.60秒，0failure/error/skip/deselect；本地合成供应商，无外部默认模型调用。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f665-readback.py
+# exit0：13份历史/本轮JUnit、2份真实PG browser交付原件、8份生产源码SHA/mtime；
+# 读回脚本初次缺src import路径，修正本地脚本后成功，不计产品红灯。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/runtime/tool_output_delivery.py `
+  src/runtime/tool_job_store.py src/runtime/postgres_tool_job_store.py src/schemas/tool_job.py `
+  src/application/runtime/tool_job_service.py src/application/compatibility/case_verification.py `
+  src/application/projects/business_tool_observation.py src/application/performance/ai_stream_history.py `
+  tests/test_tool_output_delivery.py tests/test_tool_operation_observation.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# 均通过；ruff/mypy未安装，未运行；无前端字段或行为改动，未重复跑前端全套/build。
+```
+
+读回2份真实PG浏览器材料确认原返回observation摘要保留、派生output摘要不同且receipt完整可核，6工件全部真实上传／下载，原allocation.scope.closed／active_processes0、cleanup completed；这里仍只作为修复原件，不替代下步扩展正式UI断言验收。公共影响面包含真实PG、原owner/活动时间/回执、只读与抢占、实际HTTP／对象捕获／多源清理、受限RustFS和同loop浏览器；合成供应商／受控模型与真实服务分开，不声称真实供应商、任意外部Runner或自然短租约根因通过。8生产源码mtime早于最终影响面命令，私有readback登记SHA。
+
+映射：v4 E／§12.2、A3／§11→§665→原ToolJob返回与CAS结算、独立交付receipt、唯一原件校验／三个消费方、真实失败样本与专项、旧API恢复fixture服务器scope→正式图原件1红／原hash1红、真实样本双store2红→63绿／101绿、影响面357绿/21导出失败/20skip→62补跑覆盖全部41身份＋7业务读者绿、编译依赖diff／独立读回→原返回与交付证明在本节范围内已验；完整v4未完成→仅相关公共修复文件、样本／专项与本记录提交 `【fix】分离原工具返回与工件交付证明`，实际ID见Git/后续交付，不push/PR。
+
+正式UI测试／query夹具保留下一子步草稿，不混原v3／私有日志，不把2个中间UI窗口当完整模式完成。后续继续四协议正常/故障正式UI、终态不可重领、全链消费、独立进程／恢复／Runner及所有其它v4出口。goal保持active；全项目仍粗估 **4–8周有效开发与验收**，外部等待另计。
