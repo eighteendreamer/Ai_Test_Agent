@@ -12,6 +12,7 @@ from src.api.routes.compatibility import router
 from src.application.compatibility.runner_service import CompatibilityRunnerService
 from src.application.runtime.tool_runtime_service import ToolRuntimeService
 from src.registry.tools import ToolRegistry
+from src.runtime.browser_resource_manager import BrowserResourceManager
 from tests.test_native_browser_task import harness, page_target, native_task, cleanup_original
 from tests.test_compatibility_browser_execution import browser_plan
 from tests.test_compatibility_dispatch_result import original
@@ -51,7 +52,10 @@ async def browser_source(h, tmp_path, url, *, transform=None, environment_requir
         native = tools._handlers["browser-control"]
         async def transformed(arguments, context):
             output = await native(arguments, context)
-            transform(output)
+            # Drift is injected into completed page evidence only; startup and
+            # lease failures must reach the original Job/Runner observation.
+            if output["status"] == "completed":
+                transform(output)
             return output
         tools._handlers["browser-control"] = transformed
     app = FastAPI()
@@ -62,7 +66,8 @@ async def browser_source(h, tmp_path, url, *, transform=None, environment_requir
         yield values, http
 
 
-async def execute_browser(http, *, execute=True, report=True, claimed_os="", claimed_devices=()):
+async def execute_browser(http, *, execute=True, report=True, claimed_os="", claimed_devices=(),
+        expected_call_status="completed"):
     prefix = "/api/v1/compatibility"
     registered = await http.post(f"{prefix}/runners/register", json={"runner_id": "original",
         "os": claimed_os, "devices": list(claimed_devices),
@@ -77,13 +82,82 @@ async def execute_browser(http, *, execute=True, report=True, claimed_os="", cla
             params={"assignment_id": task["metadata"]["assignment_id"]})
         assert response.status_code == 200, response.text
         bridge = response.json()
-        assert bridge["mode_call_results"][0]["status"] == "completed", bridge
+        assert bridge["mode_call_results"][0]["status"] == expected_call_status, bridge
     if report:
         response = await http.post(f'{prefix}/runners/original/tasks/{task["task_id"]}/report',
             json={"status": "completed", "assignment_id": task["metadata"]["assignment_id"],
                 "result": {"passed": True, "assertion_count": 2000}})
         assert response.status_code == 200, response.text
     return task, bridge
+
+
+async def test_fixture_preserves_original_startup_lease_loss_before_mutating_page_evidence(
+        harness, tmp_path, page_target, monkeypatch):
+    url, requests, _ = page_target
+    admitted = []
+    original_acquire = BrowserResourceManager.acquire
+
+    async def retire_at_admission(manager, *args, **kwargs):
+        allocation = await original_acquire(manager, *args, **kwargs)
+        admitted.append(allocation)
+        assert await harness.manager.retire(allocation.lease)
+        return allocation
+
+    def drift(output):
+        output["task_result"]["observations"][0]["allocation_id"] = "drifted-allocation"
+
+    monkeypatch.setattr(BrowserResourceManager, "acquire", retire_at_admission)
+    async with browser_source(harness, tmp_path, url, transform=drift) as (values, http):
+        runtime, queue, jobs, _origin, _tc, context, arguments = values
+        task, bridge = await execute_browser(http, expected_call_status="waiting_resource")
+        assert bridge["status"] == "partial" and bridge["ok"] is False
+        [call] = bridge["mode_call_results"]
+        assert call["output"]["status"] == "waiting_resource"
+        assert call["output"]["waiting_reason"] == "browser_lease_lost"
+        assert "task_result" not in call["output"] and "error" not in call["output"]
+        [allocation] = admitted
+        native = await jobs.get_job(call["job_id"])
+        assert native.status.value == "waiting_resource" and native.output_payload == {}
+        assert native.metadata["output_payload"]["waiting_reason"] == "browser_lease_lost"
+        assert await jobs.list_artifacts(tool_job_id=native.id) == []
+        saved = queue._tasks[task["task_id"]]
+        assert saved.status == "completed" and saved.result["passed"] is True
+        before = queue._state_path.read_bytes(), await jobs.get_job_detail(native.id)
+        output = await runtime.handle(arguments, context)
+        assert output["status"] == "partial" and output["runner_terminal"] is True, output
+        [observed] = output["browser_observations"]
+        assert observed["status"] == "not_run" and observed["environment_verified"] is False
+        assert observed["checks"] == [] and output["adjudication_status"] == "not_assessed"
+        assert observed["reason"] == "native_browser_job_unsettled" and observed["tool_job_id"] == native.id
+        assert observed["artifact_id"] == saved.metadata["mode_calls_execution_result_artifact_id"]
+        assert output["matrix_adjudication"]["actual"] is None
+        assert "矩阵结论：未裁决" in output["report_markdown"]
+        assert (queue._state_path.read_bytes(), await jobs.get_job_detail(native.id)) == before
+        for drift in ("reason", "scope", "terminal-output"):
+            changed = native.model_copy(deep=True)
+            if drift == "reason":
+                changed.metadata["output_payload"]["waiting_reason"] = "another-reason"
+            elif drift == "scope":
+                changed.metadata["compatibility_mode_execution"]["execution_id"] = "other-execution"
+            else:
+                changed.output_payload = {"status": "completed"}
+            await jobs._store.save_job(changed)
+            rejected = await runtime.handle(arguments, context)
+            assert rejected["error"] == "compatibility_dispatch_source_mismatch"
+            assert "browser_observations" not in rejected and "matrix_adjudication" not in rejected
+        await jobs._store.save_job(native.model_copy(deep=True))
+        restored = await jobs.get_job_detail(native.id)
+        assert restored.model_copy(update={"updated_at": before[1].updated_at}) == before[1]
+        assert await runtime.handle(arguments, context) == output
+        assert (queue._state_path.read_bytes(), await jobs.get_job_detail(native.id)) == (before[0], restored)
+        assert requests == []
+        cleanup = cleanup_original(harness, "task_cleanup_" + allocation.lease.lease_token)
+        assert cleanup["status"] == "completed"
+        assert not await harness.manager.usage_snapshot()
+        (tmp_path / "browser-original-startup-loss.json").write_text(json.dumps({
+            "bridge": bridge, "native": native.model_dump(mode="json"), "observed": output,
+            "cleanup_original": cleanup, "requests": requests,
+        }, indent=2), encoding="utf-8")
 
 
 @pytest.mark.parametrize("broken,forged", [(False, False), (True, False), (True, True)])

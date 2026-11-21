@@ -27136,3 +27136,41 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f671-readback.py
 ```
 
 映射：v4 E／§12.2→§671→唯一原HTTP/dispatch/lease/native Job/PG reader/cell投影与报告专项→3真实矩阵绿／144消费者绿＋1原启动红／一次结构化诊断绿及原件重算→本地双引擎两用例领域事实已验，历史失租／正式四协议多cell／Session及独立Runner/Worker和真实设备/跨主机仍待验→仅本节测试、ignore放行和记录提交`【test】验证真实跨引擎兼容矩阵`，实际ID见Git/交付，不push/PR。完整v4未完成，粗估仍为**4–8周有效开发与验收**，外部等待另计。
+
+
+## 672. v4 E／§12.2、§11：兼容矩阵保留原生资源等待及原证据（2026-11-21）
+
+§671实际提交`45eacebbc`。本节只修原浏览器工具等待在矩阵查询中的证据丢失，不调整自然租约、调度、自动恢复或终态输出协议。依据：原`test_browser_admission_lifecycle.py::test_lost_admission_owner_cannot_send_driver_start`在真实源租约准备后撤销同一测试所有者→受控复现原启动路径拒绝；`ToolRuntimeService.execute`将规范化资源等待输出保存到ToolJob `metadata.output_payload`，执行输出checkpoint仅适用于completed/partial/failed→原共享读者不能对等待强制终态证明；复用`project_record_output`，先验证原身份／冻结入参／状态，再精确对比原Job等待载荷与原Runner工件。只有符合原park形态、无终态输出/回执的`waiting_resource`返回原`native_browser_job_unsettled`，矩阵沿原规则not_assessed；已终结工具保持完整原输出证明，未扩大任何执行或结算权。无新DTO字段或前端契约。
+
+TDD：以§671原失败工件`failed / {"error":"'task_result'"}`为样本，测试沿真实PG allocation/Redis fence、原HTTP路由和Job/Runner路径撤销本次隔离租约，无页面访问。`f672-native-failure-fixture-red` **1 failed／16.76秒**并重现完全相同的二次KeyError载荷。夹具只对completed原页面输出注入漂移，不替换失败返回；`f672-native-failure-fixture-target` **1 failed／13.80秒**，该测试错误地在终态`output_payload`读等待原因，实际已保存到原Job等待metadata。校正测试读取后`f672-native-wait-query-red` **1 failed／15.11秒**，原`waiting_resource/browser_lease_lost`已到达真实桥及Job，但共享`validate_native_mode_job`用终态payload比较造成整个查询拒绝。补共享原等待投影后`f672-native-wait-query-target` **1 failed／14.28秒**，新正/负例均到达最终原件检查，测试刻意保存并恢复的内存Job被其store正常刷新`updated_at`；修正测试区分受控写入时钟与读者必须不写，保留两次读的整体快照对比。
+
+`f672-native-wait-query-green` **1 passed／11.96秒、0skip/deselect**：同一个受控失租场景的原Job和bridge恢复一致，bridge partial/ok=false、页面零请求、PG清理回执completed、Redis占用归零。即使Runner声称completed/passed，保留原任务终态与该cell not_run、零断言及未裁决报告。篡改等待原因／原execution ID／混入终态输出均拒绝，恢复原等待数据后重复只读结果完全相同。该专项Job store为原内存实现，PG/Redis租约与清理真实，故障是受控撤销；与自然2秒失租原因、独立Runner/Worker和真实正式图多cell是不同证据。
+
+最终源码九个完整消费者文件`f672-final-wait-consumers` **213 passed／225.31秒、0error/skip/deselect**，含原生浏览器漂移/清理、真实两引擎矩阵、API原件、正式派发/准备、矩阵报告、Case Assessment和Verification。原件读回`f672-readback.py` exit0：6份JUnit、两个原Runner红样本、两个最终等待原件和2个源码SHA/mtime。两份实际等待原件的bridge output精确相同于原Job等待metadata，矩阵及cleanup逐份重核。编译、pip check和diff检查通过；ruff/mypy在当前环境未安装。本轮无前端代码/契约变化，未跑前端全套。历史自然失租与§669 Worker乱序首因继续待查；当前再跑Chat Completions既有正式正常/故障消费窗口，证据与提交随后记录。原v3与私有日志保持原位。
+
+```powershell
+# Agent_Server；真实PG/Redis／已有受限RustFS／自有loopback，不计外部供应商。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f672-native-wait-query-green `
+  'tests/test_compatibility_browser_observations.py::test_fixture_preserves_original_startup_lease_loss_before_mutating_page_evidence'
+# 1 passed，0skip。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f672-final-wait-consumers `
+  tests/test_compatibility_browser_observations.py tests/test_compatibility_browser_matrix.py `
+  tests/test_compatibility_api_observations.py tests/test_compatibility_browser_execution.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_matrix_adjudication.py `
+  tests/test_compatibility_matrix_report.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_verification_projection.py
+# 213 passed，0skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f672-readback.py
+# exit0，原件、JUnit与源码摘要。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f672-final-native-formal `
+  tests/test_compatibility_browser_controlled_case.py -k openai_chat_completions
+# 2 passed、6 deselected／145.91秒，0skip；仅正常/故障Chat Completions。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f672-formal-readback.py
+# exit0：两个正式RunItem、12原生messages、24模型对象/12浏览器工件、原报告/Verification一致。
+```
+
+正式消费复验使用官方框架/SDK、本地合成模型HTTP、真实PG/Redis/RustFS、原leased Chromium；两个正常/DOM故障窗口的终态及原消息身份配对、公共Verification矩阵、正式Assessment和原查询矩阵精确一致。其它协议的6项由本专项过滤，未在此批运行；这些正式窗口未注入资源失租，不以其替代受控失租测试或独立Worker强杀验收。
+
+映射：v4 E／§12.2、§11→§672→原漂移fixture和共享`native_mode_result`读者→原二次异常红、原查询排斥红、保留两次测试夹具纠正→目标1绿、九文件213绿、正式代表两窗口＋原件读回→原等待态可读、零原生断言、漂移仍拒绝；自然失租首因及正式多cell／其它完整v4出口待验→仅本节3文件提交`【fix】保留兼容矩阵的原生资源等待`，实际ID见Git/交付，不push/PR。整体goal保持active。

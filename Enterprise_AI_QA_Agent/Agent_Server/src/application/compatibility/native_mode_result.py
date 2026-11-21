@@ -1,6 +1,8 @@
 """Original native Job checks shared by domain observation readers."""
 from src.application.runtime.case_action_binding import _digest
 from src.application.compatibility.mode_context import mode_call_scope
+from src.runtime.tool_output_delivery import DELIVERY_KEY, OBSERVATION_KEY
+from src.schemas.tool_job import ToolJobStatus
 
 
 def validate_native_mode_job(task, reference, index, expected, result, job, jobs, *, tool_key, projected_output):
@@ -15,12 +17,33 @@ def validate_native_mode_job(task, reference, index, expected, result, job, jobs
         or type(job.metadata.get("compatibility_mode_call_index")) is not int
         or job.metadata["compatibility_mode_call_index"] != index
         or _digest(job.input_payload) != _digest(expected) or _digest(result.get("input")) != _digest(expected)
-        or _digest(result.get("output")) != _digest(projected_output)
         or result.get("status") != job.status.value):
         raise ValueError("Original native Job differs from its bound bridge result")
+    parked = job.status == ToolJobStatus.waiting_resource
+    if parked:
+        projected_output = _project_original_resource_wait(job)
+    if _digest(result.get("output")) != _digest(projected_output):
+        raise ValueError("Original native output differs from its bound bridge result")
+    if parked:
+        return
     observation = jobs._output_observation(job)
     if observation.status != job.status.value or observation.non_execution is not None:
         raise ValueError("Native Job has no matching executed-output checkpoint")
+
+
+def _project_original_resource_wait(job):
+    from src.application.runtime.tool_runtime_service import ToolRuntimeService
+
+    # ToolRuntimeService parks this sanitized return in metadata; its output
+    # observer only records completed, partial, or failed returns.
+    returned = job.metadata.get("output_payload")
+    if (job.completed_at is not None or job.output_payload or job.artifact_count
+            or OBSERVATION_KEY in job.metadata or DELIVERY_KEY in job.metadata
+            or not isinstance(returned, dict) or returned.get("status") != job.status.value
+            or not isinstance(returned.get("waiting_reason"), str) or not returned["waiting_reason"].strip()):
+        raise ValueError("Native resource wait differs from its original parked Job")
+    return ToolRuntimeService.project_record_output(tool_key=job.tool_key, result=returned,
+        session_id=job.session_id, artifacts=[], metadata=job.metadata)
 
 
 async def read_projected_native_output(job, jobs):
