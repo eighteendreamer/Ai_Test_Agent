@@ -105,7 +105,9 @@ class CompatibilityRunnerService:
         # Retain the last committed JSON value, not aliases to mutable records
         # returned to callers. Failed saves must also undo in-memory changes.
         self._committed_state_json = '{"schema_version": 1, "runners": [], "tasks": [], "artifacts": []}'
-        self._lock = asyncio.Lock()
+        self._shared_catalog = getattr(self._orchestration_settings,
+            "compatibility_runner_catalog_mode", "single_process") == "shared_local"
+        self._catalog_seen = False
         self._local_artifact_root = (
             Path(__file__).resolve().parents[2] / str(getattr(settings.storage, "artifact_root_dir", "data/artifacts"))
         ).resolve()
@@ -115,7 +117,14 @@ class CompatibilityRunnerService:
         ).resolve()
         self._state_path = self._data_dir / "runner_state.json"
         self._data_dir.mkdir(parents=True, exist_ok=True)
-        self._load_state()
+        self._load_state(recover_interrupted=not self._shared_catalog)
+        if self._shared_catalog:
+            from src.application.compatibility.catalog_lock import SharedLocalCatalogLock
+
+            self._lock = SharedLocalCatalogLock(self._data_dir / "runner_state.lock.sqlite3",
+                lambda: self._load_state(recover_interrupted=False))
+        else:
+            self._lock = asyncio.Lock()
 
     async def register_runner(self, payload: CompatibilityRunnerRegistrationRequest) -> CompatibilityRunnerRecord:
         now = _utc_now()
@@ -1776,10 +1785,13 @@ class CompatibilityRunnerService:
                 lines.append(f"- {task.environment_id} / {task.task_id}：{'; '.join(labels)}")
         return lines
 
-    def _load_state(self) -> None:
+    def _load_state(self, *, recover_interrupted=True) -> None:
         try:
             serialized = self._state_path.read_text(encoding="utf-8")
         except FileNotFoundError:
+            if self._shared_catalog and self._catalog_seen:
+                logger.error("compatibility_runner_state_load_failed", extra={"error_type": "FileNotFoundError"})
+                raise CompatibilityRunnerStateError("Previously observed compatibility catalog is unavailable.") from None
             return
         except (OSError, UnicodeError) as exc:
             logger.error("compatibility_runner_state_load_failed", extra={
@@ -1794,6 +1806,11 @@ class CompatibilityRunnerService:
             logger.error("compatibility_runner_state_load_failed", extra={"error_type": type(exc).__name__})
             raise CompatibilityRunnerStateError("Compatibility runner state is invalid.") from None
         self._committed_state_json = serialized
+        self._catalog_seen = True
+        if not recover_interrupted:
+            # Another API/Worker joining is not a crash of the assigned Runner.
+            # Existing heartbeat/reconciliation rules retain that decision.
+            return
         state_changed = False
         # Interrupted assignments retain their original evidence and position;
         # only untouched queued work remains eligible for dispatch.
@@ -1864,6 +1881,7 @@ class CompatibilityRunnerService:
                 })
             raise CompatibilityRunnerStateError("Compatibility runner state could not be saved.") from None
         self._committed_state_json = serialized
+        self._catalog_seen = True
 
     def _decode_base64(self, value: str) -> bytes:
         raw = str(value or "")

@@ -27431,3 +27431,33 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f682-final-c
 ```
 
 映射：v4 C／§13.3、F／§14.3→§682及§681真实失败→维护collector/analyzer/CLI、真实fixture、20项测试、原命令契约→15红/15绿、75完整绿、真实569行及历史只读复核→可复现的诊断能力已验，**共享计时异常、P0/H07、完整Runner矩阵及独立Worker/main、Session/设备/跨主机和E/F仍未关闭**。下一依赖出口需要稳定且独立的计时基础设施，或先由宿主/WSL运维确定主动调时来源并修复；不继续调tick/clocksource或重复跑同一失租身份求绿。仅本节7文件提交`【feat】提供共享服务时钟的只读诊断`，实际ID见Git/交付；原v3草稿和私有日志不暂存，无push/PR。全系统goal保持active，粗估仍**4–8周有效开发与验收，环境等待另计**。
+
+
+## 683. v4 C／§6.2、E／§12.2：API 与独立 Worker 共用原兼容目录（2026-11-21）
+
+§682实际提交`ef2e6ab32`。先核当前Git、§645/P0当前复验及§677–682事实；原messages路径顺序缺陷的§54修复及后续严格比较保留，P0/H07、共享时钟及其它自然活动首因未关闭。本节不是重复短租约试跑，而是查独立Worker/main链路时发现的另一明确架构缺失：`CompatibilityRunnerService`各进程仅构造时读一次JSON，后续只有进程内asyncio锁；API与原独立Worker各自持有旧副本，且任何新实例都把他进程仍持有的assigned任务视为restart。不能以文件原子replace证明跨进程原子read-modify-write。
+
+依据位置→问题→采用：原RunnerService全部目录方法已经集中在唯一`_lock`边界，原RunnerJournal使用SQLite `BEGIN EXCLUSIVE`持有本地进程所有权→不复制队列/恢复分支或新增调度器→新增显式`compatibility_runner_catalog_mode=shared_local`，在同一原锁边界取得本地SQLite侧车锁并重读原schema1 JSON，再运行原方法/校验/原子replace；锁文件无业务表，不成为第二份任务存储。等待在线程中进行，超时显式失败；沿原Docker CLI的shield采集模式处理取消，强杀由操作系统释放锁。构造/重载不对assigned推定restart，原heartbeat超时/未知效果对账仍负责后续判断。默认single_process和原启动恢复语义不改，不修改实际配置或生产路由。仅同一主机/同一本地文件系统和data_dir适用，网络共享/跨主机、混用模式或旧进程在线切换均未提供。
+
+真实两个冷进程基线`f683-original-multiprocess-red` **4 failed／38.42秒**：热API看不到Worker入队；并发writer撞同一个temp文件并报原保存失败；缺显式配置字段；assignment项因夹具Runner能力误设为web而零领取，不能作为产品误恢复证据。只修测试能力为原selector要求的local_browser，在生产修改前单独`f683-assignment-original-red` **1 failed／17.96秒**：第二真实进程初始化将原assigned改为recovery_required，原报告/任务身份对比失败。额外原锁契约`f683-catalog-lock-contract-red` **3 failed、4 deselected／19.07秒**：他进程可进入原局部锁、取消等待已完成而非阻塞、热读者不观察磁盘损坏。完整红测原始stdout/stderr和响应均保留。
+
+最小实现后`f683-shared-catalog-target` **7 passed／52.02秒**：两个热进程相互看见原入队、重复dispatch不丢对方写、两个并发入队都保留、第二进程加入不改活跃assignment及JSON字节；持锁进程强杀后既有等待者取得锁并只读原件、取消等待不阻塞event loop或遗留锁，损坏原件显式拒绝。之后补原已观察文件缺失不得以旧内存重建、原JSON保存失败内存回滚且释放跨进程锁，以及热Worker读取API原报告/精确重复receipt不改字节；没有放宽原执行权或对未知效果补执行。单/双取消专项`f683-double-cancellation` **2 passed、8 deselected／7.91秒**。
+
+首11文件影响面`f683-final-catalog-consumers` **363 passed、17 skipped／76.50秒**：本命令遗漏RUN_LIVE_PLAN_RUN_CREATION，17项原冻结计划门未打开，不能计完整通过；运行期间只扩展新测试的取消参数，生产源码未动。随后固定最终测试源码并打开原门，完整同11文件`f683-complete-consumers` **382 passed／111.65秒、0failure/error/skip/deselect**，含11新身份、10个真实冷进程/各原请求响应，原默认模式的startup恢复/报告/SQLite journal与mode execution/正式计划消费者均保留。一个既有Starlette warning。这里真实进程只执行原目录方法，未执行模型/领域目标，不冒称完成官方图或生产API/Worker整图；后续仍须用原main及CLI贯通正式输入。
+
+`f683_readback.py`独立核对7份JUnit（含全部红、skip和deselect原批）、最终382唯一身份/11新项、10进程原响应与SHA、4个最终源码SHA/mtime。第一次私有读回因Windows CRLF经过text writer成为CRCRLF而解析到空行，原字节保留；按空分隔行读取后exit0，没有过滤错误响应。原嵌套Settings环境变量独立读取shared_local通过。源码编译、pip check、diff检查通过；ruff/mypy仍未安装，无前端改动不跑前端全套。契约文档说明排空旧进程后全参与者一致选模式、锁侧车不是备份业务材料、未知效果规则不变及网络/跨主机限制。
+
+```powershell
+# Agent_Server；原真实冷进程/本地文件及SQLite；正式冻结消费者依原隔离存储夹具。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f683-complete-consumers `
+  tests/test_compatibility_shared_catalog.py tests/test_compatibility_runner_service.py `
+  tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py `
+  tests/test_compatibility_runner_late_reports.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_frozen_plan.py `
+  tests/test_tool_registry_lazy_catalog.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f683_readback.py
+```
+
+映射：v4 C／§6.2、E／§12.2→§683及§681独立Runner出口→原服务唯一锁/重载、新侧车锁、显式原配置/文档、11测试/ignore→原多进程真实红/恢复专项红/锁3红→7目标绿/363绿17skip保留/最终382完整绿与独立原件→本机共享目录根因已修且经独立进程验证，正式main/Worker/Runner整链、原browser剩余7身份、跨主机及P0/H07/其它E/F仍未验。仅本节7相关文件提交`【fix】同步独立进程的兼容队列目录`，实际ID见Git/交付；原v3及私有证据不暂存，无push/PR。整体goal继续active，粗估仍4–8周有效开发与验收，环境等待另计。

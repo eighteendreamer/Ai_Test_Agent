@@ -2836,3 +2836,25 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m src.cli.runtime_clock_observation
 单点没有比较，不证明时钟健康。不得从异常直接推断哪个组件调时，也不得由报告决定重派、
 绕过 fence 或关闭历史失败。此命令不写任何服务数据、时钟源、tick/freq、校时配置或租约，
 不接入现有部署 preflight 或应用路由；更改共享主机时间设置仍需相应授权。
+
+## 同一主机的兼容队列共享（实施记录 §683）
+
+`orchestration.compatibility_runner_catalog_mode` 默认 `single_process`，保留历史启动时
+将既有 assigned 任务转为 recovery_required 的语义。显式 `shared_local` 用于 API 和独立
+Worker 共同访问**同一台主机、本地文件系统、同一 data_dir**的既有兼容目录。
+配置环境变量为 `ORCHESTRATION__COMPATIBILITY_RUNNER_CATALOG_MODE=shared_local`。
+此项仅选择目录并发访问方式，不启用模式路由、Worker 或外部目标执行。
+
+共享模式复用原 `runner_state.json` schema 1 与所有报告/派发/执行权规则。每个原服务方法
+进入现有锁边界时，先取得 SQLite `BEGIN EXCLUSIVE` 本地进程锁，再重新读取原 JSON；
+同一锁一直覆盖原方法的读、校验和原子替换。等待锁在线程中执行，有界超时和取消均显式传播，
+强杀释放操作系统持有的锁。`runner_state.lock.sqlite3` 只是无业务表的锁文件，不是第二份
+任务存储或备份来源。原目录备份与还原仍针对 JSON 和实际引用工件。
+
+另一个服务进程加入无法证明 Runner 已中断，因此共享模式初始化/重读不重写 assigned 状态；
+原 Runner 心跳超时、未知效果核查、手工重派及 journal 规则继续生效。已观察目录后来缺失、
+损坏或写入失败时显式拒绝，不能用进程旧副本覆盖原件。
+
+启用前须先排空并停止访问该目录的旧模式进程，再以一致模式启动全部参与者；两种模式不可
+混用。网络共享文件系统、不同主机、多副本部署和旧进程在线滚动切换不由这个本地锁支持，
+仍需单独设计和验收。未修改实际配置，未授权任何生产默认切换。

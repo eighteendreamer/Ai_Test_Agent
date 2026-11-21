@@ -275,6 +275,7 @@ class OrchestrConfig(BaseModel):
     test_run_lease_reaper_interval_seconds: float = 30.0
     compatibility_runner_heartbeat_timeout_seconds: int = 120
     compatibility_runner_max_automatic_retries: int = Field(default=3, ge=0)
+    compatibility_runner_catalog_mode: Literal["single_process", "shared_local"] = "single_process"
 
     mcp_stdio_command_allowlist: list[str] = Field(
         default_factory=lambda: ["npx", "uvx", "node", "python", "python3"]
