@@ -40,6 +40,7 @@ def page_target():
         def do_GET(self):
             requests.append(self.path)
             body = ('<!doctype html><meta charset="utf-8"><title>Fixed browser</title>'
+                '<link rel="icon" href="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">'
                 '<input id="note"><button id="run" onclick="'
                 + ("" if broken[0] else "document.querySelector('#count').textContent='1'")
                 + '">Run</button><span id="count">0</span>').encode()

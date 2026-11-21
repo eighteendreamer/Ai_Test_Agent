@@ -27272,3 +27272,36 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f678-artifac
 ```
 
 映射：v4 A3／§9、E／§12.2→§678→`ArtifactStorageService`根外身份与真实RustFS、单元键回归→原覆盖红／中间夹具红+skip／47最终绿→对象身份与旧链接兼容已验；正式多cell/24个不同对象进入§677续验→仅本节4文件提交`【fix】隔离同名工具工件的对象路径`，实际ID见Git/交付。没有修改旧存量对象或默认路由；无push/PR。
+
+§677续验补记（保留§678历史位置）：§678实际提交`70db04c9c`。`f677-final-matrix-four-protocols` **7 passed、1 failed、8 deselected／915.50秒、0skip**，生产对象键修复后所有已生成正式结果每窗4Job／24个唯一对象；四协议DOM故障都正式failed且10/12，三协议正常passed/12/12。唯一Responses正常窗在第一个Firefox open命令出现原15秒deadline timeout，尚未产出该cell task_result；随后第二个Firefox任务completed，不把缺cell结果伪造成通过。原Runner错误`python playwright-cli command timed out after 15s`和该窗清理原件保留；当前内存观测最低约0.395GiB，但不能确定为首因。`read_browser_evidence`显式断言原Job为completed再索引页面证据，以便保留原启动错误而非二次KeyError。
+
+`f677-responses-startup-diagnostic`正对原失败身份执行一次不改参数的阶段诊断：官方SDK的driver/browser/context/page/navigation调用与事件循环/内存计时。若通过仍不关闭原超时；不加长15秒超时、不修改2秒资源租约或关闭用户应用。独立读回7份整图与原JUnit、21调用/42原生messages/84模型对象/168唯一浏览器工件均一致；§677最终共享夹具影响面尚待执行。原Writer/reader诊断69个写边界、1182次读accepted、0rejected，未捕获§669乱序，不能据此关闭。
+
+§677终态续记：上述Responses原失败身份的单次诊断为 **1 passed／114.13秒、0skip/deselect**。两个Firefox open分别3.3392／2.6049秒，driver 0.298／0.300秒、launch 0.447／0.417秒；事件循环最大采样间隔1.031秒、可用内存最低1.5406GiB。只证明本次未重现，不将§677原15秒启动超时改写为已关闭，也不把7＋1复验写成原批8项全绿。
+
+共享原正式图完整影响面 `f677-final-shared-native` **38 passed、2 failed、8 deselected／2671.69秒、0error/skip**，一个既有Starlette弃用warning。四文件包括query16、原单cell browser8、API12及回归生命周期4；4个生命周期各有父/子两图，故实际成功原件为42份。原多cell8项由`-k 'not cross_engine'`排除，仍引用本节独立原批及一次诊断，不混为同批。失败逐项保留：
+
+- `query_denied-google_gemini_generate_content`在第二次图返回、原审批再停靠时，`record_tool_activity`先记录拒绝，随后原`read_tool_activity`拒绝`Tool activity differs from its durable job state`。当时尚未作第二次审批决定，不能归为Gemini拒绝消息格式错误；原日志没有完整失败Tool活动原件，首因待查。
+- `[True-openai_responses]`原单cell browser窗口返回`waiting_resource / browser_lease_lost`，没有页面请求；原Runner模式执行工件保留该原输出，新的显式Job状态断言避免二次KeyError。没有把资源等待算作领域失败或passed。
+
+对上述两个原身份仅一次有界诊断 `f677-shared-original-failures-diagnostic` **2 passed／130.81秒、0error/skip/deselect**。私有plugin调用原Worker/Tool活动读写函数、原Redis acquire/renew/bind、原PG allocation、原SDK启动，记录前后时间/返回/异常与原boundary；不修改参数、返回、校验、租约或deadline。18个Worker写边界、446次原活动读、14次Tool写与20次Tool读全部accepted；浏览器24次原续租全部成功，启动1.295527秒、最大loop采样间隔0.905343秒、可用内存最低0.376431GiB。该观察再次说明低可用内存本身不足以证明首因，不清除原自然失租、新Tool活动拒绝或§669 Worker乱序。不能靠循环复验求绿。
+
+`f677_shared_readback.py` exit0：独立解析原40项JUnit、原两个失败身份、42份完整图归档和4份新回归生命周期，逐份核实每图3次调用/30tokens、12模型对象、原请求完整SHA与预留、完整6原生消息及工具配对、正式结果/settlement、公共同源矩阵与浏览器清理。四协议父失败→新回归通过均保留原用例版本；新增active版本不替换原失败版本，父结果不变，passed结果创建回归仍409。`f677_readback.py`再次分别读取原7份跨引擎结果、Responses一次复验与两项共享诊断；原批失败数不被覆盖。当前P0 Delta专项 `f677-current-p0-delta` **7 passed／25.99秒、0skip/deselect**，验证当前固定源码的路径顺序/官方物化；不代替独立Worker或P0/H07完整出口。页面夹具和原生终态完整文件回归随后补记。
+
+```powershell
+# Agent_Server；已有隔离PG/MySQL/Redis、受限RustFS、固定浏览器、自有loopback及合成模型HTTP。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f677-final-shared-native `
+  tests/test_compatibility_query_controlled_case.py tests/test_compatibility_browser_controlled_case.py `
+  tests/test_compatibility_api_controlled_case.py tests/test_compatibility_regression_controlled_case.py -k 'not cross_engine'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f677_shared_readback.py
+$env:PYTHONPATH=(Get-Location).Path + ';' + (Join-Path (Get-Location) '.codex-logs')
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f677-shared-original-failures-diagnostic `
+  'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[query_denied-google_gemini_generate_content]' `
+  'tests/test_compatibility_browser_controlled_case.py::test_reviewed_native_browser_query_reaches_real_page_and_formal_verdict[True-openai_responses]' `
+  -p f677_shared_failure_diagnostics
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f677-current-p0-delta tests/test_framework_delta_replay_order.py
+```
+
+最终 `f677-final-page-and-terminal` 完整 `tests/test_native_browser_task.py tests/test_framework_native_terminal.py` **33 passed／33.78秒、0error/skip/deselect**（一个既有Starlette warning），保留页面真实效果、原进程作用域、原生合法审批/消息与漂移负例。编译、pip check、Git diff检查通过；ruff/mypy未安装，未运行。此步没有前端契约改动，不跑前端全套；没有真实第三方或跨设备/跨主机调用。映射：v4 E／§12.1–12.2、§13.3→§673/677及§678依赖→三个正式/页面测试→原预算/覆写/启动/活动/失租失败全部保留，原7绿1红与一次复验、共享38绿2红及一次诊断、P0路径7绿和页面/终态33绿→当前本机双引擎矩阵正负业务语义已获得原件证明，整体稳定性、自然失租/超时/活动首因及独立Runner/Worker、Session/跨设备/跨主机和完整F仍待验→仅三个测试与实施记录提交`【test】验收正式双引擎矩阵与共享审批链路`，实际ID见Git/交付。§679新预算策略红测草稿、原v3草稿与私有日志不暂存；无push/PR。完整v4继续active，粗估仍**4–8周有效开发及验收**，外部等待另计。
