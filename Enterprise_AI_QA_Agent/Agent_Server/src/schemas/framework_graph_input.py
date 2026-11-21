@@ -91,7 +91,7 @@ class _FrameworkGraphInputFields(BaseModel):
             raise ValueError("Tool projection material requires its supported prepared graph format")
         if "verification_projection_version" in self.feature_flags and (
             type(self.feature_flags["verification_projection_version"]) is not int
-            or self.feature_flags["verification_projection_version"] != 1 or self.schema_version != 2):
+            or self.feature_flags["verification_projection_version"] not in {1, 2} or self.schema_version != 2):
             raise ValueError("Verification preparation requires its supported prepared graph format")
         if "result_projection_version" in self.feature_flags and (
             type(self.feature_flags["result_projection_version"]) is not int
@@ -130,6 +130,8 @@ class _FrameworkGraphInputFields(BaseModel):
     @property
     def required_message_stage_version(self):
         version = self.feature_flags.get("tool_projection_version")
+        if self.feature_flags.get("verification_projection_version") == 2:
+            return 31
         if "harness_settings_version" in self.feature_flags:
             return 29
         if "summary_coverage_version" in self.feature_flags:
@@ -166,7 +168,7 @@ class FrameworkPreparedGraphInputAsset(_FrameworkGraphInputFields):
         version = (state.get("context_bundle") or {}).get(TOOL_PROJECTION_VERSION_KEY)
         if version != self.feature_flags.get("tool_projection_version") or (version is not None and type(version) is not int):
             raise ValueError("Tool projection material format differs from its frozen runtime preparation")
-        from src.schemas.framework_verification_projection import FrameworkVerificationPreparation, VERIFICATION_PREPARATION_KEY
+        from src.schemas.framework_verification_projection import parse_verification_preparation, VERIFICATION_PREPARATION_KEY
 
         context = state.get("context_bundle") or {}
         if self.harness_settings is not None and context.get(HARNESS_SETTINGS_KEY) != self.harness_settings.model_dump():
@@ -189,10 +191,12 @@ class FrameworkPreparedGraphInputAsset(_FrameworkGraphInputFields):
                 or self.feature_flags.get("result_projection_version") != result_version):
                 raise ValueError("Result projection differs from its original graph format")
         if VERIFICATION_PREPARATION_KEY in context or "verification_projection_version" in self.feature_flags:
-            if self.feature_flags.get("verification_projection_version") != 1 or VERIFICATION_PREPARATION_KEY not in context:
+            if VERIFICATION_PREPARATION_KEY not in context:
                 raise ValueError("Verification preparation differs from its original graph format")
-            FrameworkVerificationPreparation.model_validate(context[VERIFICATION_PREPARATION_KEY]).require_context(context,
+            preparation = parse_verification_preparation(context[VERIFICATION_PREPARATION_KEY]).require_context(context,
                 session_id=self.session_id, turn_id=self.turn_id, trace_id=self.trace_id)
+            if self.feature_flags.get("verification_projection_version") != preparation.schema_version:
+                raise ValueError("Verification preparation differs from its original graph format")
         if TERMINAL_EVENT_PREPARATION_KEY in context or "terminal_event_projection_version" in self.feature_flags:
             if (self.feature_flags.get("terminal_event_projection_version") != 1
                 or TERMINAL_EVENT_PREPARATION_KEY not in context or result_version != 1):

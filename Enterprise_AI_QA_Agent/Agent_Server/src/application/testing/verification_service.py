@@ -11,6 +11,7 @@ from src.schemas.session import VerificationEvidence, VerificationResult, Verifi
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_verification_projection import (
     FrameworkVerificationPreparation, VERIFICATION_PREPARATION_KEY, VerificationProjectionIdentity,
+    parse_verification_preparation,
 )
 
 logger = logging.getLogger(__name__)
@@ -50,9 +51,11 @@ class VerificationService:
         results: list[VerificationResult] = []
         context_bundle = context_bundle or {}
         raw = context_bundle.get(VERIFICATION_PREPARATION_KEY)
-        preparation = (FrameworkVerificationPreparation.model_validate(raw).require_context(context_bundle,
+        preparation = (parse_verification_preparation(raw).require_context(context_bundle,
             session_id=session_id, turn_id=turn_id, trace_id=trace_id)
             if VERIFICATION_PREPARATION_KEY in context_bundle else None)
+        if preparation is not None and preparation.rules_version != 1:
+            raise ValueError("Verification rules are not enabled for projection")
         for item in tool_results:
             projection = (VerificationProjectionIdentity.for_record(preparation, item, context_bundle)
                 if preparation is not None else None)

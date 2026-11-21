@@ -63,6 +63,21 @@ class FrameworkVerificationPreparation(BaseModel):
         return self
 
 
+class FrameworkMatrixVerificationPreparation(FrameworkVerificationPreparation):
+    """Separate codec for native matrix rules; v1 bytes and semantics stay fixed."""
+    schema_version: Literal[2] = 2
+    rules_version: Literal[2] = 2
+
+
+def parse_verification_preparation(value) -> FrameworkVerificationPreparation:
+    """Select the original codec without upgrading a historical preparation."""
+    if isinstance(value, FrameworkVerificationPreparation):
+        value = value.model_dump(mode="json")
+    reader = (FrameworkMatrixVerificationPreparation
+        if isinstance(value, dict) and value.get("schema_version") == 2 else FrameworkVerificationPreparation)
+    return reader.model_validate(value)
+
+
 @dataclass(frozen=True)
 class VerificationProjectionIdentity:
     preparation: FrameworkVerificationPreparation

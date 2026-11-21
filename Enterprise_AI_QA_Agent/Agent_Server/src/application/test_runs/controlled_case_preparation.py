@@ -8,6 +8,7 @@ from src.application.test_runs.plan_snapshot_identity import execution_attempt, 
 from src.schemas.controlled_case_graph_input import freeze_controlled_graph_input
 from src.schemas.controlled_case_task_input import ControlledCaseTaskInputAsset, parse_controlled_case_task_input
 from src.schemas.framework_approval import approval_value_hash
+from src.schemas.framework_verification_projection import parse_verification_preparation
 
 
 logger = logging.getLogger(__name__)
@@ -61,7 +62,9 @@ def prepare_controlled_case_input(*, detail, item, version, attempt_id, binding,
         if result_preparation is not None:
             payload.update(schema_version=3, result_preparation=result_preparation.model_dump(mode="json"))
         if verification_preparation is not None:
-            payload.update(schema_version=4, verification_preparation=verification_preparation.model_dump(mode="json"))
+            original = parse_verification_preparation(verification_preparation)
+            payload.update(schema_version={1: 4, 2: 5}[original.schema_version],
+                verification_preparation=original.model_dump(mode="json"))
         asset = parse_controlled_case_task_input({**payload, "asset_sha256": approval_value_hash(payload)})
     except (TypeError, ValueError) as exc:
         logger.warning("controlled_case_input_preparation_rejected", extra={**scope,

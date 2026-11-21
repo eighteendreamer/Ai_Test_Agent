@@ -26892,3 +26892,51 @@ npm.cmd run typecheck
 独立读回按每份原plan/tasks/冻结selection重新渲染报告，精确比较原query Job与native ToolMessage，20份完整6messages／12模型对象／3调用账本均保留；累计120messages／240模型对象。20份IAM/桶清理及6份影响面浏览器scope.closed、active_processes0、cleanup completed逐份确认。6份最终源码mtime早于两批最终命令；原件、完整stdout/stderr、JUnit与SHA均在私有`.codex-logs/f667-*`，不暂存。
 
 映射：v4 E／§12.2、B／§16→§667→唯一矩阵复核/原query报告、当前Session展示、真实fixture与专项→9后端红/3前端红→91目标绿/8前端绿→中间254绿/1自然失租失败、原参数诊断1绿但首因未关闭→最终255影响面＋20正式图全绿、独立读回/typecheck/编译依赖diff→报告与当前会话消费已验；公共Verification版本化来源消费、恢复及完整模式出口继续待实现/待验→仅本节11个相关文件提交`【feat】发布原矩阵裁决报告`，实际ID见Git/后续交付，不push/PR。原v3草稿保留。整体未完成，后续继续下一子步；全项目仍粗估**4–8周有效开发与验收**，真实供应商/环境等待另计。
+
+
+## 668. v4 A2／§9.2、B／§16、F／§14.1：Verification v2 格式先读与旧能力领取前延迟（2026-11-21）
+
+§667实际提交`fa0de7282`。先审阅原Verification builder／preparation、graph input／message stage、正式输入／准入重建／命令联合类型、Worker能力检查及同类测试。本节只补新规则格式的兼容读者，生产Runtime准备入口继续写原rules_version=1；不把格式可读当实际矩阵判定或完整模式完成。v2判定尚未接入时builder明确拒绝`Verification rules are not enabled for projection`，不能静默使用旧unassessed判定。
+
+依据位置→问题→采用：原`framework_tool_projection.parse_tool_projection`保留v1并选v2 codec→直接修改rules1会改变旧恢复结论和稳定UUID→保留原`FrameworkVerificationPreparation`及其字段／摘要，新增独立schema2/rules2子类与唯一parser，布尔版本、未知字段、混配规则／摘要均拒绝。原graph.required_message_stage_version与Worker.max版本→旧制品可能领取不理解的新规则→v2图flag与preparation版本严格对应，message stage31作为格式下限；正式输入新增v5＋v2 preparation，旧v4仍只接受v1。旧max30/max4能力在原领取边界延迟，不增加调度或执行权。新codec使用不同schema版本，因此旧读者现有schema_version兼容规则可识别未来格式，不把同codec内矛盾rules版本伪装成可恢复事实。
+
+TDD `f668-rules-reader-red` **12 failed、4 passed／9.52秒**：缺少parser／v2图／能力声明／正式输入codec及明确投影拒绝。最小实现后`f668-rules-reader-target` **94 passed／9.15秒**，覆盖v1/v2往返、版本/摘要/scope/未知字段负例、原规则确定性身份/时间及既有图输入。随后补真实PG message-stage记录／旧max30领取前延迟、正式v5原准入／旧max4领取前延迟、原任务attempt和完整数据库摘要不变断言。
+
+扩大中间批`f668-pg-reader-target` **3 failed、82 passed／29.61秒、0skip**：一项发现AgentTaskCommandV2序列化联合类型遗漏v5，已同步所有输入类型；另两项旧reader测试期待`framework_runtime_kind_unavailable`，当前原dispatcher在没有正式Runtime端口时先报`framework_case_execution_port_unavailable`。私有`f668-legacy-capability-baseline`使用HEAD原能力模块，原两项同样复现该精确拒绝原因；该诊断总计3failed/51deselected，其中第三项是旧max4与当前v5 parser混合后，合成future5已成为已知但缺字段格式，不作为完整HEAD快照或产品回归结果。校正两项陈旧原因断言，保留原“零领取／整库不变／重复投递”要求；future负例改按当前最大版本+1，仍严格验证未来格式延迟。
+
+独立`f668-formal-command-target` **1 failed／8.04秒**继续揭示原准入的同源重建把v2 preparation重新装成v4输入。沿原`prepare_controlled_case_input`用同一parser保留原版本映射v1→v4、v2→v5，不改当前Runtime写入选择，也不从旧输入补造v2。所有失败／stdout/stderr/JUnit保留，不覆盖。完整跨层回归正在运行，最终结果、读回、范围检查与提交随后追加。原v3草稿／私有证据不暂存；整个v4继续active，下一出口是原来源认证与矩阵规则投影、审批恢复及实际新运行验收。
+
+最终补记：完整11文件`f668-final-reader-consumers` **1 failed、426 passed／724.34秒、0error/skip/deselect**。唯一失败是`test_future_case_originals_defer_before_claim_without_changing_facts[future_input]`仍把v5写死为未来格式；现在v5已知但缺少runtime/result/verification preparation，依法报已知格式缺字段，不能为取绿把此错误改成自动延迟。只把该未来负例改为当前最大输入版本+1，原缺字段失败保留；实际生产8文件没有在该批后再修改。随后完整补跑该租约文件、新读者文件与正式输入文件，`f668-final-reader-boundaries` **103 passed／48.01秒、0failure/error/skip/deselect**。独立集合比对确认这103项恰好覆盖上批三个文件的全部同名testcase，包含唯一失败身份；没有删测或挑正例。不得把首批改称427全绿。
+
+```powershell
+# Agent_Server；既有真实PG/Redis等服务，原隔离UUID表/命名空间；无新增外部模型调用。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f668-final-reader-consumers `
+  tests/test_verification_rules_reader.py tests/test_case_execution_verification.py `
+  tests/test_framework_graph_input_asset.py tests/test_controlled_case_task_input.py `
+  tests/test_framework_stage_reader_admission.py tests/test_controlled_case_admission.py `
+  tests/test_controlled_case_execution_lease.py tests/test_controlled_case_result_asset.py `
+  tests/test_controlled_case_finalization.py tests/test_framework_approval_graph_input.py `
+  tests/test_controlled_case_graph_input.py
+# 1 failed、426 passed／724.34秒；完整427项，0skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f668-final-reader-boundaries `
+  tests/test_controlled_case_execution_lease.py tests/test_verification_rules_reader.py `
+  tests/test_controlled_case_task_input.py
+# 103 passed／48.01秒，0skip/deselect；覆盖上批完整三个文件及原失败身份。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f668-readback.py
+# exit0：7份JUnit，完整边界身份集合、5个原审批独立Worker强杀窗口、8生产/3测试源码SHA/mtime。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/schemas/framework_verification_projection.py src/schemas/framework_graph_input.py `
+  src/schemas/framework_message_stage.py src/schemas/controlled_case_task_input.py src/schemas/agent_task.py `
+  src/runtime/framework_worker_capabilities.py src/application/testing/verification_service.py `
+  src/application/test_runs/controlled_case_preparation.py tests/test_verification_rules_reader.py `
+  tests/test_controlled_case_task_input.py tests/test_controlled_case_execution_lease.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# 均通过。无前端改动，不重复前端全套/build；ruff/mypy仍未安装，未运行。
+```
+
+真实PG验证包含新v2原message-stage31的首次记录/幂等记录/降级stage拒绝、旧max30失租投递前延迟与原attempt不变；正式v5经原准入事务保存后，旧max4在首次claim前延迟，整库摘要不变、attempt_no=0、原账本零调用。既有恢复影响面包含原结果保留/唯一finalizer/原审批完整图及5个独立进程强杀窗口；这些历史准备仍为rules1，不能称v2判定/强杀恢复已验。官方框架及独立进程真实，本地合成供应商与单元替身如原测试所声明，不声称第三方真实供应商或完整E/F发布门。
+
+映射：v4 A2／§9.2、B／§16、F／§14.1→§668→独立v2 preparation/parser、图flag/stage31、正式v5/命令联合类型/原准入重建、Worker格式能力与三测试文件→12红/4既有绿→94目标绿→3边界红/1原重建红→完整426绿/1陈旧future负例红→103完整边界绿＋7JUnit/源码独立读回、编译依赖diff→新格式先读与旧能力领取前延迟已验；当前写入仍v1，v2原来源判定及新运行/审批恢复仍待实现验证→仅本节13个相关文件提交`【feat】增加矩阵验证规则兼容读者`，实际ID见Git/后续交付，不push/PR。
+
+另有本轮自行准备、尚未运行的§669草稿`test_compatibility_verification_projection.py`与`formal_browser_verification_records.json`，只含§667两个已验收browser正式图的原native工具记录及通过原context builder重建、摘要与原Job绑定相同的冻结上下文。未混入本节提交，不作为绿色证据；后续先跑其红测再实现。原v3草稿与私有日志继续保留。全项目仍粗估**4–8周有效开发与验收**，外部供应商/环境等待另计；整体goal保持active。

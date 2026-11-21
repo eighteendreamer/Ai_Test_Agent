@@ -18,7 +18,9 @@ from src.schemas.controlled_case_graph_input import ControlledCaseGraphInputAsse
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_graph_input import FrameworkRuntimePreparation
 from src.schemas.framework_transcript import CONTROLLED_CASE_CONTEXT_VERSION_KEY
-from src.schemas.framework_verification_projection import FrameworkVerificationPreparation, VERIFICATION_PREPARATION_KEY
+from src.schemas.framework_verification_projection import (
+    FrameworkVerificationPreparation, FrameworkMatrixVerificationPreparation, VERIFICATION_PREPARATION_KEY,
+)
 from src.schemas.run_management import RunPlanSnapshotIdentity
 
 
@@ -183,6 +185,12 @@ class ControlledCaseFinalizationTaskInputAsset(ControlledCaseResultTaskInputAsse
         return self
 
 
+class ControlledCaseMatrixTaskInputAsset(ControlledCaseFinalizationTaskInputAsset):
+    """v5 selects native matrix rules without reinterpreting v4 preparations."""
+    schema_version: Literal[5]
+    verification_preparation: FrameworkMatrixVerificationPreparation
+
+
 def controlled_case_native_input(context, attempt_id, turn_id):
     """Protocol user role denotes formal input, NOT a persisted business user row."""
     from langchain_core.messages import HumanMessage
@@ -223,6 +231,6 @@ def parse_controlled_case_task_input(value) -> ControlledCaseTaskInputAsset:
     except (TypeError, ValueError) as exc:
         raise ValueError("Controlled case input contains non-persistable execution data") from exc
     reader = {2: ControlledCasePreparedTaskInputAsset, 3: ControlledCaseResultTaskInputAsset,
-        4: ControlledCaseFinalizationTaskInputAsset}.get(
+        4: ControlledCaseFinalizationTaskInputAsset, 5: ControlledCaseMatrixTaskInputAsset}.get(
         value.get("schema_version") if isinstance(value, dict) else None, ControlledCaseTaskInputAsset)
     return reader.model_validate(value)

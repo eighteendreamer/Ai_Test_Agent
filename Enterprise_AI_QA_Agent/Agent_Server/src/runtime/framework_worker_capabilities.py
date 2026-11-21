@@ -38,7 +38,7 @@ class FrameworkWorkerCapabilities:
     dependency_lock_sha256: str
     deepagents_available: bool
     runtime_version: str = FRAMEWORK_RUNTIME_VERSION
-    message_stage_max_version: int = 30
+    message_stage_max_version: int = 31
     context_transcript_enabled: bool = True
     turn_context_assembly_enabled: bool = True
     native_summary_coverage_enabled: bool = True
@@ -46,7 +46,7 @@ class FrameworkWorkerCapabilities:
     release_reference: FrameworkReleaseReference | None = None
     model_budget_max_version: int = 2
     controlled_case_available: bool = False
-    controlled_case_input_max_version: int = 4
+    controlled_case_input_max_version: int = 5
     controlled_case_checkpoint_max_version: int = 14
     controlled_case_settlement_admission_available: bool = False
     controlled_case_settlement_max_version: int = 1

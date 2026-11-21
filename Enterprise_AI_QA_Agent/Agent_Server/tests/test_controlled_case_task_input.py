@@ -244,7 +244,7 @@ async def test_case_future_formats_defer_but_digest_corruption_is_a_validation_e
     raw = command(s, prepare(s)).model_dump(mode="json")
     material = raw["case_execution_input"]
     if changed == "future_version":
-        material["schema_version"] = 5
+        material["schema_version"] = FrameworkWorkerCapabilities("a" * 64, True).controlled_case_input_max_version + 1
     elif changed == "extra":
         material["future_field"] = 1
     else:
@@ -271,7 +271,7 @@ async def test_current_workers_read_but_cannot_claim_or_execute_formal_case_comm
     delivery = QueuedTask("formal-case-delivery", value.model_dump(mode="json"))
     assert FrameworkWorkerCapabilities.require_command_format(delivery.payload) == value
     for _ in range(2):
-        with pytest.raises(TaskDeferred, match="framework_runtime_kind_unavailable"):
+        with pytest.raises(TaskDeferred, match="framework_case_execution_port_unavailable"):
             await dispatcher.handle_v2(delivery, worker_id="reader-only")
     with pytest.raises(ValueError, match="v2 worker stream"):
         await dispatcher.handle(delivery, worker_id="legacy")
@@ -381,7 +381,7 @@ async def test_real_pg_reader_refuses_simulated_future_case_without_task_or_sess
         idempotency_key="simulated-case-reader")
     wire = value.model_dump(mode="json")
     if future_format:
-        wire["case_execution_input"]["schema_version"] = 5
+        wire["case_execution_input"]["schema_version"] = FrameworkWorkerCapabilities("a" * 64, True).controlled_case_input_max_version + 1
     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
         cur.execute(f"UPDATE {h.tasks._tasks} SET operation='case_execute', input_payload=%s::jsonb WHERE id=%s",
             (json.dumps(wire), value.task_id))
@@ -404,7 +404,7 @@ async def test_real_pg_reader_refuses_simulated_future_case_without_task_or_sess
     redis_before = await redis_state()
     h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(selected.dependency_lock_sha256, True))
     for _ in range(2):
-        reason = "framework_command_format_unavailable" if future_format else "framework_runtime_kind_unavailable"
+        reason = "framework_command_format_unavailable" if future_format else "framework_case_execution_port_unavailable"
         with pytest.raises(TaskDeferred, match=reason):
             await h.dispatcher.handle_v2(QueuedTask("simulated-case", wire), worker_id="reader-only")
     assert snapshot() == before
