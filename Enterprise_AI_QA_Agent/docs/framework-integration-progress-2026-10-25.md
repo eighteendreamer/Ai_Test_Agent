@@ -26220,3 +26220,62 @@ git diff --check
 继续查证发现公共VerificationService仍按runner_summary的completed=total判passed，与领域报告not_assessed及正式check分裂，属于第三处同类“任务完成冒充断言”的架构问题，下一子步统一领域裁决投影，不再追加局部完成率if。`.codex-logs/f654-native-summary-reproduction.json` 从本批真实reported原JSON只读重建服务，实际summarize/build_report得到completed1／not_assessed，而公共Verification为passed／1断言，源bytes保持；不是历史文档推断。原始简短诊断和一次standalone fixture导入路径失败亦保留，后者不计产品红灯。
 
 映射：v4 E／§7／§12.1–§12.2→§653→新16窗口官方图查询／审批代次专项、原协议测试helper与质量门→fixture身份失败1→Chat1绿→首批167通过/4拒绝fixture失败→修正批155全绿、旧同helper16实绿／原件撤权／语法依赖diff→图内第二查询及新批次审批／三投递ACK已验；公共Verification裁决分裂／异步等待与全v4出口未完成→本节相关文件提交 `【test】验证兼容查询的原生审批回边`，ID见Git／交付，无push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部授权／环境等待另计。
+
+## 654. v4 E／§1.3、§12.1–§12.2：统一兼容性领域未裁决投影与 legacy 消费（2026-11-21）
+
+§653实际提交 `716fa4b70`。按上一节真实reported原件继续，读公共VerificationService、领域report／query／case check、原ResultAggregator、legacy CaseExecutionAdapter及前端报告／类型消费。公共Verification仍把Runner任务完成数当断言通过数、任务failed数当领域失败数，与§644报告、§651正式check语义分裂。这是第三处同类问题，根因为领域裁决没有单一投影来源；本轮不是再加完成率if或恢复门，而是把相同领域事实交回原聚合器。
+
+TDD `f654-domain-projection-red` **3 failed／20 passed／7.46秒**：原native dispatcher和runtime、真实隔离JSON、ASGI register/poll/report分别提交completed／failed／cancelled，再实际调用summarize/build_report、正式Job查询、固定矩阵check和公共Verification。completed被公共Verification判passed，failed被判领域failed，cancelled虽not_run仍凭两个task计两条断言；完整原件与参数保留。与§653真实reported汇总复现一致，不靠导入、手写passed响应或模型调用制造红灯。
+
+依据→采用：原CompatibilityResultAggregator已拥有环境／用例聚合，原CompatibilityExecutionReport声明not_assessed，固定case已有未验矩阵标准→原聚合器新增唯一`unassessed_matrix()`领域投影，初始工具输出／HTTP报告／原派发查询／固定case检查与其读者／公共Verification共用。当前派发格式没有独立求值矩阵断言，因此公共Verification统一not_run、三个领域断言计数0、not_assessed及明确reason；case仍计其必验但未执行的领域标准，按原算法blocked。Runner的真实completed／failed／cancelled及汇总完整保留为交付观察，不能成为领域断言数；passed布尔或伪造assertion_count不授权通过。报告completion_rate／任务状态／pass_rate数值类型、原Job／队列原件均保持。新增日志带tool_job_id／reason／status，formatter验证不输出报告正文。
+
+本步没有增加正向领域裁决器、全局门卫、新状态机、调度或恢复分支；后续真实Runner／固定矩阵断言须由同一聚合器发布事实，再同步全部读者。历史Verification不重写、旧绑定仍按原制品与材料契约恢复，不将当前修复冒充历史分裂记录自动修复。原有Schema／依赖／生产路由不变，初始工具只新增Registry已支持的adjudication_status。
+
+目标 `f654-domain-projection-target` **60 passed／6.79秒**，追加原生产formatter安全日志验证的 `f654-domain-log-target` **23 passed／6.24秒**。扩展 `f654-domain-projection-final` **497 passed／1 failed／379.58秒**，唯一失败为旧legacy适配器测试：确定性handler只给completed=total与工件正文`{"chrome":"passed"}`便期待正式passed；新语义正确blocked。将该旧参数化测试同步为精确的UI passed/1真实check与compatibility blocked/not_run/0断言，继续保留Job completed／原工件关联／汇总正文，未删除或放宽证据断言。修正后 `f654-legacy-adapter-contract` 三文件 **72 passed／7.81秒**。生产六源码自扩展组启动后未变，本轮只同步错误的测试期望，因此未重复无关恢复／图窗口，也未把扩展报告改成全绿。
+
+```powershell
+# Agent_Server；原获准服务，run_f574保存真实完整argv／双流log／JUnit。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$selected_native = @(
+  'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[reported-openai_chat_completions]',
+  'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[reported-openai_responses]',
+  'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[reported-anthropic_messages]',
+  'tests/test_compatibility_query_controlled_case.py::test_native_second_query_reuses_original_dispatch_and_approval_generation[reported-google_gemini_generate_content]',
+  'tests/test_compatibility_controlled_case.py::test_native_approval_preserves_fixed_dispatch_and_requires_real_assertions[echo-openai_chat_completions]',
+  'tests/test_compatibility_controlled_case.py::test_native_approval_preserves_fixed_dispatch_and_requires_real_assertions[echo-openai_responses]',
+  'tests/test_compatibility_controlled_case.py::test_native_approval_preserves_fixed_dispatch_and_requires_real_assertions[echo-anthropic_messages]',
+  'tests/test_compatibility_controlled_case.py::test_native_approval_preserves_fixed_dispatch_and_requires_real_assertions[echo-google_gemini_generate_content]'
+)
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f654-domain-projection-final `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_dispatch_identity.py tests/test_compatibility_frozen_plan.py tests/test_compatibility_mode_skills.py `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_tool_registry_lazy_catalog.py `
+  tests/test_api_tester_free_text_assertions.py tests/test_framework_message_result_reconstruction.py `
+  tests/test_framework_approval_result_reconstruction.py `
+  'tests/test_controlled_case_finalization.py::test_normal_formal_runtime_calls_the_same_finalizer_inside_original_owner' `
+  'tests/test_controlled_case_finalization.py::test_formal_finalizer_uses_retained_nonempty_verification_and_never_turns_it_into_case_pass' `
+  @selected_native
+# 497 passed／1旧测试期望failed／379.58秒；0error/skip/deselect，1既有Starlette warning。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f654-legacy-adapter-contract `
+  tests/test_case_execution_adapter.py tests/test_compatibility_dispatch_result.py tests/test_case_execution_verification.py
+# 精确同步旧断言后72 passed／7.81秒，0failure/error/skip/deselect，1既有warning。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/modes/compatibility_testing_mode src/application/compatibility src/application/testing/verification_service.py tests/test_compatibility_dispatch_result.py tests/test_case_execution_adapter.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／依赖／diff通过；ruff/mypy未安装未运行。
+
+# agent_web；完整stdout/stderr另存f654-report-frontend.log／f654-frontend-typecheck.log。
+npm.cmd run test -- src/utils/reportPresentation.test.ts src/utils/reportMarkdown.test.ts
+# 2 files／12 passed，377ms。
+npm.cmd run typecheck
+# vue-tsc通过；本步未改前端源码，未跑前端全套或重新构建。
+```
+
+独立 `.codex-logs/f654-readback.json` 核扩展498节点、唯一旧legacy错误期望、0error/skip，以及修正组72全部通过；核生产六源码的修改时间先于扩展命令、当前SHA记录，证明后续未改变生产实现。当前四协议reported图内查询4窗口（六native messages／三SDK调用／原generation）与echo4窗口（四消息／两调用）均实际通过，精确保持正式blocked；不是重用§653旧矩阵绿色。8份scoped清理原件全部撤权／删桶、凭据未落盘／multipart兜底0。普通／审批资产缺口结果重建、确定性Verification身份／时间、原finalizer保留核验消费者均在扩展组实际通过；不扩称全部故障矩阵或独立部署通过。
+
+新跨投影三窗口为真实JSON／ASGI、E0固定上下文与内存Job；legacy链用确定性handler与真实ToolRuntime/InMemoryJob，不是实际外部Runner。原生8窗口为同进程官方框架／SDK＋真实本机四存储、合成模型／受控报告，目标执行与正向矩阵裁决、客户端journal／独立Worker等待强杀、差异裁决、真实供应商和E3/E4仍待。自然短租约首因仍未确定；无新付费调用、无服务启停／生产开关，原v3草稿与私有证据保持。
+
+映射：v4 E／§1.3／§12.1–§12.2→§654→原ResultAggregator唯一领域投影／报告查询与正式check／公共Verification、三真实报告回归及legacy断言／活文档质量门→真实红3/20→目标60及日志23绿→扩展497绿/1旧错误期望→同步后三消费者72绿、当前原生8／恢复消费者实绿／前端12＋类型／原件撤权与编译依赖diff→完成数不再跨消费方冒充断言已验；正向矩阵裁决／等待恢复及其余全v4出口未完成→本节相关文件提交 `【fix】统一兼容性领域裁决投影`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部授权／环境等待另计。

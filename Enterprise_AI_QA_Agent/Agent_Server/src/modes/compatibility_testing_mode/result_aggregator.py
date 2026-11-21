@@ -12,6 +12,20 @@ from src.modes.compatibility_testing_mode.contracts import (
 
 
 class CompatibilityResultAggregator:
+    @staticmethod
+    def unassessed_matrix() -> dict[str, Any]:
+        """One domain projection for the current dispatch-only result format.
+
+        Counterparts: CompatibilityExecutionReport.adjudication_status and
+        the fixed-case server criterion. Runner delivery counts/booleans
+        contain no independently evaluated matrix assertions. All readers
+        retain that absence; a future adjudicator must supply domain facts
+        here before any consumer can publish a positive matrix verdict.
+        """
+        return {"adjudication_status": "not_assessed", "status": "not_run", "actual": None,
+            "assertion_count": 0, "passed_count": 0, "failed_count": 0, "pass_rate": 0,
+            "reason": "runner_matrix_not_assessed"}
+
     def build_dispatch_run(
         self,
         *,

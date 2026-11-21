@@ -1,5 +1,6 @@
 """Original formal tool identity consumes detached Runner observations only."""
 from copy import deepcopy
+import json
 
 import pytest
 from fastapi import FastAPI
@@ -10,8 +11,13 @@ from src.application.compatibility.runner_service import CompatibilityRunnerServ
 from src.application.runtime.case_action_binding import bind_case_action
 from src.application.runtime.tool_runtime_service import ToolExecutionContext
 from src.application.runtime.tool_runtime_service import ToolRuntimeService
+from src.application.testing.verification_service import VerificationService
+from src.application.compatibility.case_verification import verify_compatibility_case_job
+from src.core.log_format import ContextFormatter
+from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan
 from src.modes.compatibility_testing_mode.runtime import CompatibilityTestingModeRuntime
 from src.registry.tools import ToolRegistry
+from src.schemas.case_execution import AgentCaseExecutionContext
 from src.schemas.tool_runtime import ModelToolCall
 from tests.test_compatibility_case_assessment import source
 from tests.test_compatibility_runner_persistence import settings_for
@@ -158,3 +164,52 @@ async def test_original_legal_selection_encoding_is_shared_by_dispatch_and_read(
     assert result["ok"] is True
     assert {task["environment_id"] for task in result["runner_results"]} == {"chrome", "firefox"}
     assert all(task["case_ids"] == ["launch", "navigation"] for task in result["runner_results"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["completed", "failed", "cancelled"])
+async def test_actual_report_query_formal_check_and_public_verification_share_domain_semantics(tmp_path, caplog, status):
+    """Captured f653 reported summary once became a public passed assertion."""
+    runtime, queue, jobs, job, tc, read_context, arguments = await original(tmp_path)
+    app = FastAPI()
+    app.state.compatibility_runner_service = queue
+    app.include_router(router, prefix="/api/v1")
+    with TestClient(app) as client:
+        registered = client.post("/api/v1/compatibility/runners/register", json={"runner_id": "observed-runner",
+            "capabilities": ["local_browser", "chrome", "firefox"], "max_parallel": 2,
+            "metadata": {"assignment_fencing_version": 1}})
+        assert registered.status_code == 200
+        polled = client.post("/api/v1/compatibility/runners/observed-runner/tasks/poll", params={"limit": 2})
+        assert polled.status_code == 200
+        for task in polled.json()["tasks"]:
+            response = client.post(f'/api/v1/compatibility/runners/observed-runner/tasks/{task["task_id"]}/report',
+                json={"status": status, "assignment_id": task["metadata"]["assignment_id"],
+                    "result": {"passed": True, "summary": "Controlled observation without case assertions"},
+                    "metadata": {"executor": "dry_run"}})
+            assert response.status_code == 200, response.text
+    before = queue._state_path.read_bytes(), deepcopy(queue._tasks)
+    summary = (await queue.summarize_tasks(dispatch_id=arguments["dispatch_id"])).model_dump(mode="json")
+    report = await queue.build_report(dispatch_id=arguments["dispatch_id"])
+    observed = await runtime.handle(arguments, read_context)
+    fixed = AgentCaseExecutionContext.model_validate(tc.context_bundle["case_execution"])
+    step = fixed.steps[0]
+    check = verify_compatibility_case_job(fixed, step,
+        CompatibilityPlan.model_validate(step.content_json["compatibility_plan"]), await jobs.get_job(job.id))
+    with caplog.at_level("INFO", logger="src.application.testing.verification_service"):
+        [verification] = VerificationService().build_results(session_id="session", turn_id="turn", trace_id="trace",
+            tool_results=[{"call_id": "recorded-call", "job_id": job.id, "tool_key": "compatibility-test-runner",
+                "status": "completed", "output": {"phase": "aggregating", "runner_summary": summary,
+                    "adjudication_status": report.adjudication_status, "passed": True, "assertion_count": 999}}])
+    assert verification.status.value == check["status"] == "not_run"
+    assert verification.assertion_count == verification.passed_count == verification.failed_count == 0
+    assert verification.metadata["adjudication_status"] == observed["adjudication_status"] == report.adjudication_status == "not_assessed"
+    assert verification.metadata["reason_code"] == check["reason"] == "runner_matrix_not_assessed"
+    assert report.pass_rate == 0 and observed["runner_terminal"] is True
+    assert summary[status] == summary["total"] == 2
+    assert verification.evidence[0].metadata["runner_summary"] == summary
+    [record] = [r for r in caplog.records if r.message == "compatibility_verification_unassessed"]
+    rendered = ContextFormatter("%(message)s").format(record)
+    assert json.loads(rendered.split(" diagnostics=", 1)[1]) == {
+        "tool_job_id": job.id, "reason_code": check["reason"]}
+    assert record.status == "not_run" and "Controlled observation" not in rendered
+    assert (queue._state_path.read_bytes(), queue._tasks) == before

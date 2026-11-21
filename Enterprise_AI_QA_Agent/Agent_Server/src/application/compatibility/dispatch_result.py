@@ -4,6 +4,7 @@ from src.modes.compatibility_testing_mode.fixed_plan import validate_fixed_compa
 from src.schemas.compatibility_runner import CompatibilityQueuedTask, RUNNER_DISPATCH_METADATA_KEYS, runner_mode_definition
 from src.schemas.tool_job import ToolJobStatus
 from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan, compatibility_selection_ids
+from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
 
 
 def _task_definition(task):
@@ -73,11 +74,12 @@ async def read_dispatch_result(*, arguments, context, jobs, queue):
             raise ValueError("Original dispatch task definition differs")
         ordered.append(task.model_dump(mode="json"))
     terminal = all(row.status in {"completed", "failed", "cancelled"} for row in tasks)
+    domain = CompatibilityResultAggregator.unassessed_matrix()
     return {
         "status": "partial", "ok": True, "action": "get_dispatch_result",
         "phase": "aggregating" if terminal else "running",
         "scope": "compatibility_dispatch_observation_only", "execution_authority": False,
-        "adjudication_status": "not_assessed", "runner_terminal": terminal,
+        "adjudication_status": domain["adjudication_status"], "runner_terminal": terminal,
         "origin_tool_job_id": job.id, "dispatch_id": dispatch_id,
         "runner_results": ordered,
         "summary": "原Runner交付已终结，矩阵仍待独立断言与差异裁决。" if terminal else "原Runner交付尚未终结，未取得领域裁决。",

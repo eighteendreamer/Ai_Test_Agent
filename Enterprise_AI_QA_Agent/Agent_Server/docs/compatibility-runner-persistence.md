@@ -16,13 +16,17 @@
 
 Runner 报告不能替换或补造派发所属的 plan_version、product、product_access_manifest、environment、cases。提交和 journal 对账共用 `runner_task_report_metadata`：原来源保持原值／原缺省，executor 等观察仍可保存；被忽略字段留 `compatibility_report_dispatch_metadata_ignored` 的身份、原因和数量日志，不打印正文。报告回执仍摘要完整原请求，不能删掉被忽略字段后另造回执；同领取同报告仍幂等，不同报告仍拒绝。旧任务不补造来源；旧服务曾保存的来源覆盖记录不会被重写，新读者将其与原 journal 比较为 drifted。对账按规范化 JSON 保留布尔／整数／浮点差别，非有限值不能作为确认依据。此规则保护五项原生派发输入，不是任意自定义 metadata 历史保护或正式 RunItem 身份／领域裁决证明。
 
-正式治理工具上下文同时具有原 case_action_binding、tool_job_id、tool_key、call_id 时，唯一兼容 runtime 在入队前为每个 task 保存 `metadata.case_action_origin`：上述三项工具身份与原绑定完整 JSON。派发输出、ToolJob输出及JSON任务使用同一来源，覆盖项目／Run／Item／attempt／Session／Turn／固定项phase和上下文／原调用摘要；同名模型参数和公开 context_bundle 不产生此引用。该字段与五项原生输入共用报告保护、同派发重放校验；Runner不能覆盖或给旧任务补造。缺治理身份的直接／交互／历史路径保持缺省，正式绑定但缺工具身份记录 `compatibility_case_dispatch_origin_unavailable`，不猜测或回填Job。引用只用于之后与原Job对照，不是执行权、不可伪造签名、最终Runner报告或正式裁决；真实异步消费仍待实现。
+正式治理工具上下文同时具有原 case_action_binding、tool_job_id、tool_key、call_id 时，唯一兼容 runtime 在入队前为每个 task 保存 `metadata.case_action_origin`：上述三项工具身份与原绑定完整 JSON。派发输出、ToolJob输出及JSON任务使用同一来源，覆盖项目／Run／Item／attempt／Session／Turn／固定项phase和上下文／原调用摘要；同名模型参数和公开 context_bundle 不产生此引用。该字段与五项原生输入共用报告保护、同派发重放校验；Runner不能覆盖或给旧任务补造。缺治理身份的直接／交互／历史路径保持缺省，正式绑定但缺工具身份记录 `compatibility_case_dispatch_origin_unavailable`，不猜测或回填Job。引用用于与原Job对照，不是执行权、不可伪造签名、最终Runner报告或正式裁决；独立矩阵结果求值与裁决仍待实现。
 
-正式固定项声明 compatibility_plan 时，Assessment 的三个既有入口共用领域检查 `method="server_compatibility"`。当前原工具只入队、报告仍为 not_assessed，所以检查明确保留 `status="not_run"`、`actual=null`、`reason="runner_matrix_not_assessed"`，保存原矩阵与SHA及实际工具观察引用；模型省略checks、仅比较回显计划或提交passed布尔均不能代替领域裁决。模型静态比较的真实结果仍保留；有检查而未全执行时，原聚合器的Verification为partial，正式声称passed的条目为blocked。结果读者验证原检查，需求执行写入拒绝把未裁决矩阵当执行证据。当前没有正向矩阵裁决器／异步结果消费，不能凭此检查宣称兼容模式通过；该待验要求不是新的队列、审批或自动重试机制。
+正式固定项声明 compatibility_plan 时，Assessment 的三个既有入口共用领域检查 `method="server_compatibility"`。当前原工具只入队、报告仍为 not_assessed，所以检查明确保留 `status="not_run"`、`actual=null`、`reason="runner_matrix_not_assessed"`，保存原矩阵与SHA及实际工具观察引用；模型省略checks、仅比较回显计划或提交passed布尔均不能代替领域裁决。模型静态比较的真实结果仍保留；有检查而未全执行时，原聚合器的Verification为partial，正式声称passed的条目为blocked。结果读者验证原检查，需求执行写入拒绝把未裁决矩阵当执行证据。当前没有正向矩阵裁决器，已接线的异步只读观察不授予领域通过；该待验要求不是新的队列、审批或自动重试机制。
 
 原兼容工具新增 `get_dispatch_result`，输入为原 `origin_tool_job_id` 和 `dispatch_id`，沿原治理工具及审批策略执行。仅原固定执行上下文可读：ToolJob须是同Session／Turn／attempt／固定项的兼容派发，原CaseActionBinding除本次调用摘要外一致，原计划／有效选择仍匹配冻结源；JSON任务集合与原Job的runner_queue全量一致，每项原身份、定义和受保护来源严格相等。正式工具装配注入原ToolJobService，HTTP计划入口不能用公开context_bundle构造绑定。无归属／漂移返回明确source_mismatch；缺必要服务显式报错。
 
-读取在原RunnerService锁内用 `read_dispatch_snapshot` 深拷贝同一派发，不沿普通list/report的心跳回收路径；不领取、续租、重派、改原Job／Runner状态或JSON。治理调用仍生成本次查询自身的正常ToolJob观察。返回 `scope="compatibility_dispatch_observation_only"`、`execution_authority=false`、`adjudication_status="not_assessed"`、原任务快照和 `runner_terminal`；Runner状态全部终结也只表示交付终结，工具仍partial。结果／工件索引是原Runner观察，未读取工件字节、验明实际目标效果或授予领域通过；轮询／等待调度、当前图内第二次工具调用及最终矩阵裁决仍单独验收。原选择解析由派发／读取共用，合法逗号字符串和重复／反序选择保持。
+读取在原RunnerService锁内用 `read_dispatch_snapshot` 深拷贝同一派发，不沿普通list/report的心跳回收路径；不领取、续租、重派、改原Job／Runner状态或JSON。治理调用仍生成本次查询自身的正常ToolJob观察。返回 `scope="compatibility_dispatch_observation_only"`、`execution_authority=false`、`adjudication_status="not_assessed"`、原任务快照和 `runner_terminal`；Runner状态全部终结也只表示交付终结，工具仍partial。结果／工件索引是原Runner观察，未读取工件字节、验明实际目标效果或授予领域通过。四协议的图内第二次工具查询及原generation/repark审批已在同进程真实存储中验证，见实施记录§653；独立Worker、轮询／等待恢复及最终矩阵裁决仍单独验收。原选择解析由派发／读取共用，合法逗号字符串和重复／反序选择保持。
+
+`CompatibilityResultAggregator.unassessed_matrix()` 是当前派发格式的唯一领域未裁决投影；初始工具输出、HTTP报告、只读查询、正式固定矩阵检查与公共Verification均消费它。Runner的completed／failed／cancelled数量继续作为交付事实保存在汇总／证据中，不能成为领域断言的通过／失败数量；公共Verification为not_run、三个断言计数为0，并携带not_assessed／runner_matrix_not_assessed。正式用例仍计入其必验但未执行的矩阵标准，因此保持blocked；legacy适配器同样不因完成计数或工件中的passed文字通过。安全日志记录原tool_job_id和原因，不打印原报告正文。
+
+这不是增加一层恢复门或将任意已有领域断言忽略：当前兼容格式尚未保存经独立求值的矩阵断言，正向领域裁决器仍未实现。后续须从原Runner／固定矩阵证明独立断言并由同一领域聚合器发布事实，不能让各消费方再从任务计数猜测。历史已存Verification不重写；原等待／恢复仍受既有制品和材料契约约束，本变更不自动修复旧分裂记录或升级其恢复权限。
 
 心跳过期、Runner 记录缺失和服务启动恢复发现未完成的 `assigned` 任务时，直接进入 `recovery_required`，原因是 `assignment_outcome_unknown`。任务已派发就可能到达外部执行器，缺少模式调用开始标记不证明未执行。服务器不再因预算尚有余额自动重新入队，也不把中断改成工具成功或失败。
 

@@ -4,6 +4,7 @@ import logging
 from src.application.runtime.case_action_binding import _digest
 from src.application.runtime.case_operation import _verification_source
 from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan
+from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
 
 
 logger = logging.getLogger(__name__)
@@ -30,11 +31,12 @@ def verify_compatibility_case_job(context, step, plan, job):
     proof format or treat a reported pass boolean as that adjudicator.
     """
     expected = plan.model_dump(mode="json")
+    domain = CompatibilityResultAggregator.unassessed_matrix()
     check = {
         "name": "固定兼容矩阵领域裁决", "method": "server_compatibility",
         "expected_path_tokens": ["compatibility_plan"], "expected": expected,
-        "plan_sha256": _digest(expected), "actual": None, "status": "not_run",
-        "reason": "runner_matrix_not_assessed", "observations": [],
+        "plan_sha256": _digest(expected), "actual": domain["actual"], "status": domain["status"],
+        "reason": domain["reason"], "observations": [],
     }
     if job is not None:
         check.update(tool_job_id=job.id,
@@ -50,13 +52,14 @@ def validate_compatibility_case_check(check):
     """Read the original pending domain criterion without granting a verdict."""
     try:
         expected = CompatibilityPlan.model_validate(check["expected"]).model_dump(mode="json")
+        domain = CompatibilityResultAggregator.unassessed_matrix()
         observations = check["observations"]
         if (check.get("method") != "server_compatibility"
                 or check.get("expected_path_tokens") != ["compatibility_plan"]
                 or _digest(check["expected"]) != _digest(expected)
                 or check.get("plan_sha256") != _digest(expected)
-                or check.get("actual") is not None or check.get("status") != "not_run"
-                or check.get("reason") != "runner_matrix_not_assessed"
+                or check.get("actual") is not domain["actual"] or check.get("status") != domain["status"]
+                or check.get("reason") != domain["reason"]
                 or not isinstance(observations, list)
                 or (check.get("tool_job_id") is None and observations != [])
                 or (check.get("tool_job_id") is not None and (

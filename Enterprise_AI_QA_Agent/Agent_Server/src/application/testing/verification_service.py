@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 from typing import Any
 from uuid import uuid4
 
 from src.application.security.command_profiles import SecurityCommandProfileRegistry, get_profile_registry
+from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
 from src.schemas.session import VerificationEvidence, VerificationResult, VerificationStatus
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_verification_projection import (
     FrameworkVerificationPreparation, VERIFICATION_PREPARATION_KEY, VerificationProjectionIdentity,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _result_id(projection):
@@ -627,36 +631,23 @@ class VerificationService:
         output: dict[str, Any],
         projection=None,
     ) -> VerificationResult:
-        """兼容性入口只派发任务；仅在 Runner 汇总含终态计数时形成通过/失败结论。"""
+        """Project the same domain fact as reports and formal cases; keep delivery as evidence."""
         summary = output.get("runner_summary") if isinstance(output.get("runner_summary"), dict) else {}
-        completed_count = int(summary.get("completed") or summary.get("completed_count") or 0)
-        failed_count = int(summary.get("failed") or summary.get("failed_count") or 0)
-        pending_count = int(
-            summary.get("pending")
-            or summary.get("queued_count")
-            or summary.get("running_count")
-            or 0
-        )
-        total = int(summary.get("total") or summary.get("total_count") or 0)
-        if total > 0 and failed_count == 0 and pending_count == 0 and completed_count == total:
-            status = VerificationStatus.passed
-        elif failed_count > 0:
-            status = VerificationStatus.failed
-        elif completed_count > 0:
-            status = VerificationStatus.partial
-        else:
-            status = VerificationStatus.not_run
+        domain = CompatibilityResultAggregator.unassessed_matrix()
+        logger.info("compatibility_verification_unassessed", extra={
+            "tool_job_id": tool_result.get("job_id"), "status": domain["status"], "reason_code": domain["reason"],
+        })
         return VerificationResult(
             id=_result_id(projection),
             session_id=session_id,
             turn_id=turn_id,
             trace_id=trace_id,
             verifier="compatibility-test-runner",
-            status=status,
+            status=domain["status"],
             summary=str(output.get("summary") or tool_result.get("summary") or "兼容性任务已派发。"),
-            assertion_count=total,
-            passed_count=completed_count,
-            failed_count=failed_count,
+            assertion_count=domain["assertion_count"],
+            passed_count=domain["passed_count"],
+            failed_count=domain["failed_count"],
             evidence=[
                 VerificationEvidence(
                     source_type="tool_job",
@@ -666,7 +657,8 @@ class VerificationService:
                     metadata={"runner_summary": summary},
                 )
             ],
-            metadata={"tool_key": "compatibility-test-runner", "phase": output.get("phase")},
+            metadata={"tool_key": "compatibility-test-runner", "phase": output.get("phase"),
+                "adjudication_status": domain["adjudication_status"], "reason_code": domain["reason"]},
             created_at=_created_at(projection),
         )
 

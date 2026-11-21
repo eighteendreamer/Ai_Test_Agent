@@ -385,6 +385,7 @@ class CompatibilityTestingModeRuntime:
             "status": "partial",
             "ok": True,
             "phase": "dispatching",
+            "adjudication_status": self._result_aggregator.unassessed_matrix()["adjudication_status"],
             "summary": run.summary,
             "action": "execute_approved_plan",
             "compatibility_run": run.model_dump(),

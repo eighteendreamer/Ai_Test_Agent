@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from src.modes.compatibility_testing_mode.contracts import CompatibilityDispatchPlan, new_id
+from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
 from src.schemas.compatibility_runner import (
     CompatibilityArtifactRecord,
     CompatibilityArtifactUploadRequest,
@@ -1255,12 +1256,14 @@ class CompatibilityRunnerService:
             pending=pending,
             completion_rate=completion_rate,
         )
+        domain = CompatibilityResultAggregator.unassessed_matrix()
         report = CompatibilityExecutionReport(
             report_id=new_id("compat_report"),
             dispatch_id=dispatch_id,
             runner_id=runner_id,
             generated_at=_utc_now(),
             status=status,
+            adjudication_status=domain["adjudication_status"],
             summary=summary,
             total_tasks=total,
             completed_tasks=completed,
@@ -1268,7 +1271,7 @@ class CompatibilityRunnerService:
             cancelled_tasks=cancelled,
             pending_tasks=pending,
             completion_rate=completion_rate,
-            pass_rate=0,
+            pass_rate=domain["pass_rate"],
             artifact_count=len(artifacts),
             environments=environment_reports,
             failures=failures,

@@ -717,7 +717,7 @@ async def test_security_case_closes_real_runtime_job_artifact_verification_chain
 
 
 @pytest.mark.parametrize(
-    ("mode_key", "tool_key", "runner_output"),
+    ("mode_key", "tool_key", "runner_output", "expected_status", "expected_verification", "assertion_count"),
     [
         (
             "ui_automation",
@@ -738,6 +738,9 @@ async def test_security_case_closes_real_runtime_job_artifact_verification_chain
                     }
                 ],
             },
+            "passed",
+            VerificationStatus.passed,
+            1,
         ),
         (
             "compatibility_testing",
@@ -760,6 +763,9 @@ async def test_security_case_closes_real_runtime_job_artifact_verification_chain
                     }
                 ],
             },
+            "blocked",
+            VerificationStatus.not_run,
+            0,
         ),
     ],
 )
@@ -768,6 +774,9 @@ async def test_ui_and_compatibility_close_real_system_evidence_chain(
     mode_key,
     tool_key,
     runner_output,
+    expected_status,
+    expected_verification,
+    assertion_count,
 ):
     case, version, run, item = _fixture(mode_key)
     if mode_key == "compatibility_testing":
@@ -811,9 +820,14 @@ async def test_ui_and_compatibility_close_real_system_evidence_chain(
     assert job.status == ToolJobStatus.completed
     assert len(artifacts) == 1
     assert artifacts[0].tool_job_id == job.id
-    assert outcome.completion.status == "passed"
+    assert outcome.completion.status == expected_status
     assert outcome.completion.artifact_ids == [artifacts[0].id]
-    assert verification.status == VerificationStatus.passed
+    assert verification.status == expected_verification
+    assert verification.assertion_count == verification.passed_count == assertion_count
+    assert verification.failed_count == 0
+    if mode_key == "compatibility_testing":
+        assert verification.metadata["adjudication_status"] == "not_assessed"
+        assert verification.evidence[0].metadata["runner_summary"] == runner_output["runner_summary"]
     assert any(item.source_id == job.id for item in verification.evidence)
     assert outcome.completion.verification_ids == [verification.id]
 
