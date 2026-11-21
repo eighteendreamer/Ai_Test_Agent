@@ -51,7 +51,8 @@ TRANSPORT = "openai_chat_completions"
 
 @pytest.mark.parametrize("response_status", [200, 503])
 async def test_production_compatibility_uses_original_workers_runner_and_read_only_query(
-        tmp_path, current_source_release, target, response_status):
+        tmp_path, current_source_release, target, response_status, *, runner_boundary=None):
+    assert runner_boundary in {None, "mode_result", "artifact_upload", "report"}
     target_url, target_requests, target_status = target
     target_status[0] = response_status
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
@@ -210,12 +211,20 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                     catalog = Path(settings.data_dir) / "compatibility/runner_state.json"
                     assert json.loads(catalog.read_text())["tasks"] == tasks
                     journal = tmp_path / "runner-state.sqlite3"
-                    runner = processes.start("compat-runner", "-m", "src.application.compatibility.runner_client",
-                        "--base-url", f"http://127.0.0.1:{port}", "--runner-id", "compatibility-cli",
-                        "--capabilities", "local_browser,chrome", "--max-parallel", "1",
-                        "--executor", "server-mode-calls", "--state-file", str(journal), "--once")
-                    assert await processes.wait(runner, timeout=180) == 0
-                    pids.append(runner.pid)
+                    recovery = None
+                    if runner_boundary is not None:
+                        from tests.compatibility_runner_fault_relay import kill_and_recover_runner
+
+                        recovery = await kill_and_recover_runner(processes=processes, settings=settings,
+                            origin=f"http://127.0.0.1:{port}", boundary=runner_boundary, journal=journal,
+                            catalog=catalog, tmp_path=tmp_path, target_requests=target_requests, pids=pids)
+                    else:
+                        runner = processes.start("compat-runner", "-m", "src.application.compatibility.runner_client",
+                            "--base-url", f"http://127.0.0.1:{port}", "--runner-id", "compatibility-cli",
+                            "--capabilities", "local_browser,chrome", "--max-parallel", "1",
+                            "--executor", "server-mode-calls", "--state-file", str(journal), "--once")
+                        assert await processes.wait(runner, timeout=180) == 0
+                        pids.append(runner.pid)
                     assert target_requests == ["/reviewed"]
                     assert read_journal(journal)["entries"] == [] and read_journal(journal)["pending_poll"] == []
                     runner_tasks = await get("/compatibility/tasks")
@@ -343,6 +352,7 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                         "runner_tasks": runner_tasks, "query": query, "model_requests": len(sends),
                         "model_objects": {uri: hashlib.sha256(raw).hexdigest() for uri, raw in retained.items()},
                         "runner_objects": {uri: hashlib.sha256(raw).hexdigest() for uri, raw in runner_objects.items()},
+                        "runner_recovery": recovery,
                     }, indent=2), encoding="utf-8")
             finally:
                 await processes.close()

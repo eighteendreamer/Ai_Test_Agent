@@ -27488,3 +27488,43 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f684_readback.py
 ```
 
 映射：v4 E／§12.1–12.2、§13.3→§684及§683共享目录依赖→单个正式生产测试/ignore放行→公共metadata误用红、限定对象policy缺项红、原窗口绿、交付误断言1红1绿→最终2完整绿/原件核对→**选定API单cell经生产API＋独立Run/v2/Runner的两审批及原正式blocked/failed已验**；不能证明浏览器双engine、独立四协议、强杀后真实效果对账、完整公开目标授权流程或E4，P0/H07及自然时钟/活动问题仍开放。仅本节3文件提交`【test】验证兼容用例的独立生产执行链`，实际ID见Git/交付，无push/PR；原v3与私有原件不暂存。整体goal保持active，整体仍粗估4–8周有效开发与验收，稳定环境/外部等待另计。
+
+
+## 685. v4 C／§10.1–10.2、E／§12.2、H03–H07：独立 Runner 强杀后的原 native 证据对账（2026-11-21，实施中）
+
+§684实际提交`94671271c`。本步续接同一正式API单cell生产链，新增三个故障验收身份：原模式结果已提交／原日志对象上传已提交／原报告已提交后，响应尚未交付Runner前强杀原Runner；新CLI使用原SQLite和原base_url恢复，原Worker最后按唯一Assessment结算。原messages顺序根因修复继续沿§54和§645/677事实，不使用本步替代P0/H07全部出口；共享时钟限制不变，没有再调内核或重复自然失租身份。
+
+依据位置→问题→采用：`runner_client._recover_mode_execution`/原journal marker/query与`test_compatibility_mode_execution_recovery`的已提交响应丢失用例→原替身/ASGI传输未证明生产native效果及真实Runner强杀→在§684原测试入口增加可选runner_boundary，默认None不变；新增test-only loopback响应relay，所有请求仍转发原`src.main`，只有选定HTTP200响应在原服务完成后等待。冷CLI通过同一显式地址，kill前逐值记录原phase/payload/任务/Job/工件和原响应，kill后要求原native Job及工件全部行不变、assignment和execution原引用不变、效果GET恰好一次，再走原恢复查询/幂等上传/报告，禁止再发execute POST。relay使用与§681同类的预绑定本地uvicorn/httpx模式，只是故障夹具，不是新生产网关、调度器或恢复实现。
+
+TDD `f685-runner-fault-boundaries-red` **3 failed／30.01秒、0skip/deselect**，均因旧生产helper没有runner_boundary入口，尚未进入图；这是缺少故障验收接缝，不包装成生产缺陷。添加接缝及原生故障夹具后，`f685-native-execution-hard-kill` **1 passed／354.17秒、0failure/error/skip/deselect**。真实原执行响应被闸门拦住时SQLite phase=executing、reason=mode_calls_execution_v1，原native API Job completed并保存内部HTTP503/两个失败断言；原CLI实际kill，Windows returncode1，新的PID读原journal。原请求计数execute/query/upload/report=1/1/1/1，查询只读available原证据，Job/artifacts完整行不变、目标仅一次；最终正式failed、原六messages/12模型对象/1Runner日志对象保持，三终态投递重放无新增执行。relay errors为空，不替换或伪造原服务结果，没有产品源码修改。
+
+已冻结三测试源码及三原产品模块SHA/mtime，完整`f685-complete-production-faults`正在运行三个故障边界＋原200/503两个正常窗口，尚不能宣布5项通过；最终结果、原副作用/对象幂等原件读回、受影响消费方及提交随后追加。当前证据仍为Chat、本机单API cell、合成本地模型/业务、真实隔离四存储及生产API/独立CLI；父loopback授权仍是§684明确服务端夹具前提。browser剩余矩阵、未知执行未完成窗口、独立四协议/跨主机和完整E/F继续保留，用户v3和私有原件不暂存。
+
+最终补记（保留原运行中时点）：`f685-complete-production-faults` **5 passed／1662.84秒（27分42秒）、0failure/error/skip/deselect**。三个故障窗口各实际kill一个原Runner（Windows returncode1），各新PID从原SQLite/base_url冷启动；连同原正式生产API、Run/v2 Worker和终态重放，每窗12不同PID。三个故障窗均只执行一次native GET503、保存两条失败断言，Runner交付completed与正式failed分离；API200默认窗正式blocked，API503默认窗failed，原默认11PID链继续通过。每窗完整六条native messages/工具配对与原result state/snapshot精确比较、3框架请求＋1规划、12模型对象和1Runner日志对象、三份终态投递零新增与15表摘要不变，均沿§684原断言完整执行，没有删messages或换结果链。具体恢复轨迹：
+
+| 原提交后响应未交付的强杀点 | kill时原journal | 原execute POST总数 | 原只读execution GET总数 | 上传POST总数 | 报告POST总数 | 实际保留 |
+| --- | --- | --- | --- | --- | --- | --- |
+| mode_result | executing／mode_calls_execution_v1 | 1 | 1 | 1 | 1 | available原模式证据，原Job/artifact完整行不变 |
+| artifact_upload | uploading_idempotent | 1 | 0 | 2 | 1 | 两次上传原payload和返回artifact完全相同、单一原日志引用 |
+| report | report_ready | 1 | 0 | 1 | 2 | 两次报告原payload/响应完全相同、同一原receipt/任务 |
+
+所有恢复期间assignment和mode_calls_execution原身份逐值不变，原目标请求始终只有一次；重新接线的CLI不因`completed`自报推断业务通过。原gate请求均实际转发main，原响应status200、body及SHA留存；每份relay errors=[]。每窗ACK后SQLite entries/pending_poll为空、同一模型/日志对象URI字节保持，scope四桶/用户/policy及派生session已清理。这里证明的是原已提交结果的Runner强杀对账，**不证明server自身被杀、未知running模式操作可重发、外部写操作幂等、跨主机或P0/H07全部通过**。
+
+受影响八个完整文件`f685-final-runner-consumers` **340 passed／89.46秒、0failure/error/skip/deselect**，覆盖原Runner service/journal/persistence、只读reconcile、迟到报告、mode执行权/恢复、dispatch身份及shared_local跨进程边界。两批各1条既有Starlette warning。生产三模块及三测试源码在最终批前冻结，之后SHA/mtime保持；没有产品源码改动，也没有抬TTL/deadline、启动容器、改变时钟、引入依赖或付费调用。
+
+`f685_readback.py`exit0独立解析3红/单绿/最终五绿JUnit、5份原件、三个kill前/后journal/实际PID、三份原HTTP请求与响应及严格计数、原native Job内部503/失败断言、五组12模型＋1日志引用、native messages配对、SQLite空ACK、受限四桶/IAM/派生session清理及6个最终源码SHA/mtime。`f685-final-consumer-readback.json`另核340唯一身份及同6源码保持。五窗无ERROR/Traceback，但每窗仍保留原embedding不可用、1次approval_wait_ack_unsettled/CancelledError、2次owner_row_lock_busy及Memory派生结果警告，隔离loopback API仍未启鉴权；本步不据此关闭这些时序/环境/embedding出口。编译、pip check及diff通过；再次查明ruff/mypy未安装未运行；无前端改动不跑前端全套。
+
+```powershell
+# Agent_Server；原真实隔离四存储及生产main/独立CLI；所有目标/模型均自有loopback。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f685-complete-production-faults `
+  tests/test_compatibility_runner_recovery_cli.py tests/test_compatibility_controlled_worker_cli.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f685-final-runner-consumers `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_compatibility_dispatch_identity.py tests/test_compatibility_shared_catalog.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f685_readback.py
+```
+
+映射：v4 C／§10.1–10.2、E／§12.2、H03–H07→§685及§683/684→原生产测试可选故障接缝、新响应闸门/三强杀验收、ignore→3缺接缝红、原mode_result单绿→最终五完整绿/340消费方绿/原件读回→所选API单cell的三个已提交Runner结果强杀窗口已验；server/Worker强杀组合、未知running执行、浏览器剩余7身份、独立四协议、真实供应商/设备/跨主机、P0/H07与完整E/F继续开放。仅本节5个相关文件提交`【test】验证独立Runner强杀后复用原证据`，实际ID见Git/交付；用户v3草稿和全部私有原件不暂存，无push/PR。整体goal保持active，仍粗估4–8周有效开发与验收，环境及外部等待另计。
