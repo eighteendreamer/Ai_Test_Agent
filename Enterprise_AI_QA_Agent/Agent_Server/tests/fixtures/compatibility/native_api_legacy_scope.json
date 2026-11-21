@@ -1,0 +1,639 @@
+{
+  "source": "f657-native-api-regression/test_native_fixed_api_query_co0/compatibility-query-outcome.json",
+  "task": {
+    "task_id": "compat_task_f301b891dcb1",
+    "dispatch_id": "dispatch_541752faaa47",
+    "plan_id": "reviewed-matrix",
+    "environment_id": "chrome",
+    "case_ids": [
+      "launch"
+    ],
+    "runner_selector": {
+      "provider": "local_browser",
+      "capabilities": [
+        "chrome",
+        "local_browser"
+      ],
+      "os": null,
+      "os_version": null,
+      "browser": "chrome",
+      "browser_version": null,
+      "device": null
+    },
+    "mode_calls": [
+      {
+        "tool_key": "api-test-runner",
+        "reason": "执行固定兼容用例的原生只读 API 请求与显式断言。",
+        "arguments": {
+          "worker_action": "execute_task",
+          "task": {
+            "task_id": "launch",
+            "name": "",
+            "method": "GET",
+            "path": "/reviewed",
+            "full_url": "http://127.0.0.1:58369/reviewed",
+            "capability": "",
+            "execution_mode": "read",
+            "depends_on": [],
+            "auth_ref": "",
+            "request_headers": {},
+            "request_query": {},
+            "request_body": null,
+            "input_bindings": [],
+            "auth_refresh_task_id": "",
+            "allow_401_replay": false,
+            "path_parameter_sources": {},
+            "assertions": [
+              {
+                "kind": "status_code",
+                "expected": 200,
+                "path": "",
+                "description": "HTTP status is 200"
+              },
+              {
+                "kind": "json_field_equals",
+                "expected": "ready",
+                "path": "health",
+                "description": "Business health is ready"
+              }
+            ],
+            "resource_locks": [],
+            "timeout_seconds": 2.0
+          },
+          "compatibility_environment": {
+            "environment_id": "chrome",
+            "name": "chrome",
+            "priority": "P1",
+            "product_types": [],
+            "provider": "local_browser",
+            "os": null,
+            "os_version": null,
+            "browser": "chrome",
+            "browser_version": null,
+            "device": null,
+            "viewport": null,
+            "automation_driver": null,
+            "availability": "available",
+            "unavailable_reason": null,
+            "metadata": {}
+          },
+          "compatibility_case_ids": [
+            "launch"
+          ]
+        }
+      }
+    ],
+    "status": "completed",
+    "assigned_runner_id": "controlled-runner",
+    "result": {
+      "passed": true,
+      "summary": "Controlled report without environment adjudication",
+      "artifacts": [],
+      "error": null
+    },
+    "artifacts": [],
+    "error": null,
+    "created_at": "2026-11-21T01:04:29Z",
+    "updated_at": "2026-11-21T01:04:33Z",
+    "metadata": {
+      "product": {
+        "product_profile_id": "reviewed-product",
+        "name": "Reviewed product",
+        "product_type": "web",
+        "entrypoint": "http://127.0.0.1:1/reviewed",
+        "artifacts": [],
+        "access_manifest": null,
+        "auth": {
+          "strategy": "unspecified",
+          "username_ref": null,
+          "password_ref": null,
+          "token_ref": null,
+          "manual_steps": []
+        },
+        "test_scope": [],
+        "priority_flows": [],
+        "forbidden_actions": [],
+        "data_policy": "unspecified",
+        "metadata": {}
+      },
+      "product_access_manifest": null,
+      "environment": {
+        "environment_id": "chrome",
+        "name": "chrome",
+        "priority": "P1",
+        "product_types": [],
+        "provider": "local_browser",
+        "os": null,
+        "os_version": null,
+        "browser": "chrome",
+        "browser_version": null,
+        "device": null,
+        "viewport": null,
+        "automation_driver": null,
+        "availability": "available",
+        "unavailable_reason": null,
+        "metadata": {}
+      },
+      "cases": [
+        {
+          "case_id": "launch",
+          "name": "Read the reviewed health contract",
+          "priority": "P1",
+          "applicable_product_types": [],
+          "steps": [],
+          "assertions": [
+            "HTTP status is 200",
+            "Business health is ready"
+          ],
+          "risk_level": "low",
+          "requires_manual_approval": false,
+          "notes": [],
+          "api_task": {
+            "task_id": "launch",
+            "name": "",
+            "method": "GET",
+            "path": "/reviewed",
+            "full_url": "http://127.0.0.1:58369/reviewed",
+            "capability": "",
+            "execution_mode": "read",
+            "depends_on": [],
+            "auth_ref": "",
+            "request_headers": {},
+            "request_query": {},
+            "request_body": null,
+            "input_bindings": [],
+            "auth_refresh_task_id": "",
+            "allow_401_replay": false,
+            "path_parameter_sources": {},
+            "assertions": [
+              {
+                "kind": "status_code",
+                "expected": 200,
+                "path": "",
+                "description": "HTTP status is 200"
+              },
+              {
+                "kind": "json_field_equals",
+                "expected": "ready",
+                "path": "health",
+                "description": "Business health is ready"
+              }
+            ],
+            "resource_locks": [],
+            "timeout_seconds": 2.0
+          }
+        }
+      ],
+      "case_action_origin": {
+        "tool_job_id": "202fd843-3de6-53d0-978a-1d16609e6b6b",
+        "tool_key": "compatibility-test-runner",
+        "call_id": "framework:7f13dfa40842260912143a3c2fe72b3514a0e9d58b3eef4eecf3b260a77cb58e",
+        "case_action_binding": {
+          "protocol": "case-action-binding-v1",
+          "project_id": "47f12dd2-67f1-429c-b3bd-b90b9d3540ca",
+          "run_id": "f20273cb-f8db-5845-a9eb-8f039c59fa76",
+          "run_item_id": "faee67d8-4699-5387-84c9-830e67b9feaa",
+          "plan_id": "c95eadee-2308-4502-84d5-57452a5ffd32",
+          "attempt_id": "63bcf7b9-fbf4-4cac-bebc-9bc3e7cc985d",
+          "session_id": "33fb870b-5a88-4dcb-ae57-7d2a0aa7f2b3",
+          "turn_id": "291b8c62-7dc1-5c12-b14f-85470f1cd834",
+          "item_key": "target",
+          "phase": "case",
+          "context_sha256": "595e0d01d7987b3d3c18dce2780b8131e0a709731cb49f5a28bb633b4b80e84b",
+          "wire_arguments_sha256": "5122b7bbed750fb6af66f2be619e4403b482063e23a7a35e857a8c2076218122"
+        }
+      },
+      "plan_version": 1,
+      "automatic_retry_count": 0,
+      "automatic_retry_limit": null,
+      "recovery_reason": null,
+      "recovery_required_at": null,
+      "recovery_source": null,
+      "assignment_id": "assignment_a48af04ecadb",
+      "assignment_fencing_required": true,
+      "report_receipt_sha256": "c2917b3d5b7c9f839b450671aee75a7dbf5e04af55ea37b5d9a8a8fd80d73e4d",
+      "mode_calls_execution_status": "completed",
+      "mode_calls_execution_started_at": "2026-11-21T01:04:33Z",
+      "mode_calls_execution_completed_at": "2026-11-21T01:04:33Z",
+      "mode_calls_execution_result_count": 1,
+      "mode_calls_execution_runner_id": "controlled-runner",
+      "mode_calls_execution_id": "mode_execution_c463981f32c2",
+      "mode_calls_execution_reference": {
+        "task_id": "compat_task_f301b891dcb1",
+        "dispatch_id": "dispatch_541752faaa47",
+        "plan_id": "reviewed-matrix",
+        "environment_id": "chrome",
+        "runner_id": "controlled-runner",
+        "assignment_id": "assignment_a48af04ecadb",
+        "execution_id": "mode_execution_c463981f32c2",
+        "definition_sha256": "082bd80e9102926333f99cac06cdbf9c070897d7ada308010ac5d36ef9ba8957"
+      },
+      "mode_calls_execution_result_artifact_id": "runner-mode-observation-6a2e042808906e628e82af10304f16a32d841734310064189ade66b3ee143453"
+    }
+  },
+  "job": {
+    "id": "5880648d-54a5-485f-809a-9c7fc22ca63e",
+    "session_id": "",
+    "turn_id": "dispatch_541752faaa47",
+    "trace_id": "compat_task_f301b891dcb1",
+    "call_id": "compat_task_f301b891dcb1-mode_execution_c463981f32c2-mode-call-1",
+    "tool_key": "api-test-runner",
+    "tool_name": "API Test Runner",
+    "status": "completed",
+    "attempt": 1,
+    "input_payload": {
+      "task": {
+        "name": "",
+        "path": "/reviewed",
+        "method": "GET",
+        "task_id": "launch",
+        "auth_ref": "",
+        "full_url": "http://127.0.0.1:58369/reviewed",
+        "assertions": [
+          {
+            "kind": "status_code",
+            "path": "",
+            "expected": 200,
+            "description": "HTTP status is 200"
+          },
+          {
+            "kind": "json_field_equals",
+            "path": "health",
+            "expected": "ready",
+            "description": "Business health is ready"
+          }
+        ],
+        "capability": "",
+        "depends_on": [],
+        "request_body": null,
+        "request_query": {},
+        "execution_mode": "read",
+        "input_bindings": [],
+        "resource_locks": [],
+        "request_headers": {},
+        "timeout_seconds": 2.0,
+        "allow_401_replay": false,
+        "auth_refresh_task_id": "",
+        "path_parameter_sources": {}
+      },
+      "worker_action": "execute_task",
+      "compatibility_case_ids": [
+        "launch"
+      ],
+      "compatibility_environment": {
+        "os": null,
+        "name": "chrome",
+        "device": null,
+        "browser": "chrome",
+        "metadata": {},
+        "priority": "P1",
+        "provider": "local_browser",
+        "viewport": null,
+        "os_version": null,
+        "availability": "available",
+        "product_types": [],
+        "environment_id": "chrome",
+        "browser_version": null,
+        "automation_driver": null,
+        "unavailable_reason": null
+      }
+    },
+    "output_payload": {
+      "ok": true,
+      "status": "completed",
+      "metrics": {},
+      "summary": "Executed API task launch with final status completed and HTTP 200.",
+      "trace_id": "compat_task_f301b891dcb1",
+      "_security": {
+        "untrusted_content": true,
+        "redacted_field_count": 1,
+        "indirect_injection_signals": []
+      },
+      "artifacts": [],
+      "task_result": {
+        "name": "",
+        "path": "/reviewed",
+        "method": "GET",
+        "status": "completed",
+        "task_id": "launch",
+        "attempts": 1,
+        "auth_ref": "",
+        "full_url": "http://127.0.0.1:58369/reviewed",
+        "assertions": [
+          {
+            "kind": "status_code",
+            "path": "",
+            "expected": 200,
+            "description": "HTTP status is 200"
+          },
+          {
+            "kind": "json_field_equals",
+            "path": "health",
+            "expected": "ready",
+            "description": "Business health is ready"
+          }
+        ],
+        "capability": "",
+        "depends_on": [],
+        "last_error": "",
+        "started_at": "2026-11-21T01:04:33.258046+00:00",
+        "duration_ms": 8.09,
+        "completed_at": "2026-11-21T01:04:33.266168+00:00",
+        "request_body": null,
+        "check_results": [
+          {
+            "kind": "status_code",
+            "name": "status_code=200",
+            "actual": 200,
+            "passed": true,
+            "expected": 200,
+            "description": "HTTP status is 200"
+          },
+          {
+            "kind": "json_field_equals",
+            "name": "field_equals:health",
+            "actual": "ready",
+            "passed": true,
+            "expected": "ready",
+            "description": "Business health is ready"
+          }
+        ],
+        "request_query": {},
+        "response_body": {
+          "health": "ready"
+        },
+        "worker_status": "",
+        "execution_mode": "read",
+        "input_bindings": [],
+        "resource_locks": [],
+        "worker_summary": "",
+        "request_headers": {},
+        "request_outcome": "completed",
+        "response_status": 200,
+        "timeout_seconds": 2.0,
+        "allow_401_replay": false,
+        "response_headers": {
+          "date": "Sat, 21 Nov 2026 01:04:33 GMT",
+          "server": "BaseHTTP/0.6 Python/3.11.18",
+          "content-type": "application/json",
+          "content-length": "19"
+        },
+        "worker_session_id": "",
+        "reconciliation_for": "",
+        "auth_refresh_task_id": "",
+        "execution_checkpoint": {
+          "http_observation_v1": {
+            "hops": [
+              {
+                "method": "GET",
+                "target": {
+                  "host": "127.0.0.1",
+                  "path": "/reviewed",
+                  "port": 58369,
+                  "scheme": "http",
+                  "query_omitted": false,
+                  "fragment_omitted": false,
+                  "userinfo_omitted": false
+                },
+                "status_code": 200
+              }
+            ],
+            "acquisition": "network",
+            "observed_at": "2026-11-21T01:04:33.266168Z",
+            "implementation_version": "api-http-observation-v1"
+          }
+        },
+        "reconciliation_status": "none",
+        "path_parameter_sources": {},
+        "dependency_skip_task_id": "",
+        "reconciliation_observation": ""
+      },
+      "worker_kind": "api_test_task_execution",
+      "idempotency_key": "api-task:launch:GET:http://127.0.0.1:58369/reviewed",
+      "credential_session": "[REDACTED]"
+    },
+    "summary": "Executed API task launch with final status completed and HTTP 200.",
+    "error_message": null,
+    "artifact_count": 0,
+    "created_at": "2026-11-21T01:04:33.240134",
+    "updated_at": "2026-11-21T01:04:33.266648",
+    "heartbeat_at": "2026-11-21T01:04:33.251650",
+    "started_at": "2026-11-21T01:04:33.251650",
+    "completed_at": "2026-11-21T01:04:33.266648",
+    "metadata": {
+      "selected_agent_key": "compatibility-testing-agent",
+      "selected_model_key": "",
+      "tool_output_observation": {
+        "status": "completed",
+        "observed_at": "2026-11-21T01:04:33.266716",
+        "output_hash": "9e278e09828333222990bc5b03e03e6e3f3b5af774f11ffb8ac3e2fbaacf3df1",
+        "schema_version": 1
+      },
+      "compatibility_mode_execution": {
+        "plan_id": "reviewed-matrix",
+        "task_id": "compat_task_f301b891dcb1",
+        "runner_id": "controlled-runner",
+        "dispatch_id": "dispatch_541752faaa47",
+        "execution_id": "mode_execution_c463981f32c2",
+        "assignment_id": "assignment_a48af04ecadb",
+        "environment_id": "chrome",
+        "definition_sha256": "082bd80e9102926333f99cac06cdbf9c070897d7ada308010ac5d36ef9ba8957"
+      },
+      "compatibility_mode_call_index": 0
+    }
+  },
+  "result": {
+    "call_id": "compat_task_f301b891dcb1-mode_execution_c463981f32c2-mode-call-1",
+    "job_id": "5880648d-54a5-485f-809a-9c7fc22ca63e",
+    "tool_key": "api-test-runner",
+    "tool_name": "API Test Runner",
+    "status": "completed",
+    "summary": "Executed API task launch with final status completed and HTTP 200.",
+    "trace_id": "compat_task_f301b891dcb1",
+    "input": {
+      "worker_action": "execute_task",
+      "task": {
+        "task_id": "launch",
+        "name": "",
+        "method": "GET",
+        "path": "/reviewed",
+        "full_url": "http://127.0.0.1:58369/reviewed",
+        "capability": "",
+        "execution_mode": "read",
+        "depends_on": [],
+        "auth_ref": "",
+        "request_headers": {},
+        "request_query": {},
+        "request_body": null,
+        "input_bindings": [],
+        "auth_refresh_task_id": "",
+        "allow_401_replay": false,
+        "path_parameter_sources": {},
+        "assertions": [
+          {
+            "kind": "status_code",
+            "expected": 200,
+            "path": "",
+            "description": "HTTP status is 200"
+          },
+          {
+            "kind": "json_field_equals",
+            "expected": "ready",
+            "path": "health",
+            "description": "Business health is ready"
+          }
+        ],
+        "resource_locks": [],
+        "timeout_seconds": 2.0
+      },
+      "compatibility_environment": {
+        "environment_id": "chrome",
+        "name": "chrome",
+        "priority": "P1",
+        "product_types": [],
+        "provider": "local_browser",
+        "os": null,
+        "os_version": null,
+        "browser": "chrome",
+        "browser_version": null,
+        "device": null,
+        "viewport": null,
+        "automation_driver": null,
+        "availability": "available",
+        "unavailable_reason": null,
+        "metadata": {}
+      },
+      "compatibility_case_ids": [
+        "launch"
+      ]
+    },
+    "output": {
+      "ok": true,
+      "status": "completed",
+      "metrics": {},
+      "summary": "Executed API task launch with final status completed and HTTP 200.",
+      "trace_id": "compat_task_f301b891dcb1",
+      "_security": {
+        "untrusted_content": true,
+        "redacted_field_count": 1,
+        "indirect_injection_signals": []
+      },
+      "artifacts": [],
+      "task_result": {
+        "name": "",
+        "path": "/reviewed",
+        "method": "GET",
+        "status": "completed",
+        "task_id": "launch",
+        "attempts": 1,
+        "auth_ref": "",
+        "full_url": "http://127.0.0.1:58369/reviewed",
+        "assertions": [
+          {
+            "kind": "status_code",
+            "path": "",
+            "expected": 200,
+            "description": "HTTP status is 200"
+          },
+          {
+            "kind": "json_field_equals",
+            "path": "health",
+            "expected": "ready",
+            "description": "Business health is ready"
+          }
+        ],
+        "capability": "",
+        "depends_on": [],
+        "last_error": "",
+        "started_at": "2026-11-21T01:04:33.258046+00:00",
+        "duration_ms": 8.09,
+        "completed_at": "2026-11-21T01:04:33.266168+00:00",
+        "request_body": null,
+        "check_results": [
+          {
+            "kind": "status_code",
+            "name": "status_code=200",
+            "actual": 200,
+            "passed": true,
+            "expected": 200,
+            "description": "HTTP status is 200"
+          },
+          {
+            "kind": "json_field_equals",
+            "name": "field_equals:health",
+            "actual": "ready",
+            "passed": true,
+            "expected": "ready",
+            "description": "Business health is ready"
+          }
+        ],
+        "request_query": {},
+        "response_body": {
+          "health": "ready"
+        },
+        "worker_status": "",
+        "execution_mode": "read",
+        "input_bindings": [],
+        "resource_locks": [],
+        "worker_summary": "",
+        "request_headers": {},
+        "request_outcome": "completed",
+        "response_status": 200,
+        "timeout_seconds": 2.0,
+        "allow_401_replay": false,
+        "response_headers": {
+          "date": "Sat, 21 Nov 2026 01:04:33 GMT",
+          "server": "BaseHTTP/0.6 Python/3.11.18",
+          "content-type": "application/json",
+          "content-length": "19"
+        },
+        "worker_session_id": "",
+        "reconciliation_for": "",
+        "auth_refresh_task_id": "",
+        "execution_checkpoint": {
+          "http_observation_v1": {
+            "hops": [
+              {
+                "method": "GET",
+                "target": {
+                  "host": "127.0.0.1",
+                  "path": "/reviewed",
+                  "port": 58369,
+                  "scheme": "http",
+                  "query_omitted": false,
+                  "fragment_omitted": false,
+                  "userinfo_omitted": false
+                },
+                "status_code": 200
+              }
+            ],
+            "acquisition": "network",
+            "observed_at": "2026-11-21T01:04:33.266168Z",
+            "implementation_version": "api-http-observation-v1"
+          }
+        },
+        "reconciliation_status": "none",
+        "path_parameter_sources": {},
+        "dependency_skip_task_id": "",
+        "reconciliation_observation": ""
+      },
+      "worker_kind": "api_test_task_execution",
+      "idempotency_key": "api-task:launch:GET:http://127.0.0.1:58369/reviewed",
+      "credential_session": "[REDACTED]"
+    },
+    "approval_id": null,
+    "started_at": "2026-11-21T01:04:33.251650",
+    "completed_at": "2026-11-21T01:04:33.266648",
+    "call_index": 0
+  },
+  "reference": {
+    "plan_id": "reviewed-matrix",
+    "task_id": "compat_task_f301b891dcb1",
+    "runner_id": "controlled-runner",
+    "dispatch_id": "dispatch_541752faaa47",
+    "execution_id": "mode_execution_c463981f32c2",
+    "assignment_id": "assignment_a48af04ecadb",
+    "environment_id": "chrome",
+    "definition_sha256": "082bd80e9102926333f99cac06cdbf9c070897d7ada308010ac5d36ef9ba8957"
+  }
+}

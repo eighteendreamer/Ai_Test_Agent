@@ -19,6 +19,8 @@ from src.schemas.session_resource import SessionResourceKind
 from src.core.request_context import bind_request_context, get_request_context
 from src.runtime.browser_resource_manager import BrowserResourceManager
 from src.runtime.resource_lease_manager import ResourceUnavailable
+from src.schemas.browser_task import BrowserTaskDefinition, BrowserTaskLaunch
+from src.application.testing.browser_task_checks import evaluate_browser_task_checks
 
 LOGGER = logging.getLogger(__name__)
 
@@ -240,26 +242,31 @@ class MCPRuntimeService:
         finally:
             await self._close_playwright_session(session_name, artifact_dir)
 
-    async def _run_browser_automation(self, payload: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+    async def _run_browser_automation(self, payload: dict[str, Any], context: dict[str, Any], *,
+        definition: BrowserTaskDefinition | None = None, launch: BrowserTaskLaunch | None = None) -> dict[str, Any]:
         target_url = self._resolve_target_url(payload, context)
         if not target_url:
             return {"status": "failed", "error": "No target_url or url was supplied for browser automation."}
 
         artifact_dir = self._prepare_artifact_dir(context, "browser-automation")
-        session_name = self._playwright_session_name(context, "browser-automation")
+        scope = "browser-automation" if definition is None else f"browser-task:{context['tool_job_id']}"
+        session_name = self._playwright_session_name(context, scope)
         command_log: list[dict[str, Any]] = []
         executed_steps: list[dict[str, Any]] = []
         objective = payload.get("objective") or context.get("user_message") or "Execute browser automation."
+        task_result = None
 
         try:
+            open_args = self._playwright_open_args() if launch is None else self._playwright_open_args(launch.browser)
             command_log.append(
                 await self._run_playwright_cli(
                     session_name,
-                    ["open", target_url, *self._playwright_open_args()],
+                    ["open", target_url, *open_args],
                     artifact_dir,
                 )
             )
-            command_log.extend(await self._resize_browser(session_name, artifact_dir))
+            command_log.extend(await self._resize_browser(session_name, artifact_dir, viewport=launch.viewport)
+                if launch is not None else await self._resize_browser(session_name, artifact_dir))
             command_log.append(
                 await self._run_playwright_cli(
                     session_name,
@@ -271,6 +278,27 @@ class MCPRuntimeService:
             for index, action in enumerate(self._normalize_actions(payload), start=1):
                 step = await self._execute_browser_action(session_name, artifact_dir, action, index, command_log)
                 executed_steps.append(step)
+
+            if definition is not None:
+                observations = []
+                for index, criterion in enumerate(definition.assertions):
+                    value = await self._run_playwright_cli(
+                        session_name, ["eval", criterion.javascript], artifact_dir, raw=True)
+                    command_log.append(value)
+                    info = self._playwright_cli.session_info(session_name, include_page=True)
+                    observations.append({"index": index, "actual": value["result"],
+                        "page_url": info["page_url"], "session_name": session_name,
+                        "allocation_id": info["allocation_id"]})
+                environment = await self._run_playwright_cli(session_name, ["environment"], artifact_dir, raw=True)
+                command_log.append(environment)
+                info = self._playwright_cli.session_info(session_name, include_page=True)
+                task_result = {**evaluate_browser_task_checks(definition, observations),
+                    "definition": definition.model_dump(mode="json"), "observations": observations,
+                    "browser_environment": environment["browser_environment"],
+                    "session_name": session_name, "page_url": info["page_url"]}
+                LOGGER.info("browser_fixed_task_observed", extra={"tool_job_id": context["tool_job_id"],
+                    "resource_id": f"browser:{session_name}", "status": "observed",
+                    "reason_code": task_result["status"], "result_count": task_result["assertion_count"]})
 
             final_screenshot = artifact_dir / "final.png"
             final_snapshot = artifact_dir / "final_snapshot.yml"
@@ -322,7 +350,7 @@ class MCPRuntimeService:
             summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
             transcript_path = self._write_transcript(artifact_dir, command_log)
 
-            return {
+            output = {
                 "status": "success",
                 "summary": f"Executed playwright-cli browser automation for {target_url}.",
                 "target_url": target_url,
@@ -340,6 +368,10 @@ class MCPRuntimeService:
                     {"type": "transcript", "path": str(transcript_path)},
                 ],
             }
+            if task_result is not None:
+                output.update(status="completed", ok=task_result["status"] == "passed",
+                    worker_kind="native_browser_task_execution", task_result=task_result)
+            return output
         finally:
             await self._close_playwright_session(session_name, artifact_dir)
 
@@ -347,6 +379,21 @@ class MCPRuntimeService:
         action = str(payload.get("action") or "").strip().lower()
         if not action:
             return {"status": "failed", "error": "browser-control requires an action."}
+
+        if action == "execute_task":
+            try:
+                definition = BrowserTaskDefinition.model_validate(payload.get("task"))
+                launch = BrowserTaskLaunch.model_validate(payload.get("launch") or {})
+            except ValueError:
+                LOGGER.warning("browser_fixed_task_input_rejected", extra={
+                    "tool_job_id": context.get("tool_job_id"), "reason_code": "invalid_browser_task"})
+                return {"status": "failed", "error": "invalid_browser_task", "browser_started": False}
+            if not context.get("tool_job_id"):
+                return {"status": "failed", "error": "browser_task_job_identity_required", "browser_started": False}
+            return await self._run_browser_automation({
+                "target_url": definition.target_url, "objective": definition.name,
+                "actions": [step.model_dump(exclude_none=True) for step in definition.actions],
+            }, context, definition=definition, launch=launch)
 
         if action in {"inspect", "snapshot", "dom"}:
             return await self._inspect_page(payload, context)
@@ -556,7 +603,7 @@ class MCPRuntimeService:
     ) -> dict[str, Any]:
         action_type = str(action.get("type") or action.get("action") or "").strip().lower()
         selector = str(action.get("selector") or action.get("target") or action.get("ref") or "").strip()
-        value = str(action.get("value") or action.get("text") or "").strip()
+        value = str(action.get("value") if action.get("value") is not None else action.get("text") or "")
 
         if action_type == "click" and selector:
             command_log.append(await self._run_playwright_cli(session_name, ["click", selector], artifact_dir))
@@ -571,7 +618,7 @@ class MCPRuntimeService:
             command_log.append(await self._run_playwright_cli(session_name, ["press", value], artifact_dir))
             return {"index": index, "action": "press", "key": value, "status": "success"}
         if action_type == "wait":
-            seconds = self._coerce_float(action.get("seconds") or action.get("value"), default=1.0)
+            seconds = self._coerce_float(action.get("seconds") if action.get("seconds") is not None else action.get("value"), default=1.0)
             await asyncio.sleep(max(0.0, min(seconds, 30.0)))
             return {"index": index, "action": "wait", "seconds": seconds, "status": "success"}
         if action_type == "screenshot":
@@ -585,7 +632,7 @@ class MCPRuntimeService:
             )
             return {"index": index, "action": "screenshot", "path": str(artifact_dir / f"{label}.png"), "status": "success"}
         if action_type == "scroll":
-            y = str(int(self._coerce_float(action.get("y") or action.get("delta_y"), default=600)))
+            y = str(int(self._coerce_float(action.get("y") if action.get("y") is not None else action.get("delta_y"), default=600)))
             command_log.append(await self._run_playwright_cli(session_name, ["mousewheel", "0", y], artifact_dir))
             return {"index": index, "action": "scroll", "delta_y": y, "status": "success"}
 
@@ -614,10 +661,10 @@ class MCPRuntimeService:
         command_log.append(result)
         return str(result.get("stdout") or "").strip()
 
-    async def _resize_browser(self, session_name: str, artifact_dir: Path) -> list[dict[str, Any]]:
-        width = int(self._settings.orchestration.browser_window_width or 0)
-        height = int(self._settings.orchestration.browser_window_height or 0)
-        if width <= 0 or height <= 0:
+    async def _resize_browser(self, session_name: str, artifact_dir: Path, *, viewport=None) -> list[dict[str, Any]]:
+        width = int(viewport.width if viewport is not None else self._settings.orchestration.browser_window_width or 0)
+        height = int(viewport.height if viewport is not None else self._settings.orchestration.browser_window_height or 0)
+        if viewport is None and (width <= 0 or height <= 0):
             return []
         return [await self._run_playwright_cli(session_name, ["resize", str(width), str(height)], artifact_dir)]
 
@@ -707,10 +754,12 @@ class MCPRuntimeService:
             return []
         return [action for action in actions if isinstance(action, dict)]
 
-    def _playwright_open_args(self) -> list[str]:
-        browser = str(self._settings.orchestration.browser_default_name or "chromium").strip().lower()
+    def _playwright_open_args(self, browser: str | None = None) -> list[str]:
+        selected = browser
+        browser = str(browser or self._settings.orchestration.browser_default_name or "chromium").strip().lower()
         browser_map = {"edge": "msedge", "chrome": "chrome", "msedge": "msedge", "firefox": "firefox", "webkit": "webkit"}
-        args = [f"--browser={browser_map[browser]}"] if browser in browser_map else []
+        args = ([f"--browser={browser}"] if selected is not None else
+            [f"--browser={browser_map[browser]}"] if browser in browser_map else [])
         if not bool(self._settings.orchestration.browser_headless):
             args.append("--headed")
         return args

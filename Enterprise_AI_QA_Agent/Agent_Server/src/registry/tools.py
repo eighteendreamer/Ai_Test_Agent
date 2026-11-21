@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from src.modes.api_testing_mode.campaign_state import ApiTestTask
 from src.schemas.agent import ToolDescriptor
+from src.schemas.browser_task import BrowserTaskDefinition, BrowserTaskLaunch
 from src.application.test_runs.execution_replanning import ExecutionReplanningRequest
 
 
@@ -122,6 +123,9 @@ class ToolRegistry:
     def __init__(self, *, ai_stream_load_enabled: bool = False) -> None:
         api_task_schema = ApiTestTask.model_json_schema()
         api_task_definitions = api_task_schema.pop("$defs", {})
+        browser_task_schema = BrowserTaskDefinition.model_json_schema()
+        browser_launch_schema = BrowserTaskLaunch.model_json_schema()
+        browser_definitions = {**browser_task_schema.pop("$defs", {}), **browser_launch_schema.pop("$defs", {})}
         self._tools: dict[str, ToolModule] = {
             "skill": ToolModule(
                 descriptor=ToolDescriptor(
@@ -629,11 +633,14 @@ class ToolRegistry:
                     permission_level="ask",
                     input_schema={
                         "type": "object",
+                        "$defs": browser_definitions,
                         "properties": {
                             "action": {
                                 "type": "string",
-                                "description": "Use navigate/open first to establish the page for the persistent command session. Choose inspect/snapshot, screenshot, evaluate_js, run_actions, or command as needed. If a command session already exists for this run attempt, evaluate_js/eval reuses that page; otherwise it requires a target URL and opens an independent page.",
+                                "description": "execute_task runs the fixed task with explicit assertions and launch settings, then closes its own Job-scoped browser. Otherwise use navigate/open first to establish the page for the persistent command session. Choose inspect/snapshot, screenshot, evaluate_js, run_actions, or command as needed. If a command session already exists for this run attempt, evaluate_js/eval reuses that page; otherwise it requires a target URL and opens an independent page.",
                             },
+                            "task": browser_task_schema,
+                            "launch": browser_launch_schema,
                             "target_url": {"type": "string", "description": "The target page URL."},
                             "command": {"type": "string", "description": "For action=command, provide a single playwright-cli verb such as open/click/eval. Put operands in args; for eval use command=eval and pass the complete JavaScript expression as args[0], without shell quotes. environment reads native SDK environment facts of the existing command session and never opens a browser."},
                             "args": {
@@ -663,7 +670,10 @@ class ToolRegistry:
                         "required": ["action"],
                     },
                     supports_streaming=True,
-                    output_schema={"artifacts": "array", "steps": "array", "stdout": "string", "browser_environment": "Native SDK environment observation from command=environment only; not page JavaScript, execution permission, or a compatibility verdict.",
+                    output_schema={"artifacts": "array", "steps": "array", "stdout": "string",
+                        "worker_kind": "native_browser_task_execution for execute_task.",
+                        "task_result": "execute_task only: fixed definition, typed page observations, independently evaluated checks and native browser environment from the same Job-scoped session. Not a compatibility matrix verdict.",
+                        "browser_environment": "Native SDK environment observation from command=environment only; not page JavaScript, execution permission, or a compatibility verdict.",
                         "stderr": "string", "result": "Only command=eval/evaluate_js. The typed evaluation value, including null; return an object directly to reference its fields. Other command verbs expose textual output under stdout and do not provide result."},
                     tags=["ui", "browser", "automation"],
                 ),

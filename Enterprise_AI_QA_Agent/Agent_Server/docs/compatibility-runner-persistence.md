@@ -199,3 +199,11 @@ unknown/conflict、旧服务查询 404/409 保留 review；网络／503／非法
 环境字段和原 stdout 经既有 MCP／ToolRuntime 输出及原 returned-output checkpoint 保存；无该字段的旧命令输出保持。`result` 仍专用于原 eval 值；下载链接继续由唯一 project_record_output 生成，读取原 Job 时复用同一投影。普通和 persistent Chromium 的真实 PG／Redis 租约测试核对页面／配置伪造不改变原生事实、原 allocation 保持、关闭后的原 native process scope 和清理回执。
 
 当前仅补齐环境事实采集端口，尚未与固定兼容 UI 用例、页面执行证据、完整环境匹配及矩阵差异裁决汇合；字段存在不能使 API、截图或模型声明获得矩阵通过权。新增命令需匹配部署的 Python 运行时读者；本地实现不授权升级旧制品或开启生产路由。
+
+## 固定浏览器用例执行
+
+§659 在原 `CompatibilityCase` 增加可选 `browser_task`：绝对 HTTP URL、显式 actions 和至少一条 JavaScript／operator／expected 断言。静态模型拒绝结果、环境观察、checkpoint 和未声明字段。文字 assertions 按 API→browser 顺序完整映射执行断言；typed case 不接受未执行的 legacy steps。缺省字段从序列化中省略，旧冻结计划 JSON 保持原形。
+
+每个选定 case×environment 生成原 `browser-control(action=execute_task)`，携带冻结 task、browser／viewport 启动参数和原环境／case 引用。无效浏览器或 viewport 在入队前明确拒绝。执行复用原 `_run_browser_automation` 的启动、动作、截图／HTML／transcript 和 finally 关闭链；按真实 ToolJob ID 隔离会话。fill 保留空格，wait=0／scroll=0 不被默认值替换。断言读取原 CLI eval 的 typed result，复用 VerificationService 比较规则；同一会话读取原生环境和 page_url，保存 definition／observations／checks／计数及原 allocation 引用。返回 completed 只表明执行链已收尾，task_result.status 是本页断言结果，均不等于矩阵终态。
+
+原模式桥从服务器冻结的 case_action_origin／CaseActionBinding 继承 Session 和 project／run／item／attempt／plan 身份，领域执行 Turn 继续使用原 dispatch_id；根关联身份不等于原生图循环所有权，不能让子 Job 混入父图直接工具的精确消息清单。完整父 Turn／绑定仍保存在原派发来源；子调用不获得父 CaseActionBinding、case_execution_managed 或额外执行证明。新子 Job 记录 `compatibility_mode_scope=original-case-root-v1`，读者按该格式核原 Session、dispatch Turn 和正式身份；无标记历史 Job 保留旧 Session／Turn 规则，不改写历史。旧无来源任务不从 Runner 报告补造正式身份。原 API 读者共享相同身份投影，根身份漂移亦拒绝。Registry JSON Schema 根 `$defs`、前端类型与静态输入同步；匹配读者部署之前不开放新格式。尚未实现浏览器原件独立求值、完整环境匹配及矩阵裁决，report／query／正式领域要求继续未裁决。

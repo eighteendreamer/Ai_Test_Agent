@@ -2,6 +2,7 @@
 import logging
 
 from src.application.runtime.case_action_binding import _digest
+from src.application.compatibility.mode_context import mode_call_scope
 from src.modes.api_testing_mode.campaign_state import ApiTaskDefinition, ApiTestTask
 from src.modes.api_testing_mode.http_observation import HTTP_OBSERVATION_KEY, http_target
 from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
@@ -74,11 +75,14 @@ async def _observe_case(*, task, case, bound, jobs):
 
 
 def _validate_native_job(task, reference, index, expected, result, job, jobs):
+    session_id, turn_id, _identity = mode_call_scope(task, protocol=job.metadata.get("compatibility_mode_scope"))
     if (job.tool_key != "api-test-runner" or result.get("tool_key") != job.tool_key
         or result.get("call_id") != job.call_id
         or job.call_id != f"{task.task_id}-{reference.execution_id}-mode-call-{index + 1}"
-        or job.session_id != str(task.metadata.get("session_id") or "")
-        or job.turn_id != str(task.metadata.get("turn_id") or task.dispatch_id)
+        or job.session_id != session_id
+        or job.turn_id != turn_id
+        or any(job.metadata.get(key) != _identity[key] for key in (
+            "project_id", "run_id", "run_item_id", "attempt_id") if key in _identity)
         or _digest(job.metadata.get("compatibility_mode_execution")) != _digest(reference.model_dump(mode="json"))
         or type(job.metadata.get("compatibility_mode_call_index")) is not int
         or job.metadata["compatibility_mode_call_index"] != index

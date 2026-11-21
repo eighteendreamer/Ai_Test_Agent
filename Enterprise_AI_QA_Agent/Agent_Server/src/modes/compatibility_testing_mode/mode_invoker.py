@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from src.modes.compatibility_testing_mode.contracts import (
     CompatibilityCase,
@@ -8,8 +9,13 @@ from src.modes.compatibility_testing_mode.contracts import (
     EnvironmentSpec,
     ProductProfile,
 )
+from src.schemas.browser_task import BrowserTaskLaunch
 
 logger = logging.getLogger(__name__)
+
+
+class CompatibilityBrowserEnvironmentError(ValueError):
+    pass
 
 
 class CompatibilityModeInvocationPlanner:
@@ -20,7 +26,7 @@ class CompatibilityModeInvocationPlanner:
         environment: EnvironmentSpec,
         cases: list[CompatibilityCase],
     ) -> list[CompatibilityModeCall]:
-        legacy_cases = [case for case in cases if case.api_task is None]
+        legacy_cases = [case for case in cases if case.api_task is None and case.browser_task is None]
         calls = self._legacy_calls(product=product, environment=environment, cases=legacy_cases) if legacy_cases else []
         for case in cases:
             if case.api_task is not None:
@@ -34,7 +40,15 @@ class CompatibilityModeInvocationPlanner:
                         "compatibility_case_ids": [case.case_id],
                     },
                 ))
-        fixed_api_count = len(cases) - len(legacy_cases)
+            if case.browser_task is not None:
+                calls.append(CompatibilityModeCall(
+                    tool_key="browser-control", reason="执行固定兼容浏览器用例并采集原生环境与明确断言。",
+                    arguments={"action": "execute_task", "task": case.browser_task.model_dump(mode="json"),
+                        "launch": self._browser_launch(environment),
+                        "compatibility_environment": environment.model_dump(),
+                        "compatibility_case_ids": [case.case_id]},
+                ))
+        fixed_api_count = sum(case.api_task is not None for case in cases)
         if fixed_api_count:
             logger.info("compatibility_fixed_api_calls_planned", extra={
                 "environment_id": environment.environment_id,
@@ -42,6 +56,20 @@ class CompatibilityModeInvocationPlanner:
                 "legacy_case_count": len(legacy_cases),
             })
         return calls
+
+    @staticmethod
+    def _browser_launch(environment):
+        viewport = None
+        if environment.viewport is not None:
+            match = re.fullmatch(r"(\d+)[x×](\d+)", environment.viewport.strip().lower())
+            if match is None:
+                raise CompatibilityBrowserEnvironmentError("Browser viewport requires WIDTHxHEIGHT")
+            viewport = {"width": int(match[1]), "height": int(match[2])}
+        try:
+            return BrowserTaskLaunch(browser=environment.browser.lower() if environment.browser is not None else None,
+                viewport=viewport).model_dump(mode="json")
+        except ValueError:
+            raise CompatibilityBrowserEnvironmentError("Browser launch configuration is invalid") from None
 
     def _legacy_calls(
         self, *, product: ProductProfile, environment: EnvironmentSpec, cases: list[CompatibilityCase],

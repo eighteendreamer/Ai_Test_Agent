@@ -415,16 +415,19 @@ class PythonPlaywrightCliRuntime:
         self._own_command(operation,session_name)
         return await asyncio.wait_for(operation, timeout=self._settings.orchestration.browser_action_timeout_seconds)
 
-    def session_info(self, session_name: str) -> dict[str, Any] | None:
+    def session_info(self, session_name: str, *, include_page: bool = False) -> dict[str, Any] | None:
         session = self._sessions.get(session_name)
         if session is None:
             return None
-        return {
+        result = {
             "output_dir": str(session.output_dir),
             "profile_dir": str(session.profile_dir) if session.profile_dir else None,
             "allocation_id": session.allocation.allocation_id if session.allocation else None,
             "allocation_generation": session.allocation.generation if session.allocation else None,
         }
+        if include_page:
+            result["page_url"] = session.page.url if session.page is not None else None
+        return result
 
     async def _observe_environment(self, session_name: str) -> dict[str, Any]:
         # Counterparts: native session_info ownership and HttpResponseObservation.

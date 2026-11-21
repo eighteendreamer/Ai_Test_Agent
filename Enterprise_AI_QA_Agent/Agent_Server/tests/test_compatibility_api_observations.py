@@ -157,7 +157,7 @@ async def test_missing_bound_original_evidence_cannot_inherit_runner_pass(tmp_pa
 @pytest.mark.asyncio
 @pytest.mark.parametrize("drift", [
     "session", "turn", "call", "tool", "input", "reference", "call-index", "output", "artifact",
-    "network-origin", "result-definition",
+    "network-origin", "result-definition", "root-project_id", "root-run_id", "root-run_item_id", "root-attempt_id",
 ])
 async def test_native_job_or_bound_artifact_drift_rejects_the_whole_read_without_execution(
         tmp_path, target, drift):
@@ -190,6 +190,8 @@ async def test_native_job_or_bound_artifact_drift_rejects_the_whole_read_without
             job.metadata["compatibility_mode_execution"]["execution_id"] = "other"
         elif drift == "call-index":
             job.metadata["compatibility_mode_call_index"] = 1
+        elif drift.startswith("root-"):
+            job.metadata[drift.removeprefix("root-")] = "different"
         elif drift == "output":
             job.output_payload["task_result"]["response_body"] = {"health": "forged"}
         elif drift == "artifact":

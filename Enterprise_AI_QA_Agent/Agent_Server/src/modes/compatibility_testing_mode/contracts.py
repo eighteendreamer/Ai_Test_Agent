@@ -8,6 +8,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from src.modes.api_testing_mode.campaign_state import ApiTaskDefinition
+from src.schemas.browser_task import BrowserTaskDefinition
 
 
 ProductType = Literal[
@@ -197,20 +198,23 @@ class CompatibilityCase(BaseModel):
     requires_manual_approval: bool = False
     notes: list[str] = Field(default_factory=list)
     api_task: CompatibilityApiTask | None = None
+    browser_task: BrowserTaskDefinition | None = None
 
     @model_validator(mode="after")
-    def complete_api_contract(self):
-        if self.api_task is not None and (
-                self.steps or not self.assertions or any(not text.strip() for text in self.assertions)
-                or self.assertions != [assertion.description for assertion in self.api_task.assertions]):
-            raise ValueError("Compatibility API assertions must map every textual requirement in order; steps require their own executor")
+    def complete_native_contract(self):
+        native = [task for task in (self.api_task, self.browser_task) if task is not None]
+        expected = [assertion.description for task in native for assertion in task.assertions]
+        if native and (self.steps or not self.assertions or any(not text.strip() for text in self.assertions)
+                or self.assertions != expected):
+            raise ValueError("Compatibility native assertions must map every textual requirement in API/browser order; steps require their own executor")
         return self
 
     @model_serializer(mode="wrap")
     def preserve_legacy_case(self, handler):
         data = handler(self)
-        if data.get("api_task") is None:
-            data.pop("api_task", None)
+        for key in ("api_task", "browser_task"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
 

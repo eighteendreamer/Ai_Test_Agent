@@ -194,6 +194,9 @@ class ToolExecutionContext:
         if self.compatibility_mode_execution is not None:
             metadata["compatibility_mode_execution"] = self.compatibility_mode_execution.model_dump(mode="json")
             metadata["compatibility_mode_call_index"] = self.compatibility_mode_call_index
+            from src.application.compatibility.mode_context import ROOT_SCOPE
+            if self.context_bundle.get("compatibility_mode_scope") == ROOT_SCOPE:
+                metadata["compatibility_mode_scope"] = ROOT_SCOPE
         if self.case_action_binding is not None:
             metadata["case_action_binding"] = self.case_action_binding.model_dump(mode="json")
             from src.application.runtime.case_effect_evidence import effect_intent, INTENT_KEY

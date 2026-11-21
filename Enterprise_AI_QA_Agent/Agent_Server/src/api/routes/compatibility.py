@@ -18,6 +18,7 @@ from src.application.compatibility.runner_service import (
     CompatibilityRunnerStateError,
 )
 from src.application.runtime.tool_runtime_service import ToolExecutionContext
+from src.application.compatibility.mode_context import mode_call_scope, ROOT_SCOPE
 from src.modes.compatibility_testing_mode.runtime import CompatibilityTestingModeRuntime
 from src.schemas.tool_runtime import ModelToolCall
 from src.schemas.compatibility_runner import (
@@ -248,6 +249,13 @@ async def execute_runner_task_mode_calls(
     error_type: str | None = None
     authority_error: CompatibilityModeExecutionAuthorityLost | None = None
     try:
+        session_id, turn_id, root_identity = mode_call_scope(task)
+        if root_identity:
+            logger.info("compatibility_mode_root_identity_bound", extra={
+                "task_id": task.task_id, "execution_id": reference.execution_id,
+                "project_id": root_identity["project_id"], "run_id": root_identity["run_id"],
+                "run_item_id": root_identity["run_item_id"], "attempt_id": root_identity["attempt_id"],
+            })
         for index, mode_call in enumerate(mode_calls):
             await request.app.state.compatibility_runner_service.assert_mode_call_execution(reference)
             tool_key = str(mode_call.get("tool_key") or "").strip()
@@ -279,12 +287,14 @@ async def execute_runner_task_mode_calls(
                 )
                 continue
             context = ToolExecutionContext(
-                session_id=str(task.metadata.get("session_id") or ""),
-                turn_id=str(task.metadata.get("turn_id") or task.dispatch_id),
+                session_id=session_id,
+                turn_id=turn_id,
                 trace_id=str(task.metadata.get("trace_id") or task.task_id),
                 user_message=str(task.metadata.get("objective") or f"Execute compatibility task {task.task_id}."),
                 normalized_input=str(task.metadata.get("objective") or ""),
                 context_bundle={
+                    **root_identity,
+                    "compatibility_mode_scope": ROOT_SCOPE,
                     "compatibility_task": task.model_dump(mode="python"),
                     "compatibility_runner_id": runner_id,
                     "compatibility_mode_call_index": index,

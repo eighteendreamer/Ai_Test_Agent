@@ -26449,3 +26449,73 @@ git diff --check
 剩余：固定兼容UI输入、同一页面执行证据与原allocation／native事实的可信关联、完整环境匹配及矩阵差异／领域终态裁决、正式图和独立Runner／Worker故障验收。当前环境观察不授予passed或执行权，不能同API成功随意拼接为浏览器通过。尚未运行其它浏览器引擎／channel／跨主机，未调用真实供应商；自然短租约首因、全v4及E3/E4仍未完成。原v3草稿／私有证据保留，未改生产路由／依赖／既有服务。
 
 映射：v4 E／§12.2→§658→原Python浏览器environment／纯观察DTO／原MCP投影／Registry与help、新8单元＋2真实窗口／活文档质量门→红5→目标20、authority草稿红1/2→真实首批8绿/2投影fixture错→修正10绿→受影响196绿、原件加强后10绿／native scope和清理／编译依赖diff→原生环境材料采集已验；固定UI与矩阵裁决及完整v4仍待→本节相关文件提交 `【feat】采集原生浏览器环境事实`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部等待另计。
+
+
+## 659. v4 E／§12.2：固定浏览器用例复用原执行链及领域子调用身份（2026-11-21）
+
+§658 实际提交 `2032b9ce5`。续接审阅上轮未提交 browser_task／MCP 草稿及两个被忽略的专项，未覆盖原 v3 草稿或私有证据。再核 v4／§52–54／§645：原 messages 排序已修复并在 §645 当前基线复验，历史自然短资源租约首因仍未确定，不能合称 P0 全关。本步对应 E／§12.2 的固定 UI 输入与原 Runner 端口，正式矩阵独立裁决仍是后续出口。
+
+依据→问题→采用：原 MCPRuntimeService._run_browser_automation 已具备启动／actions／截图／HTML／transcript／finally 关闭；原 smoke UI 只有 HTTP reachability，UIExplorationService 明确不产生断言→不复制 Runner 或把探索当验证→在原 browser-control 增加 execute_task，委托同一自动化方法。原 VerificationService._matches_assertion→使用同一比较器求值 typed eval 结果。原 API 静态契约／模式派发／唯一 ToolJob.project_record_output→增加 browser_task 输入并复用冻结、模式桥、工件与结果重建。课程《Agent轨迹与协议鲁棒性》的参数／轨迹／观察／隔离要求→实际页面效果、并发会话、原资源与完整契约同时验证，不以最终 passed 字符串验收。无依赖升级或另加调度／恢复分支。
+
+静态 BrowserTaskDefinition 声明 task_id、绝对 HTTP target、actions 和至少一条 javascript／operator／expected 断言，拒绝 runtime/checkpoint／环境事实和未声明字段；文字标准按 API→browser 完整对应描述，typed case 不接受未执行 legacy steps。API 与 browser 可共存，缺省字段从旧序列化省略；每 case×environment 生成原 browser-control execute_task，启动配置从原环境 browser／viewport 获得，无效值入队前明确拒绝。Registry 根 $defs／固定输入与输出声明、前端类型同步。
+
+原工作流按真实 ToolJob ID 隔离会话；缺原 Job 身份不启动。fill 保留空格，wait=0／scroll=0 保留零；断言从同会话原 CLI eval.result 读取 false／0／null 等 typed 值，不解析展示文字代替。保存固定 definition、逐项 observation／checks、同一 session／page_url／allocation 与原生环境；原截图／HTML／summary／transcript 和关闭／cleanup 沿旧链，Job 正常及重建共用原唯一投影。
+
+初始 TDD：`f659-browser-input-red` **19 failed／6.21秒**，旧模型丢弃 browser_task 且仍生成探索调用；静态实现后 `f659-browser-input-target` **19 passed／5.57秒**。`f659-native-browser-red` **4 failed／7.20秒**，旧 execute_task 未实现；工作流草稿验证 `f659-native-browser-target` **23 passed／14.83秒**（新两文件），0skip，1条既有 Starlette warning。
+
+原模式桥先只带 compatibility_task metadata，子调用没有正式运行身份／Session，真实 leased 浏览器返回 waiting_resource，没有发送页面请求。`f659-bridge-schema-red` **2 failed、6 fixture errors／7.01秒**：真实桥 waiting_resource 与 Registry 缺入口是两项产品红；六项正式冻结 fixture 因本测试缺导入 reviewed_domain／harness，不能算产品缺陷。继承服务器保存的 case_action_origin／CaseActionBinding 正式身份、公布 schema 并补齐 fixture 后 `f659-bridge-schema-target` **49 passed、1 failed／36.30秒**；唯一失败在所有业务断言通过后的证据导出，直接 JSON 序列化 PG RowMapping 不支持，按原件结构保存 lease_record／process_scope 后修正，不削弱业务断言。中间扩展 `f659-fixed-browser-regression` **508 passed／247.65秒**。
+
+历史兼容审阅发现：§657 已提交的真实 API 子 Job 虽有正式 parent origin，却保存 Session=""／Turn=dispatch_id。直接用新身份读取会拒绝历史原件；从该次真实四协议日志提取只含本地固定目标、原 task／Job／bridge 的非凭据样本 `tests/fixtures/compatibility/native_api_legacy_scope.json`。`f659-legacy-native-scope-red` **1 failed／6.00秒** 精确复现。新子 Job 记录 compatibility_mode_scope=original-case-root-v1；无标记按原旧范围读取，不改历史／不猜历史已继承新身份。原 API 读者共用 mode_call_scope；新格式四根身份漂移先得 `f659-native-root-drift-red` **4 failed／8.28秒**，补核后扩展 `f659-final-source-regression` **516 passed／258.51秒**。此组发生在后述 Turn 归属修正前，不能冒称最终源码已全绿。
+
+正式图反证揭示根因层面的作用域错位：第一版草稿同时继承父 Session／Turn，把领域子调用塞进父原生图的直接 ToolJob 清单。`f659-native-api-graph` 连续显示七个 F 后为定位堆栈中断，无 JUnit，**不是完整12窗口验收**。独立 fail-fast 原参数 `f659-native-api-graph-first` **1 failed／23.72秒**，准确抛 FrameworkMessageStageRecoveryRequired：`Message result has an unprepared business tool or conflicting original ordinals`；原 API 子调用本身已 completed／真实 HTTP200，失败来自图终态材料校验，不是 API 请求或模型格式。
+
+根因修正依据为**原模式桥本来就以 dispatch_id 作为领域执行 Turn**，图读者本来就按 Session／Turn 核精确直接工具清单。根关联与循环所有权不能等同：保留原 dispatch Turn，仅继承父 Session 及 project／run／item／attempt／plan，完整父 Turn／binding 继续由原派发 origin 保有；子调用不复制父 CaseActionBinding 或 managed-case 权限。新旧读者按明确格式共用这一规则。没有过滤／弱化原图工具材料校验，没有让子 Job 假造第三条原生工具消息。首原失败参数 `f659-native-api-dispatch-turn-target` **1 passed／52.30秒**，完整十二窗口及最终影响面随后验收。
+
+中断副作用也保留事实：前七窗口均有原撤权／删桶回执，第八 fixture 尚未正常 teardown。先以保存的精确 UUID 桶、官方固定 RustFS 源码既有 list-users／policy API 及实时 IAM 附着关系识别本测试的单一身份，撤回并删除原用户／policy，原 user-info404／policy absent 确认，移除专用桶的14对象；不导出凭据。再以保存的 Session／原 ToolJob／project／run／plan 和 checkpoint thread 查证原测试储存，仅查证所属33张 PG 表、1个 checkpoint schema、1张 MySQL 表与精确 Redis DB2 UUID 前缀；用原派生表命名函数补齐 plan revision，所有入／出 FK 均在该库存内，按依赖删除后读回不存在，原 Redis2键清理且复扫0。私有 `interrupted-owned-cleanup.json`／`interrupted-owned-storage-inventory.json`／`interrupted-owned-storage-cleanup.json` 保留；期间只读清单脚本曾缺 src import、两次因未含派生 planrev 表拒绝，不计产品测试红灯。没有删除其它应用或共享业务数据、启停现有服务。
+
+
+最终验证（没有以旧绿色替代 Turn 归属修正后的源码）：
+
+```powershell
+# Agent_Server；本机既有四存储／自有 loopback 与 headless Chromium。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:PYTEST_ADDOPTS='--maxfail=1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f659-native-api-graph-fixed tests/test_compatibility_api_controlled_case.py
+# 12 passed／542.96秒，0failure/error/skip/deselect；1条既有Starlette warning。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f659-final-dispatch-scope-regression `
+  tests/test_native_browser_task.py tests/test_compatibility_browser_execution.py `
+  tests/test_compatibility_api_observations.py tests/test_compatibility_api_execution.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_frozen_plan.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_api_task_executor_recovery.py tests/test_api_worker_result_reader.py `
+  tests/test_browser_environment_observation.py tests/test_browser_environment_live.py `
+  tests/test_python_playwright_lifecycle.py tests/test_live_browser_lifecycle.py tests/test_live_browser_leases.py `
+  tests/test_browser_closed_scope_projection.py tests/test_driver_scope_error_observation.py `
+  tests/test_playwright_driver_scope.py tests/test_browser_query_history.py tests/test_browser_command_target_policy.py `
+  tests/test_browser_close_commands.py tests/test_browser_process_scope_lifecycle.py `
+  tests/test_framework_message_result_reconstruction.py tests/test_framework_approval_result_reconstruction.py `
+  tests/test_tool_registry_lazy_catalog.py
+# 516 passed／254.39秒，0failure/error/skip/deselect；1条既有Starlette warning。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f659-readback.py
+# exit0：14份历史／本轮JUnit、3份真实browser原件、12正式图原件及12生产源码SHA／mtime核对。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/schemas/browser_task.py src/application/testing/browser_task_checks.py src/application/compatibility/mode_context.py src/application/compatibility/api_observations.py src/application/context/mcp_runtime_service.py src/application/runtime/python_playwright_cli.py src/application/runtime/tool_runtime_service.py src/api/routes/compatibility.py src/registry/tools.py src/modes/compatibility_testing_mode tests/test_native_browser_task.py tests/test_compatibility_browser_execution.py tests/test_compatibility_api_observations.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# 均通过；ruff/mypy未安装，未运行。
+# agent_web；完整输出f659-frontend-typecheck.log：
+npm.cmd run typecheck
+# vue-tsc通过；未跑前端全套／build。
+git diff --check
+# 通过。
+```
+
+最终真实 UI 窗口为原生产 MCP／ToolRuntime、真实 Chromium／PG allocation／Redis、原 Windows process scope／cleanup；ToolJob 使用 InMemory store，ASGI同一 event loop，不冒充PG ToolJob或正式图中的UI用例。按钮正常／故障分别精确3通过与2通过1失败，空格及0／false／null不丢；同一父作用域两次并发 Job 得不同 session／allocation；桥继承原正式根身份，原 dispatch Turn 保持、原件和重复409保持零新增请求。旧格式、混合API/UI、评审版本／claimed条目五类漂移及无效启动参数同批通过。
+
+12个原生图窗口仍为四协议官方 SDK／LangGraph＋合成供应商、真实PG／MySQL／Redis／受限RustFS及loopback API，**不是固定UI已经进入正式图**；各原API子Job可经新PG store读回、继承原Session及正式身份但处于dispatch Turn，原直接工具仍两次／六native messages，原三模型请求、12对象、原三投递各重复ACK保持。200条目blocked、503及伪造通过声明failed；所有矩阵要求仍not_run，不以请求成功升级兼容通过。读回确认12份撤权清理，累计72native messages／144模型对象；受控原件已在撤权前逐长度／SHA核验。
+
+独立 `f659-readback.json` 保存全部红／绿／fixture错误和无JUnit中断的区别，核3份真实browser原件的同会话／allocation、scope.closed／active_processes0、原cleanup completed；核12正式图原身份与新scope marker、每窗口6native messages／12模型对象／cleanup，12生产源码mtime早于最终回归命令并登记SHA。中断专用存储清理有单独原件，不改历史失败、未声称一般自然失租或任意外部进程全局清零。
+
+剩余出口：浏览器原绑定工件／原native Job的独立读者、页面／环境对应与完整要求匹配、矩阵全覆盖及差异／领域终态、report/query/公共Verification/正式Assessment唯一裁决同步、真实PG UI／正式图及独立Runner／Worker故障；其它浏览器／channel／设备／跨主机、自然短租约首因、真实供应商质量和全部其它E3/E4／完整v4继续未完成。本步无新付费调用、服务启停、依赖升级或生产路由；既有第三方历史六调用不因本轮续接重置预算，金额边界仍不能虚构。原v3与私有证据不提交。
+
+映射：v4 E／§12.2→§659→静态browser_task／原MCP工作流及唯一比较器、模式桥显式身份格式与原领域Turn、原API读者、Registry／前端、两专项及真实§657旧样本／质量门／本记录→输入19红→19绿、native4红→23绿、桥2红6fixture错→49绿1证据序列化错→508绿；旧scope1红／根漂移4红→中间516绿；正式图作用域反证1红／批次中断→原参数1绿→最终12正式图＋516影响面全绿／独立读回／编译依赖前端类型diff→固定浏览器端口及根关联／循环归属分离已验，正向矩阵和整体范围未完成→本节相关文件精确提交 `【feat】复用原浏览器链执行固定兼容用例`，实际ID见Git／后续交付，不push/PR。goal保持active；下一步继续原绑定浏览器事实读者与正向矩阵出口；整个项目仍粗估 **4–8周有效开发与验收**，外部等待另计。

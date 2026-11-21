@@ -9,6 +9,7 @@ from src.modes.compatibility_testing_mode.case_generator import CompatibilityCas
 from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan, CompatibilityRun, compatibility_selection_ids
 from src.modes.compatibility_testing_mode.environment_matrix import CompatibilityEnvironmentMatrixBuilder
 from src.modes.compatibility_testing_mode.fixed_plan import validate_fixed_compatibility_plan
+from src.modes.compatibility_testing_mode.mode_invoker import CompatibilityBrowserEnvironmentError
 from src.modes.compatibility_testing_mode.product_intake import CompatibilityProductIntake
 from src.modes.compatibility_testing_mode.product_probe import CompatibilityProductProbe
 from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
@@ -318,11 +319,18 @@ class CompatibilityTestingModeRuntime:
                     "确认后再次调用 execute_approved_plan，并设置 confirm_risks=true。",
                 ],
             }
-        dispatch_plan = self._runner_dispatcher.build_dispatch_plan(
-            plan=plan,
-            selected_case_ids=selected_case_ids or None,
-            selected_environment_ids=selected_environment_ids or None,
-        )
+        try:
+            dispatch_plan = self._runner_dispatcher.build_dispatch_plan(
+                plan=plan, selected_case_ids=selected_case_ids or None,
+                selected_environment_ids=selected_environment_ids or None)
+        except CompatibilityBrowserEnvironmentError:
+            logger.warning("compatibility_browser_environment_rejected", extra={
+                "plan_id": plan.plan_id, "reason_code": "invalid_browser_environment"})
+            record = getattr(context, "record_non_execution", None)
+            if callable(record):
+                record(stage="input_validation", reason="invalid_browser_environment")
+            return {"status": "failed", "ok": False, "phase": "failed", "action": "execute_approved_plan",
+                "error": "invalid_browser_environment", "summary": "固定浏览器环境参数无效，未生成队列任务。"}
         if not dispatch_plan.tasks:
             return {
                 "status": "failed",

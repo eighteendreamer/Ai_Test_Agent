@@ -122,6 +122,36 @@ export interface CompatibilityCase {
   assertions?: string[];
   notes?: string[];
   api_task?: CompatibilityApiTask | null;
+  browser_task?: CompatibilityBrowserTask | null;
+}
+
+export interface CompatibilityBrowserAction {
+  type: "click" | "fill" | "type" | "press" | "wait" | "screenshot" | "scroll";
+  selector?: string;
+  value?: string;
+  seconds?: number | null;
+  label?: string;
+  y?: number | null;
+}
+
+export interface CompatibilityBrowserAssertion {
+  description: string;
+  javascript: string;
+  operator?: "equals" | "not_equals" | "contains" | "not_contains" | "lt" | "lte" | "gt" | "gte";
+  expected: unknown;
+}
+
+export interface CompatibilityBrowserTask {
+  task_id: string;
+  name?: string;
+  target_url: string;
+  actions?: CompatibilityBrowserAction[];
+  assertions: CompatibilityBrowserAssertion[];
+}
+
+export interface CompatibilityBrowserLaunch {
+  browser?: "chromium" | "chrome" | "msedge" | "edge" | "firefox" | "webkit" | null;
+  viewport?: { width: number; height: number } | null;
 }
 
 export interface CompatibilityRiskItem {
