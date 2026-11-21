@@ -27614,3 +27614,93 @@ git diff --check
 映射：v4 C／§10.1–10.2、E／§12.2→§686/687→原CLI选定assignment入口/唯一query与交付链、21专项/原生产helper显式接缝/独立CLI验收、运行文档/ignore→15行为红与1接缝红→21目标绿/首个真实窗绿→最终7完整生产绿/361消费方绿/独立原件读回→原running review的显式已知结果交付出口已验；未知/无证明/身份漂移不获得执行权限。仅本节8个相关文件提交`【feat】显式交付已核对的Runner原结果`，实际ID见Git/交付；原v3草稿和全部私有原件不暂存，无push/PR。
 
 本节证明官方框架与生产main/独立Run/v2 Worker/Runner、真实隔离PG/Redis/MySQL/受限RustFS、合成本地Chat模型与HTTP单cell；父授权仍为服务端自有loopback夹具。持续第三Worker在原native running时并发查询/结算、server/Worker强杀、浏览器剩余7身份、独立四协议、真实供应商/设备/跨主机及E4仍待实现或环境验收；原P0/H07/共享时钟及其它完整A/B/C/D/E/F出口不因本步关闭。下一步沿原正式Worker查询/结算链验证上述running竞争组合，不新增调度或复制恢复。完整goal继续active，全项目仍粗估**4–8周有效开发与验收**，环境/供应商/发布等待另计。
+
+
+## 688. v4 C／§10.1–10.2、E／§12.2：原 Worker 在 native running 时消费待裁决观察（2026-11-22，实施中）
+
+§687实际提交`13d9b2e5a`；续接Git只余原v3稿和私有原件。本步核对原`read_dispatch_result`→`read_dispatch_evidence_snapshot`→`observe_api_requests`→唯一matrix/Verification/Assessment消费链：SQL已保存HTTP503输出观察但mode finish未绑定时，不可从裸输出获得领域裁决或执行权。原同进程四协议`query_replies(..., "pending")`已有未结算语义，§686/687的生产窗口则一直让第三审批Worker保持queued，尚不能证明它与原native running并发。
+
+参考位置→问题→采用：原`test_compatibility_query_controlled_case`的pending场景、`compatibility_running_runner_cli`的真实terminal UPDATE闸门、`test_compatibility_controlled_worker_cli`的独立第三Worker/完整六messages/原对象/终态重投，及本地《Agent轨迹与协议鲁棒性》的结果和轨迹双评估→复用相同流程，只加可选`while_running`测试回调。原两审批之后native GET503已实际完成、原Job仍running且模式证据未绑定；Runner强杀/unknown review后，在同一SQL闸门仍关闭时relay并运行原第三Worker。它必须只读得到running/not_assessed、API not_run/mode_result_unbound、零断言，正式blocked；再释放原server请求并显式交付原结果，旧query Job/原正式Run必须完整不变。该场景沿原pending合成模型回应，不要求尚未绑定的503观察出现在模型请求；模型自报passed仍不能覆盖服务端待裁决事实。
+
+TDD `f688-running-query-boundary-red` **1 failed／26.34秒、0skip/deselect**，一条既有Starlette warning：旧helper明确拒绝running_query，未进入图，是缺验收接缝，不宣称生产缺陷。随后原helper增加显式边界/回调，旧默认及execution_running/review_delivery/三强杀分支仍走原断言；新边界复用原query/交付链，跳过第二次执行已消费的第三Worker。原SQL闸门内还逐字段核同native Job仍等于原running行、journal仍原review、响应闸门未触发。首个真实`f688-original-running-query`正在运行，尚无绿色结论。本节目前只有测试/实施记录草稿，没有产品源码、TTL/deadline、时钟、依赖、生产路由或供应商调用变更；最终影响面/原件/提交随后追加。
+
+首窗终态补记：`f688-original-running-query` **1 failed／363.44秒、0skip/deselect**。第三Worker在原native running时启动，但原profile仍automatic，执行`CREATE INDEX IF NOT EXISTS idx_agent_tool_jobs_session_created ON agent_tool_jobs ...`被native terminal UPDATE持有的关系锁阻塞，原240秒子进程截止到期，未进入查询图；relay同时保留真实ReadTimeout/ASGI异常，不能归为正常窗口或已验证的竞态业务结果。只读`pg_stat_activity`原件核PID17354等relation锁→17328原UPDATE/advisory→17329自有闸门，另17327的`SELECT ... FOR UPDATE`等待同Job的transactionid锁。首次私有探针因LIKE字面量未参数化被psycopg正确拒绝；随后改为参数化只读查询，未更改运行/数据库/原失败。
+
+查证原`postgres_schema_lifecycle.initialize_postgres_component`、`PostgresToolJobStore.initialize`、完整`test_tool_job_schema_lifecycle`和§598–601既有维护/运行权限分离：显式tool_jobs预初始化读者早已存在，不能为测试复制第二套DDL回避器或悄悄改生产默认。仅新running_query场景在原生产main readiness后设置其后续冷进程`postgres_preinitialized_components=["tool_jobs"]`，先实际调用原只读schema校验，再沿原`child_environment`传给冷CLI，并保存不含配置正文的profile原件；原main仍承担本隔离库首次DDL，其它七窗口保持原配置。该profile条件是本验收前提，不声称automatic在线DDL已经无锁。`f688-preinitialized-running-query`正在原参数复验，结果仍待取得；本轮未新增生产代码或宽限时间。
+
+首窗复验终态：`f688-preinitialized-running-query` **1 passed／309.57秒、0failure/error/skip/deselect**，一条既有Starlette warning。原SQL闸门内第三Worker已真实完成查询及正式blocked结算；query Job为partial、output.phase=running、runner_terminal/execution_authority均false，API not_run/mode_result_unbound/零断言/无native Job引用，原native running行在回调后仍逐字段等于回调前。原目录与review未被查询改写；随后只允许原server请求完成，再沿§687显式交付原结果，原query Job及完整Run原件仍相同。迟到native API503/两失败断言与Runner交付completed分别保留，既有正式结果不被追改为passed或failed，模型原生末条自报passed也未越过独立裁决。
+
+原15不同PID、完整六messages与native/state/snapshot严格相等、12模型对象/1Runner日志、目标GET一次、三终态投递零增调用及15表摘要/原Run/目录/对象字节不变均通过。八个后续冷main进程（Run初次/延迟、三个v2 Worker、三终态重放）的实际日志均为tool_jobs/preinitialized，未见该组件automatic；初始生产API仍实际建好schema。失败窗口自有精确数据库、四桶、IAM及派生session已另行只读确认清理。冻结13源码SHA/mtime后，完整Runner九文件、ToolJob schema/日志和原四协议查询文件的`f688-final-query-schema-consumers`正在运行；完整8生产窗口及独立读回仍待执行，不将本首绿替代影响面。
+
+消费方终态补记：`f688-final-query-schema-consumers` **394 passed／927.38秒（15分27秒）、0failure/error/skip/deselect**，一条既有Starlette warning。原Runner九完整文件361项、ToolJob schema/生产日志两文件17项、原四协议查询完整16项分别覆盖原执行权/journal/共享目录、真正受限LOGIN的schema只读校验/状态及物理原件保持/破坏反例/事务回滚、pending/reported/query_denied/drift的原SDK图与正式来源消费。没有用历史§687绿色替代本次读取的测试源码。新running_query仍只证明Chat独立生产链，原四协议同进程Harness通过不升格成其它三种传输的独立CLI验收。
+
+完整`f688-final-production-boundaries`现已实际启动新running_query＋§687显式交付＋§686原review＋三已提交强杀＋两正常，共8身份。继续冻结原13源码；首个绿色不能代替这一影响面，最终结果/独立原件读回/暂存和提交仍随后追加。
+
+```powershell
+# Agent_Server；原隔离存储/生产main/独立CLI、自有loopback模型和目标。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f688-final-query-schema-consumers `
+  tests/test_compatibility_mode_review_delivery.py tests/test_compatibility_runner_service.py `
+  tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py `
+  tests/test_compatibility_runner_late_reports.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_shared_catalog.py tests/test_tool_job_schema_lifecycle.py `
+  tests/test_postgres_schema_logging.py tests/test_compatibility_query_controlled_case.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f688-final-production-boundaries `
+  tests/test_compatibility_running_query_cli.py tests/test_compatibility_review_delivery_cli.py `
+  tests/test_compatibility_running_runner_cli.py tests/test_compatibility_runner_recovery_cli.py `
+  tests/test_compatibility_controlled_worker_cli.py
+```
+
+冻结批次中的真实新缺陷：首个running_query业务断言虽通过，独立stderr检查仍失败。原API在02:15:21记录`tool_job_heartbeat_failed / RuntimeError: ToolJob disappeared during execution`；该ID与原`running_job`及`completed_native.jobs[0]`同为`9c3a5836-9753-48ed-8100-7cb9018f2b2c`，行没有消失，原完成记录和GET503/两失败断言保持。不能把pytest绿色冒称无错误验收，也不删日志或把读回的无ERROR断言降级。
+
+根因查证：原Postgres/InMemory `heartbeat_job_execution`只允许status=running，合法终态提交先获行锁后，等待中的heartbeat CAS返回None；`ToolJobService.heartbeat`已正确保留这个窄契约，但`ToolRuntimeService._keep_tool_job_alive`把所有None误作缺行，在原结果投影/外层finally尚未关闭监督器时误报并继续循环。参考同一`_dispatch`的claim返回None后只读核原Job状态机制，拟只在心跳CAS无行时读取原Job，合法终态/暂停状态停止监督，真缺失/不明拒绝/网络或读错误继续显式报错；不写回状态、不重执handler、不更改heartbeat/Store公开契约或执行权。当前8窗口仍运行原冻结源码，生产修复须等其终态，原数据将保留为修复前事实。
+
+已从这次原running/completed两份SQL行及错误日志提取`fixtures/tool_heartbeat_terminal_race.json`，记原件/日志SHA及503来源；身份一致替名，仅保留原状态/时间，删除输入/输出/metadata，不带私有上下文或owner材料，也不赋恢复权限。新15项`test_tool_runtime_heartbeat_terminal.py`先控制原heartbeat在途，再提交同Job的捕获终态；其余合法终态/暂停与缺失/异常状态为显式派生契约例，不冒称真实供应商样本。`f688-heartbeat-original-race-red` **13 failed、2 passed／5.66秒、0error/skip/deselect**：真实完成样本及七合法暂停/终态被误报，四不明拒绝被错称删除，原只读错误未被识别；真缺失和transport错误已可见两项仍通过。这里是E0局部受控时序，后续必须用生产窗口复验，不能替换当前真实PG链。原394绿仅对应修复前源码；本轮验收扩展到v4 C／§11的心跳生命周期根因后，须重新验证影响面及8生产窗口，不能沿用它代表新源码。
+
+修复前完整批次终态`f688-final-production-boundaries` **8 passed／2188.61秒（36分28秒）、0failure/error/skip/deselect**，一条既有Starlette warning；`f688_readback.py`随后实际exit1，精确失败在最终原件无ERROR/Traceback断言，历史批次不宣称完整无错通过。原13源码及心跳模块额外SHA/mtime均在此批结束前保持HEAD，未在运行中替换生产源码。`test_tool_runtime_heartbeat_postgres.py`使用既有受限LOGIN及真实两表、相同捕获状态，`f688-heartbeat-postgres-red` **1 failed／12.09秒**，同错误可复现，仍非真实供应商质量证据。
+
+批次结束后仅改`_keep_tool_job_alive`的None分类：读取同原Job；completed/partial/failed/denied/cancelled与既有waiting_approval/resource/children记录INFO停止监督；真缺失仍原ERROR，queued/running/resume_requested/retry_requested的未解释拒绝明确报heartbeat rejected，transport/读异常仍原logger.exception。返回后不再发心跳；原dispatch finally仍负责统一取消/回收，不新增线程/计时器/恢复层或数据库写者，不更改ToolJobService/Store的返回值、running-only SQL与owner fence。运行文档同步，真实样本夹具无输入/输出私有数据。
+
+`f688-heartbeat-terminal-target` **1 failed、16 passed／9.40秒**：局部15项及原长任务通过，但PG测试仅等待一轮事件循环，在原线程桥读回尚未完成时过早assert task.done；不是产品再次误报。改为有界等待监督器真实终止，保留同原记录/原错误/仅一次心跳断言，`f688-heartbeat-terminal-wait` **17 passed／8.76秒、0failure/error/skip/deselect**。生产修复/原两helper及消费方共20源码新基线已冻结，`f688-fixed-production-boundaries`真实重跑原8完整身份，`f688-fixed-query-heartbeat-consumers`重跑原394及心跳/活动/输出观察影响面，各用原UUID隔离库/目录；不能以修复前绿色替代，结果及最终读回/提交随后追加。
+
+真实竞争分支补证：修复后首个生产running_query窗口完整通过、无ERROR/Traceback，但未出现`tool_job_heartbeat_stopped`日志；该次调度可能先由外层finally取消监督，不能声称生产样本恰好触发了被修复分支。为避免靠重复完整运行等待概率，新增单独`test_tool_runtime_heartbeat_contention.py`，复用原受限PG LOGIN/两表与捕获行：管理连接锁住同原Job，真正启动原监督器与原Store SQL；只读pg_stat_activity确认心跳`SELECT ... FOR UPDATE`确实等待该PID的transactionid锁，在持锁原事务内保存捕获completed，再提交释放。原CAS读取终态、原监督器记录停止、完整原行前后JSON相等，最终finally回收监督器。无monkeypatch、无替换心跳/Store/Runtime/handler，不改任何已冻结源码；新增测试自身另存补充SHA/mtime基线。
+
+该真实争用`f688-postgres-real-heartbeat-contention` **1 passed／14.06秒**；补持久原锁等待/PID/原行SHA/INFO状态证据后，最终`f688-final-postgres-heartbeat-contention` **1 passed／10.52秒、0failure/error/skip/deselect**。最终原件中等待PID18415→blocker18412、终态completed、停止状态completed、原行SHA保持；数字仅该窗口数据库实际回执，不当跨次身份。该单窗与原15项逻辑/真实PG状态读者、生产8窗口分别记证据范围，不把它包装成供应商/多主机或全部长任务生命周期验收。
+
+修复后消费方终态：`f688-fixed-query-heartbeat-consumers` **455 passed／1073.51秒（17分53秒）、0failure/error/skip/deselect**，一条既有Starlette warning。独立JUnit核455唯一身份，修复前394身份完整包含；新增61项恰为原捕获心跳15、真实PG状态1、原长任务心跳1、原framework_tool_activity32、原tool_operation_observation12。后两文件核原PG活动/独立Worker强杀/父预算时间边界及真实loopback操作返回、ACK丢失/输出漂移/取消不可覆盖；没有把它们当第三方供应商或跨主机证据。单独真实行锁争用1项不与这些重复累计成跨模式完成。原20冻结源码和补充争用文件基线保持，修复后8生产窗口仍在运行，最终独立无错误原件/暂存/提交尚待完成。
+
+最终补记（保留以上所有红灯/修复前绿色及运行中时点）：`f688-fixed-production-boundaries` **8 passed／2249.63秒（37分29秒）、0failure/error/skip/deselect**，一条既有Starlette warning。新running_query窗原15不同PID，原SQL仍阻塞native terminal UPDATE时，真实第三个`--once` Worker完成原pending查询、正式blocked；query API观察not_run/mode_result_unbound/零断言、原Job仍running、原目录/review不变。随后只让原server请求完成同native Job，再显式交付原503/两失败断言；原query Job、Verification所引用矩阵与完整Run原件保持，模型末条自报passed不能改写正式blocked。此为一次真实在途并发查询，不冒称持续守护Worker所有时序或其它传输独立进程矩阵。
+
+同批原显式交付15PID/failed、原pending-review9PID/Run仍running无结果、三已提交强杀各12PID/failed、两正常各11PID/200→blocked及503→failed均通过原断言；恢复请求计数仍为模式结果1/1/1/1、上传1/0/2/1、报告1/0/1/2（execute/query/upload/report）。7个已结算窗均严格比较完整六messages/native/state/snapshot、原工具配对、3图请求＋1规划、12模型对象/1日志对象，以及三次终态重投/15表摘要/原Run/目录/对象字节不变；原pending窗继续2图＋1规划/8对象/零upload/report，第三个审批queued/attempt0。所有目标各GET一次，未重置原任务或回退已结算状态。
+
+`f688_final_readback.py` **exit0**：解析本节12份关键JUnit及唯一身份/零skip，保留首个DDL阻塞/relay异常、修复前8绿但stderr误报/原失败读回、心跳13红2绿/真实PG红/测试等待夹具红等真实历史；核8组最终原件、原running/available/query及原report、SQLite阶段/ACK、完整消息/模型/Runner引用、8组四桶/IAM/派生session清理；核20冻结源码及补充争用测试SHA/mtime。另核脱敏fixture字段/原状态时间与真实原件SHA、原错误日志SHA相同，并解析真实行锁等待/PID/原行SHA及completed停止原件；独立455消费方读回核394原身份完整保留。没有将修复前错误清空或降低最终读回的无ERROR要求。
+
+最终8窗stderr均无ERROR/Traceback。仍保留检索/Memory embedding未配置、owner refresh行锁竞争、两窗各一次approval_wait_ack_unsettled及隔离loopback API未启鉴权警告；这些并未因本步关闭。修复后新生产窗口未碰到已记录的心跳停止事件，因此不把“无误报”当分支必达证明；该分支由单独真实PG行锁争用确定复现并验证。全部Python新改文件及最终读回脚本编译通过，pip check/diff检查通过；ruff/mypy未安装未运行，无前端源码变更未跑前端全套。
+
+```powershell
+# Agent_Server；既有隔离存储、自有loopback，原参数，不更改共享时钟或生产默认。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f688-fixed-query-heartbeat-consumers `
+  tests/test_compatibility_mode_review_delivery.py tests/test_compatibility_runner_service.py `
+  tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py `
+  tests/test_compatibility_runner_late_reports.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_shared_catalog.py tests/test_tool_job_schema_lifecycle.py `
+  tests/test_postgres_schema_logging.py tests/test_compatibility_query_controlled_case.py `
+  tests/test_tool_runtime_heartbeat_terminal.py tests/test_tool_runtime_heartbeat_postgres.py `
+  tests/test_tool_runtime_heartbeat.py tests/test_framework_tool_activity.py tests/test_tool_operation_observation.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f688-fixed-production-boundaries `
+  tests/test_compatibility_running_query_cli.py tests/test_compatibility_review_delivery_cli.py `
+  tests/test_compatibility_running_runner_cli.py tests/test_compatibility_runner_recovery_cli.py `
+  tests/test_compatibility_controlled_worker_cli.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f688-final-postgres-heartbeat-contention `
+  tests/test_tool_runtime_heartbeat_contention.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f688_final_readback.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+映射：v4 C／§10.1–10.2、§11，E／§12.2及既有F维护/运行边界→§688→原running测试回调/原第三Worker与pending样本/显式只读schema前提；原ToolRuntime心跳None分类/脱敏实际样本/15边界＋两真实PG测试；运行说明/ignore→缺接缝红/真实DDL等待红→首窗绿/394旧消费者绿/8业务绿但独立错误红→心跳13红2绿及真实PG红→17目标绿、455完整消费者绿、真实行锁1绿、最终8完整生产绿及独立原件读回→单次running查询与迟到交付不追改旧裁决已验，原心跳终态误报根因已修。仅本节11个相关文件提交`【fix】核对原终态后停止工具心跳`，实际ID见Git/交付；原v3稿和全部私有原件不暂存，无push/PR。
+
+当前证据是官方框架/SDK＋本地合成Chat模型/HTTP单API cell、真实隔离PG/Redis/MySQL/受限RustFS、生产main与独立Run/v2/Runner进程；父loopback授权仍为明确服务端测试夹具。ToolJob预初始化仅在新并发场景显式使用原读者，automatic在线DDL等待仍是原已证实边界，不声称部署默认已切换或全部schema/E4完成。持续守护Worker竞争、server/Worker强杀、浏览器剩余7身份、独立四协议、真实供应商/设备/跨主机和E4、P0/H07及共享时钟和其它完整A/B/C/D/E/F出口仍开放。下一步继续原server/Worker中断后的native效果与原证据对账，不复制恢复或新造调度。完整goal保持active，整体仍粗估**4–8周有效开发与验收**，稳定环境/供应商/发布等待另计。

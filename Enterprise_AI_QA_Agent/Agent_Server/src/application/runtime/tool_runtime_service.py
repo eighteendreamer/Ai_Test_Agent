@@ -1024,7 +1024,21 @@ class ToolRuntimeService:
             try:
                 heartbeat = await self._tool_job_service.heartbeat(job_id)
                 if heartbeat is None:
-                    raise RuntimeError(f"ToolJob disappeared during execution: {job_id}")
+                    # The running-only CAS may wait behind the original
+                    # settlement and then find a terminal or parked row.
+                    # Read that fact without resurrecting it or claiming loss.
+                    current = await self._tool_job_service.get_job(job_id)
+                    if current is None:
+                        raise RuntimeError(f"ToolJob disappeared during execution: {job_id}")
+                    if current.status in {
+                        ToolJobStatus.completed, ToolJobStatus.partial, ToolJobStatus.failed,
+                        ToolJobStatus.denied, ToolJobStatus.cancelled, ToolJobStatus.waiting_approval,
+                        ToolJobStatus.waiting_resource, ToolJobStatus.waiting_children,
+                    }:
+                        logger.info("tool_job_heartbeat_stopped", extra={
+                            "tool_job_id": job_id, "status": current.status.value})
+                        return
+                    raise RuntimeError(f"ToolJob heartbeat was rejected while {current.status.value}: {job_id}")
             except asyncio.CancelledError:
                 raise
             except Exception:

@@ -2883,3 +2883,24 @@ report_ready后中断，沿既有`--once`恢复规则处理其保存阶段；这
 入口。报告/Runner完成不代表领域通过；原Verification/正式用例裁决保持独立。
 此命令不会给原`recovery_required`或已换assignment的服务器任务授予交付权限，也不是未知
 外部副作用的人工豁免或自动重试开关。
+
+## native running 期间的正式查询（实施记录 §688）
+
+正式图的 `get_dispatch_result` 只消费原派发已绑定的模式证据。native Job 尚在 running、
+terminal UPDATE 未提交时，即使原输出观察已有 HTTP 响应，也只能返回 running、
+not_assessed 和 API not_run/mode_result_unbound；零断言不能被模型的 passed 覆盖。
+该次正式图可结算为 blocked，随后原结果的完成或 Runner 交付不改写它已保存的查询、
+Verification 和正式结果。继续测试须使用新运行身份。
+
+本机并发验收使用原 main 首次准备的 ToolJob schema，随后冷 Worker 显式设置既有
+`database.postgres_preinitialized_components=["tool_jobs"]`，通过原只读 readiness 后运行。
+这复用现有维护／运行分离；automatic 模式仍会执行原 CREATE INDEX IF NOT EXISTS，
+实际可等待在途 UPDATE 的关系锁。本项没有改变生产默认配置，也不代表其它组件、
+全部部署权限或 E4 已验收。
+
+ToolJob 的普通心跳仍只更新 running 行。心跳与原终态／暂停提交竞争后，CAS 返回空值
+时，原监督器只读核对同一 Job；已结束或等待审批／资源／子任务则记录
+`tool_job_heartbeat_stopped` 并停止该监督器，不更改原行或扩大执行权限。真缺行、
+未解释的 queued／running／resume_requested／retry_requested 拒绝，以及传输／读取
+错误仍记录 `tool_job_heartbeat_failed`。该区分处理的是生命周期事实，不把所有空值当作
+成功，也不让已结束操作重新 running。

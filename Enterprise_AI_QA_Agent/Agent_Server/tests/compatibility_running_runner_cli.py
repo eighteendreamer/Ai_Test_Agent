@@ -12,7 +12,7 @@ from tests.test_compatibility_runner_controlled_case import read_journal
 
 
 async def preserve_running_runner_review(*, processes, settings, origin, journal, catalog,
-        tmp_path, target_requests, pids, deliver_review=False):
+        tmp_path, target_requests, pids, deliver_review=False, while_running=None):
     evidence = {}
     async with response_gate(origin, "mode_result", tmp_path / "running-runner-http.json") as (
             base_url, response_entered, response_release, rows):
@@ -78,6 +78,16 @@ async def preserve_running_runner_review(*, processes, settings, origin, journal
                 assert target_requests == ["/reviewed"] and not response_entered.is_set()
                 evidence.update(killed_returncode=code, review_pid=recovered.pid,
                     review_journal=review, unknown_query=query)
+                if while_running is not None:
+                    evidence["concurrent_query"] = await while_running()
+                    assert not response_entered.is_set() and target_requests == ["/reviewed"]
+                    assert read_journal(journal) == review
+                    with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                        cursor.execute("SET TRANSACTION READ ONLY")
+                        cursor.execute(f"SELECT to_jsonb(t) AS row FROM {settings.database.postgres_tool_job_table} t "
+                            "WHERE id=%s", (original_job["id"],))
+                        retained, = [row["row"] for row in cursor.fetchall()]
+                    assert retained == original_job
             # Only the old server request is allowed to complete. The review
             # journal does not regain delivery authority when that happens.
             await asyncio.wait_for(response_entered.wait(), timeout=30)

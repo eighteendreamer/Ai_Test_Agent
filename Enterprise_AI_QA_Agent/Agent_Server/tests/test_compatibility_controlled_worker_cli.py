@@ -27,6 +27,7 @@ from src.modes.compatibility_testing_mode.contracts import CompatibilityCase
 from src.runtime.framework_event_completion import original_checkpoint_source
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.postgres_session_store import PostgresSessionStore
+from src.runtime.postgres_tool_job_store import PostgresToolJobStore
 from src.schemas.controlled_case_graph_input import parse_controlled_graph_input
 from src.schemas.framework_model_call import FrameworkModelCallRecord
 from src.schemas.model_config import ModelCapabilitiesOverride
@@ -52,7 +53,9 @@ TRANSPORT = "openai_chat_completions"
 @pytest.mark.parametrize("response_status", [200, 503])
 async def test_production_compatibility_uses_original_workers_runner_and_read_only_query(
         tmp_path, current_source_release, target, response_status, *, runner_boundary=None):
-    assert runner_boundary in {None, "mode_result", "artifact_upload", "report", "execution_running", "review_delivery"}
+    assert runner_boundary in {None, "mode_result", "artifact_upload", "report",
+        "execution_running", "review_delivery", "running_query"}
+    query_during_running = runner_boundary == "running_query"
     target_url, target_requests, target_status = target
     target_status[0] = response_status
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
@@ -129,6 +132,18 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
             try:
                 async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}/api/v1", timeout=60) as client:
                     await wait_api(client, api)
+                    if query_during_running:
+                        # The original main just created the ToolJob schema.
+                        # A cold runtime verifies it through the existing
+                        # maintenance/runtime split, never live CREATE INDEX.
+                        settings.database.postgres_preinitialized_components = ["tool_jobs"]
+                        await PostgresToolJobStore(settings).initialize()
+                        processes.env = child_environment(settings)
+                        (tmp_path / "running-query-schema-profile.json").write_text(json.dumps({
+                            "maintenance_source": "original production main readiness",
+                            "cold_worker_preinitialized_components": ["tool_jobs"],
+                            "runtime_verifier": "PostgresToolJobStore.initialize",
+                        }, indent=2), encoding="utf-8")
                     async def post(path, body, status=200):
                         response = await client.post(path, json=body)
                         assert response.status_code == status, (path, response.status_code, response.text, errors)
@@ -161,8 +176,9 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                         "compatibility_plan": plan.model_dump(mode="json")}
                     arguments.update(action="execute_approved_plan", plan=plan.model_dump(mode="json"),
                         _case_action={"item_key": "target"})
-                    reply, graph_requests, query = query_replies(TRANSPORT, arguments, "reported",
-                        api_response_status=response_status)
+                    reply, graph_requests, query = query_replies(TRANSPORT, arguments,
+                        "pending" if query_during_running else "reported",
+                        api_response_status=None if query_during_running else response_status)
                     respond_graph[:] = [reply]
                     case = await post(f"/projects/{project['id']}/test-cases", {"case_key": "controlled-compatibility-api",
                         "title": "Reviewed API matrix", "mode_key": "compatibility_testing", "case_type": "json",
@@ -212,16 +228,49 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                     assert json.loads(catalog.read_text())["tasks"] == tasks
                     journal = tmp_path / "runner-state.sqlite3"
                     recovery = None
-                    if runner_boundary in {"execution_running", "review_delivery"}:
+                    if runner_boundary in {"execution_running", "review_delivery", "running_query"}:
                         from tests.compatibility_running_runner_cli import preserve_running_runner_review
 
                         before_unknown = await get("/runs/" + run_id)
+                        async def settle_running_query():
+                            original_catalog = catalog.read_bytes()
+                            assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
+                            await worker("compat-v2-query-running")
+                            settled = await get("/runs/" + run_id)
+                            result, = settled["results"]
+                            assert settled["run"]["status"] == "completed" and result["status"] == "blocked"
+                            assert result["case_version_id"] == version_id and result["verification_ids"]
+                            assert len(graph_requests) == 3 and len(sends) == 4 and errors == []
+                            assert target_requests == ["/reviewed"] and catalog.read_bytes() == original_catalog
+                            await drained(queue)
+                            with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                                cursor.execute("SET TRANSACTION READ ONLY")
+                                cursor.execute(f"SELECT to_jsonb(t) AS row FROM {settings.database.postgres_tool_job_table} t "
+                                    "WHERE input_payload->>'action'='get_dispatch_result'")
+                                original_query, = [row["row"] for row in cursor.fetchall()]
+                            output = original_query["output_payload"]
+                            assert original_query["status"] == "partial" and output["phase"] == "running"
+                            assert output["execution_authority"] is output["runner_terminal"] is False
+                            assert output["adjudication_status"] == "not_assessed"
+                            observed, = output["api_observations"]
+                            assert observed["status"] == "not_run" and observed["reason"] == "mode_result_unbound"
+                            assert observed["assertion_count"] == observed["passed_count"] == observed["failed_count"] == 0
+                            assert observed["checks"] == [] and "tool_job_id" not in observed
+                            assert output["matrix_adjudication"]["status"] == "not_run"
+                            assert output["matrix_adjudication"]["assertion_count"] == 0
+                            return {"run": settled, "query_job": original_query,
+                                "target_requests": list(target_requests), "graph_requests": len(graph_requests),
+                                "model_requests": len(sends), "original_catalog_unchanged": True}
                         review = await preserve_running_runner_review(processes=processes, settings=settings,
                             origin=f"http://127.0.0.1:{port}", journal=journal, catalog=catalog,
                             tmp_path=tmp_path, target_requests=target_requests, pids=pids,
-                            deliver_review=runner_boundary == "review_delivery")
-                        assert await get("/runs/" + run_id) == before_unknown
-                        assert before_unknown["results"] == [] and len(graph_requests) == 2 and len(sends) == 3
+                            deliver_review=runner_boundary in {"review_delivery", "running_query"},
+                            while_running=settle_running_query if query_during_running else None)
+                        if query_during_running:
+                            assert await get("/runs/" + run_id) == review["concurrent_query"]["run"]
+                        else:
+                            assert await get("/runs/" + run_id) == before_unknown
+                            assert before_unknown["results"] == [] and len(graph_requests) == 2 and len(sends) == 3
                         assert target_requests == ["/reviewed"] and errors == []
                         if runner_boundary == "execution_running":
                             with postgres_connect(settings) as connection, connection.cursor() as cursor:
@@ -294,12 +343,13 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                     assert recorded_log["result"]["mode_call_results"] == runner_tasks[0]["result"]["mode_call_results"]
                     runner_objects[artifact["uri"]] = original_log
                     before_query = catalog.read_bytes()
-                    assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
-                    await worker("compat-v2-query")
+                    if not query_during_running:
+                        assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
+                        await worker("compat-v2-query")
                     completed = await get("/runs/" + run_id)
                     result, = completed["results"]
                     assert completed["run"]["status"] == "completed"
-                    assert result["status"] == ("blocked" if response_status == 200 else "failed")
+                    assert result["status"] == ("blocked" if query_during_running or response_status == 200 else "failed")
                     assert result["case_version_id"] == version_id and result["verification_ids"]
                     assert catalog.read_bytes() == before_query and target_requests == ["/reviewed"]
                     assert len(graph_requests) == 3 and len(sends) == 4 and errors == []
@@ -335,6 +385,9 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                     assert native_job["status"] == "completed"
                     assert native_job["output_payload"]["task_result"] == actual_api
                     query_job, = [job for job in jobs if job["input_payload"].get("action") == "get_dispatch_result"]
+                    if query_during_running:
+                        assert query_job == recovery["concurrent_query"]["query_job"]
+                        assert completed == recovery["concurrent_query"]["run"]
                     matrix = query_job["output_payload"]["matrix_adjudication"]
                     assert matrix["adjudication_status"] == "not_assessed"
                     assert asset["verification_results"][1]["metadata"]["matrix_adjudication"] == matrix
