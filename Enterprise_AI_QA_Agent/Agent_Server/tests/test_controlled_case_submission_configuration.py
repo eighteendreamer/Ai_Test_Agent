@@ -111,7 +111,7 @@ def test_environment_loads_case_policy_without_message_or_writer_enablement(monk
         **{"CONTROLLED_CASE_SUBMISSION_POLICY__" + key.upper(): str(value) for key, value in POLICY.items()}}.items():
         monkeypatch.setenv("DEEP_AGENTS__" + key, value)
     config = Probe(_env_file=None, deep_agents={}).deep_agents
-    assert config.controlled_case_submission_policy.model_dump() == POLICY
+    assert config.controlled_case_submission_policy.model_dump() == {**POLICY, "graph_input_reservation_version": 1}
     assert config.message_submission_policy is None and not config.new_turns_enabled
 
 

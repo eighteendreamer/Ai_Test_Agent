@@ -615,7 +615,7 @@ async def test_prepared_api_idempotency_is_not_an_execution_digest_bypass(admiss
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("selection", ["explicit", "auto", "session_preference"])
-@pytest.mark.parametrize("preparation", ["captured", "external"])
+@pytest.mark.parametrize("preparation", ["captured", "external", "external_v3"])
 async def test_http_prepared_release_runs_full_context_graph_and_commits_original_assets(admission,
         isolate_recovery_stores, current_source_release, tmp_path, monkeypatch, selection, preparation, formal_project):
     import httpx
@@ -643,6 +643,8 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
     from tests.test_framework_turn_context import assembly_components, build_assembly
 
     h = admission
+    external = preparation != "captured"
+    reservation_version = 2 if preparation == "external_v3" else 1
     h.settings.database.postgres_tool_artifact_table = h.prefix + "_artifacts"
     projects, project = formal_project.service, formal_project.project
     h.sessions._project_service = projects
@@ -700,7 +702,7 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
             active_configurations = [config]
             external_registry = None
             configuration_reads = []
-            if preparation == "external":
+            if external:
                 from threading import Event
                 from src.infrastructure.model_config_store import MySQLModelConfigStore
                 from src.registry.models import ModelRegistry
@@ -756,7 +758,7 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 prepared.append(selected)
                 return selected
 
-            if preparation == "external":
+            if external:
                 from src.application.orchestration.framework_submission_service import FrameworkReleaseSubmissionLoader
                 from src.core.config import DeepAgentsConfig
 
@@ -766,7 +768,7 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                     "enabled": True, "checkpoint_enabled": True, "release_store": current_source_release[0],
                     "release_reference": reference_path, "message_submission_policy": {
                         "checkpoint_namespace": "prepared:v2", "max_calls": 8, "max_tokens": 100_000,
-                        "deadline_seconds": 300}})
+                        "deadline_seconds": 300, "graph_input_reservation_version": reservation_version}})
                 capabilities = FrameworkWorkerCapabilities.from_configuration(h.settings.deep_agents)
                 source_loader = FrameworkReleaseSubmissionLoader.from_configuration(h.settings.deep_agents, capabilities,
                     agent_registry=parts.agent_registry, model_registry=external_registry)
@@ -796,7 +798,7 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 response = await client.post(f"/sessions/{h.session_id}/messages", json=body)
             assert response.status_code == 202 and requests == []
             task_id = response.json()["task"]["id"]
-            if preparation == "external":
+            if external:
                 assert configuration_reads and set(configuration_reads) == {"admission"}
                 assert not material_loading.is_set()
                 # A runtime config read does not participate in PG admission.
@@ -849,6 +851,8 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 assert cur.fetchone()["input_payload"] == body
             snapshot = await h.calls.snapshot(task.runtime_binding)
             assert snapshot.policy == prepared[0].model_budget and snapshot.actual_tokens == 10
+            assert snapshot.policy.schema_version == {1: 2, 2: 3}[reservation_version]
+            assert snapshot.policy.graph_input_reservation_version == reservation_version
             assert snapshot.reserved_calls == 1 and snapshot.calls[0].phase == "completed"
             wire = json.dumps(requests[0]["body"], ensure_ascii=False)
             for marker in ("FROZEN_SKILL_BODY", "OBSERVATION_CONTEXT", "MEMORY_CONTEXT", "MCP_CONTEXT", "CASE_CONTEXT",

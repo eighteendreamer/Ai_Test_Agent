@@ -526,6 +526,7 @@ class FrameworkMessageSubmissionPolicy(BaseModel):
     max_calls: int = Field(ge=1, le=100_000)
     max_tokens: int = Field(ge=1, le=1_000_000_000_000)
     deadline_seconds: float = Field(gt=0, allow_inf_nan=False)
+    graph_input_reservation_version: int = Field(default=1, ge=1, le=2, strict=True)
 
     @field_validator("checkpoint_namespace")
     @classmethod

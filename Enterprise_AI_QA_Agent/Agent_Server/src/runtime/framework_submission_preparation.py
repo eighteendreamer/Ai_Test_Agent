@@ -41,6 +41,7 @@ def prepare_release_submission(
     created_at: datetime,
     deadline_at: datetime,
     runtime_kind: Literal["deepagents", "langgraph"] = "deepagents",
+    graph_input_reservation_version: int = 1,
 ) -> PreparedFrameworkSubmission:
     """Capture models once, then verify this installed source's actual archive.
 
@@ -57,6 +58,9 @@ def prepare_release_submission(
     try:
         runtime_version = {"deepagents": SUMMARY_CONTEXT_RUNTIME_VERSION,
             "langgraph": FRAMEWORK_RUNTIME_VERSION}[runtime_kind]
+        stage = "budget_policy"
+        if type(graph_input_reservation_version) is not int or graph_input_reservation_version not in (1, 2):
+            raise ValueError("Submission requires a supported graph input reservation version")
         stage = "models"
         snapshots = {}
         for key, configuration in model_configurations.items():
@@ -69,7 +73,8 @@ def prepare_release_submission(
         root = snapshots[root_model_key]
         if created_at.tzinfo is None or created_at.utcoffset() is None or deadline_at <= created_at:
             raise ValueError("Submission requires an aware creation time before its deadline")
-        budget = FrameworkModelBudget(schema_version=2, max_calls=max_calls, max_tokens=max_tokens,
+        budget = FrameworkModelBudget(schema_version={1: 2, 2: 3}[graph_input_reservation_version],
+            max_calls=max_calls, max_tokens=max_tokens,
             deadline_at=deadline_at, model_configurations=snapshots,
             model_config_fingerprints={key: snapshot.fingerprint for key, snapshot in snapshots.items()})
         stage = "release"
@@ -92,6 +97,8 @@ def prepare_release_submission(
         raise ValueError("Framework release submission preparation failed") from None
     logger.info("framework_submission_preparation_verified", extra={
         "runtime_kind": binding.runtime_kind, "runtime_version": binding.runtime_version,
+        "graph_input_reservation_version": budget.graph_input_reservation_version,
+        "model_budget_schema_version": budget.schema_version,
         "framework_release_revision": reference.source_revision,
         "framework_release_sha256": reference.archive_sha256})
     return PreparedFrameworkSubmission(binding=binding, model_budget=budget)

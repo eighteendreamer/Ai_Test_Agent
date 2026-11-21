@@ -37,6 +37,7 @@ class FrameworkReleaseSubmissionLoader:
     max_tokens: int
     deadline_seconds: float
     runtime_kind: Literal["deepagents", "langgraph"] = "deepagents"
+    graph_input_reservation_version: int = 1
 
     @classmethod
     def from_configuration(cls, config, capabilities, *, agent_registry, model_registry,
@@ -56,13 +57,14 @@ class FrameworkReleaseSubmissionLoader:
                 agent_registry=agent_registry, model_registry=model_registry,
                 mode_keys=frozenset(config.pilot_mode_keys), checkpoint_namespace=policy.checkpoint_namespace,
                 max_calls=policy.max_calls, max_tokens=policy.max_tokens, deadline_seconds=policy.deadline_seconds,
-                runtime_kind=runtime_kind)
+                runtime_kind=runtime_kind, graph_input_reservation_version=policy.graph_input_reservation_version)
         except Exception as exc:
             logger.error("framework_submission_configuration_failed", extra={"error_type": type(exc).__name__,
                 "runtime_kind": runtime_kind})
             raise ValueError(f"Configured framework {purpose} submission failed") from None
         logger.info("framework_submission_configured", extra={
             "runtime_kind": runtime_kind,
+            "graph_input_reservation_version": loader.graph_input_reservation_version,
             "framework_release_revision": loader.release_reference.source_revision,
             "framework_release_sha256": loader.release_reference.archive_sha256})
         return loader
@@ -85,8 +87,11 @@ class FrameworkReleaseSubmissionLoader:
             session_id=session.id, turn_id=command.turn_id, checkpoint_namespace=self.checkpoint_namespace,
             root_model_key=model.key, model_configurations={model.key: configuration},
             max_calls=self.max_calls, max_tokens=self.max_tokens, created_at=command.created_at,
-            deadline_at=command.created_at + timedelta(seconds=self.deadline_seconds), runtime_kind=self.runtime_kind)
+            deadline_at=command.created_at + timedelta(seconds=self.deadline_seconds), runtime_kind=self.runtime_kind,
+            graph_input_reservation_version=self.graph_input_reservation_version)
         logger.info("framework_submission_materials_loaded", extra={"session_id": session.id,
             "task_id": command.task_id, "binding_id": prepared.binding.binding_id,
-            "runtime_kind": prepared.binding.runtime_kind})
+            "runtime_kind": prepared.binding.runtime_kind,
+            "graph_input_reservation_version": prepared.model_budget.graph_input_reservation_version,
+            "model_budget_schema_version": prepared.model_budget.schema_version})
         return prepared

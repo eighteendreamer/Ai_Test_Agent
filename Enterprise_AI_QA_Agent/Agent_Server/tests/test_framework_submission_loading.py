@@ -33,6 +33,51 @@ def require_unlocked_session(h):
 
 
 @pytest.mark.asyncio
+async def test_message_admission_keeps_explicit_v3_budget_and_delays_old_worker(admission,
+        isolate_recovery_stores, current_source_release):
+    from dataclasses import replace
+    from src.runtime.task_deferred import TaskDeferred
+    from src.schemas.framework_model_call import FrameworkModelBudget
+
+    h = admission
+    prepared = []
+
+    async def load(session, request, command):
+        value = await asyncio.to_thread(prepare_submission, current_source_release, session_id=session.id,
+            turn_id=command.turn_id, binding_id=command.task_id, created_at=command.created_at)
+        value = replace(value, model_budget=FrameworkModelBudget.model_validate({
+            **value.model_budget.model_dump(mode="json"), "schema_version": 3}))
+        prepared.append(value)
+        return value
+
+    dispatcher = loading_dispatcher(h, current_source_release, load)
+    caps = dispatcher._framework_capabilities
+    dispatcher.set_framework_capabilities(replace(caps, model_budget_max_version=2))
+    with pytest.raises(ValueError, match="^Framework message preparation failed$"):
+        await dispatcher.submit(h.session_id, payload(key="message-budget-v3", mode_key="code_review"))
+    assert counts(h) == dict(tasks=0, owners=0, outbox=0, budgets=0, messages=0)
+    dispatcher.set_framework_capabilities(caps)
+    result = await dispatcher.submit(h.session_id, payload(key="message-budget-v3", mode_key="code_review"))
+    task = result.task
+    assert task.runtime_binding == prepared[-1].binding
+    assert (await h.calls.snapshot(task.runtime_binding)).policy == prepared[-1].model_budget
+    assert prepared[-1].model_budget.schema_version == 3
+    before = counts(h)
+    for _ in range(2):
+        with pytest.raises(TaskDeferred, match="framework_model_budget_format_unavailable"):
+            await h.tasks.claim(task.id, worker_id="old-budget-reader", expected_binding=task.runtime_binding,
+                framework_capabilities=replace(caps, model_budget_max_version=2), check_model_ledger=True)
+        assert counts(h) == before and (await h.tasks.get(task.id)).attempt_no == 0
+    retry = await dispatcher.submit(h.session_id, payload(key="message-budget-v3", mode_key="code_review"))
+    assert retry.task == task and len(prepared) == 2
+    claimed = await h.tasks.claim(task.id, worker_id="current-budget-reader", expected_binding=task.runtime_binding,
+        framework_capabilities=caps, check_model_ledger=True)
+    assert claimed.attempt_no == 1 and claimed.runtime_owner.binding == task.runtime_binding
+    assert counts(h) == before and h.runtime.calls == []
+    await h.tasks.finish(claimed, status="cancelled", error_code="explicit_budget_admission_probe")
+
+
+@pytest.mark.asyncio
 async def test_async_material_loading_does_not_hold_the_pg_session_lock_or_write_admission(admission,
         isolate_recovery_stores, current_source_release):
     h = admission

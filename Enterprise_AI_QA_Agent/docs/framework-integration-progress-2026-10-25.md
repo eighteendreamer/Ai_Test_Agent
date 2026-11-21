@@ -27305,3 +27305,36 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f677-current
 ```
 
 最终 `f677-final-page-and-terminal` 完整 `tests/test_native_browser_task.py tests/test_framework_native_terminal.py` **33 passed／33.78秒、0error/skip/deselect**（一个既有Starlette warning），保留页面真实效果、原进程作用域、原生合法审批/消息与漂移负例。编译、pip check、Git diff检查通过；ruff/mypy未安装，未运行。此步没有前端契约改动，不跑前端全套；没有真实第三方或跨设备/跨主机调用。映射：v4 E／§12.1–12.2、§13.3→§673/677及§678依赖→三个正式/页面测试→原预算/覆写/启动/活动/失租失败全部保留，原7绿1红与一次复验、共享38绿2红及一次诊断、P0路径7绿和页面/终态33绿→当前本机双引擎矩阵正负业务语义已获得原件证明，整体稳定性、自然失租/超时/活动首因及独立Runner/Worker、Session/跨设备/跨主机和完整F仍待验→仅三个测试与实施记录提交`【test】验收正式双引擎矩阵与共享审批链路`，实际ID见Git/交付。§679新预算策略红测草稿、原v3草稿与私有日志不暂存；无push/PR。完整v4继续active，粗估仍**4–8周有效开发及验收**，外部等待另计。
+
+
+## 679. v4 §6.3、F／§14.1：由原服务端策略显式冻结图输入预算规则（2026-11-21，实施中）
+
+§677实际提交`dbbbeaf56`。§674–676已提交预算codec3、冻结规则2与兼容Worker，但§677只在Harness原提交前显式选择3；真实服务端policy、release准备仍无可选入口，原普通消息准备事务还写死只接受预算2。本节只贯通选择到原受理，默认规则1/预算2、原调用/Token/截止、默认路由和所有执行开关不变，不修改实际`.env`。与未关闭的自然失租、启动超时、Worker/Tool活动首因独立，不借本节关闭这些失败。
+
+依据位置→问题→采用：`FrameworkMessageSubmissionPolicy`严格服务端配置→不能表达已验证预算规则→增加可选严格整数1/2，缺省1；原`FrameworkReleaseSubmissionLoader`→应使用一次捕获的各自message/controlled policy→沿同一factory和原`_load`传递；`prepare_release_submission`及`FrameworkModelBudget.root_configuration`→版本号不能代替完整模型原件→在模型/release读之前拒绝非法选择，将规则1/2分别冻结为预算schema2/3；普通`_submit_prepared_message_sync`用同一根快照语义取代写死2，仍复用原提交SHA/原预算事务/旧Worker能力检查。没有第二套prepare、恢复分支或调度器。
+
+TDD原件：`f679-explicit-budget-selection-red` **6 failed、7 passed、40 deselected／36.00秒**，6项因配置extra_forbidden或preparer缺参数；7个负例当时只是旧extra_forbid，不冒称新字段类型已验。扩大`f679-expanded-selection-red` **18 failed、7 passed、57 deselected／56.88秒**，覆盖两runtime、规则、环境JSON、loader及正式受理前置。为让消息消费方独立到达其真实缺陷，使用现有已知v3 codec构造原提交候选，`f679-message-writer-v3-red` **1 failed、17 deselected／43.07秒**，精确到原PG准备事务`Prepared message binding or budget is invalid`。新正式HTTP配置链 `f679-formal-config-selection-red` **1 failed、21 deselected／40.46秒**，原独立服务端策略拒绝新字段；原预算选择日志专项 `f679-budget-selection-log-red` **1 failed、36 deselected／7.51秒**，原formatter没有渲染版本标量。
+
+实现保留原策略四字段必填，新增选择只有整数1/2；从环境传此字段使用原policy JSON对象中的数值，避免对直接字符串/布尔/浮点作隐式转换。新增两个白名单日志标量`graph_input_reservation_version`／`model_budget_schema_version`，沿原结构化事件记录选择，不输出配置原件、路径或认证。默认序列化现在显式带规则1，两个原精确配置读者测试同步；wire预算仍只携原schema，无新预算字段。`runtime-route-controls.md`同步两个策略、旧reader准入、历史预算及回执复用边界。目标验证、完整配置/prepare/PG/HTTP/Worker影响面及新旧整图结果随后追加。
+
+目标 `f679-explicit-selection-target` **27 passed、78 deselected／155.04秒、0error/skip**：两runtime×规则1/2、严格负例、根JSON环境、loader转交、日志白名单；真实PG消息受理在reader2时零受理事实、reader3写v3，后续两次旧reader claim均延迟且attempt0，重复提交复用原回执；正式HTTP沿真实配置factory→原prepare→原Admission冻结v3，改回现时规则1不改原回执与全库摘要。这里受理专项不执行模型或图，模型配置源为明确替身；不与整图证据混淆。初始新增配置测试曾将默认new_turns_enabled误假定为false；在生产改动前已显式设置测试自己的false，保持原默认True，未为了断言修改生产默认路由。
+
+九个完整文件 `f679-final-admission-consumers` **300 passed、1 failed／1272.83秒、0error/skip/deselect**。新旧9个HTTP→Redis Worker→官方Deep Agents整图全部通过（captured、external预算2、external_v3预算3 × explicit/auto/Session preference），真实PG/Redis、完整上下文/原生消息/原资产、一次本地合成供应商HTTP、根账本结算与重复ACK均保留；配置存储仍为原受控端口，不冒称真实MySQL模型源或第三方供应商验收。唯一失败`test_previous_source_without_material_inventory_keeps_its_original_release_definitions`在还原旧制品的文件创建阶段，目标绝对路径恰好260字符，父目录223字符且实际存在；自有专用path probe同长普通路径重现FileNotFoundError、扩展前缀创建/读回成功。未改生产路径逻辑或原测试，短basetemp `f679-r1`重跑原同一身份 **1 passed／16.51秒、0skip/deselect**；保留原批1红，不宣称原301全绿。长路径部署支持不因这个短根验证得到证明，仍为明确环境限制。
+
+`f679_readback.py` exit0独立核对5份红测、目标、原九文件301身份及唯一失败、短根同一身份复验、9个完整整图和两runtime/两规则专项的确切身份；5个生产源码SHA/mtime与九文件期间5份各模块归档快照逐项一致。另以原Settings的两个policy JSON嵌套环境变量分别实测数值2、关闭新接入/执行开关保持原值，exit0。最终源码编译、pip check和diff检查通过；ruff/mypy仍未安装。无前端公共DTO变化，不运行前端全套；未启用真实路由、下载/升级依赖或调用外部模型。
+
+```powershell
+# Agent_Server；已有隔离PG/Redis、实际源码归档/官方框架及本地合成模型HTTP。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f679-final-admission-consumers `
+  tests/test_framework_submission_configuration.py tests/test_controlled_case_submission_configuration.py `
+  tests/test_controlled_case_submission_materials.py tests/test_framework_submission_loading.py `
+  tests/test_framework_release_binding.py tests/test_controlled_case_initial_http.py `
+  tests/test_controlled_case_initial_submission.py tests/test_framework_model_reader_admission.py `
+  tests/test_framework_model_admission.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f679-r1 `
+  'tests/test_framework_release_binding.py::test_previous_source_without_material_inventory_keeps_its_original_release_definitions'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f679_readback.py
+```
+
+映射：v4 §6.3、F／§14.1→§679及§674–677依赖→原policy、loader、preparer、消息准备事务和日志formatter/契约文档、6个测试文件→真实入口/写方红、27目标绿、300绿1环境红及原断言短根1绿→新旧策略、真实消息图和正式初次受理已验；正式矩阵仍引用§677、历史自然失租/超时/Worker和Tool活动首因与完整F/E3/E4等出口继续保留→仅本节13个相关文件提交`【feat】显式配置冻结模型图输入预算规则`，实际ID见Git/交付。下一步沿§677新Tool活动失败补原日志证据，不排序/钳制/跳过校验；其红测、原v3草稿和私有日志不暂存。完整v4继续active，粗估仍**4–8周有效开发与验收**，外部等待另计。

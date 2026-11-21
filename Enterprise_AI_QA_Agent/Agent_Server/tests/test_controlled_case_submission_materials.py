@@ -20,6 +20,52 @@ from tests.test_framework_model_admission import model_configuration
 from tests.test_framework_release_binding import current_source_release, prepare_submission
 
 
+@pytest.mark.parametrize("runtime_kind", ["deepagents", "langgraph"])
+@pytest.mark.parametrize("version", [1, 2])
+def test_release_preparer_freezes_explicit_graph_input_rule_without_changing_limits(
+        current_source_release, runtime_kind, version):
+    prepared = prepare_submission(current_source_release, runtime_kind=runtime_kind,
+        graph_input_reservation_version=version)
+    assert prepared.binding.runtime_kind == runtime_kind
+    assert prepared.model_budget.schema_version == {1: 2, 2: 3}[version]
+    assert prepared.model_budget.graph_input_reservation_version == version
+    assert (prepared.model_budget.max_calls, prepared.model_budget.max_tokens) == (8, 100_000)
+    caps = FrameworkWorkerCapabilities.from_release(*current_source_release, deepagents_available=True)
+    caps.require_model_ledger_format("budget", prepared.model_budget.model_dump(mode="json"))
+
+
+@pytest.mark.parametrize("version", [True, False, "2", 2.0, None, 0, 3])
+def test_preparer_rejects_unknown_or_coerced_graph_input_rule_before_material_reads(tmp_path, monkeypatch, caplog, version):
+    from src.runtime import framework_submission_preparation as module
+
+    def forbidden(*args):
+        pytest.fail("Invalid budget selection must fail before the release probe")
+    monkeypatch.setattr(module, "require_installed_release", forbidden)
+    with pytest.raises(ValueError, match="^Framework release submission preparation failed$"):
+        prepare_submission((tmp_path, {}), graph_input_reservation_version=version)
+    rows = [row for row in caplog.records if row.message == "framework_submission_preparation_failed"]
+    assert len(rows) == 1 and rows[0].status == "budget_policy"
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("runtime_kind", ["deepagents", "langgraph"])
+async def test_loader_forwards_explicit_graph_input_rule_to_original_preparer(current_source_release, runtime_kind):
+    from src.schemas.session import ExecutionRequest
+
+    loader = replace(make_loader(current_source_release, [model_configuration()], []),
+        runtime_kind=runtime_kind, graph_input_reservation_version=2)
+    session = SimpleNamespace(id="explicit-budget-session", preferred_model=None)
+    request = ExecutionRequest(session_id=session.id, turn_id="explicit-budget-turn", trace_id="budget-trace",
+        user_message="frozen objective", normalized_input="frozen objective", mode_key="code_review", model_key="primary")
+    command = AgentTaskCommand(task_id="explicit-budget-task", session_id=session.id, turn_id=request.turn_id,
+        request_id="budget-request", trace_id=request.trace_id)
+    prepared = await loader(session, request, command)
+    assert prepared.binding.runtime_kind == runtime_kind and prepared.model_budget.schema_version == 3
+    assert prepared.model_budget.graph_input_reservation_version == 2
+    assert (prepared.model_budget.max_calls, prepared.model_budget.max_tokens) == (8, 100_000)
+
+
 @pytest.mark.parametrize("provider,transport", [
     ("openai", "openai_chat_completions"), ("openai", "openai_responses"),
     ("anthropic", "anthropic_messages"), ("google", "google_gemini_generate_content"),

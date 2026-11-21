@@ -675,7 +675,7 @@ Dispatcher 先无锁只读查询原 API 消息回执；已有相同请求直接�
 
 ### main 的可选服务端受理策略（v4 §4／§14.1–14.2）
 
-`deep_agents.message_submission_policy` 默认 None，不因安装依赖、配置制品或开启运行能力就自动创建新绑定。非空时，以下字段全部必填，没有内置生产数值；未知字段拒绝，不静默忽略：
+`deep_agents.message_submission_policy` 默认 None，不因安装依赖、配置制品或开启运行能力就自动创建新绑定。非空时，以下四个限额/namespace字段全部必填，没有内置生产数值；未知字段拒绝，不静默忽略：
 
 | 环境变量（既有 Settings 嵌套规则） | 约束／含义 |
 | --- | --- |
@@ -683,6 +683,10 @@ Dispatcher 先无锁只读查询原 API 消息回执；已有相同请求直接�
 | `DEEP_AGENTS__MESSAGE_SUBMISSION_POLICY__MAX_CALLS` | 1–100000；原根预算的总调用上限 |
 | `DEEP_AGENTS__MESSAGE_SUBMISSION_POLICY__MAX_TOKENS` | 1–1000000000000；原根预算的总 Token 上限 |
 | `DEEP_AGENTS__MESSAGE_SUBMISSION_POLICY__DEADLINE_SECONDS` | 有限正数；从任务创建时刻计算原根截止时间，排队／采集不会刷新它 |
+
+同一服务端策略可显式增加整数 `graph_input_reservation_version`：缺省1冻结预算schema2，2冻结schema3。1继续按完整图请求审计归档估算；2只在估算副本排除已由固定SDK证实不发送的顶层ToolMessage.artifact，原归档、SHA、完整messages、调用/Token限额与截止均保留。仅接受整数1/2，拒绝布尔、字符串、浮点、null和未知版本；用环境配置此选择时，在 `DEEP_AGENTS__MESSAGE_SUBMISSION_POLICY` 的JSON对象中使用数值，例如在原四个必填字段之外加入 `"graph_input_reservation_version":2`，不使用会变成字符串的独立版本叶变量。正式用例策略使用同样的JSON规则。
+
+配置工厂→原release准备→原消息受理事务传递该选择，不在受理后修改预算。新预算仍要求完整且匹配的根模型快照；版本不支持时，原能力检查在写入/claim前拒绝或延迟，不领取旧Worker不能读的预算。已有API回执重试先读取原件，不因现时策略切回1而重绑。选择2只适用于新受理，不修改历史预算或已持久预留量，也不启用生产路由。日志公开 `graph_input_reservation_version`／`model_budget_schema_version` 两个标量，不记录模型配置原件。
 
 策略要求 `enabled=true`、`checkpoint_enabled=true` 和原成对制品配置；缺项在 Settings 校验时拒绝。`new_turns_enabled` 独立，可保持 false 以停止新接入而保留配置与存量运行能力。模式集合复用原 `pilot_mode_keys`，不新建第二份白名单；配置并不是该模式质量／兼容部署已验收的证明，发布前仍须完成原发布门。
 
@@ -2678,6 +2682,7 @@ SessionService和ControlledCaseRuntime，并安装到原Dispatcher/ExecutionServ
 `deep_agents.controlled_case_submission_policy`默认None；复用现有严格策略类型，
 checkpoint_namespace、max_calls、max_tokens、deadline_seconds全部必填，未知字段拒绝。
 嵌套环境变量前缀为`DEEP_AGENTS__CONTROLLED_CASE_SUBMISSION_POLICY__`。
+可选整数`graph_input_reservation_version`缺省1，显式2选预算schema3；验证、估算边界及JSON环境配置同上消息策略，两个策略各自独立选择。原正式HTTP受理将完整预算与RunItem输入一起冻结，重复回执不重新选择规则。
 显式配置必须已有enabled/checkpoint及完整release路径；启动仍先核真实安装制品。
 原FrameworkReleaseSubmissionLoader配置工厂显式runtime_kind="langgraph"选此策略，
 冻结同一registry/模式/预算，不读取或借用message_submission_policy；默认消息工厂

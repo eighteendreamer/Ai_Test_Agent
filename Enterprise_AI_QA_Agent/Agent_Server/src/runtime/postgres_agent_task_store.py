@@ -591,7 +591,7 @@ class PostgresAgentTaskStore:
                 try:
                     binding = RuntimeBinding.model_validate(prepared.binding.model_dump(mode="json", warnings="error"))
                     budget = FrameworkModelBudget.model_validate(prepared.model_budget.model_dump(mode="json", warnings="error"))
-                    if binding.release_reference is None or budget.schema_version != 2:
+                    if binding.release_reference is None or budget.root_configuration(binding.model_config_fingerprint) is None:
                         raise ValueError("Prepared admission requires release and model materials")
                     command = AgentTaskCommandV2.model_validate({**command.model_dump(mode="json"),
                         "schema_version": 2, "runtime_binding": binding})

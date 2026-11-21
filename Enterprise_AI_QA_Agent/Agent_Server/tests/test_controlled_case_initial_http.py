@@ -97,6 +97,43 @@ class Loader:
 
 
 @pytest.mark.asyncio
+async def test_configured_graph_input_rule_is_frozen_in_the_original_formal_http_receipt(http_initial, monkeypatch):
+    from src.application.orchestration.framework_submission_service import FrameworkReleaseSubmissionLoader
+    from src.core.config import DeepAgentsConfig
+
+    p = http_initial
+    original = p.submission._loader
+    config = DeepAgentsConfig(enabled=True, checkpoint_enabled=True, new_turns_enabled=False,
+        pilot_mode_keys=list(original.mode_keys), release_store=original.release_store,
+        release_reference=original.release_store / "reference.json",
+        controlled_case_submission_policy={"checkpoint_namespace": original.checkpoint_namespace,
+            "max_calls": original.max_calls, "max_tokens": original.max_tokens,
+            "deadline_seconds": original.deadline_seconds, "graph_input_reservation_version": 2})
+    p.submission._loader = FrameworkReleaseSubmissionLoader.from_configuration(config, p.h.capabilities,
+        agent_registry=original.agent_registry, model_registry=original.model_registry, runtime_kind="langgraph")
+    assert not config.new_turns_enabled and not config.controlled_case_execution_enabled
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=p.app), base_url="http://initial") as client:
+        first = await client.post(p.path, json=p.body)
+        assert first.status_code == 202, first.text
+        accepted = AgentTaskAccepted.model_validate(first.json())
+        budget = (await p.s.calls.snapshot(accepted.task.runtime_binding)).policy
+        assert budget.schema_version == 3 and budget.graph_input_reservation_version == 2
+        assert (budget.max_calls, budget.max_tokens) == (original.max_calls, original.max_tokens)
+        assert budget.root_configuration(accepted.task.runtime_binding.model_config_fingerprint).key == "primary"
+        assert counts(p) == dict(tasks=1, results=0, sessions=1)
+        async def forbidden(*args, **kwargs):
+            pytest.fail("The original receipt must precede current model or budget selection")
+        p.submission._loader = replace(p.submission._loader, graph_input_reservation_version=1)
+        monkeypatch.setattr(p.submission, "_prepare_and_submit", forbidden)
+        before = database_digest(p.s)
+        again = await client.post(p.path, json=p.body)
+        assert again.status_code == 202 and again.json()["task"] == first.json()["task"]
+        assert database_digest(p.s) == before
+    assert (await p.s.calls.snapshot(accepted.task.runtime_binding)).policy == budget
+    assert p.s.h.runtime.calls == []
+
+
+@pytest.mark.asyncio
 async def test_initial_http_returns_original_202_and_retry_precedes_current_material_and_start(http_initial, monkeypatch):
     p = http_initial
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=p.app), base_url="http://initial") as client:
