@@ -54,11 +54,11 @@ TRANSPORT = "openai_chat_completions"
 async def test_production_compatibility_uses_original_workers_runner_and_read_only_query(
         tmp_path, current_source_release, target, response_status, *, runner_boundary=None, worker_boundary=None):
     assert runner_boundary in {None, "mode_result", "artifact_upload", "report",
-        "execution_running", "review_delivery", "running_query",
+        "execution_running", "review_delivery", "running_query", "running_query_persistent",
         "server_mode_result", "server_execution_running"}
     assert worker_boundary in {None, "settlement_rollback"}
     assert worker_boundary is None or (runner_boundary is None and response_status == 503)
-    query_during_running = runner_boundary == "running_query"
+    query_during_running = runner_boundary in {"running_query", "running_query_persistent"}
     target_url, target_requests, target_status = target
     target_status[0] = response_status
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
@@ -116,11 +116,11 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
             await queue.connect()
             session_events = None
             pids = [os.getpid(), api.pid]
-            def start_worker(name, *, formal=True):
+            def start_worker(name, *, formal=True, persistent=False):
                 extra = ("--release-store", str(release_store), "--release-reference", str(reference)) if formal else ()
                 return processes.start(name, "-m",
                     "src.cli.run_agent_v2_worker" if formal else "src.cli.run_redis_worker",
-                    "--once", "--worker-id", name, *extra)
+                    *(("--worker-id", name) if persistent else ("--once", "--worker-id", name)), *extra)
 
             async def worker(name, *, formal=True):
                 process = start_worker(name, formal=formal)
@@ -248,6 +248,7 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                         return {"killed_pid": killed.pid, "killed_returncode": killed.returncode,
                             "restarted_pid": api.pid, "original_address_preserved": True}
                     if runner_boundary in {"execution_running", "review_delivery", "running_query",
+                            "running_query_persistent",
                             "server_execution_running"}:
                         from tests.compatibility_running_runner_cli import preserve_running_runner_review
 
@@ -255,7 +256,15 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                         async def settle_running_query():
                             original_catalog = catalog.read_bytes()
                             assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
-                            await worker("compat-v2-query-running")
+                            persistent_evidence = None
+                            if runner_boundary == "running_query_persistent":
+                                from tests.compatibility_persistent_worker_cli import persistent_query
+
+                                persistent_evidence = await persistent_query(settings=settings, processes=processes,
+                                    start_worker=start_worker, queue=queue, get=get, run_id=run_id,
+                                    run_item_id=selected["id"], pids=pids)
+                            else:
+                                await worker("compat-v2-query-running")
                             settled = await get("/runs/" + run_id)
                             result, = settled["results"]
                             assert settled["run"]["status"] == "completed" and result["status"] == "blocked"
@@ -280,7 +289,8 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                             assert output["matrix_adjudication"]["assertion_count"] == 0
                             return {"run": settled, "query_job": original_query,
                                 "target_requests": list(target_requests), "graph_requests": len(graph_requests),
-                                "model_requests": len(sends), "original_catalog_unchanged": True}
+                                "model_requests": len(sends), "original_catalog_unchanged": True,
+                                "persistent_worker": persistent_evidence}
                         if runner_boundary == "server_execution_running":
                             from tests.compatibility_server_running_cli import kill_running_server
                             review = await kill_running_server(processes=processes, settings=settings,
@@ -291,7 +301,7 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                             review = await preserve_running_runner_review(processes=processes, settings=settings,
                                 origin=f"http://127.0.0.1:{port}", journal=journal, catalog=catalog,
                                 tmp_path=tmp_path, target_requests=target_requests, pids=pids,
-                                deliver_review=runner_boundary in {"review_delivery", "running_query"},
+                                deliver_review=runner_boundary in {"review_delivery", "running_query", "running_query_persistent"},
                                 while_running=settle_running_query if query_during_running else None)
                         if query_during_running:
                             assert await get("/runs/" + run_id) == review["concurrent_query"]["run"]

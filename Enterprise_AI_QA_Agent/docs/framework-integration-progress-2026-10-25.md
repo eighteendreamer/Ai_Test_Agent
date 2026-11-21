@@ -27818,3 +27818,56 @@ TDD `f691-worker-settlement-red` **1 failed／26.76秒、0error/skip/deselect**�
 `f691-readback.json` 核五份JUnit唯一身份、16 skip→16 pass对应、20源码SHA／mtime、四生产原件、原producer与case_settle谱系、模型／native材料、Runner SQLite空ACK、四桶/IAM/session清理及stderr无ERROR/Traceback。compileall、pip check、git diff --check通过；ruff／mypy未安装未运行。§691变更只涉及兼容测试Harness、两个测试读者、`.gitignore`放行和实施记录；无生产源码／schema／依赖／时钟／TTL修改。
 
 映射：v4 A2-3／C／E、H06、§10.1–10.2／§12.2 → §691 → 兼容查询 Worker 在正式结算事务前强杀 → 1红（缺worker_boundary）→首窗1绿→3生产绿／109原消费者绿＋16正确环境补跑绿／独立读回 → 原Assessment仅结算、原终态和副作用不重跑已验。仅四相关源码与记录提交 `【test】验证兼容Worker结算强杀恢复`；实际ID见Git／交付，未提交私有`.codex-logs/`、v3稿、外部请求或生产开关。完整H03并发审批、剩余C故障组合、浏览器7身份、独立四协议／真实供应商／设备／跨主机、E4部署与其它A1/A2/A3/B/C/D/E/F仍开放，整体goal保持active。
+
+
+## 692. v4 C／E、§10.1–10.2／§12.2：持续 v2 Worker 对原运行中效果的查询与终态重投（2026-11-22，实施中）
+
+续接§691 `728ae025d`，前一goal turn已改变代码并提交、属于实际进展，非仅状态复述。Git起点仅原v3稿和私有日志；本步不改共享时钟、不重复§681已还原的对照，不升级依赖、不启生产路由或新付费调用。当前P0消息顺序仍以§54/§645及当前严格比较链为准；共享时钟自然失租/H07独立开放。本步目标来自§688/§689/§691剩余出口：原native仍running且输出观察已保存时，持续v2 CLI消费原query，正式blocked、原native不重跑；不能用既有--once窗口替代持续消费的证明。
+
+先读v4§13.3/§15、原兼容生产Harness／running Runner review／原v2 CLI run与RedisTaskWorker.run、原Smoke/CodeReview SQL故障闸门及§691只读原件读者。采用：原start_worker相同参数可显式省略--once，原SQL闸门仍返回NEW，原dispatcher/query/唯一正式结算不变；只改测试Harness、新测试和ignore、追加此记录，不新增生产调度／恢复／结果投影分支。真实main/PG/MySQL/Redis/受限RustFS/独立Worker与Runner；模型／目标为自有loopback合成，父目标授权仍是明确服务端fixture。不是H03两并行工具审批整体验收或真实供应商／浏览器／多主机证明。
+
+本步早期操作及错误解释全部保留：`f692-persistent-worker-red` 1failed/27.23秒，确因无边界；target 1failed/125.26秒，实际外层running分支未包含新边界，错误进入fault relay；target2–6各1failed/123.61、119.81、118.00、119.02、119.59秒，仍因同一遗漏而走普通Runner，再因query_during_running跳过查询导致正式results空。私有原件及进程日志证明这些批次没有compat-v2-query-persistent进程、query Job仍waiting_approval；**不证明持续Worker的ACK竞争、继续捞取新审批或丢失正式结果**。前期对此作出的推断错误，现明确纠正。三次同源失败后未及时切换根本路线、继续修改不可达回调，违反先证实调用链及失败升级纪律；后续不再沿该错误方法循环求绿。
+
+修正外层分支后，target7首次真正创建persistent进程，1failed/224.68秒，实际正式completed/blocked、query partial，旧新增断言却只接受waiting_approval；因此该失败是错误的测试预期，不是产品缺陷。target8把两态都接受并早返回后1passed/230.96秒，但只实际观察到completed/blocked；这份绿色未走后续显式迟到交付、完整native对照和三终态重投，**不能作为本步完成**，waiting_approval在真实持续分支无证据。当前`f692-query-consumers`两身份批次仍运行早期源码，先等终态，再删除无依据的宽松状态/早返回，恢复精确blocked及完整原链，并用ACK完成、实际持续进程存活与原reference投递重放证明消费循环。不把错误假设伪装成已确认根因，不把新测试首次缺接缝红当产品修复。
+
+
+早期批次补记：`f692-query-consumers` 实际 **2passed/530.43秒，0failure/error/skip/deselect**；只对应旧--once完整窗和宽松早返回的持续窗。两组实际均completed/blocked；不采用无证据waiting_approval出口。原target2–6原件与进程日志已定点读回而非从全量JSON或后续状态猜测：没有persistent进程，原query waiting_approval，ToolJob output空。纠正先前错误后，将多次不可达分支微调换为：先核原外层边界集合及实际进程日志，再走原完整结果断言；没有将任意waiting_approval接受为通过，没有增加审批决定或缩小正式结算目标。
+
+最终实现是test-only `compatibility_persistent_worker_cli.persistent_query`：原CLI明确省略--once；等原Stream已交付最新ID且PEL0／dead-letter0、子进程仍活着，读取原completed Run/blocked唯一Result、原checkpoint／native四表／ToolJob／artifact／模型账本／AgentTask和Attempt原件。仅将原最后case_approval outbox reference-only payload入队；同一pid继续消费、第二个Stream ID已ACK且PEL0、原三任务completed/attempt1及全部上述材料相等。完成这些证据后才停止测试自有空闲子进程，停止返回码为Windows既有TerminateProcess值，**不声称优雅生产停机或E4排空完成**。外层仍沿原迟到native返回、review不可自动重交、显式recover-mode-assignment只读交付、正式blocked不追改、完整六native/state/snapshot相等、12模型对象/1日志逐字节及3任务终态重投/15表摘要链；没有早返回或忽略messages。
+
+`f692-exact-persistent-query` **1passed/310.34秒、0failure/error/skip/deselect**，一条既有Starlette warning。原同一CLI实际两ACK为1795302706609-0与1795302804738-0、原PID36408在重放后仍alive，之后按fixture停止；该数字仅本窗身份，不当跨次常量。原三任务保持completed/attempt1，native Job在running门内被查询时原503输出存在、仍无mode绑定，正式blocked；迟到完整503交付后原query/Verification/正式结果不追改。完整六messages及原件链实际通过，15不同PID、原目标1请求、三图加一规划、12模型对象/1日志保持。
+
+原队列／持续消费／显式交付四完整文件 `f692-exact-delivery-consumers` **88passed/11.15秒、0failure/error/skip/deselect**，一条既有Starlette warning；各自替身、实际Redis/PG边界按原测试保留，不作为领域供应商证据。`f692-final-query-windows` 正在同一25份冻结源码下运行原--once和新持续完整两窗，最终终态、独立原件读回及提交随后追加。此前各历史红/宽松绿不替代最终精确链。
+
+
+最终精确源码补记：`f692-final-query-windows` **2passed/610.21秒，0failure/error/skip/deselect**，一条既有Starlette warning，完整运行原--once与新persistent两个身份；持续窗没有waiting_approval出口或早返回，正式结果精确blocked且原case_version/Verification保持。`f692_readback.py` 实际 **exit0**：核13份红/早期宽松绿/最终精确JUnit及唯一身份；对target2–6的实际原件再次证明其没有创建persistent进程，驳正早前无依据解释；核3组最终严格生产原件（首严格窗＋最终两窗）、25源码SHA/mtime保持、每组15不同PID、完整六消息及配对、原503输出与mode原引用、原query partial/running/零断言、原Run唯一blocked、迟到交付0新增native执行、SQLite空journal/ACK、四桶/IAM/派生session全部收回。两份persistent proof均记录同一pid、命令无--once、不同Stream ID先后ACK/PEL0/dead-letter0、三Task completed/attempt1、原Task/Attempt/native四表/工具/快照/模型材料保持；实际child始终存活到复投ACK后。全部严格窗stderr无ERROR/Traceback。
+
+保留环境与语义限制：每个严格窗仍有1次agent_task_owner_refresh_contended、检索/Memory embedding未配置和派生embedding结果记录、loopback API鉴权关闭警告；不是embedding供应商通过或共享时钟已修。持续CLI在本地测试中只完成两个原投递，随后被fixture显式停止，不证明无限时长稳定性、SIGTERM优雅排空、跨主机并发或E4发布；单API cell/Chat合成模型，不替代真实浏览器、四传输独立生产故障矩阵或全部H03/H07。原API/Runner其它故障窗本步未重新运行，不沿用§689旧绿冒称本步新验收。
+
+最终三个新改Python文件及私有独立读回脚本compileall通过，pip check为No broken requirements found，git diff --check通过；ruff/mypy实际未安装未运行，无前端变更未跑前端，全后端套件未运行。代码审阅确认移除了前期无依据的宽松状态/提前返回，旧--once参数和完整断言保持；生产src、格式能力/路由、数据库schema、租约、deadline、依赖和共享时钟未改。
+
+```powershell
+# 工作目录 Agent_Server；专用Plan门显式开启，原run_f574另设现有PG/MySQL/Redis/RustFS/CLI门与DB2。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f692-exact-persistent-query `
+  tests/test_compatibility_persistent_worker_query_cli.py
+# 1 passed /310.34秒；原命令/完整stdout+stderr/JUnit保留。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f692-exact-delivery-consumers `
+  tests/test_redis_task_queue.py tests/test_redis_task_worker.py `
+  tests/test_live_redis_task_delivery.py tests/test_compatibility_mode_review_delivery.py
+# 88 passed /11.15秒；0skip/deselect/failure/error。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f692-final-query-windows `
+  tests/test_compatibility_running_query_cli.py tests/test_compatibility_persistent_worker_query_cli.py
+# 2 passed /610.21秒；0skip/deselect/failure/error。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f692_readback.py
+# exit0；独立只读原件与源码核验，私有脚本不是新的生产恢复机制。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/compatibility_persistent_worker_cli.py `
+  tests/test_compatibility_persistent_worker_query_cli.py tests/test_compatibility_controlled_worker_cli.py `
+  .codex-logs/f692_readback.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+映射：v4 C/E §10.1–10.2/§12.2、H05/H07/H11的对应限定窗口 → §692 → 原生产CLI省略--once、test-only两ACK/原reference复投读者、原完整迟到交付/消息/终态重投链 → 缺接缝1红及外层分支遗漏多次红/错误推断保留 → 真实persistent错误预期1红/早返回宽松绿不采作完成 → 精确首窗1绿/88消费者绿/最终2完整窗绿/独立读回 → 单次本地持续Worker查询与原终态复投不获得原native执行权已验；不是全系统完成。仅本节5个相关文件提交 `【test】验证持续Worker查询与原投递重入`，实际ID见Git/交付；原v3稿与私有日志/脚本不暂存，无push/PR。
+
+剩余依赖：P0/H07共享时钟自然失租首因需稳定基础设施/运维查证，完整H03两并行工具审批生产入口/更多故障时序、浏览器剩余7身份、独立四协议/真实供应商/设备/多主机、E4灰度回滚与排空及其余完整A1/A2/A3/B/C/D/E/F仍按原记录逐项继续。整体goal保持active，不把本子步作为目标终点；剩余粗估仍 **4–8周有效开发与验收**，环境/供应商/发布等待另计。
