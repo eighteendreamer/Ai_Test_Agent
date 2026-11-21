@@ -52,7 +52,7 @@ TRANSPORT = "openai_chat_completions"
 @pytest.mark.parametrize("response_status", [200, 503])
 async def test_production_compatibility_uses_original_workers_runner_and_read_only_query(
         tmp_path, current_source_release, target, response_status, *, runner_boundary=None):
-    assert runner_boundary in {None, "mode_result", "artifact_upload", "report"}
+    assert runner_boundary in {None, "mode_result", "artifact_upload", "report", "execution_running"}
     target_url, target_requests, target_status = target
     target_status[0] = response_status
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
@@ -212,6 +212,46 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                     assert json.loads(catalog.read_text())["tasks"] == tasks
                     journal = tmp_path / "runner-state.sqlite3"
                     recovery = None
+                    if runner_boundary == "execution_running":
+                        from tests.compatibility_running_runner_cli import preserve_running_runner_review
+
+                        before_unknown = await get("/runs/" + run_id)
+                        review = await preserve_running_runner_review(processes=processes, settings=settings,
+                            origin=f"http://127.0.0.1:{port}", journal=journal, catalog=catalog,
+                            tmp_path=tmp_path, target_requests=target_requests, pids=pids)
+                        assert await get("/runs/" + run_id) == before_unknown
+                        assert before_unknown["results"] == [] and len(graph_requests) == 2 and len(sends) == 3
+                        assert target_requests == ["/reviewed"] and errors == []
+                        with postgres_connect(settings) as connection, connection.cursor() as cursor:
+                            cursor.execute("SET TRANSACTION READ ONLY")
+                            cursor.execute(f"SELECT operation,status,attempt_no FROM "
+                                f"{settings.database.postgres_agent_task_table} WHERE run_item_id=%s ORDER BY sequence",
+                                (selected["id"],))
+                            pending_tasks = [dict(row) for row in cursor.fetchall()]
+                            cursor.execute(f"SELECT record FROM {settings.database.postgres_agent_task_table}_model_call "
+                                "ORDER BY attempt_id")
+                            pending_ledger = [FrameworkModelCallRecord.model_validate(row["record"]) for row in cursor.fetchall()]
+                        assert pending_tasks == [
+                            {"operation": "case_execute", "status": "completed", "attempt_no": 1},
+                            {"operation": "case_approval", "status": "completed", "attempt_no": 1},
+                            {"operation": "case_approval", "status": "queued", "attempt_no": 0}]
+                        assert len(pending_ledger) == 2 and all(call.phase == "completed" for call in pending_ledger)
+                        pending_objects = {}
+                        for call in pending_ledger:
+                            wire, = call.wire_observations
+                            for ref in [call.request, *[value.response for value in call.response_observations],
+                                    wire.request, wire.response]:
+                                raw = (await objects.read_object_uri(ref.storage_uri))["content"]
+                                assert len(raw) == ref.size_bytes and hashlib.sha256(raw).hexdigest() == ref.sha256
+                                pending_objects[ref.storage_uri] = ref.sha256
+                        assert len(pending_objects) == 8 and len(set(pids)) == len(pids) == 9
+                        (tmp_path / "compatibility-pending-review.json").write_text(json.dumps({
+                            "scope": "production main and cold Runner; running native result remains review",
+                            "run": before_unknown, "tasks": pending_tasks, "runner_review": review, "pids": pids,
+                            "model_requests": len(sends), "graph_requests": len(graph_requests),
+                            "target_requests": target_requests, "model_objects": pending_objects,
+                        }, indent=2), encoding="utf-8")
+                        return
                     if runner_boundary is not None:
                         from tests.compatibility_runner_fault_relay import kill_and_recover_runner
 
