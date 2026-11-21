@@ -145,13 +145,14 @@ async def test_native_second_query_reuses_original_dispatch_and_approval_generat
 
 
 async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_response_status=None,
-        target_requests=None, forged_checks=False, browser_harness=None, browser_expected_passed=None):
+        target_requests=None, forged_checks=False, browser_harness=None, browser_expected_passed=None,
+        formal_context=None):
     plan = plan or matrix_plan()
     queue = CompatibilityRunnerService(settings=_Settings(tmp_path / "runner"))
     patterns = ("framework-models/*", *(("*/*/browser-control/*",) if browser_harness is not None else ()))
     async with scoped_storage(tmp_path, object_patterns=patterns) as (objects, _admin, _bucket):
         h0.settings.storage = objects._settings.storage.model_copy(deep=True)
-        async with compatibility_case(h0, plan) as formal:
+        async with (formal_context or compatibility_case(h0, plan)) as formal:
             arguments = {"action": "execute_approved_plan", "plan": plan.model_dump(mode="json"),
                 "selected_case_ids": ["launch"], "selected_environment_ids": ["chrome"],
                 "_case_action": {"item_key": "target"}}

@@ -24,8 +24,12 @@ from tests.test_controlled_case_admission import (
 
 def delivery(s):
     with postgres_connect(s.h.settings) as conn, conn.cursor() as cur:
-        cur.execute(f"SELECT payload FROM {s.h.settings.database.postgres_task_outbox_table}")
-        return cur.fetchone()["payload"]
+        cur.execute(f"SELECT payload FROM {s.h.settings.database.postgres_task_outbox_table} WHERE event_key=%s",
+            (f"{s.command.task_type}:{s.command.task_id}",))
+        row = cur.fetchone()
+        assert row is not None, "Original formal task outbox delivery is missing"
+        assert row["payload"]["task_id"] == s.command.task_id
+        return row["payload"]
 
 
 def capabilities():

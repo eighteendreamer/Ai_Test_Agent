@@ -27033,3 +27033,67 @@ git diff --check
 映射：v4 E／§12.2、A2／§9.2→§669→共用原query来源校验/矩阵规则、rules2公共Verification、新compatibility正常/正式准备写入与原审批冻结、真实样本/原图/原Worker夹具消费→18红/2旧历史绿、4规则红、3v2夹具红/2子进程配置红→120/121目标绿、334公共/144Runtime/11恢复/19诊断/16派发绿、完整图35绿/1活动时间乱序失败→原参数诊断1绿、原件/源码/编译依赖diff读回→本节v2消费和版本规则已验证，**完整图单批验收仍保留1failed、Worker时间乱序首因未关闭**；不据此开启生产路由或关闭完整E/F→仅本节17个相关文件提交`【feat】按原矩阵生成版本化验证结果`，实际ID见Git/后续交付，不push/PR。
 
 下一步继续正式失败创建新回归运行、报告/当前Session正式结果一致性、完整环境矩阵、兼容领域独立Runner/Worker未知效果和故障、P0自然短租约首因及上述Worker时序原始写入侧证据，以及其它A/B/C/D/E/F出口。新规则格式读者≠独立领域故障或真实供应商质量验收。原v3及私有日志保留；整体goal继续active，仍粗估**4–8周有效开发与验收**，外部供应商/环境/人工发布等待另计。
+
+
+## 670. v4 E／§12.1、§17.2.3：真实兼容矩阵失败创建新回归并保持原版本（2026-11-21）
+
+§669实际提交`0f7dddb9c`；续接核Git只余用户原v3和私有日志，前轮是代码/验证提交的实质进展，不是整体完成。本步先读v4正式链路/发布门、原RunService/AgentRegressionService/plan_run/正式context/claim/官方图Harness，以及本地《Agent轨迹与协议鲁棒性》《线上流量闭环与评测集治理》的结果＋轨迹、原版本/来源/去重要求。现有服务已按失败Attempt冻结快照创建新计划/套件/运行，因此先补真实领域闭环验收，不重造回归服务或增加外层调度。
+
+范围/出口：原自有loopback真实DOM不更新counter→原官方四协议图/双审批/leased Chromium→公共矩阵Verification与正式failed→原HTTP `/runs/{id}/regression`入口（重复同一结果ID）→新queued条目→原版本的原正式图执行passed→父Run/Result/Attempt完整不变、父子终态都不能再领。中间启用一个内容不同的新版，不传version_override时子运行仍固定原失败版本；passed子结果不能再作为失败回归来源。测试原件保留父/子矩阵、messages、账本/工件与清理；不将记录“创建成功”冒充重新执行验收。
+
+参考位置→问题→采用：原`test_case_plan_run_creation`已验证一般Agent回归的固定Attempt版本、最小执行链和原失败不变→尚缺兼容真实browser失败/修复闭环→复用同一RunService/AgentRegressionService、HTTP路由和原query Harness，后者只新增可传既有claimed formal context的测试端口。原`formal_source/execution`继续冻结/准入/原claim/官方SDK/预算；新子运行与父运行分别经过原图，不伪造直接RunItem.complete或替换Assessment。
+
+首轮`f670-native-regression-first` **1 failed／77.25秒**（1既有Starlette warning），是真实父浏览器失败与回归创建均通过后，子图preflight报`Controlled execution requires its original captured case owner`。查明共享测试夹具`test_controlled_case_execution_lease.delivery(s)`原SQL无WHERE，只返回outbox第一行：同一隔离库内已有父与后继审批/子运行记录，执行夹具误领了已完成的父Task；生产owner边界正确拒绝。最小修改该测试夹具按原正式准入已在用的`{task_type}:{task_id}`事件键精确读取，明确断言原行存在/原task_id一致；不改生产claim、不放宽owner、不清空父outbox。新测试不以此红灯宣称生产回归服务缺失或已修复生产缺陷。
+
+原参数首窗复验和完整计划/回归规划/正式claim/executor/Runtime影响面正在运行；所有真实命令、最终结果、独立读回与提交随后追加。为下一次自然Worker乱序保全原边界，私有观测器只换本轮独立文件名复用§669原读取观察，不改校验/返回/租约，原自然乱序与短租约首因继续保留。原v3/私有日志不暂存，完整goal继续active。
+
+首窗复验`f670-native-regression-target` **1 passed／139.44秒**（1既有Starlette warning），原真实父failed→HTTP新回归→固定原版本子passed全链通过，原父/子终态不可重领及passed结果回归409保持。随后启动完整四协议父子窗口，不拿这个中间1绿代表完整验收。
+
+完整原计划/回归规划/正式领取/执行器/Runtime五文件`f670-final-regression-services` **149 passed／195.65秒、0failure/error/skip/deselect**。显式开启原`RUN_LIVE_PLAN_RUN_CREATION`和`RUN_LIVE_REGRESSION_PLANNING`，没有用未执行live项的skip代替通过；通用回归包括固定Attempt原计划、版本覆盖与依赖链，新测试保持更强的领域原件链。完整四协议原件读回、最终命令/静态/范围审查仍随后追加。
+
+```powershell
+# Agent_Server；既有MySQL/PG/Redis/受限RustFS、自有loopback和leased Chromium。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f670-native-regression-first `
+  'tests/test_compatibility_regression_controlled_case.py::test_failed_native_browser_matrix_creates_and_executes_a_fresh_original_version_regression[openai_chat_completions]'
+# 1 failed／77.25秒；真实父失败/新回归创建后，原测试夹具误领父Task。
+$env:PYTHONPATH=(Get-Location).Path + ';' + (Join-Path (Get-Location) '.codex-logs')
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f670-native-regression-target `
+  'tests/test_compatibility_regression_controlled_case.py::test_failed_native_browser_matrix_creates_and_executes_a_fresh_original_version_regression[openai_chat_completions]' `
+  -p f670_activity_diagnostics
+# 1 passed／139.44秒；同一原owner校验、原租约和正式服务。
+$env:RUN_LIVE_REGRESSION_PLANNING='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f670-final-regression-services `
+  tests/test_case_plan_run_creation.py tests/test_regression_planning_tasks.py `
+  tests/test_controlled_case_execution_lease.py tests/test_controlled_case_executor.py `
+  tests/test_controlled_case_runtime.py
+# 149 passed／195.65秒，0skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f670-final-native-regression `
+  tests/test_compatibility_regression_controlled_case.py -p f670_final_activity_diagnostics
+# 四协议完整父子闭环，终态/原件独立读回结果随后追加。
+```
+
+完整四协议最终 **4 passed／521.87秒、0failure/error/skip/deselect**，1既有Starlette warning；每项包含一个真实DOM父失败图和一个修复后重新执行的子图，共8个图，不是8项pytest。四种官方SDK传输均原双审批/3次模型请求，父公共Verification/正式结果为failed，子公共Verification/正式结果为passed；模型/Runner自报passed不能覆盖父DOM反例。四份原父Run/Result/Attempt完整模型在创建后、新版启用后和子完成后逐字段相等；父子终态均实际再次claim为空，未重置/复用已完成条目。
+
+每个HTTP回归请求重复给出同一失败result_id，只创建一个queued条目；新plan/suite/run/item/attempt/result身份与父分开，regression_source_result_id指回原失败，回归source_plan_id是原失败Attempt的计划。未指定版本覆盖，虽新版已review/activate，子用例版本与原失败相同，完整矩阵plan SHA相同；真实页面故障状态恢复后子图重新访问页面一次，并经原断言/环境/Assessment/结算取得passed，不直接写结果。对子passed结果请求失败回归返回409，父和子原记录都不改。这里证明**请求内重复ID去重及固定版本新回归**，不冒称多次不同HTTP请求具有创建幂等性或已完成全部Bad Case治理。
+
+独立`f670-readback.py` **exit0**：核4份JUnit（保留首轮真实1failed）、4份生命周期原件、8份完整图与矩阵/报告/公共Verification相等、parent/child固定版本/新身份/来源、8份IAM/桶清理、3测试源码SHA与mtime。48条完整native messages、96份模型对象、24次本地合成供应商调用、48份真实browser工件分别在原Harness真实下载核SHA/PNG/HTML，父子各一次页面请求；只在各自fixture清理之前读回，不声称清理后的临时桶仍可访问。1312次活动原读观察全部accepted，**不据此关闭§669原时序失败或自然短租约首因**。
+
+```powershell
+# Agent_Server；只读核对原件，不再执行模型/浏览器。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f670-readback.py
+# exit0；4份JUnit、4生命周期、8正式图、3源码SHA/mtime及原活动诊断。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  tests/test_compatibility_regression_controlled_case.py tests/test_compatibility_query_controlled_case.py `
+  tests/test_controlled_case_execution_lease.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# 均通过；find_spec确认ruff/mypy未安装，未运行。无前端变更，未重复前端全套/build。
+```
+
+本节全为测试/Harness/精确ignore和实施记录，生产回归服务/claim/运行时/公共API/schema/依赖/路由开关均复用，不为取绿改生产条件；默认路径在每个父图真实运行、新formal_context路径在每个子图真实运行，五文件149项覆盖原领取/执行/装配消费。证据是官方图/SDK＋本地合成供应商、真实PG/MySQL/Redis/受限RustFS/leased Chromium、同进程原Runner ASGI桥；不是第三方模型质量、任意外部目标或兼容领域独立Runner/Worker故障验收。没有新增付费调用、服务启停、时间/TTL调整或业务数据破坏操作。
+
+映射：v4 E／§12.1、§17.2.3→§670→原query Harness既有formal_context端口、原delivery夹具事件键修复、四协议真实失败新回归专项/ignore/本记录→首轮1红（真实多任务outbox夹具误领）→原owner不变/最小夹具修复→首窗1绿、149原服务/消费者绿、四协议4项/8图全绿、独立原件/编译依赖diff→固定版本兼容失败新回归闭环已验；其它完整模式/E3/E4及未关闭首因继续保留→仅本节5个相关文件提交`【test】验证兼容失败新回归闭环`，实际ID见Git/后续交付，不push/PR。
+
+下一步继续完整环境矩阵与实际差异、Session展示/报告正式结果一致性、兼容领域独立Runner/Worker的未知效果/恢复/故障和所有v4公共/模式/发布出口。当前仅验证选定launch×chrome一cell的父子闭环，不称多engine/设备/跨主机矩阵或全系统完成。用户原v3和私有日志不暂存；goal保持active。全项目仍粗估**4–8周有效开发与验收**，外部供应商/环境/人工发布等待另计。
