@@ -26844,3 +26844,51 @@ git diff --check
 映射：v4 E／§12.1–§12.2、§13.3→§666→原query/API共享Harness同loop端口、固定browser正式专项／ignore与本记录；生产root修复复用§665→初始Runner能力夹具红／真实交付hash红见§665，最小修复及中间2绿→最终8正式UI＋28共享图全绿、原件/源码读回/编译diff→正式选定browser cell的原双审批图与服务端裁决已验，整体v4未完成→本节4个相关文件提交 `【test】验证四协议正式浏览器裁决链`，实际ID见Git/交付，不push/PR。原v3与私有证据不暂存。
 
 后续继续report／公共Verification正向投影与正式结果一致性、正式失败新回归、完整环境矩阵、独立Runner/Worker未知效果／故障、自然短租约首因及其它全部v4出口；goal保持active。全项目仍粗估 **4–8周有效开发与验收**，真实供应商／环境等待另计，不将本节完成当作整体完成。
+
+
+## 667. v4 E／§12.2、B／§16：原矩阵裁决报告与当前会话消费（2026-11-21）
+
+§666 实际提交 `510dbd65b`。续接核Git、v4 §12/§15–17、§664–666与原报告／公共Verification／正式Assessment调用链。差异已确认：正式query与Assessment可取得browser矩阵结论，旧Runner report只知道交付统计，公共Verification另有冻结rules_version=1及恢复重建消费者。不能直接把旧规则改成新判定，也不能把没有plan的Runner总览改称领域裁决。本节先完成独立可验的原query矩阵报告及当前会话展示；公共Verification的版本化原来源消费、固定版本能力／恢复验收仍为下一出口，不把报告接线当整个消费链完成。
+
+依据→问题→采用：原 `CompatibilityReportBuilder` 只有计划Markdown、`RunnerService.build_report` 只有交付统计→正式browser事实无面向用户的裁决报告→在原builder增加只读矩阵Markdown，作为原get_dispatch_result的report_markdown（Registry与前端类型本来已声明该字段）。原 `matrix_adjudication` 是唯一冻结选择/断言/环境投影→不靠报告另算结论→提取共用 `validate_matrix_projection` 复核assessed及显式not_assessed全结构；原 `validate_assessed_matrix` 仍显式要求assessed，旧正式check/需求读者资格不变。未执行cell只接受原投影中的task_id=null/components空/not_run/环境false，重建后仍完整摘要相等，不将缺字段补为已观测。
+
+报告包含固定plan身份/SHA、冻结已选环境/用例、完整cell数量、领域结论、断言计数与通过率、cell环境核验、原native Job及已观测失败断言。整体未裁决时汇总断言/通过率明确“未裁决”，保留未执行/不可用选定环境；不把已执行子集100%升格成全矩阵。内容不执行工具、不重新读取环境，不回写Runner队列或旧结果。报告生成留下既有结构化logger的原plan/hash/状态/数量/reason字段，不记录页面正文。
+
+前端复用原AssistantMarkdown，只消费当前Session持久compatibility query Job的明确action/scope/false/protocol及原report字段，显示“当前会话矩阵裁决”；切换会话即不显示旧Session的报告。原全局Runner报告继续统计交付，标题/说明改为“Runner交付报告／仅统计Runner交付”，避免同屏把已裁决query笼统描述成“尚未正式裁决”。没有新浏览器API、调度、执行权限、模型调用、依赖或生产开关。
+
+TDD：从§666 Chat Completions 正常/故障两个真实正式图原件提取无凭据plan、原dispatch tasks、matrix及冻结selection到 `formal_browser_matrix_reports.json`，不是理想化passed fixture。`f667-matrix-report-red` **9 failed／10.85秒**：builder没有矩阵报告、query没有report字段；含真实正常/故障、缺选中环境、原计划/选择/计数/check/cell漂移。前端 `f667-frontend-report-red.log` **3 failed、5 passed／2.37秒**：原UI没有当前会话的passed/failed/not_run query报告；原Runner伪造声明仍不得显示。最小实现后 `f667-matrix-report-target` **91 passed／10.86秒**、前端8passed／1.57秒；vue-tsc通过。真实读者与PG及正式图新增报告内容断言，后续最终结果单独记录。
+
+中间真实浏览器影响面 `f667-native-report-consumers` **1 failed、254 passed／177.39秒、0skip**。唯一失败在call-index漂移用例的浏览器执行阶段，尚未注入漂移／读取报告：原2秒租约记录resource_lease_renew_lost、browser_resource_lease_stopped，桥返回failed。原runner_state.json、完整JUnit/日志保留。按用户“继续现有环境诊断”，没有调整租约／超时或关闭其它应用；原参数仅一次带只读诊断复验 `f667-original-short-lease-diagnostic` **1 passed／14.73秒**。私有plugin只记录原renew调用结果/耗时、事件循环延迟及可用内存，未改变业务返回；24次原续租全部成功，最大Redis耗时0.002906秒、最大loop delay0.403秒、最低可用内存约0.250GiB、无失租事件。低内存不是原现场充分归因；历史自然失租首因仍未关闭，不能把这次绿色替代旧失败。
+
+当前最终源码影响面正在运行。原v3与私有证据保留；正式报告图／跨层最终回归、独立原件读回、范围检查及提交随后追加。完整v4继续active。
+
+最终补记（保留上述运行中时点与中间失败）：`f667-final-report-consumers` **255 passed／150.24秒**，`f667-final-native-reports` **20 passed／1240.24秒**，均0failure/error/skip/deselect，各1条既有Starlette warning。后者完整四协议×browser正常/真实DOM故障8窗口＋API200/503/forged12窗口；browser正式passed/failed与报告一致，API仍保留环境未核验的矩阵未裁决，API200正式blocked、503/forged正式failed。没有把全部报告都改成通过，也没有调整原2秒租约来取得绿色。
+
+```powershell
+# Agent_Server；既有四存储、自有loopback与leased headless Chromium；不新增外部调用。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f667-final-report-consumers `
+  tests/test_compatibility_matrix_report.py tests/test_compatibility_matrix_adjudication.py `
+  tests/test_compatibility_browser_observations.py tests/test_compatibility_browser_environment.py `
+  tests/test_compatibility_api_observations.py tests/test_compatibility_api_execution.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_frozen_plan.py tests/test_compatibility_browser_execution.py `
+  tests/test_tool_registry_lazy_catalog.py
+# 255 passed／150.24秒，0skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f667-final-native-reports `
+  tests/test_compatibility_browser_controlled_case.py tests/test_compatibility_api_controlled_case.py
+# 20 passed／1240.24秒，0skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f667-readback.py
+# exit0：6份JUnit、6份真实browser原件、20份正式图、6份源码SHA/mtime、原短租约诊断。
+# agent_web
+npm.cmd test -- src/components/chat/CompatibilityTestingPanel.sessionSwitch.test.ts
+# 8 passed／1.57秒；AssistantMarkdown为单元替身，不声称视觉浏览器验收。
+npm.cmd run typecheck
+# vue-tsc通过。compileall、pip check与git diff --check通过；
+# ruff/mypy未安装，未运行；未重复前端全套/build。
+```
+
+独立读回按每份原plan/tasks/冻结selection重新渲染报告，精确比较原query Job与native ToolMessage，20份完整6messages／12模型对象／3调用账本均保留；累计120messages／240模型对象。20份IAM/桶清理及6份影响面浏览器scope.closed、active_processes0、cleanup completed逐份确认。6份最终源码mtime早于两批最终命令；原件、完整stdout/stderr、JUnit与SHA均在私有`.codex-logs/f667-*`，不暂存。
+
+映射：v4 E／§12.2、B／§16→§667→唯一矩阵复核/原query报告、当前Session展示、真实fixture与专项→9后端红/3前端红→91目标绿/8前端绿→中间254绿/1自然失租失败、原参数诊断1绿但首因未关闭→最终255影响面＋20正式图全绿、独立读回/typecheck/编译依赖diff→报告与当前会话消费已验；公共Verification版本化来源消费、恢复及完整模式出口继续待实现/待验→仅本节11个相关文件提交`【feat】发布原矩阵裁决报告`，实际ID见Git/后续交付，不push/PR。原v3草稿保留。整体未完成，后续继续下一子步；全项目仍粗估**4–8周有效开发与验收**，真实供应商/环境等待另计。

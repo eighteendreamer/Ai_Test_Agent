@@ -2,7 +2,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { nextTick, reactive } from "vue";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { ChatMessage } from "../../types";
+import type { ChatMessage, ToolJobRecord } from "../../types";
 import CompatibilityTestingPanel from "./CompatibilityTestingPanel.vue";
 
 const api = vi.hoisted(() => ({
@@ -17,12 +17,14 @@ const store = reactive({
   session: { id: "a" } as { id: string } | null,
   messages: [] as ChatMessage[],
   selectedModeKey: "compatibility_testing",
-  recentToolJobs: [],
+  recentToolJobs: [] as ToolJobRecord[],
   isBusy: false,
 });
 vi.mock("../../services/api", () => ({ api }));
 vi.mock("../../stores/session", () => ({ useSessionStore: () => store }));
-vi.mock("./AssistantMarkdown.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./AssistantMarkdown.vue", () => ({
+  default: { props: ["content"], template: '<pre class="rendered-markdown">{{ content }}</pre>' },
+}));
 
 function userMessage(id: string, content: string): ChatMessage {
   return { id, role: "user", content, created_at: "2026-09-30T00:00:00Z", metadata: {} };
@@ -33,6 +35,7 @@ beforeEach(() => {
   store.session = { id: "a" };
   store.messages = [];
   store.selectedModeKey = "compatibility_testing";
+  store.recentToolJobs = [];
   api.listCompatibilityRunners.mockResolvedValue([]);
   api.listCompatibilityRunnerTasks.mockResolvedValue([]);
   api.getCompatibilitySummary.mockResolvedValue({ total: 0 });
@@ -129,12 +132,65 @@ it("shows runner completion separately from formal case adjudication", async () 
   const wrapper = mount(CompatibilityTestingPanel);
   try {
     await flushPromises();
-    expect(wrapper.text()).toContain("尚未进行正式用例裁决");
+    expect(wrapper.text()).toContain("仅统计Runner交付");
     expect(wrapper.text()).toContain("Runner任务状态 completed");
     expect(wrapper.text()).toContain("Runner任务完成率 100%");
     expect(wrapper.text()).toContain("Runner完成 1");
     expect(wrapper.text()).not.toContain("通过 1");
     expect(wrapper.text()).not.toContain("null%");
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+function matrixQueryJob(sessionId: string, status: "passed" | "failed" | "not_run"): ToolJobRecord {
+  const verdict = { passed: "通过", failed: "失败", not_run: "未裁决" }[status];
+  return {
+    id: `query-${sessionId}`, session_id: sessionId, turn_id: "original-turn",
+    trace_id: "trace", call_id: "query-call", tool_key: "compatibility-test-runner",
+    tool_name: "Compatibility", status: "partial", attempt: 1,
+    input_payload: { action: "get_dispatch_result", origin_tool_job_id: "original" },
+    output_payload: {
+      action: "get_dispatch_result", scope: "compatibility_dispatch_observation_only", execution_authority: false,
+      matrix_adjudication: { protocol: "compatibility-matrix-adjudication-v1",
+        adjudication_status: status === "not_run" ? "not_assessed" : "assessed", status },
+      report_markdown: `# 兼容矩阵裁决报告\n矩阵结论：${verdict}\n冻结选择 launch × chrome`,
+    },
+    summary: "Original query report", artifact_count: 0,
+    created_at: "2026-11-21T00:00:00Z", updated_at: "2026-11-21T00:00:00Z", metadata: {},
+  };
+}
+
+it.each(["passed", "failed", "not_run"] as const)(
+  "shows the active session's original query report with its %s domain verdict", async (status) => {
+    store.recentToolJobs = [matrixQueryJob("foreign", "passed"), matrixQueryJob("a", status)];
+    const wrapper = mount(CompatibilityTestingPanel);
+    try {
+      await flushPromises();
+      expect(wrapper.text()).toContain("当前会话矩阵裁决");
+      const reports = wrapper.findAll(".rendered-markdown").map((node) => node.text());
+      expect(reports).toEqual([store.recentToolJobs[1].output_payload.report_markdown]);
+      store.session = { id: "b" };
+      await flushPromises();
+      expect(wrapper.text()).not.toContain("冻结选择 launch × chrome");
+      expect(api.requeueCompatibilityTasks).not.toHaveBeenCalled();
+      expect(api.draftCompatibilityPlan).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
+  },
+);
+
+it("does not present a raw Runner pass claim as a governed matrix report", async () => {
+  const job = matrixQueryJob("a", "passed");
+  job.output_payload.action = "report";
+  job.output_payload.scope = "runner_report_observation_only";
+  store.recentToolJobs = [job];
+  const wrapper = mount(CompatibilityTestingPanel);
+  try {
+    await flushPromises();
+    expect(wrapper.findAll(".rendered-markdown")).toHaveLength(0);
+    expect(wrapper.text()).not.toContain("当前会话矩阵裁决");
   } finally {
     wrapper.unmount();
   }

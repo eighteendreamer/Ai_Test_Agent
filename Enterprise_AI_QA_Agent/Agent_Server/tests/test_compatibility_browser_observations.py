@@ -121,6 +121,11 @@ async def test_formal_query_reevaluates_real_browser_values_and_same_native_envi
         assert row["execution_id"] == native.metadata["compatibility_mode_execution"]["execution_id"]
         assert observed["adjudication_status"] == "assessed"
         assert observed["matrix_adjudication"]["status"] == ("failed" if broken else "passed")
+        report = observed["report_markdown"]
+        assert f'矩阵结论：{"失败" if broken else "通过"}' in report
+        assert f'断言通过：{2 if broken else 3} / 3' in report
+        assert "要求 cell：1" in report and native.id in report
+        assert "9000" not in report
         assert await runtime.handle(arguments, context) == observed
         observed["browser_observations"][0]["checks"].clear()
         assert len((await runtime.handle(arguments, context))["browser_observations"][0]["checks"]) == 3
@@ -270,9 +275,14 @@ async def test_real_completed_browser_cell_cannot_remove_selected_unavailable_en
             ["chrome"] if subset else ["chrome", "fixed-unavailable"])
         assert matrix["cells"][0]["status"] == "passed"
         assert matrix["cells"][0]["components"]["browser"]["assertion_count"] == 3
+        report = observed["report_markdown"]
+        assert f'矩阵结论：{"通过" if subset else "未裁决"}' in report
+        assert f'要求 cell：{1 if subset else 2}' in report
         if not subset:
             assert matrix["cells"][1]["status"] == "not_run"
             assert matrix["cells"][1]["task_id"] is None and matrix["cells"][1]["components"] == {}
+            assert "fixed-unavailable" in report and "断言通过：未裁决" in report
+            assert "通过率：未裁决" in report
         before = queue._state_path.read_bytes(), len(requests)
         assert await runtime.handle(arguments, context) == observed
         assert (queue._state_path.read_bytes(), len(requests)) == before

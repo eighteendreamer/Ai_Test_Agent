@@ -130,8 +130,8 @@ def adjudicate_matrix(*, plan, tasks, api_observations=(), browser_observations=
     return result
 
 
-def validate_assessed_matrix(plan, value, *, selected_case_ids=None, selected_environment_ids=None, tasks=None):
-    """Read the exact projection by the same rules; no missing-field upgrades."""
+def validate_matrix_projection(plan, value, *, selected_case_ids=None, selected_environment_ids=None, tasks=None):
+    """Read the complete projection, including its explicitly unexecuted cells."""
     from src.modes.compatibility_testing_mode.contracts import CompatibilityRunnerTask, RunnerSelector
 
     if not isinstance(value, dict) or value.get("protocol") != PROTOCOL:
@@ -140,8 +140,10 @@ def validate_assessed_matrix(plan, value, *, selected_case_ids=None, selected_en
         task_cells, rows = {}, {"api": [], "browser": []}
         for cell in value["cells"]:
             task_id = cell["task_id"]
+            if task_id is None and cell["components"] == {} and cell["status"] == "not_run" and cell["environment_verified"] is False:
+                continue
             if not isinstance(task_id, str) or not task_id:
-                raise ValueError("Matrix assessed cell has no original task")
+                raise ValueError("Matrix observed cell has no original task")
             row = task_cells.setdefault(task_id, {"environment_id": cell["environment_id"], "case_ids": []})
             if row["environment_id"] != cell["environment_id"]:
                 raise ValueError("Matrix task spans different environments")
@@ -156,6 +158,15 @@ def validate_assessed_matrix(plan, value, *, selected_case_ids=None, selected_en
             selected_environment_ids=selected_environment_ids)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("Matrix adjudication lacks complete original cell material") from exc
-    if projected["adjudication_status"] != "assessed" or _digest(projected) != _digest(value):
+    if _digest(projected) != _digest(value):
         raise ValueError("Matrix adjudication differs from its frozen requirements and native material")
     return deepcopy(projected)
+
+
+def validate_assessed_matrix(plan, value, *, selected_case_ids=None, selected_environment_ids=None, tasks=None):
+    """Stored positive/negative criteria still require a complete assessed matrix."""
+    projected = validate_matrix_projection(plan, value, selected_case_ids=selected_case_ids,
+        selected_environment_ids=selected_environment_ids, tasks=tasks)
+    if projected["adjudication_status"] != "assessed":
+        raise ValueError("Matrix adjudication differs from its frozen requirements and native material")
+    return projected

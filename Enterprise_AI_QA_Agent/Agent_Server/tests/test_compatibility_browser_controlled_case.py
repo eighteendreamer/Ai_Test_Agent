@@ -43,3 +43,9 @@ async def test_reviewed_native_browser_query_reaches_real_page_and_formal_verdic
     assert matrix["assertion_count"] == 3
     assert matrix["passed_count"] == (2 if broken else 3)
     assert matrix["failed_count"] == (1 if broken else 0)
+    markdown = outcome["query_job"]["output_payload"]["report_markdown"]
+    assert f'矩阵结论：{"失败" if broken else "通过"}' in markdown
+    assert f'断言通过：{2 if broken else 3} / 3' in markdown
+    assert matrix["cells"][0]["components"]["browser"]["tool_job_id"] in markdown
+    tool_message = json.loads(outcome["native_messages"][4]["data"]["content"])
+    assert tool_message["output"]["report_markdown"] == markdown

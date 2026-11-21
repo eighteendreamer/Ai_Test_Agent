@@ -7,6 +7,7 @@ from src.schemas.compatibility_runner import CompatibilityQueuedTask, RUNNER_DIS
 from src.schemas.tool_job import ToolJobStatus
 from src.modes.compatibility_testing_mode.contracts import CompatibilityPlan, compatibility_selection_ids
 from src.modes.compatibility_testing_mode.result_aggregator import CompatibilityResultAggregator
+from src.modes.compatibility_testing_mode.report_builder import CompatibilityReportBuilder
 
 
 def _task_definition(task):
@@ -92,6 +93,8 @@ async def read_dispatch_result(*, arguments, context, jobs, queue):
         "api_observations": api_observations,
         "browser_observations": browser_observations,
         "matrix_adjudication": domain,
+        "report_markdown": CompatibilityReportBuilder().build_matrix_markdown(plan, domain, tasks=tasks,
+            selected_case_ids=domain["selected_case_ids"], selected_environment_ids=domain["selected_environment_ids"]),
         "summary": (
             "原Runner交付已终结，矩阵独立断言与环境要求已裁决。"
             if terminal and domain["adjudication_status"] == "assessed"

@@ -169,6 +169,22 @@ const currentReportArtifacts = computed(() => {
   return (executionReport.value?.artifacts ?? []).slice(0, 12);
 });
 
+const matrixReports = computed(() => {
+  const sessionId = sessionStore.session?.id;
+  if (!sessionId) return [];
+  return sessionStore.recentToolJobs.flatMap((job) => {
+    const output = job.output_payload;
+    const matrix = output.matrix_adjudication;
+    if (job.session_id !== sessionId || job.tool_key !== "compatibility-test-runner"
+        || !["partial", "completed"].includes(job.status) || output.action !== "get_dispatch_result"
+        || output.scope !== "compatibility_dispatch_observation_only" || output.execution_authority !== false
+        || !matrix || typeof matrix !== "object" || Array.isArray(matrix)
+        || (matrix as Record<string, unknown>).protocol !== "compatibility-matrix-adjudication-v1"
+        || typeof output.report_markdown !== "string" || !output.report_markdown.trim()) return [];
+    return [{ jobId: job.id, summary: job.summary, markdown: output.report_markdown }];
+  });
+});
+
 const activeRunnerCount = computed(() => runners.value.filter((runner) => runnerIsActive(runner)).length);
 
 const runnerStatusSummary = computed(() => {
@@ -1188,9 +1204,21 @@ onUnmounted(() => {
       </dl>
     </div>
 
+    <div v-if="matrixReports.length" class="compatibility-section">
+      <div class="compatibility-subhead">
+        <strong>当前会话矩阵裁决</strong>
+      </div>
+      <details v-for="report in matrixReports" :key="report.jobId" class="compatibility-report-markdown">
+        <summary>{{ report.summary || "查看矩阵裁决报告" }}</summary>
+        <div class="conversation-entry-markdown compatibility-report-markdown-body">
+          <AssistantMarkdown :content="report.markdown" />
+        </div>
+      </details>
+    </div>
+
     <div v-if="executionReport && executionReport.total_tasks" class="compatibility-section">
       <div class="compatibility-subhead">
-        <strong>兼容性报告</strong>
+        <strong>Runner交付报告</strong>
         <span class="compatibility-inline-actions">
           <button
             v-if="executionReport.recoverable_tasks?.length"
@@ -1202,7 +1230,7 @@ onUnmounted(() => {
             重跑可恢复任务
           </button>
           <span class="registry-tag light">
-            Runner任务状态 {{ executionReport.status }} · 尚未进行正式用例裁决 · Runner任务完成率 {{ executionReport.completion_rate }}%
+            Runner任务状态 {{ executionReport.status }} · 仅统计Runner交付 · Runner任务完成率 {{ executionReport.completion_rate }}%
           </span>
         </span>
       </div>

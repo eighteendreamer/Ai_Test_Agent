@@ -1,0 +1,1426 @@
+[
+  {
+    "source": ".codex-logs\\f666-final-formal-browser\\test_reviewed_native_browser_q0\\compatibility-query-outcome.json",
+    "plan": {
+      "cases": [
+        {
+          "name": "Click and read the actual counter",
+          "notes": [],
+          "steps": [],
+          "case_id": "launch",
+          "priority": "P1",
+          "assertions": [
+            "Counter is one",
+            "Input matches frozen value",
+            "Typed values preserved"
+          ],
+          "risk_level": "low",
+          "browser_task": {
+            "name": "",
+            "actions": [
+              {
+                "y": null,
+                "type": "fill",
+                "label": "",
+                "value": "  reviewed  ",
+                "seconds": null,
+                "selector": "#note"
+              },
+              {
+                "y": null,
+                "type": "click",
+                "label": "",
+                "value": "",
+                "seconds": null,
+                "selector": "#run"
+              },
+              {
+                "y": null,
+                "type": "wait",
+                "label": "",
+                "value": "",
+                "seconds": 0.0,
+                "selector": ""
+              },
+              {
+                "y": 0,
+                "type": "scroll",
+                "label": "",
+                "value": "",
+                "seconds": null,
+                "selector": ""
+              }
+            ],
+            "task_id": "launch",
+            "assertions": [
+              {
+                "expected": 1,
+                "operator": "equals",
+                "javascript": "Number(document.querySelector('#count').textContent)",
+                "description": "Counter is one"
+              },
+              {
+                "expected": "  reviewed  ",
+                "operator": "equals",
+                "javascript": "document.querySelector('#note').value",
+                "description": "Input matches frozen value"
+              },
+              {
+                "expected": {
+                  "flag": false,
+                  "zero": 0,
+                  "empty": null
+                },
+                "operator": "equals",
+                "javascript": "({flag:false,zero:0,empty:null})",
+                "description": "Typed values preserved"
+              }
+            ],
+            "target_url": "http://127.0.0.1:58181/reviewed"
+          },
+          "applicable_product_types": [],
+          "requires_manual_approval": false
+        },
+        {
+          "name": "Click and read the actual counter",
+          "notes": [],
+          "steps": [],
+          "case_id": "navigation",
+          "priority": "P1",
+          "assertions": [
+            "Counter is one"
+          ],
+          "risk_level": "low",
+          "browser_task": {
+            "name": "",
+            "actions": [
+              {
+                "y": null,
+                "type": "click",
+                "label": "",
+                "value": "",
+                "seconds": null,
+                "selector": "#run"
+              }
+            ],
+            "task_id": "navigation",
+            "assertions": [
+              {
+                "expected": 1,
+                "operator": "equals",
+                "javascript": "Number(document.querySelector('#count').textContent)",
+                "description": "Counter is one"
+              }
+            ],
+            "target_url": "http://127.0.0.1:58181/reviewed"
+          },
+          "applicable_product_types": [],
+          "requires_manual_approval": false
+        }
+      ],
+      "notes": [],
+      "probe": {
+        "notes": [],
+        "confidence": "medium",
+        "product_type": "web",
+        "required_providers": [],
+        "blocking_requirements": [],
+        "automation_capabilities": [],
+        "manual_intervention_points": []
+      },
+      "risks": [],
+      "status": "awaiting_user_confirmation",
+      "plan_id": "reviewed-matrix",
+      "product": {
+        "auth": {
+          "strategy": "unspecified",
+          "token_ref": null,
+          "manual_steps": [],
+          "password_ref": null,
+          "username_ref": null
+        },
+        "name": "Reviewed product",
+        "metadata": {},
+        "artifacts": [],
+        "entrypoint": "http://127.0.0.1:1/reviewed",
+        "test_scope": [],
+        "data_policy": "unspecified",
+        "product_type": "web",
+        "priority_flows": [],
+        "access_manifest": null,
+        "forbidden_actions": [],
+        "product_profile_id": "reviewed-product"
+      },
+      "version": 1,
+      "created_at": "2026-11-21T06:12:31Z",
+      "environments": [
+        {
+          "os": null,
+          "name": "chrome",
+          "device": null,
+          "browser": "chromium",
+          "metadata": {},
+          "priority": "P1",
+          "provider": "local_browser",
+          "viewport": "1111x777",
+          "os_version": null,
+          "availability": "available",
+          "product_types": [],
+          "environment_id": "chrome",
+          "browser_version": null,
+          "automation_driver": null,
+          "unavailable_reason": null
+        },
+        {
+          "os": null,
+          "name": "firefox",
+          "device": null,
+          "browser": "chromium",
+          "metadata": {},
+          "priority": "P1",
+          "provider": "local_browser",
+          "viewport": "1111x777",
+          "os_version": null,
+          "availability": "available",
+          "product_types": [],
+          "environment_id": "firefox",
+          "browser_version": null,
+          "automation_driver": null,
+          "unavailable_reason": null
+        }
+      ],
+      "estimated_task_count": 0,
+      "estimated_duration_minutes": 0
+    },
+    "tasks": [
+      {
+        "error": null,
+        "result": {},
+        "status": "queued",
+        "plan_id": "reviewed-matrix",
+        "task_id": "compat_task_3bf5148a069a",
+        "case_ids": [
+          "launch"
+        ],
+        "metadata": {
+          "cases": [
+            {
+              "name": "Click and read the actual counter",
+              "notes": [],
+              "steps": [],
+              "case_id": "launch",
+              "priority": "P1",
+              "assertions": [
+                "Counter is one",
+                "Input matches frozen value",
+                "Typed values preserved"
+              ],
+              "risk_level": "low",
+              "browser_task": {
+                "name": "",
+                "actions": [
+                  {
+                    "y": null,
+                    "type": "fill",
+                    "label": "",
+                    "value": "  reviewed  ",
+                    "seconds": null,
+                    "selector": "#note"
+                  },
+                  {
+                    "y": null,
+                    "type": "click",
+                    "label": "",
+                    "value": "",
+                    "seconds": null,
+                    "selector": "#run"
+                  },
+                  {
+                    "y": null,
+                    "type": "wait",
+                    "label": "",
+                    "value": "",
+                    "seconds": 0.0,
+                    "selector": ""
+                  },
+                  {
+                    "y": 0,
+                    "type": "scroll",
+                    "label": "",
+                    "value": "",
+                    "seconds": null,
+                    "selector": ""
+                  }
+                ],
+                "task_id": "launch",
+                "assertions": [
+                  {
+                    "expected": 1,
+                    "operator": "equals",
+                    "javascript": "Number(document.querySelector('#count').textContent)",
+                    "description": "Counter is one"
+                  },
+                  {
+                    "expected": "  reviewed  ",
+                    "operator": "equals",
+                    "javascript": "document.querySelector('#note').value",
+                    "description": "Input matches frozen value"
+                  },
+                  {
+                    "expected": {
+                      "flag": false,
+                      "zero": 0,
+                      "empty": null
+                    },
+                    "operator": "equals",
+                    "javascript": "({flag:false,zero:0,empty:null})",
+                    "description": "Typed values preserved"
+                  }
+                ],
+                "target_url": "http://127.0.0.1:58181/reviewed"
+              },
+              "applicable_product_types": [],
+              "requires_manual_approval": false
+            }
+          ],
+          "product": {
+            "auth": {
+              "strategy": "unspecified",
+              "token_ref": null,
+              "manual_steps": [],
+              "password_ref": null,
+              "username_ref": null
+            },
+            "name": "Reviewed product",
+            "metadata": {},
+            "artifacts": [],
+            "entrypoint": "http://127.0.0.1:1/reviewed",
+            "test_scope": [],
+            "data_policy": "unspecified",
+            "product_type": "web",
+            "priority_flows": [],
+            "access_manifest": null,
+            "forbidden_actions": [],
+            "product_profile_id": "reviewed-product"
+          },
+          "environment": {
+            "os": null,
+            "name": "chrome",
+            "device": null,
+            "browser": "chromium",
+            "metadata": {},
+            "priority": "P1",
+            "provider": "local_browser",
+            "viewport": "1111x777",
+            "os_version": null,
+            "availability": "available",
+            "product_types": [],
+            "environment_id": "chrome",
+            "browser_version": null,
+            "automation_driver": null,
+            "unavailable_reason": null
+          },
+          "plan_version": 1,
+          "assignment_id": null,
+          "recovery_reason": null,
+          "recovery_source": null,
+          "case_action_origin": {
+            "call_id": "framework:6448fb0cf040b17eed9d17c434f8f484d4ac4567fd43e101b86dba89081f13c0",
+            "tool_key": "compatibility-test-runner",
+            "tool_job_id": "660bacf5-ff07-566d-9e60-89d53ed0bf1f",
+            "case_action_binding": {
+              "phase": "case",
+              "run_id": "666f9651-8d60-5a41-9914-556b47c780b4",
+              "plan_id": "63b5aa09-57e4-4f97-b011-d6770c38a102",
+              "turn_id": "ebe6ccc0-4d8b-54cb-a413-dfda923fd003",
+              "item_key": "target",
+              "protocol": "case-action-binding-v1",
+              "attempt_id": "9fe59402-c178-445d-98d3-42d3863a79ce",
+              "project_id": "20179b57-c35f-4eb5-9c41-2c8d7574b6be",
+              "session_id": "4e198561-9a4f-4ddf-8edc-ec07a94b20da",
+              "run_item_id": "18b353b5-973f-5c44-95a3-1c70e77b9e1f",
+              "context_sha256": "ebfd957abd2438a624e4b42a5146f3d3e1aa805c6cbb6fc6858272799bf9f13d",
+              "wire_arguments_sha256": "8d9298abdc29939ae7524433348a3751942eb9082d44e3adb10ea449a0b47cd5"
+            }
+          },
+          "recovery_required_at": null,
+          "automatic_retry_count": 0,
+          "automatic_retry_limit": null,
+          "report_receipt_sha256": null,
+          "product_access_manifest": null,
+          "assignment_fencing_required": false
+        },
+        "artifacts": [],
+        "created_at": "2026-11-21T06:12:37Z",
+        "mode_calls": [
+          {
+            "reason": "执行固定兼容浏览器用例并采集原生环境与明确断言。",
+            "tool_key": "browser-control",
+            "arguments": {
+              "task": {
+                "name": "",
+                "actions": [
+                  {
+                    "y": null,
+                    "type": "fill",
+                    "label": "",
+                    "value": "  reviewed  ",
+                    "seconds": null,
+                    "selector": "#note"
+                  },
+                  {
+                    "y": null,
+                    "type": "click",
+                    "label": "",
+                    "value": "",
+                    "seconds": null,
+                    "selector": "#run"
+                  },
+                  {
+                    "y": null,
+                    "type": "wait",
+                    "label": "",
+                    "value": "",
+                    "seconds": 0.0,
+                    "selector": ""
+                  },
+                  {
+                    "y": 0,
+                    "type": "scroll",
+                    "label": "",
+                    "value": "",
+                    "seconds": null,
+                    "selector": ""
+                  }
+                ],
+                "task_id": "launch",
+                "assertions": [
+                  {
+                    "expected": 1,
+                    "operator": "equals",
+                    "javascript": "Number(document.querySelector('#count').textContent)",
+                    "description": "Counter is one"
+                  },
+                  {
+                    "expected": "  reviewed  ",
+                    "operator": "equals",
+                    "javascript": "document.querySelector('#note').value",
+                    "description": "Input matches frozen value"
+                  },
+                  {
+                    "expected": {
+                      "flag": false,
+                      "zero": 0,
+                      "empty": null
+                    },
+                    "operator": "equals",
+                    "javascript": "({flag:false,zero:0,empty:null})",
+                    "description": "Typed values preserved"
+                  }
+                ],
+                "target_url": "http://127.0.0.1:58181/reviewed"
+              },
+              "action": "execute_task",
+              "launch": {
+                "browser": "chromium",
+                "viewport": {
+                  "width": 1111,
+                  "height": 777
+                }
+              },
+              "compatibility_case_ids": [
+                "launch"
+              ],
+              "compatibility_environment": {
+                "os": null,
+                "name": "chrome",
+                "device": null,
+                "browser": "chromium",
+                "metadata": {},
+                "priority": "P1",
+                "provider": "local_browser",
+                "viewport": "1111x777",
+                "os_version": null,
+                "availability": "available",
+                "product_types": [],
+                "environment_id": "chrome",
+                "browser_version": null,
+                "automation_driver": null,
+                "unavailable_reason": null
+              }
+            }
+          }
+        ],
+        "updated_at": "2026-11-21T06:12:37Z",
+        "dispatch_id": "dispatch_9b07e23ee291",
+        "environment_id": "chrome",
+        "runner_selector": {
+          "os": null,
+          "device": null,
+          "browser": "chromium",
+          "provider": "local_browser",
+          "os_version": null,
+          "capabilities": [
+            "chromium",
+            "local_browser"
+          ],
+          "browser_version": null
+        },
+        "assigned_runner_id": null
+      }
+    ],
+    "matrix": {
+      "cells": [
+        {
+          "status": "passed",
+          "case_id": "launch",
+          "task_id": "compat_task_3bf5148a069a",
+          "components": {
+            "browser": {
+              "scope": "compatibility_native_browser_assertions_only",
+              "checks": [
+                {
+                  "name": "Counter is one",
+                  "actual": 1,
+                  "passed": true,
+                  "expected": 1,
+                  "operator": "equals"
+                },
+                {
+                  "name": "Input matches frozen value",
+                  "actual": "  reviewed  ",
+                  "passed": true,
+                  "expected": "  reviewed  ",
+                  "operator": "equals"
+                },
+                {
+                  "name": "Typed values preserved",
+                  "actual": {
+                    "flag": false,
+                    "zero": 0,
+                    "empty": null
+                  },
+                  "passed": true,
+                  "expected": {
+                    "flag": false,
+                    "zero": 0,
+                    "empty": null
+                  },
+                  "operator": "equals"
+                }
+              ],
+              "reason": "native_browser_assertions_evaluated",
+              "status": "passed",
+              "case_id": "launch",
+              "task_id": "compat_task_3bf5148a069a",
+              "artifact_id": "runner-mode-observation-f16f02e4201327e75e76ae3a1b2657874c3f4c479c97f72451854da68d4a808f",
+              "tool_job_id": "36aebb5c-9774-4b4b-a419-ad4b205f8173",
+              "execution_id": "mode_execution_17be2db37a7b",
+              "failed_count": 0,
+              "passed_count": 3,
+              "environment_id": "chrome",
+              "assertion_count": 3,
+              "environment_checks": [
+                {
+                  "name": "provider",
+                  "actual": "local_browser",
+                  "status": "passed",
+                  "expected": "local_browser"
+                },
+                {
+                  "name": "browser",
+                  "actual": "chromium",
+                  "status": "passed",
+                  "expected": "chromium"
+                },
+                {
+                  "name": "viewport",
+                  "actual": {
+                    "width": 1111,
+                    "height": 777
+                  },
+                  "status": "passed",
+                  "expected": {
+                    "width": 1111,
+                    "height": 777
+                  }
+                }
+              ],
+              "environment_status": "matched",
+              "browser_environment": {
+                "scope": "native_browser_environment_observation_only",
+                "viewport": {
+                  "width": 1111,
+                  "height": 777
+                },
+                "os_system": "Windows",
+                "allocation": {
+                  "host_id": "live-browser-0e763e7c5dc4",
+                  "generation": 1,
+                  "allocation_id": "7cfeb5e514714f2d914276d580eb26df",
+                  "lease_namespace": "qa:test:browser:f8b2242c3651487a9d9dc5492aad3ed2"
+                },
+                "os_release": "10",
+                "acquisition": "native_sdk",
+                "observed_at": "2026-11-21T06:12:45.018042Z",
+                "browser_type": "chromium",
+                "session_name": "4e198561-9a4f-4ddf-8edc-ec07a94b20da-dispatch_9-622be0842a710adf634de7a3a7a3f7c2",
+                "launch_channel": null,
+                "browser_version": "151.0.7922.34",
+                "execution_authority": false,
+                "implementation_version": "browser-environment-observation-v1"
+              },
+              "execution_authority": false,
+              "environment_verified": true
+            }
+          },
+          "environment_id": "chrome",
+          "environment_verified": true
+        }
+      ],
+      "actual": [
+        {
+          "status": "passed",
+          "case_id": "launch",
+          "task_id": "compat_task_3bf5148a069a",
+          "components": {
+            "browser": {
+              "scope": "compatibility_native_browser_assertions_only",
+              "checks": [
+                {
+                  "name": "Counter is one",
+                  "actual": 1,
+                  "passed": true,
+                  "expected": 1,
+                  "operator": "equals"
+                },
+                {
+                  "name": "Input matches frozen value",
+                  "actual": "  reviewed  ",
+                  "passed": true,
+                  "expected": "  reviewed  ",
+                  "operator": "equals"
+                },
+                {
+                  "name": "Typed values preserved",
+                  "actual": {
+                    "flag": false,
+                    "zero": 0,
+                    "empty": null
+                  },
+                  "passed": true,
+                  "expected": {
+                    "flag": false,
+                    "zero": 0,
+                    "empty": null
+                  },
+                  "operator": "equals"
+                }
+              ],
+              "reason": "native_browser_assertions_evaluated",
+              "status": "passed",
+              "case_id": "launch",
+              "task_id": "compat_task_3bf5148a069a",
+              "artifact_id": "runner-mode-observation-f16f02e4201327e75e76ae3a1b2657874c3f4c479c97f72451854da68d4a808f",
+              "tool_job_id": "36aebb5c-9774-4b4b-a419-ad4b205f8173",
+              "execution_id": "mode_execution_17be2db37a7b",
+              "failed_count": 0,
+              "passed_count": 3,
+              "environment_id": "chrome",
+              "assertion_count": 3,
+              "environment_checks": [
+                {
+                  "name": "provider",
+                  "actual": "local_browser",
+                  "status": "passed",
+                  "expected": "local_browser"
+                },
+                {
+                  "name": "browser",
+                  "actual": "chromium",
+                  "status": "passed",
+                  "expected": "chromium"
+                },
+                {
+                  "name": "viewport",
+                  "actual": {
+                    "width": 1111,
+                    "height": 777
+                  },
+                  "status": "passed",
+                  "expected": {
+                    "width": 1111,
+                    "height": 777
+                  }
+                }
+              ],
+              "environment_status": "matched",
+              "browser_environment": {
+                "scope": "native_browser_environment_observation_only",
+                "viewport": {
+                  "width": 1111,
+                  "height": 777
+                },
+                "os_system": "Windows",
+                "allocation": {
+                  "host_id": "live-browser-0e763e7c5dc4",
+                  "generation": 1,
+                  "allocation_id": "7cfeb5e514714f2d914276d580eb26df",
+                  "lease_namespace": "qa:test:browser:f8b2242c3651487a9d9dc5492aad3ed2"
+                },
+                "os_release": "10",
+                "acquisition": "native_sdk",
+                "observed_at": "2026-11-21T06:12:45.018042Z",
+                "browser_type": "chromium",
+                "session_name": "4e198561-9a4f-4ddf-8edc-ec07a94b20da-dispatch_9-622be0842a710adf634de7a3a7a3f7c2",
+                "launch_channel": null,
+                "browser_version": "151.0.7922.34",
+                "execution_authority": false,
+                "implementation_version": "browser-environment-observation-v1"
+              },
+              "execution_authority": false,
+              "environment_verified": true
+            }
+          },
+          "environment_id": "chrome",
+          "environment_verified": true
+        }
+      ],
+      "reason": "native_browser_matrix_adjudicated",
+      "status": "passed",
+      "protocol": "compatibility-matrix-adjudication-v1",
+      "pass_rate": 100.0,
+      "plan_sha256": "007b01fba9cec2e8d9edf3dcc1187fa39efa657ade4ba2444be8c078832c91f8",
+      "failed_count": 0,
+      "passed_count": 3,
+      "assertion_count": 3,
+      "selected_case_ids": [
+        "launch"
+      ],
+      "adjudication_status": "assessed",
+      "selected_environment_ids": [
+        "chrome"
+      ]
+    },
+    "dispatch_id": "dispatch_9b07e23ee291",
+    "origin_tool_job_id": "660bacf5-ff07-566d-9e60-89d53ed0bf1f",
+    "selected_case_ids": [
+      "launch"
+    ],
+    "selected_environment_ids": [
+      "chrome"
+    ]
+  },
+  {
+    "source": ".codex-logs\\f666-final-formal-browser\\test_reviewed_native_browser_q4\\compatibility-query-outcome.json",
+    "plan": {
+      "cases": [
+        {
+          "name": "Click and read the actual counter",
+          "notes": [],
+          "steps": [],
+          "case_id": "launch",
+          "priority": "P1",
+          "assertions": [
+            "Counter is one",
+            "Input matches frozen value",
+            "Typed values preserved"
+          ],
+          "risk_level": "low",
+          "browser_task": {
+            "name": "",
+            "actions": [
+              {
+                "y": null,
+                "type": "fill",
+                "label": "",
+                "value": "  reviewed  ",
+                "seconds": null,
+                "selector": "#note"
+              },
+              {
+                "y": null,
+                "type": "click",
+                "label": "",
+                "value": "",
+                "seconds": null,
+                "selector": "#run"
+              },
+              {
+                "y": null,
+                "type": "wait",
+                "label": "",
+                "value": "",
+                "seconds": 0.0,
+                "selector": ""
+              },
+              {
+                "y": 0,
+                "type": "scroll",
+                "label": "",
+                "value": "",
+                "seconds": null,
+                "selector": ""
+              }
+            ],
+            "task_id": "launch",
+            "assertions": [
+              {
+                "expected": 1,
+                "operator": "equals",
+                "javascript": "Number(document.querySelector('#count').textContent)",
+                "description": "Counter is one"
+              },
+              {
+                "expected": "  reviewed  ",
+                "operator": "equals",
+                "javascript": "document.querySelector('#note').value",
+                "description": "Input matches frozen value"
+              },
+              {
+                "expected": {
+                  "flag": false,
+                  "zero": 0,
+                  "empty": null
+                },
+                "operator": "equals",
+                "javascript": "({flag:false,zero:0,empty:null})",
+                "description": "Typed values preserved"
+              }
+            ],
+            "target_url": "http://127.0.0.1:62043/reviewed"
+          },
+          "applicable_product_types": [],
+          "requires_manual_approval": false
+        },
+        {
+          "name": "Click and read the actual counter",
+          "notes": [],
+          "steps": [],
+          "case_id": "navigation",
+          "priority": "P1",
+          "assertions": [
+            "Counter is one"
+          ],
+          "risk_level": "low",
+          "browser_task": {
+            "name": "",
+            "actions": [
+              {
+                "y": null,
+                "type": "click",
+                "label": "",
+                "value": "",
+                "seconds": null,
+                "selector": "#run"
+              }
+            ],
+            "task_id": "navigation",
+            "assertions": [
+              {
+                "expected": 1,
+                "operator": "equals",
+                "javascript": "Number(document.querySelector('#count').textContent)",
+                "description": "Counter is one"
+              }
+            ],
+            "target_url": "http://127.0.0.1:62043/reviewed"
+          },
+          "applicable_product_types": [],
+          "requires_manual_approval": false
+        }
+      ],
+      "notes": [],
+      "probe": {
+        "notes": [],
+        "confidence": "medium",
+        "product_type": "web",
+        "required_providers": [],
+        "blocking_requirements": [],
+        "automation_capabilities": [],
+        "manual_intervention_points": []
+      },
+      "risks": [],
+      "status": "awaiting_user_confirmation",
+      "plan_id": "reviewed-matrix",
+      "product": {
+        "auth": {
+          "strategy": "unspecified",
+          "token_ref": null,
+          "manual_steps": [],
+          "password_ref": null,
+          "username_ref": null
+        },
+        "name": "Reviewed product",
+        "metadata": {},
+        "artifacts": [],
+        "entrypoint": "http://127.0.0.1:1/reviewed",
+        "test_scope": [],
+        "data_policy": "unspecified",
+        "product_type": "web",
+        "priority_flows": [],
+        "access_manifest": null,
+        "forbidden_actions": [],
+        "product_profile_id": "reviewed-product"
+      },
+      "version": 1,
+      "created_at": "2026-11-21T06:17:17Z",
+      "environments": [
+        {
+          "os": null,
+          "name": "chrome",
+          "device": null,
+          "browser": "chromium",
+          "metadata": {},
+          "priority": "P1",
+          "provider": "local_browser",
+          "viewport": "1111x777",
+          "os_version": null,
+          "availability": "available",
+          "product_types": [],
+          "environment_id": "chrome",
+          "browser_version": null,
+          "automation_driver": null,
+          "unavailable_reason": null
+        },
+        {
+          "os": null,
+          "name": "firefox",
+          "device": null,
+          "browser": "chromium",
+          "metadata": {},
+          "priority": "P1",
+          "provider": "local_browser",
+          "viewport": "1111x777",
+          "os_version": null,
+          "availability": "available",
+          "product_types": [],
+          "environment_id": "firefox",
+          "browser_version": null,
+          "automation_driver": null,
+          "unavailable_reason": null
+        }
+      ],
+      "estimated_task_count": 0,
+      "estimated_duration_minutes": 0
+    },
+    "tasks": [
+      {
+        "error": null,
+        "result": {},
+        "status": "queued",
+        "plan_id": "reviewed-matrix",
+        "task_id": "compat_task_7acf4ded574c",
+        "case_ids": [
+          "launch"
+        ],
+        "metadata": {
+          "cases": [
+            {
+              "name": "Click and read the actual counter",
+              "notes": [],
+              "steps": [],
+              "case_id": "launch",
+              "priority": "P1",
+              "assertions": [
+                "Counter is one",
+                "Input matches frozen value",
+                "Typed values preserved"
+              ],
+              "risk_level": "low",
+              "browser_task": {
+                "name": "",
+                "actions": [
+                  {
+                    "y": null,
+                    "type": "fill",
+                    "label": "",
+                    "value": "  reviewed  ",
+                    "seconds": null,
+                    "selector": "#note"
+                  },
+                  {
+                    "y": null,
+                    "type": "click",
+                    "label": "",
+                    "value": "",
+                    "seconds": null,
+                    "selector": "#run"
+                  },
+                  {
+                    "y": null,
+                    "type": "wait",
+                    "label": "",
+                    "value": "",
+                    "seconds": 0.0,
+                    "selector": ""
+                  },
+                  {
+                    "y": 0,
+                    "type": "scroll",
+                    "label": "",
+                    "value": "",
+                    "seconds": null,
+                    "selector": ""
+                  }
+                ],
+                "task_id": "launch",
+                "assertions": [
+                  {
+                    "expected": 1,
+                    "operator": "equals",
+                    "javascript": "Number(document.querySelector('#count').textContent)",
+                    "description": "Counter is one"
+                  },
+                  {
+                    "expected": "  reviewed  ",
+                    "operator": "equals",
+                    "javascript": "document.querySelector('#note').value",
+                    "description": "Input matches frozen value"
+                  },
+                  {
+                    "expected": {
+                      "flag": false,
+                      "zero": 0,
+                      "empty": null
+                    },
+                    "operator": "equals",
+                    "javascript": "({flag:false,zero:0,empty:null})",
+                    "description": "Typed values preserved"
+                  }
+                ],
+                "target_url": "http://127.0.0.1:62043/reviewed"
+              },
+              "applicable_product_types": [],
+              "requires_manual_approval": false
+            }
+          ],
+          "product": {
+            "auth": {
+              "strategy": "unspecified",
+              "token_ref": null,
+              "manual_steps": [],
+              "password_ref": null,
+              "username_ref": null
+            },
+            "name": "Reviewed product",
+            "metadata": {},
+            "artifacts": [],
+            "entrypoint": "http://127.0.0.1:1/reviewed",
+            "test_scope": [],
+            "data_policy": "unspecified",
+            "product_type": "web",
+            "priority_flows": [],
+            "access_manifest": null,
+            "forbidden_actions": [],
+            "product_profile_id": "reviewed-product"
+          },
+          "environment": {
+            "os": null,
+            "name": "chrome",
+            "device": null,
+            "browser": "chromium",
+            "metadata": {},
+            "priority": "P1",
+            "provider": "local_browser",
+            "viewport": "1111x777",
+            "os_version": null,
+            "availability": "available",
+            "product_types": [],
+            "environment_id": "chrome",
+            "browser_version": null,
+            "automation_driver": null,
+            "unavailable_reason": null
+          },
+          "plan_version": 1,
+          "assignment_id": null,
+          "recovery_reason": null,
+          "recovery_source": null,
+          "case_action_origin": {
+            "call_id": "framework:cef2ea3a574aa83b953010ca4e9311c6733c1b9f5187d8a41b5fcfee9c888160",
+            "tool_key": "compatibility-test-runner",
+            "tool_job_id": "158b6661-6fa5-5f0f-9ece-adb754e9deb0",
+            "case_action_binding": {
+              "phase": "case",
+              "run_id": "3f9641a3-4e0d-5a65-8660-3d8293c73587",
+              "plan_id": "0dd0c202-2831-40f1-8cf6-44548317562c",
+              "turn_id": "b80293f2-30cd-53ae-9384-6cb6957bf4ee",
+              "item_key": "target",
+              "protocol": "case-action-binding-v1",
+              "attempt_id": "21457402-519e-4b9b-beb6-077764c11193",
+              "project_id": "ab1b282e-1578-4e7e-bc4b-c5e0ab069718",
+              "session_id": "7310c88e-222b-40a7-bb17-a1d9b6f91393",
+              "run_item_id": "9d6b285e-7ff9-5c2d-b754-e7ca095465b0",
+              "context_sha256": "e233049ae3c6b911259e39ce87d8645b1ffdf3cf9b5c18438437fac4d57a8179",
+              "wire_arguments_sha256": "3c3ff8cbdf7b6b283a59bb084232423a8d8341c75eb51d07e565710f90fa41b2"
+            }
+          },
+          "recovery_required_at": null,
+          "automatic_retry_count": 0,
+          "automatic_retry_limit": null,
+          "report_receipt_sha256": null,
+          "product_access_manifest": null,
+          "assignment_fencing_required": false
+        },
+        "artifacts": [],
+        "created_at": "2026-11-21T06:17:23Z",
+        "mode_calls": [
+          {
+            "reason": "执行固定兼容浏览器用例并采集原生环境与明确断言。",
+            "tool_key": "browser-control",
+            "arguments": {
+              "task": {
+                "name": "",
+                "actions": [
+                  {
+                    "y": null,
+                    "type": "fill",
+                    "label": "",
+                    "value": "  reviewed  ",
+                    "seconds": null,
+                    "selector": "#note"
+                  },
+                  {
+                    "y": null,
+                    "type": "click",
+                    "label": "",
+                    "value": "",
+                    "seconds": null,
+                    "selector": "#run"
+                  },
+                  {
+                    "y": null,
+                    "type": "wait",
+                    "label": "",
+                    "value": "",
+                    "seconds": 0.0,
+                    "selector": ""
+                  },
+                  {
+                    "y": 0,
+                    "type": "scroll",
+                    "label": "",
+                    "value": "",
+                    "seconds": null,
+                    "selector": ""
+                  }
+                ],
+                "task_id": "launch",
+                "assertions": [
+                  {
+                    "expected": 1,
+                    "operator": "equals",
+                    "javascript": "Number(document.querySelector('#count').textContent)",
+                    "description": "Counter is one"
+                  },
+                  {
+                    "expected": "  reviewed  ",
+                    "operator": "equals",
+                    "javascript": "document.querySelector('#note').value",
+                    "description": "Input matches frozen value"
+                  },
+                  {
+                    "expected": {
+                      "flag": false,
+                      "zero": 0,
+                      "empty": null
+                    },
+                    "operator": "equals",
+                    "javascript": "({flag:false,zero:0,empty:null})",
+                    "description": "Typed values preserved"
+                  }
+                ],
+                "target_url": "http://127.0.0.1:62043/reviewed"
+              },
+              "action": "execute_task",
+              "launch": {
+                "browser": "chromium",
+                "viewport": {
+                  "width": 1111,
+                  "height": 777
+                }
+              },
+              "compatibility_case_ids": [
+                "launch"
+              ],
+              "compatibility_environment": {
+                "os": null,
+                "name": "chrome",
+                "device": null,
+                "browser": "chromium",
+                "metadata": {},
+                "priority": "P1",
+                "provider": "local_browser",
+                "viewport": "1111x777",
+                "os_version": null,
+                "availability": "available",
+                "product_types": [],
+                "environment_id": "chrome",
+                "browser_version": null,
+                "automation_driver": null,
+                "unavailable_reason": null
+              }
+            }
+          }
+        ],
+        "updated_at": "2026-11-21T06:17:23Z",
+        "dispatch_id": "dispatch_46b0f93aa209",
+        "environment_id": "chrome",
+        "runner_selector": {
+          "os": null,
+          "device": null,
+          "browser": "chromium",
+          "provider": "local_browser",
+          "os_version": null,
+          "capabilities": [
+            "chromium",
+            "local_browser"
+          ],
+          "browser_version": null
+        },
+        "assigned_runner_id": null
+      }
+    ],
+    "matrix": {
+      "cells": [
+        {
+          "status": "failed",
+          "case_id": "launch",
+          "task_id": "compat_task_7acf4ded574c",
+          "components": {
+            "browser": {
+              "scope": "compatibility_native_browser_assertions_only",
+              "checks": [
+                {
+                  "name": "Counter is one",
+                  "actual": 0,
+                  "passed": false,
+                  "expected": 1,
+                  "operator": "equals"
+                },
+                {
+                  "name": "Input matches frozen value",
+                  "actual": "  reviewed  ",
+                  "passed": true,
+                  "expected": "  reviewed  ",
+                  "operator": "equals"
+                },
+                {
+                  "name": "Typed values preserved",
+                  "actual": {
+                    "flag": false,
+                    "zero": 0,
+                    "empty": null
+                  },
+                  "passed": true,
+                  "expected": {
+                    "flag": false,
+                    "zero": 0,
+                    "empty": null
+                  },
+                  "operator": "equals"
+                }
+              ],
+              "reason": "native_browser_assertions_evaluated",
+              "status": "failed",
+              "case_id": "launch",
+              "task_id": "compat_task_7acf4ded574c",
+              "artifact_id": "runner-mode-observation-4b8701ed131ab272551b18d8444aeb86f7a089f02d8754d4a7653672be066e77",
+              "tool_job_id": "00b77d32-1f7a-40e4-9f8f-7b81a4236c39",
+              "execution_id": "mode_execution_4847e89c1aec",
+              "failed_count": 1,
+              "passed_count": 2,
+              "environment_id": "chrome",
+              "assertion_count": 3,
+              "environment_checks": [
+                {
+                  "name": "provider",
+                  "actual": "local_browser",
+                  "status": "passed",
+                  "expected": "local_browser"
+                },
+                {
+                  "name": "browser",
+                  "actual": "chromium",
+                  "status": "passed",
+                  "expected": "chromium"
+                },
+                {
+                  "name": "viewport",
+                  "actual": {
+                    "width": 1111,
+                    "height": 777
+                  },
+                  "status": "passed",
+                  "expected": {
+                    "width": 1111,
+                    "height": 777
+                  }
+                }
+              ],
+              "environment_status": "matched",
+              "browser_environment": {
+                "scope": "native_browser_environment_observation_only",
+                "viewport": {
+                  "width": 1111,
+                  "height": 777
+                },
+                "os_system": "Windows",
+                "allocation": {
+                  "host_id": "live-browser-2c5d924a309a",
+                  "generation": 1,
+                  "allocation_id": "23e10936c4e34108b9ab27ccb8f30d2e",
+                  "lease_namespace": "qa:test:browser:3079d5ea37a34c1ba5fc4e3c31be105f"
+                },
+                "os_release": "10",
+                "acquisition": "native_sdk",
+                "observed_at": "2026-11-21T06:17:31.526271Z",
+                "browser_type": "chromium",
+                "session_name": "7310c88e-222b-40a7-bb17-a1d9b6f91393-dispatch_4-1e39dd298d793d842f01cbc0c7aa5d3c",
+                "launch_channel": null,
+                "browser_version": "151.0.7922.34",
+                "execution_authority": false,
+                "implementation_version": "browser-environment-observation-v1"
+              },
+              "execution_authority": false,
+              "environment_verified": true
+            }
+          },
+          "environment_id": "chrome",
+          "environment_verified": true
+        }
+      ],
+      "actual": [
+        {
+          "status": "failed",
+          "case_id": "launch",
+          "task_id": "compat_task_7acf4ded574c",
+          "components": {
+            "browser": {
+              "scope": "compatibility_native_browser_assertions_only",
+              "checks": [
+                {
+                  "name": "Counter is one",
+                  "actual": 0,
+                  "passed": false,
+                  "expected": 1,
+                  "operator": "equals"
+                },
+                {
+                  "name": "Input matches frozen value",
+                  "actual": "  reviewed  ",
+                  "passed": true,
+                  "expected": "  reviewed  ",
+                  "operator": "equals"
+                },
+                {
+                  "name": "Typed values preserved",
+                  "actual": {
+                    "flag": false,
+                    "zero": 0,
+                    "empty": null
+                  },
+                  "passed": true,
+                  "expected": {
+                    "flag": false,
+                    "zero": 0,
+                    "empty": null
+                  },
+                  "operator": "equals"
+                }
+              ],
+              "reason": "native_browser_assertions_evaluated",
+              "status": "failed",
+              "case_id": "launch",
+              "task_id": "compat_task_7acf4ded574c",
+              "artifact_id": "runner-mode-observation-4b8701ed131ab272551b18d8444aeb86f7a089f02d8754d4a7653672be066e77",
+              "tool_job_id": "00b77d32-1f7a-40e4-9f8f-7b81a4236c39",
+              "execution_id": "mode_execution_4847e89c1aec",
+              "failed_count": 1,
+              "passed_count": 2,
+              "environment_id": "chrome",
+              "assertion_count": 3,
+              "environment_checks": [
+                {
+                  "name": "provider",
+                  "actual": "local_browser",
+                  "status": "passed",
+                  "expected": "local_browser"
+                },
+                {
+                  "name": "browser",
+                  "actual": "chromium",
+                  "status": "passed",
+                  "expected": "chromium"
+                },
+                {
+                  "name": "viewport",
+                  "actual": {
+                    "width": 1111,
+                    "height": 777
+                  },
+                  "status": "passed",
+                  "expected": {
+                    "width": 1111,
+                    "height": 777
+                  }
+                }
+              ],
+              "environment_status": "matched",
+              "browser_environment": {
+                "scope": "native_browser_environment_observation_only",
+                "viewport": {
+                  "width": 1111,
+                  "height": 777
+                },
+                "os_system": "Windows",
+                "allocation": {
+                  "host_id": "live-browser-2c5d924a309a",
+                  "generation": 1,
+                  "allocation_id": "23e10936c4e34108b9ab27ccb8f30d2e",
+                  "lease_namespace": "qa:test:browser:3079d5ea37a34c1ba5fc4e3c31be105f"
+                },
+                "os_release": "10",
+                "acquisition": "native_sdk",
+                "observed_at": "2026-11-21T06:17:31.526271Z",
+                "browser_type": "chromium",
+                "session_name": "7310c88e-222b-40a7-bb17-a1d9b6f91393-dispatch_4-1e39dd298d793d842f01cbc0c7aa5d3c",
+                "launch_channel": null,
+                "browser_version": "151.0.7922.34",
+                "execution_authority": false,
+                "implementation_version": "browser-environment-observation-v1"
+              },
+              "execution_authority": false,
+              "environment_verified": true
+            }
+          },
+          "environment_id": "chrome",
+          "environment_verified": true
+        }
+      ],
+      "reason": "native_matrix_assertion_failed",
+      "status": "failed",
+      "protocol": "compatibility-matrix-adjudication-v1",
+      "pass_rate": 66.67,
+      "plan_sha256": "f00f5c430d41c0518cac4192f811bc397af53eacad0e680cf9dcbfe0309f7454",
+      "failed_count": 1,
+      "passed_count": 2,
+      "assertion_count": 3,
+      "selected_case_ids": [
+        "launch"
+      ],
+      "adjudication_status": "assessed",
+      "selected_environment_ids": [
+        "chrome"
+      ]
+    },
+    "dispatch_id": "dispatch_46b0f93aa209",
+    "origin_tool_job_id": "158b6661-6fa5-5f0f-9ece-adb754e9deb0",
+    "selected_case_ids": [
+      "launch"
+    ],
+    "selected_environment_ids": [
+      "chrome"
+    ]
+  }
+]
