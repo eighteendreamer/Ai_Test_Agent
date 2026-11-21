@@ -2815,3 +2815,24 @@ ZIP schema 保持1；不新增生产执行权、默认路由或调度层。
 
 原绝对路径要求目标主机具有该授权路径；相对路径要求相同工作目录语义。本能力没有提供跨主机
 rebase、在线文件切换或跨存储事务。共同停写、目标映射、保留期及双制品 E4 仍保留为独立出口。
+
+## 共享计时的只读观察（实施记录 §681–682）
+
+从 `Agent_Server` 使用当前固定 Python 环境运行：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m src.cli.runtime_clock_observations `
+  --output <既有专用目录中的新文件.jsonl> --duration-seconds 30 --interval-seconds .05 --tolerance-ms 100
+```
+
+命令沿原 Settings 连接 Redis 与 PostgreSQL，事务显式只读，仅使用 `TIME` 和
+`clock_timestamp()`。每个样本保留完整宿主 monotonic 请求区间、宿主墙上时间和两服务原时间；
+原 JSONL 逐条落盘，后续读取失败仍保留已采样原件，错误以类型显式返回。
+原文件或 `.summary.json` 同伴已存在时拒绝覆盖。
+
+摘要用相邻完整请求区间给出服务时间增量的上下界，超出上下界及显式容差才记录 forward/backward
+观察；网络耗时包含在不确定区间内。100ms 是本命令的观察容差，不是项目发布阈值。
+`scope=read_only_clock_observations`，成功退出只表示报告已生成；无异常也只描述该采样窗口，
+单点没有比较，不证明时钟健康。不得从异常直接推断哪个组件调时，也不得由报告决定重派、
+绕过 fence 或关闭历史失败。此命令不写任何服务数据、时钟源、tick/freq、校时配置或租约，
+不接入现有部署 preflight 或应用路由；更改共享主机时间设置仍需相应授权。

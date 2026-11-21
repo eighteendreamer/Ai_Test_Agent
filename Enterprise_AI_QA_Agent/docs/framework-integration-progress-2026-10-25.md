@@ -27402,3 +27402,32 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f681_readback.py
 ```
 
 映射：v4 E／§12.2、§13.3→§681及§677/680→新增CLI矩阵测试与单文件ignore放行→缺CLI链路1红、真实失租两红、改clocksource后原身份一次绿、329完整绿、三条仍失败的环境对照全部保留→**只验证正常Chat Completions的CLI正式闭环**；其余7个参数身份未运行（不是skip/deselect），独立Worker/main、Runner强杀后真实native副作用对账、Session/设备/跨主机及完整E/F仍待验。新增测试含完整8身份契约，但不将测试存在等同矩阵验收完成。此可提交子步仅3文件提交`【test】接入正式矩阵的独立Runner验收`，实际ID见Git/交付；原v3草稿和私有原件不暂存，无push/PR。P0/H07及历史自然活动/启动问题继续开放，完整goal保持active；粗估仍**4–8周有效开发与验收，环境等待另计**。
+
+
+## 682. v4 C／§13.3、F／§14.3：复用真实时钟失败样本的只读诊断入口（2026-11-21）
+
+§681实际提交`bb2135df0`。本步将私有一次性采样的可复现能力纳入项目，解决下一位执行者无法从版本化源码重做跨服务计时诊断的问题；不宣称修复共享WSL时间异常，也不以诊断结果改变领取、恢复、重派或发布权限。修改前已阅读原`resource_lease_manager`/Lua RENEW、`framework_worker_diagnostics`、部署preflight CLI及测试和§681原始probe；原项目没有可复用的跨Redis/PG时钟观察入口。依据位置→问题→采用：§681原TIME/clock_timestamp只读配对→原样本只在私有目录→新增`src.runtime.runtime_clock_observations`及同名显式维护CLI，仍用原Settings和`postgres_connect`，不接入现有preflight。完整请求区间保守界定两次观察的时间增量，代替一次性probe只比较结束点；代码明确标记此局部诊断分析无上游对应，不构造执行门卫。
+
+真实夹具`tests/fixtures/runtime_clock_jump.json`逐字抽取§681原570组probe中相邻两条，保留原Redis/PG时间、宿主mono/墙上时间、来源说明及整份原JSONL SHA；没有身份、地址或认证材料。它来自独立共享时钟probe，不冒称就是失租采样的同两条。原服务分别前进1.752974/1.752666秒，完整请求间隔上界仍约0.055秒。分析只输出service/direction、原增量、宿主区间上下界与超界量；正常长请求的不确定区间内不报跳跃，宿主墙上时间调整不冒充服务跳跃，样本不排序/重写。无异常只描述窗口，空或单样本明确compared_intervals=0，不能成为健康证明。
+
+TDD `f682-clock-observation-red` **15 failed／0.54秒、0error/skip/deselect**，均因尚无诊断实现/CLI；这是新增行为的红测，不是生产租约缺陷。最小实现后`f682-clock-observation-target` **15 passed／0.47秒、0skip/deselect**。随后完善现有行为的边界验证：倒序原件显式错误、宿主墙上时间变化不影响对比、空样本、原summary已存在时零连接不覆写，以及服务读取失败时关闭client、保留已采样JSONL、无summary、仅输出错误类型且不泄露源异常正文。无新增生产语义修改。
+
+真实冷进程命令退出0，30秒**569个样本/568个比较区间**，原输出/错误/JSONL/summary保留私有；实际Redis/PG TIME和clock_timestamp均成功，PG事务显式只读。第452区间两服务分别前进241.023/241.403ms，宿主完整请求间隔为50.5371～55.7517ms，分别超界185.2713/185.6513ms；按本命令显式100ms观察容差记录两条forward，原始报告一致。命令成功只代表采样报告生成，不将它写成环境健康或集成验收通过。CLI不写服务数据、时钟源、tick/freq、配置或租约；每条原JSONL立即flush，后继服务错误不删除先前样本；已有原文件或summary均拒绝覆盖，错误以带操作名和类型的显式失败退出。
+
+完整五文件 `f682-final-clock-and-diagnostics` **75 passed／43.65秒、0failure/error/skip/deselect**，含20个新测试身份、原资源租约/Task monitor/Worker诊断与Tool活动诊断。这里新行为单元输入/collector故障为明确替身；另有真实冷CLI→现有PG/Redis只读采样，不将两者混为一类。新增维护模块没有应用执行消费方；全局引用仅同名CLI和测试，`runtime-route-controls.md`同步命令、报告及观察边界。未改前端，不跑前端全套。
+
+`f682-historical-readback.json`按新分析器分别只读复核§681原570/569/570组数据，捕获4/4/2条服务观察（旧报告按区间计数，不能直接把数目相加）；原文件SHA全部保持，真实fixture与原相邻行/整文件SHA一致。`f682-readback.json`独立核对75项JUnit、20新身份、当前源SHA、冷CLI原569行与summary完全相同及空stderr；live前两生产模块/fixture摘要与最终源码相同，测试扩展后的摘要单独记录。编译、pip check与diff检查通过；当前再次核实ruff/mypy未安装，没有擅自安装。最终只读核实共享clocksource为`tsc`、原校时服务active/running；§681临时写入的原tick/freq读回与还原输出继续保留，不承诺正在运行的NTP随后不再调整内核速率。
+
+```powershell
+# Agent_Server；同一已授权PG/Redis服务，仅显式只读采样，不执行模型/工具/目标测试。
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m src.cli.runtime_clock_observations `
+  --output .codex-logs/f682-live-clock.jsonl --duration-seconds 30 --interval-seconds .05 --tolerance-ms 100
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f682-final-clock-and-diagnostics `
+  tests/test_runtime_clock_observations.py tests/test_resource_lease_manager.py `
+  tests/test_agent_task_monitor.py tests/test_framework_worker_diagnostics.py `
+  tests/test_framework_tool_activity_diagnostics.py
+# 重做采样或测试必须选择新输出/新tag，原件不可覆盖。
+```
+
+映射：v4 C／§13.3、F／§14.3→§682及§681真实失败→维护collector/analyzer/CLI、真实fixture、20项测试、原命令契约→15红/15绿、75完整绿、真实569行及历史只读复核→可复现的诊断能力已验，**共享计时异常、P0/H07、完整Runner矩阵及独立Worker/main、Session/设备/跨主机和E/F仍未关闭**。下一依赖出口需要稳定且独立的计时基础设施，或先由宿主/WSL运维确定主动调时来源并修复；不继续调tick/clocksource或重复跑同一失租身份求绿。仅本节7文件提交`【feat】提供共享服务时钟的只读诊断`，实际ID见Git/交付；原v3草稿和私有日志不暂存，无push/PR。全系统goal保持active，粗估仍**4–8周有效开发与验收，环境等待另计**。
