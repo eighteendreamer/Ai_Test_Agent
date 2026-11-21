@@ -26519,3 +26519,73 @@ git diff --check
 剩余出口：浏览器原绑定工件／原native Job的独立读者、页面／环境对应与完整要求匹配、矩阵全覆盖及差异／领域终态、report/query/公共Verification/正式Assessment唯一裁决同步、真实PG UI／正式图及独立Runner／Worker故障；其它浏览器／channel／设备／跨主机、自然短租约首因、真实供应商质量和全部其它E3/E4／完整v4继续未完成。本步无新付费调用、服务启停、依赖升级或生产路由；既有第三方历史六调用不因本轮续接重置预算，金额边界仍不能虚构。原v3与私有证据不提交。
 
 映射：v4 E／§12.2→§659→静态browser_task／原MCP工作流及唯一比较器、模式桥显式身份格式与原领域Turn、原API读者、Registry／前端、两专项及真实§657旧样本／质量门／本记录→输入19红→19绿、native4红→23绿、桥2红6fixture错→49绿1证据序列化错→508绿；旧scope1红／根漂移4红→中间516绿；正式图作用域反证1红／批次中断→原参数1绿→最终12正式图＋516影响面全绿／独立读回／编译依赖前端类型diff→固定浏览器端口及根关联／循环归属分离已验，正向矩阵和整体范围未完成→本节相关文件精确提交 `【feat】复用原浏览器链执行固定兼容用例`，实际ID见Git／后续交付，不push/PR。goal保持active；下一步继续原绑定浏览器事实读者与正向矩阵出口；整个项目仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+
+## 660. v4 E／§12.2：原绑定浏览器断言独立求值与环境要求匹配（2026-11-21）
+
+§659 实际提交 `b867bdfe5`。本步继续它明确保留的原 native Job 事实读者，Git 起点仍只原 v3 草稿／私有日志。依据位置→问题→采用：原 api_observations／dispatch_result 的固定来源、原绑定模式工件和 native Job→browser_control 固定任务尚未被原查询消费→新增 browser_observations，不扫描未绑定工件、不执行浏览器。原 API 的 native Job 身份／输入／执行引用／位置／output checkpoint 核验提取为 native_mode_result 共用；旧 wrapper 及 §657 真实旧样本的身份格式规则不变。原 ToolRuntimeService.project_record_output／FrameworkToolMaterials 的工件身份检查→含下载链接的 browser 记录用唯一投影比较，先核非空工件的数量／ID／Job／Session／Turn／tool 所属，不与 raw output 直接比较。
+
+输入仍是原冻结 browser_task；定义必须完整相等，typed BrowserTaskPageObservation 严格 index int、actual、session_name／page_url／allocation_id，完整数量和顺序匹配原断言，关联同一原生环境。复用 evaluate_browser_task_checks／Verification 比较器重新计算全部实际值，不接受原 status／checks／计数或 Runner passed 作为标准。缺原模式绑定／Job／环境／allocation 返回明确 not_run／零断言；原 Job、输入、引用、工件索引、定义、page／session／allocation 等漂移则拒绝整次读取且不返回正文。原来源、API／Runner authority／恢复协议继续共用，无新队列、投递、重试或恢复资格。
+
+新行 scope=compatibility_native_browser_assertions_only、execution_authority=false，附原 task/case/environment、Job/execution/artifact 引用、独立 checks／计数和 native 环境。environment_verified／status／checks 对 EnvironmentSpec 显式要求比较：原 local_browser Playwright 端口、SDK engine、精确版本、主机 OS/release、viewport 与已定义 driver；结果 matched／mismatched／unverifiable 分开。native 事实不证明设备，channel 参数不证明品牌签名，具体版本不证明 latest，未定义组合 driver 标签不武断判失败。任意 metadata 不被解释为新可执行标准。此处没有完整矩阵裁决，原 report／正式领域检查继续 not_assessed；顶层不因子行 passed 升格。
+
+TDD：`f660-browser-observation-red` **20 failed／55.11秒**，真实 leased Chromium／PG allocation／Redis／loopback 和原 ASGI 桥已完成，原查询缺 browser_observations，来源漂移亦未被读者发现；queued／纯报告分支没有启动页面。实现后 `f660-browser-observation-target` **44 passed／67.87秒**，含新20、原API23与真实旧样本1，0skip。页内按钮正常三断言通过，故障为2通过1失败；故障后将原 status／checks／计数伪造为9000通过，独立结果仍3条／1失败；全部数据与原件只读保持。
+
+环境纯比较16项使用替身 SDK 事实，不是真浏览器。初稿把 playwright_or_appium 当确定 mismatch；`f660-environment-contract-red` **1 failed、15 passed／1.28秒**，按原环境矩阵该组合标签未有精确比较语义改为 unverifiable，具体 playwright／selenium／appium 仍作确定比较。新增真实 Runner 自称另一OS／latest／设备三窗口，页面断言仍passed，native 环境分别mismatched／unverifiable／unverifiable，不能借 Runner 声明升级。扩展 `f660-browser-observation-expanded` **71 passed／94.36秒**；其中工件缺失／归属、bool index、观察授权、页面、原执行引用及位置漂移均明确拒绝。
+
+增加真实 PG ToolJob／非空工件窗口：只创建 UUID 专用两表，将同一测试原派发 Job 原样保存后通过原 ToolRuntime／MCP 写 native Job；新 PostgresToolJobStore／ToolJobService 与 JSON 服务重建后只读独立求值，原记录与请求数保持。`f660-browser-pg-target` **1 passed／8.36秒**。这证明真实PG Job／工件和原PG／Redis allocation，冻结CaseActionBinding上下文仍为既有构造fixture，不等于真实评审／claimed RunItem或正式图已经执行UI；没有借替身替换 native Chromium。
+
+共享查询／原API消费者先跑 `f660-native-api-protocols` 四协议HTTP200的显式4节点，**4 passed／209.64秒**，0skip/deselect。随后源码审阅发现 BrowserEnvironmentObservation 的 producer 默认值会给缺 acquisition 的原件补 native_sdk：`f660-native-acquisition-red` **1 failed／9.82秒**，真实执行后只删除 acquisition，查询仍给出观察。读者现要求原件显式含 implementation_version／scope／acquisition 与真正 false 的 execution_authority；不改原 DTO 默认值、不让历史缺材料凭默认值获得来源。该变更后最终影响面和四协议另跑，不将前一组绿色冒称最终源码全验收。
+
+Registry／前端 browser_observations 类型、活契约与质量门同步；没有新依赖、服务启停、外网目标或真实供应商调用，原v3／私有证据仍保留。截图／HTML在本读者只核原工件索引及模型投影关联，实际断言来自typed页面值／原Job SHA；未声称重验全部媒体bytes。待最终验证与读回后提交，再推进完整选定矩阵覆盖／差异／领域终态及report/query/正式消费，不把本读者作为全系统完成。
+
+
+最终源码实际验证：
+
+```powershell
+# Agent_Server；已有本机服务与自有headless Chromium，无新外部目标／供应商。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:PYTEST_ADDOPTS='--maxfail=1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f660-final-regression `
+  tests/test_compatibility_browser_observations.py tests/test_compatibility_browser_environment.py `
+  tests/test_native_browser_task.py tests/test_compatibility_browser_execution.py `
+  tests/test_compatibility_api_observations.py tests/test_compatibility_api_execution.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_case_assessment.py `
+  tests/test_compatibility_frozen_plan.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_api_task_executor_recovery.py tests/test_api_worker_result_reader.py `
+  tests/test_browser_environment_observation.py tests/test_browser_environment_live.py `
+  tests/test_python_playwright_lifecycle.py tests/test_live_browser_lifecycle.py tests/test_live_browser_leases.py `
+  tests/test_browser_closed_scope_projection.py tests/test_driver_scope_error_observation.py `
+  tests/test_playwright_driver_scope.py tests/test_browser_query_history.py tests/test_browser_command_target_policy.py `
+  tests/test_browser_close_commands.py tests/test_browser_process_scope_lifecycle.py `
+  tests/test_framework_message_result_reconstruction.py tests/test_framework_approval_result_reconstruction.py `
+  tests/test_tool_registry_lazy_catalog.py
+# 565 passed／375.46秒，0failure/error/skip/deselect；1条既有Starlette warning。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f660-final-native-protocols `
+  'tests/test_compatibility_api_controlled_case.py::test_native_fixed_api_query_consumes_real_pg_evidence_and_frozen_assertions[http200-openai_chat_completions]' `
+  'tests/test_compatibility_api_controlled_case.py::test_native_fixed_api_query_consumes_real_pg_evidence_and_frozen_assertions[http200-openai_responses]' `
+  'tests/test_compatibility_api_controlled_case.py::test_native_fixed_api_query_consumes_real_pg_evidence_and_frozen_assertions[http200-anthropic_messages]' `
+  'tests/test_compatibility_api_controlled_case.py::test_native_fixed_api_query_consumes_real_pg_evidence_and_frozen_assertions[http200-google_gemini_generate_content]'
+# 4 passed／255.37秒，0failure/error/skip/deselect；1条既有Starlette warning。
+# 本次正式图仅显式选4个HTTP200窗口，503／伪造声明在本次真实ASGI/API专项覆盖；不声称当前原生12窗口全跑。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f660-readback.py
+# exit0；9份JUnit、4份真实浏览器原件（含真实PG Job1）、4原生图原件、7生产源码SHA／mtime。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/compatibility src/schemas/browser_task_observation.py src/registry/tools.py tests/test_compatibility_browser_observations.py tests/test_compatibility_browser_environment.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# 均通过；ruff/mypy未安装，未运行。
+# agent_web，完整输出f660-frontend-typecheck.log：
+npm.cmd run typecheck
+# vue-tsc通过；未跑前端全套／build。
+git diff --check
+# 通过。
+```
+
+最终565包含新33个真实链／静态Registry窗口与16个纯匹配测试及原516影响面，0skip；PG窗口最后再补同一allocation.scope.closed／active_processes0和原cleanup.completed断言／证据后在该组通过，未用早期单项代表新断言。四份 `independent-browser-evidence.json`／`pg-browser-observations.json` 读回确认同一 native Job、3条独立断言、matched环境与原资源闭合；伪造9000通过的原件和实际1失败的独立结果同时保存。原JSON状态、派发／native Job、工件与目标请求数在重复读取／服务重建后保持；不同返回值副本的修改不污染下次结果。
+
+四协议仍是官方SDK／LangGraph＋合成供应商、实际PG／MySQL／Redis／受限RustFS及原loopback API，累计24native messages／48模型对象在撤权前逐长度／SHA核验，重复ACK及四份清理回执保持。本次证明共享原API读者与新增空browser_observations的正式查询兼容，**不是浏览器UI已进入正式AgentCase图**；真实PG UI专项也只是同进程／ASGI冻结上下文fixture，未替代独立进程、实际供应商或已评审／claimed UI运行验收。
+
+后续仍须原目标策略对固定任务嵌套导航目标的消费核实、完整选定矩阵覆盖与差异／领域裁决、report/query/公共Verification/正式Assessment一致投影、正式UI图、独立Runner／未知效果／Worker故障与新回归身份。品牌／设备真实性、其它SDK engine／跨主机、历史自然短租约首因、供应商品质和所有其它E3/E4／完整v4继续保留；不把环境行matched当整体通过。生产路由／依赖／已有服务未改，无新付费调用；v3／私有证据不暂存。
+
+映射：v4 E／§12.2→§660→原绑定browser读者、API/browser共用native身份与原输出checkpoint、唯一工件投影、typed observation及环境要求比较、Registry／前端／两专项／活契约质量门／本记录→真实20红→44绿；driver语义1红/15绿→扩展71绿；真实PG1绿；四协议中间4绿；真实缺acquisition1红→最终565影响面＋四协议4绿／独立原件读回／编译依赖类型diff→原浏览器断言与显式环境匹配已验；矩阵及整体系统未完成→本节相关文件提交 `【feat】独立核验浏览器断言与环境要求`，实际ID见Git／后续交付，不push/PR。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部等待另计，继续后续正向出口。

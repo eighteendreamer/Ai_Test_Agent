@@ -239,10 +239,24 @@ export interface CompatibilityTestRunnerOutput {
   };
   runner_summary?: CompatibilityRunnerTaskSummary | null;
   api_observations?: CompatibilityApiObservation[];
+  browser_observations?: CompatibilityBrowserObservation[];
   risks?: CompatibilityRiskItem[];
   report_markdown?: string;
   next_steps?: string[];
   missing_components?: string[];
+}
+
+export interface CompatibilityBrowserObservation extends Omit<CompatibilityApiObservation, "scope" | "environment_verified"> {
+  scope: "compatibility_native_browser_assertions_only";
+  environment_verified: boolean;
+  environment_status: "matched" | "mismatched" | "unverifiable";
+  environment_checks: {
+    name: string;
+    expected: unknown;
+    actual: unknown;
+    status: "passed" | "failed" | "not_run";
+  }[];
+  browser_environment?: Record<string, unknown>;
 }
 
 export interface CompatibilityRunnerRecord {

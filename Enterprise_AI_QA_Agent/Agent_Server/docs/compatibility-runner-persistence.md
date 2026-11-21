@@ -207,3 +207,13 @@ unknown/conflict、旧服务查询 404/409 保留 review；网络／503／非法
 每个选定 case×environment 生成原 `browser-control(action=execute_task)`，携带冻结 task、browser／viewport 启动参数和原环境／case 引用。无效浏览器或 viewport 在入队前明确拒绝。执行复用原 `_run_browser_automation` 的启动、动作、截图／HTML／transcript 和 finally 关闭链；按真实 ToolJob ID 隔离会话。fill 保留空格，wait=0／scroll=0 不被默认值替换。断言读取原 CLI eval 的 typed result，复用 VerificationService 比较规则；同一会话读取原生环境和 page_url，保存 definition／observations／checks／计数及原 allocation 引用。返回 completed 只表明执行链已收尾，task_result.status 是本页断言结果，均不等于矩阵终态。
 
 原模式桥从服务器冻结的 case_action_origin／CaseActionBinding 继承 Session 和 project／run／item／attempt／plan 身份，领域执行 Turn 继续使用原 dispatch_id；根关联身份不等于原生图循环所有权，不能让子 Job 混入父图直接工具的精确消息清单。完整父 Turn／绑定仍保存在原派发来源；子调用不获得父 CaseActionBinding、case_execution_managed 或额外执行证明。新子 Job 记录 `compatibility_mode_scope=original-case-root-v1`，读者按该格式核原 Session、dispatch Turn 和正式身份；无标记历史 Job 保留旧 Session／Turn 规则，不改写历史。旧无来源任务不从 Runner 报告补造正式身份。原 API 读者共享相同身份投影，根身份漂移亦拒绝。Registry JSON Schema 根 `$defs`、前端类型与静态输入同步；匹配读者部署之前不开放新格式。尚未实现浏览器原件独立求值、完整环境匹配及矩阵裁决，report／query／正式领域要求继续未裁决。
+
+## 原生浏览器断言与环境要求读取
+
+§660 在原 `get_dispatch_result` 增加 `browser_observations`：只从已明确绑定的模式工件定位唯一冻结 browser-control 调用，再读取引用的 native ToolJob。API／browser 共享原 Session、dispatch Turn、根身份、调用、输入、执行引用／位置与 returned-output checkpoint 的核验；browser 的工件索引须数量／身份一致，含下载链接的模型输出用原唯一 `project_record_output` 重建比较，不将 raw payload 与模型投影混比。
+
+定义须与冻结 browser_task 完整相等；逐条 typed observation 要求位置、同一 session、page_url、allocation 对应原生 SDK 环境。无绑定／Job／原生环境或 allocation 明确 not_run；来源、定义、页面关联或原输出漂移拒绝整次读取，不返回正文。原 status／checks／计数与 Runner passed 声明不参与求值，复用原比较器从实际值重新计算所有断言；重复读取及服务重建不执行页面，不改原件。
+
+原环境材料须显式含 implementation_version／scope／acquisition 和真正 JSON false 的 execution_authority；DTO 的生产端默认值不能用来为缺字段的历史材料补造 native 来源。截图／HTML 在此只核原工件索引与模型投影关联，不以其文件内容代替 typed 页面断言，也不声称已重验全部媒体 bytes。
+
+行 scope=`compatibility_native_browser_assertions_only`、execution_authority=false。`environment_status` 为 matched／mismatched／unverifiable，`environment_verified` 只在显式要求全部匹配时为 true；逐字段检查原 provider、SDK engine、精确版本、主机 OS／release、viewport 与声明的 driver。运行端口是本机 Playwright，不能用 Runner 自报 OS 替换主机事实。原生材料没有设备真实性证明；品牌不能只由 channel 参数证明，具体版本也不能证明 latest／stable／current，未定义的组合 driver 标签保留 unverifiable，不武断推成 mismatch。仅比较 EnvironmentSpec 显式字段，不把任意 metadata 解释为可执行要求。此处的 passed 仍只属于页面断言和已列出的环境要求；完整选定矩阵覆盖、差异与领域终态尚需聚合，report／正式检查继续 not_assessed。

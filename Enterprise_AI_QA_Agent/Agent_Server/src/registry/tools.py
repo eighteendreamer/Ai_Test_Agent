@@ -116,6 +116,7 @@ COMPATIBILITY_RUNNER_OUTPUT_SCHEMA = {
     "dispatch_id": "string",
     "runner_results": "array",
     "api_observations": "array",
+    "browser_observations": "array",
 }
 
 

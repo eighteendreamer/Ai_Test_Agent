@@ -1414,3 +1414,9 @@ retention读取新清单返回report v2，列出所有ready／invoking／unknown
 §659 `test_compatibility_browser_execution.py`／`test_native_browser_task.py` 固定 UI 输入须拒绝运行态字段，文字标准与全部原生断言按 API→browser 完整映射，旧 JSON 与混合调用保持。真实评审版本／claimed RunItem 的 URL、动作、断言和启动环境漂移须入队前拒绝，原版本及 running 条目不改；Registry `$defs` 引用可解析，无效 browser／viewport 不入队。真实 Chromium／PG／Redis＋loopback 页面须验证按钮成功及失败、fill 空格、wait／scroll 零值与 false／zero／null typed 值、同一页面／原会话／allocation／native 环境、并发隔离、原 Windows scope 关闭和 cleanup 回执、唯一原 Job 投影重建。原 ASGI 模式桥同一 event loop 执行，子 Job 和 lease 必须继承原正式身份，旧无 origin 或 Runner 自报字段不得补造身份／父动作权限；原绑定工件可查且重复执行409不增加请求。API 独立求值与原模式恢复／权限、浏览器生命周期及原生图消费者须回归；本门不等于浏览器独立矩阵裁决。
 
 该步身份修复还须回放 §657 实际保存的旧 API Job／模式桥结果样本：已有正式 origin 但子 Job 的 Session 为空、Turn=dispatch_id；无 `compatibility_mode_scope` 的历史结果继续按旧规则通过，新 `original-case-root-v1` Job 精确核对原 Session、dispatch Turn 和 project／run／item／attempt。不得改写旧记录或因缺新标记而推定旧 Job 执行于新身份；新 Job 根身份漂移必须拒绝。原正式图必须继续精确包含两次直接工具调用和六条完整 native messages，领域子 Job 不得被当作第三次图内调用，不改原材料校验器来放宽清单。
+
+§660 `test_compatibility_browser_observations.py` 真实 Chromium＋原 leased MCP／ToolRuntime／ASGI、原绑定工件和 native Job 必须独立重算三条断言，按钮故障后伪造 status／checks／计数仍失败；原 viewport／session／allocation 与逐项环境要求保持。缺绑定／Job／native 环境／allocation 为明确 not_run；根身份／Session／Turn／call／input／output／工件索引／执行引用与位置、定义／observation 数量、bool index、page／session／allocation 或观察授权漂移须拒绝正文。原 service JSON 重建、返回值修改和重复查询不得更改队列／Job／原件或新增请求。真实 PG Job 与非空工件需经新 store/service 只读重建，不能仅保留内存返回值；scope 与 cleanup 原件应读回。
+
+`test_compatibility_browser_environment.py` 为纯要求比较的替身事实矩阵，须区别已匹配、确定不匹配与证据不足；真实链另验 Runner 自报 OS 与 native OS 冲突、latest 和设备要求不能冒充已核验。品牌 channel、缺版本／viewport、未定义组合 driver 不能误判通过或确定失败；此门不验品牌签名／设备真实性或完整矩阵。共享 API 读者、§657 实际旧样本、原模式权限／恢复、浏览器生命周期、正式四协议查询与前端类型需回归，结果逐组记录，不把之前的12窗口或单进程 PG 冒充当前完整正式UI／独立Worker验收。
+
+原生环境 format／scope／acquisition 标记缺失亦须拒绝，不能借 DTO 默认值构造来源；至少用真实 native 调用后删除 acquisition 的失败样本先复现。原 Job 结果 SHA 和工件索引核验不等于媒体 bytes 全量完整性验收，应分别陈述证据范围。
