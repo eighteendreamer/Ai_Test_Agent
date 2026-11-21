@@ -27366,3 +27366,39 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f680-final-c
 ```
 
 映射：v4 C／§6.3、§13.3→§680及§677原失败→原Tool活动写者/原日志formatter、单个专项测试/ignore放行→3红、UTC表示夹具1红、3目标绿、183完整绿和原件核对→首个拒绝点的可诊断性已验，§677自然活动首因及独立兼容Runner/Worker、Session消费、真实设备/跨主机和完整E/F出口继续保留→仅本节5文件提交`【fix】保留工具活动拒绝的原时间边界`，实际ID见Git/交付，无push/PR。整体goal保持active，当前仍粗估**4–8周有效开发与验收**，外部等待另计。
+
+
+## 681. v4 E／§12.2、§13.3：独立 Runner CLI 正式矩阵与共享时钟失租诊断（2026-11-21，部分验收，环境出口开放）
+
+§680实际提交`17831a32a`。续接§677正式2×2浏览器矩阵；新的`test_compatibility_runner_controlled_case.py`只将原测试投递端替换为已发布`src.application.compatibility.runner_client`冷启动独立进程，真实loopback HTTP使用原router、原compatibility端口与服务；正式准入、两次原生审批、原Worker/图、原模式执行与唯一正式裁决全部沿用原共享Harness。依据：原CLI/journal及`test_compatibility_query_controlled_case.deliver_original_tasks`→此前ASGI夹具未证明交付CLI/SQLite→复用真实CLI，观察report前已有`report_ready`且持久payload严格等于HTTP原body、原只读execution查询不改队列，再以同一journal冷启动第二CLI验证no tasks、原Job/队列不增不变。参考`tests/document_plugin_browser.py`同loop的预绑定uvicorn与本地Agent轨迹/评测课程；不新造Runner或调度。父进程仍承载Worker/图和服务端原生浏览器，不能宣称独立Worker、独立native浏览器Runner、完整main或跨主机验收。
+
+TDD `f681-runner-cli-red` **1 failed／104.85秒**：原正式矩阵完成，但没有Runner SQLite原件；这是缺少CLI验收链路，不是生产CLI缺陷。接入原CLI后的`f681-runner-cli-first` **1 failed／43.55秒**，第二个Chromium Job为`waiting_resource/browser_lease_lost`；原CLI两次冷启动、SQLite报告/ACK和无任务复领均已工作，原证据读者仍拒绝将资源等待算作完成。仅一次不改参数的`f681-lease-diagnostic` **1 failed／44.22秒**，换到首个Firefox自然失租。私有plugin只包装原acquire/renew/bind/SDK并只读采集TIME/PTTL，不改返回、租约2秒、driver15秒、预算8次/500,000或断言。
+
+本次失租首因证据：235条原阶段观察、166次采样、sampler_error=None；最近成功续租到失败仅宿主0.4624882秒。相邻原采样中，宿主0.1986083秒，Redis时间从`1795267949.520729`到`1795267951.405448`，前进1.884719秒；TTL从1703ms变为-2，额外跳跃1.6861107秒。由此可以证明**该样本的Redis租约在时钟跳跃后提前消失**；不能归咎于一次0.00145秒续租请求耗时，也不能将它自动套用于§669 Worker时间逆序、§677 Tool活动或历史全部失租。独立30秒、570组宿主/Redis/PG只读配对另见宿主0.0522443秒而两服务约1.753秒，确认共享基础设施时间异常；未确定哪个组件改时钟。精确Redis8.8.0官方`expire.c`固定源码已留存私有SHA与原文，过期/PEXPIRE/TTL使用绝对Unix毫秒；不是按最新版行为推断。Linux clocksource官方原文未成功获取，不宣称已读。
+
+全部共享环境写操作均在用户逐项明确授权后进行，并保留命令原输出：
+
+- 临时时钟源`tsc → hyperv_clocksource_tsc_page`，WSL和服务容器均读回生效。30秒569组配对仍见宿主0.0527475秒而Redis/PG约1.7909秒，未解决异常。只在该变更后对原失败身份做一次同参数对照`f681-hyperv-original-case`，**1 passed／130.83秒**；四原Job、12/12断言、24唯一工件、完整6条原生消息/配对、三次合成供应商调用/30tokens和正式passed一致，完整第三次请求归档1,015,891字节，v3预留228,740，未修改预算。95次原续租均成功；最大采样间隔2.005秒、可用内存最低0.8526GiB，不据此反向推定低内存首因或时钟已修复。随后已还原并双读确认`tsc`。
+- 还原后guest同点采样显示：宿主/raw约0.054秒，guest monotonic约0.050秒，guest realtime跳1.228秒。Ubuntu `systemd-timesyncd`处于active，但进程存在和NTP响应不是其触发该跳跃的证据。经授权临停，598次采样仍见realtime0.863743秒／raw0.054085秒；已恢复原active/running，未改持久配置。
+- 本机BusyBox帮助明确`adjtimex`无选项为读，记录的tick先见9275、后10048微秒，频率偏移也在变化；只停止服务不还原既有内核调节，不能从上一项排除所有校时影响。经再次授权作一次完整临时速率对照，私有控制器记录原`tick=10048/freq=-1241442`，停服务后设置10000/0，guest597次与PG/Redis570组采样仍分别捕获realtime0.871858秒／raw0.050214秒，以及宿主0.052009秒／两服务约0.787秒。控制器因真实异常**未启动8窗口**，在约62.94秒内通过finally还原捕获的tick/freq、读回一致，并恢复原active/running。未重启Docker/WSL、关闭应用、调整项目TTL/deadline或新增校时配置。三条对照均未解决问题，停止继续微调共享内核，不以循环复验求绿；下一环境路线需要稳定且独立的计时基础设施或宿主/WSL时间调整来源的运维排查。
+
+Runner/journal七个完整消费方文件`f681-runner-journal-regression` **329 passed／28.72秒、0failure/error/skip/deselect**，一个既有Starlette弃用warning。这些原测试各自的单元替身、真实SQLite与强杀范围不变，不能代替完整8窗口或真实Worker/browser故障恢复。`f681_readback.py`独立读取五份JUnit、真实CLI两个PID/HTTP/报告/空journal、四Job/工件/清理、95次续租和临时控制器原还原输出；`f677_readback.py f681-hyperv-original-case`复核完整模型归档SHA/账本/原生消息/裁决。编译、pip check与diff检查通过；ruff/mypy仍未安装，无前端改动不跑前端全套。
+
+```powershell
+# Agent_Server；既有隔离PG/Redis、受限RustFS、固定双引擎、自有loopback与合成模型HTTP。
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+$env:PYTHONPATH=(Get-Location).Path + ';' + (Join-Path (Get-Location) '.codex-logs')
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f681-hyperv-original-case `
+  'tests/test_compatibility_runner_controlled_case.py::test_formal_matrix_uses_original_runner_cli_and_durable_journal[False-openai_chat_completions]' `
+  -p f681_hyperv_lease_diagnostics
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f681-runner-journal-regression `
+  tests/test_compatibility_runner_service.py tests/test_compatibility_runner_persistence.py `
+  tests/test_compatibility_runner_reconciliation.py tests/test_compatibility_runner_late_reports.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_compatibility_dispatch_identity.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f681_readback.py
+# 上述私有时钟操作脚本不属日常测试命令，重做共享环境变更须遵守对应授权边界。
+```
+
+映射：v4 E／§12.2、§13.3→§681及§677/680→新增CLI矩阵测试与单文件ignore放行→缺CLI链路1红、真实失租两红、改clocksource后原身份一次绿、329完整绿、三条仍失败的环境对照全部保留→**只验证正常Chat Completions的CLI正式闭环**；其余7个参数身份未运行（不是skip/deselect），独立Worker/main、Runner强杀后真实native副作用对账、Session/设备/跨主机及完整E/F仍待验。新增测试含完整8身份契约，但不将测试存在等同矩阵验收完成。此可提交子步仅3文件提交`【test】接入正式矩阵的独立Runner验收`，实际ID见Git/交付；原v3草稿和私有原件不暂存，无push/PR。P0/H07及历史自然活动/启动问题继续开放，完整goal保持active；粗估仍**4–8周有效开发与验收，环境等待另计**。
