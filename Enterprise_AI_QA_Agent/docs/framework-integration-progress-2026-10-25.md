@@ -26589,3 +26589,32 @@ git diff --check
 后续仍须原目标策略对固定任务嵌套导航目标的消费核实、完整选定矩阵覆盖与差异／领域裁决、report/query/公共Verification/正式Assessment一致投影、正式UI图、独立Runner／未知效果／Worker故障与新回归身份。品牌／设备真实性、其它SDK engine／跨主机、历史自然短租约首因、供应商品质和所有其它E3/E4／完整v4继续保留；不把环境行matched当整体通过。生产路由／依赖／已有服务未改，无新付费调用；v3／私有证据不暂存。
 
 映射：v4 E／§12.2→§660→原绑定browser读者、API/browser共用native身份与原输出checkpoint、唯一工件投影、typed observation及环境要求比较、Registry／前端／两专项／活契约质量门／本记录→真实20红→44绿；driver语义1红/15绿→扩展71绿；真实PG1绿；四协议中间4绿；真实缺acquisition1红→最终565影响面＋四协议4绿／独立原件读回／编译依赖类型diff→原浏览器断言与显式环境匹配已验；矩阵及整体系统未完成→本节相关文件提交 `【feat】独立核验浏览器断言与环境要求`，实际ID见Git／后续交付，不push/PR。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部等待另计，继续后续正向出口。
+
+
+## 661. v4 E／§12.2：固定任务嵌套目标沿原安全策略受理（2026-11-21）
+
+§660 尚未提交。先查原 `ExecutionSafetyPolicy._blocked_target`、`browser_command_navigation_target`、原 API／兼容 Runner 入口及 `test_browser_command_target_policy.py`。发现原策略只扫描顶层 target/url/endpoint 和 command 导航位置；固定 browser 的 `task.target_url`、API 的 `task.full_url`、兼容 plan 中选中 case 的原生目标均未进入目标候选，导致固定新入口可以绕过私有／metadata 目标拒绝。普通断言 expected／javascript、产品 entrypoint（当选中 case 是 typed native）不能被误当成执行目标。采用单一 `declared_execution_targets(tool_key, arguments)`：只提取原执行链实际使用的位置；宿主与网段判定、trusted_resource_scope、metadata 阻断和现有命令语义继续复用原策略。
+
+TDD：`f661-fixed-target-red` **13 failed／11.84秒、4 passed**，真实取自 §660 PG native Job 的固定 browser-control 输入；没有发网络请求。失败覆盖 browser/API/compatibility 嵌套目标、选中 case、blocked metadata 目标。修复后 `f661-fixed-target-target3` **40 passed／7.27秒、1 deselected、1既有Starlette warning**（含原目标策略回归；未运行原 live test 的重复项）。真实 `f661-target-live` **2 passed／12.73秒**：原 ASGI／Chromium 桥和既有安全门，未授权 loopback 零请求、服务器授权 scope 正常到达页面。
+
+该提取器不执行计划、不选择未选 case，不扫描 assertion 数据或脚本文本；typed browser/API 的 target 只在其自身 mode call 中核对，legacy compatibility 仍检查实际 product.entrypoint。没有改生产开关、审批、恢复或调度，没有新增外部目标。剩余需把安全策略专项加入最终 §660/§661 回归并检查正式矩阵入口的可信 resource_scope 由服务器上下文冻结，而不是客户端 payload；随后提交本子步。
+
+最终验证：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f661-policy-regression `
+  tests/test_fixed_task_target_policy.py tests/test_browser_command_target_policy.py `
+  tests/test_tool_executor_safety_gate.py tests/test_compatibility_mode_execution_authority.py `
+  tests/test_compatibility_mode_execution_recovery.py tests/test_compatibility_browser_execution.py -k "not actual_graph_admission"
+# 172 passed／13.32秒，6 skipped（原评审版本／claimed RunItem fixture 未获本命令环境门），1 deselected，1条既有Starlette warning；skip不转绿。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f661-target-live `
+  tests/test_native_browser_task.py::test_original_mode_bridge_inherits_formal_identity_for_native_page `
+  tests/test_browser_command_target_policy.py::test_actual_graph_admission_blocks_command_before_http_and_trusted_command_reaches_browser
+# 2 passed／12.73秒，0skip；未授权 loopback 零请求，服务器授权范围页面请求成功。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/security/tool_targets.py src/application/security/execution_safety_policy.py tests/test_fixed_task_target_policy.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# 均通过；ruff/mypy未安装，未运行。
+```
+
+映射：v4 E／§12.2→§661→原目标策略／命令解析、嵌套browser/API/native兼容目标提取、原安全门／质量门／本记录→13红→40绿、真实安全门2绿、策略相关回归172绿6skip→固定目标不再绕过原私网／metadata阻断且授权loopback保持可用；完整矩阵、正式UI图和全v4仍未完成→本节相关文件提交 `【fix】沿原安全策略核对固定任务目标`，实际ID见Git／交付，不push/PR。goal保持active；整体仍粗估 **4–8周有效开发与验收**，外部等待另计。

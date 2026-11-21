@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from src.application.security.command_profiles import get_profile_registry
 from src.application.security.risk_policy import SecurityRiskPolicy
 from src.application.security.worker_assignment import matches_security_worker_assignment
-from src.application.runtime.browser_commands import browser_command_navigation_target
+from src.application.security.tool_targets import declared_execution_targets
 from src.schemas.agent import ToolDescriptor
 from src.schemas.intent import ToolSafetyDecision
 
@@ -155,12 +155,8 @@ class ExecutionSafetyPolicy:
         tool_key: str = "",
     ) -> tuple[str, str]:
         trusted_hosts = self._trusted_target_hosts(context)
-        task = arguments.get("task")
         candidates = list(arguments.items())
-        if tool_key == "browser-control":
-            candidates.append(("target_url", browser_command_navigation_target(arguments)))
-        if isinstance(task, dict):
-            candidates.append(("target", task.get("target")))
+        candidates.extend(("target", value) for value in declared_execution_targets(tool_key, arguments))
         for key, raw_value in candidates:
             if key not in self.TARGET_KEYS or not isinstance(raw_value, str):
                 continue

@@ -1420,3 +1420,5 @@ retention读取新清单返回report v2，列出所有ready／invoking／unknown
 `test_compatibility_browser_environment.py` 为纯要求比较的替身事实矩阵，须区别已匹配、确定不匹配与证据不足；真实链另验 Runner 自报 OS 与 native OS 冲突、latest 和设备要求不能冒充已核验。品牌 channel、缺版本／viewport、未定义组合 driver 不能误判通过或确定失败；此门不验品牌签名／设备真实性或完整矩阵。共享 API 读者、§657 实际旧样本、原模式权限／恢复、浏览器生命周期、正式四协议查询与前端类型需回归，结果逐组记录，不把之前的12窗口或单进程 PG 冒充当前完整正式UI／独立Worker验收。
 
 原生环境 format／scope／acquisition 标记缺失亦须拒绝，不能借 DTO 默认值构造来源；至少用真实 native 调用后删除 acquisition 的失败样本先复现。原 Job 结果 SHA 和工件索引核验不等于媒体 bytes 全量完整性验收，应分别陈述证据范围。
+
+§661 固定 browser `task.target_url`、API `task.full_url` 及兼容计划选中 case 的 native target 必须进入既有 `ExecutionSafetyPolicy` 候选；选中 typed case 后不能再扫描 legacy product.entrypoint，未选 case、assertion expected／javascript、notes 不是请求目标。loopback／私网和 metadata 地址继续按原 trusted_resource_scope／host 规则阻断，服务器授权范围内的自有页面保持可达；API／browser／legacy compatibility 三个入口及原 command 解析需回归。真实安全门测试至少核未授权零请求和授权页面请求，skip／环境不足单独记录。
