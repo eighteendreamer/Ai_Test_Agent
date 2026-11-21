@@ -26375,3 +26375,36 @@ npm.cmd run typecheck
 剩余：固定API的真实PG原Job／正式图消费、完整选定矩阵覆盖与环境来源／差异裁决、正式领域终态、独立Runner及异步等待／Worker强杀、真实供应商／E3/E4；自然短租约首因仍未确定。API服务侧HTTP事实不证明Runner的browser／OS／device；新观察不得被摘要或下游误当matrix passed。没有新调度／重试／恢复许可、付费调用、服务启停或生产开关；v3草稿／私有证据保持，未升级依赖。
 
 映射：v4 E／§1.3／§12.2→§656→原聚合器独立API求值／明确finish绑定与native Job读者／共享工件校验／19专项、两fixture可选plan参数及Registry／前端类型／活文档质量门→红17→目标138→扩展530全绿、当前四协议messages／ACK／原件撤权与编译依赖类型diff→原Job支持的API断言观察已验；环境矩阵及全v4出口未完成→本节相关文件提交 `【feat】独立核验兼容任务API断言`，ID见Git／交付，不push/PR。goal保持active；整体仍估 **4–8周有效开发与验收**，外部授权／环境等待另计。
+
+## 657. v4 E／§12.1–§12.2：固定 API 经真实 PG Job 进入四协议正式图（2026-11-21）
+
+§656实际提交 `fb1470ba3`。当前Git仍只有原v3草稿／私有证据。本步补上一节明确保留的真实PG／正式图消费出口：读原query受控图、兼容模式桥、PostgresToolJobStore、AgentCaseAssessment及字符串路径契约；已有生产接线可直接组成该链，不为缺少集成证据伪造产品红灯或再造调度／恢复。生产src没有改动。
+
+参考→采用：原`test_compatibility_query_controlled_case.py`的新审批代次／三投递／完整messages核验→提取唯一run_native_query和register/poll/report测试helper，原16窗口及新增`test_compatibility_api_controlled_case.py`共用。原模式桥与compatibility_ports装配同一生产ToolRuntime／Registry／真实PG ToolJobService；所选launch×chrome使用冻结api_task，批准入队后由原桥执行实际loopback，再沿原第二批审批查询。第三次官方SDK请求实际读取api_observations及原平台call_id，回执引用独立求值HTTP actual与固定api_task expected作确定性比较。不是在图外替模型调用查询，也不是以InMemoryJob替代PG。
+
+首Chat `f657-native-api-first` **1 failed／42.05秒**：已取得API查询结果，但新fixture回执将数组索引写成JSON数字0，原CaseToolEvidenceReference／CaseExecutionCheck明确要求字符串"0"，Assessment正确拒绝四处string_type。按原schema和同类effect_evidence测试修正路径tokens，不改产品解析器／不放宽断言。修正 `f657-native-api-chat` **1 passed／50.29秒**。随后补齐入队后零目标请求、Verification精确计数与API Job／execution／artifact引用断言；最终完整批次使用当前helper源码，不能沿用前一单窗证明新增断言。
+
+四协议×200／503／真实503后伪造检查，共12新窗口。原桥在同一PG保存native Job，可经新PostgresToolJobStore／ToolJobService重读相等；API Job与原派发Job身份不同，引用工件和execution精确关联。200独立API两检查2通过／0失败，正式固定HTTP比较passed；两条服务端矩阵要求仍not_run，因此Verification精确partial／3断言／1通过／0失败、正式blocked。503及伪造检查两独立API断言0／2，正式HTTP比较failed，Verification failed／3断言／0通过／1失败、正式failed。原Runner自称passed和原native结果伪造的completed／check_results仍完整保留，不升格为环境矩阵passed。
+
+```powershell
+# Agent_Server；既有获准四存储和自有loopback；run_f574保留实际argv／双流／JUnit。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f657-native-api-regression `
+  tests/test_compatibility_api_controlled_case.py tests/test_compatibility_query_controlled_case.py `
+  tests/test_compatibility_api_execution.py tests/test_compatibility_api_observations.py `
+  tests/test_compatibility_dispatch_result.py tests/test_compatibility_case_assessment.py `
+  tests/test_case_execution_adapter.py tests/test_case_execution_verification.py tests/test_tool_registry_lazy_catalog.py
+# 171 passed／1248.84秒，0failure/error/skip/deselect；1条既有Starlette warning。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_compatibility_query_controlled_case.py tests/test_compatibility_api_controlled_case.py
+git diff --check
+# 语法与diff通过。实际find_spec核ruff/mypy均未安装，未运行。
+# 没有改生产src／依赖／前端，未重跑前端全套、构建或pip安装。
+```
+
+独立`.codex-logs/f657-readback.json`及补早期清理的`f657-final-readback.json`核首fixture失败／单窗绿／完整171绿，12唯一API组合＋16原pending／reported／query_denied／drift组合全部实际通过；28份原件各六native messages／三completed模型调用／30实际fixture token／12模型对象（共336），对象在fixture撤权前逐URI长度和SHA核验。原初始wait／generation repark／最终settlement三投递各ACK两次后，原三Task、正式Run、全部PG Job（含新增API Job）、根ledger与Runner JSON bytes保持；12新窗口审批前及入队后零目标请求，执行后到所有ACK后恰一真实请求。新Job的returned-output hash、bound工件原内容与bridge response独立再核一致；两个测试源码mtime均先于完整命令，记录SHA，git diff核生产src无改动。
+
+28份完整批次和2份早期窗口（含失败）scoped cleanup均核已删桶／撤IAM及policy／派生session失权，凭据未落盘、multipart兜底0。未删除历史失败、未把数字路径fixture失败称产品失败；原v3草稿和私有证据保留。没有新增付费调用、依赖升级、生产开关或既有服务启停。
+
+证据范围为同进程官方LangGraph／官方四SDK＋合成供应商、真实PG／MySQL／Redis／受限RustFS、原ASGI模式桥与真实loopback API。固定API在正式图中的读取／确定性比较及原审批代次已验；不是独立Runner／跨主机、客户端journal、异步等待强杀、浏览器／设备／OS环境证明或完整矩阵差异裁决。后续优先接实际环境来源和矩阵领域终态，不以新增更多未裁决保护代替正向出口；全v4其余阶段、自然短租约首因、供应商质量与E3/E4仍未完成。
+
+映射：v4 E／§12.1–§12.2→§657→新增12四协议真实PG API窗口／原唯一query审批结算helper与16旧窗／活文档质量门→fixture路径失败1→修正单窗1绿→当前源码171全绿、336原件／30清理与原Job hash／messages／ACK／编译diff→固定API正式消费已验；环境矩阵及全v4仍待→本节相关文件提交 `【test】验证兼容API的正式图消费`，ID见Git／交付，不push/PR。goal继续active；整体仍估 **4–8周有效开发与验收**，外部等待另计。

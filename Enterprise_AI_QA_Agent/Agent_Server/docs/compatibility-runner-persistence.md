@@ -187,3 +187,5 @@ unknown/conflict、旧服务查询 404/409 保留 review；网络／503／非法
 每个固定 API cell 按原 call_index 找到唯一 execute_task，并读取该工件引用的 native ToolJob。核对原 Session／Turn／call／tool、完整输入、执行引用／位置、持久输出与 returned-output checkpoint；工件同名 JSON 或 Runner 的 passed／计数均不能替代。用冻结 ApiTaskDefinition 核对返回任务，要求原请求 network 来源和响应状态一致，再调用原聚合器复用 API executor 断言引擎独立求值，忽略原结果中的 status／check_results 自称。缺原工件绑定、Job、响应或网络来源返回明确 not_run／零计数；身份、定义、来源或内容漂移显式失败。
 
 每行 scope 为 `compatibility_api_request_assertions_only`，带 task／case／environment 及可用的 execution／artifact／Job ID、实际断言结果和计数；`execution_authority=false`、`environment_verified=false`。passed／failed 仅表示这些 API 请求断言，顶层仍 `adjudication_status=not_assessed`；报告／公共 Verification／正式矩阵检查保持未裁决。现有摘要不能用子级 passed 替代矩阵终态。没有新增自动等待、重试、领取或运行许可；真实环境来源及完整差异裁决仍需接入。
+
+`test_compatibility_api_controlled_case.py` 已将固定 API 接到原四协议正式图：原模式桥使用真实 PG ToolJob，第三次实际官方 SDK 请求消费原查询输出，并引用其独立求值的 HTTP 状态与冻结期望作确定性比较。200 的该比较通过，矩阵要求仍未执行，正式结果 blocked；503（含原生结果伪造通过声明）比较失败，正式结果 failed。每窗口选定 launch×chrome 子集，实际目标请求恰一次，原生六 messages、三个模型调用、12 份模型对象和三条投递各重复 ACK 保持。此为同进程官方框架／合成供应商＋真实 PG／MySQL／Redis／受限 RustFS／loopback API，仍未验收独立 Runner、浏览器／设备环境、异步等待强杀或完整矩阵差异裁决。

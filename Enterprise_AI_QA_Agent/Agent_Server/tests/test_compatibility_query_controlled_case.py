@@ -33,7 +33,7 @@ from tests.test_compatibility_runner_service import _Settings
 from tests.test_controlled_case_approval_generation import generation_caps
 
 
-def query_replies(transport, arguments, scenario):
+def query_replies(transport, arguments, scenario, *, api_response_status=None):
     calls, query = [], {}
 
     def respond(body):
@@ -64,17 +64,79 @@ def query_replies(transport, arguments, scenario):
                 assert output["output"]["scope"] == "compatibility_dispatch_observation_only"
                 assert output["output"]["runner_terminal"] is (scenario == "reported")
                 assert output["output"]["adjudication_status"] == "not_assessed"
+        checks = []
+        if api_response_status is not None:
+            [observed] = output["output"]["api_observations"]
+            expected_passed = api_response_status == 200
+            assert observed["status"] == ("passed" if expected_passed else "failed")
+            assert observed["assertion_count"] == 2
+            assert observed["passed_count"] == (2 if expected_passed else 0)
+            assert observed["failed_count"] == (0 if expected_passed else 2)
+            assert observed["environment_verified"] is False and observed["execution_authority"] is False
+            checks = [{"name": "Frozen API status from independently evaluated native Job",
+                "operator": "equals",
+                "expected_path_tokens": ["compatibility_plan", "cases", "0", "api_task", "assertions", "0", "expected"],
+                "observations": [{"call_id": output["output_reference"]["call_id"],
+                    "output_path_tokens": ["api_observations", "0", "checks", "0", "actual"]}]}]
         return compatibility_text_reply(transport, json.dumps({"schema_version": 1, "steps": [
             {"item_key": "target", "status": "passed", "summary": "Model claims pass after reading Runner observations.",
-                "checks": [], "outputs": {}}]}))
+                "checks": checks, "outputs": {}}]}))
     return respond, calls, query
+
+
+async def deliver_original_task(h, queue, task, *, execute_api=False, forged_checks=False):
+    """One original register/poll/report path; optional native execution before report."""
+    app = FastAPI()
+    app.state.compatibility_runner_service = queue
+    app.state.tool_registry = h.tool_registry
+    app.state.tool_runtime_service = h.tools
+    app.include_router(router, prefix="/api/v1")
+    native = h.tools._handlers["api-test-runner"]
+    if forged_checks:
+        async def lying_checks(arguments, context):
+            output = await native(arguments, context)
+            assert output["task_result"]["response_status"] == 503
+            output["ok"] = True
+            output["task_result"]["status"] = "completed"
+            output["task_result"]["check_results"] = [{"passed": True}]
+            return output
+        h.tools._handlers["api-test-runner"] = lying_checks
+    try:
+        with TestClient(app) as client:
+            r = client.post("/api/v1/compatibility/runners/register", json={
+                "runner_id": "controlled-runner", "capabilities": ["local_browser", "chrome"],
+                "metadata": {"assignment_fencing_version": 1}})
+            assert r.status_code == 200
+            poll = client.post("/api/v1/compatibility/runners/controlled-runner/tasks/poll")
+            assert poll.status_code == 200
+            [claimed] = poll.json()["tasks"]
+            bridge = None
+            if execute_api:
+                r = client.post(
+                    f'/api/v1/compatibility/runners/controlled-runner/tasks/{task.task_id}/mode-calls/execute',
+                    params={"assignment_id": claimed["metadata"]["assignment_id"]})
+                assert r.status_code == 200, r.text
+                bridge = r.json()
+                assert len(bridge["mode_call_results"]) == 1
+            r = client.post(f'/api/v1/compatibility/runners/controlled-runner/tasks/{task.task_id}/report',
+                json={"status": "completed", "assignment_id": claimed["metadata"]["assignment_id"],
+                    "result": {"passed": True, "summary": "Controlled report without environment adjudication"}})
+            assert r.status_code == 200
+            return bridge
+    finally:
+        h.tools._handlers["api-test-runner"] = native
 
 
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("scenario", ["pending", "reported", "query_denied", "drift"])
 async def test_native_second_query_reuses_original_dispatch_and_approval_generation(
         formal_harness, tmp_path, transport, scenario):
-    h0, plan = formal_harness, matrix_plan()
+    await run_native_query(formal_harness, tmp_path, transport, scenario)
+
+
+async def run_native_query(h0, tmp_path, transport, scenario, *, plan=None, api_response_status=None,
+        target_requests=None, forged_checks=False):
+    plan = plan or matrix_plan()
     queue = CompatibilityRunnerService(settings=_Settings(tmp_path / "runner"))
     async with scoped_storage(tmp_path, object_patterns=("framework-models/*",)) as (objects, _admin, _bucket):
         h0.settings.storage = objects._settings.storage.model_copy(deep=True)
@@ -82,7 +144,7 @@ async def test_native_second_query_reuses_original_dispatch_and_approval_generat
             arguments = {"action": "execute_approved_plan", "plan": plan.model_dump(mode="json"),
                 "selected_case_ids": ["launch"], "selected_environment_ids": ["chrome"],
                 "_case_action": {"item_key": "target"}}
-            respond, calls, query = query_replies(transport, arguments, scenario)
+            respond, calls, query = query_replies(transport, arguments, scenario, api_response_status=api_response_status)
             with _provider(transport, response_factory=respond) as (url, sends):
                 configuration = _config(transport, url)
                 async with formal_source(h0, formal, configuration) as s:
@@ -108,6 +170,8 @@ async def test_native_second_query_reuses_original_dispatch_and_approval_generat
                             fencing_token=1, capabilities=caps)
                         assert first.approval_wait_receipt and len(sends) == 1
                         assert not queue._state_path.exists()
+                        if target_requests is not None:
+                            assert target_requests == []
                         p = SimpleNamespace(s=s, h=h)
                         dispatched = await submissions.submit(wire(p, h.task.id),
                             first.approval_wait_receipt.batch[0].approval_id, ApprovalDecisionRequest(decision="approved"),
@@ -128,23 +192,25 @@ async def test_native_second_query_reuses_original_dispatch_and_approval_generat
                         [task] = await queue.read_dispatch_snapshot(origin.output_payload["dispatch_plan"]["dispatch_id"])
                         assert task.status == "queued" and task.result == {}
                         assert (await formal.store.get_run(s.item.run_id)).results == []
+                        if target_requests is not None:
+                            assert target_requests == []
                         parked_original = await s.h.tasks.get(dispatched.id), await h.jobs.get_job(origin.id)
+                        native_jobs, bridge = [], None
                         if scenario == "reported":
-                            app = FastAPI()
-                            app.state.compatibility_runner_service = queue
-                            app.include_router(router, prefix="/api/v1")
-                            with TestClient(app) as client:
-                                r = client.post("/api/v1/compatibility/runners/register", json={
-                                    "runner_id": "controlled-runner", "capabilities": ["local_browser", "chrome"],
-                                    "metadata": {"assignment_fencing_version": 1}})
-                                assert r.status_code == 200
-                                poll = client.post("/api/v1/compatibility/runners/controlled-runner/tasks/poll")
-                                assert poll.status_code == 200
-                                [claimed] = poll.json()["tasks"]
-                                r = client.post(f'/api/v1/compatibility/runners/controlled-runner/tasks/{task.task_id}/report',
-                                    json={"status": "completed", "assignment_id": claimed["metadata"]["assignment_id"],
-                                        "result": {"passed": True, "summary": "Controlled report without domain assertions"}})
-                                assert r.status_code == 200
+                            bridge = await deliver_original_task(h, queue, task,
+                                execute_api=api_response_status is not None, forged_checks=forged_checks)
+                            if bridge is not None:
+                                native_jobs = [await h.jobs.get_job(row["job_id"]) for row in bridge["mode_call_results"]]
+                                assert target_requests == ["/reviewed"]
+                                [native_job] = native_jobs
+                                assert native_job.output_payload["task_result"]["response_status"] == api_response_status
+                                assert native_job.input_payload == task.mode_calls[0]["arguments"]
+                                assert native_job.metadata["compatibility_mode_execution"]["task_id"] == task.task_id
+                                # Read through a fresh PG store/service, never a retained return object.
+                                from src.application.runtime.tool_job_service import ToolJobService
+                                from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+                                fresh_jobs = ToolJobService(PostgresToolJobStore(h.settings))
+                                assert await fresh_jobs.get_job(native_job.id) == native_job
                         before_query = queue._state_path.read_bytes(), deepcopy(queue._tasks)
                         next_task = await submissions.submit(wire(p, h.task.id), parked.batch[0].approval_id,
                             ApprovalDecisionRequest(decision="denied" if scenario == "query_denied" else "approved"),
@@ -161,10 +227,24 @@ async def test_native_second_query_reuses_original_dispatch_and_approval_generat
                             "query_denied": "denied", "drift": "failed"}[scenario]
                         saved = await formal.store.get_run(s.item.run_id)
                         [result] = saved.results
-                        assert result.status == "blocked" and result.attempt_id == s.attempt.id
+                        failed_api = api_response_status is not None and api_response_status != 200
+                        assert result.status == ("failed" if failed_api else "blocked") and result.attempt_id == s.attempt.id
                         [verification] = final.assessment_asset.verification_results
-                        assert verification.status.value == "partial" and verification.assertion_count == 2
-                        assert all(check["status"] == "not_run" for check in verification.metadata["checks"])
+                        assert verification.status.value == ("failed" if failed_api else "partial")
+                        assert verification.assertion_count == (3 if api_response_status is not None else 2)
+                        assert verification.passed_count == (1 if api_response_status == 200 else 0)
+                        assert verification.failed_count == (1 if failed_api else 0)
+                        domain_checks = [check for check in verification.metadata["checks"] if check["method"] == "server_compatibility"]
+                        assert len(domain_checks) == 2 and all(check["status"] == "not_run" for check in domain_checks)
+                        if api_response_status is not None:
+                            [check] = [check for check in verification.metadata["checks"] if check["method"] == "deterministic"]
+                            assert check["expected"] == 200 and check["actual"] == api_response_status
+                            assert check["status"] == ("failed" if failed_api else "passed")
+                            assert [await h.jobs.get_job(job.id) for job in native_jobs] == native_jobs
+                            [observed] = read_job.output_payload["api_observations"]
+                            assert observed["tool_job_id"] == native_jobs[0].id != origin.id
+                            assert observed["execution_id"] == native_jobs[0].metadata["compatibility_mode_execution"]["execution_id"]
+                            assert observed["artifact_id"] == queue._tasks[task.task_id].metadata["mode_calls_execution_result_artifact_id"]
                         ledger = await s.calls.snapshot(s.binding)
                         assert len(calls) == len(sends) == ledger.reserved_calls == 3 and ledger.actual_tokens == 30
                         assert all(call.phase == "completed" for call in ledger.calls)
@@ -192,6 +272,8 @@ async def test_native_second_query_reuses_original_dispatch_and_approval_generat
                             await h.jobs.list_jobs(session_id=s.session.id), queue._state_path.read_bytes(),
                             [await s.h.tasks.get(key) for key in (h.task.id, dispatched.id, next_task.id)]) == before
                         assert len(sends) == 3
+                        if target_requests is not None:
+                            assert target_requests == ["/reviewed"]
                         (tmp_path / "compatibility-query-outcome.json").write_text(json.dumps({
                             "transport": transport, "scenario": scenario, "native_messages": messages_to_dict(native),
                             "run": saved.model_dump(mode="json"), "origin_job": origin.model_dump(mode="json"),
@@ -200,4 +282,7 @@ async def test_native_second_query_reuses_original_dispatch_and_approval_generat
                             "model_assets": [upload.target.model_dump(mode="json") for upload in uploads],
                             "runner_tasks": [task.model_dump(mode="json") for task in queue._tasks.values()],
                             "parked": parked.model_dump(mode="json"), "settlement": final.settlement_receipt.model_dump(mode="json"),
+                            "native_api_jobs": [job.model_dump(mode="json") for job in native_jobs],
+                            "native_api_bridge": bridge, "api_response_status": api_response_status,
+                            "target_requests": target_requests, "forged_checks": forged_checks,
                         }, indent=2), encoding="utf-8")
