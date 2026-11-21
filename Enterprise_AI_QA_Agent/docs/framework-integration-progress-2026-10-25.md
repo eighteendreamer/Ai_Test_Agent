@@ -27246,3 +27246,29 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f676-fixed-l
 ```
 
 映射：v4 §6.3、E／§12.1、F／§14.1→§676→原正式准入/原提交复核/Worker能力读者及对应测试→2红／2目标绿／全量166绿与未来格式旧夹具1红／重验34绿→v3显式准入与开始已验，下一步用真实冻结预算复验§673的四协议矩阵、两次审批及终态→仅本节7文件提交`【feat】兼容正式用例的冻结模型预算`，实际ID见Git/交付。保留§673三个未提交草稿、自有v3草稿和私有日志；无push/PR，完整v4继续active。
+
+
+## 677. v4 E／§12.1–§12.2、§13.3：正式双引擎矩阵的冻结预算与整图复验（2026-11-21）
+
+§676实际提交`cd3ea4869`。续接§673三份草稿，沿原已审阅版本、RunItem、`ControlledCaseAdmission`、`ControlledCaseRuntime`、两次原生审批和原领域Runner消费四个矩阵cell；仅2×2测试夹具在**原提交前**显式选择v3。默认预算写路仍v2；无新的生产报表、路由或模型调用。参考§673原失败→整图只有第三次请求预留被超大应用工件误拒→§675/676已经验证的v3预算在同一原链路生效，取回RustFS归档与SHA逐次核对，完整归档、终态消息与PG账本继续逐项比较，不把供应商可见估算当作原归档。
+
+原`f673-formal-budget-diagnostic`真实失败之后，`f677-first-cross-engine-v3` **1 passed／117.65秒、0failure/error/skip/deselect**。Chat Completions四个真实浏览器Job，4×6工件、四个`/reviewed`请求、四个原环境cell及12/12，通过双审批与原正式结算。审计请求大小`[46173,311622,608432]`，v3计入根账本的输入预留`[47197,96998,152259]`；归档时应用工件仍为`[0,1,2]`，原限制8次/500,000不变，实际三次本地合成供应商调用合计30 tokens。两次原工具配对、PG终态与恢复state严格相同，确认首次/再次/结算三个ACK的重复交付不再写入或运行图。`f677_readback.py`独立读取该批JUnit与原结果证据，核对Runner、实际报告、native ToolMessage、公共Verification和最终裁决。
+
+`f677-cross-engine-four-protocols` **4 passed、4 failed、8 deselected／563.73秒、0skip**。四协议通过场景均已正式结算，第三次完整归档608,432～613,307字节，预留152,259～157,165。四个Firefox DOM故障窗口中，原Runner记录均确认Chromium通过、Firefox失败；正式图未结算。第一个Chromium `page.html` 读取为Firefox的计数0，四个不同ToolJob在同一session/dispatch/tool共用RustFS同名键。失败结果、Junit、原Runner state与清理事实保留；上述通过场景正文内容相同，无法发现覆写。先以§678收敛生产对象键，再恢复本节最终验证；不能以四项通过代替完整双引擎验收。PG Worker原活动诊断未确认旧时间乱序或自然租约首因。
+
+
+## 678. v4 A3／§9、E／§12.2：隔离兼容矩阵同名原工件的对象标识（2026-11-21）
+
+依据：§677四协议Firefox故障原件→`MCPRuntimeService`已为每次执行产生独立本地目录，`ArtifactStorageService._object_name`对不在配置工件根内的文件退化为`session/dispatch/tool/basename`→不同原生产者路径被错误合并。复用工件根内相对路径的“路径区别原件”规则，在原工具工件前缀下，为根外来源使用已解析本地路径的SHA256增加`source-<sha256>`段，不在对象键暴露本机绝对路径。保留同一来源重试身份、根内键、显式上传、inline工件内容寻址、既有URI读回和原IAM授权范围。不试图用现时数据修复已经被覆盖的历史键。
+
+TDD `f678-output-object-collision-red` **1 failed／2.10秒**：受限定STS的真实本地RustFS，两个`page.html`分别保存计数1/0；不同原路径返回同一URI并读成0/0。原§677四个失败工件独立核对，每窗4个Job、24条文件引用实际共用6个对象。最小修复后`f678-artifact-storage-final` **1 failed、40 passed、6 skipped／64.87秒**：两文件内容隔离断言已通过；后续同一来源再次发布时默认清理已删本地副本，旧夹具错误地假设仍有文件；另有ToolJob测试要求`RUN_LIVE_PLAN_RUN_CREATION=1`。夹具显式重建自己的原来源文件再量键稳定性，不改变生产清理策略；重跑`f678-artifact-storage-final-live` **47 passed／100.28秒、0failure/error/skip/deselect**。验证不同对象字节、同源重试保持键、旧URI不变、根内键、既有inline、真实限权和ToolJob交付观察。编译、pip check和diff通过。未进行供应商或外部业务调用。
+
+```powershell
+# Agent_Server；已有真实PG/MySQL/Redis/RustFS及专用短期STS，仅测试自有对象。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f678-artifact-storage-final-live `
+  tests/test_artifact_storage_service.py tests/test_rustfs_scoped_runtime.py `
+  tests/test_tool_operation_observation.py tests/test_framework_tool_authority.py
+```
+
+映射：v4 A3／§9、E／§12.2→§678→`ArtifactStorageService`根外身份与真实RustFS、单元键回归→原覆盖红／中间夹具红+skip／47最终绿→对象身份与旧链接兼容已验；正式多cell/24个不同对象进入§677续验→仅本节4文件提交`【fix】隔离同名工具工件的对象路径`，实际ID见Git/交付。没有修改旧存量对象或默认路由；无push/PR。

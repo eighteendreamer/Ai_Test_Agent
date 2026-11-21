@@ -197,6 +197,43 @@ async def scoped_storage(tmp_path, *, runtime_uploads=False, object_patterns=())
 
 @live
 @pytest.mark.asyncio
+async def test_same_named_browser_files_keep_their_original_bytes_in_one_dispatch(tmp_path):
+    scope = {"session_id": "same-session", "turn_id": "same-dispatch", "tool_key": "browser-control"}
+    prefix = "/".join(scope.values())
+    original_html = [b'<span id="count">1</span>', b'<span id="count">0</span>']
+    async with scoped_storage(tmp_path, object_patterns=(f"{prefix}/*",)) as (service, admin, bucket):
+        locations = [tmp_path / "other-browser-root" / engine / "page.html" for engine in ("chromium", "firefox")]
+        for path, content in zip(locations, original_html, strict=True):
+            assert not path.resolve().is_relative_to(service._artifact_root)
+            path.parent.mkdir(parents=True)
+            path.write_bytes(content)
+        async def publish(path):
+            result = await service.store_output_artifacts(
+                {"artifacts": [{"type": "html", "path": str(path)}]}, **scope)
+            return result["artifacts"][0]["uri"]
+
+        first, second = [await publish(path) for path in locations]
+        observed = [(await service.read_object_uri(uri))["content"] for uri in (first, second)]
+        assert observed == original_html, (first, second)
+        assert first != second and all(uri.startswith(f"rustfs://{bucket}/{prefix}/") for uri in (first, second))
+        # Regenerate this fixture's source to test key stability even when
+        # the configured delivery policy removes the local copy.
+        locations[0].write_bytes(original_html[0])
+        assert await publish(locations[0]) == first
+        assert (await service.read_object_uri(second))["content"] == original_html[1]
+
+        legacy_key = f"{prefix}/page.html"
+        admin.put_object(Bucket=bucket, Key=legacy_key, Body=b"legacy-original", ContentType="text/html")
+        assert (await service.read_object_uri(f"rustfs://{bucket}/{legacy_key}"))["content"] == b"legacy-original"
+        (tmp_path / "same-named-browser-objects.json").write_text(json.dumps({
+            "object_names": [uri.removeprefix(f"rustfs://{bucket}/") for uri in (first, second)],
+            "read_sha256": [hashlib.sha256(content).hexdigest() for content in observed],
+            "legacy_read_unchanged": True,
+        }, indent=2), encoding="utf-8")
+
+
+@live
+@pytest.mark.asyncio
 async def test_original_storage_uses_real_restricted_temporary_credentials_for_objects_and_restore(tmp_path):
     async with scoped_storage(tmp_path) as (service,admin,bucket):
         original="rustfs://"+bucket+"/owned/original.json"

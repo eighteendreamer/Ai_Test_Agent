@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -123,11 +124,13 @@ def test_rustfs_uploaded_bytes_round_trip_and_delete(tmp_path: Path) -> None:
     assert client.objects == {}
 
 
-def test_rustfs_rewrites_file_artifact_and_rejects_minio_uri(tmp_path: Path) -> None:
+@pytest.mark.parametrize("in_artifact_root", [False, True])
+def test_rustfs_rewrites_file_artifact_and_rejects_minio_uri(tmp_path: Path, in_artifact_root: bool) -> None:
     client = _RustFSClient()
     service = ArtifactStorageService(_settings(tmp_path))
     service._rustfs_client = lambda: client
-    artifact = tmp_path / "result.json"
+    artifact = (service._artifact_root / "owned" if in_artifact_root else tmp_path) / "result.json"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
     artifact.write_text('{"ok": true}', encoding="utf-8")
 
     output = asyncio.run(
@@ -140,7 +143,9 @@ def test_rustfs_rewrites_file_artifact_and_rejects_minio_uri(tmp_path: Path) -> 
     )
 
     stored = output["artifacts"][0]
-    assert stored["path"] == "rustfs://qa-agent/session-1/turn-1/api-test/result.json"
+    source = hashlib.sha256(str(artifact.resolve()).encode("utf-8")).hexdigest()
+    expected = "owned/result.json" if in_artifact_root else f"session-1/turn-1/api-test/source-{source}/result.json"
+    assert stored["path"] == f"rustfs://qa-agent/{expected}"
     assert stored["storage_backend"] == "rustfs"
     assert artifact.exists()
 

@@ -415,7 +415,11 @@ class ArtifactStorageService:
             safe_tool = self._safe_segment(tool_key or "tool")
             safe_session = self._safe_segment(session_id or "session")
             safe_turn = self._safe_segment(turn_id or "turn")
-            return f"{safe_session}/{safe_turn}/{safe_tool}/{local_path.name}"
+            # External producers can use the same basename in independent
+            # workspaces under one turn. Preserve their resolved source identity
+            # without including the host path in the public object name.
+            source = hashlib.sha256(str(local_path).encode("utf-8")).hexdigest()
+            return f"{safe_session}/{safe_turn}/{safe_tool}/source-{source}/{local_path.name}"
 
     def _normalize_object_name(self, relative: Path) -> str:
         return "/".join(self._safe_segment(part) for part in relative.parts if part)
