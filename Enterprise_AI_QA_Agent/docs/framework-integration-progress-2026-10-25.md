@@ -27224,3 +27224,25 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f675-final-b
 三份JUnit独立复核两个版本专项身份、四协议各自覆盖及3个源码SHA/mtime。新增结构化日志后的最终源码编译、pip check与Git diff校验都通过。无前端改动，不跑前端全套；ruff/mypy仍未安装。专项通过受控`freeze`验证真实PG账本与官方SDK，未经过正式RunItem v3准入/审批整图；不将它代替§673终态或真实第三方验收。
 
 映射：v4 §6.3、F／§14.1→§675→原归档与仅估算视图分离、原预留事务按冻结版本、四协议PG专项→v3真实误拒红/v2原拒绝绿→9目标绿／202最终影响面绿、原件和编译依赖diff→显式预算内新估算已验，旧制品/默认写路仍旧、生效正式准入及多cell整图待下一步→仅本节4个相关文件提交`【fix】按冻结规则估算模型图输入`，实际ID见Git/交付。§673三正式测试草稿、不相关v3草稿和私有日志均不暂存；无push/PR。完整v4继续active，粗估仍**4–8周有效开发与验收**，外部等待另计。
+
+
+## 676. v4 §6.3、E／§12.1、F／§14.1：正式 RunItem 冻结并核验显式 v3 预算（2026-11-21）
+
+§675实际提交`5da547741`。对照当前代码、§54／P0的历史定位及§673原失败；本步未重新验收P0，也未改变原生终态比较。依据：原`ControlledCaseAdmission._submit_sync`已验证唯一根模型快照并纳入整份预算计算submission SHA；原`require_case_submission`在claim、begin使用同一摘要／双租约／原截止；原Worker先从PG检查`require_model_ledger_format`→移除两个写死v2的能力假设，仍强制持有完整、匹配的模型配置原件。§674读者和§675真实四协议账本估算已提交，当前Worker预算读取上限随之支持3；旧上限2在原领取边界延迟。保留已准备消息及正式release加载器的现有默认写入v2；未引入生产切换或新调度。
+
+TDD `f676-formal-v3-red` **2 failed、31 deselected／13.71秒**：真实PG正式准入对同一完整v3模型快照误报缺少固定模型。最小修改后`f676-formal-v3-target` **2 passed、31 deselected／10.74秒**：两次旧cap投递原outbox全库摘要不变、attempt_no=0；重复submit复用同一id。新cap领取原正式RunItem的唯一Worker attempt并开始，冻结预算和空账本仍一致；领取后把预算版本换回v2的负例在begin拒绝且事务回滚，保留原claimed状态。这里是已隔离的真实PG／Redis夹具，没有运行模型或图；不视为§673整图收尾。
+
+完整五文件`f676-final-formal-readers` **1 failed、166 passed／479.15秒、0error/skip/deselect**。失败实录保留：旧future_budget用例写死v3，当前已知格式中的预算替换被原提交SHA正确拒绝，故不返回未来格式延迟。只更新用例输入为当前上限加一，并新加明确的已知预算版本漂移负例，验证拒绝及事务无写入。生产代码未改；重跑整个改动测试文件`f676-fixed-lease-boundary` **34 passed／41.33秒、0failure/error/skip/deselect**。四份JUnit独立比对：覆盖原五文件批全部33个租约测试身份（含失败项）并仅新增1个版本漂移测试。没有把原五文件批宣称全绿。编译、pip check和diff校验已通过；ruff/mypy未安装，未运行。
+
+```powershell
+# Agent_Server；现有隔离PG/Redis，无模型或业务外部请求。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f676-final-formal-readers `
+  tests/test_controlled_case_admission.py tests/test_controlled_case_execution_lease.py `
+  tests/test_controlled_case_initial_http.py tests/test_controlled_case_submission_materials.py `
+  tests/test_framework_model_reader_admission.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f676-fixed-lease-boundary `
+  tests/test_controlled_case_execution_lease.py
+```
+
+映射：v4 §6.3、E／§12.1、F／§14.1→§676→原正式准入/原提交复核/Worker能力读者及对应测试→2红／2目标绿／全量166绿与未来格式旧夹具1红／重验34绿→v3显式准入与开始已验，下一步用真实冻结预算复验§673的四协议矩阵、两次审批及终态→仅本节7文件提交`【feat】兼容正式用例的冻结模型预算`，实际ID见Git/交付。保留§673三个未提交草稿、自有v3草稿和私有日志；无push/PR，完整v4继续active。

@@ -68,10 +68,7 @@ class FrameworkModelBudget(_ModelCallValue):
 
     @property
     def graph_input_reservation_version(self) -> Literal[1, 2]:
-        """V3 identifies the provider-visible graph estimate; DTO rules stay unchanged.
-
-        The codec reads this value before any writer or Worker advertises support.
-        """
+        """V3 identifies the provider-visible graph estimate; DTO rules stay unchanged."""
         return 2 if self.schema_version == 3 else 1
 
 

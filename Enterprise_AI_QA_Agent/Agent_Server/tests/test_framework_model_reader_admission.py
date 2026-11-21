@@ -86,10 +86,11 @@ def test_new_graph_input_budget_is_readable_without_changing_legacy_reservations
     assert historical.model_dump(mode="json") == historical_raw and historical.graph_input_reservation_version == 1
     assert budget.root_configuration(raw["model_config_fingerprints"]["primary"]) == historical.root_configuration(
         raw["model_config_fingerprints"]["primary"])
-    old = FrameworkWorkerCapabilities("a" * 64, True)
+    current = FrameworkWorkerCapabilities("a" * 64, True)
+    old = replace(current, model_budget_max_version=2)
     with pytest.raises(TaskDeferred, match="framework_model_budget_format_unavailable"):
         old.require_model_ledger_format("budget", raw)
-    replace(old, model_budget_max_version=3).require_model_ledger_format("budget", raw)
+    current.require_model_ledger_format("budget", raw)
     for field in ("model_configurations", "model_config_fingerprints"):
         changed = {**raw, field: {}}
         with pytest.raises(ValidationError):
@@ -106,7 +107,7 @@ async def test_legacy_worker_defers_exact_new_graph_budget_before_claim_and_leav
     original = await h.calls.snapshot(h.binding)
     assert original.policy == budget and original.calls == []
     before = database_state(h)
-    selected = dispatcher(h, FrameworkWorkerCapabilities("a" * 64, True))
+    selected = dispatcher(h, FrameworkWorkerCapabilities("a" * 64, True, model_budget_max_version=2))
     for _ in range(2):
         with pytest.raises(TaskDeferred, match="framework_model_budget_format_unavailable"):
             await deliver(h, selected)
@@ -146,7 +147,7 @@ async def test_incompatible_model_call_is_deferred_before_replacement_claim(admi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path,value", [(["schema_version"], 3),
+@pytest.mark.parametrize("path,value", [(["schema_version"], 4),
     (["future_field"], "private-format-diagnostic")])
 async def test_incompatible_budget_cannot_consume_first_attempt(admission, path, value):
     h = admission

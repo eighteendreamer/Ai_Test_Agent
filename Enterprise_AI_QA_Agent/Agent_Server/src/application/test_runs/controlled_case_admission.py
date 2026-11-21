@@ -154,10 +154,10 @@ class ControlledCaseAdmission:
             raise ValueError("Controlled case admission accepts only case_execute commands")
         asset, binding = command.case_execution_input, command.runtime_binding
         audit["recovery_reason"] = "model_originals"
-        if budget.schema_version != 2:
-            raise ValueError("Controlled case admission requires frozen model configuration originals")
         root = budget.root_configuration(binding.model_config_fingerprint)
-        if (root is None or root.key != asset.graph_input.model_key
+        if root is None:
+            raise ValueError("Controlled case admission requires frozen model configuration originals")
+        if (root.key != asset.graph_input.model_key
             or root.provider != binding.model_provider or root.transport != binding.model_transport):
             raise ValueError("Controlled case input differs from its frozen root model")
         payload = {"case_execution_input": asset.model_dump(mode="json")}

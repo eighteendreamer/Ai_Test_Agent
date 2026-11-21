@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import time
 from types import SimpleNamespace
@@ -15,6 +16,7 @@ from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilitie
 from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.framework_approval import approval_value_hash
+from src.schemas.framework_model_call import FrameworkModelBudget
 from tests.test_agent_task_dispatch import harness
 from tests.test_controlled_case_admission import (
     formal_case, pg_domain, prepare_domain, submit, database_digest,
@@ -108,6 +110,44 @@ async def test_case_claim_captures_two_independent_attempts_without_changing_ori
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("drift_after_claim", [False, True])
+async def test_v3_graph_budget_is_frozen_across_formal_admission_claim_and_begin(formal_case, drift_after_claim):
+    s = formal_case
+    budget = FrameworkModelBudget.model_validate({**s.budget.model_dump(mode="json"), "schema_version": 3})
+    receipt = await submit(s, model_budget=budget)
+    raw = delivery(s)
+    original = await s.calls.snapshot(s.binding)
+    assert original.policy == budget and original.calls == []
+    before = database_digest(s)
+    for _ in range(2):
+        with pytest.raises(TaskDeferred, match="framework_model_budget_format_unavailable"):
+            await claim(s, raw, caps=replace(capabilities(), model_budget_max_version=2))
+        assert database_digest(s) == before
+        assert (await s.h.tasks.get(receipt.id)).attempt_no == 0
+    assert (await submit(s, model_budget=budget)).id == receipt.id
+    assert database_digest(s) == before
+
+    task = await claim(s, raw)
+    assert task.id == receipt.id and task.attempt_no == 1
+    assert task.runtime_owner.controlled_case_lease.run_item_execution_attempt_id == s.attempt.id
+    assert (await s.calls.snapshot(s.binding)) == original
+    if drift_after_claim:
+        with postgres_connect(s.h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"UPDATE {s.calls.budgets_table} SET policy=%s::jsonb WHERE binding_id=%s",
+                (s.budget.model_dump_json(), s.binding.binding_id))
+        before = database_digest(s)
+        with pytest.raises(ValueError, match="budget differs from its original submission"):
+            await s.h.tasks.begin(task, resource_id="case-v3-budget-test", fencing_token=1)
+        assert database_digest(s) == before
+        assert (await s.h.tasks.get(receipt.id)).status == "claimed"
+    else:
+        assert await s.h.tasks.begin(task, resource_id="case-v3-budget-test", fencing_token=1) == s.asset
+        assert (await s.h.tasks.get(receipt.id)).status == "running"
+        assert (await s.calls.snapshot(s.binding)) == original
+    assert await s.d.runs.get_item(s.item.id) == s.item and s.h.runtime.calls == []
+
+
+@pytest.mark.asyncio
 async def test_generic_claim_and_default_capabilities_cannot_bypass_case_port(formal_case):
     s = formal_case
     receipt = await submit(s)
@@ -167,7 +207,8 @@ async def test_new_run_item_attempt_cannot_inherit_old_task_execution_authority(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["reference", "identity", "input", "corrupt_input", "budget", "checkpoint", "expired", "cancelled"])
+@pytest.mark.parametrize("change", ["reference", "identity", "input", "corrupt_input", "budget",
+    "budget_version", "checkpoint", "expired", "cancelled"])
 async def test_case_claim_rejects_drift_without_claim_or_renewal(formal_case, change):
     s = formal_case
     await submit(s)
@@ -185,8 +226,9 @@ async def test_case_claim_rejects_drift_without_claim_or_renewal(formal_case, ch
                     asset["asset_sha256"] = approval_value_hash({k: v for k, v in asset.items() if k != "asset_sha256"})
                 cur.execute(f"UPDATE {s.h.tasks._tasks} SET input_payload=%s::jsonb WHERE id=%s",
                     (json.dumps({"case_execution_input": asset}), s.command.task_id))
-            elif change == "budget":
-                changed = s.budget.model_copy(update={"max_calls": s.budget.max_calls + 1})
+            elif change in {"budget", "budget_version"}:
+                changed = FrameworkModelBudget.model_validate({**s.budget.model_dump(mode="json"),
+                    **({"max_calls": s.budget.max_calls + 1} if change == "budget" else {"schema_version": 3})})
                 cur.execute(f"UPDATE {s.calls.budgets_table} SET policy=%s::jsonb WHERE binding_id=%s",
                     (changed.model_dump_json(), s.binding.binding_id))
             elif change == "checkpoint":
@@ -199,7 +241,8 @@ async def test_case_claim_rejects_drift_without_claim_or_renewal(formal_case, ch
             else:
                 s.d.runs._write_run(cur, s.detail.run.model_copy(update={"status": "cancelled"}))
     before = database_digest(s)
-    with pytest.raises((ValueError, ContinuationLeaseLostError)):
+    reason = "budget differs from its original submission" if change in {"budget", "budget_version"} else None
+    with pytest.raises((ValueError, ContinuationLeaseLostError), match=reason):
         await claim(s, raw)
     assert database_digest(s) == before
 
@@ -355,7 +398,7 @@ async def test_future_case_originals_defer_before_claim_without_changing_facts(f
     with postgres_connect(s.h.settings) as conn, conn.cursor() as cur:
         if format_change == "future_budget":
             raw = s.budget.model_dump(mode="json")
-            raw["schema_version"] = 3
+            raw["schema_version"] = capabilities().model_budget_max_version + 1
             cur.execute(f"UPDATE {s.calls.budgets_table} SET policy=%s::jsonb WHERE binding_id=%s",
                 (json.dumps(raw), s.binding.binding_id))
         else:

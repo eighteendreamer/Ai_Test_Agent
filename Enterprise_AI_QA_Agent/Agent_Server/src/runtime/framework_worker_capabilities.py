@@ -44,7 +44,7 @@ class FrameworkWorkerCapabilities:
     native_summary_coverage_enabled: bool = True
     model_call_max_version: int = 3
     release_reference: FrameworkReleaseReference | None = None
-    model_budget_max_version: int = 2
+    model_budget_max_version: int = 3
     controlled_case_available: bool = False
     controlled_case_input_max_version: int = 5
     controlled_case_checkpoint_max_version: int = 14

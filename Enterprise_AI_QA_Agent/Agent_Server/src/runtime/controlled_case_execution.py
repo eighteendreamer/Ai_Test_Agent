@@ -156,7 +156,7 @@ def require_case_submission(cur, tasks, row, locked, now):
     expected = tasks._input_hash("case_execute", {"input": row["input_payload"],
         "runtime_binding_fingerprint": locked.checkpoint.binding.fingerprint,
         "model_budget": policy.model_dump(mode="json")})
-    if expected != locked.checkpoint.submission_sha256 or policy.schema_version != 2:
+    if expected != locked.checkpoint.submission_sha256 or policy.model_configurations is None:
         raise ValueError("Controlled case input or budget differs from its original submission")
     require_case_live(locked, now)
     if policy.deadline_at <= now:
