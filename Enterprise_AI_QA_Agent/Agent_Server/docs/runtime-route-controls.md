@@ -2904,3 +2904,15 @@ ToolJob 的普通心跳仍只更新 running 行。心跳与原终态／暂停提
 未解释的 queued／running／resume_requested／retry_requested 拒绝，以及传输／读取
 错误仍记录 `tool_job_heartbeat_failed`。该区分处理的是生命周期事实，不把所有空值当作
 成功，也不让已结束操作重新 running。
+
+## 原 API 中断与兼容结果查询（实施记录 §689）
+
+API 重启本身不授予 Runner 执行或交付权限。原模式结果及引用已原子绑定时，冷进程
+继续校验同 assignment 的原证据，沿唯一 journal/query/交付链恢复；已完成的 native
+操作不得重发。若 API 在 native 终态／模式结果绑定前中断，即使已有输出观察，原查询
+仍只能 unknown/execution_running，冷 journal 保留 review，不从裸输出拼造模式结果。
+
+本机验收显式启用 shared_local，且只重启自有隔离 API／Runner；未完成窗口还确认
+被杀 API 的精确阻塞 PG 后端已经退出，防止以进程退出误称 SQL 已停止。原 native
+running 状态、mode reference 和已保存观察保持，不重置为 queued、不自动报告。
+这不代表任意外部写操作可重试、所有 ToolJob 超时状态不变或跨主机恢复已验收。

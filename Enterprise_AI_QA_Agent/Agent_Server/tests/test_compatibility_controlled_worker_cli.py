@@ -54,7 +54,8 @@ TRANSPORT = "openai_chat_completions"
 async def test_production_compatibility_uses_original_workers_runner_and_read_only_query(
         tmp_path, current_source_release, target, response_status, *, runner_boundary=None):
     assert runner_boundary in {None, "mode_result", "artifact_upload", "report",
-        "execution_running", "review_delivery", "running_query"}
+        "execution_running", "review_delivery", "running_query",
+        "server_mode_result", "server_execution_running"}
     query_during_running = runner_boundary == "running_query"
     target_url, target_requests, target_status = target
     target_status[0] = response_status
@@ -228,7 +229,21 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                     assert json.loads(catalog.read_text())["tasks"] == tasks
                     journal = tmp_path / "runner-state.sqlite3"
                     recovery = None
-                    if runner_boundary in {"execution_running", "review_delivery", "running_query"}:
+                    async def restart_api(*, stopped=False):
+                        nonlocal api
+                        killed = api
+                        if not stopped:
+                            killed.kill()
+                            assert await processes.wait(killed, timeout=15) != 0
+                        assert killed.poll() is not None and killed.returncode != 0
+                        api = processes.start("compatibility-api-restarted", "-m", "uvicorn", "src.main:app",
+                            "--host", "127.0.0.1", "--port", str(port))
+                        pids.append(api.pid)
+                        await wait_api(client, api)
+                        return {"killed_pid": killed.pid, "killed_returncode": killed.returncode,
+                            "restarted_pid": api.pid, "original_address_preserved": True}
+                    if runner_boundary in {"execution_running", "review_delivery", "running_query",
+                            "server_execution_running"}:
                         from tests.compatibility_running_runner_cli import preserve_running_runner_review
 
                         before_unknown = await get("/runs/" + run_id)
@@ -261,18 +276,25 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                             return {"run": settled, "query_job": original_query,
                                 "target_requests": list(target_requests), "graph_requests": len(graph_requests),
                                 "model_requests": len(sends), "original_catalog_unchanged": True}
-                        review = await preserve_running_runner_review(processes=processes, settings=settings,
-                            origin=f"http://127.0.0.1:{port}", journal=journal, catalog=catalog,
-                            tmp_path=tmp_path, target_requests=target_requests, pids=pids,
-                            deliver_review=runner_boundary in {"review_delivery", "running_query"},
-                            while_running=settle_running_query if query_during_running else None)
+                        if runner_boundary == "server_execution_running":
+                            from tests.compatibility_server_running_cli import kill_running_server
+                            review = await kill_running_server(processes=processes, settings=settings,
+                                origin=f"http://127.0.0.1:{port}", journal=journal, catalog=catalog,
+                                tmp_path=tmp_path, target_requests=target_requests, pids=pids,
+                                api=api, restart_server=restart_api)
+                        else:
+                            review = await preserve_running_runner_review(processes=processes, settings=settings,
+                                origin=f"http://127.0.0.1:{port}", journal=journal, catalog=catalog,
+                                tmp_path=tmp_path, target_requests=target_requests, pids=pids,
+                                deliver_review=runner_boundary in {"review_delivery", "running_query"},
+                                while_running=settle_running_query if query_during_running else None)
                         if query_during_running:
                             assert await get("/runs/" + run_id) == review["concurrent_query"]["run"]
                         else:
                             assert await get("/runs/" + run_id) == before_unknown
                             assert before_unknown["results"] == [] and len(graph_requests) == 2 and len(sends) == 3
                         assert target_requests == ["/reviewed"] and errors == []
-                        if runner_boundary == "execution_running":
+                        if runner_boundary in {"execution_running", "server_execution_running"}:
                             with postgres_connect(settings) as connection, connection.cursor() as cursor:
                                 cursor.execute("SET TRANSACTION READ ONLY")
                                 cursor.execute(f"SELECT operation,status,attempt_no FROM "
@@ -295,8 +317,12 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                                     raw = (await objects.read_object_uri(ref.storage_uri))["content"]
                                     assert len(raw) == ref.size_bytes and hashlib.sha256(raw).hexdigest() == ref.sha256
                                     pending_objects[ref.storage_uri] = ref.sha256
-                            assert len(pending_objects) == 8 and len(set(pids)) == len(pids) == 9
-                            (tmp_path / "compatibility-pending-review.json").write_text(json.dumps({
+                            assert len(pending_objects) == 8
+                            assert len(set(pids)) == len(pids) == (
+                                10 if runner_boundary == "server_execution_running" else 9)
+                            evidence_name = ("compatibility-server-pending-review.json"
+                                if runner_boundary == "server_execution_running" else "compatibility-pending-review.json")
+                            (tmp_path / evidence_name).write_text(json.dumps({
                                 "scope": "production main and cold Runner; running native result remains review",
                                 "run": before_unknown, "tasks": pending_tasks, "runner_review": review, "pids": pids,
                                 "model_requests": len(sends), "graph_requests": len(graph_requests),
@@ -308,8 +334,11 @@ async def test_production_compatibility_uses_original_workers_runner_and_read_on
                         from tests.compatibility_runner_fault_relay import kill_and_recover_runner
 
                         recovery = await kill_and_recover_runner(processes=processes, settings=settings,
-                            origin=f"http://127.0.0.1:{port}", boundary=runner_boundary, journal=journal,
-                            catalog=catalog, tmp_path=tmp_path, target_requests=target_requests, pids=pids)
+                            origin=f"http://127.0.0.1:{port}",
+                            boundary="mode_result" if runner_boundary == "server_mode_result" else runner_boundary,
+                            journal=journal, catalog=catalog, tmp_path=tmp_path,
+                            target_requests=target_requests, pids=pids,
+                            restart_server=restart_api if runner_boundary == "server_mode_result" else None)
                     else:
                         runner = processes.start("compat-runner", "-m", "src.application.compatibility.runner_client",
                             "--base-url", f"http://127.0.0.1:{port}", "--runner-id", "compatibility-cli",

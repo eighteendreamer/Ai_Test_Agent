@@ -27704,3 +27704,39 @@ git diff --check
 映射：v4 C／§10.1–10.2、§11，E／§12.2及既有F维护/运行边界→§688→原running测试回调/原第三Worker与pending样本/显式只读schema前提；原ToolRuntime心跳None分类/脱敏实际样本/15边界＋两真实PG测试；运行说明/ignore→缺接缝红/真实DDL等待红→首窗绿/394旧消费者绿/8业务绿但独立错误红→心跳13红2绿及真实PG红→17目标绿、455完整消费者绿、真实行锁1绿、最终8完整生产绿及独立原件读回→单次running查询与迟到交付不追改旧裁决已验，原心跳终态误报根因已修。仅本节11个相关文件提交`【fix】核对原终态后停止工具心跳`，实际ID见Git/交付；原v3稿和全部私有原件不暂存，无push/PR。
 
 当前证据是官方框架/SDK＋本地合成Chat模型/HTTP单API cell、真实隔离PG/Redis/MySQL/受限RustFS、生产main与独立Run/v2/Runner进程；父loopback授权仍为明确服务端测试夹具。ToolJob预初始化仅在新并发场景显式使用原读者，automatic在线DDL等待仍是原已证实边界，不声称部署默认已切换或全部schema/E4完成。持续守护Worker竞争、server/Worker强杀、浏览器剩余7身份、独立四协议、真实供应商/设备/跨主机和E4、P0/H07及共享时钟和其它完整A/B/C/D/E/F出口仍开放。下一步继续原server/Worker中断后的native效果与原证据对账，不复制恢复或新造调度。完整goal保持active，整体仍粗估**4–8周有效开发与验收**，稳定环境/供应商/发布等待另计。
+
+
+## 689. v4 C／§10.1–10.2、E／§12.2：原 API 强杀后的已绑定结果与未完成效果（2026-11-22，实施中）
+
+§688实际提交`517ead5f9`。Git仅原v3稿与私有原件；不重复消息顺序修复或时钟干预。本步先读原mode execute HTTP→原ToolRuntime/PG输出观察/terminal CAS→模式finish绑定/JSON→原只读execution query/Runner journal，明确原生输出和模式绑定是两个提交点。原已有mode_result响应闸门、running terminal UPDATE闸门、`kill_review_at_gate`按本库/精确PID/自有blocker校验并终止被杀进程残留后端、原main/Run/v2/Runner整链→沿相同机制组合，不新增生产恢复分支、调度层或数据库结果回填。
+
+两出口：一是原模式结果已绑定，强杀Runner及原API，冷API同地址重启后完整JSON/native原件保持，原冷Runner通过唯一query/上传/报告链完成正式failed；二是HTTP503输出观察已提交、native terminal UPDATE仍被原SQL闸门阻塞，强杀Runner/API并终止精确阻塞后端，使原UPDATE不能迟到提交，随后冷API/Runner只能unknown/execution_running与review，不从裸输出拼模式结果、不重新execute、不上传/报告，正式Run仍running无结果。原Session/目标授权仍为服务端loopback夹具，非公开授权流程。
+
+TDD `f689-server-boundaries-red` **2 failed／26.10秒、0error/skip/deselect**，一条既有Starlette warning：旧helper不接受两个server边界，未进入图，是验收接缝红。原`kill_and_recover_runner`仅加可选同地址server重启回调，旧默认不变；原`native_api_originals`只增显式expected_status，默认completed不变。未完成边界新test-only helper复用原SQL闸门/精确后端清理，实际冷CLI依旧原实现；测试代理只在显式expected_server_loss时把捕获的真实httpx.TransportError记入原errors和502响应/摘要，保持故障可见且不得返回成功，旧窗口异常仍按原raise。`f689-original-server-boundaries`正在运行两个真实窗口，尚无绿色结论。没有产品源码、TTL/deadline、依赖、时钟或生产开关修改；最终影响面、原件读回和提交随后追加。
+
+首批终态补记：`f689-original-server-boundaries` **2 passed／440.47秒（7分20秒）、0failure/error/skip/deselect**，一条既有Starlette warning。已绑定窗实际kill原Runner及原API（均非零退出），新API保留原地址和目录字节；完整native Job/artifacts保持，原execute/query/upload/report恰1/1/1/1、冷journal空ACK，后续正式failed及原六messages/12模型对象/1日志/三终态重投原断言通过。未完成窗在原UPDATE闸门关闭时实际kill Runner/API，并以原helper核实精确等待backend退出；原输出观察503/失败断言/完整原native running行在重启前后保持，模式finish未绑定；冷CLI query unknown/execution_running/false/无evidence，journal review，后续普通冷启动与reconcile-only仍无交付，原任务/正式Run不结算。注入的真实上游断链被测试代理记为一条502和原错误类型，未伪造200或应用成功，原目标只一次。该窗口在ToolJob原90秒超时前重启；不声称超过原超时后状态必然仍running。
+
+最终补记：`f689-final-server-and-runner-boundaries` **10 passed／2651.61秒（44分11秒）、0failure/error/skip/deselect**，一条既有Starlette warning；包含server已绑定结果、server未完成running、§688 running query、§687显式交付、§686 pending review、三Runner已提交结果强杀和两正常窗。独立`f689_readback.py` **exit0**，核四份JUnit（红2／首批2绿／消费377绿／最终10绿）、server/Runner十组唯一身份、16源码SHA/mtime、每窗SQLite与请求计数、native/Runner/模型/消息/对象/四桶/IAM/派生session清理。所有最终窗stderr无ERROR/Traceback。
+
+server已绑定窗实际API PID强杀后同地址冷启动，原结果仍只执行一次，query/upload/report各沿原绑定值完成；server未完成窗保存原running ToolJob及HTTP503输出观察，强杀API时精确阻塞后端退出，断链代理只出现1条ReadError→502，未伪造成功；冷API/Runner query为unknown/execution_running/false/无evidence，review/原任务/Run无结果保持，零upload/report。该窗证明“原输出观察存在”不等于可交付模式结果。十窗仍是自有loopback模型/HTTP单cell、真实隔离PG/Redis/MySQL/受限RustFS和server-owned父scope夹具，不是外部供应商、浏览器全矩阵、跨主机或E4。
+
+映射：v4 C／§10.1–10.2、E／§12.2、H03–H07→§688/689→原ToolJob/模式绑定双提交事实、API/Runner双强杀helper、唯一read/query/交付链、精确SQL后端终止、377消费方与10生产窗→2接缝红→2server首绿/377消费者绿→最终10生产绿/独立读回→API重启后已知原结果可复用、未完成效果只能待核查且不盲重派已验。仅本节7个相关文件提交`【test】核验原API强杀后的兼容结果边界`，实际ID见Git/交付；原v3稿与私有原件不暂存，无push/PR。持续守护Worker所有竞争、server/Worker其它强杀组合、浏览器剩余7身份、独立四协议/真实供应商/设备/跨主机、P0/H07及完整A/B/C/D/F仍开放。下一步继续原 server/Worker 中断后的 native 效果与应用结果对账，不新造调度。整体goal保持active，粗估仍**4–8周有效开发与验收**，环境/供应商/发布等待另计。
+
+去除新helper未使用的asyncio import后（非行为改动），共16源码SHA/mtime已冻结。`f689-final-server-and-runner-boundaries`实际运行新2 server窗口＋§688 running查询＋§687显式交付＋§686 pending＋三已提交Runner强杀＋两正常，共10身份；`f689-final-runner-query-consumers`同步运行原九Runner完整文件361项及原四协议查询16项。各用原fixture自有资源，不能以首批2绿或上节绿色替代最终源码影响面。运行说明同步两类原事实的权限边界及精确PG后端终止前提，原生产源码和既有配置未改；最终独立读回/范围检查及提交随后追加。
+
+消费方终态补记：`f689-final-runner-query-consumers` **377 passed／956.75秒（15分56秒）、0failure/error/skip/deselect**，一条既有Starlette warning。原九Runner完整文件361项覆盖执行权/原result query/journal/持久化/迟到报告/共享目录，原四协议查询16项覆盖pending/reported/query_denied/drift的原图/正式来源消费；不将这些同进程四协议证明升格为新server强杀的四协议独立CLI矩阵。`f689-consumer-readback.json`独立核377唯一身份及16冻结源码SHA/mtime保持。当前十窗中的新两server窗口及原running查询已通过，其余仍在运行，不将进度点当完整生产结果。
+
+```powershell
+# Agent_Server；原隔离存储与生产main/独立CLI，模型/HTTP均自有loopback。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f689-final-server-and-runner-boundaries `
+  tests/test_compatibility_server_recovery_cli.py tests/test_compatibility_running_query_cli.py `
+  tests/test_compatibility_review_delivery_cli.py tests/test_compatibility_running_runner_cli.py `
+  tests/test_compatibility_runner_recovery_cli.py tests/test_compatibility_controlled_worker_cli.py
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f689-final-runner-query-consumers `
+  tests/test_compatibility_mode_review_delivery.py tests/test_compatibility_runner_service.py `
+  tests/test_compatibility_runner_persistence.py tests/test_compatibility_runner_reconciliation.py `
+  tests/test_compatibility_runner_late_reports.py tests/test_compatibility_mode_execution_recovery.py `
+  tests/test_compatibility_mode_execution_authority.py tests/test_compatibility_dispatch_identity.py `
+  tests/test_compatibility_shared_catalog.py tests/test_compatibility_query_controlled_case.py
+```

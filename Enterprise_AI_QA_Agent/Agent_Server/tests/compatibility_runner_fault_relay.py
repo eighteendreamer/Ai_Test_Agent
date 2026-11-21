@@ -19,7 +19,7 @@ SUFFIXES = {"mode_result": "/mode-calls/execute", "artifact_upload": "/artifacts
 
 
 @asynccontextmanager
-async def response_gate(origin, boundary, output):
+async def response_gate(origin, boundary, output, *, expected_server_loss=False):
     assert boundary in SUFFIXES
     app = FastAPI()
     entered, release = asyncio.Event(), asyncio.Event()
@@ -49,6 +49,16 @@ async def response_gate(origin, boundary, output):
                         if key.lower() not in {"content-length", "transfer-encoding", "content-encoding", "connection"}})
             except BaseException as exc:
                 errors.append(type(exc).__name__)
+                if expected_server_loss and isinstance(exc, httpx.TransportError):
+                    # The owned upstream is intentionally hard-killed. Retain
+                    # the actual failed hop and expose it as a 502 to the
+                    # downstream; never substitute a successful mode result.
+                    content = json.dumps({"detail": "injected_server_transport_loss",
+                        "error_type": type(exc).__name__}).encode()
+                    rows.append({"method": request.method, "path": "/" + path, "query": request.url.query,
+                        "status": 502, "request_body": json.loads(body) if body else None,
+                        "response_body": json.loads(content), "response_sha256": hashlib.sha256(content).hexdigest()})
+                    return Response(content=content, status_code=502, media_type="application/json")
                 raise
 
         server = uvicorn.Server(uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5))
@@ -70,7 +80,7 @@ async def response_gate(origin, boundary, output):
                 json.dump({"boundary": boundary, "requests": rows, "errors": errors}, stream, indent=2)
 
 
-def native_api_originals(settings):
+def native_api_originals(settings, *, expected_status="completed"):
     with postgres_connect(settings) as connection, connection.cursor() as cursor:
         cursor.execute("SET TRANSACTION READ ONLY")
         cursor.execute(f"SELECT to_jsonb(t) AS row FROM {settings.database.postgres_tool_job_table} t "
@@ -80,12 +90,12 @@ def native_api_originals(settings):
             f"JOIN {settings.database.postgres_tool_job_table} j ON j.id=a.tool_job_id "
             "WHERE j.tool_key='api-test-runner' ORDER BY a.id")
         artifacts = [row["row"] for row in cursor.fetchall()]
-    assert len(jobs) == 1 and jobs[0]["status"] == "completed"
+    assert len(jobs) == 1 and jobs[0]["status"] == expected_status
     return {"jobs": jobs, "artifacts": artifacts}
 
 
 async def kill_and_recover_runner(*, processes, settings, origin, boundary, journal, catalog,
-        tmp_path, target_requests, pids):
+        tmp_path, target_requests, pids, restart_server=None):
     evidence = {}
     async with response_gate(origin, boundary, tmp_path / "runner-fault-http.json") as (
             base_url, entered, release, rows):
@@ -127,6 +137,10 @@ async def kill_and_recover_runner(*, processes, settings, origin, boundary, jour
             killed.kill()
             returncode = await asyncio.wait_for(waiting_exit, timeout=15)
             assert returncode != 0 and killed.poll() is not None
+            if restart_server is not None:
+                before_restart = catalog.read_bytes()
+                evidence["server_restart"] = await restart_server()
+                assert catalog.read_bytes() == before_restart
             release.set()
             assert native_api_originals(settings) == original
             recovered = start("compat-runner-recovered")
