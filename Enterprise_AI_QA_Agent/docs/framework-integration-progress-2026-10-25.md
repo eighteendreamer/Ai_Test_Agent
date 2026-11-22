@@ -27989,3 +27989,39 @@ git diff --check
 ```
 
 映射：v4 C/A2 §7.3/§10.1–10.2、F §14.1 → §695 → 原case_settle进度准入schema2严格codec/原能力读者及真实PEL边界 → 原producer强杀真实缺口1红/新codec7红 → 16目标绿/187六模块绿/独立读回 → 新进度准入格式与旧能力/未实现wire延迟已验；引用/后继准入/Scoped lease/恢复停车receipt/唯一投影/正式新CLI强杀仍待实现验收。仅本节6相关文件提交`【feat】预备审批重新停车准入读者`，实际ID见Git/交付；gap草稿/v3/私有原件不暂存，无push/PR。原自然失租、浏览器7身份、独立四协议/供应商/设备/跨主机、E4和其它A1/A2/A3/B/C/D/E/F均继续开放，整体goal active，粗估仍**4–8周有效开发与验收**，环境/供应商/发布等待另计。
+
+
+## 696. v4 C/A2、§7.3／§10.1–10.2／§14.1：保留进度后的重新停车准入（2026-11-22，实施中）
+
+续接§695和已提交的schema2 admission reader。复核方案v4 §7.3/§8.3/§10.1–10.2、§695进度、当前 repark/progress/settlement 调用链与工作区草稿；本步范围是从原审批 delivery 读取真实保留进度、原任务/Attempt/owner、RunItem、root wait、pending batch及模型账本，原子创建唯一 admission-only `case_settle` 后继，并证明缺 writer 时不 claim/执行。没有修改生产路由、租期、依赖、数据库DDL或共享时钟。用户既有 v3 方案稿修改和私有 `.codex-logs/` 保留、不纳入提交。
+
+### P0续接核实
+
+§54已定位失败根因：LangGraph `apply_writes` 按 `task_path_str(task.path[:3])` 排序并行任务，固定版 PostgreSQL saver 的 Delta 查询按 `(task_id, idx)`，散列 task id 因而令工具消息次序反转；修复保留官方 Delta 回放，不放宽 messages 比较。本轮再次使用当前源码的精确样本 `test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[approved-after_native-reconcile_after_commit]`，**1 passed／40.96秒**，JUnit `f696-p0-native-messages-node-3.xml` 无失败、错误或 skip。此前因选错参数化节点出现的 `no tests ran` 仍保留在私有运行证据，不能算测试通过。本次 admission 变更没有改 saver 或原生比较契约；其它 P0 覆盖仍以各自原章节的窄证据为准，不据此宣称全 v4 完成。
+
+### 根因、依据与实现
+
+真实源样本在§695保留：原 `progress_reply` 工具效果及 progress asset 已提交、停车 receipt 未提交后强杀，原 Worker/Task 进入 `recovery_required`；旧 `ControlledCaseSettlementRecovery._expired_assessment_source` 将 checkpoint 8 当成 Assessment 并失败于 `read_result_checkpoint`：`RunItem has no supported controlled result checkpoint`。问题在恢复 source reader 只表达 Assessment 结算，不是消息比较、租期调大或缺模型结果；不能把 progress 伪造成最终 Assessment，也不能重跑原图/模型/工具。
+
+参考位置 → 解决的问题 → 本项目采用方式：原 `ControlledCaseApprovalProgress._read_history/_source` 与 `ControlledCaseApprovalReparks._batch` 提供同一原 producer、保留资产、pending siblings 的校验；原 `ControlledCaseSettlements` 锁原 delivery/Session/Run，原 `ControlledCaseSettlementRecovery.ensure` 创建幂等 task/outbox/event → 避免新造调度层或第二投影 → 新 `controlled_case_repark_recovery.py` 在已锁的原 transaction 读取链与模型预算，证明 Task/Attempt/owner 已失租且未返回、无活跃 lease/stop、RunItem 未完成、工具 settled 且无未启动 effect、模型 ledger 未前进，再沿原 settlement task id 写 schema2 admission-only 后继。正常 Assessment 分支继续复用原 source；不新建恢复 runner。
+
+- `ControlledCaseReparkAdmission`／schema2 reference 明确绑定 root wait、progress、模型账本、pending batch、原 Task/Attempt/owner 与 RunItem 摘要，不包含 `assessment_sha256`、`application_commit_sha256`、RuntimeExecutionOwner 或 lease token。旧 schema1 assessment admission 保持原读取格式；schema2 reference 由显式 reader 解析，未知/不支持格式延迟，身份/范围漂移失败。
+- admission 与既有 `case_settle` Task、原 outbox、审计事件在同一 PostgreSQL 事务创建，ID 沿原 `settlement_recovery_task_id`。重复 `ensure` 读回同一 Task，不改旧 B、Run、RunItem、checkpoint、native 原件或模型账本。
+- `controlled_case_repark_writer_available` 默认关闭。新的 `ControlledCaseReparkSource` 被 settlement lease/ack/complete 入口识别为 admission-only 来源；没有独立 writer capability 时以 `framework_case_repark_writer_unavailable` 延迟，禁止将 schema2 proof 当终态结果或停车 receipt。
+- 测试参考位置 → 问题 → 做法：既有 schema1 `test_controlled_case_settlement_recovery.py` 与真实 Redis Worker/PEL 断言 → 验证新格式兼容和无 writer 拒领 → 扩展严格 schema/reference 正负例及两个真实 producer 保留进度强杀窗口，不修改既有 Assessment 结算断言。
+
+### TDD与验证
+
+`f696-repark-admission-red` **1 failed／42.84秒**，真实进度强杀后首次执行 ensure，按 checkpoint 8 进入旧 Assessment reader 并得到上述 `RunItem has no supported controlled result checkpoint`。这复现的是原功能缺口。接入 schema2 source reader 后，目标测试初轮 **2 failed／86.72秒**：生产 Worker 已按缺 writer 正常 defer，但测试用 `XREADGROUP` 对同一 delivery id 再消费 PEL，错误地期待 Redis 重新返回已归属的 pending 消息。沿项目 `RedisTaskQueue.consume` 与 XREADGROUP 语义核实后，改为在 Worker handler 捕获实际收到的原 `QueuedTask`，逐字段核 message id/payload/retry=0，不重新投递、不改变 PEL。随后目标 **2 passed／82.11秒**。
+
+期间一次 schema2 正向断言 **1 failed**（序列化 command 按既有 DTO 规则省略 None 字段），已改为比较 `.get(...) is None`；没有改生产 DTO/default 或削弱不变量。历史的 PEL 观测失败、修正与完整日志仍留在私有目录，不用删除/覆盖失败结果来凑绿。schema/reference 十用例 **10 passed／8.84秒**，目标两个真实 producer 场景 **2 passed／82.11秒**。随后和六个既有 settlement/protocol/recovery/approval 消费模块一起执行最终回归 **183 passed／1650.99秒，0 failure、0 error、0 skip、0 deselect**；JUnit 独立读回为 183 tests、0 failures/errors/skips。真实集成使用本机现有 PostgreSQL、Redis/独立 consumer group 与官方固定环境；本步工具/模型效果由原测试的受控合成链提供，不代表真实供应商、领域 Runner、RustFS或跨主机通过。Docker 检查时 PostgreSQL 相关容器已运行，本步没有启动/停止服务。
+
+目标源码与相关测试 `compileall` 通过；`E:\MiniConda3\envs\Agent\python.exe -m pip check` 输出 `No broken requirements found.`；`git diff --check` 退出0（仅有 Git 已知 LF/CRLF 转换提示）。ruff/mypy 未安装，未运行；没有跑全后端/前端。
+
+### 对应、边界与剩余出口
+
+| v4阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3、C/A2 §7.3／§10.1–10.2、F §14.1 | §54诊断；§696本步 | §54 Delta saver；schema2 repark source/admission；reference/approval recovery tests | 当前精确原生 messages 强杀样本1绿；codec10绿；真实准入2绿；7模块183绿 | schema2 reader不授 writer；需 recovery parking receipt、唯一原生投影、正式CLI progress-before-park强杀及ACK丢失对照 | 实施提交：待本节提交后补入实际 ID |
+
+本步没有完成 recovery parking writer、receipt、唯一 projection 或原失败空窗的完整恢复；也不改变 §695 的自然短租约/共享时钟未决诊断。本次实际提交仅包含七个相关 runtime/schema 文件、两个新测试、根 `.gitignore` 的测试白名单、质量门同步与本记录；v3草稿和 `.codex-logs` 不暂存、不提交，不 push/PR。剩余 A1/A2/A3/B/C/D/E/F、真实供应商/四传输/设备/跨主机、E4部署验收继续开放；overall goal 仍 active，完整剩余粗估 **4–8周有效开发与验收**，另计环境、供应商及发布等待。

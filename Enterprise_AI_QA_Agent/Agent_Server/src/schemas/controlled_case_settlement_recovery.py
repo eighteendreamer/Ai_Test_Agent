@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.runtime_binding import RuntimeBinding
@@ -28,6 +28,19 @@ class ControlledCaseSettlementReference(BaseModel):
         if isinstance(value, dict) and type(value.get("schema_version", 1)) is not int:
             raise ValueError("Controlled settlement reference requires an integer version")
         return value
+
+
+class ControlledCaseReparkReference(ControlledCaseSettlementReference):
+    schema_version: Literal[2]
+    scope: Literal["controlled_case_repark_reference_only"]
+
+
+def parse_controlled_case_settlement_reference(value):
+    if isinstance(value, ControlledCaseSettlementReference):
+        value = value.model_dump(mode="json")
+    reader = (ControlledCaseReparkReference if isinstance(value, dict)
+        and value.get("schema_version") == 2 else ControlledCaseSettlementReference)
+    return reader.model_validate(value)
 
 
 class ControlledCaseSettlementAdmission(BaseModel):
@@ -135,7 +148,12 @@ class ControlledCaseSettlementLease(BaseModel):
     attempt_no: int = Field(ge=1, strict=True)
     worker_id: str = Field(min_length=1)
     lease_token: str = Field(min_length=1, repr=False, exclude=True)
-    reference: ControlledCaseSettlementReference
+    reference: ControlledCaseReparkReference | ControlledCaseSettlementReference
+
+    @field_validator("reference", mode="before")
+    @classmethod
+    def read_reference(cls, value):
+        return parse_controlled_case_settlement_reference(value)
 
     @model_validator(mode="after")
     def require_scope(self):

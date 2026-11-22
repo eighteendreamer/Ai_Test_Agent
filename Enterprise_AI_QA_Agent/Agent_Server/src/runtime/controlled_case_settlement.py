@@ -155,23 +155,32 @@ class ControlledCaseSettlements:
     def _lock_delivery_source(self, cur, command, capabilities, *, controlled_case_reader=None):
         """The same original delivery scope for terminal ACK and lost reads."""
         if command.operation == "case_approval":
-            reader = self._result_reader(controlled_case_reader)
-            continuation = reader._approval_continuations
-            _require(continuation is not None and continuation._settings == self._tasks._settings,
-                "Controlled approval source requires its original history reader")
-            saved = continuation._locked(cur, command, capabilities)
+            saved = self._lock_approval_delivery_source(cur, command, capabilities,
+                controlled_case_reader=controlled_case_reader)
             return saved.case, saved.task
         return lock_case_delivery(cur, self._tasks, command, capabilities)
 
+    def _lock_approval_delivery_source(self, cur, command, capabilities, *, controlled_case_reader=None):
+        reader = self._result_reader(controlled_case_reader)
+        continuation = reader._approval_continuations
+        _require(continuation is not None and continuation._settings == self._tasks._settings,
+            "Controlled approval source requires its original history reader")
+        return continuation._locked(cur, command, capabilities)
+
     def _expired_assessment_source(self, cur, command, capabilities, *, controlled_case_reader=None):
         """Verify the lost producer and all required facts in the caller's transaction."""
+        session = self._tasks._lock_session(cur, command.session_id)
+        options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
+        case, row = self._lock_delivery_source(cur, command, capabilities, **options)
+        return self._expired_assessment_originals(cur, command, capabilities, case, row, session, **options)
+
+    def _expired_assessment_originals(self, cur, command, capabilities, case, row, session, *, controlled_case_reader=None):
+        """Reuse only originals already locked by this transaction's source reader."""
         from src.runtime.framework_event_completion import original_checkpoint_source
         from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 
         tasks, settings = self._tasks, self._tasks._settings
-        session = tasks._lock_session(cur, command.session_id)
         source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
-        case, row = self._lock_delivery_source(cur, command, capabilities, **source_options)
         checkpoint = read_result_checkpoint(case.attempt)
         _require(isinstance(checkpoint, ControlledCaseAssessmentCheckpoint)
             and not isinstance(checkpoint, ControlledCaseSettlementCheckpoint),

@@ -22,7 +22,9 @@ from src.runtime.postgres_runtime_owner import configure_runtime_owner_transacti
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.agent_task import AgentTaskCommandV2, AgentTaskRecord
 from src.schemas.controlled_case_admission import ControlledCaseApprovalAssessmentCheckpoint
-from src.schemas.controlled_case_settlement_recovery import ControlledCaseSettlementAdmission, settlement_recovery_task_id
+from src.schemas.controlled_case_settlement_recovery import (
+    ControlledCaseReparkAdmission, ControlledCaseSettlementAdmission, settlement_recovery_task_id,
+)
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.session import ExecutionEvent
 
@@ -33,6 +35,14 @@ ADMISSION_KEY = "case_settlement_admission"
 
 
 def admission_event(proof, command):
+    if isinstance(proof, ControlledCaseReparkAdmission):
+        return ExecutionEvent(id=str(uuid5(NAMESPACE_URL, "controlled-case-repark-admission:" + proof.task_id)),
+            session_id=command.session_id, timestamp=proof.admitted_at, type="test_run.case_repark_admitted",
+            payload={"task_id": proof.task_id, "turn_id": command.turn_id, "origin_task_id": proof.origin_task_id,
+                "origin_attempt_id": proof.origin_attempt_id, "origin_owner_epoch": proof.origin_owner_epoch,
+                "root_task_id": proof.root_task_id, "run_id": command.run_id, "run_item_id": command.run_item_id,
+                "run_item_execution_attempt_id": proof.run_item_execution_attempt_id,
+                "scope": proof.scope, "admission_sha256": proof.asset_sha256, "automatic_replay": False})
     return ExecutionEvent(id=str(uuid5(NAMESPACE_URL, "controlled-case-settlement-admission:" + proof.task_id)),
         session_id=command.session_id, timestamp=proof.admitted_at, type="test_run.case_settlement_admitted",
         payload={"task_id": proof.task_id, "turn_id": command.turn_id, "origin_task_id": proof.origin_task_id,
@@ -59,6 +69,19 @@ class ControlledCaseSettlementRecovery:
         source_options = self._source_options
         if self._controlled_case_reader_factory is not None:
             source_options = {"controlled_case_reader": self._controlled_case_reader_factory(capabilities=capabilities)}
+        if command.operation == "case_approval":
+            session = self._tasks._lock_session(cur, command.session_id)
+            saved = self._originals._lock_approval_delivery_source(cur, command, capabilities, **source_options)
+            if saved.case.attempt.checkpoint_version in {8, 14}:
+                from src.runtime.controlled_case_repark_recovery import read_expired_repark_source
+
+                reader = self._originals._result_reader(source_options.get("controlled_case_reader"))
+                continuation = reader._approval_continuations
+                if continuation is None:
+                    raise ValueError("Controlled repark recovery requires its original approval history reader")
+                return read_expired_repark_source(cur, self._originals, saved, continuation, capabilities)
+            return self._originals._expired_assessment_originals(cur, command, capabilities,
+                saved.case, saved.task, session, **source_options)
         return self._originals._expired_assessment_source(cur, command, capabilities, **source_options)
 
     def _require_source_writer(self, source, capabilities):
@@ -130,6 +153,10 @@ class ControlledCaseSettlementRecovery:
         return receipt
 
     def _proof(self, cur, source, asset, admitted_at):
+        from src.runtime.controlled_case_repark_recovery import ControlledCaseReparkSource
+
+        if isinstance(source, ControlledCaseReparkSource):
+            return self._repark_proof(cur, source, asset, admitted_at)
         case = source.locked
         origin, attempt, owner = self._originals._lock_identity_rows(cur, source.owner)
         cur.execute(f"SELECT * FROM {case.store._item_table} WHERE id=%s", (case.item.id,))
@@ -148,12 +175,37 @@ class ControlledCaseSettlementRecovery:
         values = TypeAdapter(Any).dump_python(values, mode="json")
         return ControlledCaseSettlementAdmission(**values, asset_sha256=approval_value_hash(values)), origin
 
+    def _repark_proof(self, cur, source, asset, admitted_at):
+        case, saved = source.locked, source.saved
+        origin, attempt, owner = self._originals._lock_identity_rows(cur, source.owner)
+        cur.execute(f"SELECT * FROM {case.store._item_table} WHERE id=%s", (case.item.id,))
+        item = dict(cur.fetchone())
+        cur.execute(f"SELECT * FROM {case.store._attempt_table} WHERE id=%s", (case.attempt.id,))
+        case_attempt = dict(cur.fetchone())
+        values = dict(schema_version=2, scope="controlled_case_repark_admission_only",
+            task_id=settlement_recovery_task_id(source.owner.task_id, source.owner.attempt_id),
+            origin_task_id=source.owner.task_id, origin_attempt_id=source.owner.attempt_id,
+            origin_owner_epoch=source.owner.owner_epoch, root_task_id=saved.origin["id"],
+            binding_fingerprint=source.owner.binding.fingerprint,
+            run_item_execution_attempt_id=case.attempt.id, input_sha256=asset.admission.input_sha256,
+            root_wait_sha256=saved.wait.receipt_sha256, progress_asset_sha256=asset.asset_sha256,
+            model_ledger_sha256=source.model_ledger_sha256,
+            pending_batch_sha256=approval_value_hash([entry.model_dump(mode="json") for entry in source.batch]),
+            origin_task_sha256=_hash(dict(origin)), origin_attempt_sha256=_hash(dict(attempt)),
+            origin_owner_sha256=_hash(dict(owner)), run_item_sha256=_hash(item),
+            run_item_attempt_sha256=_hash(case_attempt), admitted_at=admitted_at)
+        values = TypeAdapter(Any).dump_python(values, mode="json")
+        return ControlledCaseReparkAdmission(**values, asset_sha256=approval_value_hash(values)), origin
+
     def _command(self, proof, origin, binding):
+        reference = {"origin_task_id": proof.origin_task_id, "origin_attempt_id": proof.origin_attempt_id,
+            "run_item_execution_attempt_id": proof.run_item_execution_attempt_id, "admission_sha256": proof.asset_sha256}
+        if isinstance(proof, ControlledCaseReparkAdmission):
+            reference.update(schema_version=2, scope="controlled_case_repark_reference_only")
         return AgentTaskCommandV2(task_id=proof.task_id, operation="case_settle", runtime_binding=binding,
             parent_task_id=proof.origin_task_id, reference_id=origin["reference_id"], priority=origin["priority"],
             created_at=proof.admitted_at, **{name: origin[name] for name in ENVELOPE},
-            case_settlement_reference={"origin_task_id": proof.origin_task_id, "origin_attempt_id": proof.origin_attempt_id,
-                "run_item_execution_attempt_id": proof.run_item_execution_attempt_id, "admission_sha256": proof.asset_sha256})
+            case_settlement_reference=reference)
 
     def _validate_envelope(self, cur, row, source, capabilities, key):
         raw = row["input_payload"]
@@ -184,6 +236,8 @@ class ControlledCaseSettlementRecovery:
     def _existing(self, cur, row, source, asset, capabilities, key):
         proof = self._validate_envelope(cur, row, source, capabilities, key)
         if row["status"] == "completed":
+            if isinstance(proof, ControlledCaseReparkAdmission):
+                raise TaskDeferred("framework_case_repark_writer_unavailable")
             from src.runtime.controlled_case_recovery_settlement import ControlledCaseRecoverySettlement
 
             ControlledCaseRecoverySettlement(self)._ack_source(cur, source, asset, row, proof, capabilities)
@@ -211,7 +265,14 @@ class ControlledCaseSettlementRecovery:
                 return self._existing(cur, existing[0], source, asset, capabilities, key)
             if not capabilities.controlled_case_settlement_admission_available:
                 raise TaskDeferred("framework_case_settlement_admission_unavailable")
-            self._require_source_writer(source, capabilities)
+            from src.runtime.controlled_case_repark_recovery import ControlledCaseReparkSource
+
+            repark = isinstance(source, ControlledCaseReparkSource)
+            if repark:
+                if not capabilities.controlled_case_repark_admission_available:
+                    raise TaskDeferred("framework_case_repark_admission_unavailable")
+            else:
+                self._require_source_writer(source, capabilities)
             # The complete original/run/task lock set is held. Re-observe the
             # Session lease on the DB clock rather than reuse a pre-wait check.
             session = tasks._lock_session(cur, command.session_id)

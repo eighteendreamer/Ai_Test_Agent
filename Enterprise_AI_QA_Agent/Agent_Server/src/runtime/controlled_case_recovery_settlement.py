@@ -121,6 +121,12 @@ class ControlledCaseRecoverySettlement:
         self._task_attempt(cur, row)
         return source, assessment, row, proof
 
+    def _require_writer(self, source, capabilities):
+        from src.runtime.controlled_case_repark_recovery import ControlledCaseReparkSource
+
+        if isinstance(source, ControlledCaseReparkSource) and not capabilities.controlled_case_repark_writer_available:
+            raise TaskDeferred("framework_case_repark_writer_unavailable")
+
     def _task_attempt(self, cur, row):
         if row["attempt_id"] is None:
             _require(row["attempt_no"] == 0 and row["status"] == "queued", "Controlled settlement has no captured task attempt")
@@ -171,6 +177,7 @@ class ControlledCaseRecoverySettlement:
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, settings)
             source, asset, row, proof = self._locked(cur, value, capabilities)
+            self._require_writer(source, capabilities)
             if operation == "ack":
                 return self._ack_source(cur, source, asset, row, proof, capabilities)
             if operation == "complete" and row["status"] == "completed":

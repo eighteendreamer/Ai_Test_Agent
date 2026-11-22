@@ -50,6 +50,8 @@ class FrameworkWorkerCapabilities:
     controlled_case_checkpoint_max_version: int = 14
     controlled_case_settlement_admission_available: bool = False
     controlled_case_settlement_max_version: int = 2
+    controlled_case_repark_admission_available: bool = False
+    controlled_case_repark_writer_available: bool = False
     controlled_case_settlement_available: bool = False
     controlled_case_recovery_receipt_max_version: int = 1
     controlled_case_approval_wait_max_version: int = 2
@@ -262,6 +264,12 @@ class FrameworkWorkerCapabilities:
         version = value.get("schema_version", 1) if isinstance(value, dict) else None
         if isinstance(value, dict) and (type(version) is not int or version not in {1, 2}):
             raise TaskDeferred(reason)
+        if isinstance(value, dict) and version == 2:
+            reference = value.get("case_settlement_reference")
+            if isinstance(reference, dict):
+                reference_version = reference.get("schema_version", 1)
+                if type(reference_version) is not int or reference_version not in {1, 2}:
+                    raise TaskDeferred(reason)
         try:
             command = parse_agent_task_command(value)
         except ValidationError as exc:

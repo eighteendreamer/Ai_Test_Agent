@@ -14,7 +14,10 @@ from src.schemas.controlled_case_task_input import (
 )
 from src.schemas.session import ConversationResponse
 from src.schemas.runtime_binding import RuntimeBinding, RuntimeExecutionOwner
-from src.schemas.controlled_case_settlement_recovery import ControlledCaseSettlementReference, settlement_recovery_task_id
+from src.schemas.controlled_case_settlement_recovery import (
+    ControlledCaseReparkReference, ControlledCaseSettlementReference,
+    parse_controlled_case_settlement_reference, settlement_recovery_task_id,
+)
 from src.schemas.controlled_case_approval_submission import ControlledCaseApprovalReference, case_approval_task_id
 
 
@@ -98,13 +101,19 @@ class AgentTaskCommandV2(BaseModel):
     case_execution_input: ControlledCaseMatrixTaskInputAsset | ControlledCaseFinalizationTaskInputAsset | ControlledCaseResultTaskInputAsset | ControlledCasePreparedTaskInputAsset | ControlledCaseTaskInputAsset | None = Field(
         default=None, exclude_if=lambda value: value is None)
     case_execution_reference: ControlledCaseTaskInputReference | None = Field(default=None, exclude_if=lambda value: value is None)
-    case_settlement_reference: ControlledCaseSettlementReference | None = Field(default=None, exclude_if=lambda value: value is None)
+    case_settlement_reference: ControlledCaseReparkReference | ControlledCaseSettlementReference | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     case_approval_reference: ControlledCaseApprovalReference | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("case_execution_input", mode="before")
     @classmethod
     def read_case_execution_input(cls, value):
         return parse_controlled_case_task_input(value) if value is not None else None
+
+    @field_validator("case_settlement_reference", mode="before")
+    @classmethod
+    def read_case_settlement_reference(cls, value):
+        return parse_controlled_case_settlement_reference(value) if value is not None else None
 
     @model_validator(mode="after")
     def validate_binding_identity(self):
