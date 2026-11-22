@@ -27955,3 +27955,37 @@ git diff --check
 compileall/pip check/diff实际通过；ruff/mypy未安装未运行，未跑全后端或前端。历史记录相对`0a529aba2`只追加、§694唯一，原v3 SHA再次精确核验保持。没有生产src/schema/依赖/格式或模式开关变动；仅原测试边界、relay/专项/薄包装、ignore和质量门/本记录共7文件可提交。原私有失败/成功原件及v3稿不提交，无push/PR。
 
 映射：v4 C/E §7.3/§10.1–10.2、H03 → §694 → 原生产CLI的B停车后/ACK上行前loopback故障闸门＋统一sibling全链 → 真实Redis透明转发目标红 → 单目标绿/48投递绿/2完整强杀生产绿/1默认生产绿/统一独立读回 → 本停车已提交窗口只ACK、不重复B且A原决定继续已验；停车材料未提交及其它原生恢复空窗、自然短租约/共享时钟、更多C故障、浏览器7身份、独立四传输/真实供应商/设备/跨主机、E4排空/灰度回滚及其余A1/A2/A3/B/C/D/E/F仍开放。提交`【test】验证审批停车后强杀仅确认原结果`，实际ID见Git/交付。整体goal active，**4–8周有效开发与验收**的粗估保持，环境/供应商/发布等待另计；后续按这些真实剩余出口继续，不将本窗口或本节作为整体终点。
+
+## 695. v4 C/A2、§7.3／§10.1–10.2／§14.1：保留进度后失租的重新停车准入读者（2026-11-22，实施中）
+
+续接§694 `b93d24a7b`，Git仅原v3稿/私有原件未提交，上一goal turn两提交及实际生产矩阵属于进展。本步查原progress/repark/current-wait、仅结算admission/lease/Dispatcher和兼容读者后，确认待实现架构边界：retained progress只证明原业务材料，不能冒充停车或最终Assessment；原B失租必须保留旧task/attempt/owner事实，新后继只能发布原pending batch的停车，不取得图、模型、工具或正式最终结果权限。既有case_settle/outbox及唯一停车投影应复用，不新造调度层或回退原B终态。
+
+真实缺口样本`f695-retained-gap-red` **1 failed／42.84秒、0skip/deselect**。新测试先完整调用原独立producer的progress_reply窗口，实际B工具效果后、retained材料已提交而停车未提交时kill；既有只读/不兼容读者保留原PEL，实际过期观察标记原B recovery_required，原progress reader继续读到精确asset。然后调用原ControlledCaseSettlementRecovery.ensure，真实失败为`read_result_checkpoint`拒绝checkpoint8：`RunItem has no supported controlled result checkpoint`。不是超时、messages比较或缺模块，也不能通过把进度当Assessment消除。原红测源码/SHA及原runtime revision保存在私有f695-gap-red-source；后续只修正尚未到达的测试消费为从Task store读取input（ensure返回公共AgentTaskRecord），并补原任务集合及Run不变断言，不改或删除原失败。
+
+依v4兼容先于写入，本子步先补schema2 `controlled_case_repark_admission_only`读者：沿原settlement稳定后继身份、原task/attempt/owner及RunItem摘要，另绑定root wait、原progress、模型账本与pending batch，明确没有Assessment/application commit字段。旧schema1最终结算原样可读；旧max1读者必须延迟2，未知版本/字段/范围延迟，已知身份/摘要漂移明确失败。该codec不授予重停/执行权；未来wire reference/Worker/短事务停车仍需后续实现及真实强杀验收。原真实gap红测试作为本轮自有未完成草稿保留，不混入本读者提交、不标skip或xfail；完整目标不缩小。
+
+`f695-reader-red`实际 **7 failed、8 passed／1.46秒**：新schema2正例及6个已知身份/材料漂移均被旧max1当成不支持，尚无法区分可读格式和无效材料；schema1/未知格式负例保持原绿。最小实现只新增严格frozen `ControlledCaseReparkAdmission`和显式版本parser、原Worker capability读者上限2及parser消费，不增加writer/命令类型/调度或恢复分支。新schema无Assessment/application commit、runtime_owner、lease_token；稳定后继身份仍沿原settlement_recovery_task_id，不重造调度。
+
+`f695-reader-target` **15 passed／1.32秒**为纯codec/能力正负例，不是业务准入证明。随后补真实原队列消费者，`f695-reader-live-target` **16 passed／13.06秒，0failure/error/skip/deselect**：在真实原source和合法schema1 settlement投递基础上呈现未实现reference2，实际RedisTaskWorker在wire格式门延迟，禁止PG lookup/resource acquire/RuntimeExecutionOwner构造，原payload/PEL ID/consumer/retry0/Task queued-attempt0、模型/工具/native/业务原件保持，dead-letter0。它是当前未实现wire的跨层拒领证明及max1能力反例，**不是新旧独立制品部署或实际恢复停车验收**。真实gap样本使用官方SDK/图、PG/Redis和独立进程，模型及工具效果为原受控合成，不冒称E3 RustFS/领域Runner/供应商。
+
+11源码/测试SHA/mtime冻结后，六完整模块（新reader、settlement_protocol、settlement_recovery、recovery_settlement、settlement_dispatch、approval_recovery）`f695-reader-consumers`正在原有界进程运行；终态、独立原件核验及提交随后追加。compileall和pip check已通过，无依赖、schema DDL、生产开关或共享时钟变动；原gap草稿仍未完成，未用其旧红或新codec绿替代写入契约。
+
+最终消费者原终态 **187 passed／1587.42秒，0failure/error/skip/deselect、无pytest warning**。`f695_readback.py`实际exit0：5份真实红/绿JUnit身份唯一、实际失败数/0error/skip、六模块及原PEL节点确实在最终187内，11冻结源码SHA/mtime不变，原gap失败精确为checkpoint缺结果材料、原红测源码副本与runtime revision保留，原v3 SHA和已提交历史前缀不变、§695唯一；不把codec正例当新业务writer已验。compileall/pip check/diff再验通过；ruff/mypy未安装未运行，全后端/前端未运行。当前明确未完的`test_controlled_case_approval_repark_recovery.py`本轮自有草稿不提交，未声明通过；原gap尚待后续实际修复。
+
+```powershell
+# 工作目录 Agent_Server；run_f574显式原PG/Redis测试门与DB2；Agent Python。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f695_run_gap.py
+# 真实progress_reply强杀缺口：1 failed /42.84秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f695-reader-red tests/test_controlled_case_repark_reader.py
+# 7 failed、8 passed /1.46秒；实现前。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f695-reader-live-target tests/test_controlled_case_repark_reader.py
+# 16 passed /13.06秒；实现后含真实PEL。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f695-reader-consumers tests/test_controlled_case_repark_reader.py tests/test_controlled_case_settlement_protocol.py tests/test_controlled_case_settlement_recovery.py tests/test_controlled_case_recovery_settlement.py tests/test_controlled_case_settlement_dispatch.py tests/test_controlled_case_approval_recovery.py
+# 187 passed /1587.42秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f695_readback.py
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/schemas/controlled_case_settlement_recovery.py src/runtime/framework_worker_capabilities.py tests/test_controlled_case_repark_reader.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+映射：v4 C/A2 §7.3/§10.1–10.2、F §14.1 → §695 → 原case_settle进度准入schema2严格codec/原能力读者及真实PEL边界 → 原producer强杀真实缺口1红/新codec7红 → 16目标绿/187六模块绿/独立读回 → 新进度准入格式与旧能力/未实现wire延迟已验；引用/后继准入/Scoped lease/恢复停车receipt/唯一投影/正式新CLI强杀仍待实现验收。仅本节6相关文件提交`【feat】预备审批重新停车准入读者`，实际ID见Git/交付；gap草稿/v3/私有原件不暂存，无push/PR。原自然失租、浏览器7身份、独立四协议/供应商/设备/跨主机、E4和其它A1/A2/A3/B/C/D/E/F均继续开放，整体goal active，粗估仍**4–8周有效开发与验收**，环境/供应商/发布等待另计。

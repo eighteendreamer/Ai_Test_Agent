@@ -1428,3 +1428,5 @@ retention读取新清单返回report v2，列出所有ready／invoking／unknown
 同节原监控等待admission future的`TaskDeferred`必须保留原异常对象和defer语义，记录`agent_task_monitor_deferred`及安全身份字段，不能误报`agent_task_monitor_wait_failed`。非defer的RuntimeError仍按原操作记录ERROR，取消语义不变；生产竞争Worker必须实际满足上述日志分类且无ERROR/Traceback，不能删除stderr检查来获得通过。
 
 §694 `redis_ack_fault_relay.py`只在测试loopback转发层阻断原CONTROL Lua、单key和精确stream/group/consumer的ACK；原ready/touch、其他consumer和其他Lua需真实穿透，回复原bytes保持，不能伪造ACK成功。以真实Redis长中文/CRLF原消息和PEL核验闸门后，`test_controlled_case_sibling_kill_cli.py`复用§693全部生产链，在B停车提交后、原ACK尚未上行时实际kill B；原B必须completed/attempt1、PEL仍属原B，独立CLI确认B仅ACK且全行原件不变，A仍原投递/决定；再完成A批准/拒绝以及原完整messages/对象/旧owner/终态重投断言。该窗口是已提交停车后丢失ACK，不代表native已完成但停车材料不足的空窗可自动继续，也不证明E4优雅排空。
+
+§695 `controlled_case_settlement_admission_only` schema1与`controlled_case_repark_admission_only` schema2必须由显式版本读者区分，进度准入不能读成最终Assessment。schema2固定root wait/progress/模型账本/pending batch及原任务、owner、RunItem摘要；读者max1延迟schema2，未知格式延迟，已知身份/摘要漂移必须失败。格式可读不授予执行或停车权：当前未实现的reference2需在真实队列领取前延迟，原PEL/payload/retry0/原任务attempt0及全部原件保持、无dead-letter。保留真实progress_reply强杀后原恢复缺口红测；实际准入、Task后继、恢复停车回执、唯一投影及完整强杀链通过之前，不得宣称该缺口已修。
