@@ -20,6 +20,7 @@ from tests import test_controlled_case_approval_producer_process as producer
 from tests.test_agent_task_dispatch import harness
 from tests.test_controlled_case_admission import formal_case, pg_domain, prepare_domain
 from tests.test_controlled_case_pending_approvals import pending_formal, native_originals
+from tests.test_framework_chat_models import TRANSPORTS
 from tests.test_controlled_case_approval_dispatch import dispatch_caps
 from tests.test_controlled_case_approval_claim import wire, implementation as continuations
 from tests.test_controlled_case_approval_repark import implementation as reparks
@@ -174,9 +175,19 @@ async def test_killed_b_with_retained_progress_admits_only_repark_recovery(pendi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pending_formal", [{}], indirect=True)
-async def test_recovery_writer_parks_retained_progress_without_rewriting_expired_producer(pending_formal, monkeypatch):
+@pytest.mark.parametrize(("transport", "pending_formal"), [
+    (transport, {"transport": transport}) for transport in TRANSPORTS], indirect=["pending_formal"])
+async def test_recovery_writer_parks_retained_progress_without_rewriting_expired_producer(
+        pending_formal, monkeypatch, transport):
     p = pending_formal
+    assert p.config.transport == transport
+    expected_path = {
+        "openai_chat_completions": "/v1/chat/completions",
+        "openai_responses": "/v1/responses",
+        "anthropic_messages": "/v1/messages",
+        "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
+    }[transport]
+    assert p.requests[0]["path"].split("?", 1)[0] == expected_path
     await producer.test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking(
         p, monkeypatch, "progress_reply")
     b, = [task for task in await p.s.h.tasks.list_session(p.s.session.id)

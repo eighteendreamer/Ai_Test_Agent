@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import importlib
+import json
 import logging
 from types import SimpleNamespace
 
@@ -29,6 +30,47 @@ from tests.test_framework_approval_submission import saved_facts
 from tests.test_runtime_binding_persistence import make_command
 
 
+def _pending_tool_reply(transport, options):
+    labels = ["A"]
+    if not options.get("single_tool"):
+        labels.append("B")
+    if options.get("third_tool"):
+        labels.append("C")
+    paths = {label: f"{label.lower()}.py" for label in labels}
+    reply = _tool_reply(transport)
+
+    if transport == "openai_chat_completions":
+        template = reply["choices"][0]["message"]["tool_calls"][0]
+        calls = []
+        for label in labels:
+            call = deepcopy(template)
+            call["id"] = label
+            call["function"]["arguments"] = json.dumps({"path": paths[label]}, separators=(",", ":"))
+            calls.append(call)
+        reply["choices"][0]["message"]["tool_calls"] = calls
+    elif transport == "openai_responses":
+        template = reply["output"][0]
+        reply["output"] = [{**template, "id": f"fc_fixture_{label}", "call_id": label,
+            "arguments": json.dumps({"path": paths[label]}, separators=(",", ":"))} for label in labels]
+    elif transport == "anthropic_messages":
+        template = next(block for block in reply["content"] if block["type"] == "tool_use")
+        thinking = [block for block in reply["content"] if block["type"] != "tool_use"]
+        reply["content"] = [*thinking, *[{
+            **template, "id": label, "input": {"path": paths[label]}} for label in labels]]
+    elif transport == "google_gemini_generate_content":
+        template = next(part for part in reply["candidates"][0]["content"]["parts"]
+            if "functionCall" in part)
+        parts = []
+        for label in labels:
+            call = deepcopy(template)
+            call["functionCall"].update(id=f"native-{label}", args={"path": paths[label]})
+            parts.append(call)
+        reply["candidates"][0]["content"]["parts"] = parts
+    else:
+        raise AssertionError(f"unsupported approval fixture transport: {transport!r}")
+    return reply, labels
+
+
 @pytest_asyncio.fixture
 async def pending_formal(formal_case, tmp_path, request):
     s = formal_case
@@ -38,25 +80,16 @@ async def pending_formal(formal_case, tmp_path, request):
         # manufacture an expired original after the graph has already parked.
         s.budget = s.budget.model_copy(update={"deadline_at": datetime.now(timezone.utc)
             + timedelta(seconds=options["deadline_seconds"])})
-    reply = _tool_reply("openai_chat_completions")
-    calls = reply["choices"][0]["message"]["tool_calls"]
-    calls[0]["id"], calls[0]["function"]["arguments"] = "A", '{"path":"a.py"}'
-    other = deepcopy(calls[0])
-    other["id"], other["function"]["arguments"] = "B", '{"path":"b.py"}'
-    if not options.get("single_tool"):
-        calls.append(other)
-    if options.get("third_tool"):
-        third = deepcopy(other)
-        third["id"], third["function"]["arguments"] = "C", '{"path":"c.py"}'
-        calls.append(third)
-    with _provider("openai_chat_completions", first_reply=reply) as (url, requests):
+    transport = options.get("transport", "openai_chat_completions")
+    reply, calls = _pending_tool_reply(transport, options)
+    with _provider(transport, first_reply=reply) as (url, requests):
         async def prepare_input(models):
             p = assembly(s, tmp_path / "assembly", models)
             tool = p.parts.tool_registry.get("inspect_source").model_copy(update={"permission_level": "ask"})
             p.parts.tool_registry.register_dynamic(tool, "inspect_source")
             return await prepare(s, p)
 
-        config = _config("openai_chat_completions", url)
+        config = _config(transport, url)
         async with execution(s, config, prepare_input=prepare_input, claim_task=not options.get("dispatch")) as h:
             effects = []
             async with business_bridge(h, effects, approval_required=True) as bridge:
