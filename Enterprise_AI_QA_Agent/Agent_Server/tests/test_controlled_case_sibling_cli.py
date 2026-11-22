@@ -43,7 +43,54 @@ from tests.test_smoke_execution_worker_cli import _smoke_runtime
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(any(os.getenv(key) != "1" for key in (
     "RUN_LIVE_EXECUTION_CLI_TESTS", "RUN_LIVE_RUSTFS_TESTS")),
     reason="requires owned main/CLIs, isolated stores, restricted RustFS and loopback HTTP")]
-TRANSPORT = "openai_chat_completions"
+SIBLING_TRANSPORTS = ("openai_chat_completions", "openai_responses")
+
+
+def _sibling_user_text(transport, body):
+    rows = body["messages"] if transport == "openai_chat_completions" else body["input"]
+    row, = [row for row in rows if row.get("role") == "user"]
+    content = row["content"]
+    if isinstance(content, str):
+        return content
+    return "".join(block.get("text", "") for block in content
+        if isinstance(block, dict) and block.get("type") in {"text", "input_text"})
+
+
+def _sibling_tool_outputs(transport, body):
+    if transport == "openai_chat_completions":
+        return [{"tool_call_id": row["tool_call_id"], "content": row["content"]}
+            for row in body["messages"] if row.get("role") == "tool"]
+    return [{"tool_call_id": row["call_id"], "content": row["output"]}
+        for row in body["input"] if row.get("type") == "function_call_output"]
+
+
+def _sibling_text_reply(transport, reply, response_id, content):
+    if transport == "openai_chat_completions":
+        reply["id"] = response_id
+        reply["choices"][0]["message"]["content"] = content
+        return
+    reply.update(id=response_id, status="completed", output=[{
+        "id": "msg_" + response_id.removeprefix("resp_"), "type": "message",
+        "status": "completed", "role": "assistant", "content": [{
+            "type": "output_text", "text": content, "annotations": []}]}])
+
+
+def _sibling_tool_reply(transport, reply, response_id, target):
+    calls = [{"name": "api-test-runner", "arguments": json.dumps({
+        "worker_action": "execute_task", "_case_action": {"item_key": "target"},
+        "task": {"task_id": key, "method": "GET", "path": "/" + key,
+            "full_url": target + "/" + key, "timeout_seconds": 60}})}
+        for key in ("A", "B")]
+    if transport == "openai_chat_completions":
+        reply["id"] = response_id
+        reply["choices"][0].update(finish_reason="tool_calls", message={
+            "role": "assistant", "content": "Review the two independent reads.",
+            "tool_calls": [{"id": key, "type": "function", "function": call}
+                for key, call in zip(("A", "B"), calls)]})
+        return
+    reply.update(id=response_id, status="completed", output=[{
+        "id": f"fc_{response_id}_{key}", "type": "function_call", "status": "completed",
+        "call_id": key, **call} for key, call in zip(("A", "B"), calls)])
 
 
 @contextmanager
@@ -101,8 +148,9 @@ def original_rows(settings):
 
 
 @pytest.mark.parametrize("a_decision", ["approved", "denied"])
+@pytest.mark.parametrize("transport", SIBLING_TRANSPORTS)
 async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
-        tmp_path, current_source_release, a_decision, *, boundary="complete"):
+        tmp_path, current_source_release, a_decision, transport, *, boundary="complete"):
     assert boundary in {"complete", "before_b_ack"}
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "an explicit owned test Redis is required"
@@ -110,24 +158,18 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
     with sibling_target() as (target, entered, release, effects, target_errors):
         def respond(body):
             try:
-                reply = _reply(TRANSPORT)
+                response_id = f"resp_h03_{len(sends) + 1}"
+                reply = _reply(transport)
                 if not planning:
-                    context = json.loads(next(row["content"] for row in body["messages"] if row["role"] == "user"))
+                    context = json.loads(_sibling_user_text(transport, body))
                     content = json.dumps(finish(item(context, "h03-siblings", key="target")))
                     planning.append(deepcopy(body))
-                    reply["choices"][0]["message"]["content"] = content
+                    _sibling_text_reply(transport, reply, response_id, content)
                 else:
                     graph_requests.append(deepcopy(body))
-                    previous = [row for row in body["messages"] if row["role"] == "tool"]
+                    previous = _sibling_tool_outputs(transport, body)
                     if not previous:
-                        reply["choices"][0].update(finish_reason="tool_calls", message={
-                            "role": "assistant", "content": "Review the two independent reads.",
-                            "tool_calls": [{"id": key, "type": "function", "function": {
-                                "name": "api-test-runner", "arguments": json.dumps({
-                                    "worker_action": "execute_task", "_case_action": {"item_key": "target"},
-                                    "task": {"task_id": key, "method": "GET", "path": "/" + key,
-                                        "full_url": target + "/" + key, "timeout_seconds": 60}})}}
-                                for key in ("A", "B")]})
+                        _sibling_tool_reply(transport, reply, response_id, target)
                     else:
                         assert [row["tool_call_id"] for row in previous] == ["A", "B"]
                         checks = []
@@ -139,15 +181,16 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                                 "expected_path_tokens": ["expected_status"], "operator": "equals",
                                 "observations": [{"call_id": result["output_reference"]["call_id"],
                                     "output_path_tokens": ["task_result", "response_status"]}]})
-                        reply["choices"][0]["message"]["content"] = json.dumps({"schema_version": 1,
+                        content = json.dumps({"schema_version": 1,
                             "steps": [{"item_key": "target", "status": "passed" if a_decision == "approved" else "blocked",
                                 "summary": "Original paired read evidence.", "checks": checks, "outputs": {}}]})
+                        _sibling_text_reply(transport, reply, response_id, content)
                 return reply
             except Exception as exc:
                 provider_errors.append(type(exc).__name__)
                 raise
 
-        with _provider(TRANSPORT, response_factory=respond) as (model_url, sends):
+        with _provider(transport, response_factory=respond) as (model_url, sends):
             async with _smoke_runtime(tmp_path, redis_url, object_patterns=("framework-models/*",)) as (
                     settings, processes, run_queue, objects, _owned):
                 release_store, reference = current_source_release
@@ -168,7 +211,7 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                 models = MySQLModelConfigStore(settings)
                 models.initialize()
                 model = models.upsert(ModelConfigUpdateRequest(model_name="h03-loopback", provider="openai",
-                    transport=TRANSPORT, base_url=model_url, api_key=uuid4().hex, is_active=True,
+                    transport=transport, base_url=model_url, api_key=uuid4().hex, is_active=True,
                     use_provider_defaults=False, capability_overrides=ModelCapabilitiesOverride(streaming=False),
                     max_output_tokens=2048))
                 processes.env = child_environment(settings)
@@ -397,6 +440,10 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                         assert result["case_version_id"] == case["version"]["id"] and result["verification_ids"]
                         assert effects == (["/B", "/A"] if a_decision == "approved" else ["/B"])
                         assert len(sends) == 3 and len(graph_requests) == 2 and not provider_errors and not target_errors
+                        expected_path = "/v1/responses" if transport == "openai_responses" else "/v1/chat/completions"
+                        assert all(row["path"] == expected_path for row in sends)
+                        assert [row["tool_call_id"] for row in _sibling_tool_outputs(
+                            transport, graph_requests[-1])] == ["A", "B"]
                         await worker("h03-run-ack", formal=False)
                         await drained(run_queue)
                         terminal = original_rows(settings)
@@ -466,7 +513,8 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                         assert len(pids) == len(set(pids))
                         (tmp_path / "h03-sibling-proof.json").write_text(json.dumps(make_json_safe({
                             "scope": "production main/independent CLIs; real stores/SDK/API Runner; synthetic loopback model/target",
-                            "a_decision": a_decision, "pids": pids, "run": completed, "native_messages": messages,
+                            "a_decision": a_decision, "transport": transport, "pids": pids, "run": completed,
+                            "native_messages": messages,
                             "inflight": inflight_proof, "b_ack_loss": b_loss,
                             "originals_sha256": hashlib.sha256(json.dumps(terminal, sort_keys=True).encode()).hexdigest(),
                             "verified_model_objects": verified, "effects": effects, "provider_requests": len(sends),

@@ -37,6 +37,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.postgres_identifiers import derived_postgres_table, postgres_relation_sql
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection, postgres_engine
+from src.runtime.postgres_session_store import PostgresSessionStore
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.schemas.channel_config import ChannelAdvancedSettings
 from src.schemas.model_config import ModelCapabilitiesOverride, ModelTransportOptions
@@ -53,6 +54,19 @@ def free_port():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         return listener.getsockname()[1]
+
+
+def _postgres_sql_literal(value: str) -> str:
+    if not isinstance(value, str) or "\x00" in value:
+        raise ValueError("PostgreSQL catalog text must be a NUL-free string.")
+    return "'" + value.replace("'", "''") + "'"
+
+
+def test_postgres_sql_literal_escapes_catalog_text():
+    assert _postgres_sql_literal("UTF8") == "'UTF8'"
+    assert _postgres_sql_literal("O'Reilly") == "'O''Reilly'"
+    with pytest.raises(ValueError):
+        _postgres_sql_literal("invalid\x00locale")
 
 
 def configure_live_rustfs(settings):
@@ -169,8 +183,22 @@ async def isolated_runtime(
         # execution_options(isolation_level="AUTOCOMMIT") on a connection.
         with postgres_engine(base).connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             assert conn.exec_driver_sql("SELECT 1 FROM pg_database WHERE datname=%s", (database,)).first() is None
-            conn.exec_driver_sql(f'CREATE DATABASE "{database}" TEMPLATE template0')
+            encoding, collation, character_type = conn.exec_driver_sql(
+                "SELECT pg_encoding_to_char(encoding), datcollate, datctype "
+                "FROM pg_database WHERE datname=current_database()"
+            ).one()
+            conn.exec_driver_sql(
+                f'CREATE DATABASE "{database}" TEMPLATE template0 '
+                f'ENCODING {_postgres_sql_literal(encoding)} '
+                f'LC_COLLATE {_postgres_sql_literal(collation)} '
+                f'LC_CTYPE {_postgres_sql_literal(character_type)}'
+            )
             created_database = True
+            created_facts = conn.exec_driver_sql(
+                "SELECT pg_encoding_to_char(encoding), datcollate, datctype "
+                "FROM pg_database WHERE datname=%s", (database,)
+            ).one()
+            assert created_facts == (encoding, collation, character_type), (database, created_facts)
         with mysql_raw_connection(settings) as conn, conn.cursor() as cur:
             for name in config_tables:
                 cur.execute("SHOW TABLES LIKE %s", (name,))
@@ -477,6 +505,13 @@ async def exercise_production_execution_cli(tmp_path, model_limit, mixed_report,
                     return response.json()
 
                 project = await post("/projects", {"project_key": "cli-" + uuid4().hex, "name": "实际 CLI 生命周期", "base_url": business}, 201)
+                parent = await post("/sessions", {"project_id": project["id"], "mode_key": "api_testing",
+                    "preferred_model": model.key})
+                trusted = await PostgresSessionStore(settings).get_session(parent["id"])
+                assert trusted is not None
+                trusted.metadata.update(environment="testing", resource_scope={
+                    "project_id": project["id"], "project_url": business})
+                await PostgresSessionStore(settings).save_session(trusted)
                 if mixed_report:
                     saved_policy = await client.put(f"/projects/{project['id']}/case-plans/policy",
                         json=CasePlanningPolicy(receipt_correction_protocol="case-receipt-correction-v1",
@@ -504,7 +539,7 @@ async def exercise_production_execution_cli(tmp_path, model_limit, mixed_report,
                     "candidate_case_ids": [case_id]}, 201)
                 assert plan["status"] == "planned", plan
                 path = f"/projects/{project['id']}/case-plans/{plan['id']}/runs"
-                payload = {"creation_key": "cli-launch", "mode_key": "api_testing"}
+                payload = {"creation_key": "cli-launch", "mode_key": "api_testing", "session_id": parent["id"]}
                 detail = await post(path, payload, 201)
                 run_id, item_id = detail["run"]["id"], detail["items"][0]["id"]
                 assert not effects
