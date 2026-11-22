@@ -28149,6 +28149,6 @@ JUnit 和八份逐格 proof 独立读回均匹配：每格 3 次模型请求／5
 
 | v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| P0 §8.3 比较不变；C／E §7.3／§10.1–10.2 H03 标准 sibling 窗口 | §54 根因、§693 Chat、§699 Responses、§700 四协议 | `test_controlled_case_sibling_cli.py`；`test-quality-gates.md` | 固定四协议 SDK＋真实 main/独立 CLI/PG/MySQL/Redis/受限 RustFS；八格 8 passed，0 failure/error/skip；proof 8/8 对账 | 仅 H03 标准并行窗口；强杀 H03、自然短租约/共享时钟、schema DDL deadlock、真实供应商与领域 Runner、跨主机、E4，以及 A1/A2/A3/B/C/D/E/F 其余条款仍待 | 提交 id 在本节下方补记 |
+| P0 §8.3 比较不变；C／E §7.3／§10.1–10.2 H03 标准 sibling 窗口 | §54 根因、§693 Chat、§699 Responses、§700 四协议 | `test_controlled_case_sibling_cli.py`；`test-quality-gates.md` | 固定四协议 SDK＋真实 main/独立 CLI/PG/MySQL/Redis/受限 RustFS；八格 8 passed，0 failure/error/skip；proof 8/8 对账 | 仅 H03 标准并行窗口；强杀 H03、自然短租约/共享时钟、schema DDL deadlock、真实供应商与领域 Runner、跨主机、E4，以及 A1/A2/A3/B/C/D/E/F 其余条款仍待 | `75ff58b1e` |
 
 本子步完成不代表全系统接入完成。P0 强杀恢复原 native messages 样本仍沿 §54／§696 的独立结果；本矩阵没有覆盖该缺口的所有时序。目标保持 active，按当前完整出口粗估仍需 **4–8 周有效开发与验收**，另计服务、真实供应商和发布等待。
