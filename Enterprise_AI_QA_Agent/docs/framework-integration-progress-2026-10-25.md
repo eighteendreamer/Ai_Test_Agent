@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§702）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§696 当前源码精确样本与 §701 四协议强杀格已有通过证据。本轮把 retained-progress 后的 recovery writer 窗口扩到四协议，模块 10 项与独立 Worker 消费者 3 项最终回归通过；测试／质量门提交 `60d79390e`。该窄窗口不关闭自然短租约/H07 或完整 v4 范围；最终状态以末节为准。**
+**当前续接入口（2026-11-23，§703）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§702 已覆盖四协议 retained-progress recovery writer，§703 将 admission-only reader 扩到四协议并保留 Chat 单工具场景，最终 admission 矩阵 5 项、recovery 模块 13 项通过；测试／质量门提交 `790173024`。自然短租约/H07 与完整 v4 范围仍开放；最终状态以末节为准。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -28236,3 +28236,38 @@ git diff --check
 | P0 §8.3 原生消息严格比较不变；A2-3／C §7.3、§10.1–10.2、§15 recovery parking | §54 根因、§696精确样本、§701 ACK 丢失矩阵、§702 本步 | `test_controlled_case_pending_approvals.py` transport fixture；`test_controlled_case_approval_repark_recovery.py` 四协议 writer；`docs/test-quality-gates.md` | 真实 fixture 前环境 error 被定位并复验；代码红测 1 failed；Responses 1绿；最终四协议 4绿、模块 10绿、独立 settlement 消费者 3绿；静态检查与 PG 原配置还原通过 | 仅 retained-progress／progress_reply 后 writer 窗口；自然短租约/H07、其它 parking 前强杀、真实供应商/Runner、跨主机、E4 和完整 A1/A2/A3/B/C/D/E/F 仍待 | `60d79390e`（测试／质量门；本节由本次 docs commit 提交） |
 
 本子步不代表 P0、H03 或全系统完成。自然短租约共享时钟因果在 §681–§682 已用多种临时环境对照仍未解决；不重复调 clocksource、timesyncd、tick/frequency 或重跑同身份求绿。沿 v4 依赖继续覆盖剩余停车窗口及 A1/A2/A3/B/C/D/E/F；整体仍 active，按当前可见出口粗估 **4–8 周有效开发与验收**，另计环境、真实供应商与发布等待。
+
+## 703. v4 P0／§8.3、A2-3／C §7.3、§10.1–10.2、§15：保留进度后的 admission-only reader 四协议覆盖（2026-11-23）
+
+续接 §702（测试／质量门 `60d79390e`，进度记录 `b92ca81e7`）。本步把 `test_killed_b_with_retained_progress_admits_only_repark_recovery` 从原 Chat 两工具／单工具覆盖扩为 Chat 两工具、Chat 单工具、Responses、Anthropic Messages、Gemini GenerateContent 五格。复用 §702 已验证的同一正式 transport fixture 和生产 producer 强杀 helper；只验证原 progress 已保留、recovery admission 已产生时，writer capability 关闭的恢复 reader 仍只读延迟、不 claim、不执行、不停车。没有生产代码、租约、DDL、依赖或运行路由变更，也没有真实供应商调用。
+
+参考位置 → 解决的问题 → 本项目采用方式：`test_controlled_case_approval_repark_recovery.py::test_killed_b_with_retained_progress_admits_only_repark_recovery`、§696 schema2 admission reader 和 §702 四协议 `_pending_tool_reply` → 旧 admission 消费者只有 Chat 的多工具和单工具两个场景，不能证明四 SDK 原生调用传输到相同 read-only boundary → 保留原两项 Chat 样本，再为另外三种 transport 复用项目固定官方 SDK、loopback provider/config、真实 `progress_reply` producer 强杀和同一 admission/read-only receipt oracle；抽出 `_assert_pending_transport` 共用 endpoint 检查，避免 writer 与 admission 矩阵各自维护不同路径表。此处是测试覆盖扩展而非新生产行为，故不伪造目标缺陷红测；每格均以本机真实 PG/Redis 和独立 producer 实际运行。
+
+### 实际验证与环境还原
+
+用户此前授权的临时 PG 连通设置按原哈希重新核对后复用，宿主真实驱动 query 确认客户端来自 Docker bridge `172.17.0.1/32`。目标矩阵与整个 recovery 模块通过后恢复保存的原 `postgresql.conf`／`pg_hba.conf`，重启容器内 PostgreSQL；原 SHA256 为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，owner/mode `postgres:postgres`／640，`listen_addresses=localhost`，容器内 `pg_isready` accepting connections。临时配置和所有测试证据保存在私有 `.codex-logs/`，不提交。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f703-admission-transport-matrix `
+  tests/test_controlled_case_approval_repark_recovery.py::test_killed_b_with_retained_progress_admits_only_repark_recovery
+# 5 passed／166.80 秒；JUnit 5 tests，0 failures/errors/skips
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f703-recovery-module-final `
+  tests/test_controlled_case_approval_repark_recovery.py
+# 13 passed／464.99 秒；JUnit 13 tests，0 failures/errors/skips
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  tests/test_controlled_case_approval_repark_recovery.py tests/test_controlled_case_pending_approvals.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# compileall 退出 0；No broken requirements found.
+git diff --check
+# 退出 0；仅有既知 LF/CRLF 转换提示
+```
+
+`§702` writer 四格仍为 4 passed、recovery writer/receipt 全模块 10 passed、独立 settlement 进程消费者 3 passed；本步由于只更改 recovery 测试参数与共享 endpoint assertion，全模块 13 项在本次源码重新通过；未重跑独立 consumer 文件。新的 admission 五格逐项确认选择的实际 SDK endpoint，并保留原 producer Task/Attempt、owner、Run/RunItem、官方 checkpoint/native 原件和 Stream/PEL；新 admission 仅 queued/attempt 0，writer 不可用时原 delivery 不 ACK、没有正式结果或图／模型／工具重执行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 原生 messages 比较不变；A2-3／C §7.3、§10.1–10.2、§15 admission-only repark source | §54 根因、§696 admission、§702 writer 四协议、§703 本步 | `test_controlled_case_approval_repark_recovery.py` admission matrix 与 `_assert_pending_transport`；`test-quality-gates.md` | admission 5 passed；完整 recovery 模块 13 passed；0 failure/error/skip；compileall、pip check、diff check 与 PG 配置还原通过 | 只证明恢复 admission/read-only boundary 与 writer 窗口；自然短租约/H07、其它审批强杀空窗、真实供应商/Runner、跨主机、E4 与完整 A1/A2/A3/B/C/D/E/F 仍待 | `790173024`（测试／质量门；本节由本次 docs commit 提交） |
+
+本步不代表 P0、A2-3 或全系统完成。自然短租约共享时钟首因仍按 §681–§682 的真实失败和失败对照保留；沿完整 v4 依赖继续推进，整体目标保持 active。当前全部剩余范围仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商与发布等待。
