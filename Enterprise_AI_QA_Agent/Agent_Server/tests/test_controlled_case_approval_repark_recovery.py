@@ -247,12 +247,14 @@ async def test_recovery_writer_parks_retained_progress_without_rewriting_expired
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pending_formal", [{}], indirect=True)
+@pytest.mark.parametrize(("transport", "pending_formal"), [
+    (transport, {"transport": transport}) for transport in TRANSPORTS], indirect=["pending_formal"])
 async def test_recovery_parking_transaction_kill_rolls_back_before_original_delivery_reclaims(
-        pending_formal, monkeypatch):
+        pending_formal, monkeypatch, transport):
     from redis.asyncio import Redis
 
     p = pending_formal
+    _assert_pending_transport(p, transport)
     await producer.test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking(
         p, monkeypatch, "progress_reply")
     b, = [task for task in await p.s.h.tasks.list_session(p.s.session.id)
