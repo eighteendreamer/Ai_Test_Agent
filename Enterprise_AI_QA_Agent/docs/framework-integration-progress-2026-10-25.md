@@ -28088,3 +28088,30 @@ TDD 与失败证据：最早 f698-repark-transaction-red 在 fixture setup 因 P
 事件历史断言增强后的最终复验（上文 65.35／291.60／92.26 秒为新增原始 event history 断言前的首轮绿色，保留作历史，不代替以下最终精确测试）：
 直接 pytest 因 RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS 未设置而 1 skipped；使用项目既有 run_f574 闸门后，第一次连接仍报 PostgreSQL server closed unexpectedly。只读核对发现容器内 PG19 正常运行但按已恢复的原始 listen_addresses=localhost 仅接收容器 loopback，Docker 端口探测虽通、宿主 PG 协议连接仍失败。按此前已授权边界复用并核验 f697 保存的临时配置：仅设置 listen_addresses=* 并为 Docker bridge 172.17.0.0/16 增一条 scram-sha-256 规则；另存本轮还原点，哈希与原配置一致后才应用。目标精确事件历史断言 1 passed／68.54秒；审批恢复模块 7 passed／315.65秒；独立 settlement Worker/进程消费者 3 passed／96.01秒。三份最终 JUnit 均核为0 failure/error/skip；目标还直接核验杀死 Attempt 1 后只存在 Attempt 1 claim，重领成功后事件顺序身份为 Attempt 1 claim、Attempt 2 claim、Attempt 2 completed，未删除旧事实。
 测试后用本轮还原点恢复 PostgreSQL 配置，pg_ctlcluster 19 main restart 退出0；容器内 pg_isready 返回 accepting connections，只读 SHOW listen_addresses 返回 localhost；postgresql.conf／pg_hba.conf SHA256 分别为 267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a／b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f，owner/mode postgres:postgres／640。所有测试输出、跳过／失败原件、临时配置快照留在私有 .codex-logs/，不提交；不会把 restore 后的 Docker TCP probe 当作 PG query 可用。
+
+## 699. v4 P0／§8.3、C／E／§7.3、H03：生产 sibling 审批矩阵扩展到 OpenAI Responses（2026-11-22）
+
+续接 §698 `f6e86ad60`；用户 v3 方案草稿与私有 `.codex-logs/` 保持未暂存。v4 §8.3 的 messages/state 原生等价比较不变，本步扩展 §693 生产 sibling 竞争窗口的 SDK 传输覆盖，并修正该真实链所用隔离 PostgreSQL fixture 对 template0 默认编码的错误假设。只改测试、测试夹具与质量门；没有生产路由、领域 Runner、模型生产实现、schema、依赖或租约变化。
+
+参考位置 → 解决的问题 → 采用方式：`tests/test_framework_chat_models.py::_reply/_tool_reply` 提供固定 SDK 的 Responses envelope；当前固定 `langchain-openai==1.6.2` 源 `E:\MiniConda3\envs\Agent\Lib\site-packages\langchain_openai\chat_models\base.py::_construct_responses_api_input`（4773行）将工具结果编码为 `function_call_output` 并以 `call_id` 配对（4836行），不使用 Chat `messages/tool`。原 `test_controlled_case_sibling_cli.py` 只覆盖 Chat，因此直接扩展它的现有本地 HTTP 响应器、生产 main／Run CLI／v2 Worker、原治理与 API Runner；每个原生回复 ID 唯一，按 transport 解析 user、function call 与 function output，并实际断言路径、顺序、调用数和 call_id。没有新增生产分支或模拟生产执行。
+
+隔离数据库根因：原 `tests/test_execution_worker_cli.py::isolated_runtime` 通过 `CREATE DATABASE ... TEMPLATE template0` 创建数据库但未指定编码／locale。实际只读 catalog 显示应用基库 `QA_Agent` 为 UTF8／C／C，而 PostgreSQL 19 的 `template0` 为 SQL_ASCII。首轮 Responses 生产 CLI 样本因此在应用 lifespan 内由固定 SQLAlchemy 2.0.53 收到 bytes 型 `version()` 并以 `TypeError: cannot use a string pattern on a bytes-like object` 退出，尚未进入 Responses 断言。失败运行留下的 `up_execution_cli_ca60aa3216a549f8` 经核为测试 owner `postgres`、0 个连接、0 个用户关系且其目录创建时间对应本次运行；只删除该精确测试库并复核不存在。之后 fixture 从当前基库 catalog 读取 encoding／collation／ctype，在保持 `template0` 的同时显式创建并回读核对；新单测验证 catalog literal 的单引号加倍和 NUL 拒绝。依据 PostgreSQL `CREATE DATABASE` 对 `template0` 与编码／locale 组合的文档契约；不假定 template0 与业务库配置一致。
+
+H03 原夹具失败也保留：扩充后的首次跨层运行 **1 passed、3 failed／104.92秒**。三个业务变体实际收到 `untrusted_private_target` 拒绝；模型夹具随后把拒绝结果错误地按成功输出索引，抛 `KeyError: 'task_result'`，并非 Responses 生产 defect。沿 §693 已有 `test_controlled_case_sibling_cli.py` 装配确认 loopback 私网目标必须由服务端父 Session `resource_scope` 授权；本 fixture 原先没有该授权。测试现在先创建 parent session、用服务端保存 `{project_id, project_url}` 的既有 scope 并把 session id 绑定正式 Run，保持生产安全策略不变。另一次预检脚本将项目 dict row 当 tuple 读取而误判连接；按带列别名读取修正。一次未设置 live gate 的直接 pytest **1 skipped**，随后在项目 `run_f574.py` 闸门下运行；首个绿 JUnit 后外层私有脚本的退出码初值仍为1，修正脚本后再运行取得端到端 exit 0。以上失败、skip 与日志均保留，不替换或删除既有历史。
+
+### 最终验证
+
+- SDK 原生工具往返：`python -m pytest tests/test_framework_chat_models.py::test_native_tool_call_and_signature_survive_archive_and_tool_result -k openai_responses ...`，**2 passed／7.32秒**；固定 SDK 能保存 Responses 工具调用并把同一 call_id 送回 `function_call_output`。
+- H03 生产 transport 矩阵：`python -X utf8 .codex-logs/run_f574.py f699-sibling-four-matrix tests/test_controlled_case_sibling_cli.py`，**4 passed／1467.52秒**，0 failure/error/skip/deselect。独立读回四份 proof/JUnit：Chat Completions 与 Responses 分别覆盖 A approved/denied；每格三次模型请求且 B 在途证据存在，批准效果 `/B,/A`，拒绝效果只 `/B`；两类端点都逐格匹配，原五条 native messages 与 runtime state／snapshot 全字段相等，终态重复投递无额外模型或业务效果。
+- 原 production CLI 跨层消费者：最终 `f699-cli-fixture-consumers-final`，测试模块 **4 passed／218.39秒**，0 failure/error/skip/deselect；包含 catalog literal 单测及 complete、budget-exhausted、receipt-correction 三种正式 API／独立 Worker 变体。专属 PostgreSQL 数据库经项目 Python 实际创建，应用 API 和 Redis Worker 正常启动，complete 变体回到 `waiting_approval` 并经原审批收尾；错误的私网拒绝不再出现。较早红轮与第一绿轮原 JUnit 分开保留。
+- `compileall` 两个修改的 Python 测试文件通过；`pip check` 为 `No broken requirements found.`；暂存前与暂存后的 `git diff --check` 均 exit 0（只出现既有 LF/CRLF 提示）。ruff/mypy 未安装，未运行。
+
+PostgreSQL 复用本线程先前明确授权的临时 loopback 测试窗口：应用前核配置哈希与既有原件一致，测试期间临时 `listen_addresses='*'` 并加入 Docker bridge `172.17.0.0/16 scram-sha-256` 规则；两个生产 CLI 回归结束后从原件还原、重启，核 `listen_addresses=localhost`、容器 `pg_isready` 接受连接、owner/mode `postgres:postgres`／640，`postgresql.conf` 与 `pg_hba.conf` SHA256 分别恢复为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a` 与 `b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`。测试原件和配置快照仍仅在私有 `.codex-logs/`。
+
+### 对应、范围与剩余出口
+
+| v4阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 原生 messages 比较不变；C／E §7.3、§10.1–10.2／H03 sibling | §54 根因诊断、§693 Chat sibling、§698 Attempt 回执、§699 transport 扩展 | `test_controlled_case_sibling_cli.py`、`test_execution_worker_cli.py`、`test-quality-gates.md` | Responses 官方 SDK 往返2绿；真实 main／隔离存储／独立 CLI 四格4绿；原 CLI fixture消费者4绿；静态检查通过 | 只覆盖 OpenAI Chat 与 Responses 的这个 sibling 窗口；Anthropic／Gemini sibling、其它审批/强杀时序、自然短租约根因、真实供应商/Runner、跨主机及 E4 未验；P0完整矩阵与 A1/A2/A3/B/C/D/E/F 其余范围继续开放 | `dc21e01d1`（测试/质量门）；本节后续 docs commit 另记 |
+
+本步只证明 H03 已有同批 sibling 场景在两个 OpenAI 传输下的本地合成服务行为，不能称四协议矩阵或全项目完成。goal 保持 active；依据当前完整出口仍粗估全项目 **4–8周有效开发与验收**，另计环境、供应商和发布等待。
