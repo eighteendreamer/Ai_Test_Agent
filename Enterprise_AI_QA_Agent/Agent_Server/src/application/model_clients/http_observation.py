@@ -83,6 +83,7 @@ class ProviderCallObservation:
     _response_headers: dict[str, str] = field(default_factory=dict, repr=False)
     _response_status_code: int | None = None
     _token: Token[ProviderCallObservation | None] | None = field(default=None, repr=False)
+    model_responses: list[Any] = field(default_factory=list, repr=False)
     stream_performance: StreamPerformanceObservation = field(default_factory=StreamPerformanceObservation, repr=False)
     graph_stream_observed: bool = False
     stream_metrics_recorded: bool = field(default=False, repr=False)

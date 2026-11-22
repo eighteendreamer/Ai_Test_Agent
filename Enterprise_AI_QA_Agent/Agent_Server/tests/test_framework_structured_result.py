@@ -24,6 +24,7 @@ from tests.test_framework_message_result_reconstruction import (
 from tests.test_framework_approval_graph_input import prepared_approval_runtime, frozen_approval_result, replace_stage
 from tests.test_framework_approval_result_reconstruction import approval_asset_gap
 from tests.test_framework_graph_input_asset import expected_graph_stage_version
+from tests.test_framework_chat_models import TRANSPORTS, _tool_reply
 
 
 def guidance():
@@ -34,6 +35,23 @@ def guidance():
 def structured_message(**updates):
     return AIMessage(id="structured-answer", content="", tool_calls=[{
         "id": "cognitive-output", "name": "FrameworkCognitiveResult", "args": {**guidance(), **updates}, "type": "tool_call"}])
+
+
+def structured_tool_reply(transport, value):
+    reply = _tool_reply(transport)
+    if transport == "openai_chat_completions":
+        reply["choices"][0]["message"]["tool_calls"] = [{"id": "cognitive-output", "type": "function", "function": {
+            "name": "FrameworkCognitiveResult", "arguments": json.dumps(value)}}]
+    elif transport == "openai_responses":
+        reply["output"][0].update(call_id="cognitive-output", name="FrameworkCognitiveResult",
+            arguments=json.dumps(value))
+    elif transport == "anthropic_messages":
+        tool_use = next(block for block in reply["content"] if block["type"] == "tool_use")
+        tool_use.update(id="cognitive-output", name="FrameworkCognitiveResult", input=value)
+    else:
+        function_call = reply["candidates"][0]["content"]["parts"][0]["functionCall"]
+        function_call.update(id="cognitive-output", name="FrameworkCognitiveResult", args=value)
+    return reply
 
 
 @pytest.mark.asyncio
@@ -235,34 +253,87 @@ async def test_rehashed_result_cannot_drop_the_original_structured_contract(froz
 
 
 @pytest.mark.asyncio
-async def test_official_structured_tool_strategy_preserves_governed_wire_and_evidence(harness, monkeypatch):
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_official_structured_tool_strategy_preserves_governed_wire_and_evidence(harness, monkeypatch, transport):
     from src.application.models.framework_model_evidence import FrameworkModelEvidence
     from src.application.artifacts.artifact_storage_service import ArtifactStorageService
     from tests.test_artifact_storage_service import _RustFSClient
     from tests.test_framework_model_policy import governed, execute
-    from tests.test_framework_chat_models import _config, _provider, _tool_reply
+    from tests.test_framework_chat_models import _config, _provider
 
-    reply = _tool_reply("openai_chat_completions")
-    reply["choices"][0]["message"]["tool_calls"] = [{"id": "cognitive-output", "type": "function", "function": {
-        "name": "FrameworkCognitiveResult", "arguments": json.dumps(guidance())}}]
-    with _provider("openai_chat_completions", first_reply=reply) as (url, requests):
-        async with governed(harness, _config("openai_chat_completions", url)) as h:
+    structured = guidance()
+    reply = structured_tool_reply(transport, structured)
+    with _provider(transport, first_reply=reply) as (url, requests):
+        async with governed(harness, _config(transport, url)) as h:
             objects = ArtifactStorageService(h.settings)
             client = _RustFSClient()
             monkeypatch.setattr(objects, "_rustfs_client", lambda: client)
             h.policy._evidence = FrameworkModelEvidence(objects=objects)
             result = await execute(h, replace(h.request, structured_output_version=1))
-            assert result.output_text == "" and result.metadata["structured_result"] == guidance()
+            assert result.output_text == "" and result.metadata["structured_result"] == structured
             assert len(requests) == 1
-            tool, = requests[0]["body"]["tools"]
-            assert tool["function"]["name"] == "FrameworkCognitiveResult"
-            assert tool["function"]["parameters"]["additionalProperties"] is False
+            expected_path = {
+                "openai_chat_completions": "/v1/chat/completions",
+                "openai_responses": "/v1/responses",
+                "anthropic_messages": "/v1/messages",
+                "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
+            }[transport]
+            assert requests[0]["path"] == expected_path
+            wire = json.dumps(requests[0]["body"])
+            assert "FrameworkCognitiveResult" in wire
+            assert all(f'"{key}"' in wire for key in (
+                "schema_version", "scope", "summary", "evidence_refs", "limitations"))
+            if transport == "google_gemini_generate_content":
+                assert '"additionalProperties"' not in wire
+            else:
+                assert '"additionalProperties": false' in wire
             budget = await h.calls.snapshot(h.binding)
             call, = budget.calls
             assert call.phase == "completed" and budget.actual_tokens == 10
             saved = await h.policy._evidence.read_response(h.binding, call.intent, call.response_observations[0].response)
-            assert saved["data"]["structured_response"] == guidance()
-            assert saved["data"]["messages"][0]["data"]["tool_calls"][0]["id"] == "cognitive-output"
+            assert saved["data"]["structured_response"] == structured
+            structured_calls = [item for message in saved["data"]["messages"]
+                for item in message["data"].get("tool_calls", [])
+                if item.get("name") == "FrameworkCognitiveResult"]
+            assert [item["id"] for item in structured_calls] == ["cognitive-output"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_official_structured_tool_strategy_validates_native_output_without_retry(harness, monkeypatch, transport):
+    from tests.test_framework_model_policy import governed, execute
+    from tests.test_framework_chat_models import _config, _provider
+    from src.application.models.framework_model_evidence import FrameworkModelEvidence
+    from src.application.artifacts.artifact_storage_service import ArtifactStorageService
+    from tests.test_artifact_storage_service import _RustFSClient
+
+    invalid = {**guidance(), "unexpected": "must be rejected locally"}
+    reply = structured_tool_reply(transport, invalid)
+
+    with _provider(transport, first_reply=reply) as (url, requests):
+        async with governed(harness, _config(transport, url)) as h:
+            objects = ArtifactStorageService(h.settings)
+            client = _RustFSClient()
+            monkeypatch.setattr(objects, "_rustfs_client", lambda: client)
+            h.policy._evidence = FrameworkModelEvidence(objects=objects)
+            from langchain.agents.structured_output import StructuredOutputValidationError
+
+            with pytest.raises(DeepAgentRuntimeError) as error:
+                await execute(h, replace(h.request, structured_output_version=1))
+            assert isinstance(error.value.__cause__, StructuredOutputValidationError)
+            assert len(requests) == 1
+            budget = await h.calls.snapshot(h.binding)
+            assert budget.reserved_calls == 1 and budget.unknown_calls == 0 and budget.actual_tokens == 10
+            call, = budget.calls
+            assert call.phase == "completed" and call.usage.total_tokens == 10
+            saved = await h.policy._evidence.read_response(h.binding, call.intent,
+                call.response_observations[0].response)
+            structured_calls = [item for message in saved["data"]["messages"]
+                for item in message["data"].get("tool_calls", [])
+                if item.get("name") == "FrameworkCognitiveResult"]
+            assert len(structured_calls) == 1
+            assert structured_calls[0]["id"] == "cognitive-output"
+            assert structured_calls[0]["args"] == invalid
 
 
 def test_structured_output_defaults_off():

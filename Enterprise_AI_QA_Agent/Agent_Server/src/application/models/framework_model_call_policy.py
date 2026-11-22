@@ -78,6 +78,20 @@ def model_usage(value) -> FrameworkModelUsage | None:
         for name in ("input_tokens", "output_tokens", "total_tokens")})
 
 
+def completed_observed_model_response(observation, error):
+    """Recover only ToolStrategy's local validation error for its exact native response."""
+    from langchain.agents.structured_output import StructuredOutputValidationError
+
+    if isinstance(error, asyncio.CancelledError) or not isinstance(error, StructuredOutputValidationError):
+        return None
+    if (observation is None or observation.request_attempt_count != 1 or not observation.response_complete
+        or not isinstance(observation.response_status_code, int)
+        or not 200 <= observation.response_status_code < 300 or len(observation.model_responses) != 1):
+        return None
+    message, = observation.model_responses
+    return message if isinstance(message, AIMessage) and message == error.ai_message else None
+
+
 def dto_model_usage(result, *, transport: str) -> FrameworkModelUsage | None:
     """Read complete native counters; missing facts retain the reservation."""
     usage = result.response_summary.get("usage")
@@ -370,26 +384,33 @@ class FrameworkModelCallPolicy:
         intent = await self._start_intent(owner=owner, intent=intent, envelope=envelope,
             model_visible_input_tokens=model_visible_input_tokens)
         observation = None
+        send_error = None
         try:
             active_observation = current_provider_call_observation()
             if active_observation is None:
                 with observe_provider_call(intent.logical_call_id, intent.transport) as created_observation:
+                    active_observation = created_observation
                     result = await send()
-                active_observation = created_observation
             else:
                 result = await send()
         except (Exception, asyncio.CancelledError) as exc:
-            code = "request_cancelled" if isinstance(exc, asyncio.CancelledError) else "provider_request_failed"
-            try:
-                await self._calls.mark_unknown(owner, intent.attempt_id, code=code)
-            except Exception as accounting_error:
-                # Keep the original send failure visible. A failed settlement
-                # leaves invoking + its reservation for owner-bound reconciliation.
-                logger.error("framework_model_unknown_settlement_failed", extra={
-                    "binding_id": owner.binding.binding_id, "model_attempt_id": intent.attempt_id,
-                    "error_type": type(accounting_error).__name__, "request_error_type": type(exc).__name__})
-                exc.add_note("Model attempt remains reserved and requires durable reconciliation")
-            raise
+            result = completed_observed_model_response(active_observation, exc)
+            if result is None:
+                code = "request_cancelled" if isinstance(exc, asyncio.CancelledError) else "provider_request_failed"
+                try:
+                    await self._calls.mark_unknown(owner, intent.attempt_id, code=code)
+                except Exception as accounting_error:
+                    # Keep the original send failure visible. A failed settlement
+                    # leaves invoking + its reservation for owner-bound reconciliation.
+                    logger.error("framework_model_unknown_settlement_failed", extra={
+                        "binding_id": owner.binding.binding_id, "model_attempt_id": intent.attempt_id,
+                        "error_type": type(accounting_error).__name__, "request_error_type": type(exc).__name__})
+                    exc.add_note("Model attempt remains reserved and requires durable reconciliation")
+                raise
+            send_error = exc
+            logger.warning("framework_model_handler_failed_after_response_observed", extra={
+                "binding_id": owner.binding.binding_id, "model_attempt_id": intent.attempt_id,
+                "error_type": type(exc).__name__, "provider_attempt_count": active_observation.request_attempt_count})
         if self._evidence is not None:
             response = None
 
@@ -436,6 +457,8 @@ class FrameworkModelCallPolicy:
             exc.add_note("Provider response arrived; verify the durable model attempt before continuation")
             raise
         await self._capture_checkpoint_budget(owner)
+        if send_error is not None:
+            raise send_error
         return result
 
     async def _capture_checkpoint_budget(self, owner) -> None:

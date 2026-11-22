@@ -1,5 +1,6 @@
 """Observe one native graph model stream without modifying native messages."""
 from langchain_core.callbacks import AsyncCallbackHandler
+from langchain_core.messages import AIMessage
 
 from src.application.model_clients.completion import model_completion_status
 from src.application.model_clients.native_stream_facts import native_stream_facts
@@ -19,6 +20,12 @@ class FrameworkStreamObservationCallbacks(AsyncCallbackHandler):
             return  # Text without its official message chunk has no native provenance.
         self._observation.graph_stream_observed = True
         self._observation.stream_performance.text_delta(str(chunk.message.text))
+
+    async def on_llm_end(self, response, *, run_id, **kwargs):
+        generations = [generation for group in getattr(response, "generations", []) for generation in group]
+        self._observation.model_responses.extend(
+            message for generation in generations
+            if isinstance((message := getattr(generation, "message", None)), AIMessage))
 
 
 def graph_stream_performance(observation, intent, messages):
