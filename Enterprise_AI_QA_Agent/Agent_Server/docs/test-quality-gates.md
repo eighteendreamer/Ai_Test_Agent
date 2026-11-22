@@ -1422,3 +1422,7 @@ retention读取新清单返回report v2，列出所有ready／invoking／unknown
 原生环境 format／scope／acquisition 标记缺失亦须拒绝，不能借 DTO 默认值构造来源；至少用真实 native 调用后删除 acquisition 的失败样本先复现。原 Job 结果 SHA 和工件索引核验不等于媒体 bytes 全量完整性验收，应分别陈述证据范围。
 
 §661 固定 browser `task.target_url`、API `task.full_url` 及兼容计划选中 case 的 native target 必须进入既有 `ExecutionSafetyPolicy` 候选；选中 typed case 后不能再扫描 legacy product.entrypoint，未选 case、assertion expected／javascript、notes 不是请求目标。loopback／私网和 metadata 地址继续按原 trusted_resource_scope／host 规则阻断，服务器授权范围内的自有页面保持可达；API／browser／legacy compatibility 三个入口及原 command 解析需回归。真实安全门测试至少核未授权零请求和授权页面请求，skip／环境不足单独记录。
+
+§693 `test_controlled_case_sibling_cli.py` 使用真实生产 main、Run/v2 CLI、官方受控图、原治理/API Runner和隔离PG/MySQL/Redis/受限RustFS；模型及A/B两个独立GET目标为自有loopback。先通过服务端父会话授予明确目标范围，公开请求不能自授私网权限。同批A/B先批准B，B实际请求在途时HTTP受理A批准/拒绝；另一独立CLI必须真正消费A的原Stream ID而defer，PEL消费者对应A、A仍queued/attempt0，B原Task/native四表/模型账本不变、零新模型。释放B后保留A原决定与理由，后续CLI串行完成；两个结果分别正式passed/blocked、B各一次、拒绝A零请求。五messages全字段/顺序与原state/snapshot相等，捕获完整双租约的旧B saver两类写入均拒绝且全行原件不变；两completed模型调用/8对象原字节、三终态投递/完整PG原件保持。新场景固定HTTP 60秒、已有20秒执行/资源租约和2秒心跳不因失败调大，不改变共享时钟；这不是自然失租、强杀组合、独立四传输、真实供应商或E4验收。
+
+同节原监控等待admission future的`TaskDeferred`必须保留原异常对象和defer语义，记录`agent_task_monitor_deferred`及安全身份字段，不能误报`agent_task_monitor_wait_failed`。非defer的RuntimeError仍按原操作记录ERROR，取消语义不变；生产竞争Worker必须实际满足上述日志分类且无ERROR/Traceback，不能删除stderr检查来获得通过。

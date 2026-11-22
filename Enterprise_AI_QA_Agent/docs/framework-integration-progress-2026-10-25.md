@@ -27871,3 +27871,48 @@ git diff --check
 映射：v4 C/E §10.1–10.2/§12.2、H05/H07/H11的对应限定窗口 → §692 → 原生产CLI省略--once、test-only两ACK/原reference复投读者、原完整迟到交付/消息/终态重投链 → 缺接缝1红及外层分支遗漏多次红/错误推断保留 → 真实persistent错误预期1红/早返回宽松绿不采作完成 → 精确首窗1绿/88消费者绿/最终2完整窗绿/独立读回 → 单次本地持续Worker查询与原终态复投不获得原native执行权已验；不是全系统完成。仅本节5个相关文件提交 `【test】验证持续Worker查询与原投递重入`，实际ID见Git/交付；原v3稿与私有日志/脚本不暂存，无push/PR。
 
 剩余依赖：P0/H07共享时钟自然失租首因需稳定基础设施/运维查证，完整H03两并行工具审批生产入口/更多故障时序、浏览器剩余7身份、独立四协议/真实供应商/设备/多主机、E4灰度回滚与排空及其余完整A1/A2/A3/B/C/D/E/F仍按原记录逐项继续。整体goal保持active，不把本子步作为目标终点；剩余粗估仍 **4–8周有效开发与验收**，环境/供应商/发布等待另计。
+
+## 693. v4 P0／§8.3、C／E／§7.3、H03：生产 main 与独立 Worker 的同批 sibling 决定（2026-11-22，实施中）
+
+续接§692 `75c43d5a9`，原v3草稿及私有`.codex-logs/`保留。重新核v4、§52–54、§242–244和最新§692，当前P0 messages顺序根因仍为§54的Delta task_path读取修复，不根据v4旧现状重复实现。先实际运行原强杀完整函数六身份：`python -X utf8 -m pytest tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling -q -rs --tb=short`，显式PG/Redis门，**6 passed／222.63秒、0skip/deselect**。保留严格原生messages比较，不将共享时钟自然失租/H07原因认定已修。
+
+原HTTP sibling／并发组：`tests/test_framework_approval_http.py::test_http_accepts_sibling_decision_while_session_is_executing`、`tests/test_controlled_case_approval_http.py::test_http_sibling_admission_does_not_wait_for_the_live_session_execution_lock`和`::test_concurrent_http_decisions_share_one_original_admission`实际 **4 passed／29.63秒、0skip/deselect**。两份结果为本轮工具原输出，尚无本轮JUnit；它们只证明既有单进程HTTP与原官方图链，不能冒称生产main/CLI双工具验收。
+
+依据位置→问题→采用：§242原producer的B在途/A受理和FIFO、原正式HTTP两模块、`test_smoke_controlled_worker_cli`/`test_controlled_case_execution_cli`的main/独立CLI/原生reader/对象核验、`test_framework_checkpoint_fencing`旧owner双写拒绝→补独立生产入口证据→新`test_controlled_case_sibling_cli.py`直接使用原main/Run/v2 CLI、原SDK/受控图/治理/API Runner，不替换生产组件。课程《Agent轨迹与协议鲁棒性》原第150行的结果＋轨迹/权限/幂等要求→同时核真实目标请求、原Task/Attempt、PEL、messages完整原件、模型对象和正式裁决，而不是仅看模型结尾。
+
+新场景冻结一个含两个独立GET步骤的正式评审版本；同一模型回复创建A/B原生批次，先批准B，目标端保持B真实请求在途，再通过生产`/run-items/{id}/approval`提交A批准/拒绝。新冷CLI必须实际收到A并defer，A保持queued/attempt0；B原Task、native四表和模型账本保持，不能并行推进图。释放B后原CLI停车，A原决定/理由保持，由下个CLI收口；最终五messages与原state/snapshot严格比较，真实完整双租约的旧B saver写checkpoint/pending writes均拒绝，三终态投递只读、对象长度/SHA核验。测试本身新定义请求60秒、原既有生产验收20秒执行/资源租约与2秒心跳；不改生产配置、既有短租约/期限或共享时钟。
+
+变更限定为新验收测试、精确ignore和本记录；不预设产品有缺陷，也不以“缺测试接缝”制造产品红灯。首次原链`f693-sibling-first`正在执行denied身份，尚无通过结论。真实存储/独立进程/官方框架与loopback合成模型/目标分开记录，不授权生产路由、付费或外部目标。最终影响面、独立原件读回和提交随后追加。
+
+首次终态与装配根因：`f693-sibling-first` **1 failed／96.51秒、0skip/deselect**，初次case_execute已获两个native interrupts，停车前`FrameworkApprovalRecoveryRequired`，原投递留PEL；没有B请求或A受理，因此不能称H03并发失败。查`ToolGovernanceService.prepare_framework_approval/_assess`、`ExecutionSafetyPolicy._blocked_target`、`declared_execution_targets`与原兼容CLI发现本夹具未提供服务端自有loopback范围，原策略按既有规则拒绝private host；HTTP审批本身不能授予该权限。只补原兼容CLI同样的父Session metadata前提、原固定版本和真实生产入口保持；原`ControlledCaseSubmission`冻结的`trusted_resource_scope`实际读回含本窗口127.0.0.1目标。
+
+`f693-sibling-scoped` **1 passed／306.24秒、0skip/deselect**，完整denied身份已走完受理/竞争/串行收口/5消息/旧owner双写拒绝/8对象和3终态复投。它证明缺少范围是测试装配错误，未发现或修改生产缺陷；保留首失败而不将其包装为产品红测。`f693-http-consumers`四完整原文件（framework_approval_http、controlled_case_approval_http、fixed_task_target_policy、framework_delta_replay_order）实际 **54 passed／81.38秒、0failure/error/skip/deselect**，一条既有Starlette warning；替身与真实PG/Redis/官方图边界仍按各原测试分别解释。
+
+首绿后审阅只补强新测试证据：PEL精确关联A原Stream ID/consumer/times_delivered，分别核A/B Job终态，旧B写请求使用真实terminal checkpoint ID，模型8对象原bytes留存并在复投后重读；新增服务端父Session事件键按自有范围清理。没有改变生产源码或放宽原断言。14份实际源/测试SHA/mtime冻结后，`f693-final-siblings`正执行approved/denied两个完整身份；测试质量门同步本新增契约。最终结果和独立原件/暂存/提交尚待取得。
+
+最终矩阵原终态为 **2 passed／566.16秒、0failure/error/skip/deselect**。随后独立`f693_readback.py`实际exit1，精确失败在`h03-no-parallel-A.stderr`的ERROR检查；没有将pytest绿作为整个出口通过。两窗相同原日志证明：`claim_approval_delivery`在B仍running时抛原`TaskDeferred`、A保持queued/attempt0，Redis保留原投递并记录deferred；`_monitor.controls`同时等待同一个admission future，其通用`except Exception`误把正常让步记录为`ERROR agent_task_monitor_wait_failed`。这是监控异常分类未承接原TaskDeferred契约，不是已证明的执行重复或租约故障。原日志/失败读回脚本/旧冻结SHA保留，不放宽stderr断言。范围增加原Dispatcher监控及既有monitor测试；先用原异常消息和相同owner_task等待链复现，真实RuntimeError负例仍要求ERROR，随后再做最小类型分流并重跑两生产窗。
+
+`f693-monitor-red`实际 **1 failed、1 passed／2.29秒**，失败正为原TaskDeferred被记录`agent_task_monitor_wait_failed`而非deferred；RuntimeError对照原本即绿。修复仅在`_monitor.controls`通用Exception之前承接既有TaskDeferred，INFO记录安全身份/操作/类型、不格式化异常正文、原异常原样抛回，仍沿原Redis延期且所有权不变；未知Exception仍走原失败诊断。实际调用方全搜索只有原monitor诊断及对应测试，无公共API/schema改变。`f693-monitor-consumers`四完整文件（monitor、agent_task_dispatch、controlled_case_dispatch、redis_task_worker）实际 **96 passed／130.51秒，0failure/error/skip/deselect**；本组含单元替身和真实存储边界，不代替生产两窗。新测试进一步直接断言竞争CLI日志含deferred、无ERROR/Traceback/旧误报；15源/测试冻结后`f693-fixed-siblings`在原参数跑完整批准/拒绝矩阵，旧绿色不作为新源码通过。
+
+最终当前源码：`f693-fixed-siblings` **2 passed／627.82秒，0failure/error/skip/deselect**；批准A正式passed、拒绝A正式blocked。`f693-fixed-approval-consumers`五完整文件 **81 passed／355.85秒，0failure/error/skip/deselect**，仅既有Starlette弃用warning。`f693_fixed_readback.py`实际exit0，保留旧脚本的真实exit1；新读回逐项证明历史两窗各一个误报恰为原A TaskDeferred、其余旧stderr无ERROR/Traceback，同时当前两窗全部10份stderr无ERROR/Traceback，原竞争日志含新deferred。当前每窗11不同PID、原A PEL消费者/投递次数、6组运行中原件不变、5完整native messages与state/snapshot全字段相等、旧B双写拒绝、8对象原SHA/bytes、3终态重投无额外模型/效果、四桶/IAM/派生session清理均实际核验；15源码SHA/mtime未变。81项JUnit再独立核身份唯一及0failure/error/skip。原P0六强杀复验仍按本节起点结果解释，不将本步生产链扩大为所有故障窗口。
+
+```powershell
+# Agent_Server；Agent Python，run_f574显式设置原PG/MySQL/Redis/RustFS/CLI门及DB2。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f693-monitor-red tests/test_agent_task_monitor.py::test_original_admission_outcome_keeps_its_semantics_in_monitor
+# 1 failed、1 passed /2.29秒，修复前；原日志保留。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f693-monitor-consumers tests/test_agent_task_monitor.py tests/test_agent_task_dispatch.py tests/test_controlled_case_dispatch.py tests/test_redis_task_worker.py
+# 96 passed /130.51秒。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f693-fixed-siblings tests/test_controlled_case_sibling_cli.py
+# 2 passed /627.82秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f693-fixed-approval-consumers tests/test_controlled_case_approval_dispatch.py tests/test_framework_approval_http.py tests/test_controlled_case_approval_http.py tests/test_fixed_task_target_policy.py tests/test_framework_delta_replay_order.py
+# 81 passed /355.85秒；1既有warning。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f693_fixed_readback.py
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/application/orchestration/agent_task_dispatcher.py tests/test_agent_task_monitor.py tests/test_controlled_case_sibling_cli.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+compileall/pip check/diff通过；ruff/mypy确未安装未运行，全后端/前端未运行。当前隔离存储与进程是真实依赖，模型/目标仍loopback合成；保留检索/Memory embedding未配置、loopback鉴权关闭及owner refresh竞争warning，不当成真实供应商质量验收。没有修改schema、依赖、TTL/租约、共享时钟或生产开关。
+
+映射：v4 P0 §8.3、C/E §7.3、H03 → §693 → 原严格审批复验、新main/Run/v2 CLI并发sibling矩阵、原monitor类型契约 → 装配首红/独立读回发现误报/目标红与真实故障负例 → 96消费者绿/81审批消费绿/最终2生产绿/独立读回 → 本地生产并发受理与串行收口已验；B返回后的生产CLI强杀、更多故障时序、自然短租约首因/共享时钟、浏览器7身份、独立四传输/真实供应商/设备/跨主机、E4灰度回滚排空及其余A1/A2/A3/B/C/D/E/F仍开放。仅本节6文件提交`【fix】保留并发审批让步的监控语义`，实际ID见Git/交付；原v3 SHA保持、私有原件不提交，无push/PR。整体goal active；全项目仍粗估**4–8周有效开发与验收**，环境/供应商/发布等待另计。下一步沿已有原生产者停车/原Redis ACK链补H03强杀窗口，不新增生产调度或复制恢复分支。

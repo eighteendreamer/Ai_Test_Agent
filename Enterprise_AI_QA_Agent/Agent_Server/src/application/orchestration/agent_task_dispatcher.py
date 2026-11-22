@@ -1498,6 +1498,14 @@ class AgentTaskDispatcher:
                                 "User requested task interruption")
                             interrupt_sent = True
                             LOGGER.info("agent_task_interrupt_applied", extra={"task_id": task.id, "worker_id": task.worker_id})
+            except TaskDeferred as exc:
+                # The dispatcher and monitor await the same admission. A live
+                # sibling can defer that claim without a monitor failure.
+                LOGGER.info("agent_task_monitor_deferred", extra={
+                    "task_id": task.id, "attempt_id": task.attempt_id, "worker_id": task.worker_id,
+                    "monitor_operation": operation, "error_type": type(exc).__name__,
+                    "automatic_replay": False})
+                raise
             except Exception as exc:
                 failed(operation, operation_clock, exc)
                 raise

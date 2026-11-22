@@ -11,6 +11,7 @@ import pytest
 
 from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatcher
 from src.runtime.store import ContinuationLeaseLostError
+from src.runtime.task_deferred import TaskDeferred
 
 
 @pytest.mark.asyncio
@@ -487,3 +488,36 @@ async def test_initial_owner_refresh_runs_immediately_after_admission_resource_r
         await asyncio.gather(monitor, return_exceptions=True)
 
     assert calls == ["resource", "owner"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_type,event,level", [
+    (TaskDeferred, "agent_task_monitor_deferred", logging.INFO),
+    (RuntimeError, "agent_task_monitor_wait_failed", logging.ERROR),
+])
+async def test_original_admission_outcome_keeps_its_semantics_in_monitor(caplog, error_type, event, level):
+    caplog.set_level(logging.INFO, logger="src.application.orchestration.agent_task_dispatcher")
+    # Captured H03: A's owner claim defers while sibling B is still running.
+    # The same admission future is awaited by dispatch and its control monitor.
+    failure = error_type("Formal approval continuation already owned or requires reconciliation")
+    admission = asyncio.get_running_loop().create_future()
+    admission.set_exception(failure)
+    calls = []
+
+    async def unexpected(*args, **kwargs):
+        calls.append(True)
+        pytest.fail("A rejected admission cannot renew or poll its execution owner")
+
+    settings = SimpleNamespace(orchestration=SimpleNamespace(resource_default_lease_seconds=20,
+        turn_execution_lease_seconds=20, agent_task_control_poll_seconds=1))
+    task = SimpleNamespace(id="original-A", attempt_id=None, worker_id=None, operation="case_approval")
+    dispatcher = AgentTaskDispatcher(settings, None, None, SimpleNamespace(renew=unexpected))
+    with pytest.raises(error_type) as raised:
+        await dispatcher._monitor(task, SimpleNamespace(resource_id="original-A-slot"), asyncio.Event(),
+            renew_owner=unexpected, owner_task=admission)
+    assert raised.value is failure and admission.exception() is failure and calls == []
+    record, = caplog.records
+    assert record.message == event and record.levelno == level
+    assert record.task_id == task.id and record.error_type == error_type.__name__
+    assert record.monitor_operation == "wait"
+    assert record.exc_info is None and str(failure) not in repr(record.__dict__)
