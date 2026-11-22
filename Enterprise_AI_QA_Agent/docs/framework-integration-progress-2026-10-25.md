@@ -2,6 +2,8 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
+**当前续接入口（2026-11-23，§702）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§696 当前源码精确样本与 §701 四协议强杀格已有通过证据。本轮把 retained-progress 后的 recovery writer 窗口扩到四协议，模块 10 项与独立 Worker 消费者 3 项最终回归通过；测试／质量门提交 `60d79390e`。该窄窗口不关闭自然短租约/H07 或完整 v4 范围；最终状态以末节为准。**
+
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
 最新续接入口：§332（2026-11-14），显式RustFS对象归档／原URI恢复与已完成正式结果的组合验收；§331及更早快照作为当时事实保留，最终状态以末节为准。
@@ -28189,3 +28191,48 @@ P0 原始 messages 差异的当前状态也已对照：v4 §2.2 的未定根因�
 | P0 §8.3 原生 messages 比较不变；C／E §7.3、§10.1–10.2 H03 停车后 ACK 丢失 | §54 根因、§692／§696 当前源码复验、§700 sibling、§701 本步 | `test_controlled_case_sibling_kill_cli.py`；`Agent_Server/docs/test-quality-gates.md` | 共享签名真实红测；四 transport × 两决定 8 passed；JUnit 0 failure/error/skip；逐格 proof 8/8；PG 配置还原与静态检查通过 | 当前仅证明提交 parking 后 ACK 丢失；自然短租约/共享时钟根因、其它审批强杀空窗、真实供应商/Runner/设备/跨主机、E4 及完整 A1/A2/A3/B/C/D/E/F 仍待 | `5871932e1`（测试／质量门；本节由后续 docs commit 提交） |
 
 该子步不是 H03 全矩阵或 P0／全系统完成。overall goal 继续 active；按当前可见的剩余代码、跨层与环境验收出口粗估 **4–8 周有效开发与验收**，另计供应商和发布等待。下一步沿 v4 依赖继续验证共享时钟下自然短租约/H07 的真实失租因果与尚未覆盖的停车缺失窗口，不重复已修复的 Delta 顺序。
+
+## 702. v4 P0／§8.3、A2-3／C §7.3、§10.1–10.2、§15：保留进度后停车恢复 writer 的四协议覆盖（2026-11-23）
+
+续接 §701（基线 `ffdb3dac6`）。本步只扩展真实 `progress_reply` producer 强杀后，由原 `case_settle` recovery writer 写 receipt、停车和 ACK 的测试传输覆盖；不改生产审批／恢复／投影代码、租约、DDL、依赖、运行路由或供应商。续接核对确认：v4 §2.2 的原生 `messages` 未定根因属于旧快照；§54 已复现并修复固定版 PostgreSQL Delta saver 按 task ID 而非 task path 排序的问题，仍保持原生终态严格比较。§696 精确历史消息恢复样本及 §701 四协议停车后 ACK 丢失格已有当前源码通过证据；本步不改比较实现，并检查恢复前后官方 checkpoint 原件和 Session messages 均不变。
+
+### 依据、红测与最小改动
+
+参考位置 → 解决的问题 → 本项目采用方式：`test_framework_chat_models.py::{TRANSPORTS,_tool_reply,_provider,_config}` 与 `test_controlled_case_sibling_cli.py::_sibling_tool_reply` 已提供固定 SDK 的四协议原生响应形状；审批恢复专用 `pending_formal` fixture 却固定 Chat Completions，导致原 producer 强杀窗口从未以 Responses／Anthropic／Gemini SDK 实际发起。先将原 `test_recovery_writer_parks_retained_progress_without_rewriting_expired_producer` 参数化到四协议，再让同一个 fixture 按协议生成原生 tool call、选择对应 provider/config；逐格核原 SDK endpoint，不增第二 producer、恢复分支或业务投影。
+
+首次红测命令启动时 TCP 探测虽为真，fixture setup 却未能连接 PG：`f702-repark-transport-red` **1 setup error／8.75 秒，3 deselected**，错误是 `server closed the connection unexpectedly`，没有触达测试代码。根因是 Docker 把宿主 5432 转发到容器，但容器内 PostgreSQL 仍 `listen_addresses=localhost`，原 `pg_hba.conf` 仅允许容器 loopback。宿主监听 PID 为 Docker backend/WSL relay，TCP connect 成功不能代表 PostgreSQL 协议可用。用户已授权临时 Docker 本机配置及重启：先备份并核实原件 SHA256，再临时将监听设为 `*`，仅增加 `QA_Agent`／`postgres`／Docker bridge `172.17.0.0/16` 的 `scram-sha-256` 规则。真实宿主连接回报 `current_database=QA_Agent`、`current_user=postgres`、`client_addr=172.17.0.1/32`、listener `*`，随后重跑才进入 fixture。
+
+环境可用后的真实 TDD 红测 `f702-repark-transport-red2` **1 failed／9.96 秒，3 deselected**：新 Responses 格实际 `p.config.transport` 仍为 `openai_chat_completions`。这是 fixture 忽略 transport 参数的明确失败，不是恢复 writer 缺陷。最小修改限于测试：复用固定版 `_tool_reply`，按 Chat `tool_calls`、Responses `function_call`、Anthropic `tool_use`、Gemini `functionCall` 填入同一 A/B `inspect_source` 任务；provider 与配置共用请求 transport，恢复测试同步断言对应 endpoint。第一次实现试跑 `f702-repark-responses-green` **1 setup error**，因 helper 漏 `json` import；保留原日志，补 import 后 `f702-repark-responses-green2` **1 passed／39.85 秒，3 deselected**。将 JSON 参数保持原 Chat fixture 的紧凑编码后，最终矩阵重新实跑通过。
+
+### 实际验证及环境还原
+
+所有测试在 `Agent_Server` 使用固定 `E:\MiniConda3\envs\Agent\python.exe`、项目既有 `run_f574.py`、真实本机 PostgreSQL／Redis／原独立 approval producer 与 recovery Worker；四个 SDK 请求目标是同机 loopback provider，没有真实供应商调用。最终命令与结果：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f702-repark-transport-four-final `
+  tests/test_controlled_case_approval_repark_recovery.py::test_recovery_writer_parks_retained_progress_without_rewriting_expired_producer
+# 4 passed／136.04 秒；JUnit 4 tests，0 failures/errors/skips
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f702-repark-recovery-module-final `
+  tests/test_controlled_case_approval_repark_recovery.py
+# 10 passed／371.53 秒；JUnit 10 tests，0 failures/errors/skips
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f702-settlement-process-consumers-final `
+  tests/test_controlled_case_settlement_dispatch_process.py
+# 3 passed／86.31 秒；JUnit 3 tests，0 failures/errors/skips
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  tests/test_controlled_case_approval_repark_recovery.py tests/test_controlled_case_pending_approvals.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# compileall 退出 0；No broken requirements found.
+git diff --check
+# 退出 0；仅保留 Git 已知 LF/CRLF 转换提示
+```
+
+最终四格分别保留 `progress_reply` 强杀后原 B Task/Attempt 与 Redis delivery，唯一 recovery receipt/event，`waiting_approval` 停车结果；重复 ensure／ACK 复用同一 receipt，恢复前后官方 checkpoint 原件与 Session messages 完全相等，不重复图／模型／工具执行。真实测试期临时配置退出后，按哈希核对原件并恢复、重启 PostgreSQL：`postgresql.conf`／`pg_hba.conf` SHA256 回到 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，owner/mode 为 `postgres:postgres`／640，`listen_addresses=localhost`，容器内 `pg_isready` accepting connections。所有原件、红测及 JUnit 留在私有 `.codex-logs/`，不提交。ruff/mypy 命令当前不可用，未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 原生消息严格比较不变；A2-3／C §7.3、§10.1–10.2、§15 recovery parking | §54 根因、§696精确样本、§701 ACK 丢失矩阵、§702 本步 | `test_controlled_case_pending_approvals.py` transport fixture；`test_controlled_case_approval_repark_recovery.py` 四协议 writer；`docs/test-quality-gates.md` | 真实 fixture 前环境 error 被定位并复验；代码红测 1 failed；Responses 1绿；最终四协议 4绿、模块 10绿、独立 settlement 消费者 3绿；静态检查与 PG 原配置还原通过 | 仅 retained-progress／progress_reply 后 writer 窗口；自然短租约/H07、其它 parking 前强杀、真实供应商/Runner、跨主机、E4 和完整 A1/A2/A3/B/C/D/E/F 仍待 | `60d79390e`（测试／质量门；本节由本次 docs commit 提交） |
+
+本子步不代表 P0、H03 或全系统完成。自然短租约共享时钟因果在 §681–§682 已用多种临时环境对照仍未解决；不重复调 clocksource、timesyncd、tick/frequency 或重跑同身份求绿。沿 v4 依赖继续覆盖剩余停车窗口及 A1/A2/A3/B/C/D/E/F；整体仍 active，按当前可见出口粗估 **4–8 周有效开发与验收**，另计环境、真实供应商与发布等待。
