@@ -28515,3 +28515,40 @@ git diff --check
 | A2-2 §8–§10／§15 普通终态正常生产与原件复核共用唯一投影；P0 native messages 严格不变 | §53–§56 原件／投影、§707–§709 终态／callback 矩阵、§710 本步 | `test_framework_terminal_gap.py::test_normal_worker_result_keeps_prepared_identity_and_stage_version` 四协议参数化；`Agent_Server/docs/test-quality-gates.md` §710 | 四协议目标 4 passed；完整终态间隙模块 32 passed；JUnit 零 failure/error/skip；固定 Agent Python compileall/pip check/diff check 通过；PostgreSQL 原配置恢复通过 | 只验证普通文本正常完成；structured text-free、事件材料不完整、审批与其它 A2-2 故障时序、自然短租约/H07、供应商/RustFS/Runner/E4，以及 A1/A2-3/A3/B/C/D/E/F 完整剩余出口仍开放 | 测试／质量门 `e9915225d`（本节由本次 progress commit 提交） |
 
 该子步只补普通 Worker 正常完成的四协议结果一致性，不表示 A2-2、P0 或全系统完成。整体 goal active；剩余全系统接入仍粗估 **4–8 周有效开发与验收**，另计环境、供应商与发布等待。
+
+## 711. v4 §9.3／§10.1／§15：结构化输出本地校验错误仍结算唯一原生响应（2026-11-23）
+
+续接 §710 `e9915225d`。复核历史 §88：严格 `FrameworkCognitiveResult`、显式 ToolStrategy、选定结构化结果时允许无 assistant 文本，以及正常／sealed／审批只读投影已实现并有测试。§710 把“structured text-free”整体列为未验证出口过宽；本步查明并补的是四协议官方 ToolStrategy wire/evidence、非法结果本地校验后的原模型响应账本与证据缺口。保留 §710 原文，本节更正事实分类，不重复造结构化输出、恢复分支或结果投影。
+
+参考位置 → 问题 → 本项目采用方式：固定 `langchain-core==1.6.10` 的 `AsyncCallbackHandler.on_llm_end(LLMResult)` 和 `StructuredOutputValidationError.ai_message`；项目 `runtime_adapter.py` 的 `on_llm_end` callback、`FrameworkStreamObservationCallbacks` 与 `FrameworkModelEvidence.store_response/store_wire` → `FrameworkModelCallMiddleware` 将整个官方 `handler(request)` 放在 `FrameworkModelCallPolicy._invoke_intent.send` 中；ToolStrategy 在 ChatModel 已返回后对 Pydantic 结构本地校验并抛错，原账本把实际完整 2xx 请求误归为 `provider_request_failed/unknown`，没有保存 SDK 原生 AIMessage/usage/response asset → 复用同一 provider observation 捕获 SDK 原生 AIMessage；只有一次完整 2xx、恰一个 AIMessage，且它与 `StructuredOutputValidationError.ai_message` 全字段相等时，走现有响应证据／账本完成路径并继续抛出原校验错误。取消、owner loss、HTTP 错误、不完整响应、多次请求或不匹配消息仍按原 unknown／对账规则处理；不扩大自动重试或恢复权限。
+
+TDD 过程：`f713-structured-invalid-evidence-red` 通过四协议本机官方 SDK/loopback 请求实际返回含额外字段的 tool response；校验异常及无第二次请求成立，但四格都红在 `unknown_calls=1`、`actual_tokens=0`，而不是已保存唯一原响应及 fixture 的 10-token usage。首次将“完整观测响应”一般性结算后，`f716-model-policy-regression` **39 passed／1 failed**：显式取消窗口被误改成 `completed`，证明该规则过宽；保留该失败，按固定异常类型和 `error.ai_message` 精确相等收窄。`f717-structured-cancel-boundary` 将结构化四格和取消／失租两边界合跑为 **6 passed**。
+
+### 最终验证与证据范围
+
+```powershell
+# 工作目录 Agent_Server；用户授权的哈希保护 PG bridge helper 会临时建立测试连接并自动还原：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py `
+  f718-structured-model-policy-final `
+  tests/test_framework_structured_result.py tests/test_framework_model_policy.py `
+  tests/test_model_stream_performance.py
+# 105 passed／98.34 秒；JUnit 105 tests，0 failure/error/skip；PostgreSQL restore_exit=0
+
+# 仓库根目录：
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  Agent_Server/src/application/model_clients/http_observation.py `
+  Agent_Server/src/application/models/framework_stream_observation.py `
+  Agent_Server/src/application/models/framework_model_call_policy.py `
+  Agent_Server/tests/test_framework_structured_result.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall／diff check 退出0；pip check: No broken requirements found.
+```
+
+测试使用固定官方四协议 SDK 与本机 loopback provider、真实 PostgreSQL/Redis；响应对象存储由 `_RustFSClient` 测试替身提供，模型调用在 pytest harness 中完成，不是独立 Worker 或 RustFS／真实供应商验收。ruff/mypy 在指定 Agent 环境不可用（`No module named ruff`／`mypy`），未运行。每轮 PostgreSQL helper 均 `restore_exit=0`；最终 conf/HBA SHA 仍为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`、`pg_isready` 复验通过。P0 原生 messages 严格比较未改；其当前源码结果仍按 §707 的 9 passed 记录，不把它说成此次重跑。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §9.3 结果语义；§10.1 唯一结算响应；§15 A2-2 原生响应证据依赖；P0 §8.3 messages 严格比较保持 | §88 已有结构化结果实现；§710 的宽泛未验证描述由 §711 纠正，不重写历史 | `framework_model_call_policy.py`、`framework_stream_observation.py`、`http_observation.py`；`test_framework_structured_result.py`；质量门 §711 | TDD 红四格 unknown/usage 缺失；宽化回归真实取消 1 红并收窄；最终结构化／账本／流观察三模块 105 passed、JUnit 零失败/错误/跳过；compileall、pip check、diff check 与 PostgreSQL 原配置恢复通过 | 本地四协议结构化合法／非法输出及结算已验；不代表 invalid output 自动重试或图恢复。A2-2 其余材料／强杀窗口、自然短租约/H07、RustFS、真实供应商、领域 Runner、E4，以及 A1/A2-3/A3/B/C/D/E/F 完整出口仍待 | 代码／测试／质量门 `0ea15b4bf`（本节由后续独立进度 commit 提交） |
+
+该步关闭的是结构化 ToolStrategy 在本地验证错误时丢失已收到原响应和 usage 的缺口；没有放宽 native messages、unknown 失败或取消语义，不表示 P0、A2-2 或全系统完成。整体 goal 保持 active；剩余完整接入仍粗估 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
