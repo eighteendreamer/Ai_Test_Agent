@@ -463,9 +463,14 @@ async def test_recovery_parked_batch_accepts_and_continues_original_sibling(pend
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pending_formal", [{"third_tool": True}], indirect=True)
-async def test_retained_progress_without_recovery_parking_receipt_rejects_sibling_decision(pending_formal, monkeypatch):
+@pytest.mark.parametrize(("transport", "pending_formal"), [
+    ("openai_chat_completions", {"third_tool": True}),
+    *[(transport, {"transport": transport, "third_tool": True}) for transport in TRANSPORTS[1:]],
+], indirect=["pending_formal"])
+async def test_retained_progress_without_recovery_parking_receipt_rejects_sibling_decision(
+        pending_formal, monkeypatch, transport):
     p = pending_formal
+    _assert_pending_transport(p, transport)
     await producer.test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking(
         p, monkeypatch, "progress_reply")
     b, = [task for task in await p.s.h.tasks.list_session(p.s.session.id)
