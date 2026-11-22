@@ -86,16 +86,29 @@ def _stream_events(transport, response):
             {"type": "response.completed", "response": response},
         ]
     if transport == "anthropic_messages":
-        if all(block["type"] == "tool_use" for block in response["content"]):
+        if all(block["type"] in {"tool_use", "thinking"} for block in response["content"]):
             events = [{"type": "message_start", "message": {**response, "content": [], "stop_reason": None,
                 "usage": {"input_tokens": 7, "output_tokens": 0}}}]
             for index, block in enumerate(response["content"]):
-                events.extend([
-                    {"type": "content_block_start", "index": index, "content_block": {**block, "input": {}}},
-                    {"type": "content_block_delta", "index": index,
-                        "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}},
-                    {"type": "content_block_stop", "index": index},
-                ])
+                if block["type"] == "thinking":
+                    events.extend([
+                        {"type": "content_block_start", "index": index,
+                            "content_block": {"type": "thinking", "thinking": ""}},
+                        {"type": "content_block_delta", "index": index,
+                            "delta": {"type": "thinking_delta", "thinking": block["thinking"]}},
+                    ])
+                    if block.get("signature"):
+                        events.append({"type": "content_block_delta", "index": index,
+                            "delta": {"type": "signature_delta", "signature": block["signature"]}})
+                    events.append({"type": "content_block_stop", "index": index})
+                else:
+                    events.extend([
+                        {"type": "content_block_start", "index": index,
+                            "content_block": {**block, "input": {}}},
+                        {"type": "content_block_delta", "index": index,
+                            "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}},
+                        {"type": "content_block_stop", "index": index},
+                    ])
             return [*events, {"type": "message_delta", "delta": {"stop_reason": response["stop_reason"], "stop_sequence": None},
                 "usage": {"output_tokens": response["usage"]["output_tokens"]}}, {"type": "message_stop"}]
         return [

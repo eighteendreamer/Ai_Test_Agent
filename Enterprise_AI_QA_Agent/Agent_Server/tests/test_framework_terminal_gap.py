@@ -21,7 +21,7 @@ from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_application_projection import worker_waiting_after_application_commit
-from tests.test_framework_chat_models import _config, _provider
+from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _reply, _tool_reply
 from tests.test_framework_model_admission import admission, submit
 from tests.test_framework_message_recovery import isolate_recovery_stores
 from tests.test_framework_message_stages import stage
@@ -46,6 +46,29 @@ class LocalModelObjects:
         target = (self.root / uri[len(prefix):]).resolve(strict=True)
         assert target.parent == self.root
         return {"content": target.read_bytes()}
+
+
+def worker_waiting_with_native_capture(
+    settings_data, config_data, prefix, gate, window, evidence_root, capture_path,
+):
+    """Keep the exact returned sequence when a strict native contract rejects it."""
+    from langchain_core.messages import messages_to_dict
+    from src.application.deep_agents import native_terminal
+
+    validate = native_terminal.require_closed_native_messages
+
+    def capture(messages):
+        try:
+            validate(messages)
+        except Exception as exc:
+            Path(capture_path).write_text(json.dumps({
+                "error": f"{type(exc).__name__}: {exc}",
+                "messages": messages_to_dict(messages),
+            }, ensure_ascii=False), encoding="utf-8")
+            raise
+
+    native_terminal.require_closed_native_messages = capture
+    worker_waiting_after_application_commit(settings_data, config_data, prefix, gate, window, evidence_root)
 
 
 async def read_original_checkpoint_prefix(h, provider, before, active, proof):
@@ -295,8 +318,11 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("window", ["after_subagent_graph_return", "after_subagent_event_completion"])
-async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill(admission, tmp_path, monkeypatch, window):
+async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill(
+    admission, tmp_path, monkeypatch, transport, window,
+):
     from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
     from src.application.deep_agents.model_call_middleware import configure_model_policy
     from src.application.deep_agents.result_projection import project_deep_agent_result
@@ -307,18 +333,47 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
     from src.schemas.framework_graph_input import parse_graph_input_asset
     from src.schemas.framework_runtime_result import FrameworkRuntimeResult
     from src.schemas.session import ExecutionEvent
-    from tests.test_framework_chat_models import _tool_reply
-
     h = admission
     h.settings.orchestration.resource_default_lease_seconds = 30
     waiting = Redis.from_url(h.settings.database.redis_url, decode_responses=True, socket_timeout=90)
     provider, process = DeepAgentCheckpointProvider(h.settings), None
-    reply = _tool_reply("openai_chat_completions")
-    reply["choices"][0]["message"]["tool_calls"][0]["function"] = {"name": "task", "arguments": json.dumps({
-        "description": "Inspect the controlled project", "subagent_type": "code-review-researcher"})}
+    reply = _tool_reply(transport)
+    subagent_args = {"description": "Inspect the controlled project", "subagent_type": "code-review-researcher"}
+    if transport == "openai_chat_completions":
+        reply["choices"][0]["message"]["tool_calls"][0]["function"] = {
+            "name": "task", "arguments": json.dumps(subagent_args)}
+    elif transport == "openai_responses":
+        reply["output"][0].update(name="task", arguments=json.dumps(subagent_args))
+    elif transport == "anthropic_messages":
+        tool_use = next(block for block in reply["content"] if block["type"] == "tool_use")
+        tool_use.update(name="task", input=subagent_args)
+    else:
+        function_call = reply["candidates"][0]["content"]["parts"][0]["functionCall"]
+        function_call.update(name="task", args=subagent_args)
+    response_number = 0
+
+    def response_factory(_request_body):
+        nonlocal response_number
+        response_number += 1
+        response = reply if response_number == 1 else _reply(transport)
+        suffix = str(response_number)
+        if transport == "openai_chat_completions":
+            response["id"] = "chatcmpl_fixture_" + suffix
+        elif transport == "openai_responses":
+            response["id"] = "resp_fixture_" + suffix
+            for item in response["output"]:
+                if item["type"] == "message":
+                    item["id"] = "msg_fixture_" + suffix
+        elif transport == "anthropic_messages":
+            response["id"] = "msg_fixture_" + suffix
+        else:
+            response["responseId"] = "gemini_fixture_" + suffix
+
+        return response
+
     try:
-        with _provider("openai_chat_completions", first_reply=reply) as (url, requests):
-            config = _config("openai_chat_completions", url)
+        with _provider(transport, response_factory=response_factory) as (url, requests):
+            config = _config(transport, url)
             h.binding = h.binding.model_copy(update={"model_config_fingerprint": model_config_fingerprint(config)})
             h.command = make_command(h, h.binding)
             h.payload = h.payload.model_copy(update={"model_key": config.key, "mode_key": "code_review",
@@ -330,13 +385,32 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
             await queue.connect()
             assert await h.outbox.relay_once(queue_for_stream=lambda stream: queue if stream == queue.stream else None) == 1
             gate = h.prefix + ":callback-completed"
-            process = multiprocessing.get_context("spawn").Process(target=worker_waiting_after_application_commit,
+            capture_path = tmp_path / f"native-messages-{transport}-{window}.json"
+            process = multiprocessing.get_context("spawn").Process(target=worker_waiting_with_native_capture,
                 args=(h.settings.model_dump(mode="json"), config.model_dump(mode="json"), h.prefix, gate,
-                    window, str(tmp_path)))
+                    window, str(tmp_path), str(capture_path)))
             process.start()
-            reached = await waiting.blpop(gate, timeout=70)
-            assert reached is not None, f"worker exit code: {process.exitcode}"
+            reached = None
+            for _ in range(70):
+                reached = await waiting.blpop(gate, timeout=1)
+                if reached is not None or not process.is_alive():
+                    break
+            if reached is None:
+                diagnostic = capture_path.read_text(encoding="utf-8") if capture_path.exists() else "no terminal capture"
+                pytest.fail(f"worker exit code: {process.exitcode}; native terminal: {diagnostic}")
             proof = NativeTerminalProof.model_validate_json(reached[1])
+            expected_path = {
+                "openai_chat_completions": "/v1/chat/completions",
+                "openai_responses": "/v1/responses",
+                "anthropic_messages": "/v1/messages",
+                "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
+            }[transport]
+            assert len(requests) == 3
+            paths = [request["path"] for request in requests]
+            if transport == "google_gemini_generate_content":
+                assert paths == [expected_path.replace(":generateContent", ":streamGenerateContent?alt=sse")] * 3
+            else:
+                assert paths == [expected_path] * 3
             if window == "after_subagent_graph_return":
                 from copy import deepcopy
                 from dataclasses import replace
