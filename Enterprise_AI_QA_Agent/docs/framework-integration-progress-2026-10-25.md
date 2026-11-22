@@ -28082,7 +28082,7 @@ TDD 与失败证据：最早 f698-repark-transaction-red 在 fixture setup 因 P
 
 | v4阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| A2-3／C §10.1–10.2／§14.1（P0 messages 比较不变） | §54 根因诊断、§695–§697 admission/writer、§698 本步 | controlled_case_recovery_settlement.py、controlled_case_approval_repark.py；审批恢复强杀测试与 Worker process helper | 保留失败红测；最终目标1绿／68.54秒；审批恢复模块7绿／315.65秒；独立消费者3绿／96.01秒；各0 failure/error/skip/deselect | 本步只验停车事务回滚与原 delivery 重领；自然短租约/共享时钟根因、多协议/真实供应商/独立部署/跨主机、完整 E4 及 A1/A2/A3/B/C/D/E/F 其余范围仍待，整体 goal active | 本步提交后补记 |
+| A2-3／C §10.1–10.2／§14.1（P0 messages 比较不变） | §54 根因诊断、§695–§697 admission/writer、§698 本步 | controlled_case_recovery_settlement.py、controlled_case_approval_repark.py；审批恢复强杀测试与 Worker process helper | 保留失败红测；最终目标1绿／68.54秒；审批恢复模块7绿／315.65秒；独立消费者3绿／96.01秒；各0 failure/error/skip/deselect | 本步只验停车事务回滚与原 delivery 重领；自然短租约/共享时钟根因、多协议/真实供应商/独立部署/跨主机、完整 E4 及 A1/A2/A3/B/C/D/E/F 其余范围仍待，整体 goal active | 7734f34a3 |
 
 源文件最后修改时间为18:44、测试文件为18:38，均早于最终目标／模块／消费者 JUnit（18:45、18:51、18:52）。本轮四个 Python 文件 compileall 通过，pip check 返回 No broken requirements found.，git diff --check 退出0（Git仅提示LF/CRLF转换）；ruff和mypy在固定环境均未安装，未运行。原 v3 用户草稿和私有 .codex-logs/ 保留且不提交；未推送或创建 PR。整体剩余粗估仍按当前可见出口 4–8周有效开发与验收，环境、供应商和发布等待另计。
 事件历史断言增强后的最终复验（上文 65.35／291.60／92.26 秒为新增原始 event history 断言前的首轮绿色，保留作历史，不代替以下最终精确测试）：
