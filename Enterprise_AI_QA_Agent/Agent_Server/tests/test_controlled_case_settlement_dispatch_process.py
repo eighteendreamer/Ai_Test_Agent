@@ -56,11 +56,13 @@ def dispatch_worker(settings_data, prefix, gate, window, *, approval_capabilitie
                 await pause()
                 return result
             service.claim = claimed_pause
-        elif window == "inside_transaction":
+        elif window in {"inside_transaction", "repark_transaction"}:
             append = store.append_event_in_transaction
+            event_type = ("test_run.case_recovery_settled" if window == "inside_transaction"
+                else "test_run.case_recovery_approval_reparked")
             def event_pause(*args, **kwargs):
                 result = append(*args, **kwargs)
-                if args[2].type == "test_run.case_recovery_settled":
+                if args[2].type == event_type:
                     with SyncRedis.from_url(settings.database.redis_url, decode_responses=True, socket_timeout=65) as sync:
                         sync.rpush(gate, window)
                         assert sync.blpop(gate + ":release", timeout=60), "Transaction kill gate timed out"

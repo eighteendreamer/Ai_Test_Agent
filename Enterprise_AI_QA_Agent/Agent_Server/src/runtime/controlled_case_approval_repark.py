@@ -225,9 +225,12 @@ class ControlledCaseApprovalReparks:
             "Controlled recovery parking receipt has the wrong scope")
         cur.execute(f"SELECT * FROM {tasks._attempts} WHERE id=%s FOR SHARE", (task['attempt_id'],))
         attempt = cur.fetchone()
+        # Keep previous interrupted claims as history; the parking receipt
+        # proves only the current completed Task attempt's Worker boundary.
         cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE session_id=%s "
-            "AND payload->>'task_id'=%s AND type IN ('agent_task.claimed','agent_task.completed') ORDER BY event_sequence FOR SHARE",
-            (binding.session_id, settlement_id))
+            "AND payload->>'task_id'=%s AND payload->'framework_worker_activity'->>'attempt_id'=%s "
+            "AND type IN ('agent_task.claimed','agent_task.completed') ORDER BY event_sequence FOR SHARE",
+            (binding.session_id, settlement_id, task['attempt_id']))
         events = cur.fetchall()
         claims = [event for event in events if event['type'] == 'agent_task.claimed']
         returns = [event for event in events if event['type'] == 'agent_task.completed']

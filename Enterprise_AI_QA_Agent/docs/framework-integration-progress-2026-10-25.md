@@ -28058,3 +28058,33 @@ git diff --check
 | A2-3／C、§7.3／§8.3／§10.1–10.2／§14.1；P0 §8.3 messages 比较不变 | §54 根因诊断、§695–§696 admission/reference、§697 writer/receipt | `controlled_case_approval_repark.py`、`controlled_case_repark_recovery.py`、`controlled_case_recovery_settlement.py`、`controlled_case_approval_submission.py`、receipt/schema/capability、RunStore/Dispatcher；`test_controlled_case_approval_repark_recovery.py` 与两个过时 consumer assertion | §696 writer 前 native messages 强杀样本1绿／40.96秒（本步未改比较链）；writer目标6绿；consumer 671绿+2旧断言精确修正绿；结算恢复消费者215绿；compileall/pip check/diff check通过；容器配置还原核验 | 另需跨源独立制品部署、自然短租约/共享时钟根因与恢复、更多审批并发/四协议矩阵、剩余C故障窗口、真实供应商/Runner/浏览器/设备/跨主机、E4排空部署及A1/A2/A3/B/C/D/E/F其它条款；receipt 两窗口不能代替原 `progress_reply`→parking 事务前强杀的全部CLI生产裁决 | `04148fd34` |
 
 `E:\MiniConda3\envs\Agent\python.exe -m compileall -q` 覆盖全部本轮修改 Python 文件并通过；`-m pip check` 返回 `No broken requirements found.`；`git diff --check` 退出0，仅有 CRLF 转换提示。ruff/mypy 本机环境未安装，未运行。只提交本轮实际 runtime/schema/test 与两份进度/质量门记录；用户 v3 文档草稿、`.codex-logs/`、数据库配置备份绝不暂存。恢复 parking 是一个已验证子步，不是 P0/全系统完成；整体 goal 保持 active，按当前可见剩余出口继续估 **4–8周有效开发与验收**，另计环境/供应商/发布等待。
+
+## 698. v4 A2-3／C、§10.1–10.2／§14.1：停车事务强杀后的 Attempt 级回执对账（2026-11-22，实施中）
+
+续接 §697 的停车 writer/receipt 与 96ea46778 进度记录提交；本步只处理同一 case_settle Task 因停车事务回滚而被原 PEL 重领后的 receipt 对账。用户确认 PostgreSQL 已启动；本轮检查 127.0.0.1:5432 与 Redis 6379 可连接，最终 pytest 原件也确认真实 PG/Redis 链可用。本步不改数据库配置、租约、共享时钟、依赖、schema、审批路由或唯一 Session/RunItem 投影。
+
+根因来自真实 progress_reply 保留进度样本：f698-repark-transaction-red2 实际强杀事务内 Worker 后，重领 Worker 未能 ACK，日志为 settlement_scope_unsettled，随后保留原 PEL。原 writer 与 receipt reader 都按 Session＋Task 查询 agent_task.claimed/completed，并错误要求 Task 全生命周期只有一条 claim、一条 return。Attempt 1 的 claim 在领取事务中已经持久；停车事务强杀回滚后，Attempt 2 合法重领，同一 Task 因而存在两次 claim、当前 Attempt 的一次 completed。task 级唯一假设把合法旧 Attempt 历史误判为 receipt 不完整。事件表没有独立顶层 attempt_id 列；依据原 framework_worker_activity schema／read_worker_activity，Worker 边界已有 framework_worker_activity.attempt_id。修复只把 writer 与只读 reader 的 claim/return 查询限定到 Task 当前 attempt_id，旧 Attempt 历史仍保留，不删除事件、不降低当前 Attempt 的唯一性断言。
+
+参考位置 → 解决的问题 → 本项目采用方式：ControlledCaseRecoverySettlement._complete_repark／ControlledCaseApprovalReparks._read_recovery_receipt 是 receipt 写入与只读 ACK 的同一对账边界；framework_worker_activity.read_worker_activity 和 PostgresAgentTaskStore._event 提供 attempt 身份 → Task 可重领但 Worker 事实属于具体 Attempt → 在原事务和原 Session event 上按内嵌 Attempt 身份核验，复用原 settlement Task、outbox、PEL 与唯一 parking 投影；不新增恢复／调度／结果投影分支。
+
+TDD 与失败证据：最早 f698-repark-transaction-red 在 fixture setup 因 PostgreSQL 127.0.0.1:5432 被关闭报 OperationalError，属于环境错误、不是功能红测。PG恢复后，f698-repark-transaction-red2 1 failed／63.43秒，实际进入事务杀死／重领路径，失败日志出现 settlement_scope_unsettled，真实错误后原 PEL 未 ACK；中间读取还确认 event 表无 attempt_id 列，因此没有添加不存在的字段。相关失败原件及 lease 过期测试装配修正保留在私有 .codex-logs/。最终 Attempt 级查询后目标用例 1 passed／65.35秒：Attempt 1 被强杀后状态为 interrupted、receipt 与 parking event 均未提交、RunItem/session/native/checkpoint/模型账本/目标效果保持，原 Stream ID/PEL 未换；原 admission 被 Attempt 2 重领后提交唯一 receipt/event，parking 只投影为 waiting_approval，原 PEL ACK，原业务效果没有重放。整个审批恢复模块 7 passed／291.60秒；独立 settlement Worker/进程消费者 3 passed／92.26秒。三个结果都为0 failure/error/skip/deselect，私有 XML 与完整日志留存。
+
+实际命令均在 Agent_Server，固定 Python 为 E:\MiniConda3\envs\Agent\python.exe，保留了原始 stderr 和 JUnit：
+
+    E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/test_controlled_case_approval_repark_recovery.py::test_recovery_parking_transaction_kill_rolls_back_before_original_delivery_reclaims -q -rs --tb=short --basetemp=.codex-logs\f698-repark-transaction-green3 -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs\f698-repark-transaction-green3.xml
+    # 1 passed / 65.35秒
+    E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/test_controlled_case_approval_repark_recovery.py -q -rs --tb=short --basetemp=.codex-logs\f698-repark-recovery-module -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs\f698-repark-recovery-module.xml
+    # 7 passed / 291.60秒
+    E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/test_controlled_case_settlement_dispatch_process.py -q -rs --tb=short --basetemp=.codex-logs\f698-settlement-process-consumers -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs\f698-settlement-process-consumers.xml
+    # 3 passed / 92.26秒
+
+### 对应、边界与剩余出口
+
+| v4阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／C §10.1–10.2／§14.1（P0 messages 比较不变） | §54 根因诊断、§695–§697 admission/writer、§698 本步 | controlled_case_recovery_settlement.py、controlled_case_approval_repark.py；审批恢复强杀测试与 Worker process helper | 保留失败红测；最终目标1绿／68.54秒；审批恢复模块7绿／315.65秒；独立消费者3绿／96.01秒；各0 failure/error/skip/deselect | 本步只验停车事务回滚与原 delivery 重领；自然短租约/共享时钟根因、多协议/真实供应商/独立部署/跨主机、完整 E4 及 A1/A2/A3/B/C/D/E/F 其余范围仍待，整体 goal active | 本步提交后补记 |
+
+源文件最后修改时间为18:44、测试文件为18:38，均早于最终目标／模块／消费者 JUnit（18:45、18:51、18:52）。本轮四个 Python 文件 compileall 通过，pip check 返回 No broken requirements found.，git diff --check 退出0（Git仅提示LF/CRLF转换）；ruff和mypy在固定环境均未安装，未运行。原 v3 用户草稿和私有 .codex-logs/ 保留且不提交；未推送或创建 PR。整体剩余粗估仍按当前可见出口 4–8周有效开发与验收，环境、供应商和发布等待另计。
+事件历史断言增强后的最终复验（上文 65.35／291.60／92.26 秒为新增原始 event history 断言前的首轮绿色，保留作历史，不代替以下最终精确测试）：
+直接 pytest 因 RUN_LIVE_POSTGRES_TESTS／RUN_LIVE_REDIS_TESTS 未设置而 1 skipped；使用项目既有 run_f574 闸门后，第一次连接仍报 PostgreSQL server closed unexpectedly。只读核对发现容器内 PG19 正常运行但按已恢复的原始 listen_addresses=localhost 仅接收容器 loopback，Docker 端口探测虽通、宿主 PG 协议连接仍失败。按此前已授权边界复用并核验 f697 保存的临时配置：仅设置 listen_addresses=* 并为 Docker bridge 172.17.0.0/16 增一条 scram-sha-256 规则；另存本轮还原点，哈希与原配置一致后才应用。目标精确事件历史断言 1 passed／68.54秒；审批恢复模块 7 passed／315.65秒；独立 settlement Worker/进程消费者 3 passed／96.01秒。三份最终 JUnit 均核为0 failure/error/skip；目标还直接核验杀死 Attempt 1 后只存在 Attempt 1 claim，重领成功后事件顺序身份为 Attempt 1 claim、Attempt 2 claim、Attempt 2 completed，未删除旧事实。
+测试后用本轮还原点恢复 PostgreSQL 配置，pg_ctlcluster 19 main restart 退出0；容器内 pg_isready 返回 accepting connections，只读 SHOW listen_addresses 返回 localhost；postgresql.conf／pg_hba.conf SHA256 分别为 267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a／b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f，owner/mode postgres:postgres／640。所有测试输出、跳过／失败原件、临时配置快照留在私有 .codex-logs/，不提交；不会把 restore 后的 Docker TCP probe 当作 PG query 可用。

@@ -301,9 +301,12 @@ class ControlledCaseRecoverySettlement:
         completed = cur.fetchone()
         cur.execute(f"SELECT * FROM {tasks._attempts} WHERE id=%s FOR SHARE", (row["attempt_id"],))
         attempt = cur.fetchone()
+        # A prior killed attempt remains immutable history. The receipt binds
+        # the unique claim/return pair for this exact settlement attempt only.
         cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE session_id=%s "
-            "AND payload->>'task_id'=%s AND type IN ('agent_task.claimed','agent_task.completed') ORDER BY event_sequence FOR SHARE",
-            (binding.session_id, row["id"]))
+            "AND payload->>'task_id'=%s AND payload->'framework_worker_activity'->>'attempt_id'=%s "
+            "AND type IN ('agent_task.claimed','agent_task.completed') ORDER BY event_sequence FOR SHARE",
+            (binding.session_id, row["id"], row["attempt_id"]))
         events = cur.fetchall()
         claims = [event for event in events if event["type"] == "agent_task.claimed"]
         returns = [event for event in events if event["type"] == "agent_task.completed"]

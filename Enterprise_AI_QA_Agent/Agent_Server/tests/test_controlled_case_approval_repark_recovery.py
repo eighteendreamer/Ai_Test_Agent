@@ -28,6 +28,7 @@ from tests.test_controlled_case_approval_submission import implementation as sub
 from tests.test_controlled_case_approval_progress import implementation as progress
 from tests.test_controlled_case_approval_wait import facts
 from tests.test_controlled_case_settlement_dispatch_process import dispatch_worker
+from tests.test_controlled_case_recovery_settlement import expire
 
 
 @pytest.mark.asyncio
@@ -222,6 +223,161 @@ async def test_recovery_writer_parks_retained_progress_without_rewriting_expired
     assert await service.acknowledge(wire(p, admission.id), capabilities=caps) == receipt
     assert await p.s.h.tasks.get(admission.id) == settled
     assert await p.s.d.runs.get_item(p.s.item.id) == item
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pending_formal", [{}], indirect=True)
+async def test_recovery_parking_transaction_kill_rolls_back_before_original_delivery_reclaims(
+        pending_formal, monkeypatch):
+    from redis.asyncio import Redis
+
+    p = pending_formal
+    await producer.test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking(
+        p, monkeypatch, "progress_reply")
+    b, = [task for task in await p.s.h.tasks.list_session(p.s.session.id)
+        if task.operation == "case_approval" and task.status == "recovery_required"]
+    caps = replace(dispatch_caps(), controlled_case_settlement_admission_available=True,
+        controlled_case_settlement_available=True, controlled_case_repark_admission_available=True,
+        controlled_case_repark_writer_available=True,
+        controlled_case_approval_settlement_recovery_available=True)
+    service = ControlledCaseSettlementRecovery(p.s.h.tasks, controlled_case_reader=ControlledCaseResultReader(
+        p.s.h.tasks, approval_continuations=continuations(p), capabilities=caps))
+    admission = await service.ensure(wire(p, b.id), capabilities=caps)
+    original_item = await p.s.d.runs.get_item(p.s.item.id)
+    original_messages = (await p.s.h.store.get_session(p.s.session.id)).messages
+    original_native = native_originals(p)
+    original_facts = facts(p)
+    original_requests = len(p.requests)
+    effect_key = p.s.h.prefix + ":approval-producer-effects"
+    original_effects = await p.s.h.redis.lrange(effect_key, 0, -1)
+
+    group = "repark-transaction-" + uuid4().hex
+    queue = RedisTaskQueue(p.s.h.settings.database.redis_url,
+        stream=p.s.h.settings.orchestration.agent_task_v2_stream, group=group, client=p.s.h.redis)
+    await queue.connect()
+    await p.s.h.redis.xgroup_setid(queue.stream, group, "$")
+    message_id = await queue.enqueue(wire(p, admission.id))
+    stream_length = await p.s.h.redis.xlen(queue.stream)
+    settings = p.s.h.settings.model_copy(deep=True)
+    settings.orchestration.resource_default_lease_seconds = 2
+    p.s.h.resources._cleanup_stream = p.s.h.prefix + ":cleanup"
+    gate = p.s.h.prefix + ":repark-transaction-kill:" + uuid4().hex
+    waiting = Redis.from_url(settings.database.redis_url, decode_responses=True, socket_timeout=65)
+    context, children = multiprocessing.get_context("spawn"), []
+    writer_caps = asdict(caps)
+
+    def start(mode, capability_data):
+        child = context.Process(target=dispatch_worker,
+            args=(settings.model_dump(mode="json"), p.s.h.prefix, gate + ":" + mode, mode),
+            kwargs={"approval_capabilities": capability_data, "queue_group": group})
+        children.append(child)
+        child.start()
+        return child
+
+    try:
+        writer = start("repark_transaction", writer_caps)
+        async with asyncio.timeout(50):
+            reached = await waiting.blpop(gate + ":repark_transaction", timeout=10)
+            while reached is None and writer.is_alive():
+                reached = await waiting.blpop(gate + ":repark_transaction", timeout=10)
+        assert reached is not None and reached[1] == "repark_transaction", f"Writer exitcode={writer.exitcode}"
+        writer.kill()
+        await asyncio.to_thread(writer.join, 10)
+        assert not writer.is_alive() and writer.exitcode not in {None, 0}
+
+        interrupted = await p.s.h.tasks.get(admission.id)
+        assert interrupted.status == "claimed" and interrupted.result_status is None
+        assert interrupted.attempt_no == 1 and interrupted.result_payload is None
+        assert await p.s.d.runs.get_item(p.s.item.id) == original_item
+        assert await p.s.h.tasks.get(b.id) == b
+        pending, = await queue.pending()
+        assert pending["message_id"] == message_id
+        assert pending["consumer"] == "isolated-dispatch-repark_transaction"
+        assert pending["times_delivered"] == 1
+        assert await p.s.h.redis.xlen(queue.stream) == stream_length
+        assert (await p.s.h.store.get_session(p.s.session.id)).messages == original_messages
+        assert native_originals(p) == original_native
+        assert facts(p)[1] == original_facts[1]
+        assert len(p.requests) == original_requests
+        assert await p.s.h.redis.lrange(effect_key, 0, -1) == original_effects
+        with postgres_connect(p.s.h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT type FROM {p.s.h.settings.database.postgres_event_table} "
+                "WHERE session_id=%s AND type='test_run.case_recovery_approval_reparked'", (p.s.session.id,))
+            assert cur.fetchall() == []
+            cur.execute(f"SELECT status,attempt_no FROM {p.s.h.tasks._attempts} WHERE task_id=%s "
+                "ORDER BY attempt_no", (admission.id,))
+            assert cur.fetchall() == [{"status": "claimed", "attempt_no": 1}]
+            cur.execute(f"SELECT type,payload->'framework_worker_activity'->>'attempt_id' AS attempt_id "
+                f"FROM {p.s.h.settings.database.postgres_event_table} WHERE session_id=%s "
+                "AND payload->>'task_id'=%s AND type IN ('agent_task.claimed','agent_task.completed') "
+                "ORDER BY event_sequence", (p.s.session.id, admission.id))
+            assert cur.fetchall() == [{"type": "agent_task.claimed", "attempt_id": interrupted.attempt_id}]
+
+        async with asyncio.timeout(8):
+            while await p.s.h.resources.list_active():
+                await asyncio.sleep(0.1)
+        await p.s.h.resources.reap_expired()
+        # The killed settlement attempt's formal turn lease must expire before
+        # the existing admission reader permits another owner to claim it.
+        expire(p)
+        from src.runtime.controlled_case_repark_recovery import ControlledCaseReparkSource
+        from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction
+
+        with postgres_connect(p.s.h.settings) as conn, conn.cursor() as cur:
+            configure_runtime_owner_transaction(cur, p.s.h.settings)
+            original_delivery = service._original_delivery(cur, b.id, caps)
+            source, _ = service._read_source(cur, original_delivery, caps)
+        assert isinstance(source, ControlledCaseReparkSource)
+        await asyncio.sleep(0.35)
+        recovered = start("recover", writer_caps)
+        async with asyncio.timeout(50):
+            done = await waiting.blpop(gate + ":recover", timeout=10)
+            while done is None and recovered.is_alive():
+                done = await waiting.blpop(gate + ":recover", timeout=10)
+        assert done is not None and done[1] == "1", f"Recovery Worker exitcode={recovered.exitcode}"
+        await asyncio.to_thread(recovered.join, 10)
+        assert not recovered.is_alive() and recovered.exitcode == 0
+
+        settled = await p.s.h.tasks.get(admission.id)
+        assert settled.status == "completed" and settled.result_status == "waiting_approval"
+        assert settled.attempt_no == 2
+        receipt = settled.result_payload["case_recovery_settlement_receipt"]
+        assert (await service.acknowledge(wire(p, admission.id), capabilities=caps)).model_dump(mode="json") == receipt
+        parked_item = await p.s.d.runs.get_item(p.s.item.id)
+        assert parked_item.status == "waiting_approval" and parked_item.result_id is None
+        assert parked_item.attempt_no == original_item.attempt_no
+        assert await p.s.h.tasks.get(b.id) == b
+        assert (await p.s.h.store.get_session(p.s.session.id)).messages == original_messages
+        assert native_originals(p) == original_native
+        assert facts(p)[1] == original_facts[1]
+        assert len(p.requests) == original_requests
+        assert await p.s.h.redis.lrange(effect_key, 0, -1) == original_effects
+        assert await queue.pending() == []
+        with postgres_connect(p.s.h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT type,payload FROM {p.s.h.settings.database.postgres_event_table} "
+                "WHERE session_id=%s AND type='test_run.case_recovery_approval_reparked' ORDER BY event_sequence",
+                (p.s.session.id,))
+            events = cur.fetchall()
+            assert len(events) == 1 and events[0]["payload"]["wait_sha256"] == receipt["receipt_sha256"]
+            cur.execute(f"SELECT type,payload->'framework_worker_activity'->>'attempt_id' AS attempt_id "
+                f"FROM {p.s.h.settings.database.postgres_event_table} WHERE session_id=%s "
+                "AND payload->>'task_id'=%s AND type IN ('agent_task.claimed','agent_task.completed') "
+                "ORDER BY event_sequence", (p.s.session.id, admission.id))
+            assert cur.fetchall() == [
+                {"type": "agent_task.claimed", "attempt_id": interrupted.attempt_id},
+                {"type": "agent_task.claimed", "attempt_id": settled.attempt_id},
+                {"type": "agent_task.completed", "attempt_id": settled.attempt_id}]
+            cur.execute(f"SELECT status,attempt_no FROM {p.s.h.tasks._attempts} WHERE task_id=%s "
+                "ORDER BY attempt_no", (admission.id,))
+            assert cur.fetchall() == [
+                {"status": "interrupted", "attempt_no": 1}, {"status": "completed", "attempt_no": 2}]
+    finally:
+        for child in children:
+            if child.is_alive():
+                child.kill()
+                await asyncio.to_thread(child.join, 10)
+                assert not child.is_alive()
+        await waiting.aclose()
 
 
 @pytest.mark.asyncio
