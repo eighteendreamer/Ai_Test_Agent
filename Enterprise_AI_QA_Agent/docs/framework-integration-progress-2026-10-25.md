@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§704）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§702 writer、§703 admission-only reader 和 §704 parking 事务提交前强杀回滚均已覆盖四协议。§704 目标矩阵 4 项、recovery 模块 16 项通过；测试／质量门提交 `35d3b4208`。自然短租约/H07 与完整 v4 范围仍开放；最终状态以末节为准。**
+**当前续接入口（2026-11-23，§705）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§702 writer、§703 admission-only reader、§704 PG commit 前事务回滚和 §705 parking commit 后 Redis ACK 前只读恢复均覆盖四协议。§705 目标矩阵 4 项、recovery＋独立 settlement consumers 22 项通过；测试／质量门提交 `2a741b8ad`。自然短租约/H07 与完整 v4 范围仍开放；最终状态以末节为准。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -28291,3 +28291,39 @@ git diff --check
 | P0 §8.3 严格比较不变；A2-3／C §7.3、§10.1–10.2、§15 parking transaction rollback-before-commit | §54 根因、§696 精确样本、§701–§703 审批恢复矩阵、§704 本步 | `test_controlled_case_approval_repark_recovery.py` 四协议强杀矩阵；`Agent_Server/docs/test-quality-gates.md` §704 | 目标矩阵 4 passed／212.33 秒；recovery 模块 16 passed／614.43 秒；compileall、pip check、diff check 与测试期 PG 配置恢复通过 | 仅覆盖 retained-progress 后事务写入、PG commit 前强杀；自然短租约/H07、无 retained progress、其余审批停车空窗、真实供应商/Runner、跨主机、E4 与完整 A1/A2/A3/B/C/D/E/F 仍待 | `35d3b4208`（测试／质量门；本节由 docs commit 提交） |
 
 本子步不代表 P0、A2-3 或全系统完成。自然短租约共享时钟首因保持 §681–§682 的未解状态，不重跑已做的 clocksource／timesyncd／tick/frequency 对照。沿 v4 依赖继续覆盖 `test_recovery_parking_commit_before_redis_ack_is_reconciled_read_only` 等尚未扩展的审批恢复窗口及 A1/A2/A3/B/C/D/E/F；整体目标保持 active，剩余工作粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
+
+## 705. v4 P0／§8.3、A2-3／C §7.3、§10.1–10.2、§15：parking commit 后 ACK 前只读恢复四协议矩阵（2026-11-23）
+
+续接 §704（测试／质量门 `35d3b4208`，进度记录 `2c60e0bcf`）。本步只将既有 `test_recovery_parking_commit_before_redis_ack_is_reconciled_read_only` 从 Chat 扩至 OpenAI Responses、Anthropic Messages、Gemini GenerateContent；复用原 settlement recovery writer、独立 read-only Worker 和 `progress_reply` producer 强杀材料，不改生产逻辑、租约、DDL、依赖、路由或供应商。v4 §8.3 原生 `messages` 严格比较不变。
+
+参考位置 → 解决的问题 → 本项目采用方式：§701 已测原 B parking 提交后的 ACK 丢失；本模块 `test_recovery_parking_commit_before_redis_ack_is_reconciled_read_only` 证明 `case_settle` writer 完成 parking 后被杀、原 delivery 留在 PEL，由无 repark writer capability 的独立 reader 只读对账并 ACK，但原测试仅 Chat。§702–§704 的同一 `pending_formal` transport fixture／`_assert_pending_transport` 已验证四个官方 SDK endpoint，因此按该固定表扩展同一场景并保留 endpoint、receipt、Task/Attempt、Run/RunItem、native checkpoint、Session messages、PEL 与无重执行断言；不复制第二条恢复链。
+
+TDD 范围说明：这是缺少协议覆盖的集成矩阵扩展，不更改生产行为。扩展前相同 Chat-only reader 已在 §704 recovery 模块 **16 passed** 中通过；因此没有为已通过的既有行为伪造红测。此次代码变化只加 transport 参数化与 endpoint assertion，四个实际 SDK／loopback provider 的新增矩阵及完整消费者回归是验收依据，不涉及真实供应商。
+
+### 失败尝试、最终验证与环境还原
+
+本轮第一次 PG 临时配置脚本因 PowerShell here-string 的 CRLF 被传入 POSIX `sh`，产生 `pg_isready\r: not found`，且将备份路径误带一个字面 CR，未启动 pytest。后续只读检查确认 conf 原件仍为预期哈希、HBA 被临时插入单条规则；立即从既有 §702 原始副本恢复 HBA，校回 owner/mode 并重启，conf/HBA 哈希、`listen_addresses=localhost`、容器 `pg_isready` 和宿主端口均复验。随后一次直接 pytest 虽显示四个 skip，却在 pytest sessionfinish 以 Windows `\f` 路径转义生成非法 JUnit 路径并退出 1；该轮不算通过，stack trace 与 `ssss` 原件保留。再一次 wrapper 被 `run_f574.py` 的独占 run-id 文件检查拒绝，未启动测试；原因是 wrapper 预先占用了同名命令记录，该空跑也保留证据。之后用项目正式 gate 的唯一 run identity 执行；没有覆盖或删除上述失败材料。
+
+目标矩阵通过项目既有 `run_f574.py` live gate 执行：`E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f705-readonly-ack-four-final tests/test_controlled_case_approval_repark_recovery.py::test_recovery_parking_commit_before_redis_ack_is_reconciled_read_only`。该 gate 留存的 pytest argv 位于 `Agent_Server/.codex-logs/f705-readonly-ack-four-final-command.json`：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -u -m pytest `
+  tests/test_controlled_case_approval_repark_recovery.py::test_recovery_parking_commit_before_redis_ack_is_reconciled_read_only `
+  -q -rs --tb=short --basetemp=.codex-logs\f705-readonly-ack-four-final `
+  -W error::pydantic.PydanticDeprecatedSince211 `
+  -W error::pytest.PytestUnhandledThreadExceptionWarning `
+  --junitxml=.codex-logs\f705-readonly-ack-four-final.xml
+# 4 passed／192.52 秒；JUnit 4 tests，0 failure/error/skip。
+```
+
+完整跨层复归通过 `run_f574.py` live gate 执行 recovery 模块及独立 settlement consumer：**22 passed／838.10 秒**；JUnit 22 tests，0 failure/error/skip。逐格确认 writer parking receipt/event 与 `waiting_approval` 投影已提交，原 delivery/PEL 在 writer 被杀后保留；read-only Worker 按原 receipt 只 ACK，不取得 writer capability；原 Task/Attempt、Run/RunItem、native checkpoint、Session messages 与业务效果不变，无重复图／模型／工具调用，也无 Assessment/正式 Result。此前 §704 commit 前强杀矩阵和 §702 writer、§703 admission 格也由本次 recovery 模块重新执行。
+
+本步使用用户此前授权的短时本机 PostgreSQL 测试连通窗口，唯一入口脚本和命令、JUnit、stdout/stderr 均留在私有 `.codex-logs/`。开始修改前比对原始配置 SHA 后才建备份并启用 Docker bridge 测试规则；自动 `finally` 恢复与重启成功（`restore_exit=0`）。最终 `postgresql.conf`／`pg_hba.conf` SHA256 为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，owner/mode 为 `postgres:postgres`／640，`listen_addresses=localhost`，容器 `pg_isready` accepting connections，宿主 5432 TCP 探测通过。清理了本轮精确前缀且逐个 SHA 与原件匹配的 11 份临时配置备份；容器 `/tmp` 无 `codex-f705*` 残留。测试辅助脚本与全部运行证据仍在私有 `.codex-logs/`，不会入库。
+
+固定 Python 环境 `compileall -q tests/test_controlled_case_approval_repark_recovery.py tests/test_controlled_case_pending_approvals.py` 退出 0；`pip check` 为 `No broken requirements found.`；`git diff --check` 退出 0（仅既有 LF/CRLF 提示）。ruff/mypy 未运行。
+
+| v4阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 严格比较不变；A2-3／C §7.3、§10.1–10.2、§15 已提交 parking／ACK 缺失的 read-only reconcile | §54 根因、§696 精确样本、§701 ACK 丢失、§702–§704 recovery 四协议、§705 本步 | `test_controlled_case_approval_repark_recovery.py` 四协议 reader；`Agent_Server/docs/test-quality-gates.md` §705 | 目标四格 4 passed；recovery＋独立 settlement consumer 22 passed；JUnit 均 0 failure/error/skip；compileall、pip check、diff check 与 PostgreSQL 配置恢复通过 | 只证明 retained-progress 且 parking receipt 已提交后的 ACK 前只读窗口；自然短租约/H07、无 retained progress／其它审批窗口、真实供应商/Runner、跨主机、E4 与 A1/A2/A3/B/C/D/E/F 其余仍开放 | `2a741b8ad`（测试／质量门；本节由 docs commit 提交） |
+
+本子步不代表 P0、A2-3 或全系统完成。§681–§682 的共享时钟自然失租首因未解决，本轮未重跑 clocksource、timesyncd 或 tick/frequency 对照。下一子步仍应按 §15 剩余审批故障窗口与 A1/A2-1/A2-2/A3/B/C/D/E/F 依赖继续；整体 goal 保持 active，当前可见范围仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商与发布等待。
