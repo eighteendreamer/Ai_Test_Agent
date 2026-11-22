@@ -28447,3 +28447,37 @@ git diff --check
 | A2-2 §8–§10／§15 普通消息原生终态至结果资产窗口；P0 native messages 全字段约束保持 | §53–§56 材料／投影、§707 四协议子代理矩阵、§708 本步 | `test_framework_terminal_gap.py` 普通三窗口 × 四协议；`Agent_Server/docs/test-quality-gates.md` §708 | 目标 12 passed；终态空窗＋SDK fixture 两模块 74 passed；JUnit 零 failure/error/skip；compileall/pip check/diff check 通过；PostgreSQL 原配置哈希与 listener 已还原 | 仅覆盖这三种普通文本终态窗口；其他 A2-2 材料／时序、审批完整空窗、自然短租约/H07、真实供应商/RustFS/领域 Runner、E4 与 A1/A2-3/A3/B/C/D/E/F 仍待 | 测试／质量门 `4a5f3d19e`（本节由本次 progress commit 提交） |
 
 该步只关闭既有普通文本三窗口的协议覆盖缺口，不代表 A2-2 整体、P0 或全系统完成。整体 goal 保持 active；剩余完整接入仍粗估 **4–8 周有效开发与验收**，另计真实环境、供应商与发布等待。
+
+## 709. v4 A2-2／§8–§10／§15：子代理 started/completed 回调 ACK 屏障四协议强杀覆盖（2026-11-23）
+
+续接 §708（测试／质量门 `4a5f3d19e`，进度记录 `3e9621f9f`）。核实 `test_original_subagent_audit_ack_precedes_native_progress_and_survives_worker_kill` 原只在 Chat Completions 下测试两个不同强杀屏障：子代理 `started` callback ACK 尚未确认，以及 `completed` callback ACK 尚未确认。生产规则要求 ACK 前原生图不得越过该 callback。此步复用固定 SDK `TRANSPORTS/_tool_reply/_provider`、原真实 callback sink、事件仓储、运行中的 native graph 与独立 Worker kill/recovery harness，扩为四协议×两屏障，并逐格验证真实 endpoint；不改生产 callback／恢复、投影、schema、依赖或路由。
+
+参考位置 → 问题 → 本项目采用方式：原测试中的 callback Redis barrier、已持久化 event/type 清单、SDK 请求数与原 checkpoint state 读者，以及 §707–§708 已通过的固定四协议 SDK fixture → callback ACK 次序只由 Chat 测过，无法证明 Responses function_call、Anthropic thinking/tool_use SSE、Gemini functionCall 都在同一确认点停住 → 对同一原生 `task` 调用按 transport 生成参数、给每次 provider 回复唯一原生 ID，沿同一 producer/callback/独立 Worker 强杀和原 read-only recovery 边界断言，不新增第二套 callback 或恢复流程。该工作只补覆盖，没有生产行为变更；因此不为了形式伪造失败测试。改前 Chat 两屏障已由前序模块源码回归覆盖，新增协议格与原 Chat 格组成实际矩阵。
+
+### 实际验证与边界
+
+```powershell
+# 工作目录 Agent_Server：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py `
+  f709-a22-subagent-ack-four-protocols `
+  tests/test_framework_terminal_gap.py::test_original_subagent_audit_ack_precedes_native_progress_and_survives_worker_kill
+# 8 passed／79.35 秒；JUnit 8 tests，0 failure/error/skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py `
+  f709-a22-terminal-gap-module-final tests/test_framework_terminal_gap.py
+# 完整终态间隙模块 29 passed／328.41 秒；JUnit 0 failure/error/skip
+
+# 仓库根目录：
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_terminal_gap.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall、diff check 退出 0；pip check: No broken requirements found.
+```
+
+运行使用先校验 conf/HBA 原 SHA 的临时本机 PG bridge；所有窗口恢复原 SHA、`listen_addresses=localhost` 并确认 `pg_isready`，每次 `restore_exit=0`。证据是固定官方 SDK、本机 loopback、真实 PostgreSQL/Redis、独立 spawned Worker；模型与子代理业务输入为受控合成，不是供应商、RustFS、领域 Runner、外部目标或 E4。ruff/mypy 未运行。测试／质量门提交为 `aba54dce0`，本节由本 progress commit 提交。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 §8–§10／§15 原 native 子代理业务 callback 的 ACK 前执行边界；P0 原生终态契约保持 | §53–§56 材料/投影、§707 子代理终态四协议、§708 普通终态四协议、§709 本步 | `test_framework_terminal_gap.py::test_original_subagent_audit_ack_precedes_native_progress_and_survives_worker_kill` 参数矩阵；`Agent_Server/docs/test-quality-gates.md` §709 | 四协议×started/completed 8 passed；完整终态间隙模块 29 passed；JUnit 零 failure/error/skip；compileall/pip check/diff check 通过；PG 配置恢复通过 | 只证明这两个 callback ACK 屏障；A2-2 其他事件溢出／终态资产时序、自然短租约/H07、真实供应商/RustFS/领域 Runner、E4 与完整 A1/A2-3/A3/B/C/D/E/F 仍待 | 测试／质量门 `aba54dce0`（本节由本次 progress commit 提交） |
+
+该步只增加 callback ACK 的跨协议事实，不表示 A2-2、P0 或全系统完成。整体 goal 保持 active；剩余完整接入仍粗估 **4–8 周有效开发与验收**，另计真实环境、供应商与发布等待。
