@@ -28351,3 +28351,59 @@ TDD 范围说明：这是缺失传输矩阵的测试扩展，不改变生产语�
 | P0 §8.3 native messages 严格不变；A2-3／C §7.3、§10.1–10.2、§15 retained progress 无 scoped parking receipt 时的 sibling 决策门 | §54 根因、§695–§697 admission／receipt 拒绝、§701–§705 恢复窗口、§706 本步 | `test_controlled_case_approval_repark_recovery.py` 四协议负向审批矩阵；`Agent_Server/docs/test-quality-gates.md` §706 | 目标矩阵 4 passed；recovery＋独立 settlement consumers 25 passed；JUnit 均 0 failure/error/skip；compileall、pip check、diff check 与 PG 原配置恢复通过 | 仅证明 retained progress 已有、parking receipt 缺失时拒绝 sibling 决定；无 retained progress 的原图终态／checkpoint-8 A2-2 gap、自然短租约/H07、真实供应商/Runner、跨主机、E4 和 A1/A2/A3/B/C/D/E/F 其余出口仍开放 | `a793c0758`（测试／质量门；本节由 docs commit 提交） |
 
 本子步不代表 P0、A2-3 或全系统完成。下一步依 §15 转向有历史真实失败样本的 A2-2 checkpoint-8／原结果资产生成缺口，先复核当前源码和原失败证据，再按测试优先推进；共享时钟自然失租首因仍按 §681–§682 保持未解决，不重复其已失败的时钟对照。整体 goal 继续 active，完整范围仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
+
+## 707. v4 P0／§8.3、A2-2／§8–§9／§15：四协议终态资产空窗强杀矩阵与原生 messages 复验（2026-11-23）
+
+续接 §706（测试／质量门 `a793c0758`，进度记录 `ba5c977a8`）。工作树核实确认本轮唯一可归属代码草稿是 `test_framework_chat_models.py` 与 `test_framework_terminal_gap.py`；v3 用户草稿和私有 `.codex-logs/` 原件均保留并排除。此步依据 v4 §8–§9 的原生终态／完整材料契约和 §15 的 A2-2 出口，将原 Chat-only 子代理终态至资产空窗两强杀点扩为 `TRANSPORTS` 四协议。只改固定 SDK loopback 测试 fixture、诊断和测试质量门，不改生产恢复、投影、租约、schema、依赖、供应商或生产路由。
+
+### P0 当前证据、A2-2 失败根因与最小修复
+
+先按 v4 P0 再验 Delta task-path 原生历史次序与 native terminal 全字段比较。`f707-p0-recheck` 的 9 格第一次均在 fixture setup 连接 `127.0.0.1:5432` 时收到 `server closed the connection unexpectedly`，未进入断言；用户随后确认 PostgreSQL 已启动。相同两测试命令以 `f707-p0-current` 重跑为 **9 passed／10.33 秒**，JUnit 9 tests、0 failure/error/skip。native `messages`／身份／block／metadata 严格比较仍启用；§54 的固定 Delta saver task-path 次序根因与修复不被改写，本次没有碰生产比较逻辑。该次复验不排除 §681–§682 的自然短租约／共享时钟 H07 根因。
+
+参考位置 → 解决的问题 → 本项目采用方式：`test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill` 原 Chat 格、`test_framework_chat_models.py::{TRANSPORTS,_reply,_tool_reply,_provider}` 与固定 SDK endpoint → A2-2 已有图返回／必需 callback/event 两个强杀点未证明 Responses、Anthropic、Gemini 的原生协议形状 → 用同一官方 SDK／loopback provider、同一 spawn Worker、同一材料／投影 oracle 参数化四协议 × 两窗口；不加生产 fallback 或第二恢复分支。
+
+TDD 真实首轮 `f707-a22-terminal-matrix` **6 failed／8 passed，401.15 秒**。失败 messages capture 和 JUnit 保留，确认均由 fixture 构造问题触发严格原生校验，而不是恢复生产逻辑故障：Responses／Anthropic 轮次响应 ID 复用令官方 SDK 合并消息后留下孤立 `ToolMessage`；Anthropic SSE fixture 将混合 `thinking + tool_use` 错发为 JSON input 并在 text fallback 读到 `KeyError: text`；Gemini 实际调用 `/v1beta/models/fixture-model:streamGenerateContent?alt=sse`，旧断言却期待 `:generateContent`。单格 `f707-response-diagnostic` 重现并保存了 validator 拒绝前的精确原生消息（1 failed、7 deselected）；按每次回复唯一化 response/message ID 后 `f707-response-rediagnosed` 为 1 passed。最小修复仅在测试中按 transport/轮次生成唯一原生 ID、发出 Anthropic thinking/signature 与 tool_use 各自事件，并核 Gemini SSE endpoint；未忽略 `messages`、降级 strict validator 或吞异常。
+
+### 最终验证及历史分类更正
+
+以下 `run_f574.py` gate 命令在 `Agent_Server` 目录执行；静态命令在仓库根目录执行。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f707-p0-current `
+  tests/test_framework_delta_replay_order.py::test_delta_history_preserves_task_paths_not_hashed_ids `
+  tests/test_framework_native_terminal.py::test_terminal_comparison_preserves_native_identity_blocks_and_metadata
+# 9 passed／10.33 秒；JUnit 9 tests，0 failure/error/skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f707-a22-terminal-matrix-v2 `
+  tests/test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill
+# 14 passed／202.11 秒；JUnit 0 failure/error/skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f707-a22-consumers `
+  tests/test_framework_message_recovery.py tests/test_framework_partial_projection_recovery.py `
+  tests/test_framework_message_result_reconstruction.py tests/test_framework_approval_result_reconstruction.py `
+  tests/test_framework_message_asset_gap_recovery.py tests/test_framework_approval_asset_gap_recovery.py `
+  tests/test_framework_application_projection.py tests/test_framework_runtime_result_asset.py `
+  tests/test_framework_event_completion.py tests/test_framework_turn_projection.py `
+  tests/test_framework_finalization_projection.py
+# 11 模块 415 passed／727.79 秒；JUnit 0 failure/error/skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f707-sdk-chat-models `
+  tests/test_framework_chat_models.py
+# 51 passed／31.88 秒；JUnit 0 failure/error/skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  Agent_Server/tests/test_framework_chat_models.py Agent_Server/tests/test_framework_terminal_gap.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall、diff check 退出 0；pip check: No broken requirements found.
+```
+
+固定 SDK 与合成本机 HTTP/SSE provider 真实发起请求；四协议终态矩阵使用本机 PostgreSQL/Redis 和独立 spawned Worker，最终结果资产、原 checkpoint/messages、callback/stage、无模型/工具/图重执行及唯一投影断言通过。该证据不是供应商、RustFS、领域 Runner、外部目标或 E4 部署验收；ruff/mypy 未运行。本轮 quality gate／测试提交为 `3873b318a`。
+
+补充更正历史出口归属，不改写 §706 原文：§695 `f695-retained-gap-red` 中 `ControlledCaseSettlementRecovery.ensure` 在 retained progress 后读 checkpoint-8 得到 `RunItem has no supported controlled result checkpoint`，该缺口发生于 retained progress 到审批停车准入／receipt 的 A2-3 边界；§696–§697 已实现 admission 与受限 parking writer/receipt。它不是 v4 §10.1 的“A2-2 图已终态且原结果资产不存在”样本。§706 末段将 checkpoint-8 短称为 A2-2 的分类不准确；本段保留原历史并更正对应关系。当前四协议测试只证明列出的两个 A2-2 强杀点，A2-2 全部材料类型／时序、自然短租约/H07、真实供应商／Runner、E4 及 A1/A2-3/A3/B/C/D/E/F 仍有独立验收出口。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 native messages 严格比较不变；A2-2 §8–§9、§15 图终态到结果资产空窗 | §54 根因、§53–§56 A2-2 材料／投影，§695–§697 retained-progress A2-3 归属，§706 历史矩阵，§707 本步 | `test_framework_chat_models.py`、`test_framework_terminal_gap.py`；`Agent_Server/docs/test-quality-gates.md` §707 | P0 相同命令 9 passed；四协议×两窗口 14 passed；11 个结果／恢复／投影消费者模块 415 passed；SDK 专项 51 passed；JUnit 均 0 failure/error/skip；compileall、pip check、diff check 通过 | 只证明本机固定 SDK/loopback＋真实 PG/Redis/独立 Worker 的此两终态窗口；完整 A2-2 材料和故障时序、自然短租约/H07、供应商/RustFS/领域 Runner、E4 与 A1/A2-3/A3/B/C/D/E/F 其余验收未完成 | 测试／质量门 `3873b318a`（本节由本次 progress commit 提交） |
+
+该步是 A2-2 跨协议验收扩展，不代表 A2-2、P0 或全系统完成。继续沿 v4 §15 的依赖推进；整体 goal active。当前可见剩余代码、跨层与环境验收仍粗估 **4–8 周有效开发与验收**，另计供应商和发布等待。
