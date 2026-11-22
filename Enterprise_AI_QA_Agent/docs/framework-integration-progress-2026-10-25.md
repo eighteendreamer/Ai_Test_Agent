@@ -28152,3 +28152,40 @@ JUnit 和八份逐格 proof 独立读回均匹配：每格 3 次模型请求／5
 | P0 §8.3 比较不变；C／E §7.3／§10.1–10.2 H03 标准 sibling 窗口 | §54 根因、§693 Chat、§699 Responses、§700 四协议 | `test_controlled_case_sibling_cli.py`；`test-quality-gates.md` | 固定四协议 SDK＋真实 main/独立 CLI/PG/MySQL/Redis/受限 RustFS；八格 8 passed，0 failure/error/skip；proof 8/8 对账 | 仅 H03 标准并行窗口；强杀 H03、自然短租约/共享时钟、schema DDL deadlock、真实供应商与领域 Runner、跨主机、E4，以及 A1/A2/A3/B/C/D/E/F 其余条款仍待 | `75ff58b1e` |
 
 本子步完成不代表全系统接入完成。P0 强杀恢复原 native messages 样本仍沿 §54／§696 的独立结果；本矩阵没有覆盖该缺口的所有时序。目标保持 active，按当前完整出口粗估仍需 **4–8 周有效开发与验收**，另计服务、真实供应商和发布等待。
+
+
+## 701. v4 P0／§8.3、C／E §7.3／§10.1–10.2、H03：停车后 B ACK 丢失的四协议强杀矩阵（2026-11-23）
+
+续接 §700 的四协议 sibling 矩阵（测试／质量门提交 `75ff58b1e`，进度记录提交 `8592190b5`）。本步只扩展已有 `test_controlled_case_sibling_kill_cli.py` 消费者到四种固定 transport × A approved/denied，不改生产 ACK、审批、恢复、租约、Runner、schema、依赖或路由。
+
+### 根因、采用边界与 TDD
+
+§700 已将共享 `test_live_b_accepts_a_without_parallel_graph_or_repeated_effect` 参数化为 `transport`；旧强杀 wrapper 仍按此前签名调用。真实红测 `f701-kill-consumer-red` 为 **1 failed／25.41 秒**，异常精确为 `TypeError: ... missing 1 required positional argument: 'transport'`，是测试消费者没有跟随共享契约的断裂，不是生产恢复缺陷。修复只在 wrapper 中增加同一 `transport` 矩阵参数并透传，保留原 `boundary="before_b_ack"`；没有添加第二套测试流程或生产 fallback。
+
+参考位置 → 解决的问题 → 本项目采用方式：§700 的 `test_controlled_case_sibling_cli.py` 保有唯一 H03 生产 main／Run/v2 CLI／Worker、四协议 responder、原生终态及 storage oracle；`redis_ack_fault_relay.py` 只在测试 loopback 精确阻断已 parking B delivery 的 ACK。强杀 wrapper 直接调用该共享链并传 transport，复用原生产 claim/reconciliation 与后续 A 决策，不重造恢复或 ACK 逻辑。
+
+### 实际验证与证据
+
+Agent_Server 工作目录使用固定 Python `E:\MiniConda3\envs\Agent\python.exe`，项目既有 live runner、真实 PostgreSQL/MySQL/Redis/受限 RustFS及独立 worker，模型和 API 目标是本机 loopback 合成服务。最终命令：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f701-h03-kill-four-protocol tests/test_controlled_case_sibling_kill_cli.py
+```
+
+结果 **8 passed／3127.62 秒，exit 0**。独立 JUnit `f701-h03-kill-four-protocol.xml` 为 8 tests／0 failure／0 error／0 skipped；八份逐格 proof 覆盖 Chat Completions、Responses、Anthropic Messages、Gemini GenerateContent 各自 approved／denied。原 B 在停车后由 relay 记录其精确 Stream／Group／Consumer ACK 并强杀；新 reader 只确认原 PEL，原 B Task 为 completed／Attempt 1，原件未变，额外模型调用和目标效果均为 0；A 原决定与原 Stream delivery 保留。每格完成后均断言五条 native messages 与 runtime state、snapshot 的完整序列化字段相等，原输入前缀不变；3 次模型请求、8 个模型对象原字节／SHA、2 个旧 B saver 写拒绝及终态重投额外效果／调用为 0。
+
+独立 proof reader 首次把 `blocked_ack` 对象误当布尔值，产生本地读取脚本的 8 个假 mismatch；检查原 JSON 形状后改为核 action、consumer、message_id 与原 pending B 一致，再对账 **8/8**。测试断言、源码和 JUnit 未修改。原误读与原红测材料保留在私有 `.codex-logs/`，不提交。
+
+测试期间 PostgreSQL 临时配置与 §700 快照相同。矩阵退出后从核验过哈希的原件恢复，并重启容器 PostgreSQL 19；`pg_ctlcluster 19 main restart` exit 0，容器内 `pg_isready` accepting connections，`psql SELECT current_setting('listen_addresses')` 返回 `localhost`。恢复后 `postgresql.conf`／`pg_hba.conf` SHA256 为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，owner/mode 为 `postgres:postgres`／640。容器备份与所有测试原件仅在私有目录。
+
+修改的两个 Python 测试文件 `compileall -q` 通过；`pip check` 输出 `No broken requirements found.`；`git diff --check` 退出 0，仅有既有 LF/CRLF 转换提示。ruff/mypy 未运行；没有全后端、前端、真实供应商或 E4 验收。
+
+### v4 对应、剩余出口与提交
+
+P0 原始 messages 差异的当前状态也已对照：v4 §2.2 的未定根因描述是早期快照；实施记录 §54 已复现并定位为固定版 PostgreSQL Delta saver 以 task ID 而非 task path 排序并行 writes，严格 messages 比较保持不变并修复读取顺序；后续 §692 六个审批恢复身份与 §696 精确 `approved-after_native-reconcile_after_commit` 样本在当前源码均有通过结果。本步八格再次实际断言五条原生 messages 与 runtime state/snapshot 全字段相等。该证据不覆盖自然短租约／共享时钟首因、停车材料缺失窗口全部时序或其它 P0 入口。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 原生 messages 比较不变；C／E §7.3、§10.1–10.2 H03 停车后 ACK 丢失 | §54 根因、§692／§696 当前源码复验、§700 sibling、§701 本步 | `test_controlled_case_sibling_kill_cli.py`；`Agent_Server/docs/test-quality-gates.md` | 共享签名真实红测；四 transport × 两决定 8 passed；JUnit 0 failure/error/skip；逐格 proof 8/8；PG 配置还原与静态检查通过 | 当前仅证明提交 parking 后 ACK 丢失；自然短租约/共享时钟根因、其它审批强杀空窗、真实供应商/Runner/设备/跨主机、E4 及完整 A1/A2/A3/B/C/D/E/F 仍待 | `5871932e1`（测试／质量门；本节由后续 docs commit 提交） |
+
+该子步不是 H03 全矩阵或 P0／全系统完成。overall goal 继续 active；按当前可见的剩余代码、跨层与环境验收出口粗估 **4–8 周有效开发与验收**，另计供应商和发布等待。下一步沿 v4 依赖继续验证共享时钟下自然短租约/H07 的真实失租因果与尚未覆盖的停车缺失窗口，不重复已修复的 Delta 顺序。
