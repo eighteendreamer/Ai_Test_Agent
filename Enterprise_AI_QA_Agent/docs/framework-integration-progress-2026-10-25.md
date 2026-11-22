@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§703）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§702 已覆盖四协议 retained-progress recovery writer，§703 将 admission-only reader 扩到四协议并保留 Chat 单工具场景，最终 admission 矩阵 5 项、recovery 模块 13 项通过；测试／质量门提交 `790173024`。自然短租约/H07 与完整 v4 范围仍开放；最终状态以末节为准。**
+**当前续接入口（2026-11-23，§704）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§702 writer、§703 admission-only reader 和 §704 parking 事务提交前强杀回滚均已覆盖四协议。§704 目标矩阵 4 项、recovery 模块 16 项通过；测试／质量门提交 `35d3b4208`。自然短租约/H07 与完整 v4 范围仍开放；最终状态以末节为准。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -28271,3 +28271,23 @@ git diff --check
 | P0 §8.3 原生 messages 比较不变；A2-3／C §7.3、§10.1–10.2、§15 admission-only repark source | §54 根因、§696 admission、§702 writer 四协议、§703 本步 | `test_controlled_case_approval_repark_recovery.py` admission matrix 与 `_assert_pending_transport`；`test-quality-gates.md` | admission 5 passed；完整 recovery 模块 13 passed；0 failure/error/skip；compileall、pip check、diff check 与 PG 配置还原通过 | 只证明恢复 admission/read-only boundary 与 writer 窗口；自然短租约/H07、其它审批强杀空窗、真实供应商/Runner、跨主机、E4 与完整 A1/A2/A3/B/C/D/E/F 仍待 | `790173024`（测试／质量门；本节由本次 docs commit 提交） |
 
 本步不代表 P0、A2-3 或全系统完成。自然短租约共享时钟首因仍按 §681–§682 的真实失败和失败对照保留；沿完整 v4 依赖继续推进，整体目标保持 active。当前全部剩余范围仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商与发布等待。
+
+## 704. v4 P0／§8.3、A2-3／C §7.3、§10.1–10.2、§15：停车事务提交前强杀回滚的四协议矩阵（2026-11-23）
+
+续接 §703（`790173024`；其实施记录提交为 `0bf72f62a`）。本步把既有 `test_recovery_parking_transaction_kill_rolls_back_before_original_delivery_reclaims` 从 Chat 扩至 OpenAI Responses、Anthropic Messages、Gemini GenerateContent；复用 §702 已验证的 pending formal transport fixture 与原生产 `progress_reply` producer，不改生产恢复／投影逻辑、租约、DDL、依赖、路由或供应商。v4 §8.3 原生 `messages` 严格比较保持不变。
+
+参考位置 → 解决的问题 → 本项目采用方式：本模块 §702 的四协议 producer／recovery writer 与 §703 的 `_assert_pending_transport` 已提供固定 SDK endpoint 和 transport 身份核对；§698 的事务回滚窗口只用 Chat，未证明其它 SDK 请求进入同一真实强杀路径。将现有窗口参数化到 `TRANSPORTS`，每格先断言实际 `pending_formal` endpoint，再检查 PG commit 前杀死 Attempt 1 后 parking 事务回滚、原 Stream delivery/PEL 保留，Attempt 2 重领后仅提交唯一 receipt/event 并 ACK 原 delivery；没有复制恢复分支。此处仅扩展集成矩阵，不声称修复生产 defect。
+
+### 实际验证与证据范围
+
+既有私有执行记录 `Agent_Server/.codex-logs/f704-repark-transaction-four.log/.xml` 与 `f704-recovery-module-final.log/.xml` 显示：目标矩阵 **4 passed／212.33 秒**，recovery 模块 **16 passed／614.43 秒**，无 failure/error/skip；JUnit 原件与命令参数均留在私有 `.codex-logs/`，不提交。最终四格核对 Attempt 1 原 parking 写回滚、原消息投递仍可重领，Attempt 2 与实际 `framework_worker_activity.attempt_id` 对账后写入单一 parking 回执并 ACK 原 delivery；原 B/Attempt 历史及原 Run/RunItem/native checkpoint、Session messages 不被改写，不出现正式 Assessment/Result 或重复图／模型／工具执行。
+
+执行时复用了此前授权的临时本机 PostgreSQL 连通窗口；测试结束后已按 §702／§703 记录的原件恢复并重启。实施时记录的 `postgresql.conf`／`pg_hba.conf` SHA256 分别为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，owner/mode `postgres:postgres`／640，`listen_addresses=localhost`，容器内 `pg_isready` accepting connections。当前续接时另一次以容器 root 通过 Unix socket 执行 `psql -U postgres` 得到 Peer authentication failed；这是身份不匹配的只读探测，不是上述测试或 PG 健康结果。容器内服务健康由 `pg_isready` 单独确认。
+
+`compileall -q tests/test_controlled_case_approval_repark_recovery.py tests/test_controlled_case_pending_approvals.py` 通过；固定环境 `pip check` 输出 `No broken requirements found.`；`git diff --check` exit 0（Git 有既知 LF/CRLF 提示）。ruff/mypy 未运行。
+
+| v4阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 严格比较不变；A2-3／C §7.3、§10.1–10.2、§15 parking transaction rollback-before-commit | §54 根因、§696 精确样本、§701–§703 审批恢复矩阵、§704 本步 | `test_controlled_case_approval_repark_recovery.py` 四协议强杀矩阵；`Agent_Server/docs/test-quality-gates.md` §704 | 目标矩阵 4 passed／212.33 秒；recovery 模块 16 passed／614.43 秒；compileall、pip check、diff check 与测试期 PG 配置恢复通过 | 仅覆盖 retained-progress 后事务写入、PG commit 前强杀；自然短租约/H07、无 retained progress、其余审批停车空窗、真实供应商/Runner、跨主机、E4 与完整 A1/A2/A3/B/C/D/E/F 仍待 | `35d3b4208`（测试／质量门；本节由 docs commit 提交） |
+
+本子步不代表 P0、A2-3 或全系统完成。自然短租约共享时钟首因保持 §681–§682 的未解状态，不重跑已做的 clocksource／timesyncd／tick/frequency 对照。沿 v4 依赖继续覆盖 `test_recovery_parking_commit_before_redis_ack_is_reconciled_read_only` 等尚未扩展的审批恢复窗口及 A1/A2/A3/B/C/D/E/F；整体目标保持 active，剩余工作粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
