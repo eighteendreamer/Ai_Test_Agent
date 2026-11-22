@@ -610,23 +610,55 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("blocked_event", ["started", "completed"])
-async def test_original_subagent_audit_ack_precedes_native_progress_and_survives_worker_kill(admission, tmp_path, blocked_event):
+async def test_original_subagent_audit_ack_precedes_native_progress_and_survives_worker_kill(
+    admission, tmp_path, blocked_event, transport,
+):
     from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
     from src.registry.skills import SkillRegistry
     from src.schemas.runtime_binding import RuntimeCheckpointSource
-    from tests.test_framework_chat_models import _tool_reply
+    from tests.test_framework_chat_models import _reply, _tool_reply
 
     h = admission
     h.settings.orchestration.resource_default_lease_seconds = 30
     waiting = Redis.from_url(h.settings.database.redis_url, decode_responses=True, socket_timeout=90)
     provider, process = DeepAgentCheckpointProvider(h.settings), None
-    reply = _tool_reply("openai_chat_completions")
-    reply["choices"][0]["message"]["tool_calls"][0]["function"] = {"name": "task", "arguments": json.dumps({
-        "description": "Inspect the controlled project", "subagent_type": "code-review-researcher"})}
+    reply = _tool_reply(transport)
+    subagent_args = {"description": "Inspect the controlled project", "subagent_type": "code-review-researcher"}
+    if transport == "openai_chat_completions":
+        reply["choices"][0]["message"]["tool_calls"][0]["function"] = {
+            "name": "task", "arguments": json.dumps(subagent_args)}
+    elif transport == "openai_responses":
+        reply["output"][0].update(name="task", arguments=json.dumps(subagent_args))
+    elif transport == "anthropic_messages":
+        tool_use = next(block for block in reply["content"] if block["type"] == "tool_use")
+        tool_use.update(name="task", input=subagent_args)
+    else:
+        function_call = reply["candidates"][0]["content"]["parts"][0]["functionCall"]
+        function_call.update(name="task", args=subagent_args)
+    response_number = 0
+
+    def response_factory(_request_body):
+        nonlocal response_number
+        response_number += 1
+        response = reply if response_number == 1 else _reply(transport)
+        suffix = str(response_number)
+        if transport == "openai_chat_completions":
+            response["id"] = "chatcmpl_fixture_" + suffix
+        elif transport == "openai_responses":
+            response["id"] = "resp_fixture_" + suffix
+            for item in response["output"]:
+                if item["type"] == "message":
+                    item["id"] = "msg_fixture_" + suffix
+        elif transport == "anthropic_messages":
+            response["id"] = "msg_fixture_" + suffix
+        else:
+            response["responseId"] = "gemini_fixture_" + suffix
+        return response
     try:
-        with _provider("openai_chat_completions", first_reply=reply) as (url, requests):
-            config = _config("openai_chat_completions", url)
+        with _provider(transport, response_factory=response_factory) as (url, requests):
+            config = _config(transport, url)
             h.binding = h.binding.model_copy(update={"model_config_fingerprint": model_config_fingerprint(config)})
             h.command = make_command(h, h.binding)
             h.payload = h.payload.model_copy(update={"model_key": config.key, "mode_key": "code_review",
@@ -653,6 +685,17 @@ async def test_original_subagent_audit_ack_precedes_native_progress_and_survives
             except TimeoutError:
                 pass
             assert len(requests) == expected_calls, "Native execution passed an uncommitted original audit callback"
+            expected_path = {
+                "openai_chat_completions": "/v1/chat/completions",
+                "openai_responses": "/v1/responses",
+                "anthropic_messages": "/v1/messages",
+                "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
+            }[transport]
+            paths = [request["path"] for request in requests]
+            if transport == "google_gemini_generate_content":
+                assert paths == [expected_path.replace(":generateContent", ":streamGenerateContent?alt=sse")] * expected_calls
+            else:
+                assert paths == [expected_path] * expected_calls
             active, before = await h.tasks.get(task.id), await stage(h, task)
             budget = await h.calls.snapshot(h.binding)
             assert len(budget.calls) == expected_calls and all(call.phase == "completed" for call in budget.calls)
