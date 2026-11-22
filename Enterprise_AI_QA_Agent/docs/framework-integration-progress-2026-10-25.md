@@ -28407,3 +28407,43 @@ git diff --check
 | P0 §8.3 native messages 严格比较不变；A2-2 §8–§9、§15 图终态到结果资产空窗 | §54 根因、§53–§56 A2-2 材料／投影，§695–§697 retained-progress A2-3 归属，§706 历史矩阵，§707 本步 | `test_framework_chat_models.py`、`test_framework_terminal_gap.py`；`Agent_Server/docs/test-quality-gates.md` §707 | P0 相同命令 9 passed；四协议×两窗口 14 passed；11 个结果／恢复／投影消费者模块 415 passed；SDK 专项 51 passed；JUnit 均 0 failure/error/skip；compileall、pip check、diff check 通过 | 只证明本机固定 SDK/loopback＋真实 PG/Redis/独立 Worker 的此两终态窗口；完整 A2-2 材料和故障时序、自然短租约/H07、供应商/RustFS/领域 Runner、E4 与 A1/A2-3/A3/B/C/D/E/F 其余验收未完成 | 测试／质量门 `3873b318a`（本节由本次 progress commit 提交） |
 
 该步是 A2-2 跨协议验收扩展，不代表 A2-2、P0 或全系统完成。继续沿 v4 §15 的依赖推进；整体 goal active。当前可见剩余代码、跨层与环境验收仍粗估 **4–8 周有效开发与验收**，另计供应商和发布等待。
+
+## 708. v4 A2-2／§8–§10／§15：普通消息原生终态资产空窗三时点四协议覆盖（2026-11-23）
+
+续接 §707（测试／质量门 `3873b318a`，进度记录 `889dae76f`）。当前已有的 `test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result` 覆盖普通文本结果的 `after_graph_return`、`after_graph_events`、`after_event_completion` 三窗口，但仅 Chat Completions；本步复用其原生终态／结果资产审计与图外 reader，扩至固定 `TRANSPORTS` 四 SDK，并逐格断言实际 endpoint。修改范围仅 `test_framework_terminal_gap.py`、`Agent_Server/docs/test-quality-gates.md` 与本记录，无生产恢复／投影／比较逻辑、依赖、数据库 schema 或路由改动。
+
+### TDD、依据与真实失败
+
+参考位置 → 解决的问题 → 本项目采用方式：同测试原 Chat 强杀链、§707 刚验证的 `test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill` transport 参数化、`test_framework_chat_models.py::_provider/_reply/TRANSPORTS` → 普通文本结果尚无 Responses／Anthropic／Gemini 对三故障窗口的证明 → 在原真实 `DeepAgentCheckpointProvider`、PostgreSQL／Redis、spawn Worker 和固定 SDK loopback provider 上参数化，保留原 checkpoint/native state SHA、response ledger、原件 reader、seal 缺失拒绝、无图／模型／工具重跑和唯一结果禁止断言；不造第二投影／恢复链。
+
+首次 `f708-a22-ordinary-terminal-matrix` 的 12 格全部在 PostgreSQL fixture setup 报 `server closed the connection unexpectedly`，虽宿主 TCP 可连接但容器 PostgreSQL 仍仅 `listen_addresses=localhost`；没有进入测试契约，不记为代码失败。检查容器 `pg_isready`、原配置 SHA、属主／mode 后，复用此前用户授权的临时 bridge helper。它只在原始配置 SHA 精确匹配时操作，先备份并二次校验；结束自动还原、重启并核原 SHA、`listen_addresses=localhost` 与 `pg_isready`。本轮各次均 `restore_exit=0`，最终 conf/HBA SHA 为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`。
+
+真实链路首轮 `f708-a22-ordinary-terminal-matrix-v2`：**4 failed、8 passed／101.73 秒**。四个失败在旧 `snapshot.values["messages"][-1].content == "fixture answer"` 断言：Responses／Anthropic 官方 adapter 按原生格式返回 text block list；生产 `_normalize_messages` 也保留 list。固定环境安装且 `pyproject.toml` 锁定 `langchain-core==1.6.10`；先读 `src/application/deep_agents/result_projection.py::_normalize_messages`，再查 `langchain_core/messages/base.py:262` 的 `BaseMessage.text` 源码，确认其官方 text accessor 对 string／text block list 都按框架契约提取文本。最小修改将测试显示文本断言改用 `.text`，保留原始 `messages`、state SHA 和 terminal proof 全字段断言，没有改变生产代码或比较豁免。
+
+### 实际验证、静态检查与提交
+
+```powershell
+# 首轮 PG 配置窗口失败是环境 setup，随后 TDD 代码首轮 4 failed／8 passed。
+# 修正 fixture 文本访问器后：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py `
+  f708-a22-ordinary-terminal-matrix-final `
+  tests/test_framework_terminal_gap.py::test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result
+# 12 passed／101.86 秒；JUnit 12 tests，0 failure/error/skip；PG restore_exit=0
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py `
+  f708-a22-terminal-consumers-final tests/test_framework_terminal_gap.py tests/test_framework_chat_models.py
+# 74 passed／303.05 秒；JUnit 74 tests，0 failure/error/skip；PG restore_exit=0
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_terminal_gap.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall、diff check 退出 0；pip check: No broken requirements found.
+```
+
+`§708` 目标矩阵与两模块回归均为当前源码实际结果；临时数据库端口恢复与容器配置复核成功。ruff/mypy 未运行。测试／质量门 commit `4a5f3d19e`；本节由本 progress commit 提交。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 §8–§10／§15 普通消息原生终态至结果资产窗口；P0 native messages 全字段约束保持 | §53–§56 材料／投影、§707 四协议子代理矩阵、§708 本步 | `test_framework_terminal_gap.py` 普通三窗口 × 四协议；`Agent_Server/docs/test-quality-gates.md` §708 | 目标 12 passed；终态空窗＋SDK fixture 两模块 74 passed；JUnit 零 failure/error/skip；compileall/pip check/diff check 通过；PostgreSQL 原配置哈希与 listener 已还原 | 仅覆盖这三种普通文本终态窗口；其他 A2-2 材料／时序、审批完整空窗、自然短租约/H07、真实供应商/RustFS/领域 Runner、E4 与 A1/A2-3/A3/B/C/D/E/F 仍待 | 测试／质量门 `4a5f3d19e`（本节由本次 progress commit 提交） |
+
+该步只关闭既有普通文本三窗口的协议覆盖缺口，不代表 A2-2 整体、P0 或全系统完成。整体 goal 保持 active；剩余完整接入仍粗估 **4–8 周有效开发与验收**，另计真实环境、供应商与发布等待。
