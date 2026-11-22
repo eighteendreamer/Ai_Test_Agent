@@ -28022,6 +28022,6 @@ git diff --check
 
 | v4阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| P0 §8.3、C/A2 §7.3／§10.1–10.2、F §14.1 | §54诊断；§696本步 | §54 Delta saver；schema2 repark source/admission；reference/approval recovery tests | 当前精确原生 messages 强杀样本1绿；codec10绿；真实准入2绿；7模块183绿 | schema2 reader不授 writer；需 recovery parking receipt、唯一原生投影、正式CLI progress-before-park强杀及ACK丢失对照 | 实施提交：待本节提交后补入实际 ID |
+| P0 §8.3、C/A2 §7.3／§10.1–10.2、F §14.1 | §54诊断；§696本步 | §54 Delta saver；schema2 repark source/admission；reference/approval recovery tests | 当前精确原生 messages 强杀样本1绿；codec10绿；真实准入2绿；7模块183绿 | schema2 reader不授 writer；需 recovery parking receipt、唯一原生投影、正式CLI progress-before-park强杀及ACK丢失对照 | 实施提交 `7c87cfdc9`；本记录 commit 随后补记 |
 
 本步没有完成 recovery parking writer、receipt、唯一 projection 或原失败空窗的完整恢复；也不改变 §695 的自然短租约/共享时钟未决诊断。本次实际提交仅包含七个相关 runtime/schema 文件、两个新测试、根 `.gitignore` 的测试白名单、质量门同步与本记录；v3草稿和 `.codex-logs` 不暂存、不提交，不 push/PR。剩余 A1/A2/A3/B/C/D/E/F、真实供应商/四传输/设备/跨主机、E4部署验收继续开放；overall goal 仍 active，完整剩余粗估 **4–8周有效开发与验收**，另计环境、供应商及发布等待。
