@@ -9,7 +9,8 @@ pytestmark = sibling.pytestmark
 
 
 @pytest.mark.parametrize("a_decision", ["approved", "denied"])
+@pytest.mark.parametrize("transport", sibling.SIBLING_TRANSPORTS)
 async def test_killed_original_b_only_acks_its_parked_result_before_a(
-        tmp_path, current_source_release, a_decision):
+        tmp_path, current_source_release, a_decision, transport):
     await sibling.test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
-        tmp_path, current_source_release, a_decision, boundary="before_b_ack")
+        tmp_path, current_source_release, a_decision, transport, boundary="before_b_ack")
