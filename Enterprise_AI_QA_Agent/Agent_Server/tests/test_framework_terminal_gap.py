@@ -736,15 +736,16 @@ async def test_original_subagent_audit_ack_precedes_native_progress_and_survives
 
 
 @pytest.mark.asyncio
-async def test_normal_worker_result_keeps_prepared_identity_and_stage_version(admission, tmp_path):
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_normal_worker_result_keeps_prepared_identity_and_stage_version(admission, tmp_path, transport):
     from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset
     from src.schemas.framework_graph_input import parse_graph_input_asset
 
     h = admission
     process = None
     try:
-        with _provider("openai_chat_completions") as (url, requests):
-            config = _config("openai_chat_completions", url)
+        with _provider(transport) as (url, requests):
+            config = _config(transport, url)
             h.binding = h.binding.model_copy(update={"model_config_fingerprint": model_config_fingerprint(config)})
             h.command = make_command(h, h.binding)
             h.payload = h.payload.model_copy(update={"model_key": config.key, "mode_key": "code_review"})
@@ -827,6 +828,15 @@ async def test_normal_worker_result_keeps_prepared_identity_and_stage_version(ad
             finally:
                 await provider.close()
             assert len(requests) == 1
+            expected_path = {
+                "openai_chat_completions": "/v1/chat/completions",
+                "openai_responses": "/v1/responses",
+                "anthropic_messages": "/v1/messages",
+                "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
+            }[transport]
+            expected_endpoint = (expected_path.replace(":generateContent", ":streamGenerateContent?alt=sse")
+                if transport == "google_gemini_generate_content" else expected_path)
+            assert requests[0]["path"] == expected_endpoint
             assert len([event for event in await h.store.list_events(h.session_id) if event.type == "turn.completed"]) == 1
     finally:
         if process is not None and process.is_alive():
