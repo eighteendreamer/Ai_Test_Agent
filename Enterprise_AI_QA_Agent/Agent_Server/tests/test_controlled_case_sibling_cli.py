@@ -1,6 +1,6 @@
 """H03 through real main/CLIs: admit A while B's owned HTTP is in flight."""
 import asyncio
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, contextmanager
 from copy import deepcopy
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +36,7 @@ from tests.test_case_planning import finish, item
 from tests.test_execution_worker_cli import child_environment, free_port, wait_api
 from tests.test_framework_chat_models import _provider, _reply
 from tests.test_framework_release_binding import current_source_release
+from tests.redis_ack_fault_relay import redis_ack_gate
 from tests.test_smoke_execution_worker_cli import _smoke_runtime
 
 
@@ -101,7 +102,8 @@ def original_rows(settings):
 
 @pytest.mark.parametrize("a_decision", ["approved", "denied"])
 async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
-        tmp_path, current_source_release, a_decision):
+        tmp_path, current_source_release, a_decision, *, boundary="complete"):
+    assert boundary in {"complete", "before_b_ack"}
     redis_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
     assert redis_url, "an explicit owned test Redis is required"
     planning, graph_requests, provider_errors = [], [], []
@@ -177,12 +179,20 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                     stream=settings.orchestration.agent_task_v2_stream,
                     group=settings.orchestration.agent_task_v2_consumer_group, socket_timeout_seconds=1)
                 await queue.connect()
-                session_events, pids = set(), [os.getpid(), api.pid]
-                def start_worker(name, *, formal=True):
-                    return processes.start(name, "-m",
-                        "src.cli.run_agent_v2_worker" if formal else "src.cli.run_redis_worker",
-                        "--once", "--worker-id", name, *(("--release-store", str(release_store),
-                            "--release-reference", str(reference_path)) if formal else ()))
+                session_events, pids, faults = set(), [os.getpid(), api.pid], AsyncExitStack()
+                def start_worker(name, *, formal=True, redis_endpoint=None):
+                    previous = processes.env
+                    try:
+                        if redis_endpoint is not None:
+                            proxied = settings.model_copy(deep=True)
+                            proxied.database.redis_url = redis_endpoint
+                            processes.env = child_environment(proxied)
+                        return processes.start(name, "-m",
+                            "src.cli.run_agent_v2_worker" if formal else "src.cli.run_redis_worker",
+                            "--once", "--worker-id", name, *(("--release-store", str(release_store),
+                                "--release-reference", str(reference_path)) if formal else ()))
+                    finally:
+                        processes.env = previous
                 async def worker(name, *, formal=True):
                     child = start_worker(name, formal=formal)
                     assert await processes.wait(child, timeout=240) == 0
@@ -260,7 +270,12 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                         approval_path = f"/run-items/{selected['id']}/approval"
                         b = await post(approval_path, {"approval_id": by_call["B"]["id"], "decision": "approved"}, 202)
                         assert await PostgresTaskOutbox(settings).relay_once(queue, limit=1) == 1
-                        child = start_worker("h03-B")
+                        ack_gate = None
+                        if boundary == "before_b_ack":
+                            ack_gate = await faults.enter_async_context(redis_ack_gate(
+                                settings.database.redis_url, stream=queue.stream, group=queue.group,
+                                consumer="h03-B", output=tmp_path / "h03-b-ack-gate.json"))
+                        child = start_worker("h03-B", redis_endpoint=ack_gate.url if ack_gate else None)
                         pids.append(child.pid)
                         try:
                             async with asyncio.timeout(60):
@@ -326,7 +341,49 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                                 inflight_proof, indent=2), encoding="utf-8")
                         finally:
                             release.set()
-                        assert await processes.wait(child, timeout=240) == 0
+                        b_loss = None
+                        if ack_gate is None:
+                            assert await processes.wait(child, timeout=240) == 0
+                        else:
+                            await asyncio.wait_for(ack_gate.entered.wait(), 60)
+                            assert child.poll() is None
+                            child.kill()
+                            exitcode = await processes.wait(child, timeout=15)
+                            assert exitcode != 0
+                            parked = original_rows(settings)
+                            parked_b, = [row for row in parked[settings.database.postgres_agent_task_table]
+                                if row["id"] == b["task"]["id"]]
+                            assert parked_b["status"] == "completed" and parked_b["attempt_no"] == 1
+                            assert parked_b["result_payload"]["controlled_case_approval_repark"]
+                            blocked_ack, = ack_gate.blocked
+                            assert blocked_ack["consumer"] == "h03-B"
+                            pending_b, = [row for row in await queue.pending()
+                                if row["message_id"] == blocked_ack["message_id"]]
+                            assert pending_b["consumer"] == "h03-B"
+                            assert len(sends) == 2 and effects == ["/B"]
+                            await faults.aclose()
+                            (tmp_path / "h03-b-before-ack-originals.json").write_text(
+                                json.dumps(parked, indent=2), encoding="utf-8")
+                            async with asyncio.timeout(10):
+                                while next(row for row in await queue.pending()
+                                        if row["message_id"] == pending_b["message_id"])["time_since_delivered"] < (
+                                        settings.orchestration.redis_task_reclaim_idle_ms):
+                                    await asyncio.sleep(.05)
+                            await worker("h03-B-original-ack")
+                            assert original_rows(settings) == parked
+                            remaining_a, = await queue.pending()
+                            assert remaining_a["message_id"] == a_message_id
+                            assert remaining_a["consumer"] == "h03-no-parallel-A"
+                            assert len(sends) == 2 and effects == ["/B"]
+                            b_loss = {"pid": child.pid, "exitcode": exitcode, "blocked_ack": blocked_ack,
+                                "original_b_task": parked_b, "pending_b_before_reader": pending_b,
+                                "pending_a_after_b_ack": remaining_a,
+                                "ack_reader_changed_originals": False,
+                                "additional_effects": 0, "additional_model_calls": 0,
+                                "originals_sha256": hashlib.sha256(
+                                    json.dumps(parked, sort_keys=True).encode()).hexdigest()}
+                            (tmp_path / "h03-b-ack-loss-proof.json").write_text(
+                                json.dumps(b_loss, indent=2), encoding="utf-8")
                         partial = await get("/runs/" + run_id)
                         assert partial["items"][0]["status"] == "waiting_approval" and partial["results"] == []
                         saved_a = next(row for row in await get(f"/sessions/{binding.session_id}/approvals") if row["id"] == by_call["A"]["id"])
@@ -410,7 +467,7 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                         (tmp_path / "h03-sibling-proof.json").write_text(json.dumps(make_json_safe({
                             "scope": "production main/independent CLIs; real stores/SDK/API Runner; synthetic loopback model/target",
                             "a_decision": a_decision, "pids": pids, "run": completed, "native_messages": messages,
-                            "inflight": inflight_proof,
+                            "inflight": inflight_proof, "b_ack_loss": b_loss,
                             "originals_sha256": hashlib.sha256(json.dumps(terminal, sort_keys=True).encode()).hexdigest(),
                             "verified_model_objects": verified, "effects": effects, "provider_requests": len(sends),
                             "a_attempt_while_b_running": a_row["attempt_no"],
@@ -419,6 +476,7 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                         }), indent=2), encoding="utf-8")
                 finally:
                     release.set()
+                    await faults.aclose()
                     await queue.close()
                     probe = Redis.from_url(settings.database.redis_url)
                     try:

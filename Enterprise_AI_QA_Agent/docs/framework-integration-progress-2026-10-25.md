@@ -27916,3 +27916,42 @@ git diff --check
 compileall/pip check/diff通过；ruff/mypy确未安装未运行，全后端/前端未运行。当前隔离存储与进程是真实依赖，模型/目标仍loopback合成；保留检索/Memory embedding未配置、loopback鉴权关闭及owner refresh竞争warning，不当成真实供应商质量验收。没有修改schema、依赖、TTL/租约、共享时钟或生产开关。
 
 映射：v4 P0 §8.3、C/E §7.3、H03 → §693 → 原严格审批复验、新main/Run/v2 CLI并发sibling矩阵、原monitor类型契约 → 装配首红/独立读回发现误报/目标红与真实故障负例 → 96消费者绿/81审批消费绿/最终2生产绿/独立读回 → 本地生产并发受理与串行收口已验；B返回后的生产CLI强杀、更多故障时序、自然短租约首因/共享时钟、浏览器7身份、独立四传输/真实供应商/设备/跨主机、E4灰度回滚排空及其余A1/A2/A3/B/C/D/E/F仍开放。仅本节6文件提交`【fix】保留并发审批让步的监控语义`，实际ID见Git/交付；原v3 SHA保持、私有原件不提交，无push/PR。整体goal active；全项目仍粗估**4–8周有效开发与验收**，环境/供应商/发布等待另计。下一步沿已有原生产者停车/原Redis ACK链补H03强杀窗口，不新增生产调度或复制恢复分支。
+
+## 694. v4 C/E、§7.3／§10.1–10.2、H03：原生产 B 停车后 ACK 前强杀（2026-11-22，实施中）
+
+续接§693 `0a529aba2`，仅原v3稿及私有原件未提交。先读原RedisTaskQueue._control/CONTROL Lua、CLI和RedisTaskWorker、§242原producer强杀、§693完整生产sibling链及既有HTTP故障relay；安装Redis 8.1.0源码`_parsers/resp2.py::_AsyncRESP2Parser`/base.on_connect、`asyncio/connection.py::Connection.pack_command`核实原SDK命令数组编解码。依据→问题→采用：原所有权核验的Lua ACK＋原生产者before_redis_ack边界→生产CLI缺该可复现窗口→仅测试loopback relay在原B精确stream/group/consumer的CONTROL ACK转发前停车，其余请求及服务器原回复照常穿透；用官方已安装codec，不重造RESP协议、不改Redis设置或持久配置。课程原Agent轨迹/幂等原则继续落实原PEL、任务/决定/ToolJob/native消息/模型与正式结果链；不以ACK丢失代表未执行B。
+
+本步先以真实隔离Redis的长中文/CRLF输入、原ready/touch/其他consumer ACK和目标ACK编写闸门契约；初版为透明转发，预期目标ACK未被阻断而红，不能把缺模块或产品缺陷作为该红测解释。后续只在测试relay加精确传输闸门，再接已验证main/Run/v2 CLI链。生产强杀矩阵尚未运行，不预先宣称H03完成；生产源码、依赖、租约、TTL、共享时钟及外部/付费目标均不改变。
+
+`f694-ack-gate-red`实际 **1 failed／0.63秒**，精确断言失败为原ACK返回1、已到Redis，非模块/装配错误。加入目标CONTROL原字节/单key/stream/group/consumer/ack的精确匹配后，`f694-ack-gate-target` **1 passed／0.55秒**：原目标消息保留PEL，其他consumer ACK真实返回1，ready/touch与同consumer其他Lua返回7均正常；取消传输并收回relay后仍未发出被扣留ACK，原直连端可正常确认。原队列及真实投递三完整文件`f694-ack-consumers` **48 passed／3.95秒，0failure/error/skip/deselect**。这只是故障闸门验收，不算产品缺陷修复。
+
+接线保持唯一原测试主链，仅新增可选before_b_ack测试边界和B子进程专用Redis地址，环境切换在同步start调用后立即还原；官方SDK/图/领域Runner、PG/MySQL/Redis/RustFS与完整后半段断言不替换。18源/测试SHA/mtime冻结后，`f694-killed-siblings-first`正在执行批准/拒绝两身份。该期间只读主机可用内存约0.98GiB，依先前“现有环境继续诊断”授权继续当前有界运行，不关闭其它应用、不并行启动第二套生产矩阵、不调大租约或期限。最终生产结果、原件读回及默认无故障分支验证待终态再记录。
+
+强杀矩阵实际终态 **2 passed／614.45秒，0failure/error/skip/deselect**。`f694_kills_readback.py`实际exit0：18源/测试SHA/mtime保持；两窗各12不同PID，B在原ACK闸门内实际kill且exit1，原B completed/attempt1及停车receipt已提交、原PEL仍属h03-B/投递1次；新的原CLI仅`agent_case_delivery_acknowledged`、无execution_claimed，原PG全行SHA/bytes保持，A原PEL仍属h03-no-parallel-A/投递1次。真实扣留CONTROL ACK恰1条，relay无未知错误；9个ConnectionResetError均是本次杀B后其连接的实际断开，按类记录在闸门原件，不伪装为正常优雅关闭。后续A批准passed/拒绝blocked，B效果各一次，拒绝A无请求；完整5消息/state/snapshot、8对象原SHA/bytes、旧B双写拒绝、3终态投递不新增模型或效果及四桶/IAM/session清理均已核验。两窗全部11份stderr无ERROR/Traceback。该证据不能授权“B图返回但停车未提交”的其它空窗继续执行。
+
+同一冻结源码下，默认complete分支的approved身份`f694-normal-approved`正串行复验，尚未取得终态，不复用§693旧绿作为本次默认分支通过。当前未改生产src、模式/格式准入或服务配置，仍只补生产CLI故障证据；最终统一读回、暂存与commit待此结果后追加。
+
+最终默认approved分支 **1 passed／301.18秒，0failure/error/skip/deselect**；本步未重跑默认denied身份，不将§693旧结果混作当前测试执行。`f694_readback.py`实际exit0：核五份红/绿JUnit唯一身份及真实计数，18冻结源码SHA/mtime不变，两强杀窗及一个默认窗的全部原件/PEL/消息/模型对象/资源清理通过；默认窗11 PID、强杀窗各12 PID，原模型HTTP均3次（规划1＋框架2）、框架8对象原字节保持，B各一次、只有批准A有A请求；旧owner双写拒绝及终态复投材料保持。默认窗全部10份stderr无ERROR/Traceback，强杀两窗各11份亦同；保留既有embedding未配置、loopback鉴权关闭与owner refresh竞争warning，不当成真实供应商或自然失租首因已解决。
+
+```powershell
+# 工作目录 Agent_Server；Agent Python；run_f574显式开启原PG/MySQL/Redis/RustFS/CLI门与DB2。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f694-ack-gate-red tests/test_redis_ack_fault_relay.py
+# 1 failed /0.63秒；原目标ACK确已通过透明relay，产品无缺陷声明。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f694-ack-gate-target tests/test_redis_ack_fault_relay.py
+# 1 passed /0.55秒；原Redis命令穿透与目标ACK扣留。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f694-ack-consumers tests/test_redis_ack_fault_relay.py tests/test_redis_task_queue.py tests/test_live_redis_task_delivery.py
+# 48 passed /3.95秒。
+$env:RUN_LIVE_PLAN_RUN_CREATION='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f694-killed-siblings-first tests/test_controlled_case_sibling_kill_cli.py
+# 2 passed /614.45秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f694-normal-approved 'tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[approved]'
+# 1 passed /301.18秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f694_readback.py
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/redis_ack_fault_relay.py tests/test_redis_ack_fault_relay.py tests/test_controlled_case_sibling_cli.py tests/test_controlled_case_sibling_kill_cli.py .codex-logs/f694_readback.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+compileall/pip check/diff实际通过；ruff/mypy未安装未运行，未跑全后端或前端。历史记录相对`0a529aba2`只追加、§694唯一，原v3 SHA再次精确核验保持。没有生产src/schema/依赖/格式或模式开关变动；仅原测试边界、relay/专项/薄包装、ignore和质量门/本记录共7文件可提交。原私有失败/成功原件及v3稿不提交，无push/PR。
+
+映射：v4 C/E §7.3/§10.1–10.2、H03 → §694 → 原生产CLI的B停车后/ACK上行前loopback故障闸门＋统一sibling全链 → 真实Redis透明转发目标红 → 单目标绿/48投递绿/2完整强杀生产绿/1默认生产绿/统一独立读回 → 本停车已提交窗口只ACK、不重复B且A原决定继续已验；停车材料未提交及其它原生恢复空窗、自然短租约/共享时钟、更多C故障、浏览器7身份、独立四传输/真实供应商/设备/跨主机、E4排空/灰度回滚及其余A1/A2/A3/B/C/D/E/F仍开放。提交`【test】验证审批停车后强杀仅确认原结果`，实际ID见Git/交付。整体goal active，**4–8周有效开发与验收**的粗估保持，环境/供应商/发布等待另计；后续按这些真实剩余出口继续，不将本窗口或本节作为整体终点。
