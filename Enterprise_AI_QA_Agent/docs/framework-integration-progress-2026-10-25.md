@@ -28481,3 +28481,37 @@ git diff --check
 | A2-2 §8–§10／§15 原 native 子代理业务 callback 的 ACK 前执行边界；P0 原生终态契约保持 | §53–§56 材料/投影、§707 子代理终态四协议、§708 普通终态四协议、§709 本步 | `test_framework_terminal_gap.py::test_original_subagent_audit_ack_precedes_native_progress_and_survives_worker_kill` 参数矩阵；`Agent_Server/docs/test-quality-gates.md` §709 | 四协议×started/completed 8 passed；完整终态间隙模块 29 passed；JUnit 零 failure/error/skip；compileall/pip check/diff check 通过；PG 配置恢复通过 | 只证明这两个 callback ACK 屏障；A2-2 其他事件溢出／终态资产时序、自然短租约/H07、真实供应商/RustFS/领域 Runner、E4 与完整 A1/A2-3/A3/B/C/D/E/F 仍待 | 测试／质量门 `aba54dce0`（本节由本次 progress commit 提交） |
 
 该步只增加 callback ACK 的跨协议事实，不表示 A2-2、P0 或全系统完成。整体 goal 保持 active；剩余完整接入仍粗估 **4–8 周有效开发与验收**，另计真实环境、供应商与发布等待。
+
+## 710. v4 A2-2／§8–§10／§15：普通 Worker 正常结果身份与唯一投影四协议矩阵（2026-11-23）
+
+续接 §709（测试／质量门 `aba54dce0`，进度记录 `95c4a8504`）。检查 `test_normal_worker_result_keeps_prepared_identity_and_stage_version` 发现它是终态间隙文件唯一覆盖正常生产完成、冻结投影身份、Stage 版本、`runtime.event_log_completed` 和结果资产一致性的 Worker 端到端测试，但此前仅 Chat Completions。此子步扩展为固定 `TRANSPORTS` 四协议；只改该测试参数和 endpoint assertion、测试质量门与本记录，无生产代码、恢复／投影实现、依赖、schema、租约或路由变化。
+
+参考位置 → 问题 → 本项目采用方式：原测试 `worker_waiting_after_application_commit(..., "complete")` 真正 spawn 的 V2 Worker、已冻结 `FrameworkGraphInput.runtime_preparation.identity`、`RuntimeEventCompletion` 与 `FrameworkRuntimeResultAsset`；同测试随后按官方 native checkpoint/event 原件重新调用现有 `project_deep_agent_result`／`project_completed_turn` 并要求序列化结果严格相等 → §707–§709 虽覆盖多协议故障读取和回调 ACK 屏障，却不能代替正常 Worker 的多协议完整结果生产与唯一投影一致性 → 复用原生产 Worker、原投影器、原账本和文件／session oracle，仅给已有正常文本请求配置固定四协议 SDK 并逐格核 endpoint。此为覆盖扩展，没有未验证的生产 defect，因此不造红测；扩展前 Chat 格由 §709 完整模块 `29 passed` 证明当前源码通过。
+
+### 实际验证与环境还原
+
+```powershell
+# 工作目录 Agent_Server：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py `
+  f710-a22-normal-worker-four-protocols `
+  tests/test_framework_terminal_gap.py::test_normal_worker_result_keeps_prepared_identity_and_stage_version
+# 4 passed／42.76 秒；JUnit 4 tests，0 failure/error/skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py `
+  f710-a22-terminal-gap-module-final tests/test_framework_terminal_gap.py
+# 完整模块 32 passed／353.79 秒；JUnit 0 failure/error/skip
+
+# 仓库根目录：
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_terminal_gap.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall、diff check 退出 0；pip check: No broken requirements found.
+```
+
+实际模型请求均为四种固定官方 SDK 到本机 loopback provider；业务端仍是合成普通文本，不代表真实供应商或领域 Runner。worker 通过真实 PostgreSQL／Redis 与独立 spawned 进程。临时 PG bridge 逐次核原 conf/HBA 哈希后开启，结束原文件哈希、`listen_addresses=localhost` 和 `pg_isready` 全部复验，`restore_exit=0`。ruff/mypy 未运行。测试／质量门 commit `e9915225d`，本节由本 progress commit 提交。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 §8–§10／§15 普通终态正常生产与原件复核共用唯一投影；P0 native messages 严格不变 | §53–§56 原件／投影、§707–§709 终态／callback 矩阵、§710 本步 | `test_framework_terminal_gap.py::test_normal_worker_result_keeps_prepared_identity_and_stage_version` 四协议参数化；`Agent_Server/docs/test-quality-gates.md` §710 | 四协议目标 4 passed；完整终态间隙模块 32 passed；JUnit 零 failure/error/skip；固定 Agent Python compileall/pip check/diff check 通过；PostgreSQL 原配置恢复通过 | 只验证普通文本正常完成；structured text-free、事件材料不完整、审批与其它 A2-2 故障时序、自然短租约/H07、供应商/RustFS/Runner/E4，以及 A1/A2-3/A3/B/C/D/E/F 完整剩余出口仍开放 | 测试／质量门 `e9915225d`（本节由本次 progress commit 提交） |
+
+该子步只补普通 Worker 正常完成的四协议结果一致性，不表示 A2-2、P0 或全系统完成。整体 goal active；剩余全系统接入仍粗估 **4–8 周有效开发与验收**，另计环境、供应商与发布等待。
