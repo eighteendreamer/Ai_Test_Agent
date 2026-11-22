@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from datetime import timezone
 import json
 from types import SimpleNamespace
@@ -87,20 +88,62 @@ async def resume(h, task):
             task.reference_id, task.input["decision_id"])
 
 
-@pytest.fixture
-def root_budget_provider():
-    from tests.test_framework_chat_models import _provider, _tool_reply
+@pytest.fixture(params=("openai_chat_completions", "openai_responses", "anthropic_messages",
+    "google_gemini_generate_content"))
+def root_budget_provider(request):
+    from tests.test_framework_chat_models import TRANSPORTS, _provider, _reply
 
-    reply = _tool_reply("openai_chat_completions")
-    reply["choices"][0]["message"]["tool_calls"] = [{"id": key, "type": "function", "function": {
-        "name": "inspect_value", "arguments": json.dumps({"value": key})}} for key in ("A", "B")]
-    with _provider("openai_chat_completions", first_reply=reply) as provider:
-        yield provider
+    transport = request.param
+    assert transport in TRANSPORTS
+    reply = _reply(transport)
+    calls = [{"name": "inspect_value", "arguments": json.dumps({"value": key})} for key in ("A", "B")]
+    if transport == "openai_chat_completions":
+        reply["choices"][0].update(finish_reason="tool_calls", message={"role": "assistant", "content": None,
+            "tool_calls": [{"id": key, "type": "function", "function": call}
+                for key, call in zip(("A", "B"), calls)]})
+    elif transport == "openai_responses":
+        reply.update(status="completed", output=[{"id": f"fc_fixture_{key}", "type": "function_call",
+            "status": "completed", "call_id": key, **call} for key, call in zip(("A", "B"), calls)])
+    elif transport == "anthropic_messages":
+        reply.update(stop_reason="tool_use", content=[
+            {"type": "thinking", "thinking": "synthetic reasoning", "signature": "fixture-signature"},
+            *[{"type": "tool_use", "id": key, "name": call["name"], "input": json.loads(call["arguments"])}
+                for key, call in zip(("A", "B"), calls)]])
+    else:
+        reply["candidates"][0]["content"]["parts"] = [
+            {"functionCall": {"id": f"native-call-{key}", "name": call["name"],
+                "args": json.loads(call["arguments"])},
+                "thoughtSignature": "Zml4dHVyZS1zaWduYXR1cmU="}
+            for key, call in zip(("A", "B"), calls)]
+
+    response_number = 0
+
+    def response_factory(_body):
+        nonlocal response_number
+        response_number += 1
+        response = deepcopy(reply if response_number == 1 else _reply(transport))
+        if transport == "openai_chat_completions":
+            response["id"] = f"chatcmpl_budget_{response_number}"
+        elif transport == "openai_responses":
+            response["id"] = f"resp_budget_{response_number}"
+            for index, item in enumerate(response.get("output", [])):
+                if item.get("type") == "message":
+                    item["id"] = f"msg_budget_{response_number}_{index}"
+        elif transport == "anthropic_messages":
+            response["id"] = f"msg_budget_{response_number}"
+        else:
+            response["responseId"] = f"gemini_budget_{response_number}"
+        return response
+
+    with _provider(transport, response_factory=response_factory) as provider:
+        yield transport, provider
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("decision", ["approved", "denied"])
-async def test_waiting_and_completed_invocations_preserve_the_same_root_budget(projection_harness, root_budget_provider, decision):
+async def test_waiting_and_completed_invocations_preserve_the_same_root_budget(
+    projection_harness, root_budget_provider, decision,
+):
     from datetime import datetime, timedelta
     from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy, model_config_fingerprint
     from src.application.models.framework_model_budget_projection import read_model_budget_material
@@ -111,8 +154,8 @@ async def test_waiting_and_completed_invocations_preserve_the_same_root_budget(p
     from tests.test_framework_chat_models import _config
 
     h = projection_harness
-    url, requests = root_budget_provider
-    config = _config("openai_chat_completions", url, key="fake")
+    transport, (url, requests) = root_budget_provider
+    config = _config(transport, url, key="fake")
     fingerprint = model_config_fingerprint(config)
     await h.tasks.finish(h.owner, status="completed", result_status="completed")
     session = await h.store.get_session(h.session_id)
@@ -138,12 +181,17 @@ async def test_waiting_and_completed_invocations_preserve_the_same_root_budget(p
         request = ExecutionRequest(session_id=h.session_id, turn_id=h.binding.turn_id, trace_id="budget-trace",
             user_message="Inspect A/B", normalized_input="Inspect A/B", mode_key="default", agent_key="coordinator",
             model_key="fake", runtime_binding=h.binding, context={"requested_tool_keys": ["inspect_value"]})
+        session = await h.store.get_session(h.session_id)
+        session.messages.append(make_message(h, h.binding).model_copy(update={"content": request.user_message,
+            "metadata": {"turn_id": h.binding.turn_id, "context_eligible": True}}))
+        await h.store.save_session(session)
         with framework_owner_scope(h.owner.runtime_owner):
             first = await h.runtime.execute_turn(await h.store.get_session(h.session_id), request)
         expected = await calls.snapshot(h.binding)
         assert len(first.approvals) == 2 and expected.reserved_calls == 1
-        by_call = {item["metadata"]["call_id"]: item for item in first.approvals}
-        h.proposals = {key: SimpleNamespace(approval=SimpleNamespace(id=item["id"])) for key, item in by_call.items()}
+        by_argument = {item["metadata"]["arguments"]["value"]: item for item in first.approvals}
+        h.proposals = {key: SimpleNamespace(approval=SimpleNamespace(id=item["id"]))
+            for key, item in by_argument.items()}
         for key, previous in (("B", first), ("A", None)):
             if previous is not None:
                 pending = previous.pending_turn
@@ -160,6 +208,13 @@ async def test_waiting_and_completed_invocations_preserve_the_same_root_budget(p
             else:
                 final = await calls.snapshot(h.binding)
                 assert len(requests) == final.reserved_calls == 2
+                expected_path = {
+                    "openai_chat_completions": "/v1/chat/completions",
+                    "openai_responses": "/v1/responses",
+                    "anthropic_messages": "/v1/messages",
+                    "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
+                }[transport]
+                assert all(row["path"].endswith(expected_path) for row in requests)
                 assert final.actual_tokens == 20 and final.unmeasured_calls == 0
                 assert read_model_budget_material(h.binding, result.state["model_response_summary"]["root_model_budget"]) == final
                 assert read_model_budget_material(h.binding, first.state["model_response_summary"]["root_model_budget"]) == expected
