@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§705）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§702 writer、§703 admission-only reader、§704 PG commit 前事务回滚和 §705 parking commit 后 Redis ACK 前只读恢复均覆盖四协议。§705 目标矩阵 4 项、recovery＋独立 settlement consumers 22 项通过；测试／质量门提交 `2a741b8ad`。自然短租约/H07 与完整 v4 范围仍开放；最终状态以末节为准。**
+**当前续接入口（2026-11-23，§706）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§702 writer、§703 admission-only reader、§704 PG commit 前事务回滚、§705 ACK 前只读恢复及 §706 无 parking receipt 时拒绝 sibling 决定均覆盖四协议。§706 目标矩阵 4 项、recovery＋独立 settlement consumers 25 项通过；测试／质量门提交 `a793c0758`。自然短租约/H07 与完整 v4 范围仍开放；最终状态以末节为准。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -28327,3 +28327,27 @@ E:\MiniConda3\envs\Agent\python.exe -u -m pytest `
 | P0 §8.3 严格比较不变；A2-3／C §7.3、§10.1–10.2、§15 已提交 parking／ACK 缺失的 read-only reconcile | §54 根因、§696 精确样本、§701 ACK 丢失、§702–§704 recovery 四协议、§705 本步 | `test_controlled_case_approval_repark_recovery.py` 四协议 reader；`Agent_Server/docs/test-quality-gates.md` §705 | 目标四格 4 passed；recovery＋独立 settlement consumer 22 passed；JUnit 均 0 failure/error/skip；compileall、pip check、diff check 与 PostgreSQL 配置恢复通过 | 只证明 retained-progress 且 parking receipt 已提交后的 ACK 前只读窗口；自然短租约/H07、无 retained progress／其它审批窗口、真实供应商/Runner、跨主机、E4 与 A1/A2/A3/B/C/D/E/F 其余仍开放 | `2a741b8ad`（测试／质量门；本节由 docs commit 提交） |
 
 本子步不代表 P0、A2-3 或全系统完成。§681–§682 的共享时钟自然失租首因未解决，本轮未重跑 clocksource、timesyncd 或 tick/frequency 对照。下一子步仍应按 §15 剩余审批故障窗口与 A1/A2-1/A2-2/A3/B/C/D/E/F 依赖继续；整体 goal 保持 active，当前可见范围仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商与发布等待。
+
+## 706. v4 P0／§8.3、A2-3／C §7.3、§10.1–10.2、§15：缺少 parking receipt 时拒绝 sibling 决定的四协议矩阵（2026-11-23）
+
+续接 §705（测试／质量门 `2a741b8ad`，进度记录 `476ab7c1f`）。本步将 `test_retained_progress_without_recovery_parking_receipt_rejects_sibling_decision` 从 Chat 扩到 Responses、Anthropic Messages、Gemini GenerateContent，四格均保留原三工具待审批批次。v4 §8.3 native `messages` 全字段比较不变；只扩测试及质量门，不改生产审批、恢复、projection、租约、schema、依赖或路由。
+
+参考位置 → 解决的问题 → 本项目采用方式：实施记录 §695–§697 已记录真实 retained progress 缺失 parking receipt 的阻断语义；生产 `src/runtime/controlled_case_approval_repark.py::_read_recovery_receipt` 要求 scoped recovery Task 已完成且 receipt 完整；本测试在缺 receipt 时尝试批准仍 pending 的 sibling，并要求 `FrameworkApprovalRecoveryRequired`。旧测试只有 Chat，无法证明三种其它 SDK 到达同一服务端拒绝点。复用 §702–§705 固定 `pending_formal` SDK/provider fixture 与 `_assert_pending_transport`，每格仍核原 B Task/Attempt、root wait、approval、任务集合、Run、业务事实、官方 native checkpoint 与 Session messages 不变，无后续模型／工具或正式结果。
+
+参考课程位置 → 解决的问题 → 本项目采用方式：`项目借鉴/llm-testing-course/Agent测试专项.html` 的幂等维度要求比较同一任务重复执行前后的系统状态；`Agent轨迹与协议鲁棒性.html` 要求同时验证轨迹、协议和系统级稳定性 → 只断言拒绝异常不足以证明副作用未发生 → 保留现有前后快照、业务事实与 checkpoint 原件比较，并新增 transport endpoint 断言，四格实际通过固定 SDK 与本机 loopback provider。该子步仅扩展拒绝契约覆盖，不伪称修复生产缺陷或真实供应商验收。
+
+TDD 范围说明：这是缺失传输矩阵的测试扩展，不改变生产语义；Chat 单格已作为 §705 的完整 recovery 模块 **22 passed** 前置源码通过。本步不为既有正确分支伪造红测；随后以新增三协议实际矩阵和完整消费者回归验证跨 SDK 一致拒绝。
+
+### 实际验证与环境还原
+
+最终目标矩阵经项目 `run_f574.py` live gate，调用 `.codex-logs/f705_run_readonly_ack_matrix.py f706-no-receipt-sibling-four tests/test_controlled_case_approval_repark_recovery.py::test_retained_progress_without_recovery_parking_receipt_rejects_sibling_decision`；**4 passed／135.75 秒**，JUnit 4 tests，0 failure/error/skip。完整 `test_controlled_case_approval_repark_recovery.py` 与 `test_controlled_case_settlement_dispatch_process.py` 同一 gate **25 passed／934.17 秒**，JUnit 25 tests，0 failure/error/skip。四格均在 retained `progress_reply` producer 被强杀、没有 completed scoped parking receipt 的状态，尝试批准原 pending sibling 被拒；原任务、Run、业务事实和 native checkpoint/messages 原件保持不变。
+
+宿主初始可用内存约 2.17 GiB；测试用同一恢复 helper 和用户已授权的临时 loopback PG 窗口。测试前确认原配置 SHA 后才备份和改写，结束后 `restore_exit=0`，原 `postgresql.conf`／`pg_hba.conf` SHA256 恢复为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，owner/mode `postgres:postgres`／640，`listen_addresses=localhost`，容器 `pg_isready` accepting connections。helper 的自动临时文件清理未删除两份 PostgreSQL 配置原件副本；只读核验两份 SHA 均与原始配置匹配后，按 `codex-f706-*` 精确前缀删除并确认 `/tmp` 无残留，不影响正在使用的数据库配置。
+
+`compileall -q tests/test_controlled_case_approval_repark_recovery.py tests/test_controlled_case_pending_approvals.py` 退出 0；固定环境 `pip check` 返回 `No broken requirements found.`；`git diff --check` 退出 0（仅既有 LF/CRLF 提示）。ruff/mypy 未运行。测试辅助脚本、失败/运行日志、JUnit 与 proof 保留于私有 `.codex-logs/`，不提交。
+
+| v4阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 native messages 严格不变；A2-3／C §7.3、§10.1–10.2、§15 retained progress 无 scoped parking receipt 时的 sibling 决策门 | §54 根因、§695–§697 admission／receipt 拒绝、§701–§705 恢复窗口、§706 本步 | `test_controlled_case_approval_repark_recovery.py` 四协议负向审批矩阵；`Agent_Server/docs/test-quality-gates.md` §706 | 目标矩阵 4 passed；recovery＋独立 settlement consumers 25 passed；JUnit 均 0 failure/error/skip；compileall、pip check、diff check 与 PG 原配置恢复通过 | 仅证明 retained progress 已有、parking receipt 缺失时拒绝 sibling 决定；无 retained progress 的原图终态／checkpoint-8 A2-2 gap、自然短租约/H07、真实供应商/Runner、跨主机、E4 和 A1/A2/A3/B/C/D/E/F 其余出口仍开放 | `a793c0758`（测试／质量门；本节由 docs commit 提交） |
+
+本子步不代表 P0、A2-3 或全系统完成。下一步依 §15 转向有历史真实失败样本的 A2-2 checkpoint-8／原结果资产生成缺口，先复核当前源码和原失败证据，再按测试优先推进；共享时钟自然失租首因仍按 §681–§682 保持未解决，不重复其已失败的时钟对照。整体 goal 继续 active，完整范围仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
