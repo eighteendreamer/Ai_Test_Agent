@@ -93,16 +93,19 @@ async def read_original_checkpoint_prefix(h, provider, before, active, proof):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("window", ["after_graph_return", "after_graph_events", "after_event_completion"])
-async def test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result(admission, tmp_path, window):
+async def test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result(
+    admission, tmp_path, window, transport,
+):
     h = admission
     h.settings.orchestration.resource_default_lease_seconds = 30
     waiting = Redis.from_url(h.settings.database.redis_url, decode_responses=True, socket_timeout=45)
     provider = DeepAgentCheckpointProvider(h.settings)
     process = None
     try:
-        with _provider("openai_chat_completions") as (url, requests):
-            config = _config("openai_chat_completions", url)
+        with _provider(transport) as (url, requests):
+            config = _config(transport, url)
             h.binding = h.binding.model_copy(update={"model_config_fingerprint": model_config_fingerprint(config)})
             h.command = make_command(h, h.binding)
             h.payload = h.payload.model_copy(update={"model_key": config.key, "mode_key": "code_review"})
@@ -123,6 +126,18 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
             assert reached is not None, f"worker exit code: {process.exitcode}"
             proof = NativeTerminalProof.model_validate_json(reached[1])
             assert proof.binding_fingerprint == h.binding.fingerprint
+            expected_path = {
+                "openai_chat_completions": "/v1/chat/completions",
+                "openai_responses": "/v1/responses",
+                "anthropic_messages": "/v1/messages",
+                "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
+            }[transport]
+            assert len(requests) == 1
+            if transport == "google_gemini_generate_content":
+                assert requests[0]["path"] == expected_path.replace(
+                    ":generateContent", ":streamGenerateContent?alt=sse")
+            else:
+                assert requests[0]["path"] == expected_path
             active = await h.tasks.get(original.id)
             before = await stage(h, original)
             budget = await h.calls.snapshot(h.binding)
@@ -174,7 +189,7 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
                         cleanup()
                 assert not snapshot.next and not snapshot.tasks and not snapshot.interrupts
                 assert _native_hash(saver.serde, snapshot.values) == proof.state_sha256
-                assert snapshot.values["messages"][-1].content == "fixture answer"
+                assert snapshot.values["messages"][-1].text == "fixture answer"
             assert before.phase == "runtime_submitted" and "graph_input_asset" in before.source_manifest
             prepared = before.source_manifest["graph_input_asset"]
             assert prepared["schema_version"] == 2
