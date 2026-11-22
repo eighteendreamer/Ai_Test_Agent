@@ -109,7 +109,9 @@ class ControlledCaseRecoverySettlement:
         reference = command.case_settlement_reference
         _require(command.operation == "case_settle" and reference is not None, "Controlled settlement delivery changed scope")
         original = self._admission._original_delivery(cur, reference.origin_task_id, capabilities)
-        source, assessment = self._admission._read_source(cur, original, capabilities)
+        settlement_lease = value if isinstance(value, ControlledCaseSettlementLease) else None
+        source, assessment = self._admission._read_source(cur, original, capabilities,
+            settlement_lease=settlement_lease)
         cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (command.task_id,))
         row = cur.fetchone()
         _require(row is not None, "Controlled settlement successor is missing")
@@ -126,6 +128,9 @@ class ControlledCaseRecoverySettlement:
 
         if isinstance(source, ControlledCaseReparkSource) and not capabilities.controlled_case_repark_writer_available:
             raise TaskDeferred("framework_case_repark_writer_unavailable")
+        if (isinstance(source, ControlledCaseReparkSource)
+            and capabilities.controlled_case_recovery_receipt_max_version < 2):
+            raise TaskDeferred("framework_case_recovery_receipt_format_unavailable")
 
     def _task_attempt(self, cur, row):
         if row["attempt_id"] is None:
@@ -177,12 +182,12 @@ class ControlledCaseRecoverySettlement:
         with postgres_connect(settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, settings)
             source, asset, row, proof = self._locked(cur, value, capabilities)
-            self._require_writer(source, capabilities)
             if operation == "ack":
                 return self._ack_source(cur, source, asset, row, proof, capabilities)
             if operation == "complete" and row["status"] == "completed":
                 self._lease_identity(row, value)
                 return self._ack_source(cur, source, asset, row, proof, capabilities)
+            self._require_writer(source, capabilities)
             self._admission._require_source_writer(source, capabilities)
             session = self._pending(cur, source, asset, row, proof)
             if operation == "claim":
@@ -221,6 +226,10 @@ class ControlledCaseRecoverySettlement:
                     "'turn_lease_expires_at',to_jsonb(clock_timestamp()+%s*INTERVAL '1 second')) WHERE id=%s",
                     (lease_seconds, value.binding.session_id))
                 return True
+            from src.runtime.controlled_case_repark_recovery import ControlledCaseReparkSource
+
+            if isinstance(source, ControlledCaseReparkSource):
+                return self._complete_repark(cur, source, asset, row, proof, value, capabilities)
             # The terminal writes clear this lease. Retain its actual locked
             # deadline and recheck it after every original/audit write, as in
             # the normal atomic settlement kernel; never recreate a live owner.
@@ -270,6 +279,73 @@ class ControlledCaseRecoverySettlement:
                 raise ContinuationLeaseLostError("Controlled recovery settlement crossed its original locked lease deadline")
             return receipt
 
+    def _complete_repark(self, cur, source, asset, row, proof, lease, capabilities):
+        """Publish retained progress as the original RunItem's approval wait."""
+        from src.runtime.controlled_case_approval_repark import (
+            ControlledCaseApprovalReparks, recovery_repark_event,
+        )
+        from src.schemas.controlled_case_approval_repark import ControlledCaseRecoveryApprovalReparkReceipt
+
+        tasks, settings = self._tasks, self._settings
+        case, saved, binding = source.locked, source.saved, source.owner.binding
+        session = tasks._lock_session(cur, binding.session_id)
+        deadline = session["metadata"]["turn_lease_expires_at"]
+        cur.execute("SELECT clock_timestamp() AS now")
+        now = cur.fetchone()["now"]
+        batch = source.batch
+        _require(bool(batch), "Controlled recovery parking has no remaining approval batch")
+        case.store._recover_waiting_approval_in_transaction(cur, case.item.id, case.attempt.id,
+            batch[0].approval_id, batch[0].tool_job_id, now)
+        tasks._update_task_status(cur, row, "completed", "waiting_approval", None, execution_returned=True)
+        cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (row["id"],))
+        completed = cur.fetchone()
+        cur.execute(f"SELECT * FROM {tasks._attempts} WHERE id=%s FOR SHARE", (row["attempt_id"],))
+        attempt = cur.fetchone()
+        cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE session_id=%s "
+            "AND payload->>'task_id'=%s AND type IN ('agent_task.claimed','agent_task.completed') ORDER BY event_sequence FOR SHARE",
+            (binding.session_id, row["id"]))
+        events = cur.fetchall()
+        claims = [event for event in events if event["type"] == "agent_task.claimed"]
+        returns = [event for event in events if event["type"] == "agent_task.completed"]
+        _require(attempt is not None and attempt["status"] == "completed" and attempt["finished_at"] is not None
+            and len(claims) == len(returns) == 1 and returns[0]["payload"].get("execution_returned") is True
+            and returns[0]["payload"].get("result_status") == "waiting_approval",
+            "Controlled recovery parking has no unique scoped Worker return")
+        claim_sha256 = approval_value_hash(ExecutionEvent.model_validate(claims[0]).model_dump(mode="json"))
+        return_sha256 = approval_value_hash(ExecutionEvent.model_validate(returns[0]).model_dump(mode="json"))
+        values = dict(schema_version=2, scope="controlled_case_recovery_approval_repark_only",
+            binding_fingerprint=binding.fingerprint, task_id=row["id"], attempt_id=row["attempt_id"],
+            origin_task_id=saved.origin["id"], origin_attempt_id=saved.wait.attempt_id,
+            owner_epoch=source.owner.owner_epoch, producer_task_id=source.owner.task_id,
+            producer_attempt_id=source.owner.attempt_id, root_task_id=saved.origin["id"],
+            parent_wait_sha256=saved.wait.receipt_sha256, state_asset_sha256=asset.asset_sha256,
+            admission_sha256=proof.asset_sha256, run_id=saved.wait.run_id,
+            run_item_id=saved.wait.run_item_id, run_item_execution_attempt_id=saved.wait.run_item_execution_attempt_id,
+            input_sha256=saved.wait.input_sha256, submission_sha256=saved.wait.submission_sha256,
+            model_ledger_sha256=source.model_ledger_sha256, batch=batch,
+            task_claim_sha256=claim_sha256, task_return_sha256=return_sha256, parked_at=now)
+        values = TypeAdapter(Any).dump_python(values, mode="json")
+        receipt = ControlledCaseRecoveryApprovalReparkReceipt(**values,
+            receipt_sha256=approval_value_hash(values))
+        capabilities.require_case_recovery_receipt_format(receipt.model_dump(mode="json"))
+        capabilities.require_case_approval_repark_format(receipt.model_dump(mode="json"))
+        cur.execute(f"UPDATE {tasks._tasks} SET result_payload=%s::jsonb WHERE id=%s AND result_payload IS NULL",
+            (json.dumps({RECEIPT_KEY: receipt.model_dump(mode="json")}), row["id"]))
+        _require(cur.rowcount == 1, "Controlled recovery parking receipt conflicts with an existing result")
+        reparks = ControlledCaseApprovalReparks(source.continuation)
+        reparks._waits._publish_parked_session(cur, completed, session, receipt, binding)
+        _require(tasks._sessions.append_event_in_transaction(cur, row["session_id"],
+            recovery_repark_event(receipt, binding)),
+            "Controlled recovery parking audit exists without its scoped receipt")
+        reparks._read_recovery_receipt(cur, saved, asset, capabilities)
+        cur.execute("SELECT %s::timestamptz > clock_timestamp() AS active", (deadline,))
+        if cur.fetchone()["active"] is not True:
+            logger.warning("controlled_case_recovery_repark_deadline_crossed", extra={
+                "task_id": row["id"], "attempt_id": row["attempt_id"],
+                "recovery_reason": "original_scoped_lease_expired", "automatic_replay": False})
+            raise ContinuationLeaseLostError("Controlled recovery parking crossed its original scoped lease deadline")
+        return receipt
+
     def _terminal_materials(self, cur, source, asset, row, proof, result_id):
         current, _ = self._admission._proof(cur, source, asset, proof.admitted_at)
         # Only formal completion changes the RunItem/RunItem-attempt rows.
@@ -299,6 +375,10 @@ class ControlledCaseRecoverySettlement:
             "task_event_sha256": _hash(dict(events[0]))}
 
     def _ack_source(self, cur, source, asset, row, proof, capabilities):
+        from src.runtime.controlled_case_repark_recovery import ControlledCaseReparkSource
+
+        if isinstance(source, ControlledCaseReparkSource):
+            return self._ack_repark_source(cur, source, asset, row, proof, capabilities)
         raw = row["result_payload"]
         _require(isinstance(raw, dict) and set(raw) == {RECEIPT_KEY}, "Controlled recovery settlement receipt is missing or changed")
         receipt = capabilities.require_case_recovery_receipt_format(raw[RECEIPT_KEY])
@@ -314,6 +394,33 @@ class ControlledCaseRecoverySettlement:
         event = settlement_event(receipt, source)
         cur.execute(f"SELECT * FROM {self._settings.database.postgres_event_table} WHERE id=%s FOR SHARE", (event.id,))
         _require_event_intent(cur.fetchone(), event)
+        return receipt
+
+    def _ack_repark_source(self, cur, source, asset, row, proof, capabilities):
+        from src.runtime.controlled_case_approval_repark import ControlledCaseApprovalReparks
+
+        receipt = ControlledCaseApprovalReparks(source.continuation)._read_recovery_receipt(
+            cur, source.saved, asset, capabilities)
+        origin, attempt, owner = self._originals._lock_identity_rows(cur, source.owner)
+        _require(row["id"] == proof.task_id == receipt.task_id
+            and (receipt.origin_task_id, receipt.origin_attempt_id, receipt.producer_task_id,
+                receipt.producer_attempt_id, receipt.owner_epoch, receipt.root_task_id,
+                receipt.parent_wait_sha256, receipt.state_asset_sha256)
+                == (source.saved.origin["id"], source.saved.wait.attempt_id,
+                    source.owner.task_id, source.owner.attempt_id, source.owner.owner_epoch,
+                    source.saved.origin["id"], source.saved.wait.receipt_sha256, asset.asset_sha256)
+            and (proof.origin_task_id, proof.origin_attempt_id, proof.origin_owner_epoch,
+                proof.root_task_id, proof.binding_fingerprint, proof.run_item_execution_attempt_id,
+                proof.root_wait_sha256, proof.progress_asset_sha256, proof.model_ledger_sha256,
+                proof.pending_batch_sha256)
+                == (source.owner.task_id, source.owner.attempt_id, source.owner.owner_epoch,
+                    source.saved.origin["id"], source.owner.binding.fingerprint,
+                    source.locked.attempt.id, source.saved.wait.receipt_sha256, asset.asset_sha256,
+                    source.model_ledger_sha256,
+                    approval_value_hash([entry.model_dump(mode="json") for entry in source.batch]))
+            and (_hash(dict(origin)), _hash(dict(attempt)), _hash(dict(owner)))
+                == (proof.origin_task_sha256, proof.origin_attempt_sha256, proof.origin_owner_sha256),
+            "Controlled recovery parking differs from its immutable admitted or producer lineage")
         return receipt
 
     def acknowledge_original_in_transaction(self, cur, original, capabilities):

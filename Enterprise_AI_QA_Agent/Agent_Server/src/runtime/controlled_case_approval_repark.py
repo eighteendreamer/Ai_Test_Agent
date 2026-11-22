@@ -23,7 +23,10 @@ from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCal
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction, lock_owner_row
 from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
-from src.schemas.controlled_case_approval_repark import ControlledCaseApprovalReparkReceipt, ControlledCaseApprovalGenerationReparkReceipt
+from src.schemas.controlled_case_approval_repark import (
+    ControlledCaseApprovalReparkReceipt, ControlledCaseApprovalGenerationReparkReceipt,
+    ControlledCaseRecoveryApprovalReparkReceipt,
+)
 from src.schemas.controlled_case_approval_progress import ControlledCaseApprovalGenerationAsset
 from src.schemas.controlled_case_admission import read_approval_history_checkpoint
 from src.application.models.framework_model_budget_projection import read_model_budget_material
@@ -47,6 +50,19 @@ def repark_event(receipt, binding):
             "owner_epoch": receipt.owner_epoch, "origin_task_id": receipt.origin_task_id,
             "parent_wait_sha256": receipt.parent_wait_sha256, "state_asset_sha256": receipt.state_asset_sha256,
             "wait_sha256": receipt.receipt_sha256, "approval_ids": [entry.approval_id for entry in receipt.batch]})
+
+
+def recovery_repark_event(receipt, binding):
+    return ExecutionEvent(id=str(uuid5(NAMESPACE_URL,
+        "controlled-case-recovery-approval-repark:" + receipt.task_id)),
+        session_id=binding.session_id, type="test_run.case_recovery_approval_reparked", timestamp=receipt.parked_at,
+        payload={"turn_id": binding.turn_id, "task_id": receipt.task_id, "attempt_id": receipt.attempt_id,
+            "origin_task_id": receipt.origin_task_id, "origin_attempt_id": receipt.origin_attempt_id,
+            "producer_task_id": receipt.producer_task_id, "producer_attempt_id": receipt.producer_attempt_id,
+            "owner_epoch": receipt.owner_epoch, "parent_wait_sha256": receipt.parent_wait_sha256,
+            "state_asset_sha256": receipt.state_asset_sha256, "wait_sha256": receipt.receipt_sha256,
+            "approval_ids": [entry.approval_id for entry in receipt.batch], "scope": receipt.scope,
+            "automatic_replay": False})
 
 
 class ControlledCaseApprovalReparks:
@@ -150,6 +166,8 @@ class ControlledCaseApprovalReparks:
 
     def _read_receipt(self, cur, saved, asset, capabilities):
         row, root, binding = saved.task, saved.wait, saved.origin_command.runtime_binding
+        if row['status'] == 'recovery_required':
+            return self._read_recovery_receipt(cur, saved, asset, capabilities)
         payload = row['result_payload']
         _require(row['status'] == 'completed' and row['result_status'] == 'waiting_approval'
             and row['error_code'] is None and isinstance(payload, dict) and set(payload) == {REPARK_KEY},
@@ -176,6 +194,69 @@ class ControlledCaseApprovalReparks:
         self._waits._historical_ledger(cur, binding, saved.origin, receipt, capabilities)
         event = repark_event(receipt, binding)
         cur.execute(f"SELECT * FROM {self._settings.database.postgres_event_table} WHERE id=%s FOR SHARE", (event.id,))
+        _require_event_intent(cur.fetchone(), event)
+        return receipt
+
+    def _read_recovery_receipt(self, cur, saved, asset, capabilities):
+        from src.schemas.controlled_case_settlement_recovery import (
+            ControlledCaseReparkAdmission, settlement_recovery_task_id,
+        )
+
+        tasks, settings = self._tasks, self._settings
+        root, binding = saved.wait, saved.origin_command.runtime_binding
+        settlement_id = settlement_recovery_task_id(asset.task_id, asset.attempt_id)
+        cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR SHARE", (settlement_id,))
+        task = cur.fetchone()
+        payload = task['result_payload'] if task is not None else None
+        _require(task is not None and task['status'] == 'completed' and task['result_status'] == 'waiting_approval'
+            and task['error_code'] is None and isinstance(payload, dict)
+            and set(payload) == {'case_recovery_settlement_receipt'},
+            "Controlled recovery parking has no completed scoped receipt")
+        task_input = task['input_payload']
+        _require(isinstance(task_input, dict) and set(task_input) == {'case_settlement_admission'},
+            "Controlled recovery parking has no exact admission reference")
+        admission = capabilities.require_case_settlement_format(task_input['case_settlement_admission'])
+        _require(isinstance(admission, ControlledCaseReparkAdmission)
+            and admission.task_id == settlement_id and admission.origin_task_id == asset.task_id
+            and admission.origin_attempt_id == asset.attempt_id,
+            "Controlled recovery parking admission changed producer lineage")
+        receipt = capabilities.require_case_recovery_receipt_format(payload['case_recovery_settlement_receipt'])
+        _require(isinstance(receipt, ControlledCaseRecoveryApprovalReparkReceipt),
+            "Controlled recovery parking receipt has the wrong scope")
+        cur.execute(f"SELECT * FROM {tasks._attempts} WHERE id=%s FOR SHARE", (task['attempt_id'],))
+        attempt = cur.fetchone()
+        cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE session_id=%s "
+            "AND payload->>'task_id'=%s AND type IN ('agent_task.claimed','agent_task.completed') ORDER BY event_sequence FOR SHARE",
+            (binding.session_id, settlement_id))
+        events = cur.fetchall()
+        claims = [event for event in events if event['type'] == 'agent_task.claimed']
+        returns = [event for event in events if event['type'] == 'agent_task.completed']
+        _require(attempt is not None and attempt['status'] == 'completed' and attempt['finished_at'] is not None
+            and (attempt['task_id'], attempt['attempt_no'], attempt['worker_id'], attempt['lease_token'])
+                == (task['id'], task['attempt_no'], task['worker_id'], task['lease_token'])
+            and len(claims) == len(returns) == 1 and returns[0]['payload'].get('execution_returned') is True
+            and returns[0]['payload'].get('result_status') == 'waiting_approval',
+            "Controlled recovery parking Task/Attempt return is incomplete")
+        claim_hash = approval_value_hash(ExecutionEvent.model_validate(claims[0]).model_dump(mode='json'))
+        return_hash = approval_value_hash(ExecutionEvent.model_validate(returns[0]).model_dump(mode='json'))
+        ledger_sha256 = approval_value_hash(read_model_budget_material(binding, asset.root_model_budget).model_dump(mode='json'))
+        expected_batch = self._batch(saved, asset)
+        _require(receipt.schema_version == 2
+            and (receipt.binding_fingerprint, receipt.task_id, receipt.attempt_id, receipt.origin_task_id,
+                receipt.origin_attempt_id, receipt.producer_task_id, receipt.producer_attempt_id, receipt.owner_epoch,
+                receipt.root_task_id, receipt.parent_wait_sha256, receipt.state_asset_sha256, receipt.admission_sha256)
+                == (binding.fingerprint, settlement_id, task['attempt_id'], saved.origin['id'], root.attempt_id,
+                    asset.task_id, asset.attempt_id, asset.owner_epoch, saved.origin['id'], root.receipt_sha256,
+                    asset.asset_sha256, admission.asset_sha256)
+            and (receipt.run_id, receipt.run_item_id, receipt.run_item_execution_attempt_id, receipt.input_sha256,
+                receipt.submission_sha256, receipt.model_ledger_sha256, receipt.batch, receipt.task_claim_sha256,
+                receipt.task_return_sha256)
+                == (root.run_id, root.run_item_id, root.run_item_execution_attempt_id, root.input_sha256,
+                    root.submission_sha256, ledger_sha256, expected_batch, claim_hash, return_hash)
+            and receipt.parked_at >= asset.retained_at,
+            "Controlled recovery parking differs from its original progress or settlement Task")
+        event = recovery_repark_event(receipt, binding)
+        cur.execute(f"SELECT * FROM {settings.database.postgres_event_table} WHERE id=%s FOR SHARE", (event.id,))
         _require_event_intent(cur.fetchone(), event)
         return receipt
 

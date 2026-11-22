@@ -3278,6 +3278,48 @@ class PostgresTestRunStore:
         )
         return item
 
+    def _recover_waiting_approval_in_transaction(
+        self, cur, item_id: str, attempt_id: str, approval_id: str,
+        tool_job_id: str, now: datetime,
+    ) -> TestRunItemRecord:
+        """Park an expired controlled attempt from its validated recovery source.
+
+        The caller holds the original Session/Run/Task locks and proves the
+        retained native approval material. This transition never renews or
+        replaces the RunItem lease and never allocates another case attempt.
+        """
+        item = self._lock_item(cur, item_id)
+        attempt = self._get_attempt_by_id(cur, attempt_id)
+        if (item.status != attempt.status or item.status != "running"
+            or item.result_id is not None or item.attempt_no != attempt.attempt_no
+            or attempt.run_item_id != item.id or attempt.recovered_from_attempt_id is not None
+            or item.lease_token is None or item.lease_token != attempt.lease_token
+            or item.lease_owner is None or item.lease_owner != attempt.worker_id
+            or item.lease_expires_at is None or item.lease_expires_at > now
+            or attempt.checkpoint_key != CONTROLLED_CASE_ADMISSION_KEY):
+            raise ValueError("Expired controlled RunItem no longer matches retained approval recovery")
+        active_duration_delta_ms = elapsed_ms(item.active_started_at, now)
+        item = item.model_copy(update={
+            "status": "waiting_approval", "lease_expires_at": None,
+            "heartbeat_at": now, "approval_id": approval_id, "tool_job_id": tool_job_id,
+            "active_duration_ms": add_active_duration(active_duration_ms=item.active_duration_ms,
+                active_started_at=item.active_started_at, now=now),
+            "active_started_at": None, "waiting_started_at": now, "updated_at": now,
+        })
+        attempt = attempt.model_copy(update={
+            "status": "waiting_approval", "heartbeat_at": now,
+            "approval_id": approval_id, "tool_job_id": tool_job_id,
+            "active_duration_ms": add_active_duration(active_duration_ms=attempt.active_duration_ms,
+                active_started_at=attempt.active_started_at, now=now),
+            "active_started_at": None, "waiting_started_at": now,
+        })
+        self._write_item(cur, item)
+        self._write_attempt(cur, attempt)
+        self._refresh_run_in_cursor(cur, item.run_id, now,
+            status_deltas=[("running", "waiting_approval")],
+            active_duration_delta_ms=active_duration_delta_ms)
+        return item
+
     async def commit_approval_wait(
         self, item_id: str, lease_token: str, approval: ToolApprovalRequest,
         job: ToolJobRecord, session_store, job_service,

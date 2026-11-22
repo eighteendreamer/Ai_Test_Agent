@@ -364,7 +364,7 @@ async def test_reference_decode_and_relay_do_not_grant_generic_claim_or_producti
     dispatcher = AgentTaskDispatcher(p.h.settings, p.s.h.tasks, p.s.h.sessions, p.s.h.resources,
         framework_capabilities=capabilities())
     for _ in range(2):
-        with pytest.raises(TaskDeferred, match="framework_runtime_kind_unavailable"):
+        with pytest.raises(TaskDeferred, match="framework_case_execution_port_unavailable"):
             await dispatcher.handle_v2(QueuedTask("decision", raw), worker_id="disabled-case-consumer")
     assert facts(p) == before and len(p.requests) == 1 and p.effects == []
 

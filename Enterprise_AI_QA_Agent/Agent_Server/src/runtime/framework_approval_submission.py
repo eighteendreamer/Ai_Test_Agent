@@ -26,7 +26,7 @@ from src.schemas.session import ToolApprovalRequest, ToolApprovalStatus
 logger = logging.getLogger(__name__)
 
 
-def assert_active_approval(session, binding, approval_id, owner):
+def assert_active_approval(session, binding, approval_id, owner, *, allow_recovery_required=False):
     """Use the active Turn, not Session.waiting_approval, for admission."""
     metadata = session.get("metadata") or {}
     pending = metadata.get("pending_turn") or {}
@@ -37,7 +37,8 @@ def assert_active_approval(session, binding, approval_id, owner):
         or approval_id not in pending.get("pending_approval_ids", [])
         or session["status"] not in {"running", "waiting_approval"}
         or control.get("control_state") in {"interrupt_requested", "interrupted", "cancelled"}
-        or owner["execution_state"] in {"cancelled", "failed", "interrupted", "recovery_required"}
+        or owner["execution_state"] in {"cancelled", "failed", "interrupted"}
+        or (owner["execution_state"] == "recovery_required" and not allow_recovery_required)
         or (session.get("lease_active") and metadata.get("turn_lease_turn_id") != binding.turn_id)):
         raise AgentSubmissionConflict("Approval no longer belongs to the active framework Turn")
 

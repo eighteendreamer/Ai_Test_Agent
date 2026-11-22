@@ -53,7 +53,7 @@ class FrameworkWorkerCapabilities:
     controlled_case_repark_admission_available: bool = False
     controlled_case_repark_writer_available: bool = False
     controlled_case_settlement_available: bool = False
-    controlled_case_recovery_receipt_max_version: int = 1
+    controlled_case_recovery_receipt_max_version: int = 2
     controlled_case_approval_wait_max_version: int = 2
     controlled_case_approval_admission_max_version: int = 1
     controlled_case_approval_claim_available: bool = False
@@ -409,13 +409,13 @@ class FrameworkWorkerCapabilities:
             literal_fields=("scope",))
 
     def require_case_recovery_receipt_format(self, value):
-        from src.schemas.controlled_case_settlement_recovery import ControlledCaseRecoverySettlementReceipt
+        from src.schemas.controlled_case_settlement_recovery import parse_controlled_case_recovery_receipt
 
         reason = "framework_case_recovery_receipt_format_unavailable"
         version = value.get("schema_version") if isinstance(value, dict) else None
         if type(version) is not int or not 1 <= version <= self.controlled_case_recovery_receipt_max_version:
             raise TaskDeferred(reason)
-        return self._read_compatible(ControlledCaseRecoverySettlementReceipt.model_validate, value, reason,
+        return self._read_compatible(parse_controlled_case_recovery_receipt, value, reason,
             literal_fields=("scope",))
 
     def require_case_approval_wait_format(self, value):

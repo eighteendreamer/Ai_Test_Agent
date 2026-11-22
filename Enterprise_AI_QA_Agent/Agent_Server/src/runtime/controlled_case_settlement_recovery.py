@@ -62,7 +62,7 @@ class ControlledCaseSettlementRecovery:
         self._source_options = {"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}
         self._controlled_case_reader_factory = controlled_case_reader_factory
 
-    def _read_source(self, cur, command, capabilities):
+    def _read_source(self, cur, command, capabilities, *, settlement_lease=None):
         # A process may install new capabilities between deliveries. Construct
         # a stateless reader for this captured transaction, never mutate one
         # shared with a live projection or another recovery delivery.
@@ -79,7 +79,8 @@ class ControlledCaseSettlementRecovery:
                 continuation = reader._approval_continuations
                 if continuation is None:
                     raise ValueError("Controlled repark recovery requires its original approval history reader")
-                return read_expired_repark_source(cur, self._originals, saved, continuation, capabilities)
+                return read_expired_repark_source(cur, self._originals, saved, continuation, capabilities,
+                    settlement_lease=settlement_lease)
             return self._originals._expired_assessment_originals(cur, command, capabilities,
                 saved.case, saved.task, session, **source_options)
         return self._originals._expired_assessment_source(cur, command, capabilities, **source_options)
@@ -236,11 +237,13 @@ class ControlledCaseSettlementRecovery:
     def _existing(self, cur, row, source, asset, capabilities, key):
         proof = self._validate_envelope(cur, row, source, capabilities, key)
         if row["status"] == "completed":
-            if isinstance(proof, ControlledCaseReparkAdmission):
-                raise TaskDeferred("framework_case_repark_writer_unavailable")
             from src.runtime.controlled_case_recovery_settlement import ControlledCaseRecoverySettlement
 
-            ControlledCaseRecoverySettlement(self)._ack_source(cur, source, asset, row, proof, capabilities)
+            service = ControlledCaseRecoverySettlement(self)
+            if isinstance(proof, ControlledCaseReparkAdmission):
+                service._ack_repark_source(cur, source, asset, row, proof, capabilities)
+            else:
+                service._ack_source(cur, source, asset, row, proof, capabilities)
         else:
             current, _ = self._proof(cur, source, asset, proof.admitted_at)
             _require(proof == current, "Controlled settlement admission original facts changed")

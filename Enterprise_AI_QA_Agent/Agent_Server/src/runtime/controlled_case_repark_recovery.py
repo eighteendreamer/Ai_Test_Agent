@@ -25,9 +25,10 @@ class ControlledCaseReparkSource:
     saved: object
     batch: tuple
     model_ledger_sha256: str
+    continuation: object
 
 
-def read_expired_repark_source(cur, originals, saved, continuation, capabilities):
+def read_expired_repark_source(cur, originals, saved, continuation, capabilities, *, settlement_lease=None):
     tasks, settings = originals._tasks, originals._tasks._settings
     reparks = ControlledCaseApprovalReparks(continuation)
     initial, predecessors = reparks._progress._read_history(cur, saved, capabilities)
@@ -56,11 +57,39 @@ def read_expired_repark_source(cur, originals, saved, continuation, capabilities
     saved.case.store._lock_run(cur, saved.case.item.run_id)
     run = saved.case.store._read_run(cur, saved.case.item.run_id)
     session = tasks._lock_session(cur, source.binding.session_id)
+    parking_receipt = None
+    from src.schemas.controlled_case_settlement_recovery import settlement_recovery_task_id
+
+    settlement_id = settlement_recovery_task_id(source.task_id, source.attempt_id)
+    cur.execute(f"SELECT status,result_status,result_payload FROM {tasks._tasks} WHERE id=%s FOR SHARE",
+        (settlement_id,))
+    settled = cur.fetchone()
+    if (settled is not None and settled["status"] == "completed"
+        and settled["result_status"] == "waiting_approval"):
+        parking_receipt = reparks._read_recovery_receipt(cur, saved, asset, capabilities)
+    inactive_original = (not session["lease_active"]
+        and session["status"] not in {"running", "waiting_approval", "cancelled"})
+    scoped_settlement = False
+    if settlement_lease is not None:
+        from src.schemas.controlled_case_settlement_recovery import settlement_recovery_task_id
+
+        metadata = session["metadata"]
+        scoped_settlement = (
+            settlement_lease.binding == source.binding
+            and settlement_lease.task_id == settlement_recovery_task_id(source.task_id, source.attempt_id)
+            and session["status"] == "interrupted" and session["lease_active"]
+            and (metadata.get("turn_lease_turn_id"), metadata.get("turn_lease_owner"), metadata.get("turn_lease_token"))
+                == (source.binding.turn_id, settlement_lease.worker_id, settlement_lease.lease_token))
+    parked_recovery = (parking_receipt is not None and not session["lease_active"]
+        and session["status"] == "waiting_approval")
+    run_item_active = (saved.case.item.status == saved.case.attempt.status == "running"
+        and saved.case.item.result_id is None)
+    run_item_parked = (parked_recovery and saved.case.item.status == saved.case.attempt.status == "waiting_approval"
+        and saved.case.item.result_id is None and saved.case.item.lease_expires_at is None)
     _require(not settlement_stop_requested(cur, settings, source.binding)
-        and not session["lease_active"] and session["status"] not in {"running", "waiting_approval", "cancelled"}
+        and (inactive_original or scoped_settlement or parked_recovery)
         and run.status not in {"completed", "cancelled"}
-        and saved.case.item.status == saved.case.attempt.status == "running"
-        and saved.case.item.result_id is None,
+        and (run_item_active or run_item_parked),
         "Controlled repark recovery requires its inactive uncompleted original")
     batch = reparks._batch(saved, asset)
     waits = continuation._submission._waits
@@ -73,4 +102,4 @@ def read_expired_repark_source(cur, originals, saved, continuation, capabilities
         "Controlled repark recovery has later model activity")
     history = read_approval_history_checkpoint(saved.case.attempt)
     return ControlledCaseReparkSource(saved.case, source, history, saved, batch,
-        approval_value_hash(ledger.model_dump(mode="json"))), asset
+        approval_value_hash(ledger.model_dump(mode="json")), continuation), asset

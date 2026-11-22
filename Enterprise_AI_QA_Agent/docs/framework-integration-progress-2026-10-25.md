@@ -28025,3 +28025,36 @@ git diff --check
 | P0 §8.3、C/A2 §7.3／§10.1–10.2、F §14.1 | §54诊断；§696本步 | §54 Delta saver；schema2 repark source/admission；reference/approval recovery tests | 当前精确原生 messages 强杀样本1绿；codec10绿；真实准入2绿；7模块183绿 | schema2 reader不授 writer；需 recovery parking receipt、唯一原生投影、正式CLI progress-before-park强杀及ACK丢失对照 | 实施提交 `7c87cfdc9`；本记录 commit 随后补记 |
 
 本步没有完成 recovery parking writer、receipt、唯一 projection 或原失败空窗的完整恢复；也不改变 §695 的自然短租约/共享时钟未决诊断。本次实际提交仅包含七个相关 runtime/schema 文件、两个新测试、根 `.gitignore` 的测试白名单、质量门同步与本记录；v3草稿和 `.codex-logs` 不暂存、不提交，不 push/PR。剩余 A1/A2/A3/B/C/D/E/F、真实供应商/四传输/设备/跨主机、E4部署验收继续开放；overall goal 仍 active，完整剩余粗估 **4–8周有效开发与验收**，另计环境、供应商及发布等待。
+
+
+## 697. v4 A2-3／C、§10.1–10.2／§14.1：保留进度后的审批恢复停车 writer 与 receipt 对账（2026-11-22）
+
+续接 §696 `855a59daa` 的已提交 schema2 admission/reference reader 与当前未提交 writer 草稿。复核 v4 §10.1–10.2 的故障事实矩阵／证明权限、§695–§696 剩余出口、原审批提交/当前 parking reader、原 repark/progress 唯一 projection、settlement admission/claim/complete/ACK、RunStore 与 Redis Worker 调用链。当前依赖真实 progress 已持久、停车尚未提交的原强杀窗口；只把后继身份作为停车 writer，不重建 Runner、调度器或图执行路径。开始修改前范围为既有受影响 runtime/schema、真实回归测试、`Agent_Server/docs/test-quality-gates.md` 与本记录；保留用户 v3 方案草稿和私有日志。
+
+### 根因、采用边界与实现
+
+真实 gap 的根因是 §695/§696 只有 recovery admission reader：`case_settle` 后继能够读取 retained progress，却没有受限 writer 将它按唯一原生 repark projection 发布为新的当前 parking；审批提交读者若只有 root wait/retained asset，无法区分“停车已原子提交”和“进度有了、停车没有”。修复不是补充另一个审批/调度分支，而是复用原 `ControlledCaseApprovalReparks`、`ControlledCaseSettlementRecovery` 的稳定后继及原 Task/outbox/Session transaction，增加受限 `ControlledCaseRecoveryApprovalReparkReceipt` 作为显式停车证明。恢复 receipt 不是 Assessment／application commit，不授权图、模型、工具、Runner 或正式 Result。
+
+参考位置 → 问题 → 本项目采用方式：原 `ControlledCaseApprovalProgress._read_history/_source`、`ControlledCaseApprovalReparks._batch/_read_receipt` → 验证 producer、进度、pending batch 和已有 parking 的原始谱系 → recovery source 在原锁定事务读取最后 retained producer，并验证原 B 已 `recovery_required`、RunItem 未正式结束、原工具调用已 settle、模型 ledger 未前进；原 settlement 后继沿稳定 ID 承载 receipt。原 `recovery_repark_event` 与正常 `repark_event` → 防止重复/旁路投影 → 复用同一 `test_run.case_recovery_approval_reparked` 事件、原 outbox 与 task return transaction。原 `read_current_approval_wait`/`ControlledCaseApprovalSubmission` → 决定只能消费当前已证明 parking → 新 receipt 提交前，仍 pending 的 sibling 决定失败关闭；receipt 提交后按原 sibling claim/prepare/runtime graph 续跑。无本项目／官方组件提供的 progress-only 到正式 parking receipt 对应物；不新加通用恢复权限。
+
+`ControlledCaseRecoveryApprovalReparkReceipt` schema2 绑定原 root wait、root Task/Attempt、失租 producer Task/Attempt/owner epoch、progress asset、模型 ledger、完整 batch、recovery settlement Task/Attempt/claim/return 和 admission SHA。parking 与 Session/RunItem 的 `waiting_approval` 投影及 settlement Task 完成同一事务提交，原 B/Attempt/owner 保持 `recovery_required`，正式 Run result 为空，RunItem attempt 不增加。read-only recovery receipt reader 逐项重算事件、outbox、Task/Attempt 和材料原件；ACK 前 capability 可关闭，不能为读回 receipt 授予 writer。审批 submission 只在 `_read_receipt` 证明完整 recovery parking 后接受新的 pending sibling 决定。
+
+### TDD、真实失败与验证
+
+先从原真实 `progress_reply` 强杀样本复现并保存失败；此前 summary §695 的 checkpoint-8 Assessment reader 缺口仍保留，未把 progress 伪成 Assessment。writer 新红先发现 recovery admission 写入 hash 取了旧 wait 而不是当前 proof，修正后再发现事件类型不符合 canonical recovery repark；改为复用唯一 `case_recovery_approval_reparked` projection。首次负向审批测试选到原 producer 仍执行期间已受理的 A 决定，`DID NOT RAISE` 是样本选择错误；改用三工具真实样本中仍 pending 的 C，缺 receipt 时 submission 拒绝且任务、Run、approval、native 原件逐项保持。测试运行器的真实独立进程“PG commit 后、Redis ACK 前 kill”又暴露 reader/ACK 分支被 writer capability 门误挡；按操作的既有幂等语义改为已完成任务/ACK 先走只读 receipt 验证，领取和写入才检查 writer capability。原进程失败证据均保留。
+
+最后源码目标命令 `python -X utf8 .codex-logs/run_f574.py f697-repark-writer-final tests/test_controlled_case_approval_repark_recovery.py`：**6 passed／254.86秒**，0 failure/error/skip/deselect，覆盖原 producer progress 强杀、writer receipt、无 receipt sibling 拒绝、恢复后的 sibling 完整续跑、重复 ensure/ACK 与 commit-before-ACK 独立 Worker 强杀/关闭 writer 后只读 ACK。提交后的原件证明：工具 A/B 各执行一次、原 RunItem attempt 未变、原 B 不复活；强杀 reader 只消费原 Stream entry，PEL 清空且业务与 native 原件保持。
+
+跨层首次命令 `f697-approval-consumers` 覆盖 Worker capability、正式审批提交、并发 sibling、continuation claim、正常 repark 与 schema/reference reader：**671 passed、2 failed、0 skip/deselect／833.10秒**。两个失败均为测试陈旧契约而非生产回归：`test_reference_decode_and_relay_do_not_grant_generic_claim_or_production_execution` 期待的 runtime-kind 错误早于真实 `framework_case_execution_port_unavailable`；旧 `test_new_admission_reader_does_not_claim_an_unimplemented_reference_in_real_pel` 将当前 schema2 当作未实现版本并在 schema1 Task 上造不兼容投递。只同步测试期望与未来 schema3 unknown-version 样本，不变更生产路径；两个精确失败身份 `f697-approval-cross-consumer-failure-retest`：**2 passed／17.80秒**。因此记录为两个批次分别实测，不宣称一条 673-test 全绿命令。
+
+结算/协议/结算恢复/审批恢复/dispatch/独立 Redis Worker 与进程消费者 `f697-settlement-consumers`：**215 passed／2220.79秒，0 failure/error/skip/deselect**。target、跨层及消费者 JUnit 位于私有 `Agent_Server/.codex-logs/`，仅作本机证据，不提交。真实 PG 与 Redis/独立 Worker、固定环境官方 LangGraph/checkpointer；模型／Runner 及工具效果为原受控本地 fixture，不称真实供应商或外部业务目标通过。
+
+配置还原也单独核实：用此前批准生成的 `f697-postgresql.conf.backup` 与 `f697-pg_hba.conf.backup` 还原容器 PostgreSQL 19，实际配置 SHA256 分别匹配备份 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`、`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`；owner/mode 为 `postgres:postgres`／640，`pg_ctlcluster 19 main restart` 退出0，容器内 `pg_isready` 和只读 `psql SELECT current_setting('listen_addresses')` 通过并返回 `localhost`。还原后宿主项目连接被 loopback-only 端口转发关闭；所以全部需 PG 的测试在还原之前完成，后续只运行非 DB 静态验证。配置快照、私有测试输出和失败原件不进入 Git。
+
+### 对应、边界与剩余出口
+
+| v4阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／C、§7.3／§8.3／§10.1–10.2／§14.1；P0 §8.3 messages 比较不变 | §54 根因诊断、§695–§696 admission/reference、§697 writer/receipt | `controlled_case_approval_repark.py`、`controlled_case_repark_recovery.py`、`controlled_case_recovery_settlement.py`、`controlled_case_approval_submission.py`、receipt/schema/capability、RunStore/Dispatcher；`test_controlled_case_approval_repark_recovery.py` 与两个过时 consumer assertion | §696 writer 前 native messages 强杀样本1绿／40.96秒（本步未改比较链）；writer目标6绿；consumer 671绿+2旧断言精确修正绿；结算恢复消费者215绿；compileall/pip check/diff check通过；容器配置还原核验 | 另需跨源独立制品部署、自然短租约/共享时钟根因与恢复、更多审批并发/四协议矩阵、剩余C故障窗口、真实供应商/Runner/浏览器/设备/跨主机、E4排空部署及A1/A2/A3/B/C/D/E/F其它条款；receipt 两窗口不能代替原 `progress_reply`→parking 事务前强杀的全部CLI生产裁决 | 本步提交后补记 |
+
+`E:\MiniConda3\envs\Agent\python.exe -m compileall -q` 覆盖全部本轮修改 Python 文件并通过；`-m pip check` 返回 `No broken requirements found.`；`git diff --check` 退出0，仅有 CRLF 转换提示。ruff/mypy 本机环境未安装，未运行。只提交本轮实际 runtime/schema/test 与两份进度/质量门记录；用户 v3 文档草稿、`.codex-logs/`、数据库配置备份绝不暂存。恢复 parking 是一个已验证子步，不是 P0/全系统完成；整体 goal 保持 active，按当前可见剩余出口继续估 **4–8周有效开发与验收**，另计环境/供应商/发布等待。

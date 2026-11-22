@@ -171,10 +171,17 @@ class ControlledCaseApprovalSubmission:
         return AgentTaskRecord.model_validate(row), True
 
     def _require_parked(self, cur, command, case, session, owner, wait, origin, capabilities):
+        from src.schemas.controlled_case_approval_repark import ControlledCaseRecoveryApprovalReparkReceipt
+
         binding = command.runtime_binding
         current = self.current_wait_in_transaction(cur, command, case, session, owner, wait, origin, capabilities)
         parked = current.receipt
+        recovery_park = isinstance(parked, ControlledCaseRecoveryApprovalReparkReceipt)
         run = case.store._read_run(cur, command.run_id)
+        parked_owner = ((owner["task_id"], owner["attempt_id"], owner["owner_epoch"], owner["execution_state"])
+            == (parked.producer_task_id, parked.producer_attempt_id, parked.owner_epoch, "recovery_required")
+            if recovery_park else (owner["task_id"], owner["attempt_id"], owner["owner_epoch"], owner["execution_state"])
+                == (parked.task_id, parked.attempt_id, parked.owner_epoch, "completed"))
         _require(session["project_id"] == command.project_id == run.project_id
             and session["status"] == "waiting_approval" and not session["lease_active"]
             and run.status not in {"completed", "cancelled"}
@@ -182,8 +189,7 @@ class ControlledCaseApprovalSubmission:
             and case.item.attempt_no == case.attempt.attempt_no and case.attempt.recovered_from_attempt_id is None
             and (case.item.lease_owner, case.item.lease_token) == (case.attempt.worker_id, case.attempt.lease_token)
             and case.item.lease_expires_at is None
-            and (owner["task_id"], owner["attempt_id"], owner["owner_epoch"], owner["execution_state"])
-                == (parked.task_id, parked.attempt_id, parked.owner_epoch, "completed"),
+            and parked_owner,
             "Formal decision requires its current parked original; dual-owner continuation is separate")
         self._require_current_pending(cur, command, session, owner, current, origin, capabilities)
         return current
@@ -223,7 +229,10 @@ class ControlledCaseApprovalSubmission:
         _require(isinstance(pending_ids, list) and len(pending_ids) == len(wait.batch)
             and all(entry.approval_id in pending_ids for entry in wait.batch),
             "Formal decision requires its complete parked batch")
-        assert_active_approval(session, binding, approval_id or wait.batch[0].approval_id, owner)
+        from src.schemas.controlled_case_approval_repark import ControlledCaseRecoveryApprovalReparkReceipt
+
+        assert_active_approval(session, binding, approval_id or wait.batch[0].approval_id, owner,
+            allow_recovery_required=isinstance(wait, ControlledCaseRecoveryApprovalReparkReceipt))
         cur.execute(f"SELECT id FROM {self._tasks._tasks} WHERE session_id=%s AND turn_id=%s "
             "AND interrupt_requested=TRUE LIMIT 1", (binding.session_id, binding.turn_id))
         _require(cur.fetchone() is None, "Formal decision Turn has a pending interrupt request")

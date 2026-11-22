@@ -25,6 +25,7 @@ from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilitie
 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.controlled_case_approval_wait import ControlledCaseApprovalWaitReceipt
+from src.schemas.controlled_case_approval_repark import ControlledCaseRecoveryApprovalReparkReceipt
 from src.schemas.agent_task import (
     AgentTaskAccepted,
     AgentTaskCommand,
@@ -1083,9 +1084,15 @@ class AgentTaskDispatcher:
                     await monitor
                 receipt = await execution
                 completed = True
-                LOGGER.info("agent_case_settlement_committed", extra={"task_id": task.id,
-                    "attempt_id": task.attempt_id, "worker_id": worker_id, "result_id": receipt.result_id,
-                    "automatic_replay": False})
+                if isinstance(receipt, ControlledCaseRecoveryApprovalReparkReceipt):
+                    LOGGER.info("agent_case_repark_recovered", extra={"task_id": task.id,
+                        "attempt_id": task.attempt_id, "worker_id": worker_id,
+                        "result_status": "waiting_approval", "wait_sha256": receipt.receipt_sha256,
+                        "automatic_replay": False})
+                else:
+                    LOGGER.info("agent_case_settlement_committed", extra={"task_id": task.id,
+                        "attempt_id": task.attempt_id, "worker_id": worker_id, "result_id": receipt.result_id,
+                        "automatic_replay": False})
         except asyncio.CancelledError:
             LOGGER.warning("agent_case_settlement_receipt_unknown", extra={"task_id": task.id,
                 "attempt_id": task.attempt_id, "worker_id": worker_id, "automatic_replay": False})

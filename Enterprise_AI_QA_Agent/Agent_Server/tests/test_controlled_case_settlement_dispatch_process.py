@@ -14,7 +14,7 @@ from tests.test_controlled_case_recovery_settlement import origin_identity, wire
 from tests.test_controlled_case_settlement_dispatch import queue_for
 
 
-def dispatch_worker(settings_data, prefix, gate, window, *, approval_capabilities=None):
+def dispatch_worker(settings_data, prefix, gate, window, *, approval_capabilities=None, queue_group="scoped-settlement"):
     from redis import Redis as SyncRedis
     from redis.asyncio import Redis
     from src.core.config import Settings
@@ -44,7 +44,7 @@ def dispatch_worker(settings_data, prefix, gate, window, *, approval_capabilitie
         dispatcher._controlled_case_settlements = service
         dispatcher.set_framework_capabilities(caps)
         queue = RedisTaskQueue(settings.database.redis_url,
-            stream=settings.orchestration.agent_task_v2_stream, group="scoped-settlement", client=redis)
+            stream=settings.orchestration.agent_task_v2_stream, group=queue_group, client=redis)
         await queue.connect()
         async def pause():
             await redis.rpush(gate, window)

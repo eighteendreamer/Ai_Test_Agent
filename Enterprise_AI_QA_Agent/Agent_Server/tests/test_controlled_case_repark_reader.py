@@ -93,12 +93,12 @@ def test_repark_material_cannot_be_read_as_final_assessment():
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.getenv("RUN_LIVE_POSTGRES_TESTS") != "1", reason="requires real isolated PostgreSQL and Redis")
-async def test_new_admission_reader_does_not_claim_an_unimplemented_reference_in_real_pel(
+async def test_new_admission_reader_rejects_future_reference_before_lookup_in_real_pel(
         recovery_case, monkeypatch, caplog):
     p = recovery_case
     task = await ensure(p)
     raw = deepcopy(wire(p, task.id))
-    raw["case_settlement_reference"].update(schema_version=2, scope="controlled_case_repark_reference_only")
+    raw["case_settlement_reference"].update(schema_version=3, scope="controlled_case_repark_reference_only")
     queue = await queue_for(p, raw)
     dispatcher, _ = compose(p)
     lookup = p.s.h.tasks.get

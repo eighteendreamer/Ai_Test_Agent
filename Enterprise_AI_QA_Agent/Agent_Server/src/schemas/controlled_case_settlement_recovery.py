@@ -138,6 +138,16 @@ def parse_controlled_case_settlement_admission(value):
     return reader.model_validate(value)
 
 
+def parse_controlled_case_recovery_receipt(value):
+    from src.schemas.controlled_case_approval_repark import ControlledCaseRecoveryApprovalReparkReceipt
+
+    if isinstance(value, (ControlledCaseRecoverySettlementReceipt, ControlledCaseRecoveryApprovalReparkReceipt)):
+        return value
+    if isinstance(value, dict) and value.get("scope") == "controlled_case_recovery_approval_repark_only":
+        return ControlledCaseRecoveryApprovalReparkReceipt.model_validate(value)
+    return ControlledCaseRecoverySettlementReceipt.model_validate(value)
+
+
 class ControlledCaseSettlementLease(BaseModel):
     """Worker-local task lease, deliberately not a RuntimeExecutionOwner."""
     model_config = ConfigDict(extra="forbid", frozen=True)
