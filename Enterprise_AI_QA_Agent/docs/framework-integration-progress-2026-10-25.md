@@ -28552,3 +28552,38 @@ git diff --check
 | §9.3 结果语义；§10.1 唯一结算响应；§15 A2-2 原生响应证据依赖；P0 §8.3 messages 严格比较保持 | §88 已有结构化结果实现；§710 的宽泛未验证描述由 §711 纠正，不重写历史 | `framework_model_call_policy.py`、`framework_stream_observation.py`、`http_observation.py`；`test_framework_structured_result.py`；质量门 §711 | TDD 红四格 unknown/usage 缺失；宽化回归真实取消 1 红并收窄；最终结构化／账本／流观察三模块 105 passed、JUnit 零失败/错误/跳过；compileall、pip check、diff check 与 PostgreSQL 原配置恢复通过 | 本地四协议结构化合法／非法输出及结算已验；不代表 invalid output 自动重试或图恢复。A2-2 其余材料／强杀窗口、自然短租约/H07、RustFS、真实供应商、领域 Runner、E4，以及 A1/A2-3/A3/B/C/D/E/F 完整出口仍待 | 代码／测试／质量门 `0ea15b4bf`（本节由后续独立进度 commit 提交） |
 
 该步关闭的是结构化 ToolStrategy 在本地验证错误时丢失已收到原响应和 usage 的缺口；没有放宽 native messages、unknown 失败或取消语义，不表示 P0、A2-2 或全系统完成。整体 goal 保持 active；剩余完整接入仍粗估 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
+## 712. v4 P0 §8.3 复核、A2-2 §6.3／§7.3／§8.3／§15：审批等待期间四协议根模型预算续接（2026-11-23）
+
+### P0 原生消息契约当前复核
+
+按用户续接要求先复跑 P0 与历史审批强杀样本。未经 bridge 的第一次审批 fixture setup 虽然宿主 TCP 5432 可连接，容器 PostgreSQL 仍关闭连接；报错发生于测试进入前，不算产品失败。沿用此前已授权的哈希保护临时 bridge runner，先核对并备份原配置，测试后恢复并验证：restore_exit=0；postgresql.conf／pg_hba.conf SHA256 仍为 267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a／b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f；SHOW listen_addresses 为 localhost；pg_isready 接受连接。
+
+在恢复后的相同源码上，test_delta_history_preserves_task_paths_not_hashed_ids 与 test_terminal_comparison_preserves_native_identity_blocks_and_metadata 为 9 passed／9.43秒；原独立 Worker 历史失败参数 reconcile_after_commit + approved 为 1 passed／33.59秒，其所在完整四层参数化审批强杀矩阵为 6 passed／183.30秒。§54 的已提交根因仍是 Delta 并行 writes 不能按哈希 task_id 决定消息顺序，当前修复按 task path 排序；本轮严格比较仍检查 native messages，没有修改比较器或忽略消息。此次结果证明这些既有样本在当前源码和上述环境下通过，不替代官方 saver conformance、自然短租约／共享时钟 H07 或全部原生恢复矩阵。
+
+### A2-2 根预算跨审批续接矩阵
+
+续接基线 aa186a29b（§711 结构化原生响应结算）。修改仅涉及 Agent_Server/tests/test_framework_approval_runtime.py 的既有 Runtime 测试及质量门；没有生产代码、schema、依赖、API、任务调度或审批路由变更。原 test_waiting_and_completed_invocations_preserve_the_same_root_budget 只测试 Chat Completions，扩至固定 TRANSPORTS 四 SDK × approved/denied 八格。每格仍执行同一真实 RuntimeService／Deep Agents Runtime、PostgreSQL 模型调用账本及审批继续链，验证等待审批期间根预算与原 reservation 不变、按 sibling 顺序继续、两次原生 SDK 请求的 usage 被唯一结算、最终账本及 endpoint 与实际 transport 相符。
+
+依据与采用：本项目固定 test_framework_chat_models.py 中的 TRANSPORTS、_reply、_provider 和原审批／预算 Runtime 用例 → 解决原生协议覆盖只有 Chat 的缺口 → 复用同一官方 SDK factory、loopback provider、Runtime、审批账本与预算规则。固定版 langchain_google_genai.chat_models._parse_chat_history／google.genai._transformers.t_contents 表明 Gemini 没有 user content 时会在发 HTTP 前拒绝空 contents；原 projection_harness 对直接 Runtime 调用未建立可参与上下文的用户 transcript。相应将合成“Inspect A/B”用户消息保存到 Session 并标记 context_eligible=True。Gemini function call ID 是 opaque 原生身份，测试按既有受控工具参数 value=A/B 识别审批 sibling，不将 A/B 冒充供应商 ID。
+
+TDD／诊断过程保留原件：首次带 PG helper 的目标运行 4 failed、4 passed。Responses 重复的合成响应 ID 使固定 SDK 合并原生消息并触发严格 validator 的孤立 ToolMessage 拒绝；Gemini 测试输入只有 SystemMessage、无 contents。修正每个响应的原生 response/message ID 后，余下 Gemini 格仍复现空 contents；仅追加未参与上下文的 Session 消息仍不通过，随后按 transcript reader 实际契约设置 context_eligible=True。流程推进到审批断言后，Gemini opaque call ID 又暴露旧测试把调用 ID 当 A/B 标签的 fixture 假设，改为按已冻结工具参数映射。上述失败均定位为新增协议测试 fixture 不符合固定 SDK／本地调用身份契约，没有生产缺陷被复现，也没有放宽 native messages 或审批断言。
+
+### 验证与范围对应
+
+实际命令（工作目录 Agent_Server；授权的哈希保护 PostgreSQL bridge helper 自动恢复原配置）：
+
+- E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f730-a22-approval-budget-matrix-final tests/test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget
+  - 8 passed／25.88秒；JUnit 0 failure/error/skip。
+- E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f731-a22-approval-budget-consumers tests/test_framework_approval_runtime.py tests/test_framework_model_policy.py tests/test_framework_chat_models.py tests/test_framework_model_admission.py
+  - 201 passed／182.07秒；JUnit 0 failure/error/skip；PostgreSQL restore_exit=0。
+- E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_approval_runtime.py
+- E:\MiniConda3\envs\Agent\python.exe -m pip check
+- git diff --check
+
+以上静态命令退出0；pip check 输出 No broken requirements found.。ruff/mypy 未运行。证据范围是固定官方四协议 SDK 到本机 loopback provider、真实 PG/Redis 和模型调用账本、pytest Runtime Harness；预算用例为进程内 Runtime 调用，不是独立 Worker、真实供应商、RustFS、领域 Runner 或 E4 验收。目标代码与质量门提交 ea6afcb17；本进度节为独立文档提交。映射如下：
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 原生 messages 严格比较；A2-2 §6.3／§7.3 根预算与审批续接／§15 | §54 根因，§707 历史复验，§712 当前复核与矩阵 | P0 源码未改；test_framework_approval_recovery.py 历史强杀格；test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget | P0 比较 9 passed；审批历史单格 1 passed、六格矩阵 6 passed；四协议预算目标 8 passed、四模块消费者 201 passed；PG 原配置恢复 | P0 其余 native drift／官方 conformance、完整 H07 与供应商验收仍待；本步不是审批恢复全矩阵或 A2-2 整体完成 | 测试／质量门 ea6afcb17（本节由单独 docs commit 记录） |
+
+该子步只补审批等待期间根调用预算跨四种固定 SDK 的可复现覆盖；未改变生产审批与预算规则，不表示 A2-2、P0 或全系统完成。自然短租约/H07、RustFS、真实供应商／领域 Runner、E4，以及 A1/A2-1/A2-2 其余材料与故障窗口、A2-3/A3/B/C/D/E/F 剩余出口继续开放。全系统工作量粗估仍为 4–8 周有效开发与验收，另计环境、真实供应商和发布等待。
