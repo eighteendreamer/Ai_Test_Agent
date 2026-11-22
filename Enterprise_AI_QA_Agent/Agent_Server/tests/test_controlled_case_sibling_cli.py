@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from threading import Event, Thread
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -43,25 +44,117 @@ from tests.test_smoke_execution_worker_cli import _smoke_runtime
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(any(os.getenv(key) != "1" for key in (
     "RUN_LIVE_EXECUTION_CLI_TESTS", "RUN_LIVE_RUSTFS_TESTS")),
     reason="requires owned main/CLIs, isolated stores, restricted RustFS and loopback HTTP")]
-SIBLING_TRANSPORTS = ("openai_chat_completions", "openai_responses")
+SIBLING_TRANSPORTS = ("openai_chat_completions", "openai_responses", "anthropic_messages",
+    "google_gemini_generate_content")
 
 
 def _sibling_user_text(transport, body):
-    rows = body["messages"] if transport == "openai_chat_completions" else body["input"]
-    row, = [row for row in rows if row.get("role") == "user"]
-    content = row["content"]
-    if isinstance(content, str):
-        return content
-    return "".join(block.get("text", "") for block in content
-        if isinstance(block, dict) and block.get("type") in {"text", "input_text"})
+    if transport == "openai_chat_completions":
+        rows = body["messages"]
+        contents = [row["content"] for row in rows if row.get("role") == "user"]
+        texts = [content if isinstance(content, str) else "".join(
+            block.get("text", "") for block in content
+            if isinstance(block, dict) and block.get("type") in {"text", "input_text"})
+            for content in contents]
+    elif transport == "openai_responses":
+        texts = [content if isinstance(content, str) else "".join(
+            block.get("text", "") for block in content
+            if isinstance(block, dict) and block.get("type") in {"text", "input_text"})
+            for row in body["input"] if row.get("role") == "user"
+            for content in [row.get("content", [])]]
+    elif transport == "anthropic_messages":
+        texts = [content if isinstance(content, str) else "".join(block.get("text", "")
+            for block in content if isinstance(block, dict) and block.get("type") == "text")
+            for row in body["messages"] if row.get("role") == "user"
+            for content in [row.get("content", [])]]
+    elif transport == "google_gemini_generate_content":
+        texts = ["".join(part.get("text", "") for part in row.get("parts", [])
+            if isinstance(part, dict) and isinstance(part.get("text"), str))
+            for row in body["contents"] if row.get("role") == "user"]
+    else:
+        raise AssertionError(f"unsupported sibling transport: {transport!r}")
+    text, = [value for value in texts if value]
+    return text
+
+
+@pytest.mark.parametrize("content", ["review sibling approval", [{
+    "type": "input_text", "text": "review sibling approval"}]])
+async def test_openai_responses_user_content_accepts_string_and_text_blocks(content):
+    assert _sibling_user_text("openai_responses", {"input": [{
+        "role": "user", "content": content}]}) == "review sibling approval"
+
+
+@pytest.mark.parametrize(("transport", "identity", "expected"), [
+    ("openai_responses", {"tool_call_id": "A", "arguments": {"task": {"task_id": "A"}}}, "A"),
+    ("google_gemini_generate_content", {"tool_call_id": "opaque-id", "arguments": {
+        "task": {"task_id": "A"}}}, "A"),
+])
+async def test_sibling_call_label_uses_native_identity_for_protocol(transport, identity, expected):
+    assert _sibling_call_label(transport, identity) == expected
+
+
+def _sibling_call_label(transport, identity):
+    if transport == "google_gemini_generate_content":
+        label = identity.get("arguments", {}).get("task", {}).get("task_id")
+        assert isinstance(label, str) and label, "Gemini harness labels calls from their native task argument"
+        return label
+    return identity["tool_call_id"]
+
+
+def _sibling_native_tool_labels(messages):
+    labels_by_call_id = {call["id"]: call["args"]["task"]["task_id"]
+        for row in messages if row["type"] == "ai"
+        for call in row["data"].get("tool_calls", [])}
+    return [labels_by_call_id[row["data"]["tool_call_id"]]
+        for row in messages if row["type"] == "tool"]
+
+
+async def test_sibling_native_tool_labels_follow_native_call_identity():
+    messages = [
+        {"type": "ai", "data": {"tool_calls": [
+            {"id": "opaque-A", "args": {"task": {"task_id": "A"}}},
+            {"id": "opaque-B", "args": {"task": {"task_id": "B"}}}]},
+        },
+        {"type": "tool", "data": {"tool_call_id": "opaque-A"}},
+        {"type": "tool", "data": {"tool_call_id": "opaque-B"}},
+    ]
+    assert _sibling_native_tool_labels(messages) == ["A", "B"]
 
 
 def _sibling_tool_outputs(transport, body):
     if transport == "openai_chat_completions":
         return [{"tool_call_id": row["tool_call_id"], "content": row["content"]}
             for row in body["messages"] if row.get("role") == "tool"]
-    return [{"tool_call_id": row["call_id"], "content": row["output"]}
-        for row in body["input"] if row.get("type") == "function_call_output"]
+    if transport == "openai_responses":
+        return [{"tool_call_id": row["call_id"], "content": row["output"]}
+            for row in body["input"] if row.get("type") == "function_call_output"]
+    if transport == "anthropic_messages":
+        calls = {block["id"]: block["input"]["task"]["task_id"]
+            for row in body["messages"] if row.get("role") == "assistant"
+            for block in row.get("content", [])
+            if isinstance(block, dict) and block.get("type") == "tool_use"}
+        outputs = [{"tool_call_id": calls[block["tool_use_id"]], "content": block["content"]}
+            for row in body["messages"] if row.get("role") == "user"
+            for block in row.get("content", [])
+            if isinstance(block, dict) and block.get("type") == "tool_result"]
+        if not calls and not outputs:
+            return []
+        assert set(calls.values()) == {"A", "B"}
+        assert len(outputs) == 2
+        return outputs
+    if transport == "google_gemini_generate_content":
+        calls = [part["functionCall"] for row in body["contents"] if row.get("role") == "model"
+            for part in row.get("parts", []) if isinstance(part, dict) and "functionCall" in part]
+        outputs = [part["functionResponse"] for row in body["contents"] if row.get("role") == "user"
+            for part in row.get("parts", []) if isinstance(part, dict) and "functionResponse" in part]
+        if not calls and not outputs:
+            return []
+        labels = [call["args"]["task"]["task_id"] for call in calls]
+        assert labels == ["A", "B"]
+        assert len(outputs) == 2 and all(row["name"] == "api-test-runner" for row in outputs)
+        return [{"tool_call_id": label, "content": json.dumps(output["response"], ensure_ascii=False)}
+            for label, output in zip(labels, outputs)]
+    raise AssertionError(f"unsupported sibling transport: {transport!r}")
 
 
 def _sibling_text_reply(transport, reply, response_id, content):
@@ -69,10 +162,21 @@ def _sibling_text_reply(transport, reply, response_id, content):
         reply["id"] = response_id
         reply["choices"][0]["message"]["content"] = content
         return
-    reply.update(id=response_id, status="completed", output=[{
-        "id": "msg_" + response_id.removeprefix("resp_"), "type": "message",
-        "status": "completed", "role": "assistant", "content": [{
-            "type": "output_text", "text": content, "annotations": []}]}])
+    if transport == "openai_responses":
+        reply.update(id=response_id, status="completed", output=[{
+            "id": "msg_" + response_id.removeprefix("resp_"), "type": "message",
+            "status": "completed", "role": "assistant", "content": [{
+                "type": "output_text", "text": content, "annotations": []}]}])
+        return
+    if transport == "anthropic_messages":
+        reply.update(id=response_id, content=[{"type": "text", "text": content}],
+            stop_reason="end_turn", stop_sequence=None)
+        return
+    if transport == "google_gemini_generate_content":
+        reply.update(responseId=response_id, candidates=[{"index": 0,
+            "content": {"role": "model", "parts": [{"text": content}]}, "finishReason": "STOP"}])
+        return
+    raise AssertionError(f"unsupported sibling transport: {transport!r}")
 
 
 def _sibling_tool_reply(transport, reply, response_id, target):
@@ -81,6 +185,17 @@ def _sibling_tool_reply(transport, reply, response_id, target):
         "task": {"task_id": key, "method": "GET", "path": "/" + key,
             "full_url": target + "/" + key, "timeout_seconds": 60}})}
         for key in ("A", "B")]
+    if transport == "anthropic_messages":
+        reply.update(id=response_id, stop_reason="tool_use", stop_sequence=None, content=[
+            {"type": "text", "text": "Review the two independent reads."},
+            *[{"type": "tool_use", "id": key, "name": call["name"], "input": json.loads(call["arguments"])}
+                for key, call in zip(("A", "B"), calls)]])
+        return
+    if transport == "google_gemini_generate_content":
+        reply.update(responseId=response_id, candidates=[{"index": 0, "content": {
+            "role": "model", "parts": [{"functionCall": {"name": call["name"],
+                "args": json.loads(call["arguments"])}} for call in calls]}, "finishReason": "STOP"}])
+        return
     if transport == "openai_chat_completions":
         reply["id"] = response_id
         reply["choices"][0].update(finish_reason="tool_calls", message={
@@ -88,9 +203,12 @@ def _sibling_tool_reply(transport, reply, response_id, target):
             "tool_calls": [{"id": key, "type": "function", "function": call}
                 for key, call in zip(("A", "B"), calls)]})
         return
-    reply.update(id=response_id, status="completed", output=[{
-        "id": f"fc_{response_id}_{key}", "type": "function_call", "status": "completed",
-        "call_id": key, **call} for key, call in zip(("A", "B"), calls)])
+    if transport == "openai_responses":
+        reply.update(id=response_id, status="completed", output=[{
+            "id": f"fc_{response_id}_{key}", "type": "function_call", "status": "completed",
+            "call_id": key, **call} for key, call in zip(("A", "B"), calls)])
+        return
+    raise AssertionError(f"unsupported sibling transport: {transport!r}")
 
 
 @contextmanager
@@ -210,7 +328,9 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                     checkpoint_namespace="h03-siblings:v2", max_calls=8, max_tokens=1_000_000, deadline_seconds=900)
                 models = MySQLModelConfigStore(settings)
                 models.initialize()
-                model = models.upsert(ModelConfigUpdateRequest(model_name="h03-loopback", provider="openai",
+                provider = ("google" if transport.startswith("google") else
+                    "anthropic" if transport.startswith("anthropic") else "openai")
+                model = models.upsert(ModelConfigUpdateRequest(model_name="h03-loopback", provider=provider,
                     transport=transport, base_url=model_url, api_key=uuid4().hex, is_active=True,
                     use_provider_defaults=False, capability_overrides=ModelCapabilitiesOverride(streaming=False),
                     max_output_tokens=2048))
@@ -252,6 +372,12 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                 try:
                     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}/api/v1", timeout=60) as client:
                         await wait_api(client, api)
+                        # API lifespan has initialized the isolated run schema.
+                        # H03 tests worker execution, not concurrent schema DDL;
+                        # workers use the supported read-only verification path.
+                        if "test_runs" not in settings.database.postgres_preinitialized_components:
+                            settings.database.postgres_preinitialized_components.append("test_runs")
+                        processes.env = child_environment(settings)
                         async def post(path, body, status=200):
                             response = await client.post(path, json=body)
                             assert response.status_code == status, (path, response.status_code, response.text, provider_errors)
@@ -308,7 +434,8 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                         waiting = await get("/runs/" + run_id)
                         assert waiting["items"][0]["status"] == "waiting_approval" and waiting["results"] == []
                         approvals = await get(f"/sessions/{binding.session_id}/approvals")
-                        by_call = {row["metadata"]["framework_native_identity"]["tool_call_id"]: row for row in approvals}
+                        by_call = {_sibling_call_label(transport, row["metadata"]["framework_native_identity"]): row
+                            for row in approvals}
                         assert set(by_call) == {"A", "B"} and len(sends) == 2 and effects == []
                         approval_path = f"/run-items/{selected['id']}/approval"
                         b = await post(approval_path, {"approval_id": by_call["B"]["id"], "decision": "approved"}, 202)
@@ -440,8 +567,10 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                         assert result["case_version_id"] == case["version"]["id"] and result["verification_ids"]
                         assert effects == (["/B", "/A"] if a_decision == "approved" else ["/B"])
                         assert len(sends) == 3 and len(graph_requests) == 2 and not provider_errors and not target_errors
-                        expected_path = "/v1/responses" if transport == "openai_responses" else "/v1/chat/completions"
-                        assert all(row["path"] == expected_path for row in sends)
+                        expected_suffix = {"openai_chat_completions": "/v1/chat/completions",
+                            "openai_responses": "/v1/responses", "anthropic_messages": "/v1/messages",
+                            "google_gemini_generate_content": "/models/h03-loopback:generateContent"}[transport]
+                        assert all(urlsplit(row["path"]).path.endswith(expected_suffix) for row in sends)
                         assert [row["tool_call_id"] for row in _sibling_tool_outputs(
                             transport, graph_requests[-1])] == ["A", "B"]
                         await worker("h03-run-ack", formal=False)
@@ -452,7 +581,8 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                             "case_execute", "case_approval", "case_approval"]
                         assert all(row["status"] == "completed" and row["attempt_no"] == 1 for row in tasks)
                         jobs = terminal[settings.database.postgres_tool_job_table]
-                        by_native = {row["metadata"]["framework_native_identity"]["tool_call_id"]: row for row in jobs}
+                        by_native = {_sibling_call_label(transport, row["metadata"]["framework_native_identity"]): row
+                            for row in jobs}
                         assert set(by_native) == {"A", "B"}
                         assert by_native["B"]["status"] == "completed"
                         assert by_native["A"]["status"] == ("completed" if a_decision == "approved" else "denied")
@@ -475,7 +605,7 @@ async def test_live_b_accepts_a_without_parallel_graph_or_repeated_effect(
                             assert messages == asset["runtime_result"]["state"]["framework_messages"]
                             assert messages == asset["runtime_result"]["snapshot"]["graph_state"]["framework_messages"]
                             assert messages[:1] == graph_input.framework_messages
-                            assert [row["data"]["tool_call_id"] for row in messages if row["type"] == "tool"] == ["A", "B"]
+                            assert _sibling_native_tool_labels(messages) == ["A", "B"]
                             config = {"configurable": {"thread_id": binding.thread_id, "checkpoint_ns": "",
                                 "checkpoint_id": native.proof.checkpoint_id}}
                             async with provider.open(owner=old_owner) as stale:

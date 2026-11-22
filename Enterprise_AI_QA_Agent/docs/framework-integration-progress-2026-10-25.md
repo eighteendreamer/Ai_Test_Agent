@@ -28115,3 +28115,40 @@ PostgreSQL 复用本线程先前明确授权的临时 loopback 测试窗口：�
 | P0 §8.3 原生 messages 比较不变；C／E §7.3、§10.1–10.2／H03 sibling | §54 根因诊断、§693 Chat sibling、§698 Attempt 回执、§699 transport 扩展 | `test_controlled_case_sibling_cli.py`、`test_execution_worker_cli.py`、`test-quality-gates.md` | Responses 官方 SDK 往返2绿；真实 main／隔离存储／独立 CLI 四格4绿；原 CLI fixture消费者4绿；静态检查通过 | 只覆盖 OpenAI Chat 与 Responses 的这个 sibling 窗口；Anthropic／Gemini sibling、其它审批/强杀时序、自然短租约根因、真实供应商/Runner、跨主机及 E4 未验；P0完整矩阵与 A1/A2/A3/B/C/D/E/F 其余范围继续开放 | `dc21e01d1`（测试/质量门）；本节后续 docs commit 另记 |
 
 本步只证明 H03 已有同批 sibling 场景在两个 OpenAI 传输下的本地合成服务行为，不能称四协议矩阵或全项目完成。goal 保持 active；依据当前完整出口仍粗估全项目 **4–8周有效开发与验收**，另计环境、供应商和发布等待。
+
+## 700. v4 P0／§8.3、C／E §7.3／§10.1–10.2、H03：四协议 sibling 审批矩阵（2026-11-22）
+
+续接 §699 `dc21e01d1`。将同一 sibling 竞争窗口从 OpenAI 两传输扩展到四个固定官方 SDK transport 各自 approved／denied；v4 §8.3 的原生 messages/state/snapshot 全字段等价契约保持不变。本步仅改测试 harness 和质量门，没有修改生产路由、Runner、审批／租约语义、schema 或依赖。v3 用户草稿与 `.codex-logs/` 继续保留、不暂存。
+
+参考位置 → 解决的问题 → 本项目采用方式：`Agent_Server/tests/test_framework_chat_models.py::TRANSPORTS` 与 `_reply/_tool_reply` 提供项目已有四协议固定 SDK 样本；根 `requirements.lock` 固定 `langchain-google-genai==4.4.0`、`langchain-anthropic==1.7.1`、`langchain-openai==1.6.2`、`langchain-core==1.6.10`。固定环境的 `langchain_google_genai/chat_models.py` 第 1068–1115 行以原 `ToolMessage.tool_call_id` 找回 AI 调用并投影 Gemini `FunctionResponse(name, response)`，第 1484–1520 行从 `AIMessage.tool_calls` 的 name/args 构造 `FunctionCall`；线上回放所用 Gemini functionCall 可没有 `A`／`B` 这种供应商 call ID。测试因此以 `messages_to_dict` 中 AI `data.tool_calls[].id` 映射 `args.task.task_id`，再断言工具消息保留同一原生 ID 及 A/B 任务顺序。Responses user `content` 另外按 SDK 实际发送的 string 或 text-block list 两形态解析。复用现有 H03 provider responder，不增加生产逻辑或第二套恢复分支。
+
+### TDD、失败根因与验证
+
+首次四协议矩阵实际 **4 passed、4 failed／1631.94 秒**：Chat 与 Anthropic 两决策通过；Responses 两格在 plan 阶段失败，因为 harness 把 SDK 的 string `content` 当块数组并解析为空；Gemini 两格实际抵达原生审批，却在把 opaque native tool id 当业务标签 `A/B` 的断言处失败。新增 Responses string/list 契约先得到 **1 failed、1 passed**，最小修正后 **2 passed**。Gemini 标签映射契约先按测试优先失败，随后真实 `postgres-finally.json` snapshot 证明 `messages_to_dict` 的调用列表位于 `row.data.tool_calls`，不是顶层；第一次读错层级的跨层复跑 **2 failed／679.81 秒** 保留，依据快照改为原生嵌套字段后 helper 契约 **1 passed**。另一次跨层诊断中 Responses 两格通过而 Gemini 两格在旧 literal-ID 断言失败（**2 passed、2 failed／1346.21 秒**），原 proof 保留。
+
+最终矩阵命令（`Agent_Server` 工作目录，项目既有 `run_f574.py` 负责 live gates、Redis DB2、受限 RustFS 和 JUnit）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/run_f574.py f700-four-protocol-sibling-final `
+  tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[openai_chat_completions-approved] `
+  tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[openai_chat_completions-denied] `
+  tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[openai_responses-approved] `
+  tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[openai_responses-denied] `
+  tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[anthropic_messages-approved] `
+  tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[anthropic_messages-denied] `
+  tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[google_gemini_generate_content-approved] `
+  tests/test_controlled_case_sibling_cli.py::test_live_b_accepts_a_without_parallel_graph_or_repeated_effect[google_gemini_generate_content-denied]
+# 8 passed／3002.64 秒；JUnit 8 tests, 0 failure/error/skip。
+```
+
+JUnit 和八份逐格 proof 独立读回均匹配：每格 3 次模型请求／5 条原生消息／8 个原始模型对象；A 批准时效果严格为 `/B,/A`，A 拒绝时仅 `/B`；in-flight 时 A 仍 queued／attempt 0、原 B 状态和账本不变；两个旧 B saver 写均因失租拒绝；终态重投新增效果/模型调用 `0/0`。模型对象大小／SHA 与 RustFS 读取字节一致，native messages 分别与 runtime state 和 snapshot 全字段相等。一次额外 PowerShell proof reader 因 `.PSObject.Properties.Count` 对 PSObject 返回对象数量而非 JSON 字典键数，误报八格；改为 `Get-Member -MemberType NoteProperty` 计数后八份 proof 独立读回 **8/8 匹配**。该验证脚本误读不影响 pytest/JUnit。
+
+测试期间真实 PostgreSQL 曾出现 `ALTER TABLE agent_test_run_items` 与读取 `agent_test_runs.record` 的自动 DDL deadlock。为隔离本 H03 矩阵，API lifespan 先初始化 schema，后续 Worker 使用既有 `postgres_preinitialized_components` 只读校验模式；并发 schema DDL 生命周期问题没有在本步修复或验收，保留为后续风险。loopback PostgreSQL 临时配置测试后按已授权原件恢复并重启：`pg_isready` 接受连接，`SHOW listen_addresses=localhost`，两个原配置 SHA256 恢复为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，owner/mode 均为 `postgres:postgres`／640。临时配置快照、红测日志、JUnit 和 proof 留在私有 `.codex-logs/`。
+
+目标 Python 文件 `compileall -q tests/test_controlled_case_sibling_cli.py` 退出 0；helper 测试 **5 passed／7.05 秒**；完整矩阵 **8 passed／3002.64 秒**。`pip check` 返回 `No broken requirements found.`；`git diff --check` 退出 0（仅既有 LF/CRLF 转换提示）；ruff/mypy 未运行。本步对应表：
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 比较不变；C／E §7.3／§10.1–10.2 H03 标准 sibling 窗口 | §54 根因、§693 Chat、§699 Responses、§700 四协议 | `test_controlled_case_sibling_cli.py`；`test-quality-gates.md` | 固定四协议 SDK＋真实 main/独立 CLI/PG/MySQL/Redis/受限 RustFS；八格 8 passed，0 failure/error/skip；proof 8/8 对账 | 仅 H03 标准并行窗口；强杀 H03、自然短租约/共享时钟、schema DDL deadlock、真实供应商与领域 Runner、跨主机、E4，以及 A1/A2/A3/B/C/D/E/F 其余条款仍待 | 提交 id 在本节下方补记 |
+
+本子步完成不代表全系统接入完成。P0 强杀恢复原 native messages 样本仍沿 §54／§696 的独立结果；本矩阵没有覆盖该缺口的所有时序。目标保持 active，按当前完整出口粗估仍需 **4–8 周有效开发与验收**，另计服务、真实供应商和发布等待。
