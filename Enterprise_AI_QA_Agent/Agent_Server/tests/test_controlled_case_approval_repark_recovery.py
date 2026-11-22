@@ -32,10 +32,27 @@ from tests.test_controlled_case_settlement_dispatch_process import dispatch_work
 from tests.test_controlled_case_recovery_settlement import expire
 
 
+def _assert_pending_transport(p, transport):
+    expected_path = {
+        "openai_chat_completions": "/v1/chat/completions",
+        "openai_responses": "/v1/responses",
+        "anthropic_messages": "/v1/messages",
+        "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
+    }[transport]
+    assert p.config.transport == transport
+    assert p.requests[0]["path"].split("?", 1)[0] == expected_path
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("pending_formal", [{}, {"single_tool": True}], indirect=True)
-async def test_killed_b_with_retained_progress_admits_only_repark_recovery(pending_formal, monkeypatch, caplog):
+@pytest.mark.parametrize(("transport", "pending_formal"), [
+    ("openai_chat_completions", {}),
+    ("openai_chat_completions", {"single_tool": True}),
+    *[(transport, {"transport": transport}) for transport in TRANSPORTS[1:]],
+], indirect=["pending_formal"])
+async def test_killed_b_with_retained_progress_admits_only_repark_recovery(
+        pending_formal, monkeypatch, caplog, transport):
     p = pending_formal
+    _assert_pending_transport(p, transport)
     await producer.test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking(
         p, monkeypatch, "progress_reply")
     b, = [task for task in await p.s.h.tasks.list_session(p.s.session.id)
@@ -180,14 +197,7 @@ async def test_killed_b_with_retained_progress_admits_only_repark_recovery(pendi
 async def test_recovery_writer_parks_retained_progress_without_rewriting_expired_producer(
         pending_formal, monkeypatch, transport):
     p = pending_formal
-    assert p.config.transport == transport
-    expected_path = {
-        "openai_chat_completions": "/v1/chat/completions",
-        "openai_responses": "/v1/responses",
-        "anthropic_messages": "/v1/messages",
-        "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
-    }[transport]
-    assert p.requests[0]["path"].split("?", 1)[0] == expected_path
+    _assert_pending_transport(p, transport)
     await producer.test_original_b_producer_kill_retains_decision_pel_and_only_acks_actual_parking(
         p, monkeypatch, "progress_reply")
     b, = [task for task in await p.s.h.tasks.list_session(p.s.session.id)
