@@ -29133,3 +29133,55 @@ git diff --check
 | A2-2 未知效果观察的操作员工作台入口；§7.4、§9.2、§10.1–10.2、§15 | §731 服务端 Session API；§732 本步 | 前端 API、完整观察响应类型、Session store、`ApprovalPanel`、中英文 locale；service/store/panel tests | 4 个受影响测试文件 33 passed；typecheck 与 3314-module production build 通过；diff check 通过 | 只提交已有 observer Job ID，不自动执行 GET 或裁决；正式人工裁决仍需解决 actor 身份与目标状态证明语义。原未知写继续 `recovery_required`；H07、A2-2 其它窗口、A2-3/A3/B/C/D/E/F、供应商／RustFS／领域 Runner／E4 未完成 | 前端代码／测试 `f3adfd39d`；本节单独 docs commit；v3 草稿与 `.codex-logs` 不在本提交范围 |
 
 本步只打通工作台到 §731 正式登记 API 的观察入口，未知审批仍保持 `recovery_required`，不表示 A2-2、P0 或全系统完成。下一步继续审查现有用户／执行主体身份及 API 授权边界，并沿 API Runner 的定义／原目标证据确定人工裁决可接受的最小证明；未证明该契约前不结算、重放或终态化原 ToolJob。整体仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
+
+## 733. v4 P0／§13.3 H07：历史短租约样本在隔离 PG19／Redis 上复验（2026-11-23）
+
+续接 §599 的原参数复验。本步只重新执行版本化 H07 样本，不改租约秒数、监控周期、owner 判断、恢复权限或生产代码。严格使用本聊天独立测试实例：PostgreSQL 19.0 `127.0.0.1:55439/qa_agent_test`、Redis `127.0.0.1:56379/15`；两个容器均只绑定 loopback。以 fresh `Settings()` 与单独 fresh process 的 `get_settings()` 读回参数，并在执行 pytest 前用只读 `SELECT 1`／Redis PING 核实服务可用；pytest 进程从启动前继承相同覆盖。未使用会碰共享库的历史 helper。
+
+初次只读探针中的 Python `-c` 命令语法不成立；随后一个探针把 `postgres_connect()` 的 context manager 当成连接对象并在进入上下文前失败，没有建立数据库连接或执行 SQL。修正后，只读探针明确断言目标地址，再连接本节独立实例；共享 `bigdata-major:5432` 未被连接、查询、修改或重启。
+
+```powershell
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='55439'
+$env:DATABASE__POSTGRES_DATABASE='qa_agent_test'
+$env:DATABASE__POSTGRES_USER='postgres'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:56379/15'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_FRAMEWORK_WORKER_DIAGNOSTICS='1'
+E:\MiniConda3\envs\Agent\python.exe -u -m pytest tests/test_framework_task_control.py::test_http_interrupt_revokes_owner_before_worker_poll_and_blocks_late_writes tests/test_runtime_binding_persistence.py::test_claimed_framework_task_captures_monotonic_owner_identity 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --basetemp=.codex-logs/f733-h07-isolated -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f733-h07-isolated.xml
+# 4 passed／49.82 秒，0 skip／failure／error／deselect；JUnit 保存在私有 .codex-logs
+```
+
+测试使用真实隔离 PostgreSQL／Redis、官方框架和独立 spawned Worker；模型／工具仍为原测试替身，不是真实供应商或领域 Runner。当前未重现该四项样本里的失租，但它们不包含历史所有自然时钟／资源短租约现场；**H07 自然失租首因仍未查明，本次复验不关闭 H07**。本节无代码更改；私有 JUnit 与测试日志不提交。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／H07、§13.3 H07 | §599 历史失败；§733 本次隔离复验 | `test_framework_task_control.py`、`test_runtime_binding_persistence.py`、`test_framework_approval_recovery.py` 原样本 | 独立 PG19／Redis／Worker；4 passed、0 skip；配置与目标只读核对 | 历史自然失租根因、共享时钟来源、第二次失租与全部 H07 并发后续输入仍待；不改或恢复共享 PG | 仅诊断复验；本节由进度记录提交留痕 |
+
+## 734. v4 A2-2／§7.4、§9.2、§10.1–10.2、§15：从审批进度查看原操作与观察 ToolJob 证据（2026-11-23）
+
+参考位置 → 问题 → 本项目采用方式：既有 `sessions.api.getToolJobDetail`、Session store `inspectToolJob`、session-scoped `GET /sessions/{session_id}/tool-jobs/{job_id}` → §732 卡片只显示原／观察 ToolJob ID，操作员需要切到另一工作区才可查看任务摘要，且已有详情读取会被切换会话期间的迟到响应污染 → 在审批进度卡片上调用原详情 API，可查看原 ToolJob 与 observer ToolJob 的状态、摘要及附件引用；ApprovalPanel 不展示详情对象中的原始 `input_payload`／`output_payload`，不执行 GET、不写对账结论、不调用批准接口，原审批仍 `recovery_required`。Session store 沿用 `refreshGeneration` 丢弃跨会话响应，并新增 inspection revision 使同一会话最后发起的详情读取胜出。中英文文案同步；没有新增 API、依赖、调度层或恢复分支。
+
+### TDD 与实际验证
+
+先新增 ApprovalPanel 契约测试，初始 **1 failed／5 passed**：缺少原操作与 observer 任务证据查看动作。添加跨层竞态测试后，原 Session store 先后被两类真实反例击中：切换到新 Session 后旧详情仍被选中；同一 Session 两次详情读取反序返回时，较慢的旧读取覆盖新选择。最小修复捕获 Session ID、既有 refresh generation 与本次请求 revision；只在三者仍匹配时更新所选详情或错误。
+
+另一条原面板测试此前要求观察已存在时不能出现任何按钮；加入只读详情入口后该断言失败。调整后的合同明确验证“可查看详情，但不出现新的观察登记表单”，同时断言批准决定未调用、进度仍为 `recovery_required`，并以 canary 确认原始输入／输出 payload 不显示在卡片。store 两类竞态各有独立失败样本；修正后四个受影响前端消费方文件 **36 passed／3.74 秒**。
+
+```powershell
+npm run test -- src/components/chat/ApprovalPanel.progress.test.ts src/services/sessions.api.test.ts src/stores/sessionFrameworkApproval.test.ts src/stores/sessionApprovalLifecycle.test.ts
+# 4 files passed；36 passed
+npm run build
+# vue-tsc --noEmit 通过；Vite 6.4.3 转换 3314 modules 并构建成功
+git diff --check
+git diff --cached --check
+```
+
+本步只验证 Vitest/jsdom、模拟 Session API 与 Pinia store，不访问数据库、目标系统、真实用户身份提供方或 Agent。首次构建由测试代码直接读取可选 `framework_approval_progress` 产生 TS18048；测试断言改用 optional chaining 后重新构建通过。完整前端 suite 与单独 ESLint 门未运行；页面只展示 ToolJob 已存摘要／附件引用，不代表读到的状态具备裁决权。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 未知效果证据的操作员查看入口；§7.4、§9.2、§10.1–10.2、§15 | §731 正式观察登记 API；§732 登记入口；§734 本步 | ApprovalPanel、Session store、两类新回归测试及中英文 locale | 4 个受影响文件 36 passed；typecheck／3314-module build／diff check 通过 | observation 仍非权威；尚无可验证的个人操作者 principal、人工裁决语义或正式结算；原写继续 `recovery_required`。H07、A2-2 其它故障窗、A2-3/A3/B/C/D/E/F、真实供应商／RustFS／领域 Runner／E4 仍待 | 代码／测试 `bd666a014`；本节随本次 docs commit 记录 |
+
+本步只让操作员从审批卡片读取既有 ToolJob 状态与摘要，不升级观察权限或结算未知操作。下一步继续确认可复用的认证主体来源和冻结 API Runner 定义／目标证据；在 v4 要求的“人的决定”主体与可证明的效果类别成立前，不加入裁决／终态按钮。项目完整 v4 目标仍 active，整体继续粗估 **4–8 周有效开发与验收**，另计隔离环境、真实供应商和发布等待。
