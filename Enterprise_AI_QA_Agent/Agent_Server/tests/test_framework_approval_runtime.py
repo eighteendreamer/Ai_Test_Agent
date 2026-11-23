@@ -142,11 +142,14 @@ def root_budget_provider(request):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("decision", ["approved", "denied"])
 async def test_waiting_and_completed_invocations_preserve_the_same_root_budget(
-    projection_harness, root_budget_provider, decision,
+    projection_harness, root_budget_provider, decision, monkeypatch,
 ):
     from datetime import datetime, timedelta
     from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy, model_config_fingerprint
     from src.application.models.framework_model_budget_projection import read_model_budget_material
+    from src.application.deep_agents import native_terminal
+    from src.application.deep_agents.framework_transcript import serialize_messages
+    from src.application.deep_agents.native_terminal import require_closed_native_messages
     from src.application.models.model_runtime_service import ModelRuntimeService
     from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
     from src.infrastructure.postgres_runtime import postgres_connect
@@ -154,6 +157,15 @@ async def test_waiting_and_completed_invocations_preserve_the_same_root_budget(
     from tests.test_framework_chat_models import _config
 
     h = projection_harness
+    native_reads = []
+    collect_native_terminal = native_terminal.collect_native_terminal
+
+    async def capture_native_terminal(*args, **kwargs):
+        read = await collect_native_terminal(*args, **kwargs)
+        native_reads.append(read)
+        return read
+
+    monkeypatch.setattr(native_terminal, "collect_native_terminal", capture_native_terminal)
     transport, (url, requests) = root_budget_provider
     config = _config(transport, url, key="fake")
     fingerprint = model_config_fingerprint(config)
@@ -220,6 +232,11 @@ async def test_waiting_and_completed_invocations_preserve_the_same_root_budget(
                 assert read_model_budget_material(h.binding, first.state["model_response_summary"]["root_model_budget"]) == expected
         assert [value for value, job in h.effects] == (["B", "A"] if decision == "approved" else ["A"])
         assert result.output_text == "fixture answer"
+        assert len(native_reads) == 1
+        native = native_reads[0]
+        require_closed_native_messages(native.values["messages"])
+        assert serialize_messages(native.values["messages"]) == result.state["framework_messages"]
+        assert native.proof.model_dump(mode="json") == result.state["model_response_summary"]["native_terminal"]
     finally:
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(f"DROP TABLE {calls.uploads_table}")

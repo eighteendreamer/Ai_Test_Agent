@@ -1514,3 +1514,17 @@ git diff --check
 ```
 
 `compileall`／`git diff --check` 退出0，`pip check` 输出 `No broken requirements found.`。四协议矩阵及消费者使用锁定官方 SDK、本机 loopback、真实 PostgreSQL／Redis、独立 spawned Worker；事件与模型账本来自本地受控 provider，工具结果不是领域 Runner，模型对象存储不是 RustFS，未请求真实供应商。helper 还由其他测试模块调用；新增参数默认 `False`，本轮普通文本四协议矩阵与全终态模块验证其原行为。PostgreSQL 每次 `restore_exit=0`，conf/HBA SHA 与原值一致，`listen_addresses=localhost`、`pg_isready` 通过。ruff/mypy 未运行。
+
+§714 续 §712／v4 P0 §8.3、A2-2 §6.3／§7.3／§8.3：在 `test_waiting_and_completed_invocations_preserve_the_same_root_budget` 四 SDK × approved/denied 矩阵中捕获生产 `collect_native_terminal` 原件，逐格验证 checkpoint `messages` 按 LangChain 官方格式序列化后，与最终 Runtime `framework_messages` 完全相等，并验证 closed-message 契约和 native terminal proof 全字段身份。没有改生产比较器。测试 hook 首轮 8 格未进入用例（monkeypatch 定位到非实际导入模块）；下一轮严格消息比较均已通过，失败在测试直接比较 Pydantic 对象与 JSON 字典；按 JSON 模型表示比较后目标 **8 passed／25.17秒**。审批 Runtime／model policy／四协议 Chat SDK／model admission 消费者 **201 passed／179.70秒**。实际命令：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f723-p0-approval-native-messages-final tests/test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget
+# 8 passed，0 failure/error/skip/deselect；官方 SDK 到本机 loopback，真实 PG 模型账本。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f724-p0-approval-native-consumers tests/test_framework_approval_runtime.py tests/test_framework_model_policy.py tests/test_framework_chat_models.py tests/test_framework_model_admission.py
+# 201 passed／179.70秒，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_approval_runtime.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+PostgreSQL helper 最终 `restore_exit=0`，conf/HBA SHA 保持 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost` 且 `pg_isready` 接受连接。证据是进程内 Runtime、四种固定 SDK／loopback 与真实 PG／Redis 账本；不是独立 Worker、真实供应商、RustFS、领域 Runner 或 E4。ruff/mypy 未运行。
