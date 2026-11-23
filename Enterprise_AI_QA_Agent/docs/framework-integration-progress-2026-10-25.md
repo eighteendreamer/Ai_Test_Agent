@@ -28944,6 +28944,6 @@ TDD／诊断：本步是未覆盖契约的真实集成验证，不是已知生�
 
 | v4 阶段／条款 | 实施记录 | 代码／测试／实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- |
-| A2-2 原 ToolJob／Runner 未知效果在图终态至结果资产窗口；§8.1、§9.2、§10.1–10.2、§15 | §725；承接 §722 普通 ToolJob、§723 真实 API Runner、§724 独立 Worker 已结算 Runner 强杀 | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_unsealed_result_reconstruction.py`；f756 目标 1 passed；f757 四完整模块 151 passed、JUnit 零 failure/error/skip；最终源码 f758 目标 1 passed；compileall／pip check／diff check 通过，PG 原配置恢复 | 当前验证只证明未知 POST 不被自动重放并进入 `recovery_required`；目标 operation query／人工对账、A2-2 其他必要材料／故障窗、P0 H07、A2-3、A3、B/C/D/E/F、供应商／RustFS／E4 与制品兼容仍待 | 测试、质量门与本节同本步提交；实现 commit ID 见交付报告 |
+| A2-2 原 ToolJob／Runner 未知效果在图终态至结果资产窗口；§8.1、§9.2、§10.1–10.2、§15 | §725；承接 §722 普通 ToolJob、§723 真实 API Runner、§724 独立 Worker 已结算 Runner 强杀 | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_unsealed_result_reconstruction.py`；f756 目标 1 passed；f757 四完整模块 151 passed、JUnit 零 failure/error/skip；最终源码 f758 目标 1 passed；compileall／pip check／diff check 通过，PG 原配置恢复 | 当前验证只证明未知 POST 不被自动重放并进入 `recovery_required`；目标 operation query／人工对账、A2-2 其他必要材料／故障窗、P0 H07、A2-3、A3、B/C/D/E/F、供应商／RustFS／E4 与制品兼容仍待 | `fe5c606b9`（测试、质量门与本节；本映射由后续 docs commit 同步） |
 
 证据为固定 Deep Agents 审批图、实际项目 `ApiTaskExecutor`、真实 PostgreSQL／Redis、独立 spawned Worker 与本机 loopback；不是真实供应商、外部业务目标、RustFS 或 E4。H07 自然短租约仍未解决。本步未改原生 `messages` 严格比较，A2-2 和完整 v4 目标继续 active。
