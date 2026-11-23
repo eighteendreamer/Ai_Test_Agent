@@ -121,6 +121,7 @@ async def test_assetless_approval_result_is_assembled_from_durable_originals(app
     receipts = [receipt(h, key) for key in ("A", "B")]
     jobs = [await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")]
     effects, adapter_calls = deepcopy(h.effects), len(h.adapter_requests)
+    api_runner_paths = list(h.api_runner_target.request_paths) if hasattr(h, "api_runner_target") else None
     original = await read_original(h, monkeypatch)
     assert original.runtime_result.model_dump(mode="json") == h.oracle.model_dump(mode="json")
     assert original.preparation.task_id == h.a.id
@@ -134,6 +135,29 @@ async def test_assetless_approval_result_is_assembled_from_durable_originals(app
     assert [receipt(h, key) for key in ("A", "B")] == receipts
     assert [await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")] == jobs
     assert h.effects == effects and len(h.adapter_requests) == adapter_calls
+    if api_runner_paths is not None:
+        assert api_runner_paths == ["/resources/B", "/resources/A"]
+        assert h.api_runner_target.request_paths == api_runner_paths
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [{"tool_key": "api-test-runner", "api_runner_target": True}], indirect=True)
+@pytest.mark.parametrize("approval_asset_gap", [{"decision": "approved", "api_runner_target": True}], indirect=True)
+async def test_assetless_approval_reader_reuses_real_api_runner_jobs(approval_asset_gap, monkeypatch):
+    h = approval_asset_gap
+    assert h.api_runner_target.request_paths == ["/resources/B", "/resources/A"]
+    jobs = {key: await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")}
+    assert all(job is not None and job.tool_key == "api-test-runner" and job.status.value == "completed"
+        for job in jobs.values())
+    for key, job in jobs.items():
+        assert job.output_payload["worker_kind"] == "api_test_task_execution"
+        assert job.output_payload["task_result"]["response_status"] == 200
+        assert job.output_payload["task_result"]["response_body"]["resource_id"] == key
+
+    before = list(h.api_runner_target.request_paths)
+    original = await read_original(h, monkeypatch)
+    assert original.runtime_result.model_dump(mode="json") == h.oracle.model_dump(mode="json")
+    assert h.api_runner_target.request_paths == before
 
 
 @pytest.mark.asyncio

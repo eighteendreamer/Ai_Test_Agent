@@ -28888,3 +28888,30 @@ PG bridge `restore_exit=0`，conf/HBA SHA 保持 `267422eccc480967d61e249ded2cdc
 | A2-2 ToolJob 原结果引用；v4 §9.2、§10.2、§15 | §722；复用 §53 只读结果 reader、§707／§710／§721 已有资产空窗与事件材料证据 | `Agent_Server/src/runtime/framework_message_result_reader.py`、`Agent_Server/src/runtime/framework_tool_materials.py`；`Agent_Server/tests/test_framework_message_result_reconstruction.py`、`test_framework_message_asset_gap_recovery.py`；质量门 §722 | 当前 HEAD 两个完整模块 46 passed；真实 PG／Redis，PG bridge 恢复原配置 | 本步无代码缺陷；受控 handler 不等于真实 Runner，A2-2 其它必要材料／强杀窗、H07、后续 A2-3/A3/B/C/D/E/F 和外部制品验收仍独立开放 | 仅复验与记录，docs commit ID 见交付报告 |
 
 本步只重新验证当前普通消息 ToolJob 空窗消费，不代表 A2-2 或完整接入完成。整体 goal 继续 active；继续依 v4 §15 追剩余 A2-2/P0 出口，再推进 A2-3、A3、B/C/D/E/F；全项目余量仍粗估 **4–8 周有效开发与验收**，环境、真实供应商与发布等待另计。
+
+## 723. A2-2／v4 §9.2、§10.2、§15：审批结果空窗复用真实 API Runner ToolJob（2026-11-23）
+
+续接 §722 `c80612689`。先核 v4 §9.2 的原 ToolJob／Runner 必要材料与 §10.2 的证明权限，再沿当前生产链读代码：`ToolRuntimeService._run_api_test_runner` → `ApiTestingModeRuntime.handle`／`_execute_dispatched_task` → `ApiTaskExecutor.execute`；终态资产空窗由既有 `framework_approval_result_reader.read_completed_approval` 和 `project_original_approval_result` 只读读取、投影。依据位置 → 问题 → 采用方式：上述现有生产 Runner 与 §722 的原件 reader → 普通消息 `ToolJob` 已有证据但审批续跑的真实领域 Runner 结果尚未覆盖 → 不增加 reader／调度／恢复分支，在原审批资产空窗测试夹具中按真实 `api_testing` 模式、`api.validation` 能力和现有 `ask` 权限执行生产 API Runner，只把目标 URL 指向测试内 `127.0.0.1` HTTP server。
+
+TDD／诊断：早先错误探针在 `default` 模式构造 `api-test-runner`，缺少 `api_testing` 模式上下文，并曾试图改变生产 `ask` 权限；结果 `paths=[]; allowed=[]; results=[]; jobs=[]` 不能代表 Runner 故障，也没有走审批结果 reader。撤回该探针，最终夹具保留原权限并通过实际审批结果 reader 验收。f745 新目标用例 **1 passed**；f746 扩展回归首次有 **94 errors**，原因为夹具在条件分支中的 `SendMessageRequest` 局部导入使其他参数化分支触发 `UnboundLocalError`，属于测试夹具作用域问题；恢复为模块级导入后 f747 目标用例 **1 passed**。失败证据保留于本机 `.codex-logs/f746-a22-approval-result-consumers.xml`，未删改；没有生产代码缺陷红测，因此本步不改生产实现。
+
+新增 `test_assetless_approval_reader_reuses_real_api_runner_jobs` 以正式审批批准两项 API Runner 工作，确认两个原 ToolJob 均为 completed、输出 `worker_kind=api_test_task_execution`、HTTP 状态 200 且响应体分别绑定 A／B；读回的 RuntimeResult 与图终态前捕获的原结果逐字段 JSON 相同，恢复读取前后 loopback 请求路径仍是唯一的 `/resources/B`、`/resources/A`，没有重发目标请求。这里是实际项目 `ApiTaskExecutor` 对本机合成 HTTP 服务的执行，不是外部供应商或业务环境验收。
+
+当前源码扩展回归（工作目录 `Agent_Server`；固定 Agent Python 环境；真实 PostgreSQL／Redis；授权 PG bridge finally 恢复）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f748-a22-approval-result-consumers-recheck tests/test_framework_approval_result_reconstruction.py tests/test_framework_approval_asset_gap_recovery.py tests/test_framework_approval_graph_input.py
+# JUnit：111 tests，0 failures、0 errors、0 skipped；耗时 796.784 秒；test_exit=0、restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_approval_graph_input.py tests/test_framework_approval_result_reconstruction.py tests/test_framework_approval_asset_gap_recovery.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+git diff --check
+```
+
+PG bridge 恢复 `postgresql.conf`／`pg_hba.conf` 原 SHA256 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`；原地 PostgreSQL 仍接受连接。compileall、pip check、目标 diff check 通过；ruff/mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- |
+| A2-2 ToolJob 原结果引用与资产空窗只读重建；§9.2、§10.2、§15 | §723；承接 §722 reader、§714–§717 原生消息核验 | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_approval_result_reconstruction.py`；f748 三个完整消费者文件 111 passed；真实 PG／Redis、本机 loopback、配置恢复；compileall／pip check／diff check 通过 | 本步仅覆盖 API Runner 已知成功 GET 的原 ToolJob 恢复；其它 A2-2 必要材料／故障窗口、未知 Runner 效果与供应商验收仍待；P0 H07、A2-3、A3、B/C/D/E/F 与 E4 继续开放 | 测试与本节同一提交，commit ID 见本轮交付报告 |
+
+本步不放宽原生 `messages` 比较、不改权限，也不改变生产 API；仅确认现有审批结果 reader 可消费真实项目 API Runner 的已知 ToolJob 终态。A2-2 及全系统目标继续 active，后续仍按 v4 §15 推进，不把此子步视作整体完成。

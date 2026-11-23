@@ -4,6 +4,9 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 from datetime import datetime
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from types import SimpleNamespace
 
 import pytest
@@ -34,7 +37,65 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
     h = fresh_runtime_harness
     selected = getattr(request, "param", "inspect_value")
     tool_key = selected.get("tool_key", "inspect_value") if isinstance(selected, dict) else selected
+    api_runner_target = isinstance(selected, dict) and selected.get("api_runner_target")
     h.worker_tool_key = tool_key
+    if api_runner_target:
+        request_paths = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                request_paths.append(self.path)
+                resource_id = self.path.rsplit("/", 1)[-1]
+                body = json.dumps({"resource_id": resource_id, "status": "available"}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def stop_server():
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+            assert not thread.is_alive()
+
+        request.addfinalizer(stop_server)
+        h.api_runner_target = SimpleNamespace(
+            base_url=f"http://127.0.0.1:{server.server_port}/resources",
+            request_paths=request_paths,
+        )
+
+        from datetime import timedelta, timezone
+        from uuid import uuid4
+        from src.schemas.session import SessionStatus
+        from src.schemas.framework_model_call import FrameworkModelBudget
+        from tests.test_runtime_binding_persistence import make_binding, make_command, make_message
+
+        await h.tasks.finish(h.owner, status="completed", result_status="completed")
+        session = await h.store.get_session(h.session_id)
+        session.status = SessionStatus.idle
+        session.mode_key = "api_testing"
+        session.selected_agent = "api-testing-agent"
+        await h.store.save_session(session)
+        h.binding = make_binding(h.session_id, f"api-runner-turn-{uuid4().hex}")
+        payload = SendMessageRequest(content="Inspect loopback resources A and B", mode_key="api_testing",
+            agent_key="api-testing-agent", model_key="fake", context={"requested_tool_keys": [tool_key]})
+        model_budget = FrameworkModelBudget(max_calls=8, max_tokens=500_000,
+            deadline_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+            model_config_fingerprints={"fake": h.binding.model_config_fingerprint})
+        submitted = await h.tasks.submit_v2(make_command(h, h.binding), payload,
+            make_message(h, h.binding).model_copy(update={"content": payload.content}),
+            idempotency_key=uuid4().hex, model_budget=model_budget)
+        h.owner = await h.tasks.claim(submitted.id, worker_id="api-runner-message", expected_binding=h.binding)
+        await h.tasks.begin(h.owner, resource_id="api-runner-runtime", fencing_token=4)
+        h.effects = []
     if isinstance(selected, dict) and "verification_rules_version" in selected:
         from src.application.testing.verification_service import VerificationService
 
@@ -78,15 +139,22 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
             return capture(**kwargs)
 
         monkeypatch.setattr(graph_inputs, "graph_input_asset", legacy_input)
-    build_runtime(h, responses=[AIMessage(id="prepared-source", content="", tool_calls=[
-        {"name": tool_key, "args": {"value": key}, "id": key, "type": "tool_call"}
-        for key in ("A", "B")]), (selected["output_message"] if isinstance(selected, dict) and "output_message" in selected
+    calls = ([{"name": tool_key, "args": {"worker_action": "execute_task", "task": {
+        "task_id": f"loopback-{key}", "name": "Read loopback resource", "method": "GET",
+        "path": f"{h.api_runner_target.base_url}/{key}", "assertions": [
+            {"kind": "status_code", "expected": 200},
+            {"kind": "json_field_equals", "path": "resource_id", "expected": key},
+        ]}}, "id": key, "type": "tool_call"} for key in ("A", "B")]
+        if api_runner_target else
+        [{"name": tool_key, "args": {"value": key}, "id": key, "type": "tool_call"} for key in ("A", "B")])
+    build_runtime(h, responses=[AIMessage(id="prepared-source", content="", tool_calls=calls),
+        (selected["output_message"] if isinstance(selected, dict) and "output_message" in selected
             else AIMessage(id="prepared-final", content=selected.get("output_text", "finished") if isinstance(selected, dict) else "finished"))],
         structured_output_enabled=selected.get("structured", False) if isinstance(selected, dict) else False)
     harness_options = selected.get("harness_options", {}) if isinstance(selected, dict) else {}
     for name, value in harness_options.items():
         setattr(h.runtime, "_deep_agent_" + name, value)
-    if tool_key != "inspect_value":
+    if tool_key != "inspect_value" and not api_runner_target:
         from src.registry.tools import ToolModule
 
         descriptor = h.registry.get("inspect_value").model_copy(update={"key": tool_key})
@@ -114,9 +182,18 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         session = await h.store.get_session(h.session_id)
     h.initial_task_id = h.owner.id
     h.stages = FrameworkMessageStages(h.tasks)
+    runtime_context = {"requested_tool_keys": [tool_key]}
+    if api_runner_target:
+        from src.registry.modes import ModeRegistry
+
+        runtime_context.update(selected_mode=ModeRegistry().get("api_testing").model_dump(mode="python"),
+            required_capabilities=["api.validation"])
     request = ExecutionRequest(session_id=h.session_id, turn_id=h.binding.turn_id, trace_id=h.owner.trace_id,
-        user_message="Inspect A/B", normalized_input="Inspect A/B", mode_key="default", agent_key="coordinator",
-        model_key="fake", runtime_binding=h.binding, context={"requested_tool_keys": [tool_key],
+        user_message="Inspect loopback resources A and B" if api_runner_target else "Inspect A/B",
+        normalized_input="Inspect loopback resources A and B" if api_runner_target else "Inspect A/B",
+        mode_key="api_testing" if api_runner_target else "default",
+        agent_key="api-testing-agent" if api_runner_target else "coordinator",
+        model_key="fake", runtime_binding=h.binding, context={**runtime_context,
             **({"project_root": str(tmp_path)} if harness_options.get("read_only_filesystem_enabled") else {})})
     await h.stages.begin(h.owner.runtime_owner, message_source_manifest(session, h.binding,
         SendMessageRequest.model_validate(h.owner.input)))
