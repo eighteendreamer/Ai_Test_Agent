@@ -29797,3 +29797,46 @@ PG 只连接隔离 `127.0.0.1:55439/qa_agent_test`；Redis 只连接隔离 DB15�
 | A3／§10.1、§11（浏览器资源归属及清理） | §546 Chromium receipt／迟到旧清理；§755 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_external_cleanup_kills_only_owned_browser`；复用 `BrowserResourceCleanup`、原 durable allocation 与 cleanup Worker | 固定 Playwright 1.62.0 Firefox revision 1538 实际启动；Chromium／Firefox lease 模块 33 passed，close receipt 模块 26 passed，无 skip；Firefox 原 allocation 已关闭，旁路 browser 仍连接 | 仅本地主机两个 browser engine 与受控 cleanup 入口；独立远程 Runner／Windows 服务部署、长稳与正式 UI 领域矩阵、其余资源与完整 A3/E3/E4、P0/H07、A2-2／A2-3 和 B/C/D/E/F 其余出口仍开放 | 本节和一个测试文件同一独立提交，ID 见交付 |
 
 本步只补齐 Firefox 与 Chromium 共用 cleanup 契约的本机子出口，不表示完整 A3、UI 自动化模式或全系统完成；goal 保持 active，剩余开发与验收仍粗估 **4–8 周有效工作**，另计身份、供应商、跨主机环境与发布等待。
+
+## 756. v4 A2-3／§10.1、§14.1：连续两次失租后的普通消息仅结算谱系（2026-11-24）
+
+### 依据与范围
+
+承接 §86 普通消息 projected 后仅结算恢复、§87 审批结算分支、§448 当前结算消费方回归和 §755 最新源码基线。阅读 v4 §10.1 的 A2-3 五步结算协议、`FrameworkMessageRecovery._ensure`／`require_message_recovery_claim`、`require_projected_settlement`、`FrameworkMessageStages`、TaskStore finish 事务，以及 `test_framework_projected_settlement.py` 既有独立 Worker 强杀矩阵。既有证据覆盖原 owner 一次失租、settling 后继一次失租和结算提交后 ACK 前强杀；本轮测试中未找到连续两代 settling 后继均失租再结算的直接断言。
+
+依据位置 → 未覆盖问题 → 采用方式：v4 §10.1 规定每次失租必须保留前任 task／attempt 终态，通过原 message_recover／outbox 追加结算后继；§86 和当前 `FrameworkMessageRecovery._ensure` 复用同一谱系准入 → 缺少第二代后继继续失租时，验证谱系链、原投影及唯一应用提交仍不变的实例 → 在现有 `projection` fixture 上新增两代失租用例：原任务 projected 后失租并创建第一后继，第一后继 claim/begin 后再失租并创建第二后继，断言两条 link 的前驱身份与 settling 权限；最终通过原 Dispatcher 结算，核对原任务和第一后继状态／attempt 不变、stage／snapshot／模型账本不变、Runtime 只执行一次及完成事件唯一。没有新增调度层、恢复分支或改变产品代码。
+
+### TDD 与实际验证
+
+这是既有行为的跨代谱系覆盖补验，不是新产品行为修复；新增场景首次在当前实现上即通过，因此没有伪造缺陷红测，也没有生产源码改动。测试以真实 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15` 运行，使用隔离 Harness 和 fixture 数据；不连接共享 `bigdata-major`／5432。
+
+```powershell
+# 新增的双后继失租专项。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_projected_settlement.py -k two_successor_owner_losses `
+  -q -x -rs --tb=short --basetemp=.codex-logs/a2-3-multihop-basetemp `
+  --junitxml=.codex-logs/a2-3-multihop.xml
+# 1 passed／53 deselected；隔离 PG19／Redis 预检通过。
+
+# projected settlement、message recovery/stage 全模块。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_projected_settlement.py tests/test_framework_message_recovery.py `
+  tests/test_framework_message_stages.py -q -x -rs --tb=short `
+  --basetemp=.codex-logs/a2-3-full-basetemp --junitxml=.codex-logs/a2-3-full.xml
+# 96 passed／202.09 秒；无 skip、deselect、failure 或 error。
+
+# Dispatcher 与共享 partial-projection recovery consumers。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py tests/test_framework_partial_projection_recovery.py `
+  -q -x -rs --tb=short --basetemp=.codex-logs/a2-3-consumers-basetemp `
+  --junitxml=.codex-logs/a2-3-consumers.xml
+# 53 passed／80.09 秒；无 skip、deselect、failure 或 error。
+```
+
+预检和 pytest 输出都指向上述隔离服务；没有连接、查询、配置或重启共享 `bigdata-major`／5432。没有运行真实供应商、真实领域 Runner、前端、全量测试、ruff／mypy 或生产路由。下一出口仍需继续 A2-3 审批及自然 owner 失权以外的运行窗口，并完成 A2-3 总验收；H07 自然短租约首因仍未证实，A2-2 个人身份／正式裁决因暂无 SSO 仍待，A3/B/C/D/E/F 与真实供应商／对象存储／跨主机和 E4 仍未闭合。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（普通消息 projected settling 多代失租谱系） | §86 原普通消息协议；§448 消费方基线；§756 本步 | `Agent_Server/tests/test_framework_projected_settlement.py::test_projected_settlement_can_recover_after_two_successor_owner_losses`；复用现有 recovery／outbox／Dispatcher／finish | 新增实例 1 passed；settlement、recovery、stage 三模块 96 passed；Dispatcher 与 partial recovery 两模块 53 passed；全部使用隔离 PG19／Redis，无 skip | 本步不覆盖审批 projected、多代独立 Worker 强杀、自然短租约首因；A2-3 总出口、A2-2／A3/B/C/D/E/F、真实供应商／对象存储及 E4 仍开放 | 测试与本节同一提交，commit ID 见交付 |
+
+本步只增加对普通消息 settlement 多代失租谱系的当前源码回归证据；没有生产实现改动，不把该子步升格为 A2-3 或全系统完成。整体 goal 继续 active，剩余有效开发与验收仍粗估 **4–8 周**，另计身份、供应商、环境和发布等待。

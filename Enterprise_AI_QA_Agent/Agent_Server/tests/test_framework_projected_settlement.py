@@ -90,6 +90,50 @@ async def test_projected_owner_loss_publishes_only_settlement_and_preserves_orig
 
 
 @pytest.mark.asyncio
+async def test_projected_settlement_can_recover_after_two_successor_owner_losses(projection, monkeypatch):
+    h = projection
+    original = await selected(h)
+    await run(h, original)
+    projected = await stage(h, original)
+    original_terminal = await expire(h, original)
+    original_attempts = attempts(h, original.id)
+    snapshot = await h.store.get_latest_snapshot(h.session_id)
+    budget = await h.calls.snapshot(h.binding)
+
+    first = await h.tasks.ensure_framework_message_recovery(original.id)
+    first_claim = await h.tasks.claim(first.id, worker_id="first-settlement-owner", expected_binding=h.binding)
+    await h.tasks.begin(first_claim, resource_id="first-settlement-fixture", fencing_token=2)
+    first_terminal = await expire(h, first_claim)
+    first_attempts = attempts(h, first.id)
+
+    second = await h.tasks.ensure_framework_message_recovery(first.id)
+    saved = await stage(h, second)
+    assert saved.phase == "projected" and saved.result_reference == projected.result_reference
+    assert [link.predecessor_task_id for link in saved.recoveries] == [original.id, first.id]
+    assert saved.recoveries[-1].predecessor_attempt_id == first_terminal.attempt_id
+    assert saved.recoveries[-1].resume_phase == "settling"
+    assert outbox(h, second.id) is not None
+
+    forbid_pipeline(h, monkeypatch)
+    await dispatch(h, second)
+    settled = await h.tasks.get(second.id)
+    assert settled.status == settled.result_status == "completed"
+    assert await h.tasks.get(original.id) == original_terminal
+    assert await h.tasks.get(first.id) == first_terminal
+    assert attempts(h, original.id) == original_attempts
+    assert attempts(h, first.id) == first_attempts
+    assert await stage(h, second) == saved
+    assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+    assert await h.calls.snapshot(h.binding) == budget
+    assert h.native_runs == len(h.runtime.calls) == 1
+    session = await h.store.get_session(h.session_id)
+    assert session.status.value == session.metadata["control"]["control_state"] == "completed"
+    events = await h.store.list_events(h.session_id)
+    assert len([item for item in events if item.type == "turn.completed"]) == 1
+    assert len([item for item in events if item.type == "agent_task.completed"]) == 1
+
+
+@pytest.mark.asyncio
 async def test_legal_original_owner_finishes_once_and_redelivery_only_acknowledges(projection, monkeypatch):
     h = projection
     original = await selected(h)
