@@ -29237,3 +29237,31 @@ git diff --check
 | P0／H07、§13.3 | §599 历史失败；§733 四项复验；§735 隔离入口；§736 本矩阵 | `tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling` 原样测试，生产／测试源码未改 | 独立 PG19／Redis／实际 spawned Worker；完整六组合 6 passed／294.80 秒，无 skip/deselect/error | 自然短租约提前失效的现场根因、资源／时钟触发条件、H07完整关闭矩阵仍待；A2-2人工裁决身份／效果语义、A2-3/A3/B/C/D/E/F及E3/E4仍未完成 | 诊断结果由本节提交留痕；§735 隔离入口代码 commit `40c993f91`；v3 草稿与私有日志排除 |
 
 本矩阵是 P0 续接证据，不代表根因已查明、H07已关闭或全系统已接入。整体 v4 目标继续 active；全项目剩余仍估 **4–8 周有效开发与验收**，外部供应商／环境与发布等待另计。
+
+## 737. v4 E 性能模式前置 Harness／§12.2、§13.1–13.4、§15（2026-11-23）
+
+续接 §736 后的本地性能 Runner 环境验收。对应 v4 性能测试模式的“审批后冻结方案、逐级加压与性能指标”及逐模式 Harness 要求；本步只验证既有 JMeter Runner 在受控 loopback smoke 下的请求、断言、证据和清理链，不代表性能模式完整验收或 E 阶段完成。
+
+依据位置 → 问题 → 本步采用方式：`tests/test_performance_jmeter_live.py::test_actual_jmeter_smoke_status_and_response_chain` 使用实际 JMeter 容器、项目 `PerfRunnerService`、自有 loopback HTTP 目标和现有独立服务入口；失败发生在 API lifespan 初始化 Memory 时。隔离 PostgreSQL 查询为 `19.0|f`（server 19.0、pg_available_extensions 不含 vector），应用源码 `src/infrastructure/postgres_vector_memory_store.py` 的现有初始化会执行 `CREATE EXTENSION IF NOT EXISTS vector`，故 JMeter 尚未启动。原因是测试 PostgreSQL 镜像缺少项目固定 pgvector 0.8.6，不是 JMeter 请求或 Runner 逻辑缺陷。官方 pgvector 0.8.6 tag 经 `git ls-remote` 固定到 `8ee86c96f0fd72390f890aa8a336fda6d3ab4c6c`；官方 pgvector Docker Hub 当前发布的 PG19 tag 为 0.8.7，未用于避免测试扩展版本偏移。
+
+在已缓存且固定 digest `sha256:8b0ff4cdf221f0c53d7fcda681d3b461be725c492cd881c5ec9c0ad25023f188` 的 `postgres:19.0-alpine3.24` 基础上构建只用于本机验收的 `qa-agent/postgres19-pgvector:0.8.6`，镜像 digest 为 `sha256:c90db5a532048c2afab854d8ee7ff33c2302993931cc579aa20f5a01f53dd8e2`，标签保留上述上游提交。首轮构建的 C 共享库成功，随后 PGXS 因基础镜像未带 `clang-21`、仍尝试生成 LLVM bitcode 而失败；检查该容器现有 `/usr/local/lib/postgresql/pgxs/src/makefiles/pgxs.mk` 确认 bitcode 规则受 `with_llvm` 控制，重建时仅传 `with_llvm=no`，不更改项目代码或运行时扩展行为。临时 PG19 smoke 实际执行 `CREATE EXTENSION vector` 并查询版本，得到 `0.8.6` 与服务器 `19.0`。之后仅替换独立测试容器镜像，保留原测试数据卷 `aiqa-v4-pg19-test-data`、loopback 端口 `127.0.0.1:55439`、512 MiB 容器限额和原 PG 配置；旧容器保留为停止的 `aiqa-v4-pg19-test-original`。新容器及 `aiqa-v4-redis-test` 均通过隔离入口预检。
+
+### 实际验证与证据范围
+
+```powershell
+$env:RUN_LIVE_JMETER_RESPONSE='1'
+$env:QA_JMETER_RESPONSE_DIR='G:\Code_Warehouse\Ai_Test_Agent\Enterprise_AI_QA_Agent\Agent_Server\.codex-logs\jmeter-response-pgvector086-retry-20261123'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- tests/test_performance_jmeter_live.py::test_actual_jmeter_smoke_status_and_response_chain -q -rs --tb=short
+# 入口确认：PostgreSQL 19.0 qa_agent_test（127.0.0.1:55439）、Redis 8.10.3（127.0.0.1:56379/15）
+# 1 passed／92.36 秒；无 skip／deselect。
+```
+
+五个变体共 18 个自有 loopback 请求：normal 3、wrong-status 3（预期失败）、negative 3（预期断言通过）、missing 3（预期失败）、chain 6。结果布尔值与各自冻结预期完全一致；chain 轨迹为 `/login` 与 `/profile` 交替三次，目标断言确认下游授权头对应前序响应签发的凭据摘要。每个实际下载制品均由测试断言 SHA256、字节数及不含 fixture 凭据；五个 JMeter 容器 create/start/rm 命令均 exit 0，测试对所建容器无残留的检查通过。测试 finally 清理本次唯一 PostgreSQL 数据库、对象文件和 Redis 测试键；测试报告与逐项证据留在私有未跟踪目录 `.codex-logs/jmeter-response-pgvector086-retry-20261123/`，原失败目录保持不变。
+
+边界如实记录：fixture 另在 `bigdata-major` MySQL `127.0.0.1:3306/QA_Agent` 使用五个随机 `up_cli_*_<suffix>` 配置表；创建前逐表确认不存在，写入的 fixture 配置行随 finally 删除的测试表一并清除。本次没有操作该容器 PostgreSQL、预存 MySQL 表或其业务数据行。测试实际验证 pinned `justb4/jmeter:5.5` digest、项目性能 Runner、测试进程 API 与本地 HTTP 链路；没有 Agent／模型、真实业务目标、RustFS 或领域 Runner。该 smoke 不是逐级负载、容量基线或 AI 流式性能评测，不证明吞吐、错误率、P50/P95/P99、TTFT、Token 吞吐或阶段耗时。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／环境 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能模式前置 Runner Harness；§12.2、§13.1–13.4、§15 | §737 | 既有 `Agent_Server/tests/test_performance_jmeter_live.py`、`tests.isolated_live_services`；隔离 PG19 镜像补齐固定 pgvector 0.8.6；无项目源码变更 | 实际 JMeter digest＋项目 Runner＋loopback HTTP＋独立 PG19/Redis；目标 1 passed／92.36 秒，五变体 18 请求、产物完整性与容器清理断言通过 | 逐级负载及基线指标、AI 流式指标、RustFS／供应商／AgentCase 与完整模式 Harness 仍待；P0 H07 自然短租约首因及关闭、A2-2 人工裁决身份（用户确认暂无 SSO）、A2-3/A3/B/C/D/E/F 其它出口仍开放 | 本节对应的进度记录提交，见本次交付 |
+
+本步修复的是隔离验收环境的扩展缺失，不改项目依赖、服务路由或测试断言。它只补齐性能 Runner 的一个本地 smoke 证据，不能代替 v4 完整阶段验收；整体目标保持 active，剩余有效开发与验收仍粗估 **4–8 周**，另计供应商、环境和发布等待。
