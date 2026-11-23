@@ -1490,3 +1490,27 @@ git diff --check
 ```
 
 `compileall`、`pip check`（`No broken requirements found.`）与 `git diff --check` 退出0。证据是固定 SDK、本机 loopback、真实 PG/Redis 模型调用账本和 pytest Runtime Harness；没有独立 Worker、真实供应商、RustFS 或领域 Runner。ruff/mypy 本轮未运行。无生产源码、schema、依赖、公开 API 或路由改动；本小步只关闭四协议审批等待期间根预算续接的覆盖空白，不表示 A2-2 终态资产/恢复已完成，也不替代 P0、自然短租约/H07、E4 或 A1/A2/A3/B/C/D/E/F 其余出口。
+
+§713 续 §710–§712／v4 §9.3、§10.1、§15：将 `test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result` 扩展为合法 `FrameworkCognitiveResult` 结构化空文本 × 固定 `TRANSPORTS` 四协议 × `after_graph_return`／`after_graph_events`／`after_event_completion` 三窗口。复用固定 SDK loopback `structured_tool_reply`、真实 Deep Agents Worker、原 checkpoint／model ledger／event-completion reader 和唯一结果投影，不新增恢复分支；逐格检查 `structured_response`、原生 tool-call 身份、冻结 structured version、根预算及恢复投影，空文本不生成 assistant Session 行，且图外读取不执行模型／工具。依据 `test_framework_structured_result.py::{guidance,structured_tool_reply}`、`RuntimeService` 的结构化选择与 `checkpoint_serializer()` 固定类型 allowlist → 补齐 §710 仅有普通文本的独立 Worker 空窗协议证据 → 仅扩测试矩阵，并给现有 Worker 测试 helper 增加默认关闭的 structured-output 参数。此为覆盖扩展；没有复现生产缺陷，因此不改生产源码。
+
+TDD／诊断：首个单格首次 **1 failed**，原因是新断言对 `HumanMessage` 访问不存在的 `.tool_calls`，尚未验证目标行为；按消息类型实际接口仅检查带 tool calls 的消息后，Chat 目标 **1 passed**，四协议三窗口结构化矩阵 **12 passed／109.06 秒**。终态空窗模块完整回归 **44 passed／473.37 秒**；结构化结果消费者 **46 passed／61.92 秒**。首次宽松 MsgPack 诊断会记录固定类型 warning；核对项目 `checkpoint_serializer()` 显式 allowlist 后，以临时 `LANGGRAPH_STRICT_MSGPACK=true` 跑完整结构化四协议三窗口矩阵 **12 passed／113.09 秒**，验证并非依赖 permissive 未注册类型；没有改变环境持久配置。
+
+实际命令（Agent_Server 工作目录；哈希保护 helper 自动还原临时 PG 测试桥）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f715-structured-terminal-matrix tests/test_framework_terminal_gap.py::test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result -k "True"
+# 12 passed，12 deselected／109.06秒；JUnit 无 failure/error/skip，restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f716-structured-terminal-gap-module tests/test_framework_terminal_gap.py
+# 44 passed／473.37秒；test_exit=0，restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f717-structured-result-consumers tests/test_framework_structured_result.py
+# 46 passed／61.92秒；test_exit=0，restore_exit=0。
+# 仅当前 PowerShell 测试进程临时设置严格反序列化：
+$env:LANGGRAPH_STRICT_MSGPACK = 'true'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f719-structured-terminal-strict-msgpack-matrix tests/test_framework_terminal_gap.py::test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result -k "True"
+# 12 passed，12 deselected／113.09秒；test_exit=0，restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_application_projection.py Agent_Server/tests/test_framework_terminal_gap.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+`compileall`／`git diff --check` 退出0，`pip check` 输出 `No broken requirements found.`。四协议矩阵及消费者使用锁定官方 SDK、本机 loopback、真实 PostgreSQL／Redis、独立 spawned Worker；事件与模型账本来自本地受控 provider，工具结果不是领域 Runner，模型对象存储不是 RustFS，未请求真实供应商。helper 还由其他测试模块调用；新增参数默认 `False`，本轮普通文本四协议矩阵与全终态模块验证其原行为。PostgreSQL 每次 `restore_exit=0`，conf/HBA SHA 与原值一致，`listen_addresses=localhost`、`pg_isready` 通过。ruff/mypy 未运行。

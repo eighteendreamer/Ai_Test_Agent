@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§706）：P0 原生 `messages` 严格比较沿 §54 根因修复继续保持；§702 writer、§703 admission-only reader、§704 PG commit 前事务回滚、§705 ACK 前只读恢复及 §706 无 parking receipt 时拒绝 sibling 决定均覆盖四协议。§706 目标矩阵 4 项、recovery＋独立 settlement consumers 25 项通过；测试／质量门提交 `a793c0758`。自然短租约/H07 与完整 v4 范围仍开放；最终状态以末节为准。**
+**当前续接入口（2026-11-23，§713）：P0 `messages` 根因仍以 §54 为准，§712 在当前源码复核严格比较通过；A1／A2-1 复用 §52 及后续 ACK-only／唯一 finalizer 实现。A2-2 已按 §707–§713 逐步扩展结果资产空窗、回调屏障、正常投影、结构化响应与预算证据；本轮 §713 的结构化空文本四协议三窗口 12 项、终态间隙完整模块 44 项及结构化消费者 46 项通过。所有结论限于各节证据范围；自然短租约/H07、E3/E4 与完整 v4 阶段仍开放，整体 goal active。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -28587,3 +28587,44 @@ TDD／诊断过程保留原件：首次带 PG helper 的目标运行 4 failed、
 | P0 §8.3 原生 messages 严格比较；A2-2 §6.3／§7.3 根预算与审批续接／§15 | §54 根因，§707 历史复验，§712 当前复核与矩阵 | P0 源码未改；test_framework_approval_recovery.py 历史强杀格；test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget | P0 比较 9 passed；审批历史单格 1 passed、六格矩阵 6 passed；四协议预算目标 8 passed、四模块消费者 201 passed；PG 原配置恢复 | P0 其余 native drift／官方 conformance、完整 H07 与供应商验收仍待；本步不是审批恢复全矩阵或 A2-2 整体完成 | 测试／质量门 ea6afcb17（本节由单独 docs commit 记录） |
 
 该子步只补审批等待期间根调用预算跨四种固定 SDK 的可复现覆盖；未改变生产审批与预算规则，不表示 A2-2、P0 或全系统完成。自然短租约/H07、RustFS、真实供应商／领域 Runner、E4，以及 A1/A2-1/A2-2 其余材料与故障窗口、A2-3/A3/B/C/D/E/F 剩余出口继续开放。全系统工作量粗估仍为 4–8 周有效开发与验收，另计环境、真实供应商和发布等待。
+
+## 713. v4 A2-2／§9.3／§10.1／§15：结构化空文本结果的四协议终态资产空窗（2026-11-23）
+
+续接 §712 `f8388a90a`；参考 §88 已有的结构化空文本契约、§707–§710 固定 SDK 与独立 Worker 终态矩阵、§711 原始结构化响应结算。v4 §9.3 明确合法、经选定契约验证的结构化业务结果可在无 assistant 文本时完成，但不能把无依据的空响应当作完成。§710 覆盖的是普通文本；本步补齐同一 A2-2 图终态到应用结果资产空窗对结构化空文本的协议／时点覆盖。
+
+依据与采用：本项目固定 `test_framework_structured_result.py::{guidance,structured_tool_reply}` 和 `TRANSPORTS` → 现有结构化结果 SDK wire 测试尚未把真实 Worker、原 native checkpoint、事件封口与资产前强杀组合起来 → 复用 `test_framework_terminal_gap.py::test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result`、本机 loopback 官方 SDK、独立 Worker、真实 PG／Redis、原只读 native reader 与唯一投影，增加结构化开关并参数化四协议 × `after_graph_return`／`after_graph_events`／`after_event_completion`。不新建图恢复分支；严格保留原 messages、checkpoint/state SHA、模型请求／usage／根预算、identity 与缺材料时不授权的断言。
+
+### TDD 与诊断记录
+
+- 新增矩阵第一次单格执行 **1 failed／23 deselected**，失败只是测试断言对 `HumanMessage` 无条件读取 `.tool_calls`，栈为 `AttributeError`；原生 Worker 已返回，但该结果尚不构成目标契约红测。按 LangChain `BaseMessage` 的实际消息形状，断言改为只检查具有 `tool_calls` 字段的消息；Chat 单格随后 **1 passed**。
+- 四协议 × 三时点 structured 目标矩阵 **12 passed／109.06 秒**。其间断言 `structured_response` 类型／完整字段、原生结构化工具调用、冻结 `structured_output_version=1`、重建结果仍为空文本但有完整结构化值；不创建 assistant Session 消息；read-only 恢复不调用模型、工具或图。
+- `test_framework_terminal_gap.py` 完整模块 **44 passed／473.37 秒**；`test_framework_structured_result.py` 完整模块 **46 passed／61.92 秒**。没有复现生产缺陷，所以生产代码与恢复权限均未修改；此为独立 Worker 验收覆盖扩展。
+- 首轮默认宽松 MsgPack 环境在 stderr 观察到 LangGraph 的 `FrameworkCognitiveResult` 未注册类型 warning。复核固定 SDK `jsonplus.py` 的 permissive／strict allowlist 行为及项目 `checkpoint_provider.py::checkpoint_serializer()` 对该类型的显式 allowlist 后，以临时 `LANGGRAPH_STRICT_MSGPACK=true` 重跑完整结构化四协议 × 三窗口矩阵 **12 passed／113.09 秒**，`restore_exit=0`；验证并非依赖 permissive 未注册类型。该环境变量仅限该测试进程。
+
+### 实际验证与证据范围
+
+工作目录 `Agent_Server`，Python `E:\MiniConda3\envs\Agent\python.exe`。所有需 PostgreSQL 的命令通过既有、哈希保护的 loopback bridge helper 执行，结束 `restore_exit=0`；postgresql.conf／pg_hba.conf SHA256 为原值 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`、`pg_isready` 复验通过。
+
+```powershell
+# Agent_Server 工作目录；structured=True 的四协议 × 三时点目标格
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f715-structured-terminal-matrix tests/test_framework_terminal_gap.py::test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result -k "True"
+# 12 passed，12 deselected／109.06 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f716-structured-terminal-gap-module tests/test_framework_terminal_gap.py
+# 44 passed／473.37 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f717-structured-result-consumers tests/test_framework_structured_result.py
+# 46 passed／61.92 秒。
+$env:LANGGRAPH_STRICT_MSGPACK = 'true'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f719-structured-terminal-strict-msgpack-matrix tests/test_framework_terminal_gap.py::test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result -k "True"
+# 12 passed，12 deselected／113.09 秒；环境变量仅作用于本命令进程。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_application_projection.py Agent_Server/tests/test_framework_terminal_gap.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 §9.3／§10.1／§15 结构化结果终态材料与资产前强杀；P0 native messages 严格保留 | §88 结构化结果、§707–§712 相关终态证据、§713 本步 | `test_framework_application_projection.py` worker helper（新增默认关闭参数）；`test_framework_terminal_gap.py::test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result`；`test_framework_structured_result.py`；质量门 §713 | structured 四协议×三窗口在默认／strict MsgPack 下分别 12 passed；完整 terminal-gap 44 passed；structured consumers 46 passed；compileall、pip check、diff check 通过 | 覆盖仅本机固定 SDK／loopback 与 PG／Redis／spawn Worker；全部 approval／普通材料窗口、自然短租约/H07、真实供应商、RustFS、领域 Runner、E4 和 A1/A2/A3/B/C/D/E/F 其它出口仍待 | 测试／质量门／本节同一独立提交（交付报告记录实际 ID） |
+
+静态检查：`compileall -q Agent_Server/tests/test_framework_application_projection.py Agent_Server/tests/test_framework_terminal_gap.py` 退出 0；`pip check` 为 `No broken requirements found.`；`git diff --check` 退出 0。测试使用锁定的四协议官方 SDK、本机 loopback provider、真实 PostgreSQL／Redis 与独立 Worker；对象后端是测试替身，不代表 RustFS，工具是受控样本，不代表领域 Runner；没有发起真实供应商／付费请求。ruff/mypy 未运行。
+
+本步仅关闭合法结构化空文本在该 A2-2 结果资产空窗中的四协议／三时点覆盖空白，不表示 A2-2、P0 或全系统完成。继续按 v4 §15 推进剩余 A2-2 材料、A2-3、A3、B/C/D/E/F 与 E3/E4；自然短租约/H07 仍未解决。全系统工作量粗估维持 **4–8 周有效开发与验收**，另计环境、真实供应商与发布等待。

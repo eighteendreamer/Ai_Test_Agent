@@ -32,7 +32,7 @@ from tests.test_framework_model_calls import intent, usage
 
 
 def worker_waiting_after_application_commit(settings_data, config_data, prefix, gate, window="after_commit", evidence_root=None,
-    audit_event=None):
+    audit_event=None, structured_output_enabled=False):
     """Real SDK/Deep Agents Worker paused at an explicit application boundary."""
     from redis.asyncio import Redis
     from src.core.config import Settings
@@ -80,7 +80,8 @@ def worker_waiting_after_application_commit(settings_data, config_data, prefix, 
             tool_registry=ToolRegistry(), runtime_control=RuntimeControlRegistry(), deep_agent_enabled=True,
             deep_agent_bound_runtime_adapter=adapter,
             deep_agent_read_only_filesystem_enabled=window in {"after_graph_events", "after_subagent_event_completion", "after_subagent_graph_return"},
-            deep_agent_cognitive_subagents_enabled=window in {"after_graph_events", "after_subagent_event_completion", "after_subagent_graph_return"})
+            deep_agent_cognitive_subagents_enabled=window in {"after_graph_events", "after_subagent_event_completion", "after_subagent_graph_return"},
+            deep_agent_structured_output_enabled=structured_output_enabled)
         _, tasks, sessions, _ = build_services(settings, runtime, resources)
         if audit_event is not None:
             from src.runtime.session_event_sink import SessionEventSink

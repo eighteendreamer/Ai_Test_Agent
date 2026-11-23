@@ -95,8 +95,9 @@ async def read_original_checkpoint_prefix(h, provider, before, active, proof):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("window", ["after_graph_return", "after_graph_events", "after_event_completion"])
+@pytest.mark.parametrize("structured_output", [False, True])
 async def test_native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result(
-    admission, tmp_path, window, transport,
+    admission, tmp_path, window, transport, structured_output,
 ):
     h = admission
     h.settings.orchestration.resource_default_lease_seconds = 30
@@ -104,7 +105,10 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
     provider = DeepAgentCheckpointProvider(h.settings)
     process = None
     try:
-        with _provider(transport) as (url, requests):
+        from tests.test_framework_structured_result import guidance, structured_tool_reply
+
+        first_reply = structured_tool_reply(transport, guidance()) if structured_output else None
+        with _provider(transport, first_reply=first_reply) as (url, requests):
             config = _config(transport, url)
             h.binding = h.binding.model_copy(update={"model_config_fingerprint": model_config_fingerprint(config)})
             h.command = make_command(h, h.binding)
@@ -120,7 +124,7 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
             gate = h.prefix + ":native-graph-returned"
             process = multiprocessing.get_context("spawn").Process(target=worker_waiting_after_application_commit,
                 args=(h.settings.model_dump(mode="json"), config.model_dump(mode="json"), h.prefix, gate,
-                    window, str(tmp_path)))
+                    window, str(tmp_path), None, structured_output))
             process.start()
             reached = await waiting.blpop(gate, timeout=40)
             assert reached is not None, f"worker exit code: {process.exitcode}"
@@ -189,7 +193,12 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
                         cleanup()
                 assert not snapshot.next and not snapshot.tasks and not snapshot.interrupts
                 assert _native_hash(saver.serde, snapshot.values) == proof.state_sha256
-                assert snapshot.values["messages"][-1].text == "fixture answer"
+                if structured_output:
+                    assert snapshot.values["structured_response"].model_dump(mode="json") == guidance()
+                    assert any(call["name"] == "FrameworkCognitiveResult"
+                        for message in snapshot.values["messages"] for call in getattr(message, "tool_calls", []))
+                else:
+                    assert snapshot.values["messages"][-1].text == "fixture answer"
             assert before.phase == "runtime_submitted" and "graph_input_asset" in before.source_manifest
             prepared = before.source_manifest["graph_input_asset"]
             assert prepared["schema_version"] == 2
@@ -199,6 +208,7 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
             assert identity["assistant_message_id"] and identity["snapshot_id"]
             assert identity["snapshot_created_at"] and identity["snapshot_version"] == 1
             initial = prepared["runtime_preparation"]["initial_state"]
+            assert prepared["feature_flags"].get("structured_output_version") == (1 if structured_output else None)
             assert initial["session_id"] == h.session_id and initial["turn_id"] == h.binding.turn_id
             assert initial["selected_model_key"] == config.key
             assert initial["context_bundle"]["runtime_binding"] == h.binding.model_dump(mode="json")
@@ -233,7 +243,9 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
                     frozen_budget = assembled.checkpoint_event_prefix.root_model_budget_material
                     assert frozen_budget is not None
                     assert read_model_budget_material(h.binding, frozen_budget) == budget
-                    assert assembled.runtime_result.output_text == "fixture answer"
+                    assert assembled.runtime_result.output_text == ("" if structured_output else "fixture answer")
+                    if structured_output:
+                        assert assembled.runtime_result.state["model_response_summary"]["structured_result"] == guidance()
                     assert assembled.runtime_result.snapshot.id == identity["snapshot_id"]
                     assert assembled.runtime_result.state["framework_messages"]
                     reconstructed_budget = assembled.runtime_result.state["model_response_summary"]["root_model_budget"]
@@ -261,8 +273,12 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
                 original_budget = read.event_log[-1]["payload"]["root_model_budget"]
                 assert read_model_budget_material(h.binding, original_budget) == await h.calls.snapshot(h.binding)
                 projected = project_deep_agent_result(snapshot.values, stage=facts.adapter_stage, subagent_events=facts.subagent_events,
-                    native_terminal=proof.model_dump(mode="json"), root_model_budget=original_budget)
-                assert projected.output_text == "fixture answer"
+                    native_terminal=proof.model_dump(mode="json"), root_model_budget=original_budget,
+                    structured_output_version=1 if structured_output else None)
+                expected_text = "" if structured_output else "fixture answer"
+                if structured_output:
+                    assert projected.metadata["structured_result"] == guidance()
+                assert projected.output_text == expected_text
                 assert projected.framework_messages == serialize_messages(snapshot.values["messages"])
                 assert projected.metadata["native_terminal"] == proof.model_dump(mode="json")
                 assert projected.todos == [] and projected.subagent_events == []
@@ -281,7 +297,7 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
                     created_at=preparation.identity.snapshot_created_at)
                 projected_turn = project_completed_turn(state=projected_state, snapshot=projected_snapshot,
                     events=[ExecutionEvent(session_id=h.session_id, **entry) for entry in read.event_log], tool_messages=[])
-                assert projected_turn.output_text == "fixture answer"
+                assert projected_turn.output_text == expected_text
                 assert projected_turn.snapshot.id == identity["snapshot_id"]
                 assert [event.id for event in projected_turn.events] == [entry["id"] for entry in read.event_log]
                 assert projected_turn.state["framework_messages"] == projected.framework_messages
