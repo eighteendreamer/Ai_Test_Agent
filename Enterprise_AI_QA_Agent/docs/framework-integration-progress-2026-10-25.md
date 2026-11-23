@@ -30326,3 +30326,39 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_ta
 | C／§11、§13.3 H07（已中断 Turn 的重复控制请求不重复发事件、模型调用或副作用） | §761 真实用户中断；§767 unknown 原子分类；§768 旧 owner 迟到写；§769 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；无产品源码变更 | 隔离 PG／Redis、正式 Session interrupt API、独立 Worker 与 loopback 模型：1 passed；再次 POST 后仍只有 1 个停止事件，账本保持原 unknown；compileall／diff check 通过 | 仅验证当前 Session 中断重放幂等；未覆盖第二次资源失租、消息重复投递并发、后续新 Turn 与全部旧 owner 写矩阵，也未定位自然短租约首因。C／H07 与 P0、A1–F 全系统出口仍开放 | 本节与测试同一提交（本记录所在 commit） |
 
 本步是 H07／中断语义的定向回归，不代表 H07、C 或总体完成。整体 goal 保持 active，剩余仍粗估 **4–8 周有效开发与验收**，外部身份、供应商费用硬上限、跨主机环境及发布等待另计。
+
+## 770. v4 C／§10.2、§13.3 H07：中断后真实 Redis v2 重复投递不触发恢复或覆盖终态（2026-11-24）
+
+### 依据与范围
+
+承接 §767 的正式中断 unknown 结算、§768 的旧 owner 迟到写 fencing、§769 的重复中断幂等。v4 H07 要求重复投递及并发后续输入不能让旧执行覆盖新状态。现有 Dispatcher 对 v2 task 先校验持久 binding 再 claim；终态 `message` 进入既有 `ensure_framework_message_recovery`，该准入明确拒绝 `interrupt_requested` 的来源。本步验证这个既有终态规则通过真实 Redis v2 delivery 生效，不新增 recovery 分支或调度层。
+
+参考位置 → 问题 → 本项目采用方式：`Agent_Server/tests/test_framework_message_recovery.py::test_recovery_rejects_unproved_or_changed_origin[interrupted]` 固定中断来源不得恢复；`Agent_Server/tests/test_agent_task_dispatch.py` 的独立 Worker 与 Outbox 模式验证真实投递 → 前者没有经过 v2 Worker 终态分支，后者原有重复投递样本也未覆盖用户中断 → 从 PostgreSQL 读取原 `agent_turn:{task_id}` Outbox envelope，将原样 payload 写入隔离 Redis v2 stream，由 `RedisTaskWorker` 真实消费并 ACK，再逐项比较原 task、message stage、Session events、task list 和模型调用账本。
+
+### TDD 与实际验证
+
+只补 H07 回归测试，无产品实现改动：当前终态 Dispatcher 与显式中断恢复门禁已有对应行为，本步将二者连接到一次真实 Redis 重投。初次运行 **1 failed／21 deselected**，失败在测试数据准备，不是产品逻辑：共享 `delivery()` helper 需要 `receipt.task.id`，而此用例中的 `original` 已是 `AgentTaskRecord`，报 `AttributeError`，尚未 enqueue 或调用 Dispatcher。改为按 task ID 读取既有 PostgreSQL Outbox 原始 payload 后，同一真实投递样本通过。
+
+```powershell
+# Agent_Server；官方图子进程中断后经隔离 Redis v2 stream 真实重投。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" -q -x -rs --tb=short
+# 初次测试构造错误：1 failed，AttributeError；修正 Outbox payload 读取后：1 passed, 21 deselected／16.05 秒。
+
+# recovery 层显式中断准入负例。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_message_recovery.py -k "recovery_rejects_unproved_or_changed_origin and interrupted" -q -x -rs --tb=short
+# 1 passed, 26 deselected／6.42 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+# exit 0。
+
+git diff --check
+# exit 0；仅报告 Git 工作树 LF 将在后续 Git 操作时替换为 CRLF 的既有行尾提示。
+```
+
+隔离测试入口两次均核验 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`。回归只使用 loopback 合成模型供应端；未连接共享 PostgreSQL／5432、真实供应商、生产路由或业务数据。未运行整个 `test_agent_task_dispatch.py`／`test_framework_message_recovery.py` 模块，结果不代表这两个模块全绿；Ruff 未运行。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§10.2、§13.3 H07（已中断 v2 task 的真实重复投递 ACK，不重执、不建恢复后继、不改原终态与模型账本） | §761 中断现场；§767 unknown 原子分类；§768 迟到写 fencing；§769 重复中断；§770 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；`Agent_Server/tests/test_framework_message_recovery.py::test_recovery_rejects_unproved_or_changed_origin[interrupted]`；无产品源码改动 | 正式 outbox payload → 独立 Redis v2 stream → `RedisTaskWorker`：1 passed；显式中断 recovery 准入：1 passed；两项 live 服务目标预检通过；compileall／diff check 通过 | 只验一个用户中断 task 的重复 delivery；第二次资源失租、同一时段并发后续输入、完整旧 owner 写矩阵及自然短租约根因仍未闭合。P0／H07 和 C、A1–F 全系统目标继续开放 | 本节与测试同一提交（本记录所在 commit） |
+
+本步只补真实重复投递回归，不表示 H07、C 或总体方案完成。整体 goal 继续 active；其余有效开发与验收粗估仍为 **4–8 周**，个人身份、供应商调用硬费用上限、跨主机环境与发布等待另计。

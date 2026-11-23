@@ -1259,6 +1259,48 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     assert repeated_ledger.calls[0] == model_ledger.calls[0]
                     assert repeated_ledger.unknown_calls == 1
 
+                    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+
+                    h.dispatcher.set_framework_capabilities(
+                        FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True)
+                    )
+                    interrupted_task = await h.tasks.get(original.id)
+                    interrupted_stage = await h.tasks.get_framework_message_stage(
+                        original.id, session_id=h.session_id,
+                    )
+                    interrupted_tasks = await h.tasks.list_session(h.session_id)
+                    interrupted_events = await h.store.list_events(h.session_id)
+                    interrupted_ledger = await h.calls.snapshot(h.binding)
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        cur.execute(
+                            f"SELECT payload FROM {h.settings.database.postgres_task_outbox_table} "
+                            f"WHERE event_key=%s",
+                            (f"agent_turn:{original.id}",),
+                        )
+                        duplicate_envelope = cur.fetchone()["payload"]
+                    duplicate_message_id = await queue.enqueue(duplicate_envelope)
+                    redelivery_worker = RedisTaskWorker(
+                        queue,
+                        consumer="interrupted-redelivery",
+                        handler=lambda item: h.dispatcher.handle_v2(
+                            item, worker_id="interrupted-redelivery",
+                        ),
+                        block_ms=0,
+                    )
+                    assert await redelivery_worker.run_once() == 1
+                    assert all(
+                        pending["message_id"] != duplicate_message_id
+                        for pending in await queue.pending()
+                    ), "The duplicate v2 Redis delivery must be ACKed after terminal-state reconciliation"
+                    assert await h.tasks.get(original.id) == interrupted_task
+                    assert await h.tasks.get_framework_message_stage(
+                        original.id, session_id=h.session_id,
+                    ) == interrupted_stage
+                    assert await h.tasks.list_session(h.session_id) == interrupted_tasks
+                    assert await h.store.list_events(h.session_id) == interrupted_events
+                    assert await h.calls.snapshot(h.binding) == interrupted_ledger
+                    assert h.runtime.calls == [], "Redelivery must not execute the graph in the parent process"
+
         if control_action == "disconnect":
             resumed_types = [item["type"] for item in resumed_events]
             assert "assistant.stream.delta" in resumed_types
