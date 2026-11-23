@@ -1249,6 +1249,15 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     after_late_response = await h.calls.snapshot(h.binding)
                     assert after_late_response.calls[0] == model_ledger.calls[0]
                     assert after_late_response.unknown_calls == 1
+                    repeated_interrupt = await client.post(
+                        f"http://127.0.0.1:{port}/sessions/{h.session_id}/interrupt",
+                        json={"source": "test", "reason": "duplicate stop official graph stream"},
+                    )
+                    assert repeated_interrupt.status_code == 200, repeated_interrupt.text
+                    assert repeated_interrupt.json()["control_state"] == "interrupted"
+                    repeated_ledger = await h.calls.snapshot(h.binding)
+                    assert repeated_ledger.calls[0] == model_ledger.calls[0]
+                    assert repeated_ledger.unknown_calls == 1
 
         if control_action == "disconnect":
             resumed_types = [item["type"] for item in resumed_events]
@@ -1258,6 +1267,8 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
         persisted = await h.store.list_events(h.session_id)
         deltas = [item.payload["delta"] for item in persisted if item.type == "assistant.stream.delta"]
         assert sum(item.id == marker["id"] for item in persisted) == 1
+        if control_action == "interrupt":
+            assert sum(item.type == "runtime.interrupt_requested" for item in persisted) == 1
         session = await h.store.get_session(h.session_id)
         if control_action == "disconnect":
             assert deltas == ["fixture ", "answer"]

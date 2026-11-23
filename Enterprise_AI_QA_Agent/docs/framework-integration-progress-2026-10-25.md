@@ -30299,3 +30299,30 @@ git diff --check
 | C／§6.2、§10.2、§13.3 H07（中断后旧 owner 迟到写不能覆盖 unknown） | §761 真实中断；§767 原子 unknown；§768 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；无产品源码变更 | 正确 identity Harness 下真实独立 Worker／PG 1 passed；compileall／diff check 通过；初始 Harness 误用 1 failed 保留为测试构造错误 | 仅覆盖用户中断后的旧模型响应写；不关闭 H07 的第二次失租、重复投递／后续输入并发矩阵，也未定位自然短租约现场首因。C、P0/H07 与全系统目标继续开放 | 本节与测试同一提交（本记录所在 commit） |
 
 本步只新增迟到旧 owner 的回归证明，不表示 H07、C 或整体方案完成；goal 继续 active，粗估剩余 **4–8 周有效开发与验收**，外部身份、供应商费用上限、跨主机环境与发布等待另计。
+
+## 769. v4 C／§11、§13.3 H07：中断已提交后重复控制请求保持幂等（2026-11-24）
+
+### 依据与范围
+
+v4 §11 将用户中断与客户端断线区分；§13.3 H07 还要求重复投递和后续输入不能让旧执行覆盖新状态。§767／§768 已分别验证正式中断事务把当前 Worker 的 `invoking` 调用原子分类为 unknown，以及其旧 owner 迟到 completion 被拒绝。本步扩展同一真实生产 API／独立 Worker 样本：原 Worker 退出后，再次 POST 同 Session 中断；要求 API 仍返回 `interrupted`，账本保持原 unknown 字段，持久 `runtime.interrupt_requested` 事件只有原始一条。不改产品状态机、API 或生产路由。
+
+### TDD 与实际验证
+
+本步仅增补回归契约，没有产品实现改动，也未伪称存在待修产品失败。测试从正式 HTTP endpoint 重复提交第二次中断，读回 PG 事件与模型账本；由现有 `FrameworkTaskControl.interrupt_in_transaction` 的同 binding 已中断判断保证幂等。最终断言同时保护 API 状态、单个停止事件及 `unknown` 账本不可变。
+
+```powershell
+# Agent_Server；真实 HTTP + 独立 Worker + 隔离 PostgreSQL／Redis。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" -q -x -rs --tb=short
+# 1 passed, 21 deselected／16.37 秒；隔离 PG19／pgvector 0.8.6、Redis DB15 预检通过。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+# exit 0；git diff --check exit 0。
+```
+
+该 Harness 的 model endpoint 为本机 loopback 合成服务；没有访问共享 PG／5432、真实供应商、生产路由或业务数据。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11、§13.3 H07（已中断 Turn 的重复控制请求不重复发事件、模型调用或副作用） | §761 真实用户中断；§767 unknown 原子分类；§768 旧 owner 迟到写；§769 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；无产品源码变更 | 隔离 PG／Redis、正式 Session interrupt API、独立 Worker 与 loopback 模型：1 passed；再次 POST 后仍只有 1 个停止事件，账本保持原 unknown；compileall／diff check 通过 | 仅验证当前 Session 中断重放幂等；未覆盖第二次资源失租、消息重复投递并发、后续新 Turn 与全部旧 owner 写矩阵，也未定位自然短租约首因。C／H07 与 P0、A1–F 全系统出口仍开放 | 本节与测试同一提交（本记录所在 commit） |
+
+本步是 H07／中断语义的定向回归，不代表 H07、C 或总体完成。整体 goal 保持 active，剩余仍粗估 **4–8 周有效开发与验收**，外部身份、供应商费用硬上限、跨主机环境及发布等待另计。
