@@ -1222,6 +1222,33 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     assert model_ledger.calls[0].usage is None
                     assert model_ledger.reserved_calls == 1
                     assert model_ledger.unknown_calls == 1
+                    from src.runtime.postgres_runtime_owner import runtime_owner_table
+                    from src.runtime.store import ContinuationLeaseLostError
+                    from src.schemas.runtime_binding import RuntimeExecutionOwner
+
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        cur.execute(
+                            f"SELECT owner_epoch,owner_token,task_id,attempt_id,worker_id "
+                            f"FROM {runtime_owner_table(h.settings)} WHERE binding_id=%s",
+                            (h.binding.binding_id,),
+                        )
+                        saved_owner = cur.fetchone()
+                    old_owner = RuntimeExecutionOwner(
+                        binding=h.binding,
+                        owner_epoch=saved_owner["owner_epoch"],
+                        owner_token=saved_owner["owner_token"],
+                        task_id=saved_owner["task_id"],
+                        attempt_id=saved_owner["attempt_id"],
+                        worker_id=saved_owner["worker_id"],
+                    )
+
+                    with pytest.raises(ContinuationLeaseLostError):
+                        await h.calls.complete(
+                            old_owner, model_ledger.calls[0].intent.attempt_id, usage=None,
+                        )
+                    after_late_response = await h.calls.snapshot(h.binding)
+                    assert after_late_response.calls[0] == model_ledger.calls[0]
+                    assert after_late_response.unknown_calls == 1
 
         if control_action == "disconnect":
             resumed_types = [item["type"] for item in resumed_events]

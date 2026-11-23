@@ -30266,3 +30266,36 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q Agent_Server/src/co
 | C／§6.2、§11（停止意图与当前 Worker 未决模型调用同事务分类；`invoking/unknown` 不重发，保留预算与可审计 owner） | §761 红测与中断基线；§767 本步 | `Agent_Server/src/runtime/framework_task_control.py`、`Agent_Server/src/runtime/postgres_framework_model_calls.py`、`Agent_Server/src/core/log_format.py`；`test_agent_task_dispatch.py`、`test_framework_checkpoint_fencing.py`、`test_agent_task_monitor.py` | 原真实中断样本目标 1 passed；四消费方 164 passed；monitor 29 passed；2 个既有内存 fixture skip 保留；compileall／diff check 通过 | 只证明中断事务保守结算 ledger；不证明供应商请求物理停止、供应商退款／usage 对账、timeout／跨主机取消恢复矩阵或 C 总验收。P0/H07 自然短租约共同首因仍未定位；A2-2 因暂无站点 SSO 尚无个人人工裁决身份；A2-3、A3、B、D、E、F 全系统验收继续开放 | 本节与代码同一提交（本记录所在 commit） |
 
 本步是 C 的独立可验证子步，不代表 C、P0 或全系统完成；整体 v4 goal 继续 active。剩余有效开发与验收粗估仍为 **4–8 周**，身份、供应商费用硬上限、跨主机环境及发布等待另计。
+## 768. v4 C／§6.2、§10.2、§13.3 H07：用户中断后拒绝旧 Worker 迟到模型响应（2026-11-24）
+
+### 依据与范围
+
+承接 §761／§767 已通过的官方图 Worker 用户中断与 `invoking → unknown` 原子分类。v4 §6.2 规定 unknown 不得被重发，§10.2／H07 要求旧 owner 延迟写入受 fence；已有 `test_real_approval_successor_can_classify_unknown_without_resetting_budget` 覆盖审批接管者分类后拒绝旧 owner completion，但未在用户中断事务刚把调用结算为 unknown 的场景验证迟到 completion。为同一账本终态增加真实独立 Worker／隔离 PostgreSQL 回归断言，不改产品 API 或 owner 规则。
+
+### 红测与 Harness 修正
+
+新增断言首先误用 `h.owner`，实际 `test_agent_task_dispatch` 的 `SimpleNamespace` Harness 不提供该属性；首次运行 **1 failed／21 deselected**，失败发生在新的迟到结算断言调用前，异常为 `AttributeError`，不是产品路径失败。该轮捕获日志同时显示已中断的 Worker 后续事件写入被 owner fencing 拒绝（`framework_runtime_owner_rejected`、`session_event_persistence_failed`）；这是被撤销 owner 的写入受拒证据，不能把 Harness 异常当成产品红测。
+
+读回当前 binding 的持久 runtime-owner 身份后，测试以真实 `RuntimeExecutionOwner` 重建旧 Worker capability；中断事务确认 owner 已撤销、模型账本是 unknown 后，旧 owner 的 `complete(..., usage=None)` 必须抛出 `ContinuationLeaseLostError`，再读取账本并逐字段确认仍等于 unknown 快照且预留不变。没有通过绕开 owner check、手改账本或把未知写成功。
+
+### 实际验证
+
+```powershell
+# Agent_Server；真实隔离服务与独立 Worker 的 H07 迟到写负例。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" -q -x -rs --tb=short
+# 修正 Harness 身份来源后：1 passed, 21 deselected／15.89 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+# exit 0。
+
+git diff --check
+# exit 0。
+```
+
+运行前 `compileall` 曾从 Git 根目录使用了 Agent_Server 内部相对路径并报 `Can't list`，未编译任何文件；随即在正确的 `Agent_Server` 工作目录用上列命令实际通过。隔离入口预检的 PostgreSQL 19／pgvector 0.8.6 和 Redis DB15 与 §767 相同；未连接共享 PG／5432、未访问真实供应商。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.2、§10.2、§13.3 H07（中断后旧 owner 迟到写不能覆盖 unknown） | §761 真实中断；§767 原子 unknown；§768 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；无产品源码变更 | 正确 identity Harness 下真实独立 Worker／PG 1 passed；compileall／diff check 通过；初始 Harness 误用 1 failed 保留为测试构造错误 | 仅覆盖用户中断后的旧模型响应写；不关闭 H07 的第二次失租、重复投递／后续输入并发矩阵，也未定位自然短租约现场首因。C、P0/H07 与全系统目标继续开放 | 本节与测试同一提交（本记录所在 commit） |
+
+本步只新增迟到旧 owner 的回归证明，不表示 H07、C 或整体方案完成；goal 继续 active，粗估剩余 **4–8 周有效开发与验收**，外部身份、供应商费用上限、跨主机环境与发布等待另计。
