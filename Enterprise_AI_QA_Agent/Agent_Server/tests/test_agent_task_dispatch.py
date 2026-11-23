@@ -1262,6 +1262,8 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     assert model_ledger.calls[0].usage is None
                     assert model_ledger.reserved_calls == 1
                     assert model_ledger.unknown_calls == 1
+                    from langgraph.checkpoint.base import empty_checkpoint
+                    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
                     from src.runtime.postgres_runtime_owner import runtime_owner_table
                     from src.runtime.store import ContinuationLeaseLostError
                     from src.schemas.runtime_binding import RuntimeExecutionOwner
@@ -1281,6 +1283,25 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                         attempt_id=saved_owner["attempt_id"],
                         worker_id=saved_owner["worker_id"],
                     )
+
+                    stale_checkpoint_config = {"configurable": {
+                        "thread_id": h.binding.thread_id,
+                        "checkpoint_ns": h.binding.checkpoint_namespace,
+                    }}
+                    checkpoint_provider = DeepAgentCheckpointProvider(h.settings)
+                    try:
+                        async with checkpoint_provider.open(owner=old_owner) as stale_saver:
+                            with pytest.raises(ContinuationLeaseLostError):
+                                await stale_saver.aput(
+                                    stale_checkpoint_config, empty_checkpoint(), {}, {},
+                                )
+                            with pytest.raises(ContinuationLeaseLostError):
+                                await stale_saver.aput_writes(
+                                    stale_checkpoint_config, [("result", "late old owner write")], "late-turn",
+                                )
+                    finally:
+                        await checkpoint_provider.close()
+                    assert await h.tasks.get(later_task.id) == later_task_state
 
                     with pytest.raises(ContinuationLeaseLostError):
                         await h.calls.complete(
@@ -1324,7 +1345,9 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                             checkpoint_rows[table] = sorted(
                                 cur.fetchall(), key=lambda row: repr(dict(row)),
                             )
-                    assert checkpoint_rows["checkpoints"], "The official graph must persist its checkpoint before interruption"
+                    assert checkpoint_rows["checkpoints"], (
+                        "The official graph must persist its checkpoint before interruption"
+                    )
                     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
                         cur.execute(
                             f"SELECT payload FROM {h.settings.database.postgres_task_outbox_table} "
@@ -1368,6 +1391,7 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                                 cur.fetchall(), key=lambda row: repr(dict(row)),
                             )
                     assert current_checkpoint_rows == checkpoint_rows
+                    assert await h.tasks.get(later_task.id) == later_task_state
                     assert h.runtime.calls == [], "Redelivery must not execute the graph in the parent process"
 
         if control_action == "disconnect":

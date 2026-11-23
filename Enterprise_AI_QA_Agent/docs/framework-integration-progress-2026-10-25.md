@@ -30393,3 +30393,38 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_ta
 | C／§10.2、§13.3 H07（旧 Turn 中断时保留已受理的新 queued Turn；旧 v2 重复 delivery 不改新输入、旧 checkpoint／writes／结果／事件） | §761 原中断；§767 unknown 结算；§768 旧 owner fencing；§769 重复中断；§770 真实重复 delivery；§771 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；`Agent_Server/tests/test_framework_task_control.py::test_waiting_turn_interrupt_keeps_decisions_but_cancels_continuations_only`；无产品源码变更 | 官方图＋真实 loopback SSE＋隔离 PG/Redis：disconnect／interrupt 2 passed；后续任务保留交叉用例 1 passed；PG checkpoint 三表、stage、Session、事件、task 与模型账本在旧 envelope ACK 前后相等；compileall／diff check 通过 | 只覆盖单个独立 queued Turn 与同一旧 delivery；未覆盖两个并发 later inputs、后续 Turn 实际执行、第二次资源失租全矩阵及自然短租约首因。P0／H07、C 与 A1–F 仍开放 | 本节与回归同一提交（本记录所在 commit） |
 
 本步完成 H07 并发后续输入的一个真实 Worker 子契约，不代表 H07、C 或全系统完成。goal 保持 active；其余有效开发与验收仍粗估 **4–8 周**，个人身份、供应商调用硬费用上限、跨主机与发布等待另计。
+
+## 772. v4 C／§10.2、§13.3 H07：后续输入已排队时拒绝旧 owner 的迟到 checkpoint 与 pending write（2026-11-24）
+
+### 依据与范围
+
+承接 §771 的真实新 Turn 并发样本，进一步核实 H07 对旧 owner checkpoint／pending writes 的 fencing。参考位置 → 问题 → 本项目采用方式：`test_framework_task_control.py::test_http_interrupt_revokes_owner_before_worker_poll_and_blocks_late_writes` 已通过官方 `DeepAgentCheckpointProvider`／`FencedPostgresSaver` 验证用户中断后 `aput`、`aput_writes` 与 finish 拒绝旧 owner → 该合同没有同时存在后续已持久化 queued Turn 的竞争状态 → 在 §771 同一真实官方图 Worker 与隔离 PG/Redis 场景，重建中断前原 owner lineage，使用官方 provider 分别提交迟到 checkpoint 与 pending write，要求精确抛 `ContinuationLeaseLostError`；验证 queued Turn、checkpoint／blobs／writes 原始行、Session、事件、stage、task 与模型 ledger 保持原事实。本步不新增写路径或 fencing 层。
+
+TDD 性质：本步是既有 owner fencing 的竞争场景扩展与证据合同，没有产品逻辑改动；没有将已正确拒绝的操作改成可写，也不把预期 fencing 拒绝记为产品失败。对应原中断迟到写合同已在该新竞争现场前运行，结果如下。
+
+### 实际验证
+
+```powershell
+# Agent_Server；官方图中断、真实 later-turn admission、旧 owner aput/aput_writes 负例及 Redis 重复 delivery。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" -q -x -rs --tb=short
+# 1 passed, 21 deselected／16.16 秒。
+
+# disconnect 对照与 interrupt 竞争场景。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor" -q -x -rs --tb=short
+# 2 passed, 20 deselected／26.83 秒。
+
+# 独立旧 owner checkpoint/pending-write fencing 原契约，两种 started 参数。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_task_control.py -k "http_interrupt_revokes_owner_before_worker_poll_and_blocks_late_writes" -q -x -rs --tb=short
+# 2 passed, 14 deselected／7.19 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+# exit 0；git diff --check exit 0。
+```
+
+真实服务入口核验独立 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；图的模型 transport 为本机 loopback 合成服务。被检查行仅属本次随机 binding 的隔离 checkpoint namespace；没有访问共享 PG／5432、供应商、生产目标或业务数据。没有运行整个目标模块或 Ruff。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§10.2、§13.3 H07（later Turn 已 queued 时旧 owner `aput`／`aput_writes` 受 fence；checkpoint／pending writes／later task 均不被旧 owner 修改） | §761 原中断；§767 unknown；§768 旧 owner 模型结算 fencing；§771 后续输入；§772 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；既有 `test_framework_task_control.py::test_http_interrupt_revokes_owner_before_worker_poll_and_blocks_late_writes`；无产品源码变更 | 官方 saver 对两种旧写都拒绝；隔离 PG 三类 checkpoint 原始行与 task／Session／stage／事件／ledger 前后相等；双 SSE 参数 2 passed；旧 owner 原合同 2 passed；compileall／diff check 通过 | 未覆盖自然短租约根因、跨主机切换与恢复后实际执行 newer Turn 的全生命周期；H07、P0 与 A1–F 仍开放 | 本节与测试同一提交（本记录所在 commit） |
+
+本步只增加 H07 的旧 owner 写竞争现场证据，不表示 H07、C 或全系统完成。整体 goal 继续 active，剩余有效开发与验收粗估 **4–8 周**，个人身份、供应商费用上限、跨主机与发布等待另计。
