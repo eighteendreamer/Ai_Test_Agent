@@ -30074,3 +30074,33 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 | C／§11、§6.2（官方图执行中的用户中断：停止事件顺序、Worker 退出、模型账本不重发） | §760 断线续读基线；§761 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；同一用例的 `[disconnect]` 基线 | 修改前真实样本 1 failed（首事件契约错）；修改后 interrupt 1 passed、参数化两场景 2 passed；Dispatcher 22 passed；四模块 89 passed、2 内存 fixture skip；compileall／pip check／diff check 通过 | 已关闭本机合成模型下用户中断至 Worker 退出的子出口；`invoking` 仍需 owner 允许的后续对账，不能证明供应商停止；停止回执持久化、provider／跨主机取消、timeout 与取消恢复矩阵及 C 总验收待；A2-2 身份／裁决、A2-3、A3、B/D/E/F 与 H07 仍开放 | 本节与测试同一提交，commit ID 见交付 |
 
 本步只证明官方图本地流式中断和保守保留未决调用，不代表取消／供应商或 C 阶段整体完成；整体 goal 继续 active，当前有效开发与验收粗估 **4–8 周**，另计身份、供应商、跨主机环境和发布等待。
+
+## 762. v4 P0／§8.3、§15：当前隔离环境复验审批原生 messages 严格比较（2026-11-24）
+
+### 当前源码与历史差异
+
+再次核对 §52–54、§645、§717／§719、§736、§745、v4 §2.2 和当前 HEAD。v4 §2.2 的“根因未查明”是 2026-10-27 计划快照；不改写该历史契约或旧失败。较新的 §54 已用真实失败查明固定版 LangGraph `apply_writes` 按 `task_path` 顺序合并，而固定版 Postgres Saver 的 Delta 查询按散列 `task_id` 排序；两个 sibling ToolMessage 在 `messages` 数量相同的情况下次序反转。当前 `PathOrderedPostgresSaver` 按已有 `task_path`、`task_id`、数值 `idx` 复原 pending writes，并沿 `BaseCheckpointSaver.get_delta_channel_history` 官方祖先遍历与 `DeltaChannel` reducer 读取；`native_terminal.py` 仍比较图返回与持久化终态的完整消息序列并报告逐字段差异。没有忽略 `messages`、按内容无序化、放宽身份／元数据比较或添加恢复 fallback。
+
+### 当前源码实际复验
+
+复用 §53／§54 的失败身份 `denied-after_applied-reconcile_after_commit`，通过固定 Agent 环境 `E:\MiniConda3\envs\Agent\python.exe` 与 `tests.isolated_live_services` 在独立 PG19／pgvector 0.8.6、Redis DB15 上执行：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling `
+  -k 'reconcile_after_commit and denied' -q -x -rs --tb=short
+# 1 passed, 5 deselected／37.73 秒；隔离入口报告 PostgreSQL 19.0／pgvector 0.8.6、Redis 8.10.3。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_delta_replay_order.py -q -x -rs --tb=short
+# 7 passed／9.32 秒，无 skip。
+```
+
+本次没有修改生产源码、比较器或测试断言。该失败样本当前不再复现；结合 §54 的因果红测／严格漂移负例、§717 的独立 Worker 六身份矩阵、§719 固定官方 saver conformance／Delta 回归、§736 隔离服务六组合及 §745 当前样本，可继续把“原生 messages 顺序缺陷已修复”作为后续工作的已验证前置。它不关闭 H07 自然短租约首因、官方 saver 全面性能／备份矩阵、真实供应商签名、A2-2 人工裁决身份或全系统 P0；A2-2 身份方案仍受无站点 SSO 限制。此前 shared PG 环境错误及旧日志继续保留，本次只使用 loopback 隔离测试服务，未查询／修改／重启 `bigdata-major`／5432。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3、§15（审批恢复原生 messages 比较当前状态） | §53 失败样本；§54 根因修复；§645／§717／§719／§736／§745 历史复核；§762 当前复验 | `src/application/deep_agents/path_ordered_postgres_saver.py`、`src/application/deep_agents/native_terminal.py`、`tests/test_framework_approval_recovery.py`、`tests/test_framework_delta_replay_order.py`；本步无代码变更 | 当前隔离 PG／Redis：原拒绝审批强杀参数 1 passed、Delta 回归 7 passed；严格 `messages` 比较保留 | 此特定消息顺序缺陷已可作为前置；不等于 H07／P0 整体关闭，继续按 v4 §15 推进尚未完成阶段 | 当前源码复验与本记录由单独 docs 提交留痕，ID 见交付 |
+
+本节是续接状态核实，不表示 P0/H07 或全系统已完成；goal 保持 active。全项目剩余有效开发与验收仍粗估 **4–8 周**，外部身份、供应商、环境和发布等待另计。
