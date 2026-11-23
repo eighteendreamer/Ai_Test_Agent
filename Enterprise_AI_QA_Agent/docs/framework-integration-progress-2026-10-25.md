@@ -29508,3 +29508,25 @@ live 命令均由隔离 Harness 预检到专用 loopback PG19／固定 pgvector 
 | P0／H07／§13.3（诊断前置，不关闭 H07） | §54 原生 messages 顺序根因；§741 时钟复核；§745 本步 | `session_service.py`、`log_format.py`、`test_framework_task_control.py` | 红测 1 failed 后修复目标 3 passed；日志模块 28 passed；task-control 16 passed；跨层 Worker／审批 3 passed；原 messages 失败样本 1 passed；compileall、pip check、diff check 通过 | H07 自然短租约真实失败的同时间 owner/资源/时钟样本、第二次失租／后续并发矩阵与关闭条件仍待；A2-2 个人操作者身份仍因暂无站点 SSO 未完成；A2-3/A3/B/C/D/E/F 余项仍开放 | 本节、代码与测试同一提交，ID 见交付 |
 
 本步只补齐下一次现场诊断所需日志，不修改租约或恢复策略，也不关闭 H07／P0。整体 v4 继续 active；剩余开发与验收仍粗估 **4–8 周有效时间**，另计环境、真实供应商和发布等待。
+
+## 746. v4 B／§5.1、§15：拒绝跨业务消息重复归属同一 native transcript 身份（2026-11-24）
+
+### 续接与依据
+
+P0 原生 `messages` 顺序差异以较新的 §54 根因与修复为准；§745 的拒绝审批原生终态 live 样本在独立 PG19／Redis 上通过。H07 自然短租约首因仍未查明，本节不改变其状态，也不扩展依赖该恢复契约的 A2-2 终态恢复。
+
+依据位置 → 问题 → 采用方式：v4 §5.1 要求跨 Turn 档案保留稳定业务消息锚点和来源映射；原 `FrameworkContextService.prepare/publish` 与引入 identity coverage 的提交 `89300caad` → schema 会核对每项映射所指的 native ID 存在，却允许同一 native ID 被两个业务消息重复归属，导致持久来源映射含糊 → 在唯一 `FrameworkTranscriptAssetV2`／`FrameworkTranscriptPreparation` reader 中拒绝重复 native target，V3 继承同一资产验证；生产者仍将新增 business input 映射到自身 native ID，并将本轮 native AI 输出归到唯一 business assistant 输出。无需新增 schema 版本、API、迁移或第二套 reader。
+
+### TDD 与实际验证
+
+先增加有效摘要的真实结构负例：将 `old-answer` 的映射改指 `old-user` 已有的 native 身份并重新计算 asset digest。旧代码资产与 preparation 红测均实际 **2 failed**，精确结果为 `DID NOT RAISE ValueError`。随后在真实隔离 PG／Redis 的原 claim admission 测试中加入同一负例；旧代码实际 **1 failed／8 deselected**，`DID NOT RAISE TaskDeferred`，说明该 drift 在原 locked reader 中会被接受。
+
+最小修复在 transcript schema 共用 helper 中限制 native target 单次归属，并同时用于已发布资产和服务端 preparation。拒绝信息不包含业务或 native ID。新结构目标 **2 passed／46 deselected**；上下文离线集合实际 **172 passed、37 skipped**（skip 均为未开启 live 服务的原 PG／Redis 用例，不能计绿）；隔离 reader admission **21 passed**；message result reconstruction **18 passed**；隔离 application projection **52 passed**。`test_session_project_binding.py` 与 projection 的非 live 合并命令为 **15 passed／52 skipped**，随后 projection 全部在隔离 live 入口下重跑通过。`compileall`、`pip check`（No broken requirements found）和定向 `git diff --check` 通过。未运行 ruff／mypy；没有依赖变更。
+
+所有 live 验证由 `tests.isolated_live_services` 预检到独立 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439` 和 Redis `127.0.0.1:56379/15`。没有连接、查询、配置、恢复或重启共享 `bigdata-major`／5432；没有执行真实供应商或领域 Runner。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1、§15（identity coverage reader 完整性子步） | §452 上下文／transcript 基线；§746 本步 | `src/schemas/framework_transcript.py`；`tests/test_framework_context_transcript.py`；`tests/test_framework_transcript_reader_admission.py` | 两个离线红测与一个真实 locked-claim 红测均按缺失拒绝而失败；修复后 schema、上下文、独立 PG／Redis reader、结果重建和投影消费方通过 | 完整跨 Turn 实际请求、legacy 夹层与摘要／签名隐私负例、真实供应商兼容及 B 阶段总验收仍待；P0 H07、A2-2 身份／正式裁决及 A2-3/A3/C/D/E/F 余项仍开放 | 本节、源码和测试同一提交，commit ID 见本次交付 |
+
+本步只修复 transcript provenance map 的结构完整性，不宣称 B／P0／全系统完成；全系统 goal 保持 active，剩余仍粗估 **4–8 周有效开发与验收**，另计可信身份、真实供应商／环境和发布等待。

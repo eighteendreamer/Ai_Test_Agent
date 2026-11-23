@@ -21,6 +21,18 @@ TRANSCRIPT_PREPARATION_KEY = "framework_transcript_preparation"
 CONTROLLED_CASE_CONTEXT_VERSION_KEY = "controlled_case_context_version"
 
 
+def _require_unique_business_mapping_targets(mapping: Mapping[str, list[str]]) -> None:
+    owners: dict[str, str] = {}
+    for business_id, native_ids in mapping.items():
+        for native_id in native_ids:
+            previous_owner = owners.get(native_id)
+            if previous_owner is not None and previous_owner != business_id:
+                raise ValueError("Transcript native message identity is mapped to multiple business messages")
+            if previous_owner is not None:
+                raise ValueError("Transcript native message identity appears more than once in its business mapping")
+            owners[native_id] = business_id
+
+
 def uses_turn_context_assembly(context: Mapping[str, Any]) -> bool:
     binding = context.get("runtime_binding")
     return isinstance(binding, dict) and (
@@ -97,6 +109,7 @@ class FrameworkTranscriptAssetV2(FrameworkTranscriptAsset):
             if (not identities or len(set(identities)) != len(identities)
                 or not set(identities).issubset(native_ids)):
                 raise ValueError("Transcript business mapping references unavailable native identities")
+        _require_unique_business_mapping_targets(self.business_message_map)
         return self
 
 
@@ -137,6 +150,7 @@ class FrameworkTranscriptPreparation(BaseModel):
             or len(set(self.covered_message_ids)) != len(self.covered_message_ids)
             or set(self.business_message_map) != set(self.covered_message_ids)):
             raise ValueError("Prepared transcript must end at its admitted input identity")
+        _require_unique_business_mapping_targets(self.business_message_map)
         return self
 
 

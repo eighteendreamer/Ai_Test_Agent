@@ -108,6 +108,8 @@ def changed_transcript(h, change):
             value["framework_messages"][-1]["type"] = "future-native-message"
         elif change == "tool_protocol":
             value["framework_messages"].pop(2)
+        elif change == "duplicate_business_mapping":
+            value["business_message_map"]["old-answer"] = ["native-old-user"]
         else:
             value[change] = "different-protocol-or-identity"
         value["content_sha256"] = approval_value_hash({key: item for key, item in value.items() if key != "content_sha256"})
@@ -116,7 +118,7 @@ def changed_transcript(h, change):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change", ["schema_version", "future_field", "content_sha256", "model_config_fingerprint",
-    "serializer", "session_id", "native_type", "tool_protocol"])
+    "serializer", "session_id", "native_type", "tool_protocol", "duplicate_business_mapping"])
 async def test_locked_claim_reuses_the_actual_transcript_reader_before_writes(transcript_admission, change, caplog):
     h = transcript_admission
     save_transcript(h, changed_transcript(h, change))

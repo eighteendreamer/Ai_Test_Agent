@@ -88,6 +88,30 @@ def test_versioned_transcript_carries_native_summary_identity_coverage():
     assert asset.summary_coverage.covered_message_ids == [item["data"]["id"] for item in prefix]
 
 
+def test_transcript_rejects_one_native_message_mapped_to_multiple_business_messages():
+    session, request, runtime = context_case()
+    asset = covered_asset(session, request.runtime_binding)
+    asset["business_message_map"]["old-answer"] = ["native-old-user"]
+    asset["content_sha256"] = approval_value_hash({key: value for key, value in asset.items()
+        if key != "content_sha256"})
+    session.metadata["framework_transcript_asset"] = asset
+
+    with pytest.raises(ValueError, match="mapped to multiple business messages"):
+        runtime._build_initial_state(session, request, include_framework_transcript=True)
+
+
+def test_preparation_rejects_one_native_message_mapped_to_multiple_business_messages():
+    from src.schemas.framework_transcript import FrameworkTranscriptPreparation
+
+    session, request, runtime = context_case()
+    state = runtime._build_initial_state(session, request, include_framework_transcript=True)
+    preparation = deepcopy(state["context_bundle"]["framework_transcript_preparation"])
+    preparation["business_message_map"]["old-answer"] = ["old-user"]
+
+    with pytest.raises(ValueError, match="mapped to multiple business messages"):
+        FrameworkTranscriptPreparation.model_validate(preparation)
+
+
 def test_new_context_uses_admitted_identity_and_keeps_a_late_predecessor_answer():
     session, request, runtime = context_case()
     before = deepcopy(session)
