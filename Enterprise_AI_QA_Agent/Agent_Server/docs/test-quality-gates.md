@@ -1610,4 +1610,4 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_ma
 # 1 passed／6.18秒，PostgreSQL 参数显式通过。
 ```
 
-PG bridge 每次 `restore_exit=0`；`postgresql.conf`／`pg_hba.conf` 哈希仍为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。证据包括真实 PostgreSQL／Redis owner-bound sink、固定官方 Deep Agents 与四协议 loopback、本机独立 Worker 强杀；不是真实供应商、RustFS 或领域 Runner。legacy memory 参数 skip 如上明确保留。compileall、pip check 与 diff check 结果见实施记录 §721；ruff/mypy 未运行。
+PG bridge 每次 `restore_exit=0`；`postgresql.conf`／`pg_hba.conf` 哈希仍为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。证据包括真实 PostgreSQL／Redis owner-bound sink、固定官方 Deep Agents 与四协议 loopback、本机独立 Worker 强杀；不是真实供应商、RustFS 或领域 Runner。legacy memory 参数 skip 如上明确保留。compileall、pip check 与 diff check 结果见实施记录 §721；ruff/mypy 未运行。代码、测试、质量门及实施记录的实现提交为 `08d6239d2`。

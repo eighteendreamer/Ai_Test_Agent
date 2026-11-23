@@ -28866,6 +28866,6 @@ compileall 与 diff check 退出 0，pip 输出 `No broken requirements found.`�
 
 | v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| A2-2 必要审计事件／checkpoint ACK 前缀；v4 §9.2、§10.2、§15 | §721；并沿 §707、§709、§710 现有终态／callback 证据回归 | `Agent_Server/src/runtime/session_event_sink.py`、`Agent_Server/tests/test_framework_live_event_persistence.py::test_bound_sink_ack_prefix_deduplicates_an_exact_event_replay`；质量门 §721 | 真实 PG 红测 1 failed（同 ID 重复）后转 1 passed；live sink/event completion 87 passed；终态间隙 44 passed；legacy 窗口 9 passed／1 个预期 memory skip，显式 PG 参数另 1 passed；compileall、pip check、diff check 通过 | 本步只修复同一 owner 内精确重投的 ACK 聚合；A2-2 其它材料／故障窗、H07 自然短租约首因、A2-3/A3/B/C/D/E/F 及真实供应商、RustFS、领域 Runner、E4 与制品部署仍开放 | 代码、测试、本节与质量门同一提交（ID 见交付报告） |
+| A2-2 必要审计事件／checkpoint ACK 前缀；v4 §9.2、§10.2、§15 | §721；并沿 §707、§709、§710 现有终态／callback 证据回归 | `Agent_Server/src/runtime/session_event_sink.py`、`Agent_Server/tests/test_framework_live_event_persistence.py::test_bound_sink_ack_prefix_deduplicates_an_exact_event_replay`；质量门 §721 | 真实 PG 红测 1 failed（同 ID 重复）后转 1 passed；live sink/event completion 87 passed；终态间隙 44 passed；legacy 窗口 9 passed／1 个预期 memory skip，显式 PG 参数另 1 passed；compileall、pip check、diff check 通过 | 本步只修复同一 owner 内精确重投的 ACK 聚合；A2-2 其它材料／故障窗、H07 自然短租约首因、A2-3/A3/B/C/D/E/F 及真实供应商、RustFS、领域 Runner、E4 与制品部署仍开放 | 实现提交 `08d6239d2`（代码、测试、进度与质量门） |
 
 本步让 owner-bound checkpoint ACK 前缀遵循 PG 原事件 ID 唯一性，不表示 A2-2、P0 或全系统接入完成。整体 goal 继续 active；后续仍按 v4 §15 依赖推进 H07/A2-2 剩余出口，再接 A2-3、A3、B/C/D/E/F；全项目余量仍粗估 **4–8 周有效开发与验收**，环境、供应商与发布等待另计。
