@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§713）：P0 `messages` 根因仍以 §54 为准，§712 在当前源码复核严格比较通过；A1／A2-1 复用 §52 及后续 ACK-only／唯一 finalizer 实现。A2-2 已按 §707–§713 逐步扩展结果资产空窗、回调屏障、正常投影、结构化响应与预算证据；本轮 §713 的结构化空文本四协议三窗口 12 项、终态间隙完整模块 44 项及结构化消费者 46 项通过。所有结论限于各节证据范围；自然短租约/H07、E3/E4 与完整 v4 阶段仍开放，整体 goal active。**
+**当前续接入口（2026-11-23，§727）：P0 `messages` 根因仍以 §54 为准，§717 已在独立审批 Worker 强杀后严格比较原生消息；A1／A2-1 复用 §52 及后续 ACK-only／唯一 finalizer 实现。A2-2 已由 §725–§727 覆盖未知写、已结算写资产空窗及后续只读 GET：本轮四个完整消费者模块 152 passed，未知 POST 仍保留 `recovery_required`，独立 GET ToolJob 不改写原件。目标效果观察尚未绑定到原审批裁决；H07、E3/E4、其它 A2-2 出口与完整 A1/A2/A3/B/C/D/E/F 范围仍开放，整体 goal active。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -28963,3 +28963,40 @@ TDD／诊断：本步是未覆盖契约的真实集成验证，不是已知生�
 | A2-2 已结算 ToolJob／Runner 到 Runtime result asset 空窗；§8.1、§9.2、§10.1–10.2、§15 | §726；承接 §722–§725 普通／审批真实 ToolJob、已知 GET、未知 POST | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_unsealed_result_reconstruction.py`；f759 目标 1 passed；f760 8 passed／0 failure/error/skip、61 deselected；compileall、pip check、diff check 通过；PG 原配置／权限／localhost 恢复并复验 | 本步只验一个本机成功 POST 的已结算结果；未知 Runner operation 查询／人工对账、其它必要材料／故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商／RustFS／E4 与兼容制品仍待 | `cbee200f9`（测试／质量门／§726；本映射由后续 docs commit 同步） |
 
 本步未修改生产恢复逻辑，也未放宽原生 `messages` 比较。范围为本机 synthetic HTTP target，不是外部业务目标或真实供应商；A2-2 和完整 v4 目标继续 active。
+
+## 727. v4 A2-2／§7.4、§8.1、§9.2、§10.1–10.2、§15：未知审批写入后独立只读核验效果（2026-11-23）
+
+续接 §725 未知写入与 §726 已结算写入空窗。v4 §7.4 要求外部效果未知时查询目标／Runner journal 或进入人工对账，禁止盲目重派；§8.1 说明 owner fence 不会撤销已发送请求。项目现有 `ToolRuntimeService.execute/_dispatch` 会为新只读调用新建独立 ToolJob，而原已领取但结果未知的 ToolJob 拒绝重复发送；API Runner `worker_action=execute_task` 走同一治理/ToolJob handler。单任务入口不经过 campaign `reconciliation_for`，因此本步验证“后续正式只读查询可以读到效果”，明确不把查询结果自动并入原审批裁决。
+
+参考位置 → 问题 → 本项目采用方式：v4 §7.4／§8.1 的未知外部效果边界；`ToolRuntimeService.execute/_dispatch`、`ApiTestingModeRuntime._execute_dispatched_task` 与现有 API task campaign `ApiTaskPool.reconciliation_for` → §725 已证明审批 POST 到达目标并产生写入，但在响应前杀死 Worker 后原 ToolJob 保持 running、任务为 `recovery_required`；没有证明之后可由正式 Runner 以只读调用独立观察目标，也没有证明查询不会改写原故障事实 → 复用同一 `api-test-runner` handler，新增 GET `/resources/A` 只读查询和独立 completed ToolJob，并让 loopback fixture 依据既有写入列表返回 `created`。不把单任务入口伪装成 campaign reconciliation，不修改原 ToolJob、审批回执、任务或新增恢复/调度分支。
+
+项目测试信源：`项目借鉴/llm-testing-course/接口测试-通用篇.html` 与 `接口测试-实战篇.html` 强调接口正常/异常、幂等与结果断言；`Agent轨迹与协议鲁棒性.html` 要求同时核对工具动作轨迹、工具契约和恢复边界 → 本测试断言 loopback 序列只有原 POST 一次、后续 GET 一次、GET 有新 ToolJob 且读到原写入效果，原 unknown POST／recovery_required／未 applied receipt 均逐项保持原值。
+
+### TDD 与根因
+
+先扩展 §725 原真实失败样本测试，在 PostgreSQL／Redis 和独立 Worker 强杀后调用正式 `ToolRuntimeService.execute` 执行 GET。f761 红测 **1 failed／41.82 秒**：GET 已生成独立 completed ToolJob、任务结果 completed；失败只在真实响应正文 `status=available` 与应被观察的 `status=created` 不同。根因是测试 loopback handler 的 GET 永远返回静态 `available`，fixture 没有把已记录的 POST effect 投影为目标当前状态，不是生产 API Runner 或 ToolJob 查询失败。相同首轮还暴露了服务端预期断连可能发生在 `end_headers()`，旧 helper 只捕获 `wfile.write()`；fixture 将预期的 BrokenPipe/ConnectionReset 捕获范围覆盖完整响应写入，并按实际写入记录返回状态。该两处均为测试目标模型修正；没有修改生产代码，也没有更改未知写恢复拒绝规则。
+
+原样失败记录留在私有 `.codex-logs/`，不提交。修正 fixture 后 f762 目标 **1 passed／21.07 秒**。断言确认：独立 GET ToolJob 与原 POST Job ID 不同、状态 completed、返回 `{resource_id: A, status: created}`；请求轨迹为 `GET B → POST A → GET A`，写入列表只有原 A 一次。GET 后原 approval task 仍为原 expired 记录，reconciliation 仍为原 `recovery_required` 且无结果，原 POST ToolJob 与 recovery 状态对象相等，审批 `applied_at` 仍为空。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f761-a22-unknown-write-readback-red tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill
+# 1 failed／41.82秒：真实 GET ToolJob 已完成，fixture 却返回 available；test_exit=1、restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f762-a22-unknown-write-readback-green tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill
+# 1 passed／21.07秒；test_exit=0、restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f763-a22-unknown-write-readback-consumers tests/test_framework_unsealed_result_reconstruction.py tests/test_framework_approval_graph_input.py tests/test_framework_task_control.py tests/test_api_unknown_write_recovery.py
+# 152 passed／1068.49秒；0 failure/error/skip；JUnit 152/0/0/0，test_exit=0、restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_approval_graph_input.py tests/test_framework_unsealed_result_reconstruction.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+git diff --check
+```
+
+测试使用固定 Python、项目真实 `ToolRuntimeService`／ApiTaskExecutor、真实 PostgreSQL／Redis、独立 spawned approval Worker 与仅监听 `127.0.0.1` 的 loopback fixture；不是真实供应商、外部业务目标、RustFS 或领域 Runner。每次 helper 最终 `restore_exit=0`；PostgreSQL `postgresql.conf`／`pg_hba.conf` SHA256 恢复为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`，`pg_isready` accepting connections。ruff/mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 未知外部效果的只读查询路径；§7.4、§8.1、§9.2、§10.1–10.2、§15 | §725 未知 POST、§726 已结算 POST、§727 本步 | `Agent_Server/tests/test_framework_approval_graph_input.py` loopback 目标状态；`Agent_Server/tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill`；质量门 `Agent_Server/docs/test-quality-gates.md` §727 | f761 红／f762 目标 1 passed；四模块 152 passed，JUnit 零 failure/error/skip；compileall、pip check、diff check 通过；PG helper 恢复配置并复验 | GET 只证明目标可读状态，尚未将观察事实绑定到原未知 ToolJob／审批决议，也未自动解开 `recovery_required`；该对账/裁决契约、其它 A2-2 材料与故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商/RustFS/Runner/E4 继续开放 | 测试／质量门提交 `510801763`；本节另有 docs commit |
+
+本步只验证后续只读查询可独立观察未知 POST 的实际效果，并保持原失败事实不变；不表示未知写已完成裁决，也不代表 A2-2、P0 或整体 v4 完成。整体剩余仍粗估 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
