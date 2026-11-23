@@ -30362,3 +30362,34 @@ git diff --check
 | C／§10.2、§13.3 H07（已中断 v2 task 的真实重复投递 ACK，不重执、不建恢复后继、不改原终态与模型账本） | §761 中断现场；§767 unknown 原子分类；§768 迟到写 fencing；§769 重复中断；§770 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；`Agent_Server/tests/test_framework_message_recovery.py::test_recovery_rejects_unproved_or_changed_origin[interrupted]`；无产品源码改动 | 正式 outbox payload → 独立 Redis v2 stream → `RedisTaskWorker`：1 passed；显式中断 recovery 准入：1 passed；两项 live 服务目标预检通过；compileall／diff check 通过 | 只验一个用户中断 task 的重复 delivery；第二次资源失租、同一时段并发后续输入、完整旧 owner 写矩阵及自然短租约根因仍未闭合。P0／H07 和 C、A1–F 全系统目标继续开放 | 本节与测试同一提交（本记录所在 commit） |
 
 本步只补真实重复投递回归，不表示 H07、C 或总体方案完成。整体 goal 继续 active；其余有效开发与验收粗估仍为 **4–8 周**，个人身份、供应商调用硬费用上限、跨主机环境与发布等待另计。
+
+## 771. v4 C／§10.2、§13.3 H07：旧 Turn 中断期间受理的新输入不被旧 delivery 覆盖（2026-11-24）
+
+### 依据与范围
+
+承接 §770 的已中断 v2 task 重复 Redis 投递验收，继续覆盖 H07 明列的“并发后续输入”。v4 §13.3 要求 checkpoint、pending writes、结果受 fence，旧执行不能覆盖新输入；现有 `_submit_message_in_transaction` 在显式 queued 模式受理后续消息，`FrameworkTaskControl.interrupt_in_transaction` 中断当前 owner 时保留 queued task。参考位置 → 问题 → 本项目采用方式：`AgentTaskStore` 中 `status=running/interrupted` 与 `payload.submit_mode=queued` 的 Admission 契约，以及 `test_framework_task_control.py::test_waiting_turn_interrupt_keeps_decisions_but_cancels_continuations_only` 的持久任务保留用例 → 两者分别验证受理与中断，但未与真实官方图 SSE Worker 和旧 delivery 重放串联 → 在官方图 Worker 的本机 loopback SSE 响应停在首 chunk 时，以新 binding 持久受理后续 v2 输入；随后经 Session interrupt API 中断旧 Worker，重新投递旧 task 的原 Outbox payload，由 Redis Worker ACK；逐项比较旧／新 task、Session transcript/events、FrameworkMessageStage、模型账本以及该 thread 的 `checkpoints`、`checkpoint_blobs`、`checkpoint_writes` 原始数据库行。
+
+本步只加强 H07 回归，不改任务状态机或产品代码。新 queued input 发布后，原中断事件预期由两项扩展为持久顺序 `input.queued → agent_task.interrupted → runtime.interrupt_requested`。首轮运行 **1 failed／21 deselected**，失败在旧样本断言仅列两种中断事件，实际新加入的合法队列事件排在前面；按已提交的事件事实补充 queue entry／Turn 身份断言后，该轮推进到下一条保护断言。第二轮 **1 failed／21 deselected**，原因是将 `submit_v2()` 返回的 `AgentTaskRecord` 与 `get()` 的 Worker-only `AgentTaskExecution` 跨类型比较；改为在提交后用同一个 `get()` 查询建立同型基线。其后真实中断与 Redis 重复投递均通过。两次失败均发生在新增测试的契约构造处，不是产品状态覆盖／checkpoint 漂移证据，不将它们记作产品缺陷。
+
+### 实际验证
+
+```powershell
+# Agent_Server；官方图 SSE disconnect + interrupt 两个参数，interrupt 内含真实 later-turn admission、旧 envelope Redis 重投及 PG checkpoint 原行对照。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor" -q -x -rs --tb=short
+# 2 passed, 20 deselected／26.57 秒。
+
+# 原任务控制状态与后续 queued input 保留契约。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_task_control.py -k "waiting_turn_interrupt_keeps_decisions_but_cancels_continuations_only" -q -x -rs --tb=short
+# 1 passed, 15 deselected／7.05 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+# exit 0；git diff --check exit 0。
+```
+
+隔离入口均核验 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；模型为本机 loopback 合成供应端。PG 原行快照在独立 thread／checkpoint namespace 下只读比较；没有触及共享 PG／5432 或其数据。没有运行模块级全量回归，Ruff 未运行。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§10.2、§13.3 H07（旧 Turn 中断时保留已受理的新 queued Turn；旧 v2 重复 delivery 不改新输入、旧 checkpoint／writes／结果／事件） | §761 原中断；§767 unknown 结算；§768 旧 owner fencing；§769 重复中断；§770 真实重复 delivery；§771 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；`Agent_Server/tests/test_framework_task_control.py::test_waiting_turn_interrupt_keeps_decisions_but_cancels_continuations_only`；无产品源码变更 | 官方图＋真实 loopback SSE＋隔离 PG/Redis：disconnect／interrupt 2 passed；后续任务保留交叉用例 1 passed；PG checkpoint 三表、stage、Session、事件、task 与模型账本在旧 envelope ACK 前后相等；compileall／diff check 通过 | 只覆盖单个独立 queued Turn 与同一旧 delivery；未覆盖两个并发 later inputs、后续 Turn 实际执行、第二次资源失租全矩阵及自然短租约首因。P0／H07、C 与 A1–F 仍开放 | 本节与回归同一提交（本记录所在 commit） |
+
+本步完成 H07 并发后续输入的一个真实 Worker 子契约，不代表 H07、C 或全系统完成。goal 保持 active；其余有效开发与验收仍粗估 **4–8 周**，个人身份、供应商调用硬费用上限、跨主机与发布等待另计。

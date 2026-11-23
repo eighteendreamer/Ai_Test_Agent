@@ -1190,6 +1190,40 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                         10,
                     )
                 else:
+                    from tests.test_runtime_binding_persistence import (
+                        make_binding,
+                        make_command,
+                        make_message,
+                        make_payload,
+                    )
+
+                    later_turn_id = f"turn-after-interrupt-{uuid4().hex}"
+                    later_binding = make_binding(
+                        h.session_id,
+                        later_turn_id,
+                        model_config_fingerprint=h.binding.model_config_fingerprint,
+                    )
+                    later_payload = make_payload().model_copy(update={
+                        "content": "later input queued during interrupted turn",
+                        "submit_mode": "queued",
+                    })
+                    later_message = make_message(h, later_binding).model_copy(update={
+                        "content": later_payload.content,
+                        "metadata": {
+                            "turn_id": later_turn_id,
+                            "delivery_status": "queued",
+                            "context_eligible": False,
+                        },
+                    })
+                    later_task = await h.tasks.submit_v2(
+                        make_command(h, later_binding),
+                        later_payload,
+                        later_message,
+                        idempotency_key=later_payload.metadata["client_message_id"],
+                        model_budget=h.budget,
+                    )
+                    later_task_state = await h.tasks.get(later_task.id)
+                    assert later_task_state.status == "queued" and later_task_state.turn_id == later_turn_id
                     interrupted_response = await client.post(
                         f"http://127.0.0.1:{port}/sessions/{h.session_id}/interrupt",
                         json={"source": "test", "reason": "stop official graph stream"},
@@ -1202,7 +1236,11 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                         10,
                     )
                     interrupt_types = [item["type"] for item in interrupt_events]
-                    assert interrupt_types == ["agent_task.interrupted", "runtime.interrupt_requested"]
+                    assert interrupt_types == [
+                        "input.queued", "agent_task.interrupted", "runtime.interrupt_requested",
+                    ]
+                    assert interrupt_events[0]["payload"]["queue_entry_id"] == later_task.id
+                    assert interrupt_events[0]["payload"]["queued_turn_id"] == later_turn_id
                     assert interrupt_events[-1]["payload"]["owner_revoked"] is True
                     assert interrupt_events[-1]["payload"]["automatic_resume"] is False
                     await asyncio.to_thread(process.join, 30)
@@ -1212,6 +1250,8 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     interrupted = await h.tasks.get(original.id)
                     assert interrupted.status == "interrupted"
                     assert await h.tasks.interrupt_requested(original.id)
+                    assert await h.tasks.get(later_task.id) == later_task_state
+                    assert (await h.tasks.get(later_task.id)).status == "queued"
                     assert len(requests) == 1 and requests[0]["body"]["stream"] is True
                     assert h.runtime.calls == [], "The official graph must execute only in the child Worker"
                     model_ledger = await h.calls.snapshot(h.binding)
@@ -1265,12 +1305,26 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                         FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True)
                     )
                     interrupted_task = await h.tasks.get(original.id)
+                    later_task_state = await h.tasks.get(later_task.id)
                     interrupted_stage = await h.tasks.get_framework_message_stage(
                         original.id, session_id=h.session_id,
                     )
                     interrupted_tasks = await h.tasks.list_session(h.session_id)
                     interrupted_events = await h.store.list_events(h.session_id)
+                    interrupted_session = await h.store.get_session(h.session_id)
                     interrupted_ledger = await h.calls.snapshot(h.binding)
+                    checkpoint_rows = {}
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+                            cur.execute(
+                                f"SELECT * FROM {h.settings.deep_agents.checkpoint_schema}.{table} "
+                                "WHERE thread_id=%s AND checkpoint_ns=%s",
+                                (h.binding.thread_id, h.binding.checkpoint_namespace),
+                            )
+                            checkpoint_rows[table] = sorted(
+                                cur.fetchall(), key=lambda row: repr(dict(row)),
+                            )
+                    assert checkpoint_rows["checkpoints"], "The official graph must persist its checkpoint before interruption"
                     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
                         cur.execute(
                             f"SELECT payload FROM {h.settings.database.postgres_task_outbox_table} "
@@ -1293,12 +1347,27 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                         for pending in await queue.pending()
                     ), "The duplicate v2 Redis delivery must be ACKed after terminal-state reconciliation"
                     assert await h.tasks.get(original.id) == interrupted_task
+                    assert await h.tasks.get(later_task.id) == later_task_state
+                    assert (await h.tasks.get(later_task.id)).status == "queued"
                     assert await h.tasks.get_framework_message_stage(
                         original.id, session_id=h.session_id,
                     ) == interrupted_stage
                     assert await h.tasks.list_session(h.session_id) == interrupted_tasks
                     assert await h.store.list_events(h.session_id) == interrupted_events
+                    assert await h.store.get_session(h.session_id) == interrupted_session
                     assert await h.calls.snapshot(h.binding) == interrupted_ledger
+                    current_checkpoint_rows = {}
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+                            cur.execute(
+                                f"SELECT * FROM {h.settings.deep_agents.checkpoint_schema}.{table} "
+                                "WHERE thread_id=%s AND checkpoint_ns=%s",
+                                (h.binding.thread_id, h.binding.checkpoint_namespace),
+                            )
+                            current_checkpoint_rows[table] = sorted(
+                                cur.fetchall(), key=lambda row: repr(dict(row)),
+                            )
+                    assert current_checkpoint_rows == checkpoint_rows
                     assert h.runtime.calls == [], "Redelivery must not execute the graph in the parent process"
 
         if control_action == "disconnect":
