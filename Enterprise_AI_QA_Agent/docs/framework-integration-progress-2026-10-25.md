@@ -29550,3 +29550,31 @@ live 验证由 `tests.isolated_live_services` 只读预检到独立 PostgreSQL 1
 | B／§5.1、§15（严格 transcript version reader 子步） | §746 identity map；§747 本步 | `src/schemas/framework_transcript.py`；`tests/test_framework_context_transcript.py` | parser、context、legacy reader 三路红测 3 failed 后转绿；13 版本测试 passed；离线 consumer 175 passed／37 live-gated skip；独立 PG／Redis 消费组 91 passed；静态检查通过 | 完整跨 Turn 实际供应商请求、legacy 中间消息及摘要／签名隐私负例、B 阶段总验收仍待；P0 H07、A2-2 身份／正式裁决及 A2-3/A3/C/D/E/F 余项仍开放 | 本节、schema、测试同一提交，commit ID 见本次交付 |
 
 该步只关闭 schema 版本的布尔隐式转换漏洞，不代表 transcript B、P0 或全系统完成；整体 goal 继续 active，剩余时间沿最近实施记录估 **4–8 周有效开发与验收**，另计身份、真实供应商／环境及发布等待。
+
+## 748. v4 P0／H07／§13.3：WSL 时钟速率临时对照与原计时恢复（2026-11-24）
+
+### 目标、依据与边界
+
+续接 §741／§745 的自然短租约首因诊断。§54 已修复原生 `messages` Delta 回放顺序并保留严格比较；本步在当前 HEAD `d2200ca4b` 上重跑拒绝审批强杀样本，并按用户明确授权，对共享 WSL 临时停止 Ubuntu `systemd-timesyncd`、将内核 `tick/freq` 设为 `10000/0`，进行只读计时采样和同一原参数样本验收，随后还原。
+
+只读预检确认 Ubuntu 与 Docker Desktop 当前 `clocksource=tsc`、Ubuntu `systemd-timesyncd=active`。Ubuntu 内没有 `busybox`／`adjtimex`；Docker Desktop 中存在 BusyBox 1.37.0 `/bin/busybox`，其本地 `adjtimex --help` 明确 `-t TICK`、`-f FREQ` 可设置内核计时参数。故在 Ubuntu 停止服务，在共享 WSL kernel 所在的 Docker Desktop distro 调用 BusyBox；没有安装工具或改持久配置。
+
+### 实测结果
+
+原始服务仍 active 的 30 秒、50ms 间隔样本共 598 点：wall `30,116.580ms`、monotonic `29,985.014ms`，累计偏差 `+131.565ms`；其中一个 50.095ms monotonic 间隔的 wall 增量为 181.660ms。与采样开始前只读值 `tick=9873/freq=-5,539,501` 相比，30 秒采样结束且服务仍 active 时读数已变为 `tick=9872/freq=8,092,955`；本次未追踪具体写者，因此只记录读数变化，不归因给 timesyncd。
+
+停止 timesyncd 并读回 `tick=10000/freq=0` 后，同长度样本共 599 点：wall `30,046.156ms`、monotonic `29,969.901ms`，累计偏差仍为 `+76.256ms`；其中一个 50.204ms monotonic 间隔的 wall 增量为 126.459ms。`CLOCK_MONOTONIC_RAW` 同期为 `30,267.215ms`，相对 monotonic 多 `297.314ms`。因此此次观测显示 wall discontinuity 在校时服务停止和标准 tick／零频偏后仍发生；单凭这两段采样既不能归因于 timesyncd，也不能认定计时源是历史租约失效首因。
+
+### P0 回归、恢复与结论
+
+通过 `tests.isolated_live_services` 确认只使用独立 PG19／pgvector 0.8.6 `127.0.0.1:55439` 与 Redis `127.0.0.1:56379/15`。同一个 `[denied-after_applied-reconcile_after_commit]` 原生终态测试：临时调节前 **1 passed／5 deselected／36.69 秒**；临时 `10000/0` 下 **1 passed／5 deselected／37.81 秒**；还原后 **1 passed／5 deselected／36.73 秒**。这保留 §54 严格比较的当前证据，但该测试仍是明确停车／强杀／reconcile 窗口，无法触发或证明自然短租约失效。
+
+finally 恢复读回 `tick=9872/freq=8,092,955`，随后将 timesyncd 恢复到原先 active；最终仍读回相同 tick/freq 与 `clocksource=tsc`。临时操作约 80 秒，无生产代码／依赖／PG 配置改动。私有采样 JSON、adjtimex 原件及测试输出留在 `Agent_Server/.codex-logs/p0-clock-rate-*20261124*`，不入 Git。未连接、读取、配置或重启共享 `bigdata-major`／5432。
+
+本步没有自然失租红测，因此不做租约／心跳策略修改。H07 仍需同一自然失败窗口中的 owner、task/attempt、资源续租、PG/Redis 到期状态与 wall／monotonic 配对证据，并继续覆盖旧 owner 延迟写、第二次失租、重复投递及后续输入并发；P0 未关闭。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／H07／§13.3（环境首因对照，不改产品） | §54 原生消息排序根因；§741 时钟复核；§745 失权诊断；§748 本步 | 无产品代码变更；私有 `p0-clock-rate-sample-20261124.py` 与采样／pytest 原始件 | 原参数／临时参数／恢复后三次隔离审批强杀样本均 1 passed／5 deselected；30 秒 wall/monotonic 两组采样；tick/freq、服务和 `tsc` 均按授权完整恢复 | wall discontinuity 在受控参数下仍出现，尚无同一自然失租窗口证据，H07 不关闭；其旧 owner／二次失租／重复投递／并发后续输入矩阵仍待；A2-2 个人身份与正式裁决、A2-3/A3/B/C/D/E/F 及全系统仍开放 | 本诊断记录单独提交，见本次交付 |
+
+本步仅收紧 H07 的计时环境证据边界，不把环境异常当作已证实根因，也不把审批样本绿测扩张成 H07 验收。整体 goal 继续 active；全项目剩余有效开发与验收仍粗估 **4–8 周**，另计可信身份、真实供应商、环境和发布等待。
