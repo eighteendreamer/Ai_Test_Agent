@@ -8,7 +8,7 @@ import re
 import uuid
 from dataclasses import dataclass,replace
 from datetime import datetime, timedelta, timezone
-from time import perf_counter
+from time import perf_counter_ns
 from typing import Any
 
 from redis.asyncio import Redis
@@ -258,12 +258,13 @@ class RedisResourceLeaseManager:
         )
 
     async def renew_with_diagnostics(self, lease: ResourceLease, *, lease_seconds: int) -> ResourceLeaseRenewal:
-        operation_started = perf_counter()
+        operation_started = perf_counter_ns()
         result = await self._client.eval(
             RENEW, 2, self._lease_key(lease.resource_type, lease.resource_id), self._key("lease:registry"),
             lease.lease_token, int(lease_seconds * 1000),
         )
-        operation_seconds = perf_counter() - operation_started
+        operation_ended = perf_counter_ns()
+        operation_seconds = (operation_ended - operation_started) / 1_000_000_000
         if isinstance(result, (list, tuple)):
             result = result[0] if result else 0
         result = int(result or 0)
@@ -274,12 +275,21 @@ class RedisResourceLeaseManager:
             reason = {-2: "lease_owner_changed", -1: "lease_missing", 0: "lease_not_extended"}.get(
                 result, "unexpected_renew_result")
             LOGGER.warning("resource_lease_renew_lost", extra={
+                "request_id": lease.request_id,
+                "trace_id": lease.trace_id,
+                "session_id": lease.session_id,
+                "turn_id": lease.turn_id,
+                "run_id": lease.run_id,
+                "run_item_id": lease.run_item_id,
+                "attempt_id": lease.attempt_id,
                 "resource_id": lease.resource_id,
                 "resource_type": lease.resource_type,
                 "worker_id": lease.worker_id,
                 "fencing_token": lease.fencing_token,
                 "lease_renew_reason": reason,
                 "lease_renew_operation_seconds": operation_seconds,
+                "start_steady_ns": operation_started,
+                "end_steady_ns": operation_ended,
             })
         return ResourceLeaseRenewal(renewed=renewed, reason=reason, operation_seconds=operation_seconds)
 

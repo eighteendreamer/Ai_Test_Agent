@@ -1803,12 +1803,14 @@ async def test_expired_lease_can_be_reclaimed(manager):
 async def test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners(manager, caplog):
     lease_manager, resource_id = manager
     caplog.set_level("WARNING", logger="src.runtime.resource_lease_manager")
-    lease = await lease_manager.acquire(
-        resource_type="browser",
-        resource_id=resource_id,
-        worker_id="w1",
-        lease_seconds=1,
-    )
+    with bind_request_context(session_id="session-renewal-diagnostic", turn_id="turn-renewal-diagnostic",
+        run_id="run-renewal-diagnostic", run_item_id="item-renewal-diagnostic",
+        attempt_id="attempt-renewal-diagnostic"):
+        lease = await lease_manager.acquire(
+            resource_type="browser", resource_id=resource_id, worker_id="w1", lease_seconds=1,
+            session_id="session-renewal-diagnostic", run_id="run-renewal-diagnostic",
+            run_item_id="item-renewal-diagnostic", attempt_id="attempt-renewal-diagnostic",
+        )
     assert await lease_manager.renew(lease, lease_seconds=3)
     assert await lease_manager._client.pttl(
         lease_manager._lease_key("browser", resource_id)
@@ -1819,8 +1821,13 @@ async def test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners(ma
     assert await lease_manager.release(lease)
     assert not await lease_manager.renew(lease, lease_seconds=3)
 
-    expiring = await lease_manager.acquire(resource_type="browser", resource_id=resource_id,
-        worker_id="w2", lease_seconds=1)
+    with bind_request_context(session_id="session-renewal-diagnostic", turn_id="turn-renewal-diagnostic",
+        run_id="run-renewal-diagnostic", run_item_id="item-renewal-diagnostic",
+        attempt_id="attempt-renewal-diagnostic"):
+        expiring = await lease_manager.acquire(resource_type="browser", resource_id=resource_id,
+            worker_id="w2", lease_seconds=1, session_id="session-renewal-diagnostic",
+            run_id="run-renewal-diagnostic", run_item_id="item-renewal-diagnostic",
+            attempt_id="attempt-renewal-diagnostic")
     key = lease_manager._lease_key("browser", resource_id)
     deadline = asyncio.get_running_loop().time() + 4
     while await lease_manager._client.pttl(key) > 0 and asyncio.get_running_loop().time() < deadline:
@@ -1835,6 +1842,16 @@ async def test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners(ma
     assert records[-1].resource_id == expiring.resource_id
     assert records[-1].worker_id == expiring.worker_id
     assert records[-1].fencing_token == expiring.fencing_token
+    assert records[-1].request_id == expiring.request_id
+    assert records[-1].trace_id == expiring.trace_id
+    assert records[-1].session_id == "session-renewal-diagnostic"
+    assert records[-1].turn_id == "turn-renewal-diagnostic"
+    assert records[-1].run_id == "run-renewal-diagnostic"
+    assert records[-1].run_item_id == "item-renewal-diagnostic"
+    assert records[-1].attempt_id == "attempt-renewal-diagnostic"
+    assert type(records[-1].start_steady_ns) is int
+    assert type(records[-1].end_steady_ns) is int
+    assert records[-1].start_steady_ns <= records[-1].end_steady_ns
     assert records[-1].lease_renew_operation_seconds >= 0
     assert all("lease_token" not in record.__dict__ for record in records)
 

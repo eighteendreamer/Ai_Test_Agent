@@ -30104,3 +30104,47 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | P0／§8.3、§15（审批恢复原生 messages 比较当前状态） | §53 失败样本；§54 根因修复；§645／§717／§719／§736／§745 历史复核；§762 当前复验 | `src/application/deep_agents/path_ordered_postgres_saver.py`、`src/application/deep_agents/native_terminal.py`、`tests/test_framework_approval_recovery.py`、`tests/test_framework_delta_replay_order.py`；本步无代码变更 | 当前隔离 PG／Redis：原拒绝审批强杀参数 1 passed、Delta 回归 7 passed；严格 `messages` 比较保留 | 此特定消息顺序缺陷已可作为前置；不等于 H07／P0 整体关闭，继续按 v4 §15 推进尚未完成阶段 | 当前源码复验与本记录由单独 docs 提交留痕，ID 见交付 |
 
 本节是续接状态核实，不表示 P0/H07 或全系统已完成；goal 保持 active。全项目剩余有效开发与验收仍粗估 **4–8 周**，外部身份、供应商、环境和发布等待另计。
+
+## 763. v4 P0／H07、C／§6.3、§11、§13.3：关联资源租约失权与单调时间窗（2026-11-24）
+
+### 依据与缺口
+
+承接 §681 的真实 Redis 自然短租约消失样本、§682 的只读跨服务时钟观察、§745 的 Session 执行租约心跳 owner 身份／steady 时间窗诊断、§748 的未定位时钟写入者对照，以及 §762 的审批原生 `messages` 当前隔离复验。§681 已证明该样本 Redis TTL 因服务器时钟跳跃而提前消失；§748 表明停校时服务并将共享内核 tick/frequency 临时设为标准值后，墙上时间跳变仍出现。二者尚不能解释多个历史自然首错的共同根因，因此本步只补资源续租失败证据，未改变租约策略。
+
+依据位置 → 问题 → 本项目采用方式：`src/runtime/resource_lease_manager.py::renew_with_diagnostics`、`ResourceLease` 已有 request／trace、session／turn、run／item／attempt、worker 与 fencing 身份；`SessionService` §745 已用 `perf_counter_ns` 记录心跳单调时窗 → 资源续租丢失日志只有资源 ID、类型、worker、fencing、分类和经过秒数，不能关联同一次 Session／Runner attempt 的失权，也没有与心跳日志一致的 monotonic 起止边界 → 复用原日志事件与请求关联 ID，改用 `perf_counter_ns` 计算同一 `operation_seconds`，仅在 Redis Lua 返回失租时记录现成安全 owner/scope 身份与 `start_steady_ns`／`end_steady_ns`。全局 `ContextFormatter` 已将 attempt 等放入标准关联头、并白名单输出两个 steady 整数；不记录 lease token，不新增 formatter、请求、查询、恢复分支或调度层。
+
+### TDD 与实现
+
+先扩展失租日志合同，使被控 Redis 返回 `lease_missing`／`lease_owner_changed` 时必须包含原 attempt/scope 关联及单调时间窗。修改前实际 **1 failed／4 deselected**：`LogRecord` 缺少 `request_id`，确认诊断缺口。完成实现后，renderer 测试首轮因使用只显示 resource ID 的自定义格式、却误要求 attempt ID 出现在 diagnostic JSON 而失败；改为复用项目正式 `LOG_FORMAT`／`ContextFilter` 后通过，生产 formatter 没有新增重复诊断字段。另一个真实 Redis 测试首轮因夹具将 `turn_id` 当成 `acquire()` 参数而报 `TypeError`；按现有 `bind_request_context` 来源提供该字段，测试夹具已通过，没有改生产 API。
+
+### 实际验证
+
+```powershell
+# Agent_Server；新增的 owner/time 诊断合同（初次真实红测：1 failed／4 deselected）。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_resource_lease_manager.py -k 'renew_rejection' -q -x --tb=short
+# 最终：3 passed／4 deselected。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_resource_lease_manager.py tests/test_agent_task_monitor.py -q -x -rs --tb=short
+# 35 passed／7.11 秒。
+
+# 项目隔离入口只读核验 PG19／pgvector 0.8.6 与 Redis 8.10.3 DB15；不访问 bigdata-major／5432。
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services tests/test_live_resource_leases.py::test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners -q -x -rs --tb=short
+# 1 passed／6.78 秒；独立 Redis 真实 TTL 到期、过期 owner、强制 stale token 的现有 renewal Lua 路径。
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services tests/test_live_resource_leases.py -k 'monitor_records_wait_and_eval_separately_on_real_expiry or monitor_records_redis_renewal_exception_duration' -q -x -rs --tb=short
+# 3 passed／99 deselected／8.88 秒；真实 Redis expiry、事件循环等待／Lua 耗时分离与异常传播。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_framework_task_control.py -k 'framework_heartbeat_failure_logs_safe_owner_identity_and_steady_window or session_ownership_lost_log_includes_captured_framework_owner' -q -x -rs --tb=short
+# 3 passed／13 deselected／6.09 秒；Session heartbeat 对应诊断消费侧。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q src/runtime/resource_lease_manager.py tests/test_resource_lease_manager.py tests/test_live_resource_leases.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# compileall 与 git diff --check 退出码 0；pip check：No broken requirements found。
+# Ruff 未运行：固定环境返回 No module named ruff；未安装依赖。
+```
+
+隔离 live 测试入口报告 PostgreSQL 19.0／pgvector 0.8.6（installed）、`127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；本步 Redis 测试使用随机 `qa:test:lease:*` 命名空间并在 fixture 中清理。没有连接／查询／配置／重启共享 `bigdata-major`／5432，没有改 TTL、Lua 判定、Session owner 状态、外部服务或依赖。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／H07、C／§6.3、§11、§13.3（资源续租失权的 owner 与 steady window 诊断） | §681 原 Redis 自然失租；§682 clock probe；§745 Session heartbeat；§748 时钟对照；§763 本步 | `Agent_Server/src/runtime/resource_lease_manager.py`；`tests/test_resource_lease_manager.py`、`tests/test_live_resource_leases.py`；复用 `SessionService` §745 诊断与现有 ContextFormatter | fail-first 缺 request ID；修复后 35 单测、1 个真实 TTL 到期样本、3 个真实 Redis monitor 窗口、3 个 Session heartbeat 消费测试通过；compileall／pip check／diff check 通过 | 仅增加可关联诊断，不证明自然失租首因已修复；日志只在 renewal 返回拒绝时产生，不能抓取已消失 owner 的历史 Redis TIME/PTTL。仍需在同一自然失租窗口关联 Session／资源 attempt、Redis／PG 时间证据并覆盖旧 owner 延迟写、二次失租、重复投递与后续输入；P0/H07、A1/A2/A3/B/C/D/E/F 总出口继续开放 | 本节与两源码测试文件为同一独立提交，ID 见交付报告 |
+
+本步只弥补 H07 资源续租诊断与 Session heartbeat 的关联缺口；没有重试环境对照或以时钟异常推定根因。整体 v4 goal 继续 active，当前剩余仍粗估 **4–8 周有效开发与验收**，另计 A2-2 个人身份、供应商硬费用上限、跨主机环境和发布等待。

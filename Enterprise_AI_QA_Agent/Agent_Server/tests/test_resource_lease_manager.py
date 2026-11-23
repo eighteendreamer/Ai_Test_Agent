@@ -102,7 +102,8 @@ async def test_renew_rejection_preserves_boolean_contract_and_logs_safe_reason(c
     redis = RenewRedis(result)
     manager = RedisResourceLeaseManager("unused", client=redis)
     lease = await manager.acquire(resource_type="agent", resource_id="agent-1", worker_id="worker-1",
-        lease_seconds=3)
+        lease_seconds=3, session_id="session-1", run_id="run-1", run_item_id="item-1",
+        attempt_id="attempt-1")
 
     with caplog.at_level(logging.WARNING, logger="src.runtime.resource_lease_manager"):
         assert not await manager.renew(lease, lease_seconds=3)
@@ -113,8 +114,20 @@ async def test_renew_rejection_preserves_boolean_contract_and_logs_safe_reason(c
     assert records[0].lease_renew_reason == reason
     assert records[0].resource_id == "agent-1"
     assert records[0].worker_id == "worker-1"
+    assert records[0].request_id == lease.request_id
+    assert records[0].trace_id == lease.trace_id
+    assert records[0].session_id == "session-1"
+    assert records[0].run_id == "run-1"
+    assert records[0].run_item_id == "item-1"
+    assert records[0].attempt_id == "attempt-1"
     assert records[0].fencing_token == 7
+    assert type(records[0].start_steady_ns) is int
+    assert type(records[0].end_steady_ns) is int
+    assert records[0].start_steady_ns <= records[0].end_steady_ns
     assert records[0].lease_renew_operation_seconds >= 0
+    assert records[0].lease_renew_operation_seconds == pytest.approx(
+        (records[0].end_steady_ns - records[0].start_steady_ns) / 1_000_000_000
+    )
     assert "lease_token" not in records[0].__dict__
 
 
@@ -132,19 +145,26 @@ async def test_renew_with_diagnostics_reuses_classification_and_duration():
 
 
 def test_renew_rejection_reason_is_rendered_without_lease_capabilities():
-    from src.core.log_format import ContextFormatter
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
 
     record = logging.LogRecord("resource-lease", logging.WARNING, "", 1,
         "resource_lease_renew_lost", (), None)
-    record.__dict__.update(resource_type="agent", lease_renew_reason="lease_missing",
-        resource_id="agent-1", worker_id="worker-1", fencing_token=7,
+    record.__dict__.update(request_id="request-1", trace_id="trace-1", session_id="session-1",
+        turn_id="turn-1", run_id="run-1", run_item_id="item-1", worker_id="worker-1",
+        resource_id="agent-1", attempt_id="attempt-1", resource_type="agent", lease_renew_reason="lease_missing",
+        fencing_token=7,
+        start_steady_ns=1_000_000_000, end_steady_ns=1_125_000_000,
         lease_renew_operation_seconds=0.125, lease_token="private-lease-token")
 
-    rendered = ContextFormatter("%(resource_id)s %(worker_id)s %(message)s").format(record)
+    ContextFilter().filter(record)
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
 
-    assert rendered.startswith("agent-1 worker-1 resource_lease_renew_lost")
+    assert "resource_lease_renew_lost" in rendered
+    assert "attempt-1" in rendered
     assert '"resource_type":"agent"' in rendered
     assert '"lease_renew_reason":"lease_missing"' in rendered
     assert '"fencing_token":7' in rendered
+    assert '"start_steady_ns":1000000000' in rendered
+    assert '"end_steady_ns":1125000000' in rendered
     assert '"lease_renew_operation_seconds":0.125' in rendered
     assert "private-lease-token" not in rendered
