@@ -36,7 +36,13 @@ app.state.docker_management_service = type("DockerStub", (), {
 })()
 client = TestClient(app)
 
-for path in ("/api/v1/settings/models", "/api/v1/docker/overview", "/metrics", "/docs"):
+for path in (
+    "/api/v1/settings/models",
+    "/api/v1/docker/overview",
+    "/api/v1/sessions/private/snapshots?include_graph_state=true",
+    "/metrics",
+    "/docs",
+):
     assert client.get(path).status_code == 401, path
     assert client.get(path, headers={"Authorization": "Bearer wrong-token"}).status_code == 401, path
 
