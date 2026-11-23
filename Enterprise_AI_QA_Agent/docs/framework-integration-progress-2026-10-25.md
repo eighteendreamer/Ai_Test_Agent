@@ -29600,3 +29600,23 @@ finally 恢复读回 `tick=9872/freq=8,092,955`，随后将 timesyncd 恢复到�
 | B／§5.1–5.2（loopback 官方 SDK 跨 Turn 与日志隐私子步） | §452 transcript 基线；§747 reader 类型；§749 本步 | `tests/test_framework_context_transcript.py`；现有 `tests/test_framework_context_runtime.py`、SessionDetail/snapshot/export 消费测试 | transcript 53 passed；隔离 PG19／Redis＋24 组合本机官方 SDK 24 passed；三个权限／日志消费者 3 passed、1 Starlette deprecation warning；compileall/diff check 通过 | 真实 provider/跨 provider 签名兼容、快照/导出更广访问主体矩阵及 B 阶段总验收仍待。先前第三方 endpoint 授权未给费用币种金额及 endpoint 计价／账户硬限额，未发送外部请求；H07、A2-2 个人身份与正式裁决、A2-3/A3/C/D/E/F 余项仍开放 | 本节与新增测试同一提交，见本次交付 |
 
 本步关闭本机合成服务下的官方 SDK 跨 Turn 组合验收与 reader 日志 canary，不宣称真实供应商兼容、B 完成或全系统接入；整体 goal 保持 active，剩余仍估 **4–8 周有效开发与验收**，另计身份、供应商／环境和发布等待。
+
+## 750. v4 B／§5.1、§15：跨 provider／transport transcript 漂移在 Worker claim 前拒绝（2026-11-24）
+
+### 依据与范围
+
+§5.1 要求跨 provider／模型兼容性显式检查，不能静默丢弃签名后继续；§749 已复核固定 `ChatOpenAI` 的本机跨 Turn 合成服务矩阵。沿 `AgentTaskDispatcher.handle_v2` → `FrameworkWorkerCapabilities.require_transcript_format` → 唯一 `FrameworkContextService.compatible_asset` reader 检查协议 gate，发现生产 reader 已有 provider 与 transport 一致性拒绝，但现有 `test_incompatible_context_is_deferred_before_claim[protocol]` 覆盖的是损坏消息闭合，不是合法摘要下的协议漂移。
+
+依据位置 → 问题 → 本步采用方式：`FrameworkContextService.compatible_asset` 对 v2.2／v2.3 资产比较声明的 `model_provider` 和 `model_transport`，`FrameworkWorkerCapabilities.require_transcript_format` 将同一 reader 复用于 claim 前准入 → 缺少独立反例证明有效 digest 下 provider／transport 漂移不会领取任务 → 在现有 fake dispatcher pre-claim 测试上增加两种完整 v2.2 原件：原件仍为 OpenAI Chat Completions，当前 binding 分别声明 Anthropic provider、OpenAI Responses transport；均重算有效摘要，断言 `TaskDeferred` 且 `tasks.claimed` 为空。沿用现有单 reader／唯一投影链，不加兼容分支或生产代码。
+
+### TDD 与实际验证
+
+本步仅补已存在生产拒绝逻辑的合同覆盖，未改变行为，因此不伪造产品红测。两个新增有效摘要漂移样本均在 claim 前拒绝；定向准入测试 **8 passed／7.13 秒**，完整 `test_framework_context_transcript.py` **55 passed／6.47 秒**，无 skip/deselect/error。目标文件 `compileall` 退出 0；`git diff --check` 通过（仅有仓库现存 LF→CRLF 提示）。未连接 PG／Redis、未运行 Worker 子进程、未调用外部供应商；替身范围是 `AgentTaskDispatcher` admission 的现有单元 Harness。
+
+有一次 `compileall` 从仓库根目录使用了 `tests/...` 的错误相对路径，输出 `Can't list`，不能计作验证；随后在 `Agent_Server` 工作目录以正确路径重跑成功。ruff／mypy 未运行。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1、§15（跨 Turn 协议漂移的 claim 前拒绝子步） | §749 SDK 跨 Turn 基线；§750 本步 | `Agent_Server/tests/test_framework_context_transcript.py`；生产复用 `FrameworkContextService.compatible_asset` 与 `FrameworkWorkerCapabilities.require_transcript_format` | 两个有效摘要 provider／transport 漂移负例；目标 8 passed、模块 55 passed；compileall/diff check 通过 | 本步不证明真实 provider 签名互通；当前策略对协议不同显式 defer。真实供应商／经过验收的跨协议投影仍待，未提供 endpoint 费用上限／硬限额，故不发送外部请求；H07、A2-2 个人身份／正式裁决、A2-3/A3/B/C/D/E/F 其余出口及整体仍开放 | 测试与本节单独提交，见本步交付 |
+
+本步只补足 B 的跨 provider／transport reader 门禁负例，不表示 B、P0 或全系统完成；整体 v4 goal 继续 active，剩余仍估 **4–8 周有效开发与验收**，另计身份、供应商／环境和发布等待。

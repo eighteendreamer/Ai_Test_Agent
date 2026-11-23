@@ -328,7 +328,10 @@ def test_context_runtime_capability_is_explicit_and_keeps_legacy_support(enabled
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["old_reader", "legacy_binding", "bad_digest", "wrong_model", "schema1", "protocol"])
+@pytest.mark.parametrize("case", [
+    "old_reader", "legacy_binding", "bad_digest", "wrong_model", "schema1", "protocol",
+    "provider_mismatch", "transport_mismatch",
+])
 async def test_incompatible_context_is_deferred_before_claim(case):
     from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatcher
     from src.infrastructure.redis_task_queue import QueuedTask
@@ -349,6 +352,16 @@ async def test_incompatible_context_is_deferred_before_claim(case):
         from src.schemas.framework_transcript import framework_transcript_asset
         asset = framework_transcript_asset(session_id=session.id, source_turn_id="old-turn",
             runtime_version="v2.0.0", framework_messages=asset["framework_messages"]).model_dump(mode="json")
+    if case in {"provider_mismatch", "transport_mismatch"}:
+        selected = selected.model_copy(update={
+            "runtime_version": "v2.2.0",
+            "model_provider": "anthropic" if case == "provider_mismatch" else "openai",
+            "model_transport": "openai_chat_completions" if case == "provider_mismatch" else "openai_responses",
+        })
+        asset.update(runtime_version="v2.2.0", model_provider="openai",
+            model_transport="openai_chat_completions")
+        asset["content_sha256"] = approval_value_hash({key: value for key, value in asset.items()
+            if key != "content_sha256"})
     if case == "protocol":
         asset["framework_messages"].pop(2)
         asset["content_sha256"] = approval_value_hash({key: value for key, value in asset.items() if key != "content_sha256"})
