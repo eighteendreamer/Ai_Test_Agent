@@ -569,6 +569,203 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
+async def test_native_summary_covers_complete_signed_tool_batch_across_provider_turn(
+    projection_harness, tmp_path, context_project, monkeypatch, transport,
+):
+    """Summary uses an explicit text projection while transcript coverage keeps native history closed."""
+    from langchain_core.messages import HumanMessage, ToolMessage, messages_to_dict
+    from langchain_core.tools import tool
+    from src.application.context.memory_runtime_service import MemoryRuntimeService
+    from src.application.model_adapters.official_chat_model_factory import OfficialChatModelFactory
+    from src.application.sessions.session_service import SessionService
+    from src.infrastructure.postgres_vector_memory_store import PostgresVectorMemoryStore
+    from src.schemas.framework_transcript import FrameworkTranscriptPreparation
+    from tests import test_framework_chat_models as provider_module
+    from tests.test_framework_model_policy import force_summary
+    from tests.test_framework_turn_context import assembly_components, build_assembly
+
+    force_summary(monkeypatch)
+    h = projection_harness
+    h.effects = []
+    h.sessions._project_service = context_project.service
+    await h.tasks.finish(h.owner, status="completed", result_status="completed")
+    session = await h.store.get_session(h.session_id)
+    session.status = SessionStatus.idle
+    session.project_id = context_project.project.id
+    await h.store.save_session(session)
+
+    calls = PostgresFrameworkModelCalls(h.settings)
+    await calls.initialize()
+    h.tables.extend([calls.budgets_table, calls.calls_table, calls.uploads_table])
+    h.settings.database.postgres_memory_table = f"agent_test_summary_memory_{uuid4().hex[:12]}"
+    memory = PostgresVectorMemoryStore(h.settings)
+    await memory.initialize()
+    h.tables.append(h.settings.database.postgres_memory_table)
+    h.sessions._memory_runtime_service = MemoryRuntimeService(memory)
+
+    phase = {"name": "seed", "calls": 0}
+
+    def response_factory(_body):
+        phase["calls"] += 1
+        call_index = phase["calls"]
+        if phase["name"] == "seed" and call_index == 1:
+            response = provider_module._tool_reply(transport)
+        else:
+            response = provider_module._reply(transport)
+            if phase["name"] == "turn":
+                marker = "NATIVE_SUMMARY_MARKER" if call_index == 1 else "TURN_FINAL_MARKER"
+                if transport == "openai_chat_completions":
+                    response["choices"][0]["message"]["content"] = marker
+                elif transport == "openai_responses":
+                    response["output"][0]["content"][0]["text"] = marker
+                elif transport == "anthropic_messages":
+                    response["content"][0]["text"] = marker
+                else:
+                    response["candidates"][0]["content"]["parts"][0]["text"] = marker
+        identity = f"summary_{transport}_{phase['name']}_{call_index}"
+        if transport == "google_gemini_generate_content":
+            response["responseId"] = identity
+        else:
+            response["id"] = identity
+        if transport == "openai_responses":
+            for index, item in enumerate(response.get("output", [])):
+                if item.get("type") == "message":
+                    item["id"] = f"{identity}_message_{index}"
+        return response
+
+    with provider_module._provider(transport, response_factory=response_factory) as (url, requests):
+        config = _config(transport, url, key="fake")
+        fingerprint = model_config_fingerprint(config)
+
+        @tool
+        def inspect_source(path: str) -> str:
+            """Read a synthetic source file for the provider-native transcript fixture."""
+            return "original evidence"
+
+        seed_model = OfficialChatModelFactory(timeout_seconds=5).build_model(
+            config, "local-fixture-marker",
+        ).bind_tools([inspect_source])
+        seed_user = HumanMessage(id="native-summary-source-user", content="Earlier signed review")
+        seed_call = await seed_model.ainvoke([seed_user])
+        call, = seed_call.tool_calls
+        assert call["name"] == "inspect_source"
+        seed_tool = ToolMessage(id="native-summary-source-tool", tool_call_id=call["id"],
+            name=call["name"], content="original evidence")
+        seed_answer = await seed_model.ainvoke([seed_user, seed_call, seed_tool])
+        seed_messages = messages_to_dict([seed_user, seed_call, seed_tool, seed_answer])
+
+        source_turn = "native-summary-source-turn"
+        source_binding = make_binding(h.session_id, source_turn, runtime_version="v2.2.0",
+            model_config_fingerprint=fingerprint, model_provider=config.provider,
+            model_transport=config.transport)
+        source_preparation = FrameworkTranscriptPreparation(session_id=h.session_id, turn_id=source_turn,
+            source_input_message_id="source-input", covered_message_ids=["source-input"],
+            business_message_map={"source-input": [seed_user.id]}, model_config_fingerprint=fingerprint,
+            model_provider=config.provider, model_transport=config.transport, input_message_count=1,
+            input_messages_sha256=approval_value_hash(seed_messages[:1]))
+        source_state = {
+            "turn_id": source_turn,
+            "control_state": "completed",
+            "termination_reason": "completed",
+            "model_response_summary": {"harness": "deepagents"},
+            "framework_messages": seed_messages,
+            "context_bundle": {
+                "runtime_binding": source_binding.model_dump(mode="json"),
+                "framework_transcript_preparation": source_preparation.model_dump(mode="json"),
+                "framework_model_protocol": {"provider": config.provider, "transport": config.transport},
+            },
+        }
+        source_asset = SessionService._build_framework_transcript_asset(
+            h.session_id, source_state, assistant_message_id="source-answer",
+        )
+        from tests.test_framework_context_transcript import message
+
+        latest = await h.store.get_session(h.session_id)
+        latest.messages = [
+            message("source-input", "user", "Earlier signed review", source_turn),
+            message("source-answer", "assistant", _text(seed_answer), source_turn),
+        ]
+        latest.metadata["framework_transcript_asset"] = source_asset
+        await h.store.save_session(latest)
+
+        requests.clear()
+        phase.update(name="turn", calls=0)
+        h.binding = make_binding(h.session_id, f"native-summary-turn-{uuid4().hex}",
+            runtime_version="v2.3.0", model_config_fingerprint=fingerprint,
+            model_provider=config.provider, model_transport=config.transport)
+        budget = FrameworkModelBudget(max_calls=3, max_tokens=500_000,
+            deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            model_config_fingerprints={"fake": fingerprint})
+        payload = make_payload().model_copy(update={"content": "Summarize the signed review", "mode_key": "default",
+            "model_key": "fake",
+            "agent_key": "context-reviewer", "skill_keys": ["tdd-review"],
+            "context": {"requested_tool_keys": ["inspect_value"]}})
+        admitted = make_message(h, h.binding).model_copy(update={"content": payload.content})
+        command = make_command(h, h.binding).model_copy(update={"project_id": latest.project_id})
+        submitted = await h.tasks.submit_v2(command, payload, admitted,
+            idempotency_key=uuid4().hex, model_budget=budget)
+
+        policy = FrameworkModelCallPolicy(calls=calls, model_config_resolver=lambda key: config)
+        build_runtime(h, model_call_policy=policy)
+        models = ModelRuntimeService(SimpleNamespace(get_runtime_config=lambda key: config), h.settings)
+        h.runtime._model_runtime_service = models
+        h.runtime._deep_agent_bound_runtime_adapter._model_resolver = models.resolve_langchain_chat_model
+        parts = assembly_components(tmp_path, tools=h.registry)
+        parts.project_service = context_project.service
+        h.runtime._turn_context_assembly = build_assembly(parts)
+        h.sessions._runtime_service = h.runtime
+
+        owner = await h.tasks.claim(submitted.id, worker_id="native-summary-context", expected_binding=h.binding)
+        await h.tasks.begin(owner, resource_id="native-summary-context", fencing_token=1)
+        monitor = asyncio.create_task(asyncio.Event().wait())
+        try:
+            response = await h.sessions.execute_claimed_message(owner, ownership_monitor=monitor)
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+
+        assert response.session.status.value == "completed"
+        assert response.output.content == "TURN_FINAL_MARKER"
+        assert len(requests) == 2
+        summary_body = requests[0]["body"]
+        agent_body = requests[1]["body"]
+        summary_wire = json.dumps(summary_body, ensure_ascii=False)
+        agent_wire = json.dumps(agent_body, ensure_ascii=False)
+        # The pinned project summarizer intentionally converts its closed native history to
+        # one XML HumanMessage for the summary-only request; this is not used as new-turn history.
+        assert "<messages>" in summary_wire and "inspect_source" in summary_wire
+        assert "original evidence" in summary_wire and "native-call" in summary_wire
+        if transport == "anthropic_messages":
+            assert "fixture-signature" not in summary_wire
+        elif transport == "google_gemini_generate_content":
+            assert "Zml4dHVyZS1zaWduYXR1cmU=" not in summary_wire
+
+        native_call_id = next(item["data"].get("id") for item in seed_messages
+            if item["type"] == "ai" and item["data"].get("tool_calls"))
+        native_tool_id = next(item["data"].get("id") for item in seed_messages if item["type"] == "tool")
+        await h.tasks.finish(owner, status="completed", result_status="completed")
+        projected = (await h.store.get_session(h.session_id)).metadata["framework_transcript_asset"]
+        assert projected["schema_version"] == 3 and projected["summary_coverage"]
+        covered_ids = projected["summary_coverage"]["covered_message_ids"]
+        assert (native_call_id in covered_ids) == (native_tool_id in covered_ids)
+        projected_wire = json.dumps(projected["framework_messages"], ensure_ascii=False)
+        assert "native-call" in projected_wire and "original evidence" in projected_wire
+        if transport == "anthropic_messages":
+            assert "fixture-signature" in projected_wire
+        elif transport == "google_gemini_generate_content":
+            assert "Zml4dHVyZS1zaWduYXR1cmU=" in projected_wire
+        assert "NATIVE_SUMMARY_MARKER" in agent_wire
+        assert "native-call" not in agent_wire
+        assert not any(item["data"].get("additional_kwargs", {}).get("lc_source") == "summarization"
+            for item in projected["framework_messages"])
+        ledger = await calls.snapshot(h.binding)
+        assert [item.intent.purpose for item in ledger.calls] == ["summary", "agent"]
+        assert all(item.phase == "completed" for item in ledger.calls)
+        assert h.effects == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["old_reader", "legacy_binding", "bad_digest", "old_assembly_reader"])
 async def test_real_durable_task_is_not_claimed_when_transcript_capability_is_incompatible(harness, case):
     from src.infrastructure.redis_task_queue import QueuedTask

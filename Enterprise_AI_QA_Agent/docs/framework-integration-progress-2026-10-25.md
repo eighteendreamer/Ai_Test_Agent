@@ -30428,3 +30428,46 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_ta
 | C／§10.2、§13.3 H07（later Turn 已 queued 时旧 owner `aput`／`aput_writes` 受 fence；checkpoint／pending writes／later task 均不被旧 owner 修改） | §761 原中断；§767 unknown；§768 旧 owner 模型结算 fencing；§771 后续输入；§772 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；既有 `test_framework_task_control.py::test_http_interrupt_revokes_owner_before_worker_poll_and_blocks_late_writes`；无产品源码变更 | 官方 saver 对两种旧写都拒绝；隔离 PG 三类 checkpoint 原始行与 task／Session／stage／事件／ledger 前后相等；双 SSE 参数 2 passed；旧 owner 原合同 2 passed；compileall／diff check 通过 | 未覆盖自然短租约根因、跨主机切换与恢复后实际执行 newer Turn 的全生命周期；H07、P0 与 A1–F 仍开放 | 本节与测试同一提交（本记录所在 commit） |
 
 本步只增加 H07 的旧 owner 写竞争现场证据，不表示 H07、C 或全系统完成。整体 goal 继续 active，剩余有效开发与验收粗估 **4–8 周**，个人身份、供应商费用上限、跨主机与发布等待另计。
+
+## 773. v4 B／§5.1、§15：四种固定 transport 的摘要覆盖与原生签名工具批次（2026-11-24）
+
+### 依据、差异与采用方式
+
+承接 §749 的 Chat 摘要／覆盖基线、§765 四种固定 SDK 的持久跨 Turn 与 legacy 夹层、§766 四种 transport 原生工具／签名经过唯一 transcript 发布器。§762 已复验审批原生 `messages` 严格比较；该特定顺序缺陷已可作为前置。§764 当前原参数没有复现自然失租，所以 H07 首因仍未定。本步属于 B／§5.1 的上下文摘要边界，不依赖 H07 租约首因；不关闭 P0/H07。
+
+参考位置 → 问题 → 本项目采用方式：`src/application/deep_agents/model_call_middleware.py::governed_summarization` 以固定 `get_buffer_string(..., format="xml")` 把已裁剪历史包装成摘要专用 `HumanMessage`；固定 `deepagents==0.7.13` 的 `middleware/summarization.py` 产生原 cutoff event；`FrameworkNativeSummaryCoverage.require_messages` 校验原消息完整序列、summary 后保留尾段的工具协议闭合及前缀身份／hash → 已有 §749 在 Chat 组合验证摘要，§765／§766 在四种 transport 验证跨 Turn／签名，但没有将“官方 SDK 生成的签名工具批次 → 持久 transcript → v2.3 新 Turn 摘要请求 → 覆盖闭合”放在同一真实隔离链路 → 复用原 `projection_harness`、唯一 `SessionService._build_framework_transcript_asset` 发布器、四种固定 `OfficialChatModelFactory` SDK、官方 Deep Agents summarization middleware 和项目现有模型账本；仅扩展集成测试，不加新投影器或恢复分支。项目本地课程 `项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html` 的轨迹合同强调逐项检查 Action／Observation 与终止；本测试据此断言原生工具调用与结果、摘要边界和最终 Turn，而不以非空答案单独判通过。未依赖其他项目实现，因为本项目已有相同 SDK／发布器／覆盖模型可复用。
+
+### TDD 与失败诊断
+
+这是既有行为的验证扩展，没有预期生产代码修复；不虚构一个生产红测。首次新增用例出现 **1 failed、3 deselected**，停在 fixture 装配：默认 `code_review` 模式引入了临时技能根目录里不存在的 `ci-pipeline-review/SKILL.md`，为测试显式选用 default mode 后进入目标链路。之后的 Anthropic 断言失败揭示了测试对摘要请求的错误预期：它将摘要专用文本请求误当成原生续跑请求。回查本项目 `governed_summarization` 与固定版 Deep Agents 后确认，XML 文本只进入摘要调用；它不作为新 Turn 原生历史，原签名仍由官方消息 serializer 保存在完整 transcript，v2.3 覆盖材料必须保持工具调用与结果同在覆盖前缀或同在尾部。测试改为验证这一显式投影合同，不改生产代码或放宽终态消息比较。
+
+修正合同后又发现两项测试代码问题：Harness 未初始化无领域副作用断言列表；一次插入把原四 transport 重建用例末尾的两个断言移到了新用例作用域。通过与 HEAD 的原文件尾部比较恢复了旧用例，并修正新 Harness；这些失败都不是生产协议缺陷。所有红测／修正日志和 JUnit 保存在忽略目录 `.codex-logs/`，未覆盖历史原件，不纳入提交。
+
+### 实际验证
+
+```powershell
+# Agent_Server；官方四 transport SDK＋loopback 合成 provider，官方 Deep Agents／Session，真实隔离 PG19／Redis。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_context_runtime.py -q -rs --tb=short `
+  --junitxml .codex-logs/b-context-runtime-summary-signature-final-20261124.xml
+# 44 passed／204.86 秒；JUnit tests=44、failures=0、errors=0、skipped=0。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_framework_context_transcript.py tests/test_framework_chat_models.py `
+  tests/test_framework_turn_context.py -q -rs --tb=short `
+  --junitxml .codex-logs/b-context-consumers-final-20261124.xml
+# 130 passed／34.93 秒；JUnit tests=130、failures=0、errors=0、skipped=0。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_framework_context_runtime.py
+# compileall exit 0；目标文件 git diff --check exit 0。
+```
+
+`tests.isolated_live_services` 预检并连接本轮专用 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；模型流量仅到测试进程的 loopback 合成 endpoint。最终四 transport 测试确认摘要 XML 包含工具名、调用 ID、工具结果；Anthropic thinking signature 与 Gemini thoughtSignature 保留在原始正式 transcript；summary coverage 没有拆开该原生工具批次；后续 agent 请求消费 summary 内容；账本仅有 summary／agent 两次已完成模型请求，未执行领域工具。真实供应商、RustFS、独立外部 Worker 与跨主机未在本步验证。
+
+`test_framework_summary_faults_live.py` 需要 `RUN_LIVE_RUSTFS_TESTS=1` 和真实 RustFS；当前 Settings 的 endpoint 未确认是 loopback，因此没有启用门禁或连接该目标。Ruff／mypy 未运行，本步没有依赖变更；未接触共享 `bigdata-major`／5432。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1、§15（四种固定 SDK 的摘要覆盖范围、完整原生工具批次和 provider 签名） | §749 Chat 摘要；§762 P0 messages 复验；§765 四 transport 跨 Turn；§766 原生签名发布／消费；§773 本步 | `Agent_Server/tests/test_framework_context_runtime.py::test_native_summary_covers_complete_signed_tool_batch_across_provider_turn`；生产模块仅复用 `model_call_middleware.py`、`FrameworkNativeSummaryCoverage` 与现有 transcript 发布器 | 四 transport 官方 SDK＋loopback＋隔离 PG/Redis 的上下文模块 44 passed；SDK／transcript／装配消费者 130 passed；无 skip；compileall／diff check 通过 | 只证明固定 SDK 与合成 endpoint 的本机摘要投影和原生归档；真实供应商签名／计费、更多身份主体、独立 Worker／跨主机及 B 总验收仍待。H07 自然短租约首因、A2-2 个人 SSO／正式裁决、A2-3/A3/C/D/E/F 其余出口仍开放 | 本节与测试同一提交，ID 见交付 |
+
+本步只验证 B 的四 transport 摘要／签名组合，不表示 B、P0/H07 或全系统完成。整体 goal 继续 active；当前粗估余 **4–8 周有效开发与验收**，个人身份、供应商费用硬上限、跨主机环境与发布等待另计。
