@@ -26,7 +26,7 @@ from tests.test_framework_checkpoint_fencing import checkpoint_harness
 from tests.test_framework_approval_projection import projection_harness
 from tests.test_framework_approval_runtime import build_runtime
 from tests.test_framework_context_transcript import context_case, covered_asset
-from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _reply
+from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _reply, _text, _tool_reply
 from tests.test_live_postgres_concurrency import _drop_tables
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
@@ -323,10 +323,14 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
     from src.application.runtime.tool_runtime_service import ToolRuntimeService
     from src.application.runtime.runtime_service import RuntimeService
     from src.application.skills.skill_runtime_service import SkillRuntimeService
+    from src.application.model_adapters.official_chat_model_factory import OfficialChatModelFactory
     from src.graph.builder import build_agent_graph
     from src.runtime.control import RuntimeControlRegistry
     from src.schemas.agent_task import AgentTaskCommand
     from src.registry.skills import SkillRegistry
+    from src.schemas.framework_transcript import FrameworkTranscriptPreparation
+    from langchain_core.messages import HumanMessage, ToolMessage, messages_to_dict
+    from langchain_core.tools import tool
 
     h = projection_harness
     h.sessions._project_service = context_project.service
@@ -344,7 +348,7 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
 
     def unique_reply(_body):
         nonlocal reply_index
-        reply = _reply(transport)
+        reply = _tool_reply(transport) if reply_index == 0 else _reply(transport)
         # The fixed Responses SDK uses response.id as AIMessage.id; add_messages merges by message ID.
         identity = f"context_{transport}_{reply_index}"
         reply_index += 1
@@ -361,6 +365,44 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
         config = _config(transport, url, key="fake")
         fingerprint = model_config_fingerprint(config)
         policy = FrameworkModelCallPolicy(calls=calls, model_config_resolver=lambda key: config)
+
+        @tool
+        def inspect_source(path: str) -> str:
+            """Read a synthetic source file for the provider-native transcript fixture."""
+            return "original evidence"
+
+        seed_model = OfficialChatModelFactory(timeout_seconds=5).build_model(config, "local-fixture-marker")
+        seed_model = seed_model.bind_tools([inspect_source])
+        seed_user = HumanMessage(id="native-old-user", content="Earlier review")
+        seed_tool_call = await seed_model.ainvoke([seed_user])
+        call, = seed_tool_call.tool_calls
+        assert call["name"] == "inspect_source" and call["args"] == {"path": "main.py"}
+        seed_tool_result = ToolMessage(id="native-old-tool", tool_call_id=call["id"], name=call["name"],
+            content="original evidence")
+        seed_answer = await seed_model.ainvoke([seed_user, seed_tool_call, seed_tool_result])
+        assert _text(seed_answer) == "fixture answer" and seed_answer.id
+        seed_messages = messages_to_dict([seed_user, seed_tool_call, seed_tool_result, seed_answer])
+        # Keep only the service-under-test requests; fixture model replies above created the source asset.
+        requests.clear()
+        source_binding = make_binding(h.session_id, "old-turn", runtime_version="v2.2.0",
+            model_config_fingerprint=fingerprint, model_provider=config.provider, model_transport=config.transport)
+        preparation = FrameworkTranscriptPreparation(session_id=h.session_id, turn_id="old-turn",
+            source_input_message_id="old-user", covered_message_ids=["old-user"],
+            business_message_map={"old-user": [seed_user.id]}, model_config_fingerprint=fingerprint,
+            model_provider=config.provider, model_transport=config.transport, input_message_count=1,
+            input_messages_sha256=approval_value_hash(seed_messages[:1]))
+        seed_state = {
+            "turn_id": "old-turn", "control_state": "completed", "termination_reason": "completed",
+            "model_response_summary": {"harness": "deepagents"}, "framework_messages": seed_messages,
+            "context_bundle": {"runtime_binding": source_binding.model_dump(mode="json"),
+                "framework_transcript_preparation": preparation.model_dump(mode="json"),
+                "framework_model_protocol": {"provider": config.provider, "transport": config.transport}},
+        }
+        from src.application.sessions.session_service import SessionService
+
+        native_asset = SessionService._build_framework_transcript_asset(
+            h.session_id, seed_state, assistant_message_id="old-answer")
+        assert native_asset["framework_messages"] == seed_messages
 
         def rebuild_runtime():
             nonlocal parts
@@ -455,17 +497,17 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
             admitted = make_message(h, h.binding).model_copy(update={"content": input_text})
             command = make_command(h, h.binding).model_copy(update={"project_id": session.project_id})
             if index == 0:
-                from tests.test_framework_context_transcript import covered_asset, message
+                from tests.test_framework_context_transcript import message
 
                 latest = await h.store.get_session(h.session_id)
                 admitted_at = admitted.created_at
                 latest.messages = [
                     message("old-user", "user", "Earlier review", "old-turn").model_copy(
                         update={"created_at": admitted_at - timedelta(seconds=2)}),
-                    message("old-answer", "assistant", "Earlier answer", "old-turn").model_copy(
+                    message("old-answer", "assistant", _text(seed_answer), "old-turn").model_copy(
                         update={"created_at": admitted_at - timedelta(seconds=1)}),
                 ]
-                latest.metadata["framework_transcript_asset"] = covered_asset(latest, h.binding)
+                latest.metadata["framework_transcript_asset"] = native_asset
                 await h.store.save_session(latest)
             submitted = await h.tasks.submit_v2(command, payload, admitted,
                 idempotency_key=uuid4().hex, model_budget=budget)
@@ -484,17 +526,41 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
                 "Earlier review", "FIRST_REBUILT_INPUT", "LEGACY_MIDDLE_INPUT", "CURRENT_REBUILT_INPUT")
             assert all(wire.count(item) == 1 for item in expected_context), (transport, wire)
             if index == 1:
-                assert wire.count("fixture answer") == 2
-                if transport == "google_gemini_generate_content":
+                assert wire.count("fixture answer") == 3
+                body = requests[-1]["body"]
+                if transport == "openai_chat_completions":
+                    calls = [call for item in body["messages"] for call in item.get("tool_calls", [])
+                        if call.get("id") == "native-call"]
+                    results = [item for item in body["messages"] if item.get("role") == "tool"
+                        and item.get("tool_call_id") == "native-call"]
+                    assert len(calls) == len(results) == 1
+                    assert calls[0]["function"]["name"] == "inspect_source"
+                elif transport == "openai_responses":
+                    calls = [item for item in body["input"] if item.get("type") == "function_call"
+                        and item.get("call_id") == "native-call"]
+                    results = [item for item in body["input"] if item.get("type") == "function_call_output"
+                        and item.get("call_id") == "native-call"]
+                    assert len(calls) == len(results) == 1
+                    assert calls[0]["name"] == "inspect_source"
+                elif transport == "anthropic_messages":
+                    blocks = [block for item in body["messages"] for block in item.get("content", [])
+                        if isinstance(block, dict)]
+                    calls = [block for block in blocks if block.get("type") == "tool_use"
+                        and block.get("id") == "native-call"]
+                    results = [block for block in blocks if block.get("type") == "tool_result"
+                        and block.get("tool_use_id") == "native-call"]
+                    assert len(calls) == len(results) == 1
+                    assert calls[0]["name"] == "inspect_source"
+                    assert "fixture-signature" in wire
+                else:
                     contents = requests[-1]["body"]["contents"]
                     function_calls = [part["functionCall"] for item in contents for part in item.get("parts", [])
                         if "functionCall" in part]
                     function_results = [part["functionResponse"] for item in contents for part in item.get("parts", [])
                         if "functionResponse" in part]
-                    assert [item["name"] for item in function_calls] == ["inspect"]
-                    assert [item["name"] for item in function_results] == ["inspect"]
-                else:
-                    assert wire.count("previous-call") >= 2
+                    assert [item["name"] for item in function_calls] == ["inspect_source"]
+                    assert [item["name"] for item in function_results] == ["inspect_source"]
+                    assert "Zml4dHVyZS1zaWduYXR1cmU=" in wire
             previous_output = response.output.id
             await h.tasks.finish(owner, status="completed", result_status="completed")
 

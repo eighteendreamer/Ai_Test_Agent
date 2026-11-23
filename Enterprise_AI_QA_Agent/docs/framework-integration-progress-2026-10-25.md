@@ -30206,3 +30206,19 @@ E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_contex
 | B／§5.1、§15（官方四 transport 的持久跨 Turn、服务重建、legacy 夹层与当前输入唯一性） | §749 已有 Chat 24 组合；§750 协议漂移准入；§762 P0 messages 当前复验；§764 H07 未复现说明；§765 本步 | `Agent_Server/tests/test_framework_context_runtime.py::test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_input_once`；沿用 `test_framework_chat_models.py` 官方 SDK／loopback fixture；无生产代码修改 | 隔离 PG19／Redis context runtime 40 passed；四 transport 重建子组 4 passed；SDK 51 passed；transcript／turn-context 79 passed；compileall 通过 | 仅证明本机固定 SDK＋合成 endpoint、真实隔离 PG／Redis 的该跨 Turn 子链。跨 Turn 的各协议原生签名端到端矩阵、真实 provider 签名／计费、独立 Worker／跨主机、B 总验收仍待；H07 根因、A2-2 无个人 SSO 的人工身份／正式裁决、A2-3/A3/C/D/E/F 仍开放 | 测试与本节同一提交，commit ID 见本次交付 |
 
 本步扩展已验证的上下文路径，不代表 B、P0 或全系统完成。整体 v4 goal 保持 active；剩余仍粗估 **4–8 周有效开发与验收**，个人身份／供应商费用硬上限、跨主机环境与发布等待另计。
+
+## 766. v4 B／§5.1、§15：四种 transport 的原生工具与签名经发布器跨 Turn 消费（2026-11-24）
+
+### 依据与范围
+
+续接 §765：四种固定 SDK 已在持久跨 Turn 中收到同一历史和 legacy 夹层，但其来源工具轨迹仍由通用 `covered_asset` 构造，不能证明 Anthropic／Gemini 的原生签名确实经过 transcript 发布和新 Turn wire。参考位置 → 问题 → 采用方式：`test_framework_chat_models.py::_tool_reply`／`_provider` 与 `OfficialChatModelFactory` 已能用四个固定 SDK 对 loopback endpoint 生成闭合原生工具调用、结果及协议字段；`SessionService._build_framework_transcript_asset` 是生产唯一发布器；`FrameworkContextService.publish` 要求原始 binding、准备证明、provider／transport 与前缀 digest 一致 → 缺少 provider 原生消息经此发布器进入持久 Session，再由重建后的 Deep Agents Turn 跨 legacy 夹层实际消费的证据 → 在原四 transport 服务重建 Harness 中先用固定 SDK loopback 生成真实 LangChain 原生 `AIMessage`／`ToolMessage`，组装原输入准备证明并调用同一 SessionService 发布器产出 v2.2 transcript；随后走真实隔离 PG／Redis 和 Deep Agents 两轮，中间执行既有 legacy 图，并逐 transport 核对 wire 上工具调用／结果配对及 Anthropic thinking signature、Gemini thoughtSignature。未改生产代码、API、schema、依赖、Runner 或恢复逻辑。
+
+这是已有行为的覆盖扩展，不是产品行为修复，不人为制造产品红测。种子工具结果是本机合成 fixture，不执行领域 Runner；模型请求仅发往 loopback。四 transport 目标组 **4 passed／32.01 秒**。包含此子步的完整 `test_framework_context_runtime.py` 在唯一后续改动（移除未使用的局部 fixture import）前 **40 passed／191.89 秒，无 skip**；该局部 import 清理后的最终源码四 transport 定向组再次 **4 passed／32.01 秒**。定向 `compileall` 与 `git diff --check` 通过。Ruff 固定环境仍不可用（§765 已验证 `No module named ruff`），未安装依赖。
+
+隔离入口复核目标为 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；未连接／查询／配置／重启共享 `bigdata-major`／5432。真实供应商 endpoint、计价与签名互通仍未验，不把本机 SDK 合成响应升级成 E3。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1、§15（固定四 transport 原生工具批次／签名进入生产 transcript 唯一发布器并由新 Turn 消费） | §749 跨 Turn Chat 基线；§750 漂移准入；§765 四 transport 上下文；§766 本步 | `Agent_Server/tests/test_framework_context_runtime.py::test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_input_once`；复用 `SessionService._build_framework_transcript_asset`；无生产代码修改 | 四 transport 当前原生工具／签名目标组 4 passed；context runtime 模块 40 passed；隔离 PG／Redis；compileall／diff check 通过 | 只证明固定 SDK＋loopback 合成服务和本机真实持久层的 transcript 发布／消费；未证明真实供应商签名／计费、独立 Worker／跨主机或全部身份访问主体；B 总验收及 H07 根因、A2-2 人工身份／正式裁决、A2-3/A3/C/D/E/F 仍开放 | 测试与本节同一提交，commit ID 见本次交付 |
+
+本步把跨 Turn 的 provider 原生工具轨迹／签名覆盖推进到本机固定四 SDK 及唯一生产发布器，但不表示 B、P0 或全系统完成。整体 v4 goal 保持 active；剩余仍粗估 **4–8 周有效开发与验收**，另计个人身份、供应商费用硬上限、跨主机与发布等待。
