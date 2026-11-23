@@ -28737,3 +28737,31 @@ compileall 与 diff check 退出 0，pip 输出 `No broken requirements found.`�
 | P0 §8.3 原生消息严格比较；A2-2 §8–§10／§15 审批图终态到资产空窗强杀恢复 | §53 原生只读 reader、§54 Delta 顺序根因、§712／§714–§716 当前矩阵、§717 本步 | `Agent_Server/tests/test_framework_approval_graph_input.py::test_original_approval_worker_hard_kill_recovers_only_original_projections` 的 `after_applied` 分支；质量门 §717 | 真实 spawned Worker 强杀目标 1 passed；五种审批重建／接管窗口 5 passed；compileall、pip check、diff check 与 PostgreSQL 原配置恢复通过 | 本步没复现生产漂移，只加严真实强杀合同。A2-2 其余材料／故障窗口、自然短租约 H07、官方 saver conformance、真实供应商/RustFS/Runner、E4 与 A1/A2-3/A3/B/C/D/E/F 完整出口仍待 | 测试／质量门 `4cef7d22a`；本节由单独 docs commit 提交 |
 
 本步只让原生消息严格比较进入一个独立 Worker 审批强杀窗口，不表示 P0、A2-2 或整体 v4 完成。按 §15 接续剩余 A2-2 材料与时序，再推进 A2-3、A3、B/C/D/E/F；项目剩余仍粗估 **4–8 周有效开发与验收**，环境、供应商和发布等待另计。
+
+## 718. B／v4 §5.2：会话快照完整图状态的隐私与认证边界（2026-11-23）
+
+续接 §717 `4cef7d22a`／`99e7da6f6`。本步审查原生 transcript、Prompt 和 checkpoint state 是否从 SessionDetail／默认快照／诊断快照意外泄漏。代码依据为 `SessionService._to_detail` 对内部 metadata 的剔除、`_snapshot_for_detail` 的图状态字段白名单、`list_snapshots(include_graph_state=False)` 默认收敛，以及实际 `APIAuthenticationMiddleware` 的全 API Bearer 门。先追加跨层契约测试再运行；新增正反断言均在未修改生产实现的当前源码通过，因此本步查实的是已有边界缺少针对性证据，而非运行时缺陷；没有伪造红灯，也不为凑 TDD 修改生产逻辑。
+
+参考位置 → 解决的问题 → 本项目采用方式：v4 §5.2 要求 SessionDetail、快照、导出与日志分别核对权限和脱敏；同文件 `_to_detail`／`_snapshot_for_detail`、快照默认参数与 `APIAuthenticationMiddleware` → 验证 checkpoint 中的原生 messages／冻结 Prompt 不进入普通投影，同时完整图状态只有显式选择且经过全局 API Bearer 认证后可读 → 使用含私有原生消息和 Prompt 标记的保存快照，对默认快照、SessionDetail、显式诊断读取分别断言；并把完整图 URL 纳入真实主应用的无／错误凭证拒绝矩阵，不更改路由和公开行为。
+
+### TDD 与验证
+
+新增 `test_snapshot_graph_state_is_opt_in_and_authentication_gated` 首次运行 **1 passed／9.34 秒**，并在补强真实主应用拒绝路径后对最终源码运行受影响消费者集合 **31 passed／17.41 秒**，无 failure/error/skip/deselect。另直接运行真实主应用鉴权目标 **1 passed／11.93 秒**。因现有生产契约已经满足预期，测试从首轮即绿；无生产代码变化。该快照内容测试使用真实 SessionService／路由、内存 SessionStore 和项目认证中间件，证明 HTTP 投影与权限门，不证明真实 PostgreSQL 的快照序列化、用户级 Session ACL 或导出／日志全部脱敏。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_api_authentication.py::test_real_app_protects_api_and_preserves_only_required_public_routes -q -rs --tb=short
+# 1 passed／11.93s
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_session_project_binding.py tests/test_api_authentication.py tests/test_session_store_limits.py tests/test_session_flow_projection.py -q -rs --tb=short
+# 31 passed／17.41s，无 skip/deselect
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_session_project_binding.py tests/test_api_authentication.py tests/test_session_store_limits.py tests/test_session_flow_projection.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+compileall 与目标 diff check 退出 0，pip 输出 `No broken requirements found.`；ruff/mypy 未运行。测试及质量门分别记录在 `725efc6e5`、`bebc7b491`，本节由独立 docs commit 提交（ID 见本轮交付报告）。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.2 快照来源、访问与隐私边界 | §718 | `Agent_Server/tests/test_session_project_binding.py::test_snapshot_graph_state_is_opt_in_and_authentication_gated`、`Agent_Server/tests/test_api_authentication.py::test_real_app_protects_api_and_preserves_only_required_public_routes`；质量门 §718 | 最终消费者集合 31 passed；真实主应用鉴权目标 1 passed；compileall、pip check、目标 diff check 通过；内存 store 仅证明 HTTP 投影，未声称真实 PG | 本步确认全局 Bearer 认证，不等于用户级 Session ACL；导出／日志脱敏与完整 B 的跨 Turn 实际请求、legacy 夹层、摘要／签名等验收仍待。P0 的自然短租约 H07 与官方 saver conformance 仍未关闭；A1/A2-1/A2-2/A2-3/A3/B/C/D/E/F 其它出口按 §15 持续推进 | 测试 `725efc6e5`、`bebc7b491`；本节单独 docs commit |
+
+本步只补齐并实测 B／§5.2 的 HTTP 快照隐私证据，不代表 B、P0 或整体 v4 完成。下步继续按 §15 依赖推进尚未验收的 A2-2 材料／故障窗及 A2-3、A3、B/C/D/E/F；全项目余量仍粗估 **4–8 周有效开发与验收**，环境、供应商和发布等待另计。
