@@ -29,7 +29,7 @@ def _require(condition: bool, reason: str) -> None:
         raise FrameworkApprovalRecoveryRequired(reason)
 
 
-def _api_task(job: dict, *, role: str) -> dict:
+def api_task_from_tool_job(job: dict, *, role: str) -> dict:
     payload = job.get("input_payload") or {}
     task = payload.get("task") if isinstance(payload, dict) else None
     _require(isinstance(payload, dict) and payload.get("worker_action") == "execute_task"
@@ -122,7 +122,7 @@ class FrameworkApprovalObservationJournal:
                 and (original_job["metadata"] or {}).get("framework_binding_id") == binding.binding_id
                 and original_job["input_payload"] == link.arguments and original_job["status"] == "running",
                 "Original ToolJob is no longer the unresolved effect named by its approval")
-            original_request = _api_task(original_job, role="Original")
+            original_request = api_task_from_tool_job(original_job, role="Original")
             _require(original_request.get("execution_mode") == "write"
                 and original_request.get("method") in {"POST", "PUT", "PATCH", "DELETE"}
                 and isinstance(original_request.get("path"), str) and original_request["path"],
@@ -136,7 +136,7 @@ class FrameworkApprovalObservationJournal:
                 and observer["session_id"] == binding.session_id and observer["tool_key"] == link.tool_key
                 and observer["status"] == "completed" and observer["completed_at"] is not None,
                 "Target observation requires a separate completed ToolJob in the original Session")
-            read_request = _api_task(observer, role="Observer")
+            read_request = api_task_from_tool_job(observer, role="Observer")
             _require(read_request.get("execution_mode") == "read" and read_request.get("method") == "GET"
                 and read_request.get("path") == original_request["path"]
                 and read_request.get("request_body") in (None, {}, ""),

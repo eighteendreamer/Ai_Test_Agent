@@ -2,9 +2,18 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.schemas.tool_job import ToolJobStatus
+
+
+class FrameworkApprovalEffectObservationProgress(BaseModel):
+    """Minimal, non-authoritative target-readback summary for operators."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    observer_tool_job_id: str = Field(min_length=1)
+    observed_at: datetime
+    authoritative: Literal[False] = False
 
 
 class FrameworkApprovalProgress(BaseModel):
@@ -25,3 +34,4 @@ class FrameworkApprovalProgress(BaseModel):
     decided_at: datetime | None = None
     delivered_at: datetime | None = None
     applied_at: datetime | None = None
+    effect_observations: list[FrameworkApprovalEffectObservationProgress] = Field(default_factory=list)

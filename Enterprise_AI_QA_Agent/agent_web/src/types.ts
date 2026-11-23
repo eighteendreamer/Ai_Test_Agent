@@ -912,6 +912,11 @@ export interface FrameworkApprovalProgress {
   decided_at?: string | null;
   delivered_at?: string | null;
   applied_at?: string | null;
+  effect_observations?: Array<{
+    observer_tool_job_id: string;
+    observed_at: string;
+    authoritative: false;
+  }>;
 }
 
 export interface SessionDetail {

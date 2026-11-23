@@ -925,6 +925,8 @@ export default {
   "approvalPanel.progress_rejected": "Execution rejected",
   "approvalPanel.progress_governance_denied": "Execution checks denied",
   "approvalPanel.progress_recovery_required": "Recovery reconciliation required",
+  "approvalPanel.observation_reconciliation_required": "Read-only observation; reconciliation is still required",
+  "approvalPanel.observation_non_authoritative": "Target read-back recorded (non-authoritative)",
   "approvalPanel.decision_approved": "Approved",
   "approvalPanel.decision_denied": "Rejected",
   "approvalPanel.current_action": "Current Action",

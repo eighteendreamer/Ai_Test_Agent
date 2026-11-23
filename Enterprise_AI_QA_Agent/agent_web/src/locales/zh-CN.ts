@@ -744,6 +744,8 @@ export default {
   "approvalPanel.progress_rejected": "已拒绝执行",
   "approvalPanel.progress_governance_denied": "执行前校验未通过",
   "approvalPanel.progress_recovery_required": "需要恢复对账",
+  "approvalPanel.observation_reconciliation_required": "只读观察，尚未完成对账",
+  "approvalPanel.observation_non_authoritative": "目标只读观察记录（非权威）",
   "approvalPanel.decision_approved": "已批准",
   "approvalPanel.decision_denied": "已拒绝",
   "approvalPanel.current_action": "当前操作",

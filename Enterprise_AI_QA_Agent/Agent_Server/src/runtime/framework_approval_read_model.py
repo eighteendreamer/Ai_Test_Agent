@@ -15,14 +15,23 @@ from src.runtime.framework_approval_continuation import TERMINAL_JOBS
 from src.runtime.framework_approval_journal import (
     FrameworkApprovalJournal, FrameworkApprovalRecoveryRequired, framework_approval_tables,
 )
+from src.runtime.framework_approval_observations import OBSERVATION_ARTIFACT_TYPE, OBSERVATION_METADATA_KEY, api_task_from_tool_job
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, runtime_owner_table
-from src.schemas.approval_progress import FrameworkApprovalProgress
+from src.schemas.approval_progress import FrameworkApprovalEffectObservationProgress, FrameworkApprovalProgress
 from src.schemas.controlled_case_approval_submission import ControlledCaseApprovalAdmission
-from src.schemas.framework_approval import FrameworkInterruptLink, approval_value_hash
+from src.schemas.framework_approval import (
+    FrameworkApprovalEffectObservation, FrameworkInterruptLink, approval_value_hash,
+)
 from src.schemas.runtime_binding import RuntimeBinding
 
 
 logger = logging.getLogger(__name__)
+
+
+class _ApprovalProgressRequiresRecovery(FrameworkApprovalRecoveryRequired):
+    def __init__(self, reason, effect_observations):
+        super().__init__(reason)
+        self.effect_observations = effect_observations
 
 
 class FrameworkApprovalReadModel:
@@ -55,6 +64,7 @@ class FrameworkApprovalReadModel:
             # All facts used for each phase come from one statement snapshot.
             cur.execute(f"""SELECT to_jsonb(a) AS approval, l.link, statement_timestamp() AS observed_at,
                 to_jsonb(r) AS receipt, to_jsonb(j) AS job, to_jsonb(t) AS task, to_jsonb(f) AS formal_task,
+                observation_rows.effect_observations,
                 o.runtime_binding, o.execution_state, o.task_id AS owner_task_id,
                 o.attempt_id AS owner_attempt_id, o.owner_token,
                 (o.expires_at > statement_timestamp()
@@ -74,8 +84,27 @@ class FrameworkApprovalReadModel:
                   WHERE original.session_id=a.session_id AND original.turn_id=o.turn_id
                   AND original.operation='case_execute' AND original.runtime_binding=o.runtime_binding
                   ORDER BY original.sequence DESC LIMIT 1) f ON TRUE
+                LEFT JOIN LATERAL (
+                  SELECT jsonb_agg(jsonb_build_object(
+                      'artifact_id', evidence.id,
+                      'tool_job_id', evidence.tool_job_id,
+                      'record', evidence.metadata->%s,
+                      'observer', to_jsonb(observer),
+                      'origin_task', to_jsonb(origin),
+                      'reconciliation_task', to_jsonb(reconciliation)
+                    ) ORDER BY evidence.created_at,evidence.id) AS effect_observations
+                  FROM {settings.database.postgres_tool_artifact_table} evidence
+                  JOIN {settings.database.postgres_tool_job_table} observer ON observer.id=evidence.tool_job_id
+                  LEFT JOIN {settings.database.postgres_agent_task_table} origin
+                    ON origin.id=evidence.metadata->%s->>'origin_task_id'
+                  LEFT JOIN {settings.database.postgres_agent_task_table} reconciliation
+                    ON reconciliation.id=evidence.metadata->%s->>'reconciliation_task_id'
+                  WHERE evidence.artifact_type=%s AND evidence.metadata->%s->>'approval_id'=a.id
+                ) observation_rows ON TRUE
                 JOIN {settings.database.postgres_session_table} s ON s.id=a.session_id
-                WHERE a.id=ANY(%s) ORDER BY a.created_at,a.id""", (ids,))
+                WHERE a.id=ANY(%s) ORDER BY a.created_at,a.id""",
+                (OBSERVATION_METADATA_KEY, OBSERVATION_METADATA_KEY, OBSERVATION_METADATA_KEY,
+                 OBSERVATION_ARTIFACT_TYPE, OBSERVATION_METADATA_KEY, ids))
             return [self._project(row, session_id, turn_id) for row in cur.fetchall()]
 
     def _project(self, row, session_id, turn_id):
@@ -91,7 +120,7 @@ class FrameworkApprovalReadModel:
             item.delivery_state = receipt["state"]
             item.delivered_at, item.applied_at = receipt["delivered_at"], receipt["applied_at"]
         try:
-            self._validate(row, session_id, turn_id)
+            item.effect_observations = self._validate(row, session_id, turn_id)
             if item.decision == "pending":
                 item.phase = "awaiting_decision"
             elif receipt["applied_at"] is not None:
@@ -105,6 +134,8 @@ class FrameworkApprovalReadModel:
             else:
                 item.phase = "decision_submitted"
         except (FrameworkApprovalRecoveryRequired, ValidationError) as exc:
+            if isinstance(exc, _ApprovalProgressRequiresRecovery):
+                item.effect_observations = exc.effect_observations
             logger.warning("framework_approval_progress_requires_recovery", extra={
                 "session_id": session_id, "turn_id": turn_id, "approval_id": item.approval_id,
                 "error_type": type(exc).__name__,
@@ -124,11 +155,57 @@ class FrameworkApprovalReadModel:
             or job["metadata"].get("framework_binding_id") != binding.binding_id
             or approval_value_hash(job["input_payload"]) != approval_value_hash(link.arguments)):
             raise FrameworkApprovalRecoveryRequired("Progress business identity changed")
+        effect_observations = []
+        for evidence in row.get("effect_observations") or []:
+            record = FrameworkApprovalEffectObservation.model_validate(evidence.get("record"))
+            observer = evidence.get("observer") or {}
+            origin = evidence.get("origin_task") or {}
+            reconciliation = evidence.get("reconciliation_task") or {}
+            if (receipt is None or record.approval_id != approval["id"]
+                or record.binding_id != binding.binding_id or record.decision_id != receipt["decision_id"]
+                or record.original_tool_job_id != job["id"]
+                or evidence.get("tool_job_id") != record.observer_tool_job_id
+                or observer.get("id") != record.observer_tool_job_id
+                or observer.get("session_id") != session_id
+                or observer.get("tool_key") != link.tool_key or observer.get("status") != "completed"
+                or FrameworkApprovalReadModel._time_value(observer.get("completed_at")) != record.observed_at
+                or (observer.get("metadata") or {}).get("framework_binding_id") not in (None, binding.binding_id)
+                or origin.get("id") != record.origin_task_id or origin.get("operation") != "approval_resume"
+                or origin.get("reference_id") != approval["id"] or origin.get("session_id") != session_id
+                or origin.get("turn_id") != turn_id or origin.get("runtime_binding") != binding.model_dump(mode="json")
+                or reconciliation.get("id") != record.reconciliation_task_id
+                or reconciliation.get("operation") != "framework_reconcile"
+                or reconciliation.get("reference_id") != record.origin_task_id
+                or reconciliation.get("parent_task_id") != record.origin_task_id
+                or reconciliation.get("session_id") != session_id or reconciliation.get("turn_id") != turn_id
+                or reconciliation.get("runtime_binding") != binding.model_dump(mode="json")
+                or record.request_sha256 != approval_value_hash(observer.get("input_payload"))
+                or record.output_sha256 != approval_value_hash(observer.get("output_payload"))):
+                raise FrameworkApprovalRecoveryRequired("Target observation differs from its approval or ToolJob identity")
+            original_request = api_task_from_tool_job(job, role="Original")
+            observer_request = api_task_from_tool_job(observer, role="Observer")
+            if (original_request.get("execution_mode") != "write"
+                or original_request.get("method") not in {"POST", "PUT", "PATCH", "DELETE"}
+                or observer_request.get("execution_mode") != "read" or observer_request.get("method") != "GET"
+                or observer_request.get("path") != original_request.get("path")
+                or observer_request.get("request_body") not in (None, {}, "")):
+                raise FrameworkApprovalRecoveryRequired("Target observation is not a read-only GET for the original API path")
+            output = observer.get("output_payload") or {}
+            task_result = output.get("task_result") if isinstance(output, dict) else None
+            if not isinstance(task_result, dict) or task_result.get("status") != "completed":
+                raise FrameworkApprovalRecoveryRequired("Target observation lacks a completed API Runner result")
+            effect_observations.append(FrameworkApprovalEffectObservationProgress(
+                observer_tool_job_id=record.observer_tool_job_id,
+                observed_at=record.observed_at,
+                authoritative=False,
+            ))
         if approval["status"] == "pending":
             if (receipt or task or job["status"] != "waiting_approval"
                 or row["execution_state"] in {"cancelled", "failed", "interrupted", "recovery_required"}):
                 raise FrameworkApprovalRecoveryRequired("Pending approval has execution facts")
-            return
+            if effect_observations:
+                raise FrameworkApprovalRecoveryRequired("Pending approval has an effect observation")
+            return effect_observations
         expected = ({"type": "approve"} if approval["status"] == "approved" else
             {"type": "reject", "message": approval.get("decision_note") or "Human denied execution."})
         decision_id = task["input_payload"].get("decision_id") if task else None
@@ -167,7 +244,7 @@ class FrameworkApprovalReadModel:
                 or evidence.get("tool_output_hash") != approval_value_hash(job["output_payload"])
                 or evidence.get("outcome") not in {"human_rejected", "governance_denied", "tool_result"}):
                 raise FrameworkApprovalRecoveryRequired("Applied progress differs from application evidence")
-            return
+            return effect_observations
         if (task["status"] in {"failed", "cancelled", "interrupted", "recovery_required"}
             or row["execution_state"] in {"cancelled", "failed", "interrupted", "recovery_required"}
             or (task["status"] == "running" and (not row["lease_active"]
@@ -175,4 +252,14 @@ class FrameworkApprovalReadModel:
                 or row["owner_task_id"] != task["id"] or row["owner_attempt_id"] != task["attempt_id"]
                 or row["owner_token"] != task["lease_token"]))
             or (job["status"] == "running" and task["status"] != "running")):
-            raise FrameworkApprovalRecoveryRequired("Progress execution authority expired or stopped")
+            raise _ApprovalProgressRequiresRecovery(
+                "Progress execution authority expired or stopped", effect_observations)
+        return effect_observations
+
+    @staticmethod
+    def _time_value(value):
+        from datetime import datetime
+
+        if isinstance(value, str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return value

@@ -49,6 +49,20 @@ describe("per-item approval panel", () => {
     wrapper.unmount();
   });
 
+  it("labels a target readback as non-authoritative while reconciliation is required", () => {
+    const store = useSessionStore();
+    store.session = { pending_approvals: [], framework_approval_progress: [{
+      approval_id: "A", tool_name: "Create resource", decision: "approved", phase: "recovery_required",
+      effect_observations: [{ observer_tool_job_id: "readback-job", observed_at: "2026-11-23T08:00:00Z", authoritative: false }],
+    }] } as unknown as SessionDetail;
+    const wrapper = mount(ApprovalPanel);
+    expect(wrapper.text()).toContain("只读观察，尚未完成对账");
+    expect(wrapper.text()).toContain("readback-job");
+    expect(wrapper.text()).toContain("需要恢复对账");
+    expect(wrapper.findAll("button")).toHaveLength(0);
+    wrapper.unmount();
+  });
+
   it("keeps the workbench approval panel mounted after the final decision", () => {
     const store = useSessionStore();
     store.session = { pending_approvals: [], framework_approval_progress: [

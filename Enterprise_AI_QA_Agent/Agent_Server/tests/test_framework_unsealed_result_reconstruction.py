@@ -412,7 +412,7 @@ async def test_settled_api_runner_write_is_reused_after_approval_worker_kill(pre
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime", [{"tool_key": "api-test-runner", "api_runner_target": True,
     "api_runner_unknown_write": True}], indirect=True)
-async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill(prepared_approval_runtime):
+async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill(prepared_approval_runtime, caplog):
     import asyncio
     import multiprocessing
     from src.infrastructure.redis_task_queue import RedisTaskQueue
@@ -516,7 +516,9 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         # Persist a non-authoritative link between the explicit readback and
         # the unknown original approval operation. This must remain evidence,
         # not a settlement of either the ToolJob or its decision receipt.
-        from src.runtime.framework_approval_observations import FrameworkApprovalObservationJournal
+        from src.runtime.framework_approval_observations import (
+            OBSERVATION_ARTIFACT_TYPE, OBSERVATION_METADATA_KEY, FrameworkApprovalObservationJournal,
+        )
 
         decision_before_observation = receipt(h, "A")
         observation_journal = FrameworkApprovalObservationJournal(h.settings)
@@ -572,6 +574,17 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         assert [artifact.metadata["framework_approval_effect_observation"] for artifact in api_detail.artifacts] == [
             observation.model_dump(mode="json"),
         ]
+        approval_progress = next(item for item in await h.tasks.list_framework_approval_progress(
+            h.session_id, h.binding.turn_id) if item.approval_id == h.proposals["A"].approval.id)
+        assert approval_progress.phase == "recovery_required"
+        observation_errors = [record.__dict__.get("reason") for record in caplog.records
+            if record.name == "src.runtime.framework_approval_read_model"
+            and record.__dict__.get("approval_id") == h.proposals["A"].approval.id]
+        assert len(approval_progress.effect_observations) == 1, observation_errors
+        [progress_observation] = approval_progress.effect_observations
+        assert progress_observation.observer_tool_job_id == readback.job_id
+        assert progress_observation.observed_at == observation.observed_at
+        assert progress_observation.authoritative is False
         assert await h.jobs.list_artifacts(tool_job_id=job_before.id) == []
         assert await h.jobs.get_job(job_before.id) == job_before
         assert await h.tasks.get(original.id) == expired
@@ -612,6 +625,26 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         assert await h.tasks.get(recovery.id) == blocked
         assert await h.jobs.get_job(job_before.id) == job_before
         assert receipt(h, "A").applied_at is None
+        # The verified summary must disappear if its persisted digest no longer
+        # binds the observer's actual request/output. Mutate only this fixture's
+        # ToolArtifact row after the original persistence and idempotence checks.
+        tampered_digest = "0" * 64 if observation.output_sha256 != "0" * 64 else "1" * 64
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            cur.execute(f"""UPDATE {h.settings.database.postgres_tool_artifact_table}
+                SET metadata=jsonb_set(metadata, ARRAY[%s,%s], to_jsonb(%s::text), true)
+                WHERE tool_job_id=%s AND artifact_type=%s
+                  AND metadata->%s->>'approval_id'=%s""",
+                (OBSERVATION_METADATA_KEY, "output_sha256", tampered_digest, readback.job_id,
+                 OBSERVATION_ARTIFACT_TYPE, OBSERVATION_METADATA_KEY, h.proposals["A"].approval.id))
+            assert cur.rowcount == 1
+        tampered_progress = next(item for item in await h.tasks.list_framework_approval_progress(
+            h.session_id, h.binding.turn_id) if item.approval_id == h.proposals["A"].approval.id)
+        assert tampered_progress.phase == "recovery_required"
+        assert tampered_progress.effect_observations == []
+        assert any(record.name == "src.runtime.framework_approval_read_model"
+            and record.__dict__.get("approval_id") == h.proposals["A"].approval.id
+            and record.__dict__.get("reason") == "Target observation differs from its approval or ToolJob identity"
+            for record in caplog.records)
     finally:
         h.api_runner_target.release_write.set()
         if process.pid is not None:
