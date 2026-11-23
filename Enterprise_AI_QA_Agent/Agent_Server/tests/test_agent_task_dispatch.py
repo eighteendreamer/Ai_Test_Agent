@@ -225,6 +225,35 @@ async def harness():
         _drop_tables(settings, list(reversed(tables)))
 
 
+@pytest_asyncio.fixture
+async def dispatch_admission(harness):
+    from datetime import timedelta
+
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+    from src.schemas.framework_model_call import FrameworkModelBudget
+    from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
+
+    h = harness
+    h.calls = PostgresFrameworkModelCalls(h.settings)
+    await h.calls.initialize()
+    h.binding = make_binding(h.session_id, f"turn-{uuid4().hex}")
+    h.command = make_command(h, h.binding)
+    h.payload, h.message, h.key = make_payload(), make_message(h, h.binding), uuid4().hex
+    h.budget = FrameworkModelBudget(
+        max_calls=8,
+        max_tokens=100_000,
+        deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        model_config_fingerprints={"primary": h.binding.model_config_fingerprint},
+    )
+    try:
+        yield h
+    finally:
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP TABLE {h.calls.uploads_table}")
+            cur.execute(f"DROP TABLE {h.calls.calls_table}")
+            cur.execute(f"DROP TABLE {h.calls.budgets_table}")
+
+
 def payload(content="first", key="client-1", **kwargs):
     return SendMessageRequest(content=content, metadata={"client_message_id": key}, **kwargs)
 
@@ -996,6 +1025,188 @@ async def test_separate_worker_task_survives_real_sse_disconnect_and_resumes_fro
         server.should_exit = True
         await asyncio.wait_for(serving, 5)
         listener.close()
+
+
+@pytest.mark.asyncio
+async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor(
+    dispatch_admission, caplog
+):
+    from copy import deepcopy
+    from threading import Event
+
+    from src.application.models.framework_model_call_policy import model_config_fingerprint
+    from src.schemas.model_config import ModelCapabilities
+    from tests.test_framework_application_projection import worker_waiting_after_application_commit
+    from tests.test_framework_chat_models import _config, _provider
+    from tests.test_runtime_binding_persistence import make_command
+
+    h = dispatch_admission
+    h.settings.orchestration.session_sse_poll_seconds = 0.05
+    h.settings.orchestration.resource_default_lease_seconds = 30
+    context = multiprocessing.get_context("spawn")
+    first_chunk_sent, release_provider = Event(), Event()
+    process = None
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(h.app, log_level="warning", lifespan="off"))
+    serving = asyncio.create_task(server.serve(sockets=[listener]))
+    connected = asyncio.Event()
+    event_url = f"http://127.0.0.1:{port}/sessions/{h.session_id}/events"
+    caplog.set_level("INFO", logger="src.api.routes.sessions")
+    reader_task = None
+
+    def split_stream(events):
+        assert len(events) == 1
+        first, second, terminal = (deepcopy(events[0]) for _ in range(3))
+        first["choices"][0].update(delta={"role": "assistant", "content": "fixture "}, finish_reason=None)
+        second["choices"][0].update(delta={"content": "answer"}, finish_reason=None)
+        terminal["choices"][0].update(delta={}, finish_reason="stop")
+        return [first, second, terminal]
+
+    def release_between_chunks(handler, raw):
+        chunks = raw.split(b"\n\n")
+        first, *remaining = chunks
+        handler.wfile.write(first + b"\n\n")
+        handler.wfile.flush()
+        first_chunk_sent.set()
+        if not release_provider.wait(30):
+            raise TimeoutError("The official graph SSE probe did not release its local model response.")
+        for chunk in remaining:
+            if chunk:
+                handler.wfile.write(chunk + b"\n\n")
+                handler.wfile.flush()
+
+    async def receive_until(client, expected_type, *, headers=None):
+        received = []
+        async with client.stream("GET", event_url, headers=headers) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            assert response.headers["x-accel-buffering"] == "no"
+            connected.set()
+            async for line in response.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                value = json.loads(line[6:])
+                received.append(value)
+                if value["type"] == expected_type:
+                    return received
+        raise AssertionError(f"SSE closed before {expected_type!r} was delivered")
+
+    try:
+        async def wait_for_server():
+            while not server.started:
+                if serving.done():
+                    await serving
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_for_server(), 5)
+        with _provider("openai_chat_completions", stream_events=split_stream,
+                write_body=release_between_chunks) as (url, requests):
+            config = _config("openai_chat_completions", url, key="primary",
+                capabilities=ModelCapabilities(streaming=True))
+            h.binding = h.binding.model_copy(update={
+                "model_config_fingerprint": model_config_fingerprint(config),
+            })
+            h.command = make_command(h, h.binding)
+            h.payload = h.payload.model_copy(update={
+                "model_key": config.key,
+                "mode_key": "code_review",
+            })
+            h.budget = h.budget.model_copy(update={
+                "model_config_fingerprints": {config.key: h.binding.model_config_fingerprint},
+            })
+            original = await h.tasks.submit_v2(
+                h.command,
+                h.payload,
+                h.message,
+                idempotency_key=h.key,
+                model_budget=h.budget,
+            )
+            queue = RedisTaskQueue(
+                h.settings.database.redis_url,
+                stream=h.settings.orchestration.agent_task_v2_stream,
+                group="projection-kill",
+                client=h.redis,
+            )
+            await queue.connect()
+            assert await h.outbox.relay_once(
+                queue_for_stream=lambda stream: queue if stream == queue.stream else None
+            ) == 1
+            process = context.Process(
+                target=worker_waiting_after_application_commit,
+                args=(h.settings.model_dump(mode="json"), config.model_dump(mode="json"),
+                    h.prefix, h.prefix + ":official-graph-sse", "complete"),
+            )
+
+            async with httpx.AsyncClient(timeout=httpx.Timeout(20)) as client:
+                disconnect_count = sum(
+                    record.message == "session_sse_disconnected"
+                    and getattr(record, "session_id", None) == h.session_id
+                    for record in caplog.records
+                )
+                reader_task = asyncio.create_task(receive_until(client, "assistant.stream.delta"))
+                await asyncio.wait_for(connected.wait(), 5)
+                process.start()
+                assert await asyncio.wait_for(asyncio.to_thread(first_chunk_sent.wait, 30), 35), \
+                    f"Local model did not emit a first chunk; Worker exit={process.exitcode}"
+                first_events = await asyncio.wait_for(reader_task, 15)
+                marker = first_events[-1]
+                assert marker["type"] == "assistant.stream.delta"
+                assert marker["payload"]["delta"] == "fixture "
+
+                async def wait_for_disconnect():
+                    while sum(
+                        record.message == "session_sse_disconnected"
+                        and getattr(record, "session_id", None) == h.session_id
+                        for record in caplog.records
+                    ) <= disconnect_count:
+                        await asyncio.sleep(0.01)
+
+                await asyncio.wait_for(wait_for_disconnect(), 5)
+                running = await h.tasks.get(original.id)
+                assert running.status == "running"
+                assert process.is_alive(), "The official graph Worker must continue after its SSE reader disconnects"
+                assert not release_provider.is_set()
+                release_provider.set()
+                await asyncio.to_thread(process.join, 60)
+                assert process.exitcode == 0, f"Official graph Worker exit={process.exitcode}"
+                completed = await h.tasks.get(original.id)
+                assert completed.status == "completed"
+                assert completed.worker_id == "projection-killed"
+                assert len(requests) == 1 and requests[0]["body"]["stream"] is True
+                assert h.runtime.calls == [], "The official graph must execute only in the child Worker"
+
+                resumed_events = await asyncio.wait_for(
+                    receive_until(client, "turn.completed", headers={"Last-Event-ID": marker["id"]}),
+                    10,
+                )
+
+        resumed_types = [item["type"] for item in resumed_events]
+        assert "assistant.stream.delta" in resumed_types
+        assert resumed_types[-1] == "turn.completed"
+        assert all(item["id"] != marker["id"] for item in resumed_events)
+        persisted = await h.store.list_events(h.session_id)
+        deltas = [item.payload["delta"] for item in persisted if item.type == "assistant.stream.delta"]
+        assert deltas == ["fixture ", "answer"]
+        assert sum(item.id == marker["id"] for item in persisted) == 1
+        assert any(item.type == "turn.completed" for item in persisted)
+        session = await h.store.get_session(h.session_id)
+        assert session.messages[-1].content == "fixture answer"
+    finally:
+        release_provider.set()
+        if reader_task is not None:
+            if not reader_task.done():
+                reader_task.cancel()
+            await asyncio.gather(reader_task, return_exceptions=True)
+        if process is not None and process.pid is not None and process.is_alive():
+            process.terminate()
+            await asyncio.to_thread(process.join, 10)
+        server.should_exit = True
+        await asyncio.wait_for(serving, 5)
+        listener.close()
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP SCHEMA IF EXISTS {h.settings.deep_agents.checkpoint_schema} CASCADE")
 
 
 @pytest.mark.asyncio

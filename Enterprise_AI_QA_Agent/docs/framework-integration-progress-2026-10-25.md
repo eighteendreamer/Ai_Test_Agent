@@ -29985,3 +29985,43 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 | A2-3／§10.1、§14.1（普通消息 projected 后连续两代 settlement successor 独立强杀） | §86 普通消息协议；§756 同进程多代基线；§758 审批独立强杀参照；§759 本步 | `Agent_Server/tests/test_framework_projected_settlement.py::test_official_projected_worker_kill_and_settlement_worker_kill_preserve_result[before_finish]`；复用既有 Worker、TaskStore、recovery、outbox、Dispatcher | 单代修改前基线通过；扩展场景修正断言变量后通过；结算／recovery／stage 96 passed；Dispatcher／partial recovery 54 passed；隔离 PG19／Redis，无 skip | 仅证实普通消息该窗口的两代独立 finish 前强杀；H07 自然短租约根因、A2-3 总验收及其它窗口仍开放；A2-2 身份与真实 Runner、A3、B/C/D/E/F、供应商／对象存储／跨主机及 E4 尚未闭合 | 本节与代码同一提交，commit ID 见交付 |
 
 本步只增加普通消息既有 settlement 协议的独立进程组合回归；不改变生产实现，也不代表 A2-3 或全系统完成。整体 goal 继续 active，剩余有效开发与验收粗估 **4–8 周**，另计个人身份、供应商、跨主机环境和发布等待。
+
+## 760. v4 C／§11、§13.2：独立官方图 Worker 流式 SSE 断线继续与游标恢复（2026-11-24）
+
+### 依据与缺口
+
+承接 §754 的真实 loopback SSE reader 断线、§757 的独立 Agent Worker 断线续读。§757 已运行真实 PG 持久任务、Redis Worker、HTTP SSE 和 Last-Event-ID，但 Worker Runtime 是合成替身，不能证明官方 Deep Agents 图的模型流式事件在客户端断线时仍继续。复读 `tests/test_framework_application_projection.py::worker_waiting_after_application_commit`、`test_framework_chat_models._provider`、`RuntimeService._execute_deep_agent_turn` 的 chunk 回调与 `/sessions/{id}/events` 路由；现有代码已通过 `SessionEventSink` 持久化 chunk，适合在同一实际链路补验。
+
+依据位置 → 缺口 → 采用方式：已有正式绑定 Worker helper 使用固定 SDK、Deep Agents adapter、Postgres checkpoint、TaskStore／Dispatcher 和模型调用账本；本地 `_provider` 能产生原生 OpenAI Chat Completions SSE → 尚缺真实图模型调用期间关闭 Session SSE reader 的端到端证据 → 在 `test_agent_task_dispatch.py` 增加独立 spawn Worker 用例：父进程启动 loopback HTTP SSE API 和本地合成模型端点；模型先发一段文本后由线程门暂停，确认独立 Worker 已把 delta 持久化后关闭 reader；核实原 task 仍 running／Worker 仍存活，再放行第二段，等原图终态后以第一段原 event ID 重新连接，断言只收到后继 delta 和 `turn.completed`，且 PostgreSQL transcript 与两段原始文本一致。仅新增测试 fixture／测试，不改生产流式协议、调度器、取消策略或事件 schema。
+
+### TDD 与实际验证
+
+这是对现有流式持久化行为的跨进程合同补验，源码初审未发现需要产品修复的缺陷，不伪造产品红测。初次执行未进入用例：pytest 无法跨模块发现另一模块的 `admission` fixture；在本模块按同一 TaskStore／model ledger 模式增加 `dispatch_admission` fixture。第二次执行发现测试设置将 `session_sse_poll_seconds=0.01` 序列化给 spawn Worker，而 `Settings` 下限为 `0.05`；Worker 在模型前校验失败、父 reader 随后断连。改用合法下限并在异常路径回收 reader task 后，目标链路通过。两次均为测试夹具／配置问题，没有生产故障或静默降级。
+
+```powershell
+# 目标官方图 Worker 场景：1 passed／20 deselected／17.02 秒。
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py `
+  -k official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor `
+  -q -x -rs --tb=short
+
+# Dispatcher、SSE event delivery、官方 SDK assistant stream：67 passed、2 skipped／78.07 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py tests/test_session_event_delivery.py `
+  tests/test_framework_assistant_stream.py -q -x -rs --tb=short
+# 两个 skip 位于 test_session_event_delivery.py 的内存 fixture 参数，测试明确声明需 PostgreSQL 才能验证事务顺序／跨进程投递；不计为 live DB 通过。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# compileall、pip check（No broken requirements found）和 git diff --check 均退出码 0。
+# ruff 未安装：python -m ruff --version 返回 No module named ruff；未安装额外依赖。
+```
+
+目标用例由隔离入口预检至 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。Uvicorn／HTTPX loopback SSE、独立 spawn Worker、Deep Agents SDK／LangGraph、TaskStore、outbox、checkpoint 与事件表实际运行；模型为本地合成 OpenAI-compatible SSE endpoint，只有一条请求，不访问第三方供应商。证明本机独立 Worker 与持久 SSE 续读合同，不证明生产供应商特性、代理／跨主机、真实领域 Runner 或取消／超时全矩阵；未触碰共享 `bigdata-major`／5432、生产路由或用户业务数据。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11、§13.2（官方图 Worker 执行期 stream delta 持久化、断线继续及 Last-Event-ID 续读） | §754 loopback SSE 基线；§757 合成 Runtime 独立 Worker；§760 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor`；新增本地 `dispatch_admission` fixture，复用既有 Deep Agents Worker helper | 目标 E1／E2 组合 1 passed；Dispatcher／SSE／assistant stream 67 passed、2 个内存参数 skip；compileall、pip check、diff check 通过 | 只关闭本地主机、本地合成模型下的官方图 Worker SSE 子出口；生产 provider／代理与跨主机、真实领域 Runner、断线取消／总体和模型超时矩阵及 C 总验收仍待；H07、A2-2 身份／裁决、A2-3、A3、B/D/E/F 与 E3/E4 仍开放 | 本节与测试同一提交，commit ID 见交付 |
+
+本步只补齐官方图 Worker 流式 SSE 的本机跨进程续读证据，不代表 C 阶段或全系统完成；整体 goal 继续 active，剩余有效开发与验收仍粗估 **4–8 周**，另计身份、真实供应商、跨主机环境和发布等待。
