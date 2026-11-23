@@ -6,6 +6,7 @@ from datetime import datetime
 import logging
 import os
 import socket
+from time import perf_counter_ns
 from typing import Any, Awaitable, Callable
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -103,6 +104,22 @@ SNAPSHOT_DETAIL_GRAPH_KEYS = {
     "worker_dispatches",
     "code_review_debate_progress",
 }
+
+
+def _ownership_diagnostic_fields(session_id: str, framework_task=None) -> dict[str, Any]:
+    owner = getattr(framework_task, "runtime_owner", None) if framework_task is not None else None
+    if owner is None:
+        owner = current_framework_owner()
+    fields: dict[str, Any] = {"session_id": session_id}
+    if owner is not None:
+        fields.update({
+            "task_id": owner.task_id,
+            "attempt_id": owner.attempt_id,
+            "worker_id": owner.worker_id,
+            "binding_id": owner.binding.binding_id,
+            "owner_epoch": owner.owner_epoch,
+        })
+    return fields
 
 
 class ResourceCleanupIncompleteError(RuntimeError):
@@ -348,11 +365,12 @@ class SessionService:
                     heartbeat,
                     execute,
                     ownership_monitors=(ownership_monitor,),
+                    framework_task=task,
                 )
             except FrameworkExecutionDeadlineExceeded as exc:
                 return await self._await_owned_execution(task.session_id, heartbeat,
                     self._finalize_pregraph_deadline, task, payload, exc,
-                    ownership_monitors=(ownership_monitor,))
+                    ownership_monitors=(ownership_monitor,), framework_task=task)
             finally:
                 await self._stop_lease_heartbeat(task.session_id, stop, heartbeat)
 
@@ -522,7 +540,7 @@ class SessionService:
                     try:
                         return await self._await_owned_execution(task.session_id, heartbeat,
                             self._recover_projected_framework_message, session=session, task=task, stage=stage, stages=stages,
-                            ownership_monitors=(ownership_monitor,))
+                            ownership_monitors=(ownership_monitor,), framework_task=task)
                     finally:
                         await self._stop_lease_heartbeat(task.session_id, stop, heartbeat)
                 return await self._run_owned_approval_locked(
@@ -1460,6 +1478,7 @@ class SessionService:
                 on_model_chunk=stream_chunk_handler,
                 **continuation_options,
                 ownership_monitors=ownership_monitors,
+                framework_task=framework_task,
             )
             if continuation is None:
                 settled = True
@@ -1492,6 +1511,7 @@ class SessionService:
                 projection_owner=projection_owner,
                 **({"projection_asset": projection_asset} if projection_asset is not None else {}),
                 ownership_monitors=ownership_monitors,
+                framework_task=framework_task,
             )
             if projection_asset is not None:
                 await FrameworkMessageStages(self._agent_task_store).projected_approval(
@@ -1678,19 +1698,43 @@ class SessionService:
                 pass
             if stop_event.is_set():
                 return
-            if framework_task is not None:
-                renewed = await self._agent_task_store.renew_framework_execution(
-                    framework_task, self._turn_execution_lease_seconds)
-            else:
-                renewed = await self._store.renew_turn_execution(
-                    session_id=session_id,
-                    lease_token=lease_token,
-                    lease_seconds=self._turn_execution_lease_seconds,
-                )
+            start_steady_ns = perf_counter_ns()
+            try:
+                if framework_task is not None:
+                    renewed = await self._agent_task_store.renew_framework_execution(
+                        framework_task, self._turn_execution_lease_seconds)
+                else:
+                    renewed = await self._store.renew_turn_execution(
+                        session_id=session_id,
+                        lease_token=lease_token,
+                        lease_seconds=self._turn_execution_lease_seconds,
+                    )
+            except Exception as exc:
+                end_steady_ns = perf_counter_ns()
+                logger.error("turn_execution_heartbeat_renewal_failed", extra={
+                    **_ownership_diagnostic_fields(session_id, framework_task),
+                    "heartbeat_operation": "framework_execution_renew" if framework_task is not None
+                        else "turn_execution_renew",
+                    "heartbeat_failure_reason": "renewal_exception",
+                    "start_steady_ns": start_steady_ns,
+                    "end_steady_ns": end_steady_ns,
+                    "operation_seconds": (end_steady_ns - start_steady_ns) / 1_000_000_000,
+                    "error_type": type(exc).__name__,
+                })
+                raise
+            end_steady_ns = perf_counter_ns()
             if not renewed:
                 logger.error(
                     "turn_execution_heartbeat_lease_lost",
-                    extra={"session_id": session_id},
+                    extra={
+                        **_ownership_diagnostic_fields(session_id, framework_task),
+                        "heartbeat_operation": "framework_execution_renew" if framework_task is not None
+                            else "turn_execution_renew",
+                        "heartbeat_failure_reason": "lease_rejected",
+                        "start_steady_ns": start_steady_ns,
+                        "end_steady_ns": end_steady_ns,
+                        "operation_seconds": (end_steady_ns - start_steady_ns) / 1_000_000_000,
+                    },
                 )
                 self._runtime_service.request_interrupt(
                     session_id,
@@ -1877,6 +1921,7 @@ class SessionService:
         operation,
         *args,
         ownership_monitors: tuple[asyncio.Task, ...] = (),
+        framework_task=None,
         **kwargs,
     ):
         """Use the TestRun/Redis worker FIRST_COMPLETED ownership pattern."""
@@ -1893,7 +1938,7 @@ class SessionService:
             if stopped is not None:
                 error = None if stopped.cancelled() else stopped.exception()
                 logger.error("session_execution_ownership_lost", extra={
-                    "session_id": session_id,
+                    **_ownership_diagnostic_fields(session_id, framework_task),
                     "error_type": type(error).__name__ if error else "LeaseLost",
                 })
                 raise ContinuationLeaseLostError(

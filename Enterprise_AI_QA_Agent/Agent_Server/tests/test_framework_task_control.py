@@ -514,3 +514,132 @@ async def test_hard_killed_native_worker_leaves_unknown_effect_and_terminal_task
         if process.is_alive():
             process.terminate()
         await asyncio.to_thread(process.join, 5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("renewal_outcome", ["rejected", "exception"])
+async def test_framework_heartbeat_failure_logs_safe_owner_identity_and_steady_window(renewal_outcome, caplog):
+    import json
+
+    from src.application.sessions.session_service import SessionService
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+
+    owner = SimpleNamespace(
+        task_id="task-diagnostic-17",
+        attempt_id="attempt-diagnostic-3",
+        worker_id="worker-diagnostic-2",
+        binding=SimpleNamespace(binding_id="binding-diagnostic"),
+        owner_epoch=7,
+        owner_token="private-owner-token",
+    )
+    task = SimpleNamespace(
+        id=owner.task_id,
+        attempt_id=owner.attempt_id,
+        worker_id=owner.worker_id,
+        runtime_binding=owner.binding,
+        runtime_owner=owner,
+        lease_token="private-lease-token",
+    )
+    interruptions = []
+
+    class AgentTaskStore:
+        async def renew_framework_execution(self, renewed_task, lease_seconds):
+            assert renewed_task is task and lease_seconds == 3
+            if renewal_outcome == "exception":
+                raise RuntimeError("private renewal details")
+            return False
+
+    service = object.__new__(SessionService)
+    service._turn_execution_heartbeat_seconds = 0
+    service._turn_execution_lease_seconds = 3
+    service._agent_task_store = AgentTaskStore()
+    service._runtime_service = SimpleNamespace(
+        request_interrupt=lambda session_id, reason: interruptions.append((session_id, reason))
+    )
+    expected_event = ("turn_execution_heartbeat_renewal_failed" if renewal_outcome == "exception"
+        else "turn_execution_heartbeat_lease_lost")
+
+    with caplog.at_level("ERROR", logger="src.application.sessions.session_service"):
+        if renewal_outcome == "exception":
+            with pytest.raises(RuntimeError, match="private renewal details"):
+                await service._keep_turn_execution_alive(
+                    session_id="session-diagnostic",
+                    lease_token=task.lease_token,
+                    stop_event=asyncio.Event(),
+                    framework_task=task,
+                )
+        else:
+            assert await service._keep_turn_execution_alive(
+                session_id="session-diagnostic",
+                lease_token=task.lease_token,
+                stop_event=asyncio.Event(),
+                framework_task=task,
+            ) is False
+
+    record, = [item for item in caplog.records if item.getMessage() == expected_event]
+    assert record.task_id == owner.task_id
+    assert record.attempt_id == owner.attempt_id and record.worker_id == owner.worker_id
+    assert record.binding_id == owner.binding.binding_id and record.owner_epoch == owner.owner_epoch
+    assert record.heartbeat_operation == "framework_execution_renew"
+    assert type(record.start_steady_ns) is int and type(record.end_steady_ns) is int
+    assert record.end_steady_ns >= record.start_steady_ns
+    assert record.operation_seconds == pytest.approx(
+        (record.end_steady_ns - record.start_steady_ns) / 1_000_000_000
+    )
+    if renewal_outcome == "exception":
+        assert record.error_type == "RuntimeError"
+        assert record.heartbeat_failure_reason == "renewal_exception"
+        assert not interruptions
+    else:
+        assert record.heartbeat_failure_reason == "lease_rejected"
+        assert interruptions and interruptions[0][0] == "session-diagnostic"
+
+    ContextFilter().filter(record)
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
+    diagnostics = json.loads(rendered.split(" diagnostics=", 1)[1])
+    assert diagnostics["task_id"] == owner.task_id
+    assert diagnostics["binding_id"] == owner.binding.binding_id
+    assert diagnostics["owner_epoch"] == owner.owner_epoch
+    assert diagnostics["heartbeat_operation"] == "framework_execution_renew"
+    assert diagnostics["heartbeat_failure_reason"] == (
+        "renewal_exception" if renewal_outcome == "exception" else "lease_rejected"
+    )
+    assert diagnostics["start_steady_ns"] == record.start_steady_ns
+    assert diagnostics["end_steady_ns"] == record.end_steady_ns
+    assert owner.attempt_id in rendered and owner.worker_id in rendered
+    assert "private-owner-token" not in rendered and "private-lease-token" not in rendered
+    assert "private renewal details" not in rendered
+
+
+@pytest.mark.asyncio
+async def test_session_ownership_lost_log_includes_captured_framework_owner(caplog):
+    from src.application.sessions.session_service import SessionService
+    from src.runtime.store import ContinuationLeaseLostError
+
+    owner = SimpleNamespace(
+        task_id="task-owner-lost",
+        attempt_id="attempt-owner-lost",
+        worker_id="worker-owner-lost",
+        binding=SimpleNamespace(binding_id="binding-owner-lost"),
+        owner_epoch=11,
+        owner_token="private-owner-token",
+    )
+    task = SimpleNamespace(runtime_owner=owner)
+
+    async def already_lost():
+        return False
+
+    heartbeat = asyncio.create_task(already_lost())
+    await heartbeat
+    service = object.__new__(SessionService)
+    with caplog.at_level("ERROR", logger="src.application.sessions.session_service"):
+        with pytest.raises(ContinuationLeaseLostError):
+            await service._await_owned_execution(
+                "session-owner-lost", heartbeat, lambda: None, framework_task=task
+            )
+
+    record, = [item for item in caplog.records if item.getMessage() == "session_execution_ownership_lost"]
+    assert record.task_id == owner.task_id
+    assert record.attempt_id == owner.attempt_id and record.worker_id == owner.worker_id
+    assert record.binding_id == owner.binding.binding_id and record.owner_epoch == owner.owner_epoch
+    assert "private-owner-token" not in repr(record.__dict__)

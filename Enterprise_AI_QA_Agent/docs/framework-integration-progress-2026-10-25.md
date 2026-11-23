@@ -29463,3 +29463,48 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -
 | E 性能结果项目归属／§12.2、§13.1–13.3、§15 | §743 报告消费者产品链；§744 本步 | 既有 `Agent_Server/tests/test_performance_project_baseline_live.py::test_actual_k6_project_mode_baselines_and_restart`；`Agent_Server/docs/test-quality-gates.md` §744 | 独立 PG19＋一次性 Redis；3 个项目计划、6 次 k6 engine、API 重启回读、39 个工件 hash／大小核对、7 个清理 receipt；1 passed／67.59 秒，JUnit 无 skip/failure/error | 固定并审批正式 workload 与阈值、逐级加压、吞吐／错误率／P50/P95/P99 容量基线、AI 流式指标、真实 AgentCase／供应商／对象存储与完整 E；H07、A2-2 身份与其它 A/B/C/D/F/E3/E4 仍开放 | 验证记录与质量门同一 docs commit，ID 见交付 |
 
 该 live 子步通过不代表性能容量基线、E 阶段或全系统完成。P0 H07 自然短租约首因保持未解决；全系统 goal active，剩余工作仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商及发布等待。
+
+## 745. v4 P0／H07／§13.3：框架任务续租失权诊断上下文（2026-11-24）
+
+### 续接核对与证据差异
+
+复核 v4 §2.2、实施记录 §52–54 及后续章节、当前源码与 Git 状态。v4 §2.2 仍保留“原生 messages 比较根因未定”的早期快照；较新的 §54 已记录原 `reconcile_after_commit` 拒绝审批失败样本、固定版 LangGraph/Postgres Saver 的并行 Delta 回放顺序根因、按 `task_path` 排序的修复与严格消息比较，没有放宽消息契约。本步先通过 `tests.isolated_live_services` 在独立 PG19／pgvector 0.8.6 和 Redis 上重跑该拒绝审批样本：**1 passed／41.08 秒，5 deselected**；代码变更后又复跑 **1 passed／37.00 秒，5 deselected**。据此以 §54 的较新事实为准，并保留 v4 §2.2 快照，不改写历史。
+
+H07 自然短租约首因仍未确定。现有 `SessionService._keep_turn_execution_alive` 在续租返回拒绝时只记录 `session_id`；异常直接冒泡，源头没有对应事件；`_await_owned_execution` 的 ownership 终止事件只有 `session_id/error_type`。当时无法把现场租约拒绝与 task/attempt/worker/binding/owner epoch 或宿主时钟采样区间关联。本步定位的是诊断缺口，不将它宣称为 H07 首因修复。参考位置 → 解决的问题 → 本项目采用方式：本项目 `src/runtime/runtime_clock_observations.py` 使用 `perf_counter_ns` 记录 `start_steady_ns`／`end_steady_ns` → 需要可跨事件关联、不会受墙钟跳变影响的观测边界 → 对续租调用沿用同一单调时钟字段，并只加入已捕获的 owner 身份，不记录 lease/owner token。
+
+### TDD 与变更
+
+先在 `Agent_Server/tests/test_framework_task_control.py` 增加真实调用 SessionService 心跳与 ownership wrapper 的日志契约测试，分别模拟续租拒绝、续租抛异常和 monitor 已失权。修复前目标红测 **1 failed／13 deselected／6.97 秒**：在已有 `turn_execution_heartbeat_lease_lost` 日志上读取 `record.task_id` 得到 `AttributeError`，证实问题是诊断字段缺失，而非测试依赖／采集失败。该红测没有连接数据库。
+
+修改 `Agent_Server/src/application/sessions/session_service.py`：framework heartbeat 拒绝与异常事件携带安全的 `task_id`、`attempt_id`、`worker_id`、`binding_id`、`owner_epoch`、续租操作名、`start_steady_ns`、`end_steady_ns` 和 `operation_seconds`；拒绝标为 `lease_rejected`，异常标为 `renewal_exception` 且仅记录类型后原样重抛，拒绝仍请求 interrupt 并返回 `False`。`session_execution_ownership_lost` 在 framework task 路径同样携带 captured owner 身份。修改 `Agent_Server/src/core/log_format.py` 将两个 steady 时间戳加入既有 scalar 诊断白名单，并用 formatter 断言其可见；无 schema、依赖、租约时长、所有权判定、恢复分支或外部接口变化。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_framework_task_control.py -k 'framework_heartbeat_failure_logs_safe_owner_identity_and_steady_window or session_ownership_lost_log_includes_captured_framework_owner' -q -rs --tb=short
+# 修复前 1 failed／13 deselected；最终源码复跑 3 passed／13 deselected／6.02 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_agent_task_monitor.py -q -rs --tb=short
+# 28 passed／6.29 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_task_control.py -q -rs --tb=short
+# 独立 PostgreSQL 19.0 qa_agent_test（pgvector 0.8.6 available）127.0.0.1:55439；Redis 8.10.3 127.0.0.1:56379/15；最终源码 16 passed／29.37 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py::test_separate_worker_process_executes_persisted_api_input tests/test_agent_task_dispatch.py::test_separate_worker_process_executes_persisted_approval tests/test_framework_approval_runtime.py::test_claimed_session_approval_binds_owner_renews_it_and_deduplicates_transcript -q -rs --tb=short
+# 同一隔离 PG19／Redis；最终源码 3 passed／22.82 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling -k 'reconcile_after_commit and denied' -q -x -rs --tb=short
+# 同一隔离 PG19／Redis；最终源码 1 passed／37.00 秒，5 deselected
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q src tests
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# compileall 退出码 0；No broken requirements found；git diff --check 退出码 0
+```
+
+live 命令均由隔离 Harness 预检到专用 loopback PG19／固定 pgvector 0.8.6 与 Redis DB15；没有连接、读取、修改或重启共享 `bigdata-major`／5432。ruff／mypy 在新 Agent 环境未安装，未执行也不声称通过。续租拒绝／异常用例使用单元替身验证日志字段，不证明真实自然失租根因；独立 Worker 回归证明常规消息／审批执行和原生终态比较未回退。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／H07／§13.3（诊断前置，不关闭 H07） | §54 原生 messages 顺序根因；§741 时钟复核；§745 本步 | `session_service.py`、`log_format.py`、`test_framework_task_control.py` | 红测 1 failed 后修复目标 3 passed；日志模块 28 passed；task-control 16 passed；跨层 Worker／审批 3 passed；原 messages 失败样本 1 passed；compileall、pip check、diff check 通过 | H07 自然短租约真实失败的同时间 owner/资源/时钟样本、第二次失租／后续并发矩阵与关闭条件仍待；A2-2 个人操作者身份仍因暂无站点 SSO 未完成；A2-3/A3/B/C/D/E/F 余项仍开放 | 本节、代码与测试同一提交，ID 见交付 |
+
+本步只补齐下一次现场诊断所需日志，不修改租约或恢复策略，也不关闭 H07／P0。整体 v4 继续 active；剩余开发与验收仍粗估 **4–8 周有效时间**，另计环境、真实供应商和发布等待。
