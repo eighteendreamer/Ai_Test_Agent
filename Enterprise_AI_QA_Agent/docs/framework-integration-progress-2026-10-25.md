@@ -29530,3 +29530,23 @@ P0 原生 `messages` 顺序差异以较新的 §54 根因与修复为准；§745
 | B／§5.1、§15（identity coverage reader 完整性子步） | §452 上下文／transcript 基线；§746 本步 | `src/schemas/framework_transcript.py`；`tests/test_framework_context_transcript.py`；`tests/test_framework_transcript_reader_admission.py` | 两个离线红测与一个真实 locked-claim 红测均按缺失拒绝而失败；修复后 schema、上下文、独立 PG／Redis reader、结果重建和投影消费方通过 | 完整跨 Turn 实际请求、legacy 夹层与摘要／签名隐私负例、真实供应商兼容及 B 阶段总验收仍待；P0 H07、A2-2 身份／正式裁决及 A2-3/A3/C/D/E/F 余项仍开放 | 本节、源码和测试同一提交，commit ID 见本次交付 |
 
 本步只修复 transcript provenance map 的结构完整性，不宣称 B／P0／全系统完成；全系统 goal 保持 active，剩余仍粗估 **4–8 周有效开发与验收**，另计可信身份、真实供应商／环境和发布等待。
+
+## 747. v4 B／§5.1、§15：transcript schema 版本拒绝布尔值隐式转换（2026-11-24）
+
+### 依据、根因与修复
+
+续接 §746 的统一 transcript reader。依据位置 → 问题 → 采用方式：`FrameworkTranscriptAsset.schema_version: Literal[1]` 与旧格式 RuntimeService、`FrameworkContextService` 直接 schema reader → 固定 Python/Pydantic 对 JSON 布尔 `true` 会把 Literal 版本值转换为整数 1；若摘要仍是有效 schema1 digest，parser、context reader 和 legacy RuntimeService 均会接受该显式错误类型 → 复用本项目 `CaseEmbeddingApplication.require_integer_version` 与 Worker admission 的原始类型校验方式，在 transcript schema 的唯一 `schema_version` field validator 前置拒绝非 `int` 的显式值。V2/V3 继承同一规则；无字段的历史 schema1 默认值保留。无新的 admission 门、API、schema 版本或迁移。
+
+### TDD 与实际验证
+
+加入 schema1 有效摘要原件，将 JSON `schema_version` 单独改为 `true`，分别经过 parser、跨 Turn context reader 和 legacy RuntimeService。修复前实际 **3 failed**，均为 `DID NOT RAISE`；确认不是 digest 损坏，也不只发生在 Worker admission 路径。
+
+加固后，三个读者、schema1/2/3 正常读取、缺版本兼容与显式未知版本拒绝共 **13 passed／38 deselected**。上下文／Turn／RuntimeService／adapter 离线消费者 **175 passed／37 skipped**；skip 为未启用 live 服务的既有 PG/Redis 用例。隔离 PG19／Redis transcript reader admission、原生结果重建、application projection 消费组 **91 passed**，无 skip/deselect。`compileall`、`pip check`（No broken requirements found）和定向 `git diff --check` 通过。
+
+live 验证由 `tests.isolated_live_services` 只读预检到独立 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439` 与 Redis `127.0.0.1:56379/15`。未连接、查询、配置、恢复或重启共享 `bigdata-major`／5432；未调用真实供应商或领域 Runner。ruff／mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1、§15（严格 transcript version reader 子步） | §746 identity map；§747 本步 | `src/schemas/framework_transcript.py`；`tests/test_framework_context_transcript.py` | parser、context、legacy reader 三路红测 3 failed 后转绿；13 版本测试 passed；离线 consumer 175 passed／37 live-gated skip；独立 PG／Redis 消费组 91 passed；静态检查通过 | 完整跨 Turn 实际供应商请求、legacy 中间消息及摘要／签名隐私负例、B 阶段总验收仍待；P0 H07、A2-2 身份／正式裁决及 A2-3/A3/C/D/E/F 余项仍开放 | 本节、schema、测试同一提交，commit ID 见本次交付 |
+
+该步只关闭 schema 版本的布尔隐式转换漏洞，不代表 transcript B、P0 或全系统完成；整体 goal 继续 active，剩余时间沿最近实施记录估 **4–8 周有效开发与验收**，另计身份、真实供应商／环境及发布等待。

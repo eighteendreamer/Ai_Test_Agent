@@ -112,6 +112,29 @@ def test_preparation_rejects_one_native_message_mapped_to_multiple_business_mess
         FrameworkTranscriptPreparation.model_validate(preparation)
 
 
+@pytest.mark.parametrize("reader", ["parser", "context", "legacy_runtime"])
+def test_schema_one_transcript_rejects_boolean_version_in_every_reader(reader):
+    from src.application.context.framework_context_service import FrameworkContextService
+    from src.schemas.framework_transcript import framework_transcript_asset, parse_framework_transcript_asset
+
+    session, request, runtime = context_case()
+    native = covered_asset(session, request.runtime_binding)["framework_messages"]
+    asset = framework_transcript_asset(session_id=session.id, source_turn_id="old-turn",
+        runtime_version="v2.0.0", framework_messages=native).model_dump(mode="json")
+    asset["schema_version"] = True  # Keep the valid schema-1 digest; only the raw JSON type has drifted.
+    session.metadata["framework_transcript_asset"] = asset
+    legacy_request = request.model_copy(update={"runtime_binding": request.runtime_binding.model_copy(
+        update={"runtime_version": "v2.0.0"})})
+
+    with pytest.raises(ValueError, match="integer version"):
+        if reader == "parser":
+            parse_framework_transcript_asset(asset)
+        elif reader == "context":
+            FrameworkContextService.compatible_asset(session, legacy_request.runtime_binding)
+        else:
+            runtime._framework_messages_for_new_turn(session, legacy_request)
+
+
 def test_new_context_uses_admitted_identity_and_keeps_a_late_predecessor_answer():
     session, request, runtime = context_case()
     before = deepcopy(session)

@@ -5,7 +5,7 @@ import json
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.model_config import ModelTransport
@@ -60,6 +60,13 @@ class FrameworkTranscriptAsset(BaseModel):
     runtime_version: str = Field(min_length=1)
     framework_messages: list[dict[str, Any]] = Field(min_length=1)
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def require_integer_schema_version(cls, value):
+        if type(value) is not int:
+            raise ValueError("Framework transcript requires an integer version")
+        return value
 
     @model_validator(mode="after")
     def validate_wire_messages_and_digest(self):
