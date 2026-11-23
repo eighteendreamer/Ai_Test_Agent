@@ -29214,6 +29214,6 @@ git diff --check
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| P0／H07 live 环境隔离前置；§13.3、§15 | §733 隔离 H07 复验；§735 本步 | `tests/isolated_live_services.py`、`tests/test_isolated_live_services.py`、根 `.gitignore` 两项白名单 | 服务身份／容器映射只读核对；H07 HTTP interrupt 与 6 个合同测试共 8 passed；compileall、pip check、diff check 通过 | 自然短租约根因、全部审批强杀矩阵、H07关闭条件、A2-2裁决身份与效果证明、A2-3/A3/B/C/D/E/F及E3/E4仍待；共享PG保持用户现行配置 | 测试工具与记录待本步提交；v3 草稿和私有日志排除 |
+| P0／H07 live 环境隔离前置；§13.3、§15 | §733 隔离 H07 复验；§735 本步 | `tests/isolated_live_services.py`、`tests/test_isolated_live_services.py`、根 `.gitignore` 两项白名单 | 服务身份／容器映射只读核对；H07 HTTP interrupt 与 6 个合同测试共 8 passed；compileall、pip check、diff check 通过 | 自然短租约根因、全部审批强杀矩阵、H07关闭条件、A2-2裁决身份与效果证明、A2-3/A3/B/C/D/E/F及E3/E4仍待；共享PG保持用户现行配置 | 工具、测试与本节 `40c993f91`；v3 草稿和私有日志排除 |
 
 本步建立未来 live 回归的安全入口，不关闭 H07／P0，不推进审批裁决，也不代表全系统接入完成。整体 v4 仍 active；参考前序全范围估算，剩余约 **4–8 周有效开发与验收**，隔离服务维护、可信身份方案、真实供应商／Runner 与发布窗口等待另计。
