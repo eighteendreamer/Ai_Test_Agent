@@ -29578,3 +29578,25 @@ finally 恢复读回 `tick=9872/freq=8,092,955`，随后将 timesyncd 恢复到�
 | P0／H07／§13.3（环境首因对照，不改产品） | §54 原生消息排序根因；§741 时钟复核；§745 失权诊断；§748 本步 | 无产品代码变更；私有 `p0-clock-rate-sample-20261124.py` 与采样／pytest 原始件 | 原参数／临时参数／恢复后三次隔离审批强杀样本均 1 passed／5 deselected；30 秒 wall/monotonic 两组采样；tick/freq、服务和 `tsc` 均按授权完整恢复 | wall discontinuity 在受控参数下仍出现，尚无同一自然失租窗口证据，H07 不关闭；其旧 owner／二次失租／重复投递／并发后续输入矩阵仍待；A2-2 个人身份与正式裁决、A2-3/A3/B/C/D/E/F 及全系统仍开放 | 本诊断记录单独提交，见本次交付 |
 
 本步仅收紧 H07 的计时环境证据边界，不把环境异常当作已证实根因，也不把审批样本绿测扩张成 H07 验收。整体 goal 继续 active；全项目剩余有效开发与验收仍粗估 **4–8 周**，另计可信身份、真实供应商、环境和发布等待。
+
+## 749. v4 B／§5.1–5.2：官方 SDK 跨 Turn 合成服务矩阵与 transcript 日志隐私负例（2026-11-24）
+
+### 依据与范围
+
+复核 §747 留下的 B 出口、v4 §5.1／§5.2、`FrameworkContextService` 和会话读取／导出消费者。发现实际固定版 `ChatOpenAI` SDK＋本机 loopback HTTP 合成 provider＋独立 PG19／Redis 的跨 Turn 测试已存在，但近期记录尚未把当前源码下完整 24 组合结果作为已验证证据；另缺 transcript reader 对有效导入与摘要损坏拒绝两条日志路径的签名／正文 canary 断言。
+
+依据位置 → 问题 → 本步采用方式：`tests/test_framework_context_runtime.py::test_admitted_context_reaches_sdk_and_next_turn_reuses_the_published_native_asset` 使用本项目真实 `OfficialChatModelFactory`、固定 `ChatOpenAI` 和动态 loopback fixture；`FrameworkContextService` 只发 `framework_context_prepared/rejected` 摘要日志 → 当前没有真实第三方 endpoint 费用与签名验收 → 运行其全部 v2.1／v2.2／v2.3、native prefix、审批、摘要组合；另在同一 transcript reader 单元边界加签名／原生正文 canary，确认服务端保留与日志不泄漏。未调用外部供应商、无依赖或产品源码变更。
+
+### TDD 与实际验证
+
+新加 valid／bad-digest 两种 reader 日志用例。实现审查显示日志仅包含 session／turn、消息计数与异常类型，没有发现需要生产修复的泄漏；新增合同测试在当前源码 **2 passed／51 deselected**。完整 `test_framework_context_transcript.py` 为 **53 passed**。这属于已满足契约的覆盖补全，不伪造红测或源码修复。
+
+本机官方 SDK 跨 Turn 矩阵经 `tests.isolated_live_services` 预检独立 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439` 与 Redis `127.0.0.1:56379/15`，24 种运行时版本／native prefix／审批／摘要组合 **24 passed／134.42 秒，无 skip、deselect、failure 或 error**。实际 HTTP 目标是 `127.0.0.1` 上的合成 provider；覆盖原生 transcript 发布与下一 Turn 请求、legacy 夹层、当前输入唯一性、provider signature 保留、工具配对、审批恢复及 summary coverage；不等同真实供应商、独立 API/Worker 进程或目标系统 E2/E3 验收。
+
+会话 Detail 隐藏 transcript 的消费者、显式 opt-in 且受认证保护的 snapshot、导出日志不含 transcript canary 三个专项 **3 passed／6.10 秒**；其中 Starlette 的既有 `BlockingPortal` deprecated warning 保留报告。定向 `compileall` 与 `git diff --check` 通过。未运行 ruff／mypy；未连接共享 `bigdata-major`／5432。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1–5.2（loopback 官方 SDK 跨 Turn 与日志隐私子步） | §452 transcript 基线；§747 reader 类型；§749 本步 | `tests/test_framework_context_transcript.py`；现有 `tests/test_framework_context_runtime.py`、SessionDetail/snapshot/export 消费测试 | transcript 53 passed；隔离 PG19／Redis＋24 组合本机官方 SDK 24 passed；三个权限／日志消费者 3 passed、1 Starlette deprecation warning；compileall/diff check 通过 | 真实 provider/跨 provider 签名兼容、快照/导出更广访问主体矩阵及 B 阶段总验收仍待。先前第三方 endpoint 授权未给费用币种金额及 endpoint 计价／账户硬限额，未发送外部请求；H07、A2-2 个人身份与正式裁决、A2-3/A3/C/D/E/F 余项仍开放 | 本节与新增测试同一提交，见本次交付 |
+
+本步关闭本机合成服务下的官方 SDK 跨 Turn 组合验收与 reader 日志 canary，不宣称真实供应商兼容、B 完成或全系统接入；整体 goal 保持 active，剩余仍估 **4–8 周有效开发与验收**，另计身份、供应商／环境和发布等待。

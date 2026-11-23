@@ -1,6 +1,7 @@
 """Identity-based cross-Turn context, not display-text de-duplication."""
 from __future__ import annotations
 
+import logging
 from copy import deepcopy
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -164,6 +165,36 @@ def test_native_prefix_and_legacy_middle_are_assembled_once_without_losing_provi
     assert preparation["covered_message_ids"] == [
         "old-user", "old-answer", "legacy-user", "legacy-answer", "current-user"]
     assert asset == before
+
+
+@pytest.mark.parametrize("corrupt_digest", [False, True], ids=["valid", "rejected"])
+def test_context_reader_logs_do_not_include_native_body_or_provider_signature(caplog, corrupt_digest):
+    from src.application.context.framework_context_service import FrameworkContextService
+
+    session, request, _ = context_case()
+    asset = covered_asset(session, request.runtime_binding)
+    signature = "TRANSCRIPT_PRIVATE_SIGNATURE_CANARY"
+    body = "TRANSCRIPT_PRIVATE_BODY_CANARY"
+    asset["framework_messages"][1]["data"]["additional_kwargs"]["provider_signature"] = signature
+    asset["framework_messages"][2]["data"]["content"] = body
+    asset["content_sha256"] = approval_value_hash({key: value for key, value in asset.items()
+        if key != "content_sha256"})
+    if corrupt_digest:
+        asset["content_sha256"] = "0" * 64
+    session.metadata["framework_transcript_asset"] = asset
+
+    caplog.set_level(logging.INFO, logger="src.application.context.framework_context_service")
+    if corrupt_digest:
+        with pytest.raises(ValueError, match="digest"):
+            FrameworkContextService().prepare(session, request)
+    else:
+        context = FrameworkContextService().prepare(session, request)
+        assert context.framework_messages[1]["data"]["additional_kwargs"]["provider_signature"] == signature
+        assert context.framework_messages[2]["data"]["content"] == body
+
+    assert "framework_context_" in caplog.text
+    assert signature not in caplog.text
+    assert body not in caplog.text
 
 
 def completed_state(session, request, runtime):
