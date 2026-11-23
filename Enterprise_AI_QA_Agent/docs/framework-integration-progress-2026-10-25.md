@@ -28708,3 +28708,32 @@ compileall／diff check 退出 0，pip 输出 `No broken requirements found.`。
 | §9.3 结构化结果语义；§10.1 统一结果恢复；§15 A2-2 | §88 结构化契约、§711 原响应结算、§713 普通 structured 资产空窗、§715 审批原生 messages、§716 本步 | `Agent_Server/tests/test_framework_structured_result.py::test_structured_approval_unsealed_recovery_keeps_original_result`；质量门 §716 | 目标 2 passed；结构化结果与 unsealed recovery 模块 112 passed；compileall、pip check、diff check 与 PostgreSQL 恢复通过 | 此为结构化审批 gap 两种封口状态；其它 A2-2 故障窗／材料、H07、供应商/RustFS/领域 Runner/E4 与其余 A1/A2/A3/B/C/D/E/F 仍待 | 测试／质量门 `d8a02c468`；本节由独立 docs commit 提交 |
 
 本子步只证明结构化审批资产空窗恢复时原生 messages 保持一致，不代表 A2-2、P0 或全系统完成。全系统后续按 §15 的其余依赖推进，粗估仍 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
+
+## 717. v4 P0 §8.3、A2-2 §8–§10／§15：独立审批 Worker 强杀后核对原生 messages（2026-11-23）
+
+续接 §716 `203a71912`。§53 已实现只读 `FrameworkApprovalResultRead`；§54 修复固定版 PostgreSQL Delta task-path 回放顺序并保留完整原生比较；§712／§714–§716 分别复核历史强杀、进程内四协议审批等待和资产空窗重建，但这些不代替原 Worker 进程被杀后的同格原件对账。本步只扩展 `test_original_approval_worker_hard_kill_recovers_only_original_projections` 的真实 `after_applied` 强杀格：图已原生返回且审批投影已应用，尚无 terminal event、event completion 或 Runtime result asset；父进程经正式只读 reader 重新打开精确 checkpoint，将原生 `messages` 与独立 Worker 在 graph return 时保存的原 transcript oracle 按现有 LangChain serializer 完整比较。不改生产比较器、恢复准入、调度、审批或结果投影。
+
+参考位置 → 问题 → 本项目采用方式：v4 §9.2 要求原生完整消息来自精确 checkpoint 和官方物化，§10.2 不授予执行权限；`framework_approval_graph_input.py` 的原 Worker 强杀 Helper 和 `framework_approval_result_reader` 已提供跨进程真实图／只读恢复链 → 解决原强杀后只比较重建 RuntimeResult 与 oracle，却没有单独在原生 message 字段断言完整序列一致的问题 → 复用该唯一 Worker 和 reader，父进程仅读 `unsealed.native_read.values["messages"]`，不调用 graph/model/tool，也不从恢复输出生成 oracle。固定 SDK／测试 Model 的证据范围分别在质量门说明，不冒称真实供应商。
+
+### TDD 与验证
+
+新增断言首轮真实强杀执行 **1 failed／17.20 秒**，但失败点为测试自身 `UnboundLocalError`：函数后方原有条件式 `import json` 让前置 oracle read 遮蔽名称。把导入提升到函数入口、删除原重复导入后，仍用原断言运行相同独立进程强杀点，**1 passed／41.21 秒**。随后同一个 `after_applied` 用例完整五种 reconciliation／takeover 时序 **5 passed／240.71 秒**。首轮错误不是产品 messages drift；没有减少比较或调整生产代码。
+
+```powershell
+# 首轮原始失败保留在私有 .codex-logs/f729-*；用户草稿和日志均不提交。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f730-a22-worker-approval-native-messages-final tests/test_framework_unsealed_result_reconstruction.py::test_unsealed_original_approval_worker_kill_recovers_without_graph_execution[none-None]
+# 1 passed／41.21秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f731-a22-worker-approval-native-consumers tests/test_framework_unsealed_result_reconstruction.py::test_unsealed_original_approval_worker_kill_recovers_without_graph_execution
+# 5 passed／240.71秒；无 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_approval_graph_input.py Agent_Server/tests/test_framework_unsealed_result_reconstruction.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+compileall 与 diff check 退出 0，pip 输出 `No broken requirements found.`。已授权 PostgreSQL bridge 每轮 `restore_exit=0`；`postgresql.conf`／`pg_hba.conf` SHA256 保持 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。证据为固定官方 Deep Agents 图、项目测试 Model、真实 PostgreSQL／Redis 与独立 spawned Worker；不等于真实供应商、RustFS、领域 Runner 或 E4。ruff/mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 原生消息严格比较；A2-2 §8–§10／§15 审批图终态到资产空窗强杀恢复 | §53 原生只读 reader、§54 Delta 顺序根因、§712／§714–§716 当前矩阵、§717 本步 | `Agent_Server/tests/test_framework_approval_graph_input.py::test_original_approval_worker_hard_kill_recovers_only_original_projections` 的 `after_applied` 分支；质量门 §717 | 真实 spawned Worker 强杀目标 1 passed；五种审批重建／接管窗口 5 passed；compileall、pip check、diff check 与 PostgreSQL 原配置恢复通过 | 本步没复现生产漂移，只加严真实强杀合同。A2-2 其余材料／故障窗口、自然短租约 H07、官方 saver conformance、真实供应商/RustFS/Runner、E4 与 A1/A2-3/A3/B/C/D/E/F 完整出口仍待 | 测试／质量门 `4cef7d22a`；本节由单独 docs commit 提交 |
+
+本步只让原生消息严格比较进入一个独立 Worker 审批强杀窗口，不表示 P0、A2-2 或整体 v4 完成。按 §15 接续剩余 A2-2 材料与时序，再推进 A2-3、A3、B/C/D/E/F；项目剩余仍粗估 **4–8 周有效开发与验收**，环境、供应商和发布等待另计。
