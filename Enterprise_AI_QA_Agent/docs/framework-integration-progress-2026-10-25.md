@@ -28765,3 +28765,37 @@ compileall 与目标 diff check 退出 0，pip 输出 `No broken requirements fo
 | B／§5.2 快照来源、访问与隐私边界 | §718 | `Agent_Server/tests/test_session_project_binding.py::test_snapshot_graph_state_is_opt_in_and_authentication_gated`、`Agent_Server/tests/test_api_authentication.py::test_real_app_protects_api_and_preserves_only_required_public_routes`；质量门 §718 | 最终消费者集合 31 passed；真实主应用鉴权目标 1 passed；compileall、pip check、目标 diff check 通过；内存 store 仅证明 HTTP 投影，未声称真实 PG | 本步确认全局 Bearer 认证，不等于用户级 Session ACL；导出／日志脱敏与完整 B 的跨 Turn 实际请求、legacy 夹层、摘要／签名等验收仍待。P0 的自然短租约 H07 与官方 saver conformance 仍未关闭；A1/A2-1/A2-2/A2-3/A3/B/C/D/E/F 其它出口按 §15 持续推进 | 测试 `725efc6e5`、`bebc7b491`；本节单独 docs commit |
 
 本步只补齐并实测 B／§5.2 的 HTTP 快照隐私证据，不代表 B、P0 或整体 v4 完成。下步继续按 §15 依赖推进尚未验收的 A2-2 材料／故障窗及 A2-3、A3、B/C/D/E/F；全项目余量仍粗估 **4–8 周有效开发与验收**，环境、供应商和发布等待另计。
+
+## 719. v4 P0 §8.3／C H12 §13.3：当前源码固定版官方 saver 与 Delta 顺序复核（2026-11-23）
+
+续接 §718 `846bac26e`。先核 §54 当前 `PathOrderedPostgresSaver` 仍按 task path、task ID、数值 idx 恢复 pending writes，并保留 `BaseCheckpointSaver.get_delta_channel_history` 官方祖先遍历；再核 §312 已固定 commit `fde3068970679184b68d3d068a92c83c966a4888` 的官方源码仍在本地，测试会核对 17 个官方 Python 文件摘要。因 §312 的历史运行不能代表当前 HEAD，本步在当前固定源码、项目环境和真实 PostgreSQL／Redis 上复跑既有官方 conformance、缺 Delta 负对照、owner fencing 与 Delta 顺序模块。不修改生产／测试源码；这是对既有契约在当前代码上的重新验证，不伪称新增行为的 TDD 红测。
+
+首次直接从 Windows runner 跑完整集合得到 **2 failed、1 passed、20 errors／87.66 秒**。探针虽显示主机 TCP 5432 可连，错误却统一为 `psycopg.OperationalError: server closed the connection unexpectedly`，未进入业务断言。只读检查定位到容器 `bigdata-major` 运行中，容器内 `pg_isready` 正常，但实际 `SHOW listen_addresses` 是 `localhost`；Docker 端口转发的 TCP 可达并不表示 PostgreSQL 接受宿主连接。该轮不作为 saver 失败证据，未改写失败输出或清理历史记录。用户此前已授权的哈希保护 helper 明确先核对并备份 PostgreSQL 19 配置，再临时开放 Docker 本机测试网段、重启、运行和 finally 恢复；据此切换到该已授权链路，没有手工改共享配置。
+
+### 当前源码有效验证
+
+工作目录 `Agent_Server`，使用 `E:\MiniConda3\envs\Agent\python.exe`、本地固定官方源码 `.codex-logs/d315/upstream`、真实 PostgreSQL 与 Redis DB2。具体命令：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/2'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/2'
+$env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=(Resolve-Path '.codex-logs/d315/upstream').Path
+$env:PYTHONPATH=(Get-Location).Path
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py p0-saver-current-20261123-valid `
+  tests/test_framework_saver_conformance.py tests/test_framework_checkpoint_fencing.py `
+  tests/test_framework_delta_replay_order.py -p no:cacheprovider `
+  --basetemp=.codex-logs/p0-saver-current-valid-20261123 -q -rs --tb=short
+# test_exit=0 restore_exit=0
+```
+
+JUnit `.codex-logs/p0-saver-current-20261123-valid.xml`：**23 passed、0 failure/error/skip**；分别为官方入口 2、fencing 14、Delta 7。官方正例的 6 项存储能力共执行 66 个断言；缺 Delta 的真实负对照仍执行 58 个官方基础断言，但被项目 gate 明确拒绝；`delete_for_runs`、`copy_thread`、`prune` 三个官方扩展仍是未实现能力，不计通过。容器重启 helper 输出 `restore_exit=0`，配置恢复 SHA256 与原值一致：`postgresql.conf=267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`、`pg_hba.conf=b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`；读回 `listen_addresses=localhost`，容器内 `pg_isready` 接受连接。`compileall`、`pip check`（`No broken requirements found.`）及 `git diff --check` 通过；ruff/mypy 未运行。
+
+验证范围是固定 3.1.2 官方存储契约与项目 fencing／Delta 读写；没有因此关闭自然短租约 H07（共享 PG／Redis 时钟跳跃的主动来源仍未查明）、真实供应商、RustFS、领域 Runner、备份恢复或 E4。P0 §8.3 的严格 messages 比较器与真实审批原生消息核验仍保留原断言；本步不声称 P0 整体关闭。测试未变，既有入口于 §312 的提交 `6b96c201e`；本节由独立 docs commit 提交，ID 见本轮交付报告。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 固定 saver／Delta 顺序；C H12 §13.3 官方存储能力 | §54 根因、§312 首次官方验收、§714–§717 原生 messages 复核、§719 当前 HEAD 复验 | `test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；质量门为当前 JUnit 与 §312 固定源码摘要门 | 23 passed；官方 66 正例断言与缺 Delta gate 负对照通过；真实 PostgreSQL／Redis；临时配置恢复与双摘要核验通过 | H07 自然短租约／共享时钟首因仍开；3 个官方可选扩展未实现；A2-2 其余材料／时序、A2-3/A3/B/C/D/E/F、供应商／Runner、备份恢复/E4 仍按 §15 开放 | 测试入口 `6b96c201e`；本节单独 docs commit |
+
+本步重新验证当前固定 saver，不等于 P0、H12 或全系统完成。继续沿 §15 追 P0 剩余 H07 和未完成 A2-2，再逐阶段推进 A2-3、A3、B/C/D/E/F；全项目余量仍粗估 **4–8 周有效开发与验收**，环境、供应商和发布等待另计。
