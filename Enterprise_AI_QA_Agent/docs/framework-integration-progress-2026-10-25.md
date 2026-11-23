@@ -29295,3 +29295,26 @@ git diff --check -- Agent_Server/tests/isolated_live_services.py Agent_Server/te
 | E 性能 Runner 隔离 Harness；§12.2、§13.3、§15 | §737 环境扩展；§738 本步 | `tests/isolated_live_services.py`、`tests/test_isolated_live_services.py`；用户原有 v3 草稿及私有日志未纳入 | 非 live 单测 11 passed；compileall、定向 diff check 通过；JMeter f739–f741 失败仍按原断言保留 | JMeter report live draft `tests/test_performance_jmeter_report_live.py` 尚未验收；f741 少样本根因与同时间 Docker/JMeter clock 证据待查；DB12–15 均需先只读确认是否可安全作下一次隔离验收目标；H07 关闭矩阵及完整 E/A2-2/A2-3/A3/B/C/D/F、真实 Agent／供应商／RustFS 仍待 | 本节与两个隔离入口文件单独提交，见本次 commit |
 
 本步只改善测试 Harness 的隔离目标选择和诊断准确性，不改变生产路径、租约、测试阈值、共享 PostgreSQL 或 Redis 数据；不能视为 JMeter report 验收、H07 根因修复或 E／全项目完成。整体 v4 保持 active；全项目仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
+
+## 739. v4 E 性能 Runner 隔离 Harness／§12.2、§13.3、§15：选择已核验空闲的专用 Redis DB11（2026-11-23）
+
+续接 §738。只读 `INFO keyspace` 显示本聊天专用 `aiqa-v4-redis-test` 的 DB12、DB13、DB14、DB15 分别保有 7、7、6、8 个 key；这些数据库不清理、不复用。Redis `CONFIG GET databases` 确认实例配置 16 个逻辑库；只读 `SELECT 11` 后 `DBSIZE` 为 0，项目历史记录仅提及另一服务端口 6379 的 DB11，不是本聊天的独立 Redis 容器。故选择本实例空 DB11供后续唯一测试进程运行。扩展隔离入口固定白名单到 11–15，默认仍是 DB15；DB0 和白名单外 DB 仍在连接前拒绝。该范围选择只作用于独立测试 Redis，不影响共享 PostgreSQL 或外部 Redis。
+
+先把 DB11 加入 selector 测试参数，原实现按预期红测 **1 failed**：`QA_ISOLATED_REDIS_DATABASE must be one of 12, 13, 14, 15`。之后将同一隔离入口白名单扩展为 11–15，不新增 Redis client、清理流程或第二套运行路径。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest 'tests/test_isolated_live_services.py::test_isolated_environment_can_select_a_reserved_secondary_redis_database[11]' -q --tb=short
+# 初始红测：1 failed，DB11 不在原白名单
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_isolated_live_services.py -q -rs --tb=short
+# 12 passed／0.23 秒；无 skip／deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/isolated_live_services.py tests/test_isolated_live_services.py
+# exit 0
+docker exec aiqa-v4-redis-test redis-cli -n 11 DBSIZE
+# 0；运行 live JMeter 前的只读检查
+```
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能 Runner 隔离 Harness；§12.2、§13.3、§15 | §738 诊断；§739 DB 选择 | `tests/isolated_live_services.py`、`tests/test_isolated_live_services.py` | DB11 红测复现；helper 12 passed；compileall 通过；独立 Redis DB11 只读 DBSIZE=0 | DB11 此次运行期间由本测试独占，但不能据此声明其它逻辑库可清理；f741 的 3-VU 负载少样本根因仍未定；完整 JMeter report live 契约待运行；H07及全范围保持开放 | 本节与 selector 扩展单独提交，见本次交付 |
+
+本步只为后续真实验收选择干净的独立 Redis 逻辑库，不改变生产 Runner、JMeter 工作负载、门槛或任何业务数据。它不是性能测试完成，也不关闭 H07／E 阶段；整体 v4 继续 active，剩余仍粗估 **4–8 周有效开发与验收**，另计环境和发布等待。

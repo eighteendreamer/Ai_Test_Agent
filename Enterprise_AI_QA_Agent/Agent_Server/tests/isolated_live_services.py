@@ -19,7 +19,7 @@ REDIS_CONTAINER = "aiqa-v4-redis-test"
 POSTGRES_TARGET = ("127.0.0.1", 55439, "qa_agent_test")
 REDIS_TARGET = ("127.0.0.1", 56379, 15)
 REDIS_DATABASE_ENV = "QA_ISOLATED_REDIS_DATABASE"
-ALLOWED_REDIS_DATABASES = frozenset({12, 13, 14, 15})
+ALLOWED_REDIS_DATABASES = frozenset({11, 12, 13, 14, 15})
 
 
 def _isolated_redis_target(environment: MutableMapping[str, str]) -> tuple[str, int, int]:

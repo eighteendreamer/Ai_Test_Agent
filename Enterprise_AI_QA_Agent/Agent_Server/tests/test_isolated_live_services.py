@@ -26,7 +26,7 @@ def test_isolated_environment_overrides_live_service_targets_without_changing_cr
     assert environment["RUN_LIVE_REDIS_TESTS"] == "1"
 
 
-@pytest.mark.parametrize("database", ["12", "13", "14"])
+@pytest.mark.parametrize("database", ["11", "12", "13", "14"])
 def test_isolated_environment_can_select_a_reserved_secondary_redis_database(database):
     environment = {"QA_ISOLATED_REDIS_DATABASE": database}
 
@@ -48,7 +48,7 @@ def test_isolated_environment_can_select_a_reserved_secondary_redis_database(dat
 def test_isolated_environment_rejects_redis_databases_outside_the_test_allowlist():
     environment = {"QA_ISOLATED_REDIS_DATABASE": "0"}
 
-    with pytest.raises(ValueError, match="QA_ISOLATED_REDIS_DATABASE must be one of 12, 13, 14, 15"):
+    with pytest.raises(ValueError, match="QA_ISOLATED_REDIS_DATABASE must be one of 11, 12, 13, 14, 15"):
         configure_isolated_environment(environment)
 
 
