@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../services/api";
-import type { SessionDetail, ToolApprovalRequest } from "../types";
+import type { SessionDetail, ToolApprovalRequest, ToolJobDetail } from "../types";
 import { useSessionStore } from "./session";
 
 function approval(): ToolApprovalRequest {
@@ -153,5 +153,45 @@ describe("approval and watcher refresh lifecycle", () => {
 
     expect(store.toolJobs).toEqual([]);
     expect(store.toolingRefreshInFlight).toBe(false);
+  });
+
+  it("does not select a ToolJob detail response from the previous session", async () => {
+    const store = useSessionStore();
+    store.session = sessionDetail({ pending_approvals: [] });
+    let resolveDetail!: (detail: ToolJobDetail) => void;
+    const detailResponse = new Promise<ToolJobDetail>((resolve) => {
+      resolveDetail = resolve;
+    });
+    vi.spyOn(api, "getToolJobDetail").mockReturnValue(detailResponse);
+
+    const inspection = store.inspectToolJob("old-session-job");
+    store.applySession(sessionDetail({ id: "session-2", title: "New session", pending_approvals: [] }));
+    store.selectedToolJob = null;
+    resolveDetail({ id: "old-session-job", session_id: "session-1" } as ToolJobDetail);
+    await inspection;
+
+    expect(store.session?.id).toBe("session-2");
+    expect(store.selectedToolJob).toBeNull();
+  });
+
+  it("keeps the most recently requested ToolJob detail when reads finish out of order", async () => {
+    const store = useSessionStore();
+    store.session = sessionDetail({ pending_approvals: [] });
+    let resolveFirst!: (detail: ToolJobDetail) => void;
+    let resolveSecond!: (detail: ToolJobDetail) => void;
+    const firstResponse = new Promise<ToolJobDetail>((resolve) => { resolveFirst = resolve; });
+    const secondResponse = new Promise<ToolJobDetail>((resolve) => { resolveSecond = resolve; });
+    vi.spyOn(api, "getToolJobDetail").mockImplementation((_sessionId, jobId) =>
+      jobId === "first-job" ? firstResponse : secondResponse,
+    );
+
+    const firstInspection = store.inspectToolJob("first-job");
+    const secondInspection = store.inspectToolJob("second-job");
+    resolveSecond({ id: "second-job", session_id: "session-1" } as ToolJobDetail);
+    await secondInspection;
+    resolveFirst({ id: "first-job", session_id: "session-1" } as ToolJobDetail);
+    await firstInspection;
+
+    expect(store.selectedToolJob?.id).toBe("second-job");
   });
 });

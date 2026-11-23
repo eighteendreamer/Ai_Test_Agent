@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import zhCN from "../../locales/zh-CN";
@@ -59,7 +59,44 @@ describe("per-item approval panel", () => {
     expect(wrapper.text()).toContain("只读观察，尚未完成对账");
     expect(wrapper.text()).toContain("readback-job");
     expect(wrapper.text()).toContain("需要恢复对账");
-    expect(wrapper.findAll("button")).toHaveLength(0);
+    expect(wrapper.findAll(".approval-evidence-inspect")).toHaveLength(1);
+    expect(wrapper.find("form").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("lets an operator inspect the original and readback ToolJobs without settling the approval", async () => {
+    const store = useSessionStore();
+    store.session = { id: "session-1", pending_approvals: [], framework_approval_progress: [{
+      approval_id: "A", tool_job_id: "original-job", tool_key: "api-test-runner", tool_name: "Create resource",
+      decision: "approved", phase: "recovery_required",
+      effect_observations: [{ observer_tool_job_id: "readback-job", observed_at: "2026-11-23T08:00:00Z", authoritative: false }],
+    }] } as unknown as SessionDetail;
+    const inspect = vi.spyOn(store, "inspectToolJob").mockImplementation(async (jobId) => {
+      store.selectedToolJob = {
+        id: jobId, tool_name: "API test", status: "completed", summary: `evidence ${jobId}`, artifacts: [],
+        input_payload: { token: "do-not-render-input" }, output_payload: { response_body: "do-not-render-output" },
+      } as unknown as NonNullable<typeof store.selectedToolJob>;
+    });
+    const resolve = vi.spyOn(store, "resolveApproval");
+    const wrapper = mount(ApprovalPanel);
+    const inspectButtons = wrapper.findAll(".approval-evidence-inspect");
+
+    expect(inspectButtons).toHaveLength(2);
+    await inspectButtons[0].trigger("click");
+    await flushPromises();
+    expect(inspect).toHaveBeenCalledWith("original-job");
+    expect(wrapper.text()).toContain("evidence original-job");
+    expect(wrapper.text()).not.toContain("do-not-render-input");
+    expect(wrapper.text()).not.toContain("do-not-render-output");
+
+    const updatedButtons = wrapper.findAll(".approval-evidence-inspect");
+    await updatedButtons[1].trigger("click");
+    await flushPromises();
+    expect(inspect).toHaveBeenLastCalledWith("readback-job");
+    expect(wrapper.text()).toContain("evidence readback-job");
+    expect(wrapper.text()).toContain("需要恢复对账");
+    expect(resolve).not.toHaveBeenCalled();
+    expect(store.session?.framework_approval_progress?.[0].phase).toBe("recovery_required");
     wrapper.unmount();
   });
 

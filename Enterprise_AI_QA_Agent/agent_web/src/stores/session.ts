@@ -553,6 +553,7 @@ export const useSessionStore = defineStore("session", {
     refreshInFlight: false,
     refreshGeneration: 0,
     sessionReadRevision: 0,
+    toolJobInspectionRevision: 0,
     toolingRefreshInFlight: false,
     resolvedApprovalIdsBySession: {} as Record<string, string[]>,
     lastToolingRefreshAt: "",
@@ -1399,11 +1400,22 @@ export const useSessionStore = defineStore("session", {
       if (!this.session) {
         return;
       }
+      const sessionId = this.session.id;
+      const refreshGeneration = this.refreshGeneration;
+      const inspectionRevision = ++this.toolJobInspectionRevision;
       this.error = "";
       try {
-        this.selectedToolJob = await api.getToolJobDetail(this.session.id, jobId);
+        const detail = await api.getToolJobDetail(sessionId, jobId);
+        if (refreshGeneration !== this.refreshGeneration || this.session?.id !== sessionId
+          || inspectionRevision !== this.toolJobInspectionRevision) {
+          return;
+        }
+        this.selectedToolJob = detail;
       } catch (error) {
-        this.error = error instanceof Error ? error.message : "加载工具任务详情失败。";
+        if (refreshGeneration === this.refreshGeneration && this.session?.id === sessionId
+          && inspectionRevision === this.toolJobInspectionRevision) {
+          this.error = error instanceof Error ? error.message : "加载工具任务详情失败。";
+        }
       }
     },
     applyStreamingEvent(event: ExecutionEvent) {

@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { t } from "../../services/i18n";
 import { useSessionStore } from "../../stores/session";
-import type { FrameworkApprovalProgress } from "../../types";
+import type { FrameworkApprovalProgress, ToolJobDetail } from "../../types";
 import ApprovalDecisionCard from "./ApprovalDecisionCard.vue";
 
 const sessionStore = useSessionStore();
@@ -11,6 +11,8 @@ const progress = computed(() => (sessionStore.session?.framework_approval_progre
 const observerToolJobIds = ref<Record<string, string>>({});
 const observationSaving = ref<Record<string, boolean>>({});
 const observationErrors = ref<Record<string, string>>({});
+const evidenceLoading = ref<Record<string, boolean>>({});
+const evidenceErrors = ref<Record<string, string>>({});
 
 function progressLabel(item: FrameworkApprovalProgress) {
   const state = item.phase === "applied" && item.outcome && item.outcome !== "tool_result"
@@ -47,6 +49,34 @@ async function recordTargetObservation(item: FrameworkApprovalProgress) {
     observationSaving.value = { ...observationSaving.value, [approvalId]: false };
   }
 }
+
+async function inspectEvidenceJob(jobIdValue: unknown) {
+  const jobId = String(jobIdValue || "").trim();
+  if (!jobId || evidenceLoading.value[jobId]) return;
+  evidenceLoading.value = { ...evidenceLoading.value, [jobId]: true };
+  evidenceErrors.value = { ...evidenceErrors.value, [jobId]: "" };
+  try {
+    await sessionStore.inspectToolJob(jobId);
+    if (sessionStore.error) {
+      evidenceErrors.value = { ...evidenceErrors.value, [jobId]: sessionStore.error };
+    }
+  } finally {
+    evidenceLoading.value = { ...evidenceLoading.value, [jobId]: false };
+  }
+}
+
+function selectedEvidenceJob(jobId: string): ToolJobDetail | null {
+  const selected = sessionStore.selectedToolJob;
+  return selected?.id === jobId ? selected : null;
+}
+
+function evidenceStatusLabel(status: string) {
+  return t(`toolJob.status_${status}`);
+}
+
+function evidenceArtifactLabel(artifact: ToolJobDetail["artifacts"][number]) {
+  return artifact.label || artifact.artifact_type || artifact.path;
+}
 </script>
 
 <template>
@@ -56,10 +86,52 @@ async function recordTargetObservation(item: FrameworkApprovalProgress) {
       <strong>{{ item.tool_name }}</strong>
       <span>{{ item.decision === "pending" ? t("approvalPanel.pending") : t(`approvalPanel.decision_${item.decision}`) }}</span>
       <p>{{ progressLabel(item) }}</p>
+      <div v-if="item.tool_job_id" class="approval-evidence-reference">
+        <span>{{ t("approvalPanel.observation_original_job") }}</span>
+        <small>{{ item.tool_job_id }}</small>
+        <button type="button" class="approval-evidence-inspect"
+          :disabled="evidenceLoading[item.tool_job_id]"
+          @click="inspectEvidenceJob(item.tool_job_id)">
+          {{ evidenceLoading[item.tool_job_id]
+            ? t("approvalPanel.observation_inspecting_job") : t("approvalPanel.observation_inspect_job") }}
+        </button>
+        <p v-if="evidenceErrors[item.tool_job_id]" class="approval-observation-error" role="alert">
+          {{ evidenceErrors[item.tool_job_id] }}
+        </p>
+        <div v-if="selectedEvidenceJob(item.tool_job_id)" class="approval-evidence-detail" role="group">
+          <strong>{{ sessionStore.selectedToolJob?.tool_name }}</strong>
+          <span>{{ evidenceStatusLabel(sessionStore.selectedToolJob!.status) }}</span>
+          <p>{{ sessionStore.selectedToolJob!.summary || t("approvalPanel.observation_job_no_summary") }}</p>
+          <ul v-if="sessionStore.selectedToolJob!.artifacts.length">
+            <li v-for="artifact in sessionStore.selectedToolJob!.artifacts" :key="artifact.id">
+              {{ evidenceArtifactLabel(artifact) }}
+            </li>
+          </ul>
+        </div>
+      </div>
       <div v-for="observation in item.effect_observations || []" :key="observation.observer_tool_job_id"
         class="approval-effect-observation" role="note">
         <span>{{ observationLabel(item) }}</span>
         <small>{{ observation.observer_tool_job_id }}</small>
+        <button type="button" class="approval-evidence-inspect"
+          :disabled="evidenceLoading[observation.observer_tool_job_id]"
+          @click="inspectEvidenceJob(observation.observer_tool_job_id)">
+          {{ evidenceLoading[observation.observer_tool_job_id]
+            ? t("approvalPanel.observation_inspecting_job") : t("approvalPanel.observation_inspect_job") }}
+        </button>
+        <p v-if="evidenceErrors[observation.observer_tool_job_id]" class="approval-observation-error" role="alert">
+          {{ evidenceErrors[observation.observer_tool_job_id] }}
+        </p>
+        <div v-if="selectedEvidenceJob(observation.observer_tool_job_id)" class="approval-evidence-detail" role="group">
+          <strong>{{ sessionStore.selectedToolJob?.tool_name }}</strong>
+          <span>{{ evidenceStatusLabel(sessionStore.selectedToolJob!.status) }}</span>
+          <p>{{ sessionStore.selectedToolJob!.summary || t("approvalPanel.observation_job_no_summary") }}</p>
+          <ul v-if="sessionStore.selectedToolJob!.artifacts.length">
+            <li v-for="artifact in sessionStore.selectedToolJob!.artifacts" :key="artifact.id">
+              {{ evidenceArtifactLabel(artifact) }}
+            </li>
+          </ul>
+        </div>
       </div>
       <form v-if="canLinkTargetObservation(item)" class="approval-observation-form"
         @submit.prevent="recordTargetObservation(item)">
@@ -120,6 +192,32 @@ async function recordTargetObservation(item: FrameworkApprovalProgress) {
 .approval-effect-observation small {
   margin-top: 4px;
   color: var(--text-muted, #6b7280);
+}
+.approval-evidence-reference {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--bg-subtle, #f3f4f6);
+  overflow-wrap: anywhere;
+}
+.approval-evidence-detail {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border-color, #d1d5db);
+  overflow-wrap: anywhere;
+}
+.approval-evidence-detail p, .approval-evidence-detail ul {
+  margin: 0;
+}
+.approval-evidence-detail ul {
+  padding-left: 18px;
+}
+.approval-evidence-inspect {
+  justify-self: start;
 }
 .approval-observation-form {
   display: grid;
