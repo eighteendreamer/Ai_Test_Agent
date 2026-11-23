@@ -29107,3 +29107,29 @@ git diff --check
 | A2-2 未知外部效果只读观察的正式入口；§7.4、§9.2、§10.1–10.2、§15 | §729 journal；§730 进度投影；§731 本步 | Session API／SessionService／schema／journal lineage resolve；认证及真实强杀回归 | 目标与认证 3 passed；完整 reconstruction 69 passed；compileall、pip check、diff check 通过；使用独立 PG19／Redis | 仍未实现 observation 的人工裁决／正式对账结论；未知写仍 `recovery_required`。H07、A2-2 其它强杀窗、A2-3/A3/B/C/D/E/F、真实供应商／RustFS／领域 Runner／E4 与兼容制品验收仍开 | 代码／测试 `9e2754ed8`；本节随后单独提交；v3 方案草稿与 `.codex-logs` 不在范围 |
 
 本步只补正式入口并保持只读权限，不关闭 A2-2、P0 或全系统。下一步先沿既有审批决议与 ToolJob 领域状态设计、复核人工对账的最小正式裁决契约，必须能区分“目标效果已证实”“未观察到效果”“证据仍不足”；在能证明实际目标状态且原执行安全收敛前，不结算原未知写。全项目仍粗估 **4–8 周有效开发与验收**，另计隔离环境、真实供应商和发布等待。
+
+## 732. v4 A2-2／§7.4、§9.2、§10.1–10.2、§15：ApprovalPanel 提供只读观察登记入口（2026-11-23）
+
+续接 §731：服务端已有正式、受 APIAuthenticationMiddleware 保护的 observation 登记接口，但 §730 的 `ApprovalPanel` 只展示 observer ID，没有前端 API consumer，操作员无法从工作台提交已有 GET ToolJob 供验证。当前 middleware 只校验共享 Bearer token，不提供个人操作者身份；所以本步只开放非权威观察登记，不制造人工裁决身份，也不让观察改变未知写的状态。
+
+参考位置 → 问题 → 本项目采用方式：现有 `ApprovalPanel`、`sessions.api.ts`／`session.ts` 的 Session API 与审批刷新代次协议 → 观察摘要只读展示，登记服务没有工作台调用方，且异步 GET 可能覆盖本地较新的操作响应 → 给 `api-test-runner`、已批准且 `recovery_required`、尚无观察的进度卡片增加 observer ToolJob ID 输入；新 service 只 POST observer ID，store 复用现有 Session API 和 `sessionReadRevision` 失效旧读取，成功后按真实服务端回执更新最小非权威摘要并安排刷新，失败显示原错误。中英文 locale 同步；页面文案明确只关联已有完成 GET，不发起目标请求、不完成对账。
+
+### TDD 与实际验证
+
+先新增面板合同测试，当前组件 **1 failed／4 passed／6.62 秒**，失败为输入框不存在。再新增 service URL／body 合同测试，当前 API service **1 failed／3 passed／0.25 秒**，失败为登记函数未实现。初次接线后目标组有 **2 failed／26 passed**：测试夹具没有提供生产显示条件所需的 `tool_key=api-test-runner`，另一个 service 断言遗漏 `http.ts` 既有的 JSON `Content-Type`；核对现有生产规则后修正夹具和请求断言，未放宽生产校验。最终四个前端消费方模块 **33 passed／3.77 秒**，覆盖 panel、API 编码／body、store 成功/失败、approval 生命周期、恢复进度保持及并发旧 GET 不覆盖新观察。
+
+```powershell
+npm run test -- src/components/chat/ApprovalPanel.progress.test.ts src/services/sessions.api.test.ts src/stores/sessionFrameworkApproval.test.ts src/stores/sessionApprovalLifecycle.test.ts
+# 4 files passed；33 passed／3.77 秒
+npm run build
+# vue-tsc --noEmit -p tsconfig.json 通过；Vite 6.4.3 转换 3314 modules 并构建成功
+git diff --check
+```
+
+测试使用 Vitest/jsdom、模拟 API 与 store，不访问数据库、目标服务、真实身份提供方或真实 Agent。全前端 Vitest suite 未运行；无 ESLint 单独质量门运行，本步以 `vue-tsc`、生产 build 和 4 个受影响测试模块验收。新增接口请求／响应类型、Session store 与 ApprovalPanel 已全局搜索核对；没有重新运行 §731 的后端测试，因为本步只有前端消费改动。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 未知效果观察的操作员工作台入口；§7.4、§9.2、§10.1–10.2、§15 | §731 服务端 Session API；§732 本步 | 前端 API、完整观察响应类型、Session store、`ApprovalPanel`、中英文 locale；service/store/panel tests | 4 个受影响测试文件 33 passed；typecheck 与 3314-module production build 通过；diff check 通过 | 只提交已有 observer Job ID，不自动执行 GET 或裁决；正式人工裁决仍需解决 actor 身份与目标状态证明语义。原未知写继续 `recovery_required`；H07、A2-2 其它窗口、A2-3/A3/B/C/D/E/F、供应商／RustFS／领域 Runner／E4 未完成 | 前端代码／测试 `f3adfd39d`；本节单独 docs commit；v3 草稿与 `.codex-logs` 不在本提交范围 |
+
+本步只打通工作台到 §731 正式登记 API 的观察入口，未知审批仍保持 `recovery_required`，不表示 A2-2、P0 或全系统完成。下一步继续审查现有用户／执行主体身份及 API 授权边界，并沿 API Runner 的定义／原目标证据确定人工裁决可接受的最小证明；未证明该契约前不结算、重放或终态化原 ToolJob。整体仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
