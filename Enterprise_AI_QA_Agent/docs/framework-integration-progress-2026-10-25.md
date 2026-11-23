@@ -28628,3 +28628,31 @@ git diff --check
 静态检查：`compileall -q Agent_Server/tests/test_framework_application_projection.py Agent_Server/tests/test_framework_terminal_gap.py` 退出 0；`pip check` 为 `No broken requirements found.`；`git diff --check` 退出 0。测试使用锁定的四协议官方 SDK、本机 loopback provider、真实 PostgreSQL／Redis 与独立 Worker；对象后端是测试替身，不代表 RustFS，工具是受控样本，不代表领域 Runner；没有发起真实供应商／付费请求。ruff/mypy 未运行。
 
 本步仅关闭合法结构化空文本在该 A2-2 结果资产空窗中的四协议／三时点覆盖空白，不表示 A2-2、P0 或全系统完成。继续按 v4 §15 推进剩余 A2-2 材料、A2-3、A3、B/C/D/E/F 与 E3/E4；自然短租约/H07 仍未解决。全系统工作量粗估维持 **4–8 周有效开发与验收**，另计环境、真实供应商与发布等待。
+
+## 714. v4 P0 §8.3 复核、A2-2 §6.3／§7.3／§8.3／§15：审批预算矩阵严格核对原生 messages（2026-11-23）
+
+续接 §713 `54d1625f6`。先复核 P0：§54 所记 Delta task-path 顺序根因及其严格比较修复仍是当前依据；§712 的审批强杀历史样本在当前源码通过。本步在审批等待期间四协议 × approved/denied 的根预算矩阵中，额外把生产 `collect_native_terminal` 返回的原件与最终 Runtime transcript 逐格比较，确认 `messages` 按固定 LangChain 表示序列化后完全一致，并核对 closed-message 契约与 native terminal proof 的全字段身份。不改比较器、不忽略 messages、不新增恢复分支。
+
+依据与采用：本项目 `native_terminal.collect_native_terminal`、`framework_transcript.serialize_messages`、现有审批预算 Runtime 矩阵及 §54／§712 的原生终态结论 → 解决 P0 严格终态比较与 A2-2 审批等待预算矩阵之间缺少同格证据的问题 → 在原四协议矩阵中捕获唯一原生 terminal read，直接比较现有序列化投影和最终 Runtime 状态；沿用 LangChain/Pydantic JSON 模型表示比较 proof 身份，不扩展生产逻辑。
+
+TDD／诊断记录：初次测试 hook 8 格均未触发，查明是 monkeypatch 指向了未被消费方实际读取的模块对象；调整到实际导入模块后，8 格的严格 native `messages` 比较均通过，随后测试在直接拿 Pydantic proof 对象与 JSON 字典比较处失败。按既有 JSON 序列化契约比较 `model_dump(mode="json")` 后目标矩阵通过。失败暴露的是测试 hook／表示比较问题，没有复现生产缺陷；因此没有生产代码修复，也没有放宽任何断言。
+
+实际验证（工作目录 `Agent_Server`；使用已授权哈希保护 PostgreSQL loopback bridge，helper 结束后 `restore_exit=0`）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f723-p0-approval-native-messages-final tests/test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget
+# 8 passed／25.17秒；四协议 × approved/denied，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f724-p0-approval-native-consumers tests/test_framework_approval_runtime.py tests/test_framework_model_policy.py tests/test_framework_chat_models.py tests/test_framework_model_admission.py
+# 201 passed／179.70秒，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_approval_runtime.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+本地复核 `127.0.0.1:5432` TCP 连通；矩阵本身经 bridge 运行并恢复 PostgreSQL 原配置，配置及 HBA 哈希不变。compileall、pip check、diff check 均通过；pip 输出 `No broken requirements found.`。证据范围是进程内 Runtime、固定四种官方 SDK 到本机 loopback、真实 PostgreSQL／Redis 模型账本；不是独立 Worker、真实供应商、RustFS、领域 Runner 或 E4。ruff/mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 原生 `messages` 严格比较；A2-2 §6.3／§7.3／§8.3／§15 审批续接与终态材料 | §54 根因、§707 历史矩阵、§712 当前复核、§714 本步 | `Agent_Server/tests/test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget`；`Agent_Server/docs/test-quality-gates.md` §714 | 四协议 × approved/denied 8 passed／25.17秒；消费回归 201 passed／179.70秒；compileall、pip check、diff check 通过；PostgreSQL helper 恢复原配置 | 本步未修改生产比较器；A2-2 其余故障窗口／材料、P0 H07、官方 saver conformance 与供应商验收仍待 | 测试／质量门 `3f04cdf8b`；本节由独立 docs commit 提交 |
+
+本步只补审批等待期间严格原生 `messages` 身份比较在四协议预算矩阵中的同格证据；不表示 P0、A2-2 或全系统完成。按 v4 §15 继续推进剩余 A2-2 原生材料／故障窗口，再进入 A2-3、A3、B/C/D/E/F 与 E3/E4。全系统工作量仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
