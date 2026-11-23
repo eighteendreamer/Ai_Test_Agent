@@ -28682,3 +28682,29 @@ git diff --check
 | P0 §8.3 原生 `messages` 严格比较；A2-2 §8–§10／§15 审批图终态至原结果资产 | §53 审批原始结果读取、§712 P0 强杀复核、§714 四协议预算矩阵、§715 本步 | `Agent_Server/tests/test_framework_approval_asset_gap_recovery.py::test_owned_reconciliation_seals_original_and_delivers_only_finalization`；`Agent_Server/docs/test-quality-gates.md` §715 | 目标 6 passed；审批资产空窗与原生结果 reader 两模块 54 passed；compileall、pip check、diff check 通过；PostgreSQL 配置恢复通过 | 没有复现漂移；本步只加强测试。P0 H07／官方 saver conformance、A2-2 其他材料与时序、A2-3/A3/B/C/D/E/F 及 E3/E4 仍按 v4 保持开放 | 测试／质量门 `16046ddf9`；本节由单独 docs commit 提交 |
 
 这项验证把原生消息严格比较覆盖到审批资产空窗重建，但不代表 P0 或 A2-2 整体完成。继续按 v4 §15 处理剩余 A2-2 窗口与材料，并推进 A2-3、A3、B/C/D/E/F；整体仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
+
+## 716. v4 §9.3／§10.1／§15：结构化审批资产空窗保持完整原生 messages（2026-11-23）
+
+续接 §715 `178861259`。§713 已覆盖结构化空文本普通图终态的四协议资产空窗，但审批结构化结果是否保持同一原生 transcript 仍需独立契约证明。本步沿 `test_framework_structured_result.py::test_structured_approval_unsealed_recovery_keeps_original_result` 的有／无 `runtime.event_log_completed` 两格，捕获 `framework_approval_result_reader.collect_native_terminal` 实际返回的原生 checkpoint，与原执行 oracle 的 `framework_messages` 用现有 `serialize_messages` 作完整逐字段比较。没有改生产投影、审批或恢复权限。
+
+TDD：为已选结构化输出并合法返回 `FrameworkCognitiveResult` 的审批原资产 gap 增加严格 messages 断言。两个窗口第一次执行均通过；没有复现结构化原生 messages 与恢复 transcript 漂移，因此本步是合同覆盖而不是生产缺陷修复。保留原完整结构化业务结果断言及不创建 assistant 展示消息的既有检查。
+
+实际验证（Agent_Server 工作目录；固定 `E:\MiniConda3\envs\Agent\python.exe`，PostgreSQL 使用已授权的哈希保护临时 bridge 并于结束后恢复）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f727-a22-structured-approval-native-messages tests/test_framework_structured_result.py::test_structured_approval_unsealed_recovery_keeps_original_result
+# 2 passed／20.20秒；有／无 terminal completion event 两格。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f728-a22-structured-approval-consumers tests/test_framework_structured_result.py tests/test_framework_unsealed_result_reconstruction.py
+# 112 passed／474.57秒，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_structured_result.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+compileall／diff check 退出 0，pip 输出 `No broken requirements found.`。目标用例使用项目测试 `Model`，完整消费者额外覆盖固定四协议 SDK／loopback、真实 PostgreSQL／Redis；不是真实供应商、RustFS、领域 Runner 或 E4 验收。PostgreSQL bridge `restore_exit=0`，conf/HBA 哈希不变、listener 恢复 localhost。ruff/mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §9.3 结构化结果语义；§10.1 统一结果恢复；§15 A2-2 | §88 结构化契约、§711 原响应结算、§713 普通 structured 资产空窗、§715 审批原生 messages、§716 本步 | `Agent_Server/tests/test_framework_structured_result.py::test_structured_approval_unsealed_recovery_keeps_original_result`；质量门 §716 | 目标 2 passed；结构化结果与 unsealed recovery 模块 112 passed；compileall、pip check、diff check 与 PostgreSQL 恢复通过 | 此为结构化审批 gap 两种封口状态；其它 A2-2 故障窗／材料、H07、供应商/RustFS/领域 Runner/E4 与其余 A1/A2/A3/B/C/D/E/F 仍待 | 测试／质量门 `d8a02c468`；本节由独立 docs commit 提交 |
+
+本子步只证明结构化审批资产空窗恢复时原生 messages 保持一致，不代表 A2-2、P0 或全系统完成。全系统后续按 §15 的其余依赖推进，粗估仍 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
