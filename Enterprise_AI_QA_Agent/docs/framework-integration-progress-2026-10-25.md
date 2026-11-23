@@ -29002,3 +29002,35 @@ git diff --check
 | A2-2 未知外部效果的只读查询路径；§7.4、§8.1、§9.2、§10.1–10.2、§15 | §725 未知 POST、§726 已结算 POST、§727 本步 | `Agent_Server/tests/test_framework_approval_graph_input.py` loopback 目标状态；`Agent_Server/tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill`；质量门 `Agent_Server/docs/test-quality-gates.md` §727 | f761 红／f762 目标 1 passed；四模块 152 passed；f764 future-turn guard 1 passed；JUnit 152/0/0/0；compileall、pip check、diff check 通过。f764 helper restore initially warned; known originals and localhost listener then restored/verified | GET 只证明目标可读状态，尚未将观察事实绑定到原未知 ToolJob／审批决议，也未自动解开 `recovery_required`；future-turn claim 在对账前仍被拒绝。该对账/裁决契约、其它 A2-2 材料与故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商/RustFS/Runner/E4 继续开放 | 测试／质量门提交 `510801763`；本节另有 docs commit |
 
 本步只验证后续只读查询可独立观察未知 POST 的实际效果，并保持原失败事实不变；不表示未知写已完成裁决，也不代表 A2-2、P0 或整体 v4 完成。整体剩余仍粗估 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
+
+## 728. v4 A2-2／§9.2、§10.1–10.2、§15：campaign checkpoint 失败不得继续派发（2026-11-23）
+
+续接 §727。沿 `ApiTestingModeRuntime._build_checkpoint_callback` → `ApiTestCoordinator._execute_one` 与 `ApiSubagentCoordinator._dispatch_batch` 检查 campaign checkpoint 消费链：两条正式执行路径都在 HTTP 执行／Worker 派发前发出 `task_running`，并在终态发出结果事件；但两个 `_emit_checkpoint` 都捕获所有异常后静默返回。回调保存失败时，direct runner 仍会发送 HTTP，subagent runner 仍会派 Worker；终态记录失败也不会向上游暴露。该行为会在必需状态材料未写入时继续外部动作，违反 v4 §9.2 的必要材料边界，属于 checkpoint 错误可见性缺失，不是未知效果重试策略缺陷。
+
+依据位置 → 问题 → 本项目采用方式：现有 direct／subagent coordinator 的相同 callback 协议及其派发顺序 → 异常被吞导致动作先于可恢复状态、终态已知结果还可能被通用执行异常分支重分类 → 新增共享 `api_testing_mode.checkpoint.emit_campaign_checkpoint` 与类型化 `ApiCampaignCheckpointError`；回调错误只记录 coordinator、task、event、错误类型，不写入异常正文，并向上游失败。direct coordinator 单独识别该错误，不把它当 HTTP 执行失败、不触发重试；已取得的 HTTP 结果状态保留。worker coordinator 在 checkpoint 成功前不会派发子 Worker。没有新增调度器、重试或恢复分支。
+
+项目测试信源 `项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html` 要求验证工具动作轨迹和状态边界 → 测试分别证明 direct 执行器调用数、subagent dispatch 数、终态响应值与 task 状态，不以只断言异常类型代替副作用轨迹。
+
+### TDD 与验证
+
+新增 `Agent_Server/tests/test_api_checkpoint_persistence.py` 后先运行红测：三个用例均失败于 `DID NOT RAISE RuntimeError`，证明 direct／subagent 在 `task_running` checkpoint 抛错后仍继续，而 direct 终态 callback 抛错也没有对调用方可见。加入共用错误语义后三个目标均通过。随后运行完整受影响 API campaign／未知写消费者集合 50 项通过；没有跳过或 deselect。loopback 测试只访问测试进程自建的 `127.0.0.1` 服务，其余使用内存对象，没有调用供应商或共享数据库。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_api_checkpoint_persistence.py -q -rs --tb=short
+# 红测：3 failed，均为 callback 故障被吞、预期 RuntimeError 未发生。
+# 修复后：3 passed／1.40 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_api_checkpoint_persistence.py tests/test_api_unknown_write_recovery.py tests/test_api_task_executor_recovery.py tests/test_api_dependency_admission.py tests/test_api_mode_session_isolation.py -q -rs --tb=short
+# 50 passed／19.91 秒，无 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/modes/api_testing_mode/checkpoint.py src/modes/api_testing_mode/coordinator.py src/modes/api_testing_mode/subagent_coordinator.py tests/test_api_checkpoint_persistence.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+git diff --check
+```
+
+compileall、pip check 和本步文件 diff check 通过；ruff 未运行（固定环境未安装：`No module named ruff`），mypy 未运行。为避免继续修改共享 `bigdata-major`，本步没有运行 live PostgreSQL/Redis 矩阵。尝试用本地缓存镜像启动独立 PG19 时，容器文件层不含该镜像运行中容器所见的 PG19 `initdb` 路径；新容器在数据库初始化前失败，已停止并移除，空卷保留。没有修改、重启或连接共享库；独立 PG19 测试实例仍是后续真实集成出口。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- |
+| A2-2 必要 campaign 检查点不可静默丢失；§9.2、§10.1–10.2、§15 | §728 | `api_testing_mode/checkpoint.py`、两 coordinator、`test_api_checkpoint_persistence.py`、父仓库 `.gitignore` 测试白名单；50 passed、compileall、pip check、diff check 通过 | 本步只证明 API campaign 两种 coordinator 的 checkpoint 回调失败边界；未知 Runner operation 查询／人工对账、独立 PG19 上的审批 Worker 强杀矩阵、A2-2 其它材料与故障窗仍待；P0 H07、A2-3/A3/B/C/D/E/F、真实供应商/RustFS/领域 Runner/E4 及兼容制品仍开放 | `b650503bd`（代码、测试与质量门） |
+
+本步不等于 A2-2、P0 或全系统完成。`messages` 原生终态比较失败样本已由 §54 顺序根因与 §717/§719 当前源码严格复验覆盖；P0 H07 自然短租约仍未关闭。全项目剩余继续估为 **4–8 周有效开发与验收**，另计独立测试环境、真实供应商和发布等待。
