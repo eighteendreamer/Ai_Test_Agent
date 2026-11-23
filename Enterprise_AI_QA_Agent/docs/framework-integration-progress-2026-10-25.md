@@ -29074,3 +29074,36 @@ compileall、pip check 和本步文件 diff check 通过；ruff 未运行（固�
 | A2-2 未知外部效果只读观察的 UI／业务进度投影；§7.4、§9.2、§10.1–10.2、§15 | §729 持久化观察；§730 本步 | 读模型、审批进度 DTO、`ApprovalPanel`、中英文 locale；真实未知写入回归与哈希篡改负例 | 真实隔离 PG19／Redis 与独立 Worker：目标 1 passed；进度模块 9 passed；完整 reconstruction 69 passed；前端面板 4 passed；typecheck、build、compileall、pip check、diff check 通过 | 观察不能裁决未知 POST；正常 operator/API 对账及正式决定入口、A2-2 其它窗口、P0 H07、A2-3/A3/B/C/D/E/F、真实供应商／RustFS／领域 Runner／E4 与兼容制品验收仍待 | 代码／测试 `211830e83`；本节与质量门为后续文档提交 |
 
 本步只完成观察摘要的持久读取、验证与展示，未知审批仍保持 `recovery_required`。§729 的历史结果不覆盖；本节记录其后的新消费链及上述一次只读共享地址误连。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
+
+## 731. v4 A2-2／§7.4、§9.2、§10.1–10.2、§15：从正式 Session API 记录只读效果观察（2026-11-23）
+
+续接 §729–§730。真实审批 Worker 强杀后，原 API Runner POST 已实际写入目标，独立 GET ToolJob 也已完成；§729 的 journal 可持久化观察、§730 可只读投影其摘要，但正式 operator／Session API 没有入口将观察 ToolJob 关联回原审批。已有集成测试直接调用 `record_target_readback` 并传入内部 lineage ID，绕过了生产调用链，因此不能证明操作员能通过现有 API 使用该能力。
+
+参考位置 → 问题 → 本项目采用方式：现有 `sessions.py` 审批路由、`SessionService._require_session`、统一 APIAuthenticationMiddleware，以及 `FrameworkApprovalObservationJournal.record_target_readback` 的持久事实校验 → 原生观察能力只能由测试内部组装谱系调用，没有受认证的正式入口 → 新增 `POST /api/v1/sessions/{session_id}/approvals/{approval_id}/target-observations`，请求只接收已完成 observer ToolJob ID；SessionService 先确认 Session，journal 再从原审批 link／receipt／approval_resume 与 framework_reconcile 任务推导原 binding、decision 和 ToolJob，随后复用原有同一事务校验与 ToolArtifact 幂等写入。没有增加第二套恢复规则、调度器或结算权限；观察仍是 `authoritative=false`，原写 ToolJob、receipt 与 recovery task 继续保持未结算。
+
+### TDD 与实际验证
+
+复用 §725 的真实 POST 后强杀输入和独立 GET 样本：正式 API 的首轮请求 **1 failed／21.53 秒**，返回 `404 Not Found`，证明缺口是路由入口，不是目标观察或审批证据校验。加入 endpoint 后同一样本 **1 passed／21.05 秒**。随后在当前源码上以隔离实例重跑认证边界与真实样本 **3 passed／32.33 秒**；完整 `test_framework_unsealed_result_reconstruction.py` **69 passed／533.02 秒，无 failure/error/skip/deselect**。真实样本还核对重复 POST 返回相同 observation、ToolJob detail 与审批进度投影可读取、原 approval receipt／ToolJob／reconciliation 状态和原目标写入次数不变；认证测试核对匿名及错误 token 均为 401。
+
+本轮 live 测试的连接出口已显式固定到独立 `aiqa-v4-pg19-test`（PostgreSQL 19.0，独立 volume `aiqa-v4-pg19-test-data`，仅 `127.0.0.1:55439`，数据库 `qa_agent_test`）及独立 Redis（`127.0.0.1:56379/15`）；只读 SQL 核验版本与数据库名。没有连接、修改、恢复或重启共享 `bigdata-major`／宿主 5432。此前遗留 helper 的共享 PG 操作步骤不再用于本项目验证，用户现行共享库配置继续保留。
+
+```powershell
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='55439'; $env:DATABASE__POSTGRES_DATABASE='qa_agent_test'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:56379/15'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_api_authentication.py tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f774-a22-operator-route-target.xml
+# 3 passed／32.33 秒
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_framework_unsealed_result_reconstruction.py -q -rs --tb=short -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/f775-a22-unsealed-reconstruction-full.xml
+# 69 passed／533.02 秒，无 failure/error/skip/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q src/api/routes/sessions.py src/application/sessions/session_service.py src/main.py src/runtime/framework_approval_observations.py src/schemas/framework_approval.py tests/test_api_authentication.py tests/test_framework_unsealed_result_reconstruction.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+git diff --check
+```
+
+`compileall` 与 `git diff --check` 退出 0。固定 Python 环境没有 `ruff`／`mypy`，未安装也未运行。真实供应商、外部业务目标、RustFS、领域 Runner 和人工裁决均未验收；此次 GET 使用本机 loopback 合成 API，不能证明目标状态的领域语义或将观察升级为应用成功。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 未知外部效果只读观察的正式入口；§7.4、§9.2、§10.1–10.2、§15 | §729 journal；§730 进度投影；§731 本步 | Session API／SessionService／schema／journal lineage resolve；认证及真实强杀回归 | 目标与认证 3 passed；完整 reconstruction 69 passed；compileall、pip check、diff check 通过；使用独立 PG19／Redis | 仍未实现 observation 的人工裁决／正式对账结论；未知写仍 `recovery_required`。H07、A2-2 其它强杀窗、A2-3/A3/B/C/D/E/F、真实供应商／RustFS／领域 Runner／E4 与兼容制品验收仍开 | 代码／测试 `9e2754ed8`；本节随后单独提交；v3 方案草稿与 `.codex-logs` 不在范围 |
+
+本步只补正式入口并保持只读权限，不关闭 A2-2、P0 或全系统。下一步先沿既有审批决议与 ToolJob 领域状态设计、复核人工对账的最小正式裁决契约，必须能区分“目标效果已证实”“未观察到效果”“证据仍不足”；在能证明实际目标状态且原执行安全收敛前，不结算原未知写。全项目仍粗估 **4–8 周有效开发与验收**，另计隔离环境、真实供应商和发布等待。
