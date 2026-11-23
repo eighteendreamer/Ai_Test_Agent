@@ -512,6 +512,98 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         assert readback_job.output_payload["task_result"]["response_body"] == {
             "resource_id": "A", "status": "created",
         }
+
+        # Persist a non-authoritative link between the explicit readback and
+        # the unknown original approval operation. This must remain evidence,
+        # not a settlement of either the ToolJob or its decision receipt.
+        from src.runtime.framework_approval_observations import FrameworkApprovalObservationJournal
+
+        decision_before_observation = receipt(h, "A")
+        observation_journal = FrameworkApprovalObservationJournal(h.settings)
+        observation = observation_journal.record_target_readback(
+            binding=h.binding,
+            approval_id=h.proposals["A"].approval.id,
+            decision_id=decision_before_observation.decision_id,
+            origin_task_id=original.id,
+            reconciliation_task_id=recovery.id,
+            original_tool_job_id=job_before.id,
+            observer_tool_job_id=readback.job_id,
+        )
+        assert observation.authoritative is False
+        assert observation.decision_delivery_state == decision_before_observation.state
+        assert observation.binding_id == h.binding.binding_id
+        assert observation.approval_id == h.proposals["A"].approval.id
+        assert observation.decision_id == decision_before_observation.decision_id
+        assert observation.origin_task_id == original.id
+        assert observation.reconciliation_task_id == recovery.id
+        assert observation.original_tool_job_id == job_before.id
+        assert observation.observer_tool_job_id == readback.job_id
+        assert observation_journal.list_for_approval(observation.approval_id) == [observation]
+        assert observation_journal.record_target_readback(
+            binding=h.binding,
+            approval_id=h.proposals["A"].approval.id,
+            decision_id=decision_before_observation.decision_id,
+            origin_task_id=original.id,
+            reconciliation_task_id=recovery.id,
+            original_tool_job_id=job_before.id,
+            observer_tool_job_id=readback.job_id,
+        ) == observation
+        observer_detail = await h.jobs.get_job_detail(readback.job_id)
+        assert observer_detail is not None
+        assert observer_detail.artifact_count == len(observer_detail.artifacts)
+        assert observer_detail.status == readback_job.status
+        assert observer_detail.input_payload == readback_job.input_payload
+        assert observer_detail.output_payload == readback_job.output_payload
+        assert [artifact.metadata["framework_approval_effect_observation"] for artifact in observer_detail.artifacts] == [
+            observation.model_dump(mode="json"),
+        ]
+        import httpx
+        from fastapi import FastAPI
+        from src.api.routes.sessions import router as sessions_router
+        from src.schemas.tool_job import ToolJobDetail
+
+        app = FastAPI()
+        app.include_router(sessions_router, prefix="/api/v1")
+        app.state.session_service, app.state.tool_job_service = h.sessions, h.jobs
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.get(f"/api/v1/sessions/{h.session_id}/tool-jobs/{readback.job_id}")
+        assert response.status_code == 200, response.text
+        api_detail = ToolJobDetail.model_validate(response.json())
+        assert [artifact.metadata["framework_approval_effect_observation"] for artifact in api_detail.artifacts] == [
+            observation.model_dump(mode="json"),
+        ]
+        assert await h.jobs.list_artifacts(tool_job_id=job_before.id) == []
+        assert await h.jobs.get_job(job_before.id) == job_before
+        assert await h.tasks.get(original.id) == expired
+        assert await h.tasks.get(recovery.id) == blocked
+        assert receipt(h, "A") == decision_before_observation
+        from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
+
+        with pytest.raises(FrameworkApprovalRecoveryRequired, match="sending/delivered decision"):
+            observation_journal.record_target_readback(
+                binding=h.binding,
+                approval_id=h.proposals["A"].approval.id,
+                decision_id="different-decision",
+                origin_task_id=original.id,
+                reconciliation_task_id=recovery.id,
+                original_tool_job_id=job_before.id,
+                observer_tool_job_id=readback.job_id,
+            )
+        with pytest.raises(FrameworkApprovalRecoveryRequired, match="original API path"):
+            observation_journal.record_target_readback(
+                binding=h.binding,
+                approval_id=h.proposals["A"].approval.id,
+                decision_id=decision_before_observation.decision_id,
+                origin_task_id=original.id,
+                reconciliation_task_id=recovery.id,
+                original_tool_job_id=job_before.id,
+                observer_tool_job_id=h.proposals["B"].job.id,
+            )
+        assert observation_journal.list_for_approval(observation.approval_id) == [observation]
+        assert await h.jobs.get_job(job_before.id) == job_before
+        assert await h.tasks.get(original.id) == expired
+        assert await h.tasks.get(recovery.id) == blocked
+        assert receipt(h, "A") == decision_before_observation
         assert h.api_runner_target.request_methods == [
             ("GET", "/resources/B"), ("POST", "/resources/A"), ("GET", "/resources/A"),
         ]

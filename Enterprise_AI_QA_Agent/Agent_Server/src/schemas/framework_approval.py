@@ -87,6 +87,30 @@ class FrameworkDecisionReceipt(BaseModel):
     last_error: str | None = None
 
 
+class FrameworkApprovalEffectObservation(BaseModel):
+    """A read-only target observation linked to an unknown approval effect.
+
+    This record preserves evidence provenance; it is never an application or
+    ToolJob settlement receipt.
+    """
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    observation_kind: Literal["target_readback"] = "target_readback"
+    authoritative: Literal[False] = False
+    decision_delivery_state: Literal["sending", "delivered"]
+    binding_id: str = Field(min_length=1)
+    approval_id: str = Field(min_length=1)
+    decision_id: str = Field(min_length=1)
+    origin_task_id: str = Field(min_length=1)
+    reconciliation_task_id: str = Field(min_length=1)
+    original_tool_job_id: str = Field(min_length=1)
+    observer_tool_job_id: str = Field(min_length=1)
+    request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    observed_at: datetime
+
+
 class FrameworkContinuationPlan(PreparedFrameworkApproval):
     """One validated decision; invocation mode derives from durable delivery."""
 
