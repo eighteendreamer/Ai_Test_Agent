@@ -1,13 +1,16 @@
+import json
 from types import SimpleNamespace
 
 import pytest
 
+import tests.isolated_live_services as isolated_services
 from tests.isolated_live_services import (
     assert_isolated_settings,
     assert_pgvector_extension_version,
     assert_postgres_data_volume,
     assert_service_port_binding,
     configure_isolated_environment,
+    verify_isolated_containers,
 )
 
 
@@ -44,6 +47,28 @@ def test_isolated_environment_can_select_a_reserved_secondary_redis_database(dat
         redis_url=expected,
     ))
     assert_isolated_settings(settings, redis_target=("127.0.0.1", 56379, int(database)))
+
+
+def test_isolated_environment_can_select_an_explicit_loopback_redis_container():
+    environment = {
+        "QA_ISOLATED_REDIS_CONTAINER": "aiqa-v4-redis-test-fresh",
+        "QA_ISOLATED_REDIS_HOST_PORT": "56380",
+        "QA_ISOLATED_REDIS_DATABASE": "11",
+    }
+
+    configure_isolated_environment(environment)
+
+    expected = "redis://127.0.0.1:56380/11"
+    assert environment["DATABASE__REDIS_URL"] == expected
+    assert environment["QA_ISOLATED_RUNTIME_REDIS_URL"] == expected
+    settings = SimpleNamespace(database=SimpleNamespace(
+        postgres_host="127.0.0.1",
+        postgres_port=55439,
+        postgres_user="postgres",
+        postgres_database="qa_agent_test",
+        redis_url=expected,
+    ))
+    assert_isolated_settings(settings, redis_target=("127.0.0.1", 56380, 11))
 
 
 def test_isolated_environment_rejects_redis_databases_outside_the_test_allowlist():
@@ -147,3 +172,30 @@ def test_postgres_preflight_requires_the_fixed_pgvector_version():
 
     with pytest.raises(ValueError, match="installed pgvector version must be 0.8.6"):
         assert_pgvector_extension_version("0.8.6", "0.8.7")
+
+
+def test_isolated_container_preflight_checks_the_selected_redis_loopback_binding(monkeypatch):
+    inspected = []
+    postgres_ports = {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55439"}]}
+    postgres_mounts = [{"Type": "volume", "Name": "aiqa-v4-pg19-test-data",
+        "Destination": "/var/lib/postgresql"}]
+    redis_ports = {"6379/tcp": [{"HostIp": "127.0.0.1", "HostPort": "56380"}]}
+
+    def inspect(container_name, format_string):
+        inspected.append((container_name, format_string))
+        if format_string == "{{.State.Status}}":
+            return "running"
+        if container_name == "aiqa-v4-pg19-test" and format_string == "{{json .NetworkSettings.Ports}}":
+            return json.dumps(postgres_ports)
+        if container_name == "aiqa-v4-pg19-test":
+            return json.dumps(postgres_mounts)
+        return json.dumps(redis_ports)
+
+    monkeypatch.setattr(isolated_services, "_docker_inspect", inspect)
+    verify_isolated_containers({
+        "QA_ISOLATED_REDIS_CONTAINER": "aiqa-v4-redis-test-fresh",
+        "QA_ISOLATED_REDIS_HOST_PORT": "56380",
+        "QA_ISOLATED_REDIS_DATABASE": "11",
+    })
+
+    assert any(name == "aiqa-v4-redis-test-fresh" for name, _ in inspected)

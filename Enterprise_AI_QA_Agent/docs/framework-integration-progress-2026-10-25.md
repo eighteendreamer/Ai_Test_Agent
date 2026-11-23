@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§742）：以 §52 已提交实现为基线，保留 §53 及其后续事实；§715–§717 已在规定的审批强杀窗口严格比较原生 `messages`，但 P0 H07 的自然短租约首因仍未查明（§741）。A1／A2-1 复用已验证的 ACK-only／唯一 finalizer。A2-2 已有未知效果只读观察的 journal、API 与进度投影；用户确认暂无站点级 SSO，人工裁决身份与正式对账仍待，不能用共享 Bearer 或客户端 actor_id 代替。E 阶段 §737 固定 pgvector 0.8.6 的隔离 PG19 镜像并通过 JMeter smoke，§740 JMeter 报告恢复链通过，§742 为隔离预检增加扩展版本核验；实际 k6／构建 App／Chromium 产品验收因宿主可用内存不足仍待执行。跨聊天协调要求继续保持 `bigdata-major` 共享 PostgreSQL 不访问、不修改，只使用宿主 `127.0.0.1:55439` 的独立 PG19 与隔离 Redis。A2-2 其它窗口、A2-3、A3、B/C/D/E/F、E3/E4 与完整系统验收仍开放，整体 goal active；本快照不覆盖后文历史结果。**
+**当前续接入口（2026-11-23，§743）：以 §52 已提交实现为基线，保留 §53 及其后续事实；§715–§717 在规定审批强杀窗口严格比较原生 `messages`，但 P0 H07 自然短租约首因仍未查明（§741）。A1／A2-1 复用已验证的 ACK-only／唯一 finalizer。A2-2 有未知效果观察 journal、API 与进度投影；用户确认暂无站点级 SSO，个人裁决身份和正式对账仍待。E 阶段已通过固定 pgvector 0.8.6 的隔离 PG19/JMeter smoke、JMeter 报告恢复链及 §743 k6／构建 App／Chromium 产品链。复测发现长寿命 Redis DB11 累积 `resource_pending_reap` 状态；已为 Harness 增加自选、严格 loopback 核验的 Redis 容器／端口，并以一次性无卷 Redis 完成 32 项回归。`bigdata-major` 共享 PostgreSQL 仍不访问、不修改；live PG 只使用 `127.0.0.1:55439` 独立实例。E 的逐级负载／基线／AI 流式指标、RustFS 与 AgentCase 全阶段验收，H07、A2-2 其它窗口、A2-3、A3、B/C/D/F、E3/E4 及全系统验收仍开放，整体 goal active；本快照不覆盖后文历史结果。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -29402,3 +29402,37 @@ git diff --check -- Agent_Server/tests/isolated_live_services.py Agent_Server/te
 | E 隔离服务 Harness；§13.3、§15 | §737 固定 pgvector 环境；§740 JMeter 报告；§741 H07 诊断；§742 本步 | `Agent_Server/tests/isolated_live_services.py`、`Agent_Server/tests/test_isolated_live_services.py` | 目标红测；13 个 helper 测试通过；实际独立 PG19／Redis 预检加同一测试模块 13 passed；compileall、pip check、diff check 通过 | k6／完整 App／Chromium 产品验收因当前内存不足待运行；逐级加压、性能基线、AI 流式指标、RustFS／AgentCase 真实验收、H07、A2-2 身份与其余 A2-3/A3/B/C/D/E/F 出口仍未完成 | 本节与代码、测试同一提交，ID 见交付 |
 
 本步只让性能验收预检证明固定扩展版本，不代表 k6 产品链、E 阶段或全系统完成。P0 H07 与整体 v4 继续 active；全范围剩余仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
+
+## 743. v4 E 性能报告产品链／§12.2、§13.1–13.3、§15：隔离 Redis 复跑真实 k6 与构建版 App（2026-11-23）
+
+续接 §737 固定 pgvector／JMeter smoke、§740 报告存储与重启消费、§742 Redis／PG 版本预检。本步先按 §740 后续出口运行实际 k6 → 独立 API → built App／Chromium 报告产品链；依据位置 → 问题 → 本项目采用方式：`tests.isolated_live_services` 固定 PG19 和长期运行 Redis DB11–15，性能产品测试重复执行会在 Redis `qa:lease:metadata` 记录物理资源 cleanup-pending 事实 → 第一次产品运行已通过，但第二次复跑在保留保护下得到 `resource_pending_reap`，不能清除旧 lease／cleanup stream 或继续消费旧状态 → 保持现有 DB11–15 原样，给隔离 Harness 增加显式 `QA_ISOLATED_REDIS_CONTAINER`／`QA_ISOLATED_REDIS_HOST_PORT` 选择；仍强制容器名属于 `aiqa-v4-redis-test*` 且实际 6379 只映射到所选 loopback 端口。单次验收通过本机缓存 `redis@sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，使用无卷容器 `aiqa-v4-redis-test-fresh-20261123`（`127.0.0.1:56380`），完成后停止并自动移除。没有接触现有 Redis DB11–15 历史键或共享 PG。
+
+### 真实失败、TDD 与验收范围
+
+保留三条先后结果：§743 前首次实际产品测试 **1 passed／98.41 秒**；随后未传隔离环境变量的模块命令 **31 passed、1 failed**（在 fixture 要求 `QA_ISOLATED_RUNTIME_REDIS_URL` 时停止，未进入 live 服务）；同一模块改用固定隔离入口后 **31 passed、1 failed／25.62 秒**。该失败 ToolJob 的 smoke 已产生 3/3 成功样本，但执行器申请下一资源时被正确拒绝，`waiting_reason=resource_pending_reap`，无 `run`／`smoke_result` 顶层，因此原消费测试在 `record.output["smoke_result"]` 失败。失败目录与 JUnit 保留于私有 `.codex-logs/f744-k6-report-consumers-20261123*`。当时独立 Redis DB11 的 `qa:lease:metadata` 有 10 项；测试只读查看，不执行清键／reap，也没有把它归因为生产 k6／报告错误。该次断言前失败留下的 5 个 RustFS URI 均由失败 ToolJob 记录，匹配该随机项目与 Session 的唯一路径前缀；逐个读取确认后仅删除这 5 个对象，并复读确认全部不存在。旧容器／业务对象不在清理范围。
+
+先添加 custom Redis 容器／端口选择红测，旧 helper 返回 `56379` 而不是明确要求的 `56380`，**1 failed**；实现目标选择、loopback 映射核验后，helper **15 passed**，指定新 Redis 的真实独立服务预检显示 PG19 `qa_agent_test`／pgvector 0.8.6 与 Redis 8.10.3 DB11，helper 再 **15 passed**。真实完整性能报告消费组在新 Redis 上 **32 passed／89.12 秒，0 failure/error/skip/deselect**；包含 k6 五类实际行为与合成 teardown 失败、报告/API 重启、浏览器下载校验和取消等待不重跑。`normal`、`missing`、`malformed`、`queued`、`cancelled`、`teardown`、`load-inconclusive`、`storage-inconclusive`、`restarted` 九个阶段均按原断言通过；浏览器最新记录与 ToolJob 一致、Metrics 下载与 PG 原件一致、重启后 latest attempt 保留、计划重启窗口外无 API 错误、无页面异常、取消等待新增 engine run 为0。两个 k6 `exit 107` 是测试故意注入的 `controlled teardown failure`，分别验证 smoke/load 失败不能报告 pass；其余 8 个专属容器均成功创建／删除，测试完成没有 `qa-perf-*` 容器残留。
+
+该产品链使用实际 `grafana/k6` 固定 digest、项目 PerfRunner／报告路径、独立 PostgreSQL 19、一次性 Redis 容器、本机 RustFS、独立 API、npm 构建的完整 App 和 Chromium；没有调用 Agent／模型，没有访问外部业务目标，不能据此声称供应商、领域 Runner 或容量基线通过。沿用 `isolated_runtime` 既有配置隔离：PG 在 55439 的专用实例建立随机 DB 并由 fixture 清理；MySQL 配置仅使用 `127.0.0.1:3306/QA_Agent` 中通过“创建前确认不存在”的随机临时配置表，测试 finally 删除这些测试表；RustFS 只使用测试生成的对象前缀并按 URI 清理。共享 `bigdata-major` PostgreSQL 5432 全程未连接。一次性 Redis 停止后 `--rm` 已移除，无 volume；当前专用 PG19／长期 Redis 未停止或修改。
+
+```powershell
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-fresh-20261123'
+$env:QA_ISOLATED_REDIS_HOST_PORT='56380'
+$env:QA_ISOLATED_REDIS_DATABASE='11'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- tests/test_isolated_live_services.py -q -rs --tb=short
+# preflight：PG19／pgvector 0.8.6、Redis 8.10.3 at 56380/11；15 passed／0.19 秒。
+$env:RUN_LIVE_PERF_REPORT_PRODUCT='1'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- tests/test_performance_runner.py tests/test_performance_report_builder.py tests/test_performance_report_persistence.py tests/test_performance_report_product.py tests/test_performance_runtime_artifacts.py tests/test_performance_jmeter_adapter.py -q -rs --tb=short --basetemp=.codex-logs/f745-k6-report-fresh-redis-tmp --junitxml=.codex-logs/f745-k6-report-fresh-redis.xml
+# 32 passed／89.12 秒，无 skip/deselect/error。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/isolated_live_services.py tests/test_isolated_live_services.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+```
+
+运行期间最低只读可用物理内存采样约 0.63 GiB，测试仍正常退出；测试后回到约 2.28 GiB。`compileall`、`pip check` 与目标 `git diff --check` 通过；Python 环境没有 ruff/mypy，未安装也未运行。代码、测试与进度记录同属本步；详细输出／截图／API 日志在私有 `.codex-logs/f745-k6-report-fresh-redis-*`，不提交。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能报告产品消费；§12.2、§13.1–13.3、§15 | §737 固定扩展与 JMeter smoke；§740 JMeter 报告链；§742 扩展版本预检；§743 本步 | `Agent_Server/tests/isolated_live_services.py`、`Agent_Server/tests/test_isolated_live_services.py`、`Agent_Server/docs/test-quality-gates.md` | custom Redis 红测；隔离 helper 15 passed；PG19／Redis 容器及端口预检通过；真实 k6／API／RustFS／构建 App／Chromium 与完整 6 模块 32 passed；compileall、pip check、diff check 通过 | E 逐级加压与容量基线、AI 流式 TTFT／Token／阶段耗时、AgentCase／生产目标与完整模式 Harness、H07 和 A2-2/A2-3/A3/B/C/D/F/E3/E4 余项仍待；整体 goal active | 与本步代码、测试同一提交，ID 见交付 |
+
+本步修复的是 live 验收 Harness 对长期 Redis 资源残留的复跑隔离，不修改生产 Runner、SLA、调度、租约或历史数据。k6 产品子步通过不代表 E 性能阶段或全系统完成；整体 v4 继续 active，剩余仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商及发布等待。

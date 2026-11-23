@@ -19,6 +19,8 @@ REDIS_CONTAINER = "aiqa-v4-redis-test"
 POSTGRES_TARGET = ("127.0.0.1", 55439, "qa_agent_test")
 REDIS_TARGET = ("127.0.0.1", 56379, 15)
 REDIS_DATABASE_ENV = "QA_ISOLATED_REDIS_DATABASE"
+REDIS_CONTAINER_ENV = "QA_ISOLATED_REDIS_CONTAINER"
+REDIS_HOST_PORT_ENV = "QA_ISOLATED_REDIS_HOST_PORT"
 ALLOWED_REDIS_DATABASES = frozenset({11, 12, 13, 14, 15})
 PGVECTOR_VERSION = "0.8.6"
 
@@ -28,7 +30,23 @@ def _isolated_redis_target(environment: MutableMapping[str, str]) -> tuple[str, 
     if raw_database not in {str(database) for database in ALLOWED_REDIS_DATABASES}:
         allowed = ", ".join(str(database) for database in sorted(ALLOWED_REDIS_DATABASES))
         raise ValueError(f"{REDIS_DATABASE_ENV} must be one of {allowed}")
-    return REDIS_TARGET[0], REDIS_TARGET[1], int(raw_database)
+    raw_port = str(environment.get(REDIS_HOST_PORT_ENV, REDIS_TARGET[1])).strip()
+    try:
+        port = int(raw_port)
+    except ValueError as exc:
+        raise ValueError(f"{REDIS_HOST_PORT_ENV} must be a valid TCP port") from exc
+    if not 1 <= port <= 65535:
+        raise ValueError(f"{REDIS_HOST_PORT_ENV} must be between 1 and 65535")
+    return REDIS_TARGET[0], port, int(raw_database)
+
+
+def _isolated_redis_container(environment: MutableMapping[str, str]) -> str:
+    container = str(environment.get(REDIS_CONTAINER_ENV, REDIS_CONTAINER)).strip()
+    if not container.startswith("aiqa-v4-redis-test"):
+        raise ValueError(
+            f"{REDIS_CONTAINER_ENV} must identify an aiqa-v4-redis-test container"
+        )
+    return container
 
 
 def configure_isolated_environment(environment: MutableMapping[str, str]) -> None:
@@ -163,8 +181,11 @@ def _docker_inspect(container_name: str, format_string: str) -> str:
     return result.stdout.strip()
 
 
-def verify_isolated_containers() -> None:
-    for container_name in (POSTGRES_CONTAINER, REDIS_CONTAINER):
+def verify_isolated_containers(environment: MutableMapping[str, str] | None = None) -> None:
+    environment = environment if environment is not None else os.environ
+    redis_container = _isolated_redis_container(environment)
+    redis_target = _isolated_redis_target(environment)
+    for container_name in (POSTGRES_CONTAINER, redis_container):
         if _docker_inspect(container_name, "{{.State.Status}}") != "running":
             raise RuntimeError(f"Required isolated test container is not running: {container_name}")
 
@@ -172,10 +193,10 @@ def verify_isolated_containers() -> None:
         _docker_inspect(POSTGRES_CONTAINER, "{{json .NetworkSettings.Ports}}")
     )
     postgres_mounts = json.loads(_docker_inspect(POSTGRES_CONTAINER, "{{json .Mounts}}"))
-    redis_ports = json.loads(_docker_inspect(REDIS_CONTAINER, "{{json .NetworkSettings.Ports}}"))
+    redis_ports = json.loads(_docker_inspect(redis_container, "{{json .NetworkSettings.Ports}}"))
     assert_service_port_binding(POSTGRES_CONTAINER, postgres_ports, 5432, POSTGRES_TARGET[1])
     assert_postgres_data_volume(postgres_mounts)
-    assert_service_port_binding(REDIS_CONTAINER, redis_ports, 6379, REDIS_TARGET[1])
+    assert_service_port_binding(redis_container, redis_ports, 6379, redis_target[1])
 
 
 def verify_isolated_services() -> tuple[str, str]:
@@ -248,7 +269,7 @@ def run_pytest(arguments: list[str]) -> int:
         raise ValueError("Pass one or more pytest files or node IDs to the isolated test runner")
 
     configure_isolated_environment(os.environ)
-    verify_isolated_containers()
+    verify_isolated_containers(os.environ)
     postgres_identity, redis_version = verify_isolated_services()
     redis_host, redis_port, redis_database = _isolated_redis_target(os.environ)
     print(

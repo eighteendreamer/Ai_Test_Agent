@@ -1758,3 +1758,27 @@ npm run build
 本节诊断期间曾有一次只读默认连接误触共享 `127.0.0.1:5432/QA_Agent` 并收到 `UndefinedTable`；无业务行返回，无写入、DDL、配置变更或服务重启。之后不再访问共享实例，以上测试命令显式使用独立 PostgreSQL 19／Redis。该记录用于追溯实际验证过程，不代表共享库验收。
 
 结论边界：当前只完成审批进度中的非权威观察展示；operator/API 正式对账、未知写效果裁决、A2-2 其它窗口及 P0 H07 和 A1/A2/A3/B/C/D/E/F 全范围仍开放。代码／测试提交 `211830e83`；实施记录与本质量门将在后续文档提交中同步。
+
+## §743：E 性能报告产品链使用逐次隔离 Redis
+
+v4 E／§12.2、§13.1–13.3、§15。复用 `tests.isolated_live_services` 与六个既有性能消费者模块；不改生产 Runner。长寿命 DB11 第二次产品运行出现真实 `resource_pending_reap`，因旧 `qa:lease:metadata` 留有 cleanup-pending 资源而拒绝分配；原失败 JUnit 与 ToolJob 原件在私有 `.codex-logs/f744-k6-report-consumers-*` 保留。没有清理 DB11–15。针对缺少自选 Redis 容器／loopback 端口保护，先补契约测试并实际得到 **1 failed**（忽略 56380，仍返回 56379），再实现明确端口选择和容器映射核对。
+
+固定环境为 `E:\MiniConda3\envs\Agent\python.exe`，工作目录 `Agent_Server`；实际验收使用缓存 Redis digest `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，无卷容器只绑定 `127.0.0.1:56380`，运行后已停止并自动移除：
+
+```powershell
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-fresh-20261123'
+$env:QA_ISOLATED_REDIS_HOST_PORT='56380'
+$env:QA_ISOLATED_REDIS_DATABASE='11'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- tests/test_isolated_live_services.py -q -rs --tb=short
+# PG19／pgvector 0.8.6、Redis 8.10.3 at 56380/11；15 passed。
+$env:RUN_LIVE_PERF_REPORT_PRODUCT='1'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- tests/test_performance_runner.py tests/test_performance_report_builder.py tests/test_performance_report_persistence.py tests/test_performance_report_product.py tests/test_performance_runtime_artifacts.py tests/test_performance_jmeter_adapter.py -q -rs --tb=short --basetemp=.codex-logs/f745-k6-report-fresh-redis-tmp --junitxml=.codex-logs/f745-k6-report-fresh-redis.xml
+# 32 passed／89.12 秒，无 skip/deselect/error。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/isolated_live_services.py tests/test_isolated_live_services.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+```
+
+真实产品链包含 k6、项目性能模式、隔离 PostgreSQL、临时 Redis、RustFS、独立 API、完整前端 build 与 Chromium。9 个正常／错误／排队／取消／inconclusive／重启阶段按原断言通过；两个测试注入的 `controlled teardown failure` 使 k6 exit 107，是预期负例，不是 pytest 失败。实际 ToolJob 与 UI 最新 attempt 一致，下载 metrics 与持久原件相同，API 重启后数据保留，等待取消未增加 engine runs，浏览器无 page errors，重启窗口外无 API error。没有调用 Agent／模型或外部目标。
+
+边界：测试使用本机 RustFS 与随机对象前缀；一次失败的 f744 运行留下的五个 ToolJob URI 已按随机项目／Session 前缀逐个读取确认、精确删除并验证不存在。测试夹具在 `127.0.0.1:3306/QA_Agent` 只创建创建前检查不存在的随机 MySQL 配置表，finally 删除测试所有表；PG 仅连接 55439 专用 PG19，建立并清理随机数据库。共享 PostgreSQL 5432 未连接或操作。此质量门只证明本机产品报告消费链，不是容量基线、真实供应商／AgentCase 或完整 E 阶段验收；逐级加压、AI 流式指标与 H07 等 v4 余项继续开放。
