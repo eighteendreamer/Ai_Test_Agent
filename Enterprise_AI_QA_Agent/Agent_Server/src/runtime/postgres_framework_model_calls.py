@@ -898,18 +898,7 @@ class PostgresFrameworkModelCalls:
                 # it cannot impersonate the original response observer.
                 if settlement.phase == "completed":
                     self._require_origin_owner(call, owner)
-                if call.phase == settlement.phase:
-                    if (call.usage != settlement.usage or call.outcome_code != settlement.code
-                        or call.settled_response_id != settlement.response_id):
-                        raise ValueError("Settled model call result cannot change")
-                    return call
-                if call.phase != "invoking":
-                    raise ValueError("Model call phase cannot accept this result")
-                saved = call.model_copy(update={"phase": settlement.phase, "usage": settlement.usage,
-                    "outcome_code": settlement.code, "settled_at": self._now(cur),
-                    "settled_response_id": settlement.response_id,
-                    "schema_version": 3 if settlement.response_id is not None else call.schema_version})
-                return self._write(cur, saved)
+                return self._settle_call_in_transaction(cur, call, settlement)
         result = await self._run_mutation(owner, f"settle_{settlement.phase}", save, attempt_id=attempt_id)
         logger.log(logging.WARNING if settlement.phase == "unknown" else logging.INFO,
             "framework_model_call_settled", extra={"binding_id": result.binding_id,
@@ -922,6 +911,58 @@ class PostgresFrameworkModelCalls:
                 "model_attempt_id": attempt_id, "actual_tokens": result.usage.total_tokens,
                 "reserved_tokens": result.intent.reserved_tokens})
         return result
+
+    def mark_interrupted_invocations_in_transaction(
+        self, cur, binding: RuntimeBinding, *, owner_epoch: int, owner_task_id: str, owner_attempt_id: str,
+    ) -> list[FrameworkModelCallRecord]:
+        """Classify only this revoked graph owner's unsettled provider sends.
+
+        No upstream counterpart (checked: PostgresSaver 3.1.2 task writes,
+        FrameworkTaskControl, v4 §6.2/§11): provider-call accounting and
+        application stop intent share no transaction upstream. The caller must
+        already hold Session then runtime-owner locks, and calls this before
+        revoking that owner. Unknown remains reserved and is never resent.
+        """
+        if (type(owner_epoch) is not int or owner_epoch < 1 or not owner_task_id
+            or not owner_attempt_id):
+            raise ValueError("Interrupted model settlement requires the locked execution owner identity")
+
+        cur.execute(
+            f"SELECT attempt_id,record FROM {self.calls_table} WHERE binding_id=%s "
+            "AND record->>'phase'='invoking' ORDER BY attempt_id FOR UPDATE",
+            (binding.binding_id,),
+        )
+        settled = []
+        for row in cur.fetchall():
+            call = self._decode_call(row["record"], binding.binding_id, row["attempt_id"])
+            if (call.owner_epoch, call.owner_task_id, call.owner_attempt_id) != (
+                owner_epoch, owner_task_id, owner_attempt_id
+            ):
+                continue
+            settled.append(self._settle_call_in_transaction(
+                cur, call, _Settlement("unknown", code="execution_interrupted")
+            ))
+        if settled:
+            logger.warning("framework_model_invocations_classified_unknown_on_interrupt", extra={
+                "binding_id": binding.binding_id, "owner_epoch": owner_epoch,
+                "owner_task_id": owner_task_id, "owner_attempt_id": owner_attempt_id,
+                "attempt_count": len(settled), "outcome_code": "execution_interrupted",
+            })
+        return settled
+
+    def _settle_call_in_transaction(self, cur, call, settlement):
+        if call.phase == settlement.phase:
+            if (call.usage != settlement.usage or call.outcome_code != settlement.code
+                or call.settled_response_id != settlement.response_id):
+                raise ValueError("Settled model call result cannot change")
+            return call
+        if call.phase != "invoking":
+            raise ValueError("Model call phase cannot accept this result")
+        saved = call.model_copy(update={"phase": settlement.phase, "usage": settlement.usage,
+            "outcome_code": settlement.code, "settled_at": self._now(cur),
+            "settled_response_id": settlement.response_id,
+            "schema_version": 3 if settlement.response_id is not None else call.schema_version})
+        return self._write(cur, saved)
 
     def _owned(self, cur, owner, *, before_execution=False):
         configure_runtime_owner_transaction(cur, self._settings)

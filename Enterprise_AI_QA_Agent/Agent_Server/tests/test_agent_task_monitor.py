@@ -325,6 +325,29 @@ def test_diagnostic_formatter_preserves_scalar_settlement_lineage_without_privat
         "successor_task_id": "<unsupported>", "successor_status": "<unsupported>"}
 
 
+def test_diagnostic_formatter_preserves_interrupted_model_call_lineage():
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+
+    record = logging.LogRecord(
+        "test", logging.WARNING, __file__, 1,
+        "framework_model_invocations_classified_unknown_on_interrupt", (), None,
+    )
+    expected = {
+        "inflight_model_call_count": 2,
+        "attempt_count": 2,
+        "outcome_code": "execution_interrupted",
+        "owner_task_id": "graph-task-17",
+        "owner_attempt_id": "attempt-3",
+    }
+    for name, value in expected.items():
+        setattr(record, name, value)
+    ContextFilter().filter(record)
+
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
+
+    assert json.loads(rendered.split(" diagnostics=", 1)[1]) == expected
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("alive,exitcode", [(True, None), (False, 3)])
 async def test_worker_gate_timeout_keeps_exception_and_reports_only_process_state(alive, exitcode):

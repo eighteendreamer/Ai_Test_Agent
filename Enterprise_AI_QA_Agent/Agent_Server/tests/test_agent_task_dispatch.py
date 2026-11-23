@@ -1216,9 +1216,12 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     assert h.runtime.calls == [], "The official graph must execute only in the child Worker"
                     model_ledger = await h.calls.snapshot(h.binding)
                     assert len(model_ledger.calls) == 1
-                    assert model_ledger.calls[0].phase == "invoking"
+                    assert model_ledger.calls[0].phase == "unknown"
+                    assert model_ledger.calls[0].outcome_code == "execution_interrupted"
+                    assert model_ledger.calls[0].settled_at is not None
+                    assert model_ledger.calls[0].usage is None
                     assert model_ledger.reserved_calls == 1
-                    assert model_ledger.unknown_calls == 0
+                    assert model_ledger.unknown_calls == 1
 
         if control_action == "disconnect":
             resumed_types = [item["type"] for item in resumed_events]

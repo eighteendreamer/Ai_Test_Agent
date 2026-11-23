@@ -13,6 +13,7 @@ from langgraph.channels import DeltaChannel
 
 from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
 from src.infrastructure.postgres_runtime import postgres_connect
+from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
 from src.runtime.store import ContinuationLeaseLostError
 from tests.test_agent_task_dispatch import harness
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
@@ -30,6 +31,9 @@ class DeltaState(TypedDict):
 async def checkpoint_harness(harness):
     h = harness
     h.settings.deep_agents.checkpoint_schema = f"fence_test_{uuid4().hex}"
+    calls = PostgresFrameworkModelCalls(h.settings)
+    await calls.initialize()
+    h.tables.extend([calls.budgets_table, calls.calls_table, calls.uploads_table])
     selected = make_binding(h.session_id, f"turn-{uuid4().hex}")
     task = await h.tasks.submit_v2(make_command(h, selected), make_payload(),
         make_message(h, selected), idempotency_key=uuid4().hex)

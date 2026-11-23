@@ -109,6 +109,16 @@ class FrameworkTaskControl:
             return True
         if session["lease_active"] and metadata.get("turn_lease_turn_id") != binding.turn_id:
             raise FrameworkApprovalRecoveryRequired("Interrupted Turn differs from the current execution lease")
+        interrupted_model_calls = []
+        if active is not None:
+            if ((owner["task_id"], owner["attempt_id"]) != (active["id"], active["attempt_id"])
+                or owner["execution_state"] not in {"claimed", "running"}):
+                raise FrameworkApprovalRecoveryRequired("Interrupted task differs from its current runtime owner")
+            from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+
+            interrupted_model_calls = PostgresFrameworkModelCalls(self._settings).mark_interrupted_invocations_in_transaction(
+                cur, binding, owner_epoch=owner["owner_epoch"], owner_task_id=owner["task_id"],
+                owner_attempt_id=owner["attempt_id"])
         cur.execute(f"SELECT * FROM {tasks._tasks} WHERE session_id=%s AND turn_id=%s "
             "AND status IN ('queued','waiting_resource','claimed','running') ORDER BY sequence FOR UPDATE",
             (binding.session_id, binding.turn_id))
@@ -144,7 +154,8 @@ class FrameworkTaskControl:
             "owner_revoked": True, "automatic_resume": False})
         logger.info("framework_execution_owner_revocation_prepared", extra={"session_id": binding.session_id,
             "binding_id": binding.binding_id, "turn_id": binding.turn_id,
-            "owner_epoch": owner["owner_epoch"], "task_count": len(pending_tasks), "source": source})
+            "owner_epoch": owner["owner_epoch"], "task_count": len(pending_tasks),
+            "inflight_model_call_count": len(interrupted_model_calls), "source": source})
         return True
 
     def _unsettled_origin(self, cur, session):

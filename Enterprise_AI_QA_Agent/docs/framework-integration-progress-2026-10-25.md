@@ -30222,3 +30222,47 @@ E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_contex
 | B／§5.1、§15（固定四 transport 原生工具批次／签名进入生产 transcript 唯一发布器并由新 Turn 消费） | §749 跨 Turn Chat 基线；§750 漂移准入；§765 四 transport 上下文；§766 本步 | `Agent_Server/tests/test_framework_context_runtime.py::test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_input_once`；复用 `SessionService._build_framework_transcript_asset`；无生产代码修改 | 四 transport 当前原生工具／签名目标组 4 passed；context runtime 模块 40 passed；隔离 PG／Redis；compileall／diff check 通过 | 只证明固定 SDK＋loopback 合成服务和本机真实持久层的 transcript 发布／消费；未证明真实供应商签名／计费、独立 Worker／跨主机或全部身份访问主体；B 总验收及 H07 根因、A2-2 人工身份／正式裁决、A2-3/A3/C/D/E/F 仍开放 | 测试与本节同一提交，commit ID 见本次交付 |
 
 本步把跨 Turn 的 provider 原生工具轨迹／签名覆盖推进到本机固定四 SDK 及唯一生产发布器，但不表示 B、P0 或全系统完成。整体 v4 goal 保持 active；剩余仍粗估 **4–8 周有效开发与验收**，另计个人身份、供应商费用硬上限、跨主机与发布等待。
+
+## 767. v4 C／§6.2、§11：用户中断时先将当前 Worker 未决模型调用原子分类为 unknown（2026-11-24）
+
+### 依据、根因与采用方式
+
+v4 §6.2 明确 `invoking/unknown` 不重发，未知 usage 不得视为成功／零用量；§11 要求用户取消记录停止意图、阻止新派发、保留残留状态，且不得谎称外部操作已撤销。承接 §761 的独立 Worker＋loopback SSE 真实中断样本：旧路径先撤销 runtime owner，再允许 Worker 结算；owner fencing 已拒绝旧 Worker 的 unknown 结算，数据库因此保留 `invoking`（`unknown_calls=0`），与“不能重发但须保留未知计费事实”之间形成账本缺口。该根因不靠放宽 fencing、吞异常或增加恢复 fallback 解决。
+
+参考位置 → 问题 → 本项目采用方式：`PostgresFrameworkModelCalls._settle` 已定义从 `invoking` 到终态的不可变结算规则，且 `FrameworkTaskControl.interrupt_in_transaction` 已在 Session 锁后锁定 owner，并与 task／owner／event 写入共用同一 PostgreSQL 事务 → 中断路径在 owner 撤销后再调用普通 Worker 结算会被正确 fencing，形成未决调用事实丢失窗口 → 在该已有事务内、撤销前，核对活动 task 与 owner 的 task／attempt／执行态；只选同 binding 且 `owner_epoch/task_id/attempt_id` 完全匹配的 `invoking` 行，调用共享 `_settle_call_in_transaction` 原子记录 `phase=unknown`、`outcome_code=execution_interrupted`、无 usage 与 response 身份及持久 `settled_at`。之后该事务才更新 task、owner、Session 和停止事件。既有未知预算预留不释放，恢复不会重发。统一 `ContextFormatter` 白名单新增中断诊断计数与安全 owner lineage；不输出 lease token、prompt 或响应内容。
+
+### TDD 与改动范围
+
+§761 的真实回归先证明缺陷：独立 Worker 被 HTTP 中断后，账本仍为 `invoking`，旧 Worker 的 unknown 结算因 owner 已撤销被拒绝。以这同一失败样本先固定终态／预留断言；修复后期望为 `unknown_calls=1`、保留一次预留、`usage is None`、`settled_at` 有值且 outcome code 稳定。新增格式器字段合同在本步修改前实际 **1 failed**：安全 extra 字段均因未列入 `DIAGNOSTIC_FIELDS` 被静默省略，渲染结果没有 `diagnostics=`。修改仅涉及统一任务中断事务、模型账本共享结算原语、标准诊断白名单和对应测试；`checkpoint_harness` 初始化其启动期需要的模型账本表并纳入既有清理表，是此前组合回归暴露的 Harness 缺项，不是生产缺表 fallback。撤销了 `test_framework_task_control.py` 中无关格式变化。
+
+### 当前源码实际验证
+
+```powershell
+# Agent_Server；格式器真实红测（实现前）。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_agent_task_monitor.py::test_diagnostic_formatter_preserves_interrupted_model_call_lineage -q -x --tb=short
+# 1 failed：无 diagnostics 段，字段白名单缺失。
+
+# 修复后，统一日志／monitor 模块。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_agent_task_monitor.py -q -x -rs --tb=short
+# 29 passed，0 skip。
+
+# 真实官方图 Worker 中断样本；隔离入口预检 PG19／pgvector 0.8.6、Redis DB15。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" -q -x -rs --tb=short
+# 1 passed, 21 deselected。
+
+# 任务控制、模型账本、policy、execution deadline 消费方回归。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_task_control.py tests/test_framework_model_calls.py tests/test_framework_model_policy.py tests/test_framework_execution_deadline.py -q -x -rs --tb=short
+# 164 passed／337.83 秒，无 skip。
+
+# 源码与测试编译；Git whitespace 检查。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q Agent_Server/src/core/log_format.py Agent_Server/src/runtime/framework_task_control.py Agent_Server/src/runtime/postgres_framework_model_calls.py Agent_Server/tests/test_agent_task_dispatch.py Agent_Server/tests/test_framework_checkpoint_fencing.py Agent_Server/tests/test_framework_task_control.py Agent_Server/tests/test_agent_task_monitor.py
+# compileall exit 0；git diff --check exit 0。
+```
+
+另据同一修复回归批次，Dispatcher／模型账本／任务控制／SSE 组合此前为 97 passed、2 skipped；两个 skip 是 `test_session_event_delivery.py` 的内存 fixture 明确要求 PostgreSQL 的用例，不计通过。live 目标均由 `tests.isolated_live_services` 预检为本项目独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 和 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；模型 transport 是本机 loopback 合成服务。数据库／Redis／独立 Worker 属 E2 范围，模型供应商仅属 E1 合成 endpoint；没有接触共享 `bigdata-major`／5432、业务数据、生产路由或真实供应商。本步没有依赖变更。Ruff 在此前同固定环境运行记录中不可用（`No module named ruff`），本步未安装它。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.2、§11（停止意图与当前 Worker 未决模型调用同事务分类；`invoking/unknown` 不重发，保留预算与可审计 owner） | §761 红测与中断基线；§767 本步 | `Agent_Server/src/runtime/framework_task_control.py`、`Agent_Server/src/runtime/postgres_framework_model_calls.py`、`Agent_Server/src/core/log_format.py`；`test_agent_task_dispatch.py`、`test_framework_checkpoint_fencing.py`、`test_agent_task_monitor.py` | 原真实中断样本目标 1 passed；四消费方 164 passed；monitor 29 passed；2 个既有内存 fixture skip 保留；compileall／diff check 通过 | 只证明中断事务保守结算 ledger；不证明供应商请求物理停止、供应商退款／usage 对账、timeout／跨主机取消恢复矩阵或 C 总验收。P0/H07 自然短租约共同首因仍未定位；A2-2 因暂无站点 SSO 尚无个人人工裁决身份；A2-3、A3、B、D、E、F 全系统验收继续开放 | 本节与代码同一提交（本记录所在 commit） |
+
+本步是 C 的独立可验证子步，不代表 C、P0 或全系统完成；整体 v4 goal 继续 active。剩余有效开发与验收粗估仍为 **4–8 周**，身份、供应商费用硬上限、跨主机环境及发布等待另计。
