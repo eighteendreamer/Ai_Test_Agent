@@ -28869,3 +28869,22 @@ compileall 与 diff check 退出 0，pip 输出 `No broken requirements found.`�
 | A2-2 必要审计事件／checkpoint ACK 前缀；v4 §9.2、§10.2、§15 | §721；并沿 §707、§709、§710 现有终态／callback 证据回归 | `Agent_Server/src/runtime/session_event_sink.py`、`Agent_Server/tests/test_framework_live_event_persistence.py::test_bound_sink_ack_prefix_deduplicates_an_exact_event_replay`；质量门 §721 | 真实 PG 红测 1 failed（同 ID 重复）后转 1 passed；live sink/event completion 87 passed；终态间隙 44 passed；legacy 窗口 9 passed／1 个预期 memory skip，显式 PG 参数另 1 passed；compileall、pip check、diff check 通过 | 本步只修复同一 owner 内精确重投的 ACK 聚合；A2-2 其它材料／故障窗、H07 自然短租约首因、A2-3/A3/B/C/D/E/F 及真实供应商、RustFS、领域 Runner、E4 与制品部署仍开放 | 实现提交 `08d6239d2`（代码、测试、进度与质量门） |
 
 本步让 owner-bound checkpoint ACK 前缀遵循 PG 原事件 ID 唯一性，不表示 A2-2、P0 或全系统接入完成。整体 goal 继续 active；后续仍按 v4 §15 依赖推进 H07/A2-2 剩余出口，再接 A2-3、A3、B/C/D/E/F；全项目余量仍粗估 **4–8 周有效开发与验收**，环境、供应商与发布等待另计。
+
+## 722. A2-2／v4 §9.2、§10.2、§15：当前源码复核普通消息空窗中的 ToolJob 原件（2026-11-23）
+
+续接 §721 `08d6239d2`。本步沿普通消息恢复链复核 v4 §9.2 的 ToolJob 必要材料：`framework_message_result_reader.read_message_originals` 读取原 binding 下的 PG ToolJob，`framework_tool_materials.read_unapproved_tool_materials` 将精确 Native `AIMessage`／`ToolMessage` projection 对应到唯一 settled Job 并验证输入、状态、输出、摘要、来源、开始／完成时间；结果由 `project_original_completed_turn` 与正常路径同一投影链构造。依据位置 → 问题 → 采用方式：v4 §9.2 要求已知 ToolJob 结果以原始唯一结算引用和结果资产／journal 复用，未知效果不得猜测 → 历史测试绿不证明当前 HEAD 的普通消息 ToolJob 空窗消费链仍有效 → 复用现有 production source-only reader、唯一 material validator 与原资产空窗测试，不新增恢复或 Runner 层。
+
+本步为当前源码回归复核，没有发现生产缺陷，不新增或削弱断言，也不伪造缺陷红测。完整 `test_framework_message_result_reconstruction.py` 与 `test_framework_message_asset_gap_recovery.py` 使用已授权 PG bridge 运行 **46 passed／91.34 秒**，无 failure/error/skip/deselect。证据使用真实 PostgreSQL／Redis、固定官方 Deep Agents runtime adapter、项目测试模型及受控 ToolJob handler；不是真实供应商、RustFS 或真实领域 Runner。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f739-a22-tooljob-asset-gap tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py
+# 46 passed／91.34秒，0 failure/error/skip/deselect；test_exit=0、restore_exit=0。
+```
+
+PG bridge `restore_exit=0`，conf/HBA SHA 保持 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。本证据仅证明所列本地 ToolJob 原件读取／重建，不证明真实领域效果或 Runner；A2-2 其它材料／故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商、RustFS、E4 与制品兼容仍待验。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 ToolJob 原结果引用；v4 §9.2、§10.2、§15 | §722；复用 §53 只读结果 reader、§707／§710／§721 已有资产空窗与事件材料证据 | `Agent_Server/src/runtime/framework_message_result_reader.py`、`Agent_Server/src/runtime/framework_tool_materials.py`；`Agent_Server/tests/test_framework_message_result_reconstruction.py`、`test_framework_message_asset_gap_recovery.py`；质量门 §722 | 当前 HEAD 两个完整模块 46 passed；真实 PG／Redis，PG bridge 恢复原配置 | 本步无代码缺陷；受控 handler 不等于真实 Runner，A2-2 其它必要材料／强杀窗、H07、后续 A2-3/A3/B/C/D/E/F 和外部制品验收仍独立开放 | 仅复验与记录，docs commit ID 见交付报告 |
+
+本步只重新验证当前普通消息 ToolJob 空窗消费，不代表 A2-2 或完整接入完成。整体 goal 继续 active；继续依 v4 §15 追剩余 A2-2/P0 出口，再推进 A2-3、A3、B/C/D/E/F；全项目余量仍粗估 **4–8 周有效开发与验收**，环境、真实供应商与发布等待另计。

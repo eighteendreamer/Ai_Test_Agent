@@ -1611,3 +1611,12 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_ma
 ```
 
 PG bridge 每次 `restore_exit=0`；`postgresql.conf`／`pg_hba.conf` 哈希仍为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。证据包括真实 PostgreSQL／Redis owner-bound sink、固定官方 Deep Agents 与四协议 loopback、本机独立 Worker 强杀；不是真实供应商、RustFS 或领域 Runner。legacy memory 参数 skip 如上明确保留。compileall、pip check 与 diff check 结果见实施记录 §721；ruff/mypy 未运行。代码、测试、质量门及实施记录的实现提交为 `08d6239d2`。
+
+§722 按 v4 A2-2 §9.2／§10.2／§15 在当前源码复核普通消息结果资产空窗中的 ToolJob 原件消费。`framework_message_result_reader.read_message_originals` 只读取同一 binding 的原始 settled ToolJob，`framework_tool_materials.read_unapproved_tool_materials` 将 checkpoint 原生 ToolMessage 与原 Job 输入、状态、结果和时间核对；对应资产空窗矩阵含成功／失败、较大输出、规划、历史消息及受控 API Job。此处没有发现新缺陷，不新增恢复分支或伪造 TDD 红测；只重跑现有两个完整消费者模块，核对当前 HEAD 的 PG／Redis 结果。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f739-a22-tooljob-asset-gap tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py
+# 46 passed／91.34秒，0 failure/error/skip/deselect；test_exit=0、restore_exit=0。
+```
+
+测试使用真实 PostgreSQL／Redis、固定官方 Deep Agents runtime adapter 与项目测试模型／受控 ToolJob handler；没有运行真实供应商、RustFS 或领域 Runner。PG bridge 恢复原 conf/HBA SHA，`listen_addresses=localhost`。该复验仅确认可从原 Native ToolMessage 与 ToolJob 读回既有消息结果，不能证明真实领域外部效果，也不关闭 A2-2 其它材料／窗口、H07 或其它阶段。
