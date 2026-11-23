@@ -39,6 +39,7 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
     tool_key = selected.get("tool_key", "inspect_value") if isinstance(selected, dict) else selected
     api_runner_target = isinstance(selected, dict) and selected.get("api_runner_target")
     api_runner_unknown_write = isinstance(selected, dict) and selected.get("api_runner_unknown_write")
+    api_runner_write = isinstance(selected, dict) and selected.get("api_runner_write")
     h.worker_tool_key = tool_key
     if api_runner_target:
         request_paths = []
@@ -180,12 +181,12 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         monkeypatch.setattr(graph_inputs, "graph_input_asset", legacy_input)
     calls = ([{"name": tool_key, "args": {"worker_action": "execute_task", "task": {
         "task_id": f"loopback-{key}", "name": "Exercise loopback resource", "method": (
-            "POST" if api_runner_unknown_write and key == "A" else "GET"),
-        "execution_mode": "write" if api_runner_unknown_write and key == "A" else "read",
+            "POST" if (api_runner_unknown_write or api_runner_write) and key == "A" else "GET"),
+        "execution_mode": "write" if (api_runner_unknown_write or api_runner_write) and key == "A" else "read",
         "path": f"{h.api_runner_target.base_url}/{key}",
-        "request_body": {"resource_id": key} if api_runner_unknown_write and key == "A" else None,
+        "request_body": {"resource_id": key} if (api_runner_unknown_write or api_runner_write) and key == "A" else None,
         "assertions": [
-            {"kind": "status_code", "expected": 201 if api_runner_unknown_write and key == "A" else 200},
+            {"kind": "status_code", "expected": 201 if (api_runner_unknown_write or api_runner_write) and key == "A" else 200},
             {"kind": "json_field_equals", "path": "resource_id", "expected": key},
         ]}}, "id": key, "type": "tool_call"} for key in ("A", "B")]
         if api_runner_target else

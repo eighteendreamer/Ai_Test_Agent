@@ -389,6 +389,28 @@ async def test_api_runner_approval_tooljob_survives_independent_worker_kill(prep
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime", [{"tool_key": "api-test-runner", "api_runner_target": True,
+    "api_runner_write": True}], indirect=True)
+async def test_settled_api_runner_write_is_reused_after_approval_worker_kill(prepared_approval_runtime):
+    from tests.test_framework_approval_graph_input import test_original_approval_worker_hard_kill_recovers_only_original_projections
+
+    h = prepared_approval_runtime
+    await test_original_approval_worker_hard_kill_recovers_only_original_projections(
+        h, "after_applied", None)
+
+    assert h.api_runner_target.request_methods == [("GET", "/resources/B"), ("POST", "/resources/A")]
+    assert h.api_runner_target.applied_writes == [{"resource_id": "A"}]
+    jobs = {key: await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")}
+    assert all(job is not None and job.status.value == "completed" for job in jobs.values())
+    write_result = jobs["A"].output_payload["task_result"]
+    assert write_result["status"] == "completed"
+    assert write_result["request_outcome"] == "completed"
+    assert write_result["attempts"] == 1
+    assert write_result["response_status"] == 201
+    assert write_result["response_body"] == {"resource_id": "A", "status": "created"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [{"tool_key": "api-test-runner", "api_runner_target": True,
     "api_runner_unknown_write": True}], indirect=True)
 async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill(prepared_approval_runtime):
     import asyncio

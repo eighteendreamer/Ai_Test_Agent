@@ -1644,3 +1644,19 @@ git diff --check
 ```
 
 compileall、pip check 与 diff check 结果见本节交付记录；PG bridge `test_exit=0`、`restore_exit=0`，两份配置 SHA 恢复原值 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`，服务接受连接。测试为真实 PostgreSQL／Redis、spawn Worker、本机 loopback 与项目 ApiTaskExecutor；不是外部供应商、业务目标、RustFS 或 E4。ruff/mypy 未运行；P0 H07 与 A2-2 其余材料／窗口继续开放。
+
+§726 续 A2-2／v4 §8.1、§9.2、§10.1–10.2、§15：补上“API Runner 写请求已有唯一完成 ToolJob，但 Runtime result asset 尚未封存”的审批独立 Worker 强杀窗口，覆盖未知写分支的对偶。参考 §724 原真实 GET ToolJob 强杀与 §725 POST 已到达但无响应时保留 unknown → 仅前两项不足以证明带业务写效果的**已知结算**在资产前强杀后也只读复用 → 在同一个 `test_original_approval_worker_hard_kill_recovers_only_original_projections`／生产 API Runner handler 与本机 loopback 上令 B GET、A POST 返回真实 201，在 `after_applied` 杀 Worker，复用原 approval result reader 重建。
+
+验证命令及结果（`Agent_Server`；JUnit 保存私有 `.codex-logs/`）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f759-a22-settled-api-write-asset-gap tests/test_framework_unsealed_result_reconstruction.py::test_settled_api_runner_write_is_reused_after_approval_worker_kill
+# 1 passed／66.12 秒；真实 PG／Redis、独立 Worker、loopback GET＋POST。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f760-a22-api-runner-settled-and-unknown-consumers tests/test_framework_unsealed_result_reconstruction.py -k "unsealed_original_approval_worker_kill or api_runner_approval_tooljob or settled_api_runner_write or unknown_api_runner_write"
+# pytest 8 passed／366.993 秒，0 failure/error/skip，61 deselected；helper 最终返回 1 是 PostgreSQL HBA 恢复哈希发现运行期间额外改动，见下文。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_approval_graph_input.py tests/test_framework_unsealed_result_reconstruction.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+在原强杀 helper 开始时两份 PG 配置均为已知原 SHA；结束时 HBA 被发现有两条 helper 未生成的全网段规则，helper 据此拒绝报告成功（pytest `test_exit=0`、restore hash 检查 `restore_exit=3`）。读取测试前核验的 `f700` 原件 SHA 均匹配后，恢复两份 PG 配置原件、明确设回 `postgres:postgres 640` 并重启。最终原 SHA 为 `postgresql.conf=267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`、`pg_hba.conf=b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`；`SHOW listen_addresses=localhost`、容器 `pg_isready` accepting connections、宿主 loopback 5432 TCP 可连。镜像缺少 `ss`，未声称该命令检查成功。compileall／pip check／diff check 均退出 0；证据为本机固定官方图与真实 API Runner／PG／Redis／spawn Worker，不代表外部供应商、Runner 目标、RustFS 或 E4。ruff/mypy 未运行。

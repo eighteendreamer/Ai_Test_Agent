@@ -28947,3 +28947,19 @@ TDD／诊断：本步是未覆盖契约的真实集成验证，不是已知生�
 | A2-2 原 ToolJob／Runner 未知效果在图终态至结果资产窗口；§8.1、§9.2、§10.1–10.2、§15 | §725；承接 §722 普通 ToolJob、§723 真实 API Runner、§724 独立 Worker 已结算 Runner 强杀 | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_unsealed_result_reconstruction.py`；f756 目标 1 passed；f757 四完整模块 151 passed、JUnit 零 failure/error/skip；最终源码 f758 目标 1 passed；compileall／pip check／diff check 通过，PG 原配置恢复 | 当前验证只证明未知 POST 不被自动重放并进入 `recovery_required`；目标 operation query／人工对账、A2-2 其他必要材料／故障窗、P0 H07、A2-3、A3、B/C/D/E/F、供应商／RustFS／E4 与制品兼容仍待 | `fe5c606b9`（测试、质量门与本节；本映射由后续 docs commit 同步） |
 
 证据为固定 Deep Agents 审批图、实际项目 `ApiTaskExecutor`、真实 PostgreSQL／Redis、独立 spawned Worker 与本机 loopback；不是真实供应商、外部业务目标、RustFS 或 E4。H07 自然短租约仍未解决。本步未改原生 `messages` 严格比较，A2-2 和完整 v4 目标继续 active。
+
+## 726. v4 A2-2／§8.1、§9.2、§10.1–10.2、§15：审批 API Runner 已结算 POST 在资产前强杀后只读复用（2026-11-23）
+
+续接 §725 `fe5c606b9`／映射 §725 `4137c6fb4`。§723/§724 已验证真实 API Runner GET 在审批结果资产空窗可只读复用；§725 验证目标已经写入但 Worker 收不到响应时应保持未知并阻止自动重试。为覆盖互补的已知结果分支，沿生产 `ApiTaskExecutor.execute`、ToolJob 落库与 `read_completed_framework_approval` 复核，增加 A 的 loopback POST `/resources/A` 返回 201、断言和 ToolJob 已完成但 Runtime result asset 尚未封存的 `after_applied` 强杀。复用 §724 原强杀／接管与唯一 finalizer，不改变未知效果规则或生产代码。
+
+依据位置 → 问题 → 本项目采用方式：`tests/test_framework_unsealed_result_reconstruction.py::test_api_runner_approval_tooljob_survives_independent_worker_kill` 与 `test_framework_approval_graph_input.py::test_original_approval_worker_hard_kill_recovers_only_original_projections` → 原真实 Runner 成功强杀用例仅检查 GET，写请求唯一副作用及其原响应／attempt 还没有同窗口证据 → 测试 fixture 新增独立 `api_runner_write` 选择，让同一生产 handler 向本机 loopback 执行 POST；原 `after_applied` 断点终止 spawned Worker，既有只读 reader 重建原 RuntimeResult 与 ToolJob。
+
+目标 f759 **1 passed／66.12 秒**。B 的 GET 与 A 的 POST 各发生一次；A 的 `applied_writes` 只有原 body，恢复后的 ToolJob 为 completed，`request_outcome=completed`、`attempts=1`、HTTP 201 和 response body 原值均保留。随后 f760 运行未封口审批强杀窗口、真实 GET 成功 Runner、已结算 POST 与 §725 未知 POST 消费，pytest **8 passed／366.993 秒、0 failure/error/skip，61 deselected**；JUnit 相同计数。此选择是 `-k` 受限矩阵，不代表完整 69 项模块全部通过。
+
+环境异常和还原：f760 helper 启动前核得 PostgreSQL 两配置为既定原 SHA；pytest 后 `test_exit=0`，但 helper 报 `restore_exit=3`，HBA SHA 与测试前原件不一致。只读差异显示多出两条 helper 不会生成的全网段规则（`host all all 0.0.0.0/0 scram-sha-256` 与 `host all all ::/0 scram-sha-256`）。已用容器中 SHA 已验证与启动前状态相同的 `f700` 备份恢复两份配置，显式恢复 `postgres:postgres`／640 后重启；最终 SHA 再次为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`SHOW listen_addresses=localhost`、`pg_isready` accepting connections，宿主 127.0.0.1:5432 TCP 可连。容器没有 `ss`，该工具检查未执行。具体修改／验证日志已追加到 `Agent_Server/docs/test-quality-gates.md` §726。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- |
+| A2-2 已结算 ToolJob／Runner 到 Runtime result asset 空窗；§8.1、§9.2、§10.1–10.2、§15 | §726；承接 §722–§725 普通／审批真实 ToolJob、已知 GET、未知 POST | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_unsealed_result_reconstruction.py`；f759 目标 1 passed；f760 8 passed／0 failure/error/skip、61 deselected；compileall、pip check、diff check 通过；PG 原配置／权限／localhost 恢复并复验 | 本步只验一个本机成功 POST 的已结算结果；未知 Runner operation 查询／人工对账、其它必要材料／故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商／RustFS／E4 与兼容制品仍待 | 测试、质量门与本节同本步提交；commit ID 见交付报告 |
+
+本步未修改生产恢复逻辑，也未放宽原生 `messages` 比较。范围为本机 synthetic HTTP target，不是外部业务目标或真实供应商；A2-2 和完整 v4 目标继续 active。
