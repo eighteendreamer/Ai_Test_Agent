@@ -30148,3 +30148,23 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 | P0／H07、C／§6.3、§11、§13.3（资源续租失权的 owner 与 steady window 诊断） | §681 原 Redis 自然失租；§682 clock probe；§745 Session heartbeat；§748 时钟对照；§763 本步 | `Agent_Server/src/runtime/resource_lease_manager.py`；`tests/test_resource_lease_manager.py`、`tests/test_live_resource_leases.py`；复用 `SessionService` §745 诊断与现有 ContextFormatter | fail-first 缺 request ID；修复后 35 单测、1 个真实 TTL 到期样本、3 个真实 Redis monitor 窗口、3 个 Session heartbeat 消费测试通过；compileall／pip check／diff check 通过 | 仅增加可关联诊断，不证明自然失租首因已修复；日志只在 renewal 返回拒绝时产生，不能抓取已消失 owner 的历史 Redis TIME/PTTL。仍需在同一自然失租窗口关联 Session／资源 attempt、Redis／PG 时间证据并覆盖旧 owner 延迟写、二次失租、重复投递与后续输入；P0/H07、A1/A2/A3/B/C/D/E/F 总出口继续开放 | 本节与两源码测试文件为同一独立提交，ID 见交付报告 |
 
 本步只弥补 H07 资源续租诊断与 Session heartbeat 的关联缺口；没有重试环境对照或以时钟异常推定根因。整体 v4 goal 继续 active，当前剩余仍粗估 **4–8 周有效开发与验收**，另计 A2-2 个人身份、供应商硬费用上限、跨主机环境和发布等待。
+
+## 764. v4 P0／H07／§13.3：原参数自然短租约样本在新诊断下复验（2026-11-24）
+
+### 样本与执行边界
+
+续接 §681 自然短租约现场红测和 §748 已完整还原的原计时环境。复跑同一版本测试身份 `test_formal_matrix_uses_original_runner_cli_and_durable_journal[False-openai_chat_completions]`：固定 2 秒 browser lease、原冻结 Chromium／Firefox 任务、项目官方 Chat Completions SDK、独立 Compatibility Runner CLI、隔离 PG／Redis 与本机 loopback page/model。测试代码用 loopback `_provider` 合成模型响应，没有第三方供应商请求；live storage fixture 使用新 UUID bucket 与临时受限 IAM 身份。
+
+预检与运行后只读状态均为 Ubuntu `clocksource=tsc`、`systemd-timesyncd=active`；未调时钟、停服务、改租期或重启 Docker。WSL 运行后 `MemAvailable` 约 4.85 GB，隔离 PG19／Redis 容器保持原运行状态。第一次 invocation 在 fixture setup 阶段因 pytest `--basetemp` 的证据目录父路径缺失而 `FileNotFoundError`，未进入目标测试；其错误 JUnit 保留在私有 `.codex-logs/h07-lease-repro-20261124-a997/results.xml`。随后使用新的独立目录执行，不覆盖首次原件。
+
+### 当前源码结果与含义
+
+最终源码隔离执行 **1 passed／104.09 秒**；JUnit 为 1 test、0 failure、0 error、0 skip。原测试验证报告矩阵 `passed`、两条原 Runner task、四项真实本机浏览器 Job 与 Runner 冷启动/持久 journal 闭环。新采集的 `activity-originals.log` 内 `resource_lease_renew_lost` 为 **0**、`agent_task_resource_renew_failed` 为 **0**；测试创建的 UUID RustFS bucket／临时用户／policy 均由 fixture 确认删除，短期凭据未持久化。
+
+这说明同一身份在当前原计时环境下没有自然失租重现；它不证明 §681 历史自然失租首因已修复，也没有可供新日志关联的失败时间窗。§763 的真实 Redis 到期/过期 owner 测试证明新字段可被写出，但不替代自然 H07 失败样本。没有因本次通过而修改产品恢复、TTL 或断言。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／H07／§13.3（固定 2 秒 browser lease 历史自然失租身份复验） | §681 历史失败；§748 计时对照与还原；§763 资源失权日志；§764 本步 | `Agent_Server/tests/test_compatibility_runner_controlled_case.py::test_formal_matrix_uses_original_runner_cli_and_durable_journal[False-openai_chat_completions]`；本步无产品源码修改 | 修复 basetemp setup 错误后，在原 `tsc`／timesyncd 状态下 1 passed；同次 `resource_lease_renew_lost=0`、monitor renew failure=0；JUnit 全 0 failure/error/skip；RustFS 临时资源清理确认 | 当前参数未复现自然失租，不能定位历史时钟写入者或关闭 H07。仍需捕获原失败时间窗的资源／Session 同 attempt owner、Redis／PG／steady clock 样本，并补旧 owner 延迟写、二次失租、重复 delivery 和后续输入矩阵；P0/H07 与 A1/A2/A3/B/C/D/E/F 整体出口未完成 | 本节为复验结果 docs-only 提交，ID 见交付报告 |
+
+本步是原失败身份的环境复验，不是修复或 H07 完成。整体 goal 保持 active，当前项目仍粗估 **4–8 周有效开发与验收**，身份、供应商费用硬上限、跨主机环境和发布等待另计。
