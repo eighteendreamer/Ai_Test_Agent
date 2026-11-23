@@ -444,6 +444,89 @@ async def test_model_deltas_cross_real_sse_http_and_match_persisted_transcript(s
 
 
 @pytest.mark.asyncio
+async def test_runner_survives_real_sse_client_disconnect_and_resumes_from_last_event_id(stores, caplog):
+    writer, _reader, session_id, settings = stores
+    settings.orchestration.session_sse_poll_seconds = 0.01
+    finish = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def runtime(*, event_queue):
+        state = {"session_id": session_id, "turn_id": "sse-disconnect-turn", "trace_id": "sse-disconnect-trace"}
+        try:
+            with graph_event_scope(event_queue):
+                append_graph_event(state, "tool.started", "tool", "worker remains active")
+            await finish.wait()
+            with graph_event_scope(event_queue):
+                append_graph_event(state, "turn.completed", "runtime", "worker completed after disconnect")
+            return RuntimeService._events_from_log(object(), session_id, state["event_log"])
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    execution = asyncio.create_task(SessionEventSink(writer, session_id, capacity=10, fence={}).run(runtime))
+    service = SessionService(writer, object(), object(), object())
+    app = FastAPI()
+    app.state.session_service = service
+    app.state.settings = settings
+    app.include_router(router, prefix="/api/v1")
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off"))
+    serving = asyncio.create_task(server.serve(sockets=[listener]))
+    url = f"http://127.0.0.1:{port}/api/v1/sessions/{session_id}/events"
+
+    async def receive_one(client, *, headers=None):
+        async with client.stream("GET", url, headers=headers) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            async for line in response.aiter_lines():
+                if line.startswith("data:"):
+                    return json.loads(line[5:].strip())
+        raise AssertionError("SSE closed before delivering a durable event")
+
+    try:
+        async def wait_for_server():
+            while not server.started:
+                if serving.done():
+                    await serving
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_for_server(), 5)
+        caplog.set_level("INFO", logger="src.api.routes.sessions")
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5)) as client:
+            first = await asyncio.wait_for(receive_one(client), 5)
+            assert first["type"] == "tool.started"
+            async def wait_for_sse_disconnect():
+                while not any(record.message == "session_sse_disconnected" for record in caplog.records):
+                    await asyncio.sleep(0.01)
+
+            await asyncio.wait_for(wait_for_sse_disconnect(), 3)
+            assert not execution.done(), "The Runner must remain active after its SSE reader disconnects"
+            assert not cancelled.is_set(), "The HTTP disconnect must not cancel the independent Runner"
+            finish.set()
+            returned = await asyncio.wait_for(execution, 5)
+            for event_value in returned:
+                await writer.append_event(session_id, event_value)
+            persisted = await writer.list_events(session_id)
+            assert [item.id for item in persisted] == [first["id"], returned[1].id]
+
+            resumed = await asyncio.wait_for(receive_one(client, headers={"Last-Event-ID": first["id"]}), 5)
+        assert resumed["id"] == returned[1].id
+        assert resumed["type"] == "turn.completed"
+        assert not cancelled.is_set()
+    finally:
+        finish.set()
+        if not execution.done():
+            await asyncio.wait_for(asyncio.gather(execution, return_exceptions=True), 5)
+        else:
+            await asyncio.gather(execution, return_exceptions=True)
+        server.should_exit = True
+        await asyncio.wait_for(serving, 5)
+        listener.close()
+
+
+@pytest.mark.asyncio
 async def test_sse_reconnect_pages_all_events_and_keeps_session_scope(stores):
     writer, reader, session_id, settings = stores
     settings.orchestration.session_sse_batch_size = 23

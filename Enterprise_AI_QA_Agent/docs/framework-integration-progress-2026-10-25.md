@@ -29703,3 +29703,56 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_memgraph_resour
 | A3／§11（真实 Memgraph owner 关闭与连接释放） | §753 本步 | `Agent_Server/tests/test_memgraph_resource_cleanup.py`；`MemgraphRuntimeProvider` 与 ToolRuntime／Security／Knowledge／Recording／UI owners | 固定 digest 的独立 Memgraph 3.12.0；六 owner、listener、borrowed resource 共 8 passed；临时容器／匿名卷已清除；原服务未触及 | 其它资源类型与持久外部效果、跨主机／生产环境和完整 v4 仍待 | 仅实施记录的独立验收提交，commit ID 见交付 |
 
 本步只关闭 Memgraph owner 生命周期这一 A3 子出口，不代表 A3 或全系统完成；goal 保持 active，整体剩余有效开发与验收仍估 **4–8 周**，外部供应商、身份、环境及发布等待另计。
+
+## 754. v4 C／§11：SSE 客户端断线后 Runner 继续并按原游标重连（2026-11-24）
+
+### 依据与范围
+
+核对 v4 §11 的“客户端断线不等于业务取消”，以及现有 `sessions.send_message` 持久受理入口、`stream_events` 只读事件分页、`SessionEventSink.run` 和 `test_session_event_delivery.py`。既有测试分别证明 POST 不等待 Turn、断线前事件及时落库、多个 SSE reader 接收共享持久事件和 Last-Event-ID 分页；缺少一条实际 loopback HTTP 链路把中途断开、仍运行的 Runner 和重连回读串起来。
+
+依据位置 → 问题 → 采用方式：`Agent_Server/src/api/routes/sessions.py::send_message/stream_events` 与 `Agent_Server/src/runtime/session_event_sink.py::SessionEventSink.run` → 现有证据分散，不能排除客户端断开时 SSE reader 与 Runner 任务被错误耦合 → 在 `test_session_event_delivery.py` 使用真实 Uvicorn loopback、真实 HTTPX SSE reader 和现有 `SessionEventSink`，先收到并关闭第一条事件，再确认服务端记录 SSE 断开而 Runtime 仍未结束／未收到取消；释放 Runtime 后复用原 event log 的幂等落库，再以原第一条 ID 通过 `Last-Event-ID` 读取后续终态事件。相同用例覆盖内存 store 与独立 PG fixture，不改调度器或公共事件格式。
+
+### TDD 与实际验证
+
+这是对既有行为缺少跨边界证据的补验，没有修改产品行为，因此不伪造产品缺陷红测；若 loopback 结果显示断线传播到了 Runtime 才会进入生产修复。本次实现仅新增 `test_runner_survives_real_sse_client_disconnect_and_resumes_from_last_event_id`。
+
+```powershell
+# Agent_Server；内存 store 的真实 Uvicorn／HTTPX loopback。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_session_event_delivery.py `
+  -k 'runner_survives_real_sse_client_disconnect_and_resumes_from_last_event_id and memory' `
+  -q -x -rs --tb=short
+# 1 passed／33 deselected。
+
+# PG 参数由隔离入口验证到本机独立 PostgreSQL 19／pgvector 0.8.6（55439）与 Redis 8.10.3（56379/15）。
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_session_event_delivery.py `
+  -k 'runner_survives_real_sse_client_disconnect_and_resumes_from_last_event_id and postgres' `
+  -q -x -rs --tb=short
+# 1 passed／33 deselected。
+
+# 完整 Session event-delivery 模块：32 passed、2 skipped／18.35 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_session_event_delivery.py -q -x -rs --tb=short
+# 两个 skip 是该模块专属的 PostgreSQL 事务排序／跨进程投递场景在内存 store 参数下跳过；PG 参数由隔离 PG 实际运行。
+
+# 官方框架流事件与持久 POST 受理消费方：16 passed／11.32 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_framework_assistant_stream.py `
+  tests/test_deep_agent_runtime_adapter.py::test_message_route_accepts_durable_input_without_disconnect_cancellation `
+  tests/test_deep_agent_runtime_adapter.py::test_message_route_returns_task_receipt_without_waiting_for_execution `
+  -q -x -rs --tb=short
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_session_event_delivery.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）和 diff check 退出码均为 0；Agent 环境未安装 ruff，未执行 lint。
+```
+
+测试使用的 PG 连接仅为 `127.0.0.1:55439/qa_agent_test`，PostgreSQL fixture 只创建并清理自身随机表；隔离 Harness 同时核验 Redis `127.0.0.1:56379/15`。没有连接、查询、修改或重启共享 `bigdata-major`／5432；没有启动容器、真实模型／供应商或浏览器。新用例中的 Runner 是与 HTTP reader 分离的当前进程 `SessionEventSink` 包装 Runtime task，未声称独立 Worker 进程执行或真实供应商图闭环。没有 schema、API、事件、依赖或前端变化。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11（客户端断线、后台继续、持久事件重连） | §680／§15358 既有流与活动基线；§754 本步 | `Agent_Server/tests/test_session_event_delivery.py`；复用现有 `stream_events`、`SessionEventSink` 与 POST 受理路径 | 内存及隔离 PostgreSQL 上的真实 loopback HTTP 新身份各 1 passed；事件投递模块 32 passed／2 个内存参数 skip；框架 stream 与 POST 消费方 16 passed；compileall、pip check、diff check 通过 | 本步未覆盖独立 Worker 子进程正执行时断线、真实模型供应商、网络代理／跨主机及取消/断线完整模式矩阵；C 其他所有权／unknown effect／计量、P0/H07、A2-2 身份／正式裁决、A2-3、A3、B/D/E/F 其余出口继续开放 | 本节与一个测试文件同一独立提交，ID 见交付 |
+
+本步只关闭客户端断线与当前进程 Runtime task 解耦这一 loopback 子出口，不代表完整 Worker 恢复、C 阶段或全系统完成；goal 保持 active，整体剩余有效开发与验收仍估 **4–8 周**，另计可信身份、供应商费用边界、环境与发布等待。
