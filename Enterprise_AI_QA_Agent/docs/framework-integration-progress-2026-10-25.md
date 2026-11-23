@@ -28656,3 +28656,29 @@ git diff --check
 | P0 §8.3 原生 `messages` 严格比较；A2-2 §6.3／§7.3／§8.3／§15 审批续接与终态材料 | §54 根因、§707 历史矩阵、§712 当前复核、§714 本步 | `Agent_Server/tests/test_framework_approval_runtime.py::test_waiting_and_completed_invocations_preserve_the_same_root_budget`；`Agent_Server/docs/test-quality-gates.md` §714 | 四协议 × approved/denied 8 passed／25.17秒；消费回归 201 passed／179.70秒；compileall、pip check、diff check 通过；PostgreSQL helper 恢复原配置 | 本步未修改生产比较器；A2-2 其余故障窗口／材料、P0 H07、官方 saver conformance 与供应商验收仍待 | 测试／质量门 `3f04cdf8b`；本节由独立 docs commit 提交 |
 
 本步只补审批等待期间严格原生 `messages` 身份比较在四协议预算矩阵中的同格证据；不表示 P0、A2-2 或全系统完成。按 v4 §15 继续推进剩余 A2-2 原生材料／故障窗口，再进入 A2-3、A3、B/C/D/E/F 与 E3/E4。全系统工作量仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
+
+## 715. v4 P0 §8.3、A2-2 §8–§10／§15：审批资产空窗恢复严格核对原生 messages（2026-11-23）
+
+续接 §714 `c0a9ff688`。§53 已有 `FrameworkApprovalResultRead` 只读重建和唯一 finalizer 复用；§712 验过 P0 原历史强杀格，§714 在进程内四协议审批预算矩阵增加了 native messages 与 Runtime transcript 比较。本步把同一原生消息契约带到审批资产空窗的 owned reconciliation/sealing 路径，复用已存在的 `framework_approval_result_reader.collect_native_terminal` 与 `test_owned_reconciliation_seals_original_and_delivers_only_finalization`，逐个比较原生 checkpoint messages 与原执行 oracle 的最终 `framework_messages`。不改审批、恢复或生产比较逻辑。
+
+TDD／实现：先在原有 approved／denied、legacy terminal 与 root-budget 参数矩阵中捕获 production reader 返回的 `NativeTerminalRead`，断言其 messages 经 `serialize_messages` 之后与原执行 RuntimeResult 的 `framework_messages` 完全相等，再运行目标矩阵。6 格首轮即通过，没有复现生产漂移；因此本步是跨恢复边界证据扩展，没有生产代码改动、没有删减断言或放宽原生准入。
+
+实际验证（Agent_Server 工作目录，固定 `E:\MiniConda3\envs\Agent\python.exe`，使用既有哈希保护 PostgreSQL bridge）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f725-a22-approval-native-messages-red tests/test_framework_approval_asset_gap_recovery.py::test_owned_reconciliation_seals_original_and_delivers_only_finalization
+# 6 passed／46.33秒，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f726-a22-approval-native-consumers tests/test_framework_approval_asset_gap_recovery.py tests/test_framework_approval_result_reconstruction.py
+# 54 passed／341.36秒，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_approval_asset_gap_recovery.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+首次仓库根 compileall 命令误用了 Agent_Server 内的相对路径并输出 `Can't list`；以根目录相对路径重跑后 compileall 退出 0。pip 输出 `No broken requirements found.`；diff check 退出 0。PostgreSQL helper `restore_exit=0`，conf/HBA SHA 与原值一致且 `listen_addresses=localhost`。证据范围是固定官方 Deep Agents 图、项目测试 Model、真实 PostgreSQL／Redis、进程内 Runtime 与审批恢复/投影；不是官方传输 SDK、独立 spawned Worker、真实供应商、RustFS、领域 Runner 或 E4。ruff/mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3 原生 `messages` 严格比较；A2-2 §8–§10／§15 审批图终态至原结果资产 | §53 审批原始结果读取、§712 P0 强杀复核、§714 四协议预算矩阵、§715 本步 | `Agent_Server/tests/test_framework_approval_asset_gap_recovery.py::test_owned_reconciliation_seals_original_and_delivers_only_finalization`；`Agent_Server/docs/test-quality-gates.md` §715 | 目标 6 passed；审批资产空窗与原生结果 reader 两模块 54 passed；compileall、pip check、diff check 通过；PostgreSQL 配置恢复通过 | 没有复现漂移；本步只加强测试。P0 H07／官方 saver conformance、A2-2 其他材料与时序、A2-3/A3/B/C/D/E/F 及 E3/E4 仍按 v4 保持开放 | 测试／质量门 `16046ddf9`；本节由单独 docs commit 提交 |
+
+这项验证把原生消息严格比较覆盖到审批资产空窗重建，但不代表 P0 或 A2-2 整体完成。继续按 v4 §15 处理剩余 A2-2 窗口与材料，并推进 A2-3、A3、B/C/D/E/F；整体仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
