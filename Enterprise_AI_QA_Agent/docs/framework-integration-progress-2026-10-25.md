@@ -29662,3 +29662,23 @@ git diff --check
 | A3／H06／§10.1、§11（Memory 与 case vector replica 真实目标回归） | §430、§433–456 环境门；§751 本步 | `Agent_Server/tests/isolated_live_services.py`、`Agent_Server/tests/test_isolated_live_services.py`；Memory reconciliation 与 case replica／receipt／application 测试 | helper 两种入口各19绿；真实 Memory reconciliation 123绿、case三模块82绿、Memory replica 8绿、vector store 21绿；PG19／pgvector 0.8.6＋独立 RediSearch DB0；静态检查通过 | 受控 embedding/provider 下的 replica 和回执边界已真实服务验证；真实供应商、跨主机／容量／生产保留、A3其它资源清理及整个 v4 仍待 | 本节与两个 helper 文件同一提交，commit ID 见交付 |
 
 本步关闭的是先前明确 DB0 环境门覆盖的 vector replica 子步，不代表 A3 全部完成；整体 v4 goal 保持 active，剩余有效开发与验收仍粗估 **4–8 周**，另计真实供应商、身份、环境及发布等待。
+
+## 752. v4 A3／H06／§10.1、§11：真实 Docker 资源清理与 PG commit 后强杀回执（2026-11-24）
+
+承接 §431／§456 cleanup journal／receipt 的 PG／Redis 消费证明，本步复核现有 `test_docker_slot_removes_bound_real_container` 尚无最近的实际结果记录，补上当前源码下真实 Docker 生命周期消费者。修改前读取了 `ResourceCleanupWorker`、`ResourceCleanupTaskHandler` 和该测试：四个组合在项目测试中创建自己的 `qa-cleanup-<random>` 容器，以不可变完整 ID 绑定 lease，分别走 expiry／execution-finished retirement，以及 PG cleanup receipt 提交后强杀／正常存活路径；随后由原 cleanup worker 消费。断言原容器已经不存在、pending 与 lease quota 清零、receipt 为 completed；提交后强杀组合还断言重投不再调用 Docker。
+
+测试前只读检查确认没有 `qa-cleanup-*` 容器；`busybox:latest` 已缓存，固定 image digest 为 `sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616`。通过隔离入口仅连接 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 和 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。四个本地 `busybox sleep` 测试容器没有额外端口或数据卷；测试结束 JUnit 核对 4 个具体 parameterized testcase，0 failure／error／skip，随后 Docker 按 `qa-cleanup-*` 过滤确认没有残留，隔离 PG 与 Redis 均仍运行。共享 `bigdata-major`／5432 未连接或修改。
+
+```powershell
+$env:RUN_LIVE_DOCKER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_live_resource_leases.py::test_docker_slot_removes_bound_real_container -q -x -rs --tb=short --basetemp=.codex-logs/a3-docker-cleanup-basetemp --junitxml=.codex-logs/a3-docker-cleanup.xml
+# 4 passed／25.78 秒；JUnit 4 tests／0 failure／0 error／0 skip；无容器残留
+```
+
+本步没有产品代码变更，不伪造红测；属于对已有 cleanup 协议的真实本机外部效果复验。它证明本测试中真实 Docker removal、receipt、PG commit 后强杀恢复以及幂等重投，不证明 browser／Memgraph／RustFS／远端 Runner 等其它资源类型、跨主机执行、生产保留策略、完整 A3 或 E4。P0/H07、A2-2 身份与正式裁决、A2-3、B/C/D/E/F 其它出口仍开放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1、§11（Docker 资源清理真实效果与提交后恢复） | §431／§456 durable cleanup 基线；§752 本步 | `Agent_Server/tests/test_live_resource_leases.py::test_docker_slot_removes_bound_real_container`，现有真实 PG／Redis cleanup stores、Docker callback 和 Worker | expiry／execution-finished × PG commit 后强杀／普通消费 4 passed；0 skip；JUnit 与 Docker 残留查询通过 | 仅此受控容器类型和本机 Docker 服务；其余资源类型／远端 Runner／生产保留及整个 v4 仍待 | 仅实施记录的独立验收提交，commit ID 见交付 |
+
+本步只关闭当前本机真实 Docker cleanup 的四组合验收，不代表 A3 或全系统完成；goal 保持 active，整体剩余有效开发与验收仍估 **4–8 周**，外部环境、可信身份、供应商与发布等待另计。
