@@ -1782,3 +1782,22 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 真实产品链包含 k6、项目性能模式、隔离 PostgreSQL、临时 Redis、RustFS、独立 API、完整前端 build 与 Chromium。9 个正常／错误／排队／取消／inconclusive／重启阶段按原断言通过；两个测试注入的 `controlled teardown failure` 使 k6 exit 107，是预期负例，不是 pytest 失败。实际 ToolJob 与 UI 最新 attempt 一致，下载 metrics 与持久原件相同，API 重启后数据保留，等待取消未增加 engine runs，浏览器无 page errors，重启窗口外无 API error。没有调用 Agent／模型或外部目标。
 
 边界：测试使用本机 RustFS 与随机对象前缀；一次失败的 f744 运行留下的五个 ToolJob URI 已按随机项目／Session 前缀逐个读取确认、精确删除并验证不存在。测试夹具在 `127.0.0.1:3306/QA_Agent` 只创建创建前检查不存在的随机 MySQL 配置表，finally 删除测试所有表；PG 仅连接 55439 专用 PG19，建立并清理随机数据库。共享 PostgreSQL 5432 未连接或操作。此质量门只证明本机产品报告消费链，不是容量基线、真实供应商／AgentCase 或完整 E 阶段验收；逐级加压、AI 流式指标与 H07 等 v4 余项继续开放。
+
+## §744：E 性能项目归属与 k6/API 重启回读
+
+v4 E／§12.2、§13.1–13.3、§15；本地课程 `项目借鉴/llm-testing-course/性能测试-基础篇.html`、`性能测试-通用篇.html` 与 `性能测试-AI专项篇.html` → 当前固定测试计划仅为 1 VU／2 秒，本次只验证项目隔离、既有指标比较和产品/API 重启回读，不根据该低负载合成测试声称容量/SLA通过；没有调用 Agent／付费模型，也没有访问外部目标。
+
+使用固定 Python `E:\MiniConda3\envs\Agent\python.exe`，工作目录 `Agent_Server`。当前源码下执行：
+
+```powershell
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-fresh-project-20261123'
+$env:QA_ISOLATED_REDIS_HOST_PORT='56380'
+$env:QA_ISOLATED_REDIS_DATABASE='11'
+$env:RUN_LIVE_PERF_PROJECT_BASELINE='1'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- tests/test_performance_project_baseline_live.py::test_actual_k6_project_mode_baselines_and_restart -q -rs --tb=short --basetemp=.codex-logs/f746-k6-project-baseline-tmp --junitxml=.codex-logs/f746-k6-project-baseline.xml
+# PG19／pgvector 0.8.6、Redis 8.10.3 at 56380/11；1 passed／67.59 秒；JUnit 1 test、0 failure/error/skip。
+```
+
+测试使用固定 k6 digest `sha256:5221b620a4f874faff6e32ba597aa667c058391fe4898b1c6f6377f062c6cdec`，一次性 Redis digest `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，容器仅绑定 `127.0.0.1:56380`，无 volume，结束后已停止并自动移除。测试创建 A/B 两个 Project 与 Session，顺序执行 A baseline、B 无跨项目 baseline、A regression，共 6 次 k6 engine（smoke＋load），每个 run 40 samples／0 错误；A 的后续 P95 delta 为 -5.78%。API 重启后 3 个结果仍关联原 project_id；39 个工件下载的 SHA256／大小核对通过；7 个 cleanup receipt 均 completed。完整证据在私有 `.codex-logs/f746-k6-project-baseline-*`，不提交。
+
+仅执行此文件中的指定 k6 模式测试，没有运行全 `test_performance_project_baseline_live.py` 模块、ramp/capacity suite、正式业务 SLA、吞吐基线、AI 流式指标或供应商／领域 Runner。测试只连接独立 PG19 `127.0.0.1:55439` 和一次性 Redis `127.0.0.1:56380`；共享 `bigdata-major` PostgreSQL／5432 未连接或操作。没有源码行为变更，因此本步为现有 live 测试验收，不新增或伪造 fail-first 测试。

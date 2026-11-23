@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§743）：以 §52 已提交实现为基线，保留 §53 及其后续事实；§715–§717 在规定审批强杀窗口严格比较原生 `messages`，但 P0 H07 自然短租约首因仍未查明（§741）。A1／A2-1 复用已验证的 ACK-only／唯一 finalizer。A2-2 有未知效果观察 journal、API 与进度投影；用户确认暂无站点级 SSO，个人裁决身份和正式对账仍待。E 阶段已通过固定 pgvector 0.8.6 的隔离 PG19/JMeter smoke、JMeter 报告恢复链及 §743 k6／构建 App／Chromium 产品链。复测发现长寿命 Redis DB11 累积 `resource_pending_reap` 状态；已为 Harness 增加自选、严格 loopback 核验的 Redis 容器／端口，并以一次性无卷 Redis 完成 32 项回归。`bigdata-major` 共享 PostgreSQL 仍不访问、不修改；live PG 只使用 `127.0.0.1:55439` 独立实例。E 的逐级负载／基线／AI 流式指标、RustFS 与 AgentCase 全阶段验收，H07、A2-2 其它窗口、A2-3、A3、B/C/D/F、E3/E4 及全系统验收仍开放，整体 goal active；本快照不覆盖后文历史结果。**
+**当前续接入口（2026-11-23，§744）：以 §52 已提交实现为基线，保留 §53 及其后续事实；§715–§717 在规定审批强杀窗口严格比较原生 `messages`，但 P0 H07 自然短租约首因仍未查明（§741）。A1／A2-1 复用已验证的 ACK-only／唯一 finalizer。A2-2 有未知效果观察 journal、API 与进度投影；用户确认暂无站点级 SSO，个人裁决身份和正式对账仍待。E 阶段已通过固定 pgvector 0.8.6 的隔离 PG19/JMeter smoke、JMeter 报告恢复链、§743 k6／构建 App／Chromium 产品链，以及 §744 实际 k6 项目归属／API 重启回读；§744 的 1 VU 本机 MockTarget 仅验证基线隔离与回读，不代表容量基线。`bigdata-major` 共享 PostgreSQL 仍不访问、不修改；live PG 只使用 `127.0.0.1:55439` 独立实例。E 的批准负载计划／逐级加压与容量基线、AI 流式指标、真实对象存储与 AgentCase 全阶段验收，H07、A2-2 其它窗口、A2-3、A3、B/C/D/F、E3/E4 及全系统验收仍开放，整体 goal active；本快照不覆盖后文历史结果。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -29436,3 +29436,30 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 | E 性能报告产品消费；§12.2、§13.1–13.3、§15 | §737 固定扩展与 JMeter smoke；§740 JMeter 报告链；§742 扩展版本预检；§743 本步 | `Agent_Server/tests/isolated_live_services.py`、`Agent_Server/tests/test_isolated_live_services.py`、`Agent_Server/docs/test-quality-gates.md` | custom Redis 红测；隔离 helper 15 passed；PG19／Redis 容器及端口预检通过；真实 k6／API／RustFS／构建 App／Chromium 与完整 6 模块 32 passed；compileall、pip check、diff check 通过 | E 逐级加压与容量基线、AI 流式 TTFT／Token／阶段耗时、AgentCase／生产目标与完整模式 Harness、H07 和 A2-2/A2-3/A3/B/C/D/F/E3/E4 余项仍待；整体 goal active | 与本步代码、测试同一提交，ID 见交付 |
 
 本步修复的是 live 验收 Harness 对长期 Redis 资源残留的复跑隔离，不修改生产 Runner、SLA、调度、租约或历史数据。k6 产品子步通过不代表 E 性能阶段或全系统完成；整体 v4 继续 active，剩余仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商及发布等待。
+
+## 744. v4 E 性能项目归属与重启回读／§12.2、§13.1–13.3、§15：实际 k6 固定计划复验（2026-11-23）
+
+续接 §743 的报告产品链。本步验收既有 gated `tests/test_performance_project_baseline_live.py::test_actual_k6_project_mode_baselines_and_restart`，没有新增产品行为或改写任何旧基线。参考位置 → 解决的问题 → 本项目采用方式：v4 §12.2／§13.1 要求计划固定、项目运行身份隔离、结果与证据可追溯；本地课程 `项目借鉴/llm-testing-course/性能测试-基础篇.html`、`性能测试-通用篇.html` 说明需结合响应时间、错误率与吞吐理解指标，不能拍脑袋选负载或以低并发绿色宣称容量；`性能测试-AI专项篇.html` 提醒真实模型压测具有 Token 费用 → 本步只运行代码中已固定的 1 VU、2 秒 hold、50 ms think time 的本机合成计划，实际目标由容器内 `MockTargetRunner` 提供，不增加负载等级、不调用 Agent／模型、不访问外部业务目标。该计划用于核对性能结果的项目归属和重启恢复，不作为项目容量/SLA 基线。
+
+### 实际验证与边界
+
+执行前只读确认独立 PG19 `qa_agent_test` 在 `127.0.0.1:55439` 可用，pgvector 可用版本 0.8.6；固定 k6 与 Redis digest 均已缓存，`127.0.0.1:56380` 空闲。为避免复用 DB11–15 的旧 lease/cleanup 状态，使用 Redis digest `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848` 启动无卷一次性容器 `aiqa-v4-redis-test-fresh-project-20261123`，仅映射 `127.0.0.1:56380`；测试结束后容器已停止并由 `--rm` 移除。PG 只连接专用 55439 实例；共享 `bigdata-major`／5432 未连接、修改或重启。
+
+既有 test 首次实际执行结果为 **1 passed／67.59 秒，0 failure/error/skip**，JUnit 同为 1/0/0/0。测试创建两个正式 Project 与性能 Session，并对 A、B、A 顺序运行三份固定计划，共 **6 次实际 k6 engine（每次含 smoke 与 load）**；每条记录为 40 samples、0 错误。首次 A 保存 baseline，B 读取不到 A 的 baseline，A 后续读取本项目 baseline 得到原代码计算的 P95 delta `-5.78%`。每个 ToolJob/API 结果均保留其 project_id；API 重启后结果可读，回放没有增加 engine run，39 个工件下载通过 SHA256／大小核对，7 个资源清理 receipt 均 `completed`。Junit 与原始运行／工件证据保留于私有 `.codex-logs/f746-k6-project-baseline-*`，不提交。
+
+本步验证的是单用户低并发合成目标上的项目隔离、基线读取和产品/API 重启回读。采得的 P50/P95/P99 仅作测试证据，不代表目标系统容量；本次没有确定真实业务负载目标或发布阈值，也没有执行逐级加压、吞吐基线验收、AI 流式 TTFT／Token／阶段耗时测试、真实 AgentCase／供应商链路或生产目标性能测试。该子步没有代码行为变化，故没有伪造缺陷红测；`test_performance_project_baseline_live.py` 已在当前源码下被 live gate 实际执行。
+
+```powershell
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-fresh-project-20261123'
+$env:QA_ISOLATED_REDIS_HOST_PORT='56380'
+$env:QA_ISOLATED_REDIS_DATABASE='11'
+$env:RUN_LIVE_PERF_PROJECT_BASELINE='1'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- tests/test_performance_project_baseline_live.py::test_actual_k6_project_mode_baselines_and_restart -q -rs --tb=short --basetemp=.codex-logs/f746-k6-project-baseline-tmp --junitxml=.codex-logs/f746-k6-project-baseline.xml
+# preflight：PG19／pgvector 0.8.6、Redis 8.10.3 at 56380/11；1 passed／67.59 秒。
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能结果项目归属／§12.2、§13.1–13.3、§15 | §743 报告消费者产品链；§744 本步 | 既有 `Agent_Server/tests/test_performance_project_baseline_live.py::test_actual_k6_project_mode_baselines_and_restart`；`Agent_Server/docs/test-quality-gates.md` §744 | 独立 PG19＋一次性 Redis；3 个项目计划、6 次 k6 engine、API 重启回读、39 个工件 hash／大小核对、7 个清理 receipt；1 passed／67.59 秒，JUnit 无 skip/failure/error | 固定并审批正式 workload 与阈值、逐级加压、吞吐／错误率／P50/P95/P99 容量基线、AI 流式指标、真实 AgentCase／供应商／对象存储与完整 E；H07、A2-2 身份与其它 A/B/C/D/F/E3/E4 仍开放 | 验证记录与质量门同一 docs commit，ID 见交付 |
+
+该 live 子步通过不代表性能容量基线、E 阶段或全系统完成。P0 H07 自然短租约首因保持未解决；全系统 goal active，剩余工作仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商及发布等待。
