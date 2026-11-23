@@ -68,6 +68,46 @@ describe("durable framework approval progress", () => {
     expect(store.pendingApprovals.map((item) => item.id)).toEqual(["A"]);
   });
 
+  it("records the persisted observer reference without resolving the unknown approval", async () => {
+    const store = useSessionStore();
+    const current = detail("recovery_required");
+    current.framework_approval_progress![0].tool_key = "api-test-runner";
+    current.framework_approval_progress![0].effect_observations = [];
+    store.applySession(current);
+    const observation = {
+      observer_tool_job_id: "observer-job", observed_at: "2026-11-23T08:00:00Z", authoritative: false,
+    } as const;
+    const record = vi.spyOn(api, "recordFrameworkApprovalTargetObservation")
+      .mockResolvedValue(observation as Awaited<ReturnType<typeof api.recordFrameworkApprovalTargetObservation>>);
+    const refresh = vi.spyOn(store, "scheduleRefresh").mockImplementation(() => {});
+    let releaseStaleRead!: (value: SessionDetail) => void;
+    vi.spyOn(api, "getSession").mockReturnValueOnce(new Promise((resolve) => { releaseStaleRead = resolve; }));
+    const staleRead = store.refreshSession();
+
+    await expect(store.recordFrameworkApprovalTargetObservation("B", " observer-job ")).resolves.toBe(true);
+    releaseStaleRead(current);
+    await staleRead;
+
+    expect(record).toHaveBeenCalledExactlyOnceWith("session-1", "B", "observer-job");
+    expect(store.session?.framework_approval_progress?.[0].phase).toBe("recovery_required");
+    expect(store.session?.framework_approval_progress?.[0].effect_observations).toEqual([observation]);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(false, 120);
+    expect(store.error).toBe("");
+  });
+
+  it("keeps observation registration failures visible and does not add evidence", async () => {
+    const store = useSessionStore();
+    const current = detail("recovery_required");
+    current.framework_approval_progress![0].effect_observations = [];
+    store.applySession(current);
+    vi.spyOn(api, "recordFrameworkApprovalTargetObservation").mockRejectedValue(new Error("Observer ToolJob is incomplete"));
+
+    await expect(store.recordFrameworkApprovalTargetObservation("B", "observer-job")).resolves.toBe(false);
+
+    expect(store.error).toBe("Observer ToolJob is incomplete");
+    expect(store.session?.framework_approval_progress?.[0].effect_observations).toEqual([]);
+  });
+
   it("invalidates a read between two overlapping decision responses", async () => {
     const store = useSessionStore(); store.applySession(detail());
     type Receipt = Awaited<ReturnType<typeof api.resolveApproval>>;

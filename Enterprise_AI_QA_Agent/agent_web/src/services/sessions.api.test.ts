@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { connectEvents, getArtifactContent, getSession, getToolJobDetail, indexAIStreamHistory, resolveApproval } from "./sessions.api";
+import {
+  connectEvents,
+  getArtifactContent,
+  getSession,
+  getToolJobDetail,
+  indexAIStreamHistory,
+  recordFrameworkApprovalTargetObservation,
+  resolveApproval,
+} from "./sessions.api";
 
 describe("session API path parameters", () => {
   afterEach(() => {
@@ -50,5 +58,22 @@ describe("session API path parameters", () => {
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/v1/reports/sessions/session%3F%23/jobs/job%3F%23/ai-stream-history", {
       method: "POST", headers: { "Content-Type": "application/json" },
     });
+  });
+
+  it("posts only the encoded observer ToolJob reference to the approval observation API", async () => {
+    const result = { observer_tool_job_id: "observer-job", authoritative: false };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => result });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await recordFrameworkApprovalTargetObservation("session?#", "approval?#", "observer-job");
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/sessions/session%3F%23/approvals/approval%3F%23/target-observations",
+      {
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+        body: JSON.stringify({ observer_tool_job_id: "observer-job" }),
+      },
+    );
   });
 });

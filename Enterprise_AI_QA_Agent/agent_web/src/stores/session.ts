@@ -1259,6 +1259,50 @@ export const useSessionStore = defineStore("session", {
         _approvalManager.unmarkResolving(approvalId);
       }
     },
+    async recordFrameworkApprovalTargetObservation(approvalId: string, observerToolJobId: string): Promise<boolean> {
+      if (!this.session) {
+        return false;
+      }
+      const normalizedJobId = observerToolJobId.trim();
+      if (!normalizedJobId) {
+        this.error = "Observer ToolJob ID is required.";
+        return false;
+      }
+
+      const sessionId = this.session.id;
+      const refreshGeneration = this.refreshGeneration;
+      this.error = "";
+      try {
+        const observation = await api.recordFrameworkApprovalTargetObservation(
+          sessionId,
+          approvalId,
+          normalizedJobId,
+        );
+        if (this.session?.id === sessionId) {
+          this.sessionReadRevision += 1;
+          const progress = this.session.framework_approval_progress?.find((item) => item.approval_id === approvalId);
+          if (progress) {
+            const observations = progress.effect_observations || [];
+            if (!observations.some((item) => item.observer_tool_job_id === observation.observer_tool_job_id)) {
+              progress.effect_observations = [...observations, {
+                observer_tool_job_id: observation.observer_tool_job_id,
+                observed_at: observation.observed_at,
+                authoritative: false,
+              }];
+            }
+          }
+          if (refreshGeneration === this.refreshGeneration) {
+            this.scheduleRefresh(false, 120);
+          }
+        }
+        return true;
+      } catch (error) {
+        if (this.session?.id === sessionId) {
+          this.error = error instanceof Error ? error.message : "Failed to record target observation.";
+        }
+        return false;
+      }
+    },
     async interruptCurrentTurn() {
       if (!this.session || this.session.status !== "running") {
         return;

@@ -63,6 +63,24 @@ describe("per-item approval panel", () => {
     wrapper.unmount();
   });
 
+  it("offers a read-only ToolJob reference field for an approved unknown API effect", async () => {
+    const store = useSessionStore();
+    store.session = { id: "session-1", pending_approvals: [], framework_approval_progress: [{
+      approval_id: "A", tool_key: "api-test-runner", tool_name: "Create resource", decision: "approved", phase: "recovery_required",
+      effect_observations: [],
+    }] } as unknown as SessionDetail;
+    const record = vi.spyOn(store, "recordFrameworkApprovalTargetObservation").mockResolvedValue(true);
+    const wrapper = mount(ApprovalPanel);
+    const input = wrapper.find('input[name="observerToolJobId"]');
+    expect(input.exists()).toBe(true);
+    expect(wrapper.text()).toContain("关联已完成只读 GET ToolJob");
+    expect(wrapper.text()).toContain("不会发起目标请求");
+    await input.setValue(" observer-job ");
+    await wrapper.find("form").trigger("submit");
+    expect(record).toHaveBeenCalledWith("A", "observer-job");
+    wrapper.unmount();
+  });
+
   it("keeps the workbench approval panel mounted after the final decision", () => {
     const store = useSessionStore();
     store.session = { pending_approvals: [], framework_approval_progress: [

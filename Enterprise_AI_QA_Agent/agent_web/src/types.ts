@@ -896,6 +896,23 @@ export interface TaskPoolFilters {
   project_id?: string;
 }
 
+export interface FrameworkApprovalEffectObservation {
+  schema_version: 1;
+  observation_kind: "target_readback";
+  authoritative: false;
+  decision_delivery_state: "sending" | "delivered";
+  binding_id: string;
+  approval_id: string;
+  decision_id: string;
+  origin_task_id: string;
+  reconciliation_task_id: string;
+  original_tool_job_id: string;
+  observer_tool_job_id: string;
+  request_sha256: string;
+  output_sha256: string;
+  observed_at: string;
+}
+
 export interface FrameworkApprovalProgress {
   approval_id: string;
   turn_id: string;
@@ -912,11 +929,8 @@ export interface FrameworkApprovalProgress {
   decided_at?: string | null;
   delivered_at?: string | null;
   applied_at?: string | null;
-  effect_observations?: Array<{
-    observer_tool_job_id: string;
-    observed_at: string;
-    authoritative: false;
-  }>;
+  effect_observations?: Array<Pick<FrameworkApprovalEffectObservation,
+    "observer_tool_job_id" | "observed_at" | "authoritative">>;
 }
 
 export interface SessionDetail {

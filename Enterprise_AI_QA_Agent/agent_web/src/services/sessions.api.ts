@@ -18,6 +18,7 @@ import type {
   TaskPoolEntriesPage,
   TaskPoolFilters,
   SessionVerificationResponse,
+  FrameworkApprovalEffectObservation,
 } from "../types";
 import { request, requestText } from "./http";
 
@@ -138,6 +139,17 @@ export function resolveApproval(
       reason: reason || null,
       client_request_id: clientRequestId || null,
     }),
+  });
+}
+
+export function recordFrameworkApprovalTargetObservation(
+  sessionId: string,
+  approvalId: string,
+  observerToolJobId: string,
+): Promise<FrameworkApprovalEffectObservation> {
+  return request(`${sessionPath(sessionId)}/approvals/${encodeURIComponent(approvalId)}/target-observations`, {
+    method: "POST",
+    body: JSON.stringify({ observer_tool_job_id: observerToolJobId }),
   });
 }
 
