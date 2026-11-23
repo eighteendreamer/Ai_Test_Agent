@@ -1528,3 +1528,17 @@ git diff --check
 ```
 
 PostgreSQL helper 最终 `restore_exit=0`，conf/HBA SHA 保持 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost` 且 `pg_isready` 接受连接。证据是进程内 Runtime、四种固定 SDK／loopback 与真实 PG／Redis 账本；不是独立 Worker、真实供应商、RustFS、领域 Runner 或 E4。ruff/mypy 未运行。
+
+§715 续 §714／v4 P0 §8.3、A2-2 §8–§10／§15：在原审批资产空窗的 owned reconciliation 测试中捕获 `framework_approval_result_reader.collect_native_terminal` 的实际返回，对批准、拒绝、legacy terminal 与冻结预算场景逐个断言官方序列化后的 native checkpoint `messages` 等于原执行 oracle 的 `framework_messages`。这个矩阵使用固定官方 Deep Agents 图、项目测试 `Model`、真实 PostgreSQL／Redis 和原有审批恢复／finalizer；不是官方传输 SDK、独立 Worker、真实供应商、RustFS 或领域 Runner 验收。没有生产源码修改。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f725-a22-approval-native-messages-red tests/test_framework_approval_asset_gap_recovery.py::test_owned_reconciliation_seals_original_and_delivers_only_finalization
+# 6 passed／46.33秒，0 failure/error/skip/deselect；JUnit 6 tests。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f726-a22-approval-native-consumers tests/test_framework_approval_asset_gap_recovery.py tests/test_framework_approval_result_reconstruction.py
+# 54 passed／341.36秒，0 failure/error/skip/deselect；JUnit 54 tests。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_approval_asset_gap_recovery.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+第一次在仓库根目录执行 compileall 时误用了 `tests/...` 相对路径，Python 输出 `Can't list`；改成仓库根相对路径 `Agent_Server/tests/...` 后退出 0。`pip check` 输出 `No broken requirements found.`；目标与 54 项消费者均通过。PostgreSQL helper `restore_exit=0`，conf/HBA SHA 不变并恢复 `listen_addresses=localhost`。没有复现原生消息漂移，所以本步只加强测试证据，未改生产比较或恢复权限；ruff/mypy 未运行。

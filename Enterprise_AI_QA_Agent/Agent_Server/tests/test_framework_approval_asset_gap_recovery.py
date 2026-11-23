@@ -75,7 +75,19 @@ async def test_new_result_time_is_the_original_durable_graph_boundary(frozen_app
 @pytest.mark.parametrize("prepared_approval_runtime", ["api-tester", {"tool_key": "api-tester", "legacy_terminal": True}], indirect=True)
 @pytest.mark.parametrize("approval_asset_gap", ["approved", "denied", {"decision": "approved", "capture_budget": True}], indirect=True)
 async def test_owned_reconciliation_seals_original_and_delivers_only_finalization(approval_asset_gap, monkeypatch):
+    from src.application.deep_agents.framework_transcript import serialize_messages
+    from src.runtime import framework_approval_result_reader
+
     h = approval_asset_gap
+    native_reads = []
+    collect_native_terminal = framework_approval_result_reader.collect_native_terminal
+
+    async def capture_native_terminal(*args, **kwargs):
+        native = await collect_native_terminal(*args, **kwargs)
+        native_reads.append(native)
+        return native
+
+    monkeypatch.setattr(framework_approval_result_reader, "collect_native_terminal", capture_native_terminal)
     before = h.stages.get(h.initial_task_id, h.session_id)
     effects, calls = deepcopy(h.effects), len(h.adapter_requests)
     budget = await h.calls.snapshot(h.binding)
@@ -103,6 +115,9 @@ async def test_owned_reconciliation_seals_original_and_delivers_only_finalizatio
     await run_delivery(h, reconciler.id)
     reconciled = await h.tasks.get(reconciler.id)
     assert reconciled.status == "completed"
+    assert native_reads
+    assert all(serialize_messages(native.values["messages"]) == h.oracle.state["framework_messages"]
+        for native in native_reads)
     assert reconciled.result_payload["proof"].get("scope") == "application_finalization"
     current = h.stages.get(h.initial_task_id, h.session_id)
     asset = FrameworkRuntimeResultAsset.model_validate(current.source_manifest["runtime_result_asset"])
