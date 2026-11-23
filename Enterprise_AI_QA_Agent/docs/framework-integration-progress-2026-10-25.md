@@ -29217,3 +29217,23 @@ git diff --check
 | P0／H07 live 环境隔离前置；§13.3、§15 | §733 隔离 H07 复验；§735 本步 | `tests/isolated_live_services.py`、`tests/test_isolated_live_services.py`、根 `.gitignore` 两项白名单 | 服务身份／容器映射只读核对；H07 HTTP interrupt 与 6 个合同测试共 8 passed；compileall、pip check、diff check 通过 | 自然短租约根因、全部审批强杀矩阵、H07关闭条件、A2-2裁决身份与效果证明、A2-3/A3/B/C/D/E/F及E3/E4仍待；共享PG保持用户现行配置 | 工具、测试与本节 `40c993f91`；v3 草稿和私有日志排除 |
 
 本步建立未来 live 回归的安全入口，不关闭 H07／P0，不推进审批裁决，也不代表全系统接入完成。整体 v4 仍 active；参考前序全范围估算，剩余约 **4–8 周有效开发与验收**，隔离服务维护、可信身份方案、真实供应商／Runner 与发布窗口等待另计。
+
+## 736. v4 P0／§13.3 H07：隔离 PG19／Redis 审批 Worker 强杀恢复六组合复验（2026-11-23）
+
+续接 §735 隔离测试入口与 §733 的四项 H07 当前复验。本步在不改生产源码、租约参数、测试断言或共享服务的前提下，使用新入口复跑 `test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling` 的完整矩阵：原审批 Worker 在批准结果 `after_native`／拒绝结果 `after_applied` 停车后强杀，replacement Worker 分别覆盖不停车、reconcile 提交前及提交后三种边界；共六组。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -m tests.isolated_live_services tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling -q -rs --tb=short
+# 入口核验：PostgreSQL 19.0 qa_agent_test at 127.0.0.1:55439；Redis 8.10.3 at 127.0.0.1:56379/15
+# 6 passed／294.80 秒，0 failure／error／skip／deselect
+```
+
+证据范围：真实独立 PG19／Redis 与 spawned Python Worker；实际覆盖原 ToolJob／receipt、明确强杀、强制过期原 owner、reconciliation 与 replacement Worker 的完成／停车。替代 worker 恢复前会由既有 Harness 主动让原 lease 过期，因此本次验证的是失租后的恢复协议，不是自然短租约提前失效。未运行 H07 历史低内存／时钟异常触发条件，未证明自然失租首因或关闭条件；六项绿测不能替代 §599 原失败，也不删除或改写任何历史失败。模型／领域工具为测试受控对象，不是供应商／领域 Runner 验收。
+
+入口 preflight 只读确认 loopback 容器映射、volume、数据库身份及 Redis PING；全程未连接、查询、配置、恢复或重启共享 `bigdata-major`／宿主 5432。无代码改动；命令完整输出保留于当前执行记录，`.codex-logs/` 仍是私有未跟踪证据目录，本步未生成或提交它的日志副本。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／H07、§13.3 | §599 历史失败；§733 四项复验；§735 隔离入口；§736 本矩阵 | `tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling` 原样测试，生产／测试源码未改 | 独立 PG19／Redis／实际 spawned Worker；完整六组合 6 passed／294.80 秒，无 skip/deselect/error | 自然短租约提前失效的现场根因、资源／时钟触发条件、H07完整关闭矩阵仍待；A2-2人工裁决身份／效果语义、A2-3/A3/B/C/D/E/F及E3/E4仍未完成 | 诊断结果由本节提交留痕；§735 隔离入口代码 commit `40c993f91`；v3 草稿与私有日志排除 |
+
+本矩阵是 P0 续接证据，不代表根因已查明、H07已关闭或全系统已接入。整体 v4 目标继续 active；全项目剩余仍估 **4–8 周有效开发与验收**，外部供应商／环境与发布等待另计。
