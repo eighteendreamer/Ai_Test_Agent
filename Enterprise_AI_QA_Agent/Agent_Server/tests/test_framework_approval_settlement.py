@@ -581,6 +581,25 @@ async def test_independent_workers_only_settle_after_projected_approval_kill(pre
         await asyncio.to_thread(process.join, 10)
         assert not process.is_alive() and process.exitcode != 0
 
+    async def recover_killed_settlement_owner(current):
+        terminal = await expire(h, current)
+        await reap_dead_worker_resources(h)
+        await run_delivery(h, current.id)
+        reconciliation = next(item for item in await h.tasks.list_session(h.session_id)
+            if item.operation == "framework_reconcile" and item.reference_id == current.id)
+        assert await h.outbox.relay_once(queue) == 1
+        await worker("none", "settle")
+        reconciled = await h.tasks.get(reconciliation.id)
+        assert reconciled.status == "completed", reconciled.error_code
+        successor = await h.tasks.get(reconciled.result_payload["successor_task_id"])
+        assert successor.input["recovery_proof"]["scope"] == "application_settlement"
+        link = h.stages.get(h.initial_task_id, h.session_id).approval_settlements[-1]
+        assert (link.task_id, link.predecessor_task_id, link.predecessor_attempt_id) == (
+            successor.id, terminal.id, terminal.attempt_id
+        )
+        assert await h.outbox.relay_once(queue) == 1
+        return terminal, successor
+
     try:
         process = await worker("after_projected")
         original = await h.tasks.get(accepted.task.id)
@@ -603,21 +622,26 @@ async def test_independent_workers_only_settle_after_projected_approval_kill(pre
         successor = await h.tasks.get(reconciled.result_payload["successor_task_id"])
         assert successor.input["recovery_proof"]["scope"] == "application_settlement"
         assert await h.outbox.relay_once(queue) == 1
-        interrupted_successor = None
+        interrupted_successors = []
+        interrupted_attempts = {}
         if takeover_point is not None:
             process = await worker(takeover_point, "settle")
             current = await h.tasks.get(successor.id)
             await kill(process)
             if takeover_point == "settlement_before_finish":
-                interrupted_successor = await expire(h, current)
-                await reap_dead_worker_resources(h)
-                await run_delivery(h, current.id)
-                reconciler = next(item for item in await h.tasks.list_session(h.session_id)
-                    if item.operation == "framework_reconcile" and item.reference_id == current.id)
-                assert await h.outbox.relay_once(queue) == 1
-                await worker("none", "settle")
-                successor = await h.tasks.get((await h.tasks.get(reconciler.id)).result_payload["successor_task_id"])
-                assert await h.outbox.relay_once(queue) == 1
+                interrupted, successor = await recover_killed_settlement_owner(current)
+                interrupted_successors.append(interrupted)
+                interrupted_attempts[interrupted.id] = attempts(h, interrupted.id)
+
+                # Lose a second consecutive settlement successor in a separate
+                # Worker process before finish. It must append one more proof
+                # link and preserve both earlier terminal task/attempt records.
+                process = await worker("settlement_before_finish", "settle")
+                current = await h.tasks.get(successor.id)
+                await kill(process)
+                interrupted, successor = await recover_killed_settlement_owner(current)
+                interrupted_successors.append(interrupted)
+                interrupted_attempts[interrupted.id] = attempts(h, interrupted.id)
             elif takeover_point == "settlement_after_claim":
                 assert current.status == "claimed"
                 assert await h.store.renew_turn_execution(h.session_id, current.lease_token, 0)
@@ -630,8 +654,9 @@ async def test_independent_workers_only_settle_after_projected_approval_kill(pre
         await worker("none", "settle-drain")
         assert await queue.pending() == []
         assert await h.tasks.get(original.id) == terminal and attempts(h, original.id) == old_attempts
-        if interrupted_successor is not None:
-            assert await h.tasks.get(interrupted_successor.id) == interrupted_successor
+        for interrupted in interrupted_successors:
+            assert await h.tasks.get(interrupted.id) == interrupted
+            assert attempts(h, interrupted.id) == interrupted_attempts[interrupted.id]
         if takeover_point == "settlement_after_claim":
             history = attempts(h, successor.id)
             assert len(history) == 2 and history[0]["status"] == "interrupted" and history[1]["status"] == "completed"
@@ -641,6 +666,9 @@ async def test_independent_workers_only_settle_after_projected_approval_kill(pre
         assert [receipt(h, key) for key in ("A", "B")] == receipts
         saved = h.stages.get(h.initial_task_id, h.session_id)
         assert saved.phase == "projected" and saved.source_manifest == before.source_manifest
+        assert len(saved.approval_settlements) == (
+            3 if takeover_point == "settlement_before_finish" else 1
+        )
         assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") == "1"
         assert await h.redis.get(f"{h.prefix}:framework-effects") == "1"
         events = await h.store.list_events(h.session_id)

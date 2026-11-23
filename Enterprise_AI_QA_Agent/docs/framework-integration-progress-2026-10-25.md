@@ -29886,3 +29886,51 @@ git diff --check
 | C／§11（独立 Worker 执行中断线、任务继续与 Last-Event-ID 恢复） | §754 当前进程 Runtime 基线；§757 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_separate_worker_task_survives_real_sse_disconnect_and_resumes_from_cursor`；`framework_worker_diagnostics.agent_worker_process` 仅扩展测试信号参数；复用原 durable outbox、Redis Worker、Dispatcher、SessionEventSink 与 SSE 路由 | 新跨进程实例 1 passed；Dispatcher 20 passed；Session event-delivery 32 passed／2 个内存参数 skip；隔离 PG19／Redis；compileall、pip check、diff check 通过 | Runtime 仍为合成替身；真实官方图／模型 Worker、断线／取消／超时矩阵、代理与跨主机仍待；C 其余出口及 P0/H07、A2-2 身份／正式裁决、A2-3、A3、B/D/E/F 和 E4 仍开放 | 本节与两个测试文件同一独立提交，ID 见交付 |
 
 本步只关闭独立 Worker 持久任务与本机 SSE reader 解耦／游标续读这一合同出口，不代表真实模型执行、完整 C 或全系统完成；goal 继续 active，剩余有效开发与验收仍粗估 **4–8 周**，另计身份、供应商、跨主机环境和发布等待。
+
+## 758. v4 A2-3／§10.1、§14.1：审批投影后的连续两代独立 Worker 结算强杀（2026-11-24）
+
+### 依据与差异校正
+
+重读 §756 后检查当前源码和历史提交，发现其“本步不覆盖审批 projected”表述过宽：`test_framework_approval_settlement.py::test_settlement_repeated_expiry_preserves_all_terminal_attempts` 已在 `d4e6015dd` 引入，实际覆盖审批投影后两个连续后继失租并最终结算，但它用当前进程的 `run_delivery`；现有 `test_independent_workers_only_settle_after_projected_approval_kill` 则只在一个 settlement 后继上执行独立 Worker 的 finish 前强杀。故剩余的实际缺口是**连续两代 settlement 后继各由独立 Worker 持有并在 finish 前被强杀**。本节纠正事实，不改写 §756 历史。
+
+依据位置 → 缺口 → 采用方式：审批 `FrameworkApprovalSettlementProof`／`approval_settlements` 读者、`framework_reconcile → approval_recover` 和 `tests/test_framework_task_control.py::framework_worker_process` → 同进程重复失租与一代独立强杀都无法证明两代独立 owner 崩溃后仍保留完整 attempt／predecessor 谱系 → 扩展现有 `settlement_before_finish` 参数：原 projected Worker 被杀并经对账建立首个 settlement successor 后，先后启动两个真实 spawn Worker，分别在两个连续 settlement 后继的 TaskStore finish 前暂停并强杀；每次沿原 PG/Redis 对账与 outbox 发布下一个后继，最终由下一独立 Worker 结算。断言每条 link 精确指向被杀 task/attempt、两个旧 task 和 attempt 均保持终态、最终只产生一个完成事件，预算、snapshot、ToolJob、receipt、效果计数和不可变投影均不变。没有新增调度器、恢复分支或生产行为。
+
+### TDD 与实际验证
+
+这是现有审批多代结算／独立强杀合同的组合覆盖扩展，不改生产源码，因此不伪造产品红测。修改前先在当前源码复跑原一代独立强杀基线并通过；扩展后的目标参数通过。fixture 的 `expire()` 以显式零秒续约使租约失效，是确定性恢复演练，**不证明自然短租约 H07 的计时根因或修复**。
+
+```powershell
+# 修改前现有一代独立 Worker 强杀基线：1 passed／52 deselected／56.95 秒。
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_settlement.py `
+  -k 'independent_workers_only_settle_after_projected_approval_kill and settlement_before_finish' `
+  -q -x -rs --tb=short
+
+# 连续两代独立 Worker 被杀、按原后继谱系继续结算：1 passed／52 deselected／72.72 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_settlement.py `
+  -k 'independent_workers_only_settle_after_projected_approval_kill and settlement_before_finish' `
+  -q -x -rs --tb=short
+
+# 完整审批结算模块及 recovery/outbox 消费模块。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_settlement.py -q -x -rs --tb=short
+# 53 passed／388.19 秒，无 skip。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_recovery.py -q -x -rs --tb=short
+# 31 passed／232.97 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_framework_approval_settlement.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）和 diff check 退出码均为 0。
+```
+
+测试目标仅为隔离 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 和 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；随机表和测试 prefix 由 fixture 清理。独立 Worker 进程真实运行 TaskStore／Dispatcher／reconciliation／outbox／settlement；审批的官方框架运行和模型／工具仍是固定 harness、受控 fake，不是供应商或正式领域 Runner。没有访问共享 `bigdata-major`／5432、真实模型服务、生产路由或写入用户业务数据。独立 lint/type-check 未执行；`E:\MiniConda3\envs\Agent\python.exe -m ruff --version` 返回 `No module named ruff`，没有新增依赖。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（审批 projected 后连续 settlement successor 独立强杀） | §87 审批结算；§690–698 历史格式、对账和强杀；§758 本步 | `Agent_Server/tests/test_framework_approval_settlement.py::test_independent_workers_only_settle_after_projected_approval_kill[settlement_before_finish]`；复用原 worker／recovery／outbox／TaskStore | 修改前一代基线 1 passed；扩展目标 1 passed；审批结算全模块 53 passed、recovery 模块 31 passed；隔离 PG19／Redis，无 skip | 仅证实此审批链的两代 finish 前进程强杀；H07 自然失租首因、A2-3 总验收、其它审批／普通消息窗口、真实领域 Runner／供应商、A2-2、A3、B/C/D/E/F、E3/E4 仍开放 | 与本节同一独立提交，commit ID 见交付 |
+
+本步只补齐审批已投影后两代 settlement successor 的独立 Worker 强杀合同，并纠正 §756 对既有审批多代覆盖的过宽描述；A2-3 与完整 v4 goal 继续 active，剩余有效开发与验收仍粗估 **4–8 周**，另计身份、供应商、跨主机环境和发布等待。
