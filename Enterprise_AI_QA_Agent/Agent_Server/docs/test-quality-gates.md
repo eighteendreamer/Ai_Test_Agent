@@ -1556,3 +1556,21 @@ git diff --check
 ```
 
 目标恢复用例使用项目测试 `Model`；完整消费者组另含固定官方四协议 SDK／本机 loopback 的结构化 wire 覆盖、真实 PostgreSQL／Redis。不是真实供应商、RustFS 或领域 Runner/E4 验收。compileall 和 diff check 退出 0，pip 输出 `No broken requirements found.`；PostgreSQL helper `restore_exit=0`，原配置哈希和 localhost listener 已恢复。新增严格断言首轮通过，没有复现生产缺陷，不修改生产恢复／投影代码；ruff/mypy 未运行。
+
+§717 续 §716／v4 P0 §8.3、A2-2 §8–§10／§15：在真实 spawned approval Worker 的 `after_applied` 窗口，原生图已返回且审批工具结果已应用，但 terminal event／event completion／Runtime result asset 尚未生成。父进程用既有 production `read_completed_framework_approval` 只读恢复原 native checkpoint，严格比较 `serialize_messages(native_read.values["messages"])` 与独立 Worker 在图返回时保存的原 `framework_messages` oracle。这个点把本地 SDK／图结果直接通过跨进程强杀和真实恢复 reader 核对；保留完整消息身份／metadata，不从恢复结果重建 oracle。
+
+TDD 与实际验证（Agent_Server 工作目录）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f729-a22-worker-approval-native-messages tests/test_framework_unsealed_result_reconstruction.py::test_unsealed_original_approval_worker_kill_recovers_without_graph_execution[none-None]
+# 首轮 1 failed：测试自身 UnboundLocalError，既有函数体后方的条件式 import json 使前置 oracle read 遮蔽名称。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f730-a22-worker-approval-native-messages-final tests/test_framework_unsealed_result_reconstruction.py::test_unsealed_original_approval_worker_kill_recovers_without_graph_execution[none-None]
+# 1 passed／41.21秒，0 failure/error/skip。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f731-a22-worker-approval-native-consumers tests/test_framework_unsealed_result_reconstruction.py::test_unsealed_original_approval_worker_kill_recovers_without_graph_execution
+# 5 passed／240.71秒，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_approval_graph_input.py Agent_Server/tests/test_framework_unsealed_result_reconstruction.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+首轮 1 failed 的栈落在测试 `json` 局部绑定，不是产品原生比较；把 import 提到测试函数入口后，同一强杀样本和完整五种 reconciliation／takeover 时序通过。PG bridge 每轮 `restore_exit=0`，conf/HBA SHA 仍为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。compileall、diff check 退出 0，pip 输出 `No broken requirements found.`。证据使用固定官方 Deep Agents 图、项目测试 Model、真实 PostgreSQL／Redis与独立 spawned Worker；不是真实模型供应商、RustFS、领域 Runner 或 E4。ruff/mypy 未运行；没有生产源码修复。

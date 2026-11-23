@@ -1014,6 +1014,7 @@ async def test_independent_worker_consumes_only_the_original_approval_asset(froz
 async def test_original_approval_worker_hard_kill_recovers_only_original_projections(
     prepared_approval_runtime, point, takeover_point, reconcile_point="none",
 ):
+    import json
     import multiprocessing
     from src.infrastructure.redis_task_queue import RedisTaskQueue
     from src.runtime.framework_application_projection import COMMIT_KEY, require_application_commit
@@ -1097,6 +1098,11 @@ async def test_original_approval_worker_hard_kill_recovers_only_original_project
             events_before_read = await h.store.list_events(h.session_id)
             unsealed = await h.runtime.read_completed_framework_approval(h.binding, original.id, tasks=h.tasks)
             assert unsealed.completion is None
+            from src.application.deep_agents.framework_transcript import serialize_messages
+
+            oracle = json.loads(await h.redis.get(f"{h.prefix}:graph-return-oracle"))
+            assert unsealed.native_read is not None
+            assert serialize_messages(unsealed.native_read.values["messages"]) == oracle["framework_messages"]
             assert await h.store.list_events(h.session_id) == events_before_read
         await run_delivery(h, original.id)
         reconciler = next(item for item in await h.tasks.list_session(h.session_id)
@@ -1134,8 +1140,6 @@ async def test_original_approval_worker_hard_kill_recovers_only_original_project
         sealed = FrameworkRuntimeResultAsset.model_validate(
             h.stages.get(h.initial_task_id, h.session_id).source_manifest["runtime_result_asset"])
         if asset is None:
-            import json
-
             if unsealed is None:
                 oracle = json.loads(await h.redis.get(f"{h.prefix}:asset-gap-oracle"))
                 assert sealed.runtime_result.model_dump(mode="json") == oracle["runtime_result"]
