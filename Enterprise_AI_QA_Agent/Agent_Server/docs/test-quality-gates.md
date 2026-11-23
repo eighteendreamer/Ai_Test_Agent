@@ -1720,3 +1720,41 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 ```
 
 `compileall` 和 `pip check` 均通过；ruff/mypy 在固定环境未安装，未运行。目标测试实际经过项目 `ToolRuntimeService`、API Runner loopback fixture、真实隔离 PostgreSQL／Redis、独立 spawn Worker 与 ToolJob 详情 HTTP route；不是供应商、外部目标或领域 Runner 验收。实现与测试已提交 `b07b49a6c`。剩余：journal 暂无正常 operator/API 操作入口，观察尚未投影到审批进度 DTO，不能据观察裁决未知 POST；下一小步继续补该消费链，并维持 `recovery_required`，随后验收人工对账/正式决定规则。整体 A2-2、P0 H07 与完整 A1/A2/A3/B/C/D/E/F 仍开放。
+
+## §730：审批只读观察进入 Session detail 与 ApprovalPanel
+
+v4 A2-2／§7.4、§9.2、§10.1–10.2、§15；承接 §729 的 `ToolArtifact` 观察关系。正常 Session detail 读取链路复用 `FrameworkApprovalReadModel`，在同一 PostgreSQL 语句快照中校验原审批与独立 observer GET 的身份、原 recovery task 谱系及 request/output SHA256。合法观察以 `authoritative=false` 的最小 DTO 摘要显示在审批面板；观察不改变 `recovery_required`，不结算原 receipt、ToolJob 或任务。真实强杀样本的负例只修改测试创建的 ToolArtifact 摘要，验证篡改内容不会进入 DTO，并要求读模型日志保留拒绝原因。
+
+真实集成测试仅通过显式隔离端口运行。PowerShell 工作目录为 `Agent_Server`；数据库口令只由进程环境提供，不写入文档：
+
+```powershell
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='55439'
+$env:DATABASE__POSTGRES_DATABASE='qa_agent_test'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:56379/15'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:56379/15'
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+# DATABASE__POSTGRES_USER / DATABASE__POSTGRES_PASSWORD 取本地隔离测试实例配置，勿写入源码或日志。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill -q -rs --tb=short
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_framework_approval_progress.py -q -rs --tb=short
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_framework_unsealed_result_reconstruction.py -q -rs --tb=short
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/runtime/framework_approval_observations.py src/runtime/framework_approval_read_model.py src/schemas/approval_progress.py tests/test_framework_unsealed_result_reconstruction.py tests/test_framework_approval_progress.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+```
+
+当前源码结果：目标强杀样本 **1 passed／21.77 秒**；进度消费者模块 **9 passed／19.04 秒**；完整 reconstruction 模块 **69 passed／560.75 秒，0 failure/error/skip/deselect**；`compileall` 通过，`pip check` 为 `No broken requirements found.`。首条未启用 `RUN_LIVE_POSTGRES_TESTS` 的命令 **1 skipped／8.05 秒**，不得计入上述结果。测试次序诊断 **1 failed／21.18 秒**，verbose 复现 **1 failed／26.15 秒**，两次均由负例篡改发生在既有 artifact 持久化／幂等断言之前；移动到所有原始断言之后，目标格重跑通过。
+
+前端使用 `agent_web/package.json` 已有脚本：
+
+```powershell
+npm run test -- ApprovalPanel.progress.test.ts
+npm run typecheck
+npm run build
+```
+
+前端面板 **4 passed**，typecheck 通过，build 通过并转换 3314 个模块。`git diff --check` 通过。Python 环境未安装 ruff/mypy，未运行；未安装依赖。
+
+本节诊断期间曾有一次只读默认连接误触共享 `127.0.0.1:5432/QA_Agent` 并收到 `UndefinedTable`；无业务行返回，无写入、DDL、配置变更或服务重启。之后不再访问共享实例，以上测试命令显式使用独立 PostgreSQL 19／Redis。该记录用于追溯实际验证过程，不代表共享库验收。
+
+结论边界：当前只完成审批进度中的非权威观察展示；operator/API 正式对账、未知写效果裁决、A2-2 其它窗口及 P0 H07 和 A1/A2/A3/B/C/D/E/F 全范围仍开放。代码／测试提交 `211830e83`；实施记录与本质量门将在后续文档提交中同步。

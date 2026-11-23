@@ -29054,3 +29054,23 @@ compileall、pip check 和本步文件 diff check 通过；ruff 未运行（固�
 | A2-2 未知外部效果的非权威观察关联；§7.4、§9.2、§10.1–10.2、§15 | §727 只读 GET 基线；§729 本步 | `framework_approval.py`、新增 `framework_approval_observations.py`、`test_framework_unsealed_result_reconstruction.py`、质量门 §729；ToolJob detail route 返回 ToolArtifact | 真实失败样本 TDD 两轮红；最新目标 1 passed／25.96 秒；完整受影响模块 69 passed／594.14 秒、0 failure/error/skip/deselect；compileall、pip check 通过 | journal 暂无正常 operator/API 入口，未投影审批进度 DTO；观察不可裁决未知 POST，A2-2/H07/P0/整体仍未完成 | 代码与测试 `b07b49a6c`；进度与质量门 commit 待提交 |
 
 本步只交付持久、可幂等、非权威的观察关系。下一步沿审批状态 DTO／operator API 现有入口补观察读取消费并验证授权、身份和状态边界，继续保持原未知动作 `recovery_required`；其后再做人工对账／正式裁决契约，不自动把 GET 结果等同于写入应用成功。项目整体仍 active，剩余时间估为 **4–8 周有效开发与验收**，另计环境与发布等待。
+
+## 730. v4 A2-2／§7.4、§9.2、§10.1–10.2、§15：审批未知效果只读观察进入进度投影（2026-11-23）
+
+承接 §729 已持久化的非权威观察关联。本步把它接入现有 `FrameworkApprovalReadModel` → `FrameworkApprovalProgress` → Session detail → `ApprovalPanel` 链路，让操作界面可见已经执行的独立 GET 观察及其 ToolJob ID。依据位置 → 问题 → 本项目采用方式：v4 §7.4／§10.1–10.2 要求未知效果保留可核验事实，并将观察权限限制在非权威读回；现有 `FrameworkApprovalReadModel` 以单条 PostgreSQL 语句快照校验审批、receipt、ToolJob 与 owner → 在同一读模型查询现有 `ToolArtifact`，逐项验证 approval／decision／原写 ToolJob／观察 GET／recovery task 的身份及 observer 请求、输出摘要，再把最小 `authoritative=false` 摘要加入 DTO。执行仍需恢复时保留 `recovery_required`；已核实观察只用于进度展示，不改变 receipt、原 ToolJob 或任务状态，不开放裁决／重派。API 请求解析由 `FrameworkApprovalObservationJournal` 与读模型共用，未新增调度器或重复恢复链路。
+
+本步覆盖：`Agent_Server/src/runtime/framework_approval_observations.py`、`framework_approval_read_model.py`、`src/schemas/approval_progress.py`、真实强杀回归；`agent_web/src/types.ts`、`ApprovalPanel.vue`、面板测试与中英文 locale。界面在对账未完成时明确显示“只读观察，尚未完成对账”和观察 ToolJob ID，并保留现有恢复状态，不提供决策按钮。
+
+### TDD 与实际验证
+
+新增负向回归复用 §725–§729 的真实未知 POST 强杀、目标已写入后独立 GET 样本：先证明合格观察显示且仍为 `recovery_required`，再仅篡改该测试自建 ToolArtifact 的输出摘要，验证读模型拒绝该观察、保持待恢复状态并留下结构化原因。第一条真实测试命令因未设置 live 集成门禁而 **1 skipped／8.05 秒**，没有计作通过；按 `tests/live_postgres_config.py` 的约定加入 `RUN_LIVE_POSTGRES_TESTS=1`／`RUN_LIVE_REDIS_TESTS=1` 后，首次执行 **1 failed／21.18 秒**。诊断确认失败是本测试把专用 artifact 摘要篡改放在既有 `list_for_approval == [observation]` 持久化／幂等断言之前；详细失败输出显示数据库值是测试写入的全零摘要，而原观察摘要保持原值。随后一次 verbose 根因复现 **1 failed／26.15 秒**，证实是同一顺序问题；将负例移动到所有既有持久化与幂等断言之后，再运行目标格 **1 passed／21.77 秒**。这是测试步骤次序错误，不是生产读模型缺陷；未为获取绿色结果削弱原断言。
+
+本轮诊断中另有一次误用默认 `get_settings()` 的只读查询：它触及共享默认地址 `127.0.0.1:5432/QA_Agent` 并收到 `UndefinedTable: agent_tool_artifacts`。只执行了 SELECT 请求，表不存在，未读到业务行；没有写入／DDL／配置更改，也没有重启服务。发现默认指向后即停止共享访问，随后进度模块、完整 reconstruction、静态检查及此前的连接预检均在每条命令显式覆盖到独立 `127.0.0.1:55439/qa_agent_test` PostgreSQL 19 和 `127.0.0.1:56379/15` Redis 8.10.3 后运行。没有调用 `.codex-logs` 中会操作 `bigdata-major` 的 helper。
+
+最终当前源码验证：目标真实强杀样本 **1 passed／21.77 秒**；`tests/test_framework_approval_progress.py` **9 passed／19.04 秒**；完整 `tests/test_framework_unsealed_result_reconstruction.py` **69 passed／560.75 秒，0 failure/error/skip/deselect**。`compileall`、`pip check`（`No broken requirements found.`）与 `git diff --check` 通过。前端 `ApprovalPanel.progress.test.ts` **4 passed**；`npm run typecheck` 通过；`npm run build` 通过并转换 3314 个模块。Python 环境无 `ruff`／`mypy` 模块，未安装也未运行。首条缺 live 门禁命令的 skip 和测试次序导致的失败均保留为本节诊断事实，不用历史结果代替当前结果。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 未知外部效果只读观察的 UI／业务进度投影；§7.4、§9.2、§10.1–10.2、§15 | §729 持久化观察；§730 本步 | 读模型、审批进度 DTO、`ApprovalPanel`、中英文 locale；真实未知写入回归与哈希篡改负例 | 真实隔离 PG19／Redis 与独立 Worker：目标 1 passed；进度模块 9 passed；完整 reconstruction 69 passed；前端面板 4 passed；typecheck、build、compileall、pip check、diff check 通过 | 观察不能裁决未知 POST；正常 operator/API 对账及正式决定入口、A2-2 其它窗口、P0 H07、A2-3/A3/B/C/D/E/F、真实供应商／RustFS／领域 Runner／E4 与兼容制品验收仍待 | 代码／测试 `211830e83`；本节与质量门为后续文档提交 |
+
+本步只完成观察摘要的持久读取、验证与展示，未知审批仍保持 `recovery_required`。§729 的历史结果不覆盖；本节记录其后的新消费链及上述一次只读共享地址误连。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
