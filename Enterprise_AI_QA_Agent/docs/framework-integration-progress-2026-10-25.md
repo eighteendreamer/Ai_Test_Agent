@@ -30025,3 +30025,52 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 | C／§11、§13.2（官方图 Worker 执行期 stream delta 持久化、断线继续及 Last-Event-ID 续读） | §754 loopback SSE 基线；§757 合成 Runtime 独立 Worker；§760 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor`；新增本地 `dispatch_admission` fixture，复用既有 Deep Agents Worker helper | 目标 E1／E2 组合 1 passed；Dispatcher／SSE／assistant stream 67 passed、2 个内存参数 skip；compileall、pip check、diff check 通过 | 只关闭本地主机、本地合成模型下的官方图 Worker SSE 子出口；生产 provider／代理与跨主机、真实领域 Runner、断线取消／总体和模型超时矩阵及 C 总验收仍待；H07、A2-2 身份／裁决、A2-3、A3、B/D/E/F 与 E3/E4 仍开放 | 本节与测试同一提交，commit ID 见交付 |
 
 本步只补齐官方图 Worker 流式 SSE 的本机跨进程续读证据，不代表 C 阶段或全系统完成；整体 goal 继续 active，剩余有效开发与验收仍粗估 **4–8 周**，另计身份、真实供应商、跨主机环境和发布等待。
+
+## 761. v4 C／§11：官方图 Worker 流式期间接受用户中断并保留未决模型调用（2026-11-24）
+
+### 依据、真实红测与根因
+
+承接 §760 同一正式绑定 Deep Agents Worker 与本机合成 OpenAI-compatible SSE 模型，把真实 `/sessions/{session_id}/interrupt` API 纳入已有测试参数。v4 §11 要求用户取消记录停止意图、阻止新派发、尽力停止外部操作并保留残留状态；v4 §6.2 明确 `invoking/unknown` 不可重发。测试仍使用独立 Worker、PG19／Redis 与 LangGraph SDK，不替换为 Runtime 假实现。
+
+修改前复跑真实中断参数：`1 failed, 21 deselected`。原断言要求 SSE 游标后的首事件必须是 `runtime.interrupt_requested`，失败样本实际首项为 `agent_task.interrupted`。沿 `FrameworkTaskControl.interrupt_in_transaction` → `_update_task_status` → 追加控制事件查证：同一事务先终结 Task 并追加 `agent_task.interrupted`，再追加 `runtime.interrupt_requested`；事件顺序符合实现，测试断言错误，不是事件缺失或乱序。失败同时真实出现 owner fencing 拒绝旧 Worker 的 `mark_unknown`、`framework_model_unknown_settlement_failed` 和 `session_lease_left_for_recovery`，不能用解除 fencing 修绿。真实账本随后验证为单条 `invoking`、reserved_calls=1、unknown_calls=0；远端响应未完整返回，原预留保留且不会重发，满足保守账本约束，但取消路径仍没有原 owner 结算权限，不能宣称上游供应商请求物理停止或账本已结清。
+
+本地 provider 线程在取消后继续持有被门控的 HTTP body；放行时 Windows 实际抛出 `ConnectionAbortedError`。这是 fixture 未捕获的客户端已关闭连接类型，已在本地 loopback handler 的清理边界捕获，并用完成事件确认服务线程退出；没有吞产品异常。
+
+### 实现与验证
+
+只修改 `tests/test_agent_task_dispatch.py`：保留原断线续读路径并加 `disconnect`／`interrupt` 两种参数；分别断言取消事务的事件顺序、owner 已撤销且不自动恢复、Task／Session 进入 interrupted、Worker 子进程退出、无 `turn.completed`／完整 assistant 回复、被中断流的调用预算仍预留在 `invoking`。不改生产调度、运行时、账本或 API。
+
+```powershell
+# 修改前真实红测：1 failed, 21 deselected；失败在“首事件”断言，实际首项为 agent_task.interrupted。
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py `
+  -k 'official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt' `
+  -q -x -rs --tb=short
+
+# 修复后只选 interrupt 参数：1 passed, 21 deselected。
+# 参数选择串含 disconnect 时匹配到两种参数：2 passed, 20 deselected。
+# 完整 Dispatcher 模块：22 passed／69.70 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py -q -x -rs --tb=short
+
+# assistant stream、task control、model calls 与 SSE event delivery：89 passed, 2 skipped／67.14 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_assistant_stream.py tests/test_framework_task_control.py `
+  tests/test_framework_model_calls.py tests/test_session_event_delivery.py `
+  -q -x -rs --tb=short
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# compileall、pip check（No broken requirements found）及 git diff --check 均 exit 0。
+# 2 个 skip 是内存 fixture 明确要求 PostgreSQL 的事务顺序／跨进程事件测试；没有按 live DB 通过计数。
+# Ruff 未安装，本步未安装依赖或擅自增加该质量门。
+```
+
+所有 live 回归由隔离入口预检至 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；官方 Deep Agents／LangGraph SDK、TaskStore／Dispatcher、PostgreSQL 账本／事件和独立 spawn Worker 实际参与；模型只是本机 loopback fixture，不是供应商验收。未接触共享 `bigdata-major`／5432、生产路由或业务数据。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11、§6.2（官方图执行中的用户中断：停止事件顺序、Worker 退出、模型账本不重发） | §760 断线续读基线；§761 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；同一用例的 `[disconnect]` 基线 | 修改前真实样本 1 failed（首事件契约错）；修改后 interrupt 1 passed、参数化两场景 2 passed；Dispatcher 22 passed；四模块 89 passed、2 内存 fixture skip；compileall／pip check／diff check 通过 | 已关闭本机合成模型下用户中断至 Worker 退出的子出口；`invoking` 仍需 owner 允许的后续对账，不能证明供应商停止；停止回执持久化、provider／跨主机取消、timeout 与取消恢复矩阵及 C 总验收待；A2-2 身份／裁决、A2-3、A3、B/D/E/F 与 H07 仍开放 | 本节与测试同一提交，commit ID 见交付 |
+
+本步只证明官方图本地流式中断和保守保留未决调用，不代表取消／供应商或 C 阶段整体完成；整体 goal 继续 active，当前有效开发与验收粗估 **4–8 周**，另计身份、供应商、跨主机环境和发布等待。

@@ -1028,8 +1028,9 @@ async def test_separate_worker_task_survives_real_sse_disconnect_and_resumes_fro
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("control_action", ["disconnect", "interrupt"])
 async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor(
-    dispatch_admission, caplog
+    dispatch_admission, caplog, control_action
 ):
     from copy import deepcopy
     from threading import Event
@@ -1044,7 +1045,7 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
     h.settings.orchestration.session_sse_poll_seconds = 0.05
     h.settings.orchestration.resource_default_lease_seconds = 30
     context = multiprocessing.get_context("spawn")
-    first_chunk_sent, release_provider = Event(), Event()
+    first_chunk_sent, release_provider, provider_body_finished = Event(), Event(), Event()
     process = None
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -1070,12 +1071,18 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
         handler.wfile.write(first + b"\n\n")
         handler.wfile.flush()
         first_chunk_sent.set()
-        if not release_provider.wait(30):
-            raise TimeoutError("The official graph SSE probe did not release its local model response.")
-        for chunk in remaining:
-            if chunk:
-                handler.wfile.write(chunk + b"\n\n")
-                handler.wfile.flush()
+        try:
+            if not release_provider.wait(30):
+                raise TimeoutError("The official graph SSE probe did not release its local model response.")
+            for chunk in remaining:
+                if chunk:
+                    handler.wfile.write(chunk + b"\n\n")
+                    handler.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A user interrupt may close the SDK's in-flight HTTP response.
+            pass
+        finally:
+            provider_body_finished.set()
 
     async def receive_until(client, expected_type, *, headers=None):
         received = []
@@ -1168,31 +1175,72 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                 assert running.status == "running"
                 assert process.is_alive(), "The official graph Worker must continue after its SSE reader disconnects"
                 assert not release_provider.is_set()
-                release_provider.set()
-                await asyncio.to_thread(process.join, 60)
-                assert process.exitcode == 0, f"Official graph Worker exit={process.exitcode}"
-                completed = await h.tasks.get(original.id)
-                assert completed.status == "completed"
-                assert completed.worker_id == "projection-killed"
-                assert len(requests) == 1 and requests[0]["body"]["stream"] is True
-                assert h.runtime.calls == [], "The official graph must execute only in the child Worker"
+                if control_action == "disconnect":
+                    release_provider.set()
+                    await asyncio.to_thread(process.join, 60)
+                    assert process.exitcode == 0, f"Official graph Worker exit={process.exitcode}"
+                    completed = await h.tasks.get(original.id)
+                    assert completed.status == "completed"
+                    assert completed.worker_id == "projection-killed"
+                    assert len(requests) == 1 and requests[0]["body"]["stream"] is True
+                    assert h.runtime.calls == [], "The official graph must execute only in the child Worker"
 
-                resumed_events = await asyncio.wait_for(
-                    receive_until(client, "turn.completed", headers={"Last-Event-ID": marker["id"]}),
-                    10,
-                )
+                    resumed_events = await asyncio.wait_for(
+                        receive_until(client, "turn.completed", headers={"Last-Event-ID": marker["id"]}),
+                        10,
+                    )
+                else:
+                    interrupted_response = await client.post(
+                        f"http://127.0.0.1:{port}/sessions/{h.session_id}/interrupt",
+                        json={"source": "test", "reason": "stop official graph stream"},
+                    )
+                    assert interrupted_response.status_code == 200, interrupted_response.text
+                    assert interrupted_response.json()["control_state"] == "interrupted"
+                    interrupt_events = await asyncio.wait_for(
+                        receive_until(client, "runtime.interrupt_requested",
+                            headers={"Last-Event-ID": marker["id"]}),
+                        10,
+                    )
+                    interrupt_types = [item["type"] for item in interrupt_events]
+                    assert interrupt_types == ["agent_task.interrupted", "runtime.interrupt_requested"]
+                    assert interrupt_events[-1]["payload"]["owner_revoked"] is True
+                    assert interrupt_events[-1]["payload"]["automatic_resume"] is False
+                    await asyncio.to_thread(process.join, 30)
+                    assert process.exitcode == 0, f"Interrupted official graph Worker exit={process.exitcode}"
+                    assert not release_provider.is_set(), \
+                        "Worker cancellation must stop the blocked SDK stream without releasing the fake provider"
+                    interrupted = await h.tasks.get(original.id)
+                    assert interrupted.status == "interrupted"
+                    assert await h.tasks.interrupt_requested(original.id)
+                    assert len(requests) == 1 and requests[0]["body"]["stream"] is True
+                    assert h.runtime.calls == [], "The official graph must execute only in the child Worker"
+                    model_ledger = await h.calls.snapshot(h.binding)
+                    assert len(model_ledger.calls) == 1
+                    assert model_ledger.calls[0].phase == "invoking"
+                    assert model_ledger.reserved_calls == 1
+                    assert model_ledger.unknown_calls == 0
 
-        resumed_types = [item["type"] for item in resumed_events]
-        assert "assistant.stream.delta" in resumed_types
-        assert resumed_types[-1] == "turn.completed"
-        assert all(item["id"] != marker["id"] for item in resumed_events)
+        if control_action == "disconnect":
+            resumed_types = [item["type"] for item in resumed_events]
+            assert "assistant.stream.delta" in resumed_types
+            assert resumed_types[-1] == "turn.completed"
+            assert all(item["id"] != marker["id"] for item in resumed_events)
         persisted = await h.store.list_events(h.session_id)
         deltas = [item.payload["delta"] for item in persisted if item.type == "assistant.stream.delta"]
-        assert deltas == ["fixture ", "answer"]
         assert sum(item.id == marker["id"] for item in persisted) == 1
-        assert any(item.type == "turn.completed" for item in persisted)
         session = await h.store.get_session(h.session_id)
-        assert session.messages[-1].content == "fixture answer"
+        if control_action == "disconnect":
+            assert deltas == ["fixture ", "answer"]
+            assert any(item.type == "turn.completed" for item in persisted)
+            assert session.messages[-1].content == "fixture answer"
+        else:
+            assert deltas == ["fixture "]
+            assert not any(item.type == "turn.completed" for item in persisted)
+            assert session.status.value == session.metadata["control"]["control_state"] == "interrupted"
+            assert not any(message.role.value == "assistant" and message.content == "fixture answer"
+                for message in session.messages)
+            release_provider.set()
+            assert await asyncio.to_thread(provider_body_finished.wait, 5)
     finally:
         release_provider.set()
         if reader_task is not None:
