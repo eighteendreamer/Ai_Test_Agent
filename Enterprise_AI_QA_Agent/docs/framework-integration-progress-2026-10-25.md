@@ -28987,16 +28987,18 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_ma
 # 1 passed／21.07秒；test_exit=0、restore_exit=0。
 E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f763-a22-unknown-write-readback-consumers tests/test_framework_unsealed_result_reconstruction.py tests/test_framework_approval_graph_input.py tests/test_framework_task_control.py tests/test_api_unknown_write_recovery.py
 # 152 passed／1068.49秒；0 failure/error/skip；JUnit 152/0/0/0，test_exit=0、restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f764-a22-future-turn-block-before-reconciliation tests/test_framework_approval_recovery.py::test_future_turn_cannot_replace_the_failed_turn_before_reconciliation
+# 1 passed／9.31秒，test_exit=0；helper restore_exit=4，监听复验告警按下文恢复，不计环境完整通过。
 E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_approval_graph_input.py tests/test_framework_unsealed_result_reconstruction.py
 E:\MiniConda3\envs\Agent\python.exe -m pip check
 # No broken requirements found.
 git diff --check
 ```
 
-测试使用固定 Python、项目真实 `ToolRuntimeService`／ApiTaskExecutor、真实 PostgreSQL／Redis、独立 spawned approval Worker 与仅监听 `127.0.0.1` 的 loopback fixture；不是真实供应商、外部业务目标、RustFS 或领域 Runner。每次 helper 最终 `restore_exit=0`；PostgreSQL `postgresql.conf`／`pg_hba.conf` SHA256 恢复为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`，`pg_isready` accepting connections。ruff/mypy 未运行。
+测试使用固定 Python、项目真实 `ToolRuntimeService`／ApiTaskExecutor、真实 PostgreSQL／Redis、独立 spawned approval Worker 与仅监听 `127.0.0.1` 的 loopback fixture；不是真实供应商、外部业务目标、RustFS 或领域 Runner。f761–f763 helper `restore_exit=0`；f764 测试本身通过但 `restore_exit=4`，因为 `postgresql.auto.conf` 的 `listen_addresses='*'` 覆盖恢复后的主配置，且 HBA 出现 `0.0.0.0/0` 与 `::/0` 两条 SCRAM 规则。用 SHA 已验证的 `/tmp/f700-*restore` 原件恢复主配置/HBA、恢复 `postgres:postgres`／640，执行 `ALTER SYSTEM RESET listen_addresses` 后重启；确认 `postgresql.conf`／`pg_hba.conf` SHA256 为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`SHOW listen_addresses=localhost`，`pg_isready` accepting connections、宿主 `127.0.0.1:5432` 连通，3 秒后仍稳定。只删除 auto.conf 的监听覆盖、保留其它设置；没有 auto.conf 完整基线哈希可对照。ruff/mypy 未运行。
 
 | v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| A2-2 未知外部效果的只读查询路径；§7.4、§8.1、§9.2、§10.1–10.2、§15 | §725 未知 POST、§726 已结算 POST、§727 本步 | `Agent_Server/tests/test_framework_approval_graph_input.py` loopback 目标状态；`Agent_Server/tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill`；质量门 `Agent_Server/docs/test-quality-gates.md` §727 | f761 红／f762 目标 1 passed；四模块 152 passed，JUnit 零 failure/error/skip；compileall、pip check、diff check 通过；PG helper 恢复配置并复验 | GET 只证明目标可读状态，尚未将观察事实绑定到原未知 ToolJob／审批决议，也未自动解开 `recovery_required`；该对账/裁决契约、其它 A2-2 材料与故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商/RustFS/Runner/E4 继续开放 | 测试／质量门提交 `510801763`；本节另有 docs commit |
+| A2-2 未知外部效果的只读查询路径；§7.4、§8.1、§9.2、§10.1–10.2、§15 | §725 未知 POST、§726 已结算 POST、§727 本步 | `Agent_Server/tests/test_framework_approval_graph_input.py` loopback 目标状态；`Agent_Server/tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill`；质量门 `Agent_Server/docs/test-quality-gates.md` §727 | f761 红／f762 目标 1 passed；四模块 152 passed；f764 future-turn guard 1 passed；JUnit 152/0/0/0；compileall、pip check、diff check 通过。f764 helper restore initially warned; known originals and localhost listener then restored/verified | GET 只证明目标可读状态，尚未将观察事实绑定到原未知 ToolJob／审批决议，也未自动解开 `recovery_required`；future-turn claim 在对账前仍被拒绝。该对账/裁决契约、其它 A2-2 材料与故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商/RustFS/Runner/E4 继续开放 | 测试／质量门提交 `510801763`；本节另有 docs commit |
 
 本步只验证后续只读查询可独立观察未知 POST 的实际效果，并保持原失败事实不变；不表示未知写已完成裁决，也不代表 A2-2、P0 或整体 v4 完成。整体剩余仍粗估 **4–8 周有效开发与验收**，另计环境、供应商和发布等待。
