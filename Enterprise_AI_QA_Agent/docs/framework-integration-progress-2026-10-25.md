@@ -29318,3 +29318,40 @@ docker exec aiqa-v4-redis-test redis-cli -n 11 DBSIZE
 | E 性能 Runner 隔离 Harness；§12.2、§13.3、§15 | §738 诊断；§739 DB 选择 | `tests/isolated_live_services.py`、`tests/test_isolated_live_services.py` | DB11 红测复现；helper 12 passed；compileall 通过；独立 Redis DB11 只读 DBSIZE=0 | DB11 此次运行期间由本测试独占，但不能据此声明其它逻辑库可清理；f741 的 3-VU 负载少样本根因仍未定；完整 JMeter report live 契约待运行；H07及全范围保持开放 | 本节与 selector 扩展单独提交，见本次交付 |
 
 本步只为后续真实验收选择干净的独立 Redis 逻辑库，不改变生产 Runner、JMeter 工作负载、门槛或任何业务数据。它不是性能测试完成，也不关闭 H07／E 阶段；整体 v4 继续 active，剩余仍粗估 **4–8 周有效开发与验收**，另计环境和发布等待。
+
+## 740. v4 E JMeter 报告链路／§12.2、§13.1–13.3、§15：独立 PostgreSQL／Redis 下三变体与报告重启验收（2026-11-23）
+
+续接 §737 的 JMeter smoke、§738 的隔离 Redis selector、§739 的空 DB11。对应 v4 性能 Harness 的实际 Runner、分析、报告持久化和恢复消费；本步通过真实 `ToolRuntimeService` → 生产性能模式 guard／JMeter smoke+load／result parser／报告 builder／PG metrics persistence／ToolJob+RustFS artifacts／独立 API 重启及 artifact 下载，验证三个 loopback 变体。使用刚才已只读核验为空的隔离 Redis DB11 和专用 PG19 独立数据库；用户共享 PostgreSQL 5432 未连接或操作。项目规则要求性能指标须逐级记录，本次 3 VU／4 秒只是固定小负载的报告合同，不属于逐级加压或容量基线。课程依据：[性能测试-基础篇.html](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/项目借鉴/llm-testing-course/性能测试-基础篇.html) 的逐级并发记录、吞吐／错误率／P95 指标段（约内容块264–268）→ 本步验证了 JMeter 原始 summary/JTL 被准确保留并由正式报告路径消费，但不从小样本推导上线容量或阶段指标。
+
+### 失败复现、根因和变更范围
+
+此前真实失败按时间保留：f738 因 DB15 `cleanup_pending` 资源状态等不到运行器；f739 三目标 `/login`、`/profile` 测试到负载收尾时有 3 个登录请求无后继 profile，报告按契约判 `request_validation=missing`；f740 拒写变体沿用同项目、同 URL 的 5ms 基线，实测 p95 为 6ms（+20%，超 10% regression threshold），故 verdict 正确为 fail；f741 normal 负载通过，但 SLA 变体仅 2 样本、最大并发2、JTL时间跨度0ms，原样本／并发合同失败。没有放宽生产判断或样本断言。
+
+对应测试草稿的最小改动：报告合同测试对三个报告变体分别启动独立 loopback 端口，以免同 URL 比较历史基线，并明确断言 `baseline_comparison is None`；其目标仅为提取一个 `/login` 响应中的 ticket，原有 `test_performance_jmeter_live.py` 继续覆盖 `/login`→`/profile` 真实 JMeter 请求链和凭据传递，因此没有删除多步链覆盖。保留针对所有变体累计的凭据泄露检查。
+
+### f741／f742 计时诊断
+
+官方 Apache JMeter 5.5 `rel/v5.5` 源码的 `ThreadGroup.java` 使用 `System.currentTimeMillis()` 计算 ramp 和定时线程启动，`JMeterThread.java` 也用该墙钟检测 scheduler endTime；因此墙钟跳变在机制上可缩短测试，但不能仅凭源码把 f741 归因于 H07。f741 固定输入的独立重放 f742 未改 JMeter 生成器、3 VU／4 秒计划或并发／样本断言，仅把独立 Redis 目标从有旧测试状态的 DB12 换成已核验空 DB11。normal 为 84 load 样本，SLA 变体为 72，PG 拒写变体为 84；三者最大观测并发都为3。f742 未同时采集 Docker/JMeter guest 的 wall／monotonic 配对钟，故这次成功说明失败可变、当前未复现，但没有识别 f741 的首因。f741 原始失败目录仍保留，不能用 f742 绿测删掉历史红测，也不据此关闭 H07。
+
+### 实际验证与证据等级
+
+```powershell
+$env:QA_ISOLATED_REDIS_DATABASE='11'
+$env:RUN_LIVE_JMETER_REPORT='1'
+$env:QA_JMETER_REPORT_DIR='.../Agent_Server/.codex-logs/f742-jmeter-report-redis11'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- tests/test_performance_jmeter_report_live.py -q -rs --tb=short --basetemp=.codex-logs/f742-jmeter-report-redis11-tmp --junitxml=.codex-logs/f742-jmeter-report-redis11.xml
+# 入口确认 PG19 19.0 qa_agent_test（127.0.0.1:55439）、Redis 8.10.3 DB11（127.0.0.1:56379）
+# 1 passed／213.73 秒；无 skip／deselect/error
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_runner.py tests/test_performance_report_builder.py tests/test_performance_report_persistence.py tests/test_performance_report_product.py tests/test_performance_runtime_artifacts.py tests/test_performance_jmeter_adapter.py -q -rs --tb=short
+# 31 passed、1 skipped／11.75 秒；唯一 skip 是实际 k6＋独立 API＋构建 App 的 gated product 测试，将作为下一步单独验收
+```
+
+f742 三个固定变体结果：`normal` 为 completed/pass、84 load samples、最大3线程；`sla-failed` 为 completed/fail、72 samples、最大3线程，失败来自故意设置的极低 p99 SLA；`pg-rejected` 为 partial/pass、84 samples、最大3线程，metrics 写入被 PG 约束拒绝后，只恢复持久化、不重跑 JMeter，原 ToolJob 仍 partial。六次实际 JMeter 命令（每变体 smoke+load）全部 exit0、非 timeout。测试核验 3 条最终 metrics、6 个 completed cleanup receipts、已判 ToolJob 报告持久化与重读相等、API 独立重启后报告回读、下载文件哈希／大小一致且所有测试凭据均未出现在 artifacts，容器无残留；target 请求只打本机 loopback。实际 PG/Redis 与 JMeter 容器和 API 进程均参与，证据为 E2 的本机负载 Runner 集成，不是真实供应商、正式 Agent、容量基准或生产目标。
+
+f742 运行后专用 Redis DB11 留有5个由 harness/runtime 产生的 key；只读 `XINFO GROUPS` 显示 cleanup consumer group `pending=0`，cleanup stream 长度6，`docker ps --all --filter name=qa-perf` 未发现残留容器。没有删 key 或恢复 Redis；此 DB 不再作为“空库”复用条件。f742 全部原始输出和报告保存在私有 `.codex-logs/f742-jmeter-report-redis11/`，不纳入 Git。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E JMeter 报告与恢复消费合同；§12.2、§13.1–13.3、§15 | §737 smoke 环境；§738–739 隔离入口；§740 本步 | `tests/test_performance_jmeter_report_live.py` 以真实变体/JTL验证现有生产链；`tests/isolated_live_services.py` 固定目标 | E2 本地 JMeter＋PG19＋Redis DB11＋API 重启/下载；1 passed／213.73秒；受影响6模块31 passed、1个 k6 product gated skip | f741 时钟首因/H07完整关闭仍未定；下一步验收已缓存 k6 的 built-App report product 测试；逐级加压和性能容量基线、AI流式TTFT/Token/阶段指标、RustFS真实服务／AgentCase仍待；A2-2身份、A2-3/A3/B/C/D/F其余出口未完成 | §738/§739 隔离入口 commit `f8fb99926`／`bb8568d7b`；本步 JMeter 报告合同与本节单独提交，见交付 |
+
+本步解决报告合同测试自身的基线串扰，并在新的隔离 DB 上验证实际 Runner/报告存储与重启消费；没有改变生产 SLA、调度、恢复或业务路由。JMeter report substep 通过不代表 E 性能阶段，更不代表全系统接入完成；整体 v4 保持 active，剩余仍粗估 **4–8 周有效开发与验收**，真实环境与发布等待另计。

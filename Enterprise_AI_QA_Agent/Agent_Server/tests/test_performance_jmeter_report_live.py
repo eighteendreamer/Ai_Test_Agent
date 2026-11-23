@@ -44,8 +44,7 @@ async def test_jmeter_tool_reports_restore_and_rejected_metrics_write(tmp_path):
         def serve_forever(self, poll_interval=0.01):
             return super().serve_forever(poll_interval=poll_interval)
 
-    target = Target(server_factory=LoadServer)
-    port = target.start()
+    targets = []
     commands, executions, records, observations = [], [], [], []
     docker = None
 
@@ -95,11 +94,13 @@ async def test_jmeter_tool_reports_restore_and_rejected_metrics_write(tmp_path):
                 table = settings.database.postgres_perf_runs_table
                 tool = ToolDescriptor(key="performance-test-runner", name="performance", description="owned JMeter report validation", category="test")
                 for variant in ("normal", "sla-failed", "pg-rejected"):
+                    target = Target(server_factory=LoadServer)
+                    targets.append(target)
+                    port = target.start()
                     runner.variant = variant
                     plan = PerfPlan(plan_id="jmeter-plan-" + uuid4().hex[:8], engine="jmeter", run_intent="regression",
-                        targets=[PerfTarget(name="login", url=f"http://127.0.0.1:{port}/login"),
-                            PerfTarget(name="profile", url=f"http://127.0.0.1:{port}/profile")],
-                        correlations=[Correlation(extract="ticket", from_path="session.credential", into_header="Authorization", header_prefix="Bearer ")],
+                        targets=[PerfTarget(name="login", url=f"http://127.0.0.1:{port}/login")],
+                        correlations=[Correlation(extract="ticket", from_path="session.credential")],
                         workload=PerfWorkloadConfig(model="closed", virtual_users=3, hold_seconds=4, think_time_ms=100),
                         sla=SLAConfig(p99_ms=0.001 if variant == "sla-failed" else 10000, error_rate=0.01))
                     context = ToolExecutionContext(session_id=session["id"], turn_id="jmeter-" + variant,
@@ -132,6 +133,7 @@ async def test_jmeter_tool_reports_restore_and_rejected_metrics_write(tmp_path):
                     assert len(executions) == prior + 2 and record.output["smoke_result"]["passed"]
                     assert record.output["request_validation"]["status"] == "passed"
                     assert observations[-1]["max_load_threads"] == 3 and len(samples) > 6
+                    assert record.output["baseline_comparison"] is None
                     assert record.output["verdict"] == ("fail" if variant == "sla-failed" else "pass")
                     for _ in range(2):
                         child = processes.start(f"cleanup-{variant}-{_}", "-m", "src.cli.run_resource_cleanup_worker", "--once", "--worker-id", "jmeter-report-cleanup")
@@ -171,7 +173,7 @@ async def test_jmeter_tool_reports_restore_and_rejected_metrics_write(tmp_path):
                         response = await client.get(f"/sessions/{session['id']}/artifacts/{artifact['id']}/content")
                         assert response.status_code == 200
                         content = response.content
-                        assert all(value.encode() not in content for value in target.credentials)
+                        assert all(value.encode() not in content for item in targets for value in item.credentials)
                         if artifact["metadata"].get("sha256"):
                             assert hashlib.sha256(content).hexdigest() == artifact["metadata"]["sha256"]
                             assert len(content) == artifact["metadata"]["size_bytes"]
@@ -199,8 +201,9 @@ async def test_jmeter_tool_reports_restore_and_rejected_metrics_write(tmp_path):
                     "observations": observations, "replay_added_engines": len(executions) - count,
                     "pg_resume_added_engines": 0, "download_count": len(downloads)})
     finally:
-        await target.close()
-        write_json(evidence / "target-events.json", target.events)
+        for target in targets:
+            await target.close()
+        write_json(evidence / "target-events.json", [event for target in targets for event in target.events])
         if docker is not None:
             for record in list(commands):
                 if record["args"][0] == "create" and record["exit_code"] == 0:
