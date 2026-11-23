@@ -1542,3 +1542,17 @@ git diff --check
 ```
 
 第一次在仓库根目录执行 compileall 时误用了 `tests/...` 相对路径，Python 输出 `Can't list`；改成仓库根相对路径 `Agent_Server/tests/...` 后退出 0。`pip check` 输出 `No broken requirements found.`；目标与 54 项消费者均通过。PostgreSQL helper `restore_exit=0`，conf/HBA SHA 不变并恢复 `listen_addresses=localhost`。没有复现原生消息漂移，所以本步只加强测试证据，未改生产比较或恢复权限；ruff/mypy 未运行。
+
+§716 续 §715／v4 §9.3、§10.1、§15：在结构化输出 × 审批资产空窗恢复用例中直接核对 `collect_native_terminal` 原件的完整 `messages` 与原执行 transcript，覆盖有／无 `runtime.event_log_completed` 声明两个窗口。目标 **2 passed／20.20秒**；`test_framework_structured_result.py` 与 `test_framework_unsealed_result_reconstruction.py` 消费回归 **112 passed／474.57秒**，0 failure/error/skip/deselect。验证命令（Agent_Server 工作目录）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f727-a22-structured-approval-native-messages tests/test_framework_structured_result.py::test_structured_approval_unsealed_recovery_keeps_original_result
+# 2 passed／20.20秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f728-a22-structured-approval-consumers tests/test_framework_structured_result.py tests/test_framework_unsealed_result_reconstruction.py
+# 112 passed／474.57秒。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_structured_result.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+目标恢复用例使用项目测试 `Model`；完整消费者组另含固定官方四协议 SDK／本机 loopback 的结构化 wire 覆盖、真实 PostgreSQL／Redis。不是真实供应商、RustFS 或领域 Runner/E4 验收。compileall 和 diff check 退出 0，pip 输出 `No broken requirements found.`；PostgreSQL helper `restore_exit=0`，原配置哈希和 localhost listener 已恢复。新增严格断言首轮通过，没有复现生产缺陷，不修改生产恢复／投影代码；ruff/mypy 未运行。

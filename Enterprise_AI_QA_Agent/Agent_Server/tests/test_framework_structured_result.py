@@ -210,12 +210,26 @@ async def test_structured_approval_finalizes_without_an_assistant_row_and_ignore
 @pytest.mark.parametrize("prepared_approval_runtime", [{"structured": True, "output_message": structured_message()}], indirect=True)
 @pytest.mark.parametrize("terminal_events", [False, True])
 async def test_structured_approval_unsealed_recovery_keeps_original_result(approval_asset_gap, monkeypatch, terminal_events):
+    from src.application.deep_agents.framework_transcript import serialize_messages
+    from src.runtime import framework_approval_result_reader
     from tests.test_framework_unsealed_result_reconstruction import test_unsealed_approval_reconciliation_seals_original_and_only_finalizes
 
     h = approval_asset_gap
+    native_reads = []
+    collect_native_terminal = framework_approval_result_reader.collect_native_terminal
+
+    async def capture_native_terminal(*args, **kwargs):
+        native = await collect_native_terminal(*args, **kwargs)
+        native_reads.append(native)
+        return native
+
+    monkeypatch.setattr(framework_approval_result_reader, "collect_native_terminal", capture_native_terminal)
     assert h.oracle.output_text == ""
     assert h.oracle.state["model_response_summary"]["structured_result"] == guidance()
     await test_unsealed_approval_reconciliation_seals_original_and_only_finalizes(h, monkeypatch, terminal_events)
+    assert native_reads
+    assert all(serialize_messages(native.values["messages"]) == h.oracle.state["framework_messages"]
+        for native in native_reads)
     assert (await h.store.get_latest_snapshot(h.session_id)).graph_state["model_response_summary"]["structured_result"] == guidance()
 
 
