@@ -26,6 +26,45 @@ def test_isolated_environment_overrides_live_service_targets_without_changing_cr
     assert environment["RUN_LIVE_REDIS_TESTS"] == "1"
 
 
+@pytest.mark.parametrize("database", ["12", "13", "14"])
+def test_isolated_environment_can_select_a_reserved_secondary_redis_database(database):
+    environment = {"QA_ISOLATED_REDIS_DATABASE": database}
+
+    configure_isolated_environment(environment)
+
+    expected = f"redis://127.0.0.1:56379/{database}"
+    assert environment["DATABASE__REDIS_URL"] == expected
+    assert environment["QA_ISOLATED_RUNTIME_REDIS_URL"] == expected
+    settings = SimpleNamespace(database=SimpleNamespace(
+        postgres_host="127.0.0.1",
+        postgres_port=55439,
+        postgres_user="postgres",
+        postgres_database="qa_agent_test",
+        redis_url=expected,
+    ))
+    assert_isolated_settings(settings, redis_target=("127.0.0.1", 56379, int(database)))
+
+
+def test_isolated_environment_rejects_redis_databases_outside_the_test_allowlist():
+    environment = {"QA_ISOLATED_REDIS_DATABASE": "0"}
+
+    with pytest.raises(ValueError, match="QA_ISOLATED_REDIS_DATABASE must be one of 12, 13, 14, 15"):
+        configure_isolated_environment(environment)
+
+
+def test_isolated_settings_reports_selected_redis_target_when_database_path_is_invalid():
+    settings = SimpleNamespace(database=SimpleNamespace(
+        postgres_host="127.0.0.1",
+        postgres_port=55439,
+        postgres_user="postgres",
+        postgres_database="qa_agent_test",
+        redis_url="redis://127.0.0.1:56379/not-a-database",
+    ))
+
+    with pytest.raises(ValueError, match="isolated Redis target 127.0.0.1:56379/12"):
+        assert_isolated_settings(settings, redis_target=("127.0.0.1", 56379, 12))
+
+
 def test_isolated_settings_accept_only_the_chat_owned_postgres_and_redis_targets():
     settings = SimpleNamespace(database=SimpleNamespace(
         postgres_host="127.0.0.1",

@@ -18,12 +18,22 @@ POSTGRES_VOLUME = "aiqa-v4-pg19-test-data"
 REDIS_CONTAINER = "aiqa-v4-redis-test"
 POSTGRES_TARGET = ("127.0.0.1", 55439, "qa_agent_test")
 REDIS_TARGET = ("127.0.0.1", 56379, 15)
+REDIS_DATABASE_ENV = "QA_ISOLATED_REDIS_DATABASE"
+ALLOWED_REDIS_DATABASES = frozenset({12, 13, 14, 15})
+
+
+def _isolated_redis_target(environment: MutableMapping[str, str]) -> tuple[str, int, int]:
+    raw_database = str(environment.get(REDIS_DATABASE_ENV, REDIS_TARGET[2])).strip()
+    if raw_database not in {str(database) for database in ALLOWED_REDIS_DATABASES}:
+        allowed = ", ".join(str(database) for database in sorted(ALLOWED_REDIS_DATABASES))
+        raise ValueError(f"{REDIS_DATABASE_ENV} must be one of {allowed}")
+    return REDIS_TARGET[0], REDIS_TARGET[1], int(raw_database)
 
 
 def configure_isolated_environment(environment: MutableMapping[str, str]) -> None:
     """Override connection destinations while preserving configured credentials."""
     host, port, database = POSTGRES_TARGET
-    redis_host, redis_port, redis_database = REDIS_TARGET
+    redis_host, redis_port, redis_database = _isolated_redis_target(environment)
     redis_url = f"redis://{redis_host}:{redis_port}/{redis_database}"
     environment.update({
         "DATABASE__POSTGRES_HOST": host,
@@ -39,7 +49,7 @@ def configure_isolated_environment(environment: MutableMapping[str, str]) -> Non
     })
 
 
-def assert_isolated_settings(settings) -> None:
+def assert_isolated_settings(settings, *, redis_target=REDIS_TARGET) -> None:
     """Fail before tests connect if settings resolve to any other endpoint."""
     database = settings.database
     expected_host, expected_port, expected_database = POSTGRES_TARGET
@@ -57,11 +67,15 @@ def assert_isolated_settings(settings) -> None:
         raise ValueError("Live framework tests require the isolated PostgreSQL test role")
 
     redis_url = urlsplit(database.redis_url)
-    redis_host, redis_port, redis_database = REDIS_TARGET
+    redis_host, redis_port, redis_database = redis_target
     try:
         selected_redis_database = int(redis_url.path.lstrip("/"))
     except ValueError as exc:
-        raise ValueError("Live framework tests require isolated Redis database 15") from exc
+        raise ValueError(
+            "Live framework tests require isolated Redis target "
+            f"{redis_host}:{redis_port}/{redis_database}; "
+            f"received invalid database path {redis_url.path!r}"
+        ) from exc
     if (redis_url.scheme, redis_url.hostname, redis_url.port, selected_redis_database) != (
         "redis",
         redis_host,
@@ -151,7 +165,8 @@ def verify_isolated_services() -> tuple[str, str]:
     from src.core.config import get_settings
 
     settings = get_settings()
-    assert_isolated_settings(settings)
+    redis_target = _isolated_redis_target(os.environ)
+    assert_isolated_settings(settings, redis_target=redis_target)
 
     import psycopg
     import redis
@@ -180,7 +195,7 @@ def verify_isolated_services() -> tuple[str, str]:
             f"database {database_name}"
         )
 
-    redis_host, redis_port, redis_database = REDIS_TARGET
+    redis_host, redis_port, redis_database = redis_target
     client = redis.Redis.from_url(
         settings.database.redis_url,
         decode_responses=True,
@@ -209,9 +224,11 @@ def run_pytest(arguments: list[str]) -> int:
     configure_isolated_environment(os.environ)
     verify_isolated_containers()
     postgres_identity, redis_version = verify_isolated_services()
+    redis_host, redis_port, redis_database = _isolated_redis_target(os.environ)
     print(
         "Verified isolated services: PostgreSQL "
-        f"{postgres_identity} at 127.0.0.1:55439; Redis {redis_version} at 127.0.0.1:56379/15",
+        f"{postgres_identity} at 127.0.0.1:55439; Redis {redis_version} at "
+        f"{redis_host}:{redis_port}/{redis_database}",
         flush=True,
     )
     result = subprocess.run(

@@ -29265,3 +29265,33 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- t
 | E 性能模式前置 Runner Harness；§12.2、§13.1–13.4、§15 | §737 | 既有 `Agent_Server/tests/test_performance_jmeter_live.py`、`tests.isolated_live_services`；隔离 PG19 镜像补齐固定 pgvector 0.8.6；无项目源码变更 | 实际 JMeter digest＋项目 Runner＋loopback HTTP＋独立 PG19/Redis；目标 1 passed／92.36 秒，五变体 18 请求、产物完整性与容器清理断言通过 | 逐级负载及基线指标、AI 流式指标、RustFS／供应商／AgentCase 与完整模式 Harness 仍待；P0 H07 自然短租约首因及关闭、A2-2 人工裁决身份（用户确认暂无 SSO）、A2-3/A3/B/C/D/E/F 其它出口仍开放 | 本节对应的进度记录提交，见本次交付 |
 
 本步修复的是隔离验收环境的扩展缺失，不改项目依赖、服务路由或测试断言。它只补齐性能 Runner 的一个本地 smoke 证据，不能代替 v4 完整阶段验收；整体目标保持 active，剩余有效开发与验收仍粗估 **4–8 周**，另计供应商、环境和发布等待。
+
+## 738. v4 E 性能 Runner Harness／§12.2、§13.3、§15：隔离 Redis 目标选择与 JMeter 计时诊断（2026-11-23）
+
+续接 §737。f738 的独立 Redis DB15 有清理流积压，Docker slot 元数据为 `cleanup_pending`，导致后续负载停在资源领取；没有存活的受管容器，且本步没有删除任何 Redis key。为让后续本地验收能在独立 DB 间明确选择，隔离入口新增 `QA_ISOLATED_REDIS_DATABASE`，严格允许 DB12–15，默认仍为 15；目标地址同时用于环境覆盖、设置断言、只读 preflight 和启动摘要。DB0 等未列入测试白名单的选择在连接前拒绝。该选择器只隔离 Redis DB，不清理或复用已有状态。
+
+发现 `assert_isolated_settings` 的非法 DB path 错误仍硬编码为 DB15，和可选目标契约不一致。先新增目标 DB12 的失败测试，原始结果为 1 failed：错误消息错误地报告 `isolated Redis database 15`；随后改为报告所选 host／port／DB 和无凭据的无效 path。既有 selector 的 TDD 失败也已在此前回合记录：DB14 选择未生效、DB0 未拒绝。借鉴位置 → 解决的问题 → 本项目采用方式：本项目已有的 `tests.isolated_live_services` 作为所有 live 测试唯一的连接覆盖与 preflight 入口 → 测试 Redis DB15 的失败积压不能通过清库恢复 → 在同一入口参数化已保留的隔离 DB，并维持原默认值和连接身份核验，不另建 Runner 或恢复分支。
+
+### JMeter f741 失败与计时证据
+
+f741 的真实 JMeter 报告验收中，`normal` 通过；`sla-failed` 虽然最终 verdict 为预期的 `fail`，但冻结 workload 要求 3 个虚拟用户，JTL 只有 2 个样本、观测最大并发为 2，样本时间跨度为 0ms。原断言因此失败；未放宽样本数或并发合同。此前 f739 的多步链请求尾部缺失、f740 的基线被同项目同 URL 污染也分别保留原证据，不能将这些失败归因于同一原因。
+
+依据位置 → 问题 → 当前判断：Apache JMeter 官方 `rel/v5.5` [ThreadGroup.java](https://raw.githubusercontent.com/apache/jmeter/rel/v5.5/src/core/src/main/java/org/apache/jmeter/threads/ThreadGroup.java) 的 ramp 与定时线程创建使用 `System.currentTimeMillis()`（约第 215–227、527–545 行），[JMeterThread.java](https://raw.githubusercontent.com/apache/jmeter/rel/v5.5/src/core/src/main/java/org/apache/jmeter/threads/JMeterThread.java) 的 `stopSchedulerIfNeeded()` 以同一墙上时钟和 `endTime` 比较（约第 222–227 行）→ 墙钟前跳可使计划窗口提前结束 → 机制上与 H07 有关，但 f741 运行时没有配对时钟采样，故尚不能定因。当前只读 Ubuntu WSL 采样连续 9 点、间隔约 500ms：`time.time` 与 `CLOCK_MONOTONIC` 每段前进约 500.0ms，`CLOCK_MONOTONIC_RAW` 每段约 555.6ms；本次采样没有观测到墙钟相对 monotonic 跳变，却发现 raw／monotonic 速率偏差约 11%。宿主采样总耗时约 5.259s。采样发生在 f741 之后，且不在 JMeter 容器内，不能证明或排除 f741 当时的容器墙钟行为。systemd-timesyncd 当前为 active，Docker Desktop 的 clocksource 当前为 `tsc`；均只读确认，没有修改或重启计时服务／内核配置。配对样本保存在私有 `.codex-logs/f742-clock-observation/paired-clock-sample.json`。
+
+### TDD 与验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_isolated_live_services.py::test_isolated_settings_reports_selected_redis_target_when_database_path_is_invalid -q --tb=short
+# 初始红测：1 failed，错误将选中的 DB12 报成 DB15
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_isolated_live_services.py -q -rs --tb=short
+# 11 passed／0.20 秒；无 skip／deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/isolated_live_services.py tests/test_isolated_live_services.py
+git diff --check -- Agent_Server/tests/isolated_live_services.py Agent_Server/tests/test_isolated_live_services.py
+# compileall 和 diff check 均 exit 0
+```
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能 Runner 隔离 Harness；§12.2、§13.3、§15 | §737 环境扩展；§738 本步 | `tests/isolated_live_services.py`、`tests/test_isolated_live_services.py`；用户原有 v3 草稿及私有日志未纳入 | 非 live 单测 11 passed；compileall、定向 diff check 通过；JMeter f739–f741 失败仍按原断言保留 | JMeter report live draft `tests/test_performance_jmeter_report_live.py` 尚未验收；f741 少样本根因与同时间 Docker/JMeter clock 证据待查；DB12–15 均需先只读确认是否可安全作下一次隔离验收目标；H07 关闭矩阵及完整 E/A2-2/A2-3/A3/B/C/D/F、真实 Agent／供应商／RustFS 仍待 | 本节与两个隔离入口文件单独提交，见本次 commit |
+
+本步只改善测试 Harness 的隔离目标选择和诊断准确性，不改变生产路径、租约、测试阈值、共享 PostgreSQL 或 Redis 数据；不能视为 JMeter report 验收、H07 根因修复或 E／全项目完成。整体 v4 保持 active；全项目仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
