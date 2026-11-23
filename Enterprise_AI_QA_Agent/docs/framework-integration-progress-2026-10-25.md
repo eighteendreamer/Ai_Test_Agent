@@ -29185,3 +29185,35 @@ git diff --cached --check
 | A2-2 未知效果证据的操作员查看入口；§7.4、§9.2、§10.1–10.2、§15 | §731 正式观察登记 API；§732 登记入口；§734 本步 | ApprovalPanel、Session store、两类新回归测试及中英文 locale | 4 个受影响文件 36 passed；typecheck／3314-module build／diff check 通过 | observation 仍非权威；尚无可验证的个人操作者 principal、人工裁决语义或正式结算；原写继续 `recovery_required`。H07、A2-2 其它故障窗、A2-3/A3/B/C/D/E/F、真实供应商／RustFS／领域 Runner／E4 仍待 | 代码／测试 `bd666a014`；本节随本次 docs commit 记录 |
 
 本步只让操作员从审批卡片读取既有 ToolJob 状态与摘要，不升级观察权限或结算未知操作。下一步继续确认可复用的认证主体来源和冻结 API Runner 定义／目标证据；在 v4 要求的“人的决定”主体与可证明的效果类别成立前，不加入裁决／终态按钮。项目完整 v4 目标仍 active，整体继续粗估 **4–8 周有效开发与验收**，另计隔离环境、真实供应商和发布等待。
+
+## 735. v4 P0／H07 前置：为独立 PG19／Redis live 回归建立强制隔离入口（2026-11-23）
+
+承接 §733–§734。跨聊天协调要求本聊天停止对共享 `bigdata-major` PostgreSQL 做连接、配置、恢复、重启或集成测试；本聊天已有独立 PostgreSQL 19 与 Redis 容器。本步先把“实际测试进程启动前，目标必定解析为独立容器／数据库／卷”固化成可复用的 live pytest 入口，属 P0/H07 环境隔离前置，不宣称自然短租约根因已解决，也不改变应用租约语义。
+
+参考位置 → 解决的问题 → 本项目采用方式：现有 `tests/live_postgres_config.py` 仅以 `RUN_LIVE_POSTGRES_TESTS` 选择是否运行，没有固定服务地址；`src/core/config.py` 的嵌套环境变量可覆盖 `.env`；`tests/redis_runtime_acl.py` 与同类入口读取 `QA_ISOLATED_RUNTIME_REDIS_URL` → 仅设置测试开关时，live 测试仍可能继承默认 `127.0.0.1:5432/QA_Agent` 或旧 Redis 地址，导致误连共享开发实例 → 新增 `tests/isolated_live_services.py`，测试进程派生前显式覆盖到 `127.0.0.1:55439/qa_agent_test`、角色 `postgres` 与 `127.0.0.1:56379/15`；只读 `docker inspect` 逐项核对指定容器为 running、唯一 loopback 端口映射与 PostgreSQL 专属 volume，再用只读 PG 查询确认实际数据库名／major 19、Redis `PING`／INFO 确认连接对象；任何标识不符或服务不可用均在启动 pytest 前失败。最后以继承该环境的独立 pytest 子进程运行用户给定 node ID。入口不启动／停止容器、不做 DDL／清理、不覆盖密码、不允许共享端口或替代测试目标。
+
+代码落点为 `Agent_Server/tests/isolated_live_services.py` 与 `test_isolated_live_services.py`；父仓库原先整体忽略 Agent_Server/tests，本步只对白名单中的这两个新增文件解除忽略。v3 草稿和私有 `.codex-logs/` 未纳入范围。裁决身份检查另有结论：`APIAuthenticationMiddleware` 只有共享 Bearer，模型 OAuth 不是网站操作者身份；因此此步没有扩展审批决议或伪造 actor，正式人工裁决仍待可信个人 principal 与效果语义证明。
+
+### TDD 与实际验证
+
+先添加隔离配置、loopback 映射和 PG volume 合同测试。初次收集发生在 helper 模块尚未创建时，`ModuleNotFoundError: tests.isolated_live_services`；模块就位后合同组出现 **2 failed／4 passed**，失败均是测试预期的错误文案没有与实际拒绝信息对应，不是隔离器放行共享目标。修正测试错误后合同组 **6 passed／0.22 秒**；测试覆盖改写目标、保留现有密码配置、拒绝 PG 5432／错误库名／Redis 6379、拒绝非 loopback／错误端口和共享 volume。
+
+端到端复验使用项目固定环境 `E:\MiniConda3\envs\Agent`。入口在运行 pytest 前实际打印并核对：PostgreSQL `19.0 qa_agent_test` 位于 `127.0.0.1:55439`，Redis `8.10.3` 位于 `127.0.0.1:56379/15`。再运行六项配置合同与现有真实隔离 PG／Redis 的 H07 HTTP interrupt 样本，命令及最终输出：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -m tests.isolated_live_services tests/test_isolated_live_services.py 'tests/test_framework_task_control.py::test_http_interrupt_revokes_owner_before_worker_poll_and_blocks_late_writes' -q -rs --tb=short
+# Verified isolated services: PostgreSQL 19.0 qa_agent_test at 127.0.0.1:55439; Redis 8.10.3 at 127.0.0.1:56379/15
+# 8 passed／10.95 秒，无 failure／error／skip／deselect
+& 'E:/MiniConda3/envs/Agent/python.exe' -m compileall -q tests/isolated_live_services.py tests/test_isolated_live_services.py
+& 'E:/MiniConda3/envs/Agent/python.exe' -m pip check
+# No broken requirements found.
+git diff --check
+```
+
+实际容器 inspect 确认 PostgreSQL volume 为独立 `aiqa-v4-pg19-test-data`；测试和预检都只连 `55439`／`56379`。未连接、查询、修改或重启 `bigdata-major`／宿主 5432，也未调用旧 `.codex-logs` helper。ruff／mypy 未安装，未运行；全套审批强杀矩阵未运行。H07 HTTP interrupt 用例证明隔离入口可将真实 fixture 指向专用 PG／Redis，不包含自然租约失效现场；H07 根因与全部后续并发输入仍开放。真实供应商、领域 Runner、RustFS、E3/E4 未涉及。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／H07 live 环境隔离前置；§13.3、§15 | §733 隔离 H07 复验；§735 本步 | `tests/isolated_live_services.py`、`tests/test_isolated_live_services.py`、根 `.gitignore` 两项白名单 | 服务身份／容器映射只读核对；H07 HTTP interrupt 与 6 个合同测试共 8 passed；compileall、pip check、diff check 通过 | 自然短租约根因、全部审批强杀矩阵、H07关闭条件、A2-2裁决身份与效果证明、A2-3/A3/B/C/D/E/F及E3/E4仍待；共享PG保持用户现行配置 | 测试工具与记录待本步提交；v3 草稿和私有日志排除 |
+
+本步建立未来 live 回归的安全入口，不关闭 H07／P0，不推进审批裁决，也不代表全系统接入完成。整体 v4 仍 active；参考前序全范围估算，剩余约 **4–8 周有效开发与验收**，隔离服务维护、可信身份方案、真实供应商／Runner 与发布窗口等待另计。

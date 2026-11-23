@@ -1,0 +1,95 @@
+from types import SimpleNamespace
+
+import pytest
+
+from tests.isolated_live_services import (
+    assert_isolated_settings,
+    assert_postgres_data_volume,
+    assert_service_port_binding,
+    configure_isolated_environment,
+)
+
+
+def test_isolated_environment_overrides_live_service_targets_without_changing_credentials():
+    environment = {"DATABASE__POSTGRES_PASSWORD": "keep-configured-password"}
+
+    configure_isolated_environment(environment)
+
+    assert environment["DATABASE__POSTGRES_HOST"] == "127.0.0.1"
+    assert environment["DATABASE__POSTGRES_PORT"] == "55439"
+    assert environment["DATABASE__POSTGRES_USER"] == "postgres"
+    assert environment["DATABASE__POSTGRES_DATABASE"] == "qa_agent_test"
+    assert environment["DATABASE__REDIS_URL"] == "redis://127.0.0.1:56379/15"
+    assert environment["QA_ISOLATED_RUNTIME_REDIS_URL"] == "redis://127.0.0.1:56379/15"
+    assert environment["DATABASE__POSTGRES_PASSWORD"] == "keep-configured-password"
+    assert environment["RUN_LIVE_POSTGRES_TESTS"] == "1"
+    assert environment["RUN_LIVE_REDIS_TESTS"] == "1"
+
+
+def test_isolated_settings_accept_only_the_chat_owned_postgres_and_redis_targets():
+    settings = SimpleNamespace(database=SimpleNamespace(
+        postgres_host="127.0.0.1",
+        postgres_port=55439,
+        postgres_user="postgres",
+        postgres_database="qa_agent_test",
+        redis_url="redis://127.0.0.1:56379/15",
+    ))
+
+    assert_isolated_settings(settings)
+
+    settings.database.postgres_port = 5432
+    with pytest.raises(ValueError, match="isolated PostgreSQL target"):
+        assert_isolated_settings(settings)
+
+    settings.database.postgres_port = 55439
+    settings.database.postgres_database = "QA-Agent"
+    with pytest.raises(ValueError, match="isolated PostgreSQL target"):
+        assert_isolated_settings(settings)
+
+    settings.database.postgres_database = "qa_agent_test"
+    settings.database.postgres_user = "shared_development_role"
+    with pytest.raises(ValueError, match="isolated PostgreSQL test role"):
+        assert_isolated_settings(settings)
+
+    settings.database.postgres_user = "postgres"
+    settings.database.redis_url = "redis://127.0.0.1:6379/0"
+    with pytest.raises(ValueError, match="isolated Redis target"):
+        assert_isolated_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("container_port", "expected_host_port", "ports"),
+    [
+        (5432, 55439, {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55439"}]}),
+        (6379, 56379, {"6379/tcp": [{"HostIp": "127.0.0.1", "HostPort": "56379"}]}),
+    ],
+)
+def test_container_port_binding_requires_exact_loopback_mapping(container_port, expected_host_port, ports):
+    assert_service_port_binding("test-container", ports, container_port, expected_host_port)
+
+
+def test_container_port_binding_rejects_shared_or_non_loopback_endpoints():
+    with pytest.raises(ValueError, match="loopback port binding"):
+        assert_service_port_binding("test-container", {
+            "5432/tcp": [{"HostIp": "0.0.0.0", "HostPort": "55439"}],
+        }, 5432, 55439)
+
+    with pytest.raises(ValueError, match="loopback port binding"):
+        assert_service_port_binding("test-container", {
+            "5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5432"}],
+        }, 5432, 55439)
+
+
+def test_postgres_container_must_use_its_independent_data_volume():
+    assert_postgres_data_volume([{
+        "Type": "volume",
+        "Name": "aiqa-v4-pg19-test-data",
+        "Destination": "/var/lib/postgresql",
+    }])
+
+    with pytest.raises(ValueError, match="independent .* data volume"):
+        assert_postgres_data_volume([{
+            "Type": "volume",
+            "Name": "bigdata-major-data",
+            "Destination": "/var/lib/postgresql",
+        }])

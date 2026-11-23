@@ -1,0 +1,244 @@
+"""Run framework integration tests only against this workspace's isolated services."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from typing import MutableMapping
+from urllib.parse import urlsplit
+
+
+AGENT_SERVER_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(AGENT_SERVER_ROOT))
+POSTGRES_CONTAINER = "aiqa-v4-pg19-test"
+POSTGRES_VOLUME = "aiqa-v4-pg19-test-data"
+REDIS_CONTAINER = "aiqa-v4-redis-test"
+POSTGRES_TARGET = ("127.0.0.1", 55439, "qa_agent_test")
+REDIS_TARGET = ("127.0.0.1", 56379, 15)
+
+
+def configure_isolated_environment(environment: MutableMapping[str, str]) -> None:
+    """Override connection destinations while preserving configured credentials."""
+    host, port, database = POSTGRES_TARGET
+    redis_host, redis_port, redis_database = REDIS_TARGET
+    redis_url = f"redis://{redis_host}:{redis_port}/{redis_database}"
+    environment.update({
+        "DATABASE__POSTGRES_HOST": host,
+        "DATABASE__POSTGRES_PORT": str(port),
+        "DATABASE__POSTGRES_USER": "postgres",
+        "DATABASE__POSTGRES_DATABASE": database,
+        "DATABASE__REDIS_URL": redis_url,
+        "QA_ISOLATED_RUNTIME_REDIS_URL": redis_url,
+        "RUN_LIVE_POSTGRES_TESTS": "1",
+        "RUN_LIVE_REDIS_TESTS": "1",
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUTF8": "1",
+    })
+
+
+def assert_isolated_settings(settings) -> None:
+    """Fail before tests connect if settings resolve to any other endpoint."""
+    database = settings.database
+    expected_host, expected_port, expected_database = POSTGRES_TARGET
+    if (database.postgres_host, database.postgres_port, database.postgres_database) != (
+        expected_host,
+        expected_port,
+        expected_database,
+    ):
+        raise ValueError(
+            "Live framework tests require isolated PostgreSQL target "
+            f"{expected_host}:{expected_port}/{expected_database}; received "
+            f"{database.postgres_host}:{database.postgres_port}/{database.postgres_database}"
+        )
+    if database.postgres_user != "postgres":
+        raise ValueError("Live framework tests require the isolated PostgreSQL test role")
+
+    redis_url = urlsplit(database.redis_url)
+    redis_host, redis_port, redis_database = REDIS_TARGET
+    try:
+        selected_redis_database = int(redis_url.path.lstrip("/"))
+    except ValueError as exc:
+        raise ValueError("Live framework tests require isolated Redis database 15") from exc
+    if (redis_url.scheme, redis_url.hostname, redis_url.port, selected_redis_database) != (
+        "redis",
+        redis_host,
+        redis_port,
+        redis_database,
+    ):
+        raise ValueError(
+            "Live framework tests require isolated Redis target "
+            f"{redis_host}:{redis_port}/{redis_database}; received "
+            f"{redis_url.hostname}:{redis_url.port}/{redis_url.path.lstrip('/')}"
+        )
+
+
+def assert_service_port_binding(
+    container_name: str,
+    ports: dict,
+    container_port: int,
+    expected_host_port: int,
+) -> None:
+    bindings = ports.get(f"{container_port}/tcp") or []
+    if len(bindings) != 1:
+        raise ValueError(
+            f"{container_name} must have one loopback port binding for {container_port}/tcp"
+        )
+    binding = bindings[0]
+    if (binding.get("HostIp"), binding.get("HostPort")) != (
+        "127.0.0.1",
+        str(expected_host_port),
+    ):
+        raise ValueError(
+            f"{container_name} loopback port binding must expose {container_port}/tcp only on "
+            f"127.0.0.1:{expected_host_port}"
+        )
+
+
+def assert_postgres_data_volume(mounts: list[dict]) -> None:
+    matching = [
+        mount
+        for mount in mounts
+        if mount.get("Destination") == "/var/lib/postgresql"
+    ]
+    if (
+        len(matching) != 1
+        or matching[0].get("Type") != "volume"
+        or matching[0].get("Name") != POSTGRES_VOLUME
+    ):
+        raise ValueError(
+            "PostgreSQL test container must use the independent "
+            f"{POSTGRES_VOLUME} data volume"
+        )
+
+
+def _docker_inspect(container_name: str, format_string: str) -> str:
+    result = subprocess.run(
+        ["docker", "inspect", "--format", format_string, container_name],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or "no stderr"
+        raise RuntimeError(
+            f"Cannot inspect required test container {container_name} "
+            f"(exit {result.returncode}): {detail}"
+        )
+    return result.stdout.strip()
+
+
+def verify_isolated_containers() -> None:
+    for container_name in (POSTGRES_CONTAINER, REDIS_CONTAINER):
+        if _docker_inspect(container_name, "{{.State.Status}}") != "running":
+            raise RuntimeError(f"Required isolated test container is not running: {container_name}")
+
+    postgres_ports = json.loads(
+        _docker_inspect(POSTGRES_CONTAINER, "{{json .NetworkSettings.Ports}}")
+    )
+    postgres_mounts = json.loads(_docker_inspect(POSTGRES_CONTAINER, "{{json .Mounts}}"))
+    redis_ports = json.loads(_docker_inspect(REDIS_CONTAINER, "{{json .NetworkSettings.Ports}}"))
+    assert_service_port_binding(POSTGRES_CONTAINER, postgres_ports, 5432, POSTGRES_TARGET[1])
+    assert_postgres_data_volume(postgres_mounts)
+    assert_service_port_binding(REDIS_CONTAINER, redis_ports, 6379, REDIS_TARGET[1])
+
+
+def verify_isolated_services() -> tuple[str, str]:
+    """Read-only preflight for the exact configured database and Redis instance."""
+    from src.core.config import get_settings
+
+    settings = get_settings()
+    assert_isolated_settings(settings)
+
+    import psycopg
+    import redis
+
+    host, port, database_name = POSTGRES_TARGET
+    try:
+        with psycopg.connect(
+            host=host,
+            port=port,
+            dbname=database_name,
+            user=settings.database.postgres_user,
+            password=settings.database.postgres_password,
+            connect_timeout=5,
+        ) as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT current_database(), current_setting('server_version_num'), "
+                "current_setting('server_version')")
+            actual_database, version_number, version_text = cursor.fetchone()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Isolated PostgreSQL preflight failed at {host}:{port}/{database_name} "
+            f"({type(exc).__name__})"
+        ) from None
+    if actual_database != database_name or int(version_number) // 10000 != 19:
+        raise RuntimeError(
+            "PostgreSQL preflight identity mismatch: expected PostgreSQL 19.0 "
+            f"database {database_name}"
+        )
+
+    redis_host, redis_port, redis_database = REDIS_TARGET
+    client = redis.Redis.from_url(
+        settings.database.redis_url,
+        decode_responses=True,
+        socket_connect_timeout=3,
+        socket_timeout=3,
+    )
+    try:
+        if not client.ping():
+            raise RuntimeError("Redis test instance did not answer PING")
+        redis_version = str(client.info("server").get("redis_version") or "unknown")
+    except Exception as exc:
+        raise RuntimeError(
+            f"Isolated Redis preflight failed at {redis_host}:{redis_port}/{redis_database} "
+            f"({type(exc).__name__})"
+        ) from None
+    finally:
+        client.close()
+
+    return f"{version_text} {database_name}", redis_version
+
+
+def run_pytest(arguments: list[str]) -> int:
+    if not arguments:
+        raise ValueError("Pass one or more pytest files or node IDs to the isolated test runner")
+
+    configure_isolated_environment(os.environ)
+    verify_isolated_containers()
+    postgres_identity, redis_version = verify_isolated_services()
+    print(
+        "Verified isolated services: PostgreSQL "
+        f"{postgres_identity} at 127.0.0.1:55439; Redis {redis_version} at 127.0.0.1:56379/15",
+        flush=True,
+    )
+    result = subprocess.run(
+        [sys.executable, "-u", "-m", "pytest", *arguments],
+        check=False,
+        cwd=AGENT_SERVER_ROOT,
+        env=os.environ.copy(),
+    )
+    return result.returncode
+
+
+def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Run pytest after verifying the isolated PG19 and Redis test containers."
+    )
+    parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    pytest_args = list(args.pytest_args)
+    if pytest_args and pytest_args[0] == "--":
+        pytest_args.pop(0)
+    try:
+        return run_pytest(pytest_args)
+    except (RuntimeError, ValueError) as exc:
+        parser.exit(2, f"isolated pytest preflight failed: {exc}\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
