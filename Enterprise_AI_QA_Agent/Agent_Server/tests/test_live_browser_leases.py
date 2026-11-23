@@ -274,10 +274,13 @@ async def test_startup_binding_failure_closes_real_browser_with_committed_receip
 
 
 @pytest.mark.asyncio
-async def test_external_cleanup_kills_only_owned_browser(harness):
+@pytest.mark.parametrize("browser_name", ["chromium", "firefox"])
+async def test_external_cleanup_kills_only_owned_browser(harness, browser_name):
+    harness.settings.orchestration.browser_default_name = browser_name
     service = harness.service()
     await command(service)
     session = next(iter(service._playwright_cli._sessions.values()))
+    assert session.native_browser_type.name == browser_name
     # Simulate loss of the owner supervisor while its browser remains running.
     session.lease_watch.cancel()
     await session.lease_watch

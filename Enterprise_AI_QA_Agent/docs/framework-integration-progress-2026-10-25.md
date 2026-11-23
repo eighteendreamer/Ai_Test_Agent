@@ -29756,3 +29756,44 @@ git diff --check
 | C／§11（客户端断线、后台继续、持久事件重连） | §680／§15358 既有流与活动基线；§754 本步 | `Agent_Server/tests/test_session_event_delivery.py`；复用现有 `stream_events`、`SessionEventSink` 与 POST 受理路径 | 内存及隔离 PostgreSQL 上的真实 loopback HTTP 新身份各 1 passed；事件投递模块 32 passed／2 个内存参数 skip；框架 stream 与 POST 消费方 16 passed；compileall、pip check、diff check 通过 | 本步未覆盖独立 Worker 子进程正执行时断线、真实模型供应商、网络代理／跨主机及取消/断线完整模式矩阵；C 其他所有权／unknown effect／计量、P0/H07、A2-2 身份／正式裁决、A2-3、A3、B/D/E/F 其余出口继续开放 | 本节与一个测试文件同一独立提交，ID 见交付 |
 
 本步只关闭客户端断线与当前进程 Runtime task 解耦这一 loopback 子出口，不代表完整 Worker 恢复、C 阶段或全系统完成；goal 保持 active，整体剩余有效开发与验收仍估 **4–8 周**，另计可信身份、供应商费用边界、环境与发布等待。
+
+## 755. v4 A3／§10.1、§11：Firefox allocation 的真实 browser cleanup 隔离（2026-11-24）
+
+### 依据与范围
+
+承接 §546 的真实 Chromium 原 cleanup receipt／迟到旧 allocation 验收、§752 的 Docker cleanup 强杀回执和 §753 的 Memgraph owner 释放。阅读 `PythonPlaywrightCliRuntime._ensure_session`／`_start_browser_session`、`BrowserResourceCleanup` 和现有 `test_external_cleanup_kills_only_owned_browser`：其真实回归固定为 Chromium，未验证同一 allocation identity 与 OS process scope 在 Firefox 上的清理边界。
+
+依据位置 → 问题 → 采用方式：本项目 `python_playwright_cli.py` 从已配置的 browser type 选择 Playwright engine，且 `BrowserResourceCleanup` 仅按 durable allocation、PID／create time、进程环境标记和原 cleanup 回执处理 → Chromium 绿测不能证明本地固定 Firefox engine 也能遵守同一归属边界 → 将原同一真实测试扩展为 Chromium／Firefox 参数，断言已实际启动的 `native_browser_type.name` 与该参数相同，然后模拟原 owner supervisor 失效，由原 cleanup Worker 清理拥有的浏览器并验证独立旁路浏览器仍连接。无第二套清理实现、数据库格式或产品行为变化。
+
+### TDD 与实际验证
+
+本步只扩大既有 live contract 的浏览器 engine 矩阵，不改变生产行为；故没有伪造产品缺陷红测。执行前通过 `E:\MiniConda3\envs\Agent\python.exe -X utf8 -m playwright install --list` 核实实际测试 Python 环境为 Playwright 1.62.0，Firefox revision 1538 已安装；没有下载镜像／浏览器，也没有使用 Node Playwright 的 1.64.1 缓存。
+
+```powershell
+# Firefox 的真实 PG／Redis lease、process scope、cleanup receipt 与 loopback 空白页。
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_BROWSER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  'tests/test_live_browser_leases.py::test_external_cleanup_kills_only_owned_browser[firefox]' `
+  -q -x -rs --tb=short
+# 1 passed／6.45 秒；预检 PG19／pgvector 0.8.6 127.0.0.1:55439 与 Redis 8.10.3 127.0.0.1:56379/15。
+
+# 完整 browser lease、owner、Worker kill、录制与 cleanup 模块；包含 Chromium 和 Firefox 参数。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_live_browser_leases.py -q -x -rs --tb=short
+# 33 passed／78.47 秒，0 failure/error/skip。
+
+# 原 browser close receipt、并发、unknown 与 ACK recovery consumers。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_browser_close_receipt.py -q -x -rs --tb=short
+# 26 passed／15.84 秒，0 failure/error/skip。
+```
+
+PG 只连接隔离 `127.0.0.1:55439/qa_agent_test`；Redis 只连接隔离 DB15。Firefox 与 Chromium 使用本机 headless 浏览器和 `about:blank`，无外部业务目标或供应商调用；未启动容器、修改共享 `bigdata-major`／5432、升级依赖或启用生产路由。owner、process、cleanup 的效果受限于当前 Windows 本地主机；不代表远端 browser host、长稳、多租户容量或正式 UI 模式完整 E3/E4 验收。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11（浏览器资源归属及清理） | §546 Chromium receipt／迟到旧清理；§755 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_external_cleanup_kills_only_owned_browser`；复用 `BrowserResourceCleanup`、原 durable allocation 与 cleanup Worker | 固定 Playwright 1.62.0 Firefox revision 1538 实际启动；Chromium／Firefox lease 模块 33 passed，close receipt 模块 26 passed，无 skip；Firefox 原 allocation 已关闭，旁路 browser 仍连接 | 仅本地主机两个 browser engine 与受控 cleanup 入口；独立远程 Runner／Windows 服务部署、长稳与正式 UI 领域矩阵、其余资源与完整 A3/E3/E4、P0/H07、A2-2／A2-3 和 B/C/D/E/F 其余出口仍开放 | 本节和一个测试文件同一独立提交，ID 见交付 |
+
+本步只补齐 Firefox 与 Chromium 共用 cleanup 契约的本机子出口，不表示完整 A3、UI 自动化模式或全系统完成；goal 保持 active，剩余开发与验收仍粗估 **4–8 周有效工作**，另计身份、供应商、跨主机环境与发布等待。
