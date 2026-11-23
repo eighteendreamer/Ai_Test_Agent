@@ -8,7 +8,9 @@ from tests.isolated_live_services import (
     assert_isolated_settings,
     assert_pgvector_extension_version,
     assert_postgres_data_volume,
+    assert_redisearch_available,
     assert_service_port_binding,
+    assert_vector_redis_container_is_ephemeral,
     configure_isolated_environment,
     verify_isolated_containers,
 )
@@ -71,11 +73,71 @@ def test_isolated_environment_can_select_an_explicit_loopback_redis_container():
     assert_isolated_settings(settings, redis_target=("127.0.0.1", 56380, 11))
 
 
+def test_isolated_environment_can_select_db0_only_for_an_explicit_vector_container():
+    environment = {
+        "QA_ISOLATED_REDIS_CONTAINER": "aiqa-v4-redis-test-vector-live",
+        "QA_ISOLATED_REDIS_HOST_PORT": "56381",
+        "QA_ISOLATED_REDIS_DATABASE": "0",
+    }
+
+    configure_isolated_environment(environment)
+
+    expected = "redis://127.0.0.1:56381/0"
+    assert environment["DATABASE__REDIS_URL"] == expected
+    assert environment["QA_ISOLATED_RUNTIME_REDIS_URL"] == expected
+    settings = SimpleNamespace(database=SimpleNamespace(
+        postgres_host="127.0.0.1",
+        postgres_port=55439,
+        postgres_user="postgres",
+        postgres_database="qa_agent_test",
+        redis_url=expected,
+    ))
+    assert_isolated_settings(settings, redis_target=("127.0.0.1", 56381, 0))
+
+
+def test_isolated_environment_rejects_db0_without_dedicated_vector_container():
+    environment = {
+        "QA_ISOLATED_REDIS_CONTAINER": "aiqa-v4-redis-test",
+        "QA_ISOLATED_REDIS_HOST_PORT": "56379",
+        "QA_ISOLATED_REDIS_DATABASE": "0",
+    }
+
+    with pytest.raises(ValueError, match="requires an explicitly selected vector test container"):
+        configure_isolated_environment(environment)
+
+
 def test_isolated_environment_rejects_redis_databases_outside_the_test_allowlist():
-    environment = {"QA_ISOLATED_REDIS_DATABASE": "0"}
+    environment = {"QA_ISOLATED_REDIS_DATABASE": "9"}
 
     with pytest.raises(ValueError, match="QA_ISOLATED_REDIS_DATABASE must be one of 11, 12, 13, 14, 15"):
         configure_isolated_environment(environment)
+
+
+def test_dedicated_vector_redis_has_no_persistent_mounts():
+    assert_vector_redis_container_is_ephemeral([])
+    assert_vector_redis_container_is_ephemeral(None)
+
+    with pytest.raises(ValueError, match="must not have persistent mounts"):
+        assert_vector_redis_container_is_ephemeral([{
+            "Type": "volume",
+            "Name": "qa-vector-redis-data",
+            "Destination": "/data",
+        }])
+
+
+def test_dedicated_vector_redis_preflight_requires_redisearch():
+    class RedisSearchClient:
+        def execute_command(self, *args):
+            assert args == ("FT._LIST",)
+            return []
+
+    class PlainRedisClient:
+        def execute_command(self, *args):
+            raise RuntimeError("unknown command 'FT._LIST'")
+
+    assert_redisearch_available(RedisSearchClient())
+    with pytest.raises(RuntimeError, match=r"requires RediSearch \(FT\._LIST\)"):
+        assert_redisearch_available(PlainRedisClient())
 
 
 def test_isolated_settings_reports_selected_redis_target_when_database_path_is_invalid():

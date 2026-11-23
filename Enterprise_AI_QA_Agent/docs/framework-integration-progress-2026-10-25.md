@@ -29620,3 +29620,45 @@ finally 恢复读回 `tick=9872/freq=8,092,955`，随后将 timesyncd 恢复到�
 | B／§5.1、§15（跨 Turn 协议漂移的 claim 前拒绝子步） | §749 SDK 跨 Turn 基线；§750 本步 | `Agent_Server/tests/test_framework_context_transcript.py`；生产复用 `FrameworkContextService.compatible_asset` 与 `FrameworkWorkerCapabilities.require_transcript_format` | 两个有效摘要 provider／transport 漂移负例；目标 8 passed、模块 55 passed；compileall/diff check 通过 | 本步不证明真实 provider 签名互通；当前策略对协议不同显式 defer。真实供应商／经过验收的跨协议投影仍待，未提供 endpoint 费用上限／硬限额，故不发送外部请求；H07、A2-2 个人身份／正式裁决、A2-3/A3/B/C/D/E/F 其余出口及整体仍开放 | 测试与本节单独提交，见本步交付 |
 
 本步只补足 B 的跨 provider／transport reader 门禁负例，不表示 B、P0 或全系统完成；整体 v4 goal 继续 active，剩余仍估 **4–8 周有效开发与验收**，另计身份、供应商／环境和发布等待。
+
+## 751. v4 A3／H06／§10.1、§11：隔离 RedisSearch DB0 的 Memory 与 case replica 真实回归（2026-11-24）
+
+### 依据与差异
+
+承接 §430、§433–§456 的真实 RediSearch vector 阻塞。原 `tests.isolated_live_services` 仅允许 Redis DB11–15，而 `RedisVectorStore.create_index()` 按当前真实 RedisSearch 契约必须使用 DB0；已有隔离 Redis 的 DB0 有一条 `qa:tasks:cleanup` key，故不清理、不重用，也不把 DB2 的显式拒绝当作业务验收。已验证该隔离 Redis 镜像包含 RediSearch，但仍需让运行入口只能选择新建的 vector 专用无卷容器。
+
+参考位置 → 问题 → 采用方式：现有 `tests.isolated_live_services` 的容器名／端口／PG 卷预检、`tests/test_isolated_live_services.py` 的目标拒绝测试、Redis Search `FT._LIST` 和 `RedisVectorStore.create_index()` 的 DB0 契约 → DB0 无法进入真实 vector assertions，普通 DB11–15 运行入口也不应扩大到共享或持久 DB0 → 增加仅对显式 `aiqa-v4-redis-test-vector-*` 容器＋显式 loopback 端口开放 DB0 的隔离选择；DB0 路径额外拒绝任何持久挂载，并只读要求 RediSearch `FT._LIST` 可用。默认 DB15、可选 DB11–14 与普通容器范围不变；无业务代码、依赖或共享 Redis 改动。
+
+### TDD 与实际验证
+
+新增 DB0 vector 容器选择测试先在旧 helper 下失败：有效的专用 DB0 目标被原 11–15 allowlist 拒绝；同时保留“普通测试容器必须拒绝 DB0”的负例。实现后首次 helper 模块运行有 1 个测试消息匹配器不一致并提示 Python 正则转义弃用；修正为匹配实际安全错误文本及 raw regex 后，普通入口 **19 passed／0 skip**。向量入口通过真实预检后同一 helper 模块再次 **19 passed／0 skip**。挂载和 Search 可用性由独立 helper 测试覆盖。
+
+使用本机已缓存 Redis 镜像 digest `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848` 启动一次性容器 `aiqa-v4-redis-test-vector-20261124`：仅发布 `127.0.0.1:56381`、128 MiB 限额、无挂载、`--rm`，不访问镜像仓库。只读预检确认 Redis 8.10.3、RediSearch 8.10.1、DB0 初始 0 key／0 index；PG 只连接独立 `127.0.0.1:55439/qa_agent_test`，server 19.0、pgvector available／installed 均为 0.8.6。测试结束再次读得 vector DB0 为 0 key／0 index；DB11–15、现有 Redis DB0、共享 `bigdata-major`／5432 均未连接或修改。
+
+```powershell
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-vector-20261124'
+$env:QA_ISOLATED_REDIS_HOST_PORT='56381'
+$env:QA_ISOLATED_REDIS_DATABASE='0'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_isolated_live_services.py -q -x -rs --tb=short
+# 只读 PG19／pgvector 0.8.6 + RedisSearch DB0 预检；19 passed／0 skip
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_memory_vector_replica_reconciliation.py -q -x -rs --tb=short
+# 123 passed／124.44 秒，无 failure／error／skip／deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_case_embedding_replica.py tests/test_case_embedding_replica_receipts.py tests/test_case_embedding_application.py -q -x -rs --tb=short
+# 82 passed／102.55 秒，无 failure／error／skip／deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_memory_vector_replica.py -q -x -rs --tb=short
+# 8 passed／5.16 秒，无 skip/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_redis_vector_store.py tests/test_redis_vector_store_runtime.py -q -x -rs --tb=short
+# 21 passed／0.74 秒，无 skip/deselect
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/isolated_live_services.py tests/test_isolated_live_services.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall 与 diff-check 退出 0；No broken requirements found
+```
+
+该证据把 §430／§433 的 DB0 setup 阻塞推进为真实 PG／RedisSearch 下的 Memory replica diagnosis、exact target query/repair、case replica intent／verified receipt、ACK-loss、application proof 和原子边界回归；embedding/provider 均按原测试使用受控结果，没有真实供应商调用。它不等同真实 embedding provider、跨主机 Redis、容量／长期保留或生产副作用验收；cleanup 的真实外部删除、P0/H07、A2-2 人工身份／裁决和 A2-3/B/C/D/E/F 其余出口仍开放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1、§11（Memory 与 case vector replica 真实目标回归） | §430、§433–456 环境门；§751 本步 | `Agent_Server/tests/isolated_live_services.py`、`Agent_Server/tests/test_isolated_live_services.py`；Memory reconciliation 与 case replica／receipt／application 测试 | helper 两种入口各19绿；真实 Memory reconciliation 123绿、case三模块82绿、Memory replica 8绿、vector store 21绿；PG19／pgvector 0.8.6＋独立 RediSearch DB0；静态检查通过 | 受控 embedding/provider 下的 replica 和回执边界已真实服务验证；真实供应商、跨主机／容量／生产保留、A3其它资源清理及整个 v4 仍待 | 本节与两个 helper 文件同一提交，commit ID 见交付 |
+
+本步关闭的是先前明确 DB0 环境门覆盖的 vector replica 子步，不代表 A3 全部完成；整体 v4 goal 保持 active，剩余有效开发与验收仍粗估 **4–8 周**，另计真实供应商、身份、环境及发布等待。

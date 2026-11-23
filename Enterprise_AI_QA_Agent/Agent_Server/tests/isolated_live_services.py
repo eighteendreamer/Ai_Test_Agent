@@ -22,12 +22,21 @@ REDIS_DATABASE_ENV = "QA_ISOLATED_REDIS_DATABASE"
 REDIS_CONTAINER_ENV = "QA_ISOLATED_REDIS_CONTAINER"
 REDIS_HOST_PORT_ENV = "QA_ISOLATED_REDIS_HOST_PORT"
 ALLOWED_REDIS_DATABASES = frozenset({11, 12, 13, 14, 15})
+REDIS_VECTOR_CONTAINER_PREFIX = "aiqa-v4-redis-test-vector-"
 PGVECTOR_VERSION = "0.8.6"
 
 
 def _isolated_redis_target(environment: MutableMapping[str, str]) -> tuple[str, int, int]:
     raw_database = str(environment.get(REDIS_DATABASE_ENV, REDIS_TARGET[2])).strip()
-    if raw_database not in {str(database) for database in ALLOWED_REDIS_DATABASES}:
+    if raw_database == "0":
+        container = str(environment.get(REDIS_CONTAINER_ENV, "")).strip()
+        raw_port = str(environment.get(REDIS_HOST_PORT_ENV, "")).strip()
+        if not container.startswith(REDIS_VECTOR_CONTAINER_PREFIX) or not raw_port:
+            raise ValueError(
+                f"{REDIS_DATABASE_ENV}=0 requires an explicitly selected vector test container "
+                f"({REDIS_VECTOR_CONTAINER_PREFIX}*) and host port"
+            )
+    elif raw_database not in {str(database) for database in ALLOWED_REDIS_DATABASES}:
         allowed = ", ".join(str(database) for database in sorted(ALLOWED_REDIS_DATABASES))
         raise ValueError(f"{REDIS_DATABASE_ENV} must be one of {allowed}")
     raw_port = str(environment.get(REDIS_HOST_PORT_ENV, REDIS_TARGET[1])).strip()
@@ -164,6 +173,21 @@ def assert_pgvector_extension_version(
         )
 
 
+def assert_vector_redis_container_is_ephemeral(mounts: list[dict] | None) -> None:
+    if mounts:
+        raise ValueError("Dedicated Redis vector test container must not have persistent mounts")
+
+
+def assert_redisearch_available(client) -> None:
+    try:
+        client.execute_command("FT._LIST")
+    except Exception as exc:
+        raise RuntimeError(
+            "Dedicated Redis vector test container requires RediSearch (FT._LIST); "
+            f"received {type(exc).__name__}"
+        ) from None
+
+
 def _docker_inspect(container_name: str, format_string: str) -> str:
     result = subprocess.run(
         ["docker", "inspect", "--format", format_string, container_name],
@@ -197,6 +221,9 @@ def verify_isolated_containers(environment: MutableMapping[str, str] | None = No
     assert_service_port_binding(POSTGRES_CONTAINER, postgres_ports, 5432, POSTGRES_TARGET[1])
     assert_postgres_data_volume(postgres_mounts)
     assert_service_port_binding(redis_container, redis_ports, 6379, redis_target[1])
+    if redis_target[2] == 0:
+        redis_mounts = json.loads(_docker_inspect(redis_container, "{{json .Mounts}}"))
+        assert_vector_redis_container_is_ephemeral(redis_mounts)
 
 
 def verify_isolated_services() -> tuple[str, str]:
@@ -252,6 +279,8 @@ def verify_isolated_services() -> tuple[str, str]:
         if not client.ping():
             raise RuntimeError("Redis test instance did not answer PING")
         redis_version = str(client.info("server").get("redis_version") or "unknown")
+        if redis_database == 0:
+            assert_redisearch_available(client)
     except Exception as exc:
         raise RuntimeError(
             f"Isolated Redis preflight failed at {redis_host}:{redis_port}/{redis_database} "
