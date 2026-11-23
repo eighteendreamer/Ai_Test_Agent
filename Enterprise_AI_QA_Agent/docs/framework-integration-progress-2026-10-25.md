@@ -30168,3 +30168,41 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 | P0／H07／§13.3（固定 2 秒 browser lease 历史自然失租身份复验） | §681 历史失败；§748 计时对照与还原；§763 资源失权日志；§764 本步 | `Agent_Server/tests/test_compatibility_runner_controlled_case.py::test_formal_matrix_uses_original_runner_cli_and_durable_journal[False-openai_chat_completions]`；本步无产品源码修改 | 修复 basetemp setup 错误后，在原 `tsc`／timesyncd 状态下 1 passed；同次 `resource_lease_renew_lost=0`、monitor renew failure=0；JUnit 全 0 failure/error/skip；RustFS 临时资源清理确认 | 当前参数未复现自然失租，不能定位历史时钟写入者或关闭 H07。仍需捕获原失败时间窗的资源／Session 同 attempt owner、Redis／PG／steady clock 样本，并补旧 owner 延迟写、二次失租、重复 delivery 和后续输入矩阵；P0/H07 与 A1/A2/A3/B/C/D/E/F 整体出口未完成 | `9bf9e75af`（§764 复验记录；本次仅回填映射） |
 
 本步是原失败身份的环境复验，不是修复或 H07 完成。整体 goal 保持 active，当前项目仍粗估 **4–8 周有效开发与验收**，身份、供应商费用硬上限、跨主机环境和发布等待另计。
+
+## 765. v4 B／§5.1、§15：四种固定 SDK 的持久跨 Turn 与 legacy 夹层上下文（2026-11-24）
+
+### 依据与范围
+
+承接 §749 的 Chat Completions 跨 Turn 24 组合、§750 的 provider／transport claim 前漂移拒绝，以及 §762 的审批原生 `messages` 当前严格比较复验。§764 表明 H07 原参数短租约样本没有再次失租，故自然失租根因仍未定位；本步只推进与该租约根因无直接依赖的 B／§5.1 上下文消费子步，不关闭 P0/H07。
+
+参考位置 → 问题 → 采用方式：`tests/test_framework_context_runtime.py::test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_input_once` 已通过真实 Deep Agents／Session／PG／Redis 链路覆盖框架 Turn → legacy 夹层 → 新框架 Turn，但只固定 Chat Completions；`tests/test_framework_chat_models.py::TRANSPORTS`、`_provider`、`_reply` 及 `test_native_tool_call_and_signature_survive_archive_and_tool_result` 已提供四种固定 SDK 的本机 loopback 响应和 transport 原生工具配对；固定 LangChain OpenAI Responses SDK 将 `response.id` 用作 `AIMessage.id`，固定 LangGraph `add_messages` 以消息 ID 合并 → 缺少四种真实 SDK 经持久 transcript 和服务重建消费同一历史的证据 → 扩展原服务重建 Harness 至四种 transport，为每次 loopback 回复生成唯一身份；线上上下文逐项核对历史、legacy 中间输入、当前输入只出现一次。Gemini 按其既有 SDK 测试验证 `functionCall`／`functionResponse` 名称配对，不假定 OpenAI `call_id` 会在线传输。没有生产代码、API、schema、依赖或真实供应商调用。
+
+### TDD 与实际验证
+
+第一次有效隔离运行的 **1 passed、1 failed／26.06 秒**发现新增参数沿用了 `make_binding()` 默认 `openai_chat_completions`，与 Responses 配置不符；生产 `RuntimeService` 的 provider／transport 门禁正确拒绝了错误测试绑定。为绑定显式写入同一测试冻结配置的 provider／transport 后，第二次 **2 failed、2 passed／31.63 秒**暴露另外两处测试数据问题：Responses `_reply` 对每次模型请求复用 `resp_fixture`，LangGraph 按同一消息 ID 替换既有 AIMessage，最终原生终态因此确实缺少当前 user 的 assistant 响应；将每次 response 及 Responses 输出消息 ID 设为唯一后消失。Gemini 原断言要求 wire 含 `previous-call`，与固定 SDK 的 `functionCall`／`functionResponse` 协议不符；改为按 SDK 已有合同检查同名调用／结果配对。上述失败均来自 Harness 绑定或合成数据／断言，不是通过放宽生产恢复校验得到绿色。独立的四 transport 目标组 **4 passed／31.57 秒**；随后移除诊断辅助代码后又在最终源码运行完整模块。
+
+最终验证命令与结果：
+
+```powershell
+# 隔离入口先确认 PG19／pgvector 0.8.6 与 Redis 目标，再运行真实持久跨 Turn Harness。
+E:\MiniConda3\envs\Agent\python.exe -m tests.isolated_live_services -- tests/test_framework_context_runtime.py -q -rs --tb=short --junitxml=.codex-logs/b-context-runtime-full-20261124.xml
+# PostgreSQL 19.0／pgvector 0.8.6 at 127.0.0.1:55439/qa_agent_test；Redis 8.10.3 at 127.0.0.1:56379/15；40 passed／191.24 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_chat_models.py -q -rs --tb=short --junitxml=.codex-logs/b-framework-chat-models-20261124.xml
+# 51 passed／32.54 秒，无 skip；四 SDK native tool／signature、usage 与 stream 合同。
+
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_framework_context_transcript.py tests/test_framework_turn_context.py -q -rs --tb=short --junitxml=.codex-logs/b-context-transcript-turn-20261124.xml
+# 79 passed／7.29 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_context_runtime.py
+```
+
+首次相对路径拼接错误被 PowerShell 拒绝，未启动测试；之后使用上述固定 Python 环境和正确工作目录执行。`compileall` 退出 0。Ruff 检查未能运行：该固定环境返回 `No module named ruff`，未安装依赖。隔离入口没有连接／查询／配置／重启共享 `bigdata-major`／5432；全部模型请求只到进程内本机 loopback 合成服务，不访问真实供应商。`.codex-logs/` 保留原件且不提交。
+
+### 本步出口
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1、§15（官方四 transport 的持久跨 Turn、服务重建、legacy 夹层与当前输入唯一性） | §749 已有 Chat 24 组合；§750 协议漂移准入；§762 P0 messages 当前复验；§764 H07 未复现说明；§765 本步 | `Agent_Server/tests/test_framework_context_runtime.py::test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_input_once`；沿用 `test_framework_chat_models.py` 官方 SDK／loopback fixture；无生产代码修改 | 隔离 PG19／Redis context runtime 40 passed；四 transport 重建子组 4 passed；SDK 51 passed；transcript／turn-context 79 passed；compileall 通过 | 仅证明本机固定 SDK＋合成 endpoint、真实隔离 PG／Redis 的该跨 Turn 子链。跨 Turn 的各协议原生签名端到端矩阵、真实 provider 签名／计费、独立 Worker／跨主机、B 总验收仍待；H07 根因、A2-2 无个人 SSO 的人工身份／正式裁决、A2-3/A3/C/D/E/F 仍开放 | 测试与本节同一提交，commit ID 见本次交付 |
+
+本步扩展已验证的上下文路径，不代表 B、P0 或全系统完成。整体 v4 goal 保持 active；剩余仍粗估 **4–8 周有效开发与验收**，个人身份／供应商费用硬上限、跨主机环境与发布等待另计。

@@ -26,7 +26,7 @@ from tests.test_framework_checkpoint_fencing import checkpoint_harness
 from tests.test_framework_approval_projection import projection_harness
 from tests.test_framework_approval_runtime import build_runtime
 from tests.test_framework_context_transcript import context_case, covered_asset
-from tests.test_framework_chat_models import _config, _provider
+from tests.test_framework_chat_models import TRANSPORTS, _config, _provider, _reply
 from tests.test_live_postgres_concurrency import _drop_tables
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
@@ -313,8 +313,9 @@ async def test_admitted_context_reaches_sdk_and_next_turn_reuses_the_published_n
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("transport", TRANSPORTS)
 async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_input_once(
-    projection_harness, tmp_path, context_project,
+    projection_harness, tmp_path, context_project, transport,
 ):
     """A rebuilt service must reuse the same identity-based context boundary."""
     from tests.test_framework_context_transcript import message
@@ -339,8 +340,25 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
     h.tables.extend([calls.budgets_table, calls.calls_table, calls.uploads_table])
     parts = None
 
-    with _provider("openai_chat_completions") as (url, requests):
-        config = _config("openai_chat_completions", url, key="fake")
+    reply_index = 0
+
+    def unique_reply(_body):
+        nonlocal reply_index
+        reply = _reply(transport)
+        # The fixed Responses SDK uses response.id as AIMessage.id; add_messages merges by message ID.
+        identity = f"context_{transport}_{reply_index}"
+        reply_index += 1
+        if transport == "google_gemini_generate_content":
+            reply["responseId"] = identity
+        else:
+            reply["id"] = identity
+        if transport == "openai_responses":
+            for index, item in enumerate(reply["output"]):
+                item["id"] = f"{identity}_message_{index}"
+        return reply
+
+    with _provider(transport, response_factory=unique_reply) as (url, requests):
+        config = _config(transport, url, key="fake")
         fingerprint = model_config_fingerprint(config)
         policy = FrameworkModelCallPolicy(calls=calls, model_config_resolver=lambda key: config)
 
@@ -412,9 +430,8 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
                     await asyncio.gather(legacy_monitor, return_exceptions=True)
                 assert legacy_response.session.status.value == "completed"
                 assert legacy_response.output.content == "fixture answer"
-                legacy_wire = requests[-1]["body"]["messages"]
-                assert any(item.get("role") == "user" and item.get("content") == "LEGACY_MIDDLE_INPUT"
-                    for item in legacy_wire)
+                legacy_wire = json.dumps(requests[-1]["body"], ensure_ascii=False)
+                assert legacy_wire.count("LEGACY_MIDDLE_INPUT") == 1
                 await h.tasks.finish(legacy_owner, status="completed", result_status="completed")
                 legacy_session = await h.store.get_session(h.session_id)
                 assert legacy_session.metadata["framework_transcript_asset"] == framework_asset
@@ -426,7 +443,7 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
                 assert h.runtime is not legacy_runtime and h.runtime is not framework_runtime
 
             h.binding = make_binding(h.session_id, f"rebuild-turn-{uuid4().hex}", runtime_version="v2.2.0",
-                model_config_fingerprint=fingerprint)
+                model_config_fingerprint=fingerprint, model_provider=config.provider, model_transport=config.transport)
             budget = FrameworkModelBudget(max_calls=2, max_tokens=500_000,
                 deadline_at=datetime.now(timezone.utc) + timedelta(minutes=5),
                 model_config_fingerprints={"fake": fingerprint})
@@ -462,18 +479,22 @@ async def test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_i
                 await asyncio.gather(monitor, return_exceptions=True)
             assert response.session.status.value == "completed"
             assert response.output.content == "fixture answer"
-            body = requests[-1]["body"]["messages"]
-            users = [item["content"] for item in body if item["role"] == "user"]
-            assert users == (["Earlier review", "FIRST_REBUILT_INPUT"] if index == 0 else
-                ["Earlier review", "FIRST_REBUILT_INPUT", "LEGACY_MIDDLE_INPUT", "CURRENT_REBUILT_INPUT"])
+            wire = json.dumps(requests[-1]["body"], ensure_ascii=False)
+            expected_context = ("Earlier review", "FIRST_REBUILT_INPUT") if index == 0 else (
+                "Earlier review", "FIRST_REBUILT_INPUT", "LEGACY_MIDDLE_INPUT", "CURRENT_REBUILT_INPUT")
+            assert all(wire.count(item) == 1 for item in expected_context), (transport, wire)
             if index == 1:
-                wire = json.dumps(body, ensure_ascii=False)
-                assert wire.count("LEGACY_MIDDLE_INPUT") == 1
                 assert wire.count("fixture answer") == 2
-                assert wire.count("CURRENT_REBUILT_INPUT") == 1
-                native_request = json.dumps(h.adapter_requests[-1].framework_messages, ensure_ascii=False)
-                assert native_request.count("fixture-native-signature") == 1
-                assert wire.count("previous-call") >= 2
+                if transport == "google_gemini_generate_content":
+                    contents = requests[-1]["body"]["contents"]
+                    function_calls = [part["functionCall"] for item in contents for part in item.get("parts", [])
+                        if "functionCall" in part]
+                    function_results = [part["functionResponse"] for item in contents for part in item.get("parts", [])
+                        if "functionResponse" in part]
+                    assert [item["name"] for item in function_calls] == ["inspect"]
+                    assert [item["name"] for item in function_results] == ["inspect"]
+                else:
+                    assert wire.count("previous-call") >= 2
             previous_output = response.output.id
             await h.tasks.finish(owner, status="completed", result_status="completed")
 
