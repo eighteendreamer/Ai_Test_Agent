@@ -4,13 +4,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, Callable
+from typing import Any
 
 from src.modes.api_testing_mode.campaign_state import (
     ApiTestTask,
     CredentialSession,
     ExecutionPolicy,
 )
+from src.modes.api_testing_mode.checkpoint import CheckpointCallback, emit_campaign_checkpoint
 from src.modes.api_testing_mode.contracts import (
     EXECUTION_MODE_AUTH,
     EXECUTION_MODE_READ,
@@ -42,7 +43,6 @@ from src.runtime.store import SessionStore
 from src.runtime.postgres_api_credential_store import ApiCredentialReferenceError
 from src.schemas.session import MessageRole, SessionStatus
 
-CheckpointCallback = Callable[[str, ApiTestTask, list[ApiTestTask]], None]
 logger = logging.getLogger("uvicorn.error.api_testing_mode.coordinator")
 
 
@@ -745,12 +745,8 @@ class ApiSubagentCoordinator:
         self._emit_checkpoint("task_failed", task)
 
     def _emit_checkpoint(self, event_type: str, task: ApiTestTask) -> None:
-        if self._checkpoint_callback is None:
-            return
-        try:
-            self._checkpoint_callback(event_type, task, self._pool.all_tasks)
-        except Exception:
-            return
+        emit_campaign_checkpoint(self._checkpoint_callback, event_type, task,
+            self._pool.all_tasks, coordinator="subagent")
 
     def _propagate_auth_ref(self, auth_ref: str, *, source_task_id: str) -> None:
         propagate_auth_ref(self._pool.all_tasks, auth_ref, source_task_id=source_task_id)

@@ -13,6 +13,11 @@ import logging
 from typing import Any, Callable, Awaitable
 
 from src.modes.api_testing_mode.campaign_state import ApiTestTask, ExecutionPolicy
+from src.modes.api_testing_mode.checkpoint import (
+    ApiCampaignCheckpointError,
+    CheckpointCallback,
+    emit_campaign_checkpoint,
+)
 from src.modes.api_testing_mode.contracts import (
     EXECUTION_MODE_AUTH,
     EXECUTION_MODE_READ,
@@ -44,7 +49,6 @@ from src.modes.api_testing_mode.auth_refresh import (
 
 # Type alias for the executor callback.
 TaskExecutorFn = Callable[[ApiTestTask], Awaitable[ApiTestTask]]
-CheckpointCallback = Callable[[str, ApiTestTask, list[ApiTestTask]], None]
 logger = logging.getLogger("uvicorn.error.api_testing_mode.coordinator")
 
 
@@ -268,6 +272,10 @@ class ApiTestCoordinator:
                     self._pool.mark_failed(task.task_id, result.last_error or "execution_failed")
                     self._pool.record_reconciliation(task)
                     self._emit_checkpoint("task_failed", task)
+        except ApiCampaignCheckpointError:
+            # A failed checkpoint is not an executor failure. Preserve any
+            # known HTTP outcome and stop before retrying or dispatching work.
+            raise
         except Exception as exc:
             self._pool.mark_failed(task.task_id, str(exc))
             self._pool.record_reconciliation(task)
@@ -279,12 +287,8 @@ class ApiTestCoordinator:
                 self._write_running = False
 
     def _emit_checkpoint(self, event_type: str, task: ApiTestTask) -> None:
-        if self._checkpoint_callback is None:
-            return
-        try:
-            self._checkpoint_callback(event_type, task, self._pool.all_tasks)
-        except Exception:
-            return
+        emit_campaign_checkpoint(self._checkpoint_callback, event_type, task,
+            self._pool.all_tasks, coordinator="direct")
 
     def _propagate_auth_ref(self, auth_ref: str, *, source_task_id: str) -> None:
         """Propagate the latest auth session to tasks depending on this auth step.

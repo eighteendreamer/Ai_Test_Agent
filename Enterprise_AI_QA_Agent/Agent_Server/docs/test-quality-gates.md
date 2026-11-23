@@ -1681,3 +1681,18 @@ git diff --check
 ```
 
 loopback 轨迹确认 `GET B → POST A → GET A`；独立 GET ToolJob completed，回读 `{resource_id: A, status: created}`，写入列表只有一次原 POST。查询前后原 ToolJob、expired task、`recovery_required` reconciliation 与审批 `applied_at=None` 均逐项相等。f764 的 future-turn 拒绝用例通过，说明新用户任务在原故障对账前仍不能 claim；该轮 helper `test_exit=0`，但 `restore_exit=4`，因此单列环境恢复告警。诊断发现 `postgresql.auto.conf` 的 `listen_addresses='*'` 覆盖了已还原主配置，HBA 另含 `0.0.0.0/0` 与 `::/0` 两条 SCRAM 规则。已核验历史 `/tmp/f700-*restore` 副本与预期 SHA 一致，恢复主配置和 HBA、将两文件 owner/mode 还原为 `postgres:postgres`／640，并执行 `ALTER SYSTEM RESET listen_addresses` 后重启。复验 `postgresql.conf`／`pg_hba.conf` SHA256 为原值 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`SHOW listen_addresses=localhost`，`pg_isready` accepting connections，宿主 `127.0.0.1:5432` 可连；3 秒后 SHA 与监听值仍一致。只删除 auto.conf 的 `listen_addresses` 覆盖并保留其它设置，没有该文件全量修改前哈希可对照。证据使用真实 PostgreSQL／Redis、spawn Worker、项目 API Runner 与本机 loopback，不含真实供应商、外部业务目标、RustFS 或 E4；ruff/mypy 未运行。未知写仍待针对原 ToolJob 的 effect 对账与审批裁决，不可将本只读结果当成已完成。
+
+§728 A2-2／v4 §9.2、§10.1–10.2、§15：在正式 API campaign 两条执行路径验证 checkpoint callback 是执行前置边界。新增三项红测分别覆盖 direct HTTP executor 前、subagent Worker 派发前和 HTTP 成功后的终态 checkpoint：原实现两条 coordinator 都吞掉 callback 异常，三个用例均因缺少预期异常而失败；修复后通过共用错误发射器记录非敏感结构化字段并向调用方传播，direct 路径不会将其当普通 HTTP 错误重试，已知 HTTP 完成结果不被改写。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_api_checkpoint_persistence.py -q -rs --tb=short
+# 初次红测：3 failed（checkpoint callback 异常被吞）；修复后 3 passed／1.40 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_api_checkpoint_persistence.py tests/test_api_unknown_write_recovery.py tests/test_api_task_executor_recovery.py tests/test_api_dependency_admission.py tests/test_api_mode_session_isolation.py -q -rs --tb=short
+# 50 passed／19.91 秒，无 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/modes/api_testing_mode/checkpoint.py src/modes/api_testing_mode/coordinator.py src/modes/api_testing_mode/subagent_coordinator.py tests/test_api_checkpoint_persistence.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+git diff --check
+```
+
+这些用例为进程内 coordinator 与 loopback fixture，不是 PostgreSQL／Redis、spawn Worker 或供应商验收。父仓库 `.gitignore` 新增该正式测试文件的单文件白名单，未放开整目录。ruff 未运行（环境无模块），mypy 未运行。本步为避免修改共享 `bigdata-major` 没有运行 live PG；缓存 Docker 镜像可在现有共享容器文件层访问 PG19 二进制，但从同镜像创建的新容器缺少对应 `initdb` 路径，失败容器已移除，空卷保留。共享数据库未被本步修改、重启或连接；独立 PostgreSQL 19 实例及其真实集成矩阵仍待。
