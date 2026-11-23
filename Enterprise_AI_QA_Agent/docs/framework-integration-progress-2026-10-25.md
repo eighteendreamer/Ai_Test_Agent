@@ -30145,7 +30145,7 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| P0／H07、C／§6.3、§11、§13.3（资源续租失权的 owner 与 steady window 诊断） | §681 原 Redis 自然失租；§682 clock probe；§745 Session heartbeat；§748 时钟对照；§763 本步 | `Agent_Server/src/runtime/resource_lease_manager.py`；`tests/test_resource_lease_manager.py`、`tests/test_live_resource_leases.py`；复用 `SessionService` §745 诊断与现有 ContextFormatter | fail-first 缺 request ID；修复后 35 单测、1 个真实 TTL 到期样本、3 个真实 Redis monitor 窗口、3 个 Session heartbeat 消费测试通过；compileall／pip check／diff check 通过 | 仅增加可关联诊断，不证明自然失租首因已修复；日志只在 renewal 返回拒绝时产生，不能抓取已消失 owner 的历史 Redis TIME/PTTL。仍需在同一自然失租窗口关联 Session／资源 attempt、Redis／PG 时间证据并覆盖旧 owner 延迟写、二次失租、重复投递与后续输入；P0/H07、A1/A2/A3/B/C/D/E/F 总出口继续开放 | 本节与两源码测试文件为同一独立提交，ID 见交付报告 |
+| P0／H07、C／§6.3、§11、§13.3（资源续租失权的 owner 与 steady window 诊断） | §681 原 Redis 自然失租；§682 clock probe；§745 Session heartbeat；§748 时钟对照；§763 本步 | `Agent_Server/src/runtime/resource_lease_manager.py`；`tests/test_resource_lease_manager.py`、`tests/test_live_resource_leases.py`；复用 `SessionService` §745 诊断与现有 ContextFormatter | fail-first 缺 request ID；修复后 35 单测、1 个真实 TTL 到期样本、3 个真实 Redis monitor 窗口、3 个 Session heartbeat 消费测试通过；compileall／pip check／diff check 通过 | 仅增加可关联诊断，不证明自然失租首因已修复；日志只在 renewal 返回拒绝时产生，不能抓取已消失 owner 的历史 Redis TIME/PTTL。仍需在同一自然失租窗口关联 Session／资源 attempt、Redis／PG 时间证据并覆盖旧 owner 延迟写、二次失租、重复投递与后续输入；P0/H07、A1/A2/A3/B/C/D/E/F 总出口继续开放 | `a9971111c`（代码、测试与本节） |
 
 本步只弥补 H07 资源续租诊断与 Session heartbeat 的关联缺口；没有重试环境对照或以时钟异常推定根因。整体 v4 goal 继续 active，当前剩余仍粗估 **4–8 周有效开发与验收**，另计 A2-2 个人身份、供应商硬费用上限、跨主机环境和发布等待。
 
@@ -30165,6 +30165,6 @@ E:\MiniConda3\envs\Agent\python.exe -m pip check
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| P0／H07／§13.3（固定 2 秒 browser lease 历史自然失租身份复验） | §681 历史失败；§748 计时对照与还原；§763 资源失权日志；§764 本步 | `Agent_Server/tests/test_compatibility_runner_controlled_case.py::test_formal_matrix_uses_original_runner_cli_and_durable_journal[False-openai_chat_completions]`；本步无产品源码修改 | 修复 basetemp setup 错误后，在原 `tsc`／timesyncd 状态下 1 passed；同次 `resource_lease_renew_lost=0`、monitor renew failure=0；JUnit 全 0 failure/error/skip；RustFS 临时资源清理确认 | 当前参数未复现自然失租，不能定位历史时钟写入者或关闭 H07。仍需捕获原失败时间窗的资源／Session 同 attempt owner、Redis／PG／steady clock 样本，并补旧 owner 延迟写、二次失租、重复 delivery 和后续输入矩阵；P0/H07 与 A1/A2/A3/B/C/D/E/F 整体出口未完成 | 本节为复验结果 docs-only 提交，ID 见交付报告 |
+| P0／H07／§13.3（固定 2 秒 browser lease 历史自然失租身份复验） | §681 历史失败；§748 计时对照与还原；§763 资源失权日志；§764 本步 | `Agent_Server/tests/test_compatibility_runner_controlled_case.py::test_formal_matrix_uses_original_runner_cli_and_durable_journal[False-openai_chat_completions]`；本步无产品源码修改 | 修复 basetemp setup 错误后，在原 `tsc`／timesyncd 状态下 1 passed；同次 `resource_lease_renew_lost=0`、monitor renew failure=0；JUnit 全 0 failure/error/skip；RustFS 临时资源清理确认 | 当前参数未复现自然失租，不能定位历史时钟写入者或关闭 H07。仍需捕获原失败时间窗的资源／Session 同 attempt owner、Redis／PG／steady clock 样本，并补旧 owner 延迟写、二次失租、重复 delivery 和后续输入矩阵；P0/H07 与 A1/A2/A3/B/C/D/E/F 整体出口未完成 | `9bf9e75af`（§764 复验记录；本次仅回填映射） |
 
 本步是原失败身份的环境复验，不是修复或 H07 完成。整体 goal 保持 active，当前项目仍粗估 **4–8 周有效开发与验收**，身份、供应商费用硬上限、跨主机环境和发布等待另计。
