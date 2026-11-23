@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_to_dict
 
+from src.api.api_auth_middleware import APIAuthenticationMiddleware
 from src.api.routes.sessions import router as sessions_router
 from src.application.orchestration.input_orchestrator_service import InputOrchestratorService
 from src.application.projects.project_service import ProjectService
@@ -20,7 +21,13 @@ from src.runtime.store import InMemorySessionStore
 from src.runtime.postgres_session_store import _session_from_row
 from src.schemas.project import ProjectCreateRequest
 from src.schemas.framework_transcript import framework_transcript_asset
-from src.schemas.session import CreateSessionRequest, ExecutionRequest, ToolApprovalRequest, ToolApprovalStatus
+from src.schemas.session import (
+    CreateSessionRequest,
+    ExecutionRequest,
+    SessionSnapshot,
+    ToolApprovalRequest,
+    ToolApprovalStatus,
+)
 
 
 def _run(awaitable):
@@ -298,6 +305,64 @@ def test_public_session_detail_hides_native_asset_without_modifying_runtime_sour
     assert messages[-1]["data"]["id"] == "framework-input:turn-next"
     assert messages[-1]["data"]["content"] == request.user_message
     assert _run(store.get_session(session_id)).metadata["framework_transcript_asset"] == asset
+
+
+def test_snapshot_graph_state_is_opt_in_and_authentication_gated():
+    app, _, store = _build_app()
+    token = "snapshot-test-token-" + "x" * 40
+    app.add_middleware(
+        APIAuthenticationMiddleware,
+        api_token=token,
+        api_v1_prefix="/api/v1",
+        app_env="test",
+    )
+    created = _request(
+        app,
+        "POST",
+        "/api/v1/sessions",
+        json={"title": "Snapshot visibility contract"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert created.status_code == 200
+    session_id = created.json()["id"]
+    graph_state = {
+        "turn_id": "private-turn",
+        "framework_messages": [{"type": "human", "data": {"content": "private-native-transcript"}}],
+        "context_bundle": {"system_prompt": "private-frozen-prompt"},
+    }
+    _run(store.save_snapshot(session_id, SessionSnapshot(
+        id="snapshot-private", session_id=session_id, version=1, stage="completed",
+        created_at=datetime.now(timezone.utc), graph_state=graph_state)))
+
+    denied = _request(
+        app,
+        "GET",
+        f"/api/v1/sessions/{session_id}/snapshots?include_graph_state=true",
+    )
+    assert denied.status_code == 401
+
+    headers = {"Authorization": f"Bearer {token}"}
+    compact = _request(
+        app,
+        "GET",
+        f"/api/v1/sessions/{session_id}/snapshots",
+        headers=headers,
+    )
+    full = _request(
+        app,
+        "GET",
+        f"/api/v1/sessions/{session_id}/snapshots?include_graph_state=true",
+        headers=headers,
+    )
+    detail = _request(app, "GET", f"/api/v1/sessions/{session_id}", headers=headers)
+
+    assert compact.status_code == full.status_code == detail.status_code == 200
+    assert compact.json()[0]["graph_state"] == {}
+    assert full.json()[0]["graph_state"] == graph_state
+    assert detail.json()["last_snapshot"]["graph_state"] == {"turn_id": "private-turn"}
+    assert "private-native-transcript" not in compact.text + detail.text
+    assert "private-frozen-prompt" not in compact.text + detail.text
+    assert _run(store.get_latest_snapshot(session_id)).graph_state == graph_state
 
 
 def test_internal_session_creation_retains_native_asset_but_does_not_expose_it(monkeypatch):
