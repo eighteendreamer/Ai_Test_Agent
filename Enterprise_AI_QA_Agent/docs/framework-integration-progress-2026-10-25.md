@@ -28915,3 +28915,19 @@ PG bridge 恢复 `postgresql.conf`／`pg_hba.conf` 原 SHA256 `267422eccc480967d
 | A2-2 ToolJob 原结果引用与资产空窗只读重建；§9.2、§10.2、§15 | §723；承接 §722 reader、§714–§717 原生消息核验 | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_approval_result_reconstruction.py`；f748 三个完整消费者文件 111 passed；真实 PG／Redis、本机 loopback、配置恢复；compileall／pip check／diff check 通过 | 本步仅覆盖 API Runner 已知成功 GET 的原 ToolJob 恢复；其它 A2-2 必要材料／故障窗口、未知 Runner 效果与供应商验收仍待；P0 H07、A2-3、A3、B/C/D/E/F 与 E4 继续开放 | 测试与本节同一提交，commit ID 见本轮交付报告 |
 
 本步不放宽原生 `messages` 比较、不改权限，也不改变生产 API；仅确认现有审批结果 reader 可消费真实项目 API Runner 的已知 ToolJob 终态。A2-2 及全系统目标继续 active，后续仍按 v4 §15 推进，不把此子步视作整体完成。
+
+## 724. A2-2／v4 §9.2、§10.2、§15：真实 API Runner 经独立 Worker 强杀后只读复用 ToolJob（2026-11-23）
+
+续接 §723 `0080e6e47`。审阅 §717 的强杀路径 `test_original_approval_worker_hard_kill_recovers_only_original_projections` 与子进程工厂 `tests/test_framework_task_control.py::_run_framework_worker` 后发现：既有独立 Worker 一律把选中工具替换成 `inspect_value` schema 和 `counted_tool` 假处理器，所以其强杀虽真实，领域 API Runner 并未运行。依据位置 → 问题 → 本项目采用方式：生产 `ToolRuntimeService._run_api_test_runner` → `ApiTestingModeRuntime._execute_dispatched_task` → `ApiTaskExecutor.execute`，以及 `ToolRegistry` 内置 `api-test-runner` 描述符 → §723 已验同进程结果空窗，但独立 Worker 强杀链绕过真实 Runner → 仅改测试工厂：保留 API Runner 原描述符／handler，在进程内包装实际 handler 计数；其他工具仍用原受控 handler，不改生产权限、调度、恢复或 ToolJob 规则。
+
+TDD 与根因：先新增 `test_api_runner_approval_tooljob_survives_independent_worker_kill` 并用原子进程夹具运行 f749，失败于 `framework_approval_continuation.settle` 的原有防护，Worker 未到 `after_applied` gate。f750／f751 保留诊断复现：A 的 ToolJob 仍是 `waiting_approval`、`started_at=None`，B 已 completed；loopback 仅收到 B。A 的原生 RESUME 已有 1 项且与该批准 hash 一致，表示图已消费决定；测试子进程却用 inspect schema／假 handler，没有执行 API 请求或产生 A 的终态 ToolJob。现有防护因此正确拒绝把已消费的原生决定与未启动 Job 当成可安全重续；这组红测暴露的是测试工厂失真，不是放宽生产安全门的依据。保留原始 f749/f750/f751 XML／日志于本机 `.codex-logs/`，未覆盖或清理。
+
+最小测试夹具修正后，f752 对目标强杀格 **1 passed／50.24 秒**。原父进程先真实执行 `/resources/B`，独立 Worker 真实执行 `/resources/A`；在应用 ToolJob 后、Runtime result asset 前杀死 Worker。接管通过既有只读 approval result reader 恢复原 RuntimeResult 与 A/B 两个 HTTP 200 ToolJob，断言请求清单仍精确为 B、A 各一次，没有图、模型或目标请求重放。再运行三份完整受影响模块 f753：`test_framework_unsealed_result_reconstruction.py`、`test_framework_approval_graph_input.py`、`test_framework_task_control.py`，JUnit **136 passed、0 failure、0 error、0 skip／861.34 秒**。
+
+实际验证均使用固定 Agent 环境、真实 PostgreSQL／Redis、spawn 独立 Worker、测试内 loopback HTTP，不调用供应商或外部业务目标。PG bridge `test_exit=0`、`restore_exit=0`；`postgresql.conf`／`pg_hba.conf` SHA256 恢复原值 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。compileall、pip check（`No broken requirements found.`）、diff check 通过；固定环境没有安装 ruff，因此未运行 ruff；mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- |
+| A2-2 图终态至 Runtime result asset 空窗；§9.2 ToolJob／Runner 原结果、§10.2 证明权限、§15 独立 Worker 强杀 | §724；承接 §717 原生 messages 强杀、§722 普通 ToolJob、§723 同进程真实 API Runner | `Agent_Server/tests/test_framework_task_control.py`、`test_framework_unsealed_result_reconstruction.py`；f752 1 passed；f753 完整消费者 136 passed；真实 PG／Redis／spawn／loopback；compileall、pip check、diff check 通过 | 已知成功 GET 的实际 Runner 与资产前进程强杀已验；A2-2 其它必要材料／故障窗口及未知 Runner 效果仍待；P0 H07、A2-3、A3、B/C/D/E/F、供应商／RustFS／E4 与兼容制品验收继续开放 | 测试与本节同一提交，commit ID 见本轮交付报告 |
+
+本步修正独立 Worker 的测试入口，使它执行原生产 API Runner；没有改变正常／恢复执行规则。A2-2 与整体 v4 目标继续 active。

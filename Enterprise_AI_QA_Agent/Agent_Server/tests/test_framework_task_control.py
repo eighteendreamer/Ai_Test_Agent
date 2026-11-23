@@ -66,11 +66,10 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *,
         h.registry.register_dynamic(ToolDescriptor(key="inspect_value", name="Inspect value", category="execution",
             description="Inspect a test value", permission_level="ask", input_schema={"type": "object",
                 "properties": {"value": {"type": "string"}}, "required": ["value"]}), "inspect_value")
-        if tool_key != "inspect_value":
+        if tool_key not in {"inspect_value", "api-test-runner"}:
             from src.registry.tools import ToolModule
 
             # Same explicitly selected synthetic tool as the parent fixture.
-            # No real API Runner/target is invoked by this process harness.
             h.registry._tools[tool_key] = ToolModule(
                 h.registry.get("inspect_value").model_copy(update={"key": tool_key}), tool_key)
         build_runtime(h)
@@ -94,7 +93,16 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *,
                 await pause()
             return await prepare(*args)
 
+        api_runner_handler = (h.runtime._tool_runtime_service._handlers[tool_key]
+            if tool_key == "api-test-runner" else None)
+
         async def counted_tool(arguments, context):
+            if api_runner_handler is not None:
+                result = await api_runner_handler(arguments, context)
+                await redis.incr(f"{prefix}:framework-effects")
+                if pause_at == "after_effect":
+                    await pause()
+                return result
             await redis.incr(f"{prefix}:framework-effects")
             if pause_at == "after_effect":
                 await pause()

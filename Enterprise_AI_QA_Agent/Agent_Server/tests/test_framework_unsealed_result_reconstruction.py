@@ -371,6 +371,23 @@ async def test_unsealed_original_approval_worker_kill_recovers_without_graph_exe
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [{"tool_key": "api-test-runner", "api_runner_target": True}], indirect=True)
+async def test_api_runner_approval_tooljob_survives_independent_worker_kill(prepared_approval_runtime):
+    from tests.test_framework_approval_graph_input import test_original_approval_worker_hard_kill_recovers_only_original_projections
+
+    h = prepared_approval_runtime
+    await test_original_approval_worker_hard_kill_recovers_only_original_projections(
+        h, "after_applied", None)
+
+    assert h.api_runner_target.request_paths == ["/resources/B", "/resources/A"]
+    jobs = {key: await h.jobs.get_job(h.proposals[key].job.id) for key in ("A", "B")}
+    assert all(job is not None and job.status.value == "completed" for job in jobs.values())
+    for key, job in jobs.items():
+        assert job.output_payload["worker_kind"] == "api_test_task_execution"
+        assert job.output_payload["task_result"]["response_body"]["resource_id"] == key
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["terminal_event", "declaration", "asset", "publication"])
 async def test_unsealed_admission_rolls_back_suffix_seal_asset_and_outbox_together(message_asset_gap, monkeypatch, failure):
     h = message_asset_gap
