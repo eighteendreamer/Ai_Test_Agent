@@ -1660,3 +1660,22 @@ git diff --check
 ```
 
 在原强杀 helper 开始时两份 PG 配置均为已知原 SHA；结束时 HBA 被发现有两条 helper 未生成的全网段规则，helper 据此拒绝报告成功（pytest `test_exit=0`、restore hash 检查 `restore_exit=3`）。读取测试前核验的 `f700` 原件 SHA 均匹配后，恢复两份 PG 配置原件、明确设回 `postgres:postgres 640` 并重启。最终原 SHA 为 `postgresql.conf=267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`、`pg_hba.conf=b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`；`SHOW listen_addresses=localhost`、容器 `pg_isready` accepting connections、宿主 loopback 5432 TCP 可连。镜像缺少 `ss`，未声称该命令检查成功。compileall／pip check／diff check 均退出 0；证据为本机固定官方图与真实 API Runner／PG／Redis／spawn Worker，不代表外部供应商、Runner 目标、RustFS 或 E4。ruff/mypy 未运行。
+
+§727 A2-2／v4 §7.4、§8.1、§9.2、§10.1–10.2、§15：在 §725 未知审批 POST 被独立 Worker 强杀、目标 effect 已写入但原响应未结算的真实失败样本后，以正式 `ToolRuntimeService.execute` 新建 API Runner GET `/resources/A`，核验目标状态且不改写原 ToolJob／approval task／reconciliation。课程信源 `项目借鉴/llm-testing-course/接口测试-通用篇.html`、`接口测试-实战篇.html` 强调异常、幂等、断言和调用轨迹；`Agent轨迹与协议鲁棒性.html` 要求同时验证工具动作及恢复边界。本步仅验证读回能力，GET 没有被自动关联为原审批裁决。
+
+先红后绿：f761 首次目标运行 **1 failed／41.82秒**，失败点是新 completed GET ToolJob 收到静态 fixture 响应 `status=available`，而该样本的原 POST 已将 A 写为 created。根因是 fixture GET 没有根据 POST effect 读状态；不是生产 API Runner／恢复缺陷。首轮还观察到强杀后的连接重置可能发生在 `end_headers`，原 helper 仅捕获 body write；扩展测试 fixture 的预期断连捕获范围后，保留原目标轨迹并避免测试 server 未处理异常。原始失败输出保存在 `.codex-logs/f761-a22-unknown-write-readback-red*`，不覆盖。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f761-a22-unknown-write-readback-red tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill
+# 1 failed／41.82秒；test_exit=1、restore_exit=0，断言差异为静态 fixture 状态。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f762-a22-unknown-write-readback-green tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill
+# 1 passed／21.07秒；test_exit=0、restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f763-a22-unknown-write-readback-consumers tests/test_framework_unsealed_result_reconstruction.py tests/test_framework_approval_graph_input.py tests/test_framework_task_control.py tests/test_api_unknown_write_recovery.py
+# 152 passed／1068.49秒，0 failure/error/skip；JUnit 152 tests、0 failures/errors/skips；test_exit=0、restore_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_approval_graph_input.py tests/test_framework_unsealed_result_reconstruction.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+git diff --check
+```
+
+loopback 轨迹确认 `GET B → POST A → GET A`；独立 GET ToolJob completed，回读 `{resource_id: A, status: created}`，写入列表只有一次原 POST。查询前后原 ToolJob、expired task、`recovery_required` reconciliation 与审批 `applied_at=None` 均逐项相等。三轮 PostgreSQL helper 的配置恢复成功；`postgresql.conf`／`pg_hba.conf` SHA256 为原值 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`，`pg_isready` accepting connections。证据使用真实 PostgreSQL／Redis、spawn Worker、项目 API Runner 与本机 loopback，不含真实供应商、外部业务目标、RustFS 或 E4；ruff/mypy 未运行。未知写仍待针对原 ToolJob 的 effect 对账与审批裁决，不可将本只读结果当成已完成。

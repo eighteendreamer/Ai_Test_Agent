@@ -53,11 +53,11 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         class Handler(BaseHTTPRequestHandler):
             def _reply(self, status, payload):
                 body = json.dumps(payload).encode("utf-8")
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
                 try:
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
                     self.wfile.write(body)
                 except (BrokenPipeError, ConnectionResetError) as exc:
                     # The test intentionally kills the Worker before releasing
@@ -68,7 +68,10 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
                 request_paths.append(self.path)
                 request_methods.append(("GET", self.path))
                 resource_id = self.path.rsplit("/", 1)[-1]
-                self._reply(200, {"resource_id": resource_id, "status": "available"})
+                status = "created" if any(
+                    write.get("resource_id") == resource_id for write in applied_writes
+                ) else "available"
+                self._reply(200, {"resource_id": resource_id, "status": status})
 
             def do_POST(self):
                 length = int(self.headers.get("Content-Length") or "0")

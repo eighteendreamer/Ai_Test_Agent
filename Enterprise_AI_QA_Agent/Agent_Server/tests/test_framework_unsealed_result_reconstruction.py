@@ -476,6 +476,50 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         assert h.api_runner_target.request_methods == [("GET", "/resources/B"), ("POST", "/resources/A")]
         assert h.api_runner_target.applied_writes == [{"resource_id": "A"}]
         assert set(h.api_runner_target.response_errors) <= {"BrokenPipeError", "ConnectionResetError"}
+
+        # A later read-only API Runner call may observe the external effect, but
+        # it must be a separate ToolJob and cannot rewrite either recovery fact.
+        from src.application.runtime.tool_runtime_service import ToolExecutionContext
+        from src.schemas.tool_runtime import ModelToolCall
+
+        readback_call = ModelToolCall(id="readback-resource-A", name="api-test-runner", arguments={
+            "worker_action": "execute_task",
+            "task": {
+                "task_id": "readback-resource-A",
+                "name": "Read back resource A",
+                "method": "GET",
+                "execution_mode": "read",
+                "path": f"{h.api_runner_target.base_url}/A",
+            },
+        })
+        readback_context = ToolExecutionContext(
+            session_id=h.session_id,
+            turn_id=f"{h.binding.turn_id}-readback",
+            trace_id=f"{original.trace_id}-readback",
+            user_message="Read resource A after the interrupted write",
+            normalized_input="Read resource A after the interrupted write",
+            context_bundle={"mode_key": "api_testing"},
+            selected_agent_key="api-testing-agent",
+            selected_model_key="fake",
+        )
+        readback = await h.runtime._tool_runtime_service.execute(
+            h.registry.get("api-test-runner"), readback_call, readback_context,
+        )
+        assert readback.job_id and readback.job_id != job_before.id
+        readback_job = await h.jobs.get_job(readback.job_id)
+        assert readback_job is not None and readback_job.status.value == "completed"
+        assert readback_job.output_payload["task_result"]["status"] == "completed"
+        assert readback_job.output_payload["task_result"]["response_body"] == {
+            "resource_id": "A", "status": "created",
+        }
+        assert h.api_runner_target.request_methods == [
+            ("GET", "/resources/B"), ("POST", "/resources/A"), ("GET", "/resources/A"),
+        ]
+        assert h.api_runner_target.applied_writes == [{"resource_id": "A"}]
+        assert await h.tasks.get(original.id) == expired
+        assert await h.tasks.get(recovery.id) == blocked
+        assert await h.jobs.get_job(job_before.id) == job_before
+        assert receipt(h, "A").applied_at is None
     finally:
         h.api_runner_target.release_write.set()
         if process.pid is not None:
