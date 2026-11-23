@@ -28931,3 +28931,19 @@ TDD 与根因：先新增 `test_api_runner_approval_tooljob_survives_independent
 | A2-2 图终态至 Runtime result asset 空窗；§9.2 ToolJob／Runner 原结果、§10.2 证明权限、§15 独立 Worker 强杀 | §724；承接 §717 原生 messages 强杀、§722 普通 ToolJob、§723 同进程真实 API Runner | `Agent_Server/tests/test_framework_task_control.py`、`test_framework_unsealed_result_reconstruction.py`；f752 1 passed；f753 完整消费者 136 passed；真实 PG／Redis／spawn／loopback；compileall、pip check、diff check 通过 | 已知成功 GET 的实际 Runner 与资产前进程强杀已验；A2-2 其它必要材料／故障窗口及未知 Runner 效果仍待；P0 H07、A2-3、A3、B/C/D/E/F、供应商／RustFS／E4 与兼容制品验收继续开放 | 测试与本节同一提交，commit ID 见本轮交付报告 |
 
 本步修正独立 Worker 的测试入口，使它执行原生产 API Runner；没有改变正常／恢复执行规则。A2-2 与整体 v4 目标继续 active。
+
+## 725. v4 A2-2／§8.1、§9.2、§10.1–10.2、§15：审批 API Runner 写入后、响应结算前强杀保留未知效果（2026-11-23）
+
+续接 §724 `7f8625284`。审查 `ApiTaskExecutor.execute` 写请求传输失败的 `request_outcome=unknown` 规则及 `test_api_unknown_write_recovery.py`，并对照 `test_framework_approval_recovery.py::test_unknown_started_effect_blocks_reconciliation_and_keeps_original_facts`：现有项目测试分别证明 API Runner 的 unknown write 不重试、审批 reconciliation 对 running ToolJob 停在 `recovery_required`，但没有把两者接到同一个正式审批与独立 Worker 轨迹。按 v4 §8.1／§10.1，不可凭 owner fence 推定外部请求可撤销，也不能超时／强杀即判未发生；按 §9.2 已知结果复用、未知效果对账。本步只扩大测试 fixture 和覆盖，不新增生产调度、Runner、恢复分支或自动重试。
+
+依据位置 → 问题 → 本项目采用方式：§724 的 `prepared_approval_runtime`／`framework_worker_process` 已以生产 `api-test-runner` handler 发起本机 GET；但只在 handler 返回后插 gate，ToolJob 是 completed，不能模拟服务端已经执行写入而调用方尚无响应 → fixture 新增仅用于这一测试的本机 POST：服务端先保存 effect，再等待 release；实际独立审批 Worker 到达后被强杀，之后才由测试释放响应，并经既有 `ensure_framework_reconciliation` 与 `run_delivery` 处理原任务。
+
+TDD／诊断：本步是未覆盖契约的真实集成验证，不是已知生产缺陷修复。f754 首轮目标测试在 Worker 启动前因测试函数遗漏 `asyncio` 导入失败；f755 修正后又在提交审批前因遗漏 `ApprovalDecisionRequest` 导入失败。两次 NameError 均未进入目标端点／生产恢复断言，原输出保留在私有 `.codex-logs/`，不列作产品失败。补齐测试导入后，f756 目标用例 **1 passed／18.72 秒**：此前 B 实际 GET 成功；独立 Worker 对 A 的 POST 到达 loopback，目标已记录 `{"resource_id":"A"}`，客户端 Worker 强杀后目标才释放响应。恢复完成后原任务与 reconciliation 均为 `recovery_required`，ToolJob 仍是同一 `running` 原件，审批无 applied 回执，没有 `approval_recover` 后继；adapter 调用计数、GET／POST 请求序列和写入列表不变。
+
+随后 f757 运行四份完整受影响模块：`test_framework_unsealed_result_reconstruction.py`、`test_framework_approval_graph_input.py`、`test_framework_task_control.py`、`test_api_unknown_write_recovery.py`，JUnit **151 passed、0 failure、0 error、0 skip／890.19 秒**。最终只加固 Worker 启动失败时的测试清理；在最终源码复跑 f758 目标格 **1 passed／27.95 秒**。固定 Python `compileall`、`pip check`（`No broken requirements found.`）与 `git diff --check` 均退出 0。PostgreSQL helper `test_exit=0`、`restore_exit=0`；`postgresql.conf`／`pg_hba.conf` SHA 恢复为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`，`pg_isready` accepting connections。ruff 未运行；mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- |
+| A2-2 原 ToolJob／Runner 未知效果在图终态至结果资产窗口；§8.1、§9.2、§10.1–10.2、§15 | §725；承接 §722 普通 ToolJob、§723 真实 API Runner、§724 独立 Worker 已结算 Runner 强杀 | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_unsealed_result_reconstruction.py`；f756 目标 1 passed；f757 四完整模块 151 passed、JUnit 零 failure/error/skip；最终源码 f758 目标 1 passed；compileall／pip check／diff check 通过，PG 原配置恢复 | 当前验证只证明未知 POST 不被自动重放并进入 `recovery_required`；目标 operation query／人工对账、A2-2 其他必要材料／故障窗、P0 H07、A2-3、A3、B/C/D/E/F、供应商／RustFS／E4 与制品兼容仍待 | 测试、质量门与本节同本步提交；实现 commit ID 见交付报告 |
+
+证据为固定 Deep Agents 审批图、实际项目 `ApiTaskExecutor`、真实 PostgreSQL／Redis、独立 spawned Worker 与本机 loopback；不是真实供应商、外部业务目标、RustFS 或 E4。H07 自然短租约仍未解决。本步未改原生 `messages` 严格比较，A2-2 和完整 v4 目标继续 active。

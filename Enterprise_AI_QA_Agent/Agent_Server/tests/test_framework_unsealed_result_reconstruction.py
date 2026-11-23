@@ -388,6 +388,81 @@ async def test_api_runner_approval_tooljob_survives_independent_worker_kill(prep
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [{"tool_key": "api-test-runner", "api_runner_target": True,
+    "api_runner_unknown_write": True}], indirect=True)
+async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill(prepared_approval_runtime):
+    import asyncio
+    import multiprocessing
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.schemas.session import ApprovalDecisionRequest
+    from tests.test_framework_approval_continuation import claim_decision, receipt
+    from tests.test_framework_approval_recovery import expire, run_delivery
+    from tests.test_framework_partial_projection_recovery import reap_dead_worker_resources
+    from tests.test_framework_task_control import framework_worker_process
+
+    h = prepared_approval_runtime
+    monitor = asyncio.create_task(asyncio.Event().wait())
+    try:
+        prior_decision = await claim_decision(h)
+        await h.sessions.execute_claimed_approval(prior_decision, ownership_monitor=monitor)
+        await h.tasks.finish(prior_decision, status="completed", result_status="waiting_approval")
+    finally:
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+
+    h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:unknown-api-runner:v2"
+    queue = RedisTaskQueue(h.settings.database.redis_url, stream=h.settings.orchestration.agent_task_v2_stream,
+        group="control-v2", client=h.redis)
+    await queue.connect()
+    accepted = await h.dispatcher.submit_approval(h.session_id, h.proposals["A"].approval.id,
+        ApprovalDecisionRequest(decision="approved"))
+    assert await h.outbox.relay_once(queue) == 1
+    process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+        args=(h.settings, h.prefix, h.binding, "none", None, h.worker_tool_key))
+    try:
+        process.start()
+        received = await asyncio.to_thread(h.api_runner_target.write_received.wait, 30)
+        assert received, f"Worker exited {process.exitcode} before the target applied the POST"
+
+        original = await h.tasks.get(accepted.task.id)
+        job_before = await h.jobs.get_job(h.proposals["A"].job.id)
+        adapter_calls = await h.redis.get(f"{h.prefix}:framework-adapter-calls")
+        assert original.status == "running"
+        assert job_before.status.value == "running" and job_before.started_at is not None
+        assert h.api_runner_target.request_methods == [("GET", "/resources/B"), ("POST", "/resources/A")]
+        assert h.api_runner_target.applied_writes == [{"resource_id": "A"}]
+
+        process.terminate()
+        await asyncio.to_thread(process.join, 10)
+        assert not process.is_alive() and process.exitcode != 0
+        h.api_runner_target.release_write.set()
+        assert await asyncio.to_thread(h.api_runner_target.write_response_completed.wait, 5)
+
+        expired = await expire(h, original)
+        await reap_dead_worker_resources(h)
+        recovery = await h.tasks.ensure_framework_reconciliation(original.id)
+        assert recovery is not None
+        await run_delivery(h, recovery.id)
+
+        blocked = await h.tasks.get(recovery.id)
+        assert blocked.status == "recovery_required" and blocked.result_payload is None
+        assert await h.tasks.get(original.id) == expired
+        assert await h.jobs.get_job(job_before.id) == job_before
+        assert receipt(h, "A").applied_at is None
+        assert not [item for item in await h.tasks.list_session(h.session_id) if item.operation == "approval_recover"]
+        assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") == adapter_calls
+        assert h.api_runner_target.request_methods == [("GET", "/resources/B"), ("POST", "/resources/A")]
+        assert h.api_runner_target.applied_writes == [{"resource_id": "A"}]
+        assert set(h.api_runner_target.response_errors) <= {"BrokenPipeError", "ConnectionResetError"}
+    finally:
+        h.api_runner_target.release_write.set()
+        if process.pid is not None:
+            if process.is_alive():
+                process.terminate()
+            await asyncio.to_thread(process.join, 5)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["terminal_event", "declaration", "asset", "publication"])
 async def test_unsealed_admission_rolls_back_suffix_seal_asset_and_outbox_together(message_asset_gap, monkeypatch, failure):
     h = message_asset_gap

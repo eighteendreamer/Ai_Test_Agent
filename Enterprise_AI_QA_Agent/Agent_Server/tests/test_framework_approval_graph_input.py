@@ -6,7 +6,7 @@ from copy import deepcopy
 from datetime import datetime
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -38,20 +38,52 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
     selected = getattr(request, "param", "inspect_value")
     tool_key = selected.get("tool_key", "inspect_value") if isinstance(selected, dict) else selected
     api_runner_target = isinstance(selected, dict) and selected.get("api_runner_target")
+    api_runner_unknown_write = isinstance(selected, dict) and selected.get("api_runner_unknown_write")
     h.worker_tool_key = tool_key
     if api_runner_target:
         request_paths = []
+        request_methods = []
+        applied_writes = []
+        response_errors = []
+        write_received = Event()
+        release_write = Event()
+        write_response_completed = Event()
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                request_paths.append(self.path)
-                resource_id = self.path.rsplit("/", 1)[-1]
-                body = json.dumps({"resource_id": resource_id, "status": "available"}).encode("utf-8")
-                self.send_response(200)
+            def _reply(self, status, payload):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError) as exc:
+                    # The test intentionally kills the Worker before releasing
+                    # the response for the committed unknown-write scenario.
+                    response_errors.append(type(exc).__name__)
+
+            def do_GET(self):
+                request_paths.append(self.path)
+                request_methods.append(("GET", self.path))
+                resource_id = self.path.rsplit("/", 1)[-1]
+                self._reply(200, {"resource_id": resource_id, "status": "available"})
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or "0")
+                payload = json.loads(self.rfile.read(length) or b"{}")
+                request_paths.append(self.path)
+                request_methods.append(("POST", self.path))
+                applied_writes.append(payload)
+                if self.path.endswith("/A"):
+                    write_received.set()
+                    if api_runner_unknown_write:
+                        release_write.wait(30)
+                try:
+                    self._reply(201, {"resource_id": payload.get("resource_id"), "status": "created"})
+                finally:
+                    if self.path.endswith("/A"):
+                        write_response_completed.set()
 
             def log_message(self, format, *args):
                 pass
@@ -61,6 +93,7 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         thread.start()
 
         def stop_server():
+            release_write.set()
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
@@ -70,6 +103,12 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         h.api_runner_target = SimpleNamespace(
             base_url=f"http://127.0.0.1:{server.server_port}/resources",
             request_paths=request_paths,
+            request_methods=request_methods,
+            applied_writes=applied_writes,
+            response_errors=response_errors,
+            write_received=write_received,
+            release_write=release_write,
+            write_response_completed=write_response_completed,
         )
 
         from datetime import timedelta, timezone
@@ -140,9 +179,13 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
 
         monkeypatch.setattr(graph_inputs, "graph_input_asset", legacy_input)
     calls = ([{"name": tool_key, "args": {"worker_action": "execute_task", "task": {
-        "task_id": f"loopback-{key}", "name": "Read loopback resource", "method": "GET",
-        "path": f"{h.api_runner_target.base_url}/{key}", "assertions": [
-            {"kind": "status_code", "expected": 200},
+        "task_id": f"loopback-{key}", "name": "Exercise loopback resource", "method": (
+            "POST" if api_runner_unknown_write and key == "A" else "GET"),
+        "execution_mode": "write" if api_runner_unknown_write and key == "A" else "read",
+        "path": f"{h.api_runner_target.base_url}/{key}",
+        "request_body": {"resource_id": key} if api_runner_unknown_write and key == "A" else None,
+        "assertions": [
+            {"kind": "status_code", "expected": 201 if api_runner_unknown_write and key == "A" else 200},
             {"kind": "json_field_equals", "path": "resource_id", "expected": key},
         ]}}, "id": key, "type": "tool_call"} for key in ("A", "B")]
         if api_runner_target else

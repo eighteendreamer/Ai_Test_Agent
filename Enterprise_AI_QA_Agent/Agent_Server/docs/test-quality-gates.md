@@ -1620,3 +1620,27 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_ma
 ```
 
 测试使用真实 PostgreSQL／Redis、固定官方 Deep Agents runtime adapter 与项目测试模型／受控 ToolJob handler；没有运行真实供应商、RustFS 或领域 Runner。PG bridge 恢复原 conf/HBA SHA，`listen_addresses=localhost`。该复验仅确认可从原 Native ToolMessage 与 ToolJob 读回既有消息结果，不能证明真实领域外部效果，也不关闭 A2-2 其它材料／窗口、H07 或其它阶段。
+
+§725 续 A2-2／v4 §8.1、§9.2、§10.1–10.2、§15：在正式审批与独立 Worker 链上验证真实 `api-test-runner` 写请求的未知效果。依据位置 → 问题 → 本项目采用方式：`ApiTaskExecutor.execute` 将写请求传输失败标成 `request_outcome=unknown`，`test_api_unknown_write_recovery.py` 验证不重试；审批 `framework_reconcile` 对已启动但未结算 ToolJob 保持 `recovery_required` → 两类契约此前分开测试，没有证明审批图内真实 Runner 在“目标已写入、ToolJob 尚无响应结果”时也不重发 → 复用 §724 的生产 API Runner handler、原审批／独立 Worker 和现有 reconciliation，只扩展本机 loopback fixture：B 先读成功，A 的 POST 在服务端记录 effect 后等待，杀死 Worker 后才释放响应。
+
+测试执行 A2 审批后捕获到 `GET /resources/B`、`POST /resources/A`；本机目标记录 A 的写入，Worker 在收到 HTTP 响应及结算 ToolJob 前被强杀。接管只把原任务和 reconciliation 标成 `recovery_required`；ToolJob 仍是相同的 running 原件、无 `approval_recover` 子任务、审批未 applied，模型调用计数与请求／写入列表不变。目标响应在 Worker 死亡后才释放，精确证明响应与结算未知，而不是成功 ToolJob 的资产空窗。本步未修改生产代码，因为现有保守拒绝重放规则已通过此真实组合验证。
+
+初始测试运行有两个夹具错误，均未进入 Worker／目标效果：f754 缺 `asyncio` 导入、f755 缺 `ApprovalDecisionRequest` 导入；两份失败证据原样留在私有 `.codex-logs/`。修正导入后 f756 目标测试 **1 passed／18.72 秒**；完整受影响审批／Worker 与 API 未知写模块 f757 **151 passed／890.19 秒**，JUnit **0 failure、0 error、0 skip**。随后只加固 Worker 未能启动时的测试清理，f758 最终源码目标格 **1 passed／27.95 秒**。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f754-a22-unknown-api-runner-kill tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill
+# 1 failed：测试函数缺少 asyncio 导入，未启动 Worker。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f755-a22-unknown-api-runner-kill-rediagnosed tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill
+# 1 failed：测试函数缺少 ApprovalDecisionRequest 导入，未进入目标窗口。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f756-a22-unknown-api-runner-kill-second-rediagnosis tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill
+# 1 passed／18.72 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f757-a22-unknown-api-runner-consumers tests/test_framework_unsealed_result_reconstruction.py tests/test_framework_approval_graph_input.py tests/test_framework_task_control.py tests/test_api_unknown_write_recovery.py
+# 151 passed／890.19 秒；0 failure/error/skip。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f758-a22-unknown-api-runner-kill-final tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill
+# 1 passed／27.95 秒；在最终测试清理代码后重验目标格。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_framework_approval_graph_input.py tests/test_framework_unsealed_result_reconstruction.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+compileall、pip check 与 diff check 结果见本节交付记录；PG bridge `test_exit=0`、`restore_exit=0`，两份配置 SHA 恢复原值 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`，服务接受连接。测试为真实 PostgreSQL／Redis、spawn Worker、本机 loopback 与项目 ApiTaskExecutor；不是外部供应商、业务目标、RustFS 或 E4。ruff/mypy 未运行；P0 H07 与 A2-2 其余材料／窗口继续开放。
