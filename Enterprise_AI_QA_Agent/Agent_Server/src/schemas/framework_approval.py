@@ -111,6 +111,14 @@ class FrameworkApprovalEffectObservation(BaseModel):
     observed_at: datetime
 
 
+class FrameworkApprovalEffectObservationRequest(BaseModel):
+    """Reference one already completed read-only ToolJob for an unknown effect."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    observer_tool_job_id: str = Field(min_length=1, max_length=160)
+
+
 class FrameworkContinuationPlan(PreparedFrameworkApproval):
     """One validated decision; invocation mode derives from durable delivery."""
 

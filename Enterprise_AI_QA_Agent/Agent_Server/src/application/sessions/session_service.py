@@ -64,7 +64,7 @@ from src.schemas.case_execution import AgentCaseExecutionContext
 from src.schemas.agent_task import AgentTaskAccepted
 from src.schemas.framework_transcript import framework_transcript_asset
 from src.runtime.framework_application_projection import FrameworkProjectionWrite
-from src.schemas.framework_approval import approval_value_hash
+from src.schemas.framework_approval import FrameworkApprovalEffectObservation, approval_value_hash
 from src.schemas.framework_graph_input import FrameworkProjectionIdentity
 
 
@@ -163,12 +163,16 @@ class SessionService:
         self._closing = False
         self._agent_task_store = None
         self._agent_task_dispatcher = None
+        self._framework_approval_observation_journal = None
 
     def set_agent_task_store(self, store) -> None:
         self._agent_task_store = store
 
     def set_agent_task_dispatcher(self, dispatcher) -> None:
         self._agent_task_dispatcher = dispatcher
+
+    def set_framework_approval_observation_journal(self, journal) -> None:
+        self._framework_approval_observation_journal = journal
 
     async def _framework_orchestration_payload(self, task, payload: SendMessageRequest) -> SendMessageRequest:
         """Use admitted semantics before freezing a new ExecutionRequest.
@@ -825,6 +829,23 @@ class SessionService:
     async def list_approvals(self, session_id: str) -> list[ToolApprovalRequest]:
         await self._require_session(session_id)
         return await self._store.list_approvals(session_id)
+
+    async def record_framework_approval_target_observation(
+        self,
+        session_id: str,
+        approval_id: str,
+        observer_tool_job_id: str,
+    ) -> FrameworkApprovalEffectObservation:
+        await self._require_session(session_id)
+        journal = self._framework_approval_observation_journal
+        if journal is None:
+            raise RuntimeError("Framework approval observation journal is unavailable")
+        return await asyncio.to_thread(
+            journal.record_for_approval,
+            session_id=session_id,
+            approval_id=approval_id,
+            observer_tool_job_id=observer_tool_job_id,
+        )
 
     async def list_verifications(self, session_id: str) -> SessionVerificationResponse:
         session = await self._require_session(session_id)

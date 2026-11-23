@@ -47,6 +47,12 @@ for path in (
     assert client.get(path).status_code == 401, path
     assert client.get(path, headers={"Authorization": "Bearer wrong-token"}).status_code == 401, path
 
+observation_path = "/api/v1/sessions/private/approvals/private/target-observations"
+observation_payload = {"observer_tool_job_id": "private-job"}
+assert client.post(observation_path, json=observation_payload).status_code == 401
+assert client.post(observation_path, json=observation_payload,
+                   headers={"Authorization": "Bearer wrong-token"}).status_code == 401
+
 assert client.get("/api/v1/settings/models?api_token=" + token).status_code == 401
 headers = {"Authorization": f"Bearer {token}"}
 assert client.get("/api/v1/settings/models", headers=headers).status_code == 200

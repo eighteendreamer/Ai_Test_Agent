@@ -516,21 +516,35 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         # Persist a non-authoritative link between the explicit readback and
         # the unknown original approval operation. This must remain evidence,
         # not a settlement of either the ToolJob or its decision receipt.
+        from fastapi import FastAPI
+        import httpx
+        from src.api.routes.sessions import router as sessions_router
         from src.runtime.framework_approval_observations import (
             OBSERVATION_ARTIFACT_TYPE, OBSERVATION_METADATA_KEY, FrameworkApprovalObservationJournal,
         )
+        from src.schemas.framework_approval import FrameworkApprovalEffectObservation
+        from src.schemas.tool_job import ToolJobDetail
 
         decision_before_observation = receipt(h, "A")
         observation_journal = FrameworkApprovalObservationJournal(h.settings)
-        observation = observation_journal.record_target_readback(
-            binding=h.binding,
-            approval_id=h.proposals["A"].approval.id,
-            decision_id=decision_before_observation.decision_id,
-            origin_task_id=original.id,
-            reconciliation_task_id=recovery.id,
-            original_tool_job_id=job_before.id,
-            observer_tool_job_id=readback.job_id,
-        )
+        h.sessions.set_framework_approval_observation_journal(observation_journal)
+        app = FastAPI()
+        app.include_router(sessions_router, prefix="/api/v1")
+        app.state.session_service = h.sessions
+        app.state.tool_job_service = h.jobs
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                f"/api/v1/sessions/{h.session_id}/approvals/{h.proposals['A'].approval.id}/target-observations",
+                json={"observer_tool_job_id": readback.job_id},
+            )
+            assert response.status_code == 200, response.text
+            observation = FrameworkApprovalEffectObservation.model_validate(response.json())
+            repeated_response = await client.post(
+                f"/api/v1/sessions/{h.session_id}/approvals/{h.proposals['A'].approval.id}/target-observations",
+                json={"observer_tool_job_id": readback.job_id},
+            )
+            assert repeated_response.status_code == 200, repeated_response.text
+            assert repeated_response.json() == response.json()
         assert observation.authoritative is False
         assert observation.decision_delivery_state == decision_before_observation.state
         assert observation.binding_id == h.binding.binding_id
@@ -541,15 +555,7 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         assert observation.original_tool_job_id == job_before.id
         assert observation.observer_tool_job_id == readback.job_id
         assert observation_journal.list_for_approval(observation.approval_id) == [observation]
-        assert observation_journal.record_target_readback(
-            binding=h.binding,
-            approval_id=h.proposals["A"].approval.id,
-            decision_id=decision_before_observation.decision_id,
-            origin_task_id=original.id,
-            reconciliation_task_id=recovery.id,
-            original_tool_job_id=job_before.id,
-            observer_tool_job_id=readback.job_id,
-        ) == observation
+        assert observation_journal.list_for_approval(observation.approval_id) == [observation]
         observer_detail = await h.jobs.get_job_detail(readback.job_id)
         assert observer_detail is not None
         assert observer_detail.artifact_count == len(observer_detail.artifacts)
@@ -559,14 +565,6 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         assert [artifact.metadata["framework_approval_effect_observation"] for artifact in observer_detail.artifacts] == [
             observation.model_dump(mode="json"),
         ]
-        import httpx
-        from fastapi import FastAPI
-        from src.api.routes.sessions import router as sessions_router
-        from src.schemas.tool_job import ToolJobDetail
-
-        app = FastAPI()
-        app.include_router(sessions_router, prefix="/api/v1")
-        app.state.session_service, app.state.tool_job_service = h.sessions, h.jobs
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             response = await client.get(f"/api/v1/sessions/{h.session_id}/tool-jobs/{readback.job_id}")
         assert response.status_code == 200, response.text

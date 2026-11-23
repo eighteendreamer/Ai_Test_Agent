@@ -44,6 +44,62 @@ class FrameworkApprovalObservationJournal:
     def __init__(self, settings):
         self._settings = settings
 
+    def record_for_approval(
+        self,
+        *,
+        session_id: str,
+        approval_id: str,
+        observer_tool_job_id: str,
+    ) -> FrameworkApprovalEffectObservation:
+        """Resolve durable approval lineage, then record an operator-supplied GET ToolJob."""
+        settings = self._settings
+        links, _ = framework_approval_tables(settings)
+        task_table = settings.database.postgres_agent_task_table
+        with postgres_connect(settings) as connection, connection.cursor() as cur:
+            cur.execute(f"""SELECT origin.id AS origin_task_id,
+                    origin.runtime_binding, origin.input_payload,
+                    link.link, reconciliation.id AS reconciliation_task_id
+                FROM {settings.database.postgres_approval_table} approval
+                JOIN public.{links} link
+                  ON link.approval_id=approval.id
+                 AND link.binding_id=approval.metadata->>'framework_binding_id'
+                JOIN {task_table} origin
+                  ON origin.session_id=approval.session_id
+                 AND origin.turn_id=approval.metadata->>'turn_id'
+                 AND origin.reference_id=approval.id
+                 AND origin.operation='approval_resume'
+                 AND origin.status='recovery_required'
+                 AND origin.runtime_binding->>'binding_id'=approval.metadata->>'framework_binding_id'
+                JOIN {task_table} reconciliation
+                  ON reconciliation.session_id=origin.session_id
+                 AND reconciliation.turn_id=origin.turn_id
+                 AND reconciliation.reference_id=origin.id
+                 AND reconciliation.parent_task_id=origin.id
+                 AND reconciliation.operation='framework_reconcile'
+                 AND reconciliation.status='recovery_required'
+                 AND reconciliation.runtime_binding=origin.runtime_binding
+                WHERE approval.id=%s AND approval.session_id=%s
+                ORDER BY origin.sequence DESC, reconciliation.sequence DESC""",
+                (approval_id, session_id))
+            rows = cur.fetchall()
+        _require(len(rows) == 1,
+            "Target observation requires one original recovery-required approval lineage")
+        row = rows[0]
+        binding = RuntimeBinding.model_validate(row["runtime_binding"])
+        link = FrameworkInterruptLink.model_validate(row["link"])
+        decision_id = (row["input_payload"] or {}).get("decision_id")
+        _require(isinstance(decision_id, str) and decision_id,
+            "Target observation lineage lacks the original decision identity")
+        return self.record_target_readback(
+            binding=binding,
+            approval_id=approval_id,
+            decision_id=decision_id,
+            origin_task_id=row["origin_task_id"],
+            reconciliation_task_id=row["reconciliation_task_id"],
+            original_tool_job_id=link.tool_job_id,
+            observer_tool_job_id=observer_tool_job_id,
+        )
+
     def record_target_readback(
         self,
         *,

@@ -17,6 +17,7 @@ from src.core.config import get_settings
 from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
 from src.schemas.agent_task import AgentTaskAccepted, AgentTaskRecord
 from src.schemas.flow import SessionFlowResponse
+from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
 from src.schemas.session import (
     ApprovalDecisionRequest,
     CreateSessionRequest,
@@ -25,6 +26,10 @@ from src.schemas.session import (
     ResumeSessionRequest,
     SendMessageRequest,
     UpdateSessionRequest,
+)
+from src.schemas.framework_approval import (
+    FrameworkApprovalEffectObservation,
+    FrameworkApprovalEffectObservationRequest,
 )
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobDetail, ToolJobRecord
 
@@ -330,6 +335,35 @@ async def list_approvals(session_id: str, request: Request):
         return await request.app.state.session_service.list_approvals(session_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Session not found") from exc
+
+
+@router.post(
+    "/{session_id}/approvals/{approval_id}/target-observations",
+    response_model=FrameworkApprovalEffectObservation,
+)
+async def record_approval_target_observation(
+    session_id: str,
+    approval_id: str,
+    payload: FrameworkApprovalEffectObservationRequest,
+    request: Request,
+):
+    try:
+        return await request.app.state.session_service.record_framework_approval_target_observation(
+            session_id,
+            approval_id,
+            payload.observer_tool_job_id,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Session or approval not found") from exc
+    except FrameworkApprovalRecoveryRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        logger.error("framework_approval_observation_api_unavailable", extra={
+            "session_id": session_id,
+            "approval_id": approval_id,
+            "error_type": type(exc).__name__,
+        })
+        raise HTTPException(status_code=503, detail="Target observation recording is unavailable") from exc
 
 
 @router.get("/{session_id}/verifications")

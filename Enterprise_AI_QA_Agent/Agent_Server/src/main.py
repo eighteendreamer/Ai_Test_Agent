@@ -64,6 +64,7 @@ from src.application.models.oauth_token_service import OAuthTokenService
 from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
 from src.runtime.framework_approval_projection import FrameworkApprovalProjection
 from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
+from src.runtime.framework_approval_observations import FrameworkApprovalObservationJournal
 from src.application.artifacts.artifact_storage_service import ArtifactStorageService
 from src.application.compatibility import CompatibilityRunnerService
 from src.application.documents.api_docs_service import ApiDocsService
@@ -898,6 +899,7 @@ async def _initialize_lifespan_resources(
         ),
         turn_reaper_interval_seconds=settings.orchestration.turn_reaper_interval_seconds,
     )
+    session_service.set_framework_approval_observation_journal(FrameworkApprovalObservationJournal(settings))
     cleanup.push_async_callback(_close_lifespan_resource, "session_service", session_service.close)
     test_run_execution_service.set_agent_execution_adapter(AgentCaseExecutionAdapter(
         run_service=test_run_service, session_service=session_service,
