@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§727）：P0 `messages` 根因仍以 §54 为准，§717 已在独立审批 Worker 强杀后严格比较原生消息；A1／A2-1 复用 §52 及后续 ACK-only／唯一 finalizer 实现。A2-2 已由 §725–§727 覆盖未知写、已结算写资产空窗及后续只读 GET：本轮四个完整消费者模块 152 passed，未知 POST 仍保留 `recovery_required`，独立 GET ToolJob 不改写原件。目标效果观察尚未绑定到原审批裁决；H07、E3/E4、其它 A2-2 出口与完整 A1/A2/A3/B/C/D/E/F 范围仍开放，整体 goal active。**
+**当前续接入口（2026-11-23，§729）：以 §52 已提交实现为续接基线，保留 §53 及其后续事实；P0 `messages` 根因仍以 §54 为准，§717 已在独立审批 Worker 强杀后严格比较原生消息。A1／A2-1 复用 §52 及后续 ACK-only／唯一 finalizer。A2-2 的 §725–§728 已覆盖 API Runner 未知／已结算写、独立只读 GET 与 campaign checkpoint 前置边界；§729 已为只读 GET 建立非权威 Artifact 到原 approval/decision/ToolJob 的持久关联，最新目标格 1 passed、完整受影响 reconstruction 模块 69 passed／594.14 秒。根据跨聊天协调，共享 `bigdata-major` 当前开发监听配置为 `'*'`，本聊天停止所有共享实例操作，只使用宿主端口 55439/56379 的独立 PG19/Redis。正常 operator/API 对账消费链、未知审批正式裁决、P0 H07、E3/E4、其它 A2-2 出口与完整 A1/A2/A3/B/C/D/E/F 仍开放，整体 goal active。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -29034,3 +29034,23 @@ compileall、pip check 和本步文件 diff check 通过；ruff 未运行（固�
 | A2-2 必要 campaign 检查点不可静默丢失；§9.2、§10.1–10.2、§15 | §728 | `api_testing_mode/checkpoint.py`、两 coordinator、`test_api_checkpoint_persistence.py`、父仓库 `.gitignore` 测试白名单；50 passed、compileall、pip check、diff check 通过 | 本步只证明 API campaign 两种 coordinator 的 checkpoint 回调失败边界；未知 Runner operation 查询／人工对账、独立 PG19 上的审批 Worker 强杀矩阵、A2-2 其它材料与故障窗仍待；P0 H07、A2-3/A3/B/C/D/E/F、真实供应商/RustFS/领域 Runner/E4 及兼容制品仍开放 | `b650503bd`（代码、测试与质量门） |
 
 本步不等于 A2-2、P0 或全系统完成。`messages` 原生终态比较失败样本已由 §54 顺序根因与 §717/§719 当前源码严格复验覆盖；P0 H07 自然短租约仍未关闭。全项目剩余继续估为 **4–8 周有效开发与验收**，另计独立测试环境、真实供应商和发布等待。
+
+## 729. v4 A2-2／§7.4、§9.2、§10.1–10.2、§15：持久化未知审批的只读目标观察（2026-11-23）
+
+续接 §727 的真实未知 POST→独立 GET 轨迹与 §728 checkpoint 必需材料边界。复核 §52 实现、§53及后续进展、v4 规则、`FrameworkApprovalJournal` receipt/link 契约、`PostgresToolJobStore.append_framework_late_output` 的非权威 `ToolArtifact` 先例和 ToolJob 详情 HTTP 路由。缺口是 GET 已能读到目标效果，却没有持久证据把观察绑定到原 approval、decision、recovery-required reconciliation 和原 running ToolJob；仅有独立 GET ToolJob，审批进度无法追踪其来源。该缺口属于必要事实关联缺失，不能靠假定 receipt 已 delivered 或自动结算来绕过。
+
+参考位置 → 问题 → 本项目采用方式：v4 §7.4／§9.2／§10.1–10.2 规定未知效果须保留可查询证据且观察不授予执行／结算权限；本项目 `append_framework_late_output` 证明迟到事实可作为非权威 ToolArtifact 附件持久化；审批 journal 维护原生 link 与 receipt → 新增独立 `FrameworkApprovalObservationJournal`，只接受原审批 approved、decision receipt 仍为结构一致的 `sending`／`delivered` 且 `applied_at` 为空、原审批任务与对账任务均为 `recovery_required`、原 ToolJob 为 running 的关系；observer 必须是同一 API 工具下独立 completed ToolJob、对原请求同路径的无 body GET。以确定性 artifact ID、请求及输出 SHA256 和 `authoritative=false` 追加到观察 ToolJob 的既有 ToolArtifact，并同步 derived `artifact_count`。同一观察幂等复用；decision/path 漂移拒绝。原 ToolJob、审批 receipt、两项 task 与 decision 均保持原值。
+
+### TDD 与实际验证
+
+在 §725 的真实强杀失败样本上先加持久关联、幂等、漂移拒绝、ToolJob 详情 route 和原记录不变断言。journal 未实现时 **1 failed／24.24 秒**；首版只接受 `delivered`，真实样本显示发送 POST 后 receipt 实为 `sending`，故再次 **1 failed／24.34 秒**。按 schema 与 DB 状态约束修正为验证合法 sending/delivered 结构，不松动 `decision_hash`、delivery fields 或 `applied_at=None`。最新源码目标测试 **1 passed／25.96 秒**；完整受影响 reconstruction 模块 **69 passed／594.14 秒，0 failure/error/skip/deselect**。
+
+测试直接使用固定环境 `E:\MiniConda3\envs\Agent`、项目生产 `ToolRuntimeService`／API Runner、spawn Worker、loopback 目标、独立 PostgreSQL 19 `qa_agent_test`（宿主 `127.0.0.1:55439`）和独立 Redis 8.10.3（宿主 `127.0.0.1:56379`、DB 15）；连接预检确认 server version 19.0。此前遗留 `.codex-logs` helper 指向共享 `bigdata-major`／Redis 6379，包含 PG 修改、重启及恢复步骤，本轮明确没有调用。共享 PG 当前 `listen_addresses='*'` 来自原聊天配置及宿主连接验证报告；本聊天没有连接、修改、恢复或重启共享服务。历史 §727/§728 关于当时 localhost 恢复的记录继续保留，不能再按旧配置哈希覆写共享开发设置。
+
+`compileall` 与 `pip check` 已通过（`No broken requirements found.`）；固定 Python 未安装 ruff／mypy，未运行。测试不是供应商、外部业务目标、RustFS 或领域 Runner 验收。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2 未知外部效果的非权威观察关联；§7.4、§9.2、§10.1–10.2、§15 | §727 只读 GET 基线；§729 本步 | `framework_approval.py`、新增 `framework_approval_observations.py`、`test_framework_unsealed_result_reconstruction.py`、质量门 §729；ToolJob detail route 返回 ToolArtifact | 真实失败样本 TDD 两轮红；最新目标 1 passed／25.96 秒；完整受影响模块 69 passed／594.14 秒、0 failure/error/skip/deselect；compileall、pip check 通过 | journal 暂无正常 operator/API 入口，未投影审批进度 DTO；观察不可裁决未知 POST，A2-2/H07/P0/整体仍未完成 | 代码与测试 `b07b49a6c`；进度与质量门 commit 待提交 |
+
+本步只交付持久、可幂等、非权威的观察关系。下一步沿审批状态 DTO／operator API 现有入口补观察读取消费并验证授权、身份和状态边界，继续保持原未知动作 `recovery_required`；其后再做人工对账／正式裁决契约，不自动把 GET 结果等同于写入应用成功。项目整体仍 active，剩余时间估为 **4–8 周有效开发与验收**，另计环境与发布等待。

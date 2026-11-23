@@ -1696,3 +1696,27 @@ git diff --check
 ```
 
 这些用例为进程内 coordinator 与 loopback fixture，不是 PostgreSQL／Redis、spawn Worker 或供应商验收。父仓库 `.gitignore` 新增该正式测试文件的单文件白名单，未放开整目录。ruff 未运行（环境无模块），mypy 未运行。本步为避免修改共享 `bigdata-major` 没有运行 live PG；缓存 Docker 镜像可在现有共享容器文件层访问 PG19 二进制，但从同镜像创建的新容器缺少对应 `initdb` 路径，失败容器已移除，空卷保留。共享数据库未被本步修改、重启或连接；独立 PostgreSQL 19 实例及其真实集成矩阵仍待。
+
+## §729：审批未知效果的只读目标观察关联（2026-11-23）
+
+v4 §7.4 要求未知外部效果先查询目标／Runner journal 或进入人工对账；§9.2 要求保存恢复必需材料；§10.1–10.2 限定观察证据不能自动授予重放／结算权限。§727 已用真实 API Runner 和独立 Worker 强杀样本证明，后续 GET 能读到已写入的目标状态，但没有持久地把 GET 与原审批、decision receipt、recovery-required task 和原 running ToolJob 关联。根因是单任务 ToolJob 详情中只有独立 GET 事实，审批裁决账本没有只读观察关系；本步只补这份非权威证据，不推断 POST 已正式应用，不释放重派权限。
+
+参考位置 → 问题 → 本项目采用方式：v4 §7.4／§9.2 的“未知效果可查证、观察不等于正式裁决”；`PostgresToolJobStore.append_framework_late_output` 以 `ToolArtifact` 追加迟到输出，且不改 ToolJob 权威结果；`FrameworkApprovalJournal` 保存原生 interrupt 与 delivery/application receipt → 现有链路没有把一个已完成、同路径、无请求体的 API GET 链到原审批身份 → 新增 `FrameworkApprovalObservationJournal`，在一笔 PostgreSQL 事务中严格核对 approved 决定、结构一致的 sending/delivered receipt、两项 recovery-required task、原 running 写 ToolJob 以及独立 completed GET ToolJob；观察以确定性 ID、请求／输出 SHA256、身份字段和 `authoritative=false` 写入观察 ToolJob 的既有 `ToolArtifact` 表，并同步派生 `artifact_count`。相同观察重入复用原记录，身份漂移拒绝。原审批、receipt、原 ToolJob 与 recovery task 均不结算或改写。
+
+### TDD 与验证
+
+先在真实失败轨迹的原测试中补充关联、幂等、状态不变及 ToolJob 详情路由断言：journal 尚不存在时目标用例 **1 failed／24.24 秒**。第一版仅接受 `delivered` 的假设随后在同一真实恢复窗口 **1 failed／24.34 秒**，诊断发现原 receipt 确处于 `sending`（发送请求后、交付回执前）；根因是测试窗口和实现假设的状态不一致。按原 receipt schema/DB 约束接受两种结构一致状态：`sending` 必须尚无 `delivered_at`/proof，`delivered` 必须同时具备两者；二者都必须匹配原 decision/hash 且 `applied_at` 为空。没有放宽 `messages` 契约，也没有把未知状态折算为安全重试。
+
+旧 `.codex-logs/run_f574.py` 与 `f705_run_readonly_ack_matrix.py` 内含共享 `bigdata-major`/Redis 6379 目标以及 PG 配置恢复/重启逻辑；本步检查后明确没有运行。当前测试直接启动 pytest，并在进程级覆盖 `DATABASE__POSTGRES_*` 和 Redis URL；预检断言目标为宿主 `127.0.0.1:55439` 上的独立 PostgreSQL 19 `qa_agent_test` 数据库，以及 `127.0.0.1:56379/15` 独立 Redis 8.10.3。未连接、修改、恢复或重启 `bigdata-major`。§727/§728 关于当时 localhost 配置恢复的记录保留为历史；根据跨聊天协调，当前共享开发实例由原聊天维护为 `listen_addresses='*'`，不在本聊天复验或还原。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill -q -rs --tb=short
+# 最新源码目标格：1 passed／25.96 秒；JUnit 有对应记录，未 skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_framework_unsealed_result_reconstruction.py -q -rs --tb=short
+# f767 完整受影响模块：69 passed／594.14 秒；0 failure/error/skip/deselect，pytest_exit=0。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/schemas/framework_approval.py src/runtime/framework_approval_observations.py tests/test_framework_unsealed_result_reconstruction.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+```
+
+`compileall` 和 `pip check` 均通过；ruff/mypy 在固定环境未安装，未运行。目标测试实际经过项目 `ToolRuntimeService`、API Runner loopback fixture、真实隔离 PostgreSQL／Redis、独立 spawn Worker 与 ToolJob 详情 HTTP route；不是供应商、外部目标或领域 Runner 验收。实现与测试已提交 `b07b49a6c`。剩余：journal 暂无正常 operator/API 操作入口，观察尚未投影到审批进度 DTO，不能据观察裁决未知 POST；下一小步继续补该消费链，并维持 `recovery_required`，随后验收人工对账/正式决定规则。整体 A2-2、P0 H07 与完整 A1/A2/A3/B/C/D/E/F 仍开放。
