@@ -28960,6 +28960,6 @@ TDD／诊断：本步是未覆盖契约的真实集成验证，不是已知生�
 
 | v4 阶段／条款 | 实施记录 | 代码／测试／实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- |
-| A2-2 已结算 ToolJob／Runner 到 Runtime result asset 空窗；§8.1、§9.2、§10.1–10.2、§15 | §726；承接 §722–§725 普通／审批真实 ToolJob、已知 GET、未知 POST | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_unsealed_result_reconstruction.py`；f759 目标 1 passed；f760 8 passed／0 failure/error/skip、61 deselected；compileall、pip check、diff check 通过；PG 原配置／权限／localhost 恢复并复验 | 本步只验一个本机成功 POST 的已结算结果；未知 Runner operation 查询／人工对账、其它必要材料／故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商／RustFS／E4 与兼容制品仍待 | 测试、质量门与本节同本步提交；commit ID 见交付报告 |
+| A2-2 已结算 ToolJob／Runner 到 Runtime result asset 空窗；§8.1、§9.2、§10.1–10.2、§15 | §726；承接 §722–§725 普通／审批真实 ToolJob、已知 GET、未知 POST | `Agent_Server/tests/test_framework_approval_graph_input.py`、`test_framework_unsealed_result_reconstruction.py`；f759 目标 1 passed；f760 8 passed／0 failure/error/skip、61 deselected；compileall、pip check、diff check 通过；PG 原配置／权限／localhost 恢复并复验 | 本步只验一个本机成功 POST 的已结算结果；未知 Runner operation 查询／人工对账、其它必要材料／故障窗、P0 H07、A2-3/A3/B/C/D/E/F、供应商／RustFS／E4 与兼容制品仍待 | `cbee200f9`（测试／质量门／§726；本映射由后续 docs commit 同步） |
 
 本步未修改生产恢复逻辑，也未放宽原生 `messages` 比较。范围为本机 synthetic HTTP target，不是外部业务目标或真实供应商；A2-2 和完整 v4 目标继续 active。
