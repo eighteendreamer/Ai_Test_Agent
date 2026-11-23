@@ -1590,3 +1590,24 @@ git diff --check
 ```
 
 compileall／diff check 退出 0，pip 输出 `No broken requirements found.`。对照 `PostgresSessionStore._bulk_export_sync` 可见其备份包括 Session metadata 与 snapshot graph_state；本步没有对真实数据库执行全量备份，也未验收 PG 序列化、真实 Redis、用户级 Session ACL。导出数据按备份契约完整保留，认证门沿既有全 API Bearer；未更改业务数据、公开 API 或路由。ruff/mypy 未运行。
+
+§721 续 A2-2／v4 §9.2、§10.2、§15：用真实 owner-bound SessionEventSink 与 PostgreSQL 重放同一个精确原事件 ID。`PostgresSessionStore._insert_event_in_transaction` 通过 `ON CONFLICT (id) DO NOTHING` 保留唯一事件行，并在复用时验证原 intent；但 `SessionEventSink.persist()` 把每次成功（新增或复用）的返回都追加进 `_acknowledged_events`，使内存 checkpoint 前缀重复同一 ID，无法满足有序事件材料契约。TDD 红测先真实提交两次同一原事件，确认 PG 只有一行而 ACK 前缀有两项；生产修复只在 PostgreSQL owner 校验成功后按 event ID 将 ACK 前缀聚合一次，重复提交仍经过 owner fence 与原 intent 校验，错误复用继续失败。
+
+实际验证（`Agent_Server`，固定 `E:\MiniConda3\envs\Agent\python.exe`；PG 运行用既有哈希保护 bridge，结束恢复配置）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f733-a22-event-idempotency-red tests/test_framework_live_event_persistence.py::test_bound_sink_ack_prefix_deduplicates_an_exact_event_replay
+# 1 failed／6.65秒：PG event 行唯一，ACK 列表出现两份同 ID 原事件。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f734-a22-event-idempotency-green tests/test_framework_live_event_persistence.py::test_bound_sink_ack_prefix_deduplicates_an_exact_event_replay
+# 1 passed／7.62秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f735-a22-event-ack-consumers tests/test_framework_live_event_persistence.py tests/test_framework_event_completion.py
+# 87 passed／66.91秒，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f736-a22-event-terminal-gap tests/test_framework_terminal_gap.py
+# 44 passed／509.27秒，0 failure/error/skip/deselect。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f737-a22-legacy-event-windows tests/test_session_event_delivery.py::test_runtime_events_are_durable_while_runner_is_still_active tests/test_session_event_delivery.py::test_event_persistence_failure_cancels_runner_and_is_not_silenced tests/test_session_event_delivery.py::test_event_buffer_overflow_defers_suffix_until_final_flush tests/test_session_event_delivery.py::test_event_buffer_overflow_does_not_hide_writer_failure tests/test_session_event_delivery.py::test_plain_event_queue_overflow_still_fails_explicitly tests/test_session_event_delivery.py::test_repeated_cancellation_waits_for_pending_event_write tests/test_session_event_delivery.py::test_event_sequence_cannot_jump_an_uncommitted_writer
+# 9 passed、1 skipped／7.82秒；skip 是内存参数化样例明确声明事务排序需要 PostgreSQL。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 .codex-logs/f705_run_readonly_ack_matrix.py f738-a22-event-sequence-postgres tests/test_session_event_delivery.py::test_event_sequence_cannot_jump_an_uncommitted_writer[postgres]
+# 1 passed／6.18秒，PostgreSQL 参数显式通过。
+```
+
+PG bridge 每次 `restore_exit=0`；`postgresql.conf`／`pg_hba.conf` 哈希仍为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。证据包括真实 PostgreSQL／Redis owner-bound sink、固定官方 Deep Agents 与四协议 loopback、本机独立 Worker 强杀；不是真实供应商、RustFS 或领域 Runner。legacy memory 参数 skip 如上明确保留。compileall、pip check 与 diff check 结果见实施记录 §721；ruff/mypy 未运行。

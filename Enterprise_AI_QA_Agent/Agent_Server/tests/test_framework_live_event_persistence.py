@@ -105,6 +105,24 @@ async def test_bound_events_are_committed_in_order_before_producer_continues(che
 
 
 @pytest.mark.asyncio
+async def test_bound_sink_ack_prefix_deduplicates_an_exact_event_replay(checkpoint_harness):
+    h = checkpoint_harness
+    await start(h)
+    event = original_event(h)
+    sink = SessionEventSink(h.store, h.session_id, capacity=1, fence={}, runtime_owner=h.owner.runtime_owner)
+
+    await sink.persist(event)
+    await sink.persist(event)
+
+    saved = [item for item in await h.store.list_events(h.session_id) if item.id == event.id]
+    acknowledged = sink._acknowledged_events
+    assert len(saved) == 1, "The original event store treats an exact event-ID replay as one fact"
+    assert [item["id"] for item in acknowledged] == [event.id], (
+        "Checkpoint ACK prefixes must contain one ordered event fact per durable event ID"
+    )
+
+
+@pytest.mark.asyncio
 async def test_official_subagent_events_are_acknowledged_in_postgres(checkpoint_harness, tmp_path):
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
     from langchain_core.messages import AIMessage

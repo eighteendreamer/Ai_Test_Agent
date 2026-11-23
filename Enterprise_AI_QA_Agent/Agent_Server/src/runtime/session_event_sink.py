@@ -51,6 +51,7 @@ class SessionEventSink:
         self._model_budget_capture_enabled = False
         self._root_model_budget_material = None
         self._acknowledged_events = []
+        self._acknowledged_event_ids = set()
 
     def bind_checkpoint_preparation(self, preparation, *, model_budget_source=None) -> None:
         """Bind the already persisted input; this is not a completion declaration."""
@@ -142,8 +143,10 @@ class SessionEventSink:
                 try:
                     await self._store.append_event(self._session_id, event,
                         **self._fence, runtime_owner=self.runtime_owner)
-                    self._acknowledged_events.append(deepcopy({"id": event.id, "timestamp": event.timestamp.isoformat(),
-                        "type": event.type, "payload": event.payload}))
+                    if event.id not in self._acknowledged_event_ids:
+                        self._acknowledged_events.append(deepcopy({"id": event.id, "timestamp": event.timestamp.isoformat(),
+                            "type": event.type, "payload": event.payload}))
+                        self._acknowledged_event_ids.add(event.id)
                 except Exception:
                     LOGGER.exception("session_event_persistence_failed", extra={
                         "session_id": self._session_id, "event_id": event.id,
