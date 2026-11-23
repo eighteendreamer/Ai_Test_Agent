@@ -29840,3 +29840,49 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | A2-3／§10.1、§14.1（普通消息 projected settling 多代失租谱系） | §86 原普通消息协议；§448 消费方基线；§756 本步 | `Agent_Server/tests/test_framework_projected_settlement.py::test_projected_settlement_can_recover_after_two_successor_owner_losses`；复用现有 recovery／outbox／Dispatcher／finish | 新增实例 1 passed；settlement、recovery、stage 三模块 96 passed；Dispatcher 与 partial recovery 两模块 53 passed；全部使用隔离 PG19／Redis，无 skip | 本步不覆盖审批 projected、多代独立 Worker 强杀、自然短租约首因；A2-3 总出口、A2-2／A3/B/C/D/E/F、真实供应商／对象存储及 E4 仍开放 | 测试与本节同一提交，commit ID 见交付 |
 
 本步只增加对普通消息 settlement 多代失租谱系的当前源码回归证据；没有生产实现改动，不把该子步升格为 A2-3 或全系统完成。整体 goal 继续 active，剩余有效开发与验收仍粗估 **4–8 周**，另计身份、供应商、环境和发布等待。
+
+## 757. v4 C／§11：独立 Agent Worker 执行期间 SSE 断线与游标恢复（2026-11-24）
+
+### 依据与范围
+
+承接 §754 的真实 Uvicorn／HTTPX 断线测试、§756 当前提交基线及既有 `test_separate_worker_process_executes_persisted_api_input`。核对 `/sessions/{id}/messages` 持久受理、`PostgresTaskOutbox` relay、`RedisTaskWorker`、`AgentTaskDispatcher.handle`、`SessionService.execute_claimed_message`、`SessionEventSink.run` 与 `/sessions/{id}/events` 的持久分页。§754 用例的 Runtime task 与 SSE reader 分离但都在 pytest 进程；既有独立 Worker 用例只在任务结束后检查 transcript，没有同时连 SSE。
+
+依据位置 → 未覆盖问题 → 采用方式：`tests/test_agent_task_dispatch.py::_run_agent_worker` 与真实 dispatcher/SessionService 组合 → 缺少 Worker 子进程持有运行中持久任务时的断线与重连证据 → 在该模块新增 Uvicorn loopback HTTP 用例：通过 HTTP 提交持久消息、outbox relay 后 spawn 既有独立 Agent Worker；合成 Runtime 在 `SessionEventSink` 上投递一个运行事件并等待父进程信号；HTTPX 收到该事件并主动关闭 SSE 后，断言 API 记录 reader 断开、PG 任务仍为 running、Worker 子进程仍存活；释放 Runtime，等任务完成，再用原运行事件 ID 请求并读到运行后继事件及 `turn.completed`。沿用原 PG/Redis、Dispatcher、事件表和路由，不新增调度器、事件类型或产品行为。
+
+### TDD 与实际验证
+
+本步是既有“客户端断线不取消任务”行为的独立 Worker 跨进程合同补验，未改变产品源码，因此没有伪造产品缺陷红测。新增链路首轮在最终结算时因测试辅助 Worker 漏导入 `RuntimeService` 失败（任务记录为 failed）；堆栈明确落在 `tests/test_agent_task_dispatch.py` 的合成 Runtime 事件转换。补齐测试模块导入后重跑，断线、Worker 持续存活、完成与游标续读均通过。该夹具失败不代表生产缺陷；没有降低断言。
+
+```powershell
+# 独立 PostgreSQL 19／pgvector 0.8.6 与 Redis 8.10.3；真实 Uvicorn/HTTPX、PG task/event stores、Redis queue、spawn Worker。
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py::test_separate_worker_task_survives_real_sse_disconnect_and_resumes_from_cursor `
+  -q -x -rs --tb=short
+# 1 passed／14.06 秒；第一次夹具漏导入的失败保留在本节记录。
+
+# 完整 durable AgentTaskDispatcher 模块。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py -q -x -rs --tb=short
+# 20 passed／49.36 秒，无 skip。
+
+# 完整 Session event-delivery 模块；同次执行包含内存及真实 PostgreSQL 参数。
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_session_event_delivery.py -q -x -rs --tb=short
+# 32 passed、2 skipped／17.65 秒；两个 skip 是内存参数无法证明 PostgreSQL 事务排序／跨进程投递，真实 PG 参数实际执行。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  tests/test_agent_task_dispatch.py tests/framework_worker_diagnostics.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+# compileall、pip check（No broken requirements found）和 diff check 退出码均为 0。
+```
+
+验证目标为隔离 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`，只创建并清理本 Harness 的随机表与 Redis key；未连接、查询、重启或改写共享 `bigdata-major`／5432。HTTP 与 SSE 仅连本机 loopback。任务和持久投影走真实 Worker／Dispatcher／SessionService／PostgreSQL／Redis；Runtime 是合成测试替身，只发出 `test.worker.*` 事件，不是 LangGraph／Deep Agents 真实图、真实模型或领域 Runner。未改 API/schema/数据库/前端/依赖，未运行真实供应商、跨主机／代理网络、生产路由或全系统套件。未运行独立 lint/type-check；`E:\MiniConda3\envs\Agent\python.exe -m ruff --version` 返回 `No module named ruff`，未为本步安装依赖。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11（独立 Worker 执行中断线、任务继续与 Last-Event-ID 恢复） | §754 当前进程 Runtime 基线；§757 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_separate_worker_task_survives_real_sse_disconnect_and_resumes_from_cursor`；`framework_worker_diagnostics.agent_worker_process` 仅扩展测试信号参数；复用原 durable outbox、Redis Worker、Dispatcher、SessionEventSink 与 SSE 路由 | 新跨进程实例 1 passed；Dispatcher 20 passed；Session event-delivery 32 passed／2 个内存参数 skip；隔离 PG19／Redis；compileall、pip check、diff check 通过 | Runtime 仍为合成替身；真实官方图／模型 Worker、断线／取消／超时矩阵、代理与跨主机仍待；C 其余出口及 P0/H07、A2-2 身份／正式裁决、A2-3、A3、B/D/E/F 和 E4 仍开放 | 本节与两个测试文件同一独立提交，ID 见交付 |
+
+本步只关闭独立 Worker 持久任务与本机 SSE reader 解耦／游标续读这一合同出口，不代表真实模型执行、完整 C 或全系统完成；goal 继续 active，剩余有效开发与验收仍粗估 **4–8 周**，另计身份、供应商、跨主机环境和发布等待。

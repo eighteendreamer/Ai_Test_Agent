@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import multiprocessing
+import socket
 from datetime import UTC, datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
@@ -9,6 +11,7 @@ from uuid import uuid4
 import httpx
 import pytest
 import pytest_asyncio
+import uvicorn
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
@@ -17,7 +20,7 @@ from src.application.orchestration.agent_task_dispatcher import AgentTaskDispatc
 from src.application.orchestration.input_orchestrator_service import (
     InputOrchestratorService,
 )
-from src.application.runtime.runtime_service import RuntimeTurnResult
+from src.application.runtime.runtime_service import RuntimeService, RuntimeTurnResult
 from src.application.sessions.session_service import SessionService
 from src.core.config import get_settings
 from src.core.request_context import bind_request_context
@@ -25,6 +28,8 @@ from src.domain.models import SessionRecord
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.redis_task_queue import QueuedTask, RedisTaskQueue
 from src.registry.modes import ModeRegistry
+from src.runtime.execution_context import graph_event_scope
+from src.runtime.execution_logging import append_graph_event
 from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
 from src.runtime.postgres_session_store import PostgresSessionStore
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
@@ -784,12 +789,49 @@ async def test_other_api_instance_can_interrupt_worker_and_cancel_queued_input(h
         await asyncio.gather(running, return_exceptions=True)
 
 
-def _run_agent_worker(settings, prefix, entered=None):
+def _run_agent_worker(settings, prefix, entered=None, release=None):
     async def run():
         resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix)
         await resources.connect()
         runtime = Runtime()
-        if entered is not None:
+        if release is not None:
+            if entered is None:
+                raise ValueError("A streaming Worker probe requires its entered signal")
+
+            class StreamingRuntime(Runtime):
+                async def execute_turn(self, session, request, **kwargs):
+                    state = {
+                        "session_id": session.id,
+                        "turn_id": request.turn_id,
+                        "trace_id": "independent-worker-sse-probe",
+                    }
+                    event_queue = kwargs["event_queue"]
+                    with graph_event_scope(event_queue):
+                        append_graph_event(
+                            state,
+                            "test.worker.execution_started",
+                            "test.worker",
+                            "The independent Worker entered the persistent task.",
+                        )
+                    entered.set()
+                    if not await asyncio.to_thread(release.wait, 20):
+                        raise TimeoutError("The SSE probe did not release its Worker runtime.")
+                    with graph_event_scope(event_queue):
+                        append_graph_event(
+                            state,
+                            "test.worker.execution_finished",
+                            "test.worker",
+                            "The independent Worker finished the persistent task.",
+                        )
+                    result = await super().execute_turn(session, request, **kwargs)
+                    result.events = RuntimeService._events_from_log(
+                        object(), session.id, state["event_log"]
+                    )
+                    result.state["event_log"] = state["event_log"]
+                    return result
+
+            runtime = StreamingRuntime()
+        elif entered is not None:
             class BlockingRuntime(Runtime):
                 async def execute_turn(self, *args, **kwargs):
                     entered.set()
@@ -837,6 +879,123 @@ async def test_separate_worker_process_executes_persisted_api_input(harness):
         if process.is_alive():
             process.terminate()
             await asyncio.to_thread(process.join, 5)
+
+
+@pytest.mark.asyncio
+async def test_separate_worker_task_survives_real_sse_disconnect_and_resumes_from_cursor(
+    harness, caplog
+):
+    h = harness
+    h.settings.orchestration.session_sse_poll_seconds = 0.01
+    context = multiprocessing.get_context("spawn")
+    entered, release = context.Event(), context.Event()
+    process = context.Process(
+        target=worker_process,
+        args=(h.settings, h.prefix, entered, release),
+    )
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(h.app, log_level="warning", lifespan="off"))
+    serving = asyncio.create_task(server.serve(sockets=[listener]))
+    connected = asyncio.Event()
+    event_url = f"http://127.0.0.1:{port}/sessions/{h.session_id}/events"
+    caplog.set_level("INFO", logger="src.api.routes.sessions")
+
+    async def receive_until(client, expected_type, *, headers=None):
+        received = []
+        async with client.stream("GET", event_url, headers=headers) as response:
+            assert response.status_code == 200
+            assert response.headers["content-type"].startswith("text/event-stream")
+            assert response.headers["x-accel-buffering"] == "no"
+            connected.set()
+            async for line in response.aiter_lines():
+                if not line.startswith("data: "):
+                    continue
+                value = json.loads(line[6:])
+                received.append(value)
+                if value["type"] == expected_type:
+                    return received
+        raise AssertionError(f"SSE closed before {expected_type!r} was delivered")
+
+    try:
+        async def wait_for_server():
+            while not server.started:
+                if serving.done():
+                    await serving
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_for_server(), 5)
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15)) as client:
+            submitted = await client.post(
+                f"http://127.0.0.1:{port}/sessions/{h.session_id}/messages",
+                json=payload("disconnect while a Worker is running").model_dump(mode="json"),
+            )
+            assert submitted.status_code == 202, submitted.text
+            task_id = submitted.json()["task"]["id"]
+            assert await h.outbox.relay_once(h.queue) == 1
+
+            disconnect_count = sum(
+                record.message == "session_sse_disconnected"
+                and getattr(record, "session_id", None) == h.session_id
+                for record in caplog.records
+            )
+            received_task = asyncio.create_task(
+                receive_until(client, "test.worker.execution_started")
+            )
+            await asyncio.wait_for(connected.wait(), 5)
+            process.start()
+            assert await asyncio.to_thread(entered.wait, 15)
+            first_reader_events = await asyncio.wait_for(received_task, 10)
+            marker = first_reader_events[-1]
+            assert marker["type"] == "test.worker.execution_started"
+
+            async def wait_for_disconnect():
+                while sum(
+                    record.message == "session_sse_disconnected"
+                    and getattr(record, "session_id", None) == h.session_id
+                    for record in caplog.records
+                ) <= disconnect_count:
+                    await asyncio.sleep(0.01)
+
+            await asyncio.wait_for(wait_for_disconnect(), 5)
+            running = await h.tasks.get(task_id)
+            assert running.status == "running"
+            assert process.is_alive(), "Client disconnect must not stop the independent Worker"
+            assert not release.is_set()
+
+            release.set()
+            await asyncio.to_thread(process.join, 15)
+            assert process.exitcode == 0
+            completed = await h.tasks.get(task_id)
+            assert completed.status == "completed"
+            assert completed.worker_id == "separate-worker"
+            assert h.runtime.calls == [], "The task must execute only in the child Worker process"
+
+            resumed_events = await asyncio.wait_for(
+                receive_until(
+                    client,
+                    "turn.completed",
+                    headers={"Last-Event-ID": marker["id"]},
+                ),
+                10,
+            )
+
+        resumed_types = [item["type"] for item in resumed_events]
+        assert "test.worker.execution_finished" in resumed_types
+        assert resumed_types[-1] == "turn.completed"
+        assert all(item["id"] != marker["id"] for item in resumed_events)
+        persisted = await h.store.list_events(h.session_id)
+        assert sum(item.id == marker["id"] for item in persisted) == 1
+        assert any(item.type == "turn.completed" for item in persisted)
+    finally:
+        release.set()
+        if process.pid is not None and process.is_alive():
+            process.terminate()
+            await asyncio.to_thread(process.join, 5)
+        server.should_exit = True
+        await asyncio.wait_for(serving, 5)
+        listener.close()
 
 
 @pytest.mark.asyncio

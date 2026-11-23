@@ -10,7 +10,7 @@ from time import monotonic
 logger = logging.getLogger(__name__)
 
 
-def agent_worker_process(settings, prefix, entered=None):
+def agent_worker_process(settings, prefix, entered=None, release=None):
     """Apply the same evidence scope to the original, unbound Agent Worker."""
     with framework_worker_diagnostics() as started:
         from tests.test_agent_task_dispatch import _run_agent_worker
@@ -19,7 +19,7 @@ def agent_worker_process(settings, prefix, entered=None):
             logger.info("framework_test_worker_fixtures_loaded", extra={
                 "worker_id": str(os.getpid()), "operation_seconds": monotonic() - started,
             })
-        _run_agent_worker(settings, prefix, entered)
+        _run_agent_worker(settings, prefix, entered, release)
 
 
 def framework_worker_process(settings, prefix, binding, pause_at, recovery_mode=None, tool_key="inspect_value"):
