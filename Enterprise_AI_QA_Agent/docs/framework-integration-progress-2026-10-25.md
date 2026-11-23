@@ -29355,3 +29355,17 @@ f742 运行后专用 Redis DB11 留有5个由 harness/runtime 产生的 key；�
 | E JMeter 报告与恢复消费合同；§12.2、§13.1–13.3、§15 | §737 smoke 环境；§738–739 隔离入口；§740 本步 | `tests/test_performance_jmeter_report_live.py` 以真实变体/JTL验证现有生产链；`tests/isolated_live_services.py` 固定目标 | E2 本地 JMeter＋PG19＋Redis DB11＋API 重启/下载；1 passed／213.73秒；受影响6模块31 passed、1个 k6 product gated skip | f741 时钟首因/H07完整关闭仍未定；下一步验收已缓存 k6 的 built-App report product 测试；逐级加压和性能容量基线、AI流式TTFT/Token/阶段指标、RustFS真实服务／AgentCase仍待；A2-2身份、A2-3/A3/B/C/D/F其余出口未完成 | §738/§739 隔离入口 commit `f8fb99926`／`bb8568d7b`；本步 JMeter 报告合同与本节单独提交，见交付 |
 
 本步解决报告合同测试自身的基线串扰，并在新的隔离 DB 上验证实际 Runner/报告存储与重启消费；没有改变生产 SLA、调度、恢复或业务路由。JMeter report substep 通过不代表 E 性能阶段，更不代表全系统接入完成；整体 v4 保持 active，剩余仍粗估 **4–8 周有效开发与验收**，真实环境与发布等待另计。
+
+## 741. v4 P0／H07／§13.3：短租约首因的只读时钟复核（2026-11-23）
+
+续接 §599／§733／§736 的历史失败与隔离复验，另外承接 §740 f741 JMeter SLA 变体少样本。已查官方 Apache JMeter 5.5 `rel/v5.5` `ThreadGroup.java` 与 `JMeterThread.java`：普通 ThreadGroup ramp 和 scheduler endTime 均读取 `System.currentTimeMillis()`，所以若测试期间墙钟前跳，确实可能缩短负载窗口；这说明一种可能机制，不能替代失败现场证据。
+
+本步只读采样 Ubuntu WSL guest 与 Docker Desktop guest，没有写入时钟服务或内核参数。Ubuntu 连续11点、间隔500ms：墙钟 delta 为500.072–500.301ms，`CLOCK_MONOTONIC` 为500.070–500.300ms，两个读数在采样分辨率内同步；`CLOCK_MONOTONIC_RAW` 为500.037–541.364ms，样本中 raw 相对 wall 的 offset 曾变化约41ms后重新接近。JMeter 5.5 上述 scheduler 路径使用 wall，而不是 `CLOCK_MONOTONIC_RAW`；raw 差异不能直接证明调度提前结束。Docker Desktop guest 连续11点读取 `date +%s` 与 `/proc/uptime`：约每500ms采一次，秒级日期值交替前进0／1秒；busybox 日期仅秒精度，这组数据不能排除亚秒墙钟跳变。当前只读状态为 Ubuntu `systemd-timesyncd active/running`，Docker Desktop clocksource=`tsc`。宿主采样总窗口11.91秒，发生在 f741/f742 之后，不可回溯那些运行时钟。
+
+因此结论仍是：f741 的2条样本和 max concurrency=2 为已确认的真实失败；f742 在新空 DB11 下得到72条样本/max concurrency=3，证明同一合同后来通过，但没有同一时段的容器高分辨率 wall／monotonic 样本，也没有证明 DB12 清理积压导致 JMeter 少线程。f741 原始日志与 JTL保留；不把 raw clock偏移、当前服务状态或后续绿测认定为首因。当前可复现信息不足，不做基于假设的租约／调度修复。时钟配对原件保存在私有 `.codex-logs/f743-clock-observation/paired-clock-sample.json`。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 H07 时钟／资源首因；§13.3、§15 | §599历史失败；§733／§736复验；§740 JMeter f741/f742；§741本步 | 无源码变更；官方 JMeter 5.5 两类线程调度代码只读核对 | Ubuntu guest wall/monotonic 11点配对；Docker Desktop guest 秒级date与uptime 11点；timesyncd和clocksource只读确认；未触碰共享PG／Redis配置 | H07历史短租约同时间首错、Docker/JMeter容器高分辨率配对时钟、全部第二次失租／后续并发输入仍待；当前证据不能归因或关闭 H07 | 本节仅诊断记录，单独 docs commit |
+
+本步没有执行pytest，也没有改变生产代码或共享服务，只追加有时间范围和精度边界的环境证据。P0 H07仍未完成；整体 A1/A2/A3/B/C/D/E/F继续开放，项目目标保持 active，剩余仍粗估 **4–8 周有效开发与验收**，外部环境／真实供应商／发布等待另计。
