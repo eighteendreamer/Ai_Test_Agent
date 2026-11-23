@@ -29682,3 +29682,24 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services test
 | A3／H06／§10.1、§11（Docker 资源清理真实效果与提交后恢复） | §431／§456 durable cleanup 基线；§752 本步 | `Agent_Server/tests/test_live_resource_leases.py::test_docker_slot_removes_bound_real_container`，现有真实 PG／Redis cleanup stores、Docker callback 和 Worker | expiry／execution-finished × PG commit 后强杀／普通消费 4 passed；0 skip；JUnit 与 Docker 残留查询通过 | 仅此受控容器类型和本机 Docker 服务；其余资源类型／远端 Runner／生产保留及整个 v4 仍待 | 仅实施记录的独立验收提交，commit ID 见交付 |
 
 本步只关闭当前本机真实 Docker cleanup 的四组合验收，不代表 A3 或全系统完成；goal 保持 active，整体剩余有效开发与验收仍估 **4–8 周**，外部环境、可信身份、供应商与发布等待另计。
+
+## 753. v4 A3／§11：Memgraph 六类 owner 关闭时释放真实 Bolt 连接（2026-11-24）
+
+依据 `Agent_Server/tests/test_memgraph_resource_cleanup.py::test_normal_owner_shutdown_releases_real_memgraph_connection` 与生产 `MemgraphRuntimeProvider.close()`／六种 owner 的 `close()` 路径，验证 §11 资源生命周期出口在真实 Memgraph 上仍成立。该测试只执行 `RETURN 1 AS value`，测量当前 pytest 进程对明确指定端口的 established Bolt 连接，调用 owner shutdown 后要求连接归零、driver 变为 `None`，重复 close 幂等；同一模块另验证 ToolRuntime 自有 callback listener 关闭以及 SecurityTestingRuntime 不关闭借入资源。
+
+不连接现有 `Memgraph:7687`。使用已缓存固定镜像 digest `sha256:c162cb9a6f76dac6080119da919d9b36e69c8b982af7bf34dd7df2b3723bd69c` 起独立 Memgraph v3.12.0，loopback `127.0.0.1:17688`、256 MiB、`--rm`。镜像配置自动声明配置／数据／日志三个匿名卷；容器 inspect 确认卷均由本容器新建，没有绑定任何现有数据卷。测试只读查询后停止容器；Docker 验证临时容器和三匿名卷全数移除，原 `Memgraph` 容器仍按原 digest 与 7687 映射运行。无 PostgreSQL／Redis／共享数据操作。
+
+```powershell
+$env:RUN_LIVE_RECORDING_MEMGRAPH='1'
+$env:MEMGRAPH_CLEANUP_TEST_PORT='17688'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_memgraph_resource_cleanup.py -q -x -rs --tb=short --basetemp=.codex-logs/a3-memgraph-cleanup-basetemp --junitxml=.codex-logs/a3-memgraph-cleanup.xml
+# 8 passed／5.03 秒；JUnit 8 tests／0 failure／0 error／0 skip
+```
+
+本步复验的是本地真实 Bolt 连接释放及资源 owner 边界，没有修改产品代码，也不证明其它 Memgraph 写效果、browser／RustFS／跨主机 Runner 清理、生产保留策略或完整 A3/E4。P0/H07 与 A2-2／A2-3、B/C/D/E/F 其它出口仍开放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§11（真实 Memgraph owner 关闭与连接释放） | §753 本步 | `Agent_Server/tests/test_memgraph_resource_cleanup.py`；`MemgraphRuntimeProvider` 与 ToolRuntime／Security／Knowledge／Recording／UI owners | 固定 digest 的独立 Memgraph 3.12.0；六 owner、listener、borrowed resource 共 8 passed；临时容器／匿名卷已清除；原服务未触及 | 其它资源类型与持久外部效果、跨主机／生产环境和完整 v4 仍待 | 仅实施记录的独立验收提交，commit ID 见交付 |
+
+本步只关闭 Memgraph owner 生命周期这一 A3 子出口，不代表 A3 或全系统完成；goal 保持 active，整体剩余有效开发与验收仍估 **4–8 周**，外部供应商、身份、环境及发布等待另计。
