@@ -410,6 +410,8 @@ async def save_general_settings(payload: GeneralSettingsPayload, request: Reques
 # ---------------------------------------------------------------------------
 
 
+# Export backend exceptions may include session content or connection details;
+# keep the logs to event identity, task/offset and error type.
 @router.post("/data/export/start")
 async def export_start(request: Request):
     """Start a background export task, return task_id for progress polling."""
@@ -420,7 +422,7 @@ async def export_start(request: Request):
     try:
         await task_store.create_task(task_id, total=total)
     except Exception as exc:
-        logger.exception(
+        logger.error(
             "settings_export_task_create_failed",
             extra={"task_id": task_id, "error_type": type(exc).__name__},
         )
@@ -451,7 +453,7 @@ async def export_start(request: Request):
                 extra={"task_id": task_id, "session_count": len(bundle)},
             )
         except Exception as exc:
-            logger.exception(
+            logger.error(
                 "settings_export_failed",
                 extra={"task_id": task_id, "error_type": type(exc).__name__},
             )
@@ -461,7 +463,7 @@ async def export_start(request: Request):
                     message="Export failed. Check server logs.",
                 )
             except Exception as status_exc:
-                logger.exception(
+                logger.error(
                     "settings_export_failure_status_write_failed",
                     extra={"task_id": task_id, "error_type": type(status_exc).__name__},
                 )
@@ -533,11 +535,11 @@ async def export_download(task_id: str, request: Request):
                     count=min(64, session_count - sent),
                 )
             except Exception as exc:
-                logger.exception(
+                logger.error(
                     "settings_export_stream_failed",
                     extra={"task_id": task_id, "session_offset": sent, "error_type": type(exc).__name__},
                 )
-                raise
+                raise RuntimeError("Export stream failed.") from None
             if not batch:
                 logger.error(
                     "settings_export_stream_truncated",

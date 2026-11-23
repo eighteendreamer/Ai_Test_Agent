@@ -1574,3 +1574,19 @@ git diff --check
 ```
 
 首轮 1 failed 的栈落在测试 `json` 局部绑定，不是产品原生比较；把 import 提到测试函数入口后，同一强杀样本和完整五种 reconciliation／takeover 时序通过。PG bridge 每轮 `restore_exit=0`，conf/HBA SHA 仍为 `267422eccc480967d61e249ded2cdc9d6ec7dd61a20cff2d0938716c4599fb2a`／`b671597643bd8436bceacd11bca826b73fa19b5f03ff5ec9573189cc8c020a4f`，`listen_addresses=localhost`。compileall、diff check 退出 0，pip 输出 `No broken requirements found.`。证据使用固定官方 Deep Agents 图、项目测试 Model、真实 PostgreSQL／Redis与独立 spawned Worker；不是真实模型供应商、RustFS、领域 Runner 或 E4。ruff/mypy 未运行；没有生产源码修复。
+
+§720 续 B／v4 §5.2：Session 备份是显式下载路径，须保留备份内容中的原生 transcript、provider signature 和冻结图状态，同时阻止这些内容进入服务日志；导出下载由真实主应用 API Bearer 门保护。`settings_export_task_create_failed`、`settings_export_failed`、`settings_export_failure_status_write_failed`、`settings_export_stream_failed` 四种异常路径原先均用 `logger.exception`，会把任意异常正文写入 traceback。新增敏感标记故障样本先在四条路径均实际失败；第一次测试构造还误把结构化 `task_id` extra 当格式化文本，修正为直接检查 `LogRecord` 字段后，红因明确为异常正文泄漏；另一次 stream 测试构造缺少 `pytest` 导入而产生 `NameError`，补齐导入后在同一路径复现了正文泄漏。生产修复改用结构化 `logger.error`，保留事件名、task_id、error_type 和 stream session_offset，不记录 exception message／traceback。流式读取还会抛出固定 `RuntimeError("Export stream failed.") from None`，使上层 ASGI 错误记录不带原异常正文，同时保留失败语义。完整备份下载样本保留原生 message、signature 和 graph_state 内容，并断言这些标记不进入成功日志。
+
+实际验证（工作目录 `Agent_Server`；假 Store 和 FakeRedis，不连接真实 PG／Redis）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_settings_data_export.py -q -rs --tb=short
+# 10 passed；Starlette TestClient 发出 1 条依赖弃用警告。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_api_authentication.py -q -rs --tb=short
+# 2 passed／13.86 秒；真实主应用无／错误 Bearer 对导出下载路径返回 401。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/api/routes/settings.py tests/test_settings_data_export.py tests/test_api_authentication.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+compileall／diff check 退出 0，pip 输出 `No broken requirements found.`。对照 `PostgresSessionStore._bulk_export_sync` 可见其备份包括 Session metadata 与 snapshot graph_state；本步没有对真实数据库执行全量备份，也未验收 PG 序列化、真实 Redis、用户级 Session ACL。导出数据按备份契约完整保留，认证门沿既有全 API Bearer；未更改业务数据、公开 API 或路由。ruff/mypy 未运行。

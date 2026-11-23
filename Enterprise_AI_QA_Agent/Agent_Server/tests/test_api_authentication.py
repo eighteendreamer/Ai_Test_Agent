@@ -38,6 +38,7 @@ client = TestClient(app)
 
 for path in (
     "/api/v1/settings/models",
+    "/api/v1/settings/data/export/download/private",
     "/api/v1/docker/overview",
     "/api/v1/sessions/private/snapshots?include_graph_state=true",
     "/metrics",

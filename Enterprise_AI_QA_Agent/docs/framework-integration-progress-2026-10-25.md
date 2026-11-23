@@ -28799,3 +28799,35 @@ JUnit `.codex-logs/p0-saver-current-20261123-valid.xml`：**23 passed、0 failur
 | P0 §8.3 固定 saver／Delta 顺序；C H12 §13.3 官方存储能力 | §54 根因、§312 首次官方验收、§714–§717 原生 messages 复核、§719 当前 HEAD 复验 | `test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；质量门为当前 JUnit 与 §312 固定源码摘要门 | 23 passed；官方 66 正例断言与缺 Delta gate 负对照通过；真实 PostgreSQL／Redis；临时配置恢复与双摘要核验通过 | H07 自然短租约／共享时钟首因仍开；3 个官方可选扩展未实现；A2-2 其余材料／时序、A2-3/A3/B/C/D/E/F、供应商／Runner、备份恢复/E4 仍按 §15 开放 | 测试入口 `6b96c201e`；本节单独 docs commit |
 
 本步重新验证当前固定 saver，不等于 P0、H12 或全系统完成。继续沿 §15 追 P0 剩余 H07 和未完成 A2-2，再逐阶段推进 A2-3、A3、B/C/D/E/F；全项目余量仍粗估 **4–8 周有效开发与验收**，环境、供应商和发布等待另计。
+
+## 720. v4 B／§5.2：Session 备份日志不泄露异常正文并保留 Bearer 边界（2026-11-23）
+
+续接 §719。先检查 v4 §5.2 的 Session 导出、快照与日志隐私要求，以及 `settings_export_*` 端到端路由、`PostgresSessionStore._bulk_export_sync` 和主应用认证消费方。依据位置 → 问题 → 本项目采用方式：既有 PG／内存 Session store 的 bulk export 将 `metadata` 和 snapshot `graph_state` 纳入完整备份；export 路由通过 `StreamingResponse` 下载，并由主应用 API Bearer middleware 保护 → 备份需留存原 native transcript／签名／冻结状态，但 exporter 的四个 `logger.exception` 会把异常 message 原样放进 traceback → 保留既有导出内容及全局认证，不另造脱敏投影；在任务创建、bundle 构建、失败状态写入和流读取的异常路径只写结构化事件名、task ID、error type，流读取另保留 session offset，不格式化不可信异常正文。
+
+### TDD 与根因
+
+先为四个异常出口注入仅存在于异常 message 中的私有标记。首轮批次运行中，bundle、任务创建、失败状态写入三处均实际把标记写入 `caplog` traceback；stream 路径单独复现同样泄漏。初始测试把结构化 `task_id` extra 当普通格式化文本检查，导致过早在断言处失败；改为检查 `LogRecord` 的 extra 字段后，同一红测明确失败于敏感标记存在。一次 stream 测试构造缺少 `pytest` 导入，先得到测试侧 `NameError`；补齐导入后对原 stream 异常样本重跑，确认日志泄漏红因。根因是 `logger.exception` 自动附加异常正文／traceback，而不是备份 payload 投影或数据库值泄漏。将四个 exporter event 改用 `logger.error` 后，进一步检查发现 streaming handler 的裸 `raise` 会把原异常继续交给 ASGI server；新增固定安全异常消息的红测复现后，仅将流读取失败转换为 `RuntimeError("Export stream failed.") from None`。原失败仍继续抛出，事件日志保留 task_id／offset／error_type，API 失败状态仍使用原通用文案。
+
+同时增加成功备份路径契约：完整 native transcript message、provider signature 和 graph_state/system prompt 标记仍在下载 JSON 中，但不出现在 `settings_export_completed` 日志；主应用无凭证与错误凭证访问导出下载路径均被既有 Bearer middleware 拒绝。备份数据按产品用途是显式、受保护的完整导出，不从 transcript 中删除用于恢复的原生字段。
+
+### 实际验证与范围
+
+工作目录 `Agent_Server`，Python `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_settings_data_export.py -q -rs --tb=short
+# 10 passed；1 条 Starlette TestClient 依赖弃用警告。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_api_authentication.py -q -rs --tb=short
+# 2 passed／13.86 秒。
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/api/routes/settings.py tests/test_settings_data_export.py tests/test_api_authentication.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+git diff --check
+```
+
+compileall 和 diff check 退出 0；`pip check` 输出 `No broken requirements found.`。导出路由测试使用假 Session Store 与进程内 FakeRedis；鉴权测试启动真实主应用，但在 middleware 拦截点返回，没有执行导出／数据库读。读过 PG `_bulk_export_sync` 源码确认 bundle 包含 metadata 与 graph_state，但本步没有针对真实 PG 执行全量用户数据导出；不代表真实数据库序列化、真实 Redis、用户级 ACL 或全应用日志全量脱敏通过。未改 API／schema／依赖；ruff/mypy 未运行。
+
+| v4 阶段／条款 | 实施记录 | 代码／测试／质量门 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.2 Session 备份授权与异常日志隐私 | §718 快照默认投影／认证、§720 本步 | `src/api/routes/settings.py` 四个 export exception handler；`tests/test_settings_data_export.py`；`tests/test_api_authentication.py`；质量门 §720 | 四个异常路径带 marker 红测；最终导出消费者 10 passed；主应用认证 2 passed；compileall、pip check、diff check 通过 | 真实 PG／Redis 备份序列化、用户级 Session ACL、其他路由日志扫描和跨部署身份权限仍待；H07、A2-2、A2-3、A3、B 其它条款、C/D/E/F 按 §15 继续 | 本节、质量门与代码／测试同一 commit（ID 见 Git 记录） |
+
+本步只关闭 exporter 异常 message／traceback 泄漏和导出 URL 的主应用 Bearer 测试覆盖；没有因为全量备份内容本身含 native transcript 就删减恢复数据。它不代表 B 或 P0 完成。下一子步仍需沿 v4 §15 推进尚待验收的 A2-2 材料／故障窗及 A2-3、A3、B/C/D/E/F；H07 自然短租约首因未解，整体目标保持 active，剩余工作粗估 **4–8 周有效开发与验收**，环境、真实供应商和发布等待另计。
