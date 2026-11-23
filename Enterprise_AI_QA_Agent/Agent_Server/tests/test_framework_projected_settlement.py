@@ -523,7 +523,7 @@ async def test_official_projected_worker_kill_and_settlement_worker_kill_preserv
             process = multiprocessing.get_context("spawn").Process(target=worker_settlement,
                 args=(h.settings.model_dump(mode="json"), h.prefix, gate, window))
             process.start()
-            predecessor = None
+            settlement_terminals = []
             if window is not None:
                 reached = await waiting.blpop(gate, timeout=50)
                 assert reached is not None and reached[1] == window, f"settlement worker exit={process.exitcode}"
@@ -532,10 +532,46 @@ async def test_official_projected_worker_kill_and_settlement_worker_kill_preserv
                 assert (await h.redis.xpending(queue.stream, queue.group))["pending"] >= 1
                 await stop_process(process)
                 if window == "before_finish":
-                    predecessor = await expire(h, first)
+                    first_terminal = await expire(h, first)
+                    settlement_terminals.append((first_terminal, attempts(h, first_terminal.id)))
                     successor = await h.tasks.ensure_framework_message_recovery(first.id)
                     assert successor is not None
-                    assert (await stage(h, successor)).recoveries[-1].predecessor_task_id == first.id
+                    second_saved = await stage(h, successor)
+                    assert second_saved.phase == "projected"
+                    assert second_saved.source_manifest == projected.source_manifest
+                    assert second_saved.result_reference == projected.result_reference
+                    assert second_saved.recoveries[:-1] == saved.recoveries
+                    assert (second_saved.recoveries[-1].task_id,
+                        second_saved.recoveries[-1].predecessor_task_id,
+                        second_saved.recoveries[-1].predecessor_attempt_id) == (
+                            successor.id, first_terminal.id, first_terminal.attempt_id)
+                    assert second_saved.recoveries[-1].resume_phase == "settling"
+                    assert await h.outbox.relay_once(queue_for_stream=lambda stream: queue if stream == queue.stream else None) == 1
+                    await reap_dead_worker_resources(h)
+                    process = multiprocessing.get_context("spawn").Process(target=worker_settlement,
+                        args=(h.settings.model_dump(mode="json"), h.prefix, gate, "before_finish"))
+                    process.start()
+                    reached = await waiting.blpop(gate, timeout=50)
+                    assert reached is not None and reached[1] == "before_finish", \
+                        f"second settlement worker exit={process.exitcode}"
+                    second = await h.tasks.get(successor.id)
+                    assert second.status == "running"
+                    assert (await h.redis.xpending(queue.stream, queue.group))["pending"] >= 1
+                    await stop_process(process)
+                    second_terminal = await expire(h, second)
+                    settlement_terminals.append((second_terminal, attempts(h, second_terminal.id)))
+                    successor = await h.tasks.ensure_framework_message_recovery(second.id)
+                    assert successor is not None
+                    third_saved = await stage(h, successor)
+                    assert third_saved.phase == "projected"
+                    assert third_saved.source_manifest == projected.source_manifest
+                    assert third_saved.result_reference == projected.result_reference
+                    assert third_saved.recoveries[:-1] == second_saved.recoveries
+                    assert (third_saved.recoveries[-1].task_id,
+                        third_saved.recoveries[-1].predecessor_task_id,
+                        third_saved.recoveries[-1].predecessor_attempt_id) == (
+                            successor.id, second_terminal.id, second_terminal.attempt_id)
+                    assert third_saved.recoveries[-1].resume_phase == "settling"
                     assert await h.outbox.relay_once(queue_for_stream=lambda stream: queue if stream == queue.stream else None) == 1
                 elif window == "after_claim":
                     assert await h.store.renew_turn_execution(h.session_id, first.lease_token, 0)
@@ -550,8 +586,9 @@ async def test_official_projected_worker_kill_and_settlement_worker_kill_preserv
             forbid_pipeline(h, monkeypatch)
             await dispatch(h, successor)
             assert (await h.tasks.get(successor.id)).status == "completed"
-            if predecessor is not None:
-                assert await h.tasks.get(predecessor.id) == predecessor
+            for lost_settlement, terminal_attempts in settlement_terminals:
+                assert await h.tasks.get(lost_settlement.id) == lost_settlement
+                assert attempts(h, lost_settlement.id) == terminal_attempts
             if window == "after_claim":
                 records = attempts(h, successor.id)
                 assert [row["status"] for row in records] == ["interrupted", "completed"]

@@ -29934,3 +29934,54 @@ git diff --check
 | A2-3／§10.1、§14.1（审批 projected 后连续 settlement successor 独立强杀） | §87 审批结算；§690–698 历史格式、对账和强杀；§758 本步 | `Agent_Server/tests/test_framework_approval_settlement.py::test_independent_workers_only_settle_after_projected_approval_kill[settlement_before_finish]`；复用原 worker／recovery／outbox／TaskStore | 修改前一代基线 1 passed；扩展目标 1 passed；审批结算全模块 53 passed、recovery 模块 31 passed；隔离 PG19／Redis，无 skip | 仅证实此审批链的两代 finish 前进程强杀；H07 自然失租首因、A2-3 总验收、其它审批／普通消息窗口、真实领域 Runner／供应商、A2-2、A3、B/C/D/E/F、E3/E4 仍开放 | 与本节同一独立提交，commit ID 见交付 |
 
 本步只补齐审批已投影后两代 settlement successor 的独立 Worker 强杀合同，并纠正 §756 对既有审批多代覆盖的过宽描述；A2-3 与完整 v4 goal 继续 active，剩余有效开发与验收仍粗估 **4–8 周**，另计身份、供应商、跨主机环境和发布等待。
+
+## 759. v4 A2-3／§10.1、§14.1：普通消息 projected 后连续两代独立 Worker 结算强杀（2026-11-24）
+
+### 依据与差异
+
+承接 §756 普通消息多代失租但在同进程 dispatch 的用例、§758 审批两代独立 Worker 强杀，以及 `test_framework_projected_settlement.py::test_official_projected_worker_kill_and_settlement_worker_kill_preserve_result` 的现有单代窗口。阅读普通消息原 Worker 的 `worker_waiting_after_application_commit`、`AgentTaskDispatcher`、`PostgresTaskStore.ensure_framework_message_recovery`、Redis outbox relay 和只允许 settlement 的 `worker_settlement`。原 Worker 使用真实本地 LangGraph／Deep Agents SDK、隔离 PostgreSQL／Redis 和本地模型测试端点；settlement Worker 是独立 spawn 进程，显式禁止 Runtime、Session 执行与 finalizer。
+
+依据位置 → 缺口 → 采用方式：审批 `test_framework_approval_settlement.py::test_independent_workers_only_settle_after_projected_approval_kill` 已验证用同一 TaskStore／recovery／outbox 协议连续丢失两个 settling owner → 普通消息虽已有单代独立强杀和同进程多代失租，却没有两代独立进程都在 finish 前退出的组合证据 → 仅扩展普通消息测试现有 `before_finish` 参数：第一 settlement Worker 在 finish 前被强杀，按原 `message_recover`／outbox 创建第二后继；第二 settlement Worker 再在 finish 前被强杀，继续创建第三后继并由独立 Worker 完成。逐代核对 link 的 task、前驱 task 与 attempt 身份、settling 权限、原 projected 引用／manifest、旧 task 和 attempt 终态、snapshot、模型预算、消息数及唯一完成事件。没有生产源码、恢复语义或调度层改动。
+
+### TDD 与实际验证
+
+修改前，既有单代 `before_finish` 基线通过（1 passed／53 deselected／33.67 秒）。首次扩展运行到最终状态核对时失败（1 failed／53 deselected／40.49 秒）：新测试循环变量 `terminal` 覆盖了原始 task 的强杀终态变量，导致末尾拿不同 task 作相等比较；此前两个独立 settlement Worker、两条 recovery link 和第三后继结算均已执行。根因属于测试断言变量遮蔽，不是产品状态漂移。改名为 `lost_settlement` 后重跑专项通过；失败输出和修正保留为本节事实，没有放宽断言或改产品代码。
+
+```powershell
+# 修改前既有单代基线：1 passed／53 deselected／33.67 秒。
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_projected_settlement.py `
+  -k 'official_projected_worker_kill_and_settlement_worker_kill_preserve_result and before_finish' `
+  -q -x -rs --tb=short
+
+# 扩展后首次运行：测试断言变量遮蔽，1 failed／53 deselected／40.49 秒。
+# 修正遮蔽后同一专项：1 passed／53 deselected／40.47 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_projected_settlement.py `
+  -k 'official_projected_worker_kill_and_settlement_worker_kill_preserve_result and before_finish' `
+  -q -x -rs --tb=short
+
+# 普通消息结算、recovery、stage 当前源码回归：96 passed／209.09 秒，无 skip。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_projected_settlement.py tests/test_framework_message_recovery.py `
+  tests/test_framework_message_stages.py -q -x -rs --tb=short
+
+# Dispatcher 与 partial-projection recovery 消费侧：54 passed／90.30 秒，无 skip。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py tests/test_framework_partial_projection_recovery.py `
+  -q -x -rs --tb=short
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_framework_projected_settlement.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# compileall、pip check（No broken requirements found）和 git diff --check 均退出码 0。
+# ruff 未安装：python -m ruff --version 返回 No module named ruff；未安装额外依赖。
+```
+
+所有集成回归均由包装器预检并固定到独立 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。真实独立进程运行应用 Worker、TaskStore、Dispatcher、recovery、outbox 与 settlement；模型由测试本地端点提供，不是第三方供应商调用；没有连接、查询或重启共享 `bigdata-major`／5432，没有触碰生产路由或用户业务数据。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（普通消息 projected 后连续两代 settlement successor 独立强杀） | §86 普通消息协议；§756 同进程多代基线；§758 审批独立强杀参照；§759 本步 | `Agent_Server/tests/test_framework_projected_settlement.py::test_official_projected_worker_kill_and_settlement_worker_kill_preserve_result[before_finish]`；复用既有 Worker、TaskStore、recovery、outbox、Dispatcher | 单代修改前基线通过；扩展场景修正断言变量后通过；结算／recovery／stage 96 passed；Dispatcher／partial recovery 54 passed；隔离 PG19／Redis，无 skip | 仅证实普通消息该窗口的两代独立 finish 前强杀；H07 自然短租约根因、A2-3 总验收及其它窗口仍开放；A2-2 身份与真实 Runner、A3、B/C/D/E/F、供应商／对象存储／跨主机及 E4 尚未闭合 | 本节与代码同一提交，commit ID 见交付 |
+
+本步只增加普通消息既有 settlement 协议的独立进程组合回归；不改变生产实现，也不代表 A2-3 或全系统完成。整体 goal 继续 active，剩余有效开发与验收粗估 **4–8 周**，另计个人身份、供应商、跨主机环境和发布等待。
