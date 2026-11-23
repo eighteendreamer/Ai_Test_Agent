@@ -20,6 +20,7 @@ POSTGRES_TARGET = ("127.0.0.1", 55439, "qa_agent_test")
 REDIS_TARGET = ("127.0.0.1", 56379, 15)
 REDIS_DATABASE_ENV = "QA_ISOLATED_REDIS_DATABASE"
 ALLOWED_REDIS_DATABASES = frozenset({11, 12, 13, 14, 15})
+PGVECTOR_VERSION = "0.8.6"
 
 
 def _isolated_redis_target(environment: MutableMapping[str, str]) -> tuple[str, int, int]:
@@ -128,6 +129,23 @@ def assert_postgres_data_volume(mounts: list[dict]) -> None:
         )
 
 
+def assert_pgvector_extension_version(
+    available_version: str | None,
+    installed_version: str | None,
+) -> None:
+    """Require the isolated server's fixed extension and any existing install."""
+    if available_version != PGVECTOR_VERSION:
+        raise ValueError(
+            "Isolated PostgreSQL available pgvector version must be "
+            f"{PGVECTOR_VERSION}; received {available_version!r}"
+        )
+    if installed_version is not None and installed_version != PGVECTOR_VERSION:
+        raise ValueError(
+            "Isolated PostgreSQL installed pgvector version must be "
+            f"{PGVECTOR_VERSION}; received {installed_version!r}"
+        )
+
+
 def _docker_inspect(container_name: str, format_string: str) -> str:
     result = subprocess.run(
         ["docker", "inspect", "--format", format_string, container_name],
@@ -182,8 +200,11 @@ def verify_isolated_services() -> tuple[str, str]:
             connect_timeout=5,
         ) as connection, connection.cursor() as cursor:
             cursor.execute("SELECT current_database(), current_setting('server_version_num'), "
-                "current_setting('server_version')")
-            actual_database, version_number, version_text = cursor.fetchone()
+                "current_setting('server_version'), "
+                "(SELECT default_version FROM pg_available_extensions WHERE name = 'vector'), "
+                "(SELECT extversion FROM pg_extension WHERE extname = 'vector')")
+            (actual_database, version_number, version_text,
+                vector_available_version, vector_installed_version) = cursor.fetchone()
     except Exception as exc:
         raise RuntimeError(
             f"Isolated PostgreSQL preflight failed at {host}:{port}/{database_name} "
@@ -194,6 +215,10 @@ def verify_isolated_services() -> tuple[str, str]:
             "PostgreSQL preflight identity mismatch: expected PostgreSQL 19.0 "
             f"database {database_name}"
         )
+    try:
+        assert_pgvector_extension_version(vector_available_version, vector_installed_version)
+    except ValueError as exc:
+        raise RuntimeError(f"PostgreSQL preflight extension mismatch: {exc}") from exc
 
     redis_host, redis_port, redis_database = redis_target
     client = redis.Redis.from_url(
@@ -214,7 +239,8 @@ def verify_isolated_services() -> tuple[str, str]:
     finally:
         client.close()
 
-    return f"{version_text} {database_name}", redis_version
+    vector_state = "installed" if vector_installed_version else "available"
+    return f"{version_text} {database_name} (pgvector {PGVECTOR_VERSION} {vector_state})", redis_version
 
 
 def run_pytest(arguments: list[str]) -> int:

@@ -4,6 +4,7 @@ import pytest
 
 from tests.isolated_live_services import (
     assert_isolated_settings,
+    assert_pgvector_extension_version,
     assert_postgres_data_volume,
     assert_service_port_binding,
     configure_isolated_environment,
@@ -132,3 +133,17 @@ def test_postgres_container_must_use_its_independent_data_volume():
             "Name": "bigdata-major-data",
             "Destination": "/var/lib/postgresql",
         }])
+
+
+def test_postgres_preflight_requires_the_fixed_pgvector_version():
+    assert_pgvector_extension_version("0.8.6", None)
+    assert_pgvector_extension_version("0.8.6", "0.8.6")
+
+    with pytest.raises(ValueError, match="available pgvector version must be 0.8.6"):
+        assert_pgvector_extension_version("0.8.7", None)
+
+    with pytest.raises(ValueError, match="available pgvector version must be 0.8.6"):
+        assert_pgvector_extension_version(None, None)
+
+    with pytest.raises(ValueError, match="installed pgvector version must be 0.8.6"):
+        assert_pgvector_extension_version("0.8.6", "0.8.7")

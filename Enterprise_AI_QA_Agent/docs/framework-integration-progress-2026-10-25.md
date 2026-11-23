@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-23，§729）：以 §52 已提交实现为续接基线，保留 §53 及其后续事实；P0 `messages` 根因仍以 §54 为准，§717 已在独立审批 Worker 强杀后严格比较原生消息。A1／A2-1 复用 §52 及后续 ACK-only／唯一 finalizer。A2-2 的 §725–§728 已覆盖 API Runner 未知／已结算写、独立只读 GET 与 campaign checkpoint 前置边界；§729 已为只读 GET 建立非权威 Artifact 到原 approval/decision/ToolJob 的持久关联，最新目标格 1 passed、完整受影响 reconstruction 模块 69 passed／594.14 秒。根据跨聊天协调，共享 `bigdata-major` 当前开发监听配置为 `'*'`，本聊天停止所有共享实例操作，只使用宿主端口 55439/56379 的独立 PG19/Redis。正常 operator/API 对账消费链、未知审批正式裁决、P0 H07、E3/E4、其它 A2-2 出口与完整 A1/A2/A3/B/C/D/E/F 仍开放，整体 goal active。**
+**当前续接入口（2026-11-23，§742）：以 §52 已提交实现为基线，保留 §53 及其后续事实；§715–§717 已在规定的审批强杀窗口严格比较原生 `messages`，但 P0 H07 的自然短租约首因仍未查明（§741）。A1／A2-1 复用已验证的 ACK-only／唯一 finalizer。A2-2 已有未知效果只读观察的 journal、API 与进度投影；用户确认暂无站点级 SSO，人工裁决身份与正式对账仍待，不能用共享 Bearer 或客户端 actor_id 代替。E 阶段 §737 固定 pgvector 0.8.6 的隔离 PG19 镜像并通过 JMeter smoke，§740 JMeter 报告恢复链通过，§742 为隔离预检增加扩展版本核验；实际 k6／构建 App／Chromium 产品验收因宿主可用内存不足仍待执行。跨聊天协调要求继续保持 `bigdata-major` 共享 PostgreSQL 不访问、不修改，只使用宿主 `127.0.0.1:55439` 的独立 PG19 与隔离 Redis。A2-2 其它窗口、A2-3、A3、B/C/D/E/F、E3/E4 与完整系统验收仍开放，整体 goal active；本快照不覆盖后文历史结果。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
 
@@ -29369,3 +29369,36 @@ f742 运行后专用 Redis DB11 留有5个由 harness/runtime 产生的 key；�
 | P0 H07 时钟／资源首因；§13.3、§15 | §599历史失败；§733／§736复验；§740 JMeter f741/f742；§741本步 | 无源码变更；官方 JMeter 5.5 两类线程调度代码只读核对 | Ubuntu guest wall/monotonic 11点配对；Docker Desktop guest 秒级date与uptime 11点；timesyncd和clocksource只读确认；未触碰共享PG／Redis配置 | H07历史短租约同时间首错、Docker/JMeter容器高分辨率配对时钟、全部第二次失租／后续并发输入仍待；当前证据不能归因或关闭 H07 | 本节仅诊断记录，单独 docs commit |
 
 本步没有执行pytest，也没有改变生产代码或共享服务，只追加有时间范围和精度边界的环境证据。P0 H07仍未完成；整体 A1/A2/A3/B/C/D/E/F继续开放，项目目标保持 active，剩余仍粗估 **4–8 周有效开发与验收**，外部环境／真实供应商／发布等待另计。
+
+## 742. v4 E 隔离服务 Harness／§13.3、§15：预检固定 pgvector 版本（2026-11-23）
+
+续接 §737 的固定版本环境与 §740 的 JMeter 报告验收。§737 已按官方 pgvector v0.8.6 tag 构建 `qa-agent/postgres19-pgvector:0.8.6`，并在独立测试环境实际执行扩展创建与版本查询。本步检查发现 `tests.isolated_live_services.verify_isolated_services` 仅验证 PG19、loopback 端口和卷，不读取扩展版本，因此镜像标签或集成测试日志单独存在时，后续 Harness 仍可能在扩展缺失／漂移的 PostgreSQL 上通过预检。
+
+依据位置 → 问题 → 本项目采用方式：§737 固定 tag、`src/infrastructure/postgres_vector_memory_store.py` 的 `CREATE EXTENSION IF NOT EXISTS vector` 和现有隔离预检 → 预检没有证明实际 PG 集群可用且已安装（若已安装）扩展版本匹配项目锁定值 → `verify_isolated_services` 只读查询 `pg_available_extensions` 与 `pg_extension`，要求可用版本为 0.8.6；测试库尚未安装扩展时允许 `installed_version IS NULL`，已安装时也必须是 0.8.6。没有在预检中创建扩展、修改服务或连接共享 PostgreSQL。当前独立 PG19 的 catalog 实测为 server 19.0、vector 可用版本 0.8.6、`qa_agent_test` 中尚未安装；项目正常 Memory 初始化仍由既有生产代码在其目标测试库执行扩展创建。
+
+### TDD 与实际验证
+
+先添加固定版本正例、缺少扩展／错误可用版本／错误已安装版本负例；目标测试首轮 **1 个 collection error**，原因是预期的 `assert_pgvector_extension_version` 尚不存在，确认当前预检缺少该契约。新增只读版本断言及 PostgreSQL catalog 查询后，纯测试模块 **13 passed／0.22 秒**；通过实际 `tests.isolated_live_services` 入口再次运行同模块 **13 passed／0.21 秒**，入口报告 `PostgreSQL 19.0 qa_agent_test (pgvector 0.8.6 available)` 与 Redis 8.10.3 DB15。`compileall`、`pip check`（`No broken requirements found.`）与 `git diff --check` 退出 0；diff check 仅提示仓库既有 LF→CRLF 行尾转换。没有运行生产 Runner 或 k6 产品链。
+
+固定 Python 环境为 `E:\MiniConda3\envs\Agent\python.exe`，以下 pytest 命令在 `Agent_Server` 目录运行；隔离入口只读校验 PG19／Redis 身份后再启动 pytest：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_isolated_live_services.py::test_postgres_preflight_requires_the_fixed_pgvector_version -q --tb=short
+# 初始红测：1 collection error，预期断言函数尚不存在。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_isolated_live_services.py -q -rs --tb=short
+# 13 passed／0.22 秒。
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- tests/test_isolated_live_services.py -q -rs --tb=short
+# preflight：PostgreSQL 19.0／pgvector 0.8.6 available；Redis 8.10.3 DB15；13 passed／0.21 秒。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/isolated_live_services.py tests/test_isolated_live_services.py
+E:\MiniConda3\envs\Agent\python.exe -m pip check
+# No broken requirements found.
+git diff --check -- Agent_Server/tests/isolated_live_services.py Agent_Server/tests/test_isolated_live_services.py docs/framework-integration-progress-2026-10-25.md
+```
+
+本机可用物理内存随后降至 **0.27 GiB**。k6 产品验收会同时构建前端、启动独立 API、实际 k6 容器并运行 Chromium；它此前在受影响模块回归中明确 `skip`，当前没有重跑，保留为待环境验收。固定版 pgvector 镜像与 JMeter smoke 已由 §737 的实际结果证明，不因本次 harness 预检通过而扩大证据范围。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 隔离服务 Harness；§13.3、§15 | §737 固定 pgvector 环境；§740 JMeter 报告；§741 H07 诊断；§742 本步 | `Agent_Server/tests/isolated_live_services.py`、`Agent_Server/tests/test_isolated_live_services.py` | 目标红测；13 个 helper 测试通过；实际独立 PG19／Redis 预检加同一测试模块 13 passed；compileall、pip check、diff check 通过 | k6／完整 App／Chromium 产品验收因当前内存不足待运行；逐级加压、性能基线、AI 流式指标、RustFS／AgentCase 真实验收、H07、A2-2 身份与其余 A2-3/A3/B/C/D/E/F 出口仍未完成 | 本节与代码、测试同一提交，ID 见交付 |
+
+本步只让性能验收预检证明固定扩展版本，不代表 k6 产品链、E 阶段或全系统完成。P0 H07 与整体 v4 继续 active；全范围剩余仍粗估 **4–8 周有效开发与验收**，另计环境、真实供应商和发布等待。
