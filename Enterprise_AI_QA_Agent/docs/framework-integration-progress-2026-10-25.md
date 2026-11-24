@@ -30616,3 +30616,45 @@ git diff --check -- Agent_Server/src/runtime/postgres_session_store.py `
 | C／§11（owner 撤销后，仅允许记录同一 Runner 的用户中断停止回执） | §775 连接关闭证据；§776 本步 | `Agent_Server/src/runtime/session_event_sink.py`、`Agent_Server/src/runtime/postgres_session_store.py`；`Agent_Server/tests/test_agent_task_dispatch.py` 官方图／独立 Worker 中断用例 | 同 ID 异 payload 真实红测 1 failed；修复后目标 1 passed；dispatch 22、task-control 16、live-event persistence 22 均通过；compileall 与 diff check 通过 | 仅完成 `runtime.interrupt_applied` 停止回执；`turn.interrupted` 正式终态收口仍受 owner fencing 限制，真实供应商后台停止／退款未知。完整 C、P0/H07 自然短租约根因、A2-2 个人身份、A2-3/A3/B/D/E/F 与跨主机验收仍开放 | 本节与代码／测试同一提交，commit ID 见交付 | |
 
 本步只修复 owner 撤销后停止回执无法持久化的根因，并验证该回执不授予执行权限；不代表完整 C、P0 或全系统完成。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**；外部身份、供应商费用硬上限、跨主机与发布等待另计。
+
+## 777. v4 C／§11：中断 Runner 沿既有 finalizer 持久化原 snapshot 与终态（2026-11-24）
+
+### 依据、根因与采用方式
+
+v4 §11 要求取消后跟踪 Runner 停止回执、保留真实终态与残留。§776 已持久化 `runtime.interrupt_applied`，但真实 Worker 中断后仍没有 `snapshot.saved`、`turn.interrupted` 或原 interrupted snapshot。§54 已定位审批原生 `messages` 比较差异的 Delta 回放顺序根因；§762／§745 当前隔离 live 复验通过。P0/H07 的自然短租约首因仍未关闭：§748 的共享时钟对照和 §764 的原参数复跑都不足以关闭它，本步没有再改共享时钟或改变租约。
+
+参考位置 → 问题 → 本项目采用方式：`SessionEventSink.run`、`SessionAssistantStream.run`、`RuntimeService.execute_turn(on_runtime_result=...)` 与 `SessionService._finalize_runtime_result` → 用户中断撤销 Session lease 后，外层 stream wrapper 取消并 drain RuntimeService；结果若等到 wrapper 返回后才做 finalization，就无法到达原终态提交点 → 扩展现有 `on_runtime_result` 回调：只对捕获 owner、Deep Agents、cause=`interrupt` 的非 resumable 结果，在 RuntimeService 返回边界调用同一个 `SessionService._finalize_runtime_result`。不增加调度器或另一条应用投影链。其窄 PG 事务沿用 `Session → owner → task` 锁序，验证已撤销且过期的原 owner、同一 binding／interrupted task、持久化中断请求、唯一停止回执及完整有序原 graph event log，再原子保存原 interrupted snapshot 与确定性 ID 的 `snapshot.saved`／`turn.interrupted`；不恢复 owner 权限，不改 Session 的排队新 Turn。
+
+### TDD 失败证据与修复
+
+1. §776 后的真实隔离 Worker 中断样本首先失败：停止回执数量为 0，stderr 为 `TypeError: tuple indices must be integers or slices, not str`。根因是锁 helper 返回 `(session, task)`，调用端把整个 tuple 当 task 行按 `task["request_id"]` 读取；改为正确解包后，停止回执单独通过。
+2. 同一真实样本随后仍失败：停止回执存在，但原 `turn.interrupted` 数量为 0。根因是最终化位于 `stream_chunk_handler.run()` 返回之后，取消路径不会把 RuntimeService 的中断结果交还给该调用端；将统一 finalizer 调到既有 runtime result callback 后通过。
+3. 加入原终态重复 finalization 测试。索引错误真实红测以 `KeyError: 'b'` 失败，证明代码把确定性 `turn.interrupted` UUID 的首字符误用作 event map key；改为使用完整事件 ID 后幂等重放通过。
+4. 加入跨 Session 伪造回执拒绝测试，临时复现草稿里拒绝函数定义顺序错误，红测得到 `UnboundLocalError`；把 `reject()` 放到 binding-session 校验之前定义，负例按契约以 `ContinuationLeaseLostError` 拒绝。
+
+### 实际验证
+
+```powershell
+# Agent_Server；只使用 isolated_live_services 强制校验的本机隔离 PG19／Redis 与 loopback 合成模型。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py `
+  -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" `
+  -q -x -rs --tb=short
+# 首轮红测：1 failed，停止回执为 0；解包修复后再次红测：停止回执存在但终态事件为 0。
+# 终态 ID 索引回归红测：1 failed，KeyError: 'b'；跨 Session reject 顺序回归红测：1 failed，UnboundLocalError。
+# 最终目标：1 passed，21 deselected；唯一停止回执、snapshot.saved、turn.interrupted、interrupted snapshot、事件顺序、重复终态不重复写入、跨 Session 拒绝及后续 queued Turn 保持 queued 均通过。
+
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py -q -x -rs --tb=short
+# 22 passed，无 skip。
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services tests/test_framework_task_control.py -q -x -rs --tb=short
+# 16 passed，无 skip。
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services tests/test_framework_live_event_persistence.py -q -x -rs --tb=short
+# 22 passed，无 skip。
+```
+
+目标与回归使用本机独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`、官方图代码／固定本机 SDK、独立 Worker 和 loopback 合成 endpoint；没有调用真实供应商。JUnit 原件保留在 `Agent_Server/.codex-logs/`，不提交。未连接或操作共享 `bigdata-major`／5432、共享 Redis、生产路由或项目依赖。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11（owner 撤销后，原 Runner 的停止事实、snapshot 和 interrupted terminal 沿同一 Session finalizer 持久化） | §775 连接关闭；§776 停止回执；§777 本步 | `Agent_Server/src/application/sessions/session_service.py`、`Agent_Server/src/runtime/postgres_session_store.py`；`Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]` | 真实失败样本 red→修复 green；目标 1 passed；dispatch 22、task-control 16、live-event persistence 22 passed；最终目标另验证跨 Session 拒绝 | 只关闭本机独立 Worker 的显式用户中断收口契约；不证明真实供应商后台停止／退款，也未覆盖所有 timeout、任意进程强杀及清理失败恢复，完整 C／§11 仍开放。P0/H07、A2-2 的可信个人 SSO、A2-3/A3/B/D/E/F 与跨主机验收仍开放 | 本节与代码／测试同一提交，commit ID 见交付 | |
+
+本步只补齐“显式用户中断后保存原 interrupted snapshot 与终态”的本机跨层证据，不表示完整 C、P0 或全系统完成。goal 继续 active；剩余整体有效开发与验收仍粗估 **4–8 周**，可信个人身份、供应商费用上限、跨主机与发布等待另计。

@@ -2333,8 +2333,37 @@ class SessionService:
         )
         try:
             projection_asset_holder = {}
+            interrupted_response_holder = {}
 
             async def on_runtime_result(result):
+                response_summary = result.state.get("model_response_summary", {})
+                if (projection_owner is not None
+                    and self._control_state_from_runtime_result(result) == "interrupted"
+                    and response_summary.get("harness") == "deepagents"
+                    and response_summary.get("cause") == "interrupt"):
+                    try:
+                        interrupted_response_holder["response"] = await self._finalize_runtime_result(
+                            session=session,
+                            runtime_result=result,
+                            assistant_message_id=assistant_message_id,
+                            user_message_override=payload.content,
+                            turn_lease_token=turn_lease_token,
+                            projection_owner=projection_owner,
+                        )
+                    except (Exception, asyncio.CancelledError) as exc:
+                        logger.warning("framework_interrupted_turn_finalization_unsettled", extra={
+                            "session_id": session_id,
+                            "turn_id": execution_request.turn_id,
+                            "binding_id": projection_owner.binding.binding_id,
+                            "task_id": projection_owner.task_id,
+                            "attempt_id": projection_owner.attempt_id,
+                            "worker_id": projection_owner.worker_id,
+                            "error_type": type(exc).__name__,
+                            "recovery_reason": "interrupted_terminal_projection_unsettled",
+                            "automatic_replay": False,
+                        })
+                        raise
+                    return
                 asset = await self._prepare_framework_runtime_result(
                     projection_owner, result, assistant_message_id, payload.content,
                 )
@@ -2351,23 +2380,25 @@ class SessionService:
                 on_runtime_result=on_runtime_result,
                 **({"projection_identity": projection_identity} if projection_identity is not None else {}),
             )
-            projection_asset = projection_asset_holder.get("asset")
-            # Legacy/test RuntimeService implementations may not expose the
-            # optional boundary callback yet. Keep their behavior compatible;
-            # the production RuntimeService persists before returning.
-            if projection_asset is None:
-                projection_asset = await self._prepare_framework_runtime_result(
-                    projection_owner, runtime_result, assistant_message_id, payload.content,
+            response = interrupted_response_holder.get("response")
+            if response is None:
+                projection_asset = projection_asset_holder.get("asset")
+                # Legacy/test RuntimeService implementations may not expose the
+                # optional boundary callback yet. Keep their behavior compatible;
+                # the production RuntimeService persists before returning.
+                if projection_asset is None:
+                    projection_asset = await self._prepare_framework_runtime_result(
+                        projection_owner, runtime_result, assistant_message_id, payload.content,
+                    )
+                response = await self._finalize_runtime_result(
+                    session=session,
+                    runtime_result=runtime_result,
+                    assistant_message_id=assistant_message_id,
+                    user_message_override=payload.content,
+                    turn_lease_token=turn_lease_token,
+                    projection_owner=projection_owner,
+                    **({"projection_asset": projection_asset} if projection_asset is not None else {}),
                 )
-            response = await self._finalize_runtime_result(
-                session=session,
-                runtime_result=runtime_result,
-                assistant_message_id=assistant_message_id,
-                user_message_override=payload.content,
-                turn_lease_token=turn_lease_token,
-                projection_owner=projection_owner,
-                **({"projection_asset": projection_asset} if projection_asset is not None else {}),
-            )
             return runtime_result.snapshot.model_copy(deep=True) if capture_snapshot else response
         except ContinuationLeaseLostError:
             logger.warning(
@@ -3016,6 +3047,31 @@ class SessionService:
             event_fenced_write["framework_projection"] = framework_projection
         model_response_summary = runtime_result.state.get("model_response_summary", {})
         response_mode = str(model_response_summary.get("mode") or "ok")
+        if (projection_owner is not None and projection_asset is None
+            and self._control_state_from_runtime_result(runtime_result) == "interrupted"
+            and model_response_summary.get("harness") == "deepagents"
+            and model_response_summary.get("cause") == "interrupt"):
+            if (projection_owner != current_framework_owner()
+                or projection_owner.binding.session_id != session_id
+                or (runtime_result.state.get("context_bundle") or {}).get("runtime_binding")
+                    != projection_owner.binding.model_dump(mode="json")):
+                raise ContinuationLeaseLostError("Interrupted framework finalization requires its captured owner binding")
+            if runtime_result.output_text or runtime_result.approvals or runtime_result.tool_messages:
+                raise RuntimeError("Non-resumable user interruption cannot project a completed response or approval")
+            actual_snapshot, _ = await self._store.finalize_framework_interrupted_turn(
+                session_id, runtime_result.snapshot, runtime_result.events, runtime_owner=projection_owner,
+            )
+            runtime_result.snapshot = actual_snapshot
+            assistant_message = self._transcript_hygiene_service.finalization_assistant_message(
+                message_id=actual_snapshot.id, content="", created_at=actual_snapshot.created_at,
+                state=runtime_result.state,
+            )
+            latest_session = await self._require_session(session_id)
+            return ConversationResponse(
+                session=await self._to_detail(latest_session),
+                output=assistant_message,
+                events=await self._store.list_events(session_id, limit=RECENT_CONVERSATION_EVENT_LIMIT),
+            )
         framework_asset = None
         if (self._control_state_from_runtime_result(runtime_result) == "completed"
             and runtime_result.snapshot.stage == "completed"):

@@ -7,6 +7,7 @@ from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Callable
+from uuid import NAMESPACE_URL, uuid5
 
 if TYPE_CHECKING:
     from src.runtime.framework_application_projection import FrameworkProjectionWrite
@@ -308,9 +309,6 @@ class PostgresSessionStore:
         # SessionEventSink, RuntimeExecutionOwner, and Tianshu turn-orchestrator):
         # this app must record a stopped Runner after revoking its execution owner
         # without restoring graph, model-ledger, task, or Session write authority.
-        from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, runtime_owner_table
-        from src.schemas.runtime_binding import RuntimeBinding
-
         binding = runtime_owner.binding
         if (event.type != "runtime.interrupt_applied" or event.session_id != session_id
             or event.turn_id not in (None, binding.turn_id)
@@ -320,61 +318,9 @@ class PostgresSessionStore:
             or event.payload.get("resumable") is not False):
             raise ValueError("Runner stop receipt does not match a non-resumable user interrupt")
 
-        def reject(reason):
-            LOGGER.warning("framework_runner_stop_receipt_rejected", extra={
-                "session_id": session_id, "binding_id": binding.binding_id,
-                "task_id": runtime_owner.task_id, "attempt_id": runtime_owner.attempt_id,
-                "worker_id": runtime_owner.worker_id, "owner_epoch": runtime_owner.owner_epoch,
-                "rejection_reason": reason,
-            })
-            raise ContinuationLeaseLostError("Interrupted Runner stop receipt source no longer matches")
-
         event_table = self._settings.database.postgres_event_table
-        task_table = self._settings.database.postgres_agent_task_table
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
-            configure_runtime_owner_transaction(cur, self._settings)
-            # Keep the existing global lock order: Session, binding owner, task.
-            cur.execute(f"SELECT id FROM {self._settings.database.postgres_session_table} "
-                "WHERE id=%s FOR UPDATE", (session_id,))
-            if cur.fetchone() is None:
-                reject("session_missing")
-            cur.execute(f"SELECT * FROM {runtime_owner_table(self._settings)} "
-                "WHERE binding_id=%s FOR UPDATE", (binding.binding_id,))
-            owner = cur.fetchone()
-            cur.execute(f"SELECT * FROM {task_table} WHERE id=%s AND session_id=%s FOR UPDATE",
-                (runtime_owner.task_id, session_id))
-            task = cur.fetchone()
-            cur.execute("SELECT clock_timestamp() AS observed_at")
-            observed_at = cur.fetchone()["observed_at"]
-
-            if owner is None or task is None:
-                reject("owner_or_task_missing")
-            if RuntimeBinding.model_validate(owner["runtime_binding"]) != binding or (
-                RuntimeBinding.model_validate(task["runtime_binding"]) != binding
-            ):
-                reject("binding_mismatch")
-            if (owner["execution_state"] != "interrupted" or owner["owner_epoch"] != runtime_owner.owner_epoch
-                or owner["owner_token"] != runtime_owner.owner_token or owner["task_id"] != runtime_owner.task_id
-                or owner["attempt_id"] != runtime_owner.attempt_id or owner["worker_id"] != runtime_owner.worker_id
-                or owner["expires_at"] is None or owner["expires_at"] > observed_at):
-                reject("revoked_owner_mismatch")
-            if (task["status"] != "interrupted" or not task["interrupt_requested"]
-                or task["error_code"] != "user_interrupted_framework_turn"
-                or task["attempt_id"] != runtime_owner.attempt_id
-                or task["worker_id"] != runtime_owner.worker_id
-                or task["lease_token"] != runtime_owner.owner_token
-                or task["turn_id"] != binding.turn_id):
-                reject("interrupted_task_mismatch")
-
-            request_identity = json.dumps({
-                "task_id": runtime_owner.task_id, "turn_id": binding.turn_id,
-                "binding_id": binding.binding_id, "owner_revoked": True, "automatic_resume": False,
-            })
-            cur.execute(f"SELECT 1 FROM {event_table} WHERE session_id=%s "
-                "AND type='runtime.interrupt_requested' AND payload @> %s::jsonb LIMIT 1",
-                (session_id, request_identity))
-            if cur.fetchone() is None:
-                reject("durable_interrupt_request_missing")
+            _, task = self._lock_framework_runner_stop_source(cur, session_id, runtime_owner)
 
             saved_event = event.model_copy(update={
                 "request_id": task["request_id"], "trace_id": task["trace_id"],
@@ -407,19 +353,252 @@ class PostgresSessionStore:
                     and context.get("worker_id") == runtime_owner.worker_id
                     and all(context.get(name) == value for name, value in expected_context.items())):
                     return saved_event, False
-                reject("event_id_conflict")
+                LOGGER.warning("framework_runner_stop_receipt_rejected", extra={
+                    "session_id": session_id, "binding_id": binding.binding_id,
+                    "task_id": runtime_owner.task_id, "attempt_id": runtime_owner.attempt_id,
+                    "worker_id": runtime_owner.worker_id, "owner_epoch": runtime_owner.owner_epoch,
+                    "rejection_reason": "event_id_conflict",
+                })
+                raise ContinuationLeaseLostError("Interrupted Runner stop receipt event ID conflicts")
 
             cur.execute(f"SELECT id FROM {event_table} WHERE session_id=%s "
                 "AND type='runtime.interrupt_applied' AND payload->>'turn_id'=%s "
                 "AND payload #>> '{{_harness_context,attempt_id}}'=%s LIMIT 1",
                 (session_id, binding.turn_id, runtime_owner.attempt_id))
             if cur.fetchone() is not None:
-                reject("attempt_stop_receipt_already_exists")
+                LOGGER.warning("framework_runner_stop_receipt_rejected", extra={
+                    "session_id": session_id, "binding_id": binding.binding_id,
+                    "task_id": runtime_owner.task_id, "attempt_id": runtime_owner.attempt_id,
+                    "worker_id": runtime_owner.worker_id, "owner_epoch": runtime_owner.owner_epoch,
+                    "rejection_reason": "attempt_stop_receipt_already_exists",
+                })
+                raise ContinuationLeaseLostError("Interrupted Runner stop receipt already exists")
 
             inserted = self.append_event_in_transaction(cur, session_id, saved_event)
             if not inserted:
-                reject("event_insert_not_acknowledged")
+                raise ContinuationLeaseLostError("Interrupted Runner stop receipt insert was not acknowledged")
         return saved_event, True
+
+    def _lock_framework_runner_stop_source(self, cur, session_id, runtime_owner):
+        """Validate a revoked Runner using the shared Session → owner → task lock order."""
+        from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, runtime_owner_table
+        from src.schemas.runtime_binding import RuntimeBinding
+
+        binding = runtime_owner.binding
+
+        def reject(reason):
+            LOGGER.warning("framework_runner_stop_source_rejected", extra={
+                "session_id": session_id, "binding_id": binding.binding_id,
+                "task_id": runtime_owner.task_id, "attempt_id": runtime_owner.attempt_id,
+                "worker_id": runtime_owner.worker_id, "owner_epoch": runtime_owner.owner_epoch,
+                "rejection_reason": reason,
+            })
+            raise ContinuationLeaseLostError("Interrupted Runner source no longer matches")
+
+        if binding.session_id != session_id:
+            reject("binding_session_mismatch")
+
+        configure_runtime_owner_transaction(cur, self._settings)
+        cur.execute(f"SELECT id,event_count,snapshot_count FROM {self._settings.database.postgres_session_table} "
+            "WHERE id=%s FOR UPDATE", (session_id,))
+        session = cur.fetchone()
+        if session is None:
+            reject("session_missing")
+        cur.execute(f"SELECT * FROM {runtime_owner_table(self._settings)} "
+            "WHERE binding_id=%s FOR UPDATE", (binding.binding_id,))
+        owner = cur.fetchone()
+        cur.execute(f"SELECT * FROM {self._settings.database.postgres_agent_task_table} "
+            "WHERE id=%s AND session_id=%s FOR UPDATE", (runtime_owner.task_id, session_id))
+        task = cur.fetchone()
+        cur.execute("SELECT clock_timestamp() AS observed_at")
+        observed_at = cur.fetchone()["observed_at"]
+
+        if owner is None or task is None:
+            reject("owner_or_task_missing")
+        if RuntimeBinding.model_validate(owner["runtime_binding"]) != binding or (
+            RuntimeBinding.model_validate(task["runtime_binding"]) != binding
+        ):
+            reject("binding_mismatch")
+        if (owner["execution_state"] != "interrupted" or owner["owner_epoch"] != runtime_owner.owner_epoch
+            or owner["owner_token"] != runtime_owner.owner_token or owner["task_id"] != runtime_owner.task_id
+            or owner["attempt_id"] != runtime_owner.attempt_id or owner["worker_id"] != runtime_owner.worker_id
+            or owner["expires_at"] is None or owner["expires_at"] > observed_at):
+            reject("revoked_owner_mismatch")
+        if (task["status"] != "interrupted" or not task["interrupt_requested"]
+            or task["error_code"] != "user_interrupted_framework_turn"
+            or task["attempt_id"] != runtime_owner.attempt_id
+            or task["worker_id"] != runtime_owner.worker_id
+            or task["lease_token"] != runtime_owner.owner_token
+            or task["turn_id"] != binding.turn_id):
+            reject("interrupted_task_mismatch")
+
+        request_identity = json.dumps({
+            "task_id": runtime_owner.task_id, "turn_id": binding.turn_id,
+            "binding_id": binding.binding_id, "owner_revoked": True, "automatic_resume": False,
+        })
+        cur.execute(f"SELECT 1 FROM {self._settings.database.postgres_event_table} WHERE session_id=%s "
+            "AND type='runtime.interrupt_requested' AND payload @> %s::jsonb LIMIT 1",
+            (session_id, request_identity))
+        if cur.fetchone() is None:
+            reject("durable_interrupt_request_missing")
+        return session, task
+
+    async def finalize_framework_interrupted_turn(
+        self,
+        session_id: str,
+        snapshot: SessionSnapshot,
+        graph_events: list[ExecutionEvent],
+        *,
+        runtime_owner: RuntimeExecutionOwner,
+    ) -> tuple[SessionSnapshot, list[ExecutionEvent]]:
+        """Commit only an already-interrupted Runner snapshot and terminal events."""
+        actual_snapshot, final_events, inserted = await asyncio.to_thread(
+            self._finalize_framework_interrupted_turn_sync,
+            session_id, snapshot, graph_events, runtime_owner,
+        )
+        if inserted:
+            for event in inserted:
+                await self._publish_hot_event(session_id, event)
+        LOGGER.info("framework_interrupted_turn_finalized", extra={
+            "session_id": session_id, "binding_id": runtime_owner.binding.binding_id,
+            "task_id": runtime_owner.task_id, "attempt_id": runtime_owner.attempt_id,
+            "worker_id": runtime_owner.worker_id, "owner_epoch": runtime_owner.owner_epoch,
+            "snapshot_id": actual_snapshot.id, "snapshot_version": actual_snapshot.version,
+            "event_count": len(final_events), "reused": not inserted,
+        })
+        return actual_snapshot, final_events
+
+    def _finalize_framework_interrupted_turn_sync(self, session_id, snapshot, graph_events, runtime_owner):
+        # No upstream counterpart (checked: Session finalizer, owner-fenced writers,
+        # and v4 §9/§11): a user stop revokes normal writes before the captured
+        # Runner can persist its non-resumable result. This transaction accepts
+        # only an interrupted snapshot after verifying every original graph event.
+        from src.infrastructure.storage_utils import make_json_safe
+        binding = runtime_owner.binding
+        if snapshot.session_id != session_id or snapshot.stage != "interrupted":
+            raise ValueError("Interrupted Runner finalization requires its interrupted Session snapshot")
+        graph_state = snapshot.graph_state
+        if (graph_state.get("turn_id") != binding.turn_id
+            or graph_state.get("control_state") != "interrupted"
+            or graph_state.get("termination_reason") != "interrupted"
+            or graph_state.get("final_response") != ""
+            or graph_state.get("pending_turn") != {}
+            or (graph_state.get("context_bundle") or {}).get("runtime_binding")
+                != binding.model_dump(mode="json")):
+            raise ValueError("Interrupted Runner snapshot does not match its non-resumable binding")
+        event_log = graph_state.get("event_log")
+        if not isinstance(event_log, list) or [str(item.get("id") or "") for item in event_log] != [
+            event.id for event in graph_events
+        ]:
+            raise ValueError("Interrupted Runner snapshot event log differs from its returned event sequence")
+
+        event_table = self._settings.database.postgres_event_table
+        snapshot_table = self._settings.database.postgres_snapshot_table
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            session, task = self._lock_framework_runner_stop_source(cur, session_id, runtime_owner)
+            cur.execute(f"SELECT id,event_sequence,type,timestamp,payload FROM {event_table} "
+                "WHERE session_id=%s AND type='runtime.interrupt_applied' "
+                "AND payload->>'turn_id'=%s AND payload->>'harness'='deepagents' "
+                "AND payload->>'cause'='interrupt' AND payload->>'resumable'='false' "
+                "AND payload #>> '{{_harness_context,attempt_id}}'=%s "
+                "AND payload #>> '{{_harness_context,worker_id}}'=%s ORDER BY event_sequence FOR UPDATE",
+                (session_id, binding.turn_id, runtime_owner.attempt_id, runtime_owner.worker_id))
+            stop_receipts = list(cur.fetchall())
+            if len(stop_receipts) != 1:
+                raise ContinuationLeaseLostError("Interrupted Runner has no unique durable stop receipt")
+            stop_receipt = stop_receipts[0]
+
+            from src.runtime.framework_application_projection import _require_event_intent
+
+            previous_sequence = 0
+            stop_event_seen = False
+            for event in graph_events:
+                if (event.session_id != session_id or event.payload.get("turn_id") != binding.turn_id):
+                    raise ValueError("Interrupted Runner event differs from its binding scope")
+                cur.execute(f"SELECT id,event_sequence,session_id,type,timestamp,payload FROM {event_table} "
+                    "WHERE id=%s FOR UPDATE", (event.id,))
+                saved = cur.fetchone()
+                _require_event_intent(saved, event)
+                sequence = int(saved["event_sequence"])
+                if sequence <= previous_sequence:
+                    raise ValueError("Interrupted Runner event order differs from its durable Session order")
+                previous_sequence = sequence
+                if event.id == stop_receipt["id"]:
+                    stop_event_seen = True
+            if not stop_event_seen:
+                raise ContinuationLeaseLostError("Interrupted Runner event log omits its durable stop receipt")
+
+            snapshot_payload = json.dumps(make_json_safe(snapshot.graph_state), ensure_ascii=False)
+            cur.execute(f"SELECT id,session_id,version,stage,created_at,graph_state FROM {snapshot_table} "
+                "WHERE id=%s FOR UPDATE", (snapshot.id,))
+            existing_snapshot = cur.fetchone()
+            if existing_snapshot is not None:
+                actual_snapshot = _snapshot_from_row(existing_snapshot)
+                if (actual_snapshot.session_id != session_id or actual_snapshot.stage != snapshot.stage
+                    or actual_snapshot.created_at != snapshot.created_at
+                    or actual_snapshot.graph_state != snapshot.graph_state):
+                    raise ValueError("Interrupted Runner snapshot ID conflicts with its original result")
+                actual_version = actual_snapshot.version
+            else:
+                cur.execute(f"SELECT COALESCE(MAX(version),0) AS max_version FROM {snapshot_table} "
+                    "WHERE session_id=%s", (session_id,))
+                max_version = int(cur.fetchone()["max_version"])
+                actual_version = max(snapshot.version, max_version + 1, int(session["snapshot_count"]) + 1)
+                cur.execute(f"INSERT INTO {snapshot_table} "
+                    "(id,session_id,version,stage,created_at,graph_state) VALUES (%s,%s,%s,%s,%s,%s::jsonb)",
+                    (snapshot.id, session_id, actual_version, snapshot.stage, snapshot.created_at, snapshot_payload))
+                actual_snapshot = snapshot.model_copy(update={"version": actual_version})
+            cur.execute(f"UPDATE {self._settings.database.postgres_session_table} "
+                "SET snapshot_count=GREATEST(snapshot_count,%s),updated_at=clock_timestamp() WHERE id=%s",
+                (actual_version, session_id))
+
+            receipt_scope = f"enterprise-ai-qa-agent:framework-interrupted:{binding.binding_id}:{runtime_owner.attempt_id}"
+            event_time = ensure_utc_datetime(stop_receipt["timestamp"]) or snapshot.created_at
+            terminal_ids = [
+                str(uuid5(NAMESPACE_URL, f"{receipt_scope}:snapshot.saved")),
+                str(uuid5(NAMESPACE_URL, f"{receipt_scope}:turn.interrupted")),
+            ]
+            cur.execute(f"SELECT id,session_id,type,timestamp,payload FROM {event_table} WHERE id=ANY(%s) FOR UPDATE",
+                (terminal_ids,))
+            existing_events = {row["id"]: row for row in cur.fetchall()}
+            if existing_events and len(existing_events) != len(terminal_ids):
+                raise ValueError("Interrupted Runner terminal event collection is only partially persisted")
+            event_count = int(session["event_count"])
+            if existing_events:
+                event_count = int(existing_events[terminal_ids[1]]["payload"]["event_count"])
+            final_events = [
+                ExecutionEvent(
+                    id=str(uuid5(NAMESPACE_URL, f"{receipt_scope}:snapshot.saved")),
+                    type="snapshot.saved", session_id=session_id, timestamp=event_time,
+                    payload={"turn_id": binding.turn_id, "message": "Execution snapshot has been saved for replay and resume.",
+                        "snapshot_id": actual_snapshot.id, "snapshot_version": actual_snapshot.version,
+                        "snapshot_stage": actual_snapshot.stage},
+                    request_id=task["request_id"], trace_id=task["trace_id"], turn_id=binding.turn_id,
+                    run_id=task["run_id"], run_item_id=task["run_item_id"],
+                    attempt_id=task["attempt_id"], worker_id=task["worker_id"], resource_id=task["resource_id"],
+                ),
+                ExecutionEvent(
+                    id=str(uuid5(NAMESPACE_URL, f"{receipt_scope}:turn.interrupted")),
+                    type="turn.interrupted", session_id=session_id, timestamp=event_time,
+                    payload={"turn_id": binding.turn_id, "message": "User turn artifacts were persisted.",
+                        "session_status": "interrupted", "event_count": event_count,
+                        "snapshot_count": actual_snapshot.version, "approval_count": 0},
+                    request_id=task["request_id"], trace_id=task["trace_id"], turn_id=binding.turn_id,
+                    run_id=task["run_id"], run_item_id=task["run_item_id"],
+                    attempt_id=task["attempt_id"], worker_id=task["worker_id"], resource_id=task["resource_id"],
+                ),
+            ]
+            if existing_events:
+                for event in final_events:
+                    _require_event_intent(existing_events[event.id], event)
+                inserted = []
+            else:
+                inserted = []
+                for event in final_events:
+                    if not self.append_event_in_transaction(cur, session_id, event):
+                        raise ValueError("Interrupted Runner terminal event insert was not acknowledged")
+                    inserted.append(event)
+        return actual_snapshot, final_events, inserted
 
     async def append_projected_events(
         self,

@@ -1468,8 +1468,43 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
             assert stop_receipts[0].payload["resumable"] is False
             assert stop_receipts[0].attempt_id == interrupted_task.attempt_id
             assert stop_receipts[0].worker_id == interrupted_task.worker_id
+            foreign_session_id = f"foreign-{h.session_id}"
+            foreign_session_receipt = stop_receipts[0].model_copy(update={"session_id": foreign_session_id})
+            with pytest.raises(ContinuationLeaseLostError):
+                await h.store.append_framework_runner_stop_receipt(
+                    foreign_session_id, foreign_session_receipt, runtime_owner=old_owner,
+                )
             request_index = next(i for i, item in enumerate(persisted) if item.type == "runtime.interrupt_requested")
             assert request_index < persisted.index(stop_receipts[0])
+            interrupted_snapshot_events = [item for item in persisted
+                if item.type == "snapshot.saved" and item.payload.get("turn_id") == h.binding.turn_id]
+            assert len(interrupted_snapshot_events) == 1, "Persist the original interrupted snapshot receipt"
+            interrupted_terminal_events = [item for item in persisted
+                if item.type == "turn.interrupted" and item.payload.get("turn_id") == h.binding.turn_id]
+            assert len(interrupted_terminal_events) == 1, (
+                "Persist the original interrupted Turn terminal event after the Runner stop receipt"
+            )
+            assert persisted.index(stop_receipts[0]) < persisted.index(interrupted_terminal_events[0])
+            interrupted_snapshots = [item for item in await h.store.list_snapshots(h.session_id)
+                if item.stage == "interrupted" and item.graph_state.get("turn_id") == h.binding.turn_id]
+            assert len(interrupted_snapshots) == 1, "Persist the original interrupted runtime snapshot"
+            persisted_by_id = {item.id: item for item in persisted}
+            interrupted_graph_events = [
+                persisted_by_id[str(item["id"])]
+                for item in interrupted_snapshots[0].graph_state["event_log"]
+            ]
+            replayed_snapshot, replayed_terminal_events = await h.store.finalize_framework_interrupted_turn(
+                h.session_id,
+                interrupted_snapshots[0],
+                interrupted_graph_events,
+                runtime_owner=old_owner,
+            )
+            assert replayed_snapshot == interrupted_snapshots[0]
+            assert [item.id for item in replayed_terminal_events] == [
+                item.id for item in (*interrupted_snapshot_events, *interrupted_terminal_events)
+            ]
+            assert len([item for item in await h.store.list_events(h.session_id)
+                if item.type == "turn.interrupted" and item.payload.get("turn_id") == h.binding.turn_id]) == 1
             reused_stop_receipt = await h.store.append_framework_runner_stop_receipt(
                 h.session_id, stop_receipts[0], runtime_owner=old_owner,
             )
