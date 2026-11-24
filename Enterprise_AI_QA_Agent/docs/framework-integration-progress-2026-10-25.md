@@ -32443,7 +32443,7 @@ git diff --check -- `
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／E／§6.2、§9.2、§13.3 H09/H11（未知模型效果沿 native task 恢复保持账本对账、禁止重发） | §822–§823 受控 AgentCase 隔离入口；§824 本步 | `Agent_Server/src/application/models/framework_model_call_policy.py`、`src/application/runtime/framework_graph_invocation.py`；`tests/test_controlled_case_adapter.py`、`tests/test_framework_graph_execution_errors.py`；无 API/schema/依赖变更 | 修复前真实红测 1 failed；修复后目标 1、图错误 9、受控跨层 77、模型策略/runtime adapter 140 passed；compileall／diff check 通过 | 仅关闭共享图边界对未知模型调用的异常分类缺口；H07 自然短租约、其它未知外部效果／二次失租／并发后续输入、A2-2 个人 principal、A2-3/A3/B/D/E/F 其余 E3/E4 与全系统仍未完成 | 待本步提交 |
+| C／E／§6.2、§9.2、§13.3 H09/H11（未知模型效果沿 native task 恢复保持账本对账、禁止重发） | §822–§823 受控 AgentCase 隔离入口；§824 本步 | `Agent_Server/src/application/models/framework_model_call_policy.py`、`src/application/runtime/framework_graph_invocation.py`；`tests/test_controlled_case_adapter.py`、`tests/test_framework_graph_execution_errors.py`；无 API/schema/依赖变更 | 修复前真实红测 1 failed；修复后目标 1、图错误 9、受控跨层 77、模型策略/runtime adapter 140 passed；compileall／diff check 通过 | 仅关闭共享图边界对未知模型调用的异常分类缺口；H07 自然短租约、其它未知外部效果／二次失租／并发后续输入、A2-2 个人 principal、A2-3/A3/B/D/E/F 其余 E3/E4 与全系统仍未完成 | `3f742bae2`（已提交且验证） |
 
 本步保留无模型账本匹配时的原图级失败，未把任意 native task error 降级为模型恢复，也未放宽 `messages`／状态断言；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，另计 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机与发布窗口。
 
@@ -32519,7 +32519,7 @@ git diff --check -- \
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H07（Browser 续租拒绝沿统一 Redis 原子诊断进入 watcher 日志） | §681／§748／§764 历史自然时钟样本；§779／§787 Redis 诊断；§814 当前 Browser 生命周期复验；§825 本步 | `Agent_Server/src/runtime/resource_lease_manager.py`、`src/runtime/browser_resource_manager.py`、`src/application/runtime/python_playwright_cli.py`；`tests/test_browser_resource_renewal_diagnostics.py`；本步无 API/schema/依赖变更 | 修复前真实契约 1 failed；修复后诊断目标 2、资源／monitor／harness 41、Browser close/query/process-scope 10 passed；独立 Browser 2 passed；resource lease live 18 passed／85 opt-in skipped；compileall／diff check 通过 | 仅关闭 Browser 续租拒绝诊断值的透传缺口；历史自然 `lease_missing` 首因、共享时钟主动调节来源、第二次失租／重复投递／并发后续输入仍未证明；H07、P0 其它身份、A2-2 个人 principal、A2-3／A3／B／C／D／E／F 与 E3/E4 总体验收继续开放 | 待本步提交 |
+| C／§6.3、§13.3 H07（Browser 续租拒绝沿统一 Redis 原子诊断进入 watcher 日志） | §681／§748／§764 历史自然时钟样本；§779／§787 Redis 诊断；§814 当前 Browser 生命周期复验；§825 本步 | `Agent_Server/src/runtime/resource_lease_manager.py`、`src/runtime/browser_resource_manager.py`、`src/application/runtime/python_playwright_cli.py`；`tests/test_browser_resource_renewal_diagnostics.py`；本步无 API/schema/依赖变更 | 修复前真实契约 1 failed；修复后诊断目标 2、资源／monitor／harness 41、Browser close/query/process-scope 10 passed；独立 Browser 2 passed；resource lease live 18 passed／85 opt-in skipped；compileall／diff check 通过 | 仅关闭 Browser 续租拒绝诊断值的透传缺口；历史自然 `lease_missing` 首因、共享时钟主动调节来源、第二次失租／重复投递／并发后续输入仍未证明；H07、P0 其它身份、A2-2 个人 principal、A2-3／A3／B／C／D／E／F 与 E3/E4 总体验收继续开放 | `b6f8b17ad`（已提交且验证） |
 
 本步没有把显式 owner 删除或独立环境通过当作自然租约修复，也没有通过延长 TTL、重试或吞掉 `ResourceUnavailable` 获取绿色结果；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，另计 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机与发布窗口。
 
@@ -32572,6 +32572,6 @@ git diff --check -- src/runtime/docker_resource_manager.py `
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H07（Docker 资源心跳消费 Redis 原子续租诊断，同时保留旧失租语义） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825 Browser 诊断；§826 本步 | `Agent_Server/src/runtime/docker_resource_manager.py`；`Agent_Server/tests/test_docker_resource_heartbeat_diagnostics.py`；无 API/schema/依赖变更 | 修复前专项 1 failed；修复后本地 2 passed／1 skip、跨层 19＋31＋33 passed；独立 Redis live 3 passed；compileall／diff check 通过 | 仅关闭 Docker heartbeat 诊断透传子出口；H07 自然短租约共同根因仍未确定，未改 TTL／重试／共享时钟；完整 Kali Docker、资源强杀／清理进程和真实性能容器仍待相应独立镜像窗口；A2-2 个人 principal、A2-3、A3、B、D、E、F 其余 E3/E4 与全系统仍未完成 | 待本步提交 |
+| C／§6.3、§13.3 H07（Docker 资源心跳消费 Redis 原子续租诊断，同时保留旧失租语义） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825 Browser 诊断；§826 本步 | `Agent_Server/src/runtime/docker_resource_manager.py`；`Agent_Server/tests/test_docker_resource_heartbeat_diagnostics.py`；无 API/schema/依赖变更 | 修复前专项 1 failed；修复后本地 2 passed／1 skip、跨层 19＋31＋33 passed；独立 Redis live 3 passed；compileall／diff check 通过 | 仅关闭 Docker heartbeat 诊断透传子出口；H07 自然短租约共同根因仍未确定，未改 TTL／重试／共享时钟；完整 Kali Docker、资源强杀／清理进程和真实性能容器仍待相应独立镜像窗口；A2-2 个人 principal、A2-3、A3、B、D、E、F 其余 E3/E4 与全系统仍未完成 | `8a84d8366`（已提交且验证） |
 
 本步没有把受控 Redis 失权当成自然短租约根因修复，也没有把未运行的 Kali Docker 组合记为通过；goal 保持 active。整体有效开发与验收粗估仍为 **4–8 周**，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
