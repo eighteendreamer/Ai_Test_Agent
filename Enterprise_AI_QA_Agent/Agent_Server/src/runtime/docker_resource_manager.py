@@ -14,6 +14,7 @@ import re
 import subprocess
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from time import perf_counter
 from typing import TypeVar
 from uuid import uuid4
 
@@ -220,12 +221,42 @@ class DockerResourceManager:
         seconds = self._settings.orchestration.resource_default_lease_seconds
         while True:
             await asyncio.sleep(seconds / 3)
+            renew_started = perf_counter()
+            lease_renew_reason = None
+            lease_renew_operation_seconds = None
+            lease_redis_time_ms = None
+            lease_pttl_before_ms = None
+            lease_pttl_after_ms = None
             try:
-                if not await manager.renew(lease, lease_seconds=seconds):
+                renew = getattr(manager, "renew", None)
+                renew_with_diagnostics = getattr(manager, "renew_with_diagnostics", None)
+                native_renew = getattr(type(manager), "renew", None)
+                renew_is_native = native_renew is None or getattr(renew, "__func__", None) is native_renew
+                if renew_with_diagnostics is not None and renew_is_native:
+                    outcome = await renew_with_diagnostics(lease, lease_seconds=seconds)
+                    renewed = bool(getattr(outcome, "renewed", outcome))
+                    lease_renew_reason = getattr(outcome, "reason", None)
+                    lease_renew_operation_seconds = getattr(outcome, "operation_seconds", None)
+                    lease_redis_time_ms = getattr(outcome, "redis_time_ms", None)
+                    lease_pttl_before_ms = getattr(outcome, "pttl_before_ms", None)
+                    lease_pttl_after_ms = getattr(outcome, "pttl_after_ms", None)
+                else:
+                    renewed = await renew(lease, lease_seconds=seconds)
+                if not renewed:
+                    lease_renew_reason = lease_renew_reason or "renew_rejected"
                     raise RuntimeError("Docker resource lease heartbeat rejected")
             except Exception as exc:
                 LOGGER.error("docker_resource_heartbeat_failed", extra={
                     "resource_id": lease.resource_id, "error_type": type(exc).__name__,
+                    "lease_renew_reason": lease_renew_reason or "renew_exception",
+                    "lease_renew_operation_seconds": (
+                        lease_renew_operation_seconds
+                        if lease_renew_operation_seconds is not None
+                        else perf_counter() - renew_started
+                    ),
+                    "lease_redis_time_ms": lease_redis_time_ms,
+                    "lease_pttl_before_ms": lease_pttl_before_ms,
+                    "lease_pttl_after_ms": lease_pttl_after_ms,
                 })
                 raise
 

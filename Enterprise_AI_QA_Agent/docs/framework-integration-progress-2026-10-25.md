@@ -32522,3 +32522,56 @@ git diff --check -- \
 | C／§6.3、§13.3 H07（Browser 续租拒绝沿统一 Redis 原子诊断进入 watcher 日志） | §681／§748／§764 历史自然时钟样本；§779／§787 Redis 诊断；§814 当前 Browser 生命周期复验；§825 本步 | `Agent_Server/src/runtime/resource_lease_manager.py`、`src/runtime/browser_resource_manager.py`、`src/application/runtime/python_playwright_cli.py`；`tests/test_browser_resource_renewal_diagnostics.py`；本步无 API/schema/依赖变更 | 修复前真实契约 1 failed；修复后诊断目标 2、资源／monitor／harness 41、Browser close/query/process-scope 10 passed；独立 Browser 2 passed；resource lease live 18 passed／85 opt-in skipped；compileall／diff check 通过 | 仅关闭 Browser 续租拒绝诊断值的透传缺口；历史自然 `lease_missing` 首因、共享时钟主动调节来源、第二次失租／重复投递／并发后续输入仍未证明；H07、P0 其它身份、A2-2 个人 principal、A2-3／A3／B／C／D／E／F 与 E3/E4 总体验收继续开放 | 待本步提交 |
 
 本步没有把显式 owner 删除或独立环境通过当作自然租约修复，也没有通过延长 TTL、重试或吞掉 `ResourceUnavailable` 获取绿色结果；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，另计 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机与发布窗口。
+
+## 826. v4 C／§6.3、§13.3 H07：Docker 资源心跳贯通 Redis 原子续租诊断（2026-11-25）
+
+### 真实样本、根因与采用方式
+
+承接 §681 的自然短租约失效样本、§779／§787 的 Redis 原子 `TIME`／`PTTL` 诊断、§825 的 Browser 续租诊断贯通，以及现有 Docker lost-lease 组合中 `docker_resource_heartbeat_failed` 只保留资源 ID／异常类型的事实。本步先复核 `DockerResourceManager._heartbeat` 的唯一调用链：`RedisResourceLeaseManager.renew_with_diagnostics` 已在同一 Lua 决策返回 `lease_renew_reason`、Redis server time、前后 PTTL 和操作耗时，但 Docker 路径仍只调用兼容布尔 `renew()`；因此 Docker 续租拒绝无法与同次 Redis 原子样本关联。
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/runtime/resource_lease_manager.py::renew_with_diagnostics` 的原子结果契约、`src/application/orchestration/agent_task_dispatcher.py::_monitor` 的 native-renew 兼容判定，以及 §825 `BrowserResourceManager.validate` 的诊断字段 → 在 Docker 唯一 heartbeat 路径读取同一续租结果并保留测试中对 `renew` 的受控注入 → 增加同样的 native-renew 判定；原生 manager 走 `renew_with_diagnostics`，被替换的 `renew` 或旧替身仍走布尔入口；拒绝和异常都只增强日志字段，不改变失租抛错、清理、重试或资源所有权语义。
+
+### TDD 与实际验证
+
+修改前针对现有 lost-lease 失败契约的专项红测实际为 **1 failed**：Docker `_heartbeat` 调用了替身 `renew()`，未读取 `ResourceLeaseRenewal` 的 `lease_missing`／TIME／PTTL。最小修改后：
+
+```powershell
+# Agent_Server；固定解释器
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_docker_resource_heartbeat_diagnostics.py -q -rs --tb=short
+# 2 passed、1 skipped；skip 为未设置独立 Redis 的 live 项
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_docker_resource_heartbeat_diagnostics.py tests/test_performance_runner.py `
+  -q -rs --tb=short
+# 19 passed
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_docker_route_error_status.py tests/test_perf_high_level_runners.py `
+  -q -rs --tb=short
+# 31 passed
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_security_execution_environment_upgrade.py -q -rs --tb=short
+# 33 passed
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_docker_resource_heartbeat_diagnostics.py -q -rs --tb=short
+# 独立 PG19／pgvector 0.8.6／Redis 8.10.3 DB15 预检通过；3 passed
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/runtime/docker_resource_manager.py tests/test_docker_resource_heartbeat_diagnostics.py
+git diff --check -- src/runtime/docker_resource_manager.py `
+  tests/test_docker_resource_heartbeat_diagnostics.py
+# compileall 与 diff check 通过
+```
+
+独立 live 专项使用真实 Redis Lua 续租并删除本测试命名空间的 owner key，实测 `lease_missing`、Redis TIME 和前后 PTTL 均进入 Docker heartbeat 失败日志；没有连接共享 `bigdata-major`／5432、共享 Redis、外部目标或供应商。完整 `RUN_LIVE_DOCKER_TESTS=1` Kali 容器组合本步未运行：本机未缓存 `kalilinux/kali-rolling`，没有为该诊断子步擅自拉取镜像；既有 Docker/Kali live 失败／skip 事实保持不变。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H07（Docker 资源心跳消费 Redis 原子续租诊断，同时保留旧失租语义） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825 Browser 诊断；§826 本步 | `Agent_Server/src/runtime/docker_resource_manager.py`；`Agent_Server/tests/test_docker_resource_heartbeat_diagnostics.py`；无 API/schema/依赖变更 | 修复前专项 1 failed；修复后本地 2 passed／1 skip、跨层 19＋31＋33 passed；独立 Redis live 3 passed；compileall／diff check 通过 | 仅关闭 Docker heartbeat 诊断透传子出口；H07 自然短租约共同根因仍未确定，未改 TTL／重试／共享时钟；完整 Kali Docker、资源强杀／清理进程和真实性能容器仍待相应独立镜像窗口；A2-2 个人 principal、A2-3、A3、B、D、E、F 其余 E3/E4 与全系统仍未完成 | 待本步提交 |
+
+本步没有把受控 Redis 失权当成自然短租约根因修复，也没有把未运行的 Kali Docker 组合记为通过；goal 保持 active。整体有效开发与验收粗估仍为 **4–8 周**，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
