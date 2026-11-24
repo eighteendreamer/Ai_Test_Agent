@@ -31129,7 +31129,7 @@ git diff --check
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H09/H11（单 attempt 状态历史必须与真实 Store 迁移一致，开放未知尾段不得伪造重启） | §124 Worker journal；§127 根活动统一读取；§788 本步 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py | 真实隔离服务消费者 231 passed／无 skip；schema 目标 6 passed；compileall 与工作树 diff check 通过；Ruff／mypy 未安装、未运行 | 只补 Worker attempt journal 的事件序列校验；不证明全部执行内部等待覆盖、崩溃尾段上界、物理停止、预算耗尽决策或 H09/H11 总验收。P0 H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统发布验收仍开放 | 本节与代码／测试同一提交；commit ID 见下方交付 |
+| C／§6.3、§13.3 H09/H11（单 attempt 状态历史必须与真实 Store 迁移一致，开放未知尾段不得伪造重启） | §124 Worker journal；§127 根活动统一读取；§788 本步 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py | 真实隔离服务消费者 231 passed／无 skip；schema 目标 6 passed；compileall 与工作树 diff check 通过；Ruff／mypy 未安装、未运行 | 只补 Worker attempt journal 的事件序列校验；不证明全部执行内部等待覆盖、崩溃尾段上界、物理停止、预算耗尽决策或 H09/H11 总验收。P0 H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统发布验收仍开放 | `1c741528f` |
 
 本步未连接共享 PG/MySQL/RustFS、未触碰用户数据、未启用生产路由、未升级依赖或执行付费模型调用。整体 v4 目标继续 active。
 
@@ -31154,6 +31154,6 @@ git diff --check
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H09/H11（活动 journal 的相邻转移必须由 Store 真实状态机写得出） | §124 Worker journal；§127 唯一根活动读取；§788 终态边界；§789 本步 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py | 两项新增转移红测；schema 8 passed；隔离持久消费者 233 passed／无 skip；compileall／diff check 通过 | 仅封住 Worker journal 的几类非法相邻转移；仍未覆盖所有内部等待、跨 Worker 完整计时、崩溃尾段上界与外部物理停止，也不表示 C/H09/H11 已验收。P0 H07 自然短租约首因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统验收继续开放 | 与代码／测试／本节同一提交，ID 见交付 |
+| C／§6.3、§13.3 H09/H11（活动 journal 的相邻转移必须由 Store 真实状态机写得出） | §124 Worker journal；§127 唯一根活动读取；§788 终态边界；§789 本步 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py | 两项新增转移红测；schema 8 passed；隔离持久消费者 233 passed／无 skip；compileall／diff check 通过 | 仅封住 Worker journal 的几类非法相邻转移；仍未覆盖所有内部等待、跨 Worker 完整计时、崩溃尾段上界与外部物理停止，也不表示 C/H09/H11 已验收。P0 H07 自然短租约首因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统验收继续开放 | `b6f4b23db` |
 
 本步不连接共享 PG/MySQL/RustFS，不改用户草稿和本地日志，不启用生产路由、不升级依赖、不调用付费模型。整体 v4 goal 继续 active。
