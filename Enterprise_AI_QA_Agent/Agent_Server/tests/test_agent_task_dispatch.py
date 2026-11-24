@@ -1217,6 +1217,41 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                         make_message,
                         make_payload,
                     )
+                    from src.runtime.store import ContinuationLeaseLostError
+                    from src.runtime.postgres_runtime_owner import runtime_owner_table
+                    from src.schemas.session import ExecutionEvent
+                    from src.schemas.runtime_binding import RuntimeExecutionOwner
+
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        cur.execute(
+                            f"SELECT owner_epoch,owner_token,task_id,attempt_id,worker_id "
+                            f"FROM {runtime_owner_table(h.settings)} WHERE binding_id=%s",
+                            (h.binding.binding_id,),
+                        )
+                        active_owner_row = cur.fetchone()
+                    active_owner = RuntimeExecutionOwner(
+                        binding=h.binding,
+                        owner_epoch=active_owner_row["owner_epoch"],
+                        owner_token=active_owner_row["owner_token"],
+                        task_id=active_owner_row["task_id"],
+                        attempt_id=active_owner_row["attempt_id"],
+                        worker_id=active_owner_row["worker_id"],
+                    )
+
+                    active_stop_probe = ExecutionEvent(
+                        type="runtime.interrupt_applied",
+                        session_id=h.session_id,
+                        timestamp=datetime.now(UTC),
+                        turn_id=h.binding.turn_id,
+                        payload={"turn_id": h.binding.turn_id, "harness": "deepagents",
+                            "cause": "interrupt", "resumable": False},
+                    )
+                    with pytest.raises(ContinuationLeaseLostError):
+                        await h.store.append_framework_runner_stop_receipt(
+                            h.session_id, active_stop_probe, runtime_owner=active_owner,
+                        )
+                    assert not [item for item in await h.store.list_events(h.session_id)
+                        if item.type == "runtime.interrupt_applied"]
 
                     later_turn_id = f"turn-after-interrupt-{uuid4().hex}"
                     later_binding = make_binding(
@@ -1289,9 +1324,6 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     assert model_ledger.unknown_calls == 1
                     from langgraph.checkpoint.base import empty_checkpoint
                     from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
-                    from src.runtime.postgres_runtime_owner import runtime_owner_table
-                    from src.runtime.store import ContinuationLeaseLostError
-                    from src.schemas.runtime_binding import RuntimeExecutionOwner
 
                     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
                         cur.execute(
@@ -1429,6 +1461,36 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
         assert sum(item.id == marker["id"] for item in persisted) == 1
         if control_action == "interrupt":
             assert sum(item.type == "runtime.interrupt_requested" for item in persisted) == 1
+            stop_receipts = [item for item in persisted if item.turn_id == h.binding.turn_id
+                and item.type == "runtime.interrupt_applied"]
+            assert len(stop_receipts) == 1, "Persist one runner stop receipt after the durable interrupt request"
+            assert stop_receipts[0].payload["cause"] == "interrupt"
+            assert stop_receipts[0].payload["resumable"] is False
+            assert stop_receipts[0].attempt_id == interrupted_task.attempt_id
+            assert stop_receipts[0].worker_id == interrupted_task.worker_id
+            request_index = next(i for i, item in enumerate(persisted) if item.type == "runtime.interrupt_requested")
+            assert request_index < persisted.index(stop_receipts[0])
+            reused_stop_receipt = await h.store.append_framework_runner_stop_receipt(
+                h.session_id, stop_receipts[0], runtime_owner=old_owner,
+            )
+            assert reused_stop_receipt.id == stop_receipts[0].id
+            conflicting_stop_receipt = stop_receipts[0].model_copy(update={
+                "payload": {**stop_receipts[0].payload, "replay_conflict": True},
+            })
+            with pytest.raises(ContinuationLeaseLostError):
+                await h.store.append_framework_runner_stop_receipt(
+                    h.session_id, conflicting_stop_receipt, runtime_owner=old_owner,
+                )
+            assert next(item for item in await h.store.list_events(h.session_id)
+                if item.id == stop_receipts[0].id) == stop_receipts[0]
+            forged_owner = old_owner.model_copy(update={"owner_epoch": old_owner.owner_epoch + 1})
+            forged_receipt = stop_receipts[0].model_copy(update={"id": f"forged-{uuid4().hex}"})
+            with pytest.raises(ContinuationLeaseLostError):
+                await h.store.append_framework_runner_stop_receipt(
+                    h.session_id, forged_receipt, runtime_owner=forged_owner,
+                )
+            assert sum(item.type == "runtime.interrupt_applied"
+                for item in await h.store.list_events(h.session_id)) == 1
         session = await h.store.get_session(h.session_id)
         if control_action == "disconnect":
             assert deltas == ["fixture ", "answer"]

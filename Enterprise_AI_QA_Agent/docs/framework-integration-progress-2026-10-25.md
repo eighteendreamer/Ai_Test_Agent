@@ -30562,3 +30562,57 @@ git diff --check -- Agent_Server/tests/test_agent_task_dispatch.py
 | C／§11（用户中断实际关闭模型 HTTP client 连接；不把 unknown 误判为完成） | §767 中断时 unknown；§768 旧响应 fencing；§769 幂等；§770–§772 delivery／后续输入；§775 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；无生产代码修改 | 固定本机 SDK＋官方图＋独立 Worker＋loopback SSE＋隔离 PG/Redis：interrupt 1 passed；参数化断线／中断矩阵 2 passed；compileall、目标 diff check 通过 | 仅证明 client 与 loopback server 间连接关闭且测试 Worker 退出码为 0；不证明真实供应商停止后台推理／退款，也未建立持久化 Runner 停止回执或清理失败事件，故 §11/C 未完成。P0/H07 自然短租约首因、A2-2 个人身份、A2-3/A3/B/D/E/F 及跨主机／正式供应商验收仍开放 | 本节与测试同一提交，ID 见交付 | |
 
 本步只关闭“本机模型 HTTP 连接是否因用户中断而实际关闭”的证据缺口，不表示取消生命周期、C、P0 或整体 v4 完成。goal 继续 active；整体有效开发与验收粗估仍为 **4–8 周**，个人身份、供应商费用硬上限、跨主机和发布等待另计。
+
+## 776. v4 C／§11：owner 撤销后持久化 Runner 中断回执（2026-11-24）
+
+### 依据、根因与范围
+
+§775 已实证用户中断关闭了模型 HTTP client 连接，但没有持久化 Runner 停止回执。隔离 PG19／Redis 的官方图 Worker 真实中断轨迹中，控制事务先把 owner 置为 `interrupted` 并撤销执行租约；Worker 捕获取消后产生 `runtime.interrupt_applied`，`SessionEventSink` 仍使用普通 live-event 写口。该写口经 `assert_runtime_owner` 要求活动中的 `running` owner，于是 owner fencing 拒绝旧 Runner，日志依次出现 `framework_runtime_owner_rejected`、`framework_live_event_rejected`、`session_event_persistence_failed`，停止观察无法入库。这是缺少“撤销执行权后只记录停止事实”的持久化边界，不是再放宽普通 Runner 写权限可以解决的问题。
+
+参考位置 → 问题 → 本项目采用方式：`FrameworkTaskControl.interrupt_in_transaction`、`postgres_runtime_owner.assert_runtime_owner`、`RuntimeService._persist_stopped_framework_turn` 与 `SessionEventSink.persist` → 中断需要先撤销 Runner 的 checkpoint／业务写权限，但普通事件 sink 也因此拒绝这条迟到的停止回执 → 增加 `PostgresSessionStore.append_framework_runner_stop_receipt` 专用窄写口，只接受同 Session／binding／turn、相同 owner epoch/token/task/attempt/worker、已过期且状态为 `interrupted` 的 owner，以及持久中断请求和已中断任务；沿既有 `Session → owner → task` 锁序，在同一事务中调用现有事件插入器，只写 `runtime.interrupt_applied`，不恢复执行权、不写 checkpoint／模型账本／任务状态／Session 投影。`SessionEventSink` 只将该事件路由到此写口，其余事件继续走原 live-event writer。
+
+回执按事件 ID 幂等复用时还需证明事实相同。对既有事件校验 Session、事件类型、原时间戳、用户 payload 及 harness context；同 ID 异内容拒绝。参考位置 → 问题 → 本项目采用方式：`_insert_event_in_transaction` 的全局 Session 序列化与 event ID 唯一约束 → `ON CONFLICT DO NOTHING` 单独不能证明重放内容仍相同 → 在同一 Session／owner／task 锁后读取并对比已存行，只有原回执精确相同才 ACK。
+
+### TDD 与实际验证
+
+先用真实隔离 Worker 中断样本增加“持久化一条停止回执”的断言，观察普通 live-event 写口发生 owner fencing 且回执为零；据此实现专用回执写口。首轮测试 Harness 通过 `tasks.get()` 取得的对象不携带 `runtime_owner`，导致回执用例未进入产品写路径；改为读取隔离 PG 中的 owner 行重建同一捕获身份后，官方图中断目标用例通过。随后增加相同事件 ID／不同 payload 必须拒绝的反例；该反例在修复前真实失败（`DID NOT RAISE ContinuationLeaseLostError`），补齐持久化 payload、时间戳及上下文比较后通过。另有活动 owner、伪造 owner epoch、重复请求与重复回执的负／幂等断言。
+
+```powershell
+# 工作目录：Agent_Server；isolated_live_services 预检固定独立 PG19／Redis 后才运行。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py `
+  -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" `
+  -q -x -rs --tb=short --junitxml=.codex-logs/c-interrupt-stop-receipt-conflict-red-20261124.xml
+# TDD 红测：1 failed，21 deselected；精确重放前置断言通过，新加“同 ID 异 payload 拒绝”按预期失败。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py `
+  -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" `
+  -q -x -rs --tb=short --junitxml=.codex-logs/c-interrupt-stop-receipt-conflict-green-20261124.xml
+# 1 passed，21 deselected／16.58 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/c-stop-receipt-dispatch-module-20261124.xml
+# 22 passed，无 skip／70.45 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_task_control.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/c-stop-receipt-task-control-20261124.xml
+# 16 passed，无 skip／29.10 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_live_event_persistence.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/c-stop-receipt-live-events-20261124.xml
+# 22 passed，无 skip／13.09 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src/runtime/postgres_session_store.py src/runtime/session_event_sink.py tests/test_agent_task_dispatch.py
+git diff --check -- Agent_Server/src/runtime/postgres_session_store.py `
+  Agent_Server/src/runtime/session_event_sink.py Agent_Server/tests/test_agent_task_dispatch.py `
+  docs/framework-integration-progress-2026-10-25.md
+# compileall 与目标 diff check 通过。Ruff 未运行：E:\MiniConda3\envs\Agent 中无 ruff 模块；未安装工具。
+```
+
+真实服务范围是本机隔离 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`、官方图代码与独立 Worker；模型响应由 loopback 合成 endpoint 提供，未调用真实供应商。Junit 原件位于 `Agent_Server/.codex-logs/`，不提交。没有触及共享 `bigdata-major`／5432、共享 Redis、生产路由或项目依赖。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11（owner 撤销后，仅允许记录同一 Runner 的用户中断停止回执） | §775 连接关闭证据；§776 本步 | `Agent_Server/src/runtime/session_event_sink.py`、`Agent_Server/src/runtime/postgres_session_store.py`；`Agent_Server/tests/test_agent_task_dispatch.py` 官方图／独立 Worker 中断用例 | 同 ID 异 payload 真实红测 1 failed；修复后目标 1 passed；dispatch 22、task-control 16、live-event persistence 22 均通过；compileall 与 diff check 通过 | 仅完成 `runtime.interrupt_applied` 停止回执；`turn.interrupted` 正式终态收口仍受 owner fencing 限制，真实供应商后台停止／退款未知。完整 C、P0/H07 自然短租约根因、A2-2 个人身份、A2-3/A3/B/D/E/F 与跨主机验收仍开放 | 本节与代码／测试同一提交，commit ID 见交付 | |
+
+本步只修复 owner 撤销后停止回执无法持久化的根因，并验证该回执不授予执行权限；不代表完整 C、P0 或全系统完成。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**；外部身份、供应商费用硬上限、跨主机与发布等待另计。

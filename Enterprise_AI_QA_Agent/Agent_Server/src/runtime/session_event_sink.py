@@ -141,12 +141,19 @@ class SessionEventSink:
                 if self._runtime_events_completed:
                     raise RuntimeError("Runtime graph event collection is already completed")
                 try:
-                    await self._store.append_event(self._session_id, event,
-                        **self._fence, runtime_owner=self.runtime_owner)
-                    if event.id not in self._acknowledged_event_ids:
-                        self._acknowledged_events.append(deepcopy({"id": event.id, "timestamp": event.timestamp.isoformat(),
-                            "type": event.type, "payload": event.payload}))
-                        self._acknowledged_event_ids.add(event.id)
+                    acknowledged_event = event
+                    if event.type == "runtime.interrupt_applied":
+                        acknowledged_event = await self._store.append_framework_runner_stop_receipt(
+                            self._session_id, event, runtime_owner=self.runtime_owner,
+                        )
+                    else:
+                        await self._store.append_event(self._session_id, event,
+                            **self._fence, runtime_owner=self.runtime_owner)
+                    if acknowledged_event.id not in self._acknowledged_event_ids:
+                        self._acknowledged_events.append(deepcopy({"id": acknowledged_event.id,
+                            "timestamp": acknowledged_event.timestamp.isoformat(),
+                            "type": acknowledged_event.type, "payload": acknowledged_event.payload}))
+                        self._acknowledged_event_ids.add(acknowledged_event.id)
                 except Exception:
                     LOGGER.exception("session_event_persistence_failed", extra={
                         "session_id": self._session_id, "event_id": event.id,
