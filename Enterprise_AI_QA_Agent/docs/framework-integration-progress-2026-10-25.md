@@ -2,7 +2,9 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-24，§794）：继续 E／§12.2、§13.1–13.4、§15；固定 JMeter smoke 产生的 136 个原件均写入独立 PostgreSQL ToolArtifactRecord，经 RustFS 容器重启及两个不同 PID 的 loopback API 进程，后一个进程从 PG 重读记录并通过现有 artifact content 路由返回 136/136 个 HTTP 200，SHA256／字节数一致。固定 JMeter live 模块 4 passed；新增 exact-count 断言的目标 live case 1 passed；真实隔离 PG19／Redis／专属 RustFS 的 API 完整性消费模块 4 passed，无 skip。该独立 API 验收以现有路由、真实 PG-backed SessionService／ToolJobService、最小测试 FastAPI 组装完成，不代表完整 `src.main` 部署或 E 全阶段。E 容量/SLO、真实业务目标、AgentCase 全阶段与 E3/E4仍开放。P0 messages 以 §790 为最新适用证据；H07 根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。旧续接快照、§52／§53及历史结果均保留。**
+**当前续接入口（2026-11-24，§795）：P0 审批原生 `messages` 差异已按 §54 的固定版 Delta `task_path` 回放根因和修复处理；在当前源码再次运行 §790 指定的真实强杀恢复身份，严格比较样本 1 passed／41.96 秒，无 skip。H07 的自然短租约问题是另一项 C／§13.3 未定位根因，不能与 P0 消息顺序缺陷合并；§681 的 Redis 时钟跳跃样本、§748 的内核时钟对照和 §764 原参数未复现证据仍有效，不再重复不可靠的共享时钟调节。后续阶段可复用“原生消息顺序缺陷已修复”这一前置，但不宣称 P0/H07 总体关闭。§794 刚完成 E 固定 JMeter 原件经真实 PG ToolArtifact、RustFS 重启和两个独立 loopback API PID 的 136/136 HTTP 回读；该子出口不代表完整 E。A1／A2-1 复用已有实现；A2-2 其余材料／故障窗口与无 SSO 的个人裁决身份、A2-3/A3/B/C/D/E/F、容量/SLO、真实业务目标及 E3/E4 仍开放。整体 goal active，剩余有效开发及验收仍粗估 4–8 周；外部身份、供应商费用上限、目标授权与发布等待另计。历史快照、§52／§53和既有失败事实均保留。**
+
+**前一续接入口（2026-11-24，§794）：继续 E／§12.2、§13.1–13.4、§15；固定 JMeter smoke 产生的 136 个原件均写入独立 PostgreSQL ToolArtifactRecord，经 RustFS 容器重启及两个不同 PID 的 loopback API 进程，后一个进程从 PG 重读记录并通过现有 artifact content 路由返回 136/136 个 HTTP 200，SHA256／字节数一致。固定 JMeter live 模块 4 passed；新增 exact-count 断言的目标 live case 1 passed；真实隔离 PG19／Redis／专属 RustFS 的 API 完整性消费模块 4 passed，无 skip。该独立 API 验收以现有路由、真实 PG-backed SessionService／ToolJobService、最小测试 FastAPI 组装完成，不代表完整 `src.main` 部署或 E 全阶段。E 容量/SLO、真实业务目标、AgentCase 全阶段与 E3/E4仍开放。P0 messages 以 §790 为最新适用证据；H07 根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。旧续接快照、§52／§53及历史结果均保留。**
 
 **前一续接入口（2026-11-24，§792）：继续 E／§12.2、§13.1–13.4、§15，在 §791 已真实通过的正式 JMeter smoke／RustFS 原件回读基础上，补验证 RustFS 容器重启后由全新 ArtifactStorageService 回读完整对象；真实隔离 PG19／pgvector 0.8.6、Redis、Docker 与固定镜像 live 模块 4 passed，Adapter／Runner 42 passed。§792 只关闭该 smoke 的容器及客户端重启持久性子出口，不代表独立 API 进程重启、容量/SLO、E3/E4 或 E 全阶段通过。P0 原生 messages 严格样本仍以 §790 的当前源码验证为准；H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。§52、§53 及后续历史快照保留，不覆盖旧结果。**
 
@@ -31320,3 +31322,27 @@ git diff --check
 | E／§12.2、§13.1–13.4、§15（固定 JMeter Runner 原件 → PG Session/ToolArtifact → RustFS 容器重启 → 独立 API 进程读取） | §791 写入与 receipt；§792 RustFS 容器／client 重启；§793 路由替身；§794 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；生产实现与依赖未改 | JMeter live 模块 4 passed；最终目标用例 1 passed；PG/Redis/RustFS 下载 consumer 4 passed；两个不同 API PID；136/136 HTTP 200、大小/hash 一致；cleanup receipt completed；py_compile/diff check 通过 | 当前子出口完成。E 容量/SLO、批准负载计划、真实业务目标、AI TTFT／Token throughput、完整 AgentCase Harness、完整 `src.main` 独立进程／部署启动、E3/E4 仍待。P0 原生 `messages` 仍以 §790 当前源码证据为准；H07 自然短租约根因、A2-2 个人身份、A2-3/A3/B/C/D/F 与 v4 全目标继续开放 | `5882926f0` | |
 
 本步的四次中间失败均为测试夹具接线／数据表示或排序假设错误；在满足真实接口与存储契约的精确记录校验后，最终目标与消费回归通过。当前 v4 goal 继续 active，整体有效开发及验收粗估仍为 **4–8 周**；SSO/人工身份、供应商费用硬上限、真实目标授权及 E4 发布窗口另计。
+
+## 795. v4 P0／§8.3、§15：当前源码复核原生 messages 恢复样本与依赖边界（2026-11-24）
+
+### 根因与依赖核实
+
+续接 §790 已有的 P0 强杀样本和 §794 E 子步；只读复核 v4 §8.3／§15、原始失败与诊断证据 §52–54、当前 `PathOrderedPostgresSaver`／原生终态严格比较器，以及 H07 计时证据 §681、§748、§762–764、§779、§787。历史审批恢复中的原生 `messages` 次序差异根因仍是固定 LangGraph Delta reducer 按 `task_path` 合并 sibling writes，而固定 Postgres Saver Delta 查询按散列 `task_id` 取回；§54 的修复按原 `task_path`／数值 `idx` 排序，再交给官方祖先读取及 reducer。当前终态仍比较完整消息序列、身份、内容／块和元数据，没有忽略 `messages`、降为集合比较或增加恢复 fallback。
+
+依赖差异：P0 的已复现消息顺序缺陷已有根因、修复和漂移负例，可作为下游工作的已验证前置；H07 的自然短租约失租是独立 C／H07 问题。§681 实测某 Redis TTL 因服务时间跳跃而提前失效；§748 的共享内核对照未解决跨服务时钟异常；§764 原参数再次未失租，因此尚未定位历史写时钟者或所有自然失租首因。H07 尚未闭合，不能用 P0 message 测试的绿色结果代替，也不能把它错误归因于 Delta 排序问题。按照 v4 §15，未依赖 H07 根因的阶段子步仍可在本地隔离资源中继续；发布门和所有涉及自然失租根因／正式模式准入的宣告保持关闭。
+
+### 当前源码实际复验
+
+本步未改代码或测试，仅按 §790 固定的精确失败身份重新运行：
+
+- `E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short` → 隔离预检确认 PostgreSQL 19.0／pgvector 0.8.6、Redis 8.10.3 DB15；**1 passed，41.96 秒，无 skip**。
+- 本用例启动真实独立 Worker、强杀、让恢复 Worker 沿原审批结果和 sibling 决定继续，并验证拒绝 outcome 的原 ToolJob／receipt／Session 投影未改；沿既有 P0 原生终态路径进行完整 message 序列比较。它没有重跑完整官方 saver conformance、全部六种审批参数、真实供应商或 H07 自然时钟跳跃现场。
+- 本轮生产代码未变，`§54` 已提交修复与严格负例仍是根因证据；本复验只增加当前源码的回归证据，不将历史旧失败重写成未发生。
+
+### v4 对应与剩余出口
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3、§15（审批恢复的完整原生 `messages` 与原生终态严格一致；依赖边界） | §53 原失败；§54 根因与修复；§762、§785、§787 当前复核；§790 指定样本；§795 本次复验 | `Agent_Server/src/application/deep_agents/path_ordered_postgres_saver.py`、`native_terminal.py`；`Agent_Server/tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]`；本步无源码改动 | 当前隔离 PG／Redis 指定真实强杀身份 1 passed，原生 `messages` 严格比较保持；固定版 Delta task_path 根因仍由 §54 证据支持 | 特定原生消息次序缺陷已可作下游依赖前置；不等于 H07、全部 P0、官方 saver conformance 或全系统完成。自然短租约 H07 根因仍未知；全六身份／全部审批窗口需按各契约证据逐项覆盖，A2-2 个人 SSO 暂无、A2-3/A3/B/C/D/E/F 与 E3/E4 仍待 | 当前仅复验与记录，docs commit 另记 |
+
+本节不覆盖、不重写旧 H07 失败；不调整共享时钟、共享 PostgreSQL、租约时限、Worker 重试或项目配置。下一步继续按 v4 §15 处理可独立验证的 A2-3／A3／B/C/D/E/F 子步及 H07 根因证据，整体 goal 保持 active、粗估 **4–8 周有效开发与验收**。
