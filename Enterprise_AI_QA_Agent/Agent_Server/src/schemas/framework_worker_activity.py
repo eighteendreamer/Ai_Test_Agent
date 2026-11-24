@@ -10,6 +10,12 @@ from src.schemas.agent_task import AgentTaskStatus, TERMINAL_AGENT_TASK_STATUSES
 from src.schemas.framework_model_call import union_activity_intervals
 
 
+_WORKER_ACTIVITY_ALLOWED_TRANSITIONS = {
+    "claimed": frozenset({"running", "waiting_resource"}) | TERMINAL_AGENT_TASK_STATUSES,
+    "running": TERMINAL_AGENT_TASK_STATUSES,
+}
+
+
 class WorkerActivityEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -57,12 +63,7 @@ class FrameworkWorkerActivity(WorkerActivityIdentity):
         for previous, current in zip(self.events, self.events[1:]):
             if current.observed_at < previous.observed_at:
                 raise ValueError("Worker activity observations are out of order")
-            if (previous.execution_returned or previous.status in TERMINAL_AGENT_TASK_STATUSES
-                or previous.status == "waiting_resource"):
-                raise ValueError("Worker activity cannot continue after a settled Worker attempt")
-            if current.status in {"running", "waiting_resource"} and previous.status != "claimed":
-                raise ValueError("Worker activity has an invalid Worker attempt transition")
-            if current.status == "claimed":
+            if current.status not in _WORKER_ACTIVITY_ALLOWED_TRANSITIONS.get(previous.status, frozenset()):
                 raise ValueError("Worker activity has an invalid Worker attempt transition")
         return self
 

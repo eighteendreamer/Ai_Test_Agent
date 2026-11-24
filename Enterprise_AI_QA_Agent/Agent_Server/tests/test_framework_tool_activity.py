@@ -24,6 +24,13 @@ from tests.test_framework_model_calls import model_calls_harness, begin
 from tests.test_live_postgres_concurrency import _drop_tables
 
 
+def postgres_observation_time(settings):
+    """Bound open database intervals with the same clock that recorded them."""
+    with postgres_connect(settings) as conn, conn.cursor() as cur:
+        cur.execute("SELECT clock_timestamp() AS observed_at")
+        return cur.fetchone()["observed_at"] + timedelta(seconds=1)
+
+
 def tool_job_paused_in_independent_worker(settings_data, binding_data, prefix, gate):
     """Run one real v2 Worker until a bound ToolJob is durably running.
 
@@ -402,7 +409,7 @@ async def test_live_root_activity_rejects_tool_job_from_foreign_worker_attempt(t
             (json.dumps(forged), h.job.id))
     with pytest.raises(ValueError, match="execution owner"):
         await PostgresFrameworkModelCalls(h.settings).root_activity_intervals(
-            h.binding, as_of=datetime.now(timezone.utc) + timedelta(seconds=1)
+            h.binding, as_of=postgres_observation_time(h.settings)
         )
 
 
@@ -428,7 +435,7 @@ async def test_live_root_activity_rejects_tool_job_from_foreign_owner_epoch(tool
             (json.dumps(forged), h.job.id))
     with pytest.raises(ValueError, match="execution owner"):
         await PostgresFrameworkModelCalls(h.settings).root_activity_intervals(
-            h.binding, as_of=datetime.now(timezone.utc) + timedelta(seconds=1)
+            h.binding, as_of=postgres_observation_time(h.settings)
         )
 
 
@@ -462,7 +469,7 @@ async def test_live_root_activity_rejects_ambiguous_worker_claim_epochs(tool_act
             (uuid4().hex, h.session_id, observed_at, json.dumps(payload)))
     with pytest.raises(ValueError, match="owner epoch"):
         await PostgresFrameworkModelCalls(h.settings).root_activity_intervals(
-            h.binding, as_of=datetime.now(timezone.utc) + timedelta(seconds=1)
+            h.binding, as_of=postgres_observation_time(h.settings)
         )
 
 

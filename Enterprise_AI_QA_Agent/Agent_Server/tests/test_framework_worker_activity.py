@@ -290,7 +290,7 @@ def test_worker_activity_schema_rejects_contradictory_boundaries(changed):
 def test_worker_activity_rejects_events_after_attempt_is_settled(events):
     from src.schemas.framework_worker_activity import FrameworkWorkerActivity
 
-    with pytest.raises(ValueError, match="settled Worker attempt"):
+    with pytest.raises(ValueError, match="invalid Worker attempt transition"):
         FrameworkWorkerActivity(binding_id="binding", session_id="session", turn_id="turn", task_id="task",
             attempt_id="attempt", worker_id="worker", events=events)
 
