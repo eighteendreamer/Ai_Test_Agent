@@ -31132,3 +31132,28 @@ git diff --check
 | C／§6.3、§13.3 H09/H11（单 attempt 状态历史必须与真实 Store 迁移一致，开放未知尾段不得伪造重启） | §124 Worker journal；§127 根活动统一读取；§788 本步 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py | 真实隔离服务消费者 231 passed／无 skip；schema 目标 6 passed；compileall 与工作树 diff check 通过；Ruff／mypy 未安装、未运行 | 只补 Worker attempt journal 的事件序列校验；不证明全部执行内部等待覆盖、崩溃尾段上界、物理停止、预算耗尽决策或 H09/H11 总验收。P0 H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统发布验收仍开放 | 本节与代码／测试同一提交；commit ID 见下方交付 |
 
 本步未连接共享 PG/MySQL/RustFS、未触碰用户数据、未启用生产路由、未升级依赖或执行付费模型调用。整体 v4 目标继续 active。
+
+## 789. v4 C／§6.3、§13.3 H09/H11：Worker journal 拒绝 Store 不可能写出的 admission／重复运行转移（2026-11-24）
+
+### 依据、根因与实施范围
+
+续接 §788（1c741528f）。重新读取 PostgresAgentTaskStore._transition_sync() 与 _update_task_status()：在同一 task attempt 中，running、waiting_resource 只允许从 claimed 写入；一个 attempt 不能二次进入 running。Store 每次会结束原 attempt，后续领取分配新的 attempt ID。§788 已让终态／waiting_resource 后续写被拒绝，但剩下两类非法相邻边界仍会被 FrameworkWorkerActivity.validate_event_order() 接受。claimed → running → waiting_resource 会把实际 admission 等待暴露为未闭合活动尾段；claimed → running → running 也与事务状态门不符。
+
+参考位置 → 问题 → 本项目采用方式：同一 PostgresAgentTaskStore._transition_sync 对 claimed/running/waiting_resource 的状态门、attempt _end_attempt 与 §124/127 的统一 Worker journal 读者 → journal schema 只验时间和结束状态，未完整约束活动起点 → 继续只在同一 journal schema 验证器表达已核实的 Store 迁移：新 running 或 waiting_resource 必须紧随 claimed；attempt 内再次出现 claimed 也拒绝。对历史缺失起点保持已有部分 journal 兼容，不从数据库 claim 时间回填；不改任务写入、事件协议、租约、活动预算或恢复权限。
+
+### TDD 与验证
+
+先新增真实 Store 代码无法写出的两条 journal 序列反例。修复前运行 python -X utf8 -m pytest tests/test_framework_worker_activity.py::test_worker_activity_rejects_transitions_not_written_by_task_store -q --tb=short → 2 failed，均是目标 DID NOT RAISE。补齐转换约束后，该测试与 §788 attempt 完结边界、原相邻 schema 反例合计 8 passed。
+
+使用 E:\MiniConda3\envs\Agent\python.exe，工作目录 Agent_Server：
+
+- python -X utf8 -m tests.isolated_live_services tests/test_framework_worker_activity.py tests/test_framework_tool_activity.py tests/test_framework_model_budget_projection.py tests/test_framework_message_diagnostics.py tests/test_agent_task_dispatch.py tests/test_runtime_binding_persistence.py tests/test_framework_task_control.py tests/test_controlled_case_approval_wait.py tests/test_controlled_case_approval_wait_process.py -q -rs --tb=short → 项目隔离器预检 PostgreSQL 19／pgvector 0.8.6、Redis 8.10.3 DB15 后 233 passed，496.22s，无 skip/deselect。
+- python -X utf8 -m compileall -q src/schemas/framework_worker_activity.py tests/test_framework_worker_activity.py 与工作树／暂存 git diff --check → 通过；本环境未安装 Ruff／mypy，未运行 lint／typecheck。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H09/H11（活动 journal 的相邻转移必须由 Store 真实状态机写得出） | §124 Worker journal；§127 唯一根活动读取；§788 终态边界；§789 本步 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py | 两项新增转移红测；schema 8 passed；隔离持久消费者 233 passed／无 skip；compileall／diff check 通过 | 仅封住 Worker journal 的几类非法相邻转移；仍未覆盖所有内部等待、跨 Worker 完整计时、崩溃尾段上界与外部物理停止，也不表示 C/H09/H11 已验收。P0 H07 自然短租约首因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统验收继续开放 | 与代码／测试／本节同一提交，ID 见交付 |
+
+本步不连接共享 PG/MySQL/RustFS，不改用户草稿和本地日志，不启用生产路由、不升级依赖、不调用付费模型。整体 v4 goal 继续 active。

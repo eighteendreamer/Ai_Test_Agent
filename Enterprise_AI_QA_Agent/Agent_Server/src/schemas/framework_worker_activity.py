@@ -60,6 +60,10 @@ class FrameworkWorkerActivity(WorkerActivityIdentity):
             if (previous.execution_returned or previous.status in TERMINAL_AGENT_TASK_STATUSES
                 or previous.status == "waiting_resource"):
                 raise ValueError("Worker activity cannot continue after a settled Worker attempt")
+            if current.status in {"running", "waiting_resource"} and previous.status != "claimed":
+                raise ValueError("Worker activity has an invalid Worker attempt transition")
+            if current.status == "claimed":
+                raise ValueError("Worker activity has an invalid Worker attempt transition")
         return self
 
     def activity_intervals(self, *, as_of: datetime | None = None) -> list[tuple[datetime, datetime]]:
