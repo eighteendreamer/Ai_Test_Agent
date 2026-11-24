@@ -33,8 +33,15 @@ def case_binding(caps):
 
 
 def case_writers(caps):
+    # Repark references are an admission/read-only compatibility surface. The
+    # formal execution policy deliberately keeps their settlement writer off;
+    # do not treat those historical parking capabilities as case execution
+    # writers when checking the configured contract.
+    excluded = {"controlled_case_repark_admission_available",
+        "controlled_case_repark_writer_available"}
     return {field.name: getattr(caps, field.name) for field in fields(caps)
-        if field.name.startswith("controlled_case") and field.name.endswith("_available")}
+        if field.name.startswith("controlled_case") and field.name.endswith("_available")
+        and field.name not in excluded}
 
 
 def test_default_configuration_and_artifact_never_enable_formal_execution():

@@ -32317,3 +32317,47 @@ E:\MiniConda3\envs\Agent\python.exe -u -m tests.isolated_live_services -- `
 | F／§14.1–§14.3、§15、§13.3 H12（制品引用、claim 前兼容、Worker 与一致备份的 PG/Redis 隔离回归） | §821 本步；§813–§820 隔离服务基线 | `Agent_Server/src/runtime/framework_release_archive.py`、`framework_worker_capabilities.py`、`framework_deployment_preflight.py`、`framework_consistent_backup.py`；本步无源码／测试改动 | 离线／本地回归 200 passed／45 skipped；独立 PG19/Redis15：绑定 77 passed、Worker 5 passed、一致备份 17 passed／2 RustFS skip；备份恢复 live 1 skip | 仅关闭当前 HEAD 的 PG19／Redis 制品兼容、claim、Worker 和数据库闭包子出口；真实 RustFS／MySQL／对象制品恢复、四库一致恢复、实际双制品部署／排空／灰度／回滚、跨主机与旧绑定存量演练仍待；H07、A2-2 个人 principal／正式裁决、A2-3、A3、B、C、D、E、完整 F/E4 仍未完成 | 本步仅实施记录提交，见交付 |
 
 本步没有观察到生产源码缺陷，也没有把环境 skip 改成通过；它只把当前 HEAD 的独立 PG19／Redis 证据推进到 F/E4 子出口。goal 保持 active；全系统有效开发与验收粗估仍为 **4–8 周**，SSO、真实 RustFS／MySQL、外部供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 822. v4 E／§12.2、§13.3、§15：受控 AgentCase 测试契约修复与当前完整矩阵复验（2026-11-25）
+
+### 依据、红测与根因
+
+承接 §821 的 F/E4 隔离复验，并按 v4 §12.2／§13.3 的受控 AgentCase 逐模式 Harness 要求复核当前草稿。此次范围只处理两个真实失败测试契约，不修改生产能力、调度、审批或恢复语义：
+
+1. `invoke_and_audit_framework_graph` 在持久 owner 下会先通过官方 LangGraph `aget_state(..., subgraphs=True)` 检查未解决 native task error。原 `test_shared_graph_invocation_rejects_returned_interrupt_disagreement` 的 `SimpleNamespace` 只有 `ainvoke`，因此在目标“返回的 interrupt 与持久 pending task 不一致”断言前先抛 `AttributeError`；这是测试替身缺少当前调用链接口，不能证明目标错误。
+2. `controlled_case_repark_admission_available` 与 `controlled_case_repark_writer_available` 表示 repark 的 admission/read-only 兼容面；正式 case execution policy 明确不打开这两个 writer。配置测试 helper 把所有 `controlled_case*_available` 都当正式 writer，导致 repark reader 能力误报为 execution capability；根因是测试对能力边界分类过宽。
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/application/runtime/framework_graph_invocation.py` 的官方状态前置、`src/runtime/framework_worker_capabilities.py` 的显式能力字段与 `controlled_case_repark_*` 使用点 → 测试必须反映真实调用链和 admission-only 语义 → 仅给替身补 `aget_state`，并在测试 helper 中排除两个 repark admission/read-only 字段；不新增 fallback、writer、调度层或放宽断言。
+
+### TDD 与实际验证
+
+修复前的真实目标红测分别为：返回 interrupt 不一致用例在目标断言前因缺少 `aget_state` 抛 `AttributeError`；配置／reference 检查把 repark admission-only 能力计入正式 writer 集合。最小修改后执行：
+
+```powershell
+# Agent_Server；固定解释器
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_framework_graph_execution_errors.py `
+  tests/test_controlled_case_adapter.py::test_shared_graph_invocation_rejects_returned_interrupt_disagreement `
+  -q -rs --tb=short
+# 9 passed／5.85 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_controlled_case_execution_configuration.py `
+  tests/test_controlled_case_repark_reference.py -q -rs --tb=short
+# 27 passed／8.22 秒
+
+$files = Get-ChildItem tests/test_controlled_case_*.py | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest $files -q -rs --tb=short `
+  --junitxml=.codex-logs/controlled-case-current-20261125.xml
+# 2289 collected；418 passed、1863 skipped、7 failed、1 error；399.719 秒
+```
+
+完整矩阵的 7 个失败均是显式隔离 Redis 环境未设置（`QA_ISOLATED_RUNTIME_REDIS_URL`），不是目标源码失败；1 个 setup error 是 `test_original_pg_restore_retains_restricted_source_identity_and_native_checkpoint` 找不到已安装 `pg_dump`／restore 工具或既有测试容器。相关 live PostgreSQL／MySQL／RustFS／Redis 与独立 API／Worker 窗口没有被擅自启动；这些失败／skip 不能记为通过。目标文件 `compileall` 与限定路径 `git diff --check` 通过。JUnit 原件保留在未跟踪 `.codex-logs/`，不纳入提交。
+
+### 对应与剩余出口
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.3、§15（受控图状态前置替身与正式 writer 能力分类） | §821 F/E4 当前隔离复验；§822 本步 | `Agent_Server/tests/test_controlled_case_adapter.py`、`Agent_Server/tests/test_controlled_case_execution_configuration.py`；生产代码未改 | 目标／图错误 9 passed；配置／reference 27 passed；完整受控矩阵 418 passed／1863 skipped／7 failed／1 error；compileall／diff check 通过 | 仅关闭这两个测试契约缺口；7 个 live CLI／恢复边界仍待显式隔离 Redis，PG restore 仍待受控 `pg_dump`／restore 工具或现有测试容器；正式 AgentCase 真实 API／Worker／MySQL／RustFS、E3/E4、H07、A2-2 个人 principal、A2-3/A3/B/C/D/F 与全系统仍未完成 | 待本步提交 |
+
+本步没有削弱断言、把 skip 改成通过或改变生产 writer 权限；goal 保持 active。整体有效开发与验收粗估仍为 **4–8 周**，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS／跨主机资源与发布窗口。

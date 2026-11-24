@@ -190,7 +190,10 @@ async def test_shared_graph_invocation_rejects_returned_interrupt_disagreement(m
 
     monkeypatch.setattr(native, "collect_pending_tool_interrupts", pending)
     with pytest.raises(DeepAgentRuntimeError, match="disagree with pending native tasks"):
-        await invoke_and_audit_framework_graph(agent=SimpleNamespace(ainvoke=invoke), invoke_input=None,
+        async def state(*args, **kwargs):
+            return SimpleNamespace(tasks=())
+
+        await invoke_and_audit_framework_graph(agent=SimpleNamespace(aget_state=state, ainvoke=invoke), invoke_input=None,
             invoke_config={}, checkpointer=object(), execution_owner=object(), model_call_policy=None,
             execution_deadline=None)
 
