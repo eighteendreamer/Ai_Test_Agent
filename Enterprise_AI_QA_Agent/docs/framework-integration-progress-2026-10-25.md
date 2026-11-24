@@ -31399,3 +31399,32 @@ git diff --check
 | A3／H06／§10.1、§11（原 browser process set 缺席但 native scope open 时不得结算） | §755 浏览器清理；§774 Docker receipt 查询；§796 closed-scope 正例；§797 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_browser_process_absence_does_not_complete_open_scope_receipt`；只增加 live contract 测试 | 新负例 1 passed；§796 positive／本 negative 当前源码配对 2 passed；既有 present-process case 在启动阶段因 H07 renewal 丢失另有 1 failed（未进入其断言）；隔离 PG／Redis，无服务 skip | 证实 open scope 下不误收敛；未知 scope 仍需原生关闭来源或人工处理，不能仅靠 PID absence。完整 Browser/Runner/RustFS／跨主机 A3、H07 根因、A2-2 无 SSO、P0 其它矩阵及 B/C/D/E/F/E3/E4 继续待验 | 本节与目标测试同一提交，ID 见交付 | |
 
 本步将 A3 browser cleanup 的正负证明边界拆开验证；失败的 H07 样本仍保留，overall goal 继续 active，不将 A3 或全系统标记完成。
+
+## 798. v4 A3／H06／§10.1、§11：Browser 回执提交丢失后的独立 OS 进程接管（2026-11-24）
+
+### 依据、缺口与范围
+
+承接 §796 的真实 Chromium cleanup 已发生、PostgreSQL completed receipt 提交失败后，只查询原 allocation 并完成原 receipt；§797 保留进程缺席但 native scope 仍 open 时不结算的负例。此前 §796 的接管者虽换了 worker identity，仍与原调用处于同一 pytest OS 进程，不能证明新进程重建 PG／Redis 客户端后也遵守相同的查询与 receipt 契约。
+
+参考位置 → 解决的问题 → 本项目采用方式：§774 的真实 Docker receipt 丢失恢复、`test_live_browser_leases.py` 的 §796 closed-scope 正例及 §797 open-scope 负例 → browser closed-scope 正例尚缺真实 OS 进程边界 → 保留现有故障注入与 cleanup adapter，只把 receipt 接管者再参数化为 Windows `spawn` 子进程；子进程独立创建 `PostgresResourceCleanupStore`、allocation store、Redis lease manager 和 `BrowserResourceCleanup`，用不同 worker identity 调用同一个 `ResourceCleanupTaskHandler.execute`。检查实际 PID、query journal、原 receipt attempt／worker 归属、adapter 调用次数及 Redis 配额。没有生产代码、恢复分支、schema、依赖或调度改动。
+
+该验证扩展现有已实现行为，没有声称新产品契约先红后绿；先在新增进程覆盖前运行 §796／§797 当前源码基线，确认原正负边界可复现，再增加 spawned-worker 覆盖。未发现需要修改的生产缺陷。
+
+### TDD 与实际验证
+
+使用 `E:\MiniConda3\envs\Agent\python.exe`，工作目录 `Agent_Server`。隔离器每次预检均核实 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`；browser 目标为本机空白页，不访问业务站点。
+
+- 修改前 closed-scope positive 与 open-scope negative 当前源码基线 → **2 passed，3.66 秒**，无 skip。
+- 修改后重新运行两个正负测试；closed-scope 正例分为 same-process 与 spawned-worker 两格 → **3 passed，6.02 秒**，无 skip。spawned worker 的 PID 与 pytest PID 不同；查询由新 worker identity 写入；原 cleanup adapter 调用仍为 1 次；原 receipt attempts 保持 1、完成者沿用原 receipt owner，资源配额释放；open scope 负例仍不结算。
+- browser close/query、cleanup worker、query journal、result commit 五个消费模块 → **222 passed，72.06 秒**，无失败／错误／skip／deselect。
+- `python -X utf8 -m py_compile tests/test_live_browser_leases.py`、`git diff --check -- Agent_Server/tests/test_live_browser_leases.py` → 通过。
+
+JUnit 原件：`.codex-logs/a3-browser-independent-worker-baseline.xml`、`.codex-logs/a3-browser-independent-worker-first.xml`、`.codex-logs/a3-browser-cleanup-consumers-20261124-798.xml`；日志留在未跟踪 `.codex-logs/`，不提交。
+
+本步的 spawned process 直接执行既有 handler，并非独立 Redis Stream consumer／完整长期运行 cleanup service，也不是远程 browser host 验收。没有重跑 §796／§797 live 文件中的全部其它场景；此前该文件剩余场景在 §796／§797 已记录 H07 startup renewal／`lease_missing` 失败，未进入目标断言，原失败证据保留，未以本次绿色覆盖。未连接共享 `bigdata-major`、共享 Redis/RustFS、真实供应商或业务目标。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1、§11（closed browser scope 的 PG receipt commit loss 经独立 OS 进程 handler 只读查询恢复） | §752 Docker 对照；§755 browser 隔离；§774 Docker receipt 恢复；§796／§797 browser 正负边界；§798 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss`；仅测试参数化及 spawned process helper，无生产改动 | 当前源码基线 2 passed；新增进程矩阵＋open-scope 负例 3 passed；五消费者模块 222 passed；py_compile／diff check 通过 | 只关闭本机 Chromium、closed native scope、PG receipt commit loss 的独立 OS 进程接管子出口；独立 Stream consumer／远程 host、其它资源类型与完整 A3/E3/E4 未验。H07 自然租约首因、A2-2 无 SSO 的个人裁决身份、A2-3/B/C/D/E/F 与 P0 其它矩阵仍开放 | 本步提交 ID 见交付 | |
+
+本步未改生产行为；新增证据确认既有单一恢复链可跨 OS 进程接管，不复制恢复分支。H07 真实失败保持未解决，overall goal 继续 active，不将 A3 或全系统标记完成；当前全系统剩余工作仍按既有记录粗估 **4–8 周有效开发与验收**，另计外部身份、供应商费用限制、跨主机环境与发布窗口。

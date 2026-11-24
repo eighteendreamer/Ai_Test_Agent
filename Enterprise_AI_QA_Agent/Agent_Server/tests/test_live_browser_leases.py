@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack
+from dataclasses import asdict
 import hashlib
 import multiprocessing
 import os
@@ -80,6 +81,34 @@ def cleanup_original(harness,task_id):
         cur.execute(sql.SQL("SELECT to_jsonb(r) AS original FROM {} r WHERE task_id=%s").format(
             harness.receipts._table),(task_id,))
         return cur.fetchone()["original"]
+
+
+def recover_browser_cleanup_in_child(prefix, task_id, lease_payload, result_queue):
+    from src.core.request_context import bind_request_context
+
+    async def run():
+        settings = configured_settings(prefix)
+        manager = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix,
+                                            cleanup_stream=prefix + ":cleanup")
+        await manager.connect()
+        try:
+            handler = ResourceCleanupTaskHandler(
+                PostgresResourceCleanupStore(settings),
+                {"browser": BrowserResourceCleanup(
+                    settings,
+                    allocations=PostgresBrowserAllocationStore(settings),
+                    namespace=prefix,
+                )},
+                manager=manager,
+            )
+            worker_id = "browser-cleanup-process-recovery"
+            with bind_request_context(worker_id=worker_id, task_type="resource_cleanup"):
+                await handler.execute(ExpiredResourceLease.from_payload(lease_payload), task_id=task_id)
+        finally:
+            await manager.close()
+        result_queue.put({"pid": os.getpid(), "worker_id": worker_id})
+
+    asyncio.run(run())
 
 
 class Harness:
@@ -299,7 +328,10 @@ async def test_external_cleanup_kills_only_owned_browser(harness, browser_name):
 
 
 @pytest.mark.asyncio
-async def test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss(harness, monkeypatch):
+@pytest.mark.parametrize("independent_process", [False, True], ids=["same-process", "spawned-worker"])
+async def test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss(
+    harness, monkeypatch, independent_process
+):
     from src.core.request_context import bind_request_context
 
     service = harness.service()
@@ -338,9 +370,33 @@ async def test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss(h
     lease = ExpiredResourceLease.from_payload(allocation["lease_record"])
 
     monkeypatch.setattr(PostgresResourceCleanupStore, "finish", finish)
-    recovery = ResourceCleanupTaskHandler(harness.receipts, {"browser": harness.cleanup}, manager=harness.manager)
-    with bind_request_context(worker_id="browser-cleanup-recovery", task_type="resource_cleanup"):
-        await recovery.execute(lease, task_id=task_id)
+    recovery_identity = None
+    if independent_process:
+        spawn = multiprocessing.get_context("spawn")
+        result_queue = spawn.Queue()
+        recovery_process = spawn.Process(
+            target=recover_browser_cleanup_in_child,
+            args=(harness.prefix, task_id, asdict(lease), result_queue),
+        )
+        try:
+            recovery_process.start()
+            await asyncio.to_thread(recovery_process.join, 20)
+            assert not recovery_process.is_alive(), "independent cleanup recovery worker timed out"
+            assert recovery_process.exitcode == 0
+            recovery_identity = await asyncio.to_thread(result_queue.get, True, 2)
+        finally:
+            if recovery_process.is_alive():
+                recovery_process.terminate()
+                await asyncio.to_thread(recovery_process.join, 10)
+            recovery_process.close()
+            result_queue.close()
+            result_queue.join_thread()
+        assert recovery_identity["pid"] != os.getpid()
+        assert recovery_identity["worker_id"] == "browser-cleanup-process-recovery"
+    else:
+        recovery = ResourceCleanupTaskHandler(harness.receipts, {"browser": harness.cleanup}, manager=harness.manager)
+        with bind_request_context(worker_id="browser-cleanup-recovery", task_type="resource_cleanup"):
+            await recovery.execute(lease, task_id=task_id)
 
     assert cleanup_calls == 1, "receipt recovery must query the original target, not invoke cleanup again"
     report = await harness.receipts.reconcile(task_id, lease, namespace=harness.prefix)
@@ -356,6 +412,8 @@ async def test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss(h
     assert queries[0]["request"]["scope"] == "resource_cleanup_target_query_only"
     assert queries[0]["result"]["status"] == "absent"
     assert queries[0]["result"]["reason_code"] == "processes_absent"
+    if recovery_identity is not None:
+        assert queries[0]["result"]["absence_observation"]["observer_worker_id"] == recovery_identity["worker_id"]
     assert not await harness.manager.usage_snapshot()
 
 
