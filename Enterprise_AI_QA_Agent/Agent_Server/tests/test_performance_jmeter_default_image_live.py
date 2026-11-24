@@ -3,6 +3,7 @@ import asyncio
 import csv
 import hashlib
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import secrets
@@ -10,15 +11,16 @@ import shlex
 import shutil
 import socket
 import subprocess
+import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI
 from psycopg import sql
 
-from src.api.routes.sessions import router as sessions_router
+from src.application.runtime.tool_job_service import ToolJobService
 from src.application.performance.engine_adapter import RunOptions
 from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.application.performance.perf_runner_service import ExecutionResult, PerfRunnerService
@@ -38,7 +40,10 @@ from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from src.runtime.docker_resource_manager import DockerResourceManager
 from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
+from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+from src.schemas.tool_job import ToolArtifactRecord, ToolJobRecord, ToolJobStatus
 from tests.test_live_resource_leases import _complete_real_cleanup, manager as live_resource_manager
+from tests.test_agent_task_dispatch import Runtime as _RuntimeForArtifactApi, build_services, harness
 
 
 ISOLATED_RUSTFS_IMAGE = "rustfs/rustfs@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2"
@@ -48,6 +53,94 @@ pytestmark = pytest.mark.skipif(
     os.getenv("RUN_LIVE_JMETER_563") != "1",
     reason="requires the explicitly enabled default JMeter 5.6.3 Docker image",
 )
+
+
+def _run_artifact_api_process(settings, host, port, started_event, stop_event):
+    async def serve():
+        from contextlib import asynccontextmanager
+
+        import uvicorn
+        from fastapi import FastAPI
+
+        from src.api.routes.sessions import router as sessions_router
+
+        _, _, session_service, _ = build_services(settings, _RuntimeForArtifactApi(), None)
+        tool_jobs = ToolJobService(PostgresToolJobStore(settings))
+        objects = ArtifactStorageService(settings)
+
+        @asynccontextmanager
+        async def lifespan(_app):
+            started_event.set()
+            try:
+                yield
+            finally:
+                await objects.close()
+
+        app = FastAPI(lifespan=lifespan)
+        app.include_router(sessions_router, prefix="/api/v1")
+        app.state.session_service = session_service
+        app.state.tool_job_service = tool_jobs
+        app.state.artifact_storage_service = objects
+        app.state.settings = settings
+        server = uvicorn.Server(uvicorn.Config(
+            app,
+            host=host,
+            port=port,
+            log_level="warning",
+            access_log=False,
+        ))
+
+        async def stop_when_requested():
+            while not stop_event.is_set() and not server.should_exit:
+                await asyncio.sleep(0.05)
+            server.should_exit = True
+
+        shutdown_watcher = asyncio.create_task(stop_when_requested())
+        try:
+            await server.serve()
+        finally:
+            shutdown_watcher.cancel()
+            await asyncio.gather(shutdown_watcher, return_exceptions=True)
+
+    asyncio.run(serve())
+
+
+def _start_artifact_api_process(settings):
+    context = multiprocessing.get_context("spawn")
+    started_event, stop_event = context.Event(), context.Event()
+    port = _available_loopback_port()
+    process = context.Process(
+        target=_run_artifact_api_process,
+        args=(settings, "127.0.0.1", port, started_event, stop_event),
+        name=f"qa-artifact-api-{uuid4().hex[:12]}",
+    )
+    process.start()
+    return process, started_event, stop_event, port
+
+
+async def _wait_for_artifact_api_process(process, started_event, timeout_seconds=20):
+    deadline = time.monotonic() + timeout_seconds
+    while not started_event.is_set():
+        if process.exitcode is not None:
+            raise RuntimeError(f"owned artifact API process exited during startup ({process.exitcode})")
+        if time.monotonic() >= deadline:
+            raise TimeoutError("owned artifact API process did not complete startup within 20 seconds")
+        await asyncio.sleep(0.05)
+
+
+async def _stop_artifact_api_process(process, stop_event):
+    stop_event.set()
+    await asyncio.to_thread(process.join, 10)
+    if process.is_alive():
+        process.terminate()
+        await asyncio.to_thread(process.join, 5)
+    if process.is_alive():
+        process.kill()
+        await asyncio.to_thread(process.join, 5)
+    if process.is_alive():
+        raise RuntimeError("owned artifact API process could not be stopped")
+    if process.exitcode != 0:
+        raise RuntimeError(f"owned artifact API process stopped with exit code {process.exitcode}")
 
 
 def _write_text(path: Path, value: str) -> None:
@@ -526,8 +619,9 @@ async def test_default_jmeter_runner_uses_real_docker_lease_and_postgres_allocat
     reason="requires isolated PostgreSQL/Redis and live Docker allocation")
 @pytest.mark.asyncio
 async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tmp_path,
-        live_resource_manager):
+        live_resource_manager, harness):
     lease_manager, _ = live_resource_manager
+    h = harness
     suffix = uuid4().hex[:16]
     container_name = f"qa-jmeter-rustfs-{suffix}"
     network_name = f"qa-jmeter-rustfs-{suffix}"
@@ -539,9 +633,13 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
     evidence.mkdir()
     objects = None
     cleanup_task_id = None
+    api_process = api_started_event = api_stop_event = None
+    job_store = None
     container_created = network_created = volume_created = False
     artifact_uris = []
-    settings = get_settings().model_copy(deep=True)
+    settings = h.settings.model_copy(deep=True)
+    settings.database.postgres_tool_job_table = f"qa_jmeter_jobs_{suffix}"
+    settings.database.postgres_tool_artifact_table = f"qa_jmeter_artifacts_{suffix}"
     settings.orchestration.performance_runner_backend = "docker"
     settings.orchestration.resource_default_lease_seconds = 30
     settings.storage.artifact_storage_backend = "rustfs"
@@ -551,6 +649,7 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
     settings.storage.rustfs_session_token = ""
     settings.storage.rustfs_bucket = f"qa-jmeter-{suffix}"
     settings.storage.rustfs_secure = False
+    job_store = PostgresToolJobStore(settings)
     allocation_store = PostgresResourceAllocationStore(settings)
     await allocation_store.initialize()
     docker = _NetworkNoneDockerResources(settings, lease_manager=lease_manager,
@@ -576,7 +675,7 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
     smoke = None
     run_context = {
         "project_id": f"p-jmeter-{suffix}",
-        "session_id": f"s-jmeter-{suffix}",
+        "session_id": h.session_id,
         "turn_id": f"t-jmeter-{suffix}",
         "trace_id": f"trace-jmeter-{suffix}",
         "run_id": f"r-jmeter-{suffix}",
@@ -585,6 +684,7 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
         "worker_id": "perf-live-rustfs",
     }
     try:
+        await job_store.initialize()
         _docker_checked(["image", "inspect", ISOLATED_RUSTFS_IMAGE], operation="cached image inspection")
         network_created = bool(_docker_checked(["network", "create", network_name],
             operation="private network creation"))
@@ -635,8 +735,56 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
         assert smoke.evidence["status"] == "saved", smoke.evidence
         assert not smoke.evidence["missing_artifacts"]
         artifacts = smoke.evidence["artifacts"]
-        assert len(artifacts) > 2
+        assert len(artifacts) == 136
         artifact_uris.extend(item["path"] for item in artifacts)
+        now = datetime.now(timezone.utc)
+        job_id = f"jmeter-job-{uuid4().hex}"
+        job = ToolJobRecord(
+            id=job_id,
+            session_id=run_context["session_id"],
+            turn_id=run_context["turn_id"],
+            trace_id=run_context["trace_id"],
+            call_id=f"jmeter-smoke-{suffix}",
+            tool_key="performance.jmeter.runner",
+            tool_name="JMeter Runner smoke",
+            status=ToolJobStatus.completed,
+            artifact_count=len(artifacts),
+            summary="Default JMeter smoke originals",
+            created_at=now,
+            updated_at=now,
+            completed_at=now,
+        )
+        await job_store.save_job(job)
+        artifact_records = []
+        for artifact in artifacts:
+            record = ToolArtifactRecord(
+                id=f"jmeter-artifact-{uuid4().hex}",
+                tool_job_id=job_id,
+                session_id=run_context["session_id"],
+                turn_id=run_context["turn_id"],
+                trace_id=run_context["trace_id"],
+                tool_key=job.tool_key,
+                artifact_type="performance_runner_evidence",
+                label=Path(artifact["relative_path"]).name,
+                path=artifact["path"],
+                created_at=now,
+                metadata={
+                    "filename": Path(artifact["relative_path"]).name,
+                    "relative_path": artifact["relative_path"],
+                    "sha256": artifact["sha256"],
+                    "size_bytes": artifact["size_bytes"],
+                },
+            )
+            await job_store.save_artifact(record)
+            artifact_records.append(record)
+        for expected in artifact_records:
+            persisted = await job_store.get_artifact(expected.id)
+            assert persisted is not None
+            assert (persisted.id, persisted.tool_job_id, persisted.session_id, persisted.turn_id,
+                persisted.trace_id, persisted.tool_key, persisted.path) == (
+                expected.id, expected.tool_job_id, expected.session_id, expected.turn_id,
+                expected.trace_id, expected.tool_key, expected.path)
+            assert {key: persisted.metadata[key] for key in expected.metadata} == expected.metadata
         round_trips = []
         for artifact in artifacts:
             loaded = await objects.read_object_uri(artifact["path"])
@@ -659,6 +807,20 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
         assert manifest_files == stored_files
         (evidence / "round-trips.json").write_text(json.dumps(round_trips,
             ensure_ascii=False, indent=2), encoding="utf-8")
+
+        api_process, api_started_event, api_stop_event, api_port = _start_artifact_api_process(settings)
+        await _wait_for_artifact_api_process(api_process, api_started_event)
+        first_record = artifact_records[0]
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30)) as client:
+            first_response = await client.get(
+                f"http://127.0.0.1:{api_port}/api/v1/sessions/"
+                f"{first_record.session_id}/artifacts/{first_record.id}/content")
+        assert first_response.status_code == 200, first_response.text[:500]
+        assert len(first_response.content) == first_record.metadata["size_bytes"]
+        assert hashlib.sha256(first_response.content).hexdigest() == first_record.metadata["sha256"]
+        api_pid_before_restart = api_process.pid
+        await _stop_artifact_api_process(api_process, api_stop_event)
+        api_process = api_started_event = api_stop_event = None
 
         before_restart = json.loads(_docker_checked(["inspect", "--format", "{{json .State}}", container_name],
             operation="pre-restart state inspection"))
@@ -691,46 +853,14 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
         (evidence / "restart-round-trips.json").write_text(json.dumps(restart_round_trips,
             ensure_ascii=False, indent=2), encoding="utf-8")
 
-        download_records = {}
-        download_sources = {}
-        for artifact in artifacts:
-            artifact_id = f"jmeter-{uuid4().hex}"
-            download_records[artifact_id] = SimpleNamespace(
-                id=artifact_id,
-                session_id=run_context["session_id"],
-                metadata={
-                    "filename": Path(artifact["relative_path"]).name,
-                    "sha256": artifact["sha256"],
-                    "size_bytes": artifact["size_bytes"],
-                },
-                label=Path(artifact["relative_path"]).name,
-                path=artifact["path"],
-            )
-            download_sources[artifact_id] = artifact
-
-        async def get_session(session_id):
-            if session_id != run_context["session_id"]:
-                raise KeyError(session_id)
-            return SimpleNamespace(id=session_id)
-
-        async def get_artifact(artifact_id):
-            return download_records.get(artifact_id)
-
-        download_app = FastAPI()
-        download_app.include_router(sessions_router, prefix="/api/v1")
-        download_app.state.session_service = SimpleNamespace(get_session=get_session)
-        download_app.state.tool_job_service = SimpleNamespace(get_artifact=get_artifact)
-        download_app.state.artifact_storage_service = objects
-        download_app.state.settings = settings
+        api_process, api_started_event, api_stop_event, api_port = _start_artifact_api_process(settings)
+        await _wait_for_artifact_api_process(api_process, api_started_event)
         api_downloads = []
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=download_app),
-            base_url="http://owned-app",
-        ) as client:
-            for artifact_id, record in download_records.items():
-                artifact = download_sources[artifact_id]
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30)) as client:
+            for record, artifact in zip(artifact_records, artifacts, strict=True):
                 response = await client.get(
-                    f"/api/v1/sessions/{record.session_id}/artifacts/{artifact_id}/content"
+                    f"http://127.0.0.1:{api_port}/api/v1/sessions/"
+                    f"{record.session_id}/artifacts/{record.id}/content"
                 )
                 assert response.status_code == 200, (
                     artifact["relative_path"], response.status_code, response.text[:500]
@@ -744,8 +874,21 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
                     "sha256": artifact["sha256"],
                 })
         assert len(api_downloads) == len(artifacts)
+        api_pid_after_restart = api_process.pid
+        assert api_pid_before_restart != api_pid_after_restart
+        await _stop_artifact_api_process(api_process, api_stop_event)
+        api_process = api_started_event = api_stop_event = None
         (evidence / "api-downloads.json").write_text(json.dumps(api_downloads,
             ensure_ascii=False, indent=2), encoding="utf-8")
+        (evidence / "api-process-restart.json").write_text(json.dumps({
+            "host": "127.0.0.1",
+            "api_pid_before_rustfs_restart": api_pid_before_restart,
+            "api_pid_after_rustfs_restart": api_pid_after_restart,
+            "first_process_download_status": first_response.status_code,
+            "post_restart_download_count": len(api_downloads),
+            "post_restart_status_counts": {"200": len(api_downloads)},
+            "backing_records": "PostgreSQL SessionRecord and ToolArtifactRecord",
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
 
         entries = [json.loads(fields["payload"]) for _, fields in
             await lease_manager._client.xrange(lease_manager._cleanup_stream)]
@@ -779,6 +922,11 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     finally:
         cleanup_errors = []
+        if api_process is not None:
+            try:
+                await _stop_artifact_api_process(api_process, api_stop_event)
+            except Exception as exc:
+                cleanup_errors.append(f"owned API process cleanup failed ({type(exc).__name__})")
         if objects is not None:
             for uri in artifact_uris:
                 try:
@@ -798,6 +946,15 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
                         sql.Identifier(settings.database.postgres_resource_cleanup_table)), (cleanup_task_id,))
             except Exception as exc:
                 cleanup_errors.append(f"owned PostgreSQL cleanup receipt deletion failed ({type(exc).__name__})")
+        if job_store is not None:
+            try:
+                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                    cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(
+                        sql.Identifier(settings.database.postgres_tool_artifact_table)))
+                    cur.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(
+                        sql.Identifier(settings.database.postgres_tool_job_table)))
+            except Exception as exc:
+                cleanup_errors.append(f"owned PostgreSQL ToolJob table cleanup failed ({type(exc).__name__})")
         if container_created:
             removed = subprocess.run(["docker", "rm", "--force", container_name],
                 capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
