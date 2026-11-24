@@ -31051,3 +31051,19 @@ git diff --check
 | P0／§8.3、§15；E／§12.2、§13.1–13.4（真实领域资源子出口） | §54 根因；§762 历史严格复验；§785 当前复验及 E2 资源接线 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_runner_uses_real_docker_lease_and_postgres_allocation`；生产实现未修改 | 审批失败身份精确样本 1 passed；Delta+矩阵 8 passed／5 deselected；实际 PG19／Redis／Docker JMeter Runner 集成，live 模块 3 passed；消费回归 51 passed；compileall／diff check 通过 | 本步没有经过独立进程强杀／接管；`run_smoke` 仍未用真实资源管理器；对象持久化／RustFS 重启回读、正式 API、批准业务目标阈值与容量基线、AI TTFT／Token 指标、完整 AgentCase Harness、E3/E4 仍未验收。H07 自然租约首因、A2-2 个人裁决身份（用户已确认无站点 SSO）、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放 | 本节与测试同一提交，ID 见交付 | |
 
 本步只验证 JMeter 正式 `execute` 路径经真实 DockerResourceManager、隔离 Redis 租约及 PG allocation 的一个 E 子出口，不关闭 E2、E 阶段或整体目标。后续优先补真实资源管理器下的 smoke／artifact 恢复链，再按 v4 依赖继续推进其余 A/B/C/D/E/F；goal 继续 active。全项目剩余有效开发与验收粗估仍为 **4–8 周**，可信身份平台、正式目标阈值、供应商费用上限、跨主机与发布等待另计。
+
+## 786. v4 E／§12.2、§13.1–13.4：正式 JMeter Runner smoke 的真实资源出口仍待隔离对象存储（2026-11-24）
+
+### 依据、执行与失败证据
+
+续接 §785。为核对相同默认 JMeter 5.6.3、正式 `PerfRunnerService.run_smoke` 与真实 `DockerResourceManager`／隔离 Redis／PG allocation，临时扩展 §785 live 测试为 `execute` 与 `run_smoke` 两个操作。测试 Runner 未注入已启用的 `ArtifactStorageService`；生产保存函数因此返回 `performance_evidence_unavailable`，而 `run_smoke` 按现有 fail-closed 合同将缺失的持久原件判为失败。该结果不是 JMeter HTTP/租约产品缺陷，不能改断言把它记为 smoke 通过。
+
+本地原件 `.codex-logs/e786-jmeter-run-smoke-resource-20261124/run_smoke/` 显示：JMeter 进程退出码 0、3 条 JTL 均为 HTTP 200，容器 network mode 为 `none`；Runner 的 `smoke_passed=false`。失败发生在测试的 smoke-success 断言，之后没有通过测试内 cleanup receipt worker 验证回执。测试 `finally` 已删除真实容器（事后 `docker inspect` 返回 no such object）；专用测试命名空间已由 fixture teardown 删除，allocation 查询在隔离 PostgreSQL 中未找到该 UUID。没有触碰共享 PostgreSQL、共享对象服务或业务目标。
+
+已审阅并恢复这份临时参数化草稿到 §785 提交状态；没有保留失败测试作为绿色出口，也没有覆盖该日志目录。后续 smoke 正向验收须使用专用、loopback 隔离的 RustFS 和唯一对象前缀，验证对象写入／回读及原 receipt cleanup；现有共享 RustFS 端点不得替代该出口。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.1–13.4（真实资源管理器下正式 smoke 与工件持久化） | §784 Runner 方法；§785 真实租约／allocation；§786 本次失败复核 | 临时审阅 `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_runner_uses_real_docker_lease_and_postgres_allocation` 参数化草稿后恢复；生产代码未改 | 原件显示 JMeter exit 0、3 个 HTTP 200、network none；smoke 因证据对象存储未配置而失败；容器已删除、测试 namespace 与 allocation 行已清理。未验 cleanup receipt、RustFS、API 或重启回读 | 配置专用 RustFS 后重新执行真实 smoke、对象完整回读和原 cleanup receipt；在此之前 smoke 正向出口待验。P0/H07 与 A/B/C/D/E/F 全目标仍开放 | 本节记录提交，commit ID 见交付 | |
+
+本节只登记一次受控环境缺口与失败样本，不把失败计为完成。整体 goal 继续 active。
