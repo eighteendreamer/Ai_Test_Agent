@@ -32850,6 +32850,6 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| P0／§8.3（固定 saver Delta 顺序）；C-H12／§13.3（官方 saver 能力与 owner 权限边界） | §54 根因；§312／§719／§804 历史官方复验；§830 原生消息当前复核；§833 本次 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；本步不改代码或测试 | 固定官方 revision／17 文件摘要门；隔离 PG19／Redis 23 passed、无 pytest skip；官方支持能力 66 个用例零失败，Delta 缺失负控制拒绝通过，临时 schema 清零 | 仅关闭当前源码固定版官方基础能力、支持的 Delta reader、owner fence 子出口；三个未检测扩展仍不支持。P0 全恢复／H07 自然短租约首因、备份恢复与部署兼容、A2-2 个人 principal、A2-3 全矩阵、A3/B/C/D/E/F 及 E3/E4 仍开放 | 本节与本次验证记录同一提交，提交映射随后补齐 |
+| P0／§8.3（固定 saver Delta 顺序）；C-H12／§13.3（官方 saver 能力与 owner 权限边界） | §54 根因；§312／§719／§804 历史官方复验；§830 原生消息当前复核；§833 本次 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；本步不改代码或测试 | 固定官方 revision／17 文件摘要门；隔离 PG19／Redis 23 passed、无 pytest skip；官方支持能力 66 个用例零失败，Delta 缺失负控制拒绝通过，临时 schema 清零 | 仅关闭当前源码固定版官方基础能力、支持的 Delta reader、owner fence 子出口；三个未检测扩展仍不支持。P0 全恢复／H07 自然短租约首因、备份恢复与部署兼容、A2-2 个人 principal、A2-3 全矩阵、A3/B/C/D/E/F 及 E3/E4 仍开放 | `617ce0440`（已提交且验证记录） |
 
 本步是当前源码的 conformance 复验，没有修复或扩大能力；不把 H12 子出口、`messages` 顺序缺陷根因已解决，扩大为 P0/H07 或全系统完成。整体 goal 保持 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机与发布窗口另计。
