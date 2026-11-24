@@ -17,6 +17,7 @@ from src.core.request_context import reset_request_context, set_request_context
 from src.application.orchestration.coordinator_runtime_service import CoordinatorRuntimeService
 from src.application.orchestration.input_orchestrator_service import InputOrchestratorService
 from src.application.permissions.permission_service import PermissionPolicyContext, PermissionService
+from src.application.runtime.tool_governance_service import GovernedToolCallContext, ToolGovernanceService
 from src.application.security.approval_scope_service import ApprovalScopeService
 from src.application.security.authorization import verified_grant_matches_target
 from src.application.security.execution_safety_policy import ExecutionSafetyPolicy
@@ -149,6 +150,69 @@ def test_compatibility_orchestration_preserves_risk_confirmation_type(confirmati
 
     assert request.context["mode_intent"]["parameters"]["confirm_risks"] == confirmation
     assert request.context["compatibility_testing_request"]["confirm_risks"] == confirmation
+
+
+@pytest.mark.asyncio
+async def test_compatibility_context_confirmation_does_not_bypass_governed_approval():
+    session = _session("compatibility_testing")
+    request = InputOrchestratorService(ModeRegistry()).orchestrate(
+        session,
+        SendMessageRequest(
+            content="执行兼容性测试计划",
+            context={"confirm_risks": True},
+        ),
+    )
+    registry = ToolRegistry()
+    tool = registry.get("compatibility-test-runner")
+    call = ModelToolCall(
+        id="compatibility-risk-confirmation",
+        name=tool.key,
+        arguments={
+            "action": "execute_approved_plan",
+            "plan": {"plan_id": "fixed-risk-plan"},
+            "selected_case_ids": ["risky-case"],
+            "selected_environment_ids": ["local"],
+            "confirm_risks": True,
+        },
+    )
+    runtime = SimpleNamespace(execute=AsyncMock())
+    governance = ToolGovernanceService(
+        tool_registry=registry,
+        permission_service=PermissionService(),
+        tool_runtime_service=runtime,
+    )
+    context = GovernedToolCallContext(
+        execution=ToolExecutionContext(
+            session_id=session.id,
+            turn_id=request.turn_id,
+            trace_id=request.trace_id,
+            user_message=request.user_message,
+            normalized_input=request.normalized_input,
+            context_bundle=request.context,
+        ),
+        policy=PermissionPolicyContext(
+            session_mode=session.session_mode,
+            runtime_mode=session.runtime_mode,
+            selected_agent_key=request.agent_key or "",
+            message_kind=request.message_kind,
+            submit_mode=request.submit_mode,
+            execution_lane=request.routing_decision.execution_lane,
+            active_mode_key=request.mode_key,
+        ),
+        active_mode_key=request.mode_key,
+        available_tool_keys=frozenset({tool.key}),
+    )
+
+    assert governance.requires_approval(call, context) is True
+    result = await governance.execute(call, context, prepare_approval=True)
+
+    assert request.context["compatibility_testing_request"]["confirm_risks"] is True
+    assert result.record.status == "waiting_approval"
+    assert result.record.input["confirm_risks"] is True
+    assert result.approval is not None
+    assert result.approval["metadata"]["permission_policy_key"] == "permission_level.ask"
+    assert result.approval["metadata"]["approval_scope_hash"]
+    runtime.execute.assert_not_awaited()
 
 
 class _FakeSemanticModelRuntime:

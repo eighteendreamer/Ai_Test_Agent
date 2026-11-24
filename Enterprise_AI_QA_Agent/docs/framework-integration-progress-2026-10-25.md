@@ -31813,3 +31813,28 @@ git diff --check -- Agent_Server/src/application/testing/mode_intent_service.py 
 | E／§12.2 兼容性模式风险确认与无确认不派发；§13.3 可追溯回归 | §644–645 执行/冻结边界；§808 P0 当前证据；§809 本步 | `mode_intent_service.py`、`input_orchestrator_service.py` 原类型透传；`compatibility_testing_mode/runtime.py` 严格 boolean True；`test_compatibility_runner_service.py` 与 `test_intent_safety_routing.py` 覆盖派发轨迹、task 副作用及跨层类型 | TDD 红测 4 failed／4 passed；目标 8 passed；两模块 148 passed；py_compile／diff check 通过；仅单测 Harness | 只完成兼容性风险确认边界；矩阵冻结、Runner journal／真实环境租约、结果身份与正式差异裁决仍待端到端验收；A2-2 个人审批身份仍受“暂无 SSO”阻塞；H07、A2/A3/B/C/D/E/F 其他条款及 E3/E4 未完成 | 本节与代码同一提交，ID 见交付 |
 
 本步不代表 E 阶段、P0 以外的阶段或全系统完成；goal 保持 active。整体有效开发与验收仍按 **4–8 周**粗估，SSO／个人 principal、供应商费用硬上限、授权目标与跨主机／发布窗口另计。
+
+## 810. v4 E／§7.3、§12.2、§13.3：客户端兼容性确认值仍需独立工具审批（2026-11-24）
+
+### 依据、调用链与范围
+
+承接 §809 的原类型保留和 Runtime 严格布尔判断。本步继续核查调用方直接提交 `SendMessageRequest.context.confirm_risks=true`，是否能替代兼容 Runner 的人工审批。依据位置 → 问题 → 本项目采用方式：`InputOrchestratorService._build_mode_intent_context` 保留用户 context，`ToolRegistry` 将 `compatibility-test-runner` 登记为 `permission_level="ask"`，`PermissionService` 将 ask 映射为审批，`ToolGovernanceService.requires_approval`／`execute`／`_create_approval` 校验并固定原工具参数和 scope hash → §809 尚未覆盖“公共 context 布尔值是否绕过工具治理”的跨层契约 → 加入一次真实编排 context 到现有 `ToolGovernanceService` 的本地契约测试，验证请求确认值即使为 JSON `true`，官方 HITL `when` 谓词仍要求审批，继续准备审批时状态为 `waiting_approval`、审批范围绑定原参数、Runtime handler 未被调用；不增第二套审批／身份机制。
+
+### 验证与边界
+
+这是对现有治理链的正向契约补测，没有观察到生产绕过，因此不伪造红灯，也未改生产源码。新增测试在当前源码首次运行即通过。它使用真实 `InputOrchestratorService`／Registry／PermissionService／ToolGovernanceService，但 Runtime 是 `AsyncMock`，没有 HTTP、Session 持久化、PG／Redis ToolJob、官方图、真实 Runner、供应商或业务目标；它证明布尔值不能越过治理入口，不证明审批人的个人身份。
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`：
+
+- `python -X utf8 -m pytest tests/test_intent_safety_routing.py::test_compatibility_context_confirmation_does_not_bypass_governed_approval -q -rs --tb=short` → **1 passed／8.13 秒**。
+- `python -X utf8 -m pytest tests/test_intent_safety_routing.py tests/test_compatibility_runner_service.py tests/test_framework_tool_bridge.py -q -x -rs --tb=short` → **155 passed、11 skipped／22.91 秒**；11 个 skip 是 framework tool bridge 用例明确要求真实 PostgreSQL／Redis，不计为通过。
+- `python -X utf8 -m tests.isolated_live_services tests/test_framework_tool_bridge.py -q -x -rs --tb=short` → 隔离预检确认 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`，该模块 **17 passed／23.45 秒，无 skip**。未连接共享 `bigdata-major`／共享 Redis。
+- `python -X utf8 -m py_compile tests/test_intent_safety_routing.py` 与 `git diff --check -- Agent_Server/tests/test_intent_safety_routing.py` → 通过。pytest 有一条 Starlette `anyio.abc.BlockingPortal` 弃用警告。
+
+HTTP 审批 API 仍只有共享 Bearer principal，`ApprovalDecisionRequest` 没有个人 subject；此前用户确认当前暂无站点 SSO。本测试不把共享 token、客户端字段或 `confirm_risks` 当作个人身份依据，所以 A2-2 的正式个人裁决审计与相关发布门仍待身份源。此约束不阻断其它阶段。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§7.3、§12.2、§13.3（request context 的风险确认不能绕过 ask 级工具审批） | §809 类型边界；§810 本步 | `Agent_Server/tests/test_intent_safety_routing.py::test_compatibility_context_confirmation_does_not_bypass_governed_approval`；仅新增回归测试 | 新测试 1 passed；三模块 155 passed／11 环境 skip；隔离 PG19／Redis tool bridge 17 passed；py_compile／diff check 通过 | 仅验证 Deep Agent 统一治理入口在 handler 前仍要求审批；未做 HTTP／持久化／个人身份验收。A2-2 无 SSO 仍开放；兼容矩阵／Runner journal／正式差异裁决、H07、A2/A3/B/C/D/E/F 余项及 E3/E4 仍未完成 | 与测试同一提交，ID 见交付 |
+
+本步只补齐“客户端确认字段不能代替工具审批”的测试证据，不代表个人裁决身份、E 阶段或全系统完成；goal 保持 active。整体有效开发与验收估时仍按 **4–8 周**，外部身份、供应商费用硬上限、授权目标、跨主机与发布等待另计。
