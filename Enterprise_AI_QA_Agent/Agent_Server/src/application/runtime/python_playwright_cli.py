@@ -606,10 +606,18 @@ class PythonPlaywrightCliRuntime:
         except asyncio.CancelledError:
             return
         except Exception as exc:
+            diagnostics = getattr(exc, "diagnostics", {})
+            lease_reason = diagnostics.get("lease_renew_reason") or getattr(
+                exc, "reason", "resource_harness_unavailable")
             session.lease_error = getattr(exc, "reason", "resource_harness_unavailable")
             LOGGER.warning("browser_resource_lease_stopped", extra={
                 "browser_session": session.name, "resource_id": session.allocation.lease.resource_id,
-                "error_type": type(exc).__name__, "reason": getattr(exc, "reason", "heartbeat_failed"),
+                "error_type": type(exc).__name__, "reason": lease_reason,
+                "lease_renew_reason": diagnostics.get("lease_renew_reason"),
+                "lease_renew_operation_seconds": diagnostics.get("lease_renew_operation_seconds"),
+                "lease_redis_time_ms": diagnostics.get("lease_redis_time_ms"),
+                "lease_pttl_before_ms": diagnostics.get("lease_pttl_before_ms"),
+                "lease_pttl_after_ms": diagnostics.get("lease_pttl_after_ms"),
             })
             operation = self._session_commands.get(session.name)
             if operation is not None and not operation.done() and not operation.cancelling():

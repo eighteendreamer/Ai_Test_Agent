@@ -103,9 +103,18 @@ class BrowserResourceManager:
 
     async def validate(self, allocation):
         try:
-            if not await self._manager.renew(allocation.lease,
-                    lease_seconds=self._settings.orchestration.resource_default_lease_seconds):
-                raise ResourceUnavailable("browser_lease_lost")
+            renewal = await self._manager.renew_with_diagnostics(
+                allocation.lease,
+                lease_seconds=self._settings.orchestration.resource_default_lease_seconds,
+            )
+            if not renewal.renewed:
+                raise ResourceUnavailable("browser_lease_lost", diagnostics={
+                    "lease_renew_reason": renewal.reason,
+                    "lease_renew_operation_seconds": renewal.operation_seconds,
+                    "lease_redis_time_ms": renewal.redis_time_ms,
+                    "lease_pttl_before_ms": renewal.pttl_before_ms,
+                    "lease_pttl_after_ms": renewal.pttl_after_ms,
+                })
         except ResourceUnavailable:
             raise
         except Exception as exc:

@@ -32446,3 +32446,79 @@ git diff --check -- `
 | C／E／§6.2、§9.2、§13.3 H09/H11（未知模型效果沿 native task 恢复保持账本对账、禁止重发） | §822–§823 受控 AgentCase 隔离入口；§824 本步 | `Agent_Server/src/application/models/framework_model_call_policy.py`、`src/application/runtime/framework_graph_invocation.py`；`tests/test_controlled_case_adapter.py`、`tests/test_framework_graph_execution_errors.py`；无 API/schema/依赖变更 | 修复前真实红测 1 failed；修复后目标 1、图错误 9、受控跨层 77、模型策略/runtime adapter 140 passed；compileall／diff check 通过 | 仅关闭共享图边界对未知模型调用的异常分类缺口；H07 自然短租约、其它未知外部效果／二次失租／并发后续输入、A2-2 个人 principal、A2-3/A3/B/D/E/F 其余 E3/E4 与全系统仍未完成 | 待本步提交 |
 
 本步保留无模型账本匹配时的原图级失败，未把任意 native task error 降级为模型恢复，也未放宽 `messages`／状态断言；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，另计 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机与发布窗口。
+
+## 825. v4 C／§6.3、§13.3 H07：Browser 续租拒绝的 Redis TIME／PTTL 诊断贯通 watcher（2026-11-25）
+
+### 真实样本、根因与采用方式
+
+承接 §681 的自然短租约时钟跳跃样本、§748／§764 的共享计时对照、§779／§787 的 Redis 原子 TIME／PTTL 诊断，以及 §814 的 Browser namespace 生命周期复验。本步先在当前独立 PG19／Redis DB15 复现历史 Browser 入口 `test_inventory_recovers_browser_when_redis_ownership_is_lost`，结果 **1 passed**；该用例是显式删除 owner key 的失权恢复，不产生自然 `lease_missing`，因此不覆盖历史共享时钟异常，也不把通过结果写成 H07 根因已修复。
+
+沿现有调用链复核发现一个独立诊断缺口：`RedisResourceLeaseManager.renew_with_diagnostics` 已在同一 Lua 决策返回 `lease_renew_reason`、Redis `TIME`、前后 `PTTL`，但 `BrowserResourceManager.validate` 仍调用兼容布尔 `renew()`，`PythonPlaywrightCliRuntime._watch_lease` 只保留 `ResourceUnavailable.reason`。当 Browser watcher 发现续租拒绝时，原子诊断会在资源边界丢失，无法与 §681 的时钟跳跃证据做同次续租关联。
+
+参考位置 → 解决的问题 → 本项目采用方式：`resource_lease_scripts.RENEW`／`RedisResourceLeaseManager.renew_with_diagnostics` 的既有原子诊断、`BrowserResourceManager.validate` 的唯一 Browser 续租入口、`PythonPlaywrightCliRuntime._watch_lease` 的既有失权日志和 `ContextFormatter` 白名单 → Browser 失租日志缺少同一 Redis 决策样本 → 扩展既有 `ResourceUnavailable` 保存标量 diagnostics，Browser 校验直接消费统一诊断结果，watcher 只把既有白名单字段透传到 `browser_resource_lease_stopped`。不改变 TTL、续租周期、重试、失权判定、cleanup receipt 或恢复权限；没有增加查询往返、fallback 或调度器。
+
+### TDD 与实际验证
+
+先加入真实失败形状的契约测试，要求续租失败保留原子 Redis 诊断并进入 Browser watcher 日志。修复前实际结果：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_browser_resource_renewal_diagnostics.py -q -x --tb=short
+# 1 failed：BrowserResourceManager.validate 把未实现的诊断调用归类为 resource_harness_unavailable；
+# ResourceUnavailable 也没有 diagnostics 字段。
+```
+
+最小修复后运行：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_browser_resource_renewal_diagnostics.py -q -rs --tb=short
+# 2 passed／无 skip、failure、error。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest \
+  tests/test_browser_resource_renewal_diagnostics.py \
+  tests/test_browser_admission_lifecycle.py tests/test_browser_lifecycle_receipt.py \
+  -q -rs --tb=short
+# 2 passed、55 skipped；skip 为既有真实 PG/Redis 门控。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest \
+  tests/test_resource_lease_manager.py tests/test_agent_task_monitor.py \
+  tests/test_browser_resource_harness.py -q -rs --tb=short
+# 41 passed／无 skip、failure、error。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest \
+  tests/test_browser_close_receipt.py tests/test_browser_cleanup_query.py \
+  tests/test_browser_process_scope_lifecycle.py -q -rs --tb=short
+# 10 passed、87 skipped；skip 为既有真实 PG/Redis/Chromium 门控。
+```
+
+独立服务实测使用 `tests.isolated_live_services` 预检 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`：
+
+```powershell
+$env:RUN_LIVE_BROWSER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services \
+  tests/test_live_browser_leases.py \
+  -k "idle_browser_renews_lease_and_remote_api_can_close or inventory_recovers_browser_when_redis_ownership_is_lost" \
+  -q -rs --tb=short
+# 2 passed、35 deselected；两个用例均未触发自然 lease_missing。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services \
+  tests/test_live_resource_leases.py -q -rs --tb=short
+# 18 passed、85 skipped；skip 为未启用的 Docker/Kali/真实 allocation 环境。
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q \
+  src/runtime/resource_lease_manager.py src/runtime/browser_resource_manager.py \
+  src/application/runtime/python_playwright_cli.py \
+  tests/test_browser_resource_renewal_diagnostics.py
+git diff --check -- \
+  src/runtime/resource_lease_manager.py src/runtime/browser_resource_manager.py \
+  src/application/runtime/python_playwright_cli.py \
+  tests/test_browser_resource_renewal_diagnostics.py
+# compileall 与 diff check 通过。
+```
+
+所有 live 命令只连接本步专用 PG／Redis；没有启动或修改共享 `bigdata-major`、共享 Redis、WSL 时钟、MySQL/RustFS、供应商或业务目标。原始 live JUnit 保存在未跟踪 `.codex-logs/`，不纳入版本控制。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H07（Browser 续租拒绝沿统一 Redis 原子诊断进入 watcher 日志） | §681／§748／§764 历史自然时钟样本；§779／§787 Redis 诊断；§814 当前 Browser 生命周期复验；§825 本步 | `Agent_Server/src/runtime/resource_lease_manager.py`、`src/runtime/browser_resource_manager.py`、`src/application/runtime/python_playwright_cli.py`；`tests/test_browser_resource_renewal_diagnostics.py`；本步无 API/schema/依赖变更 | 修复前真实契约 1 failed；修复后诊断目标 2、资源／monitor／harness 41、Browser close/query/process-scope 10 passed；独立 Browser 2 passed；resource lease live 18 passed／85 opt-in skipped；compileall／diff check 通过 | 仅关闭 Browser 续租拒绝诊断值的透传缺口；历史自然 `lease_missing` 首因、共享时钟主动调节来源、第二次失租／重复投递／并发后续输入仍未证明；H07、P0 其它身份、A2-2 个人 principal、A2-3／A3／B／C／D／E／F 与 E3/E4 总体验收继续开放 | 待本步提交 |
+
+本步没有把显式 owner 删除或独立环境通过当作自然租约修复，也没有通过延长 TTL、重试或吞掉 `ResourceUnavailable` 获取绿色结果；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，另计 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机与发布窗口。

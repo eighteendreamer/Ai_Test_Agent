@@ -139,9 +139,10 @@ class ExpiredResourceLease:
 
 
 class ResourceUnavailable(RuntimeError):
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, *, diagnostics: dict[str, Any] | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.diagnostics = dict(diagnostics or {})
 
 
 class RedisResourceLeaseManager:
