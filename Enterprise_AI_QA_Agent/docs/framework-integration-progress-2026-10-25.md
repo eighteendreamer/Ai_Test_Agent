@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-24，§793）：继续 E／§12.2、§13.1–13.4、§15，正式 JMeter Runner 对象经 RustFS 重启和全新 ArtifactStorageService 后，136/136 个对象又通过现有会话 artifact content 路由返回并按 SHA256／大小验真；另用真实隔离 PG19／Redis／固定 digest 临时 RustFS 跑现有 API 下载完整性套件，4 passed，无 skip。§793 的性能对象查询使用小型端口替身，ASGI 运行未启动独立 API OS 进程；不能据此宣称独立 API 进程重启验收。E 容量/SLO、真实业务目标、AgentCase 全阶段与 E3/E4仍开放。P0 messages 以 §790 为最新适用证据；H07、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。旧续接快照、§52／§53及历史结果均保留。**
+**当前续接入口（2026-11-24，§794）：继续 E／§12.2、§13.1–13.4、§15；固定 JMeter smoke 产生的 136 个原件均写入独立 PostgreSQL ToolArtifactRecord，经 RustFS 容器重启及两个不同 PID 的 loopback API 进程，后一个进程从 PG 重读记录并通过现有 artifact content 路由返回 136/136 个 HTTP 200，SHA256／字节数一致。固定 JMeter live 模块 4 passed；新增 exact-count 断言的目标 live case 1 passed；真实隔离 PG19／Redis／专属 RustFS 的 API 完整性消费模块 4 passed，无 skip。该独立 API 验收以现有路由、真实 PG-backed SessionService／ToolJobService、最小测试 FastAPI 组装完成，不代表完整 `src.main` 部署或 E 全阶段。E 容量/SLO、真实业务目标、AgentCase 全阶段与 E3/E4仍开放。P0 messages 以 §790 为最新适用证据；H07 根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。旧续接快照、§52／§53及历史结果均保留。**
 
 **前一续接入口（2026-11-24，§792）：继续 E／§12.2、§13.1–13.4、§15，在 §791 已真实通过的正式 JMeter smoke／RustFS 原件回读基础上，补验证 RustFS 容器重启后由全新 ArtifactStorageService 回读完整对象；真实隔离 PG19／pgvector 0.8.6、Redis、Docker 与固定镜像 live 模块 4 passed，Adapter／Runner 42 passed。§792 只关闭该 smoke 的容器及客户端重启持久性子出口，不代表独立 API 进程重启、容量/SLO、E3/E4 或 E 全阶段通过。P0 原生 messages 严格样本仍以 §790 的当前源码验证为准；H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。§52、§53 及后续历史快照保留，不覆盖旧结果。**
 
@@ -31284,3 +31284,39 @@ git diff --check
 | E／§12.2、§13.1–13.4、§15（Runner 原件→RustFS 重启→现有 artifact content consumer） | §784 Runner 方法；§785 lease/allocation；§786 原失败；§791 写入与 receipt；§792 服务重启；§793 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；`Agent_Server/tests/test_ai_stream_load_download.py`；生产实现与依赖未改 | Runner live 模块 4 passed／无 skip；API integrity consumer 4 passed／无 skip；136/136 原件 HTTP 200 与 hash/size 一致；同尺寸损坏 4/4 HTTP 409；cleanup receipt completed；compileall／diff check 通过 | session/artifact lookup 的 Runner 测试适配器是替身；ASGITransport 不是独立 API OS 进程。未验证部署 API 进程重启后从 PG 读取真实 ToolArtifactRecord 并下载 Runner JMeter 条目；真实业务目标、容量/SLO、AI TTFT／Token throughput、完整 AgentCase、E3/E4 仍待。P0 messages 以 §790 为最新适用证据；H07、A2-2、A2-3/A3/B/C/D/F 与全系统目标继续开放 | `338903cf3` |
 
 本步未连接共享 RustFS／数据库、未读取默认本地 RustFS endpoint、未改变生产路由或依赖、未启用生产模式，也未调用付费模型。整体 v4 goal 继续 active；全系统有效开发及验收仍粗估 **4–8 周**，外部身份、供应商费用限制和 E4 发布窗口另计。
+
+## 794. v4 E／§12.2、§13.1–13.4、§15：Runner 原件经 PostgreSQL 记录与独立 API 进程重启回读（2026-11-24）
+
+### 依据、差异与范围
+
+续接 §793 的明确缺口：当时 136 个 RustFS JMeter 对象经 ASGI 路由读取成功，但性能 Runner 夹具以 `SimpleNamespace` 替代 session/artifact 查询，且没有启动独立 API OS 进程。方案 §13.2 将真实 PostgreSQL／Redis／独立进程和真实对象存储／Runner分级记录；§15 要求每个模式逐项验收，不能把进程内路由当部署进程验收。本步只补此链路，不改生产路由、Runner、依赖或生产配置。
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/api/routes/sessions.py::get_session_artifact_content`、`PostgresSessionStore.get_session`、`ToolJobService.get_artifact`、`PostgresToolJobStore.save_job/save_artifact` 与既有 `tests/test_agent_task_dispatch.py::harness` → §793 的路由正确性没有证明进程间从 PG 读取真实 `SessionRecord`／`ToolArtifactRecord` → 用既有 harness 建真实 PG Session，给本测试创建唯一 ToolJob/Artifact 表并存入 Runner 所有原件元数据；子进程用 Uvicorn 绑定 `127.0.0.1`，挂载现有 sessions router 和 PG-backed 服务。RustFS 重启前首个 API PID 下载样本对象并正常退出；重启同一 RustFS 容器后，新 PID 再从 PG 读回所有记录，通过网络路由下载 136/136 个原件并逐个核对状态、大小及 SHA256。
+
+本地测试工程参考：`项目借鉴/llm-testing-course/Agent测试专项.html` §6.2 的轨迹断言 → 只证明 runner 调用成功不足以证明消费链路 → 对每条持久 artifact 记录和路由响应分别核对身份与结果；`性能测试-基础篇.html` 基线定义列出 P50/P90/P95/P99、QPS/TPS 和资源利用率 → 防止把小型 loopback smoke 当性能容量结论 → 本步只记录持久性与下载完整性，容量/SLO、真实目标和 AI 流式指标仍保留为独立验收出口。
+
+### TDD 与执行结果
+
+这是验收覆盖扩展，未预设生产行为应改变。测试先改为真实 DB 记录及独立进程，再执行固定 live case；没有发现生产路由／存储缺陷，因此没有生产代码改动。调试过程保留如下事实，最终没有放宽响应、数量、大小或 hash 断言：
+
+1. 首次 pytest setup 报 `fixture 'harness' not found`；夹具只在另一个测试模块定义，修正为显式导入同一共享 fixture 后进入测试本体。
+2. 首次真实写读比较失败，因 `PostgresToolJobStore` 按既有合同回填内部 `__storage_mode=path_only`；根因为比较包含公开 API 不承诺的内部 metadata。
+3. 排除此内部字段后，比较暴露读回 `TIMESTAMPTZ` 为 naive UTC datetime、写入对象保留 aware UTC 的表示区别；随后 `list_artifacts` 在同一时间戳上不保证插入顺序。基于这些存储语义，将断言改为按 artifact 主键读取并核对稳定身份、URI 与 SHA256／大小字段，不对排序或 datetime 表示作额外假设。
+4. 最终测试增加并实际通过固定镜像的精确 136 件数量、不同 API PID、重启前样本下载、重启后 136 件 HTTP 200、响应 hash／大小、cleanup receipt 及资源清理断言。
+
+使用 `E:\MiniConda3\envs\Agent\python.exe`，工作目录 `Agent_Server`。live PG 只连接 `127.0.0.1:55439/qa_agent_test`（PostgreSQL 19、pgvector 0.8.6），Redis 只连接 `127.0.0.1:56379/15`；对象存储是随机凭据、随机 bucket、专属 volume/network、宿主仅绑定 loopback 的固定 digest RustFS。JMeter 容器自身 `--network none`，只访问其内部 loopback responder；没有第三方模型或外部业务目标：
+
+- `$env:RUN_LIVE_JMETER_563=1; $env:RUN_LIVE_DOCKER_TESTS=1; $env:RUN_LIVE_POSTGRES_TESTS=1; python -X utf8 -m pytest tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt -q --tb=short` → **1 passed，52.68 秒**（新增精确 136 件断言后的最终源码）。证据 `Agent_Server/.codex-logs/e794-jmeter-api-process/` 中的 `api-process-restart.json` 显示 PID `38336` → `41592`、重启前样本 HTTP 200、重启后 **136/136 HTTP 200**；receipt 记录 `136` 个原件、重启前／后对象回读各 `136`、smoke passed、cleanup completed。
+- 同 flags 运行 `python -X utf8 -m pytest tests/test_performance_jmeter_default_image_live.py -q --tb=short` → **4 passed，104.23 秒，无 skip/deselect/收集警告**。该整模块执行在精确数量断言加入之前；之后针对新增断言的 live target 已再次通过。
+- 配置 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_RUSTFS_TESTS=1` 和临时服务专用 `STORAGE__RUSTFS_*` 环境值，运行 `python -X utf8 -m pytest tests/test_ai_stream_load_download.py -q --tb=short` → **4 passed，23.71 秒**。这是隔离 PG/Redis、专属 RustFS、loopback 合成供应商的真实存储 consumer 回归；同尺寸篡改拒绝、跨 session 404 仍由这些既有断言覆盖，不是供应商 wire 验收。
+- `python -X utf8 -m py_compile tests/test_performance_jmeter_default_image_live.py` 与 `git diff --check` → 通过。当前环境没有 Ruff（`python -m ruff --version` 报 `No module named ruff`），mypy 未运行；不安装额外工具。
+
+独立 API 进程读取了真实 PG session/tool artifact 记录，但测试进程通过 `build_services(..., TestRuntime, ...)` 创建最小 FastAPI app 并挂载现有路由，不启动完整 `src.main:app` 或正式部署制品；因此关闭的是本子步的跨进程记录与下载出口，不宣称生产 app 全量启动、E3/E4、性能模式、AgentCase 或整个 E 阶段验收完成。所有本步创建的 ToolJob/Artifact 表由 `finally` 删除，JMeter cleanup receipt 为 completed，临时 RustFS/JMeter 容器、volume、network 与 API 子进程均已清理；事后 Docker 名称过滤无残留。未访问 `bigdata-major`、共享 RustFS 或默认对象端点，未启动生产路由。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.1–13.4、§15（固定 JMeter Runner 原件 → PG Session/ToolArtifact → RustFS 容器重启 → 独立 API 进程读取） | §791 写入与 receipt；§792 RustFS 容器／client 重启；§793 路由替身；§794 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；生产实现与依赖未改 | JMeter live 模块 4 passed；最终目标用例 1 passed；PG/Redis/RustFS 下载 consumer 4 passed；两个不同 API PID；136/136 HTTP 200、大小/hash 一致；cleanup receipt completed；py_compile/diff check 通过 | 当前子出口完成。E 容量/SLO、批准负载计划、真实业务目标、AI TTFT／Token throughput、完整 AgentCase Harness、完整 `src.main` 独立进程／部署启动、E3/E4 仍待。P0 原生 `messages` 仍以 §790 当前源码证据为准；H07 自然短租约根因、A2-2 个人身份、A2-3/A3/B/C/D/F 与 v4 全目标继续开放 | `5882926f0` | |
+
+本步的四次中间失败均为测试夹具接线／数据表示或排序假设错误；在满足真实接口与存储契约的精确记录校验后，最终目标与消费回归通过。当前 v4 goal 继续 active，整体有效开发及验收粗估仍为 **4–8 周**；SSO/人工身份、供应商费用硬上限、真实目标授权及 E4 发布窗口另计。
