@@ -32358,6 +32358,33 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest $files -q -rs --tb=short `
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| E／§12.2、§13.3、§15（受控图状态前置替身与正式 writer 能力分类） | §821 F/E4 当前隔离复验；§822 本步 | `Agent_Server/tests/test_controlled_case_adapter.py`、`Agent_Server/tests/test_controlled_case_execution_configuration.py`；生产代码未改 | 目标／图错误 9 passed；配置／reference 27 passed；完整受控矩阵 418 passed／1863 skipped／7 failed／1 error；compileall／diff check 通过 | 仅关闭这两个测试契约缺口；7 个 live CLI／恢复边界仍待显式隔离 Redis，PG restore 仍待受控 `pg_dump`／restore 工具或现有测试容器；正式 AgentCase 真实 API／Worker／MySQL／RustFS、E3/E4、H07、A2-2 个人 principal、A2-3/A3/B/C/D/F 与全系统仍未完成 | 待本步提交 |
+| E／§12.2、§13.3、§15（受控图状态前置替身与正式 writer 能力分类） | §821 F/E4 当前隔离复验；§822 本步 | `Agent_Server/tests/test_controlled_case_adapter.py`、`Agent_Server/tests/test_controlled_case_execution_configuration.py`；生产代码未改 | 目标／图错误 9 passed；配置／reference 27 passed；完整受控矩阵 418 passed／1863 skipped／7 failed／1 error；compileall／diff check 通过 | 仅关闭这两个测试契约缺口；7 个 live CLI／恢复边界仍待显式隔离 Redis，PG restore 仍待受控 `pg_dump`／restore 工具或现有测试容器；正式 AgentCase 真实 API／Worker／MySQL／RustFS、E3/E4、H07、A2-2 个人 principal、A2-3/A3/B/C/D/F 与全系统仍未完成 | `6e1ee9665` |
 
 本步没有削弱断言、把 skip 改成通过或改变生产 writer 权限；goal 保持 active。整体有效开发与验收粗估仍为 **4–8 周**，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS／跨主机资源与发布窗口。
+
+## 823. v4 E／§12.2、§13.3、§15：正式 AgentCase 范围契约在隔离入口下复验（2026-11-25）
+
+### 范围与环境差异
+
+承接 §822 完整受控矩阵中因未设置 `QA_ISOLATED_RUNTIME_REDIS_URL` 而失败的 7 个正式 CLI／恢复范围契约。它们的目的，是确认正式测试函数继续使用原 production API／Agent v2 Worker 链，而不是自行替换入口；本组测试通过显式 runtime factory 在真正启动 API／Worker 前抛出哨兵异常，不能代替真实执行验收。依据 v4 §12.2／§13.3 的 Harness 分级，本步只关闭“隔离入口传递与边界声明”这一 E0/E1 子出口，不把它记为 E3。
+
+参考位置 → 解决的问题 → 本项目采用方式：`tests/test_controlled_case_runtime_scope_contract.py` 调用 `test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli`，并检查 `isolated_runtime` 收到唯一 Redis URL → 未配置环境时失败信息掩盖了范围契约本身 → 使用既有 `tests.isolated_live_services` 只读预检，将 Redis DB15 loopback URL 传入；不替换 production API／Worker，不启动 MySQL／RustFS，不连接共享 `bigdata-major`。
+
+### 实际验证
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- `
+  tests/test_controlled_case_runtime_scope_contract.py -q -rs --tb=short `
+  --junitxml=.codex-logs/controlled-case-scope-isolated-20261125.xml
+# 隔离预检：PostgreSQL 19.0／pgvector 0.8.6、Redis 8.10.3 DB15
+# 12 passed／10.75 秒；无 skip/failure/error
+```
+
+该运行只证明环境变量与原正式测试入口的范围传递；`RuntimeReached` 哨兵在真实 API／Worker、MySQL、RustFS 初始化前结束测试。§822 的 7 项失败保留为未配置环境下的历史当前证据，不能被本步绿色改写；真正 `RUN_LIVE_EXECUTION_CLI_TESTS=1` 的全链路用例仍因当前无隔离 MySQL/RustFS／独立 API/Worker 窗口而待验收。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.3、§15（正式 AgentCase CLI／恢复范围契约的隔离入口） | §822 当前矩阵；§823 本步 | `Agent_Server/tests/test_controlled_case_runtime_scope_contract.py`、`tests.isolated_live_services`；本步无生产／测试源码改动 | 独立 PG19／pgvector 0.8.6＋Redis DB15 预检后 12 passed；无 skip/failure/error | 仅关闭范围契约的环境入口缺口；真实生产 API／Agent v2 Worker、MySQL／RustFS、恢复数据库工具与 E3/E4 仍待；H07、A2-2 个人 principal、A2-3/A3/B/C/D/F 与全系统仍未完成 | 见本步提交 |
+
+本步没有启动未授权服务或改变生产配置；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，另计 SSO、供应商费用硬上限、MySQL/RustFS、跨主机和发布窗口。
