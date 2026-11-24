@@ -31100,3 +31100,35 @@ git diff --check
 ### 本轮当前 HEAD 的 P0 严格比较门复验
 
 在本节代码提交 7282d4ddc 后，使用隔离 PG19／pgvector 0.8.6 与 Redis 8.10.3 DB15，再运行原审批失败身份 tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]，结果 1 passed／40.46 秒，无 skip。原生 messages 仍按完整内容和顺序比较；没有删除 messages、放宽比较器或切换恢复分支。该项确认 §54 的 Delta task_path 排序修复在当前 HEAD 仍生效，不定位也不关闭 H07 自然短租约根因。
+
+## 788. v4 C／§6.3、§13.3 H09/H11：拒绝单个 Worker attempt 在终态或 admission 等待后续写活动（2026-11-24）
+
+### 续接、范围与查证
+
+续接 §787（7282d4ddc 代码步；P0 审批原生 messages 精确强杀样本随后在 5bfc147c1 当前 HEAD 复验为 1 passed）。当前 main HEAD 为 5bfc147c1662d3ff00cbdaf69f99a869c116583e；工作树原有用户 v3 方案草稿及未跟踪 .codex-logs 均保留，不纳入本步。v4 §6.3 要求根活动按有依据的持久区间并集计量，H09/H11 要求恢复/预算材料不以错误状态或伪造事实得出结论；§124/127 已建立 Worker transition journal 和唯一根活动读取端口。
+
+查证 PostgresAgentTaskStore._transition_sync()：一次数据库 attempt 只可从 claimed 开始，running 和 waiting_resource 也只能从 claimed 写入；后二者分别表示执行启动与 admission 退回，都会结束该 attempt，后续领取创建新 attempt 身份。终态也会写结束时间。journal 的 FrameworkWorkerActivity.validate_event_order() 之前只检查时间顺序和 execution_returned；控制端可以合法写 recovery_required 而 execution_returned=False，但同 attempt 之后再有 running 绝不合法。旧 validator 会接受 claimed → waiting_resource → running 及 running → recovery_required → running，读者随即可能把不可能的跨 attempt 事件误并为同一执行时间线。这是 journal 状态迁移契约不完整，不是增加预算层判断或另造恢复分支能解决的问题。
+
+参考位置 → 问题 → 本项目采用方式：本项目 _transition_sync/_end_attempt 的单 attempt 事务约束、FrameworkWorkerActivity 已有时间／身份／返回校验 → schema 未表达 attempt 被等待/终结后不可继续 → 在同一 journal schema validator 中拒绝任何 waiting_resource 或终态之后的事件；保留 recovery_required 作为合法的未确认开放尾段本身，不将它解释成物理停止。测试采用两个持久任务边界反例；不会改变 Store、任务状态机、租约、恢复权限或预算。
+
+### TDD 与改动
+
+先新增两个纯 schema 失败样本：资源 admission 退回后在同 attempt 重入 running；控制端写 recovery_required 后在同 attempt 继续 running。修复前目标命令 2 failed，两例都因 validator 未拒绝而失败。最小修复仅扩展 FrameworkWorkerActivity.validate_event_order()：前一个事件若已显式返回、已进入终态，或为 waiting_resource，后续事件即被拒绝，并给出明确的 settled Worker attempt 错误。原 recovery_required 单事件仍保留开放尾段语义，合法的后继 attempt 仍以不同 attempt ID 建立新 journal。
+
+### 实际验证
+
+解释器为 E:\MiniConda3\envs\Agent\python.exe，工作目录 Agent_Server；真实服务测试只走项目隔离器，预检身份为独立 PostgreSQL 19.0 qa_agent_test、pgvector 0.8.6 与 Redis 8.10.3 DB15（宿主 loopback 端口 55439/56379）。
+
+- 红测：python -X utf8 -m pytest tests/test_framework_worker_activity.py::test_worker_activity_rejects_events_after_attempt_is_settled -q --tb=short → 2 failed，两行均为 DID NOT RAISE ValueError，确认缺口来自目标断言而非服务装配。
+- 修复后目标和原相邻 schema 反例：python -X utf8 -m pytest tests/test_framework_worker_activity.py::test_worker_activity_rejects_events_after_attempt_is_settled tests/test_framework_worker_activity.py::test_worker_activity_schema_rejects_contradictory_boundaries -q -rs --tb=short → 6 passed。
+- 根活动与持久 journal 消费回归：python -X utf8 -m tests.isolated_live_services tests/test_framework_worker_activity.py tests/test_framework_tool_activity.py tests/test_framework_model_budget_projection.py tests/test_framework_message_diagnostics.py -q -rs --tb=short → 139 passed，76.09s，无 skip/deselect。
+- 写入方、控制、绑定和正式审批等待回归：python -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py tests/test_runtime_binding_persistence.py tests/test_framework_task_control.py tests/test_controlled_case_approval_wait.py tests/test_controlled_case_approval_wait_process.py -q -rs --tb=short → 92 passed，405.94s，无 skip/deselect。
+- `E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q src/schemas/framework_worker_activity.py tests/test_framework_worker_activity.py` → 通过；`git diff --check -- src/schemas/framework_worker_activity.py tests/test_framework_worker_activity.py ../docs/framework-integration-progress-2026-10-25.md` → 通过。检查确认本环境未安装 Ruff／mypy，因此没有运行 lint／typecheck，也未安装新工具；暂存 diff 检查将在仅暂存本步三个文件后执行。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H09/H11（单 attempt 状态历史必须与真实 Store 迁移一致，开放未知尾段不得伪造重启） | §124 Worker journal；§127 根活动统一读取；§788 本步 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py | 真实隔离服务消费者 231 passed／无 skip；schema 目标 6 passed；compileall 与工作树 diff check 通过；Ruff／mypy 未安装、未运行 | 只补 Worker attempt journal 的事件序列校验；不证明全部执行内部等待覆盖、崩溃尾段上界、物理停止、预算耗尽决策或 H09/H11 总验收。P0 H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统发布验收仍开放 | 本节与代码／测试同一提交；commit ID 见下方交付 |
+
+本步未连接共享 PG/MySQL/RustFS、未触碰用户数据、未启用生产路由、未升级依赖或执行付费模型调用。整体 v4 目标继续 active。

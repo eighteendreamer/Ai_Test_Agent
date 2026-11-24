@@ -57,8 +57,9 @@ class FrameworkWorkerActivity(WorkerActivityIdentity):
         for previous, current in zip(self.events, self.events[1:]):
             if current.observed_at < previous.observed_at:
                 raise ValueError("Worker activity observations are out of order")
-            if previous.execution_returned:
-                raise ValueError("Worker activity cannot continue after its returned execution")
+            if (previous.execution_returned or previous.status in TERMINAL_AGENT_TASK_STATUSES
+                or previous.status == "waiting_resource"):
+                raise ValueError("Worker activity cannot continue after a settled Worker attempt")
         return self
 
     def activity_intervals(self, *, as_of: datetime | None = None) -> list[tuple[datetime, datetime]]:

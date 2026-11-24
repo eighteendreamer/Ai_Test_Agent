@@ -269,6 +269,32 @@ def test_worker_activity_schema_rejects_contradictory_boundaries(changed):
             attempt_id="attempt", worker_id="worker", events=events)
 
 
+@pytest.mark.parametrize("events", [
+    [
+        {"status": "claimed", "execution_returned": False, "observed_at": datetime(2026, 10, 30, tzinfo=timezone.utc)},
+        {"status": "waiting_resource", "execution_returned": False,
+            "observed_at": datetime(2026, 10, 30, 0, 0, 1, tzinfo=timezone.utc)},
+        {"status": "running", "execution_returned": False,
+            "observed_at": datetime(2026, 10, 30, 0, 0, 2, tzinfo=timezone.utc)},
+    ],
+    [
+        {"status": "claimed", "execution_returned": False, "observed_at": datetime(2026, 10, 30, tzinfo=timezone.utc)},
+        {"status": "running", "execution_returned": False,
+            "observed_at": datetime(2026, 10, 30, 0, 0, 1, tzinfo=timezone.utc)},
+        {"status": "recovery_required", "execution_returned": False,
+            "observed_at": datetime(2026, 10, 30, 0, 0, 2, tzinfo=timezone.utc)},
+        {"status": "running", "execution_returned": False,
+            "observed_at": datetime(2026, 10, 30, 0, 0, 3, tzinfo=timezone.utc)},
+    ],
+])
+def test_worker_activity_rejects_events_after_attempt_is_settled(events):
+    from src.schemas.framework_worker_activity import FrameworkWorkerActivity
+
+    with pytest.raises(ValueError, match="settled Worker attempt"):
+        FrameworkWorkerActivity(binding_id="binding", session_id="session", turn_id="turn", task_id="task",
+            attempt_id="attempt", worker_id="worker", events=events)
+
+
 def worker_paused_in_dispatch(settings_data, binding_data, prefix):
     """Actual Redis Worker/dispatcher/Session; Runtime is a controlled gate."""
     from redis.asyncio import Redis
