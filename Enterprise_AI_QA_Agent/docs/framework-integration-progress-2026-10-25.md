@@ -30471,3 +30471,54 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_framewor
 | B／§5.1、§15（四种固定 SDK 的摘要覆盖范围、完整原生工具批次和 provider 签名） | §749 Chat 摘要；§762 P0 messages 复验；§765 四 transport 跨 Turn；§766 原生签名发布／消费；§773 本步 | `Agent_Server/tests/test_framework_context_runtime.py::test_native_summary_covers_complete_signed_tool_batch_across_provider_turn`；生产模块仅复用 `model_call_middleware.py`、`FrameworkNativeSummaryCoverage` 与现有 transcript 发布器 | 四 transport 官方 SDK＋loopback＋隔离 PG/Redis 的上下文模块 44 passed；SDK／transcript／装配消费者 130 passed；无 skip；compileall／diff check 通过 | 只证明固定 SDK 与合成 endpoint 的本机摘要投影和原生归档；真实供应商签名／计费、更多身份主体、独立 Worker／跨主机及 B 总验收仍待。H07 自然短租约首因、A2-2 个人 SSO／正式裁决、A2-3/A3/C/D/E/F 其余出口仍开放 | 本节与测试同一提交，ID 见交付 |
 
 本步只验证 B 的四 transport 摘要／签名组合，不表示 B、P0/H07 或全系统完成。整体 goal 继续 active；当前粗估余 **4–8 周有效开发与验收**，个人身份、供应商费用硬上限、跨主机环境与发布等待另计。
+
+## 774. v4 A3／H06／§10.1、§11：真实 Docker 删除后 PG 回执未提交的只读缺席恢复（2026-11-24）
+
+### 依据与范围
+
+v4 §10.1 要求对清理中的未知外部效果先查询目标，再依稳定操作身份补偿；§11 要求清理结果未知时保留状态，不能把失败假定为无效果或重发删除。§752 已覆盖真实 Docker 清理与 PG 提交后强杀，`test_resource_cleanup_worker.py` 已用替身覆盖“外部删除成功但回执未完成”时查询目标；尚缺一条同时跨真实 Docker、隔离 Redis lease 和 PostgreSQL receipt 的现场证明。
+
+参考位置 → 问题 → 本项目采用方式：`ResourceCleanupTaskHandler.execute/_observe_in_progress`、`DockerResourceCleanup.query_target` 与 `PostgresResourceCleanupStore.begin_target_query/finish_target_query/complete_observed_absence` 已提供唯一的原 receipt 查询与确认缺席路径 → 现有真实 Docker 测试没有覆盖容器确已删除、PG receipt 仍为 running 后新 worker identity 只读核验的交叉边界 → 新增一个 live 回归：用固定 busybox digest 创建带原 allocation 身份的临时容器，经生产 cleanup handler 实际删除；在 PG result receipt 提交前注入一次 `ConnectionError`，验证 PG 留下原 running receipt；以不同 `worker_id` 再调用同一 task/lease 的 handler，必须通过真实 Docker full-ID `ps --all` 查询持久化精确 absence，再完成该原 receipt，并证明第二次没有调用 Docker `rm`。本用例直接调用生产 handler，不冒充独立 Redis consumer 进程；没有修改 production code、公共契约、依赖、共享数据库或清理恢复分支。
+
+这是已存在清理协议的跨服务覆盖扩展，不预期产品红测，也没有把测试注入错误记成生产缺陷。注入点发生在真实 Docker removal 成功之后、`PostgresResourceCleanupStore.finish` 写完成回执之前；因此本步证明的是“回执未提交时的真实目标查询恢复”，不声称模拟了 PostgreSQL 已确认提交后又丢失确认的物理故障。
+
+### 实际验证
+
+```powershell
+# Agent_Server；隔离 PG19／Redis、真实 Docker、loopback-only host services。
+$env:RUN_LIVE_DOCKER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- `
+  'tests/test_live_resource_leases.py::test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss' `
+  -q -x -rs --tb=short --junitxml='.codex-logs/a3-docker-absence-after-receipt-commit-loss-final-20261124.xml'
+# 1 passed；JUnit tests=1/failures=0/errors=0/skipped=0；PG19 19.0／pgvector 0.8.6 与 Redis 8.10.3 DB15 隔离预检通过。
+
+$env:RUN_LIVE_DOCKER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- `
+  'tests/test_live_resource_leases.py::test_docker_slot_removes_bound_real_container' `
+  -q -x -rs --tb=short --basetemp='.codex-logs/a3-docker-cleanup-baseline-20261124-tmp' `
+  --junitxml='.codex-logs/a3-docker-cleanup-baseline-20261124.xml'
+# expiry／execution-finished × PG commit 后强杀／普通消费：4 passed；JUnit tests=4/failures=0/errors=0/skipped=0。
+
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker.py tests/test_resource_cleanup_query_journal.py `
+  tests/test_resource_cleanup_result_commit.py -q -x -rs --tb=short `
+  --basetemp='.codex-logs/a3-cleanup-consumers-20261124-tmp' `
+  --junitxml='.codex-logs/a3-cleanup-consumers-20261124.xml'
+# 132 passed；JUnit tests=132/failures=0/errors=0/skipped=0。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  Agent_Server/tests/test_live_resource_leases.py
+git diff --check -- Agent_Server/tests/test_live_resource_leases.py `
+  docs/framework-integration-progress-2026-10-25.md
+# compileall 与 diff check 通过；diff check 仅提示既有工作区行尾转换。
+```
+
+首次从仓库根目录使用 Agent_Server 内相对路径执行 `compileall`，命令返回 0 但打印 `Can't list 'tests/test_live_resource_leases.py'`，该次不计为编译通过；改用仓库根目录下的 `Agent_Server/tests/test_live_resource_leases.py` 路径后实际编译通过。三个 JUnit 原件均保存在 `.codex-logs/`，不纳入 Git。
+
+新用例实际断言：第一次外部 remove 计数为 1、容器已不存在、原 receipt 仍为 `running` 且无 result commit；接管后只有一条已记录的 `container_absent` 查询、receipt 保持一次 attempt 并以 `docker_absence_query` 完成、quota／cleanup-pending 已释放、Docker remove 计数仍为 1。固定 PG19／pgvector 0.8.6 已在本机隔离镜像中安装，Redis 仅用 DB15；实际容器固定 busybox digest，无端口发布及数据卷，验收结束已移除。这里复用已授权并已构建的 0.8.6 环境，没有重复下载或替换镜像；未连接或操作共享 `bigdata-major`／5432、共享 Redis、真实供应商或业务目标。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1、§11（外部 Docker 删除已发生、PG receipt 未提交时只查询原目标并完成原 receipt） | §752 真实 Docker cleanup；§774 本步 | `Agent_Server/tests/test_live_resource_leases.py::test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss`；复用现有 `DockerResourceCleanup`／`ResourceCleanupTaskHandler`／PG receipt 协议，无生产代码修改 | 真实独立 Docker、PG19／pgvector 0.8.6 与 Redis DB15：新链路 1 passed；既有四种 cleanup 组合 4 passed；cleanup worker／query journal／receipt consumers 132 passed，无 skip；compileall、diff check 通过 | 只关闭本机 Docker 单资源类型此 receipt 未提交现场；未覆盖 browser／RustFS／跨主机资源及完整 A3。P0 H07 自然短租约首因、暂无 SSO 的 A2-2 人工身份、供应商费用硬上限及 A2-3/B/C/D/E/F 其余完整出口仍开放 | 本节与测试同一提交，commit ID 见交付 | |
+
+本步只验证 A3 清理恢复的一个真实 Docker 子契约，不表示 A3、H06、P0 或全系统完成。整体 goal 继续 active；剩余有效开发与验收粗估 **4–8 周**，可信身份、供应商费用上限、跨主机环境与发布等待另计。

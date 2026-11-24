@@ -36,6 +36,7 @@ from src.schemas.agent import ToolDescriptor
 from src.schemas.tool_runtime import ModelToolCall
 from src.application.performance.engine_adapter import EngineCommand, ScriptArtifact
 from src.runtime.docker_resource_manager import DockerResourceManager
+from src.runtime.docker_resource_cleanup import DockerResourceCleanup
 from src.application.test_runs.execution_service import TestRunExecutionService as ExecutionService
 from src.cli.run_resource_cleanup_worker import build_cleanup_callbacks
 from src.infrastructure.redis_task_queue import RedisTaskQueue
@@ -2378,3 +2379,195 @@ async def test_docker_slot_removes_bound_real_container(kill_after_pg_commit, re
             with postgres_connect(settings) as conn, conn.cursor() as cur:
                 cur.execute(sql.SQL("DELETE FROM {} WHERE task_id = %s").format(
                     sql.Identifier(settings.database.postgres_resource_cleanup_table)), (task_id,))
+
+
+@pytest.mark.skipif(
+    os.environ.get("RUN_LIVE_DOCKER_TESTS") != "1",
+    reason="set RUN_LIVE_DOCKER_TESTS=1 to exercise real Docker absence reconciliation",
+)
+@pytest.mark.asyncio
+async def test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss(monkeypatch) -> None:
+    if shutil.which("docker") is None:
+        pytest.skip("Docker CLI is unavailable")
+    settings = get_settings()
+    suffix = uuid4().hex[:12]
+    namespace = f"qa:test:lease:{suffix}"
+    cleanup_stream = f"qa:test:cleanup:{suffix}"
+    container_name = f"qa-cleanup-absence-{suffix}"
+    allocation_id = uuid4().hex
+    container_id = ""
+    container_creation_requested = False
+    task_id = ""
+    redis_connected = False
+    cleanup_store_initialized = False
+    allocation_store_initialized = False
+    store = PostgresResourceCleanupStore(settings)
+    allocations = PostgresResourceAllocationStore(settings)
+    lease_manager = RedisResourceLeaseManager(
+        settings.database.redis_url,
+        cleanup_stream=cleanup_stream,
+        key_prefix=namespace,
+    )
+    cleanup = None
+    try:
+        await store.initialize()
+        cleanup_store_initialized = True
+        await allocations.initialize()
+        allocation_store_initialized = True
+        await lease_manager.connect()
+        redis_connected = True
+        lease = await lease_manager.acquire(
+            resource_type="docker",
+            resource_id=f"docker-slot-{suffix}",
+            worker_id=f"worker-{suffix}",
+            lease_seconds=120,
+            project_id=f"project-{suffix}",
+            session_id=f"session-{suffix}",
+            run_id=f"run-{suffix}",
+            run_item_id=f"item-{suffix}",
+            attempt_id=f"attempt-{suffix}",
+        )
+        await allocations.prepare(
+            allocation_id,
+            lease,
+            namespace=lease_manager.namespace,
+            container_name=container_name,
+        )
+        assert await lease_manager.prepare_allocation(lease, allocation_id)
+        labels = {
+            "enterprise-ai-qa-agent": "managed",
+            "qa.allocation_id": allocation_id,
+            "qa.lease_namespace": lease_manager.namespace,
+            "qa.resource_id": lease.resource_id,
+            "qa.fencing_token": str(lease.fencing_token),
+            "qa.project_id": lease.project_id,
+            "qa.session_id": lease.session_id,
+            "qa.run_id": lease.run_id,
+            "qa.run_item_id": lease.run_item_id,
+            "qa.attempt_id": lease.attempt_id,
+        }
+        docker_args = ["docker", "run", "--detach", "--name", container_name]
+        for key, value in labels.items():
+            docker_args.extend(["--label", f"{key}={value}"])
+        container_creation_requested = True
+        created = subprocess.run(
+            [
+                *docker_args,
+                "busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616",
+                "sleep",
+                "300",
+            ],
+            capture_output=True,
+            check=True,
+            text=True,
+            timeout=60,
+        )
+        container_id = created.stdout.strip()
+        assert len(container_id) == 64
+        await allocations.bind(allocation_id, container_id)
+        assert await lease_manager.bind(lease, container_id)
+        assert await lease_manager.retire(lease)
+
+        deliveries = await lease_manager._client.xrange(cleanup_stream)
+        assert len(deliveries) == 1
+        payload = json.loads(deliveries[0][1]["payload"])
+        task_id = payload["task_id"]
+        expired = ExpiredResourceLease.from_payload(payload)
+        cleanup = DockerResourceCleanup(
+            settings,
+            allocations=allocations,
+            namespace=lease_manager.namespace,
+        )
+        remove_calls = []
+        original_remove = cleanup._docker.remove_container
+
+        async def count_remove(target_id, *, force=False):
+            remove_calls.append(target_id)
+            return await original_remove(target_id, force=force)
+
+        monkeypatch.setattr(cleanup._docker, "remove_container", count_remove)
+        handler = ResourceCleanupTaskHandler(
+            store,
+            {"docker": cleanup},
+            manager=lease_manager,
+        )
+        original_finish = store.finish
+        completion_attempts = 0
+
+        async def lose_first_result_commit(
+            current_task_id,
+            *,
+            worker_id,
+            status,
+            error_type=None,
+            lease=None,
+        ):
+            nonlocal completion_attempts
+            if status == "completed":
+                completion_attempts += 1
+                if completion_attempts == 1:
+                    raise ConnectionError("simulated cleanup receipt commit loss")
+            return await original_finish(
+                current_task_id,
+                worker_id=worker_id,
+                status=status,
+                error_type=error_type,
+                lease=lease,
+            )
+
+        monkeypatch.setattr(store, "finish", lose_first_result_commit)
+        with bind_request_context(worker_id=f"cleanup-first-{suffix}", task_type="resource_cleanup"):
+            with pytest.raises(ConnectionError, match="simulated cleanup receipt commit loss"):
+                await handler.execute(expired, task_id=task_id)
+        assert remove_calls == [container_id]
+        assert not await cleanup._docker.container_exists(container_id)
+        unresolved = store._read_sync(task_id)
+        assert unresolved["status"] == "running" and unresolved["attempts"] == 1
+        assert unresolved["record"].get("result_commit") is None
+        assert await store.list_target_queries(task_id, expired, namespace=lease_manager.namespace) == []
+
+        monkeypatch.setattr(store, "finish", original_finish)
+        with bind_request_context(worker_id=f"cleanup-observer-{suffix}", task_type="resource_cleanup"):
+            await handler.execute(expired, task_id=task_id)
+
+        assert remove_calls == [container_id]
+        receipt = store._read_sync(task_id)
+        assert receipt["status"] == "completed" and receipt["attempts"] == 1
+        assert receipt["record"]["result_commit"]["method"] == "docker_absence_query"
+        absence = receipt["record"]["absence_observation"]
+        assert absence["container_id"] == container_id
+        assert absence["allocation_id"] == allocation_id
+        assert absence["lease_namespace"] == lease_manager.namespace
+        queries = await store.list_target_queries(task_id, expired, namespace=lease_manager.namespace)
+        assert len(queries) == 1
+        assert queries[0]["result"]["status"] == "absent"
+        assert queries[0]["result"]["reason_code"] == "container_absent"
+        assert queries[0]["request"]["observer_worker_id"] == f"cleanup-observer-{suffix}"
+        assert queries[0]["result"]["absence_observation"]["observer_worker_id"] == f"cleanup-observer-{suffix}"
+        assert not await lease_manager.list_cleanup_pending()
+        assert await lease_manager.get(resource_type="docker", resource_id=lease.resource_id) is None
+    finally:
+        if container_id or container_creation_requested:
+            removed = subprocess.run(
+                ["docker", "rm", "--force", container_id or container_name],
+                capture_output=True,
+                check=False,
+                text=True,
+                timeout=30,
+            )
+            if removed.returncode != 0 and "No such container" not in removed.stderr:
+                raise AssertionError(
+                    "Could not remove the test-owned Docker container "
+                    f"(exit={removed.returncode}): {removed.stdout}{removed.stderr}"
+                )
+        if redis_connected:
+            await _clear_test_namespace(lease_manager, cleanup_stream)
+            await lease_manager.close()
+        if cleanup_store_initialized or allocation_store_initialized:
+            with postgres_connect(settings) as conn, conn.cursor() as cur:
+                if cleanup_store_initialized and task_id:
+                    cur.execute(sql.SQL("DELETE FROM {} WHERE task_id = %s").format(store._queries), (task_id,))
+                    cur.execute(sql.SQL("DELETE FROM {} WHERE task_id = %s").format(store._table), (task_id,))
+                if allocation_store_initialized:
+                    cur.execute(sql.SQL("DELETE FROM {} WHERE allocation_id = %s").format(allocations._table),
+                        (allocation_id,))
