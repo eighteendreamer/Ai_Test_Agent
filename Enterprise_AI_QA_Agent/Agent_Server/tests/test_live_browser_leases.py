@@ -359,6 +359,73 @@ async def test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss(h
     assert not await harness.manager.usage_snapshot()
 
 
+@pytest.mark.asyncio
+async def test_browser_process_absence_does_not_complete_open_scope_receipt(harness, monkeypatch):
+    from src.core.request_context import bind_request_context
+    from src.runtime.task_deferred import TaskDeferred
+
+    service = harness.service()
+    assert (await command(service))["status"] == "success"
+    session = next(iter(service._playwright_cli._sessions.values()))
+    session.lease_watch.cancel()
+    await session.lease_watch
+    allocation = (await harness.allocations.get_many(
+        [session.allocation.allocation_id], namespace=harness.prefix))[session.allocation.allocation_id]
+    lease = ExpiredResourceLease.from_payload(allocation["lease_record"])
+    task_id = "task_cleanup_" + lease.lease_token
+    await harness.manager.retire(lease)
+
+    cleanup_calls = 0
+    cleanup_call = BrowserResourceCleanup.__call__
+    finish = PostgresResourceCleanupStore.finish
+
+    async def count_cleanup(adapter, observed_lease):
+        nonlocal cleanup_calls
+        cleanup_calls += 1
+        return await cleanup_call(adapter, observed_lease)
+
+    async def lose_completion_commit(store, current_task_id, *, worker_id, status, error_type=None, lease=None):
+        if current_task_id == task_id and status == "completed":
+            raise ConnectionError("injected browser cleanup receipt commit loss")
+        return await finish(store, current_task_id, worker_id=worker_id, status=status,
+            error_type=error_type, lease=lease)
+
+    monkeypatch.setattr(BrowserResourceCleanup, "__call__", count_cleanup)
+    monkeypatch.setattr(PostgresResourceCleanupStore, "finish", lose_completion_commit)
+    first = ResourceCleanupTaskHandler(harness.receipts, {"browser": harness.cleanup}, manager=harness.manager)
+    with bind_request_context(worker_id="browser-cleanup-owner", task_type="resource_cleanup"):
+        with pytest.raises(ConnectionError, match="browser cleanup receipt commit loss"):
+            await first.execute(lease, task_id=task_id)
+
+    assert cleanup_calls == 1
+    assert not session.browser.is_connected()
+    receipt = cleanup_original(harness, task_id)
+    assert receipt["status"] == "running" and receipt["attempts"] == 1
+    assert "result_commit" not in receipt["record"]
+    allocation = (await harness.allocations.get_many(
+        [session.allocation.allocation_id], namespace=harness.prefix))[session.allocation.allocation_id]
+    assert allocation["process_scope"]["state"] == "open"
+
+    monkeypatch.setattr(PostgresResourceCleanupStore, "finish", finish)
+    recovery = ResourceCleanupTaskHandler(harness.receipts, {"browser": harness.cleanup}, manager=harness.manager)
+    with bind_request_context(worker_id="browser-cleanup-observer", task_type="resource_cleanup"):
+        with pytest.raises(TaskDeferred, match="cleanup receipt is already running"):
+            await recovery.execute(lease, task_id=task_id)
+
+    assert cleanup_calls == 1
+    assert (await harness.manager.usage_snapshot())["resource_type:browser"] == 1
+    report = await harness.receipts.reconcile(task_id, lease, namespace=harness.prefix)
+    assert report.status == "unknown" and report.attempts == 1
+    with postgres_connect(harness.settings) as conn, conn.cursor() as cur:
+        cur.execute(sql.SQL("SELECT request,result FROM {} WHERE task_id=%s ORDER BY sequence").format(
+            harness.receipts._queries), (task_id,))
+        queries = cur.fetchall()
+    assert len(queries) == 1
+    assert queries[0]["result"]["status"] == "absent"
+    assert queries[0]["result"]["absence_observation"]["scope"] == "browser_bound_process_set_absence_only"
+    harness.unknown_receipts.append((task_id, lease))
+
+
 def child_browser(prefix, root, ready, before_binding):
     from pathlib import Path
 

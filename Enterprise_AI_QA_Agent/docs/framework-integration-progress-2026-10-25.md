@@ -31374,3 +31374,28 @@ git diff --check
 | A3／H06／§10.1、§11（Browser native scope 已关闭、PG receipt commit 未确认时查询原目标并结算原 receipt） | §755 浏览器 cleanup；§774 Docker receipt 丢失恢复；§796 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss`；复用 `BrowserResourceCleanup`、原 cleanup query journal／receipt，没有生产代码改动 | Chromium＋隔离 PG19／Redis：新增目标 1 passed；既有 cleanup baseline 1 passed；5 个相关消费者模块 222 passed；包含 live lease 的合并运行 13 passed／1 failed（H07 lease_missing）；编译与 diff check 见交付 | 只关闭本机 Chromium、原 scope 已可靠关闭情况下的 receipt commit loss 子出口；未覆盖 open/未知 native scope、远程 browser host、RustFS 与跨主机资源，不代表 A3/H06 总体验收。H07 自然租约首因、P0 其它身份／窗口、A2-2 无站点 SSO 的人工身份、A2-3 总验收及 B/C/D/E/F、E3/E4 仍开放 | 本节与目标测试同一提交，ID 见交付 | |
 
 本步只增加真实 browser 依赖的回执丢失后只读恢复证据。`test_inventory_recovers_browser_when_redis_ownership_is_lost` 的失败作为当前环境失败保留；本步不是 A3 或全系统完成，overall goal 继续 active，粗估仍为 **4–8 周有效开发与验收**，另计可信身份、供应商费用限制、跨主机环境及发布等待。
+
+## 797. v4 A3／H06／§10.1、§11：Browser 进程缺席不能替代 open native scope 关闭证明（2026-11-24）
+
+### 依据、边界与范围
+
+承接 §796 已通过的 closed-scope receipt 恢复。v4 §10.1 将“查询目标缺席”与“拥有完成／收尾权限的证明”分开；`BrowserResourceQueryObservation` 只证明原 allocation 绑定的 PID/create-time 集合缺席，只有既有 `BrowserNativeScopeClosure` 与该 absence proof 同时成立，`PostgresResourceCleanupStore.complete_observed_absence` 才能提交 browser receipt。核对 `BrowserResourceCleanup.query_target/project_closed_scope` 与 `ResourceCleanupTaskHandler._observe_in_progress`，代码已将 open scope 拒绝结算并保留原 running receipt。
+
+参考位置 → 解决的问题 → 本项目采用方式：§796 `test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss` 的真实 positive path、v4 §10.1 对“absence proof 只授予对应权限”的规定，以及既有 `test_cleanup_failure_keeps_capacity_and_never_blindly_retries` 的 process-present no-blind-retry 分支 → 尚缺真实 browser process set 已消失、但 durable native scope 仍 open 时，查询是否会误把缺席提升成完成 → 新增真实 Chromium 负例：取消 owner lease watcher但不执行 native scope close，由生产 cleanup handler 删除进程，在 receipt completed 提交时注入失败，再由另一个 worker identity 执行只读 target query。断言原 scope 仍 open、absence proof 保持 process-set-only、receipt 未完成且资源容量不释放；cleanup adapter 不重复执行。没有生产代码／恢复分支／schema／依赖变更。
+
+### TDD 与实际验证
+
+这是既有证明边界的真实依赖覆盖补齐，没有新产品行为或已证实实现缺陷，因此不伪造产品红测。新增测试先写，直接复现“进程已消失而原 native scope 保持 open”的真实隔离场景：
+
+- 单独 `test_browser_process_absence_does_not_complete_open_scope_receipt` → **1 passed，2.64 秒，无 skip**。
+- 与 §796 closed-scope 正例组成 `test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss` + `test_browser_process_absence_does_not_complete_open_scope_receipt` → **2 passed，3.52 秒，无 skip**；closed scope 精确补结算，open scope 返回 `TaskDeferred`，两者没有共用放宽后的判定。
+- JUnit 原件：`.codex-logs/a3-browser-open-scope-absence-20261124.xml`、`.codex-logs/a3-browser-scope-recovery-pair-20261124.xml`。
+- 另单独复验既有 `test_cleanup_failure_keeps_capacity_and_never_blindly_retries` → **1 failed，2.22 秒**，失败发生在浏览器 session 建立前：startup renewal 看到资源 lease 丢失，导致 StopIteration。它是同一 H07 自然租约环境问题，不是新增 scope 负例；证据 `.codex-logs/a3-browser-cleanup-present-baseline-20261124.xml` 保留，未循环重试。该用例和 §796 的 `test_inventory_recovers_browser_when_redis_ownership_is_lost` 失败都不能被本步 2 个通过样本抵消。
+
+隔离器连接仍仅为 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；真实 Chromium 在本机启动，未访问业务目标。目标测试在同一测试 OS 进程用独立 worker identity 调用正式 handler，不代表独立 OS Worker、远端 browser host、真实 UI 模式或完整 A3/E3/E4。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1、§11（原 browser process set 缺席但 native scope open 时不得结算） | §755 浏览器清理；§774 Docker receipt 查询；§796 closed-scope 正例；§797 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_browser_process_absence_does_not_complete_open_scope_receipt`；只增加 live contract 测试 | 新负例 1 passed；§796 positive／本 negative 当前源码配对 2 passed；既有 present-process case 在启动阶段因 H07 renewal 丢失另有 1 failed（未进入其断言）；隔离 PG／Redis，无服务 skip | 证实 open scope 下不误收敛；未知 scope 仍需原生关闭来源或人工处理，不能仅靠 PID absence。完整 Browser/Runner/RustFS／跨主机 A3、H07 根因、A2-2 无 SSO、P0 其它矩阵及 B/C/D/E/F/E3/E4 继续待验 | 本节与目标测试同一提交，ID 见交付 | |
+
+本步将 A3 browser cleanup 的正负证明边界拆开验证；失败的 H07 样本仍保留，overall goal 继续 active，不将 A3 或全系统标记完成。
