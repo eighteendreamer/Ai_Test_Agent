@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-24，§802）：§54 固定版 Delta reducer `task_path` 次序根因和修复已验证；当前隔离源码复验完整审批恢复模块 **31 passed**，随后 Delta 回放、原生终态和审批 Runtime 三个消费模块 **100 passed，无 skip**，完整 native `messages` 仍严格比较。§795 原精确失败身份复验、§802 全模块与消费证据可作为该消息顺序缺陷的已验证前置；这不关闭 H07 自然短租约首因，旧 `lease_missing` 样本及 §681／§748／§764 时钟证据继续保留，H07 仍属未解 C／§13.3 问题。§800 已提交三模式损坏状态拒绝自动重执行（`1f9794927`）；§801 现源码复核普通消息 projected settlement（54目标模块、五模块跨层 152 passed），不代表 A2-3 全部验收。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；所有本轮 live 用例仅使用专属 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 人工裁决因暂无站点 SSO 和其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、真实供应商／业务目标、容量/SLO、跨主机、E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 **4–8 周**；外部身份、供应商费用上限、目标授权与发布窗口另计。§52／§53及更早失败事实不覆盖。**
+**当前续接入口（2026-11-25，§830）：§53 原审批恢复 `messages` 顺序失败和 §54 固定版 Delta reducer `task_path` 根因／修复已查证；当前隔离复验精确强杀身份 1 passed、审批恢复全模块 31 passed、Delta／native terminal／approval Runtime 消费模块 104 passed，均无 skip，完整 native `messages` 仍严格比较。§830 只确认特定 P0 消息顺序契约当前源码有效，不关闭全部 P0 或 H07；H07 自然短租约首因未知，`lease_missing` 与 §681／§748／§764 时钟证据继续保留。§829 Dispatcher 诊断透传代码已提交 `cc25f4d99`，映射修正已提交 `4bb34192e`；§800 已提交三模式损坏状态拒绝自动重执行（`1f9794927`）；§801 当前普通消息 projected settlement 五模块 152 passed，不代表 A2-3 全矩阵。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；live 验收仅用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 人工裁决因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、真实供应商／业务目标、容量/SLO、跨主机、E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 **4–8 周**；外部身份、供应商费用上限、目标授权与发布窗口另计。§52／§53及更早失败事实不覆盖。**
 
 **前一续接入口（2026-11-24，§795）：P0 审批原生 `messages` 差异已按 §54 的固定版 Delta `task_path` 回放根因和修复处理；在当前源码再次运行 §790 指定的真实强杀恢复身份，严格比较样本 1 passed／41.96 秒，无 skip。H07 的自然短租约问题是另一项 C／§13.3 未定位根因，不能与 P0 消息顺序缺陷合并；§681 的 Redis 时钟跳跃样本、§748 的内核时钟对照和 §764 原参数未复现证据仍有效，不再重复不可靠的共享时钟调节。后续阶段可复用“原生消息顺序缺陷已修复”这一前置，但不宣称 P0/H07 总体关闭。§794 刚完成 E 固定 JMeter 原件经真实 PG ToolArtifact、RustFS 重启和两个独立 loopback API PID 的 136/136 HTTP 回读；该子出口不代表完整 E。A1／A2-1 复用已有实现；A2-2 其余材料／故障窗口与无 SSO 的个人裁决身份、A2-3/A3/B/C/D/E/F、容量/SLO、真实业务目标及 E3/E4 仍开放。整体 goal active，剩余有效开发及验收仍粗估 4–8 周；外部身份、供应商费用上限、目标授权与发布等待另计。历史快照、§52／§53和既有失败事实均保留。**
 
@@ -32738,3 +32738,28 @@ git diff --check -- `
 | C／§6.3、§13.3 H07（Dispatcher admission／settlement／commit 与 monitor 统一消费 Redis 原子续租诊断，保留布尔替身兼容） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825–§828 既有消费者；§829 本步 | `Agent_Server/src/application/orchestration/agent_task_dispatcher.py`；`Agent_Server/tests/test_agent_task_dispatch.py`、`Agent_Server/tests/test_agent_task_monitor.py`、`Agent_Server/tests/test_controlled_case_dispatch.py`、`Agent_Server/tests/test_controlled_case_approval_dispatch.py`、`Agent_Server/tests/test_controlled_case_settlement_dispatch.py`；无 API/schema/依赖变更 | 修复前真实 admission 红测 1 failed；修复后目标／monitor 33 passed，scoped dispatcher 32 passed，delivery fault／recovery 12 passed，controlled case execution／approval 56 passed，compileall／diff check 通过 | 仅关闭 dispatcher admission／settlement／commit 续租诊断透传子出口；H07 自然 `lease_missing` 首因、主动时钟调节来源、第二次失租／重复投递／并发后续输入仍未证明；完整真实性能容器／Kali、A2-2 个人 principal、A2-3、A3、B、D、E、F 其它 E3/E4 与全系统仍未完成 | `cc25f4d99`（已提交且验证） | |
 
 本步没有把隔离 Redis 的 `lease_missing` 诊断绿色或显式 owner 删除当作自然短租约根因修复，没有改 TTL／重试／时钟，也没有通过吞掉异常取得绿色结果；goal 保持 active。整体有效开发与验收粗估仍为 **4–8 周**，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
+
+## 830. v4 P0／§8.3、§15：当前源码复核审批恢复原生 messages 严格比较（2026-11-25）
+
+### 原失败、根因与当前契约
+
+回到 §53 的真实强杀恢复失败和 §54 的固定版修复核对当前依赖。§53 中原生恢复消息总数相同（5 条），但并行工具结果第 2、3 条顺序反转，身份、内容与工具关联字段逐项不同。根因由 §54 的受控复现确认：固定 LangGraph reducer 按 `task_path` 合并 sibling writes，而固定 Postgres saver 的 Delta history 曾按散列 `task_id` 排序；散列任务 ID 不代表 sibling 的路径顺序。修复是在 saver 读取固定版既有 `task_path`／`idx` 后按上游语义排序，再交回官方 reducer／祖先读取；不在比较器中放宽等价，也不自行重造 reducer。
+
+当前 `path_ordered_postgres_saver.py` 保留该排序适配；`native_terminal.py` 仍逐项对比消息身份、次序、内容块和元数据，`messages` 差异会进入完整终态不一致诊断。此前的真实失败证据保留在 §53–§54，本节不重写其失败状态；H07 的自然短租约问题与 Delta 顺序缺陷相互独立。
+
+### 当前源码实际复验
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。`tests.isolated_live_services` 每次只读核验 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`：
+
+- §790 原精确失败身份 `test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]` → **1 passed，36.12 秒，无 skip**。真实独立审批 Worker 被强杀后由恢复 Worker 继续，沿当前原生终态严格比较链核验完整消息。
+- `tests/test_framework_approval_recovery.py` → **31 passed，221.02 秒，无 skip**，覆盖当前审批恢复矩阵与强杀窗口。
+- `tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py tests/test_framework_approval_runtime.py` → **104 passed，105.59 秒，无 skip**，覆盖固定 Delta 次序、native 终态与审批 Runtime 消费。
+- 证据 XML 保存在未跟踪 `Agent_Server/.codex-logs/p0-messages-resume-20261125-first.xml`、`p0-approval-recovery-20261125.xml`、`p0-delta-terminal-consumers-20261125.xml`；不纳入提交。本节没有修改生产代码或测试。
+
+复验确认的是特定原生消息顺序缺陷和依赖消费者在当前源码仍通过；没有运行完整官方 saver conformance、真实供应商或业务目标，也没有覆盖 H07 自然失租根因、所有 P0 部署／升级出口或整个 v4。A2-2 个人裁决 principal 仍待可信个人身份平台，用户已确认当前没有站点 SSO。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3、§15（审批恢复完整原生 `messages` 与原生终态严格一致；Delta 顺序依赖前置） | §53 原失败；§54 根因修复；§795／§802 历史复验；§830 本次复验 | `Agent_Server/src/application/deep_agents/path_ordered_postgres_saver.py`、`native_terminal.py`；`test_framework_approval_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、`test_framework_approval_runtime.py`；本节无代码改动 | 精确身份 1 passed；审批恢复 31 passed；三个消费者 104 passed；无 skip；当前隔离 PG／Redis | 特定消息顺序契约确认有效，可作为不依赖 H07 的后续工作前置；全部 P0、官方 saver conformance、H07 自然短租约与全系统 A1/A2/A3/B/C/D/E/F、E3/E4 仍开放 | 本次只复验与记录；本节文档 commit ID 见交付 |
+
+P0 特定 `messages` 根因经旧红测、固定版本源码与当前回归三方核实，后续可依 v4 §15 推进不依赖 H07 的子步；没有把当前绿色结果写成 P0/H07 总体完成。整体 goal 保持 active，剩余有效开发与验收粗估 **4–8 周**，另计身份、供应商费用上限、真实目标授权、跨主机和发布窗口。
