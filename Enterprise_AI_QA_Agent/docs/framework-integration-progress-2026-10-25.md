@@ -32818,3 +32818,38 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | A2-3／§10.1、§14.1（Dispatcher 当前续租路径消费普通消息／审批 projected settlement） | §801 普通消息当前矩阵；§811／§812 审批 settlement；§829 Dispatcher 统一续租；§832 本次复核 | `test_framework_projected_settlement.py::test_projected_settlement_can_recover_after_two_successor_owner_losses`；`test_framework_approval_settlement.py` 两个既有窗口；本步无代码／测试变更 | 独立 PG19／Redis 下 3 passed，76.80 秒，无 skip；仅选定窗口 | 仅确认 §829 后这些普通消息／审批 settlement 路径无回归；A2-3 全矩阵、其它部署／跨主机窗口、H07 自然短租约首因、A2-2 身份与 A3/B/C/D/E/F／E3/E4 仍开放 | `52340d46d`（已提交且验证记录） |
 
 本步没有把三项通过扩大成 A2-3 或 H07 完成；整体 goal 继续 active，剩余有效开发与验收估时仍为 **4–8 周**，外部身份、费用上限、目标授权、跨主机与发布窗口另计。
+
+## 833. v4 P0／C-H12／§8.3、§13.3：固定版官方 Saver conformance 与 Delta/fencing 当前复验（2026-11-25）
+
+### 依据、固定来源与范围
+
+§830 当前源码复核再次确认审批恢复原生 `messages` 顺序契约，但列明还未对当前源码重跑官方 saver conformance。按 v4 §13.3 H12，需区分官方基础存储能力、项目支持的 Delta history，以及应用 owner 不应被授予的删除／管理扩展。当前解释器实测 `langgraph==1.2.12`、`langgraph-checkpoint==4.2.0`、`langgraph-checkpoint-postgres==3.1.2`、`deepagents==0.7.13`；复用现有 `tests/test_framework_saver_conformance.py` 与原样官方源码，不升级依赖或改生产／测试契约。
+
+参考位置 → 解决的问题 → 本项目采用方式：固定上游 revision `fde3068970679184b68d3d068a92c83c966a4888`、项目 conformance gate 的 17 个逐文件 SHA256、`test_framework_checkpoint_fencing.py` 与 `test_framework_delta_replay_order.py` → 历史 §804 绿色不能单独证明当前 checkout 仍符合官方能力，且官方 aggregate status 不能代替项目对 Delta reader 的强制门 → 用已有官方 source checkout `.codex-logs/d315/upstream`，由当前测试逐文件核验 revision 文件与摘要，在隔离 PostgreSQL schema 上运行官方套件、负控制、owner fencing 及真实 Delta 顺序回归；不开放应用 owner 的删除／管理权限。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。官方 conformance suite 自身校验 source checkout revision 与完整 17 文件摘要；隔离 wrapper 先核对 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 专属数据卷，以及 Redis 8.10.3 DB15 `127.0.0.1:56379/15`，测试运行期不连接共享 PostgreSQL、MySQL 或 Redis：
+
+```powershell
+$env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=(Resolve-Path '.codex-logs/d315/upstream').Path
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_saver_conformance.py `
+  tests/test_framework_checkpoint_fencing.py `
+  tests/test_framework_delta_replay_order.py `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/p0-saver-conformance-20261125-after-832.xml
+# 23 passed／33.90 秒；JUnit 23 tests、0 failure、0 error、0 pytest skip。
+```
+
+官方结果属性逐项为 `put` 17、`put_writes` 10、`get_tuple` 10、`list` 16、`delete_thread` 5、`delta_channel_history` 8 全部 passed，失败／skip 均为 0。`delete_for_runs`、`copy_thread`、`prune` 未被实现检测，各自报告 not detected／1 个 conformance capability skip；因此不把它们报告为能力通过或 pytest 测试通过。负控制暂时将 `ThreadedPostgresSaver.aget_delta_channel_history` 替换为官方 base 默认实现，官方 detector 确认 Delta reader 缺失，项目 gate 确实抛出断言；此替换仅在测试 monkeypatch 范围内。官方 suite 使用随机 `conform_test_<uuid>` schema，结束后的只读复核在隔离数据库确认残留数为 0。
+
+事后只读 schema 盘点最初把 LIKE 通配符写成未绑定的 `%`，触发 psycopg 参数占位符错误；检查项目既有 `SQLAlchemyCursor.execute` 参数契约后改用绑定参数，隔离服务预检通过且查询确认 schema 数为 0。该辅助盘点错误没有影响已经完成的 pytest 执行，也未写入数据库。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3（固定 saver Delta 顺序）；C-H12／§13.3（官方 saver 能力与 owner 权限边界） | §54 根因；§312／§719／§804 历史官方复验；§830 原生消息当前复核；§833 本次 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；本步不改代码或测试 | 固定官方 revision／17 文件摘要门；隔离 PG19／Redis 23 passed、无 pytest skip；官方支持能力 66 个用例零失败，Delta 缺失负控制拒绝通过，临时 schema 清零 | 仅关闭当前源码固定版官方基础能力、支持的 Delta reader、owner fence 子出口；三个未检测扩展仍不支持。P0 全恢复／H07 自然短租约首因、备份恢复与部署兼容、A2-2 个人 principal、A2-3 全矩阵、A3/B/C/D/E/F 及 E3/E4 仍开放 | 本节与本次验证记录同一提交，提交映射随后补齐 |
+
+本步是当前源码的 conformance 复验，没有修复或扩大能力；不把 H12 子出口、`messages` 顺序缺陷根因已解决，扩大为 P0/H07 或全系统完成。整体 goal 保持 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机与发布窗口另计。
