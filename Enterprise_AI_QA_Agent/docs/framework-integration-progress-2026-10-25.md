@@ -32633,3 +32633,40 @@ python -m compileall -q src/application/test_runs/execution_service.py tests/tes
 | C／§6.3、§13.3 H07（API／性能／安全 Runner 共用 RunItem 资源续租消费 Redis 原子诊断，同时保留旧布尔入口） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825 Browser；§826 Docker；§827 本步 | Agent_Server/src/application/test_runs/execution_service.py；Agent_Server/tests/test_case_execution_service.py；无 API/schema/依赖变更 | 修复前目标 1 failed；修复后目标与既有入口 3 passed，执行服务 17 passed／1 skip，租约／Browser／Docker／monitor 42 passed／1 skip，隔离执行服务 18 passed，独立 Redis 1 passed／102 deselected，Runner 消费 32 passed，安全／租约回归 30 passed／106 deselected；compileall／diff check 通过 | 仅关闭 RunItem 资源续租诊断透传子出口；H07 自然 lease_missing 首因、主动时钟调节来源、第二次失租／重复投递／并发后续输入仍未证明；完整真实性能容器／Kali、A2-2 个人 principal、A2-3、A3、B、D、E、F 其它 E3/E4 与全系统仍未完成 | 代码／测试：0c1bc2790；本节记录待提交 |
 
 本步没有把隔离 Redis 诊断绿色或显式 owner 删除当作自然租约修复，没有改 TTL／重试／时钟，也没有通过吞掉异常取得绿色结果；goal 保持 active。整体有效开发与验收粗估仍为 4–8 周，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
+## 828. v4 B／§5.1–§5.2、§13.3 H08/H09：统一上下文当前完整消费者隔离复验（2026-11-25）
+
+### 依据、范围与差异
+
+承接 §749／§750 的 SDK／协议准入、§765／§766 的四种 transport 持久跨 Turn 与原生工具签名、§773 的摘要覆盖、§818／§819 的资产空窗／摘要恢复，以及本轮 §827 的 Runner 续租诊断修复。本步只核对当前 HEAD 的统一上下文消费链：PromptAssembly／ContextBuilder、transcript reader、legacy 夹层、跨 Turn 发布／导入、摘要与 Turn Memory 投影；不把合成 provider 的本机通过写成真实供应商兼容，也不依赖 SSO、MySQL/RustFS 或 H07 自然短租约首因。
+
+参考位置 → 要证明的问题 → 本项目采用方式：src/graph/nodes/prompt_assembler.py 与 context_builder.py 的唯一运行时装配、FrameworkContextService／FrameworkTranscript reader、Session Turn projection／memory projection 及既有四种 SDK loopback Harness → 近期修复和大量历史记录不能代替当前字节的完整消费者回归 → 复用现有测试入口，在独立 PostgreSQL 19／pgvector 0.8.6 与 Redis DB15 下逐模块执行，保留环境 skip，不新增装配、过滤或恢复分支。
+
+### 实际验证
+
+~~~powershell
+# 独立 PG19／Redis，跨 Turn runtime
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest tests/test_framework_context_runtime.py -q -x -rs --tb=short
+# 44 passed／204.13 秒；无 skip/failure/error
+
+# 独立 PG19／Redis，transcript／project／turn-context
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest tests/test_framework_context_transcript.py tests/test_framework_turn_context.py tests/test_framework_project_context.py -q -x -rs --tb=short
+# 92 passed／7.86 秒；无 skip/failure/error
+
+# 独立 PG19／Redis，reader／turn projection／turn memory
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest tests/test_framework_transcript_reader_admission.py tests/test_framework_turn_projection.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py -q -x -rs --tb=short
+# 103 passed／21.43 秒；无 skip/failure/error
+
+# PromptAssembly 与未启用独立服务的当前环境证据
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_prompt_assembly_service.py tests/test_framework_transcript_reader_admission.py tests/test_framework_turn_projection.py tests/test_framework_turn_memory_projection.py tests/test_framework_turn_memory_reconciliation.py -q -x -rs --tb=short
+# 76 passed、29 skipped；skip 均为既有真实 PostgreSQL／Redis 门控，不计为通过
+~~~
+
+上述 live 命令均实际预检独立 PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test 与 Redis 8.10.3 DB15 127.0.0.1:56379/15；未连接共享 bigdata-major／5432、共享 Redis、WSL 时钟、MySQL/RustFS、供应商或业务目标。相关源码／测试 compileall 与限定路径 git diff --check 通过。本步未修改代码、API、schema、依赖或生产开关。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1–§5.2、§13.3 H08/H09（统一装配、跨 Turn transcript、legacy 夹层、摘要与 Memory 投影当前消费者） | §749／§750／§765／§766／§773；§818／§819；§828 本步 | src/graph/nodes/prompt_assembler.py、src/graph/nodes/context_builder.py、现有 context/transcript/turn projection 测试；本步无源码／测试改动 | 独立 runtime 44 passed；transcript/project/turn-context 92 passed；reader／projection／memory 103 passed；本地装配组 76 passed／29 环境 skip；compileall／diff check 通过 | 仅关闭本机固定 SDK＋loopback provider、PG19／Redis 的当前 B 消费者回归；真实供应商签名／计费、独立 API/Worker／跨主机、全身份访问主体、B 阶段总验收及 H07、A2-2 个人 principal、A2-3/A3/C/D/E/F 与 E3/E4 仍未完成 | 本节记录待提交 |
+
+本步没有把环境 skip 改成通过，也没有把合成 provider 绿色结果写成真实供应商验收；goal 保持 active。整体有效开发与验收粗估仍为 4–8 周，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
