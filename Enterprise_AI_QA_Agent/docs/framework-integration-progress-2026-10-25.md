@@ -2,7 +2,9 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-24，§792）：继续 E／§12.2、§13.1–13.4、§15，在 §791 已真实通过的正式 JMeter smoke／RustFS 原件回读基础上，补验证 RustFS 容器重启后由全新 ArtifactStorageService 回读完整对象；真实隔离 PG19／pgvector 0.8.6、Redis、Docker 与固定镜像 live 模块 4 passed，Adapter／Runner 42 passed。§792 只关闭该 smoke 的容器及客户端重启持久性子出口，不代表独立 API 进程重启、容量/SLO、E3/E4 或 E 全阶段通过。P0 原生 messages 严格样本仍以 §790 的当前源码验证为准；H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。§52、§53 及后续历史快照保留，不覆盖旧结果。**
+**当前续接入口（2026-11-24，§793）：继续 E／§12.2、§13.1–13.4、§15，正式 JMeter Runner 对象经 RustFS 重启和全新 ArtifactStorageService 后，136/136 个对象又通过现有会话 artifact content 路由返回并按 SHA256／大小验真；另用真实隔离 PG19／Redis／固定 digest 临时 RustFS 跑现有 API 下载完整性套件，4 passed，无 skip。§793 的性能对象查询使用小型端口替身，ASGI 运行未启动独立 API OS 进程；不能据此宣称独立 API 进程重启验收。E 容量/SLO、真实业务目标、AgentCase 全阶段与 E3/E4仍开放。P0 messages 以 §790 为最新适用证据；H07、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。旧续接快照、§52／§53及历史结果均保留。**
+
+**前一续接入口（2026-11-24，§792）：继续 E／§12.2、§13.1–13.4、§15，在 §791 已真实通过的正式 JMeter smoke／RustFS 原件回读基础上，补验证 RustFS 容器重启后由全新 ArtifactStorageService 回读完整对象；真实隔离 PG19／pgvector 0.8.6、Redis、Docker 与固定镜像 live 模块 4 passed，Adapter／Runner 42 passed。§792 只关闭该 smoke 的容器及客户端重启持久性子出口，不代表独立 API 进程重启、容量/SLO、E3/E4 或 E 全阶段通过。P0 原生 messages 严格样本仍以 §790 的当前源码验证为准；H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。§52、§53 及后续历史快照保留，不覆盖旧结果。**
 
 **当前续接入口（2026-11-23，§744）：以 §52 已提交实现为基线，保留 §53 及其后续事实；§715–§717 在规定审批强杀窗口严格比较原生 `messages`，但 P0 H07 自然短租约首因仍未查明（§741）。A1／A2-1 复用已验证的 ACK-only／唯一 finalizer。A2-2 有未知效果观察 journal、API 与进度投影；用户确认暂无站点级 SSO，个人裁决身份和正式对账仍待。E 阶段已通过固定 pgvector 0.8.6 的隔离 PG19/JMeter smoke、JMeter 报告恢复链、§743 k6／构建 App／Chromium 产品链，以及 §744 实际 k6 项目归属／API 重启回读；§744 的 1 VU 本机 MockTarget 仅验证基线隔离与回读，不代表容量基线。`bigdata-major` 共享 PostgreSQL 仍不访问、不修改；live PG 只使用 `127.0.0.1:55439` 独立实例。E 的批准负载计划／逐级加压与容量基线、AI 流式指标、真实对象存储与 AgentCase 全阶段验收，H07、A2-2 其它窗口、A2-3、A3、B/C/D/F、E3/E4 及全系统验收仍开放，整体 goal active；本快照不覆盖后文历史结果。**
 
@@ -31252,3 +31254,33 @@ git diff --check
 | E／§12.2、§13.1–13.4、§15（正式 Runner 原件跨 RustFS 容器重启持久性） | §784 Runner 方法；§785 lease/allocation；§786 原失败；§791 原件与 receipt；§792 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；生产实现与依赖未改 | 单项真实验收 1 passed；live 模块 4 passed／无 skip；Adapter/Runner 42 passed；隔离 PG19／Redis／Docker／RustFS；重启后 136/136 对象 hash/大小一致；receipt completed；compileall／diff check 通过 | 只关闭本 smoke 的对象服务容器重启与新客户端读取子出口；未测 Runner/API 独立进程重启后的历史下载、真实业务目标、容量/SLO、正式基线、AI TTFT／Token throughput、AgentCase 全阶段、E3/E4。P0 严格 messages 样本以 §790 为证；H07、A2-2 个人身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放 | `ab01d1e6b` |
 
 本步没有连接共享 PG/MySQL/RustFS，没有修改用户 v3 草稿或清理原有 `.codex-logs/`，没有下载镜像、升级依赖、启用生产路由或调用付费模型。整体 v4 goal 继续 active；全系统有效开发和验收仍粗估 **4–8 周**，取决于外部身份/费用限制、E3 供应商与目标验收及 E4 发布窗口。
+
+## 793. v4 E／§12.2、§13.1–13.4、§15：Runner 原件重启后经正式会话下载路由消费（2026-11-24）
+
+### 依据、缺口与范围
+
+续接 §792 留下的会话 artifact content 路由出口。现有 API `GET /api/v1/sessions/{session_id}/artifacts/{artifact_id}/content` 在 RustFS URI 上经 ArtifactStorageService 读取，并校验记录中的 SHA256／字节数；现有 `test_ai_stream_load_download.py` 已覆盖下载、跨 session 拒绝与同尺寸损坏拒绝，但需显式 live RustFS 环境。本步将这两个已有契约连到 §791／§792 的真实 JMeter Runner 原件，确认容器重启和 fresh client 后仍能经同一路由读取。没有新增 API 或生产逻辑。
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/api/routes/sessions.py::get_session_artifact_content` 与 `tests/test_ai_stream_load_download.py` 的 FastAPI／ASGITransport 用法 → §792 只直接调用 ArtifactStorageService，尚未由正式 consumer route 读取 JMeter 对象 → 在同一 Runner smoke 测试中用现有 route 和 ASGITransport，对重启后 136 个原件逐个发起 content 请求并检查 HTTP 200、字节数及 SHA256；该夹具的 session/artifact 查找使用 SimpleNamespace 端口替身。另单独运行现有下载完整性用例，使用真实 PostgreSQL session／ToolJob、真实 RustFS 与本地 loopback 合成供应商。测试不启动独立 API OS 进程，不将 ASGITransport 描述为网络服务验收。
+
+### TDD 与验证
+
+这是跨层验收覆盖补齐，未发现生产路由或存储实现故障；没有造红测，也没有改生产代码。新增断言覆盖 Runner manifest → RustFS 原件 → session artifact content route 的响应完整性。现有消费者测试同时保留同尺寸篡改拒绝与异 session 404 契约。
+
+使用 `E:\MiniConda3\envs\Agent\python.exe`，工作目录 `Agent_Server`。独立 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 `127.0.0.1:56379/15` 均由 `tests.isolated_live_services` 预检：
+
+- `RUN_LIVE_JMETER_563=1`、`RUN_LIVE_DOCKER_TESTS=1` 后，指定 `test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt` → **1 passed，28.73 秒**；RustFS 重启后 136/136 原件经现有 ASGI content route 返回 200，响应大小／SHA256 一致。
+- 同样 flags 后运行 `tests/test_performance_jmeter_default_image_live.py` → **4 passed，71.17 秒，无 skip/deselect**。
+- `test_ai_stream_load_download.py` 首次按默认环境运行 **4 skipped**，原因是 `RUN_LIVE_RUSTFS_TESTS` 未启用；未使用仓库默认 RustFS endpoint。随后启动任务专属固定 digest RustFS v1.0.4 容器、随机凭据／bucket／volume／network／loopback 端口，并显式设置 endpoint 与 `RUN_LIVE_RUSTFS_TESTS=1` 重跑 → **4 passed，20.65 秒，无 skip**。运行期间是隔离 PG／Redis、真实 RustFS、正式会话 content route 和本地 loopback 合成模型；无第三方供应商调用。
+- 路由消费者证据对每个 transport 均记录原件与同大小损坏件的不同 SHA256、相同字节数及 HTTP 409；route 同时验证外 session 返回 404。性能 Runner smoke 的 JSON 记录 `api_download_count=136`。
+- `python -X utf8 -m py_compile tests/test_performance_jmeter_default_image_live.py`、最终 `compileall` 及 scoped `git diff --check` → 通过；Ruff／mypy 未运行。
+
+真实 RustFS 专属服务测试结束后已删除它创建的对象、容器、volume、network；Docker 查询未见本步 `qa-e793-rustfs-*` 残留。Runner 集成证据保留于 `Agent_Server/.codex-logs/e793-jmeter-api-postrestart/`、`Agent_Server/.codex-logs/e793-jmeter-api-postrestart-full/`；现有下载 API 契约证据保留于 `Agent_Server/.codex-logs/e793-session-api-live/`，均未暂存。凭据不写入证据。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.1–13.4、§15（Runner 原件→RustFS 重启→现有 artifact content consumer） | §784 Runner 方法；§785 lease/allocation；§786 原失败；§791 写入与 receipt；§792 服务重启；§793 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；`Agent_Server/tests/test_ai_stream_load_download.py`；生产实现与依赖未改 | Runner live 模块 4 passed／无 skip；API integrity consumer 4 passed／无 skip；136/136 原件 HTTP 200 与 hash/size 一致；同尺寸损坏 4/4 HTTP 409；cleanup receipt completed；compileall／diff check 通过 | session/artifact lookup 的 Runner 测试适配器是替身；ASGITransport 不是独立 API OS 进程。未验证部署 API 进程重启后从 PG 读取真实 ToolArtifactRecord 并下载 Runner JMeter 条目；真实业务目标、容量/SLO、AI TTFT／Token throughput、完整 AgentCase、E3/E4 仍待。P0 messages 以 §790 为最新适用证据；H07、A2-2、A2-3/A3/B/C/D/F 与全系统目标继续开放 | 本步提交后回填 |
+
+本步未连接共享 RustFS／数据库、未读取默认本地 RustFS endpoint、未改变生产路由或依赖、未启用生产模式，也未调用付费模型。整体 v4 goal 继续 active；全系统有效开发及验收仍粗估 **4–8 周**，外部身份、供应商费用限制和 E4 发布窗口另计。

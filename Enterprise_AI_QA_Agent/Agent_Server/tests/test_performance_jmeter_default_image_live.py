@@ -13,9 +13,12 @@ import subprocess
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from psycopg import sql
 
+from src.api.routes.sessions import router as sessions_router
 from src.application.performance.engine_adapter import RunOptions
 from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.application.performance.perf_runner_service import ExecutionResult, PerfRunnerService
@@ -688,6 +691,62 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
         (evidence / "restart-round-trips.json").write_text(json.dumps(restart_round_trips,
             ensure_ascii=False, indent=2), encoding="utf-8")
 
+        download_records = {}
+        download_sources = {}
+        for artifact in artifacts:
+            artifact_id = f"jmeter-{uuid4().hex}"
+            download_records[artifact_id] = SimpleNamespace(
+                id=artifact_id,
+                session_id=run_context["session_id"],
+                metadata={
+                    "filename": Path(artifact["relative_path"]).name,
+                    "sha256": artifact["sha256"],
+                    "size_bytes": artifact["size_bytes"],
+                },
+                label=Path(artifact["relative_path"]).name,
+                path=artifact["path"],
+            )
+            download_sources[artifact_id] = artifact
+
+        async def get_session(session_id):
+            if session_id != run_context["session_id"]:
+                raise KeyError(session_id)
+            return SimpleNamespace(id=session_id)
+
+        async def get_artifact(artifact_id):
+            return download_records.get(artifact_id)
+
+        download_app = FastAPI()
+        download_app.include_router(sessions_router, prefix="/api/v1")
+        download_app.state.session_service = SimpleNamespace(get_session=get_session)
+        download_app.state.tool_job_service = SimpleNamespace(get_artifact=get_artifact)
+        download_app.state.artifact_storage_service = objects
+        download_app.state.settings = settings
+        api_downloads = []
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=download_app),
+            base_url="http://owned-app",
+        ) as client:
+            for artifact_id, record in download_records.items():
+                artifact = download_sources[artifact_id]
+                response = await client.get(
+                    f"/api/v1/sessions/{record.session_id}/artifacts/{artifact_id}/content"
+                )
+                assert response.status_code == 200, (
+                    artifact["relative_path"], response.status_code, response.text[:500]
+                )
+                assert len(response.content) == artifact["size_bytes"], artifact["relative_path"]
+                assert hashlib.sha256(response.content).hexdigest() == artifact["sha256"], artifact["relative_path"]
+                api_downloads.append({
+                    "relative_path": artifact["relative_path"],
+                    "status_code": response.status_code,
+                    "size_bytes": len(response.content),
+                    "sha256": artifact["sha256"],
+                })
+        assert len(api_downloads) == len(artifacts)
+        (evidence / "api-downloads.json").write_text(json.dumps(api_downloads,
+            ensure_ascii=False, indent=2), encoding="utf-8")
+
         entries = [json.loads(fields["payload"]) for _, fields in
             await lease_manager._client.xrange(lease_manager._cleanup_stream)]
         assert len(entries) == 1
@@ -714,6 +773,7 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
             "artifact_count": len(artifacts),
             "round_trip_count": len(round_trips),
             "restart_round_trip_count": len(restart_round_trips),
+            "api_download_count": len(api_downloads),
             "smoke_passed": smoke.passed,
             "checked_status": smoke.checked_status,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
