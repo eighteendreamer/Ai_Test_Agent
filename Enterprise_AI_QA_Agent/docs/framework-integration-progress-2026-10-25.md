@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-25，§831）：§830 当前隔离复验确认特定审批恢复 `messages` 顺序契约：精确强杀身份 1 passed、完整恢复模块 31 passed、Delta/native terminal/approval Runtime 消费 104 passed，无 skip；§54 的 `task_path` 根因修复与严格比较仍在当前源码。§831 推进 D／§12.2、§13.3 H11：真实红测发现 SSH 显式端口 0 被来源归一化静默改成默认 22，当前契约测试 20 passed，全代码审查回归 208 passed／19 skipped（服务环境项不计通过）；SSH 端口模型与六个工具 schema 已同步边界。H07 自然短租约首因未知，`lease_missing` 与 §681／§748／§764 时钟证据保留；§829 Dispatcher 诊断代码提交 `cc25f4d99`，映射修正 `4bb34192e`；§800 三模式损坏状态拒绝重执行 `1f9794927`；§801 普通消息 projected settlement 五模块 152 passed 仍不代表 A2-3 全矩阵。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；live 验收仅用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 人工裁决因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、真实供应商／业务目标、容量/SLO、跨主机、E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 **4–8 周**；外部身份、供应商费用上限、目标授权与发布窗口另计。§52／§53及更早失败事实不覆盖。**
+**当前续接入口（2026-11-25，§832）：§830 当前隔离复验确认特定审批恢复 `messages` 顺序契约：精确强杀身份 1 passed、完整恢复模块 31 passed、Delta/native terminal/approval Runtime 消费 104 passed，无 skip；§54 的 `task_path` 根因修复与严格比较仍在当前源码。§831 推进 D／§12.2、§13.3 H11：SSH 显式端口 0 静默回退根因经红测修复，目标 20 passed、全代码审查 208 passed／19 skipped；代码提交 `464489ea6`，映射修正 `997949db6`。§832 在 §829 Dispatcher 统一续租实现之后复核 A2-3：普通消息多代失租、审批 projected 后两代独立 Worker finish 前强杀、审批重复失租谱系共 3 passed／76.80 秒，无 skip；仅证明所选窗口未回归，不代表 A2-3 全矩阵。H07 自然短租约首因未知，`lease_missing` 与 §681／§748／§764 时钟证据保留；§829 Dispatcher 诊断代码提交 `cc25f4d99`，映射修正 `4bb34192e`；§800 三模式损坏状态拒绝重执行 `1f9794927`；§801 普通消息 projected settlement 五模块 152 passed。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；live 验收仅用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 人工裁决因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、真实供应商／业务目标、容量/SLO、跨主机、E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 **4–8 周**；外部身份、供应商费用上限、目标授权与发布窗口另计。§52／§53及更早失败事实不覆盖。**
 
 **前一续接入口（2026-11-24，§795）：P0 审批原生 `messages` 差异已按 §54 的固定版 Delta `task_path` 回放根因和修复处理；在当前源码再次运行 §790 指定的真实强杀恢复身份，严格比较样本 1 passed／41.96 秒，无 skip。H07 的自然短租约问题是另一项 C／§13.3 未定位根因，不能与 P0 消息顺序缺陷合并；§681 的 Redis 时钟跳跃样本、§748 的内核时钟对照和 §764 原参数未复现证据仍有效，不再重复不可靠的共享时钟调节。后续阶段可复用“原生消息顺序缺陷已修复”这一前置，但不宣称 P0/H07 总体关闭。§794 刚完成 E 固定 JMeter 原件经真实 PG ToolArtifact、RustFS 重启和两个独立 loopback API PID 的 136/136 HTTP 回读；该子出口不代表完整 E。A1／A2-1 复用已有实现；A2-2 其余材料／故障窗口与无 SSO 的个人裁决身份、A2-3/A3/B/C/D/E/F、容量/SLO、真实业务目标及 E3/E4 仍开放。整体 goal active，剩余有效开发及验收仍粗估 4–8 周；外部身份、供应商费用上限、目标授权与发布等待另计。历史快照、§52／§53和既有失败事实均保留。**
 
@@ -32788,3 +32788,33 @@ P0 特定 `messages` 根因经旧红测、固定版本源码与当前回归三�
 | D／§12.2、§13.3 H11（代码审查 SSH 来源端口有效性与输入 schema 同步） | §820 来源类型边界；§831 本步 | `Agent_Server/src/modes/code_review_mode/models.py`、`project_source.py`、`Agent_Server/src/registry/tools.py`；`Agent_Server/tests/test_code_review_project_source.py` | 修复前 15 failed／3 passed；修复后目标 20 passed；全代码审查 208 passed／19 skipped；compileall／diff check 通过 | 仅关闭 SSH 来源端口“缺席默认值”与范围校验子出口；真实固定项目／API-Worker／存储服务质量基线、D 完整恢复流式与 E3/E4 仍待；P0/H07、A2-2 身份、A2-3/A3/B/C/E/F 与全系统目标继续开放 | `464489ea6`（已提交且验证） |
 
 本步只改变显式 SSH 端口的边界处理，未发起 SSH 请求、未更改执行命令、未升级依赖或增加公共 API；缺省端口仍是 22。代码审查首模式及完整 v4 goal 继续 active，整体有效开发与验收粗估 **4–8 周**，另计 SSO、真实目标授权、供应商费用、跨主机与发布窗口。
+
+## 832. v4 A2-3／§10.1、§14.1：Dispatcher 续租收敛后复核普通消息与审批结算窗口（2026-11-25）
+
+### 依据与范围
+
+§829 将 admission／settlement／commit 与 monitor 的资源 lease renew 诊断统一经 Dispatcher 入口处理。该改动必须继续保持 A2-3 的既有语义：普通消息及审批投影完成后，Worker 只核对原应用提交、stage 与 settlement 谱系，再 finish 原任务；不得回到 Runtime／finalizer，也不得重置失租前任 task／attempt。本步按 v4 §10.1、§14.1 与 §801／§811／§812 的范围复核这些直接消费方，没有预期新的产品行为改变。
+
+参考位置 → 解决的问题 → 本项目采用方式：`tests/test_framework_projected_settlement.py::test_projected_settlement_can_recover_after_two_successor_owner_losses`、`tests/test_framework_approval_settlement.py` 的独立 Worker finish 前强杀格与重复 expiry 测试 → §829 改过共享 Dispatcher 续租调用，但旧 §801／§812 回归在该代码提交前 → 使用当前隔离 PG19／Redis DB15，只重跑普通消息两代后继、审批 projected 后 finish 前连续强杀和审批重复失租三个既有窗口；不改测试或产品代码、不触碰共享数据库。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，固定解释器 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_projected_settlement.py::test_projected_settlement_can_recover_after_two_successor_owner_losses `
+  'tests/test_framework_approval_settlement.py::test_independent_workers_only_settle_after_projected_approval_kill[settlement_before_finish]' `
+  tests/test_framework_approval_settlement.py::test_settlement_repeated_expiry_preserves_all_terminal_attempts `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-3-current-post-dispatcher-20261125.xml
+# 隔离预检：PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test，
+# Redis 8.10.3 127.0.0.1:56379/15；3 passed／76.80 秒，无 skip。
+```
+
+用例核对普通消息两代 settlement successor 连续失租后的谱系，审批投影后连续两个独立 Worker 在 `finish` 前被强杀并由原 settlement 协议完成，以及审批重复 expiry 的三代历史终态保留。它们通过固定 SDK／loopback provider 与真实本地 PostgreSQL／Redis；不是第三方供应商或正式领域 Runner，也没有复现 H07 自然时钟跳跃现场。本步没有修改生产／测试代码；测试 JUnit 留在未跟踪 `.codex-logs/`。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（Dispatcher 当前续租路径消费普通消息／审批 projected settlement） | §801 普通消息当前矩阵；§811／§812 审批 settlement；§829 Dispatcher 统一续租；§832 本次复核 | `test_framework_projected_settlement.py::test_projected_settlement_can_recover_after_two_successor_owner_losses`；`test_framework_approval_settlement.py` 两个既有窗口；本步无代码／测试变更 | 独立 PG19／Redis 下 3 passed，76.80 秒，无 skip；仅选定窗口 | 仅确认 §829 后这些普通消息／审批 settlement 路径无回归；A2-3 全矩阵、其它部署／跨主机窗口、H07 自然短租约首因、A2-2 身份与 A3/B/C/D/E/F／E3/E4 仍开放 | 本节为当前源码复验记录，文档 commit ID 见交付 |
+
+本步没有把三项通过扩大成 A2-3 或 H07 完成；整体 goal 继续 active，剩余有效开发与验收估时仍为 **4–8 周**，外部身份、费用上限、目标授权、跨主机与发布窗口另计。
