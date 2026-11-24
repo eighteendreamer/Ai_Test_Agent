@@ -30947,3 +30947,48 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m ruff --version
 | E 性能 Harness／§12.2、§13.1–13.4、§15 | §780–§782 ramp 与统一报告；§783 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py`；生产实现未修改 | 默认 `alpine/jmeter:5.6.3` 实际容器 1 passed；adapter／Runner 42 passed；compileall／diff check 通过。只用 network-none loopback responder，无共享服务 | 正式报告/API／RustFS 重启回读需改用隔离 MySQL 后再验收；经实际目标的批准负载、版本化容量基线、AI 流式指标、完整 AgentCase Harness 与 E3/E4 仍开放。P0 原生 `messages` 根因见 §54 且当前严格样本见 §762；H07 自然短租约首因仍未确定；A2-2 无站点 SSO 的个人裁决身份、A2-3/A3/B/C/D/F 及全系统发布验收继续开放 | 本节与 live 测试同一提交；ID 见交付 | |
 
 本步关闭“默认 JMeter 5.6.3 尚无实际执行证据”这一局部版本出口，不代表 E 阶段或整体目标完成。goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，正式目标阈值、可信身份、供应商费用上限、跨主机与发布等待另计。
+
+## 784. v4 E／§12.2、§13.1–13.4、§15：默认 JMeter 经正式 Runner 方法执行 ramp 与 smoke（2026-11-24）
+
+### 依据与范围
+
+§783 的固定默认镜像验收直接调用 `JMeterEngineAdapter`，实际验证生成 JMX、阶段解析和报告，但没有经过生产 `PerfRunnerService.execute`／`run_smoke` 方法。v4 §12.2／§13.1 要求对应模式使用领域 Runner 与可追溯 Harness，因此本步在相同固定镜像、闭环 ramp、容器内 loopback responder 上，调用正式 Runner 服务方法并断言其实际返回的 `PerfRun`、阶段汇总、JTL smoke 状态核验。
+
+参考位置 → 问题 → 本项目采用方式：`PerfRunnerService.execute` 的现有 run 状态／指标解析路径、`run_smoke` 的实际请求核验，以及 §783 的 network-none 默认镜像脚手架 → 上一步只证明 adapter/parser/report 组合，尚未证明正式 Runner 方法消费默认镜像结果 → 新 live 测试实例化真实 `PerfRunnerService` 并实际执行 `execute` 和 `run_smoke`；只在其 Docker allocation 边界覆写 `_run_in_docker`，用 `docker run --network none` 执行 JMeter，结果继续由原 Runner／adapter／请求核验消费。没有绕开或替换 Runner 方法、解析器、JTL 与报告断言。
+
+这是本机 loopback、E1 机制验证。测试没有连接 MySQL／PostgreSQL／Redis／RustFS；不覆盖生产 `DockerResourceManager` 租约／allocation、持久对象写入、正式 API、Runner 进程重启或历史回读。
+
+### TDD 与实测
+
+首次运行新增测试时实际 **1 failed／1 deselected**，堆栈为 `NameError: name 'result' is not defined`：测试辅助类插入时将原 §783 版本测试的后半断言放入 Runner 测试函数。失败发生在 Runner `execute`、`run_smoke` 及其返回断言之后，属于测试文件结构错误，不是产品红测；修正测试边界后同一目标 **1 passed／1 deselected**。第一次失败原件和随后通过证据均保留在 `.codex-logs/e784-jmeter-default-runner-20261124/`，没有删除或覆盖历史失败。
+
+```powershell
+# 工作目录 Agent_Server；使用已缓存默认 alpine/jmeter:5.6.3；容器网络 none。
+$env:RUN_LIVE_JMETER_563='1'
+$env:QA_JMETER_563_RUNNER_EVIDENCE_DIR='.codex-logs/e784-jmeter-default-runner-20261124'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_performance_jmeter_default_image_live.py -k performance_runner_methods `
+  -q -x -rs --tb=short
+# 首轮测试自身 NameError：1 failed／1 deselected；修正后 1 passed／1 deselected，19.90 秒。
+
+$env:QA_JMETER_563_EVIDENCE_DIR='.codex-logs/e783-jmeter-default-563-20261124'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_performance_jmeter_default_image_live.py -q -x -rs --tb=short
+# 2 passed／35.51 秒，无 skip。
+# 正式 Runner execute 返回 completed；4,127 个请求按阶段 200／653／3,274 分组，和为 4,127。
+# smoke 的真实 JTL 状态断言为 passed，3/3 HTTP 200。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py -q -x -rs --tb=short
+# 42 passed／1.31 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_performance_jmeter_default_image_live.py
+git diff --check
+# compileall 与 diff check 退出码均为 0；存在工作树 LF→CRLF 提示。Ruff 未运行，见 §783 环境记录。
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能 Runner／§12.2、§13.1–13.4、§15 | §783 默认镜像；§784 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_image_flows_through_performance_runner_methods`；生产实现未修改 | 真实 JMeter 5.6.3＋loopback，经生产 `PerfRunnerService.execute`／`run_smoke`；2 个 live 测试 passed、adapter／Runner 42 passed、compileall／diff check 通过。容器租约与制品写入是测试替身边界 | 生产 DockerResourceManager 的隔离 PG19／Redis 租约与 allocation、RustFS 工件、正式 API／重启恢复链仍待独立资源验收；共享 MySQL fixture 仍禁止运行。批准真实目标阈值、版本化容量基线、AI 流式质量指标、完整 AgentCase Harness 与 E3/E4 未完成；P0／H07、A2-2 无 SSO 身份及 A2-3/A3/B/C/D/F 与整体 v4 继续开放 | 本节与测试同一提交；ID 见交付 | |
+
+本步只补足默认 JMeter 5.6.3 经正式 Runner 方法及 JTL 核验的 E1 证据，不表示 E2/E3、完整 E 或全系统完成。goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，外部身份、正式目标与阈值、供应商费用上限、跨主机和发布等待另计。
