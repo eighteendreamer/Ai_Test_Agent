@@ -32785,6 +32785,6 @@ P0 特定 `messages` 根因经旧红测、固定版本源码与当前回归三�
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| D／§12.2、§13.3 H11（代码审查 SSH 来源端口有效性与输入 schema 同步） | §820 来源类型边界；§831 本步 | `Agent_Server/src/modes/code_review_mode/models.py`、`project_source.py`、`Agent_Server/src/registry/tools.py`；`Agent_Server/tests/test_code_review_project_source.py` | 修复前 15 failed／3 passed；修复后目标 20 passed；全代码审查 208 passed／19 skipped；compileall／diff check 通过 | 仅关闭 SSH 来源端口“缺席默认值”与范围校验子出口；真实固定项目／API-Worker／存储服务质量基线、D 完整恢复流式与 E3/E4 仍待；P0/H07、A2-2 身份、A2-3/A3/B/C/E/F 与全系统目标继续开放 | 代码／测试／记录同提交，commit ID 见交付 |
+| D／§12.2、§13.3 H11（代码审查 SSH 来源端口有效性与输入 schema 同步） | §820 来源类型边界；§831 本步 | `Agent_Server/src/modes/code_review_mode/models.py`、`project_source.py`、`Agent_Server/src/registry/tools.py`；`Agent_Server/tests/test_code_review_project_source.py` | 修复前 15 failed／3 passed；修复后目标 20 passed；全代码审查 208 passed／19 skipped；compileall／diff check 通过 | 仅关闭 SSH 来源端口“缺席默认值”与范围校验子出口；真实固定项目／API-Worker／存储服务质量基线、D 完整恢复流式与 E3/E4 仍待；P0/H07、A2-2 身份、A2-3/A3/B/C/E/F 与全系统目标继续开放 | `464489ea6`（已提交且验证） |
 
 本步只改变显式 SSH 端口的边界处理，未发起 SSH 请求、未更改执行命令、未升级依赖或增加公共 API；缺省端口仍是 22。代码审查首模式及完整 v4 goal 继续 active，整体有效开发与验收粗估 **4–8 周**，另计 SSO、真实目标授权、供应商费用、跨主机与发布窗口。
