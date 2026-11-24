@@ -32630,7 +32630,7 @@ python -m compileall -q src/application/test_runs/execution_service.py tests/tes
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H07（API／性能／安全 Runner 共用 RunItem 资源续租消费 Redis 原子诊断，同时保留旧布尔入口） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825 Browser；§826 Docker；§827 本步 | Agent_Server/src/application/test_runs/execution_service.py；Agent_Server/tests/test_case_execution_service.py；无 API/schema/依赖变更 | 修复前目标 1 failed；修复后目标与既有入口 3 passed，执行服务 17 passed／1 skip，租约／Browser／Docker／monitor 42 passed／1 skip，隔离执行服务 18 passed，独立 Redis 1 passed／102 deselected，Runner 消费 32 passed，安全／租约回归 30 passed／106 deselected；compileall／diff check 通过 | 仅关闭 RunItem 资源续租诊断透传子出口；H07 自然 lease_missing 首因、主动时钟调节来源、第二次失租／重复投递／并发后续输入仍未证明；完整真实性能容器／Kali、A2-2 个人 principal、A2-3、A3、B、D、E、F 其它 E3/E4 与全系统仍未完成 | 代码／测试：0c1bc2790；本节记录待提交 |
+| C／§6.3、§13.3 H07（API／性能／安全 Runner 共用 RunItem 资源续租消费 Redis 原子诊断，同时保留旧布尔入口） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825 Browser；§826 Docker；§827 本步 | Agent_Server/src/application/test_runs/execution_service.py；Agent_Server/tests/test_case_execution_service.py；无 API/schema/依赖变更 | 修复前目标 1 failed；修复后目标与既有入口 3 passed，执行服务 17 passed／1 skip，租约／Browser／Docker／monitor 42 passed／1 skip，隔离执行服务 18 passed，独立 Redis 1 passed／102 deselected，Runner 消费 32 passed，安全／租约回归 30 passed／106 deselected；compileall／diff check 通过 | 仅关闭 RunItem 资源续租诊断透传子出口；H07 自然 lease_missing 首因、主动时钟调节来源、第二次失租／重复投递／并发后续输入仍未证明；完整真实性能容器／Kali、A2-2 个人 principal、A2-3、A3、B、D、E、F 其它 E3/E4 与全系统仍未完成 | 代码／测试：0c1bc2790；代码／测试：0c1bc2790；记录：c4de795bf（已提交且验证） |
 
 本步没有把隔离 Redis 诊断绿色或显式 owner 删除当作自然租约修复，没有改 TTL／重试／时钟，也没有通过吞掉异常取得绿色结果；goal 保持 active。整体有效开发与验收粗估仍为 4–8 周，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
 ## 828. v4 B／§5.1–§5.2、§13.3 H08/H09：统一上下文当前完整消费者隔离复验（2026-11-25）
@@ -32667,6 +32667,6 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_prompt_assembly
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| B／§5.1–§5.2、§13.3 H08/H09（统一装配、跨 Turn transcript、legacy 夹层、摘要与 Memory 投影当前消费者） | §749／§750／§765／§766／§773；§818／§819；§828 本步 | src/graph/nodes/prompt_assembler.py、src/graph/nodes/context_builder.py、现有 context/transcript/turn projection 测试；本步无源码／测试改动 | 独立 runtime 44 passed；transcript/project/turn-context 92 passed；reader／projection／memory 103 passed；本地装配组 76 passed／29 环境 skip；compileall／diff check 通过 | 仅关闭本机固定 SDK＋loopback provider、PG19／Redis 的当前 B 消费者回归；真实供应商签名／计费、独立 API/Worker／跨主机、全身份访问主体、B 阶段总验收及 H07、A2-2 个人 principal、A2-3/A3/C/D/E/F 与 E3/E4 仍未完成 | 本节记录待提交 |
+| B／§5.1–§5.2、§13.3 H08/H09（统一装配、跨 Turn transcript、legacy 夹层、摘要与 Memory 投影当前消费者） | §749／§750／§765／§766／§773；§818／§819；§828 本步 | src/graph/nodes/prompt_assembler.py、src/graph/nodes/context_builder.py、现有 context/transcript/turn projection 测试；本步无源码／测试改动 | 独立 runtime 44 passed；transcript/project/turn-context 92 passed；reader／projection／memory 103 passed；本地装配组 76 passed／29 环境 skip；compileall／diff check 通过 | 仅关闭本机固定 SDK＋loopback provider、PG19／Redis 的当前 B 消费者回归；真实供应商签名／计费、独立 API/Worker／跨主机、全身份访问主体、B 阶段总验收及 H07、A2-2 个人 principal、A2-3/A3/C/D/E/F 与 E3/E4 仍未完成 | 28691cb9c（已提交且验证） |
 
 本步没有把环境 skip 改成通过，也没有把合成 provider 绿色结果写成真实供应商验收；goal 保持 active。整体有效开发与验收粗估仍为 4–8 周，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
