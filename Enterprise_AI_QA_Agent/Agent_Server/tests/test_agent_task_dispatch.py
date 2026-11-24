@@ -1032,8 +1032,10 @@ async def test_separate_worker_task_survives_real_sse_disconnect_and_resumes_fro
 async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor(
     dispatch_admission, caplog, control_action
 ):
+    import select
     from copy import deepcopy
     from threading import Event
+    from time import monotonic
 
     from src.application.models.framework_model_call_policy import model_config_fingerprint
     from src.schemas.model_config import ModelCapabilities
@@ -1045,7 +1047,9 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
     h.settings.orchestration.session_sse_poll_seconds = 0.05
     h.settings.orchestration.resource_default_lease_seconds = 30
     context = multiprocessing.get_context("spawn")
-    first_chunk_sent, release_provider, provider_body_finished = Event(), Event(), Event()
+    first_chunk_sent, release_provider, provider_body_finished, provider_connection_closed = (
+        Event(), Event(), Event(), Event(),
+    )
     process = None
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
@@ -1072,8 +1076,25 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
         handler.wfile.flush()
         first_chunk_sent.set()
         try:
-            if not release_provider.wait(30):
-                raise TimeoutError("The official graph SSE probe did not release its local model response.")
+            deadline = monotonic() + 30
+            while not release_provider.is_set():
+                if monotonic() >= deadline:
+                    raise TimeoutError("The official graph SSE probe did not release its local model response.")
+                if release_provider.wait(0.05):
+                    break
+                readable, _, _ = select.select([handler.connection], [], [], 0)
+                if not readable:
+                    continue
+                try:
+                    peer_data = handler.connection.recv(1, socket.MSG_PEEK)
+                except (ConnectionAbortedError, ConnectionResetError):
+                    provider_connection_closed.set()
+                    break
+                if not peer_data:
+                    provider_connection_closed.set()
+                    break
+            if provider_connection_closed.is_set():
+                return
             for chunk in remaining:
                 if chunk:
                     handler.wfile.write(chunk + b"\n\n")
@@ -1243,6 +1264,10 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     assert interrupt_events[0]["payload"]["queued_turn_id"] == later_turn_id
                     assert interrupt_events[-1]["payload"]["owner_revoked"] is True
                     assert interrupt_events[-1]["payload"]["automatic_resume"] is False
+                    assert await asyncio.to_thread(provider_connection_closed.wait, 5), (
+                        "The SDK HTTP response connection must close while the provider is still withholding its body"
+                    )
+                    assert not release_provider.is_set(), "The provider response must remain withheld during cancellation"
                     await asyncio.to_thread(process.join, 30)
                     assert process.exitcode == 0, f"Interrupted official graph Worker exit={process.exitcode}"
                     assert not release_provider.is_set(), \

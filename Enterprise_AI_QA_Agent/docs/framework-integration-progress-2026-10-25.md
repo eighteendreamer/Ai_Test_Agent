@@ -30522,3 +30522,43 @@ git diff --check -- Agent_Server/tests/test_live_resource_leases.py `
 | A3／H06／§10.1、§11（外部 Docker 删除已发生、PG receipt 未提交时只查询原目标并完成原 receipt） | §752 真实 Docker cleanup；§774 本步 | `Agent_Server/tests/test_live_resource_leases.py::test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss`；复用现有 `DockerResourceCleanup`／`ResourceCleanupTaskHandler`／PG receipt 协议，无生产代码修改 | 真实独立 Docker、PG19／pgvector 0.8.6 与 Redis DB15：新链路 1 passed；既有四种 cleanup 组合 4 passed；cleanup worker／query journal／receipt consumers 132 passed，无 skip；compileall、diff check 通过 | 只关闭本机 Docker 单资源类型此 receipt 未提交现场；未覆盖 browser／RustFS／跨主机资源及完整 A3。P0 H07 自然短租约首因、暂无 SSO 的 A2-2 人工身份、供应商费用硬上限及 A2-3/B/C/D/E/F 其余完整出口仍开放 | 本节与测试同一提交，commit ID 见交付 | |
 
 本步只验证 A3 清理恢复的一个真实 Docker 子契约，不表示 A3、H06、P0 或全系统完成。整体 goal 继续 active；剩余有效开发与验收粗估 **4–8 周**，可信身份、供应商费用上限、跨主机环境与发布等待另计。
+
+## 775. v4 C／§11：用户中断后 loopback 官方模型 HTTP 连接实际关闭（2026-11-24）
+
+### 依据与范围
+
+v4 §11 要求用户取消后关闭流与连接并跟踪 Runner 停止回执。§767–§772 已通过真实独立 Worker 证明中断账本 `invoking → unknown`、旧 owner fencing、重复中断／投递及后续 queued Turn；但 §767 明确未证明供应商请求的 HTTP 连接物理关闭。参考位置 → 未证问题 → 本项目采用方式：`runtime_adapter.py` 的 `aclosing(agent.astream_events(...))`、固定本机环境中的 LangChain/OpenAI SDK stream 生命周期，以及既有 `test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]` → 旧 Harness 仅看到 Worker 子进程退出与 unknown ledger，合成 provider 在父测试释放响应后才可能发现 broken pipe → 在原测试的 loopback SSE handler 中首 chunk 后暂扣剩余响应，服务端用 socket readiness + `MSG_PEEK` 直接观察 client EOF/reset；用户中断后、父测试放行响应前必须观察到该关闭，并继续断言 Worker 正常退出和 unknown 账本预留不变。没有增加取消层、fallback、生产代码或真实供应商调用。
+
+本机环境源码检查确认 `langchain-openai 1.6.2`、`openai 3.14.0`；`AsyncStream.close()` 委托 `response.aclose()`。该 SDK 源码仅作调用链依据，是否真正关闭由下面的跨进程 loopback 实测证明，不从 API 文档推定。
+
+### TDD 与实际验证
+
+这是原有行为的证据补齐，不是已证实的产品缺陷，因此未人为制造生产红测；先添加服务端 peer-close 观察与中断前置断言，再对当前源码运行。固定真实 SDK＋官方图＋独立 Worker＋隔离 PG/Redis 链路通过，故无需生产修复。新断言不通过放行响应、减弱 unknown／预留断言或取消进程来替代 TCP 证据。
+
+```powershell
+# Agent_Server；官方 OpenAI Chat Completions SDK、loopback SSE、真实隔离 PG19／Redis、独立 Worker。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_agent_task_dispatch.py `
+  -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor and interrupt" `
+  -q -x -rs --tb=short --junitxml=.codex-logs/c-interrupt-http-close-20261124.xml
+# 1 passed，21 deselected／16.56 秒；测试中 provider 尚未放行响应体时观察到 SDK 连接 EOF/reset。
+
+# 最终源码复核完整参数化函数，覆盖客户端断线与用户中断两个出口。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  'tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor' `
+  -q -x -rs --tb=short --junitxml=.codex-logs/c-interrupt-http-close-final-20261124.xml
+# 2 passed／26.67 秒，无 deselect。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+git diff --check -- Agent_Server/tests/test_agent_task_dispatch.py
+# compileall 与目标文件 diff check 通过。
+```
+
+最终复核时曾从项目根目录用 Agent_Server 内相对路径运行 `compileall`，退出码为 0 但输出 `Can't list`，该次不计通过；随即在 `Agent_Server` 工作目录按上列路径重跑，才记录编译通过。目标 `git diff --check` 通过，只有既有工作区 LF→CRLF 提示。
+
+隔离入口预检实际连接 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。真实范围为官方图／SDK、独立 Worker、隔离持久层与本机 loopback 合成 endpoint；没有连接共享 `bigdata-major`／5432或真实供应商，未变更依赖。Ruff 未在本步运行；专用环境既有记录为 `No module named ruff`，本步没有安装工具。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11（用户中断实际关闭模型 HTTP client 连接；不把 unknown 误判为完成） | §767 中断时 unknown；§768 旧响应 fencing；§769 幂等；§770–§772 delivery／后续输入；§775 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；无生产代码修改 | 固定本机 SDK＋官方图＋独立 Worker＋loopback SSE＋隔离 PG/Redis：interrupt 1 passed；参数化断线／中断矩阵 2 passed；compileall、目标 diff check 通过 | 仅证明 client 与 loopback server 间连接关闭且测试 Worker 退出码为 0；不证明真实供应商停止后台推理／退款，也未建立持久化 Runner 停止回执或清理失败事件，故 §11/C 未完成。P0/H07 自然短租约首因、A2-2 个人身份、A2-3/A3/B/D/E/F 及跨主机／正式供应商验收仍开放 | 本节与测试同一提交，ID 见交付 | |
+
+本步只关闭“本机模型 HTTP 连接是否因用户中断而实际关闭”的证据缺口，不表示取消生命周期、C、P0 或整体 v4 完成。goal 继续 active；整体有效开发与验收粗估仍为 **4–8 周**，个人身份、供应商费用硬上限、跨主机和发布等待另计。
