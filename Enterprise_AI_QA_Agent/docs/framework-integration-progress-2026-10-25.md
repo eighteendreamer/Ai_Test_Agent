@@ -30658,3 +30658,47 @@ E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services t
 | C／§11（owner 撤销后，原 Runner 的停止事实、snapshot 和 interrupted terminal 沿同一 Session finalizer 持久化） | §775 连接关闭；§776 停止回执；§777 本步 | `Agent_Server/src/application/sessions/session_service.py`、`Agent_Server/src/runtime/postgres_session_store.py`；`Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]` | 真实失败样本 red→修复 green；目标 1 passed；dispatch 22、task-control 16、live-event persistence 22 passed；最终目标另验证跨 Session 拒绝 | 只关闭本机独立 Worker 的显式用户中断收口契约；不证明真实供应商后台停止／退款，也未覆盖所有 timeout、任意进程强杀及清理失败恢复，完整 C／§11 仍开放。P0/H07、A2-2 的可信个人 SSO、A2-3/A3/B/D/E/F 与跨主机验收仍开放 | 本节与代码／测试同一提交，commit ID 见交付 | |
 
 本步只补齐“显式用户中断后保存原 interrupted snapshot 与终态”的本机跨层证据，不表示完整 C、P0 或全系统完成。goal 继续 active；剩余整体有效开发与验收仍粗估 **4–8 周**，可信个人身份、供应商费用上限、跨主机与发布等待另计。
+
+## 778. v4 C／§10.2、§13.3 H07：旧 Turn 中断后真实执行后续输入并验证双向重复投递（2026-11-24）
+
+### 依据与未覆盖出口
+
+承接 §762 审批原生 `messages` 失败身份当前隔离复验通过、§768–§772 对旧 owner 迟到响应／checkpoint／pending write、原中断幂等、旧 delivery 与后续输入受理的覆盖，以及 §777 沿统一 finalizer 持久化旧 Turn interrupted snapshot 和终态。H07 要求旧 owner 不覆盖新输入；§771／§772 已证明 queued 后续 Turn 在旧 Worker 被中断时仍保持原事实，但没有证明该 Turn 之后能够从既有 outbox/v2 stream 走原 Worker 路径实际完成，也没有证明旧、新 envelope 在各自终态后重投均不改变对方事实。自然短租约首因仍未定位，本步不改 lease 或宣称关闭 H07 根因。
+
+参考位置 → 问题 → 本项目采用方式：`AgentTaskStore.submit_v2`／PG Outbox、`PostgresAgentTaskStore.claim` 的 FIFO admission、`AgentTaskDispatcher.handle_v2` 与 `RedisTaskWorker` → 既有 live 样本只观察到新 Turn 已受理并保持 queued，不能排除它在旧 Turn 收尾后仍无法执行；也未覆盖新 Turn 完成后旧／新 delivery 再次到达 → 扩展 `test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`：在原 loopback SDK 响应被阻塞时受理新输入，中断并终结旧 Turn；经真实 outbox relay 发布新 envelope，以新独立官方图 Worker 完成新 binding，再分别重投两个原 envelope 并比较 task、Session、事件、模型账本与两套 checkpoint 原始行。沿用现有唯一 outbox／v2 Worker／Dispatcher 路径，不增加重试或调度分支。没有使用本地参考项目，因为本项目已有完整的生产投递链路可作为依据。
+
+### 测试构造与结果
+
+本步只增加覆盖，没有生产实现变更。首轮目标运行 **1 failed／21 deselected**：测试错误地把 `reserved_calls` 当成未结算数；当前模型预算快照定义为历史占用槽位总数，已完成的唯一调用仍计 1。按 `tests/test_framework_model_admission.py` 的既有语义改为断言 `reserved_calls == 1`、唯一调用 phase=`completed`、`unknown_calls == 0`。第二轮推进到最后的 Session 级 delta 断言失败：新增后续 Turn 的合法 `assistant.stream.delta` 被旧 Turn 的全局断言误算。改为按原 binding turn_id 统计旧 Turn delta／terminal，并以中断后快照断言旧 Session 确为 interrupted，同时验证最终 Session 保留新 Turn 结果。两次均为本测试新增断言的构造错误，不是已复现的生产状态覆盖缺陷；不作为 H07 产品红测。最终结果：
+
+- 在真实隔离 PG19／Redis、官方 LangGraph Worker 和本机 loopback SDK endpoint 下，断线／中断参数 **2 passed／20 deselected，37.57 秒**。
+- 旧 Turn 收尾后，queued 后续 Turn 经原 Outbox relay 与独立 Worker 完成，attempt_no=1，Worker 实际发出唯一一条新 SDK 请求；用户输入和完成事件各一次，模型 ledger 为单条 completed，旧 Turn unknown ledger 保持原值。
+- 后续 Turn 完成后重投新 Turn envelope，再重投旧 interrupted Turn envelope；两个 delivery 都 ACK，无图重执行、无新模型请求、任务／Session／事件／ledger／两套 checkpoint 行均与各自完成快照一致。
+- 整个 `test_agent_task_dispatch.py` **22 passed／122.96 秒**；`test_framework_task_control.py` **16 passed／44.24 秒**；`compileall` 与 `git diff --check` 通过。未运行消息恢复整模块及 Ruff。
+
+命令（工作目录 `Agent_Server`；专用固定 Python 环境）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py -k "official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor" `
+  -q -x -rs --tb=short
+# Verified PostgreSQL 19.0／pgvector 0.8.6 at 127.0.0.1:55439 and Redis 8.10.3 DB15 at 127.0.0.1:56379/15。
+# 2 passed，20 deselected／37.57 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services `
+  tests/test_agent_task_dispatch.py -q -x -rs --tb=short
+# 22 passed／122.96 秒，无 skip。
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_task_control.py -q -x -rs --tb=short
+# 16 passed／44.24 秒，无 skip。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_task_dispatch.py
+# exit 0；git diff --check 通过。
+```
+
+验证覆盖范围是独立 PG19 19.0／pgvector 0.8.6、Redis 8.10.3 DB15、官方图代码／固定本机 SDK、两个独立 Worker 进程和 loopback 合成模型 endpoint；不含真实供应商。未连接、读取、配置或重启共享 `bigdata-major`／5432；未操作共享 Redis、生产路由或项目依赖。Ruff 在专用环境未安装，未安装新工具。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§10.2、§13.3 H07（中断旧 Turn 后执行新输入；新旧原投递重复到达均不能覆盖终态或触发副作用） | §761–§772 旧执行中断／fencing；§777 中断终态；§778 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；无产品源码修改 | 目标参数与断线对照 2 passed；dispatch 22、task-control 16 passed；新 Turn 实际单次官方 SDK 请求与完成；双 envelope 重投后持久状态／账本／checkpoint 行一致；compileall／diff check 通过 | 当前证明显式 interrupt 后的本机流程，不复现或修复 §681 自然短租约首因，不证明跨主机重建／切换下的新 Turn 行为；H07、P0、C 与 A1/A2/A3/B/D/E/F 的剩余验收仍开放 | 本节与测试同一提交，commit ID 见交付 | |
+
+本步关闭“新 Turn 只被受理、未证明可实际完成与抗重复 delivery”的一个 H07 子出口；不表示自然失租根因、H07、C、P0 或整体方案完成。goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，身份平台、供应商费用硬上限、跨主机与发布等待另计。

@@ -1051,6 +1051,7 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
         Event(), Event(), Event(), Event(),
     )
     process = None
+    later_process = None
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     port = listener.getsockname()[1]
@@ -1451,13 +1452,125 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
                     assert await h.tasks.get(later_task.id) == later_task_state
                     assert h.runtime.calls == [], "Redelivery must not execute the graph in the parent process"
 
+                    assert await h.outbox.relay_once(
+                        queue_for_stream=lambda stream: queue if stream == queue.stream else None
+                    ) == 1, "The committed later Turn must reach the v2 Worker through the existing outbox"
+                    release_provider.set()
+                    provider_connection_closed.clear()
+                    later_process = context.Process(
+                        target=worker_waiting_after_application_commit,
+                        args=(h.settings.model_dump(mode="json"), config.model_dump(mode="json"),
+                            h.prefix, h.prefix + ":later-turn-after-interrupt", "complete"),
+                    )
+                    later_process.start()
+                    await asyncio.to_thread(later_process.join, 60)
+                    assert later_process.exitcode == 0, (
+                        f"The queued later Turn Worker exited with {later_process.exitcode}"
+                    )
+
+                    completed_later = await h.tasks.get(later_task.id)
+                    assert completed_later.status == "completed"
+                    assert completed_later.turn_id == later_turn_id
+                    assert completed_later.attempt_no == 1
+                    assert completed_later.worker_id == "projection-killed"
+                    assert len(requests) == 2, "The queued later Turn must make exactly one official SDK request"
+                    assert any(
+                        item["role"] == "user"
+                        and item["content"] == "later input queued during interrupted turn"
+                        for item in requests[1]["body"]["messages"]
+                    )
+                    later_ledger = await h.calls.snapshot(later_binding)
+                    assert len(later_ledger.calls) == 1
+                    assert later_ledger.calls[0].phase == "completed"
+                    assert later_ledger.reserved_calls == 1
+                    assert later_ledger.unknown_calls == 0
+                    assert await h.calls.snapshot(h.binding) == interrupted_ledger
+                    completed_session = await h.store.get_session(h.session_id)
+                    assert sum(
+                        message.content == "later input queued during interrupted turn"
+                        for message in completed_session.messages
+                    ) == 1
+                    assert completed_session.messages[-1].content == "fixture answer"
+                    completed_events = await h.store.list_events(h.session_id)
+                    later_turn_events = [event for event in completed_events if event.turn_id == later_turn_id]
+                    assert sum(event.type == "turn.started" for event in later_turn_events) == 1
+                    assert sum(event.type == "turn.completed" for event in later_turn_events) == 1
+
+                    def checkpoint_rows_for(binding):
+                        rows = {}
+                        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                            for table in ("checkpoints", "checkpoint_blobs", "checkpoint_writes"):
+                                cur.execute(
+                                    f"SELECT * FROM {h.settings.deep_agents.checkpoint_schema}.{table} "
+                                    "WHERE thread_id=%s AND checkpoint_ns=%s",
+                                    (binding.thread_id, binding.checkpoint_namespace),
+                                )
+                                rows[table] = sorted(
+                                    cur.fetchall(), key=lambda row: repr(dict(row)),
+                                )
+                        return rows
+
+                    later_checkpoint_rows = checkpoint_rows_for(later_binding)
+                    assert later_checkpoint_rows["checkpoints"]
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        cur.execute(
+                            f"SELECT payload FROM {h.settings.database.postgres_task_outbox_table} "
+                            "WHERE event_key=%s",
+                            (f"agent_turn:{later_task.id}",),
+                        )
+                        later_envelope = cur.fetchone()["payload"]
+                    later_duplicate_id = await queue.enqueue(later_envelope)
+                    later_redelivery_worker = RedisTaskWorker(
+                        queue,
+                        consumer="later-turn-redelivery-after-completion",
+                        handler=lambda item: h.dispatcher.handle_v2(
+                            item, worker_id="later-turn-redelivery-after-completion",
+                        ),
+                        block_ms=0,
+                    )
+                    assert await later_redelivery_worker.run_once() == 1
+                    assert all(
+                        pending["message_id"] != later_duplicate_id
+                        for pending in await queue.pending()
+                    )
+                    assert await h.tasks.get(later_task.id) == completed_later
+                    assert await h.store.get_session(h.session_id) == completed_session
+                    assert await h.store.list_events(h.session_id) == completed_events
+                    assert await h.calls.snapshot(later_binding) == later_ledger
+                    assert checkpoint_rows_for(later_binding) == later_checkpoint_rows
+                    assert len(requests) == 2
+
+                    post_completion_duplicate_id = await queue.enqueue(duplicate_envelope)
+                    post_completion_redelivery = RedisTaskWorker(
+                        queue,
+                        consumer="interrupted-redelivery-after-later-turn",
+                        handler=lambda item: h.dispatcher.handle_v2(
+                            item, worker_id="interrupted-redelivery-after-later-turn",
+                        ),
+                        block_ms=0,
+                    )
+                    assert await post_completion_redelivery.run_once() == 1
+                    assert all(
+                        pending["message_id"] != post_completion_duplicate_id
+                        for pending in await queue.pending()
+                    )
+                    assert await h.tasks.get(original.id) == interrupted_task
+                    assert await h.tasks.get(later_task.id) == completed_later
+                    assert await h.store.get_session(h.session_id) == completed_session
+                    assert await h.store.list_events(h.session_id) == completed_events
+                    assert await h.calls.snapshot(h.binding) == interrupted_ledger
+                    assert await h.calls.snapshot(later_binding) == later_ledger
+                    assert checkpoint_rows_for(h.binding) == checkpoint_rows
+                    assert checkpoint_rows_for(later_binding) == later_checkpoint_rows
+
         if control_action == "disconnect":
             resumed_types = [item["type"] for item in resumed_events]
             assert "assistant.stream.delta" in resumed_types
             assert resumed_types[-1] == "turn.completed"
             assert all(item["id"] != marker["id"] for item in resumed_events)
         persisted = await h.store.list_events(h.session_id)
-        deltas = [item.payload["delta"] for item in persisted if item.type == "assistant.stream.delta"]
+        deltas = [item.payload["delta"] for item in persisted
+            if item.type == "assistant.stream.delta" and item.turn_id == h.binding.turn_id]
         assert sum(item.id == marker["id"] for item in persisted) == 1
         if control_action == "interrupt":
             assert sum(item.type == "runtime.interrupt_requested" for item in persisted) == 1
@@ -1533,10 +1646,17 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
             assert session.messages[-1].content == "fixture answer"
         else:
             assert deltas == ["fixture "]
-            assert not any(item.type == "turn.completed" for item in persisted)
-            assert session.status.value == session.metadata["control"]["control_state"] == "interrupted"
-            assert not any(message.role.value == "assistant" and message.content == "fixture answer"
-                for message in session.messages)
+            assert not any(item.type == "turn.completed" and item.turn_id == h.binding.turn_id
+                for item in persisted)
+            assert (interrupted_session.status.value
+                == interrupted_session.metadata["control"]["control_state"] == "interrupted")
+            assert not any(
+                message.role.value == "assistant"
+                and message.content == "fixture answer"
+                and message.metadata.get("turn_id") == h.binding.turn_id
+                for message in session.messages
+            )
+            assert session.messages[-1].content == "fixture answer"
             release_provider.set()
             assert await asyncio.to_thread(provider_body_finished.wait, 5)
     finally:
@@ -1548,6 +1668,9 @@ async def test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_
         if process is not None and process.pid is not None and process.is_alive():
             process.terminate()
             await asyncio.to_thread(process.join, 10)
+        if later_process is not None and later_process.pid is not None and later_process.is_alive():
+            later_process.terminate()
+            await asyncio.to_thread(later_process.join, 10)
         server.should_exit = True
         await asyncio.wait_for(serving, 5)
         listener.close()
