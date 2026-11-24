@@ -32092,3 +32092,45 @@ E:\MiniConda3\envs\Agent\python.exe tests/isolated_live_services.py -- `
 | A3／§10.1、§11（cleanup receipt 失败重投递、真实 Docker 外部效果唯一性、独立 Worker 强杀与查询历史恢复） | §752／§774 Docker receipt；§798／§799 Browser 接管；§813 namespace 隔离；§815 Memory 独立进程；§816 本步 | `Agent_Server/tests/test_live_resource_leases.py` 现有 live 用例；`tests/test_resource_cleanup_query_journal.py`、`tests/test_resource_cleanup_worker.py`、`tests/test_resource_cleanup_entrypoint.py`、`tests/test_docker_route_error_status.py`；本步未改生产／测试源码 | 独立 PG19／Redis DB15 下 live 窗口 9 passed；清理／查询／入口／路由回归 152 passed；首次未隔离命令 71 skip 已保留为环境证据；未触碰共享实例 | 仅关闭本机 Docker／security cleanup 与查询 history 的当前回归出口；浏览器远程 host、其它资源类型与跨主机、长运行服务、完整 A3、H07 自然短租约、A2-2/A2-3、B/C/D/E/F、E3/E4 及全系统仍待 | 仅实施记录复验，commit ID 见交付 |
 
 本步没有观察到生产缺陷，因此没有修改断言、吞掉异常或新增 fallback；它只把 A3 资源清理的真实独立进程窗口推进到当前 HEAD。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，外部身份、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 817. v4 A3／§10.1、§11：Case embedding 副本与 settlement recovery 的 DB0 真实复验（2026-11-25）
+
+### 依据、范围与环境边界
+
+承接 §430、§433–§456 的 case embedding 副本、原效果回执与 settlement successor 规则，以及 §751／§815 对 RedisSearch DB0 约束的两次环境门复验。本步把 §815 明确保留的 case embedding 其它副本出口推进到当前源码：reconciliation／settlement recovery 的未知效果、原任务不重置、独立 CLI／Worker 只结算；replica／receipt／application 的正常索引、原子回执和漂移边界。未修改 embedding provider、正式 Case 结果、共享 PostgreSQL／Redis、生产路由或索引 DB0 约束。
+
+参考位置 → 要证明的问题 → 本项目采用方式：`RedisVectorStore.create_index()` 的固定 DB0 契约、`CaseEmbeddingReplicaService` 的原 source／receipt／verified proof 边界、`PostgresEmbeddingJobStore` 的 normal／settlement job 分离及 `tests/test_case_embedding_{reconciliation,settlement_recovery,replica,replica_receipts,application}.py` → 通用 DB15 live 入口会在第一次建向量索引前失败，不能把 DB15 的环境错误误报成副本逻辑失败 → 复用 §751 已审阅的显式 `aiqa-v4-redis-test-vector-*` 无挂载 loopback 容器和 `tests.isolated_live_services` DB0 preflight；沿原 Worker／CLI／receipt 入口执行，不新增自动切换、重试或恢复分支。
+
+### TDD／实际验证
+
+先按默认独立 DB15 入口运行两组当前模块，得到真实 **3 errors、78 passed／91.25 秒**；3 个错误均为 `RedisVectorStore.create_index()` 抛出的 `ValueError: Redis vector indexes require logical database 0; configured db is 15`，发生在 fixture 建索引之前，没有 Redis 写入、PG 回执或外部副作用。该红灯保留为环境选择证据，不修改生产 DB0 约束。
+
+随后使用本机已缓存镜像 `redis@sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848` 启动一次性 `aiqa-v4-redis-test-vector-20261125`，仅绑定 `127.0.0.1:56381`、128 MiB、无数据卷；`MODULE LIST` 确认 RediSearch 8.10.1，`FT._LIST` 可用。所有 live 命令仍由隔离入口先核验 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis DB0。
+
+```powershell
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-vector-20261125'
+$env:QA_ISOLATED_REDIS_HOST_PORT='56381'
+$env:QA_ISOLATED_REDIS_DATABASE='0'
+E:\MiniConda3\envs\Agent\python.exe tests/isolated_live_services.py -- `
+  tests/test_case_embedding_reconciliation.py `
+  tests/test_case_embedding_settlement_recovery.py `
+  -q -rs --tb=short
+# 81 passed／90.40 秒，无 skip／failure。
+
+E:\MiniConda3\envs\Agent\python.exe tests/isolated_live_services.py -- `
+  tests/test_case_embedding_replica.py `
+  tests/test_case_embedding_replica_receipts.py `
+  tests/test_case_embedding_application.py `
+  -q -rs --tb=short
+# 82 passed／98.71 秒，无 skip／failure。
+```
+
+当前 DB0 结果覆盖：原 embedding effect 未知／漂移／缺 source 只读观察；settlement successor 只引用原 job／receipt、重复 admission 幂等、独立 Worker kill 只结算；normal replica source／receipt／application projection 的一次性索引与清理、ACK loss、旧 receipt／未来格式拒绝。测试结束读取 vector DB0 为 `DBSIZE=0`、`FT._LIST=[]`，随后临时容器已删除且没有对应 Docker volume。所有 provider 回复仍是仓库受控 fixture，不是第三方 embedding 质量或容量验收。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11（case embedding 派生副本、未知效果查询／补偿、settlement successor 与正常 receipt） | §430、§433–§456 case embedding 基线；§751 DB0 环境门；§815 Memory DB0 复验；§817 本步 | `Agent_Server/src/application/test_cases/embedding_replica_service.py`、`src/runtime/postgres_embedding_job_store.py` 及现有 `test_case_embedding_reconciliation.py`、`test_case_embedding_settlement_recovery.py`、`test_case_embedding_replica.py`、`test_case_embedding_replica_receipts.py`、`test_case_embedding_application.py`；本步未改生产／测试源码 | DB15 初次环境红灯 3 errors／78 passed 已保留；DB0 独立 RedisSearch 下 reconciliation／settlement 81 passed、replica／receipt／application 82 passed；无 skip；容器／索引／键清理确认 | 仅关闭本机 case embedding 副本与结算回执当前 E2 回归出口；真实 embedding provider、跨主机／远端 Redis、长期保留／容量、其它资源类型清理、完整 A3、H07、A2-2/A2-3、B/C/D/E/F、E3/E4 与全系统仍待 | 仅实施记录复验，commit ID 见交付 |
+
+本步没有观察到生产缺陷，因此没有放宽 DB0 门、吞掉异常或改变未知效果语义；它把 A3 case embedding 的当前独立服务回归推进到 HEAD。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，外部身份、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
