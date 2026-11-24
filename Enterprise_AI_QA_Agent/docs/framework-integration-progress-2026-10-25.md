@@ -31551,6 +31551,6 @@ JUnit 原件 `.codex-logs/a3-browser-stream-consumer-first.xml` 保留在未跟�
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H07（短 lease 期间真实 Browser 创建与自然续租） | §681／§748／§764 历史时钟／TTL 诊断；§796–§797 原失败；§803 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_inventory_recovers_browser_when_redis_ownership_is_lost`；只加显式 command-success 断言；隔离监控脚本及原始证据不入版本控制 | 原失败 JUnit 保留；当前 Chromium＋隔离 PG19／Redis DB14 监控样本 1 passed；修改后目标 1 passed；无 skip | 仅证明这一次负载下成功建 session、之后按测试设计删除 owner key 并恢复；历史 `lease_missing` 未复现，根因仍未知。1.804 秒最大间隔提示 2 秒样本余量有限，但不能据此归因；H07、其它 P0 出口和完整 C 仍开放 | 本步测试与进度记录提交 ID 见交付 | |
+| C／§6.3、§13.3 H07（短 lease 期间真实 Browser 创建与自然续租） | §681／§748／§764 历史时钟／TTL 诊断；§796–§797 原失败；§803 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_inventory_recovers_browser_when_redis_ownership_is_lost`；只加显式 command-success 断言；隔离监控脚本及原始证据不入版本控制 | 原失败 JUnit 保留；当前 Chromium＋隔离 PG19／Redis DB14 监控样本 1 passed；修改后目标 1 passed；无 skip | 仅证明这一次负载下成功建 session、之后按测试设计删除 owner key 并恢复；历史 `lease_missing` 未复现，根因仍未知。1.804 秒最大间隔提示 2 秒样本余量有限，但不能据此归因；H07、其它 P0 出口和完整 C 仍开放 | `50fcb286e` | |
 
 本步修复的是失败测试的归因缺口，不是 Redis 租约根因；短租约历史失败继续作为有效失败证据。按 v4 §15，该未定的 C/H07 环境问题不阻断无依赖阶段。整体 goal 继续 active；全系统粗估仍为 **4–8 周有效开发与验收**，个人裁决身份、供应商费用限制、真实目标授权、跨主机环境及发布窗口另计。
