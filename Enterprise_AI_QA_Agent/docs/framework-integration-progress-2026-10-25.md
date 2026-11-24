@@ -31627,3 +31627,47 @@ git diff --check -- tests/test_framework_native_terminal.py `
 | P0／§8.3（合法子代理的原生 `messages` 批次完整性与正常/原生终态相等） | §53–54 根因；§802 审批恢复严格矩阵；§804 官方 saver 当前复验；§805 本步 | `Agent_Server/tests/test_framework_native_terminal.py::test_legal_subagent_batch_is_preserved_in_native_terminal`；生产实现未改 | 目标 1 passed；终态、审批 Runtime、Delta 顺序消费者 101 passed、无 skip；py_compile／diff check 通过 | 仅补合法子代理终态正例；摘要覆盖其它合法路径、未知字段／格式策略、全部审批身份窗口、H07 自然短租约首因、A2-2 个人身份、A2-3/A3/B/C/D/E/F 其它条款及 E3/E4 仍开放 | 测试与本节一并提交，ID 见交付 | |
 
 本步只补齐 v4 P0 的子代理正例证据，不代表 P0 或全系统完成；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，身份、外部费用限额、业务目标授权、跨主机与发布窗口另计。
+
+## 806. v4 P0／§8.3：补齐合法摘要覆盖的原生终态正例（2026-11-24）
+
+### 依据、缺口与采用方式
+
+承接 §53–54 的审批恢复 `messages` 根因与排序修复、§802 当前审批恢复严格矩阵、§804 固定 Saver 复验和 §805 合法子代理终态正例。v4 §8.3 明确验收合法摘要分支，要求原生完整消息身份、顺序和内容在结果终态中可验证；此前虽然摘要上下文资产与结果读取已有版本化测试，但 `DeepAgentRuntimeAdapter` 的 `summary_coverage_version=1` 到真实 native terminal 投影的正例缺失。
+
+参考位置 → 解决的问题 → 本项目采用方式：`tests/test_framework_context_runtime.py::test_full_context_original_result_reader_never_reloads_prompt_or_skill_sources` 对 `v2.3.0` 摘要运行绑定的构造方式，以及 `tests/test_framework_model_policy.py::governed`／`tests/test_runtime_binding_persistence.py::make_binding` 的同类 Harness → 新测试请求启用摘要覆盖却沿用旧 `v2.0.0` binding，违反适配器已有的绑定版本契约 → 仅给该测试的正式 RuntimeBinding 设置 `runtime_version="v2.3.0"`，保留固定 provider/transport、生产契约门、完整摘要消息序列和 coverage hash 校验；不改生产代码、恢复 fallback 或摘要断言。
+
+### TDD 过程与实际验证
+
+测试草稿首次运行失败，适配器在执行图之前抛出 `DeepAgentRuntimeError: Native summary coverage differs from its bound runtime contract.` 根因是请求已声明摘要覆盖版本 1，而该测试 Harness 默认 binding 仍是 `v2.0.0`；这是测试夹具与既有运行契约不一致，不是生产行为缺陷。通过显式绑定固定 `v2.3.0` 修正夹具，没有放松版本门。
+
+工作目录 `Agent_Server`，隔离服务预检及存储消费者仅使用独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 和 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；供应商通过本地合成 OpenAI Chat Completions 服务器，未发起第三方模型调用。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_model_policy.py::test_automatic_summary_and_main_request_share_root_ledger `
+  -q -rs --tb=short
+# 1 passed／16.76 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_model_policy.py -q -rs --tb=short
+# 40 passed／78.43 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_native_terminal.py tests/test_framework_approval_runtime.py `
+  tests/test_framework_delta_replay_order.py -q -x -rs --tb=short
+# 101 passed／186.90 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile tests/test_framework_model_policy.py
+git diff --check -- tests/test_framework_model_policy.py `
+  ../docs/framework-integration-progress-2026-10-25.md
+```
+
+测试通过范围：新增原生摘要覆盖正例验证终态只读证据 scope、真实 summarization HumanMessage、原消息前缀完整身份／哈希覆盖、保留末尾回答，以及 summary/agent 两次调用共享 root ledger；模型策略模块完整回归和 P0 终态／审批 Runtime／Delta 顺序消费者回归通过。`py_compile` 与 diff check 通过。未运行 Ruff／mypy（固定环境未安装）；测试 stdout 未另存 JUnit，本节记录的是本轮实际命令输出。没有连接共享 `bigdata-major`／5432、共享 Redis、RustFS、外部供应商或业务目标，也没有改依赖、生产路由、数据库配置或共享 WSL 时钟。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3 合法摘要终态与完整 `messages` 证据 | §53–54 根因；§802 当前审批恢复严格矩阵；§804 Saver 复验；§805 子代理正例；§806 本步 | `Agent_Server/tests/test_framework_model_policy.py::test_automatic_summary_and_main_request_share_root_ledger`；生产实现未改 | 目标 1 passed；模型策略模块 40 passed；终态／审批 Runtime／Delta 顺序 101 passed；无 skip；py_compile／diff check 通过 | 仅补合法摘要终态正例，不关闭 P0 未覆盖的全部签名／身份／未知格式和中断窗口；H07 自然短租约首因仍未定位；A2-2 无站点 SSO/个人 principal，等待用户提供身份平台；A2-3/A3/B/C/D/E/F 其余条款及 E3/E4 持续开放 | 本节测试与记录同一提交，ID 见交付 |
+
+本步没有修复生产缺陷，不代表 P0 或全系统完成。goal 保持 active；整体有效开发及验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。

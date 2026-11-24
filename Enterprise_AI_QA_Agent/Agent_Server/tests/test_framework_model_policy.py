@@ -222,9 +222,17 @@ def history(request):
 async def test_automatic_summary_and_main_request_share_root_ledger(harness, monkeypatch):
     force_summary(monkeypatch)
     with _provider("openai_chat_completions") as (url, requests):
-        async with governed(harness, _config("openai_chat_completions", url)) as h:
-            result = await execute(h, history(h.request))
+        async with governed(harness, _config("openai_chat_completions", url),
+                binding_overrides={"runtime_version": "v2.3.0"}) as h:
+            result = await execute(h, replace(history(h.request), summary_coverage_version=1))
             assert result.output_text == "fixture answer" and len(requests) == 2
+            from src.schemas.framework_summary import FrameworkNativeSummaryCoverage
+
+            assert result.metadata["native_terminal"]["scope"] == "native_graph_terminal_only"
+            coverage = FrameworkNativeSummaryCoverage.model_validate(result.metadata["native_summary_coverage"])
+            coverage.require_messages(result.framework_messages)
+            assert coverage.summary_message["data"]["additional_kwargs"]["lc_source"] == "summarization"
+            assert result.framework_messages[-1]["data"]["content"] == "fixture answer"
             snapshot = await h.calls.snapshot(h.binding)
             assert [call.intent.purpose for call in snapshot.calls] == ["summary", "agent"]
             assert snapshot.actual_tokens == 20 and {call.intent.branch_id for call in snapshot.calls} == {"root"}
