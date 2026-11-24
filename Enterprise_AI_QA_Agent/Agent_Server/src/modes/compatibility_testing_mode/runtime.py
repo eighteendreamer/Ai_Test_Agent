@@ -304,7 +304,15 @@ class CompatibilityTestingModeRuntime:
                 "error": "fixed_compatibility_plan_mismatch",
             }
         selected_risks = self._selected_risks(plan, selected_case_ids if selected_cases_provided else None)
-        if selected_risks and not bool(arguments.get("confirm_risks")):
+        risk_confirmation = arguments.get("confirm_risks")
+        if selected_risks and risk_confirmation is not True:
+            if risk_confirmation is not None and type(risk_confirmation) is not bool:
+                logger.warning("compatibility_risk_confirmation_rejected", extra={
+                    "plan_id": plan.plan_id,
+                    "plan_version": plan.version,
+                    "selected_risk_count": len(selected_risks),
+                    "value_type": type(risk_confirmation).__name__,
+                })
             return {
                 "status": "partial",
                 "ok": True,

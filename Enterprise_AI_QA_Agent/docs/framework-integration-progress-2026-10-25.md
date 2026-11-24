@@ -31763,3 +31763,53 @@ git diff --check -- tests/test_framework_native_terminal.py `
 | P0／§8.3 原生终态未知字段／未来 proof schema 明确拒绝 | §53–54 根因；§795／§802 当前审批恢复；§804 saver conformance；§805 子代理；§806 摘要；§807 消息缺失；§808 本步 | `Agent_Server/tests/test_framework_native_terminal.py::test_native_terminal_proof_rejects_unreviewed_schema_changes`；生产模型未改 | 负例 2 passed；native terminal 模块 32 passed；指定审批强杀恢复 1 passed；无 skip；py_compile／diff check 通过 | v4 §8.3 的失败根因、合法审批／子代理／摘要／运行计数、完整消息漂移与缺失、未知结果/proof 字段和当前审批恢复消费者已有对应证据，P0 §15 的该契约验收可关闭。H07 自然短租约是独立 C 问题仍开放；A2-2 无站点 SSO/个人 principal，A2-3/A3/B/C/D/E/F 其余阶段及 E3/E4 仍未完成 | 本节测试与记录同一提交，ID 见交付 |
 
 该记录只关闭 P0 §8.3 中已列契约验收，不将 H07、其它 A/B/C/D/E/F 阶段或全系统目标标记完成。goal 保持 active；整体有效开发与验收粗估仍为 **4–8 周**，SSO、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 809. v4 E／§12.2、§13.3：兼容性风险确认只接受 JSON boolean true（2026-11-24）
+
+### 依据、根因与采用方式
+
+承接 §644 兼容性 Runner 与正式裁决分离、§645 起固定矩阵来源校验，以及 §808 已核验的 P0／§8.3 原生终态契约。v4 §12.2 对兼容性模式要求矩阵冻结、环境调度／租约、Runner journal、结果身份与差异裁决；本步只修正执行前的风险确认边界，不声称完成这些模式验收。
+
+代码调用链中 `TestModeIntentService` 和 `InputOrchestratorService` 都把 `confirm_risks` 先转换为 `bool`，Runtime 又用 `bool(...)` 判断。真实输入字符串 `"false"` 因 Python 真值规则被提升为确认值，风险样例可能进入 Runner 派发。根因为确认语义在边界层被有损归一化，且执行层接受任意真值；仅在 Runtime 增加一层检查仍会收到已被转成 `True` 的值。
+
+参考位置 → 解决的问题 → 本项目采用方式：`Agent_Server/src/modes/compatibility_testing_mode/runtime.py` 原有 `awaiting_approval`／Runner 派发边界、`Agent_Server/src/registry/tools.py` 中 `confirm_risks` 的 boolean schema，以及 `项目借鉴/llm-testing-course/Agent测试专项.html` 第 5 章确认缺失／权限边界和第 6.2 节轨迹断言 → 原始 API context 可绕过工具 schema，并且测试需证明确认值如何影响副作用 → 两个传递层保留确认值原类型，唯一 Runtime 边界要求 `risk_confirmation is True`；拒绝其他类型时仅记录 plan/version、风险数量和值类型，不记录输入值；回归检查状态仍为 `awaiting_approval` 且 Runner task 不增加。
+
+### TDD 与实际验证
+
+先前针对原始输入 `"false"` 的红测进入真实兼容性 Runtime 后失败：红灯矩阵结果为 **4 failed、4 passed**，失败表现为未确认风险值被当作 truthy 并派发 Runner task。此前两次测试构造尝试分别因 pytest 导入缺失、Harness 未提供可用 Runner 环境而未到达目标路径；修正夹具后才得到上述根因红灯，没有将夹具失败记作生产缺陷。
+
+应用最小修复后，目标状态转换、task 副作用与编排传递回归通过。工作目录 `Agent_Server`：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_compatibility_runner_service.py::test_runtime_drafts_dispatches_and_rejects_invalid_case_selection `
+  tests/test_intent_safety_routing.py::test_compatibility_orchestration_preserves_risk_confirmation_type `
+  -q -rs --tb=short
+# 8 passed／6.93 秒；1 条 Starlette TestClient 依赖弃用警告。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_compatibility_runner_service.py tests/test_intent_safety_routing.py `
+  -q -x -rs --tb=short
+# 148 passed／24.73 秒，无 skip/deselect；1 条相同的 Starlette 弃用警告。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
+  src/application/testing/mode_intent_service.py `
+  src/application/orchestration/input_orchestrator_service.py `
+  src/modes/compatibility_testing_mode/runtime.py `
+  tests/test_compatibility_runner_service.py tests/test_intent_safety_routing.py
+git diff --check -- Agent_Server/src/application/testing/mode_intent_service.py `
+  Agent_Server/src/application/orchestration/input_orchestrator_service.py `
+  Agent_Server/src/modes/compatibility_testing_mode/runtime.py `
+  Agent_Server/tests/test_compatibility_runner_service.py `
+  Agent_Server/tests/test_intent_safety_routing.py
+```
+
+本次验证是本地 pytest 单测与 fake Runner Service Harness；未启动或连接 PostgreSQL／Redis、官方图、真实 Runner、供应商或业务目标。`py_compile` 与目标文件 `git diff --check` 通过。未运行 Ruff／mypy；项目当前 pyproject 未配置对应命令，本步也未安装依赖。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2 兼容性模式风险确认与无确认不派发；§13.3 可追溯回归 | §644–645 执行/冻结边界；§808 P0 当前证据；§809 本步 | `mode_intent_service.py`、`input_orchestrator_service.py` 原类型透传；`compatibility_testing_mode/runtime.py` 严格 boolean True；`test_compatibility_runner_service.py` 与 `test_intent_safety_routing.py` 覆盖派发轨迹、task 副作用及跨层类型 | TDD 红测 4 failed／4 passed；目标 8 passed；两模块 148 passed；py_compile／diff check 通过；仅单测 Harness | 只完成兼容性风险确认边界；矩阵冻结、Runner journal／真实环境租约、结果身份与正式差异裁决仍待端到端验收；A2-2 个人审批身份仍受“暂无 SSO”阻塞；H07、A2/A3/B/C/D/E/F 其他条款及 E3/E4 未完成 | 本节与代码同一提交，ID 见交付 |
+
+本步不代表 E 阶段、P0 以外的阶段或全系统完成；goal 保持 active。整体有效开发与验收仍按 **4–8 周**粗估，SSO／个人 principal、供应商费用硬上限、授权目标与跨主机／发布窗口另计。

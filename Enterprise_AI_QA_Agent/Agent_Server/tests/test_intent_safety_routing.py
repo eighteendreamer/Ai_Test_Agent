@@ -137,6 +137,20 @@ def test_localhost_scope_and_url_endpoint_reach_orchestration_context():
     assert request.context["safety_assessment"]["decision"] == "clarify"
 
 
+@pytest.mark.parametrize("confirmation", [False, True, "false", "true", 0, 1, None])
+def test_compatibility_orchestration_preserves_risk_confirmation_type(confirmation):
+    request = InputOrchestratorService(ModeRegistry()).orchestrate(
+        _session("compatibility_testing"),
+        SendMessageRequest(
+            content="执行兼容性测试计划",
+            context={"confirm_risks": confirmation},
+        ),
+    )
+
+    assert request.context["mode_intent"]["parameters"]["confirm_risks"] == confirmation
+    assert request.context["compatibility_testing_request"]["confirm_risks"] == confirmation
+
+
 class _FakeSemanticModelRuntime:
     def __init__(self, payload: dict | None = None, text: str | None = None) -> None:
         self.payload = payload

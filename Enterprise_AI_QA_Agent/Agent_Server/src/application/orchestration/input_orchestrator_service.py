@@ -697,7 +697,7 @@ class InputOrchestratorService:
                 "product_type": product_type,
                 "target_url": target_url,
                 "entrypoint": entrypoint,
-                "confirm_risks": bool(parameters.get("confirm_risks")),
+                "confirm_risks": parameters.get("confirm_risks"),
             }
             for key in (
                 "plan",

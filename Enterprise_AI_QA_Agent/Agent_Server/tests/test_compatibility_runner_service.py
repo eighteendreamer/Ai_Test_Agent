@@ -2564,3 +2564,30 @@ async def _exercise_compatibility_runtime(root: Path):
     assert risky_subset["ok"] is True
     assert risky_subset["phase"] == "awaiting_approval"
     assert risky_subset["risks"][0]["case_id"] == risky_case_id
+
+    confirmed_risk = await runtime.handle(
+        {
+            "action": "execute_approved_plan",
+            "plan": risk_plan,
+            "selected_case_ids": [risky_case_id],
+            "selected_environment_ids": risk_available_environment_ids[:1],
+            "confirm_risks": True,
+        },
+        context,
+    )
+    assert confirmed_risk["phase"] == "dispatching"
+    task_count = len(await service.list_tasks())
+    for confirmation in (False, "false", "true", 0, 1, ["confirmed"], {"confirmed": True}):
+        unconfirmed = await runtime.handle(
+            {
+                "action": "execute_approved_plan",
+                "plan": risk_plan,
+                "selected_case_ids": [risky_case_id],
+                "selected_environment_ids": risk_available_environment_ids[:1],
+                "confirm_risks": confirmation,
+            },
+            context,
+        )
+        assert unconfirmed["phase"] == "awaiting_approval"
+        assert unconfirmed["risks"][0]["case_id"] == risky_case_id
+        assert len(await service.list_tasks()) == task_count

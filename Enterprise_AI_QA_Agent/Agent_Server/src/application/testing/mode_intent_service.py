@@ -446,7 +446,7 @@ class TestModeIntentService:
             "entrypoint": self._first_text(context.get("entrypoint"), target_url),
             "priority_flows": context.get("priority_flows") if isinstance(context.get("priority_flows"), list) else [],
             "plan": context.get("plan") if isinstance(context.get("plan"), dict) else None,
-            "confirm_risks": bool(context.get("confirm_risks")),
+            "confirm_risks": context.get("confirm_risks"),
             "product_access_manifest": context.get("product_access_manifest") if isinstance(context.get("product_access_manifest"), dict) else None,
             "access_manifest": context.get("access_manifest") if isinstance(context.get("access_manifest"), dict) else None,
             "product_name": self._first_text(context.get("product_name")),
