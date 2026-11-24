@@ -2,6 +2,8 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
+**当前续接入口（2026-11-24，§792）：继续 E／§12.2、§13.1–13.4、§15，在 §791 已真实通过的正式 JMeter smoke／RustFS 原件回读基础上，补验证 RustFS 容器重启后由全新 ArtifactStorageService 回读完整对象；真实隔离 PG19／pgvector 0.8.6、Redis、Docker 与固定镜像 live 模块 4 passed，Adapter／Runner 42 passed。§792 只关闭该 smoke 的容器及客户端重启持久性子出口，不代表独立 API 进程重启、容量/SLO、E3/E4 或 E 全阶段通过。P0 原生 messages 严格样本仍以 §790 的当前源码验证为准；H07 自然短租约根因、A2-2 个人裁决身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放，goal active。§52、§53 及后续历史快照保留，不覆盖旧结果。**
+
 **当前续接入口（2026-11-23，§744）：以 §52 已提交实现为基线，保留 §53 及其后续事实；§715–§717 在规定审批强杀窗口严格比较原生 `messages`，但 P0 H07 自然短租约首因仍未查明（§741）。A1／A2-1 复用已验证的 ACK-only／唯一 finalizer。A2-2 有未知效果观察 journal、API 与进度投影；用户确认暂无站点级 SSO，个人裁决身份和正式对账仍待。E 阶段已通过固定 pgvector 0.8.6 的隔离 PG19/JMeter smoke、JMeter 报告恢复链、§743 k6／构建 App／Chromium 产品链，以及 §744 实际 k6 项目归属／API 重启回读；§744 的 1 VU 本机 MockTarget 仅验证基线隔离与回读，不代表容量基线。`bigdata-major` 共享 PostgreSQL 仍不访问、不修改；live PG 只使用 `127.0.0.1:55439` 独立实例。E 的批准负载计划／逐级加压与容量基线、AI 流式指标、真实对象存储与 AgentCase 全阶段验收，H07、A2-2 其它窗口、A2-3、A3、B/C/D/F、E3/E4 及全系统验收仍开放，整体 goal active；本快照不覆盖后文历史结果。**
 
 最新续接入口：§333（2026-11-14），声明Redis键的原生归档／TTL／PEL恢复与正式审批续接；§332及更早快照保留为历史结果，最终状态以末节为准。
@@ -31221,3 +31223,32 @@ git diff --check
 | E／§12.2、§13.1–13.4、§15（真实 Runner smoke、对象原件与 cleanup receipt） | §784 Runner 方法；§785 真实 lease/allocation；§786 原失败；§791 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；生产实现与依赖未改 | adapter/Runner 42 passed；默认 JMeter live 模块 4 passed／无 skip；真实隔离 PG19、Redis、Docker、RustFS：smoke 3/3 HTTP 200、136/136 对象原样回读、cleanup receipt completed；compileall／diff check 通过 | 仅关闭默认 JMeter smoke 的隔离 RustFS 原件回读与原 cleanup receipt 子出口。没有验证独立 Runner/API 进程重启后历史下载；没有接真实业务目标、容量/SLO、正式历史基线、AI TTFT／Token throughput、完整 AgentCase Harness、E3/E4。P0 原生 messages 仍按 §790 当前 HEAD 证据为严格样本通过；H07 自然租约根因、A2-2 无站点 SSO 的个人身份、A2-3/A3/B/C/D/F 及完整 v4 目标仍开放 | `52dc41652` | |
 
 本步无用户业务数据或共享服务访问，不下载镜像、不升级依赖、不启用生产路由或调用付费模型。整体 v4 goal 保持 active；全系统有效开发与验收仍粗估 **4–8 周**，身份平台、供应商费用硬上限、正式目标阈值、跨主机与发布窗口的外部等待另计。
+
+## 792. v4 E／§12.2、§13.1–13.4、§15：默认 JMeter Runner 原件跨 RustFS 容器重启完整回读（2026-11-24）
+
+### 依据、缺口与范围
+
+续接 §791。现有真实 Runner smoke 已经在同一 RustFS 服务进程内完成 136 个对象的 SHA256／大小回读及 cleanup receipt，但没有关闭对象客户端、重启对象服务，再用新客户端消费历史 URI。该缺口是验收范围不足，现有生产 ArtifactStorageService 已提供显式 `close()` 与基于 S3 URI 的读取规则；本步不改变存储实现、Runner 行为、依赖、schema 或生产路由。
+
+参考位置 → 解决的问题 → 本项目采用方式：`ArtifactStorageService.close()`、`read_object_uri()` 与 §791 的专属固定 digest RustFS/volume 夹具 → 证明只在单一进程／服务连续运行期间可读，不能证明服务重启后对象仍持久 → smoke 写入并完成原件/manifest 核验后先关闭客户端，重启同一个任务专属 RustFS 容器，断言 Docker `StartedAt` 变化且容器处于 running，再新建 ArtifactStorageService，对全部历史 URI 再次读取并逐项核对 SHA256 和字节数。原测试使用同一个独立 volume；没有触碰共享 RustFS 或生产数据。
+
+### TDD 与执行结果
+
+本步属于验收覆盖补齐而非生产行为修复：§791 的基线测试没有服务重启动作，因此不能产生“重启后对象不可读”的产品失败样本；没有伪造红测或报告存储缺陷。新增的真实集成断言要求发生可观测重启、fresh client 回读所有 Runner 对象且结果与重启前逐项相同；任何对象缺失、长度/hash 漂移、容器未重启都会使本项失败。执行过程中未修改生产代码。
+
+使用 `E:\MiniConda3\envs\Agent\python.exe`，工作目录 `Agent_Server`。`tests.isolated_live_services` 只连接本项目独立 PostgreSQL `127.0.0.1:55439/qa_agent_test`（PostgreSQL 19、pgvector 0.8.6）和 Redis `127.0.0.1:56379/15`：
+
+- `$env:RUN_LIVE_JMETER_563=1; $env:RUN_LIVE_DOCKER_TESTS=1; python -X utf8 -m tests.isolated_live_services 'tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt' -q -rs --tb=short --basetemp=.codex-logs/e792-jmeter-rustfs-restart` → **1 passed，35.65 秒**。
+- 同样设置 flags 后运行 `python -X utf8 -m tests.isolated_live_services tests/test_performance_jmeter_default_image_live.py -q -rs --tb=short --basetemp=.codex-logs/e792-jmeter-rustfs-restart-full` → **4 passed，79.62 秒，无 skip/deselect**。
+- `python -X utf8 -m pytest tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py -q -rs --tb=short` → **42 passed，1.51 秒**。
+- `python -X utf8 -m py_compile tests/test_performance_jmeter_default_image_live.py`、实施记录写入后的 `python -X utf8 -m compileall -q tests/test_performance_jmeter_default_image_live.py` 与 scoped `git diff --check` → 通过。Ruff／mypy 未运行。
+
+真实 smoke 为 3/3 HTTP 200；固定凭据仅用于任务专属 bucket。RustFS `StartedAt` 从 `2026-11-24T08:48:39.427547301Z` 变为 `2026-11-24T08:48:52.299875597Z`，同一 volume、同一 bucket 的 136/136 个对象经全新 ArtifactStorageService 完整读回，URI、相对路径、字节数与 SHA256 均和重启前结果相同。独立 PG 中原 cleanup receipt 为 `completed`。测试最终删除本步对象、receipt、容器、volume 和 bridge；之后 `docker ps -a`、volume 与 network 列表均未发现 `qa-jmeter-rustfs-*` 残留。独立测试证据保留于 `Agent_Server/.codex-logs/e792-jmeter-rustfs-restart/` 和 `Agent_Server/.codex-logs/e792-jmeter-rustfs-restart-full/`，未暂存。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.1–13.4、§15（正式 Runner 原件跨 RustFS 容器重启持久性） | §784 Runner 方法；§785 lease/allocation；§786 原失败；§791 原件与 receipt；§792 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；生产实现与依赖未改 | 单项真实验收 1 passed；live 模块 4 passed／无 skip；Adapter/Runner 42 passed；隔离 PG19／Redis／Docker／RustFS；重启后 136/136 对象 hash/大小一致；receipt completed；compileall／diff check 通过 | 只关闭本 smoke 的对象服务容器重启与新客户端读取子出口；未测 Runner/API 独立进程重启后的历史下载、真实业务目标、容量/SLO、正式基线、AI TTFT／Token throughput、AgentCase 全阶段、E3/E4。P0 严格 messages 样本以 §790 为证；H07、A2-2 个人身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放 | 本步提交后回填 |
+
+本步没有连接共享 PG/MySQL/RustFS，没有修改用户 v3 草稿或清理原有 `.codex-logs/`，没有下载镜像、升级依赖、启用生产路由或调用付费模型。整体 v4 goal 继续 active；全系统有效开发和验收仍粗估 **4–8 周**，取决于外部身份/费用限制、E3 供应商与目标验收及 E4 发布窗口。

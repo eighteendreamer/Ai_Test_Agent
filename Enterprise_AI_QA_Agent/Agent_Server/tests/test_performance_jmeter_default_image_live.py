@@ -657,6 +657,37 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
         (evidence / "round-trips.json").write_text(json.dumps(round_trips,
             ensure_ascii=False, indent=2), encoding="utf-8")
 
+        before_restart = json.loads(_docker_checked(["inspect", "--format", "{{json .State}}", container_name],
+            operation="pre-restart state inspection"))
+        await objects.close()
+        objects = ArtifactStorageService(settings)
+        restart_output = _docker_checked(["restart", container_name],
+            operation="owned container restart", timeout=30)
+        after_restart = json.loads(_docker_checked(["inspect", "--format", "{{json .State}}", container_name],
+            operation="post-restart state inspection"))
+        assert after_restart["Status"] == "running"
+        assert after_restart["StartedAt"] != before_restart["StartedAt"]
+        await _wait_for_loopback_port(host_port, container_name)
+        restart_round_trips = []
+        for artifact in artifacts:
+            loaded = await objects.read_object_uri(artifact["path"])
+            content = loaded["content"]
+            assert len(content) == artifact["size_bytes"], artifact["relative_path"]
+            assert hashlib.sha256(content).hexdigest() == artifact["sha256"], artifact["relative_path"]
+            restart_round_trips.append({"relative_path": artifact["relative_path"],
+                "size_bytes": len(content), "sha256": artifact["sha256"]})
+        assert restart_round_trips == round_trips
+        (evidence / "container-restart.json").write_text(json.dumps({
+            "container_name": container_name,
+            "volume": volume_name,
+            "restart_output": restart_output,
+            "before_started_at": before_restart["StartedAt"],
+            "after_started_at": after_restart["StartedAt"],
+            "status": after_restart["Status"],
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        (evidence / "restart-round-trips.json").write_text(json.dumps(restart_round_trips,
+            ensure_ascii=False, indent=2), encoding="utf-8")
+
         entries = [json.loads(fields["payload"]) for _, fields in
             await lease_manager._client.xrange(lease_manager._cleanup_stream)]
         assert len(entries) == 1
@@ -682,6 +713,7 @@ async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tm
             "attempt_id": receipt["record"]["attempt_id"],
             "artifact_count": len(artifacts),
             "round_trip_count": len(round_trips),
+            "restart_round_trip_count": len(restart_round_trips),
             "smoke_passed": smoke.passed,
             "checked_status": smoke.checked_status,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
