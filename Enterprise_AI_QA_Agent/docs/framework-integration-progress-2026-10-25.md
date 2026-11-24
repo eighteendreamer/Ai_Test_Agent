@@ -31479,6 +31479,30 @@ JUnit 原件 `.codex-logs/a3-browser-stream-consumer-first.xml` 保留在未跟�
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| E／§12.2、§13.3、§15（跨模式 Runner 状态损坏时不重建空状态、不盲目重执行） | §794 独立 API／Runner 基线；§795 P0 严格消息复核；§798–§799 A3 Worker receipt 接管；§800 本步 | `Agent_Server/src/application/runtime/mode_state_recovery.py`；API／性能／安全三个 `runtime.py`；`Agent_Server/tests/test_mode_state_recovery.py` | 红测三模式 3 failed；新状态恢复矩阵 9 passed；跨模式消费回归 209 passed／8 skip；py_compile／diff check 通过；Ruff 不可用，mypy 未运行 | 只关闭“持久状态损坏后被当成新运行”这一公共恢复边界；不替代 API／安全／性能模式的真实目标／完整 Harness、E3/E4。P0 H07 自然短租约根因、A2-2 无 SSO 的个人裁决、A2-3、A3 其它资源、B/C/D/E/F 与全系统验收继续开放 | 与本节代码／测试同一提交，ID 见交付 | |
+| E／§12.2、§13.3、§15（跨模式 Runner 状态损坏时不重建空状态、不盲目重执行） | §794 独立 API／Runner 基线；§795 P0 严格消息复核；§798–§799 A3 Worker receipt 接管；§800 本步 | `Agent_Server/src/application/runtime/mode_state_recovery.py`；API／性能／安全三个 `runtime.py`；`Agent_Server/tests/test_mode_state_recovery.py` | 初始红测三模式 3 failed；修复后状态恢复矩阵 9 passed；首轮消费回归 209 passed／8 skip；提交前当前源码复核为 17 个选定模块 143 passed／3 skip；py_compile／diff check 通过；Ruff 不可用，mypy 未运行 | 只关闭“持久状态损坏后被当成新运行”这一公共恢复边界；不替代 API／安全／性能模式的真实目标／完整 Harness、E3/E4。P0 H07 自然短租约根因、A2-2 无 SSO 的个人裁决、A2-3、A3 其它资源、B/C/D/E/F 与全系统验收继续开放 | `1f9794927` | |
 
 该架构修复止于三种模式的状态恢复入口；它不会声称已有 Runner 外部效果可自动判定，只在材料不可解析时停下并保留原件供核对。整体 goal 继续 active，全系统有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用限制、真实目标窗口、跨主机与发布窗口另计。
+
+## 801. v4 A2-3／§10.1、§14.1：复核当前投影后结算强杀与消费矩阵（2026-11-24）
+
+### 依据与当前差异
+
+复核 v4 §10.1 关于 `projected` 后仅结算的边界，以及 §759 的普通消息两代 settlement successor 独立强杀记录。当前代码仍使用原 `message_recover`／outbox／TaskStore／Dispatcher；`resume_phase="settling"` 在 claim 与 finish 事务复核原应用提交、result reference、source manifest、旧 owner 与谱系，Dispatcher 只调用 `finish`，不进入 Session、Runtime 或 finalizer。`FrameworkMessageStage` 与兼容 reader 包含后续格式版本，测试覆盖 admission／claim／finish 漂移和三组独立 Worker 强杀窗口。旧 §759 记录的是特定 `before_finish` 两代场景；此次复验采用当前完整模块，未将较早通过数当成当前结果。
+
+参考位置 → 解决的问题 → 本项目采用方式：v4 §10.1 与现有 `framework_message_recovery.py::require_projected_settlement`、`agent_task_dispatcher.py` settling 分支 → 确认 projected 投影后 Worker 失租只允许核验后结算原任务，不再回到执行/finalizer，并核实当前已验证窗口 → 不改生产语义或调度结构；复跑现有当前测试与独立隔离服务，不触碰共享 PG/Redis。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，隔离包装器预检固定 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`：
+
+- `E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_projected_settlement.py -k 'official_projected_worker_kill_and_settlement_worker_kill_preserve_result' -q -rs --tb=short` → **4 passed，50 deselected**，173.14 秒。覆盖 `None`、`after_claim`、`before_finish`、`after_finish`；`before_finish` 场景中另包含连续两代独立 settlement Worker 强杀。
+- `E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_projected_settlement.py -q -x -rs --tb=short` → **54 passed**，225.40 秒，无 skip。
+- `E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_framework_projected_settlement.py tests/test_framework_message_recovery.py tests/test_framework_message_stages.py tests/test_agent_task_dispatch.py tests/test_framework_partial_projection_recovery.py -q -x -rs --tb=short` → **152 passed**，454.11 秒，无 skip。
+
+三次均通过真实隔离 PostgreSQL／Redis 预检；TaskStore、recovery、outbox、Dispatcher 与 settlement Worker 使用真实本地实现，框架模型使用仓库固定 SDK 和测试 loopback provider，不是第三方供应商，也不是正式领域 Runner。未连接共享 `bigdata-major`／5432，未触发业务目标。没有修改产品／测试代码；本节记录的是当前源码复验。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（projected 后只结算原任务；重复投递、owner 失租及事实漂移检查） | §86／§87 既有协议；§756–§759 历史矩阵；§801 当前复验 | `framework_message_recovery.py::require_projected_settlement`；`agent_task_dispatcher.py` settling 消费；`test_framework_projected_settlement.py`、`test_framework_message_recovery.py`、`test_framework_message_stages.py`、`test_agent_task_dispatch.py`、`test_framework_partial_projection_recovery.py`；本节无代码改动 | 独立 Worker 窗口 4 passed；目标模块 54 passed；五模块跨层回归 152 passed；无 skip | 仅核实普通消息 projected settlement 当前本地隔离矩阵；不关闭全部审批／普通消息强杀窗口、H07 自然失租根因、完整 A2-3 验收或外部部署/E3/E4。P0 消息次序缺陷另按 §795 作为已验证依赖，不等于 H07/全部 P0 关闭；A2-2 个人裁决仍因暂无 SSO 未解决 | 仅实施记录复验，提交 ID 见交付 | |
+
+本次只确认普通消息 settlement 现有实现和测试矩阵可复现；不覆盖历史失败，也不将 A2-3 或整体 v4 目标标记完成。整体 goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，身份平台、供应商费用上限、真实目标授权、跨主机和发布窗口另计。
