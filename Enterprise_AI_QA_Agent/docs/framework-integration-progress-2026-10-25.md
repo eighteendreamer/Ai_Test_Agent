@@ -31717,3 +31717,49 @@ git diff --check -- tests/test_framework_native_terminal.py `
 | P0／§8.3 原生 checkpoint 消息缺失必须拒绝 | §53–54 根因与修复；§802 审批恢复矩阵；§804 Saver/Delta；§805 子代理正例；§806 摘要正例；§807 本步 | `Agent_Server/tests/test_framework_native_terminal.py::test_rejects_nonterminal_or_mismatched_native_facts[missing_messages]`；生产代码未改 | 目标 1 passed；native terminal 模块 30 passed；审批恢复／Runtime／Delta 消费者 103 passed；无 skip；py_compile／diff check 通过 | 只补“缺 `messages` 通道”负例；其余消息身份、未知 checkpoint state schema 与格式策略、全部审批身份／中断窗口及 P0 整体仍开放；H07 自然短租约首因未知；A2-2 无现成个人 SSO；A2-3/A3/B/C/D/E/F 其余条款与 E3/E4 持续开放 | 本节测试与记录同一提交，ID 见交付 |
 
 本步只增加既有拒绝契约的直接证据，不代表 P0 或全系统完成。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，身份平台、费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 808. v4 P0／§8.3：证明原生终态 proof 拒绝未知字段与未来格式（2026-11-24）
+
+### 依据、缺口与采用方式
+
+承接 §53–54 的真实审批恢复 `messages` 差异根因与修复、§795 指定当前强杀样本、§802 全模块恢复矩阵、§804 固定版 saver conformance、§805 子代理正例、§806 摘要正例和 §807 checkpoint 消息缺失负例。v4 §8.3 要求未知字段／格式不得静默接受。返回图结果新增未知 key 已由原生终态矩阵的 `unknown_output` 负例覆盖，但 `NativeTerminalProof` 的严格 `extra="forbid"` 与 `schema_version=1` 尚无直接测试。
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/application/deep_agents/native_terminal.py::NativeTerminalProof` 的 Pydantic 固定 schema，以及 `tests/test_controlled_case_native_reader.py::test_atomic_controlled_native_recheck_rejects_changed_originals[serializer]` 对不支持 serializer 的同类原生读取边界 → 防止 proof 增加未审字段或未审 schema 版本后被旧读者当作已知材料 → 新增纯 schema 负例，分别输入额外 proof 字段和 `schema_version=2`，断言固定模型拒绝；保留已有 `extra="forbid"`／Literal 契约，不改生产模型或恢复读者。
+
+### TDD 与实际验证
+
+这是对已有严格 schema 的测试覆盖补齐，不改变行为，因此没有预期的生产缺陷红测，也不将其描述为修复。新增两个负例针对真实 `NativeTerminalProof.model_validate` 入口；未知 key 与未来版本都必须产生 Pydantic `ValidationError`。
+
+工作目录 `Agent_Server`；纯 schema 测试不需要服务。真实 terminal／approval consumers 通过隔离包装器只连接独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 和 Redis 8.10.3 DB15 `127.0.0.1:56379/15`：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_framework_native_terminal.py::test_native_terminal_proof_rejects_unreviewed_schema_changes `
+  -q -rs --tb=short
+# 2 passed／12.24 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_native_terminal.py -q -rs --tb=short `
+  --junitxml=.codex-logs/p0-native-proof-schema-20261124.xml
+# 32 passed／27.79 秒；JUnit skipped=0、failures=0、errors=0。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -rs --tb=short `
+  --junitxml=.codex-logs/p0-native-proof-schema-approval-20261124.xml
+# 1 passed／53.66 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile tests/test_framework_native_terminal.py
+git diff --check -- tests/test_framework_native_terminal.py `
+  ../docs/framework-integration-progress-2026-10-25.md
+```
+
+目标负例、完整原生终态模块和 §795 指定审批强杀消费者均通过。此次只改测试与本记录；没有连接共享 PG／Redis、外部供应商或业务目标。未运行 Ruff／mypy（固定环境未安装）；JUnit 留在未跟踪 `.codex-logs/`，不提交。
+
+### 对应、阶段状态与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3 原生终态未知字段／未来 proof schema 明确拒绝 | §53–54 根因；§795／§802 当前审批恢复；§804 saver conformance；§805 子代理；§806 摘要；§807 消息缺失；§808 本步 | `Agent_Server/tests/test_framework_native_terminal.py::test_native_terminal_proof_rejects_unreviewed_schema_changes`；生产模型未改 | 负例 2 passed；native terminal 模块 32 passed；指定审批强杀恢复 1 passed；无 skip；py_compile／diff check 通过 | v4 §8.3 的失败根因、合法审批／子代理／摘要／运行计数、完整消息漂移与缺失、未知结果/proof 字段和当前审批恢复消费者已有对应证据，P0 §15 的该契约验收可关闭。H07 自然短租约是独立 C 问题仍开放；A2-2 无站点 SSO/个人 principal，A2-3/A3/B/C/D/E/F 其余阶段及 E3/E4 仍未完成 | 本节测试与记录同一提交，ID 见交付 |
+
+该记录只关闭 P0 §8.3 中已列契约验收，不将 H07、其它 A/B/C/D/E/F 阶段或全系统目标标记完成。goal 保持 active；整体有效开发与验收粗估仍为 **4–8 周**，SSO、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。

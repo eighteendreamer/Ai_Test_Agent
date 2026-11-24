@@ -23,6 +23,22 @@ async def finished(h, saver):
     return agent, result
 
 
+@pytest.mark.parametrize("change", ["unknown_field", "future_schema_version"])
+def test_native_terminal_proof_rejects_unreviewed_schema_changes(change):
+    from pydantic import ValidationError
+    from src.application.deep_agents.native_terminal import NativeTerminalProof
+
+    payload = NativeTerminalProof(binding_fingerprint="a" * 64, thread_id="bound-turn",
+        checkpoint_namespace="", checkpoint_id="checkpoint-1", checkpoint_sha256="b" * 64,
+        state_sha256="c" * 64, serializer="fixture.serde").model_dump(mode="json")
+    if change == "unknown_field":
+        payload["future_terminal_material"] = {"unreviewed": True}
+    else:
+        payload["schema_version"] = 2
+    with pytest.raises(ValidationError):
+        NativeTerminalProof.model_validate(payload)
+
+
 @pytest.mark.asyncio
 async def test_legal_subagent_batch_is_preserved_in_native_terminal(checkpoint_harness):
     from langchain_core.messages import messages_to_dict
