@@ -5,7 +5,7 @@ from copy import deepcopy
 from contextlib import contextmanager
 import logging
 from datetime import datetime, timezone
-from time import monotonic
+from time import monotonic, perf_counter
 from uuid import NAMESPACE_URL, uuid5
 
 from src.application.permissions.permission_service import PermissionService
@@ -649,14 +649,46 @@ class TestRunExecutionService:
             if stop_event.is_set():
                 return
 
-            results = await asyncio.gather(
-                *(
-                    manager.renew(lease, lease_seconds=lease_seconds)
-                    for lease in leases
-                ),
-                return_exceptions=True,
-            )
-            for lease, renewed in zip(leases, results, strict=False):
+            async def renew_one(lease):
+                operation_started = perf_counter()
+                diagnostics = {
+                    "lease_renew_reason": None,
+                    "lease_renew_operation_seconds": None,
+                    "lease_redis_time_ms": None,
+                    "lease_pttl_before_ms": None,
+                    "lease_pttl_after_ms": None,
+                }
+                try:
+                    renew_with_diagnostics = getattr(manager, "renew_with_diagnostics", None)
+                    renew = getattr(manager, "renew", None)
+                    # Keep the public renewal override used by tests and
+                    # injected managers observable; the native Redis manager
+                    # supplies the detailed atomic lease-loss evidence.
+                    native_renew = getattr(type(manager), "renew", None)
+                    renew_is_native = native_renew is None or getattr(renew, "__func__", None) is native_renew
+                    if renew_with_diagnostics is not None and renew_is_native:
+                        outcome = await renew_with_diagnostics(lease, lease_seconds=lease_seconds)
+                        renewed = bool(getattr(outcome, "renewed", outcome))
+                        diagnostics.update({
+                            "lease_renew_reason": getattr(outcome, "reason", None),
+                            "lease_renew_operation_seconds": getattr(outcome, "operation_seconds", None),
+                            "lease_redis_time_ms": getattr(outcome, "redis_time_ms", None),
+                            "lease_pttl_before_ms": getattr(outcome, "pttl_before_ms", None),
+                            "lease_pttl_after_ms": getattr(outcome, "pttl_after_ms", None),
+                        })
+                    else:
+                        renewed = await renew(lease, lease_seconds=lease_seconds)
+                    return renewed, diagnostics
+                except BaseException as exc:
+                    diagnostics.update({
+                        "lease_renew_reason": "renew_exception",
+                        "lease_renew_operation_seconds": perf_counter() - operation_started,
+                    })
+                    return exc, diagnostics
+
+            results = await asyncio.gather(*(renew_one(lease) for lease in leases))
+            for lease, result in zip(leases, results, strict=False):
+                renewed, diagnostics = result
                 context = {
                     "project_id": getattr(run, "project_id", None),
                     "run_id": getattr(run, "id", None),
@@ -668,6 +700,7 @@ class TestRunExecutionService:
                     "fencing_token": lease.fencing_token,
                     "lease_seconds": lease_seconds,
                 }
+                context.update(diagnostics)
                 if isinstance(renewed, BaseException):
                     if isinstance(renewed, asyncio.CancelledError):
                         raise renewed

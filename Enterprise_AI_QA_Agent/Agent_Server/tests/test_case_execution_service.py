@@ -1035,6 +1035,72 @@ async def test_execution_service_renews_resource_leases_and_rejects_failed_renew
 
 
 @pytest.mark.asyncio
+async def test_execution_service_resource_heartbeat_preserves_native_renewal_diagnostics(caplog):
+    now, run, item, _case, _version = _records()
+    lease = ResourceLease(
+        resource_id="docker-slot-0",
+        resource_type="docker",
+        project_id=run.project_id,
+        session_id=run.session_id,
+        run_id=run.id,
+        run_item_id=item.id,
+        attempt_id="attempt-resource-1",
+        worker_id="worker-1",
+        lease_token="resource-token",
+        fencing_token=11,
+        lease_expire_at=now,
+    )
+
+    class ResourceManager:
+        def __init__(self):
+            self.calls = 0
+
+        async def renew_with_diagnostics(self, renewed_lease, *, lease_seconds):
+            assert renewed_lease is lease
+            assert lease_seconds == 30
+            self.calls += 1
+            return SimpleNamespace(
+                renewed=False,
+                reason="lease_missing",
+                operation_seconds=0.012,
+                redis_time_ms=1_795_552_201_234,
+                pttl_before_ms=-2,
+                pttl_after_ms=-2,
+            )
+
+    service = _ExecutionService(
+        run_service=SimpleNamespace(),
+        test_case_service=SimpleNamespace(),
+        adapter=SimpleNamespace(),
+        security_settings=SimpleNamespace(
+            orchestration=SimpleNamespace(resource_default_lease_seconds=30),
+            security=SimpleNamespace(security_target_allowlist=""),
+        ),
+        lease_heartbeat_interval_seconds=0.001,
+    )
+    resources = ResourceManager()
+    service.set_resource_lease_manager(resources)
+    errors = []
+
+    with caplog.at_level("ERROR", logger="src.application.test_runs.execution_service"):
+        await service._keep_resource_leases_alive(
+            run=run,
+            item=item,
+            leases=[lease],
+            stop_event=asyncio.Event(),
+            errors=errors,
+        )
+
+    record = next(item for item in caplog.records if item.message == "test_run_resource_lease_heartbeat_rejected")
+    assert resources.calls == 1
+    assert errors == ["docker:docker-slot-0: renewal rejected"]
+    assert record.lease_renew_reason == "lease_missing"
+    assert record.lease_renew_operation_seconds == 0.012
+    assert record.lease_redis_time_ms == 1_795_552_201_234
+    assert record.lease_pttl_before_ms == record.lease_pttl_after_ms == -2
+
+
+@pytest.mark.asyncio
 async def test_execute_item_system_api_uses_execution_service():
     now, run, item, case, version = _records()
 
