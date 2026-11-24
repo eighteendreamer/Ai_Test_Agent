@@ -32853,3 +32853,33 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | P0／§8.3（固定 saver Delta 顺序）；C-H12／§13.3（官方 saver 能力与 owner 权限边界） | §54 根因；§312／§719／§804 历史官方复验；§830 原生消息当前复核；§833 本次 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；本步不改代码或测试 | 固定官方 revision／17 文件摘要门；隔离 PG19／Redis 23 passed、无 pytest skip；官方支持能力 66 个用例零失败，Delta 缺失负控制拒绝通过，临时 schema 清零 | 仅关闭当前源码固定版官方基础能力、支持的 Delta reader、owner fence 子出口；三个未检测扩展仍不支持。P0 全恢复／H07 自然短租约首因、备份恢复与部署兼容、A2-2 个人 principal、A2-3 全矩阵、A3/B/C/D/E/F 及 E3/E4 仍开放 | `617ce0440`（已提交且验证记录） |
 
 本步是当前源码的 conformance 复验，没有修复或扩大能力；不把 H12 子出口、`messages` 顺序缺陷根因已解决，扩大为 P0/H07 或全系统完成。整体 goal 保持 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机与发布窗口另计。
+
+## 834. v4 A2-3／§10.1、§14.1：Dispatcher 统一续租后的普通消息 projected settlement 完整模块复验（2026-11-25）
+
+### 依据与范围
+
+§829 将 Dispatcher 的 admission、settlement、commit 与 monitor 续租消费统一到同一诊断入口；§832 只重跑了普通消息两代失租与审批 projected finish 前的三个关键窗口。§801 的 54 项普通消息 settlement 完整模块结果早于 §829，因此不能作为续租改动后的当前全模块证据。本步复用现有 `test_framework_projected_settlement.py`，检查当前源码是否仍只结算原 projected 任务、保留原结果／owner 谱系、拒绝重入 Session／finalizer，并覆盖其 Dispatcher 消费方；不改生产语义、测试断言、租约参数或调度结构。
+
+参考位置 → 解决的问题 → 本项目采用方式：`AgentTaskDispatcher` 现有 settling／renewal 调用链、§801 普通消息完整模块、§829 统一续租变更与 §832 当前三窗口 → 排除仅挑选窗口而漏掉同模块其余漂移、原子提交、拒绝重入和 Worker 结算分支 → 在隔离 PostgreSQL 19／Redis DB15 环境重跑完整已有模块，保留全部断言和 skip 状态；不用共享数据库、MySQL 或生产目标。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`；isolated wrapper 预检 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_projected_settlement.py `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a23-projected-settlement-20261125-post829.xml
+# 54 passed／153.02 秒；JUnit 54 tests、0 failure、0 error、0 skip。
+```
+
+JUnit 与终端结果一致。本模块在 §829 后覆盖普通消息 projected 事实复核、原终态／后续输入保护、禁止 finalizer／执行管线重入、重复投递、事务原子性及独立 Worker settlement 强杀窗口。固定 SDK 与本地 test provider 配合真实隔离 PostgreSQL／Redis；不是第三方供应商或正式领域 Runner，不证明跨主机／部署制品或 H07 自然短租约根因。本步无源码、测试、API、schema 或依赖变更。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（普通消息 projected 后仅复核并结算原任务；当前 Dispatcher 续租消费者回归） | §801 变更前普通消息完整矩阵；§829 续租统一入口；§832 后置关键窗口；§834 本次 | `Agent_Server/tests/test_framework_projected_settlement.py`；本步无源码／测试变更 | 隔离 PG19／Redis 当前完整模块 54 passed／153.02 秒，0 skip/failure/error；JUnit `a23-projected-settlement-20261125-post829.xml` | 只关闭 §829 后普通消息 projected settlement 当前模块回归；审批 settlement 完整模块后置复验、A2-3 全矩阵及跨部署出口、H07、A2-2 身份与 A3/B/C/D/E/F、E3/E4 仍开放 | 本节与本次验证记录同一提交，提交映射随后补齐 |
+
+本步仅扩展当前源码回归证据，不把 §801 或 §834 单模块绿色扩大成 A2-3 完成。整体 goal 继续 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机和发布窗口另计。
