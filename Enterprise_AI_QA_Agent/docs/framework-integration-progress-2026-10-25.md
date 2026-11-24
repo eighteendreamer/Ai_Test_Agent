@@ -32018,3 +32018,29 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | C／§6.3、§13.3 H07（资源租约 namespace 变更后的 Browser 生命周期／续租／失权回收复验） | §681／§748／§763／§764 历史现场；§779／§787 诊断；§803 Browser 成功前置；§813 namespace 修复；§814 本步 | `Agent_Server/tests/test_live_browser_leases.py` 现有 5 个核心用例；本步无源码／测试改动 | 隔离 PG19／Redis DB14 预检通过；5 passed、32 deselected、无 skip；JUnit 全部 0；未触碰共享实例 | 历史自然 `lease_missing` 现场、同一 attempt 的 Redis／PG／steady clock 关联、第二次失租／重复投递／并发后续输入仍待；H07 与完整 C 未关闭，A2-2/A2-3/A3/B/C/D/E/F／E4 及全系统仍开放 | 仅实施记录复验，commit ID 见交付 |
 
 本步只证明 §813 的 namespace 接线未破坏 Browser 核心 lease 行为；没有新增 fallback、延长 TTL 或吞掉失权。goal 继续 active，整体有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 815. v4 A3／§10.1、§11：Memory 向量副本未知效果与独立进程回执当前复验（2026-11-25）
+
+### 依据、范围与环境边界
+
+承接 §433–§436 的 Memory／case 派生副本与 Runner journal 规则、§751 的 RedisSearch DB0 隔离入口，以及 §813–§814 的独立 PostgreSQL／Redis 资源隔离。本步选择 A3 中可独立验证的“派生副本可补、未知效果先对账、历史回执不重派”子出口；不依赖站点 SSO 或 H07 自然短租约，也不修改 Memory 正式结果、共享 Redis／PostgreSQL 或向量索引契约。
+
+参考位置 → 解决的问题 → 本项目采用方式：`RedisVectorStore.create_index()` 明确要求 logical DB0，`tests/isolated_live_services.py` 只在显式 `aiqa-v4-redis-test-vector-*` 无挂载容器和 loopback 端口下开放 DB0；`PostgresMemoryVectorReplica*` journal／query／repair 端口将原始 Memory 行与派生 Redis 目标分离，并把未知回执标为不可自动重放 → 通用隔离入口默认 DB15 不能承载向量索引，直接运行会在 fixture 建索引前拒绝；沿已有 DB0 选择器启动一次性 vector Redis，复用现有生产 store、CLI 和独立进程故障窗口，不新增修复分支或“自动重试”兜底。
+
+### TDD／实际验证
+
+- 先用通用 DB15 入口运行四个 Memory replica 窗口，fixture 在 `create_index()` 处 **4 errors**：`ValueError: Redis vector indexes require logical database 0; configured db is 15`。没有产生 Redis 写入、PG 回执或副作用；该结果登记为环境选择错误，不改生产 DB0 约束。
+- 仅使用本机已缓存的 RediSearch 镜像 digest，启动 `aiqa-v4-redis-test-vector-20261125`，映射 `127.0.0.1:56381`、无挂载、logical DB0；`tests.isolated_live_services` 预检确认独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB0 与 `FT._LIST` 可用。测试结束后容器已停止并由 Docker 自动移除。
+- `E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_memory_vector_replica_reconciliation.py -k "repair_id_process_exit_keeps_requested_record_and_never_replays or recorded_repair_unknown_effect_keeps_original_intent_and_does_not_retry_id or completed_repair_commit_ack_loss_reuses_terminal_history_without_redis" -q -rs --tb=short` → **4 passed，119 deselected，15.89 秒**。覆盖 Redis 已写／PG repair journal 尚未提交、未知结果固定保留并拒绝同 ID 重派、终端回执提交后 ACK 丢失只读历史；原 Memory 行与原 intent 不被重置。
+- 同一显式 DB0 环境执行 `tests/test_memory_vector_replica_reconciliation.py -q -rs --tb=short --junitxml=.codex-logs/a3-memory-vector-reconciliation-20261125.xml` → **123 passed，115.45 秒，无 skip/failure/error**。包括 source／receipt 漂移拒绝、只读目标查询、查询／repair journal 幂等、独立进程强杀、当前目标不匹配、历史源／Redis 缺失和 CLI 读取边界。
+- 依赖前置的当前审批恢复精确样本在通用隔离 PG19／Redis DB15 下另行复验 → **1 passed，35.36 秒**；它只确认 §54 Delta 顺序修复仍未回归，不计入 A3 用例数。
+
+本步使用固定 SDK／本地服务、真实独立 PostgreSQL／Redis、真实独立进程和本地 RedisSearch；没有连接共享 `bigdata-major`／5432、共享 Redis、RustFS、供应商或业务目标。Redis vector container 是本机已缓存镜像的临时 loopback 资源，未拉取新镜像、未修改项目依赖或生产配置。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11（Memory 派生向量副本的未知效果、独立进程回执与只读历史） | §433–§436、§751、§813–§814；§815 本步 | `Agent_Server/src/application/context/memory_runtime_service.py`、`src/infrastructure/postgres_memory_vector_replica_{operations,queries,repairs}.py`、`tests/test_memory_vector_replica_reconciliation.py`；本步未改生产／测试源码 | DB0 vector Redis 下定向 **4 passed**；当前完整模块 **123 passed**；无 skip；DB15 入口错误已保留为环境证据；容器已清理 | 只关闭本机 Memory 向量副本 journal／query／repair 的当前 E2 回归出口；case embedding 其它副本、远程 host／跨主机、完整资源类型清理、真实对象存储／领域 Runner、A3 总体、H07、A2-2/A2-3、B/C/D/E/F 与 E3/E4 仍待 | 本节与实施记录复验同一提交，ID 见交付 |
+
+本步没有观察到生产缺陷，因此没有为制造差异修改断言或引入新 fallback；它只把 A3 的一个真实独立进程子出口从历史结果推进到当前 HEAD。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，外部身份、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
