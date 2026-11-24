@@ -1,21 +1,28 @@
 """Actual default JMeter 5.6.3 closed-ramp and fixed-smoke acceptance."""
 import asyncio
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
+import secrets
 import shlex
 import shutil
+import socket
 import subprocess
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from psycopg import sql
 
 from src.application.performance.engine_adapter import RunOptions
 from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.application.performance.perf_runner_service import ExecutionResult, PerfRunnerService
+from src.application.artifacts.artifact_storage_service import ArtifactStorageService
 from src.core.config import get_settings
 from src.core.request_context import bind_request_context
+from src.infrastructure.postgres_runtime import postgres_connect
 from src.modes.performance_testing_mode.plan_state import (
     PerfPlan,
     PerfRun,
@@ -29,6 +36,9 @@ from src.modes.performance_testing_mode.result_parser import PerfResultParser
 from src.runtime.docker_resource_manager import DockerResourceManager
 from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
 from tests.test_live_resource_leases import _complete_real_cleanup, manager as live_resource_manager
+
+
+ISOLATED_RUSTFS_IMAGE = "rustfs/rustfs@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2"
 
 
 pytestmark = pytest.mark.skipif(
@@ -369,13 +379,46 @@ class _NetworkNoneDockerResources(DockerResourceManager):
 class _ObservedRunner(PerfRunnerService):
     """Retain command streams from the unmodified domain Runner path."""
 
-    def __init__(self, settings, *, docker_resources):
-        super().__init__(settings, docker_resources=docker_resources)
+    def __init__(self, settings, *, docker_resources, artifact_storage_service=None):
+        super().__init__(settings, docker_resources=docker_resources,
+            artifact_storage_service=artifact_storage_service)
         self.last_execution = None
 
     async def _run_in_docker(self, cmd, script, name, timeout_seconds):
         self.last_execution = await super()._run_in_docker(cmd, script, name, timeout_seconds)
         return self.last_execution
+
+
+def _docker_checked(arguments, *, operation, timeout=30):
+    result = subprocess.run(["docker", *arguments], capture_output=True, text=True,
+        encoding="utf-8", errors="replace", timeout=timeout)
+    if result.returncode != 0:
+        raise RuntimeError(f"Isolated RustFS {operation} failed (exit_code={result.returncode}): "
+            f"stdout={result.stdout[-1000:]} stderr={result.stderr[-1000:]}")
+    return result.stdout.strip()
+
+
+def _available_loopback_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+async def _wait_for_loopback_port(port: int, container_name: str, *, timeout_seconds=60) -> None:
+    deadline = asyncio.get_running_loop().time() + timeout_seconds
+    last_error = None
+    while asyncio.get_running_loop().time() < deadline:
+        status = subprocess.run(["docker", "inspect", "--format", "{{.State.Status}}", container_name],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+        if status.returncode == 0 and status.stdout.strip() not in {"created", "running"}:
+            raise RuntimeError(f"Isolated RustFS exited before readiness (status={status.stdout.strip()})")
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=.5):
+                return
+        except OSError as exc:
+            last_error = exc
+            await asyncio.sleep(.25)
+    raise TimeoutError(f"Isolated RustFS loopback endpoint did not become ready: {type(last_error).__name__}")
 
 
 @pytest.mark.skipif(os.getenv("RUN_LIVE_DOCKER_TESTS") != "1",
@@ -474,3 +517,209 @@ async def test_default_jmeter_runner_uses_real_docker_lease_and_postgres_allocat
                     ["docker", "rm", "--force", item["container_id"]], capture_output=True, text=True,
                     encoding="utf-8", errors="replace", timeout=15)
                 assert removed.returncode == 0, (removed.stdout, removed.stderr)
+
+
+@pytest.mark.skipif(os.environ.get("RUN_LIVE_DOCKER_TESTS") != "1",
+    reason="requires isolated PostgreSQL/Redis and live Docker allocation")
+@pytest.mark.asyncio
+async def test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt(tmp_path,
+        live_resource_manager):
+    lease_manager, _ = live_resource_manager
+    suffix = uuid4().hex[:16]
+    container_name = f"qa-jmeter-rustfs-{suffix}"
+    network_name = f"qa-jmeter-rustfs-{suffix}"
+    volume_name = f"qa-jmeter-rustfs-{suffix}"
+    host_port = _available_loopback_port()
+    access_key = secrets.token_urlsafe(24)
+    secret_key = secrets.token_urlsafe(32)
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    objects = None
+    cleanup_task_id = None
+    container_created = network_created = volume_created = False
+    artifact_uris = []
+    settings = get_settings().model_copy(deep=True)
+    settings.orchestration.performance_runner_backend = "docker"
+    settings.orchestration.resource_default_lease_seconds = 30
+    settings.storage.artifact_storage_backend = "rustfs"
+    settings.storage.rustfs_endpoint = f"127.0.0.1:{host_port}"
+    settings.storage.rustfs_access_key = access_key
+    settings.storage.rustfs_secret_key = secret_key
+    settings.storage.rustfs_session_token = ""
+    settings.storage.rustfs_bucket = f"qa-jmeter-{suffix}"
+    settings.storage.rustfs_secure = False
+    allocation_store = PostgresResourceAllocationStore(settings)
+    await allocation_store.initialize()
+    docker = _NetworkNoneDockerResources(settings, lease_manager=lease_manager,
+        allocation_store=allocation_store)
+    adapter = _LoopbackJMeterAdapter(rewrite_localhost=False)
+    plan = PerfPlan(
+        engine="jmeter",
+        run_intent="regression",
+        targets=[PerfTarget(name="loopback", url="http://127.0.0.1:18080/health")],
+        workload=PerfWorkloadConfig(
+            model="closed",
+            mode="ramping_vus",
+            virtual_users=3,
+            hold_seconds=6,
+            ramp_stages=[
+                RampStage(target=1, duration="1s"),
+                RampStage(target=2, duration="1s"),
+                RampStage(target=3, duration="4s"),
+            ],
+        ),
+        smoke=SmokeConfig(vus=1, iterations=3, expect_status=[200]),
+    )
+    smoke = None
+    run_context = {
+        "project_id": f"p-jmeter-{suffix}",
+        "session_id": f"s-jmeter-{suffix}",
+        "turn_id": f"t-jmeter-{suffix}",
+        "trace_id": f"trace-jmeter-{suffix}",
+        "run_id": f"r-jmeter-{suffix}",
+        "run_item_id": f"i-jmeter-{suffix}",
+        "attempt_id": "a-live-perf",
+        "worker_id": "perf-live-rustfs",
+    }
+    try:
+        _docker_checked(["image", "inspect", ISOLATED_RUSTFS_IMAGE], operation="cached image inspection")
+        network_created = bool(_docker_checked(["network", "create", network_name],
+            operation="private network creation"))
+        volume_created = bool(_docker_checked(["volume", "create", volume_name],
+            operation="dedicated volume creation"))
+        container_id = _docker_checked([
+            "run", "--detach", "--rm", "--name", container_name,
+            "--network", network_name,
+            "--publish", f"127.0.0.1:{host_port}:9000",
+            "--mount", f"type=volume,source={volume_name},target=/data",
+            "--env", "RUSTFS_VOLUMES=/data",
+            "--env", "RUSTFS_ADDRESS=0.0.0.0:9000",
+            "--env", "RUSTFS_CONSOLE_ADDRESS=0.0.0.0:9001",
+            "--env", "RUSTFS_CONSOLE_ENABLE=true",
+            "--env", f"RUSTFS_ACCESS_KEY={access_key}",
+            "--env", f"RUSTFS_SECRET_KEY={secret_key}",
+            ISOLATED_RUSTFS_IMAGE,
+        ], operation="dedicated container start")
+        container_created = True
+        port_bindings = json.loads(_docker_checked(["inspect", "--format",
+            "{{json .HostConfig.PortBindings}}", container_name], operation="port binding inspection"))
+        assert port_bindings == {"9000/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(host_port)}]}
+        await _wait_for_loopback_port(host_port, container_name)
+        settings.storage.rustfs_endpoint = f"127.0.0.1:{host_port}"
+        objects = ArtifactStorageService(settings)
+        runner = _ObservedRunner(settings, docker_resources=docker, artifact_storage_service=objects)
+        (evidence / "container.json").write_text(json.dumps({
+            "image": ISOLATED_RUSTFS_IMAGE,
+            "container_id": container_id,
+            "network": network_name,
+            "network_scope": "task-owned Docker bridge; only RustFS API is published on host loopback",
+            "host_binding": f"127.0.0.1:{host_port}->9000",
+            "volume": volume_name,
+            "bucket": settings.storage.rustfs_bucket,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        with bind_request_context(**run_context):
+            smoke = await runner.run_smoke(plan, adapter.build_script(plan), adapter)
+        result = runner.last_execution
+        assert result is not None
+        _write_text(evidence / "jmeter.stdout", result.stdout)
+        _write_text(evidence / "jmeter.stderr", result.stderr)
+        (evidence / "smoke.json").write_text(json.dumps(smoke.model_dump(mode="json"),
+            ensure_ascii=False, indent=2), encoding="utf-8")
+        assert result.exit_code == 0 and not result.timed_out, (result.stdout, result.stderr)
+        assert smoke.passed, smoke.detail
+        assert smoke.checked_status == [200]
+        assert smoke.request_validation["status"] == "passed"
+        assert smoke.evidence["status"] == "saved", smoke.evidence
+        assert not smoke.evidence["missing_artifacts"]
+        artifacts = smoke.evidence["artifacts"]
+        assert len(artifacts) > 2
+        artifact_uris.extend(item["path"] for item in artifacts)
+        round_trips = []
+        for artifact in artifacts:
+            loaded = await objects.read_object_uri(artifact["path"])
+            content = loaded["content"]
+            assert len(content) == artifact["size_bytes"], artifact["relative_path"]
+            assert hashlib.sha256(content).hexdigest() == artifact["sha256"], artifact["relative_path"]
+            round_trips.append({"relative_path": artifact["relative_path"],
+                "size_bytes": len(content), "sha256": artifact["sha256"]})
+        manifest_artifact = next(item for item in artifacts
+            if item["relative_path"] == "execution-manifest.json")
+        manifest = json.loads((await objects.read_object_uri(manifest_artifact["path"]))["content"])
+        assert manifest["schema"] == "performance-execution-v1"
+        assert manifest["owner"] == {name: run_context[name] for name in
+            ("project_id", "session_id", "turn_id", "trace_id", "run_id", "run_item_id", "attempt_id")}
+        assert len(manifest["artifacts"]) == len(artifacts) - 1
+        manifest_files = {item["relative_path"]: (item["sha256"], item["size_bytes"])
+            for item in manifest["artifacts"]}
+        stored_files = {item["relative_path"]: (item["sha256"], item["size_bytes"])
+            for item in artifacts if item["relative_path"] != "execution-manifest.json"}
+        assert manifest_files == stored_files
+        (evidence / "round-trips.json").write_text(json.dumps(round_trips,
+            ensure_ascii=False, indent=2), encoding="utf-8")
+
+        entries = [json.loads(fields["payload"]) for _, fields in
+            await lease_manager._client.xrange(lease_manager._cleanup_stream)]
+        assert len(entries) == 1
+        cleanup_task_id = entries[0]["task_id"]
+        await _complete_real_cleanup(lease_manager, retain_receipt=True)
+        assert not await lease_manager.usage_snapshot()
+        assert not await lease_manager.list_cleanup_pending()
+        created = docker.created
+        assert len(created) == 1 and docker.network_modes == ["none"]
+        inspected = await asyncio.to_thread(subprocess.run,
+            ["docker", "inspect", created[0]["container_id"]], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=15)
+        assert inspected.returncode != 0, (inspected.stdout, inspected.stderr)
+        with postgres_connect(settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("SELECT status, record FROM {} WHERE task_id = %s").format(
+                sql.Identifier(settings.database.postgres_resource_cleanup_table)), (cleanup_task_id,))
+            receipt = cur.fetchone()
+        assert receipt is not None and receipt["status"] == "completed"
+        assert receipt["record"]["attempt_id"] == run_context["attempt_id"]
+        (evidence / "receipt.json").write_text(json.dumps({
+            "task_id": cleanup_task_id,
+            "status": receipt["status"],
+            "attempt_id": receipt["record"]["attempt_id"],
+            "artifact_count": len(artifacts),
+            "round_trip_count": len(round_trips),
+            "smoke_passed": smoke.passed,
+            "checked_status": smoke.checked_status,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+    finally:
+        cleanup_errors = []
+        if objects is not None:
+            for uri in artifact_uris:
+                try:
+                    await objects.delete_object_uri(uri)
+                    if await objects.read_object_uri_if_exists(uri) is not None:
+                        cleanup_errors.append("an owned RustFS artifact remained after deletion")
+                except Exception as exc:
+                    cleanup_errors.append(f"owned RustFS artifact cleanup failed ({type(exc).__name__})")
+            try:
+                await objects.close()
+            except Exception as exc:
+                cleanup_errors.append(f"owned RustFS client close failed ({type(exc).__name__})")
+        if cleanup_task_id:
+            try:
+                with postgres_connect(settings) as conn, conn.cursor() as cur:
+                    cur.execute(sql.SQL("DELETE FROM {} WHERE task_id = %s").format(
+                        sql.Identifier(settings.database.postgres_resource_cleanup_table)), (cleanup_task_id,))
+            except Exception as exc:
+                cleanup_errors.append(f"owned PostgreSQL cleanup receipt deletion failed ({type(exc).__name__})")
+        if container_created:
+            removed = subprocess.run(["docker", "rm", "--force", container_name],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+            if removed.returncode != 0 and "No such container" not in removed.stderr:
+                cleanup_errors.append(f"owned RustFS container removal failed: {removed.stderr[-1000:]}")
+        if volume_created:
+            try:
+                _docker_checked(["volume", "rm", volume_name], operation="owned volume cleanup")
+            except Exception as exc:
+                cleanup_errors.append(f"owned RustFS volume removal failed ({type(exc).__name__})")
+        if network_created:
+            try:
+                _docker_checked(["network", "rm", network_name], operation="owned network cleanup")
+            except Exception as exc:
+                cleanup_errors.append(f"owned RustFS network removal failed ({type(exc).__name__})")
+        if cleanup_errors:
+            raise RuntimeError("Owned live-test resource cleanup incomplete: " + "; ".join(cleanup_errors))

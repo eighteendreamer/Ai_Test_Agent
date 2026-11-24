@@ -31185,3 +31185,39 @@ git diff --check
 | C／§6.3、§13.3 H09/H11（journal 状态机与同一 Task Store attempt 转移一致；负例必须用同源持久时钟） | §124、§127 基础；§788、§789 TDD；§790 本步收敛 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py；Agent_Server/tests/test_framework_tool_activity.py | 状态 schema 8 passed；owner／epoch 3 passed；最终隔离消费者 233 passed／无 skip；compileall／diff check 通过 | 精确内部等待、跨 Worker 活动连续性、崩溃尾段结算上界和外部物理停止尚未证明；本步不关闭 C/H09/H11 总验收。P0 H07 自然短租约首因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统发布验收继续开放 | `d4dc2c89c` |
 
 本步没有改 Task Store 行为、预算限额、租约、执行／恢复权限、生产路由或依赖；没有连接共享服务、RustFS 或付费模型。整体 v4 goal 保持 active。
+
+## 791. v4 E／§12.2、§13.1–13.4、§15：默认 JMeter smoke 使用隔离 RustFS 原件与真实 cleanup receipt（2026-11-24）
+
+### 依据、失败样本与范围
+
+续接 §786 尚未关闭的正式 `PerfRunnerService.run_smoke` 原件存储出口，以及 §785 的真实 DockerResourceManager、隔离 Redis lease 与 PG allocation 测试。§786 的原始失败是 JMeter 正常退出、3 个 loopback HTTP 200，但 Runner 没有 ArtifactStorageService，故 `smoke_passed=false`，也未走 receipt worker；它不是 JMeter 缺陷。沿 `PerfRunnerService.run_smoke → _run_in_docker → store_execution_evidence → ArtifactStorageService` 核实现有唯一证据链和 fail-closed 行为后，本步只补真实资源验收夹具，不改生产代码或依赖。
+
+参考位置 → 解决的问题 → 本项目采用方式：`docker_management_service._template_specs()` 的 RustFS 环境变量、`ArtifactStorageService` 的 S3 URI 写入/读取及 `store_execution_evidence()` 的原件 manifest → §786 测试没有对象服务，无法完成 smoke 正向契约 → 复用已缓存且固定 digest 的官方 RustFS v1.0.4 镜像；随机独立 bucket、凭据、volume、专属 Docker bridge 和随机 loopback 端口；Docker inspect 断言对象 API 仅绑定宿主 `127.0.0.1`。RustFS 容器桥接网络可出站，但测试仅由本机访问 loopback，没有访问外部目标；JMeter 容器继续使用 `--network none`，在容器内运行原 loopback responder。
+
+### TDD 与诊断
+
+§786 的失败样本驱动新增真实 Runner 验收契约：由正式 `run_smoke()` 执行固定默认 JMeter、对象证据完整持久化并回读、原 cleanup worker 清除容器并提交 receipt。实施过程中的夹具失败均保留在独立 `.codex-logs`：
+
+1. 首次 RustFS 容器置于 `--internal` bridge，容器保持 running 但宿主端口未建立映射，`docker inspect` 显示 `9000/tcp: []`，60 秒 readiness 失败。一次定向诊断证实 Docker Desktop 在该 internal 网络不发布端口；改为专属 user-defined bridge，并断言唯一 publish 为 `127.0.0.1:<随机端口>:9000`。
+2. 第二次通过对象服务就绪，但 smoke 100% 失败。检查调用链发现测试误用了基础 JMeter adapter，没有使用本项目已有 `_LoopbackJMeterAdapter` 启动同容器 responder。改用既有 adapter，并保留失败时的 JMeter stdout/stderr 与 SmokeResult。
+3. 第三次已完成 smoke、对象读回和资源清理，但旧 `_complete_real_cleanup` helper 按既有 fixture 契约要求 `attempt_id="a-live-perf"`，新夹具传了随机值。沿用 helper 身份约定；lease namespace、项目、会话、运行与条目 ID 仍独立。
+
+### 实际验证
+
+解释器 `E:\MiniConda3\envs\Agent\python.exe`，工作目录 `Agent_Server`。`tests.isolated_live_services` 预检并只连接独立 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`。
+
+- `python -X utf8 -m pytest tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py -q -rs --tb=short` → 42 passed，1.57s。
+- 设置 `RUN_LIVE_JMETER_563=1`、`RUN_LIVE_DOCKER_TESTS=1` 后，`python -X utf8 -m tests.isolated_live_services tests/test_performance_jmeter_default_image_live.py -q -rs --tb=short --basetemp=.codex-logs/e791-jmeter-live-module-final-source` → 4 passed，78.05s，无 skip/deselect。
+- 新验收的实际 SmokeResult 为 `passed=true`、checked status `[200]`、请求核验 `passed`；JMeter exit code 0。ArtifactStorage 共保存 136 个对象（含执行 manifest）；全部 136 个对象经真实 RustFS `read_object_uri()` 完整读回，每个相对路径对应的 SHA256 与字节数均与 manifest 和 Runner evidence 相符，总回读字节 3,179,271。
+- 原 cleanup worker 在隔离 PG 写入 `completed` receipt；验收确认对应 attempt ID、JMeter 容器已不存在、Redis lease/quota 与 cleanup-pending 归零。最后删除本步唯一 receipt 与所有对象，停止专属容器，并删除专属 volume/bridge。
+- `python -X utf8 -m compileall -q tests/test_performance_jmeter_default_image_live.py` 与 `git diff --check -- tests/test_performance_jmeter_default_image_live.py` 通过。Ruff／mypy 本环境未安装、未运行。
+
+结果 JSON、全部逐对象 SHA256/大小、SmokeResult 与 cleanup receipt 摘要保留于 `Agent_Server/.codex-logs/e791-jmeter-live-module-final-source/`；该路径未暂存。此前 internal network readiness、adapter responder 缺失和 attempt fixture mismatch 的失败证据亦各在独立目录保留，没有覆盖。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.1–13.4、§15（真实 Runner smoke、对象原件与 cleanup receipt） | §784 Runner 方法；§785 真实 lease/allocation；§786 原失败；§791 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；生产实现与依赖未改 | adapter/Runner 42 passed；默认 JMeter live 模块 4 passed／无 skip；真实隔离 PG19、Redis、Docker、RustFS：smoke 3/3 HTTP 200、136/136 对象原样回读、cleanup receipt completed；compileall／diff check 通过 | 仅关闭默认 JMeter smoke 的隔离 RustFS 原件回读与原 cleanup receipt 子出口。没有验证独立 Runner/API 进程重启后历史下载；没有接真实业务目标、容量/SLO、正式历史基线、AI TTFT／Token throughput、完整 AgentCase Harness、E3/E4。P0 原生 messages 仍按 §790 当前 HEAD 证据为严格样本通过；H07 自然租约根因、A2-2 无站点 SSO 的个人身份、A2-3/A3/B/C/D/F 及完整 v4 目标仍开放 | 本节、测试同一提交；ID 见交付 | |
+
+本步无用户业务数据或共享服务访问，不下载镜像、不升级依赖、不启用生产路由或调用付费模型。整体 v4 goal 保持 active；全系统有效开发与验收仍粗估 **4–8 周**，身份平台、供应商费用硬上限、正式目标阈值、跨主机与发布窗口的外部等待另计。
