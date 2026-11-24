@@ -32815,6 +32815,6 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| A2-3／§10.1、§14.1（Dispatcher 当前续租路径消费普通消息／审批 projected settlement） | §801 普通消息当前矩阵；§811／§812 审批 settlement；§829 Dispatcher 统一续租；§832 本次复核 | `test_framework_projected_settlement.py::test_projected_settlement_can_recover_after_two_successor_owner_losses`；`test_framework_approval_settlement.py` 两个既有窗口；本步无代码／测试变更 | 独立 PG19／Redis 下 3 passed，76.80 秒，无 skip；仅选定窗口 | 仅确认 §829 后这些普通消息／审批 settlement 路径无回归；A2-3 全矩阵、其它部署／跨主机窗口、H07 自然短租约首因、A2-2 身份与 A3/B/C/D/E/F／E3/E4 仍开放 | 本节为当前源码复验记录，文档 commit ID 见交付 |
+| A2-3／§10.1、§14.1（Dispatcher 当前续租路径消费普通消息／审批 projected settlement） | §801 普通消息当前矩阵；§811／§812 审批 settlement；§829 Dispatcher 统一续租；§832 本次复核 | `test_framework_projected_settlement.py::test_projected_settlement_can_recover_after_two_successor_owner_losses`；`test_framework_approval_settlement.py` 两个既有窗口；本步无代码／测试变更 | 独立 PG19／Redis 下 3 passed，76.80 秒，无 skip；仅选定窗口 | 仅确认 §829 后这些普通消息／审批 settlement 路径无回归；A2-3 全矩阵、其它部署／跨主机窗口、H07 自然短租约首因、A2-2 身份与 A3/B/C/D/E/F／E3/E4 仍开放 | `52340d46d`（已提交且验证记录） |
 
 本步没有把三项通过扩大成 A2-3 或 H07 完成；整体 goal 继续 active，剩余有效开发与验收估时仍为 **4–8 周**，外部身份、费用上限、目标授权、跨主机与发布窗口另计。
