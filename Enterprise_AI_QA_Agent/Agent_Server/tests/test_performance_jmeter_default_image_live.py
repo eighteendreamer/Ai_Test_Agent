@@ -14,6 +14,8 @@ import pytest
 from src.application.performance.engine_adapter import RunOptions
 from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.application.performance.perf_runner_service import ExecutionResult, PerfRunnerService
+from src.core.config import get_settings
+from src.core.request_context import bind_request_context
 from src.modes.performance_testing_mode.plan_state import (
     PerfPlan,
     PerfRun,
@@ -24,6 +26,9 @@ from src.modes.performance_testing_mode.plan_state import (
 )
 from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
+from src.runtime.docker_resource_manager import DockerResourceManager
+from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
+from tests.test_live_resource_leases import _complete_real_cleanup, manager as live_resource_manager
 
 
 pytestmark = pytest.mark.skipif(
@@ -305,3 +310,167 @@ async def test_default_jmeter_image_flows_through_performance_runner_methods(tmp
         "resource_lease_and_artifact_persistence": "not exercised",
     }, ensure_ascii=False, indent=2))
     _copy_evidence(root, os.getenv("QA_JMETER_563_RUNNER_EVIDENCE_DIR"))
+
+
+class _LoopbackJMeterAdapter(JMeterEngineAdapter):
+    """Start the responder inside the same network-none container as JMeter."""
+
+    def run_command(self, script, run_opts):
+        command = super().run_command(script, run_opts)
+        responder = """#!/bin/sh
+IFS= read -r request
+printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\nok'
+"""
+        command.command = ["sh", "-c", "\n".join([
+            "set -eu",
+            "cat > /work/respond.sh <<'QA_RESPONDER'",
+            responder.rstrip("\n"),
+            "QA_RESPONDER",
+            "chmod +x /work/respond.sh",
+            "busybox nc -lk -s 127.0.0.1 -p 18080 -e /work/respond.sh >/work/responder.log 2>&1 &",
+            "responder_pid=$!",
+            'cleanup() { kill "$responder_pid" 2>/dev/null || true; }',
+            "trap cleanup EXIT",
+            "sleep 0.2",
+            shlex.join(command.command),
+            "",
+        ])]
+        return command
+
+
+class _NetworkNoneDockerResources(DockerResourceManager):
+    """Exercise production allocation while keeping the test container isolated."""
+
+    def __init__(self, settings, *, lease_manager, allocation_store):
+        super().__init__(settings, lease_manager=lease_manager, allocation_store=allocation_store)
+        self.created = []
+        self.network_modes = []
+
+    async def execute(self, create_args, *, name_prefix, timeout_seconds):
+        return await super().execute(["--network", "none", "--hostname", "localhost", *create_args], name_prefix=name_prefix,
+            timeout_seconds=timeout_seconds)
+
+    async def _command(self, arguments, *, timeout):
+        result = await super()._command(arguments, timeout=timeout)
+        if arguments and arguments[0] == "create" and result[0] == 0:
+            labels = [arguments[index + 1] for index, value in enumerate(arguments[:-1]) if value == "--label"]
+            allocation_id = next(label.split("=", 1)[1] for label in labels
+                if label.startswith("qa.allocation_id="))
+            container_id = result[1].strip()
+            self.created.append({"allocation_id": allocation_id, "container_id": container_id})
+            inspected = await super()._command(
+                ["inspect", "--format", "{{.HostConfig.NetworkMode}}", container_id], timeout=timeout)
+            if inspected[0] != 0:
+                raise RuntimeError(f"Cannot inspect isolated JMeter container network mode: {inspected[2]}")
+            self.network_modes.append(inspected[1].strip())
+        return result
+
+
+class _ObservedRunner(PerfRunnerService):
+    """Retain command streams from the unmodified domain Runner path."""
+
+    def __init__(self, settings, *, docker_resources):
+        super().__init__(settings, docker_resources=docker_resources)
+        self.last_execution = None
+
+    async def _run_in_docker(self, cmd, script, name, timeout_seconds):
+        self.last_execution = await super()._run_in_docker(cmd, script, name, timeout_seconds)
+        return self.last_execution
+
+
+@pytest.mark.skipif(os.getenv("RUN_LIVE_DOCKER_TESTS") != "1",
+    reason="requires isolated PostgreSQL/Redis and live Docker allocation")
+@pytest.mark.asyncio
+async def test_default_jmeter_runner_uses_real_docker_lease_and_postgres_allocation(tmp_path,
+        live_resource_manager):
+    lease_manager, _ = live_resource_manager
+    settings = get_settings().model_copy(deep=True)
+    settings.orchestration.performance_runner_backend = "docker"
+    settings.orchestration.resource_default_lease_seconds = 30
+    allocations = PostgresResourceAllocationStore(settings)
+    await allocations.initialize()
+    docker = _NetworkNoneDockerResources(settings, lease_manager=lease_manager, allocation_store=allocations)
+    runner = _ObservedRunner(settings, docker_resources=docker)
+    adapter = _LoopbackJMeterAdapter(rewrite_localhost=False)
+    plan = PerfPlan(
+        engine="jmeter",
+        run_intent="regression",
+        targets=[PerfTarget(name="loopback", url="http://127.0.0.1:18080/health")],
+        workload=PerfWorkloadConfig(
+            model="closed",
+            mode="ramping_vus",
+            virtual_users=3,
+            hold_seconds=6,
+            ramp_stages=[
+                RampStage(target=1, duration="1s"),
+                RampStage(target=2, duration="1s"),
+                RampStage(target=3, duration="4s"),
+            ],
+        ),
+        smoke=SmokeConfig(vus=1, iterations=3, expect_status=[200]),
+    )
+    evidence = tmp_path / "evidence"
+    evidence.mkdir()
+    run = None
+    try:
+        with bind_request_context(project_id="p-live-perf", session_id="s-live-perf", run_id="r-live-perf",
+                run_item_id="i-live-perf", attempt_id="a-live-perf", worker_id="perf-live"):
+            run = await runner.execute(plan, adapter.build_script(plan), RunOptions(timeout_seconds=120), adapter)
+
+        created = docker.created
+        metrics = run.raw_metrics or {}
+        raw_data = dict(metrics.get("raw_data") or {})
+        jtl = raw_data.pop("__jtl", "")
+        facts = {
+            "scope": ("PerfRunnerService.execute with production DockerResourceManager, isolated Redis lease and PG "
+                "allocation; network-none loopback only"),
+            "run_status": run.status,
+            "backend": run.backend,
+            "exit_code": run.exit_code,
+            "container_id": created[0]["container_id"] if created else "",
+            "allocation_id": created[0]["allocation_id"] if created else "",
+            "network_modes": docker.network_modes,
+            "metrics": {**metrics, "raw_data": raw_data},
+        }
+        _write_text(evidence / "facts.json", json.dumps(facts, ensure_ascii=False, indent=2))
+        if runner.last_execution is not None:
+            _write_text(evidence / "docker.stdout", runner.last_execution.stdout)
+            _write_text(evidence / "docker.stderr", runner.last_execution.stderr)
+            _write_text(evidence / "summary.json", runner.last_execution.summary_json)
+        if jtl:
+            _write_text(evidence / "result.jtl", jtl)
+        _copy_evidence(evidence, os.getenv("QA_JMETER_563_RESOURCE_EVIDENCE_DIR"))
+
+        assert run.backend == "docker" and run.status == "completed" and run.exit_code == 0, run
+        stages = run.raw_metrics["raw_data"]["stages"]
+        assert run.raw_metrics["samples"] == sum(stage["samples"] for stage in stages)
+        assert len(stages) == 3 and all(stage["samples"] > 0 for stage in stages)
+        assert all(stage["error_count"] == 0 and stage["status_codes"] == {"200": stage["samples"]}
+            for stage in stages)
+        assert len(created) == 1 and docker.network_modes == ["none"]
+        assert run.container_or_cluster == created[0]["container_id"]
+        record = (await allocations.get_many([created[0]["allocation_id"]], namespace=lease_manager.namespace))[
+            created[0]["allocation_id"]]
+        assert record["container_id"] == created[0]["container_id"]
+        assert record["lease_record"]["run_id"] == "r-live-perf"
+        assert record["lease_record"]["run_item_id"] == "i-live-perf"
+        assert record["lease_record"]["attempt_id"] == "a-live-perf"
+        inspected = await asyncio.to_thread(subprocess.run,
+            ["docker", "inspect", created[0]["container_id"]], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=15)
+        assert inspected.returncode != 0, (inspected.stdout, inspected.stderr)
+        assert (await lease_manager.usage_snapshot())["global:all"] == 1
+        await _complete_real_cleanup(lease_manager)
+        assert not await lease_manager.usage_snapshot()
+        assert not await lease_manager.list_cleanup_pending()
+    finally:
+        _copy_evidence(evidence, os.getenv("QA_JMETER_563_RESOURCE_EVIDENCE_DIR"))
+        for item in docker.created:
+            inspected = await asyncio.to_thread(subprocess.run,
+                ["docker", "inspect", item["container_id"]], capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=15)
+            if inspected.returncode == 0:
+                removed = await asyncio.to_thread(subprocess.run,
+                    ["docker", "rm", "--force", item["container_id"]], capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=15)
+                assert removed.returncode == 0, (removed.stdout, removed.stderr)

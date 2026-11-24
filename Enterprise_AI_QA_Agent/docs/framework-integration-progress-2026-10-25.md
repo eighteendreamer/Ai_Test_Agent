@@ -30992,3 +30992,62 @@ git diff --check
 | E 性能 Runner／§12.2、§13.1–13.4、§15 | §783 默认镜像；§784 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_image_flows_through_performance_runner_methods`；生产实现未修改 | 真实 JMeter 5.6.3＋loopback，经生产 `PerfRunnerService.execute`／`run_smoke`；2 个 live 测试 passed、adapter／Runner 42 passed、compileall／diff check 通过。容器租约与制品写入是测试替身边界 | 生产 DockerResourceManager 的隔离 PG19／Redis 租约与 allocation、RustFS 工件、正式 API／重启恢复链仍待独立资源验收；共享 MySQL fixture 仍禁止运行。批准真实目标阈值、版本化容量基线、AI 流式质量指标、完整 AgentCase Harness 与 E3/E4 未完成；P0／H07、A2-2 无 SSO 身份及 A2-3/A3/B/C/D/F 与整体 v4 继续开放 | 本节与测试同一提交；ID 见交付 | |
 
 本步只补足默认 JMeter 5.6.3 经正式 Runner 方法及 JTL 核验的 E1 证据，不表示 E2/E3、完整 E 或全系统完成。goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，外部身份、正式目标与阈值、供应商费用上限、跨主机和发布等待另计。
+
+## 785. v4 P0 当前复核与 E／§12.2、§13.1–13.4：真实 DockerResourceManager 租约与 allocation（2026-11-24）
+
+### P0 续接基线
+
+§54 已把原拒绝审批恢复的严格 `messages` 比较失败归因于 LangGraph Delta 并行 task writes 按哈希 task ID 排序造成回放顺序漂移；修复按 `task_path` 排序，比较器仍逐字段比较原生终态。§762 是较新的隔离 PG19／Redis 复验，本次先重新确认当前源码状态，再进入与该消息顺序无依赖的 E 资源子步。
+
+```powershell
+# 工作目录 Agent_Server；隔离 PG19／pgvector 0.8.6 与 Redis DB15。
+E:\MiniConda3\envs\Agent\python.exe -u -m tests.isolated_live_services `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short --basetemp=.codex-logs/e785-p0-exact
+# 1 passed／39.90 秒；严格原生 messages 比较没有放宽。
+```
+
+同一隔离入口将 Delta 回放回归与审批矩阵组合运行 **8 passed、5 deselected**。首次指定精确节点时把参数 ID 写反，pytest 未找到节点、0 tests ran；按测试真实参数 ID 更正后，上述精确失败样本通过。P0 该顺序缺陷可作为已验证前置；自然短租约 H07 的触发首因仍未知，因此不宣称 P0/H07 整体关闭。
+
+### 依据、范围与实现
+
+v4 §12.2／§13.1–13.4 要求逐模式领域 Runner、可追溯 Harness 与真实资源边界。§784 的 JMeter `PerfRunnerService.execute` 仍以 `_run_in_docker` 测试替身代替租约和持久 allocation。参考位置 → 问题 → 采用方式：现有 `test_live_resource_leases.py` 的独立 lease fixture、`PostgresResourceAllocationStore` 和原 cleanup worker → 复用已运行、严格限定为独立 PG19／Redis 的资源验收路径；扩展默认 JMeter live 模块，以薄测试观察器包住 `PerfRunnerService` 与真实 `DockerResourceManager`，仅把本次容器设置为 `network none`／hostname `localhost`，并在容器内 loopback 启动 responder。JMeter 结果仍经原 Runner、JTL 与阶段解析器；没有复制生产分配／清理逻辑。
+
+新增 `test_default_jmeter_runner_uses_real_docker_lease_and_postgres_allocation`。测试真实读取 PG allocation 绑定及运行身份、检查容器 Docker network mode、断言 Runner 终态与逐阶段 HTTP 200，并执行原 cleanup receipt worker、确认容器已删除且 Redis quota 归零。`PerfRunnerService` 没有对象存储服务，因而不写 RustFS；本步未启动正式 API、未触碰 MySQL、共享 PG `5432`／Redis，也未改生产代码或依赖。
+
+### 失败记录与实际验证
+
+新增的是集成验收契约，本步没有产品行为修复，不能伪造产品红测。首次真实资源目标 **1 passed／50.22 秒**，测试输出出现 JMeter 对 network-none 自动 hostname 的非致命 `UnknownHostException`。依据 §783／§784 已有脚手架显式使用 `--hostname localhost`，只调整测试容器身份后，独立目标 **1 passed／21.50 秒**。
+
+首次扩大到整个 JMeter live 模块时，首例通过、第二例在 `shutil.copytree` 可选证据复制阶段失败；业务断言已经全部执行。Windows/Docker bind mount 报 ENOENT 的六个 Dashboard 静态文件在失败后都可于原目录找到，每份 report 有 127 个文件。证据支持文件列表／复制的短时可见性竞态，但没有证据把根因精确归属到 Docker Desktop 内核；该失败目录保留。随后保留测试断言、直接留存原始 basetemp，只关闭这一可选的第二份证据复制，完整模块 **3 passed／55.33 秒，无 skip**；没有调整断言或移除验证。
+
+最终完整模块的 E2 目标来自同一固定默认镜像 `alpine/jmeter:5.6.3`（本机镜像 ID `sha256:c928d710bf4d148d9662b6329c012931a878965df04b99f32b79952ca01cc530`）：Runner `completed`、exit 0；3,798 个 JTL 样本全部 HTTP 200，阶段样本 193／515／3,090，和为 3,798，错误均为 0；Docker inspect 实测 network mode `none`；PG allocation 中 container ID 与 run/run_item/attempt 绑定相符；原清理回执完成、quota 清零。原始 JTL、summary 和 stdout/stderr 保存在 `.codex-logs/e785-full-recheck-real-resource-20261124/`。这是 loopback 机制集成验证，不是容量／SLO 基线。
+
+```powershell
+$env:RUN_LIVE_JMETER_563='1'
+$env:RUN_LIVE_DOCKER_TESTS='1'
+$env:QA_JMETER_563_EVIDENCE_DIR='.codex-logs/e785-full-recheck-jmeter-20261124'
+$env:QA_JMETER_563_RESOURCE_EVIDENCE_DIR='.codex-logs/e785-full-recheck-real-resource-20261124'
+E:\MiniConda3\envs\Agent\python.exe -u -m tests.isolated_live_services `
+  tests/test_performance_jmeter_default_image_live.py `
+  -q -x -rs --tb=short --basetemp=.codex-logs/e785-full-recheck-basetemp
+# PG19 19.0／pgvector 0.8.6、Redis 8.10.3 DB15；3 passed／55.33 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -u -m pytest `
+  tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py `
+  tests/test_resource_lease_manager.py -q -x -rs --tb=short `
+  --basetemp=.codex-logs/e785-unit-consumers
+# 51 passed／1.53 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_performance_jmeter_default_image_live.py
+git diff --check
+# compileall、diff check 退出码均为 0。Ruff 未运行：固定 Agent 环境未安装 ruff。
+```
+
+### 阶段映射与剩余出口
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3、§15；E／§12.2、§13.1–13.4（真实领域资源子出口） | §54 根因；§762 历史严格复验；§785 当前复验及 E2 资源接线 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_runner_uses_real_docker_lease_and_postgres_allocation`；生产实现未修改 | 审批失败身份精确样本 1 passed；Delta+矩阵 8 passed／5 deselected；实际 PG19／Redis／Docker JMeter Runner 集成，live 模块 3 passed；消费回归 51 passed；compileall／diff check 通过 | 本步没有经过独立进程强杀／接管；`run_smoke` 仍未用真实资源管理器；对象持久化／RustFS 重启回读、正式 API、批准业务目标阈值与容量基线、AI TTFT／Token 指标、完整 AgentCase Harness、E3/E4 仍未验收。H07 自然租约首因、A2-2 个人裁决身份（用户已确认无站点 SSO）、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放 | 本节与测试同一提交，ID 见交付 | |
+
+本步只验证 JMeter 正式 `execute` 路径经真实 DockerResourceManager、隔离 Redis 租约及 PG allocation 的一个 E 子出口，不关闭 E2、E 阶段或整体目标。后续优先补真实资源管理器下的 smoke／artifact 恢复链，再按 v4 依赖继续推进其余 A/B/C/D/E/F；goal 继续 active。全项目剩余有效开发与验收粗估仍为 **4–8 周**，可信身份平台、正式目标阈值、供应商费用上限、跨主机与发布等待另计。
