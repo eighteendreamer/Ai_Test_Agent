@@ -70,7 +70,8 @@ async def test_monitor_failure_logs_its_original_operation_without_exposing_inpu
 @pytest.mark.asyncio
 async def test_monitor_failure_carries_resource_renewal_classification(caplog):
     async def renew_with_diagnostics(lease, *, lease_seconds):
-        return SimpleNamespace(renewed=False, reason="lease_missing", operation_seconds=1.25)
+        return SimpleNamespace(renewed=False, reason="lease_missing", operation_seconds=1.25,
+            redis_time_ms=1_795_552_201_234, pttl_before_ms=-2, pttl_after_ms=-2)
 
     settings = SimpleNamespace(orchestration=SimpleNamespace(
         resource_default_lease_seconds=3, agent_task_control_poll_seconds=.001))
@@ -84,6 +85,8 @@ async def test_monitor_failure_carries_resource_renewal_classification(caplog):
     record, = [item for item in caplog.records if item.getMessage() == "agent_task_resource_renew_failed"]
     assert record.lease_renew_reason == "lease_missing"
     assert record.lease_renew_operation_seconds == pytest.approx(1.25)
+    assert record.lease_redis_time_ms == 1_795_552_201_234
+    assert record.lease_pttl_before_ms == record.lease_pttl_after_ms == -2
 
 
 @pytest.mark.asyncio
@@ -272,11 +275,15 @@ def test_monitor_formatter_preserves_resource_wait_without_private_values():
     record = logging.LogRecord("test", logging.WARNING, __file__, 1, "agent_task_resource_renew_failed", (), None)
     record.resource_renew_wait_seconds = 1.25
     record.resource_renew_interval_seconds = .1
+    record.lease_redis_time_ms = 1_795_552_201_234
+    record.lease_pttl_before_ms = -2
+    record.lease_pttl_after_ms = -2
     record.owner_token = "fixture-private-owner"
     ContextFilter().filter(record)
     rendered = ContextFormatter(LOG_FORMAT).format(record)
     assert json.loads(rendered.split(" diagnostics=", 1)[1]) == {
         "resource_renew_wait_seconds": 1.25, "resource_renew_interval_seconds": .1,
+        "lease_redis_time_ms": 1_795_552_201_234, "lease_pttl_before_ms": -2, "lease_pttl_after_ms": -2,
     }
     assert "fixture-private-owner" not in rendered
 

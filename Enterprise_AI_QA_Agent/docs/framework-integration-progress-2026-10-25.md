@@ -31067,3 +31067,32 @@ git diff --check
 | E／§12.2、§13.1–13.4（真实资源管理器下正式 smoke 与工件持久化） | §784 Runner 方法；§785 真实租约／allocation；§786 本次失败复核 | 临时审阅 `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_runner_uses_real_docker_lease_and_postgres_allocation` 参数化草稿后恢复；生产代码未改 | 原件显示 JMeter exit 0、3 个 HTTP 200、network none；smoke 因证据对象存储未配置而失败；容器已删除、测试 namespace 与 allocation 行已清理。未验 cleanup receipt、RustFS、API 或重启回读 | 配置专用 RustFS 后重新执行真实 smoke、对象完整回读和原 cleanup receipt；在此之前 smoke 正向出口待验。P0/H07 与 A/B/C/D/E/F 全目标仍开放 | 本节记录提交，commit ID 见交付 | |
 
 本节只登记一次受控环境缺口与失败样本，不把失败计为完成。整体 goal 继续 active。
+
+## 787. v4 C／§6.3、§13.3 H07：Redis 续租原子时间／PTTL 贯穿 Worker monitor 失权事件（2026-11-24）
+
+### 依据、差异与做法
+
+续接 §779 的真实租约诊断。RedisResourceLeaseManager.renew_with_diagnostics 已在同一 Lua 决策失败时返回 Redis TIME、前后 PTTL；但 AgentTaskDispatcher._monitor 只把 reason 和耗时写入 agent_task_resource_renew_failed。现场诊断需要从 task/attempt 事件另行关联 resource_lease_renew_lost，且 monitor 已持有同一个 ResourceLeaseRenewal，因此根因是跨现有层的诊断字段未贯通，不需新增采样、查询或租约分支。
+
+参考位置 → 问题 → 本项目采用方式：§779 的 ResourceLeaseRenewal 与 resource_lease_renew_lost 原子诊断、AgentTaskDispatcher._monitor 现有失权结构化事件及 ContextFormatter 的安全字段白名单 → manager 日志有 Redis 原子样本但 task monitor 摘要丢失该数值 → monitor 仅在已有详细续租结果可用时传递 redis_time_ms、pttl_before_ms、pttl_after_ms；异常或旧 renew() 替身仍保持可选值缺省。没有额外 Redis 往返，不更改续租时限、TTL、重试、错误分类或资源释放。
+
+### TDD 与验证
+
+先扩展 monitor 单测与真实 Redis 过期场景断言新事件必须等于 manager 的同一次 Lua 结果。修复前两条红测分别 1 failed：单测和真实隔离 Redis 都因 agent_task_resource_renew_failed 缺少 lease_redis_time_ms 而 AttributeError。修复后 Redis 前后 TTL、server time 与失权原因原值贯穿；另扩展 formatter 安全白名单回归，确认标量字段序列化且不暴露 owner/lease token。
+
+实际命令（工作目录 Agent_Server）：
+
+- 改动前红测：E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_agent_task_monitor.py::test_monitor_failure_carries_resource_renewal_classification -q -x --tb=short → 1 failed：LogRecord 没有 lease_redis_time_ms。
+- 改动前真实红测：E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services 'tests/test_live_resource_leases.py::test_monitor_records_wait_and_eval_separately_on_real_expiry[event_loop]' -q -x --tb=short --basetemp=.codex-logs/e787-red-basetemp → 隔离 PG19／pgvector 0.8.6、Redis 8.10.3 DB15 已确认；1 failed，原因相同。
+- 最终消费回归：E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_resource_lease_manager.py tests/test_agent_task_monitor.py -q -x -rs --tb=short --basetemp=.codex-logs/e787-final-unit → 38 passed／7.87 秒。
+- 真实 Redis 过期：E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_live_resource_leases.py -k monitor_records_wait_and_eval_separately_on_real_expiry -q -x -rs --tb=short --basetemp=.codex-logs/e787-monitor-live → 2 passed／101 deselected／9.85 秒，覆盖 event_loop 与 redis_operation 两种受控到期条件。
+- live lease 模块：E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_live_resource_leases.py -q -x -rs --tb=short --basetemp=.codex-logs/e787-live-lease-module → 18 passed、85 skipped／13.15 秒；skip 均为未启用的真实 Docker／Kali 资源项。
+- E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q src/application/orchestration/agent_task_dispatcher.py tests/test_agent_task_monitor.py tests/test_live_resource_leases.py；以及 git diff --check -- src/application/orchestration/agent_task_dispatcher.py tests/test_agent_task_monitor.py tests/test_live_resource_leases.py → compileall 与 diff check 通过；Ruff 未运行。
+
+运行目标只访问隔离 PostgreSQL 127.0.0.1:55439/qa_agent_test 与 Redis 127.0.0.1:56379/15。没有开启 Docker/Kali opt-in、访问共享 PG/MySQL/RustFS、修改真实业务目标、升级依赖或启用生产路由。真实 live 模块的 85 个 skip 不计通过。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H07（同一 Redis 原子续租拒绝样本贯穿 owner monitor 事件） | §763 失权／时钟诊断；§764 原自然短租约未复现；§779 Redis TIME/PTTL；§787 本步 | Agent_Server/src/application/orchestration/agent_task_dispatcher.py；tests/test_agent_task_monitor.py、tests/test_live_resource_leases.py | 真实 Redis 两种过期样本 2 passed；monitor／resource manager 消费回归 38 passed；live lease 模块 18 passed／85 个 Docker／Kali opt-in skip；compileall／diff check 通过 | 只让下一次 Redis 续租拒绝的诊断值在 task/attempt 事件中可直接读取；不能追溯 §681 已结束租约，也未复现或归因原自然短租约。H07、P0 与 A1/A2/A3/B/C/D/E/F 整体验收继续开放 | 与代码／测试同一提交，ID 见交付 | |
+
+本步仅打通已有失租读口，不改变资源所有权判定或恢复权；原自然 H07 根因仍未知。整体 goal 保持 active。

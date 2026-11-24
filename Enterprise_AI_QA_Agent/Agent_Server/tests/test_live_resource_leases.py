@@ -1916,6 +1916,9 @@ async def test_monitor_records_wait_and_eval_separately_on_real_expiry(manager, 
         assert failed.lease_renew_reason == lost.lease_renew_reason
         assert failed.lease_renew_operation_seconds == pytest.approx(
             lost.lease_renew_operation_seconds)
+        assert failed.lease_redis_time_ms == lost.lease_redis_time_ms
+        assert failed.lease_pttl_before_ms == lost.lease_pttl_before_ms
+        assert failed.lease_pttl_after_ms == lost.lease_pttl_after_ms
         assert failed.resource_id == lost.resource_id == lease.resource_id
         assert failed.worker_id == lost.worker_id == lease.worker_id
         assert failed.resource_renew_interval_seconds == .05

@@ -1391,6 +1391,9 @@ class AgentTaskDispatcher:
         resource_renew_wait_seconds = None
         lease_renew_reason = None
         lease_renew_operation_seconds = None
+        lease_redis_time_ms = None
+        lease_pttl_before_ms = None
+        lease_pttl_after_ms = None
         last_interrupt_poll_seconds = None
         ticks = asyncio.Queue(maxsize=1)
 
@@ -1416,13 +1419,17 @@ class AgentTaskDispatcher:
                     "last_interrupt_poll_seconds": last_interrupt_poll_seconds}
             if operation == "resource_renew":
                 diagnostics.update({"lease_renew_reason": lease_renew_reason,
-                    "lease_renew_operation_seconds": lease_renew_operation_seconds})
+                    "lease_renew_operation_seconds": lease_renew_operation_seconds,
+                    "lease_redis_time_ms": lease_redis_time_ms,
+                    "lease_pttl_before_ms": lease_pttl_before_ms,
+                    "lease_pttl_after_ms": lease_pttl_after_ms})
             LOGGER.log(logging.WARNING if isinstance(exc, ContinuationLeaseLostError) else logging.ERROR,
                 event, extra=diagnostics)
 
         async def resources():
             nonlocal last_resource_renewal, resource_renew_wait_seconds
             nonlocal lease_renew_reason, lease_renew_operation_seconds
+            nonlocal lease_redis_time_ms, lease_pttl_before_ms, lease_pttl_after_ms
             operation, operation_clock = "wait", monitor_clock
             try:
                 while not stop.is_set():
@@ -1437,6 +1444,9 @@ class AgentTaskDispatcher:
                     operation, operation_clock = "resource_renew", renewal_clock
                     lease_renew_reason = None
                     lease_renew_operation_seconds = None
+                    lease_redis_time_ms = None
+                    lease_pttl_before_ms = None
+                    lease_pttl_after_ms = None
                     renew_with_diagnostics = getattr(self._resources, "renew_with_diagnostics", None)
                     try:
                         renew = getattr(self._resources, "renew", None)
@@ -1451,6 +1461,9 @@ class AgentTaskDispatcher:
                             renewed = bool(getattr(outcome, "renewed", outcome))
                             lease_renew_reason = getattr(outcome, "reason", None)
                             lease_renew_operation_seconds = getattr(outcome, "operation_seconds", None)
+                            lease_redis_time_ms = getattr(outcome, "redis_time_ms", None)
+                            lease_pttl_before_ms = getattr(outcome, "pttl_before_ms", None)
+                            lease_pttl_after_ms = getattr(outcome, "pttl_after_ms", None)
                         else:
                             renewed = await renew(
                                 lease, lease_seconds=config.resource_default_lease_seconds)
