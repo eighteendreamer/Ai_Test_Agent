@@ -32264,3 +32264,56 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest $testFiles -q -rs --tb=sho
 | D／§12.2、§13.3 H11（代码审查来源类型与读取边界） | §820 本步；§12.2 代码审查首模式契约；§749–§750 统一上下文边界 | `Agent_Server/src/modes/code_review_mode/project_source.py`；`Agent_Server/tests/test_code_review_file_boundaries.py` | 修复前红测 1 failed；修复后受影响 163 passed；完整代码审查文件回归 188 passed／19 skipped；compileall／diff check 通过 | 仅关闭未知来源类型的静默本地降级；代码审查真实项目／API/Worker／MySQL/RustFS 服务窗口、完整 D 质量基线与评测、H07 自然短租约、A2-2 个人 principal、A2-3/A3/B/C/E/F 与全系统仍待 | 本步代码／测试／记录同一提交，commit ID 见交付 |
 
 本步没有改变合法 `local`／`ssh` 路径、符号链接拒绝、只读文件系统权限或外部 Runner；goal 保持 active。全系统有效开发与验收粗估仍为 **4–8 周**，SSO／供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 821. v4 F／§14.1–§14.3、§15、§13.3 H12：当前 HEAD 制品兼容、Worker 领取与一致备份隔离复验（2026-11-25）
+
+### 依据与本步边界
+
+承接 v4 §14.1 的不可变制品与 claim 前兼容、§14.2 的新 Turn 路由与已绑定运行时分离、§14.3 的一致备份闭包，以及 §13.3 H12 的 saver／Delta／备份恢复要求。当前源码已有 `framework_release_archive`、`framework_worker_capabilities`、`framework_deployment_preflight` 和 `framework_consistent_backup` 实现；本步先用当前 HEAD 复验其真实独立 PostgreSQL／Redis 窗口，区分“已有实现但当前未复验”和“仍需 RustFS／MySQL／部署进程验收”。本步没有修改生产源码、公开契约、依赖或共享服务。
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/runtime/framework_release_archive.py` 的 content-addressed archive／manifest／安装探针、`src/runtime/framework_worker_capabilities.py` 的 claim 前格式与 release 校验、`src/runtime/framework_deployment_preflight.py` 的 quiescence／retention gate，以及 `src/runtime/framework_consistent_backup.py` 的 binding／checkpoint／model evidence closure → 仅通过离线单测无法证明当前独立 PG19／Redis 上的绑定、Worker 接管和备份闭包仍能工作 → 复用现有 isolated live 入口 `tests.isolated_live_services`，固定 PostgreSQL 19.0 + pgvector 0.8.6 (`127.0.0.1:55439/qa_agent_test`) 与 Redis 8.10.3 DB15 (`127.0.0.1:56379/15`)，不新增调度器、fallback 或恢复分支。
+
+### TDD／实际验证
+
+本步没有可归因于源码的红测；先执行既有 F/E4 测试基线，确认失败只来自未授权服务窗口，再执行隔离真实窗口：
+
+```powershell
+# 工作目录：Agent_Server；Python：E:\MiniConda3\envs\Agent\python.exe
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_framework_release_archive.py tests/test_framework_release_binding.py `
+  tests/test_framework_release_startup.py tests/test_framework_release_workers.py `
+  tests/test_framework_deployment_preflight.py tests/test_release_rollback_preflight.py `
+  tests/test_framework_route_rollback.py tests/test_framework_backup_manifest.py `
+  tests/test_framework_backup_manifest_verify_cli.py tests/test_framework_backup_restore.py `
+  tests/test_framework_consistent_backup.py -q -rs --tb=short
+# 200 passed、45 skipped、0 failure；646.49 秒
+# skip 仅为真实 PG/Redis 或 RustFS 窗口，未计入通过
+
+E:\MiniConda3\envs\Agent\python.exe -u -m tests.isolated_live_services -- `
+  tests/test_framework_release_binding.py -q -rs --tb=short
+# preflight：PostgreSQL 19.0 + pgvector 0.8.6 installed、Redis 8.10.3 DB15
+# 77 passed、0 skipped、0 failure；575.97 秒
+
+E:\MiniConda3\envs\Agent\python.exe -u -m tests.isolated_live_services -- `
+  tests/test_framework_release_workers.py -q -rs --tb=short
+# 5 passed、0 skipped、0 failure；82.08 秒
+
+E:\MiniConda3\envs\Agent\python.exe -u -m tests.isolated_live_services -- `
+  tests/test_framework_consistent_backup.py -q -rs --tb=short
+# 17 passed、2 skipped、0 failure；16.78 秒
+# 两个 skip 明确要求现有授权 RustFS；未连接或替代为本地对象后端
+
+E:\MiniConda3\envs\Agent\python.exe -u -m tests.isolated_live_services -- `
+  tests/test_framework_backup_restore_live.py -q -rs --tb=short
+# 1 skipped：要求现有授权 PG/MySQL/Redis/RustFS 与原生客户端，环境不足
+```
+
+所有 live 命令均先由 `tests.isolated_live_services` 核验 loopback 端口、独立 PG19 数据卷、pgvector 0.8.6 和 Redis DB15；没有连接、配置或重启共享 `bigdata-major`／5432、共享 Redis、共享 WSL 时钟，也没有调用供应商或业务目标。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F／§14.1–§14.3、§15、§13.3 H12（制品引用、claim 前兼容、Worker 与一致备份的 PG/Redis 隔离回归） | §821 本步；§813–§820 隔离服务基线 | `Agent_Server/src/runtime/framework_release_archive.py`、`framework_worker_capabilities.py`、`framework_deployment_preflight.py`、`framework_consistent_backup.py`；本步无源码／测试改动 | 离线／本地回归 200 passed／45 skipped；独立 PG19/Redis15：绑定 77 passed、Worker 5 passed、一致备份 17 passed／2 RustFS skip；备份恢复 live 1 skip | 仅关闭当前 HEAD 的 PG19／Redis 制品兼容、claim、Worker 和数据库闭包子出口；真实 RustFS／MySQL／对象制品恢复、四库一致恢复、实际双制品部署／排空／灰度／回滚、跨主机与旧绑定存量演练仍待；H07、A2-2 个人 principal／正式裁决、A2-3、A3、B、C、D、E、完整 F/E4 仍未完成 | 本步仅实施记录提交，见交付 |
+
+本步没有观察到生产源码缺陷，也没有把环境 skip 改成通过；它只把当前 HEAD 的独立 PG19／Redis 证据推进到 F/E4 子出口。goal 保持 active；全系统有效开发与验收粗估仍为 **4–8 周**，SSO、真实 RustFS／MySQL、外部供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
