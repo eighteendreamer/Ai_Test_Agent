@@ -32880,6 +32880,6 @@ JUnit 与终端结果一致。本模块在 §829 后覆盖普通消息 projected
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| A2-3／§10.1、§14.1（普通消息 projected 后仅复核并结算原任务；当前 Dispatcher 续租消费者回归） | §801 变更前普通消息完整矩阵；§829 续租统一入口；§832 后置关键窗口；§834 本次 | `Agent_Server/tests/test_framework_projected_settlement.py`；本步无源码／测试变更 | 隔离 PG19／Redis 当前完整模块 54 passed／153.02 秒，0 skip/failure/error；JUnit `a23-projected-settlement-20261125-post829.xml` | 只关闭 §829 后普通消息 projected settlement 当前模块回归；审批 settlement 完整模块后置复验、A2-3 全矩阵及跨部署出口、H07、A2-2 身份与 A3/B/C/D/E/F、E3/E4 仍开放 | 本节与本次验证记录同一提交，提交映射随后补齐 |
+| A2-3／§10.1、§14.1（普通消息 projected 后仅复核并结算原任务；当前 Dispatcher 续租消费者回归） | §801 变更前普通消息完整矩阵；§829 续租统一入口；§832 后置关键窗口；§834 本次 | `Agent_Server/tests/test_framework_projected_settlement.py`；本步无源码／测试变更 | 隔离 PG19／Redis 当前完整模块 54 passed／153.02 秒，0 skip/failure/error；JUnit `a23-projected-settlement-20261125-post829.xml` | 只关闭 §829 后普通消息 projected settlement 当前模块回归；审批 settlement 完整模块后置复验、A2-3 全矩阵及跨部署出口、H07、A2-2 身份与 A3/B/C/D/E/F、E3/E4 仍开放 | `b6efbdcc3`（已提交且验证记录） |
 
 本步仅扩展当前源码回归证据，不把 §801 或 §834 单模块绿色扩大成 A2-3 完成。整体 goal 继续 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机和发布窗口另计。
