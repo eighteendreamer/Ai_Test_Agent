@@ -31870,3 +31870,34 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | A2-3／§10.1、§14.1（审批结果已投影后只结算原任务；连续独立 Worker 失租与多代回执谱系） | §87 原审批结算；§758 历史独立 Worker；§801 普通消息当前复验；§811 本步 | `Agent_Server/tests/test_framework_approval_settlement.py::test_independent_workers_only_settle_after_projected_approval_kill[settlement_before_finish]`、`test_settlement_repeated_expiry_preserves_all_terminal_attempts`；本步未改代码／测试 | 隔离 PostgreSQL 19／Redis 下 2 passed、51 deselected、无 skip；独立 spawn Worker 强杀与多代历史保留通过 | 只复核两个审批专属结算窗口；完整 A2-3、其它审批／普通消息窗口和外部部署／E3/E4 仍待；不消除 H07、无 SSO 的 A2-2 个人身份限制 | 仅实施记录复验，commit ID 见交付 |
 
 本步是当前源码的窄范围 A2-3 复验，不代表 A2-3 或全系统完成；goal 保持 active。全系统有效开发与验收仍粗估 **4–8 周**，外部身份、供应商费用硬上限、授权目标、跨主机与发布等待另计。
+
+## 812. v4 A2-3／§10.1、§14.1：审批 settlement 当前完整模块回归（2026-11-24）
+
+### 依据、差异与范围
+
+承接 §811 的两个审批 settlement 窗口复验。本步把同一 `test_framework_approval_settlement.py` 模块在当前源码、隔离 PostgreSQL／Redis 下完整执行，覆盖审批投影后的结算准入、重复投递、owner 失租、阶段／事实漂移、Attempt 谱系与多代独立 Worker 强杀；不把窄 `-k` 结果或历史提交代替当前完整模块，也不触碰共享实例。
+
+参考位置 → 问题 → 本项目采用方式：`framework_message_recovery.py` 的审批 projected／settling 事实校验、`agent_task_dispatcher.py` 的 settlement 消费分支及 `tests/test_framework_approval_settlement.py` 全部测试 → §811 只证明两个关键强杀负载，尚不能证明该审批结算读者的其它当前测试仍保持绿色 → 复用现有测试入口和 `tests.isolated_live_services` 隔离预检，执行完整模块；不新增恢复分支、调度器或测试替身。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`。命令：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_settlement.py `
+  -q -x -rs --tb=short
+# 隔离预检：PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test，
+# Redis 8.10.3 127.0.0.1:56379/15。
+# 53 passed／626.69 秒（10 分 26.69 秒），无 skip／failure／error。
+```
+
+完整模块通过当前审批结算的 projected 后仅结算原任务、事实漂移拒绝、重复投递幂等、旧终态保留、连续独立 Worker 接管及 Attempt／receipt 谱系等测试。测试使用仓库固定 SDK／测试 provider 和隔离 PG19／Redis；不是真实第三方供应商或正式领域 Runner，未连接共享 `bigdata-major`／共享 Redis，未访问业务目标。
+
+本次没有生产或测试源码变化，未复现缺陷，因此没有为制造差异修改断言或恢复逻辑。该结果只关闭当前审批 settlement 测试模块的源码回归出口；A2-3 的其它部署／外部验收、H07 自然短租约根因、A2-2 个人审批身份、A1/A2/A3/B/C/D/E/F 其余阶段及 E3/E4 仍未完成。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（审批 projected 后 settlement 事实校验与多代恢复完整模块回归） | §87 原审批结算；§758 历史独立 Worker；§801 普通消息当前复验；§811 窄窗口；§812 本步 | `Agent_Server/tests/test_framework_approval_settlement.py`；本步未改代码／测试 | 隔离 PostgreSQL 19／Redis 下 53 passed、无 skip／failure／error；完整模块当前源码回归通过 | 仅关闭该测试模块的本地回归出口；完整 A2-3、外部部署／E3/E4、H07、A2-2 个人身份及全系统其它阶段仍待 | 仅实施记录复验，commit ID 见交付 |
+
+本步是 A2-3 审批 settlement 的完整模块回归，不代表 A2-3 或全系统完成；goal 保持 active。全系统有效开发与验收仍粗估 **4–8 周**，外部身份、供应商费用硬上限、授权目标、跨主机与发布等待另计。
