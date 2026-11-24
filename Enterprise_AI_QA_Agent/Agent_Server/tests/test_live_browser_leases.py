@@ -83,7 +83,7 @@ def cleanup_original(harness,task_id):
         return cur.fetchone()["original"]
 
 
-def recover_browser_cleanup_in_child(prefix, task_id, lease_payload, result_queue):
+def recover_browser_cleanup_in_child(prefix, task_id, lease_payload, consume_stream, result_queue):
     from src.core.request_context import bind_request_context
 
     async def run():
@@ -101,12 +101,36 @@ def recover_browser_cleanup_in_child(prefix, task_id, lease_payload, result_queu
                 )},
                 manager=manager,
             )
-            worker_id = "browser-cleanup-process-recovery"
-            with bind_request_context(worker_id=worker_id, task_type="resource_cleanup"):
-                await handler.execute(ExpiredResourceLease.from_payload(lease_payload), task_id=task_id)
+            worker_id = "browser-cleanup-stream-recovery" if consume_stream else "browser-cleanup-process-recovery"
+            processed_count = None
+            pending_count = None
+            if consume_stream:
+                queue = RedisTaskQueue(
+                    settings.database.redis_url,
+                    stream=settings.orchestration.browser_cleanup_task_stream,
+                    group="browser-test-cleanup",
+                    retention_seconds=0,
+                )
+                await queue.connect()
+                try:
+                    worker = RedisTaskWorker.from_settings(
+                        queue, settings=settings, consumer=worker_id, handler=handler
+                    )
+                    processed_count = await worker.run_once()
+                    pending_count = len(await queue.pending())
+                finally:
+                    await queue.close()
+                if processed_count != 1:
+                    raise AssertionError(f"Expected one original cleanup delivery, processed {processed_count}")
+                if pending_count != 0:
+                    raise AssertionError(f"Cleanup delivery remained pending after receipt commit: {pending_count}")
+            else:
+                with bind_request_context(worker_id=worker_id, task_type="resource_cleanup"):
+                    await handler.execute(ExpiredResourceLease.from_payload(lease_payload), task_id=task_id)
         finally:
             await manager.close()
-        result_queue.put({"pid": os.getpid(), "worker_id": worker_id})
+        result_queue.put({"pid": os.getpid(), "worker_id": worker_id,
+                          "processed_count": processed_count, "pending_count": pending_count})
 
     asyncio.run(run())
 
@@ -328,9 +352,11 @@ async def test_external_cleanup_kills_only_owned_browser(harness, browser_name):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("independent_process", [False, True], ids=["same-process", "spawned-worker"])
+@pytest.mark.parametrize(
+    "recovery_mode", ["same-process", "spawned-handler", "spawned-stream-consumer"]
+)
 async def test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss(
-    harness, monkeypatch, independent_process
+    harness, monkeypatch, recovery_mode
 ):
     from src.core.request_context import bind_request_context
 
@@ -371,12 +397,12 @@ async def test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss(
 
     monkeypatch.setattr(PostgresResourceCleanupStore, "finish", finish)
     recovery_identity = None
-    if independent_process:
+    if recovery_mode != "same-process":
         spawn = multiprocessing.get_context("spawn")
         result_queue = spawn.Queue()
         recovery_process = spawn.Process(
             target=recover_browser_cleanup_in_child,
-            args=(harness.prefix, task_id, asdict(lease), result_queue),
+            args=(harness.prefix, task_id, asdict(lease), recovery_mode == "spawned-stream-consumer", result_queue),
         )
         try:
             recovery_process.start()
@@ -392,7 +418,12 @@ async def test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss(
             result_queue.close()
             result_queue.join_thread()
         assert recovery_identity["pid"] != os.getpid()
-        assert recovery_identity["worker_id"] == "browser-cleanup-process-recovery"
+        expected_worker_id = ("browser-cleanup-stream-recovery" if recovery_mode == "spawned-stream-consumer"
+                              else "browser-cleanup-process-recovery")
+        assert recovery_identity["worker_id"] == expected_worker_id
+        if recovery_mode == "spawned-stream-consumer":
+            assert recovery_identity["processed_count"] == 1
+            assert recovery_identity["pending_count"] == 0
     else:
         recovery = ResourceCleanupTaskHandler(harness.receipts, {"browser": harness.cleanup}, manager=harness.manager)
         with bind_request_context(worker_id="browser-cleanup-recovery", task_type="resource_cleanup"):
