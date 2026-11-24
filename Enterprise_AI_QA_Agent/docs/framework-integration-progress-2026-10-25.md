@@ -30899,3 +30899,51 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
 | E 性能 Harness／§12.2、§13.1–13.4、§15 | §780 拒绝不支持阶段计划；§781 实现闭环 ramp；§782 本步 | `Agent_Server/src/application/performance/{engine_adapter.py,jmeter_engine_adapter.py,k6_engine_adapter.py,perf_runner_service.py}`、`src/modes/performance_testing_mode/{plan_state.py,report_builder.py,result_parser.py,runtime.py}`；`tests/test_performance_{jmeter_adapter,runner,metrics_schema_lifecycle,request_body,runtime_artifacts}.py` | 红测证明墙钟阶段边界缺失、JTL 未按旅程阶段持久、Linux harness CRLF 失败及旧测试计划不合法；修复后性能消费方 157 passed／6 个 k6 live gate skip，隔离 PG19 9 passed，compileall／diff check 通过，固定 JMeter 5.5 loopback 实跑 4473/4473 且逐阶段验证通过 | JMeter open arrival-rate ramp 仍显式拒绝；默认 JMeter 5.6.3、目标系统容量与版本化基线未验收；AI 流式 TTFT／Token 吞吐／阶段耗时及完整 AgentCase Harness、E3/E4 未完成。P0 的原生 `messages` 样本按 §762 已在隔离服务复验通过，本步未重跑；H07 自然短租约首因仍未确定；无企业 SSO 的 A2-2 个人裁决身份和其余 A/B/C/D/F 出口继续开放 | 本节、代码与测试同一提交；ID 见交付 | |
 
 本步只把 JMeter 闭环 ramp 的逐阶段指标接入现有结果、报告和历史指标模型；不表示 E 阶段或全系统完成。其他 v4 阶段保持 active。项目剩余有效开发与验收粗估仍为 **4–8 周**，SSO、供应商计价／正式目标阈值和发布窗口的外部等待另计。
+
+## 783. v4 E／§12.2、§13.1–13.4、§15：默认 JMeter 5.6.3 镜像闭环 ramp 与 smoke 验收（2026-11-24）
+
+### 基线与范围
+
+§782 已用固定 `justb4/jmeter:5.5` 验证 ramp 阶段统计，但明确默认 `alpine/jmeter:5.6.3` 版本出口未验收。正式报告 live fixture `tests/test_performance_jmeter_report_live.py` 会触碰共享 `bigdata-major` MySQL 的随机配置表，不能用它完成本步。按用户此前的固定镜像授权，仅拉取项目当前默认版本；不删除已有 JMeter 5.5 镜像。新增 opt-in 的本地验证测试，使用 `JMeterEngineAdapter` 当前默认镜像和生成 JMX，在 `--network none` 容器内由 BusyBox `nc` 提供 loopback HTTP 200，执行 ramp 与 smoke，再由本项目 adapter、结果 parser 和报告 builder 消费。
+
+本步没有发现产品行为缺陷，未修改生产实现；不伪造产品红测。新 live 回归把“默认镜像实际版本、闭环 ramp JTL 阶段身份、阶段指标合计、固定 smoke 请求数及状态码”固化为可复现验收契约。没有启动应用、连接 MySQL／PostgreSQL／Redis／RustFS、调用模型供应商或访问外部目标。
+
+### 实际验证
+
+镜像下载和身份：
+
+```powershell
+docker pull alpine/jmeter:5.6.3
+# 下载成功；repo digest：alpine/jmeter@sha256:c928d710bf4d148d9662b6329c012931a878965df04b99f32b79952ca01cc530
+
+docker image inspect alpine/jmeter:5.6.3 --format '{{.Id}} {{json .RepoDigests}}'
+# sha256:c928d710bf4d148d9662b6329c012931a878965df04b99f32b79952ca01cc530
+```
+
+工作目录 `Agent_Server`，Python `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+$env:RUN_LIVE_JMETER_563='1'
+$env:QA_JMETER_563_EVIDENCE_DIR='.codex-logs/e783-jmeter-default-563-20261124'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_jmeter_default_image_live.py -q -x -rs --tb=short
+# 1 passed／19.75 秒，无 skip。实际 jmeter --version 为 5.6.3。
+# 6 秒 ramp 共 4066 个请求，JTL／Dashboard／阶段合计一致；阶段样本 173／589／3304，错误 0，均为 HTTP 200。
+# 固定 smoke 实际 3 个请求，全部 HTTP 200。报告 builder 消费到 3 个阶段。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py -q -x -rs --tb=short
+# 42 passed／1.47 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_performance_jmeter_default_image_live.py
+git diff --check
+# 两项退出码均为 0；工作树 diff check 对本记录和仍保留的 v3 用户草稿报告 LF→CRLF 提示。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m ruff --version
+# 未运行：固定 Agent 环境返回 No module named ruff；未安装新工具。
+```
+
+本机证据目录保留 JMX、JTL、Dashboard、默认镜像实际版本、Docker stdout/stderr 与阶段统计；未暂存或提交。6 秒 loopback 运行仅证明默认 JMeter 版本能够执行当前生成计划并被指标／报告代码解析；不代表正式 Runner／API／PG 历史恢复、真实业务目标、容量/SLO 基线或 AI 流式 TTFT／Token 吞吐。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能 Harness／§12.2、§13.1–13.4、§15 | §780–§782 ramp 与统一报告；§783 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py`；生产实现未修改 | 默认 `alpine/jmeter:5.6.3` 实际容器 1 passed；adapter／Runner 42 passed；compileall／diff check 通过。只用 network-none loopback responder，无共享服务 | 正式报告/API／RustFS 重启回读需改用隔离 MySQL 后再验收；经实际目标的批准负载、版本化容量基线、AI 流式指标、完整 AgentCase Harness 与 E3/E4 仍开放。P0 原生 `messages` 根因见 §54 且当前严格样本见 §762；H07 自然短租约首因仍未确定；A2-2 无站点 SSO 的个人裁决身份、A2-3/A3/B/C/D/F 及全系统发布验收继续开放 | 本节与 live 测试同一提交；ID 见交付 | |
+
+本步关闭“默认 JMeter 5.6.3 尚无实际执行证据”这一局部版本出口，不代表 E 阶段或整体目标完成。goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，正式目标阈值、可信身份、供应商费用上限、跨主机与发布等待另计。
