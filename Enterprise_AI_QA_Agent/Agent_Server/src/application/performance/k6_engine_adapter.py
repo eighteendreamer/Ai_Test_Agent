@@ -178,6 +178,10 @@ class K6EngineAdapter:
             smoke_iterations=plan.smoke.iterations,
         )
 
+    def build_smoke_script(self, plan: PerfPlan) -> ScriptArtifact:
+        """The generated script already selects a fixed smoke scenario from RunOptions."""
+        return self.build_script(plan)
+
     def rewrite_target_url(self, url: str) -> str:
         if not self._rewrite_localhost:
             return url

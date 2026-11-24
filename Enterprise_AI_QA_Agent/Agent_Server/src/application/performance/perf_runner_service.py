@@ -311,15 +311,16 @@ class PerfRunnerService:
         engine_adapter: PerfEngineAdapter,
     ) -> SmokeResult:
         smoke_opts = engine_adapter.build_smoke_options(plan)
+        smoke_script = engine_adapter.build_smoke_script(plan)
         backend = self.detect_backend(plan.engine)
         container_name = f"{self._container_prefix}-smoke-{uuid.uuid4().hex[:6]}"
 
         try:
-            cmd = engine_adapter.run_command(script, smoke_opts)
+            cmd = engine_adapter.run_command(smoke_script, smoke_opts)
             if backend == "docker":
-                result = await self._run_in_docker(cmd, script, container_name, smoke_opts.timeout_seconds)
+                result = await self._run_in_docker(cmd, smoke_script, container_name, smoke_opts.timeout_seconds)
             else:
-                result = await self._run_local(cmd, script, smoke_opts.timeout_seconds)
+                result = await self._run_local(cmd, smoke_script, smoke_opts.timeout_seconds)
 
             smoke = self._validate_smoke(result, plan)
             return smoke.model_copy(update={"evidence": result.evidence})

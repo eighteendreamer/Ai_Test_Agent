@@ -30783,3 +30783,56 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_run
 | E 性能模式分级计划契约；§12.2、§13.1–13.4、§15 | §737／§740 已有单阶段 Runner 证据；§744 项目归属；§780 本步 | `Agent_Server/src/application/performance/jmeter_engine_adapter.py`、`src/SKILLS/jmeter-load-testing/SKILL.md`、`tests/test_performance_jmeter_adapter.py` | 原静默忽略红测 1 failed；adapter/runtime 11 passed；k6 ramp 11 passed、6 live gate skips；Runner/report/Skill 消费方 25 passed；compileall 与 diff check 通过，Ruff 未安装。历史实际 justb4/JMeter 5.5 单阶段验收不扩展为多阶段证据 | JMeter 对非空 ramp_stages 的实际分阶段执行和逐阶段吞吐/错误率/P50/P95/P99 尚未实现；正式负载/阈值审批、容量基线、AI 流式与完整 E Harness 仍待。A2-2 个人裁决无 SSO、D 真实端点契约及其余 A/B/C/F 出口继续开放 | 实现与本记录的提交 ID 见交付 |
 
 本步只防止 JMeter 把分级计划错当固定负载；不代表 JMeter 多阶段能力、E 阶段或全系统接入完成。整体 goal 保持 active；全项目仍粗估 **4–8 周有效开发与验收**，SSO、供应商计价/授权和正式目标阈值等外部等待另计。
+
+## 781. v4 E／§12.2、§13.1–13.4、§15：执行 JMeter 有界闭环 ramp 与固定迭代 smoke（2026-11-24）
+
+### 基线、依据与采用方式
+
+§780 已提交的契约先拒绝 JMeter 静默忽略 `ramp_stages`；该记录明确把真实多阶段运行列为后续出口。本步在其后仅实现可验证的闭环 `ramping_vus`，开放到达率 ramp 仍被明确拒绝。方案 §12.2／§13.1–13.4 要求性能 Harness 逐级加压，并能追溯工作负载结果；§15 要求按子步提交，不将单个 Runner 验收当成 E 完成。
+
+本地依据 → 问题 → 采用方式：`项目借鉴/llm-testing-course/性能测试-通用篇.html` §step6（行 648 起、记录表行 707）要求分阶段施压并逐级观察；`性能测试-基础篇.html` §12（行 1523 起）要求记录 P50/P95/P99、吞吐、错误率及环境，并以版本化多次结果建立基线；`性能测试-AI专项篇.html` §9.3（行 999 起）要求在配额范围内阶梯加压，AI 指标仍须单独验收。固定 JMeter 5.5 ThreadGroup 源码与组件文档链接沿用 §780 的核对结果。参考的解决问题是阶梯负载语义与短毫秒阶段；本项目采用单个保持有序请求旅程的 ThreadGroup，预建至最大 VU 数、按阶段时钟 gate 每次旅程，非活跃线程用 25ms 短等待检查；不另建调度层，不用 ThreadGroup 秒级 ramp 近似毫秒阶段。Smoke 单独由 adapter 生成固定 VU／迭代产物，不继承 load ramp；k6 沿用其 RunOptions smoke 语义。
+
+### TDD、失败原因与修复
+
+1. 活跃用户数线性插值的边界测试证明 `ceil(activeUsers)` 会在目标尚为小数时提前允许整名 VU 发请求；改为严格比较 `threadNumber < activeUsers`。
+2. `closed` ramp 目标 60 被旧 guard 错当作 RPS、按 50 RPS 硬限额拒绝；改为按 workload model 分别使用 `max_vus` 与 `max_rate_rps`，并显式拒绝布尔／负目标。计划 VU 上限与 adapter 的毫秒总时长校验保持一致。
+3. 无显式 stages 的 `ramping_vus` smoke 会被默认 ramp builder 重新展开成 load stages；增加独立 `build_smoke_script` 契约，Smoke 使用计划固定 VU 和迭代数。`PerfRunnerService.run_smoke` 将该产物传给同一现有执行／清理流程；k6 的 adapter 实现返回其已有 smoke 兼容脚本。
+4. 首轮真实 JMeter ramp 复现 Groovy 编译失败：固定 JMeter 5.5 日志为 `Unexpected input: '('`，失败表达式被 `__groovy(...)` 的逗号参数语法截断在 `Math.max(0L`。将表达式写成无逗号的条件表达式后，当前 JMX 可由实际 JMeter 执行。原始压缩日志保留于 `.codex-logs/e781-jmeter-ramp-live-20261124/jmeter.log.gz`；中间失败目录未覆盖。
+5. 首轮 smoke harness 的 3 个请求均失败，JTL 显示 `UnknownHostException: host.docker.internal`；同时容器内没有 BusyBox `httpd` applet。原因是 harness 用默认 localhost 改写并选错 responder 工具，不是产品红测。核对镜像有 BusyBox `nc` 后，固定目标为容器内 `127.0.0.1`、使用 `nc -lk -e` responder，并以 `--hostname localhost` 复跑，3 个请求全部通过。失败与修正产物分别保留于 `e781-jmeter-smoke-live-20261124` 和 `e781-jmeter-smoke-live-fixed-20261124`。
+
+### 当前源码验证
+
+工作目录 `Agent_Server`；Python 为 `E:\MiniConda3\envs\Agent\python.exe`。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py -q -rs --tb=short
+# 37 passed／2.69 秒。含 bounded ramp JMX、毫秒阶段、上限、拒绝边界、ramp smoke 产物和 Runner 消费契约。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_guard.py tests/test_performance_ramp_duration.py tests/test_performance_k6_adapter.py tests/test_performance_mode_skills.py tests/test_performance_case_execution_system.py tests/test_performance_report_builder.py -q -rs --tb=short
+# 29 passed，6 skipped／8.61 秒。6 项是既有 RUN_LIVE_PERF_RAMP 门控：需要缓存 k6 镜像及自有 loopback HTTP 目标；本命令未启动它们。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q src/application/performance/engine_adapter.py src/application/performance/jmeter_engine_adapter.py src/application/performance/k6_engine_adapter.py src/application/performance/perf_runner_service.py src/application/performance/perf_target_guard.py tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py
+# exit 0。git diff --check exit 0；仅有工作区 LF→CRLF 提示。Ruff 未运行：该环境 `python -m ruff --version` 返回 `No module named ruff`，未安装工具。
+```
+
+实际 JMeter 验收使用本机缓存 `justb4/jmeter@sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7`（JMeter 5.5）、临时 `--network none` 容器和容器内 loopback responder，无外网、无项目数据库／共享服务：
+
+```powershell
+$evidence = (Resolve-Path -LiteralPath '.codex-logs/e781-jmeter-ramp-live-recheck-20261124').Path
+docker run --rm --pull=never --network none --hostname localhost --mount "type=bind,source=$evidence,target=/work" --entrypoint sh justb4/jmeter@sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7 /work/run-ramp.sh
+# exit 0；1s@1VU → 1s@3VU → 4s@3VU，hold 6s；143/143 成功，login 72、profile 71，错误率 0%。
+
+$evidence = (Resolve-Path -LiteralPath '.codex-logs/e781-jmeter-smoke-live-fixed-20261124').Path
+docker run --rm --pull=never --network none --hostname localhost --mount "type=bind,source=$evidence,target=/work" --entrypoint sh justb4/jmeter@sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7 /work/run-smoke.sh
+# exit 0；Smoke 1 VU × 3 iterations；3/3 HTTP 200、JMeter 0 error。
+```
+
+ramp 的 `result.jtl` 按 JMeter `Running test` 起点和 JMX 阶段窗离线分桶，展示本地静态 responder 的一次短运行：0–1s 为 1 样本／1 RPS，1–2s 为 25／25 RPS，2–6s 为 116／29 RPS；每桶错误率 0。按 nearest-rank 从该 JTL 算得各桶 P50/P95/P99 分别为 47/47/47ms、3/4/4ms、3/6/6ms。首个请求在启动后约 864、1004、1514ms；JMeter 线程由 ThreadGroup 一次创建，阶段 gate 控制旅程启动时间。全局 Dashboard JSON 报告 143 samples、0% errors、P50 3ms、P95 6ms、P99 29.84ms、throughput 27.83/s；JMeter console summary 报 23.6/s。两项吞吐来自不同报告输出，原件均保留；本次不把该 6 秒静态 loopback 样本作为目标容量基线或 SLO。
+
+### 阶段映射与剩余出口
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能 Harness／§12.2、§13.1–13.4、§15 | §780 JMeter 静默忽略防护；§781 本步 | `Agent_Server/src/application/performance/{engine_adapter.py,jmeter_engine_adapter.py,k6_engine_adapter.py,perf_runner_service.py,perf_target_guard.py}`；`tests/test_performance_jmeter_adapter.py`、`tests/test_performance_runner.py`；同步 JMeter Skill | TDD 三类契约修复；37 定向 + 29 跨层通过、6 个既有 k6 live gate skip；compileall／diff check 通过；固定 JMeter 5.5 loopback ramp 与固定 smoke 实际通过 | 开放 arrival-rate ramp 仍拒绝；阶段指标尚未接入正式 Runner 结果资产／报告，target service、正式阈值与版本化容量基线未验收；AI TTFT／Token throughput／阶段耗时、完整 AgentCase Harness 及 E3/E4 仍待。P0/H07 自然短租约根因、A2-2 无企业 SSO 的个人裁决身份、A2-3/A3/B/C/D/F 及全系统发布验收继续开放 | 本节、代码、测试、Skill 同一提交；commit ID 见交付 | |
+
+本步只关闭“JMeter 接受 ramp 配置却执行固定负载”及“ramp smoke 意外运行完整负载脚本”两个局部出口；不代表 E 阶段或项目整体完成。P0 的 `messages` 比较依据 §762 的隔离复验记录，本轮未重跑；自然短租约首因仍未确定。全项目有效开发与验收粗估仍为 **4–8 周**，SSO、供应商费用／正式目标阈值和发布窗口的外部等待另计。

@@ -100,10 +100,17 @@ class PerfTargetGuard:
             )
 
         for stage in wl.ramp_stages:
-            if stage.target > self._max_rate_rps:
+            if isinstance(stage.target, bool) or stage.target < 0:
                 return GuardResult(
                     ok=False,
-                    reason=f"阶梯目标 {stage.target} 超过到达率硬上限 {self._max_rate_rps}。",
+                    reason="阶梯目标必须是非负整数。",
+                )
+            stage_limit = self._max_vus if wl.model == "closed" else self._max_rate_rps
+            stage_kind = "虚拟用户数" if wl.model == "closed" else "到达率"
+            if stage.target > stage_limit:
+                return GuardResult(
+                    ok=False,
+                    reason=f"阶梯目标 {stage.target} 超过{stage_kind}硬上限 {stage_limit}。",
                 )
 
         return GuardResult(ok=True)

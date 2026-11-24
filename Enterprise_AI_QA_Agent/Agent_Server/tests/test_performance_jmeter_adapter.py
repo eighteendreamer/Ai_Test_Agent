@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,6 +11,7 @@ from src.application.performance.engine_adapter import RunOptions
 from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.modes.performance_testing_mode.plan_state import (
     DataParam,
+    PerfLimits,
     PerfPlan,
     PerfTarget,
     PerfWorkloadConfig,
@@ -64,23 +66,138 @@ def test_jmeter_build_script_contains_core_jmx_elements():
     assert artifact.data_files == {"data/users.csv": "users.csv"}
 
 
+def test_jmeter_builds_bounded_closed_ramp_stages_and_preserves_ordered_journey():
+    plan = PerfPlan(
+        engine="jmeter",
+        targets=[PerfTarget(name="login", url="http://localhost/login"),
+            PerfTarget(name="profile", url="http://localhost/profile")],
+        correlations=[Correlation(extract="ticket", from_path="session.credential",
+            into_header="Authorization")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=4,
+            hold_seconds=6, ramp_stages=[RampStage(target=1, duration="333ms"),
+                RampStage(target=4, duration="5.667s")]),
+    )
+
+    script = JMeterEngineAdapter().build_script(plan).script_content
+    root = ET.fromstring(script)
+    group = root.find(".//ThreadGroup")
+
+    assert group is not None
+    assert group.findtext("stringProp[@name='ThreadGroup.num_threads']") == "${__P(qa_perf.smoke_vus,4)}"
+    assert group.findtext("stringProp[@name='ThreadGroup.ramp_time']") == "0"
+    assert group.findtext("stringProp[@name='ThreadGroup.scheduler']") == "${__P(qa_perf.scheduler,true)}"
+    assert group.findtext("stringProp[@name='ThreadGroup.duration']") == "${__P(qa_perf.duration,6)}"
+    assert len(root.findall(".//IfController")) == 3  # Active load, inactive wait, ordered-request dependency.
+    groovy_conditions = [node.findtext("stringProp[@name='IfController.condition']", "")[11:-2]
+        for node in root.findall(".//IfController")]
+    assert all(condition and not any(char in condition for char in ",{}")
+        for condition in groovy_conditions)
+    ramp_condition = groovy_conditions[0]
+    assert "threadNumber < activeUsers" in ramp_condition
+    assert "Math.ceil(activeUsers)" not in ramp_condition
+    assert len(root.findall(".//HTTPSamplerProxy")) == 2
+    assert script.index('testname="login"') < script.index('testname="profile"')
+    assert "5.667" not in script  # the parsed JMX uses the millisecond stage clock, not rounded seconds.
+    assert "333L" in script and "5667L" in script
+    assert "org.apache.jmeter.threads.JMeterContextService.getTestStartTime()" in script
+    assert "${qa_corr_0}" in script and "JMESPathCache" in script
+    assert len(root.findall(".//TestAction[@testclass='TestAction']")) == 1
+    assert "OpenModelThreadGroup" not in script
+
+
 @pytest.mark.parametrize(("model", "mode"), [
-    ("closed", "ramping_vus"),
     ("open", "ramping_arrival_rate"),
+    ("open", "constant_arrival_rate"),
 ])
-def test_jmeter_rejects_ramp_stages_it_cannot_execute(model, mode):
+def test_jmeter_still_rejects_unbounded_open_stages(model, mode):
     plan = PerfPlan(engine="jmeter", workload=PerfWorkloadConfig(
         model=model, mode=mode, virtual_users=4,
         ramp_stages=[RampStage(target=2, duration="2s"), RampStage(target=4, duration="3s")]))
 
-    with pytest.raises(ValueError, match="JMeter does not support staged workload ramp_stages"):
+    with pytest.raises(ValueError, match="JMeter staged workload ramp_stages require a bounded closed ramping_vus plan"):
         JMeterEngineAdapter().build_script(plan)
+
+
+def test_jmeter_rejects_open_ramping_arrival_rate_without_explicit_stages():
+    plan = PerfPlan(engine="jmeter", workload=PerfWorkloadConfig(
+        model="open", mode="ramping_arrival_rate", target_rate_rps=5, hold_seconds=6))
+
+    with pytest.raises(ValueError, match="JMeter staged workload ramp_stages require a bounded closed ramping_vus plan"):
+        JMeterEngineAdapter().build_script(plan)
+
+
+def test_jmeter_builds_default_stages_for_ramping_vus_without_explicit_stages():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://localhost/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=3, hold_seconds=3))
+
+    script = JMeterEngineAdapter().build_script(plan).script_content
+
+    assert "<stringProp name=\"ThreadGroup.num_threads\">${__P(qa_perf.smoke_vus,3)}</stringProp>" in script
+    assert "1000L" in script and "2000L" in script
+
+
+@pytest.mark.parametrize(("duration", "hold_seconds"), [("2s) pause(10h)", 2), ("0.1ms", 1)])
+def test_jmeter_rejects_unsafe_or_unrepresentable_ramp_duration(duration, hold_seconds):
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://localhost/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus",
+        virtual_users=2, hold_seconds=hold_seconds, ramp_stages=[RampStage(target=1, duration=duration)]))
+
+    with pytest.raises(ValueError, match="JMeter ramp stage duration"):
+        JMeterEngineAdapter().build_script(plan)
+
+
+def test_jmeter_rejects_ramp_duration_sum_that_differs_from_hold_window():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://localhost/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=2,
+            hold_seconds=6, ramp_stages=[RampStage(target=1, duration="2s"),
+                RampStage(target=2, duration="3s")]))
+
+    with pytest.raises(ValueError, match="JMeter ramp stage durations must exactly match workload hold_seconds"):
+        JMeterEngineAdapter().build_script(plan)
+
+
+def test_jmeter_rejects_ramp_stage_above_plan_virtual_user_limit():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://localhost/owned")],
+        limits=PerfLimits(max_vus=3),
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=3,
+            hold_seconds=5, ramp_stages=[RampStage(target=2, duration="2s"),
+                RampStage(target=4, duration="3s")]))
+
+    with pytest.raises(ValueError, match="JMeter ramp virtual users 4 exceed the plan limit 3"):
+        JMeterEngineAdapter().build_script(plan)
+
+
+def test_jmeter_smoke_script_uses_fixed_iterations_without_the_load_ramp():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://localhost/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus",
+        virtual_users=4, hold_seconds=5, ramp_stages=[RampStage(target=2, duration="2s"),
+            RampStage(target=4, duration="3s")]))
+    adapter = JMeterEngineAdapter()
+
+    script = adapter.build_smoke_script(plan).script_content
+
+    assert script.count("<ThreadGroup ") == 1
+    assert "ramping_vus" not in script
+    assert "qa_stage_active" not in script
+    command = adapter.run_command(adapter.build_smoke_script(plan), adapter.build_smoke_options(plan))
+    assert "-Jqa_perf.scheduler=false" in command.command
+    assert "-Jqa_perf.smoke_iterations=3" in command.command
+
+
+def test_jmeter_smoke_for_implicit_ramping_vus_does_not_expand_default_load_stages():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://localhost/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=4, hold_seconds=5))
+
+    script = JMeterEngineAdapter().build_smoke_script(plan).script_content
+
+    assert "<IfController" not in script
+    assert "qa_perf.smoke_iterations" in script
 
 
 @pytest.mark.asyncio
 async def test_performance_runtime_returns_jmeter_stage_rejection_before_running_engine():
     plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://127.0.0.1:8000/owned")],
-        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=4,
+        workload=PerfWorkloadConfig(model="open", mode="ramping_arrival_rate", virtual_users=4,
             ramp_stages=[RampStage(target=2, duration="2s"), RampStage(target=4, duration="3s")]))
     state = {
         "session_id": "session-stage-rejection",
@@ -94,14 +211,15 @@ async def test_performance_runtime_returns_jmeter_stage_rejection_before_running
 
     assert result["status"] == "error"
     assert result["phase"] == "failed"
-    assert "JMeter does not support staged workload ramp_stages" in result["summary"]
-    assert "JMeter does not support staged workload ramp_stages" in result["errors"]
+    assert "JMeter staged workload ramp_stages require a bounded closed ramping_vus plan" in result["summary"]
+    assert "JMeter staged workload ramp_stages require a bounded closed ramping_vus plan" in result["errors"]
     assert "script_built" not in result["performance_testing_state"]["phase_history"]
 
 
 def test_jmeter_run_command_uses_non_gui_report_generation():
     adapter = JMeterEngineAdapter(image="custom/jmeter:latest")
-    artifact = adapter.build_script(PerfPlan(engine="jmeter", targets=[]))
+    artifact = adapter.build_script(PerfPlan(engine="jmeter", targets=[], workload=PerfWorkloadConfig(
+        model="closed", mode="constant_vus", virtual_users=1, hold_seconds=1)))
 
     cmd = adapter.run_command(artifact, RunOptions(is_smoke=True, environment={"foo": "bar"}))
 
@@ -148,7 +266,8 @@ def test_jmeter_parse_statistics_json_maps_total_metrics():
 def test_ordered_journey_keeps_credentials_out_of_sample_variables():
     plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="login", url="http://localhost/login"),
         PerfTarget(name="profile", url="http://localhost/profile")],
-        correlations=[Correlation(extract="ticket", from_path="session.credential", into_header="Authorization")])
+        correlations=[Correlation(extract="ticket", from_path="session.credential", into_header="Authorization")],
+        workload=PerfWorkloadConfig(model="closed", mode="constant_vus", virtual_users=1, hold_seconds=1))
     adapter = JMeterEngineAdapter()
     script = adapter.build_script(plan)
     assert script.script_content.count("<ThreadGroup ") == 1

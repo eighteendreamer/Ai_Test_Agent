@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import asyncio
+import json
 import os
 import shutil
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from src.application.performance.engine_adapter import EngineCommand, ScriptArtifact
+from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.core.request_context import get_request_context
 from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
 from src.modes.performance_testing_mode.contracts import PHASE_GUARD_PASSED, PHASE_SMOKE_VALIDATED, STATE_METADATA_KEY
@@ -16,7 +18,7 @@ from src.modes.performance_testing_mode.plan_state import PerformanceTestingStat
 from src.runtime.docker_resource_manager import DockerResourceManager
 from src.runtime.resource_lease_manager import ResourceUnavailable
 from src.application.performance.perf_runner_service import ExecutionResult, PerfRunnerService
-from src.modes.performance_testing_mode.plan_state import PerfPlan
+from src.modes.performance_testing_mode.plan_state import PerfPlan, PerfTarget, PerfWorkloadConfig, RampStage
 
 
 class _Settings:
@@ -72,6 +74,35 @@ def test_validate_smoke_accepts_jmeter_statistics_json():
     result = service._validate_smoke(ExecutionResult(0, "", "", summary_json=summary), PerfPlan())
 
     assert result.passed is True
+
+
+@pytest.mark.asyncio
+async def test_run_smoke_uses_jmeter_smoke_artifact_for_staged_plan():
+    service = PerfRunnerService(_Settings())
+    plan = PerfPlan(engine="jmeter", targets=[
+        PerfTarget(name="owned", url="http://127.0.0.1:8080/owned")
+    ], workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=4,
+        hold_seconds=5, ramp_stages=[RampStage(target=2, duration="2s"), RampStage(target=4, duration="3s")]))
+    adapter = JMeterEngineAdapter()
+    executed = []
+
+    async def run_local(command, script, timeout_seconds):
+        executed.append(script.script_content)
+        jtl = "timeStamp,elapsed,label,responseCode,success,threadName,qa_iteration\n"
+        jtl += "1,1,owned,200,true,Thread-1,1\n"
+        return ExecutionResult(0, "", "", summary_json=json.dumps({
+            "Total": {"sampleCount": 1, "errorPct": 0}, "__jtl": jtl
+        }))
+
+    service._run_local = run_local
+    script = adapter.build_script(plan)
+
+    result = await service.run_smoke(plan, script, adapter)
+
+    assert result.passed
+    assert len(executed) == 1
+    assert "<ThreadGroup " in executed[0]
+    assert "qa_stage_active" not in executed[0]
 
 
 def test_validate_smoke_reports_jmeter_high_failure_rate():

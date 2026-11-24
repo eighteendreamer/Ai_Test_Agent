@@ -8,10 +8,12 @@ from __future__ import annotations
 import base64
 import json
 import re
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlparse
 
 from src.modes.performance_testing_mode.plan_state import PerfPlan
+from src.modes.performance_testing_mode.workload_modeler import build_default_ramp_stages
 from .request_validation import correlation_bindings
 from .engine_adapter import EngineCommand, RawMetrics, RunOptions, ScriptArtifact, metric_number
 
@@ -36,8 +38,9 @@ class JMeterEngineAdapter:
         lines: list[str] = []
         targets = plan.targets or []
         wl = plan.workload
-        if wl.ramp_stages:
-            raise ValueError("JMeter does not support staged workload ramp_stages")
+        if wl.model == "open" and (wl.mode == "ramping_arrival_rate" or wl.ramp_stages):
+            raise ValueError("JMeter staged workload ramp_stages require a bounded closed ramping_vus plan")
+        ramp_profile = self._closed_ramp_profile(plan) if wl.mode == "ramping_vus" or wl.ramp_stages else None
 
         # XML prolog
         lines.append('<?xml version="1.0" encoding="UTF-8"?>')
@@ -60,7 +63,7 @@ class JMeterEngineAdapter:
 
         # One ordered ThreadGroup preserves response correlations between targets.
         if targets:
-            self._append_thread_group(lines, plan, targets)
+            self._append_thread_group(lines, plan, targets, ramp_profile)
 
         # ResultCollector for summary export
         lines.append('      <ResultCollector guiclass="SummaryCollector" testclass="ResultCollector" testname="Summary Report" enabled="true">')
@@ -93,6 +96,19 @@ class JMeterEngineAdapter:
             data_files=data_files,
             correlations=list(plan.correlations),
         )
+
+    def build_smoke_script(self, plan: PerfPlan) -> ScriptArtifact:
+        """Use the existing fixed-iteration ThreadGroup contract for smoke runs."""
+        if not plan.workload.ramp_stages and plan.workload.mode != "ramping_vus":
+            return self.build_script(plan)
+        smoke_workload = plan.workload.model_copy(update={
+            "model": "closed",
+            "mode": "constant_vus",
+            "virtual_users": plan.smoke.vus,
+            "target_rate_rps": None,
+            "ramp_stages": [],
+        })
+        return self.build_script(plan.model_copy(update={"workload": smoke_workload}))
 
     def run_command(self, script: ScriptArtifact, run_opts: RunOptions) -> EngineCommand:
         cmd = [
@@ -175,11 +191,11 @@ class JMeterEngineAdapter:
     # Private helpers
     # -----------------------------------------------------------------------
 
-    def _append_thread_group(self, lines: list[str], plan: PerfPlan, targets: list[Any]) -> None:
+    def _append_thread_group(self, lines: list[str], plan: PerfPlan, targets: list[Any], ramp_profile) -> None:
         wl = plan.workload
-        vus = wl.virtual_users or 50
-        ramp = max(1, wl.hold_seconds // 6) if wl.hold_seconds else 10
-        duration = wl.hold_seconds or 60
+        vus = ramp_profile["max_vus"] if ramp_profile else (wl.virtual_users or 50)
+        ramp = 0 if ramp_profile else max(1, wl.hold_seconds // 6) if wl.hold_seconds else 10
+        duration = ramp_profile["duration_ms"] // 1000 if ramp_profile else (wl.hold_seconds or 60)
         lines.append(f'      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="Performance-journey" enabled="true">')
         lines.append('        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>')
         lines.append('        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">')
@@ -194,30 +210,114 @@ class JMeterEngineAdapter:
         lines.append('        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>')
         lines.append('      </ThreadGroup>')
         lines.append('      <hashTree>')
+        if ramp_profile:
+            self._append_ramp_iteration_controllers(lines, plan, targets, ramp_profile, indent="        ")
+        else:
+            self._append_thread_group_body(lines, plan, targets, indent="        ", ramp_profile=None)
+        lines.append('      </hashTree>')
+
+    def _append_ramp_iteration_controllers(self, lines, plan, targets, ramp_profile, *, indent: str) -> None:
+        active = self._closed_ramp_active_expression(ramp_profile)
+        inactive = self._closed_ramp_active_expression(ramp_profile, negate=True)
+        body_indent = self._append_if_controller(lines, indent, "Active closed ramp users", f"${{__groovy({active})}}")
+        self._append_thread_group_body(lines, plan, targets, indent=body_indent, ramp_profile=ramp_profile)
+        lines.append(f'{indent}</hashTree>')
+
+        idle_indent = self._append_if_controller(lines, indent, "Wait for inactive ramp users", f"${{__groovy({inactive})}}")
+        lines.append(f'{idle_indent}<TestAction guiclass="TestActionGui" testclass="TestAction" testname="Inactive ramp user poll" enabled="true">')
+        lines.append(f'{idle_indent}  <intProp name="ActionProcessor.action">1</intProp>')
+        lines.append(f'{idle_indent}  <intProp name="ActionProcessor.target">0</intProp>')
+        lines.append(f'{idle_indent}  <stringProp name="ActionProcessor.duration">25</stringProp>')
+        lines.append(f'{idle_indent}</TestAction><hashTree/>')
+        lines.append(f'{indent}</hashTree>')
+
+    @staticmethod
+    def _append_if_controller(lines, indent: str, name: str, condition: str) -> str:
+        lines.append(f'{indent}<IfController guiclass="IfControllerPanel" testclass="IfController" testname="{_esc_xml(name)}" enabled="true">')
+        lines.append(f'{indent}  <stringProp name="IfController.condition">{_esc_xml(condition)}</stringProp><boolProp name="IfController.useExpression">true</boolProp><boolProp name="IfController.evaluateAll">false</boolProp>')
+        lines.append(f'{indent}</IfController>')
+        lines.append(f'{indent}<hashTree>')
+        return indent + "  "
+
+    def _append_thread_group_body(self, lines, plan: PerfPlan, targets: list[Any], *, indent: str, ramp_profile) -> None:
         for dp in plan.data_params:
             safe_name = re.sub(r"[^a-zA-Z0-9_]", "_", dp.name)
-            lines.append(f'        <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="CSV Data - {safe_name}" enabled="true">')
-            lines.append(f'          <stringProp name="filename">/work/data/{_esc_xml(dp.name)}.csv</stringProp><stringProp name="variableNames">{safe_name}</stringProp><boolProp name="ignoreFirstLine">true</boolProp><stringProp name="delimiter">,</stringProp><boolProp name="recycle">true</boolProp><boolProp name="stopThread">false</boolProp>')
-            lines.append('        </CSVDataSet><hashTree/>')
-        if wl.model == "open" and wl.target_rate_rps:
-            target_cph = wl.target_rate_rps * 3600
-            lines.append('        <ConstantThroughputTimer guiclass="TestBeanGUI" testclass="ConstantThroughputTimer" testname="Throughput Timer" enabled="true">')
-            lines.append(f'          <stringProp name="throughput">{target_cph}</stringProp><stringProp name="calcMode">1</stringProp>')
-            lines.append('        </ConstantThroughputTimer><hashTree/>')
+            lines.append(f'{indent}<CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="CSV Data - {safe_name}" enabled="true">')
+            lines.append(f'{indent}  <stringProp name="filename">/work/data/{_esc_xml(dp.name)}.csv</stringProp><stringProp name="variableNames">{safe_name}</stringProp><boolProp name="ignoreFirstLine">true</boolProp><stringProp name="delimiter">,</stringProp><boolProp name="recycle">true</boolProp><boolProp name="stopThread">false</boolProp>')
+            lines.append(f'{indent}</CSVDataSet><hashTree/>')
+        if not ramp_profile and plan.workload.model == "open" and plan.workload.target_rate_rps:
+            target_cph = plan.workload.target_rate_rps * 3600
+            lines.append(f'{indent}<ConstantThroughputTimer guiclass="TestBeanGUI" testclass="ConstantThroughputTimer" testname="Throughput Timer" enabled="true">')
+            lines.append(f'{indent}  <stringProp name="throughput">{target_cph}</stringProp><stringProp name="calcMode">1</stringProp>')
+            lines.append(f'{indent}</ConstantThroughputTimer><hashTree/>')
         for i, target in enumerate(targets):
             dependencies = [b for b in correlation_bindings(plan) if b["destination"] == i]
-            indent = "        "
             if dependencies:
                 condition = '${__groovy(' + " && ".join(
                     f"vars.get('qa_header_{b['index']}') == 'true'" for b in dependencies) + ')}'
-                lines.append(f'{indent}<IfController guiclass="IfControllerPanel" testclass="IfController" testname="Dependencies for target {i}" enabled="true">')
-                lines.append(f'{indent}  <stringProp name="IfController.condition">{_esc_xml(condition)}</stringProp><boolProp name="IfController.useExpression">true</boolProp><boolProp name="IfController.evaluateAll">false</boolProp>')
-                lines.append(f'{indent}</IfController><hashTree>')
-                indent += "  "
-            self._append_sampler(lines, plan, target, i, indent=indent)
-            if dependencies:
-                lines.append('        </hashTree>')
-        lines.append('      </hashTree>')
+                sampler_indent = self._append_if_controller(lines, indent, f"Dependencies for target {i}", condition)
+                self._append_sampler(lines, plan, target, i, indent=sampler_indent)
+                lines.append(f'{indent}</hashTree>')
+            else:
+                self._append_sampler(lines, plan, target, i, indent=indent)
+
+    @staticmethod
+    def _closed_ramp_profile(plan: PerfPlan) -> dict[str, Any]:
+        wl = plan.workload
+        if wl.model != "closed" or wl.mode != "ramping_vus":
+            raise ValueError("JMeter staged workload ramp_stages require a bounded closed ramping_vus plan")
+        if not plan.targets:
+            raise ValueError("JMeter closed ramp_stages require at least one request target")
+        if wl.hold_seconds <= 0:
+            raise ValueError("JMeter ramp stage duration must match a positive hold_seconds window")
+
+        stages = wl.ramp_stages or build_default_ramp_stages(wl.virtual_users or 50, wl.hold_seconds)
+        intervals = []
+        elapsed_ms = 0
+        previous_target = 0
+        max_vus = 0
+        for index, stage in enumerate(stages):
+            if isinstance(stage.target, bool) or stage.target < 0:
+                raise ValueError(f"JMeter ramp stage target {index} must be a non-negative integer")
+            duration_ms = _duration_milliseconds(stage.duration, maximum_ms=wl.hold_seconds * 1000)
+            max_vus = max(max_vus, stage.target)
+            if duration_ms:
+                intervals.append((elapsed_ms, elapsed_ms + duration_ms, previous_target, stage.target))
+                elapsed_ms += duration_ms
+            previous_target = stage.target
+
+        if elapsed_ms <= 0 or elapsed_ms != wl.hold_seconds * 1000:
+            raise ValueError("JMeter ramp stage durations must exactly match workload hold_seconds")
+        if max_vus <= 0:
+            raise ValueError("JMeter closed ramp_stages must request at least one virtual user")
+        if max_vus > plan.limits.max_vus:
+            raise ValueError(
+                f"JMeter ramp virtual users {max_vus} exceed the plan limit {plan.limits.max_vus}"
+            )
+        return {"intervals": intervals, "duration_ms": elapsed_ms, "max_vus": max_vus}
+
+    @staticmethod
+    def _closed_ramp_active_expression(ramp_profile: dict[str, Any], *, negate: bool = False) -> str:
+        intervals = ramp_profile["intervals"]
+        duration_ms = ramp_profile["duration_ms"]
+        parts = [
+            "def nowMs = System.currentTimeMillis() - "
+            "org.apache.jmeter.threads.JMeterContextService.getTestStartTime()",
+            "def elapsedMs = nowMs < 0L ? 0L : nowMs",
+            "def threadNumber = org.apache.jmeter.threads.JMeterContextService.getContext().getThreadNum()",
+        ]
+        active_users = str(intervals[-1][3])
+        for start_ms, end_ms, start_target, target in reversed(intervals):
+            duration = end_ms - start_ms
+            linear_users = (
+                f"{start_target} + ({target} - {start_target}) * "
+                f"((elapsedMs - {start_ms}L) / (double) {duration}L)"
+            )
+            active_users = f"(elapsedMs < {end_ms}L ? ({linear_users}) : {active_users})"
+        parts.append(f"def activeUsers = {active_users}")
+        active_condition = f"elapsedMs < {duration_ms}L && threadNumber < activeUsers"
+        parts.append(f"!({active_condition})" if negate else active_condition)
+        return "\n".join(parts)
 
     def _append_sampler(self, lines: list[str], plan: PerfPlan, target: Any, index: int, *, indent: str) -> None:
         url = self.rewrite_target_url(target.url)
@@ -339,3 +439,27 @@ def _esc_xml(text: str) -> str:
             .replace("'", "&apos;")
             .replace("<", "&lt;")
             .replace(">", "&gt;"))
+
+
+def _duration_milliseconds(duration: str, *, maximum_ms: int) -> int:
+    """Parse bounded stage durations at JMeter's millisecond clock precision."""
+    match = re.fullmatch(r"(?P<amount>(?:\d+(?:\.\d*)?|\.\d+))(?P<unit>ns|us|ms|s|m|h)", duration.strip())
+    if match is None:
+        raise ValueError("JMeter ramp stage duration must use a supported compact duration such as 250ms or 2s")
+
+    unit_ms = {
+        "ns": Decimal("0.000001"),
+        "us": Decimal("0.001"),
+        "ms": Decimal("1"),
+        "s": Decimal("1000"),
+        "m": Decimal("60000"),
+        "h": Decimal("3600000"),
+    }
+    amount = Decimal(match.group("amount"))
+    milliseconds = amount * unit_ms[match.group("unit")]
+    if amount <= 0 or milliseconds != milliseconds.to_integral_value():
+        raise ValueError("JMeter ramp stage duration must be a positive whole number of milliseconds")
+    duration_ms = int(milliseconds)
+    if duration_ms > maximum_ms:
+        raise ValueError("JMeter ramp stage duration cannot exceed workload hold_seconds")
+    return duration_ms

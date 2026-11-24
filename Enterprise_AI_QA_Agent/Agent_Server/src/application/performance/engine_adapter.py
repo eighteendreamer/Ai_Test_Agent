@@ -95,6 +95,10 @@ class PerfEngineAdapter(Protocol):
         """PerfPlan -> engine script. Pure generation, no network."""
         ...
 
+    def build_smoke_script(self, plan: Any) -> ScriptArtifact:
+        """Build the engine artifact used by the bounded smoke execution."""
+        ...
+
     def run_command(self, script: ScriptArtifact, run_opts: RunOptions) -> EngineCommand:
         """Construct the container execution command."""
         ...
