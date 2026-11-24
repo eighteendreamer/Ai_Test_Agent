@@ -32134,3 +32134,35 @@ E:\MiniConda3\envs\Agent\python.exe tests/isolated_live_services.py -- `
 | A3／§10.1、§11（case embedding 派生副本、未知效果查询／补偿、settlement successor 与正常 receipt） | §430、§433–§456 case embedding 基线；§751 DB0 环境门；§815 Memory DB0 复验；§817 本步 | `Agent_Server/src/application/test_cases/embedding_replica_service.py`、`src/runtime/postgres_embedding_job_store.py` 及现有 `test_case_embedding_reconciliation.py`、`test_case_embedding_settlement_recovery.py`、`test_case_embedding_replica.py`、`test_case_embedding_replica_receipts.py`、`test_case_embedding_application.py`；本步未改生产／测试源码 | DB15 初次环境红灯 3 errors／78 passed 已保留；DB0 独立 RedisSearch 下 reconciliation／settlement 81 passed、replica／receipt／application 82 passed；无 skip；容器／索引／键清理确认 | 仅关闭本机 case embedding 副本与结算回执当前 E2 回归出口；真实 embedding provider、跨主机／远端 Redis、长期保留／容量、其它资源类型清理、完整 A3、H07、A2-2/A2-3、B/C/D/E/F、E3/E4 与全系统仍待 | 仅实施记录复验，commit ID 见交付 |
 
 本步没有观察到生产缺陷，因此没有放宽 DB0 门、吞掉异常或改变未知效果语义；它把 A3 case embedding 的当前独立服务回归推进到 HEAD。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，外部身份、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 818. v4 A2-2／§8–§10、§13.3 H05/H11：普通消息与审批结果资产空窗当前隔离回归（2026-11-25）
+
+### 依据、范围与差异
+
+承接 §53–§85 的材料契约、原生只读读取、唯一结果投影器、普通消息／审批资产前封存与仅收尾后继。本步按 v4 §9.2、§10.1 对“图已完成但结果资产不存在”的 A2-2 规则，复核当前源码在普通消息与审批两条消费者上的同一事实边界；不把当前回归当作 A2-2 全部完成，也不替代 H07 自然短租约或 A2-2 正式个人裁决身份。
+
+参考位置 → 解决的问题 → 本项目采用方式：`tests/test_framework_message_asset_gap_recovery.py` 与 `tests/test_framework_approval_asset_gap_recovery.py` 的 fixture／原件读取器／既有 finalizer → 资产空窗必须从原生终态、事件封口、原模型／ToolJob 与准备材料读取，并在 owner／摘要／时间／消息漂移时失败 → 沿 `FrameworkMessageResultReader`、`FrameworkApprovalResultReader` 和现有 `FrameworkRuntimeResults` 唯一投影链路执行；不从最后文本重建、不调用模型／工具／图、不新增恢复分支。
+
+### 当前事实与实际验证
+
+未设置隔离入口直接运行相关模块得到 **6 passed、51 skipped**；skip 原因均为缺少真实 PostgreSQL／Redis，不能计入验收。该结果作为环境证据保留，未用历史绿色结果替代当前源码验证。
+
+在已授权的独立 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15` 上运行：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_message_asset_gap_recovery.py `
+  tests/test_framework_approval_asset_gap_recovery.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-2-asset-gap-current-20261125.xml
+# 57 passed／341.69 秒；无 skip／failure／error
+```
+
+当前通过范围覆盖：普通消息／审批原件读取和最终投影、并行 reader 单次封存、缺失或漂移材料拒绝、原 checkpoint 前缀缺失不回退 native replay、原子发布回滚、Redis Worker 重复投递 ACK、资产前 Worker 强杀接管，以及不重跑模型／工具／图的原结果收尾。JUnit 证据为 `Agent_Server/.codex-logs/a2-2-asset-gap-current-20261125.xml`（tests=57、skipped=0、failures=0、errors=0）。本步未修改生产／测试源码，未连接共享 `bigdata-major`／共享 Redis，未调用供应商或业务目标。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2／§8–§10、§13.3 H05/H11（普通消息与审批资产空窗的当前隔离回归） | §53–§85 历史材料契约与实现；§818 本步 | `Agent_Server/src/runtime/framework_message_result_reader.py`、`src/runtime/framework_approval_result_reader.py`、`src/runtime/framework_runtime_results.py`；`tests/test_framework_message_asset_gap_recovery.py`、`tests/test_framework_approval_asset_gap_recovery.py`；本步未改源码 | 未隔离入口 6 passed／51 skipped（环境证据）；隔离入口 57 passed、无 skip/failure/error；JUnit 已保存 | 仅关闭当前普通消息／审批资产空窗回归出口；A2-2 正式个人 principal（当前无 SSO）、H07 自然短租约、A2-2 其余部署／跨主机／外部服务、A1/A2-3/A3/B/C/D/E/F 与全系统仍待 | 本节文档提交，commit ID 见交付 |
+
+本步没有观察到源码缺陷，因此没有削弱断言、吞掉 `messages` 或新增 fallback；goal 保持 active。全系统有效开发与验收粗估仍为 **4–8 周**，SSO／供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
