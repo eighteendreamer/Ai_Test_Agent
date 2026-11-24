@@ -276,6 +276,7 @@ async def _initialize_lifespan_resources(
         settings.database.redis_url,
         socket_timeout_seconds=settings.orchestration.redis_task_socket_timeout_seconds,
         cleanup_stream=settings.orchestration.cleanup_task_stream,
+        key_prefix=settings.orchestration.resource_lease_namespace,
     )
     cleanup.push_async_callback(_close_lifespan_resource, "resource_lease_manager", resource_lease_manager.close)
     await resource_lease_manager.connect()

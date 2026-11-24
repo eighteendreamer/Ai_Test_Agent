@@ -31,7 +31,8 @@ class BrowserResourceManager:
         self._settings = settings
         self._manager = lease_manager or RedisResourceLeaseManager(settings.database.redis_url,
             socket_timeout_seconds=settings.orchestration.redis_task_socket_timeout_seconds,
-            cleanup_stream=settings.orchestration.browser_cleanup_task_stream)
+            cleanup_stream=settings.orchestration.browser_cleanup_task_stream,
+            key_prefix=settings.orchestration.resource_lease_namespace)
         self._owns_manager = lease_manager is None
         self._allocations = allocations or PostgresBrowserAllocationStore(settings)
         self._worker_id = f"browser-{os.getpid()}-{uuid4().hex[:12]}"

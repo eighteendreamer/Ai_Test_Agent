@@ -173,7 +173,7 @@ async def test_actual_jmeter_missing_dependencies_do_not_send_requests(tmp_path)
                             correlations=[Correlation(extract="first", from_path="session.credential", into_header="Authorization", from_target="source", into_target="bridge", header_prefix="Bearer "),
                                 Correlation(extract="second", from_path="session.credential", into_header="Authorization", from_target="bridge", into_target="final", header_prefix="Bearer ")],
                             smoke=SmokeConfig(vus=vus, iterations=iterations, expect_status=[200], expect_extract=["first", "second"]),
-                            workload=PerfWorkloadConfig(virtual_users=1, hold_seconds=2, think_time_ms=25),
+                            workload=PerfWorkloadConfig(model="closed", mode="constant_vus", virtual_users=1, hold_seconds=2, think_time_ms=25),
                             run_intent="regression", sla=SLAConfig(p99_ms=10000, error_rate=0.01))
                         if variant == "multiple":
                             plan.correlations.append(Correlation(extract="extra", from_path="session.credential", into_header="X-Second", from_target="extra", into_target="bridge"))

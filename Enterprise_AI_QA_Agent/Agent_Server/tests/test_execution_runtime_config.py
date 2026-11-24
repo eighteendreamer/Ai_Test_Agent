@@ -2,9 +2,16 @@
 import pytest
 from types import SimpleNamespace
 
-from src.core.config import StorageConfig
+from src.core.config import OrchestrConfig, StorageConfig
 
 import test_execution_worker_cli as execution_cli
+
+
+def test_resource_lease_namespace_is_explicit_and_validated():
+    config = OrchestrConfig(resource_lease_namespace="qa:test:lease:abcd")
+    assert config.resource_lease_namespace == "qa:test:lease:abcd"
+    with pytest.raises(ValueError, match="resource_lease_namespace"):
+        OrchestrConfig(resource_lease_namespace="qa test")
 
 
 @pytest.mark.asyncio

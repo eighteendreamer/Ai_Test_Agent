@@ -62,7 +62,8 @@ class DockerResourceManager:
         """Stop by durable ownership and full ID, including from another API worker."""
         manager = self._lease_manager or RedisResourceLeaseManager(self._settings.database.redis_url,
             socket_timeout_seconds=self._settings.orchestration.redis_task_socket_timeout_seconds,
-            cleanup_stream=self._settings.orchestration.cleanup_task_stream)
+            cleanup_stream=self._settings.orchestration.cleanup_task_stream,
+            key_prefix=self._settings.orchestration.resource_lease_namespace)
         try:
             allocations = self._allocation_store or PostgresResourceAllocationStore(self._settings)
             allocation = await allocations.get_for_session(container_name, session_id=session_id, namespace=manager.namespace)
@@ -103,6 +104,7 @@ class DockerResourceManager:
             self._settings.database.redis_url,
             socket_timeout_seconds=config.redis_task_socket_timeout_seconds,
             cleanup_stream=config.cleanup_task_stream,
+            key_prefix=config.resource_lease_namespace,
         )
         context = get_request_context()
         allocation_id = uuid4().hex

@@ -233,6 +233,10 @@ class OrchestrConfig(BaseModel):
     test_case_vector_candidate_multiplier: int = Field(default=8, ge=2, le=50)
     resource_global_limit: int = Field(default=20, ge=1)
     agent_task_limit: int = Field(default=20, ge=1)
+    # Redis lease state and its cleanup stream must be scoped per deployment or
+    # isolated runtime.  The default preserves the existing production
+    # namespace; test/deployment compositions may select an explicit prefix.
+    resource_lease_namespace: str = "qa"
     agent_task_stream: str = "qa:tasks:agent"
     agent_task_v2_stream: str = "qa:tasks:agent:v2"
     agent_task_control_poll_seconds: float = Field(default=1.0, ge=0.05)
@@ -388,6 +392,15 @@ class OrchestrConfig(BaseModel):
     def validate_browser_host_id(cls, value: str) -> str:
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", value):
             raise ValueError("resource_browser_host_id must identify one host using ASCII letters, digits, _, . or -")
+        return value
+
+    @field_validator("resource_lease_namespace")
+    @classmethod
+    def validate_resource_lease_namespace(cls, value: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", value):
+            raise ValueError(
+                "resource_lease_namespace must identify one lease namespace using ASCII letters, digits, _, ., : or -"
+            )
         return value
 
     @field_validator("mcp_stdio_command_allowlist", mode="before")

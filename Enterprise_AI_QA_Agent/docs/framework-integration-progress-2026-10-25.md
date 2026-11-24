@@ -31901,3 +31901,89 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | A2-3／§10.1、§14.1（审批 projected 后 settlement 事实校验与多代恢复完整模块回归） | §87 原审批结算；§758 历史独立 Worker；§801 普通消息当前复验；§811 窄窗口；§812 本步 | `Agent_Server/tests/test_framework_approval_settlement.py`；本步未改代码／测试 | 隔离 PostgreSQL 19／Redis 下 53 passed、无 skip／failure／error；完整模块当前源码回归通过 | 仅关闭该测试模块的本地回归出口；完整 A2-3、外部部署／E3/E4、H07、A2-2 个人身份及全系统其它阶段仍待 | 仅实施记录复验，commit ID 见交付 |
 
 本步是 A2-3 审批 settlement 的完整模块回归，不代表 A2-3 或全系统完成；goal 保持 active。全系统有效开发与验收仍粗估 **4–8 周**，外部身份、供应商费用硬上限、授权目标、跨主机与发布等待另计。
+
+
+## 813. v4 E／§12.2、§13.1–13.3、§15：E3 JMeter Runner 报告与依赖链隔离验收（2026-11-25）
+
+### 依据、差异与采用方式
+
+承接 §784–§794 的固定 JMeter Runner、原件入库、RustFS／API 重启与报告下载出口，以及 §812 审批 settlement 当前完整模块回归。本步按 v4 §12.2 的性能模式边界、§13.1–13.3 的 E3 证据等级／必跑无 skip 规则和 §15 的 E 阶段依赖，收口当前 E3 JMeter 报告、指标持久化、清理回执、API 重启读取和依赖跳过链；不把该子出口当作 E 阶段或全系统完成。
+
+参考位置 → 解决的问题 → 本项目采用方式：
+
+- `项目借鉴/llm-testing-course/Agent测试专项.html` §6.2 的工具轨迹与终态断言 → 单有 JMeter exit code 不能证明依赖、清理、恢复和结果身份 → 继续沿 `test_performance_jmeter_report_live.py`／`test_performance_jmeter_live.py`／`test_performance_jmeter_dependencies_live.py` 记录每次 Docker command、目标事件、ToolJob／run_id、artifact hash／size、PG metrics 和 cleanup receipt。
+- `项目借鉴/llm-testing-course/性能测试-基础篇.html` 的 P50/P95/P99、吞吐和错误率基线 → 小型 loopback smoke 不能被描述成容量结论 → 保留 JMeter `statistics.json` 的统一指标与 SLA 裁决，明确本步只验证 Runner／报告链，不给真实业务容量或 SLO 结论。
+- `Agent_Server/tests/isolated_live_services.py` 的固定 PostgreSQL 19／pgvector 0.8.6、Redis DB15、loopback 端口前置校验，以及 `test_execution_worker_cli.py::isolated_runtime` 的临时数据库生命周期 → 临时数据库重建不能复用共享租约状态 → 为资源租约增加显式 `resource_lease_namespace`，由 API lifespan、cleanup worker、Docker／Browser resource manager 统一传递；隔离 fixture 为每次运行生成独有 `qa:test:lease:{suffix}` 和 cleanup stream，默认生产命名空间仍保持 `qa`。
+
+### 首次真实 E3 红灯与根因
+
+第一次执行 `test_jmeter_tool_reports_restore_and_rejected_metrics_write` 未进入 JMeter：返回 `status=waiting_resource`、`waiting_reason=resource_pending_reap`、`phase=guard_passed`。`.codex-logs/e3-jmeter-report-20261125/` 的只读证据显示独立 DB15 中 `qa:lease:metadata` 留有 10 个历史 Docker `cleanup_pending`，`qa:lease:registry` 已空，对应容器不存在，而 cleanup stream 混入跨测试历史消息。临时 PostgreSQL 被销毁后，旧 allocation 不再可查询，但租约 metadata／共享 cleanup stream 仍污染下一次运行。
+
+这是隔离 fixture 复用了默认 `qa` 租约命名空间和共享 cleanup stream 的架构问题，不是 JMeter 或报告解析失败。修复前不启动 JMeter；没有清理共享 `bigdata-major` PostgreSQL／Redis，也没有操作共享 WSL 时钟。
+
+### 最小修复与 TDD
+
+新增配置先由 `test_resource_lease_namespace_is_explicit_and_validated` 证明自定义合法 namespace 可读、空格值拒绝；再把该值沿唯一资源租约构造链传递。生产默认值不变，隔离运行时改为唯一 namespace 和 cleanup stream，不新增调度层或恢复分支。
+
+依赖链 live 首次红灯另暴露测试夹具漂移：`test_performance_jmeter_dependencies_live.py` 以 `PerfWorkloadConfig(virtual_users=1, ...)` 使用默认 `model="open"`／`mode="ramping_arrival_rate"`，而 JMeter 适配器已有契约会在该边界拒绝，错误为 `ValueError: JMeter staged workload ramp_stages require a bounded closed ramping_vus plan`；脚本尚未生成、目标未收到请求。现有适配器负例 `test_jmeter_still_rejects_unbounded_open_stages` 通过，确认这是测试计划未声明合法 JMeter workload 的夹具问题，不修改生产适配器。将该 live 计划显式改为 `model="closed", mode="constant_vus"` 后重新执行，保留原依赖计数、跳过和凭据链断言。
+
+### 当前源码与真实证据
+
+工作目录 `Agent_Server`；所有 live 命令先经过隔离预检，只连接 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`，JMeter 使用已缓存固定 digest `sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7`。未连接共享 `bigdata-major`／共享 Redis／RustFS，未调用模型供应商或业务目标。
+
+E3 报告目标命令：
+
+```powershell
+$env:RUN_LIVE_JMETER_REPORT='1'
+$env:QA_JMETER_REPORT_DIR='.../Agent_Server/.codex-logs/e3-jmeter-report-namespace-20261125'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_performance_jmeter_report_live.py::test_jmeter_tool_reports_restore_and_rejected_metrics_write `
+  -q -rs --tb=short --junitxml=.codex-logs/e3-jmeter-report-namespace-20261125.xml
+# 1 passed／181.63 秒；JUnit tests=1、failures=0、errors=0、skipped=0
+```
+
+该报告包含 6 次真实 Docker JMeter 执行（normal／SLA failed／PG rejected 各 smoke＋load 两次）：
+
+- normal：ToolJob completed，verdict=pass，78 samples，error_rate=0，p99=41 ms，throughput=23.235 TPS，指标行存在；
+- SLA failed：ToolJob completed，verdict=fail，81 samples，error_rate=0，p99=40 ms，指标行存在；低于冻结的 p99 SLA，保留失败裁决；
+- PG rejected：先因固定约束产生 partial，verdict=pass、metrics persistence failed/retryable=true；去除测试约束后恢复同一 `run_id`，不重跑 JMeter，metrics persistence=saved，最终指标行存在；
+- 最终 PG metrics 3 行、cleanup receipt 6 行且全部 `completed`，API 进程重启后 fresh client 读取 job／artifact，artifact 内容逐项以 hash／size 校验；下载证据计数 1084。每个 Docker allocation 的 label 使用 `qa:test:lease:{suffix}`，说明隔离 namespace 已实际进入资源命令。
+
+受影响回归命令及结果：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_performance_runner.py tests/test_performance_jmeter_adapter.py `
+  tests/test_performance_jmeter_dependencies.py tests/test_execution_runtime_config.py `
+  tests/test_execution_worker_cli.py -q -x -rs --tb=short
+# 57 passed、4 skipped；skip 为显式要求独立 PG/MySQL/RustFS/Redis 的执行 worker 环境
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_performance_jmeter_adapter.py::test_jmeter_still_rejects_unbounded_open_stages `
+  tests/test_performance_jmeter_dependencies.py -q -rs --tb=short
+# 11 passed
+
+$env:RUN_LIVE_JMETER_RESPONSE='1'
+$env:QA_JMETER_RESPONSE_DIR='.../Agent_Server/.codex-logs/e3-jmeter-response-regression-20261125'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_performance_jmeter_live.py -q -rs --tb=short `
+  --junitxml=.codex-logs/e3-jmeter-response-regression-20261125.xml
+# 1 passed／75.20 秒，无 skip
+
+$env:RUN_LIVE_JMETER_DEPENDENCIES='1'
+$env:QA_JMETER_DEPENDENCIES_DIR='.../Agent_Server/.codex-logs/e3-jmeter-dependencies-regression-fixed-20261125'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_performance_jmeter_dependencies_live.py -q -rs --tb=short `
+  --junitxml=.codex-logs/e3-jmeter-dependencies-regression-fixed-20261125.xml
+# 1 passed／86.21 秒，无 skip
+```
+
+响应链 live 真实验证 normal／wrong-status／negative／missing／correlation chain 五个变体，含 3 次请求、负状态和 3×`/login`→`/profile` 凭据哈希配对；依赖链 live 真实验证 missing／mixed／valid／tail／multiple 五个变体，目标请求计数、缺值跳过、独立目标继续执行及指标报告／清理回执均按测试断言通过。两组都是真实固定 JMeter Docker Runner＋本地 loopback 合成服务，不是第三方供应商或业务容量测试。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.1–13.3、§15（E3 JMeter Runner：隔离资源租约、报告／指标入库、cleanup receipt、重启读取、响应与依赖链） | §784–§794 JMeter／RustFS／API 既有出口；§812 审批 settlement 当前回归；§813 本步 | `Agent_Server/src/core/config.py`、`src/main.py`、`src/cli/run_resource_cleanup_worker.py`、`src/runtime/docker_resource_manager.py`、`src/runtime/browser_resource_manager.py`；`tests/test_execution_runtime_config.py`、`tests/test_execution_worker_cli.py`、`tests/test_performance_jmeter_dependencies_live.py` | 初次资源红灯已留证并定位为共享 namespace 污染；修复后 E3 report 1 passed／181.63 秒、6 次 JMeter、3 metrics、6 cleanup receipts、API 重启下载校验；Runner／adapter／dependency 单测 57 passed／4 skip；response live 1 passed／75.20 秒；dependency live 1 passed／86.21 秒；隔离 PG19／Redis 预检通过；未触碰共享实例 | 本步关闭当前固定 JMeter／隔离 PG／Redis／RustFS／loopback 领域 Runner 的报告与依赖链子出口；不等于性能容量／真实业务目标／第三方供应商、AI TTFT／Token throughput、其它 E 模式、E3 总体、E4、H07、A2-2 个人身份、A2-3/A3/B/C/D/F 或全系统完成。4 个单测环境 skip 仍不计通过 | 本节与代码／测试同一提交，ID 见交付 |
+
+本步修复了隔离资源状态污染并补齐 JMeter 依赖链合法 workload 夹具；没有升级依赖、修改生产默认 namespace、操作共享数据库、删除历史失败或开启生产路由。goal 继续 active；整体有效开发和验收粗估仍为 **4–8 周**，SSO／个人 principal、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
