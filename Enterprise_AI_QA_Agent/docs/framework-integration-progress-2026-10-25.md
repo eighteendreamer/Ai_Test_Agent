@@ -31346,3 +31346,31 @@ git diff --check
 | P0／§8.3、§15（审批恢复的完整原生 `messages` 与原生终态严格一致；依赖边界） | §53 原失败；§54 根因与修复；§762、§785、§787 当前复核；§790 指定样本；§795 本次复验 | `Agent_Server/src/application/deep_agents/path_ordered_postgres_saver.py`、`native_terminal.py`；`Agent_Server/tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]`；本步无源码改动 | 当前隔离 PG／Redis 指定真实强杀身份 1 passed，原生 `messages` 严格比较保持；固定版 Delta task_path 根因仍由 §54 证据支持 | 特定原生消息次序缺陷已可作下游依赖前置；不等于 H07、全部 P0、官方 saver conformance 或全系统完成。自然短租约 H07 根因仍未知；全六身份／全部审批窗口需按各契约证据逐项覆盖，A2-2 个人 SSO 暂无、A2-3/A3/B/C/D/E/F 与 E3/E4 仍待 | 当前仅复验与记录，docs commit 另记 |
 
 本节不覆盖、不重写旧 H07 失败；不调整共享时钟、共享 PostgreSQL、租约时限、Worker 重试或项目配置。下一步继续按 v4 §15 处理可独立验证的 A2-3／A3／B/C/D/E/F 子步及 H07 根因证据，整体 goal 保持 active、粗估 **4–8 周有效开发与验收**。
+
+## 796. v4 A3／H06／§10.1、§11：真实 Browser 原生 scope 关闭后回执提交丢失的只读恢复（2026-11-24）
+
+### 依据、缺口与范围
+
+承接 §774 的真实 Docker 删除后 PostgreSQL receipt 未提交恢复，以及 §755 的真实 Chromium／Firefox allocation 清理。v4 §10.1 要求外部效果未知时先查询原目标，再按稳定身份结算；browser PID 缺席本身不等于 browser scope 关闭、Session 投影完成或 cleanup receipt 完成。阅读 `BrowserResourceCleanup.__call__/query_target/project_closed_scope`、`PostgresResourceCleanupStore.begin_target_query/finish_target_query/complete_observed_absence`、`ResourceCleanupTaskHandler._observe_in_progress`，确认可复用闭合 native scope + 原 process set 缺席的既有证明链。
+
+参考位置 → 缺口 → 本项目采用方式：§774 `test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss` 及 browser 的原生 scope／查询 journal → Docker 已有真实 receipt 丢失后的目标查询证据，但 browser 只有正常 cleanup receipt 和 scope/query 替身回归，尚未用真实 Playwright process 与 PostgreSQL receipt 验证“cleanup 已发生、完成提交失败、接管者只查询并结算” → 扩展 `test_live_browser_leases.py` 的真实 Chromium lifecycle：原 owner 经正式 close 关闭 Windows native scope 和 browser 进程，在 cleanup receipt completed 提交点注入一次 `ConnectionError`；核实 PostgreSQL 仍保存原 `running` receipt；用不同 worker identity 调用既有生产 handler，确认只产生一条原 allocation-bound absence query，以 `browser_native_scope_absence` 完成原 receipt，且 BrowserResourceCleanup 外部 adapter 仍只执行一次。未改生产源码、恢复分支、数据库 schema、依赖或调度器。
+
+### TDD 与实际验证
+
+这是已有 browser cleanup 协议的真实依赖覆盖补齐，不改变产品行为，因此未伪造产品红测。新增用例先写并针对真实本机 Chromium、隔离 PostgreSQL／Redis 执行；既有 `test_external_cleanup_kills_only_owned_browser[chromium]` 先作为真实 cleanup 基线通过。
+
+使用 `E:\MiniConda3\envs\Agent\python.exe`，工作目录 `Agent_Server`。隔离器预检为 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`：
+
+- 既有 Chromium cleanup 基线 `test_external_cleanup_kills_only_owned_browser[chromium]` → **1 passed，7.30 秒**。
+- 新增目标 `test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss` → **1 passed，2.55 秒，无 skip**。原完成回执注入点失败后 receipt 保持 `running`／attempt 仍为 1／无 result commit；原 allocation 的 native scope 已 closed；接管 handler 记录一条 `processes_absent` 查询，以原 worker receipt 完成；adapter 总调用数保持 1，Redis cleanup quota 已释放。接管在当前测试进程以不同 `worker_id` 调用真实生产 handler；不是独立 OS Worker／Redis consumer 验收。
+- browser live 与 receipt/query consumers 合并回归首次执行：`test_live_browser_leases.py` 在 **13 passed 后 1 failed**。失败用例 `test_inventory_recovers_browser_when_redis_ownership_is_lost` 在 startup renewal 时观察到 Redis `lease_missing`、`PTTL=-2`，造成 `StopIteration`（测试拿不到 session）；原始日志保存在 `.codex-logs/a3-browser-cleanup-consumers-20261124.xml`。该现象与 H07 自然租约问题相符，但本次没有定位租约原始写入者，不把它归因到新 cleanup 测试，也不重复重试。`-x` 意味着该次命令未运行后续模块。
+- 单独运行 browser close receipt、browser cleanup query、cleanup worker、cleanup query journal、cleanup result commit 五个消费模块 → **222 passed，83.21 秒，无 skip**。这不能将前述 live browser lease 模块失败改报为全绿。
+- 新增目标原始 JUnit：`.codex-logs/a3-browser-cleanup-receipt-loss-first-20261124.xml`；combined live 回归 JUnit：`.codex-logs/a3-browser-cleanup-consumers-20261124.xml`；独立 consumer JUnit：`.codex-logs/a3-browser-cleanup-consumers-independent-20261124.xml`。均为未跟踪运行证据，不纳入提交。
+
+本步没有启动 Docker、外网 browser target、模型供应商或生产路由；只在本机启动 Chromium，访问空白／loopback 测试面，数据库只连接专用隔离 PG／Redis，不接触共享 `bigdata-major`、共享 RustFS 或业务数据。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1、§11（Browser native scope 已关闭、PG receipt commit 未确认时查询原目标并结算原 receipt） | §755 浏览器 cleanup；§774 Docker receipt 丢失恢复；§796 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss`；复用 `BrowserResourceCleanup`、原 cleanup query journal／receipt，没有生产代码改动 | Chromium＋隔离 PG19／Redis：新增目标 1 passed；既有 cleanup baseline 1 passed；5 个相关消费者模块 222 passed；包含 live lease 的合并运行 13 passed／1 failed（H07 lease_missing）；编译与 diff check 见交付 | 只关闭本机 Chromium、原 scope 已可靠关闭情况下的 receipt commit loss 子出口；未覆盖 open/未知 native scope、远程 browser host、RustFS 与跨主机资源，不代表 A3/H06 总体验收。H07 自然租约首因、P0 其它身份／窗口、A2-2 无站点 SSO 的人工身份、A2-3 总验收及 B/C/D/E/F、E3/E4 仍开放 | 本节与目标测试同一提交，ID 见交付 | |
+
+本步只增加真实 browser 依赖的回执丢失后只读恢复证据。`test_inventory_recovers_browser_when_redis_ownership_is_lost` 的失败作为当前环境失败保留；本步不是 A3 或全系统完成，overall goal 继续 active，粗估仍为 **4–8 周有效开发与验收**，另计可信身份、供应商费用限制、跨主机环境及发布等待。
