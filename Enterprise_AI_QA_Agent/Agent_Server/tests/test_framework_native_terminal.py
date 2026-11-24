@@ -123,7 +123,8 @@ async def test_checkpoint_timestamp_survives_source_only_reopen_after_owner_expi
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("changed", ["next", "interrupts", "tasks", "missing_checkpoint", "wrong_thread", "edited_state", "returned_output", "unknown_output", "pending_writes"])
+@pytest.mark.parametrize("changed", ["next", "interrupts", "tasks", "missing_checkpoint", "missing_messages",
+    "wrong_thread", "edited_state", "returned_output", "unknown_output", "pending_writes"])
 async def test_rejects_nonterminal_or_mismatched_native_facts(checkpoint_harness, monkeypatch, changed):
     from langgraph.types import Interrupt, PregelTask
 
@@ -146,6 +147,11 @@ async def test_rejects_nonterminal_or_mismatched_native_facts(checkpoint_harness
             result = {**result, "not_a_native_channel": "unsupported"}
         elif changed == "pending_writes":
             await saver.aput_writes(snapshot.config, [("__error__", "unsettled")], "unfinished-task")
+        elif changed == "missing_messages":
+            snapshot = snapshot._replace(values={key: value for key, value in snapshot.values.items() if key != "messages"})
+            async def changed_state(*args, **kwargs):
+                return snapshot
+            monkeypatch.setattr(agent, "aget_state", changed_state)
         else:
             if changed == "next":
                 snapshot = snapshot._replace(next=("model",))

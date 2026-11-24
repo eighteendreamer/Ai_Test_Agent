@@ -31671,3 +31671,49 @@ git diff --check -- tests/test_framework_model_policy.py `
 | P0／§8.3 合法摘要终态与完整 `messages` 证据 | §53–54 根因；§802 当前审批恢复严格矩阵；§804 Saver 复验；§805 子代理正例；§806 本步 | `Agent_Server/tests/test_framework_model_policy.py::test_automatic_summary_and_main_request_share_root_ledger`；生产实现未改 | 目标 1 passed；模型策略模块 40 passed；终态／审批 Runtime／Delta 顺序 101 passed；无 skip；py_compile／diff check 通过 | 仅补合法摘要终态正例，不关闭 P0 未覆盖的全部签名／身份／未知格式和中断窗口；H07 自然短租约首因仍未定位；A2-2 无站点 SSO/个人 principal，等待用户提供身份平台；A2-3/A3/B/C/D/E/F 其余条款及 E3/E4 持续开放 | 本节测试与记录同一提交，ID 见交付 |
 
 本步没有修复生产缺陷，不代表 P0 或全系统完成。goal 保持 active；整体有效开发及验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 807. v4 P0／§8.3：补齐 checkpoint 缺失 messages 的原生终态拒绝负例（2026-11-24）
+
+### 依据、缺口与采用方式
+
+承接 §53–54 审批恢复原生 `messages` 根因与严格比较修复、§802 当前审批恢复矩阵、§804 Saver／Delta conformance、§805 合法子代理正例、§806 合法摘要正例。v4 §8.3 明确要求消息缺失负例；现有 `collect_native_terminal` 已通过 `require_closed_native_messages(values.get("messages"))` 要求完整原生消息批次，但现有矩阵没有直接证明 checkpoint state 缺少 `messages` 通道时会拒绝。
+
+参考位置 → 解决的问题 → 本项目采用方式：`native_terminal.collect_native_terminal` 的 checkpoint 物化与 `require_closed_native_messages` 完整协议校验、`test_framework_native_terminal.py::test_rejects_nonterminal_or_mismatched_native_facts` 现有不匹配矩阵 → 缺少持久 checkpoint state 的完整消息通道负例 → 在矩阵中增加 `missing_messages`，只通过该图的 `aget_state` 注入移除该通道的 `StateSnapshot`，沿原生产收集器和原异常类型验证拒绝；不构造替代恢复流程、不改生产逻辑或异常断言。
+
+### TDD 过程与实际验证
+
+首次运行新增参数失败为 `Failed: DID NOT RAISE FrameworkMessageStageRecoveryRequired`。检查发现是测试夹具错误：分支只替换了局部 `snapshot`，没有像其余状态变体那样让 `agent.aget_state` 返回该 snapshot，因此收集器仍读取真实、完整的 saver checkpoint。这不是生产代码缺陷。修正夹具把缺失通道状态接入原读取入口后，目标通过。
+
+工作目录 `Agent_Server`，测试仅经 `tests.isolated_live_services` 连接独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；没有访问共享 PG/Redis、外部供应商或业务目标：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  'tests/test_framework_native_terminal.py::test_rejects_nonterminal_or_mismatched_native_facts[missing_messages]' `
+  -q -rs --tb=short
+# 1 passed／18.39 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_native_terminal.py -q -rs --tb=short `
+  --junitxml=.codex-logs/p0-native-terminal-missing-messages-20261124-full.xml
+# 30 passed／37.28 秒；JUnit skipped=0、failures=0、errors=0。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_recovery.py tests/test_framework_approval_runtime.py `
+  tests/test_framework_delta_replay_order.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/p0-native-terminal-missing-messages-consumers-20261124.xml
+# 103 passed／540.84 秒；JUnit skipped=0、failures=0、errors=0。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile tests/test_framework_native_terminal.py
+git diff --check -- tests/test_framework_native_terminal.py `
+  ../docs/framework-integration-progress-2026-10-25.md
+```
+
+这是现有生产拒绝规则的缺失负例覆盖，不是生产修复。目标与完整终态模块证明缺 `messages` 的物化 state 被当前异常类型拒绝；审批恢复／审批 Runtime／Delta 读取消费矩阵在当前源码通过。编译与 diff check 通过；未运行 Ruff／mypy（固定环境未安装）。JUnit 保存在本机未跟踪 `.codex-logs/`，不提交。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3 原生 checkpoint 消息缺失必须拒绝 | §53–54 根因与修复；§802 审批恢复矩阵；§804 Saver/Delta；§805 子代理正例；§806 摘要正例；§807 本步 | `Agent_Server/tests/test_framework_native_terminal.py::test_rejects_nonterminal_or_mismatched_native_facts[missing_messages]`；生产代码未改 | 目标 1 passed；native terminal 模块 30 passed；审批恢复／Runtime／Delta 消费者 103 passed；无 skip；py_compile／diff check 通过 | 只补“缺 `messages` 通道”负例；其余消息身份、未知 checkpoint state schema 与格式策略、全部审批身份／中断窗口及 P0 整体仍开放；H07 自然短租约首因未知；A2-2 无现成个人 SSO；A2-3/A3/B/C/D/E/F 其余条款与 E3/E4 持续开放 | 本节测试与记录同一提交，ID 见交付 |
+
+本步只增加既有拒绝契约的直接证据，不代表 P0 或全系统完成。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，身份平台、费用硬上限、真实目标授权、跨主机与发布窗口另计。
