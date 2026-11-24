@@ -24,6 +24,46 @@ async def finished(h, saver):
 
 
 @pytest.mark.asyncio
+async def test_legal_subagent_batch_is_preserved_in_native_terminal(checkpoint_harness):
+    from langchain_core.messages import messages_to_dict
+    from src.application.deep_agents.native_terminal import collect_native_terminal
+
+    h = checkpoint_harness
+    await start(h)
+    root_model = Model(responses=[
+        AIMessage(id="delegate", content="", tool_calls=[{
+            "name": "task",
+            "args": {"description": "Inspect one bounded fact.", "subagent_type": "reviewer"},
+            "id": "delegate-review",
+            "type": "tool_call",
+        }]),
+        AIMessage(id="root-answer", content="The subagent found the fact."),
+    ])
+    subagent_model = Model(responses=[AIMessage(id="subagent-answer", content="bounded fact")])
+    subagents = [{
+        "name": "reviewer",
+        "description": "Inspect one bounded fact.",
+        "system_prompt": "Return only the bounded fact.",
+        "tools": [],
+        "model": subagent_model,
+    }]
+
+    async with h.provider.open(owner=h.owner.runtime_owner) as saver:
+        agent = create_deep_agent(model=root_model, tools=[], subagents=subagents, checkpointer=saver)
+        result = await agent.ainvoke({"messages": [HumanMessage(id="subagent-input", content="Inspect.")]},
+            config(h), durability="sync")
+        terminal = await collect_native_terminal(agent, saver, config(h), returned_values=result)
+
+        assert messages_to_dict(terminal.values["messages"]) == messages_to_dict(result["messages"])
+        assert terminal.values["messages"][-1].content == "The subagent found the fact."
+        calls = [message for message in terminal.values["messages"] if getattr(message, "tool_calls", None)]
+        results = [message for message in terminal.values["messages"] if isinstance(message, ToolMessage)]
+        assert len(calls) == len(results) == 1
+        assert calls[0].tool_calls[0]["name"] == "task"
+        assert results[0].tool_call_id == calls[0].tool_calls[0]["id"]
+
+
+@pytest.mark.asyncio
 async def test_reads_exact_native_terminal_twice_without_invoking_graph(checkpoint_harness, monkeypatch):
     h = checkpoint_harness
     await start(h)

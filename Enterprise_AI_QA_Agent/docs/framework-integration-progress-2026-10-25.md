@@ -31586,3 +31586,44 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | P0／§8.3 固定 saver/Delta 次序；C／H12／§13.3 官方存储能力 | §54 根因；§312 首次官方验收；§719 旧 HEAD 复验；§802 审批恢复严格比较；§804 当前复验 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；本节无代码改动 | 固定官方源码 17 文件摘要门通过；三模块当前隔离 PG/Redis 矩阵 23 passed、无 pytest skip | 只确认当前 saver 基础／支持能力、owner fence 与 Delta 顺序子出口；三项官方扩展未实现，H07 自然短租约首因、P0 其它窗口、H12 备份恢复/E3/E4、A2-2 个人身份、A2-3/A3/B/C/D/E/F 与全系统验收继续开放 | 文档独立提交，ID 见交付 | |
 
 本节为当前源码验收记录，不替代后续实现与跨层子步；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，外部身份、费用硬上限、目标授权、跨主机与发布窗口另计。
+
+## 805. v4 P0／§8.3：补齐合法子代理批次的原生终态正例（2026-11-24）
+
+### 依据、缺口与采用方式
+
+承接 §54 Delta 顺序根因、§802 当前审批恢复严格 `messages` 矩阵、§804 固定版官方 saver conformance 复验。v4 §8.3 明确要求合法子代理结果作为原生终态正例；当前 `test_framework_native_terminal.py` 已覆盖逐项审批、规划和 `UntrackedValue` 运行计数，但没有在真实 checkpoint 中证明一个正式 Deep Agents `task` 子调用及其 ToolMessage 结果，经原终态只读收集器完整保留。
+
+参考位置 → 解决的问题 → 本项目采用方式：`tests/test_deep_agent_runtime_adapter.py::test_da_e3_official_sync_subagent_is_read_only_and_emits_typed_events` 的固定 SDK `task` 调用形状、固定版 `deepagents==0.7.13` `create_deep_agent` 签名、同文件 `finished()` 与 `collect_native_terminal()` checkpoint Harness → 现有终态契约缺子代理成功批次正例 → 在现有真实隔离 saver／owner Harness 上添加正例：根模型发起官方 task 调用、受限子代理模型返回结果，正式图结束后读取精确 checkpoint；逐条比较原生消息序列、原生 ToolCall／ToolMessage 稳定 ID 配对与最终回答。未改生产代码、SDK、恢复分支或比较断言。
+
+### TDD 与实际验证
+
+这是 v4 明确要求的合法状态覆盖扩展，不改变生产行为；因此没有预期的生产缺陷红测，也不将“无红测”描述为修复。新增测试对任何缺失子代理结果、消息漂移或 tool-call 身份不匹配均会失败。
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。`tests.isolated_live_services` 预检为独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；模型由固定 Deep Agents SDK 下的本地 FakeMessagesListChatModel 提供，不调用外部供应商：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_native_terminal.py::test_legal_subagent_batch_is_preserved_in_native_terminal `
+  -q -rs --tb=short
+# 1 passed／15.67 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_native_terminal.py tests/test_framework_approval_runtime.py `
+  tests/test_framework_delta_replay_order.py -q -x -rs --tb=short
+# 101 passed／180.29 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile tests/test_framework_native_terminal.py
+git diff --check -- tests/test_framework_native_terminal.py `
+  ../docs/framework-integration-progress-2026-10-25.md
+# py_compile 与 diff check 通过。
+```
+
+目标 JUnit 与组合 JUnit 位于本机未跟踪 `.codex-logs/p0-native-subagent-*.xml`。未运行 Ruff／mypy（当前固定环境未安装）；未改依赖或访问共享服务。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3（合法子代理的原生 `messages` 批次完整性与正常/原生终态相等） | §53–54 根因；§802 审批恢复严格矩阵；§804 官方 saver 当前复验；§805 本步 | `Agent_Server/tests/test_framework_native_terminal.py::test_legal_subagent_batch_is_preserved_in_native_terminal`；生产实现未改 | 目标 1 passed；终态、审批 Runtime、Delta 顺序消费者 101 passed、无 skip；py_compile／diff check 通过 | 仅补合法子代理终态正例；摘要覆盖其它合法路径、未知字段／格式策略、全部审批身份窗口、H07 自然短租约首因、A2-2 个人身份、A2-3/A3/B/C/D/E/F 其它条款及 E3/E4 仍开放 | 测试与本节一并提交，ID 见交付 | |
+
+本步只补齐 v4 P0 的子代理正例证据，不代表 P0 或全系统完成；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，身份、外部费用限额、业务目标授权、跨主机与发布窗口另计。
