@@ -31096,3 +31096,7 @@ git diff --check
 | C／§6.3、§13.3 H07（同一 Redis 原子续租拒绝样本贯穿 owner monitor 事件） | §763 失权／时钟诊断；§764 原自然短租约未复现；§779 Redis TIME/PTTL；§787 本步 | Agent_Server/src/application/orchestration/agent_task_dispatcher.py；tests/test_agent_task_monitor.py、tests/test_live_resource_leases.py | 真实 Redis 两种过期样本 2 passed；monitor／resource manager 消费回归 38 passed；live lease 模块 18 passed／85 个 Docker／Kali opt-in skip；compileall／diff check 通过 | 只让下一次 Redis 续租拒绝的诊断值在 task/attempt 事件中可直接读取；不能追溯 §681 已结束租约，也未复现或归因原自然短租约。H07、P0 与 A1/A2/A3/B/C/D/E/F 整体验收继续开放 | 与代码／测试同一提交，ID 见交付 | |
 
 本步仅打通已有失租读口，不改变资源所有权判定或恢复权；原自然 H07 根因仍未知。整体 goal 保持 active。
+
+### 本轮当前 HEAD 的 P0 严格比较门复验
+
+在本节代码提交 7282d4ddc 后，使用隔离 PG19／pgvector 0.8.6 与 Redis 8.10.3 DB15，再运行原审批失败身份 tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]，结果 1 passed／40.46 秒，无 skip。原生 messages 仍按完整内容和顺序比较；没有删除 messages、放宽比较器或切换恢复分支。该项确认 §54 的 Delta task_path 排序修复在当前 HEAD 仍生效，不定位也不关闭 H07 自然短租约根因。
