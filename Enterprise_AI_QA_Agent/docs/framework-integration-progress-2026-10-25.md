@@ -32575,3 +32575,61 @@ git diff --check -- src/runtime/docker_resource_manager.py `
 | C／§6.3、§13.3 H07（Docker 资源心跳消费 Redis 原子续租诊断，同时保留旧失租语义） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825 Browser 诊断；§826 本步 | `Agent_Server/src/runtime/docker_resource_manager.py`；`Agent_Server/tests/test_docker_resource_heartbeat_diagnostics.py`；无 API/schema/依赖变更 | 修复前专项 1 failed；修复后本地 2 passed／1 skip、跨层 19＋31＋33 passed；独立 Redis live 3 passed；compileall／diff check 通过 | 仅关闭 Docker heartbeat 诊断透传子出口；H07 自然短租约共同根因仍未确定，未改 TTL／重试／共享时钟；完整 Kali Docker、资源强杀／清理进程和真实性能容器仍待相应独立镜像窗口；A2-2 个人 principal、A2-3、A3、B、D、E、F 其余 E3/E4 与全系统仍未完成 | `8a84d8366`（已提交且验证） |
 
 本步没有把受控 Redis 失权当成自然短租约根因修复，也没有把未运行的 Kali Docker 组合记为通过；goal 保持 active。整体有效开发与验收粗估仍为 **4–8 周**，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
+
+## 827. v4 C／§6.3、§13.3 H07：TestRunExecutionService 资源续租贯通 Redis 原子诊断（2026-11-25）
+
+### 真实缺口、根因与采用方式
+
+承接 §681 的自然短租约失效样本、§779／§787 的 Redis TIME／PTTL 原子诊断、§825 的 Browser 续租透传、§826 的 Docker heartbeat 透传。本步沿 TestRunExecutionService.execute_item → _keep_resource_leases_alive → Runner（API／性能／安全共用）调用链复核发现：该唯一 RunItem 资源续租循环仍直接调用布尔 renew()。原生 RedisResourceLeaseManager 的 renew_with_diagnostics() 返回 lease_renew_reason、Redis server time、前后 PTTL 和耗时，但执行服务没有消费这些字段；当 manager 只提供原生诊断入口时甚至先抛 AttributeError，无法把失租与同次 Redis 原子决策关联。
+
+参考位置 → 解决的问题 → 本项目采用方式：src/runtime/resource_lease_manager.py::renew_with_diagnostics 的原子结果、src/application/orchestration/agent_task_dispatcher.py::_monitor 的 native-renew 判定，以及 §825／§826 Browser／Docker 诊断字段 → RunItem Runner 续租日志缺少同一失租样本 → 在 _keep_resource_leases_alive 使用同一 native-renew 判定；原生 manager 走 renew_with_diagnostics，被替换的 renew 或旧替身仍走布尔入口，拒绝／异常只增强既有日志字段，不改变 TTL、轮询、重试、失租、清理、所有权或结果状态语义。
+
+### TDD 与实际验证
+
+先加入真实入口契约测试，使用只提供 renew_with_diagnostics 的 manager，并要求 test_run_resource_lease_heartbeat_rejected 保留原子诊断。修改前目标红测：
+
+~~~powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_case_execution_service.py::test_execution_service_resource_heartbeat_preserves_native_renewal_diagnostics -q -rs --tb=short
+# 1 failed：_keep_resource_leases_alive 仍调用不存在的 renew()，AttributeError，未产生 lease_missing 诊断
+~~~
+
+最小修复后验证：
+
+~~~powershell
+# 目标契约与既有布尔 renew 覆盖
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_case_execution_service.py::test_execution_service_resource_heartbeat_preserves_native_renewal_diagnostics tests/test_case_execution_service.py::test_execution_service_renews_resource_leases_and_rejects_failed_renewal -q -rs --tb=short
+# 3 passed
+
+# 执行服务当前源码模块
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_case_execution_service.py -q -rs --tb=short
+# 17 passed、1 skipped；skip 为既有 event delivery 的 RUN_LIVE_POSTGRES_TESTS 门控
+
+# 相关租约／Browser／Docker／monitor 消费者
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_resource_lease_manager.py tests/test_docker_resource_heartbeat_diagnostics.py tests/test_browser_resource_renewal_diagnostics.py tests/test_agent_task_monitor.py -q -rs --tb=short
+# 42 passed、1 skipped；skip 为未设置独立 Redis 的 Docker live 项
+
+# 独立 PG19／pgvector 0.8.6＋Redis 8.10.3 DB15，执行服务完整模块
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_case_execution_service.py -q -rs --tb=short
+# 18 passed、无 skip/failure/error
+
+# 独立 Redis 原子租约诊断
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_live_resource_leases.py -k "renew_extends_live_ttl_and_classifies_stale_and_missing_owners" -q -rs --tb=short
+# 1 passed、102 deselected；无 skip/failure/error
+
+# 共用 Runner 消费面
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_runner.py tests/test_performance_case_execution_system.py tests/test_perf_high_level_runners.py -q -rs --tb=short
+# 32 passed
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_security_execution_environment_upgrade.py tests/test_live_resource_leases.py -k "not live and not docker" -q -rs --tb=short
+# 30 passed、106 deselected
+~~~
+
+python -m compileall -q src/application/test_runs/execution_service.py tests/test_case_execution_service.py 与限定路径 git diff --check 通过。所有 live 命令由隔离入口预检独立 PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test 和 Redis 8.10.3 DB15 127.0.0.1:56379/15；未连接共享 bigdata-major／5432、共享 Redis、WSL 时钟、MySQL/RustFS、供应商或业务目标。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H07（API／性能／安全 Runner 共用 RunItem 资源续租消费 Redis 原子诊断，同时保留旧布尔入口） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825 Browser；§826 Docker；§827 本步 | Agent_Server/src/application/test_runs/execution_service.py；Agent_Server/tests/test_case_execution_service.py；无 API/schema/依赖变更 | 修复前目标 1 failed；修复后目标与既有入口 3 passed，执行服务 17 passed／1 skip，租约／Browser／Docker／monitor 42 passed／1 skip，隔离执行服务 18 passed，独立 Redis 1 passed／102 deselected，Runner 消费 32 passed，安全／租约回归 30 passed／106 deselected；compileall／diff check 通过 | 仅关闭 RunItem 资源续租诊断透传子出口；H07 自然 lease_missing 首因、主动时钟调节来源、第二次失租／重复投递／并发后续输入仍未证明；完整真实性能容器／Kali、A2-2 个人 principal、A2-3、A3、B、D、E、F 其它 E3/E4 与全系统仍未完成 | 代码／测试：0c1bc2790；本节记录待提交 |
+
+本步没有把隔离 Redis 诊断绿色或显式 owner 删除当作自然租约修复，没有改 TTL／重试／时钟，也没有通过吞掉异常取得绿色结果；goal 保持 active。整体有效开发与验收粗估仍为 4–8 周，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
