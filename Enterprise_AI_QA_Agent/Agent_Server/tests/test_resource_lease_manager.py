@@ -23,14 +23,18 @@ class FakeRedis:
 
 
 class RenewRedis(FakeRedis):
-    def __init__(self, result):
+    def __init__(self, result, *, redis_time_ms=1_795_552_201_234, pttl_before_ms=-2, pttl_after_ms=-2):
         super().__init__()
         self.renew_result = result
+        self.redis_time_ms = redis_time_ms
+        self.pttl_before_ms = pttl_before_ms
+        self.pttl_after_ms = pttl_after_ms
 
     async def eval(self, *args):
         if "PEXPIRE" in args[0]:
             self.calls.append(("eval", args))
-            return self.renew_result
+            result = self.renew_result[0] if isinstance(self.renew_result, (list, tuple)) else self.renew_result
+            return [result, self.redis_time_ms, self.pttl_before_ms, self.pttl_after_ms]
         return await super().eval(*args)
 
 
@@ -144,6 +148,52 @@ async def test_renew_with_diagnostics_reuses_classification_and_duration():
     assert outcome.operation_seconds >= 0
 
 
+@pytest.mark.asyncio
+async def test_renew_rejection_keeps_atomic_redis_clock_and_ttl_sample(caplog):
+    redis = RenewRedis(
+        [-1],
+        redis_time_ms=1_795_552_201_234,
+        pttl_before_ms=-2,
+        pttl_after_ms=-2,
+    )
+    manager = RedisResourceLeaseManager("unused", client=redis)
+    lease = await manager.acquire(
+        resource_type="agent", resource_id="agent-1", worker_id="worker-1", lease_seconds=3,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="src.runtime.resource_lease_manager"):
+        renewal = await manager.renew_with_diagnostics(lease, lease_seconds=3)
+
+    record, = [record for record in caplog.records if record.message == "resource_lease_renew_lost"]
+    assert not renewal.renewed and renewal.reason == "lease_missing"
+    assert renewal.redis_time_ms == record.lease_redis_time_ms == 1_795_552_201_234
+    assert renewal.pttl_before_ms == record.lease_pttl_before_ms == -2
+    assert renewal.pttl_after_ms == record.lease_pttl_after_ms == -2
+    assert "lease_token" not in record.__dict__
+
+
+def test_renew_redis_clock_and_ttl_are_rendered_as_safe_diagnostics():
+    from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+
+    record = logging.LogRecord("resource-lease", logging.WARNING, "", 1,
+        "resource_lease_renew_lost", (), None)
+    record.__dict__.update(
+        request_id="request-1", trace_id="trace-1", session_id="session-1",
+        turn_id="turn-1", run_id="run-1", run_item_id="item-1", worker_id="worker-1",
+        resource_id="agent-1", attempt_id="attempt-1", resource_type="agent",
+        lease_renew_reason="lease_missing", fencing_token=7,
+        lease_redis_time_ms=1_795_552_201_234, lease_pttl_before_ms=-2, lease_pttl_after_ms=-2,
+        lease_token="private-lease-token",
+    )
+    ContextFilter().filter(record)
+    rendered = ContextFormatter(LOG_FORMAT).format(record)
+
+    assert '"lease_redis_time_ms":1795552201234' in rendered
+    assert '"lease_pttl_before_ms":-2' in rendered
+    assert '"lease_pttl_after_ms":-2' in rendered
+    assert "private-lease-token" not in rendered
+
+
 def test_renew_rejection_reason_is_rendered_without_lease_capabilities():
     from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
 
@@ -154,7 +204,9 @@ def test_renew_rejection_reason_is_rendered_without_lease_capabilities():
         resource_id="agent-1", attempt_id="attempt-1", resource_type="agent", lease_renew_reason="lease_missing",
         fencing_token=7,
         start_steady_ns=1_000_000_000, end_steady_ns=1_125_000_000,
-        lease_renew_operation_seconds=0.125, lease_token="private-lease-token")
+        lease_renew_operation_seconds=0.125, lease_redis_time_ms=1_795_552_201_234,
+        lease_pttl_before_ms=-2, lease_pttl_after_ms=-2,
+        lease_token="private-lease-token")
 
     ContextFilter().filter(record)
     rendered = ContextFormatter(LOG_FORMAT).format(record)
@@ -167,4 +219,7 @@ def test_renew_rejection_reason_is_rendered_without_lease_capabilities():
     assert '"start_steady_ns":1000000000' in rendered
     assert '"end_steady_ns":1125000000' in rendered
     assert '"lease_renew_operation_seconds":0.125' in rendered
+    assert '"lease_redis_time_ms":1795552201234' in rendered
+    assert '"lease_pttl_before_ms":-2' in rendered
+    assert '"lease_pttl_after_ms":-2' in rendered
     assert "private-lease-token" not in rendered

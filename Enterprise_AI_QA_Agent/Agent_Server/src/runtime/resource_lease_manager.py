@@ -59,6 +59,9 @@ class ResourceLeaseRenewal:
     renewed: bool
     reason: str | None = None
     operation_seconds: float = 0.0
+    redis_time_ms: int | None = None
+    pttl_before_ms: int | None = None
+    pttl_after_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -265,7 +268,15 @@ class RedisResourceLeaseManager:
         )
         operation_ended = perf_counter_ns()
         operation_seconds = (operation_ended - operation_started) / 1_000_000_000
+        redis_time_ms = pttl_before_ms = pttl_after_ms = None
         if isinstance(result, (list, tuple)):
+            if len(result) not in {1, 4}:
+                raise ValueError("Redis lease renewal returned an unsupported result shape")
+            if len(result) == 4:
+                try:
+                    redis_time_ms, pttl_before_ms, pttl_after_ms = (int(value) for value in result[1:])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("Redis lease renewal returned invalid clock/TTL diagnostics") from exc
             result = result[0] if result else 0
         result = int(result or 0)
         renewed = result == 1
@@ -290,8 +301,18 @@ class RedisResourceLeaseManager:
                 "lease_renew_operation_seconds": operation_seconds,
                 "start_steady_ns": operation_started,
                 "end_steady_ns": operation_ended,
+                "lease_redis_time_ms": redis_time_ms,
+                "lease_pttl_before_ms": pttl_before_ms,
+                "lease_pttl_after_ms": pttl_after_ms,
             })
-        return ResourceLeaseRenewal(renewed=renewed, reason=reason, operation_seconds=operation_seconds)
+        return ResourceLeaseRenewal(
+            renewed=renewed,
+            reason=reason,
+            operation_seconds=operation_seconds,
+            redis_time_ms=redis_time_ms,
+            pttl_before_ms=pttl_before_ms,
+            pttl_after_ms=pttl_after_ms,
+        )
 
     async def renew(self, lease: ResourceLease, *, lease_seconds: int) -> bool:
         return (await self.renew_with_diagnostics(lease, lease_seconds=lease_seconds)).renewed

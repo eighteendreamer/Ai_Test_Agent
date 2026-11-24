@@ -37,6 +37,7 @@ DIAGNOSTIC_FIELDS = (
     "schema_component", "schema_mode", "schema_relation", "schema_reason",
     "resource_type", "fencing_token", "lease_renew_reason", "defer_reason",
     "lease_renew_operation_seconds",
+    "lease_redis_time_ms", "lease_pttl_before_ms", "lease_pttl_after_ms",
     "application", "fallback", "request_count",
     "operation_id", "tool_job_id", "decision", "receipt_sha256",
     "execution_attempt", "previous_status",

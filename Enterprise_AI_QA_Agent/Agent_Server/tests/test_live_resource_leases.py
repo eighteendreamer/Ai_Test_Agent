@@ -1840,6 +1840,13 @@ async def test_renew_extends_live_ttl_and_classifies_stale_and_missing_owners(ma
     assert [record.lease_renew_reason for record in records] == [
         "lease_owner_changed", "lease_missing", "lease_missing",
     ]
+    assert records[0].lease_redis_time_ms > 0
+    assert records[0].lease_pttl_before_ms > 0
+    assert records[0].lease_pttl_after_ms > 0
+    assert records[1].lease_redis_time_ms > 0
+    assert records[1].lease_pttl_before_ms == records[1].lease_pttl_after_ms == -2
+    assert records[2].lease_redis_time_ms > 0
+    assert records[2].lease_pttl_before_ms == records[2].lease_pttl_after_ms == -2
     assert records[-1].resource_id == expiring.resource_id
     assert records[-1].worker_id == expiring.worker_id
     assert records[-1].fencing_token == expiring.fencing_token

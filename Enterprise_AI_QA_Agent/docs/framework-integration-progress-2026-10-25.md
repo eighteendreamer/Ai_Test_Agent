@@ -30702,3 +30702,48 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_agent_ta
 | C／§10.2、§13.3 H07（中断旧 Turn 后执行新输入；新旧原投递重复到达均不能覆盖终态或触发副作用） | §761–§772 旧执行中断／fencing；§777 中断终态；§778 本步 | `Agent_Server/tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]`；无产品源码修改 | 目标参数与断线对照 2 passed；dispatch 22、task-control 16 passed；新 Turn 实际单次官方 SDK 请求与完成；双 envelope 重投后持久状态／账本／checkpoint 行一致；compileall／diff check 通过 | 当前证明显式 interrupt 后的本机流程，不复现或修复 §681 自然短租约首因，不证明跨主机重建／切换下的新 Turn 行为；H07、P0、C 与 A1/A2/A3/B/D/E/F 的剩余验收仍开放 | 本节与测试同一提交，commit ID 见交付 | |
 
 本步关闭“新 Turn 只被受理、未证明可实际完成与抗重复 delivery”的一个 H07 子出口；不表示自然失租根因、H07、C、P0 或整体方案完成。goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，身份平台、供应商费用硬上限、跨主机与发布等待另计。
+
+## 779. v4 C／§6.3、§13.3 H07：续租拒绝时原子记录 Redis 时钟与 PTTL（2026-11-24）
+
+### 依据、问题与本轮范围
+
+续接 §681 自然短租约现场、§745／§763 owner 与单调时间窗诊断、§748 共享计时对照及 §764 原身份未复现、§778 新 Turn 生命周期验收。`src/runtime/resource_lease_scripts.py::RENEW` 对缺失 key／owner 不符仅返回状态码；应用虽记录 `perf_counter_ns`，却没有与同一 Redis 决策对应的 Redis 墙上毫秒时间与 PTTL，因此下一次自然失租即使再次出现也缺少可比较样本。当前仍没有足以确定历史失租首因的现场。
+
+参考位置 → 问题 → 本项目采用方式：原 `RENEW` Lua、`RedisResourceLeaseManager.renew_with_diagnostics`、`ResourceLeaseRenewal` 与现有 `ContextFormatter` 白名单 → 分类码能区分缺 key／owner 不符，但无法知道 Redis 判定时的 TTL 与服务器时间 → 对 Lua 的拒绝分支原子采样 `TIME` 与 `PTTL`，返回 Redis 时间毫秒、决策前后 TTL；Python 保留原布尔值／reason／steady-duration 契约，将新增值放在既有租约拒绝日志中。正常成功仍返回标量 `1`，PEXPIRE／ZADD 与租期不变；旧 Worker 的标量拒绝响应仍可解析但没有新诊断字段。仅修改脚本、内部诊断 DTO、安全日志白名单及相关测试，不增加查询往返、租约延长、重试或恢复分支。
+
+### TDD、修复与实测
+
+先新增单测要求 `ResourceLeaseRenewal` 和正式日志包含给定的 Redis 时间／PTTL 样本。修复前实际 **1 failed／7 deselected**：`ResourceLeaseRenewal` 没有 `redis_time_ms`，准确显示诊断契约缺失。实现后日志白名单测试首次扩大时又发现旧测试构造的 `LogRecord` 未填新字段；补齐测试 fixture，不改生产容错。原有 `reserved_calls` 等无关语义没有改动。
+
+```powershell
+# 工作目录 Agent_Server；真实失败证据：缺少原子 Redis 时间字段。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_resource_lease_manager.py `
+  -k "atomic_redis_clock_and_ttl_sample or redis_clock_and_ttl_are_rendered" `
+  -q -x --tb=short
+# 1 failed，7 deselected：AttributeError，ResourceLeaseRenewal 无 redis_time_ms。
+
+# 单测与 monitor 消费方。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_resource_lease_manager.py tests/test_agent_task_monitor.py -q -x -rs --tb=short
+# 38 passed／7.35 秒。
+
+# 完整 live resource lease 模块；isolated_live_services 强制使用自有 PG19／Redis。
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services `
+  tests/test_live_resource_leases.py -q -x -rs --tb=short
+# 18 passed，85 skipped／13.66 秒。真实 Redis stale-owner 及自然 TTL 到期用例通过，
+# 拒绝记录包含 Redis 时间与 PTTL=-2；Docker、Kali 镜像及 allocation DB 用例因
+# RUN_LIVE_DOCKER_TESTS 未启用而按原 skipif 跳过。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src/runtime/resource_lease_scripts.py src/runtime/resource_lease_manager.py src/core/log_format.py `
+  tests/test_resource_lease_manager.py tests/test_live_resource_leases.py
+# compileall 与本轮 git diff --check 通过。
+```
+
+隔离入口核验 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`。完整 live 模块的 85 个 skip 均显式记录；Docker opt-in 未启用，未启动容器、Kali 镜像、性能任务或外部目标。没有连接、查询、修改或重启共享 `bigdata-major`／5432，也未触碰共享 Redis、项目依赖或生产路由。Ruff 未安装，未安装新工具。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H07（续租拒绝原子采集 Redis server time／PTTL 诊断，同时保留旧续租策略） | §681 历史失租；§745／§763 steady-owner 诊断；§748 时钟对照；§764 未复现；§779 本步 | `Agent_Server/src/runtime/resource_lease_scripts.py`、`src/runtime/resource_lease_manager.py`、`src/core/log_format.py`；`tests/test_resource_lease_manager.py`、`tests/test_live_resource_leases.py` | 缺字段单测 1 failed 后补齐；resource／monitor 38 passed；真实 live lease 18 passed／85 Docker 环境 skip；compileall／diff check 通过 | 增加的样本只能用于未来续租拒绝，不能追溯已消失 owner；§681 自然短租约根因仍未确定，未改 TTL／重试／租约策略。H07、P0 与 A1/A2/A3/B/C/D/E/F 总验收继续开放 | 本节与代码／测试同一提交，commit ID 见交付 | |
+
+本步仅补齐 H07 下一次续租拒绝时的同决策时钟／TTL 证据，不代表自然失租已修复、H07／P0 或全系统完成。goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，身份平台、供应商费用硬上限、跨主机与发布等待另计。

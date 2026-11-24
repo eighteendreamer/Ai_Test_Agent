@@ -118,14 +118,20 @@ return 1
 """
 
 RENEW = """
+local function renewal_result(status)
+  local clock = redis.call('TIME')
+  local redis_time_ms = clock[1] * 1000 + math.floor(clock[2] / 1000)
+  local ttl_before = redis.call('PTTL', KEYS[1])
+  return {status, redis_time_ms, ttl_before, redis.call('PTTL', KEYS[1])}
+end
 local raw = redis.call('GET', KEYS[1])
-if not raw then return -1 end
+if not raw then return renewal_result(-1) end
 local payload = cjson.decode(raw)
-if payload['lease_token'] ~= ARGV[1] then return -2 end
+if payload['lease_token'] ~= ARGV[1] then return renewal_result(-2) end
 local result = redis.call('PEXPIRE', KEYS[1], ARGV[2])
-if result ~= 1 then return 0 end
-local clock = redis.call('TIME')
-redis.call('ZADD', KEYS[2], tostring(clock[1] * 1000 + math.floor(clock[2] / 1000) + tonumber(ARGV[2])), KEYS[1])
+if result ~= 1 then return renewal_result(0) end
+local renewed_clock = redis.call('TIME')
+redis.call('ZADD', KEYS[2], tostring(renewed_clock[1] * 1000 + math.floor(renewed_clock[2] / 1000) + tonumber(ARGV[2])), KEYS[1])
 return 1
 """
 
