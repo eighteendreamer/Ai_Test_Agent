@@ -31249,6 +31249,6 @@ git diff --check
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| E／§12.2、§13.1–13.4、§15（正式 Runner 原件跨 RustFS 容器重启持久性） | §784 Runner 方法；§785 lease/allocation；§786 原失败；§791 原件与 receipt；§792 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；生产实现与依赖未改 | 单项真实验收 1 passed；live 模块 4 passed／无 skip；Adapter/Runner 42 passed；隔离 PG19／Redis／Docker／RustFS；重启后 136/136 对象 hash/大小一致；receipt completed；compileall／diff check 通过 | 只关闭本 smoke 的对象服务容器重启与新客户端读取子出口；未测 Runner/API 独立进程重启后的历史下载、真实业务目标、容量/SLO、正式基线、AI TTFT／Token throughput、AgentCase 全阶段、E3/E4。P0 严格 messages 样本以 §790 为证；H07、A2-2 个人身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放 | 本步提交后回填 |
+| E／§12.2、§13.1–13.4、§15（正式 Runner 原件跨 RustFS 容器重启持久性） | §784 Runner 方法；§785 lease/allocation；§786 原失败；§791 原件与 receipt；§792 本步 | `Agent_Server/tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt`；生产实现与依赖未改 | 单项真实验收 1 passed；live 模块 4 passed／无 skip；Adapter/Runner 42 passed；隔离 PG19／Redis／Docker／RustFS；重启后 136/136 对象 hash/大小一致；receipt completed；compileall／diff check 通过 | 只关闭本 smoke 的对象服务容器重启与新客户端读取子出口；未测 Runner/API 独立进程重启后的历史下载、真实业务目标、容量/SLO、正式基线、AI TTFT／Token throughput、AgentCase 全阶段、E3/E4。P0 严格 messages 样本以 §790 为证；H07、A2-2 个人身份、A2-3/A3/B/C/D/F 与完整 v4 目标仍开放 | `ab01d1e6b` |
 
 本步没有连接共享 PG/MySQL/RustFS，没有修改用户 v3 草稿或清理原有 `.codex-logs/`，没有下载镜像、升级依赖、启用生产路由或调用付费模型。整体 v4 goal 继续 active；全系统有效开发和验收仍粗估 **4–8 周**，取决于外部身份/费用限制、E3 供应商与目标验收及 E4 发布窗口。
