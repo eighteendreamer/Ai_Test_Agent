@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-25，§830）：§53 原审批恢复 `messages` 顺序失败和 §54 固定版 Delta reducer `task_path` 根因／修复已查证；当前隔离复验精确强杀身份 1 passed、审批恢复全模块 31 passed、Delta／native terminal／approval Runtime 消费模块 104 passed，均无 skip，完整 native `messages` 仍严格比较。§830 只确认特定 P0 消息顺序契约当前源码有效，不关闭全部 P0 或 H07；H07 自然短租约首因未知，`lease_missing` 与 §681／§748／§764 时钟证据继续保留。§829 Dispatcher 诊断透传代码已提交 `cc25f4d99`，映射修正已提交 `4bb34192e`；§800 已提交三模式损坏状态拒绝自动重执行（`1f9794927`）；§801 当前普通消息 projected settlement 五模块 152 passed，不代表 A2-3 全矩阵。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；live 验收仅用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 人工裁决因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、真实供应商／业务目标、容量/SLO、跨主机、E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 **4–8 周**；外部身份、供应商费用上限、目标授权与发布窗口另计。§52／§53及更早失败事实不覆盖。**
+**当前续接入口（2026-11-25，§831）：§830 当前隔离复验确认特定审批恢复 `messages` 顺序契约：精确强杀身份 1 passed、完整恢复模块 31 passed、Delta/native terminal/approval Runtime 消费 104 passed，无 skip；§54 的 `task_path` 根因修复与严格比较仍在当前源码。§831 推进 D／§12.2、§13.3 H11：真实红测发现 SSH 显式端口 0 被来源归一化静默改成默认 22，当前契约测试 20 passed，全代码审查回归 208 passed／19 skipped（服务环境项不计通过）；SSH 端口模型与六个工具 schema 已同步边界。H07 自然短租约首因未知，`lease_missing` 与 §681／§748／§764 时钟证据保留；§829 Dispatcher 诊断代码提交 `cc25f4d99`，映射修正 `4bb34192e`；§800 三模式损坏状态拒绝重执行 `1f9794927`；§801 普通消息 projected settlement 五模块 152 passed 仍不代表 A2-3 全矩阵。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；live 验收仅用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 人工裁决因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、真实供应商／业务目标、容量/SLO、跨主机、E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 **4–8 周**；外部身份、供应商费用上限、目标授权与发布窗口另计。§52／§53及更早失败事实不覆盖。**
 
 **前一续接入口（2026-11-24，§795）：P0 审批原生 `messages` 差异已按 §54 的固定版 Delta `task_path` 回放根因和修复处理；在当前源码再次运行 §790 指定的真实强杀恢复身份，严格比较样本 1 passed／41.96 秒，无 skip。H07 的自然短租约问题是另一项 C／§13.3 未定位根因，不能与 P0 消息顺序缺陷合并；§681 的 Redis 时钟跳跃样本、§748 的内核时钟对照和 §764 原参数未复现证据仍有效，不再重复不可靠的共享时钟调节。后续阶段可复用“原生消息顺序缺陷已修复”这一前置，但不宣称 P0/H07 总体关闭。§794 刚完成 E 固定 JMeter 原件经真实 PG ToolArtifact、RustFS 重启和两个独立 loopback API PID 的 136/136 HTTP 回读；该子出口不代表完整 E。A1／A2-1 复用已有实现；A2-2 其余材料／故障窗口与无 SSO 的个人裁决身份、A2-3/A3/B/C/D/E/F、容量/SLO、真实业务目标及 E3/E4 仍开放。整体 goal active，剩余有效开发及验收仍粗估 4–8 周；外部身份、供应商费用上限、目标授权与发布等待另计。历史快照、§52／§53和既有失败事实均保留。**
 
@@ -32763,3 +32763,28 @@ git diff --check -- `
 | P0／§8.3、§15（审批恢复完整原生 `messages` 与原生终态严格一致；Delta 顺序依赖前置） | §53 原失败；§54 根因修复；§795／§802 历史复验；§830 本次复验 | `Agent_Server/src/application/deep_agents/path_ordered_postgres_saver.py`、`native_terminal.py`；`test_framework_approval_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、`test_framework_approval_runtime.py`；本节无代码改动 | 精确身份 1 passed；审批恢复 31 passed；三个消费者 104 passed；无 skip；当前隔离 PG／Redis | 特定消息顺序契约确认有效，可作为不依赖 H07 的后续工作前置；全部 P0、官方 saver conformance、H07 自然短租约与全系统 A1/A2/A3/B/C/D/E/F、E3/E4 仍开放 | 本次只复验与记录；本节文档 commit ID 见交付 |
 
 P0 特定 `messages` 根因经旧红测、固定版本源码与当前回归三方核实，后续可依 v4 §15 推进不依赖 H07 的子步；没有把当前绿色结果写成 P0/H07 总体完成。整体 goal 保持 active，剩余有效开发与验收粗估 **4–8 周**，另计身份、供应商费用上限、真实目标授权、跨主机和发布窗口。
+
+## 831. v4 D／§12.2、§13.3 H11：SSH 项目来源端口拒绝静默回退（2026-11-25）
+
+### 依据、根因与最小修复
+
+承接 §820 的来源类型拒绝静默降级，沿 `normalize_project_source` → 项目来源 Loader／Tree Scanner／File Reader／Diff Reader／Governance／Review Orchestrator → `ToolRuntimeService._run_ssh_shell` 的调用链检查实际输入。来源归一化用 `ssh_source.get("port") or arguments.get("ssh_port") or 22`，因此明确传入 0 会被当成字段缺席，并让 SSH 客户端尝试默认 22；负数与超出 TCP 端口上限也未在本项目模型或工具 schema 拒绝。这是配置输入被归一化为另一目标的问题，不是 SSH 命令参数转义问题。
+
+参考位置 → 解决的问题 → 本项目采用方式：项目 `SSHProjectSource`、`normalize_project_source`、六个代码审查工具 schema 与 `_run_ssh_shell` → 保证显式 invalid port 不会被静默改成另一连接端口，且模型／工具描述同一约束 → `SSHProjectSource.port` 设为 1–65535；来源解析只对 `None` 使用 22 默认值、保留显式值交模型校验；以两个 schema helper 统一六个嵌套 `project_source.ssh.port` 和两个顶层 `ssh_port` 的上下界。参考官方 OpenSSH `ssh(1)`／`ssh_config(5)` 的 `-p` 连接端口及默认 22，以及固定源码 `readconf.c` 的 `oPort` 非正值拒绝、`misc.c::a2port` 的 16-bit 端口解析规则；不把当前系统 SSH 版本行为外推为本项目事实。[OpenBSD ssh(1)](https://man.openbsd.org/ssh)、[OpenBSD ssh_config(5)](https://man.openbsd.org/ssh_config)、[OpenSSH readconf.c](https://github.com/openssh/openssh-portable/blob/master/readconf.c)、[OpenSSH misc.c](https://github.com/openssh/openssh-portable/blob/master/misc.c)。
+
+### TDD 与实际验证
+
+先新增纯本地归一化／模型／工具 schema 契约测试，再以当前实现复现：
+
+- 修复前 `python -X utf8 -m pytest tests/test_code_review_project_source.py -q -rs --tb=short` → **15 failed、3 passed**。nested 与顶层明确的 0 都没有抛校验错误，负数／65536 也被模型接受；六个嵌套工具 schema 没有 `properties`，两个顶层 `ssh_port` schema 没有边界。
+- 修复后目标测试扩展默认／alias precedence 后再次运行 → **20 passed，1.23 秒**，涵盖明确端口边界、缺席默认值、来源模型直接构造、六个嵌套消费者及两个顶层别名。
+- 对全部 `tests/test_code_review_*.py` 再次执行当前完整回归 → **208 passed、19 skipped，22.45 秒**。完整 JUnit 为 227 项、0 failure、0 error；19 个 skip 需要独立 API／Worker、MySQL／RustFS／Redis 或本地 Provider。没有启动这些服务、执行外部 SSH 或访问项目目标。现有本地 WSL shell 测试只操作临时目录。
+- `compileall` 首次从仓库根目录传入 Agent_Server 相对路径，报告 `Can't list`，不计验证；改从 `Agent_Server` 工作目录运行相关四个 Python 文件后 exit 0。限定路径 `git diff --check` exit 0。未运行 Ruff／mypy。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D／§12.2、§13.3 H11（代码审查 SSH 来源端口有效性与输入 schema 同步） | §820 来源类型边界；§831 本步 | `Agent_Server/src/modes/code_review_mode/models.py`、`project_source.py`、`Agent_Server/src/registry/tools.py`；`Agent_Server/tests/test_code_review_project_source.py` | 修复前 15 failed／3 passed；修复后目标 20 passed；全代码审查 208 passed／19 skipped；compileall／diff check 通过 | 仅关闭 SSH 来源端口“缺席默认值”与范围校验子出口；真实固定项目／API-Worker／存储服务质量基线、D 完整恢复流式与 E3/E4 仍待；P0/H07、A2-2 身份、A2-3/A3/B/C/E/F 与全系统目标继续开放 | 代码／测试／记录同提交，commit ID 见交付 |
+
+本步只改变显式 SSH 端口的边界处理，未发起 SSH 请求、未更改执行命令、未升级依赖或增加公共 API；缺省端口仍是 22。代码审查首模式及完整 v4 goal 继续 active，整体有效开发与验收粗估 **4–8 周**，另计 SSO、真实目标授权、供应商费用、跨主机与发布窗口。

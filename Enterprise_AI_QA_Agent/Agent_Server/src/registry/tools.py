@@ -14,6 +14,33 @@ class ToolModule:
     handler_key: str | None = None
 
 
+def _ssh_port_schema() -> dict:
+    return {"type": "integer", "minimum": 1, "maximum": 65535}
+
+
+def _project_source_input_schema() -> dict:
+    return {
+        "type": "object",
+        "properties": {
+            "source_type": {"type": "string", "enum": ["local", "ssh"]},
+            "root_path": {"type": "string"},
+            "project_name": {"type": "string"},
+            "branch": {"type": "string"},
+            "commit_range": {"type": "string"},
+            "ssh": {
+                "type": "object",
+                "properties": {
+                    "host": {"type": "string"},
+                    "port": _ssh_port_schema(),
+                    "username": {"type": "string"},
+                    "auth_ref": {"type": "string"},
+                    "remote_root_path": {"type": "string"},
+                },
+            },
+        },
+    }
+
+
 SECURITY_RUNNER_OUTPUT_SCHEMA = {
     "status": "string",
     "ok": "boolean",
@@ -877,7 +904,7 @@ class ToolRegistry:
                     input_schema={
                         "type": "object",
                         "properties": {
-                            "project_source": {"type": "object"},
+                            "project_source": _project_source_input_schema(),
                             "source_type": {"type": "string", "enum": ["local", "ssh"]},
                             "root_path": {"type": "string"},
                             "project_path": {"type": "string"},
@@ -885,7 +912,7 @@ class ToolRegistry:
                             "branch": {"type": "string"},
                             "commit_range": {"type": "string"},
                             "ssh_host": {"type": "string"},
-                            "ssh_port": {"type": "integer"},
+                            "ssh_port": _ssh_port_schema(),
                             "ssh_username": {"type": "string"},
                             "ssh_auth_ref": {"type": "string"},
                             "remote_root_path": {"type": "string"},
@@ -907,7 +934,7 @@ class ToolRegistry:
                     input_schema={
                         "type": "object",
                         "properties": {
-                            "project_source": {"type": "object"},
+                            "project_source": _project_source_input_schema(),
                             "source_type": {"type": "string", "enum": ["local", "ssh"]},
                             "root_path": {"type": "string"},
                             "project_path": {"type": "string"},
@@ -931,7 +958,7 @@ class ToolRegistry:
                     input_schema={
                         "type": "object",
                         "properties": {
-                            "project_source": {"type": "object"},
+                            "project_source": _project_source_input_schema(),
                             "source_type": {"type": "string", "enum": ["local", "ssh"]},
                             "root_path": {"type": "string"},
                             "project_path": {"type": "string"},
@@ -958,7 +985,7 @@ class ToolRegistry:
                     input_schema={
                         "type": "object",
                         "properties": {
-                            "project_source": {"type": "object"},
+                            "project_source": _project_source_input_schema(),
                             "source_type": {"type": "string", "enum": ["local", "ssh"]},
                             "root_path": {"type": "string"},
                             "project_path": {"type": "string"},
@@ -993,7 +1020,7 @@ class ToolRegistry:
                     input_schema={
                         "type": "object",
                         "properties": {
-                            "project_source": {"type": "object"},
+                            "project_source": _project_source_input_schema(),
                             "source_type": {"type": "string", "enum": ["local", "ssh"]},
                             "root_path": {"type": "string"},
                             "project_path": {"type": "string"},
@@ -1084,25 +1111,8 @@ class ToolRegistry:
                         "type": "object",
                         "properties": {
                             "project_source": {
-                                "type": "object",
+                                **_project_source_input_schema(),
                                 "description": "Project source definition for local or SSH-backed review.",
-                                "properties": {
-                                    "source_type": {"type": "string", "enum": ["local", "ssh"]},
-                                    "root_path": {"type": "string"},
-                                    "project_name": {"type": "string"},
-                                    "branch": {"type": "string"},
-                                    "commit_range": {"type": "string"},
-                                    "ssh": {
-                                        "type": "object",
-                                        "properties": {
-                                            "host": {"type": "string"},
-                                            "port": {"type": "integer"},
-                                            "username": {"type": "string"},
-                                            "auth_ref": {"type": "string"},
-                                            "remote_root_path": {"type": "string"},
-                                        },
-                                    },
-                                },
                             },
                             "source_type": {"type": "string", "enum": ["local", "ssh"]},
                             "root_path": {"type": "string"},
@@ -1129,7 +1139,7 @@ class ToolRegistry:
                                 "description": "Alias for excluded_paths.",
                             },
                             "ssh_host": {"type": "string"},
-                            "ssh_port": {"type": "integer"},
+                            "ssh_port": _ssh_port_schema(),
                             "ssh_username": {"type": "string"},
                             "ssh_auth_ref": {"type": "string"},
                             "remote_root_path": {"type": "string"},

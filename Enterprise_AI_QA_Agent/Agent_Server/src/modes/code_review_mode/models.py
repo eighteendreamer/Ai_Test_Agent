@@ -13,7 +13,7 @@ ReviewFindingCategory = Literal["serious_issue", "defect", "risk", "feasible", "
 
 class SSHProjectSource(BaseModel):
     host: str = ""
-    port: int = 22
+    port: int = Field(default=22, ge=1, le=65535)
     username: str = ""
     auth_ref: str = ""
     remote_root_path: str = ""

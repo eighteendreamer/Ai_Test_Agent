@@ -78,9 +78,14 @@ def normalize_project_source(arguments: dict[str, Any]) -> ProjectSource:
         arguments.get("project_name"),
         project_name_from_path(root_path),
     ) or "Unnamed Project"
+    ssh_port = ssh_source.get("port")
+    if ssh_port is None:
+        ssh_port = arguments.get("ssh_port")
+    if ssh_port is None:
+        ssh_port = 22
     ssh_payload = {
         "host": _coerce_string(ssh_source.get("host"), arguments.get("ssh_host")),
-        "port": int(ssh_source.get("port") or arguments.get("ssh_port") or 22),
+        "port": ssh_port,
         "username": _coerce_string(ssh_source.get("username"), arguments.get("ssh_username")),
         "auth_ref": _coerce_string(ssh_source.get("auth_ref"), arguments.get("ssh_auth_ref")),
         "remote_root_path": _coerce_string(
