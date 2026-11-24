@@ -31181,6 +31181,6 @@ git diff --check
 
 | v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H09/H11（journal 状态机与同一 Task Store attempt 转移一致；负例必须用同源持久时钟） | §124、§127 基础；§788、§789 TDD；§790 本步收敛 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py；Agent_Server/tests/test_framework_tool_activity.py | 状态 schema 8 passed；owner／epoch 3 passed；最终隔离消费者 233 passed／无 skip；compileall／diff check 通过 | 精确内部等待、跨 Worker 活动连续性、崩溃尾段结算上界和外部物理停止尚未证明；本步不关闭 C/H09/H11 总验收。P0 H07 自然短租约首因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统发布验收继续开放 | 本步代码／测试／记录同一提交，ID 见本节提交记录 |
+| C／§6.3、§13.3 H09/H11（journal 状态机与同一 Task Store attempt 转移一致；负例必须用同源持久时钟） | §124、§127 基础；§788、§789 TDD；§790 本步收敛 | Agent_Server/src/schemas/framework_worker_activity.py；Agent_Server/tests/test_framework_worker_activity.py；Agent_Server/tests/test_framework_tool_activity.py | 状态 schema 8 passed；owner／epoch 3 passed；最终隔离消费者 233 passed／无 skip；compileall／diff check 通过 | 精确内部等待、跨 Worker 活动连续性、崩溃尾段结算上界和外部物理停止尚未证明；本步不关闭 C/H09/H11 总验收。P0 H07 自然短租约首因、A2-2 个人裁决身份、A2-3/A3/B/C/D/E/F 与全系统发布验收继续开放 | `d4dc2c89c` |
 
 本步没有改 Task Store 行为、预算限额、租约、执行／恢复权限、生产路由或依赖；没有连接共享服务、RustFS 或付费模型。整体 v4 goal 保持 active。
