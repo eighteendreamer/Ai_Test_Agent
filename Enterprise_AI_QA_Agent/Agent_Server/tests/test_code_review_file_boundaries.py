@@ -13,6 +13,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 from src.application.deep_agents import DeepAgentRuntimeAdapter, DeepAgentRuntimeRequest
 from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
+from src.modes.code_review_mode.project_source import normalize_project_source
 
 
 PRIVATE = "SYNTHETIC_PRIVATE_EVIDENCE"
@@ -22,6 +23,13 @@ PUBLIC = "SYNTHETIC_PUBLIC_EVIDENCE"
 class ToolModel(FakeMessagesListChatModel):
     def bind_tools(self, tools, **kwargs):
         return self
+
+
+def test_unknown_project_source_type_is_rejected_before_local_root_selection():
+    with pytest.raises(ValueError, match="Unsupported code review project source type"):
+        normalize_project_source({
+            "project_source": {"source_type": "workspace", "root_path": "C:/untrusted-root"},
+        })
 
 
 def probe_arguments(directory, tool):

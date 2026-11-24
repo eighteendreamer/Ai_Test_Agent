@@ -32220,3 +32220,47 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | A2-2／§9.2、§10.1、§13.3 H05/H11（缺 Runtime 事件封口的摘要覆盖契约） | §806 合法摘要原生正例；§818 资产空窗当前回归；§819 本步 | `Agent_Server/src/runtime/framework_event_completion.py`；`Agent_Server/tests/test_framework_event_completion.py` | 修复前目标红测 1 failed；修复后 66＋101＋136 passed，无 skip/failure/error；compileall／diff check 通过 | 仅关闭缺封口恢复分支的摘要版本转发缺口；A2-2 正式个人 principal（当前无 SSO）、H07 自然短租约、跨主机／外部服务及 A1/A2-3/A3/B/C/D/E/F 与全系统仍待 | 本步代码／测试／记录同一提交，commit ID 见交付 |
 
 本步修复了一个跨分支契约遗漏，未改变正常路径、摘要规则、原生 `messages` 严格比较或未知效果语义；goal 保持 active。全系统有效开发与验收粗估仍为 **4–8 周**，SSO／供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 820. v4 D／§12.2、§13.3 H11：代码审查项目来源类型拒绝静默降级（2026-11-25）
+
+### 依据、根因与最小修复
+
+承接 v4 §12.2 的代码审查首模式范围／路径隔离要求、`src/modes/code_review_mode/models.py::ProjectSource` 的 `Literal["local", "ssh"]` 契约，以及 `project_source.py` 的本地／SSH 文件读取边界。原 `normalize_project_source` 在收到未知 `project_source.source_type` 时用 `"ssh" if source_type == "ssh" else "local"` 静默选择本地来源；这会把调用方的格式漂移当作本地根目录，掩盖来源错误并改变实际读取边界，属于输入契约缺失而非文件路径解析问题。
+
+参考位置 → 解决的问题 → 本项目采用方式：`ProjectSource.source_type` 的 Pydantic Literal 与 `test_code_review_ssh_source.py` 的 SSH 根目录／符号链接边界 → 未知来源不得被当成另一种来源执行 → 在同一 `normalize_project_source` 入口把空值继续按历史默认 `local`，把非 `local|ssh` 的非空值在组装 `ProjectSource` 前明确拒绝；不新增 fallback、扫描器或调度层。
+
+### TDD 与实际验证
+
+```powershell
+# 修复前真实反例红测
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_code_review_file_boundaries.py::test_unknown_project_source_type_is_rejected_before_local_root_selection `
+  -q -rs --tb=short
+# 1 failed：DID NOT RAISE ValueError；未知 source_type 被静默映射为 local
+
+# 修复后受影响边界与跨层回归
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_code_review_file_boundaries.py `
+  tests/test_code_review_resolved_file_boundaries.py `
+  tests/test_code_review_ssh_source.py `
+  tests/test_code_review_quality_gate.py -q -rs --tb=short `
+  --junitxml=.codex-logs/d-code-review-source-boundary-20261125.xml
+# 163 passed／无 skip、failure、error；17.14 秒
+
+# 代码审查已存在测试文件的当前完整源码回归
+$testFiles = Get-ChildItem tests/test_code_review_*.py | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest $testFiles -q -rs --tb=short `
+  --junitxml=.codex-logs/d-code-review-cross-layer-20261125.xml
+# 188 passed、19 skipped；22.48 秒
+# 19 skip 均为需要独立 API/Worker、MySQL/RustFS/Redis 或本地 Provider 的 CLI/真实服务窗口，未计入通过
+```
+
+`E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/modes/code_review_mode/project_source.py tests/test_code_review_file_boundaries.py` 与限定路径 `git diff --check` 通过。完整回归未启动未授权的 API/Worker、MySQL/RustFS 或外部目标；跳过项仍保留为当前环境证据。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D／§12.2、§13.3 H11（代码审查来源类型与读取边界） | §820 本步；§12.2 代码审查首模式契约；§749–§750 统一上下文边界 | `Agent_Server/src/modes/code_review_mode/project_source.py`；`Agent_Server/tests/test_code_review_file_boundaries.py` | 修复前红测 1 failed；修复后受影响 163 passed；完整代码审查文件回归 188 passed／19 skipped；compileall／diff check 通过 | 仅关闭未知来源类型的静默本地降级；代码审查真实项目／API/Worker／MySQL/RustFS 服务窗口、完整 D 质量基线与评测、H07 自然短租约、A2-2 个人 principal、A2-3/A3/B/C/E/F 与全系统仍待 | 本步代码／测试／记录同一提交，commit ID 见交付 |
+
+本步没有改变合法 `local`／`ssh` 路径、符号链接拒绝、只读文件系统权限或外部 Runner；goal 保持 active。全系统有效开发与验收粗估仍为 **4–8 周**，SSO／供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。

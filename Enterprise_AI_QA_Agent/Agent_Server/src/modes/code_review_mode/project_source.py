@@ -55,12 +55,11 @@ def normalize_project_source(arguments: dict[str, Any]) -> ProjectSource:
     ssh_source = {}
     if isinstance(raw_source, dict):
         ssh_source = raw_source.get("ssh") if isinstance(raw_source.get("ssh"), dict) else {}
-    source_type = str(
-        (raw_source or {}).get("source_type")
-        if isinstance(raw_source, dict)
-        else arguments.get("source_type")
-        or "local"
-    ).strip().lower() or "local"
+    raw_source_type = ((raw_source or {}).get("source_type")
+        if isinstance(raw_source, dict) else arguments.get("source_type"))
+    source_type = _coerce_string(raw_source_type).lower() or "local"
+    if source_type not in {"local", "ssh"}:
+        raise ValueError(f"Unsupported code review project source type: {source_type}")
     root_path = _coerce_string(
         (raw_source or {}).get("root_path") if isinstance(raw_source, dict) else None,
         arguments.get("root_path"),
