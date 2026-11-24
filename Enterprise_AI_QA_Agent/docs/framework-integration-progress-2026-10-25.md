@@ -31987,3 +31987,34 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | E／§12.2、§13.1–13.3、§15（E3 JMeter Runner：隔离资源租约、报告／指标入库、cleanup receipt、重启读取、响应与依赖链） | §784–§794 JMeter／RustFS／API 既有出口；§812 审批 settlement 当前回归；§813 本步 | `Agent_Server/src/core/config.py`、`src/main.py`、`src/cli/run_resource_cleanup_worker.py`、`src/runtime/docker_resource_manager.py`、`src/runtime/browser_resource_manager.py`；`tests/test_execution_runtime_config.py`、`tests/test_execution_worker_cli.py`、`tests/test_performance_jmeter_dependencies_live.py` | 初次资源红灯已留证并定位为共享 namespace 污染；修复后 E3 report 1 passed／181.63 秒、6 次 JMeter、3 metrics、6 cleanup receipts、API 重启下载校验；Runner／adapter／dependency 单测 57 passed／4 skip；response live 1 passed／75.20 秒；dependency live 1 passed／86.21 秒；隔离 PG19／Redis 预检通过；未触碰共享实例 | 本步关闭当前固定 JMeter／隔离 PG／Redis／RustFS／loopback 领域 Runner 的报告与依赖链子出口；不等于性能容量／真实业务目标／第三方供应商、AI TTFT／Token throughput、其它 E 模式、E3 总体、E4、H07、A2-2 个人身份、A2-3/A3/B/C/D/F 或全系统完成。4 个单测环境 skip 仍不计通过 | 本节与代码／测试同一提交，ID 见交付 |
 
 本步修复了隔离资源状态污染并补齐 JMeter 依赖链合法 workload 夹具；没有升级依赖、修改生产默认 namespace、操作共享数据库、删除历史失败或开启生产路由。goal 继续 active；整体有效开发和验收粗估仍为 **4–8 周**，SSO／个人 principal、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+
+## 814. v4 C／§6.3、§13.3 H07：当前资源租约 namespace 变更后的 Browser 核心生命周期复验（2026-11-25）
+
+### 依据、范围与限制
+
+承接 §681／§748／§763／§764 的自然短租约证据、§779／§787 的 Redis TIME/PTTL 诊断、§803 的 Browser 启动成功前置，以及本轮 §813 对资源租约 namespace 传递的修复。本步只确认新 namespace 接线没有回归 Browser 的持有、续租、失权、生命周期终止和失权后回收；使用专用 PostgreSQL 19／pgvector 0.8.6 与 Redis DB14，不再调节共享 WSL 时钟，也不重跑历史低内存／timesyncd 对照。
+
+### 当前源码实际验证
+
+`tests.isolated_live_services` 先核验 PostgreSQL `127.0.0.1:55439/qa_agent_test`、Redis `127.0.0.1:56379/14`，并执行固定 2 秒 Browser lease 的核心组合：持有容量、空闲续租并由另一服务关闭、显式 owner key 删除后的活动命令失权、生命周期到期，以及显式 owner key 删除后的 inventory recovery。
+
+```powershell
+$env:RUN_LIVE_BROWSER_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='14'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_live_browser_leases.py `
+  -k "persistent_browser_keeps_redis_capacity_between_commands or idle_browser_renews_lease_and_remote_api_can_close or active_command_stops_when_ownership_or_lifetime_ends or inventory_recovers_browser_when_redis_ownership_is_lost" `
+  -q -rs --tb=short --junitxml=.codex-logs/c-h07-browser-core-20261125.xml
+# 5 passed、32 deselected、无 skip／failure／error；12.13 秒
+```
+
+5 项目标均通过，JUnit `tests=5、skipped=0、failures=0、errors=0`。这组用例中的 `lease_lost` 与 inventory recovery 是测试显式删除 owner key，`lifetime` 是显式 2 秒寿命边界；只有持有／空闲续租用例观察自然续租。因本次没有触发 Redis 自然 `lease_missing`，不能据此定位 §681 的历史首因，也不把 5 项绿色复验当作 H07 关闭。未修改生产或测试源码；本节仅追加当前证据。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H07（资源租约 namespace 变更后的 Browser 生命周期／续租／失权回收复验） | §681／§748／§763／§764 历史现场；§779／§787 诊断；§803 Browser 成功前置；§813 namespace 修复；§814 本步 | `Agent_Server/tests/test_live_browser_leases.py` 现有 5 个核心用例；本步无源码／测试改动 | 隔离 PG19／Redis DB14 预检通过；5 passed、32 deselected、无 skip；JUnit 全部 0；未触碰共享实例 | 历史自然 `lease_missing` 现场、同一 attempt 的 Redis／PG／steady clock 关联、第二次失租／重复投递／并发后续输入仍待；H07 与完整 C 未关闭，A2-2/A2-3/A3/B/C/D/E/F／E4 及全系统仍开放 | 仅实施记录复验，commit ID 见交付 |
+
+本步只证明 §813 的 namespace 接线未破坏 Browser 核心 lease 行为；没有新增 fallback、延长 TTL 或吞掉失权。goal 继续 active，整体有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
