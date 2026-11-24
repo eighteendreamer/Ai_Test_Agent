@@ -656,7 +656,11 @@ async def test_application_lifespan_wires_native_browser_harness():
 @pytest.mark.asyncio
 async def test_inventory_recovers_browser_when_redis_ownership_is_lost(harness):
     service = harness.service()
-    await command(service)
+    command_result = await command(service)
+    assert command_result.get("status") == "success", (
+        "browser command must succeed before the test inspects its owned session; "
+        f"received status={command_result.get('status')!r}"
+    )
     session = next(iter(service._playwright_cli._sessions.values()))
     assert await harness.cleanup.reconcile(harness.manager) == 0
     session.lease_watch.cancel()

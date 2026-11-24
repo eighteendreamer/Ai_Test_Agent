@@ -31530,3 +31530,27 @@ JUnit 原件 `.codex-logs/a3-browser-stream-consumer-first.xml` 保留在未跟�
 | P0／§8.3、§15（固定 saver Delta 顺序与审批恢复 native messages 严格相等） | §53 原失败；§54 根因修复；§795 精确样本；§802 本轮矩阵 | `path_ordered_postgres_saver.py`、`native_terminal.py`；`test_framework_approval_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、`test_framework_approval_runtime.py` | 原失败精确样本 1 passed；审批恢复全模块 31 passed；Delta／terminal／approval-runtime 三模块 100 passed；无 skip；当前源码不改 | 特定 `messages` 次序根因、恢复矩阵与严格消费链现已可作依赖前置；不代表整个 P0/H07关闭。H07 自然短租约首因仍未知，§681／§748／§764 与 §796–§797 `lease_missing` 证据继续保留；其它 P0 所有窗口、A2-2/A2-3/A3/B/C/D/E/F、E3/E4 与全系统验收仍开放 | 本节仅复验与记录，commit ID 见交付 | |
 
 此复验确认 v4 P0 特定原生消息顺序根因在当前源码中仍被正确修复，后续无依赖 H07 的工作可使用该前置；自然短租约现场问题另行取证，不以本轮通过抵消旧失败或宣称整体完成。整体 goal 继续 active，当前全系统粗估仍为 **4–8 周有效开发与验收**，另计身份、供应商费用上限、真实目标授权、跨主机和发布等待。
+
+## 803. v4 C／§6.3、§13.3 H07：隔离 Redis 轨迹未复现短租约失效，补足浏览器启动断言（2026-11-24）
+
+### 依据、差异与范围
+
+承接 §681／§748／§764 的自然短租约诊断及 §796–§797 保留的 `test_inventory_recovers_browser_when_redis_ownership_is_lost` 失败。旧 JUnit `Agent_Server/.codex-logs/a3-browser-cleanup-consumers-20261124-798.xml` 只显示在 `next(iter(service._playwright_cli._sessions.values()))` 得到 `StopIteration`，原测试没有检查前一行 `command(service)` 的返回状态，因而无法区分 Browser 未成功创建与 lease 在创建期间丢失。
+
+参考位置 → 问题 → 本项目采用方式：同一测试文件其他真实 Browser 用例在访问 session 前断言 `status == "success"`；本地课程 `项目借鉴/llm-testing-course/Agent轨迹与协议鲁棒性.html` 强调结果与轨迹双评估 → H07 的历史失败缺少 command 结果，单独的 `StopIteration` 不能证明租约删除者或自然过期原因 → 给原 live 用例加一条成功状态断言；另用 redis-py 8.1.0 `Monitor.listen()` 的结构化事件，在一次隔离复现中只保留操作、DB、键角色和时间，不持久化命令值／lease token。没有改生产租约、恢复分支、默认 TTL、共享 Redis／PostgreSQL 或时钟。
+
+### TDD 与当前验证
+
+- 历史真实失败仍保留在 §796–§797 的 JUnit；没有用本轮绿色覆盖失败。修改后的明确成功前置在当前真实浏览器样本通过。
+- `RUN_LIVE_BROWSER_TESTS=1`，隔离包装器将 Redis 指到专用 DB14；预检为独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 `127.0.0.1:56379/14`，实际启动本机 Chromium。
+- 加断言前的单样本 MONITOR 诊断 → **1 passed，6.15 秒**；捕获该随机 namespace 的 616 条 Redis 事件。10 次 lease `PEXPIRE` 的相邻最大观测间隔为 1.804 秒。两条 `DEL` 中，第一条发生在 `command()` 成功之后，是测试显式模拟 owner key 缺失；第二条是 fixture 收尾。该运行未观察到成功建 session 前的外部 `DEL`，也未复现自然过期。
+- `E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services tests/test_live_browser_leases.py::test_inventory_recovers_browser_when_redis_ownership_is_lost -q -rs --tb=short --junitxml=.codex-logs/a3-browser-h07-status-assert-20261124.xml`，并在命令环境设 `QA_ISOLATED_REDIS_DATABASE=14`、`RUN_LIVE_BROWSER_TESTS=1` → **1 passed，4.93 秒，无 skip**。
+- 脱敏轨迹与 JUnit 保存在 `Agent_Server/.codex-logs/h07-redis-monitor-20261124-run2.log`、`Agent_Server/.codex-logs/a3-browser-h07-status-assert-20261124.xml`。MONITOR 的 Lua script parser 将 EVAL 标为 `unclassified_lua`，日志已明确更正；不从该轨迹宣称 Lua script 身份或租约更新返回值。
+
+本机固定 `qa-agent/postgres19-pgvector:0.8.6` 容器和扩展此前已存在且通过预检，因此本步没有再次下载或构建。没有启动／重启共享服务，也没有触碰 `bigdata-major`／5432 或共享 Redis／6379。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H07（短 lease 期间真实 Browser 创建与自然续租） | §681／§748／§764 历史时钟／TTL 诊断；§796–§797 原失败；§803 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_inventory_recovers_browser_when_redis_ownership_is_lost`；只加显式 command-success 断言；隔离监控脚本及原始证据不入版本控制 | 原失败 JUnit 保留；当前 Chromium＋隔离 PG19／Redis DB14 监控样本 1 passed；修改后目标 1 passed；无 skip | 仅证明这一次负载下成功建 session、之后按测试设计删除 owner key 并恢复；历史 `lease_missing` 未复现，根因仍未知。1.804 秒最大间隔提示 2 秒样本余量有限，但不能据此归因；H07、其它 P0 出口和完整 C 仍开放 | 本步测试与进度记录提交 ID 见交付 | |
+
+本步修复的是失败测试的归因缺口，不是 Redis 租约根因；短租约历史失败继续作为有效失败证据。按 v4 §15，该未定的 C/H07 环境问题不阻断无依赖阶段。整体 goal 继续 active；全系统粗估仍为 **4–8 周有效开发与验收**，个人裁决身份、供应商费用限制、真实目标授权、跨主机环境及发布窗口另计。
