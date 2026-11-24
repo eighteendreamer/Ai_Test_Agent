@@ -18,7 +18,7 @@ from src.application.observability.business_metrics import (
     agent_tasks_submitted_total,
 )
 from src.core.request_context import bind_request_context, get_request_context, new_id
-from src.runtime.resource_lease_manager import ResourceUnavailable
+from src.runtime.resource_lease_manager import ResourceLeaseRenewal, ResourceUnavailable
 from src.runtime.store import ContinuationLeaseLostError
 from src.runtime.task_deferred import TaskDeferred
 from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
@@ -117,6 +117,75 @@ class AgentTaskDispatcher:
         return (self._settings.orchestration.agent_task_v2_stream
             if getattr(task, "runtime_binding", None) is not None
             else self._settings.orchestration.agent_task_stream)
+
+    async def _renew_resource_with_diagnostics(self, lease, *, lease_seconds):
+        """Use the atomic renewal result while preserving injected renew ports.
+
+        Native Redis managers expose ``renew_with_diagnostics`` alongside the
+        compatibility boolean ``renew`` method.  A caller-replaced ``renew``
+        remains authoritative for tests and alternate resource managers; the
+        native path is the only one allowed to select the atomic diagnostic
+        result.  This keeps every dispatcher boundary on one renewal rule.
+        """
+        renew_with_diagnostics = getattr(self._resources, "renew_with_diagnostics", None)
+        renew = getattr(self._resources, "renew", None)
+        native_renew = getattr(type(self._resources), "renew", None)
+        renew_is_native = native_renew is None or getattr(renew, "__func__", None) is native_renew
+        if renew_with_diagnostics is not None and renew_is_native:
+            outcome = await renew_with_diagnostics(lease, lease_seconds=lease_seconds)
+            if isinstance(outcome, ResourceLeaseRenewal):
+                return outcome
+            return ResourceLeaseRenewal(
+                renewed=bool(getattr(outcome, "renewed", outcome)),
+                reason=getattr(outcome, "reason", None),
+                operation_seconds=float(getattr(outcome, "operation_seconds", 0.0)),
+                redis_time_ms=getattr(outcome, "redis_time_ms", None),
+                pttl_before_ms=getattr(outcome, "pttl_before_ms", None),
+                pttl_after_ms=getattr(outcome, "pttl_after_ms", None),
+            )
+        return ResourceLeaseRenewal(
+            renewed=bool(await renew(lease, lease_seconds=lease_seconds)),
+        )
+
+    def _log_resource_renewal_failure(self, task, lease, *, operation, lease_seconds,
+            outcome=None, error=None):
+        reason = getattr(outcome, "reason", None) if outcome is not None else None
+        diagnostics = {
+            "task_id": getattr(task, "id", None),
+            "attempt_id": getattr(task, "attempt_id", None),
+            "worker_id": getattr(task, "worker_id", None),
+            "resource_id": getattr(lease, "resource_id", None),
+            "monitor_operation": operation,
+            "resource_lease_seconds": lease_seconds,
+            "error_type": type(error).__name__ if error is not None else "ContinuationLeaseLostError",
+            "lease_renew_reason": reason or ("renew_exception" if error is not None else "renew_rejected"),
+            "lease_renew_operation_seconds": getattr(outcome, "operation_seconds", None),
+            "lease_redis_time_ms": getattr(outcome, "redis_time_ms", None),
+            "lease_pttl_before_ms": getattr(outcome, "pttl_before_ms", None),
+            "lease_pttl_after_ms": getattr(outcome, "pttl_after_ms", None),
+        }
+        LOGGER.warning("agent_task_resource_renew_failed", extra=diagnostics)
+
+    async def _renew_resource_lease(self, task, lease, *, lease_seconds, operation):
+        started = perf_counter()
+        try:
+            outcome = await self._renew_resource_with_diagnostics(
+                lease, lease_seconds=lease_seconds)
+        except Exception as exc:
+            self._log_resource_renewal_failure(
+                task, lease, operation=operation, lease_seconds=lease_seconds,
+                outcome=ResourceLeaseRenewal(
+                    renewed=False, reason="renew_exception",
+                    operation_seconds=perf_counter() - started),
+                error=exc,
+            )
+            raise
+        if not outcome.renewed:
+            self._log_resource_renewal_failure(
+                task, lease, operation=operation, lease_seconds=lease_seconds,
+                outcome=outcome,
+            )
+        return outcome.renewed
 
     async def submit(self, session_id, payload, *, execution_request=None):
         session = await self._sessions._require_session(session_id)
@@ -955,7 +1024,9 @@ class AgentTaskDispatcher:
                     await self._tasks.defer(task, exc.reason)
                     raise TaskDeferred(exc.reason) from exc
 
-                if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
+                if not await self._renew_resource_lease(task, lease,
+                        lease_seconds=config.resource_default_lease_seconds,
+                        operation="case_execution_admission_renew"):
                     raise ContinuationLeaseLostError("Controlled admission resource was lost before execution")
                 if monitor is None:
                     monitor = asyncio.create_task(self._monitor(task, lease, stop, renew_owner=renew))
@@ -1070,7 +1141,9 @@ class AgentTaskDispatcher:
                     owner_ready.set()
                     return result
 
-                if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
+                if not await self._renew_resource_lease(task, lease,
+                        lease_seconds=config.resource_default_lease_seconds,
+                        operation="case_settlement_admission_renew"):
                     raise ContinuationLeaseLostError("Settlement admission resource was lost before commit")
                 monitor = asyncio.create_task(self._monitor(task, lease, stop, renew_owner=renew))
                 async def complete_after_refresh():
@@ -1190,7 +1263,9 @@ class AgentTaskDispatcher:
             with bind_request_context(resource_id=lease.resource_id):
                 clock = monotonic()
                 if task.operation == "framework_reconcile":
-                    if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
+                    if not await self._renew_resource_lease(task, lease,
+                            lease_seconds=config.resource_default_lease_seconds,
+                            operation="reconciliation_admission_renew"):
                         raise ContinuationLeaseLostError("Reconciliation admission lease lost before commit")
                     await self._sessions.execute_claimed_reconciliation(task)
                     finished_status = "completed"
@@ -1203,7 +1278,9 @@ class AgentTaskDispatcher:
                         stage = await self._tasks.get_framework_message_stage(task.id, session_id=task.session_id)
                         settling = bool(stage is not None and stage.recoveries and stage.recoveries[-1].resume_phase == "settling")
                     if settling:
-                        if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
+                        if not await self._renew_resource_lease(task, lease,
+                                lease_seconds=config.resource_default_lease_seconds,
+                                operation="projected_settlement_admission_renew"):
                             raise ContinuationLeaseLostError("Projected settlement admission lease lost before commit")
                         # The finish transaction rechecks owner, commit, stage
                         # reference and lineage. No Session/finalizer is entered.
@@ -1247,7 +1324,9 @@ class AgentTaskDispatcher:
                     )
                 else:  # pragma: no cover - schema validation rejects this first
                     raise ValueError(f"Unsupported Agent task operation: {task.operation}")
-                if not await self._resources.renew(lease, lease_seconds=config.resource_default_lease_seconds):
+                if not await self._renew_resource_lease(task, lease,
+                        lease_seconds=config.resource_default_lease_seconds,
+                        operation="result_commit_admission_renew"):
                     raise ContinuationLeaseLostError(
                         "Agent admission lease lost before result commit"
                     )
@@ -1447,26 +1526,15 @@ class AgentTaskDispatcher:
                     lease_redis_time_ms = None
                     lease_pttl_before_ms = None
                     lease_pttl_after_ms = None
-                    renew_with_diagnostics = getattr(self._resources, "renew_with_diagnostics", None)
                     try:
-                        renew = getattr(self._resources, "renew", None)
-                        # Keep the single public renewal port observable when a
-                        # caller replaces it, while the native Redis manager
-                        # still supplies the detailed lease-loss classification.
-                        native_renew = getattr(type(self._resources), "renew", None)
-                        renew_is_native = native_renew is None or getattr(renew, "__func__", None) is native_renew
-                        if renew_with_diagnostics is not None and renew_is_native:
-                            outcome = await renew_with_diagnostics(
-                                lease, lease_seconds=config.resource_default_lease_seconds)
-                            renewed = bool(getattr(outcome, "renewed", outcome))
-                            lease_renew_reason = getattr(outcome, "reason", None)
-                            lease_renew_operation_seconds = getattr(outcome, "operation_seconds", None)
-                            lease_redis_time_ms = getattr(outcome, "redis_time_ms", None)
-                            lease_pttl_before_ms = getattr(outcome, "pttl_before_ms", None)
-                            lease_pttl_after_ms = getattr(outcome, "pttl_after_ms", None)
-                        else:
-                            renewed = await renew(
-                                lease, lease_seconds=config.resource_default_lease_seconds)
+                        outcome = await self._renew_resource_with_diagnostics(
+                            lease, lease_seconds=config.resource_default_lease_seconds)
+                        renewed = outcome.renewed
+                        lease_renew_reason = outcome.reason
+                        lease_renew_operation_seconds = outcome.operation_seconds
+                        lease_redis_time_ms = outcome.redis_time_ms
+                        lease_pttl_before_ms = outcome.pttl_before_ms
+                        lease_pttl_after_ms = outcome.pttl_after_ms
                     except Exception:
                         lease_renew_reason = "renew_exception"
                         lease_renew_operation_seconds = perf_counter() - operation_clock

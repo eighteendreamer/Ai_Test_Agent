@@ -34,7 +34,7 @@ from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
 from src.runtime.postgres_session_store import PostgresSessionStore
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.redis_task_worker import RedisTaskWorker
-from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+from src.runtime.resource_lease_manager import RedisResourceLeaseManager, ResourceLeaseRenewal
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.session import (
     ApprovalDecisionRequest,
@@ -742,6 +742,38 @@ async def test_worker_commits_result_before_ack_and_ignores_duplicate_delivery(h
         for e in events
         if e.type == "turn.started"
     )
+
+
+@pytest.mark.asyncio
+async def test_worker_result_commit_renewal_keeps_atomic_redis_diagnostics(harness, monkeypatch, caplog):
+    h = harness
+    receipt = await h.dispatcher.submit(h.session_id, payload())
+    assert await h.outbox.relay_once(h.queue) == 1
+    h.settings.orchestration.agent_task_control_poll_seconds = 60
+
+    async def lost_with_diagnostics(lease, *, lease_seconds):
+        return ResourceLeaseRenewal(
+            renewed=False,
+            reason="lease_missing",
+            operation_seconds=0.125,
+            redis_time_ms=1_795_552_201_234,
+            pttl_before_ms=-2,
+            pttl_after_ms=-2,
+        )
+
+    monkeypatch.setattr(h.resources, "renew_with_diagnostics", lost_with_diagnostics)
+    caplog.set_level("WARNING", logger="src.application.orchestration.agent_task_dispatcher")
+    with pytest.raises(TaskDeferred):
+        await h.dispatcher.handle(await delivery(h, receipt), worker_id="worker-a")
+
+    record, = [item for item in caplog.records
+        if item.getMessage() == "agent_task_resource_renew_failed"]
+    assert record.monitor_operation == "result_commit_admission_renew"
+    assert record.lease_renew_reason == "lease_missing"
+    assert record.lease_renew_operation_seconds == pytest.approx(0.125)
+    assert record.lease_redis_time_ms == 1_795_552_201_234
+    assert record.lease_pttl_before_ms == record.lease_pttl_after_ms == -2
+    assert await h.resources.list_active() == []
 
 
 @pytest.mark.asyncio

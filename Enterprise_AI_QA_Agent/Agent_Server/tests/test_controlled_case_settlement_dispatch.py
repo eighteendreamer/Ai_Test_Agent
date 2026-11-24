@@ -26,6 +26,7 @@ from src.runtime.task_deferred import TaskDeferred
 from redis.exceptions import ConnectionError as RedisConnectionError
 from tests.test_controlled_case_recovery_settlement import expire
 from src.runtime.store import ContinuationLeaseLostError
+from src.runtime.resource_lease_manager import ResourceLeaseRenewal
 from tests.test_runtime_binding_persistence import make_binding, make_command, make_message, make_payload
 
 
@@ -294,6 +295,41 @@ async def test_failed_initial_owner_refresh_never_opens_settlement_execution(rec
     assert origin_identity(p) == original and (await p.s.h.tasks.get(task.id)).status == "claimed"
     assert (await p.s.h.redis.xpending(queue.stream, queue.group))["pending"] == 1
     assert await p.s.h.resources.list_active() == [] and (await p.s.d.runs.get_run(p.s.item.run_id)).results == []
+
+
+@pytest.mark.asyncio
+async def test_settlement_admission_resource_renewal_keeps_atomic_redis_diagnostics(recovery_case, monkeypatch, caplog):
+    p = recovery_case
+    task = await ensure(p)
+    dispatcher, _ = compose(p)
+    lease_manager = p.s.h.resources
+
+    async def lost_with_diagnostics(lease, *, lease_seconds):
+        return ResourceLeaseRenewal(
+            renewed=False,
+            reason="lease_missing",
+            operation_seconds=0.125,
+            redis_time_ms=1_795_552_201_234,
+            pttl_before_ms=-2,
+            pttl_after_ms=-2,
+        )
+
+    # Keep the manager's native renew() method intact. Its implementation
+    # delegates to this atomic result, which is the production shape whose
+    # diagnostics were previously discarded by settlement admission.
+    monkeypatch.setattr(lease_manager, "renew_with_diagnostics", lost_with_diagnostics)
+    caplog.set_level("WARNING", logger="src.application.orchestration.agent_task_dispatcher")
+    queue = await queue_for(p, wire(p, task.id))
+
+    assert await worker(p, dispatcher, queue).run_once() == 0
+    record, = [item for item in caplog.records
+        if item.getMessage() == "agent_task_resource_renew_failed"]
+    assert record.monitor_operation == "case_settlement_admission_renew"
+    assert record.lease_renew_reason == "lease_missing"
+    assert record.lease_renew_operation_seconds == pytest.approx(0.125)
+    assert record.lease_redis_time_ms == 1_795_552_201_234
+    assert record.lease_pttl_before_ms == record.lease_pttl_after_ms == -2
+    assert await p.s.h.resources.list_active() == []
 
 
 @pytest.mark.asyncio

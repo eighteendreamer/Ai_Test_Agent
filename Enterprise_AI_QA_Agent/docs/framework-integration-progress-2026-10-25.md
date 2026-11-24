@@ -32670,3 +32670,71 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_prompt_assembly
 | B／§5.1–§5.2、§13.3 H08/H09（统一装配、跨 Turn transcript、legacy 夹层、摘要与 Memory 投影当前消费者） | §749／§750／§765／§766／§773；§818／§819；§828 本步 | src/graph/nodes/prompt_assembler.py、src/graph/nodes/context_builder.py、现有 context/transcript/turn projection 测试；本步无源码／测试改动 | 独立 runtime 44 passed；transcript/project/turn-context 92 passed；reader／projection／memory 103 passed；本地装配组 76 passed／29 环境 skip；compileall／diff check 通过 | 仅关闭本机固定 SDK＋loopback provider、PG19／Redis 的当前 B 消费者回归；真实供应商签名／计费、独立 API/Worker／跨主机、全身份访问主体、B 阶段总验收及 H07、A2-2 个人 principal、A2-3/A3/C/D/E/F 与 E3/E4 仍未完成 | 28691cb9c（已提交且验证） |
 
 本步没有把环境 skip 改成通过，也没有把合成 provider 绿色结果写成真实供应商验收；goal 保持 active。整体有效开发与验收粗估仍为 4–8 周，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
+
+## 829. v4 C／§6.3、§13.3 H07：Dispatcher admission／settlement 续租统一消费 Redis 原子诊断（2026-11-25）
+
+### 真实缺口、根因与采用方式
+
+承接 §681 的自然短租约失效样本、§779／§787 的 Redis `TIME`／`PTTL` 原子诊断，以及 §825–§827 Browser、Docker、TestRunExecutionService 的诊断透传。本步沿 `AgentTaskDispatcher._handle_controlled_case`、`_handle_case_settlement`、`_execute` 和 `_monitor` 的当前生产调用链复核发现：`_monitor` 已走 `renew_with_diagnostics()`，但 5 个 admission／commit 边界仍直接调用布尔 `self._resources.renew()`，因此 scoped settlement 或普通 Worker 在最后一次资源续租拒绝时只能得到布尔失租，丢失同次 Redis 原子原因、时间和 PTTL。
+
+参考位置 → 解决的问题 → 本项目采用方式：`RedisResourceLeaseManager.renew_with_diagnostics` 的原子结果、§827 `TestRunExecutionService` 的 native-renew 判定，以及当前 dispatcher monitor 的兼容替身边界 → 统一 admission／settlement／commit 与 monitor 的续租规则，保留测试替身和被替换的 `renew()` 入口 → 抽取 `AgentTaskDispatcher._renew_resource_with_diagnostics`，原生 manager 直接消费诊断结果，被替换的 `renew` 仍走布尔兼容口；新增 `_renew_resource_lease` 只在拒绝／异常时写既有 `agent_task_resource_renew_failed` 事件并带上 `lease_renew_reason`、操作耗时、Redis 时间、前后 PTTL，未改变 TTL、轮询、重试、失租、清理、所有权或结果状态语义。
+
+### TDD 与实际验证
+
+先用真实 scoped settlement admission 失败形状补红测：独立 Redis manager 的原生 `renew_with_diagnostics` 返回 `lease_missing`／Redis `TIME`／前后 PTTL，要求 admission 入口记录同一诊断。修改前实际结果：
+
+~~~powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_controlled_case_settlement_dispatch.py::test_settlement_admission_resource_renewal_keeps_atomic_redis_diagnostics `
+  -q -x -rs --tb=short
+# 1 failed：只出现 agent_case_settlement_deferred，未产生 agent_task_resource_renew_failed，原子诊断在 admission 边界丢失
+~~~
+
+最小修改后验证：
+
+~~~powershell
+# 目标 admission／普通 Worker commit 与现有 monitor 回归
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_agent_task_monitor.py `
+  tests/test_agent_task_dispatch.py::test_worker_commits_result_before_ack_and_ignores_duplicate_delivery `
+  tests/test_agent_task_dispatch.py::test_worker_result_commit_renewal_keeps_atomic_redis_diagnostics `
+  tests/test_controlled_case_settlement_dispatch.py::test_settlement_admission_resource_renewal_keeps_atomic_redis_diagnostics `
+  tests/test_controlled_case_settlement_dispatch.py::test_failed_initial_owner_refresh_never_opens_settlement_execution `
+  -q -x -rs --tb=short
+# 33 passed／17.69 秒；无 skip/failure/error
+
+# scoped settlement dispatcher 全模块
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_controlled_case_settlement_dispatch.py -q -x -rs --tb=short
+# 32 passed／169.33 秒；无 skip/failure/error
+
+# settlement delivery fault 与 recovery process 消费回归
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_controlled_case_settlement_delivery_faults.py `
+  tests/test_controlled_case_settlement_recovery_process.py -q -x -rs --tb=short
+# 12 passed／126.44 秒；无 skip/failure/error
+
+# controlled case execution／approval admission 消费回归
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_controlled_case_dispatch.py tests/test_controlled_case_approval_dispatch.py `
+  -q -x -rs --tb=short
+# 56 passed／307.38 秒；无 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src/application/orchestration/agent_task_dispatcher.py `
+  tests/test_agent_task_dispatch.py tests/test_controlled_case_settlement_dispatch.py
+git diff --check -- `
+  src/application/orchestration/agent_task_dispatcher.py `
+  tests/test_agent_task_dispatch.py tests/test_controlled_case_settlement_dispatch.py
+# compileall 与 diff check 通过
+~~~
+
+上述 live 命令均由 `tests.isolated_live_services` 预检独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；未连接共享 `bigdata-major`／5432、共享 Redis、WSL 时钟、MySQL/RustFS、供应商或业务目标。失败和通过证据均保留在本次命令输出；`.codex-logs/` 私有证据不纳入版本控制。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H07（Dispatcher admission／settlement／commit 与 monitor 统一消费 Redis 原子续租诊断，保留布尔替身兼容） | §681 历史自然失租；§779／§787 Redis TIME/PTTL；§825–§828 既有消费者；§829 本步 | `Agent_Server/src/application/orchestration/agent_task_dispatcher.py`；`Agent_Server/tests/test_agent_task_dispatch.py`、`Agent_Server/tests/test_agent_task_monitor.py`、`Agent_Server/tests/test_controlled_case_dispatch.py`、`Agent_Server/tests/test_controlled_case_approval_dispatch.py`、`Agent_Server/tests/test_controlled_case_settlement_dispatch.py`；无 API/schema/依赖变更 | 修复前真实 admission 红测 1 failed；修复后目标／monitor 33 passed，scoped dispatcher 32 passed，delivery fault／recovery 12 passed，controlled case execution／approval 56 passed，compileall／diff check 通过 | 仅关闭 dispatcher admission／settlement／commit 续租诊断透传子出口；H07 自然 `lease_missing` 首因、主动时钟调节来源、第二次失租／重复投递／并发后续输入仍未证明；完整真实性能容器／Kali、A2-2 个人 principal、A2-3、A3、B、D、E、F 其它 E3/E4 与全系统仍未完成 | 待本步提交 | |
+
+本步没有把隔离 Redis 的 `lease_missing` 诊断绿色或显式 owner 删除当作自然短租约根因修复，没有改 TTL／重试／时钟，也没有通过吞掉异常取得绿色结果；goal 保持 active。整体有效开发与验收粗估仍为 **4–8 周**，另计企业 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机资源与发布窗口。
