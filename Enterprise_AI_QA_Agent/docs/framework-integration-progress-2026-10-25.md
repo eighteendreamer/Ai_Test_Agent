@@ -32388,3 +32388,61 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- `
 | E／§12.2、§13.3、§15（正式 AgentCase CLI／恢复范围契约的隔离入口） | §822 当前矩阵；§823 本步 | `Agent_Server/tests/test_controlled_case_runtime_scope_contract.py`、`tests.isolated_live_services`；本步无生产／测试源码改动 | 独立 PG19／pgvector 0.8.6＋Redis DB15 预检后 12 passed；无 skip/failure/error | 仅关闭范围契约的环境入口缺口；真实生产 API／Agent v2 Worker、MySQL／RustFS、恢复数据库工具与 E3/E4 仍待；H07、A2-2 个人 principal、A2-3/A3/B/C/D/F 与全系统仍未完成 | 见本步提交 |
 
 本步没有启动未授权服务或改变生产配置；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，另计 SSO、供应商费用硬上限、MySQL/RustFS、跨主机和发布窗口。
+
+## 824. v4 C／E／§6.2、§9.2、§13.3 H09/H11：未知模型请求沿 native task 错误保持模型对账契约（2026-11-25）
+
+### 真实红测、根因与采用方式
+
+承接 §822–§823 的受控 AgentCase runtime 隔离回归，并复核 v4 §6.2 的模型调用账本、§9.2 的 native 状态恢复以及 H09/H11 对未知效果不得重发／不得吞错的要求。真实隔离 PG19／Redis 回归中，`test_controlled_adapter_unknown_request_is_not_retried` 首次失败：第一次 503 已由 `FrameworkModelCallPolicy` 将模型调用持久化为 `phase="unknown"`；第二次 `continue_from_checkpoint` 在 `invoke_and_audit_framework_graph` 的 `aget_state` native task error 前置检查处直接抛 `DeepAgentRuntimeError`，没有暴露既有 `FrameworkModelRecoveryRequired` 模型对账契约。该路径会掩盖“未知请求必须先对账、绝不重发”的事实边界。
+
+根因是共享图边界只检查 LangGraph `StateSnapshot`，没有把同一 owner／reservation transfer 的持久模型账本作为错误分类输入。参考位置 → 解决的问题 → 本项目采用方式：`framework_graph_invocation._require_no_native_task_errors`、`FrameworkModelCallPolicy` 的 root ledger 与 `FrameworkModelRecoveryRequired` → native task error 不能把未知模型效果泛化为普通图失败 → 在统一 `FrameworkModelCallPolicy.require_native_task_reconciliation` 中读取当前账本，按 owner／reservation successor 精确匹配 `unknown`／`invoking` 调用并抛既有恢复异常；无匹配模型事实仍由图边界抛原 `DeepAgentRuntimeError`。没有新增恢复分支、重试、调度器或模型调用。
+
+### TDD 与实际验证
+
+```powershell
+# 修复前真实隔离红测：目标用例在 native task error 前置处抛 DeepAgentRuntimeError
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- `
+  tests/test_controlled_case_executor.py tests/test_controlled_case_graph.py tests/test_controlled_case_adapter.py `
+  -q -x -rs --tb=short
+# 65 executed；1 failed：test_controlled_adapter_unknown_request_is_not_retried
+
+# 修复后目标未知模型效果
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- `
+  tests/test_controlled_case_adapter.py::test_controlled_adapter_unknown_request_is_not_retried `
+  -q -rs --tb=short --junitxml=.codex-logs/controlled-case-unknown-recovery-fixed-20261125.xml
+# 1 passed／7.68 秒；无 skip/failure/error
+
+# 图边界错误分类与受控 executor/graph/adapter 跨层回归
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_framework_graph_execution_errors.py `
+  tests/test_controlled_case_adapter.py::test_shared_graph_invocation_rejects_returned_interrupt_disagreement `
+  -q -rs --tb=short
+# 9 passed／5.97 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- `
+  tests/test_controlled_case_executor.py tests/test_controlled_case_graph.py tests/test_controlled_case_adapter.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/controlled-case-executor-graph-fixed-20261125.xml
+# 77 passed／89.865 秒；无 skip/failure/error
+
+# 模型策略与 Deep Agent 共享调用边界
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- `
+  tests/test_framework_model_policy.py tests/test_deep_agent_runtime_adapter.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/model-policy-runtime-adapter-fixed-20261125.xml
+# 140 passed／50.075 秒；无 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/application/models/framework_model_call_policy.py `
+  src/application/runtime/framework_graph_invocation.py
+git diff --check -- `
+  src/application/models/framework_model_call_policy.py `
+  src/application/runtime/framework_graph_invocation.py
+# compileall 与 diff check 通过
+```
+
+所有隔离 live 命令均预检 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15；未连接共享 `bigdata-major`／5432、共享 Redis、供应商或业务目标。原始失败 JUnit 与修复后 JUnit 留在未跟踪 `.codex-logs/`，不纳入版本控制。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／E／§6.2、§9.2、§13.3 H09/H11（未知模型效果沿 native task 恢复保持账本对账、禁止重发） | §822–§823 受控 AgentCase 隔离入口；§824 本步 | `Agent_Server/src/application/models/framework_model_call_policy.py`、`src/application/runtime/framework_graph_invocation.py`；`tests/test_controlled_case_adapter.py`、`tests/test_framework_graph_execution_errors.py`；无 API/schema/依赖变更 | 修复前真实红测 1 failed；修复后目标 1、图错误 9、受控跨层 77、模型策略/runtime adapter 140 passed；compileall／diff check 通过 | 仅关闭共享图边界对未知模型调用的异常分类缺口；H07 自然短租约、其它未知外部效果／二次失租／并发后续输入、A2-2 个人 principal、A2-3/A3/B/D/E/F 其余 E3/E4 与全系统仍未完成 | 待本步提交 |
+
+本步保留无模型账本匹配时的原图级失败，未把任意 native task error 降级为模型恢复，也未放宽 `messages`／状态断言；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，另计 SSO、真实供应商费用硬上限、MySQL/RustFS、跨主机与发布窗口。

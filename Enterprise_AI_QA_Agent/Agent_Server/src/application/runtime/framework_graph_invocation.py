@@ -17,7 +17,7 @@ from src.schemas.framework_approval import NativeToolInterrupt
 logger = logging.getLogger(__name__)
 
 
-def _require_no_native_task_errors(snapshot, owner):
+async def _require_no_native_task_errors(snapshot, owner, model_call_policy):
     """An ordinary invocation cannot resolve a persisted failed task.
 
     No upstream counterpart (checked: native_interrupts._pending_tool_identity,
@@ -31,6 +31,8 @@ def _require_no_native_task_errors(snapshot, owner):
     while pending:
         for task in pending.pop().tasks:
             if task.error is not None:
+                if model_call_policy is not None:
+                    await model_call_policy.require_native_task_reconciliation(owner)
                 logger.warning("framework_graph_execution_requires_reconciliation", extra={
                     "binding_id": owner.binding.binding_id, "task_id": owner.task_id,
                     "attempt_id": owner.attempt_id, "recovery_reason": "native_task_error"})
@@ -59,7 +61,7 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
     """
     if checkpointer is not None and execution_owner is not None:
         snapshot = await agent.aget_state(invoke_config, subgraphs=True)
-        _require_no_native_task_errors(snapshot, execution_owner)
+        await _require_no_native_task_errors(snapshot, execution_owner, model_call_policy)
     persistence_options = {"durability": "sync"} if checkpointer is not None else {}
     if invoke_with_events is not None:
         values, events = await invoke_with_events(persistence_options)

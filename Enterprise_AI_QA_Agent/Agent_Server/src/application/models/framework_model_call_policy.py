@@ -181,6 +181,42 @@ class FrameworkModelCallPolicy:
             "unknown_calls": snapshot.unknown_calls, "unmeasured_calls": snapshot.unmeasured_calls})
         return material
 
+    async def require_native_task_reconciliation(self, owner) -> None:
+        """Map a persisted native model failure to the model recovery contract.
+
+        The graph reader detects the failed native task before LangGraph can
+        re-enter a node. When the durable model ledger already records the
+        corresponding attempt as ``unknown`` or ``invoking``, callers must see
+        the model recovery exception so they cannot interpret the graph error
+        as permission to resend. Other native task failures remain the generic
+        graph reconciliation error owned by the graph boundary.
+        """
+        snapshot = await self._calls.snapshot(owner.binding)
+        current = (owner.task_id, owner.attempt_id, owner.owner_epoch)
+
+        def identities(call):
+            return {
+                (call.owner_task_id, call.owner_attempt_id, call.owner_epoch),
+                *(
+                    (transfer.successor.owner_task_id, transfer.successor.owner_attempt_id,
+                     transfer.successor.owner_epoch)
+                    for transfer in call.reservation_transfers
+                ),
+            }
+
+        candidates = [call for call in snapshot.calls
+            if call.phase in {"unknown", "invoking"} and current in identities(call)]
+        if not candidates:
+            return
+        call = candidates[-1]
+        logger.warning("framework_model_native_task_requires_reconciliation", extra={
+            "binding_id": owner.binding.binding_id,
+            "model_attempt_id": call.intent.attempt_id,
+            "phase": call.phase,
+            "recovery_reason": "native_task_requires_reconciliation",
+        })
+        raise FrameworkModelRecoveryRequired("native_task_requires_reconciliation", call)
+
     async def invoke(self, *, owner, model, model_key: str, execution_info, branch_name: str | None,
                      purpose: str, messages: list, tools: list, options: dict,
                      send: Callable[[], Awaitable[Any]]) -> Any:
