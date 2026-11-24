@@ -32166,3 +32166,57 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | A2-2／§8–§10、§13.3 H05/H11（普通消息与审批资产空窗的当前隔离回归） | §53–§85 历史材料契约与实现；§818 本步 | `Agent_Server/src/runtime/framework_message_result_reader.py`、`src/runtime/framework_approval_result_reader.py`、`src/runtime/framework_runtime_results.py`；`tests/test_framework_message_asset_gap_recovery.py`、`tests/test_framework_approval_asset_gap_recovery.py`；本步未改源码 | 未隔离入口 6 passed／51 skipped（环境证据）；隔离入口 57 passed、无 skip/failure/error；JUnit 已保存 | 仅关闭当前普通消息／审批资产空窗回归出口；A2-2 正式个人 principal（当前无 SSO）、H07 自然短租约、A2-2 其余部署／跨主机／外部服务、A1/A2-3/A3/B/C/D/E/F 与全系统仍待 | 本节文档提交，commit ID 见交付 |
 
 本步没有观察到源码缺陷，因此没有削弱断言、吞掉 `messages` 或新增 fallback；goal 保持 active。全系统有效开发与验收粗估仍为 **4–8 周**，SSO／供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 819. v4 A2-2／§9.2、§10.1、§13.3 H05/H11：缺 Runtime 事件封口时保留摘要覆盖契约（2026-11-25）
+
+### 依据、根因与最小修复
+
+承接 §818 的普通消息／审批资产空窗回归和 §806 的合法摘要原生终态正例。本步沿 `read_terminal_event_materials` → `project_deep_agent_result` → 唯一结果投影器调用链查证缺事件封口的恢复分支。正常有 `runtime.event_log_completed` 的普通／审批 reader 已传入 `summary_coverage_version`；缺封口时的共同重建器只传了 `structured_output_version`，会在有效的图前冻结摘要规则存在时丢失 `native_summary_coverage`，使合法资产空窗无法与正常结果保持同一摘要契约。
+
+真实失败测试先在独立入口复现为 `KeyError: summary_coverage_version`：测试拦截共同投影调用，准备一个冻结 `summary_coverage_version=1` 的图输入，修复前调用参数没有该键。根因是共享缺封口重建器缺少跨分支契约转发，不是摘要内容或 `messages` 比较问题。
+
+最小修改仅在 `Agent_Server/src/runtime/framework_event_completion.py::read_terminal_event_materials` 将 `preparation.feature_flags["summary_coverage_version"]` 传给已有 `project_deep_agent_result`；没有新增恢复分支、重新调用模型／工具／图或放宽摘要校验。
+
+### TDD 与实际验证
+
+```powershell
+# 修复前红测
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_event_completion.py::test_unsealed_terminal_reconstruction_forwards_frozen_summary_coverage_version `
+  -q -rs --tb=short
+# 1 failed：KeyError: summary_coverage_version
+
+# 修复后目标模块
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_event_completion.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a2-2-summary-reconstruction-event-completion-20261125.xml
+# 66 passed／45.78 秒；无 skip/failure/error
+
+# 普通／审批结果读者与资产空窗跨层消费者
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_message_result_reconstruction.py `
+  tests/test_framework_approval_result_reconstruction.py `
+  tests/test_framework_message_asset_gap_recovery.py `
+  tests/test_framework_approval_asset_gap_recovery.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a2-2-summary-reconstruction-consumers-20261125.xml
+# 101 passed／405.26 秒；无 skip/failure/error
+
+# Runtime 结果资产、部分投影、native terminal、审批恢复跨层回归
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_runtime_result_asset.py `
+  tests/test_framework_partial_projection_recovery.py `
+  tests/test_framework_native_terminal.py `
+  tests/test_framework_approval_recovery.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a2-2-summary-reconstruction-cross-layer-20261125.xml
+# 136 passed／335.92 秒；无 skip/failure/error
+```
+
+`E:\MiniConda3\envs\Agent\python.exe -m compileall -q src/runtime/framework_event_completion.py tests/test_framework_event_completion.py` 与限定路径 `git diff --check` 均通过。所有 live 命令由隔离入口核验 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`、Redis 8.10.3 DB15 `127.0.0.1:56379/15`；未连接共享实例、未调用供应商或业务目标。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2／§9.2、§10.1、§13.3 H05/H11（缺 Runtime 事件封口的摘要覆盖契约） | §806 合法摘要原生正例；§818 资产空窗当前回归；§819 本步 | `Agent_Server/src/runtime/framework_event_completion.py`；`Agent_Server/tests/test_framework_event_completion.py` | 修复前目标红测 1 failed；修复后 66＋101＋136 passed，无 skip/failure/error；compileall／diff check 通过 | 仅关闭缺封口恢复分支的摘要版本转发缺口；A2-2 正式个人 principal（当前无 SSO）、H07 自然短租约、跨主机／外部服务及 A1/A2-3/A3/B/C/D/E/F 与全系统仍待 | 本步代码／测试／记录同一提交，commit ID 见交付 |
+
+本步修复了一个跨分支契约遗漏，未改变正常路径、摘要规则、原生 `messages` 严格比较或未知效果语义；goal 保持 active。全系统有效开发与验收粗估仍为 **4–8 周**，SSO／供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。

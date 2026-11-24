@@ -317,6 +317,37 @@ async def test_checkpoint_prefix_read_is_independent_after_lease_loss_and_never_
     assert "framework_checkpoint_event_prefix_read" in [item.message for item in caplog.records]
 
 
+def test_unsealed_terminal_reconstruction_forwards_frozen_summary_coverage_version(prefix_harness, monkeypatch):
+    """The unsealed result reader must preserve the prepared summary contract."""
+    from types import SimpleNamespace
+
+    import src.runtime.framework_event_completion as completion
+    import src.application.deep_agents.result_projection as result_projection
+    import src.application.runtime.turn_projection as turn_projection
+
+    captured = {}
+
+    class ProjectionReached(Exception):
+        pass
+
+    monkeypatch.setattr(completion, "read_checkpoint_event_prefix", lambda *args, **kwargs: [])
+    monkeypatch.setattr(turn_projection, "project_deep_agent_checkpoint_callback_facts",
+        lambda *args, **kwargs: SimpleNamespace(adapter_stage="DA-E1", subagent_events=[]))
+
+    def capture_projection(*args, **kwargs):
+        captured.update(kwargs)
+        raise ProjectionReached
+
+    monkeypatch.setattr(result_projection, "project_deep_agent_result", capture_projection)
+    prepared = SimpleNamespace(feature_flags={"summary_coverage_version": 1}, runtime_preparation=object())
+    with pytest.raises(ProjectionReached):
+        completion.read_terminal_event_materials(
+            None, prefix_harness.settings, prefix_harness.source, prepared, prefix_harness.native,
+            SimpleNamespace(calls=[]), None,
+        )
+    assert captured["summary_coverage_version"] == 1
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("changed", ["missing", "future", "bool_version", "extra", "digest", "binding",
     "task", "attempt", "epoch", "worker", "checkpoint_id", "checkpoint_hash", "timestamp", "naive_time",
