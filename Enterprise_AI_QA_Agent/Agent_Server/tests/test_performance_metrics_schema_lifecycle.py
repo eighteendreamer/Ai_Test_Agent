@@ -16,7 +16,7 @@ from src.application.performance.perf_metrics_store import PerfMetricsStore
 from src.application.projects.project_store import PostgresProjectStore
 from src.core.config import DatabaseConfig
 from src.infrastructure.postgres_runtime import postgres_connect
-from src.modes.performance_testing_mode.plan_state import PerfMetrics,PerfRun
+from src.modes.performance_testing_mode.plan_state import PerfMetrics,PerfRun,PerfStageMetrics
 from src.schemas.project import ProjectRecord
 from tests.test_framework_runtime_database_privileges import (
     restricted_checkpoint_login,checkpoint_harness,harness,backup_databases,postgres_commands,
@@ -69,7 +69,10 @@ def physical(p):
 async def test_metrics_readiness_retains_history_and_original_runtime_dml(metrics_login):
     p=metrics_login
     run=PerfRun(run_id="original-"+uuid4().hex,plan_id="plan-original",status="completed")
-    metrics=PerfMetrics(samples=7,p95_ms=3)
+    metrics=PerfMetrics(samples=7,p95_ms=3,stages=[PerfStageMetrics(
+        stage_index=0,from_target=0,target=2,duration_seconds=1,start_offset_ms=0,end_offset_ms=1000,
+        samples=1,successful_samples=1,error_count=0,error_rate=0,throughput_tps=1,
+        status_codes={"200":1},min_ms=3,avg_ms=3,max_ms=3,p50_ms=3,p90_ms=3,p95_ms=3,p99_ms=3)])
     assert await p.original.save_run(run,metrics,"pass","http://127.0.0.1/owned",project_id=p.project.id)
     before=physical(p)
     assert await p.store.initialize()

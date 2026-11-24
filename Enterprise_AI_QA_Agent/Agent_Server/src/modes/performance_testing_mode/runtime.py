@@ -630,6 +630,17 @@ class PerformanceTestingModeRuntime:
         if not state.report:
             return self._error("缺少分析报告", state)
 
+        if state.run:
+            raw_data = state.run.raw_metrics.get("raw_data")
+            if isinstance(raw_data, dict) and "__jtl" in raw_data:
+                raw_data.pop("__jtl")
+                stage_metrics = raw_data.get("stages")
+                logger.info("performance_jmeter_jtl_omitted_from_state", extra={
+                    "run_id": state.run.run_id,
+                    "sample_count": state.run.raw_metrics.get("samples"),
+                    "stage_count": len(stage_metrics) if isinstance(stage_metrics, list) else 0,
+                })
+
         await self._emit_progress(state, PHASE_ANALYZED, "正在保存性能测试报告")
 
         persistence = {"status": "not_configured", "retryable": False}

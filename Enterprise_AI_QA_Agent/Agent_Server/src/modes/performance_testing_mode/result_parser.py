@@ -43,6 +43,7 @@ class PerfResultParser:
             p95_ms=raw.p95_ms,
             p99_ms=raw.p99_ms,
             error_rate=raw.error_rate,
+            stages=raw.raw_data.get("stages", []),
             ai_stream=(summarize_ai_stream_batch(raw.raw_data["ai_stream_observations_v1"])
                 if "ai_stream_observations_v1" in raw.raw_data else None),
             ai_stream_load=(summarize_ai_stream_load(raw.raw_data["ai_stream_load_v1"],

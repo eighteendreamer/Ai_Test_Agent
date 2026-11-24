@@ -19,6 +19,7 @@ class ScriptArtifact:
     filename: str
     data_files: dict[str, str] = field(default_factory=dict)
     correlations: list[Any] = field(default_factory=list)
+    sample_variables: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -103,8 +104,8 @@ class PerfEngineAdapter(Protocol):
         """Construct the container execution command."""
         ...
 
-    def parse_results(self, summary_json: str) -> RawMetrics:
-        """Parse engine output into unified RawMetrics."""
+    def parse_results(self, summary_json: str, plan: Any | None = None) -> RawMetrics:
+        """Parse engine output into unified RawMetrics using its frozen plan when needed."""
         ...
 
     def build_smoke_options(self, plan: Any) -> RunOptions:

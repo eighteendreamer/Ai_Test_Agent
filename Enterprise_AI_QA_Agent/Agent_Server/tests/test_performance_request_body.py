@@ -9,7 +9,7 @@ import pytest
 
 from src.application.performance.jmeter_engine_adapter import JMeterEngineAdapter
 from src.application.performance.k6_engine_adapter import K6EngineAdapter
-from src.modes.performance_testing_mode.plan_state import PerfPlan, PerfTarget
+from src.modes.performance_testing_mode.plan_state import PerfPlan, PerfTarget, PerfWorkloadConfig
 
 BEFORE = Path(__file__).resolve().parents[2] / "docs/upgrade_2026-10-03/p5-perf-body-before"
 
@@ -23,7 +23,11 @@ def test_actual_failed_body_input_is_preserved_by_compiler(engine):
     text = plan.targets[1].body_template
     assert facts["exit_code"] == 0 and not facts["passed"]
     assert any(e["path"] == "/text" and e["actual"] != text for e in facts["events"])
-    script = (K6EngineAdapter() if engine == "k6" else JMeterEngineAdapter()).build_script(plan).script_content
+    compiler_plan = plan
+    if engine == "jmeter":
+        compiler_plan = plan.model_copy(update={"workload": PerfWorkloadConfig(
+            model="closed", mode="constant_vus", virtual_users=1, hold_seconds=1)})
+    script = (K6EngineAdapter() if engine == "k6" else JMeterEngineAdapter()).build_script(compiler_plan).script_content
     if engine == "k6":
         assert json.dumps(text) in script
         assert "`" + text + "`" not in script
@@ -40,7 +44,8 @@ def test_actual_failed_body_input_is_preserved_by_compiler(engine):
 @pytest.mark.parametrize("body", ["", "` ${1+1} ${__groovy(1+1)} \\x\r\n\t\x00中文😀",
     {"flag": False, "number": 0, "null": None, "nested": ["${...}", {"extra": "保留"}]}])
 def test_literal_body_handles_empty_and_xml_control_bytes(body):
-    plan = PerfPlan(targets=[PerfTarget(name="post", url="http://localhost/public", method="POST", body_template=body)])
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="post", url="http://localhost/public", method="POST", body_template=body)],
+        workload=PerfWorkloadConfig(model="closed", mode="constant_vus", virtual_users=1, hold_seconds=1))
     tree = ET.fromstring(JMeterEngineAdapter().build_script(plan).script_content)
     processor = tree.find(".//JSR223PreProcessor/stringProp[@name='script']").text
     actual = base64.b64decode(re.search(r"decode\('([^']*)'\)", processor).group(1)).decode("utf-8")
@@ -51,7 +56,8 @@ def test_literal_body_handles_empty_and_xml_control_bytes(body):
 
 
 def test_no_body_does_not_add_body_processor_or_raw_arguments():
-    plan = PerfPlan(targets=[PerfTarget(name="plain", url="http://localhost/public", method="POST")])
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="plain", url="http://localhost/public", method="POST")],
+        workload=PerfWorkloadConfig(model="closed", mode="constant_vus", virtual_users=1, hold_seconds=1))
     tree = ET.fromstring(JMeterEngineAdapter().build_script(plan).script_content)
     assert tree.find(".//JSR223PreProcessor") is None
     assert tree.find(".//boolProp[@name='HTTPSampler.postBodyRaw']") is None

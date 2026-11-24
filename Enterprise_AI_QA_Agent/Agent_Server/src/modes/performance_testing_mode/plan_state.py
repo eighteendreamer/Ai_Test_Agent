@@ -279,6 +279,28 @@ class EngineThresholdCrosscheck(BaseModel):
     detail: str = ""
 
 
+class PerfStageMetrics(BaseModel):
+    stage_index: int
+    from_target: int
+    target: int
+    duration_seconds: float
+    start_offset_ms: int
+    end_offset_ms: int
+    samples: int
+    successful_samples: int
+    error_count: int
+    error_rate: float | None = None
+    throughput_tps: float
+    status_codes: dict[str, int] = Field(default_factory=dict)
+    min_ms: float | None = None
+    avg_ms: float | None = None
+    max_ms: float | None = None
+    p50_ms: float | None = None
+    p90_ms: float | None = None
+    p95_ms: float | None = None
+    p99_ms: float | None = None
+
+
 class PerfMetrics(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -292,6 +314,7 @@ class PerfMetrics(BaseModel):
     p95_ms: float | None = None
     p99_ms: float | None = None
     error_rate: float | None = None
+    stages: list[PerfStageMetrics] = Field(default_factory=list, exclude_if=lambda value: not value)
     ai_stream: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
     ai_stream_load: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None)
 

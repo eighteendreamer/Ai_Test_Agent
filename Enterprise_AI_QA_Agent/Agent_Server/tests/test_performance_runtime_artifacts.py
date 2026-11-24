@@ -13,7 +13,8 @@ def test_performance_report_projects_report_and_metrics_as_inline_artifacts():
     runtime = PerformanceTestingModeRuntime()
     state = PerformanceTestingState(
         session_id="session-1",
-        run=PerfRun(run_id="perf-run-1", plan_id="plan-1", status="completed"),
+        run=PerfRun(run_id="perf-run-1", plan_id="plan-1", status="completed",
+            raw_metrics={"raw_data": {"__jtl": "qa_extract_0,success\\nredacted-test-value,true\\n"}}),
         plan=PerfPlan(plan_id="plan-1", run_intent="regression"),
         report=PerfReport(
             report_id="report-1",
@@ -43,3 +44,5 @@ def test_performance_report_projects_report_and_metrics_as_inline_artifacts():
     assert artifacts[1]["content"] == "<h1>Performance report</h1>"
     assert '"samples": 10' in artifacts[2]["content"]
     assert '"sla_result"' in artifacts[2]["content"]
+    assert "__jtl" not in result["run"]["raw_metrics"]["raw_data"]
+    assert "redacted-test-value" not in str(result)

@@ -284,7 +284,7 @@ class PerfRunnerService:
                 if result.summary_json:
                     run.result_artifact = next((a["path"] for a in result.evidence.get("artifacts", [])
                         if a.get("relative_path") in {"summary.json", "report/statistics.json"}), "")
-                    raw_metrics = engine_adapter.parse_results(result.summary_json)
+                    raw_metrics = engine_adapter.parse_results(result.summary_json, plan=plan)
                     run.raw_metrics = asdict(raw_metrics)
                     run.engine_thresholds = raw_metrics.thresholds
                     LOGGER.info("performance_metrics_parsed", extra={

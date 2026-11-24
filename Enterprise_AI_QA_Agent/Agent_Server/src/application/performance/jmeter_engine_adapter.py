@@ -6,7 +6,10 @@ and parses JMeter statistics.json into unified RawMetrics.
 from __future__ import annotations
 
 import base64
+import csv
+import io
 import json
+import math
 import re
 from decimal import Decimal
 from typing import Any
@@ -89,12 +92,23 @@ class JMeterEngineAdapter:
             if dp.ref:
                 data_files[f"data/{dp.name}.csv"] = dp.ref
 
+        sample_variables = []
+        if plan.correlations:
+            sample_variables.append("qa_iteration")
+            sample_variables.extend(
+                name for i, _ in enumerate(plan.correlations)
+                for name in (f"qa_extract_{i}", f"qa_dependency_{i}", f"qa_type_{i}", f"qa_header_{i}")
+            )
+        if ramp_profile:
+            sample_variables.append("qa_stage_index")
+
         return ScriptArtifact(
             engine="jmeter",
             script_content=script_content,
             filename="test.jmx",
             data_files=data_files,
             correlations=list(plan.correlations),
+            sample_variables=sample_variables,
         )
 
     def build_smoke_script(self, plan: PerfPlan) -> ScriptArtifact:
@@ -124,11 +138,8 @@ class JMeterEngineAdapter:
                         f"-Jqa_perf.smoke_vus={run_opts.smoke_vus}",
                         "-Jqa_perf.scheduler=false"])
 
-        if getattr(script, "correlations", None):
-            cmd.extend(["-Jsample_variables=qa_iteration," + ",".join(
-                name for i, _ in enumerate(script.correlations)
-                for name in (f"qa_extract_{i}", f"qa_dependency_{i}", f"qa_type_{i}", f"qa_header_{i}")
-            )])
+        if script.sample_variables:
+            cmd.extend(["-Jsample_variables=" + ",".join(script.sample_variables)])
 
         env = dict(run_opts.environment)
         for k, v in run_opts.environment.items():
@@ -141,10 +152,15 @@ class JMeterEngineAdapter:
             env=env,
         )
 
-    def parse_results(self, summary_json: str) -> RawMetrics:
+    def parse_results(self, summary_json: str, plan: PerfPlan | None = None) -> RawMetrics:
         data = json.loads(summary_json)
         if not isinstance(data, dict) or not isinstance(data.get("Total"), dict):
             raise ValueError("Invalid JMeter summary: expected Total object")
+        if plan is not None and plan.workload.mode == "ramping_vus":
+            data["stages"] = self._parse_closed_ramp_stage_metrics(data, plan)
+            data["stage_metrics_schema_version"] = 1
+            data["stage_percentile_method"] = "nearest_rank"
+            data["stage_throughput_window"] = "planned_interval"
         total = data["Total"]
         count = metric_number(total, "sampleCount")
         samples = int(count) if count is not None else None
@@ -166,6 +182,89 @@ class JMeterEngineAdapter:
             error_count=int(error_count) if error_count is not None else None,
             raw_data=data,
         )
+
+    def _parse_closed_ramp_stage_metrics(self, data: dict[str, Any], plan: PerfPlan) -> list[dict[str, Any]]:
+        jtl = data.get("__jtl")
+        if not isinstance(jtl, str):
+            raise ValueError("JMeter ramp metrics require JTL stage identity")
+
+        profile = self._closed_ramp_profile(plan)
+        reader = csv.DictReader(io.StringIO(jtl))
+        required = {"elapsed", "responseCode", "success", "qa_stage_index"}
+        if reader.fieldnames is None or not required.issubset(reader.fieldnames):
+            raise ValueError("JMeter ramp metrics require JTL stage identity")
+
+        intervals = profile["intervals"]
+        samples_by_stage: list[list[dict[str, Any]]] = [[] for _ in intervals]
+        jtl_error_count = 0
+        for row_index, row in enumerate(reader, start=1):
+            try:
+                elapsed_ms = int(row["elapsed"])
+            except (TypeError, ValueError):
+                raise ValueError(f"JMeter ramp JTL has invalid time values at sample {row_index}") from None
+            if elapsed_ms < 0:
+                raise ValueError(f"JMeter ramp JTL has negative response time at sample {row_index}")
+
+            success_value = (row.get("success") or "").strip().lower()
+            if success_value not in {"true", "false"}:
+                raise ValueError(f"JMeter ramp JTL has invalid success value at sample {row_index}")
+            succeeded = success_value == "true"
+            if not succeeded:
+                jtl_error_count += 1
+            try:
+                stage_index = int(row["qa_stage_index"])
+            except (TypeError, ValueError):
+                raise ValueError(f"JMeter ramp JTL has invalid stage identity at sample {row_index}") from None
+            if stage_index < 0 or stage_index >= len(intervals):
+                raise ValueError("JMeter ramp JTL has stage index outside the frozen plan")
+
+            samples_by_stage[stage_index].append({
+                "elapsed_ms": elapsed_ms,
+                "success": succeeded,
+                "response_code": row.get("responseCode") or "unknown",
+            })
+
+        total_samples = metric_number(data["Total"], "sampleCount")
+        if (total_samples is None or not total_samples.is_integer()
+                or int(total_samples) != sum(map(len, samples_by_stage))):
+            raise ValueError("JMeter ramp JTL sample count differs from the dashboard total")
+        total_errors = metric_number(data["Total"], "errorCount")
+        if total_errors is not None and (not total_errors.is_integer() or int(total_errors) != jtl_error_count):
+            raise ValueError("JMeter ramp JTL error count differs from the dashboard total")
+
+        stage_metrics = []
+        for index, ((start_ms, end_ms, from_target, target), samples) in enumerate(zip(intervals, samples_by_stage)):
+            sample_count = len(samples)
+            errors = sum(not sample["success"] for sample in samples)
+            durations = sorted(sample["elapsed_ms"] for sample in samples)
+            status_codes: dict[str, int] = {}
+            for sample in samples:
+                status_code = sample["response_code"]
+                status_codes[status_code] = status_codes.get(status_code, 0) + 1
+
+            duration_ms = end_ms - start_ms
+            stage_metrics.append({
+                "stage_index": index,
+                "from_target": from_target,
+                "target": target,
+                "duration_seconds": duration_ms / 1000.0,
+                "start_offset_ms": start_ms,
+                "end_offset_ms": end_ms,
+                "samples": sample_count,
+                "successful_samples": sample_count - errors,
+                "error_count": errors,
+                "error_rate": errors / sample_count if sample_count else None,
+                "throughput_tps": sample_count / (duration_ms / 1000.0),
+                "status_codes": status_codes,
+                "min_ms": durations[0] if durations else None,
+                "avg_ms": math.fsum(durations) / sample_count if sample_count else None,
+                "max_ms": durations[-1] if durations else None,
+                "p50_ms": _nearest_rank(durations, 0.50),
+                "p90_ms": _nearest_rank(durations, 0.90),
+                "p95_ms": _nearest_rank(durations, 0.95),
+                "p99_ms": _nearest_rank(durations, 0.99),
+            })
+        return stage_metrics
 
     def build_smoke_options(self, plan: PerfPlan) -> RunOptions:
         return RunOptions(
@@ -301,9 +400,14 @@ class JMeterEngineAdapter:
         intervals = ramp_profile["intervals"]
         duration_ms = ramp_profile["duration_ms"]
         parts = [
-            "def nowMs = System.currentTimeMillis() - "
-            "org.apache.jmeter.threads.JMeterContextService.getTestStartTime()",
-            "def elapsedMs = nowMs < 0L ? 0L : nowMs",
+            "synchronized (props) {",
+            "  if (props.getProperty('qa_perf.closed_ramp_start_nanos') == null) {",
+            "    props.putAll(['qa_perf.closed_ramp_start_nanos': String.valueOf(System.nanoTime())])",
+            "  }",
+            "}",
+            "def rampStartNanos = Long.parseLong(props.getProperty('qa_perf.closed_ramp_start_nanos'))",
+            "def elapsedNanos = System.nanoTime() - rampStartNanos",
+            "def elapsedMs = elapsedNanos < 0L ? 0L : elapsedNanos / 1000000L",
             "def threadNumber = org.apache.jmeter.threads.JMeterContextService.getContext().getThreadNum()",
         ]
         active_users = str(intervals[-1][3])
@@ -315,8 +419,15 @@ class JMeterEngineAdapter:
             )
             active_users = f"(elapsedMs < {end_ms}L ? ({linear_users}) : {active_users})"
         parts.append(f"def activeUsers = {active_users}")
+        stage_index = str(len(intervals) - 1)
+        for index in range(len(intervals) - 2, -1, -1):
+            stage_index = f"(elapsedMs < {intervals[index][1]}L ? {index} : {stage_index})"
+        parts.append(f"def stageIndex = {stage_index}")
         active_condition = f"elapsedMs < {duration_ms}L && threadNumber < activeUsers"
-        parts.append(f"!({active_condition})" if negate else active_condition)
+        parts.append(f"def active = {active_condition}")
+        if not negate:
+            parts.append("if (active) vars.putAll(['qa_stage_index': String.valueOf(stageIndex)])")
+        parts.append("!(active)" if negate else "active")
         return "\n".join(parts)
 
     def _append_sampler(self, lines: list[str], plan: PerfPlan, target: Any, index: int, *, indent: str) -> None:
@@ -463,3 +574,10 @@ def _duration_milliseconds(duration: str, *, maximum_ms: int) -> int:
     if duration_ms > maximum_ms:
         raise ValueError("JMeter ramp stage duration cannot exceed workload hold_seconds")
     return duration_ms
+
+
+def _nearest_rank(sorted_values: list[int], percentile: float) -> float | None:
+    if not sorted_values:
+        return None
+    rank = math.ceil(percentile * len(sorted_values))
+    return float(sorted_values[max(0, rank - 1)])

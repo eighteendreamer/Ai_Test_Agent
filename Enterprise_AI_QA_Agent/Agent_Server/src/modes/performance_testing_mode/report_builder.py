@@ -348,6 +348,23 @@ class PerfReportBuilder:
         lines.append(f"| P99 | {self._measurement(m.p99_ms, ' ms')} |")
         lines.append(f"| 错误率 | {self._measurement(m.error_rate, '%', 2, 100)} |")
         lines.append("")
+        if m.stages:
+            lines.extend(["## 逐级负载阶段", "",
+                "阶段归属按 JMeter 场景准入阶段 ID 确定；吞吐按计划阶段时长计算；分位数采用最近秩法。", "",
+                "| 阶段 | VU 变化 | 时长 | 样本数 | 吞吐量 | 错误率 | P50 | P95 | P99 |",
+                "|------|--------|------|--------|--------|--------|-----|-----|-----|"])
+            for stage in m.stages:
+                lines.append(
+                    f"| {stage.stage_index + 1} | {stage.from_target}→{stage.target} | "
+                    f"{self._measurement(stage.duration_seconds, ' s', 3)} | "
+                    f"{self._measurement(stage.samples, precision=0)} | "
+                    f"{self._measurement(stage.throughput_tps, ' tps')} | "
+                    f"{self._measurement(stage.error_rate, '%', 2, 100)} | "
+                    f"{self._measurement(stage.p50_ms, ' ms')} | "
+                    f"{self._measurement(stage.p95_ms, ' ms')} | "
+                    f"{self._measurement(stage.p99_ms, ' ms')} |"
+                )
+            lines.append("")
         if m.ai_stream is not None:
             lines.append("## AI 流式观测")
             lines.append("")
@@ -473,6 +490,24 @@ class PerfReportBuilder:
         for label, val in rows:
             lines.append(f"<tr><td>{label}</td><td>{val}</td></tr>")
         lines.append("</table>")
+        if m.stages:
+            lines.append("<h2>逐级负载阶段</h2><p>阶段归属按 JMeter 场景准入阶段 ID 确定；"
+                "吞吐按计划阶段时长计算；分位数采用最近秩法。</p>")
+            lines.append("<table><tr><th>阶段</th><th>VU 变化</th><th>时长</th>"
+                "<th>样本数</th><th>吞吐量</th><th>错误率</th><th>P50</th><th>P95</th><th>P99</th></tr>")
+            for stage in m.stages:
+                values = (
+                    str(stage.stage_index + 1), f"{stage.from_target}→{stage.target}",
+                    self._measurement(stage.duration_seconds, " s", 3),
+                    self._measurement(stage.samples, precision=0),
+                    self._measurement(stage.throughput_tps, " tps"),
+                    self._measurement(stage.error_rate, "%", 2, 100),
+                    self._measurement(stage.p50_ms, " ms"),
+                    self._measurement(stage.p95_ms, " ms"),
+                    self._measurement(stage.p99_ms, " ms"),
+                )
+                lines.append("<tr>" + "".join(f"<td>{escape(value)}</td>" for value in values) + "</tr>")
+            lines.append("</table>")
         if m.ai_stream is not None:
             lines.append("<h2>AI 流式观测</h2><table><tr><th>指标</th><th>值</th></tr>")
             for label, value in self._ai_stream_rows(m.ai_stream,

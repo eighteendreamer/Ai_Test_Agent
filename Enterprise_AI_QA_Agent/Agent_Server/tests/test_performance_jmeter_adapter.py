@@ -90,7 +90,7 @@ def test_jmeter_builds_bounded_closed_ramp_stages_and_preserves_ordered_journey(
     assert len(root.findall(".//IfController")) == 3  # Active load, inactive wait, ordered-request dependency.
     groovy_conditions = [node.findtext("stringProp[@name='IfController.condition']", "")[11:-2]
         for node in root.findall(".//IfController")]
-    assert all(condition and not any(char in condition for char in ",{}")
+    assert all(condition and "," not in condition
         for condition in groovy_conditions)
     ramp_condition = groovy_conditions[0]
     assert "threadNumber < activeUsers" in ramp_condition
@@ -99,10 +99,43 @@ def test_jmeter_builds_bounded_closed_ramp_stages_and_preserves_ordered_journey(
     assert script.index('testname="login"') < script.index('testname="profile"')
     assert "5.667" not in script  # the parsed JMX uses the millisecond stage clock, not rounded seconds.
     assert "333L" in script and "5667L" in script
-    assert "org.apache.jmeter.threads.JMeterContextService.getTestStartTime()" in script
+    assert "qa_perf.closed_ramp_start_nanos" in script
+    assert "JMeterContextService.getTestStartTime()" not in script
     assert "${qa_corr_0}" in script and "JMESPathCache" in script
     assert len(root.findall(".//TestAction[@testclass='TestAction']")) == 1
     assert "OpenModelThreadGroup" not in script
+    command = JMeterEngineAdapter().run_command(JMeterEngineAdapter().build_script(plan), RunOptions())
+    assert "-Jsample_variables=qa_iteration,qa_extract_0,qa_dependency_0,qa_type_0,qa_header_0,qa_stage_index" in command.command
+
+
+def test_jmeter_ramp_records_journey_admission_stage_in_every_sample():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="login", url="http://127.0.0.1/login"),
+        PerfTarget(name="profile", url="http://127.0.0.1/profile")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=2,
+            hold_seconds=3, ramp_stages=[RampStage(target=1, duration="1s"),
+                RampStage(target=2, duration="2s")]))
+    adapter = JMeterEngineAdapter()
+    script = adapter.build_script(plan)
+    command = adapter.run_command(script, RunOptions())
+
+    condition = ET.fromstring(script.script_content).findtext(
+        ".//IfController/stringProp[@name='IfController.condition']", "")
+    assert "vars.putAll(['qa_stage_index'" in condition
+    assert script.sample_variables == ["qa_stage_index"]
+    assert "-Jsample_variables=qa_stage_index" in command.command
+
+
+def test_jmeter_closed_ramp_uses_monotonic_clock_for_stage_boundaries():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://127.0.0.1/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=1,
+            hold_seconds=2, ramp_stages=[RampStage(target=1, duration="1s"),
+                RampStage(target=1, duration="1s")]))
+
+    script = JMeterEngineAdapter().build_script(plan).script_content
+
+    assert "qa_perf.closed_ramp_start_nanos" in script
+    assert script.count("System.nanoTime()") >= 2
+    assert "System.currentTimeMillis()" not in script
 
 
 @pytest.mark.parametrize(("model", "mode"), [
@@ -261,6 +294,63 @@ def test_jmeter_parse_statistics_json_maps_total_metrics():
     assert metrics.p95_ms == 491.95
     assert metrics.p99_ms == 7830.0
     assert metrics.raw_data["Login"]["sampleCount"] == 10
+
+
+def test_jmeter_closed_ramp_metrics_are_projected_by_admission_stage_into_report_stages():
+    plan = PerfPlan(engine="jmeter", run_intent="regression",
+        targets=[PerfTarget(name="owned", url="http://127.0.0.1:8080/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=2,
+            hold_seconds=6, ramp_stages=[RampStage(target=2, duration="2s"),
+                RampStage(target=4, duration="4s")]))
+    jtl = "timeStamp,elapsed,label,responseCode,success,threadName,qa_stage_index\n"
+    jtl += "1000500,10,owned,200,true,Thread-1,0\n"
+    jtl += "1001900,30,owned,500,false,Thread-1,0\n"
+    jtl += "1002000,5,owned,200,true,Thread-2,1\n"
+    jtl += "1008000,8,owned,200,true,Thread-3,1\n"
+    stats = {"Total": {"sampleCount": 4, "errorCount": 1, "errorPct": 25,
+        "meanResTime": 13.25, "medianResTime": 9, "minResTime": 5, "maxResTime": 30,
+        "pct1ResTime": 28, "pct2ResTime": 29, "pct3ResTime": 29, "throughput": 0.66},
+        "__jtl": jtl}
+
+    raw = JMeterEngineAdapter().parse_results(json.dumps(stats), plan=plan)
+    parsed = PerfResultParser().parse(raw)
+    report = PerfReportBuilder().build(parsed, plan, PerfRun(status="completed", exit_code=0))
+
+    stages = raw.raw_data["stages"]
+    assert [(stage["samples"], stage["throughput_tps"], stage["error_rate"]) for stage in stages] == [
+        (2, 1.0, 0.5), (2, 0.5, 0.0),
+    ]
+    assert (stages[0]["target"], stages[0]["p50_ms"], stages[0]["p95_ms"], stages[0]["p99_ms"]) == (
+        2, 10.0, 30.0, 30.0,
+    )
+    assert stages[0]["status_codes"] == {"200": 1, "500": 1}
+    assert raw.raw_data["stage_percentile_method"] == "nearest_rank"
+    assert raw.raw_data["stage_throughput_window"] == "planned_interval"
+    assert report.request_validation["status"] == "failed"
+    assert "qa_status_0" in report.request_validation["failed_checks"]
+    assert parsed.metrics.stages[0].samples == 2
+    assert [point.rate_or_vus for point in parsed.curve] == [2.0, 4.0]
+    assert "## 逐级负载阶段" in report.report_markdown
+    assert "| 1 | 0→2 |" in report.report_markdown
+    assert "| 10.0 ms | 30.0 ms | 30.0 ms |" in report.report_markdown
+    assert "逐级负载阶段" in report.report_html
+    output = PerfReportBuilder().output(report, project_id="project-stage-test")
+    assert output["metrics"]["stages"][0]["samples"] == 2
+    assert json.loads(output["artifacts"][2]["content"])["metrics"]["stages"][0]["p99_ms"] == 30.0
+
+
+def test_jmeter_closed_ramp_metrics_reject_missing_or_unknown_admission_stage():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://127.0.0.1/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=1,
+            hold_seconds=2, ramp_stages=[RampStage(target=1, duration="2s")]))
+    total = {"Total": {"sampleCount": 1, "errorPct": 0}}
+
+    with pytest.raises(ValueError, match="JMeter ramp metrics require JTL stage identity"):
+        JMeterEngineAdapter().parse_results(json.dumps(total), plan=plan)
+
+    total["__jtl"] = "timeStamp,elapsed,label,responseCode,success,qa_stage_index\n1001,1,owned,200,true,1\n"
+    with pytest.raises(ValueError, match="JMeter ramp JTL has stage index outside the frozen plan"):
+        JMeterEngineAdapter().parse_results(json.dumps(total), plan=plan)
 
 
 def test_ordered_journey_keeps_credentials_out_of_sample_variables():

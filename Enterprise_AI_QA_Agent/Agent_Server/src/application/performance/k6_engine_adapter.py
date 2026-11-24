@@ -115,7 +115,7 @@ class K6EngineAdapter:
             env=env,
         )
 
-    def parse_results(self, summary_json: str) -> RawMetrics:
+    def parse_results(self, summary_json: str, plan: Any | None = None) -> RawMetrics:
         data = json.loads(summary_json)
         if not isinstance(data, dict) or not isinstance(data.get("metrics"), dict):
             raise ValueError("Invalid k6 summary: expected metrics object")

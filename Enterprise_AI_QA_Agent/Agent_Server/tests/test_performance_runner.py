@@ -131,10 +131,37 @@ def test_read_summary_artifact_falls_back_to_jmeter_statistics(tmp_path: Path):
     stats = tmp_path / "report" / "statistics.json"
     stats.parent.mkdir()
     stats.write_text('{"Total":{"sampleCount":1}}', encoding="utf-8")
+    (tmp_path / "result.jtl").write_text(
+        "timeStamp,elapsed,label,responseCode,success\n1001,1,owned,200,true\n", encoding="utf-8")
 
     content = PerfRunnerService._read_summary_artifact(tmp_path, tmp_path / "summary.json")
 
-    assert "sampleCount" in content
+    data = json.loads(content)
+    assert data["Total"]["sampleCount"] == 1
+    assert data["__jtl"].startswith("timeStamp,elapsed")
+
+
+@pytest.mark.asyncio
+async def test_execute_passes_frozen_plan_to_jmeter_stage_metrics_parser():
+    service = PerfRunnerService(_Settings())
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://127.0.0.1:8080/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=1,
+            hold_seconds=2, ramp_stages=[RampStage(target=1, duration="2s")]))
+    adapter = JMeterEngineAdapter()
+    jtl = "timeStamp,elapsed,label,responseCode,success,qa_stage_index\n1001,4,owned,200,true,0\n"
+    summary = json.dumps({"Total": {"sampleCount": 1, "errorCount": 0, "errorPct": 0,
+        "meanResTime": 4, "medianResTime": 4, "minResTime": 4, "maxResTime": 4,
+        "pct1ResTime": 4, "pct2ResTime": 4, "pct3ResTime": 4, "throughput": 0.5},
+        "__jtl": jtl})
+
+    async def run_local(command, script, timeout_seconds):
+        return ExecutionResult(0, "", "", summary_json=summary)
+
+    service._run_local = run_local
+    run = await service.execute(plan, adapter.build_script(plan), adapter.build_smoke_options(plan), adapter)
+
+    assert run.status == "completed"
+    assert run.raw_metrics["raw_data"]["stages"][0]["samples"] == 1
 
 
 def test_materialize_data_files_copies_existing_sources(tmp_path: Path):

@@ -30836,3 +30836,66 @@ ramp 的 `result.jtl` 按 JMeter `Running test` 起点和 JMX 阶段窗离线分
 | E 性能 Harness／§12.2、§13.1–13.4、§15 | §780 JMeter 静默忽略防护；§781 本步 | `Agent_Server/src/application/performance/{engine_adapter.py,jmeter_engine_adapter.py,k6_engine_adapter.py,perf_runner_service.py,perf_target_guard.py}`；`tests/test_performance_jmeter_adapter.py`、`tests/test_performance_runner.py`；同步 JMeter Skill | TDD 三类契约修复；37 定向 + 29 跨层通过、6 个既有 k6 live gate skip；compileall／diff check 通过；固定 JMeter 5.5 loopback ramp 与固定 smoke 实际通过 | 开放 arrival-rate ramp 仍拒绝；阶段指标尚未接入正式 Runner 结果资产／报告，target service、正式阈值与版本化容量基线未验收；AI TTFT／Token throughput／阶段耗时、完整 AgentCase Harness 及 E3/E4 仍待。P0/H07 自然短租约根因、A2-2 无企业 SSO 的个人裁决身份、A2-3/A3/B/C/D/F 及全系统发布验收继续开放 | 本节、代码、测试、Skill 同一提交；commit ID 见交付 | |
 
 本步只关闭“JMeter 接受 ramp 配置却执行固定负载”及“ramp smoke 意外运行完整负载脚本”两个局部出口；不代表 E 阶段或项目整体完成。P0 的 `messages` 比较依据 §762 的隔离复验记录，本轮未重跑；自然短租约首因仍未确定。全项目有效开发与验收粗估仍为 **4–8 周**，SSO、供应商费用／正式目标阈值和发布窗口的外部等待另计。
+
+## 782. v4 E／§12.2、§13.1–13.4、§15：JMeter ramp 阶段指标进入统一结果与报告（2026-11-24）
+
+### 基线、依据与根因
+
+续接 §780 已提交的 JMeter ramp 拒绝边界、§781 已提交的单一 ThreadGroup 闭环 ramp 与固定迭代 smoke；代码基线为 §781 commit `13bdf979212a52f2157565d79376c325d08533fa`。§781 的真实 JTL 诊断显示：按响应完成时间切桶会把跨边界的有序旅程拆开（历史 143 条样本仅 142 条落在原计划桶内）。阶段实际归属应在旅程准入时记录，再由同一个 `qa_stage_index` 贯穿该旅程所有请求。
+
+本地依据 → 问题 → 采用方式：`项目借鉴/llm-testing-course/性能测试-基础篇.html` §532–542 逐级记录并发、QPS、P95、错误率，`性能测试-通用篇.html` §2137–2145 要求报告阶梯加压与 P50/P95/P99；JMeter 5.5 本地真实 `.jtl` 样本及 §781 的有序 ThreadGroup → 时间桶无法稳定保留准入阶段的有序请求旅程 → 在 ramp gate 允许旅程准入时将阶段编号写入 JMeter sample variable，每条样本仍经原结果解析、`PerfMetrics`、同一报告构建和项目历史存储链路；每阶段统计样本数、成功／失败、状态码、计划窗吞吐和最近秩 P50/P90/P95/P99。Oracle `System.nanoTime()` 文档明确用于 JVM 内 elapsed time、与墙上时钟无关；结合 §748 实测的共享客体墙钟跳变，本步让 ramp 阶段边界使用单调 elapsed clock，不再以日历时间决定阶段。
+
+### TDD、失败与修正
+
+1. 先新增阶段指标测试并用真实 JMeter JTL 证明样本按准入阶段归属、阶段合计等于总量，报告能给出逐阶段表。实现后发现完整 JTL 暂存在 `run.raw_metrics`；若直接在 adapter 删除，会令既有 `request_validation` 失去真实状态码证据。因此保留原始 JTL 供同一报告投影消费，并在 `_handle_report` 完成请求核验后从会话／运行状态移除；正式 Runner 仍由既有性能证据链处理 JTL 原件，本次 loopback 实跑文件保留在独立 `.codex-logs` 证据目录。新增输出测试验证状态响应不带 JTL 或其关联值，阶段结构则保留在 JSON 和 `metrics_json`。
+2. 检查 §748 的真实时钟证据后，先加“阶段边界不得使用墙上时钟”合同。修复前实际 **1 failed**：`qa_perf.closed_ramp_start_nanos` 缺失；实现改为用 `System.nanoTime()` 的差值控制阶段，初始偏移仍从首次 ramp 准入采样，不改变冻结计划时长。
+3. 第一次新实跑 harness 退出码 1，BusyBox `sh` 报 `set: line 2: illegal option -`。原因为 PowerShell 写出的脚本是 CRLF，Linux shell 把 `-eu` 读成带回车参数。保留该失败目录；新的 LF 字节 harness 在同一固定镜像重跑通过，没有改产品命令或降低断言。
+4. 扩展消费方套件首轮 **5 failed**，都在 JMX 生成前拒绝历史请求体测试中不符合 §780 的默认 open/ramping-arrival-rate 计划；请求体回归本身不测 ramp。将这些测试固定为已支持的 closed/constant-VU 输入，保留请求体 bytes/XML 断言，单模块 **6 passed**。
+5. 首次较广 live schema 回归未指定 dump/restore 容器，因宿主缺 `pg_dump`／`pg_restore` 产生 **9 errors（fixture setup）**，并非产品断言失败。随后明确传入已核验的隔离容器 `FRAMEWORK_BACKUP_POSTGRES_CONTAINER=aiqa-v4-pg19-test`，9 项全过。整个过程未连接、配置或重启共享开发 PostgreSQL。
+
+### 实际验证与证据范围
+
+工作目录 `Agent_Server`；Python `E:\MiniConda3\envs\Agent\python.exe`。已对照 v4 §12.2 性能 Harness、§13.1–13.4 证据要求、§15 分阶段提交；运行执行仍沿用原 Runner 和结果投影，不新建调度层。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py `
+  tests/test_performance_guard.py tests/test_performance_ramp_duration.py `
+  tests/test_performance_k6_adapter.py tests/test_performance_mode_skills.py `
+  tests/test_performance_case_execution_system.py tests/test_performance_report_builder.py `
+  tests/test_performance_result_parser.py tests/test_performance_report_persistence.py `
+  tests/test_performance_measurement_contract.py tests/test_performance_typed_response.py `
+  tests/test_performance_correlation_contract.py tests/test_performance_evidence_contract.py `
+  tests/test_performance_runtime_artifacts.py tests/test_performance_project_scope.py `
+  tests/test_performance_request_body.py tests/test_performance_request_forwarding.py `
+  -q -rs --tb=short
+# 157 passed，6 skipped；6 项均为既有 k6/Docker/自有 loopback 目标 live gate。
+
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -u -X utf8 -m tests.isolated_live_services `
+  tests/test_performance_metrics_schema_lifecycle.py -q -rs --tb=short
+# 隔离入口核验 PostgreSQL 19.0／pgvector 0.8.6（127.0.0.1:55439/qa_agent_test）、
+# Redis 8.10.3（127.0.0.1:56379/15）；9 passed。新增 PerfStageMetrics 实际保存、读回相等。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src/application/performance/engine_adapter.py src/application/performance/jmeter_engine_adapter.py `
+  src/application/performance/k6_engine_adapter.py src/application/performance/perf_runner_service.py `
+  src/modes/performance_testing_mode/plan_state.py src/modes/performance_testing_mode/report_builder.py `
+  src/modes/performance_testing_mode/result_parser.py src/modes/performance_testing_mode/runtime.py `
+  tests/test_performance_jmeter_adapter.py tests/test_performance_runner.py `
+  tests/test_performance_runtime_artifacts.py tests/test_performance_request_body.py `
+  tests/test_performance_metrics_schema_lifecycle.py
+# exit 0；git diff --check exit 0。Ruff 未运行：当前 Agent 环境没有 ruff 模块，未安装新依赖。
+```
+
+固定 JMeter 实际执行命令使用已缓存 `justb4/jmeter@sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7`、`docker run --rm --pull=never --network none --hostname localhost` 和容器内 loopback 静态 responder。无互联网、无外部业务目标、无 PostgreSQL/Redis。首次 CRLF harness 失败留在 `.codex-logs/e782-jmeter-stage-metrics-monotonic-20261124/`；LF harness 成功产物留在 `.codex-logs/e782-jmeter-stage-metrics-monotonic-lf-20261124/`。真实 JTL 4473 条，Dashboard 4473 条，JTL 阶段 ID 与阶段统计均为 230／872／3371、合计 4473；各阶段错误数均为 0，响应状态核验 `passed`。按计划 1s／1s／4s 分母计算吞吐为 230／872／842.75 样本每秒；nearest-rank P50/P95/P99 分别为 3/4/6ms、3/3/4ms、3/4/4ms。Markdown、HTML 及 JSON 报告包含阶段结果。
+
+证据范围限制：这是固定 JMeter 5.5 的 6 秒容器 loopback 机制验证；不是默认 `alpine/jmeter:5.6.3` 的版本验收、不是正式 Runner 连接实际目标系统、不是目标容量/SLO 基线。六项 k6 live gate 本轮未运行。报告中的吞吐使用计划阶段窗口，分位数用本阶段已观察请求样本；阶段为零样本时错误率和延迟分位数保持空值。现有阶段指标仍为 HTTP 压测结果，不冒充 AI 流式 TTFT／Token 吞吐指标。
+
+### 阶段对应关系与剩余出口
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能 Harness／§12.2、§13.1–13.4、§15 | §780 拒绝不支持阶段计划；§781 实现闭环 ramp；§782 本步 | `Agent_Server/src/application/performance/{engine_adapter.py,jmeter_engine_adapter.py,k6_engine_adapter.py,perf_runner_service.py}`、`src/modes/performance_testing_mode/{plan_state.py,report_builder.py,result_parser.py,runtime.py}`；`tests/test_performance_{jmeter_adapter,runner,metrics_schema_lifecycle,request_body,runtime_artifacts}.py` | 红测证明墙钟阶段边界缺失、JTL 未按旅程阶段持久、Linux harness CRLF 失败及旧测试计划不合法；修复后性能消费方 157 passed／6 个 k6 live gate skip，隔离 PG19 9 passed，compileall／diff check 通过，固定 JMeter 5.5 loopback 实跑 4473/4473 且逐阶段验证通过 | JMeter open arrival-rate ramp 仍显式拒绝；默认 JMeter 5.6.3、目标系统容量与版本化基线未验收；AI 流式 TTFT／Token 吞吐／阶段耗时及完整 AgentCase Harness、E3/E4 未完成。P0 的原生 `messages` 样本按 §762 已在隔离服务复验通过，本步未重跑；H07 自然短租约首因仍未确定；无企业 SSO 的 A2-2 个人裁决身份和其余 A/B/C/D/F 出口继续开放 | 本节、代码与测试同一提交；ID 见交付 | |
+
+本步只把 JMeter 闭环 ramp 的逐阶段指标接入现有结果、报告和历史指标模型；不表示 E 阶段或全系统完成。其他 v4 阶段保持 active。项目剩余有效开发与验收粗估仍为 **4–8 周**，SSO、供应商计价／正式目标阈值和发布窗口的外部等待另计。
