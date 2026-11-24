@@ -36,6 +36,8 @@ class JMeterEngineAdapter:
         lines: list[str] = []
         targets = plan.targets or []
         wl = plan.workload
+        if wl.ramp_stages:
+            raise ValueError("JMeter does not support staged workload ramp_stages")
 
         # XML prolog
         lines.append('<?xml version="1.0" encoding="UTF-8"?>')

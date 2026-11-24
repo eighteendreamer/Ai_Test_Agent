@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,9 +13,12 @@ from src.modes.performance_testing_mode.plan_state import (
     PerfPlan,
     PerfTarget,
     PerfWorkloadConfig,
+    RampStage,
     SLAConfig,
     Correlation,
 )
+from src.modes.performance_testing_mode.contracts import PHASE_PLAN_RESOLVED, STATE_METADATA_KEY
+from src.modes.performance_testing_mode.runtime import PerformanceTestingModeRuntime
 from src.application.performance.request_validation import request_validation
 from src.modes.performance_testing_mode.report_builder import PerfReportBuilder
 from src.modes.performance_testing_mode.result_parser import PerfResultParser
@@ -58,6 +62,41 @@ def test_jmeter_build_script_contains_core_jmx_elements():
     assert "ConstantThroughputTimer" in artifact.script_content
     assert "<stringProp name=\"throughput\">72000</stringProp>" in artifact.script_content
     assert artifact.data_files == {"data/users.csv": "users.csv"}
+
+
+@pytest.mark.parametrize(("model", "mode"), [
+    ("closed", "ramping_vus"),
+    ("open", "ramping_arrival_rate"),
+])
+def test_jmeter_rejects_ramp_stages_it_cannot_execute(model, mode):
+    plan = PerfPlan(engine="jmeter", workload=PerfWorkloadConfig(
+        model=model, mode=mode, virtual_users=4,
+        ramp_stages=[RampStage(target=2, duration="2s"), RampStage(target=4, duration="3s")]))
+
+    with pytest.raises(ValueError, match="JMeter does not support staged workload ramp_stages"):
+        JMeterEngineAdapter().build_script(plan)
+
+
+@pytest.mark.asyncio
+async def test_performance_runtime_returns_jmeter_stage_rejection_before_running_engine():
+    plan = PerfPlan(engine="jmeter", targets=[PerfTarget(name="owned", url="http://127.0.0.1:8000/owned")],
+        workload=PerfWorkloadConfig(model="closed", mode="ramping_vus", virtual_users=4,
+            ramp_stages=[RampStage(target=2, duration="2s"), RampStage(target=4, duration="3s")]))
+    state = {
+        "session_id": "session-stage-rejection",
+        "phase": PHASE_PLAN_RESOLVED,
+        "plan": plan.model_dump(mode="json"),
+    }
+    context = SimpleNamespace(session_id="session-stage-rejection", trace_id="trace-stage-rejection",
+        turn_id="turn-stage-rejection", context_bundle={STATE_METADATA_KEY: state})
+
+    result = await PerformanceTestingModeRuntime().handle({}, context)
+
+    assert result["status"] == "error"
+    assert result["phase"] == "failed"
+    assert "JMeter does not support staged workload ramp_stages" in result["summary"]
+    assert "JMeter does not support staged workload ramp_stages" in result["errors"]
+    assert "script_built" not in result["performance_testing_state"]["phase_history"]
 
 
 def test_jmeter_run_command_uses_non_gui_report_generation():

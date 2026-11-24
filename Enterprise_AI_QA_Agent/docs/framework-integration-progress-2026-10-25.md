@@ -30747,3 +30747,39 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
 | C／§6.3、§13.3 H07（续租拒绝原子采集 Redis server time／PTTL 诊断，同时保留旧续租策略） | §681 历史失租；§745／§763 steady-owner 诊断；§748 时钟对照；§764 未复现；§779 本步 | `Agent_Server/src/runtime/resource_lease_scripts.py`、`src/runtime/resource_lease_manager.py`、`src/core/log_format.py`；`tests/test_resource_lease_manager.py`、`tests/test_live_resource_leases.py` | 缺字段单测 1 failed 后补齐；resource／monitor 38 passed；真实 live lease 18 passed／85 Docker 环境 skip；compileall／diff check 通过 | 增加的样本只能用于未来续租拒绝，不能追溯已消失 owner；§681 自然短租约根因仍未确定，未改 TTL／重试／租约策略。H07、P0 与 A1/A2/A3/B/C/D/E/F 总验收继续开放 | 本节与代码／测试同一提交，commit ID 见交付 | |
 
 本步仅补齐 H07 下一次续租拒绝时的同决策时钟／TTL 证据，不代表自然失租已修复、H07／P0 或全系统完成。goal 继续 active；全系统有效开发与验收仍粗估 **4–8 周**，身份平台、供应商费用硬上限、跨主机与发布等待另计。
+
+## 780. v4 E／§12.2、§13.1–13.4、§15：拒绝被 JMeter 静默忽略的分级负载计划（2026-11-24）
+
+### 依据、根因与范围
+
+续接 §737 的固定版 pgvector 环境和 JMeter loopback smoke、§740 的 JMeter 报告/重启消费、§744 的性能项目归属复验。实现记录中仍明确保留逐级加压、逐阶段性能指标和正式工作负载基线出口。当前工作区的 `PerfWorkloadConfig.ramp_stages` 被 k6 adapter 消费，但 JMeter `build_script` 只建立一个线程组，取 `virtual_users`／`hold_seconds`，没有读取阶段列表；所以 JMeter 会接受阶段计划，却按单个固定工作负载执行，造成配置与实际负载不一致。根因在 adapter 能力边界缺失，不在 `justb4/jmeter:5.5` 镜像。
+
+参考位置 → 问题 → 本步采用方式：`JMeterEngineAdapter.build_script` 与 `K6EngineAdapter._build_options_block` → 同一个计划字段在两种引擎下语义不一致 → 先用失败测试锁定“不得静默接受未执行的阶段”；JMeter adapter 在生成 JMX 前明确拒绝非空 `ramp_stages`，并同步 JMeter Skill 的约束。`PerformanceTestingModeRuntime.handle` 已记录异常、把阶段置为 failed 并向调用方返回带原因的 error；本步沿用该既有边界，不添加 fallback 或第二套调度器。
+
+实现阶段调研了固定 JMeter 5.5 [官方 ThreadGroup 源码](https://github.com/apache/jmeter/blob/rel/v5.5/src/core/src/main/java/org/apache/jmeter/threads/ThreadGroup.java) 与[官方组件文档](https://jmeter.apache.org/usermanual/component_reference.html#thread_group)：ThreadGroup 的 ramp、duration 和 startup delay 是秒级语义；本项目 `build_default_ramp_stages` 对不整除的短时长会生成毫秒阶段，且当前 smoke 命令会关闭 scheduler、没有清零 stage delay。未经逐阶段指标和 smoke 语义设计就堆多个线程组，会改变原计划时间或使冒烟等待整段负载。因此本子步只修复静默误执行，完整 JMeter 多阶段运行仍开放。
+
+### TDD 与验证
+
+先新增闭环负载与到达率负载的显式阶段拒绝测试。修改前实际结果 **1 failed**：`pytest.raises(ValueError)` 报 `DID NOT RAISE ValueError`，证明阶段字段被静默忽略。加入边界后，JMeter adapter 拒绝契约及实际性能模式错误返回路径通过；无阶段计划的原 JMeter JMX 构建测试继续通过。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_jmeter_adapter.py::test_jmeter_rejects_ramp_stages_it_cannot_execute -q --tb=short
+# 红测：1 failed，ValueError DID NOT RAISE。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_jmeter_adapter.py -q -rs --tb=short
+# 11 passed／0.99 秒，包括 Runtime 错误可见性回归。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_ramp_duration.py -q -rs --tb=short
+# 11 passed、6 skipped／0.34 秒；6 项均为 RUN_LIVE_PERF_RAMP 未启用的 k6/Docker/loopback 测试。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest tests/test_performance_runner.py tests/test_performance_report_builder.py tests/test_performance_mode_skills.py tests/test_performance_case_execution_system.py -q -rs --tb=short
+# 25 passed／8.74 秒。
+```
+
+只读核验本机 `justb4/jmeter:5.5` 镜像存在，digest 为 `sha256:088ac52b759a198a5afa5ae13d0a6306e9f2017d71ad140ff57427f6930406f7`；§737／§740 已实际使用该固定镜像完成单阶段 loopback 验收。本子步没有启动 JMeter/Docker 容器、没有删镜像或拉取 `alpine/jmeter:5.6.3`；因为新拒绝在 JMX 生成前执行，容器验收不适用于该保护分支。新增 runtime 回归使用本地计划和替身依赖，验证没有启动 runner，调用方收到 `status=error` 与明确原因。定向 `compileall` 与 `git diff --check` 均 exit 0；diff check 仅输出现有 LF→CRLF 提示。Ruff 未安装：`E:\MiniConda3\envs\Agent\python.exe -m ruff --version` 返回 `No module named ruff`，未安装新工具。Green 测试 JUnit 保留在 `Agent_Server/.codex-logs/e780-jmeter-stages-guard-20261124/`；红测命令原始输出留在本轮执行记录。本子步没有实际 JMeter 阶段执行结果。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能模式分级计划契约；§12.2、§13.1–13.4、§15 | §737／§740 已有单阶段 Runner 证据；§744 项目归属；§780 本步 | `Agent_Server/src/application/performance/jmeter_engine_adapter.py`、`src/SKILLS/jmeter-load-testing/SKILL.md`、`tests/test_performance_jmeter_adapter.py` | 原静默忽略红测 1 failed；adapter/runtime 11 passed；k6 ramp 11 passed、6 live gate skips；Runner/report/Skill 消费方 25 passed；compileall 与 diff check 通过，Ruff 未安装。历史实际 justb4/JMeter 5.5 单阶段验收不扩展为多阶段证据 | JMeter 对非空 ramp_stages 的实际分阶段执行和逐阶段吞吐/错误率/P50/P95/P99 尚未实现；正式负载/阈值审批、容量基线、AI 流式与完整 E Harness 仍待。A2-2 个人裁决无 SSO、D 真实端点契约及其余 A/B/C/F 出口继续开放 | 实现与本记录的提交 ID 见交付 |
+
+本步只防止 JMeter 把分级计划错当固定负载；不代表 JMeter 多阶段能力、E 阶段或全系统接入完成。整体 goal 保持 active；全项目仍粗估 **4–8 周有效开发与验收**，SSO、供应商计价/授权和正式目标阈值等外部等待另计。
