@@ -32044,3 +32044,51 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
 | A3／§10.1、§11（Memory 派生向量副本的未知效果、独立进程回执与只读历史） | §433–§436、§751、§813–§814；§815 本步 | `Agent_Server/src/application/context/memory_runtime_service.py`、`src/infrastructure/postgres_memory_vector_replica_{operations,queries,repairs}.py`、`tests/test_memory_vector_replica_reconciliation.py`；本步未改生产／测试源码 | DB0 vector Redis 下定向 **4 passed**；当前完整模块 **123 passed**；无 skip；DB15 入口错误已保留为环境证据；容器已清理 | 只关闭本机 Memory 向量副本 journal／query／repair 的当前 E2 回归出口；case embedding 其它副本、远程 host／跨主机、完整资源类型清理、真实对象存储／领域 Runner、A3 总体、H07、A2-2/A2-3、B/C/D/E/F 与 E3/E4 仍待 | 本节与实施记录复验同一提交，ID 见交付 |
 
 本步没有观察到生产缺陷，因此没有为制造差异修改断言或引入新 fallback；它只把 A3 的一个真实独立进程子出口从历史结果推进到当前 HEAD。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，外部身份、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
+
+## 816. v4 A3／§10.1、§11：资源清理失败重投递、独立 Worker 强杀与目标查询恢复当前复验（2026-11-25）
+
+### 依据、范围与环境边界
+
+承接 §752／§774 的 Docker cleanup receipt 与目标查询恢复、§798／§799 的 Browser 独立 Worker 接管、§813 的隔离资源租约 namespace 修复，以及 §815 的独立进程回执证据。本步只收口 A3 资源清理中仍待当前源码复验的四个出口：失败重投递不重复外部命令、receipt 提交前后丢失的真实 Docker 清理、独立 Worker 强杀后的恢复，以及查询历史窗口中的 `present`／`unknown`／`absent` 顺序。未修改共享 `bigdata-major` PostgreSQL、共享 Redis、共享 WSL 时钟或生产路由。
+
+参考位置 → 要证明的问题 → 本项目采用方式：`tests/test_live_resource_leases.py` 中的 `test_failed_cleanup_redelivery_stays_pending_without_repeating_external_command`、`test_docker_slot_removes_bound_real_container`、`test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss`、`test_security_background_worker_kill_preserves_recovery_and_releases_container` 及 `query_history`／`kill_during_query` 参数 → 历史单元／替身回归不能证明真实 Docker 目标、真实 PG receipt、Stream delivery reclaim 与独立进程接管在当前 namespace 下仍保持唯一外部效果 → 沿既有 `tests.isolated_live_services` 入口连接独立 PG19／Redis DB15，复用固定 `busybox`／Kali 镜像和原生产 cleanup handler，不新增恢复分支或调度层。
+
+### TDD／实际验证
+
+第一次直接运行受影响模块但未设置隔离 live 环境得到 **81 passed、71 skipped**；skip 原因是 `requires live PostgreSQL`／未设置 `RUN_LIVE_POSTGRES_TESTS`，不能作为本步通过依据。随后所有 live 命令均通过隔离预检：PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`，Redis 8.10.3 DB15 `127.0.0.1:56379/15`。
+
+```powershell
+$env:RUN_LIVE_DOCKER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe tests/isolated_live_services.py -- `
+  tests/test_live_resource_leases.py::test_failed_cleanup_redelivery_stays_pending_without_repeating_external_command `
+  tests/test_live_resource_leases.py::test_docker_slot_removes_bound_real_container `
+  tests/test_live_resource_leases.py::test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss `
+  -q -rs --tb=short
+# 6 passed／26.82 秒；4 个 docker-slot 参数组合全部执行，无 skip／failure。
+
+$env:RUN_LIVE_DOCKER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe tests/isolated_live_services.py -- `
+  tests/test_live_resource_leases.py::test_security_background_worker_kill_preserves_recovery_and_releases_container `
+  tests/test_live_resource_leases.py::test_security_background_cancel_remains_unknown_until_real_deferred_cleanup[query_history] `
+  tests/test_live_resource_leases.py::test_security_background_cancel_remains_unknown_until_real_deferred_cleanup[kill_during_query] `
+  -q -rs --tb=short
+# 3 passed／23.87 秒，无 skip／failure。
+
+E:\MiniConda3\envs\Agent\python.exe tests/isolated_live_services.py -- `
+  tests/test_resource_cleanup_query_journal.py `
+  tests/test_resource_cleanup_worker.py `
+  tests/test_resource_cleanup_entrypoint.py `
+  tests/test_docker_route_error_status.py `
+  -q -rs --tb=short
+# 152 passed／31.77 秒，无 skip／failure。
+```
+
+真实证据包括：失败的 receipt 在外部 Docker 命令只调用一次后保持 `failed`／pending；4 个 expiry／execution-finished × receipt commit 前后强杀组合均删除真实容器并由 successor 只完成结算；receipt 首次提交丢失后第二次 handler 只查询已不存在的完整容器 ID，不重复调用 remove；独立 security Worker 被终止后由接管者保留原 attempt／receipt；查询被终止、查询失败和显式移除窗口按 `present`、`unknown`、`absent` 顺序入 journal，恢复 Worker 始终只读。每次测试结束均清理本步 namespace、receipt 和容器。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11（cleanup receipt 失败重投递、真实 Docker 外部效果唯一性、独立 Worker 强杀与查询历史恢复） | §752／§774 Docker receipt；§798／§799 Browser 接管；§813 namespace 隔离；§815 Memory 独立进程；§816 本步 | `Agent_Server/tests/test_live_resource_leases.py` 现有 live 用例；`tests/test_resource_cleanup_query_journal.py`、`tests/test_resource_cleanup_worker.py`、`tests/test_resource_cleanup_entrypoint.py`、`tests/test_docker_route_error_status.py`；本步未改生产／测试源码 | 独立 PG19／Redis DB15 下 live 窗口 9 passed；清理／查询／入口／路由回归 152 passed；首次未隔离命令 71 skip 已保留为环境证据；未触碰共享实例 | 仅关闭本机 Docker／security cleanup 与查询 history 的当前回归出口；浏览器远程 host、其它资源类型与跨主机、长运行服务、完整 A3、H07 自然短租约、A2-2/A2-3、B/C/D/E/F、E3/E4 及全系统仍待 | 仅实施记录复验，commit ID 见交付 |
+
+本步没有观察到生产缺陷，因此没有修改断言、吞掉异常或新增 fallback；它只把 A3 资源清理的真实独立进程窗口推进到当前 HEAD。goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，外部身份、供应商费用硬上限、真实目标授权、跨主机与发布窗口另计。
