@@ -31838,3 +31838,35 @@ HTTP 审批 API 仍只有共享 Bearer principal，`ApprovalDecisionRequest` 没
 | E／§7.3、§12.2、§13.3（request context 的风险确认不能绕过 ask 级工具审批） | §809 类型边界；§810 本步 | `Agent_Server/tests/test_intent_safety_routing.py::test_compatibility_context_confirmation_does_not_bypass_governed_approval`；仅新增回归测试 | 新测试 1 passed；三模块 155 passed／11 环境 skip；隔离 PG19／Redis tool bridge 17 passed；py_compile／diff check 通过 | 仅验证 Deep Agent 统一治理入口在 handler 前仍要求审批；未做 HTTP／持久化／个人身份验收。A2-2 无 SSO 仍开放；兼容矩阵／Runner journal／正式差异裁决、H07、A2/A3/B/C/D/E/F 余项及 E3/E4 仍未完成 | 与测试同一提交，ID 见交付 |
 
 本步只补齐“客户端确认字段不能代替工具审批”的测试证据，不代表个人裁决身份、E 阶段或全系统完成；goal 保持 active。整体有效开发与验收估时仍按 **4–8 周**，外部身份、供应商费用硬上限、授权目标、跨主机与发布等待另计。
+
+## 811. v4 A2-3／§10.1、§14.1：审批投影后多代 settlement 当前源码复验（2026-11-24）
+
+### 依据、差异与范围
+
+承接 §87 审批 `projected` 后只结算、§758 审批 settlement 两代独立 Worker 强杀以及 §801 普通消息 settlement 当前源码复验。§801 明确只运行 `test_framework_projected_settlement.py`，没有复验审批专属读者；本步按该未覆盖项运行审批结算的精确窗口，不重复整个历史矩阵，也不改生产恢复语义。
+
+参考位置 → 问题 → 本项目采用方式：`test_framework_approval_settlement.py::test_independent_workers_only_settle_after_projected_approval_kill` 的 `settlement_before_finish` 格、`test_settlement_repeated_expiry_preserves_all_terminal_attempts` 及既有 framework approval reconciliation／outbox／TaskStore → §801 的普通消息矩阵不能证明审批专属 `approval_settlements` 谱系与 result projection 在接连失租后的当前源码行为 → 通过原隔离服务入口只执行这两项审批结算负载；继续使用原 `application_settlement` proof 和独立 Worker，不新建恢复路径。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`。命令：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_settlement.py `
+  -k "settlement_before_finish or settlement_repeated_expiry_preserves_all_terminal_attempts" `
+  -q -x -rs --tb=short
+# 隔离预检：PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test，
+# Redis 8.10.3 127.0.0.1:56379/15。
+# 2 passed、51 deselected、无 skip／failure／error／warning；108.20 秒。
+```
+
+独立 Worker 参数格在审批投影后强杀原 owner，再对两个连续 settlement successor 各启动 spawn Worker 并在 finish 前强杀，最终由原 settlement worker 协议完成；断言每代 predecessor／attempt 谱系、`application_settlement` scope、原审批投影、ToolJob、消息／snapshot／模型预算、旧终态与唯一 `turn.completed` 均保持一致。另一测试覆盖重复 owner 失租并确认三条审批结算链接与所有历史终态保留。框架模型由固定 SDK 和测试 provider 提供；不是真实第三方供应商或正式领域 Runner。未连接共享 `bigdata-major`／共享 Redis，未访问业务目标。
+
+本次没有生产或测试源码变化：现有测试完整证明所选两项契约，未复现缺陷，因此不为制造差异而改断言。范围只覆盖所选审批结算窗口；其余 51 项被 `-k` 排除，不能引用历史模块全绿代替本次结果。H07 自然短租约根因、A2-2 个人审批身份、A2-3 其它窗口／外部部署、A1/A2/A3/B/C/D/E/F 其余阶段、E3/E4 仍未完成。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（审批结果已投影后只结算原任务；连续独立 Worker 失租与多代回执谱系） | §87 原审批结算；§758 历史独立 Worker；§801 普通消息当前复验；§811 本步 | `Agent_Server/tests/test_framework_approval_settlement.py::test_independent_workers_only_settle_after_projected_approval_kill[settlement_before_finish]`、`test_settlement_repeated_expiry_preserves_all_terminal_attempts`；本步未改代码／测试 | 隔离 PostgreSQL 19／Redis 下 2 passed、51 deselected、无 skip；独立 spawn Worker 强杀与多代历史保留通过 | 只复核两个审批专属结算窗口；完整 A2-3、其它审批／普通消息窗口和外部部署／E3/E4 仍待；不消除 H07、无 SSO 的 A2-2 个人身份限制 | 仅实施记录复验，commit ID 见交付 |
+
+本步是当前源码的窄范围 A2-3 复验，不代表 A2-3 或全系统完成；goal 保持 active。全系统有效开发与验收仍粗估 **4–8 周**，外部身份、供应商费用硬上限、授权目标、跨主机与发布等待另计。
