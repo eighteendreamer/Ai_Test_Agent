@@ -13,6 +13,11 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 from src.application.security.output_safety_policy import OutputSafetyPolicy
+from src.application.runtime.mode_state_recovery import (
+    ModeStateRecoveryRequired,
+    mode_state_recovery_output,
+    restore_mode_state,
+)
 
 from src.application.documents.api_docs_service import ApiDocsService
 from src.modes.api_testing_mode.campaign_state import (
@@ -117,7 +122,10 @@ class ApiTestingModeRuntime:
         if worker_action == "execute_task":
             return await self._execute_dispatched_task(arguments, context)
 
-        state = self._restore_state(context)
+        try:
+            state = self._restore_state(context)
+        except ModeStateRecoveryRequired as exc:
+            return mode_state_recovery_output(exc)
         await self._validate_project_scope(state, context)
         if self._credential_references is not None and state.credential_session is None and state.execution_checkpoint.get("credential_ref"):
             restored = await self._credential_references.load_parent_credential(
@@ -665,18 +673,18 @@ class ApiTestingModeRuntime:
     # ==================================================================
 
     def _restore_state(self, context: Any) -> ApiTestingState:
-        bundle = getattr(context, "context_bundle", None) or {}
-        raw = bundle.get(STATE_METADATA_KEY)
-        if isinstance(raw, dict):
-            try:
-                state = ApiTestingState.model_validate(raw)
-                # Restore credential session into credential_manager if present.
-                if state.credential_session:
-                    self._credential_manager.restore_session(state.credential_session)
-                return state
-            except Exception:
-                pass
-        return ApiTestingState()
+        state = restore_mode_state(
+            context,
+            mode_key="api_testing",
+            state_key=STATE_METADATA_KEY,
+            state_type=ApiTestingState,
+            default_factory=ApiTestingState,
+        )
+        # Restore credential session into credential_manager only after the
+        # persisted campaign has passed its schema validation.
+        if state.credential_session:
+            self._credential_manager.restore_session(state.credential_session)
+        return state
 
     def _persist_state(self, state: ApiTestingState, context: Any) -> None:
         state.last_updated_at = datetime.now(timezone.utc).isoformat()

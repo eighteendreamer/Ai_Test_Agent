@@ -16,6 +16,11 @@ from src.application.performance.k6_engine_adapter import K6EngineAdapter
 from src.application.performance.perf_metrics_store import PerfMetricsStore
 from src.application.performance.perf_runner_service import PerfRunnerService
 from src.application.performance.perf_target_guard import PerfTargetGuard
+from src.application.runtime.mode_state_recovery import (
+    ModeStateRecoveryRequired,
+    mode_state_recovery_output,
+    restore_mode_state,
+)
 from src.core.config import Settings
 from src.core.request_context import bind_request_context
 from src.runtime.resource_lease_manager import ResourceUnavailable
@@ -138,7 +143,10 @@ class PerformanceTestingModeRuntime:
 
     async def handle(self, arguments: dict[str, Any], context: Any) -> dict[str, Any]:
         """Main entry point — restore state, advance phases, persist, return."""
-        state = self._restore_state(context)
+        try:
+            state = self._restore_state(context)
+        except ModeStateRecoveryRequired as exc:
+            return mode_state_recovery_output(exc)
         bundle = getattr(context, "context_bundle", {}) or {}
 
         try:
@@ -720,16 +728,13 @@ class PerformanceTestingModeRuntime:
         }
 
     def _restore_state(self, context: Any) -> PerformanceTestingState:
-        if hasattr(context, "context_bundle") and isinstance(context.context_bundle, dict):
-            raw = context.context_bundle.get(STATE_METADATA_KEY)
-            if raw and isinstance(raw, dict):
-                try:
-                    return PerformanceTestingState(**raw)
-                except Exception:
-                    pass
-
-        state = PerformanceTestingState(session_id=str(uuid.uuid4())[:8])
-        return state
+        return restore_mode_state(
+            context,
+            mode_key="performance_testing",
+            state_key=STATE_METADATA_KEY,
+            state_type=PerformanceTestingState,
+            default_factory=lambda: PerformanceTestingState(session_id=str(uuid.uuid4())[:8]),
+        )
 
     def _persist_state(self, state: PerformanceTestingState, context: Any) -> None:
         if hasattr(context, "context_bundle") and isinstance(context.context_bundle, dict):

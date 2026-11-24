@@ -19,6 +19,11 @@ from typing import Any, Awaitable, Callable
 from uuid import uuid4
 
 from src.application.reporting.report_template_service import ReportTemplateService
+from src.application.runtime.mode_state_recovery import (
+    ModeStateRecoveryRequired,
+    mode_state_recovery_output,
+    restore_mode_state,
+)
 from src.application.security.execution_monitor import SecurityExecutionMonitor
 from src.application.security.finding_normalizer import FindingNormalizer
 from src.application.security.risk_policy import SecurityRiskPolicy
@@ -539,7 +544,10 @@ class SecurityTestingModeRuntime:
             )
             return await self._execute_dispatched_task(arguments, context)
 
-        state = self._restore_state(context)
+        try:
+            state = self._restore_state(context)
+        except ModeStateRecoveryRequired as exc:
+            return mode_state_recovery_output(exc)
         request = self._build_request(arguments, context)
         logger.info(
             "security_campaign_entry %s",
@@ -3544,14 +3552,13 @@ class SecurityTestingModeRuntime:
         cached = self._state_cache.get(session_id)
         if cached is not None:
             return cached.model_copy(deep=True)
-        bundle = getattr(context, "context_bundle", None) or {}
-        raw = bundle.get(STATE_METADATA_KEY)
-        if isinstance(raw, dict):
-            try:
-                return SecurityTestingState.model_validate(raw)
-            except Exception:
-                pass
-        return SecurityTestingState()
+        return restore_mode_state(
+            context,
+            mode_key="security_testing",
+            state_key=STATE_METADATA_KEY,
+            state_type=SecurityTestingState,
+            default_factory=SecurityTestingState,
+        )
 
     def _persist_state(self, state: SecurityTestingState, context: Any) -> None:
         state.last_updated_at = datetime.now(timezone.utc).isoformat()

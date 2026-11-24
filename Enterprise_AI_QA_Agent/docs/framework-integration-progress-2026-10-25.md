@@ -31452,3 +31452,33 @@ JUnit 原件 `.codex-logs/a3-browser-stream-consumer-first.xml` 保留在未跟�
 | A3／H06／§10.1、§11（cleanup receipt commit loss 后由独立 Redis Stream consumer 查询／结算原 cleanup 操作） | §752 Docker receipt；§774 Docker 查询恢复；§796／§797 Browser scope 边界；§798 spawned handler；§799 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_browser_cleanup_recovers_closed_scope_after_receipt_commit_loss`；测试扩展，无生产改动 | same-process、spawned handler、spawned RedisTaskWorker 三正例及 §797 负例共 4 passed；原 delivery ACK、receipt、查询 journal、quota 与 adapter 调用断言通过；基线消费者五模块 222 passed（§798） | 只验证本机 Chromium、closed native scope 与本地 PG/Redis delivery；没有验证长运行独立 service 的生命周期、远程 browser host、其它资源类型与完整 A3/E3/E4。H07 自然租约根因、A2-2 个人裁决身份、A2-3/B/C/D/E/F 与 P0 其它窗口继续开放 | 本步提交 ID 见交付 | |
 
 该子步确认原 Redis delivery 可交给新 consumer 消费并 ACK，未添加第二套恢复规则。它不解决 H07，自然租约失败仍依 §796／§797 的原证据保持待定位；overall goal 继续 active，全系统估时仍为 **4–8 周有效开发与验收**，另计外部身份、供应商费用限制、跨主机环境与发布窗口。
+
+## 800. v4 E／§12.2、§13.3、§15：API／性能／安全模式损坏状态统一停止自动重执行（2026-11-24）
+
+### 依据、根因与做法
+
+复核 `ApiTestingModeRuntime._restore_state()`、`PerformanceTestingModeRuntime._restore_state()`、`SecurityTestingModeRuntime._restore_state()` 后确认三处均把已存在状态的解析异常吞掉并返回新状态。API／安全模式的 `phase` 是可扩展字符串，单独塞入未知 phase 不能构成可靠的反例；损坏的嵌套请求模型才会真实触发 Pydantic 校验失败。性能模式使用 Literal phase，原先把该失败转成通用 `error` 并覆盖上下文。若此前 HTTP 请求、压测 Runner 或安全工具效果已发生，状态解析失败后从空状态继续可能重复外部操作；另有非字典 `context_bundle` 被当作“无历史状态”的路径。
+
+参考位置 → 解决的问题 → 本项目采用方式：上述三个同类恢复方法、API 的 owner-bound Task Executor、性能的 `PerfRunnerService`、安全模式的 owner-bound dispatched task → 三种模式分别静默重置，缺少统一的持久状态存在性与不可恢复边界 → 新增 `application/runtime/mode_state_recovery.py` 作为单一恢复契约：只有状态 bundle／模式状态键确实缺席才创建新状态；bundle 类型错误、状态值类型错误或模型校验失败均记录不含原状态正文的结构化日志并抛出 `ModeStateRecoveryRequired`。三个普通模式入口在任何 phase advance 前统一返回 `recovery_required`，不覆盖原 bundle；API／安全的 owner-bound dispatched task 仍由原任务协议处理，P4 bootstrap 直接传播恢复错误而不生成新 Campaign。没有新增调度器、状态 fallback 或 Runner 分支。
+
+### TDD 与实际验证
+
+初始反例先使用 `phase="unknown_phase"`，红测显示 API／安全模型把 phase 当普通字符串接受、确实进入 `_advance`；该输入不能证明解析失败，于是保留原断言并改用非法嵌套 `request` 模型，同时覆盖非法外层 bundle。修复前最终三模式测试 **3 failed**：API spy 观察到进入 phase advance；性能入口把故障归类成普通 `error`；安全入口把坏状态推进并返回 `partial`。spy 在 phase advance 边界即停止，不执行 HTTP／JMeter／安全目标，也没有发起外部调用。
+
+修复后 `tests/test_mode_state_recovery.py` 覆盖 API／性能／安全 × 外层 bundle 非字典、状态值非对象、嵌套模型不合法三类输入，共 **9 passed**。断言确认 `status=recovery_required`、`ok=false`、原因码 `persisted_state_invalid`、原始上下文逐字不变、无私人状态字段进入响应或日志，且没有调用 `_advance`。
+
+工作目录 `Agent_Server`，解释器 `E:\\MiniConda3\\envs\\Agent\\python.exe`：
+
+- 红测：`python -X utf8 -m pytest tests/test_mode_state_recovery.py -q --tb=short` → 三种入口均失败于原契约；API 到达 advance，性能返回普通 error，安全返回 partial。
+- 目标绿测：`python -X utf8 -m pytest tests/test_mode_state_recovery.py -q -rs --tb=short` → **9 passed**。
+- API／安全／性能消费回归（`test_api_mode_session_isolation.py`、`test_api_mode_skills.py`、`test_api_report_credentials_product.py`、`test_security_mode_skills.py`、`test_security_report_product.py`、`test_security_approval_boundary.py`、`test_security_continuous_pentest_upgrade.py` 及性能 Runner／项目隔离／报告／契约／适配器模块）→ **209 passed，8 skipped**。skip 为真实 MySQL／PG／Redis／完整 App／Chromium、Kali、额外 HTTP/K6 环境项，不计通过。
+- 本轮对当前源码再次复核：相同恢复矩阵 **9 passed**；显式选取的 17 个 API／安全／性能消费模块 **143 passed，3 skipped**；`py_compile` 和 `git diff --check` 通过。三个 skip 是 MySQL／PG／Redis／完整 App／Chromium、Kali 或实际 k6 依赖的产品级验收入口，未算通过；该窄化复核不替代上一条 209／8 广覆盖记录。
+- `python -X utf8 -m py_compile` 对共享恢复模块、三个模式 Runtime 和新测试通过；作用域 `git diff --check` 通过。Ruff 执行探测结果为 `No module named ruff`，未安装；mypy 未运行。
+
+本步没有启动容器或服务，没有连接共享 PostgreSQL／Redis／RustFS／MySQL，没有触发 JMeter、浏览器、安全工具、模型供应商或业务目标。独立 PG19／pgvector 0.8.6 与 Redis 已运行但本子步不依赖它们；不重复构建该镜像。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.3、§15（跨模式 Runner 状态损坏时不重建空状态、不盲目重执行） | §794 独立 API／Runner 基线；§795 P0 严格消息复核；§798–§799 A3 Worker receipt 接管；§800 本步 | `Agent_Server/src/application/runtime/mode_state_recovery.py`；API／性能／安全三个 `runtime.py`；`Agent_Server/tests/test_mode_state_recovery.py` | 红测三模式 3 failed；新状态恢复矩阵 9 passed；跨模式消费回归 209 passed／8 skip；py_compile／diff check 通过；Ruff 不可用，mypy 未运行 | 只关闭“持久状态损坏后被当成新运行”这一公共恢复边界；不替代 API／安全／性能模式的真实目标／完整 Harness、E3/E4。P0 H07 自然短租约根因、A2-2 无 SSO 的个人裁决、A2-3、A3 其它资源、B/C/D/E/F 与全系统验收继续开放 | 与本节代码／测试同一提交，ID 见交付 | |
+
+该架构修复止于三种模式的状态恢复入口；它不会声称已有 Runner 外部效果可自动判定，只在材料不可解析时停下并保留原件供核对。整体 goal 继续 active，全系统有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用限制、真实目标窗口、跨主机与发布窗口另计。
