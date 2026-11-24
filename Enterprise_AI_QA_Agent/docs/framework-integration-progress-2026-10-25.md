@@ -31554,3 +31554,35 @@ JUnit 原件 `.codex-logs/a3-browser-stream-consumer-first.xml` 保留在未跟�
 | C／§6.3、§13.3 H07（短 lease 期间真实 Browser 创建与自然续租） | §681／§748／§764 历史时钟／TTL 诊断；§796–§797 原失败；§803 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_inventory_recovers_browser_when_redis_ownership_is_lost`；只加显式 command-success 断言；隔离监控脚本及原始证据不入版本控制 | 原失败 JUnit 保留；当前 Chromium＋隔离 PG19／Redis DB14 监控样本 1 passed；修改后目标 1 passed；无 skip | 仅证明这一次负载下成功建 session、之后按测试设计删除 owner key 并恢复；历史 `lease_missing` 未复现，根因仍未知。1.804 秒最大间隔提示 2 秒样本余量有限，但不能据此归因；H07、其它 P0 出口和完整 C 仍开放 | `50fcb286e` | |
 
 本步修复的是失败测试的归因缺口，不是 Redis 租约根因；短租约历史失败继续作为有效失败证据。按 v4 §15，该未定的 C/H07 环境问题不阻断无依赖阶段。整体 goal 继续 active；全系统粗估仍为 **4–8 周有效开发与验收**，个人裁决身份、供应商费用限制、真实目标授权、跨主机环境及发布窗口另计。
+
+## 804. v4 P0／§8.3、C／H12／§13.3：当前源码固定版 saver 官方 conformance 与 Delta/fencing 矩阵复验（2026-11-24）
+
+### 依据、范围与续接
+
+承接 §802 当前审批恢复 `messages` 严格比较矩阵，以及 §719 已固定的 checkpoint-postgres 3.1.2 官方 conformance 入口。先确认当前 `HEAD` 仍使用项目固定 `langgraph-checkpoint-postgres==3.1.2`，官方源码路径 `Agent_Server/.codex-logs/d315/upstream` 的 revision 为 `fde3068970679184b68d3d068a92c83c966a4888`；测试会逐文件校验 17 个官方 Python 源文件摘要。参照位置 → 解决的问题 → 本项目采用方式：§719 `tests/test_framework_saver_conformance.py`、`tests/test_framework_checkpoint_fencing.py`、`tests/test_framework_delta_replay_order.py` → §719 历史绿色不能证明当前 HEAD 仍符合官方固定版存储／Delta 顺序合同 → 不改生产或测试代码，复用该固定官方测试源码、现有 conformance gate 与项目隔离服务包装器，在专属 PG19／Redis 环境重跑完整三模块。
+
+P0 `messages` 的原失败根因与完整审批强杀比较仍以 §53–54、§802 为准；本节补验 saver/conformance 消费链，不覆盖审批强杀全身份矩阵，也不关闭 C/H12 的备份恢复与 E3/E4。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。测试由 `tests.isolated_live_services` 预检并仅连接 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；conformance 每个能力使用新 UUID schema 并只删除本次创建的 schema。
+
+```powershell
+$env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=(Resolve-Path '.codex-logs/d315/upstream').Path
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_saver_conformance.py tests/test_framework_checkpoint_fencing.py `
+  tests/test_framework_delta_replay_order.py -p no:cacheprovider `
+  --basetemp=.codex-logs/p0-saver-current-20261124-full -q -rs --tb=short `
+  --junitxml=.codex-logs/p0-saver-current-20261124-full.xml
+# 23 passed／37.73 秒，无 pytest skip。
+```
+
+结果与 §719 一致：官方支持的 `put`、`put_writes`、`get_tuple`、`list`、`delete_thread`、`delta_channel_history` 六项通过；缺 Delta reader 的负对照被项目 gate 拒绝；`delete_for_runs`、`copy_thread`、`prune` 仍是未实现扩展，未记为通过。当前运行没有连接共享 `bigdata-major`／5432、共享 Redis、供应商、RustFS 或业务目标，没有修改共享服务配置、依赖或生产路由。JUnit 与原始运行材料仅存于未跟踪 `.codex-logs/`，不纳入版本控制。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3 固定 saver/Delta 次序；C／H12／§13.3 官方存储能力 | §54 根因；§312 首次官方验收；§719 旧 HEAD 复验；§802 审批恢复严格比较；§804 当前复验 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；本节无代码改动 | 固定官方源码 17 文件摘要门通过；三模块当前隔离 PG/Redis 矩阵 23 passed、无 pytest skip | 只确认当前 saver 基础／支持能力、owner fence 与 Delta 顺序子出口；三项官方扩展未实现，H07 自然短租约首因、P0 其它窗口、H12 备份恢复/E3/E4、A2-2 个人身份、A2-3/A3/B/C/D/E/F 与全系统验收继续开放 | 文档独立提交，ID 见交付 | |
+
+本节为当前源码验收记录，不替代后续实现与跨层子步；goal 保持 active，整体有效开发与验收粗估仍为 **4–8 周**，外部身份、费用硬上限、目标授权、跨主机与发布窗口另计。
