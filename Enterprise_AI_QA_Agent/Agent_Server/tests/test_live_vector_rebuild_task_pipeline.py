@@ -37,6 +37,8 @@ def _run_vector_rebuild_worker_process(
     pause_after_first_write=False,
     activation_ready=None,
     pause_after_activation=False,
+    completion_ready=None,
+    pause_after_completion=False,
 ):
     async def run():
         settings = get_settings().model_copy(deep=True)
@@ -108,6 +110,14 @@ def _run_vector_rebuild_worker_process(
                     await asyncio.Event().wait()
                 return index
 
+        class IsolatedJobStore(PostgresVectorRebuildJobStore):
+            async def complete(self, *args, **kwargs):
+                completed = await super().complete(*args, **kwargs)
+                if completed and pause_after_completion:
+                    completion_ready.set()
+                    await asyncio.Event().wait()
+                return completed
+
         queue = RedisTaskQueue(settings.database.redis_url, stream=stream, group=group)
         vector = IsolatedVectorStore(settings.database.redis_url)
         await queue.connect()
@@ -121,7 +131,7 @@ def _run_vector_rebuild_worker_process(
                 consumer=worker_id,
                 handler=VectorRebuildTaskHandler(
                     service,
-                    PostgresVectorRebuildJobStore(settings, lease_seconds=1),
+                    IsolatedJobStore(settings, lease_seconds=1),
                     worker_id=worker_id,
                 ),
                 block_ms=0,
@@ -131,8 +141,11 @@ def _run_vector_rebuild_worker_process(
                 retry_max_ms=10,
                 task_timeout_seconds=30,
             )
-            if await worker.run_once() != 1:
-                raise AssertionError("Vector rebuild child worker did not process one task")
+            deadline = asyncio.get_running_loop().time() + 5
+            while not await worker.run_once():
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise AssertionError("Vector rebuild child worker did not process one task")
+                await asyncio.sleep(0.02)
         finally:
             await vector.close()
             await queue.close()
@@ -149,7 +162,8 @@ def _run_vector_rebuild_worker_process(
 )
 @pytest.mark.asyncio
 @pytest.mark.parametrize("recovery_mode", [
-    "complete", "task_cancel", "worker_process_kill", "worker_process_kill_after_activation",
+    "complete", "task_cancel", "worker_process_kill",
+    "worker_process_kill_after_activation", "worker_process_kill_after_pg_complete",
 ])
 async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
     interrupt_after_first_replica = recovery_mode != "complete"
@@ -354,14 +368,24 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
             )
             assert await recovery.run_once() == 1
             assert await queue.pending() == []
-        elif recovery_mode in {"worker_process_kill", "worker_process_kill_after_activation"}:
+        elif recovery_mode in {
+            "worker_process_kill",
+            "worker_process_kill_after_activation",
+            "worker_process_kill_after_pg_complete",
+        }:
             spawn = multiprocessing.get_context("spawn")
             first_write_ready = spawn.Event()
             activation_ready = spawn.Event()
+            completion_ready = spawn.Event()
             worker_id = f"worker-{suffix}"
             kill_after_first_write = recovery_mode == "worker_process_kill"
             kill_after_activation = recovery_mode == "worker_process_kill_after_activation"
-            ready_event = first_write_ready if kill_after_first_write else activation_ready
+            kill_after_pg_complete = recovery_mode == "worker_process_kill_after_pg_complete"
+            ready_event = (
+                first_write_ready if kill_after_first_write
+                else activation_ready if kill_after_activation
+                else completion_ready
+            )
             killed_worker = spawn.Process(
                 target=_run_vector_rebuild_worker_process,
                 args=(
@@ -371,6 +395,8 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
                     kill_after_first_write,
                     activation_ready if kill_after_activation else None,
                     kill_after_activation,
+                    completion_ready if kill_after_pg_complete else None,
+                    kill_after_pg_complete,
                 ),
             )
             killed_worker.start()
@@ -388,11 +414,18 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
 
             interrupted = await jobs.get(task_id)
             assert interrupted is not None
-            assert interrupted.status == (
-                "index_building" if kill_after_first_write else "index_validating"
+            expected_interrupted_status = (
+                "index_building" if kill_after_first_write
+                else "index_validating" if kill_after_activation
+                else "index_activated"
             )
+            assert interrupted.status == expected_interrupted_status
             assert interrupted.replicated == (0 if kill_after_first_write else 2)
             assert interrupted.last_error_type is None
+            if kill_after_pg_complete:
+                assert interrupted.attempts == 1
+                assert interrupted.worker_id is None and interrupted.lease_expires_at is None
+                assert interrupted.completed_at is not None
             await vector.connect()
             assert await vector._client.exists(
                 vector.prefix("memory", version) + "memory-1",
@@ -400,11 +433,12 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
             assert await vector.get_active_version(entity="memory") == (
                 None if kill_after_first_write else version
             )
-            if kill_after_activation:
+            if kill_after_activation or kill_after_pg_complete:
                 assert await vector.document_count(entity="memory", embedding_version=version) == 2
             assert len(await queue.pending()) == 1
 
-            await wait_for_lease_expiry()
+            if not kill_after_pg_complete:
+                await wait_for_lease_expiry()
             recovery_consumer = f"worker-{suffix}-recovered"
             recovery_worker = spawn.Process(
                 target=_run_vector_rebuild_worker_process,
@@ -431,7 +465,9 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
         job = await jobs.get(task_id)
         assert job is not None
         assert job.status == "index_activated"
-        assert job.attempts == (1 if recovery_mode == "complete" else 2)
+        assert job.attempts == (
+            1 if recovery_mode in {"complete", "worker_process_kill_after_pg_complete"} else 2
+        )
         assert job.worker_id is None and job.lease_expires_at is None
         assert job.last_error_type is None
         assert job.dimension == 2

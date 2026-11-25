@@ -33800,3 +33800,48 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
 | A3／§10.1、§11、§13.3 H06（派生索引已激活、job 未终态时 OS Worker 强杀与恢复） | §857 完成链；§860 task cancellation；§861 首条写后强杀；§862 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`；本步无生产代码变更 | active-before-PG-complete 单项 1 passed；四路径完整 live pipeline 4 passed；PG19＋独立 RedisSearch；py_compile／diff check 和 PG/Redis/容器清理核验通过 | 只验证 Memory rebuild 在 active pointer 已切、PG terminal 未写窗口；其他 kill 点、真实 embedding provider、常驻 Worker／跨主机、其它资源类型及 A3/H06 总体验收仍待；H07、A2-2 身份、B/C/D/E/F 与 E3/E4 仍开放 | 本步测试与进度记录同一提交，commit ID 见后续章节 |
 
 本步只验证已验证派生索引的重复激活与 PG 终结恢复，不将四个本地窗口扩大为所有故障点，也不代表 A3 或整体 v4 完成。goal 保持 active；整体有效开发与验收仍粗估 4–8 周，身份平台、供应商费用上限、业务目标授权、跨主机及发布窗口另计。
+
+## 863. v4 A3／§10.1、§11、§13.3 H06、§15：PG 终态提交后、Redis ACK 前 Worker OS 强杀恢复（2026-11-25）
+
+承接 §862 的 active pointer 已提交、PG job 尚未终态的强杀窗口，本步覆盖其后紧邻的消息确认窗口：`PostgresVectorRebuildJobStore.complete` 已提交终态，但 handler 尚未返回、Redis Stream delivery 尚未 ACK 时，Worker 被 OS 强杀。参考位置 → 解决的问题 → 本项目采用方式：§861／§862 已有 `multiprocessing.spawn`、真实 `Process.kill()` 与 PEL 原投递恢复模式，证明副作用提交与进程崩溃的先后关系 → 补上“PG 已终态而 Redis 仍 pending”时的丢 ACK 窗口 → 在隔离 worker 子进程的 job store `complete` 返回后暂停，父进程确认 PG 终态和 Redis pending 后强杀；新 consumer 从原 delivery 恢复，验证终态 job 不重领、不重复执行并完成 ACK。
+
+调用链查证显示当前生产实现已有统一处理：`PostgresVectorRebuildJobStore.begin` 不领取终态 job；`VectorRebuildTaskHandler` 对终态 job 直接正常返回；`RedisTaskWorker` 在 handler 正常返回后 ACK。此次未观察到运行时缺陷，因此不改生产代码；新增的是该窄窗口的真实集成回归覆盖。新用例首次运行即通过，没有人为制造红测或削弱断言。
+
+### 当前源码实际验证
+
+仅修改 `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`。隔离 PG19／pgvector 0.8.6 固定在 `127.0.0.1:55439/qa_agent_test`；RedisSearch 使用本机缓存镜像 `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，单次临时容器，无卷、128 MiB、仅映射 `127.0.0.1:58641`，使用 DB0。未拉镜像；未连接共享开发 PostgreSQL／Redis、供应商或业务目标。
+
+```powershell
+# 环境：QA_ISOLATED_REDIS_CONTAINER=aiqa-v4-redis-test-vector-h06-20261125
+#       QA_ISOLATED_REDIS_HOST_PORT=58641，QA_ISOLATED_REDIS_DATABASE=0
+#       RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS=1
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_pg_complete]' `
+  -q -x -rs --tb=short
+# 1 passed／3.72 秒；0 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_vector_rebuild_task_pipeline.py -q -x -rs --tb=short
+# 正常、task cancel、首条写后强杀、激活后强杀、PG 终态后 ACK 前强杀：5 passed／12.96 秒
+
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_vector_rebuild_job_store.py tests/test_vector_rebuild_task_dispatch.py `
+  tests/test_vector_rebuild_schema_lifecycle.py tests/test_memory_vector_rebuild.py `
+  tests/test_postgres_task_outbox.py tests/test_postgres_task_outbox_relay.py `
+  tests/test_postgres_task_outbox_multistream.py tests/test_redis_task_worker.py `
+  tests/test_redis_task_queue.py tests/test_redis_task_retry.py -q -x -rs --tb=short
+# 63 passed／24.09 秒；0 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
+  tests/test_live_vector_rebuild_task_pipeline.py
+# compile 通过；限定文件 git diff --check 通过
+```
+
+强杀前的真实样本为：PG job `index_activated`、attempts=1、`worker_id` 与 lease 已清空、`completed_at` 已写；Redis 中原 delivery 仍 pending，2 个 Search 文档与 active version 已存在。新 consumer 只确认 PG 终态并 ACK 原投递；最终 attempts 仍为 1、pending 为空，向量数和 active version 不变。单项、五路径 pipeline 与 A3 消费组均通过。收尾检查：临时 Redis DB0 `DBSIZE=0`、`FT._LIST=[]`；PG 无本组 outbox/job 临时表；专用容器已移除、端口 58641 已释放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（PG 终态提交后、原 Redis delivery ACK 前的 OS Worker 强杀与恢复）；§15 | §857 完成链；§860 进程内取消；§861 首条写后强杀；§862 active pointer 后强杀；§863 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 增加 `worker_process_kill_after_pg_complete`；生产源码未改 | PG19／pgvector 0.8.6＋专用 RedisSearch DB0；单项 1 passed、完整 pipeline 5 passed、A3 消费组 63 passed；py_compile／diff check 通过；PG／Redis／容器资源清理核验通过 | 只验证 Memory rebuild 在 PG 终态后、Redis ACK 前的本机进程强杀窗口；常驻 Worker／跨主机、真实 embedding provider、其它资源类型和 A3/H06 总体验收仍待；H07、A2-2 个人身份、B/C/D/E/F 与 E3/E4 仍开放 | 本步测试与进度记录同一提交；commit ID 以交付记录为准 |
+
+本步为当前实现补充一个尚未覆盖的确认窗口证据，不把本地固定 Memory fixture 扩大为生产 provider、所有 Worker 部署形态或整体 A3 完成。goal 保持 active；整体有效开发与验收仍粗估 4–8 周，站点身份、供应商费用上限、真实业务目标授权、跨主机及发布窗口另计。
