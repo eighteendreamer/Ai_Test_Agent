@@ -33675,3 +33675,19 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | D 代码审查首模式／§12.2；质量基线与来源追溯／§13.4；当前源码复验／§15 | §849–§850 捕获实现与提交映射；§858 当前隔离复验 | `Agent_Server/scripts/capture_code_review_quality.py`；`Agent_Server/tests/test_code_review_quality_capture.py`；本步无代码／测试修改 | PG19／pgvector 0.8.6＋Redis 8.10.3 DB15 隔离入口；4 passed、0 skip/failure/error/deselect；fixture 持久资源清理通过 | 仅验证原始结果的本地合成捕获与持久证明链；真实供应商质量／计费和硬费用上限、已授权真实固定项目的基线、独立 API／Worker CLI、个人裁决身份（当前无站点 SSO）、全模式迁移、D 全阶段与 E3/E4 仍待。P0 其它部署／备份出口、H07、A1/A2/A3/B/C/E/F 及整体目标继续开放 | 本节与实施记录同一提交，commit ID 见后续章节 |
 
 本步只关闭代码审查质量捕获在隔离 PG／Redis 与受控本地 provider／对象客户端下的当前持久消费出口；不把受控回答登记为质量得分或供应商基线，不代表 D 或整体 v4 完成。goal 继续 active；整体有效开发与验收粗估仍为 4–8 周，身份平台、供应商费用上限、真实目标授权、跨主机与发布窗口另计。
+
+## 859. v4 A2-3／§10.1、§14.1、§15：普通消息 projected settlement 当前完整模块复验（2026-11-25）
+
+承接 §834 对 Dispatcher 统一续租后普通消息 settlement 模块的当前验证；本次重新运行当前 checkout 的完整 `test_framework_projected_settlement.py`，确认近期 A2-2 终态材料改动之后普通消息仍只复核并结算原任务，不回退到 Session／Runtime／finalizer 重执行。测试通过既有隔离入口连接 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；不连接共享开发库，无源码或测试行为改动。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_projected_settlement.py -q -x -rs --tb=short
+# 54 passed／204.51 秒；0 skip、failure、error
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（projected 后只结算原任务；当前兼容读者／Dispatch 消费回归） | §801、§834 普通消息历史矩阵；§859 当前源码复验 | `Agent_Server/tests/test_framework_projected_settlement.py` 与其当前消费者；本步无源码／测试修改 | 独立 PG19／Redis15 完整模块 54 passed／204.51 秒，0 skip/failure/error | 只验证普通消息 projected settlement 当前模块；审批 settlement 以 §835 为既有证据，尚未因本步重跑；A2-3 全部署／跨主机出口、H07 自然短租约根因、A2-2 个人 principal（无站点 SSO）、A3/B/C/D/E/F 及 E3/E4 仍待 | 本节与实施记录同一提交，commit ID 见后续章节 |
+
+本步是当前源码完整模块复验，不将单模块结果扩大为 A2-3、H07 或整体 v4 完成。goal 继续 active；整体剩余有效开发与验收仍粗估 4–8 周，身份平台、供应商费用上限、真实目标授权、跨主机和发布窗口另计。
