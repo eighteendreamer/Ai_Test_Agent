@@ -351,8 +351,9 @@ async def test_native_terminal_and_settled_response_survive_kill_but_do_not_inve
 @pytest.mark.asyncio
 @pytest.mark.parametrize("transport", TRANSPORTS)
 @pytest.mark.parametrize("window", ["after_subagent_graph_return", "after_subagent_event_completion"])
+@pytest.mark.parametrize("callback_outcome", ["completed", "failed"])
 async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill(
-    admission, tmp_path, monkeypatch, transport, window,
+    admission, tmp_path, monkeypatch, transport, window, callback_outcome,
 ):
     from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
     from src.application.deep_agents.model_call_middleware import configure_model_policy
@@ -369,7 +370,9 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
     waiting = Redis.from_url(h.settings.database.redis_url, decode_responses=True, socket_timeout=90)
     provider, process = DeepAgentCheckpointProvider(h.settings), None
     reply = _tool_reply(transport)
-    subagent_args = {"description": "Inspect the controlled project", "subagent_type": "code-review-researcher"}
+    subagent_args = {"description": "Inspect the controlled project"}
+    if callback_outcome == "completed":
+        subagent_args["subagent_type"] = "code-review-researcher"
     if transport == "openai_chat_completions":
         reply["choices"][0]["message"]["tool_calls"][0]["function"] = {
             "name": "task", "arguments": json.dumps(subagent_args)}
@@ -436,12 +439,14 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
                 "anthropic_messages": "/v1/messages",
                 "google_gemini_generate_content": "/v1beta/models/fixture-model:generateContent",
             }[transport]
-            assert len(requests) == 3
+            expected_request_count = 3 if callback_outcome == "completed" else 2
+            assert len(requests) == expected_request_count
             paths = [request["path"] for request in requests]
             if transport == "google_gemini_generate_content":
-                assert paths == [expected_path.replace(":generateContent", ":streamGenerateContent?alt=sse")] * 3
+                assert paths == ([expected_path.replace(":generateContent", ":streamGenerateContent?alt=sse")]
+                    * expected_request_count)
             else:
-                assert paths == [expected_path] * 3
+                assert paths == [expected_path] * expected_request_count
             if window == "after_subagent_graph_return":
                 from copy import deepcopy
                 from dataclasses import replace
@@ -456,7 +461,7 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
                 assert not process.is_alive() and process.exitcode != 0
                 saved_events, budget = await h.store.list_events(h.session_id), await h.calls.snapshot(h.binding)
                 assert not any(item.type == "runtime.event_log_completed" for item in saved_events)
-                assert len(requests) == len(budget.calls) == 3
+                assert len(requests) == len(budget.calls) == expected_request_count
                 def forbidden(*args, **kwargs):
                     pytest.fail("Unsealed original callback read attempted execution")
                 reader = DeepAgentRuntimeAdapter(model_resolver=forbidden, skill_registry=SkillRegistry(),
@@ -489,14 +494,24 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
                             await FrameworkRuntimeResults(h.tasks).read_completed_message(h.binding, task.id,
                                 native_reader=reader.open_native_reader)
                     assert await h.store.list_events(h.session_id) == saved_events
-                    assert await h.calls.snapshot(h.binding) == budget and len(requests) == 3
+                    assert await h.calls.snapshot(h.binding) == budget and len(requests) == expected_request_count
                 reconstructed = await FrameworkRuntimeResults(h.tasks).read_completed_message(h.binding, task.id,
                     native_reader=reader.open_native_reader)
                 assert reconstructed.completion is None
                 assert reconstructed.runtime_result.output_text == observed["output_text"]
                 assert reconstructed.runtime_result.state["framework_messages"] == observed["framework_messages"]
                 assert reconstructed.runtime_result.state["cognitive_subagent_events"] == observed["subagent_events"]
-                assert [item["type"] for item in observed["subagent_events"]] == ["started", "completed"]
+                assert [item["type"] for item in observed["subagent_events"]] == ["started", callback_outcome]
+                if callback_outcome == "failed":
+                    from langchain_core.messages import AIMessage, ToolMessage
+                    from src.application.deep_agents.framework_transcript import deserialize_messages
+
+                    native_messages = deserialize_messages(reconstructed.runtime_result.state["framework_messages"])
+                    task_call, = [call for message in native_messages if isinstance(message, AIMessage)
+                        for call in message.tool_calls if call["name"] == "task"]
+                    error_message, = [message for message in native_messages if isinstance(message, ToolMessage)
+                        and message.tool_call_id == task_call["id"]]
+                    assert error_message.status == "error" and "subagent_type: Field required" in error_message.content
                 assert reconstructed.runtime_result.state["model_response_summary"]["root_model_budget"] == observed["metadata"]["root_model_budget"]
                 assert await h.store.list_events(h.session_id) == saved_events and await h.calls.snapshot(h.binding) == budget
                 assert await h.store.get_latest_snapshot(h.session_id) is None
@@ -516,7 +531,7 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
                 assert (await h.tasks.get(successor.id)).status == "completed"
                 assert (await stage(h, task)).phase == "projected"
                 assert await h.tasks.get(task.id) == expired
-                assert len(requests) == 3 and await h.calls.snapshot(h.binding) == budget
+                assert len(requests) == expected_request_count and await h.calls.snapshot(h.binding) == budget
                 assert len([event for event in await h.store.list_events(h.session_id) if event.type == "runtime.event_log_completed"]) == 1
                 assert len([event for event in await h.store.list_events(h.session_id) if event.type == "turn.completed"]) == 1
                 return
@@ -535,14 +550,15 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
             facts = project_deep_agent_callback_facts(read.event_log, turn_id=h.binding.turn_id,
                 returned_event_offset=read.completion.returned_event_offset)
             assert facts.pilot_stage == facts.adapter_stage == "DA-E3"
-            assert [item["type"] for item in facts.subagent_events] == ["started", "completed"]
+            assert [item["type"] for item in facts.subagent_events] == ["started", callback_outcome]
             assert facts.subagent_events[0]["run_id"] == facts.subagent_events[1]["run_id"]
             assert facts.subagent_events == oracle.state["cognitive_subagent_events"]
             budget, saved_events = await h.calls.snapshot(h.binding), await h.store.list_events(h.session_id)
             original_budget = read.event_log[-1]["payload"]["root_model_budget"]
             assert read_model_budget_material(h.binding, original_budget) == budget
             assert oracle.state["model_response_summary"]["root_model_budget"] == original_budget
-            assert len(requests) == len(budget.calls) == 3 and all(call.phase == "completed" for call in budget.calls)
+            assert len(requests) == len(budget.calls) == expected_request_count and all(
+                call.phase == "completed" for call in budget.calls)
             model = Model(responses=[])
             adapter = DeepAgentRuntimeAdapter(model_resolver=None, skill_registry=SkillRegistry())
             kwargs, cleanup = adapter._configure_harness(model, read_only_filesystem_enabled=True,
@@ -580,7 +596,7 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
             finally:
                 if cleanup is not None:
                     cleanup()
-            assert len(requests) == 3 and await h.calls.snapshot(h.binding) == budget
+            assert len(requests) == expected_request_count and await h.calls.snapshot(h.binding) == budget
             assert await h.store.list_events(h.session_id) == saved_events
             assert await h.store.get_latest_snapshot(h.session_id) is None
             assert (await stage(h, task)).source_manifest == before.source_manifest
@@ -598,7 +614,7 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
                 native_reader=reader.open_native_reader)
             assert reconstructed.runtime_result.model_dump(mode="json") == oracle.model_dump(mode="json")
             assert reconstructed.source.attempt_id == active.attempt_id
-            assert len(requests) == 3 and await h.calls.snapshot(h.binding) == budget
+            assert len(requests) == expected_request_count and await h.calls.snapshot(h.binding) == budget
             assert await h.store.list_events(h.session_id) == events_before_read
             assert await h.store.get_latest_snapshot(h.session_id) is None
             assert (await stage(h, task)).source_manifest == before.source_manifest
@@ -613,7 +629,7 @@ async def test_official_subagent_original_callbacks_and_stages_survive_asset_gap
             assert (await h.tasks.get(successor.id)).status == "completed"
             assert (await stage(h, task)).phase == "projected"
             assert await h.tasks.get(task.id) == expired
-            assert len(requests) == 3 and await h.calls.snapshot(h.binding) == budget
+            assert len(requests) == expected_request_count and await h.calls.snapshot(h.binding) == budget
             assert len([event for event in await h.store.list_events(h.session_id) if event.type == "turn.completed"]) == 1
     finally:
         if process is not None and process.is_alive():

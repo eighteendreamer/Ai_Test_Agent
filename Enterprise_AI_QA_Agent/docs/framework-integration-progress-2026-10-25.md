@@ -33396,3 +33396,65 @@ git diff --check
 | A2-2／§9.2、§10.1（子代理 failed callback 保真；拒绝将未完成图导出为 Runtime 结果） | §849 | §849 所列固定 SDK callback、Runtime 显式事件映射、统一 callback projector、隔离 PG/Redis 投影及消息／审批读者回归 | 修复前 3 failed；修复后 callback/Runtime/projector 24 passed、Adapter 102 passed、投影模块 68 passed、message/approval 消费 11 passed、真实终态空窗回归 1 passed／43 deselected；compileall 与 diff check 通过 | 只关闭 failed callback 丢失／误标 completed 的子出口；没有 terminal 的真实失败图仍不准入；failed 事件下完整图终态到资产的端到端正例、A2-2其它材料／SSO、H07 与其余 v4 阶段继续开放 | `a5565e89d`（已提交，未推送） |
 
 本节只登记 §849 的提交身份，不增加完成范围，也不代表 A2-2 或整体 goal 完成。
+
+## 851. v4 A2-2／§9.2、§10.1、§13.3 H05/H11、§15：子代理 failed callback 终态资产空窗四协议复验（2026-11-25）
+
+### 依据、范围与本轮发现
+
+续接 §849 已提交的 `started/completed/failed` callback 持久事件与 §850 提交映射。按 v4 §9.2，callback 是必要材料，恢复必须读取原件；按 §10.1，仅原生图确实完成且材料齐全时才能从资产空窗恢复。本步补验先前缺少的组合：子代理工具以真实参数校验失败触发 `on_tool_error`，固定 LangGraph `ToolNode` 将该 `ToolInvocationError` 投影为原生错误 `ToolMessage`，根图继续正常完成，随后在结果资产形成前强杀并只读恢复。它不同于 §849 已确认的子代理模型异常导致根图未完成的负例。
+
+参考位置 → 解决的问题 → 本项目采用方式：固定 `langchain-core==1.6.10` `BaseTool.arun`（先 `on_tool_start`，参数解析失败时调用 `on_tool_error` 后重抛）与固定 `langgraph==1.2.12` `ToolNode._execute_tool_async`（将 `ValidationError` 包装为 `ToolInvocationError`，默认只把该类错误转为 `status="error"` 的 `ToolMessage`）；既有 `test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill` 已覆盖官方 SDK 成功 callback，但未覆盖 failed callback 后根图仍终态 → 在原四种 SDK loopback、同一独立 Worker、checkpoint／事件／只读结果 reader 与唯一 Runtime 投影上增加 `callback_outcome=failed`，以缺少必需 `subagent_type` 的真实 task 工具调用作为固定失败输入；不注入生产异常、不改 SDK 错误策略或恢复权限。
+
+未复现生产缺陷：现有实现可持久化 `started → failed`，保留合法原生错误工具消息并完成根图；故仅增加回归覆盖，没有改生产代码。错误 callback 仍在模型／工具操作之后按原消息协议生成根图终态；失败文本本身不被提升成测试判决。修复前历史未覆盖矩阵不作为一次失败运行记录，本步也没有人为关闭 callback 或削弱断言制造红灯。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，固定 Python `E:\MiniConda3\envs\Agent\python.exe`。需真实 PostgreSQL／Redis 的全部命令经 `tests.isolated_live_services` 预检独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；没有连接共享 `bigdata-major`／5432 或共享 Redis。
+
+```powershell
+# P0 当前源码前置：原审批强杀身份与 Delta/native terminal 消费者
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_approval_recovery.py `
+  -k "test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling and denied and after_applied and reconcile_after_commit" `
+  -q -x -rs --tb=short
+# 1 passed、30 deselected／55.20 秒
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_delta_replay_order.py tests/test_framework_native_terminal.py `
+  -q -x -rs --tb=short
+# 39 passed／33.23 秒，无 skip
+
+# 本步新增：官方四协议 × 资产前强杀的 failed callback（after graph return／after event completion）
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_terminal_gap.py `
+  -k "official_subagent_original_callbacks_and_stages_survive_asset_gap_kill and failed" `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-2-failed-subagent-asset-gap-20261125.xml
+# 8 passed、44 deselected／237.50 秒；JUnit 0 failure、0 error、0 skip
+
+# 同一四协议 × 两时点原 completed callback 路径回归
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_terminal_gap.py `
+  -k "official_subagent_original_callbacks_and_stages_survive_asset_gap_kill and completed" `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-2-completed-subagent-asset-gap-20261125.xml
+# 8 passed、44 deselected／204.26 秒；JUnit 0 failure、0 error、0 skip
+
+# 当前 callback 原件投影、固定 adapter、事件封口完整消费模块
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_turn_projection.py tests/test_deep_agent_runtime_adapter.py `
+  tests/test_framework_event_completion.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-2-failed-callback-consumers-20261125.xml
+# 236 passed／63.53 秒；JUnit 0 failure、0 error、0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q tests/test_framework_terminal_gap.py
+git diff --check -- Agent_Server/tests/test_framework_terminal_gap.py
+# compileall、diff check 均 exit 0
+```
+
+failed 路径实际保存两次模型请求（task 调用和根图回答），原账本均结算一次；completed 路径仍保存三次请求（根调用、子代理、根收尾）。原件读取分别核对 `started → failed`／`started → completed`、稳定 run identity、完整 native messages／checkpoint proof、根预算与 callback digest；failed 用例还核对错误 `ToolMessage.status == "error"` 且缺失字段诊断来自原 native 内容。两类路径都由独立恢复 Worker 消费原结果，不再调用模型、工具或图。JUnit 留在忽略日志目录，不提交。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 前置／§8.3；A2-2／§9.2、§10.1、§13.3 H05/H11、§15（failed callback 是必要材料；已终态图的资产空窗只读恢复） | §53–§54 原生 messages 根因；§830 P0 当前复核；§849 failed callback 持久化；§850 commit 映射；§851 本步 | `Agent_Server/tests/test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill`；既有 `runtime_adapter.py`、`runtime_service.py`、`turn_projection.py` 不变 | P0 精确强杀 1 passed／30 deselected；Delta/native 39 passed；failed callback 四协议 × 两时点 8 passed；completed 对照 8 passed；projection／adapter／event completion 236 passed；compileall／diff check 通过，均无 skip | 仅补齐可被 ToolNode 处理的 task 参数校验失败所触发 failed callback 终态空窗矩阵；未完成子代理模型异常仍无 native terminal 且不得导出；其余 A2-2 材料／无 SSO 的个人裁决身份、H07、A2-3/A3/B/C/D/E/F、真实供应商／领域 Runner／RustFS、跨主机与 E3/E4 仍开放 | 本步测试与记录同一提交，ID 见后续 §852 |
+
+本步只增加固定版本 SDK 与本地 loopback 的验收覆盖；不代表 A2-2、H05/H11、P0、任何领域 Runner 或整体 v4 完成。goal 保持 active；整体剩余有效开发与验收仍粗估 4–8 周，另计身份平台、供应商费用上限、真实目标授权、跨主机资源与发布窗口。
