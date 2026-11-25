@@ -33534,3 +33534,40 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services `
 | P0／§8.3（原生终态与完整 `messages` 严格相等、合法与漂移分支）；C-H12／§13.3（Delta/native 当前消费者） | §53–§54 根因与修复；§830 精确样本；§833 Saver／Delta；§854 当前完整消费组 | `Agent_Server/tests/test_framework_approval_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`；本步无源码／测试行为变更 | 当前隔离 PG19／Redis 同次 70 passed；JUnit 0 skip/failure/error；无共享服务连接 | 只复验这三个当前模块；P0 的其它部署／备份恢复出口、C-H07 自然短租约首因、A2-2 个人 principal 与其余 A1/A2/A3/B/C/D/E/F、E3/E4 仍开放 | 本节仅记录当前源码复验；commit ID 见交付 |
 
 本步没有把完整测试模块的绿色结果扩大成 P0/H07 或整体 v4 完成；goal 继续 active，整体剩余有效开发与验收粗估 4–8 周，外部身份、供应商费用上限、真实目标授权、跨主机及发布等待另计。
+
+## 855. v4 A2-2／§9.3、§10.1、§15：核实合法结构化空文本契约已实现（2026-11-25）
+
+### 方案现状描述与代码／进展记录的差异
+
+v4 §9.3 当前文字仍写着“资产可表达空串，但适配器要求非空 assistant”，并将合法结构化空文本列为待对齐边界；该现状描述早于实现。实施记录 §88 已实现显式选中且严格验证的 `FrameworkCognitiveResult` 无文本完成，§713 已有四协议 × 三强杀窗口资产空窗覆盖，§716 补有结构化审批的原生 transcript 回归。当前 `src/application/deep_agents/result_projection.py::project_deep_agent_result` 也明确规定：旧文本契约仍需非空 assistant；仅显式 `structured_output_version` 且 `structured_response` 通过 `FrameworkCognitiveResult` 校验才允许空输出；未选中的结构化值、缺失／无效结构化值和无依据空响应继续拒绝。因此本步不重复实现、不修改方案目标，也不将该契约扩大成外部模型／领域裁决能力。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，固定解释器 `E:\MiniConda3\envs\Agent\python.exe`。两个命令均经 `tests.isolated_live_services` 预检独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；没有连接共享数据库或真实供应商。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services `
+  tests/test_framework_structured_result.py `
+  tests/test_framework_approval_settlement.py::test_empty_native_response_without_structured_result_is_not_committed `
+  tests/test_framework_application_projection.py::test_exact_output_survives_store_restart_duplicate_delivery_and_second_owner_loss `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-2-structured-empty-current-20261125.xml
+# 49 passed／76.06 秒；JUnit 49 tests、0 failure、0 error、0 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services `
+  tests/test_framework_terminal_gap.py `
+  -k "native_terminal_and_settled_response_survive_kill_but_do_not_invent_application_result and True" `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-2-structured-terminal-gap-current-20261125.xml
+# 12 passed、40 deselected／159.46 秒；JUnit 12 tests、0 failure、0 error、0 skip。
+```
+
+第二组 JUnit 实际包含 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini 四种 SDK 适配协议，与 `after_graph_return`、`after_graph_events`、`after_event_completion` 三个资产前强杀点的完整笛卡尔组合；全部为 `structured_output=True`。它使用固定官方 SDK、loopback provider、独立 Worker／PG／Redis，断言合法结构化原件与空 `output_text` 经同一原生终态及只读投影保持一致；不是外部供应商调用、无真实费用或领域 Runner 判决。首组包含选定结构化结果正例、未选／缺失／任意结果拒绝、无依据空响应不提交、结构化审批与普通结果消费。
+
+没有生产／测试代码改动，因此不伪造本步红测。§88／§713 的实现先例与本次当前 checkout 两组实际绿测共同证明：v4 §9.3 的目标行为已有可复现实现，v4 该句仅是过时的现状描述。JUnit 保留在忽略日志目录；本步 `git diff --check` 仅覆盖进度记录，没有运行 `compileall`（无代码变更）。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2／§9.3、§10.1、§15（仅选定且校验通过的结构化结果允许无文本完成；原生强杀资产空窗只读重建） | §88 首次行为实现；§713 普通结构化空文本四协议 × 三窗口；§716 structured approval transcript；§855 当前源码差异与复验 | `Agent_Server/src/application/deep_agents/result_projection.py`、`src/schemas/framework_cognitive_result.py`；`tests/test_framework_structured_result.py`、`test_framework_terminal_gap.py`、`test_framework_approval_settlement.py`、`test_framework_application_projection.py`；本步无源码／测试变更 | 当前隔离 PG19／Redis 下 49 passed + 12 passed（另 40 deselected）；两份 JUnit 均 0 skip/failure/error；四协议 × 三强杀点全部通过 | 只确认此结构化空文本契约当前仍成立；真实供应商与端点费用上限、真实业务领域判决、其它 A2-2 材料／主机窗口、暂无 SSO 的个人裁决身份、H07、A1/A2-3/A3/B/C/D/E/F 及 E3/E4 仍开放 | 本节仅记录方案现状差异与当前测试；commit ID 见交付 |
+
+本节只将 v4 §9.3 的一项“待实现”现状改判为已有实现并按当前源码复验通过的子契约；不改写历史，不宣称 A2-2 或整体 v4 完成。goal 继续 active，整体有效开发与验收粗估 4–8 周，身份、供应商费用上限、真实目标授权、跨主机及发布等待另计。
