@@ -41,6 +41,8 @@ def _run_vector_rebuild_worker_process(
     pause_after_activation=False,
     completion_ready=None,
     pause_after_completion=False,
+    validation_ready=None,
+    pause_after_validation=False,
 ):
     async def run():
         settings = get_settings().model_copy(deep=True)
@@ -115,6 +117,13 @@ def _run_vector_rebuild_worker_process(
                     await asyncio.Event().wait()
                 return index
 
+            async def validate_replica(self, **kwargs):
+                result = await super().validate_replica(**kwargs)
+                if pause_after_validation:
+                    validation_ready.set()
+                    await asyncio.Event().wait()
+                return result
+
         class IsolatedJobStore(PostgresVectorRebuildJobStore):
             async def complete(self, *args, **kwargs):
                 completed = await super().complete(*args, **kwargs)
@@ -169,6 +178,7 @@ def _run_vector_rebuild_worker_process(
 @pytest.mark.parametrize("recovery_mode", [
     "complete", "task_cancel", "worker_process_kill",
     "worker_process_kill_after_replication",
+    "worker_process_kill_after_validation",
     "worker_process_kill_after_activation", "worker_process_kill_after_pg_complete",
 ])
 async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
@@ -380,6 +390,7 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
         elif recovery_mode in {
             "worker_process_kill",
             "worker_process_kill_after_replication",
+            "worker_process_kill_after_validation",
             "worker_process_kill_after_activation",
             "worker_process_kill_after_pg_complete",
         }:
@@ -388,14 +399,17 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
             replication_complete = spawn.Event()
             activation_ready = spawn.Event()
             completion_ready = spawn.Event()
+            validation_ready = spawn.Event()
             worker_id = f"worker-{suffix}"
             kill_after_first_write = recovery_mode == "worker_process_kill"
             kill_after_replication = recovery_mode == "worker_process_kill_after_replication"
+            kill_after_validation = recovery_mode == "worker_process_kill_after_validation"
             kill_after_activation = recovery_mode == "worker_process_kill_after_activation"
             kill_after_pg_complete = recovery_mode == "worker_process_kill_after_pg_complete"
             ready_event = (
                 first_write_ready if kill_after_first_write
                 else replication_complete if kill_after_replication
+                else validation_ready if kill_after_validation
                 else activation_ready if kill_after_activation
                 else completion_ready
             )
@@ -412,6 +426,8 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
                     kill_after_activation,
                     completion_ready if kill_after_pg_complete else None,
                     kill_after_pg_complete,
+                    validation_ready if kill_after_validation else None,
+                    kill_after_validation,
                 ),
             )
             killed_worker.start()
@@ -432,7 +448,7 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
             expected_interrupted_status = (
                 "index_building" if kill_after_first_write
                 else "index_building" if kill_after_replication
-                else "index_validating" if kill_after_activation
+                else "index_validating" if kill_after_validation or kill_after_activation
                 else "index_activated"
             )
             assert interrupted.status == expected_interrupted_status
@@ -449,13 +465,18 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
                 vector.prefix("memory", version) + "memory-1",
             ) == 1
             assert await vector.get_active_version(entity="memory") == (
-                None if kill_after_first_write or kill_after_replication else version
+                None
+                if kill_after_first_write or kill_after_replication or kill_after_validation
+                else version
             )
             if kill_after_replication:
                 assert await vector._client.exists(
                     vector.prefix("memory", version) + "memory-2",
                 ) == 1
-            if kill_after_replication or kill_after_activation or kill_after_pg_complete:
+            if (
+                kill_after_replication or kill_after_validation
+                or kill_after_activation or kill_after_pg_complete
+            ):
                 assert await vector.document_count(entity="memory", embedding_version=version) == 2
             assert len(await queue.pending()) == 1
 
