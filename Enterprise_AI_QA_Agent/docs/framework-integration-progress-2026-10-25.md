@@ -33244,3 +33244,11 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
 | D 代码审查首模式／§12.2、§15（树扫描截断元数据与上限边界） | §836–§844 路径隔离／来源边界；§845 本步 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`tests/test_code_review_project_tree_boundaries.py`；`tests/test_code_review_ssh_source.py` | 修复前 2 failed；修复后目标 2 passed；完整代码审查 218 passed／19 skipped；compileall 与 diff check 通过 | 仅关闭树扫描 `max_files` 精确边界误报；真实固定项目、远程 SSH、治理 Runner／工作进程、质量基线、完整恢复／流式及部署验收仍待；H07、A2-2 身份、A2-3/A3/B/C/D/E/F 其余出口和整体仍开放 | 本步源码、测试与记录同一提交；完整 commit ID 由 §846 登记 |
 
 本步仅修正扫描截断元数据的边界判断，不代表 D、P0/H07 或完整 v4 完成。整体 goal 继续 active；后续按 §15 的依赖继续推进其它阶段。
+
+## 846. v4 D／§12.2、§15：登记 §845 项目树扫描截断边界提交映射（2026-11-25）
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2、§15（树扫描截断元数据与 `max_files` 上限边界） | §845 | §845 所列本地／SSH 单项前瞻、两个红绿测试及完整代码审查回归 | 修复前 2 failed；修复后目标 2 passed；全代码审查 218 passed／19 skipped；compileall、git diff --check 通过 | 仅关闭 §845 所述边界误报；远程 SSH、真实固定项目、Runner／Worker 完整恢复流式、质量基线、部署、H07 及其余 v4 阶段仍开放 | `4a0cf722c774a0a65dabe55bd8ea9cff7b37f913`（已提交，未推送） |
+
+本节只登记 §845 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
