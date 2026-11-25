@@ -417,19 +417,22 @@ class RuntimeService:
             raise ValueError("Projection identity requires its bound graph-input persistence callback")
         async def on_subagent_event(item: dict[str, Any]) -> None:
             event_type = str(item.get("type") or "")
+            event_projection = {
+                "started": ("graph.subagent_started", "Deep Agents cognitive subagent started."),
+                "completed": ("graph.subagent_completed", "Deep Agents cognitive subagent completed."),
+                "failed": ("graph.subagent_failed", "Deep Agents cognitive subagent failed."),
+            }
+            if event_type not in event_projection:
+                logger.warning("deep_agent_subagent_event_rejected", extra={
+                    "session_id": request.session_id, "turn_id": request.turn_id,
+                    "event_type": event_type, "error_type": "unsupported_lifecycle_event"})
+                raise ValueError("Deep Agents emitted an unsupported subagent lifecycle event")
+            event_name, message = event_projection[event_type]
             await append_graph_event_durable(
                 state,
-                (
-                    "graph.subagent_started"
-                    if event_type == "started"
-                    else "graph.subagent_completed"
-                ),
+                event_name,
                 "deepagents.subagent",
-                (
-                    "Deep Agents cognitive subagent started."
-                    if event_type == "started"
-                    else "Deep Agents cognitive subagent completed."
-                ),
+                message,
                 harness="deepagents",
                 pilot_stage=pilot_stage,
                 subagent_event=dict(item),

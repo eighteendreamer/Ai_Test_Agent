@@ -166,7 +166,7 @@ def _deep_agent_callback_events(event_log, *, turn_id, returned_event_offset):
         if not event_type.startswith("graph.subagent_"):
             continue
         raw = item["payload"].get("subagent_event")
-        if (event_type not in {"graph.subagent_started", "graph.subagent_completed"}
+        if (event_type not in {"graph.subagent_started", "graph.subagent_completed", "graph.subagent_failed"}
             or not isinstance(raw, dict) or set(raw) != {"type", "name", "run_id", "parent_run_id"}
             or any(not isinstance(value, str) for value in raw.values())
             or raw["type"] != event_type.removeprefix("graph.subagent_")):

@@ -28,10 +28,13 @@ from tests.test_framework_native_terminal import Model
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("planning,subagents,redacted,governed_empty", [(False, False, False, False), (True, False, False, False),
-    (False, True, False, False), (False, True, True, False), (False, False, False, True)])
+@pytest.mark.parametrize("planning,subagents,redacted,governed_empty,subagent_failure", [
+    (False, False, False, False, False), (True, False, False, False, False),
+    (False, True, False, False, False), (False, True, True, False, False),
+    (False, False, False, True, False), (False, True, False, False, True),
+], ids=["plain", "planning", "subagent", "redacted-subagent", "governed-empty", "subagent-failure"])
 async def test_completed_runtime_is_identical_from_original_preparation_native_and_event_materials(
-    checkpoint_harness, monkeypatch, tmp_path, planning, subagents, redacted, governed_empty,
+    checkpoint_harness, monkeypatch, tmp_path, planning, subagents, redacted, governed_empty, subagent_failure,
 ):
     h = checkpoint_harness
     await start(h)
@@ -41,10 +44,25 @@ async def test_completed_runtime_is_identical_from_original_preparation_native_a
         responses.insert(0, AIMessage(id="plan", content="", tool_calls=[{"id": "todo", "name": "write_todos",
             "args": {"todos": [{"content": "inspect", "status": "completed"}]}, "type": "tool_call"}]))
     if subagents:
-        responses[:0] = [AIMessage(id="delegate", content="", tool_calls=[{"id": "child", "name": "task",
+        delegated = [AIMessage(id="delegate", content="", tool_calls=[{"id": "child", "name": "task",
             "args": {"description": "Inspect the controlled project", "subagent_type": "code-review-researcher"},
-            "type": "tool_call"}]), AIMessage(content="controlled child evidence")]
-    model = Model(responses=responses)
+            "type": "tool_call"}])]
+        if not subagent_failure:
+            delegated.append(AIMessage(content="controlled child evidence"))
+        responses[:0] = delegated
+
+    from pydantic import PrivateAttr
+
+    class FailingSubagentModel(Model):
+        _subagent_error_emitted: bool = PrivateAttr(default=False)
+
+        def _generate(self, *args, **kwargs):
+            if self.i == 1 and not self._subagent_error_emitted:
+                self._subagent_error_emitted = True
+                raise RuntimeError("fixture subagent model failure")
+            return super()._generate(*args, **kwargs)
+
+    model = FailingSubagentModel(responses=responses) if subagent_failure else Model(responses=responses)
     async def resolve(key):
         return model
     def factory(**kwargs):
@@ -75,10 +93,25 @@ async def test_completed_runtime_is_identical_from_original_preparation_native_a
     identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id="reserved-assistant",
         snapshot_id="reserved-snapshot", snapshot_version=1, snapshot_created_at=datetime(2026, 10, 27, 0, 1))
     sink = SessionEventSink(h.store, h.session_id, capacity=1, fence={}, runtime_owner=h.owner.runtime_owner)
+    request = ExecutionRequest(session_id=h.session_id,
+        turn_id=h.binding.turn_id, trace_id="projection", user_message="inspect", normalized_input="inspect",
+        mode_key="code_review", model_key="fixture", context={"project_root": str(tmp_path)}, runtime_binding=h.binding)
     with framework_owner_scope(h.owner.runtime_owner):
-        original = await runtime.execute_turn(session, ExecutionRequest(session_id=h.session_id,
-            turn_id=h.binding.turn_id, trace_id="projection", user_message="inspect", normalized_input="inspect",
-            mode_key="code_review", model_key="fixture", context={"project_root": str(tmp_path)}, runtime_binding=h.binding),
+        if subagent_failure:
+            from src.application.deep_agents.result_projection import DeepAgentRuntimeError
+
+            with pytest.raises(DeepAgentRuntimeError, match="fixture subagent model failure"):
+                await runtime.execute_turn(session, request, event_queue=sink, projection_identity=identity,
+                    on_graph_input=remember)
+            failed_events = await h.store.list_events(h.session_id)
+            assert [event.type for event in failed_events if event.type.startswith("graph.subagent_")] == [
+                "graph.subagent_started", "graph.subagent_failed"]
+            assert not any(event.type in {"runtime.turn_completed", "runtime.event_log_completed", "turn.completed"}
+                for event in failed_events)
+            assert len(captured) == 1, "The original graph input must remain frozen before execution"
+            assert await h.store.get_latest_snapshot(h.session_id) is None
+            return
+        original = await runtime.execute_turn(session, request,
             event_queue=sink, projection_identity=identity, on_graph_input=remember)
     prepared, = captured
     assert prepared.feature_flags.get("terminal_event_projection_version") == 1
@@ -142,7 +175,8 @@ async def test_completed_runtime_is_identical_from_original_preparation_native_a
     assert rules["pilot_stage"] == facts.pilot_stage and rules["adapter_stage"] == facts.adapter_stage
     assert bool(facts.subagent_events) is subagents
     if subagents:
-        assert [item["type"] for item in facts.subagent_events] == ["started", "completed"]
+        assert [item["type"] for item in facts.subagent_events] == (
+            ["started", "failed"] if subagent_failure else ["started", "completed"])
         assert facts.subagent_events[0]["run_id"] == facts.subagent_events[1]["run_id"]
     native_result = project_deep_agent_result(terminal.values, stage=facts.adapter_stage,
         native_terminal=terminal.proof.model_dump(mode="json"), subagent_events=facts.subagent_events,
@@ -316,6 +350,29 @@ def test_callback_source_consumes_only_original_invocation_suffix_and_keeps_dist
     if facts.subagent_events:
         facts.subagent_events[0]["name"] = "changed consumer copy"
     assert events == before
+
+
+def test_callback_source_preserves_failed_subagent_lifecycle():
+    from src.application.runtime.turn_projection import project_deep_agent_callback_facts
+    from src.schemas.framework_approval import approval_value_hash
+
+    callbacks = [
+        {"type": "started", "name": "reader", "run_id": "run-1", "parent_run_id": "root"},
+        {"type": "failed", "name": "reader", "run_id": "run-1", "parent_run_id": "root"},
+    ]
+    events = [
+        {"id": str(index), "type": "graph.subagent_" + item["type"],
+            "payload": {"turn_id": "turn", "subagent_event": deepcopy(item)}}
+        for index, item in enumerate(callbacks)
+    ]
+    events.append({"id": "complete", "type": "runtime.turn_completed", "payload": {
+        "turn_id": "turn", "pilot_stage": "DA-E3", "adapter_stage": "DA-E3",
+        "callback_events_sha256": approval_value_hash(callbacks),
+    }})
+
+    facts = project_deep_agent_callback_facts(events, turn_id="turn", returned_event_offset=0)
+
+    assert facts.subagent_events == callbacks
 
 
 @pytest.mark.parametrize("changed", ["offset", "boolean_offset", "prefix", "boundary", "turn", "pilot_stage",

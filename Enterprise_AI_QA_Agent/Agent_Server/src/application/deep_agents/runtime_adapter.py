@@ -758,6 +758,11 @@ async def _invoke_with_subagent_events(
                 await self.emit("completed", run_id, parent_run_id)
                 active_runs.pop(str(run_id))
 
+        async def on_tool_error(self, error, *, run_id, parent_run_id=None, **kwargs):
+            if str(run_id) in active_runs:
+                await self.emit("failed", run_id, parent_run_id)
+                active_runs.pop(str(run_id))
+
     config = merge_configs(invoke_config, {"callbacks": [SubagentAuditCallbacks()]})
     async with aclosing(agent.astream_events(
         invoke_input,

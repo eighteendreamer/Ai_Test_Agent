@@ -2,7 +2,9 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-25，§847）：P0 原生 `messages` 顺序根因已按 §54 修复，并经 §830 当前源码审批强杀严格比较复验；H07 自然短租约首因仍未知，§681／§748／§764 证据保留。§845 修正本地／SSH 树扫描 `max_files` 精确上限误报，修复前 2 failed、修复后 2 passed；§847 修正 SSH source info 与 tree summary 在限量前排除的顺序，修复前 1 failed，修复后 3 passed；完整代码审查 219 passed／19 skipped，compileall／diff check 通过，commit 映射见 §848。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；需要 live 存储验收时仅使用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、容量/SLO、真实供应商／业务目标、跨主机及 E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 4–8 周，身份、供应商费用上限、目标授权与发布等待另计。§52／§53及历史失败事实均保留。**
+**当前续接入口（2026-11-25，§849）：P0 原生 `messages` 顺序根因已按 §54 修复，并经 §830 当前源码审批强杀严格比较复验；H07 自然短租约首因仍未知，§681／§748／§764 证据保留。A2-2 本步补齐 Deep Agents 子代理工具错误的 `failed` 生命周期持久 callback 与只读投影契约；固定 SDK 红测修复后通过，独立 PG19 投影模块 68 passed，真实 terminal-gap 子代理资产前强杀消费 1 passed／43 deselected，范围及未关闭出口见 §849。§845／§847 代码审查扫描修复与 §846／§848 提交映射仍有效。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；live 验收仅使用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 正式个人 principal（暂无站点 SSO）、其它恢复材料与强杀窗口、A2-3、A3/B/C/D/E/F、容量/SLO、真实供应商／业务目标、跨主机及 E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 4–8 周；身份、供应商费用上限、目标授权与发布等待另计。§52／§53及历史失败事实均保留。**
+
+**前一续接入口（2026-11-25，§847）：P0 原生 `messages` 顺序根因已按 §54 修复，并经 §830 当前源码审批强杀严格比较复验；H07 自然短租约首因仍未知，§681／§748／§764 证据保留。§845 修正本地／SSH 树扫描 `max_files` 精确上限误报，修复前 2 failed、修复后 2 passed；§847 修正 SSH source info 与 tree summary 在限量前排除的顺序，修复前 1 failed，修复后 3 passed；完整代码审查 219 passed／19 skipped，compileall／diff check 通过，commit 映射见 §848。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；需要 live 存储验收时仅使用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、容量/SLO、真实供应商／业务目标、跨主机及 E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 4–8 周，身份、供应商费用上限、目标授权与发布等待另计。§52／§53及历史失败事实均保留。**
 
 **前一续接入口（2026-11-24，§795）：P0 审批原生 `messages` 差异已按 §54 的固定版 Delta `task_path` 回放根因和修复处理；在当前源码再次运行 §790 指定的真实强杀恢复身份，严格比较样本 1 passed／41.96 秒，无 skip。H07 的自然短租约问题是另一项 C／§13.3 未定位根因，不能与 P0 消息顺序缺陷合并；§681 的 Redis 时钟跳跃样本、§748 的内核时钟对照和 §764 原参数未复现证据仍有效，不再重复不可靠的共享时钟调节。后续阶段可复用“原生消息顺序缺陷已修复”这一前置，但不宣称 P0/H07 总体关闭。§794 刚完成 E 固定 JMeter 原件经真实 PG ToolArtifact、RustFS 重启和两个独立 loopback API PID 的 136/136 HTTP 回读；该子出口不代表完整 E。A1／A2-1 复用已有实现；A2-2 其余材料／故障窗口与无 SSO 的个人裁决身份、A2-3/A3/B/C/D/E/F、容量/SLO、真实业务目标及 E3/E4 仍开放。整体 goal active，剩余有效开发及验收仍粗估 4–8 周；外部身份、供应商费用上限、目标授权与发布等待另计。历史快照、§52／§53和既有失败事实均保留。**
 
@@ -33302,3 +33304,87 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
 | D 代码审查首模式／§12.2 路径范围、§16 source info/tree summary 契约 | §847 | §847 所列共用 SSH prune helper、source info／tree summary 查询与排除顺序测试 | 修复前 1 failed；修复后目标 3 passed、全代码审查 219 passed／19 skipped；compileall、git diff --check 通过 | 仅关闭 SSH 顶层 25 项限量前的排除顺序缺口；远程 SSH、完整 D Runner／Worker、质量基线、恢复流式、部署和其它 v4 出口仍开放 | `e4ed1e52db138a7849bd115b9692d2582573492b`（已提交，未推送） |
 
 本节只登记 §847 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
+
+## 849. v4 A2-2／§9.2、§10.1、§15：保留子代理工具失败生命周期（2026-11-25）
+
+### 依据、根因与边界
+
+承接 §818 普通消息／审批资产空窗回归、§819 无封口摘要契约修复、§830 当前源码对审批原生 `messages` 严格比较，以及 §847/§848 的已提交代码审查子步。本步沿 A2-2 §9.2“必要审计事件和子代理业务元数据产生时可靠保存”与 §10.1“只有原生图已完成且材料完备才可只读导出结果”检查 callback 调用链；没有重做 P0，也不借本步宣称 A2-2 已完成。
+
+参考位置 → 解决的问题 → 本项目采用方式：固定安装的 `langchain-core==1.6.10` `BaseTool.arun` 在工具异常分支调用 `run_manager.on_tool_error` 后重抛；固定 `deepagents==0.7.13` `middleware/subagents.py::atask` 通过子图 `ainvoke` 执行 `task` → 当前 `_invoke_with_subagent_events` 只记录 started/end，`RuntimeService` 又把所有非 started 输入映射成 completed，恢复投影也只接受 started/completed，失败可能漏失或被写成成功 → 在同一 callback handler 增加 `failed` 原件；Runtime 只用显式 started/completed/failed 映射，未知值留下 warning 并拒绝；唯一 `turn_projection` 接受并按 completion digest 校验 `graph.subagent_failed`。不复制恢复分支、不从异常文本推测结果，不放宽 native terminal 或工具结果证明。
+
+固定版源码核对命令为读取安装环境 `BaseTool.arun` 与 `AsyncCallbackManagerForToolRun.on_tool_error`；本地 `pyproject.toml` 仍 pin Deep Agents 0.7.13、LangChain 1.4.6、langchain-core 1.6.10 与 LangGraph 1.2.12，本步未升级依赖。真实隔离图样本还显示：子代理模型异常可能直接使根图失败；该情况下虽然 started/failed 事件落库，但没有 native terminal／`runtime.turn_completed`，因此不得进入图完成后的资产空窗导出。失败工具若由调用者处理后根图继续的测试则验证 callback 生命周期及摘要能保留 failed；这不等同真实模型供应商或所有工具错误策略的端到端恢复验收。
+
+### TDD 与实际验证
+
+先添加固定版 `StructuredTool.ainvoke` 真实工具错误 callback 用例、Runtime 生命周期映射用例及 `project_deep_agent_callback_facts` 的 failed 原件用例。修复前红灯共 **3 failed**：callback 事实只有 `started`、Runtime 把 `failed` 输出成 `graph.subagent_completed`、原件 reader 报 `Original Deep Agents callback material is missing or has an unsupported format`。随后沿 SDK `AsyncCallbackManagerForToolRun` 接口把测试改为真实 `StructuredTool` 失败，而非直接对父 `AsyncCallbackManager` 调不存在的 `on_tool_error` 方法；该 API 误用只在测试 harness 中，无生产影响。
+
+生产最小改动为：
+
+- `src/application/deep_agents/runtime_adapter.py`：活动 `task` run 收到 `on_tool_error` 时 ACK 一个 `failed` callback，再清除活动 run。
+- `src/application/runtime/runtime_service.py`：显式映射三种生命周期事件；未知类型记录 `deep_agent_subagent_event_rejected` 并抛出，不再默认为 completed。
+- `src/application/runtime/turn_projection.py`：把 `graph.subagent_failed` 纳入同一 callback 原件解析和 completion digest 校验。
+- `tests/test_deep_agent_runtime_adapter.py`、`tests/test_framework_turn_projection.py`：覆盖 SDK 工具 callback、Runtime 事件类型、失败原件投影及固定 LangGraph/Deep Agents 图里的子代理模型异常。
+
+修复后验证：
+
+```powershell
+# callback / Runtime / projector 目标与相邻规则
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_deep_agent_runtime_adapter.py::test_subagent_tool_error_is_audited_as_failed_lifecycle `
+  tests/test_deep_agent_runtime_adapter.py::test_runtime_projects_subagent_failure_without_calling_it_completed `
+  tests/test_deep_agent_runtime_adapter.py::test_da_e3_runtime_projects_subagent_events_without_worker_dispatch `
+  tests/test_deep_agent_runtime_adapter.py::test_failed_subagent_event_write_closes_stream_and_preserves_lost_owner `
+  tests/test_framework_turn_projection.py::test_callback_source_preserves_failed_subagent_lifecycle `
+  tests/test_framework_turn_projection.py::test_callback_source_consumes_only_original_invocation_suffix_and_keeps_distinct_stages `
+  tests/test_framework_turn_projection.py::test_callback_source_rejects_missing_changed_or_unsupported_originals `
+  -q --tb=short
+# 24 passed／10.00 秒，无 skip。
+
+# 固定 Runtime Adapter 完整模块
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_deep_agent_runtime_adapter.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a2-2-deep-agent-adapter-current-20261125.xml
+# 102 passed／14.61 秒，无 skip。
+
+# 固定 LangGraph 结果投影与 callback 当前模块；真实隔离服务预检：
+# PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439，Redis 8.10.3 DB15 127.0.0.1:56379。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_turn_projection.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a2-2-turn-projection-current-20261125.xml
+# 68 passed／20.19 秒，无 skip；官方 Deep Agents/LangGraph + 独立 PostgreSQL checkpoint，模型为本地 FakeMessagesListChatModel。
+
+# 既有官方子代理资产空窗强杀消费者（固定本地 loopback model provider、spawn Worker、独立 PG/Redis）：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_terminal_gap.py `
+  -k "official_subagent_original_callbacks_and_stages_survive_asset_gap_kill and after_subagent_graph_return and openai_chat_completions" `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-2-terminal-gap-subagent-consumer-20261125.xml
+# 1 passed、43 deselected／33.94 秒；只覆盖既有成功 callback 的真实资产前强杀恢复消费。
+
+# 普通消息与审批只读结果读者的当前消费回归：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services `
+  tests/test_framework_message_result_reconstruction.py::test_message_original_result_is_complete_repeatable_and_read_only `
+  tests/test_framework_approval_result_reconstruction.py::test_assetless_approval_result_is_assembled_from_durable_originals `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a2-2-message-approval-readers-20261125.xml
+# 11 passed／45.23 秒，无 skip。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src/application/deep_agents/runtime_adapter.py `
+  src/application/runtime/runtime_service.py `
+  src/application/runtime/turn_projection.py `
+  tests/test_deep_agent_runtime_adapter.py tests/test_framework_turn_projection.py
+git diff --check
+# compileall 与 diff check 退出码均为 0。
+```
+
+`Agent_Server/pyproject.toml` 未配置 Ruff／Flake8／Black／mypy 或 lint 命令，本步没有运行未配置的 lint，也未安装依赖。
+
+另在独立 PG19/Redis 下以固定 FakeChatModel 注入子代理模型失败，复现实图终止；当前源码将 started/failed 两条原始事件持久化，但无 `runtime.turn_completed`、`runtime.event_log_completed`、业务 `turn.completed` 或 Session snapshot。该证据确认不完整图不能被当作结果资产并触发无资产导出。生产供应商未调用；完整 terminal-gap 消费样本使用本机 loopback provider，非外部业务目标。JUnit 保存在工作区忽略日志目录，不纳入提交。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2／§9.2、§10.1、§15（子代理工具失败生命周期可靠保存；不完整图拒绝终态导出） | §818–§819 空窗／封口材料；§830 P0 前置；§849 本步 | `Agent_Server/src/application/deep_agents/runtime_adapter.py`、`src/application/runtime/runtime_service.py`、`src/application/runtime/turn_projection.py`；`tests/test_deep_agent_runtime_adapter.py`、`tests/test_framework_turn_projection.py` | 修复前 3 failed；修复后目标 24 passed、Adapter 全模块 102 passed、独立 PG 投影模块 68 passed、message/approval 读者 11 passed；终态空窗成功 callback 消费 1 passed／43 deselected；compileall 与 diff check 通过 | 仅补齐 failed callback 的保真与显式类型映射；真实失败图没有 terminal，本步确认不准入而不导出；failed callback 下完整 terminal→asset 仅由投影单测覆盖。A2-2 其余 §9.2 材料、审批恢复及跨主机／独立 Worker 窗口、暂无 SSO 的个人 principal、H07，A2-3/A3/B/C/D/E/F 与 E3/E4 仍待 | 本步源码／测试／记录同一提交；完整 commit ID 见 §850 |
+
+本步不将“已持久化失败 callback”扩大成“图已完成”，也不改变当前材料不足时拒绝恢复的规则。goal 保持 active；整体有效开发与验收粗估仍为 **4–8 周**，外部身份、供应商费用硬上限、业务目标授权与发布等待另计。

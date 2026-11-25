@@ -1878,6 +1878,45 @@ async def test_da_e3_runtime_projects_subagent_events_without_worker_dispatch():
 
 
 @pytest.mark.asyncio
+async def test_runtime_projects_subagent_failure_without_calling_it_completed():
+    class AdapterStub:
+        async def execute(self, request):
+            failed = {
+                "type": "failed",
+                "name": "code-review-researcher",
+                "run_id": "failed-subagent-run",
+                "parent_run_id": "task-run",
+            }
+            await request.on_subagent_event(failed)
+            return DeepAgentRuntimeResult(
+                output_text="root continued after handled tool error",
+                metadata={"stage": "DA-E3"},
+                subagent_events=[failed],
+            )
+
+    runtime = RuntimeService(
+        graph=None,
+        model_runtime_service=_ModelRuntimeStub(),
+        tool_runtime_service=object(),
+        tool_registry=ToolRegistry(),
+        runtime_control=RuntimeControlRegistry(),
+        deep_agent_runtime_adapter=AdapterStub(),
+        deep_agent_enabled=True,
+        deep_agent_pilot_mode_keys=["code_review"],
+        deep_agent_cognitive_subagents_enabled=True,
+    )
+
+    result = await runtime.execute_turn(
+        _runtime_session("session-subagent-failure"),
+        _runtime_request("session-subagent-failure", "turn-subagent-failure"),
+    )
+
+    failures = [event for event in result.events if event.type.startswith("graph.subagent_")]
+    assert [event.type for event in failures] == ["graph.subagent_failed"]
+    assert failures[0].payload["subagent_event"]["type"] == "failed"
+
+
+@pytest.mark.asyncio
 async def test_failed_subagent_event_write_closes_stream_and_preserves_lost_owner():
     from src.runtime.store import ContinuationLeaseLostError
 
@@ -1909,6 +1948,53 @@ async def test_failed_subagent_event_write_closes_stream_and_preserves_lost_owne
             on_subagent_event=fail))
     assert caught.value is lost
     assert closed.is_set(), "SDK event stream must close before releasing execution ownership"
+
+
+@pytest.mark.asyncio
+async def test_subagent_tool_error_is_audited_as_failed_lifecycle():
+    from langchain_core.tools import StructuredTool
+    from src.application.deep_agents.runtime_adapter import (
+        DEEP_AGENT_RUN_NAME,
+        _invoke_with_subagent_events,
+    )
+
+    seen = []
+
+    async def fail_subagent(description: str, subagent_type: str) -> str:
+        raise RuntimeError("synthetic subagent failure")
+
+    task_tool = StructuredTool.from_function(
+        coroutine=fail_subagent,
+        name="task",
+        description="Run a subagent.",
+    )
+
+    class Agent:
+        async def astream_events(self, payload, *, config, version, stream_mode, **kwargs):
+            with pytest.raises(RuntimeError, match="synthetic subagent failure"):
+                await task_tool.ainvoke({
+                    "description": "inspect",
+                    "subagent_type": "code-review-researcher",
+                }, config=config)
+            yield {
+                "event": "on_chain_end",
+                "name": DEEP_AGENT_RUN_NAME,
+                "parent_ids": [],
+                "data": {"output": {"messages": [{"role": "assistant", "content": "recovered"}]}},
+            }
+
+    result, events = await _invoke_with_subagent_events(
+        Agent(),
+        {"messages": []},
+        {"metadata": {"session_id": "session", "turn_id": "turn"}},
+        on_event=seen.append,
+        persistence_options={},
+    )
+
+    assert result["messages"][-1]["content"] == "recovered"
+    assert [item["type"] for item in events] == ["started", "failed"]
+    assert seen == events
+    assert events[0]["run_id"] == events[1]["run_id"]
 
 
 @pytest.mark.asyncio
