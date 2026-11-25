@@ -33691,3 +33691,48 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | A2-3／§10.1、§14.1（projected 后只结算原任务；当前兼容读者／Dispatch 消费回归） | §801、§834 普通消息历史矩阵；§859 当前源码复验 | `Agent_Server/tests/test_framework_projected_settlement.py` 与其当前消费者；本步无源码／测试修改 | 独立 PG19／Redis15 完整模块 54 passed／204.51 秒，0 skip/failure/error | 只验证普通消息 projected settlement 当前模块；审批 settlement 以 §835 为既有证据，尚未因本步重跑；A2-3 全部署／跨主机出口、H07 自然短租约根因、A2-2 个人 principal（无站点 SSO）、A3/B/C/D/E/F 及 E3/E4 仍待 | 本节与实施记录同一提交，commit ID 见后续章节 |
 
 本步是当前源码完整模块复验，不将单模块结果扩大为 A2-3、H07 或整体 v4 完成。goal 继续 active；整体剩余有效开发与验收仍粗估 4–8 周，身份平台、供应商费用上限、真实目标授权、跨主机和发布窗口另计。
+
+## 860. v4 A3／§10.1、§11、§13.3 H06、§15：Memory 重建部分副本后取消与原投递恢复（2026-11-25）
+
+### 依据与采用方式
+
+承接 §857 的 Outbox → Redis Worker → RedisSearch 完成链，本步补齐其未覆盖的“副本已部分写入、执行 owner 取消、租约到期后原投递恢复”窗口。调用链依据：`RedisTaskWorker._run_handler` 在 handler 执行不确定时取消执行并保留 pending 投递；`VectorRebuildTaskHandler` 只在确定异常时记录失败，取消不会伪造失败终态；`PostgresVectorRebuildJobStore.begin` 以数据库 lease 过期准入新 owner；`MemoryVectorRebuildService.rebuild` 从权威源重扫稳定记录 ID，`RedisVectorStore` 先验证完整索引再更新 active pointer。采用方式 → 在既有端到端 live pipeline 加入一例受控取消，不新增恢复分支或调度层；用真实 PG19、Redis Stream 和 RediSearch 验证副作用与终态。
+
+本例的取消发生在 pytest 进程内 `asyncio` Worker task，不是 OS 级 Worker 强杀；Memory adapter 提供固定两条源向量。它验证的是取消后的原投递恢复和派生索引幂等，不是生产 Memory provider、独立部署 Worker 或跨主机故障切换。
+
+### 当前源码实际验证
+
+解释器 `E:\MiniConda3\envs\Agent\python.exe`。专用 RedisSearch 容器使用本机缓存镜像 `redis@sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，无数据卷、128 MiB、仅映射 loopback `127.0.0.1:58641`；PostgreSQL 固定为隔离 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test`。没有连接共享 PostgreSQL／Redis、供应商或业务目标。容器为本次验证创建两次（加强断言后复跑），每次验证后均移除。
+
+```powershell
+# 实际设置 QA_ISOLATED_REDIS_CONTAINER=aiqa-v4-redis-test-vector-h06-20261125，
+# QA_ISOLATED_REDIS_HOST_PORT=58641，QA_ISOLATED_REDIS_DATABASE=0，
+# RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS=1
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_vector_rebuild_task_pipeline.py -q -x -rs --tb=short
+# 最终加强断言后：2 passed／2.37 秒；0 skip/failure/error
+
+# 同期 A3 job／Outbox／Redis Worker／queue／retry/schema 消费者完整组：
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_vector_rebuild_job_store.py tests/test_vector_rebuild_task_dispatch.py `
+  tests/test_vector_rebuild_schema_lifecycle.py tests/test_memory_vector_rebuild.py `
+  tests/test_postgres_task_outbox.py tests/test_postgres_task_outbox_relay.py `
+  tests/test_postgres_task_outbox_multistream.py tests/test_redis_task_worker.py `
+  tests/test_redis_task_queue.py tests/test_redis_task_retry.py -q -x -rs --tb=short
+# 63 passed／27.25 秒；0 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
+  tests/test_live_vector_rebuild_task_pipeline.py
+# compile 通过；限定路径 git diff --check 通过
+```
+
+中途断言确认：第一条 Redis 向量已实际写入，但 PG job 仍为 `index_building`、旧进度 replicated=0、无失败类型；active pointer 未改变且 Redis 原 delivery 仍 pending。测试按 PG `lease_expires_at <= NOW()` 等待，不以宿主时钟推断 PG 租约；新 consumer 回收同一 delivery 后，job attempts=2、2/2 向量写入、Search 文档数 2、pending 清空，且在完整验证后才激活索引。收尾核验专用 Redis DB0 `DBSIZE=0`、`FT._LIST=[]`，PG 无本组 `test_vector_job_*`／`test_outbox_*` 表残留，临时容器移除且端口 58641 无监听。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（派生向量部分写入后的 owner 取消与原投递恢复）；§15 | §815–§817 既有副本／cleanup 回执；§857 完成链；§860 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 扩为完整执行与取消恢复两例；生产源码未改 | PG19／pgvector 0.8.6＋一次性 RediSearch DB0 live pipeline 2 passed；A3 消费组 63 passed；py_compile、限定路径 diff check 通过；Redis／PG／容器资源核验清理 | 只验证进程内取消后，派生副本可从同一原投递恢复；未覆盖 OS 级强杀／独立 Worker 进程／跨主机、真实 embedding provider、其它资源类型及 A3/H06 总体验收；H07、A2-2 无站点 SSO 的个人 principal、B/C/D/E/F 与 E3/E4 仍开放 | 本步测试与进度记录同一提交，commit ID 见后续章节 |
+
+本步没有发现生产缺陷或修改运行时行为；它补的是当前源码的真实服务接受窗口，不把合作式 task cancellation 夸大为硬杀恢复，也不代表 A3 或整体 v4 完成。goal 继续 active；整体有效开发与验收仍粗估 4–8 周，身份、供应商费用上限、真实目标授权、跨主机及发布窗口另计。

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -32,7 +33,9 @@ from src.schemas.memory import MemoryVectorRecord
     ),
 )
 @pytest.mark.asyncio
-async def test_live_vector_rebuild_task_pipeline() -> None:
+@pytest.mark.parametrize("interrupt_after_first_replica", [False, True],
+    ids=["complete", "cancel-after-partial-replica-and-recover"])
+async def test_live_vector_rebuild_task_pipeline(interrupt_after_first_replica: bool) -> None:
     suffix = uuid4().hex[:12]
     task_id = f"task_{suffix}"
     version = f"emb_{suffix}"
@@ -86,7 +89,13 @@ async def test_live_vector_rebuild_task_pipeline() -> None:
                 if after_id is None or item.id > after_id
             ][:limit]
 
+    first_replica_written = asyncio.Event()
+
     class IsolatedVectorStore(RedisVectorStore):
+        def __init__(self, redis_url):
+            super().__init__(redis_url)
+            self.write_count = 0
+
         def index_name(self, entity, embedding_version):
             return f"qa:test:{suffix}:index:{entity}:{embedding_version}"
 
@@ -96,8 +105,18 @@ async def test_live_vector_rebuild_task_pipeline() -> None:
         def active_key(self, entity):
             return f"qa:test:{suffix}:active:{entity}"
 
+        async def upsert(self, **kwargs):
+            key = await super().upsert(**kwargs)
+            self.write_count += 1
+            if interrupt_after_first_replica and self.write_count == 1:
+                first_replica_written.set()
+                await asyncio.Event().wait()
+            return key
+
     outbox = PostgresTaskOutbox(settings)
-    jobs = PostgresVectorRebuildJobStore(settings, lease_seconds=30)
+    jobs = PostgresVectorRebuildJobStore(
+        settings, lease_seconds=1 if interrupt_after_first_replica else 30,
+    )
     queue = RedisTaskQueue(
         settings.database.redis_url,
         stream=stream,
@@ -155,19 +174,83 @@ async def test_live_vector_rebuild_task_pipeline() -> None:
             ),
             block_ms=0,
             max_retries=1,
-            reclaim_idle_ms=1000,
+            reclaim_idle_ms=100 if interrupt_after_first_replica else 1000,
             retry_base_ms=10,
             retry_max_ms=10,
             task_timeout_seconds=30,
         )
-        assert await worker.run_once() == 1
+        if interrupt_after_first_replica:
+            first_attempt = asyncio.create_task(worker.run_once())
+            try:
+                await asyncio.wait_for(first_replica_written.wait(), timeout=10)
+                interrupted = await jobs.get(task_id)
+                assert interrupted is not None
+                assert interrupted.status == "index_building"
+                assert interrupted.replicated == 0
+                assert interrupted.last_error_type is None
+                assert await vector._client.exists(
+                    vector.prefix("memory", version) + "memory-1",
+                ) == 1
+                assert await vector.get_active_version(entity="memory") is None
+                assert len(await queue.pending()) == 1
+
+                first_attempt.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await first_attempt
+            finally:
+                if not first_attempt.done():
+                    first_attempt.cancel()
+                await asyncio.gather(first_attempt, return_exceptions=True)
+
+            async def lease_expired():
+                def read_expiration():
+                    with postgres_connect(settings) as conn, conn.cursor() as cur:
+                        cur.execute(
+                            f"SELECT lease_expires_at <= NOW() AS expired "
+                            f"FROM {settings.database.postgres_vector_rebuild_job_table} "
+                            "WHERE task_id = %s",
+                            (task_id,),
+                        )
+                        row = cur.fetchone()
+                    return bool(row and row["expired"])
+
+                return await asyncio.to_thread(read_expiration)
+
+            deadline = asyncio.get_running_loop().time() + 5
+            while not await lease_expired():
+                if asyncio.get_running_loop().time() >= deadline:
+                    pytest.fail("Interrupted vector rebuild PostgreSQL lease did not expire")
+                await asyncio.sleep(0.02)
+
+            recovery_consumer = f"worker-{suffix}-recovered"
+            recovery = RedisTaskWorker(
+                queue,
+                consumer=recovery_consumer,
+                handler=VectorRebuildTaskHandler(
+                    service, jobs, worker_id=recovery_consumer,
+                ),
+                block_ms=0,
+                max_retries=1,
+                reclaim_idle_ms=100,
+                retry_base_ms=10,
+                retry_max_ms=10,
+                task_timeout_seconds=30,
+            )
+            assert await recovery.run_once() == 1
+            assert await queue.pending() == []
+        else:
+            assert await worker.run_once() == 1
 
         job = await jobs.get(task_id)
         assert job is not None
         assert job.status == "index_activated"
+        assert job.attempts == (2 if interrupt_after_first_replica else 1)
+        assert job.worker_id is None and job.lease_expires_at is None
+        assert job.last_error_type is None
         assert job.dimension == 2
         assert job.source_count == 2 and job.replicated == 2
         assert job.active_index == index_name
+        assert await vector.document_count(entity="memory", embedding_version=version) == 2
         assert await vector.get_active_version(entity="memory") == version
     finally:
         if vector._client is not None:
