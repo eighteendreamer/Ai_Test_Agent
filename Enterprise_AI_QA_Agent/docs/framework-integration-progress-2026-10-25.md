@@ -34123,3 +34123,33 @@ git diff --check -- tests/test_live_resource_leases.py
 | A3／§10.1（资源清理单独对账、不改原结果）；§11（常驻 reaper 可观察错误并响应停止）；§15 | §752／§774 Docker cleanup；§798／§799 Browser 接管；§816 cleanup 消费回归；§870 本步 | `Agent_Server/tests/test_live_resource_leases.py`：新增 real Redis 下 `ResourceCleanupWorker.run()` 一次暂时错误后恢复及 stop 断言；生产代码未改 | 目标 1 passed；cleanup worker／entrypoint 81 passed；JUnit 均 0 skip/failure/error；`py_compile`／diff check 通过 | 仅验证同进程 reaper loop 对一次注入 Redis 异常的恢复；独立 `run_resource_cleanup_worker` CLI 进程／信号生命周期、真实 Redis outage、远程 Browser host、其它资源主机与 A3 总体验收仍待。H07、A2-2 SSO、A2-3、B/C/D/E/F、E3/E4 继续开放 | `ad0b1fb4f69e86b307e85bee2303bb64868546c0`（已提交，未推送） |
 
 本步补齐常驻 reaper 的本机循环观察，不代表独立部署服务、远程资源或 A3／整体 v4 完成。goal 保持 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO 平台、供应商费用硬上限、外部目标授权、跨主机与发布窗口另计。
+
+## 871. v4 P0／§8.3、§13.3 H02/H03/H12：原生审批恢复消息比较当前源码复验（2026-11-25）
+
+### 依据与复验范围
+
+续接 §54 的真实失败与根因修复：PostgreSQL saver 的 Delta 写入按 `(task_id, idx)` 排序，而 LangGraph 并行 reducer 按 task path 应用，导致审批恢复 checkpoint 中相邻工具消息顺序反转。§54 采用固定版本兼容读取顺序，保留原生完整消息严格比较；不在比较器中忽略顺序或将两种消息判成等价。§864 已在当时 checkout 复验强杀样本和消费组；本步针对当前 HEAD `3d288beefd80da2501c8dd4d30bc0f123e275b65` 再跑完整四模块，确认后续 A3 提交没有影响这项依赖门。
+
+参考位置 → 解决的问题 → 本项目采用方式：§54 原任务路径排序修复与真实 approval hard-kill 案例 → 检查 messages 严格比较及审批恢复、Delta 顺序、终态投影消费方在当前源码仍通过 → 使用现有 `tests.isolated_live_services` 和原测试模块；不改比较断言、不把此复验扩大成完整 P0、部署或备份恢复验收。
+
+### 当前源码验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。隔离器确认连接独立 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。本次没有访问共享 `bigdata-major`、模型供应商或业务目标。
+
+```powershell
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_approval_recovery.py tests/test_framework_delta_replay_order.py `
+  tests/test_framework_native_terminal.py tests/test_framework_approval_runtime.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/p0-current-native-messages-20261125.xml
+# 135 passed／474.62 秒；JUnit 135 tests、0 failure、0 error、0 skip
+```
+
+JUnit 中六个独立 Worker 审批强杀组合（approved／denied × 原生终态或 applied 后 × 对账提交前／后）均通过；固定 Delta 顺序、native terminal 的完整消息／字段漂移拒绝，以及审批 runtime 消费组也在同一进程通过。历史失败样本及根因仍以 §54 为准；本次是修复后当前源码复验，不伪称再次从故障状态复现出失败。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3 原生 `messages` 精确比较；§13.3 H02/H03/H12；§15 P0 依赖门 | §54 根因与修复；§864 当前复验；§871 本次复验 | `Agent_Server/src/application/deep_agents/native_terminal.py`、`path_ordered_postgres_saver.py`；四个 approval／Delta／native terminal 消费模块；本步无代码／测试行为变更 | 独立 PG19／Redis DB15：135 passed，JUnit 0 skip/failure/error | 原始 `messages` 顺序差异根因已按 §54 修复且当前消费者通过；H07 自然短租约首因、P0 其他一致备份／部署出口、SSO 个人裁决身份，以及剩余 A1/A2/A3/B/C/D/E/F、E3/E4 仍开放 | 本节为本次独立复验记录提交，完整 ID 见交付报告 |
+
+本次只确认 P0 的原生消息顺序依赖门仍为绿色，不替代 H07、四库一致恢复或整体 v4 验收；goal 继续 active。下一步仍按 §15 依赖推进可在当前隔离环境验证的 A3 子步。
