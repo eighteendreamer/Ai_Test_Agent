@@ -34344,3 +34344,44 @@ git diff --check -- tests/test_resource_cleanup_worker_cli.py
 | A3／§10.1、§11、§13.3 H06（资源清理服务启动、停止和派生状态隔离）；§15 | §873 SIGTERM 实现；§874 独立 fake Worker；§875 本步真实 CLI／PG／Redis 生命周期 | `Agent_Server/tests/test_resource_cleanup_worker_cli.py`：新增 live 独立进程调用真实 `main()` 的回归；生产源码未改 | 首轮 Harness 观测误差 1 failed；修正后当前源码目标 1 passed；cleanup CLI／Worker／entrypoint 84 passed、0 skip；compileall 与限定 diff check 通过 | Docker／Browser inventory 使用空替身，故未验非空资源的真实清理；信号在子进程辅助线程内触发，不是外部 orchestrator 发信号／Linux 容器部署演练；`--once`、远端 Browser host、H07 自然短租约首因、A3/H06 总验收以及 A1/A2/B/C/D/E/F、E3/E4 仍开放 | 本节与测试同一中文提交；完整 ID 见交付报告 |
 
 本步只证明真实 CLI 组装路径在隔离服务下能够协作停机，不证明外部资源清理效果或 A3/H06／全系统完成。goal 保持 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO、供应商费用硬上限、外部目标授权、跨主机及发布窗口另计。
+
+## 876. v4 A3／§10.1、§11、§13.3 H06、§15：SIGTERM 期间真实 cleanup receipt 完成与 ACK（2026-11-25）
+
+### 依据、范围与采用方式
+
+续 §875。真实 CLI 已在隔离 PG／Redis 下启动并协作停机，但 §875 只覆盖空 inventory，尚未证明收到 SIGTERM 时已有 cleanup delivery 正在执行不会被取消、不会留下未完成 receipt 或丢失 Redis ACK。本步只扩展测试夹具，不改生产实现，不连接共享开发库。
+
+参考位置 → 解决的问题 → 本项目采用方式：`RedisTaskWorker._run_handler()` 的“停止等待不等于取消外部工作”语义、`ResourceCleanupTaskHandler.execute()` 的 PG result commit → Redis `complete_cleanup()` → Worker `ack_owned()` 顺序，以及 `run_resource_cleanup_worker._run_workers()` 的 TaskGroup 等待 → 构造一个真实隔离 cleanup delivery，在子进程内让 Docker callback 已进入后触发 SIGTERM，确认 callback 完成、原 receipt 一次提交、Redis PEL 清空、原 task／resource identity 保持且 CLI finally 正常关闭。Docker inventory 与 Browser process inventory 仍替换为空，仅使用一个 UUID lease namespace；不会删除真实容器或浏览器进程。
+
+### TDD 与实际验证
+
+本步没有生产代码变更，目标是为 §875 已存在的停机行为补证据；因此没有可诚实归因于生产缺陷的红测。首次新增 live 用例的独立 idle 目标已在 §875 通过；本步增加 in-flight receipt 格子后，真实隔离服务目标直接通过。代码保留了 receipt 的实体断言，不能仅凭进程返回码取绿。
+
+```powershell
+# 工作目录：`Agent_Server`
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py::test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-sigterm-idle-inflight-final2-20261125.xml
+# idle／inflight-receipt：2 passed／6.22 秒，0 skip；in-flight callback 等待真实 RedisTaskWorker.stop 后才允许完成
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py tests/test_resource_cleanup_worker.py `
+  tests/test_resource_cleanup_entrypoint.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-inflight-consumers-final2-20261125.xml
+# 隔离器确认 PostgreSQL 19.0／pgvector 0.8.6 与 Redis 8.10.3 DB15；85 passed／14.03 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_resource_cleanup_worker_cli.py
+git diff --check -- tests/test_resource_cleanup_worker_cli.py
+# compileall 与限定文件 diff check 通过
+```
+
+in-flight 样本由测试先用原 `RedisResourceLeaseManager.acquire()`／`prepare_allocation()`／`retire()` 发布 cleanup delivery；子进程真实 PG receipt store、Redis queues 和 Worker 处理它，callback 进入后才发送 SIGTERM，并在 `RedisTaskWorker.stop()` 被调用前保持等待，从而把“信号到达时仍在 callback”固定为可观察时序。最终断言：callback started／finished、PG receipt `completed` 且 `attempts=1`、存在 `result_commit`、原 Stream PEL 为空、payload `task_id`／`resource_id` 与种子一致；测试 finally 删除该 receipt 与 UUID namespace 并确认无残留。共享 `bigdata-major`／5432、模型供应商、业务目标均未访问；Ruff 未安装，本步未运行 lint，也未安装依赖。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（SIGTERM 中的清理回执完成、投递 ACK 与派生隔离）；§15 | §873 停机实现；§875 真实 CLI 空 inventory；§876 本步 in-flight receipt | `Agent_Server/tests/test_resource_cleanup_worker_cli.py`：参数化 idle／in-flight 独立 CLI 进程，加入真实 lease/receipt/PEL 断言；生产源码未改 | 2 格 2 passed；CLI／Worker／entrypoint 85 passed、0 skip；PG receipt、Redis PEL、task identity 清理断言通过；compileall／diff check 通过 | 仍未验非空 Docker／Browser 外部清理、父进程／容器 orchestrator 发 SIGTERM、`--once`、远端 host、自然短租约 H07、A3/H06 总验收；A1/A2/B/C/D/E/F、E3/E4 继续开放 | 本节与测试同一中文提交；完整 ID 见交付报告 |
+
+本步证明了“已进入 cleanup receipt 的任务在 CLI 协作停机时完成原有提交与 ACK”这一局部出口，不代表所有外部资源、A3/H06 或整体 v4 完成。goal 保持 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO、供应商费用硬上限、外部目标授权、跨主机与发布窗口另计。

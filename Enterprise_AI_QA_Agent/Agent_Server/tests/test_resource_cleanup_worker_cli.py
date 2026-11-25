@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import signal
 import subprocess
@@ -112,20 +113,71 @@ def test_sigterm_stops_cleanup_workers_in_an_independent_process():
     or os.environ.get("RUN_LIVE_REDIS_TESTS") != "1",
     reason="requires the isolated PostgreSQL and Redis test services",
 )
-def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm():
+@pytest.mark.parametrize("with_inflight_cleanup", [False, True], ids=["idle", "inflight-receipt"])
+def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm(with_inflight_cleanup):
     from tests.isolated_live_services import assert_isolated_settings
 
     settings = get_settings()
     assert_isolated_settings(settings)
     namespace = f"qa:test:cleanup-cli:{uuid4().hex}"
+    stream = f"{namespace}:cleanup"
+    resource_id = f"cleanup-cli-{uuid4().hex}"
     environment = os.environ.copy()
     environment.update({
         "ORCHESTRATION__RESOURCE_LEASE_NAMESPACE": namespace,
-        "ORCHESTRATION__REDIS_TASK_OUTBOX_STREAMS": f"{namespace}:cleanup",
+        "ORCHESTRATION__REDIS_TASK_OUTBOX_STREAMS": stream,
+        "A3_CLEANUP_TEST_INFLIGHT": "1" if with_inflight_cleanup else "0",
+        "A3_CLEANUP_TEST_RESOURCE_ID": resource_id,
     })
+    task_id = None
+    if with_inflight_cleanup:
+        from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
+        from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+
+        store = PostgresResourceCleanupStore(settings)
+        asyncio.run(store.initialize())
+        manager = RedisResourceLeaseManager(
+            settings.database.redis_url,
+            key_prefix=namespace,
+            cleanup_stream=stream,
+        )
+
+        async def enqueue_cleanup_delivery():
+            await manager.connect()
+            try:
+                lease = await manager.acquire(
+                    resource_type="docker",
+                    resource_id=resource_id,
+                    worker_id="cleanup-cli-test-seeder",
+                    lease_seconds=120,
+                    project_id=f"project-{uuid4().hex}",
+                    session_id=f"session-{uuid4().hex}",
+                    run_id=f"run-{uuid4().hex}",
+                    run_item_id=f"item-{uuid4().hex}",
+                    attempt_id=f"attempt-{uuid4().hex}",
+                )
+                assert await manager.prepare_allocation(lease, uuid4().hex)
+                delivery_task_id = f"task_cleanup_{lease.lease_token}"
+                assert await manager.retire(lease)
+                return delivery_task_id
+            finally:
+                await manager.close()
+
+        try:
+            task_id = asyncio.run(enqueue_cleanup_delivery())
+        except BaseException:
+            client = Redis.from_url(settings.database.redis_url, decode_responses=True)
+            try:
+                keys = list(client.scan_iter(match=f"{namespace}:*"))
+                if keys:
+                    client.delete(*keys)
+            finally:
+                client.close()
+            raise
     script = textwrap.dedent(
         """
         import os
+        import asyncio
         import signal
         import threading
         import time
@@ -143,11 +195,32 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm():
         assert settings.orchestration.resource_lease_namespace == namespace
         assert settings.orchestration.cleanup_task_stream == f"{namespace}:cleanup"
 
-        async def no_docker_containers(self):
-            return []
+        inflight = os.environ["A3_CLEANUP_TEST_INFLIGHT"] == "1"
+        callback_started = threading.Event()
+        cleanup_stop_called = threading.Event()
+        if inflight:
+            class BlockingCleanup:
+                async def __call__(self, lease):
+                    assert lease.resource_id == os.environ["A3_CLEANUP_TEST_RESOURCE_ID"]
+                    callback_started.set()
+                    print("cleanup_callback_started", flush=True)
+                    stopped = await asyncio.to_thread(cleanup_stop_called.wait, 5)
+                    assert stopped, "SIGTERM did not stop the cleanup worker while callback was active"
+                    print("cleanup_callback_finished", flush=True)
 
-        DockerManagementService.list_containers = no_docker_containers
-        browser_cleanup.browser_processes = lambda **_kwargs: []
+                async def reconcile(self, _manager):
+                    return 0
+
+            from src.cli import run_resource_cleanup_worker as cli
+            cleanup = BlockingCleanup()
+            cli.build_cleanup_callbacks = lambda *_args, **_kwargs: {"docker": cleanup}
+        else:
+            async def no_docker_containers(self):
+                return []
+
+            DockerManagementService.list_containers = no_docker_containers
+            browser_cleanup.browser_processes = lambda **_kwargs: []
+            from src.cli import run_resource_cleanup_worker as cli
 
         started_count = [0]
         started_lock = threading.Lock()
@@ -161,6 +234,13 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm():
 
         original_reaper_run = ResourceCleanupWorker.run
         original_task_worker_run = RedisTaskWorker.run
+        original_task_worker_stop = RedisTaskWorker.stop
+
+        def observed_task_worker_stop(self):
+            original_task_worker_stop(self)
+            cleanup_stop_called.set()
+
+        RedisTaskWorker.stop = observed_task_worker_stop
 
         async def observed_reaper_run(self):
             mark_worker_started()
@@ -173,8 +253,6 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm():
         ResourceCleanupWorker.run = observed_reaper_run
         RedisTaskWorker.run = observed_task_worker_run
 
-        from src.cli import run_resource_cleanup_worker as cli
-
         previous_handler = signal.getsignal(signal.SIGTERM)
         signal_ready = threading.Event()
 
@@ -182,7 +260,8 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm():
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 if (signal.getsignal(signal.SIGTERM) is not previous_handler
-                        and workers_started.is_set()):
+                        and workers_started.is_set()
+                        and (not inflight or callback_started.is_set())):
                     signal_ready.set()
                     signal.raise_signal(signal.SIGTERM)
                     return
@@ -203,7 +282,8 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm():
     )
     client = Redis.from_url(settings.database.redis_url, decode_responses=True)
     try:
-        assert not list(client.scan_iter(match=f"{namespace}:*"))
+        if not with_inflight_cleanup:
+            assert not list(client.scan_iter(match=f"{namespace}:*"))
         result = subprocess.run(
             [sys.executable, "-X", "utf8", "-c", script],
             check=False,
@@ -219,7 +299,35 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm():
         process_output = result.stdout + result.stderr
         assert "resource_cleanup_shutdown_requested" in process_output
         assert "cleanup_cli_main_returned" in result.stdout
+        if with_inflight_cleanup:
+            assert "cleanup_callback_started" in result.stdout
+            assert "cleanup_callback_finished" in result.stdout
+            receipt = asyncio.run(asyncio.to_thread(
+                PostgresResourceCleanupStore(settings)._read_sync, task_id
+            ))
+            assert receipt is not None
+            assert receipt["status"] == "completed"
+            assert receipt["attempts"] == 1
+            assert receipt["record"]["result_commit"]
+            group = f"{settings.orchestration.redis_task_consumer_group}:cleanup"
+            assert client.xpending_range(stream, group, min="-", max="+", count=10) == []
+            deliveries = client.xrange(stream)
+            assert len(deliveries) == 1
+            payload = json.loads(deliveries[0][1]["payload"])
+            assert payload["task_id"] == task_id
+            assert payload["resource_id"] == resource_id
     finally:
+        if task_id is not None:
+            from psycopg import sql
+
+            from src.infrastructure.postgres_runtime import postgres_connect
+            from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
+
+            with postgres_connect(settings) as conn, conn.cursor() as cursor:
+                cursor.execute(sql.SQL("DELETE FROM {} WHERE task_id = %s").format(
+                    sql.Identifier(settings.database.postgres_resource_cleanup_table)
+                ), (task_id,))
+            assert PostgresResourceCleanupStore(settings)._read_sync(task_id) is None
         keys = list(client.scan_iter(match=f"{namespace}:*"))
         if keys:
             client.delete(*keys)
