@@ -4819,6 +4819,23 @@ class ToolRuntimeService:
             raise FileNotFoundError(f"Project root was not found: {root}")
         ignored_names = set(ignored_names or DEFAULT_IGNORED_NAMES)
 
+        def resolve_scan_entry(path: Path) -> Path | None:
+            if not path.is_symlink():
+                return path
+            try:
+                return resolve_local_project_file(project_source, path.relative_to(root).as_posix())
+            except ValueError:
+                logger.info(
+                    "code_review_project_tree_symlink_skipped",
+                    extra={"reason": "outside_project_root"},
+                )
+            except (OSError, RuntimeError) as exc:
+                logger.warning(
+                    "code_review_project_tree_symlink_skipped",
+                    extra={"reason": type(exc).__name__},
+                )
+            return None
+
         sample_files: list[dict[str, Any]] = []
         extension_counter: Counter[str] = Counter()
         language_counter: Counter[str] = Counter()
@@ -4836,6 +4853,7 @@ class ToolRuntimeService:
                 for item in dirnames
                 if item.lower() not in ignored_names
                 and not is_ignored_project_path(current_path.joinpath(item), ignored_names)
+                and resolve_scan_entry(current_path.joinpath(item)) is not None
                 and depth < max_depth
             ]
             directories_seen.add(relative_dir)
@@ -4845,11 +4863,16 @@ class ToolRuntimeService:
                 continue
             for filename in sorted(filenames):
                 full_path = current_path / filename
+                resolved_path = resolve_scan_entry(full_path)
+                if resolved_path is None:
+                    continue
                 relative_path = full_path.relative_to(root).as_posix()
                 if is_ignored_project_path(relative_path, ignored_names):
                     continue
                 try:
-                    size_bytes = full_path.stat().st_size
+                    if not resolved_path.is_file():
+                        continue
+                    size_bytes = resolved_path.stat().st_size
                 except OSError:
                     continue
                 extension = full_path.suffix.lower() or "<none>"
@@ -4870,13 +4893,17 @@ class ToolRuntimeService:
             if scan_truncated:
                 break
 
+        resolved_top_entries = []
+        for item in root.iterdir():
+            if is_ignored_project_path(item.name, ignored_names):
+                continue
+            resolved = resolve_scan_entry(item)
+            if resolved is not None:
+                resolved_top_entries.append((item, resolved))
+        resolved_top_entries.sort(key=lambda pair: (not pair[1].is_dir(), pair[0].name.lower()))
         top_entries = [
-            {
-                "name": item.name,
-                "kind": "directory" if item.is_dir() else "file",
-            }
-            for item in sorted(root.iterdir(), key=lambda value: (not value.is_dir(), value.name.lower()))[:25]
-            if not is_ignored_project_path(item.name, ignored_names)
+            {"name": item.name, "kind": "directory" if resolved.is_dir() else "file"}
+            for item, resolved in resolved_top_entries[:25]
         ]
         return {
             "access_mode": "local",

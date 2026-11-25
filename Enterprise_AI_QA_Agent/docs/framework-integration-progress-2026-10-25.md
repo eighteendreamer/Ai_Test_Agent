@@ -32913,3 +32913,42 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | A2-3／§10.1、§14.1（审批 projected 后仅结算原任务／安全 successor；当前 Dispatcher 续租消费者回归） | §758 历史独立 Worker；§801 普通消息变更前完整矩阵；§812 审批变更前完整矩阵；§829 统一续租入口；§832 后置窄窗；§834–§835 当前完整 settlement 模块 | `Agent_Server/tests/test_framework_approval_settlement.py`；本步无源码／测试变更 | 隔离 PG19／Redis 53 passed／374.77 秒，0 skip/failure/error；与 §834 普通消息 54 passed／153.02 秒分模块独立运行 | 仅关闭 §829 后两个 settlement 模块当前源码回归；A2-3 全部跨层／部署窗口、H07 自然短租约首因、A2-2 身份与 A3/B/C/D/E/F、E3/E4 仍开放 | `8781d708e`（已提交且验证记录） |
 
 本步没有发现可归因于 §829 的审批 settlement 回归，不需要生产修复；也没有将两组模块绿色扩大为 A2-3/H07/P0 或整体完成。整体 goal 继续 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机与发布窗口另计。
+
+## 836. v4 D／§12.2、H11／§13.3：代码审查项目树 symlink 越界隔离（2026-11-25）
+
+### 依据、真实失败样本与范围
+
+本步处理代码审查模式本地项目树摘要的文件范围边界。真实回归样本是在所选项目根内仅放置一个普通文件，并创建一个指向项目根外文件的 symlink；修复前扫描器把外部目标的文件大小及类型计入树摘要，`scanned_file_count` 实际为 2，违反 v4 §12.2 的代码审查文件范围／路径隔离。只修复本地树扫描入口；不改 SSH 扫描、内容读取、项目授权、运行模式或质量评测。
+
+参考位置 → 解决的问题 → 本项目采用方式：`Agent_Server/src/modes/code_review_mode/project_source.py::resolve_local_project_file`（解析路径后检查其仍位于项目根内）及既有项目来源路径校验 → 避免树扫描绕过已有的路径边界 → 所有本地扫描 symlink 入口（文件、目录、根层摘要）复用该解析和归属判断；越界或无法解析的链接不进入摘要，并只记录结构化原因、不记录目标路径。项目根内文件 symlink 仍按原相对名称计入摘要。
+
+### TDD、实现与当前源码验证
+
+先用回归测试复现外部链接被计入的失败，再修复 `tool_runtime_service.py`。新增测试同时证明越界文件链接的摘要／日志不包含外部目标信息，以及根内文件链接仍可扫描；异常链接会记录原因，正常合法根内分支不被拒绝。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_project_tree_boundaries.py `
+  -q -x -rs --tb=short
+# 2 passed in 8.67s。
+
+$files = Get-ChildItem tests -Filter 'test_code_review_*.py' -File | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest $files `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/d-code-review-tree-scope-20261125.xml
+# 210 passed、19 skipped，31.59 秒；skip 为既有 MySQL／RustFS／独立 API／Worker／Provider 环境门控。
+
+E:\MiniConda3\envs\Agent\python.exe -m py_compile `
+  src/application/runtime/tool_runtime_service.py
+# 通过。
+```
+
+忽略规则此前排除了新增回归测试；本步在项目 `.gitignore` 中增加该测试的精确白名单。完整套件 JUnit 保留在 `Agent_Server/.codex-logs/d-code-review-tree-scope-20261125.xml`，不纳入提交。本地单元测试和模块回归未连接 PostgreSQL、Redis、MySQL、Provider 或业务目标。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2（项目文件范围／路径隔离）；H11／§13.3（越界／异常证据明确处理） | §836 本步；此前 D 代码审查与质量基线记录 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_project_tree_boundaries.py`；`.gitignore` 精确白名单 | 修复前真实外部 symlink 样本计数 2；修复后目标 2 passed／8.67 秒、完整 `test_code_review_*.py` 210 passed／19 skipped／31.59 秒、`py_compile` 通过 | 仅关闭本地项目树扫描的 symlink 路径隔离子出口；真实固定项目、完整工具／恢复／流式链路、质量基线、SSH 跨层及部署验收仍待；A2-2 个人 principal 无现有 SSO，P0/H07、A1/A2/A3/B/C/E/F 及 E3/E4 仍开放 | 待提交 |
+
+本步只报告本地树扫描边界与当前模块回归，不代表 D 代码审查模式完成或全系统接入完成。整体 goal 继续 active；当前有效开发与验收仍粗估 **4–8 周**，另计身份平台、第三方费用硬上限、目标授权、跨主机和发布窗口。
