@@ -87,6 +87,14 @@ from src.schemas.session_resource import SessionResourceKind
 logger = logging.getLogger(__name__)
 
 
+def _ssh_find_prune_clause(ignored_names: set[str] | None) -> str:
+    names = set(ignored_names or DEFAULT_IGNORED_NAMES)
+    return " -o ".join(
+        f"-iname {shlex.quote(glob_pattern_for_literal(item))}"
+        for item in sorted(names)
+    )
+
+
 def _run_cli_subprocess(command: list[str], cwd: Path, timeout_seconds: float) -> tuple[str, str, int, bool]:
     # No upstream counterpart (checked: runtime subprocess paths and mail CLI adapter):
     # Windows CLI timeouts must terminate children before collecting the final output.
@@ -4766,11 +4774,13 @@ class ToolRuntimeService:
         ignored_names: set[str] | None = None,
     ) -> dict[str, Any]:
         root_value = project_source_root(project_source).replace("\\", "/")
+        ignored_names = set(ignored_names or DEFAULT_IGNORED_NAMES)
+        prune_clause = _ssh_find_prune_clause(ignored_names)
         script = (
             f"ROOT={shlex.quote(root_value)}; "
             'if [ ! -d "$ROOT" ]; then echo "__ERROR__:missing_root"; exit 4; fi; '
             'echo "__TOP__"; '
-            'find "$ROOT" -mindepth 1 -maxdepth 1 | head -n 25; '
+            f'find "$ROOT" -mindepth 1 -maxdepth 1 \\( {prune_clause} \\) -prune -o -print | head -n 25; '
             'echo "__TOP_END__"; '
             'if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then '
             'echo "__GIT__"; '
@@ -4946,15 +4956,12 @@ class ToolRuntimeService:
     ) -> dict[str, Any]:
         root_value = project_source_root(project_source).replace("\\", "/")
         ignored_names = set(ignored_names or DEFAULT_IGNORED_NAMES)
-        prune_clause = " -o ".join(
-            f"-iname {shlex.quote(glob_pattern_for_literal(item))}"
-            for item in sorted(ignored_names)
-        )
+        prune_clause = _ssh_find_prune_clause(ignored_names)
         script = (
             f"ROOT={shlex.quote(root_value)}; "
             'if [ ! -d "$ROOT" ]; then echo "__ERROR__:missing_root"; exit 4; fi; '
             'echo "__TOP__"; '
-            'find "$ROOT" -mindepth 1 -maxdepth 1 | head -n 25; '
+            f'find "$ROOT" -mindepth 1 -maxdepth 1 \\( {prune_clause} \\) -prune -o -print | head -n 25; '
             'echo "__TOP_END__"; '
             'echo "__FILES__"; '
             f'find "$ROOT" -maxdepth {max_depth} \\( {prune_clause} \\) -prune -o -type f -print | head -n {max_files + 1}; '

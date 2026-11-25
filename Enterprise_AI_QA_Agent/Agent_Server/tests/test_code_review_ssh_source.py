@@ -149,6 +149,60 @@ async def test_ssh_project_tree_scan_reports_truncated_only_when_more_files_exis
 
 
 @pytest.mark.asyncio
+async def test_ssh_project_tree_filters_excluded_top_entries_before_limit(tmp_path: Path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    for index in range(26):
+        (root / f"excluded-{index:02}.py").write_text("pass\n", encoding="utf-8")
+
+    remote_root = _remote_path(root)
+    find_command = ["wsl.exe", "--", "find", remote_root, "-mindepth", "1", "-maxdepth", "1"]
+    if os.name != "nt":
+        find_command = ["find", remote_root, "-mindepth", "1", "-maxdepth", "1"]
+    ordered_entries = subprocess.run(
+        find_command,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ordered_entries.returncode == 0, ordered_entries.stderr or ordered_entries.stdout
+    ordered_names = [line.rsplit("/", 1)[-1] for line in ordered_entries.stdout.splitlines()]
+    assert len(ordered_names) == 26
+    excluded_paths = ordered_names[:25]
+    visible_name = ordered_names[25]
+
+    runtime = _LocalRemoteShell()
+    source_info = await runtime._collect_ssh_source_info(
+        ProjectSource(source_type="ssh", root_path=remote_root, ssh={"host": "localhost"}),
+        timeout_seconds=30,
+        ignored_names=set(excluded_paths),
+    )
+    assert {entry["name"] for entry in source_info["top_entries"]} == {visible_name}
+
+    result = await runtime._run_project_tree_scanner(
+        {
+            "source_type": "ssh",
+            "root_path": remote_root,
+            "ssh": {"host": "localhost"},
+            "excluded_paths": excluded_paths,
+            "max_depth": 3,
+            "max_files": 20,
+        },
+        ToolExecutionContext(
+            session_id="ssh-tree-top-limit-session",
+            turn_id="ssh-tree-top-limit-turn",
+            trace_id="ssh-tree-top-limit-trace",
+            user_message="Inspect the selected remote project.",
+            normalized_input="inspect remote project",
+            context_bundle={},
+        ),
+    )
+
+    assert {entry["name"] for entry in result["tree_summary"]["top_entries"]} == {visible_name}
+    assert {item["path"] for item in result["sample_files"]} == {visible_name}
+
+
+@pytest.mark.asyncio
 async def test_ssh_project_file_reader_stays_within_declared_root(tmp_path: Path):
     root = tmp_path / "repo"
     root.mkdir()

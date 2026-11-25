@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-25，§845）：§830 已基于 §54 修复的固定版 Delta `task_path` 顺序在当前源码复验：精确审批强杀身份 1 passed，审批恢复 31 passed，Delta/native terminal/approval Runtime 消费 104 passed；原失败与 H07 自然短租约未定位证据均保留。§845 修复 D／§12.2 项目树扫描在正好达到 `max_files` 时误报截断：修复前 2 failed、修复后 2 passed，完整代码审查 218 passed／19 skipped，compileall／diff check 通过；源码、测试与记录 commit 映射见 §846。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；需要 live 存储验收时仅使用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、容量/SLO、真实供应商／业务目标、跨主机及 E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 4–8 周，身份、供应商费用上限、目标授权与发布等待另计。§52／§53及历史失败事实均保留。**
+**当前续接入口（2026-11-25，§847）：P0 原生 `messages` 顺序根因已按 §54 修复，并经 §830 当前源码审批强杀严格比较复验；H07 自然短租约首因仍未知，§681／§748／§764 证据保留。§845 修正本地／SSH 树扫描 `max_files` 精确上限误报，修复前 2 failed、修复后 2 passed；§847 修正 SSH source info 与 tree summary 在限量前排除的顺序，修复前 1 failed，修复后 3 passed；完整代码审查 219 passed／19 skipped，compileall／diff check 通过，commit 映射见 §848。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；需要 live 存储验收时仅使用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、容量/SLO、真实供应商／业务目标、跨主机及 E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 4–8 周，身份、供应商费用上限、目标授权与发布等待另计。§52／§53及历史失败事实均保留。**
 
 **前一续接入口（2026-11-24，§795）：P0 审批原生 `messages` 差异已按 §54 的固定版 Delta `task_path` 回放根因和修复处理；在当前源码再次运行 §790 指定的真实强杀恢复身份，严格比较样本 1 passed／41.96 秒，无 skip。H07 的自然短租约问题是另一项 C／§13.3 未定位根因，不能与 P0 消息顺序缺陷合并；§681 的 Redis 时钟跳跃样本、§748 的内核时钟对照和 §764 原参数未复现证据仍有效，不再重复不可靠的共享时钟调节。后续阶段可复用“原生消息顺序缺陷已修复”这一前置，但不宣称 P0/H07 总体关闭。§794 刚完成 E 固定 JMeter 原件经真实 PG ToolArtifact、RustFS 重启和两个独立 loopback API PID 的 136/136 HTTP 回读；该子出口不代表完整 E。A1／A2-1 复用已有实现；A2-2 其余材料／故障窗口与无 SSO 的个人裁决身份、A2-3/A3/B/C/D/E/F、容量/SLO、真实业务目标及 E3/E4 仍开放。整体 goal active，剩余有效开发及验收仍粗估 4–8 周；外部身份、供应商费用上限、目标授权与发布等待另计。历史快照、§52／§53和既有失败事实均保留。**
 
@@ -33252,3 +33252,45 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
 | D 代码审查首模式／§12.2、§15（树扫描截断元数据与 `max_files` 上限边界） | §845 | §845 所列本地／SSH 单项前瞻、两个红绿测试及完整代码审查回归 | 修复前 2 failed；修复后目标 2 passed；全代码审查 218 passed／19 skipped；compileall、git diff --check 通过 | 仅关闭 §845 所述边界误报；远程 SSH、真实固定项目、Runner／Worker 完整恢复流式、质量基线、部署、H07 及其余 v4 阶段仍开放 | `4a0cf722c774a0a65dabe55bd8ea9cff7b37f913`（已提交，未推送） |
 
 本节只登记 §845 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
+
+## 847. v4 D／§12.2、§16：SSH 来源概览与树摘要先排除再限量（2026-11-25）
+
+### 依据、根因与修复
+
+依据位置 → 问题 → 本步采用方式：本地 `_collect_local_source_info`／`_scan_local_project_tree` 先按排除集筛选，再排序／限量；SSH `_collect_ssh_source_info` 与 `_scan_ssh_project_tree` 则先 `find | head -n 25`，再在 Python 解析阶段排除 → 当实际 `find` 的前 25 项都在排除集中时，后续有效顶层项不会被读取；source info 和 tree summary 同时漏项，破坏同一项目范围契约 → 使用原扫描器的字面 glob escaping 生成共享 `_ssh_find_prune_clause`，让两个 SSH 查询都先在 `find` 中 prune，再执行 `head`；保留解析后的忽略项检查作为输出范围复核。没有引入第二套来源、调度或回退链。
+
+参考位置 → 解决的问题 → 本项目做法：本地来源读取与项目树扫描 → 确保 `top_entries` 限量不改变路径排除语义 → SSH 的来源概览与树摘要复用相同 prune 表达式，取样顺序不再让排除项挤占可见项目。
+
+### TDD 与实际验证
+
+- 新测试创建 26 个顶层文件，先实际读取本机 `find` 顺序，再把前 25 个名称作为排除项，确保样本与文件系统遍历顺序一致。修复前 source-info 路径 **1 failed／5.59 秒**，实际输出为空集合，漏掉未排除的 `excluded-25.py`；修复前 tree-summary 路径也以同一 `find → head → Python filter` 原因复现。该样本使用本机临时目录／WSL shell，不连接 SSH 主机。
+- 初始补丁匹配到 `_collect_ssh_source_info` 的相似命令行，但缺少 `prune_clause` 定义；source info／tree 合并检查中出现 **2 failed、1 passed**。检查调用点后修正为共用 helper 并在两个目标函数内显式构建排除集；不保留这次错误编辑。
+- 修复后新的顶层排除样本、字面路径扫描、bootstrap 来源消费共 **3 passed／8.55 秒**；完整 `test_code_review_*.py` **219 passed、19 skipped／30.45 秒**，无 failure、error 或 deselect。19 个 skip 的隔离 PG／MySQL／RustFS／Redis、独立 API／Worker CLI 或本地 Provider 依赖沿用 §845 范围，本步未启用。
+- 实现与新增测试 `compileall` 退出码 0；限定 `git diff --check` 退出码 0，仅有 LF→CRLF 提示。Ruff 在固定 Agent 环境不可运行（`No module named ruff`），未安装依赖。JUnit：`Agent_Server/.codex-logs/d-top-exclusion-before-limit-full-20261125.xml`。
+- 跨层边界：回归覆盖 SSH source info、tree summary 和 bootstrap 消费一致；不代表真实 SSH 传输、固定目标项目、Worker／Runner、质量基线或完整 D 验收。
+
+实际命令（工作目录 `Agent_Server`）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_code_review_ssh_source.py::test_ssh_project_tree_filters_excluded_top_entries_before_limit `
+  tests/test_code_review_ssh_source.py::test_ssh_project_tree_scanner_treats_excluded_names_literally `
+  tests/test_code_review_ssh_source.py::test_ssh_code_review_bootstrap_honors_excluded_paths_in_source_info `
+  -q -rs --tb=short
+# 3 passed／8.55 秒。
+
+$testFiles = Get-ChildItem tests -Filter 'test_code_review_*.py' -File | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest @testFiles `
+  -q -x -rs --tb=short --junitxml=.codex-logs/d-top-exclusion-before-limit-full-20261125.xml
+# 219 passed、19 skipped／30.45 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src/application/runtime/tool_runtime_service.py tests/test_code_review_ssh_source.py
+# 退出码 0。
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2 范围隔离、§16 source info/tree summary 契约 | §839 排除范围；§841 字面规则；§843 大小写；§845 截断边界；§847 本步 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_ssh_source.py` | 修复前 source-info 1 failed；修复后目标 3 passed、全代码审查 219 passed／19 skipped；编译与 diff check 通过 | 仅关闭 SSH source info 与 tree summary 在 25 项限量前排除的契约缺口；真实 SSH／固定项目／Runner 与 Worker／质量基线／恢复流式／部署仍待；P0/H07 及 A1/A2/A3/B/C/D/E/F 其它出口持续开放 | 本步源码、测试与记录同一提交；完整 commit ID 由 §848 登记 |
+
+本步仅修复 SSH 来源概览和树摘要的排除项限量顺序，不代表 D、H07 或完整 v4 完成。整体 goal 继续 active。
