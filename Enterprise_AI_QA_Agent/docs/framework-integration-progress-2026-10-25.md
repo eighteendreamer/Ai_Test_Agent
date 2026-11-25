@@ -33975,3 +33975,55 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | P0／§8.3（固定 saver Delta 与原生写入顺序）；C-H12／§13.3（官方 saver 能力、Delta reader 与 owner fence） | §54 根因修复；§312／§719／§804 历史 conformance；§833 前一当前 HEAD；§867 本步 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；本步没有代码／测试行为修改 | 当前 checkout `4a87c239b`：固定 revision／17 文件摘要；独立 PG19／Redis 23 passed、0 pytest skip；官方支持能力 66 用例通过；Delta 缺失负控制被项目 gate 拒绝；隔离 conformance schema 残留 0 | 仅复验官方 saver 基础能力、Delta 顺序、owner fence 子出口；三个管理扩展仍未支持。H07 自然短租约首因、P0 其它一致备份／部署出口、A2-2 个人 principal、A2-3/A3/B/C/D/E/F 与 E3/E4 继续开放 | `e65319b8e6ce6fd05653bd98c935d1ab7056fa2e`（已提交） |
 
 本步是当前源码复验，不新增或开放 saver 能力，不把 C-H12 子出口扩大为完整 P0/H07 或全系统完成；goal 保持 active，整体有效开发与验收估时仍为 4–8 周，身份、供应商费用上限、业务目标授权、跨主机与发布窗口另计。
+
+## 868. v4 A3／§10.1、§11、§13.3 H06、§15：Memory 重建最后一条副本写入后的 OS 强杀恢复（2026-11-25）
+
+### 依据、缺口与采用方式
+
+承接 §860 进程内取消、§861 首条副本写入后强杀、§862 active pointer 后强杀、§863 PG 终态后 ACK 前强杀及 §866 Case Embedding ACK 空窗。沿 `MemoryVectorRebuildService.rebuild` 的实际顺序核对：每个 Redis upsert 后累计副本数，批次结束才写 PG progress；全部副本写入后进入 validation，随后才切 active pointer。现有强杀矩阵尚未覆盖“最后一条 Redis upsert 已持久化、对应 PG progress 未提交、索引未激活”这一中间事实组合。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `test_live_vector_rebuild_task_pipeline.py` 的 spawned OS Worker、真实 PG job／Redis Stream 与 RediSearch 文档键 → 捕获最后一份副本已存在而进度仍滞后一条时，原投递能否幂等恢复且未验证索引不对用户可见 → 新增 `worker_process_kill_after_replication`：在第二条真实 Redis upsert 返回前暂停并杀死独立 Worker，断言 PG 为 `index_building`／replicated=1、Redis 两条文档均存在、active pointer 仍为空且原 delivery 仍 pending；replacement Worker 领取同一原投递并完成最终验证／激活。测试固定向量来自本地 fixture，不调用 embedding provider；未增加生产恢复分支、调度器、schema 或依赖。
+
+### TDD 与当前源码实际验证
+
+本步补充已有幂等恢复行为的故障窗口覆盖；没有已证实的生产缺陷，因此未人为制造产品失败或修改生产代码。首次运行新用例 **1 failed／2.07 秒**，失败在新增 Harness 自身：新模式未纳入 spawned OS 强杀分支，落入直接 `run_once()` 路径并返回 0。原始 JUnit 保留于 `.codex-logs/a3-memory-last-replica-kill-20261125-target.xml`。修正测试模式路由后，精确用例 **1 passed／4.96 秒**。
+
+环境使用隔离 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与本机缓存 RedisSearch 镜像 `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`。RedisSearch DB0 容器为本步临时实例，无卷、128 MiB、随机 loopback `127.0.0.1:58765`，没有拉取镜像；未连接共享 `bigdata-major` PostgreSQL／Redis、供应商或业务目标。最终当前源码回归命令：
+
+```powershell
+# Agent_Server；环境：QA_ISOLATED_REDIS_CONTAINER=aiqa-v4-redis-test-vector-h06-2c1e6ebd
+# QA_ISOLATED_REDIS_HOST_PORT=58765，QA_ISOLATED_REDIS_DATABASE=0
+# RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS=1，FRAMEWORK_BACKUP_POSTGRES_CONTAINER=aiqa-v4-pg19-test
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_replication]' `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-memory-last-replica-kill-20261125-attempt2.xml
+# 1 passed／4.96 秒；0 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_vector_rebuild_task_pipeline.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-memory-final-replica-pipeline-20261125.xml
+# 6 passed／16.88 秒；0 skip/failure/error
+
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_vector_rebuild_job_store.py tests/test_vector_rebuild_task_dispatch.py `
+  tests/test_vector_rebuild_schema_lifecycle.py tests/test_memory_vector_rebuild.py `
+  tests/test_postgres_task_outbox.py tests/test_postgres_task_outbox_relay.py `
+  tests/test_postgres_task_outbox_multistream.py tests/test_redis_task_worker.py `
+  tests/test_redis_task_queue.py tests/test_redis_task_retry.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-memory-final-replica-consumers-20261125.xml
+# 63 passed／23.66 秒；0 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -m py_compile tests/test_live_vector_rebuild_task_pipeline.py
+git diff --check -- tests/test_live_vector_rebuild_task_pipeline.py
+# py_compile 与限定路径 diff check 通过
+```
+
+最终强杀样本确认 PG 进度为 1/2，而 Redis 已有两条不可变文档且索引未激活；恢复后同一 job 进入 `index_activated`，attempts=2，PG replicated=2，原 stream pending 清空。收尾只读核验 Redis DB0 `DBSIZE=0`、`FT._LIST=[]`、隔离 PG 测试临时 outbox/job 表为 0；临时 RedisSearch 容器已移除。测试 JUnit 保留在忽略目录，不提交。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（最后一条派生副本写入后、PG progress／索引激活前的 OS Worker 强杀与原投递恢复）；§15 | §857 Memory Outbox／激活链；§860 task cancellation；§861 首条写后强杀；§862 激活后强杀；§863 PG 终态后 ACK；§866 Case Embedding ACK；§868 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 新增最终副本写入窗口及 spawned Worker 强杀断言；生产代码未改 | 目标 1 passed；五路径扩为六路径 6 passed；A3 Memory job／Outbox／Redis Worker 消费组 63 passed；PG／RedisSearch 隔离与清理、py_compile／diff check 通过；首次 Harness 红测保留 | 仅覆盖固定两条本地向量、独立进程与本机服务的最后写入窗口；真实 embedding provider、常驻 Worker／跨主机、其它副本资源与 A3/H06 总验收仍待；H07 自然短租约根因、A2-2 身份、A2-3、B/C/D/E/F、E3/E4 继续开放 | 本步测试与进度记录同一提交；commit ID 见交付 |
+
+本步补足 Memory rebuild 一个此前缺失的“外部写入超前于 PG 进度、active pointer 尚未切换”现场，不代表 Memory／A3/H06 或整体 v4 完成。goal 保持 active，整体剩余有效开发与验收仍粗估 4–8 周，身份平台、供应商费用上限、真实目标授权、跨主机与发布窗口另计。
