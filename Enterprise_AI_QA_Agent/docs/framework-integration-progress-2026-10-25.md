@@ -32987,3 +32987,47 @@ JUnit 保存在未跟踪 `Agent_Server/.codex-logs/d-code-review-tree-bootstrap-
 | D 代码审查首模式／§12.2（路径隔离结果经 bootstrap 传递） | §836 Runner 边界根因／修复；§837 本步消费回归 | `Agent_Server/tests/test_code_review_project_tree_boundaries.py::test_code_review_bootstrap_carries_only_scoped_tree_metadata`；生产代码未改 | 目标文件 3 passed／9.01 秒；完整 `test_code_review_*.py` 211 passed／19 skipped／33.02 秒 | 仅确认本地 bootstrap 继续消费受限树摘要；真实固定项目、治理 Runner／工作进程、完整审批恢复与流式、质量基线、SSH 集成和部署验收仍待；P0/H07 与 A1/A2/A3/B/C/E/F、E3/E4 仍开放 | `d5b8e3ecb`（已提交且验证） |
 
 本步是 D 路径隔离的一个下游消费证据，不代表代码审查首模式或 v4 完成。整体 goal 继续 active；当前有效开发与验收粗估仍为 **4–8 周**，另计身份平台、供应商费用硬上限、真实目标授权、跨主机和发布窗口。
+
+## 838. v4 D／§12.2、H11／§13.3：来源概览与树扫描共用 symlink 根边界（2026-11-25）
+
+### 真实失败与根因
+
+§836 修复了 `project-tree-scanner`，§837 新增 bootstrap 消费回归后，沿实际 `_build_code_review_bootstrap` 发现 `source_info` 由另一条 `_collect_local_source_info` 路径生成。该路径仍对根层 `Path.is_dir()` 并列出 symlink；bootstrap 会把它原样带入审查上下文。用相同的“一个根内文件＋一个指向根外文件的 symlink”样本运行新增断言，修复前 **1 failed**：`source_info.top_entries` 为 `inside.py` 和 `linked.py`，虽然同一 bootstrap 的 `tree_summary` 已正确排除了 `linked.py`。根因是来源概览与树摘要各自处理根层条目，路径约束只落在扫描分支，出现两套边界规则。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `resolve_local_project_file` 根目录归属校验、§836 的树扫描解析逻辑，以及 `_collect_local_source_info` → `_build_code_review_bootstrap` 的实际调用链 → 阻止来源概览绕过树扫描边界，并避免先对外部 symlink 取目录元数据 → 提取 `_resolve_local_project_tree_entry` 作为本地条目唯一 symlink 归属处理，先确认路径在根内再分类／排序；来源概览与树扫描共同复用它。根内文件 symlink 仍进入两份摘要，根外文件与目录 symlink 均排除，拒绝日志只记安全原因，不记目标路径。
+
+### TDD 与当前源码验证
+
+先添加 bootstrap 的 `source_info.top_entries` 断言并以真实失败样本验证红测，再统一生产路径。最终跨层夹具包含根内普通文件、根内文件 symlink、指向根外文件的 symlink 和指向根外目录的 symlink；断言 `source_info`、`tree_summary` 与 `sample_files` 保留根内两项、排除外链目标名及内容。Git diff reader 仍按 §837 隔离为空 diff，其它本地 source loader 与 tree scanner 使用真实实现。
+
+```powershell
+# 修复前的真实红测：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_project_tree_boundaries.py::test_code_review_bootstrap_carries_only_scoped_tree_metadata `
+  -q -x -rs --tb=short
+# 1 failed：source_info.top_entries 额外包含 linked.py。
+
+# 修复后目标回归：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_project_tree_boundaries.py `
+  -q -x -rs --tb=short
+# 3 passed／4.81 秒。
+
+# 完整代码审查模块与实现编译：
+E:\MiniConda3\envs\Agent\python.exe -m py_compile src/application/runtime/tool_runtime_service.py
+$files = Get-ChildItem tests -Filter 'test_code_review_*.py' -File | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest $files `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/d-code-review-source-boundary-20261125.xml
+# py_compile 通过；211 passed、19 skipped／27.07 秒。
+```
+
+19 个 skip 是既有真实 PG／MySQL／RustFS／Redis、独立 API／Worker 及 Provider 门控。本步未启动这些服务、未连接共享存储、未调用 Provider 或业务目标；JUnit 留在未跟踪 `.codex-logs/`。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2（来源概览与树摘要采用相同文件范围）；H11／§13.3（根外／异常材料明确排除） | §836 Runner 树隔离；§837 bootstrap 消费；§838 本步修复 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_project_tree_boundaries.py` | 修复前真实 bootstrap 红测 1 failed；修复后目标 3 passed／4.81 秒，完整 `test_code_review_*.py` 211 passed／19 skipped／27.07 秒，`py_compile` 通过 | 仅关闭本地来源概览和树摘要的 symlink 边界不一致；真实固定项目、治理 Runner／工作进程、完整审批恢复与流式、质量基线、SSH 集成和部署验收仍待；H07 自然短租约、A2-2 身份及 A1/A2/A3/B/C/D/E/F 其余目标、E3/E4 仍开放 | 待提交 |
+
+本步修复的是两条来源读取路径的边界错位，不代表 D 或全系统完成。整体 goal 继续 active；当前有效开发与验收粗估 **4–8 周**，另计身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口。

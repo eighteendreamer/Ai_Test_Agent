@@ -71,10 +71,16 @@ async def test_code_review_bootstrap_carries_only_scoped_tree_metadata(tmp_path,
     root.mkdir()
     inside_content = b"print('inside')\n"
     (root / "inside.py").write_bytes(inside_content)
+    (root / "inside-alias.py").symlink_to(root / "inside.py")
 
     external = tmp_path / "outside-secret.py"
     external.write_text("outside target must not enter the code review bootstrap\n" * 100, encoding="utf-8")
     (root / "linked.py").symlink_to(external)
+    external_directory = tmp_path / "outside-directory"
+    external_directory.mkdir()
+    external_directory_file = external_directory / "private.py"
+    external_directory_file.write_text("directory target must remain outside the review scope\n", encoding="utf-8")
+    (root / "linked-directory").symlink_to(external_directory, target_is_directory=True)
 
     service = ToolRuntimeService()
 
@@ -103,10 +109,14 @@ async def test_code_review_bootstrap_carries_only_scoped_tree_metadata(tmp_path,
     )
 
     assert bootstrap["ok"] is True
-    assert bootstrap["tree_summary"]["scanned_file_count"] == 1
-    assert bootstrap["sample_files"] == [
-        {"path": "inside.py", "extension": ".py", "size_bytes": len(inside_content)}
-    ]
-    assert {entry["name"] for entry in bootstrap["tree_summary"]["top_entries"]} == {"inside.py"}
+    assert bootstrap["tree_summary"]["scanned_file_count"] == 2
+    assert {
+        item["path"]: item["size_bytes"] for item in bootstrap["sample_files"]
+    } == {"inside.py": len(inside_content), "inside-alias.py": len(inside_content)}
+    expected_top_entries = {"inside.py", "inside-alias.py"}
+    assert {entry["name"] for entry in bootstrap["source_info"]["top_entries"]} == expected_top_entries
+    assert {entry["name"] for entry in bootstrap["tree_summary"]["top_entries"]} == expected_top_entries
     assert external.name not in repr(bootstrap)
+    assert external_directory.name not in repr(bootstrap)
     assert external.read_text(encoding="utf-8") not in repr(bootstrap)
+    assert external_directory_file.read_text(encoding="utf-8") not in repr(bootstrap)

@@ -4433,6 +4433,24 @@ class ToolRuntimeService:
             ],
         }
 
+    @staticmethod
+    def _resolve_local_project_tree_entry(project_source, root: Path, path: Path) -> Path | None:
+        if not path.is_symlink():
+            return path
+        try:
+            return resolve_local_project_file(project_source, path.relative_to(root).as_posix())
+        except ValueError:
+            logger.info(
+                "code_review_project_tree_symlink_skipped",
+                extra={"reason": "outside_project_root"},
+            )
+        except (OSError, RuntimeError) as exc:
+            logger.warning(
+                "code_review_project_tree_symlink_skipped",
+                extra={"reason": type(exc).__name__},
+            )
+        return None
+
     async def _collect_local_source_info(
         self,
         project_source,
@@ -4444,13 +4462,17 @@ class ToolRuntimeService:
         if not root.is_dir():
             raise NotADirectoryError(f"Project root is not a directory: {root}")
 
+        resolved_top_entries: list[tuple[Path, Path]] = []
+        for item in root.iterdir():
+            if is_ignored_project_path(item.name):
+                continue
+            resolved = self._resolve_local_project_tree_entry(project_source, root, item)
+            if resolved is not None:
+                resolved_top_entries.append((item, resolved))
+        resolved_top_entries.sort(key=lambda pair: (not pair[1].is_dir(), pair[0].name.lower()))
         top_entries = [
-            {
-                "name": item.name,
-                "kind": "directory" if item.is_dir() else "file",
-            }
-            for item in sorted(root.iterdir(), key=lambda value: (not value.is_dir(), value.name.lower()))[:25]
-            if not is_ignored_project_path(item.name)
+            {"name": item.name, "kind": "directory" if resolved.is_dir() else "file"}
+            for item, resolved in resolved_top_entries[:25]
         ]
         git_root = ""
         branch = project_source.branch
@@ -4820,21 +4842,7 @@ class ToolRuntimeService:
         ignored_names = set(ignored_names or DEFAULT_IGNORED_NAMES)
 
         def resolve_scan_entry(path: Path) -> Path | None:
-            if not path.is_symlink():
-                return path
-            try:
-                return resolve_local_project_file(project_source, path.relative_to(root).as_posix())
-            except ValueError:
-                logger.info(
-                    "code_review_project_tree_symlink_skipped",
-                    extra={"reason": "outside_project_root"},
-                )
-            except (OSError, RuntimeError) as exc:
-                logger.warning(
-                    "code_review_project_tree_symlink_skipped",
-                    extra={"reason": type(exc).__name__},
-                )
-            return None
+            return self._resolve_local_project_tree_entry(project_source, root, path)
 
         sample_files: list[dict[str, Any]] = []
         extension_counter: Counter[str] = Counter()
