@@ -44,6 +44,7 @@ from src.modes.code_review_mode import build_code_review_campaign
 from src.modes.code_review_mode.governance import CodeGovernanceRuntime
 from src.modes.code_review_mode.project_source import (
     DEFAULT_IGNORED_NAMES,
+    git_pathspecs_for_scope,
     ignored_names_from_arguments,
     is_ignored_project_path,
     normalize_project_source,
@@ -2567,12 +2568,13 @@ class ToolRuntimeService:
         context: ToolExecutionContext,
     ) -> dict[str, Any]:
         project_source = normalize_project_source(arguments)
+        ignored_names = ignored_names_from_arguments(arguments)
         timeout_seconds = _clamp_float(arguments.get("timeout_seconds"), minimum=5.0, maximum=60.0, default=20.0)
         try:
             source_info = (
-                await self._collect_ssh_source_info(project_source, timeout_seconds)
+                await self._collect_ssh_source_info(project_source, timeout_seconds, ignored_names)
                 if project_source.source_type == "ssh"
-                else await self._collect_local_source_info(project_source, timeout_seconds)
+                else await self._collect_local_source_info(project_source, timeout_seconds, ignored_names)
             )
         except Exception as exc:
             return {
@@ -4455,6 +4457,7 @@ class ToolRuntimeService:
         self,
         project_source,
         timeout_seconds: float,
+        ignored_names: set[str] | None = None,
     ) -> dict[str, Any]:
         root = resolve_local_project_root(project_source)
         if not root.exists():
@@ -4464,7 +4467,7 @@ class ToolRuntimeService:
 
         resolved_top_entries: list[tuple[Path, Path]] = []
         for item in root.iterdir():
-            if is_ignored_project_path(item.name):
+            if is_ignored_project_path(item.name, ignored_names):
                 continue
             resolved = self._resolve_local_project_tree_entry(project_source, root, item)
             if resolved is not None:
@@ -4517,11 +4520,14 @@ class ToolRuntimeService:
         tree_ok = tree_result.get("ok", True)
         diff_ok = diff_result.get("ok", True)
         project_source = source_result.get("project_source") or normalize_project_source(arguments).model_dump(mode="python")
+        tree_summary = tree_result.get("tree_summary")
+        if isinstance(tree_summary, dict):
+            tree_summary = {key: value for key, value in tree_summary.items() if key != "ignored_paths"}
         return {
             "ok": bool(source_ok and tree_ok),
             "project_source": project_source,
             "source_info": source_result.get("source_info"),
-            "tree_summary": tree_result.get("tree_summary"),
+            "tree_summary": tree_summary,
             "sample_files": tree_result.get("sample_files", []),
             "diff_summary": {
                 "ok": diff_ok,
@@ -4756,6 +4762,7 @@ class ToolRuntimeService:
         self,
         project_source,
         timeout_seconds: float,
+        ignored_names: set[str] | None = None,
     ) -> dict[str, Any]:
         root_value = project_source_root(project_source).replace("\\", "/")
         script = (
@@ -4800,7 +4807,7 @@ class ToolRuntimeService:
             if line.startswith("__ERROR__:"):
                 raise RuntimeError(line.removeprefix("__ERROR__:"))
             if section == "top":
-                if is_ignored_project_path(PurePosixPath(line).name):
+                if is_ignored_project_path(PurePosixPath(line).name, ignored_names):
                     continue
                 top_entries.append(
                     {
@@ -5127,10 +5134,19 @@ class ToolRuntimeService:
         diff_mode = str(arguments.get("diff_mode") or "").strip().lower()
         commit_range = str(arguments.get("commit_range") or project_source.commit_range or "").strip()
         paths = _to_string_list(arguments.get("paths") or arguments.get("targets"))
+        ignored_names = ignored_names_from_arguments(arguments)
 
-        status_result = await self._run_subprocess("git", ["-C", git_root, "status", "--short"], timeout_seconds=timeout_seconds)
-        diff_stat_args = self._build_git_diff_args(git_root, commit_range, diff_mode, paths, stat_only=True)
-        diff_args = self._build_git_diff_args(git_root, commit_range, diff_mode, paths, stat_only=False)
+        status_args = ["-C", git_root, "status", "--short"]
+        status_pathspecs = git_pathspecs_for_scope([], ignored_names)
+        if status_pathspecs:
+            status_args.extend(["--", *status_pathspecs])
+        status_result = await self._run_subprocess("git", status_args, timeout_seconds=timeout_seconds)
+        diff_stat_args = self._build_git_diff_args(
+            git_root, commit_range, diff_mode, paths, stat_only=True, ignored_names=ignored_names
+        )
+        diff_args = self._build_git_diff_args(
+            git_root, commit_range, diff_mode, paths, stat_only=False, ignored_names=ignored_names
+        )
         diff_stat_result = await self._run_subprocess("git", diff_stat_args, timeout_seconds=timeout_seconds)
         diff_result = await self._run_subprocess("git", diff_args, timeout_seconds=timeout_seconds)
         diff_text, truncated = _truncate_text(diff_result["stdout"], max_chars)
@@ -5157,9 +5173,15 @@ class ToolRuntimeService:
         diff_mode = str(arguments.get("diff_mode") or "").strip().lower()
         commit_range = str(arguments.get("commit_range") or project_source.commit_range or "").strip()
         paths = _to_string_list(arguments.get("paths") or arguments.get("targets"))
+        ignored_names = ignored_names_from_arguments(arguments)
+        pathspecs = git_pathspecs_for_scope(paths, ignored_names)
+        status_pathspecs = git_pathspecs_for_scope([], ignored_names)
         path_clause = ""
-        if paths:
-            path_clause = " --" + "".join(f" {shlex.quote(item)}" for item in paths)
+        if pathspecs:
+            path_clause = " --" + "".join(f" {shlex.quote(item)}" for item in pathspecs)
+        status_path_clause = ""
+        if status_pathspecs:
+            status_path_clause = " --" + "".join(f" {shlex.quote(item)}" for item in status_pathspecs)
         range_clause = f" {shlex.quote(commit_range)}" if commit_range else ""
         cached_clause = " --cached" if diff_mode == "staged" else ""
         script = (
@@ -5167,7 +5189,7 @@ class ToolRuntimeService:
             'if ! command -v git >/dev/null 2>&1; then echo "__ERROR__:git_missing"; exit 5; fi; '
             'if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo "__ERROR__:not_git_repo"; exit 6; fi; '
             'echo "__STATUS__"; '
-            'git -C "$ROOT" status --short; '
+            f'git -C "$ROOT" status --short{status_path_clause}; '
             'echo "__STAT__"; '
             f'git -C "$ROOT" diff --stat{cached_clause}{range_clause}{path_clause}; '
             'echo "__DIFF__"; '
@@ -5222,6 +5244,7 @@ class ToolRuntimeService:
         paths: list[str],
         *,
         stat_only: bool,
+        ignored_names: set[str] | None = None,
     ) -> list[str]:
         args = ["-C", git_root, "diff"]
         if stat_only:
@@ -5233,9 +5256,10 @@ class ToolRuntimeService:
             args.append("--cached")
         elif commit_range:
             args.append(commit_range)
-        if paths:
+        pathspecs = git_pathspecs_for_scope(paths, ignored_names)
+        if pathspecs:
             args.append("--")
-            args.extend(paths)
+            args.extend(pathspecs)
         return args
 
     async def _run_ssh_shell(

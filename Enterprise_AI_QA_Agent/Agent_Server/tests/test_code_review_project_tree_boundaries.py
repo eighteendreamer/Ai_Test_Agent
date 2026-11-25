@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 
 import pytest
 
@@ -72,6 +73,9 @@ async def test_code_review_bootstrap_carries_only_scoped_tree_metadata(tmp_path,
     inside_content = b"print('inside')\n"
     (root / "inside.py").write_bytes(inside_content)
     (root / "inside-alias.py").symlink_to(root / "inside.py")
+    excluded_content = "excluded from the selected code review scope\n"
+    excluded_file = root / "excluded.py"
+    excluded_file.write_text(excluded_content, encoding="utf-8")
 
     external = tmp_path / "outside-secret.py"
     external.write_text("outside target must not enter the code review bootstrap\n" * 100, encoding="utf-8")
@@ -97,7 +101,12 @@ async def test_code_review_bootstrap_carries_only_scoped_tree_metadata(tmp_path,
 
     monkeypatch.setattr(service, "_run_project_diff_reader", no_diff)
     bootstrap = await service._build_code_review_bootstrap(
-        {"root_path": str(root), "max_depth": 4, "max_files": 50},
+        {
+            "root_path": str(root),
+            "max_depth": 4,
+            "max_files": 50,
+            "excluded_paths": ["generated/excluded.py"],
+        },
         ToolExecutionContext(
             session_id="tree-bootstrap-session",
             turn_id="tree-bootstrap-turn",
@@ -118,5 +127,68 @@ async def test_code_review_bootstrap_carries_only_scoped_tree_metadata(tmp_path,
     assert {entry["name"] for entry in bootstrap["tree_summary"]["top_entries"]} == expected_top_entries
     assert external.name not in repr(bootstrap)
     assert external_directory.name not in repr(bootstrap)
+    assert excluded_file.name not in repr(bootstrap)
     assert external.read_text(encoding="utf-8") not in repr(bootstrap)
     assert external_directory_file.read_text(encoding="utf-8") not in repr(bootstrap)
+    assert excluded_content not in repr(bootstrap)
+
+
+def _run_git(root, *arguments):
+    completed = subprocess.run(
+        ["git", "-C", str(root), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    return completed.stdout
+
+
+@pytest.mark.asyncio
+async def test_local_project_diff_reader_honors_excluded_paths(tmp_path):
+    root = tmp_path / "review-project"
+    (root / "src").mkdir(parents=True)
+    (root / "generated").mkdir()
+    (root / "src" / "visible.py").write_text("before visible\n", encoding="utf-8")
+    (root / "src" / "ignored[1].py").write_text("before bracketed\n", encoding="utf-8")
+    (root / "src" / "ignored1.py").write_text("before glob neighbor\n", encoding="utf-8")
+    (root / "generated" / "ignored.py").write_text("before excluded\n", encoding="utf-8")
+    _run_git(root, "init", "--quiet")
+    _run_git(root, "config", "user.name", "Code Review Test")
+    _run_git(root, "config", "user.email", "code-review-test@example.invalid")
+    _run_git(root, "add", ".")
+    _run_git(root, "commit", "--quiet", "-m", "baseline")
+    (root / "src" / "visible.py").write_text("after visible\n", encoding="utf-8")
+    (root / "src" / "ignored[1].py").write_text(
+        "SECRET_EXCLUDED_GLOB_MARKER\n", encoding="utf-8"
+    )
+    (root / "src" / "ignored1.py").write_text("after glob neighbor\n", encoding="utf-8")
+    (root / "generated" / "ignored.py").write_text(
+        "SECRET_EXCLUDED_DIFF_MARKER\n", encoding="utf-8"
+    )
+    (root / "generated" / "untracked.py").write_text("untracked excluded\n", encoding="utf-8")
+
+    result = await ToolRuntimeService()._run_project_diff_reader(
+        {
+            "root_path": str(root),
+            "excluded_paths": ["generated", "src/ignored[1].py"],
+        },
+        ToolExecutionContext(
+            session_id="local-diff-session",
+            turn_id="local-diff-turn",
+            trace_id="local-diff-trace",
+            user_message="Review the selected project changes.",
+            normalized_input="review project changes",
+            context_bundle={},
+        ),
+    )
+
+    assert "visible.py" in "\n".join(result["status_lines"])
+    assert "ignored1.py" in "\n".join(result["status_lines"])
+    assert "generated" not in "\n".join(result["status_lines"])
+    assert "ignored[1].py" not in "\n".join(result["status_lines"])
+    assert "generated" not in result["diff_stat"]
+    assert "generated" not in result["diff_text"]
+    assert "SECRET_EXCLUDED_DIFF_MARKER" not in result["diff_text"]
+    assert "SECRET_EXCLUDED_GLOB_MARKER" not in result["diff_text"]
+    assert "ignored1.py" in result["diff_text"]

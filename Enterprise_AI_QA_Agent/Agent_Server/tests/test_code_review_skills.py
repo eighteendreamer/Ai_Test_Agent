@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -397,6 +398,49 @@ def test_non_git_project_with_inline_diff_remains_reviewable(tmp_path):
 
     assert result["status"] == "completed"
     assert result["approval_decision"] == "pass"
+
+
+def _run_git_for_review_test(root: Path, *arguments: str) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(root), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+    return completed.stdout
+
+
+def test_governance_report_excludes_paths_from_status_and_diff_stat(tmp_path):
+    root = tmp_path / "review-project"
+    (root / "src").mkdir(parents=True)
+    (root / "generated").mkdir()
+    (root / "src" / "visible.py").write_text("before visible\n", encoding="utf-8")
+    (root / "generated" / "ignored.py").write_text("before excluded\n", encoding="utf-8")
+    _run_git_for_review_test(root, "init", "--quiet")
+    _run_git_for_review_test(root, "config", "user.name", "Code Review Test")
+    _run_git_for_review_test(root, "config", "user.email", "code-review-test@example.invalid")
+    _run_git_for_review_test(root, "add", ".")
+    _run_git_for_review_test(root, "commit", "--quiet", "-m", "baseline")
+    (root / "src" / "visible.py").write_text("after visible\n", encoding="utf-8")
+    (root / "generated" / "ignored.py").write_text(
+        "SECRET_EXCLUDED_GOVERNANCE_MARKER\n", encoding="utf-8"
+    )
+
+    result = asyncio.run(
+        CodeGovernanceRuntime().handle(
+            {"root_path": str(root), "excluded_paths": ["generated"]},
+            None,
+        )
+    )
+
+    assert result["status"] == "completed"
+    assert {item["path"] for item in result["changed_files"]} == {"src/visible.py"}
+    diff = result["report_json"]["diff"]
+    assert "visible.py" in "\n".join(diff["status_lines"])
+    assert "generated" not in "\n".join(diff["status_lines"])
+    assert "generated" not in diff["stat"]
+    assert "SECRET_EXCLUDED_GOVERNANCE_MARKER" not in repr(result)
 
 
 def test_failed_requested_scanner_blocks_governance_approval(tmp_path, monkeypatch):

@@ -19,6 +19,7 @@ from src.modes.code_review_mode.governance.models import (
     RiskScore,
 )
 from src.modes.code_review_mode.project_source import (
+    git_pathspecs_for_scope,
     ignored_names_from_arguments,
     is_ignored_project_path,
     normalize_project_source,
@@ -207,11 +208,24 @@ class CodeGovernanceRuntime:
         commit_range = str(arguments.get("commit_range") or project_source.commit_range or "").strip()
         diff_mode = str(arguments.get("diff_mode") or ("range" if commit_range else "working_tree")).strip()
         paths = [str(item).strip() for item in arguments.get("paths") or arguments.get("targets") or [] if str(item).strip()]
-        status_result = await self._run("git", ["-C", git_root, "-c", "core.quotePath=false", "status", "--short"])
-        diff_args = self._build_git_diff_args(git_root, commit_range, diff_mode, paths, stat_only=False)
-        stat_args = self._build_git_diff_args(git_root, commit_range, diff_mode, paths, stat_only=True)
-        numstat_args = self._build_git_diff_args(git_root, commit_range, diff_mode, paths, numstat=True)
-        name_status_args = self._build_git_diff_args(git_root, commit_range, diff_mode, paths, name_status=True)
+        ignored_names = ignored_names_from_arguments(arguments)
+        status_args = ["-C", git_root, "-c", "core.quotePath=false", "status", "--short"]
+        status_pathspecs = git_pathspecs_for_scope([], ignored_names)
+        if status_pathspecs:
+            status_args.extend(["--", *status_pathspecs])
+        status_result = await self._run("git", status_args)
+        diff_args = self._build_git_diff_args(
+            git_root, commit_range, diff_mode, paths, stat_only=False, ignored_names=ignored_names
+        )
+        stat_args = self._build_git_diff_args(
+            git_root, commit_range, diff_mode, paths, stat_only=True, ignored_names=ignored_names
+        )
+        numstat_args = self._build_git_diff_args(
+            git_root, commit_range, diff_mode, paths, numstat=True, ignored_names=ignored_names
+        )
+        name_status_args = self._build_git_diff_args(
+            git_root, commit_range, diff_mode, paths, name_status=True, ignored_names=ignored_names
+        )
         diff_result = await self._run("git", diff_args)
         stat_result = await self._run("git", stat_args)
         numstat_result = await self._run("git", numstat_args)
@@ -258,6 +272,7 @@ class CodeGovernanceRuntime:
         stat_only: bool = False,
         numstat: bool = False,
         name_status: bool = False,
+        ignored_names: set[str] | None = None,
     ) -> list[str]:
         args = ["-C", git_root, "-c", "core.quotePath=false", "diff"]
         if stat_only:
@@ -272,9 +287,10 @@ class CodeGovernanceRuntime:
             args.append("--cached")
         if commit_range:
             args.append(commit_range)
-        if paths:
+        pathspecs = git_pathspecs_for_scope(paths, ignored_names)
+        if pathspecs:
             args.append("--")
-            args.extend(paths)
+            args.extend(pathspecs)
         return args
 
     def _build_changed_files(self, diff_payload: dict[str, Any]) -> list[ChangedFile]:

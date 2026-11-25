@@ -146,6 +146,24 @@ def ignored_names_from_arguments(arguments: dict[str, Any] | None) -> set[str]:
     return {item for item in ignored if item}
 
 
+def git_pathspecs_for_scope(
+    paths: Iterable[str] | None,
+    ignored_names: Iterable[str] | None,
+) -> list[str]:
+    pathspecs = [str(item).strip() for item in (paths or []) if str(item).strip()]
+    names = sorted({str(item).strip().lower() for item in (ignored_names or []) if str(item).strip()})
+    if not names:
+        return pathspecs
+    if not pathspecs:
+        pathspecs.append(".")
+    for name in names:
+        glob_literals = {"*": "[*]", "?": "[?]", "[": "[[]", "]": "[]]"}
+        escaped_name = "".join(glob_literals.get(character, character) for character in name)
+        pathspecs.append(f":(exclude,icase,glob)**/{escaped_name}")
+        pathspecs.append(f":(exclude,icase,glob)**/{escaped_name}/**")
+    return pathspecs
+
+
 def is_ignored_project_path(path: str | Path, ignored_names: Iterable[str] | None = None) -> bool:
     ignored = {str(item).strip().lower() for item in (ignored_names or DEFAULT_IGNORED_NAMES) if str(item).strip()}
     if not ignored:

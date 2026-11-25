@@ -33031,3 +33031,59 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest $files `
 | D 代码审查首模式／§12.2（来源概览与树摘要采用相同文件范围）；H11／§13.3（根外／异常材料明确排除） | §836 Runner 树隔离；§837 bootstrap 消费；§838 本步修复 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_project_tree_boundaries.py` | 修复前真实 bootstrap 红测 1 failed；修复后目标 3 passed／4.81 秒，完整 `test_code_review_*.py` 211 passed／19 skipped／27.07 秒，`py_compile` 通过 | 仅关闭本地来源概览和树摘要的 symlink 边界不一致；真实固定项目、治理 Runner／工作进程、完整审批恢复与流式、质量基线、SSH 集成和部署验收仍待；H07 自然短租约、A2-2 身份及 A1/A2/A3/B/C/D/E/F 其余目标、E3/E4 仍开放 | `f3a82b2d9`（已提交且验证） |
 
 本步修复的是两条来源读取路径的边界错位，不代表 D 或全系统完成。整体 goal 继续 active；当前有效开发与验收粗估 **4–8 周**，另计身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口。
+
+## 839. v4 D／§12.2、§16：排除路径贯穿来源概览、Git diff 与治理报告（2026-11-25）
+
+### 真实失败与根因
+
+沿 §838 的 bootstrap 调用链继续核对 v4 的“代码审查文件范围／路径隔离”，发现 `excluded_paths` 虽已传给树扫描与治理发现过滤，来源概览仍只用默认忽略集；本地／SSH diff reader 对 `git status`、`git diff --stat` 与 diff 正文也不应用它。治理 runner 虽过滤 `changed_files` 和发现，却把未经筛选的状态行／stat 放进正式治理报告。bootstrap 又直接返回树扫描的 `ignored_paths` 配置元数据，使排除文件名仍出现在 bootstrap 对象里。
+
+先为本地与 SSH 来源概览、两种 diff reader、治理报告补真实临时 Git 仓库回归。修复前目标命令 **5 failed**：本地与 SSH `source_info.top_entries` 分别含 `excluded.py`／`excluded.txt`；本地与 SSH `status_lines` 含 `M generated/...`；治理报告状态行同样含排除目录。所有仓库均由测试临时创建，不连接远程 SSH、共享数据库或业务目标。
+
+参考位置 → 解决的问题 → 本项目采用方式：`project_source.py` 的 `ignored_names_from_arguments`／`is_ignored_project_path` 与树扫描、治理发现 → 统一既有路径范围判定，避免再造第二套排除语义 → 来源概览、bootstrap 投影、本地／SSH Git diff 与治理报告共用同一忽略集。Git exclude pathspec 在临时仓库实测需分别覆盖被排除名称本身和其后代目录；加入 `icase,glob` 排除后，本地、POSIX shell SSH reader 与治理 runner 都在 Git 读取阶段剔除路径及正文，保持一致。特殊字符样本也实测了字面括号匹配：首轮反斜杠形式未排除 `ignored[1].py`，后改为 glob 字符类形式；相似文件 `ignored1.py` 保持可见。
+
+### TDD 与当前源码验证
+
+```powershell
+# 修复前：本地/SSH source_info、local/SSH diff 与治理报告五条真实失败样本
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_project_tree_boundaries.py::test_code_review_bootstrap_carries_only_scoped_tree_metadata `
+  tests/test_code_review_project_tree_boundaries.py::test_local_project_diff_reader_honors_excluded_paths `
+  tests/test_code_review_ssh_source.py::test_ssh_code_review_bootstrap_honors_excluded_paths_in_source_info `
+  tests/test_code_review_ssh_source.py::test_ssh_project_diff_reader_honors_excluded_paths `
+  tests/test_code_review_skills.py::test_governance_report_excludes_paths_from_status_and_diff_stat `
+  -q -rs --tb=short
+# 修复前 5 failed；失败字段分别定位到 source_info、status_lines 与治理 diff 报告。
+
+# 修复后目标回归
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_project_tree_boundaries.py::test_code_review_bootstrap_carries_only_scoped_tree_metadata `
+  tests/test_code_review_project_tree_boundaries.py::test_local_project_diff_reader_honors_excluded_paths `
+  tests/test_code_review_ssh_source.py::test_ssh_code_review_bootstrap_honors_excluded_paths_in_source_info `
+  tests/test_code_review_ssh_source.py::test_ssh_project_diff_reader_honors_excluded_paths `
+  tests/test_code_review_skills.py::test_governance_report_excludes_paths_from_status_and_diff_stat `
+  -q -rs --tb=short
+# 5 passed；包含特殊 glob 字符、相似未排除文件和排除目录下未跟踪文件。
+
+# 代码审查及其跨层消费方回归
+$files = Get-ChildItem tests -Filter 'test_code_review_*.py' -File | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest $files `
+  -q -x -rs --tb=short --junitxml=.codex-logs/d-excluded-paths-final-20261125.xml
+# 215 passed、19 skipped／35.62 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -m py_compile `
+  src/modes/code_review_mode/project_source.py `
+  src/modes/code_review_mode/governance/runtime.py `
+  src/application/runtime/tool_runtime_service.py
+# 通过；git diff --check 退出码 0。
+```
+
+19 个 skip 均是既有真实 PostgreSQL／MySQL／RustFS／Redis、独立 API／Worker 或本地 Provider 门控，本步没有启动这些服务。SSH 覆盖由本地 POSIX shell 替身提供，不是远程 SSH 集成证据。补充尝试的 `tests/test_deep_agent_governance.py` 在仓库中不存在；治理消费路径由 `test_code_review_skills.py` 的真实临时 Git 仓库用例覆盖。JUnit 保存在未跟踪 `.codex-logs/`，不提交。`git diff --check` 通过但报告工作树 LF 后续可能转为 CRLF 的提示，不影响本次校验。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §836–§838 已建立本地树／symlink 边界；§839 本步修复排除集贯穿来源概览、Git diff 与治理报告 | `Agent_Server/src/modes/code_review_mode/project_source.py`；`Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/src/modes/code_review_mode/governance/runtime.py`；三份 `test_code_review_*.py` | 修复前 5 个真实临时仓库样本失败；修复后目标 5 passed、完整 `test_code_review_*.py` 215 passed／19 skipped，三个实现文件 `py_compile` 通过，`git diff --check` 退出码 0 | 只关闭排除路径在这些本地／SSH 消费面的契约缺口；真实固定项目、远程 SSH、治理 Runner／工作进程、完整审批恢复与流式、质量基线、部署验收仍待；P0/H07、A1/A2/A3/B/C/D/E/F 其余目标与 E3/E4 仍开放 | 本步代码提交后由 §840 登记 commit 映射 |
+
+本步是 D 阶段路径隔离的局部修复，不代表 D、首模式或 v4 全系统完成。整体 goal 继续 active；当前有效开发与验收粗估仍为 **4–8 周**，另计身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口。

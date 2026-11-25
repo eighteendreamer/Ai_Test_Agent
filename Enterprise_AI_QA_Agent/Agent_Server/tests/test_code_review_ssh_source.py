@@ -111,6 +111,108 @@ async def test_ssh_project_file_reader_rejects_symlink_outside_root(tmp_path: Pa
 
 
 @pytest.mark.asyncio
+async def test_ssh_code_review_bootstrap_honors_excluded_paths_in_source_info(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "inside.txt").write_text("inside\n", encoding="utf-8")
+    (root / "excluded.txt").write_text("excluded\n", encoding="utf-8")
+    remote_root = _remote_path(root)
+    runtime = _LocalRemoteShell()
+
+    async def no_diff(arguments, context):
+        return {
+            "ok": True,
+            "diff_mode": "working_tree",
+            "commit_range": "",
+            "status_lines": [],
+            "diff_stat": "",
+            "diff_text": "",
+            "truncated": False,
+        }
+
+    monkeypatch.setattr(runtime, "_run_project_diff_reader", no_diff)
+    context = ToolExecutionContext(
+        session_id="ssh-bootstrap-session",
+        turn_id="ssh-bootstrap-turn",
+        trace_id="ssh-bootstrap-trace",
+        user_message="Review the selected remote project.",
+        normalized_input="review remote project",
+        context_bundle={},
+    )
+
+    bootstrap = await runtime._build_code_review_bootstrap(
+        {
+            "source_type": "ssh",
+            "root_path": remote_root,
+            "ssh": {"host": "localhost"},
+            "excluded_paths": ["generated/excluded.txt"],
+            "max_depth": 3,
+            "max_files": 20,
+        },
+        context,
+    )
+
+    assert bootstrap["ok"] is True
+    assert {entry["name"] for entry in bootstrap["source_info"]["top_entries"]} == {"inside.txt"}
+    assert {item["path"] for item in bootstrap["sample_files"]} == {"inside.txt"}
+
+
+@pytest.mark.asyncio
+async def test_ssh_project_diff_reader_honors_excluded_paths(tmp_path):
+    root = tmp_path / "repo"
+    (root / "src").mkdir(parents=True)
+    (root / "generated").mkdir()
+    (root / "src" / "visible.txt").write_text("before visible\n", encoding="utf-8")
+    (root / "generated" / "ignored.txt").write_text("before excluded\n", encoding="utf-8")
+
+    def run_git(*arguments):
+        completed = subprocess.run(
+            ["git", "-C", str(root), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr or completed.stdout
+
+    run_git("init", "--quiet")
+    run_git("config", "user.name", "Code Review Test")
+    run_git("config", "user.email", "code-review-test@example.invalid")
+    run_git("add", ".")
+    run_git("commit", "--quiet", "-m", "baseline")
+    (root / "src" / "visible.txt").write_text("after visible\n", encoding="utf-8")
+    (root / "generated" / "ignored.txt").write_text(
+        "SECRET_EXCLUDED_SSH_DIFF_MARKER\n", encoding="utf-8"
+    )
+
+    runtime = _LocalRemoteShell()
+    remote_root = _remote_path(root)
+    result = await runtime._run_project_diff_reader(
+        {
+            "source_type": "ssh",
+            "root_path": remote_root,
+            "ssh": {"host": "localhost"},
+            "excluded_paths": ["generated"],
+        },
+        ToolExecutionContext(
+            session_id="ssh-diff-session",
+            turn_id="ssh-diff-turn",
+            trace_id="ssh-diff-trace",
+            user_message="Review the selected remote project changes.",
+            normalized_input="review remote project changes",
+            context_bundle={},
+        ),
+    )
+
+    assert "visible.txt" in "\n".join(result["status_lines"])
+    assert "generated" not in "\n".join(result["status_lines"])
+    assert "generated" not in result["diff_stat"]
+    assert "generated" not in result["diff_text"]
+    assert "SECRET_EXCLUDED_SSH_DIFF_MARKER" not in result["diff_text"]
+
+
+@pytest.mark.asyncio
 async def test_ssh_host_is_after_option_terminator():
     class CapturingRuntime(ToolRuntimeService):
         async def _run_subprocess(self, executable, args, *, timeout_seconds, cwd=None):
