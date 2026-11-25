@@ -160,6 +160,40 @@ async def test_ssh_code_review_bootstrap_honors_excluded_paths_in_source_info(
 
 
 @pytest.mark.asyncio
+async def test_ssh_project_tree_scanner_treats_excluded_names_literally(tmp_path: Path):
+    root = tmp_path / "repo"
+    (root / "src").mkdir(parents=True)
+    (root / "inside.txt").write_text("inside\n", encoding="utf-8")
+    (root / "src" / "ignored[1].py").write_text("excluded literal\n", encoding="utf-8")
+    (root / "src" / "ignored1.py").write_text("keep glob neighbor\n", encoding="utf-8")
+
+    runtime = _LocalRemoteShell()
+    result = await runtime._run_project_tree_scanner(
+        {
+            "source_type": "ssh",
+            "root_path": _remote_path(root),
+            "ssh": {"host": "localhost"},
+            "excluded_paths": ["src/ignored[1].py"],
+            "max_depth": 3,
+            "max_files": 20,
+        },
+        ToolExecutionContext(
+            session_id="ssh-tree-exclusion-session",
+            turn_id="ssh-tree-exclusion-turn",
+            trace_id="ssh-tree-exclusion-trace",
+            user_message="Inspect the selected remote project.",
+            normalized_input="inspect remote project",
+            context_bundle={},
+        ),
+    )
+
+    assert {item["path"] for item in result["sample_files"]} == {
+        "inside.txt",
+        "src/ignored1.py",
+    }
+
+
+@pytest.mark.asyncio
 async def test_ssh_project_diff_reader_honors_excluded_paths(tmp_path):
     root = tmp_path / "repo"
     (root / "src").mkdir(parents=True)

@@ -33095,3 +33095,48 @@ E:\MiniConda3\envs\Agent\python.exe -m py_compile `
 | D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §839 | §839 所列 3 份实现、3 份测试和实施记录 | §839 所列修复前 5 失败、修复后目标 5 通过、全模块 215 passed／19 skipped、编译及 `git diff --check` 通过 | §839 所列真实项目、远程 SSH、治理 Runner／工作进程、完整恢复／流式、质量基线与部署验收继续待验；P0/H07 和 A1/A2/A3/B/C/D/E/F 其余目标开放 | `217b03445ede9d982e7e5343c8a760b98b5998cf`（已提交，未推送） |
 
 本节仅补充 §839 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
+
+## 841. v4 D／§12.2、§16：SSH 树扫描按排除名称字面匹配（2026-11-25）
+
+### 真实失败与根因
+
+§839 统一了 `excluded_paths` 的范围来源后，继续核对 SSH 树扫描发现它仍把名称直接嵌入 `find -name` 模式。使用真实本地目录并经项目 `_LocalRemoteShell` POSIX 命令路径复现：排除 `ignored[1].py` 时，find 把方括号解释为 glob 字符类，结果误排 `ignored1.py`，却把真正排除的 `ignored[1].py` 留进 `sample_files`。修复前目标回归 **1 failed**，输出集合与契约期望正好相反。
+
+参考位置 → 解决的问题 → 本项目采用方式：§839 的 `ignored_names_from_arguments`／`git_pathspecs_for_scope` 与 SSH `_scan_ssh_project_tree` → 同一忽略名须在 Git 和 POSIX `find -name` 下都按字面解释，避免 glob 元字符改变范围 → 抽取 `glob_pattern_for_literal` 并由 Git pathspec 与 SSH `find` 共用字符类转义；SSH shell fixture 验证排除目标不出现、相似文件保留。没有增加第二套忽略策略。
+
+### TDD 与当前源码验证
+
+```powershell
+# 修复前真实样本：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_ssh_source.py::test_ssh_project_tree_scanner_treats_excluded_names_literally `
+  -q -rs --tb=short
+# 1 failed：结果错误包含 src/ignored[1].py，并遗漏 src/ignored1.py。
+
+# 修复后目标样本：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_ssh_source.py::test_ssh_project_tree_scanner_treats_excluded_names_literally `
+  -q -rs --tb=short
+# 1 passed／6.64 秒；通过本地 POSIX shell 替身，不是远程 SSH 验收。
+
+# 完整代码审查模块回归：
+$files = Get-ChildItem tests -Filter 'test_code_review_*.py' -File | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest $files `
+  -q -x -rs --tb=short --junitxml=.codex-logs/d-ssh-find-exclusion-final-20261125.xml
+# 216 passed、19 skipped／31.41 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -m py_compile `
+  src/modes/code_review_mode/project_source.py `
+  src/application/runtime/tool_runtime_service.py
+# 通过；git diff --check 退出码 0。
+```
+
+19 个 skip 仍是需真实 PostgreSQL／MySQL／RustFS／Redis、独立 API／Worker 或本地 Provider 的既有门控；本步未启动服务、未访问共享数据库、未连接 SSH 主机或调用供应商。JUnit 留在未跟踪 `.codex-logs/`。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §839 建立共享排除路径字面转义；§841 本步让 SSH 树扫描复用 | `Agent_Server/src/modes/code_review_mode/project_source.py`；`Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_ssh_source.py` | 修复前本地 POSIX shell 样本 1 failed；修复后目标 1 passed，全 `test_code_review_*.py` 216 passed／19 skipped，`py_compile` 与 `git diff --check` 通过 | 仅验证 SSH 扫描命令的本地 POSIX shell 替身；真实 SSH、固定项目、治理 Runner／工作进程、完整恢复与流式、质量基线和部署出口仍待；P0/H07、A1/A2/A3/B/C/D/E/F 其余目标继续开放 | 本步代码提交后由 §842 登记 commit 映射 |
+
+此步只修复 SSH 树扫描的 glob 字面解释，不代表 D 或 v4 全系统完成。整体 goal 继续 active。

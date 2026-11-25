@@ -146,6 +146,11 @@ def ignored_names_from_arguments(arguments: dict[str, Any] | None) -> set[str]:
     return {item for item in ignored if item}
 
 
+def glob_pattern_for_literal(value: str) -> str:
+    glob_literals = {"*": "[*]", "?": "[?]", "[": "[[]", "]": "[]]"}
+    return "".join(glob_literals.get(character, character) for character in value)
+
+
 def git_pathspecs_for_scope(
     paths: Iterable[str] | None,
     ignored_names: Iterable[str] | None,
@@ -157,8 +162,7 @@ def git_pathspecs_for_scope(
     if not pathspecs:
         pathspecs.append(".")
     for name in names:
-        glob_literals = {"*": "[*]", "?": "[?]", "[": "[[]", "]": "[]]"}
-        escaped_name = "".join(glob_literals.get(character, character) for character in name)
+        escaped_name = glob_pattern_for_literal(name)
         pathspecs.append(f":(exclude,icase,glob)**/{escaped_name}")
         pathspecs.append(f":(exclude,icase,glob)**/{escaped_name}/**")
     return pathspecs
