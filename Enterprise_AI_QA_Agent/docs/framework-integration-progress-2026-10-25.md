@@ -33294,3 +33294,11 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
 | D 代码审查首模式／§12.2 范围隔离、§16 source info/tree summary 契约 | §839 排除范围；§841 字面规则；§843 大小写；§845 截断边界；§847 本步 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_ssh_source.py` | 修复前 source-info 1 failed；修复后目标 3 passed、全代码审查 219 passed／19 skipped；编译与 diff check 通过 | 仅关闭 SSH source info 与 tree summary 在 25 项限量前排除的契约缺口；真实 SSH／固定项目／Runner 与 Worker／质量基线／恢复流式／部署仍待；P0/H07 及 A1/A2/A3/B/C/D/E/F 其它出口持续开放 | 本步源码、测试与记录同一提交；完整 commit ID 由 §848 登记 |
 
 本步仅修复 SSH 来源概览和树摘要的排除项限量顺序，不代表 D、H07 或完整 v4 完成。整体 goal 继续 active。
+
+## 848. v4 D／§12.2、§16：登记 §847 SSH 排除限量提交映射（2026-11-25）
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2 路径范围、§16 source info/tree summary 契约 | §847 | §847 所列共用 SSH prune helper、source info／tree summary 查询与排除顺序测试 | 修复前 1 failed；修复后目标 3 passed、全代码审查 219 passed／19 skipped；compileall、git diff --check 通过 | 仅关闭 SSH 顶层 25 项限量前的排除顺序缺口；远程 SSH、完整 D Runner／Worker、质量基线、恢复流式、部署和其它 v4 出口仍开放 | `e4ed1e52db138a7849bd115b9692d2582573492b`（已提交，未推送） |
+
+本节只登记 §847 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
