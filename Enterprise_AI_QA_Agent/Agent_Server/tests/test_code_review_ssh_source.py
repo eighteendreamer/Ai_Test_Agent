@@ -112,6 +112,43 @@ def _remove_ssh_tree_exclusion_project(remote_root: str, created_in_wsl: bool) -
 
 
 @pytest.mark.asyncio
+async def test_ssh_project_tree_scan_reports_truncated_only_when_more_files_exist(tmp_path: Path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    for index in range(20):
+        (root / f"file-{index:02}.py").write_text("pass\n", encoding="utf-8")
+
+    runtime = _LocalRemoteShell()
+    remote_root = _remote_path(root)
+    context = ToolExecutionContext(
+        session_id="ssh-tree-truncation-session",
+        turn_id="ssh-tree-truncation-turn",
+        trace_id="ssh-tree-truncation-trace",
+        user_message="Inspect the selected remote project.",
+        normalized_input="inspect remote project",
+        context_bundle={},
+    )
+    arguments = {
+        "source_type": "ssh",
+        "root_path": remote_root,
+        "ssh": {"host": "localhost"},
+        "max_depth": 3,
+        "max_files": 20,
+    }
+
+    exact_limit = await runtime._run_project_tree_scanner(arguments, context)
+
+    assert exact_limit["tree_summary"]["scanned_file_count"] == 20
+    assert exact_limit["tree_summary"]["scan_truncated"] is False
+
+    (root / "file-20.py").write_text("pass\n", encoding="utf-8")
+    over_limit = await runtime._run_project_tree_scanner(arguments, context)
+
+    assert over_limit["tree_summary"]["scanned_file_count"] == 20
+    assert over_limit["tree_summary"]["scan_truncated"] is True
+
+
+@pytest.mark.asyncio
 async def test_ssh_project_file_reader_stays_within_declared_root(tmp_path: Path):
     root = tmp_path / "repo"
     root.mkdir()

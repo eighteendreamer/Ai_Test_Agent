@@ -2,7 +2,7 @@
 
 日期：2026-10-25 起。当前实施依据：[完整 v4 方案](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/docs/langgraph-deepagents-integration-plan-v4-2026-10-27.md)；[v3 方案](langgraph-deepagents-integration-plan-v3-2026-10-26.md)及[v2 方案](langgraph-deepagents-integration-plan-v2-2026-10-25.md)保留历史。
 
-**当前续接入口（2026-11-25，§832）：§830 当前隔离复验确认特定审批恢复 `messages` 顺序契约：精确强杀身份 1 passed、完整恢复模块 31 passed、Delta/native terminal/approval Runtime 消费 104 passed，无 skip；§54 的 `task_path` 根因修复与严格比较仍在当前源码。§831 推进 D／§12.2、§13.3 H11：SSH 显式端口 0 静默回退根因经红测修复，目标 20 passed、全代码审查 208 passed／19 skipped；代码提交 `464489ea6`，映射修正 `997949db6`。§832 在 §829 Dispatcher 统一续租实现之后复核 A2-3：普通消息多代失租、审批 projected 后两代独立 Worker finish 前强杀、审批重复失租谱系共 3 passed／76.80 秒，无 skip；仅证明所选窗口未回归，不代表 A2-3 全矩阵。H07 自然短租约首因未知，`lease_missing` 与 §681／§748／§764 时钟证据保留；§829 Dispatcher 诊断代码提交 `cc25f4d99`，映射修正 `4bb34192e`；§800 三模式损坏状态拒绝重执行 `1f9794927`；§801 普通消息 projected settlement 五模块 152 passed。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；live 验收仅用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 人工裁决因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、真实供应商／业务目标、容量/SLO、跨主机、E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 **4–8 周**；外部身份、供应商费用上限、目标授权与发布窗口另计。§52／§53及更早失败事实不覆盖。**
+**当前续接入口（2026-11-25，§845）：§830 已基于 §54 修复的固定版 Delta `task_path` 顺序在当前源码复验：精确审批强杀身份 1 passed，审批恢复 31 passed，Delta/native terminal/approval Runtime 消费 104 passed；原失败与 H07 自然短租约未定位证据均保留。§845 修复 D／§12.2 项目树扫描在正好达到 `max_files` 时误报截断：修复前 2 failed、修复后 2 passed，完整代码审查 218 passed／19 skipped，compileall／diff check 通过；源码、测试与记录 commit 映射见 §846。共享 `bigdata-major` PostgreSQL／Redis 不连接不修改；需要 live 存储验收时仅使用独立 PG19 `127.0.0.1:55439` 和 Redis DB15 `127.0.0.1:56379`。A1／A2-1 复用已验证实现；A2-2 因暂无站点 SSO 与其它材料／窗口、A2-3 全矩阵、A3/B/C/D/E/F、容量/SLO、真实供应商／业务目标、跨主机及 E3/E4 仍开放。整体 goal active，剩余有效开发与验收粗估 4–8 周，身份、供应商费用上限、目标授权与发布等待另计。§52／§53及历史失败事实均保留。**
 
 **前一续接入口（2026-11-24，§795）：P0 审批原生 `messages` 差异已按 §54 的固定版 Delta `task_path` 回放根因和修复处理；在当前源码再次运行 §790 指定的真实强杀恢复身份，严格比较样本 1 passed／41.96 秒，无 skip。H07 的自然短租约问题是另一项 C／§13.3 未定位根因，不能与 P0 消息顺序缺陷合并；§681 的 Redis 时钟跳跃样本、§748 的内核时钟对照和 §764 原参数未复现证据仍有效，不再重复不可靠的共享时钟调节。后续阶段可复用“原生消息顺序缺陷已修复”这一前置，但不宣称 P0/H07 总体关闭。§794 刚完成 E 固定 JMeter 原件经真实 PG ToolArtifact、RustFS 重启和两个独立 loopback API PID 的 136/136 HTTP 回读；该子出口不代表完整 E。A1／A2-1 复用已有实现；A2-2 其余材料／故障窗口与无 SSO 的个人裁决身份、A2-3/A3/B/C/D/E/F、容量/SLO、真实业务目标及 E3/E4 仍开放。整体 goal active，剩余有效开发及验收仍粗估 4–8 周；外部身份、供应商费用上限、目标授权与发布等待另计。历史快照、§52／§53和既有失败事实均保留。**
 
@@ -33201,3 +33201,46 @@ E:\MiniConda3\envs\Agent\python.exe -m py_compile `
 | D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §843 | §843 所列 SSH 树扫描及 WSL ext4 大小写样本 | §843 所列修复前真实大小写样本 1 failed、修复后目标 1 passed、全 `test_code_review_*.py` 216 passed／19 skipped，编译及 `git diff --check` 通过 | §843 所列远程 SSH、固定项目、治理 Runner／工作进程、完整恢复／流式、质量基线与部署出口仍待；P0/H07 和 A1/A2/A3/B/C/D/E/F 其余目标开放 | `a6d30b0dbf30bea0c5186804abc00699346c98ca`（已提交，未推送） |
 
 本节仅补充 §843 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
+
+## 845. v4 D／§12.2、§15：本地与 SSH 项目树扫描准确报告截断（2026-11-25）
+
+### 依据、差异与做法
+
+依据位置 → 问题 → 本步采用方式：`ToolRuntimeService._run_project_tree_scanner` 将本地和 SSH 来源分派到同一模块的 `_scan_local_project_tree`／`_scan_ssh_project_tree`，二者都向 `tree_summary` 返回 `scan_truncated` 与 `scanned_file_count` → 本地扫描器在计数刚达到 `max_files` 时立即将 `scan_truncated` 置真，SSH 扫描器则用 `len(sample_files) >= max_files` 推断截断；当实际文件数恰好等于上限时两者都错误报告被截断 → 先筛出有效文件，再多观察一个文件：达到上限后仅在发现额外有效文件时报告截断，SSH shell 查询上限提高一项并在解析时丢弃该探测项。本步保留最多 `max_files` 的计数／样本，不新增第二轮扫描、重试或恢复分支。
+
+该字段目前由树扫描工具作为元数据返回；本步未改变文件选择、排除规则、目录范围、扫描上限或正式模式默认路由。参考位置 → 解决的问题 → 本项目做法：本地扫描已有合法文件过滤及计数，SSH 扫描已有 `find` 限量和同一结果结构 → 两种来源对“是否还有未扫描有效文件”的边界不一致 → 复用各自既有唯一扫描循环／命令，通过单项前瞻统一该契约。
+
+### TDD 与实际验证
+
+- 先新增本地与 SSH 合同测试，各创建正好 20 个文件（与入口最小 `max_files` 一致），验证精确上限不截断；再各增加第 21 个文件，验证仍只计数 20 且报告截断。修复前在当前源码复现 **2 failed／8.53 秒**；两失败都定位到精确上限被标为 `True`，而非测试环境或存储故障。
+- 修复后两个目标用例 **2 passed／6.19 秒**。完整 `test_code_review_*.py` **218 passed、19 skipped／32.50 秒**，无 failure、error 或 deselect。19 个 skip 需要真实 PG／MySQL／RustFS／Redis、独立 API／Worker CLI 进程或本地 Provider；本步未启动这些服务。
+- `compileall` 第一次从仓库根目录传入 Agent_Server 相对路径，输出 `Can't list`，不计成功；随后在 `Agent_Server` 工作目录对实现和两个测试文件重跑，退出码 0。`git diff --check` 退出码 0，只有仓库既有 LF→CRLF 提示。全套测试 JUnit：`Agent_Server/.codex-logs/d-tree-truncation-full-20261125.xml`，保留在未跟踪证据目录。
+- Ruff 未运行：固定环境返回 `No module named ruff`；没有为本步安装依赖。
+- SSH 路径由本机 `_LocalRemoteShell` 在 WSL POSIX shell 上运行；不是连接真实 SSH 主机。无 PostgreSQL／Redis、外部目标、供应商、依赖或数据库变更。
+
+实际命令（工作目录 `Agent_Server`）：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_code_review_project_tree_boundaries.py::test_project_tree_scan_reports_truncated_only_when_more_files_exist `
+  tests/test_code_review_ssh_source.py::test_ssh_project_tree_scan_reports_truncated_only_when_more_files_exist `
+  -q -rs --tb=short
+# 修复前 2 failed／8.53 秒；修复后 2 passed／6.19 秒。
+
+$testFiles = Get-ChildItem tests -Filter 'test_code_review_*.py' -File | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest @testFiles `
+  -q -x -rs --tb=short --junitxml=.codex-logs/d-tree-truncation-full-20261125.xml
+# 218 passed、19 skipped／32.50 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src/application/runtime/tool_runtime_service.py `
+  tests/test_code_review_project_tree_boundaries.py `
+  tests/test_code_review_ssh_source.py
+# 退出码 0。
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2、§15（树扫描截断元数据与上限边界） | §836–§844 路径隔离／来源边界；§845 本步 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`tests/test_code_review_project_tree_boundaries.py`；`tests/test_code_review_ssh_source.py` | 修复前 2 failed；修复后目标 2 passed；完整代码审查 218 passed／19 skipped；compileall 与 diff check 通过 | 仅关闭树扫描 `max_files` 精确边界误报；真实固定项目、远程 SSH、治理 Runner／工作进程、质量基线、完整恢复／流式及部署验收仍待；H07、A2-2 身份、A2-3/A3/B/C/D/E/F 其余出口和整体仍开放 | 本步源码、测试与记录同一提交；完整 commit ID 由 §846 登记 |
+
+本步仅修正扫描截断元数据的边界判断，不代表 D、P0/H07 或完整 v4 完成。整体 goal 继续 active；后续按 §15 的依赖继续推进其它阶段。

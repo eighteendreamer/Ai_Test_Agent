@@ -9,9 +9,9 @@ from src.application.runtime.tool_runtime_service import ToolExecutionContext, T
 from src.core.log_format import ContextFilter, ContextFormatter, LOG_FORMAT
 
 
-async def scan_tree(root):
+async def scan_tree(root, *, max_files=50):
     return await ToolRuntimeService()._run_project_tree_scanner(
-        {"root_path": str(root), "max_depth": 4, "max_files": 50},
+        {"root_path": str(root), "max_depth": 4, "max_files": max_files},
         ToolExecutionContext(
             session_id="tree-boundary-session",
             turn_id="tree-boundary-turn",
@@ -21,6 +21,25 @@ async def scan_tree(root):
             context_bundle={},
         ),
     )
+
+
+@pytest.mark.asyncio
+async def test_project_tree_scan_reports_truncated_only_when_more_files_exist(tmp_path):
+    root = tmp_path / "review-project"
+    root.mkdir()
+    for index in range(20):
+        (root / f"file-{index:02}.py").write_text("pass\n", encoding="utf-8")
+
+    exact_limit = await scan_tree(root, max_files=20)
+
+    assert exact_limit["tree_summary"]["scanned_file_count"] == 20
+    assert exact_limit["tree_summary"]["scan_truncated"] is False
+
+    (root / "file-20.py").write_text("pass\n", encoding="utf-8")
+    over_limit = await scan_tree(root, max_files=20)
+
+    assert over_limit["tree_summary"]["scanned_file_count"] == 20
+    assert over_limit["tree_summary"]["scan_truncated"] is True
 
 
 @pytest.mark.asyncio

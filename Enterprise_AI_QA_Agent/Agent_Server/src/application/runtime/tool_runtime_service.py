@@ -4891,6 +4891,9 @@ class ToolRuntimeService:
                     size_bytes = resolved_path.stat().st_size
                 except OSError:
                     continue
+                if scanned_files >= max_files:
+                    scan_truncated = True
+                    break
                 extension = full_path.suffix.lower() or "<none>"
                 extension_counter[extension] += 1
                 language_counter[_language_from_extension(extension)] += 1
@@ -4903,9 +4906,6 @@ class ToolRuntimeService:
                             "size_bytes": size_bytes,
                         }
                     )
-                if scanned_files >= max_files:
-                    scan_truncated = True
-                    break
             if scan_truncated:
                 break
 
@@ -4957,7 +4957,7 @@ class ToolRuntimeService:
             'find "$ROOT" -mindepth 1 -maxdepth 1 | head -n 25; '
             'echo "__TOP_END__"; '
             'echo "__FILES__"; '
-            f'find "$ROOT" -maxdepth {max_depth} \\( {prune_clause} \\) -prune -o -type f -print | head -n {max_files}; '
+            f'find "$ROOT" -maxdepth {max_depth} \\( {prune_clause} \\) -prune -o -type f -print | head -n {max_files + 1}; '
             'echo "__FILES_END__"'
         )
         result = await self._run_ssh_shell(project_source, script, timeout_seconds=timeout_seconds)
@@ -4969,6 +4969,7 @@ class ToolRuntimeService:
         extension_counter: Counter[str] = Counter()
         language_counter: Counter[str] = Counter()
         top_modules: set[str] = set()
+        scan_truncated = False
         section = ""
         for raw_line in result["stdout"].splitlines():
             line = raw_line.strip()
@@ -4999,6 +5000,9 @@ class ToolRuntimeService:
                     }
                 )
             elif section == "files":
+                if len(sample_files) >= max_files:
+                    scan_truncated = True
+                    break
                 relative_path = _relativize_remote_path(root_value, line)
                 extension = PurePosixPath(relative_path).suffix.lower() or "<none>"
                 extension_counter[extension] += 1
@@ -5011,7 +5015,7 @@ class ToolRuntimeService:
             "access_mode": "ssh",
             "root_path": root_value,
             "max_depth": max_depth,
-            "scan_truncated": len(sample_files) >= max_files,
+            "scan_truncated": scan_truncated,
             "scanned_file_count": len(sample_files),
             "directory_count": len(top_entries),
             "top_modules": sorted(top_modules)[:50],
