@@ -33571,3 +33571,40 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services `
 | A2-2／§9.3、§10.1、§15（仅选定且校验通过的结构化结果允许无文本完成；原生强杀资产空窗只读重建） | §88 首次行为实现；§713 普通结构化空文本四协议 × 三窗口；§716 structured approval transcript；§855 当前源码差异与复验 | `Agent_Server/src/application/deep_agents/result_projection.py`、`src/schemas/framework_cognitive_result.py`；`tests/test_framework_structured_result.py`、`test_framework_terminal_gap.py`、`test_framework_approval_settlement.py`、`test_framework_application_projection.py`；本步无源码／测试变更 | 当前隔离 PG19／Redis 下 49 passed + 12 passed（另 40 deselected）；两份 JUnit 均 0 skip/failure/error；四协议 × 三强杀点全部通过 | 只确认此结构化空文本契约当前仍成立；真实供应商与端点费用上限、真实业务领域判决、其它 A2-2 材料／主机窗口、暂无 SSO 的个人裁决身份、H07、A1/A2-3/A3/B/C/D/E/F 及 E3/E4 仍开放 | 本节仅记录方案现状差异与当前测试；commit ID 见交付 |
 
 本节只将 v4 §9.3 的一项“待实现”现状改判为已有实现并按当前源码复验通过的子契约；不改写历史，不宣称 A2-2 或整体 v4 完成。goal 继续 active，整体有效开发与验收粗估 4–8 周，身份、供应商费用上限、真实目标授权、跨主机及发布等待另计。
+
+## 856. v4 E／§12.2、§13.1–13.4、§15：AI 流式逐级负载与原生观测当前隔离服务复验（2026-11-25）
+
+### 依据、范围与采用方式
+
+承接 §485 的 AI 流式客户端观测、阶段统计与报告持久化实现，以及 §853 固定 JMeter 5.6.3 Runner 当前复验。v4 §4.4／§13.1 要求性能数据逐级加压，AI 流式单独记录 TTFT、Token 吞吐和阶段耗时。依据来源：本地课程 项目借鉴/llm-testing-course/性能测试-AI专项篇.html 第 3 节 TTFT、第 4 节 Token 吞吐；当前 src/application/model_clients/stream_performance.py、src/application/performance/ai_stream_load.py 与 tests/test_ai_stream_sustained_metrics_live.py 的固定 SDK／冻结阶段／原生用量契约 → 用真实固定 SDK 和受控 loopback provider 执行冻结的 1→2→4 并发阶段，以非空文本 delta 定义 TTFT、使用供应商原生输出 token 计数，并按阶段窗口汇总；同时保留冷启动空窗负例，不能以请求总数或单请求耗时冒充系统吞吐，也不将合成服务分数登记成供应商／业务容量基线。
+
+本子步不改生产代码或测试逻辑，只对当前已提交实现进行隔离 live 复验。v3 用户草稿与忽略日志均不纳入本步。
+
+### 实际验证与失败／skip 状态
+
+使用专用固定 RustFS 镜像 rustfs/rustfs@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2，每组测试创建独立 Docker network、volume、随机凭据和 bucket，RustFS API 只绑定本机 loopback 临时端口。应用测试入口预检为 PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439 与 Redis 8.10.3 DB15 127.0.0.1:56379/15；provider 为测试进程内 loopback HTTP/SSE 合成端点，协议适配器使用固定 OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Google Gemini SDK。没有请求供应商或业务目标，没有连接共享 bigdata-major PostgreSQL／Redis／RustFS。
+
+先在未设置 RustFS live 开关的隔离环境运行指标／报告／框架流模块，结果为 39 passed、35 skipped；35 项均被 RUN_LIVE_RUSTFS_TESTS 标记为需要真实 RustFS／PG／Redis。本结果不计作完整通过。随后以本步专属 RustFS 端点与凭据启用同一组模块重跑，全部门控项均实际执行：
+
+~~~powershell
+# 四协议 × 冷启动空窗负例／持续负载正例；冻结计划 1→2→4 并发阶段。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_ai_stream_sustained_metrics_live.py -q -x -rs --tb=short --junitxml=.codex-logs/ai-stream-sustained-loopback-efd93079ba2649b8.xml
+# 8 passed／238.12 秒；JUnit 8 tests，0 failure、0 error、0 skip。
+# 四种 transport 均覆盖 cold-gap inconclusive 与 sustained pass。
+# 断言包含原 SDK 请求/ledger、实际 provider 峰值并发 4、stage/window TTFT／Token 汇总、
+# 原 ToolArtifact/RustFS 证据、报告历史重读与重复 resume 无重放。
+
+# 原生流观测、阶段报告和固定 SDK 消费者当前完整模块；同一专属 RustFS 与隔离 PG/Redis。
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_ai_stream_metrics.py tests/test_ai_stream_stage_report.py tests/test_framework_stream_performance.py -q -x -rs --tb=short --junitxml=.codex-logs/ai-stream-metrics-isolated-052535c1e6894ea0.xml
+# 74 passed／64.53 秒；JUnit 74 tests，0 failure、0 error、0 skip。
+~~~
+
+两组结束后均确认临时 RustFS 容器、网络和卷不存在；随机测试对象／业务表由对应 fixture 清理。JUnit 仅保存在忽略的 Agent_Server/.codex-logs/。固定 Python 环境为 E:\MiniConda3\envs\Agent\python.exe。没有运行 compileall，因为本步无代码改动；进度记录通过限定路径 git diff --check。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.1–13.4、§15（AI 流式 TTFT、Token 吞吐、分阶段窗口与只读报告链） | §485 已有指标实现；§853 JMeter 5.6.3；§856 本次当前源码复验 | Agent_Server/src/application/model_clients/stream_performance.py、src/application/performance/ai_stream_load.py、src/application/performance/ai_stream_metrics.py、src/modes/performance_testing_mode/result_parser.py；tests/test_ai_stream_sustained_metrics_live.py、test_ai_stream_metrics.py、test_ai_stream_stage_report.py、test_framework_stream_performance.py；无本步源码／测试变更 | 首次 gated run 39 passed／35 skipped（不作为完成）；启用专属 RustFS 后 8＋74 全部 passed，两个 JUnit 均 0 skip/failure/error；独立 PG19／Redis、固定 SDK、loopback 目标与资源清理通过 | 只验证本机固定 SDK＋loopback 合成端点的有界阶段与报告消费者；真实供应商签名／计费、用户授权业务目标上的负载计划、容量／SLO 基线、真实 Runner／AgentCase 的完整 E3 与发布／回滚 E4 仍待。C-H07 自然短租约首因、A2-2 个人 principal（暂无站点 SSO）、A1/A2/A3/B/C/D/F 其它出口及整体 v4 继续开放 | 本步仅记录既有实现的当前源码验证；本节提交 ID 见交付 |
+
+本步验证关闭的是“固定 SDK 本机逐级 AI 流式指标／结果报告链”的当前隔离验收子出口；不是供应商或业务容量基线，也不代表 E、E3/E4 或全系统完成。goal 继续 active；整体有效开发与验收仍粗估 4–8 周，外部身份、供应商费用硬上限、业务目标授权、跨主机及发布窗口另计。
