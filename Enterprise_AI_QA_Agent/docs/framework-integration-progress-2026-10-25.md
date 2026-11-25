@@ -32949,6 +32949,6 @@ E:\MiniConda3\envs\Agent\python.exe -m py_compile `
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| D 代码审查首模式／§12.2（项目文件范围／路径隔离）；H11／§13.3（越界／异常证据明确处理） | §836 本步；此前 D 代码审查与质量基线记录 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_project_tree_boundaries.py`；`.gitignore` 精确白名单 | 修复前真实外部 symlink 样本计数 2；修复后目标 2 passed／8.67 秒、完整 `test_code_review_*.py` 210 passed／19 skipped／31.59 秒、`py_compile` 通过 | 仅关闭本地项目树扫描的 symlink 路径隔离子出口；真实固定项目、完整工具／恢复／流式链路、质量基线、SSH 跨层及部署验收仍待；A2-2 个人 principal 无现有 SSO，P0/H07、A1/A2/A3/B/C/E/F 及 E3/E4 仍开放 | 待提交 |
+| D 代码审查首模式／§12.2（项目文件范围／路径隔离）；H11／§13.3（越界／异常证据明确处理） | §836 本步；此前 D 代码审查与质量基线记录 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_project_tree_boundaries.py`；`.gitignore` 精确白名单 | 修复前真实外部 symlink 样本计数 2；修复后目标 2 passed／8.67 秒、完整 `test_code_review_*.py` 210 passed／19 skipped／31.59 秒、`py_compile` 通过 | 仅关闭本地项目树扫描的 symlink 路径隔离子出口；真实固定项目、完整工具／恢复／流式链路、质量基线、SSH 跨层及部署验收仍待；A2-2 个人 principal 无现有 SSO，P0/H07、A1/A2/A3/B/C/E/F 及 E3/E4 仍开放 | `aecff82aa`（已提交且验证） |
 
 本步只报告本地树扫描边界与当前模块回归，不代表 D 代码审查模式完成或全系统接入完成。整体 goal 继续 active；当前有效开发与验收仍粗估 **4–8 周**，另计身份平台、第三方费用硬上限、目标授权、跨主机和发布窗口。
