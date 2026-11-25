@@ -33193,3 +33193,11 @@ E:\MiniConda3\envs\Agent\python.exe -m py_compile `
 | D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §839 排除路径统一；§841 字面转义；§843 大小写一致性 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_ssh_source.py` | 初次 NTFS 大小写样本无效并改为 WSL ext4；真实大小写红测 1 failed，修复后 1 passed，全 `test_code_review_*.py` 216 passed／19 skipped，`py_compile` 与 `git diff --check` 通过 | 仅以本机 WSL ext4 命令替身验收；远程 SSH、固定项目、治理 Runner／工作进程、完整恢复／流式、质量基线与部署验收仍待；P0/H07 和 A1/A2/A3/B/C/D/E/F 其余目标开放 | 本步代码提交后由 §844 登记 commit 映射 |
 
 本步只修复 SSH 树忽略名的大小写差异，不代表 D 或 v4 全系统完成。整体 goal 继续 active。
+
+## 844. v4 D／§12.2、§16：登记 §843 实施提交映射（2026-11-25）
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §843 | §843 所列 SSH 树扫描及 WSL ext4 大小写样本 | §843 所列修复前真实大小写样本 1 failed、修复后目标 1 passed、全 `test_code_review_*.py` 216 passed／19 skipped，编译及 `git diff --check` 通过 | §843 所列远程 SSH、固定项目、治理 Runner／工作进程、完整恢复／流式、质量基线与部署出口仍待；P0/H07 和 A1/A2/A3/B/C/D/E/F 其余目标开放 | `a6d30b0dbf30bea0c5186804abc00699346c98ca`（已提交，未推送） |
+
+本节仅补充 §843 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
