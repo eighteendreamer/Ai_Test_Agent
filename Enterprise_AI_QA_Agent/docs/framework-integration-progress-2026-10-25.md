@@ -33525,7 +33525,7 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services `
 # 70 passed／264.39 秒；JUnit 70 tests、0 failure、0 error、0 skip。
 ```
 
-本组当前 checkout 的审批恢复合法／漂移分支、强杀恢复与原终态消费，以及 Delta 顺序和 native terminal 比较消费者全部通过。JUnit 在忽略日志目录留存。与 §830 的精确 `messages` 强杀样本复核一致；本步证明的是这三个完整测试模块，不外推到部署切换、一致备份、自然 H07 租约根因或整个 P0 完成。
+本组当前 checkout 的审批恢复合法／漂移分支、强杀恢复与原终态消费，以及 Delta 顺序和 native terminal 比较消费者全部通过。JUnit 明确包含六个独立 Worker 审批强杀组合：approved/denied × native 或 applied 后、reconcile 提交前／后；6/6 均通过。JUnit 在忽略日志目录留存。与 §830 的精确 `messages` 强杀样本复核一致；本步证明的是这三个完整测试模块，不外推到部署切换、一致备份、自然 H07 租约根因或整个 P0 完成。
 
 ### 对应、剩余出口与提交
 
