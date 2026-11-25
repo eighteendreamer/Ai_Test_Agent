@@ -34024,6 +34024,6 @@ git diff --check -- tests/test_live_vector_rebuild_task_pipeline.py
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| A3／§10.1、§11、§13.3 H06（最后一条派生副本写入后、PG progress／索引激活前的 OS Worker 强杀与原投递恢复）；§15 | §857 Memory Outbox／激活链；§860 task cancellation；§861 首条写后强杀；§862 激活后强杀；§863 PG 终态后 ACK；§866 Case Embedding ACK；§868 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 新增最终副本写入窗口及 spawned Worker 强杀断言；生产代码未改 | 目标 1 passed；五路径扩为六路径 6 passed；A3 Memory job／Outbox／Redis Worker 消费组 63 passed；PG／RedisSearch 隔离与清理、py_compile／diff check 通过；首次 Harness 红测保留 | 仅覆盖固定两条本地向量、独立进程与本机服务的最后写入窗口；真实 embedding provider、常驻 Worker／跨主机、其它副本资源与 A3/H06 总验收仍待；H07 自然短租约根因、A2-2 身份、A2-3、B/C/D/E/F、E3/E4 继续开放 | 本步测试与进度记录同一提交；commit ID 见交付 |
+| A3／§10.1、§11、§13.3 H06（最后一条派生副本写入后、PG progress／索引激活前的 OS Worker 强杀与原投递恢复）；§15 | §857 Memory Outbox／激活链；§860 task cancellation；§861 首条写后强杀；§862 激活后强杀；§863 PG 终态后 ACK；§866 Case Embedding ACK；§868 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 新增最终副本写入窗口及 spawned Worker 强杀断言；生产代码未改 | 目标 1 passed；五路径扩为六路径 6 passed；A3 Memory job／Outbox／Redis Worker 消费组 63 passed；PG／RedisSearch 隔离与清理、py_compile／diff check 通过；首次 Harness 红测保留 | 仅覆盖固定两条本地向量、独立进程与本机服务的最后写入窗口；真实 embedding provider、常驻 Worker／跨主机、其它副本资源与 A3/H06 总验收仍待；H07 自然短租约根因、A2-2 身份、A2-3、B/C/D/E/F、E3/E4 继续开放 | `c62c23ab811a71d898d23798c7442907fb4de81c`（已提交，未推送） |
 
 本步补足 Memory rebuild 一个此前缺失的“外部写入超前于 PG 进度、active pointer 尚未切换”现场，不代表 Memory／A3/H06 或整体 v4 完成。goal 保持 active，整体剩余有效开发与验收仍粗估 4–8 周，身份平台、供应商费用上限、真实目标授权、跨主机与发布窗口另计。
