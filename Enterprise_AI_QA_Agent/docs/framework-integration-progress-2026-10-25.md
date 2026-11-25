@@ -33608,3 +33608,44 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | E／§12.2、§13.1–13.4、§15（AI 流式 TTFT、Token 吞吐、分阶段窗口与只读报告链） | §485 已有指标实现；§853 JMeter 5.6.3；§856 本次当前源码复验 | Agent_Server/src/application/model_clients/stream_performance.py、src/application/performance/ai_stream_load.py、src/application/performance/ai_stream_metrics.py、src/modes/performance_testing_mode/result_parser.py；tests/test_ai_stream_sustained_metrics_live.py、test_ai_stream_metrics.py、test_ai_stream_stage_report.py、test_framework_stream_performance.py；无本步源码／测试变更 | 首次 gated run 39 passed／35 skipped（不作为完成）；启用专属 RustFS 后 8＋74 全部 passed，两个 JUnit 均 0 skip/failure/error；独立 PG19／Redis、固定 SDK、loopback 目标与资源清理通过 | 只验证本机固定 SDK＋loopback 合成端点的有界阶段与报告消费者；真实供应商签名／计费、用户授权业务目标上的负载计划、容量／SLO 基线、真实 Runner／AgentCase 的完整 E3 与发布／回滚 E4 仍待。C-H07 自然短租约首因、A2-2 个人 principal（暂无站点 SSO）、A1/A2/A3/B/C/D/F 其它出口及整体 v4 继续开放 | 本步仅记录既有实现的当前源码验证；本节提交 ID 见交付 |
 
 本步验证关闭的是“固定 SDK 本机逐级 AI 流式指标／结果报告链”的当前隔离验收子出口；不是供应商或业务容量基线，也不代表 E、E3/E4 或全系统完成。goal 继续 active；整体有效开发与验收仍粗估 4–8 周，外部身份、供应商费用硬上限、业务目标授权、跨主机及发布窗口另计。
+## 857. v4 A3／§10.1、§11、§13.3 H06：Memory 向量重建任务 Outbox 到索引激活当前隔离验收（2026-11-25）
+
+### 依据、范围与采用方式
+
+承接 §815 的 Memory 向量副本未知效果／DB0 独立进程回执、§816 的资源清理恢复、§817 的 Case embedding 副本与 settlement recovery。上述记录未覆盖当前 HEAD 的 Memory vector rebuild task 从 PostgreSQL job／Outbox 原子 enqueue、Outbox relay、Redis Stream Worker 到 RedisSearch 索引校验与激活这一完整消费路径。v4 §10.1 的 A3 仅允许补偿派生副本而不得改写原结果；§11 与 H06 要求副作用终态／资源状态有可追溯证据，不能把本地单测或已接线当成端到端验收。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 tests/test_live_vector_rebuild_task_pipeline.py 的 test_live_vector_rebuild_task_pipeline 明确使用真实 PostgreSQL job／Outbox、Redis task queue、RedisTaskWorker 与 RedisVectorStore；tests/isolated_live_services.py 已强制核验 PG19／pgvector 固定 0.8.6、DB0 专用 RedisSearch 容器、loopback 端口和无持久挂载 → 以该现成验收入口复验当前源码，不新增调度层、重建分支或隐式重试。测试里的 Memory adapter 只提供两条固定向量，Worker 在 pytest 进程内运行；因此本步不等同于真实 embedding provider、独立部署 Worker、跨主机或业务模式容量验收。
+
+本步未发现产品或测试逻辑缺陷，也没有新增行为，所以不人为制造红测或修改源码／测试。PG 隔离入口实际确认 PostgreSQL 19.0、pgvector available／installed 均为 0.8.6。一次性 RediSearch 容器使用本机缓存镜像 digest de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848，内存上限 128 MiB、仅绑定 127.0.0.1:56381、无 volume；没有连接共享 PostgreSQL／Redis、供应商或业务目标。
+
+### 当前源码实际验证与环境诊断
+
+首次执行跨层消费者组时，PostgreSQL schema lifecycle fixture 因 Windows Agent 环境没有 pg_dump／pg_restore 且未选择既有容器而在测试 setup 1 error；此前已完成 8 passed。这不是被测契约失败，也没有进入该 schema 测试体。随后设置 FRAMEWORK_BACKUP_POSTGRES_CONTAINER=aiqa-v4-pg19-test，该容器只用于测试创建的临时数据库归档，针对 schema lifecycle 目标项实际 1 passed，再按相同容器配置完整重跑全部消费者模块。
+
+~~~powershell
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-vector-20261125-a3-rebuild'
+$env:QA_ISOLATED_REDIS_HOST_PORT='56381'
+$env:QA_ISOLATED_REDIS_DATABASE='0'
+$env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- tests/test_live_vector_rebuild_task_pipeline.py -q -x -rs --tb=short --junitxml=.codex-logs/a3-memory-vector-rebuild-current.xml
+# PG19／pgvector 0.8.6，RedisSearch DB0；1 passed／1.12 秒，无 skip
+
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- tests/test_vector_rebuild_schema_lifecycle.py::test_rebuild_readiness_preserves_all_states_and_terminal_handler_does_not_rebuild -q -x -rs --tb=short
+# 1 passed／9.14 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m tests.isolated_live_services -- tests/test_vector_rebuild_job_store.py tests/test_vector_rebuild_task_dispatch.py tests/test_vector_rebuild_schema_lifecycle.py tests/test_memory_vector_rebuild.py tests/test_postgres_task_outbox.py tests/test_postgres_task_outbox_relay.py tests/test_postgres_task_outbox_multistream.py tests/test_redis_task_worker.py tests/test_redis_task_queue.py tests/test_redis_task_retry.py -q -x -rs --tb=short --junitxml=.codex-logs/a3-memory-vector-rebuild-consumers-complete.xml
+# 63 passed／25.58 秒；无 skip／deselect／failure
+~~~
+
+live 正例断言 outbox relay 一次投递、Worker 消费一次、job 最终为 index_activated、维度为 2、source／replica 数均为 2，活动索引身份吻合。消费者组覆盖 job／outbox 原子性、owner fence、terminal duplicate、失败回执、重建批次与验证后才激活、预初始化 schema 不被修复、重试与 dead-letter 合同。失败 setup 的 JUnit、56 项先行隔离消费者复验 JUnit、最终 63 项消费者 JUnit 均留在忽略的 .codex-logs/，不提交。
+
+收尾只读核验：Redis DB0 DBSIZE=0 且 FT._LIST=[]；qa_agent_test 中本组 test_vector_job_%、test_outbox_% 表计数为 0；PG 内备份 fixture 的 up_h12_source_%／up_h12_target_% 临时数据库计数为 0；临时 Redis 容器已停止／移除，127.0.0.1:56381 无监听。没有运行 compileall（无代码变更）；记录 diff 通过 git diff --check。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（Memory 向量重建任务与索引激活的当前 E2 消费链） | §815–§817 既有 Memory／Case 副本与清理回执；§857 本步 | 既有 Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py；test_vector_rebuild_job_store.py、test_vector_rebuild_task_dispatch.py、test_vector_rebuild_schema_lifecycle.py、test_memory_vector_rebuild.py、Outbox／Redis Worker／queue／retry 消费者；本步无源码／测试改动 | live PG19／pgvector 0.8.6＋专用 RedisSearch DB0 1 passed；消费者组 63 passed、无 skip；默认缺少 pg 工具的首次 setup error 已保留，选择隔离 PG 容器后 schema lifecycle 单项与全组通过；Redis／PG 测试资源核验清理 | 只验证固定两条向量、pytest 进程内 Worker 的 Memory rebuild task；真实 embedding provider、独立部署 Worker／跨主机、H06 中途强杀／资源恢复组合、其它 A3 资源与 A3 总体、H07 自然短租约、A2-2/A2-3、B/C/D/E/F、E3/E4 及全系统仍待 | 本节与进度记录同一提交，ID 见交付 |
+
+本步只关闭 Memory rebuild job／Outbox／RedisSearch 激活链的本机当前源码出口，不把 pgvector 已安装误写成真实 embedding 验收，也不把同进程 Worker 误写成独立 Worker。goal 继续 active；整体有效开发与验收粗估仍为 4–8 周，站点 SSO、供应商费用硬上限、真实目标授权、跨主机及发布窗口另计。
