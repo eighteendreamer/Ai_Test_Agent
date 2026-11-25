@@ -34080,3 +34080,46 @@ git diff --check -- tests/test_live_vector_rebuild_task_pipeline.py
 | A3／§10.1、§11、§13.3 H06（副本验证成功后、active pointer 切换前 OS Worker 强杀与原投递恢复）；§15 | §857 Memory Outbox／激活链；§862 激活后强杀；§863 PG 终态后 ACK；§868 最后一条副本写入；§869 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`：新增成功校验后的独立进程强杀窗口及恢复断言；生产代码未改 | 目标 1 passed；全 pipeline 7 passed；A3 job／Outbox／Redis 消费组 63 passed；PG／RediSearch 隔离与清理、JUnit、py_compile／diff check 通过 | 仅验证本机隔离服务、固定向量和独立 Worker；真实 embedding provider、常驻 Worker／跨主机、其它副本资源与 A3/H06 总体验收仍待。H07 自然短租约根因、A2-2 个人身份、A2-3、B/C/D/E/F、E3/E4 继续开放 | `b4a0a6dc91382fe63137b32875ac00e83b382bfa`（已提交，未推送） |
 
 本步把已验证但未激活的副本窗口加入强杀恢复证据，不代表 Memory／A3/H06 或整体 v4 完成。goal 继续 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO 平台、供应商费用硬上限、外部目标授权、跨主机与发布窗口另计。
+
+## 870. v4 A3／§10.1、§11、§15：长运行资源清理 reaper 从暂时 Redis 错误后继续工作（2026-11-25）
+
+### 依据、缺口与采用方式
+
+承接 §752／§774 的 Docker 清理回执恢复、§798／§799 的 Browser cleanup 独立 Worker／Stream 接管，以及 §816 当前 cleanup 消费者复验。沿 `run_resource_cleanup_worker._run(once=False)` → `ResourceCleanupWorker.run()` 检查发现：entrypoint 将 reaper 放入常驻 `TaskGroup`，Worker 已有对 Redis 暂时错误告警后继续等待并重试的实现，但既有测试只直接覆盖 `run_once()`／handler，缺少持续运行循环恢复与 stop 生命周期断言。v4 A3 要求派生清理可见、正式结果不被改写；本步只为常驻 reaper 子环节补当前证据，不扩大到远程 host 或正式外部效果。
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/runtime/resource_cleanup_worker.py::ResourceCleanupWorker.run` 的 `RedisError` 告警／间隔等待逻辑与真实 Redis lease manager fixture → 确认一次连接中断后同一常驻 reaper 是否仍会执行后续 sweep、留下可查告警并响应停止 → 新增 live Redis 用例，仅把第一次 `reap_expired()` 调用注入一次性 `RedisConnectionError`，第二轮调用原 Redis manager 与真实 `reconcile_quota_usage()`；断言两次调用、告警、空 usage／cleanup stream，并请求 `stop()` 后等待原 run task 退出。生产代码不改，没有启 Docker、外部目标或新依赖。
+
+该测试新增后在当前源码首次 **1 passed**，没有发现生产循环缺陷；由于本步没有产品行为变更，不人为制造产品红测或修改 Worker 逻辑。注入的第一次异常是 Harness 故障点；第二轮 Redis 访问、配额 reconciliation、Worker run／stop 使用原实现。此用例在 pytest 进程中运行，不能当作独立 CLI 进程故障恢复证据。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。目标用例经 `tests.isolated_live_services` 预检 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与实际测试所用 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。目标用例只访问真实 Redis lease namespace；PG 仅由隔离器预检。消费回归组使用隔离 PG19／Redis DB15，没有运行 Docker、供应商或业务目标。
+
+```powershell
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:RUN_LIVE_REDIS_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_live_resource_leases.py::test_long_running_cleanup_reaper_recovers_after_transient_redis_error' `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a3-cleanup-service-loop-20261125-target.xml
+# 1 passed／7.85 秒；JUnit 1 test、0 failure、0 error、0 skip
+
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker.py tests/test_resource_cleanup_entrypoint.py `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-service-loop-consumers-20261125.xml
+# 81 passed／8.18 秒；JUnit 81 tests、0 failure、0 error、0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m py_compile tests/test_live_resource_leases.py
+git diff --check -- tests/test_live_resource_leases.py
+# py_compile 与限定路径 diff check 通过
+```
+
+目标用例在停止前观察到两次 reaper 调用、`resource_cleanup_redis_unavailable` 日志、空配额使用量和空 cleanup Stream；fixture 随后回收其随机 Redis namespace。目标与 81 项 consumer JUnit 均为 0 failure／error／skip，原 cleanup receipt、外部目标查询和 entrypoint factory 消费契约保持通过。JUnit 留在忽略目录，不纳入提交。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1（资源清理单独对账、不改原结果）；§11（常驻 reaper 可观察错误并响应停止）；§15 | §752／§774 Docker cleanup；§798／§799 Browser 接管；§816 cleanup 消费回归；§870 本步 | `Agent_Server/tests/test_live_resource_leases.py`：新增 real Redis 下 `ResourceCleanupWorker.run()` 一次暂时错误后恢复及 stop 断言；生产代码未改 | 目标 1 passed；cleanup worker／entrypoint 81 passed；JUnit 均 0 skip/failure/error；`py_compile`／diff check 通过 | 仅验证同进程 reaper loop 对一次注入 Redis 异常的恢复；独立 `run_resource_cleanup_worker` CLI 进程／信号生命周期、真实 Redis outage、远程 Browser host、其它资源主机与 A3 总体验收仍待。H07、A2-2 SSO、A2-3、B/C/D/E/F、E3/E4 继续开放 | `ad0b1fb4f69e86b307e85bee2303bb64868546c0`（已提交，未推送） |
+
+本步补齐常驻 reaper 的本机循环观察，不代表独立部署服务、远程资源或 A3／整体 v4 完成。goal 保持 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO 平台、供应商费用硬上限、外部目标授权、跨主机与发布窗口另计。
