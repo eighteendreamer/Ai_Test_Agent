@@ -33087,3 +33087,11 @@ E:\MiniConda3\envs\Agent\python.exe -m py_compile `
 | D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §836–§838 已建立本地树／symlink 边界；§839 本步修复排除集贯穿来源概览、Git diff 与治理报告 | `Agent_Server/src/modes/code_review_mode/project_source.py`；`Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/src/modes/code_review_mode/governance/runtime.py`；三份 `test_code_review_*.py` | 修复前 5 个真实临时仓库样本失败；修复后目标 5 passed、完整 `test_code_review_*.py` 215 passed／19 skipped，三个实现文件 `py_compile` 通过，`git diff --check` 退出码 0 | 只关闭排除路径在这些本地／SSH 消费面的契约缺口；真实固定项目、远程 SSH、治理 Runner／工作进程、完整审批恢复与流式、质量基线、部署验收仍待；P0/H07、A1/A2/A3/B/C/D/E/F 其余目标与 E3/E4 仍开放 | 本步代码提交后由 §840 登记 commit 映射 |
 
 本步是 D 阶段路径隔离的局部修复，不代表 D、首模式或 v4 全系统完成。整体 goal 继续 active；当前有效开发与验收粗估仍为 **4–8 周**，另计身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口。
+
+## 840. v4 D／§12.2、§16：登记 §839 实施提交映射（2026-11-25）
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §839 | §839 所列 3 份实现、3 份测试和实施记录 | §839 所列修复前 5 失败、修复后目标 5 通过、全模块 215 passed／19 skipped、编译及 `git diff --check` 通过 | §839 所列真实项目、远程 SSH、治理 Runner／工作进程、完整恢复／流式、质量基线与部署验收继续待验；P0/H07 和 A1/A2/A3/B/C/D/E/F 其余目标开放 | `217b03445ede9d982e7e5343c8a760b98b5998cf`（已提交，未推送） |
+
+本节仅补充 §839 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
