@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -340,37 +341,68 @@ def test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm(with_inflig
     or os.environ.get("RUN_LIVE_REDIS_TESTS") != "1",
     reason="requires the isolated PostgreSQL and Redis test services",
 )
-def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process():
+@pytest.mark.parametrize("real_docker", [False, True], ids=["isolated-callback", "real-docker"])
+def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process(real_docker):
     from tests.isolated_live_services import assert_isolated_settings
 
     settings = get_settings()
     assert_isolated_settings(settings)
+    docker_image = "busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616"
+    if real_docker:
+        if os.environ.get("RUN_LIVE_DOCKER_TESTS") != "1":
+            pytest.skip("requires explicitly enabled isolated Docker cleanup")
+        if shutil.which("docker") is None:
+            pytest.skip("Docker CLI is unavailable")
+        image = subprocess.run(
+            ["docker", "image", "inspect", docker_image],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if image.returncode != 0:
+            pytest.skip(
+                "fixed BusyBox digest is not cached; refusing to pull it: "
+                f"stdout={image.stdout!r}; stderr={image.stderr!r}"
+            )
+
     namespace = f"qa:test:cleanup-cli-once:{uuid4().hex}"
     stream = f"{namespace}:cleanup"
     resource_id = f"cleanup-cli-once-{uuid4().hex}"
+    allocation_id = uuid4().hex
+    container_name = f"qa-cleanup-cli-once-{uuid4().hex}"
     worker_id = f"cleanup-cli-once-{uuid4().hex}"
     environment = os.environ.copy()
     environment.update({
         "ORCHESTRATION__RESOURCE_LEASE_NAMESPACE": namespace,
         "ORCHESTRATION__REDIS_TASK_OUTBOX_STREAMS": stream,
         "A3_CLEANUP_TEST_RESOURCE_ID": resource_id,
+        "A3_CLEANUP_TEST_REAL_DOCKER": "1" if real_docker else "0",
         "A3_CLEANUP_TEST_WORKER_ID": worker_id,
     })
 
     from src.runtime.postgres_resource_cleanup_store import PostgresResourceCleanupStore
+    from src.runtime.postgres_resource_allocation_store import PostgresResourceAllocationStore
     from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 
     store = PostgresResourceCleanupStore(settings)
     asyncio.run(store.initialize())
+    allocations = PostgresResourceAllocationStore(settings)
+    asyncio.run(allocations.initialize())
     manager = RedisResourceLeaseManager(
         settings.database.redis_url,
         key_prefix=namespace,
         cleanup_stream=stream,
     )
     task_id = None
+    container_id = ""
+    container_creation_requested = False
+    redis_connected = False
 
     async def enqueue_cleanup_delivery():
+        nonlocal container_creation_requested, container_id, redis_connected, task_id
         await manager.connect()
+        redis_connected = True
         try:
             lease = await manager.acquire(
                 resource_type="docker",
@@ -383,10 +415,60 @@ def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process()
                 run_item_id=f"item-{uuid4().hex}",
                 attempt_id=f"attempt-{uuid4().hex}",
             )
-            assert await manager.prepare_allocation(lease, uuid4().hex)
-            delivery_task_id = f"task_cleanup_{lease.lease_token}"
+            await allocations.prepare(
+                allocation_id,
+                lease,
+                namespace=manager.namespace,
+                container_name=container_name,
+            )
+            assert await manager.prepare_allocation(lease, allocation_id)
+            if real_docker:
+                existing = subprocess.run(
+                    ["docker", "container", "inspect", container_name],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                existing_output = existing.stdout + existing.stderr
+                assert existing.returncode != 0 and "No such container:" in existing_output, (
+                    "Could not prove the UUID Docker name is unused; refusing creation: "
+                    f"exit={existing.returncode}; stdout={existing.stdout!r}; "
+                    f"stderr={existing.stderr!r}"
+                )
+                labels = {
+                    "enterprise-ai-qa-agent": "managed",
+                    "qa.allocation_id": allocation_id,
+                    "qa.lease_namespace": manager.namespace,
+                    "qa.resource_id": lease.resource_id,
+                    "qa.fencing_token": str(lease.fencing_token),
+                    "qa.project_id": lease.project_id,
+                    "qa.session_id": lease.session_id,
+                    "qa.run_id": lease.run_id,
+                    "qa.run_item_id": lease.run_item_id,
+                    "qa.attempt_id": lease.attempt_id,
+                }
+                docker_args = ["docker", "run", "--detach", "--name", container_name]
+                for key, value in labels.items():
+                    docker_args.extend(["--label", f"{key}={value}"])
+                container_creation_requested = True
+                created = subprocess.run(
+                    [*docker_args, docker_image, "sleep", "300"],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                assert created.returncode == 0, (
+                    f"Docker create failed; stdout={created.stdout!r}; stderr={created.stderr!r}"
+                )
+                container_id = created.stdout.strip()
+                assert len(container_id) == 64, f"Unexpected Docker container ID: {container_id!r}"
+                await allocations.bind(allocation_id, container_id)
+                assert await manager.bind(lease, container_id)
+            task_id = f"task_cleanup_{lease.lease_token}"
             assert await manager.retire(lease)
-            return delivery_task_id
+            return task_id
         finally:
             await manager.close()
 
@@ -406,16 +488,49 @@ def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process()
             assert settings.orchestration.resource_lease_namespace == os.environ[
                 "ORCHESTRATION__RESOURCE_LEASE_NAMESPACE"
             ]
+            assert settings.orchestration.cleanup_task_stream == (
+                f"{os.environ['ORCHESTRATION__RESOURCE_LEASE_NAMESPACE']}:cleanup"
+            )
 
-            class Cleanup:
-                async def __call__(self, lease):
-                    assert lease.resource_id == os.environ["A3_CLEANUP_TEST_RESOURCE_ID"]
-                    print("cleanup_cli_once_callback_invoked", flush=True)
+            if os.environ["A3_CLEANUP_TEST_REAL_DOCKER"] == "1":
+                original_build_callbacks = cli.build_cleanup_callbacks
 
-                async def reconcile(self, _manager):
-                    return 0
+                def build_scoped_callbacks(current_settings, **kwargs):
+                    callbacks = original_build_callbacks(current_settings, **kwargs)
 
-            cli.build_cleanup_callbacks = lambda *_args, **_kwargs: {"docker": Cleanup()}
+                    class ScopedCallback:
+                        def __init__(self, callback, resource_type):
+                            self._callback = callback
+                            self._resource_type = resource_type
+
+                        async def __call__(self, lease):
+                            if self._resource_type == "docker":
+                                assert lease.resource_id == os.environ[
+                                    "A3_CLEANUP_TEST_RESOURCE_ID"
+                                ]
+                                print("cleanup_cli_once_callback_invoked", flush=True)
+                            await self._callback(lease)
+
+                        async def reconcile(self, _manager):
+                            return 0
+
+                    return {
+                        resource_type: ScopedCallback(callback, resource_type)
+                        for resource_type, callback in callbacks.items()
+                    }
+
+                cli.build_cleanup_callbacks = build_scoped_callbacks
+            else:
+                class Cleanup:
+                    async def __call__(self, lease):
+                        assert lease.resource_id == os.environ["A3_CLEANUP_TEST_RESOURCE_ID"]
+                        print("cleanup_cli_once_callback_invoked", flush=True)
+
+                    async def reconcile(self, _manager):
+                        return 0
+
+                cli.build_cleanup_callbacks = lambda *_args, **_kwargs: {"docker": Cleanup()}
+
             sys.argv = [
                 "run_resource_cleanup_worker",
                 "--once",
@@ -447,6 +562,20 @@ def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process()
         assert receipt["attempts"] == 1
         assert receipt["record"]["result_commit"]
 
+        if real_docker:
+            inspected = subprocess.run(
+                ["docker", "container", "inspect", container_id],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            inspected_output = inspected.stdout + inspected.stderr
+            assert inspected.returncode != 0 and "No such container:" in inspected_output, (
+                "The cleanup CLI left its test-owned Docker container present: "
+                f"stdout={inspected.stdout!r}; stderr={inspected.stderr!r}"
+            )
+
         client = Redis.from_url(settings.database.redis_url, decode_responses=True)
         try:
             group = f"{settings.orchestration.redis_task_consumer_group}:cleanup"
@@ -459,15 +588,66 @@ def test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process()
         finally:
             client.close()
     finally:
-        if task_id is not None:
-            from psycopg import sql
+        cleanup_target = container_id
+        if not cleanup_target and container_creation_requested:
+            inspected_name = subprocess.run(
+                ["docker", "container", "inspect", "--format", "{{json .Config.Labels}}", container_name],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            inspected_name_output = inspected_name.stdout + inspected_name.stderr
+            if inspected_name.returncode == 0:
+                labels = json.loads(inspected_name.stdout)
+                if (labels.get("qa.allocation_id") != allocation_id
+                    or labels.get("qa.lease_namespace") != namespace
+                    or labels.get("qa.resource_id") != resource_id):
+                    raise AssertionError(
+                        "Refusing to remove a same-name container with different test identity: "
+                        f"name={container_name!r}; labels={labels!r}"
+                    )
+                cleanup_target = container_name
+            elif "No such container:" not in inspected_name_output:
+                raise AssertionError(
+                    "Could not verify whether the test-owned Docker container exists: "
+                    f"exit={inspected_name.returncode}; stdout={inspected_name.stdout!r}; "
+                    f"stderr={inspected_name.stderr!r}"
+                )
 
-            from src.infrastructure.postgres_runtime import postgres_connect
+        if cleanup_target:
+            removed = subprocess.run(
+                ["docker", "container", "rm", "--force", cleanup_target],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            removed_output = removed.stdout + removed.stderr
+            if removed.returncode != 0 and "No such container:" not in removed_output:
+                raise AssertionError(
+                    "Could not remove the test-owned Docker container "
+                    f"(exit={removed.returncode}): {removed.stdout}{removed.stderr}"
+                )
+        if redis_connected:
+            asyncio.run(manager.close())
 
-            with postgres_connect(settings) as conn, conn.cursor() as cursor:
+        from psycopg import sql
+
+        from src.infrastructure.postgres_runtime import postgres_connect
+
+        with postgres_connect(settings) as conn, conn.cursor() as cursor:
+            if task_id is not None:
+                cursor.execute(sql.SQL("DELETE FROM {} WHERE task_id = %s").format(
+                    store._queries
+                ), (task_id,))
                 cursor.execute(sql.SQL("DELETE FROM {} WHERE task_id = %s").format(
                     sql.Identifier(settings.database.postgres_resource_cleanup_table)
                 ), (task_id,))
+            cursor.execute(sql.SQL("DELETE FROM {} WHERE allocation_id = %s").format(
+                allocations._table
+            ), (allocation_id,))
+        if task_id is not None:
             assert store._read_sync(task_id) is None
         client = Redis.from_url(settings.database.redis_url, decode_responses=True)
         try:

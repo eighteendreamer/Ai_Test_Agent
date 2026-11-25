@@ -34426,3 +34426,52 @@ git diff --check -- Agent_Server/tests/test_resource_cleanup_worker_cli.py
 | A3／§10.1、§11、§13.3 H06（一次性 cleanup 入口沿原 receipt 与 delivery 结算）／§15 | §873 停机实现；§875–§876 常驻 CLI；§877 本步 | `Agent_Server/tests/test_resource_cleanup_worker_cli.py::test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process`；生产代码未改 | 隔离 PG19／Redis DB15，目标 1 passed；CLI／Worker／entrypoint 联合 86 passed、0 skip；receipt、PEL、payload identity、清理检查均通过；compileall／diff check 通过 | 只证明一次性 CLI 使用受控 Docker callback 的消费／receipt／ACK 契约；真实外部 cleanup 在 `--once` 下的容器效果、远程 Browser host、自然短租约 H07、完整 A3/H06、A1/A2/B/C/D/E/F 及 E3/E4 仍开放 | 本节与测试同一中文提交；完整 ID 见本轮交付 |
 
 本步补齐的是 `--once` 的本机隔离跨进程消费出口，不替代真实容器外部效果或 A3/H06 总验收；goal 继续 active。全系统完成仍需剩余阶段与 E3/E4 环境验收，整体有效工作粗估 4–8 周，SSO、供应商费用硬上限、外部目标授权、跨主机与发布窗口另计。
+
+## 878. v4 A3／§10.1、§11、§13.3 H06、§15：cleanup CLI `--once` 删除本测试真实 Docker 资源并结算原回执（2026-11-26）
+
+### 缺口、根因与采用方式
+
+§877 已证明 `--once` 的独立 CLI、隔离 PG／Redis receipt 与 ACK，但 Docker callback 是替身；§752／§816 已证明真实 Docker cleanup／强杀恢复，却未从一次性 CLI 主入口触发真实外部删除。缺口是测试入口组合不足，不是生产代码错误。本步不增加恢复分支、调度层或 Docker 删除例外。
+
+参考位置 → 解决的问题 → 本项目采用方式：`tests/test_live_resource_leases.py::test_docker_slot_removes_bound_real_container` 的 durable allocation、固定 image digest、完整标签和原 lease cleanup 轨迹 → 确保 CLI 强杀／恢复验收只操作归属本例的 Docker 资源，并让 `DockerResourceCleanup` 依据 allocation 与完整 container ID 校验目标 → 将 §877 的 `--once` live 用例参数化为受控 callback 与 real Docker 两格；real 格先在 PostgreSQL 写 allocation intent、Redis 准备 allocation，再以本项目此前已缓存的固定 BusyBox digest `dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616` 创建无挂载／无端口、随机名和随机身份标签的短暂 `sleep` 容器，绑定完整 ID 后发布原 cleanup delivery。子进程调用真实 CLI `main --once` 和正式 `DockerResourceCleanup` 删除该容器；只将 reaper 的 inventory reconcile 包装为空结果，避免扫描或处理主机上其它容器。若 create 响应丢失，finally 先按本例随机 allocation／namespace／resource 标签核对容器所有权，才可按随机名回收；不同 identity 一律拒绝删除。
+
+### TDD 与当前源码验证
+
+本步验证原有生产行为的缺失跨层证据，没有发现生产缺陷；因此没有伪造产品红测或改生产逻辑。新增测试在真实目标实例与 Docker daemon 下核验 callback 恰调用一次、原 PG receipt `completed`／`attempts=1`／有 `result_commit`、原 Redis PEL 清空、payload task/resource identity 保持，以及完整 Docker ID 已不存在。收尾另按 `qa-cleanup-cli-once-` 名称只读盘点，本次没有容器残留。
+
+开发中有两次先行 Harness 检查失败，均发生在连接／创建服务资源之前并已保留事实：第一版测试代码 `py_compile` 报 `IndentationError`（finally 清理块缩进错误），修正后编译通过；另一次直接调用 `assert_isolated_settings()` 而未经过隔离 runner 的环境注入，保护门报告配置实际为 `127.0.0.1:5432/QA_Agent`、要求为 `127.0.0.1:55439/qa_agent_test`，本步没有连接 5432；随后仅使用隔离 runner，实证 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。共享 `bigdata-major` 未访问；未拉取镜像、未触碰业务目标或供应商。
+
+```powershell
+# 隔离 PG19／Redis DB15；两个参数分别走替身 callback 与正式 DockerResourceCleanup
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_DOCKER_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py::test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a3-cleanup-cli-once-docker-target-final-20261126.xml
+# 2 passed／8.04 秒；JUnit 2 tests、0 failure／error／skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py tests/test_resource_cleanup_worker.py `
+  tests/test_resource_cleanup_entrypoint.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-once-docker-consumers-final-20261126.xml
+# 87 passed／22.80 秒；JUnit 87 tests、0 failure／error／skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_resource_leases.py::test_docker_slot_removes_bound_real_container `
+  tests/test_live_resource_leases.py::test_docker_cleanup_recovers_real_absence_after_receipt_commit_loss `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a3-cleanup-cli-once-docker-existing-live-final-20261126.xml
+# 5 passed／30.53 秒；JUnit 5 tests、0 failure／error／skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_resource_cleanup_worker_cli.py
+git diff --check -- Agent_Server/tests/test_resource_cleanup_worker_cli.py
+# compileall 与限定 diff check 通过；Ruff 未安装且目录未配置，本步未运行 lint
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（一次性 CLI 的真实 Docker 清理、原 receipt 与 delivery 结算）／§15 | §752／§816 真实 Docker 与 recovery；§877 隔离 CLI；§878 本步 | `Agent_Server/tests/test_resource_cleanup_worker_cli.py::test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process[real-docker]`；只改测试，不改生产代码 | real/fake 目标 2 passed；CLI／Worker／entrypoint 87 passed；既有 Docker cleanup／receipt commit-loss 5 passed；JUnit 全部 0 skip/failure/error；容器盘点无残留；compileall／diff check 通过 | 仅本机固定 BusyBox Docker、隔离 PG19／Redis DB15、真实 Docker callback 与一次性 CLI；真实 Browser host、Kali/性能 Runner、跨主机与 E3/E4 未由此证明；H07 自然短租约、完整 A3/H06 及 A1/A2/B/C/D/E/F 仍开放 | 本节与测试同一中文提交；完整 ID 见本轮交付 |
+
+本步把 `--once` 从替身 callback 推进到真实本地 Docker 删除与独立 PG／Redis 结算，不表示所有资源类型、A3/H06 或全系统完成；goal 继续 active，整体有效剩余工作仍粗估 4–8 周，SSO、供应商费用硬上限、跨主机与发布窗口另计。
