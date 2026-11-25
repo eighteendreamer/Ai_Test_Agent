@@ -32910,6 +32910,6 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| A2-3／§10.1、§14.1（审批 projected 后仅结算原任务／安全 successor；当前 Dispatcher 续租消费者回归） | §758 历史独立 Worker；§801 普通消息变更前完整矩阵；§812 审批变更前完整矩阵；§829 统一续租入口；§832 后置窄窗；§834–§835 当前完整 settlement 模块 | `Agent_Server/tests/test_framework_approval_settlement.py`；本步无源码／测试变更 | 隔离 PG19／Redis 53 passed／374.77 秒，0 skip/failure/error；与 §834 普通消息 54 passed／153.02 秒分模块独立运行 | 仅关闭 §829 后两个 settlement 模块当前源码回归；A2-3 全部跨层／部署窗口、H07 自然短租约首因、A2-2 身份与 A3/B/C/D/E/F、E3/E4 仍开放 | 本节与本次验证记录同一提交，提交映射随后补齐 |
+| A2-3／§10.1、§14.1（审批 projected 后仅结算原任务／安全 successor；当前 Dispatcher 续租消费者回归） | §758 历史独立 Worker；§801 普通消息变更前完整矩阵；§812 审批变更前完整矩阵；§829 统一续租入口；§832 后置窄窗；§834–§835 当前完整 settlement 模块 | `Agent_Server/tests/test_framework_approval_settlement.py`；本步无源码／测试变更 | 隔离 PG19／Redis 53 passed／374.77 秒，0 skip/failure/error；与 §834 普通消息 54 passed／153.02 秒分模块独立运行 | 仅关闭 §829 后两个 settlement 模块当前源码回归；A2-3 全部跨层／部署窗口、H07 自然短租约首因、A2-2 身份与 A3/B/C/D/E/F、E3/E4 仍开放 | `8781d708e`（已提交且验证记录） |
 
 本步没有发现可归因于 §829 的审批 settlement 回归，不需要生产修复；也没有将两组模块绿色扩大为 A2-3/H07/P0 或整体完成。整体 goal 继续 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机与发布窗口另计。
