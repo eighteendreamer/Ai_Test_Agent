@@ -6,6 +6,7 @@ import json
 import asyncio
 import threading
 import multiprocessing
+import os
 import subprocess
 import sys
 from uuid import uuid4
@@ -17,7 +18,9 @@ from tests.test_case_embedding_application import case_vector_job, handler, prep
 from tests.test_embedding_job_recovery import embedding_job, row, expire
 from tests.test_embedding_sdk_attempts import embedding_endpoint
 from src.infrastructure.postgres_runtime import postgres_connect
-from src.infrastructure.redis_task_queue import QueuedTask
+from src.infrastructure.redis_task_queue import QueuedTask, RedisTaskQueue
+from src.runtime.postgres_task_outbox import PostgresTaskOutbox
+from src.runtime.redis_task_worker import RedisTaskWorker
 from src.schemas.case_embedding_operation import CaseEmbeddingOperation
 from src.schemas.framework_approval import approval_value_hash
 from tests.test_case_embedding_reconciliation import originals, cli_environment
@@ -321,7 +324,7 @@ async def test_receipt_sql_failure_rolls_back_terminal_and_preserves_recovery_st
             cur.execute(f"DROP FUNCTION IF EXISTS {function}()")
 
 
-def completion_producer(settings_data,config_data,payload,window,entered,trace):
+def completion_producer(settings_data,config_data,payload,window,entered,trace,queue_options=None):
     async def run():
         settings=Settings.model_validate(settings_data)
         h=type("Harness",(),{"settings":settings})()
@@ -337,7 +340,19 @@ def completion_producer(settings_data,config_data,payload,window,entered,trace):
             entered.set()
             threading.Event().wait()
         worker._jobs._complete_sync=paused
-        await worker(QueuedTask("1-0",payload))
+        if queue_options is None:
+            await worker(QueuedTask("1-0",payload))
+        else:
+            queue=RedisTaskQueue(settings.database.redis_url,stream=queue_options["stream"],
+                group=queue_options["group"],retention_seconds=0)
+            await queue.connect()
+            try:
+                consumer=RedisTaskWorker(queue,consumer=queue_options["consumer"],handler=worker,
+                    block_ms=0,reclaim_idle_ms=100,retry_base_ms=10,retry_max_ms=10,
+                    task_timeout_seconds=30)
+                await consumer.run_once()
+            finally:
+                await queue.close()
     trace.put("producer_started")
     asyncio.run(run())
 
@@ -386,6 +401,92 @@ async def test_independent_completion_producer_kill_cannot_replay_or_rewrite_ori
             assert {k:v for k,v in current.items() if k not in {"status","recovery_phase","worker_id","lease_expires_at","updated_at"}}=={
                 k:v for k,v in before[h.jobs._table][0]["record"].items() if k not in {"status","recovery_phase","worker_id","lease_expires_at","updated_at"}}
         assert len(endpoint.requests)==1
+
+
+@pytest.mark.skipif(os.getenv("RUN_LIVE_REDIS_TESTS") != "1",
+    reason="requires isolated Redis Streams for independent Worker recovery")
+@pytest.mark.asyncio
+async def test_completed_case_embedding_ack_window_recovers_original_stream_delivery(case_vector_job):
+    import queue as thread_queue
+
+    h=case_vector_job
+    suffix=uuid4().hex[:12]
+    settings=h.settings.model_copy(deep=True)
+    settings.database.postgres_task_outbox_table="case_complete_outbox_"+suffix
+    stream="qa:test:case-complete:"+suffix
+    group="case-complete-workers"
+    producer="case-complete-producer"
+    outbox=PostgresTaskOutbox(settings)
+    delivery=RedisTaskQueue(settings.database.redis_url,stream=stream,group=group,retention_seconds=0)
+    process=None
+    trace=None
+    try:
+        await outbox.initialize()
+        await delivery.connect()
+        assert await outbox.enqueue(event_key="case_embedding:"+h.payload["task_id"],
+            stream=stream,payload=h.payload)
+        assert await outbox.relay_once(delivery,limit=1)==1
+
+        with embedding_endpoint("openai",outcome=200) as endpoint:
+            ctx=multiprocessing.get_context("spawn")
+            entered,trace=ctx.Event(),ctx.Queue()
+            process=ctx.Process(target=completion_producer,args=(settings.model_dump(mode="json"),
+                endpoint.config.model_dump(mode="json"),h.payload,"committed",entered,trace,
+                {"stream":stream,"group":group,"consumer":producer}))
+            process.start()
+            reached=await asyncio.to_thread(entered.wait,30)
+            events=[]
+            while True:
+                try:
+                    events.append(trace.get_nowait())
+                except thread_queue.Empty:
+                    break
+            assert reached,f"producer did not reach committed completion: exit={process.exitcode}; trace={events}"
+            pending=await delivery.pending()
+            assert len(pending)==1 and pending[0]["consumer"]==producer
+            committed=await h.jobs.get(h.payload["task_id"])
+            assert committed.status=="completed" and committed.completion_receipt is not None
+            assert committed.attempts==1 and len(endpoint.requests)==1
+            before=originals(h)
+
+            assert process.is_alive(),"producer exited before the Redis ACK boundary was observed"
+            process.kill()
+            await asyncio.to_thread(process.join,10)
+            assert not process.is_alive() and process.exitcode!=0
+
+            replacement=RedisTaskWorker(delivery,consumer="case-complete-recovery",
+                handler=handler(h,endpoint),block_ms=0,reclaim_idle_ms=100,retry_base_ms=10,
+                retry_max_ms=10,task_timeout_seconds=30)
+            deadline=asyncio.get_running_loop().time()+5
+            acknowledged=0
+            while acknowledged==0 and asyncio.get_running_loop().time()<deadline:
+                acknowledged+=await replacement.run_once()
+                if acknowledged==0:
+                    await asyncio.sleep(0.02)
+            assert acknowledged==1,"replacement Worker did not ACK the original pending delivery"
+            assert await delivery.pending()==[]
+            assert await delivery._client.xlen(stream)==1
+            assert originals(h)==before
+            final=await h.jobs.get(h.payload["task_id"])
+            assert final.status=="completed" and final.attempts==1
+            assert final.completion_receipt==committed.completion_receipt
+            assert len(endpoint.requests)==1,"terminal recovery resent the physical embedding request"
+    finally:
+        if process is not None and process.is_alive():
+            process.kill()
+            await asyncio.to_thread(process.join,10)
+        if trace is not None:
+            trace.close()
+            trace.join_thread()
+        if delivery._client is not None:
+            await delivery._client.delete(stream,stream+":dead_letter")
+            assert not await delivery._client.exists(stream,stream+":dead_letter")
+        await delivery.close()
+        with postgres_connect(settings) as conn,conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {settings.database.postgres_task_outbox_table}")
+            cur.execute("SELECT to_regclass(%s) AS relation",
+                (settings.database.postgres_task_outbox_table,))
+            assert cur.fetchone()["relation"] is None
 
 
 @pytest.mark.asyncio

@@ -33903,3 +33903,42 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | A2-3／§10.1、§14.1（普通消息／审批 projected 后只结算原任务或有证明的 successor）；§15 | §835 审批 settlement；§859 普通消息 settlement；§865 当前联合复验 | `Agent_Server/tests/test_framework_projected_settlement.py`、`test_framework_approval_settlement.py`；本步无生产／测试行为修改 | 隔离 PG19／Redis DB15，联合运行 107 passed／701.07 秒，无失败输出 | 两模块的当前源码门已通过；A2-3 全部跨层／部署窗口、前置 A2-2 剩余资产／身份出口、H07、A3/B/C/D/E/F 与 E3/E4 仍开放 | 本步方案状态注释与复验记录同一提交；commit ID 以交付记录为准 |
 
 本步修正的是方案中的过时状态说明并刷新当前代码证据，不代表 A2-3 或整体 v4 完成；goal 继续 active，后续继续处理未关闭的技术出口。
+
+## 866. v4 A3／§10.1、§11、§13.3 H06、§15：Case Embedding 完成回执后、Redis ACK 前 OS 强杀恢复（2026-11-25）
+
+### 依据、缺口与采用方式
+
+承接 §863 Memory rebuild 已覆盖的“PostgreSQL 终态提交后、Redis ACK 前强杀”窗口。本步沿 `PostgresTaskOutbox → RedisTaskQueue → RedisTaskWorker → EmbeddingTaskHandler → PostgresEmbeddingJobStore` 复核 Case Embedding：既有 `test_completion_commit_ack_loss_and_duplicate_delivery_preserve_terminal` 用同进程注入 ACK 异常；`test_independent_completion_producer_kill_cannot_replay_or_rewrite_original` 虽使用 spawned OS 进程，但直接调用 handler，没有真实 Redis Stream PEL／ACK。覆盖差异是资源／投递窗口证据不足，不是已知生产故障。
+
+参考位置 → 解决的问题 → 本项目采用方式：§863 的 `multiprocessing.spawn`、真实进程强杀、PG 终态／Redis pending 核对与原 delivery 接管 → 验证另一种 A3 派生操作的原任务 ACK 空窗 → 复用本模块现有 `completion_producer`、固定模型 SDK 的 loopback HTTP fixture、真实 PG job/application proof、PostgresTaskOutbox、RedisTaskWorker 与原 Stream 投递；新 Worker 只能读终态并 ACK 原消息，严格比较 job／vector／case／version 原行、completion receipt、attempt 数和物理 SDK 请求数。不新增生产恢复分支、调度器、schema 或依赖。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。`tests.isolated_live_services` 预检确认 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；本步没有使用 RediSearch DB0、共享 `bigdata-major`、外部供应商或业务目标。模型请求由固定 SDK 发往测试内 loopback HTTP endpoint，不产生供应商费用。
+
+新增目标契约首次运行 `test_completed_case_embedding_ack_window_recovers_original_stream_delivery` 为 `1 passed／20.29 秒`；生产处理器已满足契约，故没有生产缺陷可修，也没有人为制造红测或改断言。
+
+最终当前源码回归命令：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_case_embedding_completion.py::test_completed_case_embedding_ack_window_recovers_original_stream_delivery `
+  tests/test_case_embedding_completion.py::test_independent_completion_producer_kill_cannot_replay_or_rewrite_original `
+  tests/test_embedding_job_recovery.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-case-embedding-ack-consumers-20261125-final-01.xml
+# 34 passed／94.24 秒；JUnit 34 tests、0 failure、0 error、0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m py_compile tests/test_case_embedding_completion.py
+git diff --check -- Agent_Server/tests/test_case_embedding_completion.py
+# py_compile 与 diff check 均通过
+```
+
+强杀前通过独立连接确认原 Stream delivery 仍由 producer 持有且 PEL 中恰有一条；PG job 已 completed、completion receipt 已落库、attempts=1、loopback SDK 请求 1 次。强杀后 replacement Worker 通过现有 reclaim／ACK 机制消费同一 pending delivery；PG 四表物理快照、completion receipt 和 attempts 不变，Stream 留存 1 条历史消息但 PEL 清空，SDK 请求仍为 1 次。测试 finally 断言专属 Stream／dead-letter 删除及本步 Outbox 表不存在，子进程 join 完成。
+
+环境错误也予保留：三次早期扩大选择把需要 RedisSearch DB0 的既有 case replica 用例带入 DB15，分别在 `Redis vector indexes require logical database 0; configured db is 15` 拒绝；最终收敛为本步 Stream／job 选择后全绿。该错误与业务断言无关；由于此前临时 DB0 授权针对 Memory rebuild，本步没有扩张授权或启动新容器。失败 JUnit 与最终 JUnit 均保存在忽略目录，不提交。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（Case Embedding completion 已提交、原 Redis delivery 尚未 ACK 时 OS Worker 强杀与原投递恢复）；§15 | §430–§456 case embedding 原子 application／receipt；§751、§815、§817 DB0 replica 消费；§863 Memory ACK 空窗；§866 本步 | `Agent_Server/tests/test_case_embedding_completion.py`：扩展原 producer helper 支持真实 RedisTaskWorker，并新增 completed→pending→OS kill→replacement reclaim／ACK 用例；生产代码未改 | 目标 1 passed；最终新增目标＋两个既有独立 producer 强杀窗口＋embedding job recovery 模块 34 passed；JUnit 无 skip/failure/error；py_compile／diff check 通过；PG／Redis 表与 Stream cleanup 断言通过 | 只验证固定 SDK＋loopback provider、真实 PG、Redis Stream 的 Case Embedding 原任务确认窗口；不证明真实供应商、RedisSearch replica DB0、本机以外 Worker、跨主机、H07 或 A3 总体验收；A2-2 身份、A2-3 其它部署、B/C/D/E/F 与 E3/E4 继续开放 | 测试与本节同一提交，commit ID 以交付记录为准 |
+
+本步补足的是 Case Embedding 原件完成后到 Redis ACK 的独立进程证据；不代表 Case Embedding provider／replica 或 A3、H06、整体 v4 完成。goal 保持 active，整体剩余有效开发与验收仍粗估 4–8 周，身份、供应商费用硬上限、业务目标授权、跨主机与发布窗口另计。
