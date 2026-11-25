@@ -33466,3 +33466,42 @@ failed 路径实际保存两次模型请求（task 调用和根图回答），�
 | A2-2／§9.2、§10.1、§13.3 H05/H11（原生失败 callback 与完整图终态的只读资产空窗） | §849 failure callback 保存；§851 四协议 × 两个强杀时点；§852 提交映射 | `Agent_Server/tests/test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill` 与 §851 记录；无生产行为变更 | §851 所列 P0 精确强杀 1 passed、Delta/native 39 passed、failed callback 8 passed、completed 对照 8 passed、跨层消费 236 passed；compileall／diff check 通过 | 只关闭可处理 task 参数错误导致 failed callback 的四协议资产空窗子出口；SSO／个人 principal、未完成子代理模型异常、H07、A2-2 其它材料与剩余 A1/A2-3/A3/B/C/D/E/F、E3/E4 持续开放 | `6a6da4ddb`（已提交，未推送） |
 
 本节只登记 §851 提交身份，不增加验收范围，也不代表 A2-2 或整体目标完成。
+
+## 853. v4 E／§12.2、§13.1–13.4、§15：固定 JMeter 5.6.3 与 Runner 原件链当前源码复验（2026-11-25）
+
+### 依据、范围与环境边界
+
+承接 §780 的 JMeter staged workload 能力边界、§784 的固定版 JMeter Runner、§791–§794 的原件／RustFS／PostgreSQL／独立 API 下载链与用户授权的本机性能验收。本步只复验当前 checkout 的固定 JMeter 5.6.3 适配器与已建成的隔离 PG19／pgvector 0.8.6、Redis、loopback RustFS Runner 链；不拉镜像、不改默认配置、不运行共享业务目标或生产路由。
+
+镜像核对：本机 `alpine/jmeter:5.6.3` 已缓存，digest `sha256:c928d710bf4d148d9662b6329c012931a878965df04b99f32b79952ca01cc530`；`justb4/jmeter:5.5` 也缓存，但它不是 `JMeterEngineAdapter.default_image` 当前固定的 5.6.3。继续使用项目固定默认镜像，避免把 5.5 的兼容性结果当成 5.6.3 正式验收；没有删除任一镜像或访问镜像仓库。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。主机采样可用内存约 1.37 GiB；本步只运行一个封闭 3 VU ramp + 3 次 smoke 的小负载。JMeter 验证器使用 `docker run --pull=never --network none`，唯一 HTTP receiver 是同一容器内的 loopback。集成用例预检严格指向独立 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；不连接共享 `bigdata-major`。
+
+```powershell
+# 固定 JMeter 容器真实执行 3 个 ramp stage 与 smoke，网络隔离且禁止拉取
+$env:RUN_LIVE_JMETER_563='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_image_runs_ramp_and_smoke_without_external_services `
+  -q -x -rs --tb=short --junitxml=.codex-logs/jmeter-default-563-current-20261125.xml
+# 1 passed／28.61 秒；实际 JMeter 版本断言 5.6.3，stage 0–2 都有样本，HTTP 200，无错误。
+
+# 正式 Performance Runner、隔离 PG/Redis、专属 RustFS 与独立 API 进程
+$env:RUN_LIVE_JMETER_563='1'
+$env:RUN_LIVE_DOCKER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services `
+  tests/test_performance_jmeter_default_image_live.py::test_default_jmeter_smoke_persists_full_objects_and_cleanup_receipt `
+  -q -x -rs --tb=short --junitxml=.codex-logs/e-jmeter-runner-smoke-current-20261125.xml
+# 隔离服务版本预检通过；1 passed／52.60 秒，JUnit 1 test、0 failure、0 error、0 skip。
+```
+
+集成断言实际检查 136 个 Runner 原件的 PG `ToolArtifactRecord`、RustFS 读回字节数／SHA256、RustFS 容器与新客户端重启后读回、两个不同 PID 的 API content 路由返回，以及原 cleanup receipt 完成。测试后按本次随机名前缀只读检查，未发现 `qa-jmeter-rustfs-*` 容器、网络或卷残留；独立 PG19／Redis 常驻测试服务继续运行。JUnit 保留于忽略日志目录，不纳入提交。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E 性能 Runner 原件与回读／§12.2、§13.1–13.4、§15；A3 cleanup receipt／§10.1、§11 | §780 staged workload 边界；§784 Runner；§791–§794 持久原件与 API 回读；§853 当前复验 | `Agent_Server/src/application/performance/jmeter_engine_adapter.py`、`tests/test_performance_jmeter_default_image_live.py`；本步无源码／测试行为变更 | 固定 JMeter 5.6.3 loopback ramp/smoke 1 passed；正式 Runner + 独立 PG19／Redis／RustFS、136 原件、两个独立 API PID 与 cleanup receipt 1 passed；JUnit 0 skip/failure/error；容器／网络／卷已清理 | 只复验固定 JMeter 当前 Runner smoke 与原件 API 下载链；用户自有业务目标的授权负载、正式容量／SLO 基线、批准负载计划与更高分级加压、AI 流式 TTFT／Token throughput／阶段耗时、完整 AgentCase／E3／E4 仍待；本步不替代 A2-2/A2-3/A3/B/C/D/F 的剩余验收 | 本节为仅记录当前源码复验的 docs 子步；commit ID 见交付 |
+
+本步继续复用固定 JMeter 5.6.3，不使用缓存的 5.5 冒充正式版本；不代表 E 或 A3 全阶段、用户业务目标、容量基线或整体 v4 完成。goal 保持 active；整体有效开发与验收估时仍粗略为 4–8 周，身份、供应商费用硬上限、目标授权、跨主机与发布窗口另计。
