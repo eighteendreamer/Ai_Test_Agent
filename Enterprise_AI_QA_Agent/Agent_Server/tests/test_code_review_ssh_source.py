@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -48,6 +49,66 @@ class _LocalRemoteShell(ToolRuntimeService):
             "stderr": completed.stderr,
             "exit_code": completed.returncode,
         }
+
+
+def _create_ssh_tree_exclusion_project(tmp_path: Path) -> tuple[str, bool]:
+    files = {
+        "inside.txt": "inside\n",
+        "src/ignored[1].py": "excluded literal\n",
+        "src/IGNORED[1].py": "excluded case variant\n",
+        "src/ignored1.py": "keep glob neighbor\n",
+    }
+    if os.name != "nt":
+        root = tmp_path / "repo"
+        for relative_path, content in files.items():
+            path = root / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        return root.as_posix(), False
+
+    wsl = shutil.which("wsl.exe")
+    if not wsl:
+        pytest.skip("WSL is required for the case-sensitive SSH tree fixture")
+    created = subprocess.run(
+        [wsl, "--", "mktemp", "-d", "/tmp/code-review-find-XXXXXX"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if created.returncode:
+        pytest.skip(f"No usable WSL temporary filesystem: {created.stderr.strip()}")
+    remote_root = created.stdout.strip()
+    if not remote_root.startswith("/tmp/code-review-find-"):
+        pytest.fail(f"WSL returned an unexpected temporary path: {remote_root!r}")
+    script = f"ROOT={shlex.quote(remote_root)}; mkdir -p \"$ROOT/src\"; " + "; ".join(
+        f"printf '%s\\n' {shlex.quote(content.rstrip())} > \"$ROOT/{relative_path}\""
+        for relative_path, content in files.items()
+    )
+    populated = subprocess.run(
+        [wsl, "--", "sh"],
+        input=script,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if populated.returncode:
+        subprocess.run([wsl, "--", "rm", "-r", "--", remote_root], capture_output=True, text=True, check=False)
+        pytest.fail(populated.stderr or populated.stdout or "Failed to populate WSL tree fixture.")
+    return remote_root, True
+
+
+def _remove_ssh_tree_exclusion_project(remote_root: str, created_in_wsl: bool) -> None:
+    if not created_in_wsl:
+        return
+    if not remote_root.startswith("/tmp/code-review-find-"):
+        pytest.fail(f"Refusing to remove unexpected WSL fixture path: {remote_root!r}")
+    completed = subprocess.run(
+        ["wsl.exe", "--", "rm", "-r", "--", remote_root],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
 @pytest.mark.asyncio
@@ -161,36 +222,34 @@ async def test_ssh_code_review_bootstrap_honors_excluded_paths_in_source_info(
 
 @pytest.mark.asyncio
 async def test_ssh_project_tree_scanner_treats_excluded_names_literally(tmp_path: Path):
-    root = tmp_path / "repo"
-    (root / "src").mkdir(parents=True)
-    (root / "inside.txt").write_text("inside\n", encoding="utf-8")
-    (root / "src" / "ignored[1].py").write_text("excluded literal\n", encoding="utf-8")
-    (root / "src" / "ignored1.py").write_text("keep glob neighbor\n", encoding="utf-8")
-
+    remote_root, created_in_wsl = _create_ssh_tree_exclusion_project(tmp_path)
     runtime = _LocalRemoteShell()
-    result = await runtime._run_project_tree_scanner(
-        {
-            "source_type": "ssh",
-            "root_path": _remote_path(root),
-            "ssh": {"host": "localhost"},
-            "excluded_paths": ["src/ignored[1].py"],
-            "max_depth": 3,
-            "max_files": 20,
-        },
-        ToolExecutionContext(
-            session_id="ssh-tree-exclusion-session",
-            turn_id="ssh-tree-exclusion-turn",
-            trace_id="ssh-tree-exclusion-trace",
-            user_message="Inspect the selected remote project.",
-            normalized_input="inspect remote project",
-            context_bundle={},
-        ),
-    )
+    try:
+        result = await runtime._run_project_tree_scanner(
+            {
+                "source_type": "ssh",
+                "root_path": remote_root,
+                "ssh": {"host": "localhost"},
+                "excluded_paths": ["src/ignored[1].py"],
+                "max_depth": 3,
+                "max_files": 20,
+            },
+            ToolExecutionContext(
+                session_id="ssh-tree-exclusion-session",
+                turn_id="ssh-tree-exclusion-turn",
+                trace_id="ssh-tree-exclusion-trace",
+                user_message="Inspect the selected remote project.",
+                normalized_input="inspect remote project",
+                context_bundle={},
+            ),
+        )
 
-    assert {item["path"] for item in result["sample_files"]} == {
-        "inside.txt",
-        "src/ignored1.py",
-    }
+        assert {item["path"] for item in result["sample_files"]} == {
+            "inside.txt",
+            "src/ignored1.py",
+        }
+    finally:
+        _remove_ssh_tree_exclusion_project(remote_root, created_in_wsl)
 
 
 @pytest.mark.asyncio

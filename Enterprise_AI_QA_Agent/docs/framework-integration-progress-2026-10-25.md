@@ -33148,3 +33148,48 @@ E:\MiniConda3\envs\Agent\python.exe -m py_compile `
 | D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §841 | §841 所列共享 glob 字面转义、SSH 树扫描与回归 | §841 所列修复前 1 failed、修复后目标 1 passed、全 `test_code_review_*.py` 216 passed／19 skipped，编译及 `git diff --check` 通过 | §841 所列远程 SSH、真实固定项目、治理 Runner／工作进程、完整恢复／流式、质量基线与部署验收仍待；P0/H07 和 A1/A2/A3/B/C/D/E/F 其余目标开放 | `5df34eb434dae10e2d5da191d51b022c8a37c4c2`（已提交，未推送） |
 
 本节仅补充 §841 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
+
+## 843. v4 D／§12.2、§16：SSH 树排除名大小写一致（2026-11-25）
+
+### 真实失败与根因
+
+继续审查 §841 的 SSH 树过滤时发现 Python 忽略路径契约按小写比较，而 `find -name` 在 Linux 按大小写匹配，且扫描结果解析器信任了 shell 过滤。最初在 Windows `tmp_path` 同时创建 `ignored[1].py` 与 `IGNORED[1].py`，因 NTFS 路径大小写别名而不是两个文件，该样本并未验证大小写差异。随后在 WSL ext4 `/tmp` 建立隔离样本并复跑，修复前 **1 failed**：`IGNORED[1].py` 泄漏进 `sample_files`。此处只以 WSL Linux 文件系统观察作为大小写根因证据。
+
+参考位置 → 解决的问题 → 本项目采用方式：`is_ignored_project_path` 的既有大小写不敏感判定、§841 的 SSH `find` 过滤 → 让 SSH 树扫描匹配已冻结的忽略名称语义，并在 `head -n max_files` 前完成裁剪 → 在既有 `find -name` 位置使用 `-iname`，沿用 §841 的字面 glob 字符类转义，不新增后处理副本或另一条回退路径。
+
+### TDD 与当前源码验证
+
+```powershell
+# WSL ext4 真实大小写样本，修复前：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_ssh_source.py::test_ssh_project_tree_scanner_treats_excluded_names_literally `
+  -q -rs --tb=short
+# 1 failed：结果集合额外包含 src/IGNORED[1].py。
+
+# 修复后目标样本：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_ssh_source.py::test_ssh_project_tree_scanner_treats_excluded_names_literally `
+  -q -rs --tb=short
+# 1 passed／7.07 秒；Windows 下夹具在 WSL /tmp 创建并清理，Linux 下使用 pytest tmp_path。
+
+# 完整代码审查模块回归：
+$files = Get-ChildItem tests -Filter 'test_code_review_*.py' -File | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest $files `
+  -q -x -rs --tb=short --junitxml=.codex-logs/d-ssh-find-casefold-final-20261125.xml
+# 216 passed、19 skipped／35.99 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -m py_compile `
+  src/modes/code_review_mode/project_source.py `
+  src/application/runtime/tool_runtime_service.py
+# 通过；git diff --check 退出码 0。
+```
+
+19 个 skip 仍需真实 PostgreSQL／MySQL／RustFS／Redis、独立 API／Worker 或 Provider 环境；本步只启动本地 WSL 命令处理测试临时目录，没有触碰 Docker 服务、共享数据库或 SSH 主机。JUnit 留在未跟踪 `.codex-logs/`。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §839 排除路径统一；§841 字面转义；§843 大小写一致性 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_ssh_source.py` | 初次 NTFS 大小写样本无效并改为 WSL ext4；真实大小写红测 1 failed，修复后 1 passed，全 `test_code_review_*.py` 216 passed／19 skipped，`py_compile` 与 `git diff --check` 通过 | 仅以本机 WSL ext4 命令替身验收；远程 SSH、固定项目、治理 Runner／工作进程、完整恢复／流式、质量基线与部署验收仍待；P0/H07 和 A1/A2/A3/B/C/D/E/F 其余目标开放 | 本步代码提交后由 §844 登记 commit 映射 |
+
+本步只修复 SSH 树忽略名的大小写差异，不代表 D 或 v4 全系统完成。整体 goal 继续 active。

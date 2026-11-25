@@ -4947,7 +4947,7 @@ class ToolRuntimeService:
         root_value = project_source_root(project_source).replace("\\", "/")
         ignored_names = set(ignored_names or DEFAULT_IGNORED_NAMES)
         prune_clause = " -o ".join(
-            f"-name {shlex.quote(glob_pattern_for_literal(item))}"
+            f"-iname {shlex.quote(glob_pattern_for_literal(item))}"
             for item in sorted(ignored_names)
         )
         script = (
