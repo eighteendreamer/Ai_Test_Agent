@@ -17,7 +17,7 @@ import pytest
 import httpx
 import pytest_asyncio
 from psycopg import sql
-from redis.exceptions import ResponseError
+from redis.exceptions import ConnectionError as RedisConnectionError, ResponseError
 
 from src.core.config import get_settings
 from src.core.request_context import bind_request_context
@@ -2201,6 +2201,46 @@ async def test_quota_reconciliation_counts_active_and_unreaped_owners(manager):
     await m.reap_expired()
     await m.reconcile_quota_usage()
     assert not await m.usage_snapshot()
+
+
+@pytest.mark.asyncio
+async def test_long_running_cleanup_reaper_recovers_after_transient_redis_error(
+    manager, monkeypatch, caplog,
+):
+    lease_manager, _ = manager
+    caplog.set_level("WARNING", logger="src.runtime.resource_cleanup_worker")
+    original_reap = lease_manager.reap_expired
+    calls = 0
+    recovered = asyncio.Event()
+
+    async def fail_first_reap(*, limit):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RedisConnectionError("injected one-shot Redis interruption")
+        return await original_reap(limit=limit)
+
+    monkeypatch.setattr(lease_manager, "reap_expired", fail_first_reap)
+    original_reconcile = lease_manager.reconcile_quota_usage
+
+    async def signal_after_reconciliation():
+        result = await original_reconcile()
+        recovered.set()
+        return result
+
+    monkeypatch.setattr(lease_manager, "reconcile_quota_usage", signal_after_reconciliation)
+    worker = ResourceCleanupWorker(lease_manager, interval_seconds=0.01, worker_id="cleanup-live-test")
+    running = asyncio.create_task(worker.run())
+    try:
+        await asyncio.wait_for(recovered.wait(), timeout=2)
+    finally:
+        worker.stop()
+        await asyncio.wait_for(running, timeout=2)
+
+    assert calls == 2
+    assert "resource_cleanup_redis_unavailable" in caplog.text
+    assert not await lease_manager.usage_snapshot()
+    assert await lease_manager._client.xlen(lease_manager._cleanup_stream) == 0
 
 
 @pytest.mark.asyncio
