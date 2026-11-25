@@ -34153,3 +34153,62 @@ JUnit 中六个独立 Worker 审批强杀组合（approved／denied × 原生终
 | P0／§8.3 原生 `messages` 精确比较；§13.3 H02/H03/H12；§15 P0 依赖门 | §54 根因与修复；§864 当前复验；§871 本次复验 | `Agent_Server/src/application/deep_agents/native_terminal.py`、`path_ordered_postgres_saver.py`；四个 approval／Delta／native terminal 消费模块；本步无代码／测试行为变更 | 独立 PG19／Redis DB15：135 passed，JUnit 0 skip/failure/error | 原始 `messages` 顺序差异根因已按 §54 修复且当前消费者通过；H07 自然短租约首因、P0 其他一致备份／部署出口、SSO 个人裁决身份，以及剩余 A1/A2/A3/B/C/D/E/F、E3/E4 仍开放 | 本节为本次独立复验记录提交，完整 ID 见交付报告 |
 
 本次只确认 P0 的原生消息顺序依赖门仍为绿色，不替代 H07、四库一致恢复或整体 v4 验收；goal 继续 active。下一步仍按 §15 依赖推进可在当前隔离环境验证的 A3 子步。
+
+## 872. v4 A3／§10.1、§11、§13.3 H06、§15：Memory 重建切换 active pointer 后 task cancel 与原投递恢复（2026-11-25）
+
+### 依据、缺口与采用方式
+
+承接 §860 在首条副本写入后的进程内 task cancellation、§862 在 active pointer 切换后的 OS 强杀，以及 §868–§869 对副本写入／校验窗口的强杀覆盖。当前 live pipeline 尚未证明较温和取消发生在 `RedisVectorStore.activate_index()` 已成功写 active pointer、而 PostgreSQL job 仍处于 `index_validating` 的中间状态后，原 Stream 投递能否恢复。
+
+参考位置 → 解决的问题 → 本项目采用方式：§860 的异步 Worker task cancellation／原投递恢复与 §862 的真实 active pointer 强杀证据 → 区分 cooperative cancellation 和进程死亡，并确认取消后 PG job lease、Redis 活动索引与原 pending delivery 的组合 → 在既有 `PostgresTaskOutbox → RedisTaskQueue → RedisTaskWorker → VectorRebuildTaskHandler → MemoryVectorRebuildService → RedisVectorStore` live pipeline 增加一次取消窗口；首次 `activate_index()` 真正更新 Redis pointer 后暂停，检查 `index_validating`、`replicated=2`、PG `active_index is None`、两条搜索文档存在、Redis active version 已切换及原 delivery pending，再取消原 Worker。等待 PG `NOW()` 租约到期后，由 replacement consumer 重领同一投递，完成验证／结算并 ACK。复用原 job lease、Stream reclaim 与索引幂等规则，不新增生产恢复分支、schema、调度层或依赖。
+
+### 首次失败、根因与修正
+
+新增场景首跑 **1 failed／32.76 秒**，恢复 `run_once()` 返回 0，并记录 `redis_task_execution_deadline_unconfirmed`。追查 `RedisTaskWorker._run_handler`、`MemoryVectorRebuildService.rebuild` 与测试 subclass 后确认不是生产恢复失败：Harness 的 `activate_index()` 注入在每一次激活时都会暂停，replacement worker 在恢复路径第二次激活时也被测试桩挂起，触发 30 秒 Worker deadline。把测试注入收窄为只暂停第一次激活（`activation_pause_pending`），保留恢复路径真实实现后，目标场景通过。生产源码没有修改，也没有把 Harness 错误登记为产品根因。原失败 JUnit 留在忽略目录。
+
+另有一条只读 PostgreSQL 清理盘点语句把 `LIKE` 的 `%` 写成未绑定 SQL 常量，psycopg 将其解释为占位符并在执行前报错；未执行写语句。依据同环境 §867 已记录的驱动参数契约，改用绑定 pattern 后盘点成功，临时 `test_vector_job_%`／`test_outbox_%` 表名残留为空。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。隔离 PG19／pgvector 0.8.6 为 `127.0.0.1:55439/qa_agent_test`。RediSearch 使用本机缓存镜像 `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，容器无卷、内存上限 128 MiB、只绑定随机 loopback `127.0.0.1:51733`；目标场景／pipeline 使用 DB0，job／Outbox／Worker 消费组使用隔离 Redis DB15 `127.0.0.1:56379`。没有拉取镜像、连接共享 `bigdata-major`、调用供应商或触碰业务目标。
+
+```powershell
+# 临时容器：aiqa-v4-redis-test-vector-a3-activation-cancel-20261125
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-vector-a3-activation-cancel-20261125'
+$env:QA_ISOLATED_REDIS_HOST_PORT='51733'
+$env:QA_ISOLATED_REDIS_DATABASE='0'
+$env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[task_cancel_after_activation]' `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a3-memory-cancel-after-activation-target-20261125-attempt2.xml
+# 1 passed／2.54 秒；JUnit 1 test、0 failure、0 error、0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_vector_rebuild_task_pipeline.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-memory-cancel-after-activation-pipeline-20261125.xml
+# 8 passed／24.41 秒；JUnit 8 tests、0 failure、0 error、0 skip
+
+# 使用隔离 Redis DB15 的 A3 job／Outbox／Worker 消费者回归
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_vector_rebuild_job_store.py tests/test_vector_rebuild_task_dispatch.py `
+  tests/test_vector_rebuild_schema_lifecycle.py tests/test_memory_vector_rebuild.py `
+  tests/test_postgres_task_outbox.py tests/test_postgres_task_outbox_relay.py `
+  tests/test_postgres_task_outbox_multistream.py tests/test_redis_task_worker.py `
+  tests/test_redis_task_queue.py tests/test_redis_task_retry.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-memory-cancel-after-activation-consumers-20261125.xml
+# 63 passed／28.69 秒；JUnit 63 tests、0 failure、0 error、0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m py_compile tests/test_live_vector_rebuild_task_pipeline.py
+git diff --check -- tests/test_live_vector_rebuild_task_pipeline.py
+# py_compile 与限定路径 diff check 通过；Git 提示该工作副本文件下次触碰时 LF 将转为 CRLF
+```
+
+最终样本证明：取消点上 Redis 已有两份副本且 active version 已切换，PG job 仍 `index_validating`／replicated=2、`active_index` 未结算，原 Stream 投递仍 pending；恢复后原 job 进入 `index_activated`、attempts=2、replicated=2，pending 清空。收尾只读检查 Redis DB0 `DBSIZE=0`、`FT._LIST=[]`，PG 本组 job／outbox 临时表为 0；专用 RedisSearch 容器已移除，普通隔离 PG19／Redis 服务保持运行。JUnit 与失败诊断保留于忽略目录，不提交。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（副本及索引派生状态在取消后的原投递恢复）；§15 | §860 首条副本 task cancel；§862 active pointer OS kill；§868–§869 副本写入／校验强杀；§872 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`：新增 `task_cancel_after_activation`、PG／Redis／PEL 中间事实断言及一次性激活暂停；生产源码未改 | 目标 1 passed；完整 pipeline 8 passed；A3 job／Outbox／Redis consumers 63 passed；JUnit 无 skip/failure/error；py_compile、diff check、PG／Redis 清理检查通过；首次 Harness 失败及修正已记录 | 只证明固定两条本地向量、隔离 PG19／RedisSearch、pytest 进程内取消与原 Stream delivery 恢复；真实 embedding provider、长驻／跨主机 Worker、远程资源清理、H07 自然租约首因、A3/H06 整体验收，以及 A1/A2/B/C/D/E/F、E3/E4 继续开放 | 本步测试与记录同一中文提交，未推送；完整 ID 见交付报告 |
+
+本步新增的是取消发生在索引已经可见、PG 终态尚未写入时的本地恢复证据；不代表整个 Memory、A3/H06 或全系统完成。goal 保持 active；整体剩余有效开发与验收仍粗估 4–8 周，SSO、真实供应商费用上限、业务目标授权、跨主机与发布窗口另计。

@@ -176,7 +176,7 @@ def _run_vector_rebuild_worker_process(
 )
 @pytest.mark.asyncio
 @pytest.mark.parametrize("recovery_mode", [
-    "complete", "task_cancel", "worker_process_kill",
+    "complete", "task_cancel", "task_cancel_after_activation", "worker_process_kill",
     "worker_process_kill_after_replication",
     "worker_process_kill_after_validation",
     "worker_process_kill_after_activation", "worker_process_kill_after_pg_complete",
@@ -237,11 +237,13 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
             ][:limit]
 
     first_replica_written = asyncio.Event()
+    activation_completed = asyncio.Event()
 
     class IsolatedVectorStore(RedisVectorStore):
         def __init__(self, redis_url):
             super().__init__(redis_url)
             self.write_count = 0
+            self.activation_pause_pending = True
 
         def index_name(self, entity, embedding_version):
             return f"qa:test:{suffix}:index:{entity}:{embedding_version}"
@@ -262,6 +264,14 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
                 replication_complete.set()
                 await asyncio.Event().wait()
             return key
+
+        async def activate_index(self, **kwargs):
+            index = await super().activate_index(**kwargs)
+            if recovery_mode == "task_cancel_after_activation" and self.activation_pause_pending:
+                self.activation_pause_pending = False
+                activation_completed.set()
+                await asyncio.Event().wait()
+            return index
 
     outbox = PostgresTaskOutbox(settings)
     jobs = PostgresVectorRebuildJobStore(
@@ -347,19 +357,28 @@ async def test_live_vector_rebuild_task_pipeline(recovery_mode: str) -> None:
                     pytest.fail("Interrupted vector rebuild PostgreSQL lease did not expire")
                 await asyncio.sleep(0.02)
 
-        if recovery_mode == "task_cancel":
+        if recovery_mode in {"task_cancel", "task_cancel_after_activation"}:
             first_attempt = asyncio.create_task(worker.run_once())
             try:
-                await asyncio.wait_for(first_replica_written.wait(), timeout=10)
+                cancelled_after_activation = recovery_mode == "task_cancel_after_activation"
+                reached_cancel_point = activation_completed if cancelled_after_activation else first_replica_written
+                await asyncio.wait_for(reached_cancel_point.wait(), timeout=10)
                 interrupted = await jobs.get(task_id)
                 assert interrupted is not None
-                assert interrupted.status == "index_building"
-                assert interrupted.replicated == 0
+                assert interrupted.status == (
+                    "index_validating" if cancelled_after_activation else "index_building"
+                )
+                assert interrupted.replicated == (2 if cancelled_after_activation else 0)
                 assert interrupted.last_error_type is None
-                assert await vector._client.exists(
-                    vector.prefix("memory", version) + "memory-1",
-                ) == 1
-                assert await vector.get_active_version(entity="memory") is None
+                if cancelled_after_activation:
+                    assert await vector.document_count(entity="memory", embedding_version=version) == 2
+                    assert await vector.get_active_version(entity="memory") == version
+                    assert interrupted.active_index is None
+                else:
+                    assert await vector._client.exists(
+                        vector.prefix("memory", version) + "memory-1",
+                    ) == 1
+                    assert await vector.get_active_version(entity="memory") is None
                 assert len(await queue.pending()) == 1
 
                 first_attempt.cancel()
