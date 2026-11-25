@@ -33388,3 +33388,11 @@ git diff --check
 | A2-2／§9.2、§10.1、§15（子代理工具失败生命周期可靠保存；不完整图拒绝终态导出） | §818–§819 空窗／封口材料；§830 P0 前置；§849 本步 | `Agent_Server/src/application/deep_agents/runtime_adapter.py`、`src/application/runtime/runtime_service.py`、`src/application/runtime/turn_projection.py`；`tests/test_deep_agent_runtime_adapter.py`、`tests/test_framework_turn_projection.py` | 修复前 3 failed；修复后目标 24 passed、Adapter 全模块 102 passed、独立 PG 投影模块 68 passed、message/approval 读者 11 passed；终态空窗成功 callback 消费 1 passed／43 deselected；compileall 与 diff check 通过 | 仅补齐 failed callback 的保真与显式类型映射；真实失败图没有 terminal，本步确认不准入而不导出；failed callback 下完整 terminal→asset 仅由投影单测覆盖。A2-2 其余 §9.2 材料、审批恢复及跨主机／独立 Worker 窗口、暂无 SSO 的个人 principal、H07，A2-3/A3/B/C/D/E/F 与 E3/E4 仍待 | 本步源码／测试／记录同一提交；完整 commit ID 见 §850 |
 
 本步不将“已持久化失败 callback”扩大成“图已完成”，也不改变当前材料不足时拒绝恢复的规则。goal 保持 active；整体有效开发与验收粗估仍为 **4–8 周**，外部身份、供应商费用硬上限、业务目标授权与发布等待另计。
+
+## 850. v4 A2-2／§9.2、§10.1、§15：登记 §849 子代理失败生命周期提交映射（2026-11-25）
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2／§9.2、§10.1（子代理 failed callback 保真；拒绝将未完成图导出为 Runtime 结果） | §849 | §849 所列固定 SDK callback、Runtime 显式事件映射、统一 callback projector、隔离 PG/Redis 投影及消息／审批读者回归 | 修复前 3 failed；修复后 callback/Runtime/projector 24 passed、Adapter 102 passed、投影模块 68 passed、message/approval 消费 11 passed、真实终态空窗回归 1 passed／43 deselected；compileall 与 diff check 通过 | 只关闭 failed callback 丢失／误标 completed 的子出口；没有 terminal 的真实失败图仍不准入；failed 事件下完整图终态到资产的端到端正例、A2-2其它材料／SSO、H07 与其余 v4 阶段继续开放 | `a5565e89d`（已提交，未推送） |
+
+本节只登记 §849 的提交身份，不增加完成范围，也不代表 A2-2 或整体 goal 完成。
