@@ -19,6 +19,8 @@ const phaseLabel = computed(() => {
       return t("runtime.running");
     case "waiting_approval":
       return t("runtime.waiting_approval");
+    case "paused":
+      return t("runtime.paused");
     case "interrupted":
       return t("runtime.interrupted");
     case "failed":
@@ -38,6 +40,8 @@ const dialValue = computed(() => {
       return "RUN";
     case "waiting_approval":
       return "AUTH";
+    case "paused":
+      return "HOLD";
     case "interrupted":
       return "PAUSE";
     case "failed":
@@ -74,7 +78,7 @@ const statRows = computed(() => [
 
 function toneForStatus(status: string) {
   if (status === "completed") return "online";
-  if (status === "queued" || status === "running" || status === "waiting_approval" || status === "interrupted" || status === "partial") {
+  if (status === "queued" || status === "running" || status === "waiting_approval" || status === "paused" || status === "interrupted" || status === "partial") {
     return "degraded";
   }
   return "offline";
@@ -88,6 +92,8 @@ function sessionStatusLabel(status: string) {
       return t("runtime.running");
     case "waiting_approval":
       return t("runtime.waiting_approval");
+    case "paused":
+      return t("runtime.paused");
     case "interrupted":
       return t("runtime.interrupted");
     case "completed":
@@ -117,6 +123,25 @@ function sessionStatusLabel(status: string) {
         </div>
       </div>
       <span class="runtime-status-square-meta">{{ compactMeta }}</span>
+      <div class="runtime-status-square-actions">
+        <button
+          v-if="sessionStore.session.status === 'running'"
+          class="runtime-action-btn"
+          type="button"
+          :disabled="sessionStore.session.control_state === 'pause_requested'"
+          @click="sessionStore.pauseCurrentTurn()"
+        >
+          {{ t("runtime.action_pause") }}
+        </button>
+        <button
+          v-else-if="sessionStore.session.is_resumable && ['paused', 'interrupted'].includes(sessionStore.session.status)"
+          class="runtime-action-btn"
+          type="button"
+          @click="sessionStore.resumeCurrentSession()"
+        >
+          {{ t("runtime.action_resume") }}
+        </button>
+      </div>
     </div>
   </section>
 </template>

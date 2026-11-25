@@ -5,6 +5,7 @@ export type SessionStatus =
   | "idle"
   | "running"
   | "waiting_approval"
+  | "paused"
   | "interrupted"
   | "completed"
   | "failed";
@@ -982,6 +983,7 @@ export type SessionWatcherPhase =
   | "queued"
   | "running"
   | "waiting_approval"
+  | "paused"
   | "interrupted"
   | "failed"
   | "completed";
@@ -1025,6 +1027,7 @@ export type AgentTaskStatus =
   | "claimed"
   | "running"
   | "completed"
+  | "paused"
   | "interrupted"
   | "failed"
   | "cancelled"
@@ -1095,6 +1098,8 @@ export interface AgentTaskRecord {
   root_trace_id?: string | null;
   result_payload?: Record<string, unknown> | null;
   runtime_binding?: RuntimeBinding | null;
+  pause_requested?: boolean;
+  pause_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

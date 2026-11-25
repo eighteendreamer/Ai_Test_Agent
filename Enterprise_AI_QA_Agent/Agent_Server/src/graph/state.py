@@ -66,3 +66,6 @@ class AgentGraphState(TypedDict):
     max_iterations: int
     continue_loop: bool
     termination_reason: str
+    resume_at: NotRequired[str]
+    pause_requested: NotRequired[bool]
+    pause_reason: NotRequired[str]

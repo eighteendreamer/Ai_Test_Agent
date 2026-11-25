@@ -903,11 +903,14 @@ export default {
 
   // Runtime Status Panel
   "runtime.status": "Status",
+  "runtime.action_pause": "Pause",
+  "runtime.action_resume": "Resume",
   "runtime.sync": "Sync",
   "runtime.approvals": "Approvals",
   "runtime.subtasks": "Subtasks",
   "runtime.running": "Running",
   "runtime.waiting_approval": "Pending Approval",
+  "runtime.paused": "Paused",
   "runtime.interrupted": "Interrupted",
   "runtime.completed": "Completed",
   "runtime.failed": "Failed",

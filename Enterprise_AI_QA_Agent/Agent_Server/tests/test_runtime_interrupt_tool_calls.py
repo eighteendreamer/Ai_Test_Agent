@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 from src.application.permissions.permission_service import PermissionService
 from src.application.runtime.runtime_service import RuntimeService
 from src.domain.models import SessionRecord
+from src.graph.builder import route_graph_entry
 from src.graph.nodes.finalizer import build_finalizer_node
 from src.graph.nodes.responder import responder
 from src.graph.nodes.tool_executor import build_tool_executor_node
@@ -184,6 +185,130 @@ async def test_interrupt_between_tool_calls_skips_later_call_and_closes_model_pr
     # invocation that has now returned, not the session's historical state.
     assert result.state["interrupt_reason"] == reason
     assert control.is_interrupt_requested(session_id) is False
+
+
+@pytest.mark.asyncio
+async def test_pause_waits_for_current_graph_operation_and_persists_distinct_snapshot():
+    session_id = "session-pause-boundary"
+    registry = ToolRegistry()
+    tool_runtime = _BlockingFirstToolRuntime()
+    control = RuntimeControlRegistry()
+    tool_executor = build_tool_executor_node(
+        registry,
+        PermissionService(),
+        tool_runtime,
+        runtime_control=control,
+    )
+    runtime = RuntimeService(
+        graph=_graph(tool_executor),
+        model_runtime_service=_ModelRuntimeStub(),
+        tool_runtime_service=tool_runtime,
+        tool_registry=registry,
+        runtime_control=control,
+    )
+
+    execution = asyncio.create_task(runtime.execute_turn(_session(session_id), _request(session_id)))
+    await asyncio.wait_for(tool_runtime.first_started.wait(), timeout=1)
+    runtime.request_pause(session_id, "operator requested pause")
+    assert not execution.done(), "pause must leave the in-flight tool operation running"
+    tool_runtime.release_first.set()
+    result = await asyncio.wait_for(execution, timeout=1)
+
+    assert tool_runtime.call_ids == ["call-1", "call-2"]
+    assert result.state["termination_reason"] == "paused"
+    assert result.state["control_state"] == "paused"
+    assert result.snapshot.stage == "paused"
+    assert result.pending_turn["stage"] == "paused"
+    assert result.pending_turn["resume_at"] == "model_invoker"
+    assert result.snapshot.graph_state["tool_results"] == result.state["tool_results"]
+    restored = runtime._state_from_snapshot(_session(session_id), result.snapshot)
+    assert restored["resume_at"] == "model_invoker"
+    assert any(event.type == "turn.paused" for event in result.events)
+    assert not any(event.type == "turn.interrupted" for event in result.events)
+    assert control.is_pause_requested(session_id) is False
+
+
+@pytest.mark.asyncio
+async def test_resume_turn_uses_persisted_pause_cursor_and_original_tool_results():
+    session_id = "session-resume-pause-cursor"
+    registry = ToolRegistry()
+    tool_runtime = _BlockingFirstToolRuntime()
+    pause_control = RuntimeControlRegistry()
+    pause_runtime = RuntimeService(
+        graph=_graph(build_tool_executor_node(
+            registry,
+            PermissionService(),
+            tool_runtime,
+            runtime_control=pause_control,
+        )),
+        model_runtime_service=_ModelRuntimeStub(),
+        tool_runtime_service=tool_runtime,
+        tool_registry=registry,
+        runtime_control=pause_control,
+    )
+    execution = asyncio.create_task(pause_runtime.execute_turn(_session(session_id), _request(session_id)))
+    await asyncio.wait_for(tool_runtime.first_started.wait(), timeout=1)
+    pause_runtime.request_pause(session_id, "persist before resume")
+    tool_runtime.release_first.set()
+    paused = await asyncio.wait_for(execution, timeout=1)
+    assert paused.snapshot.stage == "paused"
+
+    context_builder_calls = []
+    model_inputs = []
+
+    def context_builder(state):
+        context_builder_calls.append(state.get("turn_id"))
+        return state
+
+    def model_invoker(state):
+        model_inputs.append({
+            "resume_at": state.get("resume_at"),
+            "tool_results": list(state.get("tool_results") or []),
+        })
+        return {
+            **state,
+            "model_tool_calls": [],
+            "model_response_text": "continued from the saved checkpoint",
+            "continue_loop": False,
+        }
+
+    graph = StateGraph(AgentGraphState)
+    graph.add_node("context_builder", context_builder)
+    graph.add_node("model_invoker", model_invoker)
+    graph.add_node("finalizer", build_finalizer_node(model_runtime_service=None))
+    graph.add_conditional_edges(
+        START,
+        route_graph_entry,
+        {"context_builder": "context_builder", "model_invoker": "model_invoker"},
+    )
+    graph.add_edge("context_builder", "model_invoker")
+    graph.add_edge("model_invoker", "finalizer")
+    graph.add_edge("finalizer", END)
+    resume_runtime = RuntimeService(
+        graph=graph.compile(),
+        model_runtime_service=_ModelRuntimeStub(),
+        tool_runtime_service=tool_runtime,
+        tool_registry=registry,
+        runtime_control=RuntimeControlRegistry(),
+    )
+
+    async def attach_no_resources(state):
+        return None
+
+    resume_runtime._attach_session_resources = attach_no_resources
+    resumed = await resume_runtime.resume_turn(
+        _session(session_id),
+        paused.snapshot,
+        "continue after pause",
+    )
+
+    assert context_builder_calls == []
+    assert model_inputs == [{
+        "resume_at": "model_invoker",
+        "tool_results": paused.state["tool_results"],
+    }]
+    assert resumed.output_text == "continued from the saved checkpoint"
+    assert resumed.snapshot.stage == "completed"
 
 
 @pytest.mark.asyncio

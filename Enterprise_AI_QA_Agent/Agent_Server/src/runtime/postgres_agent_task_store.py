@@ -83,6 +83,7 @@ class PostgresAgentTaskStore:
                         "reference_id", "status", "attempt_id", "attempt_no", "worker_id",
                         "lease_token", "resource_id", "fencing_token", "waiting_reason",
                         "result_status", "error_code", "runtime_binding", "interrupt_requested",
+                        "pause_requested", "pause_reason",
                         "created_at", "updated_at", "parent_task_id", "root_trace_id", "result_payload"),
                     unique_keys=(("id",), ("session_id", "idempotency_key")), serial_columns=("sequence",),
                     conflict_targets=(
@@ -416,6 +417,12 @@ class PostgresAgentTaskStore:
     async def interrupt_requested(self, task_id: str) -> bool:
         return await asyncio.to_thread(self._read_interrupt_sync, task_id)
 
+    async def pause(self, session_id: str, *, reason: str = "", source: str = "user") -> bool:
+        return await asyncio.to_thread(self._pause_sync, session_id, reason, source)
+
+    async def pause_request(self, task_id: str) -> tuple[bool, str]:
+        return await asyncio.to_thread(self._read_pause_sync, task_id)
+
     async def defer(self, task: AgentTaskExecution, reason: str):
         await asyncio.to_thread(
             self._transition_sync,
@@ -464,6 +471,8 @@ class PostgresAgentTaskStore:
                 waiting_reason TEXT, result_status TEXT, error_code TEXT,
                 runtime_binding JSONB,
                 interrupt_requested BOOLEAN NOT NULL DEFAULT FALSE,
+                pause_requested BOOLEAN NOT NULL DEFAULT FALSE,
+                pause_reason TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 UNIQUE(session_id, idempotency_key)
             )""")
@@ -489,6 +498,8 @@ class PostgresAgentTaskStore:
             )
             cur.execute(f"ALTER TABLE {self._tasks} ADD COLUMN IF NOT EXISTS resource_id TEXT")
             cur.execute(f"ALTER TABLE {self._tasks} ADD COLUMN IF NOT EXISTS fencing_token BIGINT")
+            cur.execute(f"ALTER TABLE {self._tasks} ADD COLUMN IF NOT EXISTS pause_requested BOOLEAN NOT NULL DEFAULT FALSE")
+            cur.execute(f"ALTER TABLE {self._tasks} ADD COLUMN IF NOT EXISTS pause_reason TEXT")
             cur.execute(
                 f"ALTER TABLE {self._tasks} ADD COLUMN IF NOT EXISTS "
                 "operation TEXT NOT NULL DEFAULT 'message'"
@@ -513,7 +524,7 @@ class PostgresAgentTaskStore:
                 f"CREATE INDEX IF NOT EXISTS {self._tasks}_settled_child_idx "
                 f"ON {self._tasks}(updated_at, sequence) "
                 "WHERE operation='coordinator_child' "
-                "AND status IN ('completed','failed','cancelled','interrupted') "
+                "AND status IN ('completed','paused','failed','cancelled','interrupted') "
                 "AND result_payload IS NOT NULL"
             )
             cur.execute(f"ALTER TABLE {self._tasks} ALTER COLUMN user_message_id DROP NOT NULL")
@@ -654,18 +665,25 @@ class PostgresAgentTaskStore:
             self._assert_coordinator_child_bounds(cur, command)
         if session["project_id"] != command.project_id:
             raise AgentSubmissionConflict("Session project changed before submission")
+        control = (session.get("metadata") or {}).get("control") or {}
+        if not isinstance(control, dict):
+            control = {}
+        if session["status"] == "paused" or control.get("control_state") == "pause_requested":
+            raise AgentSubmissionConflict(
+                "Session is paused or its pause is pending; resume its checkpoint before submitting new work"
+            )
         cur.execute(
             f"SELECT id FROM {self._tasks} WHERE session_id=%s "
             "AND status IN ('queued','waiting_resource','claimed','running') LIMIT 1",
             (command.session_id,),
         )
         pending = cur.fetchone()
-        if (pending or session["status"] in {"running", "waiting_approval", "interrupted"}) and (
+        if (pending or session["status"] in {"running", "waiting_approval", "paused", "interrupted"}) and (
             payload.submit_mode not in {"queued", "enqueue", "background"}
             and not payload.interrupt_if_busy
         ):
             raise AgentSubmissionConflict(
-                "Session has pending work; use queued submission or resume the interrupted turn"
+                "Session has pending work; queue a new turn or resume the paused/interrupted turn"
             )
         cur.execute(f"""INSERT INTO {self._tasks}
             (id,session_id,operation,turn_id,project_id,request_id,trace_id,run_id,run_item_id,
@@ -1132,7 +1150,7 @@ class PostgresAgentTaskStore:
             raise AgentSubmissionConflict(
                 "Pending approval must be resolved through the approval API"
             )
-        if snapshot["stage"] not in {"interrupted", "resumable"}:
+        if snapshot["stage"] not in {"interrupted", "paused", "resumable"}:
             raise AgentSubmissionConflict("Latest snapshot is not resumable")
         snapshot_turn_id = str((snapshot.get("graph_state") or {}).get("turn_id") or f"resume_{snapshot['id']}")
         if snapshot_turn_id != turn_id:
@@ -1149,6 +1167,57 @@ class PostgresAgentTaskStore:
             if row is None:
                 raise KeyError(task_id)
             return row["interrupt_requested"]
+
+    def _read_pause_sync(self, task_id):
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT pause_requested,pause_reason FROM {self._tasks} WHERE id=%s", (task_id,))
+            row = cur.fetchone()
+            if row is None:
+                raise KeyError(task_id)
+            return bool(row["pause_requested"]), str(row["pause_reason"] or "")
+
+    def _pause_sync(self, session_id, reason="", source="user"):
+        reason = str(reason or "").strip()
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            session = self._lock_session(cur, session_id)
+            cur.execute(f"""SELECT * FROM {self._tasks} WHERE session_id=%s AND status='running'
+                ORDER BY sequence DESC LIMIT 1 FOR UPDATE""", (session_id,))
+            row = cur.fetchone()
+            if row is None:
+                return False
+            if row.get("runtime_binding") is not None or row["operation"] not in {"message", "manual_resume"}:
+                raise AgentSubmissionConflict(
+                    "Cooperative pause is currently supported only for legacy interactive graph turns"
+                )
+            pending_input_queue = (session.get("metadata") or {}).get("pending_input_queue") or []
+            cur.execute(f"SELECT id FROM {self._tasks} WHERE session_id=%s AND id<>%s "
+                        "AND status IN ('queued','waiting_resource','claimed','running') LIMIT 1",
+                (session_id, row["id"]))
+            if pending_input_queue or cur.fetchone() is not None:
+                raise AgentSubmissionConflict(
+                    "Cannot pause while session inputs are queued; let the queue settle first"
+                )
+            if row["pause_requested"]:
+                return True
+            cur.execute(f"UPDATE {self._tasks} SET pause_requested=TRUE,pause_reason=%s,updated_at=NOW() "
+                        "WHERE id=%s RETURNING *", (reason, row["id"]))
+            row = cur.fetchone()
+            self._event(cur, row, "runtime.pause_requested", {
+                "source": source, "reason": reason, "task_id": row["id"],
+            })
+            control = {
+                "control_state": "pause_requested",
+                "is_interrupted": False,
+                "is_resumable": False,
+                "last_pause_reason": reason,
+                "last_control_source": source,
+            }
+            cur.execute(f"""UPDATE {self._session_table} SET metadata=jsonb_set(
+                    COALESCE(metadata,'{{}}'::jsonb),'{{control}}',
+                    COALESCE(metadata->'control','{{}}'::jsonb) || %s::jsonb,true),
+                    state_revision=state_revision+1,updated_at=NOW() WHERE id=%s""",
+                (json.dumps(control, ensure_ascii=False), session["id"]))
+            return True
 
     def _interrupt_sync(self, session_id, reason="User requested task interruption", source="user"):
         from src.runtime.framework_task_control import FrameworkTaskControl
@@ -1200,7 +1269,7 @@ class PostgresAgentTaskStore:
                 JOIN {self._tasks} AS parent ON parent.id = child.parent_task_id
                 JOIN {self._session_table} AS session ON session.id = parent.session_id
                 WHERE child.operation = 'coordinator_child'
-                  AND child.status IN ('completed', 'failed', 'cancelled', 'interrupted')
+                  AND child.status IN ('completed', 'paused', 'failed', 'cancelled', 'interrupted')
                   AND child.result_payload IS NOT NULL
                   AND child.updated_at < NOW() - INTERVAL '1 second'
                   AND (session.session_mode = 'coordinator'
@@ -1511,6 +1580,8 @@ class PostgresAgentTaskStore:
                     raise
             if row["status"] in TERMINAL_AGENT_TASK_STATUSES:
                 return self._record(row)
+            if session["status"] == "paused" and row.get("operation") != "manual_resume":
+                raise TaskDeferred("Session is paused; resume its checkpoint before claiming new work")
             pending = (session["metadata"] or {}).get("pending_turn") or {}
             pending_binding = (pending.get("context_bundle") or {}).get("runtime_binding")
             control = (session["metadata"] or {}).get("control") or {}

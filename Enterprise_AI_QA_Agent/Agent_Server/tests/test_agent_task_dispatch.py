@@ -30,7 +30,7 @@ from src.infrastructure.redis_task_queue import QueuedTask, RedisTaskQueue
 from src.registry.modes import ModeRegistry
 from src.runtime.execution_context import graph_event_scope
 from src.runtime.execution_logging import append_graph_event
-from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
+from src.runtime.postgres_agent_task_store import AgentSubmissionConflict, PostgresAgentTaskStore
 from src.runtime.postgres_session_store import PostgresSessionStore
 from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.redis_task_worker import RedisTaskWorker
@@ -40,6 +40,7 @@ from src.schemas.session import (
     ApprovalDecisionRequest,
     HeadlessExecutionRequest,
     InterruptSessionRequest,
+    PauseSessionRequest,
     PendingInputQueueEntry,
     ResumeSessionRequest,
     RuntimeMode,
@@ -62,6 +63,8 @@ class Runtime:
         self.entered = asyncio.Event()
         self.finish = None
         self.interrupted = False
+        self.paused = False
+        self.pause_probe = None
         self.resume_calls = []
         self.approval_calls = []
 
@@ -70,31 +73,48 @@ class Runtime:
         if self.finish is not None:
             self.finish.set()
 
+    def register_pause_probe(self, session_id, probe):
+        self.pause_probe = probe
+
+    def unregister_pause_probe(self, session_id, probe):
+        if self.pause_probe is probe:
+            self.pause_probe = None
+
     async def execute_turn(self, session, request, **kwargs):
         self.calls.append(request.turn_id)
         self.messages.append([m.content for m in session.messages])
         self.entered.set()
         if self.finish is not None:
             await self.finish.wait()
+        pause_reason = ""
+        if self.pause_probe is not None:
+            pause_requested, pause_reason = await self.pause_probe()
+            self.paused = pause_requested
         context = ({"runtime_binding": request.runtime_binding.model_dump(mode="json")}
             if request.runtime_binding is not None else {})
         return RuntimeTurnResult(
-            output_text="worker-result",
+            output_text="" if self.paused else "worker-result",
             events=[],
             tool_messages=[],
             approvals=[],
-            pending_turn={},
+            pending_turn=(
+                {"stage": "paused", "resume_at": "model_invoker", "turn_id": request.turn_id}
+                if self.paused else {}
+            ),
             snapshot=SessionSnapshot(
                 id=str(uuid4()),
                 session_id=session.id,
                 version=len(self.calls),
-                stage="completed",
+                stage="paused" if self.paused else "completed",
                 created_at=datetime.now(timezone.utc),
-                graph_state={"turn_id": request.turn_id, "context_bundle": context},
+                graph_state={"turn_id": request.turn_id, "context_bundle": context,
+                    "termination_reason": "paused" if self.paused else "completed",
+                    "resume_at": "model_invoker" if self.paused else ""},
             ),
             state={"turn_id": request.turn_id, "context_bundle": context, "trace_id": "test-trace", "selected_agent_key": "default",
                 "selected_agent_name": "Default", "selected_model_key": "test", "selected_model_name": "Test",
-                "termination_reason": "interrupted" if self.interrupted else "completed"})
+                "termination_reason": "interrupted" if self.interrupted else "paused" if self.paused else "completed",
+                "control_state": "paused" if self.paused else "completed", "pause_reason": pause_reason})
 
     async def resume_turn(self, session, snapshot, **kwargs):
         turn_id = str(snapshot.graph_state.get("turn_id") or f"resume_{snapshot.id}")
@@ -847,6 +867,105 @@ async def test_other_api_instance_can_interrupt_worker_and_cancel_queued_input(h
     finally:
         h.runtime.finish.set()
         running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_other_api_instance_persists_pause_then_resumes_same_checkpoint(harness):
+    h = harness
+    receipt = await h.dispatcher.submit(h.session_id, payload())
+    h.runtime.finish = asyncio.Event()
+    running = asyncio.create_task(h.dispatcher.handle(await delivery(h, receipt), worker_id="worker-pause"))
+    try:
+        await asyncio.wait_for(h.runtime.entered.wait(), 3)
+        _, _, _, api = build_services(h.settings, Runtime(), h.resources)
+        original_dispatcher = h.app.state.agent_task_dispatcher
+        h.app.state.agent_task_dispatcher = api
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=h.app), base_url="http://test",
+            ) as client:
+                pause_response = await client.post(
+                    f"/sessions/{h.session_id}/pause",
+                    json=PauseSessionRequest(
+                        reason="stop after the current graph operation", source="test",
+                    ).model_dump(mode="json"),
+                )
+        finally:
+            h.app.state.agent_task_dispatcher = original_dispatcher
+        assert pause_response.status_code == 200, pause_response.text
+        assert pause_response.json()["control_state"] == "pause_requested"
+        assert pause_response.json()["is_interrupted"] is False
+        h.runtime.finish.set()
+        await asyncio.wait_for(running, 3)
+
+        paused_task = await h.tasks.get(receipt.task.id)
+        paused_session = await h.store.get_session(h.session_id)
+        assert paused_task.status == "paused"
+        assert paused_task.pause_requested is True
+        assert paused_task.pause_reason == "stop after the current graph operation"
+        assert paused_session.status == SessionStatus.paused
+        assert paused_session.metadata["pending_turn"]["stage"] == "paused"
+        assert paused_session.metadata["pending_turn"]["resume_at"] == "model_invoker"
+        detail = await h.sessions.get_session(h.session_id)
+        assert detail.is_resumable is True and detail.is_interrupted is False
+        assert h.runtime.calls == [receipt.task.turn_id]
+
+        with pytest.raises(AgentSubmissionConflict, match="paused"):
+            await h.dispatcher.submit(
+                h.session_id,
+                payload(content="do not overtake the paused turn", key="queued-while-paused", submit_mode="queued"),
+            )
+
+        paused_snapshot = await h.store.get_latest_snapshot(h.session_id)
+        resumed = await h.dispatcher.submit_resume(
+            h.session_id,
+            ResumeSessionRequest(reason="continue the paused graph", client_request_id="resume-after-pause"),
+        )
+        assert resumed.task.reference_id == paused_snapshot.id
+        assert resumed.task.operation == "manual_resume"
+        await h.dispatcher.handle(await delivery(h, resumed), worker_id="worker-resume-pause")
+        resumed_task = await h.tasks.get(resumed.task.id)
+        assert resumed_task.status == "completed"
+        assert h.runtime.resume_calls == [(paused_snapshot.id, "continue the paused graph")]
+        assert (await h.store.get_session(h.session_id)).status == SessionStatus.completed
+    finally:
+        h.runtime.finish.set()
+        if not running.done():
+            running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_pause_request_is_rejected_when_session_already_has_queued_input(harness):
+    h = harness
+    receipt = await h.dispatcher.submit(h.session_id, payload())
+    h.runtime.finish = asyncio.Event()
+    running = asyncio.create_task(h.dispatcher.handle(
+        await delivery(h, receipt), worker_id="worker-pause-with-queued-input",
+    ))
+    try:
+        await asyncio.wait_for(h.runtime.entered.wait(), 3)
+        queued = await h.dispatcher.submit(
+            h.session_id,
+            payload(content="already queued", key="queued-before-pause", submit_mode="queued"),
+        )
+        assert queued.task.status == "queued"
+
+        with pytest.raises(AgentSubmissionConflict, match="queued"):
+            await h.dispatcher.pause(
+                h.session_id,
+                PauseSessionRequest(reason="do not reorder queued work", source="test"),
+            )
+
+        task = await h.tasks.get(receipt.task.id)
+        assert task.pause_requested is False
+        h.runtime.finish.set()
+        await asyncio.wait_for(running, 3)
+    finally:
+        h.runtime.finish.set()
+        if not running.done():
+            running.cancel()
         await asyncio.gather(running, return_exceptions=True)
 
 

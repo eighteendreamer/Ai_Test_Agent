@@ -6,6 +6,7 @@ import {
   getSession,
   getToolJobDetail,
   indexAIStreamHistory,
+  pauseSession,
   recordFrameworkApprovalTargetObservation,
   resolveApproval,
 } from "./sessions.api";
@@ -73,6 +74,22 @@ describe("session API path parameters", () => {
         headers: { "Content-Type": "application/json" },
         method: "POST",
         body: JSON.stringify({ observer_tool_job_id: "observer-job" }),
+      },
+    );
+  });
+
+  it("posts a pause request to the encoded session pause endpoint", async () => {
+    const result = { id: "session?#", status: "running", control_state: "pause_requested" };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => result });
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(await pauseSession("session?#", "operator requested pause")).toEqual(result);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/sessions/session%3F%23/pause",
+      {
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+        body: JSON.stringify({ reason: "operator requested pause", source: "web_console" }),
       },
     );
   });

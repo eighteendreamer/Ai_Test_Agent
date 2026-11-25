@@ -34,6 +34,16 @@ from src.registry.tools import ToolRegistry
 from src.runtime.control import RuntimeControlRegistry
 
 
+def route_graph_entry(state: AgentGraphState) -> str:
+    """Resume a paused graph from its persisted next-node cursor."""
+    cursor = state.get("resume_at")
+    if not cursor:
+        return "context_builder"
+    if cursor in {"context_builder", "model_invoker"}:
+        return cursor
+    raise ValueError(f"unsupported paused graph cursor: {cursor}")
+
+
 def build_turn_context_assembly(
     *,
     agent_registry: AgentRegistry,
@@ -158,7 +168,11 @@ def build_agent_graph(
     )
     graph.add_node("responder", instrument("responder", responder))
 
-    graph.add_edge(START, "context_builder")
+    graph.add_conditional_edges(
+        START,
+        route_graph_entry,
+        {"context_builder": "context_builder", "model_invoker": "model_invoker"},
+    )
     graph.add_edge("context_builder", "router")
     graph.add_edge("router", "planner")
     graph.add_edge("planner", "permission_gate")

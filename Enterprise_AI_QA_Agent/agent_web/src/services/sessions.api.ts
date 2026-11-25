@@ -180,6 +180,13 @@ export function interruptSession(sessionId: string, reason?: string): Promise<Se
   });
 }
 
+export function pauseSession(sessionId: string, reason?: string): Promise<SessionDetail> {
+  return request(`${sessionPath(sessionId)}/pause`, {
+    method: "POST",
+    body: JSON.stringify({ reason: reason || null, source: "web_console" }),
+  });
+}
+
 export function resumeSession(
   sessionId: string,
   reason?: string,

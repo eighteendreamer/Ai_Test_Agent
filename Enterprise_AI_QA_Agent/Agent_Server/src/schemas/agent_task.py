@@ -27,6 +27,7 @@ AgentTaskStatus = Literal[
     "claimed",
     "running",
     "completed",
+    "paused",
     "interrupted",
     "failed",
     "cancelled",
@@ -43,7 +44,7 @@ LegacyAgentTaskOperation = Literal[
 ]
 AgentTaskOperation = Literal[LegacyAgentTaskOperation, "framework_reconcile", "approval_recover", "message_recover", "case_execute", "case_settle", "case_approval"]
 TERMINAL_AGENT_TASK_STATUSES = frozenset(
-    {"completed", "interrupted", "failed", "cancelled", "recovery_required"}
+    {"completed", "paused", "interrupted", "failed", "cancelled", "recovery_required"}
 )
 
 
@@ -207,6 +208,8 @@ class AgentTaskRecord(BaseModel):
     root_trace_id: str | None = None
     result_payload: dict[str, Any] | None = None
     runtime_binding: RuntimeBinding | None = None
+    pause_requested: bool = False
+    pause_reason: str | None = None
     created_at: datetime
     updated_at: datetime
 

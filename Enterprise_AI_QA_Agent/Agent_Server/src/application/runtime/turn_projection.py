@@ -334,6 +334,8 @@ def project_runtime_snapshot(
         "max_iterations": state["max_iterations"],
         "continue_loop": state["continue_loop"],
         "termination_reason": state["termination_reason"],
+        "resume_at": state.get("resume_at", ""),
+        "pause_reason": state.get("pause_reason", ""),
         "final_response": state["final_response"],
     }
     return SessionSnapshot(id=snapshot_id, session_id=session_id, version=version,
@@ -341,6 +343,8 @@ def project_runtime_snapshot(
 
 
 def snapshot_stage_for_state(state: dict[str, Any]) -> str:
+    if state["termination_reason"] == "paused":
+        return "paused"
     if state["termination_reason"] == "interrupted":
         return "interrupted"
     if state["pending_approvals"]:

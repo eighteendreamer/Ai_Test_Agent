@@ -107,4 +107,21 @@ describe("HTTP receipt and SSE event deduplication", () => {
 
     expect(store.activity.filter((item) => item.id === event.id)).toHaveLength(1);
   });
+
+  it("submits a separate cooperative pause request for a running session", async () => {
+    const store = useSessionStore();
+    const receipt = acceptedReceipt({
+      id: "pause-request-event", type: "runtime.pause_requested", session_id: "session-1",
+      timestamp: "2026-09-29T00:00:00Z", payload: {},
+    });
+    store.session = { ...receipt.session, status: "running" };
+    const pauseReceipt = { ...store.session, control_state: "pause_requested" };
+    const pause = vi.spyOn(api, "pauseSession").mockResolvedValue(pauseReceipt);
+
+    await store.pauseCurrentTurn();
+
+    expect(pause).toHaveBeenCalledExactlyOnceWith("session-1", "用户请求在当前安全检查点暂停。");
+    expect(store.session?.control_state).toBe("pause_requested");
+    expect(store.session?.is_interrupted).not.toBe(true);
+  });
 });

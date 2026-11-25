@@ -23,6 +23,7 @@ from src.schemas.session import (
     CreateSessionRequest,
     HeadlessExecutionRequest,
     InterruptSessionRequest,
+    PauseSessionRequest,
     ResumeSessionRequest,
     SendMessageRequest,
     UpdateSessionRequest,
@@ -197,6 +198,22 @@ async def interrupt_session(
         return await request.app.state.agent_task_dispatcher.interrupt(session_id, payload)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Session not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{session_id}/pause")
+async def pause_session(
+    session_id: str,
+    payload: PauseSessionRequest,
+    request: Request,
+):
+    try:
+        return await request.app.state.agent_task_dispatcher.pause(session_id, payload)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Session not found") from exc
+    except AgentSubmissionConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

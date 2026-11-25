@@ -30,6 +30,7 @@ class SessionStatus(str, Enum):
     idle = "idle"
     running = "running"
     waiting_approval = "waiting_approval"
+    paused = "paused"
     interrupted = "interrupted"
     completed = "completed"
     failed = "failed"
@@ -295,6 +296,11 @@ class ApprovalDecisionRequest(BaseModel):
 
 
 class InterruptSessionRequest(BaseModel):
+    reason: str | None = None
+    source: str = "user"
+
+
+class PauseSessionRequest(BaseModel):
     reason: str | None = None
     source: str = "user"
 

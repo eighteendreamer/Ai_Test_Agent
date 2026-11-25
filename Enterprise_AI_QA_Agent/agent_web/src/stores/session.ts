@@ -730,6 +730,7 @@ export const useSessionStore = defineStore("session", {
       if (!this.session) return "idle";
       if (this.pendingApprovals.length > 0) return "waiting_approval";
       if (this.session.is_interrupted || this.session.status === "interrupted") return "interrupted";
+      if (this.session.status === "paused") return "paused";
       if (this.workerFailureGuard?.blocked || this.session.status === "failed") return "failed";
       if (
         this.isAssistantStreaming ||
@@ -901,6 +902,7 @@ export const useSessionStore = defineStore("session", {
             event.type === "runtime.turn_completed" ||
             event.type === "runtime.turn_failed" ||
             event.type === "runtime.turn_interrupted" ||
+            event.type === "turn.paused" ||
             event.type === "turn.completed" ||
             event.type === "turn.failed"
           ) {
@@ -937,6 +939,8 @@ export const useSessionStore = defineStore("session", {
             event.type === "input.dequeued" ||
             event.type === "queue.interrupted_turn_superseded" ||
             event.type === "runtime.interrupt_requested" ||
+            event.type === "runtime.pause_requested" ||
+            event.type === "turn.paused" ||
             event.type === "turn.interrupted" ||
             event.type === "turn.resumed"
           ) {
@@ -1319,6 +1323,21 @@ export const useSessionStore = defineStore("session", {
         this.error = error instanceof Error ? error.message : "中断会话失败。";
       }
     },
+    async pauseCurrentTurn() {
+      if (!this.session || this.session.status !== "running") {
+        return;
+      }
+      this.error = "";
+      try {
+        const detail = await api.pauseSession(
+          this.session.id,
+          "用户请求在当前安全检查点暂停。",
+        );
+        this.applySession(detail);
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : "暂停会话失败。";
+      }
+    },
     async resumeCurrentSession() {
       if (!this.session || !this.session.is_resumable) {
         return;
@@ -1428,6 +1447,8 @@ export const useSessionStore = defineStore("session", {
       if (
         event.type === "turn.interrupted" ||
         event.type === "runtime.interrupt_requested" ||
+        event.type === "runtime.pause_requested" ||
+        event.type === "turn.paused" ||
         event.type === "turn.resumed"
       ) {
         this.scheduleRefresh(false);

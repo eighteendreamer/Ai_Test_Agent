@@ -34475,3 +34475,59 @@ git diff --check -- Agent_Server/tests/test_resource_cleanup_worker_cli.py
 | A3／§10.1、§11、§13.3 H06（一次性 CLI 的真实 Docker 清理、原 receipt 与 delivery 结算）／§15 | §752／§816 真实 Docker 与 recovery；§877 隔离 CLI；§878 本步 | `Agent_Server/tests/test_resource_cleanup_worker_cli.py::test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process[real-docker]`；只改测试，不改生产代码 | real/fake 目标 2 passed；CLI／Worker／entrypoint 87 passed；既有 Docker cleanup／receipt commit-loss 5 passed；JUnit 全部 0 skip/failure/error；容器盘点无残留；compileall／diff check 通过 | 仅本机固定 BusyBox Docker、隔离 PG19／Redis DB15、真实 Docker callback 与一次性 CLI；真实 Browser host、Kali/性能 Runner、跨主机与 E3/E4 未由此证明；H07 自然短租约、完整 A3/H06 及 A1/A2/B/C/D/E/F 仍开放 | 本节与测试同一中文提交；完整 ID 见本轮交付 |
 
 本步把 `--once` 从替身 callback 推进到真实本地 Docker 删除与独立 PG／Redis 结算，不表示所有资源类型、A3/H06 或全系统完成；goal 继续 active，整体有效剩余工作仍粗估 4–8 周，SSO、供应商费用硬上限、跨主机与发布窗口另计。
+
+## 879. v4 §11／H10：旧图安全检查点暂停、释放父任务资源并从原快照恢复（2026-11-26）
+
+### 依据、根因与采用方式
+
+v4 §11 要求暂停位置、资源生命周期、恢复资格明确，且暂停与取消含义分离。用户已选择“完成当前 in-flight 操作后持久暂停；释放临时资源，恢复时重获资源并从原图状态继续”。现有 `RuntimeControlRegistry.request_interrupt()` 会取消当前 asyncio Task，不能用于这个契约；原 `AgentLoop` 仅在整个 LangGraph `ainvoke()` 返回后决定是否进入下一次图调用，故本步把该既有边界作为检查点：当前图调用（包括其模型与本批工具执行）返回后才应用暂停；尚未启动第一张图时从 `context_builder` 开始，已有一次工具批结果时在恢复入口 `model_invoker` 继续。未知游标拒绝静默重放。
+
+参考位置 → 解决的问题 → 本项目采用方式：`RuntimeControlRegistry`／`AgentLoop` 当前调用边界、`PostgresAgentTaskStore` 持久 Task 控制及 `RuntimeService._resume_waiting_tool()` → 跨 API／Worker 进程传达停止意图、保证当前批次结果保留且不重做已有上下文／工具 → 新增独立 `/pause` 与 PostgreSQL `pause_requested`／`pause_reason`，Worker 在每个图调用边界读取持久请求；正常与恢复均走原快照投影和同一 `AgentLoop`。原 `waiting_tool` 检查点若在暂停请求落到当前图调用期间形成，暂停 snapshot 保留其完整 job/call/tool/input/child identity，父任务租约释放，继续时沿既有 `_resume_waiting_tool()` 消费；子任务仍按其自身任务生命周期运行，不由父暂停隐式取消。
+
+暂停仅支持无 `runtime_binding` 的 legacy `message`、`manual_resume` 任务；绑定 DeepAgents/runtime 与其他 operation 明确返回冲突。自然完成不再有待恢复工作时由完成终态胜出；审批检查点仍保留其原审批语义。paused 是独立 `SessionStatus`、Task terminal status 与 snapshot stage；Session 保持 `is_resumable=true`、`is_interrupted=false`。暂停后复用既有 Session 资源清理与 Task lease 结算，resume 新 Task 重新进入原准入／资源申请路径。新增后端路由、前端服务／Store、暂停和继续按钮、状态翻译与 `turn.paused` 重连刷新；不改模型／领域 Runner 或依赖版本。
+
+### TDD、失败证据与修正
+
+首轮合同红测分别证明缺失点：`RuntimeControlRegistry.request_pause` 不存在（`AttributeError`）、web `pauseSession` 不存在、Store `pauseCurrentTurn` 不存在、`turn.paused` 未触发 Session 刷新；接线后对应单测转绿。首个真实 PG19 暂停请求红测暴露 SQL f-string 把 JSON 路径 `'{control}'` 当成 Python 表达式插值，PG 在 `control_state` 处报语法错误；将 SQL JSON 路径字面花括号转义为 `'{{control}}'` 后，同一隔离场景通过。首版 LangGraph 路由 Harness 用 `StateGraph(dict)`，未保留实际 `AgentGraphState` 的可选游标；改用生产 StateGraph schema 后路由用例通过。
+
+本步补充运行时恢复合同后，首跑先因测试遗漏 `route_graph_entry` 导入报 `NameError`；修正后，模拟图没有接生产 `finalizer`，故最终 snapshot 仍含 paused pending turn、stage 为 `resumable`。测试 Harness 接入现有 `build_finalizer_node()` 后，才验证已完成续跑得到 `completed`。随后沿真实源码审查发现 waiting-child 回执是另一个安全检查点：目标红测显示原实现将 `continue_loop=false` 的等待任务作为 `interrupted` 返回并丢弃暂停意图；修复后暂停游标与原 `waiting_tool(s)` 完整身份均通过回归。上述 Harness 错误没有归类成产品缺陷，也没有删改失败断言。
+
+提交前对递归恢复再做一次源码复核，发现 `resume_at=model_invoker` 若留在图状态，后续同一轮递归也会重复跳过 `context_builder`。首个循环 Harness 的红测实际观察到 `model_invoker, model_invoker`，而合同要求 `model_invoker, context_builder, model_invoker`。根因是入口游标被误当成整轮路由，而不是只用于恢复后的首个图调用。现在 `run_turn()` 与 `stream_turn()` 都只在当前图调用完成、且没有转为 paused 时消费游标；暂停检查先于消费，因此下一安全边界新触发的暂停仍能持久化正确游标。随后将回归改为编译后的 `StateGraph(AgentGraphState)`，并参数化普通／流式路径；两条路径均验证首个调用跳过上下文组装、下一次循环恢复组装。该测试覆盖的是原生 LangGraph 图和真实 `AgentLoop`，图内节点仍为确定性测试节点。
+
+### 当前源码验证
+
+固定解释器为 `E:\MiniConda3\envs\Agent\python.exe`。目标后端单测覆盖 AgentLoop 暂停与流事件、取消语义分离、真实 `RuntimeService.resume_turn()` 从实际暂停快照通过 LangGraph 恢复且跳过 context reassembly、保留原工具结果、未知游标拒绝、waiting-tool identity 保存：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_agent_loop_pause.py tests/test_runtime_interrupt_tool_calls.py -q -x -rs --tb=short
+# 29 passed／6.79 秒，0 skip
+```
+
+加入 waiting-tool 保留及暂停期间拒绝新输入的回归后，同一目标组最新结果为 `31 passed／6.70 秒，0 skip`。真实红测曾分别复现 paused queue 提交未报冲突、pause_requested 时 SessionService 忙碌态门禁漏过，以及 waiting-tool 检查点按 `interrupted` 返回；对应修复已由最新组覆盖。
+
+本轮一次性游标补查后，最终目标命令 `E:\MiniConda3\envs\Agent\python.exe -m pytest tests/test_agent_loop_pause.py tests/test_runtime_interrupt_tool_calls.py -q -x -rs --tb=short` 为 **33 passed／8.10 秒，0 skip**；两例参数化恢复游标（普通调用、流式调用）均通过。提交前 compileall 对 `src` 和三份相关测试文件通过。
+
+隔离跨 API 路由、PostgreSQL 任务／Session 持久化、Redis 任务租约及 Dispatcher 恢复组合：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_agent_task_dispatch.py -q -x -rs --tb=short
+# runner 核验 PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test，
+# Redis 8.10.3 127.0.0.1:56379/15；24 passed／83.96 秒，0 skip
+```
+
+该 24 passed 是补充队列竞争检查之前的一次完整 Dispatcher 结果，保留作历史，不作为最终源码全组结论。增加 queue guard 后，两个 pause 专项 live 用例在同一隔离 PG／Redis 下 `2 passed／7.29 秒，0 skip`；专项覆盖跨 API 暂停／从原 snapshot 恢复、新输入不能插队，以及队列已有任务时拒绝暂停。本轮在游标消费改动后重跑这两个真实集成用例，结果为 **2 passed／7.63 秒，0 skip**。随后完整文件最终复验结果为 **21 passed、1 failed／62.73 秒**（`-x`，0 skip）：失败项 `test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]` 在 `tests/test_agent_task_dispatch.py:1745` 断言找不到原 `snapshot.saved` 中断回执（实际 0，期望 1）。同次日志记录 `framework_runtime_owner_rejected`、`turn_execution_heartbeat_lease_lost`、`session_execution_ownership_lost`、`session_lease_left_for_recovery`、`agent_task_ownership_lost`；该测试用 30 秒资源租约，走 DeepAgents/runtime-binding 中断，不经过本次 legacy pause gate。**租约丢失是已复现症状，根因未证；不把这次整组写成全绿，也不循环重试。**该失败仍是发布／全组回归出口。
+
+该 live 场景实际经 ASGI `/pause` route 由另一个 API dispatcher 写入暂停请求；worker 在安全边界读取任务表，核对独立 paused Session／Task、非 interrupted control、`model_invoker` 快照游标和原 turn；再用新 resume Task 指向同一 snapshot 并完成。外部 API／模型供应商被替身承接；实际 LangGraph 的快照恢复另由上述本地真实 `RuntimeService` 测试覆盖。没有连接共享 `bigdata-major`／宿主 5432。
+
+AgentTask schema 生命周期隔离组本轮首次启动时未设置该测试显式要求的 `FRAMEWORK_BACKUP_POSTGRES_CONTAINER`，因此 fixture 在建库前报 **23 errors**（无 PostgreSQL dump/restore 工具被选择）；按 fixture 约定显式选取已运行的隔离容器 `aiqa-v4-pg19-test` 后，使用相同 isolated runner 重跑为 `23 passed／40.56 秒，0 skip`。fixture 只在 `qa_agent_test` 服务内创建并删除随机命名的测试数据库。前端服务／Store／SSE 定向组 `npm run test -- src/services/sessions.api.test.ts src/stores/sessionReceiptDedup.test.ts src/stores/sessionEventRefresh.test.ts` 为 `3 files, 22 tests passed`，`npm run typecheck`（`vue-tsc --noEmit -p tsconfig.json`）通过。最新 backend 源码／测试 `compileall` 通过；提交前再执行限定文件 `git diff --check`。Ruff 未安装，本步未运行 Python lint。隔离 PG／Redis 在本步之外；未访问共享库、真实供应商或业务目标。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 流式／取消／暂停／资源生命周期；H10 暂停与恢复契约 | §879 | `Agent_Server/src/runtime/control.py`、`postgres_agent_task_store.py`、`application/runtime/agent_loop.py`、`runtime_service.py`、`session_service.py`、`graph/builder.py`、session/task API 与 Schema；`tests/test_agent_loop_pause.py`、`test_runtime_interrupt_tool_calls.py`、`test_agent_task_dispatch.py`；Web API／Store／RuntimeStatusPanel／双语与契约测试 | 最新 pause／interrupt 单测 33 passed；pause 专项 live 2 passed／7.63 秒；AgentTask schema lifecycle 23 passed／40.56 秒（首次缺显式容器选择时报 23 setup errors，修正后通过）；前端 22 tests 与 typecheck 通过；完整 Dispatcher 文件最终 21 passed、1 个 DeepAgents interrupt/lease failure；compileall 通过 | 仅 legacy interactive graph；DeepAgents/framework-bound 和其他 operation 未支持；完整 Dispatcher 有未定位的租约失效／终态投影失败，不宣称全组通过；真实 Browser/领域 Runner/跨主机验收待做；自然完成／审批等待尊重原语义，子任务独立继续；H07、A1/A2/B/C/D/E/F 其余出口仍开放 | 本节、代码及测试同一提交；完整 commit id 见交付 |
+
+本步验证的是 legacy 图在既有图调用边界暂停、释放父 Task 资源并从原 checkpoint 继续；不是任意节点抢停、DeepAgents 暂停、子任务级取消、完整 H10 或全系统完成。A2-2 个人裁决仍待企业 SSO（当前暂无平台）；H07 首因未定位，之前 P0/A 阶段及 B/C/D/E/F、发布／备份恢复验收继续开放。全系统仍粗估 **4–8 周有效开发与验收**，外部身份、供应商费用硬上限、跨主机环境和发布窗口另计。

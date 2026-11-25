@@ -195,6 +195,15 @@ class RuntimeService:
     def request_interrupt(self, session_id: str, reason: str = "") -> None:
         self._runtime_control.request_interrupt(session_id, reason)
 
+    def request_pause(self, session_id: str, reason: str = "") -> None:
+        self._runtime_control.request_pause(session_id, reason)
+
+    def register_pause_probe(self, session_id: str, probe) -> None:
+        self._runtime_control.register_pause_probe(session_id, probe)
+
+    def unregister_pause_probe(self, session_id: str, probe) -> None:
+        self._runtime_control.unregister_pause_probe(session_id, probe)
+
     def clear_interrupt(self, session_id: str) -> None:
         self._runtime_control.clear_interrupt(session_id)
 
@@ -1488,6 +1497,16 @@ class RuntimeService:
                 interrupt_reason=result.get("interrupt_reason", ""),
                 loop_iteration=result["loop_iteration"],
             )
+        elif result["termination_reason"] == "paused":
+            append_graph_event(
+                result,
+                "turn.paused",
+                "runtime",
+                "Runtime paused at a persisted graph boundary.",
+                pause_reason=result.get("pause_reason", ""),
+                resume_at=result.get("resume_at", ""),
+                loop_iteration=result["loop_iteration"],
+            )
         else:
             append_graph_event(
                 result,
@@ -1502,7 +1521,7 @@ class RuntimeService:
             )
 
         snapshot = self._build_snapshot(session, result, session.snapshot_count + 1)
-        if snapshot.stage in {"waiting_approval", "interrupted", "resumable"}:
+        if snapshot.stage in {"waiting_approval", "interrupted", "paused", "resumable"}:
             append_graph_event(
                 result,
                 "runtime.resumable_snapshot_saved",
@@ -2665,6 +2684,8 @@ class RuntimeService:
             "max_iterations": int(graph_state.get("max_iterations") or fallback_pending_turn.get("max_iterations") or self._max_iterations),
             "continue_loop": bool(graph_state.get("continue_loop") or False),
             "termination_reason": str(graph_state.get("termination_reason") or fallback_pending_turn.get("latest_execution_stage") or ""),
+            "resume_at": str(graph_state.get("resume_at") or fallback_pending_turn.get("resume_at") or ""),
+            "pause_reason": str(graph_state.get("pause_reason") or fallback_pending_turn.get("pause_reason") or ""),
         }
 
     async def _run_until_settled(self, state: dict[str, Any]) -> dict[str, Any]:

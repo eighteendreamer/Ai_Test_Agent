@@ -722,11 +722,14 @@ export default {
 
   // Runtime Status Panel
   "runtime.status": "状态",
+  "runtime.action_pause": "暂停",
+  "runtime.action_resume": "继续",
   "runtime.sync": "同步",
   "runtime.approvals": "审批",
   "runtime.subtasks": "子任务",
   "runtime.running": "运行中",
   "runtime.waiting_approval": "待审批",
+  "runtime.paused": "已暂停",
   "runtime.interrupted": "已中断",
   "runtime.completed": "已完成",
   "runtime.failed": "失败",

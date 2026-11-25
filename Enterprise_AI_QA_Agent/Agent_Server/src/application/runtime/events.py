@@ -21,6 +21,7 @@ class LoopEventType(str, Enum):
     LOOP_REENTER = "runtime.loop_reenter"
     TURN_COMPLETED = "runtime.turn_completed"
     TURN_INTERRUPT = "turn.interrupted"
+    TURN_PAUSED = "turn.paused"
     CONTEXT_COMPACTED = "runtime.context_compacted"
     APPROVAL_REQUIRED = "turn.approval_required"
 

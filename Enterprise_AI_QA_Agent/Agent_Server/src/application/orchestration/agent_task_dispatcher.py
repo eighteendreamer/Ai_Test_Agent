@@ -40,6 +40,7 @@ from src.schemas.session import (
     ExecutionEvent,
     HeadlessExecutionRequest,
     MessageRole,
+    PauseSessionRequest,
     ResumeSessionRequest,
     RuntimeMode,
     SendMessageRequest,
@@ -744,6 +745,17 @@ class AgentTaskDispatcher:
             return await self._sessions.get_session(session_id)
         return await self._sessions.interrupt_session(session_id, payload)
 
+    async def pause(self, session_id: str, payload: PauseSessionRequest):
+        await self._sessions._require_session(session_id)
+        paused = await self._tasks.pause(
+            session_id,
+            reason=payload.reason or "User requested task pause",
+            source=payload.source,
+        )
+        if not paused:
+            raise ValueError("Only a running Agent turn can be paused")
+        return await self._sessions.get_session(session_id)
+
     async def handle(self, delivery, *, worker_id):
         command = parse_agent_task_command(delivery.payload)
         if isinstance(command, AgentTaskCommandV2):
@@ -1201,6 +1213,8 @@ class AgentTaskDispatcher:
         config = self._settings.orchestration
         execution_clock = monotonic()
         finished_status: str | None = None
+        pause_probe = None
+        pause_probe_registered = False
         try:
             if await self._tasks.interrupt_requested(task.id):
                 await self._tasks.finish(
@@ -1251,6 +1265,12 @@ class AgentTaskDispatcher:
                 finished_status = "cancelled"
                 return
             monitor = asyncio.create_task(self._monitor(task, lease, stop))
+            async def pause_probe():
+                return await self._tasks.pause_request(task.id)
+
+            runtime = self._sessions._runtime_service
+            runtime.register_pause_probe(task.session_id, pause_probe)
+            pause_probe_registered = True
             LOGGER.info(
                 "agent_task_execution_started",
                 extra={
@@ -1333,6 +1353,7 @@ class AgentTaskDispatcher:
                 outcome = response.session.status.value
                 status = {
                     "interrupted": "interrupted",
+                    "paused": "paused",
                     "failed": "failed",
                 }.get(outcome, "completed")
                 if notification is not None:
@@ -1417,6 +1438,8 @@ class AgentTaskDispatcher:
                 await self._tasks.defer(task, "admission_unavailable")
                 raise
         finally:
+            if pause_probe_registered:
+                self._sessions._runtime_service.unregister_pause_probe(task.session_id, pause_probe)
             if finished_status is not None:
                 task_type = _task_type(task)
                 agent_tasks_finished_total().labels(

@@ -77,6 +77,7 @@ logger = logging.getLogger(__name__)
 BUSY_SUBMISSION_STATUSES = frozenset({
     SessionStatus.running,
     SessionStatus.waiting_approval,
+    SessionStatus.paused,
     SessionStatus.interrupted,
 })
 SERVER_MANAGED_SESSION_METADATA_KEYS = frozenset(
@@ -983,7 +984,7 @@ class SessionService:
             raise ValueError("Resume checkpoint changed before execution.")
         if snapshot.stage == "waiting_approval":
             raise ValueError("Pending approval must be resolved through the approval API.")
-        if snapshot.stage not in {"interrupted", "resumable"}:
+        if snapshot.stage not in {"interrupted", "paused", "resumable"}:
             raise ValueError("Latest snapshot is not resumable.")
         session = await self._require_session(session_id)
         if snapshot.stage == "interrupted" and not session.metadata.get("pending_turn"):
@@ -2411,6 +2412,7 @@ class SessionService:
             is_resumable = latest_snapshot is not None and latest_snapshot.stage in {
                 "waiting_approval",
                 "interrupted",
+                "paused",
                 "resumable",
             }
             await self._mark_interrupted_after_error(
@@ -2444,6 +2446,11 @@ class SessionService:
         execution_request,
     ) -> ConversationResponse | None:
         busy_status = session.status
+        control = session.metadata.get("control", {})
+        if busy_status == SessionStatus.paused:
+            raise ValueError("Session is paused. Resume its checkpoint before sending a new message.")
+        if isinstance(control, dict) and control.get("control_state") == "pause_requested":
+            raise ValueError("Session pause is pending. Wait for it to settle before sending a new message.")
         if busy_status not in BUSY_SUBMISSION_STATUSES:
             return None
 
@@ -3255,7 +3262,10 @@ class SessionService:
 
         completion_event = finalization_event(
             session_id,
-            "turn.completed" if self._session_status_from_runtime_result(runtime_result) != SessionStatus.interrupted else "turn.interrupted",
+            {
+                SessionStatus.interrupted: "turn.interrupted",
+                SessionStatus.paused: "turn.paused",
+            }.get(self._session_status_from_runtime_result(runtime_result), "turn.completed"),
             {
                 "turn_id": runtime_result.state["turn_id"],
                 "message": "User turn artifacts were persisted.",
@@ -3455,7 +3465,7 @@ class SessionService:
         control = self._ensure_control_metadata(session)
         if bool(control.get("preserve_resources")):
             return
-        if session.status != SessionStatus.completed:
+        if session.status not in {SessionStatus.completed, SessionStatus.paused}:
             return
         cleaned = await self._session_resource_service.cleanup_session(
             session.id,
@@ -3763,7 +3773,7 @@ class SessionService:
         derived_resumable = bool(control.get("is_resumable")) or (
             last_snapshot is not None
             and (
-                last_snapshot.stage in {"waiting_approval", "resumable"}
+                last_snapshot.stage in {"waiting_approval", "paused", "resumable"}
                 or (last_snapshot.stage == "interrupted" and has_pending_turn)
             )
         )
@@ -4025,6 +4035,8 @@ class SessionService:
             return SessionStatus.interrupted
         if runtime_result.state.get("termination_reason") == "interrupted":
             return SessionStatus.interrupted
+        if runtime_result.state.get("termination_reason") == "paused":
+            return SessionStatus.paused
         if runtime_result.approvals or runtime_result.snapshot.stage == "waiting_approval":
             return SessionStatus.waiting_approval
         return SessionStatus.completed
@@ -4035,6 +4047,8 @@ class SessionService:
             return "interrupted"
         if runtime_result.state.get("termination_reason") == "interrupted":
             return "interrupted"
+        if runtime_result.state.get("termination_reason") == "paused":
+            return "paused"
         if runtime_result.approvals or runtime_result.snapshot.stage == "waiting_approval":
             return "waiting_approval"
         if runtime_result.pending_turn:

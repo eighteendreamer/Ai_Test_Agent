@@ -60,6 +60,12 @@ class AgentLoop:
             self._apply_interrupt_state(current_state)
             if current_state["interrupt_requested"]:
                 return self._interrupt_result(current_state)
+            await self._apply_pause_state(current_state)
+            if current_state["pause_requested"]:
+                return self._pause_result(
+                    current_state,
+                    resume_at=str(current_state.get("resume_at") or "context_builder"),
+                )
 
             try:
                 result = await self._graph.ainvoke(current_state)
@@ -78,12 +84,18 @@ class AgentLoop:
             self._apply_interrupt_state(result)
             if result["interrupt_requested"]:
                 return self._interrupt_result(result)
+            await self._apply_pause_state(result)
+            resume_at = self._pause_resume_cursor(result)
+            if result["pause_requested"] and resume_at is not None:
+                return self._pause_result(result, resume_at=resume_at)
 
             if not result["continue_loop"]:
                 if self._error_recovery is not None:
                     self._error_recovery.clear_retry_count(str(result.get("session_id", "")))
+                result.pop("resume_at", None)
                 return result
 
+            result.pop("resume_at", None)
             append_graph_event(
                 result,
                 "runtime.loop_reenter",
@@ -138,6 +150,24 @@ class AgentLoop:
                 )
                 return
 
+            await self._apply_pause_state(current_state)
+            if current_state["pause_requested"]:
+                result = self._pause_result(
+                    current_state,
+                    resume_at=str(current_state.get("resume_at") or "context_builder"),
+                )
+                yield LoopEvent(
+                    type=LoopEventType.TURN_PAUSED,
+                    iteration=iteration,
+                    payload={"reason": result.get("pause_reason", ""), "resume_at": result["resume_at"]},
+                )
+                yield LoopEvent(
+                    type=LoopEventType.TURN_COMPLETED,
+                    iteration=iteration,
+                    payload={"termination_reason": "paused", "final_response_preview": ""},
+                )
+                return
+
             result = await self._graph.ainvoke(current_state)
 
             self._apply_interrupt_state(result)
@@ -158,6 +188,22 @@ class AgentLoop:
                         "termination_reason": "interrupted",
                         "final_response_preview": (result.get("final_response") or "")[:160],
                     },
+                )
+                return
+
+            await self._apply_pause_state(result)
+            resume_at = self._pause_resume_cursor(result)
+            if result["pause_requested"] and resume_at is not None:
+                result = self._pause_result(result, resume_at=resume_at)
+                yield LoopEvent(
+                    type=LoopEventType.TURN_PAUSED,
+                    iteration=iteration,
+                    payload={"reason": result.get("pause_reason", ""), "resume_at": result["resume_at"]},
+                )
+                yield LoopEvent(
+                    type=LoopEventType.TURN_COMPLETED,
+                    iteration=iteration,
+                    payload={"termination_reason": "paused", "final_response_preview": ""},
                 )
                 return
 
@@ -182,6 +228,7 @@ class AgentLoop:
                 )
 
             if not result["continue_loop"]:
+                result.pop("resume_at", None)
                 yield LoopEvent(
                     type=LoopEventType.TURN_COMPLETED,
                     iteration=iteration,
@@ -193,6 +240,7 @@ class AgentLoop:
                 )
                 return
 
+            result.pop("resume_at", None)
             append_graph_event(
                 result,
                 "runtime.loop_reenter",
@@ -219,6 +267,48 @@ class AgentLoop:
         session_id = str(state["session_id"])
         state["interrupt_requested"] = self._runtime_control.is_interrupt_requested(session_id)
         state["interrupt_reason"] = self._runtime_control.get_interrupt_reason(session_id)
+
+    async def _apply_pause_state(self, state: dict[str, Any]) -> None:
+        session_id = str(state["session_id"])
+        await self._runtime_control.refresh_pause_request(session_id)
+        state["pause_requested"] = self._runtime_control.is_pause_requested(session_id)
+        state["pause_reason"] = self._runtime_control.get_pause_reason(session_id)
+
+    def _pause_result(self, state: dict[str, Any], *, resume_at: str) -> dict[str, Any]:
+        reason = str(state.get("pause_reason") or "")
+        append_graph_event(
+            state,
+            "runtime.pause_applied",
+            "runtime",
+            "Runtime reached a safe graph boundary and persisted a pause checkpoint.",
+            pause_reason=reason,
+            resume_at=resume_at,
+            loop_iteration=state["loop_iteration"],
+        )
+        state["continue_loop"] = False
+        state["termination_reason"] = "paused"
+        state["control_state"] = "paused"
+        state["resume_at"] = resume_at
+        pending_turn = self._build_pending_turn(state, stage="paused")
+        existing_pending_turn = state.get("pending_turn")
+        if isinstance(existing_pending_turn, dict):
+            for key in ("waiting_tool", "waiting_tools"):
+                if key in existing_pending_turn:
+                    pending_turn[key] = deepcopy(existing_pending_turn[key])
+        state["pending_turn"] = pending_turn
+        return state
+
+    def _pause_resume_cursor(self, state: dict[str, Any]) -> str | None:
+        if state.get("pending_approvals"):
+            return None
+        if state.get("continue_loop"):
+            return "model_invoker"
+        pending_turn = state.get("pending_turn")
+        if isinstance(pending_turn, dict) and (
+            pending_turn.get("waiting_tool") or pending_turn.get("waiting_tools")
+        ):
+            return "model_invoker"
+        return None
 
     def _interrupt_result(self, state: dict[str, Any]) -> dict[str, Any]:
         """Build a terminal state for an interrupted turn."""
@@ -263,6 +353,8 @@ class AgentLoop:
             "pending_approvals": list(state.get("pending_approvals") or []),
             "loop_iteration": state.get("loop_iteration", 0),
             "termination_reason": state.get("termination_reason", ""),
+            "resume_at": state.get("resume_at", ""),
+            "pause_reason": state.get("pause_reason", ""),
         }
 
     def _decompose_graph_state(
