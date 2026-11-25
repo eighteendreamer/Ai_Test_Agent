@@ -33505,3 +33505,32 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services `
 | E 性能 Runner 原件与回读／§12.2、§13.1–13.4、§15；A3 cleanup receipt／§10.1、§11 | §780 staged workload 边界；§784 Runner；§791–§794 持久原件与 API 回读；§853 当前复验 | `Agent_Server/src/application/performance/jmeter_engine_adapter.py`、`tests/test_performance_jmeter_default_image_live.py`；本步无源码／测试行为变更 | 固定 JMeter 5.6.3 loopback ramp/smoke 1 passed；正式 Runner + 独立 PG19／Redis／RustFS、136 原件、两个独立 API PID 与 cleanup receipt 1 passed；JUnit 0 skip/failure/error；容器／网络／卷已清理 | 只复验固定 JMeter 当前 Runner smoke 与原件 API 下载链；用户自有业务目标的授权负载、正式容量／SLO 基线、批准负载计划与更高分级加压、AI 流式 TTFT／Token throughput／阶段耗时、完整 AgentCase／E3／E4 仍待；本步不替代 A2-2/A2-3/A3/B/C/D/F 的剩余验收 | 本节为仅记录当前源码复验的 docs 子步；commit ID 见交付 |
 
 本步继续复用固定 JMeter 5.6.3，不使用缓存的 5.5 冒充正式版本；不代表 E 或 A3 全阶段、用户业务目标、容量基线或整体 v4 完成。goal 保持 active；整体有效开发与验收估时仍粗略为 4–8 周，身份、供应商费用硬上限、目标授权、跨主机与发布窗口另计。
+
+## 854. v4 P0／§8.3、§15：审批恢复与 Delta/native terminal 当前完整消费组复验（2026-11-25）
+
+### 依据与范围
+
+承接 §53–§54 原审批恢复 `messages` 不等根因与固定版 Delta `task_path` 顺序修复、§830 的当前源码精确强杀样本以及 §833 的官方 Saver／Delta 当前复验。本步扩大当前 HEAD 回归范围，检查完整审批恢复模块与 Delta 顺序／native terminal 消费者同一运行；不改比较断言、忽略消息字段、变更源码或依赖，也不触碰共享 `bigdata-major` PostgreSQL／Redis。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。隔离入口先确认 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 和 Redis 8.10.3 DB15 `127.0.0.1:56379/15`：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services `
+  tests/test_framework_approval_recovery.py `
+  tests/test_framework_delta_replay_order.py `
+  tests/test_framework_native_terminal.py `
+  -q -x -rs --tb=short --junitxml=.codex-logs/p0-current-complete-consumers-20261125.xml
+# 70 passed／264.39 秒；JUnit 70 tests、0 failure、0 error、0 skip。
+```
+
+本组当前 checkout 的审批恢复合法／漂移分支、强杀恢复与原终态消费，以及 Delta 顺序和 native terminal 比较消费者全部通过。JUnit 在忽略日志目录留存。与 §830 的精确 `messages` 强杀样本复核一致；本步证明的是这三个完整测试模块，不外推到部署切换、一致备份、自然 H07 租约根因或整个 P0 完成。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3（原生终态与完整 `messages` 严格相等、合法与漂移分支）；C-H12／§13.3（Delta/native 当前消费者） | §53–§54 根因与修复；§830 精确样本；§833 Saver／Delta；§854 当前完整消费组 | `Agent_Server/tests/test_framework_approval_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`；本步无源码／测试行为变更 | 当前隔离 PG19／Redis 同次 70 passed；JUnit 0 skip/failure/error；无共享服务连接 | 只复验这三个当前模块；P0 的其它部署／备份恢复出口、C-H07 自然短租约首因、A2-2 个人 principal 与其余 A1/A2/A3/B/C/D/E/F、E3/E4 仍开放 | 本节仅记录当前源码复验；commit ID 见交付 |
+
+本步没有把完整测试模块的绿色结果扩大成 P0/H07 或整体 v4 完成；goal 继续 active，整体剩余有效开发与验收粗估 4–8 周，外部身份、供应商费用上限、真实目标授权、跨主机及发布等待另计。
