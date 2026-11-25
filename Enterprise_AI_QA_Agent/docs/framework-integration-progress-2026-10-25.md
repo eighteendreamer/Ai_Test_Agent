@@ -32984,6 +32984,6 @@ JUnit 保存在未跟踪 `Agent_Server/.codex-logs/d-code-review-tree-bootstrap-
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| D 代码审查首模式／§12.2（路径隔离结果经 bootstrap 传递） | §836 Runner 边界根因／修复；§837 本步消费回归 | `Agent_Server/tests/test_code_review_project_tree_boundaries.py::test_code_review_bootstrap_carries_only_scoped_tree_metadata`；生产代码未改 | 目标文件 3 passed／9.01 秒；完整 `test_code_review_*.py` 211 passed／19 skipped／33.02 秒 | 仅确认本地 bootstrap 继续消费受限树摘要；真实固定项目、治理 Runner／工作进程、完整审批恢复与流式、质量基线、SSH 集成和部署验收仍待；P0/H07 与 A1/A2/A3/B/C/E/F、E3/E4 仍开放 | 待提交 |
+| D 代码审查首模式／§12.2（路径隔离结果经 bootstrap 传递） | §836 Runner 边界根因／修复；§837 本步消费回归 | `Agent_Server/tests/test_code_review_project_tree_boundaries.py::test_code_review_bootstrap_carries_only_scoped_tree_metadata`；生产代码未改 | 目标文件 3 passed／9.01 秒；完整 `test_code_review_*.py` 211 passed／19 skipped／33.02 秒 | 仅确认本地 bootstrap 继续消费受限树摘要；真实固定项目、治理 Runner／工作进程、完整审批恢复与流式、质量基线、SSH 集成和部署验收仍待；P0/H07 与 A1/A2/A3/B/C/E/F、E3/E4 仍开放 | `d5b8e3ecb`（已提交且验证） |
 
 本步是 D 路径隔离的一个下游消费证据，不代表代码审查首模式或 v4 完成。整体 goal 继续 active；当前有效开发与验收粗估仍为 **4–8 周**，另计身份平台、供应商费用硬上限、真实目标授权、跨主机和发布窗口。
