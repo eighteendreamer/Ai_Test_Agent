@@ -34303,3 +34303,44 @@ git diff --check -- tests/test_resource_cleanup_worker_cli.py
 | A3／§10.1、§11、§13.3 H06（资源清理 Worker 协作停机）；§15 | §873 已提交停机实现；§874 独立解释器复验 | `Agent_Server/tests/test_resource_cleanup_worker_cli.py`：加入独立 Python 子进程的信号合同；生产源码未改 | 目标 2 passed；隔离 cleanup Worker／CLI 组 56 passed、0 skip/failure/error；compileall 与限定 diff check 通过 | 仅以 fake Worker 在独立解释器内自发 SIGTERM；未覆盖真实 `main()`、独立 Linux 部署容器、父进程向 CLI 发 SIGTERM、`--once` 信号窗口、Docker/Kali 资源矩阵、远端 Browser host 或 A3/H06 总验收。H07 自然短租约首因、A1/A2/B/C/D/E/F、E3/E4 继续开放 | 本节与测试同一中文提交；完整 ID 见交付报告 |
 
 本步缩小了“仅 pytest 主进程信号合同”的证据缺口，不代表部署级 SIGTERM、A3/H06 或整体 v4 完成。goal 保持 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO、供应商费用硬上限、真实业务目标授权、跨主机与发布窗口另计。
+
+## 875. v4 A3／§10.1、§11、§13.3 H06、§15：真实 CLI 主入口在隔离 PG／Redis 下的 SIGTERM 生命周期（2026-11-25）
+
+### 依据、范围与采用方式
+
+续 §873–§874。前两步分别验证 `_run_workers()` 的协作合同及独立 Python 进程；仍未经过 CLI `main()` 创建真实 stores、queues、lease manager 和三个 Worker 的启动／信号／关闭完整路径。本步扩展同一 CLI 测试，不修改生产源码或测试 API。
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/cli/run_resource_cleanup_worker.py::main()`／`_run()` 及 `ResourceCleanupWorker`、`RedisTaskWorker` 的真实构造顺序 → 核验真实服务连接建立后 SIGTERM 是否能从 CLI 入口传到既有 stop 生命周期并关闭连接 → 在独立 Python 子进程调用原 `main()`，先以 `assert_isolated_settings()` 确认 PG `127.0.0.1:55439/qa_agent_test` 与 Redis `127.0.0.1:56379/15`，仅为 Redis lease namespace 和 cleanup Stream 使用 UUID 前缀；消费组名沿用项目配置，但其所属 Stream 是本次唯一前缀。辅助线程等待真实 SIGTERM handler 安装且三个真实 `run()` 协程均已进入，再调用 `signal.raise_signal()`。PG store 初始化、Redis manager／queue 连接、三个 Worker 循环、`main()` 的 finally 关闭仍为真实实现。为免遍历或删除本机已有资源，只在子进程内将 Docker 容器 inventory 与 Browser process inventory 替换为空结果；没有创建、扫描或清理真实 Docker／Browser 资源。测试 finally 只删除本次随机 Redis namespace 键并断言其已清空；PG 仅执行现有 store 初始化，没有创建 cleanup receipt。
+
+### TDD 与实际验证
+
+先添加 live CLI 进程用例并以隔离服务运行。首次 Harness 红测 **1 failed**，失败断言只在 `stdout` 查找 `resource_cleanup_shutdown_requested`；真实子进程已输出 `cleanup_cli_main_returned`，失败报告同时显示结构化 shutdown 日志写在 `stderr`。这是项目日志流与 Harness 预期不一致，不是停机行为失败。保留第一次 JUnit，最小修正为合并 `stdout`／`stderr` 检查；随后又让辅助线程等待三个 Worker 的真实 `run()` 入口后再触发信号，避免在只安装 handler 时提前发信号。最终没有改弱 Worker stop、handler 恢复或进程退出断言。
+
+```powershell
+# 工作目录：`Agent_Server`
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py::test_cleanup_cli_main_stops_in_an_independent_process_on_sigterm `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-real-main-sigterm-target3-20261125.xml
+# 首轮 Harness 1 failed（日志在 stderr）；观测与启动握手修正后的当前源码 1 passed／3.62 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py tests/test_resource_cleanup_worker.py `
+  tests/test_resource_cleanup_entrypoint.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-real-main-consumers-final-20261125.xml
+# 隔离器确认 PostgreSQL 19.0／pgvector 0.8.6 与 Redis 8.10.3 DB15；84 passed／11.67 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_resource_cleanup_worker_cli.py
+git diff --check -- tests/test_resource_cleanup_worker_cli.py
+# compileall 与限定文件 diff check 通过
+```
+
+首次失败及通过后的 JUnit 均保留在忽略目录。该进程测试只连本项目独立 PG19 测试容器和 Redis DB15；随机前缀从空 namespace 开始，finally 后确认无残留。共享 `bigdata-major`／5432、模型供应商及业务目标未访问；Ruff 未安装，本步未运行 lint，也未安装依赖。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（资源清理服务启动、停止和派生状态隔离）；§15 | §873 SIGTERM 实现；§874 独立 fake Worker；§875 本步真实 CLI／PG／Redis 生命周期 | `Agent_Server/tests/test_resource_cleanup_worker_cli.py`：新增 live 独立进程调用真实 `main()` 的回归；生产源码未改 | 首轮 Harness 观测误差 1 failed；修正后当前源码目标 1 passed；cleanup CLI／Worker／entrypoint 84 passed、0 skip；compileall 与限定 diff check 通过 | Docker／Browser inventory 使用空替身，故未验非空资源的真实清理；信号在子进程辅助线程内触发，不是外部 orchestrator 发信号／Linux 容器部署演练；`--once`、远端 Browser host、H07 自然短租约首因、A3/H06 总验收以及 A1/A2/B/C/D/E/F、E3/E4 仍开放 | 本节与测试同一中文提交；完整 ID 见交付报告 |
+
+本步只证明真实 CLI 组装路径在隔离服务下能够协作停机，不证明外部资源清理效果或 A3/H06／全系统完成。goal 保持 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO、供应商费用硬上限、外部目标授权、跨主机及发布窗口另计。
