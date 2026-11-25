@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import platform
 import re
+import signal
 
 from src.core.config import get_settings
 from src.core.log_format import configure_logging
@@ -27,6 +29,8 @@ from src.runtime.resource_cleanup_worker import (
 )
 from src.runtime.resource_lease_manager import RedisResourceLeaseManager
 
+LOGGER = logging.getLogger(__name__)
+
 
 def _default_worker_id() -> str:
     host = re.sub(r"[^A-Za-z0-9_.-]", "_", platform.node() or "host")
@@ -39,6 +43,34 @@ def build_cleanup_callbacks(settings, *, manager=None, allocations=None, browser
         namespace=manager.namespace if manager is not None else "qa", docker=DockerManagementService(settings)),
         "browser": BrowserResourceCleanup(settings, allocations=browser_allocations,
             namespace=manager.namespace if manager is not None else "qa")}
+
+
+async def _run_workers(reaper, cleanup_worker, browser_cleanup_worker) -> None:
+    loop = asyncio.get_running_loop()
+    shutdown_requested = asyncio.Event()
+    received_signal: int | None = None
+
+    # No in-project counterpart (checked: src/cli worker entrypoints): bridge
+    # SIGTERM to cooperative stops so in-flight cleanup receipts can finish.
+    def request_shutdown(signum, _frame) -> None:
+        nonlocal received_signal
+        received_signal = signum
+        loop.call_soon_threadsafe(shutdown_requested.set)
+
+    workers = (reaper, cleanup_worker, browser_cleanup_worker)
+    previous_handler = signal.signal(signal.SIGTERM, request_shutdown)
+    try:
+        async with asyncio.TaskGroup() as group:
+            for worker in workers:
+                group.create_task(worker.run())
+            await shutdown_requested.wait()
+            LOGGER.info("resource_cleanup_shutdown_requested", extra={
+                "signal_number": received_signal,
+            })
+            for worker in workers:
+                worker.stop()
+    finally:
+        signal.signal(signal.SIGTERM, previous_handler)
 
 
 async def _run(*, once: bool, worker_id: str) -> None:
@@ -99,10 +131,7 @@ async def _run(*, once: bool, worker_id: str) -> None:
             print(f"resource_cleanup_reaped={count}")
             print(f"resource_cleanup_completed={cleaned}")
         else:
-            async with asyncio.TaskGroup() as group:
-                group.create_task(reaper.run())
-                group.create_task(cleanup_worker.run())
-                group.create_task(browser_cleanup_worker.run())
+            await _run_workers(reaper, cleanup_worker, browser_cleanup_worker)
     finally:
         reaper.stop()
         cleanup_worker.stop()

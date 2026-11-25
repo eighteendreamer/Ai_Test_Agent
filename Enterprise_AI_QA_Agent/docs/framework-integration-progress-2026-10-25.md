@@ -34212,3 +34212,52 @@ git diff --check -- tests/test_live_vector_rebuild_task_pipeline.py
 | A3／§10.1、§11、§13.3 H06（副本及索引派生状态在取消后的原投递恢复）；§15 | §860 首条副本 task cancel；§862 active pointer OS kill；§868–§869 副本写入／校验强杀；§872 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`：新增 `task_cancel_after_activation`、PG／Redis／PEL 中间事实断言及一次性激活暂停；生产源码未改 | 目标 1 passed；完整 pipeline 8 passed；A3 job／Outbox／Redis consumers 63 passed；JUnit 无 skip/failure/error；py_compile、diff check、PG／Redis 清理检查通过；首次 Harness 失败及修正已记录 | 只证明固定两条本地向量、隔离 PG19／RedisSearch、pytest 进程内取消与原 Stream delivery 恢复；真实 embedding provider、长驻／跨主机 Worker、远程资源清理、H07 自然租约首因、A3/H06 整体验收，以及 A1/A2/B/C/D/E/F、E3/E4 继续开放 | 本步测试与记录同一中文提交，未推送；完整 ID 见交付报告 |
 
 本步新增的是取消发生在索引已经可见、PG 终态尚未写入时的本地恢复证据；不代表整个 Memory、A3/H06 或全系统完成。goal 保持 active；整体剩余有效开发与验收仍粗估 4–8 周，SSO、真实供应商费用上限、业务目标授权、跨主机与发布窗口另计。
+
+## 873. v4 A3／§10.1、§11、§13.3 H06、§15：独立资源清理 CLI 的 SIGTERM 协作停机（2026-11-25）
+
+### 依据、范围与采用方式
+
+续 §870 的资源清理 reaper 循环恢复测试。当前 `run_resource_cleanup_worker._run(once=False)` 将 reaper、cleanup Stream consumer 与 browser-cleanup Stream consumer 放进同一 `TaskGroup`，但该 CLI 只在 `main()` 捕获 `KeyboardInterrupt`，没有 SIGTERM 到 Worker `stop()` 的协作路径。普通项目 CLI 当前也未提供可复用的 SIGTERM/asyncio 停机实现。
+
+参考位置 → 解决的问题 → 本项目采用方式：`ResourceCleanupWorker.run()`、`RedisTaskWorker.run()` 的现有 stop Event 与 `run_once()` 对尚未开始 delivery 的边界 → 让常驻 cleanup 进程收到容器常见 SIGTERM 后停止接收后续工作，并由原 `TaskGroup` 等待 Worker 退出，不直接取消进行中的 cleanup receipt → 新增单一 `_run_workers()` coordinator；保存并临时替换 SIGTERM handler，handler 仅通过 `loop.call_soon_threadsafe()` 投递 shutdown Event，协程记录 `resource_cleanup_shutdown_requested` 后调用三个 Worker 原有 `stop()`，TaskGroup 退出后恢复原 handler。没有改变 Redis ACK／receipt、lease TTL、retry 或未知外部效果规则。
+
+Python 3.11 官方 `signal` 文档确认 handler 在主 Python 线程执行且仅主线程可安装；`asyncio` Event Loop 文档说明 `call_soon_threadsafe()` 可用于跨线程提交回调。这里没有使用 Windows Selector Loop 不支持的 `add_signal_handler()`。依据：[`signal`](https://docs.python.org/3.11/library/signal.html)、[`asyncio` Event Loop](https://docs.python.org/3.11/library/asyncio-eventloop.html)。
+
+续接时 H07 仍未关闭：§764 的原参数 2 秒 Browser lease 样本在当前稳定参数复跑没有自然失租；§748 的共享 WSL 临时校时服务与 tick/frequency 对照仍观察到客体墙钟跳变，未定位写入者。该环境现象不由本 A3 子步修复，也没有继续修改共享时钟。
+
+### TDD 与实际验证
+
+先新增 `test_sigterm_stops_all_cleanup_workers_and_restores_previous_handler`。修改前 pytest 收集失败：cleanup CLI 没有 `_run_workers`，因此没有可触发、记录并协作停止三个 Worker 的入口。加入实现后的第一轮测试因替身拦截 pytest asyncio runner 自己的 SIGINT 安装而 `KeyError(SIGINT)`；这是 Harness 错误。测试改为在 `_run_workers()` 临时注册 handler 后真实调用 `signal.raise_signal(SIGTERM)`，确认三个 stop 均恰一次执行、三个协程退出且原 handler 恢复；没有模拟异步 Redis/PG故障。
+
+```powershell
+# 独立信号协作合同
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_resource_cleanup_worker_cli.py -q -x --tb=short
+# 1 passed；在 pytest 进程内触发 SIGTERM，非独立 CLI 子进程演练
+
+# 固定解释器、独立 PG19／pgvector 0.8.6 与 Redis 8.10.3 DB15
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py tests/test_resource_cleanup_worker.py `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-sigterm-consumers-20261125.xml
+# 55 passed，0 skip／failure／error
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_resource_leases.py::test_long_running_cleanup_reaper_recovers_after_transient_redis_error `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-reaper-live-20261125.xml
+# 1 passed；真实隔离 Redis 上一次性 RedisConnectionError 后 reaper 恢复并响应 stop
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src/cli/run_resource_cleanup_worker.py tests/test_resource_cleanup_worker_cli.py
+git diff --check
+# compileall 与 diff check 通过
+```
+
+首次非 live 消费组为 37 passed／18 skipped（PostgreSQL 门控），第一次隔离入口预检发现专用测试容器此前已停止，测试尚未启动。核对 `aiqa-v4-pg19-test` 固定镜像、独立卷 `aiqa-v4-pg19-test-data`、loopback 55439 与独立 Redis loopback 56379 后，仅启动这两个已授权测试容器；最终隔离消费组 55 项全部执行，无 skip。共享 `bigdata-major`／5432 未访问或重启。Ruff 当前环境未安装（`No module named ruff`），未安装依赖、未冒称 lint 通过。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（独立资源清理 CLI 的可协作停机）；§15 | §870 常驻 reaper 恢复；§873 本步 | `Agent_Server/src/cli/run_resource_cleanup_worker.py`；新增 `Agent_Server/tests/test_resource_cleanup_worker_cli.py`；`.gitignore` 仅加入该新测试的跟踪例外 | fail-first 缺入口；最终信号合同 1 passed，隔离 cleanup 消费组 55 passed／0 skip，真实 Redis reaper 恢复 1 passed；compileall／diff check 通过；Ruff 未安装 | 仅证明真实 SIGTERM handler 在 pytest 进程内可停三个 Worker，以及真实 Redis reaper 单进程循环；未证明独立 Linux CLI 子进程／部署 SIGTERM 生命周期、`--once` 信号窗口、Kali/Docker 资源全矩阵、远端 Browser host、A3/H06 总验收。H07 自然短租约首因、A1/A2/B/C/D/E/F、E3/E4 仍开放 | 本步源代码、测试与记录同一中文提交；完整 ID 见交付报告 |
+
+本步只补齐常驻资源清理 CLI 的协作式 SIGTERM 路径；不代表 A3/H06 或整体 v4 完成。goal 保持 active，整体有效开发与验收仍粗估 4–8 周，SSO、真实供应商硬费用上限、真实目标授权、跨主机与发布等待另计。
