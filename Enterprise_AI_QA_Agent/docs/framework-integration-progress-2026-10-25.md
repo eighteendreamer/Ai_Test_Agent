@@ -33878,3 +33878,28 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | P0／§8.3 原生 `messages` 严格比较；§15 P0 失败收敛依赖 | §54 根因与修复；§805–§808 正负分支；§830／§854 既有当前复验；§864 本次复验 | `Agent_Server/src/application/deep_agents/path_ordered_postgres_saver.py`、`native_terminal.py`；`test_framework_approval_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、`test_framework_approval_runtime.py`；本步无代码修改 | 精确强杀样本 1 passed；四个当前消费模块 135 passed；隔离 PG19／Redis DB15 | 此特定 `messages` 根因已确认，可继续其下游依赖工作；H07 自然短租约、P0 其它部署／一致备份出口、个人裁决 SSO，以及剩余 A1/A2/A3/B/C/D/E/F 与 E3/E4 均未关闭 | 本步为方案状态注释与复验记录同一提交；commit ID 以交付记录为准 |
 
 本步只关闭原始 `messages` 顺序漂移的当前失败收敛门，不把它扩大为 P0/H07 或整体 v4 完成。goal 继续 active；后续按 v4 §15 依赖推进剩余阶段，不重复实现已验证的 Delta 顺序修复。
+
+## 865. v4 A2-3／§10.1、§14.1、§15：普通消息与审批 projected settlement 当前联合复验（2026-11-25）
+
+### 计划状态差异与验证范围
+
+核对 v4 §10.1 的“projected 已保存、任务未 finish，当前准入未闭合”与后续进度记录：§835 已记录 Dispatcher 统一续租后的审批 settlement 完整模块，§859 记录普通消息 settlement 当前完整模块；该表述是实现前快照。近期代码在框架终态材料、Dispatcher 续租和任务诊断路径仍有提交，因此本步在当前 checkout 联合重跑两个完整消费模块，而不将历史结果直接叠加为当前源码通过。参考位置 → 解决的问题 → 本项目采用方式：`test_framework_projected_settlement.py`／`test_framework_approval_settlement.py` 的真实阶段、谱系、旧终态和强杀回归 → 确认普通消息与审批结果在 projected 后只结算原任务或有证明的 successor → 使用项目既有 `tests.isolated_live_services`，复用原 settlement／ACK 规则，不新增恢复路径。
+
+### 当前源码实际验证
+
+checkout 为 `229fc16b973427535c9507a1ea0b7f55c98bf4b6`，工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。测试入口确认 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；未连接共享 `bigdata-major`、真实供应商或业务目标。环境变量 `FRAMEWORK_BACKUP_POSTGRES_CONTAINER=aiqa-v4-pg19-test`。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_projected_settlement.py `
+  tests/test_framework_approval_settlement.py -q -x -rs --tb=short
+# 107 passed／701.07 秒；无失败输出
+```
+
+本次联合结果由当前 checkout 同一 pytest 进程产生；普通消息与审批模块均通过。没有发现需要的代码修复，因此本步没有制造红测、修改测试断言或变更生产代码。该结果仅证明本地 projected settlement 消费门，不扩展为 A2-3 全部署／跨主机验收，也不关闭 A2-2 资产前恢复、个人身份 SSO 或 H07。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（普通消息／审批 projected 后只结算原任务或有证明的 successor）；§15 | §835 审批 settlement；§859 普通消息 settlement；§865 当前联合复验 | `Agent_Server/tests/test_framework_projected_settlement.py`、`test_framework_approval_settlement.py`；本步无生产／测试行为修改 | 隔离 PG19／Redis DB15，联合运行 107 passed／701.07 秒，无失败输出 | 两模块的当前源码门已通过；A2-3 全部跨层／部署窗口、前置 A2-2 剩余资产／身份出口、H07、A3/B/C/D/E/F 与 E3/E4 仍开放 | 本步方案状态注释与复验记录同一提交；commit ID 以交付记录为准 |
+
+本步修正的是方案中的过时状态说明并刷新当前代码证据，不代表 A2-3 或整体 v4 完成；goal 继续 active，后续继续处理未关闭的技术出口。

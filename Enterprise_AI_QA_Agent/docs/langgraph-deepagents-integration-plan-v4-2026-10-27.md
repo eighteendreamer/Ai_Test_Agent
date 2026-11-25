@@ -388,6 +388,12 @@ A2-3 的结算协议补充如下，避免“只补 finish”在原任务已终�
 4. 后继只引用原应用提交／结果和原谱系，在 owner 短事务内领取、复核并记录结算；重复投递只确认原回执，阶段不倒退。
 5. 在 projected 后、后继领取后、结算提交后 ACK 前分别强杀，验证仅有一次有效结算且原终态不变。
 
+#### A2-3 当前状态核对（2026-11-25；保留方案快照）
+
+上表“当前准入未闭合”记录的是该契约尚待实现时的状态。后续实施记录 §834–§835 已验证 Dispatcher 统一续租后的普通消息与审批 settlement 当前模块；本次在 checkout `229fc16b973427535c9507a1ea0b7f55c98bf4b6` 再运行两个模块，`107 passed／701.07 秒`，隔离 PG19／Redis DB15。当前普通消息与审批 projected settlement 消费者可沿既有提交证明完成原任务或受限 successor 结算；没有回退执行阶段的迹象。
+
+这只关闭上述两类 projected settlement 的本地模块门，不等于完整 A2-3 跨主机／部署及全部强杀时序验收，也不替代前置 A2-2 的图终态资产空窗验收或 A2-2 个人 principal 身份条件；历史正文与原失败结果保留。
+
 `durability="sync"` 继续用于已有持久框架路径，但它不使 checkpoint、业务记录和外部效果成为整体事务。interrupt 恢复会重新进入相应节点；副作用需幂等或拆为独立步骤。[官方 Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)
 
 ### 10.2 证明只授予对应权限
