@@ -33736,3 +33736,36 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
 | A3／§10.1、§11、§13.3 H06（派生向量部分写入后的 owner 取消与原投递恢复）；§15 | §815–§817 既有副本／cleanup 回执；§857 完成链；§860 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 扩为完整执行与取消恢复两例；生产源码未改 | PG19／pgvector 0.8.6＋一次性 RediSearch DB0 live pipeline 2 passed；A3 消费组 63 passed；py_compile、限定路径 diff check 通过；Redis／PG／容器资源核验清理 | 只验证进程内取消后，派生副本可从同一原投递恢复；未覆盖 OS 级强杀／独立 Worker 进程／跨主机、真实 embedding provider、其它资源类型及 A3/H06 总体验收；H07、A2-2 无站点 SSO 的个人 principal、B/C/D/E/F 与 E3/E4 仍开放 | 本步测试与进度记录同一提交，commit ID 见后续章节 |
 
 本步没有发现生产缺陷或修改运行时行为；它补的是当前源码的真实服务接受窗口，不把合作式 task cancellation 夸大为硬杀恢复，也不代表 A3 或整体 v4 完成。goal 继续 active；整体有效开发与验收仍粗估 4–8 周，身份、供应商费用上限、真实目标授权、跨主机及发布窗口另计。
+
+## 861. v4 A3／§10.1、§11、§13.3 H06、§15：Memory 重建 Worker OS 强杀后的原投递恢复（2026-11-25）
+
+承接 §860 的进程内取消覆盖，补验 Worker OS 进程被直接终止的更强窗口。参考位置 → 解决的问题 → 本项目采用方式：`test_live_browser_leases.py::test_killed_worker_recovered_from_durable_browser_intent` 以 `multiprocessing.spawn` 和实际 `Process.kill()` 证明外部资源 helper 在 OS 强杀后依持久意图回收 → 避免把 task cancellation 的清理路径当作进程崩溃事实 → 本步沿用同类独立进程模式，但在真实 RediSearch 第一次向量 upsert 后强杀 worker，再由另一个 Python PID 从原 Redis PEL delivery 恢复。
+
+### 当前源码实际验证
+
+仅修改 `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`；生产代码未改。隔离目标为 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与专用 RedisSearch DB0。Redis 容器来自已缓存 digest `sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，无卷、128 MiB、仅 loopback `127.0.0.1:58641`，不拉镜像、不连接共享 PostgreSQL／Redis、供应商或业务目标。
+
+```powershell
+# 单独 OS 强杀节点
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill]' `
+  -q -x -rs --tb=short
+# 1 passed／4.91 秒；0 skip/failure/error
+
+# 完整 pipeline：正常、pytest task cancel、OS 进程 kill 后独立 Python 进程恢复
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_vector_rebuild_task_pipeline.py -q -x -rs --tb=short
+# 3 passed／6.34 秒；0 skip/failure/error/deselect
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
+  tests/test_live_vector_rebuild_task_pipeline.py
+# compile 通过；限定路径 git diff --check 通过
+```
+
+强杀 child 前由跨进程 Event 确认 Redis 已实际写入第一条向量。父进程随后核实 PG job 仍处于 `index_building`、attempts=1、replicated=0、无错误类型；Redis 文档存在、active pointer 未变，原 delivery 留在 pending。测试使用 PG 自身 `NOW()` 判断 lease 到期，再启动独立恢复 PID；恢复进程退出码为 0，job attempts=2、`index_activated`，Search 文档数 2、active version 正确、PEL 清空。专用 Redis DB0 最终 `DBSIZE=0`、`FT._LIST=[]`；PG 无本组 outbox／job 表残留；临时容器已移除、58641 端口释放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（部分副作用后的 OS Worker 强杀、pending 原投递与 PG lease 恢复） | §857 Outbox→索引激活；§860 task cancellation；§861 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 增加独立 spawned Worker 强杀与恢复场景；生产源码未改 | 单项 OS kill 1 passed；完整三路径 pipeline 3 passed；PG19＋隔离 RedisSearch；py_compile／diff check 通过；子进程、Redis、PG 与容器清理复核通过 | 只关闭 Memory rebuild 在第一条派生向量写后被 OS 强杀的本机恢复窗口；其它副作用阶段、独立常驻 Worker／跨主机、真实 embedding provider、Case 与 Browser/Docker 等其它资源及 A3/H06 总体验收仍待；H07、A2-2 身份、B/C/D/E/F 与 E3/E4 仍开放 | 本步测试与进度记录同一提交，commit ID 见后续章节 |
+
+本步证明的是一个固定向量夹具、首批写入窗口的 OS 级强杀恢复，不扩展为所有 kill 时点或跨主机结论，不代表 A3 或整体 v4 完成。goal 继续 active；整体有效开发与验收仍粗估 4–8 周，站点身份、供应商费用上限、真实业务目标授权、跨主机及发布窗口另计。
