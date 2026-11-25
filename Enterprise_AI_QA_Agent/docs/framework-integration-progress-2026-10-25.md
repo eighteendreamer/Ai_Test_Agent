@@ -33458,3 +33458,11 @@ failed 路径实际保存两次模型请求（task 调用和根图回答），�
 | P0 前置／§8.3；A2-2／§9.2、§10.1、§13.3 H05/H11、§15（failed callback 是必要材料；已终态图的资产空窗只读恢复） | §53–§54 原生 messages 根因；§830 P0 当前复核；§849 failed callback 持久化；§850 commit 映射；§851 本步 | `Agent_Server/tests/test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill`；既有 `runtime_adapter.py`、`runtime_service.py`、`turn_projection.py` 不变 | P0 精确强杀 1 passed／30 deselected；Delta/native 39 passed；failed callback 四协议 × 两时点 8 passed；completed 对照 8 passed；projection／adapter／event completion 236 passed；compileall／diff check 通过，均无 skip | 仅补齐可被 ToolNode 处理的 task 参数校验失败所触发 failed callback 终态空窗矩阵；未完成子代理模型异常仍无 native terminal 且不得导出；其余 A2-2 材料／无 SSO 的个人裁决身份、H07、A2-3/A3/B/C/D/E/F、真实供应商／领域 Runner／RustFS、跨主机与 E3/E4 仍开放 | 本步测试与记录同一提交，ID 见后续 §852 |
 
 本步只增加固定版本 SDK 与本地 loopback 的验收覆盖；不代表 A2-2、H05/H11、P0、任何领域 Runner 或整体 v4 完成。goal 保持 active；整体剩余有效开发与验收仍粗估 4–8 周，另计身份平台、供应商费用上限、真实目标授权、跨主机资源与发布窗口。
+
+## 852. v4 A2-2／§9.2、§10.1、§13.3 H05/H11、§15：登记 §851 failed callback 资产空窗覆盖提交（2026-11-25）
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2／§9.2、§10.1、§13.3 H05/H11（原生失败 callback 与完整图终态的只读资产空窗） | §849 failure callback 保存；§851 四协议 × 两个强杀时点；§852 提交映射 | `Agent_Server/tests/test_framework_terminal_gap.py::test_official_subagent_original_callbacks_and_stages_survive_asset_gap_kill` 与 §851 记录；无生产行为变更 | §851 所列 P0 精确强杀 1 passed、Delta/native 39 passed、failed callback 8 passed、completed 对照 8 passed、跨层消费 236 passed；compileall／diff check 通过 | 只关闭可处理 task 参数错误导致 failed callback 的四协议资产空窗子出口；SSO／个人 principal、未完成子代理模型异常、H07、A2-2 其它材料与剩余 A1/A2-3/A3/B/C/D/E/F、E3/E4 持续开放 | `6a6da4ddb`（已提交，未推送） |
+
+本节只登记 §851 提交身份，不增加验收范围，也不代表 A2-2 或整体目标完成。
