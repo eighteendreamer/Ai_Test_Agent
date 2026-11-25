@@ -33649,3 +33649,29 @@ live 正例断言 outbox relay 一次投递、Worker 消费一次、job 最终�
 | A3／§10.1、§11、§13.3 H06（Memory 向量重建任务与索引激活的当前 E2 消费链） | §815–§817 既有 Memory／Case 副本与清理回执；§857 本步 | 既有 Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py；test_vector_rebuild_job_store.py、test_vector_rebuild_task_dispatch.py、test_vector_rebuild_schema_lifecycle.py、test_memory_vector_rebuild.py、Outbox／Redis Worker／queue／retry 消费者；本步无源码／测试改动 | live PG19／pgvector 0.8.6＋专用 RedisSearch DB0 1 passed；消费者组 63 passed、无 skip；默认缺少 pg 工具的首次 setup error 已保留，选择隔离 PG 容器后 schema lifecycle 单项与全组通过；Redis／PG 测试资源核验清理 | 只验证固定两条向量、pytest 进程内 Worker 的 Memory rebuild task；真实 embedding provider、独立部署 Worker／跨主机、H06 中途强杀／资源恢复组合、其它 A3 资源与 A3 总体、H07 自然短租约、A2-2/A2-3、B/C/D/E/F、E3/E4 及全系统仍待 | 本节与进度记录同一提交，ID 见交付 |
 
 本步只关闭 Memory rebuild job／Outbox／RedisSearch 激活链的本机当前源码出口，不把 pgvector 已安装误写成真实 embedding 验收，也不把同进程 Worker 误写成独立 Worker。goal 继续 active；整体有效开发与验收粗估仍为 4–8 周，站点 SSO、供应商费用硬上限、真实目标授权、跨主机及发布窗口另计。
+
+## 858. v4 D／§12.2、§13.4、§15：代码审查质量捕获当前隔离持久链复验（2026-11-25）
+
+### 依据、范围与采用方式
+
+承接 §836–§848 的代码审查本地／SSH 来源边界、§849–§850 的评测质量捕获实现及 §857 后的当前源码状态。本步只验证已实现的“原始已提交代码审查 → 质量捕获”持久链：范围身份、冻结数据集与预跑声明、原始运行证明、模型调用与 token 测量、重复导出幂等，以及失败时不可发布的 CLI 报告。依据位置 → 解决的问题 → 本项目采用方式：`Agent_Server/scripts/capture_code_review_quality.py::_read_committed` 使用既有 application commit proof、runtime result binding、message stage 与模型账本 → 防止从最新文本或人工拼装结果生成评测捕获 → 通过既有集成 fixture 在隔离 PG／Redis 下读取当前代码，只执行测试声明的临时项目与任务，不改变业务实现或增加恢复路径。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。先经隔离入口只读核验 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`，再运行本测试文件：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_code_review_quality_capture.py -q -x -rs --tb=short
+# 4 passed／25.30 秒；0 skip、failure、error、deselect
+```
+
+四项包括有 usage／无 usage 两种原始捕获（2 个参数化实例）、来源及对象摘要漂移拒绝且无业务写入、CLI 失败先落 running 再落 failed 且 release_ready=false。任务、session、snapshot、消息、事件、阶段和模型账本由独立 PG fixture 创建并断言；临时 Redis key 与 PG 表由 fixture 清理。模型协议使用进程内受控 OpenAI Chat Completions 端点，固定 guidance 不形成真实模型质量分；对象客户端为受控 `_RustFSClient`，不是 RustFS 服务。CLI 失败用例在同一 pytest 进程内调用 CLI，不是独立 API／Worker 部署验收。无源码或测试行为变更，故没有人为制造红测，也没有运行 compileall。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2；质量基线与来源追溯／§13.4；当前源码复验／§15 | §849–§850 捕获实现与提交映射；§858 当前隔离复验 | `Agent_Server/scripts/capture_code_review_quality.py`；`Agent_Server/tests/test_code_review_quality_capture.py`；本步无代码／测试修改 | PG19／pgvector 0.8.6＋Redis 8.10.3 DB15 隔离入口；4 passed、0 skip/failure/error/deselect；fixture 持久资源清理通过 | 仅验证原始结果的本地合成捕获与持久证明链；真实供应商质量／计费和硬费用上限、已授权真实固定项目的基线、独立 API／Worker CLI、个人裁决身份（当前无站点 SSO）、全模式迁移、D 全阶段与 E3/E4 仍待。P0 其它部署／备份出口、H07、A1/A2/A3/B/C/E/F 及整体目标继续开放 | 本节与实施记录同一提交，commit ID 见后续章节 |
+
+本步只关闭代码审查质量捕获在隔离 PG／Redis 与受控本地 provider／对象客户端下的当前持久消费出口；不把受控回答登记为质量得分或供应商基线，不代表 D 或整体 v4 完成。goal 继续 active；整体有效开发与验收粗估仍为 4–8 周，身份平台、供应商费用上限、真实目标授权、跨主机与发布窗口另计。
