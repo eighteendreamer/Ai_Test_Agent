@@ -32952,3 +32952,38 @@ E:\MiniConda3\envs\Agent\python.exe -m py_compile `
 | D 代码审查首模式／§12.2（项目文件范围／路径隔离）；H11／§13.3（越界／异常证据明确处理） | §836 本步；此前 D 代码审查与质量基线记录 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_project_tree_boundaries.py`；`.gitignore` 精确白名单 | 修复前真实外部 symlink 样本计数 2；修复后目标 2 passed／8.67 秒、完整 `test_code_review_*.py` 210 passed／19 skipped／31.59 秒、`py_compile` 通过 | 仅关闭本地项目树扫描的 symlink 路径隔离子出口；真实固定项目、完整工具／恢复／流式链路、质量基线、SSH 跨层及部署验收仍待；A2-2 个人 principal 无现有 SSO，P0/H07、A1/A2/A3/B/C/E/F 及 E3/E4 仍开放 | `aecff82aa`（已提交且验证） |
 
 本步只报告本地树扫描边界与当前模块回归，不代表 D 代码审查模式完成或全系统接入完成。整体 goal 继续 active；当前有效开发与验收仍粗估 **4–8 周**，另计身份平台、第三方费用硬上限、目标授权、跨主机和发布窗口。
+
+## 837. v4 D／§12.2：项目树隔离结果经代码审查 Bootstrap 消费复验（2026-11-25）
+
+### 依据与范围
+
+§836 的真实失败与修复直接覆盖 `project-tree-scanner` Runner；v4 §12.2 的代码审查还会把树摘要装入 bootstrap 并传给后续审查上下文。本步只补这个既有消费关系的跨层回归，确认修复后的 `tree_summary`／`sample_files` 经真实本地来源加载和 `_build_code_review_bootstrap` 后仍保持相同路径边界，不修改生产行为。
+
+参考位置 → 解决的问题 → 本项目采用方式：`ToolRuntimeService._build_code_review_bootstrap` 中 `_run_project_tree_scanner` 结果到 bootstrap 字段的投影，以及 §836 的外部文件 symlink 失败样本 → 排除 Runner 单测通过但代码审查 bootstrap 消费时丢失边界的情况 → 新测试运行真实本地 source loader 与 tree scanner，使用相同的一个根内文件／一个根外目标链接；仅将无关的 Git diff reader 替换为成功空 diff，以免临时目录是否为 Git 仓库影响被测契约。根因红测和生产修复顺序见 §836；本步为修复后的消费回归。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，固定解释器 `E:\MiniConda3\envs\Agent\python.exe`。新增测试 `test_code_review_bootstrap_carries_only_scoped_tree_metadata` 检查 bootstrap 返回的扫描数、样本列表和 top-level entries，并确认根外目标名与内容未进入 bootstrap：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_code_review_project_tree_boundaries.py `
+  -q -x -rs --tb=short
+# 3 passed／9.01 秒。
+
+$files = Get-ChildItem tests -Filter 'test_code_review_*.py' -File | ForEach-Object { $_.FullName }
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest $files `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/d-code-review-tree-bootstrap-20261125.xml
+# 211 passed、19 skipped／33.02 秒；skip 仍是既有 MySQL／RustFS／独立 API／Worker／Provider 环境门控。
+```
+
+JUnit 保存在未跟踪 `Agent_Server/.codex-logs/d-code-review-tree-bootstrap-20261125.xml`，不提交。本步没有启动 PostgreSQL／Redis／MySQL、调用 Provider 或访问业务目标；没有改生产代码、依赖、API 或 schema。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2（路径隔离结果经 bootstrap 传递） | §836 Runner 边界根因／修复；§837 本步消费回归 | `Agent_Server/tests/test_code_review_project_tree_boundaries.py::test_code_review_bootstrap_carries_only_scoped_tree_metadata`；生产代码未改 | 目标文件 3 passed／9.01 秒；完整 `test_code_review_*.py` 211 passed／19 skipped／33.02 秒 | 仅确认本地 bootstrap 继续消费受限树摘要；真实固定项目、治理 Runner／工作进程、完整审批恢复与流式、质量基线、SSH 集成和部署验收仍待；P0/H07 与 A1/A2/A3/B/C/E/F、E3/E4 仍开放 | 待提交 |
+
+本步是 D 路径隔离的一个下游消费证据，不代表代码审查首模式或 v4 完成。整体 goal 继续 active；当前有效开发与验收粗估仍为 **4–8 周**，另计身份平台、供应商费用硬上限、真实目标授权、跨主机和发布窗口。

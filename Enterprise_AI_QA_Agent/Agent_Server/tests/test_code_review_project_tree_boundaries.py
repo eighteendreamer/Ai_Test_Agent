@@ -63,3 +63,50 @@ async def test_project_tree_scan_keeps_in_root_file_symlink_metadata(tmp_path):
 
     assert {item["path"] for item in result["sample_files"]} == {"inside.py", "inside-alias.py"}
     assert {item["size_bytes"] for item in result["sample_files"]} == {len(content)}
+
+
+@pytest.mark.asyncio
+async def test_code_review_bootstrap_carries_only_scoped_tree_metadata(tmp_path, monkeypatch):
+    root = tmp_path / "review-project"
+    root.mkdir()
+    inside_content = b"print('inside')\n"
+    (root / "inside.py").write_bytes(inside_content)
+
+    external = tmp_path / "outside-secret.py"
+    external.write_text("outside target must not enter the code review bootstrap\n" * 100, encoding="utf-8")
+    (root / "linked.py").symlink_to(external)
+
+    service = ToolRuntimeService()
+
+    async def no_diff(arguments, context):
+        return {
+            "ok": True,
+            "diff_mode": "working_tree",
+            "commit_range": "",
+            "status_lines": [],
+            "diff_stat": "",
+            "diff_text": "",
+            "truncated": False,
+        }
+
+    monkeypatch.setattr(service, "_run_project_diff_reader", no_diff)
+    bootstrap = await service._build_code_review_bootstrap(
+        {"root_path": str(root), "max_depth": 4, "max_files": 50},
+        ToolExecutionContext(
+            session_id="tree-bootstrap-session",
+            turn_id="tree-bootstrap-turn",
+            trace_id="tree-bootstrap-trace",
+            user_message="Review the selected project.",
+            normalized_input="review project",
+            context_bundle={},
+        ),
+    )
+
+    assert bootstrap["ok"] is True
+    assert bootstrap["tree_summary"]["scanned_file_count"] == 1
+    assert bootstrap["sample_files"] == [
+        {"path": "inside.py", "extension": ".py", "size_bytes": len(inside_content)}
+    ]
+    assert {entry["name"] for entry in bootstrap["tree_summary"]["top_entries"]} == {"inside.py"}
+    assert external.name not in repr(bootstrap)
+    assert external.read_text(encoding="utf-8") not in repr(bootstrap)
