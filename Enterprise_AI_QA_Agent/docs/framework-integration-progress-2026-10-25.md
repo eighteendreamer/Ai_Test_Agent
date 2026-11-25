@@ -33028,6 +33028,6 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest $files `
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| D 代码审查首模式／§12.2（来源概览与树摘要采用相同文件范围）；H11／§13.3（根外／异常材料明确排除） | §836 Runner 树隔离；§837 bootstrap 消费；§838 本步修复 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_project_tree_boundaries.py` | 修复前真实 bootstrap 红测 1 failed；修复后目标 3 passed／4.81 秒，完整 `test_code_review_*.py` 211 passed／19 skipped／27.07 秒，`py_compile` 通过 | 仅关闭本地来源概览和树摘要的 symlink 边界不一致；真实固定项目、治理 Runner／工作进程、完整审批恢复与流式、质量基线、SSH 集成和部署验收仍待；H07 自然短租约、A2-2 身份及 A1/A2/A3/B/C/D/E/F 其余目标、E3/E4 仍开放 | 待提交 |
+| D 代码审查首模式／§12.2（来源概览与树摘要采用相同文件范围）；H11／§13.3（根外／异常材料明确排除） | §836 Runner 树隔离；§837 bootstrap 消费；§838 本步修复 | `Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_project_tree_boundaries.py` | 修复前真实 bootstrap 红测 1 failed；修复后目标 3 passed／4.81 秒，完整 `test_code_review_*.py` 211 passed／19 skipped／27.07 秒，`py_compile` 通过 | 仅关闭本地来源概览和树摘要的 symlink 边界不一致；真实固定项目、治理 Runner／工作进程、完整审批恢复与流式、质量基线、SSH 集成和部署验收仍待；H07 自然短租约、A2-2 身份及 A1/A2/A3/B/C/D/E/F 其余目标、E3/E4 仍开放 | `f3a82b2d9`（已提交且验证） |
 
 本步修复的是两条来源读取路径的边界错位，不代表 D 或全系统完成。整体 goal 继续 active；当前有效开发与验收粗估 **4–8 周**，另计身份平台、供应商费用硬上限、真实目标授权、跨主机与发布窗口。
