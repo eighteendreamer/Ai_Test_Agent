@@ -34261,3 +34261,45 @@ git diff --check
 | A3／§10.1、§11、§13.3 H06（独立资源清理 CLI 的可协作停机）；§15 | §870 常驻 reaper 恢复；§873 本步 | `Agent_Server/src/cli/run_resource_cleanup_worker.py`；新增 `Agent_Server/tests/test_resource_cleanup_worker_cli.py`；`.gitignore` 仅加入该新测试的跟踪例外 | fail-first 缺入口；最终信号合同 1 passed，隔离 cleanup 消费组 55 passed／0 skip，真实 Redis reaper 恢复 1 passed；compileall／diff check 通过；Ruff 未安装 | 仅证明真实 SIGTERM handler 在 pytest 进程内可停三个 Worker，以及真实 Redis reaper 单进程循环；未证明独立 Linux CLI 子进程／部署 SIGTERM 生命周期、`--once` 信号窗口、Kali/Docker 资源全矩阵、远端 Browser host、A3/H06 总验收。H07 自然短租约首因、A1/A2/B/C/D/E/F、E3/E4 仍开放 | 本步源代码、测试与记录同一中文提交；完整 ID 见交付报告 |
 
 本步只补齐常驻资源清理 CLI 的协作式 SIGTERM 路径；不代表 A3/H06 或整体 v4 完成。goal 保持 active，整体有效开发与验收仍粗估 4–8 周，SSO、真实供应商硬费用上限、真实目标授权、跨主机与发布等待另计。
+
+## 874. v4 A3／§10.1、§11、§13.3 H06、§15：资源清理 Worker 信号合同的独立进程复验（2026-11-25）
+
+### 依据、范围与采用方式
+
+续 §873。§873 已实现并提交 SIGTERM 到三个 cleanup Worker 的协作停机，但当时测试只在 pytest 进程内触发信号，实施记录将独立进程信号生命周期列为剩余出口。本步补充一个独立 Python 解释器复验，确认运行时 handler 安装、Worker stop 与旧 handler 恢复合同在 pytest 之外的进程中成立；本步不改生产源码，也不把它扩大成 CLI 部署演练。
+
+参考位置 → 解决的问题 → 本项目采用方式：`Agent_Server/tests/test_resource_cleanup_worker_cli.py::test_sigterm_stops_all_cleanup_workers_and_restores_previous_handler` 的同进程合同与 §873 的 SIGTERM 协作实现 → 排除仅依赖 pytest 主进程信号状态的验证偏差 → 新测试由 `subprocess.run()` 启动当前固定 Python 解释器，在子进程内导入真实 `_run_workers()`、启动三个 stop-aware fake Worker，再调用 `signal.raise_signal(SIGTERM)`；子进程断言每个 Worker 恰好 stop 一次、协程退出且原 handler 恢复，父进程检查退出码并保留 stdout／stderr 诊断。该 Harness 使用真实 Python signal handler 和 TaskGroup，但 Worker 为替身，信号由子进程自行触发，并非父进程向真实 CLI 发信号。
+
+### TDD 与当前源码验证
+
+这是针对 §873 明确列出的证据缺口增加测试，没有新产品行为或生产代码变更，因此没有人为制造产品代码红测。断言在被测子进程内执行；若 handler 未安装、stop 数量错误、TaskGroup 未退出或 handler 未恢复，子进程会以断言失败退出，父测试随之失败。
+
+```powershell
+# 工作目录：`Agent_Server`
+# 目标信号合同（固定 Python 3.11.18）
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_resource_cleanup_worker_cli.py -q -x --tb=short
+# 2 passed／2.48 秒（含同进程与独立解释器合同）
+
+# 固定解释器、专用 PG19／pgvector 0.8.6 与 Redis 8.10.3 DB15
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py tests/test_resource_cleanup_worker.py `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-sigterm-independent-process-20261125.xml
+# 隔离器确认 PostgreSQL 19.0／pgvector 0.8.6 127.0.0.1:55439 与 Redis 8.10.3 DB15 127.0.0.1:56379；56 passed／13.13 秒
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/cli/run_resource_cleanup_worker.py tests/test_resource_cleanup_worker_cli.py
+git diff --check -- tests/test_resource_cleanup_worker_cli.py
+# compileall 与限定文件 diff check 通过
+```
+
+一次从项目根目录误用 `src/...`、`tests/...` 的 `compileall` 命令输出 `Can't list`；这是相对路径错误，随后在 `Agent_Server` 工作目录按上述命令重跑并通过，不是源码失败。隔离器仅访问 `aiqa-v4-pg19-test` 和 Redis DB15；共享 `bigdata-major`／5432 没有访问、修改或重启。Ruff 未安装，本步未运行 lint，也未安装依赖。JUnit 结果保留在忽略目录，不提交。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（资源清理 Worker 协作停机）；§15 | §873 已提交停机实现；§874 独立解释器复验 | `Agent_Server/tests/test_resource_cleanup_worker_cli.py`：加入独立 Python 子进程的信号合同；生产源码未改 | 目标 2 passed；隔离 cleanup Worker／CLI 组 56 passed、0 skip/failure/error；compileall 与限定 diff check 通过 | 仅以 fake Worker 在独立解释器内自发 SIGTERM；未覆盖真实 `main()`、独立 Linux 部署容器、父进程向 CLI 发 SIGTERM、`--once` 信号窗口、Docker/Kali 资源矩阵、远端 Browser host 或 A3/H06 总验收。H07 自然短租约首因、A1/A2/B/C/D/E/F、E3/E4 继续开放 | 本节与测试同一中文提交；完整 ID 见交付报告 |
+
+本步缩小了“仅 pytest 主进程信号合同”的证据缺口，不代表部署级 SIGTERM、A3/H06 或整体 v4 完成。goal 保持 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO、供应商费用硬上限、真实业务目标授权、跨主机与发布窗口另计。
