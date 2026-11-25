@@ -33942,3 +33942,36 @@ git diff --check -- Agent_Server/tests/test_case_embedding_completion.py
 | A3／§10.1、§11、§13.3 H06（Case Embedding completion 已提交、原 Redis delivery 尚未 ACK 时 OS Worker 强杀与原投递恢复）；§15 | §430–§456 case embedding 原子 application／receipt；§751、§815、§817 DB0 replica 消费；§863 Memory ACK 空窗；§866 本步 | `Agent_Server/tests/test_case_embedding_completion.py`：扩展原 producer helper 支持真实 RedisTaskWorker，并新增 completed→pending→OS kill→replacement reclaim／ACK 用例；生产代码未改 | 目标 1 passed；最终新增目标＋两个既有独立 producer 强杀窗口＋embedding job recovery 模块 34 passed；JUnit 无 skip/failure/error；py_compile／diff check 通过；PG／Redis 表与 Stream cleanup 断言通过 | 只验证固定 SDK＋loopback provider、真实 PG、Redis Stream 的 Case Embedding 原任务确认窗口；不证明真实供应商、RedisSearch replica DB0、本机以外 Worker、跨主机、H07 或 A3 总体验收；A2-2 身份、A2-3 其它部署、B/C/D/E/F 与 E3/E4 继续开放 | `359ea31cb07a0160301677609276d71033096c7c`（已提交） |
 
 本步补足的是 Case Embedding 原件完成后到 Redis ACK 的独立进程证据；不代表 Case Embedding provider／replica 或 A3、H06、整体 v4 完成。goal 保持 active，整体剩余有效开发与验收仍粗估 4–8 周，身份、供应商费用硬上限、业务目标授权、跨主机与发布窗口另计。
+
+## 867. v4 P0／C-H12／§8.3、§13.3：固定版官方 Saver conformance 与 Delta/fencing 当前源码复验（2026-11-25）
+
+### 依据、范围与当前事实
+
+承接 §833 已核验的固定官方 revision／17 文件摘要门、项目 Delta 能力负控制与当前 saver／fencing 回归；§833 后代码提交未改 saver 实现，但当前 checkout 已前进到 `4a87c239be14733e39089283021b87d6f16a7d45`，故重新运行同一严格消费组，避免沿用前一 HEAD 的绿色结果。继续复用锁定 `langgraph-checkpoint-postgres==3.1.2` 的原样官方源码 `.codex-logs/d315/upstream` 与现有 `tests/test_framework_saver_conformance.py`；不升级依赖、不改生产代码、测试契约或 owner 权限。
+
+参考位置 → 解决的问题 → 本项目采用方式：固定 conformance revision `fde3068970679184b68d3d068a92c83c966a4888`、17 个逐文件 SHA256、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py` → 确认官方基础 checkpoint、项目支持的 Delta history 与应用 owner fence 在当前源码仍一致，并确认不支持的管理扩展没有被误开放 → 通过既有 `tests.isolated_live_services` 在独立 schema 运行原样官方套件、负控制与项目消费者，不授权官方套件访问共享数据库或应用 owner namespace。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。隔离入口核验 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；官方源码按固定 revision 和文件摘要逐项核对通过：
+
+```powershell
+$env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=(Resolve-Path '.codex-logs/d315/upstream').Path
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_saver_conformance.py `
+  tests/test_framework_checkpoint_fencing.py `
+  tests/test_framework_delta_replay_order.py `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/p0-saver-conformance-after-4a87c239.xml
+# 23 passed／30.28 秒；JUnit 23 tests、0 failure、0 error、0 pytest skip
+```
+
+官方报告：`put=17`、`put_writes=10`、`get_tuple=10`、`list=16`、`delete_thread=5`、`delta_channel_history=8`，共 66 个支持能力用例，均 passed、0 failed、0 capability skip。`delete_for_runs`、`copy_thread`、`prune` 三项为未检测／unsupported，各自 conformance 结果记 1 capability skip；这不是 pytest skip，也不报告为已支持。负控制结果再次显示官方 aggregate `FULL` 仍可能伴随 `delta_channel_history.detected=false`，本项目 `assert_storage_contract` 因缺少 Delta reader 按预期拒绝，证明项目 gate 不依赖 aggregate 标签。测试结束后用绑定参数执行只读 schema 查询，`conform_test_%` 残留为空；fixture 与当前查询均未修改共享服务或数据库。
+
+诊断过程记录：首次只读盘点 SQL 将 LIKE 通配 `%` 写成未绑定常量，psycopg 按占位符规则报 `ProgrammingError: only '%s', '%b', '%t' are allowed as placeholders`；未执行任何写语句。查阅同文件 §833 已记录的 SQLAlchemyCursor／psycopg 参数契约后改用绑定 pattern `("conform_test_%",)`，重跑查询成功且残留为 0。这是辅助盘点命令失败，不影响 pytest／测试数据库；保留原输出于本轮工具记录，未将其算作测试失败。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3（固定 saver Delta 与原生写入顺序）；C-H12／§13.3（官方 saver 能力、Delta reader 与 owner fence） | §54 根因修复；§312／§719／§804 历史 conformance；§833 前一当前 HEAD；§867 本步 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_checkpoint_fencing.py`、`test_framework_delta_replay_order.py`；本步没有代码／测试行为修改 | 当前 checkout `4a87c239b`：固定 revision／17 文件摘要；独立 PG19／Redis 23 passed、0 pytest skip；官方支持能力 66 用例通过；Delta 缺失负控制被项目 gate 拒绝；隔离 conformance schema 残留 0 | 仅复验官方 saver 基础能力、Delta 顺序、owner fence 子出口；三个管理扩展仍未支持。H07 自然短租约首因、P0 其它一致备份／部署出口、A2-2 个人 principal、A2-3/A3/B/C/D/E/F 与 E3/E4 继续开放 | 本步只更新实施记录，独立提交 ID 见后续映射 |
+
+本步是当前源码复验，不新增或开放 saver 能力，不把 C-H12 子出口扩大为完整 P0/H07 或全系统完成；goal 保持 active，整体有效开发与验收估时仍为 4–8 周，身份、供应商费用上限、业务目标授权、跨主机与发布窗口另计。
