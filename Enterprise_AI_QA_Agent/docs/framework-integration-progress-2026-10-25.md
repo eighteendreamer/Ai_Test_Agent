@@ -33769,3 +33769,34 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
 | A3／§10.1、§11、§13.3 H06（部分副作用后的 OS Worker 强杀、pending 原投递与 PG lease 恢复） | §857 Outbox→索引激活；§860 task cancellation；§861 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 增加独立 spawned Worker 强杀与恢复场景；生产源码未改 | 单项 OS kill 1 passed；完整三路径 pipeline 3 passed；PG19＋隔离 RedisSearch；py_compile／diff check 通过；子进程、Redis、PG 与容器清理复核通过 | 只关闭 Memory rebuild 在第一条派生向量写后被 OS 强杀的本机恢复窗口；其它副作用阶段、独立常驻 Worker／跨主机、真实 embedding provider、Case 与 Browser/Docker 等其它资源及 A3/H06 总体验收仍待；H07、A2-2 身份、B/C/D/E/F 与 E3/E4 仍开放 | 本步测试与进度记录同一提交，commit ID 见后续章节 |
 
 本步证明的是一个固定向量夹具、首批写入窗口的 OS 级强杀恢复，不扩展为所有 kill 时点或跨主机结论，不代表 A3 或整体 v4 完成。goal 继续 active；整体有效开发与验收仍粗估 4–8 周，站点身份、供应商费用上限、真实业务目标授权、跨主机及发布窗口另计。
+
+## 862. v4 A3／§10.1、§11、§13.3 H06、§15：active pointer 提交后、PG job 终态前 OS 强杀恢复（2026-11-25）
+
+承接 §861 在首条副本写入后的 Worker 强杀矩阵，继续覆盖 `MemoryVectorRebuildService` 完整验证并调用 `RedisVectorStore.activate_index` 成功，但 `VectorRebuildTaskHandler` 尚未执行 `PostgresVectorRebuildJobStore.complete` 的提交空窗。依据现有调用顺序 → 解决 Redis 已发布 active version、PG 仍非终态时投递再次接管的风险 → 子进程在真实 `SET active_key` 返回后暂停，由父测试强杀；新 PID 领取原 PEL delivery，重新验证并幂等激活同一版本，之后才完成 PG job。
+
+### 当前源码实际验证
+
+仅扩展 `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 的 OS kill 参数矩阵；生产代码未改。使用隔离 PG19／pgvector 0.8.6 与专用 RedisSearch DB0（缓存镜像，无卷、128 MiB、loopback `127.0.0.1:58641`），未连接共享服务、供应商或业务目标。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_activation]' `
+  -q -x -rs --tb=short
+# 1 passed／5.09 秒；0 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_vector_rebuild_task_pipeline.py -q -x -rs --tb=short
+# 正常、task cancel、首条写后强杀、激活后强杀四路径：4 passed／9.74 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
+  tests/test_live_vector_rebuild_task_pipeline.py
+# compile 通过；限定路径 git diff --check 通过
+```
+
+新的强杀样本中，父进程只在 Redis 返回 active version 后杀死 child；此时 PG job 为 `index_validating`、attempts=1、replicated=2，active pointer 已指向目标版本，原 Redis delivery pending。测试等待 PG 自身时间的 lease 到期后启动独立恢复 PID，最终 job attempts=2 且 `index_activated`，Search 文档仍为 2，active pointer 保持目标版本，PEL 清空。收尾 Redis DB0 `DBSIZE=0`、`FT._LIST=[]`，PG 临时 job/outbox 表清理，专用容器移除且端口释放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（派生索引已激活、job 未终态时 OS Worker 强杀与恢复） | §857 完成链；§860 task cancellation；§861 首条写后强杀；§862 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`；本步无生产代码变更 | active-before-PG-complete 单项 1 passed；四路径完整 live pipeline 4 passed；PG19＋独立 RedisSearch；py_compile／diff check 和 PG/Redis/容器清理核验通过 | 只验证 Memory rebuild 在 active pointer 已切、PG terminal 未写窗口；其他 kill 点、真实 embedding provider、常驻 Worker／跨主机、其它资源类型及 A3/H06 总体验收仍待；H07、A2-2 身份、B/C/D/E/F 与 E3/E4 仍开放 | 本步测试与进度记录同一提交，commit ID 见后续章节 |
+
+本步只验证已验证派生索引的重复激活与 PG 终结恢复，不将四个本地窗口扩大为所有故障点，也不代表 A3 或整体 v4 完成。goal 保持 active；整体有效开发与验收仍粗估 4–8 周，身份平台、供应商费用上限、业务目标授权、跨主机及发布窗口另计。
