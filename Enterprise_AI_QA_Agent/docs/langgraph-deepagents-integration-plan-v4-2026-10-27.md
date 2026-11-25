@@ -72,6 +72,14 @@ Deep Agents 的审批使用 LangGraph interrupt，不是另一套独立审批引
 
 证据登记统一保存：代码提交／工作区摘要、测试选择、真实命令、环境、时间、passed/failed/skipped/deselected、替身范围及原日志位置。实施记录追加事实，不用新记录抹掉旧失败。
 
+#### 状态核对（2026-11-25；保留上述历史失败）
+
+上文“根因未复现或确定”和续接组结果描述保留为 v4 编写时的历史快照。后续实施记录 §54 已用原强杀样本与确定性反例定位并修复固定版 PostgreSQL Delta saver 的 sibling write 排序：固定 LangGraph 按 `task_path` 合并写入，固定 saver 曾按散列 `task_id` 读取；修复按既存 `task_path`／`idx` 排序并继续使用官方 Delta reducer。§830、§854 留有后续当前源码复验记录。
+
+本次在 checkout `fcfc87cf0f91194b289b4383dab9fefae2cfbef4` 重新运行原精确审批恢复样本 `test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]`，`1 passed／41.16 秒`；随后运行审批恢复、Delta 回放、原生终态、审批 Runtime 四个模块，`135 passed／373.00 秒`。`tests.isolated_live_services` 确认目标为隔离 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。当前 `PathOrderedPostgresSaver` 仍按路径排序，native terminal 消费仍严格保留原生 `messages` 身份、顺序、内容块及 metadata 比较；没有忽略 `messages` 或改变比较器。
+
+因此，原始 `messages` 顺序漂移的根因与当前回归出口已核实，满足 §15 中该 P0 失败收敛依赖，可推进不依赖其他未决条件的后续阶段。此更新不删除原失败记录、不宣称 H07 自然短租约、P0 的全部部署／备份出口或整体 v4 已完成；其他正负分支证据见实施记录 §805–§808、§833–§854。
+
 ## 3. 总体架构、模块边界与编排权
 
 ```text

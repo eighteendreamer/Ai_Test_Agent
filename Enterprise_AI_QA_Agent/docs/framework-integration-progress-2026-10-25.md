@@ -33845,3 +33845,36 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -m py_compile `
 | A3／§10.1、§11、§13.3 H06（PG 终态提交后、原 Redis delivery ACK 前的 OS Worker 强杀与恢复）；§15 | §857 完成链；§860 进程内取消；§861 首条写后强杀；§862 active pointer 后强杀；§863 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py` 增加 `worker_process_kill_after_pg_complete`；生产源码未改 | PG19／pgvector 0.8.6＋专用 RedisSearch DB0；单项 1 passed、完整 pipeline 5 passed、A3 消费组 63 passed；py_compile／diff check 通过；PG／Redis／容器资源清理核验通过 | 只验证 Memory rebuild 在 PG 终态后、Redis ACK 前的本机进程强杀窗口；常驻 Worker／跨主机、真实 embedding provider、其它资源类型和 A3/H06 总体验收仍待；H07、A2-2 个人身份、B/C/D/E/F 与 E3/E4 仍开放 | 本步测试与进度记录同一提交；commit ID 以交付记录为准 |
 
 本步为当前实现补充一个尚未覆盖的确认窗口证据，不把本地固定 Memory fixture 扩大为生产 provider、所有 Worker 部署形态或整体 A3 完成。goal 保持 active；整体有效开发与验收仍粗估 4–8 周，站点身份、供应商费用上限、真实业务目标授权、跨主机及发布窗口另计。
+
+## 864. v4 P0／§8.3、§15：重新核实原审批恢复 native messages 差异与依赖门（2026-11-25）
+
+本步先核对 v4 §2.2 的历史状态与 §52 后的实施事实：v4 中“根因未复现或确定”是 2026-10-27 编写时的快照；§54 已保留真实红测、固定版本根因和排序修复，§830／§854 有后续当前源码复验。为保留历史失败，本次不改写原段落，而在 v4 §2.2 增加日期明确的状态注释。`docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md` 的既有未提交修改与 `Agent_Server/.codex-logs/` 私有证据均未修改、未纳入提交。
+
+### 根因、当前实现与真实样本
+
+真实失败最初表现为 5 条 `messages` 数量相同而第 2、3 条 sibling tool result 顺序颠倒，导致恢复输出与原生终态严格比较失败。§54 的固定版源码核对和确定性红测表明，LangGraph 按 `task_path` 应用并行 writes，锁定的 Postgres saver 却按非语义的散列 `task_id` 重放；项目现有修复只恢复写入路径顺序并沿用官方 reducer／祖先遍历。当前 `PathOrderedPostgresSaver._load_writes` 仍以 `(task_path, task_id, idx)` 排序，`native_terminal.py` 仍校验完整原生状态与消息，没有放宽字段等价。
+
+### 当前 checkout 实际复验
+
+基线为 `fcfc87cf0f91194b289b4383dab9fefae2cfbef4`。只读 `git status` 发现既有 v3 草稿修改和私有 `.codex-logs/` 未跟踪文件；P0 源码无未提交改动。隔离入口核验 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`，没有连接共享 `bigdata-major`。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# 1 passed／41.16 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_approval_recovery.py tests/test_framework_delta_replay_order.py `
+  tests/test_framework_native_terminal.py tests/test_framework_approval_runtime.py `
+  -q -x -rs --tb=short
+# 135 passed／373.00 秒；无失败输出
+```
+
+精确原失败身份和四模块消费组在当前源码通过。本步没有代码行为变更，未为“测试先红”制造人为失败；旧红测仍保留在 §54，当前真实正例与合法／漂移边界回归见 §805–§808、§830、§833、§854。PowerShell 运行时只读核验显示 PG19 与 Redis DB15 均仍由独立测试容器提供，未操作共享数据库或修改数据库配置。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3 原生 `messages` 严格比较；§15 P0 失败收敛依赖 | §54 根因与修复；§805–§808 正负分支；§830／§854 既有当前复验；§864 本次复验 | `Agent_Server/src/application/deep_agents/path_ordered_postgres_saver.py`、`native_terminal.py`；`test_framework_approval_recovery.py`、`test_framework_delta_replay_order.py`、`test_framework_native_terminal.py`、`test_framework_approval_runtime.py`；本步无代码修改 | 精确强杀样本 1 passed；四个当前消费模块 135 passed；隔离 PG19／Redis DB15 | 此特定 `messages` 根因已确认，可继续其下游依赖工作；H07 自然短租约、P0 其它部署／一致备份出口、个人裁决 SSO，以及剩余 A1/A2/A3/B/C/D/E/F 与 E3/E4 均未关闭 | 本步为方案状态注释与复验记录同一提交；commit ID 以交付记录为准 |
+
+本步只关闭原始 `messages` 顺序漂移的当前失败收敛门，不把它扩大为 P0/H07 或整体 v4 完成。goal 继续 active；后续按 v4 §15 依赖推进剩余阶段，不重复实现已验证的 Delta 顺序修复。
