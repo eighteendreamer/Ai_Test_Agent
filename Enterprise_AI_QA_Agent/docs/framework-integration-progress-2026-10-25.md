@@ -32883,3 +32883,33 @@ JUnit 与终端结果一致。本模块在 §829 后覆盖普通消息 projected
 | A2-3／§10.1、§14.1（普通消息 projected 后仅复核并结算原任务；当前 Dispatcher 续租消费者回归） | §801 变更前普通消息完整矩阵；§829 续租统一入口；§832 后置关键窗口；§834 本次 | `Agent_Server/tests/test_framework_projected_settlement.py`；本步无源码／测试变更 | 隔离 PG19／Redis 当前完整模块 54 passed／153.02 秒，0 skip/failure/error；JUnit `a23-projected-settlement-20261125-post829.xml` | 只关闭 §829 后普通消息 projected settlement 当前模块回归；审批 settlement 完整模块后置复验、A2-3 全矩阵及跨部署出口、H07、A2-2 身份与 A3/B/C/D/E/F、E3/E4 仍开放 | `b6efbdcc3`（已提交且验证记录） |
 
 本步仅扩展当前源码回归证据，不把 §801 或 §834 单模块绿色扩大成 A2-3 完成。整体 goal 继续 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机和发布窗口另计。
+
+## 835. v4 A2-3／§10.1、§14.1：Dispatcher 统一续租后的审批 settlement 完整模块复验（2026-11-25）
+
+### 依据与范围
+
+§829 改动 Dispatcher 多个 admission／settlement／commit 调用点，使它们与 monitor 共用 Redis 原子续租诊断；§832 在修改后只复验了一个审批 finish 前强杀窗口和重复失租窗口。§812 的 53 项完整审批 settlement 结果早于 §829，不能代替当前源码回归。本步用原 `test_framework_approval_settlement.py` 完整矩阵验证新的统一入口未改变审批投影后只结算、阶段／谱系校验、旧终态保留、重复投递、显式中断及原子提交语义；不改生产／测试代码、schema、租约参数或重试策略。
+
+参考位置 → 解决的问题 → 本项目采用方式：当前 `AgentTaskDispatcher` settling／renewal 入口、§812 变更前完整审批模块与 §832 后置关键窗口 → 验证 §829 共享 Dispatcher 改动不会让审批特有的阶段核对或多代 Worker 接管回归 → 复跑现有完整模块，并通过 `tests.isolated_live_services` 将数据库与 Redis 目标限制在本聊天独立 PG19／DB15；不连接共享数据库、MySQL、供应商或业务目标。
+
+### 当前源码实际验证
+
+工作目录 `Agent_Server`、解释器 `E:\MiniConda3\envs\Agent\python.exe`。运行前 isolated wrapper 核对 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_approval_settlement.py `
+  -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a23-approval-settlement-20261125-post829.xml
+# 53 passed／374.77 秒；JUnit 53 tests、0 failure、0 error、0 skip。
+```
+
+此模块包含审批 projected settlement 的阶段／lineage 事实复核、伪造／漂移拒绝、原始 owner 与 successor 终态保护，以及独立 Worker 在 settlement 前后强杀接管窗口；结果由真实隔离 PostgreSQL／Redis 与项目固定 SDK／loopback provider 支撑，不是第三方供应商或正式领域 Runner。结合 §834，`test_framework_projected_settlement.py` 普通消息模块 54 passed 和本步审批模块 53 passed 均在 §829 后通过；该组合仍只覆盖这两个本地 settlement 模块。
+
+### 对应、剩余出口与提交
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3／§10.1、§14.1（审批 projected 后仅结算原任务／安全 successor；当前 Dispatcher 续租消费者回归） | §758 历史独立 Worker；§801 普通消息变更前完整矩阵；§812 审批变更前完整矩阵；§829 统一续租入口；§832 后置窄窗；§834–§835 当前完整 settlement 模块 | `Agent_Server/tests/test_framework_approval_settlement.py`；本步无源码／测试变更 | 隔离 PG19／Redis 53 passed／374.77 秒，0 skip/failure/error；与 §834 普通消息 54 passed／153.02 秒分模块独立运行 | 仅关闭 §829 后两个 settlement 模块当前源码回归；A2-3 全部跨层／部署窗口、H07 自然短租约首因、A2-2 身份与 A3/B/C/D/E/F、E3/E4 仍开放 | 本节与本次验证记录同一提交，提交映射随后补齐 |
+
+本步没有发现可归因于 §829 的审批 settlement 回归，不需要生产修复；也没有将两组模块绿色扩大为 A2-3/H07/P0 或整体完成。整体 goal 继续 active，剩余有效开发与验收粗估仍为 **4–8 周**，身份平台、供应商费用硬上限、目标授权、跨主机与发布窗口另计。
