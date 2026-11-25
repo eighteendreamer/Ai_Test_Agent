@@ -34385,3 +34385,44 @@ in-flight 样本由测试先用原 `RedisResourceLeaseManager.acquire()`／`prep
 | A3／§10.1、§11、§13.3 H06（SIGTERM 中的清理回执完成、投递 ACK 与派生隔离）；§15 | §873 停机实现；§875 真实 CLI 空 inventory；§876 本步 in-flight receipt | `Agent_Server/tests/test_resource_cleanup_worker_cli.py`：参数化 idle／in-flight 独立 CLI 进程，加入真实 lease/receipt/PEL 断言；生产源码未改 | 2 格 2 passed；CLI／Worker／entrypoint 85 passed、0 skip；PG receipt、Redis PEL、task identity 清理断言通过；compileall／diff check 通过 | 仍未验非空 Docker／Browser 外部清理、父进程／容器 orchestrator 发 SIGTERM、`--once`、远端 host、自然短租约 H07、A3/H06 总验收；A1/A2/B/C/D/E/F、E3/E4 继续开放 | 本节与测试同一中文提交；完整 ID 见交付报告 |
 
 本步证明了“已进入 cleanup receipt 的任务在 CLI 协作停机时完成原有提交与 ACK”这一局部出口，不代表所有外部资源、A3/H06 或整体 v4 完成。goal 保持 active；总体剩余有效开发与验收仍粗估 4–8 周，SSO、供应商费用硬上限、外部目标授权、跨主机与发布窗口另计。
+
+## 877. v4 A3／§10.1、§11、§13.3 H06、§15：真实隔离服务下 cleanup CLI `--once` 消费原投递（2026-11-26）
+
+### 依据、缺口与采用方式
+
+续 §873–§876 的资源清理停机与 receipt 验收。复核 `src/cli/run_resource_cleanup_worker.py::_run()` 后，`--once` 会按既有顺序真实执行 reaper、cleanup Stream Worker、browser cleanup Stream Worker 各一次，并在 `finally` 关闭两个 queue 与 lease manager；但 §875–§876 只经过常驻 `_run_workers()` 的 CLI `main()` 路径，没有证明 `argparse --once` 入口在隔离数据库和 Redis 下能消费、结算并确认原 delivery。
+
+参考位置 → 解决的问题 → 本项目采用方式：CLI `_run(once=True)`、`ResourceCleanupTaskHandler.execute()` 的 PG receipt → Redis `complete_cleanup()` → Worker `ack_owned()` 顺序，以及 §876 的真实独立 CLI／receipt Harness → 确认一次性部署入口遵守同一 receipt 身份和投递结算契约 → 测试以原 `RedisResourceLeaseManager.acquire()`／`prepare_allocation()`／`retire()` 发布唯一 UUID cleanup delivery；独立子进程真实调用 CLI `main()` 并传入 `--once`，使用隔离 PG19／Redis DB15 初始化 stores、队列、reaper 与 Worker。只把 Docker cleanup callback 替换为受控替身，避免访问宿主容器；reconciler、receipt、Redis 消费和 finally 关闭走项目原实现。断言 callback 恰调用一次、原 PG receipt 已提交且 attempts=1、PEL 清空、stream payload 中原 task/resource identity 不变，并在 finally 清理本测试 receipt 和 UUID namespace。
+
+### TDD 与当前源码验证
+
+本步补的是 `--once` 主入口证据缺口，没有发现需要生产修复的失败样本；没有为凑红绿人为伪造产品缺陷，也没有修改生产代码。若 CLI 未创建原 receipt、重复调用 callback、遗漏 ACK 或漂移 identity，目标测试会失败。测试的数据库／队列与独立 Python 进程是真实的；外部 Docker 动作由替身承接，因此不计为真实容器清理验收。
+
+工作目录 `Agent_Server`，解释器 `E:\MiniConda3\envs\Agent\python.exe`。隔离器实测 PostgreSQL 19.0／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 和 Redis 8.10.3 DB15 `127.0.0.1:56379/15`。没有访问共享 `bigdata-major`／宿主 5432、Docker 容器、供应商或业务目标。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py::test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process `
+  -q -x -rs --tb=short --junitxml=.codex-logs/a3-cleanup-cli-once-target-20261126.xml
+# 1 passed／3.94 秒；JUnit 1 testcase、0 failure／error／skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_resource_cleanup_worker_cli.py tests/test_resource_cleanup_worker.py `
+  tests/test_resource_cleanup_entrypoint.py -q -x -rs --tb=short `
+  --junitxml=.codex-logs/a3-cleanup-cli-once-consumers-20261126.xml
+# 86 passed／21.12 秒；JUnit 86 tests、0 failure／error／skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q tests/test_resource_cleanup_worker_cli.py
+git diff --check -- Agent_Server/tests/test_resource_cleanup_worker_cli.py
+# compileall 与限定文件 diff check 通过；Ruff 未安装，且本目录未配置 Ruff，本步未运行 lint
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06（一次性 cleanup 入口沿原 receipt 与 delivery 结算）／§15 | §873 停机实现；§875–§876 常驻 CLI；§877 本步 | `Agent_Server/tests/test_resource_cleanup_worker_cli.py::test_cleanup_cli_once_consumes_original_delivery_in_an_independent_process`；生产代码未改 | 隔离 PG19／Redis DB15，目标 1 passed；CLI／Worker／entrypoint 联合 86 passed、0 skip；receipt、PEL、payload identity、清理检查均通过；compileall／diff check 通过 | 只证明一次性 CLI 使用受控 Docker callback 的消费／receipt／ACK 契约；真实外部 cleanup 在 `--once` 下的容器效果、远程 Browser host、自然短租约 H07、完整 A3/H06、A1/A2/B/C/D/E/F 及 E3/E4 仍开放 | 本节与测试同一中文提交；完整 ID 见本轮交付 |
+
+本步补齐的是 `--once` 的本机隔离跨进程消费出口，不替代真实容器外部效果或 A3/H06 总验收；goal 继续 active。全系统完成仍需剩余阶段与 E3/E4 环境验收，整体有效工作粗估 4–8 周，SSO、供应商费用硬上限、外部目标授权、跨主机与发布窗口另计。
