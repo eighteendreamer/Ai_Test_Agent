@@ -33140,3 +33140,11 @@ E:\MiniConda3\envs\Agent\python.exe -m py_compile `
 | D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §839 建立共享排除路径字面转义；§841 本步让 SSH 树扫描复用 | `Agent_Server/src/modes/code_review_mode/project_source.py`；`Agent_Server/src/application/runtime/tool_runtime_service.py`；`Agent_Server/tests/test_code_review_ssh_source.py` | 修复前本地 POSIX shell 样本 1 failed；修复后目标 1 passed，全 `test_code_review_*.py` 216 passed／19 skipped，`py_compile` 与 `git diff --check` 通过 | 仅验证 SSH 扫描命令的本地 POSIX shell 替身；真实 SSH、固定项目、治理 Runner／工作进程、完整恢复与流式、质量基线和部署出口仍待；P0/H07、A1/A2/A3/B/C/D/E/F 其余目标继续开放 | 本步代码提交后由 §842 登记 commit 映射 |
 
 此步只修复 SSH 树扫描的 glob 字面解释，不代表 D 或 v4 全系统完成。整体 goal 继续 active。
+
+## 842. v4 D／§12.2、§16：登记 §841 实施提交映射（2026-11-25）
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D 代码审查首模式／§12.2 路径隔离；§16 跨边界消费同步 | §841 | §841 所列共享 glob 字面转义、SSH 树扫描与回归 | §841 所列修复前 1 failed、修复后目标 1 passed、全 `test_code_review_*.py` 216 passed／19 skipped，编译及 `git diff --check` 通过 | §841 所列远程 SSH、真实固定项目、治理 Runner／工作进程、完整恢复／流式、质量基线与部署验收仍待；P0/H07 和 A1/A2/A3/B/C/D/E/F 其余目标开放 | `5df34eb434dae10e2d5da191d51b022c8a37c4c2`（已提交，未推送） |
+
+本节仅补充 §841 的提交身份，不增加完成范围，也不代表 D 或整体 goal 完成。
