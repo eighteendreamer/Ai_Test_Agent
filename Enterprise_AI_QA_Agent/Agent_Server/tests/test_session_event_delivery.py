@@ -145,6 +145,62 @@ async def test_final_response_commit_failure_cannot_publish_completion_events():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("termination_reason", "expected_cleanup"),
+    [("paused", True), ("interrupted", False)],
+)
+async def test_persisted_pause_cleans_session_resources_but_interruption_preserves_them(
+    termination_reason, expected_cleanup,
+):
+    store = InMemorySessionStore()
+    now = datetime.now(timezone.utc)
+    session_id = f"session-resource-{termination_reason}"
+    await store.save_session(SessionRecord(
+        id=session_id, title="resource lifecycle", status=SessionStatus.running,
+        session_mode=SessionMode.normal, runtime_mode=RuntimeMode.interactive,
+        mode_key="default", created_at=now, updated_at=now,
+    ))
+    cleanup_calls = []
+    cleanup_observations = []
+
+    class _Resources:
+        async def cleanup_session(self, requested_session_id, *, reason):
+            cleanup_calls.append((requested_session_id, reason))
+            persisted = await store.get_session(requested_session_id)
+            snapshot = await store.get_latest_snapshot(requested_session_id)
+            cleanup_observations.append((persisted.status, snapshot.stage if snapshot else None))
+            return []
+
+    service = SessionService(store, object(), object(), object())
+    service._session_resource_service = _Resources()
+    state = {
+        "turn_id": "turn-resource-lifecycle", "trace_id": "trace-resource-lifecycle",
+        "selected_agent_key": "agent", "selected_agent_name": "Agent",
+        "selected_model_key": "model", "selected_model_name": "Model",
+        "tool_results": [], "context_bundle": {}, "model_response_summary": {},
+        "termination_reason": termination_reason,
+    }
+    await service._finalize_runtime_result(
+        session=await store.get_session(session_id),
+        runtime_result=SimpleNamespace(
+            events=[], tool_messages=[], approvals=[], pending_turn={"stage": termination_reason},
+            output_text="", snapshot=SessionSnapshot(
+                id=f"snapshot-{termination_reason}", session_id=session_id, version=1,
+                stage=termination_reason, created_at=now, graph_state=state,
+            ), state=state,
+        ),
+        assistant_message_id=f"assistant-{termination_reason}",
+        user_message_override="safe checkpoint",
+    )
+
+    persisted = await store.get_session(session_id)
+    assert persisted.status == (SessionStatus.paused if termination_reason == "paused" else SessionStatus.interrupted)
+    assert persisted.metadata["control"]["preserve_resources"] is (termination_reason == "interrupted")
+    assert cleanup_calls == ([(session_id, "session_paused")] if expected_cleanup else [])
+    assert cleanup_observations == ([(SessionStatus.paused, "paused")] if expected_cleanup else [])
+
+
+@pytest.mark.asyncio
 async def test_final_response_and_completion_events_commit_together(stores):
     writer, reader, session_id, _ = stores
     session = deepcopy(await writer.get_session(session_id))

@@ -3453,7 +3453,7 @@ class SessionService:
                     **({"controlled_case_reader": controlled_case_reader} if controlled_case_reader is not None else {}),
                 ),
             )
-        if session.status == SessionStatus.completed:
+        if session.status in {SessionStatus.completed, SessionStatus.paused}:
             await self._run_post_commit_effect(
                 **post_commit_context,
                 effect_kind="resource_cleanup",

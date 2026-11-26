@@ -35277,3 +35277,38 @@ git diff --check -- `
 | §8 原 binding／GraphInput 身份；§11 安全暂停、资源释放与恢复重获；§13.3 H10；§15 续接依赖；P0 精确 messages 样本复验 | §54 P0 根因；§887–§894 pause、唯一投影、admission 与 claim fence；§895 本步 | `Agent_Server/src/schemas/framework_graph_input.py`、`src/schemas/agent_task.py`、`src/runtime/postgres_agent_task_store.py`、`tests/test_framework_graph_input_asset.py` | 两个连续续接根因红灯；目标4 passed；受影响隔离回归467 passed、0 skip，含 P0 精确样本；compileall／diff check 通过 | Dispatcher 仍构造 v1 resume；SessionService 尚未消费 envelope／读取原 GraphInput／调用 RuntimeService continuation；结果资产、MessageStage、Session 与 task finish 的唯一最终投影未接通；真实新 Worker、PG saver fencing、暂停释放资源／恢复重获未验收。Worker gate 保持关闭。H10、完整 P0/H07、A1/A2/A3/B/C/D/E/F、E3/E4 和发布验收继续开放 | 本节与四个代码／测试文件同一提交；完整 ID 以交付为准 |
 
 本步只冻结内部恢复输入和连续暂停 claim lineage，不代表执行与最终投影完成，更不代表全系统完成。goal 继续 active；整体剩余有效开发与验收仍粗估 **4–8 周**，SSO 身份接入、真实供应商预算、跨主机及发布窗口另计。
+
+## 896. v4 §11／§13.3 H10：持久暂停后清理自动会话资源（2026-11-26）
+
+### 依据、根因与策略
+
+沿用用户选择的暂停策略：等当前 in-flight 操作完成并持久保存 paused snapshot/session 后，释放自动清理的临时 SessionResource；interrupted 或未知外部效果仍保留资源供对账。核对 `SessionResourceService.cleanup_session()` 仅清理 `cleanup_policy=auto`，`_cleanup_session_resources_if_terminal()` 已识别 `SessionStatus.paused` 且尊重 `control.preserve_resources`；但 `_finalize_runtime_result()` 只在 `SessionStatus.completed` 后调用它，故安全暂停虽已持久化，却不会进入清理器。根因是 post-commit effect 调用条件遗漏 paused 状态，不是 cleanup service 无能力。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `_finalize_runtime_result()` 的 session/snapshot 提交顺序、`_run_post_commit_effect()` 的失败可见性、`SessionResourceService` 自动清理策略 → 只在暂停事实已经提交后清理自动资源，不能在 unknown/interrupted 时放弃现场 → post-commit resource cleanup 现在覆盖 `completed` 与 `paused`；paused 的 `preserve_resources=false`，interrupted 继续为 true。清理仍在既有 `session_resource_cleanup` journal／adapter 路径中运行，不增资源队列或重复 fallback。
+
+### TDD 与实际验证
+
+新增 finalizer 级回归，检查资源清理回调发生时，session 已为 paused 且 paused snapshot 已存在，并以 interrupted 作为保留资源的对照。修复前 **1 failed／1 passed**：paused finalizer 的 cleanup 调用数为 0；interrupted 保留对照通过。修复后直接目标 **2 passed／9.51 秒**，既有 cleanup helper 与 finalizer 联合目标 **3 passed／8.14 秒**。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_session_event_delivery.py tests/test_agent_loop_pause.py `
+  -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test；Redis 8.10.3 DB15 127.0.0.1:56379
+# 50 passed，2 skipped／19.94 秒。两个 skip 是 memory-store 参数下明确要求 PostgreSQL 的顺序／跨进程用例；PostgreSQL 参数的对应实例在本组执行。
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/application/sessions/session_service.py tests/test_session_event_delivery.py `
+  tests/test_agent_loop_pause.py
+git diff --check -- src/application/sessions/session_service.py `
+  tests/test_session_event_delivery.py
+# compileall 与限定 diff check 均 exit 0
+```
+
+资源清理测试使用 fake `SessionResourceService`，证明触发时序与 paused/interrupted 策略，没有操作真实浏览器、容器或外部资源。恢复后的按需重获、Deep Agents native checkpoint resume 与新的 owner 投影尚未接通或验收；本步没有运行 §54 P0 样本（当前最近复验证据为 §895 的 467 项组）。本步不改变资源记录/API/schema，也不启动服务。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 暂停资源生命周期；§13.3 H10；用户已选“安全检查点后释放临时资源” | §887 原生暂停；§895 续接身份；§896 本步 | `Agent_Server/src/application/sessions/session_service.py`；`tests/test_session_event_delivery.py` | 修复前 finalizer red 1 failed／1 passed；最终 affected modules 50 passed、2 memory 参数 skip，PostgreSQL 参数实例通过；直接 finalizer 目标2 passed；compileall／diff check 通过 | 实际资源 adapter 的释放回执／未知效果处置及重获仍未做运行验收；SessionService 仍未消费 resume envelope、按 binding 加载 GraphInput、传 RuntimeService 原生 continuation identity。H10、H07、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4 与发布验收继续开放 | 本节与 SessionService 及回归测试同一提交；完整 ID 以交付为准 |
+
+本步只把已持久暂停后的自动 SessionResource cleanup 接到既有 post-commit 路径；不代表恢复时资源重获或 H10 完整通过。goal 继续 active；总体剩余有效开发与验收仍估为 **4–8 周**，外部身份、供应商费用、跨主机与发布验收另计。
