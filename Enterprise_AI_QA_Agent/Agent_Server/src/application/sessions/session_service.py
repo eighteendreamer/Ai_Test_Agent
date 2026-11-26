@@ -1937,6 +1937,25 @@ class SessionService:
                 )
             stopped = next((task for task in monitors if task.done()), None)
             if stopped is not None:
+                if stopped is heartbeat and execution is not None and not heartbeat.cancelled():
+                    try:
+                        heartbeat_result = heartbeat.result()
+                    except BaseException:
+                        heartbeat_result = None
+                    if heartbeat_result is False and await self._is_durable_framework_user_interrupt(
+                        session_id, framework_task,
+                    ):
+                        logger.info("session_execution_settling_durable_user_interrupt", extra={
+                            **_ownership_diagnostic_fields(session_id, framework_task),
+                        })
+                        remaining_monitors = tuple(task for task in ownership_monitors if task is not heartbeat)
+                        wait_for = {execution, *remaining_monitors}
+                        done, _ = await asyncio.wait(wait_for, return_when=asyncio.FIRST_COMPLETED)
+                        other_stopped = next((task for task in remaining_monitors if task in done), None)
+                        if other_stopped is None and execution in done:
+                            return await execution
+                        if other_stopped is not None:
+                            stopped = other_stopped
                 error = None if stopped.cancelled() else stopped.exception()
                 logger.error("session_execution_ownership_lost", extra={
                     **_ownership_diagnostic_fields(session_id, framework_task),
@@ -1953,6 +1972,42 @@ class SessionService:
                 # External resources and accepted event writes must settle before
                 # the caller stops heartbeats or completes the lease.
                 await self._settle_execution_tasks(execution)
+
+    async def _is_durable_framework_user_interrupt(self, session_id, framework_task) -> bool:
+        if framework_task is None or getattr(framework_task, "runtime_binding", None) is None:
+            return False
+        owner = getattr(framework_task, "runtime_owner", None)
+        if (owner is None or owner.task_id != framework_task.id
+            or owner.attempt_id != framework_task.attempt_id
+            or owner.worker_id != framework_task.worker_id
+            or owner.owner_token != framework_task.lease_token
+            or owner.binding != framework_task.runtime_binding):
+            return False
+        task_store = getattr(self, "_agent_task_store", None)
+        if task_store is None:
+            return False
+        try:
+            current = await task_store.get(framework_task.id)
+            interrupt_requested = await task_store.interrupt_requested(framework_task.id)
+        except Exception as exc:
+            logger.warning("session_execution_interrupt_proof_read_failed", extra={
+                **_ownership_diagnostic_fields(session_id, framework_task),
+                "error_type": type(exc).__name__,
+            })
+            return False
+        return bool(
+            current.id == framework_task.id
+            and current.session_id == session_id
+            and current.turn_id == framework_task.turn_id
+            and current.attempt_id == framework_task.attempt_id
+            and current.attempt_no == framework_task.attempt_no
+            and current.worker_id == framework_task.worker_id
+            and current.lease_token == framework_task.lease_token
+            and current.runtime_binding == framework_task.runtime_binding
+            and current.status == "interrupted"
+            and interrupt_requested is True
+            and current.error_code == "user_interrupted_framework_turn"
+        )
 
     @staticmethod
     async def _settle_execution_tasks(*tasks):

@@ -643,3 +643,93 @@ async def test_session_ownership_lost_log_includes_captured_framework_owner(capl
     assert record.attempt_id == owner.attempt_id and record.worker_id == owner.worker_id
     assert record.binding_id == owner.binding.binding_id and record.owner_epoch == owner.owner_epoch
     assert "private-owner-token" not in repr(record.__dict__)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("task_status", "interrupt_requested", "error_code", "user_stop"),
+    [
+        ("interrupted", True, "user_interrupted_framework_turn", True),
+        ("recovery_required", False, "execution_owner_expired", False),
+    ],
+    ids=["durable-user-stop", "unexpected-owner-expiry"],
+)
+async def test_framework_owner_revocation_only_settles_durable_user_interrupt(
+    task_status, interrupt_requested, error_code, user_stop,
+):
+    from src.application.sessions.session_service import SessionService
+
+    binding = SimpleNamespace(binding_id="binding-user-stop")
+    owner = SimpleNamespace(
+        task_id="task-user-stop",
+        attempt_id="attempt-user-stop",
+        attempt_no=1,
+        worker_id="worker-user-stop",
+        owner_token="lease-user-stop",
+        binding=binding,
+        owner_epoch=9,
+    )
+    task = SimpleNamespace(
+        id=owner.task_id,
+        session_id="session-user-stop",
+        turn_id="turn-user-stop",
+        attempt_id=owner.attempt_id,
+        attempt_no=owner.attempt_no,
+        worker_id=owner.worker_id,
+        runtime_binding=binding,
+        runtime_owner=owner,
+        lease_token=owner.owner_token,
+    )
+    interrupted = SimpleNamespace(
+        id=task.id,
+        session_id=task.session_id,
+        turn_id=task.turn_id,
+        attempt_id=task.attempt_id,
+        attempt_no=task.attempt_no,
+        worker_id=task.worker_id,
+        runtime_binding=binding,
+        lease_token=task.lease_token,
+        status=task_status,
+        interrupt_requested=interrupt_requested,
+        error_code=error_code,
+    )
+
+    class _TaskStore:
+        async def get(self, task_id):
+            assert task_id == task.id
+            return interrupted
+
+        async def interrupt_requested(self, task_id):
+            assert task_id == task.id
+            return interrupt_requested
+
+    service = object.__new__(SessionService)
+    service._agent_task_store = _TaskStore()
+    stop_applied = asyncio.Event()
+    execution_started = asyncio.Event()
+
+    async def heartbeat_reports_revoked_owner():
+        await stop_applied.wait()
+        return False
+
+    async def execution_returns_its_interrupted_projection():
+        execution_started.set()
+        await stop_applied.wait()
+        await asyncio.sleep(0)
+        return "persisted interrupted projection"
+
+    heartbeat = asyncio.create_task(heartbeat_reports_revoked_owner())
+    waiting = asyncio.create_task(service._await_owned_execution(
+        "session-user-stop",
+        heartbeat,
+        execution_returns_its_interrupted_projection,
+        framework_task=task,
+    ))
+    await asyncio.wait_for(execution_started.wait(), timeout=1)
+    stop_applied.set()
+
+    if user_stop:
+        assert await asyncio.wait_for(waiting, timeout=1) == "persisted interrupted projection"
+    else:
+        with pytest.raises(ContinuationLeaseLostError):
+            await asyncio.wait_for(waiting, timeout=1)

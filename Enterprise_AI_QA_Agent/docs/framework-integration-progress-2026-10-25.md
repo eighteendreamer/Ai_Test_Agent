@@ -34531,3 +34531,47 @@ AgentTask schema 生命周期隔离组本轮首次启动时未设置该测试显
 | §11 流式／取消／暂停／资源生命周期；H10 暂停与恢复契约 | §879 | `Agent_Server/src/runtime/control.py`、`postgres_agent_task_store.py`、`application/runtime/agent_loop.py`、`runtime_service.py`、`session_service.py`、`graph/builder.py`、session/task API 与 Schema；`tests/test_agent_loop_pause.py`、`test_runtime_interrupt_tool_calls.py`、`test_agent_task_dispatch.py`；Web API／Store／RuntimeStatusPanel／双语与契约测试 | 最新 pause／interrupt 单测 33 passed；pause 专项 live 2 passed／7.63 秒；AgentTask schema lifecycle 23 passed／40.56 秒（首次缺显式容器选择时报 23 setup errors，修正后通过）；前端 22 tests 与 typecheck 通过；完整 Dispatcher 文件最终 21 passed、1 个 DeepAgents interrupt/lease failure；compileall 通过 | 仅 legacy interactive graph；DeepAgents/framework-bound 和其他 operation 未支持；完整 Dispatcher 有未定位的租约失效／终态投影失败，不宣称全组通过；真实 Browser/领域 Runner/跨主机验收待做；自然完成／审批等待尊重原语义，子任务独立继续；H07、A1/A2/B/C/D/E/F 其余出口仍开放 | 本节、代码及测试同一提交；完整 commit id 见交付 |
 
 本步验证的是 legacy 图在既有图调用边界暂停、释放父 Task 资源并从原 checkpoint 继续；不是任意节点抢停、DeepAgents 暂停、子任务级取消、完整 H10 或全系统完成。A2-2 个人裁决仍待企业 SSO（当前暂无平台）；H07 首因未定位，之前 P0/A 阶段及 B/C/D/E/F、发布／备份恢复验收继续开放。全系统仍粗估 **4–8 周有效开发与验收**，外部身份、供应商费用硬上限、跨主机环境和发布窗口另计。
+
+## 880. v4 C／§11、§13.3 H07：显式框架中断的 owner 撤销与 interrupted 投影收口（2026-11-26）
+
+### 依据、根因与采用方式
+
+上一节 §879 的暂停实现没有覆盖 DeepAgents/runtime-binding；本步回到 §11/H07 已有的显式用户中断链路，处理当前源码中真实复现的 owner 竞争。失败用例 `test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]` 在用户中断后要求写入原 interrupted snapshot receipt，但同一 Worker 的 execution heartbeat 因中断事务已原子撤销 owner，返回 `False`；`SessionService._await_owned_execution()` 把所有 heartbeat `False` 统一视为意外失权，取消等待中的框架 execution，导致 `session_execution_ownership_lost`、`session_lease_left_for_recovery`，原 stop receipt／snapshot 投影未能收口。
+
+参考位置 → 解决的问题 → 本项目采用方式：`FrameworkTaskControl.interrupt_in_transaction()` 的绑定 owner 撤销与任务 `interrupted/user_interrupted_framework_turn` 状态、`SessionService._keep_turn_execution_alive()`／`_await_owned_execution()` 的现有 ownership 竞争规则 → 区分“同一 attempt 已被用户中断事务持久撤销，等待原 execution 完成 interrupted 投影”和“未知 owner/lease 失效，必须拒绝并进入恢复” → 在 heartbeat 返回 `False` 时，仅当持久任务、session/turn、attempt、worker、lease token、runtime binding 全部相同，且 `interrupt_requested()` 为真、状态为 `interrupted`、错误码为 `user_interrupted_framework_turn` 时，继续等待原 execution；任何 `recovery_required`、身份漂移、读取失败或其他 monitor 先完成仍按 `ContinuationLeaseLostError` 处理。没有改变 owner fence、租约期限、重试或外部供应商停止语义。
+
+### TDD、失败证据与修正
+
+先新增确定性红测，模拟 heartbeat 在 durable user interrupt 后返回 `False`，原 execution 仍能返回其 interrupted projection；修复前实际抛 `ContinuationLeaseLostError`。同一组参数化负例要求 `recovery_required/execution_owner_expired` 仍抛失权，证明不是把所有 heartbeat 拒绝放行。首版实现读取 `AgentTaskExecution.interrupt_requested`，真实 live 回归暴露该读模型没有此字段，产生 `AttributeError`；改为复用已有 `PostgresAgentTaskStore.interrupt_requested(task_id)` 读取持久列，并与任务记录交叉核对。该 Harness/字段失败保留为真实修正证据，没有削弱断言。
+
+### 当前源码验证
+
+固定解释器为 `E:\MiniConda3\envs\Agent\python.exe`。单测与负例：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -m pytest `
+  tests/test_framework_task_control.py::test_framework_owner_revocation_only_settles_durable_user_interrupt `
+  tests/test_framework_task_control.py::test_session_ownership_lost_log_includes_captured_framework_owner `
+  tests/test_framework_task_control.py::test_framework_heartbeat_failure_logs_safe_owner_identity_and_steady_window `
+  -q -x -rs --tb=short
+# 5 passed／7.39 秒，0 skip
+```
+
+真实独立 Worker 中断回归（先核验 PG19／pgvector 0.8.6 与 Redis 8.10.3 DB15）：
+
+```powershell
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor[interrupt]' `
+  -q -x -rs --tb=short
+# 1 passed／29.82 秒，0 skip
+```
+
+断线对照仍通过：同一参数化用例 `[disconnect]` **1 passed／18.11 秒，0 skip**；源码／受影响测试 `compileall` 通过。所有 live 连接仅指向 `127.0.0.1:55439/qa_agent_test` 与 `127.0.0.1:56379/15`，未连接或修改共享 `bigdata-major`／宿主 5432。完整 `test_agent_task_dispatch.py` 没有因该修复重复运行；此前 21 passed／1 failure 的整组结果仍保留在 §879，不能用本次定向绿替代整组结论。Ruff 未安装，本步未运行 Python lint。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§11、§13.3 H07（显式中断 owner 撤销后的原 execution 收口） | §760–§781 既有中断、fencing 与 stop receipt；§879 暂停边界；§880 本步 | `Agent_Server/src/application/sessions/session_service.py`；`tests/test_framework_task_control.py`；`tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor` | 红测 1 failed；首版真实回归暴露 `AgentTaskExecution` 字段契约错误；修正后单测 5 passed、真实 interrupt 1 passed、disconnect 1 passed、compileall 通过 | 只关闭显式用户中断与同一 owner 撤销的收口竞争；H07 自然短租约首因、第二次失租、跨主机接管、任意强杀、真实供应商后台停止及完整 C/H07 矩阵仍开放；DeepAgents 暂停仍未实现 | 本节、源码与测试同一提交；完整 ID 见本轮交付 |
+
+本步把 heartbeat 的“用户已持久中断”与“未知失权”分开，恢复原 interrupted snapshot／stop receipt 的唯一投影链路；不把它扩展为自然 lease 问题已解决，也不表示 §11/H10、C 或全系统完成。goal 继续 active，整体有效剩余工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
