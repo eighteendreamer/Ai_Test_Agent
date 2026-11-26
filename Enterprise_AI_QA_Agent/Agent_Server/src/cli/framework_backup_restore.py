@@ -16,7 +16,9 @@ from src.core.log_format import configure_logging
 from src.runtime.framework_backup_restore import restore_backup_manifest
 
 
-def _restore_command(tool: str, container: str | None) -> tuple[str, ...]:
+def _restore_command(tool: str, container: str | None, *, container_port: int = 5432) -> tuple[str, ...]:
+    if isinstance(container_port, bool) or not isinstance(container_port, int) or not 1 <= container_port <= 65535:
+        raise ValueError("PostgreSQL container port must be an integer between 1 and 65535")
     if not container:
         return (tool,)
     docker = shutil.which("docker")
@@ -25,9 +27,10 @@ def _restore_command(tool: str, container: str | None) -> tuple[str, ...]:
     # Match the existing PostgreSQL/MySQL operator CLIs: use installed clients
     # in an explicitly selected running container, never create/start a service.
     environment = tuple(part for key in (
-        "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
+        "PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
         for part in ("--env", key)) if tool == "pg_restore" else ()
-    return (docker, "exec", "--interactive", *environment, container, tool)
+    port = ("--env", f"PGPORT={container_port}") if tool == "pg_restore" else ()
+    return (docker, "exec", "--interactive", *port, *environment, container, tool)
 
 
 def _runner_artifact_destinations(path: Path | None):
@@ -54,7 +57,8 @@ async def execute(args):
     settings = get_settings().model_copy(deep=True)
     settings.database.postgres_database = args.postgres_database
     settings.database.mysql_database = args.mysql_database
-    postgres_command = _restore_command("pg_restore", args.postgres_docker_container)
+    postgres_command = _restore_command("pg_restore", args.postgres_docker_container,
+        container_port=getattr(args, "postgres_docker_port", 5432))
     mysql_command = _restore_command("mysql", args.mysql_docker_container)
     redis = Redis.from_url(settings.database.redis_url, decode_responses=False)
     storage = ArtifactStorageService(settings)
@@ -109,6 +113,8 @@ def main():
         help="Optional JSON map of local artifact IDs to targets below the local file root")
     parser.add_argument("--postgres-docker-container",
         help="Use pg_restore in an already running container; starts no service")
+    parser.add_argument("--postgres-docker-port", type=int, default=5432,
+        help="PostgreSQL port inside the selected container (default: 5432)")
     parser.add_argument("--mysql-docker-container",
         help="Use mysql in an already running container; private options must be readable there")
     args = parser.parse_args()

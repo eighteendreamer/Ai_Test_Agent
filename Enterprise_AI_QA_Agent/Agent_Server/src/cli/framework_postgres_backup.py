@@ -13,14 +13,19 @@ from src.runtime.framework_postgres_backup import (
 )
 
 
-def native_postgres_command(tool: str, container: str | None) -> tuple[str, ...]:
+def native_postgres_command(tool: str, container: str | None, *, container_port: int = 5432) -> tuple[str, ...]:
+    if isinstance(container_port, bool) or not isinstance(container_port, int) or not 1 <= container_port <= 65535:
+        raise ValueError("PostgreSQL container port must be an integer between 1 and 65535")
     if not container:
         return (tool,)
     docker = shutil.which("docker")
     if docker is None:
         raise FileNotFoundError("Docker CLI is unavailable")
-    return (docker, "exec", "--interactive", *(part for key in (
-        "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
+    # Settings contain the host-mapped endpoint.  A docker exec process is
+    # inside the selected container, so its PostgreSQL port must be explicit
+    # instead of inheriting the host mapping.
+    return (docker, "exec", "--interactive", "--env", f"PGPORT={container_port}", *(part for key in (
+        "PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
         for part in ("--env", key)), container, tool)
 
 
@@ -33,6 +38,8 @@ def main():
         command.add_argument("--reference", type=Path, required=True, help="Integrity metadata; contains no credentials")
         command.add_argument("--database", required=name == "restore", help="Explicit empty target for restore")
         command.add_argument("--docker-container", help="Use tools in an already running container; starts no service")
+        command.add_argument("--docker-port", type=int, default=5432,
+            help="PostgreSQL port inside the selected container (default: 5432)")
         command.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
     try:
@@ -40,7 +47,7 @@ def main():
         if args.database:
             settings.database.postgres_database = args.database
         tool = "pg_dump" if args.command == "dump" else "pg_restore"
-        command = native_postgres_command(tool, args.docker_container)
+        command = native_postgres_command(tool, args.docker_container, container_port=args.docker_port)
         if args.command == "dump":
             if args.reference.exists():
                 raise FileExistsError("PostgreSQL backup reference already exists")

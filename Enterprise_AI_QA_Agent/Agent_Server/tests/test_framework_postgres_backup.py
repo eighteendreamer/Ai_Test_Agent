@@ -45,13 +45,11 @@ from tests.test_runtime_binding_persistence import make_command
 @pytest.fixture
 def postgres_commands():
     container = os.getenv("FRAMEWORK_BACKUP_POSTGRES_CONTAINER", "").strip()
+    container_port = int(os.getenv("FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT", "5432"))
     if container:
-        docker = shutil.which("docker")
-        assert docker, "Docker CLI is required for the explicitly selected existing container"
-        prefix = (docker, "exec", "--interactive", *(
-            part for key in ("PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
-            for part in ("--env", key)), container)
-        return prefix + ("pg_dump",), prefix + ("pg_restore",)
+        from src.cli.framework_postgres_backup import native_postgres_command
+        return (native_postgres_command("pg_dump", container, container_port=container_port),
+            native_postgres_command("pg_restore", container, container_port=container_port))
     dump, restore = shutil.which("pg_dump"), shutil.which("pg_restore")
     assert dump and restore, "Select installed PostgreSQL tools or an existing container; this test starts no service"
     return (dump,), (restore,)

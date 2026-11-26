@@ -15,6 +15,7 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
         capture_output=True,
         timeout=30,
     )
+
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert all(
         value in result.stdout
@@ -25,6 +26,7 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
             b"--mysql-client-options",
             b"--redis-database",
             b"--postgres-docker-container",
+            b"--postgres-docker-port",
             b"--mysql-docker-container",
             b"--runner-destination-root",
             b"--runner-artifact-destinations",
@@ -34,6 +36,18 @@ def test_restore_manifest_cli_requires_explicit_restore_targets(tmp_path: Path):
             b"--require-retention-complete",
         )
     )
+
+
+def test_native_postgres_command_binds_selected_container_port(monkeypatch):
+    import src.cli.framework_postgres_backup as cli
+
+    monkeypatch.setattr(cli.shutil, "which", lambda executable: "C:/tools/docker.exe")
+    assert cli.native_postgres_command("pg_dump", "existing-tools", container_port=15432) == (
+        "C:/tools/docker.exe", "exec", "--interactive", "--env", "PGPORT=15432",
+        "--env", "PGHOST", "--env", "PGUSER", "--env", "PGPASSWORD", "--env", "PGDATABASE",
+        "--env", "PGCONNECT_TIMEOUT", "existing-tools", "pg_dump")
+    with pytest.raises(ValueError, match="between 1 and 65535"):
+        cli.native_postgres_command("pg_dump", "existing-tools", container_port=0)
 
 
 @pytest.mark.asyncio
@@ -91,6 +105,7 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
         mysql_client_options="private.cnf",
         redis_database=2,
         postgres_docker_container=container,
+        postgres_docker_port=5432,
         mysql_docker_container=container,
         timeout=7,
         runner_destination_root=tmp_path / "runner-target",
@@ -113,8 +128,8 @@ async def test_restore_manifest_cli_binds_explicit_targets(monkeypatch, tmp_path
     assert captured["require_retention_complete"] is True
     if container:
         assert captured["postgres_restore_command"] == (
-            "C:/tools/docker.exe", "exec", "--interactive", *(part for key in (
-                "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
+            "C:/tools/docker.exe", "exec", "--interactive", "--env", "PGPORT=5432", *(part for key in (
+                "PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT")
                 for part in ("--env", key)), container, "pg_restore")
         assert captured["mysql_restore_command"] == (
             "C:/tools/docker.exe", "exec", "--interactive", container, "mysql")

@@ -43,6 +43,7 @@
 ```
 
 `--docker-container` 只执行现有工具，不创建／启动容器；其网络视角中的 PG 配置须指向同一服务器。
+容器内端口默认是 5432，可用 `--docker-port` 显式指定；宿主端口映射不会自动当作容器内端口。
 本次实际工具和数据库均为18.6。连接凭据沿环境传递，不进入命令参数、reference 或日志；
 归档本身是私有恢复数据，包含原业务／owner／attempt 行，不是可提交或可公开的诊断产物。
 归档完整发布前先 fsync，发布不覆盖同名文件；失败清理本次临时文件。
@@ -199,7 +200,7 @@ MySQL/Redis/Object 后项失败会保留已写前项，入口没有跨介质事�
 
 本机缺 native client 时，可分别用 `--postgres-docker-container` 和
 `--mysql-docker-container` 显式选择已运行容器。PG 参数/凭据仍沿既有环境白名单，
-MySQL 密码仍由容器内可读私有 option file 提供；只执行容器中的已安装客户端，不创建
+`--postgres-docker-port` 默认 5432，用于指定 PostgreSQL 容器内端口；MySQL 密码仍由容器内可读私有 option file 提供；只执行容器中的已安装客户端，不创建
 或启动容器，不在命令参数打印密码。
 
 ```powershell
@@ -291,7 +292,8 @@ snapshot_id。旧v1观察仍可读，但不能被当作同点证明；新invento
 & 'E:/MiniConda3/envs/Agent/python.exe' -m src.cli.framework_database_backup_inventory --postgres-database "$sourceDatabase" --output "$privateBackupFolder/database-inventory.json" --postgres-archive "$privateBackupFolder/postgres.dump" --postgres-reference "$privateBackupFolder/postgres-reference.json" --postgres-docker-container bigdata-major
 ```
 
-原PG CLI及配对CLI共用原生工具选择/凭据环境规则，不启动容器。三份输出必须不同且未占用；
+原PG CLI及配对CLI共用原生工具选择/凭据环境规则，不启动容器。`--postgres-docker-port` 默认 5432，
+只影响 `docker exec` 内的客户端，不改变应用连接的宿主端口。三份输出必须不同且未占用；
 无archive时拒绝container参数，不忽略操作方明确选择。采集器异常在dump前拒绝，dump失败
 保留原native错误流且不发布归档。文件发布仍依次完成，非跨文件事务；后续发布失败保留
 已产生的本轮证据，不自动删文件或重试。此保证只覆盖PG MVCC数据，sequence等非事务状态、

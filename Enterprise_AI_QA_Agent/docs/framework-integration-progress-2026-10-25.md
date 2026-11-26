@@ -35869,3 +35869,47 @@ inventory 首次使用系统临时目录时，12 项通过后 `relative_root` �
 | F/E4／§14.3 PostgreSQL 制品与数据库 inventory | §909 本步；承接 §907／§908 | `Agent_Server/tests/test_framework_postgres_backup.py`、`test_framework_database_backup_inventory.py`；本步无源码修改 | PostgreSQL live：1 setup error、随后 1 container endpoint failure；inventory 48 passed／1 skipped（同盘临时目录） | 修正 operator/container 内外端口契约或提供宿主客户端后，才能完成 PG 全库归档/恢复；RustFS、MySQL 四存储 live 与发布门仍开放 | 待本步记录提交 |
 
 本节只关闭“当前环境中 inventory 可执行回归”和“PostgreSQL operator 工具端点缺口已被真实失败复现”两个出口，不宣称 F/E4 归档恢复完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 910. v4 F/E4／§14.3：修复 PostgreSQL 容器内端口契约并完成隔离归档回归（2026-11-27）
+
+### TDD 红灯、根因与修正
+
+承接 §909 的真实失败。新增命令构造契约要求选定容器时传入明确的 PostgreSQL **容器内**端口，默认 5432；先运行更新后的 CLI contract test，旧实现实际出现 `PGHOST` 位于预期 `PGPORT=5432` 的位置，目标测试红灯（1 passed／1 failed）。根因是 settings 保存的是宿主 loopback 映射端口，`docker exec` 内的客户端却继承了这个端口；不是数据库归档格式或恢复权限问题。
+
+最小修正沿已有边界完成：`framework_postgres_backup.native_postgres_command()` 增加校验过的 `container_port`，以 `--env PGPORT=<port>` 注入容器内端口；单库备份 CLI 使用 `--docker-port`，inventory CLI 与 manifest restore CLI 使用 `--postgres-docker-port`，默认 5432。MySQL 命令和应用宿主连接不变；同步更新 CLI 测试、live fixture 与 `runtime-route-controls.md`，没有新增依赖或调度层。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_framework_backup_restore_cli.py -q -x -rs --tb=short
+# 4 passed／3.22 秒；含自定义容器端口和非法端口拒绝。
+
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+$env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='5432'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_postgres_backup.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6、Redis DB15：8 passed／31.63 秒。
+
+$env:TEMP='G:\\Temp\\enterprise-aiqa-v4-pytest'; $env:TMP=$env:TEMP
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_postgres_inventory_backup.py -q -x -rs --tb=short
+# 同一导出 snapshot 的 inventory／closure／CLI：7 passed／27.49 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/cli/framework_postgres_backup.py src/cli/framework_database_backup_inventory.py `
+  src/cli/framework_backup_restore.py tests/test_framework_backup_restore_cli.py `
+  tests/test_framework_postgres_backup.py
+git diff --check -- src/cli/framework_postgres_backup.py src/cli/framework_database_backup_inventory.py `
+  src/cli/framework_backup_restore.py tests/test_framework_backup_restore_cli.py `
+  tests/test_framework_postgres_backup.py docs/runtime-route-controls.md
+# compileall 与限定 diff check exit 0
+```
+
+本步只连接用户已授权的隔离 PG19／Redis；没有启动、重启或修改共享 `bigdata-major`，没有触发 MySQL/RustFS live 门或 Worker capability gate。四存储 manifest 恢复仍因专用 MySQL/RustFS 环境缺失而开放；本步关闭的是 PG operator 容器端口契约和隔离 PG 归档/inventory 回归出口。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/E4／§14.3 PostgreSQL 制品、同点 inventory 与恢复命令 | §910 本步；承接 §907–§909 | `Agent_Server/src/cli/framework_postgres_backup.py`、`framework_database_backup_inventory.py`、`framework_backup_restore.py`；对应 CLI tests、PG backup/inventory tests；`docs/runtime-route-controls.md` | 红测真实复现后：CLI 4 passed；PG backup 8 passed；paired inventory 7 passed；compileall/diff check 通过 | MySQL/RustFS 四存储 live、完整跨介质恢复、发布制品、容量/SLO 与全系统验收继续开放 | 待本步记录提交 |
+
+本节只关闭 PostgreSQL 容器工具端点及隔离 PG 归档合同，不把 PG 绿测扩大为 F/E4 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。

@@ -52,7 +52,8 @@ async def execute(args):
         inventory = await capture_database_backup_inventory(settings, runner_state_paths=runner_state_paths,
             runner_journal_paths=runner_journal_paths, runner_local_roots=runner_local_roots)
     else:
-        command = native_postgres_command("pg_dump", getattr(args, "postgres_docker_container", None))
+        command = native_postgres_command("pg_dump", getattr(args, "postgres_docker_container", None),
+            container_port=getattr(args, "postgres_docker_port", 5432))
         if selected:
             source = RuntimeCheckpointSource.model_validate_json(args.checkpoint_source.read_text(encoding="utf-8-sig"))
             checkpoint_config = json.loads(args.checkpoint_config.read_text(encoding="utf-8-sig"))
@@ -98,6 +99,8 @@ def main():
     parser.add_argument("--postgres-archive", type=Path, help="Explicit paired native PG dump in the inventory's exported snapshot")
     parser.add_argument("--postgres-reference", type=Path, help="New integrity reference for the paired PG dump")
     parser.add_argument("--postgres-docker-container", help="Use pg_dump in an already running container; starts no service")
+    parser.add_argument("--postgres-docker-port", type=int, default=5432,
+        help="PostgreSQL port inside the selected container (default: 5432)")
     parser.add_argument("--checkpoint-source", type=Path, help="Explicit private checkpoint source; requires closure output/config and paired archive")
     parser.add_argument("--checkpoint-config", type=Path, help="Concrete checkpoint config for the selected closure")
     parser.add_argument("--closure-output", type=Path, help="New selected closure JSON from the same exported snapshot")
