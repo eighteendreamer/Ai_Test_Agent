@@ -35734,3 +35734,26 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | §11 安全检查点资源释放与恢复重获；§13.3 H10；§15 A2-3 资源依赖 | §896 暂停后清理；§903 跨进程 Worker；§904 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_paused_session_reacquires_browser_resource_in_fresh_runtime`（测试夹具仅）；既有 `src/application/resources/session_resource_service.py`、`src/runtime/browser_resource_manager.py`、`src/application/runtime/python_playwright_cli.py`、`src/application/context/mcp_runtime_service.py` | 目标 live 1 passed；相关 live 7 passed；生命周期 2 passed；均连接隔离 PG／Redis；0 pytest skip；首轮 2 秒夹具红灯已记录并修正为本测试 30 秒 | 跨进程浏览器驱动恢复、未知效果对账、H07 短租约时钟首因、A2-2 个人 principal／资产空窗、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标和发布门继续开放 | 本步独立提交（最终 ID见交付） |
 
 本节只关闭“暂停后实际浏览器 allocation 释放、恢复由新运行时取得不同 generation 的新租约并重新登记”的证据出口；没有把同进程新 runtime 的 adapter 验收扩大为跨进程浏览器恢复或 H10／A2-3 全部完成。goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 905. v4 P0／§8.3、§15：当前 HEAD 审批恢复完整模块复验（2026-11-27）
+
+### 依据与验证范围
+
+承接 §54 的固定版 Delta saver `task_path` 排序根因修复、§830／§833 的原生 `messages` 严格比较复验，以及 §902–§904 的暂停续接改动。本步不改比较器、不忽略 `messages`，只在当前 checkout 重新运行审批恢复完整模块，检查既有六种强杀／审批终态身份没有被近期 owner、投影或资源续接改动回归。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_approval_recovery.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15：
+# 31 passed／253.07 秒，0 pytest skip；包含原生 messages 严格比较、审批交付／应用边界、强杀后读取与重复投递保护。
+```
+
+本步只复验现有 P0 审批恢复模块，没有运行完整官方 saver conformance、备份恢复、H07 自然短租约现场或真实供应商；没有修改生产代码、依赖、共享 `bigdata-major` 或 Worker capability gate。原历史失败与 H07 时钟证据继续保留，不能把 31 项绿色扩大为 P0 全部部署出口或全系统完成。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3、§15；A2-3／§10.1 近期 owner／投影改动回归 | §54 根因；§830／§833 当前严格比较；§905 本步 | `Agent_Server/tests/test_framework_approval_recovery.py`；本步无源码修改 | 当前 HEAD 隔离服务 31 passed／0 skip；未改比较断言 | H07 自然短租约首因、P0 其它部署／备份窗口、A2-2 个人 principal／资产空窗、A2-3 其余强杀、A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标与发布门继续开放 | 本步独立提交（最终 ID见交付） |
+
+本节只证明审批恢复严格 `messages` 契约在当前 HEAD 保持通过，作为后续不依赖 H07 的已验证前置；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
