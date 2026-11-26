@@ -36045,3 +36045,26 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | F／§14.1–§14.3 release binding、admission 与兼容 reader | §915 本步；承接 §821、§913–§914 | `Agent_Server/tests/test_framework_release_binding.py`；本步无源码修改 | 当前隔离入口 77 passed／0 skip | 真实部署/安装制品、跨主机 Worker、MySQL/RustFS 四存储、Worker gate 发布授权、容量/SLO 与全系统验收继续开放 | 待本步记录提交 |
 
 本节只关闭 release binding 隔离长矩阵，不把固定材料/本机服务结果扩大为真实发布、外部供应商或 F 阶段完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 916. v4 B／§5.1–§5.2、§8–§10、§13.3 H08/H09/H11：上下文 runtime 与 transcript reader 当前回归（2026-11-27）
+
+### 依据与验证范围
+
+承接 §828 的统一上下文消费者隔离复验，重新运行当前 HEAD 的 context runtime 与 transcript reader/admission。覆盖 native summary identity/coverage、legacy middle message 保留、冻结 admitted identity、未知/不兼容 wire defer、恢复不重组最新 transcript、客户端不能替换服务端准备结果和原始 GraphInput 不重查可变 session metadata。沿现有 context preparation、reader 和 projection 链，不新增 fallback 或历史格式升级。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_context_runtime.py `
+  tests/test_framework_context_transcript.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6、Redis DB15：99 passed／239.13 秒（3:59），0 skip。
+```
+
+本步没有修改生产代码、依赖、共享服务或 Worker capability gate；未运行真实供应商、D 代码审查外部入口或跨主机部署。结果只关闭当前 context runtime/transcript 消费组的源码回归出口，B 阶段其它端到端目标仍开放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B／§5.1–§5.2、§8–§10、§13.3 H08/H09/H11 | §916 本步；承接 §828 | `Agent_Server/tests/test_framework_context_runtime.py`、`test_framework_context_transcript.py`；本步无源码修改 | 当前隔离入口 99 passed／0 skip | 真实外部供应商/业务目标、跨主机 context、D/E/F 其它阶段、A2-2/A2-3、H07 与全系统验收继续开放 | 待本步记录提交 |
+
+本节只关闭 B 上下文 runtime/transcript 的当前回归，不把隔离 fixture 结果扩大为 B 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
