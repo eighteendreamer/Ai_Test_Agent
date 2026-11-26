@@ -34666,6 +34666,6 @@ git diff --check -- Agent_Server/tests/test_framework_worker_activity.py `
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H09/H11（独立 Worker 强杀、owner 失租与 root 开放尾段） | §136、§790 既有 journal；§881 跨 Worker；§882 本步 | `Agent_Server/tests/test_framework_worker_activity.py::test_independent_worker_kill_preserves_open_tail_after_owner_expiry`；运行时代码未改 | 隔离独立进程目标 1 passed；Worker activity 文件 30 passed、0 skip；compileall／diff check 通过 | 只证明持久观察尾段的保守上界与公共 reader 入口；精确内部等待、尾段最终物理停止、根 deadline 裁决、跨主机与完整 C/H09/H11 仍待；P0 H07 自然短租约首因、A2-2 个人 principal、A2-3/A3/B/D/E/F 与全系统验收继续开放 | 待本轮提交 |
+| C／§6.3、§13.3 H09/H11（独立 Worker 强杀、owner 失租与 root 开放尾段） | §136、§790 既有 journal；§881 跨 Worker；§882 本步 | `Agent_Server/tests/test_framework_worker_activity.py::test_independent_worker_kill_preserves_open_tail_after_owner_expiry`；运行时代码未改 | 隔离独立进程目标 1 passed；Worker activity 文件 30 passed、0 skip；compileall／diff check 通过 | 只证明持久观察尾段的保守上界与公共 reader 入口；精确内部等待、尾段最终物理停止、根 deadline 裁决、跨主机与完整 C/H09/H11 仍待；P0 H07 自然短租约首因、A2-2 个人 principal、A2-3/A3/B/D/E/F 与全系统验收继续开放 | `7af96403b`（测试与记录） |
 
 本步补的是“崩溃后如何计量未确认活动”的公共读取证据，不把租约失效或 replacement claim 改写成外部停止，也不表示崩溃尾段已可自动结算或 C 已完成。goal 继续 active；整体有效剩余工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
