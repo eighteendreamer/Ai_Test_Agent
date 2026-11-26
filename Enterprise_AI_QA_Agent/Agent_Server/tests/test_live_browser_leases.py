@@ -711,6 +711,60 @@ async def test_old_session_cleanup_does_not_close_replacement_browser(harness):
 
 
 @pytest.mark.asyncio
+async def test_paused_session_reacquires_browser_resource_in_fresh_runtime(harness):
+    """A persisted pause releases the old browser lease; resume may acquire a new one."""
+    from src.schemas.session_resource import SessionResourceStatus
+
+    session_id = "s-browser-pause-reacquire-" + uuid4().hex
+    owner = {**context(), "session_id": session_id}
+    # The fixture defaults to a two-second lease for expiry tests.  Browser
+    # startup is an external cold path, so this scenario uses a bounded lease
+    # long enough to reach the pause checkpoint before testing reacquisition.
+    harness.settings.orchestration.resource_default_lease_seconds = 30
+    first = harness.service()
+    store = PostgresSessionResourceStore(harness.settings)
+    resources = SessionResourceService(store, browser_cleanup=first.close_browser_session)
+    first._session_resource_service = resources
+    resumed = None
+    try:
+        initial = await first.call("browser", "browser-control", {
+            "action": "command", "args": ["eval", "1"], "raw": True,
+        }, owner)
+        assert initial["status"] == "success", initial
+        released = (await resources.list_active(session_id))[0]
+        old_allocation = released.metadata["allocation_id"]
+        old_generation = int(released.metadata["allocation_generation"])
+
+        cleaned = await resources.cleanup_session(session_id, reason="session_paused")
+        assert len(cleaned) == 1
+        assert cleaned[0].status == SessionResourceStatus.released
+        assert not await resources.list_active(session_id)
+
+        resumed = harness.service()
+        resumed._session_resource_service = resources
+        resumed_result = await resumed.call("browser", "browser-control", {
+            "action": "command", "args": ["eval", "2"], "raw": True,
+        }, owner)
+        assert resumed_result["status"] == "success", resumed_result
+        active = await resources.list_active(session_id)
+        assert len(active) == 1
+        assert active[0].status == SessionResourceStatus.active
+        assert active[0].metadata["allocation_id"] != old_allocation
+        assert int(active[0].metadata["allocation_generation"]) > old_generation
+        assert resumed._playwright_cli.session_info(
+            resumed._playwright_session_name(owner, "browser-control-command"),
+        )["allocation_id"] == active[0].metadata["allocation_id"]
+    finally:
+        if resumed is not None:
+            await resumed.close()
+        await first.close()
+        await harness.cleanup_all()
+        with postgres_connect(harness.settings) as conn, conn.cursor() as cur:
+            cur.execute(sql.SQL("DELETE FROM {} WHERE session_id = %s").format(
+                sql.Identifier(harness.settings.database.postgres_session_resource_table)), (session_id,))
+
+
+@pytest.mark.asyncio
 async def test_other_host_close_waits_for_owner_queue_receipt(harness, monkeypatch):
     service = harness.service()
     await command(service)

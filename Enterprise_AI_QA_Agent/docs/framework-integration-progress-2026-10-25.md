@@ -35686,6 +35686,51 @@ git diff --check
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| §10.1 原生 checkpoint 续接；§11 安全检查点资源释放后重获资格；§13.3 H10 跨 Worker 依赖；§15 A2-3 | §903 本步；承接 §902／§901 | `Agent_Server/tests/framework_worker_diagnostics.py`；`tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process` | 真实 spawn Worker 1 passed；受影响回归 86 passed／0 skip；compileall／diff check 通过 | 失租资源回执、H07、A2-2、完整 P0、后续 A1/A2/A3/B/C/D/E/F 与发布验收继续开放 | 待本步提交 | |
+| §10.1 原生 checkpoint 续接；§11 安全检查点资源释放后重获资格；§13.3 H10 跨 Worker 依赖；§15 A2-3 | §903 本步；承接 §902／§901 | `Agent_Server/tests/framework_worker_diagnostics.py`；`tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process` | 真实 spawn Worker 1 passed；受影响回归 86 passed／0 skip；compileall／diff check 通过 | 失租资源回执、H07、A2-2、完整 P0、后续 A1/A2/A3/B/C/D/E/F 与发布验收继续开放 | `d947e6982` | |
 
 本节只关闭“独立 Worker 进程从持久 manual_resume envelope 重获 owner 并续接官方 native saver”的证据出口，不代表 A2-3、H10 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 904. v4 §11／§13.3 H10：安全暂停后的浏览器资源释放与新运行时重获（2026-11-27）
+
+### 依据、根因与采用方式
+
+§896 已把持久 `paused` 事实接入既有 `SessionResourceService.cleanup_session()`，但“暂停释放后恢复重获”此前只有代码链路，没有实际浏览器租约证据。本步只验证现有资源边界，不新增通用资源调度层：
+
+参考位置 → 解决的问题 → 本项目采用方式：`src/application/resources/session_resource_service.py::cleanup_session/_cleanup_one` 的自动资源清理与 fenced browser allocation 回执 → 只在暂停事实完成后释放原 allocation；`src/runtime/browser_resource_manager.py::acquire/request_close` 的 durable lease → 恢复必须取得新 allocation，不能复用已退休 lease；`src/application/runtime/python_playwright_cli.py::_ensure_session` 与 `src/application/context/mcp_runtime_service.py::_register_browser_resources` → 新运行时的首个浏览器命令按既有适配器正常创建、登记新代次，保留同一 SessionResource 行的生成隔离。
+
+### TDD 红灯、根因与修正
+
+- 首次真实目标测试直接使用 live fixture 默认的两秒浏览器租约，冷 Chromium 启动期间收到 `resource_lease_renew_lost`，最终在 `_ensure_session` 抛 `CancelledError`；这发生在暂停验收点之前，属于测试夹具的时间预算不足，不是资源重获断言失败。
+- 将本测试的 `harness.settings.orchestration.resource_default_lease_seconds` 固定为 30 秒，只扩大本例到达安全检查点的测试预算，没有改生产默认值、租约续期算法或共享服务。
+
+### 实际验证
+
+```powershell
+$env:RUN_LIVE_BROWSER_TESTS='1'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_browser_leases.py::test_paused_session_reacquires_browser_resource_in_fresh_runtime `
+  -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15：1 passed／12.65 秒
+# 原 allocation 已收到 released 回执；新 MCPRuntimeService 创建不同 allocation，generation 严格递增，
+# SessionResource 恢复 active，且新运行时的 allocation 与持久登记一致。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_browser_leases.py `
+  -k "paused_session_reacquires_browser_resource_in_fresh_runtime or old_session_cleanup_does_not_close_replacement_browser or cleanup_receipt_updates_only_matching_session_allocation or persistent_browser_keeps_redis_capacity_between_commands or browser_cleanup" `
+  -q -x -rs --tb=short
+# 7 passed／18.32 秒，31 deselected，0 skip；覆盖释放回执、旧 allocation 不关闭替代浏览器与 Redis 容量边界。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_browser_lifecycle.py `
+  -k "mcp_navigation_keeps_the_command_session_for_follow_up_actions or mcp_commands_reuse_only_same_attempt_and_keep_artifacts" `
+  -q -x -rs --tb=short
+# 2 passed／4.36 秒，9 deselected，0 skip；既有同一 attempt 会话复用与资源登记保持通过。
+```
+
+本步没有修改生产代码或依赖；验证了现有 browser adapter 在同一持久 Session 下、由新 MCP runtime 触发的资源重获。测试仍未证明跨进程浏览器驱动本身的恢复（§903 已单独证明图 Worker 的跨进程 native saver 续接），也未改变未知清理效果必须保留资源的策略。未运行 lint／typecheck（项目未配置 Ruff／mypy）。共享 `bigdata-major` 未连接或修改。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 安全检查点资源释放与恢复重获；§13.3 H10；§15 A2-3 资源依赖 | §896 暂停后清理；§903 跨进程 Worker；§904 本步 | `Agent_Server/tests/test_live_browser_leases.py::test_paused_session_reacquires_browser_resource_in_fresh_runtime`（测试夹具仅）；既有 `src/application/resources/session_resource_service.py`、`src/runtime/browser_resource_manager.py`、`src/application/runtime/python_playwright_cli.py`、`src/application/context/mcp_runtime_service.py` | 目标 live 1 passed；相关 live 7 passed；生命周期 2 passed；均连接隔离 PG／Redis；0 pytest skip；首轮 2 秒夹具红灯已记录并修正为本测试 30 秒 | 跨进程浏览器驱动恢复、未知效果对账、H07 短租约时钟首因、A2-2 个人 principal／资产空窗、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标和发布门继续开放 | 本步独立提交（最终 ID见交付） |
+
+本节只关闭“暂停后实际浏览器 allocation 释放、恢复由新运行时取得不同 generation 的新租约并重新登记”的证据出口；没有把同进程新 runtime 的 adapter 验收扩大为跨进程浏览器恢复或 H10／A2-3 全部完成。goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
