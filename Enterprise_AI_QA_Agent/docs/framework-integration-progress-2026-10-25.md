@@ -34669,3 +34669,72 @@ git diff --check -- Agent_Server/tests/test_framework_worker_activity.py `
 | C／§6.3、§13.3 H09/H11（独立 Worker 强杀、owner 失租与 root 开放尾段） | §136、§790 既有 journal；§881 跨 Worker；§882 本步 | `Agent_Server/tests/test_framework_worker_activity.py::test_independent_worker_kill_preserves_open_tail_after_owner_expiry`；运行时代码未改 | 隔离独立进程目标 1 passed；Worker activity 文件 30 passed、0 skip；compileall／diff check 通过 | 只证明持久观察尾段的保守上界与公共 reader 入口；精确内部等待、尾段最终物理停止、根 deadline 裁决、跨主机与完整 C/H09/H11 仍待；P0 H07 自然短租约首因、A2-2 个人 principal、A2-3/A3/B/D/E/F 与全系统验收继续开放 | `7af96403b`（测试与记录） |
 
 本步补的是“崩溃后如何计量未确认活动”的公共读取证据，不把租约失效或 replacement claim 改写成外部停止，也不表示崩溃尾段已可自动结算或 C 已完成。goal 继续 active；整体有效剩余工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
+
+## 883. v4 C／§6.3、§13.3 H09/H11：API 子代理等待进入根活动时间并集（2026-11-26）
+
+### 续接核对、调用链与依据
+
+以 §52 已提交实现和 §53 后续事实为历史基线；§54 已确定审批恢复原生 `messages` 次序差异来自固定版本 Delta history 按散列 task id 排序，当前强终态比较在 §830 有复验。本步扩大回归又包含原失败身份 `test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]`，随最终组通过。该 P0 消息次序问题可作为本步下游依赖前置；H07 自然短租约首因仍未知，不与它合并或宣称关闭。
+
+§881 已验证跨 Worker 审批等待空档；§882 已验证强杀后开放 Worker 尾段。继续沿 `ApiSubagentCoordinator._wait_for_sessions()` → `CoordinatorRuntimeService` → `PostgresAgentTaskStore` → `read_worker_activity()` → `PostgresFrameworkModelCalls.root_activity_intervals_in_transaction()` 检查：API 父 Worker 在逐轮查询子 Session 期间仍保持 `running`，既有 Worker envelope 因而把子任务等待计作活动。它不同于 ToolJob `waiting_children`，后者先停车并结束原 Worker。
+
+参考位置 → 解决的问题 → 本项目采用方式：`G:\Code_Warehouse\DeepAgent-Studio\借鉴\Tianshu-harness\docs\architecture-subagent.md` §16.5 的 `FleetRegistry` / `overlayFleetStatus` 每 Worker 状态与 `elapsedMs` 投影 → 为运行中的多 Worker 提供实时状态与耗时观察 → 只采用“Worker 执行事实与读取投影分离”的架构边界；该参考是面板状态投影，不是持久预算计量，因此不复制其进程内 elapsed clock。本项目沿用现有 AgentTask Session event journal 和 `PostgresSessionStore.append_event_in_transaction(..., runtime_owner=...)` owner fence，以 PostgreSQL `clock_timestamp()` 记配对等待事实，再由原唯一 root reader 扣除。没有增加调度器、timer、恢复分支或租约推断。
+
+### TDD、实现与边界
+
+新增真实 `_wait_for_sessions()` 回归先在隔离环境失败：worker 完成后查到的 `framework_worker_activity_wait` 事件为 0，错误明确为“应有开始与完成两条等待边界，实际 0”。根因不是 task 状态转换丢失，而是 API 子代理内部等待没有独立持久边界。
+
+- `WorkerActivityWaitEvent` 保存 wait id、started/finished、owner epoch 与 DB observation time。reader 校验 Session/Turn/Task/Attempt/Worker、事件类型、event timestamp 和 owner claim；只扣除有相同 wait id、同 owner epoch 的完整配对，并将重叠等待先合并。未闭合等待不扣活动区间；不在 Worker 活动区间内的完整等待拒绝投影。
+- `PostgresAgentTaskStore.record_framework_worker_activity_wait()` 按既有 Session → runtime owner → task/attempt 锁顺序验证当前运行中的 owner，再以同一 Session event 表提交记录。完成事件写入失败会留下未配对起点，由 reader 保守保留整个活动段并显式报错，不伪造 Worker 停止。
+- `CoordinatorRuntimeService.worker_activity_wait()` 管理开始/结束边界；仅 API `ApiSubagentCoordinator._wait_for_sessions()` 在存在 framework owner 时进入它。无 framework owner 的 legacy 路径直接走原 polling loop。
+- task-local reader 与公共 root reader都读取等待事实；普通 ToolJob 与审批等待逻辑不改。前端现有 `agent_task.*` 通用消费者只触发 Session 刷新，没有状态枚举或 DTO 分支需要同步。
+
+### 实际验证
+
+固定解释器 `E:\MiniConda3\envs\Agent\python.exe`。所有 live PostgreSQL / Redis 项通过 `tests.isolated_live_services`，预检为独立 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 和 Redis 8.10.3 DB15 `127.0.0.1:56379/15`；未连接共享 `bigdata-major`／宿主 5432，也未启动、重启或修改任何共享服务。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py::test_root_activity_excludes_api_subagent_wait_inside_running_worker `
+  -q -x -rs --tb=short
+# TDD 红测：1 failed／9.82 秒；隔离预检通过，缺少两条 wait boundary（实际 0）
+# 实现后目标绿测：1 passed／14.53 秒；真实 owner-fenced 写入，task reader 与 root reader 给出相同的两段活动区间
+
+E:\MiniConda3\envs\Agent\python.exe -m pytest `
+  tests/test_api_worker_result_reader.py tests/test_api_task_executor_recovery.py `
+  -q -x -rs --tb=short
+# 37 passed／3.92 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py `
+  tests/test_framework_model_budget_projection.py `
+  tests/test_framework_tool_activity.py `
+  tests/test_controlled_case_approval_recovery.py `
+  tests/test_controlled_case_approval_repark_recovery.py `
+  tests/test_controlled_case_approval_progress.py `
+  tests/test_controlled_case_approval_settlement.py `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# 当前源码扩大回归：251 passed／3392.77 秒，exit 0；无 skip/failure/error
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/schemas/framework_worker_activity.py `
+  src/runtime/framework_worker_activity.py `
+  src/runtime/postgres_agent_task_store.py `
+  src/runtime/postgres_framework_model_calls.py `
+  src/application/orchestration/coordinator_runtime_service.py `
+  src/modes/api_testing_mode/subagent_coordinator.py `
+  tests/test_framework_worker_activity.py
+```
+
+单测另明确验证完整 wait 被扣除、只有 start 的开放 wait 保留完整 Worker 尾段、等待区间在活动段外时拒绝；真实 live 回归还验证 stale owner epoch 被拒绝且不会读取子 Session。固定环境没有安装 Ruff，且 `Agent_Server/pyproject.toml` 没有 Ruff 配置，本步未运行独立 Python lint；不以 compileall 代替 lint/typecheck。最终 compileall、`git diff --check` 与提交范围核验在提交前执行。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H09/H11（根活动时间扣除仍运行 Worker 内的 API 子代理等待；保留未确认尾段） | §881 跨 Worker；§882 强杀尾段；§883 本步 | `framework_worker_activity.py` schema/reader；`PostgresAgentTaskStore` owner-fenced event；`CoordinatorRuntimeService` wait context；API `_wait_for_sessions()`；`tests/test_framework_worker_activity.py` | 真实红测 1 failed、目标绿测 1 passed；API 消费者 37 passed；Worker／model-budget／Tool／controlled approval recovery 与 P0 strict sample 合计 251 passed、0 skip；隔离 PG19／Redis DB15 | 只覆盖 API 子代理 polling；security subagent 等其它仍运行 Worker 内部等待还需逐条审计。开放 wait 仍是保守计量尾段，不等于物理操作停止或可自动结算。H07 自然短租约首因、完整 C/H09/H11、P0 全窗口、A2-2 个人身份、A2-3/A3/B/D/E/F、E3/E4 与全系统验收仍开放 | 本节、代码与测试同一中文提交；完整 ID 见本轮交付 |
+
+本步只收口 API 子代理等待进入统一根活动 reader 的一个独立边界，不把 C 或全系统宣称完成。整体 goal 继续 active；现有记录对剩余有效开发与验收粗估仍为 **4–8 周**，SSO、供应商费用上限、真实目标授权、跨主机及发布窗口另计。

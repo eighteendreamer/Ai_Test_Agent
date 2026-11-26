@@ -40,6 +40,7 @@ from src.modes.api_testing_mode.auth_refresh import (
 )
 from src.modes.api_testing_mode.worker_result_reader import ApiWorkerResultReader
 from src.runtime.store import SessionStore
+from src.runtime.execution_context import current_framework_owner
 from src.runtime.postgres_api_credential_store import ApiCredentialReferenceError
 from src.schemas.session import MessageRole, SessionStatus
 
@@ -566,45 +567,54 @@ class ApiSubagentCoordinator:
         }
         wait_timeout_seconds = max(self._poll_interval_seconds, timeout_seconds or 0)
         deadline = asyncio.get_running_loop().time() + wait_timeout_seconds
-        while pending:
-            completed_ids: list[str] = []
-            read_timed_out = False
-            for session_id in list(pending):
+
+        async def poll_sessions():
+            while pending:
+                completed_ids: list[str] = []
+                read_timed_out = False
+                for session_id in list(pending):
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0:
+                        read_timed_out = True
+                        break
+                    try:
+                        session = await asyncio.wait_for(
+                            self._session_store.get_session(session_id), timeout=remaining,
+                        )
+                    except TimeoutError:
+                        read_timed_out = True
+                        break
+                    if session is None:
+                        completed_ids.append(session_id)
+                        continue
+                    if session.status in terminal_statuses:
+                        settled[session_id] = session
+                        completed_ids.append(session_id)
+                for session_id in completed_ids:
+                    pending.discard(session_id)
+                if not pending:
+                    break
                 remaining = deadline - asyncio.get_running_loop().time()
-                if remaining <= 0:
-                    read_timed_out = True
-                    break
-                try:
-                    session = await asyncio.wait_for(
-                        self._session_store.get_session(session_id), timeout=remaining,
+                if read_timed_out or remaining <= 0:
+                    logger.warning(
+                        "api_worker_wait_timed_out",
+                        extra={
+                            "parent_session_id": str(self._parent_context.get("session_id") or ""),
+                            "parent_turn_id": str(self._parent_context.get("turn_id") or ""),
+                            "child_session_ids": sorted(pending),
+                            "timeout_seconds": wait_timeout_seconds,
+                        },
                     )
-                except TimeoutError:
-                    read_timed_out = True
-                    break
-                if session is None:
-                    completed_ids.append(session_id)
-                    continue
-                if session.status in terminal_statuses:
-                    settled[session_id] = session
-                    completed_ids.append(session_id)
-            for session_id in completed_ids:
-                pending.discard(session_id)
-            if not pending:
-                break
-            remaining = deadline - asyncio.get_running_loop().time()
-            if read_timed_out or remaining <= 0:
-                logger.warning(
-                    "api_worker_wait_timed_out",
-                    extra={
-                        "parent_session_id": str(self._parent_context.get("session_id") or ""),
-                        "parent_turn_id": str(self._parent_context.get("turn_id") or ""),
-                        "child_session_ids": sorted(pending),
-                        "timeout_seconds": wait_timeout_seconds,
-                    },
-                )
-                return list(settled.values()), pending
-            await asyncio.sleep(min(self._poll_interval_seconds, remaining))
-        return list(settled.values()), set()
+                    return list(settled.values()), pending
+                await asyncio.sleep(min(self._poll_interval_seconds, remaining))
+            return list(settled.values()), set()
+
+        if not pending:
+            return await poll_sessions()
+        if current_framework_owner() is None:
+            return await poll_sessions()
+        async with self._coordinator_runtime_service.worker_activity_wait(source="api_subagent_sessions"):
+            return await poll_sessions()
 
     def _apply_worker_output(self, task: ApiTestTask, tool_output: dict[str, Any]) -> None:
         task_payload = tool_output.get("task_result")

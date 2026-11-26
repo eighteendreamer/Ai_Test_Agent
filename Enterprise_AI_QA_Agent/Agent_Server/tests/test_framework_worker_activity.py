@@ -503,3 +503,160 @@ async def test_independent_worker_kill_preserves_open_tail_after_owner_expiry(mo
         if process.is_alive():
             process.terminate()
         await asyncio.to_thread(process.join, 15)
+
+
+@pytest.mark.asyncio
+async def test_root_activity_excludes_api_subagent_wait_inside_running_worker(model_calls_harness):
+    """An API subagent poll is a durable wait even while its parent Worker stays running."""
+    from types import SimpleNamespace
+
+    from src.application.orchestration.coordinator_runtime_service import CoordinatorRuntimeService
+    from src.core.config import Settings
+    from src.modes.api_testing_mode.campaign_state import ExecutionPolicy
+    from src.modes.api_testing_mode.credential_manager import CredentialManager
+    from src.modes.api_testing_mode.subagent_coordinator import ApiSubagentCoordinator
+    from src.modes.api_testing_mode.task_pool import ApiTaskPool
+    from src.registry.agents import AgentRegistry
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+
+    h = model_calls_harness
+    await h.calls.freeze(h.owner, policy(h))
+    await begin(h)
+
+    class ChildSessions:
+        def __init__(self):
+            self.reads = 0
+
+        async def get_session(self, _session_id):
+            self.reads += 1
+            status = SessionStatus.running if self.reads == 1 else SessionStatus.completed
+            return SimpleNamespace(status=status)
+
+    coordinator_runtime = CoordinatorRuntimeService(
+        settings=Settings.model_validate(h.settings.model_dump(mode="json")),
+        store=h.store,
+        session_service=None,
+        agent_registry=AgentRegistry(),
+    )
+    coordinator_runtime.set_agent_task_store(h.tasks)
+    sessions = ChildSessions()
+    coordinator = ApiSubagentCoordinator(
+        pool=ApiTaskPool([]),
+        policy=ExecutionPolicy(),
+        coordinator_runtime_service=coordinator_runtime,
+        session_store=sessions,
+        parent_context={"session_id": h.session_id, "turn_id": h.binding.turn_id},
+        credential_manager=CredentialManager(),
+        poll_interval_seconds=0.1,
+    )
+    stale_owner = h.owner.model_copy(update={"owner_epoch": h.owner.owner_epoch + 1})
+    with framework_owner_scope(stale_owner), pytest.raises(ContinuationLeaseLostError):
+        await coordinator._wait_for_sessions(["child-session"], timeout_seconds=1)
+    assert sessions.reads == 0
+    with framework_owner_scope(h.owner):
+        settled, timed_out = await coordinator._wait_for_sessions(["child-session"], timeout_seconds=1)
+    assert sessions.reads == 2 and [item.status for item in settled] == [SessionStatus.completed]
+    assert timed_out == set()
+    await h.tasks.finish(h.task, status="completed", result_status="completed")
+
+    wait_key = "framework_worker_activity_wait"
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT id, type, timestamp, payload FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s ORDER BY event_sequence",
+            (h.session_id, h.task.id, wait_key),
+        )
+        wait_rows = cur.fetchall()
+    assert len(wait_rows) == 2, (
+        "the production API child-session wait must persist its start and completion boundaries; "
+        f"found {len(wait_rows)}"
+    )
+    assert [row["type"] for row in wait_rows] == [
+        "agent_task.activity_wait_started", "agent_task.activity_wait_finished",
+    ]
+    assert [row["payload"][wait_key]["event"]["transition"] for row in wait_rows] == ["started", "finished"]
+    assert [row["payload"][wait_key]["event"]["owner_epoch"] for row in wait_rows] == [
+        h.owner.owner_epoch, h.owner.owner_epoch,
+    ]
+
+    base = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT id, payload->'framework_worker_activity'->'event'->>'status' AS status "
+            f"FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s ORDER BY event_sequence",
+            (h.session_id, h.task.id, "framework_worker_activity"),
+        )
+        worker_rows = cur.fetchall()
+        assert [row["status"] for row in worker_rows] == ["claimed", "running", "completed"]
+        worker_times = {"claimed": base, "running": base + timedelta(seconds=10),
+            "completed": base + timedelta(seconds=110)}
+        for row in worker_rows:
+            observed_at = worker_times[row["status"]]
+            cur.execute(
+                f"UPDATE {h.settings.database.postgres_event_table} SET timestamp=%s, "
+                "payload=jsonb_set(payload,'{framework_worker_activity,event,observed_at}',to_jsonb(%s::text)) "
+                "WHERE id=%s",
+                (observed_at, observed_at.isoformat(), row["id"]),
+            )
+        for row, offset in zip(wait_rows, (20, 100), strict=True):
+            observed_at = base + timedelta(seconds=offset)
+            cur.execute(
+                f"UPDATE {h.settings.database.postgres_event_table} SET timestamp=%s, "
+                "payload=jsonb_set(payload,'{framework_worker_activity_wait,event,observed_at}',to_jsonb(%s::text)) "
+                "WHERE id=%s",
+                (observed_at, observed_at.isoformat(), row["id"]),
+            )
+
+    as_of = base + timedelta(seconds=120)
+    journal = (await h.tasks.get_framework_worker_activity(h.task.id, session_id=h.session_id))[h.task.attempt_id]
+    expected = [
+        (base + timedelta(seconds=10), base + timedelta(seconds=20)),
+        (base + timedelta(seconds=100), base + timedelta(seconds=110)),
+    ]
+    assert journal.activity_intervals() == expected
+    assert await PostgresFrameworkModelCalls(h.settings).root_activity_intervals(h.binding, as_of=as_of) == expected
+
+
+def test_worker_activity_subtracts_only_complete_nested_waits():
+    from src.schemas.framework_worker_activity import (
+        FrameworkWorkerActivity, WorkerActivityEvent, WorkerActivityWaitEvent,
+    )
+
+    start = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    events = [
+        WorkerActivityEvent(status="claimed", execution_returned=False, observed_at=start),
+        WorkerActivityEvent(status="running", execution_returned=False,
+            observed_at=start + timedelta(seconds=10)),
+        WorkerActivityEvent(status="completed", execution_returned=True,
+            observed_at=start + timedelta(seconds=110)),
+    ]
+    wait_started = WorkerActivityWaitEvent(wait_id="wait-1", transition="started", owner_epoch=1,
+        observed_at=start + timedelta(seconds=20))
+    wait_finished = WorkerActivityWaitEvent(wait_id="wait-1", transition="finished", owner_epoch=1,
+        observed_at=start + timedelta(seconds=100))
+    identity = dict(binding_id="binding", session_id="session", turn_id="turn", task_id="task",
+        attempt_id="attempt", worker_id="worker", events=events)
+    complete = FrameworkWorkerActivity(**identity, waits=[wait_started, wait_finished])
+    open_wait = FrameworkWorkerActivity(**identity, waits=[wait_started])
+
+    assert complete.activity_intervals() == [
+        (start + timedelta(seconds=10), start + timedelta(seconds=20)),
+        (start + timedelta(seconds=100), start + timedelta(seconds=110)),
+    ]
+    assert open_wait.activity_intervals() == [
+        (start + timedelta(seconds=10), start + timedelta(seconds=110)),
+    ]
+    open_worker_tail = FrameworkWorkerActivity(**{
+        **identity, "events": events[:2],
+    }, waits=[wait_started])
+    assert open_worker_tail.activity_intervals(as_of=start + timedelta(seconds=120)) == [
+        (start + timedelta(seconds=10), start + timedelta(seconds=120)),
+    ]
+    outside_wait = [
+        wait_started.model_copy(update={"observed_at": start + timedelta(seconds=5)}),
+        wait_finished.model_copy(update={"observed_at": start + timedelta(seconds=6)}),
+    ]
+    with pytest.raises(ValueError, match="no containing active interval"):
+        FrameworkWorkerActivity(**identity, waits=outside_wait).activity_intervals()

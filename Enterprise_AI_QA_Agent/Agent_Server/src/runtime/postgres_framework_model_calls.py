@@ -23,7 +23,7 @@ from src.runtime.postgres_runtime_owner import (
     assert_runtime_owner, configure_runtime_owner_transaction, lock_owner_row, runtime_owner_table,
 )
 from src.runtime.framework_tool_activity import read_tool_activity
-from src.runtime.framework_worker_activity import read_worker_activity
+from src.runtime.framework_worker_activity import WAIT_ACTIVITY_KEY, read_worker_activity
 from src.runtime.task_deferred import TaskDeferred
 from src.schemas.framework_model_call import (
     FrameworkModelBudget, FrameworkModelBudgetSnapshot, FrameworkModelCallIntent,
@@ -396,10 +396,11 @@ class PostgresFrameworkModelCalls:
                     f"SELECT id, event_sequence, session_id, type, timestamp, payload FROM {event_table} "
                     "WHERE session_id=%s AND payload->>'task_id'=%s "
                     "AND (payload->>'binding_id'=%s "
-                    "OR payload->'framework_worker_activity'->>'binding_id'=%s) "
-                    "AND (payload ? %s OR type='agent_task.claimed') ORDER BY event_sequence",
+                    "OR payload->'framework_worker_activity'->>'binding_id'=%s "
+                    "OR payload->'framework_worker_activity_wait'->>'binding_id'=%s) "
+                    "AND (payload ? %s OR payload ? %s OR type='agent_task.claimed') ORDER BY event_sequence",
                     (task["session_id"], task["id"], binding.binding_id, binding.binding_id,
-                     "framework_worker_activity"),
+                     binding.binding_id, "framework_worker_activity", WAIT_ACTIVITY_KEY),
                 )
                 worker_events = cur.fetchall()
                 for event in worker_events:

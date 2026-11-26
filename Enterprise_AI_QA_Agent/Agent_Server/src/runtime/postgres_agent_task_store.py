@@ -258,7 +258,9 @@ class PostgresAgentTaskStore:
 
     async def get_framework_worker_activity(self, task_id: str, *, session_id: str):
         """Read observed attempt boundaries in one snapshot; never grant execution."""
-        from src.runtime.framework_worker_activity import ACTIVITY_KEY, read_worker_activity
+        from src.runtime.framework_worker_activity import (
+            ACTIVITY_KEY, WAIT_ACTIVITY_KEY, read_worker_activity,
+        )
 
         def read():
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
@@ -273,8 +275,9 @@ class PostgresAgentTaskStore:
                     (task_id,))
                 attempts = cur.fetchall()
                 cur.execute(f"SELECT * FROM {self._settings.database.postgres_event_table} "
-                    "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s ORDER BY event_sequence",
-                    (session_id, task_id, ACTIVITY_KEY))
+                    "WHERE session_id=%s AND payload->>'task_id'=%s "
+                    "AND (payload ? %s OR payload ? %s OR type='agent_task.claimed') ORDER BY event_sequence",
+                    (session_id, task_id, ACTIVITY_KEY, WAIT_ACTIVITY_KEY))
                 return read_worker_activity(task, attempts, cur.fetchall())
 
         try:
@@ -283,6 +286,90 @@ class PostgresAgentTaskStore:
             logger.warning("framework_worker_activity_read_rejected", extra={
                 "task_id": task_id, "session_id": session_id, "error_type": type(exc).__name__})
             raise
+
+    async def record_framework_worker_activity_wait(
+        self,
+        owner: RuntimeExecutionOwner,
+        *,
+        wait_id: str,
+        transition: str,
+    ) -> str:
+        """Persist a nested Worker wait under the captured owner fence."""
+        try:
+            event_id = await asyncio.to_thread(
+                self._record_framework_worker_activity_wait_sync, owner, wait_id, transition,
+            )
+        except Exception as exc:
+            logger.warning("framework_worker_activity_wait_rejected", extra={
+                "binding_id": owner.binding.binding_id, "task_id": owner.task_id,
+                "attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch,
+                "transition": transition, "error_type": type(exc).__name__,
+            })
+            raise
+        logger.info("framework_worker_activity_wait_recorded", extra={
+            "binding_id": owner.binding.binding_id, "task_id": owner.task_id,
+            "attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch,
+            "wait_id": wait_id, "transition": transition, "event_id": event_id,
+        })
+        return event_id
+
+    def _record_framework_worker_activity_wait_sync(self, owner, wait_id, transition):
+        from src.runtime.framework_worker_activity import (
+            WAIT_ACTIVITY_KEY, WAIT_EVENT_TYPES, capture_worker_activity_wait,
+        )
+
+        if transition not in WAIT_EVENT_TYPES:
+            raise ValueError("Worker activity wait transition is unsupported")
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            configure_runtime_owner_transaction(cur, self._settings)
+            assert_runtime_owner(cur, self._settings, owner, states=("running",))
+            cur.execute(
+                f"""SELECT task.*, attempt.status AS attempt_status,
+                    attempt.worker_id AS attempt_worker_id
+                FROM {self._tasks} AS task
+                JOIN {self._attempts} AS attempt ON attempt.id=task.attempt_id
+                WHERE task.id=%s AND task.session_id=%s AND task.attempt_id=%s
+                FOR UPDATE OF task, attempt""",
+                (owner.task_id, owner.binding.session_id, owner.attempt_id),
+            )
+            task = cur.fetchone()
+            if task is None:
+                raise ValueError("Worker activity wait task or attempt is no longer current")
+            binding = RuntimeBinding.model_validate(task["runtime_binding"])
+            if (binding != owner.binding or task["turn_id"] != owner.binding.turn_id
+                or task["worker_id"] != owner.worker_id or task["attempt_worker_id"] != owner.worker_id
+                or task["lease_token"] != owner.owner_token or task["status"] != "running"
+                or task["attempt_status"] != "running"):
+                raise ValueError("Worker activity wait differs from its active task and owner")
+            cur.execute("SELECT clock_timestamp() AS observed_at")
+            observed_at = cur.fetchone()["observed_at"]
+            wait_boundary = capture_worker_activity_wait(task, wait_id=wait_id,
+                transition=transition, owner_epoch=owner.owner_epoch, observed_at=observed_at)
+            event_id = str(uuid4())
+            event = ExecutionEvent(
+                id=event_id,
+                type=WAIT_EVENT_TYPES[transition],
+                session_id=task["session_id"],
+                timestamp=observed_at,
+                request_id=task["request_id"],
+                trace_id=task["trace_id"],
+                turn_id=task["turn_id"],
+                run_id=task.get("run_id"),
+                run_item_id=task.get("run_item_id"),
+                attempt_id=owner.attempt_id,
+                worker_id=owner.worker_id,
+                resource_id=task.get("resource_id"),
+                payload={
+                    "task_id": task["id"],
+                    "turn_id": task["turn_id"],
+                    "owner_epoch": owner.owner_epoch,
+                    WAIT_ACTIVITY_KEY: wait_boundary,
+                },
+            )
+            self._sessions.append_event_in_transaction(
+                cur, task["session_id"], event, runtime_owner=owner,
+            )
+        return event_id
 
     async def ensure_framework_reconciliation(self, task_id):
         from src.runtime.framework_approval_recovery import FrameworkApprovalRecovery

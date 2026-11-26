@@ -6,7 +6,7 @@ import json
 import logging
 from collections import defaultdict
 from collections.abc import Callable
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from types import SimpleNamespace
@@ -25,6 +25,7 @@ from src.core.worker_pool import WorkerPool
 from src.domain.models import SessionRecord
 from src.registry.agents import AgentRegistry
 from src.runtime.session_lock_map import SessionLockMap
+from src.runtime.execution_context import current_framework_owner
 from src.runtime.store import SessionStore
 from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
 from src.schemas.session import (
@@ -224,6 +225,36 @@ class CoordinatorRuntimeService:
     def set_agent_task_store(self, store) -> None:
         """Inject the Agent task store used to resolve parent/child task rows."""
         self._agent_task_store = store
+
+    @asynccontextmanager
+    async def worker_activity_wait(self, *, source: str):
+        """Persist a complete, owner-fenced wait nested inside a running Worker."""
+        owner = current_framework_owner()
+        if owner is None:
+            yield
+            return
+        if self._agent_task_store is None:
+            raise RuntimeError("Framework Worker activity wait requires the Agent task store")
+        wait_id = str(uuid4())
+        await self._agent_task_store.record_framework_worker_activity_wait(
+            owner, wait_id=wait_id, transition="started",
+        )
+        logger.info("framework_worker_activity_wait_opened", extra={
+            "binding_id": owner.binding.binding_id, "task_id": owner.task_id,
+            "attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch,
+            "wait_id": wait_id, "source": source,
+        })
+        try:
+            yield
+        finally:
+            await self._agent_task_store.record_framework_worker_activity_wait(
+                owner, wait_id=wait_id, transition="finished",
+            )
+            logger.info("framework_worker_activity_wait_closed", extra={
+                "binding_id": owner.binding.binding_id, "task_id": owner.task_id,
+                "attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch,
+                "wait_id": wait_id, "source": source,
+            })
 
     def _on_worker_task_done(self, session_id: str, task_id: str) -> None:
         watcher = self._watchers.pop(session_id, None)
