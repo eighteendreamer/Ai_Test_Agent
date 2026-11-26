@@ -34622,6 +34622,6 @@ git diff --check -- Agent_Server/tests/test_framework_worker_activity.py `
 
 | v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
-| C／§6.3、§13.3 H09/H11（同一 binding 的原 Worker→审批等待→后续 Worker 精确活动区间） | §127、§136、§790 既有 journal／读取消费；§881 本步 | `Agent_Server/tests/test_framework_worker_activity.py::test_root_activity_continues_across_approval_resume_worker`；运行时代码未改 | 隔离 PG19／Redis DB15 目标 1 passed；受影响 Worker／model budget／Tool activity 90 passed、0 skip；compileall／diff check 通过 | 只证明跨任务跨 Worker 的运行区间与审批等待空档；精确内部等待、崩溃尾段结算上界、外部物理停止及完整 C/H09/H11 仍待；P0 H07 自然短租约首因、A2-2 个人 principal、A2-3/A3/B/D/E/F 与全系统验收继续开放 | 待本轮提交 |
+| C／§6.3、§13.3 H09/H11（同一 binding 的原 Worker→审批等待→后续 Worker 精确活动区间） | §127、§136、§790 既有 journal／读取消费；§881 本步 | `Agent_Server/tests/test_framework_worker_activity.py::test_root_activity_continues_across_approval_resume_worker`；运行时代码未改 | 隔离 PG19／Redis DB15 目标 1 passed；受影响 Worker／model budget／Tool activity 90 passed、0 skip；compileall／diff check 通过 | 只证明跨任务跨 Worker 的运行区间与审批等待空档；精确内部等待、崩溃尾段结算上界、外部物理停止及完整 C/H09/H11 仍待；P0 H07 自然短租约首因、A2-2 个人 principal、A2-3/A3/B/D/E/F 与全系统验收继续开放 | `d034ed8f5`（测试与记录） |
 
 本步复用已有统一投影链路，没有增加定时器、调度层、TTL/fallback 或恢复分支；当前实现已通过该新增契约，因此本步是“测试与证据补齐”而非生产缺陷修复。goal 继续 active，不代表 C 或全系统完成；整体有效剩余工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
