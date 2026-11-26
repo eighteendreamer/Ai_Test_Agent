@@ -310,7 +310,7 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         _reject("Message predecessor no longer matches its expired attempt")
     pause_settlement = predecessor["operation"] == "manual_resume"
     if pause_settlement:
-        if link.resume_phase != "settling":
+        if link.resume_phase != "settlement_only":
             _reject("Pause resume successor has no settlement proof")
         _require_pause_resume_settlement_lineage(stage, predecessor, link)
     else:
@@ -321,6 +321,9 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
         _reject("Message recovery execution owner changed")
     budget, proof = _recoverable(cur, tasks, session, binding, stage, origin,
         finalizing=link.resume_phase == "finalizing")
+    settlement_only = pause_settlement or link.resume_phase == "settlement_only"
+    if settlement_only:
+        proof["resume_phase"] = "settlement_only"
     mismatches = [key for key, value in proof.items() if getattr(link, key) != value]
     if mismatches:
         logger.warning("framework_message_recovery_proof_drift", extra={
@@ -354,7 +357,7 @@ def require_projected_settlement(cur, tasks, session, row, owner, stage):
     origin = cur.fetchone()
     _same_input(stage, origin, row, owner.binding)
     _require_recoverable_turn(cur, tasks, session, owner.binding, stage, origin)
-    if stage.recoveries and stage.recoveries[-1].resume_phase == "settling":
+    if stage.recoveries and stage.recoveries[-1].resume_phase in {"settling", "settlement_only"}:
         require_message_recovery_claim(cur, tasks, session, owner.binding, row,
             {"task_id": owner.task_id, "attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch})
     else:
@@ -479,7 +482,7 @@ class FrameworkMessageRecovery:
             if not any(link.task_id == existing["id"]
                        and link.predecessor_task_id == predecessor["id"]
                        and link.predecessor_attempt_id == predecessor["attempt_id"]
-                       and link.resume_phase == "settling" for link in stage.recoveries):
+                       and link.resume_phase == "settlement_only" for link in stage.recoveries):
                 _reject("Existing pause resume settlement has no matching stage proof")
             return self._tasks._record(existing)
         if (stage.current_task_id != pause_link.predecessor_task_id
@@ -493,6 +496,7 @@ class FrameworkMessageRecovery:
         if origin is None or origin["operation"] != "message":
             _reject("Pause resume settlement has no original message")
         budget, proof = _recoverable(cur, self._tasks, session, binding, stage, origin)
+        proof["resume_phase"] = "settlement_only"
         new_id = str(uuid5(NAMESPACE_URL, f"framework:message_recover:{predecessor['id']}:{predecessor['attempt_id']}"))
         command = AgentTaskCommandV2(task_id=new_id, operation="message_recover", runtime_binding=binding,
             reference_id=origin["id"], parent_task_id=predecessor["id"], **{name: origin[name] for name in
@@ -512,7 +516,7 @@ class FrameworkMessageRecovery:
             predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
             budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
         updated = validate_message_stage(stage.model_copy(update={
-            "schema_version": max(stage.schema_version, 22),
+            "schema_version": max(stage.schema_version, 34),
             "recoveries": [*stage.recoveries, link], "updated_at": now,
         }).model_dump())
         cur.execute(f"UPDATE {message_stage_table(self._settings)} SET record=%s::jsonb WHERE task_id=%s",
@@ -587,6 +591,9 @@ class FrameworkMessageRecovery:
                         attempt_id=predecessor["attempt_id"], owner_epoch=owner["owner_epoch"],
                         worker_id=owner["worker_id"])
             budget, proof = _recoverable(cur, tasks, session, binding, stage, origin)
+            settlement_only = bool(stage.recoveries and stage.recoveries[-1].resume_phase == "settlement_only")
+            if settlement_only:
+                proof["resume_phase"] = "settlement_only"
             new_id = str(uuid5(NAMESPACE_URL, f"framework:message_recover:{task_id}:{predecessor['attempt_id']}"))
             command = AgentTaskCommandV2(task_id=new_id, operation="message_recover", runtime_binding=binding,
                 reference_id=origin["id"], parent_task_id=task_id, **{name: origin[name] for name in
@@ -606,8 +613,8 @@ class FrameworkMessageRecovery:
                 predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
                 budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
             updated = validate_message_stage(stage.model_copy(update={"schema_version": max(stage.schema_version,
-                22 if proof["resume_phase"] == "settling" else (11 if proof["resume_phase"] == "finalizing" else (
-                    5 if stage.phase == "runtime_submitted" else (4 if stage.phase == "orchestrating" else 3)))),
+                34 if proof["resume_phase"] == "settlement_only" else (22 if proof["resume_phase"] == "settling" else (11 if proof["resume_phase"] == "finalizing" else (
+                    5 if stage.phase == "runtime_submitted" else (4 if stage.phase == "orchestrating" else 3))))),
                 "recoveries": [*stage.recoveries, link],
                 "updated_at": now}).model_dump())
             cur.execute(f"UPDATE {message_stage_table(self._settings)} SET record=%s::jsonb WHERE task_id=%s",

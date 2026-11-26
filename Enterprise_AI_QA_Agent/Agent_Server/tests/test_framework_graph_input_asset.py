@@ -948,8 +948,13 @@ async def test_manual_resume_projected_owner_loss_admits_settlement_successor(ad
     assert await h.tasks.ensure_framework_message_recovery(running.id) == successor
     saved_successor_stage = await stage(h, successor)
     assert saved_successor_stage.phase == "projected"
-    assert saved_successor_stage.recoveries[-1].resume_phase == "settling"
+    assert saved_successor_stage.recoveries[-1].resume_phase == "settlement_only"
     assert saved_successor_stage.recoveries[-1].predecessor_task_id == running.id
+    from src.runtime.task_deferred import TaskDeferred
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        await h.tasks.claim(successor.id, worker_id="old-settlement-reader", expected_binding=h.binding,
+            framework_capabilities=FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=33))
+    assert await h.tasks.get(successor.id) == successor
 
     settlement_claim = await h.tasks.claim(successor.id, worker_id="manual-resume-settlement-worker",
         expected_binding=h.binding)
@@ -967,7 +972,7 @@ async def test_manual_resume_projected_owner_loss_admits_settlement_successor(ad
     final_stage = await stage(h, second)
     assert final_stage.phase == "projected" and final_stage.result_reference == saved_successor_stage.result_reference
     assert final_stage.recoveries[-1].predecessor_task_id == settlement_claim.id
-    assert final_stage.recoveries[-1].resume_phase == "settling"
+    assert final_stage.recoveries[-1].resume_phase == "settlement_only"
 
 @pytest.mark.parametrize("changed", [None, "missing_flag", "unknown_flag", "bool_flag", "missing_material", "foreign_trace"])
 def test_graph_verification_preparation_requires_stage19_and_exact_original_format(changed):

@@ -1296,7 +1296,8 @@ class AgentTaskDispatcher:
                     settling = is_settlement_task({"input_payload": task.input}) if task.operation == "approval_recover" else False
                     if task.operation == "message_recover":
                         stage = await self._tasks.get_framework_message_stage(task.id, session_id=task.session_id)
-                        settling = bool(stage is not None and stage.recoveries and stage.recoveries[-1].resume_phase == "settling")
+                        settling = bool(stage is not None and stage.recoveries and
+                            stage.recoveries[-1].resume_phase in {"settling", "settlement_only"})
                     if settling:
                         if not await self._renew_resource_lease(task, lease,
                                 lease_seconds=config.resource_default_lease_seconds,

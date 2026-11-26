@@ -18,7 +18,7 @@ class FrameworkMessageRecoveryLink(BaseModel):
     predecessor_owner_epoch: int = Field(ge=1)
     budget_sha256: str = Field(min_length=1)
     admitted_at: datetime
-    resume_phase: Literal["submitted", "orchestrating", "orchestrated", "runtime_submitted", "finalizing", "settling"] = "submitted"
+    resume_phase: Literal["submitted", "orchestrating", "orchestrated", "runtime_submitted", "finalizing", "settling", "settlement_only"] = "submitted"
     source_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     execution_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     model_calls_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -72,7 +72,7 @@ class FrameworkApprovalSettlementProof(BaseModel):
 class FrameworkMessageStage(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33] = 3
+    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34] = 3
     task_id: str
     binding_id: str
     input_sha256: str

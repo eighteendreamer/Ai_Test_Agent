@@ -35536,3 +35536,69 @@ git diff --check -- `
 | §10.1 projected 与 execution task 终态分离；§11 安全检查点后只结算；§13.3 H10 失租与新 attempt；§15 A2-3 依赖；P0 §54 精确样本 | §897 stage owner；§898 执行与 ACK；§899 waiting_approval；§900 本步 | `Agent_Server/src/runtime/framework_message_recovery.py`、`src/runtime/framework_message_stages.py`、`src/runtime/framework_worker_capabilities.py`、`src/application/orchestration/agent_task_dispatcher.py`；`tests/test_framework_graph_input_asset.py`、`tests/test_agent_v2_worker_contract.py` | 红测 1 failed；目标 1 passed；受影响恢复／projection／dispatcher 回归 108＋138＋422 passed，0 skip；§54 1 passed；compileall／diff check 通过 | 尚未证明真实新 Worker／Deep Agents native saver 的跨 owner `Command(resume=...)`；H07 自然短租约首因、资源 adapter 重获／释放回执、正式个人 principal、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标和发布验收仍开放 | 待本步提交 | |
 
 本节只关闭 projected `manual_resume` 失租后的 settlement-only successor 与 dispatcher 入口，不代表 H10 全部、A2-3 全部或 v4 全系统完成；goal 继续 active。整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 901. v4 §10.1 A2-3 条款 3：显式 settlement-only phase 与兼容读者（2026-11-27）
+
+### 依据、根因与采用方式
+
+§900 已能保存 projected `manual_resume` 失租后的结算后继，但复核 v4 §10.1 条款 3 后确认仍借用了既有 `resume_phase="settling"`。方案要求“仅结算资格”拥有独立格式、阶段读者与 Worker claim 能力，不能把图前／普通消息恢复资格混作同一枚枚举值。该差异不是文档措辞问题，而是旧 Worker 可能把新 settlement-only successor 当作普通 settling 任务读取的兼容风险。
+
+参考位置 → 解决的问题 → 本项目采用方式：`FrameworkMessageRecoveryLink.resume_phase`、`FrameworkMessageStage.schema_version`、`FrameworkWorkerCapabilities.require_message_stage()` 与 dispatcher 的 projected settlement 分支 → 新增 `resume_phase="settlement_only"`，将消息 stage schema 上限从 33 提升到 34；schema v34 只接受 projected、完整 application commit／result proof。失租 `manual_resume` 及其后续 settlement successor 都写入 settlement-only phase；旧 reader（max 33）在 claim 前显式 defer，新 reader 只进入既有 settlement-only finish，不运行图、模型、工具或 finalizer。普通 message／approval 的既有 `settling` phase 保持原语义。
+
+### TDD 红灯、根因与修复
+
+- 先把真实 owner-loss 回归的 phase 断言从 `settling` 改为 `settlement_only`，当前实现真实失败 **1 failed**，证明生产代码仍把新资格写成旧枚举。
+- 最小修改同步更新 phase literal、stage schema v34、读者默认上限、stage proof validator、recovery admission／claim proof、dispatcher 检测和连续 successor propagation；补兼容测试确认 max-33 reader 拒绝 v34，未放宽旧格式。
+- 修复后目标覆盖第一次 manual_resume 失租、重复原任务投递、两次 settlement successor 失租与最终 finish；连续链路均保留 settlement-only。此前 §900 的 `settling` 历史记录保留，不回写旧事实。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py::test_manual_resume_projected_owner_loss_admits_settlement_successor `
+  -q -x -rs --tb=short
+# 目标 1 passed／10.46 秒；隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15 127.0.0.1:56379
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_framework_message_stages.py `
+  tests/test_framework_message_recovery.py tests/test_framework_harness_settings.py `
+  -q -x -rs --tb=short
+# 141 passed／83.61 秒，0 skip；包含旧 reader max-33 对 v34 的 defer 断言
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_projected_settlement.py tests/test_framework_application_projection.py `
+  tests/test_framework_finalization_projection.py -q -x -rs --tb=short
+# 138 passed／327.84 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_agent_v2_worker_contract.py tests/test_agent_task_dispatch.py -q -x -rs --tb=short
+# 433 passed／97.12 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# §54 当前精确原生 messages 强杀样本 1 passed／38.09 秒
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/schemas/framework_message_stage.py src/runtime/framework_message_recovery.py `
+  src/runtime/framework_message_stages.py src/runtime/framework_worker_capabilities.py `
+  src/application/orchestration/agent_task_dispatcher.py tests/test_framework_graph_input_asset.py `
+  tests/test_framework_harness_settings.py
+git diff --check -- `
+  Agent_Server/src/schemas/framework_message_stage.py `
+  Agent_Server/src/runtime/framework_message_recovery.py `
+  Agent_Server/src/runtime/framework_message_stages.py `
+  Agent_Server/src/runtime/framework_worker_capabilities.py `
+  Agent_Server/src/application/orchestration/agent_task_dispatcher.py `
+  Agent_Server/tests/test_framework_graph_input_asset.py `
+  Agent_Server/tests/test_framework_harness_settings.py
+# compileall／diff check 均 exit 0
+```
+
+本步 live 回归只连接隔离 PG19／pgvector 0.8.6 与 Redis DB15，未连接或修改共享 `bigdata-major`；未运行 lint／typecheck（项目未配置 Ruff／mypy）。仍未证明真实 Deep Agents native saver 的跨 owner `Command(resume=...)`，也未关闭 H07 时钟／短租约根因、资源 adapter 重获、正式个人 principal 和后续 A3/B/C/D/E/F。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| v4 §10.1 条款 3–5；§13.3 H10；§15 A2-3；P0 §54 精确样本 | §900 settlement successor；§901 本步 phase／compatibility | `Agent_Server/src/schemas/framework_message_stage.py`、`src/runtime/framework_message_recovery.py`、`src/runtime/framework_message_stages.py`、`src/runtime/framework_worker_capabilities.py`、`src/application/orchestration/agent_task_dispatcher.py`；`tests/test_framework_graph_input_asset.py`、`tests/test_framework_harness_settings.py` | 红测 1 failed；目标 1 passed；受影响恢复／投影／dispatcher 回归 141＋138＋433 passed，0 skip；§54 1 passed；compileall／diff check 通过 | 跨部署真实新 Worker／native saver、H07、A2-2 资产空窗、资源重获／释放回执、个人 principal、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标和发布门仍开放 | 待本步提交 | |
+
+本节只满足 A2-3 “仅结算资格”独立格式与兼容读者要求，不代表 H10 全部、A2-3 全部或 v4 全系统完成；goal 继续 active。整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。

@@ -129,6 +129,10 @@ def validate_message_stage(record):
                 or not all(assets) or not link.result_reference or not link.result_sha256
                 or link.result_reference != stage.result_reference
                 or "application_projection_commit" not in (stage.source_manifest or {})))
+            or (link.resume_phase == "settlement_only" and (stage.schema_version < 34 or stage.phase != "projected"
+                or not all(assets) or not link.result_reference or not link.result_sha256
+                or link.result_reference != stage.result_reference
+                or "application_projection_commit" not in (stage.source_manifest or {})))
             or (link.resume_phase == "submitted" and any(assets))):
             raise FrameworkMessageStageRecoveryRequired("Message recovery phase has no matching frozen proof")
         predecessor = link.task_id
