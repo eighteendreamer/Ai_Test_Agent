@@ -34806,3 +34806,53 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | C／§6.3、§13.3 H09/H11（Security Runtime specialist 与失败分析 child-session polling 的根活动边界） | §883 统一 store/root reader；§884 campaign coordinator；§885 本步 | `Agent_Server/src/modes/security_testing_mode/runtime.py`；`Agent_Server/tests/test_framework_worker_activity.py` | 真实红测 1 failed；修复后目标 1 passed；Worker activity＋Security continuous pentest／approval／mentor 93 passed、0 skip，隔离 PG19／Redis DB15 | 只覆盖这一个 Security Runtime waiter 的两个调用点及其消费者；其它模块内部等待仍须沿调用链逐个审计。完整 C/H09/H11、H07 自然短租约、A2-2/A2-3/A3/B/D/E/F、E3/E4 与全系统验收继续开放 | 本步代码、测试和记录同一提交；先前同子系统提交 §883 `53a57e7fa`、§884 `138f0b718` |
 
 本步修复的是 Security specialist 的第二个独立 wait helper，不把 Security 或 C 整体宣称完成；完整目标继续 active。
+
+## 886. v4 C／§6.3、§13.3 H09/H11：重复派发回执等待进入根活动 journal（2026-11-26）
+
+### 续接状态、调用链与依据
+
+以 §883–§885 的 owner-fenced wait journal 和本地工作树为续接点。P0 的 `messages` 次序差异根因仍以 §54 记录为准：固定版本 Postgres saver 按散列 task id 排序并行 Delta 写入，现已改为按 task path 顺序回放，保留原生终态严格比较。当前源码的 P0 扩大回归在 §883 实际运行 251 passed、0 skip，包含 `denied-after_applied-reconcile_after_commit` 原样本；本子步未重跑完整 P0 组，也不据此关闭其余审批恢复窗口。
+
+沿 `CoordinatorRuntimeService.dispatch()` → `claim_coordinator_dispatch()` → `_duplicate_dispatch_receipt()` 查证：重复调用未取得 claim 时，最多每 50ms 读取一次父 Session，等待胜者创建子 Session 并登记可复用的持久回执。该分支会在调用者的 Framework Worker owner 仍运行时执行；现有等待计量仅覆盖 API／Security 子 Session polling，没有覆盖该派发回执等待。仓内 `PerfSubagentCoordinator` 没有调用方，未修改。子 Worker watcher 是后台任务；普通派发返回启动回执，不在父调用中等待子 Worker 完成。
+
+参考位置 → 解决的问题 → 本项目采用方式：`CoordinatorRuntimeService.worker_activity_wait()`（§883）与 `PostgresAgentTaskStore.record_framework_worker_activity_wait()` → 统一 owner-fenced 持久等待边界和唯一 root reader，避免派发协调路径另建计时／恢复机制 → 在 `_duplicate_dispatch_receipt()` 的完整回执解析范围复用同一 context，并将既有读取／校验逻辑移入 `_read_duplicate_dispatch_receipt()`；无 Framework owner 时沿用 context 的 legacy 透传语义，不写 journal。claim、回执冲突、20 次重读上限和不可重派行为不变。
+
+### TDD 与验证
+
+新增确定性竞态样本：受控 Session store 第一次返回已有 claim 但无 worker receipt，第二次返回胜者持久 receipt；测试使用真实 PostgreSQL AgentTask store 写入 owner-fenced journal，并由 task/root reader 验证活动区间被等待边界切开。实现前红测 **1 failed／7.36 秒**，明确为 `found 0` 条等待边界；这不是连接失败。实现后同一目标 **1 passed／6.92 秒**。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py::test_root_activity_excludes_duplicate_dispatch_receipt_wait `
+  -q -x -rs --tb=short
+# 红测 1 failed／7.36 秒：已发生 receipt polling，但 event journal 为 0 条 wait boundary
+# 绿测 1 passed／6.92 秒：两条 owner-fenced wait 边界及 task/root 活动投影通过
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py `
+  tests/test_coordinator_durable_children.py::test_postgres_duplicate_dispatch_returns_original_worker_receipt `
+  -q -x -rs --tb=short
+# 36 passed／24.69 秒，0 skip；真实 PostgreSQL 重复派发回执兼容回归包含在内
+
+# 以下 compileall 命令在 Agent_Server 工作目录执行：
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/application/orchestration/coordinator_runtime_service.py `
+  tests/test_framework_worker_activity.py
+
+# 以下 diff check 命令在仓库根目录执行：
+git diff --check -- Agent_Server/src/application/orchestration/coordinator_runtime_service.py `
+  Agent_Server/tests/test_framework_worker_activity.py
+# compileall 与限定 diff check 均 exit 0
+```
+
+隔离 wrapper 预检确认仅连接 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis DB15 `127.0.0.1:56379/15`；没有连接或重启共享开发 PostgreSQL。竞态 timing 由受控 Session store 触发，owner-fenced wait event 与 task/root projection 使用真实 PG；另有真实 PG 的既有重复派发回执测试。没有运行真实并发图／供应商／领域 Runner 或全系统测试。`Agent_Server/pyproject.toml` 未配置 Ruff／mypy 等 lint/typecheck 工具，本步未声称 lint/typecheck 通过。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H09/H11（重复 claim 的派发回执等待不计为 Worker 活动） | §883 统一 journal；§884／§885 子 Session waits；§886 本步 | `CoordinatorRuntimeService._duplicate_dispatch_receipt()`；`tests/test_framework_worker_activity.py::test_root_activity_excludes_duplicate_dispatch_receipt_wait` | 红测 1 failed；绿测 1 passed；Worker activity＋真实 PG duplicate receipt 36 passed、0 skip；compileall／diff check 通过；隔离 PG19／Redis DB15 | 只关闭重复派发回执等待边界；未覆盖全部协调/资源等待出口。P0 strict 原样本在 §883 扩大组通过，其余 P0 窗口仍待；H07 自然短租约、完整 C/H09/H11、A2-2 身份与裁决、A2-3/A3/B/D/E/F、E3/E4 与全系统验收继续开放 | 本节、代码与测试同一提交；完整 ID 见本轮交付 |
+
+本子步复用既有 owner fence 和 root projection，不引入新调度器，不改变 claim 或重试语义，也不代表 C 阶段完成。整体 goal 继续 active；剩余有效开发与验收仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机和发布窗口另计。

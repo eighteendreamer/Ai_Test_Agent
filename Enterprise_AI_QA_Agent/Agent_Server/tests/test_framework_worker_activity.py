@@ -827,3 +827,95 @@ def test_worker_activity_subtracts_only_complete_nested_waits():
     ]
     with pytest.raises(ValueError, match="no containing active interval"):
         FrameworkWorkerActivity(**identity, waits=outside_wait).activity_intervals()
+
+
+@pytest.mark.asyncio
+async def test_root_activity_excludes_duplicate_dispatch_receipt_wait(model_calls_harness):
+    """A duplicate dispatch waits on its winning caller's receipt, not on execution."""
+    from types import SimpleNamespace
+
+    from src.application.orchestration.coordinator_runtime_service import (
+        CoordinatorRuntimeService,
+        WorkerDispatchSpec,
+    )
+    from src.core.config import Settings
+    from src.registry.agents import AgentRegistry
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+
+    h = model_calls_harness
+    await h.calls.freeze(h.owner, policy(h))
+    await begin(h)
+
+    class DispatchReceiptStore:
+        def __init__(self):
+            self.reads = 0
+
+        async def get_session(self, _session_id):
+            self.reads += 1
+            claims = [{
+                "turn_id": h.binding.turn_id,
+                "dispatch_key": "duplicate-task",
+                "request_fingerprint": "request-fingerprint",
+            }]
+            records = [] if self.reads == 1 else [{
+                "task_id": "duplicate-task",
+                "parent_turn_id": h.binding.turn_id,
+                "status": "running",
+                "child_session_id": "child-session",
+            }]
+            return SimpleNamespace(metadata={
+                "coordinator_dispatch_claims": claims,
+                "worker_dispatches": records,
+            })
+
+    coordinator = CoordinatorRuntimeService(
+        settings=Settings.model_validate(h.settings.model_dump(mode="json")),
+        store=DispatchReceiptStore(),
+        session_service=None,
+        agent_registry=AgentRegistry(),
+    )
+    coordinator.set_agent_task_store(h.tasks)
+    spec = WorkerDispatchSpec(
+        task_id="duplicate-task",
+        description="Duplicate dispatch receipt race",
+        prompt="Return the persisted receipt",
+        agent_key="qa-planner",
+    )
+    with framework_owner_scope(h.owner):
+        result = await coordinator._duplicate_dispatch_receipt(
+            h.session_id,
+            h.binding.turn_id,
+            "root-trace",
+            "duplicate-task",
+            "request-fingerprint",
+            [spec],
+        )
+
+    assert result["status"] == "duplicate"
+    assert coordinator._store.reads == 2
+    await h.tasks.finish(h.task, status="completed", result_status="completed")
+
+    wait_key = "framework_worker_activity_wait"
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT payload FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s ORDER BY event_sequence",
+            (h.session_id, h.task.id, wait_key),
+        )
+        wait_rows = cur.fetchall()
+    assert len(wait_rows) == 2, (
+        "the duplicate dispatch receipt wait must persist start and completion boundaries; "
+        f"found {len(wait_rows)}"
+    )
+    assert [row["payload"][wait_key]["event"]["transition"] for row in wait_rows] == [
+        "started", "finished",
+    ]
+
+    journal = (await h.tasks.get_framework_worker_activity(h.task.id, session_id=h.session_id))[
+        h.task.attempt_id
+    ]
+    assert len(journal.activity_intervals()) == 2
+    assert await PostgresFrameworkModelCalls(h.settings).root_activity_intervals(h.binding) == (
+        journal.activity_intervals()
+    )

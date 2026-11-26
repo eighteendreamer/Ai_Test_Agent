@@ -1133,6 +1133,26 @@ class CoordinatorRuntimeService:
         request_fingerprint: str,
         workers: list[WorkerDispatchSpec],
     ) -> dict[str, Any]:
+        async with self.worker_activity_wait(source="coordinator_duplicate_dispatch_receipt"):
+            return await self._read_duplicate_dispatch_receipt(
+                parent_session_id,
+                parent_turn_id,
+                parent_trace_id,
+                dispatch_key,
+                request_fingerprint,
+                workers,
+            )
+
+    async def _read_duplicate_dispatch_receipt(
+        self,
+        parent_session_id: str,
+        parent_turn_id: str,
+        parent_trace_id: str,
+        dispatch_key: str,
+        request_fingerprint: str,
+        workers: list[WorkerDispatchSpec],
+    ) -> dict[str, Any]:
+        """Read the winner's durable receipt after a concurrent duplicate claim."""
         requested_ids = [worker.task_id for worker in workers]
         worker_records: list[dict[str, Any]] = []
         missing_ids = requested_ids
