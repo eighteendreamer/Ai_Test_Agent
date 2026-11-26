@@ -29,6 +29,7 @@ from src.modes.security_testing_mode.subtask_refiner import SecuritySubtaskRefin
 from src.modes.security_testing_mode.scenario_incremental_planner import (
     SecurityScenarioIncrementalPlanner,
 )
+from src.runtime.execution_context import current_framework_owner
 
 logger = logging.getLogger("uvicorn.error.security_testing_mode.coordinator")
 
@@ -765,6 +766,22 @@ class SecuritySubagentCoordinator:
                 )
 
     async def _wait_for_sessions(
+        self,
+        child_session_ids: list[str],
+        *,
+        overall_timeout_seconds: float | None = None,
+        task_ids: list[str] | None = None,
+    ) -> list[Any]:
+        if not any(child_session_ids) or current_framework_owner() is None:
+            return await self._poll_for_sessions(
+                child_session_ids, overall_timeout_seconds=overall_timeout_seconds, task_ids=task_ids,
+            )
+        async with self._coordinator_runtime_service.worker_activity_wait(source="security_subagent_sessions"):
+            return await self._poll_for_sessions(
+                child_session_ids, overall_timeout_seconds=overall_timeout_seconds, task_ids=task_ids,
+            )
+
+    async def _poll_for_sessions(
         self,
         child_session_ids: list[str],
         *,

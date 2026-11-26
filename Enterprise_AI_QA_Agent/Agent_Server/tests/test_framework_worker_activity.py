@@ -619,6 +619,109 @@ async def test_root_activity_excludes_api_subagent_wait_inside_running_worker(mo
     assert await PostgresFrameworkModelCalls(h.settings).root_activity_intervals(h.binding, as_of=as_of) == expected
 
 
+@pytest.mark.asyncio
+async def test_root_activity_excludes_security_subagent_wait_inside_running_worker(model_calls_harness):
+    """The security campaign child poll is also a wait inside its active parent Worker."""
+    from types import SimpleNamespace
+
+    from src.application.orchestration.coordinator_runtime_service import CoordinatorRuntimeService
+    from src.core.config import Settings
+    from src.modes.security_testing_mode.subagent_coordinator import SecuritySubagentCoordinator
+    from src.modes.security_testing_mode.task_pool import SecurityTaskPool
+    from src.registry.agents import AgentRegistry
+    from src.runtime.execution_context import framework_owner_scope
+
+    h = model_calls_harness
+    await h.calls.freeze(h.owner, policy(h))
+    await begin(h)
+
+    class ChildSessions:
+        def __init__(self):
+            self.reads = 0
+
+        async def get_session(self, _session_id):
+            self.reads += 1
+            status = SessionStatus.running if self.reads == 1 else SessionStatus.completed
+            return SimpleNamespace(status=status, id="child-session")
+
+    coordinator_runtime = CoordinatorRuntimeService(
+        settings=Settings.model_validate(h.settings.model_dump(mode="json")),
+        store=h.store,
+        session_service=None,
+        agent_registry=AgentRegistry(),
+    )
+    coordinator_runtime.set_agent_task_store(h.tasks)
+    sessions = ChildSessions()
+    coordinator = SecuritySubagentCoordinator(
+        pool=SecurityTaskPool([]),
+        coordinator_runtime_service=coordinator_runtime,
+        session_store=sessions,
+        parent_context={"session_id": h.session_id, "turn_id": h.binding.turn_id},
+        poll_interval_seconds=0.1,
+    )
+    with framework_owner_scope(h.owner):
+        settled = await coordinator._wait_for_sessions(["child-session"], overall_timeout_seconds=1)
+    assert sessions.reads == 2 and [item.status for item in settled] == [SessionStatus.completed]
+    await h.tasks.finish(h.task, status="completed", result_status="completed")
+
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT id, type, payload FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s ORDER BY event_sequence",
+            (h.session_id, h.task.id, "framework_worker_activity_wait"),
+        )
+        wait_rows = cur.fetchall()
+    assert len(wait_rows) == 2, (
+        "the production security child-session wait must persist its start and completion boundaries; "
+        f"found {len(wait_rows)}"
+    )
+    assert [row["payload"]["framework_worker_activity_wait"]["event"]["transition"]
+        for row in wait_rows] == ["started", "finished"]
+    base = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT id, payload->'framework_worker_activity'->'event'->>'status' AS status "
+            f"FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s ORDER BY event_sequence",
+            (h.session_id, h.task.id, "framework_worker_activity"),
+        )
+        worker_rows = cur.fetchall()
+        worker_times = {"claimed": base, "running": base + timedelta(seconds=10),
+            "completed": base + timedelta(seconds=110)}
+        for row in worker_rows:
+            observed_at = worker_times[row["status"]]
+            cur.execute(
+                f"UPDATE {h.settings.database.postgres_event_table} SET timestamp=%s, "
+                "payload=jsonb_set(payload,'{framework_worker_activity,event,observed_at}',to_jsonb(%s::text)) "
+                "WHERE id=%s",
+                (observed_at, observed_at.isoformat(), row["id"]),
+            )
+        for row, offset in zip(wait_rows, (20, 100), strict=True):
+            observed_at = base + timedelta(seconds=offset)
+            cur.execute(
+                f"UPDATE {h.settings.database.postgres_event_table} SET timestamp=%s, "
+                "payload=jsonb_set(payload,'{framework_worker_activity_wait,event,observed_at}',to_jsonb(%s::text)) "
+                "WHERE id=%s",
+                (observed_at, observed_at.isoformat(), row["id"]),
+            )
+    as_of = base + timedelta(seconds=120)
+    expected = [
+        (base + timedelta(seconds=10), base + timedelta(seconds=20)),
+        (base + timedelta(seconds=100), base + timedelta(seconds=110)),
+    ]
+    journal = (await h.tasks.get_framework_worker_activity(h.task.id, session_id=h.session_id))[h.task.attempt_id]
+    assert journal.activity_intervals() == expected
+    assert await h.calls.root_activity_intervals(h.binding, as_of=as_of) == expected
+    await coordinator._wait_for_sessions(["child-session"], overall_timeout_seconds=1)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT COUNT(*) AS count FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s",
+            (h.session_id, h.task.id, "framework_worker_activity_wait"),
+        )
+        assert cur.fetchone()["count"] == 2
+
+
 def test_worker_activity_subtracts_only_complete_nested_waits():
     from src.schemas.framework_worker_activity import (
         FrameworkWorkerActivity, WorkerActivityEvent, WorkerActivityWaitEvent,

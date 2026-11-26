@@ -34738,3 +34738,41 @@ E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
 | C／§6.3、§13.3 H09/H11（根活动时间扣除仍运行 Worker 内的 API 子代理等待；保留未确认尾段） | §881 跨 Worker；§882 强杀尾段；§883 本步 | `framework_worker_activity.py` schema/reader；`PostgresAgentTaskStore` owner-fenced event；`CoordinatorRuntimeService` wait context；API `_wait_for_sessions()`；`tests/test_framework_worker_activity.py` | 真实红测 1 failed、目标绿测 1 passed；API 消费者 37 passed；Worker／model-budget／Tool／controlled approval recovery 与 P0 strict sample 合计 251 passed、0 skip；隔离 PG19／Redis DB15 | 只覆盖 API 子代理 polling；security subagent 等其它仍运行 Worker 内部等待还需逐条审计。开放 wait 仍是保守计量尾段，不等于物理操作停止或可自动结算。H07 自然短租约首因、完整 C/H09/H11、P0 全窗口、A2-2 个人身份、A2-3/A3/B/D/E/F、E3/E4 与全系统验收仍开放 | 本节、代码与测试同一中文提交；完整 ID 见本轮交付 |
 
 本步只收口 API 子代理等待进入统一根活动 reader 的一个独立边界，不把 C 或全系统宣称完成。整体 goal 继续 active；现有记录对剩余有效开发与验收粗估仍为 **4–8 周**，SSO、供应商费用上限、真实目标授权、跨主机及发布窗口另计。
+
+## 884. v4 C／§6.3、§13.3 H09/H11：Security 子代理等待共享根活动 journal（2026-11-26）
+
+### 依据、根因与范围
+
+续 §883 的 API 子代理等待修复。它之后的源码审计发现 `SecuritySubagentCoordinator._dispatch_batch()` 也在同一父 Worker 仍为 `running` 时调用 `_wait_for_sessions()`，不断读取 child Session 状态；该等待没有 durable 边界，也会被 Worker envelope 算作活动时间。security 模式在主 campaign 和 attack-chain verification 两处复用同一 coordinator，因此统一修复 coordinator wait 入口即可覆盖两处，不各加一条恢复路径。
+
+参考位置 → 解决的问题 → 本项目采用方式：`Agent_Server/src/application/orchestration/coordinator_runtime_service.py::worker_activity_wait()`（§883）与 `PostgresAgentTaskStore.record_framework_worker_activity_wait()` → 复用已验证的 owner-fenced Session event 和统一 Worker/root reader，避免每个领域模式复制 journal writer → 在 security coordinator 的既有 `_wait_for_sessions()` 外包同一 activity-wait context，并将已有 polling loop 原样抽为 `_poll_for_sessions()`；超时、审批轮询和用户中断语义保持原实现。无 framework owner 或无有效 child IDs 时仍走原 polling 路径，不写事件。
+
+### TDD 与实际验证
+
+新增真实 security `_wait_for_sessions()` 隔离回归先失败：预期两条 `started/finished` 边界，实际 0 条。修复后测试确认事件落到当前 AgentTask/owner、task-local journal 和唯一 root reader 都还原 `[10,20]` 与 `[100,110]` 两段活动；无 owner 的 legacy 调用不产生额外等待事件。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py::test_root_activity_excludes_security_subagent_wait_inside_running_worker `
+  -q -x -rs --tb=short
+# 修复前 1 failed／9.10 秒：等待边界 0 条
+# 修复后 1 passed／7.02 秒：owner-fenced 边界、唯一 root projection 与 legacy 无 owner 路径通过
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py `
+  tests/test_security_approval_boundary.py `
+  tests/test_security_reflect_mentor.py -q -x -rs --tb=short
+# 52 passed／23.76 秒，0 skip/failure/error
+```
+
+隔离服务是 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`，未连接共享 PG。Ruff 未安装，本步不报告 Python lint；compileall 与限定 `git diff --check` 在本节提交前实际执行。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H09/H11（Security 子代理等待进入统一根活动 journal） | §883 已提交 API wait；§884 本步 | `Agent_Server/src/modes/security_testing_mode/subagent_coordinator.py`；`Agent_Server/tests/test_framework_worker_activity.py` | 真实红测 1 failed；修复后目标 1 passed；Worker activity／Security approval／mentor 52 passed、0 skip；隔离 PG19／Redis DB15；compileall／diff check 通过 | 仅关闭 Security coordinator 内部 child-session polling 入口；其余任意领域 Worker 中仍存的同步等待需继续审计。开放 wait 仍按保守尾段处理。完整 C/H09/H11、H07 自然短租约、A2-2 个人身份、A2-3/A3/B/D/E/F 与 E3/E4、全系统验收继续开放 | 本步代码、测试与记录同一提交；§883 前置提交 `53a57e7fa` |
+
+本步复用 §883 的统一持久化与投影规则，没有为 Security 新增队列、timer 或恢复分支；只关闭这一 coordinator 的一个可验证活动计量边界，goal 仍 active。
