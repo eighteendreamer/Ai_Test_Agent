@@ -463,6 +463,18 @@ async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_tas
     assert resumed.runtime_binding == h.binding
     assert resumed.parent_task_id == origin.id
     assert resumed.reference_id == snapshot.id
+    from src.schemas.agent_task import FrameworkManualResumeTaskInput
+
+    task_input = FrameworkManualResumeTaskInput.model_validate(
+        (await h.tasks.get(resumed.id)).input
+    )
+    assert task_input.continuation.origin_task_id == origin.id
+    assert task_input.continuation.predecessor_task_id == origin.id
+    assert task_input.continuation.snapshot_id == snapshot.id
+    assert task_input.continuation.native_pause == FrameworkNativePause.model_validate(pause)
+    assert task_input.continuation.projection_identity.binding == h.binding
+    assert task_input.continuation.projection_identity.snapshot_id != snapshot.id
+    assert task_input.continuation.projection_identity.snapshot_version == snapshot.version + 1
     if tamper == "snapshot":
         await h.store.save_snapshot(h.session_id, snapshot.model_copy(update={"id": "newer-pause-snapshot",
             "version": snapshot.version + 1}))
@@ -483,6 +495,64 @@ async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_tas
         assert claimed.runtime_owner.binding == h.binding
         assert claimed.runtime_owner.task_id == resumed.id
         assert claimed.runtime_owner.owner_epoch == origin.runtime_owner.owner_epoch + 1
+
+        # Model a second durable pause after the first resume owner returns.
+        # This exercises only the pause admission/claim boundary; it does not
+        # stand in for a RuntimeService or native-checkpoint execution test.
+        await h.tasks.finish(claimed, status="paused", result_status="paused")
+        next_pause = FrameworkNativePause.model_validate({
+            **pause,
+            "interrupt_id": "interrupt-pause-admission-next",
+            "checkpoint_id": "checkpoint-pause-admission-next",
+            "task_id": "task-pause-admission-next",
+        })
+        next_pending = {
+            "turn_id": h.binding.turn_id,
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+            "native_pause": next_pause.model_dump(mode="json"),
+            "resume_at": "native_checkpoint",
+        }
+        await h.store.save_snapshot(h.session_id, SessionSnapshot(
+            id=task_input.continuation.projection_identity.snapshot_id,
+            session_id=h.session_id,
+            version=task_input.continuation.projection_identity.snapshot_version,
+            stage="paused",
+            created_at=task_input.continuation.projection_identity.snapshot_created_at,
+            graph_state={
+                **paused_state,
+                "pending_turn": next_pending,
+                "model_response_summary": {"native_pause": next_pause.model_dump(mode="json")},
+            },
+        ))
+        await h.store.update_status_and_mutate_metadata(
+            h.session_id,
+            status=SessionStatus.paused,
+            allowed_current_statuses={SessionStatus.paused},
+            mutate=lambda metadata, _status: metadata.update(pending_turn=next_pending),
+        )
+        second_command = command.model_copy(update={
+            "task_id": "manual-resume-v2-admission-next",
+            "request_id": "manual-resume-v2-request-next",
+            "parent_task_id": resumed.id,
+            "reference_id": task_input.continuation.projection_identity.snapshot_id,
+        })
+        second = await h.tasks.submit_resume(
+            second_command,
+            ResumeSessionRequest(reason="continue after second pause", client_request_id="manual-resume-v2-request-next"),
+            idempotency_key="manual-resume-v2-request-next",
+        )
+        second_input = FrameworkManualResumeTaskInput.model_validate((await h.tasks.get(second.id)).input)
+        assert second.parent_task_id == resumed.id
+        assert second_input.continuation.origin_task_id == origin.id
+        assert second_input.continuation.predecessor_task_id == resumed.id
+        assert second_input.continuation.snapshot_id == task_input.continuation.projection_identity.snapshot_id
+        assert second_input.continuation.snapshot_version == task_input.continuation.projection_identity.snapshot_version
+        assert second_input.continuation.native_pause == next_pause
+        assert second_input.continuation.projection_identity.snapshot_version == second_input.continuation.snapshot_version + 1
+        second_claim = await h.tasks.claim(second.id, worker_id="pause-resume-worker-next", expected_binding=h.binding)
+        assert second_claim.status == "claimed"
+        assert second_claim.runtime_owner.task_id == second.id
+        assert second_claim.runtime_owner.owner_epoch == claimed.runtime_owner.owner_epoch + 1
     else:
         assert claimed.status == "recovery_required"
         assert claimed.runtime_owner is None

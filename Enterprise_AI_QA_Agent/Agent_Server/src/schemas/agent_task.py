@@ -12,8 +12,9 @@ from src.schemas.controlled_case_task_input import (
     ControlledCaseTaskInputReference, ControlledCaseFinalizationTaskInputAsset, ControlledCaseMatrixTaskInputAsset,
     parse_controlled_case_task_input,
 )
-from src.schemas.session import ConversationResponse
+from src.schemas.session import ConversationResponse, ResumeSessionRequest
 from src.schemas.runtime_binding import RuntimeBinding, RuntimeExecutionOwner
+from src.schemas.framework_graph_input import FrameworkPauseResumeIntent
 from src.schemas.controlled_case_settlement_recovery import (
     ControlledCaseReparkReference, ControlledCaseSettlementReference,
     parse_controlled_case_settlement_reference, settlement_recovery_task_id,
@@ -46,6 +47,15 @@ AgentTaskOperation = Literal[LegacyAgentTaskOperation, "framework_reconcile", "a
 TERMINAL_AGENT_TASK_STATUSES = frozenset(
     {"completed", "paused", "interrupted", "failed", "cancelled", "recovery_required"}
 )
+
+
+class FrameworkManualResumeTaskInput(BaseModel):
+    """Durable, worker-only envelope for one bound native pause continuation."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    schema_version: Literal[1] = 1
+    request: ResumeSessionRequest
+    continuation: FrameworkPauseResumeIntent
 
 
 class AgentTaskCommand(BaseModel):

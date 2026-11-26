@@ -35231,3 +35231,49 @@ git diff --check -- src/runtime/postgres_agent_task_store.py tests/test_framewor
 | §8 原 checkpoint/owner fence；§11 暂停续接；§13.3 H07/H10；§15 续接依赖；P0 `messages` 样本复验 | §54 根因；§890–§893 原生 pause、绑定输入与 admission；§894 本步 | `Agent_Server/src/runtime/postgres_agent_task_store.py`；`tests/test_framework_graph_input_asset.py` | 生产改前 claim 红测 1 failed；正／负 claim 4 passed；联合隔离回归 467 passed，0 pytest skip；P0 精确样本同组通过；compileall／diff check 通过 | v2 capability／Dispatcher 仍关闭，因 SessionService 执行入口和 resume result stage 尚未完成；未验真正新 Worker + PostgreSQL saver、原生 `Command(resume=...)`、唯一结果／Session 投影，也未验暂停释放资源及恢复时重获。H07 全窗口、完整 P0 与 H10、A1/A2/A3/B/C/D/E/F、E3/E4 和发布验收仍开放 | 本节与 claim fence、回归测试同一提交；完整 ID 以本轮交付为准 |
 
 本步只完成暂停 predecessor 的新 owner claim 边界；未授权 Worker 执行此 operation，不代表完整 H10。下一步沿 SessionService/runtime result stage 接上原 native checkpoint resume 与唯一投影，然后再验证 pause cleanup 与新 resource lease acquisition。goal 继续 active；总体剩余时间估算仍为 **4–8 周有效开发与验收**，SSO、供应商预算、跨主机及发布窗口另计。
+
+## 895. v4 §8／§11／§13.3 H10：冻结续接投影身份并保留连续暂停 lineage（2026-11-26）
+
+### 续接目标与边界
+
+按 §894 的 claim fence 继续。用户选定暂停策略：当前 in-flight 操作完成后持久暂停并释放临时资源；恢复时重新取得资源，从原图状态继续。本步只为已 admission 的恢复请求保存不可变续接 envelope 与新结果投影身份，并保证恢复后再次暂停时仍能沿原 message task／GraphInput lineage 续接；不实现 SessionService 执行、资源释放／重获或打开 Worker capability gate。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `AgentTaskExecution.input` 的 Worker-only 持久输入、`FrameworkProjectionIdentity` 的预留结果身份、`FrameworkMessageStages` 的唯一原始 GraphInput reader → API 返回对象不暴露内部 Worker 输入，resume 也不能改写初始 GraphInput；每次续接必须把原生暂停凭据与下一次投影身份分别冻结 → 新增 `FrameworkManualResumeTaskInput`，将原 `ResumeSessionRequest` 与 `FrameworkPauseResumeIntent` 一起持久化；intent 绑定 origin/predecessor task、paused snapshot/version、native pause 和新 `FrameworkProjectionIdentity`。`input_hash` 仍按原始请求、binding fingerprint 与原 snapshot reference 计算；claim 重新解析 envelope 并校验原 hash，避免内部元数据改变既有 API 幂等语义。连续续接通过原 paused message task 验证唯一 GraphInput stage 的 `input_sha256`／`user_message_id`，resume task 仅作为 predecessor，不冒充原输入。
+
+### TDD 红灯、根因与修复
+
+- 第一次断言误从 `submit_resume()` 的公开 `AgentTaskRecord.input` 读取 Worker-only 字段，真实运行失败为 `AttributeError`。沿既有 `get()`／`AgentTaskExecution` 边界核实后，改由 `h.tasks.get(task_id).input` 读取持久输入；这属于测试边界误用，不是产品缺陷。
+- 增加第二次暂停与续接的隔离 PG 回归后，先将 admission 按旧契约限制为 `message` predecessor：红测 **1 failed／3 passed**，第二轮 admission 明确报 `Framework pause predecessor or owner changed before resume`，证明连续续接需要保留并校验 resume predecessor lineage。
+- 恢复 `manual_resume` predecessor 准入后，第二轮 claim 仍被转为 `recovery_required`。根因是 claim fence 把原 message stage 的 hash／message id 与当前 resume task 比较；resume task 的 `input_hash` 是续接请求摘要，`user_message_id` 为空。修复为按冻结 intent 找到 origin task，验证它仍是同 binding、turn、trace、project 的 paused 原始 message，再以 origin 的 hash／message id 验证不可变 stage；没有放宽 stage digest，也未增加第二套投影路径。
+- 修复后目标用例 **4 passed／10.18 秒**，覆盖首次恢复的相同请求幂等、输入与 projection identity 持久化、三类漂移拒绝，以及“新 owner 暂停→同一 origin 第二次 resume admission→再 claim”的隔离数据库链路。后一段通过构造符合存储契约的第二个 paused snapshot 测试边界，不是实际 RuntimeService／Deep Agents 运行。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py `
+  tests/test_runtime_binding_contract.py tests/test_runtime_binding_persistence.py `
+  tests/test_agent_v2_worker_contract.py `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# 先验证隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15 127.0.0.1:56379
+# 467 passed／60.56 秒；输出无 skip，包含 §54 P0 原生 messages 精确强杀样本及 worker capability gate
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/schemas/framework_graph_input.py src/schemas/agent_task.py `
+  src/runtime/postgres_agent_task_store.py tests/test_framework_graph_input_asset.py
+git diff --check -- `
+  Agent_Server/src/schemas/framework_graph_input.py `
+  Agent_Server/src/schemas/agent_task.py `
+  Agent_Server/src/runtime/postgres_agent_task_store.py `
+  Agent_Server/tests/test_framework_graph_input_asset.py
+# compileall 与限定 diff check 均 exit 0
+```
+
+隔离回归不访问共享 `bigdata-major`。项目未配置 Ruff／mypy，本步未运行 lint／typecheck。最初一条 compileall 命令在仓库根目录使用了 `Agent_Server` 内部相对路径，Python 输出 `Can't list`；随后在正确的 `Agent_Server` 工作目录重跑，源码编译 exit 0。初轮 target test 的输入读取错误亦已在上文记录，没有把无效命令或测试失败算作通过。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §8 原 binding／GraphInput 身份；§11 安全暂停、资源释放与恢复重获；§13.3 H10；§15 续接依赖；P0 精确 messages 样本复验 | §54 P0 根因；§887–§894 pause、唯一投影、admission 与 claim fence；§895 本步 | `Agent_Server/src/schemas/framework_graph_input.py`、`src/schemas/agent_task.py`、`src/runtime/postgres_agent_task_store.py`、`tests/test_framework_graph_input_asset.py` | 两个连续续接根因红灯；目标4 passed；受影响隔离回归467 passed、0 skip，含 P0 精确样本；compileall／diff check 通过 | Dispatcher 仍构造 v1 resume；SessionService 尚未消费 envelope／读取原 GraphInput／调用 RuntimeService continuation；结果资产、MessageStage、Session 与 task finish 的唯一最终投影未接通；真实新 Worker、PG saver fencing、暂停释放资源／恢复重获未验收。Worker gate 保持关闭。H10、完整 P0/H07、A1/A2/A3/B/C/D/E/F、E3/E4 和发布验收继续开放 | 本节与四个代码／测试文件同一提交；完整 ID 以交付为准 |
+
+本步只冻结内部恢复输入和连续暂停 claim lineage，不代表执行与最终投影完成，更不代表全系统完成。goal 继续 active；整体剩余有效开发与验收仍粗估 **4–8 周**，SSO 身份接入、真实供应商预算、跨主机及发布窗口另计。

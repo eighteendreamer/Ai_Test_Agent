@@ -80,6 +80,28 @@ class FrameworkProjectionIdentity(BaseModel):
     snapshot_created_at: datetime
 
 
+class FrameworkPauseResumeIntent(BaseModel):
+    """Immutable input proof for continuing one persisted native pause."""
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    schema_version: Literal[1]
+    origin_task_id: str = Field(min_length=1)
+    predecessor_task_id: str = Field(min_length=1)
+    snapshot_id: str = Field(min_length=1)
+    snapshot_version: int = Field(ge=1)
+    native_pause: FrameworkNativePause
+    projection_identity: FrameworkProjectionIdentity
+
+    @model_validator(mode="after")
+    def verify_continuation_identity(self):
+        binding = self.projection_identity.binding
+        if (self.native_pause.turn_id != binding.turn_id
+            or self.projection_identity.snapshot_id == self.snapshot_id
+            or self.projection_identity.snapshot_version != self.snapshot_version + 1):
+            raise ValueError("Framework pause continuation identity is invalid")
+        return self
+
+
 class FrameworkRuntimePreparation(BaseModel):
     """Application inputs absent from native checkpoints; grants no recovery."""
     model_config = ConfigDict(extra="forbid", frozen=True)
