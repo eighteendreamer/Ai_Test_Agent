@@ -11,7 +11,86 @@ from tests.test_framework_message_stages import selected
 from tests.test_agent_task_dispatch import harness
 
 
-def prepared_graph_input(binding, trace_id, *, identity=None, initial_state=None, feature_flags=None):
+def _run_native_pause_resume_worker(settings, prefix, binding, result_key):
+    """Execute the queued native pause continuation in a fresh Worker process."""
+    import asyncio
+    import json
+    from types import SimpleNamespace
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+    from pydantic import PrivateAttr
+    from redis.asyncio import Redis
+
+    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+    from src.application.runtime.tool_job_service import ToolJobService
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.registry.tools import ToolRegistry
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+    from src.runtime.redis_task_worker import RedisTaskWorker
+    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+    from tests.test_agent_task_dispatch import Runtime, build_services
+    from tests.test_framework_approval_runtime import build_runtime
+
+    async def run():
+        redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
+        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        await resources.connect()
+        h = SimpleNamespace(settings=settings, effects=[], registry=ToolRegistry())
+        h.store, tasks, sessions, dispatcher = build_services(settings, Runtime(), resources)
+        h.jobs = ToolJobService(PostgresToolJobStore(settings))
+        h.provider = DeepAgentCheckpointProvider(settings)
+        build_runtime(h)
+        sessions._runtime_service = h.runtime
+        dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(binding.dependency_lock_sha256, True))
+
+        class ChildModel(FakeMessagesListChatModel):
+            _calls: int = PrivateAttr(default=0)
+
+            def bind_tools(self, tools, **kwargs):
+                return self
+
+            async def ainvoke(self, *args, **kwargs):
+                self._calls += 1
+                await redis.incr(f"{prefix}:native-resume-child-model-calls")
+                return await super().ainvoke(*args, **kwargs)
+
+        model = ChildModel(responses=[AIMessage(content="cross-process resume model call")])
+
+        async def resolve(_key):
+            return model
+
+        h.runtime._deep_agent_bound_runtime_adapter._model_resolver = resolve
+        queue = RedisTaskQueue(settings.database.redis_url,
+            stream=settings.orchestration.agent_task_v2_stream,
+            group="cross-process-native-resume", client=redis)
+        await queue.connect()
+        try:
+            worker = RedisTaskWorker(queue, consumer="cross-process-native-resume",
+                handler=lambda delivery: dispatcher.handle_v2(
+                    delivery, worker_id="cross-process-native-resume"), block_ms=1)
+            processed = await worker.run_once()
+            await redis.set(result_key, json.dumps({
+                "processed": processed,
+                "model_calls": model._calls,
+            }))
+            assert processed == 1
+        except BaseException as exc:
+            await redis.set(result_key, json.dumps({
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:400],
+            }))
+            raise
+        finally:
+            await h.provider.close()
+            await queue.close()
+            await resources.close()
+            await redis.aclose()
+
+    asyncio.run(run())
+
+
+def prepared_graph_input(binding, trace_id, *, identity=None, initial_state=None, feature_flags=None, context=None):
     from src.schemas.framework_graph_input import (
         FrameworkProjectionIdentity, FrameworkRuntimePreparation, graph_input_asset,
     )
@@ -26,7 +105,7 @@ def prepared_graph_input(binding, trace_id, *, identity=None, initial_state=None
     }
     return graph_input_asset(session_id=binding.session_id, turn_id=binding.turn_id, trace_id=trace_id,
         model_key="primary", checkpoint_namespace=binding.checkpoint_namespace, system_prompt="system",
-        messages=[], framework_messages=[], context={"skill_keys": ["original-skill"]}, business_tool_keys=[],
+        messages=[], framework_messages=[], context=context or {"skill_keys": ["original-skill"]}, business_tool_keys=[],
         interrupt_tool_keys=[], feature_flags=feature_flags or {},
         runtime_preparation=FrameworkRuntimePreparation(identity=identity, initial_state=state))
 
@@ -1267,5 +1346,206 @@ async def test_official_deepagents_native_pause_resumes_after_manual_resume_owne
             }}) is not None
     finally:
         await provider.close()
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP SCHEMA IF EXISTS {h.settings.deep_agents.checkpoint_schema} CASCADE")
+
+
+@pytest.mark.asyncio
+async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process(admission):
+    """A fresh v2 Worker must reacquire the persisted pause owner and checkpoint."""
+    import asyncio
+    import json
+    import multiprocessing
+    from uuid import uuid4
+
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+    from pydantic import PrivateAttr
+
+    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter, DeepAgentRuntimeRequest
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
+    from src.schemas.agent_task import AgentTaskCommandV2
+    from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
+    from src.schemas.framework_harness_settings import FrameworkHarnessSettings, HARNESS_SETTINGS_KEY
+    from src.schemas.session import ExecutionRequest, ResumeSessionRequest, SessionSnapshot, SessionStatus
+    from tests.framework_worker_diagnostics import native_pause_resume_worker_process
+
+    h = admission
+    h.settings.deep_agents.checkpoint_schema = f"native_resume_worker_{uuid4().hex}"
+    provider = DeepAgentCheckpointProvider(h.settings)
+    stages = FrameworkMessageStages(h.tasks)
+    origin = await selected(h)
+    session = await h.store.get_session(h.session_id)
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream,
+        group="cross-process-native-resume", client=h.redis)
+    process = None
+    try:
+        await stages.begin(origin.runtime_owner, message_source_manifest(
+            session, h.binding, h.payload, modes=h.sessions._mode_registry.list(),
+        ))
+        execution = ExecutionRequest(
+            turn_id=h.binding.turn_id, trace_id=origin.trace_id, session_id=h.session_id,
+            user_message=h.payload.content, normalized_input=h.payload.content,
+            mode_key="default", model_key="primary", runtime_binding=h.binding,
+        )
+        await stages.freeze_execution(origin.runtime_owner, execution)
+        await stages.submit_runtime(origin.runtime_owner)
+
+        snapshot_created_at = datetime.now(timezone.utc)
+        identity = FrameworkProjectionIdentity(
+            binding=h.binding, assistant_message_id="native-worker-assistant",
+            snapshot_id="native-worker-pause-snapshot", snapshot_version=1,
+            snapshot_created_at=snapshot_created_at,
+        )
+        harness_settings = FrameworkHarnessSettings(
+            pilot_stage="DA-E1", read_only_filesystem_enabled=False,
+            read_only_max_file_size_mb=10, read_only_max_output_chars=120000,
+            cognitive_planning_enabled=False, cognitive_subagents_enabled=False,
+            max_subagent_calls_per_turn=1, subagent_model_call_limit=6,
+            subagent_tool_call_limit=12,
+        )
+        harness_wire = harness_settings.model_dump()
+        original = prepared_graph_input(
+            h.binding, origin.trace_id, identity=identity,
+            context={HARNESS_SETTINGS_KEY: harness_wire},
+            feature_flags={"framework_pause_version": 1, "harness_settings_version": 1,
+                "read_only_filesystem": False, "cognitive_planning": False,
+                "cognitive_subagents": False},
+            initial_state={
+                "session_id": h.session_id, "turn_id": h.binding.turn_id,
+                "trace_id": origin.trace_id, "selected_model_key": "primary",
+                "user_message": h.payload.content,
+                "context_bundle": {
+                    "runtime_binding": h.binding.model_dump(mode="json"),
+                    "framework_pause_version": 1,
+                    HARNESS_SETTINGS_KEY: harness_wire,
+                },
+                "event_log": [],
+            },
+        )
+        await stages.record_graph_input(origin.runtime_owner, original)
+
+        class Model(FakeMessagesListChatModel):
+            _calls: int = PrivateAttr(default=0)
+
+            def bind_tools(self, tools, **kwargs):
+                return self
+
+            async def ainvoke(self, *args, **kwargs):
+                self._calls += 1
+                return await super().ainvoke(*args, **kwargs)
+
+            @property
+            def calls(self):
+                return self._calls
+
+        model = Model(responses=[AIMessage(content="cross-process native result")])
+
+        async def resolve(_key):
+            return model
+
+        pause_requested = True
+
+        async def _pause_once():
+            nonlocal pause_requested
+            requested = pause_requested
+            pause_requested = False
+            return requested, "safe checkpoint before process replacement"
+
+        adapter = DeepAgentRuntimeAdapter(model_resolver=resolve, checkpointer_factory=provider.open)
+        request = DeepAgentRuntimeRequest(
+            session_id=h.session_id, turn_id=h.binding.turn_id, trace_id=origin.trace_id,
+            model_key="primary", system_prompt="Resume the paused turn.",
+            messages=[{"role": "user", "content": h.payload.content}],
+            checkpoint_namespace=h.binding.checkpoint_namespace,
+            pause_probe=lambda: _pause_once(),
+        )
+        with framework_owner_scope(origin.runtime_owner):
+            paused_result = await adapter.execute(request)
+        pause = FrameworkNativePause.model_validate(paused_result.metadata["native_pause"])
+        pending = {
+            "turn_id": h.binding.turn_id,
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+            "native_pause": pause.model_dump(mode="json"),
+            "resume_at": "native_checkpoint",
+        }
+        paused_state = {
+            **original.runtime_preparation.initial_state,
+            "pending_turn": pending,
+            "model_response_summary": {"native_pause": pause.model_dump(mode="json")},
+            "termination_reason": "paused", "control_state": "paused",
+        }
+        await h.store.save_snapshot(h.session_id, SessionSnapshot(
+            id=identity.snapshot_id, session_id=h.session_id, version=identity.snapshot_version,
+            stage="paused", created_at=snapshot_created_at, graph_state=paused_state,
+        ))
+        await h.tasks.finish(origin, status="paused", result_status="paused")
+        await h.store.update_status_and_mutate_metadata(
+            h.session_id, status=SessionStatus.paused,
+            allowed_current_statuses={SessionStatus.running},
+            mutate=lambda metadata, _status: metadata.update(pending_turn=pending),
+        )
+
+        command = AgentTaskCommandV2(
+            task_id="native-worker-resume-task", operation="manual_resume",
+            session_id=h.session_id, turn_id=h.binding.turn_id,
+            request_id="native-worker-resume-request", trace_id=origin.trace_id,
+            runtime_binding=h.binding, parent_task_id=origin.id,
+            reference_id=identity.snapshot_id, project_id=origin.project_id,
+        )
+        await queue.connect()
+        assert await h.outbox.relay_once(queue, limit=1) == 1
+        original_delivery = await queue.consume(
+            consumer="cross-process-native-resume-prelude", count=1, block_ms=1,
+        )
+        assert len(original_delivery) == 1
+        assert original_delivery[0].payload["task_id"] == origin.id
+        assert await queue.ack(original_delivery[0].message_id) == 1
+        resumed = await h.tasks.submit_resume(
+            command,
+            ResumeSessionRequest(reason="continue from native checkpoint", client_request_id=command.request_id),
+            idempotency_key=command.request_id,
+        )
+        assert await h.outbox.relay_once(queue) == 1
+        result_key = f"{h.prefix}:native-resume-worker-result"
+        process = multiprocessing.get_context("spawn").Process(
+            target=native_pause_resume_worker_process,
+            args=(h.settings, h.prefix, h.binding, result_key),
+        )
+        process.start()
+        await asyncio.to_thread(process.join, 60)
+        child_result = await h.redis.get(result_key)
+        assert process.exitcode == 0, child_result
+        evidence = json.loads(child_result or "{}")
+        assert evidence == {"processed": 1, "model_calls": 1}
+        assert model.calls == 0
+
+        saved_task = await h.tasks.get(resumed.id)
+        assert saved_task.status == "completed" and saved_task.result_status == "completed"
+        assert saved_task.operation == "manual_resume"
+        assert saved_task.worker_id == "cross-process-native-resume"
+        completed_session = await h.store.get_session(h.session_id)
+        assert completed_session.status == SessionStatus.completed
+        assert completed_session.messages[-1].content == "cross-process resume model call"
+        saved_stage = stages.get(origin.id, h.session_id, include_continuations=True)
+        assert saved_stage.phase == "projected"
+        assert saved_stage.source_manifest.get("runtime_result_asset", {}).get("task_id") == resumed.id
+        assert "application_projection_commit" in saved_stage.source_manifest
+        async with provider.open() as reader:
+            assert await reader.aget_tuple({"configurable": {
+                "thread_id": h.binding.thread_id,
+                "checkpoint_ns": h.binding.checkpoint_namespace,
+            }}) is not None
+    finally:
+        if process is not None and process.is_alive():
+            process.terminate()
+            await asyncio.to_thread(process.join, 10)
+        await provider.close()
+        await queue.close()
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
             cur.execute(f"DROP SCHEMA IF EXISTS {h.settings.deep_agents.checkpoint_schema} CASCADE")

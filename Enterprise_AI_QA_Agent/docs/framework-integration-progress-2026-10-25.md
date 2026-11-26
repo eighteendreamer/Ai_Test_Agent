@@ -35646,3 +35646,46 @@ git diff --check -- Agent_Server/tests/test_framework_graph_input_asset.py
 | §10.1 原生 checkpoint 续接；§11 安全检查点后恢复；§13.3 H10；§15 A2-3 依赖 | §902 本步；承接 §898／§901 | `Agent_Server/tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_after_manual_resume_owner_replacement` | 目标 1 passed；受影响回归 85 passed／0 skip；P0 精确样本 1 passed；compileall／diff check 通过 | 真实跨进程 Worker 续接、失租后的资源重获／释放回执、H07 短租约首因、A2-2 资产空窗、正式个人 principal、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标和发布门仍开放 | 本轮独立提交（最终 ID见交付报告） |
 
 本节只关闭“官方 saver + 新 manual_resume owner 的 native `Command(resume=...)` 可复现证据”这一验收出口，不代表 A2-3、H10 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 903. v4 §10.1／§11／§13.3：跨进程 Worker 重获 owner 并续接官方 native checkpoint（2026-11-27）
+
+### 依据、根因与采用方式
+
+§902 只在同一 pytest 进程内完成新 owner 的 `Command(resume=...)`，仍不足以证明部署形态下 Redis v2 Worker 能从持久 `manual_resume` envelope 重获 owner、打开同一 PostgreSQL saver 并完成应用投影。这里不复制恢复调度，也不让子进程接收内存中的 graph；测试沿现有 `RedisTaskWorker → AgentTaskDispatcher.handle_v2 → SessionService.execute_claimed_resume → RuntimeService._resume_framework_pause` 唯一链路运行。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `framework_worker_process` 的 spawn Worker 入口、`DeepAgentCheckpointProvider` 的持久 schema、`PostgresAgentTaskStore` v2 outbox／owner claim → 增加只用于测试证据的 `native_pause_resume_worker_process`，由新进程建立正式 Worker 服务、从隔离 v2 stream 领取 `manual_resume`，并以 Redis 计数器记录子进程模型调用。测试保留原始冻结 GraphInput 的 `FrameworkPauseMiddleware` 拓扑和 `FrameworkHarnessSettings`，只允许新进程执行剩余的一次模型调用；父进程模型调用为 0、子进程为 1，最终结果必须写入原 stage 的 `runtime_result_asset` 与 `application_projection_commit`。
+
+### TDD 红灯、根因与修正
+
+- 首次命令误用了 PATH 中缺少 `psycopg` 的 Python，隔离服务入口在收集测试前以 `ModuleNotFoundError` 退出；切换到已授权的 `E:\MiniConda3\envs\Agent` 后才进入目标测试，未把环境失败计为绿色。
+- 第一版夹具直接 relay v2 outbox，真实结果为 **`2 != 1`**：`selected(h)` 的原始输入仍有一条未发布 outbox，和新的 `manual_resume` 同时入队。修正为先显式消费／ACK 已暂停原始输入，再只 relay `manual_resume`，不改变生产 outbox 语义。
+- 第二版真实跨进程 Worker 进入 dispatcher 后失败，task 变为 `failed`，根因证据为 `FrameworkPauseRecoveryRequired: Framework pause resume has no frozen harness settings`。原测试 GraphInput 虽带 pause 版本，却遗漏了 RuntimeService 要求的冻结 `FrameworkHarnessSettings`；修正测试资产的 feature flags、context bundle 和 GraphInput context，使新 Worker 读取与原图一致的 settings。
+- 第三版运行成功但断言错误地要求子进程模型调用为 0。pause 在 `before_model` 边界，原进程调用 0、续接进程调用 1 才是正确契约；最终断言改为父 0／子 1／总计恰好一次，并确认消息投影来自续接 Worker。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process `
+  -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15：1 passed／16.51 秒
+# 父进程模型调用 0，fresh v2 Worker 模型调用 1，task／session／stage／checkpoint 均完成
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_framework_pause_adapter.py `
+  tests/test_framework_checkpoint_fencing.py -q -x -rs --tb=short
+# 受影响 GraphInput／跨进程 Worker／pause adapter／checkpoint fencing：86 passed／35.49 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m compileall -q `
+  src tests/test_framework_graph_input_asset.py tests/framework_worker_diagnostics.py
+git diff --check
+# compileall 与 diff check 均 exit 0
+```
+
+本步只增加测试 Worker 证据和测试 GraphInput 构造能力，未修改生产恢复逻辑、依赖或共享 `bigdata-major`；未运行 lint／typecheck（项目未配置 Ruff／mypy）。Worker capability gate 仍关闭。仍未验证 owner 失租后的资源重获／释放回执、H07 短租约时钟首因、A2-2 个人 principal 与资产空窗、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、真实供应商／业务目标和发布门。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §10.1 原生 checkpoint 续接；§11 安全检查点资源释放后重获资格；§13.3 H10 跨 Worker 依赖；§15 A2-3 | §903 本步；承接 §902／§901 | `Agent_Server/tests/framework_worker_diagnostics.py`；`tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process` | 真实 spawn Worker 1 passed；受影响回归 86 passed／0 skip；compileall／diff check 通过 | 失租资源回执、H07、A2-2、完整 P0、后续 A1/A2/A3/B/C/D/E/F 与发布验收继续开放 | 待本步提交 | |
+
+本节只关闭“独立 Worker 进程从持久 manual_resume envelope 重获 owner 并续接官方 native saver”的证据出口，不代表 A2-3、H10 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。

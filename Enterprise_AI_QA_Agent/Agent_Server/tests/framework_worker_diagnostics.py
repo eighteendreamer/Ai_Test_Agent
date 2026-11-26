@@ -36,6 +36,18 @@ def framework_worker_process(settings, prefix, binding, pause_at, recovery_mode=
         _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, tool_key=tool_key)
 
 
+def native_pause_resume_worker_process(settings, prefix, binding, result_key):
+    """Run one persisted native pause resume through a fresh v2 Worker process."""
+    with framework_worker_diagnostics() as started:
+        from tests.test_framework_graph_input_asset import _run_native_pause_resume_worker
+
+        if started is not None:
+            logger.info("framework_test_worker_fixtures_loaded", extra={
+                "worker_id": str(os.getpid()), "operation_seconds": monotonic() - started,
+            })
+        _run_native_pause_resume_worker(settings, prefix, binding, result_key)
+
+
 def controlled_case_wait_worker_process(settings, config, prefix, raw, gate, mode):
     """Diagnose cold imports before entering the isolated formal Worker."""
     with framework_worker_diagnostics() as started:
