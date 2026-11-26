@@ -35602,3 +35602,47 @@ git diff --check -- `
 | v4 §10.1 条款 3–5；§13.3 H10；§15 A2-3；P0 §54 精确样本 | §900 settlement successor；§901 本步 phase／compatibility | `Agent_Server/src/schemas/framework_message_stage.py`、`src/runtime/framework_message_recovery.py`、`src/runtime/framework_message_stages.py`、`src/runtime/framework_worker_capabilities.py`、`src/application/orchestration/agent_task_dispatcher.py`；`tests/test_framework_graph_input_asset.py`、`tests/test_framework_harness_settings.py` | 红测 1 failed；目标 1 passed；受影响恢复／投影／dispatcher 回归 141＋138＋433 passed，0 skip；§54 1 passed；compileall／diff check 通过 | 跨部署真实新 Worker／native saver、H07、A2-2 资产空窗、资源重获／释放回执、个人 principal、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标和发布门仍开放 | 待本步提交 | |
 
 本节只满足 A2-3 “仅结算资格”独立格式与兼容读者要求，不代表 H10 全部、A2-3 全部或 v4 全系统完成；goal 继续 active。整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 902. v4 §10.1／§11：官方 Deep Agents native saver 的 manual_resume 新 owner 续接证据（2026-11-27）
+
+### 依据、根因与采用方式
+
+承接 §901 的剩余出口。此前已有同 owner 的 `Command(resume=...)` 与 RuntimeService owner 传递测试，但没有把真实暂停 checkpoint、持久 `manual_resume`、新 task owner 和官方 PostgreSQL saver 放在同一条可复现链路中。该缺口不能用 `AdapterStub` 或只读 checkpoint 读取替代。
+
+参考位置 → 解决的问题 → 本项目采用方式：`DeepAgentRuntimeAdapter._execute()` 的官方 `langgraph.types.Command(resume=...)` 分支、`DeepAgentCheckpointProvider.open(owner=...)` 的 fenced saver、`PostgresAgentTaskStore._submit_resume_v2_sync()` 的 paused predecessor admission、`FrameworkMessageStages.begin_pause_resume()` 的新 owner 谱系 → 在真实隔离 PG19／pgvector 0.8.6 中先由 owner-1 运行 `FrameworkPauseMiddleware` 到原生暂停 checkpoint，再持久化 paused SessionSnapshot／pending turn，提交并 claim `manual_resume`，由 owner-2 在保留原 pause middleware 拓扑的前提下调用官方 `Command(resume=...)`。模型调用计数证明暂停前未执行、续接只执行一次；新 owner 的 saver 读回最终 checkpoint。
+
+### TDD 红灯、根因与修正
+
+- 初次红测把续接请求的 `pause_probe` 设为 `None`。真实失败是新 adapter graph 不再安装原 `FrameworkPauseMiddleware`，冻结 checkpoint 中的 `branch:to:framework_pause.before_model` 没有对应 trigger，模型调用为 0；这是测试构造违反“原图拓扑不变”的问题，不是生产恢复逻辑缺陷。
+- 修正测试保留原 pause middleware，仅让同一 probe 在第一次调用后返回 `(False, "")`，再由新 owner 执行 `Command(resume=...)`。目标通过并断言模型恰好调用一次，未重放暂停前工作；未修改生产代码或 saver 行为。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_after_manual_resume_owner_replacement `
+  -q -x -rs --tb=short
+# 独立 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15：1 passed／11.42 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_framework_pause_adapter.py `
+  tests/test_framework_checkpoint_fencing.py -q -x -rs --tb=short
+# 受影响 GraphInput／pause adapter／checkpoint fencing：85 passed／26.03 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# P0 当前原生 messages 精确强杀样本：1 passed／40.29 秒
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q Agent_Server/tests/test_framework_graph_input_asset.py
+git diff --check -- Agent_Server/tests/test_framework_graph_input_asset.py
+# compileall 与限定 diff check 均 exit 0
+```
+
+本步只增加真实 saver／新 owner 的验证测试，未改生产代码、依赖或共享 `bigdata-major`；未运行 lint／typecheck（项目未配置 Ruff／mypy）。Worker capability gate 仍保持关闭。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §10.1 原生 checkpoint 续接；§11 安全检查点后恢复；§13.3 H10；§15 A2-3 依赖 | §902 本步；承接 §898／§901 | `Agent_Server/tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_after_manual_resume_owner_replacement` | 目标 1 passed；受影响回归 85 passed／0 skip；P0 精确样本 1 passed；compileall／diff check 通过 | 真实跨进程 Worker 续接、失租后的资源重获／释放回执、H07 短租约首因、A2-2 资产空窗、正式个人 principal、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标和发布门仍开放 | 本轮独立提交（最终 ID见交付报告） |
+
+本节只关闭“官方 saver + 新 manual_resume owner 的 native `Command(resume=...)` 可复现证据”这一验收出口，不代表 A2-3、H10 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。

@@ -1110,3 +1110,162 @@ async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(a
     saved = stages.get(origin.id, h.session_id, include_continuations=True)
     assert saved.pause_resumes[-1].task_id == running.id
     assert saved.pause_resumes[-1].intent == task_input.continuation
+
+
+@pytest.mark.asyncio
+async def test_official_deepagents_native_pause_resumes_after_manual_resume_owner_replacement(admission):
+    """A persisted native pause is resumed by the replacement task owner."""
+    from dataclasses import replace
+    from uuid import uuid4
+
+    from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
+    from langchain_core.messages import AIMessage
+    from pydantic import PrivateAttr
+
+    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter, DeepAgentRuntimeRequest
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
+    from src.schemas.agent_task import AgentTaskCommandV2, FrameworkManualResumeTaskInput
+    from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
+    from src.schemas.session import ExecutionRequest, ResumeSessionRequest, SessionSnapshot, SessionStatus
+
+    h = admission
+    h.settings.deep_agents.checkpoint_schema = f"native_resume_{uuid4().hex}"
+    provider = DeepAgentCheckpointProvider(h.settings)
+    stages = FrameworkMessageStages(h.tasks)
+    origin = await selected(h)
+    session = await h.store.get_session(h.session_id)
+    try:
+        await stages.begin(origin.runtime_owner, message_source_manifest(
+            session, h.binding, h.payload, modes=h.sessions._mode_registry.list(),
+        ))
+        execution = ExecutionRequest(
+            turn_id=h.binding.turn_id, trace_id=origin.trace_id, session_id=h.session_id,
+            user_message=h.payload.content, normalized_input=h.payload.content,
+            mode_key="default", model_key="primary", runtime_binding=h.binding,
+        )
+        await stages.freeze_execution(origin.runtime_owner, execution)
+        await stages.submit_runtime(origin.runtime_owner)
+
+        snapshot_created_at = datetime.now(timezone.utc)
+        identity = FrameworkProjectionIdentity(
+            binding=h.binding, assistant_message_id="native-resume-assistant",
+            snapshot_id="native-resume-pause-snapshot", snapshot_version=1,
+            snapshot_created_at=snapshot_created_at,
+        )
+        original = prepared_graph_input(
+            h.binding, origin.trace_id, identity=identity,
+            feature_flags={"framework_pause_version": 1},
+            initial_state={
+                "session_id": h.session_id, "turn_id": h.binding.turn_id,
+                "trace_id": origin.trace_id, "selected_model_key": "primary",
+                "user_message": h.payload.content,
+                "context_bundle": {
+                    "runtime_binding": h.binding.model_dump(mode="json"),
+                    "framework_pause_version": 1,
+                },
+                "event_log": [],
+            },
+        )
+        await stages.record_graph_input(origin.runtime_owner, original)
+
+        class Model(FakeMessagesListChatModel):
+            _calls: int = PrivateAttr(default=0)
+
+            def bind_tools(self, tools, **kwargs):
+                return self
+
+            async def ainvoke(self, *args, **kwargs):
+                self._calls += 1
+                return await super().ainvoke(*args, **kwargs)
+
+            @property
+            def calls(self):
+                return self._calls
+
+        model = Model(responses=[AIMessage(content="resumed from the native checkpoint")])
+
+        async def resolve(_key):
+            return model
+
+        adapter = DeepAgentRuntimeAdapter(model_resolver=resolve, checkpointer_factory=provider.open)
+        request = DeepAgentRuntimeRequest(
+            session_id=h.session_id, turn_id=h.binding.turn_id, trace_id=origin.trace_id,
+            model_key="primary", system_prompt="Resume the paused turn.",
+            messages=[{"role": "user", "content": h.payload.content}],
+            checkpoint_namespace=h.binding.checkpoint_namespace,
+            pause_probe=lambda: _pause_once(),
+        )
+
+        pause_requested = True
+
+        async def _pause_once():
+            nonlocal pause_requested
+            requested = pause_requested
+            pause_requested = False
+            return requested, "safe checkpoint before owner replacement"
+
+        with framework_owner_scope(origin.runtime_owner):
+            paused_result = await adapter.execute(request)
+        pause = FrameworkNativePause.model_validate(paused_result.metadata["native_pause"])
+        pending = {
+            "turn_id": h.binding.turn_id,
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+            "native_pause": pause.model_dump(mode="json"),
+            "resume_at": "native_checkpoint",
+        }
+        paused_state = {
+            **original.runtime_preparation.initial_state,
+            "pending_turn": pending,
+            "model_response_summary": {"native_pause": pause.model_dump(mode="json")},
+            "termination_reason": "paused", "control_state": "paused",
+        }
+        await h.store.save_snapshot(h.session_id, SessionSnapshot(
+            id=identity.snapshot_id, session_id=h.session_id, version=identity.snapshot_version,
+            stage="paused", created_at=snapshot_created_at, graph_state=paused_state,
+        ))
+        await h.tasks.finish(origin, status="paused", result_status="paused")
+        await h.store.update_status_and_mutate_metadata(
+            h.session_id, status=SessionStatus.paused,
+            allowed_current_statuses={SessionStatus.running},
+            mutate=lambda metadata, _status: metadata.update(pending_turn=pending),
+        )
+
+        command = AgentTaskCommandV2(
+            task_id="native-resume-owner-replacement-task", operation="manual_resume",
+            session_id=h.session_id, turn_id=h.binding.turn_id,
+            request_id="native-resume-owner-replacement-request", trace_id=origin.trace_id,
+            runtime_binding=h.binding, parent_task_id=origin.id,
+            reference_id=identity.snapshot_id, project_id=origin.project_id,
+        )
+        resumed = await h.tasks.submit_resume(
+            command,
+            ResumeSessionRequest(reason="continue from native checkpoint", client_request_id=command.request_id),
+            idempotency_key=command.request_id,
+        )
+        replacement = await h.tasks.claim(
+            resumed.id, worker_id="native-resume-replacement-worker", expected_binding=h.binding,
+        )
+        await h.tasks.begin(replacement, resource_id="native-resume-replacement-resource", fencing_token=1)
+        task_input = FrameworkManualResumeTaskInput.model_validate(replacement.input)
+        await stages.begin_pause_resume(replacement.runtime_owner, task_input.continuation)
+
+        with framework_owner_scope(replacement.runtime_owner):
+            continued = await adapter.execute(replace(
+                request, resume={pause.interrupt_id: pause.resume_value},
+            ))
+
+        assert continued.output_text == "resumed from the native checkpoint"
+        assert continued.interrupts == [] and continued.metadata.get("native_pause") is None
+        assert model.calls == 1
+        assert replacement.runtime_owner.owner_epoch > origin.runtime_owner.owner_epoch
+        async with provider.open() as reader:
+            assert await reader.aget_tuple({"configurable": {
+                "thread_id": h.binding.thread_id, "checkpoint_ns": h.binding.checkpoint_namespace,
+            }}) is not None
+    finally:
+        await provider.close()
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"DROP SCHEMA IF EXISTS {h.settings.deep_agents.checkpoint_schema} CASCADE")
