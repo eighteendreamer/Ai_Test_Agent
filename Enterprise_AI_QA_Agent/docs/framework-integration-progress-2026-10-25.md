@@ -36068,3 +36068,35 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | B／§5.1–§5.2、§8–§10、§13.3 H08/H09/H11 | §916 本步；承接 §828 | `Agent_Server/tests/test_framework_context_runtime.py`、`test_framework_context_transcript.py`；本步无源码修改 | 当前隔离入口 99 passed／0 skip | 真实外部供应商/业务目标、跨主机 context、D/E/F 其它阶段、A2-2/A2-3、H07 与全系统验收继续开放 | 待本步记录提交 |
 
 本节只关闭 B 上下文 runtime/transcript 的当前回归，不把隔离 fixture 结果扩大为 B 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 917. v4 D／§12.2、§13.3 H11、§15：代码审查规则、配置合同与 CLI 读者回归（2026-11-27）
+
+### 依据与环境边界
+
+承接 §820、§831–§845、§858 的代码审查来源隔离、规则 reader 与质量捕获链，复验当前 HEAD 的规则格式/版本、configured review contract、质量 capture 以及生产 CLI 失败窗口。生产 CLI 入口的现有门要求独立 PG/MySQL/RustFS/Redis、拥有的 API/Worker 进程；configured CLI 还要求已授权供应商 endpoint/费用上限。本步不使用共享服务、不用共享 Bearer 冒充个人 principal，也不发起未授权外部调用。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_verification_rules_reader.py `
+  tests/test_configured_review_quality_contract.py `
+  tests/test_code_review_quality_capture.py `
+  tests/test_code_review_execution_cli.py `
+  tests/test_code_review_quality_capture_cli.py `
+  tests/test_code_review_quality_failure_cli.py `
+  tests/test_code_review_recovery_followup_cli.py `
+  tests/test_code_review_stream_cli.py `
+  tests/test_configured_code_review_quality_cli.py -q -x -rs --tb=short
+# 隔离 PG19／Redis DB15：28 passed、17 skipped／29.19 秒。
+# skip：7 execution、2 capture、1 failure、1 recovery、4 stream 需要独立 API/Worker 与 MySQL/RustFS；
+# 2 configured CLI 需要已授权 configured-provider endpoint/fee 和本地存储。
+```
+
+28 项覆盖规则历史格式不升级、未知/漂移拒绝、old worker defer、配置复制与输出上限、捕获失败不覆写原件、质量 capture 的精确测量和安全诊断；17 项 skip 保留为真实环境出口，没有改 skip 条件或弱化断言。本步无生产代码、依赖、共享服务或 Worker gate 变更。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| D／§12.2、§13.3 H11；§15 | §917 本步；承接 §820、§831–§845、§858 | `Agent_Server/tests/test_verification_rules_reader.py`、`test_configured_review_quality_contract.py`、`test_code_review_quality_capture.py` 及五组 CLI 测试；本步无源码修改 | 28 passed／17 skipped／0 failed | 生产 CLI 独立 API/Worker、MySQL/RustFS、本地 provider 与 configured-provider 授权、跨主机审查及 D 全阶段发布门继续开放 | 待本步记录提交 |
+
+本节只关闭当前可执行的 D 规则/配置/capture 回归，不把 skip 或本机固定 provider 结果扩大为 D、真实供应商或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
