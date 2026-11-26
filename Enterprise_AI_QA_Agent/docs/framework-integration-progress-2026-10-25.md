@@ -35757,3 +35757,27 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | P0／§8.3、§15；A2-3／§10.1 近期 owner／投影改动回归 | §54 根因；§830／§833 当前严格比较；§905 本步 | `Agent_Server/tests/test_framework_approval_recovery.py`；本步无源码修改 | 当前 HEAD 隔离服务 31 passed／0 skip；未改比较断言 | H07 自然短租约首因、P0 其它部署／备份窗口、A2-2 个人 principal／资产空窗、A2-3 其余强杀、A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标与发布门继续开放 | 本步独立提交（最终 ID见交付） |
 
 本节只证明审批恢复严格 `messages` 契约在当前 HEAD 保持通过，作为后续不依赖 H07 的已验证前置；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 906. v4 A2-2／§8–§10、§13.3 H05/H11：当前 HEAD 资产空窗强杀模块复验（2026-11-27）
+
+### 依据与验证范围
+
+承接 §818–§819 的普通消息／审批结果资产空窗读者、§849–§852 的子代理 callback 材料、§855 的结构化空文本边界，以及近期 §898–§905 的唯一投影与暂停续接改动。本步不增加恢复分支，只重跑既有 `FrameworkRuntimeResults`／native terminal／callback 读者在结果资产缺失时的完整模块，确认只能读取原件并拒绝补造结果、重跑图或工具。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_terminal_gap.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15：
+# 52 passed／699.59 秒，0 pytest skip；覆盖普通消息与审批四种固定 transport、
+# graph return／event completion、子代理 completed/failed callback 及 audit ACK 强杀窗口。
+```
+
+本步使用当前固定 SDK、loopback provider 和真实隔离 PostgreSQL／Redis；没有连接共享 `bigdata-major`、真实付费供应商、外部业务目标或新增依赖。结果只证明 A2-2 的本机材料／读者契约当前无回归，不证明跨主机部署、正式个人 principal、H07、备份恢复或全系统发布门。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2／§8–§10、§13.3 H05/H11；P0 原生终态材料依赖 | §818／§819 资产空窗；§849–§852 callback；§855 结构化结果；§906 本步 | `Agent_Server/tests/test_framework_terminal_gap.py`；本步无源码修改 | 当前 HEAD 隔离服务 52 passed／0 skip；多传输、强杀时点与 callback 材料均通过 | 正式个人 principal／站点 SSO、跨主机与部署制品、真实供应商／业务目标、H07 自然短租约、P0 备份恢复、A2-3 其它窗口、A3/B/C/D/E/F、E3/E4、容量/SLO 与发布门继续开放 | 本步独立提交（最终 ID见交付） |
+
+本节只关闭 A2-2 当前资产空窗模块的回归出口，不把测试替身 provider 与本机隔离服务扩大为真实供应商或全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
