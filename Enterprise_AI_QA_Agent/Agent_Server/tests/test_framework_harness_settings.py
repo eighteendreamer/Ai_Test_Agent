@@ -177,3 +177,37 @@ def test_source_only_schema_uses_exact_original_harness_options(monkeypatch, cog
     adapter.native_schema(original, source=source, saver=None)
     assert {name: observed[0][name] for name in original.harness_settings.adapter_options()} == original.harness_settings.adapter_options()
     assert observed[0]["_schema_only"] is True
+
+
+def test_native_schema_rebuilds_the_original_framework_pause_topology():
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    raw = original_asset()
+    raw["feature_flags"]["framework_pause_version"] = 1
+    original = parse_graph_input_asset(rehash(raw))
+    assert original.required_message_stage_version == 32
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+    current_reader = FrameworkWorkerCapabilities("a" * 64, True)
+    assert current_reader.message_stage_max_version == 31
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        current_reader.require_message_stage(32)
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=31).require_message_stage(32)
+    source = RuntimeCheckpointSource(binding=original.runtime_preparation.identity.binding, owner_epoch=1,
+        task_id="task", attempt_id="attempt", worker_id="worker")
+
+    graph = DeepAgentRuntimeAdapter(model_resolver=None).native_schema(original, source=source, saver=None)
+
+    nodes = set(graph.get_graph().nodes)
+    assert "framework_pause.before_model" in nodes
+    assert "framework_pause.after_model" in nodes
+
+
+@pytest.mark.parametrize("version", [True, 2])
+def test_native_pause_topology_requires_an_explicit_supported_version(version):
+    raw = original_asset()
+    raw["feature_flags"]["framework_pause_version"] = version
+    with pytest.raises(ValueError, match="Framework pause"):
+        parse_graph_input_asset(rehash(raw))

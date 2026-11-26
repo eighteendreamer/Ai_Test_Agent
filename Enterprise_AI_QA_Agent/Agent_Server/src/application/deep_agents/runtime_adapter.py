@@ -49,6 +49,7 @@ class DeepAgentRuntimeRequest:
     on_model_chunk: Callable[[str], Awaitable[None]] | None = None
     business_tools: list[Any] = field(default_factory=list)
     interrupt_on: dict[str, Any] = field(default_factory=dict)
+    pause_probe: Callable[[], Awaitable[tuple[bool, str]]] | None = None
     resume: dict[str, Any] | None = None
     continue_from_checkpoint: bool = False
     structured_output_version: int | None = None
@@ -99,6 +100,8 @@ class DeepAgentRuntimeAdapter:
             request.interrupt_on or request.resume is not None or request.continue_from_checkpoint
         ) and self._checkpointer_factory is None:
             raise DeepAgentRuntimeError("Governed Deep Agents HITL requires a checkpointer.")
+        if request.pause_probe is not None and self._checkpointer_factory is None:
+            raise DeepAgentRuntimeError("Cooperative Deep Agents pause requires a checkpointer.")
         if request.resume is not None and request.continue_from_checkpoint:
             raise DeepAgentRuntimeError("A checkpoint continuation cannot also submit a new decision.")
         checkpoint_context = (
@@ -160,6 +163,13 @@ class DeepAgentRuntimeAdapter:
         interrupt_on = {key: {"allowed_decisions": ["approve", "reject"]} for key in original.interrupt_tool_keys}
         if interrupt_on:
             options["middleware"].append(HumanInTheLoopMiddleware(interrupt_on=interrupt_on, interrupt_mode="per_call"))
+        from src.schemas.framework_graph_input import FRAMEWORK_PAUSE_VERSION
+
+        if original.feature_flags.get("framework_pause_version") == FRAMEWORK_PAUSE_VERSION:
+            from src.application.deep_agents.native_pause import FrameworkPauseMiddleware, never_pause
+
+            options["middleware"].append(FrameworkPauseMiddleware(turn_id=original.turn_id,
+                pause_probe=never_pause))
         # Use the same official graph builder, not a projection of channel
         # names or a second Delta/reducer implementation. Model methods fail
         # closed and the source-only saver rejects every write.
@@ -219,6 +229,14 @@ class DeepAgentRuntimeAdapter:
                             interrupt_mode="per_call",
                         ),
                     ],
+                }
+            if request.pause_probe is not None:
+                from src.application.deep_agents.native_pause import FrameworkPauseMiddleware
+
+                harness_kwargs = {
+                    **harness_kwargs,
+                    "middleware": [*list(harness_kwargs.get("middleware") or []),
+                        FrameworkPauseMiddleware(turn_id=request.turn_id, pause_probe=request.pause_probe)],
                 }
             factory = self._resolve_factory()
             # Business tools are already wrapped by LangChainToolAdapter and
@@ -297,6 +315,7 @@ class DeepAgentRuntimeAdapter:
             structured_output_version=request.structured_output_version,
             summary_coverage_version=request.summary_coverage_version,
             summary_values=summary_values,
+            native_pause=outcome.native_pause,
         )
         if request.summary_coverage_version is not None and not projected.interrupts:
             coverage = projected.metadata["native_summary_coverage"]
@@ -591,7 +610,7 @@ class DeepAgentRuntimeAdapter:
 
 def _native_schema_input(graph_input, source):
     """Validate frozen topology before any source-only store or model I/O."""
-    from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
+    from src.schemas.framework_graph_input import FRAMEWORK_PAUSE_VERSION, FrameworkPreparedGraphInputAsset
     from src.schemas.runtime_binding import RuntimeCheckpointSource
 
     original = FrameworkPreparedGraphInputAsset.model_validate(graph_input)
@@ -603,9 +622,15 @@ def _native_schema_input(graph_input, source):
     flags = original.feature_flags
     topology = {"read_only_filesystem", "cognitive_planning", "cognitive_subagents", "governed_tools"}
     if (set(flags) - topology - {"tool_projection_version", "verification_projection_version", "result_projection_version",
-        "terminal_event_projection_version", "structured_output_version", "summary_coverage_version", "harness_settings_version"}
+        "terminal_event_projection_version", "structured_output_version", "summary_coverage_version", "harness_settings_version",
+        "framework_pause_version"}
         or any(type(flags.get(key)) is not bool for key in topology)):
         raise DeepAgentRuntimeError("Native reader does not support the original harness schema flags")
+    if "framework_pause_version" in flags and (
+        original.schema_version != 2 or type(flags["framework_pause_version"]) is not int
+        or flags["framework_pause_version"] != FRAMEWORK_PAUSE_VERSION
+    ):
+        raise DeepAgentRuntimeError("Native reader does not support the original framework pause topology")
     return original
 
 

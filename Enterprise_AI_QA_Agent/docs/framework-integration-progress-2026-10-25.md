@@ -34856,3 +34856,56 @@ git diff --check -- Agent_Server/src/application/orchestration/coordinator_runti
 | C／§6.3、§13.3 H09/H11（重复 claim 的派发回执等待不计为 Worker 活动） | §883 统一 journal；§884／§885 子 Session waits；§886 本步 | `CoordinatorRuntimeService._duplicate_dispatch_receipt()`；`tests/test_framework_worker_activity.py::test_root_activity_excludes_duplicate_dispatch_receipt_wait` | 红测 1 failed；绿测 1 passed；Worker activity＋真实 PG duplicate receipt 36 passed、0 skip；compileall／diff check 通过；隔离 PG19／Redis DB15 | 只关闭重复派发回执等待边界；未覆盖全部协调/资源等待出口。P0 strict 原样本在 §883 扩大组通过，其余 P0 窗口仍待；H07 自然短租约、完整 C/H09/H11、A2-2 身份与裁决、A2-3/A3/B/D/E/F、E3/E4 与全系统验收继续开放 | 本节、代码与测试同一提交；完整 ID 见本轮交付 |
 
 本子步复用既有 owner fence 和 root projection，不引入新调度器，不改变 claim 或重试语义，也不代表 C 阶段完成。整体 goal 继续 active；剩余有效开发与验收仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机和发布窗口另计。
+
+## 887. v4 §11／§13.3 H10：Deep Agents 原生安全暂停 checkpoint 适配器（2026-11-26）
+
+### 续接状态与 P0 前置核验
+
+续接 §886 提交后的源码：`HEAD=b72a8f933`；未提交的 v3 方案草稿与 `Agent_Server/.codex-logs/` 仍属于原有工作区内容，本步没有修改、暂存或纳入。P0 根因仍以 §54 为准：固定 LangGraph/Postgres saver 的并行 Delta history 必须按 task path 恢复顺序，保留严格 native `messages` 比较。
+
+在改暂停相关调用链之前，使用真实失败身份 `test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]` 重跑；本步代码修改后再次和 native 终态／interrupt 回归一起执行，最终 `47 passed／60.56 秒、0 skip`。该集合证明原始 `messages` 失败样本当前通过；它不是全部 P0 审批恢复窗口的关闭证明，H07 自然短租约首因仍未查明。
+
+### 固定框架依据与采用方式
+
+固定解释器安装 `deepagents 0.7.13`、`langchain 1.4.6`、`langgraph 1.2.12`。依据本机固定 SDK 源码 `E:\MiniConda3\envs\Agent\Lib\site-packages\langchain\agents\factory.py` 的 `before_model`／`after_model` middleware graph node wiring（约 1644–1685、1715–1733、1834–1869 行）以及 `langchain\agents\middleware\types.py::AgentMiddleware.abefore_model/aafter_model`：两个钩子是各自提交的图节点。结合固定 LangGraph `langgraph.types.interrupt` 与本地官方 `create_deep_agent` 的真实图测试，可在模型完成、工具尚未执行时，或工具节点完成、下一模型尚未开始时停车，不取消运行中的 asyncio Task，也不重复已完成的模型／工具。
+
+参考位置 → 解决的问题 → 本项目采用方式：固定 LangChain Middleware 的独立 `before_model`／`after_model` 节点与 LangGraph native interrupt → 把“等当前操作完成后持久暂停”落实为可 checkpoint 的图位置 → 新 `FrameworkPauseMiddleware` 在两个边界查询持久 pause probe；interrupt 返回值必须在原 thread checkpoint 中与唯一 pending task 的 interrupt ID/value 对上，且 checkpoint 保有后续图位置。结果投影将平台 pause 从 HITL approval 中分开；原生暂停拓扑通过 `framework_pause_version=1` 写入 prepared GraphInput，由 source-only native schema 重建同一 middleware 节点。该格式要求 message stage 32；当前 Worker capability 仍停在 31，所以现有与旧 Worker 都会在领取前 defer 该格式，待完整 runtime/session/恢复路径接通后再单独开放能力版本。
+
+### TDD、实现与验证
+
+新增真实 SDK 图回归先因 `DeepAgentRuntimeRequest` 缺少 `pause_probe` 而失败（`TypeError: unexpected keyword 'pause_probe'`）。实现后验证三条边界：暂停请求在首个模型前到达；模型返回工具调用后暂停且工具未运行；工具执行完成后暂停且恢复不重跑工具。第二个样本还通过生产用 `astream_events` 事件传输。所有恢复都使用原 `InMemorySaver` 与同一 turn，断言已完成操作计数不增加、工具结果和 checkpoint 位置保留。测试 authoring 中曾出现 Pydantic fake-model 属性和 normalized-message 断言形态不匹配，修正测试夹具后再运行目标红测；这些不是产品失败，也没有削弱最终契约断言。
+
+实际验证命令与结果：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -m pytest `
+  tests/test_framework_pause_adapter.py `
+  tests/test_framework_harness_settings.py::test_native_schema_rebuilds_the_original_framework_pause_topology `
+  tests/test_framework_harness_settings.py::test_native_pause_topology_requires_an_explicit_supported_version `
+  -q -x -rs --tb=short
+# 6 passed／7.46 秒
+
+# 本步 adapter/native terminal/native interrupt/P0 强杀样本，均经 tests.isolated_live_services，
+# 只连接隔离 PG19 qa_agent_test 127.0.0.1:55439 与 Redis DB15 127.0.0.1:56379：
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_native_terminal.py tests/test_framework_native_interrupts.py `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# 47 passed／60.56 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_framework_harness_settings.py -q -x -rs --tb=short
+# 84 passed／20.80 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_approval_runtime.py -q -x -rs --tb=short
+# 65 passed／101.77 秒，0 skip
+```
+
+另有直接 pytest 的适配器／终态组合 `116 passed、24 skipped`；这些 skip 明确标记需要真实 PG/Redis，随后已由上面的 isolated runner 重跑覆盖。指定源码／测试 `compileall` 与限定 `git diff --check` exit 0。未运行独立 lint/typecheck；当前项目未配置 Ruff/mypy，本步不以编译代替它们。未运行全 P0 组、全仓库回归或真实供应商／真实业务 Runner。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 流式／取消／暂停／资源生命周期；§13.3 H10 暂停与恢复；§8 checkpoint 原生身份 | §879 legacy 安全边界；§887 本步 | `native_pause.py`；Deep Agents adapter 与 `framework_graph_invocation.py` native pause 分类；`framework_graph_input.py` 版本标记；`test_framework_pause_adapter.py`、`test_framework_harness_settings.py` | 固定 Deep Agents/LangGraph 真图＋原 `InMemorySaver` pause/resume 6 passed；GraphInput/Harness 84 passed；approval runtime 65 passed；native terminal/interrupt＋P0 原失败样本 47 passed、0 skip；compileall／diff check 通过 | 这是安全 checkpoint 适配器，不是可由用户触发的完整暂停：RuntimeService 尚未传 durable pause probe 或投影 `paused` Session snapshot；TaskStore 仍拒绝 runtime-binding；manual resume 尚未用新 owner 继续同 binding checkpoint；资源释放／重新获取尚未端到端验证。message stage 32 暂不对当前 Worker 开放。完整 P0/H07、A1/A2/A3/B/C/D/E/F 与全系统验收继续开放 | 本节代码、测试与记录同一提交；完整 ID 见交付 |
+
+本步只补齐“固定 Deep Agents 图怎样在不重放已完成操作的情况下形成可识别暂停 checkpoint”的底层适配，不宣称 `/pause`、session 状态迁移、资源生命周期或 H10 已端到端完成；goal 继续 active。整体剩余有效工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。

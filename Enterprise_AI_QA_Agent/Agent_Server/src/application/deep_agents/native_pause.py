@@ -1,0 +1,128 @@
+"""Cooperative pause checkpoints for the pinned Deep Agents graph topology."""
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+from src.schemas.framework_graph_input import FRAMEWORK_PAUSE_VERSION
+
+try:
+    from langchain.agents.middleware import AgentMiddleware
+except ImportError:  # Loaded only when the optional framework pause path is selected.
+    class AgentMiddleware:
+        pass
+
+
+FRAMEWORK_PAUSE_PROTOCOL = "enterprise_ai_qa_agent.framework_pause.v1"
+FRAMEWORK_PAUSE_RESUME_TYPE = "framework_pause_resume"
+logger = logging.getLogger(__name__)
+
+
+class FrameworkPauseMiddleware(AgentMiddleware):
+    """Pause only between committed LangGraph nodes, never by task cancellation."""
+
+    name = "framework_pause"
+
+    def __init__(self, *, turn_id: str, pause_probe):
+        if not turn_id or not callable(pause_probe):
+            raise ValueError("Framework pause middleware requires its turn and durable pause probe")
+        super().__init__()
+        self._turn_id = turn_id
+        self._pause_probe = pause_probe
+
+    async def _interrupt_if_requested(self, state: dict[str, Any], *, boundary: str) -> None:
+        requested, reason = await self._pause_probe()
+        if type(requested) is not bool or not isinstance(reason, str):
+            raise RuntimeError("Framework pause probe returned an invalid durable request")
+        if not requested:
+            return
+        logger.info("framework_pause_checkpoint_requested", extra={
+            "turn_id": self._turn_id, "boundary": boundary, "protocol": FRAMEWORK_PAUSE_PROTOCOL,
+        })
+        from langgraph.types import interrupt
+
+        interrupt({
+            "protocol": FRAMEWORK_PAUSE_PROTOCOL,
+            "schema_version": FRAMEWORK_PAUSE_VERSION,
+            "turn_id": self._turn_id,
+            "boundary": boundary,
+            "reason": reason,
+        })
+
+    async def abefore_model(self, state, runtime):
+        await self._interrupt_if_requested(state, boundary="before_model")
+        return None
+
+    async def aafter_model(self, state, runtime):
+        await self._interrupt_if_requested(state, boundary="after_model")
+        return None
+
+
+async def never_pause() -> tuple[bool, str]:
+    """Schema-only graph readers must retain topology without enabling control."""
+    return False, ""
+
+
+async def collect_native_pause_interrupt(agent, checkpointer, invoke_config, *, values, turn_id: str):
+    """Require a returned pause signal to match one durable native checkpoint task."""
+    from src.application.deep_agents.result_projection import DeepAgentRuntimeError
+
+    raw_interrupts = list(values.get("__interrupt__") or [])
+    matching = [item for item in raw_interrupts if _is_framework_pause(getattr(item, "value", None), turn_id)]
+    if not matching:
+        return None
+    if len(raw_interrupts) != 1 or len(matching) != 1 or checkpointer is None:
+        raise DeepAgentRuntimeError("Framework pause does not identify one isolated checkpoint interrupt.")
+
+    interrupt = matching[0]
+    snapshot = await agent.aget_state(invoke_config, subgraphs=True)
+    pending = []
+    stack = [snapshot]
+    while stack:
+        current = stack.pop()
+        for task in current.tasks:
+            for item in task.interrupts:
+                if _is_framework_pause(getattr(item, "value", None), turn_id):
+                    pending.append((task, item))
+            if task.state is not None and hasattr(task.state, "tasks"):
+                stack.append(task.state)
+    durable = [(task, item) for task, item in pending
+        if item.id == interrupt.id and item.value == interrupt.value]
+    if len(pending) != 1 or len(durable) != 1:
+        raise DeepAgentRuntimeError("Framework pause is not backed by one matching native checkpoint task.")
+    task, item = durable[0]
+    configurable = (snapshot.config or {}).get("configurable") or {}
+    checkpoint_id = str(configurable.get("checkpoint_id") or "")
+    if not checkpoint_id or not snapshot.next:
+        raise DeepAgentRuntimeError("Framework pause checkpoint has no resumable native graph position.")
+    value = dict(item.value)
+    pause = {
+        "schema_version": FRAMEWORK_PAUSE_VERSION,
+        "protocol": FRAMEWORK_PAUSE_PROTOCOL,
+        "turn_id": turn_id,
+        "boundary": value["boundary"],
+        "reason": value["reason"],
+        "interrupt_id": str(item.id),
+        "checkpoint_id": checkpoint_id,
+        "task_id": str(task.id),
+        "task_name": str(task.name),
+        "task_path": list(task.path),
+        "resume_value": {"type": FRAMEWORK_PAUSE_RESUME_TYPE, "turn_id": turn_id},
+    }
+    logger.info("framework_pause_checkpoint_captured", extra={
+        "turn_id": turn_id, "boundary": pause["boundary"], "checkpoint_id": checkpoint_id,
+        "interrupt_id": pause["interrupt_id"], "task_id": pause["task_id"], "task_name": pause["task_name"],
+    })
+    return pause
+
+
+def _is_framework_pause(value, turn_id: str) -> bool:
+    return (
+        isinstance(value, dict)
+        and value.get("protocol") == FRAMEWORK_PAUSE_PROTOCOL
+        and type(value.get("schema_version")) is int
+        and value.get("schema_version") == FRAMEWORK_PAUSE_VERSION
+        and value.get("turn_id") == turn_id
+        and value.get("boundary") in {"before_model", "after_model"}
+        and isinstance(value.get("reason"), str)
+    )

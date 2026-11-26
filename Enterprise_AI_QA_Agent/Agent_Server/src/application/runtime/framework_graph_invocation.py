@@ -47,6 +47,7 @@ class FrameworkGraphOutcome:
     subagent_events: list[dict[str, Any]]
     native_interrupts: list[NativeToolInterrupt]
     native_terminal: NativeTerminalRead | None
+    native_pause: dict[str, Any] | None
     root_model_budget: dict[str, Any] | None
 
 
@@ -72,8 +73,12 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
     # graph that swallowed cancellation cannot disarm an already expired timer.
     if execution_deadline is not None and not execution_deadline.expired():
         execution_deadline.reschedule(None)
+    from src.application.deep_agents.native_pause import collect_native_pause_interrupt
+
+    native_pause = await collect_native_pause_interrupt(agent, checkpointer, invoke_config,
+        values=values, turn_id=str((invoke_config.get("configurable") or {}).get("thread_id") or ""))
     native_interrupts, terminal = [], None
-    if execution_owner is not None:
+    if native_pause is None and execution_owner is not None:
         from src.application.deep_agents.native_interrupts import collect_pending_tool_interrupts
 
         native_interrupts = await collect_pending_tool_interrupts(agent, checkpointer, invoke_config)
@@ -87,4 +92,4 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
     root_model_budget = (await model_call_policy.capture_root_budget(execution_owner.binding)
         if model_call_policy is not None else None)
     return FrameworkGraphOutcome(values=values, subagent_events=events, native_interrupts=native_interrupts,
-        native_terminal=terminal, root_model_budget=root_model_budget)
+        native_terminal=terminal, native_pause=native_pause, root_model_budget=root_model_budget)

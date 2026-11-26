@@ -41,6 +41,7 @@ def project_deep_agent_result(
     subagent_events: list[dict[str, Any]],
     native_interrupts: list[NativeToolInterrupt] | None = None,
     native_terminal: dict[str, Any] | None = None,
+    native_pause: dict[str, Any] | None = None,
     native_checkpoint_timestamp: str | None = None,
     root_model_budget: dict[str, Any] | None = None,
     structured_output_version: int | None = None,
@@ -61,17 +62,24 @@ def project_deep_agent_result(
     """
     raw_messages = values.get("messages")
     messages = _normalize_messages(raw_messages)
-    interrupts = [{"id": item.id, "value": item.value} for item in values.get("__interrupt__", [])]
-    if interrupts and native_terminal is not None:
+    raw_interrupts = list(values.get("__interrupt__", []) or [])
+    interrupts = [{"id": item.id, "value": item.value} for item in raw_interrupts]
+    if native_pause is not None:
+        if (len(interrupts) != 1 or not isinstance(interrupts[0]["value"], dict)
+            or interrupts[0]["id"] != native_pause.get("interrupt_id")
+            or interrupts[0]["value"].get("protocol") != native_pause.get("protocol")):
+            raise DeepAgentRuntimeError("Framework pause projection differs from its native interrupt.")
+        interrupts = []
+    if (interrupts or native_pause is not None) and native_terminal is not None:
         raise DeepAgentRuntimeError("An interrupted result cannot also carry native terminal evidence.")
     require_structured_output_version(structured_output_version)
     require_summary_coverage_version(summary_coverage_version)
     summary_metadata = {}
-    if summary_coverage_version is not None and not interrupts:
+    if summary_coverage_version is not None and not interrupts and native_pause is None:
         summary_metadata = {"summary_coverage_version": summary_coverage_version,
             "native_summary_coverage": capture_native_summary_coverage(summary_values if summary_values is not None else values)}
     structured = None
-    if not interrupts:
+    if not interrupts and native_pause is None:
         if structured_output_version is not None:
             try:
                 structured = FrameworkCognitiveResult.model_validate(values.get("structured_response"))
@@ -79,13 +87,14 @@ def project_deep_agent_result(
                 raise DeepAgentRuntimeError("Deep Agents returned no valid cognitive structured result.") from exc
         elif values.get("structured_response") is not None:
             raise DeepAgentRuntimeError("Deep Agents returned an unselected structured result.")
-    output_text = "" if interrupts else _last_assistant_text(messages)
-    if not output_text and not interrupts and structured is None:
+    output_text = "" if interrupts or native_pause is not None else _last_assistant_text(messages)
+    if not output_text and not interrupts and native_pause is None and structured is None:
         raise DeepAgentRuntimeError("Deep Agents execution returned no assistant message.")
     return DeepAgentRuntimeResult(
         output_text=output_text,
         metadata={"harness": "deepagents", "stage": stage, "message_count": len(messages),
             **summary_metadata,
+            **({"native_pause": deepcopy(native_pause)} if native_pause is not None else {}),
             **({"root_model_budget": deepcopy(root_model_budget)} if root_model_budget is not None else {}),
             **({"structured_output_version": structured_output_version, "structured_result": structured.model_dump(mode="json")}
                 if structured is not None else {}),

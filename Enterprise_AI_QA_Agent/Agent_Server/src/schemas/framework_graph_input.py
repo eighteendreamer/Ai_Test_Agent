@@ -23,6 +23,8 @@ from src.schemas.framework_harness_settings import FrameworkHarnessSettings, HAR
 
 RESULT_PROJECTION_VERSION_KEY = "framework_result_projection_version"
 TERMINAL_EVENT_PREPARATION_KEY = "framework_terminal_event_preparation"
+FRAMEWORK_PAUSE_VERSION = 1
+FRAMEWORK_PAUSE_MESSAGE_STAGE_VERSION = 32
 
 
 class FrameworkTerminalEventPreparation(BaseModel):
@@ -119,6 +121,12 @@ class _FrameworkGraphInputFields(BaseModel):
                 ("cognitive_planning", "cognitive_planning_enabled"),
                 ("cognitive_subagents", "cognitive_subagents_enabled"))):
                 raise ValueError("Harness settings differ from the frozen graph topology")
+        if "framework_pause_version" in self.feature_flags and (
+            self.schema_version != 2
+            or type(self.feature_flags["framework_pause_version"]) is not int
+            or self.feature_flags["framework_pause_version"] != FRAMEWORK_PAUSE_VERSION
+        ):
+            raise ValueError("Framework pause requires its supported prepared graph topology")
         return self
 
     @property
@@ -130,6 +138,8 @@ class _FrameworkGraphInputFields(BaseModel):
     @property
     def required_message_stage_version(self):
         version = self.feature_flags.get("tool_projection_version")
+        if "framework_pause_version" in self.feature_flags:
+            return FRAMEWORK_PAUSE_MESSAGE_STAGE_VERSION
         if self.feature_flags.get("verification_projection_version") == 2:
             return 31
         if "harness_settings_version" in self.feature_flags:
