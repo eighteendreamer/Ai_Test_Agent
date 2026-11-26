@@ -35807,3 +35807,28 @@ docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}'
 | F/E4／§14.3 一致备份、恢复与制品闭环 | §907 本步；承接 §906、§14.3 | `Agent_Server/tests/test_framework_backup_restore_live.py` 的环境门；无源码修改 | 当前隔离入口 1 skip／0 pass；只读 `docker ps` 证实缺少专用 MySQL/RustFS | 需授权独立 MySQL/RustFS 与原生客户端后再做四存储恢复；单元合同、PG/Redis 局部备份仍可先验证 | 待本步记录提交 |
 
 本节只确认真实 F/E4 环境门和未满足条件，不把 skip 计为通过；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 908. v4 F/E4／§14.3：备份清单、Runner 文件与一致闭包合同回归（2026-11-27）
+
+### 依据与采用方式
+
+环境门未满足时，先验证不依赖 MySQL/RustFS 的可执行合同，避免用 skip 冒充四存储恢复。沿现有 `FrameworkBackupManifest`、`framework_runner_backup` 与 `framework_consistent_backup` 的单一发布/完整性校验链运行；不增加第二套恢复路径，也不修改 live 门禁。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_backup_manifest.py `
+  tests/test_framework_runner_backup.py `
+  tests/test_framework_consistent_backup.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 与 Redis DB15：58 passed、2 skipped／19.28 秒
+# skip 为需要现有授权 RustFS 的两个 live 用例；无失败。
+```
+
+本步覆盖 manifest 完整性、闭包摘要／路径约束、Runner WAL 与本地制品归档恢复、错误时不发布部分归档，以及不依赖缺失服务的 PG/Redis 合同。两个 RustFS live 项仍未执行，不能把本步扩大为 F/E4 四存储恢复或发布验收；未修改生产代码、依赖、共享 `bigdata-major` 或 Worker capability gate。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/E4／§14.3；§13.3 H05/H11 制品闭包 | §908 本步；承接 §907 | `Agent_Server/tests/test_framework_backup_manifest.py`、`test_framework_runner_backup.py`、`test_framework_consistent_backup.py`；本步无源码修改 | 58 passed／2 skipped／0 failed；skip 原因均为未授权/不存在的 RustFS live 服务 | MySQL/RustFS 四存储 live 恢复、PG 全库跨进程恢复、容量/SLO、部署制品与发布门继续开放 | 待本步记录提交 |
+
+本节只关闭当前环境下可执行的备份清单、Runner 和一致闭包合同回归，不关闭 F/E4 全部验收；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
