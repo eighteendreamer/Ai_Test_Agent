@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
+from datetime import datetime, timezone
 
 import pytest
 
@@ -181,18 +182,19 @@ def test_source_only_schema_uses_exact_original_harness_options(monkeypatch, cog
 
 def test_native_schema_rebuilds_the_original_framework_pause_topology():
     from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
+    from src.runtime.framework_message_stages import validate_message_stage
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+    from src.schemas.framework_message_stage import FrameworkMessageStage
     from src.schemas.runtime_binding import RuntimeCheckpointSource
 
     raw = original_asset()
     raw["feature_flags"]["framework_pause_version"] = 1
     original = parse_graph_input_asset(rehash(raw))
     assert original.required_message_stage_version == 32
-    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
-    from src.runtime.task_deferred import TaskDeferred
     current_reader = FrameworkWorkerCapabilities("a" * 64, True)
-    assert current_reader.message_stage_max_version == 31
-    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        current_reader.require_message_stage(32)
+    assert current_reader.message_stage_max_version == 32
+    current_reader.require_message_stage(32)
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
         FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=31).require_message_stage(32)
     source = RuntimeCheckpointSource(binding=original.runtime_preparation.identity.binding, owner_epoch=1,
@@ -203,6 +205,20 @@ def test_native_schema_rebuilds_the_original_framework_pause_topology():
     nodes = set(graph.get_graph().nodes)
     assert "framework_pause.before_model" in nodes
     assert "framework_pause.after_model" in nodes
+
+    binding = original.runtime_preparation.identity.binding
+    manifest = {"binding_fingerprint": binding.fingerprint,
+        "graph_input_asset": original.model_dump(mode="json")}
+    now = datetime.now(timezone.utc)
+    stage = FrameworkMessageStage(schema_version=32, task_id="pause-task", binding_id=binding.binding_id,
+        input_sha256="a" * 64, user_message_id="pause-user", phase="runtime_submitted",
+        source_manifest=manifest, source_sha256=approval_value_hash(manifest), execution_request={},
+        execution_sha256=approval_value_hash({}), created_at=now, updated_at=now)
+    serialized_stage = validate_message_stage(stage.model_dump(mode="json")).model_dump(mode="json")
+    assert current_reader.require_message_stage_format(serialized_stage).schema_version == 32
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=31).require_message_stage_format(
+            serialized_stage)
 
 
 @pytest.mark.parametrize("version", [True, 2])

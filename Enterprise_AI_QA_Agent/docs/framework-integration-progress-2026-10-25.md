@@ -34909,3 +34909,40 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | §11 流式／取消／暂停／资源生命周期；§13.3 H10 暂停与恢复；§8 checkpoint 原生身份 | §879 legacy 安全边界；§887 本步 | `native_pause.py`；Deep Agents adapter 与 `framework_graph_invocation.py` native pause 分类；`framework_graph_input.py` 版本标记；`test_framework_pause_adapter.py`、`test_framework_harness_settings.py` | 固定 Deep Agents/LangGraph 真图＋原 `InMemorySaver` pause/resume 6 passed；GraphInput/Harness 84 passed；approval runtime 65 passed；native terminal/interrupt＋P0 原失败样本 47 passed、0 skip；compileall／diff check 通过 | 这是安全 checkpoint 适配器，不是可由用户触发的完整暂停：RuntimeService 尚未传 durable pause probe 或投影 `paused` Session snapshot；TaskStore 仍拒绝 runtime-binding；manual resume 尚未用新 owner 继续同 binding checkpoint；资源释放／重新获取尚未端到端验证。message stage 32 暂不对当前 Worker 开放。完整 P0/H07、A1/A2/A3/B/C/D/E/F 与全系统验收继续开放 | 本节代码、测试与记录同一提交；完整 ID 见交付 |
 
 本步只补齐“固定 Deep Agents 图怎样在不重放已完成操作的情况下形成可识别暂停 checkpoint”的底层适配，不宣称 `/pause`、session 状态迁移、资源生命周期或 H10 已端到端完成；goal 继续 active。整体剩余有效工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
+
+## 888. v4 §11／§13.3 H10：安全暂停图输入要求的 message-stage v32 Worker 兼容门（2026-11-26）
+
+### 续接核验与前置证据
+
+从 §887 的提交 `97cb2972233849c34096801241e1d9c758ee3935` 续接。未提交的 v3 方案草稿与 `Agent_Server/.codex-logs/` 均为原工作区内容，本步未改动或纳入。再次执行 §887 的真实失败身份 `denied-after_applied-reconcile_after_commit`，通过 `tests.isolated_live_services` 明确连接本项目隔离 PostgreSQL 19 `127.0.0.1:55439/qa_agent_test` 和 Redis DB15 `127.0.0.1:56379/15`；结果 `1 passed／62.09 秒`。这只确认原生 messages 顺序失败样本当前仍通过；H07 自然短租约首因以及全部 P0 审批窗口仍开放。
+
+§887 的 `FrameworkPreparedGraphInputAsset.required_message_stage_version` 已为原生暂停拓扑要求 stage 32，但当前 `FrameworkWorkerCapabilities.message_stage_max_version` 与 `FrameworkMessageStage` codec 仍只读到31。这会使保存该 topology 的合法原始 checkpoint 在 Worker admission 处被 defer。先冻结该格式兼容出口；此处采用当前项目既有的版本化 message-stage／`require_message_stage_format` claim 前门，不增加新的调度器或恢复分支。
+
+### TDD、实现与验证
+
+红测先将暂停拓扑契约改为“当前 Worker 应支持stage32、明确配置31的旧 Worker仍应 defer”，实际失败于 `message_stage_max_version` 为31（`1 failed／8.63 秒`）。最小修复是把 `FrameworkMessageStage.schema_version` 已知 Literal 增至32、把当前 `FrameworkWorkerCapabilities.message_stage_max_version` 提至32。测试现构造真实 prepared graph input 与stage32 manifest，走 `validate_message_stage` 和真实 Worker codec：当前32 reader成功解析；31 reader在 `require_message_stage_format` 入口 defer；固定版本 native schema 仍含 `framework_pause.before_model` 与 `framework_pause.after_model`。
+
+本步没有给 RuntimeService 的 GraphInput 写入 `framework_pause_version`，没有把 durable probe 接入模型／工具边界，没有放开 TaskStore 的 runtime-bound pause，也未让 Session `/resume` 消费 Deep Agents 原 checkpoint。因此不会生成用户可触发但不可恢复的 paused Session。
+
+实际验证：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_harness_settings.py tests/test_framework_graph_input_asset.py `
+  tests/test_framework_message_stages.py -q -x -rs --tb=short
+# 99 passed／58.61 秒，0 skip；隔离 PG19 qa_agent_test／Redis DB15
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/runtime/framework_worker_capabilities.py src/schemas/framework_message_stage.py `
+  tests/test_framework_harness_settings.py
+git diff --check
+# compileall 与 diff check 均 exit 0
+```
+
+另一次非隔离直跑报告52 passed、19 skip（均为需要真实 PostgreSQL／Redis）；随后上述隔离命令实跑并覆盖这些测试。第一次测试命令曾指定不存在的测试 node id，pytest报告 `no tests ran`；修正为文件路径后才产生以上有效证据。未运行 Ruff／mypy 与全仓库回归。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 暂停与资源生命周期；§13.3 H10；§8 checkpoint 原生格式 admission | §887 原生暂停 topology；§888 本步格式兼容门 | `FrameworkPreparedGraphInputAsset.required_message_stage_version` 32；`FrameworkMessageStage` Literal；`FrameworkWorkerCapabilities`；`test_native_schema_rebuilds_the_original_framework_pause_topology` | 红测1失败（旧 max31）；隔离 PG19／Redis DB15 99 passed、0 skip；真实 P0 原失败样本1 passed；compileall／diff check通过 | 本步只证明新 Worker可读stage32、旧Worker拒绝；尚须接通durable pause probe、唯一 runtime/result 投影、paused snapshot、runtime-bound TaskStore受理、同binding原checkpoint与新owner resume，以及资源释放／恢复重获验收。stage32可读不等于 pause API 已开启。P0/H07 与 A1/A2/A3/B/C/D/E/F、全系统验收继续开放 | 本节及代码／测试同一提交；完整ID见交付 |
+
+goal 继续 active。此前全系统剩余工期粗估仍为 **4–8周有效开发与验收**；SSO、供应商费用上限、跨主机与发布窗口另计。本子步不改变该总体范围或估算。
