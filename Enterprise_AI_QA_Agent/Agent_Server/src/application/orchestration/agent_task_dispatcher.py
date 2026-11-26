@@ -876,7 +876,7 @@ class AgentTaskDispatcher:
                 raise ValueError("Bound framework task requires a v2 agent command")
             task = await self._tasks.claim(command.task_id, worker_id=worker_id)
         if task.status in TERMINAL_AGENT_TASK_STATUSES:
-            if task.runtime_binding is not None and task.operation in {"message", "message_recover"}:
+            if task.runtime_binding is not None and task.operation in {"message", "message_recover", "manual_resume"}:
                 await self._tasks.ensure_framework_message_recovery(task.id, native_reader=self._framework_native_reader)
             if task.runtime_binding is not None and task.operation in {"approval_resume", "approval_recover", "framework_reconcile"}:
                 await self._tasks.ensure_framework_reconciliation(task.id)
@@ -914,7 +914,7 @@ class AgentTaskDispatcher:
             queue=queue,
         ):
             await self._execute(task)
-            if task.runtime_binding is not None and task.operation in {"message", "message_recover"}:
+            if task.runtime_binding is not None and task.operation in {"message", "message_recover", "manual_resume"}:
                 await self._tasks.ensure_framework_message_recovery(task.id, native_reader=self._framework_native_reader)
             if task.runtime_binding is not None and task.operation in {"approval_resume", "approval_recover", "framework_reconcile"}:
                 await self._tasks.ensure_framework_reconciliation(task.id)

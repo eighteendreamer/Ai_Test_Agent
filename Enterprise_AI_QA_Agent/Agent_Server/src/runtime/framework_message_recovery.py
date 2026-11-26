@@ -32,7 +32,7 @@ from src.schemas.semantic_input import PreparedSemanticInput
 
 
 logger = logging.getLogger(__name__)
-MESSAGE_EXECUTIONS = frozenset({"message", "message_recover"})
+MESSAGE_EXECUTIONS = frozenset({"message", "message_recover", "manual_resume"})
 
 
 def _reject(reason):
@@ -210,6 +210,29 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
     return budget, proof
 
 
+def _require_pause_resume_settlement_lineage(stage, predecessor, recovery_link):
+    """Bind a settlement successor to the exact projected pause owner.
+
+    The pause continuation is a side branch of the message stage. Its
+    ``message_recover`` successor therefore cannot use the ordinary recovery
+    predecessor chain as a substitute for the expired manual-resume attempt.
+    """
+    from src.runtime.framework_message_stages import require_pause_resume_link
+
+    if stage.phase != "projected":
+        _reject("Pause resume settlement requires a projected application result")
+    pause_link = require_pause_resume_link(stage, predecessor)
+    previous_task_id = (stage.recoveries[-2].task_id
+        if len(stage.recoveries) > 1 else stage.task_id)
+    if (pause_link.predecessor_task_id != previous_task_id
+        or pause_link.owner_attempt_id != predecessor["attempt_id"]
+        or recovery_link.predecessor_task_id != predecessor["id"]
+        or recovery_link.predecessor_attempt_id != predecessor["attempt_id"]
+        or recovery_link.predecessor_owner_epoch != pause_link.owner_epoch):
+        _reject("Pause resume settlement differs from its projected owner lineage")
+    return pause_link
+
+
 def prepared_model_call(stage, binding, snapshot):
     """Prove which single semantic request may be sent or read, never infer a retry."""
     from src.application.models.framework_model_call_policy import canonical_model_input, dto_call_contract
@@ -285,7 +308,13 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
     if (predecessor is None or not _expired(predecessor) or predecessor["attempt_id"] != link.predecessor_attempt_id
         or row["parent_task_id"] != predecessor["id"] or row["reference_id"] != stage.task_id):
         _reject("Message predecessor no longer matches its expired attempt")
-    _same_input(stage, origin, predecessor, binding)
+    pause_settlement = predecessor["operation"] == "manual_resume"
+    if pause_settlement:
+        if link.resume_phase != "settling":
+            _reject("Pause resume successor has no settlement proof")
+        _require_pause_resume_settlement_lineage(stage, predecessor, link)
+    else:
+        _same_input(stage, origin, predecessor, binding)
     if (owner["task_id"] not in {predecessor["id"], row["id"]}
         or (owner["task_id"] == predecessor["id"] and (owner["attempt_id"] != predecessor["attempt_id"]
             or owner["owner_epoch"] != link.predecessor_owner_epoch))):
@@ -434,6 +463,69 @@ class FrameworkMessageRecovery:
             user_message=initial.initial_state["user_message"],
             verifications=[item.model_dump(mode="json") for item in original.verification_results])
 
+    def _ensure_pause_resume_settlement(self, cur, session, binding, predecessor, owner, stage,
+                                        existing, *, existing_only=False):
+        """Publish a settlement-only successor for a lost projected pause owner."""
+        from src.runtime.framework_message_stages import require_pause_resume_link
+
+        if existing_only and existing is None:
+            return None
+        pause_link = require_pause_resume_link(stage, predecessor)
+        if existing is not None:
+            # A repeated delivery after the successor has been published may
+            # observe the successor as the stage's current task. The durable
+            # link itself is the idempotence proof; do not require the old
+            # pause owner to regain the admission position.
+            if not any(link.task_id == existing["id"]
+                       and link.predecessor_task_id == predecessor["id"]
+                       and link.predecessor_attempt_id == predecessor["attempt_id"]
+                       and link.resume_phase == "settling" for link in stage.recoveries):
+                _reject("Existing pause resume settlement has no matching stage proof")
+            return self._tasks._record(existing)
+        if (stage.current_task_id != pause_link.predecessor_task_id
+            or session["lease_active"] or owner["task_id"] != predecessor["id"]
+            or owner["attempt_id"] != predecessor["attempt_id"]
+            or owner["owner_epoch"] != pause_link.owner_epoch):
+            _reject("Pause resume predecessor is no longer the inactive projected owner")
+
+        cur.execute(f"SELECT * FROM {self._tasks._tasks} WHERE id=%s FOR UPDATE", (stage.task_id,))
+        origin = cur.fetchone()
+        if origin is None or origin["operation"] != "message":
+            _reject("Pause resume settlement has no original message")
+        budget, proof = _recoverable(cur, self._tasks, session, binding, stage, origin)
+        new_id = str(uuid5(NAMESPACE_URL, f"framework:message_recover:{predecessor['id']}:{predecessor['attempt_id']}"))
+        command = AgentTaskCommandV2(task_id=new_id, operation="message_recover", runtime_binding=binding,
+            reference_id=origin["id"], parent_task_id=predecessor["id"], **{name: origin[name] for name in
+                ("session_id", "turn_id", "project_id", "request_id", "trace_id", "run_id", "run_item_id", "root_trace_id")})
+        cur.execute(f"""INSERT INTO {self._tasks._tasks}
+            (id,session_id,operation,turn_id,project_id,request_id,trace_id,run_id,run_item_id,
+             idempotency_key,input_hash,input_payload,user_message_id,reference_id,parent_task_id,root_trace_id,runtime_binding)
+            VALUES (%s,%s,'message_recover',%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s,%s::jsonb) RETURNING *""",
+            (new_id, binding.session_id, binding.turn_id, origin["project_id"], origin["request_id"], origin["trace_id"],
+                origin["run_id"], origin["run_item_id"], self._tasks._idempotency_key("message_recover", new_id),
+                origin["input_hash"], json.dumps(origin["input_payload"], ensure_ascii=False), origin["user_message_id"],
+                origin["id"], predecessor["id"], origin["root_trace_id"], binding.model_dump_json()))
+        created = cur.fetchone()
+        cur.execute("SELECT clock_timestamp() AS now")
+        now = cur.fetchone()["now"]
+        link = FrameworkMessageRecoveryLink(task_id=new_id, predecessor_task_id=predecessor["id"],
+            predecessor_attempt_id=predecessor["attempt_id"], predecessor_owner_epoch=owner["owner_epoch"],
+            budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now, **proof)
+        updated = validate_message_stage(stage.model_copy(update={
+            "schema_version": max(stage.schema_version, 22),
+            "recoveries": [*stage.recoveries, link], "updated_at": now,
+        }).model_dump())
+        cur.execute(f"UPDATE {message_stage_table(self._settings)} SET record=%s::jsonb WHERE task_id=%s",
+            (updated.model_dump_json(), origin["id"]))
+        cur.execute(f"INSERT INTO {self._settings.database.postgres_task_outbox_table}(event_key,stream,payload) "
+            "VALUES (%s,%s,%s::jsonb)", (f"agent_turn:{new_id}", self._settings.orchestration.agent_task_v2_stream,
+                command.model_dump_json()))
+        self._tasks._event(cur, created, "framework.message_recover_queued", {"origin_task_id": origin["id"],
+            "predecessor_task_id": predecessor["id"], "predecessor_attempt_id": predecessor["attempt_id"],
+            "binding_id": binding.binding_id, "resume_phase": proof["resume_phase"],
+            "result_reference": proof.get("result_reference")})
+        return self._tasks._record(created)
+
     def _ensure(self, task_id, *, inspect_original=False, original=None, existing_only=False):
         tasks = self._tasks
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
@@ -459,6 +551,9 @@ class FrameworkMessageRecovery:
             if existing_only and existing is None:
                 return None
             stage = _stage(cur, tasks, binding)
+            if predecessor["operation"] == "manual_resume":
+                return self._ensure_pause_resume_settlement(cur, session, binding, predecessor, owner, stage,
+                    existing, existing_only=existing_only)
             if existing is not None:
                 if not any(link.task_id == existing["id"] and link.predecessor_task_id == task_id
                     and link.predecessor_attempt_id == predecessor["attempt_id"] for link in stage.recoveries):

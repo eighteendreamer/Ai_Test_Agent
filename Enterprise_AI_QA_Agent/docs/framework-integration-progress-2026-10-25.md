@@ -35473,3 +35473,66 @@ git diff --check -- Agent_Server/src/runtime/postgres_agent_task_store.py `
 | §10.1 原生终态与应用终态边界；§13.3 H10；§15 A2-3 projected／finish 依赖 | §898 执行与 projected ACK；§899 本步 | `Agent_Server/src/runtime/postgres_agent_task_store.py`；`tests/test_framework_graph_input_asset.py` | 修复前 1 failed；目标 2 passed；graph／approval graph 123 passed／0 skip；compileall／diff check 通过 | 新 owner 失租后恢复、Deep Agents native saver、H07、其它 A2-3/A3/B/C/D/E/F 与发布验收继续开放 | 待本步提交 |
 
 本节只定义并验证审批等待的 task 结算语义，不代表 A2-3 全部完成或全系统 v4 完成；goal 继续 active。整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 900. v4 §10.1／§13.3 H10：projected manual_resume 失租后的 settlement-only successor（2026-11-27）
+
+### 依据、根因与采用方式
+
+承接 §899 的 A2-3 剩余出口。原生暂停续接已经能在同一 owner 下完成 application projection，但 owner 在 projected 与 TaskStore finish 之间失租时，`FrameworkMessageRecovery` 只识别 `message`／`message_recover`，`manual_resume` 会被视为不可恢复；dispatcher 也只为 message 类 terminal task 触发 recovery。若把原 task 重新 claim 或重新进入 `SessionService`，会破坏 v4 §10.1 的“原 attempt 保留、只做结算”契约。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `FrameworkMessageRecovery` 的 projected application commit proof、`FrameworkMessageRecoveryLink(resume_phase="settling")` 与 dispatcher 的 settlement-only `message_recover` 分支 → 复用现有 outbox／successor，不新增第二套恢复调度层；把 projected `manual_resume` 的失租识别为 settlement predecessor，验证 `pause_resumes` 中的原 owner attempt／epoch、Session lease 已失效、origin message 与 application commit 未漂移，再创建 `message_recover` successor。原 `manual_resume` task／attempt 保留 `recovery_required/execution_owner_expired`；successor claim／finish 只读并确认既有 application commit，绝不调用 Runtime、模型、工具或 finalizer。stage lineage validator 允许 recovery link 从 pause owner 侧支链进入，并把 pause chain 与后续 settlement successor 分开校验；`manual_resume` 加入已实现 Deep Agents Worker capability，terminal/redelivery 统一调用 recovery 入口。
+
+### TDD 红灯、根因与修复
+
+- 新增真实隔离 PG19／Redis 场景，先完成 native pause、manual resume、RuntimeResultAsset 与 application projection，再让运行中的 `manual_resume` 失租。修复前目标断言 **1 failed／11.45 秒**：task 已是 `recovery_required/execution_owner_expired`，但 `ensure_framework_message_recovery()` 返回 `None`；根因是恢复操作集合和 dispatcher terminal 分支均漏掉 `manual_resume`。
+- 最小修复加入 pause owner lineage proof：恢复 admission 只接受 projected stage、原 pause link、同 binding 的失租 owner 和现存 application commit；创建现有 `message_recover` settlement successor，stage link 的 predecessor 指向失租 `manual_resume`，不重置原 task。claim／finish 复用现有 projected settlement 门；额外修正 stage validator，允许该 pause side branch 的 recovery predecessor，同时不改变普通 message recovery 链规则。
+- 真实目标随后覆盖 dispatcher terminal redelivery、第一次 settlement owner 失租、第二次 successor owner 失租、最终 settlement finish；原两次失租 attempt 均保持 terminal，runtime／finalizer 未重入。旧 capability contract 中 `manual_resume` 的“未实现”断言同步改为已实现入口，`coordinator_*` 仍保持 unavailable。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py::test_manual_resume_projected_owner_loss_admits_settlement_successor `
+  -q -x -rs --tb=short
+# 目标 1 passed／7.73 秒；隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15 127.0.0.1:56379
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_framework_message_stages.py `
+  tests/test_framework_message_recovery.py -q -x -rs --tb=short
+# 108 passed／73.03 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_projected_settlement.py tests/test_framework_application_projection.py `
+  tests/test_framework_finalization_projection.py -q -x -rs --tb=short
+# 138 passed／316.08 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_agent_v2_worker_contract.py tests/test_agent_task_dispatch.py -q -x -rs --tb=short
+# 422 passed／91.62 秒，0 skip；包含 manual_resume capability contract 更新
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# §54 当前精确原生 messages 强杀样本 1 passed／36.18 秒
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/runtime/framework_message_recovery.py src/runtime/framework_message_stages.py `
+  src/runtime/framework_worker_capabilities.py src/application/orchestration/agent_task_dispatcher.py `
+  tests/test_framework_graph_input_asset.py tests/test_agent_v2_worker_contract.py
+git diff --check -- `
+  Agent_Server/src/runtime/framework_message_recovery.py `
+  Agent_Server/src/runtime/framework_message_stages.py `
+  Agent_Server/src/runtime/framework_worker_capabilities.py `
+  Agent_Server/src/application/orchestration/agent_task_dispatcher.py `
+  Agent_Server/tests/test_framework_graph_input_asset.py `
+  Agent_Server/tests/test_agent_v2_worker_contract.py
+# compileall／diff check 均 exit 0
+```
+
+以上 live 回归只使用隔离 PG19／pgvector 0.8.6 与 Redis DB15，未连接或修改共享 `bigdata-major`；未运行 lint／typecheck（项目未配置 Ruff／mypy）。本步没有把新 successor 当作原生 Deep Agents saver 的 `Command(resume=...)` 证明，也没有关闭 H07 短租约时钟根因。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §10.1 projected 与 execution task 终态分离；§11 安全检查点后只结算；§13.3 H10 失租与新 attempt；§15 A2-3 依赖；P0 §54 精确样本 | §897 stage owner；§898 执行与 ACK；§899 waiting_approval；§900 本步 | `Agent_Server/src/runtime/framework_message_recovery.py`、`src/runtime/framework_message_stages.py`、`src/runtime/framework_worker_capabilities.py`、`src/application/orchestration/agent_task_dispatcher.py`；`tests/test_framework_graph_input_asset.py`、`tests/test_agent_v2_worker_contract.py` | 红测 1 failed；目标 1 passed；受影响恢复／projection／dispatcher 回归 108＋138＋422 passed，0 skip；§54 1 passed；compileall／diff check 通过 | 尚未证明真实新 Worker／Deep Agents native saver 的跨 owner `Command(resume=...)`；H07 自然短租约首因、资源 adapter 重获／释放回执、正式个人 principal、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4、容量/SLO、供应商／业务目标和发布验收仍开放 | 待本步提交 | |
+
+本节只关闭 projected `manual_resume` 失租后的 settlement-only successor 与 dispatcher 入口，不代表 H10 全部、A2-3 全部或 v4 全系统完成；goal 继续 active。整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。

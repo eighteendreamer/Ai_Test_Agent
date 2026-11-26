@@ -817,6 +817,158 @@ async def test_manual_resume_waiting_approval_can_settle_without_application_pro
     saved = stages.get(origin.id, h.session_id, include_continuations=True)
     assert saved.phase == "runtime_submitted"
 
+
+@pytest.mark.asyncio
+async def test_manual_resume_projected_owner_loss_admits_settlement_successor(admission, monkeypatch):
+    """A killed projected pause owner must publish a settlement-only successor."""
+    import asyncio
+    from contextlib import suppress
+
+    from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
+    from src.schemas.agent_task import AgentTaskCommandV2, FrameworkManualResumeTaskInput
+    from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
+    from src.schemas.session import ExecutionRequest, ResumeSessionRequest, SessionSnapshot, SessionStatus
+    from tests.test_framework_partial_projection_recovery import expire
+    from tests.test_framework_message_stages import stage, selected
+
+    h = admission
+    origin = await selected(h)
+    stages = FrameworkMessageStages(h.tasks)
+    session = await h.store.get_session(h.session_id)
+    await stages.begin(origin.runtime_owner, message_source_manifest(
+        session, h.binding, h.payload, modes=h.sessions._mode_registry.list(),
+    ))
+    execution = ExecutionRequest(
+        turn_id=h.binding.turn_id, trace_id=origin.trace_id, session_id=h.session_id,
+        user_message=h.payload.content, normalized_input=h.payload.content,
+        mode_key="default", model_key="primary", runtime_binding=h.binding,
+    )
+    await stages.freeze_execution(origin.runtime_owner, execution)
+    await stages.submit_runtime(origin.runtime_owner)
+
+    snapshot_id = "manual-resume-owner-loss-snapshot"
+    snapshot_created_at = datetime.now(timezone.utc)
+    identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id="owner-loss-assistant",
+        snapshot_id=snapshot_id, snapshot_version=1, snapshot_created_at=snapshot_created_at)
+    original = prepared_graph_input(h.binding, origin.trace_id, identity=identity,
+        feature_flags={"framework_pause_version": 1}, initial_state={
+            "session_id": h.session_id, "turn_id": h.binding.turn_id, "trace_id": origin.trace_id,
+            "selected_model_key": "primary", "user_message": h.payload.content,
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json"), "framework_pause_version": 1},
+            "event_log": [],
+        })
+    await stages.record_graph_input(origin.runtime_owner, original)
+    pause = FrameworkNativePause(
+        schema_version=1, protocol="enterprise_ai_qa_agent.framework_pause.v1",
+        turn_id=h.binding.turn_id, boundary="after_model", reason="safe checkpoint",
+        interrupt_id="manual-resume-owner-loss-interrupt", checkpoint_id="manual-resume-owner-loss-checkpoint",
+        task_id="manual-resume-owner-loss-native-task", task_name="framework_pause.after_model",
+        task_path=["framework_pause.after_model"],
+        resume_value={"type": "framework_pause_resume", "turn_id": h.binding.turn_id},
+    )
+    pending = {"turn_id": h.binding.turn_id,
+        "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+        "native_pause": pause.model_dump(mode="json"), "resume_at": "native_checkpoint"}
+    paused_state = {**original.runtime_preparation.initial_state, "pending_turn": pending,
+        "model_response_summary": {"native_pause": pause.model_dump(mode="json")},
+        "termination_reason": "paused", "control_state": "paused"}
+    await h.store.save_snapshot(h.session_id, SessionSnapshot(id=snapshot_id, session_id=h.session_id,
+        version=1, stage="paused", created_at=snapshot_created_at, graph_state=paused_state))
+    await h.tasks.finish(origin, status="paused", result_status="paused")
+    await h.store.update_status_and_mutate_metadata(h.session_id, status=SessionStatus.paused,
+        allowed_current_statuses={SessionStatus.running}, mutate=lambda metadata, _status: metadata.update(pending_turn=pending))
+
+    command = AgentTaskCommandV2(task_id="manual-resume-owner-loss-task", operation="manual_resume",
+        session_id=h.session_id, turn_id=h.binding.turn_id, request_id="manual-resume-owner-loss-request",
+        trace_id=origin.trace_id, runtime_binding=h.binding, parent_task_id=origin.id,
+        reference_id=snapshot_id, project_id=origin.project_id)
+    resumed = await h.tasks.submit_resume(command,
+        ResumeSessionRequest(reason="continue from original pause", client_request_id=command.request_id),
+        idempotency_key=command.request_id)
+    claimed = await h.tasks.claim(resumed.id, worker_id="manual-resume-owner-loss-worker", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="manual-resume-owner-loss-resource", fencing_token=1)
+    task_input = FrameworkManualResumeTaskInput.model_validate(claimed.input)
+    running = claimed
+    await stages.begin_pause_resume(running.runtime_owner, task_input.continuation)
+
+    from src.application.runtime.runtime_service import RuntimeTurnResult
+
+    projection = task_input.continuation.projection_identity
+    context = {"runtime_binding": h.binding.model_dump(mode="json")}
+    result_state = {
+        "turn_id": h.binding.turn_id, "trace_id": origin.trace_id,
+        "user_message": h.payload.content, "context_bundle": context,
+        "selected_agent_key": "default", "selected_agent_name": "Default",
+        "selected_model_key": "primary", "selected_model_name": "Primary",
+        "control_state": "completed", "termination_reason": "completed", "model_response_summary": {},
+    }
+    runtime_result = RuntimeTurnResult(
+        output_text="owner-loss resumed output", events=[], tool_messages=[], approvals=[], pending_turn={},
+        snapshot=SessionSnapshot(id=projection.snapshot_id, session_id=h.session_id, version=projection.snapshot_version, stage="completed",
+            created_at=projection.snapshot_created_at, graph_state={"turn_id": h.binding.turn_id, "context_bundle": context,
+                "control_state": "completed", "termination_reason": "completed"}),
+        state=result_state,
+    )
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+
+    with framework_owner_scope(running.runtime_owner):
+        asset = await FrameworkRuntimeResults(h.tasks).freeze(running.runtime_owner,
+            runtime_result=runtime_result, assistant_message_id=projection.assistant_message_id,
+            user_message=h.payload.content, verification_results=[])
+    assert asset.task_id == resumed.id
+
+    async def resume_turn(_session, _snapshot, **_kwargs):
+        return runtime_result
+
+    monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", resume_turn)
+    ownership_monitor = asyncio.create_task(asyncio.Event().wait())
+    try:
+        response = await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
+    finally:
+        ownership_monitor.cancel()
+        with suppress(asyncio.CancelledError):
+            await ownership_monitor
+    saved = await stage(h, origin)
+    assert saved.phase == "projected" and saved.result_reference == response.output.id
+
+    terminal = await expire(h, running)
+    assert terminal.status == "recovery_required" and terminal.error_code == "execution_owner_expired"
+    from src.infrastructure.redis_task_queue import QueuedTask
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from tests.test_framework_message_recovery import outbox
+    h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities("a" * 64, True))
+    await h.dispatcher.handle_v2(QueuedTask("manual-resume-owner-loss-redelivery", outbox(h, running.id)["payload"]),
+        worker_id="manual-resume-owner-loss-recovery")
+    assert await h.tasks.get(running.id) == terminal
+    successor = next(item for item in await h.tasks.list_session(h.session_id)
+        if item.operation == "message_recover" and item.parent_task_id == running.id)
+    assert successor is not None
+    assert successor.operation == "message_recover" and successor.parent_task_id == running.id
+    assert await h.tasks.ensure_framework_message_recovery(running.id) == successor
+    saved_successor_stage = await stage(h, successor)
+    assert saved_successor_stage.phase == "projected"
+    assert saved_successor_stage.recoveries[-1].resume_phase == "settling"
+    assert saved_successor_stage.recoveries[-1].predecessor_task_id == running.id
+
+    settlement_claim = await h.tasks.claim(successor.id, worker_id="manual-resume-settlement-worker",
+        expected_binding=h.binding)
+    await h.tasks.begin(settlement_claim, resource_id="manual-resume-settlement-resource", fencing_token=2)
+    first_settlement_terminal = await expire(h, settlement_claim)
+    second = await h.tasks.ensure_framework_message_recovery(settlement_claim.id)
+    assert second is not None and second.parent_task_id == settlement_claim.id
+    second_claim = await h.tasks.claim(second.id, worker_id="manual-resume-settlement-retry",
+        expected_binding=h.binding)
+    await h.tasks.begin(second_claim, resource_id="manual-resume-settlement-retry-resource", fencing_token=3)
+    await h.tasks.finish(second_claim, status="completed", result_status="completed")
+    assert (await h.tasks.get(second.id)).status == "completed"
+    assert await h.tasks.get(settlement_claim.id) == first_settlement_terminal
+    assert await h.tasks.get(running.id) == terminal
+    final_stage = await stage(h, second)
+    assert final_stage.phase == "projected" and final_stage.result_reference == saved_successor_stage.result_reference
+    assert final_stage.recoveries[-1].predecessor_task_id == settlement_claim.id
+    assert final_stage.recoveries[-1].resume_phase == "settling"
+
 @pytest.mark.parametrize("changed", [None, "missing_flag", "unknown_flag", "bool_flag", "missing_material", "foreign_trace"])
 def test_graph_verification_preparation_requires_stage19_and_exact_original_format(changed):
     from src.application.testing.verification_service import VerificationService

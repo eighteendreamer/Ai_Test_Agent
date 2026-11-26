@@ -103,8 +103,18 @@ def validate_message_stage(record):
     if stage.schema_version == 1 and stage.recoveries:
         raise FrameworkMessageStageRecoveryRequired("Initial message stage v1 has no recovery lineage contract")
     predecessor, identities = stage.task_id, {stage.task_id}
+    pause_links = {link.task_id: link for link in stage.pause_resumes}
     for link in stage.recoveries:
-        if link.predecessor_task_id != predecessor or link.task_id in identities:
+        if link.predecessor_task_id != predecessor:
+            # A projected native-pause owner is a side continuation of the
+            # current message chain. Its settlement successor is still a
+            # normal ``message_recover`` record, but the predecessor proof
+            # must point at that pause owner rather than pretending the
+            # original message attempt was lost again.
+            pause = pause_links.get(link.predecessor_task_id)
+            if pause is None or pause.predecessor_task_id != predecessor:
+                raise FrameworkMessageStageRecoveryRequired("Initial message stage recovery lineage is invalid")
+        if link.task_id in identities:
             raise FrameworkMessageStageRecoveryRequired("Initial message stage recovery lineage is invalid")
         assets = (link.source_sha256, link.execution_sha256, link.model_calls_sha256)
         if ((link.resume_phase == "orchestrated" and (stage.schema_version < 3 or not all(assets)))
@@ -135,7 +145,11 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Pause continuation has no original prepared GraphInput") from exc
         if not isinstance(prepared, FrameworkPreparedGraphInputAsset):
             raise FrameworkMessageStageRecoveryRequired("Pause continuation requires the original prepared GraphInput")
-        predecessor = stage.task_id
+        # Recovery links created after a projected pause are settlement
+        # successors, not new pause predecessors. Anchor validation at the
+        # first durable pause link and then follow the pause chain itself.
+        predecessor = (stage.pause_resumes[0].predecessor_task_id
+            if stage.pause_resumes else stage.task_id)
         previous_identity = prepared.runtime_preparation.identity
         identities = {stage.task_id, *(link.task_id for link in stage.recoveries)}
         for link in stage.pause_resumes:
