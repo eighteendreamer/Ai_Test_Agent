@@ -15,6 +15,7 @@ from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_r
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_message_stage import FrameworkMessageStage
 from src.schemas.semantic_input import PreparedSemanticInput
+from src.schemas.runtime_binding import RuntimeBinding
 
 
 logger = logging.getLogger(__name__)
@@ -408,6 +409,40 @@ class FrameworkMessageStages:
         # never changes _advance's message-only write authority.
         record = self._get_record(task_id, session_id, for_capability=include_continuations)
         return validate_message_stage(record) if record else None
+
+    def get_original_prepared_graph_input(self, binding):
+        from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
+
+        binding = RuntimeBinding.model_validate(binding)
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT stage.record FROM {self._table} stage "
+                f"JOIN {self._tasks._tasks} source ON source.id=stage.task_id "
+                "WHERE stage.binding_id=%s AND source.session_id=%s AND source.operation='message' "
+                "AND source.runtime_binding=%s::jsonb",
+                (binding.binding_id, binding.session_id,
+                    json.dumps(binding.model_dump(mode="json"), ensure_ascii=False, sort_keys=True)))
+            row = cur.fetchone()
+        if row is None:
+            raise FrameworkMessageStageRecoveryRequired(
+                "Original prepared graph input is missing for the runtime binding")
+        try:
+            stage = validate_message_stage(row["record"])
+            raw = (stage.source_manifest or {}).get("graph_input_asset")
+            if raw is None:
+                raise FrameworkMessageStageRecoveryRequired(
+                    "Original prepared graph input is missing from its source manifest")
+            asset = read_message_stage_material("graph_input_asset", raw)
+        except FrameworkMessageStageRecoveryRequired:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:
+            raise FrameworkMessageStageRecoveryRequired(
+                "Original prepared graph input is invalid for the runtime binding") from exc
+        if (not isinstance(asset, FrameworkPreparedGraphInputAsset)
+            or stage.binding_id != binding.binding_id
+            or asset.runtime_preparation.identity.binding != binding):
+            raise FrameworkMessageStageRecoveryRequired(
+                "Original prepared graph input differs from the runtime binding")
+        return asset
 
     def get_version(self, task_id, session_id):
         # Read the binding's original message format for continuations too;

@@ -35107,3 +35107,41 @@ git diff --check -- Agent_Server/src/application/runtime/runtime_service.py `
 | §11 用户暂停／资源生命周期；§13.3 H10；§8 原 GraphInput 身份及不可变性 | §887 native pause；§889 投影；§890 RuntimeService 续接端口；§891 修正 | `runtime_service.py`；`test_deep_agent_runtime_adapter.py` | 实际 callback 重写红测 1 failed；目标 6 passed；EventCompletion／turn projection 等受影响隔离回归 334 passed、0 skip；compileall／diff check 通过。P0 原样本本步未重跑，最近证据为 §890 的同组 200 passed | GraphInput 目前由测试直接交给 RuntimeService；尚未从原 binding 的 `FrameworkMessageStages.source_manifest` 安全读取，也未接到 `SessionService`、TaskStore、Dispatcher 的新 owner resume。PostgreSQL saver 跨 Worker checkpoint fencing、结果/事件/Session 最终投影、资源释放与重获仍未验收。H10、P0 全窗口/H07、A1/A2/A3/B/C/D/E/F、E3/E4 和发布验收继续开放 | 本节与两项代码／测试改动同一提交；完整 ID 见交付 |
 
 本步修复 §890 RuntimeService 端口在生产 GraphInput writer 边界上的不兼容，不代表已取得或恢复持久 GraphInput，也不打开 `/resume`；完整 H10 和全系统 goal 继续 active。
+
+## 892. v4 §11／§13.3 H10：按原 RuntimeBinding 只读取冻结 GraphInput（2026-11-26）
+
+### 续接与依据
+
+从 §891 的原 GraphInput 不可变修正续接。RuntimeService 的 pause continuation 需要输入原 prepared GraphInput，但测试此前把对象直接从首次调用内存收集器传回；生产 `FrameworkMessageStages` 只提供按 task/session 查找，RuntimeBinding 本身不包含原始 message task id。不能让恢复 API 接受任意 task id／外部 GraphInput，也不能重写原 source manifest。
+
+参考位置 → 解决的问题 → 本项目采用方式：`FrameworkMessageStages._get_record()`、唯一 binding_id stage 表、`validate_message_stage()` 与 `read_message_stage_material("graph_input_asset", ...)` → 复用已冻结原始 source、确保 typed digest 和 schema 仍受同一 reader 验证 → 增加 `get_original_prepared_graph_input(binding)`，按 binding_id、session_id 和原 message task 的完整 RuntimeBinding 精确读取，要求材料为 prepared GraphInput 且其中 RuntimeBinding 与查找条件完全一致；`PostgresAgentTaskStore.get_framework_graph_input_for_binding()` 暴露该只读端口。未知 binding、缺材料或损坏材料保持 recovery-required，不回退为当前配置重建输入。
+
+另复核两条历史兼容测试：stage16 测试构造 legacy 格式时漏删了现在要求 stage32 的 pause topology marker；终态测试把当前 GraphInput 的 message-stage 版本固定断言为20。更新测试夹具使旧 stage16 样本确实不含新拓扑，并把终态测试的最低版本依据绑定输入计算；原始 terminal rules 漂移负例和 stage reader 准入均保持严格。
+
+### TDD 与验证
+
+首次绑定读口测试红灯 **1 failed／9.17 秒**，明确为 `PostgresAgentTaskStore` 尚无 `get_framework_graph_input_for_binding`。补实现后，读回原 prepared asset 与 unknown binding 拒绝目标 **2 passed／9.80 秒**。完整两模块首次运行 11 passed 后，在 stage16 legacy fixture 的 pause topology 标记处失败；修正 fixture 后运行至 25 passed，在固定 stage20 的历史断言处失败；改为根据当前冻结资产计算版本并保留漂移负例后，目标项 **1 passed／10.04 秒**。最终完整回归：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_approval_graph_input.py tests/test_framework_message_stages.py `
+  -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test；Redis 8.10.3 DB15 127.0.0.1:56379/15
+# 73 passed／473.17 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/runtime/framework_message_stages.py src/runtime/postgres_agent_task_store.py `
+  tests/test_framework_approval_graph_input.py
+git diff --check -- Agent_Server/src/runtime/framework_message_stages.py `
+  Agent_Server/src/runtime/postgres_agent_task_store.py `
+  Agent_Server/tests/test_framework_approval_graph_input.py
+# compileall 与限定 diff check exit 0
+```
+
+本步只读现有隔离 PostgreSQL／Redis，不连接或修改共享开发库。没有新增 `/pause`／`/resume` 路由、持久格式、迁移或生产开关；没有在本步重跑 P0 原失败样本，最近样本证据仍为 §890 的 200 passed 合并组。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 暂停恢复与资源生命周期；§13.3 H10；§8 冻结 GraphInput 身份；§15 续接依赖 | §887 pause topology；§888 stage v32；§889 投影；§890 RuntimeService 续接；§891 原输入复用；§892 绑定只读 reader | `framework_message_stages.py`、`postgres_agent_task_store.py`；`test_framework_approval_graph_input.py` | 读口红测1 failed；目标2 passed；stage／approval GraphInput 73 passed、0 skip；compileall／diff check 通过 | 读口尚未接入 `SessionService.execute_claimed_resume()`；当前 TaskStore 仍拒绝 framework-bound 手动恢复，Dispatcher 还无新 owner resume claim；没有验证 PostgreSQL saver 跨 Worker 原 checkpoint fencing、最终唯一投影、暂停资源释放／恢复重获。H10、完整 P0/H07、A1/A2/A3/B/C/D/E/F、E3/E4 与发布验收继续开放 | 本节与三个源码／测试文件同一提交；完整 ID 见交付 |
+
+本步只建立受原 RuntimeBinding 约束的冻结 GraphInput 读取端口，不授予续接资格，不开放用户恢复功能。goal 继续 active；整体有效开发与验收仍粗估 **4–8 周**，外部身份、供应商预算、跨主机和发布窗口另计。

@@ -387,6 +387,11 @@ class PostgresAgentTaskStore:
 
         return await asyncio.to_thread(FrameworkMessageStages(self).get, task_id, session_id)
 
+    async def get_framework_graph_input_for_binding(self, binding):
+        from src.runtime.framework_message_stages import FrameworkMessageStages
+
+        return await asyncio.to_thread(FrameworkMessageStages(self).get_original_prepared_graph_input, binding)
+
     async def get_framework_message_stage_version(self, task_id: str, *, session_id: str):
         from src.runtime.framework_message_stages import FrameworkMessageStages
 

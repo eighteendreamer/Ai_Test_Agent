@@ -322,6 +322,28 @@ async def test_only_completed_approval_turn_replaces_cross_turn_transcript(prepa
         await asyncio.gather(monitor, return_exceptions=True)
 
 
+@pytest.mark.asyncio
+async def test_original_prepared_graph_input_is_read_by_its_immutable_runtime_binding(prepared_approval_runtime):
+    h = prepared_approval_runtime
+    stage = h.stages.get(h.initial_task_id, h.session_id)
+    expected = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
+
+    actual = await h.tasks.get_framework_graph_input_for_binding(h.binding)
+
+    assert actual == expected
+    assert actual.runtime_preparation.identity.binding == h.binding
+    assert actual.runtime_preparation.identity.assistant_message_id == "initial-assistant"
+
+
+@pytest.mark.asyncio
+async def test_original_prepared_graph_input_reader_rejects_an_unknown_binding(prepared_approval_runtime):
+    h = prepared_approval_runtime
+    foreign = h.binding.model_copy(update={"binding_id": f"foreign-{h.binding.binding_id}"})
+
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="[Oo]riginal prepared graph input"):
+        await h.tasks.get_framework_graph_input_for_binding(foreign)
+
+
 def approval_input(h, task):
     """Synthetic input for the material transaction, not a recovery oracle."""
     raw = deepcopy(h.stages.get(h.initial_task_id, h.session_id).source_manifest["graph_input_asset"])
@@ -458,6 +480,7 @@ async def test_material_rejects_foreign_owner_decision_and_invalid_payload(prepa
 @pytest.mark.asyncio
 async def test_stage16_reads_original_inputs_but_never_grants_message_write_authority(prepared_approval_runtime):
     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from src.schemas.framework_graph_input import FRAMEWORK_PAUSE_VERSION_KEY
 
     h = prepared_approval_runtime
     task = await claim_decision(h)
@@ -479,6 +502,8 @@ async def test_stage16_reads_original_inputs_but_never_grants_message_write_auth
         graph["runtime_preparation"]["initial_state"]["context_bundle"].pop("framework_result_projection_version", None)
         graph["feature_flags"].pop("terminal_event_projection_version", None)
         graph["runtime_preparation"]["initial_state"]["context_bundle"].pop("framework_terminal_event_preparation", None)
+        graph["feature_flags"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
+        graph["runtime_preparation"]["initial_state"]["context_bundle"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
         graph["feature_flags"].pop("verification_projection_version", None)
         graph["runtime_preparation"]["initial_state"]["context_bundle"].pop("framework_verification_preparation", None)
         rehash(graph)
@@ -815,12 +840,12 @@ async def test_stage17_does_not_serialize_new_finalization_fields(frozen_approva
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime", [{"legacy_terminal": True}], indirect=True)
-async def test_stage20_terminal_events_remain_original_and_continuations_cannot_upgrade_the_rules(frozen_approval_result):
+async def test_terminal_event_rules_remain_original_and_continuations_cannot_upgrade_them(frozen_approval_result):
     from src.schemas.framework_graph_input import TERMINAL_EVENT_PREPARATION_KEY
 
     h = frozen_approval_result
     stage = h.stages.get(h.initial_task_id, h.session_id)
-    assert stage.schema_version == 20
+    assert stage.schema_version == expected_graph_stage_version(stage, minimum=20)
     manifest = stage.source_manifest
     originals = [manifest["graph_input_asset"],
         *[item["graph_input_asset"] for item in manifest["approval_graph_inputs"].values()]]
@@ -839,7 +864,7 @@ async def test_stage20_terminal_events_remain_original_and_continuations_cannot_
     graph["runtime_preparation"]["initial_state"]["context_bundle"][TERMINAL_EVENT_PREPARATION_KEY] = {
         "schema_version": 1, "timestamp_source": "native_checkpoint.ts", "pilot_stage": "DA-E4", "adapter_stage": "DA-E4"}
     rehash(graph)
-    changed["schema_version"] = 21
+    changed["schema_version"] = stage.schema_version
     changed["source_sha256"] = approval_value_hash(changed["source_manifest"])
     with pytest.raises(FrameworkMessageStageRecoveryRequired, match="original terminal event projection"):
         validate_message_stage(changed)
