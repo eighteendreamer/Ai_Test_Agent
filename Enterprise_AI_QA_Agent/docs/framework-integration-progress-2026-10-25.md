@@ -35064,3 +35064,46 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | §11 用户暂停／资源生命周期；§13.3 H10；§8 原生 checkpoint 身份；§15 P0 先决样本复验 | §54 原因；§887 原生 pause 拓扑；§888 stage v32；§889 durable probe／paused 投影；§890 本步 | `runtime_service.py`、`native_pause.py`、`framework_graph_input.py`；`test_deep_agent_runtime_adapter.py`、`test_framework_graph_input_asset.py`、`test_framework_pause_adapter.py` | 隔离 PG19／Redis DB15 合并回归 200 passed、0 skip，含 P0 原样本；测试明确区分 SDK 原 checkpoint 与 AdapterStub owner 传递 | TaskStore `/pause` admission 与 Dispatcher 调用尚未接线；SessionService 新 owner 恢复、同 binding checkpoint 的真实 PG／独立 Worker fencing、结果资产与唯一终态投影、暂停时临时资源释放及继续时重获尚未端到端验证。H10、完整 P0/H07 与 A1/A2/A3/B/C/D/E/F、E3/E4、发布验收均继续开放 | 本节、6 个代码／测试文件同一提交；完整 ID 见交付 |
 
 本步只提供可验证的 RuntimeService 原生 pause continuation 端口，不开放用户暂停／恢复 API，不代表 H10 或 v4 全系统完成。goal 继续 active；整体剩余有效开发与验收粗估 **4–8 周**，身份平台、真实供应商预算、跨主机与发布窗口另计。
+
+## 891. v4 §11／§13.3 H10：暂停续接复用原 GraphInput，不重写初始 stage（2026-11-26）
+
+### §890 后续审查与根因
+
+审阅 §890 提交 `f2a04878e` 的消费路径时发现：`FrameworkMessageStages.record_graph_input()` 把初始 GraphInput 作为不可变 source manifest，并只允许原始 `message`／`message_recover` owner 写入；pause resume 则是另一个执行 owner。§890 的 RuntimeService 正例使用收集器替身，因此未观察到实际 stage 写入口的不可变约束。若沿用新 snapshot/projection identity 再调用该 writer，会把“原图输入”误写成第二份输入，生产 `FrameworkMessageStages` 会拒绝该写入，且违反原始 GraphInput 不可变契约。
+
+### TDD、修复与验证
+
+先将 RuntimeService resume 回归改为显式拒绝 GraphInput 重写，保留原 session 的第一次 GraphInput capture，并在恢复时使用新的结果投影身份。修复前实际红测 **1 failed／10.48 秒**，失败点为 `_execute_deep_agent_turn()` 仍调用 `on_graph_input()`，触发 `AssertionError: A pause resume must not rewrite the original frozen graph input`。测试扩展成有／无回调两种 continuation 路径。扩展后首次运行因测试函数漏接参数而 collection error；修正签名后，单项组合 **6 passed／9.76 秒**。该 collection error 属于测试 authoring，不是产品行为。
+
+最小修复在收到经过验证的 `framework_graph_input` 时直接复用该原资产用于 checkpoint event sink preparation，不调用初始 stage writer；当前 continuation 的 `FrameworkRuntimePreparation` 仍以新 `FrameworkProjectionIdentity` 和恢复后的运行状态构造，供本次结果事件投影使用。没有修改既有 initial message／approval GraphInput 写入路径。
+
+实际命令与结果：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_deep_agent_runtime_adapter.py::test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner `
+  tests/test_framework_pause_adapter.py::test_new_adapter_instance_resumes_the_same_native_pause_checkpoint_without_replaying_tool `
+  tests/test_framework_graph_input_asset.py::test_framework_native_pause_identity_rejects_checkpoint_or_resume_drift `
+  -q -x -rs --tb=short
+# 6 passed／9.76 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_deep_agent_runtime_adapter.py tests/test_framework_graph_input_asset.py `
+  tests/test_framework_pause_adapter.py tests/test_framework_harness_settings.py `
+  tests/test_framework_event_completion.py tests/test_framework_turn_projection.py `
+  -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test；Redis 8.10.3 DB15 127.0.0.1:56379/15
+# 334 passed／93.73 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/application/runtime/runtime_service.py tests/test_deep_agent_runtime_adapter.py
+git diff --check -- Agent_Server/src/application/runtime/runtime_service.py `
+  Agent_Server/tests/test_deep_agent_runtime_adapter.py
+# compileall 与限定 diff check exit 0
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 用户暂停／资源生命周期；§13.3 H10；§8 原 GraphInput 身份及不可变性 | §887 native pause；§889 投影；§890 RuntimeService 续接端口；§891 修正 | `runtime_service.py`；`test_deep_agent_runtime_adapter.py` | 实际 callback 重写红测 1 failed；目标 6 passed；EventCompletion／turn projection 等受影响隔离回归 334 passed、0 skip；compileall／diff check 通过。P0 原样本本步未重跑，最近证据为 §890 的同组 200 passed | GraphInput 目前由测试直接交给 RuntimeService；尚未从原 binding 的 `FrameworkMessageStages.source_manifest` 安全读取，也未接到 `SessionService`、TaskStore、Dispatcher 的新 owner resume。PostgreSQL saver 跨 Worker checkpoint fencing、结果/事件/Session 最终投影、资源释放与重获仍未验收。H10、P0 全窗口/H07、A1/A2/A3/B/C/D/E/F、E3/E4 和发布验收继续开放 | 本节与两项代码／测试改动同一提交；完整 ID 见交付 |
+
+本步修复 §890 RuntimeService 端口在生产 GraphInput writer 边界上的不兼容，不代表已取得或恢复持久 GraphInput，也不打开 `/resume`；完整 H10 和全系统 goal 继续 active。

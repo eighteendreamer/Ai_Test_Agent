@@ -1874,7 +1874,8 @@ async def test_bound_pause_probe_projects_a_frozen_native_pause_snapshot():
 
 
 @pytest.mark.asyncio
-async def test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner():
+@pytest.mark.parametrize("rewrite_callback", [False, True])
+async def test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner(rewrite_callback):
     from src.runtime.execution_context import current_framework_owner, framework_owner_scope
     from src.schemas.framework_graph_input import FrameworkProjectionIdentity, parse_graph_input_asset
     from src.schemas.runtime_binding import RuntimeExecutionOwner
@@ -1940,10 +1941,18 @@ async def test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner
         match="frozen graph input and projection identity"):
         await runtime.resume_turn(session, paused.snapshot, "operator resumed")
     assert len(adapter_requests) == 1
+
+    async def reject_original_graph_input_rewrite(_asset):
+        raise AssertionError("A pause resume must not rewrite the original frozen graph input")
+
+    continuation_options = {
+        "framework_graph_input": graph_inputs[0],
+        "projection_identity": resumed_identity,
+    }
+    if rewrite_callback:
+        continuation_options["on_graph_input"] = reject_original_graph_input_rewrite
     with framework_owner_scope(next_owner):
-        resumed = await runtime.resume_turn(session, paused.snapshot, "operator resumed",
-            framework_graph_input=graph_inputs[0], projection_identity=resumed_identity,
-            on_graph_input=capture_graph_input)
+        resumed = await runtime.resume_turn(session, paused.snapshot, "operator resumed", **continuation_options)
 
     assert resumed.output_text == "RESUMED_FROM_NATIVE_CHECKPOINT"
     assert len(adapter_requests) == 2
@@ -1954,9 +1963,8 @@ async def test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner
     assert adapter_requests[1].checkpoint_namespace == binding.checkpoint_namespace
     assert adapter_requests[1].context == graph_inputs[0]["context"]
     assert graph_inputs[0]["runtime_preparation"]["identity"]["binding"] == binding.model_dump(mode="json")
-    resumed_input = parse_graph_input_asset(graph_inputs[1])
-    assert resumed_input.runtime_preparation.identity == resumed_identity
-    assert resumed_input.feature_flags == parse_graph_input_asset(graph_inputs[0]).feature_flags
+    assert len(graph_inputs) == 1
+    assert parse_graph_input_asset(graph_inputs[0]).runtime_preparation.identity == first_identity
 
 
 @pytest.mark.asyncio

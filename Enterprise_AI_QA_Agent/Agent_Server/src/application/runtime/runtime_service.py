@@ -612,7 +612,7 @@ class RuntimeService:
         runtime_preparation = None
         adapter = (self._deep_agent_bound_runtime_adapter if request.runtime_binding is not None
             else self._deep_agent_runtime_adapter)
-        if on_graph_input is not None:
+        if on_graph_input is not None or framework_graph_input is not None:
             from src.schemas.framework_graph_input import graph_input_asset
             from src.schemas.framework_verification_projection import VERIFICATION_PREPARATION_KEY
 
@@ -647,43 +647,48 @@ class RuntimeService:
                 logger.info("framework_terminal_events_prepared", extra={
                     "binding_id": projection_identity.binding.binding_id, **rules.model_dump()})
 
-            frozen_input = graph_input_asset(
-                session_id=adapter_request.session_id,
-                turn_id=adapter_request.turn_id,
-                trace_id=adapter_request.trace_id,
-                model_key=adapter_request.model_key,
-                checkpoint_namespace=adapter_request.checkpoint_namespace,
-                system_prompt=adapter_request.system_prompt,
-                messages=adapter_request.messages,
-                framework_messages=adapter_request.framework_messages or [],
-                context=adapter_request.context,
-                business_tool_keys=list(state.get("model_visible_tool_keys") or []),
-                interrupt_tool_keys=sorted(str(key) for key in adapter_request.interrupt_on),
-                feature_flags=(deepcopy(framework_graph_input.feature_flags) if framework_graph_input is not None else {
-                    "read_only_filesystem": adapter_request.read_only_filesystem_enabled,
-                    "cognitive_planning": adapter_request.cognitive_planning_enabled,
-                    "cognitive_subagents": adapter_request.cognitive_subagents_enabled,
-                    "governed_tools": self._deep_agent_governed_tools_enabled,
-                    **({"harness_settings_version": 1} if harness_settings is not None else {}),
-                    **({"structured_output_version": adapter_request.structured_output_version}
-                        if adapter_request.structured_output_version is not None else {}),
-                    **({"summary_coverage_version": adapter_request.summary_coverage_version}
-                        if adapter_request.summary_coverage_version is not None else {}),
-                    **({"tool_projection_version": state["context_bundle"][TOOL_PROJECTION_VERSION_KEY]}
-                        if TOOL_PROJECTION_VERSION_KEY in state["context_bundle"] else {}),
-                    **({"verification_projection_version": state["context_bundle"][VERIFICATION_PREPARATION_KEY]["schema_version"]}
-                        if VERIFICATION_PREPARATION_KEY in state["context_bundle"] else {}),
-                    **({"result_projection_version": state["context_bundle"][RESULT_PROJECTION_VERSION_KEY]}
-                        if RESULT_PROJECTION_VERSION_KEY in state["context_bundle"] else {}),
-                    **({"terminal_event_projection_version": 1}
-                        if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"] else {}),
-                    **({FRAMEWORK_PAUSE_VERSION_KEY: pause_version} if pause_version is not None else {}),
-                }),
-                runtime_preparation=(FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
-                    if projection_identity is not None else None),
-            )
-            runtime_preparation = frozen_input.runtime_preparation if projection_identity is not None else None
-            await on_graph_input(frozen_input.model_dump(mode="json"))
+            if framework_graph_input is not None:
+                frozen_input = framework_graph_input
+                runtime_preparation = (FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
+                    if projection_identity is not None else frozen_input.runtime_preparation)
+            else:
+                frozen_input = graph_input_asset(
+                    session_id=adapter_request.session_id,
+                    turn_id=adapter_request.turn_id,
+                    trace_id=adapter_request.trace_id,
+                    model_key=adapter_request.model_key,
+                    checkpoint_namespace=adapter_request.checkpoint_namespace,
+                    system_prompt=adapter_request.system_prompt,
+                    messages=adapter_request.messages,
+                    framework_messages=adapter_request.framework_messages or [],
+                    context=adapter_request.context,
+                    business_tool_keys=list(state.get("model_visible_tool_keys") or []),
+                    interrupt_tool_keys=sorted(str(key) for key in adapter_request.interrupt_on),
+                    feature_flags={
+                        "read_only_filesystem": adapter_request.read_only_filesystem_enabled,
+                        "cognitive_planning": adapter_request.cognitive_planning_enabled,
+                        "cognitive_subagents": adapter_request.cognitive_subagents_enabled,
+                        "governed_tools": self._deep_agent_governed_tools_enabled,
+                        **({"harness_settings_version": 1} if harness_settings is not None else {}),
+                        **({"structured_output_version": adapter_request.structured_output_version}
+                            if adapter_request.structured_output_version is not None else {}),
+                        **({"summary_coverage_version": adapter_request.summary_coverage_version}
+                            if adapter_request.summary_coverage_version is not None else {}),
+                        **({"tool_projection_version": state["context_bundle"][TOOL_PROJECTION_VERSION_KEY]}
+                            if TOOL_PROJECTION_VERSION_KEY in state["context_bundle"] else {}),
+                        **({"verification_projection_version": state["context_bundle"][VERIFICATION_PREPARATION_KEY]["schema_version"]}
+                            if VERIFICATION_PREPARATION_KEY in state["context_bundle"] else {}),
+                        **({"result_projection_version": state["context_bundle"][RESULT_PROJECTION_VERSION_KEY]}
+                            if RESULT_PROJECTION_VERSION_KEY in state["context_bundle"] else {}),
+                        **({"terminal_event_projection_version": 1}
+                            if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"] else {}),
+                        **({FRAMEWORK_PAUSE_VERSION_KEY: pause_version} if pause_version is not None else {}),
+                    },
+                    runtime_preparation=(FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
+                        if projection_identity is not None else None),
+                )
+                runtime_preparation = frozen_input.runtime_preparation if projection_identity is not None else None
+                await on_graph_input(frozen_input.model_dump(mode="json"))
             if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"]:
                 from src.runtime.execution_context import current_graph_event_sink
                 from src.runtime.session_event_sink import SessionEventSink
@@ -1562,7 +1567,7 @@ class RuntimeService:
                 raise FrameworkPauseRecoveryRequired(
                     "Framework-bound snapshots require their operation-specific continuation"
                 )
-            if framework_graph_input is None or projection_identity is None or on_graph_input is None:
+            if framework_graph_input is None or projection_identity is None:
                 raise FrameworkPauseRecoveryRequired(
                     "Framework pause resume requires its frozen graph input and projection identity"
                 )
@@ -1596,7 +1601,7 @@ class RuntimeService:
         *,
         framework_graph_input,
         projection_identity: FrameworkProjectionIdentity,
-        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]],
+        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None,
         on_model_chunk: Callable[[str], Awaitable[None]] | None,
         on_runtime_result: Callable[[RuntimeTurnResult], Awaitable[None]] | None,
     ) -> RuntimeTurnResult:
