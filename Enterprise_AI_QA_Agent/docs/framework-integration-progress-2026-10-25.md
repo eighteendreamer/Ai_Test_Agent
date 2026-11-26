@@ -34946,3 +34946,81 @@ git diff --check
 | §11 暂停与资源生命周期；§13.3 H10；§8 checkpoint 原生格式 admission | §887 原生暂停 topology；§888 本步格式兼容门 | `FrameworkPreparedGraphInputAsset.required_message_stage_version` 32；`FrameworkMessageStage` Literal；`FrameworkWorkerCapabilities`；`test_native_schema_rebuilds_the_original_framework_pause_topology` | 红测1失败（旧 max31）；隔离 PG19／Redis DB15 99 passed、0 skip；真实 P0 原失败样本1 passed；compileall／diff check通过 | 本步只证明新 Worker可读stage32、旧Worker拒绝；尚须接通durable pause probe、唯一 runtime/result 投影、paused snapshot、runtime-bound TaskStore受理、同binding原checkpoint与新owner resume，以及资源释放／恢复重获验收。stage32可读不等于 pause API 已开启。P0/H07 与 A1/A2/A3/B/C/D/E/F、全系统验收继续开放 | 本节及代码／测试同一提交；完整ID见交付 |
 
 goal 继续 active。此前全系统剩余工期粗估仍为 **4–8周有效开发与验收**；SSO、供应商费用上限、跨主机与发布窗口另计。本子步不改变该总体范围或估算。
+
+## 889. v4 §11／§13.3 H10：runtime-bound Deep Agents 持久暂停探测与 paused 投影（2026-11-26）
+
+### 续接、P0 前置与根因
+
+从 `HEAD=00abdb671`（§888 stage v32 能力门）续接。工作区原有 `docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md` 草稿和 `Agent_Server/.codex-logs/` 未修改、未暂存。P0 根因仍按 §54：固定版本 Postgres saver 并行 Delta history 曾按散列 task id 回放，改为 task path 次序后保留原生 `messages` 严格比较。§888 当前源码复测真实失败身份 `denied-after_applied-reconcile_after_commit` 为 1 passed；本节 broad 回归再次包含该精确身份并通过。它满足推进独立 H10 子步的前置，但全部 P0 审批恢复窗口与 H07 自然短租约根因仍开放。
+
+参考位置 → 解决的问题 → 本项目采用方式：`AgentTaskDispatcher._execute()` 已登记的 `pause_probe` → 跨 API 实例读取 TaskStore 持久暂停请求；`RuntimeControlRegistry.refresh_pause_request()` 在图边界刷新并保留当前 reason；§887 `FrameworkPauseMiddleware` 与 §888 stage v32 → 把冻结 topology 与旧 Worker defer 明确绑定；`FrameworkApprovalContinuation.record_graph_input()` 已有原图 Harness 比对 → 新增 pause feature flag 同源校验，审批续接沿用原 topology，不事后升级旧 binding。没有添加第二套 pause scheduler 或 checkpoint 恢复分支。
+
+### TDD、实现与结果
+
+新增 RuntimeService bound pause 投影测试的首次有效红测 **1 failed／8.97 秒**，明确失败于 Adapter 收到的 `pause_probe=None`。另为 continuation topology 加保护测试：第一次测试 authoring 因 v2.0 原始 GraphInput 的顶层 `context` 不包含该内部键而 `KeyError`，改为可选移除后，撤下保护的红测 **1 failed／8.41 秒**，明确 `DID NOT RAISE`；随后复原实现。GraphInput feature flag 与 `runtime_preparation.initial_state.context_bundle` 一致性测试也曾在移除该校验后红灯 **1 failed／8.78 秒**（`DID NOT RAISE`）。这些负例保留原始身份和 strict contract。
+
+最小实现把 pause topology 版本只写入具原始 `FrameworkProjectionIdentity` 的 bound 新图输入；按已冻结版本创建 RuntimeService durable probe；对唯一、与原 turn 相符的 native pause checkpoint 单独投影 `paused`、`turn.paused` 和可恢复 snapshot。投影保存 boundary、reason、interrupt/checkpoint/task identity 与 `resume_value`，不调用 completed 投影或发出 `runtime.turn_completed`。审批续接必须保持原 pause topology；重哈希降级也会在执行前拒绝。
+
+验证命令与结果：
+
+```powershell
+# RuntimeService projection 与 source-only native topology
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_deep_agent_runtime_adapter.py::test_bound_pause_probe_projects_a_frozen_native_pause_snapshot `
+  tests/test_framework_harness_settings.py::test_native_schema_rebuilds_the_original_framework_pause_topology `
+  -q -x -rs --tb=short
+# 2 passed／6.73 秒
+
+# 暂停 GraphInput schema 与 RuntimeService 投影契约
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_framework_harness_settings.py::test_framework_pause_topology_must_match_its_frozen_runtime_preparation `
+  tests/test_deep_agent_runtime_adapter.py::test_bound_pause_probe_projects_a_frozen_native_pause_snapshot `
+  -q -x -rs --tb=short
+# 4 passed／7.40 秒
+
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_harness_settings.py::test_approval_cannot_downgrade_original_pause_topology `
+  tests/test_framework_harness_settings.py::test_approval_uses_original_limits_instead_of_current_worker_settings `
+  -q -x -rs --tb=short
+# 7 passed／20.65 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_deep_agent_runtime_adapter.py tests/test_framework_graph_input_asset.py `
+  tests/test_framework_harness_settings.py tests/test_framework_approval_runtime.py `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# 254 passed／196.27 秒，0 skip
+# wrapper 确认为隔离 PostgreSQL 19 qa_agent_test 127.0.0.1:55439 与 Redis DB15 127.0.0.1:56379/15
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m pytest `
+  tests/test_framework_pause_adapter.py `
+  tests/test_framework_harness_settings.py::test_native_schema_rebuilds_the_original_framework_pause_topology `
+  tests/test_framework_harness_settings.py::test_framework_pause_topology_must_match_its_frozen_runtime_preparation `
+  tests/test_deep_agent_runtime_adapter.py::test_bound_pause_probe_projects_a_frozen_native_pause_snapshot `
+  -q -x -rs --tb=short
+# 8 passed／9.30 秒；固定 SDK 真图 pause/resume 仍使用原 InMemorySaver
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/application/runtime/runtime_service.py src/application/deep_agents/runtime_adapter.py `
+  src/runtime/framework_approval_continuation.py `
+  src/schemas/framework_graph_input.py tests/test_deep_agent_runtime_adapter.py `
+  tests/test_framework_harness_settings.py
+git diff --check -- Agent_Server/src/application/runtime/runtime_service.py `
+  Agent_Server/src/application/deep_agents/runtime_adapter.py `
+  Agent_Server/src/runtime/framework_approval_continuation.py `
+  Agent_Server/src/schemas/framework_graph_input.py `
+  Agent_Server/tests/test_deep_agent_runtime_adapter.py `
+  Agent_Server/tests/test_framework_harness_settings.py `
+  docs/framework-integration-progress-2026-10-25.md
+# compileall 与 diff check 均 exit 0；项目未配置 Ruff/mypy，本步未报告独立 lint/typecheck
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 暂停与资源生命周期；§13.3 H10；§8 原生 checkpoint 身份；§15 依赖顺序（P0 原生 `messages` 根因已核实、当前样本仍通过） | §53–§54 根因；§854 与 §888 当前 P0 复测；§887 topology；§888 stage v32；§889 本步 | `runtime_service.py`；`runtime_adapter.py`；`framework_graph_input.py`；`framework_approval_continuation.py`；`test_deep_agent_runtime_adapter.py`；`test_framework_harness_settings.py` | 原生暂停 probe／投影负测转绿；continuation 降级拒绝；最终 focused 8 passed；隔离 PG19／Redis 的受影响组 254 passed、0 skip（含 P0 原失败样本）；compileall／diff check 通过 | Runtime-bound TaskStore `/pause` admission 仍拒绝；暂停 snapshot 尚未经公开 API／真实暂停请求端到端提交；新 owner 从同 binding 原 checkpoint resume、临时资源释放／恢复重获尚未端到端验收。测试中的 RuntimeService 正例使用 AdapterStub native pause 值；固定 SDK 真图边界由 `InMemorySaver` 测试覆盖，非真实供应商。完整 P0 窗口、H07、A1/A2/A3/B/C/D/E/F、E3/E4 与发布验收仍待 | 本节、源码与测试同一提交；完整 ID 见本轮交付 |
+
+本步完成了“durable pause probe → 唯一 RuntimeService paused 投影 → 原生身份持久在 pending snapshot”的可验证出口，但不开放 runtime-bound `/pause`，也不代表 H10 或 v4 全系统完成。下一子步优先实现并验证 paused Session 的安全受理及新 owner 对原 checkpoint 的恢复闭环，再按 §15 推进其余阶段。goal 继续 active；整体剩余有效开发与验收估算仍为 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。

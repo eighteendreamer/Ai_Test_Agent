@@ -24,6 +24,7 @@ from src.schemas.framework_harness_settings import FrameworkHarnessSettings, HAR
 RESULT_PROJECTION_VERSION_KEY = "framework_result_projection_version"
 TERMINAL_EVENT_PREPARATION_KEY = "framework_terminal_event_preparation"
 FRAMEWORK_PAUSE_VERSION = 1
+FRAMEWORK_PAUSE_VERSION_KEY = "framework_pause_version"
 FRAMEWORK_PAUSE_MESSAGE_STAGE_VERSION = 32
 
 
@@ -121,10 +122,10 @@ class _FrameworkGraphInputFields(BaseModel):
                 ("cognitive_planning", "cognitive_planning_enabled"),
                 ("cognitive_subagents", "cognitive_subagents_enabled"))):
                 raise ValueError("Harness settings differ from the frozen graph topology")
-        if "framework_pause_version" in self.feature_flags and (
+        if FRAMEWORK_PAUSE_VERSION_KEY in self.feature_flags and (
             self.schema_version != 2
-            or type(self.feature_flags["framework_pause_version"]) is not int
-            or self.feature_flags["framework_pause_version"] != FRAMEWORK_PAUSE_VERSION
+            or type(self.feature_flags[FRAMEWORK_PAUSE_VERSION_KEY]) is not int
+            or self.feature_flags[FRAMEWORK_PAUSE_VERSION_KEY] != FRAMEWORK_PAUSE_VERSION
         ):
             raise ValueError("Framework pause requires its supported prepared graph topology")
         return self
@@ -138,7 +139,7 @@ class _FrameworkGraphInputFields(BaseModel):
     @property
     def required_message_stage_version(self):
         version = self.feature_flags.get("tool_projection_version")
-        if "framework_pause_version" in self.feature_flags:
+        if FRAMEWORK_PAUSE_VERSION_KEY in self.feature_flags:
             return FRAMEWORK_PAUSE_MESSAGE_STAGE_VERSION
         if self.feature_flags.get("verification_projection_version") == 2:
             return 31
@@ -191,6 +192,10 @@ class FrameworkPreparedGraphInputAsset(_FrameworkGraphInputFields):
                 raise ValueError("Native summary coverage differs from its original graph format")
         elif SUMMARY_COVERAGE_VERSION_KEY in context or "summary_coverage_version" in self.feature_flags:
             raise ValueError("Native summary coverage cannot upgrade a historical runtime binding")
+        pause_version = context.get(FRAMEWORK_PAUSE_VERSION_KEY)
+        if (pause_version != self.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY)
+            or (pause_version is not None and type(pause_version) is not int)):
+            raise ValueError("Framework pause topology differs from its original runtime preparation")
         if STRUCTURED_OUTPUT_VERSION_KEY in context or "structured_output_version" in self.feature_flags:
             version = require_structured_output_version(context.get(STRUCTURED_OUTPUT_VERSION_KEY))
             if version is None or version != self.feature_flags.get("structured_output_version"):

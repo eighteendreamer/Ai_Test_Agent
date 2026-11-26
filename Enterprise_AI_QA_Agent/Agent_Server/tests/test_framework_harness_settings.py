@@ -30,7 +30,7 @@ async def test_approval_uses_original_limits_instead_of_current_worker_settings(
     h = prepared_approval_runtime
     stage = h.stages.get(h.initial_task_id, h.session_id)
     asset = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
-    assert stage.schema_version == asset.required_message_stage_version == 29
+    assert stage.schema_version == asset.required_message_stage_version == 32
     settings = asset.harness_settings
     original = settings.adapter_options()
     if changed == "pending":
@@ -63,7 +63,9 @@ async def test_approval_uses_original_limits_instead_of_current_worker_settings(
         await asyncio.gather(monitor, return_exceptions=True)
     assert observed == [original] and result.session.status.value == "waiting_approval"
     saved = h.stages.get(h.initial_task_id, h.session_id).source_manifest["approval_graph_inputs"][task.id]
-    assert parse_graph_input_asset(saved["graph_input_asset"]).harness_settings == settings
+    continuation_asset = parse_graph_input_asset(saved["graph_input_asset"])
+    assert continuation_asset.harness_settings == settings
+    assert continuation_asset.feature_flags["framework_pause_version"] == asset.feature_flags["framework_pause_version"]
 
 
 @pytest.mark.asyncio
@@ -76,6 +78,25 @@ async def test_approval_cannot_replace_consistently_rehashed_harness_settings(pr
         context[HARNESS_SETTINGS_KEY]["max_subagent_calls_per_turn"] += 1
     changed = parse_graph_input_asset(rehash(raw))
     with pytest.raises(FrameworkApprovalRecoveryRequired, match="original Harness settings"):
+        await service(h).record_graph_input(task.runtime_owner, task.reference_id,
+            task.input["decision_id"], changed.model_dump(mode="json"))
+    assert h.stages.get(h.initial_task_id, h.session_id) == original
+    assert h.adapter_requests == h.effects == []
+
+
+@pytest.mark.asyncio
+async def test_approval_cannot_downgrade_original_pause_topology(prepared_approval_runtime):
+    h = prepared_approval_runtime
+    task = await claim_decision(h)
+    original = h.stages.get(h.initial_task_id, h.session_id)
+    raw = approval_input(h, task)
+    from src.schemas.framework_graph_input import FRAMEWORK_PAUSE_VERSION_KEY
+
+    raw["feature_flags"].pop(FRAMEWORK_PAUSE_VERSION_KEY)
+    for context in (raw["context"], raw["runtime_preparation"]["initial_state"]["context_bundle"]):
+        context.pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
+    changed = parse_graph_input_asset(rehash(raw))
+    with pytest.raises(FrameworkApprovalRecoveryRequired, match="original pause topology"):
         await service(h).record_graph_input(task.runtime_owner, task.reference_id,
             task.input["decision_id"], changed.model_dump(mode="json"))
     assert h.stages.get(h.initial_task_id, h.session_id) == original
@@ -134,6 +155,24 @@ def test_old_asset_does_not_acquire_harness_semantics_from_arbitrary_context():
     assert parsed.harness_settings is None and parsed.required_message_stage_version == 12
 
 
+@pytest.mark.parametrize("feature_version,context_version", [(1, None), (None, 1), (1, True)])
+def test_framework_pause_topology_must_match_its_frozen_runtime_preparation(feature_version, context_version):
+    from src.schemas.framework_graph_input import FRAMEWORK_PAUSE_VERSION_KEY
+
+    raw = original_asset()
+    state_context = raw["runtime_preparation"]["initial_state"]["context_bundle"]
+    if feature_version is None:
+        raw["feature_flags"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
+    else:
+        raw["feature_flags"][FRAMEWORK_PAUSE_VERSION_KEY] = feature_version
+    if context_version is None:
+        state_context.pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
+    else:
+        state_context[FRAMEWORK_PAUSE_VERSION_KEY] = context_version
+    with pytest.raises(ValueError, match="pause topology"):
+        parse_graph_input_asset(rehash(raw))
+
+
 def test_new_format_is_rejected_by_old_worker_before_claim():
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from src.runtime.task_deferred import TaskDeferred
@@ -188,7 +227,11 @@ def test_native_schema_rebuilds_the_original_framework_pause_topology():
     from src.schemas.framework_message_stage import FrameworkMessageStage
     from src.schemas.runtime_binding import RuntimeCheckpointSource
 
+    from src.schemas.framework_graph_input import FRAMEWORK_PAUSE_VERSION_KEY
+
     raw = original_asset()
+    raw["runtime_preparation"]["initial_state"]["context_bundle"][FRAMEWORK_PAUSE_VERSION_KEY] = 1
+    raw["context"][FRAMEWORK_PAUSE_VERSION_KEY] = 1
     raw["feature_flags"]["framework_pause_version"] = 1
     original = parse_graph_input_asset(rehash(raw))
     assert original.required_message_stage_version == 32

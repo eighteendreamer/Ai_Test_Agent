@@ -1809,6 +1809,71 @@ async def test_deep_agent_runtime_emits_frozen_graph_input_asset_before_adapter_
 
 
 @pytest.mark.asyncio
+async def test_bound_pause_probe_projects_a_frozen_native_pause_snapshot():
+    from src.runtime.execution_context import framework_owner_scope
+    from src.schemas.framework_graph_input import FrameworkProjectionIdentity
+    from src.schemas.runtime_binding import RuntimeExecutionOwner
+    from tests.test_runtime_binding_persistence import make_binding
+
+    session = _runtime_session("session-bound-framework-pause")
+    turn_id = "turn-bound-framework-pause"
+    binding = make_binding(session.id, turn_id)
+    owner = RuntimeExecutionOwner(binding=binding, owner_epoch=1, owner_token="owner-token",
+        task_id="pause-task", attempt_id="pause-attempt", worker_id="pause-worker")
+    pause_value = {
+        "schema_version": 1,
+        "protocol": "enterprise_ai_qa_agent.framework_pause.v1",
+        "turn_id": turn_id,
+        "boundary": "after_model",
+        "reason": "pause after the current operation",
+        "interrupt_id": "pause-interrupt",
+        "checkpoint_id": "pause-checkpoint",
+        "task_id": "pause-node-task",
+        "task_name": "framework_pause.after_model",
+        "task_path": ["framework_pause.after_model"],
+        "resume_value": {"type": "framework_pause_resume", "turn_id": turn_id},
+    }
+    probe_calls = []
+    graph_inputs = []
+
+    async def durable_pause_probe():
+        probe_calls.append("read")
+        return True, pause_value["reason"]
+
+    async def capture_graph_input(asset):
+        graph_inputs.append(asset)
+
+    class AdapterStub:
+        async def execute(self, request):
+            assert request.pause_probe is not None
+            assert await request.pause_probe() == (True, pause_value["reason"])
+            return DeepAgentRuntimeResult(output_text="", metadata={"stage": "DA-E1",
+                "native_pause": pause_value})
+
+    control = RuntimeControlRegistry()
+    runtime = RuntimeService(graph=None, model_runtime_service=_ModelRuntimeStub(),
+        tool_runtime_service=object(), tool_registry=ToolRegistry(), runtime_control=control,
+        deep_agent_bound_runtime_adapter=AdapterStub(), deep_agent_enabled=True)
+    runtime.register_pause_probe(session.id, durable_pause_probe)
+    projection_identity = FrameworkProjectionIdentity(binding=binding, assistant_message_id="pause-assistant",
+        snapshot_id="pause-snapshot", snapshot_version=1, snapshot_created_at=datetime.now(UTC))
+    with framework_owner_scope(owner):
+        result = await runtime.execute_turn(session,
+            _runtime_request(session.id, turn_id).model_copy(update={"runtime_binding": binding}),
+            on_graph_input=capture_graph_input, projection_identity=projection_identity)
+
+    assert probe_calls == ["read"]
+    assert graph_inputs[0]["feature_flags"]["framework_pause_version"] == 1
+    assert graph_inputs[0]["runtime_preparation"]["initial_state"]["context_bundle"]["framework_pause_version"] == 1
+    assert result.snapshot.stage == "paused"
+    assert result.state["termination_reason"] == result.state["control_state"] == "paused"
+    assert result.pending_turn["native_pause"] == pause_value
+    assert result.pending_turn["resume_at"] == "native_checkpoint"
+    assert {event.type for event in result.events} >= {"turn.paused", "runtime.resumable_snapshot_saved"}
+    assert not any(event.type == "runtime.turn_completed" for event in result.events)
+
+
+@pytest.mark.asyncio
 async def test_graph_input_persistence_failure_prevents_adapter_execution():
     class AdapterStub:
         async def execute(self, request):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import nullcontext
+from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
@@ -84,7 +85,8 @@ from src.schemas.framework_approval import FrameworkContinuationPlan
 from src.schemas.framework_transcript import FrameworkTranscriptAsset
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.framework_graph_input import (
-    FrameworkProjectionIdentity, FrameworkRuntimePreparation, RESULT_PROJECTION_VERSION_KEY,
+    FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkProjectionIdentity,
+    FrameworkRuntimePreparation, RESULT_PROJECTION_VERSION_KEY,
     FrameworkTerminalEventPreparation, TERMINAL_EVENT_PREPARATION_KEY,
 )
 from src.schemas.framework_tool_projection import (
@@ -277,6 +279,9 @@ class RuntimeService:
             state["context_bundle"].pop(TOOL_PROJECTION_VERSION_KEY, None)
             state["context_bundle"].pop(RESULT_PROJECTION_VERSION_KEY, None)
             state["context_bundle"].pop(TERMINAL_EVENT_PREPARATION_KEY, None)
+            state["context_bundle"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
+            if projection_identity is not None:
+                state["context_bundle"][FRAMEWORK_PAUSE_VERSION_KEY] = FRAMEWORK_PAUSE_VERSION
             from src.schemas.framework_cognitive_result import STRUCTURED_OUTPUT_VERSION_KEY
 
             state["context_bundle"].pop(STRUCTURED_OUTPUT_VERSION_KEY, None)
@@ -471,6 +476,19 @@ class RuntimeService:
             and request.runtime_binding.runtime_version in IDENTITY_CONTEXT_RUNTIME_VERSIONS else request.context)
         if request.runtime_binding is None:
             adapter_context.pop("runtime_binding", None)
+        pause_version = state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY)
+        pause_probe = None
+        if pause_version is not None:
+            if (type(pause_version) is not int or pause_version != FRAMEWORK_PAUSE_VERSION
+                or request.runtime_binding is None or projection_identity is None or on_graph_input is None):
+                raise ValueError("Framework pause requires its original bound prepared graph input")
+
+            async def durable_pause_probe():
+                await self._runtime_control.refresh_pause_request(session.id)
+                return (self._runtime_control.is_pause_requested(session.id),
+                    self._runtime_control.get_pause_reason(session.id))
+
+            pause_probe = durable_pause_probe
         adapter_request = DeepAgentRuntimeRequest(
             session_id=session.id,
             turn_id=request.turn_id,
@@ -504,6 +522,7 @@ class RuntimeService:
             on_model_chunk=forward_model_chunk if on_model_chunk is not None else None,
             business_tools=business_tools,
             interrupt_on=interrupt_on,
+            pause_probe=pause_probe,
             resume=(continuation_plan.resume if continuation_plan is not None
                 else state.pop("_deep_agent_resume", None)),
             continue_from_checkpoint=(continuation_plan.continue_from_checkpoint
@@ -600,6 +619,7 @@ class RuntimeService:
                         if RESULT_PROJECTION_VERSION_KEY in state["context_bundle"] else {}),
                     **({"terminal_event_projection_version": 1}
                         if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"] else {}),
+                    **({FRAMEWORK_PAUSE_VERSION_KEY: pause_version} if pause_version is not None else {}),
                 },
                 runtime_preparation=(FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
                     if projection_identity is not None else None),
@@ -731,6 +751,12 @@ class RuntimeService:
                     previous_messages=session.messages, event_log=state["event_log"], original_materials=original_tool_materials),
                 pending_turn=state["pending_turn"],
             )
+        native_pause = result.metadata.get("native_pause")
+        if native_pause is not None:
+            return await self._build_deep_agent_paused_result(
+                session, state, result=result, pilot_stage=pilot_stage, native_pause=native_pause,
+                projection_identity=projection_identity,
+            )
         terminal_specs = deep_agent_terminal_event_specs(result, pilot_stage=pilot_stage)
         terminal_events = None
         if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"]:
@@ -768,6 +794,75 @@ class RuntimeService:
                 binding_id=request.runtime_binding.binding_id if request.runtime_binding else None,
                 previous_messages=session.messages, event_log=state["event_log"], original_materials=original_tool_materials),
         )
+
+    async def _build_deep_agent_paused_result(
+        self, session: SessionRecord, state: dict[str, Any], *, result, pilot_stage: str,
+        native_pause: dict[str, Any], projection_identity: FrameworkProjectionIdentity | None,
+    ) -> RuntimeTurnResult:
+        required = {"schema_version", "protocol", "turn_id", "boundary", "reason", "interrupt_id",
+            "checkpoint_id", "task_id", "task_name", "task_path", "resume_value"}
+        binding = projection_identity.binding if projection_identity is not None else None
+        if (binding is None or binding.session_id != session.id or binding.turn_id != state.get("turn_id")
+            or state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
+            or not isinstance(native_pause, dict) or set(native_pause) != required
+            or type(native_pause.get("schema_version")) is not int
+            or native_pause.get("schema_version") != FRAMEWORK_PAUSE_VERSION
+            or native_pause.get("protocol") != "enterprise_ai_qa_agent.framework_pause.v1"
+            or native_pause.get("turn_id") != binding.turn_id
+            or native_pause.get("boundary") not in {"before_model", "after_model"}
+            or not isinstance(native_pause.get("reason"), str)
+            or any(not isinstance(native_pause.get(key), str) or not native_pause[key]
+                for key in ("interrupt_id", "checkpoint_id", "task_id", "task_name"))
+            or not isinstance(native_pause.get("task_path"), list) or not native_pause["task_path"]
+            or any(not isinstance(part, str) or not part for part in native_pause["task_path"])
+            or native_pause.get("resume_value") != {"type": "framework_pause_resume", "turn_id": binding.turn_id}
+            or result.output_text or result.interrupts or result.native_interrupts
+            or result.metadata.get("native_terminal") is not None):
+            logger.error("framework_native_pause_projection_rejected", extra={
+                "session_id": session.id, "turn_id": state.get("turn_id"),
+                "binding_id": binding.binding_id if binding is not None else "",
+                "error_type": "pause_checkpoint_contract_mismatch"})
+            raise ValueError("Deep Agents pause result differs from its frozen native checkpoint contract")
+
+        pause = deepcopy(native_pause)
+        reason = pause["reason"]
+        state["model_response_summary"] = {
+            "mode": "paused", "harness": "deepagents", "pilot_stage": pilot_stage,
+            "native_pause": pause,
+            **({"root_model_budget": deepcopy(result.metadata["root_model_budget"])}
+                if "root_model_budget" in result.metadata else {}),
+        }
+        state["model_response_text"] = ""
+        state["final_response"] = ""
+        state["termination_reason"] = state["control_state"] = "paused"
+        state["continue_loop"] = False
+        state["pause_reason"] = reason
+        state["resume_at"] = "native_checkpoint"
+        state["pending_approvals"] = []
+        await append_graph_event_durable(state, "runtime.pause_applied", "deepagents",
+            "Deep Agents reached a persisted native pause checkpoint.", pause_reason=reason,
+            resume_at="native_checkpoint", boundary=pause["boundary"], checkpoint_id=pause["checkpoint_id"],
+            interrupt_id=pause["interrupt_id"], native_task_id=pause["task_id"], native_task_name=pause["task_name"])
+        await append_graph_event_durable(state, "turn.paused", "deepagents",
+            "Runtime paused at a persisted Deep Agents checkpoint.", pause_reason=reason,
+            resume_at="native_checkpoint", boundary=pause["boundary"])
+        pending_turn = self._build_pending_turn(state, stage="paused")
+        pending_turn.update(native_pause=pause, pause_reason=reason, resume_at="native_checkpoint")
+        state["pending_turn"] = pending_turn
+        snapshot = self._build_snapshot(session, state, session.snapshot_count + 1, identity=projection_identity)
+        await append_graph_event_durable(state, "runtime.resumable_snapshot_saved", "runtime",
+            "A resumable snapshot has been prepared for this turn.", snapshot_stage=snapshot.stage,
+            control_state=state["control_state"], loop_iteration=state["loop_iteration"])
+        snapshot = self._build_snapshot(session, state, session.snapshot_count + 1, identity=projection_identity)
+        logger.info("framework_native_pause_projected", extra={
+            "session_id": session.id, "turn_id": binding.turn_id, "binding_id": binding.binding_id,
+            "boundary": pause["boundary"], "checkpoint_id": pause["checkpoint_id"],
+            "interrupt_id": pause["interrupt_id"], "resume_at": "native_checkpoint"})
+        return RuntimeTurnResult(output_text="", events=self._events_from_log(session.id, state["event_log"]),
+            snapshot=snapshot, approvals=[], state=state,
+            tool_messages=self._to_chat_messages(state["turn_id"], state["tool_results"],
+                binding_id=binding.binding_id, previous_messages=session.messages, event_log=state["event_log"]),
+            pending_turn=pending_turn)
 
     async def _build_deep_agent_interrupted_result(
         self,

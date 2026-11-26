@@ -86,6 +86,9 @@ class FrameworkApprovalContinuation:
                 initial_binding = initial.runtime_preparation.identity.binding
                 if initial.harness_settings != asset.harness_settings:
                     raise FrameworkApprovalRecoveryRequired("Approval graph input changed its original Harness settings")
+                from src.schemas.framework_graph_input import FRAMEWORK_PAUSE_VERSION_KEY
+                if initial.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != asset.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY):
+                    raise FrameworkApprovalRecoveryRequired("Approval graph input changed its original pause topology")
                 if (stage.binding_id != owner.binding.binding_id or initial_binding != owner.binding
                     or manifest.get("binding_fingerprint") != owner.binding.fingerprint):
                     raise FrameworkApprovalRecoveryRequired("Approval graph input differs from its original prepared binding")
