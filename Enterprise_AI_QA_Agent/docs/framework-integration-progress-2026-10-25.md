@@ -35978,3 +35978,26 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | A3／§10.1、§11、§13.3 H06；§15 | §912 本步；承接 §860–§872、§911 | `Agent_Server/tests/test_live_compaction_ownership.py`、`test_memory_vector_rebuild.py`、`test_vector_rebuild_task_dispatch.py`；本步无源码修改 | 原始入口 29 passed／1 DB0 setup error；按服务边界 42 passed／4 deselected | 4 个 RediSearch DB0 vector_harness 用例需单独授权环境；A3 其余、H07 与 A1/A2/B/C/D/E/F、E3/E4、容量/SLO、发布门继续开放 | 待本步记录提交 |
 
 本节不把 DB15 上的非向量通过项或显式 deselect 当作 A3 全部通过；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 913. v4 F／§14.1–§14.3、§15：当前发布启动与 Worker 领取门复验（2026-11-27）
+
+### 依据与验证范围
+
+承接 §821 及近期暂停/恢复改动，复验发布配置、安装前置、源码/制品检查和历史/当前 Worker 领取兼容性。测试沿现有 release verifier、capability factory 与 Redis delivery，不打开 production route 或 Worker capability gate；不把旧 release 的 deferred 读取扩大成当前版本发布完成。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_release_startup.py `
+  tests/test_framework_release_workers.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6、Redis DB15：28 passed／224.39 秒，0 skip。
+```
+
+覆盖配置成对校验、未配置时不探测/猜测 release、source preflight 在 SQL/队列前失败、真实 lifespan 不提前启动资源、初始化把 capability 接入既有 dispatcher，以及旧/新 reader 对同一 delivery 的 defer／完成／ACK 规则。本步无生产代码改动、无依赖变化、无共享服务连接；未运行长的 archive/binding 矩阵或部署窗口验收。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F／§14.1–§14.3 制品安装、Worker 领取与兼容读者 | §913 本步；承接 §821 | `Agent_Server/tests/test_framework_release_startup.py`、`test_framework_release_workers.py`；本步无源码修改 | 当前隔离服务 28 passed／0 skip | release archive/binding 长矩阵、真实部署制品、跨主机 Worker、MySQL/RustFS 恢复、Worker gate 发布授权及完整 F/E4 仍开放 | 待本步记录提交 |
+
+本节只关闭当前发布启动与 Worker 领取测试组的回归出口，不代表 F 阶段或全系统发布完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
