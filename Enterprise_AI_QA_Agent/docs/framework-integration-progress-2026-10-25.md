@@ -35832,3 +35832,40 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | F/E4／§14.3；§13.3 H05/H11 制品闭包 | §908 本步；承接 §907 | `Agent_Server/tests/test_framework_backup_manifest.py`、`test_framework_runner_backup.py`、`test_framework_consistent_backup.py`；本步无源码修改 | 58 passed／2 skipped／0 failed；skip 原因均为未授权/不存在的 RustFS live 服务 | MySQL/RustFS 四存储 live 恢复、PG 全库跨进程恢复、容量/SLO、部署制品与发布门继续开放 | 待本步记录提交 |
 
 本节只关闭当前环境下可执行的备份清单、Runner 和一致闭包合同回归，不关闭 F/E4 全部验收；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 909. v4 F/E4／§14.3：PostgreSQL 归档工具边界与 inventory 回归证据（2026-11-27）
+
+### TDD 失败样本、根因与采用方式
+
+本步先用真实 live 入口复现 PostgreSQL 制品恢复，不把 fixture 失败改成 skip。第一次运行 `test_framework_postgres_backup.py` 在 `postgres_commands` setup 失败，宿主 PATH 没有 `pg_dump`／`pg_restore`。随后显式选择已存在的隔离 `aiqa-v4-pg19-test` 容器；容器内客户端确实为 PostgreSQL 19.0，但生产备份 helper 将 settings 的宿主映射端口 55439 原样传入 `docker exec`，而容器内 PostgreSQL 监听 5432，导致 dump 连接被拒绝。这是 operator/container endpoint 契约缺口，不能通过忽略失败或改写断言掩盖。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_postgres_backup.py -q -x -rs --tb=short
+# 首次：1 error／8.41 秒；宿主没有 pg_dump/pg_restore。
+
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_postgres_backup.py -q -x -rs --tb=short
+# 显式隔离容器：首例 1 failed／13.76 秒；PostgresBackupProcessError，
+# docker exec 内收到 PGPORT=55439，连接 refused。
+
+docker exec --env PGHOST=127.0.0.1 --env PGPORT=55439 --env PGUSER=postgres \
+  --env PGDATABASE=qa_agent_test aiqa-v4-pg19-test pg_dump ...
+# exit=1，port 55439 connection refused；同容器 PGPORT=5432 的只读 pg_dump exit=0。
+
+$env:TEMP='G:\\Temp\\enterprise-aiqa-v4-pytest'; $env:TMP=$env:TEMP
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_database_backup_inventory.py -q -x -rs --tb=short
+# 同盘临时目录：48 passed、1 skipped／35.49 秒；skip 为 RustFS live 用例。
+```
+
+inventory 首次使用系统临时目录时，12 项通过后 `relative_root` 因 `C:` 与仓库 `G:` 跨盘的 `os.path.relpath` 抛 `ValueError`；把本次 pytest 临时根放到 `G:` 后完整模块通过。该环境前提和失败样本均保留，未修改实现。没有启动/重启共享服务、没有改生产路由或 Worker gate。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/E4／§14.3 PostgreSQL 制品与数据库 inventory | §909 本步；承接 §907／§908 | `Agent_Server/tests/test_framework_postgres_backup.py`、`test_framework_database_backup_inventory.py`；本步无源码修改 | PostgreSQL live：1 setup error、随后 1 container endpoint failure；inventory 48 passed／1 skipped（同盘临时目录） | 修正 operator/container 内外端口契约或提供宿主客户端后，才能完成 PG 全库归档/恢复；RustFS、MySQL 四存储 live 与发布门仍开放 | 待本步记录提交 |
+
+本节只关闭“当前环境中 inventory 可执行回归”和“PostgreSQL operator 工具端点缺口已被真实失败复现”两个出口，不宣称 F/E4 归档恢复完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
