@@ -453,6 +453,7 @@ def worker_paused_in_dispatch(settings_data, binding_data, prefix):
 
 @pytest.mark.asyncio
 async def test_independent_worker_kill_preserves_open_tail_after_owner_expiry(model_calls_harness):
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
     from src.infrastructure.redis_task_queue import RedisTaskQueue
     from tests.test_framework_task_control import wait_gate
 
@@ -491,6 +492,12 @@ async def test_independent_worker_kill_preserves_open_tail_after_owner_expiry(mo
         assert journal.activity_intervals(as_of=end) == [(journal.events[1].observed_at, end)]
         with pytest.raises(ValueError, match="explicit as_of"):
             journal.activity_intervals()
+        reader = PostgresFrameworkModelCalls(h.settings)
+        with pytest.raises(ValueError, match="explicit as_of"):
+            await reader.root_activity_intervals(h.binding)
+        assert await reader.root_activity_intervals(h.binding, as_of=end) == [
+            (journal.events[1].observed_at, end)
+        ]
         assert await h.redis.get(h.prefix + ":activity:calls") == "1"
     finally:
         if process.is_alive():

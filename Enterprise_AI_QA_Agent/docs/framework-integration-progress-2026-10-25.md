@@ -34625,3 +34625,47 @@ git diff --check -- Agent_Server/tests/test_framework_worker_activity.py `
 | C／§6.3、§13.3 H09/H11（同一 binding 的原 Worker→审批等待→后续 Worker 精确活动区间） | §127、§136、§790 既有 journal／读取消费；§881 本步 | `Agent_Server/tests/test_framework_worker_activity.py::test_root_activity_continues_across_approval_resume_worker`；运行时代码未改 | 隔离 PG19／Redis DB15 目标 1 passed；受影响 Worker／model budget／Tool activity 90 passed、0 skip；compileall／diff check 通过 | 只证明跨任务跨 Worker 的运行区间与审批等待空档；精确内部等待、崩溃尾段结算上界、外部物理停止及完整 C/H09/H11 仍待；P0 H07 自然短租约首因、A2-2 个人 principal、A2-3/A3/B/D/E/F 与全系统验收继续开放 | `d034ed8f5`（测试与记录） |
 
 本步复用已有统一投影链路，没有增加定时器、调度层、TTL/fallback 或恢复分支；当前实现已通过该新增契约，因此本步是“测试与证据补齐”而非生产缺陷修复。goal 继续 active，不代表 C 或全系统完成；整体有效剩余工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
+
+## 882. v4 C／§6.3、§13.3 H09/H11：独立 Worker 强杀后的 root 活动开放尾段边界（2026-11-26）
+
+### 缺口、依据与采用方式
+
+§881 证明了审批等待跨 Worker 的空档不进入根活动并集；既有独立 Worker 强杀测试只读取单个 `FrameworkWorkerActivity`，没有验证公共 root reader 在 owner 租约过期、replacement claim 之后仍保留同一未确认尾段。v4 §6.3 明确要求崩溃尾段不能凭恢复时刻猜成零，也不能把 owner 失租当作外部操作已停止。
+
+参考位置 → 解决的问题 → 本项目采用方式：`tests/test_framework_worker_activity.py::test_independent_worker_kill_preserves_open_tail_after_owner_expiry` 的真实 `multiprocessing.spawn`／Redis Worker gate／OS 终止，以及 `PostgresFrameworkModelCalls.root_activity_intervals()` 的 `as_of` 约束 → 把已验证的 Worker journal 事实接入唯一公共 root 投影，验证 lease expiry 只是 owner fence，不是物理停止证明 → 在原测试中增加 root reader 断言：不提供 `as_of` 时显式拒绝；提供独立观察时刻时，root 区间从已观察 `running` 边界延续到该时刻，且不使用 replacement claim 或租约过期时间截断。没有新增计时器、恢复分支、TTL/fallback 或调度器。
+
+### TDD 与失败证据
+
+本步先补公共 reader 断言，再复用真实强杀窗口运行；现有 Worker journal 已具备开放尾段语义，新增断言一次通过，没有发现生产代码缺陷，因此没有伪造红测或修改运行时代码。强杀、租约过期、replacement claim 和两次 root reader 调用均在目标测试中真实执行；`as_of` 缺失的失败是明确契约断言，不是吞错或隐式零值。
+
+### 当前源码验证
+
+固定解释器为 `E:\MiniConda3\envs\Agent\python.exe`。隔离 runner 只连接 PostgreSQL 19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379/15`，未访问共享 `bigdata-major`／宿主 5432。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py::test_independent_worker_kill_preserves_open_tail_after_owner_expiry `
+  -q -rs --tb=short
+# 1 passed／14.58 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py -q -rs --tb=short
+# 30 passed／21.10 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/runtime/postgres_framework_model_calls.py `
+  tests/test_framework_worker_activity.py
+git diff --check -- Agent_Server/tests/test_framework_worker_activity.py `
+  docs/framework-integration-progress-2026-10-25.md
+# compileall／限定文件 diff check 通过；Ruff 未安装，本步未运行 Python lint
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H09/H11（独立 Worker 强杀、owner 失租与 root 开放尾段） | §136、§790 既有 journal；§881 跨 Worker；§882 本步 | `Agent_Server/tests/test_framework_worker_activity.py::test_independent_worker_kill_preserves_open_tail_after_owner_expiry`；运行时代码未改 | 隔离独立进程目标 1 passed；Worker activity 文件 30 passed、0 skip；compileall／diff check 通过 | 只证明持久观察尾段的保守上界与公共 reader 入口；精确内部等待、尾段最终物理停止、根 deadline 裁决、跨主机与完整 C/H09/H11 仍待；P0 H07 自然短租约首因、A2-2 个人 principal、A2-3/A3/B/D/E/F 与全系统验收继续开放 | 待本轮提交 |
+
+本步补的是“崩溃后如何计量未确认活动”的公共读取证据，不把租约失效或 replacement claim 改写成外部停止，也不表示崩溃尾段已可自动结算或 C 已完成。goal 继续 active；整体有效剩余工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
