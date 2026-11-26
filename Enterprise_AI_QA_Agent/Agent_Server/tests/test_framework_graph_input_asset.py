@@ -346,7 +346,8 @@ async def test_runtime_submitted_stage_records_graph_asset_once(admission, tool_
 
 
 @pytest.mark.asyncio
-async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_task(admission):
+@pytest.mark.parametrize("tamper", [None, "snapshot", "session", "owner"])
+async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_task(admission, tamper):
     from src.infrastructure.postgres_runtime import postgres_connect
     from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
     from src.schemas.agent_task import AgentTaskCommandV2
@@ -402,7 +403,9 @@ async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_tas
     await stages.record_graph_input(origin.runtime_owner, original)
     paused_state = original.runtime_preparation.initial_state.copy()
     paused_state.update(
-        pending_turn={"turn_id": h.binding.turn_id, "native_pause": pause, "resume_at": "native_checkpoint"},
+        pending_turn={"turn_id": h.binding.turn_id,
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+            "native_pause": pause, "resume_at": "native_checkpoint"},
         model_response_summary={"native_pause": pause},
         termination_reason="paused",
         control_state="paused",
@@ -460,6 +463,36 @@ async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_tas
     assert resumed.runtime_binding == h.binding
     assert resumed.parent_task_id == origin.id
     assert resumed.reference_id == snapshot.id
+    if tamper == "snapshot":
+        await h.store.save_snapshot(h.session_id, snapshot.model_copy(update={"id": "newer-pause-snapshot",
+            "version": snapshot.version + 1}))
+    elif tamper == "session":
+        await h.store.update_status_and_mutate_metadata(
+            h.session_id,
+            status=SessionStatus.idle,
+            allowed_current_statuses={SessionStatus.paused},
+            mutate=lambda metadata, _status: metadata,
+        )
+    elif tamper == "owner":
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"UPDATE {h.settings.database.postgres_agent_task_table}_runtime "
+                "SET execution_state='interrupted' WHERE binding_id=%s", (h.binding.binding_id,))
+    claimed = await h.tasks.claim(resumed.id, worker_id="pause-resume-worker", expected_binding=h.binding)
+    if tamper is None:
+        assert claimed.status == "claimed"
+        assert claimed.runtime_owner.binding == h.binding
+        assert claimed.runtime_owner.task_id == resumed.id
+        assert claimed.runtime_owner.owner_epoch == origin.runtime_owner.owner_epoch + 1
+    else:
+        assert claimed.status == "recovery_required"
+        assert claimed.runtime_owner is None
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT owner_epoch,task_id,execution_state FROM "
+                f"{h.settings.database.postgres_agent_task_table}_runtime WHERE binding_id=%s",
+                (h.binding.binding_id,))
+            persisted_owner = cur.fetchone()
+        assert persisted_owner["owner_epoch"] == origin.runtime_owner.owner_epoch
+        assert persisted_owner["task_id"] == origin.id
     with postgres_connect(h.settings) as conn, conn.cursor() as cur:
         cur.execute(f"SELECT payload FROM {h.settings.database.postgres_task_outbox_table} WHERE event_key=%s",
             (f"agent_turn:{resumed.id}",))

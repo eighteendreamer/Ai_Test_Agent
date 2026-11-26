@@ -1068,6 +1068,9 @@ class PostgresAgentTaskStore:
                 or (snapshot_state.get("pending_turn") or {}).get("turn_id") != binding.turn_id
                 or (snapshot_state.get("pending_turn") or {}).get("native_pause") != pause_wire
                 or (snapshot_state.get("model_response_summary") or {}).get("native_pause") != pause_wire
+                or (((session.get("metadata") or {}).get("pending_turn") or {}).get("turn_id") != binding.turn_id)
+                or (((session.get("metadata") or {}).get("pending_turn") or {}).get("context_bundle", {})
+                    .get("runtime_binding") != binding.model_dump(mode="json"))
                 or (((session.get("metadata") or {}).get("pending_turn") or {}).get("native_pause") != pause_wire)):
                 raise AgentSubmissionConflict("Framework pause checkpoint differs from its frozen turn identity")
             cur.execute(
@@ -1395,6 +1398,85 @@ class PostgresAgentTaskStore:
             raise AgentSubmissionConflict(
                 "The interrupted runtime has no durable checkpoint and cannot be resumed"
             )
+
+    def _assert_framework_pause_resume_claim(self, cur, session, row, binding, owner):
+        """Fence a v2 resume claim to the exact paused origin and native checkpoint."""
+        from src.runtime.framework_message_stages import (
+            FrameworkMessageStageRecoveryRequired,
+            message_stage_table,
+            validate_message_stage,
+        )
+        from src.schemas.framework_graph_input import (
+            FRAMEWORK_PAUSE_VERSION,
+            FRAMEWORK_PAUSE_VERSION_KEY,
+            FrameworkNativePause,
+            FrameworkPreparedGraphInputAsset,
+            parse_graph_input_asset,
+        )
+        from src.schemas.session import ResumeSessionRequest
+
+        binding_json = binding.model_dump(mode="json")
+        try:
+            request = ResumeSessionRequest.model_validate(row["input_payload"])
+            expected_hash = self._input_hash(
+                "manual_resume_v2",
+                {"runtime_binding_fingerprint": binding.fingerprint,
+                    "payload": request.model_dump(mode="json")},
+                reference_id=f"{row['parent_task_id']}:{row['reference_id']}",
+            )
+            if expected_hash != row["input_hash"]:
+                raise ValueError("resume input digest changed")
+            cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR UPDATE",
+                (row["parent_task_id"], row["session_id"]))
+            predecessor = cur.fetchone()
+            if (predecessor is None or predecessor["operation"] != "message"
+                or predecessor["status"] != "paused" or predecessor["turn_id"] != binding.turn_id
+                or predecessor["runtime_binding"] != binding_json
+                or owner["task_id"] != predecessor["id"]
+                or owner["attempt_id"] != predecessor["attempt_id"]
+                or owner["execution_state"] != "paused"
+                or row["operation"] != "manual_resume" or row["parent_task_id"] != predecessor["id"]
+                or row["reference_id"] is None or row["trace_id"] != predecessor["trace_id"]
+                or row["project_id"] != predecessor["project_id"]):
+                raise ValueError("paused predecessor or owner changed")
+            snapshot = self._latest_snapshot(cur, row["session_id"])
+            if (snapshot is None or snapshot["id"] != row["reference_id"] or snapshot["stage"] != "paused"):
+                raise ValueError("paused snapshot changed")
+            snapshot_state = snapshot.get("graph_state") or {}
+            pending = snapshot_state.get("pending_turn") or {}
+            pause = FrameworkNativePause.model_validate(pending.get("native_pause"))
+            pause_wire = pause.model_dump(mode="json")
+            cur.execute(f"SELECT record FROM {message_stage_table(self._settings)} WHERE binding_id=%s FOR SHARE",
+                (binding.binding_id,))
+            stage_row = cur.fetchone()
+            if stage_row is None:
+                raise ValueError("original message stage is missing")
+            stage = validate_message_stage(stage_row["record"])
+            prepared = parse_graph_input_asset((stage.source_manifest or {}).get("graph_input_asset"))
+            session_pending = (session.get("metadata") or {}).get("pending_turn") or {}
+            if (session["status"] != "paused" or session["lease_active"]
+                or row["runtime_binding"] != binding_json
+                or stage.task_id != predecessor["id"] or stage.current_task_id != predecessor["id"]
+                or stage.input_sha256 != predecessor["input_hash"]
+                or stage.user_message_id != predecessor["user_message_id"]
+                or stage.binding_id != binding.binding_id or stage.phase != "runtime_submitted"
+                or "runtime_result_asset" in (stage.source_manifest or {})
+                or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
+                or prepared.session_id != binding.session_id or prepared.turn_id != binding.turn_id
+                or prepared.runtime_preparation.identity.binding != binding
+                or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
+                or prepared.runtime_preparation.initial_state.get("context_bundle", {}).get(FRAMEWORK_PAUSE_VERSION_KEY)
+                    != FRAMEWORK_PAUSE_VERSION
+                or snapshot_state.get("turn_id") != binding.turn_id
+                or snapshot_state.get("context_bundle", {}).get("runtime_binding") != binding_json
+                or pending.get("turn_id") != binding.turn_id or pending.get("native_pause") != pause_wire
+                or (snapshot_state.get("model_response_summary") or {}).get("native_pause") != pause_wire
+                or session_pending.get("turn_id") != binding.turn_id
+                or (session_pending.get("context_bundle") or {}).get("runtime_binding") != binding_json
+                or session_pending.get("native_pause") != pause_wire):
+                raise ValueError("paused checkpoint differs from its original binding or graph input")
+        except (KeyError, TypeError, ValueError, ValidationError, FrameworkMessageStageRecoveryRequired) as exc:
+            raise AgentSubmissionConflict("Framework pause resume requires reconciliation before claim") from exc
 
     def _read_interrupt_sync(self, task_id):
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
@@ -1848,23 +1930,31 @@ class PostgresAgentTaskStore:
                     self._event(cur, row, "agent_task.interrupted", {
                         "status": "interrupted", "reason": "owner_expired_before_execution"})
             if row.get("operation") == "manual_resume":
-                try:
-                    self._assert_resume_checkpoint(
-                        session,
-                        self._latest_snapshot(cur, row["session_id"]),
-                        reference_id=row.get("reference_id"),
-                        turn_id=row["turn_id"],
-                    )
-                except AgentSubmissionConflict:
-                    self._update_status(
-                        cur,
-                        row,
-                        "failed",
-                        None,
-                        "resume_checkpoint_changed",
-                    )
-                    cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s", (task_id,))
-                    return self._record(cur.fetchone())
+                if saved_binding is not None:
+                    try:
+                        self._assert_framework_pause_resume_claim(cur, session, row, saved_binding, binding_owner)
+                    except AgentSubmissionConflict as exc:
+                        self._update_status(cur, row, "recovery_required", None, "framework_pause_resume_changed")
+                        logger.warning("framework_pause_resume_claim_rejected", extra={
+                            "task_id": task_id, "binding_id": saved_binding.binding_id,
+                            "predecessor_task_id": row.get("parent_task_id"),
+                            "recovery_reason": "paused_checkpoint_or_owner_changed",
+                            "error_type": type(exc).__name__,
+                        })
+                        cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s", (task_id,))
+                        return self._record(cur.fetchone())
+                else:
+                    try:
+                        self._assert_resume_checkpoint(
+                            session,
+                            self._latest_snapshot(cur, row["session_id"]),
+                            reference_id=row.get("reference_id"),
+                            turn_id=row["turn_id"],
+                        )
+                    except AgentSubmissionConflict:
+                        self._update_status(cur, row, "failed", None, "resume_checkpoint_changed")
+                        cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s", (task_id,))
+                        return self._record(cur.fetchone())
             framework_approval = saved_binding is not None and row.get("operation") in {"approval_resume", "approval_recover"}
             framework_reconciliation = saved_binding is not None and row.get("operation") == "framework_reconcile"
             framework_message_recovery = saved_binding is not None and row.get("operation") == "message_recover"

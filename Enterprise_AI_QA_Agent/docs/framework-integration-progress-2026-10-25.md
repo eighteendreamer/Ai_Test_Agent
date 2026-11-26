@@ -35192,3 +35192,42 @@ git diff --check -- src/schemas/agent_task.py `
 | §11 暂停与资源生命周期；§13.3 H10；§8 原 binding/checkpoint 身份；§15 续接依赖；P0 原始 `messages` 样本复验 | §54 根因；§864／§871／§890 当前 P0 复核；§890–§892 RuntimeService、原 GraphInput reader；§893 本步 | `Agent_Server/src/schemas/agent_task.py`、`src/runtime/postgres_agent_task_store.py`、`tests/test_framework_graph_input_asset.py` | 失败 admission 红测 1 failed；隔离 PG19／Redis DB15 合并组 20 passed；worker gate 3 passed，manual_resume 仍拒绝；精确 P0 样本本轮 1 passed；compileall／diff check 通过 | Dispatcher 仍构造 v1 resume，v2 capability、claim 和执行尚未开放；claim 仍走 legacy snapshot guard；结果资产／stage 唯一投影、暂停时资源释放、恢复时重获、真实新 owner saver fence 尚未验收。H10 与完整 P0/H07、A1/A2/A3/B/C/D/E/F、E3/E4、发布验收继续开放 | 本节与三项代码／测试文件同一提交；完整 ID 以交付为准 |
 
 本步只建立内部绑定 admission，不启用 `/resume` 的 framework 路径，也不代表 H10 或 v4 全系统完成。下一步先设计并测试 manual-resume task 的 owner claim 与暂停 predecessor fence，再接 SessionService 的原 checkpoint resume、统一投影与资源重获。goal 继续 active；整体剩余有效开发与验收粗估仍为 **4–8 周**，SSO、供应商费用上限、跨主机和发布窗口另计。
+
+## 894. v4 §8／§11／§13.3 H10：暂停续接新 owner claim fence（2026-11-26）
+
+### 根因与修复
+
+§893 的绑定 admission task 到 claim 时仍进入 `_assert_resume_checkpoint()`，该 legacy reader 故意拒绝任何框架绑定 snapshot；真实隔离 PG 红测显示任务被转成 `failed`，所以只接上 outbox 并不能获得执行权。
+
+参考位置 → 解决的问题 → 本项目采用方式：`PostgresAgentTaskStore._claim_sync()` 的既有 Session→owner→task 锁序、`_adopt_runtime_owner()` 的单一 epoch fencing、`FrameworkMessageStages` 的冻结 source manifest reader → 新 owner 必须证明自己续接的是同一 paused Turn，不能因收到旧 outbox 就接管任意状态 → framework `manual_resume` 在原 claim 锁域内校验请求摘要、原始 paused message task/attempt、完整 binding、owner paused 状态、原 pause snapshot、Session pending pause、原 stage 与 prepared GraphInput；仅在每项相符时继续既有 `_claim_task_attempt()` 与 `_adopt_runtime_owner()`。漂移时任务进入 `recovery_required`，不增加 owner epoch、不开始图执行；legacy resume 仍使用原断言，v2 worker capability gate 仍拒绝未开放的 `manual_resume`。
+
+### TDD 与实际验证
+
+增加 claim 正例与三种改动事实负例（snapshot 被替换、Session 不再 paused、owner 状态变化）。生产改动前，原路径红测 **1 failed／9.68 秒**：task 状态从目标 `claimed` 变成 `failed`，根因为 legacy-only checkpoint guard。新 fence 实现后四种场景 **4 passed／13.28 秒**。完整受影响与依赖回归：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_runtime_binding_contract.py `
+  tests/test_runtime_binding_persistence.py tests/test_agent_v2_worker_contract.py `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6 qa_agent_test 127.0.0.1:55439；Redis 8.10.3 DB15 127.0.0.1:56379
+# 467 passed／68.80 秒；包含 P0 精确原样本及 capability gate
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/runtime/postgres_agent_task_store.py tests/test_framework_graph_input_asset.py
+git diff --check -- src/runtime/postgres_agent_task_store.py tests/test_framework_graph_input_asset.py
+# compileall 与 diff check 均 exit 0
+```
+
+正例验证新的 runtime owner epoch 增加 1 且归属 resume task；负例验证已改变的 checkpoint/session/owner 不发生接管。该组是隔离 PostgreSQL claim transaction 和本地 worker command contract；它没有调用 framework Dispatcher、SessionService 或 Deep Agents saver，故不代表真实独立 Worker 跨进程 checkpoint resume。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §8 原 checkpoint/owner fence；§11 暂停续接；§13.3 H07/H10；§15 续接依赖；P0 `messages` 样本复验 | §54 根因；§890–§893 原生 pause、绑定输入与 admission；§894 本步 | `Agent_Server/src/runtime/postgres_agent_task_store.py`；`tests/test_framework_graph_input_asset.py` | 生产改前 claim 红测 1 failed；正／负 claim 4 passed；联合隔离回归 467 passed，0 pytest skip；P0 精确样本同组通过；compileall／diff check 通过 | v2 capability／Dispatcher 仍关闭，因 SessionService 执行入口和 resume result stage 尚未完成；未验真正新 Worker + PostgreSQL saver、原生 `Command(resume=...)`、唯一结果／Session 投影，也未验暂停释放资源及恢复时重获。H07 全窗口、完整 P0 与 H10、A1/A2/A3/B/C/D/E/F、E3/E4 和发布验收仍开放 | 本节与 claim fence、回归测试同一提交；完整 ID 以本轮交付为准 |
+
+本步只完成暂停 predecessor 的新 owner claim 边界；未授权 Worker 执行此 operation，不代表完整 H10。下一步沿 SessionService/runtime result stage 接上原 native checkpoint resume 与唯一投影，然后再验证 pause cleanup 与新 resource lease acquisition。goal 继续 active；总体剩余时间估算仍为 **4–8 周有效开发与验收**，SSO、供应商预算、跨主机及发布窗口另计。
