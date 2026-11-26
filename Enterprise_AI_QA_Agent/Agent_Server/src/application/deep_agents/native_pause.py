@@ -18,6 +18,10 @@ FRAMEWORK_PAUSE_RESUME_TYPE = "framework_pause_resume"
 logger = logging.getLogger(__name__)
 
 
+class FrameworkPauseRecoveryRequired(RuntimeError):
+    """The saved application pause contract cannot authorize native resume."""
+
+
 class FrameworkPauseMiddleware(AgentMiddleware):
     """Pause only between committed LangGraph nodes, never by task cancellation."""
 

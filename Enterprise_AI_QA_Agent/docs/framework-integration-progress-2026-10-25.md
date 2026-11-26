@@ -35024,3 +35024,43 @@ git diff --check -- Agent_Server/src/application/runtime/runtime_service.py `
 | §11 暂停与资源生命周期；§13.3 H10；§8 原生 checkpoint 身份；§15 依赖顺序（P0 原生 `messages` 根因已核实、当前样本仍通过） | §53–§54 根因；§854 与 §888 当前 P0 复测；§887 topology；§888 stage v32；§889 本步 | `runtime_service.py`；`runtime_adapter.py`；`framework_graph_input.py`；`framework_approval_continuation.py`；`test_deep_agent_runtime_adapter.py`；`test_framework_harness_settings.py` | 原生暂停 probe／投影负测转绿；continuation 降级拒绝；最终 focused 8 passed；隔离 PG19／Redis 的受影响组 254 passed、0 skip（含 P0 原失败样本）；compileall／diff check 通过 | Runtime-bound TaskStore `/pause` admission 仍拒绝；暂停 snapshot 尚未经公开 API／真实暂停请求端到端提交；新 owner 从同 binding 原 checkpoint resume、临时资源释放／恢复重获尚未端到端验收。测试中的 RuntimeService 正例使用 AdapterStub native pause 值；固定 SDK 真图边界由 `InMemorySaver` 测试覆盖，非真实供应商。完整 P0 窗口、H07、A1/A2/A3/B/C/D/E/F、E3/E4 与发布验收仍待 | 本节、源码与测试同一提交；完整 ID 见本轮交付 |
 
 本步完成了“durable pause probe → 唯一 RuntimeService paused 投影 → 原生身份持久在 pending snapshot”的可验证出口，但不开放 runtime-bound `/pause`，也不代表 H10 或 v4 全系统完成。下一子步优先实现并验证 paused Session 的安全受理及新 owner 对原 checkpoint 的恢复闭环，再按 §15 推进其余阶段。goal 继续 active；整体剩余有效开发与验收估算仍为 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
+
+## 890. v4 §11／§13.3 H10：RuntimeService 原生暂停续接端口（2026-11-26）
+
+### 续接基线、P0 核验与范围
+
+从 `HEAD=81943a75f`（§889 runtime-bound pause probe 与 paused snapshot 投影）续接。工作区原有 v3 方案草稿和 `Agent_Server/.codex-logs/` 均保留原样，本步没有暂存或提交。按 §52 与 §53–§54 核对历史：§52 是 A2-1 已验证的部分投影后继；P0 原生 `messages` 差异根因在 §54，固定 Postgres saver 的并行 Delta history 必须按 task path 顺序回放，继续执行严格 native 比较。
+
+本步合并回归再次运行真实失败身份 `test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]`，该用例通过。它仅证明这条原生消息顺序样本在当前源码仍通过；P0 其它审批恢复窗口、四库一致恢复／部署出口与 H07 自然短租约首因仍未关闭，不把历史绿色扩大为全 P0 完成。
+
+### 依据与实现
+
+参考位置 → 解决的问题 → 本项目采用方式：`DeepAgentRuntimeAdapter` 的原生 `Command(resume=...)` 与 §887 `FrameworkNativePause` interrupt schema → 使用原 thread/checkpoint 中精确 interrupt 身份续接，而不是从 Session 快照重新执行 legacy 图 → 增加 `RuntimeService._resume_framework_pause()`，要求 paused Session snapshot、原 `FrameworkPreparedGraphInputAsset`、相同 `RuntimeBinding` 和当前 owner scope 一致；从持久 native pause 载荷提取原 interrupt ID/value，使用原 checkpoint namespace 续接。绑定快照缺少这些操作专属材料时立即拒绝进入 `_execute_state()`；legacy snapshot 路径保持原有行为。
+
+暂停投影和续接共用 `FrameworkNativePause` schema，统一校验 checkpoint、task path、turn 与 resume value，避免继续维护两套字段检查。续接沿既有 RuntimeService/Adapter 调用链传递新 owner、冻结模型输入、Harness 与 topology，并经现有 GraphInput 持久化回调记录本轮投影身份；没有新增调度器或新的 checkpoint 恢复分支。
+
+### TDD 与实际验证
+
+新增 RuntimeService 回归覆盖：bound paused snapshot 在新 owner epoch 下缺少原图输入时拒绝；有冻结 GraphInput 与新 projection identity 时，Adapter 收到原 interrupt resume 值、原 binding namespace 和新 owner，且不回落 legacy `_execute_state()`。固定 SDK pause 测试另以同一个 `InMemorySaver`、不同 Adapter 实例续接 checkpoint，并断言已完成工具仅执行一次。初次尝试将新 owner proof 与 `InMemorySaver` 直接组合，在原生终态证明要求 bound saver 的前置校验处失败，未到达续接断言；因此最终证据拆为 SDK 真图 checkpoint 续接和 RuntimeService AdapterStub owner 传播两部分，不将其描述成跨 Worker／真实 PG 新 owner 验收。
+
+本步实际执行：
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_deep_agent_runtime_adapter.py `
+  tests/test_framework_graph_input_asset.py `
+  tests/test_framework_pause_adapter.py `
+  tests/test_framework_harness_settings.py `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# 隔离服务预检确认 PostgreSQL 19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15 127.0.0.1:56379/15
+# 200 passed，80.31 秒，0 skip；包含 P0 原失败身份
+```
+
+本轮没有连接、重启或修改共享开发 PostgreSQL。RuntimeService 测试使用 AdapterStub；框架层 pause/resume 使用官方固定 SDK 与 `InMemorySaver`。没有真实供应商调用、独立 Worker 新 owner 接管、SessionService／TaskStore／Dispatcher 端到端或持久 checkpoint PostgreSQL 新 owner fencing 验收。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 用户暂停／资源生命周期；§13.3 H10；§8 原生 checkpoint 身份；§15 P0 先决样本复验 | §54 原因；§887 原生 pause 拓扑；§888 stage v32；§889 durable probe／paused 投影；§890 本步 | `runtime_service.py`、`native_pause.py`、`framework_graph_input.py`；`test_deep_agent_runtime_adapter.py`、`test_framework_graph_input_asset.py`、`test_framework_pause_adapter.py` | 隔离 PG19／Redis DB15 合并回归 200 passed、0 skip，含 P0 原样本；测试明确区分 SDK 原 checkpoint 与 AdapterStub owner 传递 | TaskStore `/pause` admission 与 Dispatcher 调用尚未接线；SessionService 新 owner 恢复、同 binding checkpoint 的真实 PG／独立 Worker fencing、结果资产与唯一终态投影、暂停时临时资源释放及继续时重获尚未端到端验证。H10、完整 P0/H07 与 A1/A2/A3/B/C/D/E/F、E3/E4、发布验收均继续开放 | 本节、6 个代码／测试文件同一提交；完整 ID 见交付 |
+
+本步只提供可验证的 RuntimeService 原生 pause continuation 端口，不开放用户暂停／恢复 API，不代表 H10 或 v4 全系统完成。goal 继续 active；整体剩余有效开发与验收粗估 **4–8 周**，身份平台、真实供应商预算、跨主机与发布窗口另计。

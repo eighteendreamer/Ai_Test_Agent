@@ -28,6 +28,30 @@ FRAMEWORK_PAUSE_VERSION_KEY = "framework_pause_version"
 FRAMEWORK_PAUSE_MESSAGE_STAGE_VERSION = 32
 
 
+class FrameworkNativePause(BaseModel):
+    """Exact application projection of one durable pause interrupt."""
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    schema_version: Literal[1]
+    protocol: Literal["enterprise_ai_qa_agent.framework_pause.v1"]
+    turn_id: str = Field(min_length=1)
+    boundary: Literal["before_model", "after_model"]
+    reason: str
+    interrupt_id: str = Field(min_length=1)
+    checkpoint_id: str = Field(min_length=1)
+    task_id: str = Field(min_length=1)
+    task_name: str = Field(min_length=1)
+    task_path: list[str]
+    resume_value: dict[str, str]
+
+    @model_validator(mode="after")
+    def verify_resume_identity(self):
+        if (not self.task_path or any(not part for part in self.task_path)
+            or self.resume_value != {"type": "framework_pause_resume", "turn_id": self.turn_id}):
+            raise ValueError("Framework native pause resume identity is invalid")
+        return self
+
+
 class FrameworkTerminalEventPreparation(BaseModel):
     """Frozen intent rules; checkpoint time is not an application commit time."""
     model_config = ConfigDict(extra="forbid", frozen=True)

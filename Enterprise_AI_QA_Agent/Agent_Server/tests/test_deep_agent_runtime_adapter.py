@@ -1874,6 +1874,92 @@ async def test_bound_pause_probe_projects_a_frozen_native_pause_snapshot():
 
 
 @pytest.mark.asyncio
+async def test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner():
+    from src.runtime.execution_context import current_framework_owner, framework_owner_scope
+    from src.schemas.framework_graph_input import FrameworkProjectionIdentity, parse_graph_input_asset
+    from src.schemas.runtime_binding import RuntimeExecutionOwner
+    from tests.test_runtime_binding_persistence import make_binding
+
+    session = _runtime_session("session-bound-framework-pause-resume")
+    turn_id = "turn-bound-framework-pause-resume"
+    binding = make_binding(session.id, turn_id)
+    first_owner = RuntimeExecutionOwner(binding=binding, owner_epoch=1, owner_token="owner-token-1",
+        task_id="pause-task", attempt_id="pause-attempt", worker_id="pause-worker")
+    next_owner = RuntimeExecutionOwner(binding=binding, owner_epoch=2, owner_token="owner-token-2",
+        task_id="resume-task", attempt_id="resume-attempt", worker_id="resume-worker")
+    pause_value = {
+        "schema_version": 1,
+        "protocol": "enterprise_ai_qa_agent.framework_pause.v1",
+        "turn_id": turn_id,
+        "boundary": "after_model",
+        "reason": "pause after the current operation",
+        "interrupt_id": "pause-interrupt",
+        "checkpoint_id": "pause-checkpoint",
+        "task_id": "pause-node-task",
+        "task_name": "framework_pause.after_model",
+        "task_path": ["framework_pause.after_model"],
+        "resume_value": {"type": "framework_pause_resume", "turn_id": turn_id},
+    }
+    adapter_requests = []
+    graph_inputs = []
+    adapter_owners = []
+
+    class AdapterStub:
+        async def execute(self, request):
+            adapter_requests.append(request)
+            adapter_owners.append(current_framework_owner())
+            if request.resume is None:
+                return DeepAgentRuntimeResult(output_text="", metadata={"stage": "DA-E1",
+                    "native_pause": pause_value})
+            return DeepAgentRuntimeResult(output_text="RESUMED_FROM_NATIVE_CHECKPOINT", metadata={"stage": "DA-E1"})
+
+    async def capture_graph_input(asset):
+        graph_inputs.append(asset)
+
+    async def durable_pause_probe():
+        return False, ""
+
+    runtime = RuntimeService(graph=None, model_runtime_service=_ModelRuntimeStub(),
+        tool_runtime_service=object(), tool_registry=ToolRegistry(), runtime_control=RuntimeControlRegistry(),
+        deep_agent_bound_runtime_adapter=AdapterStub(), deep_agent_enabled=True)
+    runtime.register_pause_probe(session.id, durable_pause_probe)
+    first_identity = FrameworkProjectionIdentity(binding=binding, assistant_message_id="pause-assistant",
+        snapshot_id="pause-snapshot", snapshot_version=1, snapshot_created_at=datetime.now(UTC))
+    with framework_owner_scope(first_owner):
+        paused = await runtime.execute_turn(session,
+            _runtime_request(session.id, turn_id).model_copy(update={"runtime_binding": binding}),
+            on_graph_input=capture_graph_input, projection_identity=first_identity)
+
+    assert paused.snapshot.stage == "paused"
+    assert len(graph_inputs) == 1
+    resumed_identity = FrameworkProjectionIdentity(binding=binding, assistant_message_id="resume-assistant",
+        snapshot_id="resume-snapshot", snapshot_version=2, snapshot_created_at=datetime.now(UTC))
+    from src.application.deep_agents.native_pause import FrameworkPauseRecoveryRequired
+
+    with framework_owner_scope(next_owner), pytest.raises(FrameworkPauseRecoveryRequired,
+        match="frozen graph input and projection identity"):
+        await runtime.resume_turn(session, paused.snapshot, "operator resumed")
+    assert len(adapter_requests) == 1
+    with framework_owner_scope(next_owner):
+        resumed = await runtime.resume_turn(session, paused.snapshot, "operator resumed",
+            framework_graph_input=graph_inputs[0], projection_identity=resumed_identity,
+            on_graph_input=capture_graph_input)
+
+    assert resumed.output_text == "RESUMED_FROM_NATIVE_CHECKPOINT"
+    assert len(adapter_requests) == 2
+    assert adapter_owners == [first_owner, next_owner]
+    assert adapter_requests[1].resume == {pause_value["interrupt_id"]: pause_value["resume_value"]}
+    assert adapter_requests[1].continue_from_checkpoint is False
+    assert adapter_requests[1].turn_id == binding.turn_id
+    assert adapter_requests[1].checkpoint_namespace == binding.checkpoint_namespace
+    assert adapter_requests[1].context == graph_inputs[0]["context"]
+    assert graph_inputs[0]["runtime_preparation"]["identity"]["binding"] == binding.model_dump(mode="json")
+    resumed_input = parse_graph_input_asset(graph_inputs[1])
+    assert resumed_input.runtime_preparation.identity == resumed_identity
+    assert resumed_input.feature_flags == parse_graph_input_asset(graph_inputs[0]).feature_flags
+
+
+@pytest.mark.asyncio
 async def test_graph_input_persistence_failure_prevents_adapter_execution():
     class AdapterStub:
         async def execute(self, request):

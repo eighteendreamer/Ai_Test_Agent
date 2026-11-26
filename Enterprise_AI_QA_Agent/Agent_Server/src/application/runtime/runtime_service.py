@@ -18,6 +18,7 @@ from src.application.models.model_runtime_service import ModelRuntimeService
 from src.application.models.framework_model_call_policy import FrameworkExecutionDeadlineExceeded
 from src.application.deep_agents import DeepAgentRuntimeAdapter, DeepAgentRuntimeRequest
 from src.application.deep_agents.runtime_adapter import _pilot_stage
+from src.application.deep_agents.native_pause import FrameworkPauseRecoveryRequired
 from src.application.deep_agents.framework_transcript import append_turn_input, require_closed_transcript
 from src.application.context.framework_context_service import FrameworkContextService
 from src.schemas.framework_transcript import (
@@ -85,7 +86,7 @@ from src.schemas.framework_approval import FrameworkContinuationPlan
 from src.schemas.framework_transcript import FrameworkTranscriptAsset
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.framework_graph_input import (
-    FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkProjectionIdentity,
+    FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkNativePause, FrameworkProjectionIdentity,
     FrameworkRuntimePreparation, RESULT_PROJECTION_VERSION_KEY,
     FrameworkTerminalEventPreparation, TERMINAL_EVENT_PREPARATION_KEY,
 )
@@ -417,16 +418,50 @@ class RuntimeService:
         on_model_chunk: Callable[[str], Awaitable[None]] | None,
         on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
         continuation_plan: FrameworkContinuationPlan | None = None,
+        framework_graph_input=None,
         projection_identity: FrameworkProjectionIdentity | None = None,
         returned_event_offset: int = 0,
     ) -> RuntimeTurnResult:
         """Run the staged Deep Agents pilot while preserving result contracts."""
+        if framework_graph_input is not None:
+            from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, parse_graph_input_asset
+
+            framework_graph_input = parse_graph_input_asset(framework_graph_input)
+            if not isinstance(framework_graph_input, FrameworkPreparedGraphInputAsset):
+                raise FrameworkPauseRecoveryRequired("Framework pause resume requires its original prepared graph input")
         if request.runtime_binding is not None:
             owner = current_framework_owner()
             if owner is None or owner.binding != request.runtime_binding:
                 raise RuntimeError("Bound runtime requires its captured execution owner")
+        if framework_graph_input is not None:
+            frozen_binding = framework_graph_input.runtime_preparation.identity.binding
+            mismatch_fields = []
+            if request.runtime_binding is None or frozen_binding != request.runtime_binding:
+                mismatch_fields.append("runtime_binding")
+            if framework_graph_input.session_id != session.id:
+                mismatch_fields.append("session_id")
+            if framework_graph_input.turn_id != request.turn_id:
+                mismatch_fields.append("turn_id")
+            if framework_graph_input.model_key != state.get("selected_model_key"):
+                mismatch_fields.append("model_key")
+            if (framework_graph_input.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY)
+                != state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY)):
+                mismatch_fields.append(FRAMEWORK_PAUSE_VERSION_KEY)
+            if (request.runtime_binding is None or framework_graph_input.runtime_preparation.initial_state
+                .get("context_bundle", {}).get("runtime_binding") != request.runtime_binding.model_dump(mode="json")):
+                mismatch_fields.append("prepared_runtime_binding")
+            if mismatch_fields:
+                logger.error("framework_pause_resume_input_rejected", extra={
+                    "session_id": session.id, "turn_id": request.turn_id,
+                    "binding_id": frozen_binding.binding_id, "mismatch_fields": tuple(mismatch_fields)})
+                raise FrameworkPauseRecoveryRequired(
+                    "Framework pause resume differs from its frozen runtime preparation: "
+                    + ", ".join(mismatch_fields))
+            if (projection_identity is not None and projection_identity.binding != frozen_binding):
+                raise FrameworkPauseRecoveryRequired("Framework pause result identity differs from its original binding")
         if projection_identity is not None and (
-            projection_identity.binding != request.runtime_binding or on_graph_input is None
+            projection_identity.binding != request.runtime_binding
+            or (on_graph_input is None and framework_graph_input is None)
         ):
             raise ValueError("Projection identity requires its bound graph-input persistence callback")
         async def on_subagent_event(item: dict[str, Any]) -> None:
@@ -472,6 +507,11 @@ class RuntimeService:
             previous_messages=session.messages,
             original_materials=original_tool_materials,
         )
+        if framework_graph_input is not None and (
+            list(state.get("model_visible_tool_keys") or []) != framework_graph_input.business_tool_keys
+            or sorted(str(key) for key in interrupt_on) != framework_graph_input.interrupt_tool_keys
+        ):
+            raise FrameworkPauseRecoveryRequired("Framework pause resume tool topology differs from its frozen graph input")
         adapter_context = dict(state["context_bundle"] if request.runtime_binding is not None
             and request.runtime_binding.runtime_version in IDENTITY_CONTEXT_RUNTIME_VERSIONS else request.context)
         if request.runtime_binding is None:
@@ -480,7 +520,8 @@ class RuntimeService:
         pause_probe = None
         if pause_version is not None:
             if (type(pause_version) is not int or pause_version != FRAMEWORK_PAUSE_VERSION
-                or request.runtime_binding is None or projection_identity is None or on_graph_input is None):
+                or request.runtime_binding is None or projection_identity is None
+                or (on_graph_input is None and framework_graph_input is None)):
                 raise ValueError("Framework pause requires its original bound prepared graph input")
 
             async def durable_pause_probe():
@@ -530,11 +571,28 @@ class RuntimeService:
             structured_output_version=state["context_bundle"].get("framework_structured_output_version"),
             summary_coverage_version=state["context_bundle"].get(SUMMARY_COVERAGE_VERSION_KEY),
         )
+        if framework_graph_input is not None:
+            adapter_request = replace(adapter_request,
+                model_key=framework_graph_input.model_key,
+                checkpoint_namespace=framework_graph_input.checkpoint_namespace,
+                system_prompt=framework_graph_input.system_prompt,
+                messages=deepcopy(framework_graph_input.messages),
+                framework_messages=deepcopy(framework_graph_input.framework_messages),
+                context=deepcopy(framework_graph_input.context),
+                read_only_filesystem_enabled=framework_graph_input.feature_flags["read_only_filesystem"],
+                cognitive_planning_enabled=framework_graph_input.feature_flags["cognitive_planning"],
+                cognitive_subagents_enabled=framework_graph_input.feature_flags["cognitive_subagents"],
+                structured_output_version=framework_graph_input.feature_flags.get("structured_output_version"),
+                summary_coverage_version=framework_graph_input.feature_flags.get("summary_coverage_version"))
         # Only original prepared Turns select this format. Continuations read
         # it from the original stage via their owned plan, never caller/pending
         # metadata or the replacement Worker's current configuration.
         harness_settings = None
-        if projection_identity is not None:
+        if framework_graph_input is not None:
+            harness_settings = framework_graph_input.harness_settings
+            if harness_settings is None:
+                raise FrameworkPauseRecoveryRequired("Framework pause resume has no frozen harness settings")
+        elif projection_identity is not None:
             harness_settings = (FrameworkHarnessSettings.capture(adapter_request, pilot_stage=pilot_stage)
                 if continuation_plan is None else continuation_plan.harness_settings)
         state["context_bundle"].pop(HARNESS_SETTINGS_KEY, None)
@@ -558,7 +616,7 @@ class RuntimeService:
             from src.schemas.framework_graph_input import graph_input_asset
             from src.schemas.framework_verification_projection import VERIFICATION_PREPARATION_KEY
 
-            if projection_identity is not None and continuation_plan is None:
+            if projection_identity is not None and continuation_plan is None and framework_graph_input is None:
                 from src.application.testing.verification_service import VerificationService
 
                 # Overwrite external context on first admission. Approval
@@ -579,7 +637,7 @@ class RuntimeService:
 
             if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"]:
                 FrameworkTerminalEventPreparation.model_validate(state["context_bundle"][TERMINAL_EVENT_PREPARATION_KEY])
-            if projection_identity is not None and (
+            if projection_identity is not None and framework_graph_input is None and (
                 (continuation_plan is None and state["context_bundle"].get(RESULT_PROJECTION_VERSION_KEY) == 1)
                 or TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"]
             ):
@@ -601,7 +659,7 @@ class RuntimeService:
                 context=adapter_request.context,
                 business_tool_keys=list(state.get("model_visible_tool_keys") or []),
                 interrupt_tool_keys=sorted(str(key) for key in adapter_request.interrupt_on),
-                feature_flags={
+                feature_flags=(deepcopy(framework_graph_input.feature_flags) if framework_graph_input is not None else {
                     "read_only_filesystem": adapter_request.read_only_filesystem_enabled,
                     "cognitive_planning": adapter_request.cognitive_planning_enabled,
                     "cognitive_subagents": adapter_request.cognitive_subagents_enabled,
@@ -620,7 +678,7 @@ class RuntimeService:
                     **({"terminal_event_projection_version": 1}
                         if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"] else {}),
                     **({FRAMEWORK_PAUSE_VERSION_KEY: pause_version} if pause_version is not None else {}),
-                },
+                }),
                 runtime_preparation=(FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
                     if projection_identity is not None else None),
             )
@@ -799,23 +857,14 @@ class RuntimeService:
         self, session: SessionRecord, state: dict[str, Any], *, result, pilot_stage: str,
         native_pause: dict[str, Any], projection_identity: FrameworkProjectionIdentity | None,
     ) -> RuntimeTurnResult:
-        required = {"schema_version", "protocol", "turn_id", "boundary", "reason", "interrupt_id",
-            "checkpoint_id", "task_id", "task_name", "task_path", "resume_value"}
+        try:
+            pause = FrameworkNativePause.model_validate(native_pause)
+        except ValidationError:
+            pause = None
         binding = projection_identity.binding if projection_identity is not None else None
         if (binding is None or binding.session_id != session.id or binding.turn_id != state.get("turn_id")
             or state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
-            or not isinstance(native_pause, dict) or set(native_pause) != required
-            or type(native_pause.get("schema_version")) is not int
-            or native_pause.get("schema_version") != FRAMEWORK_PAUSE_VERSION
-            or native_pause.get("protocol") != "enterprise_ai_qa_agent.framework_pause.v1"
-            or native_pause.get("turn_id") != binding.turn_id
-            or native_pause.get("boundary") not in {"before_model", "after_model"}
-            or not isinstance(native_pause.get("reason"), str)
-            or any(not isinstance(native_pause.get(key), str) or not native_pause[key]
-                for key in ("interrupt_id", "checkpoint_id", "task_id", "task_name"))
-            or not isinstance(native_pause.get("task_path"), list) or not native_pause["task_path"]
-            or any(not isinstance(part, str) or not part for part in native_pause["task_path"])
-            or native_pause.get("resume_value") != {"type": "framework_pause_resume", "turn_id": binding.turn_id}
+            or pause is None or pause.turn_id != binding.turn_id
             or result.output_text or result.interrupts or result.native_interrupts
             or result.metadata.get("native_terminal") is not None):
             logger.error("framework_native_pause_projection_rejected", extra={
@@ -824,7 +873,7 @@ class RuntimeService:
                 "error_type": "pause_checkpoint_contract_mismatch"})
             raise ValueError("Deep Agents pause result differs from its frozen native checkpoint contract")
 
-        pause = deepcopy(native_pause)
+        pause = pause.model_dump(mode="json")
         reason = pause["reason"]
         state["model_response_summary"] = {
             "mode": "paused", "harness": "deepagents", "pilot_stage": pilot_stage,
@@ -1473,10 +1522,24 @@ class RuntimeService:
         resume_reason: str,
         on_model_chunk: Callable[[str], Awaitable[None]] | None = None,
         event_queue: asyncio.Queue | None = None,
+        framework_graph_input=None,
+        projection_identity: FrameworkProjectionIdentity | None = None,
+        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_runtime_result: Callable[[RuntimeTurnResult], Awaitable[None]] | None = None,
     ) -> RuntimeTurnResult:
         with self._runtime_control.execution_scope(session.id), graph_event_scope(event_queue):
+            continuation_options = {}
+            if framework_graph_input is not None:
+                continuation_options["framework_graph_input"] = framework_graph_input
+            if projection_identity is not None:
+                continuation_options["projection_identity"] = projection_identity
+            if on_graph_input is not None:
+                continuation_options["on_graph_input"] = on_graph_input
+            if on_runtime_result is not None:
+                continuation_options["on_runtime_result"] = on_runtime_result
             return await self._resume_turn(
                 session, snapshot, resume_reason, on_model_chunk=on_model_chunk, event_queue=event_queue,
+                **continuation_options,
             )
 
     async def _resume_turn(
@@ -1486,9 +1549,28 @@ class RuntimeService:
         resume_reason: str,
         on_model_chunk: Callable[[str], Awaitable[None]] | None = None,
         event_queue: asyncio.Queue | None = None,
+        framework_graph_input=None,
+        projection_identity: FrameworkProjectionIdentity | None = None,
+        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
+        on_runtime_result: Callable[[RuntimeTurnResult], Awaitable[None]] | None = None,
     ) -> RuntimeTurnResult:
         state = self._state_from_snapshot(session, snapshot)
         await self._attach_session_resources(state)
+        binding_data = (snapshot.graph_state.get("context_bundle") or {}).get("runtime_binding")
+        if binding_data is not None:
+            if snapshot.stage != "paused":
+                raise FrameworkPauseRecoveryRequired(
+                    "Framework-bound snapshots require their operation-specific continuation"
+                )
+            if framework_graph_input is None or projection_identity is None or on_graph_input is None:
+                raise FrameworkPauseRecoveryRequired(
+                    "Framework pause resume requires its frozen graph input and projection identity"
+                )
+            return await self._resume_framework_pause(session, snapshot, state, resume_reason,
+                framework_graph_input=framework_graph_input, projection_identity=projection_identity,
+                on_graph_input=on_graph_input, on_model_chunk=on_model_chunk, on_runtime_result=on_runtime_result)
+        if any(value is not None for value in (framework_graph_input, projection_identity, on_graph_input)):
+            raise ValueError("Framework pause continuation inputs cannot be supplied for a legacy snapshot")
         if state.get("pending_turn", {}).get("waiting_tool"):
             return await self._resume_waiting_tool(session, state, on_model_chunk=on_model_chunk)
         state["control_state"] = "resuming"
@@ -1504,6 +1586,75 @@ class RuntimeService:
             snapshot_stage=snapshot.stage,
         )
         return await self._execute_state(session, state, on_model_chunk=on_model_chunk)
+
+    async def _resume_framework_pause(
+        self,
+        session: SessionRecord,
+        snapshot: SessionSnapshot,
+        state: dict[str, Any],
+        resume_reason: str,
+        *,
+        framework_graph_input,
+        projection_identity: FrameworkProjectionIdentity,
+        on_graph_input: Callable[[dict[str, Any]], Awaitable[None]],
+        on_model_chunk: Callable[[str], Awaitable[None]] | None,
+        on_runtime_result: Callable[[RuntimeTurnResult], Awaitable[None]] | None,
+    ) -> RuntimeTurnResult:
+        from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, parse_graph_input_asset
+
+        owner = current_framework_owner()
+        try:
+            binding = RuntimeBinding.model_validate(state["context_bundle"]["runtime_binding"])
+            prepared = parse_graph_input_asset(framework_graph_input)
+        except (KeyError, ValidationError, ValueError) as exc:
+            raise FrameworkPauseRecoveryRequired("Framework pause resume identity is invalid") from exc
+        pending = state.get("pending_turn") or {}
+        pause_value = pending.get("native_pause")
+        summary_pause = (state.get("model_response_summary") or {}).get("native_pause")
+        try:
+            pause = FrameworkNativePause.model_validate(pause_value)
+        except ValidationError as exc:
+            raise FrameworkPauseRecoveryRequired("Framework pause snapshot has an invalid native interrupt") from exc
+        pause = pause.model_dump(mode="json")
+        if (owner is None or owner.binding != binding or owner.binding.session_id != session.id
+            or projection_identity.binding != binding or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
+            or prepared.runtime_preparation.identity.binding != binding
+            or prepared.session_id != session.id or prepared.turn_id != binding.turn_id
+            or snapshot.stage != "paused" or state.get("turn_id") != binding.turn_id
+            or pending.get("turn_id") != binding.turn_id or pause_value != pause or pause != summary_pause
+            or pause["turn_id"] != binding.turn_id
+            or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
+            or state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION):
+            logger.error("framework_pause_resume_rejected", extra={"session_id": session.id,
+                "turn_id": state.get("turn_id"), "binding_id": binding.binding_id,
+                "owner_task_id": owner.task_id if owner is not None else "",
+                "error_type": "pause_checkpoint_contract_mismatch"})
+            raise FrameworkPauseRecoveryRequired("Framework pause resume differs from its original checkpoint contract")
+
+        persisted_events = len(state["event_log"])
+        state.update(pending_turn={}, termination_reason="", control_state="resuming",
+            interrupt_requested=False, interrupt_reason="")
+        state["_deep_agent_resume"] = {pause["interrupt_id"]: pause["resume_value"]}
+        await append_graph_event_durable(state, "turn.resumed", "deepagents.pause",
+            "Owned native pause continuation started.", snapshot_id=snapshot.id,
+            checkpoint_id=pause["checkpoint_id"], interrupt_id=pause["interrupt_id"],
+            resume_reason=resume_reason or "manual_resume", resume_at="native_checkpoint")
+        request = ExecutionRequest(session_id=session.id, turn_id=state["turn_id"], trace_id=state["trace_id"],
+            user_message=state["user_message"], normalized_input=state["normalized_input"],
+            mode_key=state["mode_key"], agent_key=state["selected_agent_key"], model_key=state["selected_model_key"],
+            skill_keys=state["requested_skill_keys"], context=dict(state["context_bundle"]), runtime_binding=binding)
+        settings = prepared.harness_settings
+        if settings is None:
+            raise FrameworkPauseRecoveryRequired("Framework pause resume has no frozen harness settings")
+        result = await self._execute_observed(session, request, state,
+            lambda: self._execute_deep_agent_turn(session, request, state=state,
+                pilot_stage=settings.pilot_stage, on_model_chunk=on_model_chunk,
+                framework_graph_input=prepared, projection_identity=projection_identity,
+                on_graph_input=on_graph_input, returned_event_offset=persisted_events))
+        result.events = result.events[persisted_events:]
+        if on_runtime_result is not None:
+            await on_runtime_result(result)
+        return result
 
     def _park_tool_result(self, session, state, record):
         park_tool_wait(state, record)

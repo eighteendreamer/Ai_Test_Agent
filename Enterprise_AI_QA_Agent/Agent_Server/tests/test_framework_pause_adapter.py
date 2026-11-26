@@ -184,3 +184,57 @@ async def test_native_pause_after_tool_checkpoint_does_not_repeat_completed_tool
     assert resumed.output_text == "finished"
     assert model.calls == 2
     assert tool_calls == ["once"]
+
+
+@pytest.mark.asyncio
+async def test_new_adapter_instance_resumes_the_same_native_pause_checkpoint_without_replaying_tool():
+    session_id, turn_id = "session-pause", "turn-pause"
+    probe = PauseProbe()
+    tool_calls = []
+
+    @tool
+    async def inspect_value(value: str) -> str:
+        """Return one deterministic test value."""
+        tool_calls.append(value)
+        return value
+
+    model = CountedModel(
+        responses=[
+            AIMessage(content="", tool_calls=[{"name": "inspect_value", "args": {"value": "once"},
+                "id": "inspect-once", "type": "tool_call"}]),
+            AIMessage(content="finished"),
+        ],
+        after_invoke=lambda: setattr(probe, "requested", model.calls == 1),
+    )
+    saver = InMemorySaver()
+
+    async def resolve(_key):
+        return model
+
+    def new_adapter():
+        return DeepAgentRuntimeAdapter(model_resolver=resolve, checkpointer_factory=lambda: nullcontext(saver))
+
+    async def execute(*, resume=None):
+        return await new_adapter().execute(DeepAgentRuntimeRequest(
+            session_id=session_id,
+            turn_id=turn_id,
+            trace_id="trace-pause",
+            model_key="fake-pause-model",
+            system_prompt="Complete the requested work.",
+            messages=[{"role": "user", "content": "Run the requested work."}],
+            business_tools=[inspect_value],
+            pause_probe=probe,
+            resume=resume,
+        ))
+
+    paused = await execute()
+    pause = _pause_interrupt(paused, boundary="after_model")
+    assert model.calls == 1
+    assert tool_calls == []
+
+    probe.requested = False
+    resumed = await execute(resume={pause["interrupt_id"]: pause["resume_value"]})
+
+    assert resumed.output_text == "finished"
+    assert model.calls == 2
+    assert tool_calls == ["once"]

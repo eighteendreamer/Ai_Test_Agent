@@ -54,6 +54,35 @@ def test_prepared_graph_input_round_trip_and_nested_copy():
     assert copied.schema_version == 2
 
 
+@pytest.mark.parametrize("field", ["resume_value", "task_path", "checkpoint_id"])
+def test_framework_native_pause_identity_rejects_checkpoint_or_resume_drift(field):
+    from src.schemas.framework_graph_input import FrameworkNativePause
+
+    pause = {
+        "schema_version": 1,
+        "protocol": "enterprise_ai_qa_agent.framework_pause.v1",
+        "turn_id": "turn-pause-contract",
+        "boundary": "after_model",
+        "reason": "pause at the current graph boundary",
+        "interrupt_id": "interrupt-pause-contract",
+        "checkpoint_id": "checkpoint-pause-contract",
+        "task_id": "task-pause-contract",
+        "task_name": "framework_pause.after_model",
+        "task_path": ["framework_pause.after_model"],
+        "resume_value": {"type": "framework_pause_resume", "turn_id": "turn-pause-contract"},
+    }
+    assert FrameworkNativePause.model_validate(pause).model_dump() == pause
+    changed = deepcopy(pause)
+    if field == "resume_value":
+        changed[field]["turn_id"] = "other-turn"
+    elif field == "task_path":
+        changed[field] = []
+    else:
+        changed[field] = ""
+    with pytest.raises(ValueError):
+        FrameworkNativePause.model_validate(changed)
+
+
 @pytest.mark.parametrize("changed", [None, "missing_flag", "missing_marker", "bool_flag", "future_flag",
     "future_schema", "bool_schema", "unknown_field", "bad_stage", "missing_stage", "missing_source", "future_source", "missing_result"])
 def test_terminal_event_rules_require_prepared_stage21_and_preserve_legacy(changed):
