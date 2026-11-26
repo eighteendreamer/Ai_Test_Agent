@@ -35946,3 +35946,35 @@ docker rm -f aiqa-v4-redis-test-vector-a3
 | A3／§10.1、§11、§13.3 H06；§15 | §860–§872 历史实现；§911 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`；本步无源码修改 | 临时 RediSearch DB0 八模式 8 passed／0 skip；容器使用后已清理 | 真实 embedding provider、常驻/跨主机 Worker、更多副本资源、H07、A3 总验收及 A1/A2/B/C/D/E/F、E3/E4、容量/SLO、发布门继续开放 | 待本步记录提交 |
 
 本节只关闭 A3 Memory 八路径当前 HEAD 的本机 live 回归，不把临时容器和固定向量结果扩大为 A3 或全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 912. v4 A3／§10.1、§11、§13.3 H06：Compaction ownership 与非 RediSearch Memory 合同复验（2026-11-27）
+
+### TDD／环境失败与范围收敛
+
+本步尝试在常驻隔离 Redis DB15 上复验 `test_live_compaction_ownership.py`、Memory service 和 rebuild dispatch。真实运行在 29 项通过后，于第一个 `vector_harness` 用例因 `Redis vector indexes require logical database 0; configured db is 15` setup error；副本/索引四项明确依赖 RediSearch DB0。本轮临时 DB0 容器授权仅用于 §911 Memory 八路径，未扩展到这四项，因此保留失败，不通过改配置或跳过断言伪造绿色。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_compaction_ownership.py `
+  tests/test_memory_vector_rebuild.py `
+  tests/test_vector_rebuild_task_dispatch.py -q -x -rs --tb=short
+# 首次：29 passed 后 1 setup error（DB15 拒绝 vector_harness）。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_compaction_ownership.py `
+  tests/test_memory_vector_rebuild.py `
+  tests/test_vector_rebuild_task_dispatch.py `
+  -k "not late_old_replica and not stale_rebuild_snapshot and not current_rebuild and not memory_row_revision" `
+  -q -x -rs --tb=short
+# 隔离 PG19／Redis DB15：42 passed、4 deselected／22.47 秒；deselect 仅为明确需要 DB0 的四个 vector_harness 用例。
+```
+
+本步关闭的是非 RediSearch compaction ownership、Memory rebuild service 与 handler dispatch 的当前回归出口；DB0 副本/索引四项、真实 embedding provider、跨主机 Worker、H07、A3 总体验收及其它阶段仍开放。未修改生产代码、依赖、共享服务或 Worker capability gate。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06；§15 | §912 本步；承接 §860–§872、§911 | `Agent_Server/tests/test_live_compaction_ownership.py`、`test_memory_vector_rebuild.py`、`test_vector_rebuild_task_dispatch.py`；本步无源码修改 | 原始入口 29 passed／1 DB0 setup error；按服务边界 42 passed／4 deselected | 4 个 RediSearch DB0 vector_harness 用例需单独授权环境；A3 其余、H07 与 A1/A2/B/C/D/E/F、E3/E4、容量/SLO、发布门继续开放 | 待本步记录提交 |
+
+本节不把 DB15 上的非向量通过项或显式 deselect 当作 A3 全部通过；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
