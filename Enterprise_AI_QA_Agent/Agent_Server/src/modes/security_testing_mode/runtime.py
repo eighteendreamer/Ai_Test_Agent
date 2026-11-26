@@ -118,6 +118,7 @@ from src.modes.security_testing_mode.scenario_incremental_planner import (
     SecurityScenarioIncrementalPlanner,
 )
 from src.modes.security_testing_mode.security_graph_store import SecurityGraphStore
+from src.runtime.execution_context import current_framework_owner
 from src.modes.security_testing_mode.security_bug_service import SecurityBugService
 from src.modes.security_testing_mode.security_bug_store import InMemorySecurityBugStore
 from src.modes.security_testing_mode.severity_evaluator import SeverityEvaluator
@@ -3248,6 +3249,23 @@ class SecurityTestingModeRuntime:
             task.observations.append(value)
 
     async def _wait_for_worker_sessions(
+        self,
+        child_session_ids: list[str],
+        *,
+        overall_timeout_seconds: float = 60.0,
+    ) -> list[Any]:
+        if not any(child_session_ids) or current_framework_owner() is None:
+            return await self._poll_for_worker_sessions(
+                child_session_ids, overall_timeout_seconds=overall_timeout_seconds,
+            )
+        async with self._coordinator_runtime_service.worker_activity_wait(
+            source="security_runtime_specialist_sessions",
+        ):
+            return await self._poll_for_worker_sessions(
+                child_session_ids, overall_timeout_seconds=overall_timeout_seconds,
+            )
+
+    async def _poll_for_worker_sessions(
         self,
         child_session_ids: list[str],
         *,

@@ -722,6 +722,70 @@ async def test_root_activity_excludes_security_subagent_wait_inside_running_work
         assert cur.fetchone()["count"] == 2
 
 
+@pytest.mark.asyncio
+async def test_root_activity_excludes_security_runtime_specialist_wait_inside_running_worker(model_calls_harness):
+    """Security's direct analysis specialist wait must share the Worker activity journal."""
+    from types import SimpleNamespace
+
+    from src.application.orchestration.coordinator_runtime_service import CoordinatorRuntimeService
+    from src.core.config import Settings
+    from src.modes.security_testing_mode.runtime import SecurityTestingModeRuntime
+    from src.registry.agents import AgentRegistry
+    from src.runtime.execution_context import framework_owner_scope
+
+    h = model_calls_harness
+    await h.calls.freeze(h.owner, policy(h))
+    await begin(h)
+
+    class ChildSessions:
+        def __init__(self):
+            self.reads = 0
+
+        async def get_session(self, _session_id):
+            self.reads += 1
+            status = SessionStatus.running if self.reads == 1 else SessionStatus.completed
+            return SimpleNamespace(status=status, id="child-session")
+
+    coordinator_runtime = CoordinatorRuntimeService(
+        settings=Settings.model_validate(h.settings.model_dump(mode="json")),
+        store=h.store,
+        session_service=None,
+        agent_registry=AgentRegistry(),
+    )
+    coordinator_runtime.set_agent_task_store(h.tasks)
+    sessions = ChildSessions()
+    runtime = SecurityTestingModeRuntime(
+        coordinator_runtime_service=coordinator_runtime,
+        session_store=sessions,
+    )
+    with framework_owner_scope(h.owner):
+        settled = await runtime._wait_for_worker_sessions(["child-session"], overall_timeout_seconds=1)
+    assert sessions.reads == 2 and [item.status for item in settled] == [SessionStatus.completed]
+    await h.tasks.finish(h.task, status="completed", result_status="completed")
+
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT payload FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s ORDER BY event_sequence",
+            (h.session_id, h.task.id, "framework_worker_activity_wait"),
+        )
+        wait_rows = cur.fetchall()
+    assert len(wait_rows) == 2, (
+        "the security runtime specialist wait must persist its start and completion boundaries; "
+        f"found {len(wait_rows)}"
+    )
+    assert [row["payload"]["framework_worker_activity_wait"]["event"]["transition"]
+        for row in wait_rows] == ["started", "finished"]
+    await runtime._wait_for_worker_sessions(["child-session"], overall_timeout_seconds=1)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT COUNT(*) AS count FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id'=%s AND payload ? %s",
+            (h.session_id, h.task.id, "framework_worker_activity_wait"),
+        )
+        assert cur.fetchone()["count"] == 2
+
+
 def test_worker_activity_subtracts_only_complete_nested_waits():
     from src.schemas.framework_worker_activity import (
         FrameworkWorkerActivity, WorkerActivityEvent, WorkerActivityWaitEvent,

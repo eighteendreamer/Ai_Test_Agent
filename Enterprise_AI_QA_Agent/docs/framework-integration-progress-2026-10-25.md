@@ -34776,3 +34776,33 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | C／§6.3、§13.3 H09/H11（Security 子代理等待进入统一根活动 journal） | §883 已提交 API wait；§884 本步 | `Agent_Server/src/modes/security_testing_mode/subagent_coordinator.py`；`Agent_Server/tests/test_framework_worker_activity.py` | 真实红测 1 failed；修复后目标 1 passed；Worker activity／Security approval／mentor 52 passed、0 skip；隔离 PG19／Redis DB15；compileall／diff check 通过 | 仅关闭 Security coordinator 内部 child-session polling 入口；其余任意领域 Worker 中仍存的同步等待需继续审计。开放 wait 仍按保守尾段处理。完整 C/H09/H11、H07 自然短租约、A2-2 个人身份、A2-3/A3/B/D/E/F 与 E3/E4、全系统验收继续开放 | 本步代码、测试与记录同一提交；§883 前置提交 `53a57e7fa` |
 
 本步复用 §883 的统一持久化与投影规则，没有为 Security 新增队列、timer 或恢复分支；只关闭这一 coordinator 的一个可验证活动计量边界，goal 仍 active。
+
+## 885. v4 C／§6.3、§13.3 H09/H11：Security Runtime 分析子代理等待进入根活动 journal（2026-11-26）
+
+### 依据与根因
+
+§884 的源码审计沿 security 子代理入口继续追踪，发现 `SecurityTestingModeRuntime._dispatch_analysis_worker()` 与失败任务分析流程都会调用独立的 `_wait_for_worker_sessions()`；该 helper 不经过 `SecuritySubagentCoordinator._wait_for_sessions()`，因此前一提交仍漏计预规划和失败分析 specialist 等待。两者在同一 tool Runtime 内同步等待 child Session，也处于当前 framework Worker owner 作用域。
+
+复用依据：§883 `CoordinatorRuntimeService.worker_activity_wait()` → 统一创建 owner-fenced PostgreSQL 开始／结束边界并保守处理未闭合尾段；§884 `SecuritySubagentCoordinator._wait_for_sessions()` → campaign 子任务 polling 已复用同一 context。采用方式：在 Runtime helper 外包同一个 context，将旧循环留在 `_poll_for_worker_sessions()`；不改变 approval 轮询、120/180 秒 deadline、timeout 后取消/本地 fallback 与 legacy 无 owner 行为。这样两条 specialist 入口与 campaign 子任务共享唯一 writer 和 root projection。
+
+### TDD 与实际验证
+
+新增直接运行 `SecurityTestingModeRuntime._wait_for_worker_sessions()` 的隔离 PG 回归，修复前确实执行两次 child Session 读取，但数据库中等待事件数为 0，目标断言 **1 failed／11.18 秒**。修复后目标 **1 passed／7.90 秒**；无 framework owner 再调用旧 helper 不增加等待事件。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py tests/test_security_continuous_pentest_upgrade.py `
+  tests/test_security_approval_boundary.py tests/test_security_reflect_mentor.py `
+  -q -x -rs --tb=short
+# 93 passed／29.57 秒，exit 0，无 skip/failure/error；隔离 PG19／Redis DB15
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H09/H11（Security Runtime specialist 与失败分析 child-session polling 的根活动边界） | §883 统一 store/root reader；§884 campaign coordinator；§885 本步 | `Agent_Server/src/modes/security_testing_mode/runtime.py`；`Agent_Server/tests/test_framework_worker_activity.py` | 真实红测 1 failed；修复后目标 1 passed；Worker activity＋Security continuous pentest／approval／mentor 93 passed、0 skip，隔离 PG19／Redis DB15 | 只覆盖这一个 Security Runtime waiter 的两个调用点及其消费者；其它模块内部等待仍须沿调用链逐个审计。完整 C/H09/H11、H07 自然短租约、A2-2/A2-3/A3/B/D/E/F、E3/E4 与全系统验收继续开放 | 本步代码、测试和记录同一提交；先前同子系统提交 §883 `53a57e7fa`、§884 `138f0b718` |
+
+本步修复的是 Security specialist 的第二个独立 wait helper，不把 Security 或 C 整体宣称完成；完整目标继续 active。
