@@ -492,7 +492,8 @@ def require_application_commit(cur, settings, session, binding, stage):
     proof = FrameworkProjectionCommit.model_validate(raw)
     owners = ({(stage.owner.task_id, stage.owner.attempt_id, stage.owner.owner_epoch)} if formal else
         {(stage.current_task_id, stage.owner_attempt_id, stage.owner_epoch),
-        *((link.predecessor_task_id, link.predecessor_attempt_id, link.predecessor_owner_epoch) for link in stage.recoveries)})
+        *((link.predecessor_task_id, link.predecessor_attempt_id, link.predecessor_owner_epoch) for link in stage.recoveries),
+        *((link.task_id, link.owner_attempt_id, link.owner_epoch) for link in stage.pause_resumes)})
     finalizations = [] if formal else [link for link in stage.approval_finalizations if link.task_id == proof.task_id]
     if proof.task_id in manifest.get("approval_graph_inputs", {}) or finalizations:
         from src.runtime.framework_runtime_results import validate_runtime_result_binding, runtime_result_lineage
@@ -509,6 +510,24 @@ def require_application_commit(cur, settings, session, binding, stage):
         _require((proof.task_id, proof.attempt_id, proof.owner_epoch) == expected,
             "Application commit differs from its original approval result")
         owners.update({expected} if finalizations else runtime_result_lineage(stage, task))
+    pause_link = next((link for link in getattr(stage, "pause_resumes", []) if link.task_id == proof.task_id), None)
+    if pause_link is not None:
+        from src.runtime.framework_message_stages import require_pause_resume_link
+        from src.runtime.framework_runtime_results import validate_runtime_result_binding, runtime_result_lineage
+
+        cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (proof.task_id,))
+        task = cur.fetchone()
+        _require(task is not None and task["operation"] == "manual_resume"
+            and task["runtime_binding"] == binding.model_dump(mode="json"),
+            "Application commit has no matching original pause-resume task")
+        link = require_pause_resume_link(stage, task)
+        asset = validate_runtime_result_binding(cur, settings, binding, stage, task,
+            manifest.get("runtime_result_asset"), committed=True)
+        expected = (link.task_id, link.owner_attempt_id, link.owner_epoch)
+        _require((proof.task_id, proof.attempt_id, proof.owner_epoch) == expected
+            and (asset.task_id, asset.attempt_id, asset.owner_epoch) == expected,
+            "Application commit differs from its original pause-resume result")
+        owners.update(runtime_result_lineage(stage, task))
     _require(proof.binding_fingerprint == binding.fingerprint and proof.execution_sha256 == source_execution_sha256(stage)
         and proof.source_sha256 == approval_value_hash(application_source_manifest(manifest))
         and (proof.task_id, proof.attempt_id, proof.owner_epoch) in owners,
@@ -536,7 +555,7 @@ def require_application_commit(cur, settings, session, binding, stage):
 
 
 async def load_committed_projection(settings_or_tasks, owner, *, controlled_case_native=None, controlled_case_reader=None,
-    allow_uncommitted=False):
+    allow_uncommitted=False, allow_projected=False):
     """Read the exact proven output, never the latest snapshot or assistant text."""
     from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
 
@@ -556,7 +575,7 @@ async def load_committed_projection(settings_or_tasks, owner, *, controlled_case
             session = cur.fetchone()
             if owner.binding.runtime_kind == "langgraph":
                 stage, task = lock_result_source(cur, settings, owner, controlled_case_native=controlled_case_native,
-                    controlled_case_reader=controlled_case_reader)
+                    controlled_case_reader=controlled_case_reader, allow_projected=allow_projected)
                 if allow_uncommitted and COMMIT_KEY not in stage.source_manifest:
                     return None
             else:
@@ -577,7 +596,7 @@ async def load_committed_projection(settings_or_tasks, owner, *, controlled_case
                 require_message_recovery_claim(cur, tasks, session, owner.binding, task,
                     {"task_id": owner.task_id, "attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch})
             elif owner.binding.runtime_kind != "langgraph":
-                stage, task = lock_runtime_result_stage(cur, settings, owner)
+                stage, task = lock_runtime_result_stage(cur, settings, owner, allow_projected=allow_projected)
             proof = require_application_commit(cur, settings, session, owner.binding, stage)
             cur.execute(f"SELECT * FROM {settings.database.postgres_snapshot_table} WHERE id=%s AND session_id=%s",
                 (proof.snapshot_id, owner.binding.session_id))

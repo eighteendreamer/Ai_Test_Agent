@@ -74,6 +74,30 @@ def read_message_stage_material(key, value):
     return message_stage_material_readers()[key](value)
 
 
+def require_pause_resume_link(stage, task):
+    """Resolve the durable claimed continuation without trusting a caller's owner id."""
+    from src.schemas.agent_task import FrameworkManualResumeTaskInput
+
+    try:
+        task_input = FrameworkManualResumeTaskInput.model_validate(task["input_payload"])
+        binding = RuntimeBinding.model_validate(task["runtime_binding"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise FrameworkMessageStageRecoveryRequired(
+            "Pause resume task has no valid durable continuation identity"
+        ) from exc
+    link = next((item for item in stage.pause_resumes if item.task_id == task.get("id")), None)
+    if (task.get("operation") != "manual_resume" or link is None
+        or task_input.continuation != link.intent
+        or task.get("parent_task_id") != link.predecessor_task_id
+        or task.get("reference_id") != link.intent.snapshot_id
+        or task.get("attempt_id") != link.owner_attempt_id
+        or task.get("session_id") != binding.session_id or task.get("turn_id") != binding.turn_id
+        or stage.task_id != link.intent.origin_task_id or stage.binding_id != binding.binding_id
+        or link.intent.projection_identity.binding != binding):
+        raise FrameworkMessageStageRecoveryRequired("Pause resume task differs from its persisted owner lineage")
+    return link
+
+
 def validate_message_stage(record):
     stage = FrameworkMessageStage.model_validate(record)
     if stage.schema_version == 1 and stage.recoveries:
@@ -517,6 +541,59 @@ class FrameworkMessageStages:
         return await self._advance(owner, expected="runtime_submitted", phase="projected",
             values={"result_reference": reference})
 
+    async def projected_pause_resume(self, owner, reference):
+        """ACK the unique Session commit for the current persisted pause owner."""
+        if not reference:
+            raise ValueError("Pause resume projection requires a durable result reference")
+
+        def project():
+            with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+                session = self._tasks._lock_session(cur, owner.binding.session_id)
+                configure_runtime_owner_transaction(cur, self._settings)
+                assert_runtime_owner(cur, self._settings, owner)
+                cur.execute(f"SELECT * FROM {self._tasks._tasks} WHERE id=%s FOR UPDATE", (owner.task_id,))
+                task = cur.fetchone()
+                cur.execute(f"SELECT record FROM {self._table} WHERE binding_id=%s FOR UPDATE",
+                    (owner.binding.binding_id,))
+                row = cur.fetchone()
+                if row is None:
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume projection has no original message stage")
+                stage = validate_message_stage(row["record"])
+                link = require_pause_resume_link(stage, task) if task is not None else None
+                if (task is None or task["status"] != "running" or task["attempt_id"] != owner.attempt_id
+                    or task["lease_token"] != owner.owner_token or task["runtime_binding"] != owner.binding.model_dump(mode="json")
+                    or link is None or (link.owner_attempt_id, link.owner_epoch) != (owner.attempt_id, owner.owner_epoch)
+                    or (stage.owner_attempt_id, stage.owner_epoch) != (owner.attempt_id, owner.owner_epoch)):
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume projection differs from its live owner")
+                from src.runtime.framework_application_projection import require_application_commit
+
+                commit = require_application_commit(cur, self._settings, session, owner.binding, stage)
+                expected_reference = commit.output_message_id or commit.snapshot_id
+                if reference != expected_reference:
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume projection reference differs from its committed result")
+                if stage.phase == "projected":
+                    if stage.result_reference != expected_reference:
+                        raise FrameworkMessageStageRecoveryRequired("Pause resume projected reference changed")
+                    return stage
+                if stage.phase != "runtime_submitted" or stage.result_reference is not None:
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume stage is not awaiting its application ACK")
+                cur.execute("SELECT clock_timestamp() AS now")
+                updated = validate_message_stage(stage.model_copy(update={
+                    "phase": "projected", "result_reference": expected_reference,
+                    "updated_at": cur.fetchone()["now"],
+                }).model_dump())
+                cur.execute(f"UPDATE {self._table} SET record=%s::jsonb WHERE task_id=%s",
+                    (updated.model_dump_json(), stage.task_id))
+                return updated
+
+        saved = await asyncio.to_thread(project)
+        logger.info("framework_pause_resume_projected", extra={
+            "session_id": owner.binding.session_id, "binding_id": owner.binding.binding_id,
+            "task_id": owner.task_id, "attempt_id": owner.attempt_id,
+            "owner_epoch": owner.owner_epoch, "result_reference": saved.result_reference,
+        })
+        return saved
+
     async def projected_approval(self, owner, reference):
         from src.runtime.framework_approval_finalization import acknowledge_finalization
 
@@ -557,12 +634,26 @@ class FrameworkMessageStages:
                     or task["attempt_id"] != owner.attempt_id or task["runtime_binding"] != owner.binding.model_dump(mode="json")
                     or task["parent_task_id"] != intent.predecessor_task_id
                     or task["reference_id"] != intent.snapshot_id or task_input.continuation != intent
-                    or task_input.continuation.projection_identity.binding != owner.binding
-                    or session["status"] != "running" or not session["lease_active"]
-                    or (session["metadata"] or {}).get("turn_lease_token") != owner.owner_token):
+                    or task_input.continuation.projection_identity.binding != owner.binding):
                     raise FrameworkMessageStageRecoveryRequired("Pause resume differs from its running owner or request")
                 if stage.task_id != intent.origin_task_id or stage.binding_id != owner.binding.binding_id:
                     raise FrameworkMessageStageRecoveryRequired("Pause resume does not reference the original message stage")
+
+                # Replays of the same claimed owner must be idempotent.
+                # Resolve the existing link before requiring the stage to be
+                # unprojected; a projected retry is handled as ACK-only by
+                # SessionService and must never re-enter the graph.
+                links = list(stage.pause_resumes)
+                if any(link.task_id == owner.task_id for link in links):
+                    existing = next(link for link in links if link.task_id == owner.task_id)
+                    if (existing.intent == intent and existing.predecessor_task_id == task["parent_task_id"]
+                        and existing.owner_attempt_id == owner.attempt_id and existing.owner_epoch == owner.owner_epoch
+                        and (stage.owner_attempt_id, stage.owner_epoch) == (owner.attempt_id, owner.owner_epoch)):
+                        return stage
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume task already has a different stage owner")
+                if (session["status"] != "running" or not session["lease_active"]
+                    or (session["metadata"] or {}).get("turn_lease_token") != owner.owner_token):
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume requires a running session lease")
                 if (stage.phase != "runtime_submitted" or not stage.source_manifest
                     or "runtime_result_asset" in stage.source_manifest
                     or "application_projection_commit" in stage.source_manifest):
@@ -572,15 +663,6 @@ class FrameworkMessageStages:
                     or prepared.runtime_preparation.identity.binding != owner.binding
                     or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION):
                     raise FrameworkMessageStageRecoveryRequired("Pause resume has no compatible frozen GraphInput")
-
-                links = list(stage.pause_resumes)
-                if any(link.task_id == owner.task_id for link in links):
-                    existing = next(link for link in links if link.task_id == owner.task_id)
-                    if (existing.intent == intent and existing.predecessor_task_id == task["parent_task_id"]
-                        and existing.owner_attempt_id == owner.attempt_id and existing.owner_epoch == owner.owner_epoch
-                        and (stage.owner_attempt_id, stage.owner_epoch) == (owner.attempt_id, owner.owner_epoch)):
-                        return stage
-                    raise FrameworkMessageStageRecoveryRequired("Pause resume task already has a different stage owner")
 
                 predecessor_id = links[-1].task_id if links else stage.task_id
                 previous_identity = (links[-1].intent.projection_identity if links

@@ -49,8 +49,17 @@ def _approval_preparation(stage, task):
     return preparation
 
 
+def _pause_resume_link(stage, task):
+    from src.runtime.framework_message_stages import require_pause_resume_link
+
+    return require_pause_resume_link(stage, task)
+
+
 def runtime_result_lineage(stage, task):
-    """An approval's original preparation never authorizes a sibling or message."""
+    """A continuation may project only under its exact claimed owner link."""
+    if task["operation"] == "manual_resume":
+        link = _pause_resume_link(stage, task)
+        return {(link.task_id, link.owner_attempt_id, link.owner_epoch)}
     if task["operation"] in APPROVAL_TASK_OPERATIONS:
         preparation = _approval_preparation(stage, task)
         _require(preparation is not None, "Runtime result has no original approval preparation")
@@ -61,6 +70,14 @@ def runtime_result_lineage(stage, task):
 
 
 def _task_user_message(stage, task):
+    if task["operation"] == "manual_resume":
+        from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
+
+        _pause_resume_link(stage, task)
+        prepared = _prepared_graph_input(stage, task)
+        _require(isinstance(prepared, FrameworkPreparedGraphInputAsset),
+            "Runtime result has no original prepared pause-resume GraphInput")
+        return str((prepared.runtime_preparation.initial_state or {}).get("user_message") or "")
     if task["operation"] in APPROVAL_TASK_OPERATIONS:
         preparation = _approval_preparation(stage, task)
         _require(preparation is not None, "Runtime result has no original approval preparation")
@@ -68,7 +85,7 @@ def _task_user_message(stage, task):
     return task["input_payload"].get("content", "")
 
 
-def lock_runtime_result_stage(cur, settings, owner):
+def lock_runtime_result_stage(cur, settings, owner, *, allow_projected=False):
     """Share the same owner/stage admission with transactional part writers."""
     configure_runtime_owner_transaction(cur, settings)
     assert_runtime_owner(cur, settings, owner)
@@ -79,16 +96,26 @@ def lock_runtime_result_stage(cur, settings, owner):
     row = cur.fetchone()
     _require(row is not None, "Runtime result has no message stage")
     stage = validate_message_stage(row["record"])
+    phase_is_writable = stage.phase == "runtime_submitted"
+    phase_is_projected_retry = (allow_projected and task is not None
+        and task["operation"] == "manual_resume" and stage.phase == "projected"
+        and COMMIT_KEY in (stage.source_manifest or {}))
     _require(task is not None and task["status"] == "running"
         and task["attempt_id"] == owner.attempt_id
         and task["runtime_binding"] == owner.binding.model_dump(mode="json")
         and task["session_id"] == owner.binding.session_id and task["turn_id"] == owner.binding.turn_id
-        and stage.phase == "runtime_submitted", "Runtime result has no matching active execution owner")
+        and (phase_is_writable or phase_is_projected_retry),
+        "Runtime result has no matching active execution owner")
     message_owner = (task["operation"] in {"message", "message_recover"}
         and stage.current_task_id == owner.task_id
         and stage.owner_attempt_id == owner.attempt_id and stage.owner_epoch == owner.owner_epoch)
     preparation = _approval_preparation(stage, task) if task["operation"] in APPROVAL_TASK_OPERATIONS else None
     approval_owner = (preparation is not None and preparation.owner_epoch == owner.owner_epoch)
+    pause_link = _pause_resume_link(stage, task) if task["operation"] == "manual_resume" else None
+    pause_resume_owner = (pause_link is not None
+        and (pause_link.task_id, pause_link.owner_attempt_id, pause_link.owner_epoch)
+            == (owner.task_id, owner.attempt_id, owner.owner_epoch)
+        and stage.owner_attempt_id == owner.attempt_id and stage.owner_epoch == owner.owner_epoch)
     if task["operation"] == "approval_recover" and stage.approval_finalizations:
         from src.runtime.framework_approval_finalization import is_finalization_task, validate_finalization_link
         from src.runtime.framework_approval_recovery import require_successor_proof
@@ -99,7 +126,8 @@ def lock_runtime_result_stage(cur, settings, owner):
             link = stage.approval_finalizations[-1]
             approval_owner = ((link.task_id, link.owner_attempt_id, link.owner_epoch)
                 == (owner.task_id, owner.attempt_id, owner.owner_epoch))
-    _require(message_owner or approval_owner, "Runtime result has no matching active message or approval owner")
+    _require(message_owner or approval_owner or pause_resume_owner,
+        "Runtime result has no matching active message, approval or pause-resume owner")
     return stage, task
 
 
@@ -136,7 +164,8 @@ def _require_prepared_identity(stage, task, asset):
     prepared = _prepared_graph_input(stage, task)
     if prepared is None or prepared.schema_version == 1:
         return
-    identity = prepared.runtime_preparation.identity
+    identity = (_pause_resume_link(stage, task).intent.projection_identity
+        if task["operation"] == "manual_resume" else prepared.runtime_preparation.identity)
     snapshot = asset.runtime_result.snapshot
     _require(identity.binding == asset.binding and identity.assistant_message_id == asset.assistant_message_id
         and identity.snapshot_id == snapshot.id and identity.snapshot_version == snapshot.version

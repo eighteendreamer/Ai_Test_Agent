@@ -573,7 +573,7 @@ async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_tas
 
 
 @pytest.mark.asyncio
-async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admission):
+async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admission, monkeypatch):
     from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
     from src.schemas.agent_task import AgentTaskCommandV2, FrameworkManualResumeTaskInput
     from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
@@ -664,6 +664,69 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
     assert saved.owner_epoch == running.runtime_owner.owner_epoch
     assert saved.phase == "runtime_submitted"
 
+    from src.application.runtime.runtime_service import RuntimeTurnResult
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+
+    projection = task_input.continuation.projection_identity
+    context = {"runtime_binding": h.binding.model_dump(mode="json")}
+    result_state = {
+        "turn_id": h.binding.turn_id, "trace_id": origin.trace_id,
+        "user_message": h.payload.content, "context_bundle": context,
+        "selected_agent_key": "default", "selected_agent_name": "Default",
+        "selected_model_key": "primary", "selected_model_name": "Primary",
+        "control_state": "completed", "termination_reason": "completed",
+        "model_response_summary": {},
+    }
+    runtime_result = RuntimeTurnResult(
+        output_text="resumed output", events=[], tool_messages=[], approvals=[], pending_turn={},
+        snapshot=SessionSnapshot(id=projection.snapshot_id, session_id=h.session_id,
+            version=projection.snapshot_version, stage="completed", created_at=projection.snapshot_created_at,
+            graph_state={"turn_id": h.binding.turn_id, "context_bundle": context,
+                "control_state": "completed", "termination_reason": "completed"}),
+        state=result_state,
+    )
+    with framework_owner_scope(running.runtime_owner):
+        asset = await FrameworkRuntimeResults(h.tasks).freeze(running.runtime_owner,
+            runtime_result=runtime_result, assistant_message_id=projection.assistant_message_id,
+            user_message=h.payload.content, verification_results=[])
+    assert asset.task_id == resumed.id
+    assert asset.assistant_message_id == projection.assistant_message_id
+    assert asset.runtime_result.snapshot.id == projection.snapshot_id
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="projected"):
+        await h.tasks.finish(running, status="completed", result_status="completed")
+    assert (await h.tasks.get(resumed.id)).status == "running"
+    import asyncio
+    from contextlib import suppress
+
+    async def resume_turn(_session, _snapshot, **_kwargs):
+        return runtime_result
+
+    monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", resume_turn)
+    ownership_monitor = asyncio.create_task(asyncio.Event().wait())
+    try:
+        response = await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
+    finally:
+        ownership_monitor.cancel()
+        with suppress(asyncio.CancelledError):
+            await ownership_monitor
+    assert response.session.status == SessionStatus.completed
+    saved = stages.get(origin.id, h.session_id, include_continuations=True)
+    assert saved.source_manifest["runtime_result_asset"]["task_id"] == resumed.id
+    assert "application_projection_commit" in saved.source_manifest
+    assert saved.phase == "projected" and saved.result_reference == response.output.id
+
+    async def should_not_resume(*_args, **_kwargs):
+        raise AssertionError("projected pause resume must not invoke the graph again")
+
+    monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", should_not_resume)
+    replay = await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
+    assert replay.output.id == response.output.id
+    await h.tasks.finish(running, status="completed", result_status="completed")
+    assert (await h.tasks.get(resumed.id)).status == "completed"
+
 
 @pytest.mark.parametrize("changed", [None, "missing_flag", "unknown_flag", "bool_flag", "missing_material", "foreign_trace"])
 def test_graph_verification_preparation_requires_stage19_and_exact_original_format(changed):
@@ -693,3 +756,111 @@ def test_graph_verification_preparation_requires_stage19_and_exact_original_form
     else:
         with pytest.raises(ValueError):
             parse_graph_input_asset(raw)
+
+@pytest.mark.asyncio
+async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(admission, monkeypatch):
+    import asyncio
+    from contextlib import suppress
+
+    from src.runtime.execution_context import current_framework_owner
+    from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
+    from src.schemas.agent_task import AgentTaskCommandV2, FrameworkManualResumeTaskInput
+    from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
+    from src.schemas.session import ExecutionRequest, ResumeSessionRequest, SessionSnapshot, SessionStatus
+    from tests.test_framework_message_stages import selected
+
+    h = admission
+    origin = await selected(h)
+    stages = FrameworkMessageStages(h.tasks)
+    session = await h.store.get_session(h.session_id)
+    await stages.begin(origin.runtime_owner, message_source_manifest(
+        session, h.binding, h.payload, modes=h.sessions._mode_registry.list(),
+    ))
+    execution = ExecutionRequest(
+        turn_id=h.binding.turn_id, trace_id=origin.trace_id, session_id=h.session_id,
+        user_message=h.payload.content, normalized_input=h.payload.content,
+        mode_key="default", model_key="primary", runtime_binding=h.binding,
+    )
+    await stages.freeze_execution(origin.runtime_owner, execution)
+    await stages.submit_runtime(origin.runtime_owner)
+
+    snapshot_id = "claimed-resume-frozen-input-snapshot"
+    snapshot_created_at = datetime.now(timezone.utc)
+    identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id="original-assistant",
+        snapshot_id=snapshot_id, snapshot_version=1, snapshot_created_at=snapshot_created_at)
+    original = prepared_graph_input(h.binding, origin.trace_id, identity=identity,
+        feature_flags={"framework_pause_version": 1}, initial_state={
+            "session_id": h.session_id, "turn_id": h.binding.turn_id, "trace_id": origin.trace_id,
+            "selected_model_key": "primary", "user_message": h.payload.content,
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json"), "framework_pause_version": 1},
+            "event_log": [],
+        })
+    await stages.record_graph_input(origin.runtime_owner, original)
+    pause = FrameworkNativePause(
+        schema_version=1, protocol="enterprise_ai_qa_agent.framework_pause.v1",
+        turn_id=h.binding.turn_id, boundary="after_model", reason="safe checkpoint",
+        interrupt_id="claimed-resume-frozen-input-interrupt", checkpoint_id="claimed-resume-frozen-input-checkpoint",
+        task_id="claimed-resume-frozen-input-native-task", task_name="framework_pause.after_model",
+        task_path=["framework_pause.after_model"],
+        resume_value={"type": "framework_pause_resume", "turn_id": h.binding.turn_id},
+    )
+    pending = {"turn_id": h.binding.turn_id,
+        "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+        "native_pause": pause.model_dump(mode="json"), "resume_at": "native_checkpoint"}
+    paused_state = {**original.runtime_preparation.initial_state, "pending_turn": pending,
+        "model_response_summary": {"native_pause": pause.model_dump(mode="json")},
+        "termination_reason": "paused", "control_state": "paused"}
+    snapshot = SessionSnapshot(id=snapshot_id, session_id=h.session_id, version=1, stage="paused",
+        created_at=snapshot_created_at, graph_state=paused_state)
+    await h.store.save_snapshot(h.session_id, snapshot)
+    await h.tasks.finish(origin, status="paused", result_status="paused")
+    await h.store.update_status_and_mutate_metadata(h.session_id, status=SessionStatus.paused,
+        allowed_current_statuses={SessionStatus.running}, mutate=lambda metadata, _status: metadata.update(pending_turn=pending))
+
+    command = AgentTaskCommandV2(task_id="claimed-resume-frozen-input-task", operation="manual_resume",
+        session_id=h.session_id, turn_id=h.binding.turn_id, request_id="claimed-resume-frozen-input-request",
+        trace_id=origin.trace_id, runtime_binding=h.binding, parent_task_id=origin.id,
+        reference_id=snapshot.id, project_id=origin.project_id)
+    resumed = await h.tasks.submit_resume(command,
+        ResumeSessionRequest(reason="continue from original pause", client_request_id=command.request_id),
+        idempotency_key=command.request_id)
+    claimed = await h.tasks.claim(resumed.id, worker_id="claimed-resume-frozen-input-worker", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="claimed-resume-frozen-input-resource", fencing_token=1)
+    running = claimed
+    assert running.runtime_owner is not None
+    task_input = FrameworkManualResumeTaskInput.model_validate(running.input)
+    observed = {}
+
+    class RuntimeBoundaryReached(Exception):
+        pass
+
+    async def resume_turn(session_arg, snapshot_arg, **kwargs):
+        observed["owner"] = current_framework_owner()
+        observed["session_id"] = session_arg.id
+        observed["snapshot_id"] = snapshot_arg.id
+        observed["graph_input"] = kwargs.get("framework_graph_input")
+        observed["projection_identity"] = kwargs.get("projection_identity")
+        observed["has_result_callback"] = callable(kwargs.get("on_runtime_result"))
+        raise RuntimeBoundaryReached
+
+    monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", resume_turn)
+    ownership_monitor = asyncio.create_task(asyncio.Event().wait())
+    try:
+        with pytest.raises(RuntimeBoundaryReached):
+            await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
+    finally:
+        ownership_monitor.cancel()
+        with suppress(asyncio.CancelledError):
+            await ownership_monitor
+
+    assert observed == {
+        "owner": running.runtime_owner,
+        "session_id": h.session_id,
+        "snapshot_id": snapshot.id,
+        "graph_input": original,
+        "projection_identity": task_input.continuation.projection_identity,
+        "has_result_callback": True,
+    }
+    saved = stages.get(origin.id, h.session_id, include_continuations=True)
+    assert saved.pause_resumes[-1].task_id == running.id
+    assert saved.pause_resumes[-1].intent == task_input.continuation

@@ -44,11 +44,12 @@ def lock_projection_source(cur, settings, write):
         controlled_case_reader=write.controlled_case_reader)
 
 
-def lock_result_source(cur, settings, owner, *, controlled_case_native=None, controlled_case_reader=None):
+def lock_result_source(cur, settings, owner, *, controlled_case_native=None, controlled_case_reader=None,
+    allow_projected=False):
     from src.runtime.framework_runtime_results import lock_runtime_result_stage, _require
 
     if owner.binding.runtime_kind != "langgraph":
-        return lock_runtime_result_stage(cur, settings, owner)
+        return lock_runtime_result_stage(cur, settings, owner, allow_projected=allow_projected)
     from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
     from src.runtime.controlled_case_results import require_retained_case_asset
     from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore

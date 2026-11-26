@@ -468,24 +468,123 @@ class SessionService:
         ownership_monitor: asyncio.Task,
     ) -> ConversationResponse:
         """Worker entry for a resume task already fenced by AgentTaskStore."""
-        payload = ResumeSessionRequest.model_validate(task.input)
+        framework_task = task if task.runtime_binding is not None else None
+        owner = getattr(task, "runtime_owner", None) if framework_task is not None else None
+        continuation = None
+        if framework_task is not None:
+            from pydantic import ValidationError
+            from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+            from src.schemas.agent_task import FrameworkManualResumeTaskInput
+
+            if (task.operation != "manual_resume" or owner is None or owner.binding != task.runtime_binding
+                or owner.task_id != task.id or owner.attempt_id != task.attempt_id
+                or owner.worker_id != task.worker_id or owner.owner_token != task.lease_token):
+                raise ContinuationLeaseLostError("Framework pause resume is missing its captured runtime owner")
+            try:
+                task_input = FrameworkManualResumeTaskInput.model_validate(task.input)
+            except (TypeError, ValueError, ValidationError) as exc:
+                raise FrameworkMessageStageRecoveryRequired(
+                    "Framework pause resume has no valid durable continuation envelope"
+                ) from exc
+            continuation = task_input.continuation
+            if (continuation.projection_identity.binding != task.runtime_binding
+                or continuation.predecessor_task_id != task.parent_task_id
+                or continuation.snapshot_id != task.reference_id):
+                raise FrameworkMessageStageRecoveryRequired(
+                    "Framework pause resume envelope differs from its claimed task identity"
+                )
+            payload = task_input.request
+        else:
+            payload = ResumeSessionRequest.model_validate(task.input)
         if not task.reference_id:
             raise ValueError("Manual resume task is missing its checkpoint reference")
         async with self._session_locks[task.session_id]:
             await self._store.assert_turn_execution(task.session_id, task.lease_token)
             session = await self._require_session(task.session_id)
-            snapshot = await self._require_resume_snapshot(
-                task.session_id,
-                reference_id=task.reference_id,
-            )
-            return await self._run_owned_resume_locked(
-                session=session,
-                snapshot=snapshot,
-                payload=payload,
-                turn_lease_token=task.lease_token,
-                ownership_monitors=(ownership_monitor,),
-                complete_lease=False,
-            )
+            snapshot = None
+            if framework_task is None:
+                snapshot = await self._require_resume_snapshot(
+                    task.session_id,
+                    reference_id=task.reference_id,
+                )
+            if framework_task is None:
+                return await self._run_owned_resume_locked(
+                    session=session,
+                    snapshot=snapshot,
+                    payload=payload,
+                    turn_lease_token=task.lease_token,
+                    ownership_monitors=(ownership_monitor,),
+                    complete_lease=False,
+                )
+
+            from src.runtime.framework_message_stages import FrameworkMessageStages
+            from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, parse_graph_input_asset
+
+            with framework_owner_scope(owner):
+                stages = FrameworkMessageStages(self._agent_task_store)
+                stage = await stages.begin_pause_resume(owner, continuation)
+                if stage.phase == "projected":
+                    # A retry after the application ACK must only read the
+                    # durable commit. Re-entering the graph here could repeat
+                    # model/tool work after the result is already terminal.
+                    from src.runtime.framework_application_projection import load_committed_projection
+
+                    commit, committed_snapshot, assistant = await load_committed_projection(
+                        self._agent_task_store, owner, allow_projected=True)
+                    if assistant is None:
+                        assistant = ChatMessage(
+                            id=commit.snapshot_id, role=MessageRole.assistant, content="",
+                            created_at=committed_snapshot.created_at,
+                            metadata={"turn_id": owner.binding.turn_id, "recovered_projection": True},
+                        )
+                    refreshed = await self._require_session(task.session_id)
+                    events = await self._store.list_events(task.session_id, limit=RECENT_CONVERSATION_EVENT_LIMIT)
+                    logger.info("framework_pause_resume_application_commit_reused", extra={
+                        "session_id": task.session_id, "binding_id": task.runtime_binding.binding_id,
+                        "task_id": task.id, "result_reference": commit.output_message_id or commit.snapshot_id,
+                    })
+                    return ConversationResponse(
+                        session=await self._to_detail(refreshed), output=assistant, events=events)
+                snapshot = await self._require_resume_snapshot(
+                    task.session_id,
+                    reference_id=task.reference_id,
+                )
+                try:
+                    raw_graph_input = (stage.source_manifest or {}).get("graph_input_asset")
+                    graph_input = parse_graph_input_asset(raw_graph_input)
+                except (TypeError, ValueError) as exc:
+                    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+                    raise FrameworkMessageStageRecoveryRequired(
+                        "Framework pause resume lost its original prepared GraphInput"
+                    ) from exc
+                if (not isinstance(graph_input, FrameworkPreparedGraphInputAsset)
+                    or graph_input.runtime_preparation.identity.binding != task.runtime_binding):
+                    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+                    raise FrameworkMessageStageRecoveryRequired(
+                        "Framework pause resume requires the original bound prepared GraphInput"
+                    )
+                logger.info("framework_pause_resume_runtime_started", extra={
+                    "session_id": task.session_id, "turn_id": task.turn_id,
+                    "binding_id": task.runtime_binding.binding_id, "task_id": task.id,
+                    "attempt_id": task.attempt_id, "owner_epoch": owner.owner_epoch,
+                    "origin_task_id": continuation.origin_task_id,
+                    "snapshot_id": continuation.snapshot_id,
+                })
+                return await self._run_owned_resume_locked(
+                    session=session,
+                    snapshot=snapshot,
+                    payload=payload,
+                    turn_lease_token=task.lease_token,
+                    ownership_monitors=(ownership_monitor,),
+                    complete_lease=False,
+                    framework_task=framework_task,
+                    projection_owner=owner,
+                    framework_graph_input=graph_input,
+                    projection_identity=continuation.projection_identity,
+                    assistant_message_id=continuation.projection_identity.assistant_message_id,
+                )
 
     async def execute_claimed_reconciliation(self, task):
         """Short deterministic transaction; no graph/model/tool invocation."""
@@ -1006,6 +1105,11 @@ class SessionService:
         turn_lease_token: str,
         ownership_monitors: tuple[asyncio.Task, ...] = (),
         complete_lease: bool,
+        framework_task=None,
+        projection_owner=None,
+        framework_graph_input=None,
+        projection_identity=None,
+        assistant_message_id: str | None = None,
     ) -> ConversationResponse:
         session_id = session.id
         turn_id = self._resume_turn_id(snapshot)
@@ -1034,7 +1138,7 @@ class SessionService:
             raise KeyError(session_id)
         session = await self._require_session(session_id)
 
-        assistant_message_id = str(uuid4())
+        assistant_message_id = assistant_message_id or str(uuid4())
         stream_chunk_handler = self._build_stream_chunk_handler(
             session_id=session_id,
             turn_id=turn_id,
@@ -1047,10 +1151,28 @@ class SessionService:
                 session_id=session_id,
                 lease_token=turn_lease_token,
                 stop_event=heartbeat_stop,
+                framework_task=framework_task,
             )
         )
         settled = False
+        projection_asset_holder = {}
+
+        async def on_runtime_result(result):
+            asset = await self._prepare_framework_runtime_result(
+                projection_owner, result, assistant_message_id,
+                str(result.state.get("user_message", "")),
+            )
+            if asset is not None:
+                projection_asset_holder["asset"] = asset
+
         try:
+            runtime_options = {"on_model_chunk": stream_chunk_handler}
+            if projection_owner is not None:
+                runtime_options.update(
+                    framework_graph_input=framework_graph_input,
+                    projection_identity=projection_identity,
+                    on_runtime_result=on_runtime_result,
+                )
             runtime_result = await self._await_owned_execution(
                 session_id,
                 heartbeat_task,
@@ -1060,9 +1182,16 @@ class SessionService:
                 session,
                 snapshot,
                 resume_reason=payload.reason or "manual_resume",
-                on_model_chunk=stream_chunk_handler,
                 ownership_monitors=ownership_monitors,
+                framework_task=framework_task,
+                **runtime_options,
             )
+            projection_asset = projection_asset_holder.get("asset")
+            if projection_owner is not None and projection_asset is None:
+                projection_asset = await self._prepare_framework_runtime_result(
+                    projection_owner, runtime_result, assistant_message_id,
+                    str(runtime_result.state.get("user_message", "")),
+                )
             response = await self._await_owned_execution(
                 session_id,
                 heartbeat_task,
@@ -1072,8 +1201,17 @@ class SessionService:
                 assistant_message_id=assistant_message_id,
                 user_message_override=str(runtime_result.state.get("user_message", "")),
                 turn_lease_token=turn_lease_token,
+                projection_owner=projection_owner,
+                **({"projection_asset": projection_asset} if projection_asset is not None else {}),
                 ownership_monitors=ownership_monitors,
+                framework_task=framework_task,
             )
+            if (framework_task is not None and projection_owner is not None
+                and response.session.status == SessionStatus.completed):
+                from src.runtime.framework_message_stages import FrameworkMessageStages
+
+                await FrameworkMessageStages(self._agent_task_store).projected_pause_resume(
+                    projection_owner, response.output.id)
             settled = True
             return response
         except asyncio.CancelledError:

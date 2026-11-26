@@ -35358,3 +35358,70 @@ git diff --check -- src/schemas/framework_message_stage.py `
 | §8 原 binding／GraphInput 不变；§11 安全暂停恢复；§13.3 H10；§15 续接依赖；P0 §54 精确样本复验 | §887–§896 暂停与资源生命周期；§897 本步 | `Agent_Server/src/schemas/framework_message_stage.py`、`src/runtime/framework_message_stages.py`、`src/runtime/framework_worker_capabilities.py`；`tests/test_framework_graph_input_asset.py`、`tests/test_framework_harness_settings.py` | 红测 1 failed；stage writer 目标通过；受影响隔离回归 202 passed／0 skip；§54 精确样本 1 passed；compileall／diff check 通过 | **本步 stage writer 尚未由 `SessionService.execute_claimed_resume()` 调用。** 未接原 GraphInput envelope 到 `RuntimeService.resume_turn()`，未验证真实 Deep Agents `Command(resume=...)`、新 owner PostgreSQL saver fence、manual_resume RuntimeResultAsset／唯一 Application Projection／TaskStore finish，亦未验实际资源清理回执与恢复重获。Worker capability gate 保持关闭。H10、P0 全窗口／H07、A1/A2/A3/B/C/D/E/F、E3/E4 与发布验收仍开放 | 本节与五项代码／测试文件同一提交；完整 ID 见本轮交付 |
 
 本步只建成 stage owner 谱系写入契约，不宣称 `/resume` 执行路径已接通，也不代表 H10 或全系统完成。旧 `docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md` 改动与 `Agent_Server/.codex-logs/` 未提交文件属于既存工作区内容，本步未改写、暂存或提交。目标继续 active；整体剩余有效开发与验收粗估 **4–8 周**，SSO 身份、真实供应商预算、跨主机和发布窗口另计。
+
+
+## 898. v4 §8／§9／§10.1／§11／§13.3 H10：真实 manual_resume 执行、唯一投影 ACK 与 projected 重入（2026-11-26）
+
+### 依据、根因与采用方式
+
+承接 §897。阶段 owner 谱系已经写入，但原 `SessionService.execute_claimed_resume()` 仍走旧的通用 resume 调用：没有从原 message stage 读取冻结 GraphInput，也没有把续接 owner、projection identity 和结果 callback 传入 `RuntimeService.resume_turn()`；结果资产 writer 与 TaskStore finish 因此无法证明这是 pause-resume 的合法生产者。另一个重入缺口是同一 owner 已经写入 `pause_resumes` 后再次执行会先触发“未投影 runtime”守卫，强杀重试可能重复执行图；application commit 已存在时也必须只读 ACK，不能重跑模型／工具。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `SessionService._run_owned_resume_locked()` 的原生续接入口、`FrameworkMessageStages.projected()`／唯一 finalizer、`FrameworkRuntimeResults.lock_runtime_result_stage()` 的 owner fence 与 `load_committed_projection()` 的 ACK-only 读取 → 让正常 `/resume` 和同 owner 重入沿同一 stage、asset、application commit 链路完成；在 `execute_claimed_resume()` 内用持久 envelope 校验 owner，调用 `begin_pause_resume()`，读取原始 `graph_input_asset`，把冻结 GraphInput、projection identity、assistant message id 与 `on_runtime_result` callback 传给 `RuntimeService.resume_turn()`；finalizer 返回 completed 后原子调用 `projected_pause_resume()`。同一 owner 的已存在 link 在 phase 守卫前幂等返回；stage 已 projected 时跳过 checkpoint 旧版本检查，使用 `load_committed_projection(..., allow_projected=True)` 构造 ACK-only response。`lock_runtime_result_stage()` 的 projected 读取仅在 manual_resume、当前 owner link 和已存在 application commit 同时成立时开放，普通 result writer 仍只接受 runtime_submitted。
+
+### TDD 红灯、根因与修复
+
+- 先复现真实续接样本：在已有 stage link 后进入 `execute_claimed_resume()`，红测 **1 failed／14.13 秒**，根因是 `begin_pause_resume()` 先检查 `phase == runtime_submitted`，再检查同 owner link；这是幂等检查顺序错误，不是测试替身。将同 owner link 解析前置后目标通过。
+- 将测试改为真实 SessionService 执行并断言 `runtime_result`、唯一 application commit、stage projected 和 TaskStore finish；随后加入同 owner projected 重入，替换 runtime 为必失败函数，证明重入不调用图。中间红灯显示重入读取旧 pause snapshot 会因 finalizer 已写入新 completed snapshot 被拒绝，随后暴露 `load_committed_projection()`／`lock_runtime_result_stage()` 未允许受限 projected ACK。修复为 projected ACK 路径跳过旧 checkpoint 读取，并以显式 `allow_projected` 通过 owner/link/commit 三重条件进入只读读取。
+- 现行实现保留 `TaskStore.finish()` 对 projected manual_resume 必须携带 `result_status="completed"` 的证明门；未投影或非 completed 结果不获得 application settlement，后续 waiting_approval 结算契约单独作为下一子步处理。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage `
+  -q -x -rs --tb=short
+# 目标执行、唯一投影、TaskStore finish 与同 owner projected ACK-only 重入：1 passed／14.98 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_framework_message_stages.py `
+  tests/test_framework_runtime_result_asset.py tests/test_framework_application_projection.py `
+  tests/test_framework_harness_settings.py -q -x -rs --tb=short
+# 独立 PG19／pgvector 0.8.6 127.0.0.1:55439/qa_agent_test、Redis 8.10.3 DB15：203 passed／452.21 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_agent_task_dispatch.py::test_http_resume_is_atomic_idempotent_and_runs_only_in_worker `
+  tests/test_agent_task_dispatch.py::test_other_api_instance_persists_pause_then_resumes_same_checkpoint `
+  -q -x -rs --tb=short
+# legacy dispatcher 跨 API pause/resume：2 passed／19.92 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after-applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# §54 当前原生 messages 精确强杀样本：1 passed／43.69 秒
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/application/sessions/session_service.py src/runtime/framework_message_stages.py `
+  src/runtime/framework_runtime_results.py src/runtime/framework_projection_source.py `
+  src/runtime/framework_application_projection.py src/runtime/framework_message_recovery.py `
+  src/runtime/postgres_agent_task_store.py tests/test_framework_graph_input_asset.py
+# 待本节提交前执行；项目未配置 Ruff／mypy
+
+git diff --check -- `
+  Agent_Server/src/application/sessions/session_service.py `
+  Agent_Server/src/runtime/framework_message_stages.py `
+  Agent_Server/src/runtime/framework_runtime_results.py `
+  Agent_Server/src/runtime/framework_projection_source.py `
+  Agent_Server/src/runtime/framework_application_projection.py `
+  Agent_Server/src/runtime/framework_message_recovery.py `
+  Agent_Server/src/runtime/postgres_agent_task_store.py `
+  Agent_Server/tests/test_framework_graph_input_asset.py
+# 待本节提交前执行
+```
+
+所有 live 测试只连接独立 PG19／Redis；未操作共享 `bigdata-major`。本步尚未验证真实 Deep Agents `Command(resume=...)` 的官方 saver 跨新 owner 接管，也未解决强杀后 lease 失效、恢复重获资源与 H07 自然短租约首因；`waiting_approval` task completed／result_status 结算、正式个人 principal、A2-3 新 attempt、A3/B/C/D/E/F、E3/E4、容量/SLO、真实供应商／业务目标及发布验收继续开放。Worker capability gate 保持关闭。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §8 原 binding／GraphInput；§9 唯一应用投影；§10.1／§11 安全暂停恢复；§13.3 H10；§15 A2-2／A2-3 依赖；P0 §54 精确样本 | §897 stage owner；§898 本步 | `Agent_Server/src/application/sessions/session_service.py`、`src/runtime/framework_message_stages.py`、`src/runtime/framework_runtime_results.py`、`src/runtime/framework_projection_source.py`、`src/runtime/framework_application_projection.py`、`src/runtime/framework_message_recovery.py`、`src/runtime/postgres_agent_task_store.py`；`tests/test_framework_graph_input_asset.py` | 目标 1 passed；受影响隔离回归 203 passed／0 skip；dispatcher 2 passed；§54 1 passed；compileall／diff check 在提交前复验 | 真实新 Worker／Deep Agents native `Command(resume=...)`、失租后新 owner／资源重获、waiting_approval 结算、H07、完整 P0/A1/A2/A3/B/C/D/E/F、E3/E4 与发布门仍开放 | 待本步提交 |
+
+本节只把已确认的 `manual_resume` 执行、应用提交 ACK 和同 owner projected 重入接入既有唯一链路，不代表 A2-3 全部关闭或全系统 v4 完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。

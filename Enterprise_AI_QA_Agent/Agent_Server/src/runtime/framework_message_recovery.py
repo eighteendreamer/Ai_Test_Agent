@@ -336,6 +336,26 @@ def require_projected_settlement(cur, tasks, session, row, owner, stage):
     return commit
 
 
+def require_projected_pause_resume_settlement(cur, tasks, session, row, owner, stage):
+    """Consume only the commit already projected by the current pause owner."""
+    from src.runtime.framework_application_projection import require_application_commit
+    from src.runtime.framework_message_stages import require_pause_resume_link
+
+    if stage.phase != "projected":
+        _reject("Pause resume completion requires a projected application result")
+    link = require_pause_resume_link(stage, row)
+    if ((link.task_id, link.owner_attempt_id, link.owner_epoch)
+        != (owner.task_id, owner.attempt_id, owner.owner_epoch)
+        or row["status"] != "running"):
+        _reject("Projected pause resume settlement differs from its current execution owner")
+    commit = require_application_commit(cur, tasks._settings, session, owner.binding, stage)
+    if ((commit.task_id, commit.attempt_id, commit.owner_epoch)
+        != (owner.task_id, owner.attempt_id, owner.owner_epoch)
+        or stage.result_reference != (commit.output_message_id or commit.snapshot_id)):
+        _reject("Projected pause resume result reference or owner changed")
+    return commit
+
+
 class FrameworkMessageRecovery:
     def __init__(self, tasks):
         self._tasks, self._settings = tasks, tasks._settings

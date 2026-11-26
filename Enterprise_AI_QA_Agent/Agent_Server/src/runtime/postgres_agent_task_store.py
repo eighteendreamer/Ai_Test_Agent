@@ -2139,6 +2139,7 @@ class PostgresAgentTaskStore:
         *, case_approval_preparer=None,
     ):
         settlement = None
+        settlement_event = None
         case_input = None
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             if task.runtime_binding is not None:
@@ -2192,6 +2193,22 @@ class PostgresAgentTaskStore:
                     settlement = (require_projected_approval_settlement(cur, self._settings, session, row, task.runtime_owner, stage)
                         if approval_settlement else require_projected_settlement(cur, self, session, row, task.runtime_owner, stage))
                     self._confirm_application_settlement(cur, row, settlement)
+                    settlement_event = ("framework_approval_projected_settled" if approval_settlement
+                        else "framework_message_projected_settled")
+            if (task.runtime_binding is not None and row["operation"] == "manual_resume"
+                and status == "completed"):
+                from src.runtime.framework_message_recovery import _stage, require_projected_pause_resume_settlement
+                from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+                if result_status != "completed":
+                    raise FrameworkMessageStageRecoveryRequired(
+                        "Projected pause resume settlement requires a completed result"
+                    )
+                stage = _stage(cur, self, task.runtime_binding)
+                settlement = require_projected_pause_resume_settlement(cur, self, session, row,
+                    task.runtime_owner, stage)
+                self._confirm_application_settlement(cur, row, settlement)
+                settlement_event = "framework_pause_resume_projected_settled"
             if status == "running":
                 if not resource_id or fencing_token is None:
                     raise ValueError("Running Agent task requires resource fencing metadata")
@@ -2224,8 +2241,7 @@ class PostgresAgentTaskStore:
                 require_case_deadline(cur, self._settings, task.runtime_binding)
 
         if settlement is not None:
-            logger.info("framework_approval_projected_settled" if approval_settlement else "framework_message_projected_settled",
-                extra={"task_id": task.id,
+            logger.info(settlement_event or "framework_projected_result_settled", extra={"task_id": task.id,
                 "attempt_id": task.attempt_id, "binding_id": task.runtime_binding.binding_id,
                 "origin_commit_task_id": settlement.task_id,
                 "result_reference": settlement.output_message_id or settlement.snapshot_id})
