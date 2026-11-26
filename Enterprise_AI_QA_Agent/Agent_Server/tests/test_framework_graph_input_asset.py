@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -11,7 +11,7 @@ from tests.test_framework_message_stages import selected
 from tests.test_agent_task_dispatch import harness
 
 
-def prepared_graph_input(binding, trace_id, *, identity=None, initial_state=None):
+def prepared_graph_input(binding, trace_id, *, identity=None, initial_state=None, feature_flags=None):
     from src.schemas.framework_graph_input import (
         FrameworkProjectionIdentity, FrameworkRuntimePreparation, graph_input_asset,
     )
@@ -27,7 +27,7 @@ def prepared_graph_input(binding, trace_id, *, identity=None, initial_state=None
     return graph_input_asset(session_id=binding.session_id, turn_id=binding.turn_id, trace_id=trace_id,
         model_key="primary", checkpoint_namespace=binding.checkpoint_namespace, system_prompt="system",
         messages=[], framework_messages=[], context={"skill_keys": ["original-skill"]}, business_tool_keys=[],
-        interrupt_tool_keys=[], feature_flags={},
+        interrupt_tool_keys=[], feature_flags=feature_flags or {},
         runtime_preparation=FrameworkRuntimePreparation(identity=identity, initial_state=state))
 
 
@@ -343,6 +343,130 @@ async def test_runtime_submitted_stage_records_graph_asset_once(admission, tool_
 
     with pytest.raises(FrameworkMessageStageRecoveryRequired):
         await stages.record_graph_input(task.runtime_owner, changed)
+
+
+@pytest.mark.asyncio
+async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_task(admission):
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
+    from src.schemas.agent_task import AgentTaskCommandV2
+    from src.schemas.framework_graph_input import FrameworkNativePause
+    from src.schemas.session import ExecutionRequest, ResumeSessionRequest, SessionSnapshot, SessionStatus
+    from tests.test_framework_message_stages import selected
+
+    h = admission
+    origin = await selected(h)
+    stages = FrameworkMessageStages(h.tasks)
+    session = await h.store.get_session(h.session_id)
+    await stages.begin(origin.runtime_owner, message_source_manifest(
+        session, h.binding, h.payload, modes=h.sessions._mode_registry.list(),
+    ))
+    execution = ExecutionRequest(
+        turn_id=h.binding.turn_id, trace_id=origin.trace_id, session_id=h.session_id,
+        user_message=h.payload.content, normalized_input=h.payload.content,
+        mode_key="default", model_key="primary", runtime_binding=h.binding,
+    )
+    await stages.freeze_execution(origin.runtime_owner, execution)
+    await stages.submit_runtime(origin.runtime_owner)
+
+    pause = FrameworkNativePause(
+        schema_version=1,
+        protocol="enterprise_ai_qa_agent.framework_pause.v1",
+        turn_id=h.binding.turn_id,
+        boundary="after_model",
+        reason="pause after the current operation",
+        interrupt_id="interrupt-pause-admission",
+        checkpoint_id="checkpoint-pause-admission",
+        task_id="task-pause-admission",
+        task_name="framework_pause.after_model",
+        task_path=["framework_pause.after_model"],
+        resume_value={"type": "framework_pause_resume", "turn_id": h.binding.turn_id},
+    ).model_dump(mode="json")
+    original = prepared_graph_input(
+        h.binding,
+        origin.trace_id,
+        feature_flags={"framework_pause_version": 1},
+        initial_state={
+            "session_id": h.session_id,
+            "turn_id": h.binding.turn_id,
+            "trace_id": origin.trace_id,
+            "selected_model_key": "primary",
+            "user_message": h.payload.content,
+            "context_bundle": {
+                "runtime_binding": h.binding.model_dump(mode="json"),
+                "framework_pause_version": 1,
+            },
+            "event_log": [],
+        },
+    )
+    await stages.record_graph_input(origin.runtime_owner, original)
+    paused_state = original.runtime_preparation.initial_state.copy()
+    paused_state.update(
+        pending_turn={"turn_id": h.binding.turn_id, "native_pause": pause, "resume_at": "native_checkpoint"},
+        model_response_summary={"native_pause": pause},
+        termination_reason="paused",
+        control_state="paused",
+    )
+    snapshot = SessionSnapshot(
+        id="pause-snapshot-admission",
+        session_id=h.session_id,
+        version=1,
+        stage="paused",
+        created_at=datetime.now(timezone.utc),
+        graph_state=paused_state,
+    )
+    await h.store.save_snapshot(h.session_id, snapshot)
+    await h.tasks.finish(origin, status="paused", result_status="paused")
+    await h.store.update_status_and_mutate_metadata(
+        h.session_id,
+        status=SessionStatus.paused,
+        allowed_current_statuses={SessionStatus.running},
+        mutate=lambda metadata, _status: metadata.update(pending_turn=paused_state["pending_turn"]),
+    )
+
+    command = AgentTaskCommandV2(
+        task_id="manual-resume-v2-admission",
+        operation="manual_resume",
+        session_id=h.session_id,
+        turn_id=h.binding.turn_id,
+        request_id="manual-resume-v2-request",
+        trace_id=origin.trace_id,
+        runtime_binding=h.binding,
+        parent_task_id=origin.id,
+        reference_id=snapshot.id,
+        project_id=origin.project_id,
+    )
+    resumed = await h.tasks.submit_resume(
+        command,
+        ResumeSessionRequest(reason="continue after pause", client_request_id="manual-resume-v2-request"),
+        idempotency_key="manual-resume-v2-request",
+    )
+    repeated = await h.tasks.submit_resume(
+        command,
+        ResumeSessionRequest(reason="continue after pause", client_request_id="manual-resume-v2-request"),
+        idempotency_key="manual-resume-v2-request",
+    )
+    from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
+
+    with pytest.raises(AgentSubmissionConflict, match="different input"):
+        await h.tasks.submit_resume(
+            command,
+            ResumeSessionRequest(reason="changed resume intent", client_request_id="manual-resume-v2-request"),
+            idempotency_key="manual-resume-v2-request",
+        )
+
+    assert resumed.operation == "manual_resume"
+    assert repeated.id == resumed.id
+    assert resumed.runtime_binding == h.binding
+    assert resumed.parent_task_id == origin.id
+    assert resumed.reference_id == snapshot.id
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT payload FROM {h.settings.database.postgres_task_outbox_table} WHERE event_key=%s",
+            (f"agent_turn:{resumed.id}",))
+        envelope = cur.fetchone()["payload"]
+    assert envelope["schema_version"] == 2
+    assert envelope["runtime_binding"] == h.binding.model_dump(mode="json")
+    assert envelope["operation"] == "manual_resume"
 
 
 @pytest.mark.parametrize("changed", [None, "missing_flag", "unknown_flag", "bool_flag", "missing_material", "foreign_trace"])

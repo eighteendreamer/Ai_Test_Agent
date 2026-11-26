@@ -186,11 +186,18 @@ class PostgresAgentTaskStore:
 
     async def submit_resume(
         self,
-        command: AgentTaskCommand,
+        command: AgentTaskCommand | AgentTaskCommandV2,
         payload: ResumeSessionRequest,
         *,
         idempotency_key: str,
     ) -> AgentTaskRecord:
+        if isinstance(command, AgentTaskCommandV2):
+            return await asyncio.to_thread(
+                self._submit_resume_v2_sync,
+                command,
+                payload,
+                idempotency_key,
+            )
         return await asyncio.to_thread(
             self._submit_resume_sync,
             command,
@@ -973,6 +980,143 @@ class PostgresAgentTaskStore:
                     command.model_dump_json(),
                 ),
             )
+        return AgentTaskRecord.model_validate(row)
+
+    def _submit_resume_v2_sync(self, command, payload, idempotency_key):
+        """Admit a bound native pause continuation without rebuilding its input.
+
+        This storage entry is intentionally separate from legacy resume. The
+        dispatcher does not expose it until the v2 worker continuation and
+        result-stage contract are available.
+        """
+        from src.runtime.framework_message_stages import (
+            FrameworkMessageStageRecoveryRequired,
+            message_stage_table,
+            validate_message_stage,
+        )
+        from src.schemas.framework_graph_input import (
+            FRAMEWORK_PAUSE_VERSION,
+            FRAMEWORK_PAUSE_VERSION_KEY,
+            FrameworkNativePause,
+            FrameworkPreparedGraphInputAsset,
+            parse_graph_input_asset,
+        )
+
+        binding = command.runtime_binding
+        if (command.operation != "manual_resume" or command.task_type != "agent_turn"
+            or command.session_id != binding.session_id or command.turn_id != binding.turn_id
+            or not command.reference_id or not command.parent_task_id):
+            raise ValueError("Framework resume command identity is invalid")
+        serialized = payload.model_dump(mode="json")
+        effective_key = self._idempotency_key("manual_resume", idempotency_key)
+        content_hash = self._input_hash(
+            "manual_resume_v2",
+            {"runtime_binding_fingerprint": binding.fingerprint, "payload": serialized},
+            reference_id=f"{command.parent_task_id}:{command.reference_id}",
+        )
+        with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+            configure_runtime_owner_transaction(cur, self._settings)
+            session = self._lock_session(cur, command.session_id)
+            existing = self._find_idempotent(cur, command.session_id, effective_key, content_hash)
+            if existing:
+                return AgentTaskRecord.model_validate(existing)
+            if session["project_id"] != command.project_id or session["status"] != "paused" or session["lease_active"]:
+                raise AgentSubmissionConflict("Framework pause is no longer available for resume")
+            owner = lock_owner_row(cur, self._settings, binding)
+            cur.execute(
+                f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR UPDATE",
+                (command.parent_task_id, command.session_id),
+            )
+            predecessor = cur.fetchone()
+            if (predecessor is None or predecessor["operation"] != "message"
+                or predecessor["status"] != "paused" or predecessor["turn_id"] != binding.turn_id
+                or predecessor["runtime_binding"] != binding.model_dump(mode="json")
+                or owner["task_id"] != predecessor["id"] or owner["attempt_id"] != predecessor["attempt_id"]
+                or owner["execution_state"] != "paused"):
+                raise AgentSubmissionConflict("Framework pause predecessor or owner changed before resume")
+            if command.trace_id != predecessor["trace_id"] or command.project_id != predecessor["project_id"]:
+                raise AgentSubmissionConflict("Framework resume differs from the original turn scope")
+            cur.execute(
+                f"SELECT record FROM {message_stage_table(self._settings)} WHERE binding_id=%s FOR SHARE",
+                (binding.binding_id,),
+            )
+            stage_row = cur.fetchone()
+            if stage_row is None:
+                raise AgentSubmissionConflict("Framework pause has no original message stage")
+            try:
+                stage = validate_message_stage(stage_row["record"])
+                prepared = parse_graph_input_asset((stage.source_manifest or {}).get("graph_input_asset"))
+                snapshot = self._latest_snapshot(cur, command.session_id)
+                snapshot_state = (snapshot or {}).get("graph_state") or {}
+                pause_value = (snapshot_state.get("pending_turn") or {}).get("native_pause")
+                pause = FrameworkNativePause.model_validate(pause_value)
+            except (KeyError, TypeError, ValueError, ValidationError, FrameworkMessageStageRecoveryRequired) as exc:
+                raise AgentSubmissionConflict("Framework pause snapshot or frozen input requires reconciliation") from exc
+            pause_wire = pause.model_dump(mode="json")
+            if (snapshot is None or snapshot["id"] != command.reference_id or snapshot["stage"] != "paused"
+                or stage is None or stage.task_id != predecessor["id"] or stage.current_task_id != predecessor["id"]
+                or stage.binding_id != binding.binding_id or stage.phase != "runtime_submitted"
+                or "runtime_result_asset" in (stage.source_manifest or {})
+                or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
+                or prepared.session_id != binding.session_id or prepared.turn_id != binding.turn_id
+                or prepared.runtime_preparation.identity.binding != binding
+                or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
+                or prepared.runtime_preparation.initial_state.get("context_bundle", {}).get(FRAMEWORK_PAUSE_VERSION_KEY)
+                    != FRAMEWORK_PAUSE_VERSION
+                or snapshot_state.get("turn_id") != binding.turn_id
+                or snapshot_state.get("context_bundle", {}).get("runtime_binding") != binding.model_dump(mode="json")
+                or (snapshot_state.get("pending_turn") or {}).get("turn_id") != binding.turn_id
+                or (snapshot_state.get("pending_turn") or {}).get("native_pause") != pause_wire
+                or (snapshot_state.get("model_response_summary") or {}).get("native_pause") != pause_wire
+                or (((session.get("metadata") or {}).get("pending_turn") or {}).get("native_pause") != pause_wire)):
+                raise AgentSubmissionConflict("Framework pause checkpoint differs from its frozen turn identity")
+            cur.execute(
+                f"SELECT id FROM {self._tasks} WHERE session_id=%s AND status IN "
+                "('queued','waiting_resource','claimed','running') LIMIT 1",
+                (command.session_id,),
+            )
+            if cur.fetchone() is not None:
+                raise AgentSubmissionConflict("Session already has pending Agent work")
+            cur.execute(
+                f"SELECT * FROM {self._tasks} WHERE session_id=%s AND operation='manual_resume' "
+                "AND parent_task_id=%s AND reference_id=%s LIMIT 1",
+                (command.session_id, command.parent_task_id, command.reference_id),
+            )
+            prior = cur.fetchone()
+            if prior is not None:
+                if prior["input_hash"] == content_hash:
+                    return AgentTaskRecord.model_validate(prior)
+                raise AgentSubmissionConflict("Framework pause already has a different resume request")
+            cur.execute(
+                f"""INSERT INTO {self._tasks}
+                (id,session_id,operation,turn_id,project_id,request_id,trace_id,run_id,run_item_id,
+                 priority,idempotency_key,input_hash,input_payload,user_message_id,reference_id,parent_task_id,
+                 root_trace_id,runtime_binding)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,NULL,%s,%s,%s,%s::jsonb) RETURNING *""",
+                (command.task_id, command.session_id, command.operation, command.turn_id, command.project_id,
+                    command.request_id, command.trace_id, command.run_id, command.run_item_id, command.priority,
+                    effective_key, content_hash, json.dumps(serialized, ensure_ascii=False), command.reference_id,
+                    command.parent_task_id, command.root_trace_id,
+                    json.dumps(binding.model_dump(mode="json"), ensure_ascii=False, sort_keys=True)),
+            )
+            row = cur.fetchone()
+            self._event(cur, row, "runtime.resume_queued", {
+                "snapshot_id": command.reference_id, "source": payload.source,
+                "reason": payload.reason or "Manual resume requested.",
+                "binding_id": binding.binding_id, "predecessor_task_id": command.parent_task_id,
+                "queue": self._settings.orchestration.agent_task_v2_stream,
+            })
+            cur.execute(
+                f"INSERT INTO {self._settings.database.postgres_task_outbox_table} "
+                "(event_key,stream,payload) VALUES (%s,%s,%s::jsonb)",
+                (f"agent_turn:{command.task_id}", self._settings.orchestration.agent_task_v2_stream,
+                    command.model_dump_json()),
+            )
+        logger.info("framework_pause_resume_admitted", extra={
+            "task_id": command.task_id, "session_id": binding.session_id,
+            "turn_id": binding.turn_id, "binding_id": binding.binding_id,
+            "predecessor_task_id": command.parent_task_id, "snapshot_id": command.reference_id,
+        })
         return AgentTaskRecord.model_validate(row)
 
     def _submit_new_session_sync(

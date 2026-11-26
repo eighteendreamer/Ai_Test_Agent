@@ -35145,3 +35145,50 @@ git diff --check -- Agent_Server/src/runtime/framework_message_stages.py `
 | §11 暂停恢复与资源生命周期；§13.3 H10；§8 冻结 GraphInput 身份；§15 续接依赖 | §887 pause topology；§888 stage v32；§889 投影；§890 RuntimeService 续接；§891 原输入复用；§892 绑定只读 reader | `framework_message_stages.py`、`postgres_agent_task_store.py`；`test_framework_approval_graph_input.py` | 读口红测1 failed；目标2 passed；stage／approval GraphInput 73 passed、0 skip；compileall／diff check 通过 | 读口尚未接入 `SessionService.execute_claimed_resume()`；当前 TaskStore 仍拒绝 framework-bound 手动恢复，Dispatcher 还无新 owner resume claim；没有验证 PostgreSQL saver 跨 Worker 原 checkpoint fencing、最终唯一投影、暂停资源释放／恢复重获。H10、完整 P0/H07、A1/A2/A3/B/C/D/E/F、E3/E4 与发布验收继续开放 | 本节与三个源码／测试文件同一提交；完整 ID 见交付 |
 
 本步只建立受原 RuntimeBinding 约束的冻结 GraphInput 读取端口，不授予续接资格，不开放用户恢复功能。goal 继续 active；整体有效开发与验收仍粗估 **4–8 周**，外部身份、供应商预算、跨主机和发布窗口另计。
+
+## 893. v4 §11／§13.3 H10：原生暂停恢复的绑定 admission（2026-11-26）
+
+### 续接核对与范围
+
+从 §892 的只读 GraphInput reader 续接，并再次执行 §54 根因样本：
+`test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]`，隔离 PG19／Redis DB15 下 **1 passed／45.06 秒**。这只复核原生 `messages` 差异在当前源码仍通过，P0 其它窗口和 H07 没有关闭。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `AgentTaskCommandV2`／`_submit_v2_sync()`／Session 行锁与 Outbox 原子 admission → continuation 仍应绑定原 Turn、并经同一 v2 Worker inbox 投递，不能由 API 直接调用图 → 为 `manual_resume` 增加受限 v2 command identity，并在 `PostgresAgentTaskStore.submit_resume()` 分派到隔离 admission：只允许 paused Session、paused 原始 message task、同一完整 RuntimeBinding／owner、当前 paused snapshot 与其原生 pause payload、已冻结 GraphInput 和 pause schema 一致时，原子写入 continuation task 与 v2 outbox；保存 predecessor task 与 snapshot identity，重复相同请求复用，冲突意图拒绝。旧 v1 `manual_resume` 行为和 framework worker capability gate 保持不变；此步未将 operation 加入执行能力。
+
+### TDD 与验证
+
+先用 live 隔离 PostgreSQL 暂停 fixture 验证 v2 admission。首个红灯 **1 failed／10.25 秒**，原因为既有 `_assert_resume_checkpoint()` 明确拒绝绑定快照，证明没有 v2 continuation admission。加入 admission 后首次重跑暴露测试夹具未把 Session 状态从 running 切到 paused（fixture 调用未提供 `allowed_current_statuses`）；修正夹具后目标绿灯。最终命令与结果：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py::test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_task `
+  tests/test_runtime_binding_contract.py tests/test_runtime_binding_persistence.py `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# 已核实隔离 PostgreSQL 19 qa_agent_test 127.0.0.1:55439、Redis 8.10.3 DB15 127.0.0.1:56379
+# 20 passed／50.26 秒；输出未报告 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -m pytest `
+  tests/test_agent_v2_worker_contract.py::test_unimplemented_framework_operations_remain_unavailable `
+  -q -x -rs --tb=short
+# 3 passed／7.97 秒；manual_resume 仍被 worker gate 明确拒绝
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/schemas/agent_task.py src/runtime/postgres_agent_task_store.py `
+  tests/test_framework_graph_input_asset.py
+git diff --check -- src/schemas/agent_task.py `
+  src/runtime/postgres_agent_task_store.py tests/test_framework_graph_input_asset.py
+# compileall 与 diff check 均 exit 0
+```
+
+测试只证明隔离 PostgreSQL admission transaction、RuntimeBinding／pause snapshot／GraphInput 交叉校验、Outbox v2 envelope 与重复提交语义；原生 `messages` 样本同轮通过。没有 claim 新 owner、调用 RuntimeService checkpoint continuation、最终 Session／stage 投影或验证实际临时资源释放／重获。未运行 lint/typecheck（Agent_Server 的 pyproject 未配置 Ruff/mypy）。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11 暂停与资源生命周期；§13.3 H10；§8 原 binding/checkpoint 身份；§15 续接依赖；P0 原始 `messages` 样本复验 | §54 根因；§864／§871／§890 当前 P0 复核；§890–§892 RuntimeService、原 GraphInput reader；§893 本步 | `Agent_Server/src/schemas/agent_task.py`、`src/runtime/postgres_agent_task_store.py`、`tests/test_framework_graph_input_asset.py` | 失败 admission 红测 1 failed；隔离 PG19／Redis DB15 合并组 20 passed；worker gate 3 passed，manual_resume 仍拒绝；精确 P0 样本本轮 1 passed；compileall／diff check 通过 | Dispatcher 仍构造 v1 resume，v2 capability、claim 和执行尚未开放；claim 仍走 legacy snapshot guard；结果资产／stage 唯一投影、暂停时资源释放、恢复时重获、真实新 owner saver fence 尚未验收。H10 与完整 P0/H07、A1/A2/A3/B/C/D/E/F、E3/E4、发布验收继续开放 | 本节与三项代码／测试文件同一提交；完整 ID 以交付为准 |
+
+本步只建立内部绑定 admission，不启用 `/resume` 的 framework 路径，也不代表 H10 或 v4 全系统完成。下一步先设计并测试 manual-resume task 的 owner claim 与暂停 predecessor fence，再接 SessionService 的原 checkpoint resume、统一投影与资源重获。goal 继续 active；整体剩余有效开发与验收粗估仍为 **4–8 周**，SSO、供应商费用上限、跨主机和发布窗口另计。

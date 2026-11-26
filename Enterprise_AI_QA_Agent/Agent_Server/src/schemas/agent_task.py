@@ -142,6 +142,14 @@ class AgentTaskCommandV2(BaseModel):
                 raise ValueError("case_execute delivery differs from its original RunItem turn or fixed scope")
         elif asset is not None or reference is not None:
             raise ValueError("Only case_execute may carry frozen case input")
+        if self.operation == "manual_resume" and (
+            self.task_type != "agent_turn"
+            or not self.reference_id
+            or not self.parent_task_id
+            or self.payload
+            or any(value is not None for value in (self.attempt_id, self.worker_id, self.resource_id))
+        ):
+            raise ValueError("Framework manual resume requires its checkpoint and predecessor task identity")
         settlement = self.case_settlement_reference
         if self.operation == "case_settle":
             if (settlement is None or self.task_type != "agent_turn" or self.runtime_binding.runtime_kind != "langgraph"
