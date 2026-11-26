@@ -13,8 +13,12 @@ import pytest
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
 from src.runtime.store import ContinuationLeaseLostError
+from src.schemas.session import ApprovalDecisionRequest, SessionStatus
 from tests.test_agent_task_dispatch import harness
+from tests.test_framework_checkpoint_fencing import checkpoint_harness
+from tests.test_framework_approval_projection import prepare, projection_harness, projector
 from tests.test_framework_model_calls import model_calls_harness, begin, policy
+from tests.test_runtime_binding_persistence import make_command
 
 
 def activity_events(h):
@@ -130,6 +134,99 @@ async def test_worker_activity_excludes_resource_admission_and_survives_rebuild(
     assert second.events[0].observed_at - first.events[-1].observed_at >= timedelta(seconds=0.04)
     assert [event["timestamp"] for event in events] == [
         point.observed_at for journal in journals.values() for point in journal.events]
+
+
+@pytest.mark.asyncio
+async def test_root_activity_continues_across_approval_resume_worker(projection_harness):
+    """A later approval Worker contributes activity under the same binding only."""
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+
+    h = projection_harness
+    calls = PostgresFrameworkModelCalls(h.settings)
+    await calls.initialize()
+    await calls.freeze(h.owner.runtime_owner, policy(h))
+    proposal = prepare(h)
+    await projector(h).project(h.owner.runtime_owner, proposal)
+    origin_task_id = h.owner.id
+    origin_attempt_id = h.owner.attempt_id
+
+    session = await h.store.get_session(h.session_id)
+
+    def park(metadata, _status):
+        metadata["pending_turn"] = {
+            "turn_id": h.binding.turn_id,
+            "pending_approval_ids": [proposal.approval.id],
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+        }
+        metadata["control"] = {"control_state": "waiting_approval"}
+
+    assert await h.store.update_status_and_mutate_metadata(
+        h.session_id,
+        status=SessionStatus.waiting_approval,
+        mutate=park,
+        turn_lease_token=h.owner.lease_token,
+    )
+    await h.tasks.finish(h.owner, status="completed", result_status="waiting_approval")
+
+    command = make_command(h, h.binding).model_copy(update={
+        "operation": "approval_resume",
+        "reference_id": proposal.approval.id,
+        "project_id": session.project_id,
+    })
+    submitted = await h.tasks.submit_approval_v2(
+        command,
+        proposal.approval.id,
+        ApprovalDecisionRequest(decision="approved", reason="activity continuity fixture"),
+    )
+    resumed = await h.tasks.claim(
+        submitted.id,
+        worker_id="approval-activity-worker",
+        expected_binding=h.binding,
+    )
+    assert resumed.id != origin_task_id and resumed.runtime_binding == h.binding
+    assert resumed.attempt_id != origin_attempt_id
+    await h.tasks.begin(resumed, resource_id="root-activity-resume", fencing_token=2)
+    await h.tasks.finish(resumed, status="completed", result_status="completed")
+
+    base = datetime(2026, 11, 26, tzinfo=timezone.utc)
+    timeline = {
+        (origin_task_id, "claimed"): base,
+        (origin_task_id, "running"): base + timedelta(seconds=10),
+        (origin_task_id, "completed"): base + timedelta(seconds=20),
+        (resumed.id, "claimed"): base + timedelta(seconds=60),
+        (resumed.id, "running"): base + timedelta(seconds=70),
+        (resumed.id, "completed"): base + timedelta(seconds=80),
+    }
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"SELECT id, payload->>'task_id' AS task_id, "
+            f"payload->'framework_worker_activity'->'event'->>'status' AS activity_status "
+            f"FROM {h.settings.database.postgres_event_table} "
+            "WHERE session_id=%s AND payload->>'task_id' IN (%s,%s) "
+            "AND payload ? %s ORDER BY event_sequence",
+            (h.session_id, origin_task_id, resumed.id, "framework_worker_activity"),
+        )
+        rows = cur.fetchall()
+        assert len(rows) == len(timeline)
+        for row in rows:
+            observed_at = timeline[(row["task_id"], row["activity_status"])]
+            cur.execute(
+                f"UPDATE {h.settings.database.postgres_event_table} "
+                "SET timestamp=%s, payload=jsonb_set(payload, "
+                "'{framework_worker_activity,event,observed_at}', to_jsonb(%s::text)) "
+                "WHERE id=%s",
+                (observed_at, observed_at.isoformat(), row["id"]),
+            )
+
+    intervals = await calls.root_activity_intervals(
+        h.binding,
+        as_of=base + timedelta(seconds=90),
+    )
+    assert intervals == [
+        (base + timedelta(seconds=10), base + timedelta(seconds=20)),
+        (base + timedelta(seconds=70), base + timedelta(seconds=80)),
+    ]
+    assert sum((end - start).total_seconds() for start, end in intervals) == 20
 
 
 @pytest.mark.asyncio

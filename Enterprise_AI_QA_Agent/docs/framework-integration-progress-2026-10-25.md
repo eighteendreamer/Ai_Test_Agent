@@ -34575,3 +34575,53 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | C／§11、§13.3 H07（显式中断 owner 撤销后的原 execution 收口） | §760–§781 既有中断、fencing 与 stop receipt；§879 暂停边界；§880 本步 | `Agent_Server/src/application/sessions/session_service.py`；`tests/test_framework_task_control.py`；`tests/test_agent_task_dispatch.py::test_official_graph_worker_stream_survives_sse_disconnect_and_resumes_from_cursor` | 红测 1 failed；首版真实回归暴露 `AgentTaskExecution` 字段契约错误；修正后单测 5 passed、真实 interrupt 1 passed、disconnect 1 passed、compileall 通过 | 只关闭显式用户中断与同一 owner 撤销的收口竞争；H07 自然短租约首因、第二次失租、跨主机接管、任意强杀、真实供应商后台停止及完整 C/H07 矩阵仍开放；DeepAgents 暂停仍未实现 | 本节、源码与测试同一提交；完整 ID 见本轮交付 |
 
 本步把 heartbeat 的“用户已持久中断”与“未知失权”分开，恢复原 interrupted snapshot／stop receipt 的唯一投影链路；不把它扩展为自然 lease 问题已解决，也不表示 §11/H10、C 或全系统完成。goal 继续 active，整体有效剩余工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
+
+## 881. v4 C／§6.3、§13.3 H09/H11：同一 binding 的审批等待跨 Worker 活动区间连续性（2026-11-26）
+
+### 缺口、依据与采用方式
+
+§790 已验证 Worker activity journal 的合法状态转移，§127／§136 已验证根活动读取消费持久 Worker／Tool journal；但此前没有一个真实隔离场景同时包含“原 Worker 完成、审批等待、不同 Worker 执行 `approval_resume`”的同一 binding 连续计时。缺口是跨任务／跨 Worker 的证据，不是重新引入计时器或恢复分支。
+
+参考位置 → 解决的问题 → 本项目采用方式：`PostgresFrameworkModelCalls.root_activity_intervals()` 的 existing Worker journal 查询与 `FrameworkWorkerActivity.activity_intervals()` 的运行段投影 → 用同一 `RuntimeBinding` 下所有 framework execution task 的持久边界合并区间，并让审批等待保持为空档 → 新增隔离 live 回归：真实 PG19／Redis DB15 中先创建并完成原 `message` Worker，再通过正式 `submit_approval_v2` 创建、由不同 Worker claim/运行/完成 `approval_resume`；仅调整已写入事件的 observed timestamp 到可复核轴，读取仍走生产 `root_activity_intervals()` 与只读事务。资源等待排除继续由既有 §790/相关回归覆盖，未新增调度层或 fallback。
+
+### TDD 与失败证据
+
+先补合同测试后运行。首次运行未进入产品路径：测试模块未直接注册 `checkpoint_harness`，pytest 在 fixture 装配阶段报 `fixture 'checkpoint_harness' not found`；补同源 fixture 导入后，真实场景报 `Only a claimed task can start or wait for admission`，原因是 `projection_harness` 的 `native_approvals()` 已按既有 fixture 先启动原 Worker，删除重复 `begin`。随后第三次运行在读取阶段报 `FrameworkModelBudgetMissing`，因为该 live fixture 没有冻结本步所需的模型预算；测试显式复用 `PostgresFrameworkModelCalls.initialize()`／`freeze()` 后进入目标路径。上述三次均为测试装配／前置契约问题，没有把它们误报成运行时缺陷，也没有削弱目标断言。当前运行时代码直接通过新增红测，无生产修复。
+
+目标断言来自真实持久失败契约：原 Worker 的 `running→completed` 活动为 `[10s,20s]`，审批等待为 `[20s,70s]` 的空档，后续 Worker 的 `running→completed` 活动为 `[70s,80s]`；结果必须精确为两个区间、总计 20 秒，不能把 claim/admission 或等待时段计入，也不能依赖当前 owner 或 lease expiry。
+
+### 当前源码验证
+
+固定解释器为 `E:\MiniConda3\envs\Agent\python.exe`。所有 live 测试由隔离 runner 预检并只连接 `127.0.0.1:55439/qa_agent_test`（PostgreSQL 19／pgvector 0.8.6）和 `127.0.0.1:56379/15`（Redis 8.10.3）；没有访问共享 `bigdata-major`／宿主 5432。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py::test_root_activity_continues_across_approval_resume_worker `
+  -q -rs --tb=short
+# 1 passed／7.81 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py `
+  tests/test_framework_model_budget_projection.py `
+  tests/test_framework_tool_activity.py -q -rs --tb=short
+# 90 passed／37.99 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/runtime/postgres_framework_model_calls.py `
+  tests/test_framework_worker_activity.py `
+  tests/test_framework_model_budget_projection.py `
+  tests/test_framework_tool_activity.py
+git diff --check -- Agent_Server/tests/test_framework_worker_activity.py `
+  docs/framework-integration-progress-2026-10-25.md
+# compileall／限定文件 diff check 通过；Ruff 未安装，本步未运行 Python lint
+```
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§13.3 H09/H11（同一 binding 的原 Worker→审批等待→后续 Worker 精确活动区间） | §127、§136、§790 既有 journal／读取消费；§881 本步 | `Agent_Server/tests/test_framework_worker_activity.py::test_root_activity_continues_across_approval_resume_worker`；运行时代码未改 | 隔离 PG19／Redis DB15 目标 1 passed；受影响 Worker／model budget／Tool activity 90 passed、0 skip；compileall／diff check 通过 | 只证明跨任务跨 Worker 的运行区间与审批等待空档；精确内部等待、崩溃尾段结算上界、外部物理停止及完整 C/H09/H11 仍待；P0 H07 自然短租约首因、A2-2 个人 principal、A2-3/A3/B/D/E/F 与全系统验收继续开放 | 待本轮提交 |
+
+本步复用已有统一投影链路，没有增加定时器、调度层、TTL/fallback 或恢复分支；当前实现已通过该新增契约，因此本步是“测试与证据补齐”而非生产缺陷修复。goal 继续 active，不代表 C 或全系统完成；整体有效剩余工作仍粗估 **4–8 周**，SSO、供应商费用上限、跨主机与发布窗口另计。
