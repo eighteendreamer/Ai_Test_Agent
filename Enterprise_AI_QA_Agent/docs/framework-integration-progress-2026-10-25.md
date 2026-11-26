@@ -36023,3 +36023,25 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | F／§14.1–§14.3 制品发布、验证、恢复前置 | §914 本步；承接 §821、§913 | `Agent_Server/tests/test_framework_release_archive.py`；本步无源码修改 | 当前隔离入口 50 passed／0 skip | release binding/admission 长矩阵、真实安装部署、跨主机 Worker、MySQL/RustFS 恢复与发布门继续开放 | 待本步记录提交 |
 
 本节只关闭 release archive 离线完整性回归，不把制品单元/隔离验证扩大为真实发布或 F 阶段完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 915. v4 F／§14.1–§14.3、§15：release binding 与 admission 长矩阵复验（2026-11-27）
+
+### 依据与验证范围
+
+承接 §913 启动/Worker 门和 §914 archive 制品完整性，复验 release binding 的完整输入冻结和消费边界：真实 release/model materials、模型与预算限制、安装前置、HTTP prepared submission、幂等/rollback、reader capability、历史 release defer、source drift 与跨进程恢复。测试使用既有隔离 PG19／Redis DB15，不启动新 Worker 或生产路由。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_release_binding.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6、Redis DB15：77 passed／642.18 秒（10:42），0 skip。
+```
+
+本步覆盖 release reference 完整性、model material 冻结、能力声明不能越过 installation check、旧 wire 兼容、直接 pinned claim 防绕过、release mismatch defer、prepared HTTP admission 的幂等与失败回滚、当前源码在新进程解析固定 release，以及安装前 source/environment/format/tool 漂移拒绝。未修改生产代码、依赖、共享服务或 Worker capability gate；真实安装/部署窗口、跨主机 Worker 与 MySQL/RustFS 恢复仍开放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F／§14.1–§14.3 release binding、admission 与兼容 reader | §915 本步；承接 §821、§913–§914 | `Agent_Server/tests/test_framework_release_binding.py`；本步无源码修改 | 当前隔离入口 77 passed／0 skip | 真实部署/安装制品、跨主机 Worker、MySQL/RustFS 四存储、Worker gate 发布授权、容量/SLO 与全系统验收继续开放 | 待本步记录提交 |
+
+本节只关闭 release binding 隔离长矩阵，不把固定材料/本机服务结果扩大为真实发布、外部供应商或 F 阶段完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
