@@ -35312,3 +35312,49 @@ git diff --check -- src/application/sessions/session_service.py `
 | §11 暂停资源生命周期；§13.3 H10；用户已选“安全检查点后释放临时资源” | §887 原生暂停；§895 续接身份；§896 本步 | `Agent_Server/src/application/sessions/session_service.py`；`tests/test_session_event_delivery.py` | 修复前 finalizer red 1 failed／1 passed；最终 affected modules 50 passed、2 memory 参数 skip，PostgreSQL 参数实例通过；直接 finalizer 目标2 passed；compileall／diff check 通过 | 实际资源 adapter 的释放回执／未知效果处置及重获仍未做运行验收；SessionService 仍未消费 resume envelope、按 binding 加载 GraphInput、传 RuntimeService 原生 continuation identity。H10、H07、完整 P0、A1/A2/A3/B/C/D/E/F、E3/E4 与发布验收继续开放 | 本节与 SessionService 及回归测试同一提交；完整 ID 以交付为准 |
 
 本步只把已持久暂停后的自动 SessionResource cleanup 接到既有 post-commit 路径；不代表恢复时资源重获或 H10 完整通过。goal 继续 active；总体剩余有效开发与验收仍估为 **4–8 周**，外部身份、供应商费用、跨主机与发布验收另计。
+
+
+## 897. v4 §8／§11／§13.3 H10：持久化暂停续接的 stage owner 谱系（2026-11-26）
+
+### 依据与根因
+
+从 §896 继续。`manual_resume` admission 与新 owner claim 已有冻结 intent，但原始 `FrameworkMessageStage` 没有记录哪一个续接 owner 正在消费该暂停，也没有把后续结果生产者和初始 message／GraphInput lineage 连起来。若直接进入结果资产 writer，既有 `lock_runtime_result_stage()` 只承认初始 message、message recovery 或审批 owner；不能把 manual resume 冒充 `message_recover`，也不能以通用终结器绕开 stage owner 证明。
+
+参考位置 → 解决的问题 → 本项目采用方式：`FrameworkMessageStage.recoveries` 的有序 predecessor 校验、`FrameworkPauseResumeIntent` 冻结的原 binding／snapshot／native pause／新投影 identity、`FrameworkWorkerCapabilities.require_message_stage_format()` → 新续接必须原子继承原 message stage，且老 Worker 必须拒绝不认识的新 stage 格式 → 增加 stage schema v33 的 `pause_resumes` owner link 与 `FrameworkMessageStages.begin_pause_resume()`。写入前同一事务核对当前运行 owner、持久 resume envelope、未投影 stage、初始 GraphInput、前序暂停 task、最近暂停 snapshot、Session pending pause 与 snapshot identity；拒绝 request／snapshot 漂移，按 predecessor 追加 link，更新当前 stage owner attempt／epoch。相同 owner 重入幂等；默认 Worker stage reader 上限提升到 v33，旧 reader 对新版本会 defer。原 `graph_input_asset` 不重写。
+
+### TDD 与验证
+
+- 新隔离 PG 合约测试改生产代码前 **1 failed／10.68 秒**：`FrameworkMessageStages.begin_pause_resume` 不存在，确认 claim 之后没有持久 owner→stage 过渡。
+- 实现后用例通过 **1 passed**，验证有效恢复 owner 与原 snapshot link；还覆盖 intent 摘要漂移拒绝、失败后 stage 不变、相同 owner 重入不重复追加。
+- 三次中间失败来自测试夹具调用边界（`tasks.begin()` 不返回执行记录、`AgentTaskRecord.input` 是 envelope dict、测试漏导入 `stage` helper），均已按项目既有消费边界修正；不计为产品红灯，保留在本记录作为验证经过。
+- 最终隔离回归：`test_framework_graph_input_asset.py`、`test_framework_message_stages.py`、`test_framework_runtime_result_asset.py`、`test_framework_application_projection.py`、`test_framework_harness_settings.py` 共 **202 passed／220.06 秒，0 skip**。当轮复验 §54 精确原生 `messages` 强杀样本 **1 passed／40.50 秒**，隔离 PG19／pgvector 0.8.6 `127.0.0.1:55439/qa_agent_test` 与 Redis 8.10.3 DB15 `127.0.0.1:56379`。
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_framework_message_stages.py `
+  tests/test_framework_runtime_result_asset.py tests/test_framework_application_projection.py `
+  tests/test_framework_harness_settings.py -q -x -rs --tb=short
+# 202 passed／220.06 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' `
+  -q -x -rs --tb=short
+# §54 当前精确样本 1 passed／40.50 秒
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/schemas/framework_message_stage.py src/runtime/framework_message_stages.py `
+  src/runtime/framework_worker_capabilities.py tests/test_framework_graph_input_asset.py `
+  tests/test_framework_harness_settings.py
+git diff --check -- src/schemas/framework_message_stage.py `
+  src/runtime/framework_message_stages.py src/runtime/framework_worker_capabilities.py `
+  tests/test_framework_graph_input_asset.py tests/test_framework_harness_settings.py
+# compileall 与限定 diff check 均 exit 0
+```
+
+### 逐项映射与剩余出口
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §8 原 binding／GraphInput 不变；§11 安全暂停恢复；§13.3 H10；§15 续接依赖；P0 §54 精确样本复验 | §887–§896 暂停与资源生命周期；§897 本步 | `Agent_Server/src/schemas/framework_message_stage.py`、`src/runtime/framework_message_stages.py`、`src/runtime/framework_worker_capabilities.py`；`tests/test_framework_graph_input_asset.py`、`tests/test_framework_harness_settings.py` | 红测 1 failed；stage writer 目标通过；受影响隔离回归 202 passed／0 skip；§54 精确样本 1 passed；compileall／diff check 通过 | **本步 stage writer 尚未由 `SessionService.execute_claimed_resume()` 调用。** 未接原 GraphInput envelope 到 `RuntimeService.resume_turn()`，未验证真实 Deep Agents `Command(resume=...)`、新 owner PostgreSQL saver fence、manual_resume RuntimeResultAsset／唯一 Application Projection／TaskStore finish，亦未验实际资源清理回执与恢复重获。Worker capability gate 保持关闭。H10、P0 全窗口／H07、A1/A2/A3/B/C/D/E/F、E3/E4 与发布验收仍开放 | 本节与五项代码／测试文件同一提交；完整 ID 见本轮交付 |
+
+本步只建成 stage owner 谱系写入契约，不宣称 `/resume` 执行路径已接通，也不代表 H10 或全系统完成。旧 `docs/langgraph-deepagents-integration-plan-v3-2026-10-26.md` 改动与 `Agent_Server/.codex-logs/` 未提交文件属于既存工作区内容，本步未改写、暂存或提交。目标继续 active；整体剩余有效开发与验收粗估 **4–8 周**，SSO 身份、真实供应商预算、跨主机和发布窗口另计。

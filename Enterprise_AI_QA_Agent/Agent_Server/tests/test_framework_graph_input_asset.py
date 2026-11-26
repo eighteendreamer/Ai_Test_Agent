@@ -572,6 +572,99 @@ async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_tas
     assert envelope["operation"] == "manual_resume"
 
 
+@pytest.mark.asyncio
+async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admission):
+    from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
+    from src.schemas.agent_task import AgentTaskCommandV2, FrameworkManualResumeTaskInput
+    from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
+    from src.schemas.session import ExecutionRequest, ResumeSessionRequest, SessionSnapshot, SessionStatus
+    from tests.test_framework_message_stages import selected, stage
+
+    h = admission
+    origin = await selected(h)
+    stages = FrameworkMessageStages(h.tasks)
+    session = await h.store.get_session(h.session_id)
+    await stages.begin(origin.runtime_owner, message_source_manifest(
+        session, h.binding, h.payload, modes=h.sessions._mode_registry.list(),
+    ))
+    execution = ExecutionRequest(
+        turn_id=h.binding.turn_id, trace_id=origin.trace_id, session_id=h.session_id,
+        user_message=h.payload.content, normalized_input=h.payload.content,
+        mode_key="default", model_key="primary", runtime_binding=h.binding,
+    )
+    await stages.freeze_execution(origin.runtime_owner, execution)
+    await stages.submit_runtime(origin.runtime_owner)
+
+    snapshot_id = "manual-resume-owner-pause-snapshot"
+    snapshot_created_at = datetime.now(timezone.utc)
+    identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id="original-assistant",
+        snapshot_id=snapshot_id, snapshot_version=1, snapshot_created_at=snapshot_created_at)
+    pause = FrameworkNativePause(
+        schema_version=1, protocol="enterprise_ai_qa_agent.framework_pause.v1",
+        turn_id=h.binding.turn_id, boundary="after_model", reason="safe checkpoint",
+        interrupt_id="manual-resume-owner-interrupt", checkpoint_id="manual-resume-owner-checkpoint",
+        task_id="manual-resume-owner-native-task", task_name="framework_pause.after_model",
+        task_path=["framework_pause.after_model"],
+        resume_value={"type": "framework_pause_resume", "turn_id": h.binding.turn_id},
+    )
+    original = prepared_graph_input(h.binding, origin.trace_id, identity=identity,
+        feature_flags={"framework_pause_version": 1}, initial_state={
+            "session_id": h.session_id, "turn_id": h.binding.turn_id, "trace_id": origin.trace_id,
+            "selected_model_key": "primary", "user_message": h.payload.content,
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json"), "framework_pause_version": 1},
+            "event_log": [],
+        })
+    await stages.record_graph_input(origin.runtime_owner, original)
+    pending = {"turn_id": h.binding.turn_id,
+        "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+        "native_pause": pause.model_dump(mode="json"), "resume_at": "native_checkpoint"}
+    paused_state = {**original.runtime_preparation.initial_state, "pending_turn": pending,
+        "model_response_summary": {"native_pause": pause.model_dump(mode="json")},
+        "termination_reason": "paused", "control_state": "paused"}
+    snapshot = SessionSnapshot(id=snapshot_id, session_id=h.session_id, version=1, stage="paused",
+        created_at=snapshot_created_at, graph_state=paused_state)
+    await h.store.save_snapshot(h.session_id, snapshot)
+    await h.tasks.finish(origin, status="paused", result_status="paused")
+    await h.store.update_status_and_mutate_metadata(h.session_id, status=SessionStatus.paused,
+        allowed_current_statuses={SessionStatus.running}, mutate=lambda metadata, _status: metadata.update(pending_turn=pending))
+
+    command = AgentTaskCommandV2(task_id="manual-resume-owner-task", operation="manual_resume",
+        session_id=h.session_id, turn_id=h.binding.turn_id, request_id="manual-resume-owner-request",
+        trace_id=origin.trace_id, runtime_binding=h.binding, parent_task_id=origin.id,
+        reference_id=snapshot.id, project_id=origin.project_id)
+    resumed = await h.tasks.submit_resume(command,
+        ResumeSessionRequest(reason="continue from original pause", client_request_id=command.request_id),
+        idempotency_key=command.request_id)
+    claimed = await h.tasks.claim(resumed.id, worker_id="manual-resume-owner-worker", expected_binding=h.binding)
+    assert claimed.status == "claimed"
+    await h.tasks.begin(claimed, resource_id="manual-resume-resource", fencing_token=1)
+    running = claimed
+
+    task_input = FrameworkManualResumeTaskInput.model_validate((await h.tasks.get(resumed.id)).input)
+    before = await stage(h, origin)
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from src.schemas.framework_graph_input import FrameworkPauseResumeIntent
+
+    changed_intent = FrameworkPauseResumeIntent.model_validate({
+        **task_input.continuation.model_dump(mode="json"), "snapshot_id": "foreign-pause-snapshot"})
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="running owner or request"):
+        await stages.begin_pause_resume(running.runtime_owner, changed_intent)
+    assert await stage(h, origin) == before
+
+    saved = await stages.begin_pause_resume(running.runtime_owner, task_input.continuation)
+    assert await stages.begin_pause_resume(running.runtime_owner, task_input.continuation) == saved
+
+    assert saved.task_id == origin.id
+    assert saved.pause_resumes[-1].task_id == resumed.id
+    assert saved.pause_resumes[-1].predecessor_task_id == origin.id
+    assert saved.pause_resumes[-1].owner_attempt_id == running.attempt_id
+    assert saved.pause_resumes[-1].owner_epoch == running.runtime_owner.owner_epoch
+    assert saved.pause_resumes[-1].intent == task_input.continuation
+    assert saved.owner_attempt_id == running.attempt_id
+    assert saved.owner_epoch == running.runtime_owner.owner_epoch
+    assert saved.phase == "runtime_submitted"
+
+
 @pytest.mark.parametrize("changed", [None, "missing_flag", "unknown_flag", "bool_flag", "missing_material", "foreign_trace"])
 def test_graph_verification_preparation_requires_stage19_and_exact_original_format(changed):
     from src.application.testing.verification_service import VerificationService

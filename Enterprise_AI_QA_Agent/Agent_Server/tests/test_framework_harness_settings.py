@@ -236,10 +236,10 @@ def test_native_schema_rebuilds_the_original_framework_pause_topology():
     original = parse_graph_input_asset(rehash(raw))
     assert original.required_message_stage_version == 32
     current_reader = FrameworkWorkerCapabilities("a" * 64, True)
-    assert current_reader.message_stage_max_version == 32
-    current_reader.require_message_stage(32)
+    assert current_reader.message_stage_max_version == 33
+    current_reader.require_message_stage(33)
     with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
-        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=31).require_message_stage(32)
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=32).require_message_stage(33)
     source = RuntimeCheckpointSource(binding=original.runtime_preparation.identity.binding, owner_epoch=1,
         task_id="task", attempt_id="attempt", worker_id="worker")
 

@@ -13,7 +13,7 @@ import logging
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction, runtime_owner_table
 from src.schemas.framework_approval import approval_value_hash
-from src.schemas.framework_message_stage import FrameworkMessageStage
+from src.schemas.framework_message_stage import FrameworkMessageStage, FrameworkPauseResumeLink
 from src.schemas.semantic_input import PreparedSemanticInput
 from src.schemas.runtime_binding import RuntimeBinding
 
@@ -99,6 +99,34 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Message recovery phase has no matching frozen proof")
         predecessor = link.task_id
         identities.add(link.task_id)
+    if stage.pause_resumes:
+        from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
+
+        if stage.schema_version < 33 or stage.phase not in {"runtime_submitted", "projected"}:
+            raise FrameworkMessageStageRecoveryRequired("Pause continuation has no compatible message-stage format")
+        raw_graph_input = (stage.source_manifest or {}).get("graph_input_asset")
+        try:
+            prepared = read_message_stage_material("graph_input_asset", raw_graph_input)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise FrameworkMessageStageRecoveryRequired("Pause continuation has no original prepared GraphInput") from exc
+        if not isinstance(prepared, FrameworkPreparedGraphInputAsset):
+            raise FrameworkMessageStageRecoveryRequired("Pause continuation requires the original prepared GraphInput")
+        predecessor = stage.task_id
+        previous_identity = prepared.runtime_preparation.identity
+        identities = {stage.task_id, *(link.task_id for link in stage.recoveries)}
+        for link in stage.pause_resumes:
+            intent = link.intent
+            if (link.predecessor_task_id != predecessor or intent.predecessor_task_id != predecessor
+                or intent.origin_task_id != stage.task_id or intent.projection_identity.binding != previous_identity.binding
+                or (intent.snapshot_id, intent.snapshot_version)
+                    != (previous_identity.snapshot_id, previous_identity.snapshot_version)
+                or intent.projection_identity.snapshot_id == previous_identity.snapshot_id
+                or intent.projection_identity.snapshot_version != previous_identity.snapshot_version + 1
+                or link.task_id in identities):
+                raise FrameworkMessageStageRecoveryRequired("Pause continuation lineage or projection identity changed")
+            identities.add(link.task_id)
+            predecessor = link.task_id
+            previous_identity = intent.projection_identity
     expected_assets = {"source_manifest": stage.phase != "submitted",
         "execution_request": stage.phase in {"orchestrated", "runtime_submitted", "projected"}}
     for field, required in expected_assets.items():
@@ -498,6 +526,121 @@ class FrameworkMessageStages:
         """Adopt only application writes after checking the successor's proof."""
         return await self._advance(owner, expected="runtime_submitted", phase="runtime_submitted",
             values={"owner_epoch": owner.owner_epoch, "owner_attempt_id": owner.attempt_id})
+
+    async def begin_pause_resume(self, owner, continuation):
+        """Persist the claimed native-pause owner on the original message stage."""
+        from src.schemas.agent_task import FrameworkManualResumeTaskInput
+        from src.schemas.framework_graph_input import (
+            FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY,
+            FrameworkNativePause, FrameworkPauseResumeIntent, FrameworkPreparedGraphInputAsset,
+        )
+
+        intent = FrameworkPauseResumeIntent.model_validate(continuation)
+
+        def begin():
+            with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+                session = self._tasks._lock_session(cur, owner.binding.session_id)
+                configure_runtime_owner_transaction(cur, self._settings)
+                assert_runtime_owner(cur, self._settings, owner)
+                cur.execute(f"SELECT * FROM {self._tasks._tasks} WHERE id=%s FOR UPDATE", (owner.task_id,))
+                task = cur.fetchone()
+                cur.execute(f"SELECT record FROM {self._table} WHERE binding_id=%s FOR UPDATE",
+                    (owner.binding.binding_id,))
+                stage_row = cur.fetchone()
+                if stage_row is None:
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume has no original message stage")
+                stage = validate_message_stage(stage_row["record"])
+                if task is None:
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume task disappeared before stage admission")
+                task_input = FrameworkManualResumeTaskInput.model_validate(task["input_payload"])
+                if (task["operation"] != "manual_resume" or task["status"] != "running"
+                    or task["attempt_id"] != owner.attempt_id or task["runtime_binding"] != owner.binding.model_dump(mode="json")
+                    or task["parent_task_id"] != intent.predecessor_task_id
+                    or task["reference_id"] != intent.snapshot_id or task_input.continuation != intent
+                    or task_input.continuation.projection_identity.binding != owner.binding
+                    or session["status"] != "running" or not session["lease_active"]
+                    or (session["metadata"] or {}).get("turn_lease_token") != owner.owner_token):
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume differs from its running owner or request")
+                if stage.task_id != intent.origin_task_id or stage.binding_id != owner.binding.binding_id:
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume does not reference the original message stage")
+                if (stage.phase != "runtime_submitted" or not stage.source_manifest
+                    or "runtime_result_asset" in stage.source_manifest
+                    or "application_projection_commit" in stage.source_manifest):
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume stage is not an unprojected submitted runtime")
+                prepared = read_message_stage_material("graph_input_asset", stage.source_manifest.get("graph_input_asset"))
+                if (not isinstance(prepared, FrameworkPreparedGraphInputAsset)
+                    or prepared.runtime_preparation.identity.binding != owner.binding
+                    or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION):
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume has no compatible frozen GraphInput")
+
+                links = list(stage.pause_resumes)
+                if any(link.task_id == owner.task_id for link in links):
+                    existing = next(link for link in links if link.task_id == owner.task_id)
+                    if (existing.intent == intent and existing.predecessor_task_id == task["parent_task_id"]
+                        and existing.owner_attempt_id == owner.attempt_id and existing.owner_epoch == owner.owner_epoch
+                        and (stage.owner_attempt_id, stage.owner_epoch) == (owner.attempt_id, owner.owner_epoch)):
+                        return stage
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume task already has a different stage owner")
+
+                predecessor_id = links[-1].task_id if links else stage.task_id
+                previous_identity = (links[-1].intent.projection_identity if links
+                    else prepared.runtime_preparation.identity)
+                if (intent.predecessor_task_id != predecessor_id
+                    or (intent.snapshot_id, intent.snapshot_version)
+                        != (previous_identity.snapshot_id, previous_identity.snapshot_version)):
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume predecessor or frozen snapshot changed")
+                cur.execute(f"SELECT * FROM {self._tasks._tasks} WHERE id=%s FOR SHARE", (predecessor_id,))
+                predecessor = cur.fetchone()
+                if (predecessor is None or predecessor["status"] != "paused"
+                    or predecessor["runtime_binding"] != owner.binding.model_dump(mode="json")
+                    or predecessor["turn_id"] != owner.binding.turn_id):
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume predecessor is no longer paused")
+
+                snapshot = self._tasks._latest_snapshot(cur, owner.binding.session_id)
+                state = (snapshot or {}).get("graph_state") or {}
+                pending = state.get("pending_turn") or {}
+                metadata_pending = ((session.get("metadata") or {}).get("pending_turn") or {})
+                try:
+                    pause = FrameworkNativePause.model_validate(pending.get("native_pause"))
+                except (TypeError, ValueError) as exc:
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume snapshot has no native pause proof") from exc
+                if (snapshot is None or str(snapshot["id"]) != intent.snapshot_id
+                    or snapshot["version"] != intent.snapshot_version or snapshot["stage"] != "paused"
+                    or snapshot["created_at"] != previous_identity.snapshot_created_at
+                    or intent.native_pause != pause or pending.get("turn_id") != owner.binding.turn_id
+                    or (state.get("model_response_summary") or {}).get("native_pause") != pause.model_dump(mode="json")
+                    or (state.get("context_bundle") or {}).get("runtime_binding") != owner.binding.model_dump(mode="json")
+                    or metadata_pending.get("native_pause") != pause.model_dump(mode="json")
+                    or metadata_pending.get("turn_id") != owner.binding.turn_id):
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume snapshot or Session checkpoint changed")
+
+                cur.execute("SELECT clock_timestamp() AS now")
+                link = FrameworkPauseResumeLink(task_id=owner.task_id, predecessor_task_id=predecessor_id,
+                    owner_attempt_id=owner.attempt_id, owner_epoch=owner.owner_epoch, intent=intent)
+                saved = validate_message_stage(stage.model_copy(update={
+                    "schema_version": max(33, stage.schema_version),
+                    "owner_attempt_id": owner.attempt_id,
+                    "owner_epoch": owner.owner_epoch,
+                    "pause_resumes": [*links, link],
+                    "updated_at": cur.fetchone()["now"],
+                }).model_dump())
+                cur.execute(f"UPDATE {self._table} SET record=%s::jsonb WHERE task_id=%s",
+                    (saved.model_dump_json(), stage.task_id))
+                return saved
+
+        try:
+            saved = await asyncio.to_thread(begin)
+        except Exception as exc:
+            logger.warning("framework_pause_resume_stage_rejected", extra={
+                "task_id": owner.task_id, "session_id": owner.binding.session_id,
+                "binding_id": owner.binding.binding_id, "owner_epoch": owner.owner_epoch,
+                "error_type": type(exc).__name__})
+            raise
+        logger.info("framework_pause_resume_stage_started", extra={
+            "task_id": owner.task_id, "session_id": owner.binding.session_id,
+            "binding_id": owner.binding.binding_id, "owner_epoch": owner.owner_epoch,
+            "snapshot_id": intent.snapshot_id, "origin_task_id": intent.origin_task_id})
+        return saved
 
     async def record_graph_input(self, owner, asset):
         from src.schemas.framework_graph_input import parse_graph_input_asset
