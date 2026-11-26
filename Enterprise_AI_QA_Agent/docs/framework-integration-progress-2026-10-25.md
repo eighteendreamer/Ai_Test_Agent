@@ -35781,3 +35781,29 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | A2-2／§8–§10、§13.3 H05/H11；P0 原生终态材料依赖 | §818／§819 资产空窗；§849–§852 callback；§855 结构化结果；§906 本步 | `Agent_Server/tests/test_framework_terminal_gap.py`；本步无源码修改 | 当前 HEAD 隔离服务 52 passed／0 skip；多传输、强杀时点与 callback 材料均通过 | 正式个人 principal／站点 SSO、跨主机与部署制品、真实供应商／业务目标、H07 自然短租约、P0 备份恢复、A2-3 其它窗口、A3/B/C/D/E/F、E3/E4、容量/SLO 与发布门继续开放 | 本步独立提交（最终 ID见交付） |
 
 本节只关闭 A2-2 当前资产空窗模块的回归出口，不把测试替身 provider 与本机隔离服务扩大为真实供应商或全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 907. v4 F/E4／§14.3：一致备份恢复 live 环境门复核（2026-11-27）
+
+### 依据与当前事实
+
+承接 §906，先复核 F/E4 的真实制品恢复出口，不把单元替身或历史服务状态当成当前可用环境。`tests/test_framework_backup_restore_live.py` 的现有门要求同时设置 `RUN_LIVE_POSTGRES_TESTS=1`、`RUN_LIVE_REDIS_TESTS=1`、`RUN_LIVE_MYSQL_BACKUP_TESTS=1`、`RUN_LIVE_RUSTFS_TESTS=1`，并要求已授权 PG/MySQL/Redis/RustFS 与原生客户端；它不会自动创建服务或隐式 provision bucket。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_backup_restore_live.py -q -x -rs --tb=short
+# 1 skipped／10.20 秒：requires existing authorized PG/MySQL/Redis/RustFS services and installed native clients
+
+docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}'
+# 仅见隔离 aiqa-v4-pg19-test（55439）与 aiqa-v4-redis-test（56379）、
+# 共享 bigdata-major、Memgraph；未见专用 MySQL/RustFS 测试服务。
+```
+
+本步没有启动、拉取或重启 MySQL/RustFS，没有连接或修改共享 `bigdata-major`，没有改变 live 开关或生产路由；因此 F/E4 的四存储恢复验收仍保留为环境出口。后续需要用户已授权的独立 MySQL/RustFS 服务、固定客户端及数据范围，才能运行该项；不能用共享服务或跳过门禁代替真实证据。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/E4／§14.3 一致备份、恢复与制品闭环 | §907 本步；承接 §906、§14.3 | `Agent_Server/tests/test_framework_backup_restore_live.py` 的环境门；无源码修改 | 当前隔离入口 1 skip／0 pass；只读 `docker ps` 证实缺少专用 MySQL/RustFS | 需授权独立 MySQL/RustFS 与原生客户端后再做四存储恢复；单元合同、PG/Redis 局部备份仍可先验证 | 待本步记录提交 |
+
+本节只确认真实 F/E4 环境门和未满足条件，不把 skip 计为通过；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
