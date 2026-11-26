@@ -35913,3 +35913,36 @@ git diff --check -- src/cli/framework_postgres_backup.py src/cli/framework_datab
 | F/E4／§14.3 PostgreSQL 制品、同点 inventory 与恢复命令 | §910 本步；承接 §907–§909 | `Agent_Server/src/cli/framework_postgres_backup.py`、`framework_database_backup_inventory.py`、`framework_backup_restore.py`；对应 CLI tests、PG backup/inventory tests；`docs/runtime-route-controls.md` | 红测真实复现后：CLI 4 passed；PG backup 8 passed；paired inventory 7 passed；compileall/diff check 通过 | MySQL/RustFS 四存储 live、完整跨介质恢复、发布制品、容量/SLO 与全系统验收继续开放 | 待本步记录提交 |
 
 本节只关闭 PostgreSQL 容器工具端点及隔离 PG 归档合同，不把 PG 绿测扩大为 F/E4 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 911. v4 A3／§10.1、§11、§13.3 H06：Memory 重建当前八路径 live 复验（2026-11-27）
+
+### 依据与环境边界
+
+承接 §860–§872 的 Memory rebuild Outbox／取消／强杀窗口实现，本步复验当前 HEAD 的八种 recovery mode，不新增恢复分支或调度层。测试明确要求 RediSearch DB0；当前常驻隔离 Redis 是 DB15，因此按已授权边界仅启动一个无卷、128 MiB、loopback 随机端口的临时容器，使用本机已缓存镜像 `redis@sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848`，启动前核对模块包含 `search` 8.10.1。测试结束立即移除容器。
+
+### 实际验证
+
+```powershell
+docker run -d --name aiqa-v4-redis-test-vector-a3 --memory 128m `
+  --publish 127.0.0.1::6379 redis@sha256:de1068af6f552240dfab67bcc9bfef99bfc60f776bb4580ef077ea4c8c97e848
+# loopback 端口 64819；docker exec redis-cli MODULE LIST 显示 search、ReJSON、bf、timeseries、vectorset
+
+$env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'
+$env:QA_ISOLATED_REDIS_DATABASE='0'
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-vector-a3'
+$env:QA_ISOLATED_REDIS_HOST_PORT='64819'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_live_vector_rebuild_task_pipeline.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6、临时 RediSearch DB0：8 passed／21.58 秒，0 skip。
+
+docker rm -f aiqa-v4-redis-test-vector-a3
+# 容器已移除；没有持久卷或共享 bigdata-major 变更。
+```
+
+本步证明当前 HEAD 的八条 Memory job／Outbox／Redis Worker 消费恢复路径在固定本地向量和独立临时 RediSearch 下保持通过；未覆盖真实 embedding provider、常驻/跨主机 Worker、其它副本资源、H07 自然短租约、A3 总体验收或后续 B/C/D/E/F。生产代码、依赖、共享服务和 Worker capability gate 均未修改。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／§10.1、§11、§13.3 H06；§15 | §860–§872 历史实现；§911 本步 | `Agent_Server/tests/test_live_vector_rebuild_task_pipeline.py`；本步无源码修改 | 临时 RediSearch DB0 八模式 8 passed／0 skip；容器使用后已清理 | 真实 embedding provider、常驻/跨主机 Worker、更多副本资源、H07、A3 总验收及 A1/A2/B/C/D/E/F、E3/E4、容量/SLO、发布门继续开放 | 待本步记录提交 |
+
+本节只关闭 A3 Memory 八路径当前 HEAD 的本机 live 回归，不把临时容器和固定向量结果扩大为 A3 或全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
