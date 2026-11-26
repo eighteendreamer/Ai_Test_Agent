@@ -695,7 +695,7 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
     assert asset.runtime_result.snapshot.id == projection.snapshot_id
     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
-    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="projected"):
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="waiting_approval"):
         await h.tasks.finish(running, status="completed", result_status="completed")
     assert (await h.tasks.get(resumed.id)).status == "running"
     import asyncio
@@ -724,9 +724,98 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
     monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", should_not_resume)
     replay = await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
     assert replay.output.id == response.output.id
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="completed result"):
+        await h.tasks.finish(running, status="completed", result_status="waiting_approval")
+    assert (await h.tasks.get(running.id)).status == "running"
     await h.tasks.finish(running, status="completed", result_status="completed")
     assert (await h.tasks.get(resumed.id)).status == "completed"
 
+
+
+@pytest.mark.asyncio
+async def test_manual_resume_waiting_approval_can_settle_without_application_projection(admission):
+    from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
+    from src.schemas.agent_task import AgentTaskCommandV2, FrameworkManualResumeTaskInput
+    from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
+    from src.schemas.session import ExecutionRequest, ResumeSessionRequest, SessionSnapshot, SessionStatus
+    from tests.test_framework_message_stages import selected
+
+    h = admission
+    origin = await selected(h)
+    stages = FrameworkMessageStages(h.tasks)
+    session = await h.store.get_session(h.session_id)
+    await stages.begin(origin.runtime_owner, message_source_manifest(
+        session, h.binding, h.payload, modes=h.sessions._mode_registry.list(),
+    ))
+    execution = ExecutionRequest(
+        turn_id=h.binding.turn_id, trace_id=origin.trace_id, session_id=h.session_id,
+        user_message=h.payload.content, normalized_input=h.payload.content,
+        mode_key="default", model_key="primary", runtime_binding=h.binding,
+    )
+    await stages.freeze_execution(origin.runtime_owner, execution)
+    await stages.submit_runtime(origin.runtime_owner)
+
+    snapshot_id = "manual-resume-waiting-approval-snapshot"
+    snapshot_created_at = datetime.now(timezone.utc)
+    identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id="waiting-approval-assistant",
+        snapshot_id=snapshot_id, snapshot_version=1, snapshot_created_at=snapshot_created_at)
+    original = prepared_graph_input(h.binding, origin.trace_id, identity=identity,
+        feature_flags={"framework_pause_version": 1}, initial_state={
+            "session_id": h.session_id, "turn_id": h.binding.turn_id, "trace_id": origin.trace_id,
+            "selected_model_key": "primary", "user_message": h.payload.content,
+            "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json"), "framework_pause_version": 1},
+            "event_log": [],
+        })
+    await stages.record_graph_input(origin.runtime_owner, original)
+    pause = FrameworkNativePause(
+        schema_version=1, protocol="enterprise_ai_qa_agent.framework_pause.v1",
+        turn_id=h.binding.turn_id, boundary="after_model", reason="safe checkpoint",
+        interrupt_id="manual-resume-waiting-approval-interrupt", checkpoint_id="manual-resume-waiting-approval-checkpoint",
+        task_id="manual-resume-waiting-approval-native-task", task_name="framework_pause.after_model",
+        task_path=["framework_pause.after_model"],
+        resume_value={"type": "framework_pause_resume", "turn_id": h.binding.turn_id},
+    )
+    pending = {"turn_id": h.binding.turn_id,
+        "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json")},
+        "native_pause": pause.model_dump(mode="json"), "resume_at": "native_checkpoint"}
+    paused_state = {**original.runtime_preparation.initial_state, "pending_turn": pending,
+        "model_response_summary": {"native_pause": pause.model_dump(mode="json")},
+        "termination_reason": "paused", "control_state": "paused"}
+    snapshot = SessionSnapshot(id=snapshot_id, session_id=h.session_id, version=1, stage="paused",
+        created_at=snapshot_created_at, graph_state=paused_state)
+    await h.store.save_snapshot(h.session_id, snapshot)
+    await h.tasks.finish(origin, status="paused", result_status="paused")
+    await h.store.update_status_and_mutate_metadata(h.session_id, status=SessionStatus.paused,
+        allowed_current_statuses={SessionStatus.running},
+        mutate=lambda metadata, _status: metadata.update(pending_turn=pending))
+
+    command = AgentTaskCommandV2(task_id="manual-resume-waiting-approval-task", operation="manual_resume",
+        session_id=h.session_id, turn_id=h.binding.turn_id, request_id="manual-resume-waiting-approval-request",
+        trace_id=origin.trace_id, runtime_binding=h.binding, parent_task_id=origin.id,
+        reference_id=snapshot.id, project_id=origin.project_id)
+    resumed = await h.tasks.submit_resume(command,
+        ResumeSessionRequest(reason="continue to approval", client_request_id=command.request_id),
+        idempotency_key=command.request_id)
+    claimed = await h.tasks.claim(resumed.id, worker_id="manual-resume-waiting-approval-worker", expected_binding=h.binding)
+    await h.tasks.begin(claimed, resource_id="manual-resume-waiting-approval-resource", fencing_token=1)
+    running = claimed
+    task_input = FrameworkManualResumeTaskInput.model_validate(running.input)
+    await stages.begin_pause_resume(running.runtime_owner, task_input.continuation)
+    await h.store.update_status_and_mutate_metadata(
+        h.session_id, status=SessionStatus.waiting_approval,
+        allowed_current_statuses={SessionStatus.running}, turn_lease_token=running.lease_token,
+        mutate=lambda metadata, _status: metadata.update(
+            pending_turn=pending,
+            control={"control_state": "waiting_approval", "is_interrupted": False, "is_resumable": True},
+        ),
+    )
+
+    await h.tasks.finish(running, status="completed", result_status="waiting_approval")
+    settled = await h.tasks.get(running.id)
+    assert settled.status == "completed" and settled.result_status == "waiting_approval"
+    assert (await h.store.get_session(h.session_id)).status == SessionStatus.waiting_approval
+    saved = stages.get(origin.id, h.session_id, include_continuations=True)
+    assert saved.phase == "runtime_submitted"
 
 @pytest.mark.parametrize("changed", [None, "missing_flag", "unknown_flag", "bool_flag", "missing_material", "foreign_trace"])
 def test_graph_verification_preparation_requires_stage19_and_exact_original_format(changed):

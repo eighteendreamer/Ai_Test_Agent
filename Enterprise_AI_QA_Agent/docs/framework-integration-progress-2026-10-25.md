@@ -35404,7 +35404,7 @@ E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
   src/runtime/framework_runtime_results.py src/runtime/framework_projection_source.py `
   src/runtime/framework_application_projection.py src/runtime/framework_message_recovery.py `
   src/runtime/postgres_agent_task_store.py tests/test_framework_graph_input_asset.py
-# 待本节提交前执行；项目未配置 Ruff／mypy
+# compileall exit 0；项目未配置 Ruff／mypy
 
 git diff --check -- `
   Agent_Server/src/application/sessions/session_service.py `
@@ -35415,7 +35415,7 @@ git diff --check -- `
   Agent_Server/src/runtime/framework_message_recovery.py `
   Agent_Server/src/runtime/postgres_agent_task_store.py `
   Agent_Server/tests/test_framework_graph_input_asset.py
-# 待本节提交前执行
+# diff check exit 0
 ```
 
 所有 live 测试只连接独立 PG19／Redis；未操作共享 `bigdata-major`。本步尚未验证真实 Deep Agents `Command(resume=...)` 的官方 saver 跨新 owner 接管，也未解决强杀后 lease 失效、恢复重获资源与 H07 自然短租约首因；`waiting_approval` task completed／result_status 结算、正式个人 principal、A2-3 新 attempt、A3/B/C/D/E/F、E3/E4、容量/SLO、真实供应商／业务目标及发布验收继续开放。Worker capability gate 保持关闭。
@@ -35425,3 +35425,51 @@ git diff --check -- `
 | §8 原 binding／GraphInput；§9 唯一应用投影；§10.1／§11 安全暂停恢复；§13.3 H10；§15 A2-2／A2-3 依赖；P0 §54 精确样本 | §897 stage owner；§898 本步 | `Agent_Server/src/application/sessions/session_service.py`、`src/runtime/framework_message_stages.py`、`src/runtime/framework_runtime_results.py`、`src/runtime/framework_projection_source.py`、`src/runtime/framework_application_projection.py`、`src/runtime/framework_message_recovery.py`、`src/runtime/postgres_agent_task_store.py`；`tests/test_framework_graph_input_asset.py` | 目标 1 passed；受影响隔离回归 203 passed／0 skip；dispatcher 2 passed；§54 1 passed；compileall／diff check 在提交前复验 | 真实新 Worker／Deep Agents native `Command(resume=...)`、失租后新 owner／资源重获、waiting_approval 结算、H07、完整 P0/A1/A2/A3/B/C/D/E/F、E3/E4 与发布门仍开放 | 待本步提交 |
 
 本节只把已确认的 `manual_resume` 执行、应用提交 ACK 和同 owner projected 重入接入既有唯一链路，不代表 A2-3 全部关闭或全系统 v4 完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+
+## 899. v4 §10.1／§13.3 H10：manual_resume 审批等待结算契约（2026-11-27）
+
+### 依据、根因与采用方式
+
+承接 §898 的明确剩余出口。`AgentTaskDispatcher` 将 Session 的 `waiting_approval` 返回映射为 Agent Task `status=completed`、`result_status=waiting_approval`，这表示本次 Worker 执行已经返回并释放 task lease，不表示应用回合已经 completed；既有 controlled-case 与 framework approval wait 测试均以该组合持久化。§898 新增的 `manual_resume` finish 分支却无条件要求 `result_status="completed"`，把合法审批等待误报为 projected settlement recovery failure。
+
+参考位置 → 解决的问题 → 本项目采用方式：`AgentTaskDispatcher` 的统一 outcome 映射、既有 `controlled_case_approval_wait` 的 completed／waiting_approval 任务事实、`FrameworkMessageStages` 的 runtime_submitted／projected 分层 → 在 `PostgresAgentTaskStore._transition_sync()` 中把 manual_resume 分成两条确定路径：stage 已 `projected` 时只接受 `result_status="completed"`，沿 application commit 做唯一 settlement；stage 仍 `runtime_submitted` 且本回合返回 `waiting_approval` 时允许 Task completed／result_status waiting_approval，保持 Session waiting_approval、保留原 stage 未投影，不伪造 application commit；其它组合（未投影 completed、缺 stage、projected waiting_approval）拒绝并保留 running 事实，等待正确恢复材料。
+
+### TDD 红灯、根因与修复
+
+- 新增真实隔离 PG19 场景，建立原 paused message stage、manual_resume owner link 和 running session，再以 `completed／waiting_approval` 调用 `tasks.finish()`；修复前 **1 failed／9.82 秒**，失败为 `Projected pause resume settlement requires a completed result`，确认错误来自 manual_resume 分支的无条件 completed 门，而非 dispatcher 或测试替身。
+- 最小修改仅把 manual_resume finish 分支改为按 stage phase 与 result_status 选择上述两条路径；保留 projected 非 completed 负例和未投影普通 completed 负例。目标正例及前一子步投影正负回归 **2 passed／11.16 秒**。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py::test_manual_resume_waiting_approval_can_settle_without_application_projection `
+  -q -x -rs --tb=short
+# 目标正例：1 passed／8.42 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage `
+  tests/test_framework_graph_input_asset.py::test_manual_resume_waiting_approval_can_settle_without_application_projection `
+  -q -x -rs --tb=short
+# 投影 completed、projected waiting_approval 负例、未投影 waiting_approval：2 passed／11.16 秒
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_graph_input_asset.py tests/test_framework_approval_graph_input.py `
+  -q -x -rs --tb=short
+# 独立 PG19／pgvector 0.8.6、Redis DB15：123 passed／435.55 秒，0 skip
+
+E:\MiniConda3\envs\Agent\python.exe -m compileall -q `
+  src/runtime/postgres_agent_task_store.py tests/test_framework_graph_input_asset.py
+git diff --check -- Agent_Server/src/runtime/postgres_agent_task_store.py `
+  Agent_Server/tests/test_framework_graph_input_asset.py
+# compileall 与限定 diff check 均 exit 0
+```
+
+本步未接入任何新的外部服务，也未连接或修改共享 `bigdata-major` PostgreSQL。仍未验证真实 Deep Agents `Command(resume=...)` 在审批等待边界的官方 saver 行为、新 owner 失租恢复、资源重获／释放回执、H07 首因、正式个人 principal，以及 A2-3 其它强杀窗口、A3/B/C/D/E/F、E3/E4、容量/SLO、真实供应商／业务目标和发布门。Worker capability gate 保持关闭。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §10.1 原生终态与应用终态边界；§13.3 H10；§15 A2-3 projected／finish 依赖 | §898 执行与 projected ACK；§899 本步 | `Agent_Server/src/runtime/postgres_agent_task_store.py`；`tests/test_framework_graph_input_asset.py` | 修复前 1 failed；目标 2 passed；graph／approval graph 123 passed／0 skip；compileall／diff check 通过 | 新 owner 失租后恢复、Deep Agents native saver、H07、其它 A2-3/A3/B/C/D/E/F 与发布验收继续开放 | 待本步提交 |
+
+本节只定义并验证审批等待的 task 结算语义，不代表 A2-3 全部完成或全系统 v4 完成；goal 继续 active。整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。

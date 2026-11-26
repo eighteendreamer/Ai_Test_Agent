@@ -2200,15 +2200,21 @@ class PostgresAgentTaskStore:
                 from src.runtime.framework_message_recovery import _stage, require_projected_pause_resume_settlement
                 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
-                if result_status != "completed":
-                    raise FrameworkMessageStageRecoveryRequired(
-                        "Projected pause resume settlement requires a completed result"
-                    )
                 stage = _stage(cur, self, task.runtime_binding)
-                settlement = require_projected_pause_resume_settlement(cur, self, session, row,
-                    task.runtime_owner, stage)
-                self._confirm_application_settlement(cur, row, settlement)
-                settlement_event = "framework_pause_resume_projected_settled"
+                if stage is not None and stage.phase == "projected":
+                    if result_status != "completed":
+                        raise FrameworkMessageStageRecoveryRequired(
+                            "Projected pause resume settlement requires a completed result"
+                        )
+                    settlement = require_projected_pause_resume_settlement(cur, self, session, row,
+                        task.runtime_owner, stage)
+                    self._confirm_application_settlement(cur, row, settlement)
+                    settlement_event = "framework_pause_resume_projected_settled"
+                elif (stage is None or stage.phase != "runtime_submitted"
+                    or result_status != "waiting_approval"):
+                    raise FrameworkMessageStageRecoveryRequired(
+                        "Unprojected pause resume may settle only as waiting_approval"
+                    )
             if status == "running":
                 if not resource_id or fencing_token is None:
                     raise ValueError("Running Agent task requires resource fencing metadata")
