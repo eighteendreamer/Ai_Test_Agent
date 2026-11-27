@@ -36353,3 +36353,32 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_gr
 | A2-3；§10.1/§11/H10 | §926，承接§903/§925 | tests/framework_worker_diagnostics.py；test_framework_graph_input_asset.py；runtime-route-controls | 强杀目标1 passed；受影响92 passed/0 skip；compileall/diff check通过 | 应用commit前暂停失租、连续暂停谱系、其它故障时点、真实供应商、跨主机、H07/SSO/E3/E4与全系统验收仍开放 | 本步独立提交，ID见交付 |
 
 整体目标继续 active；本节仅关闭本机官方 saver 的 commit→ACK 独立 Worker 强杀出口。整体剩余时间仍粗估 **4–8 周有效开发与验收**，外部环境/身份平台/供应商预算与发布等待另计。
+
+## 927. v4 A2-2/A2-3／§9.4、§10.1、§14.1：暂停续接 finalization 的 stage35 读者前置（2026-11-27）
+
+承接 §926（`d3211c5f1`），核对应用 commit 前的冻结结果失租链：现有 `settlement_only` 仅允许读取原 commit，不能借其运行 finalizer；普通 `finalizing` 的准备身份仍属于原消息，不能把暂停后新分配的 projection identity 混入。按 §14.1 先有兼容读者再有 writer，本步增加显式 `pause_finalizing` 语义与 stage35 读者，**尚未开放准入/claim/finalizer 消费**。
+
+参考位置 → 问题 → 采用方式：`FrameworkMessageRecoveryLink`、`validate_message_stage` 与原 codec catalogue；§901 的 settlement_only 格式隔离；`FrameworkRuntimeResultAsset` 严格摘要校验 → 暂停续接 finalization 的原 owner/结果身份必须可区分，旧 reader 不得误读 → 扩展 stage35 Literal 与 phase，校验 pause link、原 task/attempt/epoch、binding、source/execution/model 摘要、snapshot/result 引用。Worker 当前格式读者上限35；原 graph input/正常 writer 的 stage 下限保持原值，旧 stage 不升级。没有新增调度层、schema DDL 或依赖。
+
+### TDD 与实际验证
+
+扩展原隔离 PG 正例，在真实冻结的 pause RuntimeResultAsset 上构造 prospective stage35，不向数据库写该记录；验证当前 reader 可读、stage34 reader 先 defer、旧版本/错误 result 引用/错误 result 摘要/错误 attempt 均拒绝，并确认原 stage 与 task 不变。
+
+工作目录 Agent_Server，解释器均为 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage[False]' -q -x -rs --tb=short
+# 修复前：1 failed／13.28秒；旧 capability 仅max34，无法读取35。
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage -q -x -rs --tb=short
+# 新读者与严格校验后：2 passed／11.04秒。
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_message_stages.py tests/test_framework_harness_settings.py tests/test_agent_v2_worker_contract.py -q -x -rs --tb=short
+# 541 passed／144.67秒，0 skip；含旧格式读者、codec目录与旧Worker契约。
+```
+
+从仓库根对五个源码/测试文件运行 compileall 及限定 diff check，均通过；未运行独立 lint/typecheck。使用隔离 PG19/pgvector0.8.6 与 Redis DB15，新增 prospective 格式校验不授予执行身份；原测试模型为替身，未调用供应商。共享 bigdata-major、生产路由与发布开关未变。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3；§9.4/§10.1/§14.1 | §927，承接§925–§926 | framework_message_stage；framework_message_stages；framework_worker_capabilities；test_framework_graph_input_asset；test_framework_harness_settings；runtime-route-controls | 红测1 failed；目标2 passed；受影响541 passed/0 skip；compileall/diff check通过 | 尚无pause_finalizing writer/claim/原结果读取/唯一finalizer消费；原生资产前空窗、OS强杀、H07/个人身份/E3/E4等完整目标仍开放 | 本步独立提交，ID见交付 |
+
+本节只交付必须先部署的格式读者，不把“可读35”宣称为应用 commit 前失租恢复已支持。下一步接通原结果身份读取与受限 finalization 准入；整体 goal 继续 active。剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/费用/发布等待另计。

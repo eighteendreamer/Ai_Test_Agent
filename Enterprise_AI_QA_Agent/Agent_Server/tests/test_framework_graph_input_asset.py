@@ -788,6 +788,39 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
     assert asset.task_id == resumed.id
     assert asset.assistant_message_id == projection.assistant_message_id
     assert asset.runtime_result.snapshot.id == projection.snapshot_id
+    # Reader-first deployment: this prospective finalizer proof must keep
+    # the pause producer's result identity and be deferred by stage34 readers.
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+    from src.runtime.framework_message_stages import validate_message_stage
+
+    pending_stage = await stage(h, origin)
+    prospective = pending_stage.model_dump(mode="json")
+    prospective["schema_version"] = 35
+    prospective["recoveries"] = [{
+        "task_id": "future-pause-finalizer", "predecessor_task_id": running.id,
+        "predecessor_attempt_id": running.attempt_id, "predecessor_owner_epoch": running.runtime_owner.owner_epoch,
+        "budget_sha256": "a" * 64, "admitted_at": datetime.now(timezone.utc).isoformat(),
+        "resume_phase": "pause_finalizing", "source_sha256": asset.source_sha256,
+        "execution_sha256": asset.execution_sha256, "model_calls_sha256": asset.model_calls_sha256,
+        "result_reference": asset.runtime_result.snapshot.id, "result_sha256": asset.asset_sha256,
+    }]
+    reader = FrameworkWorkerCapabilities("a" * 64, True)
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=34).require_message_stage_format(prospective)
+    assert reader.require_message_stage_format(prospective).recoveries[-1].resume_phase == "pause_finalizing"
+    assert validate_message_stage(prospective).recoveries[-1].result_sha256 == asset.asset_sha256
+    for field, value in (("schema_version", 34), ("result_reference", "foreign-result"),
+        ("result_sha256", "0" * 64), ("predecessor_attempt_id", "foreign-attempt")):
+        changed = deepcopy(prospective)
+        if field == "schema_version":
+            changed[field] = value
+        else:
+            changed["recoveries"][-1][field] = value
+        with pytest.raises(FrameworkMessageStageRecoveryRequired):
+            validate_message_stage(changed)
+    assert await stage(h, origin) == pending_stage
+    assert not any(item.operation == "message_recover" for item in await h.tasks.list_session(h.session_id))
     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
     with pytest.raises(FrameworkMessageStageRecoveryRequired, match="waiting_approval"):

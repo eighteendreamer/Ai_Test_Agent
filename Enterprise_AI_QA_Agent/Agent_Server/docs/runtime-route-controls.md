@@ -2940,3 +2940,9 @@ commit 不授予该资格。应用 commit 之前的暂停续接失租仍不在�
 原投递由新进程重领并发布后继，另一新进程只结算；旧 task 保持失租终态、原 commit
 与官方 saver 的 checkpoint tuple 不变。模型使用固定 SDK 本地替身；此证据不等于
 真实供应商、自然短租约失效、跨主机或应用 commit 前的恢复验收。
+
+§927 先提供 stage35／`pause_finalizing` 的格式读者：显式绑定原暂停 task/attempt/epoch
+及 RuntimeResultAsset 的 source/execution/model/result 摘要。stage34 及更旧 reader
+应在读取 stage35 前 defer；未更新的 release 继续保留原格式。该格式暂未由任何
+恢复准入 writer 生成，现有 claim 不授予它 finalizer 权限。应用 commit 前的完整
+finalization 后继须等原结果谱系读者、claim 和唯一 finalizer 消费完成后另行验收。
