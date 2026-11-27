@@ -2918,3 +2918,13 @@ API 重启本身不授予 Runner 执行或交付权限。原模式结果及引�
 被杀 API 的精确阻塞 PG 后端已经退出，防止以进程退出误称 SQL 已停止。原 native
 running 状态、mode reference 和已保存观察保持，不重置为 queued、不自动报告。
 这不代表任意外部写操作可重试、所有 ToolJob 超时状态不变或跨主机恢复已验收。
+
+## 原生暂停续接的应用提交与 ACK（实施记录 §924）
+
+`manual_resume` 的应用事务提交早于 message stage 的 `projected` ACK。
+同一有效 owner 重入时，只要持久 stage 已包含 `application_projection_commit`，
+就经现有 `load_committed_projection` 校验原 commit、结果身份和 owner，再经
+`projected_pause_resume` 幂等补 ACK，返回原结果。此路径不重新进入 Runtime 或
+finalizer，也不要求最新快照仍为旧的 paused 快照。`projected` 缺 commit 或原 commit
+冲突仍由原读者拒绝。此契约仅证明同 owner 的提交后 ACK 空窗，新 owner 失租恢复
+仍需单独的恢复准入证明；生产路由与 capability 发布条件仍按原门控制。

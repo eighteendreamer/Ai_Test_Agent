@@ -652,7 +652,8 @@ async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_tas
 
 
 @pytest.mark.asyncio
-async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admission, monkeypatch):
+@pytest.mark.parametrize("lose_projection_ack", [False, True])
+async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admission, monkeypatch, lose_projection_ack):
     from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
     from src.schemas.agent_task import AgentTaskCommandV2, FrameworkManualResumeTaskInput
     from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
@@ -784,9 +785,34 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
         return runtime_result
 
     monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", resume_turn)
+    if lose_projection_ack:
+        original_ack = FrameworkMessageStages.projected_pause_resume
+
+        async def reject_ack(*_args, **_kwargs):
+            raise RuntimeError("controlled-pause-ack-loss")
+
+        monkeypatch.setattr(FrameworkMessageStages, "projected_pause_resume", reject_ack)
     ownership_monitor = asyncio.create_task(asyncio.Event().wait())
     try:
+        if lose_projection_ack:
+            with pytest.raises(RuntimeError, match="controlled-pause-ack-loss"):
+                await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
+            committed_stage = await stage(h, origin)
+            assert committed_stage.phase == "runtime_submitted"
+            assert "application_projection_commit" in committed_stage.source_manifest
+            messages_before = (await h.store.get_session(h.session_id)).messages
+            events_before = await h.store.list_events(h.session_id, limit=1000)
+
+            async def cannot_reexecute(*_args, **_kwargs):
+                raise AssertionError("committed pause resume must not re-enter Runtime or finalizer")
+
+            monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", cannot_reexecute)
+            monkeypatch.setattr(h.sessions, "_finalize_runtime_result", cannot_reexecute)
+            monkeypatch.setattr(FrameworkMessageStages, "projected_pause_resume", original_ack)
         response = await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
+        if lose_projection_ack:
+            assert (await h.store.get_session(h.session_id)).messages == messages_before
+            assert await h.store.list_events(h.session_id, limit=1000) == events_before
     finally:
         ownership_monitor.cancel()
         with suppress(asyncio.CancelledError):

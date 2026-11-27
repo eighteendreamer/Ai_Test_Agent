@@ -523,14 +523,16 @@ class SessionService:
             with framework_owner_scope(owner):
                 stages = FrameworkMessageStages(self._agent_task_store)
                 stage = await stages.begin_pause_resume(owner, continuation)
-                if stage.phase == "projected":
-                    # A retry after the application ACK must only read the
-                    # durable commit. Re-entering the graph here could repeat
-                    # model/tool work after the result is already terminal.
-                    from src.runtime.framework_application_projection import load_committed_projection
+                from src.runtime.framework_application_projection import COMMIT_KEY, load_committed_projection
 
+                if stage.phase == "projected" or COMMIT_KEY in (stage.source_manifest or {}):
+                    # The application commit precedes the stage ACK. A retry
+                    # in either window must read and validate that commit.
+                    # Re-entering the graph here could repeat
+                    # model/tool work after the result is already terminal.
                     commit, committed_snapshot, assistant = await load_committed_projection(
                         self._agent_task_store, owner, allow_projected=True)
+                    await stages.projected_pause_resume(owner, commit.output_message_id or commit.snapshot_id)
                     if assistant is None:
                         assistant = ChatMessage(
                             id=commit.snapshot_id, role=MessageRole.assistant, content="",

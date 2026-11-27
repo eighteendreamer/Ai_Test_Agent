@@ -36258,3 +36258,40 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | E／§12.2、§13.1–§13.4、§15 | §923 本步；承接 §780–§786、§813、§856 | `Agent_Server/tests/test_performance_jmeter_adapter.py`、`test_performance_jmeter_dependencies.py`、`test_performance_report_builder.py`、`test_performance_result_parser.py`、`test_performance_evidence_contract.py`、`test_performance_metrics_schema_lifecycle.py`；本步无源码修改 | 合同 51 passed；metrics 9 passed；live 3 skipped；首轮宿主工具 setup error 已保留 | 真实固定 JMeter Runner、隔离 MySQL/RustFS/owned API、报告/清理回执、容量/SLO、E3/E4 与 E 阶段发布门继续开放 | 待本步记录提交 |
 
 本节只关闭当前可执行的 E3 JMeter 合同与 metrics schema 回归，不把 60 项本机通过或 3 个 live skip 扩大为 E3、性能容量或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 924. v4 A1/A2-3／§9.4、§10.1、§11：manual_resume 应用已提交但 stage ACK 丢失后的同 owner 重入（2026-11-27）
+
+### 根因、参考与采用方式
+
+§898–§903 已有暂停续接结果投影与 projected 后重入，但 `SessionService.execute_claimed_resume()` 仅凭 `stage.phase == projected` 选择 commit 读者。应用事务提交早于 `projected_pause_resume` ACK；两者之间失败时 stage 仍是 runtime_submitted，最新 SessionSnapshot 已是 completed。重入错误地要求旧 paused 快照，抛出 `ValueError: Resume checkpoint changed before execution.`。这是提交事实与 ACK 事实的边界缺失。
+
+参考位置 → 解决的问题 → 本项目采用方式：既有 `_recover_projected_framework_message` 的 COMMIT_KEY 分流、`load_committed_projection` 原件/owner 校验、`projected_pause_resume` 幂等 ACK → 同一有效 manual_resume owner 在持久 commit 已存在时进入同一只读结果分支，验证后补 ACK；保持 projected 但缺 commit 的拒绝路径。没有复制 finalizer、建立新调度或授予新 owner 资格。
+
+### TDD 与实际验证
+
+扩展原隔离 PG 回归 `test_manual_resume_owner_is_recorded_against_original_pause_stage`，参数化正常 ACK 与 ACK 丢失。故障注入位于真实 finalizer 提交之后的 stage writer：首次确认应用 commit 已存在、stage 仍 runtime_submitted；随后禁止 Runtime 与 finalizer 再入，重试必须返回原结果、保持消息/事件逐项一致、补 stage ACK 并完成 Task。
+
+工作目录为 Agent_Server，解释器均为 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage[True]' -q -x -rs --tb=short
+# 修复前：1 failed／34.24 秒；目标失败为 Resume checkpoint changed before execution.
+
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage -q -x -rs --tb=short
+# 修复后：2 passed／11.21 秒。
+
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_pause_adapter.py tests/test_framework_runtime_result_asset.py tests/test_framework_application_projection.py -q -x -rs --tb=short
+# 最终源码：164 passed／278.05 秒，0 skip。
+
+python.exe -X utf8 -m compileall -q Agent_Server/src/application/sessions/session_service.py Agent_Server/tests/test_framework_graph_input_asset.py
+git diff --check -- Agent_Server/src/application/sessions/session_service.py Agent_Server/tests/test_framework_graph_input_asset.py Agent_Server/docs/runtime-route-controls.md
+# 最后两条从仓库根目录执行；exit 0。未运行独立 lint/typecheck。
+```
+
+证据范围：真实隔离 PG19/pgvector 0.8.6、Redis DB15；新增故障窗口以 RuntimeTurnResult 替身提供结果，应用提交与 stage ACK 为真实生产链。扩大组包含原有官方框架/跨进程场景，但新增 ACK 窗口本身不是 OS 强杀、失租接管或真实供应商验收。未改依赖、schema、共享 bigdata-major 或生产路由。维护契约同步到 `Agent_Server/docs/runtime-route-controls.md`。
+
+| v4 阶段／条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A1/A2-3；§9.4、§10.1、§11/H10 | §924；承接 §898–§903 | SessionService；test_framework_graph_input_asset；runtime-route-controls | 红测命中旧快照误读；目标2 passed；四模块164 passed/0 skip；compileall/diff check通过 | manual_resume 失租后的新 owner 在应用提交前/ACK前接管、其它强杀窗口、H07、SSO个人身份、E3/E4与全系统验收继续开放 | 本节随代码提交，最终ID见交付 |
+
+已提交前置映射：§920 `8f53826c6`；§921 `1fbd6ed82`；§922 `d0727cfa8`；§923 `ce2d22409`。本步只关闭同有效 owner 的 commit→ACK 空窗；整体目标继续 active。整体剩余时间仍沿用 **4–8 周有效开发与验收**的粗估，尚无足够证据缩短；身份平台、供应商费用、跨主机与发布等待另计。
