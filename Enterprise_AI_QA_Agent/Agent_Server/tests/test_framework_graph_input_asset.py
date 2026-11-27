@@ -845,12 +845,9 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
         assert selected_preparation.model_dump(mode="json") == invocation.model_dump(mode="json")
         from src.infrastructure.postgres_runtime import postgres_connect
         from src.runtime.framework_message_result_reader import read_message_originals
-        from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
-
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:
-            with pytest.raises(FrameworkMessageStageRecoveryRequired) as caught:
-                read_message_originals(cur, h.tasks, h.binding, resumed.id, allow_unsealed=True)
-        assert "Message recovery differs from its admitted input" not in str(caught.value)
+            originals = read_message_originals(cur, h.tasks, h.binding, resumed.id, allow_unsealed=True)
+        assert originals[0].model_dump(mode="json") == invocation.model_dump(mode="json")
         without_preparation = persisted_preparation.model_copy(update={
             "source_manifest": {key: value for key, value in persisted_preparation.source_manifest.items()
                 if key != "pause_resume_graph_inputs"},

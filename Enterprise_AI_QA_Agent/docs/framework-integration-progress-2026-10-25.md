@@ -36698,3 +36698,20 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_g
 | A2-2/A2-3；§9.4/§10.1/§11/H10 | §939，承接§938 | test_framework_graph_input_asset；runtime-route-controls | 冷 Worker finalizer目标1 passed；compileall/diff check待提交前复验 | OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节关闭 pause_finalizing 后继的冷 Worker finalizer 证据，不宣称 A2-2/A2-3 或 v4 完成。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。
+
+## 940. v4 A2-2/A2-3／§9.2–§11：暂停恢复图输入资产全文件回归（2026-11-28）
+
+承接 §939，本步没有新增生产逻辑；修正 asset-gap 测试中对已持久 preparation 仍期待异常的错误断言，改为精确比较 `read_message_originals` 返回的 invocation preparation。当前 pause/source seal、stage36、冷 Worker 和旧 GraphInput 契约全文件回归：**81 passed／108.77秒，0 skip**。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py -q -x -rs --tb=short
+# 81 passed／108.77秒，0 skip
+```
+
+compileall/diff check 提交前复验，独立 lint/typecheck 未运行。OS freeze 前强杀、A3 DB0、H07 和其余阶段验收继续开放。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3；§9.2–§11 | §940，承接§939 | test_framework_graph_input_asset；runtime-route-controls | 全文件81 passed/0 skip；compileall/diff check待提交前复验 | OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只更新回归契约，不扩大为 A2-2/A2-3 或 v4 完成。整体 goal 继续 active。
