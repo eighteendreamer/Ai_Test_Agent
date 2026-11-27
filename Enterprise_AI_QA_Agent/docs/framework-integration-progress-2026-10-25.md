@@ -36442,3 +36442,30 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_gr
 | A2-2/A2-3；§9.4/§10.1/§11、H10 | §929，承接§926/§928 | framework_worker_diagnostics；test_framework_graph_input_asset；runtime-route-controls | 目标1 passed；受影响98 passed/0 skip；compileall/diff check通过 | 首次gate超时原因待证；资产冻结前空窗、连续暂停链/部分投影强杀、H07、个人身份、E3/E4和完整系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只关闭本机冻结暂停结果之后、应用投影之前的冷进程恢复证据，整体 goal 继续 active。整体仍粗估 **4–8 周有效开发与验收**；外部身份、环境、供应商预算和发布等待另计。
+
+## 930. v4 A2-2／§9.2、§10.1、§14.1：暂停 invocation 原准备资产的 stage36 读者（2026-11-27）
+
+承接 §929 `4bbe593ce`，核对资产冻结之前的恢复所需原件。当前 `_execute_deep_agent_turn` 在 `framework_graph_input` 分支只把新 projection identity/initial_state 放进进程内 RuntimePreparation，checkpoint sink 仍绑定原 GraphInput，且没有调用本次 on_graph_input。原 paused snapshot 不包含后续 `turn.resumed` 的精确事件身份/时间及 graph 前状态；不能仅凭原 pause intent 倒填该次 invocation，亦不能直接套普通消息 returned offset 0。本步先补兼容读者，不直接扩大自动封存权限。
+
+参考位置 → 问题 → 采用方式：`FrameworkApprovalGraphInput`、`FrameworkApprovalContinuation.record_graph_input`、原 stage codec catalogue → 图 checkpoint 不拥有本次应用投影准备身份 → 定义 `FrameworkPauseResumeGraphInput`，按既有按任务保存的 preparation 模式由 stage36 读取。材料含原 task/attempt/epoch、完整 prepared GraphInput；严格匹配 pause link 的 projection identity，并要求除了 runtime_preparation/asset 摘要之外的所有图字段与原冻结拓扑逐项相等。末尾恢复事件匹配原 snapshot/checkpoint/interrupt 和 native_checkpoint 边界。沿唯一 codec catalogue 导出严格 schema、供 claim 前能力读取；不新增调度器或恢复执行器。
+
+### TDD 与实际验证
+
+扩展原隔离 PG pause owner 测试：以真实持久 pause link 构造 prospective stage36（不写数据库），当前读者可读、旧 stage35 reader defer；旧版本、错 attempt、错 projection identity、修改拓扑、错 interrupt 边界全部拒绝，并确认原 stage 未变。初始红测 **1 failed／10.57秒**，目标为当前 max35 capability 无法读取36；实现后两参数 **2 passed／15.54秒**。
+
+工作目录 Agent_Server；解释器 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage[False]' -q -x -rs --tb=short
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage -q -x -rs --tb=short
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_message_stages.py tests/test_framework_harness_settings.py tests/test_agent_v2_worker_contract.py -q -x -rs --tb=short
+# 最终读者源码：561 passed／177.48秒，0 skip。
+```
+
+本步修改两个 schema、stage 读者/capability、三个测试和维护契约。已对七个 Python 文件 compileall 与限定 diff check 验证 exit0，提交前复验；独立 lint/typecheck 未运行。真实隔离 PG19/pgvector0.8.6、Redis DB15，prospective 格式读取不授予执行身份；目标结果资产来自既有替身。未改依赖、共享 bigdata-major、schema DDL 或生产 capability gate。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§9.2/§10.1/§14.1 | §930，承接§929 | framework_graph_input；framework_message_stage；framework_message_stages；framework_worker_capabilities；graph_input_asset/harness_settings/agent_v2_worker_contract测试；runtime-route-controls | 红测1 failed→目标2 passed；扩大561 passed/0 skip；compileall/diff check通过 | 执行前writer、checkpoint绑定本次准备、原件只读重建/封存/冷Worker强杀、H07/个人身份/E3/E4与全系统验收仍开放 | 本步独立提交，ID见交付 |
+
+没有用新增读者冒充暂停续接资产前恢复已完成；下一步接通实际 invocation 准备落盘及本次 checkpoint 准备绑定。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算和发布等待另计。

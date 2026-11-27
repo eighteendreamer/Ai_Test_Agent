@@ -32,7 +32,8 @@ def _message_stage_material_codecs():
     whitelist for the source manifest's untyped application metadata.
     """
     from src.schemas.framework_graph_input import (
-        FrameworkApprovalGraphInput, FrameworkGraphInputAsset, FrameworkPreparedGraphInputAsset, parse_graph_input_asset,
+        FrameworkApprovalGraphInput, FrameworkPauseResumeGraphInput,
+        FrameworkGraphInputAsset, FrameworkPreparedGraphInputAsset, parse_graph_input_asset,
     )
     from src.schemas.framework_observation_projection import FrameworkObservationAsset, FrameworkObservationCommits
     from src.schemas.framework_projection_commit import (
@@ -48,6 +49,8 @@ def _message_stage_material_codecs():
             json.dumps(value, ensure_ascii=False)), FrameworkTurnMemoryExecution),
         "approval_graph_inputs": (lambda values: {key: FrameworkApprovalGraphInput.model_validate(raw)
             for key, raw in values.items()}, dict[str, FrameworkApprovalGraphInput]),
+        "pause_resume_graph_inputs": (lambda values: {key: FrameworkPauseResumeGraphInput.model_validate(raw)
+            for key, raw in values.items()}, dict[str, FrameworkPauseResumeGraphInput]),
         "graph_input_asset": (parse_graph_input_asset, FrameworkGraphInputAsset | FrameworkPreparedGraphInputAsset),
         "observation_projection_asset": (FrameworkObservationAsset.model_validate, FrameworkObservationAsset),
         "observation_projection_commits": (FrameworkObservationCommits.model_validate, FrameworkObservationCommits),
@@ -271,6 +274,30 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Memory execution contains an invalid embedding operation")
         if execution.state == "completed" and {item.request_id for item in execution.row_receipts} != request_ids:
             raise FrameworkMessageStageRecoveryRequired("Completed Memory execution is missing a row receipt")
+    if "pause_resume_graph_inputs" in manifest:
+        originals = manifest["pause_resume_graph_inputs"]
+        if (stage.schema_version < 36 or stage.phase not in {"runtime_submitted", "projected"}
+            or not isinstance(originals, dict) or not originals or "graph_input_asset" not in manifest):
+            raise FrameworkMessageStageRecoveryRequired("Pause graph preparation has no compatible message stage format")
+        initial = read_message_stage_material("graph_input_asset", manifest["graph_input_asset"])
+        if initial.schema_version != 2 or initial.runtime_preparation.identity.binding.binding_id != stage.binding_id:
+            raise FrameworkMessageStageRecoveryRequired("Pause graph preparation has no original prepared binding")
+        topology_exclusions = {"runtime_preparation", "asset_sha256"}
+        for task_id, original in read_message_stage_material("pause_resume_graph_inputs", originals).items():
+            link = pause_links.get(task_id)
+            prepared = original.graph_input_asset
+            events = prepared.runtime_preparation.initial_state.get("event_log") or []
+            event = events[-1] if events and isinstance(events[-1], dict) else {}
+            payload = event.get("payload") or {}
+            if (link is None or original.task_id != task_id
+                or (original.attempt_id, original.owner_epoch) != (link.owner_attempt_id, link.owner_epoch)
+                or prepared.runtime_preparation.identity != link.intent.projection_identity
+                or prepared.model_dump(exclude=topology_exclusions) != initial.model_dump(exclude=topology_exclusions)
+                or event.get("type") != "turn.resumed" or not isinstance(payload, dict)
+                or payload.get("resume_at") != "native_checkpoint" or payload.get("snapshot_id") != link.intent.snapshot_id
+                or payload.get("checkpoint_id") != link.intent.native_pause.checkpoint_id
+                or payload.get("interrupt_id") != link.intent.native_pause.interrupt_id):
+                raise FrameworkMessageStageRecoveryRequired("Pause graph preparation differs from its original invocation")
     if "approval_graph_inputs" in manifest:
         originals = manifest["approval_graph_inputs"]
         if (stage.schema_version < 16 or stage.phase not in {"runtime_submitted", "projected"}

@@ -2962,3 +2962,9 @@ commit 前窗口的独立进程强杀、真实供应商、跨主机或 H07 全�
 只补唯一 finalizer。模型总调用1、finalizer总调用1，原 RuntimeResultAsset 与官方 saver
 完整 checkpoint tuple 不变，旧任务保持失租终态，最终 PEL 清空。固定模型为本地替身；
 租约撤销仍由测试 fixture 执行，此证据不关闭自然时钟 H07、资产冻结前空窗或跨主机门。
+
+§930 为资产前窗口先提供 stage36／`pause_resume_graph_inputs` 兼容读者。该材料使用
+原 pause task/attempt/epoch、已分配的 projection identity 和本次 invocation 初始状态，
+并精确保留初始 GraphInput 的其余字段。读者校验末尾 `turn.resumed` 的原 snapshot、
+checkpoint、interrupt 和 `native_checkpoint` 边界；stage35 reader 提前 defer。
+该读者交付时尚无 writer 或资产前自动封存权限，不把可读准备资产等同完整恢复。

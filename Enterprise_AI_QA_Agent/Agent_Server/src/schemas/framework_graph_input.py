@@ -266,6 +266,16 @@ class FrameworkPreparedGraphInputAsset(_FrameworkGraphInputFields):
         return self
 
 
+class FrameworkPauseResumeGraphInput(BaseModel):
+    """Original native-pause invocation; no continuation or finalizer authority."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    task_id: str = Field(min_length=1)
+    attempt_id: str = Field(min_length=1)
+    owner_epoch: int = Field(ge=1, strict=True)
+    graph_input_asset: FrameworkPreparedGraphInputAsset
+
+
 class FrameworkApprovalGraphInput(BaseModel):
     """Original per-invocation preparation, not a decision or recovery proof."""
     model_config = ConfigDict(extra="forbid", frozen=True)

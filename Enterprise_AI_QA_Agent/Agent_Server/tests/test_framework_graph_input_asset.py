@@ -772,6 +772,52 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
     assert saved.owner_epoch == running.runtime_owner.owner_epoch
     assert saved.phase == "runtime_submitted"
 
+    # A pause continuation needs its own original invocation preparation,
+    # while retaining the initial graph topology byte-for-byte.
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.framework_message_stages import validate_message_stage
+    from src.runtime.task_deferred import TaskDeferred
+    from src.schemas.framework_approval import approval_value_hash
+
+    resume_state = deepcopy(original.runtime_preparation.initial_state)
+    resume_state["event_log"] = [{"type": "turn.resumed", "payload": {
+        "snapshot_id": snapshot.id, "checkpoint_id": pause.checkpoint_id,
+        "interrupt_id": pause.interrupt_id, "resume_at": "native_checkpoint"}}]
+    invocation = prepared_graph_input(h.binding, origin.trace_id,
+        identity=task_input.continuation.projection_identity, initial_state=resume_state,
+        feature_flags=original.feature_flags, context=original.context)
+    resume_material = {"task_id": running.id, "attempt_id": running.attempt_id,
+        "owner_epoch": running.runtime_owner.owner_epoch,
+        "graph_input_asset": invocation.model_dump(mode="json")}
+    prepared_stage = saved.model_dump(mode="json")
+    prepared_stage["schema_version"] = 36
+    prepared_stage["source_manifest"]["pause_resume_graph_inputs"] = {running.id: resume_material}
+    prepared_stage["source_sha256"] = approval_value_hash(prepared_stage["source_manifest"])
+    with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+        FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=35).require_message_stage_format(prepared_stage)
+    reader = FrameworkWorkerCapabilities("a" * 64, True)
+    assert reader.require_message_stage_format(prepared_stage).schema_version == 36
+    assert validate_message_stage(prepared_stage).source_manifest["graph_input_asset"] == original.model_dump(mode="json")
+    for changed in ("version", "attempt", "identity", "topology", "boundary"):
+        malformed = deepcopy(prepared_stage)
+        material = malformed["source_manifest"]["pause_resume_graph_inputs"][running.id]
+        graph = material["graph_input_asset"]
+        if changed == "version":
+            malformed["schema_version"] = 35
+        elif changed == "attempt":
+            material["attempt_id"] = "foreign-attempt"
+        elif changed == "identity":
+            graph["runtime_preparation"]["identity"]["assistant_message_id"] = "foreign-assistant"
+        elif changed == "topology":
+            graph["system_prompt"] = "foreign-topology"
+        else:
+            graph["runtime_preparation"]["initial_state"]["event_log"][-1]["payload"]["interrupt_id"] = "foreign-pause"
+        graph["asset_sha256"] = approval_value_hash({key: value for key, value in graph.items() if key != "asset_sha256"})
+        malformed["source_sha256"] = approval_value_hash(malformed["source_manifest"])
+        with pytest.raises(FrameworkMessageStageRecoveryRequired):
+            validate_message_stage(malformed)
+    assert await stage(h, origin) == saved
+
     from src.application.runtime.runtime_service import RuntimeTurnResult
     from src.runtime.execution_context import framework_owner_scope
     from src.runtime.framework_runtime_results import FrameworkRuntimeResults

@@ -709,7 +709,7 @@ def stage_record(**changes):
 
 STAGE_MATERIAL_KEYS = (
     "post_commit_memory_intent", "post_commit_memory_plan", "post_commit_memory_execution",
-    "approval_graph_inputs", "graph_input_asset", "observation_projection_asset",
+    "approval_graph_inputs", "pause_resume_graph_inputs", "graph_input_asset", "observation_projection_asset",
     "observation_projection_commits", "event_projection_commits", "snapshot_projection_commit",
     "runtime_result_asset", "application_projection_commit", "semantic_input",
 )
@@ -719,7 +719,7 @@ def test_stage_material_schema_inventory_uses_the_original_codec_catalogue():
     from pydantic import TypeAdapter
     from src.runtime import framework_message_stages as module
     from src.schemas.framework_graph_input import (
-        FrameworkApprovalGraphInput, FrameworkGraphInputAsset, FrameworkPreparedGraphInputAsset,
+        FrameworkApprovalGraphInput, FrameworkPauseResumeGraphInput, FrameworkGraphInputAsset, FrameworkPreparedGraphInputAsset,
     )
     from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset
 
@@ -729,6 +729,7 @@ def test_stage_material_schema_inventory_uses_the_original_codec_catalogue():
     assert schemas["graph_input_asset"] == TypeAdapter(
         FrameworkGraphInputAsset | FrameworkPreparedGraphInputAsset).json_schema()
     assert schemas["approval_graph_inputs"] == TypeAdapter(dict[str, FrameworkApprovalGraphInput]).json_schema()
+    assert schemas["pause_resume_graph_inputs"] == TypeAdapter(dict[str, FrameworkPauseResumeGraphInput]).json_schema()
     assert schemas["runtime_result_asset"]["additionalProperties"] is False
     assert schemas["runtime_result_asset"]["properties"]["schema_version"]["const"] == 1
 
@@ -783,7 +784,7 @@ def test_known_stage_materials_use_the_installed_strict_codecs(key, new_field):
     from src.runtime.framework_message_stages import message_stage_material_readers
 
     assert set(message_stage_material_readers()) == set(STAGE_MATERIAL_KEYS)
-    material = {"approval-task": new_field} if key == "approval_graph_inputs" else new_field
+    material = {"invocation-task": new_field} if key in {"approval_graph_inputs", "pause_resume_graph_inputs"} else new_field
     # These are deliberately incomplete future formats. No valid asset or
     # recovery proof is implied by their presence in a manifest.
     value = stage_record(source_manifest={key: material})
