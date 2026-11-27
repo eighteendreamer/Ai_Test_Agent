@@ -36732,3 +36732,20 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_me
 | A2-2/A2-3；§9.2/§9.4/§10.1 | §941，承接§940 | test_framework_message_result_reconstruction；test_framework_message_asset_gap_recovery；test_framework_runtime_result_asset | 85 passed/0 skip | OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F及全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只增加跨层回归证据，不扩大为 A2-2/A2-3 或 v4 完成。
+
+## 942. v4 A2-2／§11、§16：pause RuntimeResult callback 可观测性（2026-11-28）
+
+为继续定位 OS freeze 前 gate，补齐 pause resume 核心 callback 的结构化日志：记录 task/binding、RuntimeResult control state、callback 完成及 `asset_frozen`。不改变结果投影、owner 或恢复权限。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[False]' -q -x -rs --tb=short
+# 1 passed／34.98秒
+```
+
+compileall/diff check 提交前复验，独立 lint/typecheck 未运行。新增日志用于下一轮 freeze 前强杀诊断，不能替代强杀验收。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§11、§16 | §942，承接§941 | SessionService；test_framework_graph_input_asset；runtime-route-controls | 正常 pause/resume1 passed；compileall/diff check待提交前复验 | OS freeze前强杀、A3 DB0、H07、个人身份及全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只补 callback 可观测性，不宣称 freeze gate 或全系统完成。整体 goal 继续 active。

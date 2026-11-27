@@ -1160,12 +1160,22 @@ class SessionService:
         projection_asset_holder = {}
 
         async def on_runtime_result(result):
+            logger.info("framework_pause_runtime_result_callback_started", extra={
+                "task_id": getattr(projection_owner, "task_id", None),
+                "binding_id": getattr(getattr(projection_owner, "binding", None), "binding_id", None),
+                "control_state": self._control_state_from_runtime_result(result),
+            })
             asset = await self._prepare_framework_runtime_result(
                 projection_owner, result, assistant_message_id,
                 str(result.state.get("user_message", "")),
             )
             if asset is not None:
                 projection_asset_holder["asset"] = asset
+            logger.info("framework_pause_runtime_result_callback_completed", extra={
+                "task_id": getattr(projection_owner, "task_id", None),
+                "binding_id": getattr(getattr(projection_owner, "binding", None), "binding_id", None),
+                "asset_frozen": asset is not None,
+            })
 
         try:
             runtime_options = {"on_model_chunk": stream_chunk_handler}

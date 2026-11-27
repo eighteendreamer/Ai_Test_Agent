@@ -3018,3 +3018,7 @@ snapshot/终态事件，调用 `ensure_framework_message_recovery`；旧 stage36
 禁止 Runtime execute/resume、模型和工具，只消费既有 finalizer。successor 完成、stage
 projected，checkpoint 未被重写，说明 source seal 后的后继可以沿现有冷 Worker/finalizer
 链完成应用投影。
+
+§942 在 pause RuntimeResult callback 入口和出口记录结构化 task/binding/control-state
+及 `asset_frozen`，用于区分 native event completion、资产冻结和 finalizer 阶段；日志
+只提供可观测性，不扩大执行权限。
