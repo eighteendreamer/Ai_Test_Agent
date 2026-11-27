@@ -36100,3 +36100,23 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | D／§12.2、§13.3 H11；§15 | §917 本步；承接 §820、§831–§845、§858 | `Agent_Server/tests/test_verification_rules_reader.py`、`test_configured_review_quality_contract.py`、`test_code_review_quality_capture.py` 及五组 CLI 测试；本步无源码修改 | 28 passed／17 skipped／0 failed | 生产 CLI 独立 API/Worker、MySQL/RustFS、本地 provider 与 configured-provider 授权、跨主机审查及 D 全阶段发布门继续开放 | 待本步记录提交 |
 
 本节只关闭当前可执行的 D 规则/配置/capture 回归，不把 skip 或本机固定 provider 结果扩大为 D、真实供应商或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 918. 本轮 §907–§917 提交映射（2026-11-27）
+
+为避免历史章节中的“待本步记录提交”占位与实际 Git 脱节，补登记本轮每个独立子步的最终 commit；不改写各节的失败样本、skip 或剩余出口：
+
+| 实施记录 | 实际 commit | 范围 |
+| --- | --- | --- |
+| §907 | `baaf0043f` | F/E4 一致备份恢复 live 环境门复核 |
+| §908 | `f28e13534` | manifest、Runner 与一致闭包合同回归 |
+| §909 | `ace7c7498` | PostgreSQL 工具端点失败与 inventory 证据 |
+| §910 | `2d72d888e` | PostgreSQL 容器内端口契约修正及 PG archive/inventory 绿测 |
+| §911 | `920ed8e81` | A3 Memory 重建八路径 live 复验 |
+| §912 | `0ed337d67` | A3 compaction/Memory 非 RediSearch 合同复验 |
+| §913 | `cc2a25cd6` | F 发布启动与 Worker 领取回归 |
+| §914 | `1a963fc70` | F release archive 制品回归 |
+| §915 | `7c1b49d77` | F release binding 长矩阵回归 |
+| §916 | `838b033b9` | B context runtime/transcript 回归 |
+| §917 | `b96e742bc` | D 规则、配置与质量 capture 回归 |
+
+这些 commit 均只包含对应子步的代码/测试/实施记录（§907–§909、§911–§917 为记录提交；§910 含 CLI 契约修复），未暂存预先存在的 v3 方案草稿和 `Agent_Server/.codex-logs/`。goal 继续 active；上述映射不改变未完成项与环境门。
