@@ -36219,3 +36219,42 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | P0／§8.3、§15；§13.3 H02/H03/H12 | §922 本步；承接 §54、§905、§921 | `Agent_Server/tests/test_framework_approval_recovery.py`；本步无源码修改 | 当前 HEAD 31 passed／0 skip；§921 前置 23 passed／0 skip | H07、P0 备份/部署窗口、A2-2 个人身份、A2-3 其它窗口、A3/B/C/D/E/F、E3/E4、容量/SLO 与发布门继续开放 | 待本步记录提交 |
 
 本节只关闭当前 P0 审批恢复与 saver 依赖的联合回归，不把 31 项扩大为完整 P0 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 923. v4 E／§12.2、§13.1–§13.4、§15：JMeter Runner 合同、指标证据与 live 环境门复核（2026-11-27）
+
+### 依据与 TDD 环境事实
+
+承接 §780–§786、§813、§856 的 JMeter Runner、分级负载、指标入库和证据契约。本步先运行不依赖外部服务的 adapter/dependency/report/parser/evidence 合同，再运行 metrics schema 生命周期。首轮组合命令在 51 项通过后因 metrics fixture 找不到宿主 `pg_dump/pg_restore` setup error；沿 §910 的固定隔离容器工具选择重跑该 9 项。真实 JMeter live 三个入口的 pytest 门要求同时具备缓存 JMeter、隔离 MySQL/PostgreSQL/RustFS/Redis 和 owned target/API，本机当前没有这些专用服务，保留 skip。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_performance_jmeter_adapter.py `
+  tests/test_performance_jmeter_dependencies.py `
+  tests/test_performance_report_builder.py `
+  tests/test_performance_result_parser.py `
+  tests/test_performance_evidence_contract.py `
+  tests/test_performance_metrics_schema_lifecycle.py -q -x -rs --tb=short
+# 首轮：51 passed，metrics fixture 1 setup error（宿主缺 pg_dump/pg_restore）。
+
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='aiqa-v4-pg19-test'
+$env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='5432'
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_performance_metrics_schema_lifecycle.py -q -x -rs --tb=short
+# 固定隔离 PG19 容器工具、Redis DB15：9 passed／28.28 秒。
+
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_performance_jmeter_report_live.py `
+  tests/test_performance_jmeter_live.py `
+  tests/test_performance_jmeter_dependencies_live.py -q -x -rs --tb=short
+# 3 skipped／10.81 秒；原因分别为缺少隔离 MySQL/PG/RustFS/Redis 与 owned target/API。
+```
+
+本步覆盖闭合 ramp 计划和 stage 归属、固定迭代 smoke、JTL/statistics 解析、依赖跳过证据、SLA/错误率不虚构、报告 baseline/回归判定和 metrics schema 不静默修复；没有修改生产代码、依赖、共享服务或性能默认路由。真实 JMeter Docker 执行、RustFS/对象制品、API 重启下载、MySQL/PG/Redis 四存储清理回执和容量/SLO 仍需专用环境。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E／§12.2、§13.1–§13.4、§15 | §923 本步；承接 §780–§786、§813、§856 | `Agent_Server/tests/test_performance_jmeter_adapter.py`、`test_performance_jmeter_dependencies.py`、`test_performance_report_builder.py`、`test_performance_result_parser.py`、`test_performance_evidence_contract.py`、`test_performance_metrics_schema_lifecycle.py`；本步无源码修改 | 合同 51 passed；metrics 9 passed；live 3 skipped；首轮宿主工具 setup error 已保留 | 真实固定 JMeter Runner、隔离 MySQL/RustFS/owned API、报告/清理回执、容量/SLO、E3/E4 与 E 阶段发布门继续开放 | 待本步记录提交 |
+
+本节只关闭当前可执行的 E3 JMeter 合同与 metrics schema 回归，不把 60 项本机通过或 3 个 live skip 扩大为 E3、性能容量或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
