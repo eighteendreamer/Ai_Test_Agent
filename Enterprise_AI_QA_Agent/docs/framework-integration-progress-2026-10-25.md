@@ -36101,6 +36101,30 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 
 本节只关闭当前可执行的 D 规则/配置/capture 回归，不把 skip 或本机固定 provider 结果扩大为 D、真实供应商或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
 
+## 919. v4 C／§6.3、§10.2、§13.3 H09/H11：Worker activity、command admission 与 route rollback 当前回归（2026-11-27）
+
+### 依据与验证范围
+
+承接 §779、§787–§790、§883–§886 的统一 root activity journal、Redis 时间/PTTL 诊断、兼容 command reader 和新路由回退边界，复验近期暂停/恢复及 release capability 改动后的三个核心消费者。测试只验证活动证据、原 delivery 保持、已受理调用不被 route flag 取消和旧路由兼容，不调节 TTL、时钟或生产开关。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_worker_activity.py `
+  tests/test_framework_command_reader_admission.py `
+  tests/test_framework_route_rollback.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6、Redis DB15：110 passed／54.22 秒，0 skip。
+```
+
+本步覆盖活动边界/时序错误可见性、失租后 open tail、子代理等待不污染 root、重复派发回执不计 Worker activity、旧/新 command reader 的 defer/claim/ACK 规则、未知命令保留真实 delivery、绑定 capability 与新 route 开关分离、已受理调用在 route 变化后继续完成。未修改生产代码、依赖、共享服务或 Worker gate；H07 自然短租约首因及 C 的外部部署窗口仍开放。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§6.3、§10.2、§13.3 H09/H11；§15 | §919 本步；承接 §779、§787–§790、§883–§886 | `Agent_Server/tests/test_framework_worker_activity.py`、`test_framework_command_reader_admission.py`、`test_framework_route_rollback.py`；本步无源码修改 | 当前隔离入口 110 passed／0 skip | H07 自然短租约、真实 Redis/时钟关联、跨主机 Worker、C 其余消费者及 A2/A3/B/D/E/F、发布门继续开放 | 待本步记录提交 |
+
+本节只关闭 C 的 activity/admission/route rollback 当前回归，不把 110 项本机通过扩大为 C 或全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
 ## 918. 本轮 §907–§917 提交映射（2026-11-27）
 
 为避免历史章节中的“待本步记录提交”占位与实际 Git 脱节，补登记本轮每个独立子步的最终 commit；不改写各节的失败样本、skip 或剩余出口：
