@@ -118,20 +118,24 @@ def validate_message_stage(record):
             raise FrameworkMessageStageRecoveryRequired("Initial message stage recovery lineage is invalid")
         assets = (link.source_sha256, link.execution_sha256, link.model_calls_sha256)
         if link.resume_phase == "pause_finalizing":
-            # Reader-first format only. Claim and writer admission must
+            # Format validation only. Claim and writer admission must
             # separately prove the expired task/owner and finalizer scope.
             from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset
 
-            pause = pause_links.get(link.predecessor_task_id)
             raw = (stage.source_manifest or {}).get("runtime_result_asset")
+            direct_pause = pause_links.get(link.predecessor_task_id)
+            previous_finalizer = next((item for item in stage.recoveries
+                if item.task_id == link.predecessor_task_id and item.resume_phase == "pause_finalizing"), None)
+            pause = direct_pause or (pause_links.get(raw.get("task_id"))
+                if previous_finalizer is not None and isinstance(raw, dict) else None)
             if (stage.schema_version < 35 or pause is None or not all(assets) or raw is None
                 or stage.phase not in {"runtime_submitted", "projected"}):
                 raise FrameworkMessageStageRecoveryRequired("Pause finalization has no compatible original result proof")
             original_result = FrameworkRuntimeResultAsset.model_validate(raw)
             if ((original_result.task_id, original_result.attempt_id, original_result.owner_epoch)
                     != (pause.task_id, pause.owner_attempt_id, pause.owner_epoch)
-                or (link.predecessor_attempt_id, link.predecessor_owner_epoch)
-                    != (pause.owner_attempt_id, pause.owner_epoch)
+                or (direct_pause is not None and (link.predecessor_attempt_id, link.predecessor_owner_epoch)
+                    != (pause.owner_attempt_id, pause.owner_epoch))
                 or original_result.binding != pause.intent.projection_identity.binding
                 or link.result_reference != original_result.runtime_result.snapshot.id
                 or link.result_sha256 != original_result.asset_sha256
@@ -796,7 +800,7 @@ class FrameworkMessageStages:
                 resuming_prepared = (task["operation"] == "message_recover" and original.recoveries
                     and original.recoveries[-1].resume_phase == "orchestrating")
                 resuming_projected = (task["operation"] == "message_recover" and original.recoveries
-                    and original.recoveries[-1].resume_phase in {"runtime_submitted", "finalizing"})
+                    and original.recoveries[-1].resume_phase in {"runtime_submitted", "finalizing", "pause_finalizing"})
                 if (task is None or task["operation"] not in {"message", "message_recover"} or task["status"] != "running"
                     or task["runtime_binding"] != owner.binding.model_dump(mode="json")
                     or task["attempt_id"] != owner.attempt_id or task["lease_token"] != owner.owner_token

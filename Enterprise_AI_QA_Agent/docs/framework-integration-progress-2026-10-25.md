@@ -36382,3 +36382,34 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_gr
 | A2-2/A2-3；§9.4/§10.1/§14.1 | §927，承接§925–§926 | framework_message_stage；framework_message_stages；framework_worker_capabilities；test_framework_graph_input_asset；test_framework_harness_settings；runtime-route-controls | 红测1 failed；目标2 passed；受影响541 passed/0 skip；compileall/diff check通过 | 尚无pause_finalizing writer/claim/原结果读取/唯一finalizer消费；原生资产前空窗、OS强杀、H07/个人身份/E3/E4等完整目标仍开放 | 本步独立提交，ID见交付 |
 
 本节只交付必须先部署的格式读者，不把“可读35”宣称为应用 commit 前失租恢复已支持。下一步接通原结果身份读取与受限 finalization 准入；整体 goal 继续 active。剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/费用/发布等待另计。
+
+## 928. v4 A2-2/A2-3／§9.4、§10.1、§11/H10：冻结暂停结果的受限 finalization 后继（2026-11-27）
+
+承接 §927 读者前置 `1b2436041`，本步接通已冻结 RuntimeResultAsset、应用 commit 尚缺时的 `pause_finalizing` writer、claim、原结果身份读取及唯一 finalizer。已有 commit 继续沿 §925 settlement_only，不改旧任务终态、不重进 Runtime/模型/工具，不复制恢复执行分支。
+
+参考位置 → 问题 → 采用方式：`FrameworkMessageRecovery._recoverable`、原 `require_pause_resume_link`、`validate_runtime_result_binding` 与 SessionService 已有结果投影路径 → 原恢复拒绝所有 pending Turn，且普通消息的 projection identity 不等于暂停续接分配的身份 → 在原短事务精确核对 pending Turn、原 paused snapshot、binding、turn/native pause、producer task/attempt/epoch，再以 stage35 和原不可变资产摘要发布既有 message_recover/outbox。原结果读者使用已验证 producer 的 prepared identity；live owner 权限仍由原 lock/claim 校验，finalizer 沿现有入口执行。claim 重验 pending 事实，漂移无新 attempt；同类 finalizer 再次失租沿原谱系继续。
+
+### TDD 与验证
+
+在原隔离 PG 测试真实冻结 RuntimeResultAsset 后、调用 finalizer 前撤销 owner 租约。首次红测 **1 failed／19.05秒**，目标断言为后继缺失；接通后 **1 passed／13.03秒**。随后增加再次失租，出现 **1 failed、1 passed、5 deselected／11.49秒**：stage35 静态读者仅理解直接 pause 前驱，拒绝已准入 finalizer 的后继。补齐原 pause 资产与前一 finalizer 的谱系关系后，资产窗口子集 **4 passed、5 deselected／11.19秒**。再增加准入后 pending 漂移，完整目标为 **10 passed／19.90秒，0 skip**；本步不削弱结果摘要或 owner 断言。
+
+工作目录 Agent_Server；`python.exe` 为 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_projected_owner_loss_admits_settlement_successor[asset_before_commit]' -q -x -rs --tb=short
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py::test_manual_resume_projected_owner_loss_admits_settlement_successor -q -x -rs --tb=short
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_message_recovery.py tests/test_framework_runtime_result_asset.py tests/test_framework_application_projection.py tests/test_framework_partial_projection_recovery.py tests/test_framework_projected_settlement.py tests/test_agent_v2_worker_contract.py -q -x -rs --tb=short
+# 当前源码：704 passed／625.01秒，0 skip。
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short
+# P0 §54 当前原生 messages 精确强杀样本：1 passed／50.66秒。
+```
+
+十参数包含原 ACK 前/后、事务回滚、缺/坏 commit，以及冻结资产后失租、finalizer 再次失租、外来 pause、缺原资产、准入后 pending 漂移。正例禁止 Runtime execute/resume，再以 spy 包裹真实唯一 finalizer，确认仅一次投影、stage projected、Session completed、原资产不变、原失租终态不变；stage34 claim 先 defer。负例不生成后继或新 attempt，不修改原 stage。
+
+证据范围为真实隔离 PG19/pgvector0.8.6、Redis DB15，结果源为 RuntimeTurnResult 替身、失租由现有 fixture 模拟；新增 commit 前窗口尚未完成独立 OS 强杀或真实供应商验收。扩大组虽含既有官方框架/独立 Worker 场景，不替代新增窗口的证据。共享 bigdata-major、生产 capability gate、依赖和 schema DDL 未改。维护契约同步 `Agent_Server/docs/runtime-route-controls.md`。从仓库根运行 `python.exe -X utf8 -m compileall -q`，参数为本步三个源码和一个测试文件；限定 `git diff --check` 包含这四个文件和两份文档，均已复验 exit 0。独立 lint/typecheck 未运行。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3；§9.4/§10.1/§11、H10；P0 §54 | §928，承接§927 | framework_message_recovery；framework_message_stages；framework_runtime_results；test_framework_graph_input_asset；runtime-route-controls | 目标红测→10 passed；扩大704 passed/0 skip；P0精确样本1 passed；compileall/diff check通过 | 新增commit前窗口独立OS强杀、原生资产前空窗、连续暂停链、H07/个人身份/E3/E4和完整系统验收继续开放 | 本步独立提交，ID见交付 |
+
+整体 goal 继续 active；本步只授予已冻结原结果的 finalization 权限。整体剩余仍粗估 **4–8 周有效开发与验收**，外部身份/环境/供应商预算和发布等待另计。

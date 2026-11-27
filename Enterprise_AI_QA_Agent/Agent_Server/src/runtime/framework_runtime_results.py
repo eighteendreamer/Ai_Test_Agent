@@ -197,6 +197,20 @@ def validate_runtime_result_binding(cur, settings, binding, stage, task, raw, *,
         _require(raw == (admitted.source_manifest or {}).get(RESULT_KEY), "Approval finalization original asset changed")
         return asset
     asset = FrameworkRuntimeResultAsset.model_validate(raw)
+    if (stage.schema_version >= 35 and task["operation"] in {"message", "message_recover"}
+        and asset.task_id != task["id"] and any(link.task_id == asset.task_id for link in stage.pause_resumes)):
+        # Read the retained producer's identity, not the successor's snapshot
+        # allocation. Live write authority is checked by lock_runtime_result_stage.
+        _require(task["id"] in {stage.task_id, stage.current_task_id}
+            and (task["operation"] == "message" or any(
+                link.resume_phase == "pause_finalizing" for link in stage.recoveries)),
+            "Pause finalization result has no admitted reader lineage")
+        cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (asset.task_id,))
+        producer = cur.fetchone()
+        _require(producer is not None and producer["operation"] == "manual_resume"
+            and producer["runtime_binding"] == binding.model_dump(mode="json"),
+            "Pause finalization result has no original producer")
+        task = producer
     lineage = runtime_result_lineage(stage, task)
     _require(asset.binding == binding and asset.input_sha256 == stage.input_sha256
         and asset.execution_sha256 == stage.execution_sha256

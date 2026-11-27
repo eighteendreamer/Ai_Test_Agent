@@ -71,15 +71,40 @@ def _same_input(stage, origin, row, binding):
         _reject("Message recovery differs from its admitted input")
 
 
-def _require_recoverable_turn(cur, tasks, session, binding, stage, origin):
+def _require_recoverable_turn(cur, tasks, session, binding, stage, origin, *, pause_finalizing=False):
     if stage.phase not in {"submitted", "orchestrating", "orchestrated", "runtime_submitted", "projected"}:
         _reject("Message phase has no admitted continuation; its result requires reconciliation")
     if (session["project_id"] != origin["project_id"] or session["id"] != binding.session_id
         or origin["turn_id"] != binding.turn_id or stage.binding_id != binding.binding_id):
         _reject("Message recovery Session or project changed")
     metadata = session["metadata"] or {}
-    if metadata.get("pending_turn") or (metadata.get("control") or {}).get("last_interrupt_binding_id") == binding.binding_id:
+    if (metadata.get("control") or {}).get("last_interrupt_binding_id") == binding.binding_id:
         _reject("Message recovery cannot replace a pending or explicitly interrupted Turn")
+    pending = metadata.get("pending_turn")
+    if pending:
+        from src.runtime.framework_message_stages import require_pause_resume_link
+
+        permitted = pause_finalizing or any(link.resume_phase == "pause_finalizing" for link in stage.recoveries)
+        producer_id = ((stage.source_manifest or {}).get("runtime_result_asset") or {}).get("task_id")
+        if not permitted or stage.schema_version < 35 or not any(link.task_id == producer_id for link in stage.pause_resumes):
+            _reject("Message recovery cannot replace a pending or explicitly interrupted Turn")
+        cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s", (producer_id,))
+        producer = cur.fetchone()
+        if producer is None:
+            _reject("Pause finalization has no original resume task")
+        intent = require_pause_resume_link(stage, producer).intent
+        cur.execute(f"SELECT * FROM {tasks._settings.database.postgres_snapshot_table} WHERE id=%s AND session_id=%s",
+            (intent.snapshot_id, binding.session_id))
+        paused = cur.fetchone()
+        pause = intent.native_pause.model_dump(mode="json")
+        if (not isinstance(pending, dict) or pending.get("turn_id") != binding.turn_id
+            or pending.get("native_pause") != pause
+            or (pending.get("context_bundle") or {}).get("runtime_binding") != binding.model_dump(mode="json")
+            or paused is None or paused["stage"] != "paused" or paused["version"] != intent.snapshot_version
+            or ((paused["graph_state"] or {}).get("context_bundle") or {}).get("runtime_binding") != binding.model_dump(mode="json")
+            or ((paused["graph_state"] or {}).get("pending_turn") or {}).get("turn_id") != binding.turn_id
+            or ((paused["graph_state"] or {}).get("pending_turn") or {}).get("native_pause") != pause):
+            _reject("Pause finalization pending Turn differs from its original checkpoint")
     cur.execute(f"SELECT id FROM {tasks._tasks} WHERE session_id=%s AND "
         "((turn_id=%s AND interrupt_requested) OR (turn_id<>%s AND sequence>%s AND attempt_id IS NOT NULL)) LIMIT 1",
         (binding.session_id, binding.turn_id, binding.turn_id, origin["sequence"]))
@@ -87,8 +112,8 @@ def _require_recoverable_turn(cur, tasks, session, binding, stage, origin):
         _reject("Message Turn was interrupted or a later input already acquired execution")
 
 
-def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=False):
-    _require_recoverable_turn(cur, tasks, session, binding, stage, origin)
+def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=False, pause_finalizing=False):
+    _require_recoverable_turn(cur, tasks, session, binding, stage, origin, pause_finalizing=pause_finalizing)
     metadata = session["metadata"] or {}
     ledger = PostgresFrameworkModelCalls(tasks._settings)
     if not _exists(cur, ledger.budgets_table) or not _exists(cur, ledger.calls_table):
@@ -210,8 +235,8 @@ def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=Fals
     return budget, proof
 
 
-def _require_pause_resume_settlement_lineage(stage, predecessor, recovery_link):
-    """Bind a settlement successor to the exact projected pause owner.
+def _require_pause_resume_recovery_lineage(stage, predecessor, recovery_link):
+    """Bind a finalizer/settlement successor to the exact pause producer.
 
     The pause continuation is a side branch of the message stage. Its
     ``message_recover`` successor therefore cannot use the ordinary recovery
@@ -219,7 +244,8 @@ def _require_pause_resume_settlement_lineage(stage, predecessor, recovery_link):
     """
     from src.runtime.framework_message_stages import require_pause_resume_link
 
-    if stage.phase != "projected":
+    if (recovery_link.resume_phase == "pause_finalizing" and stage.phase not in {"runtime_submitted", "projected"}
+        or recovery_link.resume_phase != "pause_finalizing" and stage.phase != "projected"):
         _reject("Pause resume settlement requires a projected application result")
     pause_link = require_pause_resume_link(stage, predecessor)
     previous_task_id = (stage.recoveries[-2].task_id
@@ -308,11 +334,11 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
     if (predecessor is None or not _expired(predecessor) or predecessor["attempt_id"] != link.predecessor_attempt_id
         or row["parent_task_id"] != predecessor["id"] or row["reference_id"] != stage.task_id):
         _reject("Message predecessor no longer matches its expired attempt")
-    pause_settlement = predecessor["operation"] == "manual_resume"
-    if pause_settlement:
-        if link.resume_phase != "settlement_only":
+    pause_predecessor = predecessor["operation"] == "manual_resume"
+    if pause_predecessor:
+        if link.resume_phase not in {"settlement_only", "pause_finalizing"}:
             _reject("Pause resume successor has no settlement proof")
-        _require_pause_resume_settlement_lineage(stage, predecessor, link)
+        _require_pause_resume_recovery_lineage(stage, predecessor, link)
     else:
         _same_input(stage, origin, predecessor, binding)
     if (owner["task_id"] not in {predecessor["id"], row["id"]}
@@ -320,10 +346,12 @@ def require_message_recovery_claim(cur, tasks, session, binding, row, owner):
             or owner["owner_epoch"] != link.predecessor_owner_epoch))):
         _reject("Message recovery execution owner changed")
     budget, proof = _recoverable(cur, tasks, session, binding, stage, origin,
-        finalizing=link.resume_phase == "finalizing")
-    settlement_only = pause_settlement or link.resume_phase == "settlement_only"
+        finalizing=link.resume_phase in {"finalizing", "pause_finalizing"})
+    settlement_only = link.resume_phase == "settlement_only"
     if settlement_only:
         proof["resume_phase"] = "settlement_only"
+    elif link.resume_phase == "pause_finalizing":
+        proof["resume_phase"] = "pause_finalizing"
     mismatches = [key for key, value in proof.items() if getattr(link, key) != value]
     if mismatches:
         logger.warning("framework_message_recovery_proof_drift", extra={
@@ -466,9 +494,9 @@ class FrameworkMessageRecovery:
             user_message=initial.initial_state["user_message"],
             verifications=[item.model_dump(mode="json") for item in original.verification_results])
 
-    def _ensure_pause_resume_settlement(self, cur, session, binding, predecessor, owner, stage,
+    def _ensure_pause_resume_recovery(self, cur, session, binding, predecessor, owner, stage,
                                         existing, *, existing_only=False):
-        """ACK a committed pause result and publish its settlement-only successor."""
+        """Publish only finalization or settlement for the original pause result."""
         from src.runtime.framework_message_stages import require_pause_resume_link
 
         if existing_only and existing is None:
@@ -482,7 +510,7 @@ class FrameworkMessageRecovery:
             if not any(link.task_id == existing["id"]
                        and link.predecessor_task_id == predecessor["id"]
                        and link.predecessor_attempt_id == predecessor["attempt_id"]
-                       and link.resume_phase == "settlement_only" for link in stage.recoveries):
+                       and link.resume_phase in {"settlement_only", "pause_finalizing"} for link in stage.recoveries):
                 _reject("Existing pause resume settlement has no matching stage proof")
             return self._tasks._record(existing)
         if (stage.current_task_id != pause_link.predecessor_task_id
@@ -495,13 +523,15 @@ class FrameworkMessageRecovery:
         origin = cur.fetchone()
         if origin is None or origin["operation"] != "message":
             _reject("Pause resume settlement has no original message")
-        from src.runtime.framework_application_projection import require_application_commit
+        from src.runtime.framework_application_projection import COMMIT_KEY, require_application_commit
 
-        commit = require_application_commit(cur, self._settings, session, binding, stage)
-        if ((commit.task_id, commit.attempt_id, commit.owner_epoch)
-            != (predecessor["id"], pause_link.owner_attempt_id, pause_link.owner_epoch)):
-            _reject("Pause resume settlement commit differs from its expired owner")
-        ack_recovered = stage.phase == "runtime_submitted"
+        committed = COMMIT_KEY in (stage.source_manifest or {})
+        ack_recovered = committed and stage.phase == "runtime_submitted"
+        if committed:
+            commit = require_application_commit(cur, self._settings, session, binding, stage)
+            if ((commit.task_id, commit.attempt_id, commit.owner_epoch)
+                != (predecessor["id"], pause_link.owner_attempt_id, pause_link.owner_epoch)):
+                _reject("Pause resume settlement commit differs from its expired owner")
         if ack_recovered:
             # Admission holds the Session, expired owner and original stage
             # locks. Only acknowledge the already verified application commit;
@@ -513,8 +543,11 @@ class FrameworkMessageRecovery:
                 "phase": "projected",
                 "result_reference": commit.output_message_id or commit.snapshot_id,
             }).model_dump())
-        budget, proof = _recoverable(cur, self._tasks, session, binding, stage, origin)
-        proof["resume_phase"] = "settlement_only"
+        if not committed:
+            stage = stage.model_copy(update={"schema_version": max(35, stage.schema_version)})
+        budget, proof = _recoverable(cur, self._tasks, session, binding, stage, origin,
+            finalizing=not committed, pause_finalizing=not committed)
+        proof["resume_phase"] = "settlement_only" if committed else "pause_finalizing"
         new_id = str(uuid5(NAMESPACE_URL, f"framework:message_recover:{predecessor['id']}:{predecessor['attempt_id']}"))
         command = AgentTaskCommandV2(task_id=new_id, operation="message_recover", runtime_binding=binding,
             reference_id=origin["id"], parent_task_id=predecessor["id"], **{name: origin[name] for name in
@@ -575,7 +608,7 @@ class FrameworkMessageRecovery:
                 return None
             stage = _stage(cur, tasks, binding)
             if predecessor["operation"] == "manual_resume":
-                return self._ensure_pause_resume_settlement(cur, session, binding, predecessor, owner, stage,
+                return self._ensure_pause_resume_recovery(cur, session, binding, predecessor, owner, stage,
                     existing, existing_only=existing_only)
             if existing is not None:
                 if not any(link.task_id == existing["id"] and link.predecessor_task_id == task_id
@@ -613,6 +646,9 @@ class FrameworkMessageRecovery:
             settlement_only = bool(stage.recoveries and stage.recoveries[-1].resume_phase == "settlement_only")
             if settlement_only:
                 proof["resume_phase"] = "settlement_only"
+            elif proof["resume_phase"] == "finalizing" and any(
+                link.resume_phase == "pause_finalizing" for link in stage.recoveries):
+                proof["resume_phase"] = "pause_finalizing"
             new_id = str(uuid5(NAMESPACE_URL, f"framework:message_recover:{task_id}:{predecessor['attempt_id']}"))
             command = AgentTaskCommandV2(task_id=new_id, operation="message_recover", runtime_binding=binding,
                 reference_id=origin["id"], parent_task_id=task_id, **{name: origin[name] for name in

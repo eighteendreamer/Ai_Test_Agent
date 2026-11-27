@@ -972,9 +972,10 @@ async def test_manual_resume_waiting_approval_can_settle_without_application_pro
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ack_window", ["projected", "commit_before_ack", "admission_rollback", "missing_commit", "corrupt_commit"])
+@pytest.mark.parametrize("ack_window", ["projected", "commit_before_ack", "admission_rollback", "missing_commit", "corrupt_commit",
+    "asset_before_commit", "asset_before_commit_retry", "asset_foreign_pause", "asset_no_result", "asset_pending_drift"])
 async def test_manual_resume_projected_owner_loss_admits_settlement_successor(admission, monkeypatch, ack_window):
-    """An expired pause owner needs an exact commit for settlement, before or after ACK."""
+    """A frozen pause result grants finalization; only its commit grants settlement."""
     import asyncio
     from contextlib import suppress
 
@@ -1071,6 +1072,100 @@ async def test_manual_resume_projected_owner_loss_admits_settlement_successor(ad
             runtime_result=runtime_result, assistant_message_id=projection.assistant_message_id,
             user_message=h.payload.content, verification_results=[])
     assert asset.task_id == resumed.id
+
+    if ack_window.startswith("asset_"):
+        from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+        from src.runtime.task_deferred import TaskDeferred
+
+        frozen_asset = (await stage(h, origin)).source_manifest["runtime_result_asset"]
+        terminal = await expire(h, running)
+        if ack_window == "asset_foreign_pause":
+            def change_pause(metadata):
+                metadata["pending_turn"]["native_pause"]["interrupt_id"] = "foreign-interrupt"
+
+            await h.store.mutate_metadata(h.session_id, change_pause)
+        if ack_window == "asset_no_result":
+            import json
+            from src.infrastructure.postgres_runtime import postgres_connect
+            from src.schemas.framework_approval import approval_value_hash
+
+            raw = (await stage(h, origin)).model_dump(mode="json")
+            raw["source_manifest"].pop("runtime_result_asset")
+            raw["source_sha256"] = approval_value_hash(raw["source_manifest"])
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s", (json.dumps(raw), origin.id))
+        if ack_window in {"asset_foreign_pause", "asset_no_result"}:
+            before = await stage(h, origin)
+            assert await h.tasks.ensure_framework_message_recovery(running.id) is None
+            assert await stage(h, origin) == before
+            assert not any(item.operation == "message_recover" for item in await h.tasks.list_session(h.session_id))
+            assert await h.tasks.get(running.id) == terminal
+            return
+        successor = await h.tasks.ensure_framework_message_recovery(running.id)
+        assert successor is not None, "frozen pause result needs finalization-only recovery"
+        admitted = await stage(h, successor)
+        assert admitted.schema_version == 35
+        assert admitted.recoveries[-1].resume_phase == "pause_finalizing"
+        assert admitted.source_manifest["runtime_result_asset"] == frozen_asset
+        with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+            await h.tasks.claim(successor.id, worker_id="old-pause-finalizer", expected_binding=h.binding,
+                framework_capabilities=FrameworkWorkerCapabilities("a" * 64, True, message_stage_max_version=34))
+        if ack_window == "asset_pending_drift":
+            def change_after_admission(metadata):
+                metadata["pending_turn"]["native_pause"]["interrupt_id"] = "changed-after-admission"
+
+            await h.store.mutate_metadata(h.session_id, change_after_admission)
+            rejected = await h.tasks.claim(successor.id, worker_id="pause-drift-reader", expected_binding=h.binding)
+            assert rejected.status == "recovery_required" and rejected.error_code == "framework_message_recovery_changed"
+            assert rejected.attempt_id is None
+            assert await stage(h, successor) == admitted
+            assert await h.tasks.get(running.id) == terminal
+            return
+
+        async def cannot_run(*_args, **_kwargs):
+            raise AssertionError("pause finalizer cannot invoke Runtime")
+
+        monkeypatch.setattr(h.sessions._runtime_service, "execute_turn", cannot_run)
+        monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", cannot_run)
+        actual_finalizer = h.sessions._finalize_runtime_result
+        finalizer_calls = []
+
+        async def record_finalizer(**kwargs):
+            finalizer_calls.append(kwargs["projection_asset"].asset_sha256)
+            return await actual_finalizer(**kwargs)
+
+        monkeypatch.setattr(h.sessions, "_finalize_runtime_result", record_finalizer)
+        replacement = await h.tasks.claim(successor.id, worker_id="pause-finalizer", expected_binding=h.binding)
+        assert replacement.status == "claimed"
+        await h.tasks.begin(replacement, resource_id="pause-finalization-resource", fencing_token=2)
+        first_successor_id = successor.id
+        expired_finalizer = None
+        if ack_window == "asset_before_commit_retry":
+            expired_finalizer = await expire(h, replacement)
+            successor = await h.tasks.ensure_framework_message_recovery(replacement.id)
+            assert successor is not None and successor.parent_task_id == replacement.id
+            replacement = await h.tasks.claim(successor.id, worker_id="pause-finalizer-retry", expected_binding=h.binding)
+            assert replacement.status == "claimed"
+            await h.tasks.begin(replacement, resource_id="pause-finalization-retry-resource", fencing_token=3)
+        monitor = asyncio.create_task(asyncio.Event().wait())
+        try:
+            response = await h.sessions.execute_claimed_message(replacement, ownership_monitor=monitor)
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+        await h.tasks.finish(replacement, status="completed", result_status="completed")
+        assert response.output.id == projection.assistant_message_id
+        assert response.output.content == runtime_result.output_text
+        assert finalizer_calls == [asset.asset_sha256]
+        assert (await h.store.get_session(h.session_id)).status == SessionStatus.completed
+        assert await h.tasks.get(running.id) == terminal
+        assert await h.tasks.ensure_framework_message_recovery(running.id) == await h.tasks.get(first_successor_id)
+        if expired_finalizer is not None:
+            assert await h.tasks.get(first_successor_id) == expired_finalizer
+        final_stage = await stage(h, successor)
+        assert final_stage.phase == "projected"
+        assert final_stage.source_manifest["runtime_result_asset"] == frozen_asset
+        return
 
     async def resume_turn(_session, _snapshot, **_kwargs):
         return runtime_result

@@ -2946,3 +2946,13 @@ commit 不授予该资格。应用 commit 之前的暂停续接失租仍不在�
 应在读取 stage35 前 defer；未更新的 release 继续保留原格式。该格式暂未由任何
 恢复准入 writer 生成，现有 claim 不授予它 finalizer 权限。应用 commit 前的完整
 finalization 后继须等原结果谱系读者、claim 和唯一 finalizer 消费完成后另行验收。
+
+§928 在 §927 读者前置之后接通 `pause_finalizing` 准入：原暂停续接 owner 已失租且
+RuntimeResultAsset 已冻结、应用 commit 尚缺时，原恢复短事务绑定原 pause task、
+attempt/epoch、结果与 source/execution/model 摘要，原子发布 stage35、后继与 outbox。
+存在 pending Turn 时必须精确匹配原暂停快照的 binding、turn 和 native pause；claim
+重新验证该事实，漂移不获得新 attempt。后继只读取原结果身份并进入既有唯一 finalizer，
+不重进 Runtime、模型或工具；再次失租沿同一谱系续接，旧任务终态和原结果不重写。
+stage34 reader 在 claim 前 defer。已有应用 commit 继续走 settlement_only；缺原结果
+或不相符的暂停事实不授予 finalization 权限。本步隔离服务与模拟失租证据不替代该新增
+commit 前窗口的独立进程强杀、真实供应商、跨主机或 H07 全矩阵验收。
