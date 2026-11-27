@@ -2935,3 +2935,8 @@ finalizer，也不要求最新快照仍为旧的 paused 快照。`projected` 缺
 `settlement_only` 后继及 outbox 一起原子提交。事务失败时 ACK/后继均回滚。
 这只确认已存在的应用提交，不调用 Runtime/finalizer、不改变旧任务终态；缺失或冲突的
 commit 不授予该资格。应用 commit 之前的暂停续接失租仍不在此权限内。
+
+§926 在本机隔离 PG19/Redis 下验证上述 commit→ACK 窗口的真实 Worker 强杀：
+原投递由新进程重领并发布后继，另一新进程只结算；旧 task 保持失租终态、原 commit
+与官方 saver 的 checkpoint tuple 不变。模型使用固定 SDK 本地替身；此证据不等于
+真实供应商、自然短租约失效、跨主机或应用 commit 前的恢复验收。

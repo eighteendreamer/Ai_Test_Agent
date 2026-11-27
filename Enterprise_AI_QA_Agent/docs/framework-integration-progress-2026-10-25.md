@@ -36324,3 +36324,32 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_gr
 | A2-3；§10.1/§11/H10 | §925，承接§924 | framework_message_recovery；test_framework_graph_input_asset；runtime-route-controls | 目标红测→五参数5 passed；扩大188 passed/0 skip；compileall/diff check通过 | OS强杀ACK前窗口、应用commit前的暂停失租、更多连续暂停谱系、H07、个人principal、E3/E4与完整系统验收 | 随本步四文件提交，ID见交付 |
 
 整体目标继续 active。整体剩余仍粗估 **4–8 周有效开发与验收**，SSO/费用硬上限/跨主机和发布等待另计；本节不关闭整个 A2-3 或 v4。
+
+## 926. v4 A2-3／§10.1、§11/H10：官方 native 暂停续接 commit→ACK 窗口的独立 Worker 强杀（2026-11-27）
+
+承接 §925 实现 `16b034e8b`，本步补齐其明确保留的 OS 强杀出口。参考 §903 的 `native_pause_resume_worker_process`、§925 的 settlement_only 链和 `test_framework_projected_settlement` 的独立 Redis 等待连接 → 同进程故障注入不能证明进程死亡后冷服务可恢复 → 参数化原跨进程暂停测试，在子进程真实 `_finalize_runtime_result` 已提交、`projected_pause_resume` 尚未执行时以 Redis gate 阻塞，父进程确认 commit/PEL/原生 checkpoint 后调用 `process.kill()` 并确认非零退出。
+
+随后沿原 fixture 的 expire 标记旧 owner 失租、回收自有测试资源；新的 RedisTaskWorker 重领原 PEL delivery，只发布已验证的后继；另一新进程从 outbox 消费 settlement_only 并完成。两个恢复进程均禁止 Runtime.execute_turn/resume_turn 和 Session finalizer 再入。父进程模型调用0、执行进程1、恢复进程各0，全链累计1；原 manual_resume task 保持 recovery_required/execution_owner_expired，原应用 commit 与官方 saver 的完整 checkpoint tuple（含 pending writes）在前后精确相等，最终 PEL 为空。
+
+### 实际验证与失败保留
+
+工作目录 Agent_Server，`python.exe` 为 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[True]' -q -x -rs --tb=short
+# 首次：1 failed／27.57秒；fixture Redis 的短 socket_timeout 提前结束 BLPOP，未到强杀断言。
+# 参照既有强杀测试改用独立 socket_timeout=60 的观察连接，BLPOP 仍有50秒上限。
+# 修正观察夹具后：1 passed／34.19秒。
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_pause_adapter.py tests/test_framework_checkpoint_fencing.py -q -x -rs --tb=short
+# 正常/强杀两参数及受影响组：92 passed／69.37秒，0 skip。
+```
+
+从仓库根执行 `python.exe -X utf8 -m compileall -q Agent_Server/tests/framework_worker_diagnostics.py Agent_Server/tests/test_framework_graph_input_asset.py` 与限定 `git diff --check` 均通过；独立 lint/typecheck 未执行。测试 Worker reclaim_idle_ms=100 只用于本例接管 PEL，未改生产 lease/timeout/重试参数。测试只修改自有 UUID schema/任务/stream，结束关闭观察连接、provider/queue，清理专属 checkpoint schema。未连接或改动共享 bigdata-major。
+
+本步没有生产源码变更，没有为制造红灯回退 §925。新增强杀场景使用固定官方 Deep Agents/LangGraph 与真实隔离 PG19/pgvector0.8.6、Redis DB15，模型端为 FakeMessagesListChatModel；该模型调用计数不冒充真实供应商请求证据。未验应用 commit 前、跨主机、H07 自然时钟/短租约或全部 A2-3 强杀矩阵。维护契约已同步追加 §926 证据范围。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3；§10.1/§11/H10 | §926，承接§903/§925 | tests/framework_worker_diagnostics.py；test_framework_graph_input_asset.py；runtime-route-controls | 强杀目标1 passed；受影响92 passed/0 skip；compileall/diff check通过 | 应用commit前暂停失租、连续暂停谱系、其它故障时点、真实供应商、跨主机、H07/SSO/E3/E4与全系统验收仍开放 | 本步独立提交，ID见交付 |
+
+整体目标继续 active；本节仅关闭本机官方 saver 的 commit→ACK 独立 Worker 强杀出口。整体剩余时间仍粗估 **4–8 周有效开发与验收**，外部环境/身份平台/供应商预算与发布等待另计。
