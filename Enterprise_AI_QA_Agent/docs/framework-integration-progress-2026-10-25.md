@@ -36501,3 +36501,30 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_gr
 | A2-2；§9.2/§9.4/§11、H10 | §931，承接§930 | RuntimeService；SessionService；framework_message_stages；framework_runtime_results；test_framework_graph_input_asset；runtime-route-controls | 多处目标红测→原4 passed/强化正常1 passed；扩大354 passed/0 skip；compileall/diff check通过 | 本次原件只读重建/封存、资产前冷Worker强杀、连续暂停链、H07/个人身份/E3/E4与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节不声称图终态到结果资产的自动恢复已经支持；下一步使用本次持久 preparation 和已绑定的 checkpoint 前缀补原件读取与封存资格。整体 goal 继续 active，整体剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算与发布等待另计。
+
+## 932. v4 A2-2／§9.2、§9.4、§10.1：资产前失租的只读原生 source 准入（2026-11-27）
+
+承接 §931 `61941325c`，补齐原结果资产尚未冻结时的恢复入口。根因是 `ensure()` 对 `manual_resume` 直接进入 pause recovery；原普通消息的 `inspect_original` 分支永远不可达，且 `_require_recoverable_turn` 在 pending Turn 下要求已有 `runtime_result_asset`。这会把“已持久本次 invocation preparation、原生终态可能已经存在、应用资产写入前死亡”错误当成普通待执行恢复。
+
+参考 `FrameworkMessageResultReader.read_message_originals`、普通消息 `RuntimeCheckpointSource` 读取分支以及 §931 的 `pause_resume_graph_inputs` writer → 对 manual_resume 增加同样的只读 source admission：精确检查 pending/native pause、原 paused snapshot、pause link 和 owner 失租；从本次 continuation task 的 preparation 形成 source，仍不创建 successor。读者选择该 preparation，校验 task/attempt 后才能进入已有 `_seal_original`；不复制 finalizer 或图重放。
+
+### TDD 与实际验证
+
+先增加资产前 pause fixture 红测：调用私有 admission（`inspect_original=True`）时旧实现没有 source，修改后目标 **1 passed／14.71秒**，返回 `RuntimeCheckpointSource`，其 task/attempt/owner_epoch 精确等于失租 manual_resume；stage 仍无 `runtime_result_asset`。既有普通消息原件读/资产空窗回归 **46 passed／117.41秒**，未改变其只读/封存契约。此步尚未执行 native source reader、`_seal_original` 或真实资产前冷 Worker 强杀，保留为下一出口。
+
+工作目录 Agent_Server；解释器 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage[asset_gap]' -q -x -rs --tb=short
+# 1 passed／14.71秒
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py -q -x -rs --tb=short
+# 46 passed／117.41秒，0 skip
+```
+
+compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运行；隔离 PG/Redis 真实，source 仍仅资格对象，未连接供应商或共享 bigdata-major。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§9.2/§9.4/§10.1 | §932，承接§931 | framework_message_recovery；framework_message_result_reader；test_framework_graph_input_asset；runtime-route-controls | 红测后目标1 passed；普通原件回归46 passed/0 skip；compileall/diff check待提交前复验 | native source reader、原件二次校验、`_seal_original`、资产前冷Worker强杀、连续暂停/H07/身份/E3/E4与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只扩大资产前的只读准入，不宣称已完成结果封存或恢复。整体 goal 继续 active，整体剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算和发布等待另计。

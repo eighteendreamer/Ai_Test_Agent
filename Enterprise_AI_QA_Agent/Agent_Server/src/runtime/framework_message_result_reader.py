@@ -81,8 +81,19 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
     stage = validate_message_stage(row["record"])
     manifest = stage.source_manifest or {}
     _require(stage.phase == "runtime_submitted" and RESULT_KEY not in manifest and COMMIT_KEY not in manifest
-        and stage.current_task_id == task_id, "Message result reader requires its original unprojected asset gap")
-    original = parse_graph_input_asset(manifest.get("graph_input_asset"))
+        and (stage.current_task_id == task_id or task["operation"] == "manual_resume"),
+        "Message result reader requires its original unprojected asset gap")
+    raw_graph = manifest.get("graph_input_asset")
+    if task["operation"] == "manual_resume":
+        from src.schemas.framework_graph_input import FrameworkPauseResumeGraphInput
+
+        raw_pause = (manifest.get("pause_resume_graph_inputs") or {}).get(task_id)
+        _require(raw_pause is not None, "Pause result reader has no invocation preparation")
+        original_pause = FrameworkPauseResumeGraphInput.model_validate(raw_pause)
+        _require((original_pause.task_id, original_pause.attempt_id) == (task_id, task["attempt_id"]),
+            "Pause result reader preparation owner changed")
+        raw_graph = original_pause.graph_input_asset.model_dump(mode="json")
+    original = parse_graph_input_asset(raw_graph)
     _require(isinstance(original, FrameworkPreparedGraphInputAsset)
         and original.runtime_preparation.identity.binding == binding,
         "Message result original application preparation is missing or foreign")

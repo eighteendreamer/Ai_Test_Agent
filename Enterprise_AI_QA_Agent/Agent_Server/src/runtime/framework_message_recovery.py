@@ -71,7 +71,8 @@ def _same_input(stage, origin, row, binding):
         _reject("Message recovery differs from its admitted input")
 
 
-def _require_recoverable_turn(cur, tasks, session, binding, stage, origin, *, pause_finalizing=False):
+def _require_recoverable_turn(cur, tasks, session, binding, stage, origin, *, pause_finalizing=False,
+                              pause_asset_gap=False):
     if stage.phase not in {"submitted", "orchestrating", "orchestrated", "runtime_submitted", "projected"}:
         _reject("Message phase has no admitted continuation; its result requires reconciliation")
     if (session["project_id"] != origin["project_id"] or session["id"] != binding.session_id
@@ -84,8 +85,10 @@ def _require_recoverable_turn(cur, tasks, session, binding, stage, origin, *, pa
     if pending:
         from src.runtime.framework_message_stages import require_pause_resume_link
 
-        permitted = pause_finalizing or any(link.resume_phase == "pause_finalizing" for link in stage.recoveries)
+        permitted = pause_finalizing or pause_asset_gap or any(link.resume_phase == "pause_finalizing" for link in stage.recoveries)
         producer_id = ((stage.source_manifest or {}).get("runtime_result_asset") or {}).get("task_id")
+        if producer_id is None and pause_asset_gap and stage.pause_resumes:
+            producer_id = stage.pause_resumes[-1].task_id
         if not permitted or stage.schema_version < 35 or not any(link.task_id == producer_id for link in stage.pause_resumes):
             _reject("Message recovery cannot replace a pending or explicitly interrupted Turn")
         cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s", (producer_id,))
@@ -112,8 +115,10 @@ def _require_recoverable_turn(cur, tasks, session, binding, stage, origin, *, pa
         _reject("Message Turn was interrupted or a later input already acquired execution")
 
 
-def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=False, pause_finalizing=False):
-    _require_recoverable_turn(cur, tasks, session, binding, stage, origin, pause_finalizing=pause_finalizing)
+def _recoverable(cur, tasks, session, binding, stage, origin, *, finalizing=False, pause_finalizing=False,
+                 pause_asset_gap=False):
+    _require_recoverable_turn(cur, tasks, session, binding, stage, origin,
+        pause_finalizing=pause_finalizing, pause_asset_gap=pause_asset_gap)
     metadata = session["metadata"] or {}
     ledger = PostgresFrameworkModelCalls(tasks._settings)
     if not _exists(cur, ledger.budgets_table) or not _exists(cur, ledger.calls_table):
@@ -495,7 +500,7 @@ class FrameworkMessageRecovery:
             verifications=[item.model_dump(mode="json") for item in original.verification_results])
 
     def _ensure_pause_resume_recovery(self, cur, session, binding, predecessor, owner, stage,
-                                        existing, *, existing_only=False):
+                                        existing, *, existing_only=False, inspect_original=False):
         """Publish only finalization or settlement for the original pause result."""
         from src.runtime.framework_message_stages import require_pause_resume_link
 
@@ -526,6 +531,12 @@ class FrameworkMessageRecovery:
         from src.runtime.framework_application_projection import COMMIT_KEY, require_application_commit
 
         committed = COMMIT_KEY in (stage.source_manifest or {})
+        if inspect_original and not committed and "runtime_result_asset" not in (stage.source_manifest or {}):
+            _require_recoverable_turn(cur, self._tasks, session, binding, stage, origin,
+                pause_finalizing=True, pause_asset_gap=True)
+            return RuntimeCheckpointSource(binding=binding, task_id=predecessor["id"],
+                attempt_id=predecessor["attempt_id"], owner_epoch=owner["owner_epoch"],
+                worker_id=owner["worker_id"])
         ack_recovered = committed and stage.phase == "runtime_submitted"
         if committed:
             commit = require_application_commit(cur, self._settings, session, binding, stage)
@@ -609,7 +620,7 @@ class FrameworkMessageRecovery:
             stage = _stage(cur, tasks, binding)
             if predecessor["operation"] == "manual_resume":
                 return self._ensure_pause_resume_recovery(cur, session, binding, predecessor, owner, stage,
-                    existing, existing_only=existing_only)
+                    existing, existing_only=existing_only, inspect_original=inspect_original)
             if existing is not None:
                 if not any(link.task_id == existing["id"] and link.predecessor_task_id == task_id
                     and link.predecessor_attempt_id == predecessor["attempt_id"] for link in stage.recoveries):

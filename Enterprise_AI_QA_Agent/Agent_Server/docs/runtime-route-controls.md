@@ -2976,3 +2976,10 @@ Runtime 保留初始 GraphInput 的拓扑字段，以本次 projection identity/
 准备；终态规则在此次执行前按冻结拓扑及实际续接 stage 准备，避免 DA-E1 规则误用于
 DA-E4 续接。checkpoint 前缀绑定本次资产摘要/owner/offset；原初始 GraphInput 不覆盖。
 历史缺 invocation 准备的记录继续保留原格式读取，不因此获得资产前封存资格。
+
+§932 在 invocation preparation 已持久化、原 RuntimeResultAsset 仍缺失且 pause owner
+失租时，恢复准入可返回只读 `RuntimeCheckpointSource`，并绑定 pause continuation 的
+task/attempt/epoch；事务不创建 message successor、不改变 stage、不执行图或模型。后续
+native source reader 必须读取 `pause_resume_graph_inputs[task_id]` 的本次准备，而非旧
+原始 GraphInput；只有读取并二次核对原件后，才可沿既有 `_seal_original` 生成资产和
+`finalizing` 后继。该读者/封存消费尚未完成，当前格式不自动授予封存权限。

@@ -680,8 +680,9 @@ async def test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_tas
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("lose_projection_ack", [False, True])
+@pytest.mark.parametrize("lose_projection_ack", [False, True, "asset_gap"])
 async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admission, monkeypatch, lose_projection_ack):
+    import asyncio
     from src.runtime.framework_message_stages import FrameworkMessageStages, message_source_manifest
     from src.schemas.agent_task import AgentTaskCommandV2, FrameworkManualResumeTaskInput
     from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkProjectionIdentity
@@ -830,6 +831,20 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
     with pytest.raises(FrameworkMessageStageRecoveryRequired, match="immutable"):
         await stages.record_pause_resume_graph_input(running.runtime_owner, changed)
     assert await stage(h, origin) == persisted_preparation
+
+    if lose_projection_ack == "asset_gap":
+        from tests.test_framework_partial_projection_recovery import expire
+        from src.runtime.framework_message_recovery import FrameworkMessageRecovery
+        from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+        await expire(h, running)
+        source = await asyncio.to_thread(FrameworkMessageRecovery(h.tasks)._ensure, resumed.id,
+            inspect_original=True)
+        assert isinstance(source, RuntimeCheckpointSource)
+        assert (source.task_id, source.attempt_id, source.owner_epoch) == (
+            resumed.id, running.attempt_id, running.runtime_owner.owner_epoch)
+        assert "runtime_result_asset" not in (await stage(h, origin)).source_manifest
+        return
 
     from src.application.runtime.runtime_service import RuntimeTurnResult
     from src.runtime.execution_context import framework_owner_scope
