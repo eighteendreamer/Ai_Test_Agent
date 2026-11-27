@@ -36197,3 +36197,25 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | P0／§8.3；C-H12／§13.3；§15 | §921 本步；承接 §54、§833、§867、§905 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_delta_replay_order.py`、`test_framework_checkpoint_fencing.py`；本步无源码修改 | 未配置固定 source 的 setup error 已保留；正确固定 source 后 23 passed／0 skip | P0 其它审批/备份/部署窗口、H07、A2-2 个人 principal、A2-3、A3/B/C/D/E/F、E3/E4 与发布门继续开放 | 待本步记录提交 |
 
 本节只关闭当前固定官方 saver/Delta/fencing 依赖门，不把 23 项通过扩大为完整 P0 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 922. v4 P0／§8.3、§15：当前 HEAD 审批恢复与官方 saver 依赖联合复验（2026-11-27）
+
+### 依据与验证范围
+
+承接 §905 的审批恢复模块、§921 的固定官方 saver/Delta/fencing 依赖门，以及近期 v2 Worker、pause/resume 与投影改动。本步不改比较器、不忽略 `messages`，只在同一隔离 PG19／Redis DB15 环境重新运行完整审批恢复模块，确认原生 `messages` 精确终态、六类强杀窗口、重复投递保护和结果/审批应用边界未被近期变更回归。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_approval_recovery.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6、Redis DB15：31 passed／246.99 秒（4:06），0 skip。
+```
+
+本步没有修改生产代码、依赖、共享服务或 Worker capability gate；证明范围是当前审批恢复与其已验证的 saver/Delta/fencing 前置同时通过，不包括 H07 自然短租约、四存储备份、个人 principal、真实供应商或完整 v4 发布验收。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3、§15；§13.3 H02/H03/H12 | §922 本步；承接 §54、§905、§921 | `Agent_Server/tests/test_framework_approval_recovery.py`；本步无源码修改 | 当前 HEAD 31 passed／0 skip；§921 前置 23 passed／0 skip | H07、P0 备份/部署窗口、A2-2 个人身份、A2-3 其它窗口、A3/B/C/D/E/F、E3/E4、容量/SLO 与发布门继续开放 | 待本步记录提交 |
+
+本节只关闭当前 P0 审批恢复与 saver 依赖的联合回归，不把 31 项扩大为完整 P0 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
