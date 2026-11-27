@@ -153,7 +153,18 @@ def _prepared_graph_input(stage, task):
     from src.schemas.framework_graph_input import parse_graph_input_asset
 
     raw = (stage.source_manifest or {}).get("graph_input_asset")
-    if task["operation"] in APPROVAL_TASK_OPERATIONS:
+    if task["operation"] == "manual_resume":
+        from src.schemas.framework_graph_input import FrameworkPauseResumeGraphInput
+
+        value = ((stage.source_manifest or {}).get("pause_resume_graph_inputs") or {}).get(task["id"])
+        if value is not None:
+            preparation = FrameworkPauseResumeGraphInput.model_validate(value)
+            link = _pause_resume_link(stage, task)
+            _require((preparation.task_id, preparation.attempt_id, preparation.owner_epoch)
+                == (link.task_id, link.owner_attempt_id, link.owner_epoch),
+                "Runtime result preparation differs from its original pause owner")
+            raw = preparation.graph_input_asset.model_dump(mode="json")
+    elif task["operation"] in APPROVAL_TASK_OPERATIONS:
         preparation = _approval_preparation(stage, task)
         raw = preparation.graph_input_asset.model_dump(mode="json") if preparation is not None else None
     return parse_graph_input_asset(raw) if raw is not None else None

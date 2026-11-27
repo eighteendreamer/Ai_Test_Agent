@@ -1170,10 +1170,14 @@ class SessionService:
         try:
             runtime_options = {"on_model_chunk": stream_chunk_handler}
             if projection_owner is not None:
+                from src.runtime.framework_message_stages import FrameworkMessageStages
+
                 runtime_options.update(
                     framework_graph_input=framework_graph_input,
                     projection_identity=projection_identity,
                     on_runtime_result=on_runtime_result,
+                    on_graph_input=lambda raw: FrameworkMessageStages(self._agent_task_store).record_pause_resume_graph_input(
+                        projection_owner, raw),
                 )
             runtime_result = await self._await_owned_execution(
                 session_id,

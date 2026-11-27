@@ -2968,3 +2968,11 @@ commit 前窗口的独立进程强杀、真实供应商、跨主机或 H07 全�
 并精确保留初始 GraphInput 的其余字段。读者校验末尾 `turn.resumed` 的原 snapshot、
 checkpoint、interrupt 和 `native_checkpoint` 边界；stage35 reader 提前 defer。
 该读者交付时尚无 writer 或资产前自动封存权限，不把可读准备资产等同完整恢复。
+
+§931 接通执行前 writer：Session 将原 pause owner 的 `on_graph_input` 交给 Runtime；
+Runtime 保留初始 GraphInput 的拓扑字段，以本次 projection identity/initial state 形成
+新的 prepared 资产，先经原 owner/stage 锁持久化，再绑定 checkpoint sink 并进入图。
+同 task 的准备资产只允许精确重入，已完成 source 不可改写。正常结果读取同一 invocation
+准备；终态规则在此次执行前按冻结拓扑及实际续接 stage 准备，避免 DA-E1 规则误用于
+DA-E4 续接。checkpoint 前缀绑定本次资产摘要/owner/offset；原初始 GraphInput 不覆盖。
+历史缺 invocation 准备的记录继续保留原格式读取，不因此获得资产前封存资格。

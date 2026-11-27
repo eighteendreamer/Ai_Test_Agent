@@ -637,7 +637,7 @@ class RuntimeService:
 
             if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"]:
                 FrameworkTerminalEventPreparation.model_validate(state["context_bundle"][TERMINAL_EVENT_PREPARATION_KEY])
-            if projection_identity is not None and framework_graph_input is None and (
+            if projection_identity is not None and (
                 (continuation_plan is None and state["context_bundle"].get(RESULT_PROJECTION_VERSION_KEY) == 1)
                 or TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"]
             ):
@@ -648,9 +648,14 @@ class RuntimeService:
                     "binding_id": projection_identity.binding.binding_id, **rules.model_dump()})
 
             if framework_graph_input is not None:
-                frozen_input = framework_graph_input
                 runtime_preparation = (FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
-                    if projection_identity is not None else frozen_input.runtime_preparation)
+                    if projection_identity is not None else framework_graph_input.runtime_preparation)
+                frozen_input = graph_input_asset(**framework_graph_input.model_dump(mode="json",
+                    exclude={"schema_version", "runtime_kind", "asset_sha256", "runtime_preparation"}),
+                    runtime_preparation=runtime_preparation)
+                runtime_preparation = frozen_input.runtime_preparation
+                if on_graph_input is not None:
+                    await on_graph_input(frozen_input.model_dump(mode="json"))
             else:
                 frozen_input = graph_input_asset(
                     session_id=adapter_request.session_id,

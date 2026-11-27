@@ -36469,3 +36469,35 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_gr
 | A2-2；§9.2/§10.1/§14.1 | §930，承接§929 | framework_graph_input；framework_message_stage；framework_message_stages；framework_worker_capabilities；graph_input_asset/harness_settings/agent_v2_worker_contract测试；runtime-route-controls | 红测1 failed→目标2 passed；扩大561 passed/0 skip；compileall/diff check通过 | 执行前writer、checkpoint绑定本次准备、原件只读重建/封存/冷Worker强杀、H07/个人身份/E3/E4与全系统验收仍开放 | 本步独立提交，ID见交付 |
 
 没有用新增读者冒充暂停续接资产前恢复已完成；下一步接通实际 invocation 准备落盘及本次 checkpoint 准备绑定。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算和发布等待另计。
+
+## 931. v4 A2-2／§9.2、§9.4、§11：暂停 invocation 执行前准备落盘与 checkpoint 原件绑定（2026-11-27）
+
+读者前置 §930 已提交 `f6e0d7b20`。本步接通真实 writer/callback 和结果消费。参考 `FrameworkApprovalContinuation.record_graph_input`、`lock_runtime_result_stage`、`graph_input_asset` 的 JSON 固定化与既有 checkpoint sink → 暂停续接新身份/初始状态只在内存、checkpoint 仍绑定旧准备 → 沿原 owner/stage 事务冻结 `pause_resume_graph_inputs`，Session 给 Runtime 传同一 callback；Runtime 保留初始拓扑所有字段，只替换本次 runtime_preparation，先落盘再绑定 checkpoint/调用图，正常投影使用该 JSON 固定后的同一 preparation。原 GraphInput 和旧任务终态不改写；同 owner 完全相同重入允许，内容漂移拒绝；asset/commit 已存在时不得新增准备。
+
+结果资产读者按原 pause task/attempt/epoch 选择本次准备，历史没有此字段的资产保留原读取行为，但不由此获得资产前自动封存资格。新 writer 的拒绝与冻结沿原结构化日志记录，无新调度层/恢复分支。
+
+### TDD 与根因查证
+
+- writer 红测 **1 failed／13.00秒**，缺 `record_pause_resume_graph_input`；Session handoff 红测 **1 failed／10.67秒**，`has_preparation_callback=False`。实现后两个 owner 参数、handoff 和原生正常续接目标合计 **4 passed／22.11秒**。
+- 将原生测试补齐真实固定投影准备（Verification、result/terminal 投影及 acknowledged event log）后，发现第二个实际缺陷：**1 failed／18.05秒**，栈落在 `project_deep_agent_terminal_events` 的原 scope/stage 检查。原暂停阶段冻结的规则为 DA-E1，native resume 按 `_pilot_stage` 为 DA-E4，原 `framework_graph_input is None` 条件阻止本次 invocation 准备，导致规则沿用。修复为执行前按原冻结 harness/本次 resume 事实准备规则并纳入本次初始状态，恢复读该原件；不改比较器、不把 stage 检查关闭。
+- 其后 **1 failed／17.92秒** 为夹具遗漏 `framework_event_log_version=1`，result projection 已声明却没有事件完成原件，原 freeze 正确拒绝。补齐夹具的原 acknowledged-log 标记后，强化正常续接 **1 passed／20.98秒**。不把夹具失败当成生产缺陷。
+
+工作目录 Agent_Server；解释器 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage[False]' -q -x -rs --tb=short
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py::test_claimed_framework_pause_resume_executes_from_frozen_graph_input -q -x -rs --tb=short
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage tests/test_framework_graph_input_asset.py::test_claimed_framework_pause_resume_executes_from_frozen_graph_input 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[False]' -q -x -rs --tb=short
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_pause_adapter.py tests/test_framework_runtime_result_asset.py tests/test_framework_application_projection.py tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py tests/test_framework_terminal_gap.py tests/test_framework_event_completion.py tests/test_framework_checkpoint_fencing.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short
+# 当前源码扩大组：354 passed／1401.67秒，0 skip；包含显式复用 JSON 固定 preparation 的最终源码。
+```
+
+强化原生样本同时校验 stage36 持久准备、projection identity、原拓扑全等、末尾恢复边界，以及官方 saver checkpoint prefix 的 graph_input_sha256、task/attempt/epoch、returned_event_offset；本次规则为 DA-E4。正常/ACK前强杀/commit前强杀继续约束模型及finalizer调用数和原件全等。真实隔离 PG19/pgvector0.8.6、Redis DB15、官方 SDK/saver 与冷 Worker，模型为本地替身；不冒充供应商请求或自然失租验收。
+
+五个 Python 文件 compileall 与限定 diff check 已通过，提交前复验；独立 lint/typecheck 未运行。未改依赖、schema DDL、共享 bigdata-major 或生产 capability gate。维护契约追加到 `Agent_Server/docs/runtime-route-controls.md`。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§9.2/§9.4/§11、H10 | §931，承接§930 | RuntimeService；SessionService；framework_message_stages；framework_runtime_results；test_framework_graph_input_asset；runtime-route-controls | 多处目标红测→原4 passed/强化正常1 passed；扩大354 passed/0 skip；compileall/diff check通过 | 本次原件只读重建/封存、资产前冷Worker强杀、连续暂停链、H07/个人身份/E3/E4与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节不声称图终态到结果资产的自动恢复已经支持；下一步使用本次持久 preparation 和已绑定的 checkpoint 前缀补原件读取与封存资格。整体 goal 继续 active，整体剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算与发布等待另计。

@@ -818,6 +818,19 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
             validate_message_stage(malformed)
     assert await stage(h, origin) == saved
 
+    frozen = await stages.record_pause_resume_graph_input(running.runtime_owner, invocation.model_dump(mode="json"))
+    assert frozen.model_dump(mode="json") == resume_material
+    persisted_preparation = await stage(h, origin)
+    assert persisted_preparation.schema_version == 36
+    assert persisted_preparation.source_manifest["pause_resume_graph_inputs"][running.id] == resume_material
+    assert await stages.record_pause_resume_graph_input(running.runtime_owner, invocation.model_dump(mode="json")) == frozen
+    changed = deepcopy(invocation.model_dump(mode="json"))
+    changed["runtime_preparation"]["initial_state"]["event_log"][-1]["payload"]["resume_reason"] = "changed on replay"
+    changed["asset_sha256"] = approval_value_hash({key: value for key, value in changed.items() if key != "asset_sha256"})
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="immutable"):
+        await stages.record_pause_resume_graph_input(running.runtime_owner, changed)
+    assert await stage(h, origin) == persisted_preparation
+
     from src.application.runtime.runtime_service import RuntimeTurnResult
     from src.runtime.execution_context import framework_owner_scope
     from src.runtime.framework_runtime_results import FrameworkRuntimeResults
@@ -855,7 +868,7 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
 
     pending_stage = await stage(h, origin)
     prospective = pending_stage.model_dump(mode="json")
-    prospective["schema_version"] = 35
+    prospective["schema_version"] = max(35, pending_stage.schema_version)
     prospective["recoveries"] = [{
         "task_id": "future-pause-finalizer", "predecessor_task_id": running.id,
         "predecessor_attempt_id": running.attempt_id, "predecessor_owner_epoch": running.runtime_owner.owner_epoch,
@@ -1455,6 +1468,7 @@ async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(a
         observed["graph_input"] = kwargs.get("framework_graph_input")
         observed["projection_identity"] = kwargs.get("projection_identity")
         observed["has_result_callback"] = callable(kwargs.get("on_runtime_result"))
+        observed["has_preparation_callback"] = callable(kwargs.get("on_graph_input"))
         raise RuntimeBoundaryReached
 
     monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", resume_turn)
@@ -1474,6 +1488,7 @@ async def test_claimed_framework_pause_resume_executes_from_frozen_graph_input(a
         "graph_input": original,
         "projection_identity": task_input.continuation.projection_identity,
         "has_result_callback": True,
+        "has_preparation_callback": True,
     }
     saved = stages.get(origin.id, h.session_id, include_continuations=True)
     assert saved.pause_resumes[-1].task_id == running.id
@@ -1703,10 +1718,22 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             subagent_tool_call_limit=12,
         )
         harness_wire = harness_settings.model_dump()
+        from src.application.testing.verification_service import VerificationService
+        from src.schemas.framework_graph_input import (
+            FrameworkTerminalEventPreparation, RESULT_PROJECTION_VERSION_KEY, TERMINAL_EVENT_PREPARATION_KEY,
+        )
+        from src.schemas.framework_verification_projection import VERIFICATION_PREPARATION_KEY
+        from src.runtime.execution_logging import GRAPH_EVENT_LOG_VERSION_KEY
+
+        terminal_rules = FrameworkTerminalEventPreparation(schema_version=1, timestamp_source="native_checkpoint.ts",
+            pilot_stage="DA-E1", adapter_stage="DA-E1").model_dump(mode="json")
+        verification = VerificationService.prepare_projection(identity, trace_id=origin.trace_id, mode_key="default")
         original = prepared_graph_input(
             h.binding, origin.trace_id, identity=identity,
             context={HARNESS_SETTINGS_KEY: harness_wire},
             feature_flags={"framework_pause_version": 1, "harness_settings_version": 1,
+                "result_projection_version": 1, "terminal_event_projection_version": 1,
+                "verification_projection_version": verification["schema_version"],
                 "read_only_filesystem": False, "cognitive_planning": False,
                 "cognitive_subagents": False},
             initial_state={
@@ -1717,6 +1744,10 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                     "runtime_binding": h.binding.model_dump(mode="json"),
                     "framework_pause_version": 1,
                     HARNESS_SETTINGS_KEY: harness_wire,
+                    RESULT_PROJECTION_VERSION_KEY: 1,
+                    TERMINAL_EVENT_PREPARATION_KEY: terminal_rules,
+                    VERIFICATION_PREPARATION_KEY: verification,
+                    GRAPH_EVENT_LOG_VERSION_KEY: 1,
                 },
                 "event_log": [],
             },
@@ -1883,7 +1914,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             evidence = json.loads(child_result or "{}")
             assert evidence == {"processed": 1, "model_calls": 1}
         assert model.calls == 0
-        assert int(await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls")) == 1
+        assert await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls") == "1"
 
         saved_task = await h.tasks.get(resumed.id)
         if kill_before_ack:
@@ -1897,12 +1928,19 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         assert completed_session.messages[-1].content == "cross-process resume model call"
         saved_stage = stages.get(origin.id, h.session_id, include_continuations=True)
         assert saved_stage.phase == "projected"
+        preparation = saved_stage.source_manifest["pause_resume_graph_inputs"][resumed.id]
+        assert (preparation["task_id"], preparation["attempt_id"]) == (resumed.id, saved_task.attempt_id)
+        prepared_invocation = preparation["graph_input_asset"]
+        assert prepared_invocation["runtime_preparation"]["identity"]["snapshot_id"] == saved_stage.pause_resumes[-1].intent.projection_identity.snapshot_id
+        assert prepared_invocation["runtime_preparation"]["initial_state"]["event_log"][-1]["type"] == "turn.resumed"
+        assert {key: value for key, value in prepared_invocation.items() if key not in {"runtime_preparation", "asset_sha256"}} == {
+            key: value for key, value in original.model_dump(mode="json").items() if key not in {"runtime_preparation", "asset_sha256"}}
         assert saved_stage.source_manifest.get("runtime_result_asset", {}).get("task_id") == resumed.id
         assert "application_projection_commit" in saved_stage.source_manifest
         if kill_before_ack:
             assert saved_stage.source_manifest["runtime_result_asset"] == asset_before
             if kill_before_commit:
-                assert saved_stage.schema_version == 35
+                assert saved_stage.schema_version == 36
                 assert saved_stage.recoveries[-1].resume_phase == "pause_finalizing"
             else:
                 assert saved_stage.source_manifest["application_projection_commit"] == commit_before
@@ -1913,6 +1951,15 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                 "checkpoint_ns": h.binding.checkpoint_namespace,
             }})
             assert native_after is not None
+            from src.runtime.framework_event_completion import CHECKPOINT_PREFIX_KEY, RuntimeCheckpointEventPrefix
+
+            prefix = RuntimeCheckpointEventPrefix.model_validate(native_after.metadata[CHECKPOINT_PREFIX_KEY])
+            assert prefix.graph_input_sha256 == prepared_invocation["asset_sha256"]
+            assert (prefix.task_id, prefix.attempt_id, prefix.owner_epoch) == (
+                preparation["task_id"], preparation["attempt_id"], preparation["owner_epoch"])
+            initial_state = prepared_invocation["runtime_preparation"]["initial_state"]
+            assert prefix.returned_event_offset == len(initial_state["event_log"]) - 1
+            assert initial_state["context_bundle"][TERMINAL_EVENT_PREPARATION_KEY]["adapter_stage"] == "DA-E4"
             if kill_before_ack:
                 assert native_after == native_before
     finally:
