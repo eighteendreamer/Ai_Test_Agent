@@ -2034,6 +2034,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             from src.runtime.postgres_runtime_owner import runtime_owner_table
 
             task_before = await h.tasks.get(resumed.id)
+            sealed_completion = False
             with postgres_connect(h.settings) as conn, conn.cursor() as cur:
                 cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
                     (json.dumps(source_only), origin.id))
@@ -2070,18 +2071,35 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                 assert "runtime_result_asset" in sealed_stage.source_manifest
                 assert sealed_stage.recoveries[-1].resume_phase == "pause_finalizing"
                 assert sealed_stage.source_manifest["runtime_result_asset"]["task_id"] == resumed.id
+                assert await h.outbox.relay_once(queue) == 1
+                process = multiprocessing.get_context("spawn").Process(
+                    target=native_pause_resume_worker_process,
+                    args=(h.settings, h.prefix, h.binding, result_key, None, False, None, True),
+                )
+                process.start()
+                await asyncio.to_thread(process.join, 60)
+                observed = await h.redis.get(result_key)
+                assert process.exitcode == 0, observed
+                assert json.loads(observed or "{}") == {"processed": 1, "model_calls": 0}
+                process.close()
+                process = None
+                finished_successor = await h.tasks.get(sealed_successor.id)
+                assert finished_successor.status == "completed" and finished_successor.result_status == "completed"
+                assert stages.get(origin.id, h.session_id, include_continuations=True).phase == "projected"
+                sealed_completion = True
             finally:
-                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
-                    cur.execute(f"UPDATE {h.settings.database.postgres_agent_task_table} SET status=%s, "
-                        "error_code=%s, interrupt_requested=false WHERE id=%s",
-                        (task_before.status.value if hasattr(task_before.status, "value") else task_before.status,
-                            task_before.error_code, resumed.id))
-                    cur.execute(f"UPDATE {runtime_owner_table(h.settings)} SET execution_state=%s, expires_at=%s, "
-                        "task_id=%s, attempt_id=%s, worker_id=%s, owner_token=%s WHERE binding_id=%s",
-                        (owner_before["execution_state"], owner_before["expires_at"], owner_before["task_id"],
-                            owner_before["attempt_id"], owner_before["worker_id"], owner_before["owner_token"], h.binding.binding_id))
-                    cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
-                        (saved_stage.model_dump_json(), origin.id))
+                if not sealed_completion:
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        cur.execute(f"UPDATE {h.settings.database.postgres_agent_task_table} SET status=%s, "
+                            "error_code=%s, interrupt_requested=false WHERE id=%s",
+                            (task_before.status.value if hasattr(task_before.status, "value") else task_before.status,
+                                task_before.error_code, resumed.id))
+                        cur.execute(f"UPDATE {runtime_owner_table(h.settings)} SET execution_state=%s, expires_at=%s, "
+                            "task_id=%s, attempt_id=%s, worker_id=%s, owner_token=%s WHERE binding_id=%s",
+                            (owner_before["execution_state"], owner_before["expires_at"], owner_before["task_id"],
+                                owner_before["attempt_id"], owner_before["worker_id"], owner_before["owner_token"], h.binding.binding_id))
+                        cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
+                            (saved_stage.model_dump_json(), origin.id))
         async with provider.open() as reader:
             native_after = await reader.aget_tuple({"configurable": {
                 "thread_id": h.binding.thread_id,

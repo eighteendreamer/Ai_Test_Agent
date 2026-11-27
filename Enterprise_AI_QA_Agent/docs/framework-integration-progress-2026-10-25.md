@@ -36679,3 +36679,22 @@ compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运�
 | A2-2；§9.4/§10.1/§11/H10 | §938，承接§937 | framework_message_recovery；test_framework_graph_input_asset；runtime-route-controls | 红测→1 passed；asset-before-commit1 passed；compileall/diff check待提交前复验 | 冷Worker finalizer/OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只关闭 native source read 后原子封存和后继发布，不宣称 A2-2 或 v4 完成。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。
+
+## 939. v4 A2-2/A2-3／§9.4、§10.1、§11/H10：pause_finalizing 后继冷 Worker finalizer（2026-11-28）
+
+承接 §938 `fe63a4527`，本步复用刚生成的 `pause_finalizing` successor/outbox，在同一隔离官方 saver 样本中启动新 Worker 消费后继。Worker 的 Runtime execute/resume、模型和工具入口均设为失败断言；只允许既有 Session finalizer 读取 frozen RuntimeResultAsset。验证 successor `completed`、stage `projected`，checkpoint 不被重写。
+
+### TDD 与实际验证
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[False]' -q -x -rs --tb=short
+# 1 passed／41.75秒；包含 source-only read、expired owner seal、outbox relay、冷 Worker finalizer
+```
+
+测试使用真实隔离 PG19/pgvector0.8.6、Redis DB15、官方 Deep Agents/LangGraph saver；模型为本地替身，Worker 禁止 Runtime/model/tool。compileall/diff check 提交前复验，独立 lint/typecheck 未运行。OS freeze 前强杀、连续暂停、H07、A3/B/C/D/E/F 仍开放。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3；§9.4/§10.1/§11/H10 | §939，承接§938 | test_framework_graph_input_asset；runtime-route-controls | 冷 Worker finalizer目标1 passed；compileall/diff check待提交前复验 | OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节关闭 pause_finalizing 后继的冷 Worker finalizer 证据，不宣称 A2-2/A2-3 或 v4 完成。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。

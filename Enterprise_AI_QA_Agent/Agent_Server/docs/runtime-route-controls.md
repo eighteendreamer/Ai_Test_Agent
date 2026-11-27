@@ -3013,3 +3013,8 @@ manual_resume task/owner 置为 `execution_owner_expired`，清理模拟 asset-g
 snapshot/终态事件，调用 `ensure_framework_message_recovery`；旧 stage36 preparation
 与 native result 经 `_seal_original` 原子生成 RuntimeResultAsset，并发布
 `pause_finalizing` successor。测试 finally 恢复原 task/owner/stage，未改变共享服务。
+
+§939 在同一 source-seal 样本上 relay `pause_finalizing` successor 到新 Worker；该 Worker
+禁止 Runtime execute/resume、模型和工具，只消费既有 finalizer。successor 完成、stage
+projected，checkpoint 未被重写，说明 source seal 后的后继可以沿现有冷 Worker/finalizer
+链完成应用投影。
