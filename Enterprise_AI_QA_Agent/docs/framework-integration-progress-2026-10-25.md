@@ -36604,3 +36604,28 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_a
 | P0 §8.3；A3 §10.1/§13.3 | §935，承接§922、§912、§934 | test_framework_approval_recovery；isolated_live_services 环境核验 | P0 精确样本1 passed；A3 DB0 保留 setup error/未运行向量四项 | A2 native source seal、A3 RediSearch DB0、H07、个人身份、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只证明 P0 当前样本未回归，不扩大为完整 P0 或 A3 完成；整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。
+
+## 936. v4 A2-2／§9.2、§9.4：修复 pause source reader 对 continuation 输入的误比对（2026-11-27）
+
+承接 §934，新增真实 pause fixture 在调用 `read_message_originals(..., allow_unsealed=True)` 时复现失败：旧实现对 `manual_resume` 仍调用普通 `_same_input`，把 `FrameworkManualResumeTaskInput` 与原 message payload 比较，返回 `Message recovery differs from its admitted input`。这是恢复 reader 的谱系判断错误，不是原件漂移。
+
+修复方式：manual_resume 分支通过 `require_pause_resume_link`，校验 continuation task 的 `parent_task_id/project_id/user_message_id` 与原 message root 一致，并确认 pause link predecessor 指向 root；普通 message 仍使用 `_same_input`。没有放宽 binding、stage、owner 或 GraphInput 校验。
+
+### TDD 与实际验证
+
+红测：**1 failed／15.01秒**，错误命中旧 `_same_input`。修复后目标 **1 passed／10.96秒**。受影响组合回归 **166 passed／328.04秒，0 skip**。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage[asset_gap]' -q -x -rs --tb=short
+# 修复前1 failed／15.01秒；修复后1 passed／10.96秒
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_runtime_result_asset.py tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py -q -x -rs --tb=short
+# 166 passed／328.04秒，0 skip
+```
+
+compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运行。该步仍未证明 native source reader 的真实 checkpoint 读取后 `_seal_original` 原子封存或资产前冷 Worker 强杀。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§9.2/§9.4 | §936，承接§934 | framework_message_result_reader；test_framework_graph_input_asset；runtime-route-controls | 红测→1 passed；组合166 passed/0 skip；compileall/diff check待提交前复验 | native checkpoint source read、`_seal_original`、资产前冷Worker强杀、连续暂停/H07/个人身份/E3/E4及全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只修复 continuation/root 谱系误比对，不宣称结果资产封存完成。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。

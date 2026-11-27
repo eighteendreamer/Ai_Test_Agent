@@ -2995,3 +2995,8 @@ native source reader 必须读取 `pause_resume_graph_inputs[task_id]` 的本次
 漂移直接进入 recovery-required。结果资产 freeze、用户消息校验和 source-only 重建
 因此共享本次 invocation 的 identity、初始状态和 GraphInput 摘要，不会以原始 pause
 GraphInput 作为恢复时 fallback。native 终态读取后的 `_seal_original` 仍待独立验收。
+
+§936 的 pause source reader 不再把 continuation 的 input payload 与原始 message 输入
+做普通 `_same_input` 比较；它校验 root parent、project/user-message identity、pause
+link predecessor 和本次准备资产。这样 manual_resume 的合法输入包装不会被误判为原消息
+漂移，同时仍拒绝 foreign root 或 link 谱系。

@@ -722,6 +722,7 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
             "selected_model_key": "primary", "user_message": h.payload.content,
             "context_bundle": {"runtime_binding": h.binding.model_dump(mode="json"), "framework_pause_version": 1},
             "event_log": [],
+            "tool_results": [], "pending_approvals": [],
         })
     await stages.record_graph_input(origin.runtime_owner, original)
     pending = {"turn_id": h.binding.turn_id,
@@ -842,6 +843,14 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
         task_record["input_payload"] = task_record.pop("input")
         selected_preparation = _prepared_graph_input(persisted_preparation, task_record)
         assert selected_preparation.model_dump(mode="json") == invocation.model_dump(mode="json")
+        from src.infrastructure.postgres_runtime import postgres_connect
+        from src.runtime.framework_message_result_reader import read_message_originals
+        from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            with pytest.raises(FrameworkMessageStageRecoveryRequired) as caught:
+                read_message_originals(cur, h.tasks, h.binding, resumed.id, allow_unsealed=True)
+        assert "Message recovery differs from its admitted input" not in str(caught.value)
         without_preparation = persisted_preparation.model_copy(update={
             "source_manifest": {key: value for key, value in persisted_preparation.source_manifest.items()
                 if key != "pause_resume_graph_inputs"},

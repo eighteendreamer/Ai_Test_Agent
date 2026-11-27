@@ -120,7 +120,17 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
     budget = ledger._snapshot(cur, binding)
     cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (stage.task_id,))
     root = cur.fetchone()
-    _same_input(stage, root, task, binding)
+    if task["operation"] == "manual_resume":
+        from src.runtime.framework_message_stages import require_pause_resume_link
+
+        link = require_pause_resume_link(stage, task)
+        _require(task["parent_task_id"] == root["id"]
+            and task["project_id"] == root["project_id"]
+            and task["user_message_id"] == root["user_message_id"]
+            and link.predecessor_task_id == root["id"],
+            "Pause result original producer is not bound to its message root")
+    else:
+        _same_input(stage, root, task, binding)
     _require(tasks._v2_input_hash(root["input_payload"], binding, budget.policy) == stage.input_sha256,
         "Message result original input or budget changed")
     if read is not None:
