@@ -2956,3 +2956,9 @@ attempt/epoch、结果与 source/execution/model 摘要，原子发布 stage35�
 stage34 reader 在 claim 前 defer。已有应用 commit 继续走 settlement_only；缺原结果
 或不相符的暂停事实不授予 finalization 权限。本步隔离服务与模拟失租证据不替代该新增
 commit 前窗口的独立进程强杀、真实供应商、跨主机或 H07 全矩阵验收。
+
+§929 补齐上述冻结结果→应用 commit 窗口的本机独立 Worker 强杀：收到原冻结资产、
+尚未进入真实 finalizer 时阻塞并 kill；冷进程重领原 PEL 后只发布恢复后继，另一冷进程
+只补唯一 finalizer。模型总调用1、finalizer总调用1，原 RuntimeResultAsset 与官方 saver
+完整 checkpoint tuple 不变，旧任务保持失租终态，最终 PEL 清空。固定模型为本地替身；
+租约撤销仍由测试 fixture 执行，此证据不关闭自然时钟 H07、资产冻结前空窗或跨主机门。

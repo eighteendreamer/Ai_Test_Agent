@@ -36413,3 +36413,32 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_a
 | A2-2/A2-3；§9.4/§10.1/§11、H10；P0 §54 | §928，承接§927 | framework_message_recovery；framework_message_stages；framework_runtime_results；test_framework_graph_input_asset；runtime-route-controls | 目标红测→10 passed；扩大704 passed/0 skip；P0精确样本1 passed；compileall/diff check通过 | 新增commit前窗口独立OS强杀、原生资产前空窗、连续暂停链、H07/个人身份/E3/E4和完整系统验收继续开放 | 本步独立提交，ID见交付 |
 
 整体 goal 继续 active；本步只授予已冻结原结果的 finalization 权限。整体剩余仍粗估 **4–8 周有效开发与验收**，外部身份/环境/供应商预算和发布等待另计。
+
+## 929. v4 A2-2/A2-3／§9.4、§10.1、§11/H10：官方暂停冻结结果→应用 commit 的冷 Worker 强杀（2026-11-27）
+
+承接 §928 `bb0e8de96`，本步只扩展独立进程测试，无生产源码修改。参考 §926 的 `native_pause_resume_worker_process`、原结果投影前入口和原 Redis PEL/outbox 冷恢复链 → fixture 失租不能证明原进程已死亡 → 在原官方 Deep Agents/LangGraph 执行、真实 RuntimeResultAsset 冻结后，包装已有 Session finalizer，在确认收到 projection_asset 后发 gate 并阻塞，尚未调用原 finalizer。父进程核对 stage runtime_submitted、无应用 commit、pending pause 原样、模型累计1、finalizer累计0以及 PEL1，再执行 `process.kill()` 并确认非零退出。
+
+沿已有 expire/reap fixture 撤销死 owner 的租约并回收自有资源，两个新进程分别重领原投递/发布后继、消费 outbox/执行原 finalizer。恢复进程禁止 Runtime.execute_turn/resume_turn，模型各0；三个进程合计模型1、finalizer1。原 manual_resume 保持 recovery_required/execution_owner_expired；后继 stage35/pause_finalizing 完成，原 RuntimeResultAsset 与官方 saver 完整 CheckpointTuple（含 pending writes）逐项全等，Session completed、PEL清空。原 ACK 前强杀的 settlement_only 模式仍禁止 finalizer，正常续接模式也检查 finalizer恰好1。
+
+### 实际结果与保留失败
+
+工作目录 Agent_Server；解释器 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[asset_before_commit]' -q -x -rs --tb=short
+# 首次1 failed／83.62秒：BLPOP50秒未收到gate，尚未进入kill窗口；当时exitcode=None，无充分事实定位原因。
+# 仅补gate失败时的worker结果、task status/error_code诊断；不改观察超时/租约/业务行为。
+# 补诊断后1 passed／77.85秒。首次超时根因仍未知，不声称修复环境。
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_pause_adapter.py tests/test_framework_checkpoint_fencing.py -q -x -rs --tb=short
+# 受影响组98 passed／235.76秒，0 skip，包含正常/ACK前强杀/commit前强杀三个参数。
+```
+
+真实隔离 PG19/pgvector0.8.6、Redis DB15、官方固定 SDK/saver；模型为 FakeMessagesListChatModel，非供应商请求。OS kill 真实执行，但失租由现有 fixture 标记，不等于 H07 自然短租约首因已解决。第一次失败前采样主机可用内存约0.72GiB、后续约3.55GiB，这只是相关观察，未证明因果。未修改共享 bigdata-major、依赖、schema或生产 capability gate。
+
+本步是已实现 §928 的新增故障验收，不为制造红灯回退生产实现。目标通过后扩大既有模块回归，98 passed/0 skip。从仓库根执行 `python.exe -X utf8 -m compileall -q Agent_Server/tests/framework_worker_diagnostics.py Agent_Server/tests/test_framework_graph_input_asset.py`，并对两份测试及两份文档执行限定 `git diff --check`，均通过；独立 lint/typecheck 未运行。契约范围追加于 `Agent_Server/docs/runtime-route-controls.md`。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3；§9.4/§10.1/§11、H10 | §929，承接§926/§928 | framework_worker_diagnostics；test_framework_graph_input_asset；runtime-route-controls | 目标1 passed；受影响98 passed/0 skip；compileall/diff check通过 | 首次gate超时原因待证；资产冻结前空窗、连续暂停链/部分投影强杀、H07、个人身份、E3/E4和完整系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只关闭本机冻结暂停结果之后、应用投影之前的冷进程恢复证据，整体 goal 继续 active。整体仍粗估 **4–8 周有效开发与验收**；外部身份、环境、供应商预算和发布等待另计。

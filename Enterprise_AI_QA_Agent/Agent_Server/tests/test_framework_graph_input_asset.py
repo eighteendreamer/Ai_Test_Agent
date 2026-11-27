@@ -11,7 +11,8 @@ from tests.test_framework_message_stages import selected
 from tests.test_agent_task_dispatch import harness
 
 
-def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_gate=None, settlement_only=False):
+def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_gate=None, settlement_only=False,
+                                    finalization_gate=None, finalization_only=False):
     """Execute the queued native pause continuation in a fresh Worker process."""
     import asyncio
     import json
@@ -69,13 +70,25 @@ def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_g
                 await asyncio.Event().wait()
 
             FrameworkMessageStages.projected_pause_resume = wait_before_ack
-        if settlement_only:
+        actual_finalizer = sessions._finalize_runtime_result
+
+        async def finalize(**kwargs):
+            if finalization_gate is not None:
+                assert kwargs.get("projection_asset") is not None
+                await redis.lpush(finalization_gate, "result-frozen")
+                await asyncio.Event().wait()
+            if settlement_only:
+                raise AssertionError("settlement Worker cannot enter finalizer")
+            await redis.incr(f"{prefix}:native-resume-child-finalizer-calls")
+            return await actual_finalizer(**kwargs)
+
+        sessions._finalize_runtime_result = finalize
+        if settlement_only or finalization_only:
             async def forbid_execution(*_args, **_kwargs):
-                raise AssertionError("settlement Worker cannot enter Runtime or finalizer")
+                raise AssertionError("result-only Worker cannot enter Runtime")
 
             h.runtime.resume_turn = forbid_execution
             h.runtime.execute_turn = forbid_execution
-            sessions._finalize_runtime_result = forbid_execution
         queue = RedisTaskQueue(settings.database.redis_url,
             stream=settings.orchestration.agent_task_v2_stream,
             group="cross-process-native-resume", client=redis)
@@ -1581,7 +1594,7 @@ async def test_official_deepagents_native_pause_resumes_after_manual_resume_owne
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kill_before_ack", [False, True])
+@pytest.mark.parametrize("kill_before_ack", [False, True, "asset_before_commit"])
 async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process(admission, kill_before_ack):
     """A fresh v2 Worker must reacquire the persisted pause owner and checkpoint."""
     import asyncio
@@ -1607,6 +1620,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
     from tests.framework_worker_diagnostics import native_pause_resume_worker_process
 
     h = admission
+    kill_before_commit = kill_before_ack == "asset_before_commit"
     h.settings.deep_agents.checkpoint_schema = f"native_resume_worker_{uuid4().hex}"
     provider = DeepAgentCheckpointProvider(h.settings)
     stages = FrameworkMessageStages(h.tasks)
@@ -1746,23 +1760,37 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         )
         assert await h.outbox.relay_once(queue) == 1
         result_key = f"{h.prefix}:native-resume-worker-result"
-        ack_gate = f"{h.prefix}:native-resume-ack-gate" if kill_before_ack else None
+        ack_gate = f"{h.prefix}:native-resume-ack-gate" if kill_before_ack and not kill_before_commit else None
+        finalization_gate = f"{h.prefix}:native-resume-finalization-gate" if kill_before_commit else None
         process = multiprocessing.get_context("spawn").Process(
             target=native_pause_resume_worker_process,
-            args=(h.settings, h.prefix, h.binding, result_key, ack_gate),
+            args=(h.settings, h.prefix, h.binding, result_key, ack_gate, False, finalization_gate),
         )
         process.start()
         terminal = None
         commit_before = None
         native_before = None
+        asset_before = None
         if kill_before_ack:
             from tests.test_framework_partial_projection_recovery import expire, reap_dead_worker_resources
 
-            reached = await waiting.blpop(ack_gate, timeout=50)
-            assert reached is not None and reached[1] == "application-committed", process.exitcode
+            reached = await waiting.blpop(finalization_gate or ack_gate, timeout=50)
+            gate_task = await h.tasks.get(resumed.id)
+            assert reached is not None and reached[1] == (
+                "result-frozen" if kill_before_commit else "application-committed"), {
+                    "exitcode": process.exitcode, "worker": await h.redis.get(result_key),
+                    "status": gate_task.status, "error_code": gate_task.error_code,
+                }
             before_ack = stages.get(origin.id, h.session_id, include_continuations=True)
             assert before_ack.phase == "runtime_submitted" and before_ack.result_reference is None
-            commit_before = before_ack.source_manifest["application_projection_commit"]
+            asset_before = before_ack.source_manifest["runtime_result_asset"]
+            if kill_before_commit:
+                assert "application_projection_commit" not in before_ack.source_manifest
+                assert await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls") is None
+                still_paused = await h.store.get_session(h.session_id)
+                assert still_paused.metadata["pending_turn"] == pending
+            else:
+                commit_before = before_ack.source_manifest["application_projection_commit"]
             assert int(await h.redis.get(f"{h.prefix}:native-resume-child-model-calls")) == 1
             assert len(await queue.pending()) == 1
             async with provider.open() as reader:
@@ -1778,13 +1806,13 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             terminal = await expire(h, active)
             assert terminal.status == "recovery_required" and terminal.error_code == "execution_owner_expired"
             await reap_dead_worker_resources(h)
-            # A fresh Worker reclaims the original pending delivery and may
-            # only publish the proven settlement successor; another fresh
-            # Worker consumes that outbox without any Runtime/finalizer call.
+            # Reclaim the original delivery, then consume the proven result-only
+            # successor in another cold process. Neither may reenter Runtime.
             for index in range(2):
                 process = multiprocessing.get_context("spawn").Process(
                     target=native_pause_resume_worker_process,
-                    args=(h.settings, h.prefix, h.binding, result_key, None, True),
+                    args=(h.settings, h.prefix, h.binding, result_key, None,
+                        not kill_before_commit, None, kill_before_commit),
                 )
                 process.start()
                 await asyncio.to_thread(process.join, 60)
@@ -1809,6 +1837,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             evidence = json.loads(child_result or "{}")
             assert evidence == {"processed": 1, "model_calls": 1}
         assert model.calls == 0
+        assert int(await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls")) == 1
 
         saved_task = await h.tasks.get(resumed.id)
         if kill_before_ack:
@@ -1825,8 +1854,13 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         assert saved_stage.source_manifest.get("runtime_result_asset", {}).get("task_id") == resumed.id
         assert "application_projection_commit" in saved_stage.source_manifest
         if kill_before_ack:
-            assert saved_stage.source_manifest["application_projection_commit"] == commit_before
-            assert saved_stage.recoveries[-1].resume_phase == "settlement_only"
+            assert saved_stage.source_manifest["runtime_result_asset"] == asset_before
+            if kill_before_commit:
+                assert saved_stage.schema_version == 35
+                assert saved_stage.recoveries[-1].resume_phase == "pause_finalizing"
+            else:
+                assert saved_stage.source_manifest["application_projection_commit"] == commit_before
+                assert saved_stage.recoveries[-1].resume_phase == "settlement_only"
         async with provider.open() as reader:
             native_after = await reader.aget_tuple({"configurable": {
                 "thread_id": h.binding.thread_id,
