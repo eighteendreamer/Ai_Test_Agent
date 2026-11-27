@@ -36166,3 +36166,34 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | C／§8–§11、§13.3 H09/H10/H11；§15 | §920 本步；承接 §897–§903、§919 | `Agent_Server/tests/test_agent_v2_worker_contract.py`；本步无源码修改 | 当前隔离入口 408 passed／0 skip | 真实部署/跨主机 Worker、H07、A2-2/A2-3 剩余窗口、A3/B/D/E/F、MySQL/RustFS、容量/SLO 与发布门继续开放 | 待本步记录提交 |
 
 本节只关闭 v2 Worker contract 的本机回归，不把 408 项通过扩大为 C、H10 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
+
+## 921. v4 P0／§8.3、§13.3 H12、§15：固定官方 saver conformance、Delta 顺序与 owner fencing 当前复验（2026-11-27）
+
+### TDD／固定输入核验
+
+本步先按 P0 依赖顺序运行 saver conformance、Delta replay order 和 checkpoint fencing。未设置 `FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT` 时，官方 conformance fixture 在 setup 明确失败，要求固定 revision `fde3068970679184b68d3d068a92c83c966a4888` 的 source checkout；这不是绿色结果。随后复用实施记录 §867 指定的 `Agent_Server/.codex-logs/d315/upstream`，由测试逐文件校验 17 个 SHA256，再运行隔离 PG19/Redis DB15 套件。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_saver_conformance.py `
+  tests/test_framework_delta_replay_order.py `
+  tests/test_framework_checkpoint_fencing.py -q -x -rs --tb=short
+# 首轮：1 setup error；原因是未设置 FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT。
+
+$env:FRAMEWORK_SAVER_CONFORMANCE_SOURCE_ROOT=(Resolve-Path '.codex-logs/d315/upstream').Path
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_framework_saver_conformance.py `
+  tests/test_framework_delta_replay_order.py `
+  tests/test_framework_checkpoint_fencing.py -q -x -rs --tb=short
+# 固定官方 revision／17 文件摘要门通过；隔离 PG19／pgvector 0.8.6、Redis DB15：23 passed／24.23 秒，0 skip。
+```
+
+官方支持能力、项目 Delta reader 的缺失负控制、任务路径/索引顺序和 owner fence 当前均通过；三个官方管理扩展仍按项目 gate 保持未支持。没有修改生产代码、依赖、共享服务或 Worker capability gate；本步不替代完整 P0 审批强杀矩阵、H07 自然短租约、备份部署或全系统验收。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／§8.3；C-H12／§13.3；§15 | §921 本步；承接 §54、§833、§867、§905 | `Agent_Server/tests/test_framework_saver_conformance.py`、`test_framework_delta_replay_order.py`、`test_framework_checkpoint_fencing.py`；本步无源码修改 | 未配置固定 source 的 setup error 已保留；正确固定 source 后 23 passed／0 skip | P0 其它审批/备份/部署窗口、H07、A2-2 个人 principal、A2-3、A3/B/C/D/E/F、E3/E4 与发布门继续开放 | 待本步记录提交 |
+
+本节只关闭当前固定官方 saver/Delta/fencing 依赖门，不把 23 项通过扩大为完整 P0 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
