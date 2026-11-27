@@ -36749,3 +36749,20 @@ compileall/diff check 提交前复验，独立 lint/typecheck 未运行。新增
 | A2-2；§11、§16 | §942，承接§941 | SessionService；test_framework_graph_input_asset；runtime-route-controls | 正常 pause/resume1 passed；compileall/diff check待提交前复验 | OS freeze前强杀、A3 DB0、H07、个人身份及全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只补 callback 可观测性，不宣称 freeze gate 或全系统完成。整体 goal 继续 active。
+
+## 943. v4 A2-2/A2-3／§9.2–§11：callback 可观测性后的暂停图全文件回归（2026-11-28）
+
+承接 §942，当前 HEAD 重新运行暂停图输入资产测试全文件，覆盖正常 pause/resume、stage36、source-only read、expired owner seal、pause_finalizing 与冷 Worker finalizer。结果：**81 passed／139.92秒，0 skip**。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py -q -x -rs --tb=short
+# 81 passed／139.92秒，0 skip
+```
+
+无生产逻辑变化；compileall/diff check 已在 §942 提交前通过。OS freeze 前强杀、A3 DB0、H07 和全系统验收继续开放。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3；§9.2–§11 | §943，承接§942 | test_framework_graph_input_asset | 全文件81 passed/0 skip | OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F及全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只更新当前 HEAD 回归证据，不扩大为 A2-2/A2-3 或 v4 完成。
