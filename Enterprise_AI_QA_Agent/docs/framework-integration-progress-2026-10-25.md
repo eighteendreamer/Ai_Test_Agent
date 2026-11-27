@@ -36537,3 +36537,28 @@ compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运�
 “freeze 前强杀”，所以相关临时代码已全部撤回；这不是业务链路绿色结果，也不改变 §932 的
 source admission 通过证据。下一步需在真实 RuntimeResult callback 边界建立可观测、可复现的
 资产冻结前屏障，再验证 `_seal_original` 与冷 Worker。
+
+## 933. v4 A2-2／§9.2、§9.4、§10.1：source reader 消费本次 pause invocation preparation（2026-11-27）
+
+承接 §932 `7ccf57f96`，补齐只读 source 到结果资产校验之间的原件选择。此前 `_prepared_graph_input` 对 `manual_resume` 在缺少 `pause_resume_graph_inputs` 时仍回退原始 `graph_input_asset`，会把旧 pause preparation 当作新 invocation 身份；这违反 §9.2 的“本次初始状态／projection identity 原值”。
+
+参考已有 approval preparation reader 和 stage36 codec → manual_resume 必须通过当前 pause link 解析同 task preparation → 要求 `FrameworkPauseResumeGraphInput` 存在、task/attempt/epoch 与 link 精确相等，再解析该 GraphInput；缺失时拒绝。没有新增恢复分支、权限或 schema DDL。
+
+### TDD 与实际验证
+
+新增真实隔离 pause fixture 读者断言：选中的 GraphInput 必须等于本次 invocation 资产，移除 `pause_resume_graph_inputs` 必须抛出“no pause invocation preparation”。初次扩大回归 **1 failed／65 passed**，失败是旧测试仍断言 stage35；原因是本步 fixture 已正确持久 stage36。更新测试契约为 stage36 后，最终组合回归 **166 passed／302.26秒，0 skip**。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage[asset_gap]' -q -x -rs --tb=short
+# 1 passed／15.23秒
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_runtime_result_asset.py tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py -q -x -rs --tb=short
+# 最终166 passed／302.26秒，0 skip
+```
+
+真实隔离 PG19/pgvector0.8.6、Redis DB15；compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运行。source reader 仍未完成 native 终态读取后的 `_seal_original` 原子封存，也未关闭资产前冷 Worker 强杀失败出口。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§9.2/§9.4/§10.1 | §933，承接§932 | framework_runtime_results；test_framework_graph_input_asset；runtime-route-controls | 红测→1 passed；组合166 passed/0 skip；compileall/diff check待提交前复验 | native source reader、`_seal_original`、资产前冷Worker强杀、连续暂停/H07/个人身份/E3/E4及全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只关闭原件选择回退缺口，不宣称 source reader 已完成资产封存。整体 goal 继续 active，整体剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算及发布等待另计。

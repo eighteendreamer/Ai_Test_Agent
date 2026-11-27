@@ -835,8 +835,19 @@ async def test_manual_resume_owner_is_recorded_against_original_pause_stage(admi
     if lose_projection_ack == "asset_gap":
         from tests.test_framework_partial_projection_recovery import expire
         from src.runtime.framework_message_recovery import FrameworkMessageRecovery
+        from src.runtime.framework_runtime_results import _prepared_graph_input
         from src.schemas.runtime_binding import RuntimeCheckpointSource
 
+        task_record = (await h.tasks.get(resumed.id)).model_dump(mode="json")
+        task_record["input_payload"] = task_record.pop("input")
+        selected_preparation = _prepared_graph_input(persisted_preparation, task_record)
+        assert selected_preparation.model_dump(mode="json") == invocation.model_dump(mode="json")
+        without_preparation = persisted_preparation.model_copy(update={
+            "source_manifest": {key: value for key, value in persisted_preparation.source_manifest.items()
+                if key != "pause_resume_graph_inputs"},
+        })
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="pause invocation preparation"):
+            _prepared_graph_input(without_preparation, task_record)
         await expire(h, running)
         source = await asyncio.to_thread(FrameworkMessageRecovery(h.tasks)._ensure, resumed.id,
             inspect_original=True)
@@ -1132,10 +1143,18 @@ async def test_manual_resume_projected_owner_loss_admits_settlement_successor(ad
     task_input = FrameworkManualResumeTaskInput.model_validate(claimed.input)
     running = claimed
     await stages.begin_pause_resume(running.runtime_owner, task_input.continuation)
+    projection = task_input.continuation.projection_identity
+    resume_state = deepcopy(original.runtime_preparation.initial_state)
+    resume_state["event_log"] = [{"type": "turn.resumed", "payload": {
+        "snapshot_id": snapshot_id, "checkpoint_id": pause.checkpoint_id,
+        "interrupt_id": pause.interrupt_id, "resume_at": "native_checkpoint"}}]
+    invocation = prepared_graph_input(h.binding, origin.trace_id,
+        identity=projection, initial_state=resume_state,
+        feature_flags=original.feature_flags, context=original.context)
+    await stages.record_pause_resume_graph_input(running.runtime_owner, invocation.model_dump(mode="json"))
 
     from src.application.runtime.runtime_service import RuntimeTurnResult
 
-    projection = task_input.continuation.projection_identity
     context = {"runtime_binding": h.binding.model_dump(mode="json")}
     result_state = {
         "turn_id": h.binding.turn_id, "trace_id": origin.trace_id,
@@ -1191,7 +1210,7 @@ async def test_manual_resume_projected_owner_loss_admits_settlement_successor(ad
         successor = await h.tasks.ensure_framework_message_recovery(running.id)
         assert successor is not None, "frozen pause result needs finalization-only recovery"
         admitted = await stage(h, successor)
-        assert admitted.schema_version == 35
+        assert admitted.schema_version == 36
         assert admitted.recoveries[-1].resume_phase == "pause_finalizing"
         assert admitted.source_manifest["runtime_result_asset"] == frozen_asset
         with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):

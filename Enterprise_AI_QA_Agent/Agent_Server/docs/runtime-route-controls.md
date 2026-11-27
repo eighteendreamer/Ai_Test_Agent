@@ -2983,3 +2983,9 @@ task/attempt/epoch；事务不创建 message successor、不改变 stage、不�
 native source reader 必须读取 `pause_resume_graph_inputs[task_id]` 的本次准备，而非旧
 原始 GraphInput；只有读取并二次核对原件后，才可沿既有 `_seal_original` 生成资产和
 `finalizing` 后继。该读者/封存消费尚未完成，当前格式不自动授予封存权限。
+
+§933 的 source reader 消费只允许 `manual_resume` 使用同 task 的
+`pause_resume_graph_inputs` preparation，并重新校验 pause link 的 task/attempt/epoch；
+缺少该 preparation 时直接进入对账，不回退到原始 GraphInput。这样 source-only 读取与
+结果资产 freeze 使用同一 invocation identity，普通消息和已有 commit/settlement 路径
+继续复用各自原件规则。
