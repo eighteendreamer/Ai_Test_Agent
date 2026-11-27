@@ -36715,3 +36715,20 @@ compileall/diff check 提交前复验，独立 lint/typecheck 未运行。OS fre
 | A2-2/A2-3；§9.2–§11 | §940，承接§939 | test_framework_graph_input_asset；runtime-route-controls | 全文件81 passed/0 skip；compileall/diff check待提交前复验 | OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只更新回归契约，不扩大为 A2-2/A2-3 或 v4 完成。整体 goal 继续 active。
+
+## 941. v4 A2-2/A2-3／§9.2、§9.4、§10.1：source-only 与 finalizer 跨层回归（2026-11-28）
+
+承接 §940，运行普通消息 source reconstruction、asset-gap recovery、唯一 finalizer 和 RuntimeResultAsset 组合，确认 pause reader/root 谱系修复没有改变既有普通消息恢复契约。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py tests/test_framework_runtime_result_asset.py -q -x -rs --tb=short
+# 85 passed／218.31秒，0 skip
+```
+
+真实隔离 PG19/pgvector0.8.6、Redis DB15；无生产源码修改、无供应商调用。OS freeze 前强杀、A3 DB0、H07 和全系统验收继续开放。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3；§9.2/§9.4/§10.1 | §941，承接§940 | test_framework_message_result_reconstruction；test_framework_message_asset_gap_recovery；test_framework_runtime_result_asset | 85 passed/0 skip | OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F及全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只增加跨层回归证据，不扩大为 A2-2/A2-3 或 v4 完成。
