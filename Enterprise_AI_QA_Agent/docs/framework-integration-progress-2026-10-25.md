@@ -36562,3 +36562,28 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_gr
 | A2-2；§9.2/§9.4/§10.1 | §933，承接§932 | framework_runtime_results；test_framework_graph_input_asset；runtime-route-controls | 红测→1 passed；组合166 passed/0 skip；compileall/diff check待提交前复验 | native source reader、`_seal_original`、资产前冷Worker强杀、连续暂停/H07/个人身份/E3/E4及全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只关闭原件选择回退缺口，不宣称 source reader 已完成资产封存。整体 goal 继续 active，整体剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算及发布等待另计。
+
+## 934. v4 A2-2／§9.2、§9.4：source reader 与 freeze 共用 pause invocation 原件（2026-11-27）
+
+承接 §933 `10a0bc6cb`，本步确认 source reader 的选择规则也被 RuntimeResultAsset freeze 消费。根因是前步只修了 `_prepared_graph_input` 的回退，但没有测试它在同一个失租 pause fixture 中实际选择本次资产；普通消息和 projected settlement 的旧测试仍可能在没有 stage36 preparation 时直接 freeze。
+
+参考 `FrameworkPauseResumeGraphInput` codec、`require_pause_resume_link` 和 `_task_user_message` → 对 manual_resume 强制要求同 task preparation，并校验 link owner tuple；测试 fixture 也在冻结 synthetic RuntimeResult 前持久本次 stage36 preparation。这样 source-only 结果和 live freeze 使用一致的 user message、assistant/snapshot identity 与初始状态。
+
+### TDD 与实际验证
+
+初次组合回归 **1 failed／65 passed**：旧 fixture 未持久 invocation preparation，freeze 正确拒绝 `Runtime result has no pause invocation preparation`。补齐 fixture 后，目标 source 选择（含删除 preparation 的负例）**1 passed／15.23秒**；组合隔离回归 **166 passed／302.26秒，0 skip**。失败为测试契约落后，不削弱生产断言。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage[asset_gap]' -q -x -rs --tb=short
+# 1 passed／15.23秒
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_runtime_result_asset.py tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py -q -x -rs --tb=short
+# 166 passed／302.26秒，0 skip
+```
+
+compileall 与限定 diff check 已执行通过，独立 lint/typecheck 未运行。真实 native source reader、事件重建和 `_seal_original` 原子封存仍未关闭；资产前冷 Worker freeze gate 失败证据继续保留。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§9.2/§9.4 | §934，承接§933 | framework_runtime_results；test_framework_graph_input_asset；runtime-route-controls | 红测→1 passed；组合166 passed/0 skip；compileall/diff check通过 | native source reader、`_seal_original`、资产前冷Worker强杀、连续暂停/H07/个人身份/E3/E4及全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只关闭 source reader/freeze 原件回退，不宣称 native 结果封存完成。整体 goal 继续 active，整体剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算及发布等待另计。

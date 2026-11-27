@@ -2989,3 +2989,9 @@ native source reader 必须读取 `pause_resume_graph_inputs[task_id]` 的本次
 缺少该 preparation 时直接进入对账，不回退到原始 GraphInput。这样 source-only 读取与
 结果资产 freeze 使用同一 invocation identity，普通消息和已有 commit/settlement 路径
 继续复用各自原件规则。
+
+§934 source reader 消费已收紧：`_prepared_graph_input` 对 `manual_resume` 必须解析
+`pause_resume_graph_inputs[task_id]`，并由 pause link 校验 task/attempt/epoch；缺失或
+漂移直接进入 recovery-required。结果资产 freeze、用户消息校验和 source-only 重建
+因此共享本次 invocation 的 identity、初始状态和 GraphInput 摘要，不会以原始 pause
+GraphInput 作为恢复时 fallback。native 终态读取后的 `_seal_original` 仍待独立验收。
