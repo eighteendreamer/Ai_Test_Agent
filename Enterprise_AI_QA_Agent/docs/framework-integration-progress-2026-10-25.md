@@ -36654,3 +36654,28 @@ compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运�
 | A2-2；§9.2/§9.4/§10.1 | §937，承接§936 | framework_message_result_reader；test_framework_graph_input_asset；runtime-route-controls | source-only目标1 passed；asset-before-commit目标1 passed；compileall/diff check待提交前复验 | `_seal_original` 原子封存、失租后 successor/cold Worker、连续暂停/H07/个人身份/E3/E4及全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节关闭真实 native source-only read 证据，不宣称 A2-2 结果封存或全系统完成。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。
+
+## 938. v4 A2-2／§9.4、§10.1、§11/H10：native source read 后 expired owner 原子封存（2026-11-28）
+
+承接 §937 `ecaf44159`，本步补齐 source read 到 `_seal_original` 的实际消费。根因是 `FrameworkMessageRecovery._ensure_pause_resume_recovery` 收到 `original` 后没有调用 `_seal_original`，直接进入 `_recoverable`，因此继续报告“Runtime submission has no original result or application commit proof”。
+
+最小修复是在无 commit/无 asset 的 manual_resume 恢复事务中消费已读 `FrameworkMessageResultRead`，调用已有 `_seal_original`，重新读取 stage，再沿原 `pause_finalizing` writer/claim 链发布后继；没有新增 finalizer 或调度层。
+
+### TDD 与实际验证
+
+真实官方 saver 正常 pause/resume 样本中，临时删除应用 snapshot/终态事件、RuntimeResultAsset、commit 和派生回执，将 task/owner 置为 `execution_owner_expired`。修复前红测：**1 failed／21.47秒**，准确命中未消费 `original` 的 “no original result/application commit proof”。修复后目标 **1 passed／21.52秒**；asset-before-commit 强杀参数 **1 passed／41.11秒**。验证断言原 RuntimeResultAsset task_id、`pause_finalizing` recovery link 和后继存在；finally 恢复原 stage/task/owner。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[False]' -q -x -rs --tb=short
+# 修复前1 failed／21.47秒；修复后1 passed／21.52秒
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[asset_before_commit]' -q -x -rs --tb=short
+# 1 passed／41.11秒
+```
+
+compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运行。该步关闭了本机真实 source read→asset seal→pause_finalizing successor 的证据，但尚未证明 OS freeze 前强杀、恢复 successor 的冷 Worker finalizer、连续暂停/H07 或全系统完成。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§9.4/§10.1/§11/H10 | §938，承接§937 | framework_message_recovery；test_framework_graph_input_asset；runtime-route-controls | 红测→1 passed；asset-before-commit1 passed；compileall/diff check待提交前复验 | 冷Worker finalizer/OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只关闭 native source read 后原子封存和后继发布，不宣称 A2-2 或 v4 完成。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。

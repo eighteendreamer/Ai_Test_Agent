@@ -500,7 +500,7 @@ class FrameworkMessageRecovery:
             verifications=[item.model_dump(mode="json") for item in original.verification_results])
 
     def _ensure_pause_resume_recovery(self, cur, session, binding, predecessor, owner, stage,
-                                        existing, *, existing_only=False, inspect_original=False):
+                                        existing, *, existing_only=False, inspect_original=False, original=None):
         """Publish only finalization or settlement for the original pause result."""
         from src.runtime.framework_message_stages import require_pause_resume_link
 
@@ -537,6 +537,9 @@ class FrameworkMessageRecovery:
             return RuntimeCheckpointSource(binding=binding, task_id=predecessor["id"],
                 attempt_id=predecessor["attempt_id"], owner_epoch=owner["owner_epoch"],
                 worker_id=owner["worker_id"])
+        if original is not None and not committed and "runtime_result_asset" not in (stage.source_manifest or {}):
+            self._seal_original(cur, binding, stage, predecessor, owner, original)
+            stage = _stage(cur, self._tasks, binding)
         ack_recovered = committed and stage.phase == "runtime_submitted"
         if committed:
             commit = require_application_commit(cur, self._settings, session, binding, stage)
@@ -620,7 +623,7 @@ class FrameworkMessageRecovery:
             stage = _stage(cur, tasks, binding)
             if predecessor["operation"] == "manual_resume":
                 return self._ensure_pause_resume_recovery(cur, session, binding, predecessor, owner, stage,
-                    existing, existing_only=existing_only, inspect_original=inspect_original)
+                    existing, existing_only=existing_only, inspect_original=inspect_original, original=original)
             if existing is not None:
                 if not any(link.task_id == existing["id"] and link.predecessor_task_id == task_id
                     and link.predecessor_attempt_id == predecessor["attempt_id"] for link in stage.recoveries):

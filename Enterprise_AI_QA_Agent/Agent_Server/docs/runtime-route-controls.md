@@ -3007,3 +3007,9 @@ Memory/observation 派生项，把 stage 恢复到 stage36/runtime_submitted；
 `FrameworkRuntimeResults.read_completed_message` 读取同一 task 的原生 checkpoint、
 event completion 和 pause invocation preparation，成功重建原 snapshot/user message，
 finally 恢复原 stage。该验证不执行模型、工具或 finalizer 写入。
+
+§938 进一步验证同一 source read 返回材料在 expired owner 事务中被消费：测试将
+manual_resume task/owner 置为 `execution_owner_expired`，清理模拟 asset-gap 的应用
+snapshot/终态事件，调用 `ensure_framework_message_recovery`；旧 stage36 preparation
+与 native result 经 `_seal_original` 原子生成 RuntimeResultAsset，并发布
+`pause_finalizing` successor。测试 finally 恢复原 task/owner/stage，未改变共享服务。

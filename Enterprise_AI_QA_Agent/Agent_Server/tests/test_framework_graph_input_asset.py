@@ -2005,6 +2005,13 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                 recoveries=[], source_manifest=source_manifest,
                 source_sha256=approval_value_hash(source_manifest))
             with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"DELETE FROM {h.settings.database.postgres_snapshot_table} WHERE id=%s AND session_id=%s",
+                    (prepared_invocation["runtime_preparation"]["identity"]["snapshot_id"], h.session_id))
+                cur.execute(f"DELETE FROM {h.settings.database.postgres_event_table} WHERE session_id=%s "
+                    "AND payload->>'turn_id'=%s AND type=ANY(%s)",
+                    (h.session_id, h.binding.turn_id, ["snapshot.saved", "verification.completed",
+                        "observations.persisted", "assistant.stream.completed", "assistant.response_generated",
+                        "turn.completed"]))
                 cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
                     (json.dumps(source_only), origin.id))
             try:
@@ -2022,6 +2029,57 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                 assert read.runtime_result.state["user_message"] == h.payload.content
             finally:
                 with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                    cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
+                        (saved_stage.model_dump_json(), origin.id))
+            from src.runtime.postgres_runtime_owner import runtime_owner_table
+
+            task_before = await h.tasks.get(resumed.id)
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
+                    (json.dumps(source_only), origin.id))
+                cur.execute(f"SELECT * FROM {runtime_owner_table(h.settings)} WHERE binding_id=%s",
+                    (h.binding.binding_id,))
+                owner_before = cur.fetchone()
+                cur.execute(f"UPDATE {h.settings.database.postgres_agent_task_table} SET status='recovery_required', "
+                    "error_code='execution_owner_expired', interrupt_requested=false WHERE id=%s", (resumed.id,))
+                cur.execute(f"UPDATE {runtime_owner_table(h.settings)} SET execution_state='recovery_required', "
+                    "expires_at=clock_timestamp()-interval '1 second' WHERE binding_id=%s", (h.binding.binding_id,))
+            mutated_task = await h.tasks.get(resumed.id)
+            assert mutated_task.status == "recovery_required" and mutated_task.error_code == "execution_owner_expired"
+            try:
+                from src.runtime.framework_message_recovery import FrameworkMessageRecovery
+
+                try:
+                    source_probe = await asyncio.to_thread(
+                        FrameworkMessageRecovery(h.tasks)._ensure, resumed.id, inspect_original=True)
+                except Exception as exc:
+                    raise AssertionError(f"pause source admission failed: {type(exc).__name__}: {exc}") from exc
+                assert source_probe.task_id == resumed.id
+                original_read = await FrameworkRuntimeResults(h.tasks).read_completed_message(
+                    h.binding, resumed.id, native_reader=adapter.open_native_reader)
+                try:
+                    sealed_probe = await asyncio.to_thread(
+                        FrameworkMessageRecovery(h.tasks)._ensure, resumed.id, original=original_read)
+                except Exception as exc:
+                    raise AssertionError(f"pause source seal failed: {type(exc).__name__}: {exc}") from exc
+                assert sealed_probe is not None
+                sealed_successor = await h.tasks.ensure_framework_message_recovery(
+                    resumed.id, native_reader=adapter.open_native_reader)
+                assert sealed_successor is not None
+                sealed_stage = stages.get(origin.id, h.session_id, include_continuations=True)
+                assert "runtime_result_asset" in sealed_stage.source_manifest
+                assert sealed_stage.recoveries[-1].resume_phase == "pause_finalizing"
+                assert sealed_stage.source_manifest["runtime_result_asset"]["task_id"] == resumed.id
+            finally:
+                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                    cur.execute(f"UPDATE {h.settings.database.postgres_agent_task_table} SET status=%s, "
+                        "error_code=%s, interrupt_requested=false WHERE id=%s",
+                        (task_before.status.value if hasattr(task_before.status, "value") else task_before.status,
+                            task_before.error_code, resumed.id))
+                    cur.execute(f"UPDATE {runtime_owner_table(h.settings)} SET execution_state=%s, expires_at=%s, "
+                        "task_id=%s, attempt_id=%s, worker_id=%s, owner_token=%s WHERE binding_id=%s",
+                        (owner_before["execution_state"], owner_before["expires_at"], owner_before["task_id"],
+                            owner_before["attempt_id"], owner_before["worker_id"], owner_before["owner_token"], h.binding.binding_id))
                     cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
                         (saved_stage.model_dump_json(), origin.id))
         async with provider.open() as reader:
