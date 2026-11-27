@@ -36587,3 +36587,20 @@ compileall 与限定 diff check 已执行通过，独立 lint/typecheck 未运�
 | A2-2；§9.2/§9.4 | §934，承接§933 | framework_runtime_results；test_framework_graph_input_asset；runtime-route-controls | 红测→1 passed；组合166 passed/0 skip；compileall/diff check通过 | native source reader、`_seal_original`、资产前冷Worker强杀、连续暂停/H07/个人身份/E3/E4及全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只关闭 source reader/freeze 原件回退，不宣称 native 结果封存完成。整体 goal 继续 active，整体剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算及发布等待另计。
+
+## 935. P0／§8.3、A3／§10.1、§13.3：当前结果读者改动后的精确 messages 与 DB0 环境核验（2026-11-27）
+
+承接 §934，本步没有生产源码修改，只做依赖核验。P0 精确原生 `messages` 强杀样本在当前 HEAD 重新通过：**1 passed／69.29秒**，严格比较、原生终态身份和 sibling recovery 未受 A2 reader 改动影响。
+
+A3 DB0 向量副本环境同时查证：隔离 Docker 当前仅缓存普通 `redis:7-alpine`，没有 RediSearch；`isolated_live_services` 的 DB0 入口要求显式 `aiqa-v4-redis-test-vector-*` 无卷容器并执行 `FT._LIST`，因此本轮没有启动不具备能力的容器、没有拉取镜像。既有 §912 的 DB0 setup error 继续有效，A3 向量四项待用户已授权的固定 RediSearch 镜像环境。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short
+# 1 passed／69.29秒
+```
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0 §8.3；A3 §10.1/§13.3 | §935，承接§922、§912、§934 | test_framework_approval_recovery；isolated_live_services 环境核验 | P0 精确样本1 passed；A3 DB0 保留 setup error/未运行向量四项 | A2 native source seal、A3 RediSearch DB0、H07、个人身份、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只证明 P0 当前样本未回归，不扩大为完整 P0 或 A3 完成；整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。
