@@ -36144,3 +36144,25 @@ E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -
 | §917 | `b96e742bc` | D 规则、配置与质量 capture 回归 |
 
 这些 commit 均只包含对应子步的代码/测试/实施记录（§907–§909、§911–§917 为记录提交；§910 含 CLI 契约修复），未暂存预先存在的 v3 方案草稿和 `Agent_Server/.codex-logs/`。goal 继续 active；上述映射不改变未完成项与环境门。
+
+## 920. v4 C／§8–§11、§13.3 H09/H10/H11：v2 Worker contract 与恢复材料读者当前复验（2026-11-27）
+
+### 依据与验证范围
+
+承接 §919 的 Worker activity/admission 回归，以及 §897–§903 的 `manual_resume`、冻结 GraphInput、stage/receipt/recovery proof reader。复验当前 v2 dispatcher contract，覆盖 bound runtime owner、manual_resume capability、旧 wire 不越权、stage/material/recovery proof 严格 reader、delivery/claim/settlement 边界和未知格式 defer；不打开 Worker capability gate，也不改变生产路由。
+
+### 实际验证
+
+```powershell
+E:\MiniConda3\envs\Agent\python.exe -X utf8 -u -m tests.isolated_live_services -- `
+  tests/test_agent_v2_worker_contract.py -q -x -rs --tb=short
+# 隔离 PG19／pgvector 0.8.6、Redis DB15：408 passed／19.32 秒，0 skip。
+```
+
+本步没有修改生产代码、依赖、共享服务或 Worker gate；结果只关闭 v2 Worker contract 的当前回归出口，不替代 §903 的真实跨进程 native saver 证据，也不关闭 H07、A2-2 个人 principal、A2-3 其它强杀窗口或发布验收。
+
+| v4 阶段／条款 | 实施记录章节 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C／§8–§11、§13.3 H09/H10/H11；§15 | §920 本步；承接 §897–§903、§919 | `Agent_Server/tests/test_agent_v2_worker_contract.py`；本步无源码修改 | 当前隔离入口 408 passed／0 skip | 真实部署/跨主机 Worker、H07、A2-2/A2-3 剩余窗口、A3/B/D/E/F、MySQL/RustFS、容量/SLO 与发布门继续开放 | 待本步记录提交 |
+
+本节只关闭 v2 Worker contract 的本机回归，不把 408 项通过扩大为 C、H10 或 v4 全系统完成；goal 继续 active，整体剩余有效开发与验收仍粗估 **4–8 周**，SSO、真实供应商预算、跨主机及发布窗口另计。
