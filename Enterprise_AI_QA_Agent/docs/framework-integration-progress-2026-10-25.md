@@ -36295,3 +36295,32 @@ git diff --check -- Agent_Server/src/application/sessions/session_service.py Age
 | A1/A2-3；§9.4、§10.1、§11/H10 | §924；承接 §898–§903 | SessionService；test_framework_graph_input_asset；runtime-route-controls | 红测命中旧快照误读；目标2 passed；四模块164 passed/0 skip；compileall/diff check通过 | manual_resume 失租后的新 owner 在应用提交前/ACK前接管、其它强杀窗口、H07、SSO个人身份、E3/E4与全系统验收继续开放 | 本节随代码提交，最终ID见交付 |
 
 已提交前置映射：§920 `8f53826c6`；§921 `1fbd6ed82`；§922 `d0727cfa8`；§923 `ce2d22409`。本步只关闭同有效 owner 的 commit→ACK 空窗；整体目标继续 active。整体剩余时间仍沿用 **4–8 周有效开发与验收**的粗估，尚无足够证据缩短；身份平台、供应商费用、跨主机与发布等待另计。
+
+## 925. v4 A2-3／§10.1、§11/H10：暂停续接 commit→ACK 空窗失租后的原子结算准入（2026-11-27）
+
+§924（`51f1f9110`）只证明同有效 owner 重入。本步在原隔离 PG fixture 中省略实际应用提交之后的 stage ACK，再通过现有 `expire()` 撤销租约，重投原 manual_resume delivery。修复前目标 **1 failed／12.80 秒**：没有生成 message_recover successor，测试在查找后继时 StopIteration。根因是 `_ensure_pause_resume_settlement` 只支持 projected stage，已有 commit 的 runtime_submitted 空窗无法使用 settlement_only 格式。
+
+参考位置 → 问题 → 采用方式：`require_application_commit` 的原件/谱系校验、现有 `_ensure_pause_resume_settlement` 的 Session/owner/stage 短事务、§901 stage34 settlement_only 读者 → 应用事务与 ACK 分离 → 在原准入事务校验 commit 精确 task/attempt/epoch 与失租 owner 后补 stage ACK，同一事务发布既有 settlement_only link、Task 和 outbox。原任务终态、应用 commit 与 owner 身份不重写；缺失/损坏 commit 仍拒绝。原队列事件追加 `application_ack_recovered` 事实字段；没有新增格式、调度层或 finalizer。
+
+工作目录 Agent_Server；以下 `python.exe` 均为 `E:\MiniConda3\envs\Agent\python.exe`：
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_manual_resume_projected_owner_loss_admits_settlement_successor[commit_before_ack]' -q -x -rs --tb=short
+# 修复前：1 failed／12.80秒，无后继。
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py::test_manual_resume_projected_owner_loss_admits_settlement_successor -q -x -rs --tb=short
+# 最终五参数：5 passed／15.04秒，0 skip。
+python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_graph_input_asset.py tests/test_framework_message_recovery.py tests/test_framework_partial_projection_recovery.py tests/test_framework_projected_settlement.py -q -x -rs --tb=short
+# 188 passed／319.58秒，0 skip。
+```
+
+夹具失败全部保留：新增消息全等断言首次发现 Task finish 将原 user `delivery_status` 从 paused 推进 completed（1 failed／9.19秒），已显式构造该唯一允许变化后的完整期望，assistant 和其它字段仍逐项精确比较。两个负例早期两次因测试修改 manifest 未更新外层摘要而被 strict stage reader 拒绝（13.48秒、14.95秒）；补摘要后，缺 commit 与 Memory intent 的既有关系仍使 strict reader 正确拒绝（26.23秒）。因此改用原始数据库 record 做负例观察，校验准入返回 None、原 record 不变且无后继，而非把损坏输入当成合法 stage。扩大组首次误写不存在的 `test_framework_message_settlement.py`，0 tests ran；改为仓库实际 `test_framework_projected_settlement.py` 后才得到上述188项结果。
+
+五参数覆盖 ACK 前/后失租、发布失败事务回滚、缺 commit、commit snapshot 摘要损坏。正例验证旧任务终态不变、后继领取/失租/第二代结算、旧 stage33 reader defer、原应用 commit 不变、原消息（含唯一 delivery 标记变化）与原事件身份保持；禁止 Runtime/finalizer 重入。compileall 与限定 diff check 通过，独立 lint/typecheck 未执行。
+
+本步使用真实隔离 PG19/pgvector0.8.6、Redis DB15，结果源为 RuntimeTurnResult 替身，失租通过现有 fixture 模拟；新增窗口不是独立 OS 强杀或真实供应商验收。扩大组包含既有独立 Worker 场景，但不能据此宣称新增 ACK 前强杀窗口已验收。未改依赖、共享 bigdata-major、schema 或生产 capability gate。维护契约已同步到 `Agent_Server/docs/runtime-route-controls.md`。
+
+| v4 条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-3；§10.1/§11/H10 | §925，承接§924 | framework_message_recovery；test_framework_graph_input_asset；runtime-route-controls | 目标红测→五参数5 passed；扩大188 passed/0 skip；compileall/diff check通过 | OS强杀ACK前窗口、应用commit前的暂停失租、更多连续暂停谱系、H07、个人principal、E3/E4与完整系统验收 | 随本步四文件提交，ID见交付 |
+
+整体目标继续 active。整体剩余仍粗估 **4–8 周有效开发与验收**，SSO/费用硬上限/跨主机和发布等待另计；本节不关闭整个 A2-3 或 v4。

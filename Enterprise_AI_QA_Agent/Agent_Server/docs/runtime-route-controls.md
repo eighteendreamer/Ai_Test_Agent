@@ -2928,3 +2928,10 @@ running 状态、mode reference 和已保存观察保持，不重置为 queued�
 finalizer，也不要求最新快照仍为旧的 paused 快照。`projected` 缺 commit 或原 commit
 冲突仍由原读者拒绝。此契约仅证明同 owner 的提交后 ACK 空窗，新 owner 失租恢复
 仍需单独的恢复准入证明；生产路由与 capability 发布条件仍按原门控制。
+
+实施记录 §925 补齐了已提交结果的失租准入：原 `manual_resume` 已以
+`execution_owner_expired` 进入终态且其 owner/Session 无活动租约时，原恢复短事务
+校验精确 commit 的 task/attempt/epoch、原件和谱系；若 stage ACK 尚缺，则与既有
+`settlement_only` 后继及 outbox 一起原子提交。事务失败时 ACK/后继均回滚。
+这只确认已存在的应用提交，不调用 Runtime/finalizer、不改变旧任务终态；缺失或冲突的
+commit 不授予该资格。应用 commit 之前的暂停续接失租仍不在此权限内。

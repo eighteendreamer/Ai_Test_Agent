@@ -468,7 +468,7 @@ class FrameworkMessageRecovery:
 
     def _ensure_pause_resume_settlement(self, cur, session, binding, predecessor, owner, stage,
                                         existing, *, existing_only=False):
-        """Publish a settlement-only successor for a lost projected pause owner."""
+        """ACK a committed pause result and publish its settlement-only successor."""
         from src.runtime.framework_message_stages import require_pause_resume_link
 
         if existing_only and existing is None:
@@ -495,6 +495,24 @@ class FrameworkMessageRecovery:
         origin = cur.fetchone()
         if origin is None or origin["operation"] != "message":
             _reject("Pause resume settlement has no original message")
+        from src.runtime.framework_application_projection import require_application_commit
+
+        commit = require_application_commit(cur, self._settings, session, binding, stage)
+        if ((commit.task_id, commit.attempt_id, commit.owner_epoch)
+            != (predecessor["id"], pause_link.owner_attempt_id, pause_link.owner_epoch)):
+            _reject("Pause resume settlement commit differs from its expired owner")
+        ack_recovered = stage.phase == "runtime_submitted"
+        if ack_recovered:
+            # Admission holds the Session, expired owner and original stage
+            # locks. Only acknowledge the already verified application commit;
+            # publish this ACK and the existing settlement-only link atomically.
+            # No application rows or execution-owner identities are rewritten.
+            if stage.result_reference is not None:
+                _reject("Pause resume unacknowledged stage already has a result reference")
+            stage = validate_message_stage(stage.model_copy(update={
+                "phase": "projected",
+                "result_reference": commit.output_message_id or commit.snapshot_id,
+            }).model_dump())
         budget, proof = _recoverable(cur, self._tasks, session, binding, stage, origin)
         proof["resume_phase"] = "settlement_only"
         new_id = str(uuid5(NAMESPACE_URL, f"framework:message_recover:{predecessor['id']}:{predecessor['attempt_id']}"))
@@ -527,6 +545,7 @@ class FrameworkMessageRecovery:
         self._tasks._event(cur, created, "framework.message_recover_queued", {"origin_task_id": origin["id"],
             "predecessor_task_id": predecessor["id"], "predecessor_attempt_id": predecessor["attempt_id"],
             "binding_id": binding.binding_id, "resume_phase": proof["resume_phase"],
+            "application_ack_recovered": ack_recovered,
             "result_reference": proof.get("result_reference")})
         return self._tasks._record(created)
 

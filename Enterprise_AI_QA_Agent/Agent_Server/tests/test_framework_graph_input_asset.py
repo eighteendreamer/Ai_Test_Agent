@@ -924,8 +924,9 @@ async def test_manual_resume_waiting_approval_can_settle_without_application_pro
 
 
 @pytest.mark.asyncio
-async def test_manual_resume_projected_owner_loss_admits_settlement_successor(admission, monkeypatch):
-    """A killed projected pause owner must publish a settlement-only successor."""
+@pytest.mark.parametrize("ack_window", ["projected", "commit_before_ack", "admission_rollback", "missing_commit", "corrupt_commit"])
+async def test_manual_resume_projected_owner_loss_admits_settlement_successor(admission, monkeypatch, ack_window):
+    """An expired pause owner needs an exact commit for settlement, before or after ACK."""
     import asyncio
     from contextlib import suppress
 
@@ -1027,6 +1028,11 @@ async def test_manual_resume_projected_owner_loss_admits_settlement_successor(ad
         return runtime_result
 
     monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", resume_turn)
+    if ack_window != "projected":
+        async def omit_ack(_stages, *_args):
+            return None
+
+        monkeypatch.setattr(FrameworkMessageStages, "projected_pause_resume", omit_ack)
     ownership_monitor = asyncio.create_task(asyncio.Event().wait())
     try:
         response = await h.sessions.execute_claimed_resume(running, ownership_monitor=ownership_monitor)
@@ -1035,10 +1041,54 @@ async def test_manual_resume_projected_owner_loss_admits_settlement_successor(ad
         with suppress(asyncio.CancelledError):
             await ownership_monitor
     saved = await stage(h, origin)
-    assert saved.phase == "projected" and saved.result_reference == response.output.id
+    if ack_window == "projected":
+        assert saved.phase == "projected" and saved.result_reference == response.output.id
+    else:
+        assert saved.phase == "runtime_submitted" and saved.result_reference is None
+    commit_before = saved.source_manifest["application_projection_commit"]
+    messages_before = (await h.store.get_session(h.session_id)).messages
+    events_before = await h.store.list_events(h.session_id, limit=1000)
 
+    async def cannot_execute(*_args, **_kwargs):
+        raise AssertionError("settlement successor cannot enter Runtime or finalizer")
+
+    monkeypatch.setattr(h.sessions._runtime_service, "resume_turn", cannot_execute)
+    monkeypatch.setattr(h.sessions, "_finalize_runtime_result", cannot_execute)
     terminal = await expire(h, running)
     assert terminal.status == "recovery_required" and terminal.error_code == "execution_owner_expired"
+    if ack_window in {"missing_commit", "corrupt_commit"}:
+        import json
+        from src.infrastructure.postgres_runtime import postgres_connect
+        from src.schemas.framework_approval import approval_value_hash
+
+        invalid = saved.model_dump(mode="json")
+        if ack_window == "missing_commit":
+            invalid["source_manifest"].pop("application_projection_commit")
+        else:
+            invalid["source_manifest"]["application_projection_commit"]["snapshot_sha256"] = "0" * 64
+        invalid["source_sha256"] = approval_value_hash(invalid["source_manifest"])
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
+                (json.dumps(invalid), origin.id))
+        assert await h.tasks.ensure_framework_message_recovery(running.id) is None
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            cur.execute(f"SELECT record FROM {stages._table} WHERE task_id=%s", (origin.id,))
+            assert cur.fetchone()["record"] == invalid
+        assert await h.tasks.get(running.id) == terminal
+        assert not any(item.operation == "message_recover" for item in await h.tasks.list_session(h.session_id))
+        return
+    if ack_window == "admission_rollback":
+        original_event = h.tasks._event
+
+        def fail_publication(*_args, **_kwargs):
+            raise RuntimeError("controlled-settlement-publication-failure")
+
+        monkeypatch.setattr(h.tasks, "_event", fail_publication)
+        with pytest.raises(RuntimeError, match="controlled-settlement-publication-failure"):
+            await h.tasks.ensure_framework_message_recovery(running.id)
+        assert await stage(h, origin) == saved
+        assert not any(item.operation == "message_recover" for item in await h.tasks.list_session(h.session_id))
+        monkeypatch.setattr(h.tasks, "_event", original_event)
     from src.infrastructure.redis_task_queue import QueuedTask
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from tests.test_framework_message_recovery import outbox
@@ -1078,6 +1128,17 @@ async def test_manual_resume_projected_owner_loss_admits_settlement_successor(ad
     assert final_stage.phase == "projected" and final_stage.result_reference == saved_successor_stage.result_reference
     assert final_stage.recoveries[-1].predecessor_task_id == settlement_claim.id
     assert final_stage.recoveries[-1].resume_phase == "settlement_only"
+    assert final_stage.source_manifest["application_projection_commit"] == commit_before
+    expected_messages = deepcopy(messages_before)
+    # Task finish advances the original user delivery marker. All other
+    # message fields, including the resumed assistant, must remain exact.
+    original_user = next(message for message in expected_messages if message.id == origin.user_message_id)
+    original_user.metadata["delivery_status"] = "completed"
+    assert (await h.store.get_session(h.session_id)).messages == expected_messages
+    # Lease-expiry and settlement events may be appended, but original
+    # application events must retain their exact identities and contents.
+    final_events = {event.id: event for event in await h.store.list_events(h.session_id, limit=1000)}
+    assert all(final_events[event.id] == event for event in events_before)
 
 @pytest.mark.parametrize("changed", [None, "missing_flag", "unknown_flag", "bool_flag", "missing_material", "foreign_trace"])
 def test_graph_verification_preparation_requires_stage19_and_exact_original_format(changed):
