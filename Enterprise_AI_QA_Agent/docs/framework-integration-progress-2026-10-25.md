@@ -36528,3 +36528,12 @@ compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运�
 | A2-2；§9.2/§9.4/§10.1 | §932，承接§931 | framework_message_recovery；framework_message_result_reader；test_framework_graph_input_asset；runtime-route-controls | 红测后目标1 passed；普通原件回归46 passed/0 skip；compileall/diff check待提交前复验 | native source reader、原件二次校验、`_seal_original`、资产前冷Worker强杀、连续暂停/H07/身份/E3/E4与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只扩大资产前的只读准入，不宣称已完成结果封存或恢复。整体 goal 继续 active，整体剩余仍粗估 **4–8 周有效开发与验收**，外部环境/身份/预算和发布等待另计。
+
+补充失败证据（不计入通过）：尝试复用 §929 冷 Worker 夹具在 RuntimeResultAsset freeze 前设置 gate，
+三次均未收到 gate；前两次分别在 50 秒观察窗和 Redis 60 秒 socket timeout 内超时，第三次将
+观察与 socket 窗口扩至 120/180 秒仍超时。worker diagnostics 证明子进程已进入、领取任务、
+冻结 stage36 invocation、读取 native terminal、生成 terminal event intents 并完成 event log；
+随后没有形成可审计的 freeze gate，父进程任务仍 running、无 result key。该注入点不能证明
+“freeze 前强杀”，所以相关临时代码已全部撤回；这不是业务链路绿色结果，也不改变 §932 的
+source admission 通过证据。下一步需在真实 RuntimeResult callback 边界建立可观测、可复现的
+资产冻结前屏障，再验证 `_seal_original` 与冷 Worker。
