@@ -3000,3 +3000,10 @@ GraphInput 作为恢复时 fallback。native 终态读取后的 `_seal_original`
 做普通 `_same_input` 比较；它校验 root parent、project/user-message identity、pause
 link predecessor 和本次准备资产。这样 manual_resume 的合法输入包装不会被误判为原消息
 漂移，同时仍拒绝 foreign root 或 link 谱系。
+
+§937 已在真实官方 saver checkpoint 上验证 source-only native read：恢复完成的正常
+pause Worker 暂存结果后，测试事务临时移除 RuntimeResultAsset、application commit、
+Memory/observation 派生项，把 stage 恢复到 stage36/runtime_submitted；
+`FrameworkRuntimeResults.read_completed_message` 读取同一 task 的原生 checkpoint、
+event completion 和 pause invocation preparation，成功重建原 snapshot/user message，
+finally 恢复原 stage。该验证不执行模型、工具或 finalizer 写入。

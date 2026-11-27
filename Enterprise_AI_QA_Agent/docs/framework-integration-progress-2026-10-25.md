@@ -36629,3 +36629,28 @@ compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运�
 | A2-2；§9.2/§9.4 | §936，承接§934 | framework_message_result_reader；test_framework_graph_input_asset；runtime-route-controls | 红测→1 passed；组合166 passed/0 skip；compileall/diff check待提交前复验 | native checkpoint source read、`_seal_original`、资产前冷Worker强杀、连续暂停/H07/个人身份/E3/E4及全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只修复 continuation/root 谱系误比对，不宣称结果资产封存完成。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。
+
+## 937. v4 A2-2／§9.2、§9.4、§10.1：官方 saver 原生 source-only read 真实验收（2026-11-27）
+
+承接 §936 `1bf8ac03e`，本步用已有官方 Deep Agents/LangGraph 独立 Worker 正常 pause/resume 样本验证 native source reader，不再依赖冻结回调 gate。Worker 完成后保留原 checkpoint、event completion、stage36 preparation 和 manual_resume task；测试事务临时移除 RuntimeResultAsset、application commit、Memory/observation 派生项，将 stage 恢复为 `schema_version=36/phase=runtime_submitted`，owner tuple 设为原 manual_resume，调用真实 `FrameworkRuntimeResults.read_completed_message`，finally 写回原 stage。
+
+source reader 成功读取官方 saver checkpoint、原 event completion 和 pause invocation preparation，重建的 snapshot identity 与 preparation projection identity 全等，user message 保持一致；过程中没有模型、工具、图执行或 finalizer 写入。真实隔离 PG19/pgvector0.8.6、Redis DB15，模型为本地替身。
+
+### TDD 与实际验证
+
+初次 source-only read 失败两次：先因 fixture 缺 `governed_tools` 拓扑 flag，native schema reader 正确拒绝 unsupported harness flags；补齐固定 GraphInput 后，manual_resume 又因 `user_message_id` 本来为空而被错误 root 比对，修复 §936 的 parent/root 规则后通过。
+
+```powershell
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[False]' -q -x -rs --tb=short
+# 最终1 passed／18.51秒
+python.exe -X utf8 -u -m tests.isolated_live_services -- 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[asset_before_commit]' -q -x -rs --tb=short
+# 1 passed／50.36秒
+```
+
+compileall 与限定 diff check 提交前复验，独立 lint/typecheck 未运行。该步证明 source-only native read，不等于 expired owner 通过 `_seal_original` 原子写入资产和后继，也不关闭资产前冷 Worker 强杀门。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§9.2/§9.4/§10.1 | §937，承接§936 | framework_message_result_reader；test_framework_graph_input_asset；runtime-route-controls | source-only目标1 passed；asset-before-commit目标1 passed；compileall/diff check待提交前复验 | `_seal_original` 原子封存、失租后 successor/cold Worker、连续暂停/H07/个人身份/E3/E4及全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节关闭真实 native source-only read 证据，不宣称 A2-2 结果封存或全系统完成。整体 goal 继续 active，剩余仍粗估 **4–8 周有效开发与验收**。

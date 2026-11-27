@@ -126,7 +126,6 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
         link = require_pause_resume_link(stage, task)
         _require(task["parent_task_id"] == root["id"]
             and task["project_id"] == root["project_id"]
-            and task["user_message_id"] == root["user_message_id"]
             and link.predecessor_task_id == root["id"],
             "Pause result original producer is not bound to its message root")
     else:

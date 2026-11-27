@@ -1777,6 +1777,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             feature_flags={"framework_pause_version": 1, "harness_settings_version": 1,
                 "result_projection_version": 1, "terminal_event_projection_version": 1,
                 "verification_projection_version": verification["schema_version"],
+                "governed_tools": False,
                 "read_only_filesystem": False, "cognitive_planning": False,
                 "cognitive_subagents": False},
             initial_state={
@@ -1988,6 +1989,41 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             else:
                 assert saved_stage.source_manifest["application_projection_commit"] == commit_before
                 assert saved_stage.recoveries[-1].resume_phase == "settlement_only"
+        if not kill_before_ack:
+            from src.infrastructure.postgres_runtime import postgres_connect
+            from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+            from src.schemas.framework_approval import approval_value_hash
+
+            source_only = saved_stage.model_dump(mode="json")
+            source_manifest = dict(source_only["source_manifest"])
+            for key in ("runtime_result_asset", "application_projection_commit", "post_commit_memory_intent",
+                "post_commit_memory_plan", "post_commit_memory_execution", "observation_projection_asset",
+                "observation_projection_commits", "event_projection_commits", "snapshot_projection_commit"):
+                source_manifest.pop(key, None)
+            source_only.update(schema_version=36, phase="runtime_submitted", result_reference=None,
+                owner_attempt_id=preparation["attempt_id"], owner_epoch=preparation["owner_epoch"],
+                recoveries=[], source_manifest=source_manifest,
+                source_sha256=approval_value_hash(source_manifest))
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
+                    (json.dumps(source_only), origin.id))
+            try:
+                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                    cur.execute(f"SELECT task.id,task.parent_task_id,task.project_id::text AS task_project,task.user_message_id,"
+                        f"root.id AS root_id,root.project_id::text AS root_project,root.user_message_id AS root_message "
+                        f"FROM {h.settings.database.postgres_agent_task_table} task JOIN {h.settings.database.postgres_agent_task_table} root "
+                        "ON root.id=%s WHERE task.id=%s", (origin.id, resumed.id))
+                    producer_debug = cur.fetchone()
+                assert (producer_debug["parent_task_id"], producer_debug["task_project"]) == (
+                    producer_debug["root_id"], producer_debug["root_project"]), producer_debug
+                read = await FrameworkRuntimeResults(h.tasks).read_completed_message(
+                    h.binding, resumed.id, native_reader=adapter.open_native_reader)
+                assert read.runtime_result.snapshot.id == prepared_invocation["runtime_preparation"]["identity"]["snapshot_id"]
+                assert read.runtime_result.state["user_message"] == h.payload.content
+            finally:
+                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                    cur.execute(f"UPDATE {stages._table} SET record=%s::jsonb WHERE task_id=%s",
+                        (saved_stage.model_dump_json(), origin.id))
         async with provider.open() as reader:
             native_after = await reader.aget_tuple({"configurable": {
                 "thread_id": h.binding.thread_id,
