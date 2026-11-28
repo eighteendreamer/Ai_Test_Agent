@@ -37123,3 +37123,36 @@ python.exe -X utf8 -m src.cli.runtime_clock_observations --output .codex-logs/h0
 | H07；§11；A2-2/A2-3 | §956，承接§955/§339/§682 | build_services测试装配；graph_input_asset natural参数；runtime-route-controls；复用原clock CLI | 红1/41.63秒→自然绿1/58.26秒→旧owner拒写绿1/58.20秒；跨层183绿/371.40秒，0 skip/deselect；当前时钟2条前跳观察保留 | 二次自然失租/并发新输入、时钟首因、身份/其它暂停/跨主机、A3及完整B/C/D/E/F、E3/E4继续开放 | 本节与测试/维护契约同一提交，ID见交付 |
 
 整体goal active。余量仍粗估 **4–8周有效开发与验收**，外部条件等待另计。
+
+## 957. v4 H07、A2-2/A2-3／§10.1、§11：pause finalizer 后继第二次自然失租（2026-11-29）
+
+承接 §956 `e1c510392`。修改前读取 `FrameworkMessageRecovery._ensure/_recoverable`、SessionService原finalizer、既有 `test_successor_second_owner_loss_preserves_lineage_and_ack_only_after_commit`，确认普通部分投影已有主动expire的二次失租证据；本步补的是§956真实native连续暂停链的二次OS强杀和自然2秒到期，不复制原产品恢复机制或扩大执行权限。
+
+### 实现与依据
+
+继续使用同一 `natural_before_asset` 参数：第一次manual_resume在RuntimeResultAsset写入前被OS kill，原PEL冷Worker只读/seal原件并创建首个pause_finalizing后继；第二冷Worker领取该后继，`resume_finalizing`已记录owner且原资产已加载，在实际finalizer调用前的既有 `finalization_gate` 屏障阻塞。父进程确认无application commit、资产producer仍为原manual_resume，再OS kill第二Worker。第二次等待原PG expires_at与Redis资源TTL自然消失，仅原claim记录失租终态；两个新冷Worker依次重领该PEL/通过原ensure创建下一后继、消费下一后继完成唯一finalizer。没有父进程预建后继、重置任务、伪造结果或重跑Runtime。
+
+参考位置 → 解决问题 → 本项目采用：普通partial-projection二次失租样本 → 谱系与不重执合同已有 → 复用原ensure/唯一finalizer并只新增native自然到期验收；§956自然观察块 → 两次过期不能复制规则/分叉断言 → 提取同一测试helper `observe_natural_native_owner_expiry` 和原TTL回收helper，检查task/attempt/worker、原expires_at/epoch不变及0–2秒剩余窗口，不写租约；既有finalization_gate和冷Worker禁止Runtime入口 → 验证实际应用前第二次丢失 → 使用原屏障，不把手工调用finalizer冒充Worker。
+
+### 目标结果与边界
+
+新验收首次 **1 passed／75.90秒**。本步没有产品行为变更，不为制造红测回退已有实现。完整断言：两个旧任务保持原recovery_required/error_code，第三个物理owner对应的新后继completed，stage两条pause_finalizing recovery link顺序正确；RuntimeResultAsset与第二次强杀前原件全等，完整native tuple与第一次强杀前全等；模型总调用1、真正进入finalizer总调用2（首次持久暂停＋最后完成），第二次强杀在计数之前，turn.completed只一条，PEL清空。每个失租owner各在自身自然到期后和最后完成后尝试checkpoint/pending writes，全部拒绝。
+
+两份私有自然到期证据同一fixture `agent_test_41886bdd3667`：首次owner_epoch3，剩余1.929108秒、宿主等待1.969000秒；第二次owner_epoch4，剩余1.919731秒、宿主等待1.953000秒。各自原expires_at不变，没有调用人工expire或短续租，原token不输出/落盘。细化回归前又补helper精确owner身份与第二次PEL消费后的旧任务全等断言；最终当前源码结果见后续组合，不能只沿用上述首次目标代表最终源码。
+
+环境沿§956：Agent_Server、`E:/MiniConda3/envs/Agent/python.exe`，真实bigdata-major PG19/pgvector0.8.7、Redis8.12/RediSearch2.10.20/DB15，`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1`及同节进程级服务变量。没有新镜像/容器、共享配置/服务/时钟变更、依赖升级或供应商调用。官方固定框架及独立API/Worker，模型本地替身；测试控制API仍非生产main/认证/跨主机部署。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-native-second-natural-loss-20261129.xml
+# 1 passed／75.90秒
+python.exe -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py tests/test_framework_partial_projection_recovery.py tests/test_framework_message_recovery.py tests/test_framework_checkpoint_fencing.py tests/test_framework_task_control.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-native-second-natural-consumers-20261129.xml
+# 178 passed／362.09秒，0 skip/deselect；含P0原生messages精确比较
+```
+
+最终当前源码完整消费者 **178 passed／362.09秒，0 skip/deselect**，含P0原生messages精确比较。该组同一fixture `agent_test_6aa5986c81f6` 两份自然观察为epoch3剩余1.926795秒/宿主等待2.016000秒、epoch4剩余1.891349秒/宿主等待1.953000秒；目标和组合为重复身份，不叠加成独立覆盖数。改动测试Python compileall、限定diff check通过；独立lint/typecheck未运行（无ruff/mypy，不新增依赖）。该样本不关闭H07并发新输入、所有二次失租时点、时钟首因、身份裁决、A3资源、完整B/C/D/E/F与E3/E4。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| H07；A2-2/A2-3 §10.1/§11 | §957，承接§956 | graph_input_asset二次自然失租/共用helper；既有partial recovery/ensure/finalizer；runtime-route-controls | 目标1绿/75.90秒；完整消费者178绿/362.09秒，0 skip/deselect；compileall/diff通过 | 并发新输入/其它时点/时钟首因/身份/跨主机及完整阶段验收继续开放 | 本节与测试/维护契约同一提交，ID见交付 |
+
+整体goal active；粗估仍 **4–8周有效开发与验收**，外部等待另计。

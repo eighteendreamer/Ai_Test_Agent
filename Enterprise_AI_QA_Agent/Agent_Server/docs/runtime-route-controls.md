@@ -3077,3 +3077,11 @@ SessionService；不再被默认120秒心跳续长。连续第二次暂停恢复
 及后继完成后，旧owner的checkpoint与pending writes均拒绝，原native tuple及旧终态不变。
 只覆盖该同机、受控模型的自然失租窗口，不关闭第二次失租/并发新输入、跨主机或完整H07。
 共享环境30秒只读CLI观察仍捕获同一窗口PG/Redis约162ms前跳；不把目标绿测当时钟修复。
+
+§957 在同一natural参数继续验证第二次失租：首个pause_finalizing后继已领取并加载原资产，
+在真正调用finalizer前被OS kill；第二次2秒PG/Redis租约自然到期后，原PEL交付由冷Worker
+经既有ensure产生下一pause_finalizing后继。两次旧任务均保持原recovery_required终态，
+第二后继完成；Runtime执行入口在所有恢复Worker中被禁止。原资产和native tuple全等，
+模型总调用1、实际finalizer总调用2（首次暂停及最终完成）、turn.completed唯一。
+两次旧owner在各自失租后和最终完成后均不能写checkpoint/pending writes。测试共用自然
+到期观察/回收helper，不新增产品恢复规则；跨主机、并发新输入和时钟首因仍待。
