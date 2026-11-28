@@ -36834,3 +36834,22 @@ $env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1
 | A3／H06／§10.1/§11 | §946，承接§945、§857、§863 | `test_live_vector_rebuild_task_pipeline.py`；既有 Outbox/RedisTaskWorker/RedisVectorStore | 共享 PG19/pgvector0.8.7 + Redis8.12/RediSearch2.10.20；正常与 PG 终态后强杀各1 passed；清理核验通过 | 其余六个取消/强杀窗口、完整 A3 资源类型、版本差异治理、P0/H07、A2、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只关闭 A3 vector rebuild 的两个真实窗口，不宣称 H06/A3 或全系统完成；整体 goal 继续 active。
+
+## 947. v4 A3／H06／§10.1、§11：共享 Memory rebuild 其余六个取消与强杀窗口（2026-11-28）
+
+承接 §946，使用显式 node id 补跑 `test_live_vector_rebuild_task_pipeline.py` 的其余六个 recovery mode：任务取消、激活后取消、首条副本写入后强杀、全部副本写入后强杀、验证阶段强杀、激活阶段强杀。每项仍沿同一生产 Outbox→Redis stream→Worker→RediSearch 入口，未修改源码、任务终态规则或重试层。
+
+### TDD 与实际验证
+
+```powershell
+$env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[task_cancel] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[task_cancel_after_activation] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_replication] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_validation] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_activation] -q -x -rs --tb=short
+# 6 passed／19.92秒
+```
+
+收尾只读核验共享 Redis DB0 为 `DBSIZE=0`、`FT._LIST=[]`，PG 中本轮 `test*` 临时关系计数为 0。结合 §946 的正常与 `worker_process_kill_after_pg_complete` 两项，当前八个 pipeline 参数均已有独立通过证据，但尚未把八项放在同一条命令中重跑；不以此宣称 A3/H06 总体验收完成。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1/§11 | §947，承接§946、§863 | `test_live_vector_rebuild_task_pipeline.py` | 六个显式 recovery mode 6 passed/0 skip；共享 Redis/PG 清理核验通过 | 其它 A3 资源与消费者、长稳/跨主机、P0/H07、A2、B/C/D/E/F及全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只关闭 Memory rebuild 的六个额外窗口，不宣称 H06/A3 或全系统完成；整体 goal 继续 active。
