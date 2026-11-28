@@ -37187,3 +37187,34 @@ python.exe -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py tests/
 | H07/B；§9.4/§10.1 | §958，承接§957 | graph_input_asset混合队列/asset完整消息比较；原Session/Outbox/task claim；runtime-route-controls | 2次测试假设失败保留→目标1绿/93.12秒；完整消费者255绿/587.19秒、0 skip/deselect、1 warning；compileall/diff通过 | 新任务执行/公共v2新Turn/H08/身份/时钟/跨主机及全阶段发布门开放 | 本节与测试/契约同一提交，ID见交付 |
 
 整体goal active；余量仍粗估 **4–8周有效开发与验收**，外部等待另计。
+
+## 959. v4 H07/H08、A1／B：后续 legacy Turn 完成后的旧 v2 交付与回执重放（2026-11-29）
+
+承接 §958 `ffc6bed64`，不把只到claimed的证据当作新输入已完成。本步读取原 `_run_agent_worker`、Dispatcher终态/ensure分支、`FrameworkMessageRecovery`已有后继回执与Session最新合并；将原natural样本末尾的手工consume/claim替换为原Outbox投递→现有 `agent_worker_process` 独立Worker消费，未创建新调度/产品恢复分支。legacy Runtime为该既有测试工厂的Runtime替身，原native部分仍官方固定Deep Agents/LangGraph/saver，均无真实供应商调用。
+
+### 采用方式与真实验证
+
+参考位置 → 解决问题 → 本项目采用：`test_separate_worker_process_executes_persisted_api_input`及其spawn入口 → §958只证明可领取 → 复用原Worker实际执行/finalizer/finish/ACK，核对原task attempt_no=1、worker_id=separate-worker、completed/result_status，原user_message_id不变；`_handle_command`终态入口与原ensure durable link → 新Turn完成后旧回执不得回写旧Session → 从原Outbox读取未改动的三份envelope，逐个真实Redis enqueue并交给独立v2冷Worker，测试显式禁止Runtime和finalizer。不是父进程直接调用“成功”替代交付。
+
+新legacy Turn完成后断言最新snapshot的turn_id与id、control.last_turn_id都属于后续输入，最后回答worker-result；原排队用户消息仅一份，delivery_status=completed/context_eligible=true，原框架回答按冻结资产完整字段比较不变，无关偏好保留。两旧owner再次写checkpoint/pending writes仍拒绝。随后原manual_resume、第二次失租的message_recover、最终completed后继逐个重放，每个都processed=1/model_calls=0，所有任务、完整Session、最新snapshot、全部事件及原stage全等，模型总调用1/finalizer总调用2不变，PEL清空。
+
+为明确跨进程回执不依赖旧API状态，旧API在legacy开始前正常停止，三次重放完成后启动第三个全新API；同一旧resume载荷返回原recovery_required任务、最新legacy回答，不产生任务/事件或改写Session。最后完整native tuple仍与最初强杀前全等。该API仍为真实路由/服务的测试装配、lifespan关闭；不称生产main/认证或跨主机部署。
+
+目标首次 **1 passed／136.22秒**。本步只有测试拓扑/断言扩展，现有产品行为已满足，没有为制造红测回退实现。编译与限定diff check通过；独立lint/typecheck未运行（无ruff/mypy，不安装依赖）。完整消费者结果见后。§958旧红测和本步原始目标JUnit均保留。
+
+环境仍为Agent_Server、`E:/MiniConda3/envs/Agent/python.exe`，共享bigdata-major PG19/pgvector0.8.7、Redis8.12/RediSearch2.10.20/DB15；启用RUN_LIVE_POSTGRES_TESTS/RUN_LIVE_REDIS_TESTS及§956相同进程服务变量。无新镜像/容器、共享服务/配置/时钟变更、依赖升级或付费调用。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-native-after-legacy-redelivery-20261129.xml
+# 1 passed／136.22秒
+python.exe -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py tests/test_agent_task_dispatch.py tests/test_framework_message_recovery.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-native-after-legacy-consumers-20261129.xml
+# 140 passed／469.66秒，0 skip/deselect；含P0原生messages精确样本
+```
+
+完整消费者 **140 passed／469.66秒，0 skip/deselect**，包括graph_input_asset 84、agent_task_dispatch 28、message_recovery 27与P0原精确样本1；不与首次目标或§958组合重复叠加。只关闭该混合队列下新legacy Turn执行与旧v2重放不回退的局部出口。H08新release-backed框架Turn的完整实际请求、native覆盖锚点/供应商签名、个人身份/正式裁决、其它强杀时点、时钟首因、跨主机和全部A3/B/C/D/E/F/E3/E4继续开放；不以legacy替身执行成功替代v4全部模型/领域验收。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| H07/H08、A1/B | §959，承接§958 | graph_input_asset末尾独立legacy Worker/三次v2重放/冷API；复用原Dispatcher/ensure；runtime-route-controls | 目标1绿/136.22秒；完整消费者140绿/469.66秒、0 skip/deselect；compileall/diff通过 | H08真实新框架请求/签名、身份/时钟/其它窗口/跨主机及全部阶段继续开放 | 本节与测试/契约同一提交，ID见交付 |
+
+整体goal active，完整范围不缩减；余量暂估仍 **4–8周有效开发与验收**，外部等待另计。

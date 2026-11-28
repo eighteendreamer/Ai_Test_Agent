@@ -2456,21 +2456,83 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                     "thread_id": h.binding.thread_id, "checkpoint_ns": h.binding.checkpoint_namespace}}) == native_before
             assert await h.tasks.get(resumed.id) == terminal
             assert await h.tasks.get(second_loss_task.id) == second_terminal
+            await control_stack.aclose()
             assert await h.outbox.relay_once(h.queue) == 1
-            later_delivery, = await h.queue.consume(consumer="later-input-observer", count=1, block_ms=1)
-            assert later_delivery.payload["task_id"] == later_task.id
-            claimed_later = await h.tasks.claim(later_task.id, worker_id="eligible-after-old-turn")
-            assert claimed_later.status == "claimed" and claimed_later.attempt_no == 1
-            assert claimed_later.user_message_id == later_message.id
-            assert claimed_later.input["content"] == later_payload["content"]
+            from tests.framework_worker_diagnostics import agent_worker_process
+
+            process = multiprocessing.get_context("spawn").Process(target=agent_worker_process,
+                args=(h.settings, h.prefix))
+            process.start()
+            await asyncio.to_thread(process.join, 60)
+            assert process.exitcode == 0
+            process.close()
+            process = None
+            finished_later = await h.tasks.get(later_task.id)
+            assert finished_later.status == "completed" and finished_later.result_status == "completed"
+            assert finished_later.worker_id == "separate-worker" and finished_later.attempt_no == 1
+            assert finished_later.user_message_id == later_message.id
+            assert finished_later.input["content"] == later_payload["content"]
+            assert await h.queue.pending() == []
+            legacy_session = await h.store.get_session(h.session_id)
+            legacy_snapshot = await h.store.get_latest_snapshot(h.session_id)
+            assert legacy_snapshot.stage == "completed" and legacy_snapshot.graph_state["turn_id"] == later_task.turn_id
+            assert legacy_snapshot.id != completed_asset.runtime_result.snapshot.id
+            assert legacy_session.metadata["control"]["last_turn_id"] == later_task.turn_id
+            assert legacy_session.messages[-1].content == "worker-result"
+            delivered, = [message for message in legacy_session.messages if message.id == later_message.id]
+            assert delivered.content == later_message.content and delivered.role == later_message.role
+            assert delivered.metadata["delivery_status"] == "completed" and delivered.metadata["context_eligible"] is True
+            for original_message in original_messages(completed_asset):
+                assert [make_json_safe(message) for message in legacy_session.messages
+                    if message.id == original_message.id] == [make_json_safe(original_message)]
             for identity in expired_identities:
                 await reject_expired_native_writes(identity)
-            assert await h.tasks.get(later_task.id) == claimed_later
+            assert await h.tasks.get(later_task.id) == finished_later
             assert await h.tasks.get(resumed.id) == terminal
             assert await h.tasks.get(second_loss_task.id) == second_terminal
-            preserved = await h.store.get_session(h.session_id)
-            assert [message for message in preserved.messages if message.id == later_message.id] == [later_message]
-            assert preserved.metadata["unrelated_preference"] == "retain during recovery"
+            assert legacy_session.metadata["unrelated_preference"] == "retain during recovery"
+            stable_stage = stages.get(origin.id, h.session_id, include_continuations=True)
+            stable_tasks = await h.tasks.list_session(h.session_id)
+            stable_events = await h.store.list_events(h.session_id)
+            # Re-deliver all three original commands through their real v2
+            # stream after another runtime has completed the Session.
+            for old_task in (resumed, second_terminal, replacement):
+                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                    cur.execute(f"SELECT payload FROM {h.settings.database.postgres_task_outbox_table} WHERE event_key=%s",
+                        (f"agent_turn:{old_task.id}",))
+                    old_wire = cur.fetchone()["payload"]
+                await queue.enqueue(old_wire)
+                await h.redis.delete(result_key)
+                process = multiprocessing.get_context("spawn").Process(target=native_pause_resume_worker_process,
+                    args=(h.settings, h.prefix, h.binding, result_key, None, True))
+                process.start()
+                await asyncio.to_thread(process.join, 60)
+                observed = await h.redis.get(result_key)
+                assert process.exitcode == 0, observed
+                assert json.loads(observed) == {"processed": 1, "model_calls": 0}
+                process.close()
+                process = None
+                assert await h.store.get_session(h.session_id) == legacy_session
+                assert await h.store.get_latest_snapshot(h.session_id) == legacy_snapshot
+                assert await h.tasks.list_session(h.session_id) == stable_tasks
+                assert await h.store.list_events(h.session_id) == stable_events
+                assert stages.get(origin.id, h.session_id, include_continuations=True) == stable_stage
+            assert await queue.pending() == []
+            assert await h.redis.get(f"{h.prefix}:native-resume-child-model-calls") == "1"
+            assert await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls") == "2"
+            api_origin = await control_stack.enter_async_context(native_pause_control_api(h))
+            async with httpx.AsyncClient(base_url=api_origin, timeout=20) as client:
+                late_after_legacy = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
+            assert late_after_legacy.status_code == 202, late_after_legacy.text
+            assert late_after_legacy.json()["task"]["id"] == resumed.id
+            assert late_after_legacy.json()["task"]["status"] == "recovery_required"
+            assert late_after_legacy.json()["session"]["messages"][-1]["content"] == "worker-result"
+            assert await h.store.get_session(h.session_id) == legacy_session
+            assert await h.store.list_events(h.session_id) == stable_events
+            assert await h.tasks.list_session(h.session_id) == stable_tasks
+            async with provider.open() as reader:
+                assert await reader.aget_tuple({"configurable": {
+                    "thread_id": h.binding.thread_id, "checkpoint_ns": h.binding.checkpoint_namespace}}) == native_before
     finally:
         if process is not None and process.is_alive():
             process.terminate()

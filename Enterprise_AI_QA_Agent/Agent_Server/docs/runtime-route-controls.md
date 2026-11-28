@@ -3093,3 +3093,12 @@ HTTP messages以同一client_message_id只生成一个legacy排队任务/用户�
 不再假定最后一条消息必为旧回答；新消息保持原顺序。旧Turn结算后原Outbox交付新任务，
 原claim可领取；旧owner迟到checkpoint/pending writes不改变新任务。该步只证明新任务到
 领取，不冒充它执行完成；独立API未装release准入，不能扩大为公共v2新Turn验收。
+
+§959 继续该混合队列样本：原Outbox的legacy消息由现有独立Agent Worker实际领取/执行/
+finalize/finish并ACK，原用户消息身份只出现一次，转为completed/context_eligible=true；
+最新快照和control.last_turn_id属于该新Turn，旧回答按原asset全字段保留。随后按原
+Outbox envelope逐个重投manual_resume、失租message_recover及最终completed后继到v2队列，
+三个冷Worker均只消费原终态/回执，不进Runtime/finalizer；Session、最新snapshot、所有
+任务/事件和原stage均全等。重建第三个API后的旧resume重试返回旧recovery_required回执
+与最新legacy Session，不回写旧状态。legacy Runtime为既有本地替身，该步不代替真实模型
+与新release-backed框架Turn的H08完整上下文/签名验收。
