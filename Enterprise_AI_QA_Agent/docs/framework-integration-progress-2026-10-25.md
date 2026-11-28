@@ -37061,3 +37061,28 @@ python.exe -X utf8 -u -m pytest tests/test_runtime_binding_persistence.py -q -x 
 | §11/H10；A2-2/A2-3 | §954，承接§953 | Dispatcher、PostgresAgentTaskStore；test_agent_task_dispatch、graph_input_asset、runtime_binding_persistence；runtime-route-controls | 真实红1→原生绿1；五目标绿；跨层174绿/1旧文案失败/5skip保留，binding修正后全文件11绿；compileall/diff通过 | 其它暂停组合/独立API进程/自然租约/身份与全阶段验收仍开放 | 本节与代码/测试/契约同一提交，ID见交付 |
 
 整体目标active；粗估仍为 **4–8周有效开发/验收**，外部身份/供应商/正式目标/发布条件等待另计。
+
+## 955. v4 §11/H10、A2-2/A2-3：独立 API 重建后的原生暂停/恢复与迟到重试（2026-11-29）
+
+承接 §954 `28ac72bd6`。本步只有测试装配/维护契约变更，关闭§953–954的“公共路由只在父进程ASGI内验证”局部出口。依据 `test_agent_task_dispatch` 已有loopback Uvicorn/随机socket与 `framework_worker_diagnostics` 的轻量spawn入口 → 在新API进程重建原Session routes、Dispatcher、PostgresSessionStore/PostgresAgentTaskStore和资源reader；readiness含实际PID，父进程核对不是自己的PID。API专用Runtime的execute_turn/resume_turn明确抛错，防止控制请求在API进程执行图；没有替代真实Worker或原生saver。
+
+同一 `second_before_asset` 样本先启动第一个API，另一个冷Worker完成模型调用后在跨进程屏障等待，父进程经真实socket POST pause。Worker持久after_model pause并释放临时资源后，第一个API正常退出；新pause开关关闭的第二个API从数据库重建resume上下文，POST resume和重复请求只创建一个v2 task/Outbox。后续运行中重试、freeze前OS强杀、原source/seal/finalizer后继及终态后的重复请求都通过第二API真实HTTP。保留完整messages/native tuple不变、模型总调用1、finalizer总调用2、原producer recovery_required不改成completed、任务/事件/outbox/stage/Session不变的全部断言。
+
+这是新验收拓扑，不新增产品行为或产品代码；§954红绿证据保留，不人为制造产品红测。目标首次 **1 passed／58.44秒**。子API有180秒总界限、Redis停止信号和join/退出码检查，正常收尾无残留；失败才终止本测试自有子进程，不操作用户其它进程或共享服务。参考本地课程原幂等/轨迹契约，未以换拓扑降低断言。
+
+工作目录Agent_Server，固定Python和共享bigdata-major PG19/pgvector0.8.7、Redis8.12/RediSearch2.10.20/DB15；进程变量同§953–954。没有拉镜像、新容器、共享配置/服务重启或供应商调用。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[second_before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-pause-independent-api-20261129.xml
+# 1 passed／58.44秒
+python.exe -X utf8 -u -m pytest tests/test_framework_pause_requests.py tests/test_framework_graph_input_asset.py -q -x -rs --tb=short --junitxml=.codex-logs/framework-pause-independent-api-consumers-20261129.xml
+# 92 passed／192.08秒，0 skip/deselect
+```
+
+三个改动Python文件compileall与限定diff check通过；独立lint/typecheck未执行（环境未安装ruff/mypy）。模型本地替身；API仅重建正式控制路由及服务，lifespan关闭，没有生产main全启动/认证中间件，不能称E3/E4或跨主机部署通过。H07自然短租约、身份与正式裁决、其它操作类型/审批混合暂停、A3其它资源以及完整A/B/C/D/E/F继续开放。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11/H10；A2-2/A2-3 | §955，承接§954 | test_framework_pause_requests、graph_input_asset、framework_worker_diagnostics；runtime-route-controls | 独立API替换目标1绿/58.44秒；两完整消费者92绿/192.08秒，0 skip/deselect；compileall/diff通过 | 生产main/鉴权/跨主机、自然租约/身份及全阶段验收继续开放 | 本节与测试/维护契约同一提交，ID见交付 |
+
+整体goal active；余量仍粗估 **4–8周有效开发/验收**，外部等待另计，不用本步成功替代完整系统完成。

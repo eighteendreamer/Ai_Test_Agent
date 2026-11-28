@@ -3061,3 +3061,10 @@ reason/source 或原 reference/binding/parent/hash 漂移返回409。v1/v2读取
 原哈希规则，没有更换已保存摘要或重置终态。查询miss不赋予执行权；若并发获胜者使当前
 暂停点推进，只再次读取该请求回执，未找到时保留原准入错误。新请求仍通过原事务准入，
 旧键不会恢复新的暂停点，不增加任务、Outbox、事件、图/模型调用。
+
+§955 把连续暂停/资产前强杀样本升级为同机独立API进程：spawn重建正式Session routes、
+Dispatcher和PG task/session store，随机loopback端口通过PID/readiness核验；API的Runtime
+执行/继续入口被显式禁止。第一个API提交pause后正常停止，另一个新API在新pause开关关闭
+时读取原件并受理resume，含运行中和结算后重复请求。各冷Worker仍走原SDK/PG saver与Redis
+交付，完整原生tuple、模型调用数、旧终态和无写入断言保留。该fixture关闭应用lifespan，
+不是生产main启动、认证中间件或跨主机验收；不开放生产能力。

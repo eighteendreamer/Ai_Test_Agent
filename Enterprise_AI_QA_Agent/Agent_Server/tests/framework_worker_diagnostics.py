@@ -50,6 +50,14 @@ def native_pause_resume_worker_process(settings, prefix, binding, result_key, ac
             finalization_gate, finalization_only, freeze_gate, pause_after_model)
 
 
+def native_pause_control_api_process(settings, prefix, ready_key, stop_key):
+    """Start reconstructed public pause/resume routes without a Worker."""
+    with framework_worker_diagnostics():
+        from tests.test_framework_pause_requests import _run_pause_control_api
+
+        _run_pause_control_api(settings, prefix, ready_key, stop_key)
+
+
 def controlled_case_wait_worker_process(settings, config, prefix, raw, gate, mode):
     """Diagnose cold imports before entering the isolated formal Worker."""
     with framework_worker_diagnostics() as started:

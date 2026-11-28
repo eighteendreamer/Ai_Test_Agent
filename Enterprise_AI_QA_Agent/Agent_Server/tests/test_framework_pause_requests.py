@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 
 import httpx
 import pytest
@@ -16,6 +17,95 @@ from tests.test_agent_task_dispatch import harness
 from tests.test_framework_graph_input_asset import prepared_graph_input
 from tests.test_framework_message_stages import selected
 from tests.test_framework_model_admission import admission
+
+
+def _run_pause_control_api(settings, prefix, ready_key, stop_key):
+    """Reconstruct real control routes in an independent loopback process."""
+    import asyncio
+    import os
+    import socket
+
+    import uvicorn
+    from fastapi import FastAPI
+    from redis.asyncio import Redis
+
+    from src.api.routes.sessions import router
+    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+    from tests.test_agent_task_dispatch import Runtime, build_services
+
+    class ControlOnlyRuntime(Runtime):
+        async def execute_turn(self, *args, **kwargs):
+            raise AssertionError("Control API cannot execute a graph")
+
+        async def resume_turn(self, *args, **kwargs):
+            raise AssertionError("Control API cannot resume a graph")
+
+    async def run():
+        redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
+        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        await resources.connect()
+        _store, _tasks, sessions, dispatcher = build_services(settings, ControlOnlyRuntime(), resources)
+        app = FastAPI()
+        app.state.session_service, app.state.agent_task_dispatcher, app.state.settings = sessions, dispatcher, settings
+        app.include_router(router)
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", lifespan="off", timeout_graceful_shutdown=5))
+        serving = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            async with asyncio.timeout(10):
+                while not server.started:
+                    if serving.done():
+                        await serving
+                        raise AssertionError("Control API exited before readiness")
+                    await asyncio.sleep(.01)
+            await redis.lpush(ready_key, json.dumps({"origin": origin, "pid": os.getpid()}))
+            async with asyncio.timeout(180):
+                while not await redis.exists(stop_key):
+                    if serving.done():
+                        await serving
+                        raise AssertionError("Control API exited before stop")
+                    await asyncio.sleep(.05)
+        finally:
+            server.should_exit = True
+            await serving
+            listener.close()
+            await resources.close()
+            await redis.aclose()
+
+    asyncio.run(run())
+
+
+@asynccontextmanager
+async def native_pause_control_api(h):
+    import asyncio
+    import multiprocessing
+    import os
+    from uuid import uuid4
+
+    from tests.framework_worker_diagnostics import native_pause_control_api_process
+    from tests.test_framework_task_control import wait_gate
+
+    suffix = uuid4().hex
+    ready_key, stop_key = f"{h.prefix}:control-api-ready:{suffix}", f"{h.prefix}:control-api-stop:{suffix}"
+    process = multiprocessing.get_context("spawn").Process(target=native_pause_control_api_process,
+        args=(h.settings, h.prefix, ready_key, stop_key))
+    process.start()
+    try:
+        reached = await wait_gate(h.redis, ready_key, 30, process=process)
+        identity = json.loads(reached[1])
+        assert identity["pid"] == process.pid != os.getpid()
+        yield identity["origin"]
+    finally:
+        await h.redis.set(stop_key, "stop")
+        await asyncio.to_thread(process.join, 15)
+        if process.is_alive():
+            process.terminate()
+            await asyncio.to_thread(process.join, 10)
+            raise AssertionError("Control API did not stop gracefully")
+        assert process.exitcode == 0
+        process.close()
 
 
 @pytest_asyncio.fixture

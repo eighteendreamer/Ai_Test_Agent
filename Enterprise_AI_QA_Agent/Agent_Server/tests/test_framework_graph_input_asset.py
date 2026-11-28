@@ -1714,6 +1714,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
     import asyncio
     import json
     import multiprocessing
+    from contextlib import AsyncExitStack
     from uuid import uuid4
 
     from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
@@ -1747,6 +1748,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         group="cross-process-native-resume", client=h.redis)
     waiting = Redis.from_url(h.settings.database.redis_url, decode_responses=True, socket_timeout=60)
     process = None
+    control_stack = AsyncExitStack()
     try:
         await stages.begin(origin.runtime_owner, message_source_manifest(
             session, h.binding, h.payload, modes=h.sessions._mode_registry.list(),
@@ -1895,8 +1897,10 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         result_key = f"{h.prefix}:native-resume-worker-result"
         if repeat_pause:
             import httpx
+            from tests.test_framework_pause_requests import native_pause_control_api
 
             h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
+            api_origin = await control_stack.enter_async_context(native_pause_control_api(h))
             # The first continuation executes one model call, then persists a
             # second real native pause at after_model in a separate Worker.
             process = multiprocessing.get_context("spawn").Process(
@@ -1906,7 +1910,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             process.start()
             reached = await waiting.blpop(f"{h.prefix}:native-pause-inflight", timeout=50)
             assert reached is not None and reached[1] == "model-returned"
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+            async with httpx.AsyncClient(base_url=api_origin, timeout=20) as client:
                 response = await client.post(f"/sessions/{h.session_id}/pause", json={
                     "reason": "second safe checkpoint after model", "source": "separate-api"})
             assert response.status_code == 200, response.text
@@ -1937,10 +1941,12 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             })
             # Closing new pause admission must not strand this already
             # checkpointed continuation. Resume routing uses server originals.
+            await control_stack.aclose()
             h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": False})
+            api_origin = await control_stack.enter_async_context(native_pause_control_api(h))
             resume_payload = ResumeSessionRequest(reason="continue second native pause",
                 client_request_id=second_command.request_id).model_dump(mode="json")
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+            async with httpx.AsyncClient(base_url=api_origin, timeout=20) as client:
                 response = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
                 assert response.status_code == 202, response.text
                 repeated = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
@@ -1974,7 +1980,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                     "status": gate_task.status, "error_code": gate_task.error_code,
                 }
             if repeat_pause:
-                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+                async with httpx.AsyncClient(base_url=api_origin, timeout=20) as client:
                     running_retry = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
                 assert running_retry.status_code == 202, running_retry.text
                 assert running_retry.json()["task"]["id"] == resumed.id
@@ -2100,7 +2106,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             with postgres_connect(h.settings) as conn, conn.cursor() as cur:
                 cur.execute(f"SELECT * FROM {h.settings.database.postgres_task_outbox_table} ORDER BY id")
                 outbox_before = cur.fetchall()
-            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+            async with httpx.AsyncClient(base_url=api_origin, timeout=20) as client:
                 late = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
                 assert late.status_code == 202, late.text
                 assert late.json()["task"]["id"] == resumed.id
@@ -2282,6 +2288,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         if process is not None and process.is_alive():
             process.terminate()
             await asyncio.to_thread(process.join, 10)
+        await control_stack.aclose()
         await provider.close()
         await queue.close()
         await waiting.aclose()
