@@ -3022,3 +3022,12 @@ projected，checkpoint 未被重写，说明 source seal 后的后继可以沿�
 §942 在 pause RuntimeResult callback 入口和出口记录结构化 task/binding/control-state
 及 `asset_frozen`，用于区分 native event completion、资产冻结和 finalizer 阶段；日志
 只提供可观测性，不扩大执行权限。
+
+实施记录 §951 对 stage36 增加资产写入前的真实 OS 强杀验收：生产
+`FrameworkRuntimeResults.freeze` 入口前由测试屏障等待，确认 native checkpoint 已完成、
+invocation preparation 已存而 RuntimeResultAsset/应用 commit 均不存在，再 kill Worker。
+冷 Worker fixture 按正式 main 的装配补齐 `open_native_reader`；原 delivery 只读原生终态并
+沿唯一 seal/finalizer 发布及消费后继，不重入 Runtime。测试精确比较恢复结果与只读原件、
+checkpoint tuple、model/tool ledger 摘要，模型总调用1，finalizer总调用1。该证据使用共享
+bigdata-major PG19/pgvector0.8.7、Redis8.12/RediSearch2.10.20，模型为本地替身，失租仍由
+fixture 撤销；不替代 H07 自然短租约、跨主机或连续多次暂停验收。

@@ -36912,3 +36912,34 @@ python.exe -X utf8 -u -m pytest tests/test_case_embedding_application.py tests/t
 | A3／H06／§10.1/§11 | §950，承接§949 | test_case_embedding_replica_receipts/application/reconciliation/settlement_recovery | 24＋112 passed，0 skip/deselect；真实共享 PG/Redis、独立进程，受控 provider；DB0 无测试残留 | 其它资源清理、真实供应商、长稳/跨主机、A2资产前强杀、H07、B/C/D/E/F和全系统仍开放 | 本节单独提交，ID见交付 |
 
 整体目标保持 active。下一步为 A2 pause RuntimeResultAsset 写入前 OS 强杀，新增真实测试已复现冷 Worker 无 successor 的失败，根因核验与修复证据记录于后续章节。
+
+## 951. v4 A2-2/A2-3／§9.4、§10.1、§11/H10：pause 结果资产写入前 OS 强杀与冷 Worker 恢复（2026-11-28）
+
+承接 §929、§932 保留的资产前强杀出口及 §938–§939 的 source/seal/finalizer。本步在既有官方框架跨进程样本新增 `before_asset` 参数，直接在真实 `FrameworkRuntimeResults.freeze` 调用入口前阻塞，不修改产品执行/恢复分支。父进程确认 stage36 invocation 已落盘、RuntimeResultAsset 与 application commit 不存在，读取官方 saver checkpoint 后强杀实际 PID；fixture 确认进程退出才撤销租约/回收资源。父进程只读原件且再次确认未创建资产。两个冷 Worker 分别回收原 PEL/生成后继、消费 `pause_finalizing` 后继，Runtime execute/resume 被禁止。
+
+### 红测、根因与修复
+
+首次 **1 failed／33.81秒**：屏障已命中，原生结果只读重建成功，但冷 Worker 没有 successor/outbox（`relay_once==0`，预期1）。查证 `src/main.py` 的正式 Dispatcher 构造已传 `deep_agent_bound_runtime_adapter.open_native_reader`；`_run_native_pause_resume_worker` fixture 先用替身 Runtime 构造 Dispatcher、后换成正式 Runtime，却漏注入 native reader。已有资产窗口无需 reader，因此未发现此装配差异。最小修复仅把该 fixture 对齐正式 main 的 reader 装配；没有给测试改用替代 reader、预建 successor 或削弱断言。
+
+修复后目标 **1 passed／40.60秒**。断言恢复资产中的完整 RuntimeResult 与原只读重建结果全等，producer task、model/tool ledger 摘要一致，原生 checkpoint tuple 不变；旧任务保持失租终态、successor completed、stage projected、PEL 清空，模型总调用1、finalizer总调用1。
+
+### 当前源码验证
+
+以下命令在 Agent_Server，Python `E:/MiniConda3/envs/Agent/python.exe`。显式使用共享 PG19 `127.0.0.1:5432/QA_Agent`、Redis `127.0.0.1:6379/15`，`RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/15`；没有走旧独立容器 wrapper，没有修改/重启共享服务。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/a2-before-asset-green-20261128.xml
+# 1 passed／40.60秒；首次红测 a2-before-asset-20261128.xml 保留
+python.exe -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py -q -x -rs --tb=short --junitxml=.codex-logs/a2-graph-input-82-20261128.xml
+# 82 passed／130.70秒，0 skip/deselect
+python.exe -X utf8 -u -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --junitxml=.codex-logs/p0-shared-exact-20261128.xml
+# 1 passed／42.44秒，原生 messages 比较未削弱
+```
+
+两个测试 Python 文件 compileall、限定 git diff --check 均通过；独立 lint/typecheck 未运行。官方固定 SDK/saver、真实 PG/Redis 与独立 OS 进程；模型是本地替身，租约失效由 fixture 撤销，不能称自然失租 H07 已解决。此 step 无生产逻辑修改，不升级依赖或开放 production capability。维护契约同步 runtime-route-controls。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3 §9.4/§10.1/§11/H10；P0 §8.3 | §951，承接§929/§932/§938–939 | test_framework_graph_input_asset；framework_worker_diagnostics；main.py既有reader装配对照；runtime-route-controls | 红1→绿1；全文件82绿；P0原精确样本1绿；静态检查通过 | 连续暂停、H07、个人身份/裁决、跨主机、A3其它资源、B/C/D/E/F、E3/E4和全系统仍开放 | 本节与测试/维护契约同一提交，ID见交付 |
+
+仅关闭该 stage36 单次暂停的资产前本机 OS 强杀出口；整体目标 active，未缩小 v4 范围。
