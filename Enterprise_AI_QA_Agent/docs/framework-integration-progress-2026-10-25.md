@@ -36766,3 +36766,28 @@ python.exe -X utf8 -u -m tests.isolated_live_services -- tests/test_framework_gr
 | A2-2/A2-3；§9.2–§11 | §943，承接§942 | test_framework_graph_input_asset | 全文件81 passed/0 skip | OS freeze前强杀、连续暂停/H07/个人身份/A3/B/C/D/E/F及全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只更新当前 HEAD 回归证据，不扩大为 A2-2/A2-3 或 v4 完成。
+
+## 944. v4 A3／H06／§10.1：独立 RediSearch DB0 容器能力恢复（2026-11-28）
+
+承接 §935 的 DB0 环境门。本步核实 `bigdata-major` 的 Redis 8.12.0 只有 `vectorset` 模块且 `FT._LIST` 为 unknown command；仅增加 `loadmodule` 配置不能生成缺失的 `redisearch.so`，也不修改共享容器。按用户授权，拉取固定官方镜像 `redis/redis-stack-server@sha256:39adcbb083b240642cd5738a75c4959c0393ef2a40fa545f2e1c7b55798eeda4`，启动独立临时容器 `aiqa-v4-redis-test-vector-20261128`。
+
+容器只绑定 `127.0.0.1:56381`，内存上限 128 MiB，无数据卷，DB0 初始为空；只连接该 loopback 端口，没有连接或修改 `bigdata-major`。容器实际为 Redis 7.4.7、RediSearch 2.10.20，`MODULE LIST` 含 `search`，`FT._LIST` 可用。按项目 `RedisVectorStore.create_index()` 的 HNSW/FLOAT32/COSINE 契约实际创建并删除 2 维索引后，`DBSIZE=0`。
+
+### TDD 与实际验证
+
+使用真实容器和项目实现运行向量激活测试：**1 passed／1.06秒**。完整 `tests.isolated_live_services` 预检尚未运行成功，失败原因是当前 Docker 中不存在既定独立 PostgreSQL 容器 `aiqa-v4-pg19-test`；没有把共享 5432 作为替代目标，也没有修改共享数据库。容器暂留供后续 A3 真实 PG+Redis 回归，完成后按无卷策略移除。
+
+```powershell
+docker pull redis/redis-stack-server@sha256:39adcbb083b240642cd5738a75c4959c0393ef2a40fa545f2e1c7b55798eeda4
+docker run -d --name aiqa-v4-redis-test-vector-20261128 --memory 128m --publish 127.0.0.1:56381:6379 --rm redis/redis-stack-server@sha256:39adcbb083b240642cd5738a75c4959c0393ef2a40fa545f2e1c7b55798eeda4
+$env:RUN_LIVE_REDIS_VECTOR_TESTS='1'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:56381/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_live_redis_vector_activation.py -q -x -rs --tb=short
+# 1 passed／1.06秒
+$env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-vector-20261128'; $env:QA_ISOLATED_REDIS_HOST_PORT='56381'; $env:QA_ISOLATED_REDIS_DATABASE='0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -m tests.isolated_live_services tests/test_isolated_live_services.py -q -x -rs --tb=short
+# 未进入测试：缺少 aiqa-v4-pg19-test（exit 1），共享 5432 未替代
+```
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1 | §944，承接§935、§912 | `redis_vector_store.py`；`test_live_redis_vector_activation.py`；`isolated_live_services.py` | 固定 RediSearch 容器能力核验、真实向量激活1 passed；完整 PG+Redis 预检因独立 PG 缺失未运行 | 独立 PG19/pgvector0.8.6 恢复后运行 A3 全部真实回归；容器清理、H07、A2、B/C/D/E/F 与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只恢复并验证独立 RediSearch 环境，不宣称 A3 或全系统完成；整体 goal 继续 active。
