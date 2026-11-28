@@ -1973,6 +1973,13 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                     "exitcode": process.exitcode, "worker": await h.redis.get(result_key),
                     "status": gate_task.status, "error_code": gate_task.error_code,
                 }
+            if repeat_pause:
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+                    running_retry = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
+                assert running_retry.status_code == 202, running_retry.text
+                assert running_retry.json()["task"]["id"] == resumed.id
+                assert running_retry.json()["task"]["status"] == "running"
+                assert await h.outbox.relay_once(queue) == 0
             before_ack = stages.get(origin.id, h.session_id, include_continuations=True)
             assert before_ack.phase == "runtime_submitted" and before_ack.result_reference is None
             if kill_before_asset:
@@ -2088,6 +2095,27 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         saved_stage = stages.get(origin.id, h.session_id, include_continuations=True)
         assert saved_stage.phase == "projected"
         if repeat_pause:
+            tasks_before = await h.tasks.list_session(h.session_id)
+            events_before = await h.store.list_events(h.session_id)
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"SELECT * FROM {h.settings.database.postgres_task_outbox_table} ORDER BY id")
+                outbox_before = cur.fetchall()
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+                late = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
+                assert late.status_code == 202, late.text
+                assert late.json()["task"]["id"] == resumed.id
+                assert late.json()["task"]["status"] == "recovery_required"
+                conflict = await client.post(f"/sessions/{h.session_id}/resume",
+                    json={**resume_payload, "reason": "different request with the same key"})
+                assert conflict.status_code == 409, conflict.text
+            assert await h.tasks.list_session(h.session_id) == tasks_before
+            assert await h.store.list_events(h.session_id) == events_before
+            assert await h.store.get_session(h.session_id) == completed_session
+            assert stages.get(origin.id, h.session_id, include_continuations=True) == saved_stage
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"SELECT * FROM {h.settings.database.postgres_task_outbox_table} ORDER BY id")
+                assert cur.fetchall() == outbox_before
+            assert int(await h.redis.get(f"{h.prefix}:native-resume-child-model-calls")) == 1
             assert [item.task_id for item in saved_stage.pause_resumes] == [first_resume.id, resumed.id]
             assert await h.tasks.get(first_resume.id) == first_resume
             from src.runtime.framework_message_stages import validate_message_stage

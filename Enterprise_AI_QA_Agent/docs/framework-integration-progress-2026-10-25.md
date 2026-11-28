@@ -37022,3 +37022,42 @@ python.exe -X utf8 -u -m pytest tests/test_agent_task_dispatch.py tests/test_fra
 | §11/H10；A2-2/A2-3 | §953，承接§952 | core/config、FrameworkTaskControl、PostgresAgentTaskStore、Dispatcher、env sample；test_framework_pause_requests与graph_input_asset；gitignore/维护契约 | API与resume红测→10目标绿；早期控制消费者75绿；最终78绿/218.03秒，0 skip/deselect；compileall/diff通过 | 迟到重试、其它操作类型/跨主机/自然租约、身份和完整A/B/C/D/E/F及发布门继续开放 | 本节与代码/测试/契约同一提交，ID见交付 |
 
 整体目标active，当前生产开关保持关闭。粗估整体仍需 **4–8周有效开发/验收**，外部身份/供应商/正式目标/发布等待另计。
+
+## 954. v4 §11/H10、A2-2/A2-3：恢复请求跨运行与终态的原回执幂等（2026-11-29）
+
+承接 §953 `a3e97de4a`。P0原精确审批/messages样本在§953最终78项中通过；不重开旧排序修复，不忽略messages。本步修复公共resume入口把请求幂等与当前暂停状态绑定的问题，不更改图执行、恢复/finalizer或状态机。
+
+### 红测、根因和采用机制
+
+先在真实 `second_before_asset` 连续暂停/OS强杀样本的最后，向已结算Session重复同一HTTP resume请求，断言返回原producer的recovery_required终态、同载荷无写入、不同reason为409。首次 **1 failed／42.79秒**，实际400 `Latest snapshot is not resumable.`。原回执仍在，但Dispatcher先读新的completed快照，尚未进入数据库幂等查询；运行中重试也会在paused owner读取处被拒绝。
+
+参考位置 → 解决的问题 → 采用方式：`PostgresAgentTaskStore.find_message_submission`与Dispatcher message入口 → 已受理意图不依赖最新执行材料 → 新增同类只读 `find_resume_submission`，以原Session/key定位回执，从原reference/binding/parent及请求计算原v1/v2哈希，再返回不含Worker token的AgentTaskRecord；writer和v2 claim共用 `_resume_input_hash`，不重算或覆盖持久证据。`项目借鉴/llm-testing-course/接口测试-通用篇.html` §1.3及`Agent轨迹与协议鲁棒性.html`幂等主题 → 同时验证键、载荷和副作用 → 补同键变更source/reason、哈希/引用漂移、完成后的下一暂停点和并发推进断言。
+
+新请求仍走原事务准入；只读miss不代表资格。在miss与读取checkpoint之间，另一个相同请求可能已提交且Worker推进状态；沿既有message入口对并发获胜回执的处理，在明确准入ValueError后只复查该意图一次，有回执才复用，未命中原错误继续抛出。没有复制恢复/调度分支、重新提交图或吞错，有结构化reuse/conflict日志。回执说明改为“请求已接收/查看当前状态”，避免已完成回执仍声称排队。
+
+### 目标验证与证据范围
+
+原强杀目标修复后 **1 passed／42.68秒**。扩展目标首次 **1 failed／7.82秒**（新增测试把公开AgentTaskRecord与Worker AgentTaskExecution直接作Pydantic类型全等）；修正为完整公开DTO投影比较后，另一断言同样误把list_session的Worker记录当公开DTO，**1 passed/1 failed／11.00秒**。按真实返回类型校正测试，不删状态、谱系或副作用断言。最终五个目标 **5 passed／47.42秒**：原生Worker运行中HTTP重试、完成后原recovery_required回执与不同reason409；legacy完成后原completed回执与不同source409；下一暂停点旧键不重用、新键正常准入；确定性并发miss→另一Worker完成→原请求返回原任务；原hash/reference漂移拒绝。全部来自真实共享PG/Redis，原生图与独立Worker不替换；模型本地替身，HTTP在父进程真实ASGI路由，尚非独立API部署进程。
+
+工作目录Agent_Server，固定 `E:/MiniConda3/envs/Agent/python.exe`；进程环境沿§953共享bigdata-major PG19/pgvector0.8.7、Redis8.12/RediSearch2.10.20/DB15。不启动/拉取镜像，不修改或重启服务，无付费调用。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[second_before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-late-resume-red-20261129.xml
+# 红1/42.79秒；修复后framework-late-resume-green-20261129.xml为绿1/42.68秒
+python.exe -X utf8 -u -m pytest tests/test_agent_task_dispatch.py::test_http_resume_is_atomic_idempotent_and_runs_only_in_worker tests/test_agent_task_dispatch.py::test_resume_receipt_miss_does_not_lose_a_concurrently_completed_request tests/test_agent_task_dispatch.py::test_resume_receipt_rejects_drift_without_creating_work 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[second_before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-resume-receipt-targets-verified-20261129.xml
+# 5 passed/47.42秒，0 skip/deselect
+python.exe -X utf8 -u -m pytest tests/test_agent_task_dispatch.py tests/test_framework_task_control.py tests/test_framework_route_rollback.py tests/test_framework_pause_requests.py tests/test_framework_graph_input_asset.py tests/test_runtime_binding_persistence.py tests/test_api_agent_worker_live.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-resume-receipt-consumers-20261129.xml
+# 174 passed、1 failed、5 skipped／325.09秒；失败为旧公共resume错误文案断言，见下
+python.exe -X utf8 -u -m pytest tests/test_runtime_binding_persistence.py -q -x -rs --tb=short --junitxml=.codex-logs/framework-resume-binding-contract-20261129.xml
+# 11 passed／9.60秒，0 skip/deselect
+```
+
+跨层首次完整结果保留：**174 passed／1 failed／5 skipped，325.09秒**。分文件为task_dispatch 28绿、task_control 18绿、route_rollback 24绿、pause_requests 9绿、graph_input_asset 83绿、runtime_binding_persistence 10绿/1失败、api_agent_worker_live 1绿/5skip、P0原精确样本1绿。失败是历史 `test_legacy_submission_cannot_continue_a_framework_bound_checkpoint[manual_resume]` 仍期待公共入口报“v2 continuation”；§953公共路由已选择v2，实际错误为“Framework resume requires its persisted native pause”，符合该无原生证据fixture。没有仅放宽正则：新增直接v1存储提交仍须报原v2拒绝的断言，公共路由精确要求持久native pause证据拒绝，仍断言任务为空、审批分支不变。完整binding模块复验 **11 passed／9.60秒，0 skip/deselect**。5个skip为未开启RUN_LIVE_API_AGENT_WORKER的UUID专用库与独立API/CLI/MySQL/PG/Redis/RustFS验收；未运行、未称通过，也没有据此关闭E3/E4。其它七个完整/选定模块合计164绿/5skip，不叠加binding模块已跑的10项和后续复验。
+
+五个改动Python文件compileall与限定diff check通过。环境未安装ruff/mypy，未新增依赖，独立lint/typecheck未执行。先只补无破坏性的内部读端口及维护契约；搜索消费方无前端字段变更。个人身份/正式裁决、自然短租约H07、独立API进程/跨主机、其它操作类型暂停、A3其余资源与完整A/B/C/D/E/F、E3/E4继续开放。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11/H10；A2-2/A2-3 | §954，承接§953 | Dispatcher、PostgresAgentTaskStore；test_agent_task_dispatch、graph_input_asset、runtime_binding_persistence；runtime-route-controls | 真实红1→原生绿1；五目标绿；跨层174绿/1旧文案失败/5skip保留，binding修正后全文件11绿；compileall/diff通过 | 其它暂停组合/独立API进程/自然租约/身份与全阶段验收仍开放 | 本节与代码/测试/契约同一提交，ID见交付 |
+
+整体目标active；粗估仍为 **4–8周有效开发/验收**，外部身份/供应商/正式目标/发布条件等待另计。

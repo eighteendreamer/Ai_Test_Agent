@@ -310,34 +310,26 @@ class AgentTaskDispatcher:
         payload: ResumeSessionRequest,
     ) -> AgentTaskAccepted:
         session = await self._sessions._require_session(session_id)
-        snapshot = await self._sessions._require_resume_snapshot(session_id)
         context = get_request_context()
-        command = AgentTaskCommand(
-            task_id=new_id("task"),
-            operation="manual_resume",
-            session_id=session_id,
-            turn_id=self._sessions._resume_turn_id(snapshot),
-            project_id=session.project_id,
-            request_id=context.request_id if context else new_id("req"),
-            trace_id=context.trace_id if context else new_id("trace"),
-            run_id=context.run_id if context else None,
-            run_item_id=context.run_item_id if context else None,
-            reference_id=snapshot.id,
-        )
-        if (snapshot.graph_state.get("context_bundle") or {}).get("runtime_binding") is not None:
-            binding, predecessor = await self._tasks.get_framework_pause_resume_context(session_id, snapshot.id)
-            scope = ("trace_id", "project_id", "run_id", "run_item_id", "root_trace_id")
-            command = AgentTaskCommandV2(
-                **command.model_dump(exclude={"schema_version", "parent_task_id", "payload", *scope}),
-                **{name: getattr(predecessor, name) for name in scope},
-                runtime_binding=binding, parent_task_id=predecessor.id)
-        key = payload.client_request_id or command.request_id
-        task = await self._tasks.submit_resume(
-            command,
-            payload,
-            idempotency_key=key,
-        )
-        self._record_submission(command)
+        request_id = context.request_id if context else new_id("req")
+        key = payload.client_request_id or request_id
+        task = await self._tasks.find_resume_submission(session_id, payload, idempotency_key=key)
+        if task is None:
+            try:
+                task = await self._admit_resume(session, payload, request_id=request_id, context=context, key=key)
+            except ValueError:
+                # Another request may commit and its Worker advance the pause
+                # after our receipt miss. Recheck that one immutable intent;
+                # never reconstruct a continuation from the newer checkpoint.
+                task = await self._tasks.find_resume_submission(session_id, payload, idempotency_key=key)
+                if task is None:
+                    raise
+                LOGGER.info("agent_resume_concurrent_receipt_reused", extra={"session_id": session_id,
+                    "task_id": task.id, "task_status": task.status})
+        else:
+            LOGGER.info("agent_resume_receipt_reused", extra={"session_id": session_id,
+                "task_id": task.id, "task_status": task.status})
+        self._record_submission(task)
         LOGGER.info(
             "agent_resume_task_submitted",
             extra={
@@ -353,7 +345,35 @@ class AgentTaskDispatcher:
         )
         return await self._accepted(
             task,
-            "恢复任务已排队，执行状态请查看编排轨迹。",
+            "恢复请求已接收，当前执行状态请查看任务回执与编排轨迹。",
+        )
+
+    async def _admit_resume(self, session, payload, *, request_id, context, key):
+        session_id = session.id
+        snapshot = await self._sessions._require_resume_snapshot(session_id)
+        command = AgentTaskCommand(
+            task_id=new_id("task"),
+            operation="manual_resume",
+            session_id=session_id,
+            turn_id=self._sessions._resume_turn_id(snapshot),
+            project_id=session.project_id,
+            request_id=request_id,
+            trace_id=context.trace_id if context else new_id("trace"),
+            run_id=context.run_id if context else None,
+            run_item_id=context.run_item_id if context else None,
+            reference_id=snapshot.id,
+        )
+        if (snapshot.graph_state.get("context_bundle") or {}).get("runtime_binding") is not None:
+            binding, predecessor = await self._tasks.get_framework_pause_resume_context(session_id, snapshot.id)
+            scope = ("trace_id", "project_id", "run_id", "run_item_id", "root_trace_id")
+            command = AgentTaskCommandV2(
+                **command.model_dump(exclude={"schema_version", "parent_task_id", "payload", *scope}),
+                **{name: getattr(predecessor, name) for name in scope},
+                runtime_binding=binding, parent_task_id=predecessor.id)
+        return await self._tasks.submit_resume(
+            command,
+            payload,
+            idempotency_key=key,
         )
 
     async def submit_headless(

@@ -185,6 +185,39 @@ class PostgresAgentTaskStore:
                 return AgentTaskRecord.model_validate(row) if row is not None else None
         return await asyncio.to_thread(read)
 
+    async def find_resume_submission(self, session_id: str, payload: ResumeSessionRequest, *,
+                                     idempotency_key: str) -> AgentTaskRecord | None:
+        """Return the original receipt independently of the current checkpoint.
+
+        Like message receipt reads, a miss grants no admission rights. New
+        submissions still recheck their exact v1/v2 digest under Session locks.
+        """
+        def read():
+            with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+                cur.execute("SET TRANSACTION READ ONLY")
+                cur.execute(f"SELECT * FROM {self._tasks} WHERE session_id=%s AND idempotency_key=%s",
+                    (session_id, self._idempotency_key("manual_resume", idempotency_key)))
+                row = cur.fetchone()
+                if row is None:
+                    return None
+                try:
+                    if row["operation"] != "manual_resume" or not row["reference_id"]:
+                        raise ValueError("Resume receipt has a different operation or no reference")
+                    binding = RuntimeBinding.model_validate(row["runtime_binding"]) if row["runtime_binding"] else None
+                    original = (FrameworkManualResumeTaskInput.model_validate(row["input_payload"]).request
+                        if binding else ResumeSessionRequest.model_validate(row["input_payload"]))
+                    serialized = payload.model_dump(mode="json")
+                    if (original.model_dump(mode="json") != serialized
+                        or row["input_hash"] != self._resume_input_hash(serialized, reference_id=row["reference_id"],
+                            binding=binding, parent_task_id=row["parent_task_id"])):
+                        raise ValueError("Resume receipt differs from its original request identity")
+                except (TypeError, ValueError) as exc:
+                    logger.warning("agent_resume_receipt_conflict", extra={"session_id": session_id,
+                        "task_id": row["id"], "error_type": type(exc).__name__})
+                    raise AgentSubmissionConflict("Submission ID already belongs to different resume input") from exc
+                return AgentTaskRecord.model_validate(row)
+        return await asyncio.to_thread(read)
+
     async def submit_resume(
         self,
         command: AgentTaskCommand | AgentTaskCommandV2,
@@ -942,11 +975,7 @@ class PostgresAgentTaskStore:
             raise ValueError("Manual resume command requires its checkpoint reference")
         serialized = payload.model_dump(mode="json")
         effective_key = self._idempotency_key("manual_resume", idempotency_key)
-        content_hash = self._input_hash(
-            "manual_resume",
-            serialized,
-            reference_id=command.reference_id,
-        )
+        content_hash = self._resume_input_hash(serialized, reference_id=command.reference_id)
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             session = self._lock_session(cur, command.session_id)
             existing = self._find_idempotent(
@@ -1047,11 +1076,8 @@ class PostgresAgentTaskStore:
             raise ValueError("Framework resume command identity is invalid")
         serialized = payload.model_dump(mode="json")
         effective_key = self._idempotency_key("manual_resume", idempotency_key)
-        content_hash = self._input_hash(
-            "manual_resume_v2",
-            {"runtime_binding_fingerprint": binding.fingerprint, "payload": serialized},
-            reference_id=f"{command.parent_task_id}:{command.reference_id}",
-        )
+        content_hash = self._resume_input_hash(serialized, reference_id=command.reference_id,
+            binding=binding, parent_task_id=command.parent_task_id)
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             configure_runtime_owner_transaction(cur, self._settings)
             session = self._lock_session(cur, command.session_id)
@@ -1397,6 +1423,14 @@ class PostgresAgentTaskStore:
         return PostgresAgentTaskStore._input_hash("message_v2", identity)
 
     @staticmethod
+    def _resume_input_hash(payload, *, reference_id, binding=None, parent_task_id=None):
+        if binding is None:
+            return PostgresAgentTaskStore._input_hash("manual_resume", payload, reference_id=reference_id)
+        return PostgresAgentTaskStore._input_hash("manual_resume_v2",
+            {"runtime_binding_fingerprint": binding.fingerprint, "payload": payload},
+            reference_id=f"{parent_task_id}:{reference_id}")
+
+    @staticmethod
     def _input_hash(operation: str, payload: dict, *, reference_id: str | None = None) -> str:
         hash_payload = payload if operation == "message" else {
             "operation": operation,
@@ -1477,12 +1511,8 @@ class PostgresAgentTaskStore:
             task_input = FrameworkManualResumeTaskInput.model_validate(row["input_payload"])
             request = task_input.request
             intent = task_input.continuation
-            expected_hash = self._input_hash(
-                "manual_resume_v2",
-                {"runtime_binding_fingerprint": binding.fingerprint,
-                    "payload": request.model_dump(mode="json")},
-                reference_id=f"{row['parent_task_id']}:{row['reference_id']}",
-            )
+            expected_hash = self._resume_input_hash(request.model_dump(mode="json"),
+                reference_id=row["reference_id"], binding=binding, parent_task_id=row["parent_task_id"])
             if expected_hash != row["input_hash"]:
                 raise ValueError("resume input digest changed")
             cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR UPDATE",

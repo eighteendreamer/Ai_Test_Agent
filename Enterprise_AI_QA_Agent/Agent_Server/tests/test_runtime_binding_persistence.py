@@ -230,6 +230,7 @@ async def test_busy_owner_lock_defers_claim_without_consuming_an_attempt(harness
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["manual_resume", "approval_resume"])
 async def test_legacy_submission_cannot_continue_a_framework_bound_checkpoint(harness, operation):
+    from src.schemas.agent_task import AgentTaskCommand
     from src.schemas.session import ApprovalDecisionRequest, ResumeSessionRequest, ToolApprovalStatus
 
     if operation == "manual_resume":
@@ -238,6 +239,13 @@ async def test_legacy_submission_cannot_continue_a_framework_bound_checkpoint(ha
         selected = make_binding(harness.session_id, turn_id)
         snapshot.graph_state["context_bundle"] = {"runtime_binding": selected.model_dump(mode="json")}
         await harness.store.save_snapshot(harness.session_id, snapshot)
+        # The public dispatcher now selects v2, but a direct legacy writer must
+        # still reject the bound snapshot, even before checking native proof.
+        command = AgentTaskCommand(task_id=f"legacy-resume-{uuid4().hex}", operation="manual_resume",
+            session_id=harness.session_id, turn_id=turn_id, project_id=None,
+            request_id="legacy-resume-request", trace_id="legacy-resume-trace", reference_id=snapshot.id)
+        with pytest.raises(AgentSubmissionConflict, match="v2 continuation"):
+            await harness.tasks.submit_resume(command, ResumeSessionRequest(), idempotency_key=command.request_id)
         submit = harness.dispatcher.submit_resume(harness.session_id, ResumeSessionRequest())
     else:
         approval = await prepare_pending_approval(harness)
@@ -247,7 +255,8 @@ async def test_legacy_submission_cannot_continue_a_framework_bound_checkpoint(ha
         await harness.store.save_session(session)
         submit = harness.dispatcher.submit_approval(harness.session_id, approval.id,
             ApprovalDecisionRequest(decision=ToolApprovalStatus.approved))
-    with pytest.raises(AgentSubmissionConflict, match="v2 continuation"):
+    expected = "persisted native pause" if operation == "manual_resume" else "v2 continuation"
+    with pytest.raises(AgentSubmissionConflict, match=expected):
         await submit
     assert await harness.tasks.list_session(harness.session_id) == []
     if operation == "approval_resume":

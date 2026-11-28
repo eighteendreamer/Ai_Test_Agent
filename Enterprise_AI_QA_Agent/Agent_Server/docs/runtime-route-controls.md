@@ -3053,3 +3053,11 @@ scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入�
 pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或
 替换谱系。关闭新暂停开关不阻止已持久暂停的 v2 继续；legacy resume 继续使用原 v1 入口。
 生产配置未开启该开关；内部公共路由测试不等同发布/E4、跨主机、审批或正式用例暂停验收。
+
+§954 的 `/resume` 先按 Session 与原 client_request_id（未提供时为 request_id）读取已提交
+回执，再为新请求获取当前暂停点。相同输入返回原任务的当前状态，即使 Worker 已领取、
+已完成或原任务为 recovery_required；不把后继 completed 改写到原任务。相同键的不同
+reason/source 或原 reference/binding/parent/hash 漂移返回409。v1/v2读取、准入和v2领取共用
+原哈希规则，没有更换已保存摘要或重置终态。查询miss不赋予执行权；若并发获胜者使当前
+暂停点推进，只再次读取该请求回执，未找到时保留原准入错误。新请求仍通过原事务准入，
+旧键不会恢复新的暂停点，不增加任务、Outbox、事件、图/模型调用。

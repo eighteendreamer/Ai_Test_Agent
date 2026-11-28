@@ -36,6 +36,7 @@ from src.runtime.postgres_task_outbox import PostgresTaskOutbox
 from src.runtime.redis_task_worker import RedisTaskWorker
 from src.runtime.resource_lease_manager import RedisResourceLeaseManager, ResourceLeaseRenewal
 from src.runtime.task_deferred import TaskDeferred
+from src.schemas.agent_task import AgentTaskRecord
 from src.schemas.session import (
     ApprovalDecisionRequest,
     HeadlessExecutionRequest,
@@ -478,6 +479,83 @@ async def test_http_resume_is_atomic_idempotent_and_runs_only_in_worker(harness)
     session = await h.store.get_session(h.session_id)
     assert [message.content for message in session.messages] == ["worker-resume-result"]
     assert "turn_lease_token" not in session.metadata
+    tasks_before = await h.tasks.list_session(h.session_id)
+    events_before = await h.store.list_events(h.session_id)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+        late = await client.post(f"/sessions/{h.session_id}/resume", json=resume.model_dump(mode="json"))
+        assert late.status_code == 202, late.text
+        assert late.json()["task"]["id"] == completed.id
+        assert late.json()["task"]["status"] == "completed"
+        conflict = await client.post(f"/sessions/{h.session_id}/resume",
+            json={**resume.model_dump(mode="json"), "source": "different-source"})
+        assert conflict.status_code == 409, conflict.text
+    assert await h.tasks.list_session(h.session_id) == tasks_before
+    assert await h.store.list_events(h.session_id) == events_before
+    assert await h.store.get_session(h.session_id) == session
+    assert h.runtime.resume_calls == [(snapshot.id, "continue the checkpoint")]
+    # A subsequent pause is a different intent. Reusing the old key must not
+    # resume it; a fresh key is admitted by the unchanged transaction path.
+    next_snapshot = await prepare_resumable_session(h)
+    old = await h.dispatcher.submit_resume(h.session_id, resume)
+    assert old.task == AgentTaskRecord.model_validate(completed.model_dump())
+    new = await h.dispatcher.submit_resume(h.session_id, resume.model_copy(update={"client_request_id": "next-resume"}))
+    assert new.task.id != completed.id and new.task.reference_id == next_snapshot.id
+
+
+@pytest.mark.asyncio
+async def test_resume_receipt_miss_does_not_lose_a_concurrently_completed_request(harness, monkeypatch):
+    h = harness
+    snapshot = await prepare_resumable_session(h)
+    payload = ResumeSessionRequest(reason="concurrent continue", client_request_id="resume-race")
+    reached, release = asyncio.Event(), asyncio.Event()
+    require_snapshot = h.sessions._require_resume_snapshot
+
+    async def delayed_snapshot(session_id):
+        reached.set()
+        await release.wait()
+        return await require_snapshot(session_id)
+
+    monkeypatch.setattr(h.sessions, "_require_resume_snapshot", delayed_snapshot)
+    loser = asyncio.create_task(h.dispatcher.submit_resume(h.session_id, payload))
+    try:
+        await asyncio.wait_for(reached.wait(), 5)
+        monkeypatch.setattr(h.sessions, "_require_resume_snapshot", require_snapshot)
+        winner = await h.dispatcher.submit_resume(h.session_id, payload)
+        assert await h.outbox.relay_once(h.queue) == 1
+        worker = RedisTaskWorker(h.queue, consumer="resume-race-worker",
+            handler=lambda item: h.dispatcher.handle(item, worker_id="resume-race-worker"), block_ms=0)
+        assert await worker.run_once() == 1
+        completed = await h.tasks.get(winner.task.id)
+        assert completed.status == "completed"
+        events = await h.store.list_events(h.session_id)
+        release.set()
+        assert (await asyncio.wait_for(loser, 5)).task == AgentTaskRecord.model_validate(completed.model_dump())
+        assert await h.store.list_events(h.session_id) == events
+        assert await h.tasks.list_session(h.session_id) == [completed]
+        assert h.runtime.resume_calls == [(snapshot.id, "concurrent continue")]
+    finally:
+        release.set()
+        await asyncio.gather(loser, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,value", [("input_hash", "0" * 64), ("reference_id", "foreign-snapshot")])
+async def test_resume_receipt_rejects_drift_without_creating_work(harness, field, value):
+    h = harness
+    await prepare_resumable_session(h)
+    payload = ResumeSessionRequest(client_request_id="resume-drift")
+    receipt = await h.dispatcher.submit_resume(h.session_id, payload)
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {h.tasks._tasks} SET {field}=%s WHERE id=%s", (value, receipt.task.id))
+    before = await h.tasks.list_session(h.session_id)
+    events = await h.store.list_events(h.session_id)
+    with pytest.raises(AgentSubmissionConflict, match="different resume input"):
+        await h.dispatcher.submit_resume(h.session_id, payload)
+    assert await h.tasks.list_session(h.session_id) == before
+    assert await h.store.list_events(h.session_id) == events
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT count(*) AS count FROM {h.settings.database.postgres_task_outbox_table}")
+        assert cur.fetchone()["count"] == 1
 
 
 @pytest.mark.asyncio
