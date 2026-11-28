@@ -36891,3 +36891,24 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 | A3／H06／§10.1/§11 | §949，承接§948、§817 | `test_case_embedding_replica.py`；CaseEmbeddingReplicaService；Postgres receipt/proof；RedisVectorStore | 真实 PG19/pgvector0.8.7 + Redis8.12/RediSearch2.10.20；27 passed/0 skip；清理核验通过 | receipts/application/reconciliation/settlement 其它模块、真实 provider、跨主机/容量、P0/H07、A2、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只关闭 Case embedding replica 这一消费者模块，不宣称 A3 或全系统完成；整体 goal 继续 active。
+
+## 950. v4 A3／H06／§10.1、§11：共享环境 Case 副本回执、原子应用与结算消费者（2026-11-28）
+
+承接 §949 `8346f508c`，本步沿用户指定的 `bigdata-major`，不创建容器、不拉镜像、不修改或重启服务。目标为 PG19 `127.0.0.1:5432/QA_Agent`（pgvector 0.8.7）、Redis8.12/RediSearch2.10.20 `127.0.0.1:6379/0`。既有 fixture 使用随机表/索引/键与 finally 清理，provider 均为受控替身。
+
+实际命令均在 Agent_Server，Python 为 `E:/MiniConda3/envs/Agent/python.exe`，显式设置 `RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__POSTGRES_HOST=127.0.0.1 DATABASE__POSTGRES_PORT=5432 DATABASE__POSTGRES_DATABASE=QA_Agent DATABASE__REDIS_URL=redis://127.0.0.1:6379/0`，凭据沿现有环境而不写入记录：
+
+```powershell
+python.exe -X utf8 -m pytest tests/test_case_embedding_replica_receipts.py -q -x -rs --tb=short
+# 24 passed／30.02秒，0 skip/deselect
+python.exe -X utf8 -u -m pytest tests/test_case_embedding_application.py tests/test_case_embedding_reconciliation.py tests/test_case_embedding_settlement_recovery.py -q -x -rs --tb=short --junitxml=.codex-logs/a3-shared-application-recovery-20261128.xml
+# 112 passed／165.55秒，0 skip/deselect
+```
+
+覆盖实际目标读回后的 durable receipt、确认提交 ACK loss、旧 receipt/owner 拒绝、向量与 application proof 原子提交/回滚、只读 observation、settlement successor/outbox、独立进程强杀与不重发 provider。收尾只读确认 DB0 `FT._LIST=[]`、`DBSIZE=0`，未执行全库清理。没有行为变更，不人为回退既有实现制造红灯。当前结果不代表原固定 0.8.6 环境、真实 embedding provider、长期容量或跨主机验收。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1/§11 | §950，承接§949 | test_case_embedding_replica_receipts/application/reconciliation/settlement_recovery | 24＋112 passed，0 skip/deselect；真实共享 PG/Redis、独立进程，受控 provider；DB0 无测试残留 | 其它资源清理、真实供应商、长稳/跨主机、A2资产前强杀、H07、B/C/D/E/F和全系统仍开放 | 本节单独提交，ID见交付 |
+
+整体目标保持 active。下一步为 A2 pause RuntimeResultAsset 写入前 OS 强杀，新增真实测试已复现冷 Worker 无 successor 的失败，根因核验与修复证据记录于后续章节。
