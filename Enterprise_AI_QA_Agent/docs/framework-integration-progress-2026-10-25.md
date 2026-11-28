@@ -36872,3 +36872,22 @@ $env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $
 | A3／H06／§10.1 | §948，承接§947、§817 | `test_live_test_case_embedding_pipeline.py`；TestCase embedding store；RedisVectorStore | 4096 维 PG/RediSearch pipeline 1 passed；provider 为受控替身；资源清理核验通过 | 其它 A3 副本/清理与未知效果、真实 provider、跨主机/容量、P0/H07、A2、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只关闭当前共享环境的 TestCase embedding pipeline 窄出口，不宣称 A3 或全系统完成；整体 goal 继续 active。
+
+## 949. v4 A3／H06／§10.1、§11：共享 Case embedding replica 完整消费者回归（2026-11-28）
+
+承接 §948，运行 `test_case_embedding_replica.py` 当前完整真实模块。测试沿现有 Case embedding replica service、PostgreSQL receipt/source proof、RediSearch target 和独立 producer/CLI 入口，覆盖正常写入、ACK loss、source/postimage drift、取消后查询、独立 producer kill、未知结果和不授予 provider 重发权限；本步没有修改生产代码、schema 或外部 provider。
+
+### TDD 与实际验证
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_case_embedding_replica.py -q -x -rs --tb=short
+# 27 passed／50.30秒，0 skip/deselect
+```
+
+收尾只读核验共享 Redis DB0 `DBSIZE=0`、`FT._LIST=[]`，PG 中本轮 `test*` 临时关系计数为 0。Provider 仍为仓库受控替身，不等同真实 embedding provider 或跨主机 Worker。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1/§11 | §949，承接§948、§817 | `test_case_embedding_replica.py`；CaseEmbeddingReplicaService；Postgres receipt/proof；RedisVectorStore | 真实 PG19/pgvector0.8.7 + Redis8.12/RediSearch2.10.20；27 passed/0 skip；清理核验通过 | receipts/application/reconciliation/settlement 其它模块、真实 provider、跨主机/容量、P0/H07、A2、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只关闭 Case embedding replica 这一消费者模块，不宣称 A3 或全系统完成；整体 goal 继续 active。
