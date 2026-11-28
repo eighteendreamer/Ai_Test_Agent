@@ -58,6 +58,14 @@ def native_pause_control_api_process(settings, prefix, ready_key, stop_key):
         _run_pause_control_api(settings, prefix, ready_key, stop_key)
 
 
+def release_context_worker_process(settings, prefix, configuration, source_release, directory, result_key, legacy):
+    """Keep cross-Turn release runtime reconstruction inside the diagnostic scope."""
+    with framework_worker_diagnostics():
+        from tests.test_framework_release_binding import _run_release_context_worker
+
+        _run_release_context_worker(settings, prefix, configuration, source_release, directory, result_key, legacy)
+
+
 def controlled_case_wait_worker_process(settings, config, prefix, raw, gate, mode):
     """Diagnose cold imports before entering the isolated formal Worker."""
     with framework_worker_diagnostics() as started:

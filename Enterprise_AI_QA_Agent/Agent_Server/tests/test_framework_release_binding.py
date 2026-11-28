@@ -613,55 +613,259 @@ async def test_prepared_api_idempotency_is_not_an_execution_digest_bypass(admiss
     assert (await h.calls.snapshot(task.runtime_binding)).reserved_calls == 0
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("selection", ["explicit", "auto", "session_preference"])
-@pytest.mark.parametrize("preparation", ["captured", "external", "external_v3"])
-async def test_http_prepared_release_runs_full_context_graph_and_commits_original_assets(admission,
-        isolate_recovery_stores, current_source_release, tmp_path, monkeypatch, selection, preparation, formal_project):
-    import httpx
+def full_context_components(directory, projects):
     import shutil
-    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
-    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
-    from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy
-    from src.application.models.model_runtime_service import ModelRuntimeService
-    from src.application.runtime.runtime_service import RuntimeService
-    from src.application.runtime.tool_job_service import ToolJobService
-    from src.application.runtime.tool_runtime_service import ToolRuntimeService
-    from src.infrastructure.redis_task_queue import QueuedTask, RedisTaskQueue
-    from src.runtime.control import RuntimeControlRegistry
-    from src.runtime.framework_message_stages import FrameworkMessageStages
-    from src.runtime.framework_approval_projection import FrameworkApprovalProjection
-    from src.runtime.postgres_tool_job_store import PostgresToolJobStore
-    from src.runtime.redis_task_worker import RedisTaskWorker
     from src.application.skills.skill_runtime_service import SkillRuntimeService
     from src.registry.modes import ModeRegistry
     from src.registry.skills import SkillRegistry
-    from src.schemas.framework_graph_input import parse_graph_input_asset
-    from src.schemas.project import ProjectUpdateRequest
-    from tests.test_agent_task_dispatch import payload
-    from tests.test_framework_chat_models import _config, _provider
-    from tests.test_framework_turn_context import assembly_components, build_assembly
+    from tests.test_framework_turn_context import assembly_components
 
-    h = admission
-    external = preparation != "captured"
-    reservation_version = 2 if preparation == "external_v3" else 1
-    h.settings.database.postgres_tool_artifact_table = h.prefix + "_artifacts"
-    projects, project = formal_project.service, formal_project.project
-    h.sessions._project_service = projects
-    job_store = PostgresToolJobStore(h.settings)
-    jobs = ToolJobService(job_store)
-    provider = DeepAgentCheckpointProvider(h.settings)
-    parts = assembly_components(tmp_path)
+    parts = assembly_components(directory)
     parts.project_service = projects
-    # HTTP orchestration adds the real mode's defaults. The small context-unit
-    # fixture has only tdd-review; supply the actual additional source bodies
-    # instead of weakening the production missing-Skill error or routing.
     source_skills = SkillRegistry().skills_root
     for key in ModeRegistry().get("code_review").default_skill_keys:
         if key != "tdd-review":
             shutil.copytree(source_skills / key, parts.skill_registry.skills_root / key)
     parts.skill_registry = SkillRegistry(skills_root=parts.skill_registry.skills_root)
     parts.skill_runtime_service = SkillRuntimeService(parts.skill_registry)
+    return parts
+
+
+def full_context_runtime(settings, parts, models, jobs, provider, calls, store, *, legacy=False):
+    from src.application.deep_agents.runtime_adapter import DeepAgentRuntimeAdapter
+    from src.application.models.framework_model_call_policy import FrameworkModelCallPolicy
+    from src.application.runtime.runtime_service import RuntimeService
+    from src.application.runtime.tool_runtime_service import ToolRuntimeService
+    from src.graph.builder import build_agent_graph
+    from src.runtime.control import RuntimeControlRegistry
+    from src.runtime.framework_approval_projection import FrameworkApprovalProjection
+    from tests.test_framework_turn_context import build_assembly
+
+    tools = ToolRuntimeService(tool_job_service=jobs)
+    control = RuntimeControlRegistry()
+    assembly = build_assembly(parts)
+    graph = (build_agent_graph(**{key: getattr(parts, key) for key in (
+        "agent_registry", "tool_registry", "model_registry", "skill_registry", "skill_runtime_service",
+        "memory_runtime_service", "mcp_runtime_service", "test_case_embedding_service", "permission_service",
+        "prompt_assembly_service")}, model_runtime_service=models, tool_runtime_service=tools,
+        runtime_control=control, tool_job_service=jobs, turn_context_assembly=assembly) if legacy else None)
+    owned = (None if legacy else DeepAgentRuntimeAdapter(model_resolver=models.resolve_langchain_chat_model,
+        checkpointer_factory=provider.open, model_call_policy=FrameworkModelCallPolicy(
+            calls=calls, model_config_resolver=models.get_model_config)))
+    return RuntimeService(graph=graph, model_runtime_service=models, tool_runtime_service=tools,
+        tool_registry=parts.tool_registry, runtime_control=control, tool_job_service=jobs,
+        framework_approval_projection=FrameworkApprovalProjection(settings, sessions=store, jobs=jobs),
+        deep_agent_enabled=not legacy, deep_agent_new_turns_enabled=False, deep_agent_bound_runtime_adapter=owned,
+        turn_context_assembly=assembly, permission_service=parts.permission_service,
+        agent_registry=parts.agent_registry, skill_registry=parts.skill_registry,
+        deep_agent_governed_tools_enabled=True)
+
+
+def _run_release_context_worker(settings, prefix, configuration, source_release, directory, result_key, legacy):
+    """Reconstruct both actual runtimes; only retrieval/provider ports are local fixtures."""
+    import asyncio
+    import os
+    from types import SimpleNamespace
+    from redis.asyncio import Redis
+    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+    from src.application.models.model_runtime_service import ModelRuntimeService
+    from src.application.projects.project_service import ProjectService
+    from src.application.projects.project_store import PostgresProjectStore
+    from src.application.runtime.tool_job_service import ToolJobService
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+    from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+    from src.runtime.redis_task_worker import RedisTaskWorker
+    from src.runtime.resource_lease_manager import RedisResourceLeaseManager
+    from tests.test_agent_task_dispatch import build_services, Runtime
+
+    async def run():
+        redis = Redis.from_url(settings.database.redis_url, decode_responses=True)
+        resources = RedisResourceLeaseManager(settings.database.redis_url, key_prefix=prefix, client=redis)
+        await resources.connect()
+        store, tasks, sessions, dispatcher = build_services(settings, Runtime(), resources)
+        projects = ProjectService(store=PostgresProjectStore(settings))
+        sessions._project_service = projects
+        parts = full_context_components(directory, projects)
+        models = ModelRuntimeService(SimpleNamespace(get_runtime_config=lambda key: configuration), settings)
+        jobs = ToolJobService(PostgresToolJobStore(settings))
+        provider = DeepAgentCheckpointProvider(settings)
+        calls = PostgresFrameworkModelCalls(settings)
+        sessions._runtime_service = full_context_runtime(settings, parts, models, jobs, provider, calls, store, legacy=legacy)
+        dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities.from_release(*source_release, deepagents_available=True))
+        dispatcher._framework_model_calls = calls
+        queue = RedisTaskQueue(settings.database.redis_url,
+            stream=settings.orchestration.agent_task_stream if legacy else settings.orchestration.agent_task_v2_stream,
+            group="test" if legacy else "prepared-http", client=redis)
+        await queue.connect()
+        errors = []
+
+        async def handle(item):
+            try:
+                handler = dispatcher.handle if legacy else dispatcher.handle_v2
+                await handler(item, worker_id="release-context-legacy" if legacy else "release-context-framework")
+            except BaseException as exc:
+                errors.append(type(exc).__name__)
+                raise
+
+        try:
+            processed = await RedisTaskWorker(queue, consumer="release-context-worker", handler=handle, block_ms=1).run_once()
+            await redis.set(result_key, json.dumps({"pid": os.getpid(), "processed": processed,
+                "errors": errors, "reads": [kind for kind, _ in parts.reads]}))
+            assert processed == 1 and not errors
+        finally:
+            await provider.close()
+            await queue.close()
+            await resources.close()
+            await redis.aclose()
+
+    asyncio.run(run())
+
+
+async def exercise_release_context_rebuild(h, source_release, directory, config,
+        dispatcher, requests, original_body, original_task, original_stage, original_budget):
+    import asyncio
+    import multiprocessing
+    import httpx
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.framework_message_stages import FrameworkMessageStages
+    from src.schemas.framework_graph_input import parse_graph_input_asset
+    from tests.framework_worker_diagnostics import release_context_worker_process
+
+    original_session = await h.store.get_session(h.session_id)
+    transcript = original_session.metadata["framework_transcript_asset"]
+    assert transcript["source_turn_id"] == original_task.turn_id and transcript["schema_version"] == 3
+    process = None
+    framework_queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="prepared-http", client=h.redis)
+    await framework_queue.connect()
+    try:
+        async def consume_in_cold_worker(legacy, label):
+            nonlocal process
+            result_key = f"{h.prefix}:release-context:{label}"
+            process = multiprocessing.get_context("spawn").Process(target=release_context_worker_process,
+                args=(h.settings, h.prefix, config, source_release, directory / label, result_key, legacy))
+            process.start()
+            await asyncio.to_thread(process.join, 90)
+            observed = await h.redis.get(result_key)
+            assert process.exitcode == 0, {"exitcode": process.exitcode, "result": observed}
+            evidence = json.loads(observed or "{}")
+            assert evidence["pid"] == process.pid != os.getpid()
+            assert evidence["processed"] == 1 and evidence["errors"] == []
+            process.close()
+            process = None
+            return evidence
+
+        # The original public legacy admission feeds an actual StateGraph in
+        # its own process, rather than appending synthetic business messages.
+        h.app.state.agent_task_dispatcher = h.dispatcher
+        legacy_body = {"content": "RELEASE_LEGACY_MIDDLE_INPUT", "model_key": "fake", "mode_key": "default",
+            "agent_key": "context-reviewer", "metadata": {"client_message_id": "release-legacy-middle"}}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+            response = await client.post(f"/sessions/{h.session_id}/messages", json=legacy_body)
+        assert response.status_code == 202, response.text
+        legacy_task = await h.tasks.get(response.json()["task"]["id"])
+        assert legacy_task.runtime_binding is None
+        assert await h.outbox.relay_once(h.queue) == 1
+        await consume_in_cold_worker(True, "legacy")
+        completed_legacy = await h.tasks.get(legacy_task.id)
+        assert completed_legacy.status == "completed", (completed_legacy.status, completed_legacy.error_code)
+        assert completed_legacy.worker_id == "release-context-legacy" and completed_legacy.attempt_no == 1
+        assert len(requests) == 2
+        assert json.dumps(requests[-1]["body"], ensure_ascii=False).count(legacy_body["content"]) == 1
+        middle_session = await h.store.get_session(h.session_id)
+        assert middle_session.metadata["framework_transcript_asset"] == transcript
+        legacy_messages = [message for message in middle_session.messages if message.metadata.get("turn_id") == legacy_task.turn_id]
+        assert [message.role.value for message in legacy_messages] == ["user", "assistant"]
+        assert [message.content for message in legacy_messages] == [legacy_body["content"], "fixture answer"]
+
+        # The same configured release loader captures a NEW Turn; no historic
+        # task/binding is changed to make a newer graph run.
+        h.app.state.agent_task_dispatcher = dispatcher
+        new_body = {**original_body, "content": "SECOND_COLD_FRAMEWORK_INPUT",
+            "metadata": {"client_message_id": "release-cold-next-turn"}}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+            response = await client.post(f"/sessions/{h.session_id}/messages", json=new_body)
+        assert response.status_code == 202, response.text
+        new_task = await h.tasks.get(response.json()["task"]["id"])
+        assert new_task.runtime_binding.release_reference == original_task.runtime_binding.release_reference
+        assert new_task.runtime_binding.binding_id != original_task.runtime_binding.binding_id
+        assert new_task.runtime_binding.runtime_version == "v2.3.0"
+        assert new_task.turn_id != original_task.turn_id
+        assert await h.outbox.relay_once(framework_queue) == 1
+        evidence = await consume_in_cold_worker(False, "framework")
+        assert evidence["reads"] == ["observations", "memory", "cases", "mcp", "settings"]
+        new_task = await h.tasks.get(new_task.id)
+        assert new_task.status == "completed", (new_task.status, new_task.error_code)
+        assert new_task.worker_id == "release-context-framework" and new_task.attempt_no == 1
+        assert len(requests) == 3
+        wire = json.dumps(requests[-1]["body"], ensure_ascii=False)
+        for marker in ("ORIGINAL_CURRENT_INPUT", "RELEASE_LEGACY_MIDDLE_INPUT", "SECOND_COLD_FRAMEWORK_INPUT",
+            "FROZEN_SKILL_BODY", "MUTATED_PROJECT_BODY", "OBSERVATION_CONTEXT", "MEMORY_CONTEXT",
+            "MCP_CONTEXT", "CASE_CONTEXT", "ATTACHMENT_CONTEXT"):
+            assert wire.count(marker) == 1, marker
+        assert all(marker not in wire for marker in ("FORGED_PROJECT_BODY", "PRIVATE_PROJECT_AUTHOR", "MUTATED_SKILL_BODY"))
+        assert sum(item.get("role") == "assistant" and item.get("content") == "fixture answer"
+            for item in requests[-1]["body"]["messages"]) == 2
+        stage = FrameworkMessageStages(h.tasks).get(new_task.id, h.session_id)
+        assert stage.phase == "projected"
+        graph = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
+        prepared = graph.runtime_preparation.initial_state["context_bundle"]["framework_transcript_preparation"]
+        expected_ids = [message.id for message in middle_session.messages] + [new_task.user_message_id]
+        assert prepared["covered_message_ids"] == expected_ids
+        assert prepared["source_input_message_id"] == new_task.user_message_id
+        assert set(prepared["business_message_map"]) == set(expected_ids)
+        assert graph.framework_messages[:len(transcript["framework_messages"])] == transcript["framework_messages"]
+        budget = await h.calls.snapshot(new_task.runtime_binding)
+        assert budget.policy.schema_version == 3 and budget.reserved_calls == 1 and budget.actual_tokens == 10
+        assert budget.calls[0].phase == "completed"
+        assert await h.calls.snapshot(original_task.runtime_binding) == original_budget
+        assert FrameworkMessageStages(h.tasks).get(original_task.id, h.session_id) == original_stage
+        assert (await h.tasks.get(original_task.id)) == original_task
+        final = await h.store.get_session(h.session_id)
+        assert [message.content for message in final.messages] == [
+            "ORIGINAL_CURRENT_INPUT", "fixture answer", "RELEASE_LEGACY_MIDDLE_INPUT", "fixture answer",
+            "SECOND_COLD_FRAMEWORK_INPUT", "fixture answer"]
+        assert final.metadata["framework_transcript_asset"]["source_turn_id"] == new_task.turn_id
+    finally:
+        h.app.state.agent_task_dispatcher = dispatcher
+        if process is not None and process.is_alive():
+            process.terminate()
+            await asyncio.to_thread(process.join, 10)
+        await framework_queue.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preparation,selection", [
+    (preparation, selection) for preparation in ("captured", "external", "external_v3")
+    for selection in ("explicit", "auto", "session_preference")
+] + [("external_v3_rebuild", "explicit")])
+async def test_http_prepared_release_runs_full_context_graph_and_commits_original_assets(admission,
+        isolate_recovery_stores, current_source_release, tmp_path, monkeypatch, selection, preparation, formal_project):
+    import httpx
+    from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
+    from src.application.models.model_runtime_service import ModelRuntimeService
+    from src.application.runtime.tool_job_service import ToolJobService
+    from src.infrastructure.redis_task_queue import QueuedTask, RedisTaskQueue
+    from src.runtime.framework_message_stages import FrameworkMessageStages
+    from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+    from src.runtime.redis_task_worker import RedisTaskWorker
+    from src.schemas.framework_graph_input import parse_graph_input_asset
+    from src.schemas.project import ProjectUpdateRequest
+    from tests.test_agent_task_dispatch import payload
+    from tests.test_framework_chat_models import _config, _provider
+
+    h = admission
+    external = preparation != "captured"
+    cross_turn = preparation == "external_v3_rebuild"
+    reservation_version = 2 if preparation.startswith("external_v3") else 1
+    h.settings.database.postgres_tool_artifact_table = h.prefix + "_artifacts"
+    projects, project = formal_project.service, formal_project.project
+    h.sessions._project_service = projects
+    job_store = PostgresToolJobStore(h.settings)
+    jobs = ToolJobService(job_store)
+    provider = DeepAgentCheckpointProvider(h.settings)
+    parts = full_context_components(tmp_path, projects)
     frozen_inputs = []
     original_record = FrameworkMessageStages.record_graph_input
 
@@ -681,7 +885,18 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
         session = await h.store.get_session(h.session_id)
         session.project_id = project.id
         await h.store.save_session(session)
-        with _provider("openai_chat_completions") as (url, requests):
+        reply_index = 0
+
+        def next_reply(_body):
+            nonlocal reply_index
+            from tests.test_framework_chat_models import _reply
+
+            reply = _reply("openai_chat_completions")
+            reply["id"] = f"release-context-{reply_index}"
+            reply_index += 1
+            return reply
+
+        with _provider("openai_chat_completions", response_factory=next_reply if cross_turn else None) as (url, requests):
             config = _config("openai_chat_completions", url, key="fake", is_active=True)
             replacement = _config("openai_chat_completions", url, key="new-default", is_active=True)
             reads = []
@@ -738,16 +953,7 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 monkeypatch.setattr(external_registry, "get_default_runtime_config", get_default)
                 parts.model_registry = external_registry
             models = ModelRuntimeService(external_registry or Registry(), h.settings)
-            owned = DeepAgentRuntimeAdapter(model_resolver=models.resolve_langchain_chat_model,
-                checkpointer_factory=provider.open, model_call_policy=FrameworkModelCallPolicy(
-                    calls=h.calls, model_config_resolver=models.get_model_config))
-            h.sessions._runtime_service = RuntimeService(graph=None, model_runtime_service=models,
-                tool_runtime_service=ToolRuntimeService(tool_job_service=jobs), tool_registry=parts.tool_registry,
-                runtime_control=RuntimeControlRegistry(), tool_job_service=jobs,
-                framework_approval_projection=FrameworkApprovalProjection(h.settings, sessions=h.store, jobs=jobs),
-                deep_agent_enabled=True, deep_agent_new_turns_enabled=False, deep_agent_bound_runtime_adapter=owned,
-                turn_context_assembly=build_assembly(parts), permission_service=parts.permission_service,
-                deep_agent_governed_tools_enabled=True)
+            h.sessions._runtime_service = full_context_runtime(h.settings, parts, models, jobs, provider, h.calls, h.store)
             prepared = []
             captured = (prepare_submission(current_source_release, root_model_key="fake",
                 model_configurations={"fake": config}) if preparation == "captured" else None)
@@ -871,6 +1077,9 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 command_wire = cur.fetchone()["payload"]
             await dispatcher.handle_v2(QueuedTask("duplicate-prepared", command_wire), worker_id="duplicate")
             assert len(requests) == 1 and await h.calls.snapshot(task.runtime_binding) == snapshot
+            if cross_turn:
+                await exercise_release_context_rebuild(h, current_source_release, tmp_path, config,
+                    dispatcher, requests, body, task, stage, snapshot)
     finally:
         await provider.close()
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:

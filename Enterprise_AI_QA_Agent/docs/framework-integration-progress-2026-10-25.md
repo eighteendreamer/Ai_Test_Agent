@@ -37218,3 +37218,38 @@ python.exe -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py tests/
 | H07/H08、A1/B | §959，承接§958 | graph_input_asset末尾独立legacy Worker/三次v2重放/冷API；复用原Dispatcher/ensure；runtime-route-controls | 目标1绿/136.22秒；完整消费者140绿/469.66秒、0 skip/deselect；compileall/diff通过 | H08真实新框架请求/签名、身份/时钟/其它窗口/跨主机及全部阶段继续开放 | 本节与测试/契约同一提交，ID见交付 |
 
 整体goal active，完整范围不缩减；余量暂估仍 **4–8周有效开发与验收**，外部等待另计。
+
+## 960. v4 B／H08、§4.1、§5.1：release-backed 公共新 Turn 经冷 Worker 消费真实 legacy 夹层（2026-11-29）
+
+承接 §959 `9f4657cd5`，先核查§765/§766四协议持久跨Turn及签名发布、§773摘要、§828/§916消费者、现有 `test_http_prepared_release_runs_full_context_graph_and_commits_original_assets`。四协议上下文/legacy实际图和release公共准入分别已有证据，缺口为**同一release-backed公共受理链中，真实legacy StateGraph夹层＋后续冷Worker官方SDK实际请求**。不重做依赖升级、上下文服务或transcript发布器。
+
+### 依据与接入
+
+参考位置 → 问题 → 采用方式：原release full-context HTTP测试的正式 `FrameworkReleaseSubmissionLoader`、真实source archive/reader capability、原预算/Outbox/RedisTaskWorker → 第一Turn尚未跨进程与夹层合验 → 保留原9参数，新增 `external_v3_rebuild-explicit`，同一公开messages入口受理第二个release-backed框架Turn；`test_framework_turn_rebuild_keeps_legacy_middle_messages_and_current_input_once`中的 `build_agent_graph` 和实际legacy SDK调用 → §959 legacy Runtime为替身，不能当H08完整请求 → 中间输入经原legacy Dispatcher/HTTP/Outbox，在冷进程运行项目原StateGraph/唯一Session finalizer；`test_framework_turn_context.assembly_components/build_assembly` → 不复制两个上下文实现 → 从原release测试提取共用测试装配函数，原9组合和冷Worker都消费同一正式PromptAssembly/TurnContextAssembly/Runtime，只有检索和配置store端口为受控数据。
+
+首框架Turn仍执行原full-context测试：正式project_id、Prompt/Skill/Memory/MCP/用例上下文/附件冻结，持久graph_input后修改Skill与项目正文，原实际SDK请求不消费变化原件。完成后原native transcript保持。中间legacy Turn的worker PID与父不同，真正调用官方SDK并完成，业务user/assistant两条身份保留，原native资产全等。第二框架Turn重新用配置loader捕获当前release/model和新binding、新root预算，经原Outbox交给另一个冷Worker；冷Worker从真实PG读取Session/project，重建相同上下文/官方模型/Deep Agents/saver/模型账本，不沿用父进程Session或graph对象。
+
+第二次框架请求中 `ORIGINAL_CURRENT_INPUT`、`RELEASE_LEGACY_MIDDLE_INPUT`、`SECOND_COLD_FRAMEWORK_INPUT` 各一次，两个先前assistant消息也各一条；Skill、检索、附件标记各一次，当前正式项目变化 `MUTATED_PROJECT_BODY`仅一次，伪造project/私有作者不进入请求。新Turn可重读新的原件，不把上一Turn的冻结规则错误扩大成Session永久冻结。持久prepared transcript covered IDs精确对应当前业务消息及原user_message_id，business map完整，原native前缀全等。第二root预算schema3、reserved_calls1、actual_tokens10、phase completed，原root预算/原message stage/原completed任务全等。最终业务消息严格为三轮user/assistant共6条，新transcript source_turn_id为第二框架Turn。
+
+### 实际验证及边界
+
+新增组合首次 **1 passed／130.89秒**。本步仅把已存在的产品能力放入新验收拓扑，未为制造红测回退代码；原§54/§958的缺陷红测保留。随后仅移除提取后本地未用import/参数，当前源码由后续完整消费者验证，不把首次目标当最终源码全绿。两个Python改动compileall和限定diff check通过。
+
+不是§959的替身legacy Runtime：本步legacy是项目原StateGraph，两个框架Turn是官方Deep Agents，三次wire调用都经固定官方Chat SDK至本机loopback合成endpoint；检索/MCP/Memory/用例数据和模型config store仍为原测试受控端口（parent外部loader复用真实ModelRegistry，但MySQLModelConfigStore.list_active仍注入固定配置，没有冒称真实MySQL配置验收）。API使用真实ASGI路由，第一框架Worker在父进程，legacy与第二框架Worker各自spawn且PID核对；不称完整独立API/main/认证或跨主机部署。archive来自当前src/锁/metadata的专用临时Git快照，不是正式发布制品/新venv安装。只覆盖Chat此组合，未增加四协议工具签名或摘要矩阵，不称B总完成。
+
+工作目录Agent_Server，固定 `E:/MiniConda3/envs/Agent/python.exe`；共享bigdata-major PG19/pgvector0.8.7与Redis8.12/RediSearch2.10.20/DB15，RUN_LIVE_POSTGRES_TESTS=1/RUN_LIVE_REDIS_TESTS=1及§956相同过程服务变量。各测试表/schema/key及Skill文件目录为fixture专有，未更改共享服务/时钟/配置，没有镜像/容器/付费调用或依赖升级。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_rebuild-explicit]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-release-context-cold-turn-20261129.xml
+# 1 passed／130.89秒
+python.exe -X utf8 -u -m pytest tests/test_framework_release_binding.py tests/test_framework_submission_loading.py tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_worker_diagnostics.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-context-cold-consumers-20261129.xml
+# 195 passed／1180.81秒，0 skip/deselect；含P0原生messages精确样本
+```
+
+完整消费者 **195 passed／1180.81秒，0 skip/deselect**，分类为release_binding 62、submission_loading 20、turn_context 44、context_transcript 46、worker_diagnostics 22、P0精确样本1；分类有重叠引用，不将分类相加当独立覆盖数。`native_resume_worker_*` schema清理为0。独立lint/typecheck未运行（环境无ruff/mypy，不增依赖）。真实供应商签名/计费、四协议独立Worker组合、未知效果/其它强杀时点、时钟首因、个人身份/正式裁决、跨主机、A3/C/D/E/F及E3/E4发布门继续开放。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/H08；§4.1/§5.1 | §960，承接§959/§765–766/§828/§916 | release_binding新增external_v3_rebuild及共用测试runtime；framework_worker_diagnostics冷进程入口；原loader/Context/graph/saver；runtime-route-controls | 目标1绿/130.89秒；完整消费者195绿/1180.81秒、0 skip/deselect；native schema清零；compileall/diff通过 | 四协议/供应商/独立生产API/跨主机/身份/时钟及全部阶段开放 | 本节与测试/契约同一提交，ID见交付 |
+
+整体goal active，完整v4范围不缩减；余量仍暂估 **4–8周有效开发与验收**，外部等待另计。

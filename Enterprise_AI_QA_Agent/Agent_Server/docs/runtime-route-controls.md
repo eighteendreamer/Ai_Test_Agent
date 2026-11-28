@@ -3102,3 +3102,12 @@ Outbox envelope逐个重投manual_resume、失租message_recover及最终complet
 任务/事件和原stage均全等。重建第三个API后的旧resume重试返回旧recovery_required回执
 与最新legacy Session，不回写旧状态。legacy Runtime为既有本地替身，该步不代替真实模型
 与新release-backed框架Turn的H08完整上下文/签名验收。
+
+§960 补一条release-backed公共受理到独立Worker的H08链：原配置loader受理首个v2.3
+框架Turn，完成后公共legacy入口受理中间输入，由冷Worker实际执行项目原StateGraph；
+该Turn不改原native transcript。相同release的新binding再经原loader/Outbox受理，由
+第二个冷Worker重建正式Deep Agents/PromptAssembly/Context并执行。实际官方Chat SDK的
+第二框架请求包含原框架历史、legacy两条消息、当前输入各一次，冻结覆盖身份与业务消息
+对应；新Turn重读当前项目/Skill原件，前Turn冻结资产/预算不变。API为真实ASGI路由，
+模型端点/检索/模型配置store为本地受控输入，PG/Redis及两个图/Worker为真实；不把该
+Chat组合扩大为四协议签名、真实供应商、独立生产API启动或跨主机E3/E4验收。
