@@ -2153,6 +2153,31 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                     assert "application_projection_commit" not in second_loss_stage.source_manifest
                     original_asset = second_loss_stage.source_manifest["runtime_result_asset"]
                     assert original_asset["task_id"] == resumed.id
+                    # A real public input arrives while this finalizer is
+                    # still in flight. The API's unchanged legacy route is
+                    # intentional: mixed queues must not bypass the old Turn.
+                    from src.runtime.task_deferred import TaskDeferred
+
+                    later_payload = {"content": "keep this queued input after both owner losses", "submit_mode": "queued",
+                        "source": "separate-api", "metadata": {"client_message_id": "later-native-recovery-input"}}
+                    async with httpx.AsyncClient(base_url=api_origin, timeout=20) as client:
+                        later_responses = await asyncio.gather(*(client.post(
+                            f"/sessions/{h.session_id}/messages", json=later_payload) for _ in range(2)))
+                    assert {response.status_code for response in later_responses} == {202}, [response.text for response in later_responses]
+                    assert len({response.json()["task"]["id"] for response in later_responses}) == 1
+                    later_task = await h.tasks.get(later_responses[0].json()["task"]["id"])
+                    assert later_task.status == "queued" and later_task.attempt_no == 0 and later_task.runtime_binding is None
+                    assert later_task.turn_id != h.binding.turn_id
+                    queued_session = await h.store.get_session(h.session_id)
+                    later_message, = [message for message in queued_session.messages if message.id == later_task.user_message_id]
+                    assert later_message.content == later_payload["content"]
+                    assert later_message.metadata["delivery_status"] == "queued"
+                    assert later_message.metadata["context_eligible"] is False
+                    await h.store.update_status_and_mutate_metadata(h.session_id, status=None,
+                        mutate=lambda metadata, _status: metadata.update(unrelated_preference="retain during recovery"))
+                    with pytest.raises(TaskDeferred, match="Pending framework Turn must settle"):
+                        await h.tasks.claim(later_task.id, worker_id="must-wait-before-second-loss")
+                    assert await h.tasks.get(later_task.id) == later_task
                     process.kill()
                     await asyncio.to_thread(process.join, 10)
                     assert not process.is_alive() and process.exitcode != 0
@@ -2165,6 +2190,9 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                         worker_id="second-natural-expiry-observer", expected_binding=h.binding)
                     assert second_terminal.status == "recovery_required"
                     assert second_terminal.error_code == "execution_owner_expired"
+                    with pytest.raises(TaskDeferred, match="Pending framework Turn must settle"):
+                        await h.tasks.claim(later_task.id, worker_id="must-wait-after-second-loss")
+                    assert await h.tasks.get(later_task.id) == later_task
                     await reap_naturally_expired_native_resources(h)
                     continue
                 await asyncio.to_thread(process.join, 60)
@@ -2213,8 +2241,28 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         assert saved_task.worker_id == "cross-process-native-resume"
         completed_session = await h.store.get_session(h.session_id)
         assert completed_session.status == SessionStatus.completed
-        assert completed_session.messages[-1].content == "cross-process resume model call"
         saved_stage = stages.get(origin.id, h.session_id, include_continuations=True)
+        from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset
+        from src.runtime.framework_finalization_projection import original_messages
+        from src.infrastructure.storage_utils import make_json_safe
+
+        completed_asset = FrameworkRuntimeResultAsset.model_validate(saved_stage.source_manifest["runtime_result_asset"])
+        for original_message in original_messages(completed_asset):
+            assert [make_json_safe(message) for message in completed_session.messages
+                if message.id == original_message.id] == [make_json_safe(original_message)]
+        assistant, = [message for message in completed_session.messages if message.id == completed_asset.assistant_message_id]
+        assert assistant.content == "cross-process resume model call"
+        if natural_expiry:
+            assert completed_session.messages[-1] == later_message
+            assert completed_session.messages.index(assistant) < completed_session.messages.index(later_message)
+            assert await h.tasks.get(later_task.id) == later_task
+            assert completed_session.metadata["unrelated_preference"] == "retain during recovery"
+            assert [message for message in completed_session.messages if message.id == later_message.id] == [later_message]
+            detail = await h.sessions.get_session(h.session_id)
+            assert [entry["id"] for entry in detail.metadata["pending_input_queue"]] == [later_task.id]
+            assert detail.control_state == "queued"
+        else:
+            assert completed_session.messages[-1] == assistant
         assert saved_stage.phase == "projected"
         if repeat_pause:
             tasks_before = await h.tasks.list_session(h.session_id)
@@ -2408,6 +2456,21 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                     "thread_id": h.binding.thread_id, "checkpoint_ns": h.binding.checkpoint_namespace}}) == native_before
             assert await h.tasks.get(resumed.id) == terminal
             assert await h.tasks.get(second_loss_task.id) == second_terminal
+            assert await h.outbox.relay_once(h.queue) == 1
+            later_delivery, = await h.queue.consume(consumer="later-input-observer", count=1, block_ms=1)
+            assert later_delivery.payload["task_id"] == later_task.id
+            claimed_later = await h.tasks.claim(later_task.id, worker_id="eligible-after-old-turn")
+            assert claimed_later.status == "claimed" and claimed_later.attempt_no == 1
+            assert claimed_later.user_message_id == later_message.id
+            assert claimed_later.input["content"] == later_payload["content"]
+            for identity in expired_identities:
+                await reject_expired_native_writes(identity)
+            assert await h.tasks.get(later_task.id) == claimed_later
+            assert await h.tasks.get(resumed.id) == terminal
+            assert await h.tasks.get(second_loss_task.id) == second_terminal
+            preserved = await h.store.get_session(h.session_id)
+            assert [message for message in preserved.messages if message.id == later_message.id] == [later_message]
+            assert preserved.metadata["unrelated_preference"] == "retain during recovery"
     finally:
         if process is not None and process.is_alive():
             process.terminate()

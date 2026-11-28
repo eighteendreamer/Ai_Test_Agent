@@ -3085,3 +3085,11 @@ SessionService；不再被默认120秒心跳续长。连续第二次暂停恢复
 模型总调用1、实际finalizer总调用2（首次暂停及最终完成）、turn.completed唯一。
 两次旧owner在各自失租后和最终完成后均不能写checkpoint/pending writes。测试共用自然
 到期观察/回收helper，不新增产品恢复规则；跨主机、并发新输入和时钟首因仍待。
+
+§958 将同一双重自然失租样本与独立API新输入组合：首后继finalizer阻塞期间，两次并发
+HTTP messages以同一client_message_id只生成一个legacy排队任务/用户消息；第二次失租前后
+均由原claim拒绝越过旧pending框架Turn。最终恢复保留原输入对象、queued/context_eligible
+标记和无关偏好，详情仍可见该队列。旧回答按冻结资产身份及原应用UTC规范比较全部字段，
+不再假定最后一条消息必为旧回答；新消息保持原顺序。旧Turn结算后原Outbox交付新任务，
+原claim可领取；旧owner迟到checkpoint/pending writes不改变新任务。该步只证明新任务到
+领取，不冒充它执行完成；独立API未装release准入，不能扩大为公共v2新Turn验收。

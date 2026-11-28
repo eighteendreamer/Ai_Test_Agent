@@ -37156,3 +37156,34 @@ python.exe -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py tests/
 | H07；A2-2/A2-3 §10.1/§11 | §957，承接§956 | graph_input_asset二次自然失租/共用helper；既有partial recovery/ensure/finalizer；runtime-route-controls | 目标1绿/75.90秒；完整消费者178绿/362.09秒，0 skip/deselect；compileall/diff通过 | 并发新输入/其它时点/时钟首因/身份/跨主机及完整阶段验收继续开放 | 本节与测试/维护契约同一提交，ID见交付 |
 
 整体goal active；粗估仍 **4–8周有效开发与验收**，外部等待另计。
+
+## 958. v4 H07／B／§9.4、§10.1：独立 API 并发输入与双重自然失租的混合队列（2026-11-29）
+
+承接 §957 `1ec02565b`。本步读取Session finalizer的latest-message合并、原task准入/claim的pending Turn串行规则、`test_concurrent_later_input_and_preferences_survive_partial_recovery`及`test_recovery_precedes_queued_later_input_without_duplicate_user_message`。前者直接写消息/偏好，后者直接submit_v2；本步组合独立API HTTP输入与同一真实native连续暂停/两次OS强杀/自然租约恢复，不新建调度或恢复分支。
+
+首pause_finalizing后继在finalizer前阻塞时，经独立API并发发送两份相同client_message_id的queued输入，断言只有一个任务、一条用户消息，status=queued、attempt_no=0、context_eligible=false；独立API未安装release新Turn准入，真实走legacy路径，不把它称为v2公共新Turn。第二次失租前和自然到期记录终态后，原claim均以pending框架Turn拒绝领取，排队任务全等。原finalizer恢复后，新消息完整保留、无关偏好不变，详情投影仍显示队列；原Outbox向legacy队列交付一次，原claim可领取新任务，旧两个owner的迟到checkpoint/pending writes仍拒绝，新任务身份/原两个终态保持。**本步到claimed，不执行新任务，不将其认定为全系统或新Turn端到端完成**。
+
+### 真实失败、查证与目标验证
+
+首次 **1 failed／125.11秒**：双重恢复已完成，旧断言要求 `messages[-1]` 为旧回答，实际为新排队输入。源码 `PostgresSessionStore` 按created_at/message_sequence读消息，旧回答时间来自原asset projection_at，新输入时间更晚；该顺序不代表覆盖。改为冻结资产的original_messages逐身份完整匹配，另断言新输入对象和相对顺序；没有忽略messages或改变生产排序。该断言版本 **1 failed／95.01秒**：Session读者的created_at为naive UTC，资产原件为aware UTC。查证 `storage_utils.ensure_utc_datetime/make_json_safe`、`framework_application_projection._hash`与原finalization验证，采用项目同一UTC规范比较完整字段（身份/角色/内容/时间/metadata全部保留），不删时间或改变资产。
+
+最终目标 **1 passed／93.12秒**。产品恢复/投影源码未改，本步修正新增组合测试对消息位置与时间表示的错误假设，原两次失败JUnit保留。最终全部图输入参数都会按原资产完整核对回答，而有并发输入的参数还验证新输入仍最后、旧回答相对在前。官方原生tuple/messages比较仍保留，模型总调用1、finalizer总调用2、完成事件唯一、两个旧终态不变。
+
+依据 → 问题 → 采用：原部分投影/消息恢复同类测试 → 缺独立HTTP混合队列证据 → 用原API/Outbox/claim和finalizer实现组合；原Session读者及application `_hash` → 时间表示及尾消息假设不等于数据身份 → 复用原UTC规范、按asset身份比较完整消息，不添加产品fallback。测试数据为本地固定无隐私内容，未调用供应商。
+
+工作目录Agent_Server、Python `E:/MiniConda3/envs/Agent/python.exe`；共享bigdata-major PG19/pgvector0.8.7与Redis8.12/RediSearch2.10.20/DB15，过程变量沿§956。没有拉镜像/新容器、共享服务/配置/时钟变更、依赖升级或付费调用。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-native-concurrent-input-20261129.xml
+# 1 failed/125.11秒；identity版1 failed/95.01秒；canonical版1 passed/93.12秒，各自证据保留
+python.exe -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py tests/test_framework_partial_projection_recovery.py tests/test_framework_message_recovery.py tests/test_agent_task_dispatch.py tests/test_framework_pause_requests.py tests/test_framework_finalization_projection.py tests/test_session_message_order.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-native-concurrent-input-consumers-20261129.xml
+# 255 passed／587.19秒，0 skip/deselect；1条既有Starlette/AnyIO弃用warning
+```
+
+完整消费者 **255 passed／587.19秒，0 skip/deselect**，含P0原生messages精确样本；一条既有Starlette TestClient引用AnyIO BlockingPortal的弃用warning，不升级依赖以消除它。message_order模块含memory/postgres两套参数，不将全部255项称为独立进程集成。改动Python compileall与限定diff check通过；独立lint/typecheck未运行（无ruff/mypy）。真实PG/Redis和独立API/Worker，模型本地替身，API为原控制路由重建/lifespan关闭，非生产main/认证/跨主机。后续新消息真正执行、公共release-backed v2新Turn、H08完整legacy夹层实际请求、其它强杀时点、时钟首因、身份裁决及全部A3/B/C/D/E/F/E3/E4仍保留。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| H07/B；§9.4/§10.1 | §958，承接§957 | graph_input_asset混合队列/asset完整消息比较；原Session/Outbox/task claim；runtime-route-controls | 2次测试假设失败保留→目标1绿/93.12秒；完整消费者255绿/587.19秒、0 skip/deselect、1 warning；compileall/diff通过 | 新任务执行/公共v2新Turn/H08/身份/时钟/跨主机及全阶段发布门开放 | 本节与测试/契约同一提交，ID见交付 |
+
+整体goal active；余量仍粗估 **4–8周有效开发与验收**，外部等待另计。
