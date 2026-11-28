@@ -12,7 +12,7 @@ from tests.test_agent_task_dispatch import harness
 
 
 def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_gate=None, settlement_only=False,
-                                    finalization_gate=None, finalization_only=False, freeze_gate=None):
+                                    finalization_gate=None, finalization_only=False, freeze_gate=None, pause_after_model=False):
     """Execute the queued native pause continuation in a fresh Worker process."""
     import asyncio
     import json
@@ -55,7 +55,10 @@ def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_g
             async def ainvoke(self, *args, **kwargs):
                 self._calls += 1
                 await redis.incr(f"{prefix}:native-resume-child-model-calls")
-                return await super().ainvoke(*args, **kwargs)
+                result = await super().ainvoke(*args, **kwargs)
+                if pause_after_model:
+                    h.runtime.request_pause(binding.session_id, "second safe checkpoint after model")
+                return result
 
         model = ChildModel(responses=[AIMessage(content="cross-process resume model call")])
 
@@ -1704,7 +1707,7 @@ async def test_official_deepagents_native_pause_resumes_after_manual_resume_owne
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kill_before_ack", [False, True, "asset_before_commit", "before_asset"])
+@pytest.mark.parametrize("kill_before_ack", [False, True, "asset_before_commit", "before_asset", "second_before_asset"])
 async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process(admission, kill_before_ack):
     """A fresh v2 Worker must reacquire the persisted pause owner and checkpoint."""
     import asyncio
@@ -1730,8 +1733,9 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
     from tests.framework_worker_diagnostics import native_pause_resume_worker_process
 
     h = admission
-    kill_before_asset = kill_before_ack == "before_asset"
-    kill_before_commit = kill_before_ack in {"asset_before_commit", "before_asset"}
+    repeat_pause = kill_before_ack == "second_before_asset"
+    kill_before_asset = kill_before_ack in {"before_asset", "second_before_asset"}
+    kill_before_commit = kill_before_ack in {"asset_before_commit", "before_asset", "second_before_asset"}
     h.settings.deep_agents.checkpoint_schema = f"native_resume_worker_{uuid4().hex}"
     provider = DeepAgentCheckpointProvider(h.settings)
     stages = FrameworkMessageStages(h.tasks)
@@ -1888,6 +1892,38 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         )
         assert await h.outbox.relay_once(queue) == 1
         result_key = f"{h.prefix}:native-resume-worker-result"
+        if repeat_pause:
+            # The first continuation executes one model call, then persists a
+            # second real native pause at after_model in a separate Worker.
+            process = multiprocessing.get_context("spawn").Process(
+                target=native_pause_resume_worker_process,
+                args=(h.settings, h.prefix, h.binding, result_key, None, False, None, False, None, True),
+            )
+            process.start()
+            await asyncio.to_thread(process.join, 60)
+            observed = await h.redis.get(result_key)
+            assert process.exitcode == 0, observed
+            assert json.loads(observed or "{}") == {"processed": 1, "model_calls": 1}
+            process.close()
+            process = None
+            first_resume = await h.tasks.get(resumed.id)
+            assert first_resume.status == "paused" and first_resume.result_status == "paused"
+            second_snapshot = await h.store.get_latest_snapshot(h.session_id)
+            assert second_snapshot.stage == "paused"
+            pending = second_snapshot.graph_state["pending_turn"]
+            next_pause = FrameworkNativePause.model_validate(pending["native_pause"])
+            assert next_pause.boundary == "after_model"
+            assert next_pause.checkpoint_id != pause.checkpoint_id
+            assert next_pause.interrupt_id != pause.interrupt_id
+            second_command = command.model_copy(update={
+                "task_id": "native-worker-second-resume-task", "request_id": "native-worker-second-resume-request",
+                "parent_task_id": first_resume.id, "reference_id": second_snapshot.id,
+            })
+            resumed = await h.tasks.submit_resume(second_command,
+                ResumeSessionRequest(reason="continue second native pause", client_request_id=second_command.request_id),
+                idempotency_key=second_command.request_id)
+            assert await h.outbox.relay_once(queue) == 1
+            await h.redis.delete(result_key)
         ack_gate = f"{h.prefix}:native-resume-ack-gate" if kill_before_ack and not kill_before_commit else None
         finalization_gate = f"{h.prefix}:native-resume-finalization-gate" if kill_before_commit and not kill_before_asset else None
         freeze_gate = f"{h.prefix}:native-resume-freeze-gate" if kill_before_asset else None
@@ -1917,11 +1953,22 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             if kill_before_asset:
                 assert "runtime_result_asset" not in before_ack.source_manifest
                 assert resumed.id in before_ack.source_manifest["pause_resume_graph_inputs"]
+                if repeat_pause:
+                    from src.runtime.framework_message_stages import (
+                        FrameworkMessageStageRecoveryRequired, require_pause_resume_recovery_position,
+                    )
+
+                    for producer, message_predecessor in ((first_resume, origin.id), (gate_task, "foreign-message")):
+                        record = producer.model_dump(mode="json")
+                        record["input_payload"] = record.pop("input")
+                        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="message and pause lineage"):
+                            require_pause_resume_recovery_position(before_ack, record,
+                                message_predecessor_id=message_predecessor)
             else:
                 asset_before = before_ack.source_manifest["runtime_result_asset"]
             if kill_before_commit:
                 assert "application_projection_commit" not in before_ack.source_manifest
-                assert await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls") is None
+                assert await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls") == ("1" if repeat_pause else None)
                 still_paused = await h.store.get_session(h.session_id)
                 assert still_paused.metadata["pending_turn"] == pending
             else:
@@ -1943,9 +1990,30 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             if kill_before_asset:
                 from src.runtime.framework_runtime_results import FrameworkRuntimeResults
 
+                if repeat_pause:
+                    from src.runtime.framework_message_result_reader import read_message_originals
+
+                    # A valid earlier pause is not this invocation's direct
+                    # parent, and a foreign project cannot replace its root.
+                    for target, changes in (
+                        (resumed.id, {"parent_task_id": origin.id}),
+                        (origin.id, {"project_id": str(uuid4())}),
+                    ):
+                        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                            try:
+                                field, value = next(iter(changes.items()))
+                                cur.execute(f"UPDATE {h.tasks._tasks} SET {field}=%s WHERE id=%s", (value, target))
+                                with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                                    read_message_originals(cur, h.tasks, h.binding, resumed.id, allow_unsealed=True)
+                            finally:
+                                conn.rollback()
                 source_before = await FrameworkRuntimeResults(h.tasks).read_completed_message(
                     h.binding, resumed.id, native_reader=adapter.open_native_reader)
                 assert source_before.runtime_result.state["user_message"] == h.payload.content
+                if repeat_pause:
+                    event_log = source_before.graph_input_asset.runtime_preparation.initial_state["event_log"]
+                    assert source_before.completion.returned_event_offset == len(event_log) - 1 > 0
+                    assert source_before.runtime_result.events[0].id == event_log[-1]["id"]
                 assert "runtime_result_asset" not in stages.get(
                     origin.id, h.session_id, include_continuations=True).source_manifest
             await reap_dead_worker_resources(h)
@@ -1980,7 +2048,7 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             evidence = json.loads(child_result or "{}")
             assert evidence == {"processed": 1, "model_calls": 1}
         assert model.calls == 0
-        assert await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls") == "1"
+        assert await h.redis.get(f"{h.prefix}:native-resume-child-finalizer-calls") == ("2" if repeat_pause else "1")
 
         saved_task = await h.tasks.get(resumed.id)
         if kill_before_ack:
@@ -1994,6 +2062,15 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         assert completed_session.messages[-1].content == "cross-process resume model call"
         saved_stage = stages.get(origin.id, h.session_id, include_continuations=True)
         assert saved_stage.phase == "projected"
+        if repeat_pause:
+            assert [item.task_id for item in saved_stage.pause_resumes] == [first_resume.id, resumed.id]
+            assert await h.tasks.get(first_resume.id) == first_resume
+            from src.runtime.framework_message_stages import validate_message_stage
+
+            stale = saved_stage.model_dump(mode="json")
+            stale["recoveries"][-1]["predecessor_task_id"] = first_resume.id
+            with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                validate_message_stage(stale)
         preparation = saved_stage.source_manifest["pause_resume_graph_inputs"][resumed.id]
         assert (preparation["task_id"], preparation["attempt_id"]) == (resumed.id, saved_task.attempt_id)
         prepared_invocation = preparation["graph_input_asset"]

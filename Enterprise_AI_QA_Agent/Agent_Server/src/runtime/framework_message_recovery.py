@@ -247,16 +247,15 @@ def _require_pause_resume_recovery_lineage(stage, predecessor, recovery_link):
     ``message_recover`` successor therefore cannot use the ordinary recovery
     predecessor chain as a substitute for the expired manual-resume attempt.
     """
-    from src.runtime.framework_message_stages import require_pause_resume_link
+    from src.runtime.framework_message_stages import require_pause_resume_recovery_position
 
     if (recovery_link.resume_phase == "pause_finalizing" and stage.phase not in {"runtime_submitted", "projected"}
         or recovery_link.resume_phase != "pause_finalizing" and stage.phase != "projected"):
         _reject("Pause resume settlement requires a projected application result")
-    pause_link = require_pause_resume_link(stage, predecessor)
     previous_task_id = (stage.recoveries[-2].task_id
         if len(stage.recoveries) > 1 else stage.task_id)
-    if (pause_link.predecessor_task_id != previous_task_id
-        or pause_link.owner_attempt_id != predecessor["attempt_id"]
+    pause_link = require_pause_resume_recovery_position(stage, predecessor, message_predecessor_id=previous_task_id)
+    if (pause_link.owner_attempt_id != predecessor["attempt_id"]
         or recovery_link.predecessor_task_id != predecessor["id"]
         or recovery_link.predecessor_attempt_id != predecessor["attempt_id"]
         or recovery_link.predecessor_owner_epoch != pause_link.owner_epoch):
@@ -502,7 +501,7 @@ class FrameworkMessageRecovery:
     def _ensure_pause_resume_recovery(self, cur, session, binding, predecessor, owner, stage,
                                         existing, *, existing_only=False, inspect_original=False, original=None):
         """Publish only finalization or settlement for the original pause result."""
-        from src.runtime.framework_message_stages import require_pause_resume_link
+        from src.runtime.framework_message_stages import require_pause_resume_link, require_pause_resume_recovery_position
 
         if existing_only and existing is None:
             return None
@@ -518,8 +517,8 @@ class FrameworkMessageRecovery:
                        and link.resume_phase in {"settlement_only", "pause_finalizing"} for link in stage.recoveries):
                 _reject("Existing pause resume settlement has no matching stage proof")
             return self._tasks._record(existing)
-        if (stage.current_task_id != pause_link.predecessor_task_id
-            or session["lease_active"] or owner["task_id"] != predecessor["id"]
+        require_pause_resume_recovery_position(stage, predecessor, message_predecessor_id=stage.current_task_id)
+        if (session["lease_active"] or owner["task_id"] != predecessor["id"]
             or owner["attempt_id"] != predecessor["attempt_id"]
             or owner["owner_epoch"] != pause_link.owner_epoch):
             _reject("Pause resume predecessor is no longer the inactive projected owner")

@@ -177,6 +177,9 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
             kwargs["feature_flags"].pop("terminal_event_projection_version", None)
             kwargs["runtime_preparation"].initial_state["context_bundle"].pop("framework_terminal_event_preparation", None)
             if selected.get("legacy_verification"):
+                kwargs["feature_flags"].pop(graph_inputs.FRAMEWORK_PAUSE_VERSION_KEY, None)
+                kwargs["runtime_preparation"].initial_state["context_bundle"].pop(
+                    graph_inputs.FRAMEWORK_PAUSE_VERSION_KEY, None)
                 kwargs["feature_flags"].pop("verification_projection_version", None)
                 kwargs["runtime_preparation"].initial_state["context_bundle"].pop("framework_verification_preparation", None)
             return capture(**kwargs)

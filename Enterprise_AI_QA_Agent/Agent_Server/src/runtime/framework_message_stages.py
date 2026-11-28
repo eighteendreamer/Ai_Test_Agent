@@ -101,6 +101,20 @@ def require_pause_resume_link(stage, task):
     return link
 
 
+def _pause_message_predecessor(stage, task_id):
+    if not stage.pause_resumes or stage.pause_resumes[-1].task_id != task_id:
+        return None
+    return stage.pause_resumes[0].predecessor_task_id
+
+
+def require_pause_resume_recovery_position(stage, task, *, message_predecessor_id):
+    """Anchor the complete pause chain at the original message recovery position."""
+    link = require_pause_resume_link(stage, task)
+    if _pause_message_predecessor(stage, link.task_id) != message_predecessor_id:
+        raise FrameworkMessageStageRecoveryRequired("Pause resume recovery differs from its message and pause lineage")
+    return link
+
+
 def validate_message_stage(record):
     stage = FrameworkMessageStage.model_validate(record)
     if stage.schema_version == 1 and stage.recoveries:
@@ -115,7 +129,7 @@ def validate_message_stage(record):
             # must point at that pause owner rather than pretending the
             # original message attempt was lost again.
             pause = pause_links.get(link.predecessor_task_id)
-            if pause is None or pause.predecessor_task_id != predecessor:
+            if pause is None or _pause_message_predecessor(stage, pause.task_id) != predecessor:
                 raise FrameworkMessageStageRecoveryRequired("Initial message stage recovery lineage is invalid")
         if link.task_id in identities:
             raise FrameworkMessageStageRecoveryRequired("Initial message stage recovery lineage is invalid")

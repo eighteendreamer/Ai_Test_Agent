@@ -36943,3 +36943,44 @@ python.exe -X utf8 -u -m pytest 'tests/test_framework_approval_recovery.py::test
 | A2-2/A2-3 §9.4/§10.1/§11/H10；P0 §8.3 | §951，承接§929/§932/§938–939 | test_framework_graph_input_asset；framework_worker_diagnostics；main.py既有reader装配对照；runtime-route-controls | 红1→绿1；全文件82绿；P0原精确样本1绿；静态检查通过 | 连续暂停、H07、个人身份/裁决、跨主机、A3其它资源、B/C/D/E/F、E3/E4和全系统仍开放 | 本节与测试/维护契约同一提交，ID见交付 |
 
 仅关闭该 stage36 单次暂停的资产前本机 OS 强杀出口；整体目标 active，未缩小 v4 范围。
+
+## 952. v4 A2-2/A2-3／§9.4、§10.1、§11/H10：连续暂停的事件边界与恢复谱系统一（2026-11-28）
+
+承接 §951 `3e45520db` 的单次 pause 资产前强杀。新增 `second_before_asset` 使用同一官方图：第一次在 before_model 暂停，第一冷 Worker 续接实际执行一次模型，再于 after_model 安全点持久暂停；第二冷 Worker 从第二个 checkpoint 继续，在 RuntimeResultAsset 写入前被 OS kill。没有重建另一图、伪造第二个 native pause 或重新调用模型。继承原两进程恢复机制：原 delivery source-only read/seal，后继只 finalizer。
+
+### 真实红测与根因
+
+首次 **1 failed／30.78秒**，source reader 拒绝合法非零 `returned_event_offset`（原实现固定0）；正常 Runtime 按本次 `turn.resumed` 返回事件后缀，而 reader 仍把它当首次 invocation。沿既有 saver prefix writer/reader 提取唯一 `invocation_event_offset` 规则，source reader 仍精确比较完整准备前缀，投影传递已验证的 offset，不放宽 event/callback digest。
+
+该修复后 **1 failed／24.60秒**，reader 又要求第二次 pause 的直接 parent 是原 message。接着 **1 failed／33.88秒**、**1 failed／35.96秒**，分别暴露恢复准入与 stage 格式读取把 pause 直接前驱当成消息恢复链当前位置，冷 Worker 无 successor。对同一重复架构错误停止逐点特判，回到两个独立谱系：消息 recoveries 定位消息链锚点，完整 pause_resumes 链维护连续暂停，最新 pause owner 才能提交恢复；统一 `_pause_message_predecessor` 与 `require_pause_resume_recovery_position`，由格式 reader、准入和后继 claim 共用。source reader 根身份改由持久 origin_task_id、原 input/budget/project 验证，直接 parent 仍由既有 require_pause_resume_link 精确核对。
+
+### 修复后验证
+
+目标 **1 passed／44.51秒**。测试证明两次 pause link 与各自 preparation 均保留，第一 continuation 仍为 paused，第二 producer 保持失租终态；恢复资产与只读原件全等、第二次事件后缀非零且从本次 turn.resumed 开始、checkpoint tuple 不变、模型总调用1、两次实际应用 finalizer（一次暂停＋一次恢复完成）、PEL 清空。负例覆盖旧 pause producer、错误消息锚点、直接 parent 回指根消息、根 project 漂移和 stage recovery 前驱倒退。
+
+命令环境沿 §951：共享 bigdata-major PG19/pgvector0.8.7 `5432/QA_Agent`、Redis8.12 DB15 `6379/15`，真实固定 SDK/saver/独立 OS Worker，模型为本地替身。没有配置/重启共享服务、没有新镜像/依赖/供应商调用。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[second_before_asset]' -q -x -rs --tb=short --log-level=INFO --junitxml=.codex-logs/a2-second-pause-final-20261128.xml
+# 1 passed／44.51秒；前述四次红测证据各自保留
+python.exe -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py tests/test_framework_message_result_reconstruction.py tests/test_framework_message_asset_gap_recovery.py tests/test_framework_runtime_result_asset.py tests/test_framework_event_completion.py tests/test_framework_approval_result_reconstruction.py -q -x -rs --tb=short --junitxml=.codex-logs/a2-continuous-pause-consumers-20261128.xml
+# 259 passed、1 failed／521.72秒；失败为 legacy fixture stage32≠16，见下
+python.exe -X utf8 -u -m pytest tests/test_framework_approval_result_reconstruction.py::test_legacy_original_without_verification_preparation_does_not_invent_empty_verdicts -q -x -rs --tb=short --junitxml=.codex-logs/a2-legacy-verification-fixture-20261128.xml
+# 历史 fixture 修正后1 passed／25.23秒
+python.exe -X utf8 -u -m pytest tests/test_framework_approval_result_reconstruction.py tests/test_framework_approval_graph_input.py -q -x -rs --tb=short --junitxml=.codex-logs/a2-approval-reader-graph-20261128.xml
+# 84 passed／635.94秒，0 skip/deselect
+python.exe -X utf8 -u -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --junitxml=.codex-logs/p0-after-continuous-pause-20261128.xml
+# 1 passed／66.52秒
+```
+
+组合失败证据完整保留；JUnit 分文件为 graph_input_asset **83 passed**、message_result_reconstruction **18 passed**、message_asset_gap_recovery **28 passed**、runtime_result_asset **39 passed**、event_completion **66 passed**、approval_result_reconstruction **25 passed/1 failed**。前五文件234项全通过，不将该组合报告为全绿。失败在既有 legacy Verification 测试前置断言：fixture 只移除了旧 result/terminal/verification/harness 字段，却混入后加的 framework_pause_version，变成stage32。参考同文件已有 test_stage16_reads_original_inputs_but_never_grants_message_write_authority 的历史构造，在 legacy_verification 的原执行前 capture 边界去掉 pause flag/context；不删除完成结果、不放宽stage16精确断言，也不令reader接受不存在的裁决。目标修正后1 passed；完整复跑 approval_result_reconstruction 与 approval_graph_input 两个消费者 **84 passed／635.94秒，0 skip/deselect**（分文件26/58），同组包含旧格式、四个真实 OS 强杀参数、loopback API Runner 与原生只读装配。未把重复目标测试叠加为独立总数。
+
+七个 Python 文件 compileall 与限定 diff check 通过；独立 lint/typecheck 未运行。维护契约同步 runtime-route-controls。当前 framework pause API 仍保持原准入限制，未因内部样本通过而开放生产路由；H07 自然短租约、审批混合暂停/任意次数、个人身份、跨主机和完整 E3/E4 均未验收。
+
+收尾只读核验 `native_resume_worker_%` checkpoint schema 为0、Redis DB0 `FT._LIST=[]`。另发现共享 QA_Agent 中 `agent_test_%` 关系791个（233表/513索引/45序列，多个fixture后缀），缺少本轮开始时该命名空间的完整基线，无法证明全部归属；未删除、未清库，也不宣称所有PG测试资源已清理。后续需按原任务/Session/随机suffix、历史失败日志和完整fixture teardown逐项查证归属并修正清理出口。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/A2-3 §9.4/§10.1/§11/H10 | §952，承接§951 | framework_event_completion/message_result_reader/message_stages/message_recovery；graph_input_asset、worker_diagnostics、approval_graph_input历史fixture；runtime-route-controls | 连续pause目标1绿；首次跨层259绿/1历史fixture失败保留，其中五模块234绿；修正后目标1绿、完整审批两模块84绿；P0精确1绿；compileall/diff通过 | framework pause公共API准入、其它强杀/审批混合/自然租约/跨主机、A3其余资源、A1/B/C/D/E/F及全系统开放 | 本节与相关代码/测试/维护契约同一提交，ID见交付 |
+
+整体目标 active，仍保持 v4 全范围；粗估余量 **4–8周有效开发/验收**，身份/供应商/正式领域目标及发布环境等待另计，该估计不是日期承诺。

@@ -19,7 +19,7 @@ from src.runtime.framework_application_projection import COMMIT_KEY, _model_hash
 from src.runtime.framework_approval_result_reader import _read_native
 from src.runtime.framework_event_completion import (
     RuntimeEventCompletion, RuntimeCheckpointEventPrefix, completion_event_id, read_completion,
-    original_checkpoint_source, read_terminal_event_materials,
+    original_checkpoint_source, read_terminal_event_materials, invocation_event_offset,
 )
 from src.runtime.framework_message_recovery import MESSAGE_EXECUTIONS, _same_input, _exists
 from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
@@ -113,7 +113,8 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
             == (task_id, source.attempt_id, source.owner_epoch, source.worker_id),
             "Message result event completion belongs to another original producer")
         read = read_completion(cur, settings, binding, material.native_terminal.model_dump(mode="json"))
-        _require(read.event_log[:len(initial["event_log"])] == initial["event_log"] and material.returned_event_offset == 0,
+        _require(read.event_log[:len(initial["event_log"])] == initial["event_log"]
+            and material.returned_event_offset == invocation_event_offset(original),
             "Message result original preparation differs from its invocation event boundary")
     ledger = PostgresFrameworkModelCalls(settings)
     ledger._require_binding(cur, binding)
@@ -124,9 +125,10 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
         from src.runtime.framework_message_stages import require_pause_resume_link
 
         link = require_pause_resume_link(stage, task)
-        _require(task["parent_task_id"] == root["id"]
-            and task["project_id"] == root["project_id"]
-            and link.predecessor_task_id == root["id"],
+        # The durable pause chain binds the immediate predecessor. Its
+        # origin, rather than every continuation's parent, is the message root.
+        _require(root is not None and link.intent.origin_task_id == root["id"]
+            and task["project_id"] == root["project_id"],
             "Pause result original producer is not bound to its message root")
     else:
         _same_input(stage, root, task, binding)
@@ -153,7 +155,8 @@ def project_original_message_result(original, source, read, native, jobs):
     """Same deterministic projection for a read and its owned admission recheck."""
     binding = source.binding
     materials = _tool_materials(original, binding, native.values.get("messages", []), jobs)
-    facts = project_deep_agent_callback_facts(read.event_log, turn_id=binding.turn_id, returned_event_offset=0)
+    facts = project_deep_agent_callback_facts(read.event_log, turn_id=binding.turn_id,
+        returned_event_offset=read.returned_event_offset)
     root_model_budget = (read.event_log[-1]["payload"].get("root_model_budget")
         if read.completion is not None else read.checkpoint_event_prefix.root_model_budget_material)
     result = project_deep_agent_result(native.values, stage=facts.adapter_stage, subagent_events=facts.subagent_events,
@@ -161,7 +164,8 @@ def project_original_message_result(original, source, read, native, jobs):
         root_model_budget=root_model_budget, structured_output_version=original.feature_flags.get("structured_output_version"),
         summary_coverage_version=original.feature_flags.get("summary_coverage_version"))
     projected = project_original_completed_turn(preparation=original.runtime_preparation, result=result,
-        binding=binding, facts=facts, event_log=read.event_log, returned_event_offset=0, materials=materials)
+        binding=binding, facts=facts, event_log=read.event_log,
+        returned_event_offset=read.returned_event_offset, materials=materials)
     state = projected.state
     verifications = (VerificationService().build_results(session_id=binding.session_id, turn_id=binding.turn_id,
         trace_id=state["trace_id"], tool_results=state["tool_results"], context_bundle=state["context_bundle"])
@@ -185,5 +189,6 @@ async def read_completed_message(tasks, binding, task_id, *, native_reader):
             "task_id": task_id, "error_type": type(exc).__name__})
         raise
     logger.info("framework_message_original_result_read", extra={"binding_id": binding.binding_id,
-        "task_id": task_id, "checkpoint_id": native.proof.checkpoint_id, "sealed": read.completion is not None})
+        "task_id": task_id, "checkpoint_id": native.proof.checkpoint_id, "sealed": read.completion is not None,
+        "returned_event_offset": read.returned_event_offset})
     return assembled

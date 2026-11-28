@@ -3031,3 +3031,12 @@ invocation preparation 已存而 RuntimeResultAsset/应用 commit 均不存在�
 checkpoint tuple、model/tool ledger 摘要，模型总调用1，finalizer总调用1。该证据使用共享
 bigdata-major PG19/pgvector0.8.7、Redis8.12/RediSearch2.10.20，模型为本地替身，失租仍由
 fixture 撤销；不替代 H07 自然短租约、跨主机或连续多次暂停验收。
+
+§952 补齐连续两次原生暂停的资产前恢复：首次续接在模型返回后于 after_model 持久暂停，
+第二次续接完成同一原图并在 freeze 前强杀。事件边界取本次 preparation 末尾 turn.resumed，
+与 saver 的 invocation_event_offset 共用规则，source 投影只消费已验证的本次事件后缀。
+pause 链的第一项锚定消息恢复位置，最新 pause owner 作为恢复 producer；直接前驱仍由
+require_pause_resume_link 校验，根消息由 origin_task_id/input/budget/project 校验。格式读取、
+恢复准入及后继 claim 共用该锚点，不把每次 pause 的直接 parent 强制当成根消息。
+本机两次暂停/第二次资产前强杀的证据不开放当前仍受限的 framework pause API，亦不关闭
+H07、跨主机、任意次数/审批混合暂停及整个 H10。

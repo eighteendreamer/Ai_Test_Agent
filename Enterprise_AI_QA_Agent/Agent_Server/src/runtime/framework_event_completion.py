@@ -197,6 +197,12 @@ def _event_references(cur, settings, binding, event_log, *, schema=""):
     return references
 
 
+def invocation_event_offset(preparation):
+    """Share the frozen invocation's event boundary between saver and result readers."""
+    initial = preparation.runtime_preparation.initial_state["event_log"]
+    return len(initial) - 1 if initial and initial[-1]["type"] == "turn.resumed" else 0
+
+
 def checkpoint_event_prefix(cur, settings, owner, preparation, acknowledged, model_budget_material=None, *, checkpoint, serde):
     """Called ONLY by the fenced saver inside its existing owner transaction.
 
@@ -220,7 +226,7 @@ def checkpoint_event_prefix(cur, settings, owner, preparation, acknowledged, mod
     _require(overlap > 0 and acknowledged[:overlap] == initial[-overlap:],
         "Checkpoint event prefix has no acknowledged original invocation boundary")
     events = initial + acknowledged[overlap:]
-    offset = len(initial) - 1 if initial[-1]["type"] == "turn.resumed" else 0
+    offset = invocation_event_offset(preparation)
     _require_ordered_log(binding, events, offset)
     _require(all(item["type"] not in {EVENT_TYPE, "runtime.turn_completed", "graph.plan_built"} for item in events),
         "Checkpoint event prefix cannot claim a Runtime completion")
@@ -268,7 +274,7 @@ def read_checkpoint_event_prefix(cur, settings, source, preparation, native):
         _require_ordered_log(source.binding, events, material.returned_event_offset)
         initial = preparation.runtime_preparation.initial_state["event_log"]
         _require(events[:len(initial)] == initial
-            and material.returned_event_offset == (len(initial) - 1 if initial[-1]["type"] == "turn.resumed" else 0)
+            and material.returned_event_offset == invocation_event_offset(preparation)
             and all(item["type"] not in {EVENT_TYPE, "runtime.turn_completed", "graph.plan_built"} for item in events),
             "Checkpoint event prefix differs from its original invocation or claims Runtime completion")
     except (FrameworkMessageStageRecoveryRequired, ValueError) as exc:
