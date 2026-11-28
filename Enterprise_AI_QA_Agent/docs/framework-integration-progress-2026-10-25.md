@@ -36815,3 +36815,22 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 | A3／H06／§10.1 | §945，承接§944、§912 | `redis_vector_store.py`；`test_live_redis_vector_activation.py`；`test_memory_vector_replica_reconciliation.py`；共享 `redis.conf` | 共享 Redis 8.12.0 + RediSearch 2.10.20 加载成功；向量激活1 passed；PG19/Redis副本诊断1 passed；PG vector实际0.8.7 | 其余 A3 消费链、完整真实回归和版本差异治理仍待；P0/H07、A2、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只证明共享容器当前具备 RediSearch 并完成两个窄样本，不宣称 A3 或全系统完成；整体 goal 继续 active。
+
+## 946. v4 A3／H06／§10.1、§11：共享 PG19/RediSearch Memory rebuild 正常与 PG 终态后强杀窗口（2026-11-28）
+
+承接 §945，复用共享 `bigdata-major` 内 PostgreSQL 19.0、`QA_Agent`/pgvector 0.8.7 与已加载 RediSearch 2.10.20 的真实服务；没有再创建或拉取容器。现有 `test_live_vector_rebuild_task_pipeline.py` 的唯一 live 入口会为每次运行生成随机 outbox/job 表、Redis stream、索引和键，并在 finally 清理，继续沿生产 Outbox → RedisTaskWorker → RedisVectorStore 链路，不新增调度或 fallback。
+
+### TDD 与实际验证
+
+运行 `-k complete` 实际匹配 `complete` 与 `worker_process_kill_after_pg_complete` 两个参数：**2 passed／4.60秒，6 deselected**。后一项在 PostgreSQL job 已进入终态、Redis delivery 尚未 ACK 的窗口强杀独立 Worker，随后恢复 consumer 只结算原 job；没有重新调用 provider，也没有重置已提交终态。收尾只读核验 Redis DB0 `DBSIZE=0`、`FT._LIST=[]`，PG 中本轮 `test*` 临时关系计数为 0。完整八参数矩阵尚未运行。
+
+```powershell
+$env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_live_vector_rebuild_task_pipeline.py -k 'complete' -q -x -rs --tb=short
+# 2 passed／4.60秒，6 deselected
+```
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1/§11 | §946，承接§945、§857、§863 | `test_live_vector_rebuild_task_pipeline.py`；既有 Outbox/RedisTaskWorker/RedisVectorStore | 共享 PG19/pgvector0.8.7 + Redis8.12/RediSearch2.10.20；正常与 PG 终态后强杀各1 passed；清理核验通过 | 其余六个取消/强杀窗口、完整 A3 资源类型、版本差异治理、P0/H07、A2、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只关闭 A3 vector rebuild 的两个真实窗口，不宣称 H06/A3 或全系统完成；整体 goal 继续 active。
