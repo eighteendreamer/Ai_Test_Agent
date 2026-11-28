@@ -57,7 +57,8 @@ def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_g
                 await redis.incr(f"{prefix}:native-resume-child-model-calls")
                 result = await super().ainvoke(*args, **kwargs)
                 if pause_after_model:
-                    h.runtime.request_pause(binding.session_id, "second safe checkpoint after model")
+                    await redis.lpush(f"{prefix}:native-pause-inflight", "model-returned")
+                    assert await redis.blpop(f"{prefix}:native-pause-release", timeout=50) is not None
                 return result
 
         model = ChildModel(responses=[AIMessage(content="cross-process resume model call")])
@@ -1893,6 +1894,9 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         assert await h.outbox.relay_once(queue) == 1
         result_key = f"{h.prefix}:native-resume-worker-result"
         if repeat_pause:
+            import httpx
+
+            h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
             # The first continuation executes one model call, then persists a
             # second real native pause at after_model in a separate Worker.
             process = multiprocessing.get_context("spawn").Process(
@@ -1900,6 +1904,16 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                 args=(h.settings, h.prefix, h.binding, result_key, None, False, None, False, None, True),
             )
             process.start()
+            reached = await waiting.blpop(f"{h.prefix}:native-pause-inflight", timeout=50)
+            assert reached is not None and reached[1] == "model-returned"
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+                response = await client.post(f"/sessions/{h.session_id}/pause", json={
+                    "reason": "second safe checkpoint after model", "source": "separate-api"})
+            assert response.status_code == 200, response.text
+            assert response.json()["control_state"] == "pause_requested"
+            assert (await h.tasks.get(resumed.id)).status == "running"
+            assert await h.tasks.pause_request(resumed.id) == (True, "second safe checkpoint after model")
+            await h.redis.rpush(f"{h.prefix}:native-pause-release", "return-inflight-model")
             await asyncio.to_thread(process.join, 60)
             observed = await h.redis.get(result_key)
             assert process.exitcode == 0, observed
@@ -1908,6 +1922,8 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             process = None
             first_resume = await h.tasks.get(resumed.id)
             assert first_resume.status == "paused" and first_resume.result_status == "paused"
+            assert first_resume.pause_requested is True
+            assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
             second_snapshot = await h.store.get_latest_snapshot(h.session_id)
             assert second_snapshot.stage == "paused"
             pending = second_snapshot.graph_state["pending_turn"]
@@ -1919,9 +1935,18 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                 "task_id": "native-worker-second-resume-task", "request_id": "native-worker-second-resume-request",
                 "parent_task_id": first_resume.id, "reference_id": second_snapshot.id,
             })
-            resumed = await h.tasks.submit_resume(second_command,
-                ResumeSessionRequest(reason="continue second native pause", client_request_id=second_command.request_id),
-                idempotency_key=second_command.request_id)
+            # Closing new pause admission must not strand this already
+            # checkpointed continuation. Resume routing uses server originals.
+            h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": False})
+            resume_payload = ResumeSessionRequest(reason="continue second native pause",
+                client_request_id=second_command.request_id).model_dump(mode="json")
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+                response = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
+                assert response.status_code == 202, response.text
+                repeated = await client.post(f"/sessions/{h.session_id}/resume", json=resume_payload)
+            assert repeated.status_code == 202 and repeated.json()["task"]["id"] == response.json()["task"]["id"]
+            resumed = await h.tasks.get(response.json()["task"]["id"])
+            assert resumed.parent_task_id == first_resume.id and resumed.runtime_binding == h.binding
             assert await h.outbox.relay_once(queue) == 1
             await h.redis.delete(result_key)
         ack_gate = f"{h.prefix}:native-resume-ack-gate" if kill_before_ack and not kill_before_commit else None

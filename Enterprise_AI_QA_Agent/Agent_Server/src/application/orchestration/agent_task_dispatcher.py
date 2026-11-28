@@ -324,6 +324,13 @@ class AgentTaskDispatcher:
             run_item_id=context.run_item_id if context else None,
             reference_id=snapshot.id,
         )
+        if (snapshot.graph_state.get("context_bundle") or {}).get("runtime_binding") is not None:
+            binding, predecessor = await self._tasks.get_framework_pause_resume_context(session_id, snapshot.id)
+            scope = ("trace_id", "project_id", "run_id", "run_item_id", "root_trace_id")
+            command = AgentTaskCommandV2(
+                **command.model_dump(exclude={"schema_version", "parent_task_id", "payload", *scope}),
+                **{name: getattr(predecessor, name) for name in scope},
+                runtime_binding=binding, parent_task_id=predecessor.id)
         key = payload.client_request_id or command.request_id
         task = await self._tasks.submit_resume(
             command,
@@ -340,7 +347,7 @@ class AgentTaskDispatcher:
                 "request_id": task.request_id,
                 "trace_id": task.trace_id,
                 "snapshot_id": task.reference_id,
-                "queue": self._settings.orchestration.agent_task_stream,
+                "queue": self._submission_queue(task),
                 "source": payload.source,
             },
         )

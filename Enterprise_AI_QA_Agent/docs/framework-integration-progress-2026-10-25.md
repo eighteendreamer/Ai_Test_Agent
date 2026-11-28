@@ -36984,3 +36984,41 @@ python.exe -X utf8 -u -m pytest 'tests/test_framework_approval_recovery.py::test
 | A2-2/A2-3 §9.4/§10.1/§11/H10 | §952，承接§951 | framework_event_completion/message_result_reader/message_stages/message_recovery；graph_input_asset、worker_diagnostics、approval_graph_input历史fixture；runtime-route-controls | 连续pause目标1绿；首次跨层259绿/1历史fixture失败保留，其中五模块234绿；修正后目标1绿、完整审批两模块84绿；P0精确1绿；compileall/diff通过 | framework pause公共API准入、其它强杀/审批混合/自然租约/跨主机、A3其余资源、A1/B/C/D/E/F及全系统开放 | 本节与相关代码/测试/维护契约同一提交，ID见交付 |
 
 整体目标 active，仍保持 v4 全范围；粗估余量 **4–8周有效开发/验收**，身份/供应商/正式领域目标及发布环境等待另计，该估计不是日期承诺。
+
+## 953. v4 §11/H10、A2-2/A2-3：默认关闭的公共原生暂停与 v2 恢复入口（2026-11-29）
+
+承接 §952 `9945dc2ee`。本步首先只读核查原测试表残留：15组 Session 表内行的 created_at/updated_at（数据库UTC值）位于2026-10-25至2026-11-15，未发现本轮日期的 Session 组；当前 `_drop_tables` 以明确登记表名在事务中清理。该证据不足以授权删除全部233张历史表，故保留原件，不加前缀清库或猜测清理器；历史资产归属仍待单独核对。
+
+### 依据、范围和实现
+
+既有 `_pause_sync` 只支持legacy，`FrameworkTaskControl.interrupt_in_transaction` 提供Session→owner→task锁顺序，`assert_runtime_owner` 提供同一DB时钟/租约校验，Worker现有pause_request probe与原生safe-checkpoint已有§951–952证据 → 复用原 `pause_requested`、审计与Worker资源finally，不新增调度或恢复分支。`DeepAgentsConfig.pause_requests_enabled` / `.env.example` 默认false；只在测试Settings副本开启，不修改生产配置。新权限检查放在现有FrameworkTaskControl中，校验冻结图pause-v1、当前binding/owner/input，旧图/失租/排队输入/损坏材料拒绝且记录结构化日志；写入意图不撤销owner，不取消in-flight操作。
+
+原HTTP `/resume` 固定生成v1而不能接收原生pause，改为调用只读 `get_framework_pause_resume_context`，按服务端snapshot/owner/predecessor取binding与原trace/project/run/root_trace scope，保留当前HTTP request ID，再复用原 `_submit_resume_v2_sync` 原子准入/Outbox；不会把只读结果当执行资格。原v1存储入口仍拒绝bound checkpoint，客户端输入不作身份来源；关闭新pause开关仍可排空已有native暂停。
+
+### TDD 与真实链路
+
+- 首次HTTP红测 **1 failed／19.06秒**：409 “only legacy interactive graph turns”；实现后API模块 **7 passed／10.43秒**。
+- 新增corrupt-stage负例 **1 failed／8.97秒**：原件损坏的明确RuntimeError未映射API冲突；只捕获既有契约异常并留下日志，修复后8项API＋原生Worker目标 **9 passed／49.80秒**。
+- 把原生连续暂停样本改为真正HTTP `/pause` 与 `/resume` 后，恢复红测 **1 failed／17.56秒**（v1 continuation）；接v2后再次 **1 failed／17.56秒**（新HTTP trace与原scope不符）。从原paused predecessor继承scope后，API/readonly-context＋原生往返目标 **10 passed／47.71秒**。
+- 独立冷Worker的模型返回处只发跨进程屏障，父进程HTTP请求持久pause，release后模型正常返回；Worker从DB probe读到请求，在after_model保存新的真实native pause。断言第一个resume为paused、临时资源已释放，HTTP `/resume` 重复请求只产生一个v2 task/Outbox；关闭新暂停开关后仍从原图继续，第二次freeze前强杀后原source/finalizer恢复，模型总调用仍1。模型为本地替身，不冒充真实供应商或独立部署API进程（HTTP层使用真实ASGI路由）。
+
+### 实际命令和边界
+
+工作目录Agent_Server，Python固定 `E:/MiniConda3/envs/Agent/python.exe`。进程级设置 `RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__POSTGRES_HOST=127.0.0.1 DATABASE__POSTGRES_PORT=5432 DATABASE__POSTGRES_DATABASE=QA_Agent DATABASE__REDIS_URL=redis://127.0.0.1:6379/15 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/15`；PG19/pgvector0.8.7、Redis8.12/RediSearch2.10.20在共享bigdata-major，无容器/镜像/服务重启操作。
+
+```powershell
+python.exe -X utf8 -u -m pytest tests/test_framework_pause_requests.py 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[second_before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-pause-resume-api-final-20261128.xml
+# 10 passed／47.71秒
+python.exe -X utf8 -u -m pytest tests/test_agent_task_dispatch.py tests/test_framework_task_control.py tests/test_framework_route_rollback.py tests/test_framework_pause_requests.py -q -x -rs --tb=short --junitxml=.codex-logs/framework-pause-control-consumers-20261128.xml
+# resume路由改动前：75 passed／152.43秒，0 skip/deselect
+python.exe -X utf8 -u -m pytest tests/test_agent_task_dispatch.py tests/test_framework_task_control.py tests/test_framework_route_rollback.py tests/test_framework_pause_requests.py 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[second_before_asset]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-pause-public-regression-20261128.xml
+# 78 passed／218.03秒，0 skip/deselect；含P0原生messages精确比较
+```
+
+新测试文件已按仓库原tests白名单加入精确 `.gitignore` 例外，私有日志仍不提交。六个Python改动compileall和限定diff check通过；独立lint/typecheck未运行。当前只支持interactive message/manual_resume；审批、formal case、message_recover执行中暂停、公共API独立部署进程/跨主机、H07自然短租约、完整H10/E3/E4仍开放。HTTP完成后的迟到幂等重试还需后续专项，不把“暂停/继续一次成功”扩大成所有重试时序通过。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11/H10；A2-2/A2-3 | §953，承接§952 | core/config、FrameworkTaskControl、PostgresAgentTaskStore、Dispatcher、env sample；test_framework_pause_requests与graph_input_asset；gitignore/维护契约 | API与resume红测→10目标绿；早期控制消费者75绿；最终78绿/218.03秒，0 skip/deselect；compileall/diff通过 | 迟到重试、其它操作类型/跨主机/自然租约、身份和完整A/B/C/D/E/F及发布门继续开放 | 本节与代码/测试/契约同一提交，ID见交付 |
+
+整体目标active，当前生产开关保持关闭。粗估整体仍需 **4–8周有效开发/验收**，外部身份/供应商/正式目标/发布等待另计。

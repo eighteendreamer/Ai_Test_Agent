@@ -249,6 +249,41 @@ class PostgresAgentTaskStore:
 
         return await asyncio.to_thread(FrameworkApprovalSubmission(self).binding_for, session_id, approval_id)
 
+    async def get_framework_pause_resume_context(self, session_id: str, snapshot_id: str) -> tuple[RuntimeBinding, AgentTaskRecord]:
+        """Read server routing identity only; v2 admission rechecks it under locks."""
+        def read():
+            with postgres_connect(self._settings) as conn, conn.cursor() as cur:
+                cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+                cur.execute(f"SELECT stage,graph_state FROM {self._settings.database.postgres_snapshot_table} "
+                    "WHERE id=%s AND session_id=%s", (snapshot_id, session_id))
+                snapshot = cur.fetchone()
+                if snapshot is None or snapshot["stage"] != "paused":
+                    raise AgentSubmissionConflict("Framework resume requires its persisted native pause")
+                try:
+                    binding = RuntimeBinding.model_validate(
+                        ((snapshot["graph_state"] or {}).get("context_bundle") or {}).get("runtime_binding"))
+                    if binding.session_id != session_id or binding.runtime_kind != "deepagents":
+                        raise ValueError("Pause binding differs from its Session or runtime")
+                    cur.execute(f"SELECT task_id,runtime_binding,execution_state FROM {runtime_owner_table(self._settings)} "
+                        "WHERE binding_id=%s", (binding.binding_id,))
+                    owner = cur.fetchone()
+                    if (owner is None or not owner["task_id"] or owner["execution_state"] != "paused"
+                        or RuntimeBinding.model_validate(owner["runtime_binding"]) != binding):
+                        raise ValueError("Pause has no matching persisted owner")
+                    cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s",
+                        (owner["task_id"], session_id))
+                    predecessor = cur.fetchone()
+                    if (predecessor is None or predecessor["status"] != "paused"
+                        or predecessor["operation"] not in {"message", "manual_resume"}
+                        or predecessor["runtime_binding"] != binding.model_dump(mode="json")):
+                        raise ValueError("Pause has no matching predecessor task")
+                except (TypeError, ValueError) as exc:
+                    logger.warning("framework_pause_resume_context_rejected", extra={"session_id": session_id,
+                        "snapshot_id": snapshot_id, "error_type": type(exc).__name__})
+                    raise AgentSubmissionConflict("Framework pause routing requires its original binding and owner") from exc
+                return binding, AgentTaskRecord.model_validate(predecessor)
+        return await asyncio.to_thread(read)
+
     async def list_framework_approval_progress(self, session_id: str, turn_id: str):
         from src.runtime.framework_approval_read_model import FrameworkApprovalReadModel
 
@@ -986,9 +1021,9 @@ class PostgresAgentTaskStore:
     def _submit_resume_v2_sync(self, command, payload, idempotency_key):
         """Admit a bound native pause continuation without rebuilding its input.
 
-        This storage entry is intentionally separate from legacy resume. The
-        dispatcher does not expose it until the v2 worker continuation and
-        result-stage contract are available.
+        Public resume routing and direct v2 callers share this admission. The
+        read-only routing context is advisory; all original identities are
+        rechecked here before this transaction creates the task and Outbox.
         """
         from src.runtime.framework_message_stages import (
             FrameworkMessageStageRecoveryRequired,
@@ -1542,14 +1577,21 @@ class PostgresAgentTaskStore:
         with postgres_connect(self._settings) as conn, conn.cursor() as cur:
             session = self._lock_session(cur, session_id)
             cur.execute(f"""SELECT * FROM {self._tasks} WHERE session_id=%s AND status='running'
-                ORDER BY sequence DESC LIMIT 1 FOR UPDATE""", (session_id,))
+                ORDER BY sequence DESC LIMIT 1""", (session_id,))
             row = cur.fetchone()
             if row is None:
                 return False
-            if row.get("runtime_binding") is not None or row["operation"] not in {"message", "manual_resume"}:
+            if row["operation"] not in {"message", "manual_resume"}:
                 raise AgentSubmissionConflict(
-                    "Cooperative pause is currently supported only for legacy interactive graph turns"
+                    "Cooperative pause is supported only for interactive message or resume tasks"
                 )
+            binding = None
+            if row.get("runtime_binding") is not None:
+                from src.runtime.framework_task_control import FrameworkTaskControl
+
+                binding = FrameworkTaskControl(self).require_pause_in_transaction(cur, session, row)
+            cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s FOR UPDATE", (row["id"],))
+            row = cur.fetchone()
             pending_input_queue = (session.get("metadata") or {}).get("pending_input_queue") or []
             cur.execute(f"SELECT id FROM {self._tasks} WHERE session_id=%s AND id<>%s "
                         "AND status IN ('queued','waiting_resource','claimed','running') LIMIT 1",
@@ -1565,6 +1607,7 @@ class PostgresAgentTaskStore:
             row = cur.fetchone()
             self._event(cur, row, "runtime.pause_requested", {
                 "source": source, "reason": reason, "task_id": row["id"],
+                **({"binding_id": binding.binding_id, "owner_revoked": False} if binding is not None else {}),
             })
             control = {
                 "control_state": "pause_requested",
@@ -1578,6 +1621,9 @@ class PostgresAgentTaskStore:
                     COALESCE(metadata->'control','{{}}'::jsonb) || %s::jsonb,true),
                     state_revision=state_revision+1,updated_at=NOW() WHERE id=%s""",
                 (json.dumps(control, ensure_ascii=False), session["id"]))
+            logger.info("agent_pause_request_persisted", extra={"session_id": session_id,
+                "task_id": row["id"], "binding_id": binding.binding_id if binding is not None else None,
+                "owner_revoked": False, "source": source})
             return True
 
     def _interrupt_sync(self, session_id, reason="User requested task interruption", source="user"):

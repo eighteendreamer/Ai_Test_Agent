@@ -37,6 +37,65 @@ class FrameworkTaskControl:
     def __init__(self, tasks):
         self._tasks, self._settings = tasks, tasks._settings
 
+    def require_pause_in_transaction(self, cur, session, task):
+        """Authorize a durable cooperative request without revoking its owner.
+
+        Like interruption, lock Session -> owner -> task. Unlike interruption,
+        the existing task pause probe must finish its in-flight operation and
+        persist the native checkpoint before the Worker releases resources.
+        """
+        from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
+        from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_runtime_owner_transaction
+        from src.runtime.framework_message_stages import (
+            FrameworkMessageStageRecoveryRequired, message_stage_table, validate_message_stage,
+        )
+        from src.runtime.store import ContinuationLeaseLostError
+        from src.schemas.agent_task import FrameworkManualResumeTaskInput
+        from src.schemas.framework_graph_input import (
+            FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkPreparedGraphInputAsset,
+            parse_graph_input_asset,
+        )
+        from src.schemas.runtime_binding import RuntimeExecutionOwner
+
+        if not self._settings.deep_agents.pause_requests_enabled:
+            logger.info("framework_pause_request_disabled", extra={"session_id": session["id"], "task_id": task["id"]})
+            raise AgentSubmissionConflict("Framework pause requests are disabled")
+        try:
+            binding = RuntimeBinding.model_validate(task["runtime_binding"])
+            if (binding.runtime_kind != "deepagents" or binding.session_id != session["id"]
+                or binding.turn_id != task["turn_id"] or task["project_id"] != session["project_id"]):
+                raise ValueError("Pause request differs from its interactive Turn")
+            configure_runtime_owner_transaction(cur, self._settings)
+            saved = lock_owner_row(cur, self._settings, binding)
+            owner = RuntimeExecutionOwner(binding=binding, task_id=task["id"], attempt_id=task["attempt_id"],
+                worker_id=task["worker_id"], owner_token=task["lease_token"], owner_epoch=saved["owner_epoch"])
+            assert_runtime_owner(cur, self._settings, owner)
+            cur.execute(f"SELECT record FROM {message_stage_table(self._settings)} WHERE binding_id=%s FOR SHARE",
+                (binding.binding_id,))
+            stage_row = cur.fetchone()
+            if stage_row is None:
+                raise ValueError("Pause request has no frozen message stage")
+            stage = validate_message_stage(stage_row["record"])
+            manifest = stage.source_manifest or {}
+            prepared = parse_graph_input_asset(manifest.get("graph_input_asset") or {})
+            if (stage.phase != "runtime_submitted" or "runtime_result_asset" in manifest
+                or "application_projection_commit" in manifest or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
+                or prepared.runtime_preparation.identity.binding != binding
+                or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION):
+                raise ValueError("Pause request has no compatible uncompleted native graph")
+            if task["operation"] == "manual_resume":
+                intent = FrameworkManualResumeTaskInput.model_validate(task["input_payload"]).continuation
+                if (intent.origin_task_id != stage.task_id or intent.projection_identity.binding != binding
+                    or intent.predecessor_task_id != task["parent_task_id"] or intent.snapshot_id != task["reference_id"]):
+                    raise ValueError("Pause request differs from its admitted continuation")
+            elif stage.current_task_id != task["id"] or stage.input_sha256 != task["input_hash"]:
+                raise ValueError("Pause request differs from its admitted message")
+        except (ValueError, ContinuationLeaseLostError, FrameworkMessageStageRecoveryRequired) as exc:
+            logger.warning("framework_pause_request_rejected", extra={"session_id": session["id"],
+                "task_id": task["id"], "error_type": type(exc).__name__})
+            raise AgentSubmissionConflict("Framework pause requires a live owner and a compatible prepared native graph") from exc
+        return binding
+
     def interrupt_in_transaction(self, cur, session, *, reason, source, exclude_task_id=None):
         """Session is already locked; acquire owner before mutating task rows.
 

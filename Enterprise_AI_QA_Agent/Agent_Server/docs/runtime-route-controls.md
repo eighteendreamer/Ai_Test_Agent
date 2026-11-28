@@ -3040,3 +3040,16 @@ require_pause_resume_link 校验，根消息由 origin_task_id/input/budget/proj
 恢复准入及后继 claim 共用该锚点，不把每次 pause 的直接 parent 强制当成根消息。
 本机两次暂停/第二次资产前强杀的证据不开放当前仍受限的 framework pause API，亦不关闭
 H07、跨主机、任意次数/审批混合暂停及整个 H10。
+
+实施记录 §953 在原 `/sessions/{id}/pause` 加入默认关闭的
+`DEEP_AGENTS__PAUSE_REQUESTS_ENABLED=false`。开启仅接收运行中 interactive message/manual_resume
+的持久暂停请求，且必须已有兼容的 prepared native pause v1 图和有效 owner；不改变旧图拓扑，
+不撤销 owner，也不取消 in-flight 模型/工具。Dispatcher 的原持久 probe 在操作完成后的安全
+节点读取 pause_requested，原图保存 native checkpoint 后由既有 Worker finally 释放临时资源。
+重复暂停保留第一条请求和审计，排队输入、失租、旧图及原件损坏返回冲突。
+
+原 `/resume` 从服务端 snapshot/paused owner/predecessor 只读提取 binding 和原 trace/project/run
+scope，投递已有 v2 manual_resume；该读者不授予执行权，原准入事务重新核对所有 snapshot、
+pending/native interrupt、输入和 owner 并原子写 task/Outbox。客户端不能指定恢复 owner 或
+替换谱系。关闭新暂停开关不阻止已持久暂停的 v2 继续；legacy resume 继续使用原 v1 入口。
+生产配置未开启该开关；内部公共路由测试不等同发布/E4、跨主机、审批或正式用例暂停验收。
