@@ -3068,3 +3068,12 @@ Dispatcher和PG task/session store，随机loopback端口通过PID/readiness核�
 时读取原件并受理resume，含运行中和结算后重复请求。各冷Worker仍走原SDK/PG saver与Redis
 交付，完整原生tuple、模型调用数、旧终态和无写入断言保留。该fixture关闭应用lifespan，
 不是生产main启动、认证中间件或跨主机验收；不开放生产能力。
+
+§956 新增 `natural_before_asset`，在原消息已持久暂停、首次续接尚未领取时，为该测试的
+所有冷Worker配置2秒Turn/资源租约。测试工厂现与main一致，把配置的Turn租约传给
+SessionService；不再被默认120秒心跳续长。连续第二次暂停恢复的freeze前OS强杀后，只读
+等待原expires_at及Redis TTL自然到期，不调用人工expire、短续期或写到期时间；原任务
+由既有claim记录recovery_required，后续source/finalizer完成，模型仍总调用1。自然到期后
+及后继完成后，旧owner的checkpoint与pending writes均拒绝，原native tuple及旧终态不变。
+只覆盖该同机、受控模型的自然失租窗口，不关闭第二次失租/并发新输入、跨主机或完整H07。
+共享环境30秒只读CLI观察仍捕获同一窗口PG/Redis约162ms前跳；不把目标绿测当时钟修复。

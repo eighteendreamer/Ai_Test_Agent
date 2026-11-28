@@ -181,6 +181,7 @@ def build_services(settings, runtime, resources):
     tasks = PostgresAgentTaskStore(settings, store)
     modes = ModeRegistry()
     sessions = SessionService(store, InputOrchestratorService(modes), runtime, modes,
+        turn_execution_lease_seconds=settings.orchestration.turn_execution_lease_seconds,
         turn_execution_heartbeat_seconds=.1)
     sessions.set_agent_task_store(tasks)
     dispatcher = AgentTaskDispatcher(settings, tasks, sessions, resources)

@@ -37086,3 +37086,40 @@ python.exe -X utf8 -u -m pytest tests/test_framework_pause_requests.py tests/tes
 | §11/H10；A2-2/A2-3 | §955，承接§954 | test_framework_pause_requests、graph_input_asset、framework_worker_diagnostics；runtime-route-controls | 独立API替换目标1绿/58.44秒；两完整消费者92绿/192.08秒，0 skip/deselect；compileall/diff通过 | 生产main/鉴权/跨主机、自然租约/身份及全阶段验收继续开放 | 本节与测试/维护契约同一提交，ID见交付 |
 
 整体goal active；余量仍粗估 **4–8周有效开发/验收**，外部等待另计，不用本步成功替代完整系统完成。
+
+## 956. v4 H07、§11、A2-2/A2-3：原生暂停续接的自然短租约失效与旧 owner 拒写（2026-11-29）
+
+承接 §955 `a58e7bc40`。先核对当前git仅有原v3草稿和私有日志，未重做P0 messages排序修复。沿 `_claim_task_attempt`、SessionService heartbeat、`renew_framework_execution`、owner-bound saver与既有 `expire/reap_dead_worker_resources` 读取调用链。原暂停强杀样本把lease主动续为0、资源续为1后回收，不能证明自然失租。新增同一真实样本参数 `natural_before_asset`：原消息暂停后、首次resume领取前，把本测试后续冷Worker的Turn与Redis资源租约配置为2秒；正常心跳0.1秒。原始message初始化仍用原租约，避免把父进程直接adapter准备冒充有Worker心跳的执行。
+
+### TDD、根因与修复
+
+首次 **1 failed／41.63秒**，目标已完成两次native暂停并在freeze前真实OS kill，但只读owner剩余 **119.953502秒**，与2秒契约不符。`tests/test_agent_task_dispatch.py::build_services` 给task store传原Settings，SessionService构造只传0.1秒heartbeat、漏Turn lease，导致claim用2秒、heartbeat续为默认120秒。对照生产 `src/main.py` 的SessionService装配，本步只在原测试工厂补同一个配置参数；生产已传入，不改产品租约、不延长等待或改原到期值。修正后自然到期目标 **1 passed／58.26秒**。
+
+强化旧owner拒写后 **1 passed／58.20秒**：强杀后remaining **1.930795秒**，宿主等待 **1.969000秒** 观察到原owner自然过期（原expires_at及owner_epoch全程不变，task全程仍原running记录）；随后既有claim才将原任务记为recovery_required，Redis资源按原TTL自然消失、原reaper回收配额。没有调用 `expire`、`renew(...,0/1)`、`reap_dead_worker_resources`或改到期字段。独立API替换/关闭新pause开关、原生完整messages/tuple、两次pause谱系、两个冷source/finalizer Worker和原终态不变断言全部保留，模型总调用1、finalizer总调用2。自然到期后和后继完成后，捕获的原owner分别尝试 `aput`/`aput_writes`，均因ContinuationLeaseLostError拒写，最终原native tuple不变。私有标量证据 `native-natural-expiry-agent_test_9557a0180d99.json` 不含owner token或输入正文，原失败及两个绿色JUnit均保留，不叠加成独立用例总数。
+
+依据位置 → 问题 → 采用方式：生产main/既有Session heartbeat → 测试装配隐藏默认120秒 → 对齐配置注入；`framework_task_control.owner_row`与`test_framework_checkpoint_fencing` → 自然到期/迟到写是否被fence → 复用只读expiry诊断及官方empty_checkpoint/现有writer API；§339的Redis自然TTL证据与§682已有clock CLI → 不重复开发时钟机制 → 本步仅把自然PG/Redis失租接到§955完整原生恢复样本，并复用既有CLI观察当前环境。
+
+### 环境观察与证据界限
+
+初始25点、宿主2.484753秒的快速只读采样只有均值推进比（PG0.991590/Redis0.980768），不能排除短跳。随后使用已有 `src.cli.runtime_clock_observations`（完整请求区间分析，不改服务时间），30秒 **572样本/571区间**，100ms观察容差内仍捕获第172区间两条forward：Redis前进215.747ms、PG215.990ms，宿主完整区间50.3122–53.6143ms，超界分别162.1327/162.3757ms。当前clocksource只读为tsc。CLI退出0只表示原件/summary生成，**时钟异常仍存在、首因未修复**；不能把这组样本冒称就是前述自然到期运行的同一时间窗，也不以绿测关闭H07或历史§681。未再次操作clocksource、tick/freq或校时服务。
+
+### 当前源码验证
+
+Agent_Server工作目录，固定 `E:/MiniConda3/envs/Agent/python.exe`。过程变量 `RUN_LIVE_POSTGRES_TESTS=1 RUN_LIVE_REDIS_TESTS=1 DATABASE__POSTGRES_HOST=127.0.0.1 DATABASE__POSTGRES_PORT=5432 DATABASE__POSTGRES_DATABASE=QA_Agent DATABASE__REDIS_URL=redis://127.0.0.1:6379/15 QA_ISOLATED_RUNTIME_REDIS_URL=redis://127.0.0.1:6379/15`。复用bigdata-major PG19/pgvector0.8.7、Redis8.12/RediSearch2.10.20；未拉镜像、另建容器、配置/重启共享服务、升级依赖或调用付费供应商。
+
+```powershell
+python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]' -q -x -rs --tb=short --junitxml=.codex-logs/framework-native-natural-expiry-red-20261129.xml
+# 1 failed/41.63秒；green版1 passed/58.26秒；fenced版1 passed/58.20秒，各自JUnit保留
+python.exe -X utf8 -u -m pytest tests/test_agent_task_dispatch.py tests/test_framework_task_control.py tests/test_framework_pause_requests.py tests/test_framework_graph_input_asset.py tests/test_framework_checkpoint_fencing.py tests/test_resource_lease_manager.py tests/test_runtime_clock_observations.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-native-natural-expiry-consumers-20261129.xml
+# 183 passed／371.40秒，0 skip/deselect
+python.exe -X utf8 -m src.cli.runtime_clock_observations --output .codex-logs/h07-native-natural-clock-20261129.jsonl --duration-seconds 30 --interval-seconds .05 --tolerance-ms 100
+# exit0，572样本/571区间，2条forward观察；不是健康证明
+```
+
+完整跨层 **183 passed／371.40秒，0 skip/deselect**，含P0原生messages精确样本。该组自然到期证据 `native-natural-expiry-agent_test_0ef7058edead.json` 为强杀后剩余1.957831秒、宿主等待2.000000秒；原expires_at及epoch不变，旧owner两时点共四次checkpoint/pending write拒绝、原native tuple和producer终态不变。前述独立目标与此组合重复，不叠加为独立用例数。两个改动Python文件compileall与限定diff check通过；独立lint/typecheck未运行，环境无ruff/mypy，未新增依赖。官方固定SDK/saver、共享真实PG/Redis、独立API/Worker进程；模型仍为本地替身，API为测试装配的真实控制路由而非生产main/认证/跨主机部署。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| H07；§11；A2-2/A2-3 | §956，承接§955/§339/§682 | build_services测试装配；graph_input_asset natural参数；runtime-route-controls；复用原clock CLI | 红1/41.63秒→自然绿1/58.26秒→旧owner拒写绿1/58.20秒；跨层183绿/371.40秒，0 skip/deselect；当前时钟2条前跳观察保留 | 二次自然失租/并发新输入、时钟首因、身份/其它暂停/跨主机、A3及完整B/C/D/E/F、E3/E4继续开放 | 本节与测试/维护契约同一提交，ID见交付 |
+
+整体goal active。余量仍粗估 **4–8周有效开发与验收**，外部条件等待另计。

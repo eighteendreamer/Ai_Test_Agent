@@ -1708,7 +1708,7 @@ async def test_official_deepagents_native_pause_resumes_after_manual_resume_owne
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kill_before_ack", [False, True, "asset_before_commit", "before_asset", "second_before_asset"])
+@pytest.mark.parametrize("kill_before_ack", [False, True, "asset_before_commit", "before_asset", "second_before_asset", "natural_before_asset"])
 async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process(admission, kill_before_ack):
     """A fresh v2 Worker must reacquire the persisted pause owner and checkpoint."""
     import asyncio
@@ -1735,9 +1735,10 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
     from tests.framework_worker_diagnostics import native_pause_resume_worker_process
 
     h = admission
-    repeat_pause = kill_before_ack == "second_before_asset"
-    kill_before_asset = kill_before_ack in {"before_asset", "second_before_asset"}
-    kill_before_commit = kill_before_ack in {"asset_before_commit", "before_asset", "second_before_asset"}
+    natural_expiry = kill_before_ack == "natural_before_asset"
+    repeat_pause = kill_before_ack in {"second_before_asset", "natural_before_asset"}
+    kill_before_asset = kill_before_ack in {"before_asset", "second_before_asset", "natural_before_asset"}
+    kill_before_commit = kill_before_ack in {"asset_before_commit", "before_asset", "second_before_asset", "natural_before_asset"}
     h.settings.deep_agents.checkpoint_schema = f"native_resume_worker_{uuid4().hex}"
     provider = DeepAgentCheckpointProvider(h.settings)
     stages = FrameworkMessageStages(h.tasks)
@@ -1888,6 +1889,11 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
         assert len(original_delivery) == 1
         assert original_delivery[0].payload["task_id"] == origin.id
         assert await queue.ack(original_delivery[0].message_id) == 1
+        if natural_expiry:
+            h.settings.orchestration = h.settings.orchestration.model_copy(update={
+                "turn_execution_lease_seconds": 2, "turn_execution_heartbeat_seconds": .1,
+                "resource_default_lease_seconds": 2,
+            })
         resumed = await h.tasks.submit_resume(
             command,
             ResumeSessionRequest(reason="continue from native checkpoint", client_request_id=command.request_id),
@@ -2023,7 +2029,54 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             process.close()
             process = None
             active = await h.tasks.get(resumed.id)
-            terminal = await expire(h, active)
+            if natural_expiry:
+                from time import monotonic
+                from pathlib import Path
+                from langgraph.checkpoint.base import empty_checkpoint
+                from src.runtime.store import ContinuationLeaseLostError
+                from src.schemas.runtime_binding import RuntimeExecutionOwner
+                from tests.test_framework_task_control import owner_row
+
+                owner_before_expiry = owner_row(h, expiration_diagnostics=True)
+                remaining = -owner_before_expiry["expiration_lag_ms"] / 1000
+                assert 0 < remaining <= 2, {"owner_remaining_seconds": remaining}
+                expiry_wait_started = monotonic()
+                async with asyncio.timeout(10):
+                    while True:
+                        expired_owner = owner_row(h, expiration_diagnostics=True)
+                        assert expired_owner["expires_at"] == owner_before_expiry["expires_at"]
+                        assert expired_owner["owner_epoch"] == owner_before_expiry["owner_epoch"]
+                        assert expired_owner["execution_state"] == "running"
+                        assert await h.tasks.get(resumed.id) == active
+                        if expired_owner["expired"]:
+                            break
+                        await asyncio.sleep(.05)
+                expiry_wait_seconds = monotonic() - expiry_wait_started
+                assert expiry_wait_seconds < 10
+                Path(f".codex-logs/native-natural-expiry-{h.prefix}.json").write_text(json.dumps({
+                    "owner_remaining_seconds_after_kill": float(remaining),
+                    "natural_expiry_wait_host_seconds": expiry_wait_seconds,
+                    "owner_expires_at": owner_before_expiry["expires_at"].isoformat(),
+                    "owner_epoch": owner_before_expiry["owner_epoch"],
+                    "observed_expired_at": expired_owner["observed_at"].isoformat(),
+                    "configured_pg_lease_seconds": h.settings.orchestration.turn_execution_lease_seconds,
+                    "configured_resource_lease_seconds": h.settings.orchestration.resource_default_lease_seconds,
+                }, indent=2), encoding="utf-8")
+                expired_identity = RuntimeExecutionOwner(binding=h.binding,
+                    task_id=active.id, attempt_id=active.attempt_id, worker_id=active.worker_id,
+                    owner_epoch=owner_before_expiry["owner_epoch"], owner_token=owner_before_expiry["owner_token"])
+
+                async def reject_expired_native_writes():
+                    async with provider.open(owner=expired_identity) as writer:
+                        with pytest.raises(ContinuationLeaseLostError):
+                            await writer.aput(native_before.config, empty_checkpoint(), {}, {})
+                        with pytest.raises(ContinuationLeaseLostError):
+                            await writer.aput_writes(native_before.config, [("messages", "stale write")], "stale-task")
+
+                await reject_expired_native_writes()
+                terminal = await h.tasks.claim(active.id, worker_id="natural-expiry-observer", expected_binding=h.binding)
+            else:
+                terminal = await expire(h, active)
             assert terminal.status == "recovery_required" and terminal.error_code == "execution_owner_expired"
             if kill_before_asset:
                 from src.runtime.framework_runtime_results import FrameworkRuntimeResults
@@ -2054,7 +2107,15 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
                     assert source_before.runtime_result.events[0].id == event_log[-1]["id"]
                 assert "runtime_result_asset" not in stages.get(
                     origin.id, h.session_id, include_continuations=True).source_manifest
-            await reap_dead_worker_resources(h)
+            if natural_expiry:
+                # Both short leases were configured before claim. Never renew
+                # either lease to zero/one or rewrite an expiration after kill.
+                async with asyncio.timeout(10):
+                    while any(item["session_id"] == h.session_id for item in await h.resources.list_active()):
+                        await asyncio.sleep(.05)
+                await h.resources.reap_expired()
+            else:
+                await reap_dead_worker_resources(h)
             # Reclaim the original delivery, then consume the proven result-only
             # successor in another cold process. Neither may reenter Runtime.
             for index in range(2):
@@ -2284,6 +2345,12 @@ async def test_official_deepagents_native_pause_resumes_in_a_fresh_worker_proces
             assert initial_state["context_bundle"][TERMINAL_EVENT_PREPARATION_KEY]["adapter_stage"] == "DA-E4"
             if kill_before_ack:
                 assert native_after == native_before
+        if natural_expiry:
+            await reject_expired_native_writes()
+            async with provider.open() as reader:
+                assert await reader.aget_tuple({"configurable": {
+                    "thread_id": h.binding.thread_id, "checkpoint_ns": h.binding.checkpoint_namespace}}) == native_before
+            assert await h.tasks.get(resumed.id) == terminal
     finally:
         if process is not None and process.is_alive():
             process.terminate()
