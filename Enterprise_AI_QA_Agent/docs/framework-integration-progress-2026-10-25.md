@@ -36791,3 +36791,27 @@ $env:QA_ISOLATED_REDIS_CONTAINER='aiqa-v4-redis-test-vector-20261128'; $env:QA_I
 | A3／H06／§10.1 | §944，承接§935、§912 | `redis_vector_store.py`；`test_live_redis_vector_activation.py`；`isolated_live_services.py` | 固定 RediSearch 容器能力核验、真实向量激活1 passed；完整 PG+Redis 预检因独立 PG 缺失未运行 | 独立 PG19/pgvector0.8.6 恢复后运行 A3 全部真实回归；容器清理、H07、A2、B/C/D/E/F 与全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只恢复并验证独立 RediSearch 环境，不宣称 A3 或全系统完成；整体 goal 继续 active。
+
+## 945. v4 A3／H06／§10.1：共享 bigdata-major Redis Query Engine 接入与 PG19 联通复验（2026-11-28）
+
+承接 §944 及用户对环境边界的修正：不再保留单独 RediSearch 容器。现场只读核验发现 `bigdata-major` 原 Redis 进程以 `redis-server 0.0.0.0:6379` 启动，`enable-module-command=no`，且原配置没有 `loadmodule`；原有 `MODULE LIST` 只有 `vectorset`、`FT._LIST` 为 unknown command。容器内 PostgreSQL 19.0 也在运行，历史记录中的独立 `aiqa-v4-pg19-test` 容器并不存在。
+
+按用户授权的“本地升级/新增配置”路径，先在同一 `bigdata-major` 内 16379 临时 Redis 进程加载既有本地模块文件，日志确认 Redis 8.12.0 与 RediSearch 2.10.20 兼容；`FT.CREATE` HNSW/FLOAT32/COSINE 2 维索引创建、枚举和删除均通过。随后备份原 `/opt/software/conf/redis/redis.conf`（备份标记 `20261128-210454`），把模块复制到 `/opt/software/redis/redisearch.so`，只追加一条 `loadmodule`，保存原 RDB 后按 `/opt/software/redis/start.sh` 重启共享 Redis。重启后 `MODULE LIST` 含 `search` 与 `vectorset`，`FT._LIST` 可用，6379/DB0 的 `DBSIZE` 为 0；原临时 RediSearch 镜像已移除，未保留独立容器。
+
+### TDD 与实际验证
+
+项目真实向量激活测试先在共享 6379/DB0 运行：**1 passed／0.89秒**。随后使用共享 PG19 `QA_Agent`、共享 Redis DB0、随机表名和随机索引前缀运行 A3 副本诊断正例：**1 passed／5.81秒，122 deselected**；fixture finally 删除本次表、索引和键。当前共享 PG 的 `vector` 扩展实际为 **0.8.7**，与历史隔离入口固定 0.8.6 不一致；本节不把它记为 0.8.6 证据，也没有运行要求独立 PG 容器的 wrapper 大套件。首次误对 `test_memory_vector_replica.py` 筛选该测试，实际 **8 deselected**；随后改用正确文件并保留上述真实结果。
+
+```powershell
+# 16379 同容器兼容性进程：Redis 8.12.0 + RediSearch 2.10.20；FT.CREATE/FT._LIST/FT.DROPINDEX 通过
+$env:RUN_LIVE_REDIS_VECTOR_TESTS='1'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_live_redis_vector_activation.py -q -x -rs --tb=short
+# 1 passed／0.89秒
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_memory_vector_replica_reconciliation.py -k 'test_replica_diagnosis_separates_historical_confirmation_from_current_source and verified' -q -x -rs --tb=short
+# 1 passed／5.81秒，122 deselected
+```
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1 | §945，承接§944、§912 | `redis_vector_store.py`；`test_live_redis_vector_activation.py`；`test_memory_vector_replica_reconciliation.py`；共享 `redis.conf` | 共享 Redis 8.12.0 + RediSearch 2.10.20 加载成功；向量激活1 passed；PG19/Redis副本诊断1 passed；PG vector实际0.8.7 | 其余 A3 消费链、完整真实回归和版本差异治理仍待；P0/H07、A2、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只证明共享容器当前具备 RediSearch 并完成两个窄样本，不宣称 A3 或全系统完成；整体 goal 继续 active。
