@@ -37253,3 +37253,51 @@ python.exe -X utf8 -u -m pytest tests/test_framework_release_binding.py tests/te
 | B/H08；§4.1/§5.1 | §960，承接§959/§765–766/§828/§916 | release_binding新增external_v3_rebuild及共用测试runtime；framework_worker_diagnostics冷进程入口；原loader/Context/graph/saver；runtime-route-controls | 目标1绿/130.89秒；完整消费者195绿/1180.81秒、0 skip/deselect；native schema清零；compileall/diff通过 | 四协议/供应商/独立生产API/跨主机/身份/时钟及全部阶段开放 | 本节与测试/契约同一提交，ID见交付 |
 
 整体goal active，完整v4范围不缩减；余量仍暂估 **4–8周有效开发与验收**，外部等待另计。
+
+## 961. v4 B／H08、§4.1、§5.1、§6.1：四协议 release-backed 冷 Worker 与 legacy 夹层文本历史（2026-11-29）
+
+承接 §960 `3e4d94480`。先核对当前提交、未提交v3草稿、§52/§53续接事实与§765–766/§960实际代码及JUnit，不重新实现P0排序或已有上下文服务。本步仅扩充已存在能力的组合验收，不新增产品行为，不人为回退实现制造红测；旧失败样本和原结果全部保留。
+
+### §960 分模块统计更正
+
+重新读取原 `.codex-logs/framework-release-context-cold-consumers-20261129.xml`，其总数 **195 passed、0 failed/errors/skipped** 正确。§960中分类数字及“分类有重叠引用”的说明写错：JUnit按classname的实际分类为 **release_binding 78、submission_loading 18、turn_context 24、context_transcript 55、worker_diagnostics 19、P0精确样本1**，相加恰为195，没有重叠分类。本节追加纠正，不删除或改写§960历史及原JUnit，也不把本轮重跑与历史结果叠加为新增覆盖数。
+
+### 依据、采用方式与变更范围
+
+参考位置 → 解决的问题 → 本项目采用：`test_framework_context_runtime`四协议unique_reply和完整legacy夹层测试 → §960只把Chat放入release-backed冷进程拓扑 → 在原full-context测试新增Responses、Anthropic Messages、Gemini GenerateContent三项，沿相同正式release loader、HTTP消息受理、真实PG/Redis Outbox、legacy StateGraph及冷Worker Deep Agents链执行。原9个准入参数及 `external_v3_rebuild-explicit` 的测试ID保持，三个新ID以transport结尾，不另建Runtime或恢复分支。
+
+固定官方SDK实际报文分别从messages/input/contents按assistant/model角色读取，两个历史回答逐条精确相等，wire总数也必须为2；当前输入、legacy输入、原框架输入和全部上下文标记各一次。覆盖身份/business map、完整原生前缀、新根预算schema3/一次completed调用10 tokens、原预算/原stage/原任务全等及最终六条业务消息断言保持。Responses响应及output item使用独立ID，沿既有fixture规范避免官方add_messages把不同回合的固定ID合并；Gemini使用其responseId。没有忽略messages、降级原生资产或修改产品数据规则。
+
+本地课程 `Agent轨迹与协议鲁棒性.html` 的过程/调用次数与协议轨迹要求 → 不能仅凭回答文字通过验收 → 本组同时核对实际wire、原生前缀、身份映射和持久账本。最初新增三个组合 **3 passed／280.56秒**，JUnit为 `.codex-logs/framework-release-context-four-protocol-20261129.xml`；随后把历史回答断言从包含匹配收紧为逐条精确文本比较，最终源码以完整消费者回归为准。
+
+用户再次明确复用bigdata-major；本轮只读查询确认 **PostgreSQL19.0、QA_Agent/pgvector0.8.7、Redis8.12.0、search模块21020（RediSearch2.10.20）**。没有拉镜像、新容器、共享配置/服务/时钟变更、依赖升级或付费模型调用。PG/Redis及两种图、独立legacy/后续框架Worker和固定官方SDK真实；端点为本机合成响应，检索/Memory/MCP/用例/config-store端口仍为受控fixture；不称真实供应商、MySQL配置store、工具签名新拓扑、生产main/认证或跨主机E3/E4通过。
+
+### 当前源码实际验证
+
+工作目录Agent_Server、固定Python；实际过程变量及命令如下。没有使用会重定向到独立容器的旧isolated_live_services入口。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='5432'
+$env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_rebuild-openai_responses]' 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_rebuild-anthropic_messages]' 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_rebuild-google_gemini_generate_content]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-context-four-protocol-20261129.xml
+# 3 passed／280.56秒；早于历史回答断言收紧，最终源码由下一条验证。
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_release_binding.py tests/test_framework_submission_loading.py tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_worker_diagnostics.py tests/test_framework_context_runtime.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-context-four-protocol-consumers-20261129.xml
+# 242 passed／1900.19秒，0 failed/errors/skip/deselect；含P0完整messages精确样本。
+```
+
+最终JUnit按classname核对 **release_binding81、submission_loading18、turn_context24、context_transcript55、worker_diagnostics19、context_runtime44、P0精确样本1＝242**。原9个参数ID、Chat跨Turn和三个新协议ID共13个full-context组合全部在最终JUnit内。测试终态正常退出，无测试失败或warning摘要；原始证据保存在上述私有日志目录，不入Git。本组不把全部242项都称为独立进程集成，context_runtime既有签名回归也不等于新release-backed文本链已验证签名。
+
+改动Python的 `python.exe -X utf8 -m compileall -q Agent_Server/tests/test_framework_release_binding.py`（项目根）和限定三文件 `git diff --check`通过。独立lint/typecheck未运行：find_spec确认ruff/mypy未安装，不安装工具以制造通过。收尾首次只读schema查询因将LIKE的字面 `%`直接放入driver SQL而触发ProgrammingError（only '%s', '%b', '%t' are allowed）；对照SQLAlchemyCursor.execute后改用既有 `%s` 参数绑定，返回 `remaining_native_schemas=0`，没有写数据库或修改产品实现。
+
+本步只关闭四协议文本历史的release-backed/legacy夹层/后续冷Worker组合出口。供应商真实签名与费用、同一新拓扑工具批次、个人身份/正式裁决、其它失租窗口、时钟首因、跨主机、全部A3/C/D/E/F与E3/E4仍开放；下一步沿现有正式发布器和工具治理验证该拓扑的原生工具配对及签名，不复制投影或恢复规则。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/H08；§4.1/§5.1/§6.1 | §961，承接§960/§765–766 | release_binding四协议参数/精确历史/独立fixture消息身份；原loader/Context/graph/saver；runtime-route-controls | 目标3绿/280.56秒；最终完整消费者242绿/1900.19秒、0 skip/deselect；schema清零；compileall/diff通过；更正§960分类 | 同拓扑工具签名/供应商/身份/时钟/跨主机及全部阶段发布门开放 | 本节与测试/契约同一提交，ID见交付 |
+
+仅本步三个相关文件进入提交；原v3草稿和私有日志保留、不暂存。整体v4目标继续推进，未宣称全系统完成；余量仍粗估 **4–8周有效开发与验收**，外部供应商、身份平台、跨主机与发布条件等待另计。

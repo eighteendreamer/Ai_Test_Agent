@@ -3111,3 +3111,12 @@ Outbox envelope逐个重投manual_resume、失租message_recover及最终complet
 对应；新Turn重读当前项目/Skill原件，前Turn冻结资产/预算不变。API为真实ASGI路由，
 模型端点/检索/模型配置store为本地受控输入，PG/Redis及两个图/Worker为真实；不把该
 Chat组合扩大为四协议签名、真实供应商、独立生产API启动或跨主机E3/E4验收。
+
+§961 将同一release-backed公共准入/真实legacy图/冷框架Worker链扩展到Responses、
+Anthropic Messages与Gemini GenerateContent，保留原9个准入参数及Chat跨Turn参数身份。
+每种协议按其原生messages/input/contents及assistant/model角色逐条比较两个历史回答，
+并保留原生前缀、业务覆盖身份、当前输入恰好一次、原预算/资产不变的完整断言。
+Responses响应及output item使用独立消息身份，避免固定fixture ID触发add_messages合并。
+模型报文来自固定官方SDK到本机合成端点；这组文本历史组合不扩大为工具签名、真实供应商、
+MySQL配置store、独立生产API或E3/E4验收。继续复用bigdata-major的PG19/pgvector0.8.7及
+Redis/RediSearch，未创建/拉取容器或改动共享配置。

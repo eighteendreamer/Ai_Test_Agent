@@ -805,8 +805,21 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
             "MCP_CONTEXT", "CASE_CONTEXT", "ATTACHMENT_CONTEXT"):
             assert wire.count(marker) == 1, marker
         assert all(marker not in wire for marker in ("FORGED_PROJECT_BODY", "PRIVATE_PROJECT_AUTHOR", "MUTATED_SKILL_BODY"))
-        assert sum(item.get("role") == "assistant" and item.get("content") == "fixture answer"
-            for item in requests[-1]["body"]["messages"]) == 2
+        body = requests[-1]["body"]
+        if config.transport == "google_gemini_generate_content":
+            history, assistant_role = body["contents"], "model"
+        elif config.transport == "openai_responses":
+            history, assistant_role = body["input"], "assistant"
+        else:
+            history, assistant_role = body["messages"], "assistant"
+        assert wire.count("fixture answer") == 2
+        answers = []
+        for item in history:
+            if item.get("role") == assistant_role:
+                content = item.get("content", item.get("parts", []))
+                answers.append(content if isinstance(content, str) else "".join(
+                    part.get("text", "") for part in content if isinstance(part, dict)))
+        assert answers == ["fixture answer", "fixture answer"]
         stage = FrameworkMessageStages(h.tasks).get(new_task.id, h.session_id)
         assert stage.phase == "projected"
         graph = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
@@ -836,12 +849,15 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("preparation,selection", [
-    (preparation, selection) for preparation in ("captured", "external", "external_v3")
+@pytest.mark.parametrize("preparation,selection,transport", [
+    pytest.param(preparation, selection, "openai_chat_completions", id=f"{preparation}-{selection}")
+    for preparation in ("captured", "external", "external_v3")
     for selection in ("explicit", "auto", "session_preference")
-] + [("external_v3_rebuild", "explicit")])
+] + [pytest.param("external_v3_rebuild", "explicit", "openai_chat_completions", id="external_v3_rebuild-explicit")]
+  + [pytest.param("external_v3_rebuild", "explicit", transport, id=f"external_v3_rebuild-{transport}")
+    for transport in ("openai_responses", "anthropic_messages", "google_gemini_generate_content")])
 async def test_http_prepared_release_runs_full_context_graph_and_commits_original_assets(admission,
-        isolate_recovery_stores, current_source_release, tmp_path, monkeypatch, selection, preparation, formal_project):
+        isolate_recovery_stores, current_source_release, tmp_path, monkeypatch, selection, preparation, transport, formal_project):
     import httpx
     from src.application.deep_agents.checkpoint_provider import DeepAgentCheckpointProvider
     from src.application.models.model_runtime_service import ModelRuntimeService
@@ -891,14 +907,21 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
             nonlocal reply_index
             from tests.test_framework_chat_models import _reply
 
-            reply = _reply("openai_chat_completions")
-            reply["id"] = f"release-context-{reply_index}"
+            reply = _reply(transport)
+            identity = f"release-context-{reply_index}"
+            if transport == "google_gemini_generate_content":
+                reply["responseId"] = identity
+            else:
+                reply["id"] = identity
+            if transport == "openai_responses":
+                for index, item in enumerate(reply["output"]):
+                    item["id"] = f"{identity}-message-{index}"
             reply_index += 1
             return reply
 
-        with _provider("openai_chat_completions", response_factory=next_reply if cross_turn else None) as (url, requests):
-            config = _config("openai_chat_completions", url, key="fake", is_active=True)
-            replacement = _config("openai_chat_completions", url, key="new-default", is_active=True)
+        with _provider(transport, response_factory=next_reply if cross_turn else None) as (url, requests):
+            config = _config(transport, url, key="fake", is_active=True)
+            replacement = _config(transport, url, key="new-default", is_active=True)
             reads = []
 
             class Registry:
