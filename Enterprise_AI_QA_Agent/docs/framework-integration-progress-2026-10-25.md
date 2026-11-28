@@ -36853,3 +36853,22 @@ $env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1
 | A3／H06／§10.1/§11 | §947，承接§946、§863 | `test_live_vector_rebuild_task_pipeline.py` | 六个显式 recovery mode 6 passed/0 skip；共享 Redis/PG 清理核验通过 | 其它 A3 资源与消费者、长稳/跨主机、P0/H07、A2、B/C/D/E/F及全系统验收继续开放 | 本步独立提交，ID见交付 |
 
 本节只关闭 Memory rebuild 的六个额外窗口，不宣称 H06/A3 或全系统完成；整体 goal 继续 active。
+
+## 948. v4 A3／H06／§10.1：共享 PG19/RediSearch 4096 维 TestCase embedding pipeline（2026-11-28）
+
+承接 §947，运行现有 `test_live_test_case_embedding_pipeline.py` 的真实 TestCase 向量入口。测试只使用受控固定向量和查询 `AsyncMock`，不调用真实 embedding provider；随机创建三张 PG 表，真实执行 pgvector 4096 维 `binary_quantize` 索引、TestCase embedding store 查询、RediSearch HNSW 副本重建/激活和受控检索，再在 finally 删除本组表、索引、键。
+
+### TDD 与实际验证
+
+```powershell
+$env:RUN_LIVE_TEST_CASE_EMBEDDING_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -m pytest tests/test_live_test_case_embedding_pipeline.py -q -x -rs --tb=short
+# 1 passed／6.74秒
+```
+
+收尾只读核验共享 Redis DB0 `DBSIZE=0`、`FT._LIST=[]`，PG 中本轮 `test*` 临时关系计数为 0。结果只证明当前共享 PG19/pgvector0.8.7 与 RediSearch2.10.20 的受控 TestCase pipeline；不替代真实 embedding provider、跨主机或容量验收。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3／H06／§10.1 | §948，承接§947、§817 | `test_live_test_case_embedding_pipeline.py`；TestCase embedding store；RedisVectorStore | 4096 维 PG/RediSearch pipeline 1 passed；provider 为受控替身；资源清理核验通过 | 其它 A3 副本/清理与未知效果、真实 provider、跨主机/容量、P0/H07、A2、B/C/D/E/F与全系统验收继续开放 | 本步独立提交，ID见交付 |
+
+本节只关闭当前共享环境的 TestCase embedding pipeline 窄出口，不宣称 A3 或全系统完成；整体 goal 继续 active。
