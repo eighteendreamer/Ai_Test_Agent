@@ -37397,3 +37397,27 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_R
 | B/H02/H08；§4.1/§5.1/§6.1/§11 | §963，承接§962/§765–766 | release_binding四协议approval_rebuild；chat_models多工具fixture；worker_diagnostics approval模式；测试runtime注入既有Continuation | Chat目标1绿/177.24秒；Responses/Anthropic/Gemini目标3绿/374.18秒；完整消费者468绿/2561.13秒、0 skip/deselect、1 warning；checkpoint/ToolJob/transcript/schema清理通过 | 审批强杀/发布时点/供应商/身份/时钟/跨主机及全部阶段发布门开放 | 本节与测试/契约同一提交，ID见交付 |
 
 仅本步五个相关文件进入提交；原v3草稿和私有日志保留不暂存。整体v4 goal继续active，未宣称B或全系统完成；余量仍粗估 **4–8周有效开发与验收**，外部身份、供应商费用硬上限、跨主机和发布资源等待另计。
+
+## 964. v4 P0／A2-3、H02、H10、§9.4、§10.1、§11：当前审批恢复通用强杀窗口复验（2026-11-29）
+
+承接 §963 `8f34a2f47`。本步不把独立 approval recovery harness 当作 release-backed 四协议拓扑；先复验其作为后续组合的前置依赖，避免在通用 owner/reconciliation 有回退时继续扩展 release Worker。读取 `test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling`、`FrameworkApprovalRecovery`、`FrameworkApprovalContinuation`、原 ToolJob/receipt/application projection 调用链。
+
+### 当前验证
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[approved-after_native-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-hard-kill-approved-current-20261129.xml
+# 1 passed／45.56秒
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-hard-kill-denied-current-20261129.xml
+# 1 passed／46.61秒
+```
+
+两例均真实启动独立 Worker 并在指定窗口强杀，随后由冷替代 Worker 完成 reconciliation、successor 和 sibling：approved 只产生一次工具效果；denied 保留原拒绝投影和 ToolJob/receipt，不执行工具；旧 task/attempt 不重置，receipt 只应用一次。当前 `bigdata-major` PG19/Redis DB15 真实，模型和工具为本测试 harness；没有修改产品代码、共享服务或依赖。两个JUnit分别保留失败／通过证据，当前无skip。
+
+本节只关闭通用审批 recovery 的当前 HEAD 回归门，不关闭 §963 release-backed 审批强杀；下一步仍需把强杀窗口接到四协议 release loader/legacy/cold Worker组合，验证 release checkpoint、A/B混合决定和最终跨Turn发布。整体目标保持active，剩余粗估 **4–8周有效开发与验收**。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| P0／A2-3；H02/H10；§9.4/§10.1/§11 | §964，承接§963/§905/§922 | 既有 `test_framework_approval_recovery`；本步无产品源码修改 | approved-after_native 1绿/45.56秒；denied-after_applied 1绿/46.61秒；0 skip；真实独立Worker/PG/Redis | release-backed四协议审批强杀、供应商/身份/时钟/跨主机及A3/C/D/E/F继续开放 | 本节与记录同一提交，ID见交付 |

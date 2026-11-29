@@ -3132,6 +3132,11 @@ content:null按本机固定SDK格式核对；消息身份不依赖工具展示�
 该组合使用受控只读handler与本机合成模型响应，不代替真实供应商签名、待审批批次、
 独立生产API或跨主机验收，也没有改变项目权限/投影/排序/恢复实现。
 
+§964 复验当前通用审批 recovery 的两个真实独立Worker强杀窗口：approved-after_native
+与 denied-after_applied 均经原 reconciliation/successor/finalizer 链一次完成，分别保留
+执行效果或拒绝投影。该证据是A2-3/P0前置门，不等同§963 release-backed四协议审批强杀；
+后者仍需在同一发布制品/legacy/cold Worker拓扑中单独验收。
+
 §963 将同一release-backed四协议链扩展到双工具原生审批：首轮同时提出 A/B 两个
 inspect_value 调用，公共审批接口先批准 B、再拒绝 A；两次决定分别进入真实 v2
 Outbox 与独立冷 Worker。批准 B 后 A 仍为 pending，B 只执行一次；拒绝 A 后才形成
