@@ -232,7 +232,8 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         session = await h.store.get_session(h.session_id)
     h.initial_task_id = h.owner.id
     h.stages = FrameworkMessageStages(h.tasks)
-    runtime_context = {"requested_tool_keys": [tool_key]}
+    runtime_context = {"requested_tool_keys": [tool_key],
+        **(selected.get("runtime_context", {}) if isinstance(selected, dict) else {})}
     if api_runner_target:
         from src.registry.modes import ModeRegistry
 
@@ -1705,6 +1706,36 @@ async def test_approval_native_pause_reader_anchors_first_resume_at_actual_appro
         assert saved.model_dump(mode="json") == candidate
         assert h.stages.get(h.initial_task_id, h.session_id) == stage
         assert (await h.tasks.get(a.id)).status == "paused"
+    finally:
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}, "runtime_context": {"framework_approval_pause_version": 999}},
+    {"harness_options": {"pause_requests_enabled": False}, "runtime_context": {"framework_approval_pause_version": 1}},
+], indirect=True)
+async def test_new_approval_pause_eligibility_is_server_prepared_and_unchanged_after_configuration_switch(prepared_approval_runtime):
+    h = prepared_approval_runtime
+    enabled = h.runtime._deep_agent_pause_requests_enabled
+    stage = h.stages.get(h.initial_task_id, h.session_id)
+    initial = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
+    version = initial.feature_flags.get("framework_approval_pause_version")
+    assert version == (1 if enabled else None)
+    assert initial.required_message_stage_version == (37 if enabled else 32)
+    assert initial.runtime_preparation.initial_state["context_bundle"].get("framework_approval_pause_version") == version
+    h.runtime._deep_agent_pause_requests_enabled = not enabled
+    monitor = asyncio.create_task(asyncio.Event().wait())
+    try:
+        task = await claim_decision(h)
+        result = await h.sessions.execute_claimed_approval(task, ownership_monitor=monitor)
+        assert result.session.status.value == "waiting_approval"
+        current = h.stages.get(h.initial_task_id, h.session_id)
+        approval = parse_graph_input_asset(current.source_manifest["approval_graph_inputs"][task.id]["graph_input_asset"])
+        assert approval.feature_flags.get("framework_approval_pause_version") == version
+        assert current.source_manifest["graph_input_asset"] == stage.source_manifest["graph_input_asset"]
+        assert current.schema_version == stage.schema_version
     finally:
         monitor.cancel()
         await asyncio.gather(monitor, return_exceptions=True)

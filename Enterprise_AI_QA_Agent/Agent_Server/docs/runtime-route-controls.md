@@ -3193,3 +3193,11 @@ identity。仍复用原审批codec、binding、pause拓扑和整个snapshot链�
 pause/resume准入仍未开放，读者前置不构成执行/补投影权。真实官方图目标采用受控pause
 probe，只证明A/B效果各一次、已应用回执与before_model持久暂停可供格式读取，不代表
 公共API、独立Worker或兄弟待审批并存暂停已验收。
+
+§973 在新Turn原始prepared GraphInput中冻结`framework_approval_pause_version=1`：
+由既有`deep_agents.pause_requests_enabled`服务端配置捕获，清除请求context中的同名输入；
+配对initial_state.context_bundle标记，要求原生pause v1和message-stage37。审批continuation
+保留原标记，后续配置变化不能升降级原Turn；历史未标记资产保持原格式下限，旧36 reader
+不能消费新37。source-only原生reader识别该非拓扑资格字段；审批材料与原始输入的标记
+必须一致。此步仅冻结继续资格，不开放公共审批pause/resume，不修改既有release binding、
+任务/决定或投影；公共准入、claim、原调用来源及失租恢复消费者须先共同验证。

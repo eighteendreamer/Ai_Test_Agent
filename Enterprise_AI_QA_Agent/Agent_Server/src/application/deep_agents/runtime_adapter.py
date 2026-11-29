@@ -612,6 +612,7 @@ def _native_schema_input(graph_input, source):
     """Validate frozen topology before any source-only store or model I/O."""
     from src.schemas.framework_graph_input import (
         FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkPreparedGraphInputAsset,
+        FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY,
     )
     from src.schemas.runtime_binding import RuntimeCheckpointSource
 
@@ -625,7 +626,7 @@ def _native_schema_input(graph_input, source):
     topology = {"read_only_filesystem", "cognitive_planning", "cognitive_subagents", "governed_tools"}
     if (set(flags) - topology - {"tool_projection_version", "verification_projection_version", "result_projection_version",
         "terminal_event_projection_version", "structured_output_version", "summary_coverage_version", "harness_settings_version",
-        FRAMEWORK_PAUSE_VERSION_KEY}
+        FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY}
         or any(type(flags.get(key)) is not bool for key in topology)):
         raise DeepAgentRuntimeError("Native reader does not support the original harness schema flags")
     if FRAMEWORK_PAUSE_VERSION_KEY in flags and (

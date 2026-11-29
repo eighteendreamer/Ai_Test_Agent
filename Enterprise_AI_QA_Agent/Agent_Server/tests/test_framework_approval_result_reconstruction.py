@@ -236,7 +236,10 @@ async def test_assetless_reader_requires_exact_original_native_producer(approval
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("prepared_approval_runtime", ["api-tester"], indirect=True)
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    "api-tester",
+    {"tool_key": "api-tester", "harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
 async def test_production_native_reader_rebuilds_original_without_current_execution_inputs(approval_asset_gap, monkeypatch):
     from src.application.deep_agents import runtime_adapter as module
 

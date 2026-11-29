@@ -37767,3 +37767,40 @@ Redis／observer两个文件9项通过（8个live Redis正负用例、1个配置
 | §11/H10；A2-2；§14.1 reader-before-writer | §972，承接§971/§930–934 | message_stages只读原调用来源；MessageStage37/Worker上限37；approval_graph_input真实pause样本与5负例；runtime-route-controls | 缺reader红17.00秒；旧码误断言失败10.45秒保留；目标1绿12.17秒；完整222绿929.60秒、0skip；旧暂停/P0/归档兼容通过；compileall/AST/diff通过 | stage37生产者、公共审批pause/resume/claim、失租/唯一投影、兄弟审批并存及完整阶段发布门开放 | 本步六个文件提交，ID见交付 |
 
 只提交上述三个生产Python、一个测试Python、维护契约与本记录六文件，原v3草稿及私有日志保留不暂存，不push/PR。bigdata-major原服务继续复用，无新镜像/容器、共享配置/模板/时钟变更或付费调用。整体goal active，剩余仍暂粗估4–8周有效开发与验收，外部条件等待另计；本步仅reader前置，不称§11、A2或v4完成。
+
+## 973. v4 §11/H10、A2-2／§14.1：新Turn冻结审批暂停资格与stage37生产（2026-11-30）
+
+承接§972 `737b45ce4`。先读Runtime新Turn/审批continuation/原生pause路径、GraphInput codec、source-only原生reader、message-stage验证与main装配。参考既有framework_pause_version及Harness原始冻结机制→解决旧release已经绑定后不能临时升级原格式、后续配置不能改变原Turn继续资格→只在服务端原始prepared Turn捕获新资格。不是在_pause_sync增加审批白名单；公共审批pause/resume仍未开放。
+
+GraphInput新增`framework_approval_pause_version=1`，要求schema2、原生pause1、严格int及initial_state.context_bundle同值，格式下限37；旧未标记资产保持原下限。Runtime构造参数默认False，main传入既有`deep_agents.pause_requests_enabled`，新Turn先清除客户端同名context，再按原始配置捕获并结构化记录framework_approval_pause_prepared；审批continuation使用原材料，不因运行期开关变化升降级。message-stage检查审批材料与初始标记一致，source-only原生reader识别该资格字段，仍使用原图拓扑/codec与唯一投影，不增加任务/决定/DDL/调度。
+
+### 红测、诊断修正与目标结果
+
+新增7种codec情况和2种真实审批图情况。首轮 **9 failed/17.11秒**，真实差异为格式仍32、非法/缺失资格被接受、服务端未捕获1且伪造标记未清除；原JUnit `framework-approval-pause-preparation-red-step973-20261130.xml`保留。最小实现后首轮 **7 failed、2 passed/15.14秒**；续接原session77588取得 **7 failed、3 passed/19.11秒**，7项均为新增测试插入时原函数末尾`assert copied.schema_version == 2`误落入参数用例触发NameError，不能算生产缺陷或绿色。两次XML `...-green-step973-20261130.xml`与`...-final-step973-20261130.xml`均保留。两条原断言移回原round-trip用例，不删除断言；最终目标命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py::test_prepared_graph_input_round_trip_and_nested_copy tests/test_framework_graph_input_asset.py::test_approval_pause_eligibility_is_frozen_in_prepared_stage37 tests/test_framework_approval_graph_input.py::test_new_approval_pause_eligibility_is_server_prepared_and_unchanged_after_configuration_switch -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-preparation-corrected-step973-20261130.xml
+```
+
+实际 **10 passed/18.70秒、exit0、0skip**。旧round-trip保留、旧未标记stage12仍可读；标记必须配对且bool/未知版本/无native pause拒绝；36 reader拒37，当前source-only reader可读。两种真实框架使用bigdata-major原PG/Redis、真实审批/图/原材料，模型与工具受控；原配置开/关在B审批前反转后，原资格/格式及初始GraphInput仍逐字保留，不把该样本称公共暂停或独立Worker验收。
+
+### 当前消费者验证与环境事实
+
+按用户要求复用bigdata-major；`docker ps`只读显示Up32小时，使用项目连接只读pg_extension核实 **PostgreSQL19.0、pgvector0.8.7**，不能沿用§971之前隔离环境0.8.6为本轮事实。只读探针曾有PowerShell嵌套引号语法错误、随后误用SQLAlchemyCursorConnection.execute；改用当前项目已有conn.cursor接口完成，未修改配置/数据或启动服务。测试环境显式PG5432/QA_Agent、Redis6379 DB15、原live两门，不复用共享Redis DB0业务键，不拉镜像/建服务/改共享模板/时钟。
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py tests/test_framework_approval_graph_input.py tests/test_framework_approval_result_reconstruction.py tests/test_framework_stage_reader_admission.py tests/test_framework_pause_requests.py tests/test_framework_release_archive.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-preparation-consumers-step973-20261130.xml
+```
+
+运行中，未引用§972历史222绿替代本轮终态。P0排序根因继续按§54和v4§2.2状态核对处理，精确messages比较未改；本轮精确强杀样本待上述命令结束登记。后续先打通审批原调用的公共pause/resume admission、claim、stage/恢复谱系和资源回收，再扩大兄弟待审批并存，不能以标记已冻结代替§11端到端。原v3草稿、私有日志、无归属数据库全部保留；整体goal active，其余A1/A2/A3/B/C/D/E/F发布门继续开放。
+
+
+### 完整消费者终态及进一步诊断
+
+完整组实际 **247 passed、4 failed/1339.95秒，exit1，0 error/skip/deselect**。JUnit共251：graph_input_asset91、approval_graph_input61、approval_result_reconstruction26、stage_reader13、pause_requests9、release_archive50、approval_recovery1。独立增加的新标记source-only原生重建目标2绿/17.11秒；最后日志binding改取已经验证的projection_identity来源后，新Turn资格与原生重建4目标 **4 passed/105.70秒**，XML `framework-approval-pause-final-source-consumers-step973-20261130.xml`。完整组启动时收集的reconstruction为原26项，增加标记参数发生在收集后，新增例仅按独立目标报告，不称整组已包含它。
+
+P0精确`denied-after_applied-reconcile_after_commit` **通过/42.503秒**，原消息身份/顺序/内容块/metadata比较未改。4失败均为`test_original_approval_worker_hard_kill_recovers_only_original_projections`进程边界：after_snapshot-None的最后drain进程45秒未退出；after_application_commit-None、after_asset-after_snapshot在原Worker等待30秒gate超时；after_asset-after_application_commit在takeover等待gate30秒超时，均alive=True、exitcode=None，未显示新的消息/资产断言失败。不能由此证明是环境原因，原失败保留。
+
+只读pg_stat_activity未见锁等待；运行时宿主free memory曾0.94GiB。本轮没有关闭其它进程或调共享服务/租约/超时。复用既有QA_FRAMEWORK_WORKER_DIAGNOSTICS同步阶段日志，为after_application_commit-None独立保留stdout/stderr，原参数实测 **1 passed/56.44秒**（JUnit53.296秒）；4个子进程fixture import分别8.328/7.828/8.719/7.782秒，正常退出的runtime总8.656/9.875/8.032秒，原producer按测试OS强杀。不以单例绿推翻整组4失败；其它3个失败选择同样阶段采样正在运行，不循环重跑、不增大30/45秒、不修改业务实现。
+
+诊断证据：`framework-approval-pause-worker-phases-step973-20261130.{xml,stdout,stderr}`。八个改动Python compileall/AST、限定diff通过；Ruff/mypy未安装未运行。测试断言修正中已同时读取原session终端19.11秒与XML15.043秒，二者都记录，不将suite time当pytest wall time。

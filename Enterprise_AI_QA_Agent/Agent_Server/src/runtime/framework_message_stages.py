@@ -363,6 +363,8 @@ def validate_message_stage(record):
             if stage.schema_version < original.graph_input_asset.required_message_stage_version:
                 raise FrameworkMessageStageRecoveryRequired("Approval preparation has no compatible message stage format")
             if (original.task_id != task_id
+                or original.graph_input_asset.feature_flags.get("framework_approval_pause_version")
+                    != initial.feature_flags.get("framework_approval_pause_version")
                 or original.graph_input_asset.runtime_preparation.identity.binding != initial.runtime_preparation.identity.binding):
                 raise FrameworkMessageStageRecoveryRequired("Approval graph input differs from its original task or binding")
             if original.graph_input_asset.feature_flags.get("result_projection_version") != initial.feature_flags.get("result_projection_version"):

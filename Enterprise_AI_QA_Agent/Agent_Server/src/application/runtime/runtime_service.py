@@ -87,6 +87,7 @@ from src.schemas.framework_transcript import FrameworkTranscriptAsset
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.framework_graph_input import (
     FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkNativePause, FrameworkProjectionIdentity,
+    FRAMEWORK_APPROVAL_PAUSE_VERSION, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY,
     FrameworkRuntimePreparation, RESULT_PROJECTION_VERSION_KEY,
     FrameworkTerminalEventPreparation, TERMINAL_EVENT_PREPARATION_KEY,
 )
@@ -135,6 +136,7 @@ class RuntimeService:
         framework_approval_continuation=None,
         deep_agent_bound_runtime_adapter: DeepAgentRuntimeAdapter | None = None,
         deep_agent_new_turns_enabled: bool = True,
+        deep_agent_pause_requests_enabled: bool = False,
         turn_context_assembly: TurnContextAssembly | None = None,
     ) -> None:
         self._graph = graph
@@ -154,6 +156,7 @@ class RuntimeService:
         )
         self._deep_agent_enabled = bool(deep_agent_enabled)
         self._deep_agent_new_turns_enabled = bool(deep_agent_new_turns_enabled)
+        self._deep_agent_pause_requests_enabled = bool(deep_agent_pause_requests_enabled)
         self._turn_context_assembly = turn_context_assembly
         self._deep_agent_pilot_mode_keys = frozenset(deep_agent_pilot_mode_keys or ("code_review",))
         self._deep_agent_read_only_filesystem_enabled = bool(deep_agent_read_only_filesystem_enabled)
@@ -281,8 +284,14 @@ class RuntimeService:
             state["context_bundle"].pop(RESULT_PROJECTION_VERSION_KEY, None)
             state["context_bundle"].pop(TERMINAL_EVENT_PREPARATION_KEY, None)
             state["context_bundle"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
+            state["context_bundle"].pop(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, None)
             if projection_identity is not None:
                 state["context_bundle"][FRAMEWORK_PAUSE_VERSION_KEY] = FRAMEWORK_PAUSE_VERSION
+                if self._deep_agent_pause_requests_enabled:
+                    state["context_bundle"][FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY] = FRAMEWORK_APPROVAL_PAUSE_VERSION
+                    logger.info("framework_approval_pause_prepared", extra={"session_id": session.id,
+                        "turn_id": request.turn_id, "binding_id": projection_identity.binding.binding_id,
+                        "message_stage_version": 37})
             from src.schemas.framework_cognitive_result import STRUCTURED_OUTPUT_VERSION_KEY
 
             state["context_bundle"].pop(STRUCTURED_OUTPUT_VERSION_KEY, None)
@@ -444,9 +453,9 @@ class RuntimeService:
                 mismatch_fields.append("turn_id")
             if framework_graph_input.model_key != state.get("selected_model_key"):
                 mismatch_fields.append("model_key")
-            if (framework_graph_input.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY)
-                != state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY)):
-                mismatch_fields.append(FRAMEWORK_PAUSE_VERSION_KEY)
+            for key in (FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY):
+                if framework_graph_input.feature_flags.get(key) != state["context_bundle"].get(key):
+                    mismatch_fields.append(key)
             if (request.runtime_binding is None or framework_graph_input.runtime_preparation.initial_state
                 .get("context_bundle", {}).get("runtime_binding") != request.runtime_binding.model_dump(mode="json")):
                 mismatch_fields.append("prepared_runtime_binding")
@@ -688,6 +697,8 @@ class RuntimeService:
                         **({"terminal_event_projection_version": 1}
                             if TERMINAL_EVENT_PREPARATION_KEY in state["context_bundle"] else {}),
                         **({FRAMEWORK_PAUSE_VERSION_KEY: pause_version} if pause_version is not None else {}),
+                        **({FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY: state["context_bundle"][FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY]}
+                            if FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY in state["context_bundle"] else {}),
                     },
                     runtime_preparation=(FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
                         if projection_identity is not None else None),
