@@ -3165,3 +3165,11 @@ Redis资源按原TTL自然到期/reaper回收，不把此组合称为PG自然失
 窄证明，后继复用唯一finalizer；两种冷进程都禁止图、模型、工具投影、Verification及编排再执行。
 重建资产必须与原结果和Verification完整相等，ToolJob/receipt/根预算不变，最后经既有legacy
 夹层进入新框架Turn。该测试拓扑仍使用受控模型/工具端口，不授权生产路由或替代供应商验收。
+
+§967 在现有bigdata-major服务执行原四存储恢复CLI测试，不要求新建服务容器。测试新建空库
+通过`tests.postgres_test_database`显式继承连接源库的encoding/datcollate/datctype，不能假设
+template0与业务源库相同；UUID归属、AUTOCOMMIT、成功创建标志及清理由原fixture负责。
+此测试规则不修改共享模板、client_encoding或SQLAlchemy解码。声明的PG/MySQL/Redis、
+对象字节与Runner journal恢复后，原B结果/receipt保持，原待审批A才可继续；重复投递不得
+重做已完成效果。该验收是测试自有producer停写与UUID材料闭包，不代表全部署quiescence、
+独立安装双制品、正式供应商或生产切换已通过。

@@ -37531,3 +37531,74 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
 | A2-2／B；H02/H05/H08/H11；§8–10 | §966，承接§965/§52–54 | release_binding四协议asset_gap；worker_diagnostics result_only；既有reconciliation/唯一finalizer；runtime-route-controls | 红测1失败/165.92秒→Chat1绿/322.51秒→四模块+P0双样本177绿/4451.08秒；0 skip/deselect；原29参数保留、新增4参数；全结果/Verification等同、原生messages严格比较；compileall/AST/diff通过 | 本步窄窗口外的发布/身份/供应商/时钟/跨主机及全部阶段发布门继续开放；接续共享四存储恢复 | 本节与测试/契约同一提交，ID见交付 |
 
 仅本步四个相关文件提交，原v3草稿与私有日志不暂存，无推送/PR。整体goal继续active，余量仍暂粗估 **4–8周有效开发与验收**，个人身份、供应商费用硬边界、跨主机和正式发布窗口等待另计；本步不是A2/B或整个v4完成。
+
+## 967. v4 F/E4／§14.3、H12：共享四存储演练与测试建库源属性统一（2026-11-29）
+
+承接 §966 `4197e99e6`、§907–910、§965 `b2976b95f`。按用户最新要求复用bigdata-major，不新建容器/镜像；已读原四存储测试、PG/MySQL UUID数据库fixture、restore CLI、Redis/对象/Runner前置冲突与恢复/清理路径。验证范围为停止本测试producer后，独立restore CLI恢复声明的PG/MySQL/Redis/对象/Runner材料及原待审批；不等同全部署停写、真实供应商或正式发布。源/目标均为本测试自建UUID数据库；原有业务库、共享配置和服务不作恢复或重启。
+
+### 真实红测、根因与共用规则
+
+显式开启已有PG/Redis/MySQL/RustFS live门、选择bigdata-major内PG19.0和MySQL8.0.45原生客户端，直接运行 `tests/test_framework_backup_restore_live.py`，**1 setup error/17.71秒**，证据 `.codex-logs/framework-shared-fourstore-restore-step967-20261129.xml`。错误尚未进入四存储恢复：PostgresProjectStore初始化连接新库时，SQLAlchemy读取server_version得到bytes，`TypeError: cannot use a string pattern on a bytes-like object`。不得把它改成skip或宣称恢复已通过。
+
+只读真实catalog确认：`QA_Agent=UTF8/C/C`，`template0=SQL_ASCII/C/C`，`template1=UTF8/C/C`。原fixture `CREATE DATABASE ... TEMPLATE template0`没有指定编码，继承SQL_ASCII后psycopg按bytes返回文本；已存在UTF8业务库工作正常，不是需要升级SQLAlchemy、拉新PG镜像或改共享模板。失败fixture已清理自己创建的两个PG库，读回`up_h12_source/target_*`数量0。
+
+参考位置 → 问题 → 采用：`test_execution_worker_cli.isolated_runtime`已按连接源库读取encoding/datcollate/datctype并显式CREATE、随后检查真实catalog；`postgres_identifiers.postgres_relation_sql`提供现有标识符转义 → 多个恢复/导入fixture缺少同一建库契约 → 提取为 `tests.postgres_test_database.create_postgres_test_database`，五处CLI、PG archive、formal database/manifest restore、legacy smoke调用方共用；保留各自UUID归属、AUTOCOMMIT、created标志和原清理责任。没有新增调度、恢复fallback、client_encoding改写或全局服务配置。旧SQL literal函数/断言继续由CLI测试引用同一实现，建库增加结构化日志。
+
+新增真实 `test_owned_backup_databases_preserve_source_encoding_locale_and_unicode`，在本机SQL_ASCII template0背景下检查source/target两库与连接源的UTF8/locale全等及中文/emoji原文往返，**1 passed/18.61秒**，证据 `.codex-logs/framework-shared-database-catalog-step967-20261129.xml`。随后按相同授权环境重新运行原四存储样本，使用新的 `...step967-utf8-20261129.xml` 路径保留首轮红测；最终结果后续追加，不沿用§907的skip或仅凭HEAD桶成功推定通过。
+
+只读基线 `.codex-logs/shared-fourstore-baseline-step967-20261129.json`记录PG恢复测试库0、既存MySQL `up_h12_mysql_*`2个，名称集合SHA256=`c6d436e9122b3951572d7d0ef1f5d6e1002712807c587b7a1c964b93228c64a2`。这些旧库不属于本轮新建，不删除或重置。当前共享版本PG19.0/pgvector0.8.7、Redis8.12.0/search21020、MySQL8.0.45；RustFS为既有本机9000、qa-agent桶。无新镜像/容器、依赖升级、共享配置/时钟/服务修改、外部业务目标或付费调用。
+
+### 实际命令与结果
+
+以下从Agent_Server、固定Agent Python执行。新Unicode目标为同一PG门/原生客户端设置，仅选择 `tests/test_framework_postgres_backup.py::test_owned_backup_databases_preserve_source_encoding_locale_and_unicode`，JUnit前述catalog路径，1绿/18.61秒。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='5432'
+$env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__MYSQL_HOST='127.0.0.1'
+$env:DATABASE__MYSQL_PORT='3306'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:QA_LIVE_RUSTFS_ENDPOINT='127.0.0.1:9000'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='5432'
+$env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_backup_restore_live.py -q -rs --tb=short --junitxml=.codex-logs/framework-shared-fourstore-restore-step967-utf8-20261129.xml
+# 1 passed/40.42秒；之前未修复的同入口17.71秒setup error保留在step967原XML
+```
+
+消费者使用另一独立PowerShell进程，实际设置/命令如下：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='5432'
+$env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'
+$env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='5432'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_postgres_backup.py tests/test_legacy_smoke_import_postgres_live.py tests/test_execution_worker_cli.py::test_postgres_sql_literal_escapes_catalog_text tests/test_execution_cli_processes.py tests/test_framework_manifest_trial.py tests/test_controlled_case_restore_identity_live.py -q -rs --tb=short --junitxml=.codex-logs/framework-shared-database-consumers-step967-20261129.xml
+# 18 passed/61.43秒
+```
+
+最后一组真实进程未额外设置MYSQL/RustFS live门，只设置PG/Redis、CLI合同门与已有原生PG客户端；它不运行整个CLI业务矩阵，不依赖这两项live门。上述完整环境块是四存储目标的配置；最终18项按实际独立命令设置执行，分类为 **postgres_backup9、legacy_smoke_import1、execution_worker_cli字面量1、execution_cli_processes2、framework_manifest_trial4、controlled_case_restore_identity_live1＝18**，0 failure/error/skip/deselect；其中正式维护路径真实保留受限source身份、checkpoint/pending writes并清理测试自建目标/角色。六个Python文件compileall与AST通过，引用搜索确认五处建库均共用一个规则；没有遗留其它直接继承template0的CREATE DATABASE路径。限定diff/staged check在提交前复核；独立Ruff/mypy未安装、未运行。
+
+四存储目标的真实恢复包括：对象URI与Runner目标冲突均在任何目标写入前拒绝；PG整库、声明MySQL表、Redis dump/expiry/PEL、原对象字节与Runner journal/poll恢复全等；独立进程原生reader读取原checkpoint/messages/task身份；原B效果/receipt已完成而不重做，恢复后的原待审批A执行一次并正常调用受控Model一次，终态重放不增效果/模型调用；源PG/MySQL行摘要及原Runner文件保持。这里恢复待审批尚未完成的图，模型一次是正常继续，不能混同§966终态收尾的零图/模型执行契约。对象存储和原生工具真实，模型/业务工具仍为本地受控fixture，未调用付费供应商。
+
+只读收尾证据 `.codex-logs/shared-fourstore-cleanup-step967-20261129.json`与基线逐名称比较：PG测试库集合仍空，原有MySQL两个库集合及SHA256完全相同；QA_Agent=UTF8/C/C、template0=SQL_ASCII/C/C、template1=UTF8/C/C保持，未为测试改共享模板。JUnit逐项确认首轮1 error、建库目标1绿、四存储1绿、消费者18绿分别保留，覆盖有重叠不累计；suite time原值17.691/18.593/39.586/60.857秒，不替代终端wall time或用于推断共享时钟首因。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/E4；§14.3、H12 | §967，承接§907–910/§966 | 共用postgres_test_database；CLI/PG archive/formal restore/manifest/legacy五处消费；Unicode真实样本；既有四存储CLI测试；runtime-route-controls | 真失败17.71秒定位SQL_ASCII继承；Unicode1绿/18.61秒；四存储1绿/40.42秒；消费者18绿/61.43秒、0 skip；源摘要/原审批/PEL/对象/Runner/身份/清理断言；共享基线未变 | 完整已安装双制品manifest正向矩阵、全部署停写/容量/跨主机/生产切换及A3/B/C/D/E/F其它发布门继续开放 | 本节与相关测试/契约同一提交，ID见交付 |
+
+本步只关闭共享服务上的原四存储fixture和源属性建库缺口，不把原§907环境skip改写为历史成功，不声称E4/F或v4整体完成。原v3草稿及私有日志保留不暂存，不推送/PR；整体goal保持active，余量仍粗估 **4–8周有效开发与验收**，身份、费用硬上限、跨主机和正式发布等待另计。下一步继续核实可复用的独立安装证据与formal manifest正向出口，先读事实再执行，不因未核实服务而拉新镜像。
+
+暂存核查发现根仓库默认忽略tests新文件；按本项目`.gitignore`既有逐文件白名单做法，补入`postgres_test_database.py`，确认git status显式出现该新文件，使提交后的调用方可导入；没有修改Git配置或使用force。实际提交范围为六个Python文件、本项目`.gitignore`、维护契约及本记录共九个文件。测试后仅文档/白名单变化，Python源码未再修改，不重复运行已通过组。

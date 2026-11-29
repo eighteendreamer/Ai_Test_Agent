@@ -44,6 +44,7 @@ from src.schemas.model_config import ModelCapabilitiesOverride, ModelTransportOp
 from src.schemas.case_planning import CasePlanningPolicy
 from src.schemas.settings import GeneralSettingsPayload, ModelConfigUpdateRequest
 from tests.postgres_test_cleanup import wait_for_owned_database_disconnect
+from tests.postgres_test_database import create_postgres_test_database, _postgres_sql_literal
 
 pytestmark = pytest.mark.skipif(os.getenv("RUN_LIVE_EXECUTION_CLI_TESTS") != "1",
     reason="requires isolated PostgreSQL database, MySQL, RustFS and explicitly configured Redis")
@@ -54,12 +55,6 @@ def free_port():
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         return listener.getsockname()[1]
-
-
-def _postgres_sql_literal(value: str) -> str:
-    if not isinstance(value, str) or "\x00" in value:
-        raise ValueError("PostgreSQL catalog text must be a NUL-free string.")
-    return "'" + value.replace("'", "''") + "'"
 
 
 def test_postgres_sql_literal_escapes_catalog_text():
@@ -183,16 +178,7 @@ async def isolated_runtime(
         # execution_options(isolation_level="AUTOCOMMIT") on a connection.
         with postgres_engine(base).connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             assert conn.exec_driver_sql("SELECT 1 FROM pg_database WHERE datname=%s", (database,)).first() is None
-            encoding, collation, character_type = conn.exec_driver_sql(
-                "SELECT pg_encoding_to_char(encoding), datcollate, datctype "
-                "FROM pg_database WHERE datname=current_database()"
-            ).one()
-            conn.exec_driver_sql(
-                f'CREATE DATABASE "{database}" TEMPLATE template0 '
-                f'ENCODING {_postgres_sql_literal(encoding)} '
-                f'LC_COLLATE {_postgres_sql_literal(collation)} '
-                f'LC_CTYPE {_postgres_sql_literal(character_type)}'
-            )
+            encoding, collation, character_type = create_postgres_test_database(conn, database)
             created_database = True
             created_facts = conn.exec_driver_sql(
                 "SELECT pg_encoding_to_char(encoding), datcollate, datctype "

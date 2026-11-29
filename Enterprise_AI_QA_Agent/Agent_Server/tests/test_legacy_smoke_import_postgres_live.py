@@ -26,6 +26,7 @@ from src.modes.smoke_testing_mode.catalog_store import SmokeCatalogStore
 from src.modes.smoke_testing_mode.contracts import SmokeCaseResult, SmokeRunResult
 from src.schemas.project import ProjectCreateRequest
 from tests.live_postgres_config import LivePostgresTestConfig
+from tests.postgres_test_database import create_postgres_test_database
 
 
 pytestmark = pytest.mark.skipif(
@@ -46,7 +47,7 @@ async def _scenario() -> None:
     created_database = False
     try:
         with postgres_engine(base).connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-            connection.exec_driver_sql(f'CREATE DATABASE "{database}" TEMPLATE template0')
+            create_postgres_test_database(connection, database)
             created_database = True
 
         projects = ProjectService(store=PostgresProjectStore(settings))

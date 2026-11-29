@@ -19,6 +19,7 @@ from src.runtime.framework_mysql_backup import backup_mysql_tables, restore_mysq
 from src.runtime.framework_postgres_backup import backup_postgres_database, restore_postgres_database
 from tests.test_execution_worker_cli import child_environment
 from tests.test_framework_postgres_backup import database_rows
+from tests.postgres_test_database import create_postgres_test_database
 
 
 def restore_maintenance_settings(settings, maintenance):
@@ -55,7 +56,7 @@ async def restored_formal_database(settings, processes, directory: Path, *, comm
         assert reference.command_output.stdout == reference.command_output.stderr == b""
         with postgres_engine(source).connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             assert conn.exec_driver_sql("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).first() is None
-            conn.exec_driver_sql(f'CREATE DATABASE "{name}" TEMPLATE template0')
+            create_postgres_test_database(conn, name)
             created = True
         output = await asyncio.to_thread(restore_postgres_database, target, archive, reference,
             restore_command=commands[1])

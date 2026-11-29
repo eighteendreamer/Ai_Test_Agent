@@ -38,6 +38,7 @@ from src.schemas.runtime_binding import RuntimeCheckpointSource
 from tests.framework_backup_trial import mysql_table_hashes
 from tests.test_execution_worker_cli import child_environment
 from tests.test_framework_postgres_backup import database_rows
+from tests.postgres_test_database import create_postgres_test_database
 
 
 @asynccontextmanager
@@ -164,7 +165,7 @@ async def restored_formal_manifest(settings, processes, directory: Path, *, prod
 
         with postgres_engine(source).connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
             assert conn.exec_driver_sql("SELECT 1 FROM pg_database WHERE datname=%s", (pg_name,)).first() is None
-            conn.exec_driver_sql(f'CREATE DATABASE "{pg_name}" TEMPLATE template0')
+            create_postgres_test_database(conn, pg_name)
             pg_created = True
         with mysql_raw_connection(source) as conn, conn.cursor() as cur:
             cur.execute("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=%s", (mysql_name,))

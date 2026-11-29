@@ -33,6 +33,7 @@ from src.schemas.runtime_binding import RuntimeCheckpointSource
 from src.schemas.session import ApprovalDecisionRequest
 from tests.live_postgres_config import LivePostgresTestConfig
 from tests.postgres_test_cleanup import wait_for_owned_database_disconnect
+from tests.postgres_test_database import create_postgres_test_database
 from tests.test_agent_task_dispatch import harness, build_services
 from tests.test_framework_checkpoint_fencing import checkpoint_harness, config
 from tests.test_framework_approval_projection import projection_harness
@@ -71,7 +72,7 @@ def backup_databases(monkeypatch, postgres_commands):
             for name in names:
                 assert re.fullmatch(r"up_h12_(source|target)_[0-9a-f]{16}", name)
                 assert conn.exec_driver_sql("SELECT 1 FROM pg_database WHERE datname=%s", (name,)).first() is None
-                conn.exec_driver_sql(f'CREATE DATABASE "{name}" TEMPLATE template0')
+                create_postgres_test_database(conn, name)
                 created.append(name)
         monkeypatch.setattr(dispatch, "get_settings", lambda: settings)
         from src.application.projects.project_store import PostgresProjectStore
@@ -93,6 +94,24 @@ def target_settings(h, pair):
     selected = h.settings.model_copy(deep=True)
     selected.database.postgres_database = pair.target_name
     return selected
+
+
+def test_owned_backup_databases_preserve_source_encoding_locale_and_unicode(backup_databases):
+    base = get_settings()
+    with postgres_connect(base) as connection, connection.cursor() as cur:
+        cur.execute("SELECT pg_encoding_to_char(encoding) AS encoding,datcollate,datctype "
+            "FROM pg_database WHERE datname=current_database()")
+        expected = cur.fetchone()
+    assert expected["encoding"] == "UTF8"
+    for database in (backup_databases.source.database.postgres_database, backup_databases.target_name):
+        selected = base.model_copy(deep=True)
+        selected.database.postgres_database = database
+        with postgres_connect(selected) as connection, connection.cursor() as cur:
+            cur.execute("SELECT pg_encoding_to_char(encoding) AS encoding,datcollate,datctype "
+                "FROM pg_database WHERE datname=current_database()")
+            assert cur.fetchone() == expected
+            cur.execute("SELECT %s::text AS original", ("原始审批与证据😀",))
+            assert cur.fetchone()["original"] == "原始审批与证据😀"
 
 
 def database_rows(settings):
