@@ -107,6 +107,45 @@ def _pause_message_predecessor(stage, task_id):
     return stage.pause_resumes[0].predecessor_task_id
 
 
+def pause_resume_origin_input(stage):
+    """Resolve the original invocation identity; this read grants no execution.
+
+    Approval continuations reserve their own snapshot before entering the same
+    native graph. The initial message's preparation cannot stand in for it.
+    Reuse the frozen approval codec and binding checks, not a second asset.
+    """
+    from src.schemas.framework_graph_input import (
+        FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkPreparedGraphInputAsset,
+    )
+
+    manifest = stage.source_manifest or {}
+    raw_input = manifest.get("graph_input_asset")
+    if not isinstance(raw_input, dict):
+        raise FrameworkMessageStageRecoveryRequired("Pause continuation has no original prepared GraphInput")
+    prepared = read_message_stage_material("graph_input_asset", raw_input)
+    if not isinstance(prepared, FrameworkPreparedGraphInputAsset):
+        raise FrameworkMessageStageRecoveryRequired("Pause continuation requires the original prepared GraphInput")
+    predecessor_id = stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else stage.task_id
+    approvals = manifest.get("approval_graph_inputs") or {}
+    if not isinstance(approvals, dict):
+        raise FrameworkMessageStageRecoveryRequired("Approval pause preparation is not a material map")
+    raw = approvals.get(predecessor_id)
+    if raw is None:
+        if stage.schema_version >= 37 and predecessor_id not in {stage.task_id, *(link.task_id for link in stage.recoveries)}:
+            raise FrameworkMessageStageRecoveryRequired("Pause predecessor has no original invocation preparation")
+        return prepared
+    if stage.schema_version < 37:
+        raise FrameworkMessageStageRecoveryRequired("Approval pause continuation requires message-stage v37")
+    original = read_message_stage_material("approval_graph_inputs", {predecessor_id: raw})[predecessor_id]
+    approval_input = original.graph_input_asset
+    if (original.task_id != predecessor_id
+        or approval_input.runtime_preparation.identity.binding != prepared.runtime_preparation.identity.binding
+        or approval_input.runtime_preparation.identity.binding.binding_id != stage.binding_id
+        or approval_input.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION):
+        raise FrameworkMessageStageRecoveryRequired("Approval pause differs from its prepared invocation or binding")
+    return approval_input
+
+
 def require_pause_resume_recovery_position(stage, task, *, message_predecessor_id):
     """Anchor the complete pause chain at the original message recovery position."""
     link = require_pause_resume_link(stage, task)
@@ -184,9 +223,8 @@ def validate_message_stage(record):
 
         if stage.schema_version < 33 or stage.phase not in {"runtime_submitted", "projected"}:
             raise FrameworkMessageStageRecoveryRequired("Pause continuation has no compatible message-stage format")
-        raw_graph_input = (stage.source_manifest or {}).get("graph_input_asset")
         try:
-            prepared = read_message_stage_material("graph_input_asset", raw_graph_input)
+            prepared = pause_resume_origin_input(stage)
         except (KeyError, TypeError, ValueError) as exc:
             raise FrameworkMessageStageRecoveryRequired("Pause continuation has no original prepared GraphInput") from exc
         if not isinstance(prepared, FrameworkPreparedGraphInputAsset):

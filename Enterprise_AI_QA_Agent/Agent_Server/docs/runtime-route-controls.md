@@ -3185,3 +3185,11 @@ observer只读及外域拒绝保留。真实Redis目标已证明配置namespace�
 按profile全开或全关，两个repark兼容字段分别明确保持False。不是忽略False或启用历史writer。
 当前真实prepared-main/双Worker及case default/configured/execution装配通过，受限Redis
 runtime/observer撤权保持；该结果是装配/生命周期合同，不替代尚待复验的独立formal业务恢复。
+
+§972 先部署审批暂停的message-stage37读者：首个pause_resumes前驱若来自原
+approval_graph_inputs，快照身份取该调用预留的projection identity，而不是初始message
+identity。仍复用原审批codec、binding、pause拓扑和整个snapshot链检查；缺材料/漂移/旧36
+格式拒绝。schema与worker reader上限同步37，旧stage可读；尚无生产者写37、公共审批
+pause/resume准入仍未开放，读者前置不构成执行/补投影权。真实官方图目标采用受控pause
+probe，只证明A/B效果各一次、已应用回执与before_model持久暂停可供格式读取，不代表
+公共API、独立Worker或兄弟待审批并存暂停已验收。

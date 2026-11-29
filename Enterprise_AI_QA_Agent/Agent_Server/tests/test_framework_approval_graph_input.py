@@ -1620,3 +1620,91 @@ async def test_claimed_message_and_approval_share_the_original_turn_projection(f
     finally:
         monitor.cancel()
         await asyncio.gather(monitor, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_approval_native_pause_reader_anchors_first_resume_at_actual_approval_preparation(prepared_approval_runtime):
+    from datetime import timedelta
+    from src.schemas.framework_graph_input import FrameworkNativePause, FrameworkPauseResumeIntent
+    from src.schemas.framework_message_stage import FrameworkPauseResumeLink
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+
+    h = prepared_approval_runtime
+    monitor = asyncio.create_task(asyncio.Event().wait())
+    async def pause_after_tool():
+        return True, "pause after the final approved tool, before the next model"
+
+    try:
+        b = await claim_decision(h)
+        await h.sessions.execute_claimed_approval(b, ownership_monitor=monitor)
+        await h.tasks.finish(b, status="completed", result_status="waiting_approval")
+        a = await claim_decision(h, key="A")
+        h.runtime.register_pause_probe(h.session_id, pause_after_tool)
+        try:
+            result = await h.sessions.execute_claimed_approval(a, ownership_monitor=monitor)
+        finally:
+            h.runtime.unregister_pause_probe(h.session_id, pause_after_tool)
+        assert result.session.status.value == "paused"
+        await h.tasks.finish(a, status="paused", result_status="paused")
+        session = await h.store.get_session(h.session_id)
+        assert session.metadata.get("framework_transcript_asset") is None
+        assert [value for value, _ in h.effects] == ["B", "A"]
+        assert receipt(h, "A").applied_at is not None
+        assert len(h.adapter_requests) == 2
+        snapshot = await h.store.get_latest_snapshot(h.session_id)
+        native = FrameworkNativePause.model_validate(snapshot.graph_state["pending_turn"]["native_pause"])
+        assert native.boundary == "before_model"
+        stage = h.stages.get(h.initial_task_id, h.session_id)
+        assert stage.phase == "runtime_submitted" and "runtime_result_asset" not in stage.source_manifest
+        preparation = stage.source_manifest["approval_graph_inputs"][a.id]
+        expected = parse_graph_input_asset(preparation["graph_input_asset"])
+        assert expected.runtime_preparation.identity.snapshot_id == snapshot.id
+        identity = FrameworkProjectionIdentity(binding=h.binding, assistant_message_id="reader-next-assistant",
+            snapshot_id="reader-next-snapshot", snapshot_version=snapshot.version+1,
+            snapshot_created_at=snapshot.created_at+timedelta(seconds=1))
+        intent = FrameworkPauseResumeIntent(schema_version=1, origin_task_id=h.initial_task_id,
+            predecessor_task_id=a.id, snapshot_id=snapshot.id, snapshot_version=snapshot.version,
+            native_pause=native, projection_identity=identity)
+        # A codec candidate only: no new task/owner/receipt or runtime authority.
+        candidate = stage.model_dump(mode="json")
+        candidate["schema_version"] = 37
+        candidate["pause_resumes"] = [FrameworkPauseResumeLink(task_id="reader-only-resume",
+            predecessor_task_id=a.id, owner_attempt_id="reader-only-attempt", owner_epoch=a.runtime_owner.owner_epoch+1,
+            intent=intent).model_dump(mode="json")]
+        from src.runtime.framework_message_stages import pause_resume_origin_input
+
+        saved = validate_message_stage(candidate)
+        assert pause_resume_origin_input(saved) == expected
+        old = FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True, message_stage_max_version=36)
+        with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+            old.require_message_stage_format(candidate)
+        current = FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True)
+        assert current.require_message_stage_format(candidate) == saved
+        for changed in ("old_reader_format", "missing_preparation", "foreign_task", "missing_pause_topology", "initial_identity"):
+            altered = deepcopy(candidate)
+            original = altered["source_manifest"]["approval_graph_inputs"][a.id]
+            if changed == "old_reader_format":
+                altered["schema_version"] = 36
+            elif changed == "missing_preparation":
+                altered["source_manifest"]["approval_graph_inputs"].pop(a.id)
+            elif changed == "foreign_task":
+                original["task_id"] = "foreign-approval-source"
+            else:
+                graph = original["graph_input_asset"]
+                if changed == "missing_pause_topology":
+                    graph["feature_flags"].pop("framework_pause_version")
+                    graph["runtime_preparation"]["initial_state"]["context_bundle"].pop("framework_pause_version")
+                else:
+                    graph["runtime_preparation"]["identity"] = deepcopy(
+                        stage.source_manifest["graph_input_asset"]["runtime_preparation"]["identity"])
+                graph["asset_sha256"] = approval_value_hash({k:v for k,v in graph.items() if k != "asset_sha256"})
+            altered["source_sha256"] = approval_value_hash(altered["source_manifest"])
+            with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                validate_message_stage(altered)
+        assert saved.model_dump(mode="json") == candidate
+        assert h.stages.get(h.initial_task_id, h.session_id) == stage
+        assert (await h.tasks.get(a.id)).status == "paused"
+    finally:
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)

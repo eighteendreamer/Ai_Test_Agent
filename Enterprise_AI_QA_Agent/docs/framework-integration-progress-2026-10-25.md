@@ -37733,3 +37733,37 @@ Redis／observer两个文件9项通过（8个live Redis正负用例、1个配置
 | H07；A2-2/A2-3；§11 | §971，承接§956–959/§970 | 既有graph_input_asset natural_before_asset；原自然expiry/reaper/冷API与Worker；无生产源码变更 | 当前JUnit1绿/0skip，suite148.818秒；epoch3/4真实2秒自然失租证据；旧owner/并发输入/原终态/PEL断言通过；未知库只读83/0/87表，保留 | 审批执行暂停409与谱系/receipt契约；未知库归属；个人身份/供应商/时钟首因/跨主机/全阶段发布门 | 本节记录独立提交，ID见交付 |
 
 本步没有重跑已结束目标、没有修改共享数据或声称完整H07/§11通过。原v3草稿和私有日志保留；goal active，整体仍粗估4–8周有效开发与验收，外部等待另计。前述natural JUnit是当前单例证据，不替代完整模块、审批暂停或其它模式验收。
+
+## 972. v4 §11/H10、A2-2／§14.1：审批暂停原调用身份的stage37读者前置（2026-11-30）
+
+承接§971 `2f9d7d70d`，继续审批执行暂停缺口，不重做既有message/manual_resume暂停。读取FrameworkTaskControl、PostgresAgentTaskStore的pause/admission/claim、Runtime审批prepare/settle/native pause、FrameworkMessageStages、GraphInput及release inventory。根因在谱系：初始message与后续approval各自在调用前预留独立snapshot身份，现有pause链却总以最初message GraphInput的identity作首个前驱，不能据此恢复审批调用后的暂停。只改operation白名单会把已消费决定与初始未执行状态混淆。
+
+参考位置 → 问题 → 采用：`FrameworkApprovalGraphInput`已有task/attempt/epoch、approval/decision和每次调用的原prepared GraphInput；原`validate_message_stage`按pause_resumes验证快照链 → 审批暂停首个identity不同 → 添加只读`pause_resume_origin_input`，从首个pause前驱精确解析已冻结approval_graph_inputs，不复制资产、不另开恢复分支。审批来源要求stage37，旧36能力前置拒领，当前schema/capability同步为37；v1–36继续可读，无生产writer切换、无API放宽、无新任务类型/DDL。新版本仅预备读者，公开审批暂停仍409，准入/claim及后续图/结果消费者在依赖就绪后另步接入，不称本步完整支持审批暂停。
+
+### 真实样本与TDD
+
+新增`test_approval_native_pause_reader_anchors_first_resume_at_actual_approval_preparation`，复用真实prepared_approval_runtime：先批B仍等A，再批A，Runtime注册受控pause probe，官方图在A工具完成后、下一模型前持久暂停。两个ToolJob各执行一次，A receipt已applied，无transcript/RuntimeResult资产，native boundary=before_model。此处probe为测试端口，没有经过公开pause API或冷Worker，不冒称公共暂停端到端验收。候选resume link仅在内存用于codec，未写DB/创建新owner/task，不授予执行权。
+
+首轮真实红测 **1 failed/17.00秒**，图/ToolJob/receipt/暂停已实际到达，随后因缺少`pause_resume_origin_input`失败，JUnit `.codex-logs/framework-approval-pause-source-reader-red-step972-20261129.xml`。最小实现后的首次 **1 failed/10.45秒**，旧36 reader正确拒领，但测试误期望format错误码而实际既有契约是`framework_message_stage_unavailable`；只同步原错误码，不改生产异常。修正并补五种旧格式/缺准备/外task/缺pause拓扑/冒用初始identity负例后，**1 passed/12.17秒**，证据`...-final-step972-20261129.xml`；中间失败保留在`...-green-step972-20261129.xml`，不能被文件名误认为绿色。文件日期继承前一工作日命名，最终完整消费者按本日另存。
+
+### 当前实际回归
+
+固定Agent Python，复用bigdata-major PG5432/QA_Agent、Redis6379 DB15，原PG/Redis live门为1，无服务/模板/时钟修改、无依赖升级/付费调用。Agent_Server实际启动：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_approval_graph_input.py tests/test_framework_graph_input_asset.py tests/test_framework_stage_reader_admission.py tests/test_framework_message_stages.py tests/test_framework_release_archive.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-source-reader-consumers-step972-20261130.xml
+```
+
+运行中，尚无终态。消费者命令含五个完整文件与一个P0精确参数，不把P0单例称完整审批恢复模块；尚未实跑项不引用历史绿色。stage37生产者、公共准入/claim、审批paused→manual_resume及恢复结果资产、兄弟审批并存暂停、个人身份、真实供应商/跨主机及全部剩余A3/B/C/D/E/F发布门继续开放，goal保持active。
+
+### 最终结果、边界与提交
+
+完整消费者实际 **222 passed/929.60秒，exit0，0 failed/error/skip/deselect**；JUnit suite time929.524秒，按classname为 **approval_graph_input59、graph_input_asset84、stage_reader_admission13、message_stages15、release_archive50、approval_recovery1＝222**。新目标在完整组2.558秒，所有五类负例、旧36 reader拒领、当前37 codec读回及DB原stage/paused task保持断言通过；不与单目标重复累计覆盖。旧message/manual_resume自然双失租、并发输入、强杀/唯一finalizer和原精确messages样本仍通过。release archive的格式枚举与自身capability摘要一致，仍是已有归档测试，并非当前未提交源码已部署到新独立环境。
+
+四个改动Python compileall/AST与限定diff检查通过；独立Ruff/mypy未安装未跑。生产代码只增加纯读者、schema37与当前reader上限；未改依赖/DDL/任务/审批决定/投影/调度，没有写新stage37，公开pause仍保持原准入。后续必须先补公共审批执行中请求暂停的真实红测，再接owner与当前审批准备材料验证、stage37安全生产，且在开放继续资格前同步resume admission/claim/原生执行和恢复材料消费者；不能用当前内存codec candidate当实际新owner或成功resume。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11/H10；A2-2；§14.1 reader-before-writer | §972，承接§971/§930–934 | message_stages只读原调用来源；MessageStage37/Worker上限37；approval_graph_input真实pause样本与5负例；runtime-route-controls | 缺reader红17.00秒；旧码误断言失败10.45秒保留；目标1绿12.17秒；完整222绿929.60秒、0skip；旧暂停/P0/归档兼容通过；compileall/AST/diff通过 | stage37生产者、公共审批pause/resume/claim、失租/唯一投影、兄弟审批并存及完整阶段发布门开放 | 本步六个文件提交，ID见交付 |
+
+只提交上述三个生产Python、一个测试Python、维护契约与本记录六文件，原v3草稿及私有日志保留不暂存，不push/PR。bigdata-major原服务继续复用，无新镜像/容器、共享配置/模板/时钟变更或付费调用。整体goal active，剩余仍暂粗估4–8周有效开发与验收，外部条件等待另计；本步仅reader前置，不称§11、A2或v4完成。
