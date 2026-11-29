@@ -37421,3 +37421,62 @@ $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_R
 | v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | P0／A2-3；H02/H10；§9.4/§10.1/§11 | §964，承接§963/§905/§922 | 既有 `test_framework_approval_recovery`；本步无产品源码修改 | approved-after_native 1绿/45.56秒；denied-after_applied 1绿/46.61秒；0 skip；真实独立Worker/PG/Redis | release-backed四协议审批强杀、供应商/身份/时钟/跨主机及A3/C/D/E/F继续开放 | 本节与记录同一提交，ID见交付 |
+
+## 965. v4 B／H02、H07、H08、H11、§9.4/§10.1：release-backed 审批强杀的安全续接与未知效果拒绝（2026-11-29）
+
+承接 §964 `8670f7d86`、§963 `8f34a2f47`。本步读取既有审批强杀/reconciliation/successor、Redis Worker PEL、资源reaper、原生终态和发布器调用链。没有修改产品恢复、权限、投影或版本契约。新增 `external_v3_approval_hard_kill-<transport>` 和 `external_v3_approval_unknown_kill-<transport>`，保留原21个full-context参数。
+
+### 依据与两个独立窗口
+
+参考位置 → 问题 → 采用：`test_framework_approval_recovery`独立Worker强杀/旧task不可重置、`RedisTaskWorker.run_once`的PEL reclaim与Outbox交付 → §963缺同release拓扑强杀证据 → 复用原release loader受理和双工具审批，B决定冷Worker实际claim后设置测试gate、核对PID/task/窗口，父进程OS终止子进程。`FrameworkApprovalContinuation.inspect_decision_originals_in_transaction`和recovery同Turn Job检查 → 已开始的未知工具不得自动执行 → 单独保留unknown_effect参数，在受控handler记录一个Redis效果后阻塞、强杀，原Job维持running；冷reconciliation必须recovery_required且无successor，重复终态投递不改Job/receipt、不增加效果/模型调用/任务。该负向场景不要求执行legacy或新Turn，也不把未完成Turn发布成可导入历史。
+
+安全窗口为approval已claim、但进入Session审批执行前，两个Job均waiting_approval且未开始、receipt queued、效果计数0；允许原reconciliation签发approval_recover，再由新冷Worker执行原B一次。A仍pending、无原生档案发布，随后拒绝A，原根两次模型调用20 tokens、闭合checkpoint完整messages与发布档案相等，再经原legacy夹层/后续冷框架Turn。原task终态/attempt、原预算、receipt和ToolJob保持；不另建恢复链或补造输出。
+
+只有Redis资源设为本测试2秒并经既有自然TTL观察/reaper回收；PG沿既有强杀测试使用 `renew_turn_execution(...,0)` 后claim记录execution_owner_expired，不称PG自然失租。强杀只终止本测试自有Process，不操作共享服务或其他程序。PEL接管观察值只用于测试，不修改产品重领阈值。
+
+### 草稿失败、覆盖审计与修正
+
+前段草稿Chat依次保留10次真实失败：未启用多工具响应工厂而直接completed；queued task无running lease；release claim漏capability；outbox helper实参错误；QueuedTask导入缺失；资源租约未回收导致resource_type:agent；handler内强杀被正确判为未知效果；gate放到claim前导致无owner；successor未relay导致processed0；relay同时含父进程已直接完成的reconciler与successor，原1条数量假设失败。证据前缀为 `.codex-logs/framework-release-approval-hard-kill-chat`，分别原名、`-2`至`-9`及`-final`，日期20261129；原红测不删除。初始三协议ID尚未添加时一次命令无测试收集，不能算通过；该次输出后来使用同JUnit路径执行了已添加参数，记录依原工具输出，不伪称其仍有独立JUnit。
+
+草稿随后Chat目标1绿/167.06秒、其它三协议3绿/466.53秒，四模块208绿/2594.42秒（`.codex-logs/framework-release-approval-hard-kill-consumers-20261129.xml`）。审查发现这批绿色仍有证据局限：reconciliation是父进程直接调用、relay数量曾放宽到>=1、只有执行前窗口而未将handler内未知效果拒绝固定成负向用例；因此不把这批绿色等同最终全冷恢复或未知效果验收，也没有据此提交。
+
+本轮在原草稿继续补强：每个Worker记录实际delivery task_id/operation并核对唯一、PID与任务worker_id；reconciler和successor分别经原Outbox精确一条交付、各自冷Worker执行，原强杀PEL由冷Worker接管原终态delivery触发原reconciliation准入；父进程不调用Runtime/Dispatcher完成reconciliation。Redis存fixture实际效果的Job/arguments/task身份；正向只一次B，负向效果开始一次后不得重发。修正§963的陈旧session变量断言，明确读取after_b未发布。原生终态比较从“非空”收紧为全部 `messages_to_dict(native)==asset.framework_messages`，无next/tasks/interrupts，两个调用/结果恰好各一对。
+
+补强首轮Chat正负目标因receipt helper受到外层后置局部import遮蔽而2 failed/169.00秒，修复函数内导入后2 passed/310.77秒；两份证据为 `.codex-logs/framework-release-approval-cold-strict-chat-20261129.xml` 与 `...-2-20261129.xml`。随后再补齐真实PEL接管和终态delivery自动准入，最终结果以下续写为准，不用中途绿色替代最终源码。
+
+PEL版首次 **1 failed、1 passed/356.52秒**（`.codex-logs/framework-release-approval-pel-chat-20261129.xml`）：负向完整通过，正向冷successor在恢复期资源续租丢失，原日志PTTL=-2、续租等待约2.016秒，配置TTL2秒。查证草稿把测试短TTL写入共享Settings，后续所有冷Worker继承；改为只在**被强杀子进程的Settings副本**设置2秒，后续Worker继续本测试原有TTL，没有修改生产阈值或把短租约验收冒充性能通过。重跑Chat正负 **2 passed/334.35秒**（`.codex-logs/framework-release-approval-pel-chat-scoped-20261129.xml`）。这不解决共享时钟/长阻塞首因，也不是PG自然租约证明，原失败保留。
+
+### 验证命令与证据范围
+
+工作目录Agent_Server、固定Agent Python，实际命令如下。首个Chat scoped目标对应最终Python；前述strict-chat版本早于PEL补强，不作为最终源码完整通过依据。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='5432'
+$env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_approval_hard_kill-openai_chat_completions]' 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_approval_unknown_kill-openai_chat_completions]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-approval-pel-chat-scoped-20261129.xml
+# 2 passed/334.35秒
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_release_binding.py tests/test_framework_approval_recovery.py tests/test_framework_approval_continuation.py tests/test_framework_approval_runtime.py tests/test_framework_worker_diagnostics.py -q -rs --tb=short --junitxml=.codex-logs/framework-release-approval-final-consumers-20261129.xml
+```
+
+原生终态正向从官方reader读取，完整序列化messages与服务端发布档案全等。负向在相同真实图/ToolJob路径记录一次受控handler开始事实，强杀后原Job保持running；本地效果计数不是外部业务效果证明，只用来证明没有第二次进入fixture handler。真实供应商签名接受度和付费模型未测试；模型/config-store、检索、Memory、MCP/用例端口仍为本地受控fixture。API用正式ASGI路由装配、未启动生产main/认证；release archive仍为当前源码/锁的临时快照，不是正式部署或新环境安装。PG/Redis、固定官方SDK/Deep Agents、checkpointer、ToolJob/receipt、Outbox、Worker及实际OS kill真实。
+
+环境复用bigdata-major；没有新镜像/容器、共享服务/配置/时钟变更、依赖升级、付费调用或外部业务目标测试。原v3草稿与私有日志不提交。未据此关闭H02/H07/H08或B的全体验收；after_native/after_applied等其它kill位置、PG自然短租约、时钟首因、身份裁决、供应商与全部A3/C/D/E/F/E3/E4保持待验收。
+
+### 最终结果、出口与提交
+
+最终Python源码完整消费者 **231 passed/3700.30秒，0 failed/errors/skip/deselect**，没有pytest warning摘要；JUnit suite time原值3699.456秒，保留工具终态时间和原JUnit，不据两者差值推断时钟或性能首因。分类直接从JUnit classname核对：**release_binding97、approval_recovery31、approval_continuation19、approval_runtime65、worker_diagnostics19＝231**。包含P0完整精确messages原强杀样本。与§963原JUnit对照：full-context原21个ID全部保留，新增8个ID，最终共29个组合；八个新增用例都无failure/error/skipped子节点，且四协议分别完成两种窗口，不以Chat通过替代其余协议。
+
+最终JUnit中四协议安全续接用例耗时分别为Chat214.284、Responses202.077、Anthropic225.445、Gemini211.937秒；未知效果拒绝分别103.224、105.096、114.002、133.985秒。它们是功能验收耗时，不是容量/SLO基线；不与目标2项或草稿208项重复累计为独立覆盖。实际schema/表/key随fixture隔离；每条新增链检查自己的PEL清空。只读收尾 `native_resume_worker_*` schema数量0，共享版本仍 **PG19.0/pgvector0.8.7、Redis8.12.0、search21020**。只读观察同时发现其它测试/历史任务表，未修改或清理它们，不能把其状态认定为本轮残留或成功。
+
+两个修改Python文件compileall、AST解析和限定四文件diff check通过；find_spec确认ruff/mypy未安装，未运行独立lint/typecheck，不增依赖。只有两个测试Python文件、维护契约和本实施记录进入本步提交；原v3草稿、私有证据目录保留且不暂存，无推送/PR。
+
+下一步继续按v4依赖推进仍开放的同拓扑after_native/after_applied及资产发布窗口，并结合现有A3/C/D/E/F验收缺口选择有实证的子步；不靠重复绿色回归宣称全系统完成。整体goal仍active；全项目余量暂粗估 **4–8周有效开发与验收**，供应商费用硬边界、个人身份、跨主机和发布环境等待另计，不是确定交付日期。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/H02/H07/H08/H11；§9.4/§10.1 | §965，承接§963/§964 | release_binding四协议安全/未知双窗口；worker_diagnostics入口；原PEL/Outbox/reconciliation/successor/唯一投影；runtime-route-controls | 草稿208绿边界审计后补强；Chat正负2绿/334.35秒；最终五模块231绿/3700.30秒、0 skip/deselect；四协议8窗口逐项通过；完整native messages/Job/receipt/效果计数/PEL/原终态断言；compileall/diff通过 | 同拓扑其它kill位置、PG自然短租约/时钟首因、身份/供应商/跨主机及完整A3/C/D/E/F开放 | 本节与测试/契约同一提交，ID见交付 |

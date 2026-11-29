@@ -664,7 +664,7 @@ def full_context_runtime(settings, parts, models, jobs, provider, calls, store, 
 
 
 def _run_release_context_worker(settings, prefix, configuration, source_release, directory, result_key, legacy,
-        approval_mode=False):
+        approval_mode=False, pause_key=None, kill_point="before_execution"):
     """Reconstruct both actual runtimes; only retrieval/provider ports are local fixtures."""
     import asyncio
     import os
@@ -696,11 +696,35 @@ def _run_release_context_worker(settings, prefix, configuration, source_release,
         calls = PostgresFrameworkModelCalls(settings)
         sessions._runtime_service = full_context_runtime(settings, parts, models, jobs, provider, calls, store, legacy=legacy)
         if approval_mode:
+            async def wait_for_kill(task_id):
+                await redis.set(f"{pause_key}:entered", json.dumps({"pid": os.getpid(), "task_id": task_id,
+                    "kill_point": kill_point}))
+                # The parent must kill this process; release is only for bounded cleanup.
+                async with asyncio.timeout(120):
+                    while not await redis.get(f"{pause_key}:release"):
+                        await asyncio.sleep(.05)
+
             async def inspect_value(arguments, context):
+                from src.runtime.execution_context import current_framework_owner
+
+                owner = current_framework_owner()
+                assert owner is not None
+                await redis.rpush(f"{prefix}:release-approval-effects", json.dumps({
+                    "task_id": owner.task_id, "job_id": context.tool_job_id, "arguments": arguments}))
+                if pause_key and kill_point == "unknown_effect":
+                    await wait_for_kill(owner.task_id)
                 return {"status": "completed", "summary": "RELEASE_APPROVAL_TOOL_EVIDENCE",
                     "value": arguments["value"]}
 
             sessions._runtime_service._tool_runtime_service._handlers["inspect_value"] = inspect_value
+            if pause_key and kill_point == "before_execution":
+                original_approval_execution = sessions.execute_claimed_approval
+
+                async def gated_approval_execution(task, *, ownership_monitor):
+                    await wait_for_kill(task.id)
+                    return await original_approval_execution(task, ownership_monitor=ownership_monitor)
+
+                sessions.execute_claimed_approval = gated_approval_execution
         dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities.from_release(*source_release, deepagents_available=True))
         dispatcher._framework_model_calls = calls
         queue = RedisTaskQueue(settings.database.redis_url,
@@ -708,8 +732,10 @@ def _run_release_context_worker(settings, prefix, configuration, source_release,
             group="test" if legacy else "prepared-http", client=redis)
         await queue.connect()
         errors = []
+        deliveries = []
 
         async def handle(item):
+            deliveries.append({"task_id": item.payload["task_id"], "operation": item.payload["operation"]})
             try:
                 handler = dispatcher.handle if legacy else dispatcher.handle_v2
                 await handler(item, worker_id="release-context-legacy" if legacy else "release-context-framework")
@@ -718,9 +744,10 @@ def _run_release_context_worker(settings, prefix, configuration, source_release,
                 raise
 
         try:
-            processed = await RedisTaskWorker(queue, consumer="release-context-worker", handler=handle, block_ms=1).run_once()
+            processed = await RedisTaskWorker(queue, consumer="release-context-worker", handler=handle, block_ms=1,
+                reclaim_idle_ms=settings.orchestration.redis_task_reclaim_idle_ms).run_once()
             await redis.set(result_key, json.dumps({"pid": os.getpid(), "processed": processed,
-                "errors": errors, "reads": [kind for kind, _ in parts.reads]}))
+                "errors": errors, "reads": [kind for kind, _ in parts.reads], "deliveries": deliveries}))
             assert processed == 1 and not errors
         finally:
             await provider.close()
@@ -969,38 +996,141 @@ def assert_release_approval_wire(transport, body, *, expect_result=False):
 
 
 async def exercise_release_approval_rebuild(h, source_release, directory, config, dispatcher, requests,
-        original_body, original_task, original_stage, original_budget, project, *, initial_call_count=1):
+        original_body, original_task, original_stage, original_budget, project, *, initial_call_count=1,
+        hard_kill=False, kill_point="before_execution"):
     """Run mixed sibling decisions through the public route and cold v2 Workers."""
     import asyncio
     import multiprocessing
     import httpx
     from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
     from src.runtime.framework_message_stages import FrameworkMessageStages
     from tests.framework_worker_diagnostics import release_context_worker_process
     from tests.test_framework_chat_models import _reply
 
+    def decision_receipt(approval_id):
+        from src.infrastructure.postgres_runtime import postgres_connect
+        from src.runtime.framework_approval_journal import FrameworkApprovalJournal
+
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            return FrameworkApprovalJournal(h.settings).get_receipt_in_transaction(cur, approval_id)
+
     queue = RedisTaskQueue(h.settings.database.redis_url,
         stream=h.settings.orchestration.agent_task_v2_stream, group="prepared-http", client=h.redis)
     await queue.connect()
+    release_capabilities = FrameworkWorkerCapabilities.from_release(*source_release, deepagents_available=True)
     process = None
+    recovery_terminals = []
 
-    async def consume(task, label):
+    async def run_cold(task, label, *, pause_key=None, expected_status="completed", reclaim=False):
         nonlocal process
         result_key = f"{h.prefix}:release-approval:{label}"
+        worker_settings = h.settings.model_copy(deep=True)
+        if pause_key is not None:
+            worker_settings.orchestration.resource_default_lease_seconds = 2
+        if reclaim:
+            worker_settings.orchestration.redis_task_reclaim_idle_ms = 1
         process = multiprocessing.get_context("spawn").Process(target=release_context_worker_process,
-            args=(h.settings, h.prefix, config, source_release, directory / label, result_key, False, True))
+            args=(worker_settings, h.prefix, config, source_release, directory / label, result_key, False, True,
+                pause_key, kill_point))
         process.start()
+        if pause_key is not None:
+            async with asyncio.timeout(90):
+                while True:
+                    observed = await h.redis.get(f"{pause_key}:entered")
+                    if observed:
+                        gate = json.loads(observed)
+                        assert gate == {"pid": process.pid, "task_id": task.id, "kill_point": kill_point}
+                        assert process.pid != os.getpid() and process.is_alive()
+                        break
+                    assert process.exitcode is None, {"exitcode": process.exitcode}
+                    await asyncio.sleep(.05)
+            process.terminate()
+            await asyncio.to_thread(process.join, 15)
+            assert process.exitcode is not None and process.exitcode != 0
+            process.close()
+            process = None
+            return None
         await asyncio.to_thread(process.join, 120)
         observed = await h.redis.get(result_key)
         assert process.exitcode == 0, {"exitcode": process.exitcode, "result": observed}
         evidence = json.loads(observed or "{}")
         assert evidence["pid"] == process.pid != os.getpid()
         assert evidence["processed"] == 1 and evidence["errors"] == []
+        assert evidence["deliveries"] == [{"task_id": task.id, "operation": task.operation}]
         process.close()
         process = None
         current = await h.tasks.get(task.id)
-        assert current.status == "completed", (current.status, current.error_code)
+        assert current.status == expected_status, (current.status, current.error_code)
+        assert current.worker_id == "release-context-framework"
         return current
+
+    async def consume(task, label):
+        if hard_kill and label == "approval-b":
+            await run_cold(task, label, pause_key=f"{h.prefix}:approval-hard-kill")
+            from tests.test_framework_graph_input_asset import reap_naturally_expired_native_resources
+
+            await reap_naturally_expired_native_resources(h)
+            running = await h.tasks.get(task.id, framework_capabilities=release_capabilities)
+            assert running.status == "running" and running.attempt_no == 1
+            before_jobs = await h.sessions._runtime_service._tool_job_service.list_jobs(h.session_id)
+            before_receipt = decision_receipt(task.reference_id)
+            assert before_receipt is not None and before_receipt.applied_at is None
+            if kill_point == "before_execution":
+                assert all(job.status.value == "waiting_approval" and job.started_at is None for job in before_jobs)
+                assert before_receipt.state == "queued"
+                assert await h.redis.llen(f"{h.prefix}:release-approval-effects") == 0
+            else:
+                assert kill_point == "unknown_effect"
+                assert sorted(job.status.value for job in before_jobs) == ["running", "waiting_approval"]
+                assert await h.redis.llen(f"{h.prefix}:release-approval-effects") == 1
+            assert running.lease_token and await h.store.renew_turn_execution(h.session_id, running.lease_token, 0)
+            expired = await h.tasks.claim(task.id, worker_id="release-expiry-observer", expected_binding=running.runtime_binding,
+                framework_capabilities=release_capabilities)
+            assert expired.status == "recovery_required" and expired.error_code == "execution_owner_expired"
+            assert expired.attempt_id == running.attempt_id and expired.attempt_no == 1
+            recovery_terminals.append(await h.tasks.get(task.id))
+            assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 1
+            assert await run_cold(task, "expired-origin-delivery", expected_status="recovery_required",
+                reclaim=True) == recovery_terminals[0]
+            assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 0
+            recoveries = [item for item in await h.tasks.list_session(h.session_id)
+                if item.operation == "framework_reconcile"]
+            recovery, = recoveries
+            assert recovery.parent_task_id == task.id and recovery.runtime_binding == task.runtime_binding
+            assert await h.outbox.relay_once(queue) == 1
+            recovered = await run_cold(recovery, "reconciliation",
+                expected_status="recovery_required" if kill_point == "unknown_effect" else "completed")
+            assert await h.tasks.get(task.id) == recovery_terminals[0]
+            assert len(requests) == 1 and await h.calls.snapshot(task.runtime_binding) == original_budget
+            if kill_point == "unknown_effect":
+                assert recovered.result_payload is None and recovered.error_code == "FrameworkApprovalRecoveryRequired"
+                assert await h.sessions._runtime_service._tool_job_service.list_jobs(h.session_id) == before_jobs
+                assert decision_receipt(task.reference_id) == before_receipt
+                assert not [item for item in await h.tasks.list_session(h.session_id) if item.operation == "approval_recover"]
+                assert await h.tasks.ensure_framework_reconciliation(recovered.id) is None
+                assert await h.outbox.relay_once(queue) == 0
+                from tests.test_framework_approval_recovery import outbox
+
+                terminal_tasks = await h.tasks.list_session(h.session_id)
+                await queue.enqueue(outbox(h, recovered.id)["payload"])
+                assert await run_cold(recovered, "unknown-terminal-replay", expected_status="recovery_required") == recovered
+                assert await h.tasks.list_session(h.session_id) == terminal_tasks
+                assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 0
+                assert await h.redis.llen(f"{h.prefix}:release-approval-effects") == 1
+                assert decision_receipt(task.reference_id) == before_receipt
+                assert await h.tasks.get(task.id) == recovery_terminals[0]
+                return recovered
+            assert recovered.result_payload and recovered.result_status == "reconciled"
+            assert await h.sessions._runtime_service._tool_job_service.list_jobs(h.session_id) == before_jobs
+            successor = await h.tasks.get(recovered.result_payload["successor_task_id"])
+            assert successor.operation == "approval_recover" and successor.parent_task_id == recovered.id
+            assert successor.runtime_binding == task.runtime_binding and successor.reference_id == task.reference_id
+            assert await h.outbox.relay_once(queue) == 1
+            await run_cold(successor, "approval-b-replacement")
+            assert await h.tasks.get(task.id) == recovery_terminals[0]
+            return await h.tasks.get(successor.id)
+        return await run_cold(task, label)
 
     try:
         session = await h.store.get_session(h.session_id)
@@ -1020,6 +1150,14 @@ async def exercise_release_approval_rebuild(h, source_release, directory, config
         assert b_task.runtime_binding == original_task.runtime_binding
         assert await h.outbox.relay_once(queue) == 1
         await consume(b_task, "approval-b")
+        if hard_kill and kill_point == "unknown_effect":
+            unknown = await h.store.get_session(h.session_id)
+            assert unknown.metadata.get("framework_transcript_asset") is None
+            assert unknown.metadata["pending_turn"]["turn_id"] == original_task.turn_id
+            assert len(requests) == 1 and await h.calls.snapshot(original_task.runtime_binding) == original_budget
+            approvals = await h.store.list_approvals(h.session_id)
+            assert next(item for item in approvals if item.id == by_call["native-call-A"].id).status.value == "pending"
+            return
         after_b = await h.store.get_session(h.session_id)
         assert after_b.status.value == "waiting_approval"
         approvals = await h.store.list_approvals(h.session_id)
@@ -1032,7 +1170,12 @@ async def exercise_release_approval_rebuild(h, source_release, directory, config
         pending_job = next(job for job in jobs if job.id != approved_job.id)
         assert approved_job.status.value == "completed" and approved_job.attempt == 1
         assert pending_job.status.value == "waiting_approval" and pending_job.started_at is None
-        assert session.metadata.get("framework_transcript_asset") is None
+        assert after_b.metadata.get("framework_transcript_asset") is None
+        effects = [json.loads(item) for item in await h.redis.lrange(f"{h.prefix}:release-approval-effects", 0, -1)]
+        assert len(effects) == 1 and effects[0]["job_id"] == approved_job.id
+        assert effects[0]["arguments"] == {"value": "RELEASE_APPROVAL_B"}
+        applied_b = decision_receipt(b_task.reference_id)
+        assert applied_b.applied_at is not None
 
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
             response = await client.post(f"/sessions/{h.session_id}/approvals/{by_call['native-call-A'].id}",
@@ -1074,15 +1217,23 @@ async def exercise_release_approval_rebuild(h, source_release, directory, config
         native = terminal.values["messages"]
         calls = [call for message in native if isinstance(message, AIMessage) for call in message.tool_calls]
         results = [message for message in native if isinstance(message, ToolMessage)]
-        assert {call["id"] for call in calls} >= {"native-call-A", "native-call-B"}
-        assert {message.tool_call_id for message in results} >= {"native-call-A", "native-call-B"}
-        assert messages_to_dict(native)
+        assert [call["id"] for call in calls] == ["native-call-A", "native-call-B"]
+        assert sorted(message.tool_call_id for message in results) == ["native-call-A", "native-call-B"]
+        assert not terminal.next and not terminal.tasks and not terminal.interrupts
+        assert messages_to_dict(native) == asset["framework_messages"]
         budget = await h.calls.snapshot(original_task.runtime_binding)
         assert budget.reserved_calls == 2 and all(call.phase == "completed" for call in budget.calls)
         assert original_stage is not None
         await exercise_release_context_rebuild(h, source_release, directory, config, dispatcher, requests,
             original_body, original_task, stage, budget, with_tool_history=False, approval_mode=True,
             initial_call_count=2)
+        assert await h.sessions._runtime_service._tool_job_service.list_jobs(h.session_id) == jobs
+        assert decision_receipt(b_task.reference_id) == applied_b
+        assert [json.loads(item) for item in await h.redis.lrange(f"{h.prefix}:release-approval-effects", 0, -1)] == effects
+        for previous in recovery_terminals:
+            assert await h.tasks.get(previous.id) == previous
+        if hard_kill:
+            assert (await h.redis.xpending(queue.stream, queue.group))["pending"] == 0
     finally:
         if process is not None and process.is_alive():
             process.terminate()
@@ -1101,6 +1252,12 @@ async def exercise_release_approval_rebuild(h, source_release, directory, config
   + [pytest.param("external_v3_tools_rebuild", "explicit", transport, id=f"external_v3_tools_rebuild-{transport}")
     for transport in ("openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content")]
   + [pytest.param("external_v3_approval_rebuild", "explicit", transport, id=f"external_v3_approval_rebuild-{transport}")
+    for transport in ("openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content")]
+  + [pytest.param("external_v3_approval_hard_kill", "explicit", transport,
+        id=f"external_v3_approval_hard_kill-{transport}")
+    for transport in ("openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content")]
+  + [pytest.param("external_v3_approval_unknown_kill", "explicit", transport,
+        id=f"external_v3_approval_unknown_kill-{transport}")
     for transport in ("openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content")])
 async def test_http_prepared_release_runs_full_context_graph_and_commits_original_assets(admission,
         isolate_recovery_stores, current_source_release, tmp_path, monkeypatch, selection, preparation, transport, formal_project):
@@ -1119,9 +1276,11 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
 
     h = admission
     external = preparation != "captured"
-    cross_turn = preparation.endswith("_rebuild")
     with_tool_history = preparation == "external_v3_tools_rebuild"
-    approval_mode = preparation == "external_v3_approval_rebuild"
+    approval_mode = preparation.startswith("external_v3_approval_")
+    hard_kill = preparation in {"external_v3_approval_hard_kill", "external_v3_approval_unknown_kill"}
+    kill_point = "unknown_effect" if preparation == "external_v3_approval_unknown_kill" else "before_execution"
+    cross_turn = preparation.endswith("_rebuild") or approval_mode
     expected_model_calls = 2 if with_tool_history else 1
     reservation_version = 2 if preparation.startswith("external_v3") else 1
     h.settings.database.postgres_tool_artifact_table = h.prefix + "_artifacts"
@@ -1333,7 +1492,7 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 initial_budget = await h.calls.snapshot(prepared[0].binding)
                 await exercise_release_approval_rebuild(h, current_source_release, tmp_path, config,
                     dispatcher, requests, body, task, initial_stage, initial_budget, project,
-                    initial_call_count=1)
+                    initial_call_count=1, hard_kill=hard_kill, kill_point=kill_point)
                 return
             assert task.status == "completed" and task.runtime_binding == prepared[0].binding
             assert len(requests) == expected_model_calls

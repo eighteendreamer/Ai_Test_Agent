@@ -3148,3 +3148,13 @@ projection/finalizer，没有为发布测试新增调度或恢复分支。
 响应签名与请求边界按固定 SDK 实际格式处理。闭合后再复用 legacy 夹层和后续冷框架
 Worker，业务 history 只在原规则下导入，审批 ToolJob 不重复执行。仅使用本机受控
 handler/合成模型响应，继续复用bigdata-major，不创建/拉取容器。
+
+§965 在同一release-backed审批链区分两个真实OS强杀窗口：approval task已claim但未进入
+Session执行时，Job/receipt仍未执行，原reconciliation可签发approval_recover；工具handler
+已经开始但未返回时，Job保持running，reconciliation必须以recovery_required拒绝自动续跑。
+两个窗口分别保留测试参数，不以移动强杀位置替代未知效果验收。reconciliation和允许的
+successor都经过原Outbox、RedisTaskWorker及独立冷Worker；消费证据核对实际task/operation
+和PID，父进程只做观察、OS终止及测试租约处理。Redis记录fixture实际效果次数，未知效果的
+重复终态投递不得新建successor或重复调用工具；安全续接仍核对checkpoint全部原生messages
+与发布档案相等，并继续原legacy夹层/后续框架Turn。PG过期使用显式零秒续租测试手段，
+Redis资源按原TTL自然到期/reaper回收，不把此组合称为PG自然失租或未知外部效果已撤销。
