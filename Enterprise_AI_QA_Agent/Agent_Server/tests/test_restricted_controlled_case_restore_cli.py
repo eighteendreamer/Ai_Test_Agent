@@ -16,7 +16,7 @@ from src.runtime.framework_backup_manifest import verify_backup_manifest
 from src.schemas.framework_release import FrameworkReleaseReference
 from tests import test_controlled_case_execution_cli as formal
 from tests.test_all_stores_restricted_sdk import restricted_redis_runtime
-from tests.redis_runtime_acl import METRICS_COMMANDS, scoped_redis_runtime
+from tests.redis_runtime_acl import METRICS_COMMANDS, resource_lease_key_patterns, scoped_redis_runtime
 from tests.test_all_stores_restricted_manifest import read_database_identities
 from tests.test_execution_worker_cli import Processes, isolated_runtime
 from tests.test_framework_installed_approval import ReleaseProcesses, build_installed_release_pair
@@ -236,8 +236,7 @@ async def test_independent_formal_pg_restore_continues_pending_approval_with_res
             # from the TestRun queue or widening the allowed commands.
             queue_patterns = (prefix + ":*", maintenance.orchestration.agent_task_v2_stream,
                 maintenance.orchestration.agent_task_v2_stream + ":dead_letter")
-            patterns = (*queue_patterns, "qa:lease:*", "qa:fencing:*", "qa:quota:limits", "qa:quota:usage",
-                "qa:cleanup:inventory_deliveries", maintenance.orchestration.cleanup_task_stream,
+            patterns = (*queue_patterns, *resource_lease_key_patterns(maintenance), maintenance.orchestration.cleanup_task_stream,
                 "qa:session:*", "qa:turn:*")
             runtime_dir, observer_dir = tmp_path / "restored-redis-runtime", tmp_path / "restored-redis-observer"
             runtime_dir.mkdir()

@@ -37602,3 +37602,46 @@ $env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='5432'
 本步只关闭共享服务上的原四存储fixture和源属性建库缺口，不把原§907环境skip改写为历史成功，不声称E4/F或v4整体完成。原v3草稿及私有日志保留不暂存，不推送/PR；整体goal保持active，余量仍粗估 **4–8周有效开发与验收**，身份、费用硬上限、跨主机和正式发布等待另计。下一步继续核实可复用的独立安装证据与formal manifest正向出口，先读事实再执行，不因未核实服务而拉新镜像。
 
 暂存核查发现根仓库默认忽略tests新文件；按本项目`.gitignore`既有逐文件白名单做法，补入`postgres_test_database.py`，确认git status显式出现该新文件，使提交后的调用方可导入；没有修改Git配置或使用force。实际提交范围为六个Python文件、本项目`.gitignore`、维护契约及本记录共九个文件。测试后仅文档/白名单变化，Python源码未再修改，不重复运行已通过组。
+
+## 968. v4 F/E4／§14.1–14.3、H12：共享服务与原锁独立环境的 formal manifest 正向出口（2026-11-29）
+
+承接 §967 `7f8b175b0`，先核实独立环境实物，不沿用旧绿色。已读取installed_manifest、all_stores_restricted_manifest、scoped_installed_releases、run_independent_installs及原UUID建库/身份/对象/队列清理调用链。定向读取53份旧independent-install-result记录，当前没有任何一对其引用的producer/consumer Python仍存在；记录与恢复source目录存在、锁摘要相符不代表Python环境存在。一次只读诊断误在Agent_Server读取requirements.lock而FileNotFound，改为原helper定义的ROOT后查证成功，不把此路径错误归为依赖或服务不可用。
+
+原`.codex-logs/f517-cache-wheels`现有115个wheel，总98552266字节。沿已有模块级fixture在本次短Temp路径创建两份独立venv，使用Agent Python和原锁，`--no-index --only-binary=:all: --require-hashes`安装；每端原pip check、禁system-site-packages、每个实际distribution/src归属及release verifier保留。此步没有下载依赖、不升级Agent或镜像；不能称复用不存在的旧prefix，也不称已通过fresh完整安装/清理，结果待终态。两个业务decision共享本次同一对venv，避免每个参数重复安装。
+
+复用原 `test_all_stores_restricted_manifest.py`两个必跑批准/拒绝入口：实际源码制品、独立main/CLI、retention/quiescence/四存储manifest、原审批/正式RunItem/SDK loopback业务、恢复后PG/MySQL/Redis runtime与observer/S3受限身份及各自撤权/源数据保持。模型/业务服务仍是测试拥有的loopback，不新增供应商费用或外部业务目标。全部服务继续使用bigdata-major，新的Python环境不是新的服务容器。模块原有producer停写/UUID数据库/声明键/临时身份与独立源归属边界保持，不修改共享服务、模板、时钟或现有用户配置。
+
+实际启用原offline/PG/Redis/MySQL/MySQL backup/RustFS/CLI门，PG5432、MySQL3306、Redis6379 DB15、RustFS9000及两种native客户端均为现有共享服务；wheelhouse显式指向上述目录。新证据目录先检查不存在，避免pytest basetemp覆盖历史结果。实际命令为：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_all_stores_restricted_manifest.py -q -rs --tb=short --basetemp=.codex-logs/framework-shared-all-stores-step968 -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/framework-shared-all-stores-step968-20261129.xml
+```
+
+原进程运行中，尚无最终结果，不以安装阶段或部分child日志宣称通过。完整v4 goal保持active；本步不替代真实供应商、跨主机、生产灰度或其它阶段的发布门。
+
+### 真实终态与资源ACL根因
+
+首轮完整模块实际 **2 failed/1034.28秒，exit1，0 skip**，原XML与所有子进程双流保留。两端原锁离线安装/检查均完成、stderr空，每份117发行版；实际源码revision为`a3e97de4aca26b38b775a0425f86d92d2dd29f68`／`28ac72bd69ad29abca1b77e15fc67660eb11a489`，不是文档commit拼成两个实现。两例均已生成strict-gate和manifest-restore证据，但恢复后API在`resource_lease_manager.configure_quota`失败、exit3；没有installed-manifest/sdk-main最终业务结果，不称formal正向成功。
+
+只读ACL LOG按本测试username筛选，实际拒绝键分别为`qa:test:lease:cd77067b9ec04433:quota:limits`和`qa:test:lease:4c17caa77ffd4f47:quota:limits`。main与cleanup Worker明确把`settings.orchestration.resource_lease_namespace`传给RedisResourceLeaseManager；isolated_runtime已有独立lease namespace，而三个受限profile仍写死`qa:lease:*`等默认键。相同硬编码在SDK、manifest及formal restore共三处，是测试部署profile缺少唯一配置来源，不是应给runtime开放全局Redis权限。
+
+提取既有五类权限到`redis_runtime_acl.resource_lease_key_patterns`，三个消费方先保持原profile语义再补真实Redis目标。首轮目标 **1 failed/20.27秒**，原因是新测试误给只读`cleanup_task_stream`赋值；查Config后改为设置其来源`redis_task_outbox_streams`，该失败不算目标缺陷红测。随后目标 **1 failed/2.04秒**，与原恢复API完全相同地在configure_quota得到NoPermissionError；JUnit分别为`framework-redis-resource-namespace-red-step968-20261129.xml`、`...-contract-red-step968-20261129.xml`。最小修正仅使五类资源key前缀从实际配置派生，不加fallback、不改command allowlist、不使用`qa:*`/allkeys；目标 **1 passed/1.25秒**，`...-green-step968-20261129.xml`。样本使用真实失败的namespace结构加新UUID，不复用失败Run/终态事实；原Manager真实执行quota/acquire/renew/release，旧全局/外域HSET只以DRYRUN核拒绝，不写共享配额，SCAN仍拒绝。
+
+### 消费者回归及独立未过出口
+
+实际消费者命令（原PG/Redis/MySQL/RustFS/CLI live门与共享端口，固定Agent Python）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_redis_scoped_runtime.py tests/test_redis_metrics_identity.py tests/test_all_stores_restricted_sdk.py::test_original_prepared_main_and_both_worker_entries_use_runtime_acl -q -rs --tb=short --junitxml=.codex-logs/framework-redis-resource-namespace-consumers-step968-20261129.xml
+# 9 passed、1 failed/71.56秒，0 skip
+```
+
+Redis／observer两个文件9项通过（8个live Redis正负用例、1个配置单元）；主进程/Worker消费者在maintenance probe的`inspect_ports`断言失败。原stderr证明lifespan初始化和关闭均完成，失败为`assert writers and all(value is load for value in writers)`；它把所有controlled_case*_available归为执行writer。当前`with_controlled_case_execution`特意不启用repark_admission/repark_writer两个兼容字段，§822已有同根因和配置测试helper修正，但两个独立进程probe遗漏同步。此次不把该1项算通过、不把它当Redis拒绝，也不启用生产writer迎合测试。下一独立子步复用§822分类规则，同步两个probe与配置合同后复验，再运行formal正向模块。
+
+首轮E4失败后，两份本次qa-scoped-sdk producer/consumer目录均已正常移除；两例runtime与observer ACL cleanup均确认owned用户移除、fresh auth拒绝及原admin ACL不变，原失败资源/源码日志保留。五个改动Python文件compileall通过，引用核对三个profile均共用配置namespace；独立lint/typecheck未安装、未运行。此步当前闭合范围仅配置化资源ACL真实目标与9个Redis消费者，完整prepared-main probe和formal manifest继续开放，不能用首轮安装/备份中间证据代替其通过。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/E4；§14.1–14.3、H12；权限与配置边界 | §968，承接§967/§822 | redis_runtime_acl共用资源profile；SDK/manifest/formal三消费；test_redis_scoped_runtime真实namespace正负例；runtime-route-controls | 首轮独立安装两份完成但完整2失败/1034.28秒；实际quota NoPerm定位→聚焦红2.04秒→绿1.25秒；消费者9绿1失败/71.56秒；旧global/foreign/SCAN/observer权限保持；首轮安装/ACL清理通过 | 两个probe的repark兼容能力分类同步；完整独立formal正向；跨主机/真实供应商/全部署停写/生产切换及A3/B/C/D/E/F其它出口 | 本步七个相关文件提交，ID见交付 |
+
+本步未改生产Runtime/权限/格式/路由，未拉镜像、部署服务、改共享配置/模板/时钟或付费调用；只在原115缓存安装本测试独立环境。原v3草稿及私有日志保留，不推送/PR。整体goal active，全项目余量仍粗估4–8周有效开发与验收，外部身份/费用硬上限/跨主机及正式发布等待另计；§968不代表F/E4或整体完成。

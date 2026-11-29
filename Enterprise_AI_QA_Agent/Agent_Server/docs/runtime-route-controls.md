@@ -3173,3 +3173,10 @@ template0与业务源库相同；UUID归属、AUTOCOMMIT、成功创建标志及
 对象字节与Runner journal恢复后，原B结果/receipt保持，原待审批A才可继续；重复投递不得
 重做已完成效果。该验收是测试自有producer停写与UUID材料闭包，不代表全部署quiescence、
 独立安装双制品、正式供应商或生产切换已通过。
+
+§968 的受限Redis测试profile统一以`orchestration.resource_lease_namespace`派生原有五类
+资源键（lease、fencing、quota limits/usage、cleanup inventory），SDK、manifest和formal
+restore共用同一规则。不能从任务stream前缀推导资源范围，也不能写死默认qa；命令白名单、
+observer只读及外域拒绝保留。真实Redis目标已证明配置namespace可配额/领取/续租/释放，
+旧全局和外域key的HSET经DRYRUN拒绝、SCAN仍拒绝。正式独立manifest的最终正向结果仍待
+后续运行；当前跨层probe暴露的repark兼容能力分类错误另列出口，不计为绿色。

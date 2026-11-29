@@ -11,7 +11,7 @@ from redis.exceptions import NoPermissionError
 from src.application.performance.perf_metrics_store import PerfMetricsStore
 from src.infrastructure.postgres_runtime import postgres_connect
 from src.infrastructure.sqlalchemy_runtime import mysql_raw_connection
-from tests.redis_runtime_acl import METRICS_COMMANDS, scoped_redis_runtime
+from tests.redis_runtime_acl import METRICS_COMMANDS, resource_lease_key_patterns, scoped_redis_runtime
 from tests.test_execution_worker_cli import child_environment
 from tests.test_framework_mysql_backup import mysql_tools
 from tests.test_framework_postgres_backup import postgres_commands
@@ -51,8 +51,7 @@ async def test_retained_original_approval_resumes_under_all_four_restricted_stor
         # lazy component with maintenance rights before creating the runtime login.
         assert await PerfMetricsStore(maintenance).initialize()
         prefix = maintenance.orchestration.redis_task_stream.rsplit(":", 1)[0]
-        patterns = (prefix + ":*", "qa:lease:*", "qa:fencing:*", "qa:quota:limits", "qa:quota:usage",
-            "qa:cleanup:inventory_deliveries", maintenance.orchestration.cleanup_task_stream,
+        patterns = (prefix + ":*", *resource_lease_key_patterns(maintenance), maintenance.orchestration.cleanup_task_stream,
             "qa:session:*", "qa:turn:*")
         runtime_dir, observer_dir = tmp_path / "restored-redis-runtime", tmp_path / "restored-redis-observer"
         runtime_dir.mkdir()

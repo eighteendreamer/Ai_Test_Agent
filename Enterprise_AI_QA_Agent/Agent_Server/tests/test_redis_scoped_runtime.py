@@ -10,11 +10,12 @@ from uuid import uuid4
 import pytest
 from redis.exceptions import NoPermissionError
 
+from src.core.config import get_settings
 from src.infrastructure.redis_export_task_store import RedisExportTaskStore
 from src.infrastructure.redis_hot_memory_store import RedisHotMemoryStore
 from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.runtime.resource_lease_manager import RedisResourceLeaseManager
-from tests.redis_runtime_acl import scoped_redis_runtime
+from tests.redis_runtime_acl import resource_lease_key_patterns, scoped_redis_runtime
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.skipif(os.getenv("RUN_LIVE_REDIS_TESTS") != "1",
     reason="requires the existing explicit test Redis and owned short-lived ACL users")]
@@ -86,6 +87,37 @@ async def test_original_resource_lease_lua_acquire_renew_release_and_fence_under
             assert not await manager.get(resource_type="docker", resource_id="owned")
         finally:
             await manager.close()
+
+
+async def test_deployment_resource_acl_follows_configured_namespace_without_legacy_or_foreign_access(tmp_path):
+    # Same namespace shape as the real restored-main configure_quota failure;
+    # use a new owned UUID instead of reusing the failed Run's resource facts.
+    namespace = "qa:test:lease:" + uuid4().hex
+    settings = get_settings().model_copy(deep=True)
+    settings.orchestration.resource_lease_namespace = namespace
+    settings.orchestration.redis_task_outbox_streams = namespace + ":cleanup"
+    assert settings.orchestration.cleanup_task_stream == namespace + ":cleanup"
+    patterns = (*resource_lease_key_patterns(settings), settings.orchestration.cleanup_task_stream)
+    async with scoped_redis_runtime(tmp_path, key_patterns=patterns) as identity:
+        manager = RedisResourceLeaseManager(identity.url, key_prefix=namespace,
+            cleanup_stream=settings.orchestration.cleanup_task_stream)
+        try:
+            await manager.connect()
+            await manager.configure_quota(scope="global", identifier="all", limit=2)
+            first = await manager.acquire(resource_type="agent", resource_id="owned", worker_id="first", lease_seconds=30)
+            assert await manager.renew(first, lease_seconds=30)
+            assert await manager.release(first)
+            # DRYRUN never touches a real deployment or another namespace.
+            for foreign in ("qa:quota:limits", namespace + "-foreign:quota:limits"):
+                assert await identity.admin.acl_dryrun(identity.username, "HSET", foreign, "global:all", "2") != "OK"
+            with pytest.raises(NoPermissionError):
+                await identity.client.scan()
+        finally:
+            await manager.close()
+            keys = [key async for key in identity.admin.scan_iter(match=namespace + ":*")]
+            if keys:
+                assert all(key.startswith(namespace + ":") for key in keys)
+                await identity.admin.delete(*keys)
 
 
 async def test_original_hot_memory_atomic_compaction_and_turn_state_under_acl(tmp_path):

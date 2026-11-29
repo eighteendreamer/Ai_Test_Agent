@@ -10,7 +10,7 @@ import pytest
 from redis.exceptions import NoPermissionError
 
 from src.infrastructure.redis_task_queue import RedisTaskQueue
-from tests.redis_runtime_acl import METRICS_COMMANDS, scoped_redis_runtime
+from tests.redis_runtime_acl import METRICS_COMMANDS, resource_lease_key_patterns, scoped_redis_runtime
 from tests.test_ai_stream_main_composition_live import committed_sdk_release
 from tests.test_execution_worker_cli import Processes, isolated_runtime
 from tests.test_preinitialized_full_runtime import (
@@ -35,10 +35,9 @@ async def restricted_redis_runtime(directory, *, processes_factory=Processes):
         original_url = settings.database.redis_url
         original_metrics_url = settings.database.redis_metrics_url
         stream_prefix = settings.orchestration.redis_task_stream.rsplit(":", 1)[0]
-        # Runtime resource quotas/leases and session memory use the existing
-        # deployment-wide namespaces. This is not a tenant-isolation claim.
-        patterns = (stream_prefix + ":*", "qa:lease:*", "qa:fencing:*", "qa:quota:limits", "qa:quota:usage",
-            "qa:cleanup:inventory_deliveries", settings.orchestration.cleanup_task_stream,
+        # Resource keys follow the configured lease namespace; Session memory
+        # retains its deployment-wide scope. This is not tenant isolation.
+        patterns = (stream_prefix + ":*", *resource_lease_key_patterns(settings), settings.orchestration.cleanup_task_stream,
             "qa:session:*", "qa:turn:*")
         observer_dir = directory / "redis-observer"
         observer_dir.mkdir()

@@ -27,6 +27,13 @@ RUNTIME_COMMANDS = (
 METRICS_COMMANDS = ("info", "slowlog|len", "slowlog|get", "xlen", "xpending", "xinfo|groups")
 
 
+def resource_lease_key_patterns(settings):
+    """Match main/cleanup's configured namespace and the five existing key classes."""
+    namespace = settings.orchestration.resource_lease_namespace
+    return tuple(f"{namespace}:{suffix}" for suffix in (
+        "lease:*", "fencing:*", "quota:limits", "quota:usage", "cleanup:inventory_deliveries"))
+
+
 @asynccontextmanager
 async def scoped_redis_runtime(directory, *, key_patterns, application_commands=RUNTIME_COMMANDS):
     base_url = os.getenv("QA_ISOLATED_RUNTIME_REDIS_URL", "").strip()
