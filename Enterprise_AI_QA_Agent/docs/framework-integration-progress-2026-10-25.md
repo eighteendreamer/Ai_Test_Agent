@@ -37709,3 +37709,27 @@ Redis／observer两个文件9项通过（8个live Redis正负用例、1个配置
 | F/E4；§14.1–14.3、H12；§17.2 | §970，承接§968/§969 | redis namespace profile、独立原锁安装、formal manifest批准/拒绝、四存储恢复/受限身份/ACL/Runner/原生消息 | 首轮2失败/1034.28秒保留；资源ACL与probe修正后两项2绿/1312.83秒、0 skip；两decision最终字段全等要求通过；四存储、strict retention、ACL撤权、源数据保持通过；compileall通过 | 3个无归属空闲PG库需后续所有权审计；真实供应商/跨主机/生产灰度/全部模式E3及其余A3/B/C/D/E/F发布门仍开放 | 本节与前述代码同一提交，ID见交付 |
 
 本步关闭的是当前已有共享服务上两种 formal manifest decision 的独立安装与四存储恢复出口，不是整个F/E4或v4完成。原v3草稿、私有日志和3个未归属数据库保留；不推送/PR。整体goal继续active，余量仍粗估 **4–8周有效开发与验收**，身份、费用硬上限、跨主机和正式发布窗口另计。
+
+## 971. v4 H07／A2-2/A2-3、§11：当前自然双失租目标与未知库只读审计（2026-11-29）
+
+承接§970 `797c0648e`、§956–959。下一独立子步先复核短自然租约前置，而非重新扩展协议×kill矩阵。已读原`natural_before_asset`测试及observe_natural_native_owner_expiry/reaper：该参数含连续暂停、freeze前OS强杀、原owner自然到期、finalizer第二次自然失租、并发后续输入与旧投递终态保持。真实PG/Redis/官方框架/冷进程，模型和工具为受控fixture，不等同§965显式PG零秒续租场景或共享时钟首因已修复。
+
+实际命令（Agent_Server，PG5432/QA_Agent、Redis6379 DB15与原live两门）：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]' -q -rs --tb=short --junitxml=.codex-logs/framework-h07-natural-before-asset-step971-20261129.xml
+```
+
+原工具session49560在后续goal续接时返回Unknown process id；先查询CIM确认无Python进程，再读已完成JUnit，而非重启。JUnit确切证明tests1、failure/error/skip0、suite time148.818秒、单例time136.818秒；没有取得终端原末尾，因此不补造pytest wall time或旧进程exitcode。两份自然expiry证据同fixture`agent_test_6411ff51eff5`，epoch3剩余1.903378秒/宿主等2.140秒，epoch4剩余1.900110秒/宿主等2.141秒，PG/Redis配置均2秒；原expires_at不变断言、自然观察、旧owner拒写、原终态不可重置、并发输入和PEL清空由该真实目标验证。schema/原配置仍按fixture清理；无新镜像、依赖、共享服务/配置/时钟变更。
+
+### 未知数据库归属与剩余行为
+
+§969/§970的3个`up_execution_cli_*`是“无活动连接”，并非已证明空库。本次分别以只读连接查询实际catalog：`...4178e297b5534ee3`有83张用户表，`...4fdad28ac718456e`有0张，`...7ac614f2e0394a16`有87张（包含deepagents_checkpoint）。owner均postgres、collation/ctype为C，不足以证明本轮归属。最初查询误在QA_Agent统计913张表，字段已明确标记当前库计数；随后切换每个实际目标得到83/0/87，不能将913当它们的数据量。未查询业务正文或删除/重置任何库，所有无归属库保留，后续需明确创建证据方可考虑维护清理。
+
+继续阅读v4 §11、FrameworkTaskControl.require_pause_in_transaction、PostgresAgentTaskStore._pause_sync、Runtime审批continuation与native_pause：公开暂停当前operation限定message/manual_resume，审批resume/recover仍明确409。该限制是真实未完成出口；不能只加入operation白名单，因为原审批prepare/settle、已消费原生决定、等待兄弟审批与native pause、manual_resume前驱身份必须共用既有谱系规则。下一实施应先固定真实审批执行中暂停失败样本，再按reader前置/冻结材料与唯一投影要求推进，不能以message自然双失租通过替代审批暂停。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| H07；A2-2/A2-3；§11 | §971，承接§956–959/§970 | 既有graph_input_asset natural_before_asset；原自然expiry/reaper/冷API与Worker；无生产源码变更 | 当前JUnit1绿/0skip，suite148.818秒；epoch3/4真实2秒自然失租证据；旧owner/并发输入/原终态/PEL断言通过；未知库只读83/0/87表，保留 | 审批执行暂停409与谱系/receipt契约；未知库归属；个人身份/供应商/时钟首因/跨主机/全阶段发布门 | 本节记录独立提交，ID见交付 |
+
+本步没有重跑已结束目标、没有修改共享数据或声称完整H07/§11通过。原v3草稿和私有日志保留；goal active，整体仍粗估4–8周有效开发与验收，外部等待另计。前述natural JUnit是当前单例证据，不替代完整模块、审批暂停或其它模式验收。
