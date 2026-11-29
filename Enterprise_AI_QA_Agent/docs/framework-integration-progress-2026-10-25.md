@@ -37678,3 +37678,34 @@ Redis／observer两个文件9项通过（8个live Redis正负用例、1个配置
 | E/F；§14.1、§17.2；显式能力与装配 | §969，承接§822/§968 | ai_stream/case两个composition probe；execution_configuration四参数；runtime-route-controls | 分类4红/14.14秒→三配置模块58绿/17.57秒；真实main/CLI与ACL消费者8绿/574.84秒；0skip；ACL自有身份撤销/基线保持；compileall/diff通过 | formal独立prefix两decision、全部署停写/跨主机/供应商/身份/发布及A3/B/C/D/E/F完整范围 | 本步独立五文件提交，ID见交付 |
 
 整体goal保持active，余量仍粗估4–8周有效开发与验收，外部等待另计。本节修复测试能力分类遗漏，不开放生产路由、不修改制品verifier或生产能力，不称完整E/F或全系统完成。
+
+## 970. v4 F/E4／§14.1–14.3、H12：资源namespace和装配probe修正后的独立formal双分支复验（2026-11-29）
+
+承接§969 `27c864fca`及§968 `a78f57b93`。§968两分支失败及完整独立安装/恢复中间证据保留，不使用中间成果代表最终通过；§969配置58绿、真实main/CLI8绿已单独核实。当前正式重跑原`test_all_stores_restricted_manifest.py`批准/拒绝两项，使用同一模块fixture的两份新原锁离线安装。只有测试profile/probe修正，生产source和两制品导出算法不改，不用旧失败venv、不更改原终态/RunItem/结果断言。
+
+现有bigdata-major PG19/MySQL8与Redis6379 DB15、RustFS9000、原native客户端继续复用，offline/CLI/PG/Redis/MySQL/MySQL backup/RustFS七门明确为1，wheelhouse仍为f517-cache-wheels。新basetemp先确认不存在，不触碰旧证据。实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_all_stores_restricted_manifest.py -q -rs --tb=short --basetemp=.codex-logs/framework-shared-all-stores-step970 -W error::pydantic.PydanticDeprecatedSince211 -W error::pytest.PytestUnhandledThreadExceptionWarning --junitxml=.codex-logs/framework-shared-all-stores-step970-20261129.xml
+```
+
+运行中，未以安装或部分业务轨迹宣称通过。无新镜像/服务容器、共享配置/模板/时钟修改、依赖升级、付费调用或外部业务目标；本测试的临时venv/UUID库/ACL/对象按原fixture归属与收尾。完整A3/B/C/D/E/F及E3/E4发布门仍独立保留，goal active。
+
+### 最终结果与证据
+
+实际终态 **2 passed/1312.83秒，exit0，0 failure/error/skip/deselect**；JUnit `framework-shared-all-stores-step970-20261129.xml` tests2、suite time1312.807秒。两个参数均来自`tests.test_all_stores_restricted_manifest`，批准与拒绝各一项，无用例被deselect。两份新独立安装各117发行版、pip check通过、安装stderr空；本次release reference的源码revision为`27c864fca61748c3086bcf6c886ee80167a92aeb`，与§969提交一致。
+
+批准证据目录`test_retained_original_approva0`和拒绝目录`test_retained_original_denial_0`各有15份`.release.json`、strict gate、manifest restore、最终结果和两份runtime/observer cleanup。最终JSON逐项为：
+
+- `approved`：`original_strict_retention_and_four_store_restore_preserved=true`、`original_native_messages_and_sdk_runner_verified=true`、`sdk_load_executed=true`、`owned_identities_revoked_before_target_cleanup=true`、`maintenance_and_runtime_permissions_separated=true`；
+- `denied`：上述四存储/native/身份/清理字段同样为true，`sdk_load_executed=false`、`denied_sdk_load_not_executed=true`。
+
+两分支均恢复PG整库、声明MySQL表、Redis dump/expiry/PEL、对象字节和Runner journal/poll；恢复后运行时使用独立PG/MySQL/Redis runtime及observer ACL，原源/维护身份和数据保持，ACL用户先撤权再清目标，原native messages与SDK Runner均读回。批准链正常继续受控SDK负载，拒绝链保留拒绝且不执行SDK负载；这与§966终态收尾零图/模型执行契约不同，不能混称。新venv、UUID目标和ACL自有资源已由fixture清理；共享MySQL既有两个`up_h12_mysql_*`名称集合SHA仍为`c6d436e9122b3951572d7d0ef1f5d6e1002712807c587b7a1c964b93228c64a2`。
+
+当前只读PostgreSQL仍有3个空闲`up_execution_cli_*`数据库（active=0），在本次step970目录、§968目录和成功消费者证据中没有匹配名称；它们没有本轮归属证据，未删除或重置，不能声称PG测试资源完全清零。没有共享库/模板/时钟/服务修改。五个ACL/profile Python文件compileall通过；独立Ruff/mypy未安装未运行。首轮§968的2失败、资源namespace红测、probe分类红测全部保留，不能覆盖为本次绿色。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| F/E4；§14.1–14.3、H12；§17.2 | §970，承接§968/§969 | redis namespace profile、独立原锁安装、formal manifest批准/拒绝、四存储恢复/受限身份/ACL/Runner/原生消息 | 首轮2失败/1034.28秒保留；资源ACL与probe修正后两项2绿/1312.83秒、0 skip；两decision最终字段全等要求通过；四存储、strict retention、ACL撤权、源数据保持通过；compileall通过 | 3个无归属空闲PG库需后续所有权审计；真实供应商/跨主机/生产灰度/全部模式E3及其余A3/B/C/D/E/F发布门仍开放 | 本节与前述代码同一提交，ID见交付 |
+
+本步关闭的是当前已有共享服务上两种 formal manifest decision 的独立安装与四存储恢复出口，不是整个F/E4或v4完成。原v3草稿、私有日志和3个未归属数据库保留；不推送/PR。整体goal继续active，余量仍粗估 **4–8周有效开发与验收**，身份、费用硬上限、跨主机和正式发布窗口另计。
