@@ -3131,3 +3131,15 @@ thoughtSignature逐字段相等；应用ToolMessage artifact不泄漏到provider
 content:null按本机固定SDK格式核对；消息身份不依赖工具展示与回答的时间排序。
 该组合使用受控只读handler与本机合成模型响应，不代替真实供应商签名、待审批批次、
 独立生产API或跨主机验收，也没有改变项目权限/投影/排序/恢复实现。
+
+§963 将同一release-backed四协议链扩展到双工具原生审批：首轮同时提出 A/B 两个
+inspect_value 调用，公共审批接口先批准 B、再拒绝 A；两次决定分别进入真实 v2
+Outbox 与独立冷 Worker。批准 B 后 A 仍为 pending，B 只执行一次；拒绝 A 后才形成
+completed Session 和闭合 transcript。审批 continuation 复用生产
+`FrameworkApprovalContinuation`、原 checkpoint、ToolJob/receipt/journal 和唯一
+projection/finalizer，没有为发布测试新增调度或恢复分支。
+四种 wire 均按 provider 原生 checkpoint 检查 A/B 调用与 ToolMessage/tool result
+配对；Responses 的 function_call 独立项、Chat 的 content:null、Anthropic/Gemini
+响应签名与请求边界按固定 SDK 实际格式处理。闭合后再复用 legacy 夹层和后续冷框架
+Worker，业务 history 只在原规则下导入，审批 ToolJob 不重复执行。仅使用本机受控
+handler/合成模型响应，继续复用bigdata-major，不创建/拉取容器。

@@ -37353,3 +37353,47 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
 | B/H08；§4.1/§5.1/§6.1 | §962，承接§961/§765–766 | release_binding新增四个真实ToolJob组合/原生wire与展示原件断言；chat_models复用原协议fixture；runtime-route-controls | 首次4红假设逐项查证→目标4绿/259.05秒；最终完整消费者380绿/1651.17秒，0 skip/deselect，1既有warning；schema清零；compileall/diff通过 | 同拓扑待审批批次/供应商/身份/时钟/跨主机及全阶段发布门开放 | 本节与测试/契约同一提交，ID见交付 |
 
 仅本步四个相关文件进入提交；原v3草稿和私有日志不暂存。完整v4目标保持active，未认定B或全系统完成；剩余仍粗估 **4–8周有效开发与验收**，身份平台、供应商硬费用边界、跨主机和发布资源等待另计。
+
+## 963. v4 B／H02、H08、§4.1、§5.1、§6.1、§11：双工具审批经 release-backed 冷 Worker 与四协议原生 checkpoint（2026-11-29）
+
+承接 §962 `77239cc5c`。先核对生产 `FrameworkApprovalContinuation` 装配、`SessionService.resolve_approval` 的短事务准入、AgentTaskDispatcher v2 approval_resume、原生 checkpoint reader、ToolJob/receipt/journal、已有 `test_framework_approval_continuation`／`test_framework_approval_runtime` 和 §962发布链。既有§962只覆盖已执行safe工具；本步验证**同一release-backed公共新Turn在两个原生工具同时等待时，审批决定顺序、部分继续、冷Worker续接和最终跨Turn发布**。
+
+### 依据与采用方式
+
+参考位置 → 问题 → 本项目采用：`test_framework_approval_runtime.test_waiting_and_completed_invocations_preserve_the_same_root_budget` 的双调用、B先决、A后决语义 → 缺少release loader/legacy夹层/独立Worker证据 → 保留正式审批端点，新增 `external_v3_approval_rebuild-<transport>` 四参数；首框架Turn由现有release loader受理，模型响应同时提出 A/B，父Worker只保存waiting_approval。API POST approval B后Outbox送v2，由 `release_context_worker_process(..., approval_mode=True)` 独立冷Worker执行B；A仍pending。随后API拒绝A，第二冷Worker消费，唯一finalizer提交闭合结果，再复用§960的legacy夹层与后续新框架冷Worker。
+
+为使测试Worker与生产装配一致，`full_context_runtime`只在测试装配中注入项目已有 `FrameworkApprovalContinuation(settings, sessions=store, jobs=jobs)`；该改动不改变生产代码。approval Worker设置与§962同一只读fixture handler，所有持久事实仍由真实ToolGovernance/ToolJob/PG receipt/journal/Deep Agents saver写入。`_tool_reply`沿既有四协议fixture扩展为多工具列表，旧单工具调用默认内容保持不变。
+
+### TDD 红测、根因与修正
+
+首次 Chat 组合连续取得真实失败证据并保留：首轮 request body 不含模型响应中的工具调用（89.98秒、75.47秒），不能用发送请求推断 response；B续接不一定新增模型请求（91.87秒），应读checkpoint；ToolJob保存的是绑定后的框架call_id而非原生 `native-call-B`（95.17秒）；审批结束新增第二次模型请求（112.76秒）；闭合跨Turn历史多一个 Chat `content:null` assistant（186.36秒）。对应证据为 `.codex-logs/framework-release-approval-cold-chat-20261129.xml`、`...-2...`、`...-3...`、`...-4...`、`...-5...`、`...-6...`；没有改生产排序、call identity或审批实现。
+
+修正为：首轮只断言发送的工具 schema/无结果；B后用持久Job输入值识别、A后读原生 checkpoint 的 AIMessage tool_calls 与 ToolMessage IDs；按协议真实 request 次数（Chat最终2次，Responses等由SDK形态决定）；历史回答对Chat/Anthropic/Gemini保留空工具assistant，Responses独立function_call不伪造空assistant。三协议首轮还证明 Anthropic thinking 签名和 Gemini thoughtSignature只属于响应原件，不能在首轮发送request断言。三协议首轮矩阵 **3 failed／221.25秒**，证据 `.codex-logs/framework-release-approval-cold-four-protocol-20261129.xml`；修正后目标 **3 passed／374.18秒**，`.codex-logs/framework-release-approval-cold-four-protocol-2-20261129.xml`。Chat最终目标 **1 passed／177.24秒**，`.codex-logs/framework-release-approval-cold-chat-final-20261129.xml`。
+
+最终断言包括：A/B 原生调用和结果完整配对；B approved 后 A pending、B ToolJob completed/attempt=1；A denied 后 Job statuses 为 completed/denied、未重复执行、Session completed、原生 checkpoint terminal、transcript source_turn_id和历史前缀闭合；随后legacy输入和新的release-backed框架输入仍经两个冷Worker完成，原root预算、stage/task和ToolJob不被重写。
+
+### 当前源码实际验证与环境
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_approval_rebuild-openai_chat_completions]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-approval-cold-chat-final-20261129.xml
+# 1 passed／177.24秒
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_approval_rebuild-openai_responses]' 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_approval_rebuild-anthropic_messages]' 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_approval_rebuild-google_gemini_generate_content]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-approval-cold-four-protocol-2-20261129.xml
+# 3 passed／374.18秒
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_release_binding.py tests/test_framework_chat_models.py tests/test_framework_tool_bridge.py tests/test_framework_tool_messages.py tests/test_framework_approval_continuation.py tests/test_framework_approval_runtime.py tests/test_session_message_order.py tests/test_framework_submission_loading.py tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_worker_diagnostics.py tests/test_framework_context_runtime.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-approval-cold-consumers-20261129.xml
+# 468 passed／2561.13秒，0 failed/errors/skipped/deselected，1条既有弃用warning。
+```
+
+最终JUnit按classname核对：**approval_continuation19、approval_recovery1、approval_runtime65、chat_models51、context_runtime44、context_transcript55、release_binding89、submission_loading18、tool_bridge17、tool_messages26、turn_context24、worker_diagnostics19、session_message_order40＝468**。release_binding的21个full-context组合为§960原9、§960 Chat跨Turn1、§961新增三协议3、§962工具4、§963审批4；原组合未删除。与§961/§962历史结果不相加，当前命令是当前源码完整消费者证据。
+
+固定Python compileall和限定四文件 `git diff --check`通过；Ruff/mypy未安装，未运行。只读收尾确认共享bigdata-major **PG19.0/pgvector0.8.7、Redis8.12.0、search 21020**，`native_resume_worker_*` schema数量为0。没有新镜像/容器、共享配置/服务/时钟变更、依赖升级、真实供应商/收费调用或外部业务目标测试；工具handler、模型响应和检索/config-store仍是受控fixture，PG/Redis、官方SDK、图、saver、Outbox、ToolJob、审批journal和冷Worker是真实。
+
+本步只关闭 H02/H08 的四协议双工具 mixed approval、checkpoint闭合及legacy夹层冷Worker窄出口。真实供应商签名/费用、个人principal与正式裁决、审批发布时点/跨主机、其它失租窗口、时钟首因、A3/C/D/E/F/E3/E4仍待；下一步推进同一链路的审批等待强杀/恢复窗口，不新增恢复分支或调度层。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/H02/H08；§4.1/§5.1/§6.1/§11 | §963，承接§962/§765–766 | release_binding四协议approval_rebuild；chat_models多工具fixture；worker_diagnostics approval模式；测试runtime注入既有Continuation | Chat目标1绿/177.24秒；Responses/Anthropic/Gemini目标3绿/374.18秒；完整消费者468绿/2561.13秒、0 skip/deselect、1 warning；checkpoint/ToolJob/transcript/schema清理通过 | 审批强杀/发布时点/供应商/身份/时钟/跨主机及全部阶段发布门开放 | 本节与测试/契约同一提交，ID见交付 |
+
+仅本步五个相关文件进入提交；原v3草稿和私有日志保留不暂存。整体v4 goal继续active，未宣称B或全系统完成；余量仍粗估 **4–8周有效开发与验收**，外部身份、供应商费用硬上限、跨主机和发布资源等待另计。

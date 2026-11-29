@@ -639,6 +639,7 @@ def full_context_runtime(settings, parts, models, jobs, provider, calls, store, 
     from src.graph.builder import build_agent_graph
     from src.runtime.control import RuntimeControlRegistry
     from src.runtime.framework_approval_projection import FrameworkApprovalProjection
+    from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
     from tests.test_framework_turn_context import build_assembly
 
     tools = ToolRuntimeService(tool_job_service=jobs)
@@ -655,13 +656,15 @@ def full_context_runtime(settings, parts, models, jobs, provider, calls, store, 
     return RuntimeService(graph=graph, model_runtime_service=models, tool_runtime_service=tools,
         tool_registry=parts.tool_registry, runtime_control=control, tool_job_service=jobs,
         framework_approval_projection=FrameworkApprovalProjection(settings, sessions=store, jobs=jobs),
+        framework_approval_continuation=FrameworkApprovalContinuation(settings, sessions=store, jobs=jobs),
         deep_agent_enabled=not legacy, deep_agent_new_turns_enabled=False, deep_agent_bound_runtime_adapter=owned,
         turn_context_assembly=assembly, permission_service=parts.permission_service,
         agent_registry=parts.agent_registry, skill_registry=parts.skill_registry,
         deep_agent_governed_tools_enabled=True)
 
 
-def _run_release_context_worker(settings, prefix, configuration, source_release, directory, result_key, legacy):
+def _run_release_context_worker(settings, prefix, configuration, source_release, directory, result_key, legacy,
+        approval_mode=False):
     """Reconstruct both actual runtimes; only retrieval/provider ports are local fixtures."""
     import asyncio
     import os
@@ -692,6 +695,12 @@ def _run_release_context_worker(settings, prefix, configuration, source_release,
         provider = DeepAgentCheckpointProvider(settings)
         calls = PostgresFrameworkModelCalls(settings)
         sessions._runtime_service = full_context_runtime(settings, parts, models, jobs, provider, calls, store, legacy=legacy)
+        if approval_mode:
+            async def inspect_value(arguments, context):
+                return {"status": "completed", "summary": "RELEASE_APPROVAL_TOOL_EVIDENCE",
+                    "value": arguments["value"]}
+
+            sessions._runtime_service._tool_runtime_service._handlers["inspect_value"] = inspect_value
         dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities.from_release(*source_release, deepagents_available=True))
         dispatcher._framework_model_calls = calls
         queue = RedisTaskQueue(settings.database.redis_url,
@@ -759,7 +768,8 @@ def assert_release_native_tool_history(transport, body):
 
 
 async def exercise_release_context_rebuild(h, source_release, directory, config,
-        dispatcher, requests, original_body, original_task, original_stage, original_budget, *, with_tool_history=False):
+        dispatcher, requests, original_body, original_task, original_stage, original_budget, *,
+        with_tool_history=False, approval_mode=False, initial_call_count=None):
     import asyncio
     import multiprocessing
     import httpx
@@ -771,7 +781,8 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
     original_session = await h.store.get_session(h.session_id)
     transcript = original_session.metadata["framework_transcript_asset"]
     assert transcript["source_turn_id"] == original_task.turn_id and transcript["schema_version"] == 3
-    initial_calls = 2 if with_tool_history else 1
+    initial_calls = (initial_call_count if initial_call_count is not None
+        else 2 if with_tool_history else 1)
     assert len(requests) == initial_calls
     if with_tool_history:
         from src.application.runtime.tool_job_service import ToolJobService
@@ -870,6 +881,8 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
                     answers.append(content if isinstance(content, str) else "".join(
                         part.get("text", "") for part in content if isinstance(part, dict)))
         expected_answers = ["fixture answer", "fixture answer"]
+        if approval_mode and config.transport != "openai_responses":
+            expected_answers.insert(0, "")
         if with_tool_history:
             if config.transport != "openai_responses":
                 expected_answers.insert(0, "")
@@ -910,6 +923,173 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
         await framework_queue.close()
 
 
+def assert_release_approval_wire(transport, body, *, expect_result=False):
+    """Verify both native siblings remain paired while approval is partial."""
+    if transport == "openai_chat_completions":
+        calls = [call for item in body["messages"] for call in item.get("tool_calls", [])]
+        results = [item for item in body["messages"] if item.get("role") == "tool"]
+        if expect_result:
+            assert {call["id"] for call in calls} >= {"native-call-A", "native-call-B"}
+            assert {item["tool_call_id"] for item in results} == {"native-call-B"}
+        else:
+            assert body.get("tools") and not results
+    elif transport == "openai_responses":
+        calls = [item for item in body["input"] if item.get("type") == "function_call"]
+        results = [item for item in body["input"] if item.get("type") == "function_call_output"]
+        if expect_result:
+            assert {call["call_id"] for call in calls} >= {"native-call-A", "native-call-B"}
+            assert {item["call_id"] for item in results} == {"native-call-B"}
+        else:
+            assert body.get("tools") and not results
+    elif transport == "anthropic_messages":
+        blocks = [block for item in body["messages"] for block in item.get("content", []) if isinstance(block, dict)]
+        calls = [block for block in blocks if block.get("type") == "tool_use"]
+        results = [block for block in blocks if block.get("type") == "tool_result"]
+        if expect_result:
+            assert {call["id"] for call in calls} >= {"native-call-A", "native-call-B"}
+            assert {item["tool_use_id"] for item in results} == {"native-call-B"}
+        else:
+            assert body.get("tools") and not results
+        if expect_result:
+            assert any(block.get("type") == "thinking" and block.get("signature") == "fixture-signature"
+                for block in blocks)
+    else:
+        assert transport == "google_gemini_generate_content"
+        parts = [part for item in body["contents"] for part in item.get("parts", [])]
+        calls = [part["functionCall"] for part in parts if "functionCall" in part]
+        results = [part["functionResponse"] for part in parts if "functionResponse" in part]
+        if expect_result:
+            assert {call.get("id") for call in calls} >= {"native-call-A", "native-call-B"}
+            assert {item["name"] for item in results} == {"inspect_value"}
+        else:
+            assert body.get("tools") and not results
+        if expect_result:
+            assert any(part.get("thoughtSignature") == "Zml4dHVyZS1zaWduYXR1cmU=" for part in parts)
+    assert "enterprise_qa_tool_projection" not in json.dumps(body)
+
+
+async def exercise_release_approval_rebuild(h, source_release, directory, config, dispatcher, requests,
+        original_body, original_task, original_stage, original_budget, project, *, initial_call_count=1):
+    """Run mixed sibling decisions through the public route and cold v2 Workers."""
+    import asyncio
+    import multiprocessing
+    import httpx
+    from src.infrastructure.redis_task_queue import RedisTaskQueue
+    from src.runtime.framework_message_stages import FrameworkMessageStages
+    from tests.framework_worker_diagnostics import release_context_worker_process
+    from tests.test_framework_chat_models import _reply
+
+    queue = RedisTaskQueue(h.settings.database.redis_url,
+        stream=h.settings.orchestration.agent_task_v2_stream, group="prepared-http", client=h.redis)
+    await queue.connect()
+    process = None
+
+    async def consume(task, label):
+        nonlocal process
+        result_key = f"{h.prefix}:release-approval:{label}"
+        process = multiprocessing.get_context("spawn").Process(target=release_context_worker_process,
+            args=(h.settings, h.prefix, config, source_release, directory / label, result_key, False, True))
+        process.start()
+        await asyncio.to_thread(process.join, 120)
+        observed = await h.redis.get(result_key)
+        assert process.exitcode == 0, {"exitcode": process.exitcode, "result": observed}
+        evidence = json.loads(observed or "{}")
+        assert evidence["pid"] == process.pid != os.getpid()
+        assert evidence["processed"] == 1 and evidence["errors"] == []
+        process.close()
+        process = None
+        current = await h.tasks.get(task.id)
+        assert current.status == "completed", (current.status, current.error_code)
+        return current
+
+    try:
+        session = await h.store.get_session(h.session_id)
+        assert session.status.value == "waiting_approval"
+        assert session.metadata.get("framework_transcript_asset") is None
+        approvals = await h.store.list_approvals(h.session_id)
+        by_call = {item.metadata.get("call_id"): item for item in approvals}
+        assert set(by_call) >= {"native-call-A", "native-call-B"}
+        assert len(requests) == initial_call_count == 1
+        assert_release_approval_wire(config.transport, requests[0]["body"])
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+            response = await client.post(f"/sessions/{h.session_id}/approvals/{by_call['native-call-B'].id}",
+                json={"decision": "approved", "reason": "approve B"})
+        assert response.status_code == 202, response.text
+        b_task = await h.tasks.get(response.json()["task"]["id"])
+        assert b_task.runtime_binding == original_task.runtime_binding
+        assert await h.outbox.relay_once(queue) == 1
+        await consume(b_task, "approval-b")
+        after_b = await h.store.get_session(h.session_id)
+        assert after_b.status.value == "waiting_approval"
+        approvals = await h.store.list_approvals(h.session_id)
+        assert next(item for item in approvals if item.id == by_call["native-call-A"].id).status.value == "pending"
+        assert next(item for item in approvals if item.id == by_call["native-call-B"].id).status.value == "approved"
+        assert len(requests) == 1
+        jobs = await h.sessions._runtime_service._tool_job_service.list_jobs(h.session_id)
+        assert len(jobs) == 2
+        approved_job = next(job for job in jobs if job.input_payload == {"value": "RELEASE_APPROVAL_B"})
+        pending_job = next(job for job in jobs if job.id != approved_job.id)
+        assert approved_job.status.value == "completed" and approved_job.attempt == 1
+        assert pending_job.status.value == "waiting_approval" and pending_job.started_at is None
+        assert session.metadata.get("framework_transcript_asset") is None
+
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=h.app), base_url="http://test") as client:
+            response = await client.post(f"/sessions/{h.session_id}/approvals/{by_call['native-call-A'].id}",
+                json={"decision": "denied", "reason": "deny A"})
+        assert response.status_code == 202, response.text
+        a_task = await h.tasks.get(response.json()["task"]["id"])
+        assert a_task.runtime_binding == original_task.runtime_binding
+        assert await h.outbox.relay_once(queue) == 1
+        await consume(a_task, "approval-a")
+        final = await h.store.get_session(h.session_id)
+        assert final.status.value == "completed"
+        asset = final.metadata.get("framework_transcript_asset")
+        assert asset and asset["source_turn_id"] == original_task.turn_id
+        assert len(requests) == 2
+        jobs = await h.sessions._runtime_service._tool_job_service.list_jobs(h.session_id)
+        assert sorted(job.status.value for job in jobs) == ["completed", "denied"]
+        assert all(job.attempt == 1 and job.started_at is not None for job in jobs if job.status.value == "completed")
+        assert all(job.started_at is None for job in jobs if job.status.value == "denied")
+        stage = FrameworkMessageStages(h.tasks).get(original_task.id, h.session_id)
+        assert stage.phase == "projected"
+        from langchain_core.messages import AIMessage, ToolMessage, messages_to_dict
+        from src.schemas.runtime_binding import RuntimeCheckpointSource
+        from src.schemas.framework_graph_input import parse_graph_input_asset
+
+        graph_input = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
+        from src.infrastructure.postgres_runtime import postgres_connect
+        from src.runtime.postgres_runtime_owner import runtime_owner_table
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            cur.execute(f"SELECT binding_id,session_id,turn_id,thread_id,runtime_binding,owner_epoch,task_id,attempt_id,worker_id "
+                f"FROM {runtime_owner_table(h.settings)} WHERE binding_id=%s", (original_task.runtime_binding.binding_id,))
+            owner_row = cur.fetchone()
+        assert owner_row is not None
+        source = RuntimeCheckpointSource(binding=original_task.runtime_binding,
+            owner_epoch=owner_row["owner_epoch"], task_id=owner_row["task_id"],
+            attempt_id=owner_row["attempt_id"], worker_id=owner_row["worker_id"])
+        adapter = h.sessions._runtime_service._deep_agent_bound_runtime_adapter
+        async with adapter.open_native_reader(graph_input, source=source) as (agent, saver):
+            terminal = await agent.aget_state({"configurable": {"thread_id": original_task.runtime_binding.thread_id}})
+        native = terminal.values["messages"]
+        calls = [call for message in native if isinstance(message, AIMessage) for call in message.tool_calls]
+        results = [message for message in native if isinstance(message, ToolMessage)]
+        assert {call["id"] for call in calls} >= {"native-call-A", "native-call-B"}
+        assert {message.tool_call_id for message in results} >= {"native-call-A", "native-call-B"}
+        assert messages_to_dict(native)
+        budget = await h.calls.snapshot(original_task.runtime_binding)
+        assert budget.reserved_calls == 2 and all(call.phase == "completed" for call in budget.calls)
+        assert original_stage is not None
+        await exercise_release_context_rebuild(h, source_release, directory, config, dispatcher, requests,
+            original_body, original_task, stage, budget, with_tool_history=False, approval_mode=True,
+            initial_call_count=2)
+    finally:
+        if process is not None and process.is_alive():
+            process.terminate()
+            await asyncio.to_thread(process.join, 10)
+        await queue.close()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("preparation,selection,transport", [
     pytest.param(preparation, selection, "openai_chat_completions", id=f"{preparation}-{selection}")
@@ -919,6 +1099,8 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
   + [pytest.param("external_v3_rebuild", "explicit", transport, id=f"external_v3_rebuild-{transport}")
     for transport in ("openai_responses", "anthropic_messages", "google_gemini_generate_content")]
   + [pytest.param("external_v3_tools_rebuild", "explicit", transport, id=f"external_v3_tools_rebuild-{transport}")
+    for transport in ("openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content")]
+  + [pytest.param("external_v3_approval_rebuild", "explicit", transport, id=f"external_v3_approval_rebuild-{transport}")
     for transport in ("openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content")])
 async def test_http_prepared_release_runs_full_context_graph_and_commits_original_assets(admission,
         isolate_recovery_stores, current_source_release, tmp_path, monkeypatch, selection, preparation, transport, formal_project):
@@ -939,6 +1121,7 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
     external = preparation != "captured"
     cross_turn = preparation.endswith("_rebuild")
     with_tool_history = preparation == "external_v3_tools_rebuild"
+    approval_mode = preparation == "external_v3_approval_rebuild"
     expected_model_calls = 2 if with_tool_history else 1
     reservation_version = 2 if preparation.startswith("external_v3") else 1
     h.settings.database.postgres_tool_artifact_table = h.prefix + "_artifacts"
@@ -978,7 +1161,11 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
             nonlocal reply_index
             from tests.test_framework_chat_models import _reply, _tool_reply
 
-            reply = (_tool_reply(transport, name="inspect_value", arguments={"value": "RELEASE_NATIVE_TOOL_INPUT"})
+            reply = (_tool_reply(transport, tool_calls=[
+                    ("native-call-A", "inspect_value", {"value": "RELEASE_APPROVAL_A"}),
+                    ("native-call-B", "inspect_value", {"value": "RELEASE_APPROVAL_B"}),
+                ]) if approval_mode and reply_index == 0 else
+                _tool_reply(transport, name="inspect_value", arguments={"value": "RELEASE_NATIVE_TOOL_INPUT"})
                 if with_tool_history and reply_index == 0 else _reply(transport))
             identity = f"release-context-{reply_index}"
             if transport == "google_gemini_generate_content":
@@ -1049,10 +1236,12 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 parts.model_registry = external_registry
             models = ModelRuntimeService(external_registry or Registry(), h.settings)
             h.sessions._runtime_service = full_context_runtime(h.settings, parts, models, jobs, provider, h.calls, h.store)
-            if with_tool_history:
+            if with_tool_history or approval_mode:
                 async def inspect(arguments, context):
                     effects.append((arguments, context.tool_job_id))
-                    return {"status": "completed", "summary": "RELEASE_NATIVE_TOOL_EVIDENCE", "value": arguments["value"]}
+                    return {"status": "completed",
+                        "summary": ("RELEASE_NATIVE_TOOL_EVIDENCE" if with_tool_history
+                            else "RELEASE_APPROVAL_TOOL_EVIDENCE"), "value": arguments["value"]}
 
                 h.sessions._runtime_service._tool_runtime_service._handlers["inspect_value"] = inspect
             prepared = []
@@ -1139,6 +1328,13 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
             if errors:
                 raise errors[0]
             task = await h.tasks.get(task_id)
+            if approval_mode:
+                initial_stage = FrameworkMessageStages(h.tasks).get(task_id, h.session_id)
+                initial_budget = await h.calls.snapshot(prepared[0].binding)
+                await exercise_release_approval_rebuild(h, current_source_release, tmp_path, config,
+                    dispatcher, requests, body, task, initial_stage, initial_budget, project,
+                    initial_call_count=1)
+                return
             assert task.status == "completed" and task.runtime_binding == prepared[0].binding
             assert len(requests) == expected_model_calls
             assert len(frozen_inputs) == len(prepared) == 1
