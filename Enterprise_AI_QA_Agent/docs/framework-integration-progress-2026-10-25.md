@@ -37480,3 +37480,54 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
 | v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | B/H02/H07/H08/H11；§9.4/§10.1 | §965，承接§963/§964 | release_binding四协议安全/未知双窗口；worker_diagnostics入口；原PEL/Outbox/reconciliation/successor/唯一投影；runtime-route-controls | 草稿208绿边界审计后补强；Chat正负2绿/334.35秒；最终五模块231绿/3700.30秒、0 skip/deselect；四协议8窗口逐项通过；完整native messages/Job/receipt/效果计数/PEL/原终态断言；compileall/diff通过 | 同拓扑其它kill位置、PG自然短租约/时钟首因、身份/供应商/跨主机及完整A3/C/D/E/F开放 | 本节与测试/契约同一提交，ID见交付 |
+
+## 966. v4 A2-2／B、H02/H05/H08/H11：发布制品审批终态的结果资产前强杀（2026-11-29）
+
+承接 §965 `b2976b95f`，整体goal继续active。读取v4 §8–10/§15、§52–54及最新§963–965，确认原P0 Delta任务路径顺序已有根因修复，§965当前231项包含原精确messages强杀样本；不修改比较器或重做排序适配。B获批后仍是A待审批的原生中断，不能将它称为终态；本步在A拒绝后，真实图闭合、原事件封存后、`FrameworkRuntimeResults.freeze`写入之前强杀自有冷Worker。
+
+参考位置 → 问题 → 本项目采用：`test_framework_task_control._run_framework_worker`的before_asset gate、`test_framework_approval_asset_gap_recovery`的原结果全等和禁止执行断言 → §965的执行前/未知效果窗口未证明同release拓扑终态资产空窗 → 复用原release-backed双工具审批、Outbox/PEL/reconciliation与唯一finalizer；四协议新增asset_gap参数，原29组合不删除。gate仅将真实结果/Verification写为独立比较oracle，产品恢复不读取oracle。冷reconciler及收尾Worker禁止Runtime/图/模型/tool record/Verification/编排再执行，原生只读reader仍按现有规则读取持久事实；后继必须获得application_finalization窄证明。
+
+### TDD及验证进展
+
+先添加四协议目标参数和空窗/原结果/后继证明断言，尚未接gate，Chat红测 **1 failed/165.92秒**，失败为子Worker exitcode0但未到达要求窗口，JUnit `.codex-logs/framework-release-approval-asset-gap-red-20261129.xml`。这是测试故障窗口覆盖缺失，不是产品恢复缺陷。随后仅接既有gate与执行禁止器，产品源码、schema、调度和恢复分支未改；当前验证完成后在本节续写真实结果。
+
+环境继续复用用户已配置bigdata-major PG19.0/pgvector0.8.7与Redis DB15；无新镜像/容器、共享服务/配置/时钟修改、依赖升级、真实供应商调用或外部业务目标。本步仍沿§965限定：Redis短TTL仅在被强杀进程Settings副本，PG以显式零秒续租诱发失租，不称PG自然短租约。整体A2/B、时钟、个人身份、供应商、A3/C/D/E/F及发布门均未据此关闭。
+
+Chat目标在接gate后的最终Python源码 **1 passed/322.51秒**，JUnit `.codex-logs/framework-release-approval-asset-gap-chat-20261129.xml`。随后启动完整release_binding、asset_gap_recovery、result_reconstruction、worker_diagnostics及两个P0原强杀参数的回归；结果尚待终态，不将进度点或目标单例扩大为完整通过。
+
+并行只读环境查证纠正§907旧环境描述：当前配置MySQL `127.0.0.1:3306/QA_Agent`执行SELECT VERSION成功，版本8.0.45-0ubuntu0.24.04.1；本机对象存储`127.0.0.1:9000`现有`qa-agent`桶HEAD为200。bigdata-major已有pg_dump/pg_restore19.0、mysqldump8.0.45与mysql客户端。首个诊断脚本把SQLAlchemy RowMapping直接JSON序列化而TypeError，改为dict后输出成功；未据该脚本错误判断服务不可用。这里只能证明只读连通和工具存在，不能证明四存储恢复或完整RustFS验收。后续可复用这些服务运行原UUID数据库/键/对象隔离的测试，不再把缺少专用容器视作必须拉镜像的理由；不修改共享配置、重启或清业务库。
+
+### 当前源码实际命令
+
+工作目录Agent_Server，固定Agent Python；完整消费者组是四个完整文件与审批恢复文件的两个精确参数，并非整个approval_recovery文件。新旧目标不重复累计为独立覆盖数。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='5432'
+$env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_approval_asset_gap-openai_chat_completions]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-approval-asset-gap-chat-20261129.xml
+# 1 passed/322.51秒
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_release_binding.py tests/test_framework_approval_asset_gap_recovery.py tests/test_framework_approval_result_reconstruction.py tests/test_framework_worker_diagnostics.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[approved-after_native-reconcile_after_commit]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-approval-asset-gap-consumers-20261129.xml
+```
+
+完整组终态、各分类计数、schema收尾和提交在取得真实结果后续写。
+
+### 最终结果与剩余出口
+
+上述完整消费者命令真实终态 **177 passed/4451.08秒，exit0，0 failed/error/skip/deselect**，没有pytest warning摘要。JUnit suite time原值4438.625秒；两种时间均保留，不据差值推断时钟或性能首因。按JUnit classname核对：**release_binding101、approval_asset_gap_recovery29、approval_result_reconstruction26、worker_diagnostics19、approval_recovery2＝177**。包括两个P0精确messages强杀参数；不把2项称为整个approval_recovery当前全量。
+
+与§965最终JUnit对照，原29个full-context ID无一缺失，最终33个，恰好新增四协议asset_gap。四个新增用例均无failure/error/skipped节点，耗时分别为Chat152.962、Responses222.340、Anthropic190.393、Gemini184.694秒；它们是功能验收耗时，不是性能基线。旧安全续接与未知效果拒绝八参数仍全部通过。新窗口证明原生完成后无结果资产、无transcript发布，原ToolJob已completed/denied且receipt已应用；冷reconciler封存与oracle全等的runtime_result/Verification，窄证明后继只运行原finalizer；原任务/attempt终态不重置，Job/receipt/效果数/预算保持，再经legacy夹层和后续框架Turn。恢复进程不消费oracle，也没有父进程代执行reconciliation/successor。
+
+两个改动Python文件compileall、AST解析通过；限定四文件diff check通过。Ruff/mypy经当前固定解释器find_spec再次确认未安装，未运行独立lint/typecheck。只读收尾`native_resume_worker_*` schema数量0，当前共享版本仍PG19.0/pgvector0.8.7、Redis8.12.0/search21020。只读MODULE LIST诊断首轮误将redis-py已解码dict当扁平列表切片而TypeError，按真实dict形状读取后成功；这不是Redis或测试失败。另观察到两个既存`up_h12_mysql_*`数据库，当前未将它们归为本轮残留、未删除；后续四存储演练须保留此基线。
+
+证据范围仍为真实PG/Redis、固定官方SDK/图/saver、Outbox/ToolJob/receipt、OS强杀和独立冷Worker；模型响应、工具handler、检索/config-store/Memory等为受控端口。API为正式ASGI路由装配，未启动生产main/认证；临时source+lock archive不是正式安装发布，不以本步关闭真实供应商签名/费用、个人principal、跨主机、时钟首因、其它应用发布窗口或A3/C/D/E/F/E3/E4。下一步按已核实环境，复用bigdata-major及原UUID隔离fixture，执行原四存储恢复CLI与待审批续接；不再增加协议×故障点组合，不拉新镜像或部署服务。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2／B；H02/H05/H08/H11；§8–10 | §966，承接§965/§52–54 | release_binding四协议asset_gap；worker_diagnostics result_only；既有reconciliation/唯一finalizer；runtime-route-controls | 红测1失败/165.92秒→Chat1绿/322.51秒→四模块+P0双样本177绿/4451.08秒；0 skip/deselect；原29参数保留、新增4参数；全结果/Verification等同、原生messages严格比较；compileall/AST/diff通过 | 本步窄窗口外的发布/身份/供应商/时钟/跨主机及全部阶段发布门继续开放；接续共享四存储恢复 | 本节与测试/契约同一提交，ID见交付 |
+
+仅本步四个相关文件提交，原v3草稿与私有日志不暂存，无推送/PR。整体goal继续active，余量仍暂粗估 **4–8周有效开发与验收**，个人身份、供应商费用硬边界、跨主机和正式发布窗口等待另计；本步不是A2/B或整个v4完成。

@@ -3158,3 +3158,10 @@ successor都经过原Outbox、RedisTaskWorker及独立冷Worker；消费证据�
 重复终态投递不得新建successor或重复调用工具；安全续接仍核对checkpoint全部原生messages
 与发布档案相等，并继续原legacy夹层/后续框架Turn。PG过期使用显式零秒续租测试手段，
 Redis资源按原TTL自然到期/reaper回收，不把此组合称为PG自然失租或未知外部效果已撤销。
+
+§966 的release-backed审批结果资产空窗位于A拒绝后、原图闭合与事件封存后、结果资产freeze
+之前；B获批而A仍等待不属于该终态窗口。测试自有Worker在freeze入口保留真实结果比较oracle
+后被OS终止；恢复只读取原持久材料，不能消费oracle。冷reconciler签发application_finalization
+窄证明，后继复用唯一finalizer；两种冷进程都禁止图、模型、工具投影、Verification及编排再执行。
+重建资产必须与原结果和Verification完整相等，ToolJob/receipt/根预算不变，最后经既有legacy
+夹层进入新框架Turn。该测试拓扑仍使用受控模型/工具端口，不授权生产路由或替代供应商验收。

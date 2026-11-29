@@ -59,13 +59,13 @@ def native_pause_control_api_process(settings, prefix, ready_key, stop_key):
 
 
 def release_context_worker_process(settings, prefix, configuration, source_release, directory, result_key, legacy,
-        approval_mode=False, pause_key=None, kill_point="before_execution"):
+        approval_mode=False, pause_key=None, kill_point="before_execution", result_only=False):
     """Keep cross-Turn release runtime reconstruction inside the diagnostic scope."""
     with framework_worker_diagnostics():
         from tests.test_framework_release_binding import _run_release_context_worker
 
         _run_release_context_worker(settings, prefix, configuration, source_release, directory, result_key, legacy,
-            approval_mode=approval_mode, pause_key=pause_key, kill_point=kill_point)
+            approval_mode=approval_mode, pause_key=pause_key, kill_point=kill_point, result_only=result_only)
 
 
 def controlled_case_wait_worker_process(settings, config, prefix, raw, gate, mode):
