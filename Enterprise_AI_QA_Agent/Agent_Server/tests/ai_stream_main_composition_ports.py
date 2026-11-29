@@ -10,6 +10,15 @@ from pathlib import Path
 import sys
 
 
+def case_writers(caps):
+    # Same explicit execution boundary as the configuration contract (§822).
+    excluded = {"controlled_case_repark_admission_available", "controlled_case_repark_writer_available"}
+    assert all(getattr(caps, name) is False for name in excluded)
+    return {field.name: getattr(caps, field.name) for field in fields(caps)
+        if field.name.startswith("controlled_case") and field.name.endswith("_available")
+        and field.name not in excluded}
+
+
 def inspect_ports(app, *, source, load, history):
     from src.application.performance.perf_runner_service import PerfRunnerService
     from src.core.config import get_settings
@@ -27,9 +36,8 @@ def inspect_ports(app, *, source, load, history):
     dispatcher = app.state.agent_task_dispatcher
     assert dispatcher._framework_submission_loader is None
     assert dispatcher._controlled_case_submission._loader is None
-    writers = [getattr(caps, f.name) for f in fields(caps)
-        if f.name.startswith("controlled_case") and f.name.endswith("_available")]
-    assert writers and all(value is load for value in writers)
+    writers = case_writers(caps)
+    assert writers and all(value is load for value in writers.values())
     runner = tools._ai_stream_load_runner
     assert (runner is not None) is load
     if load:

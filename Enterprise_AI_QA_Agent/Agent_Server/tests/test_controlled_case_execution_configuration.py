@@ -44,6 +44,19 @@ def case_writers(caps):
         and field.name not in excluded}
 
 
+@pytest.mark.parametrize("probe", ["ai_stream_main_composition_ports.py", "controlled_case_main_composition_ports.py"])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_standalone_composition_probe_classifies_exact_execution_writers_and_keeps_repark_off(probe, enabled):
+    from pathlib import Path
+    import runpy
+
+    functions = runpy.run_path(Path(__file__).with_name(probe), run_name="composition_contract_probe")
+    caps = original_capabilities().with_controlled_case_execution(enabled=enabled, governed_tools_enabled=True)
+    assert functions["case_writers"](caps) == case_writers(caps)
+    assert caps.controlled_case_repark_admission_available is False
+    assert caps.controlled_case_repark_writer_available is False
+
+
 def test_default_configuration_and_artifact_never_enable_formal_execution():
     assert DeepAgentsConfig().model_dump().get("controlled_case_execution_enabled") is False
     caps = FrameworkWorkerCapabilities.from_artifact(deepagents_available=True)

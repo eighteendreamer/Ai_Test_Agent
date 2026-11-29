@@ -37645,3 +37645,36 @@ Redis／observer两个文件9项通过（8个live Redis正负用例、1个配置
 | F/E4；§14.1–14.3、H12；权限与配置边界 | §968，承接§967/§822 | redis_runtime_acl共用资源profile；SDK/manifest/formal三消费；test_redis_scoped_runtime真实namespace正负例；runtime-route-controls | 首轮独立安装两份完成但完整2失败/1034.28秒；实际quota NoPerm定位→聚焦红2.04秒→绿1.25秒；消费者9绿1失败/71.56秒；旧global/foreign/SCAN/observer权限保持；首轮安装/ACL清理通过 | 两个probe的repark兼容能力分类同步；完整独立formal正向；跨主机/真实供应商/全部署停写/生产切换及A3/B/C/D/E/F其它出口 | 本步七个相关文件提交，ID见交付 |
 
 本步未改生产Runtime/权限/格式/路由，未拉镜像、部署服务、改共享配置/模板/时钟或付费调用；只在原115缓存安装本测试独立环境。原v3草稿及私有日志保留，不推送/PR。整体goal active，全项目余量仍粗估4–8周有效开发与验收，外部身份/费用硬上限/跨主机及正式发布等待另计；§968不代表F/E4或整体完成。
+
+## 969. v4 E/F／§14.1、§17.2：独立main/CLI probe同步正式执行能力边界（2026-11-29）
+
+承接§968 `a78f57b93`真实消费者1失败。先读当前`with_controlled_case_execution`、两个probe、§822及`test_controlled_case_execution_configuration.case_writers`。生产实现显式枚举16个可用执行字段，repark_admission/repark_writer两个旧兼容能力未启用；不能为测试all()启用它们。参考§822已验证分类规则→避免probe把兼容reader当writer→两个必须独立运行且只将src指向恢复制品的probe各保持stdlib dataclass检查，排除两个兼容字段同时明确断言它们为False；不从工作区tests导入到历史制品进程、不增加生产能力或fallback。
+
+将原宽分类提为probe局部函数后，新增四个正负配置组合逐字段对照已有case_writers，真实 **4 failed/14.14秒**，全部差异都是多出两个False的repark兼容字段，JUnit `.codex-logs/framework-composition-writer-classification-red-step969-20261129.xml`；不是导入或环境失败。最小修正后实际运行：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_controlled_case_repark_reference.py -q -rs --tb=short --junitxml=.codex-logs/framework-composition-writer-classification-green-step969-20261129.xml
+# 58 passed/17.57秒
+```
+
+随后原共享PG/Redis/MySQL/RustFS/CLI门、bigdata-major服务、Agent Python启动原prepared-main/双Worker与完整controlled_case_worker_composition（包含execution/default/configured profiles）真实回归，命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_all_stores_restricted_sdk.py::test_original_prepared_main_and_both_worker_entries_use_runtime_acl tests/test_controlled_case_worker_composition.py -q -rs --tb=short --junitxml=.codex-logs/framework-composition-writer-main-cli-step969-20261129.xml
+```
+
+运行中，未以58个单元/配置合同通过替代真实main/CLI，不把§968两个formal失败改写为通过。整体goal继续active；真实独立formal正向、跨主机、供应商、正式发布及其它完整阶段出口仍保留。
+
+### 最终验证与提交
+
+真实main/CLI命令最终 **8 passed/574.84秒，exit0，0 failure/error/skip/deselect**；按JUnit分类restricted_sdk1、controlled_case_worker_composition7（其中1个纯reader参数校验、6个真实default/configured/execution×main/CLI）；配置组为execution_configuration21、ai_stream_configuration27、repark_reference10＝58，0skip。单元4红的原因与两个真实probe精确同步，未删除原断言：16个执行字段仍逐项检查；两个兼容字段额外为False。prepared-main当前真实受限Redis/PG/MySQL以及原两种v2 Worker、资源观察、observer指标与原配置行保持通过；这个消费者使用本机Agent依赖与恢复制品源码，不冒称本轮独立prefix业务链。
+
+成功消费者runtime/observer清理JSON另复制到私有`.codex-logs/framework-composition-proof-step969-20261129`，均确认自有ACL删除、fresh auth撤销、原admin ACL未变；避免随后pytest覆盖Temp证据。读取PG看到另外3个`up_execution_cli_*`空闲库，当前返回active0、在本轮成功消费者和§968私有结果中均未匹配到归属证据；没有擅自删除，也不将其说成本轮已清零。PG source/target restore库未见，原既存两个MySQL测试库名称集合与§967基线完全相同。该观察限制不掩盖，但不构成共享业务数据清理授权。
+
+三个修改Python compileall与限定diff检查通过；Ruff/mypy未安装未运行。只提交两个独立probe、配置契约测试、维护契约和进度记录五文件，原v3草稿及私有日志保留，不推送/PR。下一步回到§968失败的独立formal两decision，使用原缓存/本次fresh模块fixture与已有共享服务，不拉镜像；不得以本节8绿替代formal批准/拒绝最终结果。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F；§14.1、§17.2；显式能力与装配 | §969，承接§822/§968 | ai_stream/case两个composition probe；execution_configuration四参数；runtime-route-controls | 分类4红/14.14秒→三配置模块58绿/17.57秒；真实main/CLI与ACL消费者8绿/574.84秒；0skip；ACL自有身份撤销/基线保持；compileall/diff通过 | formal独立prefix两decision、全部署停写/跨主机/供应商/身份/发布及A3/B/C/D/E/F完整范围 | 本步独立五文件提交，ID见交付 |
+
+整体goal保持active，余量仍粗估4–8周有效开发与验收，外部等待另计。本节修复测试能力分类遗漏，不开放生产路由、不修改制品verifier或生产能力，不称完整E/F或全系统完成。

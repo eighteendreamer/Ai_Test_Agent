@@ -5,6 +5,15 @@ import json
 import sys
 
 
+def case_writers(caps):
+    # Same explicit execution boundary as the configuration contract (§822).
+    excluded = {"controlled_case_repark_admission_available", "controlled_case_repark_writer_available"}
+    assert all(getattr(caps, name) is False for name in excluded)
+    return {field.name: getattr(caps, field.name) for field in fields(caps)
+        if field.name.startswith("controlled_case") and field.name.endswith("_available")
+        and field.name not in excluded}
+
+
 def inspect_ports(app, *, configured=False, execution=False):
     from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
     from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
@@ -56,8 +65,7 @@ def inspect_ports(app, *, configured=False, execution=False):
         assert isinstance(reader, ControlledCaseResultReader)
         assert reader._tasks is executor._tasks and reader._approval_continuations is continuation
         assert reader._capabilities is caps
-    writer_values = [getattr(first, field.name) for field in fields(first)
-        if field.name.startswith("controlled_case") and field.name.endswith("_available")]
+    writer_values = list(case_writers(first).values())
     if execution:
         assert all(writer_values), "explicit execution profile omitted an implemented formal capability"
     else:

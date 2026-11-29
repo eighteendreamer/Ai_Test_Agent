@@ -3180,3 +3180,8 @@ restore共用同一规则。不能从任务stream前缀推导资源范围，也�
 observer只读及外域拒绝保留。真实Redis目标已证明配置namespace可配额/领取/续租/释放，
 旧全局和外域key的HSET经DRYRUN拒绝、SCAN仍拒绝。正式独立manifest的最终正向结果仍待
 后续运行；当前跨层probe暴露的repark兼容能力分类错误另列出口，不计为绿色。
+
+§969 同步两个独立main/CLI probe的能力分类：与配置合同一致，16个正式执行available字段
+按profile全开或全关，两个repark兼容字段分别明确保持False。不是忽略False或启用历史writer。
+当前真实prepared-main/双Worker及case default/configured/execution装配通过，受限Redis
+runtime/observer撤权保持；该结果是装配/生命周期合同，不替代尚待复验的独立formal业务恢复。
