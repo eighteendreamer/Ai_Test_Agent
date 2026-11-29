@@ -722,8 +722,44 @@ def _run_release_context_worker(settings, prefix, configuration, source_release,
     asyncio.run(run())
 
 
+def assert_release_native_tool_history(transport, body):
+    """Check provider-native pairs and signature blocks after a real governed ToolJob."""
+    if transport == "openai_chat_completions":
+        calls = [call for item in body["messages"] for call in item.get("tool_calls", [])]
+        results = [item for item in body["messages"] if item.get("role") == "tool"]
+        call, = calls
+        result, = results
+        assert call["id"] == result["tool_call_id"] == "native-call"
+        name, arguments = call["function"]["name"], json.loads(call["function"]["arguments"])
+    elif transport == "openai_responses":
+        call, = [item for item in body["input"] if item.get("type") == "function_call"]
+        result, = [item for item in body["input"] if item.get("type") == "function_call_output"]
+        assert call["call_id"] == result["call_id"] == "native-call"
+        name, arguments = call["name"], json.loads(call["arguments"])
+    elif transport == "anthropic_messages":
+        blocks = [block for item in body["messages"] for block in item.get("content", []) if isinstance(block, dict)]
+        call, = [block for block in blocks if block.get("type") == "tool_use"]
+        result, = [block for block in blocks if block.get("type") == "tool_result"]
+        assert call["id"] == result["tool_use_id"] == "native-call"
+        thinking, = [block for block in blocks if block.get("type") == "thinking"]
+        assert thinking["signature"] == "fixture-signature" and thinking["thinking"] == "synthetic reasoning"
+        name, arguments = call["name"], call["input"]
+    else:
+        assert transport == "google_gemini_generate_content"
+        parts = [part for item in body["contents"] for part in item.get("parts", [])]
+        part, = [part for part in parts if "functionCall" in part]
+        result, = [part["functionResponse"] for part in parts if "functionResponse" in part]
+        call = part["functionCall"]
+        assert result["name"] == call["name"]
+        assert part["thoughtSignature"] == "Zml4dHVyZS1zaWduYXR1cmU="
+        name, arguments = call["name"], call["args"]
+    assert name == "inspect_value" and arguments == {"value": "RELEASE_NATIVE_TOOL_INPUT"}
+    assert "RELEASE_NATIVE_TOOL_EVIDENCE" in json.dumps(result)
+    assert "enterprise_qa_tool_projection" not in json.dumps(body)
+
+
 async def exercise_release_context_rebuild(h, source_release, directory, config,
-        dispatcher, requests, original_body, original_task, original_stage, original_budget):
+        dispatcher, requests, original_body, original_task, original_stage, original_budget, *, with_tool_history=False):
     import asyncio
     import multiprocessing
     import httpx
@@ -735,6 +771,16 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
     original_session = await h.store.get_session(h.session_id)
     transcript = original_session.metadata["framework_transcript_asset"]
     assert transcript["source_turn_id"] == original_task.turn_id and transcript["schema_version"] == 3
+    initial_calls = 2 if with_tool_history else 1
+    assert len(requests) == initial_calls
+    if with_tool_history:
+        from src.application.runtime.tool_job_service import ToolJobService
+        from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+
+        jobs = ToolJobService(PostgresToolJobStore(h.settings))
+        original_jobs = await jobs.list_jobs(h.session_id)
+        assert len(original_jobs) == 1
+        assert_release_native_tool_history(config.transport, requests[-1]["body"])
     process = None
     framework_queue = RedisTaskQueue(h.settings.database.redis_url,
         stream=h.settings.orchestration.agent_task_v2_stream, group="prepared-http", client=h.redis)
@@ -771,7 +817,7 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
         completed_legacy = await h.tasks.get(legacy_task.id)
         assert completed_legacy.status == "completed", (completed_legacy.status, completed_legacy.error_code)
         assert completed_legacy.worker_id == "release-context-legacy" and completed_legacy.attempt_no == 1
-        assert len(requests) == 2
+        assert len(requests) == initial_calls + 1
         assert json.dumps(requests[-1]["body"], ensure_ascii=False).count(legacy_body["content"]) == 1
         middle_session = await h.store.get_session(h.session_id)
         assert middle_session.metadata["framework_transcript_asset"] == transcript
@@ -798,7 +844,7 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
         new_task = await h.tasks.get(new_task.id)
         assert new_task.status == "completed", (new_task.status, new_task.error_code)
         assert new_task.worker_id == "release-context-framework" and new_task.attempt_no == 1
-        assert len(requests) == 3
+        assert len(requests) == initial_calls + 2
         wire = json.dumps(requests[-1]["body"], ensure_ascii=False)
         for marker in ("ORIGINAL_CURRENT_INPUT", "RELEASE_LEGACY_MIDDLE_INPUT", "SECOND_COLD_FRAMEWORK_INPUT",
             "FROZEN_SKILL_BODY", "MUTATED_PROJECT_BODY", "OBSERVATION_CONTEXT", "MEMORY_CONTEXT",
@@ -817,17 +863,33 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
         for item in history:
             if item.get("role") == assistant_role:
                 content = item.get("content", item.get("parts", []))
-                answers.append(content if isinstance(content, str) else "".join(
-                    part.get("text", "") for part in content if isinstance(part, dict)))
-        assert answers == ["fixture answer", "fixture answer"]
+                if content is None:
+                    assert config.transport == "openai_chat_completions" and item.get("tool_calls")
+                    answers.append("")
+                else:
+                    answers.append(content if isinstance(content, str) else "".join(
+                        part.get("text", "") for part in content if isinstance(part, dict)))
+        expected_answers = ["fixture answer", "fixture answer"]
+        if with_tool_history:
+            if config.transport != "openai_responses":
+                expected_answers.insert(0, "")
+            assert_release_native_tool_history(config.transport, body)
+            assert await jobs.list_jobs(h.session_id) == original_jobs
+        assert answers == expected_answers
         stage = FrameworkMessageStages(h.tasks).get(new_task.id, h.session_id)
         assert stage.phase == "projected"
         graph = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
         prepared = graph.runtime_preparation.initial_state["context_bundle"]["framework_transcript_preparation"]
-        expected_ids = [message.id for message in middle_session.messages] + [new_task.user_message_id]
+        expected_ids = [message.id for message in middle_session.messages
+            if message.role.value in {"user", "assistant", "system"}] + [new_task.user_message_id]
         assert prepared["covered_message_ids"] == expected_ids
         assert prepared["source_input_message_id"] == new_task.user_message_id
         assert set(prepared["business_message_map"]) == set(expected_ids)
+        if with_tool_history:
+            display, = [message for message in middle_session.messages if message.role.value == "tool"]
+            assert display.metadata["context_eligible"] is False
+            assert display.id not in prepared["covered_message_ids"]
+            assert display == next(message for message in original_session.messages if message.id == display.id)
         assert graph.framework_messages[:len(transcript["framework_messages"])] == transcript["framework_messages"]
         budget = await h.calls.snapshot(new_task.runtime_binding)
         assert budget.policy.schema_version == 3 and budget.reserved_calls == 1 and budget.actual_tokens == 10
@@ -836,9 +898,9 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
         assert FrameworkMessageStages(h.tasks).get(original_task.id, h.session_id) == original_stage
         assert (await h.tasks.get(original_task.id)) == original_task
         final = await h.store.get_session(h.session_id)
-        assert [message.content for message in final.messages] == [
-            "ORIGINAL_CURRENT_INPUT", "fixture answer", "RELEASE_LEGACY_MIDDLE_INPUT", "fixture answer",
-            "SECOND_COLD_FRAMEWORK_INPUT", "fixture answer"]
+        assert final.messages[:-2] == middle_session.messages
+        assert [message.content for message in final.messages[-2:]] == ["SECOND_COLD_FRAMEWORK_INPUT", "fixture answer"]
+        assert final.messages[-2].id == new_task.user_message_id
         assert final.metadata["framework_transcript_asset"]["source_turn_id"] == new_task.turn_id
     finally:
         h.app.state.agent_task_dispatcher = dispatcher
@@ -855,7 +917,9 @@ async def exercise_release_context_rebuild(h, source_release, directory, config,
     for selection in ("explicit", "auto", "session_preference")
 ] + [pytest.param("external_v3_rebuild", "explicit", "openai_chat_completions", id="external_v3_rebuild-explicit")]
   + [pytest.param("external_v3_rebuild", "explicit", transport, id=f"external_v3_rebuild-{transport}")
-    for transport in ("openai_responses", "anthropic_messages", "google_gemini_generate_content")])
+    for transport in ("openai_responses", "anthropic_messages", "google_gemini_generate_content")]
+  + [pytest.param("external_v3_tools_rebuild", "explicit", transport, id=f"external_v3_tools_rebuild-{transport}")
+    for transport in ("openai_chat_completions", "openai_responses", "anthropic_messages", "google_gemini_generate_content")])
 async def test_http_prepared_release_runs_full_context_graph_and_commits_original_assets(admission,
         isolate_recovery_stores, current_source_release, tmp_path, monkeypatch, selection, preparation, transport, formal_project):
     import httpx
@@ -873,7 +937,9 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
 
     h = admission
     external = preparation != "captured"
-    cross_turn = preparation == "external_v3_rebuild"
+    cross_turn = preparation.endswith("_rebuild")
+    with_tool_history = preparation == "external_v3_tools_rebuild"
+    expected_model_calls = 2 if with_tool_history else 1
     reservation_version = 2 if preparation.startswith("external_v3") else 1
     h.settings.database.postgres_tool_artifact_table = h.prefix + "_artifacts"
     projects, project = formal_project.service, formal_project.project
@@ -882,6 +948,11 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
     jobs = ToolJobService(job_store)
     provider = DeepAgentCheckpointProvider(h.settings)
     parts = full_context_components(tmp_path, projects)
+    if with_tool_history:
+        descriptor = parts.tool_registry.get("inspect_value").model_copy(update={
+            "permission_level": "safe", "category": "knowledge"})
+        parts.tool_registry.register_dynamic(descriptor, "inspect_value")
+    effects = []
     frozen_inputs = []
     original_record = FrameworkMessageStages.record_graph_input
 
@@ -905,9 +976,10 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
 
         def next_reply(_body):
             nonlocal reply_index
-            from tests.test_framework_chat_models import _reply
+            from tests.test_framework_chat_models import _reply, _tool_reply
 
-            reply = _reply(transport)
+            reply = (_tool_reply(transport, name="inspect_value", arguments={"value": "RELEASE_NATIVE_TOOL_INPUT"})
+                if with_tool_history and reply_index == 0 else _reply(transport))
             identity = f"release-context-{reply_index}"
             if transport == "google_gemini_generate_content":
                 reply["responseId"] = identity
@@ -977,6 +1049,12 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 parts.model_registry = external_registry
             models = ModelRuntimeService(external_registry or Registry(), h.settings)
             h.sessions._runtime_service = full_context_runtime(h.settings, parts, models, jobs, provider, h.calls, h.store)
+            if with_tool_history:
+                async def inspect(arguments, context):
+                    effects.append((arguments, context.tool_job_id))
+                    return {"status": "completed", "summary": "RELEASE_NATIVE_TOOL_EVIDENCE", "value": arguments["value"]}
+
+                h.sessions._runtime_service._tool_runtime_service._handlers["inspect_value"] = inspect
             prepared = []
             captured = (prepare_submission(current_source_release, root_model_key="fake",
                 model_configurations={"fake": config}) if preparation == "captured" else None)
@@ -1062,7 +1140,8 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 raise errors[0]
             task = await h.tasks.get(task_id)
             assert task.status == "completed" and task.runtime_binding == prepared[0].binding
-            assert len(requests) == len(frozen_inputs) == len(prepared) == 1
+            assert len(requests) == expected_model_calls
+            assert len(frozen_inputs) == len(prepared) == 1
             graph = frozen_inputs[0]
             assert graph.runtime_preparation.identity.binding == task.runtime_binding
             assert graph.model_key == "fake" and graph.runtime_preparation.initial_state["selected_model_key"] == "fake"
@@ -1079,10 +1158,11 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
                 cur.execute(f"SELECT input_payload FROM {h.settings.database.postgres_agent_task_table} WHERE id=%s", (task_id,))
                 assert cur.fetchone()["input_payload"] == body
             snapshot = await h.calls.snapshot(task.runtime_binding)
-            assert snapshot.policy == prepared[0].model_budget and snapshot.actual_tokens == 10
+            assert snapshot.policy == prepared[0].model_budget and snapshot.actual_tokens == 10 * expected_model_calls
             assert snapshot.policy.schema_version == {1: 2, 2: 3}[reservation_version]
             assert snapshot.policy.graph_input_reservation_version == reservation_version
-            assert snapshot.reserved_calls == 1 and snapshot.calls[0].phase == "completed"
+            assert snapshot.reserved_calls == expected_model_calls
+            assert all(call.phase == "completed" for call in snapshot.calls)
             wire = json.dumps(requests[0]["body"], ensure_ascii=False)
             for marker in ("FROZEN_SKILL_BODY", "OBSERVATION_CONTEXT", "MEMORY_CONTEXT", "MCP_CONTEXT", "CASE_CONTEXT",
                 "ATTACHMENT_CONTEXT", "ORIGINAL_CURRENT_INPUT", "FROZEN_PROJECT_BODY"):
@@ -1093,16 +1173,38 @@ async def test_http_prepared_release_runs_full_context_graph_and_commits_origina
             assert [kind for kind, _ in parts.reads] == ["observations", "memory", "cases", "mcp", "settings"]
             assert next(args for kind, args in parts.reads if kind == "cases")["project_id"] == project.id
             session = await h.store.get_session(h.session_id)
-            assert [message.content for message in session.messages] == ["ORIGINAL_CURRENT_INPUT", "fixture answer"]
+            if with_tool_history:
+                job, = await jobs.list_jobs(h.session_id)
+                assert job.status == "completed" and job.attempt == 1
+                assert job.input_payload == {"value": "RELEASE_NATIVE_TOOL_INPUT"}
+                assert job.output_payload["summary"] == "RELEASE_NATIVE_TOOL_EVIDENCE"
+                assert effects == [({"value": "RELEASE_NATIVE_TOOL_INPUT"}, job.id)]
+                assert sorted(message.role.value for message in session.messages) == ["assistant", "tool", "user"]
+                by_role = {message.role.value: message for message in session.messages}
+                assert by_role["user"].id == task.user_message_id
+                assert by_role["tool"].metadata["tool_call_id"] == job.call_id
+                assert by_role["tool"].metadata["context_eligible"] is False
+                assert "RELEASE_NATIVE_TOOL_EVIDENCE" in by_role["tool"].content
+                assert [by_role["user"].content, by_role["assistant"].content] == ["ORIGINAL_CURRENT_INPUT", "fixture answer"]
+                from src.infrastructure.storage_utils import ensure_utc_datetime
+
+                result = stage.source_manifest["runtime_result_asset"]
+                assert by_role["assistant"].id == result["assistant_message_id"]
+                assert ensure_utc_datetime(by_role["assistant"].created_at) == ensure_utc_datetime(result["projection_at"])
+                assert ensure_utc_datetime(by_role["tool"].created_at) == ensure_utc_datetime(job.completed_at)
+            else:
+                assert [message.content for message in session.messages] == ["ORIGINAL_CURRENT_INPUT", "fixture answer"]
             # Duplicate delivery may only ACK the existing committed result.
             with postgres_connect(h.settings) as conn, conn.cursor() as cur:
                 cur.execute(f"SELECT payload FROM {h.settings.database.postgres_task_outbox_table}")
                 command_wire = cur.fetchone()["payload"]
             await dispatcher.handle_v2(QueuedTask("duplicate-prepared", command_wire), worker_id="duplicate")
-            assert len(requests) == 1 and await h.calls.snapshot(task.runtime_binding) == snapshot
+            assert len(requests) == expected_model_calls and await h.calls.snapshot(task.runtime_binding) == snapshot
             if cross_turn:
                 await exercise_release_context_rebuild(h, current_source_release, tmp_path, config,
-                    dispatcher, requests, body, task, stage, snapshot)
+                    dispatcher, requests, body, task, stage, snapshot, with_tool_history=with_tool_history)
+                if with_tool_history:
+                    assert effects == [({"value": "RELEASE_NATIVE_TOOL_INPUT"}, job.id)]
     finally:
         await provider.close()
         with postgres_connect(h.settings) as conn, conn.cursor() as cur:

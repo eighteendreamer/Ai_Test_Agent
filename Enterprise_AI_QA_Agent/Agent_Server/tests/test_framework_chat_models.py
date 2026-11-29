@@ -468,22 +468,24 @@ async def test_declared_default_reasoning_survives_harness_tool_binding(transpor
             assert body["generationConfig"]["thinkingConfig"] == {"thinking_budget": 1024}
 
 
-def _tool_reply(transport):
+def _tool_reply(transport, *, name="inspect_source", arguments=None):
     reply = _reply(transport)
+    arguments = {"path": "main.py"} if arguments is None else arguments
+    encoded = json.dumps(arguments, separators=(",", ":"))
     if transport == "openai_chat_completions":
         reply["choices"][0].update(finish_reason="tool_calls", message={"role": "assistant",
             "content": None, "tool_calls": [{"id": "native-call", "type": "function",
-                "function": {"name": "inspect_source", "arguments": '{"path":"main.py"}'}}]})
+                "function": {"name": name, "arguments": encoded}}]})
     elif transport == "openai_responses":
         reply["output"] = [{"type": "function_call", "id": "fc_fixture", "status": "completed",
-            "call_id": "native-call", "name": "inspect_source", "arguments": '{"path":"main.py"}'}]
+            "call_id": "native-call", "name": name, "arguments": encoded}]
     elif transport == "anthropic_messages":
         reply.update(stop_reason="tool_use", content=[
             {"type": "thinking", "thinking": "synthetic reasoning", "signature": "fixture-signature"},
-            {"type": "tool_use", "id": "native-call", "name": "inspect_source", "input": {"path": "main.py"}}])
+            {"type": "tool_use", "id": "native-call", "name": name, "input": arguments}])
     else:
         reply["candidates"][0]["content"]["parts"] = [{"functionCall": {
-            "id": "native-call", "name": "inspect_source", "args": {"path": "main.py"}},
+            "id": "native-call", "name": name, "args": arguments},
             "thoughtSignature": "Zml4dHVyZS1zaWduYXR1cmU="}]
     return reply
 

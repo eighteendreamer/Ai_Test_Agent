@@ -37301,3 +37301,55 @@ $env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
 | B/H08；§4.1/§5.1/§6.1 | §961，承接§960/§765–766 | release_binding四协议参数/精确历史/独立fixture消息身份；原loader/Context/graph/saver；runtime-route-controls | 目标3绿/280.56秒；最终完整消费者242绿/1900.19秒、0 skip/deselect；schema清零；compileall/diff通过；更正§960分类 | 同拓扑工具签名/供应商/身份/时钟/跨主机及全部阶段发布门开放 | 本节与测试/契约同一提交，ID见交付 |
 
 仅本步三个相关文件进入提交；原v3草稿和私有日志保留、不暂存。整体v4目标继续推进，未宣称全系统完成；余量仍粗估 **4–8周有效开发与验收**，外部供应商、身份平台、跨主机与发布条件等待另计。
+
+## 962. v4 B／H08、§4.1、§5.1、§6.1：原生工具/签名经 release-backed 公共准入、真实 ToolJob 与冷 Worker（2026-11-29）
+
+承接 §961 `302a5306f`，先核对git仅原v3草稿/私有日志，读取原full-context调用链、§765–766对应context_runtime测试、ToolRuntimeService/ToolJobService、PermissionService、正式Context与Session transcript发布器。§961只验证文本历史；既有签名测试主要先构造原生历史，本步增加**首框架Turn实际治理工具执行→唯一发布器→真实legacy夹层→后续冷框架Worker实际报文**的组合，不把旧绿色记录当本次源码通过。
+
+### 依据与采用方式
+
+参考位置 → 问题 → 采用：`test_framework_chat_models._tool_reply`四种原生fixture及 `test_framework_approval_runtime.build_runtime` 的本地handler装配 → 不能用展示文本伪造工具原生历史，也不需另一套调度 → 仅为原fixture增加保持旧默认报文的name/arguments参数，新 `external_v3_tools_rebuild-<transport>` 四参数首回复要求inspect_value读取固定本地值，下一回复正常结束。测试registry把此新增只读handler明确声明为已有safe/knowledge类别；PermissionService正常判定，不更改产品规则或关闭治理。handler只返回固定证据并记录原Job身份，实际创建/结算PG ToolJob，原Outbox/Dispatcher/模型策略/官方Deep Agents与saver/唯一Session finalizer均照常运行。
+
+`test_framework_context_runtime`按transport核对原生工具配对/签名 → 缺同release新拓扑证据 → 新helper直接检查冷Worker实际SDK请求：Chat tool_calls/tool_call_id、Responses function_call/function_call_output均唯一且native-call匹配；Anthropic tool_use/tool_result及thinking正文/签名相等；Gemini functionCall/functionResponse的名称/参数和所属part的thoughtSignature相等。每种工具参数必须为RELEASE_NATIVE_TOOL_INPUT，原结果含RELEASE_NATIVE_TOOL_EVIDENCE，平台artifact字段不进入provider wire。原native资产和冷Turn冻结输入完整前缀逐项全等，不截取或忽略messages。
+
+首Turn两次模型调用均completed、预算20 tokens；legacy单独SDK调用后新框架root一次completed/10 tokens，总wire调用4。初始重复交付仍ACK-only，handler始终只执行一次；新Turn后原ToolJob全字段/attempt、原root账本、原stage和任务全等。所有历史ChatMessage包括工具展示消息完整保留，最终Session前缀与夹层完成时逐字段相等；当前输入按原user_message_id只出现一次。原13个full-context参数身份保留，新加4项；父进程执行首框架Turn，legacy和后续框架Worker独立spawn且核对PID，不冒称三个Turn都在独立进程。
+
+### 首次真实失败与根因核对
+
+首次四参数 **4 failed／258.77秒**，证据 `.codex-logs/framework-release-native-tool-cold-20261129.xml` 保留：Chat在两个冷Worker已执行后，旧文本提取器对content:null迭代，报TypeError；Responses/Gemini已通过原生配对和Job不变断言，但旧expected_ids误含工具展示消息，与正式对话锚点不等；Anthropic在首Turn结束后，旧断言要求[user,tool,assistant]，实际[user,assistant,tool]。
+
+查证本机固定 `langchain_openai/chat_models/base.py:_convert_message_to_dict` 明确将仅tool_calls的assistant正文置None → 测试只在Chat且确有tool_calls时接受null，仍单独核对其完整工具字段；`FrameworkContextService._history` 只导入user/assistant/system且遵循资格，`TranscriptHygieneService.tool_message_metadata` 明确context_eligible=false → 对话锚点只比较正式对话角色，同时显式核对工具展示仍存在、资格false、原件不变，完整原生ToolMessage照常比较，不是忽略工具messages；`build_chat_tool_messages/_bound_message_time` 使用原Job.completed_at，而结果asset projection_at使用原生终态事件时间 → 按角色/原任务身份核对唯一三条业务消息，并用既有ensure_utc_datetime精确比较两种原始时间，不按位置推断工具身份或改写排序。该失败不能证明本轮共享时钟首因，未宣称修复时钟。
+
+这是新增组合测试对已有契约的三类错误假设，不是产品恢复缺口；没有增加产品if/fallback、改图恢复、重置Job或吞异常。修正后相同四协议目标 **4 passed／259.05秒**，证据 `.codex-logs/framework-release-native-tool-cold-canonical-20261129.xml`。原红测没有覆盖/删除，最终源码还须完整消费者回归。
+
+### 当前源码实际验证与环境边界
+
+Agent_Server目录、`E:/MiniConda3/envs/Agent/python.exe`；过程变量沿§961共享服务设置，实际命令如下。首次目标命令除JUnit输出名为 `framework-release-native-tool-cold-20261129.xml` 外完全相同，四失败原件保留。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'
+$env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'
+$env:DATABASE__POSTGRES_PORT='5432'
+$env:DATABASE__POSTGRES_DATABASE='QA_Agent'
+$env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_tools_rebuild-openai_chat_completions]' 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_tools_rebuild-openai_responses]' 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_tools_rebuild-anthropic_messages]' 'tests/test_framework_release_binding.py::test_http_prepared_release_runs_full_context_graph_and_commits_original_assets[external_v3_tools_rebuild-google_gemini_generate_content]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-native-tool-cold-canonical-20261129.xml
+# 首次4 failed/258.77秒，修正后4 passed/259.05秒；没有skip/deselect。
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_release_binding.py tests/test_framework_chat_models.py tests/test_framework_tool_bridge.py tests/test_framework_tool_messages.py tests/test_session_message_order.py tests/test_framework_submission_loading.py tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_worker_diagnostics.py tests/test_framework_context_runtime.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-release-native-tool-cold-consumers-20261129.xml
+# 最终380 passed/1651.17秒，0 failed/errors/skip/deselect，1条既有弃用warning。
+```
+
+最终JUnit按classname核对：**release_binding85、chat_models51、tool_bridge17、tool_messages26、session_message_order40、submission_loading18、turn_context24、context_transcript55、worker_diagnostics19、context_runtime44、P0精确样本1＝380**；不与四项目标或§961重复相加。JUnit suite time原值1643.614秒，命令终态报告1651.17秒，均保留，不用这两个计时数字之差推断共享时钟首因或性能指标。对照§961原JUnit，原13个full-context测试ID无删除，仅新增四个tools_rebuild参数，最终17个组合均通过。
+
+唯一warning来自 `test_http_import_skips_invalid_order_without_writing_any_children[value0]`，Starlette TestClient引用AnyIO BlockingPortal弃用别名；没有为此升级依赖。两个修改Python文件的compileall与限定四文件diff check通过；find_spec确认ruff/mypy仍未安装，独立lint/typecheck未运行。
+
+收尾只读查询确认仍为共享bigdata-major的 **PG19.0/pgvector0.8.7、Redis8.12.0、search模块21020**，`native_resume_worker_*` schema数量为0。本轮没有新镜像/容器、共享配置/服务/时钟变更、依赖升级、真实供应商/收费调用或外部业务目标测试。存储、官方SDK、Deep Agents、legacy图和两个后续Worker真实；只读handler与模型响应为本机受控fixture，检索/Memory/MCP/用例及模型config-store仍是受控端口；父API为真实ASGI路由装配，不是独立生产main/认证。archive仍是当前源码/锁的临时Git快照，不等于正式部署安装验收。
+
+本步只关闭四协议**单个safe只读工具**经发布准入与legacy夹层冷Worker的原生配对/签名保留出口。待审批双工具批次/发布时点、真实供应商签名接受度/计费、个人principal与正式裁决、其它失租窗口、时钟首因、跨主机及全部A3/C/D/E/F/E3/E4继续开放；下一步复用现有审批continuation，推进同一拓扑的待审批批次与发布边界，不新增调度或第二投影链。
+
+| v4条款 | 实施记录 | 代码/测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/H08；§4.1/§5.1/§6.1 | §962，承接§961/§765–766 | release_binding新增四个真实ToolJob组合/原生wire与展示原件断言；chat_models复用原协议fixture；runtime-route-controls | 首次4红假设逐项查证→目标4绿/259.05秒；最终完整消费者380绿/1651.17秒，0 skip/deselect，1既有warning；schema清零；compileall/diff通过 | 同拓扑待审批批次/供应商/身份/时钟/跨主机及全阶段发布门开放 | 本节与测试/契约同一提交，ID见交付 |
+
+仅本步四个相关文件进入提交；原v3草稿和私有日志不暂存。完整v4目标保持active，未认定B或全系统完成；剩余仍粗估 **4–8周有效开发与验收**，身份平台、供应商硬费用边界、跨主机和发布资源等待另计。

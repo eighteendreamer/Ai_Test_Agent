@@ -3120,3 +3120,14 @@ Responses响应及output item使用独立消息身份，避免固定fixture ID�
 模型报文来自固定官方SDK到本机合成端点；这组文本历史组合不扩大为工具签名、真实供应商、
 MySQL配置store、独立生产API或E3/E4验收。继续复用bigdata-major的PG19/pgvector0.8.7及
 Redis/RediSearch，未创建/拉取容器或改动共享配置。
+
+§962 新增四协议external_v3_tools_rebuild组合：首个框架Turn经正式治理桥执行一次本地
+safe/knowledge fixture工具，真实ToolJob及工具业务展示消息入库，再接同一legacy与冷框架
+Worker链。后续实际SDK报文保留唯一原生工具调用/结果配对，Anthropic thinking签名和Gemini
+thoughtSignature逐字段相等；应用ToolMessage artifact不泄漏到provider。首root两次模型调用
+20 tokens，后root一次10 tokens；原ToolJob所有字段/attempt、原预算、原stage/任务不变。
+工具展示消息仍完整保留并核对原Job完成时间；对话锚点沿正式历史规则排除此展示角色，
+原生ToolMessage及完整前缀始终比较，不把展示正文重复拼入模型历史。Chat仅工具调用的
+content:null按本机固定SDK格式核对；消息身份不依赖工具展示与回答的时间排序。
+该组合使用受控只读handler与本机合成模型响应，不代替真实供应商签名、待审批批次、
+独立生产API或跨主机验收，也没有改变项目权限/投影/排序/恢复实现。
