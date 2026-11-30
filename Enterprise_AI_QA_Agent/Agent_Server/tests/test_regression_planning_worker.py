@@ -102,12 +102,9 @@ async def test_production_regression_planning_cli_restart_retains_required_versi
             (tmp_path / f"worker-{child.pid}.stderr").write_bytes(err)
             return out, err
         def start(worker_id):
-            fields = env.settings.model_dump(mode="json")
-            child_env = {key: value for key, value in os.environ.items() if key.split("__")[0].lower() not in fields}
-            for key, value in fields.items():
-                if key == "api_auth_token": value = env.settings.api_auth_token.get_secret_value() if env.settings.api_auth_token else ""
-                child_env[key.upper()] = json.dumps(value, ensure_ascii=False) if isinstance(value, dict) else str(value)
-            child_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+            from tests.test_execution_worker_cli import child_environment
+
+            child_env = child_environment(env.settings)
             return subprocess.Popen([sys.executable, "-X", "utf8", "-m", "src.cli.run_case_planning_worker", "--once", "--worker-id", worker_id],
                 cwd=Path(__file__).resolve().parents[1], env=child_env, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)

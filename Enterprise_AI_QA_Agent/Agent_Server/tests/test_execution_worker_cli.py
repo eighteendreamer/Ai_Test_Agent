@@ -78,7 +78,7 @@ def child_environment(settings):
     for key, value in fields.items():
         if key == "api_auth_token":
             value = settings.api_auth_token.get_secret_value() if settings.api_auth_token else ""
-        values[key.upper()] = json.dumps(value, ensure_ascii=False) if isinstance(value, dict) else str(value)
+        values[key.upper()] = json.dumps(value, ensure_ascii=False) if isinstance(value, (dict, list)) else str(value)
     values["PYTHONPATH"] = str(SERVER_ROOT)
     return values
 

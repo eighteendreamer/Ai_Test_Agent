@@ -38374,3 +38374,28 @@ $env:RUN_OFFLINE_RELEASE_INSTALL=''1''; $env:RUN_LIVE_EXECUTION_CLI_TESTS=''1'';
 | E/F；§14.1–14.3 | §1004 | `test_source_and_target_restricted_formal_restore_cli` 固定安装／受限身份前置 | 明确 fixture 环境错误；未进入 restore；未将历史结果当当前通过 | 提供完整原锁 wheelhouse 后再跑四 restore 边界；E3/E4、跨主机、供应商和生产灰度仍开放 | 待本轮提交 |
 
 本节是环境门证据，不是 E4 通过声明。
+
+## 1005. v4 A2/C／个人身份：冷 API 与规划 Worker 配置传递修复（2026-12-01）
+
+真实新增反例以非空 `operator_credentials` 启动独立 Python 进程，导入正式 `src.main` 并请求 `/api/v1/auth/me`。修复前因测试启动器把 list 写为 Python 字面量而非 JSON，触发 `JSONDecodeError` → `SettingsError: operator_credentials`；不是个人凭据校验失败。统一 `child_environment` 对 dict/list 使用 JSON，并让用例规划、回归规划生产 CLI 测试复用该入口，避免三份设置序列化规则。没有更改实际部署凭据、共享 Bearer 权限、生产 API 或项目依赖。
+
+TDD 与消费者验证（工作目录 `Agent_Server`，Python 为 `E:/MiniConda3/envs/Agent/python.exe`）：
+
+```powershell
+python -X utf8 -u -m pytest tests/test_operator_credentials.py::test_cold_worker_environment_preserves_configured_personal_credentials -q -rs --tb=short --junitxml=.codex-logs/operator-cold-environment-red-step1005.xml
+# 修改前 1 failed /23.53s；真实冷进程 Settings 解析失败。
+python -X utf8 -u -m pytest tests/test_operator_credentials.py tests/test_api_authentication.py tests/test_request_context.py tests/test_request_context_middleware.py -q -rs --tb=short --junitxml=.codex-logs/operator-cold-environment-consumers-step1005.xml
+# 修改后 24 passed /45.69s；一项既有 Starlette/AnyIO 弃用警告，无 skip。
+$env:RUN_LIVE_CASE_PLANNING_TASKS='1'; $env:RUN_LIVE_REGRESSION_PLANNING='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+python -X utf8 -u -m pytest 'tests/test_case_planning_tasks.py::test_independent_worker_restart_uses_mysql_model_http_and_persisted_document[True]' tests/test_regression_planning_worker.py -q -rs --tb=short --junitxml=.codex-logs/operator-cold-environment-worker-consumers-step1005.xml
+# 2 passed /81.11s；实际独立规划 Worker、既有 PG/MySQL/RustFS，模型为受控本地 HTTP，无 skip。
+python -X utf8 -m compileall -q tests/test_operator_credentials.py tests/test_execution_worker_cli.py tests/test_case_planning_tasks.py tests/test_regression_planning_worker.py
+# 通过；git diff --check 通过；搜索未发现相同 dict-only 环境序列化消费者。
+```
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§7.4、§10、§17 | §1005 | `test_operator_credentials` 冷进程身份；`child_environment`；两个规划 Worker 消费者 | 红测1败→鉴权24绿、独立 Worker2绿；编译通过 | 个人凭据实际发放/前端人工裁决交互仍未交付；其余完整发布门保持开放 | 本节随修复提交，见 Git 历史 |
+
+本节只关闭测试/验收冷进程配置传递缺陷。没有新增真实供应商请求，没有拉镜像或重启共享服务，不代表 A2/C 或整体完成。

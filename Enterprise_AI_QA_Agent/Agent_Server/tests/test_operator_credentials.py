@@ -154,6 +154,42 @@ assert client.get('/api/v1/auth/me',headers={'Authorization':'Bearer '+os.enviro
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_cold_worker_environment_preserves_configured_personal_credentials(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    from src.core.config import get_settings
+    from src.schemas.operator_identity import OperatorCredentialConfig
+    from tests.test_execution_worker_cli import child_environment
+
+    token, record = credential()
+    settings = get_settings().model_copy(deep=True)
+    settings.operator_credentials = [OperatorCredentialConfig.model_validate(record)]
+    settings.api_auth_token = None
+    env = child_environment(settings)
+    env['TEST_OPERATOR_CREDENTIAL'] = token
+    server = Path(__file__).resolve().parents[1]
+    script = '''
+import os,sys
+sys.path.insert(0,sys.argv[1])
+from fastapi.testclient import TestClient
+from src.main import app,settings
+assert len(settings.operator_credentials)==1
+response=TestClient(app).get('/api/v1/auth/me',headers={
+    'Authorization':'Bearer '+os.environ['TEST_OPERATOR_CREDENTIAL']})
+assert response.status_code==200
+assert response.json()['subject']=='operator-reviewer'
+assert response.headers['Cache-Control']=='no-store'
+assert 'token_sha256' not in response.json()
+print('cold personal identity verified')
+'''
+    result = subprocess.run([sys.executable, '-I', '-B', '-c', script, str(server)],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert token not in result.stdout + result.stderr
+    assert result.stdout.strip() == 'cold personal identity verified'
+
+
 def test_operator_id_substitution_cannot_borrow_another_persons_permissions():
     from src.application.security.operator_credentials import OperatorCredentialVerifier, issue_operator_credential
 

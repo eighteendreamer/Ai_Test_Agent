@@ -536,14 +536,9 @@ async def test_independent_worker_restart_uses_mysql_model_http_and_persisted_do
             assert await PostgresTaskOutbox(env.settings).relay_once(queue) == 1
             def start(worker_id):
                 if production_cli:
-                    settings_fields = env.settings.model_dump(mode="json")
-                    child_env = {k: v for k, v in os.environ.items()
-                        if k.split("__")[0].lower() not in settings_fields}
-                    for field, value in settings_fields.items():
-                        if field == "api_auth_token":
-                            value = env.settings.api_auth_token.get_secret_value() if env.settings.api_auth_token else ""
-                        child_env[field.upper()] = json.dumps(value, ensure_ascii=False) if isinstance(value, dict) else str(value)
-                    child_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+                    from tests.test_execution_worker_cli import child_environment
+
+                    child_env = child_environment(env.settings)
                     # Continuously drain pipes even before the controlled HTTP
                     # wait; otherwise Windows pipe capacity can stall logging.
                     return subprocess.Popen([sys.executable, "-X", "utf8", "-m", "src.cli.run_case_planning_worker",
