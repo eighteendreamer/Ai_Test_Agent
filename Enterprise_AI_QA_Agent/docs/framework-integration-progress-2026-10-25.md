@@ -38350,3 +38350,27 @@ $env:RUN_LIVE_EXECUTION_CLI_TESTS=''1''; $env:QA_ISOLATED_RUNTIME_REDIS_URL=''re
 | E/F；§14.1–14.3、§17.2 | §1003 | `test_preinitialized_full_runtime` 正式 release/main/Worker 入口与受限身份 fixture | 现有 PG/MySQL/RustFS/Redis 真实入口1绿，无 skip | 完整 E3 各模式、E4 双制品/备份恢复/跨主机/灰度回滚、供应商与生产排空 | 待本轮提交 |
 
 本节关闭 preinitialized 正式入口的局部验收，不关闭 E/F 总体或全系统目标。
+
+
+## 1004. v4 E/F／§14.1–14.3：受限 formal restore 的固定 wheelhouse 环境门（2026-12-01）
+
+承接§1003。按实际收尾继续运行 `test_source_and_target_restricted_formal_restore_cli` 的 `database_restore` 边界。第一次节点名写错，pytest **no tests ran / exit4**，不计入结果；读取文件实际节点后重跑，测试在 `scoped_installed_releases` fixture setup 处失败，原因是缺少环境变量 `QA_RELEASE_WHEELHOUSE`（`KeyError`）。这不是项目代码失败，也不是恢复数据库失败。
+
+依据项目 `test-quality-gates.md` 与既有实施记录，该门必须使用完整、原 `requirements.lock` SHA 校验的 wheelhouse，并在两份全新 `include-system-site-packages=false` 环境中离线安装；不能复制 Agent site-packages、放宽哈希或把历史 wheelhouse 描述当当前文件。只读检查确认当前工作区 `Agent_Server/.codex-logs` 没有 `.whl` 文件，仓库与已知工作目录也未找到 `f517-cache-wheels`；本轮没有访问包索引、没有下载依赖、没有修改 Agent 环境。
+
+实际命令与结果：
+
+```powershell
+# 正确节点，live services 已显式设置；fixture setup 因 QA_RELEASE_WHEELHOUSE 缺失失败
+$env:RUN_OFFLINE_RELEASE_INSTALL=''1''; $env:RUN_LIVE_EXECUTION_CLI_TESTS=''1''; $env:RUN_LIVE_RUSTFS_TESTS=''1''
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest ''tests/test_source_and_target_restricted_formal_restore_cli.py::test_original_pending_pg_restore_runs_source_and_target_with_restricted_store_identities[database_restore]'' -q -rs --tb=short --junitxml=.codex-logs/framework-ef-restricted-restore-database-live-step1004.xml
+# 1 error / 8.33s：KeyError QA_RELEASE_WHEELHOUSE；未进入 restore 业务链
+```
+
+本轮没有拉镜像、新建容器、重启共享服务或改数据库；E4 formal restore 仍待用户既有固定 wheelhouse 路径或重新授权的原锁依赖下载环境。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F；§14.1–14.3 | §1004 | `test_source_and_target_restricted_formal_restore_cli` 固定安装／受限身份前置 | 明确 fixture 环境错误；未进入 restore；未将历史结果当当前通过 | 提供完整原锁 wheelhouse 后再跑四 restore 边界；E3/E4、跨主机、供应商和生产灰度仍开放 | 待本轮提交 |
+
+本节是环境门证据，不是 E4 通过声明。
