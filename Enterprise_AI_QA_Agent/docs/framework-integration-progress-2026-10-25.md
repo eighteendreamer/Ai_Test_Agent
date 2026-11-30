@@ -37984,3 +37984,10 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 ```
 
 实际 **1 failed/117.11秒**：fresh Worker resource renew返回`lease_missing`，诊断`pttl_before_ms=-2、pttl_after_ms=-2`；随后Dispatcher报`ContinuationLeaseLostError`，Fenced saver拒绝owner/checkpoint写入，`result-frozen` gate未到。该失败是H07短租约首因的当前真实证据，不能通过放宽断言、延长租约或忽略messages掩盖；审批OS强杀之外的自然租约出口仍未关闭。
+
+
+## 987. v4 H07／§6.3、§11：Redis续租脚本根因核对（2026-11-30）
+
+承接§986，沿`RedisResourceLeaseManager.renew_with_diagnostics`与固定Lua `RENEW`核对失败语义：`-1`只在资源lease key已不存在时返回`lease_missing`；`-2`才是token owner changed，`0`是PEXPIRE未扩展。当前自然双失租日志为`-1`且`pttl_before_ms=-2、pttl_after_ms=-2`，因此不是token漂移或renew返回形状误判，而是共享Redis中的lease key在续租前已经消失。Lua脚本本身使用Redis TIME/PTTL并以PEXPIRE/ZADD原子续租；没有用宿主墙钟覆盖Redis时间，也未改参数。
+
+本步只完成根因分类和证据登记，没有凭空修改续租脚本、延长TTL、吞掉`lease_missing`或把失租改成成功。下一步需对照lease key的创建/删除/REAP/cleanup stream与共享Redis时钟跳跃，确认是REAP提前回收还是Redis时间源异常；H07仍未验收。
