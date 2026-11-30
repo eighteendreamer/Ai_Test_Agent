@@ -37889,3 +37889,15 @@ $env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1
 ```
 
 六项均沿生产Outbox→Redis stream→Worker→RediSearch链路，验证取消/强杀后不重复副本写入、终态和清理；这关闭当前六个A3向量rebuild窗口，但不代表A3全部、H07、A2或全系统完成。OS强杀红测的fresh Worker启动问题仍独立开放。
+
+
+## 979. v4 A3／H06／§10.1、§11：Memory vector replica reconciliation 完整共享回归（2026-11-30）
+
+承接§978，使用共享`bigdata-major` PostgreSQL19/QA_Agent、pgvector0.8.7、Redis8.12/RediSearch2.10.20 DB0；无镜像/容器/配置变化。实际命令：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_memory_vector_replica_reconciliation.py -q -rs --tb=short --junitxml=.codex-logs/framework-a3-memory-vector-reconciliation-step978.xml
+# 123 passed/178.76秒，0 skip/error/failure
+```
+
+覆盖只读 diagnosis、历史 receipt/source 漂移、target query、repair journal、并发幂等、独立进程退出/ACK丢失和未知效果保留；不重置历史意图、不重放已完成副本。该结果关闭当前 Memory vector replica reconciliation 模块的共享 DB0 回归出口，不扩大为A3总体或全系统完成；H07、审批OS强杀、B/C/D/E/F及发布门继续开放。
