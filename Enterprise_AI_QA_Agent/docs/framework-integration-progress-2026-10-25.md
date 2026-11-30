@@ -38032,3 +38032,21 @@ P0原精确样本继续严格比较原生messages，没有改比较器；覆盖�
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | §11、A2-2/A2-3、H10；P0严格回归 | §990，承接§974–977 | framework_message_stages；approval_pause_lifecycle；task_control；runtime-route-controls | 真实资产后强杀红→绿；三独立Worker finalizer/ACK-only；跨层24通过；compileall/diff检查 | 资产前强杀、连续暂停、原调用/快照时间、H07及全系统发布门 | 本节五文件同一提交，ID见交付及Git log |
+
+
+## 991. v4 §11／A2-2／H10：审批暂停快照created_at严格校验恢复（2026-11-30）
+
+承接§990提交8b4c73436。审阅§974发现begin_pause_resume对approval_origin显式跳过created_at比较。先在真实已暂停审批快照将created_at改动1秒，要求同owner的begin拒绝，并在finally只恢复本fixture自有行；红测1 failed/10.72秒，DID NOT RAISE，证据framework-approval-pause-snapshot-time-red-step991.xml。不是数据库不可达或测试准备失败，而是原分支确实未检查冻结时间身份。
+
+参考src/infrastructure/storage_utils.ensure_utc_datetime与PostgresSessionStore现有行读取规则：psycopg TIMESTAMPTZ有时区，原projection identity可为无时区UTC，两者需按统一UTC规则比较；采用同一函数归一后严格等值，删除approval_origin豁免，不忽略时间或延长租约。漂移拒绝后验证message stage未写入pause link，再以原快照正常完成，证明合法时区表达仍可执行。既有结构化stage拒绝日志继续保留。
+
+实际复用bigdata-major PG19/QA_Agent及Redis DB15，环境变量同§990：
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[asset_before_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-snapshot-time-green-step991.xml
+# 5 passed/92.06秒，0 failed/error/skip/deselect
+```
+四个审批暂停分支及普通消息原生暂停的独立Worker资产后恢复均通过；没有修改公共API/DTO/schema，无需新读者或迁移。未运行全量、Ruff/mypy、真实供应商或生产发布；compileall与diff检查实际通过。下一步仍需纠正Session原准备资产的消费，H07和完整v4继续开放。没有拉镜像、改共享配置或重启服务。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11、A2-2、H10 | §991 | framework_message_stages.begin_pause_resume；approval_pause_lifecycle；runtime-route-controls | 真实快照时间漂移红→拒绝；合法同时间UTC恢复；跨层5通过 | 原调用消费、资产前强杀、H07与整体各阶段出口 | 本节四文件同一提交，ID见Git log及交付 |

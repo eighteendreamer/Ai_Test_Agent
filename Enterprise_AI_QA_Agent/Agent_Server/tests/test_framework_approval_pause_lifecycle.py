@@ -188,6 +188,22 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                     "result_status": successor.result_status, "reference_id": successor.reference_id,
                     "parent_task_id": successor.parent_task_id}
                 await h.tasks.begin(successor, resource_id="approval-pause-test", fencing_token=5)
+                from src.infrastructure.postgres_runtime import postgres_connect
+                from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+                # Exercise a real changed row under the same owner transaction;
+                # the approval branch must not bypass snapshot time identity.
+                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                    cur.execute(f"UPDATE {h.settings.database.postgres_snapshot_table} "
+                        "SET created_at=created_at+interval '1 second' WHERE id=%s", (snapshot.id,))
+                try:
+                    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="created_at"):
+                        await h.stages.begin_pause_resume(successor.runtime_owner, successor.input["continuation"])
+                finally:
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        cur.execute(f"UPDATE {h.settings.database.postgres_snapshot_table} SET created_at=%s WHERE id=%s",
+                            (snapshot.created_at, snapshot.id))
+                assert h.stages.get(h.initial_task_id, h.session_id) == stage
                 final = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
                 await h.tasks.finish(successor, status="completed", result_status="completed")
                 assert final.session.status.value == "completed"

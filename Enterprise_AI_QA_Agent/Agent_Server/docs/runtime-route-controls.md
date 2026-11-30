@@ -3216,3 +3216,8 @@ pause_resume_origin_input验证首个审批调用的冻结材料；恢复仍只�
 发布pause_finalizing，复用唯一finalizer。原任务不重领、不重置；晚到原任务及
 已完成后继只确认既有事实。真实Outbox/独立Worker强杀、finalizer及ACK-only
 已验收；资产前空窗、连续暂停、个人身份及H07不据此宣称通过。
+
+
+§991 审批/消息暂停快照均须与原projection identity的created_at相同，
+按现有ensure_utc_datetime归一UTC后严格比较；审批来源没有时间豁免。
+时间漂移拒绝不写入pause link，合法UTC表达继续执行。

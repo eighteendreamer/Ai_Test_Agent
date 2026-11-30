@@ -741,6 +741,7 @@ class FrameworkMessageStages:
 
     async def begin_pause_resume(self, owner, continuation):
         """Persist the claimed native-pause owner on the original message stage."""
+        from src.infrastructure.storage_utils import ensure_utc_datetime
         from src.schemas.agent_task import FrameworkManualResumeTaskInput
         from src.schemas.framework_graph_input import (
             FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY,
@@ -833,7 +834,9 @@ class FrameworkMessageStages:
                 if snapshot is None or str(snapshot["id"]) != intent.snapshot_id: snapshot_mismatch.append("snapshot_id")
                 if snapshot is None or snapshot["version"] != intent.snapshot_version: snapshot_mismatch.append("snapshot_version")
                 if snapshot is None or snapshot["stage"] != "paused": snapshot_mismatch.append("snapshot_stage")
-                if snapshot is not None and snapshot["created_at"] != previous_identity.snapshot_created_at and not approval_origin: snapshot_mismatch.append("created_at")
+                if (snapshot is not None and ensure_utc_datetime(snapshot["created_at"])
+                    != ensure_utc_datetime(previous_identity.snapshot_created_at)):
+                    snapshot_mismatch.append("created_at")
                 if intent.native_pause != pause: snapshot_mismatch.append("native_pause")
                 if pending.get("turn_id") != owner.binding.turn_id: snapshot_mismatch.append("pending_turn")
                 if (state.get("model_response_summary") or {}).get("native_pause") != pause.model_dump(mode="json"): snapshot_mismatch.append("model_pause")
