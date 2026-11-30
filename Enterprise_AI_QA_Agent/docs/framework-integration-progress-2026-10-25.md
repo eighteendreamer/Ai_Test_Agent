@@ -37925,3 +37925,15 @@ $env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1
 ```
 
 该命令闭合当前 A3 vector rebuild 八窗口同环境矩阵；A3其它资源类型、H07、A2 OS强杀、B/C/D/E/F和全系统发布门继续开放。
+
+
+## 982. v4 B／§5.1–§5.2、§8–§10、§13.3 H08/H09/H11：上下文 runtime/transcript live 消费者复验（2026-11-30）
+
+承接§981，先记录默认门结果55 passed/44 skipped，随后按项目规则开启PG/Redis live门重跑，不把skip算通过。共享`bigdata-major` PG19/QA_Agent、Redis DB15，未改服务/配置。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_framework_context_runtime.py tests/test_framework_context_transcript.py -q -rs --tb=short --junitxml=.codex-logs/framework-b-context-transcript-live-step981.xml
+# 99 passed/246.64秒，0 skip/error/failure
+```
+
+该结果关闭当前B上下文runtime/transcript两文件live消费者门；真实供应商、跨主机context、身份、B总体及C/D/E/F其它发布门仍开放。
