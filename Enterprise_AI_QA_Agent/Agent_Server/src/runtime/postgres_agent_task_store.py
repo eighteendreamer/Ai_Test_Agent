@@ -1134,6 +1134,9 @@ class PostgresAgentTaskStore:
             except (KeyError, TypeError, ValueError, ValidationError, FrameworkMessageStageRecoveryRequired) as exc:
                 raise AgentSubmissionConflict("Framework pause snapshot or frozen input requires reconciliation") from exc
             pause_wire = pause.model_dump(mode="json")
+            if pause.schema_version == 2 and (stage.schema_version < 39
+                or prepared.feature_flags.get("framework_approval_checkpoint_pause_version") != 1):
+                raise AgentSubmissionConflict("Approval checkpoint pause has no frozen stage39 preparation")
             if (snapshot is None or snapshot["id"] != command.reference_id or snapshot["stage"] != "paused"
                 or stage is None or stage.task_id != origin_task_id or stage.current_task_id != origin_task_id
                 or stage.binding_id != binding.binding_id or stage.phase != "runtime_submitted"
@@ -1585,6 +1588,9 @@ class PostgresAgentTaskStore:
             pause = FrameworkNativePause.model_validate(pending.get("native_pause"))
             pause_wire = pause.model_dump(mode="json")
             session_pending = (session.get("metadata") or {}).get("pending_turn") or {}
+            if pause.schema_version == 2 and (stage.schema_version < 39
+                or prepared.feature_flags.get("framework_approval_checkpoint_pause_version") != 1):
+                raise ValueError("Approval checkpoint pause has no frozen stage39 preparation")
             if (session["status"] != "paused" or session["lease_active"]
                 or row["runtime_binding"] != binding_json
                 or stage.task_id != origin_task_id or stage.current_task_id != origin_task_id

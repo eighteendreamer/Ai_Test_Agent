@@ -23,6 +23,153 @@ from tests.test_framework_task_control import wait_gate
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["approved", "denied"])
+@pytest.mark.parametrize("cold_worker", [False, True])
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_public_pause_keeps_sibling_approval_pending_after_inflight_tool(
+    prepared_approval_runtime, monkeypatch, decision, cold_worker,
+):
+    h = prepared_approval_runtime
+    h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
+    h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
+    app = FastAPI()
+    app.state.session_service, app.state.agent_task_dispatcher, app.state.settings = h.sessions, h.dispatcher, h.settings
+    app.include_router(router)
+    monitor = asyncio.create_task(asyncio.Event().wait())
+    entered, release = asyncio.Event(), asyncio.Event()
+    execution = None
+    probe = None
+    process = queue = None
+    try:
+        handle = h.runtime._tool_runtime_service._handlers["inspect_value"]
+
+        async def gated_handle(arguments, context):
+            assert arguments["value"] == "A"
+            entered.set()
+            await release.wait()
+            return await handle(arguments, context)
+
+        monkeypatch.setitem(h.runtime._tool_runtime_service._handlers, "inspect_value", gated_handle)
+        a = await claim_decision(h, key="A")
+
+        async def probe():
+            return await h.tasks.pause_request(a.id)
+
+        h.runtime.register_pause_probe(h.session_id, probe)
+        execution = asyncio.create_task(h.sessions.execute_claimed_approval(a, ownership_monitor=monitor))
+        await asyncio.wait_for(entered.wait(), 15)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(f"/sessions/{h.session_id}/pause", json={
+                "reason": "pause with sibling still awaiting review", "source": "test"})
+            assert response.status_code == 200, response.text
+            assert response.json()["control_state"] == "pause_requested"
+            assert not execution.done() and h.effects == []
+            release.set()
+            paused = await execution
+            assert paused.session.status.value == "paused"
+            assert [value for value, _ in h.effects] == ["A"]
+            assert receipt(h, "A").applied_at is not None
+            assert receipt(h, "B") is None
+            sibling = await h.jobs.get_job(h.proposals["B"].job.id)
+            assert sibling.status.value == "waiting_approval"
+            await h.tasks.finish(a, status="paused", result_status="paused")
+            h.runtime.unregister_pause_probe(h.session_id, probe)
+            probe = None
+            snapshot = await h.store.get_latest_snapshot(h.session_id)
+            assert snapshot.graph_state["pending_turn"]["native_pause"]["schema_version"] == 2
+            assert snapshot.graph_state["pending_turn"]["native_pause"]["boundary"] == "waiting_approval"
+            assert snapshot.graph_state["pending_turn"]["pending_approval_ids"] == [h.proposals["B"].approval.id]
+            assert h.stages.get(h.initial_task_id, h.session_id).schema_version == 39
+            from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
+            with pytest.raises(AgentSubmissionConflict, match="active framework Turn"):
+                await claim_decision(h, key="B", decision=decision)
+            if cold_worker:
+                h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:sibling-pause-cold:v2"
+            resumed = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "sibling-pause-resume"})
+            assert resumed.status_code == 202, resumed.text
+            if cold_worker:
+                from tests.framework_worker_diagnostics import native_pause_resume_worker_process
+
+                queue = RedisTaskQueue(h.settings.database.redis_url,
+                    stream=h.settings.orchestration.agent_task_v2_stream,
+                    group="cross-process-native-resume", client=h.redis)
+                await queue.connect()
+                assert await h.outbox.relay_once(queue) == 1
+                result_key = f"{h.prefix}:sibling-pause-result"
+                process = multiprocessing.get_context("spawn").Process(target=native_pause_resume_worker_process,
+                    args=(h.settings, h.prefix, h.binding, result_key, None, False, None, False, None, False, h.worker_tool_key))
+                process.start()
+                await asyncio.to_thread(process.join, 60)
+                assert not process.is_alive() and process.exitcode == 0
+                assert json.loads(await h.redis.get(result_key)) == {"processed": 1, "model_calls": 0}
+                successor = await h.tasks.get(resumed.json()["task"]["id"])
+                assert successor.status == "completed" and successor.result_status == "waiting_approval"
+                assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
+            else:
+                successor = await h.tasks.claim(resumed.json()["task"]["id"], worker_id="sibling-pause-reader", expected_binding=h.binding)
+                await h.tasks.begin(successor, resource_id="sibling-pause-reader", fencing_token=3)
+
+                async def forbidden_execution(*args, **kwargs):
+                    raise AssertionError("Approval-checkpoint resume must not invoke or stream the graph")
+
+                from langgraph.pregel.main import Pregel
+                from dataclasses import replace
+                from copy import deepcopy
+                from src.application.deep_agents.result_projection import DeepAgentRuntimeError
+
+                adapter = h.runtime._deep_agent_bound_runtime_adapter
+                execute_adapter = adapter.execute
+
+                async def reject_changed_batch(request):
+                    changed = deepcopy(request.resume_approval_checkpoint)
+                    changed["resume_value"]["interrupts_sha256"] = "0" * 64
+                    with pytest.raises(DeepAgentRuntimeError, match="Approval checkpoint changed"):
+                        await execute_adapter(replace(request, resume_approval_checkpoint=changed))
+                    assert [value for value, _ in h.effects] == ["A"] and receipt(h, "B") is None
+                    return await execute_adapter(request)
+
+                with monkeypatch.context() as read_guard:
+                    read_guard.setattr(Pregel, "ainvoke", forbidden_execution)
+                    read_guard.setattr(Pregel, "astream", forbidden_execution)
+                    read_guard.setattr(adapter, "execute", reject_changed_batch)
+                    waiting = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
+                assert waiting.session.status.value == "waiting_approval"
+                await h.tasks.finish(successor, status="completed", result_status="waiting_approval")
+            after = await h.store.get_latest_snapshot(h.session_id)
+            assert after.graph_state["framework_messages"] == snapshot.graph_state["framework_messages"]
+            assert "native_pause" not in after.graph_state["model_response_summary"]
+            assert [value for value, _ in h.effects] == ["A"] and receipt(h, "B") is None
+            assert await h.jobs.get_job(sibling.id) == sibling
+            monkeypatch.setitem(h.runtime._tool_runtime_service._handlers, "inspect_value", handle)
+            b = await claim_decision(h, key="B", decision=decision)
+            final = await h.sessions.execute_claimed_approval(b, ownership_monitor=monitor)
+            assert final.session.status.value == "completed"
+            await h.tasks.finish(b, status="completed", result_status="completed")
+            assert [value for value, _ in h.effects] == (["A", "B"] if decision == "approved" else ["A"])
+            assert receipt(h, "B").applied_at is not None
+            assert h.stages.get(h.initial_task_id, h.session_id).phase == "projected"
+    finally:
+        release.set()
+        try:
+            if execution is not None:
+                await asyncio.wait_for(asyncio.shield(execution), 20)
+        finally:
+            if process is not None:
+                if process.is_alive():
+                    process.terminate()
+                    await asyncio.to_thread(process.join, 10)
+                process.close()
+            if queue is not None:
+                await queue.close()
+            if probe is not None:
+                h.runtime.unregister_pause_probe(h.session_id, probe)
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("cold_worker", [False, True, "kill", "kill_after_asset", "kill_before_asset", "repeat_pause"])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
@@ -85,7 +232,7 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             stage = h.stages.get(h.initial_task_id, h.session_id)
             original = parse_graph_input_asset(stage.source_manifest["approval_graph_inputs"][a.id]["graph_input_asset"])
             assert original.runtime_preparation.identity.snapshot_id == snapshot.id
-            assert stage.schema_version == 37 and "runtime_result_asset" not in stage.source_manifest
+            assert stage.schema_version == 39 and "runtime_result_asset" not in stage.source_manifest
             if cold_worker:
                 h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:approval-pause-cold:v2"
             resumed = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "approval-pause-continue"})
@@ -334,7 +481,7 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 final = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
                 assert inputs == [original]
                 saved = h.stages.get(h.initial_task_id, h.session_id)
-                assert saved.schema_version == 38
+                assert saved.schema_version == 39
                 assert saved.source_manifest["pause_resume_graph_inputs"][successor.id]["invocation_source_task_id"] == a.id
                 from src.runtime.task_deferred import TaskDeferred
 
@@ -361,6 +508,19 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 # topology. It is not new recovery authority or stored data.
                 legacy = saved.model_dump(mode="json")
                 legacy["schema_version"] = 37
+                # Model a genuine old writer: it never selected checkpoint
+                # holds. Strip only that new marker and rehash its old inputs.
+                def old_pause_writer(value):
+                    if isinstance(value, dict):
+                        value.pop("framework_approval_checkpoint_pause_version", None)
+                        for child in value.values():
+                            old_pause_writer(child)
+                        if "asset_sha256" in value:
+                            value["asset_sha256"] = approval_value_hash({k: v for k, v in value.items() if k != "asset_sha256"})
+                    elif isinstance(value, list):
+                        for child in value:
+                            old_pause_writer(child)
+                old_pause_writer(legacy)
                 material = legacy["source_manifest"]["pause_resume_graph_inputs"][successor.id]
                 material.pop("invocation_source_task_id")
                 graph = material["graph_input_asset"]

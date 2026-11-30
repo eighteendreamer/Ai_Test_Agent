@@ -67,6 +67,43 @@ async def never_pause() -> tuple[bool, str]:
     return False, ""
 
 
+def approval_checkpoint_pause(snapshot, native_interrupts, *, turn_id: str, reason: str):
+    """Hold an audited HITL checkpoint without inventing a graph interrupt.
+
+    No upstream counterpart (checked: native_interrupts identity kernel,
+    pinned LangGraph StateSnapshot/Command and LangChain per-call HITL): an
+    application pause must not answer a pending human decision. Bind the whole
+    pending batch and resume by reading it, preserving its native identities.
+    """
+    from src.application.deep_agents.result_projection import DeepAgentRuntimeError
+    from src.schemas.framework_approval import approval_value_hash
+    from src.schemas.framework_graph_input import FrameworkNativePause
+
+    if not native_interrupts:
+        raise DeepAgentRuntimeError("Approval checkpoint pause has no pending native approvals.")
+    ordered = sorted(native_interrupts, key=lambda item: item.interrupt_id)
+    first = ordered[0]
+    stack, tasks = [snapshot], []
+    while stack:
+        current = stack.pop()
+        for task in current.tasks:
+            if task.id == first.graph_task_id:
+                tasks.append(task)
+            if task.state is not None and hasattr(task.state, "tasks"):
+                stack.append(task.state)
+    checkpoint_id = str(((snapshot.config or {}).get("configurable") or {}).get("checkpoint_id") or "")
+    if len(tasks) != 1 or not checkpoint_id or not snapshot.next:
+        raise DeepAgentRuntimeError("Approval checkpoint pause has no unique resumable native position.")
+    return FrameworkNativePause.model_validate({
+        "schema_version": 2, "protocol": FRAMEWORK_PAUSE_PROTOCOL, "turn_id": turn_id,
+        "boundary": "waiting_approval", "reason": reason, "interrupt_id": first.interrupt_id,
+        "checkpoint_id": checkpoint_id, "task_id": first.graph_task_id,
+        "task_name": str(tasks[0].name), "task_path": list(tasks[0].path),
+        "resume_value": {"type": "framework_approval_checkpoint_resume", "turn_id": turn_id,
+            "interrupts_sha256": approval_value_hash([item.model_dump(mode="json") for item in ordered])},
+    }).model_dump(mode="json")
+
+
 async def collect_native_pause_interrupt(agent, checkpointer, invoke_config, *, values, turn_id: str):
     """Require a returned pause signal to match one durable native checkpoint task."""
     from src.application.deep_agents.result_projection import DeepAgentRuntimeError

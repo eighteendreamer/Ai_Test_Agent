@@ -250,6 +250,11 @@ def validate_message_stage(record):
         identities = {stage.task_id, *(link.task_id for link in stage.recoveries)}
         for link in stage.pause_resumes:
             intent = link.intent
+            if intent.native_pause.schema_version == 2 and (
+                stage.schema_version < 39
+                or prepared.feature_flags.get("framework_approval_checkpoint_pause_version") != 1
+            ):
+                raise FrameworkMessageStageRecoveryRequired("Approval checkpoint pause requires its frozen stage39 preparation")
             if (link.predecessor_task_id != predecessor or intent.predecessor_task_id != predecessor
                 or intent.origin_task_id != stage.task_id or intent.projection_identity.binding != previous_identity.binding
                 or (intent.snapshot_id, intent.snapshot_version)

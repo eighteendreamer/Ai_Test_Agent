@@ -87,7 +87,7 @@ from src.schemas.framework_transcript import FrameworkTranscriptAsset
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.framework_graph_input import (
     FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkNativePause, FrameworkProjectionIdentity,
-    FRAMEWORK_APPROVAL_PAUSE_VERSION, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY,
+    FRAMEWORK_APPROVAL_PAUSE_VERSION, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY,
     FrameworkRuntimePreparation, RESULT_PROJECTION_VERSION_KEY,
     FrameworkTerminalEventPreparation, TERMINAL_EVENT_PREPARATION_KEY,
 )
@@ -285,13 +285,15 @@ class RuntimeService:
             state["context_bundle"].pop(TERMINAL_EVENT_PREPARATION_KEY, None)
             state["context_bundle"].pop(FRAMEWORK_PAUSE_VERSION_KEY, None)
             state["context_bundle"].pop(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, None)
+            state["context_bundle"].pop(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY, None)
             if projection_identity is not None:
                 state["context_bundle"][FRAMEWORK_PAUSE_VERSION_KEY] = FRAMEWORK_PAUSE_VERSION
                 if self._deep_agent_pause_requests_enabled:
                     state["context_bundle"][FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY] = FRAMEWORK_APPROVAL_PAUSE_VERSION
+                    state["context_bundle"][FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY] = 1
                     logger.info("framework_approval_pause_prepared", extra={"session_id": session.id,
                         "turn_id": request.turn_id, "binding_id": projection_identity.binding.binding_id,
-                        "message_stage_version": 37})
+                        "message_stage_version": 39})
             from src.schemas.framework_cognitive_result import STRUCTURED_OUTPUT_VERSION_KEY
 
             state["context_bundle"].pop(STRUCTURED_OUTPUT_VERSION_KEY, None)
@@ -453,7 +455,7 @@ class RuntimeService:
                 mismatch_fields.append("turn_id")
             if framework_graph_input.model_key != state.get("selected_model_key"):
                 mismatch_fields.append("model_key")
-            for key in (FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY):
+            for key in (FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY):
                 if framework_graph_input.feature_flags.get(key) != state["context_bundle"].get(key):
                     mismatch_fields.append(key)
             if (request.runtime_binding is None or framework_graph_input.runtime_preparation.initial_state
@@ -576,7 +578,8 @@ class RuntimeService:
             resume=(continuation_plan.resume if continuation_plan is not None
                 else state.pop("_deep_agent_resume", None)),
             continue_from_checkpoint=(continuation_plan.continue_from_checkpoint
-                if continuation_plan is not None else False),
+                if continuation_plan is not None else state.get("_deep_agent_resume_approval_checkpoint") is not None),
+            resume_approval_checkpoint=state.pop("_deep_agent_resume_approval_checkpoint", None),
             structured_output_version=state["context_bundle"].get("framework_structured_output_version"),
             summary_coverage_version=state["context_bundle"].get(SUMMARY_COVERAGE_VERSION_KEY),
         )
@@ -699,6 +702,8 @@ class RuntimeService:
                         **({FRAMEWORK_PAUSE_VERSION_KEY: pause_version} if pause_version is not None else {}),
                         **({FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY: state["context_bundle"][FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY]}
                             if FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY in state["context_bundle"] else {}),
+                        **({FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY: state["context_bundle"][FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY]}
+                            if FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY in state["context_bundle"] else {}),
                     },
                     runtime_preparation=(FrameworkRuntimePreparation(identity=projection_identity, initial_state=state)
                         if projection_identity is not None else None),
@@ -796,6 +801,12 @@ class RuntimeService:
             require_original=state["context_bundle"].get(TOOL_PROJECTION_VERSION_KEY) == 3)
         state["tool_results"] = tool_records
         state["pending_approvals"] = approvals
+        native_pause = result.metadata.get("native_pause")
+        if native_pause is not None:
+            return await self._build_deep_agent_paused_result(
+                session, state, result=result, pilot_stage=pilot_stage, native_pause=native_pause,
+                projection_identity=projection_identity,
+            )
         if approvals:
             if "root_model_budget" in result.metadata:
                 state["model_response_summary"] = {**state["model_response_summary"],
@@ -829,12 +840,6 @@ class RuntimeService:
                     binding_id=request.runtime_binding.binding_id if request.runtime_binding else None,
                     previous_messages=session.messages, event_log=state["event_log"], original_materials=original_tool_materials),
                 pending_turn=state["pending_turn"],
-            )
-        native_pause = result.metadata.get("native_pause")
-        if native_pause is not None:
-            return await self._build_deep_agent_paused_result(
-                session, state, result=result, pilot_stage=pilot_stage, native_pause=native_pause,
-                projection_identity=projection_identity,
             )
         terminal_specs = deep_agent_terminal_event_specs(result, pilot_stage=pilot_stage)
         terminal_events = None
@@ -886,7 +891,10 @@ class RuntimeService:
         if (binding is None or binding.session_id != session.id or binding.turn_id != state.get("turn_id")
             or state["context_bundle"].get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
             or pause is None or pause.turn_id != binding.turn_id
-            or result.output_text or result.interrupts or result.native_interrupts
+            or result.output_text
+            or (pause.schema_version == 1 and (result.interrupts or result.native_interrupts))
+            or (pause.schema_version == 2 and (not result.interrupts or not result.native_interrupts
+                or state["context_bundle"].get(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY) != 1))
             or result.metadata.get("native_terminal") is not None):
             logger.error("framework_native_pause_projection_rejected", extra={
                 "session_id": session.id, "turn_id": state.get("turn_id"),
@@ -908,7 +916,9 @@ class RuntimeService:
         state["continue_loop"] = False
         state["pause_reason"] = reason
         state["resume_at"] = "native_checkpoint"
-        state["pending_approvals"] = []
+        if pause["schema_version"] == 1:
+            state["pending_approvals"] = []
+        state["runtime_messages"] = result.messages
         await append_graph_event_durable(state, "runtime.pause_applied", "deepagents",
             "Deep Agents reached a persisted native pause checkpoint.", pause_reason=reason,
             resume_at="native_checkpoint", boundary=pause["boundary"], checkpoint_id=pause["checkpoint_id"],
@@ -929,7 +939,7 @@ class RuntimeService:
             "boundary": pause["boundary"], "checkpoint_id": pause["checkpoint_id"],
             "interrupt_id": pause["interrupt_id"], "resume_at": "native_checkpoint"})
         return RuntimeTurnResult(output_text="", events=self._events_from_log(session.id, state["event_log"]),
-            snapshot=snapshot, approvals=[], state=state,
+            snapshot=snapshot, approvals=state["pending_approvals"], state=state,
             tool_messages=self._to_chat_messages(state["turn_id"], state["tool_results"],
                 binding_id=binding.binding_id, previous_messages=session.messages, event_log=state["event_log"]),
             pending_turn=pending_turn)
@@ -1654,8 +1664,13 @@ class RuntimeService:
 
         persisted_events = len(state["event_log"])
         state.update(pending_turn={}, termination_reason="", control_state="resuming",
-            interrupt_requested=False, interrupt_reason="")
-        state["_deep_agent_resume"] = {pause["interrupt_id"]: pause["resume_value"]}
+            interrupt_requested=False, interrupt_reason="", model_response_summary={})
+        if pause["schema_version"] == 2:
+            if prepared.feature_flags.get(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY) != 1:
+                raise FrameworkPauseRecoveryRequired("Approval checkpoint resume has no frozen eligibility")
+            state["_deep_agent_resume_approval_checkpoint"] = pause
+        else:
+            state["_deep_agent_resume"] = {pause["interrupt_id"]: pause["resume_value"]}
         await append_graph_event_durable(state, "turn.resumed", "deepagents.pause",
             "Owned native pause continuation started.", snapshot_id=snapshot.id,
             checkpoint_id=pause["checkpoint_id"], interrupt_id=pause["interrupt_id"],

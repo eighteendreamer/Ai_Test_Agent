@@ -64,7 +64,16 @@ def project_deep_agent_result(
     messages = _normalize_messages(raw_messages)
     raw_interrupts = list(values.get("__interrupt__", []) or [])
     interrupts = [{"id": item.id, "value": item.value} for item in raw_interrupts]
-    if native_pause is not None:
+    if native_pause is not None and native_pause.get("schema_version") == 2:
+        from src.schemas.framework_approval import approval_value_hash
+        from src.schemas.framework_graph_input import FrameworkNativePause
+
+        pause = FrameworkNativePause.model_validate(native_pause)
+        pending = sorted(native_interrupts or [], key=lambda item: item.interrupt_id)
+        if (not pending or {item["id"] for item in interrupts} != {item.interrupt_id for item in pending}
+            or pause.resume_value["interrupts_sha256"] != approval_value_hash([item.model_dump(mode="json") for item in pending])):
+            raise DeepAgentRuntimeError("Approval checkpoint pause projection differs from its native batch.")
+    elif native_pause is not None:
         if (len(interrupts) != 1 or not isinstance(interrupts[0]["value"], dict)
             or interrupts[0]["id"] != native_pause.get("interrupt_id")
             or interrupts[0]["value"].get("protocol") != native_pause.get("protocol")):

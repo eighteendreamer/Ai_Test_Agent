@@ -53,7 +53,8 @@ class FrameworkGraphOutcome:
 
 async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config,
         checkpointer, execution_owner, model_call_policy, execution_deadline,
-        invoke_with_events=None) -> FrameworkGraphOutcome:
+        invoke_with_events=None, approval_checkpoint_pause_enabled=False,
+        pause_probe=None, resume_approval_checkpoint=None) -> FrameworkGraphOutcome:
     """Keep original sync durability, cancellation and strict native checks.
 
     ``invoke_with_events`` is the existing Deep Agents event transport, not a
@@ -64,7 +65,27 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
         snapshot = await agent.aget_state(invoke_config, subgraphs=True)
         await _require_no_native_task_errors(snapshot, execution_owner, model_call_policy)
     persistence_options = {"durability": "sync"} if checkpointer is not None else {}
-    if invoke_with_events is not None:
+    turn_id = str((invoke_config.get("configurable") or {}).get("thread_id") or "")
+    audited_pending = None
+    if resume_approval_checkpoint is not None:
+        from src.application.deep_agents.native_interrupts import collect_pending_tool_interrupts
+        from src.application.deep_agents.native_pause import approval_checkpoint_pause
+
+        if not approval_checkpoint_pause_enabled or checkpointer is None or execution_owner is None or invoke_input is not None:
+            raise DeepAgentRuntimeError("Approval checkpoint resume has no compatible read-only invocation.")
+        pending = await collect_pending_tool_interrupts(agent, checkpointer, invoke_config)
+        audited_pending = pending
+        observed = approval_checkpoint_pause(snapshot, pending, turn_id=turn_id,
+            reason=resume_approval_checkpoint["reason"])
+        if observed != resume_approval_checkpoint:
+            raise DeepAgentRuntimeError("Approval checkpoint changed before read-only resume.")
+        ids = {item.interrupt_id for item in pending}
+        values = {**snapshot.values, "__interrupt__": [item for item in snapshot.interrupts if item.id in ids]}
+        events = []
+        logger.info("framework_approval_checkpoint_resumed_read_only", extra={
+            "binding_id": execution_owner.binding.binding_id, "checkpoint_id": observed["checkpoint_id"],
+            "approval_count": len(pending)})
+    elif invoke_with_events is not None:
         values, events = await invoke_with_events(persistence_options)
     else:
         values = await agent.ainvoke(invoke_input, config=invoke_config, **persistence_options)
@@ -76,12 +97,13 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
     from src.application.deep_agents.native_pause import collect_native_pause_interrupt
 
     native_pause = await collect_native_pause_interrupt(agent, checkpointer, invoke_config,
-        values=values, turn_id=str((invoke_config.get("configurable") or {}).get("thread_id") or ""))
+        values=values, turn_id=turn_id)
     native_interrupts, terminal = [], None
     if native_pause is None and execution_owner is not None:
         from src.application.deep_agents.native_interrupts import collect_pending_tool_interrupts
 
-        native_interrupts = await collect_pending_tool_interrupts(agent, checkpointer, invoke_config)
+        native_interrupts = (audited_pending if audited_pending is not None else
+            await collect_pending_tool_interrupts(agent, checkpointer, invoke_config))
         reported_ids = {item.id for item in values.get("__interrupt__", [])}
         if {item.interrupt_id for item in native_interrupts} != reported_ids:
             raise DeepAgentRuntimeError("Returned interrupts disagree with pending native tasks.")
@@ -89,6 +111,18 @@ async def invoke_and_audit_framework_graph(*, agent, invoke_input, invoke_config
             from src.application.deep_agents.native_terminal import collect_native_terminal
 
             terminal = await collect_native_terminal(agent, checkpointer, invoke_config, returned_values=values)
+        elif approval_checkpoint_pause_enabled and pause_probe is not None and resume_approval_checkpoint is None:
+            requested, reason = await pause_probe()
+            if type(requested) is not bool or not isinstance(reason, str):
+                raise DeepAgentRuntimeError("Approval checkpoint pause probe returned an invalid durable request.")
+            if requested:
+                from src.application.deep_agents.native_pause import approval_checkpoint_pause
+
+                snapshot = await agent.aget_state(invoke_config, subgraphs=True)
+                native_pause = approval_checkpoint_pause(snapshot, native_interrupts, turn_id=turn_id, reason=reason)
+                logger.info("framework_approval_checkpoint_pause_captured", extra={
+                    "binding_id": execution_owner.binding.binding_id, "checkpoint_id": native_pause["checkpoint_id"],
+                    "approval_count": len(native_interrupts)})
     root_model_budget = (await model_call_policy.capture_root_budget(execution_owner.binding)
         if model_call_policy is not None else None)
     return FrameworkGraphOutcome(values=values, subagent_events=events, native_interrupts=native_interrupts,

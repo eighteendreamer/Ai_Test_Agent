@@ -38437,3 +38437,41 @@ python -X utf8 -u -m pytest tests/test_source_and_target_restricted_formal_resto
 | E/F；§14.1–14.3、§17.2 | §1006 | 原锁 wheelhouse、`test_framework_independent_install`、受限 formal restore 四格 | 原锁干净双环境1绿；四格共同前置4败；未进入 restore | 缩小复现 Outbox/正式 Run 前置；随后恢复四格；E3供应商、跨主机与生产窗口仍未验收 | 本节单独提交，见 Git 历史 |
 
 本节保留真实失败并关闭固定依赖缺失环境门，不代表 E4 或整体完成；没有拉取镜像、新建容器、重启/修改共享服务或清理历史业务数据。
+
+## 1007. v4 A2/C／§11、H10：同批审批未决时的安全暂停与只读继续（2026-12-01）
+
+本轮先补真实失败样本：A/B 同批待审批，仅批准 A；A 实际 handler in-flight 时经公共 API 请求暂停。原实现 A 完成后返回 `waiting_approval` 而非 `paused`，**1 failed／15.45s**（`approval-sibling-pause-red-step1007.xml`）。根因是暂停 middleware 只挂模型前/后节点；B 未决时图停在官方 HITL 检查点，不进入下一模型节点，应用又优先投影审批等待。不能靠再调一次模型或自动答复 B 到达暂停点。
+
+依据与采用：`native_interrupts` 现有完整批次身份 kernel → 继续从官方 checkpoint/pending writes 审计全部待定项；固定 LangGraph 1.2.12 `StateSnapshot`、LangChain 1.4.6 per-call HITL 源码 → 在原生审批检查点保留决定权，不伪造新的图 interrupt；本地课程 `Agent轨迹与协议鲁棒性.html` → 验证中间轨迹/权限/幂等，不只看最终答案。沿用原 Task/owner/Outbox/Dispatcher、唯一结果投影链路和 Session finalizer，没有新增调度层。
+
+实现：新选定的准备资产带 `framework_approval_checkpoint_pause_version=1`，要求 stage39；旧模型节点 pause v1、旧 stage37/38 继续可读，新格式由兼容 Worker 在领取前识别。pause v2 绑定原 checkpoint、native task 与整批待审批身份摘要；官方 fan-out task_path 的 int/bool 原值保留。暂停投影保留 B；继续时先审计同一 checkpoint/batch，只读返回原生消息和未决审批，**不 ainvoke/astream、不构造 B 的 Command(resume)**。仍经原审批入口另行裁决 B。继续时清除上一暂停的摘要，避免等待状态残留暂停说明。现有准入拒绝在 paused 状态提交 B，未改该权限。
+
+验证过程与失败保留：
+
+- 第一版真实集成暴露官方 fan-out path 含 int/bool，旧 `list[str]` codec 拒绝：1 failed／12.77s；按 v2 保留原类型，v1 仍限定非空字符串。
+- 读者草稿曾先于新增 codec 测试写入。为校正验证，保存四份自有草稿并恢复已提交基线后实际执行：6 failed、5 passed、91 deselected／10.18s，失败包含缺失冻结 marker 未被拒绝、stage 仍37与不支持合法 v2；再应用读者改动。错误 cwd 的一次 collection error 也单独保留。没有把初次草稿绿色当 fail-first。
+- 首轮完整 lifecycle 为5 failed、5 passed／165.14s：四项新增负例的预期错误文字写错，实际已拒绝 paused 裁决；另旧格式合成样本删 marker 后未同步其内部 result digest。修正样本/错误文字，保留拒绝、摘要和全部消息断言。
+- 适配器消费者初跑139 passed、1 failed／40.18s：旧测试禁止所有续接准备 callback，与已有§930–931 stage36 契约不一致。在 `HEAD` 的原 `runtime_service` 源码上独立重放同一测试仍1 failed／2.73s（两项预导入 pytest rewrite 警告）。同步测试为校验新 owner 的独立准备、原输入/拓扑完全不变；没有修改该已存在的生产 callback 行为或删掉不变断言。
+
+固定 Python、`Agent_Server` 工作目录、既有 PG19／Redis15，环境同§1005 live gates。实际验证：
+
+```powershell
+python -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/approval-checkpoint-lifecycle-and-p0-green-step1007.xml
+# 11 passed /233.57s，无 skip/deselect；含旧 pause 六窗口、新 pause 同进程/冷Worker各批准和拒绝，以及原P0严格messages比较。
+python -X utf8 -u -m pytest 'tests/test_framework_approval_pause_lifecycle.py::test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph[prepared_approval_runtime0-False]' tests/test_framework_graph_input_asset.py -k 'approval_checkpoint_pause or approval_pause_eligibility or test_public_pause_finishes_final' -q -rs --tb=short --junitxml=.codex-logs/approval-checkpoint-readers-legacy-step1007.xml
+# 19 passed、84 deselected /15.26s；仅所选读者/legacy消费，不冒充全文件。
+python -X utf8 -u -m pytest tests/test_framework_approval_graph_input.py -k pause -q -rs --tb=short --junitxml=.codex-logs/approval-checkpoint-preparation-consumers-step1007.xml
+# 3 passed、58 deselected /21.97s；当前/配置切换后的准备身份保留。
+python -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_public_pause_keeps_sibling_approval_pending_after_inflight_tool tests/test_framework_graph_input_asset.py::test_approval_checkpoint_pause_requires_stage39_and_frozen_preparation tests/test_framework_graph_input_asset.py::test_approval_checkpoint_pause_codec_preserves_decision_authority tests/test_framework_graph_input_asset.py::test_framework_native_pause_identity_rejects_checkpoint_or_resume_drift tests/test_deep_agent_runtime_adapter.py::test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner -q -rs --tb=short --junitxml=.codex-logs/approval-checkpoint-final-contracts-step1007.xml
+# 20 passed /49.23s，无 skip/deselect；包含整批摘要篡改拒绝、原生messages严格不变、图执行硬拒绝。
+python -X utf8 -u -m pytest tests/test_framework_pause_adapter.py tests/test_controlled_case_adapter.py tests/test_deep_agent_runtime_adapter.py tests/test_framework_graph_execution_errors.py tests/test_framework_approval_pause_lifecycle.py::test_public_pause_keeps_sibling_approval_pending_after_inflight_tool tests/test_framework_graph_input_asset.py::test_approval_checkpoint_pause_requires_stage39_and_frozen_preparation tests/test_framework_graph_input_asset.py::test_approval_checkpoint_pause_codec_preserves_decision_authority -q -rs --tb=short --junitxml=.codex-logs/approval-checkpoint-final-consumers-step1007.xml
+# 最终源码155 passed /74.13s，无 skip/deselect；未改动生产源码后再重复宣称早前绿色。
+```
+
+14 个相关 Python 源码/测试 `compileall -q` 通过；`git diff --check` 通过。未安装的 ruff/mypy 未运行。前端没有 pause codec 或新事件 DTO 消费方，仍用原 paused/waiting_approval 状态；没有新增 UI 契约。同步 v4 §11 与 `Agent_Server/docs/test-quality-gates.md`。真实模型/业务供应商均未调用，子进程模型与工具是可计数的受控 fixture；数据库、Redis、官方图和 spawn Worker 为真实。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11/H10、§14.1 | §1007 | pause codec/39读者、原 graph invocation审计、Runtime/投影/准入；lifecycle/准备/适配器测试 | 实际红测→最终155绿；生命周期与原P0 11绿；各选择范围如上 | 新型审批检查点暂停在应用投影前/后强杀的恢复窗口尚未验收，不外推旧模型节点矩阵；F共同前置失败、个人裁决UI、H07长期矩阵、E3供应商及生产窗口继续开放 | 本节随独立修复提交，见 Git 历史 |
+
+本节交付一个可验证的缺陷修复，不将其作为 A2/C、完整暂停矩阵或全系统完成。未开生产暂停/新路由，未拉镜像、新建容器或更改共享服务。

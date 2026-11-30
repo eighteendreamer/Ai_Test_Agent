@@ -28,28 +28,42 @@ FRAMEWORK_PAUSE_VERSION_KEY = "framework_pause_version"
 FRAMEWORK_PAUSE_MESSAGE_STAGE_VERSION = 32
 FRAMEWORK_APPROVAL_PAUSE_VERSION = 1
 FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY = "framework_approval_pause_version"
+FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY = "framework_approval_checkpoint_pause_version"
 
 
 class FrameworkNativePause(BaseModel):
-    """Exact application projection of one durable pause interrupt."""
+    """A native pause interrupt (v1) or an audited approval checkpoint hold (v2)."""
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     protocol: Literal["enterprise_ai_qa_agent.framework_pause.v1"]
     turn_id: str = Field(min_length=1)
-    boundary: Literal["before_model", "after_model"]
+    boundary: Literal["before_model", "after_model", "waiting_approval"]
     reason: str
     interrupt_id: str = Field(min_length=1)
     checkpoint_id: str = Field(min_length=1)
     task_id: str = Field(min_length=1)
     task_name: str = Field(min_length=1)
-    task_path: list[str]
+    task_path: list[str | int | bool]
     resume_value: dict[str, str]
 
     @model_validator(mode="after")
     def verify_resume_identity(self):
-        if (not self.task_path or any(not part for part in self.task_path)
-            or self.resume_value != {"type": "framework_pause_resume", "turn_id": self.turn_id}):
+        if self.schema_version == 2:
+            import re
+
+            valid_resume = (self.boundary == "waiting_approval"
+                and set(self.resume_value) == {"type", "turn_id", "interrupts_sha256"}
+                and self.resume_value["type"] == "framework_approval_checkpoint_resume"
+                and self.resume_value["turn_id"] == self.turn_id
+                and re.fullmatch(r"[0-9a-f]{64}", self.resume_value["interrupts_sha256"]) is not None)
+        else:
+            valid_resume = (self.boundary in {"before_model", "after_model"}
+                and self.resume_value == {"type": "framework_pause_resume", "turn_id": self.turn_id})
+        valid_path = bool(self.task_path) and all(not isinstance(part, str) or bool(part) for part in self.task_path)
+        if self.schema_version == 1:
+            valid_path = valid_path and all(type(part) is str for part in self.task_path)
+        if not valid_path or not valid_resume:
             raise ValueError("Framework native pause resume identity is invalid")
         return self
 
@@ -183,6 +197,12 @@ class _FrameworkGraphInputFields(BaseModel):
             or self.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
         ):
             raise ValueError("Approval pause requires its versioned native pause preparation")
+        if FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY in self.feature_flags and (
+            type(self.feature_flags[FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY]) is not int
+            or self.feature_flags[FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY] != 1
+            or self.feature_flags.get(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY) != FRAMEWORK_APPROVAL_PAUSE_VERSION
+        ):
+            raise ValueError("Approval checkpoint pause requires its versioned approval preparation")
         return self
 
     @property
@@ -194,6 +214,8 @@ class _FrameworkGraphInputFields(BaseModel):
     @property
     def required_message_stage_version(self):
         version = self.feature_flags.get("tool_projection_version")
+        if FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY in self.feature_flags:
+            return 39
         if FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY in self.feature_flags:
             return 37
         if FRAMEWORK_PAUSE_VERSION_KEY in self.feature_flags:
@@ -257,6 +279,10 @@ class FrameworkPreparedGraphInputAsset(_FrameworkGraphInputFields):
         if (approval_pause_version != self.feature_flags.get(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY)
             or (approval_pause_version is not None and type(approval_pause_version) is not int)):
             raise ValueError("Approval pause eligibility differs from its original runtime preparation")
+        checkpoint_pause_version = context.get(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY)
+        if (checkpoint_pause_version != self.feature_flags.get(FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY)
+            or (checkpoint_pause_version is not None and type(checkpoint_pause_version) is not int)):
+            raise ValueError("Approval checkpoint pause differs from its original runtime preparation")
         if STRUCTURED_OUTPUT_VERSION_KEY in context or "structured_output_version" in self.feature_flags:
             version = require_structured_output_version(context.get(STRUCTURED_OUTPUT_VERSION_KEY))
             if version is None or version != self.feature_flags.get("structured_output_version"):

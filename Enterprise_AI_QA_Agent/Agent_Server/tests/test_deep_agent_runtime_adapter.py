@@ -1942,15 +1942,25 @@ async def test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner
         await runtime.resume_turn(session, paused.snapshot, "operator resumed")
     assert len(adapter_requests) == 1
 
-    async def reject_original_graph_input_rewrite(_asset):
-        raise AssertionError("A pause resume must not rewrite the original frozen graph input")
+    continuation_inputs = []
+    original_input = parse_graph_input_asset(graph_inputs[0])
+
+    async def capture_continuation_input(asset):
+        # Stage36 persists the new owner's preparation separately. The
+        # original invocation/topology remains immutable and is not replaced.
+        parsed = parse_graph_input_asset(asset)
+        assert parsed.runtime_preparation.identity == resumed_identity
+        assert parsed.model_dump(exclude={"runtime_preparation", "asset_sha256"}) == original_input.model_dump(
+            exclude={"runtime_preparation", "asset_sha256"})
+        assert parse_graph_input_asset(graph_inputs[0]) == original_input
+        continuation_inputs.append(parsed)
 
     continuation_options = {
         "framework_graph_input": graph_inputs[0],
         "projection_identity": resumed_identity,
     }
     if rewrite_callback:
-        continuation_options["on_graph_input"] = reject_original_graph_input_rewrite
+        continuation_options["on_graph_input"] = capture_continuation_input
     with framework_owner_scope(next_owner):
         resumed = await runtime.resume_turn(session, paused.snapshot, "operator resumed", **continuation_options)
 
@@ -1965,6 +1975,7 @@ async def test_bound_paused_snapshot_resumes_original_checkpoint_under_new_owner
     assert graph_inputs[0]["runtime_preparation"]["identity"]["binding"] == binding.model_dump(mode="json")
     assert len(graph_inputs) == 1
     assert parse_graph_input_asset(graph_inputs[0]).runtime_preparation.identity == first_identity
+    assert len(continuation_inputs) == int(rewrite_callback)
 
 
 @pytest.mark.asyncio

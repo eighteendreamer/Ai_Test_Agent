@@ -1723,7 +1723,10 @@ async def test_new_approval_pause_eligibility_is_server_prepared_and_unchanged_a
     initial = parse_graph_input_asset(stage.source_manifest["graph_input_asset"])
     version = initial.feature_flags.get("framework_approval_pause_version")
     assert version == (1 if enabled else None)
-    assert initial.required_message_stage_version == (37 if enabled else 32)
+    assert initial.required_message_stage_version == (39 if enabled else 32)
+    checkpoint_version = initial.feature_flags.get("framework_approval_checkpoint_pause_version")
+    assert checkpoint_version == (1 if enabled else None)
+    assert initial.runtime_preparation.initial_state["context_bundle"].get("framework_approval_checkpoint_pause_version") == checkpoint_version
     assert initial.runtime_preparation.initial_state["context_bundle"].get("framework_approval_pause_version") == version
     h.runtime._deep_agent_pause_requests_enabled = not enabled
     monitor = asyncio.create_task(asyncio.Event().wait())
@@ -1734,6 +1737,7 @@ async def test_new_approval_pause_eligibility_is_server_prepared_and_unchanged_a
         current = h.stages.get(h.initial_task_id, h.session_id)
         approval = parse_graph_input_asset(current.source_manifest["approval_graph_inputs"][task.id]["graph_input_asset"])
         assert approval.feature_flags.get("framework_approval_pause_version") == version
+        assert approval.feature_flags.get("framework_approval_checkpoint_pause_version") == checkpoint_version
         assert current.source_manifest["graph_input_asset"] == stage.source_manifest["graph_input_asset"]
         assert current.schema_version == stage.schema_version
     finally:

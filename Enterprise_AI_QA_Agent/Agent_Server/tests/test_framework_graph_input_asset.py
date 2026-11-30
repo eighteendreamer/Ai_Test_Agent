@@ -274,6 +274,69 @@ def test_approval_pause_eligibility_is_frozen_in_prepared_stage37(changed):
         assert _native_schema_input(raw, source) == value
 
 
+@pytest.mark.parametrize("changed", [None, "missing_marker", "missing_eligibility", "bool_flag", "future_flag"])
+def test_approval_checkpoint_pause_requires_stage39_and_frozen_preparation(changed):
+    from src.schemas.framework_approval import approval_value_hash
+    from src.schemas.framework_graph_input import parse_graph_input_asset
+    from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+    from src.runtime.task_deferred import TaskDeferred
+    from tests.test_runtime_binding_persistence import make_binding
+    from src.application.deep_agents.runtime_adapter import _native_schema_input
+    from src.schemas.runtime_binding import RuntimeCheckpointSource
+
+    asset = prepared_graph_input(make_binding("session-1", "turn-1"), "trace-1")
+    raw = asset.model_dump(mode="json")
+    flags, context = raw["feature_flags"], raw["runtime_preparation"]["initial_state"]["context_bundle"]
+    flags.update(read_only_filesystem=False, cognitive_planning=False, cognitive_subagents=False, governed_tools=True,
+        framework_pause_version=1, framework_approval_pause_version=1, framework_approval_checkpoint_pause_version=1)
+    context.update(framework_pause_version=1, framework_approval_pause_version=1, framework_approval_checkpoint_pause_version=1)
+    if changed == "missing_marker":
+        context.pop("framework_approval_checkpoint_pause_version")
+    elif changed == "missing_eligibility":
+        flags.pop("framework_approval_pause_version")
+        context.pop("framework_approval_pause_version")
+    elif changed in {"bool_flag", "future_flag"}:
+        flags["framework_approval_checkpoint_pause_version"] = True if changed == "bool_flag" else 2
+    raw["asset_sha256"] = approval_value_hash({k: v for k, v in raw.items() if k != "asset_sha256"})
+    if changed is not None:
+        with pytest.raises(ValueError):
+            parse_graph_input_asset(raw)
+    else:
+        parsed = parse_graph_input_asset(raw)
+        assert parsed.required_message_stage_version == 39
+        with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+            FrameworkWorkerCapabilities("a"*64, True, message_stage_max_version=38).require_message_stage(39)
+        FrameworkWorkerCapabilities("a"*64, True).require_message_stage(39)
+        source = RuntimeCheckpointSource(binding=asset.runtime_preparation.identity.binding, owner_epoch=1,
+            task_id="source-task", attempt_id="source-attempt", worker_id="source-worker")
+        assert _native_schema_input(raw, source) == parsed
+
+
+@pytest.mark.parametrize("changed", [None, "legacy_format", "boundary", "resume_type", "resume_turn", "hash"])
+def test_approval_checkpoint_pause_codec_preserves_decision_authority(changed):
+    from src.schemas.framework_graph_input import FrameworkNativePause
+
+    raw = {"schema_version": 2, "protocol": "enterprise_ai_qa_agent.framework_pause.v1", "turn_id": "turn-1",
+        "boundary": "waiting_approval", "reason": "hold", "interrupt_id": "native-review", "checkpoint_id": "checkpoint",
+        "task_id": "native-tools", "task_name": "tools", "task_path": ["pull", "tools"],
+        "resume_value": {"type": "framework_approval_checkpoint_resume", "turn_id": "turn-1", "interrupts_sha256": "a"*64}}
+    if changed == "legacy_format":
+        raw["schema_version"] = 1
+    elif changed == "boundary":
+        raw["boundary"] = "before_model"
+    elif changed == "resume_type":
+        raw["resume_value"]["type"] = "approve"
+    elif changed == "resume_turn":
+        raw["resume_value"]["turn_id"] = "other-turn"
+    elif changed == "hash":
+        raw["resume_value"]["interrupts_sha256"] = "invalid"
+    if changed is not None:
+        with pytest.raises(ValueError):
+            FrameworkNativePause.model_validate(raw)
+    else:
+        assert FrameworkNativePause.model_validate(raw).model_dump(mode="json") == raw
+
+
 @pytest.mark.parametrize("field", ["resume_value", "task_path", "checkpoint_id"])
 def test_framework_native_pause_identity_rejects_checkpoint_or_resume_drift(field):
     from src.schemas.framework_graph_input import FrameworkNativePause

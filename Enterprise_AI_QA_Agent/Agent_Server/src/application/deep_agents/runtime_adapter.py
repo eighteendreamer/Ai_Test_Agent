@@ -52,6 +52,7 @@ class DeepAgentRuntimeRequest:
     pause_probe: Callable[[], Awaitable[tuple[bool, str]]] | None = None
     resume: dict[str, Any] | None = None
     continue_from_checkpoint: bool = False
+    resume_approval_checkpoint: dict[str, Any] | None = None
     structured_output_version: int | None = None
     summary_coverage_version: int | None = None
 
@@ -281,6 +282,8 @@ class DeepAgentRuntimeAdapter:
                 outcome = await invoke_and_audit_framework_graph(agent=agent, invoke_input=invoke_input,
                     invoke_config=invoke_config, checkpointer=checkpointer, execution_owner=execution_owner,
                     model_call_policy=self._model_call_policy, execution_deadline=execution_deadline,
+                    approval_checkpoint_pause_enabled=request.context.get("framework_approval_checkpoint_pause_version") == 1,
+                    pause_probe=request.pause_probe, resume_approval_checkpoint=request.resume_approval_checkpoint,
                     invoke_with_events=(lambda options: _invoke_with_subagent_events(agent, invoke_input, invoke_config,
                         on_event=request.on_subagent_event, on_model_chunk=request.on_model_chunk,
                         persistence_options=options))
@@ -612,7 +615,7 @@ def _native_schema_input(graph_input, source):
     """Validate frozen topology before any source-only store or model I/O."""
     from src.schemas.framework_graph_input import (
         FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkPreparedGraphInputAsset,
-        FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY,
+        FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY,
     )
     from src.schemas.runtime_binding import RuntimeCheckpointSource
 
@@ -626,7 +629,7 @@ def _native_schema_input(graph_input, source):
     topology = {"read_only_filesystem", "cognitive_planning", "cognitive_subagents", "governed_tools"}
     if (set(flags) - topology - {"tool_projection_version", "verification_projection_version", "result_projection_version",
         "terminal_event_projection_version", "structured_output_version", "summary_coverage_version", "harness_settings_version",
-        FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY}
+        FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_CHECKPOINT_PAUSE_KEY}
         or any(type(flags.get(key)) is not bool for key in topology)):
         raise DeepAgentRuntimeError("Native reader does not support the original harness schema flags")
     if FRAMEWORK_PAUSE_VERSION_KEY in flags and (
