@@ -38261,3 +38261,27 @@ $env:RUN_LIVE_POSTGRES_TESTS=''1''; $env:RUN_LIVE_REDIS_TESTS=''1''; $env:DATABA
 | A3；H06；§10.1、§11 | §998 | 既有 `browser_resource_cleanup`、`docker_resource_cleanup`、cleanup receipt/query/entrypoint 与 allocation 边界 | 真实 PG19/Redis15 121 项通过，无 skip；无源码修改 | A3 其它资源类型与长时/并发外部过程验收；B/C/D/E/F、真实供应商/跨主机/生产发布门 | 待本轮提交 |
 
 本节只关闭上述 Browser/Docker 清理查询与提交契约的当前回归出口，不关闭 A3 总体或全系统目标。
+
+
+## 1000. v4 A3／H06、§10.1、§11：通用 cleanup worker 与 Memgraph 资源收尾边界复验（2026-12-01）
+
+承接§998。继续核对 A3 的资源清理 worker：Redis orphan lease → cleanup stream → 外部 adapter → durable receipt → quota/finalization 的顺序、重复领取、取消、PG commit 后 Redis 失败、失败重投和 terminal ACK 规则。未引入新调度或 fallback；原有 `ResourceCleanupTaskHandler` 保持“外部 adapter 成功后 receipt 提交失败不重复执行 adapter，下一次只补 finalization”的唯一投影。
+
+真实验证使用现有 bigdata-major PG19/QA_Agent、Redis DB15，未改共享配置、时钟、TTL、ACL、数据或服务。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS=''1''; $env:RUN_LIVE_REDIS_TESTS=''1''; $env:DATABASE__POSTGRES_HOST=''127.0.0.1''; $env:DATABASE__POSTGRES_PORT=''5432''; $env:DATABASE__POSTGRES_DATABASE=''QA_Agent''; $env:DATABASE__REDIS_URL=''redis://127.0.0.1:6379/15''
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_resource_cleanup_worker.py -q -rs --tb=short --junitxml=.codex-logs/framework-a3-cleanup-worker-live-step1000.xml
+# 54 passed / 7.10s，无 skip/deselect
+
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_memgraph_resource_cleanup.py tests/test_resource_cleanup_worker.py -q -rs --tb=short --junitxml=.codex-logs/framework-a3-memgraph-cleanup-consumers-step1000.xml
+# 38 passed、24 skipped；24项中包含6项真实 Memgraph 连接测试和依赖 live PostgreSQL 的重复参数。
+```
+
+Memgraph 真实连接测试要求 `RUN_LIVE_RECORDING_MEMGRAPH=1` 和已存在的隔离端口；当前没有该隔离实例，且用户明确要求优先复用现有环境、不要为缺少环境反复新拉镜像，因此本轮保留 skip，不将替身绿色结果当真实 Memgraph 验收。没有新镜像、容器或外部服务目标。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3；H06；§10.1、§11 | §1000 | 既有 `resource_cleanup_worker`、receipt/CAS、Redis orphan cleanup 与 Memgraph close 端口 | PG19/Redis15真实54绿；内存/受控端口38绿；Memgraph真实连接6项未运行并明确skip | Memgraph隔离实例连接验收、A3其它资源类型长时/并发外部过程、B/C/D/E/F及真实供应商/跨主机/生产发布门 | 待本轮提交 |
+
+本节只关闭通用 cleanup worker 的当前回归出口，不关闭 A3 总体。
