@@ -38308,3 +38308,22 @@ $env:RUN_LIVE_POSTGRES_TESTS=''1''; $env:RUN_LIVE_REDIS_TESTS=''1''; $env:DATABA
 | B/C；H08/H09；§5.1、§6.3、§9.2 | §1001 | context/transcript、model policy/calls 既有入口与账本 | 真实 PG19/Redis15 146绿，无 skip | 真实供应商/四协议费用与容量、跨主机、D/E/F发布门及完整系统门 | 待本轮提交 |
 
 本节关闭的是当前公共上下文／预算消费者回归出口，不宣称 B/C 总体或全系统完成。
+
+
+## 1002. v4 A3／H06、§10.1、§11：复用 bigdata-major Memgraph 的真实连接释放验收（2026-12-01）
+
+承接§1000。本轮只读检查确认用户现有 `bigdata-major` 内已有 `Memgraph` 容器，镜像为 `memgraph/memgraph:latest`，宿主端口 `127.0.0.1:7687`。复用该实例运行真实连接生命周期测试，不拉镜像、不创建容器、不写入业务图数据；测试仅执行 `RETURN 1 AS value`，验证六类已有 owner（ToolRuntime、安全图 runtime、Knowledge、Recording、UI graph）关闭后 Bolt 连接释放、driver 置空且重复 close 幂等。
+
+```powershell
+$env:RUN_LIVE_RECORDING_MEMGRAPH=''1''; $env:MEMGRAPH_CLEANUP_TEST_PORT=''7687''; $env:RUN_LIVE_POSTGRES_TESTS=''1''; $env:RUN_LIVE_REDIS_TESTS=''1''
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_memgraph_resource_cleanup.py -q -rs --tb=short --junitxml=.codex-logs/framework-a3-memgraph-live-step1002.xml
+# 8 passed / 5.77s，无 skip/deselect
+```
+
+证据范围是现有 Memgraph 连接／关闭边界，不是业务图数据完整性、真实领域 Runner、供应商或生产发布验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3；H06；§10.1、§11 | §1002 | 既有 Memgraph owner close 生命周期 | 复用 bigdata-major 真实 Memgraph，8 passed，无 skip | A3 其它长时/并发外部资源、B/C/D/E/F、真实供应商/跨主机/生产发布门 | 待本轮提交 |
+
+本节关闭 Memgraph 连接释放的当前真实回归出口，不关闭 A3 总体。
