@@ -37854,3 +37854,21 @@ TDD过程保留多轮失败：初始公共红1失败；放宽任务类型后暴�
 ```
 
 该结果证明公共审批暂停后的successor可在独立Worker中重获owner、读取原审批来源和stage37材料并完成同一native graph；仍未覆盖fresh Worker执行中的OS强杀、失租后reconciliation、late retry、兄弟审批并存。未拉镜像、未新建容器或服务，整体goal active。
+
+
+## 977. v4 §11/H10、A2-2：公共审批暂停 successor 的 OS强杀红测（2026-11-30）
+
+承接§976。为不把审批producer强杀设施误套到`manual_resume`，在既有`framework_worker_process`增加测试专用`before_resume` Redis gate，并扩展公共审批暂停测试的`kill`分支：父进程暂停并提交successor，fresh Worker应进入resume执行入口，父进程随后OS terminate、让原owner失租，再验证recovery_required/后继唯一性。
+
+实际红测命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_approval_pause_lifecycle.py::test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph[prepared_approval_runtime0-kill]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-public-pause-os-kill-red2-step977-20261130.xml
+```
+
+结果 **1 failed/16.63秒**：fresh Worker未进入`before_resume` gate，Redis gate等待超时；因此还没有取得OS terminate后的owner/recovery断言。该失败证明当前冷Worker入口的可观测执行边界尚未接通，不能伪称OS强杀验收通过。代码/测试为未提交TDD草稿，下一步先查明Worker为何未进入manual_resume执行，再补真实terminate→失租→reconciliation路径；不改共享服务、时钟、租约或超时配置。
+
+
+### §977 诊断补充
+
+将gate等待从30秒扩至测试观察窗口后，仍只见子进程`framework_test_worker_entered`，没有`framework_test_worker_fixtures_loaded`，父进程观察到`alive=True、exitcode=None`后清理。宿主只读free memory约3.04GiB；未见业务锁等待、Redis/PG配置或租约变更。故当前证据把问题定位到fresh Worker重型fixture import/启动阶段，尚未进入manual_resume dispatcher，不能把它写成审批恢复逻辑失败；OS terminate→失租→reconciliation断言尚未取得。红测XML与diagnostic XML均保留，下一步拆出独立import gate再测业务入口。

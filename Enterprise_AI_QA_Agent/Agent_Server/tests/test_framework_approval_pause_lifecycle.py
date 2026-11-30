@@ -21,7 +21,7 @@ from tests.test_framework_approval_continuation import claim_decision, receipt
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("cold_worker", [False, True])
+@pytest.mark.parametrize("cold_worker", [False, True, "kill"])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
@@ -38,6 +38,8 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
     entered, release = asyncio.Event(), asyncio.Event()
     execution = None
     pause_probe = None
+    process = None
+    queue = None
     try:
         b = await claim_decision(h)
         await h.sessions.execute_claimed_approval(b, ownership_monitor=monitor)
@@ -86,11 +88,10 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             successor_id = resumed.json().get("task_id") or resumed.json().get("id") or resumed.json().get("task", {}).get("id")
             assert successor_id, resumed.text
             successor = None
-            process = None
-            queue = None
             if cold_worker:
                 from tests.framework_worker_diagnostics import framework_worker_process
 
+                h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:approval-pause-cold:v2"
                 queue = RedisTaskQueue(h.settings.database.redis_url,
                     stream=h.settings.orchestration.agent_task_v2_stream,
                     group="approval-pause-cold-worker", client=h.redis)
@@ -98,13 +99,33 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 from tests.test_framework_approval_recovery import outbox
 
                 await queue.enqueue(outbox(h, successor_id)["payload"])
+                pause_at = "before_resume" if cold_worker == "kill" else "none"
                 process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
-                    args=(h.settings, h.prefix, h.binding, "none", None, h.worker_tool_key))
+                    args=(h.settings, h.prefix, h.binding, pause_at, None, h.worker_tool_key))
                 process.start()
-                await asyncio.to_thread(process.join, 60)
-                assert not process.is_alive() and process.exitcode == 0
-                successor = await h.tasks.get(successor_id)
-                assert successor.status == "completed", successor.model_dump(mode="json")
+                if cold_worker == "kill":
+                    try:
+                        reached = await h.redis.blpop(f"{h.prefix}:control:entered", timeout=90)
+                    except Exception as exc:
+                        raise AssertionError(
+                            f"manual_resume worker gate failed: alive={process.is_alive()} "
+                            f"exitcode={process.exitcode} error={type(exc).__name__}"
+                        ) from exc
+                    assert reached is not None and reached[1] == "before_resume"
+                    running = await h.tasks.get(successor_id)
+                    assert running.status == "running"
+                    process.terminate()
+                    await asyncio.to_thread(process.join, 15)
+                    assert not process.is_alive() and process.exitcode != 0
+                    assert await h.tasks.renew_turn_execution(h.session_id, running.lease_token, 0)
+                    expired = await h.tasks.claim(successor_id, worker_id="approval-pause-expiry", expected_binding=h.binding)
+                    assert expired.status == "recovery_required", expired.model_dump(mode="json")
+                    successor = expired
+                else:
+                    await asyncio.to_thread(process.join, 60)
+                    assert not process.is_alive() and process.exitcode == 0
+                    successor = await h.tasks.get(successor_id)
+                    assert successor.status == "completed", successor.model_dump(mode="json")
             else:
                 successor = await h.tasks.claim(successor_id, worker_id="approval-pause-resume", expected_binding=h.binding)
                 assert successor.status == "claimed", {"status": successor.status, "error_code": successor.error_code,
@@ -115,6 +136,10 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 await h.tasks.finish(successor, status="completed", result_status="completed")
                 assert final.session.status.value == "completed"
             assert [value for value, _ in h.effects] == ["B", "A"]
+            if cold_worker == "kill":
+                assert not [item for item in await h.store.list_events(h.session_id)
+                    if item.type == "turn.completed" and item.payload.get("turn_id") == h.binding.turn_id]
+                return
             if not cold_worker:
                 assert len(h.adapter_requests) == 3
             events = await h.store.list_events(h.session_id)
@@ -125,16 +150,17 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             assert await h.store.list_events(h.session_id) == events
             if not cold_worker:
                 assert len(h.adapter_requests) == 3
-            if queue is not None:
-                await queue.close()
-            if process is not None:
-                process.close()
     finally:
         release.set()
         try:
             if execution is not None:
                 await asyncio.wait_for(asyncio.shield(execution), 20)
         finally:
+            if process is not None and process.is_alive():
+                process.terminate()
+                await asyncio.to_thread(process.join, 10)
+            if queue is not None:
+                await queue.close()
             if pause_probe is not None:
                 h.runtime.unregister_pause_probe(h.session_id, pause_probe)
             monitor.cancel()

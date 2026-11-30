@@ -172,6 +172,14 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *,
                 await pause()
                 return result
             FrameworkMessageStages.projected_approval = projected_and_pause
+        elif pause_at == "before_resume":
+            actual_resume = sessions.execute_claimed_resume
+
+            async def resume_and_pause(*args, **kwargs):
+                await pause()
+                return await actual_resume(*args, **kwargs)
+
+            sessions.execute_claimed_resume = resume_and_pause
         elif pause_at == "settlement_after_claim":
             claim = tasks.claim
             async def claim_and_pause(*args, **kwargs):
