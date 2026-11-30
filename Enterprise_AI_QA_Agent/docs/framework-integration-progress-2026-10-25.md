@@ -37973,3 +37973,14 @@ E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_controlled_c
 ```
 
 覆盖 execution/history/load 开关隔离、release/formal/framework前置、原始模型/Job/Object端口复用、repark兼容字段保持关闭、submission policy格式和拒绝未知配置。该结果只关闭当前配置合同门，E/F真实formal业务、供应商/跨主机/生产发布仍开放。
+
+
+## 986. v4 H07／§11、§13.3：自然双失租当前源码复验失败证据（2026-11-30）
+
+承接§971，按当前源码和共享`bigdata-major` PG19/Redis DB15重跑精确`natural_before_asset` fresh Worker目标：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]' -q -rs --tb=short --junitxml=.codex-logs/framework-h07-natural-double-loss-current-step986.xml
+```
+
+实际 **1 failed/117.11秒**：fresh Worker resource renew返回`lease_missing`，诊断`pttl_before_ms=-2、pttl_after_ms=-2`；随后Dispatcher报`ContinuationLeaseLostError`，Fenced saver拒绝owner/checkpoint写入，`result-frozen` gate未到。该失败是H07短租约首因的当前真实证据，不能通过放宽断言、延长租约或忽略messages掩盖；审批OS强杀之外的自然租约出口仍未关闭。
