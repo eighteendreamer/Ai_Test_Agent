@@ -37949,3 +37949,15 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 ```
 
 关闭当前C三个跨层消费者门；H07自然短租约、fresh Worker OS强杀、跨主机、身份和D/E/F发布门仍开放。
+
+
+## 984. v4 D／§12.2、§13.3 H11、§15：代码审查规则/config合同 live门复验（2026-11-30）
+
+承接§917，先运行默认入口得到21 passed/24 skipped，未把skip算通过；随后开启共享PG/Redis live门复验同一规则、配置、质量capture和CLI读者组：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_verification_rules_reader.py tests/test_configured_review_quality_contract.py tests/test_code_review_quality_capture.py tests/test_code_review_execution_cli.py tests/test_code_review_quality_capture_cli.py tests/test_code_review_quality_failure_cli.py tests/test_code_review_recovery_followup_cli.py tests/test_code_review_stream_cli.py tests/test_configured_code_review_quality_cli.py -q -rs --tb=short --junitxml=.codex-logs/framework-d-code-review-config-live2-step984.xml
+# 28 passed/33.04秒，17 skipped，0 failure/error
+```
+
+17 skip均为真实环境缺口：独立PG/MySQL/RustFS/Redis与自有API/Worker进程、配置provider费用/endpoint授权；没有修改skip条件或伪造通过。该结果关闭D规则/config/capture当前live可执行部分，D生产CLI和正式供应商门仍开放。
