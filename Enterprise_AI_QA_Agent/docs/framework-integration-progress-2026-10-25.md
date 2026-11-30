@@ -37913,3 +37913,15 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 ```
 
 覆盖 receipt durable intent、Redis ACK未知、只读观察、target identity、PG commit ACK loss、并发修复、独立producer退出、settlement/recovery和禁止重写原始内容。该结果关闭当前case embedding replica receipt/reconciliation三模块回归出口，不扩大为A3总体或全系统完成。
+
+
+## 981. v4 A3／H06／§10.1、§11：vector rebuild 八参数同命令矩阵闭合（2026-11-30）
+
+承接§978，使用共享`bigdata-major` PG19/QA_Agent、pgvector0.8.7、Redis8.12/RediSearch2.10.20 DB0，一条命令同环境运行完整`test_live_vector_rebuild_task_pipeline.py`八参数矩阵：正常完成、PG终态后强杀、任务取消、激活后取消、Worker强杀、复制后强杀、验证后强杀、激活后强杀。
+
+```powershell
+$env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_live_vector_rebuild_task_pipeline.py -q -rs --tb=short --junitxml=.codex-logs/framework-a3-vector-rebuild-full-matrix-step981.xml
+# 8 passed/27.40秒，0 skip/error/failure
+```
+
+该命令闭合当前 A3 vector rebuild 八窗口同环境矩阵；A3其它资源类型、H07、A2 OS强杀、B/C/D/E/F和全系统发布门继续开放。
