@@ -3209,3 +3209,10 @@ probe，只证明A/B效果各一次、已应用回执与before_model持久暂停
 唯一继续；重复resume按原idempotency返回，不新增工具/审批决定。claim、owner、
 snapshot、message-stage和原调用绑定均在事务内复核。旧/未标记审批输入仍拒绝。
 该闭环尚未覆盖兄弟审批并存、冷Worker/OS强杀后公共恢复及个人操作者身份。
+
+
+§990 审批暂停的结果资产后强杀沿同一个message stage主链定位侧分支，
+pause_resume_origin_input验证首个审批调用的冻结材料；恢复仍只能以原资产
+发布pause_finalizing，复用唯一finalizer。原任务不重领、不重置；晚到原任务及
+已完成后继只确认既有事实。真实Outbox/独立Worker强杀、finalizer及ACK-only
+已验收；资产前空窗、连续暂停、个人身份及H07不据此宣称通过。

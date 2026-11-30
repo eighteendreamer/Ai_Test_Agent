@@ -104,7 +104,18 @@ def require_pause_resume_link(stage, task):
 def _pause_message_predecessor(stage, task_id):
     if not stage.pause_resumes or stage.pause_resumes[-1].task_id != task_id:
         return None
-    return stage.pause_resumes[0].predecessor_task_id
+    predecessor = stage.pause_resumes[0].predecessor_task_id
+    if predecessor in ((stage.source_manifest or {}).get("approval_graph_inputs") or {}):
+        # Approval invocations are side continuations of the current message,
+        # just as pause invocations are. Validate their frozen source before
+        # anchoring at the message chain; neither side task replaces that chain.
+        pause_resume_origin_input(stage)
+        predecessor = stage.task_id
+        for recovery in stage.recoveries:
+            if recovery.predecessor_task_id != predecessor:
+                break
+            predecessor = recovery.task_id
+    return predecessor
 
 
 def pause_resume_origin_input(stage):

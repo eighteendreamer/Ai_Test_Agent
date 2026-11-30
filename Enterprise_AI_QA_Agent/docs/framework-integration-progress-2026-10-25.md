@@ -38007,3 +38007,28 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 结果：Redis TIME连续递增；初始PTTL1984ms，逐步到41ms；随后key不存在、PTTL=-2，但registry score仍为原定过期时间；调用`reap_expired`后`reaped_count=1`、cleanup stream新增1、registry score移除。没有提前REAP、没有时间跳跃、没有脚本误删；key按Redis TTL自然过期后才被REAP处理。
 
 因此H07当前根因进一步收敛：fresh Worker/业务阶段使用2秒资源lease时，lease在续租前自然到期，`renew_with_diagnostics`按合同返回`lease_missing`；不能把它修成忽略失租或盲目延长租约。后续应对照Worker启动/业务阶段的续租调度边界，设计满足v4安全租约契约的修复与回归。样本使用唯一前缀并完成cleanup，不改共享配置/时钟/租约参数。
+
+
+## 990. v4 §11／A2-2/A2-3／H10：审批暂停结果资产后强杀的唯一投影恢复（2026-11-30）
+
+承接§974–977及§989，基线8bcc671a6。先审阅Dispatcher未提交的提前heartbeat草稿，确认既有日志已有成功续租，不能据单次TTL样本认定BEGIN前无monitor为根因；保存差异至私有withdrawn-monitor-hypothesis-step990.patch后撤回本轮自身草稿，不改已提交Dispatcher。原v3草稿及私有日志保留。
+
+更正历史推断（不删除原失败）：§977的60/90秒BLPOP受fixture客户端5秒socket timeout限制，不能据此断定import卡住。复用test_framework_task_control.wait_gate的1秒BLPOP与30秒总期限，并在spawn之前完成正式Outbox relay；RedisTaskQueue原group起点是0，并非$。删除新增worker_ready依赖，避免一次run_once先poll后入队的竞态；修正expiry调用归属到SessionStore、按AgentTaskAccepted.task.id读取，并严格只计同Turn且session_status=completed的最终事件。原三个分支3 passed/36.28秒，XML framework-approval-pause-wait-step990.xml。
+
+新行为先红：新增真实after_asset OS terminate后恢复测试，原实现1 failed/19.92秒；增加既有恢复日志诊断后1 failed/18.63秒，reason为Pause resume recovery differs from its message and pause lineage。根因是审批与pause都是message stage侧分支，_pause_message_predecessor却把首个审批任务ID当作消息主链ID。参考同文件pause_resume_origin_input冻结审批codec与既有message recovery链：验证原审批准备，再沿既有主链定位侧分支锚点；正常stage校验、准入、claim共用此规则，不复制finalizer、不增加调度、不放开外来message。最小修正目标1 passed/30.32秒。
+
+完整测试继续使用bigdata-major PG19/QA_Agent、pgvector0.8.7、Redis DB15，没有拉镜像、新容器、服务重启、共享配置/时钟变更或付费请求。新强杀分支通过真实Outbox→Redis→独立Worker持久原资产，确认进程死亡并让原owner失租后，ensure发布唯一pause_finalizing后继；第二个独立Worker禁止图/模型/工具/分类/Verification，只补唯一finalizer；第三个独立Worker禁止finalizer，对原任务和完成后继迟到重投做ACK-only检查。原资产、stage、事件与调用计数保持，原任务仍recovery_required，外来消息锚点拒绝。
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'
+$env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_task_control.py 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[asset_before_commit]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-consumers-step990.xml
+# 24 passed/154.04秒，0 failed/error/skip/deselect
+```
+
+P0原精确样本继续严格比较原生messages，没有改比较器；覆盖官方固定SDK、真实PG/Redis和独立OS进程，模型与inspect_value业务工具仍为受控fixture，不代表付费供应商/领域Runner验收。§980的pgvector0.7为记录笔误，实际共享版本0.8.7。§989单个无续租样本既不能排除间歇时钟跳跃，也不能证明§986首因；其cleanup调用不是删除全部namespace的证据，H07仍开放。下一步核查审批恢复的原调用消费与快照created_at绕过，完整阶段与身份/真实供应商/跨主机/生产发布门仍开放，整体goal active。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11、A2-2/A2-3、H10；P0严格回归 | §990，承接§974–977 | framework_message_stages；approval_pause_lifecycle；task_control；runtime-route-controls | 真实资产后强杀红→绿；三独立Worker finalizer/ACK-only；跨层24通过；compileall/diff检查 | 资产前强杀、连续暂停、原调用/快照时间、H07及全系统发布门 | 本节五文件同一提交，ID见交付及Git log |

@@ -18,17 +18,19 @@ from tests.test_framework_approval_projection import projection_harness
 from tests.test_framework_approval_runtime import fresh_runtime_harness
 from tests.test_framework_approval_graph_input import prepared_approval_runtime
 from tests.test_framework_approval_continuation import claim_decision, receipt
+from tests.test_framework_task_control import wait_gate
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("cold_worker", [False, True, "kill"])
+@pytest.mark.parametrize("cold_worker", [False, True, "kill", "kill_after_asset"])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
 async def test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph(
-    prepared_approval_runtime, cold_worker, monkeypatch,
+    prepared_approval_runtime, cold_worker, monkeypatch, caplog,
 ):
     h = prepared_approval_runtime
+    caplog.set_level("INFO", logger="src.runtime.framework_message_recovery")
     h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
     h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
     app = FastAPI()
@@ -83,46 +85,98 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             original = parse_graph_input_asset(stage.source_manifest["approval_graph_inputs"][a.id]["graph_input_asset"])
             assert original.runtime_preparation.identity.snapshot_id == snapshot.id
             assert stage.schema_version == 37 and "runtime_result_asset" not in stage.source_manifest
+            if cold_worker:
+                h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:approval-pause-cold:v2"
             resumed = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "approval-pause-continue"})
             assert resumed.status_code == 202, resumed.text
-            successor_id = resumed.json().get("task_id") or resumed.json().get("id") or resumed.json().get("task", {}).get("id")
+            successor_id = resumed.json()["task"]["id"]
             assert successor_id, resumed.text
             successor = None
             if cold_worker:
                 from tests.framework_worker_diagnostics import framework_worker_process
 
-                h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:approval-pause-cold:v2"
                 queue = RedisTaskQueue(h.settings.database.redis_url,
                     stream=h.settings.orchestration.agent_task_v2_stream,
                     group="control-v2", client=h.redis)
                 await queue.connect()
-                pause_at = "before_resume" if cold_worker == "kill" else "none"
+                from tests.test_framework_approval_recovery import outbox
+
+                # The one-shot Worker must find the exact durable successor
+                # delivery on its first poll, including after a cold import.
+                assert outbox(h, successor_id)["stream"] == queue.stream
+                assert await h.outbox.relay_once(queue) == 1
+                kill_worker = cold_worker in {"kill", "kill_after_asset"}
+                pause_at = ("after_asset" if cold_worker == "kill_after_asset"
+                    else "before_resume" if kill_worker else "none")
                 process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
                     args=(h.settings, h.prefix, h.binding, pause_at, None, h.worker_tool_key))
                 process.start()
-                ready = await h.redis.blpop(f"{h.prefix}:framework-worker-ready", timeout=60)
-                assert ready is not None and ready[1] == "ready"
-                from tests.test_framework_approval_recovery import outbox
-
-                await queue.enqueue(outbox(h, successor_id)["payload"])
-                if cold_worker == "kill":
-                    try:
-                        reached = await h.redis.blpop(f"{h.prefix}:control:entered", timeout=90)
-                    except Exception as exc:
-                        raise AssertionError(
-                            f"manual_resume worker gate failed: alive={process.is_alive()} "
-                            f"exitcode={process.exitcode} error={type(exc).__name__}"
-                        ) from exc
-                    assert reached is not None and reached[1] == "before_resume"
+                if kill_worker:
+                    reached = await wait_gate(h.redis, f"{h.prefix}:control:entered", 30, process=process)
+                    assert reached is not None and reached[1] == pause_at
                     running = await h.tasks.get(successor_id)
                     assert running.status == "running"
                     process.terminate()
                     await asyncio.to_thread(process.join, 15)
                     assert not process.is_alive() and process.exitcode != 0
-                    assert await h.tasks.renew_turn_execution(h.session_id, running.lease_token, 0)
+                    assert await h.store.renew_turn_execution(h.session_id, running.lease_token, 0)
                     expired = await h.tasks.claim(successor_id, worker_id="approval-pause-expiry", expected_binding=h.binding)
                     assert expired.status == "recovery_required", expired.model_dump(mode="json")
                     successor = expired
+                    if cold_worker == "kill_after_asset":
+                        from tests.test_framework_partial_projection_recovery import reap_dead_worker_resources
+
+                        frozen = h.stages.get(h.initial_task_id, h.session_id, include_continuations=True)
+                        original_result = frozen.source_manifest["runtime_result_asset"]
+                        assert original_result["task_id"] == running.id
+                        from src.runtime.framework_message_stages import (
+                            FrameworkMessageStageRecoveryRequired, require_pause_resume_recovery_position,
+                        )
+
+                        record = running.model_dump(mode="json")
+                        record["input_payload"] = record.pop("input")
+                        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="message and pause lineage"):
+                            require_pause_resume_recovery_position(frozen, record,
+                                message_predecessor_id="foreign-message")
+                        recovery = await h.tasks.ensure_framework_message_recovery(running.id)
+                        assert recovery is not None and recovery.parent_task_id == running.id, [
+                            getattr(record, "reason", record.getMessage()) for record in caplog.records
+                            if record.name == "src.runtime.framework_message_recovery"]
+                        assert await h.tasks.ensure_framework_message_recovery(running.id) == recovery
+                        process.close()
+                        process = None
+                        await reap_dead_worker_resources(h)
+                        calls_before = await h.redis.get(f"{h.prefix}:framework-adapter-calls")
+                        effects_before = await h.redis.get(f"{h.prefix}:framework-effects")
+                        assert await h.outbox.relay_once(queue) == 1
+                        process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+                            args=(h.settings, h.prefix, h.binding, "none", "finalize", h.worker_tool_key))
+                        process.start()
+                        await asyncio.to_thread(process.join, 60)
+                        assert not process.is_alive() and process.exitcode == 0
+                        assert (await h.tasks.get(recovery.id)).status == "completed"
+                        assert (await h.tasks.get(running.id)).status == "recovery_required"
+                        assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") == calls_before
+                        assert await h.redis.get(f"{h.prefix}:framework-effects") == effects_before
+                        recovered = h.stages.get(h.initial_task_id, h.session_id, include_continuations=True)
+                        assert recovered.phase == "projected"
+                        assert recovered.source_manifest["runtime_result_asset"] == original_result
+                        events_before = await h.store.list_events(h.session_id)
+                        process.close()
+                        process = None
+                        # Retry both the killed original and completed finalizer
+                        # through the real queue; this Worker has ACK-only rights.
+                        await queue.enqueue(outbox(h, running.id)["payload"])
+                        await queue.enqueue(outbox(h, recovery.id)["payload"])
+                        process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+                            args=(h.settings, h.prefix, h.binding, "none", "drain", h.worker_tool_key))
+                        process.start()
+                        await asyncio.to_thread(process.join, 60)
+                        assert not process.is_alive() and process.exitcode == 0
+                        assert await h.store.list_events(h.session_id) == events_before
+                        assert h.stages.get(h.initial_task_id, h.session_id, include_continuations=True) == recovered
+                        assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") == calls_before
+                        assert await h.redis.get(f"{h.prefix}:framework-effects") == effects_before
                 else:
                     await asyncio.to_thread(process.join, 60)
                     assert not process.is_alive() and process.exitcode == 0
@@ -140,14 +194,17 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             assert [value for value, _ in h.effects] == ["B", "A"]
             if cold_worker == "kill":
                 assert not [item for item in await h.store.list_events(h.session_id)
-                    if item.type == "turn.completed" and item.payload.get("turn_id") == h.binding.turn_id]
+                    if item.type == "turn.completed" and item.payload.get("turn_id") == h.binding.turn_id
+                    and item.payload.get("session_status") == "completed"]
                 return
             if not cold_worker:
                 assert len(h.adapter_requests) == 3
             events = await h.store.list_events(h.session_id)
-            assert len([item for item in events if item.type == "turn.completed"]) == 2
+            assert len([item for item in events if item.type == "turn.completed"
+                and item.payload.get("turn_id") == h.binding.turn_id
+                and item.payload.get("session_status") == "completed"]) == 1
             replay = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "approval-pause-continue"})
-            replay_id = replay.json().get("task_id") or replay.json().get("id") or replay.json().get("task", {}).get("id")
+            replay_id = replay.json()["task"]["id"]
             assert replay.status_code == 202 and replay_id == successor.id
             assert await h.store.list_events(h.session_id) == events
             if not cold_worker:
@@ -161,6 +218,8 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             if process is not None and process.is_alive():
                 process.terminate()
                 await asyncio.to_thread(process.join, 10)
+            if process is not None and not process.is_alive():
+                process.close()
             if queue is not None:
                 await queue.close()
             if pause_probe is not None:
