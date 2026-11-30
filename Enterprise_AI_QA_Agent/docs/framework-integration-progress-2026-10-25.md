@@ -37961,3 +37961,15 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 ```
 
 17 skip均为真实环境缺口：独立PG/MySQL/RustFS/Redis与自有API/Worker进程、配置provider费用/endpoint授权；没有修改skip条件或伪造通过。该结果关闭D规则/config/capture当前live可执行部分，D生产CLI和正式供应商门仍开放。
+
+
+## 985. v4 E/F／§14.1、§17.2：execution/SDK/repark/submission 配置合同回归（2026-11-30）
+
+承接§969，复验当前E/F配置合同与装配边界，未调用供应商、未启用生产路由、未改共享服务。实际命令：
+
+```powershell
+E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_controlled_case_execution_configuration.py tests/test_ai_stream_configuration.py tests/test_controlled_case_repark_reference.py tests/test_controlled_case_submission_configuration.py -q -rs --tb=short --junitxml=.codex-logs/framework-ef-config-contract-step985.xml
+# 83 passed/13.00秒，0 skip/error/failure
+```
+
+覆盖 execution/history/load 开关隔离、release/formal/framework前置、原始模型/Job/Object端口复用、repark兼容字段保持关闭、submission policy格式和拒绝未知配置。该结果只关闭当前配置合同门，E/F真实formal业务、供应商/跨主机/生产发布仍开放。
