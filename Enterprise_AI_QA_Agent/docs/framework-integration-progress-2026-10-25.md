@@ -37877,3 +37877,15 @@ TDD过程保留多轮失败：初始公共红1失败；放宽任务类型后暴�
 ### §977 worker_ready 时序诊断
 
 为排除Redis group起始ID跳过消息，在`framework_worker_process`完成`queue.connect()`后新增测试信号`<prefix>:framework-worker-ready`；父进程等待该信号后才enqueue successor。OS强杀红测仍未收到ready，子进程只输出`framework_test_worker_entered`，未到`fixtures_loaded`/queue.connect；独立临时spawn import probe则能约9秒导入`test_agent_task_dispatch`、`test_framework_approval_runtime`和`test_framework_task_control`并正常退出。当前差异收敛到pytest/spawn Worker入口上下文或资源初始化，尚未进入业务恢复；新增闸门和证据保留，未改生产队列/Redis配置。
+
+
+## 978. v4 A3／H06／§10.1、§11：共享 Memory rebuild 六窗口当前复验（2026-11-30）
+
+承接§945–§947，复用用户指定`bigdata-major`共享 PostgreSQL19/QA_Agent、pgvector0.8.7、Redis8.12/RediSearch2.10.20 DB0；不拉镜像、不新建容器、不改配置。运行既有`test_live_vector_rebuild_task_pipeline.py`六个真实节点：task取消、激活后取消、Worker强杀、复制后强杀、验证后强杀、激活后强杀。
+
+```powershell
+$env:RUN_LIVE_VECTOR_REBUILD_PIPELINE_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[task_cancel] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[task_cancel_after_activation] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_replication] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_validation] tests/test_live_vector_rebuild_task_pipeline.py::test_live_vector_rebuild_task_pipeline[worker_process_kill_after_activation] -q -x -rs --tb=short --junitxml=.codex-logs/framework-a3-vector-rebuild-six-step978-20261130.xml
+# 6 passed/19.32秒，0 skip
+```
+
+六项均沿生产Outbox→Redis stream→Worker→RediSearch链路，验证取消/强杀后不重复副本写入、终态和清理；这关闭当前六个A3向量rebuild窗口，但不代表A3全部、H07、A2或全系统完成。OS强杀红测的fresh Worker启动问题仍独立开放。
