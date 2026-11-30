@@ -10,7 +10,7 @@ import json
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.runtime_binding import RuntimeBinding
@@ -288,7 +288,15 @@ class FrameworkPauseResumeGraphInput(BaseModel):
     task_id: str = Field(min_length=1)
     attempt_id: str = Field(min_length=1)
     owner_epoch: int = Field(ge=1, strict=True)
+    invocation_source_task_id: str | None = Field(default=None, min_length=1)
     graph_input_asset: FrameworkPreparedGraphInputAsset
+
+    @model_serializer(mode="wrap")
+    def preserve_legacy_source(self, handler):
+        value = handler(self)
+        if self.invocation_source_task_id is None:
+            value.pop("invocation_source_task_id", None)
+        return value
 
 
 class FrameworkApprovalGraphInput(BaseModel):

@@ -349,13 +349,20 @@ def validate_message_stage(record):
         for task_id, original in read_message_stage_material("pause_resume_graph_inputs", originals).items():
             link = pause_links.get(task_id)
             prepared = original.graph_input_asset
+            invocation = initial
+            if original.invocation_source_task_id is not None:
+                if (stage.schema_version < 38 or not stage.pause_resumes
+                    or original.invocation_source_task_id != stage.pause_resumes[0].predecessor_task_id
+                    or original.invocation_source_task_id not in manifest.get("approval_graph_inputs", {})):
+                    raise FrameworkMessageStageRecoveryRequired("Pause graph preparation has no compatible invocation source")
+                invocation = pause_resume_origin_input(stage)
             events = prepared.runtime_preparation.initial_state.get("event_log") or []
             event = events[-1] if events and isinstance(events[-1], dict) else {}
             payload = event.get("payload") or {}
             if (link is None or original.task_id != task_id
                 or (original.attempt_id, original.owner_epoch) != (link.owner_attempt_id, link.owner_epoch)
                 or prepared.runtime_preparation.identity != link.intent.projection_identity
-                or prepared.model_dump(exclude=topology_exclusions) != initial.model_dump(exclude=topology_exclusions)
+                or prepared.model_dump(exclude=topology_exclusions) != invocation.model_dump(exclude=topology_exclusions)
                 or event.get("type") != "turn.resumed" or not isinstance(payload, dict)
                 or payload.get("resume_at") != "native_checkpoint" or payload.get("snapshot_id") != link.intent.snapshot_id
                 or payload.get("checkpoint_id") != link.intent.native_pause.checkpoint_id
@@ -880,8 +887,6 @@ class FrameworkMessageStages:
         from src.runtime.framework_runtime_results import lock_runtime_result_stage, RESULT_KEY, COMMIT_KEY
 
         asset = FrameworkPreparedGraphInputAsset.model_validate(raw)
-        original = FrameworkPauseResumeGraphInput(task_id=owner.task_id, attempt_id=owner.attempt_id,
-            owner_epoch=owner.owner_epoch, graph_input_asset=asset)
 
         def save():
             with postgres_connect(self._settings) as conn, conn.cursor() as cur:
@@ -891,15 +896,23 @@ class FrameworkMessageStages:
                 if RESULT_KEY in manifest or COMMIT_KEY in manifest:
                     raise FrameworkMessageStageRecoveryRequired("Pause graph preparation cannot change a completed source")
                 inputs = dict(manifest.get("pause_resume_graph_inputs") or {})
-                value = original.model_dump(mode="json")
                 if owner.task_id in inputs:
-                    if inputs[owner.task_id] != value:
+                    original = FrameworkPauseResumeGraphInput.model_validate(inputs[owner.task_id])
+                    if ((original.task_id, original.attempt_id, original.owner_epoch)
+                        != (owner.task_id, owner.attempt_id, owner.owner_epoch) or original.graph_input_asset != asset):
                         raise FrameworkMessageStageRecoveryRequired("Original pause graph preparation is immutable")
                     return original
+                predecessor_id = stage.pause_resumes[0].predecessor_task_id
+                source_task_id = (predecessor_id
+                    if predecessor_id in manifest.get("approval_graph_inputs", {}) else None)
+                original = FrameworkPauseResumeGraphInput(task_id=owner.task_id, attempt_id=owner.attempt_id,
+                    owner_epoch=owner.owner_epoch, graph_input_asset=asset, invocation_source_task_id=source_task_id)
+                value = original.model_dump(mode="json")
                 inputs[owner.task_id] = value
                 manifest["pause_resume_graph_inputs"] = inputs
                 cur.execute("SELECT clock_timestamp() AS now")
-                updated = validate_message_stage(stage.model_copy(update={"schema_version": max(36, stage.schema_version),
+                updated = validate_message_stage(stage.model_copy(update={"schema_version": max(
+                    38 if source_task_id is not None else 36, stage.schema_version),
                     "source_manifest": manifest, "source_sha256": approval_value_hash(manifest),
                     "updated_at": cur.fetchone()["now"]}).model_dump(mode="json"))
                 assert_runtime_owner(cur, self._settings, owner)

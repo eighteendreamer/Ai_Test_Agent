@@ -204,7 +204,56 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                         cur.execute(f"UPDATE {h.settings.database.postgres_snapshot_table} SET created_at=%s WHERE id=%s",
                             (snapshot.created_at, snapshot.id))
                 assert h.stages.get(h.initial_task_id, h.session_id) == stage
+                inputs = []
+                run_resume = h.sessions._run_owned_resume_locked
+
+                async def capture_input(*args, **kwargs):
+                    inputs.append(kwargs["framework_graph_input"])
+                    return await run_resume(*args, **kwargs)
+
+                monkeypatch.setattr(h.sessions, "_run_owned_resume_locked", capture_input)
                 final = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
+                assert inputs == [original]
+                saved = h.stages.get(h.initial_task_id, h.session_id)
+                assert saved.schema_version == 38
+                assert saved.source_manifest["pause_resume_graph_inputs"][successor.id]["invocation_source_task_id"] == a.id
+                from src.runtime.task_deferred import TaskDeferred
+
+                with pytest.raises(TaskDeferred, match="framework_message_stage_unavailable"):
+                    FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True,
+                        message_stage_max_version=37).require_message_stage_format(saved.model_dump(mode="json"))
+                from copy import deepcopy
+                from src.runtime.framework_message_stages import validate_message_stage
+                from src.schemas.framework_approval import approval_value_hash
+
+                for change in ("old_format", "foreign_source", "missing_source"):
+                    candidate = saved.model_dump(mode="json")
+                    material = candidate["source_manifest"]["pause_resume_graph_inputs"][successor.id]
+                    if change == "old_format":
+                        candidate["schema_version"] = 37
+                    elif change == "foreign_source":
+                        material["invocation_source_task_id"] = b.id
+                    else:
+                        material.pop("invocation_source_task_id")
+                    candidate["source_sha256"] = approval_value_hash(candidate["source_manifest"])
+                    with pytest.raises(FrameworkMessageStageRecoveryRequired):
+                        validate_message_stage(candidate)
+                # A reader-only old-writer sample keeps its original initial
+                # topology. It is not new recovery authority or stored data.
+                legacy = saved.model_dump(mode="json")
+                legacy["schema_version"] = 37
+                material = legacy["source_manifest"]["pause_resume_graph_inputs"][successor.id]
+                material.pop("invocation_source_task_id")
+                graph = material["graph_input_asset"]
+                initial = legacy["source_manifest"]["graph_input_asset"]
+                for key, value in initial.items():
+                    if key not in {"runtime_preparation", "asset_sha256"}:
+                        graph[key] = deepcopy(value)
+                graph["asset_sha256"] = approval_value_hash({k: v for k, v in graph.items() if k != "asset_sha256"})
+                legacy["source_sha256"] = approval_value_hash(legacy["source_manifest"])
+                old = FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True, message_stage_max_version=37)
+                assert old.require_message_stage_format(legacy).model_dump(mode="json") == legacy
+                assert h.stages.get(h.initial_task_id, h.session_id) == saved
                 await h.tasks.finish(successor, status="completed", result_status="completed")
                 assert final.session.status.value == "completed"
             assert [value for value, _ in h.effects] == ["B", "A"]

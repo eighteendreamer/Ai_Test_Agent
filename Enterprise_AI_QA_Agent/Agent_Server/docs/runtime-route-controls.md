@@ -3221,3 +3221,11 @@ pause_resume_origin_input验证首个审批调用的冻结材料；恢复仍只�
 §991 审批/消息暂停快照均须与原projection identity的created_at相同，
 按现有ensure_utc_datetime归一UTC后严格比较；审批来源没有时间豁免。
 时间漂移拒绝不写入pause link，合法UTC表达继续执行。
+
+
+§992 新审批暂停的执行消费与原生恢复共用pause_resume_origin_input，
+首次invocation冻结invocation_source_task_id并升message-stage38；来源必须为
+首个pause前驱的原审批准备。38 reader随制品schemas一同归档，旧37 Worker
+在领取前defer。无来源标记的历史pause准备仍按初始message拓扑原样读取，
+不补标记/重写资产；同task已冻结invocation优先消费其确切原资产。普通
+message暂停保持原36格式。生产开关不变，正式发布仍须按v4发布门执行。

@@ -517,8 +517,10 @@ class SessionService:
                     complete_lease=False,
                 )
 
-            from src.runtime.framework_message_stages import FrameworkMessageStages
-            from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset, parse_graph_input_asset
+            from src.runtime.framework_message_stages import (
+                FrameworkMessageStages, pause_resume_origin_input, read_message_stage_material,
+            )
+            from src.schemas.framework_graph_input import FrameworkPreparedGraphInputAsset
 
             with framework_owner_scope(owner):
                 stages = FrameworkMessageStages(self._agent_task_store)
@@ -552,8 +554,12 @@ class SessionService:
                     reference_id=task.reference_id,
                 )
                 try:
-                    raw_graph_input = (stage.source_manifest or {}).get("graph_input_asset")
-                    graph_input = parse_graph_input_asset(raw_graph_input)
+                    saved_input = ((stage.source_manifest or {}).get("pause_resume_graph_inputs") or {}).get(task.id)
+                    if saved_input is None:
+                        graph_input = pause_resume_origin_input(stage)
+                    else:
+                        graph_input = read_message_stage_material(
+                            "pause_resume_graph_inputs", {task.id: saved_input})[task.id].graph_input_asset
                 except (TypeError, ValueError) as exc:
                     from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 

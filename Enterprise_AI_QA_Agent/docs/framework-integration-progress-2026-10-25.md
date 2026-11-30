@@ -38050,3 +38050,30 @@ P0原精确样本继续严格比较原生messages，没有改比较器；覆盖�
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | §11、A2-2、H10 | §991 | framework_message_stages.begin_pause_resume；approval_pause_lifecycle；runtime-route-controls | 真实快照时间漂移红→拒绝；合法同时间UTC恢复；跨层5通过 | 原调用消费、资产前强杀、H07与整体各阶段出口 | 本节四文件同一提交，ID见Git log及交付 |
+
+
+## 992. v4 A2-2／B／§9.2、§11、§14.1：执行与恢复共用审批暂停原调用资产（2026-11-30）
+
+承接§991 eda2993ca。先在真实公共审批pause/resume链观察Session传给Runtime的完整GraphInput，要求与原A审批冻结资产精确相等；原实现1 failed/15.11秒（framework-approval-pause-original-input-red-step992.xml），实际传入初始message资产。只修Session后1 failed/13.02秒（original-input-consumer-step992.xml），stage.freeze在图I/O前因仍对比初始message拓扑拒绝。根因是执行消费与只读source消费各自选择了不同的原调用，不能靠仅比较binding或最后文本取得绿色。
+
+依据同文件pause_resume_origin_input已验证的首个审批调用选择与既有pause_resume_graph_inputs不可变准备：Session首次继续与新拓扑验证共同读取原审批来源；有同task已冻结invocation时只消费其原资产。没有新增图执行分支/fallback/finalizer。初步原调用/普通消息/冷Worker消费者7 passed/124.28秒（original-input-green-step992.xml），尚未当作兼容发布完成。
+
+兼容审阅发现旧stage37暂停材料合法记录的是初始拓扑，不能用新规则重新解释它。新审批暂停材料增加invocation_source_task_id指向首个真实审批来源，只在首次冻结新invocation时升message-stage38；旧未标记材料继续按原始message拓扑校验，序列化不补字段，旧已冻结材料重试不写入新标记。新标记必须与首pause前驱/原审批codec同一来源，要求stage38；worker reader上限与schema同步38，37读者在领取前拒绝38。普通消息暂停仍用36，不原地升级历史记录。格式红测1 failed/13.90秒（original-format-red-step992.xml），实际仍37，随后实现读者/写者/消费方一致规则。
+
+实际命令使用§990同一live环境（bigdata-major PG19/QA_Agent、Redis DB15），Agent_Server执行：
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_approval_graph_input.py::test_approval_native_pause_reader_anchors_first_resume_at_actual_approval_preparation tests/test_framework_graph_input_asset.py::test_claimed_framework_pause_resume_executes_from_frozen_graph_input tests/test_framework_graph_input_asset.py::test_manual_resume_owner_is_recorded_against_original_pause_stage 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[asset_before_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-source-format-green-step992.xml
+# 10 passed/99.87秒，0 failed/error/skip/deselect
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_approval_pause_lifecycle.py::test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph[prepared_approval_runtime0-False]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-source-compat-step992.xml
+# 1 passed/12.52秒，新增旧37 reader样本原样往返，错误来源/丢来源/降版本负例；不与上述重叠样本累计
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_release_binding.py::test_current_source_release_archives_the_actual_stage_material_schemas tests/test_framework_release_binding.py::test_current_source_snapshot_resolves_a_pinned_binding_in_a_fresh_process -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-stage38-release-step992.xml
+# 2 passed/93.80秒，0 failed/error/skip/deselect
+```
+
+制品测试使用当前工作区源码的独立fixture Git snapshot，导出实际material schemas、恢复归档并在新进程仅从恢复制品解析pinned binding；不是生产发布或新的独立依赖安装。六Python AST/compileall与diff检查通过；跨层引用核对Session、stage writer/reader、runtime_result原资产消费与归档schema库存，无API路由/公共DTO/依赖升级。模型/工具为受控fixture，实际PG/Redis/官方框架和强杀Worker；未运行全量/Ruff/mypy/付费供应商/跨主机/生产切换。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2/B、§9.2/§11/§14.1 | §992，承接§972–974/§990–991 | Session；message_stages；GraphInput codec；message_stage schema；worker能力；approval_pause_lifecycle；runtime-route-controls | 原调用15.11秒红、消费13.02秒红、格式13.90秒红；10绿与补充兼容1绿；当前源码归档/新进程2绿 | 资产前强杀、连续暂停及H07；正式个人身份、真实供应商/跨主机/生产发布门 | 本节八文件同一提交，ID见Git log及交付 |
+
+不把stage38新读写视为上线授权，生产开关不变；无镜像拉取、新容器或共享服务变更。原v3草稿和私有日志保留，完整v4与整体goal继续active。
