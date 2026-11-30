@@ -973,6 +973,16 @@ class SessionService:
             observer_tool_job_id=observer_tool_job_id,
         )
 
+    async def adjudicate_framework_approval_effect(self, session_id, approval_id, payload, principal):
+        from src.runtime.framework_approval_adjudication import FrameworkApprovalEffectAdjudicator
+
+        await self._require_session(session_id)
+        if self._framework_approval_observation_journal is None or self._agent_task_store is None:
+            raise RuntimeError("Framework approval adjudication is unavailable")
+        adjudicator = FrameworkApprovalEffectAdjudicator(
+            self._agent_task_store, self._framework_approval_observation_journal)
+        return await asyncio.to_thread(adjudicator.adjudicate, session_id, approval_id, payload, principal)
+
     async def list_verifications(self, session_id: str) -> SessionVerificationResponse:
         session = await self._require_session(session_id)
         results = session.metadata.get("verification_results", [])

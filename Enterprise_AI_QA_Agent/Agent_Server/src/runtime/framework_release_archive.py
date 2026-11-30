@@ -201,6 +201,11 @@ environment = {"python_version": platform.python_version(), "python_implementati
     "worker_capabilities": dataclasses.asdict(module.FrameworkWorkerCapabilities.from_artifact(
         deepagents_available=importlib.util.find_spec("deepagents") is not None))}
 formats = {model.__name__: model.model_json_schema() for model in models}
+from src.schemas import framework_approval
+for name in ("FrameworkApprovalEffectObservation", "FrameworkApprovalEffectAdjudication"):
+    model = getattr(framework_approval, name, None)
+    if model is not None:
+        formats[name] = model.model_json_schema()
 from src.runtime import framework_message_stages
 # Old source releases have no catalogue export. Preserve their exact inventory,
 # rather than inventing definitions or rewriting an immutable historical object.

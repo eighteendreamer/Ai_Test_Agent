@@ -16,6 +16,21 @@ describe("per-item approval panel", () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+  it("shows human failure settlement separately from applied native approval progress", () => {
+    const store = useSessionStore();
+    store.session = { pending_approvals: [], framework_approval_progress: [{
+      approval_id: "A", tool_name: "Create resource", decision: "approved", phase: "applied", outcome: "tool_result",
+      effect_adjudication: { id: "audit", effect_outcome: "observed_applied", operator_credential_id: "reviewer",
+        adjudicated_at: "2026-11-30T00:00:00Z", settled_tool_status: "failed", tool_response_recovered: false },
+    }] } as unknown as SessionDetail;
+    const wrapper = mount(ApprovalPanel);
+    expect(wrapper.text()).toContain("人工对账已结案，原响应丢失，工具按失败处理");
+    expect(wrapper.text()).toContain("人工确认观察到效果");
+    expect(wrapper.text()).toContain("reviewer");
+    expect(wrapper.text()).toContain("audit");
+    wrapper.unmount();
+  });
+
   it("allows choosing B before A and keeps recording details scoped to A", async () => {
     const store = useSessionStore();
     store.session = { id: "session-1", pending_approvals: ["A", "B"].map((id) => ({

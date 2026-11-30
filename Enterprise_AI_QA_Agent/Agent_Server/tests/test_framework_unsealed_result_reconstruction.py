@@ -412,7 +412,7 @@ async def test_settled_api_runner_write_is_reused_after_approval_worker_kill(pre
 @pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime", [{"tool_key": "api-test-runner", "api_runner_target": True,
     "api_runner_unknown_write": True}], indirect=True)
-async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill(prepared_approval_runtime, caplog):
+async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill(prepared_approval_runtime, caplog, monkeypatch):
     import asyncio
     import multiprocessing
     from src.infrastructure.redis_task_queue import RedisTaskQueue
@@ -643,12 +643,152 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
             and record.__dict__.get("approval_id") == h.proposals["A"].approval.id
             and record.__dict__.get("reason") == "Target observation differs from its approval or ToolJob identity"
             for record in caplog.records)
+        # Restore only this fixture's deliberately changed digest before the
+        # human authority path; a GET alone never granted this authority.
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            cur.execute(f"""UPDATE {h.settings.database.postgres_tool_artifact_table}
+                SET metadata=jsonb_set(metadata, ARRAY[%s,%s], to_jsonb(%s::text), true)
+                WHERE tool_job_id=%s AND artifact_type=%s""",
+                (OBSERVATION_METADATA_KEY, "output_sha256", observation.output_sha256,
+                 readback.job_id, OBSERVATION_ARTIFACT_TYPE))
+            assert cur.rowcount == 1
+        await adjudicate_lost_write_response(h, observation, expired, blocked, job_before, monkeypatch)
     finally:
         h.api_runner_target.release_write.set()
         if process.pid is not None:
             if process.is_alive():
                 process.terminate()
             await asyncio.to_thread(process.join, 5)
+
+
+async def adjudicate_lost_write_response(h, observation, expired, blocked, job_before, monkeypatch):
+    """A personal decision closes the lost response as failure, never POST success."""
+    from fastapi import FastAPI
+    import httpx
+    from src.api.api_auth_middleware import APIAuthenticationMiddleware
+    from src.api.routes.sessions import router
+    from src.schemas.framework_approval import approval_value_hash
+    from tests.test_operator_credentials import credential
+    from tests.test_framework_approval_continuation import receipt
+    from tests.test_framework_approval_recovery import run_delivery
+    from src.runtime.framework_approval_recovery import FrameworkApprovalRecovery
+    from src.runtime.framework_approval_adjudication import ADJUDICATION_KEY
+    from src.application.security.operator_credentials import issue_operator_credential
+    from datetime import datetime, timedelta, timezone
+
+    token, config = credential(expires_at=(datetime.now(timezone.utc) + timedelta(hours=1)).isoformat())
+    readonly_token, readonly = issue_operator_credential(credential_id="reader", subject="reader",
+        permissions=["api.access"])
+    app = FastAPI()
+    app.include_router(router, prefix="/api/v1")
+    app.state.session_service = h.sessions
+    app.add_middleware(APIAuthenticationMiddleware, api_token="fixture-shared-access",
+        api_v1_prefix="/api/v1", app_env="test", operator_credentials=[config, readonly])
+    url = f"/api/v1/sessions/{h.session_id}/approvals/{observation.approval_id}/effect-adjudication"
+    payload = {"observer_tool_job_id": observation.observer_tool_job_id,
+        "observation_sha256": approval_value_hash(observation.model_dump(mode="json")),
+        "effect_outcome": "observed_applied", "note": "Target GET confirms resource A; original response was lost."}
+    headers = {"Authorization": "Bearer " + token}
+    before_receipt = receipt(h, "A")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        for unauthorized_headers in [
+            {"Authorization": "Bearer " + readonly_token},
+            {"Authorization": "Bearer fixture-shared-access", "X-Actor-Id": config["subject"]},
+        ]:
+            assert (await client.post(url, json=payload, headers=unauthorized_headers)).status_code == 403
+        stale = await client.post(url, json={**payload, "observation_sha256": "0" * 64}, headers=headers)
+        assert stale.status_code == 409
+        def fail_publication(*args, **kwargs):
+            raise RuntimeError("fixture publication interruption after settlement")
+        with monkeypatch.context() as patch:
+            patch.setattr(FrameworkApprovalRecovery, "_publish", fail_publication)
+            rolled_back = await client.post(url, json=payload, headers=headers)
+            assert rolled_back.status_code == 503
+        assert await h.jobs.get_job(job_before.id) == job_before
+        assert await h.jobs.list_artifacts(tool_job_id=job_before.id) == []
+        assert await h.tasks.get(blocked.id) == blocked and receipt(h, "A") == before_receipt
+        import asyncio
+        concurrent = await asyncio.gather(*(client.post(url, json=payload, headers=headers) for _ in range(3)))
+        response = concurrent[0]
+        assert response.status_code == 200, response.text
+        audit = response.json()
+        assert all(item.status_code == 200 and item.json() == audit for item in concurrent)
+        assert audit["operator"]["subject"] == config["subject"]
+        assert audit["operator"]["credential_id"] == config["credential_id"]
+        assert audit["effect_outcome"] == "observed_applied"
+        assert audit["original_tool_job_id"] == job_before.id
+        assert audit["original_job_sha256"] == approval_value_hash(job_before.model_dump(mode="json"))
+        assert audit["tool_response_recovered"] is False
+        assert audit["settled_tool_status"] == "failed"
+        repeated = await client.post(url, json=payload, headers=headers)
+        assert repeated.status_code == 200 and repeated.json() == audit
+        conflict = await client.post(url, json={**payload, "effect_outcome": "observed_not_applied"}, headers=headers)
+        assert conflict.status_code == 409
+        unauthorized = await client.post(url, json=payload,
+            headers={"Authorization": "Bearer fixture-shared-access", "X-Actor-Id": config["subject"]})
+        assert unauthorized.status_code == 403
+        forged = await client.post(url, json={**payload, "actor_id": "forged"}, headers=headers)
+        assert forged.status_code == 422
+    settled = await h.jobs.get_job(job_before.id)
+    assert settled.status.value == "failed" and settled.attempt == job_before.attempt
+    assert settled.started_at == job_before.started_at and settled.completed_at is not None
+    assert settled.output_payload["request_outcome"] == "response_lost"
+    assert "task_result" not in settled.output_payload  # no invented Runner response
+    from src.runtime.framework_tool_activity import read_tool_activity
+    assert read_tool_activity(settled).events[-1].status == "failed"
+    assert read_tool_activity(settled).events[-1].output_observed is False
+    progress = next(item for item in await h.tasks.list_framework_approval_progress(h.session_id, h.binding.turn_id)
+        if item.approval_id == observation.approval_id)
+    assert progress.effect_adjudication.id == audit["id"]
+    assert progress.effect_adjudication.settled_tool_status == "failed"
+    assert progress.phase == "recovery_required"
+    assert receipt(h, "A") == before_receipt
+    assert await h.tasks.get(expired.id) == expired
+    assert await h.tasks.get(blocked.id) == blocked
+    # Existing reconciliation publishes a fresh task; terminal histories stay.
+    successors = [task for task in await h.tasks.list_session(h.session_id)
+        if task.operation == "framework_reconcile" and task.parent_task_id == blocked.id]
+    assert len(successors) == 1 and successors[0].id == audit["reconciliation_task_id"]
+    from src.runtime.framework_approval_adjudication import require_adjudicated_reconciliation
+    from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
+    from tests.test_framework_approval_continuation import service
+
+    for corruption in ("output", "adjudication_id", "missing_audit"):
+        with postgres_connect(h.settings) as connection, connection.cursor() as cur:
+            if corruption == "output":
+                cur.execute(f"UPDATE {h.settings.database.postgres_tool_job_table} SET output_payload='{{}}'::jsonb WHERE id=%s",
+                    (job_before.id,))
+            elif corruption == "adjudication_id":
+                cur.execute(f"UPDATE {h.settings.database.postgres_agent_task_table} SET input_payload=input_payload-'adjudication_id' WHERE id=%s",
+                    (successors[0].id,))
+            else:
+                # Rolled back in this fixture transaction; no real record is deleted.
+                cur.execute(f"UPDATE {h.settings.database.postgres_tool_artifact_table} SET artifact_type='fixture-hidden-audit' WHERE id=%s",
+                    (audit["id"],))
+            cur.execute(f"SELECT * FROM {h.settings.database.postgres_agent_task_table} WHERE id=%s", (successors[0].id,))
+            row = cur.fetchone()
+            cur.execute(f"SELECT * FROM {h.settings.database.postgres_agent_task_table} WHERE id=%s", (blocked.id,))
+            predecessor = cur.fetchone()
+            with pytest.raises(FrameworkApprovalRecoveryRequired):
+                require_adjudicated_reconciliation(cur, h.settings, row, predecessor)
+            if corruption == "missing_audit":
+                cur.execute(f"SELECT * FROM {h.settings.database.postgres_agent_task_table} WHERE id=%s", (expired.id,))
+                with pytest.raises(FrameworkApprovalRecoveryRequired, match="adjudication"):
+                    service(h).inspect_decision_in_transaction(cur, h.binding, cur.fetchone())
+            connection.rollback()
+    assert (await h.jobs.get_job(job_before.id)) == settled
+    await run_delivery(h, successors[0].id)
+    assert (await h.tasks.get(successors[0].id)).status == "completed"
+    [recovery] = [task for task in await h.tasks.list_session(h.session_id) if task.operation == "approval_recover"]
+    await run_delivery(h, recovery.id)
+    assert (await h.tasks.get(recovery.id)).status == "completed"
+    assert receipt(h, "A").applied_at is not None
+    assert (await h.store.get_session(h.session_id)).status.value == "completed"
+    assert await h.tasks.get(expired.id) == expired and await h.tasks.get(blocked.id) == blocked
+    assert (await h.jobs.get_job(job_before.id)) == settled
+    assert h.api_runner_target.request_methods == [
+        ("GET", "/resources/B"), ("POST", "/resources/A"), ("GET", "/resources/A")]
+    assert h.api_runner_target.applied_writes == [{"resource_id": "A"}]
 
 
 @pytest.mark.asyncio

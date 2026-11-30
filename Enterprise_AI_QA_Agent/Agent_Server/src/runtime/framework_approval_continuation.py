@@ -446,4 +446,11 @@ class FrameworkApprovalContinuation:
             safe = unstarted or (job.status == ToolJobStatus.denied and job.started_at is None)
         if not safe:
             raise FrameworkApprovalRecoveryRequired("ToolJob outcome requires reconciliation before continuation")
+        from src.runtime.framework_approval_adjudication import ADJUDICATION_KEY, read_adjudication, require_adjudicated_job
+
+        if ADJUDICATION_KEY in job.metadata:
+            adjudication = read_adjudication(cur, self._settings, approval_id)
+            if adjudication is None or adjudication.id != job.metadata[ADJUDICATION_KEY]:
+                raise FrameworkApprovalRecoveryRequired("Terminal ToolJob lacks its original human adjudication")
+            require_adjudicated_job(cur, self._settings, adjudication)
         return FrameworkContinuationPlan(approval=approval, job=job, link=link, receipt=receipt), consumed

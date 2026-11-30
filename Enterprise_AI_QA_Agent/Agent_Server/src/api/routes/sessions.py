@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from src.application.flow.projection_service import FlowProjectionService
@@ -29,9 +29,13 @@ from src.schemas.session import (
     UpdateSessionRequest,
 )
 from src.schemas.framework_approval import (
+    FrameworkApprovalEffectAdjudication,
+    FrameworkApprovalEffectAdjudicationRequest,
     FrameworkApprovalEffectObservation,
     FrameworkApprovalEffectObservationRequest,
 )
+from src.api.operator_identity import require_operator_permission
+from src.schemas.operator_identity import OperatorPrincipal
 from src.schemas.tool_job import ToolArtifactRecord, ToolJobDetail, ToolJobRecord
 
 
@@ -381,6 +385,27 @@ async def record_approval_target_observation(
             "error_type": type(exc).__name__,
         })
         raise HTTPException(status_code=503, detail="Target observation recording is unavailable") from exc
+
+
+@router.post("/{session_id}/approvals/{approval_id}/effect-adjudication",
+    response_model=FrameworkApprovalEffectAdjudication)
+async def adjudicate_approval_effect(session_id: str, approval_id: str,
+    payload: FrameworkApprovalEffectAdjudicationRequest, request: Request,
+    principal: OperatorPrincipal = Depends(require_operator_permission("framework.approvals.adjudicate"))):
+    try:
+        result = await request.app.state.session_service.adjudicate_framework_approval_effect(
+            session_id, approval_id, payload, principal)
+        return JSONResponse(content=result.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Session or approval not found") from exc
+    except FrameworkApprovalRecoveryRequired as exc:
+        logger.warning("framework_approval_adjudication_rejected", extra={"session_id": session_id,
+            "approval_id": approval_id, "reason": str(exc), "operator_credential_id": principal.credential_id})
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        logger.error("framework_approval_adjudication_unavailable", extra={"session_id": session_id,
+            "approval_id": approval_id, "error_type": type(exc).__name__})
+        raise HTTPException(status_code=503, detail="Human adjudication is unavailable") from exc
 
 
 @router.get("/{session_id}/verifications")

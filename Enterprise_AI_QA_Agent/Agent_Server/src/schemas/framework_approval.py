@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.schemas.session import ToolApprovalRequest
 from src.schemas.tool_job import ToolJobRecord
 from src.schemas.framework_harness_settings import FrameworkHarnessSettings
+from src.schemas.operator_identity import OperatorPrincipal
 
 
 def approval_value_hash(value: Any) -> str:
@@ -117,6 +118,35 @@ class FrameworkApprovalEffectObservationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     observer_tool_job_id: str = Field(min_length=1, max_length=160)
+
+
+class FrameworkApprovalEffectAdjudicationRequest(FrameworkApprovalEffectObservationRequest):
+    """Close a lost API response as failure after an explicit human readback review."""
+
+    observation_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    effect_outcome: Literal["observed_applied", "observed_not_applied"]
+    note: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+
+
+class FrameworkApprovalEffectAdjudication(FrameworkApprovalEffectAdjudicationRequest):
+    schema_version: Literal[1] = 1
+    scope: Literal["lost_response_failure_settlement"] = "lost_response_failure_settlement"
+    id: str
+    operator: OperatorPrincipal
+    session_id: str
+    turn_id: str
+    binding_id: str
+    approval_id: str
+    decision_id: str
+    origin_task_id: str
+    predecessor_task_id: str
+    reconciliation_task_id: str
+    original_tool_job_id: str
+    original_job_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    settled_output_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    tool_response_recovered: Literal[False] = False
+    settled_tool_status: Literal["failed"] = "failed"
+    adjudicated_at: datetime
 
 
 class FrameworkContinuationPlan(PreparedFrameworkApproval):

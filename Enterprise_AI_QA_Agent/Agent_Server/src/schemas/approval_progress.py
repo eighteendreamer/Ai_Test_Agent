@@ -16,6 +16,18 @@ class FrameworkApprovalEffectObservationProgress(BaseModel):
     authoritative: Literal[False] = False
 
 
+class FrameworkApprovalEffectAdjudicationProgress(BaseModel):
+    """Audit summary, never a Runner response or a formal test verdict."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    effect_outcome: Literal["observed_applied", "observed_not_applied"]
+    adjudicated_at: datetime
+    operator_credential_id: str
+    settled_tool_status: Literal["failed"] = "failed"
+    tool_response_recovered: Literal[False] = False
+
+
 class FrameworkApprovalProgress(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
@@ -35,3 +47,4 @@ class FrameworkApprovalProgress(BaseModel):
     delivered_at: datetime | None = None
     applied_at: datetime | None = None
     effect_observations: list[FrameworkApprovalEffectObservationProgress] = Field(default_factory=list)
+    effect_adjudication: FrameworkApprovalEffectAdjudicationProgress | None = None

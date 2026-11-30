@@ -33,6 +33,7 @@ LOG_FORMAT = (
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 DIAGNOSTIC_FIELDS = (
     "operator_credential_id", "operator_permission", "operator_auth_reason",
+    "approval_id", "pending_approval_id",
     "task_id", "monitor_operation", "operation_seconds", "monitor_seconds", "error_type",
     "schema", "cancellation_count",
     "schema_component", "schema_mode", "schema_relation", "schema_reason",

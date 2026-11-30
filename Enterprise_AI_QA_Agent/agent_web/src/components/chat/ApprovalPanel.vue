@@ -86,6 +86,11 @@ function evidenceArtifactLabel(artifact: ToolJobDetail["artifacts"][number]) {
       <strong>{{ item.tool_name }}</strong>
       <span>{{ item.decision === "pending" ? t("approvalPanel.pending") : t(`approvalPanel.decision_${item.decision}`) }}</span>
       <p>{{ progressLabel(item) }}</p>
+      <div v-if="item.effect_adjudication" class="approval-effect-adjudication" role="note">
+        <p>{{ t("approvalPanel.adjudication_failed_settlement") }}</p>
+        <span>{{ t(`approvalPanel.adjudication_${item.effect_adjudication.effect_outcome}`) }}</span>
+        <small>{{ item.effect_adjudication.operator_credential_id }} · {{ item.effect_adjudication.id }}</small>
+      </div>
       <div v-if="item.tool_job_id" class="approval-evidence-reference">
         <span>{{ t("approvalPanel.observation_original_job") }}</span>
         <small>{{ item.tool_job_id }}</small>

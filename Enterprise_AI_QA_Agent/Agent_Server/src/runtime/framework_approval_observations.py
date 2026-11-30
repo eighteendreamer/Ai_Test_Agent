@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import ExitStack
 from uuid import NAMESPACE_URL, uuid5
 
 from src.infrastructure.postgres_runtime import postgres_connect
@@ -110,6 +111,8 @@ class FrameworkApprovalObservationJournal:
         reconciliation_task_id: str,
         original_tool_job_id: str,
         observer_tool_job_id: str,
+        _cursor=None,
+        _require_existing: bool = False,
     ) -> FrameworkApprovalEffectObservation:
         binding = RuntimeBinding.model_validate(binding.model_dump(mode="json"))
         settings = self._settings
@@ -118,7 +121,15 @@ class FrameworkApprovalObservationJournal:
         jobs_table = settings.database.postgres_tool_job_table
         artifacts_table = settings.database.postgres_tool_artifact_table
 
-        with postgres_connect(settings) as connection, connection.cursor() as cur:
+        with ExitStack() as stack:
+            cur = _cursor
+            if cur is None:
+                connection = stack.enter_context(postgres_connect(settings))
+                cur = stack.enter_context(connection.cursor())
+                # Share the Session-first lock order with owner/recovery writes.
+                cur.execute(f"SELECT id FROM {settings.database.postgres_session_table} WHERE id=%s FOR UPDATE",
+                    (binding.session_id,))
+                _require(cur.fetchone() is not None, "Target observation Session is missing")
             cur.execute(f"SELECT * FROM {settings.database.postgres_approval_table} WHERE id=%s FOR SHARE",
                 (approval_id,))
             approval = cur.fetchone()
@@ -238,6 +249,7 @@ class FrameworkApprovalObservationJournal:
                 })
                 return observation
 
+            _require(not _require_existing, "Human adjudication requires an already recorded target observation")
             content = json.dumps(metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             cur.execute(f"""INSERT INTO {artifacts_table} (
                 id,tool_job_id,session_id,turn_id,trace_id,tool_key,artifact_type,label,path,

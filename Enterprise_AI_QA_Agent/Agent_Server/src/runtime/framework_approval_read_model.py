@@ -16,8 +16,13 @@ from src.runtime.framework_approval_journal import (
     FrameworkApprovalJournal, FrameworkApprovalRecoveryRequired, framework_approval_tables,
 )
 from src.runtime.framework_approval_observations import OBSERVATION_ARTIFACT_TYPE, OBSERVATION_METADATA_KEY, api_task_from_tool_job
+from src.runtime.framework_approval_adjudication import (
+    ADJUDICATION_KEY, adjudication_from_artifact, validate_adjudicated_job,
+)
 from src.runtime.postgres_runtime_owner import configure_runtime_owner_transaction, runtime_owner_table
-from src.schemas.approval_progress import FrameworkApprovalEffectObservationProgress, FrameworkApprovalProgress
+from src.schemas.approval_progress import (
+    FrameworkApprovalEffectObservationProgress, FrameworkApprovalProgress, FrameworkApprovalEffectAdjudicationProgress,
+)
 from src.schemas.controlled_case_approval_submission import ControlledCaseApprovalAdmission
 from src.schemas.framework_approval import (
     FrameworkApprovalEffectObservation, FrameworkInterruptLink, approval_value_hash,
@@ -64,7 +69,7 @@ class FrameworkApprovalReadModel:
             # All facts used for each phase come from one statement snapshot.
             cur.execute(f"""SELECT to_jsonb(a) AS approval, l.link, statement_timestamp() AS observed_at,
                 to_jsonb(r) AS receipt, to_jsonb(j) AS job, to_jsonb(t) AS task, to_jsonb(f) AS formal_task,
-                observation_rows.effect_observations,
+                observation_rows.effect_observations, adjudication_rows.effect_adjudications,
                 o.runtime_binding, o.execution_state, o.task_id AS owner_task_id,
                 o.attempt_id AS owner_attempt_id, o.owner_token,
                 (o.expires_at > statement_timestamp()
@@ -101,10 +106,15 @@ class FrameworkApprovalReadModel:
                     ON reconciliation.id=evidence.metadata->%s->>'reconciliation_task_id'
                   WHERE evidence.artifact_type=%s AND evidence.metadata->%s->>'approval_id'=a.id
                 ) observation_rows ON TRUE
+                LEFT JOIN LATERAL (
+                  SELECT jsonb_agg(to_jsonb(evidence)) AS effect_adjudications
+                  FROM {settings.database.postgres_tool_artifact_table} evidence
+                  WHERE evidence.artifact_type=%s AND evidence.metadata->%s->>'approval_id'=a.id
+                ) adjudication_rows ON TRUE
                 JOIN {settings.database.postgres_session_table} s ON s.id=a.session_id
                 WHERE a.id=ANY(%s) ORDER BY a.created_at,a.id""",
                 (OBSERVATION_METADATA_KEY, OBSERVATION_METADATA_KEY, OBSERVATION_METADATA_KEY,
-                 OBSERVATION_ARTIFACT_TYPE, OBSERVATION_METADATA_KEY, ids))
+                 OBSERVATION_ARTIFACT_TYPE, OBSERVATION_METADATA_KEY, ADJUDICATION_KEY, ADJUDICATION_KEY, ids))
             return [self._project(row, session_id, turn_id) for row in cur.fetchall()]
 
     def _project(self, row, session_id, turn_id):
@@ -120,6 +130,21 @@ class FrameworkApprovalReadModel:
             item.delivery_state = receipt["state"]
             item.delivered_at, item.applied_at = receipt["delivered_at"], receipt["applied_at"]
         try:
+            adjudications = row.get("effect_adjudications") or []
+            if job and ADJUDICATION_KEY in job["metadata"] and not adjudications:
+                raise FrameworkApprovalRecoveryRequired("Terminal ToolJob lacks its original human adjudication")
+            if len(adjudications) > 1:
+                raise FrameworkApprovalRecoveryRequired("Approval has conflicting human adjudication records")
+            if adjudications:
+                record = adjudication_from_artifact(adjudications[0])
+                if (record.approval_id != item.approval_id or record.session_id != session_id
+                    or record.turn_id != turn_id or record.binding_id != row["runtime_binding"]["binding_id"]
+                    or receipt is None or record.decision_id != receipt["decision_id"]):
+                    raise FrameworkApprovalRecoveryRequired("Human adjudication differs from approval progress")
+                validate_adjudicated_job(record, job)
+                item.effect_adjudication = FrameworkApprovalEffectAdjudicationProgress(
+                    id=record.id, effect_outcome=record.effect_outcome, adjudicated_at=record.adjudicated_at,
+                    operator_credential_id=record.operator.credential_id)
             item.effect_observations = self._validate(row, session_id, turn_id)
             if item.decision == "pending":
                 item.phase = "awaiting_decision"

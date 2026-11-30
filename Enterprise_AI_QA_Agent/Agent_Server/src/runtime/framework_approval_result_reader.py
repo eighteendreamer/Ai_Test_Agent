@@ -124,7 +124,7 @@ def read_approval_originals(cur, tasks, binding, task_id, continuation, *, allow
     from src.runtime.framework_tool_materials import read_prepared_approval_materials
 
     materials = read_prepared_approval_materials(cur, binding, manifest["approval_graph_inputs"],
-        initial["tool_results"], continuation=continuation)
+        initial["tool_results"], continuation=continuation, pending_approval_id=preparation.approval_id)
     cur.execute(f"SELECT id,call_id FROM {settings.database.postgres_tool_job_table} WHERE session_id=%s AND turn_id=%s",
         (binding.session_id, binding.turn_id))
     jobs = {(row["id"], row["call_id"]) for row in cur.fetchall()}

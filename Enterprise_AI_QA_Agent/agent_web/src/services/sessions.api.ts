@@ -19,6 +19,8 @@ import type {
   TaskPoolFilters,
   SessionVerificationResponse,
   FrameworkApprovalEffectObservation,
+  FrameworkApprovalEffectAdjudicationRequest,
+  FrameworkApprovalEffectAdjudication,
 } from "../types";
 import { request, requestText } from "./http";
 
@@ -150,6 +152,19 @@ export function recordFrameworkApprovalTargetObservation(
   return request(`${sessionPath(sessionId)}/approvals/${encodeURIComponent(approvalId)}/target-observations`, {
     method: "POST",
     body: JSON.stringify({ observer_tool_job_id: observerToolJobId }),
+  });
+}
+
+export function adjudicateFrameworkApprovalEffect(
+  sessionId: string,
+  approvalId: string,
+  decision: FrameworkApprovalEffectAdjudicationRequest,
+  personalCredential: string,
+): Promise<FrameworkApprovalEffectAdjudication> {
+  return request(`${sessionPath(sessionId)}/approvals/${encodeURIComponent(approvalId)}/effect-adjudication`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${personalCredential}` },
+    body: JSON.stringify(decision),
   });
 }
 

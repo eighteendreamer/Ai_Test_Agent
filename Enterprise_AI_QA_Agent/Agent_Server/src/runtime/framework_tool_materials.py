@@ -1,6 +1,8 @@
 """Shared tool originals, including authenticated applied approvals, not authority."""
 from __future__ import annotations
 
+import logging
+
 from langchain_core.messages import AIMessage, ToolMessage
 
 from src.application.deep_agents.framework_transcript import deserialize_messages
@@ -8,6 +10,9 @@ from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRe
 from src.schemas.framework_tool_projection import (
     FrameworkToolProjection, FrameworkRuntimeToolProjection, TOOL_PROJECTION_KEY, parse_tool_projection,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def _require(condition, message):
@@ -33,9 +38,11 @@ def read_projected_job_outputs(cur, settings, jobs):
     return outputs
 
 
-def read_prepared_approval_materials(cur, binding, preparations, records, *, continuation):
+def read_prepared_approval_materials(cur, binding, preparations, records, *, continuation, pending_approval_id=None):
     """Authenticate frozen application slots through the original applied receipts."""
     from src.schemas.tool_runtime import ToolExecutionRecord
+    from src.schemas.session import ToolApprovalRequest
+    from src.application.runtime.tool_messages import waiting_tool_record
 
     materials = {}
     for record in records:
@@ -44,9 +51,27 @@ def read_prepared_approval_materials(cur, binding, preparations, records, *, con
         _require(bool(candidates), "Approval result original tool preparation is missing")
         for candidate in candidates:
             original = continuation.read_applied_tool_projection_in_transaction(cur, binding, candidate)
-            _require(original.record == ToolExecutionRecord.model_validate(record)
-                and (record["call_id"] not in materials or materials[record["call_id"]] == original),
-                "Approval result original tool materials conflict with their prepared slots")
+            frozen = ToolExecutionRecord.model_validate(record)
+            expected = original.record
+            if frozen.status == "waiting_approval" and frozen.approval_id == pending_approval_id:
+                # This invocation froze its own pending slot before execution.
+                # Authenticate the entire waiting projection using the same rule
+                # as normal delivery; applied siblings still compare terminal
+                # records in full. Only the applied receipt supplies the result.
+                cur.execute(f"SELECT * FROM {continuation._settings.database.postgres_approval_table} WHERE id=%s FOR SHARE",
+                    (pending_approval_id,))
+                approval = ToolApprovalRequest.model_validate(cur.fetchone())
+                job = continuation._jobs.get_job_in_transaction(cur, original.record.job_id, for_update=True)
+                _require(job is not None, "Approval result original tool materials conflict with their prepared slots")
+                expected = waiting_tool_record(approval, job)
+            valid = (expected == frozen
+                and (record["call_id"] not in materials or materials[record["call_id"]] == original))
+            if not valid:
+                logger.warning("framework_approval_prepared_slot_rejected", extra={
+                    "binding_id": binding.binding_id, "approval_id": frozen.approval_id,
+                    "tool_job_id": frozen.job_id, "status": frozen.status,
+                    "pending_approval_id": pending_approval_id})
+            _require(valid, "Approval result original tool materials conflict with their prepared slots")
             materials[record["call_id"]] = original
     _require(len(materials) == len(records), "Approval result has conflicting original prepared tool slots")
     return materials

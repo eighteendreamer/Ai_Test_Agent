@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   connectEvents,
+  adjudicateFrameworkApprovalEffect,
   getArtifactContent,
   getSession,
   getToolJobDetail,
@@ -14,6 +15,19 @@ import {
 describe("session API path parameters", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("sends a personal Bearer separately from the human adjudication body", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: "audit" }) });
+    vi.stubGlobal("fetch", fetchMock);
+    const decision = { observer_tool_job_id: "observer", observation_sha256: "a".repeat(64),
+      effect_outcome: "observed_applied" as const, note: "Reviewed original operation and GET evidence" };
+    await adjudicateFrameworkApprovalEffect("session?#", "approval?#", decision, "ephemeral-fixture-credential");
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      "/api/v1/sessions/session%3F%23/approvals/approval%3F%23/effect-adjudication", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer ephemeral-fixture-credential" },
+        body: JSON.stringify(decision),
+      });
   });
 
   it("encodes session and nested IDs as path segments", async () => {

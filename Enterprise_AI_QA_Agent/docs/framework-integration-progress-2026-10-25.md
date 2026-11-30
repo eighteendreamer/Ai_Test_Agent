@@ -38165,3 +38165,43 @@ npm run typecheck
 | A2-2个人裁决身份前置；§9.2/§10.2/§11 | §995，承接用户个人凭据选择 | operator schema/verifier/permission依赖/auth me；中央鉴权/Settings/main/log；Vite/Electron代理/类型；operator测试、README、env模板、runtime-route-controls | 特征/摘要往返/真实main路由/期限及代理红→绿；后端23绿；代理6绿；前端typecheck、AST/compileall/diff通过 | 原未知效果观察/工具/决定与个人身份的原子裁决事务/API/审计、UI与真实部署、H07及全部v4发布门 | 本节与相关实现同一提交，ID见Git log及交付 |
 
 身份来源不再以暂无SSO阻塞，但正式裁决链尚待接入，个人凭据配置未启用到任何现行生产进程。下一步沿既有审批journal与ToolJob事实增加窄范围原子裁决，不重发未知操作、不用客户端actor声明。整体goal仍active，不把本步当整体完成。
+
+
+## 996. v4 A2-2／§7.4、§10.2：个人身份下未知 API 写入效果的原子人工结案（2026-11-30）
+
+承接§995。本轮先复现真实样本 `test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill`：POST 已到达外部 loopback Runner，独立 Worker 在响应返回前被强杀，原 ToolJob 保持 `running`、原审批回执 `applied_at=NULL`，随后只读 GET 观察可确认资源存在，但观察本身不能结算原操作。首轮新增入口红测为 **404**，保留证据 `framework-human-adjudication-red-step996.xml`；不是把 GET 观察误当成功。
+
+依据与采用方式：本项目既有 `framework_approval_observations.FrameworkApprovalObservationJournal` 的“观察只读、原 ToolJob/回执不变”约束，加上 `framework_approval_recovery` 的唯一对账后继和 `ToolJob` CAS/activity 规则；本项目新增窄范围人工结案事务，要求中央 `operator_principal` 的 `framework.approvals.adjudicate` 权限、已持久的同一只读观察及其 SHA256、原绑定/审批/原 ToolJob/阻塞对账任务、owner 已失效。事务在同一 PostgreSQL 连接中锁 Session→binding owner→origin/predecessor→observer/original ToolJob，写入不可变人工审计 artifact，将原运行中 ToolJob 按“响应丢失”标为 `failed`，不填充 Runner response、不修改原审批 receipt、不重发 POST，并发布确定性唯一的下一对账任务。
+
+裁决结果的 `effect_outcome` 只描述人工确认的外部事实；`tool_response_recovered=false` 且 `settled_tool_status=failed`，因此不能直接宣称外部成功或测试通过。重复同一请求返回同一审计记录，相反决定、观察摘要漂移、个人凭据不足、owner 仍存活、原 ToolJob 已有输出、审计/结案工具事实漂移均拒绝；发布中断时审计 artifact、ToolJob 更新和后继 outbox 同事务回滚。read model 展示人工 operator credential id、审计 id 和“原响应丢失、按失败处理”，前端 API 保留显式个人 Bearer，不接受客户端 actor_id。
+
+同时修正发现的恢复根因：原审批结果材料读取把本次 `waiting_approval` 占位与已应用兄弟工具按完整终态记录比较，导致合法 asset-gap 恢复拒绝。现按既有 `waiting_tool_record` 规则认证当前待审批 slot，已应用兄弟仍逐字段、回执和 ToolJob 原件严格核对；加入 pending slot 破坏性负例与 release formats inventory。这个改动是恢复契约修正，不是放宽终态比较。
+
+实际验证（均为当前源码，未跳过）：
+
+```powershell
+# Agent_Server，真实 bigdata-major PG19/Redis15、loopback API Runner、独立 OS Worker
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill -q -rs --tb=short --junitxml=.codex-logs/framework-human-adjudication-progress-green-step996.xml
+# 1 passed / 25.56s（含个人凭据拒绝、幂等、冲突、事务回滚、只执行一次 POST；Starlette/AnyIO 既有弃用警告 1 条）
+
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_framework_approval_material_slots.py tests/test_framework_approval_result_reconstruction.py tests/test_framework_approval_pause_lifecycle.py ''tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after-applied-reconcile_after_commit]'' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-material-slot-consumers-step996.xml
+# 36 passed / 251.69s，无 skip/deselect
+
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_framework_unsealed_result_reconstruction.py tests/test_framework_approval_progress.py tests/test_framework_approval_http.py tests/test_operator_credentials.py -q -rs --tb=short --junitxml=.codex-logs/framework-human-adjudication-consumers-corrected-step997.xml
+# 107 passed / 579.75s，1 条既有弃用警告，无 skip/deselect
+
+# 前端
+npm test -- src/services/sessions.api.test.ts src/components/chat/ApprovalPanel.progress.test.ts src/services/apiAuthProxy.test.ts src/services/apiAuthProxy.integration.test.mjs
+# 19 passed；npm run typecheck exit 0
+
+# 代码/制品
+# 当前修改 Python 16 个文件 AST+compileall 通过；git diff --check 通过；release formats inventory 2 passed / 85.70s
+```
+
+实际证据边界：loopback API Runner、真实 PostgreSQL/Redis、官方框架和独立 OS 进程为真实；模型仍为受控 fixture；没有供应商付费调用、领域 Runner、跨主机或生产发布。未拉镜像、未新建容器、未重启共享服务、未改 bigdata-major 配置。人工凭据仅在测试内存中生成，未写入 `.env` 或生产进程。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2；§7.4、§9.2、§10.2、§17.2.5 | §996 | `framework_approval_adjudication`；approval schema/progress/read model/recovery/continuation；sessions API/service；pending material reader；release archive；ApprovalPanel/API/types；真实强杀与材料回归 | 1 项真实强杀裁决绿；36 项审批/P0 消费绿；107 项恢复/API/身份绿；前端19绿/typecheck；AST/compileall/diff/release inventory绿 | H07 间歇失租首因、兄弟审批并存暂停、A1/A3/B/C/D/E/F 其余真实供应商/领域/跨主机/发布门；当前 API 已接通，生产凭据和发布仍未启用 | 待本轮提交 |
+
+本节不宣称整体 v4 完成。下一步先做 H07 有证据的稳定复现与根因收口，再按依赖推进 A3/B/C；真实供应商、领域 Runner、跨主机和生产排空仍需分别验收。

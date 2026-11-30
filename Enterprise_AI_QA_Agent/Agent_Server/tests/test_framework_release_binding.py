@@ -1852,6 +1852,9 @@ def test_current_source_release_archives_the_actual_stage_material_schemas(tmp_p
     with zipfile.ZipFile(store / (reference.archive_sha256 + ".zip")) as archive:
         formats = json.loads(archive.read("release/formats.json"))
     assert formats["message_stage_materials"] == framework_message_stages.message_stage_material_schemas()
+    from src.schemas.framework_approval import FrameworkApprovalEffectAdjudication, FrameworkApprovalEffectObservation
+    assert formats["FrameworkApprovalEffectAdjudication"] == FrameworkApprovalEffectAdjudication.model_json_schema()
+    assert formats["FrameworkApprovalEffectObservation"] == FrameworkApprovalEffectObservation.model_json_schema()
     destination = tmp_path / "installed-with-material-inventory"
     restore_release(store, reference, destination)
     assert require_installed_release(destination, store, reference).source_revision == reference.source_revision

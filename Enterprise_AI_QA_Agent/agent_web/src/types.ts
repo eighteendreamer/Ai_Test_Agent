@@ -914,6 +914,43 @@ export interface FrameworkApprovalEffectObservation {
   observed_at: string;
 }
 
+export interface FrameworkApprovalEffectAdjudicationRequest {
+  observer_tool_job_id: string;
+  observation_sha256: string;
+  effect_outcome: "observed_applied" | "observed_not_applied";
+  note: string;
+}
+
+export interface FrameworkApprovalEffectAdjudicationProgress {
+  id: string;
+  effect_outcome: "observed_applied" | "observed_not_applied";
+  adjudicated_at: string;
+  operator_credential_id: string;
+  settled_tool_status: "failed";
+  tool_response_recovered: false;
+}
+
+export interface FrameworkApprovalEffectAdjudication extends FrameworkApprovalEffectAdjudicationRequest {
+  schema_version: 1;
+  scope: "lost_response_failure_settlement";
+  id: string;
+  operator: { issuer: "local"; subject: string; credential_id: string; permissions: string[] };
+  session_id: string;
+  turn_id: string;
+  binding_id: string;
+  approval_id: string;
+  decision_id: string;
+  origin_task_id: string;
+  predecessor_task_id: string;
+  reconciliation_task_id: string;
+  original_tool_job_id: string;
+  original_job_sha256: string;
+  settled_output_sha256: string;
+  tool_response_recovered: false;
+  settled_tool_status: "failed";
+  adjudicated_at: string;
+}
+
 export interface FrameworkApprovalProgress {
   approval_id: string;
   turn_id: string;
@@ -932,6 +969,7 @@ export interface FrameworkApprovalProgress {
   applied_at?: string | null;
   effect_observations?: Array<Pick<FrameworkApprovalEffectObservation,
     "observer_tool_job_id" | "observed_at" | "authoritative">>;
+  effect_adjudication?: FrameworkApprovalEffectAdjudicationProgress | null;
 }
 
 export interface SessionDetail {

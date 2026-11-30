@@ -91,7 +91,11 @@ def reconciliation_origin(cur, tasks, session, binding, row):
         cur.execute(f"SELECT * FROM {tasks._tasks} WHERE id=%s FOR UPDATE", (row["parent_task_id"],))
         predecessor = cur.fetchone()
         payload = row["input_payload"]
-        if (predecessor is None or not is_expired_reconciliation(predecessor)
+        if predecessor is not None and ("adjudication_id" in payload or not is_expired_reconciliation(predecessor)):
+            from src.runtime.framework_approval_adjudication import require_adjudicated_reconciliation
+
+            require_adjudicated_reconciliation(cur, tasks._settings, row, predecessor)
+        if (predecessor is None
             or predecessor["reference_id"] != origin["id"]
             or predecessor["input_payload"].get("origin_task_id") != origin["id"]
             or predecessor["input_payload"].get("origin_attempt_id") != origin["attempt_id"]
