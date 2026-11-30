@@ -38238,3 +38238,26 @@ $env:RUN_LIVE_POSTGRES_TESTS=''1''; $env:RUN_LIVE_REDIS_TESTS=''1''; $env:DATABA
 | H07；§6.3、§11、§13.3 | §997 | `resource_lease_manager.ResourceLeaseWatchdog`；Dispatcher monitor；租约单测 | 阻塞事件循环 watchdog 2绿；自然 H07 1绿；真实租约／任务控制28绿 | 长时间／并发压力下的稳定性矩阵、A3/B/C/D/E/F 其余出口及发布门 | 待本轮提交 |
 
 本节关闭的是“事件循环阻塞导致首次续租空窗”的代码修复出口，不宣称所有时钟异常或全系统发布门完成。
+
+
+## 998. v4 A3／H06、§10.1、§11：Browser/Docker 清理与 absence 证明消费者复验（2026-12-01）
+
+承接§997。依据 v4 A3 对“派生副本／资源清理按稳定身份补偿、未知外部效果先观察、不得篡改正式结果”的契约，核对并实跑现有 Browser/Docker cleanup query、absence observation、receipt identity、result commit、query journal 和 cleanup entrypoint 调用链。没有复制新的调度层或修改清理边界；继续使用已有 allocation／lease record、immutable container ID／browser PID+create-time、只读 query observation、absence proof、receipt CAS 和 orphan cleanup Outbox。
+
+真实环境使用用户现有 `bigdata-major` PG19/QA_Agent、Redis DB15；没有拉镜像、新建容器、重启共享服务、改变 Docker/Redis/时钟/ACL/TTL 或清理未知历史数据。Docker 与 Browser 外部过程均由测试替身/受控端口模拟，未宣称真实浏览器或生产 Docker 目标验收。
+
+实际验证：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS=''1''; $env:RUN_LIVE_REDIS_TESTS=''1''; $env:DATABASE__POSTGRES_HOST=''127.0.0.1''; $env:DATABASE__POSTGRES_PORT=''5432''; $env:DATABASE__POSTGRES_DATABASE=''QA_Agent''; $env:DATABASE__REDIS_URL=''redis://127.0.0.1:6379/15''
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_browser_cleanup_receipt_identity.py tests/test_cleanup_absence_commit_scope.py tests/test_docker_resource_heartbeat_diagnostics.py tests/test_resource_cleanup_result_commit.py tests/test_resource_cleanup_query_journal.py tests/test_resource_cleanup_entrypoint.py -q -rs --tb=short --junitxml=.codex-logs/framework-a3-cleanup-live-consumers-step999.xml
+# 121 passed / 41.98s，无 skip/deselect
+```
+
+另一次未设置 live 环境的相同命令为 32 passed、89 skipped，仅作为环境门诊断，不计入本节 live 绿色证据。A3 向量 rebuild／embedding reconciliation 的历史八窗口仍按§978–981使用，不能与本节相加宣称 A3 总体完成。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A3；H06；§10.1、§11 | §998 | 既有 `browser_resource_cleanup`、`docker_resource_cleanup`、cleanup receipt/query/entrypoint 与 allocation 边界 | 真实 PG19/Redis15 121 项通过，无 skip；无源码修改 | A3 其它资源类型与长时/并发外部过程验收；B/C/D/E/F、真实供应商/跨主机/生产发布门 | 待本轮提交 |
+
+本节只关闭上述 Browser/Docker 清理查询与提交契约的当前回归出口，不关闭 A3 总体或全系统目标。
