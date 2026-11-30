@@ -37901,3 +37901,15 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 ```
 
 覆盖只读 diagnosis、历史 receipt/source 漂移、target query、repair journal、并发幂等、独立进程退出/ACK丢失和未知效果保留；不重置历史意图、不重放已完成副本。该结果关闭当前 Memory vector replica reconciliation 模块的共享 DB0 回归出口，不扩大为A3总体或全系统完成；H07、审批OS强杀、B/C/D/E/F及发布门继续开放。
+
+
+## 980. v4 A3／H06／§10.1、§11：case embedding replica receipt/reconciliation 回归（2026-11-30）
+
+承接§979，复验另一条A3 case embedding副本链，使用共享`bigdata-major` PG19/QA_Agent、pgvector0.7/实际项目配置、Redis8.12/RediSearch2.10.20 DB0，未拉镜像或改共享配置。实际命令：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/0'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_case_embedding_replica_receipts.py tests/test_case_embedding_reconciliation.py tests/test_case_embedding_settlement_recovery.py -q -rs --tb=short --junitxml=.codex-logs/framework-a3-case-embedding-replica-step980.xml
+# 105 passed/117.64秒，0 skip/error/failure
+```
+
+覆盖 receipt durable intent、Redis ACK未知、只读观察、target identity、PG commit ACK loss、并发修复、独立producer退出、settlement/recovery和禁止重写原始内容。该结果关闭当前case embedding replica receipt/reconciliation三模块回归出口，不扩大为A3总体或全系统完成。
