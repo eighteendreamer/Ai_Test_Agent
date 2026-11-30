@@ -37822,3 +37822,16 @@ TDD过程保留多轮失败：初始公共红1失败；放宽任务类型后暴�
 真实fixture使用bigdata-major原PG19/pgvector0.8.7、Redis DB15、官方Deep Agents/固定SDK、受控工具；断言工具效果B/A各一次、A回执applied一次、before_model持久pause、同snapshot resume、唯一继续和重复resume幂等。随后受影响模块回归：`tests/test_framework_pause_requests.py tests/test_framework_approval_graph_input.py tests/test_framework_message_stages.py tests/test_framework_stage_reader_admission.py tests/test_framework_approval_recovery.py` 实际 **128 passed、1 failed/890.15秒**；唯一失败是旧message pause被误套审批标记，已改为仅`approval_resume`要求标记，并用旧message单测+新公共闭环 **2 passed/18.20秒**复验。完整模块结果中的4个进程压力超时仍按§973保留，不因本步改写。
 
 验证：相关Python compileall、AST和限定diff通过；Ruff/mypy未安装未运行。剩余出口：兄弟审批并存暂停、审批暂停冷Worker/OS强杀恢复、个人操作者身份（当前无企业SSO）、资源失租／唯一投影的跨进程公共验收，以及A3/B/C/D/E/F其它阶段。整体goal active，不称§11/A2或v4完成。
+
+
+## 975. v4 §11/H10、A2-2：审批公共暂停冷Worker恢复边界核对（2026-11-30）
+
+承接§974 `732306420`。先复用现有`native_pause_resume_worker_process`和Redis gate验证冷Worker基础能力，而不把手动暂停结果套到审批暂停。实际命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[False]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-cold-worker-baseline-step975-20261130.xml
+```
+
+结果 **1 passed/36.88秒、0skip**。该样本使用真实PG/Redis、官方Deep Agents checkpoint和独立Worker，证明已有message/manual native pause的owner重获、checkpoint读取和继续链可用；它不包含审批`approval_graph_inputs`、公共`/pause`、审批回执或审批来源身份，因此不能作为审批冷恢复通过。
+
+当前剩余差异已收敛为：公共审批pause后生成的`manual_resume` successor在独立进程中，需要从原审批调用GraphInput选择pause origin、读取同一snapshot、保持stage37资格和唯一审批/工具投影；现有`framework_worker_process`已有审批强杀恢复样本，但公共暂停 successor的组合尚未实跑。下一步补该真实跨进程红测，保留OS强杀/失租与late retry断言；不新增镜像、容器、服务或租约参数。整体goal active。
