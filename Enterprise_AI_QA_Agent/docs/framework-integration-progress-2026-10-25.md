@@ -38285,3 +38285,26 @@ Memgraph 真实连接测试要求 `RUN_LIVE_RECORDING_MEMGRAPH=1` 和已存在�
 | A3；H06；§10.1、§11 | §1000 | 既有 `resource_cleanup_worker`、receipt/CAS、Redis orphan cleanup 与 Memgraph close 端口 | PG19/Redis15真实54绿；内存/受控端口38绿；Memgraph真实连接6项未运行并明确skip | Memgraph隔离实例连接验收、A3其它资源类型长时/并发外部过程、B/C/D/E/F及真实供应商/跨主机/生产发布门 | 待本轮提交 |
 
 本节只关闭通用 cleanup worker 的当前回归出口，不关闭 A3 总体。
+
+
+## 1001. v4 B/C／H08、H09、§5.1、§6.3、§9.2：上下文装配与根预算真实消费者复验（2026-12-01）
+
+承接§1000。复用现有 Prompt/context/transcript 统一装配、跨 Turn 原生资产、模型预算账本和调用记录入口，运行当前 `test_framework_turn_context`、`test_framework_context_transcript`、`test_framework_model_policy`、`test_framework_model_calls` 四组消费者。
+
+验证范围包括：正式 project/turn/binding 身份、context eligible 过滤与覆盖锚点、legacy 夹层历史、摘要／子代理预算边界、模型调用意图／reservation／response 绑定、物理 attempt 与 owner、预算耗尽／漂移／未知格式拒绝、PostgreSQL 账本和 Redis 运行依赖。未修改模型供应商配置、未发起付费请求、未改共享服务。
+
+实际命令：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS=''1''; $env:RUN_LIVE_REDIS_TESTS=''1''; $env:DATABASE__POSTGRES_HOST=''127.0.0.1''; $env:DATABASE__POSTGRES_PORT=''5432''; $env:DATABASE__POSTGRES_DATABASE=''QA_Agent''; $env:DATABASE__REDIS_URL=''redis://127.0.0.1:6379/15''
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_framework_turn_context.py tests/test_framework_context_transcript.py tests/test_framework_model_policy.py tests/test_framework_model_calls.py -q -rs --tb=short --junitxml=.codex-logs/framework-bc-context-budget-live-step1001.xml
+# 146 passed / 70.05s，无 skip/deselect
+```
+
+一次未设置 live 环境的命令为 79 passed、67 skipped，仅作为环境门诊断，不计入本节绿色证据。测试中的模型响应仍是受控本地端口／fixture；本节不是真实供应商质量、计费或容量验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| B/C；H08/H09；§5.1、§6.3、§9.2 | §1001 | context/transcript、model policy/calls 既有入口与账本 | 真实 PG19/Redis15 146绿，无 skip | 真实供应商/四协议费用与容量、跨主机、D/E/F发布门及完整系统门 | 待本轮提交 |
+
+本节关闭的是当前公共上下文／预算消费者回归出口，不宣称 B/C 总体或全系统完成。
