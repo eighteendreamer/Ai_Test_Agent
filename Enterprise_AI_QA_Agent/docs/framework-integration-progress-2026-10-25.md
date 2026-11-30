@@ -38327,3 +38327,26 @@ $env:RUN_LIVE_RECORDING_MEMGRAPH=''1''; $env:MEMGRAPH_CLEANUP_TEST_PORT=''7687''
 | A3；H06；§10.1、§11 | §1002 | 既有 Memgraph owner close 生命周期 | 复用 bigdata-major 真实 Memgraph，8 passed，无 skip | A3 其它长时/并发外部资源、B/C/D/E/F、真实供应商/跨主机/生产发布门 | 待本轮提交 |
 
 本节关闭 Memgraph 连接释放的当前真实回归出口，不关闭 A3 总体。
+
+
+## 1003. v4 E/F／§14.1–14.3、§17.2：preinitialized release 正式入口与受限身份演练（2026-12-01）
+
+承接§1002。复用现有 `bigdata-major` PG19、MySQL、RustFS、Redis15，运行正式 `preinitialized_full_runtime` 的单项入口验收。fixture 为本次测试随机后缀创建独立 PG database、MySQL 配置表、Redis stream/lease namespace 和 RustFS 对象前缀；创建的 PG/MySQL runtime role 在 finally 撤销删除，自有数据库与对象清理，原共享表／角色／配置不重置。
+
+测试启动当前 release archive 的维护入口、checkpoint 初始化、性能表初始化和真实 main/Worker 入口，核对受限 PG/MySQL 权限、checkpoint schema、Outbox/Worker 消费和收尾；没有真实模型供应商请求、领域目标请求或生产路由切换。
+
+实际命令：
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS=''1''; $env:QA_ISOLATED_RUNTIME_REDIS_URL=''redis://127.0.0.1:6379/15''; $env:DATABASE__POSTGRES_HOST=''127.0.0.1''; $env:DATABASE__POSTGRES_PORT=''5432''; $env:DATABASE__POSTGRES_DATABASE=''QA_Agent''; $env:DATABASE__REDIS_URL=''redis://127.0.0.1:6379/15''
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_preinitialized_full_runtime.py::test_exact_preinitialized_release_runs_main_and_both_v2_worker_entries -q -rs --tb=short --junitxml=.codex-logs/framework-ef-preinitialized-entry-step1003.xml
+# 1 passed / 121.40s，无 skip/deselect
+```
+
+证据等级为 E4 入口／权限／清理局部演练；不等于完整双制品灰度、备份恢复、跨主机、生产回滚或供应商质量验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F；§14.1–14.3、§17.2 | §1003 | `test_preinitialized_full_runtime` 正式 release/main/Worker 入口与受限身份 fixture | 现有 PG/MySQL/RustFS/Redis 真实入口1绿，无 skip | 完整 E3 各模式、E4 双制品/备份恢复/跨主机/灰度回滚、供应商与生产排空 | 待本轮提交 |
+
+本节关闭 preinitialized 正式入口的局部验收，不关闭 E/F 总体或全系统目标。
