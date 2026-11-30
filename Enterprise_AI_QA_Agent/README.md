@@ -188,9 +188,11 @@ Vue 3、Vite 6、Naive UI、Pinia、Vue Router、TypeScript、Electron 31、Vite
 
 复制 `Agent_Server/.env.example` 为 `Agent_Server/.env`，按需配置 MySQL / PostgreSQL / Memgraph / Redis / RustFS 连接信息。基础设施容器也可通过设置页的 Docker 管理面板一键拉起。
 
-API 使用共享 Bearer 密钥：本地开发未设置 `API_AUTH_TOKEN` 时仅接受环回来源；非环回请求返回 503。生产部署必须将 `APP_ENV` 设为 `production` 并配置至少 32 个非空白随机字符的 `API_AUTH_TOKEN`。使用 Vite / Electron 前端代理时，代理进程也需要取得同一个环境变量；代理会在服务端转发时添加认证头，密钥不会编入浏览器资源。自动化客户端直接请求 API 时使用 `Authorization: Bearer <API_AUTH_TOKEN>`。不要把密钥命名为 `VITE_*` 或放入前端源码。OAuth 授权回调和只返回存活状态的 `/api/v1/health/live` 保持公开；详细健康状态、指标、文档及其他 API 均受保护。邮件 Webhook 当前也要求 Bearer 密钥；默认邮件适配器尚无处理器，对应端点返回 501，不要配置为外部生产回调。接入前须确定并实现供应商签名验证、事件持久化与幂等契约。
+API 默认提供共享 Bearer 密钥：本地开发既未设置 `API_AUTH_TOKEN`、也未配置个人凭据时仅接受环回来源；非环回请求返回 503。生产部署必须将 `APP_ENV` 设为 `production` 并配置至少 32 个非空白随机字符的 `API_AUTH_TOKEN`。使用 Vite / Electron 前端代理时，代理进程也需要取得同一个环境变量；代理会在服务端转发时添加认证头，密钥不会编入浏览器资源。自动化客户端直接请求 API 时使用 `Authorization: Bearer <API_AUTH_TOKEN>`。不要把密钥命名为 `VITE_*` 或放入前端源码。OAuth 授权回调和只返回存活状态的 `/api/v1/health/live` 保持公开；详细健康状态、指标、文档及其他 API 均受保护。邮件 Webhook 当前也要求 Bearer 密钥；默认邮件适配器尚无处理器，对应端点返回 501，不要配置为外部生产回调。接入前须确定并实现供应商签名验证、事件持久化与幂等契约。
 
 Windows PowerShell 启动开发前后端时，可先在两个终端分别设置同一个值：`$env:API_AUTH_TOKEN = '<Agent_Server/.env 中的 API_AUTH_TOKEN>'`。Vite 与 Electron 主进程只读取服务端进程环境变量；不会从 `import.meta.env` 暴露密钥。
+
+需要个人操作者身份时，服务端可配置 `OPERATOR_CREDENTIALS` JSON 数组。每条记录包含 `credential_id`、稳定的 `subject`、`token_sha256`、`permissions`，以及可选的 `enabled`、UTC `expires_at`。`src.application.security.operator_credentials.issue_operator_credential` 使用标准库生成独立的 256-bit 随机凭据，返回一次原凭据与仅含摘要的配置记录；配置记录可用 `model_dump_json()` 序列化。原凭据应通过既有安全渠道交付本人，不放入配置、仓库或日志。`api.access` 授予现有 API 访问范围，`framework.approvals.adjudicate` 是正式裁决的独立权限；共享 `API_AUTH_TOKEN` 不产生个人 principal。`GET /api/v1/auth/me` 返回当前个人身份及权限，不返回凭据摘要，且禁止缓存。禁用、过期、摘要冲突或未知权限会拒绝；配置变更须由运维重建 API 进程后生效，当前不提供在线发证/撤销或个人凭据管理 UI。未配置任何凭据时的环回开发规则保持；配置个人凭据后须使用有效共享或个人 Bearer。Vite/Electron 会保留显式 `Bearer qaop_…` 交给后端校验，错误个人凭据也不会被替换成共享身份。正式未知效果裁决事务与界面仍需后续接入。
 
 ### 1. 启动后端
 

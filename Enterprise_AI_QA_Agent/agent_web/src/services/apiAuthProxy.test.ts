@@ -3,8 +3,22 @@ import {
   applyApiAuthorization,
   attachApiAuthorization,
 } from "../../electron/api-auth-proxy.mjs";
+import type { ApiProxyRequest } from "../../electron/api-auth-proxy.mjs";
 
 describe("server-side API proxy authentication", () => {
+  it("preserves an explicit personal credential for backend verification, including invalid ones", () => {
+    const headers = { Authorization: "Bearer qaop_fixture.invalid", accept: "application/json" };
+    expect(applyApiAuthorization(headers, "proxy-secret-value")).toEqual(headers);
+  });
+
+  it("does not replace a personal credential on Vite proxy requests", () => {
+    let listener: ((request: ApiProxyRequest) => void) | undefined;
+    attachApiAuthorization({ on(_event: string, callback: typeof listener) { listener = callback; } }, "proxy-secret-value");
+    let replaced = false;
+    listener?.({ getHeader: () => "Bearer qaop_fixture.invalid", setHeader: () => { replaced = true; } });
+    expect(replaced).toBe(false);
+  });
+
   it("uses the configured token instead of a renderer-supplied Authorization header", () => {
     expect(
       applyApiAuthorization(

@@ -19,6 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 from src.api.api_auth_middleware import APIAuthenticationMiddleware
+from src.api.routes.auth import router as auth_router
 from src.api.routes.attachments import router as attachments_router
 from src.api.routes.api_docs import router as api_docs_router
 from src.api.routes.compatibility import router as compatibility_router
@@ -1148,6 +1149,7 @@ api_auth_token = (
 app.add_middleware(
     APIAuthenticationMiddleware,
     api_token=api_auth_token,
+    operator_credentials=settings.operator_credentials,
     api_v1_prefix=settings.api_v1_prefix,
     app_env=settings.app_env,
 )
@@ -1169,6 +1171,7 @@ app.add_middleware(
 )
 
 app.include_router(health_router, prefix=settings.api_v1_prefix)
+app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(knowledge_router, prefix=settings.api_v1_prefix)
 app.include_router(registry_router, prefix=settings.api_v1_prefix)
 app.include_router(attachments_router, prefix=settings.api_v1_prefix)

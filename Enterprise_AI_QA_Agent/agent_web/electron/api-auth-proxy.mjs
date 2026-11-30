@@ -3,6 +3,13 @@ export function bearerAuthorizationValue(apiToken) {
   return token ? `Bearer ${token}` : "";
 }
 
+function hasPersonalAuthorization(value) {
+  if (Array.isArray(value)) return value.some(hasPersonalAuthorization);
+  // Routing only: even an invalid personal credential must reach backend
+  // verification instead of silently receiving the proxy's shared identity.
+  return typeof value === "string" && /^\s*Bearer\s+qaop_/i.test(value);
+}
+
 export function applyApiAuthorization(headers, apiToken) {
   const result = {};
   if (Array.isArray(headers)) {
@@ -18,7 +25,8 @@ export function applyApiAuthorization(headers, apiToken) {
   }
 
   const authorization = bearerAuthorizationValue(apiToken);
-  if (!authorization) {
+  if (!authorization || Object.entries(result).some(([name, value]) =>
+    name.toLowerCase() === "authorization" && hasPersonalAuthorization(value))) {
     return result;
   }
 
@@ -38,6 +46,7 @@ export function attachApiAuthorization(proxy, apiToken) {
   }
 
   proxy.on("proxyReq", (proxyRequest) => {
+    if (hasPersonalAuthorization(proxyRequest.getHeader?.("authorization"))) return;
     proxyRequest.setHeader("authorization", authorization);
   });
 }

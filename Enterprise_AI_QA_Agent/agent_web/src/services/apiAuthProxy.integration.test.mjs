@@ -1,4 +1,5 @@
 import { createServer as createHttpServer } from "node:http";
+import { randomBytes } from "node:crypto";
 import { createServer as createViteServer } from "vite";
 import { describe, expect, it } from "vitest";
 import { createApiProxyOptions } from "../../electron/api-auth-proxy.mjs";
@@ -6,9 +7,12 @@ import { createApiProxyOptions } from "../../electron/api-auth-proxy.mjs";
 describe("Vite API authentication proxy", () => {
   it("forwards the configured Bearer token to the API without returning it to the browser", async () => {
     const apiToken = "vite-integration-test-token-xxxxxxxxxxxxxxxxxxxxxxxx";
+    const personalToken = "qaop_fixture." + randomBytes(32).toString("base64url");
     const upstream = createHttpServer((request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify({ authorized: request.headers.authorization === `Bearer ${apiToken}` }));
+      const authorization = request.headers.authorization;
+      response.end(JSON.stringify({ authorized: authorization === `Bearer ${apiToken}` || authorization === `Bearer ${personalToken}`,
+        principal: authorization === `Bearer ${personalToken}` ? "fixture-operator" : null }));
     });
     await new Promise((resolve, reject) => {
       upstream.once("error", reject);
@@ -47,7 +51,15 @@ describe("Vite API authentication proxy", () => {
         headers: { Authorization: "Bearer renderer-supplied-value" },
       });
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ authorized: true });
+      expect(await response.json()).toEqual({ authorized: true, principal: null });
+      const personal = await fetch(`http://127.0.0.1:${viteAddress.port}/api/proxy-check`, {
+        headers: { Authorization: `Bearer ${personalToken}` },
+      });
+      expect(await personal.json()).toEqual({ authorized: true, principal: "fixture-operator" });
+      const invalid = await fetch(`http://127.0.0.1:${viteAddress.port}/api/proxy-check`, {
+        headers: { Authorization: "Bearer qaop_fixture.invalid" },
+      });
+      expect(await invalid.json()).toEqual({ authorized: false, principal: null });
     } finally {
       await vite.close();
       await new Promise((resolve, reject) => {

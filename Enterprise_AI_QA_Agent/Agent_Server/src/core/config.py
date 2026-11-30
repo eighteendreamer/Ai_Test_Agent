@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from src.schemas.operator_identity import OperatorCredentialConfig
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
@@ -664,6 +665,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     api_v1_prefix: str = "/api/v1"
     api_auth_token: SecretStr | None = None
+    operator_credentials: list[OperatorCredentialConfig] = Field(default_factory=list)
     data_dir: str = "data"
     channel_pairing_public_base_url: str = ""
 
@@ -684,6 +686,7 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
         env_nested_delimiter="__",
+        hide_input_in_errors=True,
     )
 
     @field_validator("api_auth_token", mode="before")
@@ -714,6 +717,15 @@ class Settings(BaseSettings):
                 "API_AUTH_TOKEN must be configured when APP_ENV is production."
             )
         return self
+
+    @field_validator("operator_credentials")
+    @classmethod
+    def unique_operator_credentials(cls, values):
+        ids = [item.credential_id for item in values]
+        digests = [item.token_sha256 for item in values]
+        if len(set(ids)) != len(ids) or len(set(digests)) != len(digests):
+            raise ValueError("Operator credential IDs and digests must be unique")
+        return values
 
     @field_validator(
         "docker",

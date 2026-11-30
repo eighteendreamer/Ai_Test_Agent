@@ -10,6 +10,8 @@ from typing import Any
 
 from starlette.responses import JSONResponse
 
+from src.application.security.operator_credentials import OperatorCredentialVerifier
+
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
 Send = Callable[[dict[str, Any]], Awaitable[None]]
@@ -49,14 +51,16 @@ class APIAuthenticationMiddleware:
         api_token: str | None,
         api_v1_prefix: str,
         app_env: str,
+        operator_credentials=(),
     ) -> None:
         self.app = app
         normalized_token = (api_token or "").strip()
         self.api_token = normalized_token or None
         self.api_v1_prefix = "/" + api_v1_prefix.strip("/")
         self.app_env = app_env
+        self.operators = OperatorCredentialVerifier(operator_credentials)
 
-        if self.api_token:
+        if self.api_token or self.operators.configured:
             LOGGER.info("api_authentication_enabled", extra={"app_env": app_env})
         else:
             LOGGER.warning(
@@ -69,13 +73,27 @@ class APIAuthenticationMiddleware:
             await self.app(scope, receive, send)
             return
 
+        scope.setdefault("state", {})["operator_principal"] = None
+
         path = str(scope.get("path") or "/")
         method = str(scope.get("method") or "GET").upper()
         if self._is_public_route(path, method):
             await self.app(scope, receive, send)
             return
 
-        if self.api_token is None:
+        authorization_values = [value for key, value in scope.get("headers", []) if key.lower() == b"authorization"]
+        if len(authorization_values) == 1:
+            authorization = authorization_values[0]
+            if self._is_valid_bearer(authorization):
+                await self.app(scope, receive, send)
+                return
+            principal = self.operators.authenticate(authorization)
+            if principal is not None:
+                scope["state"]["operator_principal"] = principal
+                await self.app(scope, receive, send)
+                return
+
+        if self.api_token is None and not self.operators.configured:
             if _is_local_client(scope):
                 await self.app(scope, receive, send)
                 return
@@ -96,33 +114,15 @@ class APIAuthenticationMiddleware:
             )(scope, receive, send)
             return
 
-        authorization_values = [
-            value
-            for key, value in scope.get("headers", [])
-            if key.lower() == b"authorization"
-        ]
-        if len(authorization_values) != 1 or not self._is_valid_bearer(
-            authorization_values[0]
-        ):
-            LOGGER.warning(
-                "api_authentication_rejected",
-                extra={
-                    "http_path": path,
-                    "http_method": method,
-                    "client_host": self._client_host(scope),
-                },
-            )
-            await JSONResponse(
-                status_code=401,
-                content={"detail": "A valid Bearer token is required."},
-                headers={
-                    "Cache-Control": "no-store",
-                    "WWW-Authenticate": "Bearer",
-                },
-            )(scope, receive, send)
-            return
-
-        await self.app(scope, receive, send)
+        LOGGER.warning(
+            "api_authentication_rejected",
+            extra={"http_path": path, "http_method": method, "client_host": self._client_host(scope)},
+        )
+        await JSONResponse(
+            status_code=401,
+            content={"detail": "A valid Bearer token is required."},
+            headers={"Cache-Control": "no-store", "WWW-Authenticate": "Bearer"},
+        )(scope, receive, send)
 
     def _is_valid_bearer(self, authorization: bytes) -> bool:
         scheme, separator, candidate = authorization.partition(b" ")

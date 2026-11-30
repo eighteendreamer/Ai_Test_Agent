@@ -1,4 +1,5 @@
 export interface ApiProxyRequest {
+  getHeader?(name: string): string | number | string[] | undefined;
   setHeader(name: string, value: string): void;
 }
 

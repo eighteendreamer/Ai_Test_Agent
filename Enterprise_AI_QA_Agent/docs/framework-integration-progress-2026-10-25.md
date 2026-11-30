@@ -38131,3 +38131,37 @@ H07当前精确natural_before_asset在未改原2秒租约、.1秒心跳及任何
 | §11、A2-2、H10；H07证据 | §994 | postgres_agent_task_store统一claim；message_stages原输入resolver；native worker测试入口；approval_pause_lifecycle；runtime-route-controls | 连续暂停真红→纠错5绿；跨层21绿；全图输入模块91绿无skip；同期时钟800样本/3前跳 | 兄弟待审批并存暂停、H07间歇失租首因、个人人工裁决及完整A/B/C/D/E/F发布门 | 本节七文件同一提交，ID见Git log与交付 |
 
 用户本轮明确选择本项目个人凭据：服务端逐人配置独立身份/凭据/权限，不依赖外部SSO。该选择解除身份来源决策缺口，但个人principal、裁决事务/API仍待实际TDD接入，不能将确认当完成。整体goal active，旧4–8周估计不再沿用。
+
+
+## 995. v4 A2-2／§9.2、§10.2、§11：本项目个人凭据与可信operator principal（2026-11-30）
+
+承接§994 05860b62d；用户明确选择服务端逐人配置独立凭据/权限，不部署SSO。先读现有APIAuthenticationMiddleware、Settings/main装配、真实main鉴权测试与Vite/Electron共用代理：当前共享Bearer只证明API访问，不能当个人actor；模型OAuth不作站点身份。采用既有恒定时间比较方式与Python标准库secrets/hashlib/hmac，不新增依赖、身份平台、调度器或付费调用。
+
+新增OperatorCredentialConfig与不可变OperatorPrincipal：服务端定义credential_id、稳定subject、SHA256摘要、permissions、enabled及UTC expires_at；原32字节随机秘密只由issue_operator_credential返回一次，不保存在配置或API响应。只接受既定个人Bearer命名空间，ID与摘要冲突/未知权限启动拒绝；认证时校验完整凭据摘要、禁用/到期、api.access；请求参数或X-Actor-Id不作为身份。principal只由中央中间件写入Request.state，共享Bearer保持principal=None。require_operator_permission为正式动作独立校验权限并再次核对到期，防止认证后权限检查前跨过截止；日志仅包含预定义原因、权限和公开credential_id，不含原凭据/摘要/subject。Settings校验错误隐藏输入值，避免错把原凭据填进摘要字段时泄露。
+
+Settings增加默认空OPERATOR_CREDENTIALS并由真实src.main传给中间件；新增受保护GET /api/v1/auth/me，只返回本人issuer/subject/credential_id/permissions并Cache-Control:no-store，不返回摘要/内部期限。未配置任何凭据的旧环回规则、共享密钥及OAuth必要公开回调保持；配置个人凭据后要求有效认证。api.access授予现有普通API访问范围，framework.approvals.adjudicate是独立正式裁决权限；本步尚未接裁决事务，不能以该权限端口存在宣称已能裁决未知效果。配置禁用/轮换需运维重建API进程，未提供在线发证/撤销及个人凭据管理UI；本轮未发放真实凭据、未更改实际.env或重启运行API/共享服务。
+
+真实红测保留：middleware缺少operator_credentials参数，1 failed/0.97秒（operator-personal-credential-red-step995.xml）；初稿摘要放SecretStr造成JSON往返变掩码，1 failed/4 passed/0.55秒（operator-configuration-roundtrip-red-step995.xml），修正为可序列化的单向摘要而不是原秘密；正式/auth/me入口缺失真实main返回404，1 failed/10.30秒（operator-auth-me-red-step995.xml）；认证后跨过期限的权限依赖原本不拒绝，1 failed/0.53秒（operator-permission-expiry-red-step995.xml）。没有删断言、代用client actor或把个人原凭据硬编码。
+
+跨层发现代理覆盖问题：原Vite/Electron会将所有Authorization替换为共享Bearer。新增两项真实反例得到2 failed/3 passed，npm test -- src/services/apiAuthProxy.test.ts；修复共用api-auth-proxy，使显式Bearer qaop_…（包括无效个人凭据）原样送后端校验，不以共享身份静默降级；普通旧代理行为保持。同步.d.mts类型及真实Vite TCP→本机MockAPI转发测试，确认个人/错误个人/旧共享三分支；代理不验证个人身份、不返回秘密。README、.env.example与本契约同步，新测试按原.gitignore逐文件白名单跟踪。
+
+实际最终命令：
+```powershell
+# Agent_Server，最终修改源码与23个当前测试，不与前20/22绿重复累计
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_operator_credentials.py tests/test_api_authentication.py tests/test_request_context.py tests/test_request_context_middleware.py -q -rs --tb=short --junitxml=.codex-logs/operator-identity-verified-step995.xml
+# 23 passed/24.05秒，0 failed/error/skip/deselect；1条既有Starlette/AnyIO弃用警告
+# agent_web
+npm test -- src/services/apiAuthProxy.test.ts src/services/apiAuthProxy.integration.test.mjs
+# 6 passed，2文件；进程exit0
+npm run typecheck
+# vue-tsc --noEmit -p tsconfig.json，exit0
+```
+后端为operator_credentials18、原API鉴权2、request_context1、middleware2；真实main子进程从环境读取记录并用TestClient/ASGI消费新路由，不启动数据库lifespan或监听HTTP端口，不能称完整服务部署。代理测试真实启动临时loopback Vite与Mock HTTP上游，不是完整浏览器/Electron打包或真实Python上游联调。负例含禁用/过期/无权限/错误秘密/未知ID/重复header、配置冲突、ID替换越权、共享Bearer/伪造actor拒绝、错误与结构化日志不泄露原凭据，以及同一认证后到期拒绝。误选不存在test_log_format.py的一轮no tests ran/exit4保留于operator-identity-auth-consumers-step995.xml，随后按现有request_context消费者纠正；不计为通过。
+
+九Python AST/compileall、限定diff检查及全部相关引用核对通过；没有运行后端全量、Ruff/mypy、浏览器UI、完整启动DB生命周期/正式裁决、付费供应商或生产发布。基础设施未拉镜像/新建容器/修改bigdata-major配置，依赖版本不变。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2个人裁决身份前置；§9.2/§10.2/§11 | §995，承接用户个人凭据选择 | operator schema/verifier/permission依赖/auth me；中央鉴权/Settings/main/log；Vite/Electron代理/类型；operator测试、README、env模板、runtime-route-controls | 特征/摘要往返/真实main路由/期限及代理红→绿；后端23绿；代理6绿；前端typecheck、AST/compileall/diff通过 | 原未知效果观察/工具/决定与个人身份的原子裁决事务/API/审计、UI与真实部署、H07及全部v4发布门 | 本节与相关实现同一提交，ID见Git log及交付 |
+
+身份来源不再以暂无SSO阻塞，但正式裁决链尚待接入，个人凭据配置未启用到任何现行生产进程。下一步沿既有审批journal与ToolJob事实增加窄范围原子裁决，不重发未知操作、不用客户端actor声明。整体goal仍active，不把本步当整体完成。

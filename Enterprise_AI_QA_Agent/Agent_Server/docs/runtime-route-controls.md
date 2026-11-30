@@ -3245,3 +3245,13 @@ user message始终检查，trace对冻结ExecutionRequest；审批及其后继�
 保留各自原trace。原审批attempt/decision准备、两次checkpoint与关闭新
 暂停后的既存继续资格均复核，复用同一原输入resolver和既有调度。
 真实两个独立Worker只调用一次模型，原工具/回执不重做，迟到resume幂等。
+
+
+§995 个人人工身份采用用户选定的本项目凭据。OPERATOR_CREDENTIALS
+由服务端逐人配置摘要/subject/权限/启用及UTC期限；默认空，原秘密不入配置。
+中央Bearer认证产生不可变operator_principal，客户端actor/X-Actor-Id不能
+替代它，共享Bearer不产生个人身份。api.access与framework.approvals.adjudicate
+分别判定，权限依赖重新检查期限。GET /auth/me只回本人身份/权限并禁止缓存；
+不回摘要。Vite/Electron保留显式个人凭据，包括无效凭据交后端拒绝，不能
+回退共享身份。未发放真实密钥/启用配置/开放裁决；正式裁决须后续绑定
+原工具/观察/决定及该服务端principal的原子审计事务，当前仍不得重发未知操作。
