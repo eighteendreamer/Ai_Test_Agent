@@ -12,7 +12,8 @@ from tests.test_agent_task_dispatch import harness
 
 
 def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_gate=None, settlement_only=False,
-                                    finalization_gate=None, finalization_only=False, freeze_gate=None, pause_after_model=False):
+                                    finalization_gate=None, finalization_only=False, freeze_gate=None, pause_after_model=False,
+                                    tool_key=None):
     """Execute the queued native pause continuation in a fresh Worker process."""
     import asyncio
     import json
@@ -41,6 +42,12 @@ def _run_native_pause_resume_worker(settings, prefix, binding, result_key, ack_g
         h.store, tasks, sessions, dispatcher = build_services(settings, Runtime(), resources)
         h.jobs = ToolJobService(PostgresToolJobStore(settings))
         h.provider = DeepAgentCheckpointProvider(settings)
+        if tool_key is not None:
+            from src.schemas.agent import ToolDescriptor
+
+            h.registry.register_dynamic(ToolDescriptor(key=tool_key, name="Inspect value", category="execution",
+                description="Inspect a test value", permission_level="ask", input_schema={"type": "object",
+                    "properties": {"value": {"type": "string"}}, "required": ["value"]}), tool_key)
         build_runtime(h)
         sessions._runtime_service = h.runtime
         dispatcher._framework_native_reader = h.runtime._deep_agent_bound_runtime_adapter.open_native_reader

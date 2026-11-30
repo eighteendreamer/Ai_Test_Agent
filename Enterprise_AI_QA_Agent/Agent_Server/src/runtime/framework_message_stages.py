@@ -118,7 +118,7 @@ def _pause_message_predecessor(stage, task_id):
     return predecessor
 
 
-def pause_resume_origin_input(stage):
+def pause_resume_origin_input(stage, *, predecessor_task_id=None):
     """Resolve the original invocation identity; this read grants no execution.
 
     Approval continuations reserve their own snapshot before entering the same
@@ -136,7 +136,8 @@ def pause_resume_origin_input(stage):
     prepared = read_message_stage_material("graph_input_asset", raw_input)
     if not isinstance(prepared, FrameworkPreparedGraphInputAsset):
         raise FrameworkMessageStageRecoveryRequired("Pause continuation requires the original prepared GraphInput")
-    predecessor_id = stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else stage.task_id
+    predecessor_id = (predecessor_task_id if predecessor_task_id is not None else
+        stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else stage.task_id)
     approvals = manifest.get("approval_graph_inputs") or {}
     if not isinstance(approvals, dict):
         raise FrameworkMessageStageRecoveryRequired("Approval pause preparation is not a material map")

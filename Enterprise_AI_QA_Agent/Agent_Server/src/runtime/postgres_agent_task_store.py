@@ -1501,6 +1501,7 @@ class PostgresAgentTaskStore:
             FrameworkMessageStageRecoveryRequired,
             message_stage_table,
             validate_message_stage,
+            pause_resume_origin_input,
         )
         from src.schemas.framework_graph_input import (
             FRAMEWORK_PAUSE_VERSION,
@@ -1508,7 +1509,6 @@ class PostgresAgentTaskStore:
             FRAMEWORK_APPROVAL_PAUSE_VERSION, FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY,
             FrameworkNativePause,
             FrameworkPreparedGraphInputAsset,
-            parse_graph_input_asset,
         )
         from src.schemas.session import ResumeSessionRequest
 
@@ -1534,28 +1534,49 @@ class PostgresAgentTaskStore:
                 or row["reference_id"] is None or row["trace_id"] != predecessor["trace_id"]
                 or row["project_id"] != predecessor["project_id"]):
                 raise ValueError("paused predecessor or owner changed")
+            cur.execute(f"SELECT record FROM {message_stage_table(self._settings)} WHERE binding_id=%s FOR SHARE",
+                (binding.binding_id,))
+            stage_row = cur.fetchone()
+            if stage_row is None:
+                raise ValueError("original message stage is missing")
+            stage = validate_message_stage(stage_row["record"])
+            origin_task_id = stage.task_id
             if predecessor["operation"] == "manual_resume":
                 previous_input = FrameworkManualResumeTaskInput.model_validate(predecessor["input_payload"])
-                origin_task_id = previous_input.continuation.origin_task_id
                 if (previous_input.continuation.predecessor_task_id != predecessor["parent_task_id"]
+                    or previous_input.continuation.origin_task_id != origin_task_id
                     or previous_input.continuation.projection_identity.binding != binding
                     or previous_input.continuation.projection_identity.snapshot_id != row["reference_id"]):
                     raise ValueError("previous pause resume lineage changed")
-            elif predecessor["operation"] == "approval_resume":
-                origin_task_id = predecessor["id"]
-            else:
-                origin_task_id = predecessor["id"]
             cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR SHARE",
                 (origin_task_id, row["session_id"]))
             origin = cur.fetchone()
-            if (predecessor["operation"] != "approval_resume" and
-                (origin is None or origin["operation"] != "message" or origin["status"] != "paused"
+            if (origin is None or origin["operation"] != "message"
                 or origin["turn_id"] != binding.turn_id or origin["runtime_binding"] != binding_json
-                or origin["trace_id"] != predecessor["trace_id"] or origin["project_id"] != predecessor["project_id"])):
+                or origin["trace_id"] != (stage.execution_request or {}).get("trace_id")
+                or origin["project_id"] != predecessor["project_id"]
+                or stage.input_sha256 != origin["input_hash"] or stage.user_message_id != origin["user_message_id"]):
                 raise ValueError("original paused message task changed")
+            source_id = (stage.pause_resumes[0].predecessor_task_id if stage.pause_resumes else
+                predecessor["id"] if predecessor["operation"] == "approval_resume" else stage.task_id)
+            cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s AND session_id=%s FOR SHARE",
+                (source_id, row["session_id"]))
+            source = cur.fetchone()
+            if (source is None or source["status"] != "paused"
+                or source["operation"] not in {"message", "approval_resume"}
+                or source["runtime_binding"] != binding_json or source["turn_id"] != binding.turn_id
+                or source["trace_id"] != predecessor["trace_id"] or source["project_id"] != predecessor["project_id"]):
+                raise ValueError("original pause invocation task changed")
+            prepared = pause_resume_origin_input(stage, predecessor_task_id=source_id)
+            if source["operation"] == "approval_resume":
+                from src.runtime.framework_runtime_results import _approval_preparation
+
+                preparation = _approval_preparation(stage, source)
+                if preparation is None or preparation.graph_input_asset != prepared:
+                    raise ValueError("original pause approval preparation changed")
             snapshot = self._latest_snapshot(cur, row["session_id"])
             if (snapshot is None or snapshot["id"] != row["reference_id"] or snapshot["stage"] != "paused"
-                or (predecessor["operation"] != "approval_resume" and intent.origin_task_id != origin_task_id)
+                or intent.origin_task_id != origin_task_id
                 or intent.predecessor_task_id != predecessor["id"] or intent.snapshot_id != snapshot["id"]
                 or intent.snapshot_version != snapshot["version"] or intent.projection_identity.binding != binding):
                 raise ValueError("paused snapshot changed")
@@ -1563,32 +1584,17 @@ class PostgresAgentTaskStore:
             pending = snapshot_state.get("pending_turn") or {}
             pause = FrameworkNativePause.model_validate(pending.get("native_pause"))
             pause_wire = pause.model_dump(mode="json")
-            cur.execute(f"SELECT record FROM {message_stage_table(self._settings)} WHERE binding_id=%s FOR SHARE",
-                (binding.binding_id,))
-            stage_row = cur.fetchone()
-            if stage_row is None:
-                raise ValueError("original message stage is missing")
-            stage = validate_message_stage(stage_row["record"])
-            if predecessor["operation"] == "approval_resume":
-                origin_task_id = stage.task_id
-                origin = predecessor
-                if intent.origin_task_id != origin_task_id:
-                    raise ValueError("paused snapshot origin changed")
-            prepared = parse_graph_input_asset((stage.source_manifest or {}).get("graph_input_asset"))
             session_pending = (session.get("metadata") or {}).get("pending_turn") or {}
             if (session["status"] != "paused" or session["lease_active"]
                 or row["runtime_binding"] != binding_json
                 or stage.task_id != origin_task_id or stage.current_task_id != origin_task_id
-                or (predecessor["operation"] != "approval_resume"
-                    and (stage.input_sha256 != origin["input_hash"]
-                        or stage.user_message_id != origin["user_message_id"]))
                 or stage.binding_id != binding.binding_id or stage.phase != "runtime_submitted"
                 or "runtime_result_asset" in (stage.source_manifest or {})
                 or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
                 or prepared.session_id != binding.session_id or prepared.turn_id != binding.turn_id
                 or prepared.runtime_preparation.identity.binding != binding
                 or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
-                or (predecessor["operation"] == "approval_resume"
+                or (source["operation"] == "approval_resume"
                     and prepared.feature_flags.get(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY) != FRAMEWORK_APPROVAL_PAUSE_VERSION)
                 or prepared.runtime_preparation.initial_state.get("context_bundle", {}).get(FRAMEWORK_PAUSE_VERSION_KEY)
                     != FRAMEWORK_PAUSE_VERSION

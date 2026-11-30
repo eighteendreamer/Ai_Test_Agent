@@ -23,7 +23,7 @@ from tests.test_framework_task_control import wait_gate
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("cold_worker", [False, True, "kill", "kill_after_asset", "kill_before_asset"])
+@pytest.mark.parametrize("cold_worker", [False, True, "kill", "kill_after_asset", "kill_before_asset", "repeat_pause"])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
@@ -93,7 +93,85 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             successor_id = resumed.json()["task"]["id"]
             assert successor_id, resumed.text
             successor = None
-            if cold_worker:
+            if cold_worker == "repeat_pause":
+                from tests.framework_worker_diagnostics import native_pause_resume_worker_process
+
+                queue = RedisTaskQueue(h.settings.database.redis_url,
+                    stream=h.settings.orchestration.agent_task_v2_stream,
+                    group="cross-process-native-resume", client=h.redis)
+                await queue.connect()
+                assert await h.outbox.relay_once(queue) == 1
+                jobs_before = await h.jobs.list_jobs(session_id=h.session_id)
+                receipt_before = receipt(h, "A")
+                result_key = f"{h.prefix}:approval-repeat-result"
+                process = multiprocessing.get_context("spawn").Process(target=native_pause_resume_worker_process,
+                    args=(h.settings, h.prefix, h.binding, result_key, None, False, None, False, None, True, h.worker_tool_key))
+                process.start()
+                reached = await wait_gate(h.redis, f"{h.prefix}:native-pause-inflight", 30, process=process)
+                assert reached[1] == "model-returned"
+                response = await client.post(f"/sessions/{h.session_id}/pause", json={
+                    "reason": "second checkpoint after in-flight model", "source": "test"})
+                assert response.status_code == 200, response.text
+                assert response.json()["control_state"] == "pause_requested"
+                await h.redis.rpush(f"{h.prefix}:native-pause-release", "return-model")
+                await asyncio.to_thread(process.join, 60)
+                assert not process.is_alive() and process.exitcode == 0
+                assert json.loads(await h.redis.get(result_key)) == {"processed": 1, "model_calls": 1}
+                process.close()
+                process = None
+                successor = await h.tasks.get(successor_id)
+                assert successor.status == "paused" and successor.pause_requested
+                second_snapshot = await h.store.get_latest_snapshot(h.session_id)
+                second_pause = second_snapshot.graph_state["pending_turn"]["native_pause"]
+                assert second_pause["boundary"] == "after_model"
+                assert second_pause["checkpoint_id"] != snapshot.graph_state["pending_turn"]["native_pause"]["checkpoint_id"]
+                assert not [lease for lease in await h.resources.list_active() if lease["session_id"] == h.session_id]
+                # An admission switch cannot change this Turn's frozen right
+                # to continue its already persisted second checkpoint.
+                h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": False})
+                second_request = {"client_request_id": "approval-pause-continue-again"}
+                second_response = await client.post(f"/sessions/{h.session_id}/resume", json=second_request)
+                assert second_response.status_code == 202, second_response.text
+                second_id = second_response.json()["task"]["id"]
+                assert second_response.json()["task"]["parent_task_id"] == successor.id
+                from src.infrastructure.postgres_runtime import postgres_connect
+                from src.runtime.postgres_agent_task_store import AgentSubmissionConflict
+                from src.runtime.postgres_runtime_owner import lock_owner_row
+
+                for changed_task, field in ((h.initial_task_id, "input_hash"),
+                    (h.initial_task_id, "trace_id"), (a.id, "attempt_id")):
+                    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                        try:
+                            locked_session = h.tasks._lock_session(cur, h.session_id)
+                            locked_owner = lock_owner_row(cur, h.settings, h.binding)
+                            cur.execute(f"SELECT * FROM {h.tasks._tasks} WHERE id=%s FOR UPDATE", (second_id,))
+                            queued = cur.fetchone()
+                            cur.execute(f"UPDATE {h.tasks._tasks} SET {field}=%s WHERE id=%s", ("0" * 64, changed_task))
+                            with pytest.raises(AgentSubmissionConflict, match="requires reconciliation"):
+                                h.tasks._assert_framework_pause_resume_claim(cur, locked_session, queued, h.binding, locked_owner)
+                        finally:
+                            conn.rollback()
+                assert (await h.tasks.get(second_id)).status == "queued"
+                assert await h.outbox.relay_once(queue) == 1
+                process = multiprocessing.get_context("spawn").Process(target=native_pause_resume_worker_process,
+                    args=(h.settings, h.prefix, h.binding, result_key, None, False, None, False, None, False, h.worker_tool_key))
+                process.start()
+                await asyncio.to_thread(process.join, 60)
+                assert not process.is_alive() and process.exitcode == 0
+                assert json.loads(await h.redis.get(result_key)) == {"processed": 1, "model_calls": 0}
+                assert (await h.tasks.get(second_id)).status == "completed"
+                assert await h.redis.get(f"{h.prefix}:native-resume-child-model-calls") == "1"
+                assert await h.jobs.list_jobs(session_id=h.session_id) == jobs_before
+                assert receipt(h, "A") == receipt_before
+                second_stage = h.stages.get(h.initial_task_id, h.session_id)
+                assert second_stage.phase == "projected" and len(second_stage.pause_resumes) == 2
+                assert second_stage.pause_resumes[-1].predecessor_task_id == successor.id
+                assert second_stage.source_manifest["runtime_result_asset"]["task_id"] == second_id
+                events_before = await h.store.list_events(h.session_id)
+                second_replay = await client.post(f"/sessions/{h.session_id}/resume", json=second_request)
+                assert second_replay.status_code == 202 and second_replay.json()["task"]["id"] == second_id
+                assert await h.store.list_events(h.session_id) == events_before
+            elif cold_worker:
                 from tests.framework_worker_diagnostics import framework_worker_process
 
                 queue = RedisTaskQueue(h.settings.database.redis_url,

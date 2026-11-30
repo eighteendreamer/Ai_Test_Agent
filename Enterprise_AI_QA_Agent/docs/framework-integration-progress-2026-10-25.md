@@ -38101,3 +38101,33 @@ JUnit逐项为approval_pause_lifecycle5、message_result_reconstruction18、appr
 | A2-2、§9.2–§11、H05/H10；P0回归 | §993，承接§990–992 | message/approval result readers；tool_materials；message_recovery；approval_pause_lifecycle；runtime-route-controls | 18.41秒真红→37.01秒绿；回执漂移拒绝、全原件oracle、三Worker投影/ACK；跨层27通过无skip | 连续/兄弟审批暂停、H07自然短租约、个人身份、各模式真实供应商/跨主机/生产发布及其它完整v4出口 | 本节七文件同一提交，ID见Git log及交付 |
 
 全目标继续active。本轮四个实际缺陷修复不等于完整v4完成。此前反复沿用的4–8周估计没有根据当前剩余出口重新核算，不继续引用；H07仍有真实失败，当前又没有企业SSO/个人principal及完整真实供应商费用硬边界、跨主机/正式发布条件，因此不能给出可信整体完成日。继续按证据收口，不以重复绿色回归或日志章节数替代开发进展。
+
+
+## 994. v4 §11／A2-2／H10：审批来源连续暂停的统一领取身份（2026-11-30）
+
+承接§993 9c5b72a33。上一轮为实际进展（四个独立修复提交），本轮先复验H07，再处理连续审批暂停，不把绿色子步算作完整v4完成。
+
+H07当前精确natural_before_asset在未改原2秒租约、.1秒心跳及任何服务/时钟的前提下 **1 passed/132.74秒**，命令为§986同一精确节点，增加QA_FRAMEWORK_WORKER_DIAGNOSTICS=1，JUnit framework-h07-current-after-993-step994.xml。同期独立只读采样Redis TIME、PG clock_timestamp和宿主perf_counter/time，共800样本；181/483/783样本的服务端额外前跳约0.837/1.015/0.938秒，PG与Redis同步，宿主墙钟对单调时钟偏差绝对值不足0.0006秒，样本RTT约0.0022–0.0029秒。本次用例通过，故这些现象不能直接证明以前失租的首因，H07仍开放；也不能再以单个无跳跃样本排除共享计时异常。只读WSL显示tsc、systemd-timesyncd active；busybox adjtimex因Ubuntu无该命令失败，未安装或继续写入内核参数，不认定timesyncd为因。
+
+私有可复现脚本 .codex-logs/h07-clock-observer-step994.py（SHA256 375ea7f5bd882cf9def17ce130608cc0a48cac0d51e2a058f84ec74a9c20d00a），原样本json SHA256 9732d5adb58b3967141598bf9bcac52dde21c31afa1d70448daa29b4039a5506，均保留不提交、不覆盖旧失败。脚本仅用现有Settings/同库连接与SELECT/Redis TIME，未查业务正文。
+
+新连续暂停测试复用既有native_pause_resume_worker，显式注册同一synthetic inspect_value工具，首个公共审批暂停仍按原真实链完成。第一个独立Worker在模型in-flight时收到公共/pause，持久after_model第二检查点；新暂停准入开关关闭后，第二个/resume仍应依原冻结资格、由第二个独立Worker完成且不再调用模型。首红 **1 failed/33.28秒**（framework-approval-repeat-pause-first-step994.xml）：第二次受理成功但Worker将其标成recovery_required，原因original paused message task changed。
+
+根因：claim按紧邻predecessor.operation特判approval_resume，第二次predecessor变成manual_resume便错误要求原消息仍paused；原消息实际早已合法完成为waiting_approval。依据message-stage原始身份、pause_resumes链、pause_resume_origin_input与原审批准备codec→统一核对原消息不可变身份、首个暂停调用、当前paused前驱和原checkpoint。原消息digest/user message/绑定始终复核，不再在审批分支跳过；原trace对冻结ExecutionRequest而非审批请求trace，后者本来可独立生成。首来源任务必须paused且与当前前驱同一绑定/项目/trace，审批来源另复核原attempt/approval/decision准备。唯一原输入resolver增加可选predecessor_task_id，使首次pause link写入前也按同一来源规则读取；未复制恢复分支或新建调度层。
+
+中间错误保留：初版误把跨请求trace当相同，连续目标1 failed/40.77秒；普通admission消费者1 failed/3 passed/9.02秒暴露尚未begin第一link的既有边界。修正为原消息trace对冻结请求，并保留首次link前的普通消息来源规则后，目标及原准入 **5 passed/30.51秒**（framework-approval-repeat-pause-corrected-step994.xml）。增强负例在事务内改动本fixture原消息input_hash/trace、原审批attempt，均必须拒绝；rollback后正常真实投递，未重置终态/运行条目。两次原native pause、一次模型调用、工具/回执不变、资源释放、两次resume原回执幂等均验证。
+
+共享bigdata-major PG19/QA_Agent、Redis DB15、Agent Python，环境变量同§990；实际命令：
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_graph_input_asset.py::test_framework_pause_resume_is_admitted_as_a_binding_preserving_v2_task tests/test_framework_graph_input_asset.py::test_claimed_framework_pause_resume_executes_from_frozen_graph_input 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[second_before_asset]' tests/test_framework_pause_requests.py -q -rs --tb=short --junitxml=.codex-logs/framework-approval-repeat-pause-consumers-step994.xml
+# 21 passed/173.26秒，0 failed/error/skip/deselect
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_graph_input_asset.py -q -rs --tb=short --junitxml=.codex-logs/framework-native-pause-full-after-claim-step994.xml
+# 91 passed/308.77秒，0 failed/error/skip/deselect，包含natural_before_asset，不累计重叠样本
+```
+五Python AST/compileall、diff检查通过；现有structured claim拒绝日志保留具体身份差异。不新增API/DTO/schema、依赖、镜像或服务；真实PG/Redis/官方框架/OS进程，模型与inspect_value受控，非供应商/领域Runner或生产验收。全量/Ruff/mypy未运行。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| §11、A2-2、H10；H07证据 | §994 | postgres_agent_task_store统一claim；message_stages原输入resolver；native worker测试入口；approval_pause_lifecycle；runtime-route-controls | 连续暂停真红→纠错5绿；跨层21绿；全图输入模块91绿无skip；同期时钟800样本/3前跳 | 兄弟待审批并存暂停、H07间歇失租首因、个人人工裁决及完整A/B/C/D/E/F发布门 | 本节七文件同一提交，ID见Git log与交付 |
+
+用户本轮明确选择本项目个人凭据：服务端逐人配置独立身份/凭据/权限，不依赖外部SSO。该选择解除身份来源决策缺口，但个人principal、裁决事务/API仍待实际TDD接入，不能将确认当完成。整体goal active，旧4–8周估计不再沿用。

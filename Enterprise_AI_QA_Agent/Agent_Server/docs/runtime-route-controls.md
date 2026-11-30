@@ -3237,3 +3237,11 @@ message暂停保持原36格式。生产开关不变，正式发布仍须按v4发
 与唯一投影；认证材料参与native I/O前后及封存事务的原件复核。回执漂移
 拒绝不写资产，不invoke图/模型/工具。真实资产前OS强杀、全结果oracle、
 冷finalizer与迟到ACK-only已验收；不代表全部暂停时序或v4发布门通过。
+
+
+§994 连续审批暂停领取按原消息身份、首个paused调用来源与当前paused
+前驱分别复核，不能要求已等待审批的原消息又变成paused。原消息digest/
+user message始终检查，trace对冻结ExecutionRequest；审批及其后继请求
+保留各自原trace。原审批attempt/decision准备、两次checkpoint与关闭新
+暂停后的既存继续资格均复核，复用同一原输入resolver和既有调度。
+真实两个独立Worker只调用一次模型，原工具/回执不重做，迟到resume幂等。
