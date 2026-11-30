@@ -37998,3 +37998,12 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 继续承接§987，核对固定Lua `REAP`/`CLAIM`/`_RETIRE_ONE`：REAP只选择`ZRANGEBYSCORE(lease:registry, -inf, Redis TIME now)`成员，且`reap_one`先要求lease key `EXISTS==0`才会写cleanup stream、标记metadata cleanup_pending并移除registry；不会在key仍存在时主动删除。CLAIM也在每次 acquire前执行同一过期扫描，使用Redis TIME，不使用宿主墙钟。故§986的`lease_missing`证据还需区分：Redis时间向前跳导致PX过期后被REAP，或其它release/retire路径先删除key；当前已有日志尚未捕获lease key的删除者/REAP事件。
 
 本步没有改REAP、TTL、cleanup或时间参数；下一步需要在一次受控短租约样本中只读采样Redis TIME、registry score、key PTTL及cleanup stream的时间序列，才能定责。H07保持未验收。
+
+
+## 989. v4 H07／§6.3、§11：Redis短租约TIME/PTTL/REAP时间序列采样（2026-11-30）
+
+承接§988，在共享Redis DB15以唯一前缀`qa:h07diag:*`、2秒lease、无业务数据库连接做只读时间序列采样。每约200ms记录Redis TIME、lease PTTL、registry score和key存在性；样本结束才调用一次`reap_expired`并观察cleanup stream/registry。
+
+结果：Redis TIME连续递增；初始PTTL1984ms，逐步到41ms；随后key不存在、PTTL=-2，但registry score仍为原定过期时间；调用`reap_expired`后`reaped_count=1`、cleanup stream新增1、registry score移除。没有提前REAP、没有时间跳跃、没有脚本误删；key按Redis TTL自然过期后才被REAP处理。
+
+因此H07当前根因进一步收敛：fresh Worker/业务阶段使用2秒资源lease时，lease在续租前自然到期，`renew_with_diagnostics`按合同返回`lease_missing`；不能把它修成忽略失租或盲目延长租约。后续应对照Worker启动/业务阶段的续租调度边界，设计满足v4安全租约契约的修复与回归。样本使用唯一前缀并完成cleanup，不改共享配置/时钟/租约参数。
