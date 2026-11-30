@@ -37872,3 +37872,8 @@ TDD过程保留多轮失败：初始公共红1失败；放宽任务类型后暴�
 ### §977 诊断补充
 
 将gate等待从30秒扩至测试观察窗口后，仍只见子进程`framework_test_worker_entered`，没有`framework_test_worker_fixtures_loaded`，父进程观察到`alive=True、exitcode=None`后清理。宿主只读free memory约3.04GiB；未见业务锁等待、Redis/PG配置或租约变更。故当前证据把问题定位到fresh Worker重型fixture import/启动阶段，尚未进入manual_resume dispatcher，不能把它写成审批恢复逻辑失败；OS terminate→失租→reconciliation断言尚未取得。红测XML与diagnostic XML均保留，下一步拆出独立import gate再测业务入口。
+
+
+### §977 worker_ready 时序诊断
+
+为排除Redis group起始ID跳过消息，在`framework_worker_process`完成`queue.connect()`后新增测试信号`<prefix>:framework-worker-ready`；父进程等待该信号后才enqueue successor。OS强杀红测仍未收到ready，子进程只输出`framework_test_worker_entered`，未到`fixtures_loaded`/queue.connect；独立临时spawn import probe则能约9秒导入`test_agent_task_dispatch`、`test_framework_approval_runtime`和`test_framework_task_control`并正常退出。当前差异收敛到pytest/spawn Worker入口上下文或资源初始化，尚未进入业务恢复；新增闸门和证据保留，未改生产队列/Redis配置。

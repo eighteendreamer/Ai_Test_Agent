@@ -233,6 +233,7 @@ def _run_framework_worker(settings, prefix, binding, pause_at, recovery_mode, *,
         queue = RedisTaskQueue(settings.database.redis_url, stream=settings.orchestration.agent_task_v2_stream,
             group="control-v2", client=redis)
         await queue.connect()
+        await redis.rpush(f"{prefix}:framework-worker-ready", "ready")
         try:
             worker = RedisTaskWorker(queue, consumer="separate-framework-worker",
                 handler=lambda delivery: dispatcher.handle_v2(delivery, worker_id="separate-framework-worker"), block_ms=1,

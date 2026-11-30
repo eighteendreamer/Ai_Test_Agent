@@ -94,15 +94,17 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 h.settings.orchestration.agent_task_v2_stream = f"{h.prefix}:approval-pause-cold:v2"
                 queue = RedisTaskQueue(h.settings.database.redis_url,
                     stream=h.settings.orchestration.agent_task_v2_stream,
-                    group="approval-pause-cold-worker", client=h.redis)
+                    group="control-v2", client=h.redis)
                 await queue.connect()
-                from tests.test_framework_approval_recovery import outbox
-
-                await queue.enqueue(outbox(h, successor_id)["payload"])
                 pause_at = "before_resume" if cold_worker == "kill" else "none"
                 process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
                     args=(h.settings, h.prefix, h.binding, pause_at, None, h.worker_tool_key))
                 process.start()
+                ready = await h.redis.blpop(f"{h.prefix}:framework-worker-ready", timeout=60)
+                assert ready is not None and ready[1] == "ready"
+                from tests.test_framework_approval_recovery import outbox
+
+                await queue.enqueue(outbox(h, successor_id)["payload"])
                 if cold_worker == "kill":
                     try:
                         reached = await h.redis.blpop(f"{h.prefix}:control:entered", timeout=90)
