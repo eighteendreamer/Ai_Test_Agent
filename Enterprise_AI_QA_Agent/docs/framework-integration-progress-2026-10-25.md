@@ -37991,3 +37991,10 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 承接§986，沿`RedisResourceLeaseManager.renew_with_diagnostics`与固定Lua `RENEW`核对失败语义：`-1`只在资源lease key已不存在时返回`lease_missing`；`-2`才是token owner changed，`0`是PEXPIRE未扩展。当前自然双失租日志为`-1`且`pttl_before_ms=-2、pttl_after_ms=-2`，因此不是token漂移或renew返回形状误判，而是共享Redis中的lease key在续租前已经消失。Lua脚本本身使用Redis TIME/PTTL并以PEXPIRE/ZADD原子续租；没有用宿主墙钟覆盖Redis时间，也未改参数。
 
 本步只完成根因分类和证据登记，没有凭空修改续租脚本、延长TTL、吞掉`lease_missing`或把失租改成成功。下一步需对照lease key的创建/删除/REAP/cleanup stream与共享Redis时钟跳跃，确认是REAP提前回收还是Redis时间源异常；H07仍未验收。
+
+
+## 988. v4 H07／§6.3、§11：REAP提前回收路径核对（2026-11-30）
+
+继续承接§987，核对固定Lua `REAP`/`CLAIM`/`_RETIRE_ONE`：REAP只选择`ZRANGEBYSCORE(lease:registry, -inf, Redis TIME now)`成员，且`reap_one`先要求lease key `EXISTS==0`才会写cleanup stream、标记metadata cleanup_pending并移除registry；不会在key仍存在时主动删除。CLAIM也在每次 acquire前执行同一过期扫描，使用Redis TIME，不使用宿主墙钟。故§986的`lease_missing`证据还需区分：Redis时间向前跳导致PX过期后被REAP，或其它release/retire路径先删除key；当前已有日志尚未捕获lease key的删除者/REAP事件。
+
+本步没有改REAP、TTL、cleanup或时间参数；下一步需要在一次受控短租约样本中只读采样Redis TIME、registry score、key PTTL及cleanup stream的时间序列，才能定责。H07保持未验收。
