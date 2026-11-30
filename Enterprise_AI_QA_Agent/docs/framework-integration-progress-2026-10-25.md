@@ -37937,3 +37937,15 @@ $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__
 ```
 
 该结果关闭当前B上下文runtime/transcript两文件live消费者门；真实供应商、跨主机context、身份、B总体及C/D/E/F其它发布门仍开放。
+
+
+## 983. v4 C／§6.3、§10.2、§13.3 H09/H10/H11：Worker activity、command admission、route rollback live复验（2026-11-30）
+
+承接§982，开启PG/Redis live门使用共享`bigdata-major` PG19/QA_Agent、Redis DB15，一条命令复验C三个跨层消费者：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'; E:/MiniConda3/envs/Agent/python.exe -X utf8 -u -m pytest tests/test_framework_worker_activity.py tests/test_framework_command_reader_admission.py tests/test_framework_route_rollback.py -q -rs --tb=short --junitxml=.codex-logs/framework-c-worker-command-route-live-step983.xml
+# 110 passed/58.44秒，0 skip/error/failure
+```
+
+关闭当前C三个跨层消费者门；H07自然短租约、fresh Worker OS强杀、跨主机、身份和D/E/F发布门仍开放。
