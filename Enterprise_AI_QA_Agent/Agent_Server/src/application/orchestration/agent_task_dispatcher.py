@@ -1526,6 +1526,11 @@ class AgentTaskDispatcher:
         lease_pttl_after_ms = None
         last_interrupt_poll_seconds = None
         ticks = asyncio.Queue(maxsize=1)
+        watchdog = None
+        start_watchdog = getattr(self._resources, "start_watchdog", None)
+        if callable(start_watchdog):
+            watchdog = start_watchdog(lease, lease_seconds=config.resource_default_lease_seconds,
+                interval_seconds=interval)
 
         def failed(operation, operation_clock, exc):
             observed_at = perf_counter()
@@ -1592,6 +1597,9 @@ class AgentTaskDispatcher:
                         raise
                     if not renewed:
                         raise ContinuationLeaseLostError("Agent resource admission lease was lost")
+                    if watchdog is not None and watchdog.failure_reason is not None:
+                        raise ContinuationLeaseLostError(
+                            f"Agent resource watchdog lost lease: {watchdog.failure_reason}")
                     last_resource_renewal = perf_counter()
                     if ticks.empty():
                         ticks.put_nowait(None)
@@ -1662,6 +1670,8 @@ class AgentTaskDispatcher:
                 if operation in done:
                     await operation  # Preserve the original exception, not an ExceptionGroup.
         finally:
+            if watchdog is not None:
+                watchdog.stop()
             for operation in (resource_task, control_task, stopped):
                 operation.cancel()
             await asyncio.gather(resource_task, control_task, stopped, return_exceptions=True)

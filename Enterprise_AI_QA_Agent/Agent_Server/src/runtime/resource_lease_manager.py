@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+import time
 import uuid
 from dataclasses import dataclass,replace
 from datetime import datetime, timedelta, timezone
@@ -12,6 +14,7 @@ from time import perf_counter_ns
 from typing import Any
 
 from redis.asyncio import Redis
+from redis import Redis as SyncRedis
 
 from src.application.observability.business_metrics import (
     resource_acquire_total,
@@ -62,6 +65,84 @@ class ResourceLeaseRenewal:
     redis_time_ms: int | None = None
     pttl_before_ms: int | None = None
     pttl_after_ms: int | None = None
+
+
+class ResourceLeaseWatchdog:
+    """Renew a resource lease outside a potentially blocked asyncio loop."""
+
+    def __init__(self, manager: "RedisResourceLeaseManager", lease: ResourceLease,
+                 *, lease_seconds: int, interval_seconds: float | None = None) -> None:
+        self._manager = manager
+        self._lease = lease
+        self._lease_seconds = int(lease_seconds)
+        self._interval = max(0.05, float(interval_seconds or lease_seconds / 3))
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._failure_reason: str | None = None
+
+    @property
+    def failure_reason(self) -> str | None:
+        return self._failure_reason
+
+    def start(self) -> "ResourceLeaseWatchdog":
+        if self._thread is not None:
+            raise RuntimeError("Resource lease watchdog already started")
+        self._thread = threading.Thread(target=self._run, name="qa-resource-lease-watchdog", daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self, timeout: float = 2.0) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(max(0.0, float(timeout)))
+
+    def _run(self) -> None:
+        client = None
+        try:
+            client = SyncRedis.from_url(self._manager._redis_url, decode_responses=True,
+                socket_timeout=self._manager._socket_timeout_seconds,
+                socket_connect_timeout=self._manager._socket_timeout_seconds)
+            while not self._stop.wait(self._interval):
+                result = client.eval(
+                    RENEW, 2,
+                    self._manager._lease_key(self._lease.resource_type, self._lease.resource_id),
+                    self._manager._key("lease:registry"),
+                    self._lease.lease_token, int(self._lease_seconds * 1000),
+                )
+                status = int(result[0] if isinstance(result, (list, tuple)) else result or 0)
+                if status == 1:
+                    continue
+                self._failure_reason = {-2: "lease_owner_changed", -1: "lease_missing",
+                    0: "lease_not_extended"}.get(status, "unexpected_renew_result")
+                LOGGER.warning("resource_lease_watchdog_lost", extra={
+                    "resource_id": self._lease.resource_id,
+                    "resource_type": self._lease.resource_type,
+                    "worker_id": self._lease.worker_id,
+                    "session_id": self._lease.session_id,
+                    "turn_id": self._lease.turn_id,
+                    "run_id": self._lease.run_id,
+                    "run_item_id": self._lease.run_item_id,
+                    "attempt_id": self._lease.attempt_id,
+                    "fencing_token": self._lease.fencing_token,
+                    "lease_renew_reason": self._failure_reason,
+                    "automatic_replay": False,
+                })
+                return
+        except Exception as exc:
+            self._failure_reason = "watchdog_exception"
+            LOGGER.warning("resource_lease_watchdog_failed", extra={
+                "resource_id": self._lease.resource_id,
+                "resource_type": self._lease.resource_type,
+                "worker_id": self._lease.worker_id,
+                "error_type": type(exc).__name__,
+                "automatic_replay": False,
+            })
+        finally:
+            if client is not None:
+                try:
+                    client.close()
+                except Exception:
+                    pass
 
 
 @dataclass(frozen=True)
@@ -172,6 +253,17 @@ class RedisResourceLeaseManager:
                                           socket_timeout=self._socket_timeout_seconds,
                                           socket_connect_timeout=self._socket_timeout_seconds)
         await self._client.ping()
+
+    def start_watchdog(self, lease: ResourceLease, *, lease_seconds: int,
+                       interval_seconds: float | None = None) -> ResourceLeaseWatchdog | None:
+        if lease_seconds <= 0:
+            raise ValueError("Resource watchdog lease_seconds must be positive")
+        # Test doubles and in-memory resource ports do not expose the shared
+        # Redis URL contract. Keep their existing deterministic monitor path.
+        if self._client is not None and not isinstance(self._client, Redis):
+            return None
+        return ResourceLeaseWatchdog(self, lease, lease_seconds=lease_seconds,
+            interval_seconds=interval_seconds).start()
 
     @property
     def namespace(self) -> str:

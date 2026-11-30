@@ -38205,3 +38205,36 @@ npm test -- src/services/sessions.api.test.ts src/components/chat/ApprovalPanel.
 | A2-2；§7.4、§9.2、§10.2、§17.2.5 | §996 | `framework_approval_adjudication`；approval schema/progress/read model/recovery/continuation；sessions API/service；pending material reader；release archive；ApprovalPanel/API/types；真实强杀与材料回归 | 1 项真实强杀裁决绿；36 项审批/P0 消费绿；107 项恢复/API/身份绿；前端19绿/typecheck；AST/compileall/diff/release inventory绿 | H07 间歇失租首因、兄弟审批并存暂停、A1/A3/B/C/D/E/F 其余真实供应商/领域/跨主机/发布门；当前 API 已接通，生产凭据和发布仍未启用 | 待本轮提交 |
 
 本节不宣称整体 v4 完成。下一步先做 H07 有证据的稳定复现与根因收口，再按依赖推进 A3/B/C；真实供应商、领域 Runner、跨主机和生产排空仍需分别验收。
+
+
+## 997. v4 H07／§6.3、§11、§13.3：事件循环阻塞期间的 Redis 资源租约 watchdog（2026-12-01）
+
+承接§996。H07 原始失败样本仍保留：`natural_before_asset` 曾在 fresh Worker 中报告 `renew_with_diagnostics=lease_missing`、`pttl_before_ms=-2`、`pttl_after_ms=-2`，随后 Fenced saver 拒绝 owner/checkpoint 写入。当前同一精确样本本轮复验 **1 passed / 137.19s**，但§994 的 800 次只读采样与§986失败证明该出口具有间歇性，不能用一次绿色运行宣称根因关闭。
+
+调用链核对确认资源 lease 由 Dispatcher asyncio monitor 每 `min(control_poll, resource_lease/3)` 续租；原生 Deep Agents 检查点或同步 I/O 若占住同一事件循环，第一次续租可能晚于 2 秒 lease 到期。根因是续租调度与业务执行共享事件循环，而不是 token 误判、Lua 返回形状、REAP 主动删除或可忽略的 `lease_missing`。
+
+采用方式：复用现有 `RedisResourceLeaseManager` 的 `RENEW` Lua、同一 lease key／registry／token／TTL 和既有失租拒绝；新增独立 daemon 线程 `ResourceLeaseWatchdog`，用标准同步 Redis client 在事件循环阻塞时继续原子续租。watchdog 只延长原 lease，不改变 TTL、时钟或 REAP；发生 owner changed／missing／not extended 或连接异常只记录安全原因，恢复到 asyncio 监控后仍由原有 admission／fence 拒绝，不把失租当成功。内存／假 Redis 测试替身不启用 watchdog，保留既有确定性端口。
+
+新行为测试先覆盖“阻塞 asyncio loop 期间 watchdog 仍执行 RENEW”；生产精确 H07 样本随后通过。实际验证：
+
+```powershell
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_resource_lease_manager.py::test_watchdog_renews_outside_the_asyncio_event_loop tests/test_resource_lease_manager.py::test_renew_with_diagnostics_reuses_classification_and_duration -q -rs --tb=short --junitxml=.codex-logs/framework-h07-watchdog-unit-step998.xml
+# 2 passed / 0.84s
+
+$env:RUN_LIVE_POSTGRES_TESTS=''1''; $env:RUN_LIVE_REDIS_TESTS=''1''; $env:DATABASE__POSTGRES_HOST=''127.0.0.1''; $env:DATABASE__POSTGRES_PORT=''5432''; $env:DATABASE__POSTGRES_DATABASE=''QA_Agent''; $env:DATABASE__REDIS_URL=''redis://127.0.0.1:6379/15''
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest ''tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]'' -q -rs --tb=short --junitxml=.codex-logs/framework-h07-natural-watchdog-green-step998.xml
+# 1 passed / 126.28s；真实 PG19/Redis15、独立 OS Worker，无 skip
+
+& ''E:/MiniConda3/envs/Agent/python.exe'' -X utf8 -u -m pytest tests/test_resource_lease_manager.py tests/test_framework_task_control.py -q -rs --tb=short --junitxml=.codex-logs/framework-h07-watchdog-live-consumers-step998.xml
+# 28 passed / 33.18s；真实租约/任务控制，无 skip
+
+# 另一次未设置 live 环境的命令保留为 15 passed、13 skipped；不计入 live 绿色证据。
+```
+
+边界：本步没有改变共享 Redis／PostgreSQL 配置、时钟、TTL 或镜像；没有新建容器；同步 Redis 线程只在真实 Redis client 上启用。模型、领域 Runner、真实供应商、跨主机和生产发布仍未验收。H07 的历史失败证据保留，当前修复需在后续压力／长时间矩阵中继续观察，不能仅凭单次自然样本标记为永久关闭。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| H07；§6.3、§11、§13.3 | §997 | `resource_lease_manager.ResourceLeaseWatchdog`；Dispatcher monitor；租约单测 | 阻塞事件循环 watchdog 2绿；自然 H07 1绿；真实租约／任务控制28绿 | 长时间／并发压力下的稳定性矩阵、A3/B/C/D/E/F 其余出口及发布门 | 待本轮提交 |
+
+本节关闭的是“事件循环阻塞导致首次续租空窗”的代码修复出口，不宣称所有时钟异常或全系统发布门完成。
