@@ -1,0 +1,111 @@
+"""Public controls around a real approved tool and its native checkpoint."""
+from __future__ import annotations
+
+import asyncio
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from src.api.routes.sessions import router
+from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+from src.schemas.framework_graph_input import parse_graph_input_asset
+from tests.test_agent_task_dispatch import harness
+from tests.test_framework_checkpoint_fencing import checkpoint_harness
+from tests.test_framework_approval_projection import projection_harness
+from tests.test_framework_approval_runtime import fresh_runtime_harness
+from tests.test_framework_approval_graph_input import prepared_approval_runtime
+from tests.test_framework_approval_continuation import claim_decision, receipt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph(
+    prepared_approval_runtime, monkeypatch,
+):
+    h = prepared_approval_runtime
+    h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
+    h.dispatcher.set_framework_capabilities(FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True))
+    app = FastAPI()
+    app.state.session_service, app.state.agent_task_dispatcher, app.state.settings = h.sessions, h.dispatcher, h.settings
+    app.include_router(router)
+    monitor = asyncio.create_task(asyncio.Event().wait())
+    entered, release = asyncio.Event(), asyncio.Event()
+    execution = None
+    pause_probe = None
+    try:
+        b = await claim_decision(h)
+        await h.sessions.execute_claimed_approval(b, ownership_monitor=monitor)
+        await h.tasks.finish(b, status="completed", result_status="waiting_approval")
+        handle = h.runtime._tool_runtime_service._handlers["inspect_value"]
+
+        async def gated_handle(arguments, context):
+            assert arguments["value"] == "A"
+            entered.set()
+            await release.wait()
+            return await handle(arguments, context)
+
+        monkeypatch.setitem(h.runtime._tool_runtime_service._handlers, "inspect_value", gated_handle)
+        a = await claim_decision(h, key="A")
+
+        async def pause_probe():
+            return await h.tasks.pause_request(a.id)
+
+        # The same durable probe used by Dispatcher, with no invented pause
+        # result. Worker/resource lifecycle is a separate acceptance boundary.
+        h.runtime.register_pause_probe(h.session_id, pause_probe)
+        execution = asyncio.create_task(h.sessions.execute_claimed_approval(a, ownership_monitor=monitor))
+        await asyncio.wait_for(entered.wait(), 15)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(f"/sessions/{h.session_id}/pause", json={
+                "reason": "finish final approved tool before next model", "source": "test"})
+            assert response.status_code == 200, response.text
+            assert response.json()["control_state"] == "pause_requested"
+            assert not execution.done() and [value for value, _ in h.effects] == ["B"]
+            release.set()
+            paused = await execution
+            assert paused.session.status.value == "paused"
+            assert [value for value, _ in h.effects] == ["B", "A"]
+            assert receipt(h, "A").applied_at is not None
+            await h.tasks.finish(a, status="paused", result_status="paused")
+            h.runtime.unregister_pause_probe(h.session_id, pause_probe)
+            pause_probe = None
+            snapshot = await h.store.get_latest_snapshot(h.session_id)
+            assert snapshot.graph_state["pending_turn"]["native_pause"]["boundary"] == "before_model"
+            stage = h.stages.get(h.initial_task_id, h.session_id)
+            original = parse_graph_input_asset(stage.source_manifest["approval_graph_inputs"][a.id]["graph_input_asset"])
+            assert original.runtime_preparation.identity.snapshot_id == snapshot.id
+            assert stage.schema_version == 37 and "runtime_result_asset" not in stage.source_manifest
+            resumed = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "approval-pause-continue"})
+            assert resumed.status_code == 202, resumed.text
+            successor_id = resumed.json().get("task_id") or resumed.json().get("id") or resumed.json().get("task", {}).get("id")
+            assert successor_id, resumed.text
+            successor = await h.tasks.claim(successor_id, worker_id="approval-pause-resume", expected_binding=h.binding)
+            assert successor.status == "claimed", {"status": successor.status, "error_code": successor.error_code,
+                "result_status": successor.result_status, "reference_id": successor.reference_id,
+                "parent_task_id": successor.parent_task_id}
+            await h.tasks.begin(successor, resource_id="approval-pause-test", fencing_token=5)
+            final = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
+            await h.tasks.finish(successor, status="completed", result_status="completed")
+            assert final.session.status.value == "completed"
+            assert [value for value, _ in h.effects] == ["B", "A"]
+            assert len(h.adapter_requests) == 3
+            events = await h.store.list_events(h.session_id)
+            assert len([item for item in events if item.type == "turn.completed"]) == 2
+            replay = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "approval-pause-continue"})
+            replay_id = replay.json().get("task_id") or replay.json().get("id") or replay.json().get("task", {}).get("id")
+            assert replay.status_code == 202 and replay_id == successor.id
+            assert await h.store.list_events(h.session_id) == events
+            assert len(h.adapter_requests) == 3
+    finally:
+        release.set()
+        try:
+            if execution is not None:
+                await asyncio.wait_for(asyncio.shield(execution), 20)
+        finally:
+            if pause_probe is not None:
+                h.runtime.unregister_pause_probe(h.session_id, pause_probe)
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)

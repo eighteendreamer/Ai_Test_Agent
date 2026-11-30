@@ -3201,3 +3201,11 @@ probe，只证明A/B效果各一次、已应用回执与before_model持久暂停
 不能消费新37。source-only原生reader识别该非拓扑资格字段；审批材料与原始输入的标记
 必须一致。此步仅冻结继续资格，不开放公共审批pause/resume，不修改既有release binding、
 任务/决定或投影；公共准入、claim、原调用来源及失租恢复消费者须先共同验证。
+
+§974 完成首个公共审批暂停闭环：仅当正在运行的`approval_resume`任务对应新Turn
+冻结的`framework_approval_pause_version=1`、原生pause拓扑和审批GraphInput时，
+`/pause`才记录持久请求；message/manual_resume继续使用原准入。审批工具完成后进入
+`before_model`原生checkpoint，资源释放，`/resume`从审批调用身份读取同一快照并完成
+唯一继续；重复resume按原idempotency返回，不新增工具/审批决定。claim、owner、
+snapshot、message-stage和原调用绑定均在事务内复核。旧/未标记审批输入仍拒绝。
+该闭环尚未覆盖兄弟审批并存、冷Worker/OS强杀后公共恢复及个人操作者身份。

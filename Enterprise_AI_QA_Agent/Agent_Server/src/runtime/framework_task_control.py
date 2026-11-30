@@ -52,7 +52,8 @@ class FrameworkTaskControl:
         from src.runtime.store import ContinuationLeaseLostError
         from src.schemas.agent_task import FrameworkManualResumeTaskInput
         from src.schemas.framework_graph_input import (
-            FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FrameworkPreparedGraphInputAsset,
+            FRAMEWORK_PAUSE_VERSION, FRAMEWORK_PAUSE_VERSION_KEY, FRAMEWORK_APPROVAL_PAUSE_VERSION,
+            FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY, FrameworkApprovalGraphInput, FrameworkPreparedGraphInputAsset,
             parse_graph_input_asset,
         )
         from src.schemas.runtime_binding import RuntimeExecutionOwner
@@ -77,18 +78,34 @@ class FrameworkTaskControl:
                 raise ValueError("Pause request has no frozen message stage")
             stage = validate_message_stage(stage_row["record"])
             manifest = stage.source_manifest or {}
-            prepared = parse_graph_input_asset(manifest.get("graph_input_asset") or {})
+            if task["operation"] == "approval_resume":
+                raw_approval = (manifest.get("approval_graph_inputs") or {}).get(task["id"])
+                approval_input = FrameworkApprovalGraphInput.model_validate(raw_approval or {})
+                if (approval_input.task_id != task["id"] or approval_input.attempt_id != task["attempt_id"]
+                    or approval_input.owner_epoch != owner.owner_epoch
+                    or approval_input.approval_id != task["reference_id"]
+                    or approval_input.decision_id != (task["input_payload"] or {}).get("decision_id")):
+                    raise ValueError("Pause request differs from its frozen approval invocation")
+                prepared = approval_input.graph_input_asset
+            else:
+                prepared = parse_graph_input_asset(manifest.get("graph_input_asset") or {})
             if (stage.phase != "runtime_submitted" or "runtime_result_asset" in manifest
                 or "application_projection_commit" in manifest or not isinstance(prepared, FrameworkPreparedGraphInputAsset)
                 or prepared.runtime_preparation.identity.binding != binding
-                or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION):
+                or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION
+                or (task["operation"] == "approval_resume"
+                    and (prepared.feature_flags.get(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY) != FRAMEWORK_APPROVAL_PAUSE_VERSION
+                        or prepared.runtime_preparation.initial_state.get("context_bundle", {}).get(FRAMEWORK_APPROVAL_PAUSE_VERSION_KEY)
+                            != FRAMEWORK_APPROVAL_PAUSE_VERSION))):
                 raise ValueError("Pause request has no compatible uncompleted native graph")
             if task["operation"] == "manual_resume":
                 intent = FrameworkManualResumeTaskInput.model_validate(task["input_payload"]).continuation
                 if (intent.origin_task_id != stage.task_id or intent.projection_identity.binding != binding
                     or intent.predecessor_task_id != task["parent_task_id"] or intent.snapshot_id != task["reference_id"]):
                     raise ValueError("Pause request differs from its admitted continuation")
-            elif stage.current_task_id != task["id"] or stage.input_sha256 != task["input_hash"]:
+            elif task["operation"] == "approval_resume":
+                pass
+            elif (stage.current_task_id != task["id"] or stage.input_sha256 != task["input_hash"]):
                 raise ValueError("Pause request differs from its admitted message")
         except (ValueError, ContinuationLeaseLostError, FrameworkMessageStageRecoveryRequired) as exc:
             logger.warning("framework_pause_request_rejected", extra={"session_id": session["id"],

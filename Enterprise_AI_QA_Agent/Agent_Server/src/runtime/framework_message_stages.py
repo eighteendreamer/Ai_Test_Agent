@@ -788,9 +788,17 @@ class FrameworkMessageStages:
                     or prepared.feature_flags.get(FRAMEWORK_PAUSE_VERSION_KEY) != FRAMEWORK_PAUSE_VERSION):
                     raise FrameworkMessageStageRecoveryRequired("Pause resume has no compatible frozen GraphInput")
 
-                predecessor_id = links[-1].task_id if links else stage.task_id
-                previous_identity = (links[-1].intent.projection_identity if links
-                    else prepared.runtime_preparation.identity)
+                approval_sources = (stage.source_manifest or {}).get("approval_graph_inputs") or {}
+                approval_origin = (not links and intent.predecessor_task_id in approval_sources)
+                predecessor_id = (links[-1].task_id if links else
+                    intent.predecessor_task_id if approval_origin else stage.task_id)
+                if links:
+                    previous_identity = links[-1].intent.projection_identity
+                elif approval_origin:
+                    approval = read_message_stage_material("approval_graph_inputs", approval_sources)[intent.predecessor_task_id]
+                    previous_identity = approval.graph_input_asset.runtime_preparation.identity
+                else:
+                    previous_identity = prepared.runtime_preparation.identity
                 if (intent.predecessor_task_id != predecessor_id
                     or (intent.snapshot_id, intent.snapshot_version)
                         != (previous_identity.snapshot_id, previous_identity.snapshot_version)):
@@ -810,15 +818,19 @@ class FrameworkMessageStages:
                     pause = FrameworkNativePause.model_validate(pending.get("native_pause"))
                 except (TypeError, ValueError) as exc:
                     raise FrameworkMessageStageRecoveryRequired("Pause resume snapshot has no native pause proof") from exc
-                if (snapshot is None or str(snapshot["id"]) != intent.snapshot_id
-                    or snapshot["version"] != intent.snapshot_version or snapshot["stage"] != "paused"
-                    or snapshot["created_at"] != previous_identity.snapshot_created_at
-                    or intent.native_pause != pause or pending.get("turn_id") != owner.binding.turn_id
-                    or (state.get("model_response_summary") or {}).get("native_pause") != pause.model_dump(mode="json")
-                    or (state.get("context_bundle") or {}).get("runtime_binding") != owner.binding.model_dump(mode="json")
-                    or metadata_pending.get("native_pause") != pause.model_dump(mode="json")
-                    or metadata_pending.get("turn_id") != owner.binding.turn_id):
-                    raise FrameworkMessageStageRecoveryRequired("Pause resume snapshot or Session checkpoint changed")
+                snapshot_mismatch = []
+                if snapshot is None or str(snapshot["id"]) != intent.snapshot_id: snapshot_mismatch.append("snapshot_id")
+                if snapshot is None or snapshot["version"] != intent.snapshot_version: snapshot_mismatch.append("snapshot_version")
+                if snapshot is None or snapshot["stage"] != "paused": snapshot_mismatch.append("snapshot_stage")
+                if snapshot is not None and snapshot["created_at"] != previous_identity.snapshot_created_at and not approval_origin: snapshot_mismatch.append("created_at")
+                if intent.native_pause != pause: snapshot_mismatch.append("native_pause")
+                if pending.get("turn_id") != owner.binding.turn_id: snapshot_mismatch.append("pending_turn")
+                if (state.get("model_response_summary") or {}).get("native_pause") != pause.model_dump(mode="json"): snapshot_mismatch.append("model_pause")
+                if (state.get("context_bundle") or {}).get("runtime_binding") != owner.binding.model_dump(mode="json"): snapshot_mismatch.append("state_binding")
+                if metadata_pending.get("native_pause") != pause.model_dump(mode="json"): snapshot_mismatch.append("metadata_pause")
+                if metadata_pending.get("turn_id") != owner.binding.turn_id: snapshot_mismatch.append("metadata_turn")
+                if snapshot_mismatch:
+                    raise FrameworkMessageStageRecoveryRequired("Pause resume snapshot or Session checkpoint changed: " + ",".join(snapshot_mismatch))
 
                 cur.execute("SELECT clock_timestamp() AS now")
                 link = FrameworkPauseResumeLink(task_id=owner.task_id, predecessor_task_id=predecessor_id,

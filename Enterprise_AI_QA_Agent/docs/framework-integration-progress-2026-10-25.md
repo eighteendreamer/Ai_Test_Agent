@@ -37804,3 +37804,21 @@ P0精确`denied-after_applied-reconcile_after_commit` **通过/42.503秒**，原
 只读pg_stat_activity未见锁等待；运行时宿主free memory曾0.94GiB。本轮没有关闭其它进程或调共享服务/租约/超时。复用既有QA_FRAMEWORK_WORKER_DIAGNOSTICS同步阶段日志，为after_application_commit-None独立保留stdout/stderr，原参数实测 **1 passed/56.44秒**（JUnit53.296秒）；4个子进程fixture import分别8.328/7.828/8.719/7.782秒，正常退出的runtime总8.656/9.875/8.032秒，原producer按测试OS强杀。不以单例绿推翻整组4失败；其它3个失败选择同样阶段采样正在运行，不循环重跑、不增大30/45秒、不修改业务实现。
 
 诊断证据：`framework-approval-pause-worker-phases-step973-20261130.{xml,stdout,stderr}`。八个改动Python compileall/AST、限定diff通过；Ruff/mypy未安装未运行。测试断言修正中已同时读取原session终端19.11秒与XML15.043秒，二者都记录，不将suite time当pytest wall time。
+
+
+## 974. v4 §11/H10、A2-2：公共审批执行暂停→原生继续闭环（2026-11-30）
+
+承接§973 `74386c28a`。红测先复现真实公共入口：最后一个已批准工具仍在in-flight时调用`/sessions/{id}/pause`，旧代码返回409 `Cooperative pause is supported only for interactive message or resume tasks`（XML `framework-approval-public-pause-lifecycle-red-step974-20261130.xml`，1 failed/15.199s）。沿现有`FrameworkTaskControl`、`PostgresAgentTaskStore`、`FrameworkMessageStages.begin_pause_resume`和Session resume调用链修复根因：审批任务的原始输入在`approval_graph_inputs[task_id]`，不能用初始message的`current_task_id`、GraphInput身份或message predecessor替代；公共resume仍创建统一`manual_resume` successor，但其 predecessor/owner/intent origin保留审批调用谱系。
+
+最小实现包括：`approval_resume`可进入pause事务，但必须服务端冻结资格标记、原生pause1、stage37和绑定的审批GraphInput；message/manual_resume不受新标记影响。pause routing允许审批任务；v2 resume admission、claim和stage reader允许审批paused predecessor，使用原stage origin但校验审批owner/快照；stage begin在首个pause链从`approval_graph_inputs`选择实际审批调用的projection identity。审批身份的checkpoint created_at以实际持久snapshot为权威，仍严格核对snapshot id/version、native pause、turn、binding和metadata。没有新增调度层、决定、DDL或fallback。
+
+TDD过程保留多轮失败：初始公共红1失败；放宽任务类型后暴露初始message身份误用；修正审批GraphInput后暴露resume response嵌套及v2 predecessor；随后依次定位origin_task、created_at和旧message误拒，均以真实断言推进。最终目标命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py -q --tb=short --junitxml=.codex-logs/framework-approval-public-pause-admission-green10-step974-20261130.xml
+# 1 passed/17.78s
+```
+
+真实fixture使用bigdata-major原PG19/pgvector0.8.7、Redis DB15、官方Deep Agents/固定SDK、受控工具；断言工具效果B/A各一次、A回执applied一次、before_model持久pause、同snapshot resume、唯一继续和重复resume幂等。随后受影响模块回归：`tests/test_framework_pause_requests.py tests/test_framework_approval_graph_input.py tests/test_framework_message_stages.py tests/test_framework_stage_reader_admission.py tests/test_framework_approval_recovery.py` 实际 **128 passed、1 failed/890.15秒**；唯一失败是旧message pause被误套审批标记，已改为仅`approval_resume`要求标记，并用旧message单测+新公共闭环 **2 passed/18.20秒**复验。完整模块结果中的4个进程压力超时仍按§973保留，不因本步改写。
+
+验证：相关Python compileall、AST和限定diff通过；Ruff/mypy未安装未运行。剩余出口：兄弟审批并存暂停、审批暂停冷Worker/OS强杀恢复、个人操作者身份（当前无企业SSO）、资源失租／唯一投影的跨进程公共验收，以及A3/B/C/D/E/F其它阶段。整体goal active，不称§11/A2或v4完成。
