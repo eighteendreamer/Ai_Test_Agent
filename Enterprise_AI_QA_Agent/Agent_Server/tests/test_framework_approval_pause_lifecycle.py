@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import multiprocessing
 
 import httpx
 import pytest
@@ -9,6 +10,7 @@ from fastapi import FastAPI
 
 from src.api.routes.sessions import router
 from src.runtime.framework_worker_capabilities import FrameworkWorkerCapabilities
+from src.infrastructure.redis_task_queue import RedisTaskQueue
 from src.schemas.framework_graph_input import parse_graph_input_asset
 from tests.test_agent_task_dispatch import harness
 from tests.test_framework_checkpoint_fencing import checkpoint_harness
@@ -19,11 +21,12 @@ from tests.test_framework_approval_continuation import claim_decision, receipt
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cold_worker", [False, True])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
 async def test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph(
-    prepared_approval_runtime, monkeypatch,
+    prepared_approval_runtime, cold_worker, monkeypatch,
 ):
     h = prepared_approval_runtime
     h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
@@ -82,23 +85,50 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
             assert resumed.status_code == 202, resumed.text
             successor_id = resumed.json().get("task_id") or resumed.json().get("id") or resumed.json().get("task", {}).get("id")
             assert successor_id, resumed.text
-            successor = await h.tasks.claim(successor_id, worker_id="approval-pause-resume", expected_binding=h.binding)
-            assert successor.status == "claimed", {"status": successor.status, "error_code": successor.error_code,
-                "result_status": successor.result_status, "reference_id": successor.reference_id,
-                "parent_task_id": successor.parent_task_id}
-            await h.tasks.begin(successor, resource_id="approval-pause-test", fencing_token=5)
-            final = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
-            await h.tasks.finish(successor, status="completed", result_status="completed")
-            assert final.session.status.value == "completed"
+            successor = None
+            process = None
+            queue = None
+            if cold_worker:
+                from tests.framework_worker_diagnostics import framework_worker_process
+
+                queue = RedisTaskQueue(h.settings.database.redis_url,
+                    stream=h.settings.orchestration.agent_task_v2_stream,
+                    group="approval-pause-cold-worker", client=h.redis)
+                await queue.connect()
+                from tests.test_framework_approval_recovery import outbox
+
+                await queue.enqueue(outbox(h, successor_id)["payload"])
+                process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
+                    args=(h.settings, h.prefix, h.binding, "none", None, h.worker_tool_key))
+                process.start()
+                await asyncio.to_thread(process.join, 60)
+                assert not process.is_alive() and process.exitcode == 0
+                successor = await h.tasks.get(successor_id)
+                assert successor.status == "completed", successor.model_dump(mode="json")
+            else:
+                successor = await h.tasks.claim(successor_id, worker_id="approval-pause-resume", expected_binding=h.binding)
+                assert successor.status == "claimed", {"status": successor.status, "error_code": successor.error_code,
+                    "result_status": successor.result_status, "reference_id": successor.reference_id,
+                    "parent_task_id": successor.parent_task_id}
+                await h.tasks.begin(successor, resource_id="approval-pause-test", fencing_token=5)
+                final = await h.sessions.execute_claimed_resume(successor, ownership_monitor=monitor)
+                await h.tasks.finish(successor, status="completed", result_status="completed")
+                assert final.session.status.value == "completed"
             assert [value for value, _ in h.effects] == ["B", "A"]
-            assert len(h.adapter_requests) == 3
+            if not cold_worker:
+                assert len(h.adapter_requests) == 3
             events = await h.store.list_events(h.session_id)
             assert len([item for item in events if item.type == "turn.completed"]) == 2
             replay = await client.post(f"/sessions/{h.session_id}/resume", json={"client_request_id": "approval-pause-continue"})
             replay_id = replay.json().get("task_id") or replay.json().get("id") or replay.json().get("task", {}).get("id")
             assert replay.status_code == 202 and replay_id == successor.id
             assert await h.store.list_events(h.session_id) == events
-            assert len(h.adapter_requests) == 3
+            if not cold_worker:
+                assert len(h.adapter_requests) == 3
+            if queue is not None:
+                await queue.close()
+            if process is not None:
+                process.close()
     finally:
         release.set()
         try:

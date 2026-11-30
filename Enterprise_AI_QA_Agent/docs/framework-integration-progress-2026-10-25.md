@@ -37835,3 +37835,22 @@ TDD过程保留多轮失败：初始公共红1失败；放宽任务类型后暴�
 结果 **1 passed/36.88秒、0skip**。该样本使用真实PG/Redis、官方Deep Agents checkpoint和独立Worker，证明已有message/manual native pause的owner重获、checkpoint读取和继续链可用；它不包含审批`approval_graph_inputs`、公共`/pause`、审批回执或审批来源身份，因此不能作为审批冷恢复通过。
 
 当前剩余差异已收敛为：公共审批pause后生成的`manual_resume` successor在独立进程中，需要从原审批调用GraphInput选择pause origin、读取同一snapshot、保持stage37资格和唯一审批/工具投影；现有`framework_worker_process`已有审批强杀恢复样本，但公共暂停 successor的组合尚未实跑。下一步补该真实跨进程红测，保留OS强杀/失租与late retry断言；不新增镜像、容器、服务或租约参数。整体goal active。
+
+
+## 976. v4 §11/H10、A2-2：公共审批暂停 successor 的 fresh Worker 继续（2026-11-30）
+
+承接§975。新增公共审批暂停测试的`cold_worker=True`分支：父进程完成B/A审批、请求`/pause`、等待A工具完成、确认before_model checkpoint和stage37审批GraphInput，然后只把当前`manual_resume` successor的持久Outbox payload enqueue到Redis；fresh `framework_worker_process`独立claim/begin/continue，不复用父进程Runtime或本地owner。
+
+首轮红测在relay阶段得到5条历史Outbox而非1条，fresh Worker先消费旧消息并退出，successor保持queued；这是测试relay选择错误，不是业务恢复缺陷。保留XML `framework-approval-public-pause-cold-red-step976-20261130.xml` 和 `...-cold-red2-step976-20261130.xml`。最小修正改为从既有`outbox(h, successor_id)`读取唯一当前任务payload后直接enqueue，不清理或重置其它Outbox。
+
+最终命令：
+
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest 'tests/test_framework_approval_pause_lifecycle.py::test_public_pause_finishes_final_approved_tool_then_resumes_same_native_graph[prepared_approval_runtime0-True]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-public-pause-cold-green-step976-20261130.xml
+# 1 passed/50.49秒
+
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py -q -rs --tb=short --junitxml=.codex-logs/framework-approval-public-pause-parent-cold-regression-step976-20261130.xml
+# 2 passed/41.17秒
+```
+
+该结果证明公共审批暂停后的successor可在独立Worker中重获owner、读取原审批来源和stage37材料并完成同一native graph；仍未覆盖fresh Worker执行中的OS强杀、失租后reconciliation、late retry、兄弟审批并存。未拉镜像、未新建容器或服务，整体goal active。
