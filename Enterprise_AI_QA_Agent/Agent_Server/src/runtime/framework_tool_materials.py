@@ -33,6 +33,25 @@ def read_projected_job_outputs(cur, settings, jobs):
     return outputs
 
 
+def read_prepared_approval_materials(cur, binding, preparations, records, *, continuation):
+    """Authenticate frozen application slots through the original applied receipts."""
+    from src.schemas.tool_runtime import ToolExecutionRecord
+
+    materials = {}
+    for record in records:
+        candidates = [raw["task_id"] for raw in preparations.values()
+            if raw["approval_id"] == record.get("approval_id")]
+        _require(bool(candidates), "Approval result original tool preparation is missing")
+        for candidate in candidates:
+            original = continuation.read_applied_tool_projection_in_transaction(cur, binding, candidate)
+            _require(original.record == ToolExecutionRecord.model_validate(record)
+                and (record["call_id"] not in materials or materials[record["call_id"]] == original),
+                "Approval result original tool materials conflict with their prepared slots")
+            materials[record["call_id"]] = original
+    _require(len(materials) == len(records), "Approval result has conflicting original prepared tool slots")
+    return materials
+
+
 def read_unapproved_tool_materials(original, binding, messages, jobs, *, event_log=None, projected_outputs=None,
                                   applied_materials=()):
     # Application ordinals are completion order, not native task-path order.

@@ -3229,3 +3229,11 @@ pause_resume_origin_input验证首个审批调用的冻结材料；恢复仍只�
 在领取前defer。无来源标记的历史pause准备仍按初始message拓扑原样读取，
 不补标记/重写资产；同task已冻结invocation优先消费其确切原资产。普通
 message暂停保持原36格式。生产开关不变，正式发布仍须按v4发布门执行。
+
+
+§993 manual_resume终态的source-only reader可携带已应用审批工具原件；
+必须通过原审批准备、决定/交付/应用回执及ToolJob认证，普通消息仍不能
+冒用审批准备，pending_approvals非空仍拒绝。审批与暂停读者共用材料认证
+与唯一投影；认证材料参与native I/O前后及封存事务的原件复核。回执漂移
+拒绝不写资产，不invoke图/模型/工具。真实资产前OS强杀、全结果oracle、
+冷finalizer与迟到ACK-only已验收；不代表全部暂停时序或v4发布门通过。

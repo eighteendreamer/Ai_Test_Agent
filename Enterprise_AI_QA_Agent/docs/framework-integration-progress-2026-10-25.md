@@ -38077,3 +38077,27 @@ P0原精确样本继续严格比较原生messages，没有改比较器；覆盖�
 | A2-2/B、§9.2/§11/§14.1 | §992，承接§972–974/§990–991 | Session；message_stages；GraphInput codec；message_stage schema；worker能力；approval_pause_lifecycle；runtime-route-controls | 原调用15.11秒红、消费13.02秒红、格式13.90秒红；10绿与补充兼容1绿；当前源码归档/新进程2绿 | 资产前强杀、连续暂停及H07；正式个人身份、真实供应商/跨主机/生产发布门 | 本节八文件同一提交，ID见Git log及交付 |
 
 不把stage38新读写视为上线授权，生产开关不变；无镜像拉取、新容器或共享服务变更。原v3草稿和私有日志保留，完整v4与整体goal继续active。
+
+
+## 993. v4 A2-2／§9.2–§11／H05/H10：审批暂停继续终态资产前强杀的原件恢复（2026-11-30）
+
+承接§992 7ecb791。先扩展真实独立Worker的before_asset强杀窗口：图已返回，测试专用freeze gate仅保存比较oracle，不写原结果资产；父进程OS terminate并确认死亡，原owner失租后沿ensure进行source-only原生读取。首轮 **1 failed/18.41秒**（framework-approval-pause-terminal-gap-first-step993.xml）：Message result cannot replace an approval invocation preparation。这里不是缺少原生终态，而是message reader把所有准备都假定为首次消息，拒绝了合法manual_resume中已完成的审批工具事实。
+
+参考位置→问题→采用：framework_approval_result_reader原有应用回执认证循环及FrameworkApprovalContinuation.read_applied_tool_projection_in_transaction→暂停读者不能凭native artifact或snapshot断言审批已应用→将原认证循环提取为framework_tool_materials.read_prepared_approval_materials，两读者共用，逐条完整ToolExecutionRecord与原准备/决定/原生交付/应用回执/ToolJob比对；controlled_case_result_reader已使用read_unapproved_tool_materials(applied_materials=...)→本项目继续复用同一工具材料与唯一turn_projection，不复制恢复图或finalizer。首次message仍不能带原审批准备，manual_resume仍要求无pending_approvals及其原pause link；未放宽消息、工具和谱系断言。
+
+message reader在原短事务用同库SessionStore和ToolJob只读端口构造既有认证服务，不initialize、不执行工具；认证材料加入前后两次originals快照，并在封存事务再读、再投影。内部返回tuple增加applied材料位（budget仍在最后），read_completed_message与_seal_original两个消费方及所有引用同步；project_original_message_result增加关键字applied_materials，原普通消息默认空集合保持。既有结构化原件读取/拒绝日志继续携带task/binding上下文。
+
+目标最小修正后 **1 passed/37.01秒**（framework-approval-pause-terminal-gap-green-step993.xml）。增强后先改动本fixture A审批应用回执的tool_output_hash，真实读取必须抛FrameworkApprovalRecoveryRequired，不封存结果、不改stage、不增加adapter调用；finally恢复自有原proof，再恢复正常路径。封存的完整RuntimeResult和Verification逐字段等于强杀前oracle，oracle从未作为恢复输入；第二独立Worker只补finalizer，第三独立Worker对原task与已完成后继迟到重投仅ACK，资产/事件/调用计数不变，原task保持recovery_required。
+
+实际共享环境同§990：bigdata-major PG19/QA_Agent、Redis DB15，未拉镜像、新建容器、改共享配置/时钟/服务或新增付费调用。Agent_Server执行：
+```powershell
+& 'E:/MiniConda3/envs/Agent/python.exe' -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_message_result_reconstruction.py 'tests/test_framework_approval_graph_input.py::test_approval_result_before_finalization_is_read_only_reproducible' 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[before_asset]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=.codex-logs/framework-approval-pause-terminal-gap-consumers-step993.xml
+# 27 passed/204.67秒，0 failed/error/skip/deselect
+```
+JUnit逐项为approval_pause_lifecycle5、message_result_reconstruction18、approval_graph_input2（批准/拒绝原结果只读）、graph_input_asset1（普通消息资产前强杀）、approval_recovery1（P0精确原生messages严格强杀样本）。五个修改Python AST/compileall、diff检查通过；没有运行全量、Ruff/mypy、付费供应商、真实领域Runner或生产发布。固定官方框架/真实PG/Redis/独立OS进程为真实，模型和inspect_value仍受控。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2-2、§9.2–§11、H05/H10；P0回归 | §993，承接§990–992 | message/approval result readers；tool_materials；message_recovery；approval_pause_lifecycle；runtime-route-controls | 18.41秒真红→37.01秒绿；回执漂移拒绝、全原件oracle、三Worker投影/ACK；跨层27通过无skip | 连续/兄弟审批暂停、H07自然短租约、个人身份、各模式真实供应商/跨主机/生产发布及其它完整v4出口 | 本节七文件同一提交，ID见Git log及交付 |
+
+全目标继续active。本轮四个实际缺陷修复不等于完整v4完成。此前反复沿用的4–8周估计没有根据当前剩余出口重新核算，不继续引用；H07仍有真实失败，当前又没有企业SSO/个人principal及完整真实供应商费用硬边界、跨主机/正式发布条件，因此不能给出可信整体完成日。继续按证据收口，不以重复绿色回归或日志章节数替代开发进展。

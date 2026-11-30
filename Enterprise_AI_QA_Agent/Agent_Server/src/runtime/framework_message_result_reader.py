@@ -60,7 +60,7 @@ def _originals(tasks, binding, task_id, *, native=None, expected=None):
         if native is None:
             return current
         _require(current == expected, "Message result original materials changed during native read")
-        original, source, read, _, _, _, _, budget = current
+        original, source, read, _, _, _, _, _, budget = current
         return read_terminal_event_materials(cur, settings, source, original, native, budget, read)
 
 
@@ -98,7 +98,8 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
         and original.runtime_preparation.identity.binding == binding,
         "Message result original application preparation is missing or foreign")
     initial = original.runtime_preparation.initial_state
-    _require(not initial["tool_results"] and not initial["pending_approvals"],
+    _require((task["operation"] == "manual_resume" or not initial["tool_results"])
+        and not initial["pending_approvals"],
         "Message result cannot replace an approval invocation preparation")
     cur.execute(f"SELECT payload FROM {settings.database.postgres_event_table} WHERE session_id=%s AND id=%s",
         (binding.session_id, completion_event_id(binding)))
@@ -149,12 +150,26 @@ def read_message_originals(cur, tasks, binding, task_id, *, allow_unsealed=False
         # as permission to omit an execution that actually happened.
         logger.debug("framework_message_original_tool_store_absent", extra={"binding_id": binding.binding_id,
             "task_id": task_id})
-    return (original, source, read, jobs, _model_hash(cur, settings, binding), _tool_hash(cur, settings, binding), stage.source_sha256, budget)
+    applied = ()
+    records = [record for record in initial["tool_results"] if record.get("approval_id") is not None]
+    if records:
+        from src.application.runtime.tool_job_service import ToolJobService
+        from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
+        from src.runtime.framework_tool_materials import read_prepared_approval_materials
+        from src.runtime.postgres_tool_job_store import PostgresToolJobStore
 
-def project_original_message_result(original, source, read, native, jobs):
+        continuation = FrameworkApprovalContinuation(settings, sessions=tasks._sessions,
+            jobs=ToolJobService(PostgresToolJobStore(settings)))
+        applied = tuple(read_prepared_approval_materials(cur, binding, manifest.get("approval_graph_inputs", {}),
+            records, continuation=continuation).values())
+    return (original, source, read, jobs, _model_hash(cur, settings, binding), _tool_hash(cur, settings, binding),
+        stage.source_sha256, applied, budget)
+
+def project_original_message_result(original, source, read, native, jobs, *, applied_materials=()):
     """Same deterministic projection for a read and its owned admission recheck."""
     binding = source.binding
-    materials = _tool_materials(original, binding, native.values.get("messages", []), jobs)
+    materials = _tool_materials(original, binding, native.values.get("messages", []), jobs,
+        applied_materials=applied_materials)
     facts = project_deep_agent_callback_facts(read.event_log, turn_id=binding.turn_id,
         returned_event_offset=read.returned_event_offset)
     root_model_budget = (read.event_log[-1]["payload"].get("root_model_budget")
@@ -176,11 +191,12 @@ def project_original_message_result(original, source, read, native, jobs):
 async def read_completed_message(tasks, binding, task_id, *, native_reader):
     try:
         before = await asyncio.to_thread(_originals, tasks, binding, task_id)
-        original, source, read, jobs, model_hash, tool_hash, _, _ = before
+        original, source, read, jobs, model_hash, tool_hash, _, applied, _ = before
         async with native_reader(original, source=source) as (agent, saver):
             native = await _read_native(agent, saver, source, read.completion if read else None)
         read = await asyncio.to_thread(_originals, tasks, binding, task_id, native=native, expected=before)
-        projected, verifications = project_original_message_result(original, source, read, native, jobs)
+        projected, verifications = project_original_message_result(original, source, read, native, jobs,
+            applied_materials=applied)
         assembled = FrameworkMessageResultRead(original, source, read.completion, projected,
             model_hash, tool_hash, before, verifications, read.checkpoint_event_prefix,
             native if read.completion is None else None)

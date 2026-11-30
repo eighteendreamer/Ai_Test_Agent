@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import multiprocessing
 
 import httpx
@@ -22,7 +23,7 @@ from tests.test_framework_task_control import wait_gate
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("cold_worker", [False, True, "kill", "kill_after_asset"])
+@pytest.mark.parametrize("cold_worker", [False, True, "kill", "kill_after_asset", "kill_before_asset"])
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
@@ -105,8 +106,9 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                 # delivery on its first poll, including after a cold import.
                 assert outbox(h, successor_id)["stream"] == queue.stream
                 assert await h.outbox.relay_once(queue) == 1
-                kill_worker = cold_worker in {"kill", "kill_after_asset"}
-                pause_at = ("after_asset" if cold_worker == "kill_after_asset"
+                kill_worker = cold_worker in {"kill", "kill_after_asset", "kill_before_asset"}
+                pause_at = ("before_asset" if cold_worker == "kill_before_asset"
+                    else "after_asset" if cold_worker == "kill_after_asset"
                     else "before_resume" if kill_worker else "none")
                 process = multiprocessing.get_context("spawn").Process(target=framework_worker_process,
                     args=(h.settings, h.prefix, h.binding, pause_at, None, h.worker_tool_key))
@@ -123,12 +125,16 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                     expired = await h.tasks.claim(successor_id, worker_id="approval-pause-expiry", expected_binding=h.binding)
                     assert expired.status == "recovery_required", expired.model_dump(mode="json")
                     successor = expired
-                    if cold_worker == "kill_after_asset":
+                    if cold_worker in {"kill_after_asset", "kill_before_asset"}:
                         from tests.test_framework_partial_projection_recovery import reap_dead_worker_resources
 
                         frozen = h.stages.get(h.initial_task_id, h.session_id, include_continuations=True)
-                        original_result = frozen.source_manifest["runtime_result_asset"]
-                        assert original_result["task_id"] == running.id
+                        asset_gap = cold_worker == "kill_before_asset"
+                        if asset_gap:
+                            assert "runtime_result_asset" not in frozen.source_manifest
+                        else:
+                            original_result = frozen.source_manifest["runtime_result_asset"]
+                            assert original_result["task_id"] == running.id
                         from src.runtime.framework_message_stages import (
                             FrameworkMessageStageRecoveryRequired, require_pause_resume_recovery_position,
                         )
@@ -138,11 +144,46 @@ async def test_public_pause_finishes_final_approved_tool_then_resumes_same_nativ
                         with pytest.raises(FrameworkMessageStageRecoveryRequired, match="message and pause lineage"):
                             require_pause_resume_recovery_position(frozen, record,
                                 message_predecessor_id="foreign-message")
-                        recovery = await h.tasks.ensure_framework_message_recovery(running.id)
+                        adapter = h.runtime._deep_agent_bound_runtime_adapter
+                        if asset_gap:
+                            from copy import deepcopy
+                            from src.infrastructure.postgres_runtime import postgres_connect
+                            from src.runtime.framework_approval_journal import (
+                                FrameworkApprovalRecoveryRequired, framework_approval_tables,
+                            )
+
+                            decision = receipt(h, "A")
+                            original_proof = decision.proof
+                            changed_proof = deepcopy(original_proof)
+                            changed_proof["application"]["tool_output_hash"] = "0" * 64
+                            _, decisions = framework_approval_tables(h.settings)
+                            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                                cur.execute(f"UPDATE {decisions} SET proof=%s::jsonb WHERE decision_id=%s",
+                                    (json.dumps(changed_proof), decision.decision_id))
+                            calls_at_gap = await h.redis.get(f"{h.prefix}:framework-adapter-calls")
+                            try:
+                                with pytest.raises(FrameworkApprovalRecoveryRequired, match="applied native result"):
+                                    await h.tasks.ensure_framework_message_recovery(running.id,
+                                        native_reader=adapter.open_native_reader)
+                            finally:
+                                with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                                    cur.execute(f"UPDATE {decisions} SET proof=%s::jsonb WHERE decision_id=%s",
+                                        (json.dumps(original_proof), decision.decision_id))
+                            assert h.stages.get(h.initial_task_id, h.session_id, include_continuations=True) == frozen
+                            assert await h.redis.get(f"{h.prefix}:framework-adapter-calls") == calls_at_gap
+                        recovery = await h.tasks.ensure_framework_message_recovery(running.id,
+                            native_reader=adapter.open_native_reader if asset_gap else None)
                         assert recovery is not None and recovery.parent_task_id == running.id, [
                             getattr(record, "reason", record.getMessage()) for record in caplog.records
                             if record.name == "src.runtime.framework_message_recovery"]
                         assert await h.tasks.ensure_framework_message_recovery(running.id) == recovery
+                        if asset_gap:
+                            sealed = h.stages.get(h.initial_task_id, h.session_id, include_continuations=True)
+                            original_result = sealed.source_manifest["runtime_result_asset"]
+                            oracle = json.loads(await h.redis.get(f"{h.prefix}:asset-gap-oracle"))
+                            assert original_result["task_id"] == running.id
+                            assert original_result["runtime_result"] == oracle["runtime_result"]
+                            assert original_result["verification_results"] == oracle["verification_results"]
                         process.close()
                         process = None
                         await reap_dead_worker_resources(h)
