@@ -38399,3 +38399,41 @@ python -X utf8 -m compileall -q tests/test_operator_credentials.py tests/test_ex
 | A2/C；§7.4、§10、§17 | §1005 | `test_operator_credentials` 冷进程身份；`child_environment`；两个规划 Worker 消费者 | 红测1败→鉴权24绿、独立 Worker2绿；编译通过 | 个人凭据实际发放/前端人工裁决交互仍未交付；其余完整发布门保持开放 | 本节随修复提交，见 Git 历史 |
 
 本节只关闭测试/验收冷进程配置传递缺陷。没有新增真实供应商请求，没有拉镜像或重启共享服务，不代表 A2/C 或整体完成。
+
+## 1006. v4 E/F／§14.1–14.3：原锁干净安装通过，formal restore 四边界共同前置失败（2026-12-01）
+
+承接§1004并更正授权判断：用户已授权下载原锁固定依赖，授权持续有效，不需要再次确认。本轮恢复该下载，未安装或升级 Agent 环境。完整 wheelhouse 位于私有 `.codex-logs/f517-cache-wheels`：115 个 wheel、98,552,266 字节；逐个核对版本、适用 marker 和原锁 SHA256，适用需求集合与 wheel 集合相等。根 `requirements.lock` SHA256 为 `c7b7b958c863feeed42f97e2fb5e9f8ba8cfc094dfecd2c6e647a4e0ef43c243`；独立清单 `.codex-logs/locked-wheelhouse-current-step1006.json` SHA256 为 `f9f4dd24907ca0ebcb5b6eeab1657e8e61a908157859c65761f14ef5de16a475`。wheel／私有清单不提交。
+
+实际执行（以下除下载在仓库根，其余工作目录为 `Agent_Server`；固定 Python 为 `E:/MiniConda3/envs/Agent/python.exe`）：
+
+```powershell
+python -m pip download --dest Agent_Server/.codex-logs/f517-cache-wheels --only-binary=:all: --require-hashes -r requirements.lock
+# 成功；后续独立文件核验 115/115 通过。
+$env:RUN_OFFLINE_RELEASE_INSTALL='1'; $env:QA_RELEASE_WHEELHOUSE=(Resolve-Path .codex-logs/f517-cache-wheels).Path
+python -X utf8 -u -m pytest tests/test_framework_independent_install.py -q -rs --tb=short --basetemp=.codex-logs/p4install-current2 --junitxml=.codex-logs/framework-independent-install-current2.xml
+# 1 passed /427.81s；两个无 system-site-packages 的全新环境，哈希锁离线安装、pip check、两份 source runtime 制品恢复/import 与官方合成图。
+```
+
+先前一次从 `Agent_Server` 错用重复目录，得到 `KeyError QA_RELEASE_WHEELHOUSE`／1 failed／0.47s，原 JUnit `framework-independent-install-current.xml` 保留。首次安装后的单边界 restore 再因未选择容器工具而报 fixture error，1 error／533.94s，证据 `framework-ef-restricted-restore-database-live-step1004b.xml`；未进入 restore。只读检查既有 `bigdata-major` 内 `pg_dump/pg_restore 19.0`、`mysqldump 8.0.45` 后使用它们，不重启、不改共享配置。
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_TESTS='1'; $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='5432'; $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+python -X utf8 -u -m pytest tests/test_source_and_target_restricted_formal_restore_cli.py -q -rs --tb=short --junitxml=.codex-logs/framework-ef-restricted-restore-four-boundaries-step1006.xml
+# 4 failed /1352.77s，无 skip；database_restore、completed_database_restore、redis_database_restore、mysql_redis_database_restore 全部实际运行。
+```
+
+四格均在 source formal execution 的相同前置失败：`test_controlled_case_execution_cli.py:328`，第二轮 step=1，`PostgresTaskOutbox.relay_once` 返回 0，预期 1；Run/item 仍 running、没有正式结果。首次独立 Worker 已返回，未到待审批备份/恢复分界，不能解释成 restore 失败或通过。尚未确定是正式链路还是受限配置原因；下一步缩小到普通身份 `complete` 分支复现并保留专用 basetemp，不盲目重跑四次干净安装。
+
+本节使用的归档 runtime 来源是此前已提交源码；§1007 的审批暂停草稿尚未提交/进入该归档，不能把本次失败归咎于它。真实对象存储、数据库及独立进程已参与；模型/HTTP 目标是 loopback 受控服务，没有真实供应商、跨主机或生产切换验收。
+
+另更正§1002的环境归属措辞：`Memgraph` 是本机既有独立容器，并非嵌套在 `bigdata-major` 中；当时 8 项连接释放通过事实不变。更正§997的因果结论：现有证据没有把历史 H07 失败与一次捕获的事件循环阻塞相关联，且自然样本在 watchdog 加入前也曾通过。因此收回“首次续租空窗根因已证明/关闭”的强结论；当前 watchdog 的长时稳定性与客户端/线程生命周期仍待验证，不宣称 H07 完整关闭。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F；§14.1–14.3、§17.2 | §1006 | 原锁 wheelhouse、`test_framework_independent_install`、受限 formal restore 四格 | 原锁干净双环境1绿；四格共同前置4败；未进入 restore | 缩小复现 Outbox/正式 Run 前置；随后恢复四格；E3供应商、跨主机与生产窗口仍未验收 | 本节单独提交，见 Git 历史 |
+
+本节保留真实失败并关闭固定依赖缺失环境门，不代表 E4 或整体完成；没有拉取镜像、新建容器、重启/修改共享服务或清理历史业务数据。
