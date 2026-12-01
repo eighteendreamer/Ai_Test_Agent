@@ -38475,3 +38475,37 @@ python -X utf8 -u -m pytest tests/test_framework_pause_adapter.py tests/test_con
 | A2/C；§11/H10、§14.1 | §1007 | pause codec/39读者、原 graph invocation审计、Runtime/投影/准入；lifecycle/准备/适配器测试 | 实际红测→最终155绿；生命周期与原P0 11绿；各选择范围如上 | 新型审批检查点暂停在应用投影前/后强杀的恢复窗口尚未验收，不外推旧模型节点矩阵；F共同前置失败、个人裁决UI、H07长期矩阵、E3供应商及生产窗口继续开放 | 本节随独立修复提交，见 Git 历史 |
 
 本节交付一个可验证的缺陷修复，不将其作为 A2/C、完整暂停矩阵或全系统完成。未开生产暂停/新路由，未拉镜像、新建容器或更改共享服务。
+
+## 1008. v4 E/F／§12.1、§14.3：formal loopback 验收缺少服务端目标授权的根因（2026-12-01）
+
+承接§1006，不重复四格独立安装。普通身份 `test_controlled_case_execution_cli[complete]` 同样复现第二轮 step=1、published=0，**1 failed／105.00s**，证据 `.codex-logs/formal-outbox-stable-source-step1008.xml`。首次缩小诊断期间并行修改源码，破坏 `current_source_release` 对当前工作区的制品一致性，得到 Worker exit1／ValueError、1 failed／97.20s；该结果只证明诊断被干扰，不算原失败复现。随后保持生产源码不变再跑，才得到上述105秒真实样本。
+
+用私有诊断启动器 `sys.settrace` 仅观察两个既有治理函数的异常/返回，不替换模型、工具、图、事务或决定，追到：`_assess` 返回 denied、`error=execution_safety_denied`、`reason_code=untrusted_private_target`；`prepare_framework_approval` 第442行因当前治理不允许而抛错。原 CLI 相同样本仍1 failed／114.26s，两项 pytest 预导入 rewrite 警告，JUnit `formal-rejection-trace-step1008.xml` 和独立 Worker 的 `FORMAL_*_DIAGNOSTIC` 保留于专用 basetemp。启动器最初漏 tests import path，未进入 pytest，单独保留诊断失败。
+
+根因是验收夹具的授权前置缺失：Project.base_url 只是项目描述，`ExecutionSafetyPolicy._trusted_target_hosts` 只接受服务端可信范围等现有来源；原 fixture 未给 Run 关联带可信范围的 parent Session，loopback 因而被正确拒绝。这不是 PG/MySQL 权限、Redis Outbox 损坏或恢复工具缺失。静态回放原模型请求的 schema 校验为空、目标策略明确 deny，异常跟踪进一步验证了真实调用链。
+
+依据 → 做法：`InputOrchestratorService` 只从 Session 服务端 metadata 装配 `trusted_resource_scope`；`ControlledCaseSubmission._prepare_and_submit` 只从同 project 的 Run parent Session 继承资源范围。因此在本次测试自己的项目内，经原 API 创建 parent Session，再用现有 `PostgresSessionStore.mutate_metadata` 配置用户已授权的 loopback fixture `resource_scope.project_url` 与 testing 环境，读回验证后让正式 Run 关联该 Session。授权来自测试服务器夹具，**不声称普通客户端能写 server-managed metadata**。保留全部审批、原生消息、正式结果、对象与重放断言；不改目标策略、不根据项目base_url自动放行，也不注入模型/client context。
+
+首版夹具误把 SessionDetail 当成 SessionTurnResponse，读取 `parent['session']` 得到 KeyError：1 failed／54.30s，一项既有 Starlette/AnyIO 弃用警告（`formal-authorized-loopback-step1008.xml`）。查阅真实 SessionDetail DTO 后改为顶层 id/project_id/metadata；未改 API。
+
+修正后实际执行（`Agent_Server`，固定 Python `E:/MiniConda3/envs/Agent/python.exe`）：
+
+```powershell
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+python -X utf8 -u -m pytest 'tests/test_controlled_case_execution_cli.py::test_formal_case_runs_through_production_api_and_agent_v2_cli[complete]' tests/test_fixed_task_target_policy.py tests/test_tool_executor_safety_gate.py -q -x -rs --tb=short --basetemp=.codex-logs/formal-authorized-loopback-fixed-step1008 --junitxml=.codex-logs/formal-authorized-loopback-fixed-step1008.xml
+# 23 passed /408.24s，无 skip/deselect；一项既有 Starlette/AnyIO 弃用警告。
+python -X utf8 -m compileall -q tests/test_controlled_case_execution_cli.py
+# 通过；git diff --check 通过。
+```
+
+证据 `formal-cli-evidence.json`：正式 project/固定 case/冻结 plan/run/item、实际 API/TestRun Worker/Agent v2 CLI；5 次受控模型请求，POST/GET/DELETE 各一次，16 个模型 wire 对象逐字节核对；单一正式结果，终态重复投递新增模型/效果均0。原私有目标、metadata 地址与缺少权限等负例保持拒绝，22项策略/执行安全门消费者通过。最终 Worker 的处理明显慢于前两次拒绝分支，不将408秒称为性能基线或容量验收。
+
+本节只修改正式验收夹具与证据来源说明；没有改生产策略/执行代码或增加付费调用。上述普通身份 complete 分支通过，不等于四边界受限双制品 restore 已通过；原4失败保留，后续须在修正夹具上实跑，不沿用这项绿色替代。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F；§12.1、§14.3、§17.2 | §1008 | `test_controlled_case_execution_cli` 显式 server-owned parent Session 目标范围；原安全门消费者 | 真实失败→异常追踪确认拒绝原因→正式 complete 与负例共23绿；编译通过 | 受限双制品4恢复边界须重新验收；新pause强杀、个人裁决UI、H07长期、E3供应商/生产窗口仍开放 | 本节随夹具修复提交，见 Git 历史 |
+
+当前仅对已确认的本地剩余工作包估算3–5个工作日，置信度低，前提是没有新架构缺口；真实供应商/跨主机/生产灰度另需对应窗口，不能据此承诺整系统结束日期。先前重复的1–3周说法没有审计依据，不再作为排期。

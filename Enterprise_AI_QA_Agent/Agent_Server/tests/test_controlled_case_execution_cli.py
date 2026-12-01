@@ -235,9 +235,25 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                         "candidate_case_ids": [case_id],
                     }, 201)
                     assert plan["status"] == "planned", plan
+                    # Project.base_url describes the project; it is not target
+                    # authorization. Provision the already authorized loopback
+                    # fixture through an owned parent Session's server store,
+                    # never through model/client context or a policy bypass.
+                    parent = await post("/sessions", {"title": "Authorized formal loopback trial",
+                        "project_id": project["id"], "mode_key": "api_testing"})
+                    parent_id = parent["id"]
+                    from src.runtime.postgres_session_store import PostgresSessionStore
+
+                    trusted_scope = {"project_url": business}
+                    assert await PostgresSessionStore(settings).mutate_metadata(parent_id,
+                        lambda metadata: metadata.update(resource_scope=trusted_scope, environment="testing"))
+                    authorized = await get("/sessions/" + parent_id)
+                    assert authorized["project_id"] == project["id"]
+                    assert authorized["metadata"]["resource_scope"] == trusted_scope
                     launched = await post(f"/projects/{project['id']}/case-plans/{plan['id']}/runs", {
                         "creation_key": "formal-cli-" + uuid4().hex,
                         "mode_key": "api_testing",
+                        "session_id": parent_id,
                     }, 201)
                     run_id = launched["run"]["id"]
                     item = launched["items"][0]
@@ -745,6 +761,8 @@ async def test_formal_case_runs_through_production_api_and_agent_v2_cli(
                     (tmp_path / "formal-cli-evidence.json").write_text(json.dumps({
                         "scope": "production API + TestRun Worker CLI + Agent v2 Worker CLI; isolated PostgreSQL/MySQL/RustFS/Redis; local synthetic model and business HTTP",
                         "boundary": boundary,
+                        "target_authorization": {"source": "owned_parent_session_server_metadata",
+                            "session_id": parent_id, "project_id": project["id"], "scope": trusted_scope},
                         "database_restore": restore_evidence,
                         "lost_task_id": lost_task_id,
                         "lost_producer_identity_sha256": lost_identity,
