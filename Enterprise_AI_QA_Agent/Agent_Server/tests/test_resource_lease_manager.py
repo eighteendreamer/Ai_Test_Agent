@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from src.runtime.resource_lease_manager import RedisResourceLeaseManager, ResourceLease, ResourceUnavailable
+from src.runtime.resource_lease_manager import RedisResourceLeaseManager, ResourceUnavailable
 
 
 class FakeRedis:
@@ -146,35 +146,6 @@ async def test_renew_with_diagnostics_reuses_classification_and_duration():
     assert not outcome.renewed
     assert outcome.reason == "lease_missing"
     assert outcome.operation_seconds >= 0
-
-
-def test_watchdog_renews_outside_the_asyncio_event_loop(monkeypatch):
-    import time
-    import src.runtime.resource_lease_manager as module
-
-    class SyncClient:
-        calls = []
-        @classmethod
-        def from_url(cls, *args, **kwargs):
-            return cls()
-        def eval(self, *args):
-            self.calls.append(args)
-            return [1, 1_795_552_201_234, 1_900, 3_000]
-        def close(self):
-            return None
-
-    monkeypatch.setattr(module, "SyncRedis", SyncClient)
-    manager = RedisResourceLeaseManager("redis://watchdog-test")
-    lease = ResourceLease(resource_id="agent-1", resource_type="agent", project_id=None,
-        session_id="session-1", run_id="run-1", run_item_id="item-1", attempt_id="attempt-1",
-        worker_id="worker-1", lease_token="lease-1", fencing_token=7,
-        lease_expire_at=datetime.now(timezone.utc))
-    watchdog = manager.start_watchdog(lease, lease_seconds=2, interval_seconds=.05)
-    # Simulate a blocked event loop: the watchdog is scheduled by the OS.
-    time.sleep(.16)
-    watchdog.stop()
-    assert len(SyncClient.calls) >= 2
-    assert SyncClient.calls[0][0] == module.RENEW
 
 
 @pytest.mark.asyncio

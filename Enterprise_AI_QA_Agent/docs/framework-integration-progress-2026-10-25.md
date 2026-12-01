@@ -38593,3 +38593,32 @@ python -B -X utf8 -u -m pytest 'tests/test_source_and_target_restricted_formal_r
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | E/F；§14.3、H12、§17.2 | §1010 | `test_source_and_target_restricted_formal_restore_cli`；原preinitialized/正式API/Worker/backup入口 | 固定259c制品四类完成产物；新后两格命令2绿；原整场磁盘错误保留 | 当前/后续发布制品影响回归、跨主机/生产灰度和存量排空；真实供应商及完整系统出口仍开放 | 本节单独提交，见Git历史 |
+
+## 1011. v4 C／H07、§11：撤除双客户端续租旁路并修复合法owner误判（2026-12-01）
+
+承接§1006对§997历史因果的纠正。修改前读过 `RedisResourceLeaseManager.__init__/connect/renew_with_diagnostics`、Dispatcher `_monitor`、现有单测与PG/Redis harness，确认 `client` 注入是现有正式端口，提供时 `connect` 不使用备用URL。新增真实回归使用Redis15有效客户端、本轮UUID namespace/PG表，构造URL设为未使用loopback端口；任务跨越多个既有监控间隔后应只执行一次、正常完成并释放资源。
+
+初次测试误写不存在的 `submit_message`，1 failed／10.02s，未触达缺陷，不计fail-first；核对既有同类测试后使用实际 `submit` 重跑，得到真实 **1 failed／9.00s**（`resource-client-authority-red-step1011b.xml`）。堆栈明确：同步watchdog连接备用URL失败→`watchdog_exception`→异步续租实际成功后仍抛`ContinuationLeaseLostError`→Session ownership lost→TaskDeferred要求恢复。不是原Redis租约丢失，也不是时钟证据。初次入口失败原件保留。
+
+这是架构错位而非缺一个fallback：§997新增旁路在线程内另建同步Redis连接、另起续租循环、把该连接的失败升级为原owner失租；它违背注入端口及用户要求的唯一调度/恢复规则。当前没有证据能把此前H07历史失败归因于事件循环阻塞，且自然样本在加线程前已有绿色。因此本步删除内部未发布的 `ResourceLeaseWatchdog/start_watchdog` 和Dispatcher对应分支，恢复既有唯一异步监控→原资源管理器→原RENEW Lua链路。不是再补一套凭据复制或连接fallback；原token/fence/TTL、失租异常、控制轮询、强杀接管均保持原规则。新增安全日志 `agent_task_resource_monitor_started` 标明原续租端口和间隔，不写URL/凭据/token。
+
+删去一项仅证明“新线程调用了假client两次”的旧实现专属单测，使用真实Dispatcher/PG/Redis行为红测替代；原真实失租/owner改变/异常诊断测试未删未放宽。新增测试文件按仓库既有方式加入精确gitignore白名单，未强制添加整个测试目录。
+
+固定Python、`Agent_Server`、真实PG19/Redis15，live环境同§1005；实际命令：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_resource_lease_injected_client.py tests/test_resource_lease_manager.py tests/test_framework_task_control.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/resource-client-authority-consumers-step1011.xml
+# 28 passed／36.50s，无skip/deselect。
+python -B -X utf8 -u -m pytest tests/test_agent_task_dispatch.py tests/test_resource_lease_injected_client.py tests/test_resource_lease_manager.py tests/test_framework_task_control.py 'tests/test_framework_graph_input_asset.py::test_official_deepagents_native_pause_resumes_in_a_fresh_worker_process[natural_before_asset]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/resource-client-authority-cross-layer-step1011.xml
+# 最终源码58 passed／291.74s，无skip/deselect/warning；完整Dispatcher/租约/任务控制＋自然短租约强杀＋原P0严格messages比较。
+python -X utf8 -m compileall -q src/runtime/resource_lease_manager.py src/application/orchestration/agent_task_dispatcher.py tests/test_resource_lease_manager.py tests/test_resource_lease_injected_client.py
+# 通过；git diff --check通过；全局搜索src/tests没有旁路线程的生产引用。
+```
+
+新红测的运行器是受控Runtime替身；PG/Redis、Task/owner/lease/Dispatcher真实。两项跨层强杀用固定官方图和独立Worker，模型/工具仍为受控fixture，未调用供应商。自然短租约这次绿色只证明本次样本，不等于H07压力/长期稳定已完成；时钟/事件循环的其它历史失败必须继续保留独立证据。没有放宽租约、改共享时钟、重启服务、拉镜像或改依赖。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| C；H07、§11、§13.3 | §1011 | Dispatcher单一续租端口；删除同步watchdog；真实注入客户端回归与现有失租消费者 | 实际红测→28绿→最终58绿；自然强杀/P0严格比较及编译通过 | H07长期/并发压力，pause新类型强杀窗口，当前候选制品恢复/产品浏览器、E3供应商/生产完整门仍开放 | 本节随独立修复提交，见Git历史 |
+
+本节纠正§997的机制和根因结论，保留其全部历史测试/失败记录，不把修复一个误判出口当作整体完成。

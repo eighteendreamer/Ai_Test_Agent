@@ -1,5 +1,12 @@
 # 后端测试分组与执行证据
 
+## v4 C/H07：资源客户端与续租权一致（§1011）
+
+`test_resource_lease_injected_client` 使用实际Redis15客户端和既有Dispatcher/PG任务链，
+备用构造URL指向未使用的loopback端口。多个原轮询间隔后任务仍应完成一次、释放资源，
+不能再按备用URL建立后台连接并将合法任务误判为失租。
+原租约丢失/owner改变/异常诊断与强杀恢复测试继续必跑；自然短租约样本的单次通过不等于H07长期稳定。
+
 ## v4 A2：个人裁决的观察版本与前端消费（§1009）
 
 `test_framework_unsealed_result_reconstruction` 的真实未知 POST 强杀样本校验观察摘要 SHA，
