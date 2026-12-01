@@ -153,7 +153,7 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
         monkeypatch.setattr(VerificationService, "prepare_projection", staticmethod(selected_rules))
     legacy_projection = isinstance(selected, dict) and any(selected.get(key)
         for key in ("legacy_verification", "legacy_result", "legacy_terminal"))
-    if isinstance(selected, dict) and (legacy_projection or selected.get("legacy_harness")):
+    if isinstance(selected, dict) and (legacy_projection or selected.get("legacy_harness") or selected.get("legacy_pause")):
         from src.schemas import framework_graph_input as graph_inputs
 
         capture = graph_inputs.graph_input_asset
@@ -166,9 +166,14 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
             first_input = False
             # Simulate old preparation at the original boundary, before any
             # graph runs; do not remove material from a completed result.
-            kwargs["feature_flags"].pop("harness_settings_version", None)
-            kwargs["context"].pop(HARNESS_SETTINGS_KEY, None)
-            kwargs["runtime_preparation"].initial_state["context_bundle"].pop(HARNESS_SETTINGS_KEY, None)
+            if legacy_projection or selected.get("legacy_harness"):
+                kwargs["feature_flags"].pop("harness_settings_version", None)
+                kwargs["context"].pop(HARNESS_SETTINGS_KEY, None)
+                kwargs["runtime_preparation"].initial_state["context_bundle"].pop(HARNESS_SETTINGS_KEY, None)
+            if selected.get("legacy_pause"):
+                kwargs["feature_flags"].pop(graph_inputs.FRAMEWORK_PAUSE_VERSION_KEY, None)
+                kwargs["runtime_preparation"].initial_state["context_bundle"].pop(
+                    graph_inputs.FRAMEWORK_PAUSE_VERSION_KEY, None)
             if not legacy_projection:
                 return capture(**kwargs)
             if not selected.get("legacy_terminal"):

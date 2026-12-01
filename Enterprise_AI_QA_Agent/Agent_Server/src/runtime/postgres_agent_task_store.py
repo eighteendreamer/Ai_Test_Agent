@@ -2287,6 +2287,18 @@ class PostgresAgentTaskStore:
                     "attempt_id": task.attempt_id, "binding_id": task.runtime_binding.binding_id,
                     "recovery_reason": "controlled_case_application_projection_unavailable"})
                 raise ValueError("Controlled case completion requires its unique application finalizer")
+            if (task.runtime_binding is not None and row["operation"] in APPROVAL_EXECUTIONS
+                and status in {"paused", "completed"}):
+                from src.runtime.framework_approval_finalization import _stage as approval_stage, _require
+                from src.runtime.framework_approval_settlement import require_original_paused_approval_settlement
+
+                pause_stage = approval_stage(cur, self._settings, task.runtime_binding)
+                if pause_stage is not None and "paused_runtime_result_asset" in (pause_stage.source_manifest or {}):
+                    _require(status == result_status == "paused",
+                        "Original paused result requires paused status and result")
+                    settlement = require_original_paused_approval_settlement(cur, self._settings, session,
+                        row, task.runtime_owner, pause_stage)
+                    settlement_event = "framework_approval_paused_settled"
             if (task.runtime_binding is not None and row["operation"] in {"message", "message_recover", "approval_resume", "approval_recover"}
                 and status == "completed"):
                 from src.runtime.framework_message_recovery import _stage, require_projected_settlement

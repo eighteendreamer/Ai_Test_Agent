@@ -150,3 +150,30 @@ def require_projected_approval_settlement(cur, settings, session, row, owner, st
     _context(cur, settings, session, owner.binding, stage, asset, row, recovering=False)
     _require_input(cur, settings, row, owner.binding)
     return commit
+
+
+def require_original_paused_approval_settlement(cur, settings, session, row, owner, stage):
+    """Settle the original live producer only; no successor or execution grant.
+
+    Reuse the pause proof's original-store reader and the existing approval
+    context/input checks. Completion's projected phase and terminal Job scope
+    remain exclusive to require_projected_approval_settlement.
+    """
+    from src.runtime.framework_application_projection import CONTROL_KEYS, require_paused_application_commit
+    from src.runtime.postgres_runtime_owner import assert_runtime_owner
+    from src.schemas.framework_runtime_result import FrameworkPausedRuntimeResultAsset
+
+    commit = require_paused_application_commit(cur, settings, session, owner.binding, stage)
+    asset = FrameworkPausedRuntimeResultAsset.model_validate(stage.source_manifest["paused_runtime_result_asset"])
+    _require((row["id"], row["attempt_id"], owner.owner_epoch)
+        == (commit.task_id, commit.attempt_id, commit.owner_epoch),
+        "Paused approval settlement requires its original producer owner")
+    control = {key: value for key, value in (session["metadata"].get("control") or {}).items() if key in CONTROL_KEYS}
+    _require(session["status"] == "paused" and control == commit.control,
+        "Paused approval settlement differs from its committed Session control")
+    _context(cur, settings, session, owner.binding, stage, asset, row, recovering=False)
+    _require_input(cur, settings, row, owner.binding)
+    # Original/native/part reads may block. A pre-read lease observation does
+    # not authorize the existing Task/attempt/status write kernel afterwards.
+    assert_runtime_owner(cur, settings, owner)
+    return commit

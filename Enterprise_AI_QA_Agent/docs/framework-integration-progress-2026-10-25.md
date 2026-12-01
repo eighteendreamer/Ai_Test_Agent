@@ -38825,3 +38825,47 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py 
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C；§11、§15 | §1018 | 同一Session finalizer显式pause投影；并列proof/parts v2/stage42；原件核验与事务回滚/重用/漂移负例 | 真实缺类型/原件红测→506绿；正式/P0 33绿；最终完整消费者111绿，编译/diff通过 | paused窄结算/失租接管、继续时原材料保留与后继隔离、正常写者及§1013两红；完整系统门 | 本节随显式应用提交子步独立提交，见Git历史 |
+
+## 1019. v4 A2/C、§11：原活跃审批owner的暂停Task原子结算（2026-12-01）
+
+续接实际HEAD `a3c510014`，核对§52–54、§1012–1018、v4当前§11、Git状态与现有bigdata-major。只有既存v3草稿和私有日志，不覆盖/提交它们；G盘可用约164GiB，用户自行清理后的原wheel缓存未迁移。原P0根因仍为§54固定Delta saver路径排序，本节继续选原严格messages强杀样本复验，不以历史绿色代替。
+
+先读原Task `_transition_sync`、完成审批settlement、暂停应用proof/source和课程轨迹/状态迁移材料。参考位置→问题→采用方式：既有审批原输入/当前Turn核验与唯一Task/attempt/event写事务→暂停不是completed，且仅有封存材料不能证明Session已提交→独立暂停proof读者复核原件，再沿同一Task事务写paused，保留完成settlement的原scope和硬约束。没有新增调度、schema、依赖或执行权；正常freeze仍未启用。
+
+真实红测使用原官方图v2暂停输出，在Session投影前中断、显式freeze后立即finish：**1 failed／11.99s**（`pause-original-settlement-red-step1019.xml`），`DID NOT RAISE FrameworkMessageStageRecoveryRequired`。原代码仅对completed接应用proof，paused直接写终态，因而未提交Session也能收尾。不是环境失败。
+
+修复在原finish中识别独立pause材料，仅允许status/result均paused。复用原scope3/parts应用proof读者，核对原producer task/attempt/epoch、当前Session状态/完整控制字段、原输入摘要、当前Turn和未被中断/后续Turn越过；所有可能阻塞的原件读取后重新校验活owner/Session租约。Task/attempt/owner/审计事件/租约释放仍为同一事务；不调用图、finalizer、模型或工具，不把pending审批结算为完成，不恢复Session为completed。
+
+首次v1/v2目标 **2 passed／21.50s**（`pause-original-settlement-green-step1019.xml`）。增加收尾事件已写后抛错，证明Task/attempt/owner/Session/事件整体回滚；目标和原应用finalizer测试 **3 passed／40.28s**（`pause-original-settlement-atomic-step1019.xml`）。再加原状态/control/input漂移、伪owner和已提交pause仍不能completed负例，最终完整消费者按下述命令运行，结果后追加。测试还覆盖原件读完后数据库owner租约失效，事务回滚；真正finish后Task/attempt/owner均paused、只增一条带execution_returned的原审计事件、原stage/全部快照/预算/Job/pending不变，重复finish拒绝。
+
+命令（Agent_Server；固定Python `E:/MiniConda3/envs/Agent/python.exe`；既有bigdata-major PG19/Redis15；UUID表/schema/namespace）：
+
+```powershell
+$env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_approval_settlement.py tests/test_framework_task_control.py tests/test_agent_task_dispatch.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-original-settlement-consumers-step1019.xml
+```
+
+本节是原活owner窄结算，**不关闭§1013两个投影后强杀窗口**。失租后继、部分投影原结果恢复、继续时原材料保留/后继隔离及正常入口仍待接齐。证据为真实本机PG/Redis/官方图和受控模型/工具，相关既有回归含独立Worker；不外推真实供应商、浏览器产品/当前候选制品、跨主机、H07或E3/F全系统验收。未操作镜像、容器/共享服务配置、生产路由或付费调用。整体目标继续active；尚无全局验收证据支持承诺当天结束。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1019 | 原审批暂停proof/输入/当前Turn/读后租约；同一Task事务原子收尾与负例 | 实际红测→2绿→原子3绿；最终消费者后追加 | §1013两红、失租后继、材料保留/继续与正常入口；完整系统/发布门 | 本节随实现独立提交，见Git历史 |
+
+完整消费者实际 **6 failed、116 passed／1037.14s，无skip/deselect**（`pause-original-settlement-consumers-step1019.xml`）。原P0精确样本在116项绿色中；不能把这一命令描述为整组通过。6个失败全部是 `test_approval_settlement_format_checked_before_real_claim` 历史格式夹具：前四格在生成旧stage时被严格GraphInput最低格式拒绝；末两格原stage实际32而旧断言要求30。
+
+先对照基线：保存本轮两个生产文件的完整字节到C盘证据目录，在try/finally内仅临时使用HEAD相应生产源码，运行历史23/30两代表格，实际 **2 failed／17.58s**（`pause-settlement-legacy-baseline-step1019.xml`）；finally逐字节还原本轮草稿并核对相同。两个基线错误与整组对应样本相同，不是本轮paused结算产生。没有修改Git历史或用户草稿。
+
+第一次仅在原Verification准备工厂固定规则v1，仍 **1 failed／13.01s**（`pause-settlement-legacy-origin-step1019.xml`）；随后的准备格式显式诊断 **1 failed／12.11s**（`pause-settlement-legacy-preparation-diagnostic-step1019.xml`）确认原图仍要求32。根因进一步核实为Runtime在原准备无条件加入 `framework_pause_version`（`FRAMEWORK_PAUSE_MESSAGE_STAGE_VERSION=32`）；这组历史格式测试的旧夹具仅移除harness，未随新增暂停格式隔离历史输入。先前将问题仅归于Verification新版的口头判断过窄，以此处源码与诊断为准；当前默认mode=default的规则仍为v1。
+
+沿原 `legacy_harness/legacy_verification` 夹具的原生成边界，新增只供显式历史测试的 `legacy_pause` 选项；在首次冻结之前省略尚未存在的暂停声明及初始state对应标记，保留原结果/终态/事件/Verification和模型工具真实执行。旧harness分支行为保持；不从完成结果或原资产删字段，不放宽生产codec。旧六格显式固定其原规则v1，并保留原完整资产等值、旧Worker领取前拒绝、无新增attempt、原Task/结果不变与新Worker正常结算断言。增加当前stage32/规则v2格，覆盖新读者而不只测试历史格式；每格还断言原root/approval GraphInput规则版本、实际最低格式与暂停声明。
+
+原准备profile修正后 **6 passed、1 failed／46.51s**（`pause-settlement-legacy-original-profile-step1019.xml`，-x停止，末尾两个暂停目标未运行）：原六格通过，新增当前格因误以为default模式默认v2而失败。改为使用已有 `verification_rules_version=2` 在原工厂显式生成真实当前规则，不改默认或断言。最终命令如下，另在两个pause目标新增结算后原proof仍可只读核验断言；结果后追加。
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_settlement.py::test_approval_settlement_format_checked_before_real_claim tests/test_framework_approval_pause_lifecycle.py::test_original_pause_owner_settles_only_its_committed_paused_result tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-settlement-final-formats-step1019.xml
+```
+
+最终定向消费者 **514 passed／72.55s，无skip/deselect/warning**：历史/当前7格、v1/v2暂停结算两格及完整Worker契约。新增结算后原proof只读核验通过；原快照/messages/pending/预算/Job保持，Task/attempt/owner和单条审计事件正确。JUnit已实际解析514项且failure/error/skip=0；大组122项亦解析确认6失败/116通过，精确P0 denied-after_applied-reconcile_after_commit项无failure/error。大组中的其余116项是在相同生产源码下执行；最后仅改历史夹具选项、该格式测试和暂停测试增加读后断言，不伪称重新运行122项全绿，也不把两条命令叠加为一次全系统绿色。
+
+`python -X utf8 -m compileall -q src/runtime/framework_approval_settlement.py src/runtime/postgres_agent_task_store.py tests/test_framework_approval_pause_lifecycle.py tests/test_framework_approval_settlement.py tests/test_framework_approval_graph_input.py` 与 `git diff --check` 通过。ruff/mypy在固定环境未安装，未新增工具，不声称独立lint/typecheck通过。最终提交范围为两生产文件、三测试文件与v4/本实施记录；既存v3草稿/私有日志不在范围内。§1013两红仍保留在此前C盘完整草稿，不混入本步已验证提交；下一步必须回到其失租恢复与唯一结果复用，整体goal保持active。
