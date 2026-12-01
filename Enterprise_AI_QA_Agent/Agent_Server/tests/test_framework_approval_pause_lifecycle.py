@@ -31,7 +31,9 @@ async def paused_application_material(prepared_approval_runtime, monkeypatch, re
     h = prepared_approval_runtime
     h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
     monitor = asyncio.create_task(asyncio.Event().wait())
-    final_tool = getattr(request, "param", False)
+    selected = getattr(request, "param", False)
+    final_tool = selected.get("final_tool", False) if isinstance(selected, dict) else selected
+    unprojected = isinstance(selected, dict) and selected.get("unprojected", False)
     if final_tool:
         previous = await claim_decision(h, key="B")
         await h.sessions.execute_claimed_approval(previous, ownership_monitor=monitor)
@@ -50,14 +52,20 @@ async def paused_application_material(prepared_approval_runtime, monkeypatch, re
 
     async def capture_original(**kwargs):
         captured["result"] = FrameworkRuntimeResult.from_result(kwargs["runtime_result"])
+        if unprojected:
+            raise ConnectionError("controlled pause before application projection")
         return await finalize(**kwargs)
 
     monkeypatch.setitem(h.runtime._tool_runtime_service._handlers, "inspect_value", pause_during_tool)
     monkeypatch.setattr(h.sessions, "_finalize_runtime_result", capture_original)
     h.runtime.register_pause_probe(h.session_id, probe)
     try:
-        response = await h.sessions.execute_claimed_approval(task, ownership_monitor=monitor)
-        assert response.session.status.value == "paused"
+        if unprojected:
+            with pytest.raises(ConnectionError, match="controlled pause before application projection"):
+                await h.sessions.execute_claimed_approval(task, ownership_monitor=monitor)
+        else:
+            response = await h.sessions.execute_claimed_approval(task, ownership_monitor=monitor)
+            assert response.session.status.value == "paused"
         assert [value for value, _ in h.effects] == (["B", "A"] if final_tool else ["A"])
         h.expected_pause_ids = [] if final_tool else [h.proposals["B"].approval.id]
         result = captured["result"]
@@ -339,6 +347,112 @@ async def test_explicit_pause_material_freeze_is_owned_immutable_and_requires_ne
         await results.freeze_paused(h.pause_producer.runtime_owner,
             continuation=h.runtime._framework_approval_continuation, **arguments)
     assert h.stages.get(h.initial_task_id, h.session_id) == stage
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("paused_application_material", [{"unprojected": True}], indirect=True)
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_paused_snapshot_uses_original_part_writer_and_never_overwrites_its_row(paused_application_material, monkeypatch):
+    from src.runtime.framework_application_projection import FrameworkProjectionWrite
+    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+    from src.runtime.execution_context import framework_owner_scope
+    from src.schemas.framework_approval import approval_value_hash
+
+    h = paused_application_material
+    # The controlled exception uses the original Session error path, which
+    # does not revoke this still-live owner. No original projection is deleted.
+    owner = h.pause_producer.runtime_owner
+    asset = await FrameworkRuntimeResults(h.tasks).freeze_paused(owner,
+        continuation=h.runtime._framework_approval_continuation,
+        runtime_result=h.pause_original_result.restore(), assistant_message_id=h.pause_asset_values["assistant_message_id"],
+        user_message=h.pause_asset_values["user_message"], verification_results=[])
+    assert await h.store.get_latest_snapshot(h.session_id) is None
+    write = FrameworkProjectionWrite(owner=owner, snapshot_id=asset.runtime_result.snapshot.id,
+        snapshot_sha256=approval_value_hash(
+            asset.runtime_result.snapshot.model_dump(mode="json")["graph_state"]),
+        output_message_id=None, runtime_result_asset_sha256=asset.asset_sha256)
+    arguments = dict(turn_lease_token=h.pause_producer.lease_token, framework_projection=write)
+    events_before = await h.store.list_events(h.session_id, limit=None)
+    from src.runtime import framework_application_projection as parts_module
+
+    stage_before_events = h.stages.get(h.initial_task_id, h.session_id)
+    record_events = parts_module.save_event_projection_commits
+
+    def fail_after_original_event_receipt(*args, **kwargs):
+        record_events(*args, **kwargs)
+        raise ConnectionError("controlled pause event/receipt commit rollback")
+
+    with framework_owner_scope(owner), monkeypatch.context() as patch:
+        patch.setattr(parts_module, "save_event_projection_commits", fail_after_original_event_receipt)
+        with pytest.raises(ConnectionError, match="event/receipt commit rollback"):
+            await h.store.append_projected_events(h.session_id, asset.runtime_result.events, **arguments)
+    assert h.stages.get(h.initial_task_id, h.session_id) == stage_before_events
+    assert await h.store.list_events(h.session_id, limit=None) == events_before
+    with framework_owner_scope(owner):
+        await h.store.append_projected_events(h.session_id, asset.runtime_result.events, **arguments)
+        event_stage = h.stages.get(h.initial_task_id, h.session_id)
+        assert "event_projection_commits" not in event_stage.source_manifest
+        assert set(event_stage.source_manifest["paused_projection_parts"]["event_projection_commits"]["event_hashes"]) == {
+            event.id for event in asset.runtime_result.events}
+        await h.store.append_projected_events(h.session_id, asset.runtime_result.events, **arguments)
+        assert h.stages.get(h.initial_task_id, h.session_id) == event_stage
+        assert await h.store.list_events(h.session_id, limit=None) == events_before
+        changed_event = asset.runtime_result.events[-1].model_copy(deep=True)
+        changed_event.payload["message"] = "foreign original event"
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="frozen runtime event"):
+            await h.store.append_projected_events(h.session_id, [changed_event], **arguments)
+        assert h.stages.get(h.initial_task_id, h.session_id) == event_stage
+    before = h.stages.get(h.initial_task_id, h.session_id)
+    record_part = parts_module.record_snapshot_projection
+
+    def fail_after_original_receipt(*args, **kwargs):
+        record_part(*args, **kwargs)
+        raise ConnectionError("controlled pause snapshot/receipt commit rollback")
+
+    with framework_owner_scope(owner), monkeypatch.context() as patch:
+        patch.setattr(parts_module, "record_snapshot_projection", fail_after_original_receipt)
+        with pytest.raises(ConnectionError, match="snapshot/receipt commit rollback"):
+            await h.store.save_snapshot(h.session_id, asset.runtime_result.snapshot, **arguments)
+    assert await h.store.get_latest_snapshot(h.session_id) is None
+    assert h.stages.get(h.initial_task_id, h.session_id) == before
+    with framework_owner_scope(owner):
+        first = await h.store.save_snapshot(h.session_id, asset.runtime_result.snapshot, **arguments)
+        assert first is not None and first.model_dump(mode="json") == asset.runtime_result.snapshot.model_dump(mode="json")
+        stage = h.stages.get(h.initial_task_id, h.session_id)
+        assert stage.schema_version == 41
+        from src.runtime.task_deferred import TaskDeferred
+
+        with pytest.raises(TaskDeferred, match="message_stage_unavailable"):
+            FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True,
+                message_stage_max_version=40).require_message_stage_format(stage.model_dump(mode="json"))
+        assert "snapshot_projection_commit" not in stage.source_manifest
+        parts = stage.source_manifest["paused_projection_parts"]
+        assert parts["snapshot_projection_commit"]["runtime_result_asset_sha256"] == asset.asset_sha256
+        assert parts["snapshot_projection_commit"]["snapshot_id"] == first.id
+        assert await h.store.save_snapshot(h.session_id, asset.runtime_result.snapshot, **arguments) == first
+        assert h.stages.get(h.initial_task_id, h.session_id) == stage
+        assert await FrameworkRuntimeResults(h.tasks).freeze_paused(owner,
+            continuation=h.runtime._framework_approval_continuation,
+            runtime_result=h.pause_original_result.restore(), assistant_message_id=h.pause_asset_values["assistant_message_id"],
+            user_message=h.pause_asset_values["user_message"], verification_results=[]) == asset
+        assert h.stages.get(h.initial_task_id, h.session_id) == stage
+        changed = asset.runtime_result.snapshot.model_copy(deep=True)
+        changed.graph_state["tool_results"][0]["summary"] = "foreign overwrite"
+        with pytest.raises(FrameworkMessageStageRecoveryRequired, match="write intent"):
+            await h.store.save_snapshot(h.session_id, changed, **arguments)
+        assert await h.store.get_latest_snapshot(h.session_id) == first
+        assert h.stages.get(h.initial_task_id, h.session_id) == stage
+    from src.infrastructure.postgres_runtime import postgres_connect
+
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        cur.execute(f"UPDATE {h.settings.database.postgres_snapshot_table} SET graph_state=graph_state || '{{\"foreign\":true}}'::jsonb WHERE id=%s",
+            (first.id,))
+    with framework_owner_scope(owner), pytest.raises(FrameworkMessageStageRecoveryRequired, match="projection receipt"):
+        await h.store.save_snapshot(h.session_id, asset.runtime_result.snapshot, **arguments)
+    assert (await h.store.get_latest_snapshot(h.session_id)).graph_state["foreign"] is True
 
 
 @pytest.mark.asyncio

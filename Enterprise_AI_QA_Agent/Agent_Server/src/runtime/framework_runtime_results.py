@@ -136,6 +136,7 @@ def runtime_result_source(stage):
     source = dict(stage.source_manifest or {})
     source.pop(RESULT_KEY, None)
     source.pop(PAUSED_RESULT_KEY, None)
+    source.pop("paused_projection_parts", None)
     source.pop(COMMIT_KEY, None)
     source.pop("snapshot_projection_commit", None)
     source.pop("event_projection_commits", None)

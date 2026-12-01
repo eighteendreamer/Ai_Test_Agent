@@ -163,11 +163,11 @@ def _verification_hash(metadata, turn_id):
         if isinstance(item, dict) and item.get("turn_id") == turn_id])
 
 
-def _snapshot(cur, settings, binding, snapshot_id):
+def _snapshot(cur, settings, binding, snapshot_id, *, expected_stage="completed"):
     cur.execute(f"SELECT id,session_id,version,created_at,graph_state,stage FROM {settings.database.postgres_snapshot_table} "
         "WHERE id=%s AND session_id=%s", (snapshot_id, binding.session_id))
     row = cur.fetchone()
-    _require(row is not None and row["stage"] == "completed", "Application projection snapshot is missing or incomplete")
+    _require(row is not None and row["stage"] == expected_stage, "Application projection snapshot is missing or incomplete")
     state = row["graph_state"] or {}
     _require(state.get("turn_id") == binding.turn_id
         and (state.get("context_bundle") or {}).get("runtime_binding") == binding.model_dump(mode="json"),
@@ -230,8 +230,9 @@ def prepare_snapshot_projection(cur, settings, write, snapshot):
 def record_snapshot_projection(cur, settings, write, stage):
     """Called after INSERT, before commit; receipt and actual row commit together."""
     from src.schemas.framework_projection_commit import FrameworkSnapshotProjectionCommit
+    from src.runtime.framework_projection_source import projection_snapshot_stage
 
-    snapshot = _snapshot(cur, settings, write.owner.binding, write.snapshot_id)
+    snapshot = _snapshot(cur, settings, write.owner.binding, write.snapshot_id, expected_stage=projection_snapshot_stage(stage))
     receipt = FrameworkSnapshotProjectionCommit(binding_fingerprint=write.owner.binding.fingerprint,
         runtime_result_asset_sha256=write.runtime_result_asset_sha256,
         snapshot_id=write.snapshot_id, snapshot_sha256=_hash(snapshot))

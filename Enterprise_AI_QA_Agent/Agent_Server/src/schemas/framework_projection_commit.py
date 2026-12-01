@@ -366,6 +366,24 @@ class FrameworkEventProjectionCommits(BaseModel):
     event_hashes: dict[str, str] = Field(min_length=1)
 
 
+class FrameworkPausedProjectionParts(BaseModel):
+    """Original paused part receipts, separate from completed Turn parts."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    scope: Literal["paused_application_parts_only"] = "paused_application_parts_only"
+    snapshot_projection_commit: FrameworkSnapshotProjectionCommit | None = None
+    event_projection_commits: FrameworkEventProjectionCommits | None = None
+
+    @model_validator(mode="after")
+    def require_one_original_part(self):
+        parts = [value for value in (self.snapshot_projection_commit, self.event_projection_commits) if value is not None]
+        if (not parts or any((value.binding_fingerprint, value.runtime_result_asset_sha256)
+            != (parts[0].binding_fingerprint, parts[0].runtime_result_asset_sha256) for value in parts)):
+            raise ValueError("Paused parts require one consistent original result identity")
+        return self
+
+
 class FrameworkProjectionCommit(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

@@ -39,6 +39,27 @@ class ControlledCaseProjectionSource:
             **{key: value for key, value in parts.items() if value is not None}}
 
 
+@dataclass(frozen=True)
+class PausedProjectionSource:
+    """Adapt retained pause material to the SAME existing part algorithms."""
+    stage: object
+    owner: object
+    asset: object
+
+    @property
+    def source_manifest(self):
+        from src.schemas.framework_projection_commit import FrameworkPausedProjectionParts
+
+        raw = self.stage.source_manifest.get("paused_projection_parts")
+        parts = (FrameworkPausedProjectionParts.model_validate(raw).model_dump(mode="json",
+            exclude={"schema_version", "scope"}, exclude_none=True) if raw is not None else {})
+        return {"runtime_result_asset": self.asset.model_dump(mode="json"), **parts}
+
+
+def projection_snapshot_stage(source):
+    return "paused" if isinstance(source, PausedProjectionSource) else "completed"
+
+
 def lock_projection_source(cur, settings, write):
     return lock_result_source(cur, settings, write.owner, controlled_case_native=write.controlled_case_native,
         controlled_case_reader=write.controlled_case_reader)
@@ -49,7 +70,22 @@ def lock_result_source(cur, settings, owner, *, controlled_case_native=None, con
     from src.runtime.framework_runtime_results import lock_runtime_result_stage, _require
 
     if owner.binding.runtime_kind != "langgraph":
-        return lock_runtime_result_stage(cur, settings, owner, allow_projected=allow_projected)
+        stage, task = lock_runtime_result_stage(cur, settings, owner, allow_projected=allow_projected)
+        if "paused_runtime_result_asset" not in (stage.source_manifest or {}):
+            return stage, task
+        from src.application.runtime.tool_job_service import ToolJobService
+        from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
+        from src.runtime.framework_runtime_results import require_paused_original_in_transaction
+        from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
+        from src.runtime.postgres_session_store import PostgresSessionStore
+        from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+
+        tasks = PostgresAgentTaskStore(settings, PostgresSessionStore(settings))
+        continuation = FrameworkApprovalContinuation(settings, sessions=tasks._sessions,
+            jobs=ToolJobService(PostgresToolJobStore(settings)))
+        asset = require_paused_original_in_transaction(cur, tasks, owner.binding, owner.task_id,
+            stage.source_manifest["paused_runtime_result_asset"], continuation=continuation)
+        return PausedProjectionSource(stage, owner, asset), task
     from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
     from src.runtime.controlled_case_results import require_retained_case_asset
     from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
@@ -71,17 +107,22 @@ def lock_result_source(cur, settings, owner, *, controlled_case_native=None, con
 
 
 def source_input_message_id(source):
-    return None if isinstance(source, ControlledCaseProjectionSource) else source.user_message_id
+    return (None if isinstance(source, ControlledCaseProjectionSource) else
+        source.stage.user_message_id if isinstance(source, PausedProjectionSource) else source.user_message_id)
 
 
 def source_execution_sha256(source):
     return (source.checkpoint.admission.submission_sha256 if isinstance(source, ControlledCaseProjectionSource)
-        else source.execution_sha256)
+        else source.stage.execution_sha256 if isinstance(source, PausedProjectionSource) else source.execution_sha256)
 
 
 def validate_projection_result(cur, settings, owner, source, task, raw):
     from src.runtime.framework_runtime_results import validate_runtime_result, _require
 
+    if isinstance(source, PausedProjectionSource):
+        _require(source.owner == owner and raw == source.asset.model_dump(mode="json"),
+            "Paused projection result differs from its original source")
+        return source.asset
     if not isinstance(source, ControlledCaseProjectionSource):
         return validate_runtime_result(cur, settings, owner, source, task, raw)
     asset = source.checkpoint.runtime_result_asset
@@ -92,6 +133,26 @@ def validate_projection_result(cur, settings, owner, source, task, raw):
 def save_projection_manifest(cur, settings, source, manifest, *, message_version):
     from src.runtime.framework_runtime_results import _require
 
+    if isinstance(source, PausedProjectionSource):
+        from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
+        from src.schemas.framework_projection_commit import FrameworkPausedProjectionParts
+
+        values = dict(manifest)
+        _require(values.pop("runtime_result_asset", None) == source.asset.model_dump(mode="json"),
+            "Paused projection cannot replace its retained original result")
+        parts = FrameworkPausedProjectionParts.model_validate(values)
+        original = dict(source.stage.source_manifest)
+        original["paused_projection_parts"] = parts.model_dump(mode="json")
+        updated = validate_message_stage(source.stage.model_copy(update={"schema_version": max(41, source.stage.schema_version),
+            "source_manifest": original, "source_sha256": approval_value_hash(original)}).model_dump(mode="json"))
+        assert_runtime_owner(cur, settings, source.owner)
+        cur.execute(f"UPDATE {message_stage_table(settings)} SET record=%s::jsonb WHERE task_id=%s",
+            (updated.model_dump_json(), updated.task_id))
+        logger.info("framework_paused_projection_parts_recorded", extra={"task_id": source.owner.task_id,
+            "binding_id": source.owner.binding.binding_id,
+            "snapshot_receipt": parts.snapshot_projection_commit is not None,
+            "event_receipt": parts.event_projection_commits is not None})
+        return replace(source, stage=updated)
     if isinstance(source, ControlledCaseProjectionSource):
         _require(not isinstance(source.checkpoint, ControlledCaseSettlementCheckpoint),
             "Settled controlled projection is read-only")

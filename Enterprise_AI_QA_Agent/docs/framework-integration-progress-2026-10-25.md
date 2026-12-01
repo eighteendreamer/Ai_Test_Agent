@@ -38764,3 +38764,33 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py:
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C；§11、§15 | §1016 | 显式owner原子freeze、独立stage40/catalogue/能力、冻结后native重执拒绝；全部消费方/负例 | 实际缺端口红测→格式目录同步→权限红测→535绿＋生命周期/P0 19绿，编译/diff通过 | 唯一暂停分项投影/窄结算接线；§1013两红；完整系统/发布验收 | 本节随显式冻结子步独立提交，见Git历史 |
+
+## 1017. v4 A2/C、§11：暂停快照的唯一分项写入与原行不可改写（2026-12-01）
+
+承接§1013真实快照改写失败，基线 `8deccd08a`。开始前核对Git、§1016和现有bigdata-major已正常运行；原v3草稿/私有日志未动。读过 `framework_projection_source` 正式用例来源适配、`prepare/record_snapshot_projection`、`PostgresSessionStore._save_snapshot_sync` 与原partial finalization回归。参考位置→问题→采用方式：正式用例来源适配把真实RunItem材料交给同一分项写入器→暂停也有不同材料存储、却不该复制快照算法→加入显式Pause来源适配，保留schema3资产与真实stage，把回执存回独立暂停容器。不是第二finalizer/新调度，也不是放宽completed scope。
+
+先用原官方图输出在应用投影前中断，保留原owner/applied/图checkpoint；测试不删除已存在原快照。显式冻结后调用原 `save_snapshot`，实际 **1 failed／16.73s**（`pause-snapshot-source-red-step1017.xml`）：原分项写入器只找completed资产，报 `Runtime result snapshot has no original asset`。适配后目标 **1 passed／19.60s**（`pause-snapshot-source-green-step1017.xml`），首次保存/完整原件比较、重复复用、候选冲突及已存行篡改拒绝均通过。随后加入同事务写回执后抛错，证明行与stage回执共同回滚；再验证保存后freeze仍幂等、stage40旧读者拒绝。
+
+实现：`PausedProjectionSource` 仅为调用者锁定事务内的材料视图，原件通过§1015核验后保留真实schema3/scope；共享分项算法从同一个私有视图读取材料，存储仍为原stage的paused资产/parts，不造completed资产。`record_snapshot_projection`只从已核验来源选择expected stage（默认仍completed）；原INSERT/版本分配/精确行摘要/重复回执检查全部复用。`FrameworkPausedProjectionParts`与唯一catalogue/离线schema登记对应stage41，普通完成回执/提交未改变。所有权在保存stage回执前再次复核；日志只记Task/binding/回执状态，无凭据/业务正文。
+
+本步仍不启用正常Session暂停入口；尚缺暂停事件/应用事务/结算消费者，不能让已封存暂停回退native执行。§1013两个端到端红测草稿保留，不把显式快照分项通过当成恢复已完成。原测试捕获异常走真实Session错误日志，仍为本次独有fixture原owner；并非替换正常链路或清除失败状态。
+
+实际命令（固定Python、Agent_Server、既有bigdata-major PG19/Redis15，环境同§1012）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_paused_snapshot_uses_original_part_writer_and_never_overwrites_its_row tests/test_agent_v2_worker_contract.py tests/test_framework_application_projection.py tests/test_framework_partial_projection_recovery.py tests/test_framework_runtime_result_asset.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-snapshot-source-consumers-step1017.xml
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_paused_snapshot_uses_original_part_writer_and_never_overwrites_its_row tests/test_controlled_case_finalization.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-snapshot-source-cross-layer-step1017.xml
+# 两场实际结果后追加；第二场包含随后新增的保存后freeze幂等断言。
+```
+
+真实PG/Redis、官方图、独立Worker由相关测试覆盖，模型/工具为fixture；未新增镜像、容器、依赖、服务配置或付费请求。完整E3/F、H07长期压力、产品浏览器/当前制品与生产窗口仍开放。
+
+沿正常先事件后快照的调用顺序追加真实测试，首轮 **1 failed／21.53s**（`pause-event-source-red-step1017.xml`）：暂停parts只声明快照，原批量事件写入器保存回执时被严格codec拒绝。未复制批量算法；在本节尚未提交的stage41容器中声明事件/快照两个原有回执类型，至少一项，二者须绑定同一结果身份；私有来源视图仅展开实际分项。实际 **495 passed／30.83s**（`pause-event-snapshot-final-step1017.xml`，目标＋完整Worker契约），无skip/deselect/warning。再增事件回执后抛错的原事务回滚断言，目标最终 **1 passed／20.10s**（`pause-event-snapshot-atomic-final-step1017.xml`）。原持久事件全量不变、重复不增行、改写候选拒绝，原图/工具不再执行。
+
+早先两场受影响完整回归继续执行至其真实结束；它们证明快照适配时的原完成/正式链，没有包含后来追加的事件负例，不冒充为最终事件源码的整组验证。实际结果在后追加。正常Session暂停入口/完整暂停应用提交与结算仍未接入，§1013两红仍保留，不删除原失败或把本分项测试替代端到端。
+
+两场实际结束：快照来源完整消费者 **620 passed／353.30s**；正式finalization＋P0跨层 **33 passed／269.77s**；均无skip/deselect/warning，JUnit已读取确认。最终新增事件材料与原子负例由后两场495绿/1绿验证，前两场不替代它们。编译覆盖7个生产文件与2个测试文件，diff检查通过。结果原件均位于本节命令的C盘专用证据目录。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1017 | 原暂停来源适配/原事件快照写入器；独立parts/stage41；原行与事件不可改写、原子回滚、幂等/旧读者拒绝 | 两个真实红测→快照620绿/正式P0 33绿；最终事件495绿/原子1绿，编译/diff通过 | 正常暂停接线/完整应用事务与窄结算；§1013两端到端红测，完整系统/发布门 | 本节随分项写入子步独立提交，见Git历史 |

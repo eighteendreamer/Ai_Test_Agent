@@ -1,5 +1,16 @@
 # 后端测试分组与执行证据
 
+## v4 A2/C、§11：暂停快照复用唯一分项写入器（§1017）
+
+`test_paused_snapshot_uses_original_part_writer_and_never_overwrites_its_row` 在真实官方图返回、应用投影前捕获原暂停结果，
+显式封存后经原 `PostgresSessionStore.save_snapshot` 写入。真实INSERT和精确原行回执同事务提交；写回执后注入异常须一起回滚。
+重复写入与再次freeze复用原件、不改变stage；改写候选或已存行漂移必须拒绝，不以UPSERT覆盖原快照。
+stage41与 `paused_projection_parts` 将暂停回执和完成结果回执分开，旧stage40读者须拒绝新格式。
+同一来源继续复用原批量事件写入器：先记录完整原事件回执再保存快照，重复事件不增行，重签/改写事件拒绝；
+写事件回执后注入异常也须回滚，已持久原事件不变。容器至少含一类分项，两类回执必须绑定同一结果摘要。
+存储来源适配保留schema3暂停资产，不把它伪装成completed；原快照写入算法与原完成proof scope继续复用/保留。
+本步未接正常Session暂停写者、完整暂停应用事务/恢复结算，§1013两个强杀窗口仍需最终接线验收。
+
 ## v4 A2/C、§11：显式原暂停材料冻结与stage40读者（§1016）
 
 `test_explicit_pause_material_freeze_is_owned_immutable_and_requires_new_reader` 显式调用原owner冻结端口，

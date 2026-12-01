@@ -711,7 +711,7 @@ STAGE_MATERIAL_KEYS = (
     "post_commit_memory_intent", "post_commit_memory_plan", "post_commit_memory_execution",
     "approval_graph_inputs", "pause_resume_graph_inputs", "graph_input_asset", "observation_projection_asset",
     "observation_projection_commits", "event_projection_commits", "snapshot_projection_commit",
-    "runtime_result_asset", "paused_runtime_result_asset", "application_projection_commit", "semantic_input",
+    "runtime_result_asset", "paused_runtime_result_asset", "paused_projection_parts", "application_projection_commit", "semantic_input",
 )
 
 
