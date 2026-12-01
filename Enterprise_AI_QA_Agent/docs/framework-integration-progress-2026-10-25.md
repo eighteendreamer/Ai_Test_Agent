@@ -38556,3 +38556,40 @@ npm run test -- apiAuthProxy.integration.test.mjs
 | A2；§7.4、§10.1、§17.2 | §1009 | 观察版本DTO/读模型；身份API消费者、独立裁决表单、双语/类型；真实强杀样本与前端负例 | fail-first→后端97绿、前端53绿、真实代理1绿、typecheck/build/compileall通过 | 真实浏览器+API同链路产品验收与实际逐人凭据配置仍未交付；H07、pause新窗口、E3/F其余完整出口保持开放 | 本节随实现单独提交，见Git历史 |
 
 本节完成的是个人裁决的观察版本与交互实现及上述证据等级，不宣称A2或全系统完成。没有新增付费请求、镜像、容器或共享配置/服务重启。
+
+## 1010. v4 E/F／§14.3、H12：受限正式运行四类恢复的固定制品证据（2026-12-01）
+
+承接§1006/1008。所有本节目标均使用同一不可变源码 `259c8e237df8b0341e3721e53c46d8d8f9ef6d33`，archive SHA256 `81b2deb3e5a006648c2ebe6f6a03e1c6ec10e992beb2ebfd8bd3688e25d1b3b8`，size=3,662,946。测试自身调用的 `build_installed_release_pair` 从提交导出，不包含工作区个人裁决草稿或后续续租改动。两个全新无system-site-packages环境使用原锁离线安装与pip check，不复制Agent依赖，不更换锁。
+
+原四格运行的两项 `source-and-target-restricted-formal-result.json` 分别在全部业务/清理断言之后生成，已逐项审计：`database_restore`、`completed_database_restore` 有完成产物。该场后两格因G盘满失败，最终JUnit仅38字节并exit1；**没有完整四格成功退出或有效汇总报告**。原件在 `Agent_Server/.codex-logs/restricted-formal-authorized-step1009/test_original_pending_pg_resto0`、`...resto1`；不得把两份局部结果说成整命令通过。
+
+用户自行释放G盘后，只重跑此前未完成的后两格，产物放C盘。环境为既有bigdata-major PG19/MySQL/Redis15/RustFS；原 `QA_Agent` 只作维护连接，业务fixture均使用本次随机数据库、MySQL表、Redis namespace/ACL及对象前缀。原始source/target runtime身份不同，业务恢复后撤销并检查本次创建角色、ACL和对象，不重启或还原共享配置，不清未知历史数据。
+
+实际命令（`Agent_Server`，固定Python `E:/MiniConda3/envs/Agent/python.exe`）：
+
+```powershell
+$env:RUN_OFFLINE_RELEASE_INSTALL='1'; $env:QA_RELEASE_WHEELHOUSE=(Resolve-Path .codex-logs/f517-cache-wheels).Path
+$env:RUN_LIVE_EXECUTION_CLI_TESTS='1'; $env:RUN_LIVE_RUSTFS_TESTS='1'; $env:RUN_LIVE_POSTGRES_TESTS='1'; $env:RUN_LIVE_REDIS_TESTS='1'; $env:RUN_LIVE_MYSQL_TESTS='1'; $env:RUN_LIVE_MYSQL_BACKUP_TESTS='1'
+$env:QA_ISOLATED_RUNTIME_REDIS_URL='redis://127.0.0.1:6379/15'
+$env:FRAMEWORK_BACKUP_POSTGRES_CONTAINER='bigdata-major'; $env:FRAMEWORK_BACKUP_POSTGRES_INTERNAL_PORT='5432'; $env:FRAMEWORK_BACKUP_MYSQL_CONTAINER='bigdata-major'
+$env:DATABASE__POSTGRES_HOST='127.0.0.1'; $env:DATABASE__POSTGRES_PORT='5432'; $env:DATABASE__POSTGRES_DATABASE='QA_Agent'; $env:DATABASE__REDIS_URL='redis://127.0.0.1:6379/15'
+python -B -X utf8 -u -m pytest 'tests/test_source_and_target_restricted_formal_restore_cli.py::test_original_pending_pg_restore_runs_source_and_target_with_restricted_store_identities[redis_database_restore]' 'tests/test_source_and_target_restricted_formal_restore_cli.py::test_original_pending_pg_restore_runs_source_and_target_with_restricted_store_identities[mysql_redis_database_restore]' -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/restricted-remaining-step1010 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/restricted-remaining-step1010.xml
+# 2 passed／1808.06s，无skip/deselect/warning。独立读取JUnit：tests=2, errors=failures=skipped=0。
+```
+
+四份最终完成产物SHA256（前两项来自原退出失败场的局部完成产物，后两项来自上述成功退出场）：
+
+| 恢复边界 | 最终结果JSON SHA256 | 源/目标业务入口数 | 维护恢复入口 |
+| --- | --- | --- | --- |
+| database_restore | `7e33e6e13401910225bdcfd1f09809b7d190b844798d24a52e6da527601d7ee0` | 5/6 | 0 |
+| completed_database_restore | `51537f303be607bb63a6606a52985d943401033f6ba4001db8d496553014f78c` | 7/4 | 0 |
+| redis_database_restore | `68ba4e21cfcd88cfa58ab5e60e90e5f6fb44bd3720e5e54d4dd147c70f2968e4` | 5/6 | 0 |
+| mysql_redis_database_restore | `4f0a66bf3d8541b26a88e2c58a1a311ddb1ebe781b53cc64a945155dcee9d3fa` | 5/6 | 1 |
+
+后两项原件为C盘basetemp内的 `test_original_pending_pg_resto0/1`。四格均检查distinct source/target runtime identities、owned runtime identities removed，原formal restore/oracle未替换；每格5次受控模型请求、POST/GET/DELETE各一次、16个wire对象，终态重投新增模型/效果均0。共同前置的目标授权缺失由§1008修复，本节未修改业务恢复算法。
+
+本节证明该固定制品的本机正式运行恢复链；模型和业务HTTP仍为loopback受控服务，不是供应商质量、跨主机、容量、灰度、存量排空或生产回滚验收。后续源码（个人裁决摘要/界面、续租修正）没有包含在此制品中，不能借本节宣称当前HEAD的完整E4发布门通过；新发布制品须按影响重新验证。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| E/F；§14.3、H12、§17.2 | §1010 | `test_source_and_target_restricted_formal_restore_cli`；原preinitialized/正式API/Worker/backup入口 | 固定259c制品四类完成产物；新后两格命令2绿；原整场磁盘错误保留 | 当前/后续发布制品影响回归、跨主机/生产灰度和存量排空；真实供应商及完整系统出口仍开放 | 本节单独提交，见Git历史 |
