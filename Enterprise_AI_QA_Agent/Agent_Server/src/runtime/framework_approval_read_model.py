@@ -221,6 +221,7 @@ class FrameworkApprovalReadModel:
                 raise FrameworkApprovalRecoveryRequired("Target observation lacks a completed API Runner result")
             effect_observations.append(FrameworkApprovalEffectObservationProgress(
                 observer_tool_job_id=record.observer_tool_job_id,
+                observation_sha256=approval_value_hash(record.model_dump(mode="json")),
                 observed_at=record.observed_at,
                 authoritative=False,
             ))

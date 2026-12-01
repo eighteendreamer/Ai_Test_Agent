@@ -265,6 +265,8 @@ Command(resume={interrupt_id: {"type": "reject", "message": reason}})
 
 外部支持幂等键时绑定稳定操作 ID；不支持时必须查询目标／Runner journal 或进入人工对账。已知终态复用原结果，已启动但效果未知禁止盲重派。框架生成的拒绝／取消工具消息可用于协议闭合，但不是外部效果已发生的证据。
 
+人工对账使用服务端配置的逐人凭据及 `framework.approvals.adjudicate` 权限。观察摘要返回经完整身份校验后计算的 `observation_sha256`；裁决提交必须携带该版本，陈旧或漂移版本由原事务拒绝。界面须明确原响应不可恢复、工具按失败结案而非测试通过；先核验服务端个人身份、选择观察结论并确认依据，再提交原 API。个人凭据不落浏览器存储，会话/观察版本变化或请求失败后清除；旧摘要缺少该字段时保持只读。代码、验证及仍未完成的产品浏览器出口见实施记录§1009。
+
 依据：[审批受理](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/Agent_Server/src/runtime/framework_approval_submission.py)、[运行适配器](G:/Code_Warehouse/Ai_Test_Agent/Enterprise_AI_QA_Agent/Agent_Server/src/application/deep_agents/runtime_adapter.py)。
 
 ## 8. 所有权、原生终态与校验边界

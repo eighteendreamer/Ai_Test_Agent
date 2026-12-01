@@ -4,6 +4,7 @@ import { t } from "../../services/i18n";
 import { useSessionStore } from "../../stores/session";
 import type { FrameworkApprovalProgress, ToolJobDetail } from "../../types";
 import ApprovalDecisionCard from "./ApprovalDecisionCard.vue";
+import ApprovalEffectAdjudication from "./ApprovalEffectAdjudication.vue";
 
 const sessionStore = useSessionStore();
 const progress = computed(() => (sessionStore.session?.framework_approval_progress || [])
@@ -138,6 +139,8 @@ function evidenceArtifactLabel(artifact: ToolJobDetail["artifacts"][number]) {
           </ul>
         </div>
       </div>
+      <ApprovalEffectAdjudication v-if="sessionStore.session?.id" :session-id="sessionStore.session.id" :item="item"
+        @submitted="sessionStore.refreshSession()" />
       <form v-if="canLinkTargetObservation(item)" class="approval-observation-form"
         @submit.prevent="recordTargetObservation(item)">
         <label :for="`target-observation-${item.approval_id}`">

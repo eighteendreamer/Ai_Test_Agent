@@ -914,6 +914,13 @@ export interface FrameworkApprovalEffectObservation {
   observed_at: string;
 }
 
+export interface OperatorPrincipal {
+  issuer: "local";
+  subject: string;
+  credential_id: string;
+  permissions: Array<"api.access" | "framework.approvals.adjudicate">;
+}
+
 export interface FrameworkApprovalEffectAdjudicationRequest {
   observer_tool_job_id: string;
   observation_sha256: string;
@@ -968,7 +975,9 @@ export interface FrameworkApprovalProgress {
   delivered_at?: string | null;
   applied_at?: string | null;
   effect_observations?: Array<Pick<FrameworkApprovalEffectObservation,
-    "observer_tool_job_id" | "observed_at" | "authoritative">>;
+    "observer_tool_job_id" | "observed_at" | "authoritative"> & {
+      observation_sha256?: string;
+    }>;
   effect_adjudication?: FrameworkApprovalEffectAdjudicationProgress | null;
 }
 

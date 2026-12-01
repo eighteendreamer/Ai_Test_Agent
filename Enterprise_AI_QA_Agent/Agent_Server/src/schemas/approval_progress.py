@@ -12,6 +12,7 @@ class FrameworkApprovalEffectObservationProgress(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     observer_tool_job_id: str = Field(min_length=1)
+    observation_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     observed_at: datetime
     authoritative: Literal[False] = False
 

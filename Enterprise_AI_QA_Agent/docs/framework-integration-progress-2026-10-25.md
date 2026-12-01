@@ -38509,3 +38509,50 @@ python -X utf8 -m compileall -q tests/test_controlled_case_execution_cli.py
 | E/F；§12.1、§14.3、§17.2 | §1008 | `test_controlled_case_execution_cli` 显式 server-owned parent Session 目标范围；原安全门消费者 | 真实失败→异常追踪确认拒绝原因→正式 complete 与负例共23绿；编译通过 | 受限双制品4恢复边界须重新验收；新pause强杀、个人裁决UI、H07长期、E3供应商/生产窗口仍开放 | 本节随夹具修复提交，见 Git 历史 |
 
 当前仅对已确认的本地剩余工作包估算3–5个工作日，置信度低，前提是没有新架构缺口；真实供应商/跨主机/生产灰度另需对应窗口，不能据此承诺整系统结束日期。先前重复的1–3周说法没有审计依据，不再作为排期。
+
+## 1009. v4 A2／§7.4、§10.1：个人裁决的原观察版本与交互入口（2026-12-01）
+
+承接§996、§1005。本步补齐已授权的逐人凭据前端消费，不增加 SSO、实际发放个人凭据或改变现有共享 API 权限。真实未知 API POST 强杀样本新增断言先失败：`FrameworkApprovalEffectObservationProgress` 没有 `observation_sha256`，1 failed／37.57s，原件 `approval-observation-digest-red-step1009.xml`。问题是刷新后 UI 只剩三字段观察摘要，无法可靠获得原裁决 API 必须提交的观察版本。修复在既有读模型完整校验观察身份/原 ToolJob 后，由服务端计算并返回原观察 canonical SHA256；没有把摘要当裁决权或外部操作结果。
+
+跨层同步：后端进度 DTO/读模型；前端摘要类型允许缺省 SHA（旧服务器/本地乐观摘要继续只读）；真实样本从 Session GET 的摘要取 SHA 再提交个人裁决，原共享 token/只读身份拒绝、过期版本409、事务回滚、并发单一裁决、不重发POST和不篡改原receipt的断言都保留。没有让浏览器自行重建私有观察对象。
+
+`ApprovalEffectAdjudication` 复用现有 API／代理，不另造登录服务：输入个人凭据 → `GET /auth/me` 核验服务端 principal → 验证人工裁决权限 → 显式选择观察结论、填写依据、确认原响应丢失按失败结案 → 提交原 `/effect-adjudication`。凭据只在组件内存，失败/提交/会话或观察版本变化/卸载清除，永不落 Storage；不在错误正文显示端点回显的敏感内容。迟到身份/裁决响应不污染其它会话；不自动重试不确定提交；原身份或新权限仍由服务端最终校验。提交成功展示审计 ID 并刷新原 Session，不把 ToolJob 失败结案改成测试成功。中英词条与 v4 §7.4、质量门同步。
+
+前端 fail-first：首轮新增 API/表单测试 **5 failed、7 passed／3.63s**（缺 `getCurrentOperator` 与交互表单）；实现后目标12绿。新增轮询反例 **1 failed、5 skipped／2.68s**，证明相同数据因数组引用变化误清除草稿；改用稳定的会话/审批/观察版本身份比较后通过。最终扩大迟到响应、错误回显与旧摘要只读负例，不削弱权限或摘要断言。
+
+磁盘事故保留：原四格恢复运行显示前两格通过、后两格失败，最终 JUnit 写入时报 `OSError: [Errno 28] No space left on device`，报告仅38字节；摘要第二次测试虽已输出10个完成标记，但同样在 JUnit/compileall 写入失败，exit1，**不记为通过**。G盘当时free=0。无删除副本复制中115个原锁wheel已完整hash核验；其它产物复制文件数不一致，不视为完整备份。原迁移/删除命令自动审批拒绝；无删除NTFS压缩也因零空间退出1。用户选择自己清理并暂停后已停止；恢复后只读确认G盘约181GiB可用，原文件/草稿还在。没有删除/联接原缓存，没有清理未知历史数据。本轮新大体积证据写入 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/`，原失败结果保留。
+
+实际验证（后端工作目录 `Agent_Server`，固定 `E:/MiniConda3/envs/Agent/python.exe`；真实PG19/Redis15环境同§1005）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill tests/test_framework_approval_progress.py -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/approval-observation-digest-current-step1009 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/approval-observation-digest-current-step1009.xml
+# 10 passed /64.37s，一项既有Starlette/AnyIO弃用警告，无skip/deselect；真实未知写强杀、只读观察、HTTP摘要消费与个人裁决。
+python -X utf8 -m compileall -q src/schemas/approval_progress.py src/runtime/framework_approval_read_model.py tests/test_framework_unsealed_result_reconstruction.py
+# 通过。
+# agent_web：
+npm run test -- ApprovalPanel.adjudication.test.ts ApprovalPanel.progress.test.ts sessionFrameworkApproval.test.ts sessionApprovalLifecycle.test.ts sessions.api.test.ts apiAuthProxy.test.ts
+# 最终6文件53 passed／6.36s，无skip。
+npm run typecheck
+npm run build
+# 通过；build转换3317模块，14.49s。未升级/安装依赖。
+```
+
+真实数据库/Redis、官方图和独立spawn Worker由后端测试验证；UI使用jsdom和HTTP替身。尚未把真实浏览器操作本界面与实际服务端裁决串为一个产品验收，不宣称本步完成该出口。目标类型/路径引用已搜索，`git diff --check`通过；不触碰v3无关草稿或私有日志。
+
+受影响完整模块与代理集成追加：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_unsealed_result_reconstruction.py tests/test_framework_approval_progress.py tests/test_operator_credentials.py -q -rs --tb=short --basetemp=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/approval-readmodel-full-step1009 --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/approval-readmodel-full-step1009.xml
+# 97 passed／690.06s，无skip/deselect；一项既有Starlette/AnyIO弃用警告。
+# agent_web
+npm run test -- apiAuthProxy.integration.test.mjs
+# 1 passed／757ms，真实Vite HTTP代理＋受控upstream，个人Bearer不被共享token覆盖、无效个人Bearer不降级。
+```
+
+代理集成首次误用 `node --test`（文件实际声明Vitest），入口报 runner config TypeError／exit1，未验证代理行为；随后按该文件真实runner执行通过。未更改测试断言或代理实现。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2；§7.4、§10.1、§17.2 | §1009 | 观察版本DTO/读模型；身份API消费者、独立裁决表单、双语/类型；真实强杀样本与前端负例 | fail-first→后端97绿、前端53绿、真实代理1绿、typecheck/build/compileall通过 | 真实浏览器+API同链路产品验收与实际逐人凭据配置仍未交付；H07、pause新窗口、E3/F其余完整出口保持开放 | 本节随实现单独提交，见Git历史 |
+
+本节完成的是个人裁决的观察版本与交互实现及上述证据等级，不宣称A2或全系统完成。没有新增付费请求、镜像、容器或共享配置/服务重启。

@@ -1,5 +1,16 @@
 # 后端测试分组与执行证据
 
+## v4 A2：个人裁决的观察版本与前端消费（§1009）
+
+`test_framework_unsealed_result_reconstruction` 的真实未知 POST 强杀样本校验观察摘要 SHA，
+再经 Session HTTP 读回该 SHA 并提交个人裁决；保留共享 token/只读个人权限拒绝、陈旧观察拒绝、
+并发单次结算、事务回滚与不得重发原 POST 的原断言。摘要只增加不可授权的版本哈希，不携带 owner/checkpoint/正文。
+
+前端 `ApprovalPanel.adjudication.test.ts` 覆盖个人身份/权限、显式失败结案确认、原摘要参数提交、
+凭据不落 Storage、失败不自动重试、切换会话/观察版本清除、迟到响应隔离、相同轮询保留草稿，
+以及错误正文回显凭据时不渲染敏感内容。旧/乐观观察摘要暂缺 SHA 时不显示提交表单。
+jsdom 组件与真实 PG/Redis/独立 Worker 的后端验证分开报告；没有产品浏览器实测前不宣称端到端界面验收。
+
 ## v4 §11：带未决同批审批的安全暂停（§1007）
 
 `test_framework_approval_pause_lifecycle.py::test_public_pause_keeps_sibling_approval_pending_after_inflight_tool`

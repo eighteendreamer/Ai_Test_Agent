@@ -21,6 +21,7 @@ import type {
   FrameworkApprovalEffectObservation,
   FrameworkApprovalEffectAdjudicationRequest,
   FrameworkApprovalEffectAdjudication,
+  OperatorPrincipal,
 } from "../types";
 import { request, requestText } from "./http";
 
@@ -152,6 +153,13 @@ export function recordFrameworkApprovalTargetObservation(
   return request(`${sessionPath(sessionId)}/approvals/${encodeURIComponent(approvalId)}/target-observations`, {
     method: "POST",
     body: JSON.stringify({ observer_tool_job_id: observerToolJobId }),
+  });
+}
+
+export function getCurrentOperator(personalCredential: string): Promise<OperatorPrincipal> {
+  return request("/api/v1/auth/me", {
+    method: "GET", cache: "no-store",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${personalCredential}` },
   });
 }
 

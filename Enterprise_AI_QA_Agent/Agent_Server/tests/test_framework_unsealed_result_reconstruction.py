@@ -583,6 +583,13 @@ async def test_unknown_api_runner_write_effect_is_not_replayed_after_approval_wo
         assert progress_observation.observer_tool_job_id == readback.job_id
         assert progress_observation.observed_at == observation.observed_at
         assert progress_observation.authoritative is False
+        assert progress_observation.observation_sha256 == approval_value_hash(observation.model_dump(mode="json"))
+        from tests.test_framework_approval_progress import progress
+
+        public_progress = (await progress(h))[h.proposals["A"].approval.id]
+        assert public_progress["effect_observations"] == [progress_observation.model_dump(mode="json")]
+        assert set(public_progress["effect_observations"][0]) == {
+            "observer_tool_job_id", "observed_at", "authoritative", "observation_sha256"}
         assert await h.jobs.list_artifacts(tool_job_id=job_before.id) == []
         assert await h.jobs.get_job(job_before.id) == job_before
         assert await h.tasks.get(original.id) == expired
@@ -686,11 +693,17 @@ async def adjudicate_lost_write_response(h, observation, expired, blocked, job_b
         api_v1_prefix="/api/v1", app_env="test", operator_credentials=[config, readonly])
     url = f"/api/v1/sessions/{h.session_id}/approvals/{observation.approval_id}/effect-adjudication"
     payload = {"observer_tool_job_id": observation.observer_tool_job_id,
-        "observation_sha256": approval_value_hash(observation.model_dump(mode="json")),
         "effect_outcome": "observed_applied", "note": "Target GET confirms resource A; original response was lost."}
     headers = {"Authorization": "Bearer " + token}
     before_receipt = receipt(h, "A")
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        detail = await client.get(f"/api/v1/sessions/{h.session_id}", headers=headers)
+        assert detail.status_code == 200, detail.text
+        progress = next(item for item in detail.json()["framework_approval_progress"]
+            if item["approval_id"] == observation.approval_id)
+        summary, = progress["effect_observations"]
+        payload["observation_sha256"] = summary["observation_sha256"]
+        assert payload["observation_sha256"] == approval_value_hash(observation.model_dump(mode="json"))
         for unauthorized_headers in [
             {"Authorization": "Bearer " + readonly_token},
             {"Authorization": "Bearer fixture-shared-access", "X-Actor-Id": config["subject"]},

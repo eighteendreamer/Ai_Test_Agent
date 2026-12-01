@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   connectEvents,
+  getCurrentOperator,
   adjudicateFrameworkApprovalEffect,
   getArtifactContent,
   getSession,
@@ -28,6 +29,18 @@ describe("session API path parameters", () => {
         method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer ephemeral-fixture-credential" },
         body: JSON.stringify(decision),
       });
+  });
+
+  it("loads personal identity without caching or putting credentials in the URL", async () => {
+    const principal = { issuer: "local", subject: "Reviewer", credential_id: "reviewer",
+      permissions: ["api.access", "framework.approvals.adjudicate"] };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => principal });
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await getCurrentOperator("ephemeral-personal-credential")).toEqual(principal);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/api/v1/auth/me", {
+      method: "GET", cache: "no-store",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer ephemeral-personal-credential" },
+    });
   });
 
   it("encodes session and nested IDs as path segments", async () => {
