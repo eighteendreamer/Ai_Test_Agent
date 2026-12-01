@@ -168,7 +168,7 @@ def require_native_recovery_scope(cur, settings, binding):
         (binding.binding_id,))
     row = cur.fetchone()
     manifest = ((row["record"] if row is not None else {}).get("source_manifest") or {})
-    if ("runtime_result_asset" in manifest or "application_projection_commit" in manifest
+    if ("runtime_result_asset" in manifest or "paused_runtime_result_asset" in manifest or "application_projection_commit" in manifest
         or _has_completed_boundary(cur, settings, binding)):
         raise FrameworkApprovalRecoveryRequired(
             "Original application result requires finalization-only proof, not native continuation")

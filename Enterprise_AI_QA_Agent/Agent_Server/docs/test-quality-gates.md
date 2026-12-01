@@ -1,5 +1,13 @@
 # 后端测试分组与执行证据
 
+## v4 A2/C、§11：显式原暂停材料冻结与stage40读者（§1016）
+
+`test_explicit_pause_material_freeze_is_owned_immutable_and_requires_new_reader` 显式调用原owner冻结端口，
+同事务复核原件、owner/fence后保存 `paused_runtime_result_asset`；重复调用严格复用，失租/身份漂移拒绝且不改变stage。
+该材料不占用completed结果或commit key；schema40令最高stage39旧读者在领取前拒绝，新catalogue使用schema3原读者与离线格式定义。
+原native recovery scope遇到此材料必须拒绝回退执行图。现有正常Runtime/Session入口尚未调用这个写者，
+因为暂停分项投影和窄结算消费者尚待实现；不把显式冻结绿色当作§1013强杀窗口完成。
+
 ## v4 A2/C、§11：暂停材料的原始存储核验（§1015）
 
 `test_paused_result_reader_authenticates_originals_without_writes` 用真实v1/v2暂停输出，禁止图ainvoke/astream；

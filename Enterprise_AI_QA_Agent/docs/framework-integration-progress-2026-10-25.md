@@ -38739,3 +38739,28 @@ python -X utf8 -m compileall -q src/application/deep_agents/native_pause.py src/
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C；§11、§15 | §1015 | 原事务官方pause读取；FrameworkRuntimeResults显式原件核验；v1/v2及数据库/原生/重签漂移负例 | fail-first→80绿；强化后43绿；最终锁序3绿，编译/diff通过 | 新格式能力/写者、原暂停分项投影与结算；§1013两红及完整系统验收 | 本节随原件核验子步独立提交，见Git历史 |
+
+## 1016. v4 A2/C、§11：显式原owner冻结暂停材料与stage40能力边界（2026-12-01）
+
+§1015已提交 `444ef7321`。依据：现有 `FrameworkRuntimeResults.freeze` 原owner/阶段事务→显式暂停freeze复用同一锁与原件核验；message-stage唯一material catalogue→登记schema3暂停材料、离线schema与Worker格式读者；原 `require_native_recovery_scope` → 有原暂停材料后同样不得借native决定证明回退图执行。正常Runtime/Session入口**未接入写者**，因为下游暂停投影/结算尚未完成；无新生产格式自动落库。
+
+先补真实测试，实际 **1 failed／8.97s**（`pause-explicit-freeze-red-step1016.xml`）：缺显式freeze端口。实现后显式冻结样本通过，但整个Worker契约为 **27 failed、451 passed／15.37s**（`pause-explicit-freeze-green-step1016.xml`名称为计划命名，实际失败）：原固定格式目录断言未包括新键。更新同一目录并继续严格覆盖新键的future版本/字段拒绝、嵌套schema定义，没有移除目录一致性断言。
+
+随后补权限负例，实际 **1 failed／9.07s**（`pause-frozen-native-authority-red-step1016.xml`）：原native scope忽略已冻结暂停材料。将该确定已有材料纳入原finalization-only拒绝条件；不新增执行分支、不吞异常、不把等待审批Job当completed。显式freeze只接原审批执行Task，重新核验原用户/图位置/业务事实与owner/fence，冻结完整JSON后按不可变规则保存。stage40旧读者拒绝；没有改依赖或运行时版本，也不把最高读格式等同执行权限。
+
+实际命令（环境同§1012、固定Python、Agent_Server）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_explicit_pause_material_freeze_is_owned_immutable_and_requires_new_reader tests/test_agent_v2_worker_contract.py tests/test_framework_message_stages.py tests/test_framework_runtime_result_asset.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-explicit-freeze-consumers-step1016.xml
+# 结果后续追加。
+```
+
+本步只提供显式写入与读格式，原快照/Session/事件/Task不由此改变。剩余仍是唯一投影链路接入暂停来源、分项回执与原paused提交后的窄结算，§1013两真实红测保持开放。当前制品发布/真实供应商/跨主机/生产窗口和完整系统门也未通过；不据此缩小总体范围或宣称完成。
+
+格式/冻结/阶段/原完成资产整组最终 **535 passed／122.67s，无skip/deselect/warning**。另启动完整当前暂停生命周期＋原P0严格messages样本，使用 `pause-explicit-freeze-lifecycle-step1016.xml`，结果在后续追加；该场未包含§1013保留的两个投影后失败参数。`compileall`覆盖本节5个生产文件及2个测试文件，`git diff --check`通过；全局搜索src中没有正常执行调用freeze_paused。
+
+生命周期追加：**19 passed／319.71s，无skip/deselect/warning**，包含完整当前测试文件的真实v1/v2材料、原件、显式freeze，以及所有既有暂停/继续/强杀分支和原P0精确样本。两份JUnit已实际读取确认error/failure/skip均0。命令为 `python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-explicit-freeze-lifecycle-step1016.xml`。仍为受控模型/工具，本机真实PG/Redis/官方图/Worker，不外推供应商或部署制品。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1016 | 显式owner原子freeze、独立stage40/catalogue/能力、冻结后native重执拒绝；全部消费方/负例 | 实际缺端口红测→格式目录同步→权限红测→535绿＋生命周期/P0 19绿，编译/diff通过 | 唯一暂停分项投影/窄结算接线；§1013两红；完整系统/发布验收 | 本节随显式冻结子步独立提交，见Git历史 |

@@ -40,7 +40,7 @@ def _message_stage_material_codecs():
         FrameworkTurnMemoryIntent, FrameworkTurnMemoryPlan, FrameworkTurnMemoryExecution,
         FrameworkEventProjectionCommits, FrameworkSnapshotProjectionCommit, FrameworkProjectionCommit,
     )
-    from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset
+    from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset, FrameworkPausedRuntimeResultAsset
 
     return {
         "post_commit_memory_intent": (FrameworkTurnMemoryIntent.model_validate, FrameworkTurnMemoryIntent),
@@ -57,6 +57,7 @@ def _message_stage_material_codecs():
         "event_projection_commits": (FrameworkEventProjectionCommits.model_validate, FrameworkEventProjectionCommits),
         "snapshot_projection_commit": (FrameworkSnapshotProjectionCommit.model_validate, FrameworkSnapshotProjectionCommit),
         "runtime_result_asset": (FrameworkRuntimeResultAsset.model_validate, FrameworkRuntimeResultAsset),
+        "paused_runtime_result_asset": (FrameworkPausedRuntimeResultAsset.model_validate, FrameworkPausedRuntimeResultAsset),
         "application_projection_commit": (FrameworkProjectionCommit.model_validate, FrameworkProjectionCommit),
         "semantic_input": (PreparedSemanticInput.model_validate, PreparedSemanticInput),
     }
@@ -440,6 +441,13 @@ def validate_message_stage(record):
         result = read_message_stage_material("runtime_result_asset", manifest["runtime_result_asset"])
         if result.task_id in manifest.get("approval_graph_inputs", {}) and stage.schema_version < 17:
             raise FrameworkMessageStageRecoveryRequired("Approval runtime result has no compatible message stage format")
+    if "paused_runtime_result_asset" in manifest:
+        if (stage.schema_version < 40 or stage.phase != "runtime_submitted"
+            or {"runtime_result_asset", "application_projection_commit"}.intersection(manifest)):
+            raise FrameworkMessageStageRecoveryRequired("Paused runtime result requires its distinct stage40 format")
+        paused = read_message_stage_material("paused_runtime_result_asset", manifest["paused_runtime_result_asset"])
+        if paused.task_id not in manifest.get("approval_graph_inputs", {}):
+            raise FrameworkMessageStageRecoveryRequired("Paused runtime result has no original approval preparation")
     if stage.approval_finalizations:
         if (stage.schema_version < 18 or "runtime_result_asset" not in manifest
             or stage.phase not in {"runtime_submitted", "projected"}):

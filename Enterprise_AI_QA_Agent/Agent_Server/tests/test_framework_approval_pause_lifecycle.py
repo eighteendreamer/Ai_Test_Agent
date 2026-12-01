@@ -281,6 +281,70 @@ async def test_paused_result_original_reader_rejects_database_and_native_drift(p
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)
+async def test_explicit_pause_material_freeze_is_owned_immutable_and_requires_new_reader(paused_application_material):
+    from copy import deepcopy
+    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+    from src.runtime.framework_message_stages import (
+        FrameworkMessageStageRecoveryRequired, message_stage_material_schemas, validate_message_stage,
+    )
+    from src.runtime.store import ContinuationLeaseLostError
+    from src.runtime.task_deferred import TaskDeferred
+    from src.schemas.framework_approval import approval_value_hash
+
+    h = paused_application_material
+    values = h.pause_asset_values
+    results = FrameworkRuntimeResults(h.tasks)
+    arguments = dict(runtime_result=h.pause_original_result.restore(),
+        assistant_message_id=values["assistant_message_id"], user_message=values["user_message"], verification_results=[])
+    events = await h.store.list_events(h.session_id, limit=None)
+    snapshot = await h.store.get_latest_snapshot(h.session_id)
+    original = await h.tasks.get(h.pause_producer.id)
+    asset = await results.freeze_paused(h.pause_producer.runtime_owner, continuation=h.runtime._framework_approval_continuation,
+        **arguments)
+    assert asset.scope == "paused_turn_finalization_input" and asset.model_dump(mode="json")["schema_version"] == 3
+    stage = h.stages.get(h.initial_task_id, h.session_id)
+    assert stage.schema_version == 40 and stage.source_manifest["paused_runtime_result_asset"] == asset.model_dump(mode="json")
+    assert "runtime_result_asset" not in stage.source_manifest and "application_projection_commit" not in stage.source_manifest
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
+    from src.runtime.framework_approval_recovery import require_native_recovery_scope
+
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        with pytest.raises(FrameworkApprovalRecoveryRequired, match="finalization-only"):
+            require_native_recovery_scope(cur, h.settings, h.binding)
+    assert await results.freeze_paused(h.pause_producer.runtime_owner,
+        continuation=h.runtime._framework_approval_continuation, **arguments) == asset
+    assert h.stages.get(h.initial_task_id, h.session_id) == stage
+    assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+    assert await h.store.list_events(h.session_id, limit=None) == events
+    assert await h.tasks.get(original.id) == original
+    capability = FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True)
+    assert capability.require_message_stage_format(stage.model_dump(mode="json")) == stage
+    with pytest.raises(TaskDeferred, match="message_stage_unavailable"):
+        FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True, message_stage_max_version=39).require_message_stage_format(
+            stage.model_dump(mode="json"))
+    schemas = message_stage_material_schemas()
+    assert schemas["paused_runtime_result_asset"]["properties"]["scope"]["const"] == "paused_turn_finalization_input"
+    invalid = deepcopy(stage.model_dump(mode="json"))
+    invalid["schema_version"] = 39
+    with pytest.raises(FrameworkMessageStageRecoveryRequired, match="stage40"):
+        validate_message_stage(invalid)
+    changed = deepcopy(arguments)
+    changed["assistant_message_id"] = "foreign"
+    with pytest.raises(FrameworkMessageStageRecoveryRequired):
+        await results.freeze_paused(h.pause_producer.runtime_owner,
+            continuation=h.runtime._framework_approval_continuation, **changed)
+    assert await h.store.renew_turn_execution(h.session_id, original.lease_token, 0)
+    with pytest.raises(ContinuationLeaseLostError):
+        await results.freeze_paused(h.pause_producer.runtime_owner,
+            continuation=h.runtime._framework_approval_continuation, **arguments)
+    assert h.stages.get(h.initial_task_id, h.session_id) == stage
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
 async def test_approval_checkpoint_pause_survives_original_worker_kill(prepared_approval_runtime):
     from src.schemas.session import ApprovalDecisionRequest
     from tests.framework_worker_diagnostics import framework_worker_process, native_pause_resume_worker_process

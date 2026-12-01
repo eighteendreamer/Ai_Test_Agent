@@ -25,6 +25,7 @@ from src.schemas.session import ExecutionEvent
 
 logger = logging.getLogger(__name__)
 RESULT_KEY = "runtime_result_asset"
+PAUSED_RESULT_KEY = "paused_runtime_result_asset"
 APPROVAL_TASK_OPERATIONS = frozenset({"approval_resume", "approval_recover"})
 
 
@@ -134,6 +135,7 @@ def lock_runtime_result_stage(cur, settings, owner, *, allow_projected=False):
 def runtime_result_source(stage):
     source = dict(stage.source_manifest or {})
     source.pop(RESULT_KEY, None)
+    source.pop(PAUSED_RESULT_KEY, None)
     source.pop(COMMIT_KEY, None)
     source.pop("snapshot_projection_commit", None)
     source.pop("event_projection_commits", None)
@@ -471,6 +473,62 @@ def require_paused_original_in_transaction(cur, tasks, binding, task_id, raw, *,
 class FrameworkRuntimeResults:
     def __init__(self, tasks):
         self._tasks, self._settings = tasks, tasks._settings
+
+    async def freeze_paused(self, owner, *, runtime_result, assistant_message_id, user_message,
+                            verification_results, continuation):
+        """Explicit original-owner freeze; normal execution does not select it yet."""
+        result = FrameworkRuntimeResult.from_result(runtime_result).model_dump(mode="json")
+        verifications = [item.model_dump(mode="json") for item in verification_results]
+
+        def write():
+            from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
+            from src.runtime.postgres_framework_model_calls import PostgresFrameworkModelCalls
+            from src.runtime.postgres_tool_job_store import _job_from_row
+            from src.schemas.framework_runtime_result import FrameworkPausedRuntimeResultAsset
+
+            _require(isinstance(continuation, FrameworkApprovalContinuation)
+                and continuation._settings == self._settings, "Pause freeze requires its original approval material reader")
+            with postgres_connect(self._settings) as connection, connection.cursor() as cur:
+                self._tasks._lock_session(cur, owner.binding.session_id)
+                stage, task = lock_runtime_result_stage(cur, self._settings, owner)
+                _require(task["operation"] in APPROVAL_TASK_OPERATIONS
+                    and RESULT_KEY not in stage.source_manifest and COMMIT_KEY not in stage.source_manifest,
+                    "Pause freeze requires an uncompleted original approval invocation")
+                cur.execute(f"SELECT * FROM {self._settings.database.postgres_tool_job_table} "
+                    "WHERE session_id=%s AND turn_id=%s ORDER BY id FOR SHARE", (owner.binding.session_id, owner.binding.turn_id))
+                jobs = [_job_from_row(item).model_dump(mode="json") for item in cur.fetchall()]
+                budget = PostgresFrameworkModelCalls(self._settings)._snapshot(cur, owner.binding)
+                values = dict(schema_version=3, scope="paused_turn_finalization_input",
+                    binding=owner.binding.model_dump(mode="json"), task_id=owner.task_id, attempt_id=owner.attempt_id,
+                    owner_epoch=owner.owner_epoch, input_sha256=stage.input_sha256, execution_sha256=stage.execution_sha256,
+                    source_sha256=approval_value_hash(runtime_result_source(stage)),
+                    model_calls_sha256=approval_value_hash(budget.model_dump(mode="json")), tool_jobs_sha256=approval_value_hash(jobs),
+                    runtime_result=result, assistant_message_id=assistant_message_id, user_message=user_message,
+                    verification_results=verifications, projection_at=result["events"][-1]["timestamp"])
+                raw = {**values, "asset_sha256": approval_value_hash(values)}
+                asset = require_paused_original_in_transaction(cur, self._tasks, owner.binding, owner.task_id, raw,
+                    continuation=continuation)
+                manifest = dict(stage.source_manifest)
+                if PAUSED_RESULT_KEY in manifest:
+                    existing = FrameworkPausedRuntimeResultAsset.model_validate(manifest[PAUSED_RESULT_KEY])
+                    _require(existing == asset, "Original paused result material is immutable")
+                    return existing
+                manifest[PAUSED_RESULT_KEY] = asset.model_dump(mode="json")
+                updated = validate_message_stage(stage.model_copy(update={"schema_version": max(40, stage.schema_version),
+                    "source_manifest": manifest, "source_sha256": approval_value_hash(manifest)}).model_dump(mode="json"))
+                assert_runtime_owner(cur, self._settings, owner)
+                cur.execute(f"UPDATE {message_stage_table(self._settings)} SET record=%s::jsonb WHERE task_id=%s",
+                    (updated.model_dump_json(), stage.task_id))
+                return asset
+        try:
+            asset = await asyncio.to_thread(write)
+        except Exception as exc:
+            logger.warning("framework_paused_result_freeze_rejected", extra={"task_id": owner.task_id,
+                "binding_id": owner.binding.binding_id, "error_type": type(exc).__name__})
+            raise
+        logger.info("framework_paused_result_frozen", extra={"task_id": owner.task_id,
+            "binding_id": owner.binding.binding_id, "asset_sha256": asset.asset_sha256})
+        return asset
 
     async def read_paused_original(self, binding, task_id, raw, *, continuation):
         """Read and authenticate original pause material; never seal or dispatch."""
