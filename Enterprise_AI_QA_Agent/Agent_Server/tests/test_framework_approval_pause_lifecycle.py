@@ -699,6 +699,134 @@ async def test_original_pause_owner_settles_only_its_committed_paused_result(pau
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("paused_application_material", [
+    {"unprojected": True}, {"unprojected": True, "final_tool": True},
+], indirect=True)
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_expired_original_pause_commit_keeps_session_paused_for_reconciliation(paused_application_material, monkeypatch):
+    from src.runtime.postgres_runtime_owner import runtime_owner_table
+    from src.runtime.execution_context import framework_owner_scope
+    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+    from src.runtime.store import ContinuationLeaseLostError
+    from src.runtime.task_deferred import TaskDeferred
+    from tests.test_framework_projected_settlement import attempts
+
+    h = paused_application_material
+    task, owner = h.pause_producer, h.pause_producer.runtime_owner
+    asset = await FrameworkRuntimeResults(h.tasks).freeze_paused(owner,
+        continuation=h.runtime._framework_approval_continuation,
+        runtime_result=h.pause_original_result.restore(), assistant_message_id=h.pause_asset_values["assistant_message_id"],
+        user_message=h.pause_asset_values["user_message"], verification_results=[])
+    with framework_owner_scope(owner):
+        await h.pause_finalizer(session=await h.store.get_session(h.session_id),
+            runtime_result=asset.runtime_result.restore(), assistant_message_id=asset.assistant_message_id,
+            user_message_override=asset.user_message, turn_lease_token=task.lease_token,
+            projection_owner=owner, projection_asset=asset)
+    original = await h.tasks.get(task.id)
+    with pytest.raises(TaskDeferred):
+        await h.tasks.claim(task.id, worker_id="live-pause-observer", expected_binding=h.binding)
+    assert await h.tasks.get(task.id) == original
+    stage = h.stages.get(h.initial_task_id, h.session_id)
+    session = await h.store.get_session(h.session_id)
+    snapshot = await h.store.get_latest_snapshot(h.session_id)
+    jobs, budget = await h.jobs.list_jobs(session_id=h.session_id), await h.calls.snapshot(h.binding)
+    events = await h.store.list_events(h.session_id, limit=None)
+    effects = list(h.effects)
+    assert await h.store.renew_turn_execution(h.session_id, task.lease_token, 0)
+    lock_session = h.tasks._lock_session
+    for drift in ("pending", "control", "snapshot", "owner"):
+        def change_original_in_transaction(cur, session_id):
+            if drift == "pending":
+                cur.execute(f"UPDATE {h.tasks._session_table} SET metadata=jsonb_set(metadata,'{{pending_turn}}','{{}}') WHERE id=%s", (session_id,))
+            elif drift == "control":
+                cur.execute(f"UPDATE {h.tasks._session_table} SET metadata=jsonb_set(metadata,'{{control,is_resumable}}','false') WHERE id=%s", (session_id,))
+            elif drift == "snapshot":
+                cur.execute(f"UPDATE {h.settings.database.postgres_snapshot_table} SET graph_state=graph_state || '{{\"foreign\":true}}'::jsonb WHERE id=%s", (snapshot.id,))
+            else:
+                cur.execute(f"UPDATE {runtime_owner_table(h.settings)} SET owner_epoch=owner_epoch+1 WHERE binding_id=%s", (h.binding.binding_id,))
+            return lock_session(cur, session_id)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(h.tasks, "_lock_session", change_original_in_transaction)
+            with pytest.raises(TaskDeferred, match="framework_paused_expiry_requires_reconciliation"):
+                await h.tasks.claim(task.id, worker_id="changed-pause-observer", expected_binding=h.binding)
+        assert await h.tasks.get(task.id) == original
+        assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+        assert await h.store.list_events(h.session_id, limit=None) == events
+
+    write_event = h.tasks._event
+
+    def fail_after_expiry_event(cur, row, event_type, payload):
+        write_event(cur, row, event_type, payload)
+        if event_type == "agent_task.recovery_required":
+            raise ConnectionError("controlled pause expiry observation rollback")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(h.tasks, "_event", fail_after_expiry_event)
+        with pytest.raises(ConnectionError, match="pause expiry observation rollback"):
+            await h.tasks.claim(task.id, worker_id="rollback-pause-observer", expected_binding=h.binding)
+    assert await h.tasks.get(task.id) == original
+    assert await h.store.list_events(h.session_id, limit=None) == events
+    # The original Session lease was already expired before the drift probes.
+    # Observe that same expiry; never renew or expire it a second time.
+    expired = await h.tasks.claim(task.id, worker_id="expiry-observer", expected_binding=h.binding)
+    assert expired.status == "recovery_required" and expired.attempt_no == task.attempt_no
+    assert expired.error_code == "execution_owner_expired" and expired.attempt_id == task.attempt_id
+    old_attempts = attempts(h, task.id)
+    assert len(old_attempts) == 1 and old_attempts[0]["status"] == "recovery_required"
+    paused = await h.store.get_session(h.session_id)
+    assert paused.status.value == "paused" and paused.metadata["control"] == session.metadata["control"]
+    assert paused.metadata["pending_turn"] == session.metadata["pending_turn"]
+    assert not any(key.startswith("turn_lease_") for key in paused.metadata)
+    assert await h.tasks.claim(task.id, worker_id="repeat-pause-observer", expected_binding=h.binding) == expired
+    assert attempts(h, task.id) == old_attempts
+    with pytest.raises(ContinuationLeaseLostError):
+        await h.tasks.finish(task, status="paused", result_status="paused")
+    # Observation is not settlement or successor admission. Neither the graph
+    # nor an application finalizer may be re-entered under the expired owner.
+    assert not [row for row in await h.tasks.list_session(h.session_id)
+        if row.operation in {"approval_recover", "framework_reconcile"}]
+    assert h.stages.get(h.initial_task_id, h.session_id) == stage
+    assert await h.store.get_latest_snapshot(h.session_id) == snapshot
+    assert await h.jobs.list_jobs(session_id=h.session_id) == jobs and await h.calls.snapshot(h.binding) == budget
+    assert h.effects == effects
+    current_events = await h.store.list_events(h.session_id, limit=None)
+    assert len(current_events) == len(events)+1 and current_events[-1].type == "agent_task.recovery_required"
+    assert current_events[-1].payload["execution_returned"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sealed", [False, True])
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_expired_pause_without_application_commit_has_no_observation_grant(paused_application_material, sealed):
+    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+    from src.runtime.task_deferred import TaskDeferred
+
+    h = paused_application_material
+    task = h.pause_producer
+    original = await h.tasks.get(task.id)
+    if sealed:
+        await FrameworkRuntimeResults(h.tasks).freeze_paused(task.runtime_owner,
+            continuation=h.runtime._framework_approval_continuation,
+            runtime_result=h.pause_original_result.restore(), assistant_message_id=h.pause_asset_values["assistant_message_id"],
+            user_message=h.pause_asset_values["user_message"], verification_results=[])
+    assert await h.store.renew_turn_execution(h.session_id, task.lease_token, 0)
+    stage = h.stages.get(h.initial_task_id, h.session_id)
+    session = await h.store.get_session(h.session_id)
+    events = await h.store.list_events(h.session_id, limit=None)
+    with pytest.raises(TaskDeferred, match="framework_paused_expiry_requires_reconciliation" if sealed else "Session is paused"):
+        await h.tasks.claim(task.id, worker_id="bare-material-pause-observer", expected_binding=h.binding)
+    assert await h.tasks.get(task.id) == original
+    assert h.stages.get(h.initial_task_id, h.session_id) == stage
+    assert await h.store.get_session(h.session_id) == session
+    assert await h.store.list_events(h.session_id, limit=None) == events
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("prepared_approval_runtime", [
     {"harness_options": {"pause_requests_enabled": True}},
 ], indirect=True)

@@ -2053,8 +2053,21 @@ class PostgresAgentTaskStore:
                     raise
             if row["status"] in TERMINAL_AGENT_TASK_STATUSES:
                 return self._record(row)
+            paused_expiry = False
             if session["status"] == "paused" and row.get("operation") != "manual_resume":
-                raise TaskDeferred("Session is paused; resume its checkpoint before claiming new work")
+                from src.runtime.framework_approval_settlement import require_paused_expiry_observation
+                from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
+                from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+                try:
+                    paused_expiry = require_paused_expiry_observation(cur, self._settings, session, row,
+                        saved_binding, binding_owner if saved_binding is not None else None)
+                except (FrameworkApprovalRecoveryRequired, FrameworkMessageStageRecoveryRequired, ValidationError) as exc:
+                    logger.warning("framework_paused_expiry_observation_rejected", extra={"task_id": task_id,
+                        "binding_id": saved_binding.binding_id, "error_type": type(exc).__name__})
+                    raise TaskDeferred("framework_paused_expiry_requires_reconciliation") from exc
+                if not paused_expiry:
+                    raise TaskDeferred("Session is paused; resume its checkpoint before claiming new work")
             pending = (session["metadata"] or {}).get("pending_turn") or {}
             pending_binding = (pending.get("context_bundle") or {}).get("runtime_binding")
             control = (session["metadata"] or {}).get("control") or {}
@@ -2075,7 +2088,12 @@ class PostgresAgentTaskStore:
                 # Never replay it merely because Redis redelivered its command.
                 if row["status"] == "running":
                     self._update_status(cur, row, "recovery_required", None, "execution_owner_expired")
-                    self._interrupt_expired_session(cur, row)
+                    if paused_expiry:
+                        self._clear_lease(cur, row)
+                        logger.info("framework_paused_execution_expiry_observed", extra={"task_id": task_id,
+                            "binding_id": saved_binding.binding_id, "owner_epoch": binding_owner["owner_epoch"]})
+                    else:
+                        self._interrupt_expired_session(cur, row)
                     # Return the persisted transition, including its database
                     # timestamp, as other status-transition branches do.
                     cur.execute(f"SELECT * FROM {self._tasks} WHERE id=%s", (task_id,))

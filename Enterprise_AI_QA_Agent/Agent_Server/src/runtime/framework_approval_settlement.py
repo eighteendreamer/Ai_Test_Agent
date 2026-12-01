@@ -152,28 +152,56 @@ def require_projected_approval_settlement(cur, settings, session, row, owner, st
     return commit
 
 
-def require_original_paused_approval_settlement(cur, settings, session, row, owner, stage):
-    """Settle the original live producer only; no successor or execution grant.
-
-    Reuse the pause proof's original-store reader and the existing approval
-    context/input checks. Completion's projected phase and terminal Job scope
-    remain exclusive to require_projected_approval_settlement.
-    """
+def _original_paused_commit(cur, settings, session, row, binding, owner_epoch, stage):
+    """Authenticate original application facts without granting live authority."""
     from src.runtime.framework_application_projection import CONTROL_KEYS, require_paused_application_commit
-    from src.runtime.postgres_runtime_owner import assert_runtime_owner
     from src.schemas.framework_runtime_result import FrameworkPausedRuntimeResultAsset
 
-    commit = require_paused_application_commit(cur, settings, session, owner.binding, stage)
+    commit = require_paused_application_commit(cur, settings, session, binding, stage)
     asset = FrameworkPausedRuntimeResultAsset.model_validate(stage.source_manifest["paused_runtime_result_asset"])
-    _require((row["id"], row["attempt_id"], owner.owner_epoch)
+    _require((row["id"], row["attempt_id"], owner_epoch)
         == (commit.task_id, commit.attempt_id, commit.owner_epoch),
         "Paused approval settlement requires its original producer owner")
     control = {key: value for key, value in (session["metadata"].get("control") or {}).items() if key in CONTROL_KEYS}
     _require(session["status"] == "paused" and control == commit.control,
         "Paused approval settlement differs from its committed Session control")
-    _context(cur, settings, session, owner.binding, stage, asset, row, recovering=False)
-    _require_input(cur, settings, row, owner.binding)
+    _context(cur, settings, session, binding, stage, asset, row, recovering=False)
+    _require_input(cur, settings, row, binding)
+    return commit
+
+
+def require_original_paused_approval_settlement(cur, settings, session, row, owner, stage):
+    """Settle the original live producer only; no successor or execution grant."""
+    from src.runtime.postgres_runtime_owner import assert_runtime_owner
+
+    commit = _original_paused_commit(cur, settings, session, row, owner.binding, owner.owner_epoch, stage)
     # Original/native/part reads may block. A pre-read lease observation does
     # not authorize the existing Task/attempt/status write kernel afterwards.
     assert_runtime_owner(cur, settings, owner)
     return commit
+
+
+def require_paused_expiry_observation(cur, settings, session, row, binding, saved_owner):
+    """Recognize a lost original attempt while preserving its proven pause.
+
+    No upstream counterpart (checked: original claim expiry kernel, original
+    paused settlement/proof reader, v4 §11): observing lost authority neither
+    settles Task nor admits a continuation. No expired owner is synthesized.
+    """
+    if (binding is None or row["operation"] not in {"approval_resume", "approval_recover"}
+        or row["status"] != "running" or session["lease_active"]):
+        return False
+    stage = _stage(cur, settings, binding)
+    if stage is None or "paused_runtime_result_asset" not in (stage.source_manifest or {}):
+        return False
+    _original_paused_commit(cur, settings, session, row, binding, saved_owner["owner_epoch"], stage)
+    _require(saved_owner["execution_state"] == "running"
+        and (saved_owner["task_id"], saved_owner["attempt_id"], saved_owner["worker_id"], saved_owner["owner_token"])
+            == (row["id"], row["attempt_id"], row["worker_id"], row["lease_token"])
+        and session["metadata"].get("turn_lease_turn_id") == binding.turn_id
+        and session["metadata"].get("turn_lease_token") == row["lease_token"],
+        "Paused expiry observation differs from its original physical owner")
+    cur.execute("SELECT %s::timestamptz <= clock_timestamp() AS expired",
+        (session["metadata"].get("turn_lease_expires_at"),))
+    _require(cur.fetchone()["expired"], "Paused expiry observation requires an expired original Session lease")
+    return True

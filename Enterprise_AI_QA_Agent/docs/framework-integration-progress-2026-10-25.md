@@ -38869,3 +38869,37 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_settlement.py::test
 最终定向消费者 **514 passed／72.55s，无skip/deselect/warning**：历史/当前7格、v1/v2暂停结算两格及完整Worker契约。新增结算后原proof只读核验通过；原快照/messages/pending/预算/Job保持，Task/attempt/owner和单条审计事件正确。JUnit已实际解析514项且failure/error/skip=0；大组122项亦解析确认6失败/116通过，精确P0 denied-after_applied-reconcile_after_commit项无failure/error。大组中的其余116项是在相同生产源码下执行；最后仅改历史夹具选项、该格式测试和暂停测试增加读后断言，不伪称重新运行122项全绿，也不把两条命令叠加为一次全系统绿色。
 
 `python -X utf8 -m compileall -q src/runtime/framework_approval_settlement.py src/runtime/postgres_agent_task_store.py tests/test_framework_approval_pause_lifecycle.py tests/test_framework_approval_settlement.py tests/test_framework_approval_graph_input.py` 与 `git diff --check` 通过。ruff/mypy在固定环境未安装，未新增工具，不声称独立lint/typecheck通过。最终提交范围为两生产文件、三测试文件与v4/本实施记录；既存v3草稿/私有日志不在范围内。§1013两红仍保留在此前C盘完整草稿，不混入本步已验证提交；下一步必须回到其失租恢复与唯一结果复用，整体goal保持active。
+
+## 1020. v4 A2/C、§11：有暂停提交证明的原attempt失租识别（2026-12-01）
+
+§1019已提交 `6f8ef18c6`，继续§1013提交后强杀缺口的必要前置。本节先修复原running attempt失租被paused总拦截挡住的分类问题，不宣称后继恢复或正常新写者已完成。修改前读取 `_claim_sync` 原终态/paused/失租顺序、原owner/Session租约规则、§1019暂停提交核验及既有expiry/attempt审计。参考位置→问题→采用方式：原Task失租事务已能保留attempt历史→普通失租会把Session置interrupted，不能改写已证明的暂停位置→同事务先核验原pause应用事实及原物理owner，仅让既有失租写内核记录recovery_required，明确保留Session暂停控制。
+
+真实红测通过官方图产生并提交原v1/v2暂停材料，保持原Task running，再用既有expiry助手让Session租约过期：**1 failed／15.19s**（`pause-expiry-observation-red-step1020.xml`），`TaskDeferred: Session is paused; resume its checkpoint before claiming new work`；DB诊断证实同租约已过期18.891ms，与§1013同一入口失败。不是租约未到期，也不改变项目租约参数。
+
+实现：从§1019提取同一原件/输入/当前Turn核验内核，活owner结算仍在读后执行原assert_runtime_owner。只在Session paused、原running审批Task、Session已失租且实际存在scope3材料时读取精确暂停应用commit，核对原task/attempt/epoch/worker/token、Session原Turn及相同租约，源读取后用新DB clock确认过期。原件错误以可检索拒绝日志及TaskDeferred留存，不改状态、不吞异常。符合范围时继续使用原 `_update_status` 写Task/attempt/owner与原execution_returned=false审计，仅清租约而不调用普通interrupted投影；不新增claim/epoch、不派后继，不调用图/finalizer/模型/工具，不伪造或复活expired owner。无新schema/迁移/能力版本。
+
+基础v1/v2失租与活owner结算 **4 passed／34.43s**（`pause-expiry-observation-target-step1020.xml`）。追加pending/control/原snapshot/owner_epoch漂移负例和审计事件已写后的事务回滚，以及裸暂停/仅freeze无应用commit拒绝。扩展场 **2 failed、509 passed／56.18s**（`pause-expiry-observation-atomic-step1020.xml`）：新增负例已检查通过，但测试在已过期租约上再次调用会执行一次renew(0)的expiry助手，真实返回False。改为直接claim观察先前那次过期，保留原attempt_no/status/原因、Session/pending/原行与事件全部断言，不复活租约或修改生产行为。
+
+实际命令（Agent_Server；固定Python `E:/MiniConda3/envs/Agent/python.exe`；既有bigdata-major PG19/Redis15；环境同§1019）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_expired_original_pause_commit_keeps_session_paused_for_reconciliation tests/test_framework_approval_pause_lifecycle.py::test_expired_pause_without_application_commit_has_no_observation_grant tests/test_framework_approval_pause_lifecycle.py::test_original_pause_owner_settles_only_its_committed_paused_result tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-expiry-observation-final-step1020.xml
+```
+
+结果后追加。原owner活租约不被观察者抢占；漂移/无应用提交时不得写新终态；故障回滚后原Task仍running、原事件不增；有效观察后原Task/attempt保持原身份且recovery_required，Session仍paused且原control/pending/快照/messages/模型账本/Job/效果不变，只有一条不表示执行返回的失租审计。重复投递只返回原终态，不重置attempt；旧owner不能finish。上述均只为失租识别，剩余暂停后继结算/部分投影恢复、材料保留与继续、正常写者及§1013完整强杀仍开放。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1020 | 原pause提交/物理owner失租识别；同一原Task事务，暂停原件保留；漂移/回滚/无权负例 | 真实红测→基础4绿；扩展2红509绿；最终结果后追加 | 暂停后继结算/继续材料/正常入口；§1013两红与完整系统门 | 本节随失租识别子步独立提交，见Git历史 |
+
+最终定向回归 **511 passed／65.06s，无skip/deselect/warning**，JUnit已解析确认failure/error/skip均0。运行中的完整消费者命令如下，结果待实际结束追加，不预写绿色：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_task_control.py tests/test_runtime_binding_persistence.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-expiry-observation-consumers-step1020.xml
+```
+
+当前环境没有拉取/创建镜像或容器、改共享服务监听/配置/时钟/租约参数、付费请求或生产开关。证据仍为真实本机PG/Redis/官方图与受控模型/工具；完整命令另含独立Worker。不据此关闭H07、真实浏览器个人裁决、当前候选制品/跨主机/供应商或E3/F全系统出口。`compileall`与diff检查已通过，独立lint/typecheck工具仍未安装；最终检查与提交范围后续核对。
+
+完整最终消费者 **56 passed／671.34s，无skip/deselect/warning**，包含完整暂停生命周期、任务控制、运行时绑定持久化与原P0精确强杀样本。JUnit实际解析56项且failure/error/skip均0，P0该项亦单独核对无失败/跳过。最终生产源码与此前511绿相同；三文件compileall和diff检查再次实际通过。此处仅证明上述范围，不宣称§1013两个未接入正常写者的投影后强杀参数已通过。
+
+提交前再次检查Git status/diff/暂存范围，仅两生产文件、当前生命周期测试与v4/本记录；原v3草稿和私有日志保留。整体goal继续active。下一依赖出口为沿既有对账后继接入明确pause作用域的应用恢复/结算，保留原Task/attempt终态；随后补继续时原材料保留与后继隔离，最后启用正常写者并回到§1013两原始强杀红测。全系统剩余本地工作仍只能粗估3–5工作日、低可信；真实供应商/跨主机/发布窗口另计，不能据本节保证具体全系统结束日期。
