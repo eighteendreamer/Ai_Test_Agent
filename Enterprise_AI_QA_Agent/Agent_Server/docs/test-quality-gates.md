@@ -1,5 +1,14 @@
 # 后端测试分组与执行证据
 
+## v4 A2/C、§11：暂停原始材料的独立读者（§1014）
+
+`test_original_pause_result_has_its_own_strict_material_scope` 从真实官方图/PG/Redis/Session暂停输出取得完整JSON，
+分别验证v1模型节点暂停和v2同批审批检查点暂停的scope3材料往返；原completed scope1必须拒绝这些材料，即使重签摘要也不能提升为完成结果。
+`test_rehashed_pause_material_rejects_internal_scope_and_projection_drift` 验证状态、待决身份、快照原生messages、pause身份/原因、
+原事件后缀/时间、所属Session等确定性矛盾不可通过重签摘要消除。
+这是纯材料格式/内部一致性读者，不是原存储权威核验、暂停写入或恢复授权。当前未向message-stage登记新写者，
+不得据此宣称§1013两个投影后强杀红测已修复，也不得把完成资产的作用域放宽为暂停。
+
 ## v4 A2/C、§11：审批强杀后的暂停意图与继续资格（§1012）
 
 `test_framework_approval_pause_lifecycle.py::test_approval_checkpoint_pause_survives_original_worker_kill`

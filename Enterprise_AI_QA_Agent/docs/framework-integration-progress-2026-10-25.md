@@ -38657,3 +38657,54 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py 
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C；§11、§13.3、§15 | §1012 | 既有审批后继原子继承暂停；暂停继续类别/持久签发校验；真实强杀和负例 | 真实红测→入口红测→夹具修正→最终84绿；编译/diff通过 | 暂停投影保存后的强杀/多次接管，H07压力/产品/发布与E3/F完整出口 | 本节随实现独立提交，见Git历史 |
+
+## 1013. v4 A2/C、§11：暂停投影后强杀的真实红测与原快照改写（2026-12-01；未提交测试草稿）
+
+§1012已提交为 `19fdcef08`，本节以其为基线继续，不宣称本节修复完成。原有v3草稿与私有日志继续保留。修改范围目前仅扩展原真实强杀测试，增加after_snapshot与after_application_commit两个故障位置；生产源码尚未作本节修改。实际collect-only确认3个完整node ID，随后运行新增两格（环境/固定Python/工作目录与§1012相同）：
+
+```powershell
+python -B -X utf8 -u -m pytest 'tests/test_framework_approval_pause_lifecycle.py::test_approval_checkpoint_pause_survives_original_worker_kill[prepared_approval_runtime0-after_snapshot]' 'tests/test_framework_approval_pause_lifecycle.py::test_approval_checkpoint_pause_survives_original_worker_kill[prepared_approval_runtime0-after_application_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/approval-pause-projection-kill-red-step1013.xml
+# 1 failed、1 passed／51.70s，无skip/deselect。
+```
+
+after_application_commit真实失败：Session已paused，但原执行Task仍running；失租后的claim在处理原running状态过期之前就抛 `TaskDeferred: Session is paused; resume its checkpoint before claiming new work`。诊断原件显示Session租约实际已过期23.012ms、同一租约；不是未等到超时，也没有把其视为时钟根因。这个失败发生在创建对账后继之前，不能用§1012投影前绿色代替。
+
+after_snapshot第一场仅检查原生messages/业务事实，表面通过；随后先读真实写链，发现暂停没有completed-result资产/分项回执，`_save_snapshot_sync`普通路径对相同id使用DO UPDATE。新增**整个原暂停快照必须不变**断言后，单格复验：
+
+```powershell
+python -B -X utf8 -u -m pytest 'tests/test_framework_approval_pause_lifecycle.py::test_approval_checkpoint_pause_survives_original_worker_kill[prepared_approval_runtime0-after_snapshot]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/approval-pause-snapshot-immutable-red-step1013.xml
+# 1 failed／44.08s：Recovery must preserve the original persisted pause snapshot。
+```
+
+真实结论：恢复虽能再次生成paused状态，却改写了已保存的同ID原快照，因而首场局部绿色不满足不变契约。已有completed资产、`_tool_hash`终态约束、application commit及settlement都只声明完成范围；不能直接放宽它们来“支持暂停”，也不能只移动paused判断、吞掉快照冲突或复制恢复分支。
+
+下一实施出口是补齐**暂停应用投影的原始材料与结算范围**，让正常与恢复使用唯一投影链路，既保护已保存原快照，又能在已提交paused而Task未finish时安全收尾。需要同时核对原准备/图检查点批次、applied回执、待决B、原事件/验证及Task/owner；保持完成结果scope不被扩大。当前只有红测草稿与上述已查证根因，没有完成这个出口，没有新增格式写入或生产开关。§1012的84绿仅证明该提交及投影前窗口，不能称当前新增三格全部通过。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§13.3、§15 | §1013 | 原暂停强杀测试新增两窗口与完整快照不变断言，未提交草稿 | 1红1局部绿；加强不变断言后快照格1红；保留JUnit原件 | 暂停原始投影材料、部分投影与提交后结算的统一修复/回归/兼容资格 | 尚未形成可提交修复；基线19fdcef08 |
+
+## 1014. v4 A2/C、§11：分离暂停原始材料与完成资产读者（2026-12-01）
+
+承接§1013两个真实红测，先完成后续统一投影的材料格式；**尚未修复投影后恢复**。修改前查阅 `FrameworkRuntimeResultAsset`、正式结果子类型、`framework_projection_source`、事件/快照/Session分项写入与审批finalization/settlement。原范围为完成结果，直接放宽会混淆权限。采用现有projection source适配的结构：两种结果并列、复用同一内部字段/事件后缀/摘要校验，后续复用原投影算法；不另加调度或复制finalizer。既有§1007真实v1/v2暂停输出与课程轨迹/状态迁移要求→使用真实输出JSON作为正例，不仅造codec字典。
+
+TDD：新增真实PG/Redis/官方图/Session暂停fixture后，两个目标测试因缺少读者实际 **2 failed／12.53s**（`pause-projection-material-red-step1014.xml`）；再实现。首个回归 **1 failed、40 passed／88.24s**：完整JSON已合法，测试错误地比较内存Any中的datetime对象与持久JSON字符串；改为完整wire等值比较，原生messages/metadata/pending字段全部保留，没有删字段。随后受影响模块 **543 passed／165.83s**。跨层补充 **5 passed／77.70s**，包含v1/v2真实正例、篡改负例、§1012强杀及原P0。
+
+额外先补Python对象边界负例，实际 **1 failed／8.98s**（`pause-projection-object-scope-red-step1014.xml`）：继承完成资产的暂停对象被Pydantic当作完成资产实例接受。查证后将两者改为共同私有字段/校验基类的并列类型；原 `FrameworkRuntimeResultAsset` 与正式完成子类型仍要求completed，没有扩大权限或降低断言。固定schema3/scope `paused_turn_finalization_input` 只供显式读者，不登记到message-stage写者，不启用持久新格式。schema1完成读者必须拒绝暂停JSON、重签为完成选择器和暂停Python对象。
+
+暂停读者检查：原绑定/Turn、快照stage/control/termination、空output、v1/v2原pause身份/原因、三处pending一致、待决审批集合、快照/状态原生messages一致、完整原事件后缀及原时间、验证/事件归属和整资产摘要。篡改样本即使重签摘要仍拒绝；材料摘要不证明数据库原件，不授予图/工具执行或应用写权限。未伪造native terminal、完成回执或领域裁决。
+
+实际最终命令（环境同§1012、固定Python、Agent_Server工作目录）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_original_pause_result_has_its_own_strict_material_scope tests/test_framework_approval_pause_lifecycle.py::test_rehashed_pause_material_rejects_internal_scope_and_projection_drift tests/test_framework_runtime_result_asset.py tests/test_controlled_case_result.py tests/test_agent_v2_worker_contract.py 'tests/test_framework_approval_pause_lifecycle.py::test_approval_checkpoint_pause_survives_original_worker_kill[prepared_approval_runtime0-after_applied]' 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-projection-material-final-step1014.xml
+# 最终结果追加于本节后；新强杀参数来自§1013草稿，仅after_applied原已验证分支参与本命令。
+```
+
+§1013两项失败参数不混入此子步提交；完整草稿先保存C盘专用证据目录，再从本提交排除，提交后继续原位置恢复。两项历史红测和记录不删除。本节没有镜像/依赖/服务配置变更、真实供应商或外部业务目标请求。
+
+最终结果：**546 passed／316.65s，无skip/deselect/warning**。完整完成资产、正式结果与Worker契约模块，以及当前v1/v2材料正负例、原§1012投影前强杀和原P0严格messages样本均通过；JUnit已实际读取确认。编译与diff检查通过。证据等级为真实本机PG/Redis/官方图及受控模型/工具fixture，不是供应商质量或发布验收。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1014 | 独立暂停材料scope3；并列读者与共用内部校验；真实v1/v2输出/重签篡改/Python对象边界 | 实际红测→对象边界红测→最终546绿，编译/diff通过 | 原DB/原生检查点权威核验、版本能力与写者、唯一投影/部分投影/结算，§1013两红及完整系统验收 | 本节随格式子步独立提交，见Git历史 |

@@ -7,6 +7,7 @@ import multiprocessing
 
 import httpx
 import pytest
+import pytest_asyncio
 from fastapi import FastAPI
 
 from src.api.routes.sessions import router
@@ -20,6 +21,134 @@ from tests.test_framework_approval_runtime import fresh_runtime_harness
 from tests.test_framework_approval_graph_input import prepared_approval_runtime
 from tests.test_framework_approval_continuation import claim_decision, receipt
 from tests.test_framework_task_control import wait_gate
+
+
+@pytest_asyncio.fixture
+async def paused_application_material(prepared_approval_runtime, monkeypatch, request):
+    from src.schemas.framework_approval import approval_value_hash
+    from src.schemas.framework_runtime_result import FrameworkRuntimeResult
+
+    h = prepared_approval_runtime
+    h.settings.deep_agents = h.settings.deep_agents.model_copy(update={"pause_requests_enabled": True})
+    monitor = asyncio.create_task(asyncio.Event().wait())
+    final_tool = getattr(request, "param", False)
+    if final_tool:
+        previous = await claim_decision(h, key="B")
+        await h.sessions.execute_claimed_approval(previous, ownership_monitor=monitor)
+        await h.tasks.finish(previous, status="completed", result_status="waiting_approval")
+    task = await claim_decision(h, key="A")
+    original_handle = h.runtime._tool_runtime_service._handlers["inspect_value"]
+    finalize = h.sessions._finalize_runtime_result
+    captured = {}
+
+    async def pause_during_tool(arguments, context):
+        assert await h.tasks.pause(h.session_id, reason="original application pause material", source="test")
+        return await original_handle(arguments, context)
+
+    async def probe():
+        return await h.tasks.pause_request(task.id)
+
+    async def capture_original(**kwargs):
+        captured["result"] = FrameworkRuntimeResult.from_result(kwargs["runtime_result"])
+        return await finalize(**kwargs)
+
+    monkeypatch.setitem(h.runtime._tool_runtime_service._handlers, "inspect_value", pause_during_tool)
+    monkeypatch.setattr(h.sessions, "_finalize_runtime_result", capture_original)
+    h.runtime.register_pause_probe(h.session_id, probe)
+    try:
+        response = await h.sessions.execute_claimed_approval(task, ownership_monitor=monitor)
+        assert response.session.status.value == "paused"
+        assert [value for value, _ in h.effects] == (["B", "A"] if final_tool else ["A"])
+        h.expected_pause_ids = [] if final_tool else [h.proposals["B"].approval.id]
+        result = captured["result"]
+        stage = h.stages.get(h.initial_task_id, h.session_id)
+        prepared = stage.source_manifest["approval_graph_inputs"][task.id]["graph_input_asset"]["runtime_preparation"]
+        h.pause_asset_values = dict(schema_version=3, scope="paused_turn_finalization_input",
+            binding=h.binding.model_dump(mode="json"), task_id=task.id, attempt_id=task.attempt_id,
+            owner_epoch=task.runtime_owner.owner_epoch, input_sha256=stage.input_sha256,
+            source_sha256=stage.source_sha256, execution_sha256=stage.execution_sha256,
+            model_calls_sha256=approval_value_hash((await h.calls.snapshot(h.binding)).model_dump(mode="json")),
+            tool_jobs_sha256=approval_value_hash([job.model_dump(mode="json") for job in
+                await h.jobs.list_jobs(session_id=h.session_id)]), runtime_result=result.model_dump(mode="json"),
+            assistant_message_id=prepared["identity"]["assistant_message_id"],
+            user_message=prepared["initial_state"]["user_message"], verification_results=[],
+            projection_at=result.events[-1].model_dump(mode="json")["timestamp"])
+        h.pause_original_result = result
+        yield h
+    finally:
+        h.runtime.unregister_pause_probe(h.session_id, probe)
+        monitor.cancel()
+        await asyncio.gather(monitor, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("paused_application_material", [False, True], indirect=True)
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_original_pause_result_has_its_own_strict_material_scope(paused_application_material):
+    from pydantic import ValidationError
+    from src.schemas.framework_approval import approval_value_hash
+    from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset, FrameworkPausedRuntimeResultAsset
+
+    h = paused_application_material
+    raw = {**h.pause_asset_values, "asset_sha256": approval_value_hash(h.pause_asset_values)}
+    asset = FrameworkPausedRuntimeResultAsset.model_validate(raw)
+    assert FrameworkPausedRuntimeResultAsset.model_validate_json(asset.model_dump_json()) == asset
+    # Durable Any fields encode nested datetimes as JSON strings. Compare the
+    # entire original wire value, including every native message and metadata.
+    assert asset.runtime_result.model_dump(mode="json") == h.pause_original_result.model_dump(mode="json")
+    assert asset.runtime_result.restore().snapshot.model_dump(mode="json") == h.pause_original_result.snapshot.model_dump(mode="json")
+    assert asset.runtime_result.pending_turn["pending_approval_ids"] == h.expected_pause_ids
+    assert asset.event_id("turn.paused") != asset.event_id("turn.completed")
+    with pytest.raises(ValidationError):
+        FrameworkRuntimeResultAsset.model_validate(raw)
+    with pytest.raises(ValidationError):
+        FrameworkRuntimeResultAsset.model_validate(asset)
+    completed_selector = {**raw, "schema_version": 1, "scope": "completed_message_finalization_input"}
+    completed_selector["asset_sha256"] = approval_value_hash({key: value for key, value in completed_selector.items()
+        if key != "asset_sha256"})
+    with pytest.raises(ValidationError, match="not a completed application result"):
+        FrameworkRuntimeResultAsset.model_validate(completed_selector)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_rehashed_pause_material_rejects_internal_scope_and_projection_drift(paused_application_material):
+    from copy import deepcopy
+    from pydantic import ValidationError
+    from src.schemas.framework_approval import approval_value_hash
+    from src.schemas.framework_runtime_result import FrameworkPausedRuntimeResultAsset
+
+    h = paused_application_material
+    for drift in ("completed", "output", "snapshot_messages", "reason", "pending", "approvals",
+        "snapshot_pause", "terminal_proof", "event_suffix", "projection_time", "foreign_event", "future_pause",
+        "bad_pending_id", "bad_approval_id", "missing_messages", "missing_event_log"):
+        values = deepcopy(h.pause_asset_values)
+        result = values["runtime_result"]
+        state, snapshot = result["state"], result["snapshot"]
+        if drift == "completed":
+            state["control_state"] = state["termination_reason"] = snapshot["stage"] = "completed"
+        elif drift == "output": result["output_text"] = "must not publish an answer"
+        elif drift == "snapshot_messages": snapshot["graph_state"]["framework_messages"] = []
+        elif drift == "reason": result["pending_turn"]["native_pause"]["reason"] = "foreign"
+        elif drift == "pending": result["pending_turn"]["pending_approval_ids"] = []
+        elif drift == "approvals": result["approvals"] = []
+        elif drift == "snapshot_pause": snapshot["graph_state"]["model_response_summary"]["native_pause"]["checkpoint_id"] = "foreign"
+        elif drift == "terminal_proof": state["model_response_summary"]["native_terminal"] = {"checkpoint_id": "foreign"}
+        elif drift == "event_suffix": result["events"] = result["events"][:-1]
+        elif drift == "projection_time": values["projection_at"] = "2026-01-01T00:00:00"
+        elif drift == "foreign_event": result["events"][-1]["session_id"] = "foreign"
+        elif drift == "future_pause": state["model_response_summary"]["native_pause"]["schema_version"] = 999
+        elif drift == "bad_pending_id": result["pending_turn"]["pending_approval_ids"] = [{}]
+        elif drift == "bad_approval_id": result["approvals"][0]["id"] = {}
+        elif drift == "missing_messages":
+            state["framework_messages"] = snapshot["graph_state"]["framework_messages"] = ""
+        elif drift == "missing_event_log": state["event_log"] = None
+        with pytest.raises(ValidationError):
+            FrameworkPausedRuntimeResultAsset.model_validate({**values, "asset_sha256": approval_value_hash(values)})
 
 
 @pytest.mark.asyncio
