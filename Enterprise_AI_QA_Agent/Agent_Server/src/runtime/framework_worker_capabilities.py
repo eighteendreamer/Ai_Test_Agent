@@ -38,7 +38,7 @@ class FrameworkWorkerCapabilities:
     dependency_lock_sha256: str
     deepagents_available: bool
     runtime_version: str = FRAMEWORK_RUNTIME_VERSION
-    message_stage_max_version: int = 42
+    message_stage_max_version: int = 43
     context_transcript_enabled: bool = True
     turn_context_assembly_enabled: bool = True
     native_summary_coverage_enabled: bool = True
@@ -375,7 +375,7 @@ class FrameworkWorkerCapabilities:
         Issuance, hashes and lineage are still checked by the original claim.
         """
         from src.schemas.framework_message_stage import (
-            FrameworkApprovalFinalizationProof, FrameworkApprovalSettlementProof,
+            FrameworkApprovalFinalizationProof, FrameworkApprovalSettlementProof, FrameworkApprovalPausedSettlementProof,
         )
 
         reason = "framework_recovery_proof_format_unavailable"
@@ -389,7 +389,8 @@ class FrameworkWorkerCapabilities:
                 raise TaskDeferred(reason)
             return
         model = {"application_finalization": FrameworkApprovalFinalizationProof,
-            "application_settlement": FrameworkApprovalSettlementProof}.get(scope) if isinstance(scope, str) else None
+            "application_settlement": FrameworkApprovalSettlementProof,
+            "paused_application_settlement": FrameworkApprovalPausedSettlementProof}.get(scope) if isinstance(scope, str) else None
         if model is None:
             raise TaskDeferred(reason)
         version = value.get("schema_version", model.model_fields["schema_version"].default)

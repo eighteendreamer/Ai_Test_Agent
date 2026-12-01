@@ -41,6 +41,43 @@ async def prepared_approval_runtime(fresh_runtime_harness, request, monkeypatch,
     api_runner_unknown_write = isinstance(selected, dict) and selected.get("api_runner_unknown_write")
     api_runner_write = isinstance(selected, dict) and selected.get("api_runner_write")
     h.worker_tool_key = tool_key
+    if isinstance(selected, dict) and selected.get("project_scope"):
+        from datetime import timezone
+        from uuid import uuid4
+        from src.application.projects.project_store import PostgresProjectStore
+        from src.schemas.project import ProjectRecord
+        from src.domain.models import SessionRecord
+        from src.schemas.session import SessionStatus, SessionMode, RuntimeMode
+        from tests.test_runtime_binding_persistence import make_binding, make_command, make_message
+
+        # Create a new formal project/session before admission; finish the
+        # unused fixture root normally, without rewriting its project/state.
+        policy = (await h.calls.snapshot(h.binding)).policy
+        await h.tasks.finish(h.owner, status="completed", result_status="completed")
+        now = datetime.now(timezone.utc)
+        project = await PostgresProjectStore(h.settings).create(ProjectRecord(id=str(uuid4()),
+            project_key="pause-fixture-"+uuid4().hex, name="Pause recovery integration fixture",
+            created_at=now, updated_at=now))
+        session_id = str(uuid4())
+
+        def remove_owned_project():
+            with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+                cur.execute(f"UPDATE {h.tasks._session_table} SET project_id=NULL WHERE id=%s", (session_id,))
+                cur.execute(f"DELETE FROM {h.settings.database.postgres_project_table} WHERE id=%s AND project_key=%s",
+                    (project.id, project.project_key))
+
+        request.addfinalizer(remove_owned_project)
+        await h.store.save_session(SessionRecord(id=session_id, project_id=project.id, title="Pause project fixture",
+            status=SessionStatus.idle, session_mode=SessionMode.normal, runtime_mode=RuntimeMode.interactive,
+            mode_key="default", created_at=now, updated_at=now))
+        h.session_id = session_id
+        h.binding = make_binding(session_id, "project-pause-"+uuid4().hex)
+        payload = SendMessageRequest(content="Inspect A/B", model_key="fake", context={"requested_tool_keys": [tool_key]})
+        submitted = await h.tasks.submit_v2(make_command(h, h.binding).model_copy(update={"project_id": project.id}),
+            payload, make_message(h, h.binding).model_copy(update={"content": payload.content}),
+            idempotency_key=uuid4().hex, model_budget=policy)
+        h.owner = await h.tasks.claim(submitted.id, worker_id="project-pause-root", expected_binding=h.binding)
+        await h.tasks.begin(h.owner, resource_id="project-pause-root", fencing_token=4)
     if api_runner_target:
         request_paths = []
         request_methods = []

@@ -33,8 +33,9 @@ def _successor_task_id(operation, parent_id, attempt_id):
 
 
 def require_recovery_origin(cur, tasks, session, binding, origin):
-    if prepare_application_recovery(cur, tasks._settings, session, binding, origin) is not None:
-        return
+    prepared = prepare_application_recovery(cur, tasks._settings, session, binding, origin)
+    if prepared is not None:
+        return prepared
     pending = (session["metadata"] or {}).get("pending_turn") or {}
     control = (session["metadata"] or {}).get("control") or {}
     if (origin["operation"] not in APPROVAL_EXECUTIONS or origin["status"] not in {"failed", "recovery_required"}
@@ -112,6 +113,13 @@ def require_reconciliation_claim(cur, tasks, session, binding, row, owner):
     if (owner["task_id"] not in {predecessor["id"], row["id"]}
         or (owner["task_id"] == predecessor["id"] and owner["attempt_id"] != predecessor["attempt_id"])):
         raise FrameworkApprovalRecoveryRequired("Reconciliation coordinator attempt changed")
+    if (row["input_payload"] or {}).get("application_scope") == "paused_application_settlement":
+        from src.runtime.framework_approval_settlement import ApprovalSettlementPreparation
+
+        prepared = prepare_application_recovery(cur, tasks._settings, session, binding, origin)
+        if (not isinstance(prepared, ApprovalSettlementPreparation) or not prepared.source.paused
+            or row["input_hash"] != approval_value_hash(row["input_payload"])):
+            raise FrameworkApprovalRecoveryRequired("Paused reconciliation differs from its issued application scope")
     return origin
 
 
@@ -143,7 +151,7 @@ def require_successor_proof(cur, settings, row):
         from src.runtime.framework_approval_finalization import validate_finalization_link
 
         validate_finalization_link(cur, settings, row)
-    elif proof.get("scope") == "application_settlement":
+    elif proof.get("scope") in ("application_settlement", "paused_application_settlement"):
         from src.runtime.framework_approval_settlement import validate_settlement_link
 
         validate_settlement_link(cur, settings, row)
@@ -246,9 +254,10 @@ class FrameworkApprovalRecovery:
             try:
                 if predecessor["operation"] == "framework_reconcile":
                     origin, _ = reconciliation_origin(cur, tasks, session, binding, predecessor)
+                    prepared = prepare_application_recovery(cur, self._settings, session, binding, origin)
                 else:
                     origin = predecessor
-                    require_recovery_origin(cur, tasks, session, binding, origin)
+                    prepared = require_recovery_origin(cur, tasks, session, binding, origin)
             except FrameworkApprovalRecoveryRequired as exc:
                 logger.info("framework_recovery_not_admitted", extra={"origin_task_id": task_id,
                     "binding_id": binding.binding_id, "reason": str(exc)})
@@ -259,6 +268,15 @@ class FrameworkApprovalRecovery:
                     "binding_id": binding.binding_id, "lease_active": session["lease_active"]})
                 return None
             payload = {"origin_task_id": origin["id"], "origin_attempt_id": origin["attempt_id"]}
+            from src.runtime.framework_approval_settlement import ApprovalSettlementPreparation, PAUSED_SCOPE
+
+            if isinstance(prepared, ApprovalSettlementPreparation) and prepared.source.paused:
+                from src.runtime.framework_approval_finalization import _save
+
+                payload["application_scope"] = PAUSED_SCOPE
+                cur.execute("SELECT clock_timestamp() AS now")
+                _save(cur, self._settings, prepared.source.stage.model_copy(update={
+                    "schema_version": max(43, prepared.source.stage.schema_version), "updated_at": cur.fetchone()["now"]}))
             if predecessor["operation"] == "framework_reconcile":
                 payload.update(predecessor_task_id=task_id, predecessor_attempt_id=predecessor["attempt_id"])
             created = self._publish(cur, origin, operation="framework_reconcile", reference_id=origin["id"],
@@ -383,13 +401,13 @@ class FrameworkApprovalRecovery:
             from src.runtime.framework_approval_finalization import _save
             from src.schemas.framework_message_stage import (
                 FrameworkApprovalFinalizationLink, FrameworkApprovalFinalizationProof,
-                FrameworkApprovalSettlementLink, FrameworkApprovalSettlementProof,
             )
+            from src.runtime.framework_approval_settlement import ApprovalSettlementPreparation
 
             if original is not None:
                 self._seal_original(cur, owner.binding, origin, original)
             prepared = prepare_application_recovery(cur, self._settings, session, owner.binding, origin)
-            settling = prepared is not None and prepared[0].phase == "projected"
+            settling = isinstance(prepared, ApprovalSettlementPreparation)
             if prepared is None:
                 require_native_recovery_scope(cur, self._settings, owner.binding)
                 plan, consumed = self._continuation.inspect_decision_in_transaction(cur, owner.binding, origin)
@@ -408,44 +426,51 @@ class FrameworkApprovalRecovery:
                     "native_consumed": consumed, "tool_job_id": plan.job.id, "tool_job_status": plan.job.status.value,
                     "tool_output_hash": approval_value_hash(plan.job.output_payload)}
             else:
-                stage, asset, budget, predecessor_epoch = prepared
+                if settling:
+                    source = prepared.source
+                    stage, asset, budget, predecessor_epoch = (source.stage, source.asset,
+                        prepared.budget, prepared.predecessor_epoch)
+                else:
+                    stage, asset, budget, predecessor_epoch = prepared
                 cur.execute("SELECT clock_timestamp() AS now")
                 now = cur.fetchone()["now"]
                 successor_id = _successor_task_id("approval_recover", task.id, origin["attempt_id"])
-                if settling:
-                    from src.runtime.framework_application_projection import require_application_commit
-
-                    commit = require_application_commit(cur, self._settings, session, owner.binding, stage)
-                link_type = FrameworkApprovalSettlementLink if settling else FrameworkApprovalFinalizationLink
+                commit = source.commit if settling else None
+                link_type = source.link_type if settling else FrameworkApprovalFinalizationLink
                 link = link_type(task_id=successor_id, predecessor_task_id=origin["id"],
                     predecessor_attempt_id=origin["attempt_id"], predecessor_owner_epoch=predecessor_epoch,
                     budget_sha256=approval_value_hash(budget.model_dump(mode="json")), admitted_at=now,
                     source_sha256=stage.source_sha256 if settling else asset.source_sha256, execution_sha256=asset.execution_sha256,
                     model_calls_sha256=commit.model_calls_sha256 if settling else asset.model_calls_sha256,
-                    result_reference=stage.result_reference if settling else asset.runtime_result.snapshot.id,
+                    result_reference=source.result_reference if settling else asset.runtime_result.snapshot.id,
                     result_sha256=approval_value_hash(commit.model_dump(mode="json")) if settling else asset.asset_sha256)
-                proof_type = FrameworkApprovalSettlementProof if settling else FrameworkApprovalFinalizationProof
+                proof_type = source.proof_type if settling else FrameworkApprovalFinalizationProof
                 field = "settlement" if settling else "finalization"
                 proof = proof_type(origin_task_id=origin["id"], origin_attempt_id=origin["attempt_id"],
                     decision_id=origin["input_payload"]["decision_id"],
                     **{field: link.model_dump(mode="json", exclude={"owner_attempt_id", "owner_epoch"})}).model_dump(mode="json")
-                links_field = "approval_settlements" if settling else "approval_finalizations"
-                _save(cur, self._settings, stage.model_copy(update={"schema_version": max(23 if settling else 18, stage.schema_version),
+                links_field = source.links_field if settling else "approval_finalizations"
+                _save(cur, self._settings, stage.model_copy(update={"schema_version": max(source.minimum_version if settling else 18, stage.schema_version),
                     links_field: [*getattr(stage, links_field), link], "updated_at": now}))
             successor = self._publish(cur, origin, operation="approval_recover", reference_id=origin["reference_id"],
                 parent_id=task.id, input_payload={**origin["input_payload"], "origin_task_id": origin["id"],
                     "origin_attempt_id": origin["attempt_id"], "reconciliation_task_id": task.id, "recovery_proof": proof})
             cur.execute(f"UPDATE {tasks._tasks} SET result_payload=%s::jsonb WHERE id=%s",
                 (json.dumps({"successor_task_id": successor.id, "proof": proof}), task.id))
+            if settling and source.paused:
+                # Publication and all original reads can block. An admission
+                # check before those writes cannot authorize their commit.
+                assert_runtime_owner(cur, self._settings, owner)
             tasks._update_status(cur, row, "completed", "reconciled", None)
             tasks._clear_lease(cur, row)
             metadata = dict(session["metadata"])
             for key in ("turn_lease_turn_id", "turn_lease_owner", "turn_lease_token", "turn_lease_expires_at"):
                 metadata.pop(key, None)
-            next_state = "completed" if settling else "waiting_approval"
-            metadata["control"] = {**(metadata.get("control") or {}),
-                "control_state": "pause_requested" if origin["pause_requested"] and not settling else next_state,
-                "is_interrupted": False, "is_resumable": False}
+            next_state = ("paused" if source.paused else "completed") if settling else "waiting_approval"
+            metadata["control"] = ({**(metadata.get("control") or {}), **source.commit.control} if settling and source.paused else
+                {**(metadata.get("control") or {}),
+                    "control_state": "pause_requested" if origin["pause_requested"] and not settling else next_state,
+                    "is_interrupted": False, "is_resumable": False})
             cur.execute(f"UPDATE {tasks._session_table} SET status=%s,metadata=%s::jsonb, "
                 "state_revision=state_revision+1,updated_at=clock_timestamp() WHERE id=%s",
                 (next_state, json.dumps(metadata, ensure_ascii=False), task.session_id))

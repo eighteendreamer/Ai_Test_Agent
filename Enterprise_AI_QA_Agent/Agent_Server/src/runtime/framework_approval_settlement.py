@@ -1,4 +1,4 @@
-"""Finish a proven projected approval without granting execution or writes.
+"""Settle a proven approval application result without granting execution or writes.
 
 No upstream counterpart (checked: existing approval reconciliation/finalization,
 message settling, v4 §10.1 A2-3): task settlement is a platform transaction, not
@@ -6,20 +6,114 @@ a native continuation. Keep this grant outside immutable result/commit assets.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from src.runtime.framework_approval_finalization import _context, _material, _require, _save, _stage, OWNER_FIELDS
 from src.runtime.framework_application_projection import require_application_commit
 from src.schemas.framework_approval import approval_value_hash
-from src.schemas.framework_message_stage import FrameworkApprovalSettlementProof
+from src.schemas.framework_message_stage import (
+    FrameworkApprovalSettlementLink, FrameworkApprovalSettlementProof,
+    FrameworkApprovalPausedSettlementLink, FrameworkApprovalPausedSettlementProof,
+)
 from src.schemas.runtime_binding import RuntimeBinding
 from src.schemas.session import ExecutionRequest
 
 
 SCOPE = "application_settlement"
+PAUSED_SCOPE = "paused_application_settlement"
 
 
 def is_settlement_task(row):
     proof = (row["input_payload"] or {}).get("recovery_proof") or {}
-    return isinstance(proof, dict) and proof.get("scope") == SCOPE
+    return isinstance(proof, dict) and proof.get("scope") in (SCOPE, PAUSED_SCOPE)
+
+
+def is_paused_settlement_task(row):
+    proof = (row["input_payload"] or {}).get("recovery_proof") or {}
+    return isinstance(proof, dict) and proof.get("scope") == PAUSED_SCOPE
+
+
+def is_paused_settlement_work(row):
+    return is_paused_settlement_task(row) or (row["operation"] == "framework_reconcile"
+        and (row["input_payload"] or {}).get("application_scope") == PAUSED_SCOPE)
+
+
+def settlement_status(row):
+    return "paused" if is_paused_settlement_task(row) else "completed"
+
+
+def _links_field(stage):
+    return ("approval_paused_settlements" if "paused_runtime_result_asset" in (stage.source_manifest or {})
+        else "approval_settlements")
+
+
+@dataclass(frozen=True)
+class ApprovalSettlementSource:
+    """Different original scopes consumed by the SAME settlement algorithm."""
+    stage: object
+    asset: object
+    producer: dict
+    commit: object
+    paused: bool
+
+    @property
+    def links_field(self):
+        return _links_field(self.stage)
+
+    @property
+    def links(self):
+        return getattr(self.stage, self.links_field)
+
+    @property
+    def latest(self):
+        links = self.links or ([] if self.paused else self.stage.approval_finalizations)
+        if links:
+            return links[-1].task_id, links[-1].owner_attempt_id, links[-1].owner_epoch
+        return self.asset.task_id, self.asset.attempt_id, self.asset.owner_epoch
+
+    @property
+    def result_reference(self):
+        return self.commit.snapshot_id if self.paused else self.stage.result_reference
+
+    @property
+    def link_type(self):
+        return FrameworkApprovalPausedSettlementLink if self.paused else FrameworkApprovalSettlementLink
+
+    @property
+    def proof_type(self):
+        return FrameworkApprovalPausedSettlementProof if self.paused else FrameworkApprovalSettlementProof
+
+    @property
+    def minimum_version(self):
+        return 43 if self.paused else 23
+
+
+@dataclass(frozen=True)
+class ApprovalSettlementPreparation:
+    source: ApprovalSettlementSource
+    budget: object
+    predecessor_epoch: int
+
+
+def _source(cur, settings, session, binding, stage):
+    _require(stage is not None, "Approval settlement requires its original message stage")
+    paused = "paused_runtime_result_asset" in (stage.source_manifest or {})
+    if not paused:
+        commit = _committed(cur, settings, session, binding, stage)
+        asset, producer = _material(cur, settings, binding, stage)
+    else:
+        from src.runtime.framework_application_projection import CONTROL_KEYS, require_paused_application_commit
+        from src.schemas.framework_runtime_result import FrameworkPausedRuntimeResultAsset
+
+        _require(stage.phase == "runtime_submitted", "Paused settlement requires its original submitted runtime")
+        commit = require_paused_application_commit(cur, settings, session, binding, stage)
+        asset = FrameworkPausedRuntimeResultAsset.model_validate(stage.source_manifest["paused_runtime_result_asset"])
+        cur.execute(f"SELECT * FROM {settings.database.postgres_agent_task_table} WHERE id=%s", (asset.task_id,))
+        producer = cur.fetchone()
+        control = {key: value for key, value in (session["metadata"].get("control") or {}).items() if key in CONTROL_KEYS}
+        _require(producer is not None and session["status"] in {"paused", "running"} and control == commit.control,
+            "Paused settlement original producer or Session control changed")
+    return ApprovalSettlementSource(stage, asset, producer, commit, paused)
 
 
 def _committed(cur, settings, session, binding, stage):
@@ -31,14 +125,6 @@ def _committed(cur, settings, session, binding, stage):
     _require(stage.result_reference == (commit.output_message_id or commit.snapshot_id),
         "Projected approval differs from its committed result reference")
     return commit
-
-
-def _latest(stage, asset):
-    links = stage.approval_settlements or stage.approval_finalizations
-    if links:
-        link = links[-1]
-        return link.task_id, link.owner_attempt_id, link.owner_epoch
-    return asset.task_id, asset.attempt_id, asset.owner_epoch
 
 
 def _require_input(cur, settings, row, binding):
@@ -57,27 +143,28 @@ def _require_input(cur, settings, row, binding):
 
 def prepare_approval_settlement(cur, settings, session, binding, origin):
     stage = _stage(cur, settings, binding)
-    if stage is None or stage.phase != "projected":
+    paused_material = stage is not None and "paused_runtime_result_asset" in (stage.source_manifest or {})
+    if stage is None or (stage.phase != "projected" and not paused_material):
         return None
-    commit = _committed(cur, settings, session, binding, stage)
-    asset, producer = _material(cur, settings, binding, stage)
-    expected = _latest(stage, asset)
+    source = _source(cur, settings, session, binding, stage)
+    expected = source.latest
     _require((origin["id"], origin["attempt_id"]) == expected[:2] and expected[2] is not None,
         "Approval settlement origin is not the latest predecessor")
-    budget = _context(cur, settings, session, binding, stage, asset, origin)
+    budget = _context(cur, settings, session, binding, stage, source.asset, origin)
     _require_input(cur, settings, origin, binding)
-    return stage, asset, budget, expected[2]
+    return ApprovalSettlementPreparation(source, budget, expected[2])
 
 
 def validate_settlement_link(cur, settings, row, *, current=False, adopting=False):
     binding = RuntimeBinding.model_validate(row["runtime_binding"])
     stage = _stage(cur, settings, binding)
-    cur.execute(f"SELECT * FROM {settings.database.postgres_session_table} WHERE id=%s", (binding.session_id,))
+    cur.execute(f"SELECT id,status,metadata,project_id::text AS project_id "
+        f"FROM {settings.database.postgres_session_table} WHERE id=%s", (binding.session_id,))
     session = cur.fetchone()
-    commit = _committed(cur, settings, session, binding, stage)
-    asset, producer = _material(cur, settings, binding, stage)
-    proof = FrameworkApprovalSettlementProof.model_validate((row["input_payload"] or {}).get("recovery_proof"))
-    links = [link for link in stage.approval_settlements if link.task_id == row["id"]]
+    source = _source(cur, settings, session, binding, stage)
+    asset, producer, commit = source.asset, source.producer, source.commit
+    proof = source.proof_type.model_validate((row["input_payload"] or {}).get("recovery_proof"))
+    links = [link for link in source.links if link.task_id == row["id"]]
     _require(len(links) == 1, "Approval settlement has no scoped admission")
     link = links[0]
     envelope = ("session_id", "turn_id", "project_id", "request_id", "trace_id", "run_id", "run_item_id", "root_trace_id")
@@ -100,23 +187,24 @@ def validate_settlement_link(cur, settings, row, *, current=False, adopting=Fals
     budget = _context(cur, settings, session, binding, stage, asset, origin, current=current)
     _require(link.budget_sha256 == approval_value_hash(budget.model_dump(mode="json"))
         and link.source_sha256 == stage.source_sha256 and link.execution_sha256 == stage.execution_sha256
-        and link.result_reference == stage.result_reference
+        and link.result_reference == source.result_reference
         and link.result_sha256 == approval_value_hash(commit.model_dump(mode="json"))
         and link.model_calls_sha256 == commit.model_calls_sha256,
         "Approval settlement committed facts changed after admission")
     return stage, asset, link, session, commit
 
 
-def require_settlement_claim(cur, settings, row, owner):
+def require_settlement_claim(cur, settings, row, owner, *, observing_expiry=False):
     stage, asset, link, session, commit = validate_settlement_link(cur, settings, row, current=True)
-    _require(stage.approval_settlements[-1].task_id == row["id"]
+    _require(getattr(stage, _links_field(stage))[-1].task_id == row["id"]
         and owner["task_id"] in {row["parent_task_id"], row["id"]},
         "Approval settlement is not the current successor")
     if link.owner_attempt_id is not None:
-        _require(row["status"] in {"claimed", "waiting_resource"}
+        _require(row["status"] in ({"claimed", "waiting_resource", "running"} if observing_expiry else {"claimed", "waiting_resource"})
             and (owner["task_id"], owner["attempt_id"], owner["owner_epoch"])
                 == (row["id"], link.owner_attempt_id, link.owner_epoch),
             "Approval settlement captured claim changed")
+    return commit
 
 
 def adopt_settlement_owner(cur, settings, row, owner):
@@ -124,16 +212,18 @@ def adopt_settlement_owner(cur, settings, row, owner):
 
     assert_runtime_owner(cur, settings, owner, states=("claimed",))
     stage, asset, link, session, commit = validate_settlement_link(cur, settings, row, current=True, adopting=True)
-    _require(stage.approval_settlements[-1].task_id == row["id"], "Approval settlement is no longer current")
+    links_field = _links_field(stage)
+    links = getattr(stage, links_field)
+    _require(links[-1].task_id == row["id"], "Approval settlement is no longer current")
     adopted = link.model_copy(update={"owner_attempt_id": owner.attempt_id, "owner_epoch": owner.owner_epoch})
     return _save(cur, settings, stage.model_copy(update={
-        "approval_settlements": [*stage.approval_settlements[:-1], adopted]}))
+        links_field: [*links[:-1], adopted]}))
 
 
 def require_projected_approval_settlement(cur, settings, session, row, owner, stage):
-    commit = _committed(cur, settings, session, owner.binding, stage)
-    asset, producer = _material(cur, settings, owner.binding, stage)
-    _require((row["id"], row["attempt_id"], owner.owner_epoch) == _latest(stage, asset),
+    source = _source(cur, settings, session, owner.binding, stage)
+    commit, asset = source.commit, source.asset
+    _require((row["id"], row["attempt_id"], owner.owner_epoch) == source.latest,
         "Projected approval settlement has no current owner admission")
     if row["operation"] == "approval_recover":
         from src.runtime.framework_approval_finalization import is_finalization_task
@@ -149,7 +239,37 @@ def require_projected_approval_settlement(cur, settings, session, row, owner, st
                 and proof.get("scope") is None, "Projected producer has no original native recovery lineage")
     _context(cur, settings, session, owner.binding, stage, asset, row, recovering=False)
     _require_input(cur, settings, row, owner.binding)
+    if source.paused:
+        from src.runtime.postgres_runtime_owner import assert_runtime_owner
+
+        _require(is_paused_settlement_task(row), "Paused successor settlement requires its distinct scope")
+        assert_runtime_owner(cur, settings, owner)
     return commit
+
+
+def require_paused_settlement_entry(cur, tasks, session, binding, row, owner):
+    """Return the exact retained commit for scoped reconciliation/settlement."""
+    if binding is None or row["operation"] not in {"framework_reconcile", "approval_recover"}:
+        return None
+    stage = _stage(cur, tasks._settings, binding)
+    if stage is None or "paused_runtime_result_asset" not in (stage.source_manifest or {}):
+        return None
+    if row["operation"] == "framework_reconcile":
+        from src.runtime.framework_approval_recovery import require_reconciliation_claim
+
+        _require((row["input_payload"] or {}).get("application_scope") == PAUSED_SCOPE
+            and row["input_hash"] == approval_value_hash(row["input_payload"]),
+            "Paused reconciliation differs from its issued application scope")
+        origin = require_reconciliation_claim(cur, tasks, session, binding, row, owner)
+        prepared = prepare_approval_settlement(cur, tasks._settings, session, binding, origin)
+        return prepared.source.commit if prepared is not None and prepared.source.paused else None
+    if not is_paused_settlement_task(row):
+        return None
+    from src.runtime.framework_approval_recovery import require_successor_proof
+
+    require_successor_proof(cur, tasks._settings, row)
+    return require_settlement_claim(cur, tasks._settings, row, owner,
+        observing_expiry=row["status"] == "running" and not session["lease_active"])
 
 
 def _original_paused_commit(cur, settings, session, row, binding, owner_epoch, stage):

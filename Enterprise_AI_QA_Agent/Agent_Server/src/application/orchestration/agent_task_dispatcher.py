@@ -1318,7 +1318,7 @@ class AgentTaskDispatcher:
                     finished_status = "completed"
                     return
                 if task.runtime_binding is not None and task.operation in {"message_recover", "approval_recover"}:
-                    from src.runtime.framework_approval_settlement import is_settlement_task
+                    from src.runtime.framework_approval_settlement import is_settlement_task, settlement_status
 
                     settling = is_settlement_task({"input_payload": task.input}) if task.operation == "approval_recover" else False
                     if task.operation == "message_recover":
@@ -1332,8 +1332,9 @@ class AgentTaskDispatcher:
                             raise ContinuationLeaseLostError("Projected settlement admission lease lost before commit")
                         # The finish transaction rechecks owner, commit, stage
                         # reference and lineage. No Session/finalizer is entered.
-                        await self._tasks.finish(task, status="completed", result_status="completed")
-                        finished_status = "completed"
+                        outcome = settlement_status({"input_payload": task.input}) if task.operation == "approval_recover" else "completed"
+                        await self._tasks.finish(task, status=outcome, result_status=outcome)
+                        finished_status = outcome
                         return
                 if task.operation in {"message", "message_recover"}:
                     response = await self._sessions.execute_claimed_message(

@@ -1,5 +1,22 @@
 # 后端测试分组与执行证据
 
+## v4 A2/C、§11：暂停应用提交后的独立恢复结算（§1019–1021）
+
+`test_original_pause_owner_settles_only_its_committed_paused_result` 与失租识别测试验证：只有freeze而无应用commit不能finish，
+原producer活owner可原子paused；失租观察只记录原attempt为recovery_required，保留原Session pause，不表示执行已返回。
+`test_committed_pause_recovery_only_settles_a_scoped_successor` 覆盖v1/v2及真实project_id，沿原对账/后继/finish链消费
+独立scope4 `paused_application_settlement` 和stage43的 `approval_paused_settlements`，完成scope与原manifest不变；旧42读者领取前延后。
+`test_paused_settlement_repeated_expiry_preserves_every_predecessor` 覆盖结算后继及对账Worker再失租，不重置旧Task/attempt。
+`test_paused_settlement_publication_and_finish_are_atomic` 验证发布后失租、发布/finish事件后抛错均完整回滚Task/Outbox/谱系/Session。
+`test_paused_settlement_rechecks_original_facts_at_each_boundary` 在准入/claim/finish检查原快照、pending、审批决定、Session状态和签发谱系漂移。
+`test_paused_settlement_cannot_enter_native_or_application_writers` 检查完成证明读者拒绝pause、旧Worker零新attempt、Session/native/freeze/load无执行写权。
+`test_cold_workers_reconcile_and_settle_original_pause_without_execution` 用两个独立spawn Worker，显式禁止图、模型、工具、Verification、orchestration及finalizer，
+只消费原DB/原生检查点材料；原messages/快照/pending/预算/Job不变，资源释放。
+制品原格式目录须导出归档源码实际声明的 `FrameworkApprovalPausedSettlementProof`；历史源码没有该类型时保持原目录。
+当前源码制品archive/restore/同环境probe/冷进程绑定测试不代表正式候选的独立环境安装或跨主机发布验收。
+这组仍使用显式封存/提交的真实pause结果，不代替§1013正常写者的部分投影后/应用提交后强杀两窗口，
+也未关闭继续时原材料保留、H07、真实供应商/浏览器或E3/F完整系统门。
+
 ## v4 A2/C、§11：唯一finalizer的暂停应用提交（§1018）
 
 `test_same_finalizer_commits_paused_result_without_a_completed_proof` 显式封存真实暂停结果后调用原Session finalizer，

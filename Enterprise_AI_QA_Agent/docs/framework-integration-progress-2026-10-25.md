@@ -38903,3 +38903,62 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py 
 完整最终消费者 **56 passed／671.34s，无skip/deselect/warning**，包含完整暂停生命周期、任务控制、运行时绑定持久化与原P0精确强杀样本。JUnit实际解析56项且failure/error/skip均0，P0该项亦单独核对无失败/跳过。最终生产源码与此前511绿相同；三文件compileall和diff检查再次实际通过。此处仅证明上述范围，不宣称§1013两个未接入正常写者的投影后强杀参数已通过。
 
 提交前再次检查Git status/diff/暂存范围，仅两生产文件、当前生命周期测试与v4/本记录；原v3草稿和私有日志保留。整体goal继续active。下一依赖出口为沿既有对账后继接入明确pause作用域的应用恢复/结算，保留原Task/attempt终态；随后补继续时原材料保留与后继隔离，最后启用正常写者并回到§1013两原始强杀红测。全系统剩余本地工作仍只能粗估3–5工作日、低可信；真实供应商/跨主机/发布窗口另计，不能据本节保证具体全系统结束日期。
+
+## 1021. v4 A2/C、§11：沿原对账后继链结算已提交暂停（2026-12-01）
+
+续接实际HEAD `f8907c0e0`，上轮为已提交/验证的进展。修改前核对Git、v4当前§11、§1013/1019–1020及现有 `prepare_application_recovery → framework_reconcile → approval_recover → Task finish`、唯一finalizer、源适配、原settlement谱系与固定格式读者；保留v3草稿/私有日志。参考位置→问题→采用方式：原完成settlement已有签发/claim/owner adopt/finish/Outbox原子链→暂停scope与当前阶段不同，不能冒充projected/completed→显式原暂停来源适配提供原asset/commit/谱系端口，同一结算算法消费。不是第二恢复分支/调度器，不复制finalizer、不放宽完成proof/Job终态。课程轨迹原文关于工具准确率/重试/回退及原事件要求→全量原件比较并禁止模型/工具重执。
+
+真实TDD过程与原件（均为C盘专用证据目录 `C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/`）：
+
+- `pause-successor-settlement-red-step1021.xml`：**1 failed／25.64s**，显式原pause应用提交/原Task失租后，已创建对账但claim被 `Session is paused` 总判断挡住。§1020只识别失租，未证明后继能运行。
+- 接线后 `pause-successor-settlement-target-step1021.xml`：**1 failed／33.00s**，真实Dispatcher发现fixture仍持有已返回原执行的pause probe。把fixture释放放在原执行返回/已观察受控异常后；原重复注册保护不改。`pause-successor-settlement-dispatch-step1021.xml`：**1 failed／25.63s**，测试错误要求全Session仅一条turn.paused，原Runtime/Session finalizer本就记录两条不同事件；改为保存完整原事件基线并严格不增不改。
+- `pause-successor-settlement-formats-step1021.xml`：**1 failed、532 passed／92.63s**，v1 fixture此前已完成B审批，其原turn.completed在历史中；改为完整原completed事件基线不增不改，不删除历史或允许恢复新增完成。`pause-successor-settlement-green-step1021.xml`：**2 passed／31.08s**。
+- `pause-settlement-repeated-expiry-red-step1021.xml`：**1 failed／16.37s**，结算Worker begin将Session临时标running，失租走普通interrupted投影。签发对账时原子登记独立scope与stage43；根据原签发/proof和精确pause commit识别合法恢复工作失租，再复用原确认事务还原暂停控制。首次修正 `pause-settlement-repeated-expiry-target-step1021.xml` **1 failed／16.03s**：仅不改interrupted仍留下running，证明不能止于移动条件；改为按原proof明确恢复paused，`pause-settlement-repeated-expiry-restored-step1021.xml` **3 passed／41.95s**。
+- `pause-settlement-publication-fence-red-step1021.xml`：**1 failed／16.66s**，签发后继后、事务提交前注入原owner过期，原代码未再验lease而提交。修复在同一发布事务的结果/Outbox/谱系写后、原Task终态写前再次assert_runtime_owner；实测必须回滚全部后继、原对账Task与Session/事件，不能把初始租约当作提交许可。
+- `pause-settlement-authority-final-step1021.xml`：**1 failed、529 passed／58.09s**，旧读者断言使用的测试helper会自行重设最新capabilities；改为直接调用真实Dispatcher并传同一Outbox命令，不替换claim。`pause-settlement-ports-step1021.xml` **1 passed／21.21s**，同时证明pause JSON/Python对象不能当完成proof、旧42读者零新attempt、Session/native/load/freeze无写权。
+- `pause-settlement-fact-boundaries-red-step1021.xml`：**1 failed、1 passed／24.16s**，新scope queued工作在paused入口提前被TaskDeferred拦截，未走既有claim的原件漂移终态分类。把scope仅作queued路由，真实原签发/原件/输入/谱系仍由既有claim端口在创建attempt前核验；原件错误记录recovery_required零attempt，不无限重投漂移命令。`pause-settlement-boundaries-target-step1021.xml` **11 passed／114.43s**，含三边界snapshot/pending/decision负例、端口隔离与重复失租（追加对账Worker再次失租亦通过）。
+- 加入正式project_id正例：先在现有project store新建本轮UUID项目/Session，原Task受理前使用真实project_id/原预算，finally只清理本轮项目。首场 `pause-settlement-project-identity-red-step1021.xml` **1 error／12.31s**，fixture从错误模块导入SessionRecord，按现有 `src.domain.models` 修正；不计业务红测。随后 `pause-settlement-project-identity-fixture-step1021.xml` **1 failed／17.95s**，真实有项目原件在successor claim被拒。根因是共享settlement reader读PG UUID后与Task字符串比较；参考既有finalization reader的 `project_id::text`，保持类型规范与严格身份比较，不放宽项目隔离。`pause-settlement-project-identity-green-step1021.xml` **4 passed／41.91s**（v1/v2×有无正式项目）。
+- `pause-settlement-cold-workers-step1021.xml` **1 passed／29.38s**：两个独立spawn Worker依次对账/结算，复用原helper的settle模式，显式禁止graph/model/tool/Verification/orchestration/finalizer；原Job/预算/快照/pending/效果保持，资源释放。
+- `pause-settlement-status-scope-red-step1021.xml` **1 failed／11.57s**：把原Session状态变为completed却保留旧pause控制，旧材料仍获准入。显式pause source现在只接paused或合法工作临时running，保持控制/pending/当前Turn精确原件；把status/签发漂移扩为准入、claim、finish三边界负例。
+
+实现契约：独立schema4 `paused_application_settlement` 与stage43 `approval_paused_settlements`，原完成scope3和completed谱系不扩权，旧stage1–42序列化无新增空字段。新材料格式由严格proof/Worker读者同步；scope只选路由，不证明执行权。初次对账准入提升stage43和保存scope/Outbox同事务，旧42 Worker在创建attempt前延后。暂停source保留scope3原asset与parts v2原commit、快照/原生messages/事件/pending；共用原签发、adopt、Task/attempt/owner/event内核。发布后与finish读后均复核活owner；暂停后继finish明确paused并确认原控制，不调用图或Session finalizer。结算/对账Worker可再次失租，但所有旧Task/attempt保持原终态；原对账/恢复后继签发链逐次核验，不重置重领旧任务。原metadata/原生checkpoint读者仍以当前精确材料为准，继续时历史保存另验。
+
+最终源码两场完整消费者已启动，命令（Agent_Server；固定Python `E:/MiniConda3/envs/Agent/python.exe`；既有bigdata-major PG19/Redis15；RUN_LIVE_POSTGRES_TESTS/RUN_LIVE_REDIS_TESTS=1、host127.0.0.1:5432/QA_Agent、redis://127.0.0.1:6379/15；UUID表/schema/namespace）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py 'tests/test_framework_approval_recovery.py::test_separate_workers_reconcile_native_result_after_hard_kill_and_finish_sibling[denied-after_applied-reconcile_after_commit]' -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-settlement-lifecycle-final-step1021.xml
+python -B -X utf8 -u -m pytest tests/test_framework_approval_settlement.py tests/test_framework_task_control.py tests/test_runtime_binding_persistence.py tests/test_framework_message_stages.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-settlement-consumers-final-step1021.xml
+```
+
+结果后追加，不把早期局部绿色叠加为最终整组。未拉取/新增镜像或容器、改共享服务配置/时钟、升级依赖、调用供应商/付费或开生产路由。证据为本机真实PG/Redis/官方图、真实Dispatcher及独立Worker，模型和工具受控。完整A1/A2/A3/B/C/D/E/F目标继续active；§1013部分投影/应用提交后正常写者强杀两窗口、继续时材料保留/后继隔离、H07和产品/供应商/制品/跨主机/发布窗口仍开放，不能把本显式暂停结算当整体完成。同步v4§11与测试质量门；本地剩余3–5工作日仍为低可信估计，不承诺当天结束。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1021 | 原settlement来源适配/独立scope4及stage43；同链签发/claim/finish、再失租/原子回滚/项目/冷Worker/漂移负例 | 真实红测→各定向结果如上；最终完整消费者后追加 | 部分投影恢复、继续材料保留/后继隔离、正常写者和§1013两红；完整系统/发布门 | 本节随实现独立提交，见Git历史 |
+
+最终交付契约核对追加：`framework_release_archive.PROBE` 的离线格式目录原先仅导出完成恢复proof；新增当前源码制品断言实际 **1 failed／91.02s**（`pause-settlement-release-inventory-red-step1021.xml`），KeyError `FrameworkApprovalPausedSettlementProof`。参考该probe既有原材料/人工裁决动态目录方式，只在归档源码实际声明该类型时导出其原schema；旧版本源码没有该类型时保持原格式，不把当前schema注入历史制品。当前源码制品/旧源制品/新冷进程绑定检查与最终完整Worker契约同步回归。此处是本机可信源码快照archive/restore/probe及同依赖环境检查，不冒充正式当前候选的独立环境安装/跨主机/发布窗口。
+
+审阅发现新scope集合路由对list/dict值会抛TypeError；先补未知scope单测，实际 **2 failed、3 passed／14.79s**（`pause-settlement-scope-routing-red-step1021.xml`）。改用同样的有限scope相等选择（tuple membership），不加递归白名单/重试或fallback；既有格式读者仍对未知scope按TaskDeferred处理，真实业务端口仍查原签发。两处scope选择同步，合法字符串行为不变；新增完整Worker契约及pause跨层再验，不能沿用此前源码代表这一最终修改。
+
+追加验证命令（同固定Python；release测试不启动服务，pause测试仍用本机真实PG/Redis）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_release_binding.py::test_current_source_release_archives_the_actual_stage_material_schemas tests/test_framework_release_binding.py::test_previous_source_without_material_inventory_keeps_its_original_release_definitions tests/test_framework_release_binding.py::test_current_source_snapshot_resolves_a_pinned_binding_in_a_fresh_process tests/test_agent_v2_worker_contract.py tests/test_framework_approval_pause_lifecycle.py::test_paused_settlement_cannot_enter_native_or_application_writers -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-settlement-release-and-final-contracts-step1021.xml
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_paused_settlement_publication_and_finish_are_atomic tests/test_framework_approval_pause_lifecycle.py::test_paused_settlement_repeated_expiry_preserves_every_predecessor tests/test_framework_approval_pause_lifecycle.py::test_committed_pause_recovery_only_settles_a_scoped_successor -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-settlement-final-scope-consumers-step1021.xml
+```
+
+上述两场结果待实际结束追加。早先两大组在最后tuple选择/离线probe更新前启动；最后仅改变未知非字符串scope的错误处理和制品目录，不把它们的结果冒称含最后新断言/制品测试。端口测试追加真实freeze_paused拒绝，补足结算证明不授予材料写入权；最终定向场验证。
+
+四场实际结束并读取JUnit：完整暂停生命周期/P0 **50 passed／624.00s**（原P0精确node单独核对0失败/错误/skip）；完成settlement/控制/绑定/格式完整消费者 **625 passed／711.91s**；最终新增制品/契约/材料写入拒绝场 **536 passed／177.01s**；最后scope选择源码的发布/重复失租/有无项目v1/v2场 **6 passed／112.65s**。四场均无skip/deselect/warning，failure/error/skip计数均0。前两场不代表最后新增制品与未知scope负例，后两场分别覆盖；不累计成无重叠测试总数或全系统验收。
+
+共用 `require_recovery_origin/prepare_application_recovery` 还被原完成资产部分投影与个人裁决消费，提交前追加真实原链回归（当前源码；API目标由fixture在本机loopback自建，非外部业务目标；受控模型）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_graph_input.py::test_approval_asset_successor_only_finalizes_the_original_result tests/test_framework_unsealed_result_reconstruction.py::test_unknown_api_runner_write_effect_is_not_replayed_after_approval_worker_kill -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-settlement-finalization-and-adjudication-step1021.xml
+```
+
+结果后追加。该场不是新增付费模型、外部POST、浏览器产品或完整领域质量验收。三种asset/snapshot/application_commit完成部分投影仍须原finalizer；个人凭据/观察摘要/事务回滚/无重发语义继续通过原HTTP/Dispatcher链验证。编译覆盖本节8生产文件、4测试文件与diff检查已通过；固定环境仍未装ruff/mypy，不声称独立lint/typecheck通过。
+
+最后跨层 **4 passed、1 warning／63.65s**，无skip/deselect；warning来自现有Starlette testclient引用deprecated `anyio.abc.BlockingPortal`别名，未屏蔽告警或升级依赖。JUnit已实际解析4项且failure/error/skip=0。asset/snapshot/application_commit原完成finalization与本机API未知写入/个人裁决恢复原链均通过；不把它外推浏览器与真实外部目标验收。最后8生产/4测试compileall和diff检查再次运行，最终提交前核对status/暂存，仅本节15个相关文件，原v3草稿/私有日志不纳入；实际commit随Git历史。
+
+本步形成可提交的显式已提交pause恢复结算能力，正常freeze入口仍未启用；§1013原始两强杀参数保留，未声称修复完成。下一出口优先部分投影后原结果恢复，再处理继续时原pause材料归档与新结果隔离，最后启用同一正常写者并回到两真实强杀样本。全系统goal保持active，完整v4范围不缩减；无新增授权/环境阻塞，不以本子步结算作为整体完成。

@@ -69,10 +69,30 @@ class FrameworkApprovalSettlementProof(BaseModel):
     settlement: FrameworkMessageRecoveryLink
 
 
+class FrameworkApprovalPausedSettlementIntent(FrameworkMessageRecoveryLink):
+    resume_phase: Literal["pause_settling"] = "pause_settling"
+
+
+class FrameworkApprovalPausedSettlementLink(FrameworkApprovalPausedSettlementIntent):
+    owner_attempt_id: str | None = Field(default=None, min_length=1)
+    owner_epoch: int | None = Field(default=None, ge=1)
+
+
+class FrameworkApprovalPausedSettlementProof(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[4] = 4
+    scope: Literal["paused_application_settlement"] = "paused_application_settlement"
+    origin_task_id: str = Field(min_length=1)
+    origin_attempt_id: str = Field(min_length=1)
+    decision_id: str = Field(min_length=1)
+    settlement: FrameworkApprovalPausedSettlementIntent
+
+
 class FrameworkMessageStage(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42] = 3
+    schema_version: Literal[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43] = 3
     task_id: str
     binding_id: str
     input_sha256: str
@@ -88,6 +108,7 @@ class FrameworkMessageStage(BaseModel):
     recoveries: list[FrameworkMessageRecoveryLink] = Field(default_factory=list)
     approval_finalizations: list[FrameworkApprovalFinalizationLink] = Field(default_factory=list)
     approval_settlements: list[FrameworkApprovalSettlementLink] = Field(default_factory=list)
+    approval_paused_settlements: list[FrameworkApprovalPausedSettlementLink] = Field(default_factory=list)
     pause_resumes: list[FrameworkPauseResumeLink] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
@@ -101,6 +122,8 @@ class FrameworkMessageStage(BaseModel):
             value.pop("approval_settlements", None)
         if self.schema_version < 33 and not self.pause_resumes:
             value.pop("pause_resumes", None)
+        if self.schema_version < 43 and not self.approval_paused_settlements:
+            value.pop("approval_paused_settlements", None)
         return value
 
     @property

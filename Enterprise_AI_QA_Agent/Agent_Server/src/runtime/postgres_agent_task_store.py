@@ -2054,19 +2054,34 @@ class PostgresAgentTaskStore:
             if row["status"] in TERMINAL_AGENT_TASK_STATUSES:
                 return self._record(row)
             paused_expiry = False
-            if session["status"] == "paused" and row.get("operation") != "manual_resume":
-                from src.runtime.framework_approval_settlement import require_paused_expiry_observation
+            paused_settlement_commit = None
+            from src.runtime.framework_approval_settlement import (
+                require_paused_expiry_observation, require_paused_settlement_entry, is_paused_settlement_work,
+            )
+
+            # Declared scope routes queued work only. The existing claim ports
+            # below authenticate originals/issuance before creating an attempt.
+            routed_pause_work = (saved_binding is not None and row["status"] in {"queued", "waiting_resource"}
+                and is_paused_settlement_work(row))
+            scoped_pause_expiry = (saved_binding is not None and session["status"] == "running"
+                and row["status"] == "running" and not session["lease_active"]
+                and is_paused_settlement_work(row))
+            if (session["status"] == "paused" and row.get("operation") != "manual_resume" and not routed_pause_work) or scoped_pause_expiry:
                 from src.runtime.framework_approval_journal import FrameworkApprovalRecoveryRequired
                 from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
                 try:
-                    paused_expiry = require_paused_expiry_observation(cur, self._settings, session, row,
-                        saved_binding, binding_owner if saved_binding is not None else None)
+                    if row["operation"] == "framework_reconcile" or is_paused_settlement_work(row):
+                        paused_settlement_commit = require_paused_settlement_entry(cur, self, session, saved_binding,
+                            row, binding_owner if saved_binding is not None else None)
+                    else:
+                        paused_expiry = require_paused_expiry_observation(cur, self._settings, session, row,
+                            saved_binding, binding_owner if saved_binding is not None else None)
                 except (FrameworkApprovalRecoveryRequired, FrameworkMessageStageRecoveryRequired, ValidationError) as exc:
                     logger.warning("framework_paused_expiry_observation_rejected", extra={"task_id": task_id,
                         "binding_id": saved_binding.binding_id, "error_type": type(exc).__name__})
                     raise TaskDeferred("framework_paused_expiry_requires_reconciliation") from exc
-                if not paused_expiry:
+                if not (paused_expiry or paused_settlement_commit):
                     raise TaskDeferred("Session is paused; resume its checkpoint before claiming new work")
             pending = (session["metadata"] or {}).get("pending_turn") or {}
             pending_binding = (pending.get("context_bundle") or {}).get("runtime_binding")
@@ -2088,7 +2103,9 @@ class PostgresAgentTaskStore:
                 # Never replay it merely because Redis redelivered its command.
                 if row["status"] == "running":
                     self._update_status(cur, row, "recovery_required", None, "execution_owner_expired")
-                    if paused_expiry:
+                    if paused_expiry or paused_settlement_commit:
+                        if paused_settlement_commit is not None:
+                            self._confirm_application_settlement(cur, row, paused_settlement_commit, status="paused")
                         self._clear_lease(cur, row)
                         logger.info("framework_paused_execution_expiry_observed", extra={"task_id": task_id,
                             "binding_id": saved_binding.binding_id, "owner_epoch": binding_owner["owner_epoch"]})
@@ -2308,14 +2325,21 @@ class PostgresAgentTaskStore:
             if (task.runtime_binding is not None and row["operation"] in APPROVAL_EXECUTIONS
                 and status in {"paused", "completed"}):
                 from src.runtime.framework_approval_finalization import _stage as approval_stage, _require
-                from src.runtime.framework_approval_settlement import require_original_paused_approval_settlement
+                from src.runtime.framework_approval_settlement import (
+                    require_original_paused_approval_settlement, require_projected_approval_settlement, is_paused_settlement_task,
+                )
 
                 pause_stage = approval_stage(cur, self._settings, task.runtime_binding)
                 if pause_stage is not None and "paused_runtime_result_asset" in (pause_stage.source_manifest or {}):
                     _require(status == result_status == "paused",
                         "Original paused result requires paused status and result")
-                    settlement = require_original_paused_approval_settlement(cur, self._settings, session,
-                        row, task.runtime_owner, pause_stage)
+                    if is_paused_settlement_task(row):
+                        settlement = require_projected_approval_settlement(cur, self._settings, session,
+                            row, task.runtime_owner, pause_stage)
+                        self._confirm_application_settlement(cur, row, settlement, status="paused")
+                    else:
+                        settlement = require_original_paused_approval_settlement(cur, self._settings, session,
+                            row, task.runtime_owner, pause_stage)
                     settlement_event = "framework_approval_paused_settled"
             if (task.runtime_binding is not None and row["operation"] in {"message", "message_recover", "approval_resume", "approval_recover"}
                 and status == "completed"):
@@ -2396,16 +2420,16 @@ class PostgresAgentTaskStore:
                 "result_reference": settlement.output_message_id or settlement.snapshot_id})
         return case_input
 
-    def _confirm_application_settlement(self, cur, row, settlement):
+    def _confirm_application_settlement(self, cur, row, settlement, *, status="completed"):
         """Restore the already verified application state, not its finalizer.
 
         Caller holds the Session lock and has checked its scoped settlement
         proof and current lease after all potentially blocking source reads.
         """
-        cur.execute(f"UPDATE {self._session_table} SET status='completed', "
+        cur.execute(f"UPDATE {self._session_table} SET status=%s, "
             "metadata=jsonb_set(metadata,'{control}',COALESCE(metadata->'control','{}'::jsonb) || %s::jsonb), "
             "state_revision=state_revision+1,updated_at=clock_timestamp() WHERE id=%s",
-            (json.dumps(settlement.control), row["session_id"]))
+            (status, json.dumps(settlement.control), row["session_id"]))
 
     def _update_status(self, cur, row, status, result_status, reason, *, execution_returned=False):
         if row.get("runtime_binding") is not None:
