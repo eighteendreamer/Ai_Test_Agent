@@ -48,16 +48,40 @@ class PausedProjectionSource:
 
     @property
     def source_manifest(self):
-        from src.schemas.framework_projection_commit import FrameworkPausedProjectionParts
+        from src.schemas.framework_projection_commit import parse_paused_projection_parts
 
         raw = self.stage.source_manifest.get("paused_projection_parts")
-        parts = (FrameworkPausedProjectionParts.model_validate(raw).model_dump(mode="json",
+        parts = (parse_paused_projection_parts(raw).model_dump(mode="json",
             exclude={"schema_version", "scope"}, exclude_none=True) if raw is not None else {})
         return {"runtime_result_asset": self.asset.model_dump(mode="json"), **parts}
 
 
 def projection_snapshot_stage(source):
     return "paused" if isinstance(source, PausedProjectionSource) else "completed"
+
+
+def read_paused_projection_source(cur, settings, binding, stage, task_id, *, owner=None):
+    """One original-store adapter, shared by live part writes and proof reads."""
+    from src.application.runtime.tool_job_service import ToolJobService
+    from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
+    from src.runtime.framework_runtime_results import require_paused_original_in_transaction
+    from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
+    from src.runtime.postgres_session_store import PostgresSessionStore
+    from src.runtime.postgres_tool_job_store import PostgresToolJobStore
+    from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
+    from src.runtime.framework_runtime_results import _require
+
+    cur.execute(f"SELECT record FROM {message_stage_table(settings)} WHERE binding_id=%s FOR UPDATE", (binding.binding_id,))
+    stored = cur.fetchone()
+    _require(stored is not None and approval_value_hash(validate_message_stage(stored["record"]).model_dump(mode="json"))
+        == approval_value_hash(stage.model_dump(mode="json")),
+        "Paused projection source differs from its original stored stage")
+    tasks = PostgresAgentTaskStore(settings, PostgresSessionStore(settings))
+    continuation = FrameworkApprovalContinuation(settings, sessions=tasks._sessions,
+        jobs=ToolJobService(PostgresToolJobStore(settings)))
+    asset = require_paused_original_in_transaction(cur, tasks, binding, task_id,
+        stage.source_manifest["paused_runtime_result_asset"], continuation=continuation)
+    return PausedProjectionSource(stage, owner, asset)
 
 
 def lock_projection_source(cur, settings, write):
@@ -73,19 +97,9 @@ def lock_result_source(cur, settings, owner, *, controlled_case_native=None, con
         stage, task = lock_runtime_result_stage(cur, settings, owner, allow_projected=allow_projected)
         if "paused_runtime_result_asset" not in (stage.source_manifest or {}):
             return stage, task
-        from src.application.runtime.tool_job_service import ToolJobService
-        from src.runtime.framework_approval_continuation import FrameworkApprovalContinuation
-        from src.runtime.framework_runtime_results import require_paused_original_in_transaction
-        from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
-        from src.runtime.postgres_session_store import PostgresSessionStore
-        from src.runtime.postgres_tool_job_store import PostgresToolJobStore
-
-        tasks = PostgresAgentTaskStore(settings, PostgresSessionStore(settings))
-        continuation = FrameworkApprovalContinuation(settings, sessions=tasks._sessions,
-            jobs=ToolJobService(PostgresToolJobStore(settings)))
-        asset = require_paused_original_in_transaction(cur, tasks, owner.binding, owner.task_id,
-            stage.source_manifest["paused_runtime_result_asset"], continuation=continuation)
-        return PausedProjectionSource(stage, owner, asset), task
+        source = read_paused_projection_source(cur, settings, owner.binding, stage, owner.task_id, owner=owner)
+        _require(source.asset.binding == owner.binding, "Paused projection original binding changed")
+        return source, task
     from src.runtime.controlled_case_result_reader import ControlledCaseResultReader
     from src.runtime.controlled_case_results import require_retained_case_asset
     from src.runtime.postgres_agent_task_store import PostgresAgentTaskStore
@@ -135,15 +149,16 @@ def save_projection_manifest(cur, settings, source, manifest, *, message_version
 
     if isinstance(source, PausedProjectionSource):
         from src.runtime.framework_message_stages import message_stage_table, validate_message_stage
-        from src.schemas.framework_projection_commit import FrameworkPausedProjectionParts
+        from src.schemas.framework_projection_commit import parse_paused_projection_parts
 
         values = dict(manifest)
         _require(values.pop("runtime_result_asset", None) == source.asset.model_dump(mode="json"),
             "Paused projection cannot replace its retained original result")
-        parts = FrameworkPausedProjectionParts.model_validate(values)
+        committed = "application_projection_commit" in values
+        parts = parse_paused_projection_parts({"schema_version": 2 if committed else 1, **values})
         original = dict(source.stage.source_manifest)
         original["paused_projection_parts"] = parts.model_dump(mode="json")
-        updated = validate_message_stage(source.stage.model_copy(update={"schema_version": max(41, source.stage.schema_version),
+        updated = validate_message_stage(source.stage.model_copy(update={"schema_version": max(42 if committed else 41, source.stage.schema_version),
             "source_manifest": original, "source_sha256": approval_value_hash(original)}).model_dump(mode="json"))
         assert_runtime_owner(cur, settings, source.owner)
         cur.execute(f"UPDATE {message_stage_table(settings)} SET record=%s::jsonb WHERE task_id=%s",

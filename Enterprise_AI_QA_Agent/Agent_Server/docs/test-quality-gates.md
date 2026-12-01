@@ -1,5 +1,13 @@
 # 后端测试分组与执行证据
 
+## v4 A2/C、§11：唯一finalizer的暂停应用提交（§1018）
+
+`test_same_finalizer_commits_paused_result_without_a_completed_proof` 显式封存真实暂停结果后调用原Session finalizer，
+生成stage42/parts v2的独立暂停应用证明，保留pending Turn、原快照、待决B与运行中Task；完成证明JSON/Python对象读者均须拒绝该证明。
+在原Session事务写完paused commit后注入异常，Session/消息/终态事件/证明须回滚，已提交原事件/快照分项仍可复用完成同一结果。
+证明读者从同一事务重读原stage和原件，原pending、快照、事件、Job或调用者proof漂移均拒绝；schema41旧Worker不能领取。
+普通Runtime仍未自动选择暂停freeze，恢复/结算权尚待接线；不将显式提交成功当作§1013两个强杀窗口完成。
+
 ## v4 A2/C、§11：暂停快照复用唯一分项写入器（§1017）
 
 `test_paused_snapshot_uses_original_part_writer_and_never_overwrites_its_row` 在真实官方图返回、应用投影前捕获原暂停结果，

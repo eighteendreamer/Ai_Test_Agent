@@ -87,7 +87,7 @@ def require_partial_finalization(cur, settings, metadata, stage, asset):
     binding, manifest = asset.binding, stage.source_manifest or {}
     existing_snapshot_projection(cur, settings, stage, binding, asset)
     originals = _existing_messages(cur, settings, asset)
-    _require(stage.user_message_id not in {item.id for item in originals},
+    _require(source_input_message_id(stage) not in {item.id for item in originals},
         "Original message collides with the admitted input")
     merge_original_verifications(metadata.get("verification_results", []), asset)
     receipt = _event_commits(stage, binding, asset.asset_sha256)

@@ -475,6 +475,24 @@ class FrameworkRuntimeResults:
     def __init__(self, tasks):
         self._tasks, self._settings = tasks, tasks._settings
 
+    async def load_paused(self, owner, *, continuation):
+        """Original paused material and already-written parts, never a completion read."""
+        def read():
+            from src.runtime.framework_finalization_projection import require_partial_finalization
+            from src.runtime.framework_projection_source import PausedProjectionSource
+
+            with postgres_connect(self._settings) as connection, connection.cursor() as cur:
+                session = self._tasks._lock_session(cur, owner.binding.session_id)
+                stage, task = lock_runtime_result_stage(cur, self._settings, owner)
+                raw = (stage.source_manifest or {}).get(PAUSED_RESULT_KEY)
+                _require(raw is not None, "Original paused material is missing")
+                asset = require_paused_original_in_transaction(cur, self._tasks, owner.binding, owner.task_id, raw,
+                    continuation=continuation)
+                require_partial_finalization(cur, self._settings, session["metadata"] or {},
+                    PausedProjectionSource(stage, owner, asset), asset)
+                return asset
+        return await asyncio.to_thread(read)
+
     async def freeze_paused(self, owner, *, runtime_result, assistant_message_id, user_message,
                             verification_results, continuation):
         """Explicit original-owner freeze; normal execution does not select it yet."""

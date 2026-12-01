@@ -384,11 +384,9 @@ class FrameworkPausedProjectionParts(BaseModel):
         return self
 
 
-class FrameworkProjectionCommit(BaseModel):
+class _FrameworkApplicationCommit(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
-    scope: Literal["session_messages_completion_events"] = "session_messages_completion_events"
     binding_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     task_id: str = Field(min_length=1)
     attempt_id: str = Field(min_length=1)
@@ -405,3 +403,50 @@ class FrameworkProjectionCommit(BaseModel):
     verification_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     control: dict[str, str | bool]
     committed_at: datetime
+
+
+class FrameworkProjectionCommit(_FrameworkApplicationCommit):
+    schema_version: Literal[1] = 1
+    scope: Literal["session_messages_completion_events"] = "session_messages_completion_events"
+
+
+class FrameworkPausedProjectionCommit(_FrameworkApplicationCommit):
+    """Paused application rows committed; no completion, Task settlement or execution grant."""
+    schema_version: Literal[2] = 2
+    scope: Literal["paused_session_messages_events"] = "paused_session_messages_events"
+    pending_turn_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    @model_validator(mode="after")
+    def require_paused_control(self):
+        if (self.output_message_id is not None or self.control.get("control_state") != "paused"
+            or self.control.get("is_interrupted") or not self.control.get("is_resumable")):
+            raise ValueError("Paused application commit must preserve its resumable checkpoint")
+        return self
+
+
+class FrameworkPausedApplicationParts(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    schema_version: Literal[2] = 2
+    scope: Literal["paused_application_parts_only"] = "paused_application_parts_only"
+    snapshot_projection_commit: FrameworkSnapshotProjectionCommit
+    event_projection_commits: FrameworkEventProjectionCommits
+    application_projection_commit: FrameworkPausedProjectionCommit
+
+    @model_validator(mode="after")
+    def require_original_parts(self):
+        snapshot, events, commit = self.snapshot_projection_commit, self.event_projection_commits, self.application_projection_commit
+        if (snapshot.binding_fingerprint != events.binding_fingerprint or snapshot.binding_fingerprint != commit.binding_fingerprint
+            or snapshot.runtime_result_asset_sha256 != events.runtime_result_asset_sha256
+            or snapshot.snapshot_id != commit.snapshot_id or snapshot.snapshot_sha256 != commit.snapshot_sha256):
+            raise ValueError("Paused application commit differs from its original part receipts")
+        return self
+
+
+def parse_paused_projection_parts(value):
+    if isinstance(value, (FrameworkPausedProjectionParts, FrameworkPausedApplicationParts)):
+        value = value.model_dump(mode="json")
+    # The selected strict codec reports unknown versions as a typed format
+    # error, so Worker compatibility can defer before any claim or mutation.
+    reader = (FrameworkPausedApplicationParts
+        if isinstance(value, dict) and value.get("schema_version") == 2 else FrameworkPausedProjectionParts)
+    return reader.model_validate(value)

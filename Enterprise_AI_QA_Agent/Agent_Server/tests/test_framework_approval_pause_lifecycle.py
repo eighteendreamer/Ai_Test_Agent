@@ -41,6 +41,7 @@ async def paused_application_material(prepared_approval_runtime, monkeypatch, re
     task = await claim_decision(h, key="A")
     original_handle = h.runtime._tool_runtime_service._handlers["inspect_value"]
     finalize = h.sessions._finalize_runtime_result
+    h.pause_finalizer = finalize
     captured = {}
 
     async def pause_during_tool(arguments, context):
@@ -453,6 +454,109 @@ async def test_paused_snapshot_uses_original_part_writer_and_never_overwrites_it
     with framework_owner_scope(owner), pytest.raises(FrameworkMessageStageRecoveryRequired, match="projection receipt"):
         await h.store.save_snapshot(h.session_id, asset.runtime_result.snapshot, **arguments)
     assert (await h.store.get_latest_snapshot(h.session_id)).graph_state["foreign"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("paused_application_material", [{"unprojected": True}], indirect=True)
+@pytest.mark.parametrize("prepared_approval_runtime", [
+    {"harness_options": {"pause_requests_enabled": True}},
+], indirect=True)
+async def test_same_finalizer_commits_paused_result_without_a_completed_proof(paused_application_material, monkeypatch):
+    from src.runtime.framework_runtime_results import FrameworkRuntimeResults
+    from src.runtime.execution_context import framework_owner_scope
+    from src.schemas.framework_projection_commit import FrameworkProjectionCommit, FrameworkPausedProjectionCommit
+    from pydantic import ValidationError
+
+    h = paused_application_material
+    owner = h.pause_producer.runtime_owner
+    asset = await FrameworkRuntimeResults(h.tasks).freeze_paused(owner,
+        continuation=h.runtime._framework_approval_continuation,
+        runtime_result=h.pause_original_result.restore(), assistant_message_id=h.pause_asset_values["assistant_message_id"],
+        user_message=h.pause_asset_values["user_message"], verification_results=[])
+    jobs, budget = await h.jobs.list_jobs(session_id=h.session_id), await h.calls.snapshot(h.binding)
+    from src.runtime import framework_projection_source as source_module
+
+    save_parts = source_module.save_projection_manifest
+
+    def fail_after_paused_application_commit(cur, settings, source, manifest, **kwargs):
+        result = save_parts(cur, settings, source, manifest, **kwargs)
+        if isinstance(source, source_module.PausedProjectionSource) and "application_projection_commit" in manifest:
+            raise ConnectionError("controlled paused application transaction rollback")
+        return result
+
+    async def finalize():
+        return await h.pause_finalizer(session=await h.store.get_session(h.session_id),
+            runtime_result=asset.runtime_result.restore(), assistant_message_id=asset.assistant_message_id,
+            user_message_override=asset.user_message, turn_lease_token=h.pause_producer.lease_token,
+            projection_owner=owner, projection_asset=asset)
+
+    with framework_owner_scope(owner), monkeypatch.context() as patch:
+        patch.setattr(source_module, "save_projection_manifest", fail_after_paused_application_commit)
+        with pytest.raises(ConnectionError, match="paused application transaction rollback"):
+            await finalize()
+    partial = h.stages.get(h.initial_task_id, h.session_id)
+    assert partial.source_manifest["paused_projection_parts"]["schema_version"] == 1
+    assert "application_projection_commit" not in partial.source_manifest["paused_projection_parts"]
+    assert (await h.store.get_session(h.session_id)).status.value != "paused"
+    original_snapshot = await h.store.get_latest_snapshot(h.session_id)
+    assert original_snapshot.model_dump(mode="json") == asset.runtime_result.snapshot.model_dump(mode="json")
+    with framework_owner_scope(owner):
+        response = await finalize()
+    assert response.session.status.value == "paused"
+    assert await h.jobs.list_jobs(session_id=h.session_id) == jobs and await h.calls.snapshot(h.binding) == budget
+    assert [value for value, _ in h.effects] == ["A"] and receipt(h, "B") is None
+    assert (await h.tasks.get(owner.task_id)).status == "running", "Application commit must not silently settle Task"
+    stage = h.stages.get(h.initial_task_id, h.session_id)
+    assert stage.schema_version == 42
+    from src.runtime.task_deferred import TaskDeferred
+
+    with pytest.raises(TaskDeferred, match="message_stage_unavailable"):
+        FrameworkWorkerCapabilities(h.binding.dependency_lock_sha256, True, message_stage_max_version=41).require_message_stage_format(
+            stage.model_dump(mode="json"))
+    assert stage.phase == "runtime_submitted" and "application_projection_commit" not in stage.source_manifest
+    parts = stage.source_manifest["paused_projection_parts"]
+    commit = FrameworkPausedProjectionCommit.model_validate(parts["application_projection_commit"])
+    assert commit.control["control_state"] == "paused" and commit.control["is_resumable"]
+    assert commit.output_message_id is None and commit.snapshot_id == asset.runtime_result.snapshot.id
+    with pytest.raises(ValidationError):
+        FrameworkProjectionCommit.model_validate(commit.model_dump(mode="json"))
+    with pytest.raises(ValidationError):
+        FrameworkProjectionCommit.model_validate(commit)
+    snapshot = await h.store.get_latest_snapshot(h.session_id)
+    assert snapshot.model_dump(mode="json") == asset.runtime_result.snapshot.model_dump(mode="json")
+    assert (await h.store.get_session(h.session_id)).metadata["pending_turn"] == snapshot.graph_state["pending_turn"]
+    assert not any(event.type == "turn.completed" for event in response.events)
+    from src.infrastructure.postgres_runtime import postgres_connect
+    from src.runtime.framework_application_projection import require_paused_application_commit
+    from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
+
+    with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+        session = h.tasks._lock_session(cur, h.session_id)
+        assert require_paused_application_commit(cur, h.settings, session, h.binding, stage) == commit
+    for drift in ("pending", "snapshot", "event", "tool", "control_proof", "signature_time"):
+        with postgres_connect(h.settings) as conn, conn.cursor() as cur:
+            try:
+                if drift == "pending":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_session_table} SET metadata=jsonb_set(metadata,'{{pending_turn}}','{{}}') WHERE id=%s", (h.session_id,))
+                elif drift == "snapshot":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_snapshot_table} SET graph_state=graph_state || '{{\"foreign\":true}}'::jsonb WHERE id=%s", (snapshot.id,))
+                elif drift == "event":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_event_table} SET payload=payload || '{{\"foreign\":true}}'::jsonb WHERE id=%s", (next(iter(commit.event_hashes)),))
+                elif drift == "tool":
+                    cur.execute(f"UPDATE {h.settings.database.postgres_tool_job_table} SET summary='foreign' WHERE id=%s", (h.proposals["B"].job.id,))
+                else:
+                    from copy import deepcopy
+                    changed = deepcopy(stage)
+                    if drift == "control_proof":
+                        changed.source_manifest["paused_projection_parts"]["application_projection_commit"]["control"]["control_state"] = "completed"
+                    else:
+                        changed.source_manifest["paused_projection_parts"]["application_projection_commit"]["committed_at"] = "2026-01-01T00:00:00Z"
+                session = h.tasks._lock_session(cur, h.session_id)
+                with pytest.raises((FrameworkMessageStageRecoveryRequired, ValueError)):
+                    require_paused_application_commit(cur, h.settings, session, h.binding,
+                        changed if drift in {"control_proof", "signature_time"} else stage)
+            finally:
+                conn.rollback()
 
 
 @pytest.mark.asyncio

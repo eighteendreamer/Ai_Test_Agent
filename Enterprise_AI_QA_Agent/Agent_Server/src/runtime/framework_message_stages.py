@@ -39,7 +39,7 @@ def _message_stage_material_codecs():
     from src.schemas.framework_projection_commit import (
         FrameworkTurnMemoryIntent, FrameworkTurnMemoryPlan, FrameworkTurnMemoryExecution,
         FrameworkEventProjectionCommits, FrameworkSnapshotProjectionCommit, FrameworkProjectionCommit,
-        FrameworkPausedProjectionParts,
+        FrameworkPausedProjectionParts, FrameworkPausedApplicationParts, parse_paused_projection_parts,
     )
     from src.schemas.framework_runtime_result import FrameworkRuntimeResultAsset, FrameworkPausedRuntimeResultAsset
 
@@ -59,7 +59,7 @@ def _message_stage_material_codecs():
         "snapshot_projection_commit": (FrameworkSnapshotProjectionCommit.model_validate, FrameworkSnapshotProjectionCommit),
         "runtime_result_asset": (FrameworkRuntimeResultAsset.model_validate, FrameworkRuntimeResultAsset),
         "paused_runtime_result_asset": (FrameworkPausedRuntimeResultAsset.model_validate, FrameworkPausedRuntimeResultAsset),
-        "paused_projection_parts": (FrameworkPausedProjectionParts.model_validate, FrameworkPausedProjectionParts),
+        "paused_projection_parts": (parse_paused_projection_parts, FrameworkPausedProjectionParts | FrameworkPausedApplicationParts),
         "application_projection_commit": (FrameworkProjectionCommit.model_validate, FrameworkProjectionCommit),
         "semantic_input": (PreparedSemanticInput.model_validate, PreparedSemanticInput),
     }
@@ -453,7 +453,9 @@ def validate_message_stage(record):
     if "paused_projection_parts" in manifest:
         if stage.schema_version < 41 or "paused_runtime_result_asset" not in manifest:
             raise FrameworkMessageStageRecoveryRequired("Paused projection parts require original stage41 pause material")
-        read_message_stage_material("paused_projection_parts", manifest["paused_projection_parts"])
+        parts = read_message_stage_material("paused_projection_parts", manifest["paused_projection_parts"])
+        if parts.schema_version == 2 and stage.schema_version < 42:
+            raise FrameworkMessageStageRecoveryRequired("Paused application commit requires original stage42 parts")
     if stage.approval_finalizations:
         if (stage.schema_version < 18 or "runtime_result_asset" not in manifest
             or stage.phase not in {"runtime_submitted", "projected"}):

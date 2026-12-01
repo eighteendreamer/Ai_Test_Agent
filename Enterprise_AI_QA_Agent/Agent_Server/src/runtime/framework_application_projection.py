@@ -20,6 +20,7 @@ from src.runtime.postgres_runtime_owner import assert_runtime_owner, configure_r
 from src.schemas.framework_approval import approval_value_hash
 from src.schemas.framework_projection_commit import (
     FrameworkProjectionCommit,
+    FrameworkPausedProjectionCommit,
     FrameworkTurnMemoryIntent,
     FrameworkTurnMemoryPlan,
     FrameworkTurnMemoryRequest,
@@ -316,8 +317,11 @@ def _prepare_event_projection(cur, settings, write, event, stage, task, *, recei
     if originals:
         _require(all(_hash(item) == _hash(event) for item in originals), "Event differs from the frozen runtime event")
     else:
+        from src.runtime.framework_projection_source import projection_snapshot_stage
+
+        terminal_type = "turn.paused" if projection_snapshot_stage(stage) == "paused" else "turn.completed"
         _require(event.type in {"snapshot.saved", "verification.completed", "assistant.stream.completed",
-            "assistant.response_generated", "turn.completed", "observations.persisted"}
+            "assistant.response_generated", terminal_type, "observations.persisted"}
             and event.id == asset.event_id(event.type) and _hash(event.timestamp) == _hash(asset.projection_at)
             and event.payload.get("turn_id") == binding.turn_id,
             "Event is not an original runtime or finalization event")
@@ -395,11 +399,13 @@ def record_application_commit(cur, settings, session, events, write):
     """Called only inside save_session_with_events, after its actual row writes."""
     from src.runtime.framework_projection_source import (
         lock_projection_source, validate_projection_result, source_input_message_id,
-        source_execution_sha256, save_projection_manifest,
+        source_execution_sha256, save_projection_manifest, projection_snapshot_stage,
     )
 
     owner, binding = write.owner, write.owner.binding
     stage, task = lock_projection_source(cur, settings, write)
+    outcome = projection_snapshot_stage(stage)
+    paused = outcome == "paused"
     raw_result = (stage.source_manifest or {}).get("runtime_result_asset")
     _require((raw_result is None) == (write.runtime_result_asset_sha256 is None),
         "Application commit result asset disappeared or was not captured")
@@ -410,14 +416,17 @@ def record_application_commit(cur, settings, session, events, write):
         from src.runtime.framework_finalization_projection import require_finalization_projection
 
         require_finalization_projection(cur, settings, session, result_asset, source_input_message_id(stage))
-    _require(session.id == binding.session_id and session.status.value == "completed"
-        and not session.metadata.get("pending_turn")
-        and (session.metadata.get("control") or {}).get("control_state") == "completed"
+    _require(session.id == binding.session_id and session.status.value == outcome
+        and (bool(session.metadata.get("pending_turn")) if paused else not session.metadata.get("pending_turn"))
+        and (session.metadata.get("control") or {}).get("control_state") == outcome
         and session.metadata["control"].get("last_turn_id") == binding.turn_id
-        and not session.metadata["control"].get("is_resumable")
+        and bool(session.metadata["control"].get("is_resumable")) == paused
         and not session.metadata["control"].get("is_interrupted"),
-        "Application commit requires a completed, non-pending Session")
-    snapshot = _snapshot(cur, settings, binding, write.snapshot_id)
+        "Application commit differs from its original result control state")
+    if paused:
+        _require(result_asset.runtime_result.pending_turn == session.metadata["pending_turn"]
+            and write.output_message_id is None, "Paused application commit changed its original pending Turn")
+    snapshot = _snapshot(cur, settings, binding, write.snapshot_id, expected_stage=outcome)
     _require(_hash(snapshot["graph_state"]) == write.snapshot_sha256, "Application commit snapshot changed before finalization")
     if write.runtime_result_asset_sha256 is not None:
         require_snapshot_projection(cur, settings, stage, binding, write.runtime_result_asset_sha256, snapshot)
@@ -433,8 +442,9 @@ def record_application_commit(cur, settings, session, events, write):
             if observations.observations:
                 required_events.add(result_asset.event_id("observations.persisted"))
         require_event_projections(cur, settings, stage, binding, result_asset.asset_sha256, required_events)
-    completed = [event for event in events if event.type == "turn.completed" and event.payload.get("turn_id") == binding.turn_id]
-    _require(len(completed) == 1 and completed[0].payload.get("session_status") == "completed"
+    completed = [event for event in events if event.type == ("turn.paused" if paused else "turn.completed")
+        and event.payload.get("turn_id") == binding.turn_id]
+    _require(len(completed) == 1 and completed[0].payload.get("session_status") == outcome
         and all(event.payload.get("turn_id") == binding.turn_id for event in events),
         "Application commit requires one matching completion event")
     messages = _message_hashes(cur, settings, binding)
@@ -449,7 +459,7 @@ def record_application_commit(cur, settings, session, events, write):
             for event in events), "Application commit output has no matching completion event")
     manifest = dict(stage.source_manifest or {})
     manifest.pop(COMMIT_KEY, None)
-    if raw_result is not None and COMMIT_KEY not in (stage.source_manifest or {}):
+    if raw_result is not None and not paused and COMMIT_KEY not in (stage.source_manifest or {}):
         # Same transaction as the application rows and proof. The existing
         # immutable result supplies original inputs, not a new dispatch right.
         intent = FrameworkTurnMemoryIntent.from_result_asset(result_asset).model_dump(mode="json")
@@ -462,24 +472,62 @@ def record_application_commit(cur, settings, session, events, write):
         manifest[TURN_MEMORY_PLAN_KEY] = plan
     cur.execute("SELECT clock_timestamp() AS now")
     committed_at = cur.fetchone()["now"]
-    proof = FrameworkProjectionCommit(binding_fingerprint=binding.fingerprint, task_id=owner.task_id,
+    proof_reader = FrameworkPausedProjectionCommit if paused else FrameworkProjectionCommit
+    proof = proof_reader(binding_fingerprint=binding.fingerprint, task_id=owner.task_id,
         attempt_id=owner.attempt_id, owner_epoch=owner.owner_epoch, source_sha256=approval_value_hash(
             application_source_manifest(manifest)),
         execution_sha256=source_execution_sha256(stage), snapshot_id=write.snapshot_id, snapshot_sha256=_hash(snapshot),
         output_message_id=write.output_message_id, message_hashes=messages,
         event_hashes=_event_hashes(cur, settings, binding.session_id, [event.id for event in events]),
-        model_calls_sha256=_model_hash(cur, settings, binding), tool_jobs_sha256=_tool_hash(cur, settings, binding),
+        model_calls_sha256=result_asset.model_calls_sha256 if paused else _model_hash(cur, settings, binding),
+        tool_jobs_sha256=result_asset.tool_jobs_sha256 if paused else _tool_hash(cur, settings, binding),
         verification_sha256=_verification_hash(session.metadata, binding.turn_id),
         control={key: value for key, value in session.metadata["control"].items() if key in CONTROL_KEYS},
-        committed_at=committed_at)
+        committed_at=committed_at,
+        **({"pending_turn_sha256": _hash(session.metadata["pending_turn"])} if paused else {}))
     _require(len(proof.event_hashes) == len(events), "Application commit events are incomplete")
     previous = (stage.source_manifest or {}).get(COMMIT_KEY)
-    _require(previous is None or FrameworkProjectionCommit.model_validate(previous).model_dump(exclude={"committed_at"})
+    _require(previous is None or proof_reader.model_validate(previous).model_dump(exclude={"committed_at"})
         == proof.model_dump(exclude={"committed_at"}), "Application commit cannot replace a different result")
     manifest[COMMIT_KEY] = previous or proof.model_dump(mode="json")
     save_projection_manifest(cur, settings, stage, manifest, message_version=(
         30 if TURN_MEMORY_PLAN_KEY in manifest or TURN_MEMORY_EXECUTION_KEY in manifest else (
             25 if TURN_MEMORY_INTENT_KEY in manifest else 6)))
+
+
+def require_paused_application_commit(cur, settings, session, binding, stage):
+    """Recheck exact paused application rows; never infer completion/settlement."""
+    from src.runtime.framework_projection_source import read_paused_projection_source
+    from src.schemas.framework_projection_commit import FrameworkPausedApplicationParts
+
+    material = (stage.source_manifest or {}).get("paused_runtime_result_asset")
+    _require(stage.schema_version >= 42 and isinstance(material, dict), "Paused application commit has no original stage42 material")
+    source = read_paused_projection_source(cur, settings, binding, stage, material.get("task_id"))
+    asset = source.asset
+    parts = FrameworkPausedApplicationParts.model_validate(stage.source_manifest.get("paused_projection_parts"))
+    proof = parts.application_projection_commit
+    _require(proof.binding_fingerprint == binding.fingerprint and stage.binding_id == binding.binding_id
+        and (proof.task_id, proof.attempt_id, proof.owner_epoch) == (asset.task_id, asset.attempt_id, asset.owner_epoch)
+        and proof.execution_sha256 == stage.execution_sha256
+        and proof.source_sha256 == _hash(application_source_manifest(source.source_manifest))
+        and proof.model_calls_sha256 == asset.model_calls_sha256 and proof.tool_jobs_sha256 == asset.tool_jobs_sha256,
+        "Paused application commit original identity or execution facts changed")
+    snapshot = _snapshot(cur, settings, binding, proof.snapshot_id, expected_stage="paused")
+    _require(_hash(snapshot) == proof.snapshot_sha256 and proof.snapshot_id == asset.runtime_result.snapshot.id,
+        "Paused application snapshot differs from its original commit")
+    require_snapshot_projection(cur, settings, source, binding, asset.asset_sha256, snapshot)
+    _require(_message_hashes(cur, settings, binding) == proof.message_hashes,
+        "Paused application transcript differs from its original commit")
+    _require(_event_hashes(cur, settings, binding.session_id, proof.event_hashes) == proof.event_hashes,
+        "Paused application events differ from their original commit")
+    require_event_projections(cur, settings, source, binding, asset.asset_sha256,
+        [item.id for item in asset.runtime_result.events])
+    metadata = session["metadata"] or {}
+    _require(proof.pending_turn_sha256 == _hash(metadata.get("pending_turn"))
+        and metadata.get("pending_turn") == asset.runtime_result.pending_turn
+        and _verification_hash(metadata, binding.turn_id) == proof.verification_sha256,
+        "Paused application pending Turn or Verification changed")
+    return proof
 
 
 def require_application_commit(cur, settings, session, binding, stage):

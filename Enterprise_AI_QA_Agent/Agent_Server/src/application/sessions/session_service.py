@@ -3232,9 +3232,13 @@ class SessionService:
             from src.runtime.framework_message_stages import FrameworkMessageStageRecoveryRequired
 
             results = FrameworkRuntimeResults(self._agent_task_store)
+            from src.schemas.framework_runtime_result import FrameworkPausedRuntimeResultAsset
+
             persisted_asset = (await results.load_controlled_case(projection_owner, native=controlled_case_native,
                     reader=controlled_case_reader)
-                if projection_owner.binding.runtime_kind == "langgraph" else await results.load(projection_owner))
+                if projection_owner.binding.runtime_kind == "langgraph" else
+                await results.load_paused(projection_owner, continuation=self._runtime_service._framework_approval_continuation)
+                if isinstance(projection_asset, FrameworkPausedRuntimeResultAsset) else await results.load(projection_owner))
             if persisted_asset != projection_asset:
                 raise FrameworkMessageStageRecoveryRequired("Finalization input differs from its persisted original result")
             projection_asset = persisted_asset
@@ -3256,7 +3260,8 @@ class SessionService:
             "turn_lease_token": turn_lease_token,
         }
         framework_projection = None
-        if projection_owner is not None and self._control_state_from_runtime_result(runtime_result) == "completed":
+        if projection_owner is not None and (self._control_state_from_runtime_result(runtime_result) == "completed"
+            or (projection_asset is not None and isinstance(projection_asset, FrameworkPausedRuntimeResultAsset))):
             from src.schemas.runtime_binding import RuntimeBinding
             from src.infrastructure.storage_utils import make_json_safe
 

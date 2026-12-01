@@ -38794,3 +38794,34 @@ python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py:
 | v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
 | --- | --- | --- | --- | --- | --- |
 | A2/C；§11、§15 | §1017 | 原暂停来源适配/原事件快照写入器；独立parts/stage41；原行与事件不可改写、原子回滚、幂等/旧读者拒绝 | 两个真实红测→快照620绿/正式P0 33绿；最终事件495绿/原子1绿，编译/diff通过 | 正常暂停接线/完整应用事务与窄结算；§1013两端到端红测，完整系统/发布门 | 本节随分项写入子步独立提交，见Git历史 |
+
+## 1018. v4 A2/C、§11：唯一finalizer显式提交暂停应用事务（2026-12-01）
+
+§1017提交 `575265b01` 后继续。修改前核对唯一Session finalizer、完成commit、source适配、原partial-finalization及store事务。原分项可以保存pause快照/事件，但completed commit的Session终态、ToolJob终态和pending为空约束不能冒充暂停。采用原算法/不同明确结果scope：完成/暂停证明为并列类型、共用字段；source显式给出结果状态，原事件/快照/Session验证和事务代码继续使用一条链。新增proof读者是只读原件核验，不是第二finalizer或调度。
+
+TDD真实暂停输出先测，**1 failed／8.76s**（`pause-application-commit-red-step1018.xml`）缺暂停证明类型。首版 **1 failed／9.32s**（`pause-application-commit-green-step1018.xml`计划命名，实际失败）暴露原partial-finalization直接读stage.user_message_id；使用现有source_input_message_id统一端口，实际 **1 passed／9.82s**。继续补原件proof读者 **1 failed／10.22s**，实现后应用/Worker消费者 **1 failed、557 passed／110.29s**：新parts选择器对未知版本抛普通ValueError，未转换为原TaskDeferred格式；改用所选严格codec产生typed format错误，无吞错/兼容fallback。所有旧格式目录断言保持。
+
+再补调用者proof时间漂移，真实 **1 failed／17.36s**（`pause-application-original-proof-red-step1018.xml`）：只读者使用传入stage而未对照存储原件。现统一source reader先同事务锁读并比对真实stage，再核对原资产/图/业务材料；重签/改动传入proof无法改变数据库事实。最终目标＋完整Worker契约 **506 passed／21.87s**（`pause-application-proof-final-step1018.xml`）。早先强化前启动的正式finalization/P0跨层组 **33 passed／213.77s**，不把其结果冒充包含最后proof漂移负例。
+
+实现：parts v1快照/事件继续可读；新parts v2要求snapshot/event/application三者，暂停证明scope `paused_session_messages_events` / schema2，包含原pending摘要且不允许assistant output/完成控制。格式最高stage42，旧stage41领取前延后。正常Runtime未自动选择freeze；显式传入pause资产时，Session通过原件/分项读者加载并进入原finalizer，完整pending和快照保持原值。原completed proof和ToolJob终态要求未放宽；暂停证明使用已核验scope3原件的模型/Job事实，而非将待决Job算作完成。暂停提交不派发Memory写意图，不把暂停当成完成；原Task仍running，结算另验。
+
+真实事务回滚验证：在原save_session_with_events写完pause证明后抛错，Session/正式消息/最终事件/证明共同回滚，先前原事件/快照分项仍存在；重复finalizer用同一原结果/快照完成paused提交。证明读取对pending、snapshot、event、Job、control/proof原件漂移拒绝。模型/工具为fixture，PG/Redis/官方图/store真实。
+
+实际命令（环境同§1012、固定Python、Agent_Server）：
+
+```powershell
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_same_finalizer_commits_paused_result_without_a_completed_proof tests/test_framework_application_projection.py tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-application-proof-consumers-step1018.xml
+# 1 failed、557 passed；失败已记录，不计整组绿色。
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py::test_same_finalizer_commits_paused_result_without_a_completed_proof tests/test_agent_v2_worker_contract.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-application-proof-final-step1018.xml
+# 506 passed／21.87s。
+python -B -X utf8 -u -m pytest tests/test_framework_approval_pause_lifecycle.py tests/test_framework_application_projection.py tests/test_framework_runtime_result_asset.py -q -rs --tb=short --junitxml=C:/Users/32734/.codex/test-evidence/enterprise-ai-qa-agent-20261201/pause-application-final-consumers-step1018.xml
+# 最终完整消费者已启动，结果后追加。
+```
+
+剩余出口是原暂停应用提交的窄Task结算/失租接管、部分投影后的原结果恢复和正常写者接线，必须回到§1013两项真实强杀测试验证，不能以本显式commit替代。全系统目标、H07、E3/F和产品/制品/生产完整门仍未完成。未拉镜像、改依赖/共享配置或新增付费请求。
+
+最终完整消费者 **111 passed／522.35s，无skip/deselect/warning**，覆盖当前完整暂停生命周期（不含§1013保存草稿中的两个未闭合参数）、完成应用投影与完成资产模块。最终schema/目标506绿和早先正式/P0 33绿分别保留，不叠加成一条整系统命令。三份JUnit均实际读取确认error/failure/skip=0；compileall覆盖本节9个生产文件与测试，diff检查通过。检查发现正常暂停继续还须归档原pause资产/parts并隔离后继新结果写入，不能删原材料或让旧全局pause视图误消费新回合；列入下一依赖出口，没有在此步静默开放写者。
+
+| v4阶段/条款 | 实施记录 | 代码与测试 | 实际验证 | 剩余出口 | commit |
+| --- | --- | --- | --- | --- | --- |
+| A2/C；§11、§15 | §1018 | 同一Session finalizer显式pause投影；并列proof/parts v2/stage42；原件核验与事务回滚/重用/漂移负例 | 真实缺类型/原件红测→506绿；正式/P0 33绿；最终完整消费者111绿，编译/diff通过 | paused窄结算/失租接管、继续时原材料保留与后继隔离、正常写者及§1013两红；完整系统门 | 本节随显式应用提交子步独立提交，见Git历史 |
